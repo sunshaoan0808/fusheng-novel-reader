@@ -52,7 +52,7 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("PROFILE_FIELDS 97", C.PROFILE_FIELDS.length === 97);
     t("含 big_five/pressure_truth/ensemble_role",
       ["big_five", "pressure_truth", "ensemble_role"].every(f => C.PROFILE_FIELDS.includes(f)));
-    t("CORE_FIELDS 18", C.CORE_FIELDS.length === 18);
+    t("CORE_FIELDS 17 (evidence 摘除后)", C.CORE_FIELDS.length === 17 && C.CORE_FIELDS.indexOf("evidence") < 0);
 
     const md = [
       "## 林黛玉",
@@ -85,6 +85,7 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     load(sb, ["distill_prompt_full.js", "distill_core.js"]);
     const C = sb.DISTILL_CORE;
     t("占位词门禁命中", (C.checkGates({ timeline_stage: "未判定" }) || {}).kind === "placeholder");
+    t("未提及占位被拦 (P2a: 黄豆语言字段实测)", (C.checkGates({ typical_lines: "未提及。" }) || {}).kind === "placeholder");
     t("values 散文被拦", (C.checkGates({ values: "无自主价值观，完全跟随母亲" }) || {}).kind === "values");
     t("values 尾注脚放行", C.checkGates({ values: "护宗=8；守正=7；敬长=8；母性本能=9（被压抑）" }) === null);
     t("values 对照分隔放行", C.checkGates({ values: "服从誓言=9（表面）/ 情感失控=7（实际）" }) === null);

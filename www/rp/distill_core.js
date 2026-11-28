@@ -17,7 +17,10 @@ var FIELD_SPEC = [
   ["background", "背景经历摘要"],
   ["soul_goal", "核心追求"],
   ["key_bonds", "关键人物关系 (逗号分隔)"],
-  ["evidence", "关键证据原文引用 (最多3条)"],
+  /* evidence (关键证据原文引用) 已摘除 (2026-11-28 质量盘点 P1): 全套提示词
+   * 根本不产出此字段 (证据走 evidence_source + 行内 [ch] 引用), 39 份存量档案
+   * 填充为 0, 且无任何消费方 (prompt 不注入、档案页不展示) —— 留在核心字段集
+   * 里只会让完整度永远差 1/18。证据组由 evidence_source 等字段承载。 */
   /* 外在集群: 官方 run 的 rp_cards 一直有这 10 个键(红楼梦/水浒/清安录都有),
    * 但本提示词历史上只产 8 字段 → 新书蒸馏出来的人物"没有外在",
    * 而 app 侧 prompt.js 早就登记渲染 —— 断层在这里, 不在渲染侧。
@@ -155,7 +158,7 @@ function parseFullProfile(md, character){
 }
 
 /* ── 三道门 (移植管线 distill.py 门禁, 口径一致) ─────────────────── */
-var PLACEHOLDER_TOKENS = ["未判定", "未知", "证据不足", "待判定", "不详"];
+var PLACEHOLDER_TOKENS = ["未判定", "未知", "证据不足", "待判定", "不详", "未提及"];
 var VALUES_OK_RE = /^[^=；;]+=-?\d+\s*(?:[（(][^）)]*[）)])?\s*(?:[；;\/]\s*[^=；;]+=-?\d+\s*(?:[（(][^）)]*[）)])?\s*)*$/;
 /* 返回第一个违规 {kind, field, value} 或 null。kind: placeholder|values。 */
 /* 身高/体型数值证据门 (2026-11-28 一期验收实测): 弱模型会给 height 编数值
