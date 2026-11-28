@@ -147,7 +147,7 @@ console.log("case: saves delete keeps scroll");
   await enterChat(page);
   await page.evaluate(() => {
     const slots = [];
-    for (let i = 0; i < 15; i++) slots.push({ id: 1732000000000 + i, name: "存档 " + i, ts: Date.now() - i * 60000, hist: [{ role: "user", content: "x" }], parentId: null }); /* id 用数字：生产 id 恒为 Date.now()，字符串 id 不是真实形态 */
+    for (let i = 0; i < 15; i++) slots.push({ id: 1732000000000 + i, name: "存档 " + i, ts: Date.now() - i * 60000, history: [{ role: "user", content: "x" }], parentId: null }); /* id 用数字：生产 id 恒为 Date.now()，字符串 id 不是真实形态 */
     localStorage.setItem(savesKey(), JSON.stringify(slots));
     renderSaves();
   });
@@ -162,6 +162,25 @@ console.log("case: saves delete keeps scroll");
   const st = await page.evaluate(() => ({ y: window.scrollY, left: getSaves().length }));
   t("删第 11 个存档后不弹回页首", Math.abs(st.y - y0) <= 30, { y0, y1: st.y });
   t("存档确实删掉一个", st.left === 14, st);
+  await ctx.close();
+}
+
+/* 章节进度页「返回聊天」：曾误调 run 页签函数 setTab("chat")，RUN 为 null 时
+ * 抛 TypeError 中断 onclick，按钮点了没反应（2026-11-28 猴子遍历抓到） */
+console.log("case: chapter picker back to chat");
+{
+  const { ctx, page, pageErrors } = await freshPage();
+  await enterChat(page);
+  const errBefore = pageErrors.length;
+  await page.evaluate(() => chapterPicker());
+  await page.waitForTimeout(300);
+  const back = page.locator("button.back", { hasText: "返回聊天" });
+  t("章节进度页有返回按钮", (await back.count()) === 1, await back.count());
+  await back.first().tap();
+  await page.waitForTimeout(500);
+  const st = await page.evaluate(() => ({ msgs: document.querySelectorAll("#chatlog .msg").length, errs: 0 }));
+  t("点返回后回到聊天且消息在", st.msgs >= 1, st);
+  t("返回过程无未捕获异常", pageErrors.length === errBefore, pageErrors.slice(errBefore));
   await ctx.close();
 }
 

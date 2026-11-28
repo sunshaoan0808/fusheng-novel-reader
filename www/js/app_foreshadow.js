@@ -385,7 +385,15 @@ rpToast(`已导入构画数据：世界书 ${loreEntries.length} 条，聊天 ${
 showChat();
 };
 function copyText(t){
-if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(t); return; }
+/* writeText 失败（无焦点/权限/WebView 限制）时回落 execCommand，
+ * 否则是一条无反馈的未捕获拒绝——猴子遍历 2026-11-28 抓到 */
+if(navigator.clipboard && navigator.clipboard.writeText){
+navigator.clipboard.writeText(t).catch(()=>fallbackCopyText(t));
+return;
+}
+fallbackCopyText(t);
+}
+function fallbackCopyText(t){
 const ta = document.createElement("textarea");
 ta.value = t; document.body.appendChild(ta); ta.select();
 try{ document.execCommand("copy"); }catch(e){}

@@ -63,7 +63,7 @@ function updateChapterBadge(){
    if(!secs.length){ return; } /* 无章节: 入口已隐藏(B9), 静默返回, 不再弹误导 toast */
   var cur = getChapterIdx();
   var v = document.getElementById("view");
-  var html = `<button class="back" onclick="setTab('chat');showChat()">${icon("back")} 返回聊天</button>
+  var html = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
     <h2 class="sec">📖 章节进度</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px;line-height:1.8">
       选择后，角色只知道该章节及之前发生的事，对之后剧情一无所知。<br>
@@ -91,7 +91,10 @@ function updateChapterBadge(){
   /* v41: __backAction 是脚本顶层 let（不挂 window），以前写 window.__backAction 落到另一个属性上，
      系统返回键仍执行上一页的旧动作。改为直接读写词法绑定。 */
   window.__chapterBack = __backAction;
-  __backAction = ()=>{ setTab("chat"); showChat(); };
+  /* 返回目标是聊天页：不能写 setTab("chat")——setTab 是 run 详情页签函数，
+     无条件读 RUN.novel，从聊天直达本页时 RUN 为 null 会抛错且 showChat 被中断
+     （2026-11-28 猴子遍历抓到：章节进度页「返回聊天」点了没反应） */
+  __backAction = ()=>{ showChat(); };
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
   v.innerHTML = html;
   window.scrollTo(0,0);
