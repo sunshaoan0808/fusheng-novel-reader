@@ -37,6 +37,33 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
   t(`全部文字令牌对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
 }
 
+/* (1b) 金底字令牌 --on-gold（2026-11-28 真浏览器审计补）：浅色主题的 --gold 是
+ * 深色点缀而非亮填充，写死 #1c1407 的金底按钮/芯片在浅主题只有约 3.3。
+ * on-gold 必须对 gold/gold-soft/gold-deep 三种填充都 >= 4.5。 */
+{
+  const re = /\{id:"(\w+)", name:"[^"]+",(?: light:true,)? wp:\{[^}]*\}, desc:"[^"]*",\s*vars:\{(.*?)\}\}/gs;
+  let m, n = 0, worst = 99, worstDesc = "";
+  while((m = re.exec(themeSrc))){
+    const vars = {};
+    for(const vm2 of m[2].matchAll(/"(--[\w-]+)":"(#[0-9a-fA-F]{6})"/g)) vars[vm2[1]] = vm2[2];
+    if(!vars["--on-gold"]) continue;
+    n++;
+    for(const fill of ["--gold", "--gold-soft", "--gold-deep"]){
+      const r = ratio(vars["--on-gold"], vars[fill]);
+      if(r < worst){ worst = r; worstDesc = `${m[1]} on-gold on ${fill}`; }
+    }
+  }
+  t("8 套主题都有 --on-gold", n === 8);
+  t(`on-gold 对三种金填充 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
+  t("theme apply 落 data-light", themeSrc.indexOf('setAttribute("data-light"') >= 0);
+  t("金底规则走 var(--on-gold)", css.indexOf(".scenchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold)") >= 0
+    && css.indexOf(".povchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold)") >= 0
+    && ui42.indexOf(".resume-go{ background:var(--gold); color:var(--on-gold)") >= 0);
+  t("tagchip/kindchip/pinedu 不再硬编码深底", css.indexOf("background:#241d12") < 0 && css.indexOf("background:var(--card2);border:1px solid var(--line);border-radius:var(--r-badge)") >= 0);
+  t("povchip 未选中态用 --ink", /\.povchip\{[^}]*color:var\(--ink\);/.test(css));
+  t("浅色用户气泡与细条覆盖在位", ui42.indexOf('html[data-light="1"] .msg.me .bubble') >= 0 && ui42.indexOf('html[data-light="1"] body.chatmode.immersive .immstrip{') >= 0);
+}
+
 /* (2) RP_TSHADOW 行为(切片求值, 只依赖 localStorage/document) */
 {
   const start = themeSrc.indexOf("var RP_TSHADOW = (function(){");

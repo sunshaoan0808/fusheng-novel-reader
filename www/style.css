@@ -95,7 +95,7 @@
   --bg:#12100d; --bg2:#171411; --card:#1d1915; --card2:#23201b;
   --line:#2d2720; --line-soft:#242019;
   --ink:#ece4d3; --ink-dim:#b3a88f; --ink-faint:#9a917e; /* faint 提亮：WCAG 4.5:1 底线 */
-  --gold:#d4a24e; --gold-deep:#ad7f2f; --gold-soft:#f2ddab;
+  --on-gold:#1c1407; --gold:#d4a24e; --gold-deep:#ad7f2f; --gold-soft:#f2ddab;
   --red:#d07864; --green:#8fb573;
   /* 语义别名（P0-29/P0-39/P0-3）：这三个变量被引用了十几次却从未定义。
      未定义变量在 computed-value 阶段整体失效 —— color:var(--muted) 不是"透明"，
@@ -222,7 +222,7 @@ body{
 .avatar{
   width:44px; height:44px; border-radius:var(--r-avatar); flex:none;
   display:flex; align-items:center; justify-content:center;
-  font-family:var(--serif); font-size:calc(19px * var(--fs)); color:#1a1408;
+  font-family:var(--serif); font-size:calc(19px * var(--fs)); color:var(--on-gold);
   background:linear-gradient(135deg,var(--gold-soft),var(--gold));
   box-shadow:var(--shadow-s);
   position:relative; overflow:hidden; /* 头像图绝对定位盖住金底，失败摘除回落首字 */
@@ -354,7 +354,7 @@ body{
 .chatbar input:focus{border-color:var(--gold-deep);}
 .chatbar button{
   border:0; border-radius:999px; padding:0 22px; font-size:calc(14px * var(--fs)); font-weight:700;
-  background:var(--gold); color:#1c1407; cursor:pointer;
+  background:var(--gold); color:var(--on-gold); cursor:pointer;
 }
 .chatbar button:active{transform:scale(.94);}
 .chatbar button:disabled{opacity:.5;}
@@ -928,7 +928,7 @@ padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .scenchip{flex:0 0 auto; background:rgba(212,162,78,.07); border:1px solid var(--line);
 color:var(--ink-dim); border-radius:999px; padding:5px 12px; font-size:calc(12.5px * var(--fs)); cursor:pointer;
 min-height:44px; display:inline-flex; align-items:center;}
-.scenchip.on{background:var(--gold); border-color:var(--gold); color:#1c1407; font-weight:600;}
+.scenchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 .scenchip.off{padding:5px 9px;}
 
 
@@ -937,10 +937,10 @@ min-height:44px; display:inline-flex; align-items:center;}
 .povlabel{font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin:6px 0 6px;}
 .povrow{display:flex; gap:8px; flex-wrap:wrap;}
 .povchip{background:rgba(212,162,78,.07); border:1px solid var(--line);
-color:var(--ink-dim); border-radius:999px; padding:6px 14px; font-size:calc(13px * var(--fs)); cursor:pointer;
+color:var(--ink); border-radius:999px; padding:6px 14px; font-size:calc(13px * var(--fs)); cursor:pointer;
 /* 触控目标 ≥44px：原来 min-height:40px，差 4px。.povrow 是 flex-wrap，chip 变高只多占一行。 */
 min-height:44px; min-width:44px; display:inline-flex; align-items:center; justify-content:center;}
-.povchip.on{background:var(--gold); border-color:var(--gold); color:#1c1407; font-weight:600;}
+.povchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 
 /* ===== v21: 记忆事件簿 ===== */
 .alb-stats{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin:8px 2px 12px;}
@@ -1109,7 +1109,7 @@ button.charcard-hit:active{transform:none !important;}
 .pickchip{flex:0 0 auto; font-size:calc(12px * var(--fs)); padding:7px 13px; border-radius:999px;
   border:1px solid var(--line); background:var(--card); color:var(--ink-dim);
   min-height:44px; display:inline-flex; align-items:center;}
-.pickchip.on{background:var(--gold); border-color:var(--gold); color:#1c1407; font-weight:600;}
+.pickchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 /* P2-34：全局 button:focus-visible 给的是 8px 圆角描边，落到 999px 胶囊上
    描边变成方框，和控件形状对不上。这里按控件自己的圆角重画。 */
 .pickchip:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; border-radius:999px;}
@@ -1211,7 +1211,7 @@ button.charcard-hit:active{transform:none !important;}
   color:var(--ink); border-radius:999px; padding:8px 14px; font-size:calc(13px * var(--fs));
   cursor:pointer; white-space:nowrap; min-height:44px;}
 .cb-tool:active{transform:scale(.95);}
-.cb-tool.on{background:var(--gold); border-color:var(--gold); color:#1c1407; font-weight:600;}
+.cb-tool.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 .cb-ico{font-size:calc(15px * var(--fs)); line-height:1;}
 .cb-tx{font-size:calc(13px * var(--fs)); line-height:1;}
 .cb-tool select{background:transparent; border:0; color:inherit; font-size:calc(13px * var(--fs));
@@ -1219,7 +1219,7 @@ button.charcard-hit:active{transform:none !important;}
 .cb-inputrow{display:flex; gap:8px; align-items:center;}
 .cb-inputrow input{flex:1;}
 .cbsend{flex:none; border:0; border-radius:999px; padding:12px 26px; font-size:calc(15px * var(--fs));
-  font-weight:700; color:#1c1407; cursor:pointer;
+  font-weight:700; color:var(--on-gold); cursor:pointer;
   background:var(--gold);
   box-shadow:var(--shadow-s);}
 .cbsend:active{transform:scale(.94);}
@@ -1353,7 +1353,7 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
 .msgtools button .ic{vertical-align:0;}
 .chatbar .narrbtn{display:inline-flex; align-items:center; justify-content:center;}
 .chatbar .sendbtn{width:48px; height:48px; padding:0; border-radius:999px;
-  display:inline-flex; align-items:center; justify-content:center; color:#1c1407;}
+  display:inline-flex; align-items:center; justify-content:center; color:var(--on-gold);}
 .chatbar .stopbtn{width:48px; height:48px; padding:0; border-radius:999px;
   display:inline-flex; align-items:center; justify-content:center;}
 .back{display:inline-flex !important; align-items:center; gap:6px;}
@@ -1403,7 +1403,7 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
    五张模式卡红金同屏 = 一屏第二个主色，且三色都不在 DESIGN.md 色板内。
    印章的仪式感靠形状和 -5° 倾角，不靠第二个色相。 */
 .tm-seal{position:absolute;top:10px;right:40px;width:26px;height:26px;border-radius:7px;
-  background:var(--gold-deep);color:#1c1407;
+  background:var(--gold-deep);color:var(--on-gold);
   font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:700;line-height:1;
   display:flex;align-items:center;justify-content:center;transform:rotate(-5deg);
   border:1px solid rgba(255,255,255,.14);
@@ -1466,7 +1466,7 @@ body.chatmode.immersive #simbar{ transform:translateY(-105%); }
 .dirchip .ic{color:var(--gold)}
 /* ---- 借鉴清单 Tier2（2026-09-30） ---- */
 /* #5 Pin 教育气泡（C.AI 长按教育文案） */
-.pinedu{background:#241d12;border:1px solid var(--gold);color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;
+.pinedu{background:var(--card2);border:1px solid var(--gold);color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;
 border-radius:10px;padding:10px 12px;margin:6px 12px;cursor:pointer}
 /* #6 上下文褪色提示 */
 .ctxwarn{font-size:calc(12px * var(--fs));color:#e0a33e;background:#221a10;border:1px solid #6b4f1d;border-radius:8px;
@@ -1501,7 +1501,7 @@ padding:6px 10px;margin:6px 12px;line-height:1.6}
 .kindchips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 /* 触控目标 ≥44px：原来 padding:4px 12px + 12px 字，盒高约 26px。
    .kindchips 是 flex + flex-wrap，5 个筛选 chip 变高后仍排得下一行（5×48+4×6=264 ≤ 332）。 */
-.kindchip{background:#241d12;border:1px solid var(--line);color:var(--muted);font-size:calc(12px * var(--fs));
+.kindchip{background:var(--card2);border:1px solid var(--line);color:var(--muted);font-size:calc(12px * var(--fs));
 border-radius:999px;padding:4px 12px;cursor:pointer;min-width:44px;min-height:44px;
 display:inline-flex;align-items:center;justify-content:center}
 .kindchip.on{background:var(--gold);border-color:var(--gold);color:var(--card)}
@@ -1509,7 +1509,7 @@ display:inline-flex;align-items:center;justify-content:center}
 /* 触控目标 ≥44px：落地页标签与模型能力标签，原盒高约 27px。
    靠后这条是 .tagchip 的最终层叠结果（落地页那条早被它整体覆盖）。 */
 .tagchip{display:inline-flex;align-items:center;gap:6px;font-size:calc(13px * var(--fs));color:var(--ink);
-background:#241d12;border:1px solid var(--line);border-radius:var(--r-badge);padding:4px 12px;margin:0 6px 6px 0;cursor:pointer;
+background:var(--card2);border:1px solid var(--line);border-radius:var(--r-badge);padding:4px 12px;margin:0 6px 6px 0;cursor:pointer;
 min-width:44px;min-height:44px;justify-content:center}
 .tagchip input{width:auto;accent-color:var(--gold)}
 /* #19 记忆快照状态行 */
@@ -1575,7 +1575,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .gchars{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
 .gchip{padding:8px 14px;border-radius:999px;border:1px solid var(--line);
   font-size:calc(14px * var(--fs));cursor:pointer;background:var(--card);color:var(--ink)}
-.gchip.sel{background:var(--gold);color:#1c1407;border-color:var(--gold);font-weight:700}
+.gchip.sel{background:var(--gold);color:var(--on-gold);border-color:var(--gold);font-weight:700}
 .gstyles{display:grid;gap:8px;margin-bottom:6px}
 .gstyle{padding:10px 12px;border:1px solid var(--line);border-radius:12px;
   cursor:pointer;background:var(--card)}
@@ -1722,7 +1722,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   width:48px; height:48px; border-radius:50%;
   /* P0-2：--accent 全项目未定义，回退成亮橙 #e8a13c，一屏冒出第二个主色。
      改指主色 --gold。 */
-  background:var(--gold); color:#1c1407; border:1px solid var(--gold-deep);
+  background:var(--gold); color:var(--on-gold); border:1px solid var(--gold-deep);
   font-size:calc(22px * var(--fs));
   box-shadow:var(--shadow-s); cursor:pointer;
   touch-action:none; user-select:none; -webkit-user-select:none;
@@ -1754,8 +1754,8 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 }
 #asst_scrim{ position:fixed; inset:0; z-index:var(--z-overlay); background:rgba(0,0,0,.55); }
 /* P0-2：--accent → --gold（同 FAB） */
-.asst_msg.user{ margin-left:auto; background:var(--gold); color:#1c1407; }
-.asst_input button{ padding:10px 16px; border-radius:20px; border:none; background:var(--gold); color:#1c1407; font-size:calc(14px * var(--fs)); }
+.asst_msg.user{ margin-left:auto; background:var(--gold); color:var(--on-gold); }
+.asst_input button{ padding:10px 16px; border-radius:20px; border:none; background:var(--gold); color:var(--on-gold); font-size:calc(14px * var(--fs)); }
 .asst_head{
   padding:12px 16px; font-weight:600; font-size:calc(15px * var(--fs));
   border-bottom:1px solid var(--line,rgba(236,228,211,.1));
@@ -1901,7 +1901,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   background:var(--card2);color:var(--ink);font-size:15px;font-weight:600;cursor:pointer;}
 .pushbtn:active{transform:scale(.97);}
 .pushbtn.primary{background:linear-gradient(135deg,var(--gold),var(--gold-deep));
-  border-color:var(--gold-deep);color:#1a1408;}
+  border-color:var(--gold-deep);color:var(--on-gold);}
 .pushbtn .sub{display:block;font-size:11px;font-weight:400;opacity:.7;margin-top:2px;}
 @keyframes pushfade{from{opacity:0;}to{opacity:1;}}
 @keyframes pushpop{from{opacity:0;transform:scale(.92) translateY(8px);}to{opacity:1;transform:none;}}

@@ -25,7 +25,7 @@ body.chatmode.immersive .chatbg .bgchar.inv.on{ opacity:.6; }
   font-size:calc(12px * var(--fs)); letter-spacing:.08em; font-family:var(--serif); font-weight:600; }
 .mav{ position:relative; flex:none; width:22px; height:22px; border-radius:50%; overflow:hidden;
   display:inline-flex; align-items:center; justify-content:center;
-  font-family:var(--serif); font-size:calc(11px * var(--fs)); line-height:1; color:#1a1408; font-weight:700;
+  font-family:var(--serif); font-size:calc(11px * var(--fs)); line-height:1; color:var(--on-gold); font-weight:700;
   background:linear-gradient(135deg,var(--gold-soft),var(--gold)); box-shadow:0 0 0 1px rgba(212,162,78,.45); }
 .mav img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
 .mav.mav-ic{ background:rgba(34,30,25,.8); color:var(--gold); }
@@ -277,7 +277,7 @@ body:not(.chatmode) #asst_fab{ display:none; }
 .btn.primary, .btn.landcta, .obcard .btnrow .btn:last-child{
   background:linear-gradient(180deg,#e0b45e,#c9973f); color:#1c1407; border:1px solid var(--gold-deep);
   box-shadow:var(--shadow-s); font-weight:700; }
-.resume-go{ background:var(--gold); color:#1c1407; border-color:var(--gold-deep); font-weight:700; }
+.resume-go{ background:var(--gold); color:var(--on-gold); border-color:var(--gold-deep); font-weight:700; }
 /* 聊天工具行：.chatbar button（实心金）把 .cb-tool 盖住了，推剧情/旁白/帮我说/掷骰一排四块金——还原成次要样式 */
 .chatbar .cb-tool{ padding:8px 14px; font-size:calc(13px * var(--fs)); font-weight:400;
   background:rgba(236,228,211,.05); color:var(--ink); border:1px solid var(--line-soft); }
@@ -424,3 +424,10 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
 @media (prefers-reduced-motion: reduce){
   .polaroid.developing .sct-img, .polaroid.developing::after{ animation:none; }
   .polaroid.developing::after{ display:none; } }
+
+/* 浅色主题对比度（2026-11-28 真浏览器审计）：用户气泡与沉浸细条的文字是按
+ * 深色底写死的固定浅字，浅主题下对比度仅约 1.0/2.4，几乎看不见。
+ * data-light 由 RP_THEME.apply 按主题明暗落位。 */
+html[data-light="1"] .msg.me .bubble{ color:#33270f; background:linear-gradient(135deg, rgba(212,162,78,.34), rgba(212,162,78,.20)); border-color:rgba(138,106,36,.38); }
+html[data-light="1"] body.chatmode.immersive .immstrip{ background:rgba(250,246,235,.88); color:#3a3226; border-color:rgba(120,95,40,.28); }
+html[data-light="1"] body.chatmode.immersive .immstrip .immstrip-go{ color:var(--gold-deep); opacity:1; }
