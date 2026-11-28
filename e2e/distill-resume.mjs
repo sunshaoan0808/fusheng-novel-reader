@@ -1,5 +1,6 @@
 /* 蒸馏切页/分阶段保存/续蒸回归（2026-11-28 用户真机实报）：
- * 场景一：蒸馏中切页 → 回来应仍是进度页；单个角色蒸完立即落卡进剧本包。
+ * 场景一：蒸馏中切页 → 回来落主页（上传+剧本包，2026-11-28 晚用户改版口径：
+ * 不被进度页劫持），主页下方有实时进度条，点条进详情；单个角色蒸完立即落卡。
  * 场景二：蒸到一半 App 重启（reload）→ 上传页有未完成横幅；重传同一文件
  * 一键续蒸，已蒸的角色不重跑，完成后会话记录清除。
  * DISTILL_LLM.chat 用假实现驱动（顾晚舟挂起），其余全走真实 UI/核心/包存储。
@@ -92,8 +93,22 @@ console.log("scenario 1: staged save + nav away/back");
   const navState = await page.evaluate(() => ({
     stages: !!document.getElementById("d_stages"),
     dropzone: !!document.getElementById("d_file"),
+    strip: !!document.getElementById("d_strip_msg"),
+    stripText: (document.getElementById("d_strip_msg") || {}).textContent || "",
   }));
-  t("切页回来仍是进度页（进度不丢）", navState.stages && !navState.dropzone, navState);
+  t("切页回来落主页（不被进度页劫持）", navState.dropzone && !navState.stages, navState);
+  t("主页下方有蒸馏进度条且带实时文案", navState.strip && navState.stripText.length > 0, navState);
+  await page.tap("[data-dact='openProgress']");
+  await page.waitForTimeout(300);
+  const detail = await page.evaluate(() => ({
+    stages: !!document.getElementById("d_stages"),
+    msg: (document.getElementById("d_msg") || {}).textContent || "",
+  }));
+  t("点进度条进详情页（阶段+进度都在）", detail.stages && detail.msg.length > 0, detail);
+  await page.evaluate(() => DISTILL_UI.showHome());
+  await page.waitForTimeout(300);
+  const backHome = await page.evaluate(() => !!document.getElementById("d_strip_msg"));
+  t("从详情回主页后进度条还在", backHome);
   await page.evaluate(() => { window.__releaseB = true; });
   let done2 = true;
   try { await page.waitForFunction(() => {

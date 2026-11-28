@@ -121,20 +121,43 @@ function resumeDistill(){
 }
 
 function show(){
-  /* 蒸馏中切页再回来: 回到进度页, 不是把向导重置回上传步
-   * (2026-11-28 用户真机实报: 切页后蒸馏页面消失、进度全看不见)。
-   * 跑批循环一直在后台跑, prog/setStage 都按 id 找元素, 重渲染即可重新接上。 */
-  if(S.running){
-    S.step = 4;
-    render();
-    restoreStages();
-    var m = document.getElementById("d_msg");
-    if(m && S._lastProg) m.textContent = S._lastProg.text;
-    var b = document.getElementById("d_bar");
-    if(b && b.firstElementChild && S._lastProg) b.firstElementChild.style.width = S._lastProg.pct + "%";
-    return;
-  }
+  /* 2026-11-28 用户口径改版: 点「蒸馏」先落主页(上传+剧本包, 已蒸的卡随时点开看),
+   * 蒸馏中也不再被进度页劫持 —— 进度在主页下方成条(runStripHtml), 点条才进详情。
+   * 上一版 show() 蒸馏中强制回 step4 进度页, 用户实报: 进不去正常页面、
+   * 且切页回来进度展示像暂停了。跑批一直在后台跑, prog 双写两处元素(paintProg),
+   * 人在哪一页进度都实时刷。向导中途(steps 1-3)与完成页(5)保持原样不打扰。 */
+  if(S.running || S.step === 4) S.step = 0;
   render();
+}
+
+/* 进度详情页: 从主页进度条点进来。重渲染后把阶段与最新进度快照接回去,
+ * 后续 prog() 按 id 现找元素, 会接着实时刷。 */
+function openProgress(){
+  S.step = 4;
+  render();
+  restoreStages();
+  paintProg();
+}
+
+/* 进度双写: 详情页(#d_msg/#d_bar)与主页进度条(#d_strip_msg/#d_strip_bar)
+ * 谁在 DOM 里就刷谁, 两边都不落下。 */
+function paintProg(){
+  if(!S._lastProg) return;
+  var t = S._lastProg.text, p = S._lastProg.pct || 0;
+  var m = document.getElementById("d_msg"); if(m) m.textContent = t;
+  var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = p + "%";
+  var sm = document.getElementById("d_strip_msg"); if(sm) sm.textContent = t;
+  var sb = document.getElementById("d_strip_bar"); if(sb && sb.firstElementChild) sb.firstElementChild.style.width = p + "%";
+}
+
+/* 主页下方的蒸馏进度条(蒸馏中才出现): 显示最新进度, 整条可点进详情。 */
+function runStripHtml(){
+  var p = S._lastProg || {text: "准备...", pct: 0};
+  return `<h2 class="sec">蒸馏进行中</h2><div class="card" data-dact="openProgress" style="border-color:var(--gold);cursor:pointer">
+    <div id="d_strip_msg" style="font-size:calc(13px * var(--fs))">${esc(p.text)}</div>
+    <div id="d_strip_bar" style="height:8px;background:var(--line);border-radius:4px;margin-top:10px"><i style="display:block;height:100%;width:${p.pct || 0}%;background:var(--gold);border-radius:4px"></i></div>
+    <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:8px">蒸馏在后台继续，点这里看进度详情 ›</div>
+  </div>`;
 }
 
 function stepDots(){
@@ -206,7 +229,8 @@ function renderUpload(){
     </div>
   </div>
   ${renderTaskHistory()}
-  ${pkgs.length ? `<h2 class="sec">已有剧本包 (${pkgs.length})</h2>` + pkgListHtml(pkgs, true) : ""}`;
+  ${pkgs.length ? `<h2 class="sec">已有剧本包 (${pkgs.length})</h2>` + pkgListHtml(pkgs, true) : ""}
+  ${S.running ? runStripHtml() : ""}`;
 }
 
 function selCount(){
@@ -548,6 +572,7 @@ function renderDistill(){
       <i style="display:block;height:100%;width:0;background:var(--gold);border-radius:4px"></i></div>
     <div id="d_msg" style="font-size:calc(12px * var(--fs));margin-top:8px">准备...</div>
     ${(pauseBtn || abortBtn) ? `<div class="btnrow" style="margin-top:12px">${pauseBtn}${abortBtn}</div>` : ""}
+    ${S.running ? `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="DISTILL_UI.showHome()">← 返回主页（蒸馏继续在后台跑）</button></div>` : ""}
     ${!S.running ? `<div class="btnrow" style="margin-top:12px"><button class="btn" data-dact="backToUpload">← 返回上传</button></div>` : ""}
   </div><div id="d_results"></div>`;
 }
@@ -788,6 +813,8 @@ async function onStartDistill(){
     while(S.paused && S.running && !S.aborted){
       var m = document.getElementById("d_msg");
       if(m) m.textContent = "已暂停，点击继续恢复…";
+      var sm = document.getElementById("d_strip_msg");
+      if(sm) sm.textContent = "已暂停，点击继续恢复…";
       await new Promise(function(r){ setTimeout(r, 500); });
     }
   }
@@ -815,8 +842,7 @@ async function onStartDistill(){
   function prog(msg, pct){
     var stat = (window.DISTILL_LLM && DISTILL_LLM.fmtStats) ? DISTILL_LLM.fmtStats() : "";
     S._lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
-    var m = document.getElementById("d_msg"); if(m) m.textContent = S._lastProg.text;
-    var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = (pct || 0) + "%";
+    paintProg();
   }
 
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(S.fileName, chars, depth);
@@ -1004,7 +1030,12 @@ async function onStartDistill(){
         }).catch(function(e){ console.log("文风抽取跳过:", e.message); });
       }
     }catch(e){}
-    setTimeout(function(){ S.step = 5; render(); }, 1500);
+    /* 完成落点: 在详情页看着的人照旧去完成页; 在主页的人原地刷新
+     * (进度条消失、包列表更新), 不再被无条件拽走。 */
+    setTimeout(function(){
+      if(S.step === 4){ S.step = 5; render(); }
+      else if(S.step === 0){ render(); }
+    }, 1500);
   }catch(e){
     S.running = false;
     saveCkpt(true);   // 中止/出错时把已有进度落盘，下次能续
@@ -1220,8 +1251,7 @@ async function startRedo(){
   S._stageState = stEl ? stEl.innerHTML : "";
   function prog(msg, pct){
     S._lastProg = {text: msg, pct: pct || 0};
-    var m = document.getElementById("d_msg"); if(m) m.textContent = msg;
-    var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = (pct || 0) + "%";
+    paintProg();
   }
   try{
     _arbAccum = DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {};
@@ -1758,7 +1788,7 @@ async function regenOpenings(pkgId, charName){
   }
 }
 
-var api = {show: show, showHome: showHome, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
+var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   buildRedoGuidance: buildRedoGuidance, mergeRedoneFields: mergeRedoneFields,
@@ -2005,6 +2035,7 @@ function onDelegatedClick(e){
         deletePackagesFlow(DISTILL_PACKAGE.listPackages().map(function(p){ return p.id; }));
         break;
       case "resumeDistill": api.resumeDistill(); break;
+      case "openProgress": openProgress(); break;
       case "openRedo": renderRedoPanel(d.did, d.dname); break;
       case "startRedo": startRedo(); break;
       case "backToUpload": S.step = 0; render(); break;
