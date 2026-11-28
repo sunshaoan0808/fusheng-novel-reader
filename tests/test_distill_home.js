@@ -19,14 +19,20 @@ function fnBody(name) {
 t("show() 不再把蒸馏中用户拽进进度页", !/S\.step = 4/.test(fnBody("show")));
 t("show() 蒸馏中落主页(step 0)", /S\.step = 0/.test(fnBody("show")));
 t("openProgress 存在且进 step 4", /S\.step = 4/.test(fnBody("openProgress")));
-t("openProgress 接回阶段与进度快照", /restoreStages\(\)/.test(fnBody("openProgress")) && /paintProg\(\)/.test(fnBody("openProgress")));
+t("openProgress 接回阶段与进度快照", /restoreStages\(\)/.test(fnBody("openProgress")) && /paintProg\(r\)/.test(fnBody("openProgress")));
 t("paintProg 双写详情与主页条", /d_msg/.test(fnBody("paintProg")) && /d_strip_msg/.test(fnBody("paintProg")) && /d_strip_bar/.test(fnBody("paintProg")));
-t("主页含进度条渲染(蒸馏中)", /S\.running \? runStripHtml\(\)/.test(src));
+t("主页含进度条渲染(按 run 列表)", /runStripsHtml\(\)/.test(src) && /var RUNS = \{\}/.test(src));
 t("进度条整条可点进详情", /data-dact="openProgress"/.test(fnBody("runStripHtml")));
-t("点击分发接了 openProgress", /case "openProgress": openProgress\(\)/.test(src));
-t("两处 prog() 都走 paintProg", (src.match(/paintProg\(\);/g) || []).length >= 2);
-t("完成落点按所在页分流", /S\.step === 4\)\{ S\.step = 5; render\(\); \}/.test(src) && /else if\(S\.step === 0\)\{ render\(\); \}/.test(src));
+t("点击分发接了 openProgress(带包 id)", /case "openProgress": openProgress\(d\.did\)/.test(src));
+t("两处 prog() 都走 paintProg(run)", (src.match(/paintProg\(run\)/g) || []).length >= 2);
+t("完成落点按所在页分流", /S\.viewPkgId === run\.pkgId && S\.step === 4\)\{ S\.step = 5; render\(\); \}/.test(src) && /else if\(S\.step === 0\)\{ render\(\); \}/.test(src));
 t("详情页蒸馏中有返回主页按钮", /返回主页（蒸馏继续在后台跑）/.test(src));
+t("开跑注册独立 run 上下文", /RUNS\[run\.pkgId\] = run/.test(src));
+t("同包重复开跑被拦下去看现有 run", /if\(RUNS\[S\.pkg\.id\]\)\{ openProgress\(S\.pkg\.id\); return; \}/.test(src));
+t("落卡按包 id 不读全局 pkg", /function saveCardFor\(pkgId, ch, entry\)/.test(src) && /saveCharacterCard\(pkgId, ch, card\)/.test(src));
+t("会话按包多条存储", /nd_distill_sessions/.test(src) && /function writeSessionFor/.test(src));
+t("运行中的包禁止删除", /if\(RUNS\[pkgId\]\)\{ alert\("这个剧本包正在蒸馏中/.test(src));
+t("重蒸与整本同包互斥", /if\(RUNS\[R\.pkgId\]\)\{ alert\("这个剧本包正在蒸馏中，等它跑完再来重蒸"\)/.test(src));
 
 /* 行为: 假 DOM 下 show() 落主页, 上传区与剧本包列表都在 */
 const mem = new Map();

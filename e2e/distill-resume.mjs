@@ -93,8 +93,8 @@ console.log("scenario 1: staged save + nav away/back");
   const navState = await page.evaluate(() => ({
     stages: !!document.getElementById("d_stages"),
     dropzone: !!document.getElementById("d_file"),
-    strip: !!document.getElementById("d_strip_msg"),
-    stripText: (document.getElementById("d_strip_msg") || {}).textContent || "",
+    strip: !!document.querySelector("[id^=\"d_strip_msg_\"]"),
+    stripText: (document.querySelector("[id^=\"d_strip_msg_\"]") || {}).textContent || "",
   }));
   t("切页回来落主页（不被进度页劫持）", navState.dropzone && !navState.stages, navState);
   t("主页下方有蒸馏进度条且带实时文案", navState.strip && navState.stripText.length > 0, navState);
@@ -107,7 +107,7 @@ console.log("scenario 1: staged save + nav away/back");
   t("点进度条进详情页（阶段+进度都在）", detail.stages && detail.msg.length > 0, detail);
   await page.evaluate(() => DISTILL_UI.showHome());
   await page.waitForTimeout(300);
-  const backHome = await page.evaluate(() => !!document.getElementById("d_strip_msg"));
+  const backHome = await page.evaluate(() => !!document.querySelector("[id^=\"d_strip_msg_\"]"));
   t("从详情回主页后进度条还在", backHome);
   await page.evaluate(() => { window.__releaseB = true; });
   let done2 = true;

@@ -10,10 +10,20 @@ var S = {
   discovered: [],   // 发现的角色
   selected: {},     // 选中的角色名
   pkg: null,
-  running: false,
+  running: false,   // 镜像: 是否有任一 run 在跑 (syncRunning 维护)
+  viewPkgId: null,  // 进度详情页正在看哪个包的 run
   pkgSelMode: false,
   pkgSel: {}
 };
+
+/* 多剧本并行蒸馏 (2026-11-28 用户拍板): 运行状态按剧本包拆成独立 run 上下文。
+ * 向导状态 (S) 只负责"正在准备的那一本", 开跑即脱钩进 RUNS —— 两本书同时蒸
+ * 互不踩状态 (此前全局单例: 第二本开跑会把第一本的卡落进错误的包)。
+ * run = {pkgId, novel, fileName, chunks, depth, chars, paused, aborted,
+ *        stageState, lastProg, arbAccum, doneChars, saveCkpt} */
+var RUNS = {};
+function syncRunning(){ S.running = Object.keys(RUNS).length > 0; }
+function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
 /* P2-11: 收敛到 escutil.js 的 escH()（此前只转 & < >，现统一为全实体转义）；
    独立加载（测试 vm）无 escH 时回退同款实现 */
@@ -36,20 +46,47 @@ function ckptFingerprint(fileName, chars, depth){
 }
 
 /* 未完成蒸馏的会话记录: 与断点 (nd_distill_ckpt_*) 配套 —— 断点存块级进度,
- * 会话存"哪本书/哪些角色/哪个包/已完成几个", 让续蒸入口找得到、说得清。 */
+ * 会话存"哪本书/哪些角色/哪个包/已完成几个", 让续蒸入口找得到、说得清。
+ * 并行蒸馏后按包存多条 (nd_distill_sessions = {pkgId: sess});
+ * 旧单条 nd_distill_session 首次读时自动迁入。 */
 var SESSION_KEY = "nd_distill_session";
-function readSession(){
-  try{ return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }catch(e){ return null; }
+var SESSIONS_KEY = "nd_distill_sessions";
+function readSessions(){
+  var all = {};
+  try{ all = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "{}") || {}; }catch(e){}
+  try{
+    var legacy = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+    if(legacy && legacy.pkgId && !all[legacy.pkgId]){
+      all[legacy.pkgId] = legacy;
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(all));
+      localStorage.removeItem(SESSION_KEY);
+    }
+  }catch(e){}
+  return all;
 }
-function clearSession(){
+function readSession(pkgId){
+  var all = readSessions();
+  if(pkgId) return all[pkgId] || null;
+  var ks = Object.keys(all);
+  return ks.length ? all[ks[0]] : null;
+}
+function writeSessionFor(sess){
+  if(!sess || !sess.pkgId) return;
+  var all = readSessions();
+  all[sess.pkgId] = sess;
+  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){}
+}
+function clearSession(pkgId){
+  var all = readSessions();
+  if(pkgId) delete all[pkgId]; else all = {};
+  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){}
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
 }
 
 /* 分阶段保存: 一个角色蒸完就立刻把它的卡写进剧本包。
  * (此前卡要等全部角色跑完才批量生成, 中途切页/卡住/被杀 = 包里 0 张卡。) */
-var _arbAccum = {};
-function saveCardFor(ch, entry){
-  if(!entry || !S.pkg) return false;
+function saveCardFor(pkgId, ch, entry){
+  if(!entry || !pkgId) return false;
   var anyField = Object.keys(entry.fields || {}).some(function(k){
     return k !== "early" && k !== "mid" && k !== "late" && String(entry.fields[k] || "").trim();
   });
@@ -61,14 +98,14 @@ function saveCardFor(ch, entry){
     first_mes: "",
     _distill: entry.fields
   };
-  DISTILL_PACKAGE.saveCharacterCard(S.pkg.id, ch, card);
+  DISTILL_PACKAGE.saveCharacterCard(pkgId, ch, card);
   return true;
 }
-function saveArbFor(ch, entry){
-  if(!entry || !S.pkg) return;
+function saveArbFor(run, ch, entry){
+  if(!entry || !run) return;
   if((entry.conflicts || []).length || (entry.gateFailures || []).length){
-    _arbAccum[ch] = {conflicts: entry.conflicts || [], gateFailures: entry.gateFailures || []};
-    try{ DISTILL_PACKAGE.saveData(S.pkg.id, "arbitration", _arbAccum); }catch(e){}
+    run.arbAccum[ch] = {conflicts: entry.conflicts || [], gateFailures: entry.gateFailures || []};
+    try{ DISTILL_PACKAGE.saveData(run.pkgId, "arbitration", run.arbAccum); }catch(e){}
   }
 }
 
@@ -78,21 +115,26 @@ function showHome(){
 }
 
 function resumeBannerHtml(){
-  var sess = readSession();
-  if(!sess || S.running) return "";
-  var hasCkpt = false;
-  try{ hasCkpt = !!localStorage.getItem(sess.ckptKey); }catch(e){}
-  if(!hasCkpt) return "";
-  var total = (sess.chars || []).length;
-  var doneN = (sess.done || []).length;
-  var canNow = !!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length);
-  return `<div class="card" style="border-color:var(--gold)">` +
-    `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》</div>` +
-    `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。</div>` +
-    (canNow
-      ? `<button class="btn primary" data-dact="resumeDistill">继续蒸馏 →</button>`
-      : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「继续蒸馏」按钮。</div>`) +
-    `</div>`;
+  var all = readSessions();
+  var out = "";
+  Object.keys(all).forEach(function(pkgId){
+    var sess = all[pkgId];
+    if(!sess || RUNS[pkgId]) return;   // 正在跑的包走进度条, 不出续蒸横幅
+    var hasCkpt = false;
+    try{ hasCkpt = !!localStorage.getItem(sess.ckptKey); }catch(e){}
+    if(!hasCkpt) return;
+    var total = (sess.chars || []).length;
+    var doneN = (sess.done || []).length;
+    var canNow = !!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length);
+    out += `<div class="card" style="border-color:var(--gold)">` +
+      `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》</div>` +
+      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。</div>` +
+      (canNow
+        ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">继续蒸馏 →</button>`
+        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「继续蒸馏」按钮。</div>`) +
+      `</div>`;
+  });
+  return out;
 }
 function paintResumeBanner(){
   var slot = document.getElementById("d_resume_slot");
@@ -100,9 +142,10 @@ function paintResumeBanner(){
 }
 
 /* 续蒸: 复用会话记录里的包与角色名单, 断点按指纹自动接上已蒸的块。 */
-function resumeDistill(){
-  var sess = readSession();
+function resumeDistill(pkgId){
+  var sess = readSession(pkgId);
   if(!sess) return;
+  if(RUNS[sess.pkgId]){ openProgress(sess.pkgId); return; }
   if(!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length)){
     alert("请先重新上传同一个文件：" + sess.fileName + ".txt");
     return;
@@ -130,34 +173,49 @@ function show(){
   render();
 }
 
-/* 进度详情页: 从主页进度条点进来。重渲染后把阶段与最新进度快照接回去,
- * 后续 prog() 按 id 现找元素, 会接着实时刷。 */
-function openProgress(){
+/* 进度详情页: 从主页进度条点进来 (pkgId 指明看哪个包的 run)。
+ * 重渲染后把该 run 的阶段与最新进度快照接回去, 后续 prog 按 run 现刷。 */
+function openProgress(pkgId){
+  if(pkgId) S.viewPkgId = pkgId;
+  if(!viewedRun()){
+    var ids = Object.keys(RUNS);
+    if(ids.length) S.viewPkgId = ids[0];
+  }
   S.step = 4;
   render();
   restoreStages();
-  paintProg();
+  var r = viewedRun();
+  if(r) paintProg(r);
 }
 
-/* 进度双写: 详情页(#d_msg/#d_bar)与主页进度条(#d_strip_msg/#d_strip_bar)
- * 谁在 DOM 里就刷谁, 两边都不落下。 */
-function paintProg(){
-  if(!S._lastProg) return;
-  var t = S._lastProg.text, p = S._lastProg.pct || 0;
-  var m = document.getElementById("d_msg"); if(m) m.textContent = t;
-  var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = p + "%";
-  var sm = document.getElementById("d_strip_msg"); if(sm) sm.textContent = t;
-  var sb = document.getElementById("d_strip_bar"); if(sb && sb.firstElementChild) sb.firstElementChild.style.width = p + "%";
+/* 进度双写: 详情页在看这个 run 时刷 #d_msg/#d_bar; 主页上这个 run 的
+ * 进度条 (#d_strip_msg_<pkgId>/#d_strip_bar_<pkgId>) 在就刷。两边都不落下。 */
+function paintProg(run){
+  if(!run || !run.lastProg) return;
+  var t = run.lastProg.text, p = run.lastProg.pct || 0;
+  if(S.viewPkgId === run.pkgId && S.step === 4){
+    var m = document.getElementById("d_msg"); if(m) m.textContent = t;
+    var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = p + "%";
+  }
+  var sm = document.getElementById("d_strip_msg_" + run.pkgId); if(sm) sm.textContent = t;
+  var sb = document.getElementById("d_strip_bar_" + run.pkgId); if(sb && sb.firstElementChild) sb.firstElementChild.style.width = p + "%";
 }
 
-/* 主页下方的蒸馏进度条(蒸馏中才出现): 显示最新进度, 整条可点进详情。 */
-function runStripHtml(){
-  var p = S._lastProg || {text: "准备...", pct: 0};
-  return `<h2 class="sec">蒸馏进行中</h2><div class="card" data-dact="openProgress" style="border-color:var(--gold);cursor:pointer">
-    <div id="d_strip_msg" style="font-size:calc(13px * var(--fs))">${esc(p.text)}</div>
-    <div id="d_strip_bar" style="height:8px;background:var(--line);border-radius:4px;margin-top:10px"><i style="display:block;height:100%;width:${p.pct || 0}%;background:var(--gold);border-radius:4px"></i></div>
+/* 主页下方的蒸馏进度条: 每个在跑的包一条, 显示书名+最新进度, 整条可点进详情。 */
+function runStripHtml(run){
+  var p = run.lastProg || {text: "准备...", pct: 0};
+  var doneN = (run.doneChars || []).length, total = (run.chars || []).length;
+  return `<div class="card" data-dact="openProgress" data-did="${esc(run.pkgId)}" style="border-color:var(--gold);cursor:pointer;margin-bottom:8px">
+    <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:4px">《${esc(run.fileName || run.novel || "")}》${total ? ` · 已保存 ${doneN}/${total} 个角色` : ""}</div>
+    <div id="d_strip_msg_${esc(run.pkgId)}" style="font-size:calc(13px * var(--fs))">${esc(p.text)}</div>
+    <div id="d_strip_bar_${esc(run.pkgId)}" style="height:8px;background:var(--line);border-radius:4px;margin-top:10px"><i style="display:block;height:100%;width:${p.pct || 0}%;background:var(--gold);border-radius:4px"></i></div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:8px">蒸馏在后台继续，点这里看进度详情 ›</div>
   </div>`;
+}
+function runStripsHtml(){
+  var ids = Object.keys(RUNS);
+  if(!ids.length) return "";
+  return `<h2 class="sec">蒸馏进行中 (${ids.length})</h2>` + ids.map(function(id){ return runStripHtml(RUNS[id]); }).join("");
 }
 
 function stepDots(){
@@ -230,7 +288,7 @@ function renderUpload(){
   </div>
   ${renderTaskHistory()}
   ${pkgs.length ? `<h2 class="sec">已有剧本包 (${pkgs.length})</h2>` + pkgListHtml(pkgs, true) : ""}
-  ${S.running ? runStripHtml() : ""}`;
+  ${runStripsHtml()}`;
 }
 
 function selCount(){
@@ -560,45 +618,55 @@ async function onGenPlan(){
 }
 
 function renderDistill(){
-  var pauseBtn = S.running ?
-    (S.paused ?
+  var run = viewedRun();
+  if(!run){
+    return `<div class="card">
+    <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim)">这个蒸馏已经结束了。</div>
+    <div class="btnrow" style="margin-top:12px"><button class="btn" onclick="DISTILL_UI.showHome()">← 返回主页</button></div>
+  </div><div id="d_results"></div>`;
+  }
+  var pauseBtn = run.paused ?
       `<button class="btn primary" id="d_resume" style="flex:1">▶ 继续</button>` :
-      `<button class="btn" id="d_pause" style="flex:1">⏸ 暂停</button>`) : "";
+      `<button class="btn" id="d_pause" style="flex:1">⏸ 暂停</button>`;
   // 3600 次调用按 15s/次是 15 小时；只有"暂停"没有"中止"，误点一次就只能杀进程
-  var abortBtn = S.running ? `<button class="btn" id="d_abort" style="flex:1;color:#e74c3c">■ 中止</button>` : "";
+  var abortBtn = `<button class="btn" id="d_abort" style="flex:1;color:#e74c3c">■ 中止</button>`;
   return `<div class="card">
+    <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">《${esc(run.fileName || run.novel || "")}》</div>
     <div id="d_stages"></div>
     <div id="d_bar" style="height:8px;background:var(--line);border-radius:4px;margin-top:12px">
       <i style="display:block;height:100%;width:0;background:var(--gold);border-radius:4px"></i></div>
     <div id="d_msg" style="font-size:calc(12px * var(--fs));margin-top:8px">准备...</div>
-    ${(pauseBtn || abortBtn) ? `<div class="btnrow" style="margin-top:12px">${pauseBtn}${abortBtn}</div>` : ""}
-    ${S.running ? `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="DISTILL_UI.showHome()">← 返回主页（蒸馏继续在后台跑）</button></div>` : ""}
-    ${!S.running ? `<div class="btnrow" style="margin-top:12px"><button class="btn" data-dact="backToUpload">← 返回上传</button></div>` : ""}
+    <div class="btnrow" style="margin-top:12px">${pauseBtn}${abortBtn}</div>
+    <div class="btnrow" style="margin-top:12px"><button class="btn" onclick="DISTILL_UI.showHome()">← 返回主页（蒸馏继续在后台跑）</button></div>
   </div><div id="d_results"></div>`;
 }
 
 function abortDistill(){
-  if(!S.running) return;
+  var run = viewedRun();
+  if(!run) return;
   if(typeof confirm === "function" &&
      !confirm("中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。")) return;
-  S.aborted = true;
-  S.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
-  try{ if(S._saveCkpt) S._saveCkpt(true); }catch(e){}
+  run.aborted = true;
+  run.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
+  try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){}
 }
 
 function togglePause(){
-  S.paused = !S.paused;
-  if(S.paused && S._saveCkpt){ try{ S._saveCkpt(true); }catch(e){} }
+  var run = viewedRun();
+  if(!run) return;
+  run.paused = !run.paused;
+  if(run.paused && run.saveCkpt){ try{ run.saveCkpt(true); }catch(e){} }
   render();
   // 恢复渲染后需要重建 stages 显示
-  if(S.running) restoreStages();
+  restoreStages();
+  paintProg(run);
 }
-// 暂停后重渲染会清空 stages，用 S._stageState 恢复
+// 暂停后重渲染会清空 stages，用当前查看的 run 的 stageState 恢复
 function restoreStages(){
-  // 由 onStartDistill 维护 S._stageState
+  var run = viewedRun();
   var stEl = document.getElementById("d_stages");
-  if(!stEl || !S._stageState) return;
-  stEl.innerHTML = S._stageState;
+  if(!stEl || !run || !run.stageState) return;
+  stEl.innerHTML = run.stageState;
 }
 
 function pkgDoneCount(p){
@@ -800,20 +868,30 @@ async function onStartDistill(){
     Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
   var depth = S.depth || "full";
   if(!chars.length){ alert("请至少选一个角色"); return; }
+  if(!S.pkg){ alert("剧本包不存在，请重新走一遍发现流程"); return; }
+  if(RUNS[S.pkg.id]){ openProgress(S.pkg.id); return; }   // 同一个包已在跑: 去看它, 不重开
 
+  /* 开跑即脱钩: 把这一本的全部运行状态装进 run, 注册进 RUNS。
+   * 之后向导 (S) 可以立刻去准备下一本书, 两边互不干扰。 */
+  var run = {
+    pkgId: S.pkg.id, novel: S.pkg.novel || S.fileName, fileName: S.fileName,
+    chunks: S.chunks, depth: depth, chars: chars.slice(),
+    paused: false, aborted: false, stageState: "", lastProg: null,
+    arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full"
+  };
+  RUNS[run.pkgId] = run; syncRunning();
+  S.viewPkgId = run.pkgId;
   S.step = 4; render();
-  S.running = true;
-  S.paused = false;
-  S.aborted = false;
-  S._stageState = "";
-  if(window.DISTILL_LLM && DISTILL_LLM.resetStats) DISTILL_LLM.resetStats();
+  if(Object.keys(RUNS).length === 1 && window.DISTILL_LLM && DISTILL_LLM.resetStats) DISTILL_LLM.resetStats();
 
   // 暂停检查: 在每个 await 前调用，暂停时阻塞；中止时不阻塞
   async function waitIfPaused(){
-    while(S.paused && S.running && !S.aborted){
-      var m = document.getElementById("d_msg");
-      if(m) m.textContent = "已暂停，点击继续恢复…";
-      var sm = document.getElementById("d_strip_msg");
+    while(run.paused && RUNS[run.pkgId] === run && !run.aborted){
+      if(S.viewPkgId === run.pkgId && S.step === 4){
+        var m = document.getElementById("d_msg");
+        if(m) m.textContent = "已暂停，点击继续恢复…";
+      }
+      var sm = document.getElementById("d_strip_msg_" + run.pkgId);
       if(sm) sm.textContent = "已暂停，点击继续恢复…";
       await new Promise(function(r){ setTimeout(r, 500); });
     }
@@ -826,42 +904,48 @@ async function onStartDistill(){
   ];
   if(depth === "full") stages.push({id: "plot", label: "剧情+世界书"});
 
-  var stEl = document.getElementById("d_stages");
-  stEl.innerHTML = stages.map(function(s){
-    return `<div id="d_stage_${s.id}" style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--ink-faint)">○ ${s.label}</div>`;
-  }).join("");
+  /* 阶段状态由数据 (stageMap) 生成 HTML, 不再从 DOM 反读 —— 人不在详情页时状态照样准。 */
+  var stageMap = {};
+  function stageHtml(){
+    return stages.map(function(s){
+      var st = stageMap[s.id] || "";
+      var icon = st === "run" ? "◉ " : st === "done" ? "● " : "○ ";
+      var color = st === "run" ? "var(--gold)" : st === "done" ? "var(--ink)" : "var(--ink-faint)";
+      return `<div id="d_stage_${s.id}" style="font-size:calc(13px * var(--fs));padding:4px 0;color:${color}">${icon}${s.label}</div>`;
+    }).join("");
+  }
+  run.stageState = stageHtml();
+  restoreStages();
 
   function setStage(id, st){
-    var el = document.getElementById("d_stage_" + id);
-    if(!el) return;
-    el.innerHTML = (st === "run" ? "◉ " : st === "done" ? "● " : "○ ") + el.textContent.slice(2);
-    el.style.color = st === "run" ? "var(--gold)" : st === "done" ? "var(--ink)" : "var(--ink-faint)";
-    var stEl = document.getElementById("d_stages");
-    if(stEl) S._stageState = stEl.innerHTML;
+    stageMap[id] = st;
+    run.stageState = stageHtml();
+    if(S.viewPkgId === run.pkgId && S.step === 4){
+      var stEl = document.getElementById("d_stages");
+      if(stEl) stEl.innerHTML = run.stageState;
+    }
   }
   function prog(msg, pct){
     var stat = (window.DISTILL_LLM && DISTILL_LLM.fmtStats) ? DISTILL_LLM.fmtStats() : "";
-    S._lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
-    paintProg();
+    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
+    paintProg(run);
   }
 
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(S.fileName, chars, depth);
   // 记下「包 -> 断点键」，删除剧本包时才能把对应断点一起清掉
   try{
     var _ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
-    _ci[S.pkg.id] = ckptKey;
+    _ci[run.pkgId] = ckptKey;
     localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(_ci));
   }catch(e){}
   var checkpoint = {};
   try{ checkpoint = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
   if(checkpoint.aliasMap) prog("发现上次未完成的断点，继续跑…", 0);
-  _arbAccum = {};
-  var _doneChars = [];
   function writeSession(){
-    try{ localStorage.setItem(SESSION_KEY, JSON.stringify({
-      fileName: S.fileName, chars: chars, depth: depth, pkgId: S.pkg ? S.pkg.id : "",
-      ckptKey: ckptKey, done: _doneChars.slice(), ts: Date.now()
-    })); }catch(e){}
+    writeSessionFor({
+      fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
+      ckptKey: ckptKey, done: run.doneChars.slice(), ts: Date.now()
+    });
   }
   writeSession();
   /* checkpoint 每完成一块就全量重写一次 → 写入量随进度平方增长，真机上表现为进度条周期性卡顿。
@@ -877,9 +961,9 @@ async function onStartDistill(){
     _ckptDirty++;
     saveCkpt(false);
   }
-  S._saveCkpt = function(force){ saveCkpt(force); };
+  run.saveCkpt = function(force){ saveCkpt(force); };
   function abortGuard(){
-    if(S.aborted) throw new Error("__aborted__");
+    if(run.aborted) throw new Error("__aborted__");
   }
 
   try{
@@ -888,10 +972,10 @@ async function onStartDistill(){
     setStage("alias", "run");
     var aliasMap = checkpoint.aliasMap || {};
     if(!checkpoint.aliasMap){
-      var ar = DISTILL_ALIAS.booknlpCluster(S.chunks, chars, {}, []);
+      var ar = DISTILL_ALIAS.booknlpCluster(run.chunks, chars, {}, []);
       aliasMap = Object.assign({}, ar.direct);
       if(Object.keys(ar.cands).length){
-        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, S.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); });
+        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, run.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); });
         Object.assign(aliasMap, judged);
       }
       checkpoint.aliasMap = aliasMap;
@@ -903,31 +987,31 @@ async function onStartDistill(){
     // 画像
     await waitIfPaused();
     setStage("profile", "run");
-    var profiles = await DISTILL_CORE.distillNovel(S.chunks, chars, {
+    var profiles = await DISTILL_CORE.distillNovel(run.chunks, chars, {
       checkpoint: checkpoint,
       aliasMap: aliasMap,   // 上一段算出的 {别名: 正名}，缺了它正文用简称的章节会被整章跳过
       // 完整模式下顺带把每块梗概一起产出，剧情阶段的 summarizeChunks 直接复用这块缓存
       withPlotSummary: depth === "full",
-      shouldPause: function(){ return S.paused; },
-      shouldAbort: function(){ return !!S.aborted; },
+      shouldPause: function(){ return run.paused; },
+      shouldAbort: function(){ return !!run.aborted; },
       onProgress: function(d, t, m){ prog("[画像] " + m, 20 + d / t * 30); },
       onCheckpoint: function(){ onCkpt(); },
       onCharacterDone: function(ch, entry){
-        /* 分阶段保存: 这个角色的卡立刻进剧本包, 不等整轮结束 */
-        if(saveCardFor(ch, entry)){
-          if(_doneChars.indexOf(ch) < 0) _doneChars.push(ch);
-          prog("✓ " + ch + " 已保存进剧本包（" + _doneChars.length + "/" + chars.length + "）",
-            20 + _doneChars.length / chars.length * 30);
+        /* 分阶段保存: 这个角色的卡立刻进它自己的剧本包, 不等整轮结束 */
+        if(saveCardFor(run.pkgId, ch, entry)){
+          if(run.doneChars.indexOf(ch) < 0) run.doneChars.push(ch);
+          prog("✓ " + ch + " 已保存进剧本包（" + run.doneChars.length + "/" + chars.length + "）",
+            20 + run.doneChars.length / chars.length * 30);
         }
-        saveArbFor(ch, entry);
-        checkpoint.doneChars = _doneChars.slice();
+        saveArbFor(run, ch, entry);
+        checkpoint.doneChars = run.doneChars.slice();
         saveCkpt(true);
         writeSession();
       }
     });
     // 存角色卡进剧本包: 全套模式已在每个角色完成时分阶段落卡, 这里全量再补一遍兜底
     // (旧批量模式没有分人回调; 全空条目 = 被门禁全拦, 不建空卡, 只留仲裁报告)
-    chars.forEach(function(ch){ saveCardFor(ch, profiles[ch]); });
+    chars.forEach(function(ch){ saveCardFor(run.pkgId, ch, profiles[ch]); });
     // 全套模式: 仲裁冲突与门禁失败落盘, 供人工复核 (不静默吞)
     var arbReport = {};
     chars.forEach(function(ch){
@@ -935,7 +1019,7 @@ async function onStartDistill(){
         arbReport[ch] = {conflicts: profiles[ch].conflicts || [], gateFailures: profiles[ch].gateFailures || []};
       }
     });
-    if(Object.keys(arbReport).length) DISTILL_PACKAGE.saveData(S.pkg.id, "arbitration", arbReport);
+    if(Object.keys(arbReport).length) DISTILL_PACKAGE.saveData(run.pkgId, "arbitration", arbReport);
     setStage("profile", "done");
     saveCkpt(true);
     abortGuard();   // 已完成的角色卡已落盘，可以安全停下
@@ -943,9 +1027,9 @@ async function onStartDistill(){
     // 关系
     await waitIfPaused();
     setStage("relations", "run");
-    var edges = DISTILL_RELATIONS.extractPairs(S.chunks, chars, aliasMap, {});
-    await DISTILL_RELATIONS.enrichEdges(edges, function(d, t, m){ prog("[关系] " + m, 50 + d / t * 15); }, {shouldPause: function(){ return S.paused; }, shouldAbort: function(){ return !!S.aborted; }});
-    DISTILL_PACKAGE.saveData(S.pkg.id, "relations", edges);
+    var edges = DISTILL_RELATIONS.extractPairs(run.chunks, chars, aliasMap, {});
+    await DISTILL_RELATIONS.enrichEdges(edges, function(d, t, m){ prog("[关系] " + m, 50 + d / t * 15); }, {shouldPause: function(){ return run.paused; }, shouldAbort: function(){ return !!run.aborted; }});
+    DISTILL_PACKAGE.saveData(run.pkgId, "relations", edges);
     setStage("relations", "done");
     abortGuard();
 
@@ -953,10 +1037,10 @@ async function onStartDistill(){
     if(depth === "full"){
       await waitIfPaused();
       setStage("plot", "run");
-      var summaries = await DISTILL_PLOT.summarizeChunks(S.chunks, chars, aliasMap, {
+      var summaries = await DISTILL_PLOT.summarizeChunks(run.chunks, chars, aliasMap, {
         checkpoint: checkpoint,
-        shouldPause: function(){ return S.paused; },
-        shouldAbort: function(){ return !!S.aborted; },
+        shouldPause: function(){ return run.paused; },
+        shouldAbort: function(){ return !!run.aborted; },
         onProgress: function(d, t, m){ prog("[剧情] " + m, 65 + d / t * 20); },
         onCheckpoint: function(){ onCkpt(); }
       });
@@ -964,91 +1048,95 @@ async function onStartDistill(){
       var conflicts = await DISTILL_PLOT.extractConflicts(sections, {});
       var arcs = await DISTILL_PLOT.extractArcs(chars, summaries, {});
       var pairs = DISTILL_PLOT.pairForeshadowing(summaries, {});
-      DISTILL_PACKAGE.saveData(S.pkg.id, "plot", {sections: sections, conflicts: conflicts, arcs: arcs, pairs: pairs});
-      DISTILL_PACKAGE.saveData(S.pkg.id, "timeline", DISTILL_PLOT.buildTimeline(summaries));
+      DISTILL_PACKAGE.saveData(run.pkgId, "plot", {sections: sections, conflicts: conflicts, arcs: arcs, pairs: pairs});
+      DISTILL_PACKAGE.saveData(run.pkgId, "timeline", DISTILL_PLOT.buildTimeline(summaries));
 
       // 世界书
       prog("[世界书] 提取世界观...", 88);
-      var worldbook = await DISTILL_WORLDBOOK.extractWorldbookFull(summaries, chars, S.chunks, {
-        shouldPause: function(){ return S.paused; },
-        shouldAbort: function(){ return !!S.aborted; },
+      var worldbook = await DISTILL_WORLDBOOK.extractWorldbookFull(summaries, chars, run.chunks, {
+        shouldPause: function(){ return run.paused; },
+        shouldAbort: function(){ return !!run.aborted; },
         onProgress: function(m){ prog("[世界书] " + m, 88); }
       });
-      DISTILL_PACKAGE.saveData(S.pkg.id, "worldbook", worldbook);
+      DISTILL_PACKAGE.saveData(run.pkgId, "worldbook", worldbook);
       abortGuard();
 
       // 开场白
       prog("[开场白] 生成中...", 95);
-      await DISTILL_OPENINGS.generateAll(S.pkg.id, chars, {
-        shouldPause: function(){ return S.paused; },
-        shouldAbort: function(){ return !!S.aborted; },
+      await DISTILL_OPENINGS.generateAll(run.pkgId, chars, {
+        shouldPause: function(){ return run.paused; },
+        shouldAbort: function(){ return !!run.aborted; },
         onProgress: function(d, t, m){ prog("[开场白] " + m, 95 + d / t * 4); }
       });
       setStage("plot", "done");
     }
 
-    S.running = false;
+    delete RUNS[run.pkgId]; syncRunning();
     try{ localStorage.removeItem(ckptKey); }catch(e){}
-    clearSession();
+    clearSession(run.pkgId);
     // 时序泄漏检测：在正文还在内存里时算好并落盘。
     /* 原来存 window._distillChunks（只存每块前 2000 字、永不清除）：
      * 截断导致漏报，全局恒存导致泄漏，而且重开 App 后质量门永远跳过这项。 */
     try{
-      if(typeof DISTILL_TIMELEAK !== "undefined" && S.chunks && S.chunks.length){
-        var leaks = DISTILL_TIMELEAK.detect(S.pkg.id, S.chunks);
-        DISTILL_PACKAGE.saveData(S.pkg.id, "timeleak", leaks || []);
+      if(typeof DISTILL_TIMELEAK !== "undefined" && run.chunks && run.chunks.length){
+        var leaks = DISTILL_TIMELEAK.detect(run.pkgId, run.chunks);
+        DISTILL_PACKAGE.saveData(run.pkgId, "timeleak", leaks || []);
       }
     }catch(e){}
     // 构建出处索引 + 引用校验 (存在性 + 内容真实性)
     try{
       /* 这里不能重新声明 chars：var 是函数作用域，会静默把外层的「实际蒸馏角色集」
        * 覆盖成「当前勾选集」，出处索引就按错的角色集构建。 */
-      var idx = DISTILL_PROVENANCE.buildIndex(S.pkg.id, chars);
+      var idx = DISTILL_PROVENANCE.buildIndex(run.pkgId, chars);
       // B1: 补充来源哈希+字符位置
-      try{ DISTILL_PROVENANCE.enrichSourceLocation(idx, S.chunks); }catch(e){}
+      try{ DISTILL_PROVENANCE.enrichSourceLocation(idx, run.chunks); }catch(e){}
       // B2: 证据确定性分级
       try{ DISTILL_PROVENANCE.gradeCertainty(idx); }catch(e){}
-      var chunkIds = (S.chunks || []).map(function(c){ return c.id; });
+      var chunkIds = (run.chunks || []).map(function(c){ return c.id; });
       var badId = DISTILL_PROVENANCE.validateCitations(idx, chunkIds);
-      var badContent = DISTILL_PROVENANCE.verifyCitationContent(idx, S.chunks);
+      var badContent = DISTILL_PROVENANCE.verifyCitationContent(idx, run.chunks);
       var warns = [];
       if(badId.length) warns.push(badId.length + " 条引用指向不存在的 chunk");
       if(badContent.length) warns.push(badContent.length + " 条引用内容在原文找不到 (无锚定)");
       S.citationWarnings = warns.length ? warns.join("；") + "，可能为 LLM 幻觉" : null;
       // 存无锚定引用供质量门使用
-      try{ DISTILL_PACKAGE.saveData(S.pkg.id, "unanchored", badContent.map(function(b){
+      try{ DISTILL_PACKAGE.saveData(run.pkgId, "unanchored", badContent.map(function(b){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
       })); }catch(e){}
     }catch(e){}
     prog("完成! 剧本包已生成", 100);
     // 文风抽取 (后台，不阻塞)
     try{
-      if(S.chunks && S.chunks.length && typeof DISTILL_STYLE !== "undefined"){
-        var samples = S.chunks.slice(0, 3).map(function(c){ return c.text; });
-        DISTILL_STYLE.extract(S.pkg.id, S.pkg.novel, samples, {}).then(function(card){
+      if(run.chunks && run.chunks.length && typeof DISTILL_STYLE !== "undefined"){
+        var samples = run.chunks.slice(0, 3).map(function(c){ return c.text; });
+        DISTILL_STYLE.extract(run.pkgId, run.novel, samples, {}).then(function(card){
           console.log("文风卡已生成:", card.name);
         }).catch(function(e){ console.log("文风抽取跳过:", e.message); });
       }
     }catch(e){}
-    /* 完成落点: 在详情页看着的人照旧去完成页; 在主页的人原地刷新
-     * (进度条消失、包列表更新), 不再被无条件拽走。 */
+    /* 完成落点: 在这个包的详情页看着的人去完成页; 在主页的人原地刷新
+     * (这条进度条消失、包列表更新), 其他页面不打扰。 */
     setTimeout(function(){
-      if(S.step === 4){ S.step = 5; render(); }
+      if(S.viewPkgId === run.pkgId && S.step === 4){ S.step = 5; render(); }
       else if(S.step === 0){ render(); }
     }, 1500);
   }catch(e){
-    S.running = false;
+    delete RUNS[run.pkgId]; syncRunning();
     saveCkpt(true);   // 中止/出错时把已有进度落盘，下次能续
     var msg;
     if(e && e.message === "__aborted__"){
-      S.aborted = false;
       msg = "已中止。已完成的块已保存，下次同样的书+角色+深度会从断点继续。";
     }else{
       msg = "出错: " + ((e && e.message) || e);
     }
-    render();
-    restoreStages();
-    prog(msg, 0);
+    run.lastProg = {text: msg, pct: 0};
+    if(S.viewPkgId === run.pkgId && S.step === 4){
+      render();
+      restoreStages();
+      paintProg(run);
+    }else if(S.step === 0){
+      render();   // 主页: 这个包的续蒸横幅会接住它 (会话+断点都保留着)
+    }
   }
 }
 
@@ -1058,8 +1146,8 @@ function openPackage(id){
   var cards = DISTILL_PACKAGE.listCharacterCards(id);
   var sessHint = "";
   try{
-    var _sess = readSession();
-    if(_sess && _sess.pkgId === id && !cards.some(function(c){ return c.hasCard; })){
+    var _sess = readSession(id);
+    if(((_sess && _sess.pkgId === id) || RUNS[id]) && !cards.some(function(c){ return c.hasCard; })){
       sessHint = `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-bottom:12px">⏳ 这个包的蒸馏还没跑完，角色卡会在每个角色蒸完时逐个出现；断点已保留，回蒸馏页重新上传同一本书就能继续。</div>`;
     }
   }catch(e){}
@@ -1235,7 +1323,7 @@ async function startRedo(){
       if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
     }
   }catch(e){}
-  var depth = (readSession() && readSession().pkgId === R.pkgId) ? readSession().depth : (S.depth || "full");
+  var depth = (readSession(R.pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [R.name], depth);
   var ckpt = {};
   try{ ckpt = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
@@ -1243,30 +1331,39 @@ async function startRedo(){
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
+  if(RUNS[R.pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   S.pkg = pkg;
-  S.running = true; S.paused = false; S.aborted = false;
+  /* 重蒸也注册成一个 run: 与整本蒸馏同包互斥, 与别的包并行不悖。 */
+  var run = {
+    pkgId: R.pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
+    depth: depth, chars: [R.name], paused: false, aborted: false,
+    stageState: "", lastProg: null,
+    arbAccum: DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {},
+    doneChars: [], saveCkpt: null, kind: "redo"
+  };
+  RUNS[run.pkgId] = run; syncRunning();
+  S.viewPkgId = run.pkgId;
   S.step = 4; render();
-  var stEl = document.getElementById("d_stages");
-  if(stEl) stEl.innerHTML = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 重蒸 ${esc(R.name)}${fieldMode ? "（字段：" + marked.map(esc).join("、") + "）" : "（整个角色）"}</div>`;
-  S._stageState = stEl ? stEl.innerHTML : "";
+  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 重蒸 ${esc(R.name)}${fieldMode ? "（字段：" + marked.map(esc).join("、") + "）" : "（整个角色）"}</div>`;
+  restoreStages();
   function prog(msg, pct){
-    S._lastProg = {text: msg, pct: pct || 0};
-    paintProg();
+    run.lastProg = {text: msg, pct: pct || 0};
+    paintProg(run);
   }
+  function endRun(){ delete RUNS[run.pkgId]; syncRunning(); }
   try{
-    _arbAccum = DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {};
     var profiles = await DISTILL_CORE.distillNovel(S.chunks, [R.name], {
       checkpoint: ckpt,
       aliasMap: aliasMap,
       guidance: buildRedoGuidance(reason, fieldMode ? marked : null),
-      shouldPause: function(){ return S.paused; },
-      shouldAbort: function(){ return !!S.aborted; },
+      shouldPause: function(){ return run.paused; },
+      shouldAbort: function(){ return !!run.aborted; },
       onProgress: function(d2, t2, m2){ prog("[重蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
       onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
     });
     try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){}
     var entry = profiles[R.name];
-    S.running = false;
+    endRun();
     if(!entry){
       alert("重蒸没有产出可用内容（可能被门禁全拦或出场不足），原卡未动。");
       openCharacter(R.pkgId, R.name);
@@ -1283,12 +1380,12 @@ async function startRedo(){
         _distill: merged
       };
       DISTILL_PACKAGE.saveCharacterCard(R.pkgId, R.name, newCard);
-      saveArbFor(R.name, entry);
+      saveArbFor(run, R.name, entry);
       openCharacter(R.pkgId, R.name);
       if(typeof rpToast === "function") rpToast(anyNew ? "已按你的理由重蒸所选字段" : "重蒸完成，所选字段内容没有变化");
     }else{
-      if(saveCardFor(R.name, entry)){
-        saveArbFor(R.name, entry);
+      if(saveCardFor(R.pkgId, R.name, entry)){
+        saveArbFor(run, R.name, entry);
         openCharacter(R.pkgId, R.name);
         if(typeof rpToast === "function") rpToast("已重蒸 " + R.name);
       }else{
@@ -1297,7 +1394,7 @@ async function startRedo(){
       }
     }
   }catch(e){
-    S.running = false;
+    endRun();
     alert("重蒸出错：" + ((e && e.message) || e) + "（原卡未动）");
     openCharacter(R.pkgId, R.name);
   }
@@ -1595,6 +1692,7 @@ function exportPkg(pkgId){
 }
 
 function deleteOnePackage(pkgId){
+  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，先在进度详情里中止它，再删除"); return; }
   // 连带清掉这个包的断点（断点键按内容指纹生成，不绑 pkg id）
   try{
     var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
@@ -1604,8 +1702,7 @@ function deleteOnePackage(pkgId){
       localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci));
     }
   }catch(e){}
-  var sess = readSession();
-  if(sess && sess.pkgId === pkgId) clearSession();
+  clearSession(pkgId);
   DISTILL_PACKAGE.deletePackage(pkgId);
 }
 
@@ -2034,8 +2131,8 @@ function onDelegatedClick(e){
       case "pkgDelAll":
         deletePackagesFlow(DISTILL_PACKAGE.listPackages().map(function(p){ return p.id; }));
         break;
-      case "resumeDistill": api.resumeDistill(); break;
-      case "openProgress": openProgress(); break;
+      case "resumeDistill": api.resumeDistill(d.did); break;
+      case "openProgress": openProgress(d.did); break;
       case "openRedo": renderRedoPanel(d.did, d.dname); break;
       case "startRedo": startRedo(); break;
       case "backToUpload": S.step = 0; render(); break;
