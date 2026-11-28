@@ -6,11 +6,17 @@
 let ALBUM = {runId:null, name:null, back:null};
 let ALBUM_KIND = ""; /* Tier2 #14: 事件分型筛选，空=全部 */
 window.albumKindFilter = (k)=>{ ALBUM_KIND = k || ""; renderAlbum(); };
+/* 滚动保持（2026-11-28）：__albShownKey=当前在屏的事件簿；__albScrollPos=
+   进编辑表单前存的列表位置，返回时由 renderAlbum 恢复一次（消费即清零） */
+let __albShownKey = "";
+let __albScrollPos = 0;
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
+__albShownKey = ""; __albScrollPos = 0;
 renderAlbum();
 };
 function albumBack(){
+__albShownKey = ""; __albScrollPos = 0;
 if(ALBUM.back) ALBUM.back();
 else showChat();
 }
@@ -45,6 +51,14 @@ return `<h2 class="sec">${icon(ic,14)} ${title}</h2><div class="timeline">${html
 }
 function renderAlbum(){
 const runId = ALBUM.runId, nm = ALBUM.name;
+/* 滚动保持：本页内动作（置顶/永久/删除/筛选）都走全量重渲，旧版结尾无条件
+   scrollTo(0,0)，点列表深处一条就被弹回页首（真机实报）。同簿重渲保留位置：
+   活位置优先；刚从编辑表单返回时活位置≈0，改用进表单前存的位置。 */
+const __albKey = runId + "|" + nm;
+const __keepPos = (__albShownKey === __albKey);
+const __liveTop = Math.max(window.scrollY || 0, view.scrollTop || 0);
+const __savedTop = __albScrollPos; __albScrollPos = 0;
+const __keepTop = __keepPos ? (__liveTop > 0 ? __liveTop : __savedTop) : 0;
 __backAction = ()=>albumBack();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 let st = RP_MEM.get(runId, nm);
@@ -173,7 +187,9 @@ ${memStatusHtml}
 + (!short.length && !(st && st.long) ? `<div class="empty"><span class="big">${icon("brain",44)}</span>还没有记忆<br><span style="font-size:calc(12px * var(--fs))">每 ${(getRpCfg().memCycle||10)} 条消息自动整理一次</span><br><button class="btn ghost" style="margin-top:10px" onclick="albumBack()">去聊天产生记忆</button></div>` : "")
 + `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="memoryNovel()">${icon("book-open")} 转成小说</button><button class="btn ghost" onclick="showNovel3()">${icon("scroll")} 分章小说 · 可改写</button></div>
 <div style="height:40px"></div>`;
-window.scrollTo(0,0);
+__albShownKey = __albKey;
+if(__keepTop > 0){ window.scrollTo(0, __keepTop); view.scrollTop = __keepTop; }
+else window.scrollTo(0, 0);
 }
 /* P1-8: Pin 达 30 条时软提示, 不禁止 */
 function pinNudge(runId, name){
@@ -196,6 +212,7 @@ renderAlbum();
 /* v36: 自动记忆条目编辑（P0 事件簿"查看/编辑/删除"补齐编辑入口） */
 window.memEditForm = (id)=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
+__albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */
 __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const st = RP_MEM.get(runId, nm);
@@ -262,6 +279,7 @@ alert("记忆卡片已复制");
 /* ============ Facts 事实增改删 (第 4 项: 独立产品面, 自动区+手动区, 分类, 2000 字上限) ============ */
 window.factForm = (fid)=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
+__albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */
 __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const st = RP_MEM.get(runId, nm);
@@ -299,6 +317,7 @@ renderAlbum();
  * RP_MEM 的版本链追加，旧版留在历史版本里；记录库只作废、不真删。 */
 window.storeForm = (store, id)=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
+__albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */
 __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive");
 const st = RP_MEM.get(runId, nm) || {};
@@ -338,6 +357,7 @@ renderAlbum();
 /* ============ 记忆转小说 (对标猫箱记忆转小说: 记忆事件 → 小说体阅读) ============ */
 window.memoryNovel = ()=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
+__albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */
 __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const st = RP_MEM.get(runId, nm);
@@ -415,6 +435,7 @@ let NOV = {runId: null, name: null};
 window.showNovel3 = ()=>{
 if(typeof RP_NOVEL === "undefined"){ rpToast("小说模块未加载"); return; }
 NOV = {runId: ALBUM.runId, name: ALBUM.name};
+__albScrollPos = Math.max(window.scrollY || 0, view.scrollTop || 0); /* 返回事件簿时恢复位置 */
 renderNovel3();
 };
 function novelChatId(){
