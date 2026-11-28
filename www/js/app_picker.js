@@ -308,8 +308,28 @@ function isTap(clientX, clientY){
   const h = window.innerHeight;
   return clientY >= h*0.2 && clientY <= h*0.8;
 }
+/* 交互元素豁免（2026-11-28 真机实报「展开全文要点三次」）：沉浸时点消息里的
+   按钮/链接/带 onclick 的元素，第一下被 touchend 呼出栏吃掉（布局位移让随后
+   的 click 落空）、第二下又撞呼出后的回落，第三下才生效。点在交互元素上时
+   呼出逻辑全程不介入，让 click 第一下就直达目标。消息根 .msg 本身是点按
+   呼出区，向上走到它即停。 */
+function immTapInteractive(t){
+  let el = t, hops = 0;
+  while(el && hops < 8){
+    if(el === log) return false;
+    if(el.classList && el.classList.contains && el.classList.contains("msg")) return false;
+    const tag = el.tagName || "";
+    if(tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if(el.getAttribute && el.getAttribute("onclick")) return true;
+    el = el.parentNode || el.parentElement || null;
+    hops++;
+  }
+  return false;
+}
+window.__immTapInteractive = immTapInteractive;
 /* 移动端：touchend 先行，呼出栏并立 flag 供 toggleTools 吞掉随后到来的 click */
 log.addEventListener("touchend", (e)=>{
+  if(immTapInteractive(e.target)) return;
   const t = e.changedTouches[0];
   if(!isTap(t.clientX, t.clientY)) return;
   if(!barsVisible){
@@ -319,6 +339,7 @@ log.addEventListener("touchend", (e)=>{
 }, {passive:true});
 /* 桌面端 + 兜底：capture 阶段拦截，栏隐藏时吞掉消息的 click */
 log.addEventListener("click", (e)=>{
+  if(immTapInteractive(e.target)) return;
   if(!isTap(e.clientX, e.clientY)) return;
   /* 避免 touchend 已处理后又触发一次 */
   if(Date.now() - tsT < 500 && tsT) return;
