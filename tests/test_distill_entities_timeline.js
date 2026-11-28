@@ -75,5 +75,12 @@ const built = WL.build(run, { name: "林远", present: ["林远"], cards: [{ fie
 t("build 注入大事记与物品现状", built.indexOf("大事记") >= 0 && built.indexOf("物品现状") >= 0);
 t("build 无新数据仍可为空", WL.build({}, { name: "林远", present: [], cards: [] }) === "");
 
+/* ── 证据引文存档 (2026-11-28 补): 验真通过的引文随条目存, 上限 2 条去重 ── */
+t("地点条目存引文", merged.locations[0].evidence.length === 2 && merged.locations[0].evidence[0].indexOf("听雨轩在城南") >= 0);
+t("物品条目存引文", merged.items[0].evidence.length === 2 && merged.items[0].evidence[1].indexOf("弄丢了") >= 0);
+const tlEv = PLOT.buildTimeline([{ chunk_id: "c9", events: [{ event: "某事发生", time_marker: "", characters: [], location: "", evidence: "原文里的一句话" }], turning_points: [], hooks: [] }]);
+t("时间线条目带引文", tlEv.length === 1 && tlEv[0].evidence === "原文里的一句话");
+t("旧字符串事件引文为空", PLOT.buildTimeline(summaries)[0].evidence === "");
+
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

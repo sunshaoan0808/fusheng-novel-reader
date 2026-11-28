@@ -9,13 +9,14 @@ var DISTILL_PLOT = (function(){
  * {event, time_marker, characters, location}。旧断点里的字符串事件照常兼容。
  * time_marker 只记原文相对时间词 (三年后/次日/子时), 没有留空, 禁止编造日期。 */
 function normEvent(ev){
-  if(typeof ev === "string") return {event: ev, time_marker: "", characters: [], location: ""};
+  if(typeof ev === "string") return {event: ev, time_marker: "", characters: [], location: "", evidence: ""};
   ev = ev || {};
   return {
     event: String(ev.event || ev.text || "").trim(),
     time_marker: String(ev.time_marker || "").trim(),
     characters: Array.isArray(ev.characters) ? ev.characters.map(function(c){ return String(c); }) : [],
-    location: String(ev.location || "").trim()
+    location: String(ev.location || "").trim(),
+    evidence: String(ev.evidence || "").trim()
   };
 }
 function eventText(ev){ return typeof ev === "string" ? ev : ((ev && ev.event) || ""); }
@@ -46,7 +47,8 @@ function buildTimeline(summaries){
         for(i = 0; i < hooks.length; i++)
           if(hooks[i] && (e.event.indexOf(hooks[i]) >= 0 || hooks[i].indexOf(e.event) >= 0)){ type = "hook"; break; }
       out.push({seq: out.length + 1, chunk_id: s.chunk_id, time_marker: e.time_marker,
-                event: e.event, characters: e.characters, location: e.location, type: type});
+                event: e.event, characters: e.characters, location: e.location, type: type,
+                evidence: e.evidence || ""});
     });
   });
   return out;
@@ -74,7 +76,7 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
     onProgress(i + 1, chunks.length, "梗概 " + ch.id);
     try{
       var r = await DISTILL_LLM.chat([
-        {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
+        {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
         {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
           // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
           excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
@@ -84,6 +86,12 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
       var summary = {chunk_id: ch.id, title: ch.title,
                      events: (obj.events || []).map(normEvent).filter(function(e){ return !!e.event; }),
                      turning_points: obj.turning_points || [], hooks: obj.hooks || []};
+      /* 引文验真 (与地点/物品证据门同口径): evidence 须逐字在本块原文
+       * (模型实际看到的摘录) 里, 对不上就删引文、保留事件本身。 */
+      var seenText = ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000).replace(/\s+/g, "");
+      summary.events.forEach(function(e){
+        if(e.evidence && seenText.indexOf(e.evidence.replace(/\s+/g, "")) < 0) e.evidence = "";
+      });
       // 兼容 LLM 返回字符串数组的情况
       summary.hooks = summary.hooks.map(function(h){
         if(typeof h === "string") return {hook: h, setup_chunk: ch.id};

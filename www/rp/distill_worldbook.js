@@ -170,9 +170,11 @@ function mergeEntities(perChunk, fullText){
       var g = findGroup(locs, locByKey, l.name, l.aliases);
       if(!g){
         g = {name: l.name, aliases: [], desc: "", region: "", controller: "", access: "",
-             first_chunk: pc.chunk_id, freq: 0, source: pc.chunk_id};
+             first_chunk: pc.chunk_id, freq: 0, source: pc.chunk_id, evidence: []};
         locs.push(g); locByKey[g.name] = g;
       }
+      var evL = String(l.evidence || "").trim();
+      if(evL && g.evidence.indexOf(evL) < 0 && g.evidence.length < 2) g.evidence.push(evL);
       if(l.name !== g.name && g.aliases.indexOf(l.name) < 0) g.aliases.push(l.name);
       (l.aliases || []).forEach(function(a){ if(a && a !== g.name && g.aliases.indexOf(a) < 0) g.aliases.push(a); });
       if(l.desc && l.desc.length > (g.desc || "").length) g.desc = l.desc;
@@ -186,9 +188,11 @@ function mergeEntities(perChunk, fullText){
       var g = findGroup(items, itemByKey, it.name, it.aliases);
       if(!g){
         g = {name: it.name, aliases: [], desc: "", owner_chain: [], rules: "",
-             status: "完好", first_chunk: pc.chunk_id, freq: 0, source: pc.chunk_id};
+             status: "完好", first_chunk: pc.chunk_id, freq: 0, source: pc.chunk_id, evidence: []};
         items.push(g); itemByKey[g.name] = g;
       }
+      var evI = String(it.evidence || "").trim();
+      if(evI && g.evidence.indexOf(evI) < 0 && g.evidence.length < 2) g.evidence.push(evI);
       if(it.name !== g.name && g.aliases.indexOf(it.name) < 0) g.aliases.push(it.name);
       (it.aliases || []).forEach(function(a){ if(a && a !== g.name && g.aliases.indexOf(a) < 0) g.aliases.push(a); });
       if(it.desc && it.desc.length > (g.desc || "").length) g.desc = it.desc;
