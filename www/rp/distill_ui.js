@@ -625,11 +625,17 @@ function renderDistill(){
     <div class="btnrow" style="margin-top:12px"><button class="btn" onclick="DISTILL_UI.showHome()">← 返回主页</button></div>
   </div><div id="d_results"></div>`;
   }
-  var pauseBtn = run.paused ?
+  var pauseBtn, abortBtn;
+  if(run.aborted){
+    pauseBtn = `<span style="flex:1;text-align:center;font-size:calc(12px * var(--fs));color:var(--ink-dim)">正在中止…</span>`;
+    abortBtn = "";
+  }else{
+    pauseBtn = run.paused ?
       `<button class="btn primary" id="d_resume" style="flex:1">▶ 继续</button>` :
       `<button class="btn" id="d_pause" style="flex:1">⏸ 暂停</button>`;
-  // 3600 次调用按 15s/次是 15 小时；只有"暂停"没有"中止"，误点一次就只能杀进程
-  var abortBtn = `<button class="btn" id="d_abort" style="flex:1;color:#e74c3c">■ 中止</button>`;
+    // 3600 次调用按 15s/次是 15 小时；只有"暂停"没有"中止"，误点一次就只能杀进程
+    abortBtn = `<button class="btn" id="d_abort" style="flex:1;color:#e74c3c">■ 中止</button>`;
+  }
   return `<div class="card">
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">《${esc(run.fileName || run.novel || "")}》</div>
     <div id="d_stages"></div>
@@ -648,7 +654,13 @@ function abortDistill(){
      !confirm("中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。")) return;
   run.aborted = true;
   run.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
+  /* 立刻掐断在飞的请求: 旧实现只立旗, 在飞调用要等 120s 超时×3 重试
+   * 耗完才停, 点了中止像没点 (2026-11-28 真机实报)。 */
+  if(run.ac){ try{ run.ac.abort(); }catch(e){} }
+  run.lastProg = {text: "正在中止…", pct: run.lastProg ? run.lastProg.pct : 0};
+  paintProg(run);
   try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){}
+  if(S.viewPkgId === run.pkgId && S.step === 4) render();
 }
 
 function togglePause(){
@@ -879,6 +891,7 @@ async function onStartDistill(){
     paused: false, aborted: false, stageState: "", lastProg: null,
     arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full"
   };
+  run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   RUNS[run.pkgId] = run; syncRunning();
   S.viewPkgId = run.pkgId;
   S.step = 4; render();
@@ -994,6 +1007,7 @@ async function onStartDistill(){
       withPlotSummary: depth === "full",
       shouldPause: function(){ return run.paused; },
       shouldAbort: function(){ return !!run.aborted; },
+      abortSignal: run.ac ? run.ac.signal : undefined,
       onProgress: function(d, t, m){ prog("[画像] " + m, 20 + d / t * 30); },
       onCheckpoint: function(){ onCkpt(); },
       onCharacterDone: function(ch, entry){
@@ -1044,8 +1058,10 @@ async function onStartDistill(){
         onProgress: function(d, t, m){ prog("[剧情] " + m, 65 + d / t * 20); },
         onCheckpoint: function(){ onCkpt(); }
       });
+      abortGuard();
       var sections = await DISTILL_PLOT.buildOutline(summaries, {});
       var conflicts = await DISTILL_PLOT.extractConflicts(sections, {});
+      abortGuard();
       var arcs = await DISTILL_PLOT.extractArcs(chars, summaries, {});
       var pairs = DISTILL_PLOT.pairForeshadowing(summaries, {});
       DISTILL_PACKAGE.saveData(run.pkgId, "plot", {sections: sections, conflicts: conflicts, arcs: arcs, pairs: pairs});
@@ -1341,6 +1357,7 @@ async function startRedo(){
     arbAccum: DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {},
     doneChars: [], saveCkpt: null, kind: "redo"
   };
+  run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   RUNS[run.pkgId] = run; syncRunning();
   S.viewPkgId = run.pkgId;
   S.step = 4; render();
@@ -1358,6 +1375,7 @@ async function startRedo(){
       guidance: buildRedoGuidance(reason, fieldMode ? marked : null),
       shouldPause: function(){ return run.paused; },
       shouldAbort: function(){ return !!run.aborted; },
+      abortSignal: run.ac ? run.ac.signal : undefined,
       onProgress: function(d2, t2, m2){ prog("[重蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
       onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
     });

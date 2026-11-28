@@ -87,7 +87,7 @@ async function distillOne(chunk, character, onProgress){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: SYSTEM_PROMPT},
     {role: "user", content: user}
-  ], {maxTokens: 6000});
+  ], {maxTokens: 6000, signal: (onProgress && onProgress.signal) || undefined});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid"};
 }
 
@@ -114,7 +114,7 @@ async function distillOneFull(chunk, character, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: DISTILL_PROMPT_FULL.text + (opts.guidance ? "\n\n" + opts.guidance : "")},
     {role: "user", content: JSON.stringify(req, null, 1)}
-  ], {maxTokens: 16000});
+  ], {maxTokens: 16000, signal: opts.signal});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid", full: true};
 }
 
@@ -386,7 +386,8 @@ async function distillNovelFull(chunks, characters, opts){
           var r = await distillOneFull(chunk, ch, {
             existingMd: hasExisting ? fieldsToMd(storeFields(store), ch) : "",
             aliasMap: aliasMap,
-            guidance: opts.guidance || ""
+            guidance: opts.guidance || "",
+            signal: opts.abortSignal
           });
           var fields = parseFullProfile(r.md, ch);
           stripFabricatedMeasures(fields, chunk.text);
@@ -505,7 +506,7 @@ async function distillMany(chunk, names, opts){
    * 800+500n 是 8 字段时代的账: 18 字段 + evidence/others_impression 这类长文本字段,
    * 单人约 1.5~2K token, 且 withSummary 还要再搭一份梗概 JSON。
    * 8000 上限不变 (网关硬顶), 人数多时靠调用方分批, 不靠无限加 token。 */
-  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length)});
+  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal});
   return {raw: r.content, chunkId: chunk.id, stage: chunk.stage || "mid"};
 }
 
@@ -713,7 +714,7 @@ async function distillNovel(chunks, characters, opts){
     var key = chunk.id + "|" + ch;
     if(checkpoint[key]) return;
     try{
-      var r = await distillOne(chunk, ch);
+      var r = await distillOne(chunk, ch, {signal: opts.abortSignal});
       storeResult(chunk, ch, key, parseProfile(r.md), r.stage);
     }catch(e){ /* 单人也失败：留空，由合并阶段跳过 */ }
   }
@@ -738,7 +739,7 @@ async function distillNovel(chunks, characters, opts){
         : "梗概 " + t.chunk.id);
       var got = null, err = null;
       try{
-        var br = await distillMany(t.chunk, names, {withSummary: !!t.wantSummary});
+        var br = await distillMany(t.chunk, names, {withSummary: !!t.wantSummary, signal: opts.abortSignal});
         got = parseBatch(br.raw, names);
       }catch(e){ err = e; }
       // 梗概先落 checkpoint：即使角色部分要回退，剧情阶段也不用重跑这块
@@ -769,7 +770,7 @@ async function distillNovel(chunks, characters, opts){
     }
     onProgress(done, total, "蒸馏 " + t.ch + " @ " + t.chunk.id);
     try{
-      var r2 = await distillOne(t.chunk, t.ch);
+      var r2 = await distillOne(t.chunk, t.ch, {signal: opts.abortSignal});
       storeResult(t.chunk, t.ch, t.key, parseProfile(r2.md), r2.stage);
     }catch(e){
       onProgress(done, total, "失败 " + t.ch + " @ " + t.chunk.id + ": " + e.message);

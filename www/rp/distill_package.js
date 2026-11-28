@@ -51,9 +51,26 @@ var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "prob
   "openings", "unanchored", "change_log"];
 
 function listPackages(){
-  try{
-    return JSON.parse(_storeGet(INDEX_KEY) || "[]");
-  }catch(e){ return []; }
+  var out = [];
+  try{ out = JSON.parse(_storeGet(INDEX_KEY) || "[]"); }catch(e){ out = []; }
+  if(!Array.isArray(out)) out = [];
+  if(!out.length){
+    /* 索引是所有剧本包的总目录, 每次 saveIndex 都先同步写 localStorage,
+     * 存储层 (RP_STORE 内存镜像/手机文件层) 瞬时读空时以 localStorage 为准,
+     * 免得删一个包后整个列表在界面上凭空消失 (2026-11-28 真机实报;
+     * Chromium 里两期复现不出, 差异只剩手机端文件层)。 */
+    try{
+      var raw = localStorage.getItem(INDEX_KEY);
+      var lsIdx = raw ? JSON.parse(raw) : [];
+      if(Array.isArray(lsIdx) && lsIdx.length){
+        if(typeof console !== "undefined" && console.warn)
+          console.warn("[pkg] index store-read empty, fell back to localStorage x" + lsIdx.length);
+        try{ if(typeof RP_STORE !== "undefined") RP_STORE.cacheSet(INDEX_KEY, raw); }catch(e){}
+        return lsIdx;
+      }
+    }catch(e){}
+  }
+  return out;
 }
 
 function saveIndex(idx){

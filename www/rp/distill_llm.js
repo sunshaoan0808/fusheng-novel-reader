@@ -100,6 +100,13 @@ async function chatInner(messages, opts, sink){
   var url = c.baseUrl.replace(/\/$/, "") + "/chat/completions";
   // 60s 对"6000 字正文 + 8 字段输出"在慢模型/慢网下并不宽裕, 默认放宽到 120s
   var timeoutMs = opts.timeoutMs || 120000;
+  /* 外部中止信号 (蒸馏页「中止」按钮经 run 的 AbortController 传入):
+   * 信号一到, 在飞的 fetch 立刻断, 且不许重试——旧实现只能等 120s 超时
+   * ×3 次重试耗完才停, 用户点了中止像没点 (2026-11-28 真机实报)。 */
+  var extSignal = opts.signal || null;
+  if(extSignal && extSignal.aborted){
+    var eA = new Error("已中止"); eA.retryable = false; throw eA;
+  }
   var lastErr = null;
   /* v37: 去掉硬编码的第三方 fallback 模型——它会让用户 Key 被发往非预期模型/渠道。 */
   var models = [model];
@@ -109,6 +116,12 @@ async function chatInner(messages, opts, sink){
     for(var attempt = 0; attempt < 3; attempt++){
       var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function(){ try{ ctrl.abort(); }catch(_){} }, timeoutMs) : null;
+      var onExtAbort = null;
+      if(ctrl && extSignal){
+        onExtAbort = function(){ try{ ctrl.abort(); }catch(_){} };
+        if(extSignal.aborted) onExtAbort();
+        else if(extSignal.addEventListener) extSignal.addEventListener("abort", onExtAbort, {once: true});
+      }
       try{
         // 批量画像一次要产出多个角色的档案，输出会明显变长；不显式给上限时
         // 部分网关按 4096 截断，JSON 会断在半途 → 解析失败 → 回退逐人（很慢）。
@@ -140,6 +153,10 @@ async function chatInner(messages, opts, sink){
           lastErr = new Error("请求超时 (" + Math.round(timeoutMs / 1000) + "s)");
           lastErr.retryable = true;
         }
+        if(extSignal && extSignal.aborted){
+          lastErr = new Error("已中止");
+          lastErr.retryable = false;
+        }
         /* 400 且本次带了 temperature: 可能是参数严格型模型拒收,
          * 去掉 temperature 再试一次 (只翻一次, 不无限重试)。 */
         if(lastErr && lastErr.status === 400 && !dropTemp){
@@ -151,6 +168,7 @@ async function chatInner(messages, opts, sink){
         if(attempt < 2) await new Promise(res=>setTimeout(res, 2000 * (attempt + 1)));
       }finally{
         if(timer) clearTimeout(timer);
+        if(onExtAbort && extSignal && extSignal.removeEventListener) extSignal.removeEventListener("abort", onExtAbort);
       }
     }
     if(fatal) break;

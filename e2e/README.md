@@ -110,3 +110,14 @@ bash e2e/run-parallel.sh
   落卡、先跑完；两边的卡各进各的包零串扰；放行后 A 补完。运行状态按包拆分
   （RUNS）的真浏览器回归。注意假 LLM 契约：返回 {content}、蒸馏请求是纯 JSON
   的 user 消息、应答用 md 字段行（与 distill-resume 的假实现一致）。
+
+## 第六批：中止与删除（2026-11-28 真机实报两连）
+
+- `bash e2e/run-abort.sh`（distill-abort.mjs，6 项）：一名角色的请求故意挂起
+  （只认 opts.signal），点「中止」+确认后 run 必须数秒内真停（实测 402ms）、
+  已落卡保留、主页出续蒸横幅。旧实现只立 aborted 旗，在飞请求要等
+  120s 超时×3 重试耗完才停，真机表现为「点了中止像没点」。
+- `bash e2e/run-delete.sh`（distill-delete.mjs，5 项）：空包与带卡+会话的
+  真包各删一个，其余包必须立刻还在（数据层+界面层双验）。真机「删一个、
+  列表全空、切换才回来」在 Chromium 两期复现不出，差异只剩手机文件层；
+  已在 listPackages 加 localStorage 交叉校验兜底（tests/test_package_index.js）。
