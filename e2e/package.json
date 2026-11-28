@@ -1,0 +1,12 @@
+{
+  "name": "fusheng-e2e",
+  "version": "1.0.0",
+  "description": "浮生真浏览器验收层 (Playwright)",
+  "scripts": {
+    "test": "bash run.sh"
+  },
+  "dependencies": {
+    "playwright": "^1.57.0"
+  },
+  "private": true
+}
