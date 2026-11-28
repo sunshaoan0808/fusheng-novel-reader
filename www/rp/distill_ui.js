@@ -10,7 +10,9 @@ var S = {
   discovered: [],   // 发现的角色
   selected: {},     // 选中的角色名
   pkg: null,
-  running: false
+  running: false,
+  pkgSelMode: false,
+  pkgSel: {}
 };
 
 /* P2-11: 收敛到 escutil.js 的 escH()（此前只转 & < >，现统一为全实体转义）；
@@ -68,6 +70,11 @@ function saveArbFor(ch, entry){
     _arbAccum[ch] = {conflicts: entry.conflicts || [], gateFailures: entry.gateFailures || []};
     try{ DISTILL_PACKAGE.saveData(S.pkg.id, "arbitration", _arbAccum); }catch(e){}
   }
+}
+
+function showHome(){
+  S.step = 0;
+  render();
 }
 
 function resumeBannerHtml(){
@@ -199,13 +206,7 @@ function renderUpload(){
     </div>
   </div>
   ${renderTaskHistory()}
-  ${pkgs.length ? `<h2 class="sec">已有剧本包 (${pkgs.length})</h2>` +
-    pkgs.map(function(p){
-      return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
-        <div style="font-weight:600">${esc(p.novel)}</div>
-        <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${p.charCount} 个角色 · ${new Date(p.created).toLocaleDateString()}</div>
-      </div>`;
-    }).join("") : ""}`;
+  ${pkgs.length ? `<h2 class="sec">已有剧本包 (${pkgs.length})</h2>` + pkgListHtml(pkgs, true) : ""}`;
 }
 
 function selCount(){
@@ -575,21 +576,56 @@ function restoreStages(){
   stEl.innerHTML = S._stageState;
 }
 
+function pkgDoneCount(p){
+  try{
+    var cards = DISTILL_PACKAGE.listCharacterCards(p.id);
+    return {done: cards.filter(function(c){ return c.hasCard; }).length, total: cards.length};
+  }catch(e){ return {done: 0, total: 0}; }
+}
+
+/* 剧本包列表（上传页与完成页共用）：未完成的包带「未完成 · 已蒸 X/Y」徽标；
+ * 管理模式下可多选删除/全部删除（此前删除入口只在完成页，半成品包无处可删）。 */
+function pkgListHtml(pkgs, withDate){
+  if(!pkgs.length) return "";
+  var selMode = !!S.pkgSelMode;
+  var selN = Object.keys(S.pkgSel || {}).filter(function(k){ return S.pkgSel[k]; }).length;
+  var bar = `<div class="btnrow" style="margin:8px 0">` +
+    (selMode
+      ? `<button class="btn" data-dact="pkgSelAll">全选</button>` +
+        `<button class="btn" data-dact="pkgDelSel" style="color:#e74c3c">删除所选 (${selN})</button>` +
+        `<button class="btn" data-dact="pkgDelAll" style="color:#e74c3c">删除全部</button>` +
+        `<button class="btn primary" data-dact="pkgSelMode">完成</button>`
+      : `<button class="btn" data-dact="backToUpload">＋ 蒸馏新书</button>` +
+        `<button class="btn" data-dact="pkgSelMode">管理</button>`) +
+    `</div>`;
+  var rows = pkgs.map(function(p){
+    var dc = pkgDoneCount(p);
+    var badge = (dc.total > 0 && dc.done < dc.total) ? ` · <span style="color:var(--gold)">未完成 · 已蒸 ${dc.done}/${dc.total}</span>` : "";
+    var meta = `${p.charCount} 个角色${withDate ? " · " + new Date(p.created).toLocaleDateString() : ""}${badge}`;
+    if(selMode){
+      var on = !!(S.pkgSel && S.pkgSel[p.id]);
+      return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${p.id}">
+        <div style="display:flex;gap:10px;align-items:center">
+          <span style="font-size:calc(18px * var(--fs));color:${on ? "var(--gold)" : "var(--ink-faint)"}">${on ? "☑" : "☐"}</span>
+          <div><div style="font-weight:600">${esc(p.novel)}</div>
+          <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
+        </div></div>`;
+    }
+    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div><div style="font-weight:600">${esc(p.novel)}</div>
+        <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
+        <button class="btn" data-dact="deletePackage" data-did="${p.id}" style="color:#e74c3c">删除</button>
+      </div></div>`;
+  }).join("");
+  return bar + rows;
+}
+
 function renderPackages(){
   var pkgs = DISTILL_PACKAGE.listPackages();
   if(!pkgs.length) return `<div class="empty">还没有剧本包</div>`;
   var citeWarn = S.citationWarnings ? `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e;margin:8px 0">⚠️ ${esc(S.citationWarnings)}</div>` : "";
-  return `<h2 class="sec">剧本包 (${pkgs.length})</h2>` + citeWarn + pkgs.map(function(p){
-    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <div>
-          <div style="font-weight:600">${esc(p.novel)}</div>
-          <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${p.charCount} 个角色</div>
-        </div>
-        <button class="btn" data-dact="deletePackage" data-did="${p.id}" style="color:#e74c3c">删除</button>
-      </div>
-    </div>`;
-  }).join("");
+  return `<h2 class="sec">剧本包 (${pkgs.length})</h2>` + citeWarn + pkgListHtml(pkgs, false);
 }
 
 /* P1-3 修复：document 级委托监听只注册一次（模块加载时），wire() 每次 render 不再累加。
@@ -1035,7 +1071,7 @@ function openPackage(id){
     }).join("")}
     </div>
     <div class="btnrow" style="margin-top:16px">
-      <button class="btn" onclick="DISTILL_UI.show()">← 返回</button>
+      <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
       <button class="btn" data-dact="exportPkg" data-did="${id}">📤 导出</button>
       <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
@@ -1056,13 +1092,196 @@ function renderAnnotated(text){
     });
 }
 
+/* ── 指定重蒸（2026-11-28 用户要求：粒度要细）──────────────────────
+ * 角色页可勾选具体字段 + 写不满意的理由重蒸：理由注入提示词压尾，
+ * 回来只替换被勾的字段，其余字段保留旧值；也可整人重蒸（全量替换）。 */
+function buildRedoGuidance(reason, fields){
+  var g = "【重蒸要求】用户对上一版这个人物的档案不满意";
+  if(reason) g += "，理由：" + reason;
+  g += "。";
+  if(fields && fields.length)
+    g += "本次重点重做以下字段：" + fields.join("、") + "，请特别针对这些字段逐项修正；其余字段照常提取。";
+  g += "修正必须只依据原文证据，不要为了迎合理由而编造原文没有的内容。";
+  return g;
+}
+
+/* 字段级合并：被勾字段取新值（按 early/mid/late 分层替换后重导顶层），
+ * 未勾字段一律保留旧值；新值为空的字段保留旧值，不拿空串覆盖。 */
+function mergeRedoneFields(oldFields, newEntry, marked){
+  var out = JSON.parse(JSON.stringify(oldFields || {}));
+  var nf = (newEntry && newEntry.fields) || {};
+  ["early", "mid", "late"].forEach(function(L){
+    if(!nf[L]) return;
+    if(!out[L]) out[L] = {};
+    marked.forEach(function(k){
+      if(String(nf[L][k] == null ? "" : nf[L][k]).trim()) out[L][k] = nf[L][k];
+    });
+  });
+  marked.forEach(function(k){
+    var v = (out.late && out.late[k]) || (out.mid && out.mid[k]) || (out.early && out.early[k]) || "";
+    if(String(v).trim()) out[k] = v;
+  });
+  return out;
+}
+
+function fieldLabel(key){
+  try{
+    var spec = (typeof DISTILL_CORE !== "undefined" && DISTILL_CORE.FIELD_SPEC) || [];
+    for(var i = 0; i < spec.length; i++) if(spec[i][0] === key) return spec[i][1];
+  }catch(e){}
+  return "";
+}
+
+function renderRedoPanel(pkgId, name){
+  S._redo = {pkgId: pkgId, name: name};
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+  var v = document.getElementById("view");
+  var d = (card && card._distill) || {};
+  var needText = !(S.chunks && S.chunks.length && pkg && S.fileName === pkg.novel);
+  var groups = (typeof DISTILL_PROMPT_FULL !== "undefined" && DISTILL_PROMPT_FULL.groups) || [];
+  var fieldRows = "";
+  if(card){
+    var seen = {};
+    var rows = [];
+    groups.forEach(function(g){
+      (g.fields || []).forEach(function(k){
+        if(k === "early" || k === "mid" || k === "late" || seen[k]) return;
+        seen[k] = 1;
+        var val = String(d[k] == null ? "" : d[k]).trim();
+        if(!val) return;
+        var lb = fieldLabel(k);
+        rows.push(`<label style="display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-bottom:1px solid var(--line)">
+          <input type="checkbox" data-redofield="${k}" style="margin-top:3px">
+          <span style="flex:1">
+            <span style="font-size:calc(13px * var(--fs))">${esc(g.name)} · ${esc(k)}${lb ? ` <span style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">${esc(lb)}</span>` : ""}</span>
+            <span style="display:block;font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:2px">${esc(val.slice(0, 80) + (val.length > 80 ? "…" : ""))}</span>
+          </span></label>`);
+      });
+    });
+    fieldRows = rows.length ? rows.join("") :
+      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">这张卡没有可勾选的字段内容，只能整个角色重蒸。</div>`;
+  }
+  var topHtml = `<div style="font-size:calc(13px * var(--fs));margin-bottom:8px">${card ? "勾选不满意的字段，只重做这些（其余保留旧值）；一个都不勾 = 整个角色重蒸。" : "这个角色还没有卡，这次会把它蒸出来。"}</div>` +
+    (needText ? `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-bottom:8px">⚠️ 重蒸要读原文：先回蒸馏页上传《${esc(pkg ? pkg.novel : "")}》的 .txt（只需上传，不用重新发现角色），再回来开始。</div>` : "") +
+    (card ? `<div style="max-height:46vh;overflow:auto;margin-bottom:10px">${fieldRows}</div>` : "");
+  /* 与本文件其他 render* 同款：HTML 先在 JS 里拼好再整体赋给 innerHTML */
+  v.innerHTML = `<h2 class="sec">重蒸 · ${esc(name)}</h2>
+    <div class="card">` + topHtml + `
+      <div class="field"><label>不满意的理由（会原样告诉 AI，让它针对性修正）</label>
+      <textarea id="d_redo_reason" rows="3" style="width:100%" placeholder="例如：性格写得太扁平，没写出他的自卑；背景里把别人的事记到他头上了"></textarea></div>
+      <div class="btnrow" style="margin-top:10px">
+        <button class="btn" data-dact="openCharacter" data-did="${esc(pkgId)}" data-dname="${escA(name)}">← 返回</button>
+        <button class="btn primary" data-dact="startRedo">开始重蒸</button>
+      </div>
+    </div>`;
+}
+
+async function startRedo(){
+  var R = S._redo;
+  if(!R) return;
+  var pkg = DISTILL_PACKAGE.getPackage(R.pkgId);
+  if(!pkg){ alert("剧本包不存在"); return; }
+  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
+    alert("先回蒸馏页上传《" + pkg.novel + "》的原文 .txt，再来重蒸（只需上传，不用重新发现）");
+    return;
+  }
+  var c = DISTILL_LLM.cfg();
+  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏 LLM，请先去设置页指派「蒸馏」用途"); return; }
+  var marked = [];
+  document.querySelectorAll("[data-redofield]").forEach(function(cb){
+    if(cb.checked) marked.push(cb.getAttribute("data-redofield"));
+  });
+  var reasonEl = document.getElementById("d_redo_reason");
+  var reason = reasonEl ? String(reasonEl.value || "").trim().slice(0, 500) : "";
+  var oldCard = DISTILL_PACKAGE.getCharacterCard(R.pkgId, R.name);
+  var fieldMode = !!(oldCard && marked.length);
+  var aliasMap = {};
+  try{
+    var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
+    if(ci[R.pkgId]){
+      var mainCkpt = JSON.parse(localStorage.getItem(ci[R.pkgId]) || "{}");
+      if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
+    }
+  }catch(e){}
+  var depth = (readSession() && readSession().pkgId === R.pkgId) ? readSession().depth : (S.depth || "full");
+  var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [R.name], depth);
+  var ckpt = {};
+  try{ ckpt = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
+  /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
+  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
+  if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
+
+  S.pkg = pkg;
+  S.running = true; S.paused = false; S.aborted = false;
+  S.step = 4; render();
+  var stEl = document.getElementById("d_stages");
+  if(stEl) stEl.innerHTML = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 重蒸 ${esc(R.name)}${fieldMode ? "（字段：" + marked.map(esc).join("、") + "）" : "（整个角色）"}</div>`;
+  S._stageState = stEl ? stEl.innerHTML : "";
+  function prog(msg, pct){
+    S._lastProg = {text: msg, pct: pct || 0};
+    var m = document.getElementById("d_msg"); if(m) m.textContent = msg;
+    var b = document.getElementById("d_bar"); if(b && b.firstElementChild) b.firstElementChild.style.width = (pct || 0) + "%";
+  }
+  try{
+    _arbAccum = DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {};
+    var profiles = await DISTILL_CORE.distillNovel(S.chunks, [R.name], {
+      checkpoint: ckpt,
+      aliasMap: aliasMap,
+      guidance: buildRedoGuidance(reason, fieldMode ? marked : null),
+      shouldPause: function(){ return S.paused; },
+      shouldAbort: function(){ return !!S.aborted; },
+      onProgress: function(d2, t2, m2){ prog("[重蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
+      onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
+    });
+    try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){}
+    var entry = profiles[R.name];
+    S.running = false;
+    if(!entry){
+      alert("重蒸没有产出可用内容（可能被门禁全拦或出场不足），原卡未动。");
+      openCharacter(R.pkgId, R.name);
+      return;
+    }
+    if(fieldMode){
+      var merged = mergeRedoneFields(oldCard._distill || {}, entry, marked);
+      var anyNew = marked.some(function(k){ return String(merged[k] || "") !== String((oldCard._distill || {})[k] || ""); });
+      var newCard = {
+        name: R.name,
+        description: merged.core_identity || "",
+        personality: merged.core_traits || "",
+        first_mes: oldCard.first_mes || "",
+        _distill: merged
+      };
+      DISTILL_PACKAGE.saveCharacterCard(R.pkgId, R.name, newCard);
+      saveArbFor(R.name, entry);
+      openCharacter(R.pkgId, R.name);
+      if(typeof rpToast === "function") rpToast(anyNew ? "已按你的理由重蒸所选字段" : "重蒸完成，所选字段内容没有变化");
+    }else{
+      if(saveCardFor(R.name, entry)){
+        saveArbFor(R.name, entry);
+        openCharacter(R.pkgId, R.name);
+        if(typeof rpToast === "function") rpToast("已重蒸 " + R.name);
+      }else{
+        alert("重蒸产出的字段全空（被门禁拦下），原卡未动。");
+        openCharacter(R.pkgId, R.name);
+      }
+    }
+  }catch(e){
+    S.running = false;
+    alert("重蒸出错：" + ((e && e.message) || e) + "（原卡未动）");
+    openCharacter(R.pkgId, R.name);
+  }
+}
+
 function openCharacter(pkgId, name, stage){
   stage = stage || _charStage;
   _charStage = stage;
   var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
   var v = document.getElementById("view");
   if(!card){
-    v.innerHTML = `<div class="empty">角色卡未生成</div><button class="btn" onclick="DISTILL_UI.show()">返回</button>`;
+    v.innerHTML = `<div class="empty">角色卡未生成（可能还没蒸到它，或被门禁拦下）</div>
+    <div class="btnrow"><button class="btn" onclick="DISTILL_UI.showHome()">返回</button>
+    <button class="btn primary" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button></div>`;
     return;
   }
   var d = card._distill || {};
@@ -1092,6 +1311,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
+    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button></div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}
@@ -1156,7 +1376,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" onclick="DISTILL_UI.show()">← 返回</button>
+      <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
       <button class="btn" data-dact="requestChange" data-did="${pkgId}" data-dname="${escA(name)}">✏️ 改动</button>
       <button class="btn" data-dact="polishCard" data-did="${pkgId}" data-dname="${escA(name)}">✨ 去AI腔</button>
       <button class="btn" data-dact="playground" data-did="${pkgId}" data-dname="${escA(name)}">🎮 试玩</button>
@@ -1344,11 +1564,7 @@ function exportPkg(pkgId){
   }
 }
 
-function deletePackageFlow(pkgId){
-  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
-  if(!pkg) return;
-  if(typeof confirm === "function" &&
-     !confirm("删除剧本包《" + pkg.novel + "》？\n角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。")) return;
+function deleteOnePackage(pkgId){
   // 连带清掉这个包的断点（断点键按内容指纹生成，不绑 pkg id）
   try{
     var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
@@ -1358,7 +1574,31 @@ function deletePackageFlow(pkgId){
       localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci));
     }
   }catch(e){}
+  var sess = readSession();
+  if(sess && sess.pkgId === pkgId) clearSession();
   DISTILL_PACKAGE.deletePackage(pkgId);
+}
+
+function deletePackageFlow(pkgId){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  if(typeof confirm === "function" &&
+     !confirm("删除剧本包《" + pkg.novel + "》？\n角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。")) return;
+  deleteOnePackage(pkgId);
+  render();
+}
+
+function deletePackagesFlow(ids){
+  if(!ids.length){ alert("先勾选要删除的剧本包"); return; }
+  var names = ids.map(function(id){
+    var p = DISTILL_PACKAGE.getPackage(id);
+    return p ? "《" + p.novel + "》" : id;
+  });
+  if(typeof confirm === "function" &&
+     !confirm("删除 " + ids.length + " 个剧本包？\n" + names.join("、") + "\n角色卡、关系、剧情、世界书、断点都会删除，无法恢复。")) return;
+  ids.forEach(deleteOnePackage);
+  S.pkgSel = {};
+  S.pkgSelMode = false;
   render();
 }
 
@@ -1518,9 +1758,10 @@ async function regenOpenings(pkgId, charName){
   }
 }
 
-var api = {show: show, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
+var api = {show: show, showHome: showHome, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
+  buildRedoGuidance: buildRedoGuidance, mergeRedoneFields: mergeRedoneFields,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
   requestChange: requestChange, confirmChange: confirmChange,
   editFact: editFact, saveFact: saveFact, deleteFact: deleteFact, addFact: addFact, recompileCard: recompileCard,
@@ -1540,7 +1781,7 @@ var api = {show: show, resumeDistill: resumeDistill, openPackage: openPackage, o
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${total} 条风格特征 · ${c.signature_lines.length} 句式</div>
       </div>`;
     });
-    html += `<button class="btn" onclick="DISTILL_UI.show()">返回</button>`;
+    html += `<button class="btn" onclick="DISTILL_UI.showHome()">返回</button>`;
     v.innerHTML = html;
   },
   showStyleDetail: function(id){
@@ -1752,7 +1993,20 @@ function onDelegatedClick(e){
     switch(act){
       case "openPackage": api.openPackage(d.did); break;
       case "deletePackage": api.deletePackage(d.did); break;
+      case "pkgSelMode": S.pkgSelMode = !S.pkgSelMode; if(!S.pkgSelMode) S.pkgSel = {}; render(); break;
+      case "togglePkgSel": S.pkgSel[d.did] = !S.pkgSel[d.did]; render(); break;
+      case "pkgSelAll":
+        DISTILL_PACKAGE.listPackages().forEach(function(p){ S.pkgSel[p.id] = true; });
+        render(); break;
+      case "pkgDelSel":
+        deletePackagesFlow(Object.keys(S.pkgSel || {}).filter(function(k){ return S.pkgSel[k]; }));
+        break;
+      case "pkgDelAll":
+        deletePackagesFlow(DISTILL_PACKAGE.listPackages().map(function(p){ return p.id; }));
+        break;
       case "resumeDistill": api.resumeDistill(); break;
+      case "openRedo": renderRedoPanel(d.did, d.dname); break;
+      case "startRedo": startRedo(); break;
       case "backToUpload": S.step = 0; render(); break;
       case "openCharacter": api.openCharacter(d.did, d.dname, d.dstage); break;
       case "showProvenance": api.showProvenance(d.did, d.dname); break;

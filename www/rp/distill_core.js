@@ -112,7 +112,7 @@ async function distillOneFull(chunk, character, opts){
     req.existing_profiles[character] = opts.existingMd;
   }
   var r = await DISTILL_LLM.chat([
-    {role: "system", content: DISTILL_PROMPT_FULL.text},
+    {role: "system", content: DISTILL_PROMPT_FULL.text + (opts.guidance ? "\n\n" + opts.guidance : "")},
     {role: "user", content: JSON.stringify(req, null, 1)}
   ], {maxTokens: 16000});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid", full: true};
@@ -385,7 +385,8 @@ async function distillNovelFull(chunks, characters, opts){
           var hasExisting = Object.keys(store.fields).length > 0;
           var r = await distillOneFull(chunk, ch, {
             existingMd: hasExisting ? fieldsToMd(storeFields(store), ch) : "",
-            aliasMap: aliasMap
+            aliasMap: aliasMap,
+            guidance: opts.guidance || ""
           });
           var fields = parseFullProfile(r.md, ch);
           stripFabricatedMeasures(fields, chunk.text);
