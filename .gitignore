@@ -12,3 +12,4 @@ __pycache__/
 .DS_Store
 Thumbs.db
 e2e/contrast-report.json
+e2e/visual-diff/

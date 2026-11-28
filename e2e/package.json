@@ -8,5 +8,9 @@
   "dependencies": {
     "playwright": "^1.57.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "pixelmatch": "^8.0.0",
+    "pngjs": "^7.0.0"
+  }
 }

@@ -48,3 +48,29 @@ E2E_MONKEY_SEED=42 bash e2e/run-p0.sh   # 换种子复现遍历路径
 - `lifecycle.mjs`（11 项）：重载恢复（历史/存档/配置完好）、流式中途重载
   （用户消息保留、不锁死、能续发）、长会话基线（写入 300 条被 MAX_KEEP=80
   截断；80 条渲染约 17–19ms、堆约 16–17MB、冷启动约 1.3–1.7s，均为沙盒值）。
+
+## P1 套件（2026-11-28 第二批）
+
+```bash
+bash e2e/run-p1.sh            # viewport / visual / perf
+bash e2e/run-regression.sh    # 聊天质量回归集（需真网关，退出码 2 = 网关不可达）
+E2E_VISUAL_UPDATE=1 bash e2e/run-p1.sh   # 有意改版后重写视觉基线
+```
+
+- `viewport.mjs`（48 项）：320/360/412px × nd_fontscale 1/1.3/1.6 ×
+  书架/聊天/创作/我的四页，断言 document 级无横向溢出 + 聊天底栏不超界。首跑全绿。
+- `visual.mjs`：关键页（书架/聊天/我的）× 墨夜/宣纸两主题截图与
+  `visual-baseline/` 做像素 diff（阈值 0.3%，pixelmatch）；失败 diff 图落
+  `visual-diff/`（已 gitignore）。易变元素（日期分隔、模拟条实时时辰）截图前隐藏。
+  复跑实测差 0.00–0.18%；末尾有灵敏度自检（故意改背景色必须被抓）。
+- `perf.mjs`：性能基线（沙盒值）——冷启动中位约 1.3–1.5s、堆约 10MB、
+  80 条聊天渲染约 2ms（同步段）、滚动帧时 avg/p95 均 17ms、世界书 30 条渲染约 5ms。
+  断言只设宽松上限防数量级退化，数值本身是基线、逐版对照看趋势。
+- `chat-regression.mjs` + `relay.mjs`：聊天质量固定回归集，换模型/改提示词必跑。
+  DET 组（离线确定性，7 项）：掷骰语义注入（裸骰=运气判定、行动骰档位、
+  好感修正、無签不注入）+ 场景协议渲染成模板卡且原文不泄漏。
+  LIVE 组（演员 deepseek-v4.1-flash-free、法官 mimo 异家族）：无代写（法官）、
+  三轮记忆复述（代码判）、行动骰 88 失败档落地（法官）、长文与协议不泄漏（代码判）。
+  沙盒浏览器连不上网关（出口按指纹拦），故 relay.mjs 在本地转发并注入 Key
+  （Key 从 ~/.hermes/.env 读，不落盘）。2026-11-28 首跑：DET 7/7；
+  LIVE 因 deepseek 免费池 429 未验（退出码 2），待网关恢复重跑 `run-regression.sh`。
