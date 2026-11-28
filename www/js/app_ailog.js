@@ -60,6 +60,7 @@ function aiLogTime(ts){
   return (d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
 }
 window.showAiLog = ()=>{
+const __kp = __scrollKeepBegin("ailog");
   __backAction = ()=>showSettings();
   document.body.classList.remove("chatmode", "immersive");
   titleEl.textContent = "AI 诊断日志";
@@ -112,7 +113,7 @@ window.showAiLog = ()=>{
     + `<label class="ailog-ck" onclick="event.stopPropagation()"><input type="checkbox" data-lid="${esc(s.id)}"${__aiLogSel.has(s.id) ? " checked" : ""} onchange="aiLogSelToggle(this)"> 选入分析</label></div>`).join("")
     + `<div style="height:40px"></div>`;
   view.innerHTML = h;
-  try{ window.scrollTo(0, 0); }catch(e){}
+__scrollKeepEnd(__kp);
 };
 window.showAiLogDetail = (id)=>{
   const e = (typeof RP_AILOG !== "undefined") ? RP_AILOG.get(id) : null;

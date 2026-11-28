@@ -44,6 +44,7 @@ renderForeshadow();
 };
 window.fsTab = (t)=>{ FS_TAB = t; renderForeshadow(); };
 function renderForeshadow(){
+const __kp = __scrollKeepBegin("foreshadow");
 const run = foreRunFor(CHAT.runId, CHAT.name); /* 门禁已保证是《红楼梦》世界; 副标题按当前 run 取书名 */
 __backAction = ()=>showChat();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
@@ -71,7 +72,7 @@ view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返�
 ${cards || `<div class="empty">暂无</div>`}
 ${list.length > CAP ? `<div class="hint">仅展示前 ${CAP} 条, 共 ${list.length} 条</div>` : ""}
 <div style="height:40px"></div>`;
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 }
 /* 点击伏笔 -> 跳转对应回目 (事件日历/回目映射) */
 window.foreshadowChapter = (ch)=>{

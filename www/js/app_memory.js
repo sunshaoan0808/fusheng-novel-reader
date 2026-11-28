@@ -13,6 +13,7 @@ let __albScrollPos = 0;
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
 __albShownKey = ""; __albScrollPos = 0;
+if(window.__scrollKeepReset) window.__scrollKeepReset();
 renderAlbum();
 };
 function albumBack(){
@@ -474,6 +475,7 @@ if(ch.status === RP_NOVEL.ST_WRITING) return `<span class="badge" style="backgro
 return `<span class="badge" style="background:#f5e6c8;color:#8a6d2f">概要已出</span>`;
 }
 function renderNovel3(){
+const __kp = __scrollKeepBegin("novel3|" + ((typeof NOV !== "undefined" && NOV && NOV.runId) || "") + "|" + ((typeof NOV !== "undefined" && NOV && NOV.name) || ""));
 __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 titleEl.innerHTML = icon("scroll") + " 小说工坊";
@@ -501,7 +503,7 @@ ${ch.status === RP_NOVEL.ST_DONE ? `<button class="btn ghost" onclick="novelRead
 }
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 ${body}<div style="height:40px"></div>`;
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 }
 /* 第一步: 生成章节列表 */
 window.novelPlan = async (force)=>{

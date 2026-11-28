@@ -83,8 +83,25 @@ return html;
 }
 
 /* ---------- 顶层导航 ---------- */
+/* 同页重渲滚动保持（2026-11-28 全仓扫，源头是事件簿实报）：页内动作
+ * （开关/删除/筛选/标签/收藏）触发整页重渲时保留滚动位置，首次进入仍归零。
+ * 渲染函数开头 const __kp = __scrollKeepBegin("页键")，结尾 __scrollKeepEnd(__kp)
+ * 替换原先写死的 window.scrollTo(0,0)。切页（setNav/showChat）时复位当前页键。 */
+let __skCurrent = "";
+window.__scrollKeepReset = ()=>{ __skCurrent = ""; };
+window.__scrollKeepBegin = (key)=>{
+  const live = Math.max(window.scrollY || 0, (typeof view !== "undefined" && view && view.scrollTop) || 0);
+  return {key, top: (__skCurrent === key) ? live : 0};
+};
+window.__scrollKeepEnd = (ctx)=>{
+  if(!ctx) return;
+  __skCurrent = ctx.key;
+  if(ctx.top > 0){ window.scrollTo(0, ctx.top); try{ view.scrollTop = ctx.top; }catch(e){} }
+  else window.scrollTo(0, 0);
+};
 function setNav(n){
 NAV = n;
+if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){} /* L2: 切页时关消息菜单，背景压暗回 chat */
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 /* v42 底栏 4 栏：蒸馏/穿越/写卡 归「创作」，设置归「我的 · 设置」；老路由名照常可用，只是高亮落到所属栏 */

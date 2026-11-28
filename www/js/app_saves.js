@@ -28,6 +28,7 @@ return {roots, children};
 }
 window.openSaves = ()=>{ renderSaves(); };
 function renderSaves(){
+const __kp = __scrollKeepBegin("saves");
 __backAction = ()=>showChat();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const label = CHAT.mode==="group" ? ("群聊·"+CHAT.members.length+"人") : CHAT.name;
@@ -59,7 +60,7 @@ view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返�
 <div class="hint">加载某个存档后, 新建的存档会从它分出一条分支, 形成故事树。</div>`
 + (rows ? `<div class="timeline">` + rows + `</div>` : `<div class="empty"><span class="big">${icon("save",44)}</span>还没有存档<br><span style="font-size:calc(12px * var(--fs))">在关键剧情点存个档，就能随时回到这条时间线，或从这里分出新的平行剧情</span></div>`)
 + `<div style="height:40px"></div>`;
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 }
 /* Tier2 #11: 本聊摘要框 (Janitor "Enter a summary for your chat. This will be included into the prompt as long-term memory.")。
  * 按聊天存, important 池最高优先级 (排在铁律之前), 1000 字。 */

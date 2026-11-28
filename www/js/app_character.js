@@ -486,6 +486,7 @@ else setNav("chat");
 window.charTab = (t)=>{ DETAIL.tab = t; renderDetail(); };
 window.detailOpenAlbum = ()=>{ openAlbum(DETAIL.runId, DETAIL.name, ()=>renderDetail()); };
 function renderDetail(){
+const __kp = __scrollKeepBegin("detail|" + DETAIL.runId + "|" + DETAIL.name);
 const runId = DETAIL.runId, nm = DETAIL.name;
 __backAction = ()=>detailBack();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
@@ -541,7 +542,7 @@ ${body}${_dock}<div style="height:40px"></div>`;
 /* v41: tab 条可横滑，当前 tab 滚进可视区（只动 tab 条自身，不动页面） */
 try{ const _on = view.querySelector(".dtab.on"), _bar = view.querySelector(".dtabs");
   if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16); }catch(e){}
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 }
 /* ============ P0-3 人物弧光展示区 ============ */
 function renderArcBody(runId, nm, card){

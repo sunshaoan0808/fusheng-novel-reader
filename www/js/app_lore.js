@@ -62,6 +62,7 @@ function loreTitle(n, i){
   return "条目 " + ((i|0) + 1);
 }
 function renderLoreList(runId){
+const __kp = __scrollKeepBegin("lore|" + runId);
 __backAction = ()=>loreGoBack();
 const arr = getLore(runId);
 view.innerHTML = `<button class="back" onclick="loreGoBack()">${icon("back")} 返回</button>
@@ -82,7 +83,7 @@ return `<div class="card"><div class="row"><div style="flex:1">
 <button class="btn ghost" onclick="loreToggle('${jq(runId)}',${jq(i)})">${!n.enabled?"启用":"停用"}</button>
 <button class="btn danger" onclick="loreDel('${jq(runId)}',${jq(i)})">删除</button>
 </div></div>`;}).join("") || `<div class="empty">还没有自建条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">新增第一条</button></div>`}`;
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 }
 /* 上移/下移: 交换位置后重算 priority=index+1 (Janitor: priority 由排序派生, 无数字输入框) */
 window.loreMove = (runId, i, dir)=>{
@@ -242,6 +243,7 @@ return `<div class="field"><label>角色</label><select id="rx_char" onchange="r
 + ms.map(n=>`<option value="${esc(n)}" ${n===cur?"selected":""}>${esc(n)}</option>`).join("") + `</select></div>`;
 }
 window.renderRegexList = (runId, name)=>{
+const __kp = __scrollKeepBegin("regex|" + runId + "|" + name);
 __backAction = ()=>regexGoBack();
 if(!name){ const ms=(CHAT.mode==="group")?CHAT.members:(CHAT.name?[CHAT.name]:[]); name = ms[0]||""; }
 titleEl.textContent = "正则替换"; subEl.textContent = (name? name+" · ":"") + "只做查找替换，不执行代码";
@@ -258,7 +260,7 @@ ${arr.map((r,i)=>`
 <button class="btn ghost" onclick="regexToggle('${jq(runId)}','${jq(name)}',${jq(i)})">${r.enabled===false?"启用":"停用"}</button>
 <button class="btn danger" onclick="regexDel('${jq(runId)}','${jq(name)}',${jq(i)})">删除</button>
 </div></div>`).join("") || `<div class="empty">还没有规则</div>`}`;
-window.scrollTo(0,0);
+__scrollKeepEnd(__kp);
 };
 window.regexGoBack = ()=>{ showChat(); };
 window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); a[i].enabled = a[i].enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };

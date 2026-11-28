@@ -633,6 +633,7 @@ function applySoulWarm(){
   }catch(e){}
 }
 async function showChat(){
+if(window.__scrollKeepReset) window.__scrollKeepReset();
 /* run 数据按需加载：setNav("chat") 直达 / 会话恢复时 CHAT.runId 的数据可能还没拉 */
 if(isRealRun(CHAT.runId) && !runReady(CHAT.runId) && typeof RP_LAZY !== "undefined"){
   try{ await RP_LAZY.ensureRun(CHAT.runId); }
