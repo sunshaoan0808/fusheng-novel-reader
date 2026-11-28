@@ -69,7 +69,10 @@ function deepEq(a, b) {
   const slimSize = fs.statSync(path.join(WWW, "data.js")).size;
   t("D1 data.js 瘦到 5KB 以下", slimSize < 5120);
   const D = loadData(["data.js"]);
-  t("D2 index 保留 3 个 run", Array.isArray(D.index) && D.index.length === 3);
+  /* 2026-11-28 第四本书《旧梦怪诞》入包: 本测试守的是原三书的拆分保真,
+   * 索引断言改为"原三书都在"(总数随入包增长), 等价校验同样限定原三书。 */
+  t("D2 index 含原 3 个 run", Array.isArray(D.index) &&
+    ["honglou_full", "shuihu_full", "qinganlu"].every(id => D.index.some(r => r.run_id === id)));
   t("D3 runs 是空壳", D.runs && Object.keys(D.runs).length === 0);
   t("D4 rp_cards 是空壳", D.rp_cards && Object.keys(D.rp_cards).length === 0);
   t("D5 index 字段完好（characters/has_worldcard）",
@@ -123,10 +126,13 @@ function deepEq(a, b) {
   }
   if (orig) {
     const merged = loadData(["data.js", ...runFiles.map(f => "data/" + f)]);
-    t("D8 拼回 index 与原版相等", deepEq(merged.index, orig.index));
-    t("D9 拼回 runs 与原版相等", deepEq(merged.runs, orig.runs));
-    t("D10 拼回 rp_cards 与原版相等(剥阶段变体键)",
-      deepEq(stripStageKeys(merged.rp_cards), stripStageKeys(orig.rp_cards)));
+    const origIds = Object.keys(orig.runs);
+    const pickRuns = (runs) => { const o = {}; origIds.forEach(id => { if (runs[id]) o[id] = runs[id]; }); return o; };
+    const pickCards = (cards) => { const o = {}; origIds.forEach(id => { if (cards[id]) o[id] = cards[id]; }); return o; };
+    t("D8 拼回 index 与原版相等(原三书)", deepEq(merged.index.filter(r => origIds.includes(r.run_id)), orig.index));
+    t("D9 拼回 runs 与原版相等(原三书)", deepEq(pickRuns(merged.runs), orig.runs));
+    t("D10 拼回 rp_cards 与原版相等(剥阶段变体键,原三书)",
+      deepEq(stripStageKeys(pickCards(merged.rp_cards)), stripStageKeys(orig.rp_cards)));
     t("D10b 宝玉/黛玉阶段变体键在场且拆包不丢",
       (function () {
         const cs = (merged.rp_cards || {}).honglou_full || [];
@@ -152,7 +158,7 @@ function deepEq(a, b) {
           && has(hl, "贾母", "appearance_feature__post") && !has(hl, "贾母", "appearance_feature__pre")
           && has(sh, "鲁智深", "signature_items__pre") && has(sh, "鲁智深", "signature_items__post");
       })());
-    t("D11 run 数 = 原版 run 数", Object.keys(merged.runs).length === Object.keys(orig.runs).length);
+    t("D11 原版 run 在拼回后齐全", origIds.every(id => !!merged.runs[id]));
   } else {
     t("D8-D11 git 不可用，跳过", true);
   }
