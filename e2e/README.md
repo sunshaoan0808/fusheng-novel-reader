@@ -74,3 +74,16 @@ E2E_VISUAL_UPDATE=1 bash e2e/run-p1.sh   # 有意改版后重写视觉基线
   沙盒浏览器连不上网关（出口按指纹拦），故 relay.mjs 在本地转发并注入 Key
   （Key 从 ~/.hermes/.env 读，不落盘）。2026-11-28 首跑：DET 7/7；
   LIVE 因 deepseek 免费池 429 未验（退出码 2），待网关恢复重跑 `run-regression.sh`。
+
+## 蒸馏韧性套件（2026-11-28 第三批，用户真机实报）
+
+```bash
+bash e2e/run-distill.sh
+```
+
+- `distill-resume.mjs`（9 项）：假 DISTILL_LLM.chat 驱动真实向导（上传→快速→
+  发现→计划→开蒸），顾晚舟一块挂起、沈砚秋先行。场景一：先蒸完的角色立即
+  成卡（分阶段保存）、蒸馏中切页回来仍是进度页、放行后整轮完成。
+  场景二：reload 模拟 App 重启 → 上传页未完成横幅（已完成 1/2）→ 重传同一
+  文件 → 「继续蒸馏」一键续蒸 → 两卡齐全且会话记录清除。
+  注意 listCharacterCards 返回发现名单条目，是否有卡看 hasCard。

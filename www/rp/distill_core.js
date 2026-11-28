@@ -413,24 +413,16 @@ async function distillNovelFull(chunks, characters, opts){
       done++;
     }
   }
-  var queue = characters.slice();
-  async function worker(){
-    while(!aborted){
-      var ch = queue.shift();
-      if(!ch) return;
-      await runChain(ch);
-    }
-  }
-  var pool = [];
-  for(var w = 0; w < concurrency; w++) pool.push(worker());
-  await Promise.all(pool);
-  var final = {};
-  characters.forEach(function(ch){
+  /* 单个角色的最终条目组装。整轮结束时用它拼 final；单个角色链跑完时
+   * 也用它经 onCharacterDone 交给 UI 立即落卡（分阶段保存）：
+   * 否则卡要等全部角色跑完才批量生成，中途切页/被杀/卡住 = 剧本包 0 卡
+   * （2026-11-28 用户真机实报）。本函数只读 stores/details，可重复调用。 */
+  function buildFinalFor(ch){
     var has = ["early", "mid", "late"].some(function(st){ return Object.keys(stores[ch][st].fields).length; });
     /* 尝试过但全被门禁拦下的人物也要留条目 (空 fields + gateFailures),
      * 否则失败无声无息: 名单里的人蒸没了都没人知道 (老周/王叔叔实测中招)。
      * UI 侧凭 fields 全空识别这类条目: 不建卡, 只进仲裁报告。 */
-    if(!has && !details[ch].length && !gateFailures[ch].length) return;
+    if(!has && !details[ch].length && !gateFailures[ch].length) return null;
     var merged = {};
     ["early", "mid", "late"].forEach(function(st){ merged[st] = storeFields(stores[ch][st]); });
     PROFILE_FIELDS.concat(["brief_intro", "appearance", "relationships_summary", "key_events", "arc_summary"]).forEach(function(k){
@@ -438,8 +430,27 @@ async function distillNovelFull(chunks, characters, opts){
     });
     var conflicts = [];
     ["early", "mid", "late"].forEach(function(st){ conflicts = conflicts.concat(stores[ch][st].conflicts); });
-    final[ch] = {fields: merged, chunks: details[ch].length, details: details[ch],
+    return {fields: merged, chunks: details[ch].length, details: details[ch],
       conflicts: conflicts, gateFailures: gateFailures[ch]};
+  }
+  var queue = characters.slice();
+  async function worker(){
+    while(!aborted){
+      var ch = queue.shift();
+      if(!ch) return;
+      await runChain(ch);
+      if(opts.onCharacterDone){
+        try{ opts.onCharacterDone(ch, buildFinalFor(ch)); }catch(e){}
+      }
+    }
+  }
+  var pool = [];
+  for(var w = 0; w < concurrency; w++) pool.push(worker());
+  await Promise.all(pool);
+  var final = {};
+  characters.forEach(function(ch){
+    var entry = buildFinalFor(ch);
+    if(entry) final[ch] = entry;
   });
   return final;
 }
