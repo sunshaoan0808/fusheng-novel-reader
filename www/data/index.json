@@ -62,20 +62,20 @@
   "run_id": "jiumeng",
   "novel": "旧梦怪诞",
   "characters": [
-   "林远",
-   "苏清禾",
-   "老杨头",
-   "陈猴",
+   "小萌",
    "昆子",
    "林栀",
+   "林远",
+   "老杨头",
+   "苏清禾",
+   "陈猴",
    "陈青",
-   "小萌",
    "黄豆"
   ],
-  "n_chunks": 15,
+  "n_chunks": 22,
   "n_profiles": 9,
-  "has_plot": false,
+  "has_plot": true,
   "scope": null,
-  "has_worldcard": false
+  "has_worldcard": true
  }
 ]
