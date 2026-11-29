@@ -821,6 +821,27 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
       stale["薛宝钗"] === false);
   }
 
+  /* ── parseProfile 字段名引号误写容忍（2026-11-29） ─────────────── */
+  {
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_core.js"]);
+    const pp = sb.DISTILL_CORE.parseProfile;
+    const f1 = pp("- **core_traits**: 稳重\n- **preference_like\"**: 喝茶\n");
+    t("Q1 **name\"**: 误写行能解析出字段", f1.preference_like === "喝茶");
+    t("Q2 误写行不再粘进上一字段当续行", f1.core_traits === "稳重");
+    const f2 = pp("- **dislike”**: 喧闹\n");
+    t("Q3 **name”**: 中文右引号同样容忍", f2.dislike === "喧闹");
+    const f3 = pp("- interest_note\": 听雨\n");
+    t("Q4 name\": 纯文本误写行能解析", f3.interest_note === "听雨");
+    const f4 = pp("- **soul_goal**: 当官\n- hidden_desire: 发财\n");
+    t("Q5 正常行不回归", f4.soul_goal === "当官" && f4.hidden_desire === "发财");
+    const f5 = pp("- **中文粗体**: 不是字段\n- soul_goal: 当官\n");
+    t("Q6 **中文粗体**: 仍被拒绝, 不成字段",
+      !("中文粗体" in f5) && f5.soul_goal === "当官");
+    const f6 = pp("**soul_goal**: 当官\n");
+    t("Q7 无前导 - 的行仍不认（口径不变）", !("soul_goal" in f6));
+  }
+
   console.log(`distill_pipeline: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })();
