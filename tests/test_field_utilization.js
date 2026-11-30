@@ -27,7 +27,7 @@ const CONSUMERS = {
   signature_phrases: [PROMPT, PORTRAIT], typical_lines: [PROMPT, PORTRAIT],
   subtext_style: [PROMPT], sentence_openers: [PROMPT], sentence_endings: [PROMPT],
   connective_tokens: [PROMPT], forbidden_fillers: [PROMPT],
-  appearance_feature: [PROMPT], visual_identity: [PROMPT], physical_marks: [PROMPT],
+  appearance_feature: [PROMPT], height: [PROMPT], build: [PROMPT], visual_identity: [PROMPT], physical_marks: [PROMPT],
   voice_dressing: [PROMPT], signature_items: [PROMPT], habit_action: [PROMPT],
   carry_style: [PROMPT, PORTRAIT], others_impression: [PROMPT], reputation: [PROMPT],
   action_pattern: [PROMPT], action_style: [PROMPT], background: [PROMPT], life_timeline: [PROMPT, PORTRAIT],

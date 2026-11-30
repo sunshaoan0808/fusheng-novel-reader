@@ -1,4 +1,4 @@
-/* 首屏索引（2026-11-29 拆包）：runs/rp_cards 已移至 data/run_<id>.js 按需加载，
+/* 首屏索引（2026-11-30 拆包）：runs/rp_cards 已移至 data/run_<id>.js 按需加载，
  * 入口 RP_LAZY.ensureRun(runId)（rp/lazy.js）；foreshadowing 二级拆至 run_<id>_foreshadowing.js
  * （RP_LAZY.ensureRunFs）。本文件由 tools/split_data.js 生成，
  * 外部 snapshot.py 若重新生成大会版，请再跑 node tools/split_data.js。 */
