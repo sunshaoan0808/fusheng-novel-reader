@@ -160,7 +160,7 @@ function parseFullProfile(md, character){
 /* ── 三道门 (移植管线 distill.py 门禁, 口径一致) ─────────────────── */
 var PLACEHOLDER_TOKENS = ["未判定", "未知", "证据不足", "待判定", "不详", "未提及"];
 var VALUES_OK_RE = /^[^=；;]+=-?\d+\s*(?:[（(][^）)]*[）)])?\s*(?:[；;\/]\s*[^=；;]+=-?\d+\s*(?:[（(][^）)]*[）)])?\s*)*$/;
-/* 返回第一个违规 {kind, field, value} 或 null。kind: placeholder|values。 */
+/* 返回第一个违规 {kind, field, value} 或 null。kind: placeholder|values|infant_psych。 */
 /* 身高/体型数值证据门 (2026-11-28 一期验收实测): 弱模型会给 height 编数值
  * (苏清禾「[推测] 1.70米左右」——标了推测也是编的)。确定性剥离, 不触发重摇:
  * height/build 里出现的阿拉伯数字必须逐字在本块原文中出现, 否则删该字段;
@@ -194,6 +194,17 @@ function checkGates(fields){
       var vv = v.replace(/`/g, "").replace(/(\s*\[[^\]]*\])+\s*$/, "").trim();
       if(!VALUES_OK_RE.test(vv))
         return {kind: "values", field: k, value: v.slice(0, 40)};
+    }
+  }
+  /* 婴幼儿心理门禁 (与管线 infant_psych_violations 同口径, 2026-11-30 复查项6):
+   * age_stage 明确婴幼儿且不含跨龄跨度词时, 成人心理字段必须留空——
+   * 幼童的 values 打分/big_five/致命缺陷全是编造, 形式合规、格式门拦不住 */
+  var age = String((fields || {}).age_stage || "");
+  if(age && /婴|幼儿|幼童|幼年|学龄前|孩提|垂髫/.test(age) && !/少年|青年|成年|中年|老年/.test(age)){
+    var PSYCH = ["values", "big_five", "hidden_desire", "inner_need", "shadow_side", "fatal_flaw", "subtext_style"];
+    for(var p = 0; p < PSYCH.length; p++){
+      var pv = String((fields || {})[PSYCH[p]] == null ? "" : (fields || {})[PSYCH[p]]).trim();
+      if(pv) return {kind: "infant_psych", field: PSYCH[p], value: pv.slice(0, 40)};
     }
   }
   return null;

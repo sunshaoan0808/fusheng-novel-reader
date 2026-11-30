@@ -94,6 +94,11 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("values 散文带引用仍拦", (C.checkGates({ values: "母子情深最重要 [ch004-1]" }) || {}).kind === "values");
     t("values 旧坏样本仍拦", (C.checkGates({ values: "母子情深>名望地位" }) || {}).kind === "values");
     t("空字段不触发门禁", C.checkGates({ values: "", core_traits: "" }) === null);
+    t("婴幼儿心理门禁: 幼童 values 打分被拦 (复查项6)", (C.checkGates({ age_stage: "婴幼儿至学语期（约1-2岁）", values: "母爱=9" }) || {}).kind === "infant_psych");
+    t("婴幼儿心理门禁: 幼童 big_five 被拦", (C.checkGates({ age_stage: "幼童", big_five: "O3/C2/E4/A6/N5" }) || {}).kind === "infant_psych");
+    t("婴幼儿心理门禁: 幼童干净档案放行", C.checkGates({ age_stage: "婴幼儿", core_traits: "纯真" }) === null);
+    t("婴幼儿心理门禁: 成年不拦", C.checkGates({ age_stage: "青年", values: "守护=9" }) === null);
+    t("婴幼儿心理门禁: 跨度档案不拦", C.checkGates({ age_stage: "幼年至成年", values: "守护=9" }) === null);
     const idx = C.buildAliasIndex({ "黛玉": "林黛玉" });
     // 与管线 text.count 同口径: 别名是本名子串时重叠也计 (林黛玉x2 + 黛玉子串x3 = 5)
     t("出场计数 本名+别名", C.countMentions("林黛玉来了，黛玉坐下，林黛玉又说话", "林黛玉", idx) === 5);
