@@ -41,14 +41,14 @@ function deepEq(a, b) {
    * 多组断言共用，先提取。 */
   let orig = null;
   try {
+    /* 基准 = HEAD 已提交的拆包数据（2026-11-30 改版）：原逻辑钉死在
+     * 「拆包前」历史提交, 前提是原三书数据永不演进；楚灵均重蒸换卡是
+     * 原三书第一次有意数据演进, 历史基准从此永久对不上。改版后本组
+     * 断言的语义是：工作区的拆包文件拼回 == 已提交数据, 抓的是未提交
+     * 的搬运损坏；有意演进靠提交本身过审, 提交后基准自动跟上。
+     * foreshadowing 在 HEAD 形态里位于 _fs 文件、拼回时才恢复进 run,
+     * 两边比对前一律剥掉该键（其存活由 D6c/D7 组单独钉住）。 */
     let base = "HEAD";
-    try {
-      const addCommit = execFileSync("git",
-        ["log", "--diff-filter=A", "--format=%H", "--",
-          "www/data/run_honglou_full_foreshadowing.js"],
-        { encoding: "utf8" }).trim().split("\n")[0];
-      if (addCommit) base = addCommit + "~1";
-    } catch (e) { /* 没有 _fs 文件的历史（未二级拆）：用 HEAD */ }
     const headSrcs = {};
     const names = ["www/data.js", ...fs.readdirSync(path.join(WWW, "data"))
       .filter(f => /^run_.*\.js$/.test(f) && !/_foreshadowing\.js$/.test(f))
@@ -126,6 +126,9 @@ function deepEq(a, b) {
   }
   if (orig) {
     const merged = loadData(["data.js", ...runFiles.map(f => "data/" + f)]);
+    for (const src of [orig.runs, merged.runs])
+      for (const id of Object.keys(src || {}))
+        if (src[id]) delete src[id].foreshadowing;
     const origIds = Object.keys(orig.runs);
     const pickRuns = (runs) => { const o = {}; origIds.forEach(id => { if (runs[id]) o[id] = runs[id]; }); return o; };
     const pickCards = (cards) => { const o = {}; origIds.forEach(id => { if (cards[id]) o[id] = cards[id]; }); return o; };
