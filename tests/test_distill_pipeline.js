@@ -840,6 +840,12 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
       !("中文粗体" in f5) && f5.soul_goal === "当官");
     const f6 = pp("**soul_goal**: 当官\n");
     t("Q7 无前导 - 的行仍不认（口径不变）", !("soul_goal" in f6));
+    const f7 = pp("- **foil_pairs\": 甲: 杀伐 vs 纯真 [ch003-1]\n");
+    t("Q8 **name\": 闭合 ** 被引号顶替也能解析（trace6 真形态, 317 字段）",
+      (f7.foil_pairs || "").indexOf("杀伐") >= 0);
+    const f8 = pp("- **temperament_type”: 易安抚 [ch003-1]\n");
+    t("Q9 **name”: 中文引号顶替闭合 ** 同样容忍",
+      (f8.temperament_type || "").indexOf("易安抚") >= 0);
   }
 
   console.log(`distill_pipeline: ${pass} pass, ${fail} fail`);
