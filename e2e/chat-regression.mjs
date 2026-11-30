@@ -2,14 +2,14 @@
  * DET 组（离线、确定性）：掷骰语义注入、场景协议渲染与防泄漏。
  * LIVE 组（经本地中继连真网关）：代写/视角（法官评分）、短期记忆复述（代码判）、
  * 行动骰档位落地（法官评分）、长文与协议不泄漏（代码判）。
- * 演员 = deepseek-v4.1-flash-free（App 默认档）；法官 = mimo-v2.6-flash-free（异家族）。
+ * 演员/法官：2026-11-30 起 minimax-m3.1-flash / laguna-xs-2.1（异家族）——原 deepseek/mimo 已被网关下线（协议 400），LIVE 基线以本组合为准。
  * 退出码：0 全过 / 1 质量失败 / 2 网关不可达（INFRA，LIVE 组未验）。 */
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
 const BASE = process.env.E2E_BASE || "http://127.0.0.1:8901/index.html";
 const RELAY = "http://127.0.0.1:8902/v1";
-const ACTOR = "deepseek-v4.1-flash-free";
-const JUDGE = "mimo-v2.6-flash-free";
+const ACTOR = "minimaxai/minimax-m3.1-flash";
+const JUDGE = "poolside/laguna-xs-2.1";
 let pass = 0, fail = 0, infra = false;
 const t = (name, cond, extra) => { cond ? pass++ : fail++; console.log(`  ${cond ? "ok" : "FAIL"}: ${name}${cond ? "" : " " + JSON.stringify(extra ?? "").slice(0, 300)}`); };
 const env = fs.readFileSync(process.env.HOME + "/.hermes/.env", "utf8");
