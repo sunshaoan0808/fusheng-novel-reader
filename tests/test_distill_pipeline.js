@@ -226,6 +226,19 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("D15 overlap ≥ maxChars 时仍能终止", Array.isArray(r2) && r2.length > 0 && r2.length < 200);
   }
 
+  /* ── D16 句界对齐: ！？；」 也是句末, 阈值 1/3 窗 (复查项7) ─────── */
+  {
+    const sb = sandbox();
+    load(sb, ["distill_chunk.js"]);
+    const C = sb.DISTILL_CHUNK;
+    // ！ 在 35 处: 旧口径只认 。且须过半窗(45) -> hard 句中切; 新口径 sentence
+    const body = "甲".repeat(35) + "！" + "乙".repeat(164);
+    const r = C.chunkText(body, 90, 0);
+    t("D16 ！在中段三分之一处被用作句切", r[0].cut === "sentence" && r[0].text.endsWith("！") && r[0].text.length === 36);
+    const r3 = C.chunkText("甲".repeat(200), 60, 0);
+    t("D16 无标点仍硬切且拼回原文", r3.every(function(c, i){ return i === r3.length - 1 || c.cut === "hard"; }) && r3.map(function(c){ return c.text; }).join("") === "甲".repeat(200));
+  }
+
   /* ── D4/D11 断点续跑与中止 ───────────────────────────────────── */
   {
     const sb = sandbox();

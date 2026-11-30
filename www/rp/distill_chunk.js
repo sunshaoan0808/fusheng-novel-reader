@@ -71,12 +71,18 @@ function chunkText(text, maxChars, overlap){
       }else{
         var cut = Math.max(
           text.lastIndexOf("。", end - 1),
+          text.lastIndexOf("！", end - 1),
+          text.lastIndexOf("？", end - 1),
+          text.lastIndexOf("；", end - 1),
           text.lastIndexOf("\n", end - 1),
-          text.lastIndexOf("”", end - 1)
+          text.lastIndexOf("”", end - 1),
+          text.lastIndexOf("」", end - 1)
         );
         // 确保 cut 在 [start, end) 范围内
         if(cut < start) cut = -1;
-        if(cut > start + Math.floor(maxChars / 2)){
+        /* 阈值 //3 与场景断点一致 (2026-11-30 复查项7, 与管线 chunker 同口径):
+         * 旧版只认 。/换行/引号且要过半窗, 以 ！？ 结句的段落会被硬切在句中 */
+        if(cut > start + Math.floor(maxChars / 3)){
           end = cut + 1; cutKind = "sentence";
         }
       }
