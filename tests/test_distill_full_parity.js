@@ -99,6 +99,21 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("婴幼儿心理门禁: 幼童干净档案放行", C.checkGates({ age_stage: "婴幼儿", core_traits: "纯真" }) === null);
     t("婴幼儿心理门禁: 成年不拦", C.checkGates({ age_stage: "青年", values: "守护=9" }) === null);
     t("婴幼儿心理门禁: 跨度档案不拦", C.checkGates({ age_stage: "幼年至成年", values: "守护=9" }) === null);
+    /* 计数字段自动统计 (2026-12-01 用户拍板, 与管线同口径同数据) */
+    const CNT_CHUNKS = [
+      { id: "ch001", text: "凌安醒来。凌安想，母亲还在睡。「凌安，吃饭了。」母亲说。" },
+      { id: "ch002", text: "街上人来人往，与他无关。" },
+      { id: "ch003", text: "小安抱着碗。小安想娘了。" }];
+    const cnt = C.computeProfileCounts(CNT_CHUNKS, "凌安", { "小安": "凌安" });
+    t("计数统计: 出场块数", cnt.chunk_count === 2);
+    t("计数统计: 总提及 (凌安3+小安2)", cnt.description_count === 5);
+    t("计数统计: 对白句", cnt.dialogue_count === 1);
+    t("计数统计: 心理句", cnt.thought_count === 2);
+    const absent = C.computeProfileCounts(CNT_CHUNKS, "苏清婉", {});
+    t("计数统计: 未出场全零", absent.chunk_count === 0 && absent.description_count === 0);
+    const flds = { description_count: "12", chunk_count: "3", values: "勇气=6" };
+    C.stripModelCounts(flds);
+    t("计数剥离: 模型自报被删, 其余保留", !("description_count" in flds) && !("chunk_count" in flds) && flds.values === "勇气=6");
     const idx = C.buildAliasIndex({ "黛玉": "林黛玉" });
     // 与管线 text.count 同口径: 别名是本名子串时重叠也计 (林黛玉x2 + 黛玉子串x3 = 5)
     t("出场计数 本名+别名", C.countMentions("林黛玉来了，黛玉坐下，林黛玉又说话", "林黛玉", idx) === 5);

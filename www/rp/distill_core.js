@@ -179,6 +179,35 @@ function stripFabricatedMeasures(fields, chunkText){
     }
   });
 }
+/* 计数字段管线自动统计 (与管线 compute_profile_counts 同口径, 2026-12-01
+ * 用户拍板: 不再让模型自报): chunk_count=出场块数, description_count=
+ * 本名+别名总提及, dialogue/thought_count=含本名且含对白引号/心理词的
+ * 句子数 (证据量代理指标, 非逐句归属判定)。 */
+var COUNT_FIELDS = ["description_count", "dialogue_count", "thought_count", "chunk_count"];
+var THOUGHT_WORDS = ["心想", "暗道", "暗想", "心里", "心头", "念头", "思绪", "想"];
+function stripModelCounts(fields){
+  COUNT_FIELDS.forEach(function(k){ delete fields[k]; });
+}
+function computeProfileCounts(chunks, charName, aliasMap){
+  var names = [charName];
+  Object.keys(aliasMap || {}).forEach(function(a){
+    if(aliasMap[a] === charName && a !== charName) names.push(a);
+  });
+  var nChunks = 0, nMentions = 0, nDlg = 0, nThought = 0;
+  (chunks || []).forEach(function(ch){
+    var text = (ch && ch.text) || "";
+    var cnt = 0;
+    names.forEach(function(nm){ if(nm) cnt += countOccurrences(text, nm); });
+    if(!cnt) return;
+    nChunks++; nMentions += cnt;
+    text.split(/(?<=[。！？\n])/).forEach(function(sent){
+      if(!names.some(function(nm){ return nm && sent.indexOf(nm) >= 0; })) return;
+      if(/[「」“”"]/.test(sent)) nDlg++;
+      if(THOUGHT_WORDS.some(function(w){ return sent.indexOf(w) >= 0; })) nThought++;
+    });
+  });
+  return {description_count: nMentions, dialogue_count: nDlg, thought_count: nThought, chunk_count: nChunks};
+}
 function checkGates(fields){
   var keys = Object.keys(fields || {});
   for(var i = 0; i < keys.length; i++){
@@ -402,6 +431,7 @@ async function distillNovelFull(chunks, characters, opts){
           });
           var fields = parseFullProfile(r.md, ch);
           stripFabricatedMeasures(fields, chunk.text);
+          stripModelCounts(fields);
           if(!Object.keys(fields).length){
             if(attempt === 0){ onProgress(done, total, "空档案, 重摇 " + ch + " @ " + chunk.id); continue; }
             gateFailures[ch].push({chunk: chunk.id, kind: "empty", field: ""});
@@ -441,6 +471,9 @@ async function distillNovelFull(chunks, characters, opts){
     PROFILE_FIELDS.concat(["brief_intro", "appearance", "relationships_summary", "key_events", "arc_summary"]).forEach(function(k){
       merged[k] = merged.late[k] || merged.mid[k] || merged.early[k] || "";
     });
+    /* 计数字段以全书原文统计为准 (模型自报已在每块剥离) */
+    var counts = computeProfileCounts(chunks, ch, aliasMap);
+    COUNT_FIELDS.forEach(function(k){ merged[k] = String(counts[k]); });
     var conflicts = [];
     ["early", "mid", "late"].forEach(function(st){ conflicts = conflicts.concat(stores[ch][st].conflicts); });
     return {fields: merged, chunks: details[ch].length, details: details[ch],
@@ -834,7 +867,7 @@ return {
   FIELD_GROUPS: FIELD_GROUPS,
   FULL_MODE: FULL_MODE,
   countMentions: countMentions,
-  checkGates: checkGates,
+  checkGates: checkGates, computeProfileCounts: computeProfileCounts, stripModelCounts: stripModelCounts,
   stripFabricatedMeasures: stripFabricatedMeasures,
   parseFullProfile: parseFullProfile,
   createStore: createStore,
