@@ -93,5 +93,37 @@ const b0 = RP_PROMPT.buildMessages(card, {novel: "旧梦怪诞", history: []}, {
 const sys0 = b0.messages.filter(m => m.role === "system").map(m => m.content).join("\n");
 t("未选段无阶段段(零回归)", !sys0.includes("【人生阶段"));
 
+// ---- 自动切段 (走剧本整改三): 章节进度 -> 阶段推导 (夹具照林远真实数据形状) ----
+const autoCard = {
+  name: "林远", fields: {},
+  stages: [
+    {stage_id: "幼年", age_range: "约12岁及以下", chunk_ids: ["ch003", "ch004-1", "ch004-2", "ch005-1", "ch007", "ch013", "ch018"], overrides: {}},
+    {stage_id: "少年", age_range: "约13-17岁", chunk_ids: ["ch005-2", "ch009", "ch019"], overrides: {}},
+    {stage_id: "青年", age_range: "约18-39岁", chunk_ids: ["ch001", "ch006", "ch008", "ch010", "ch011", "ch012", "ch014", "ch015", "ch017-2"], overrides: {}},
+  ],
+};
+const autoSecs = [
+  {title: "乡村暑假与母亲归来", chunk_range: ["ch001", "ch005-2"]},
+  {title: "老杨头异变与旧梦之门", chunk_range: ["ch006", "ch015"]},
+  {title: "荆棘百合与母爱修正", chunk_range: ["ch017-1", "ch019"]},
+];
+t("chunkNum 解析", S.chunkNum("ch005-2") === 5002 && S.chunkNum("ch005") === 5000 && S.chunkNum("x") === -1);
+t("自动: 第1章多数票幼年", S.autoStageId(autoCard, autoSecs, 0) === "幼年");
+t("自动: 第2章青年", S.autoStageId(autoCard, autoSecs, 1) === "青年");
+t("自动: 第3章同票取更晚阶段", S.autoStageId(autoCard, autoSecs, 2) === "青年");
+t("自动: 未设章节为空", S.autoStageId(autoCard, autoSecs, -1) === "");
+t("自动: 越界为空", S.autoStageId(autoCard, autoSecs, 9) === "");
+t("自动: 无交集取最近阶段", S.stageForSection(autoCard, {chunk_range: ["ch002", "ch002"]}) === "幼年");
+t("自动: 无阶段卡为空", S.autoStageId({name: "x"}, autoSecs, 0) === "");
+S.setSel("jiumeng", "林远", "");
+var effAuto = S.effectiveSel("jiumeng", "林远", autoCard, {sections: autoSecs, chapterIdx: 1});
+t("effectiveSel 自动来源", effAuto.stageId === "青年" && effAuto.source === "auto");
+S.setSel("jiumeng", "林远", "少年");
+var effMan = S.effectiveSel("jiumeng", "林远", autoCard, {sections: autoSecs, chapterIdx: 1});
+t("effectiveSel 手动优先于自动", effMan.stageId === "少年" && effMan.source === "manual");
+S.setSel("jiumeng", "林远", "");
+var effNone = S.effectiveSel("jiumeng", "林远", autoCard, null);
+t("effectiveSel 无指针无阶段", effNone.stageId === "" && effNone.source === "");
+
 console.log(`test_persona_resolve: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

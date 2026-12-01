@@ -67,7 +67,8 @@ function updateChapterBadge(){
     <h2 class="sec">📖 章节进度</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px;line-height:1.8">
       选择后，角色只知道该章节及之前发生的事，对之后剧情一无所知。<br>
-      选"全部（无限制）"则角色拥有完整原著知识。
+      选"全部（无限制）"则角色拥有完整原著知识。<br>
+      有人生阶段数据的角色（如林远），阶段会随章节自动切换；在聊天设置里手动选段可锁定，不再跟随。
     </div>
     <div class="card" style="padding:6px">
       <button class="ditem" onclick="setChapterIdx(-1);chapterPicker()" style="width:100%">

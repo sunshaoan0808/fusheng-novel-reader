@@ -113,10 +113,67 @@ function renderStagePrompt(card, stageId){
   return lines.join("\n");
 }
 
+/* ---------- 自动切段 (2026-12-01 走剧本整改三): 阶段随章节进度跟随 ----------
+ * 手动选段仍是最高优先级; 未手动选时, 若聊天设了章节进度 (chapterIdx),
+ * 按该章 section 的 chunk 区间推导角色当前阶段:
+ * - 主口径: 各阶段 chunk_ids 落入 section.chunk_range 的数量, 多者胜;
+ *   同票取阶段序更晚者 (故事向前走)。
+ * - 无交集: 取 chunk 距离区间最近的阶段。
+ * 章节指针与 stage chunk_ids 同为管线 chunk 宇宙, 口径确定性、零 LLM。 */
+function chunkNum(id){
+  var m = /^ch(\d+)(?:-(\d+))?/.exec(String(id == null ? "" : id));
+  return m ? (+m[1]) * 1000 + (+(m[2] || 0)) : -1;
+}
+function stageForSection(card, section){
+  var ss = stagesOf(card);
+  if(!ss.length || !section) return "";
+  var cr = section.chunk_range || section.chunkRange || [];
+  if(!cr.length) return "";
+  var a = chunkNum(cr[0]), b = chunkNum(cr[cr.length - 1]);
+  if(a < 0 || b < 0) return "";
+  var best = "", bestN = 0;
+  ss.forEach(function(st){
+    var n = 0;
+    (st.chunk_ids || []).forEach(function(cid){
+      var v = chunkNum(cid);
+      if(v >= a && v <= b) n++;
+    });
+    if(n > 0 && n >= bestN){ best = st.stage_id; bestN = n; }
+  });
+  if(best) return best;
+  var bestD = Infinity;
+  ss.forEach(function(st){
+    (st.chunk_ids || []).forEach(function(cid){
+      var v = chunkNum(cid);
+      if(v < 0) return;
+      var d = v < a ? a - v : v - b;
+      if(d < bestD){ bestD = d; best = st.stage_id; }
+    });
+  });
+  return best || "";
+}
+function autoStageId(card, sections, chapterIdx){
+  if(!Array.isArray(sections) || typeof chapterIdx !== "number"
+      || chapterIdx < 0 || chapterIdx >= sections.length) return "";
+  return stageForSection(card, sections[chapterIdx]);
+}
+/* 生效选段: 手动 > 自动 (章节进度) > 无 (全书综合, 旧行为) */
+function effectiveSel(runId, name, card, autoCtx){
+  var manual = getSel(runId, name);
+  if(manual) return { stageId: manual, source: "manual" };
+  if(autoCtx){
+    var a = autoStageId(card, autoCtx.sections, autoCtx.chapterIdx);
+    if(a) return { stageId: a, source: "auto" };
+  }
+  return { stageId: "", source: "" };
+}
+
 return {
   stagesOf: stagesOf, stageIdx: stageIdx,
   getSel: getSel, setSel: setSel,
   resolveCard: resolveCard, knowledgeOf: knowledgeOf,
   renderStagePrompt: renderStagePrompt,
+  chunkNum: chunkNum, stageForSection: stageForSection,
+  autoStageId: autoStageId, effectiveSel: effectiveSel,
 };
 })();

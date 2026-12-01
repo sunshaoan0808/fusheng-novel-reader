@@ -796,21 +796,30 @@ function arcTextFor(runId, name, card){
   }catch(e){}
   return "";
 }
-/* 角色变化三期: 选段时按阶段解析卡 + 阶段段文本; 未选段原样返回(零回归) */
-function stageCardFor(runId, name, card){
+/* 角色变化三期: 选段时按阶段解析卡 + 阶段段文本; 未选段原样返回(零回归)
+ * 走剧本整改三 (2026-12-01): 未手动选段时, 章节进度 (opts.chapterIdx) 自动
+ * 推导阶段 (effectiveSel: 手动 > 自动 > 无); 手动选段行为与三期完全一致 */
+function stageAutoCtx(run, opts){
+  try{
+    var ci = opts && typeof opts.chapterIdx === "number" ? opts.chapterIdx : -1;
+    if(ci < 0 || !run || !Array.isArray(run.sections) || !run.sections.length) return null;
+    return { sections: run.sections, chapterIdx: ci };
+  }catch(e){ return null; }
+}
+function stageCardFor(runId, name, card, autoCtx){
   try{
     if(typeof RP_STAGE !== "undefined"){
-      var sel = RP_STAGE.getSel(runId, name);
-      if(sel) return RP_STAGE.resolveCard(card, sel) || card;
+      var eff = RP_STAGE.effectiveSel(runId, name, card, autoCtx || null);
+      if(eff && eff.stageId) return RP_STAGE.resolveCard(card, eff.stageId) || card;
     }
   }catch(e){}
   return card;
 }
-function stageTextFor(runId, name, card){
+function stageTextFor(runId, name, card, autoCtx){
   try{
     if(typeof RP_STAGE !== "undefined"){
-      var sel = RP_STAGE.getSel(runId, name);
-      if(sel) return RP_STAGE.renderStagePrompt(card, sel) || "";
+      var eff = RP_STAGE.effectiveSel(runId, name, card, autoCtx || null);
+      if(eff && eff.stageId) return RP_STAGE.renderStagePrompt(card, eff.stageId) || "";
     }
   }catch(e){}
   return "";
@@ -981,12 +990,12 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){}
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates); }catch(e){}
   try{ window.__lastPortrait = portEnrich; }catch(e){}
-  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card), {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
     memory: memPrompt, memTasks: memTasks,
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
-    stage: stageTextFor(runId, name, card),
+    stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
@@ -1288,13 +1297,13 @@ async function regenerate(runId, name, opts){
   var apexRe = await apexFor(runId, name, card, lastUserText, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextRe = arcTextFor(runId, name, card);
-  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card), {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
-    stage: stageTextFor(runId, name, card),
+    stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h.slice(0, upto)),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
@@ -1457,13 +1466,13 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var apexSpk = await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard);
-  var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard), {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
     memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
-    stage: stageTextFor(runId, speaker, activeCard),
+    stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),

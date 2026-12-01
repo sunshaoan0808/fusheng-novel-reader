@@ -130,11 +130,25 @@ window.showChatSettings = ()=>{
       var sstages = RP_STAGE.stagesOf(scard);
       if(sstages.length >= 2){
         var ssel = RP_STAGE.getSel(runId, name);
+        /* 走剧本整改三: 未手动选段时, 章节进度自动推导阶段 (手动优先) */
+        var sauto = "", schi = -1;
+        try{
+          if(!ssel && typeof getChapterIdx === "function"){
+            schi = getChapterIdx();
+            var srun = (window.__DATA__.runs || {})[runId] || {};
+            sauto = RP_STAGE.autoStageId(scard, srun.sections || [], schi);
+          }
+        }catch(e){}
+        var sdefLabel = sauto ? ("跟随章节进度（自动 → " + sauto + "）") : "全书综合（默认）";
+        var sstate = ssel ? ("当前：手动选段「" + ssel + "」生效中，章节推进不会改变它。")
+          : (sauto ? ("当前：未手动选段，已按章节进度自动定位到「" + sauto + "」（第" + (schi + 1) + "章）；在章节进度里推进章节，阶段会跟着切换。")
+          : "当前：全书综合人设（未设章节进度时不自动切段）。");
         stageHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🕰️ 人生阶段（本次聊天扮演哪个阶段）</div>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:6px">选定后按该阶段的外貌、目标与关系扮演，且不会知道后续阶段才发生的事；不选则按全书综合人设。</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-bottom:6px">${esc(sstate)}</div>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cs_stage_sel" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
-          <option value="" ${!ssel ? "selected" : ""}>全书综合（默认）</option>
+          <option value="" ${!ssel ? "selected" : ""}>${esc(sdefLabel)}</option>
           ${sstages.map(s=>`<option value="${esc(s.stage_id)}" ${ssel===s.stage_id ? "selected" : ""}>${esc(s.stage_id)} · ${esc(s.age_range || "")}</option>`).join("")}
         </select>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="saveChatStage()">保存</button>
