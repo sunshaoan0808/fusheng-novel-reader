@@ -131,7 +131,13 @@ function refreshSceneBanner(){
     try{ if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()) brief = RP_WORLDSIM.briefHTML(simChatKey(), simHint()); }catch(e){}
     /* brief 是 briefHTML 的既成 HTML 出口（与 renderSimBar 同一注入方式，
      * 字符串拼接而非模板字面量，与 simbar 的既有写法保持一致） */
+    let scTx = "";
+    try{
+      const sc = RP_SCENEPLAY.sceneOf(CHAT.runId, CHAT.name);
+      if(sc) scTx = " · 当前场景「" + sc.place + "」第" + sc.beat + "拍";
+    }catch(e){}
     bn.innerHTML = "<span class=\"sp-ico\">🎬</span><span class=\"sp-tx\">入戏中"
+      + scTx
       + (brief ? " · " + brief : "") + " · 每轮推进选项已开</span>"
       + "<button class=\"sp-off\" onclick=\"toggleScenePlay(event)\">退出</button>";
     bn.style.display = (window.__barsVisible === false) ? "none" : "flex";

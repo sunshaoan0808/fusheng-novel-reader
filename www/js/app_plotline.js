@@ -590,9 +590,26 @@ try{
   }
 }catch(e){}
 /* 入戏模式（2026-11-25 ScenePlay 打包）：单聊开启时强制每轮 3 个推进选项 */
+/* 编排层（2026-12-01 走剧本整改五）：场景状态机 tick, 编排段随发注入 */
 try{
   if(!isGroup && !isTrav && typeof RP_SCENEPLAY !== "undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name)){
     sendOpts.optCards = true; sendOpts.optCount = 3;
+    try{
+      const snap = {place: "", placeMood: "", present: [], timeText: "", sectionTitle: ""};
+      if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
+        const sst = RP_WORLDSIM.get(simChatKey());
+        if(sst){
+          const cp = RP_WORLDSIM.curPlace(sst);
+          snap.place = (cp && cp.name) || ""; snap.placeMood = (cp && cp.mood) || "";
+          snap.present = (sst.present || []).slice();
+          snap.timeText = RP_WORLDSIM.fmtTime(sst);
+        }
+      }
+      const secs = getSections(); const ci = getChapterIdx();
+      if(ci >= 0 && secs[ci]) snap.sectionTitle = secs[ci].title || "";
+      const spText = RP_SCENEPLAY.tick(CHAT.runId, CHAT.name, snap);
+      if(spText) sendOpts.extraPrompt = [sendOpts.extraPrompt, spText].filter(Boolean).join("\n");
+    }catch(e){}
   }
 }catch(e){}
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
