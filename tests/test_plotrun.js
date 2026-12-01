@@ -205,5 +205,37 @@ await t("revertLast：空状态不崩", ()=>{
   P.revertLast(st);
   assert.strictEqual(st.choices.length, 0);
 });
+await t("跨幕依赖不阻塞：后幕节点依赖前幕事件时仍可走完（2026-12-01 实玩回归）", ()=>{
+  const WC2 = { directorDefinitions: [{
+    stages: [
+      {id:"stage-A", title:"前幕", description:"", nodeIds:["event-a1"], completion:false},
+      {id:"stage-B", title:"后幕", description:"", nodeIds:["event-b2","event-b1"], completion:false},
+    ],
+    nodes: [
+      {id:"event-a1", stageId:"stage-A", title:"前幕事件", intent:"前幕发生的事。",
+       actorIds:[], execution:"background", conditions:[], dependsOn:[], constraints:[], sourceRefs:["ch001"]},
+      {id:"event-b2", stageId:"stage-B", title:"后幕次节", intent:"承接后幕首节。",
+       actorIds:[], execution:"background", conditions:[], dependsOn:["event-b1"], constraints:[], sourceRefs:["ch003"]},
+      {id:"event-b1", stageId:"stage-B", title:"后幕首节", intent:"依赖前幕事件的后幕首节。",
+       actorIds:[], execution:"background",
+       conditions:[{id:"c9", description:"「前幕事件」已发生"}],
+       dependsOn:["event-a1"], constraints:[], sourceRefs:["ch002"]},
+    ],
+    characters: [], coverage: {complete:false, gaps:[]},
+  }]};
+  const ls = mkStore();
+  const ctx = { console, JSON, Math, Date, localStorage: ls,
+    getWorldcard: (id) => (id === "wctest2" ? WC2 : null) };
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/plotrun.js", "utf8"), ctx);
+  const P = ctx.RP_PLOTRUN;
+  const st = P.start("wctest2", "stage-B");
+  assert.strictEqual(st.currentNodeId, "event-b1", "跨幕依赖的首节应可进场（旧码在此死锁）");
+  P.completeNode(st, "event-b1", "走");
+  assert.strictEqual(st.currentNodeId, "event-b2");
+  P.completeNode(st, "event-b2", "走");
+  assert.strictEqual(st.currentNodeId, null);
+  assert.strictEqual(P.isFinished(st), true);
+});
 console.log("\n" + n + " pass, 0 fail");
 })().catch(e=>{ console.error("FAIL:", e); process.exit(1); });

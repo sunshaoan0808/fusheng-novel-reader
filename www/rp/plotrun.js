@@ -54,13 +54,12 @@ function stageById(runId, stageId){
 
 /* ---------- 状态 ---------- */
 function start(runId, stageId){
-  var nodes = stageNodes(runId, stageId), first = null, i;
-  for(i=0;i<nodes.length;i++){ if(!((nodes[i].dependsOn || []).length)){ first = nodes[i]; break; } }
-  if(!first && nodes.length) first = nodes[0];
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
-    currentNodeId: first ? first.id : null,
+    currentNodeId: null,
     completedNodeIds:[], choices: [],
     startedAt:Date.now(), updatedAt:Date.now() };
+  var first = nextNode(st);
+  st.currentNodeId = first ? first.id : null;
   save(st);
   return st;
 }
@@ -96,13 +95,18 @@ function latestFor(runId, stageId){
 function nextNode(state){
   if(!state) return null;
   var nodes = stageNodes(state.runId, state.stageId);
-  var done = {}, cids = state.completedNodeIds || [], i, j, k;
+  var done = {}, inStage = {}, cids = state.completedNodeIds || [], i, j, k;
   for(i=0;i<cids.length;i++) done[cids[i]] = true;
+  for(i=0;i<nodes.length;i++) if(nodes[i] && nodes[i].id) inStage[nodes[i].id] = true;
   for(j=0;j<nodes.length;j++){
     var n = nodes[j];
     if(!n || !n.id || done[n.id]) continue;
     var deps = n.dependsOn || [], ok = true;
-    for(k=0;k<deps.length;k++) if(!done[deps[k]]){ ok = false; break; }
+    /* 跨幕依赖不阻塞（2026-12-01 实玩回归抓到）：事件 DAG 是全书因果图，
+       后幕节点大量依赖前幕事件；选幕进场 = 前幕已是既成事实（其内容已由
+       节点 conditions 以「已发生」呈现）。只有同幕依赖才构成推进门槛，
+       否则 stage-02 39 个节点里 22 个带跨幕依赖、走满 13 个必然死锁。 */
+    for(k=0;k<deps.length;k++) if(inStage[deps[k]] && !done[deps[k]]){ ok = false; break; }
     if(ok) return n;
   }
   return null; /* 本幕走完 */
