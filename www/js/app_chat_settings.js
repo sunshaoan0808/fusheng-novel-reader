@@ -122,6 +122,27 @@ window.showChatSettings = ()=>{
     }
   }catch(e){}
 
+  // 角色变化三期: 人生阶段选段(卡上有 stages 才出现; 单聊限定)
+  var stageHtml = "";
+  try{
+    if(name && typeof RP_STAGE !== "undefined" && typeof findCard !== "undefined"){
+      var scard = findCard(runId, name);
+      var sstages = RP_STAGE.stagesOf(scard);
+      if(sstages.length >= 2){
+        var ssel = RP_STAGE.getSel(runId, name);
+        stageHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🕰️ 人生阶段（本次聊天扮演哪个阶段）</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:6px">选定后按该阶段的外貌、目标与关系扮演，且不会知道后续阶段才发生的事；不选则按全书综合人设。</div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="cs_stage_sel" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
+          <option value="" ${!ssel ? "selected" : ""}>全书综合（默认）</option>
+          ${sstages.map(s=>`<option value="${esc(s.stage_id)}" ${ssel===s.stage_id ? "selected" : ""}>${esc(s.stage_id)} · ${esc(s.age_range || "")}</option>`).join("")}
+        </select>
+        <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="saveChatStage()">保存</button>
+      </div></div>`;
+      }
+    }
+  }catch(e){}
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -163,6 +184,8 @@ window.showChatSettings = ()=>{
 
     ${wsHtml}
 
+    ${stageHtml}
+
     ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>` : ""}
     ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>` : ""}
     ${typeof RP_SOUL_CFG!=="undefined" ? `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>` : ""}
@@ -185,6 +208,12 @@ function asstToggle(name, desc, on, fn){
     <button class="btn${on ? " primary" : ""}" style="font-size:calc(12px * var(--fs));padding:4px 14px" onclick="${fn}();showChatSettings();">${on ? "开" : "关"}</button>
   </div>`;
 }
+window.saveChatStage = ()=>{
+  var s = document.getElementById("cs_stage_sel");
+  if(!s || typeof RP_STAGE === "undefined") return;
+  RP_STAGE.setSel(CHAT.runId, CHAT.name, s.value || "");
+  showChatSettings();
+};
 window.toggleLK = ()=>{ AGENT_LOREKEEPER.setEnabled(!AGENT_LOREKEEPER.isEnabled()); };
 window.toggleCT = ()=>{ AGENT_CONTINUITY.setEnabled(!AGENT_CONTINUITY.isEnabled()); };
 window.toggleCE = ()=>{ AGENT_CARDEVO.setEnabled(localStorage.getItem("nd_cardevo_off") === "1"); };

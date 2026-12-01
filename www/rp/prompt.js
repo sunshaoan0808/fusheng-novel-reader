@@ -377,16 +377,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -485,6 +485,9 @@ function buildMessages(card, ctx, budget){
   add("memory", memSeg ? "【长期记忆】\n" + memSeg + "\n(约束：引用记忆时只能用上面列出的内容，不得编造未提及的往事细节。)" : "");
   /* P0-3: 人物弧光段 (当前 timeline_stage, 无弧光卡为空) */
   add("arc", ctx.arc ? "【人物弧光】\n" + ctx.arc : "");
+  /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
+   * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
+  add("stage", ctx.stage || "");
   add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */

@@ -796,6 +796,25 @@ function arcTextFor(runId, name, card){
   }catch(e){}
   return "";
 }
+/* 角色变化三期: 选段时按阶段解析卡 + 阶段段文本; 未选段原样返回(零回归) */
+function stageCardFor(runId, name, card){
+  try{
+    if(typeof RP_STAGE !== "undefined"){
+      var sel = RP_STAGE.getSel(runId, name);
+      if(sel) return RP_STAGE.resolveCard(card, sel) || card;
+    }
+  }catch(e){}
+  return card;
+}
+function stageTextFor(runId, name, card){
+  try{
+    if(typeof RP_STAGE !== "undefined"){
+      var sel = RP_STAGE.getSel(runId, name);
+      if(sel) return RP_STAGE.renderStagePrompt(card, sel) || "";
+    }
+  }catch(e){}
+  return "";
+}
 /* PPA 二遍对齐的对齐依据: 铁律 + 弧光 + 画像库(profile3) + 故事进度约束一句话 */
 function ppaBasisFor(runId, name, card, storyKey, arcText){
   var basis = {iron: "", arc: arcText || "", profile: [], storyLine: ""};
@@ -962,11 +981,12 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){}
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates); }catch(e){}
   try{ window.__lastPortrait = portEnrich; }catch(e){}
-  var b = RP_PROMPT.buildMessages(card, {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
     memory: memPrompt, memTasks: memTasks,
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
+    stage: stageTextFor(runId, name, card),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
@@ -1268,12 +1288,13 @@ async function regenerate(runId, name, opts){
   var apexRe = await apexFor(runId, name, card, lastUserText, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextRe = arcTextFor(runId, name, card);
-  var b = RP_PROMPT.buildMessages(card, {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
+    stage: stageTextFor(runId, name, card),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h.slice(0, upto)),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
@@ -1436,12 +1457,13 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var apexSpk = await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard);
-  var b = RP_PROMPT.buildMessages(activeCard, {
+  var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
     memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
+    stage: stageTextFor(runId, speaker, activeCard),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
