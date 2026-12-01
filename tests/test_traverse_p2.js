@@ -9,7 +9,10 @@ const localStorage = {
 };
 const ctx = {localStorage, console};
 ctx.window = ctx; ctx.globalThis = ctx;
-ctx.__DATA__ = {runs: {}, rp_cards: {}};
+ctx.__DATA__ = {runs: {}, rp_cards: {}, index: [
+  {run_id: "honglou_full", novel: "红楼梦", n_profiles: 12},
+  {run_id: "shuihu_full", novel: "水浒传", n_profiles: 100},
+]};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/traverse.js", "utf8"), ctx, {filename: "traverse.js"});
 vm.runInContext(fs.readFileSync(WWW + "/rp/traverse2.js", "utf8"), ctx, {filename: "traverse2.js"});
@@ -30,12 +33,15 @@ try { T2.registerWorld({}); } catch(e){ threw = e.message; }
 t("缺key抛错", /需要 key/.test(threw));
 t("缺省status为pending", T2.registerWorld({key: "p1"}).status === "pending");
 
-// ---- 内置注册 ----
-const hl = T2.getWorld("honglou");
-t("红楼ready", hl && hl.status === "ready" && hl.title === "红楼梦" && hl.kind === "book");
-const sh = T2.getWorld("shuihu");
-t("水浒pending", sh && sh.status === "pending" && sh.kind === "book");
-t("水浒note非空且声明不预置", !!sh.note && sh.note.indexOf("不预置任何人物剧情") >= 0);
+// ---- 派生世界 (2026-12-01 整改: 书架动态派生, 不再手工登记) ----
+const hl = T2.getWorld("honglou_full");
+t("红楼ready(派生)", hl && hl.status === "ready" && hl.title === "红楼梦" && hl.kind === "book");
+const sh = T2.getWorld("shuihu_full");
+t("水浒ready(派生,数据已落地)", sh && sh.status === "ready" && sh.kind === "book");
+t("旧手工键已废除", T2.getWorld("shuihu") === null && T2.getWorld("honglou") === null);
+t("listWorlds含派生书世界", T2.listWorlds().filter(x => x.kind === "book").length >= 2);
+T2.registerWorld({key: "pendw", kind: "book", title: "未落地世界", status: "pending", note: "占位"});
+t("手工pending仍可登记", T2.getWorld("pendw").status === "pending");
 
 // ---- isekaiSession ----
 const s = T2.isekaiSession({srcKind: "book", srcId: "r1", srcName: "《红楼梦》",
@@ -50,15 +56,17 @@ t("fusion缺省outsider", s2.fusion === "outsider");
 
 // ---- isekaiPrompt ----
 const pOut = T2.isekaiPrompt(
-  {srcName: "《红楼梦》", dstKey: "shuihu", fusion: "outsider"}, T2.getWorld("shuihu"));
+  {srcName: "《红楼梦》", dstKey: "shuihu_full", fusion: "outsider"}, T2.getWorld("shuihu_full"));
 const pRe = T2.isekaiPrompt(
-  {srcName: "《红楼梦》", dstKey: "honglou", fusion: "reborn"}, T2.getWorld("honglou"));
+  {srcName: "《红楼梦》", dstKey: "honglou_full", fusion: "reborn"}, T2.getWorld("honglou_full"));
+const pPend = T2.isekaiPrompt(
+  {srcName: "《红楼梦》", dstKey: "pendw", fusion: "outsider"}, T2.getWorld("pendw"));
 t("outsider文案", pOut.indexOf("异乡人") >= 0 && pOut.indexOf("保留原来的身份") >= 0);
 t("reborn文案", pRe.indexOf("转生") >= 0 && pRe.indexOf("新身份") >= 0);
 t("两种融合文案不同", pOut !== pRe);
-t("pending含不要编造", pOut.indexOf("不要编造") >= 0 &&
-  pOut.indexOf("不要编造目标世界的具体人物剧情") >= 0);
-t("ready不含不要编造", pRe.indexOf("不要编造") < 0);
+t("pending含不要编造", pPend.indexOf("不要编造") >= 0 &&
+  pPend.indexOf("不要编造目标世界的具体人物剧情") >= 0);
+t("ready不含不要编造", pOut.indexOf("不要编造") < 0 && pRe.indexOf("不要编造") < 0);
 t("不替玩家说话", pOut.indexOf("绝不替玩家说话") >= 0);
 t("目标名渲染", pOut.indexOf("《水浒传》") >= 0);
 

@@ -258,18 +258,48 @@ function registerWorld(def){
   };
   return WORLD_REGISTRY[def.key];
 }
+/* 世界清单 (2026-12-01 整改): 不再手工登记每本书——书中世界从书架
+ * (__DATA__.index) 动态派生, 蒸馏落地即 ready; 导入卡世界从卡列表派生;
+ * WORLD_REGISTRY 只保留给手工登记的特殊世界 (如尚无数据的 pending 占位)。
+ * 历史教训: 水浒曾手工登记 pending, 数据落地后无人改回 ready, 异世界
+ * 穿水浒长期被「不要编造」约束 gag 住、且清安录/旧梦根本不在清单里。 */
 function listWorlds(){
-  return Object.keys(WORLD_REGISTRY).map(function(k){ return WORLD_REGISTRY[k]; });
+  var out = [], seen = {};
+  try{
+    var D = (typeof window !== "undefined" && window.__DATA__) || {};
+    (D.index || []).forEach(function(r){
+      if(!r || !r.run_id || seen[r.run_id]) return;
+      seen[r.run_id] = 1;
+      var n = r.n_profiles || (r.characters || []).length || 0;
+      out.push({key: r.run_id, kind: "book", title: r.novel || r.run_id,
+        status: "ready", note: "蒸馏世界" + (n ? " · " + n + " 位角色" : "")});
+    });
+  }catch(e){}
+  try{
+    if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.list){
+      RP_CARDIMPORT.list().forEach(function(c){
+        if(!c || !c.id) return;
+        var k = "card:" + c.id;
+        if(seen[k]) return;
+        seen[k] = 1;
+        out.push({key: k, kind: "card", title: (c.name || "角色卡") + "的世界",
+          status: "ready", note: "导入角色卡世界"});
+      });
+    }
+  }catch(e){}
+  Object.keys(WORLD_REGISTRY).forEach(function(k){
+    if(seen[k]) return;
+    seen[k] = 1;
+    out.push(WORLD_REGISTRY[k]);
+  });
+  return out;
 }
-function getWorld(key){ return WORLD_REGISTRY[key] || null; }
-
-/* 内置注册：红楼（ready） */
-registerWorld({key: "honglou", kind: "book", title: "红楼梦", status: "ready",
-  note: "红楼梦蒸馏管线产物（profile/plot）已落地，可直接接入"});
-/* 水浒接入点：蒸馏管线（profile/plot）落地后，在此处把 status 改为 ready 并补 runId 等接入信息；
- * 在此之前严禁预置任何水浒人物/剧情内容。 */
-registerWorld({key: "shuihu", kind: "book", title: "水浒传", status: "pending",
-  note: "水浒蒸馏管线运行中，profile/plot 落地后接入，此处不预置任何人物剧情"});
+function getWorld(key){
+  if(!key) return null;
+  var all = listWorlds();
+  for(var i = 0; i < all.length; i++) if(all[i].key === key) return all[i];
+  return WORLD_REGISTRY[key] || null;
+}
 
 /* 异世界穿越会话：复用 nd_trav_ 前缀与 RP_TRAVERSE.save（若存在） */
 function isekaiSession(o){

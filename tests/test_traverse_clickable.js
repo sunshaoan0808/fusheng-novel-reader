@@ -100,7 +100,7 @@ vm.runInContext("bodyPickWorld()", ctx); checkPage("肉身选世界", viewHTML()
 vm.runInContext("bodyIdentity('book','r1')", ctx); checkPage("肉身捏身份", viewHTML());
 vm.runInContext("isekaiPickSrc()", ctx); checkPage("异世界选人", viewHTML());
 vm.runInContext("isekaiPickDst('r1','林黛玉')", ctx); checkPage("异世界选世界", viewHTML());
-vm.runInContext("isekaiFusion('r1','林黛玉','honglou')", ctx); checkPage("异世界融合", viewHTML());
+vm.runInContext("isekaiFusion('r1','林黛玉','r1')", ctx); checkPage("异世界融合", viewHTML());
 vm.runInContext("partySetup()", ctx); checkPage("组团选世界", viewHTML());
 vm.runInContext("partyPickMain('book','r1')", ctx); checkPage("组团定身份", viewHTML());
 vm.runInContext("partyPickMainSoul('book','r1')", ctx); checkPage("组团选人", viewHTML());

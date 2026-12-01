@@ -2553,7 +2553,7 @@ window.isekaiPickDst = (srcRunId, srcName)=>{
     <div class="name">《${esc(w.title)}》 ${w.status==="pending"?'<span class="badge">数据待接入</span>':'<span class="badge">已接入</span>'}</div>
     <div class="meta">${esc(w.note||"")}</div>
   </div>`).join("")}
-  <div class="hint">「数据待接入」的世界（如水浒）也可以进：AI 不会编造该世界的具体人物剧情，用开放式异世界推进。</div>
+  <div class="hint">目标世界来自你的书架与导入卡；个别「数据待接入」的占位世界也可以进：AI 不会编造该世界的具体人物剧情，用开放式异世界推进。</div>
   <div style="height:40px"></div>`;
   window.scrollTo(0,0);
 };
@@ -2578,15 +2578,23 @@ window.isekaiStart = (srcRunId, srcName, dstKey)=>{
     srcKind:"char", srcId:srcRunId, srcName:srcName,
     dstKey:dstKey, dstKind:w.kind, dstId:w.key, fusion, charName:srcName,
   });
-  /* 补齐 buildMessages 需要的世界字段：ready 世界尽量映射到真实 runId */
-  let runId = w.key;
-  if(w.status === "ready" && w.kind === "book"){
-    const idx = (window.__DATA__ && window.__DATA__.index) || [];
-    const hit = idx.find(r=>(r.novel||"").indexOf(w.title) >= 0);
-    if(hit) runId = hit.run_id;
+  /* 补齐 buildMessages 需要的世界字段：书世界映射到真实 runId
+     (派生世界的 key 本就是 run_id, 标题匹配只作注册表世界的兜底);
+     卡世界走 card 分支 (buildWorldBible 的卡片世界来源) */
+  if(w.kind === "card"){
+    const cardId = String(w.key).replace(/^card:/, "");
+    sess.worldKind = "card"; sess.worldId = cardId;
+    sess.worldName = RP_TRAVERSE.worldDisplayName("card", cardId);
+  } else {
+    let runId = w.key;
+    if(w.status === "ready"){
+      const idx = (window.__DATA__ && window.__DATA__.index) || [];
+      const hit = idx.find(r=>(r.novel||"").indexOf(w.title) >= 0);
+      if(hit) runId = hit.run_id;
+    }
+    sess.worldKind = "book"; sess.worldId = runId;
+    sess.worldName = RP_TRAVERSE.worldDisplayName("book", runId);
   }
-  sess.worldKind = "book"; sess.worldId = runId;
-  sess.worldName = RP_TRAVERSE.worldDisplayName("book", runId);
   sess.anchorTitle = "初入异世界";
   RP_TRAVERSE.save(sess);
   travBegin(sess);

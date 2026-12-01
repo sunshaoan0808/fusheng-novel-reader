@@ -38,7 +38,8 @@ querySelectorAll: () => [],
 createElement: () => mkEl(),
 };
 const DATA = {
-index: [{run_id: "r1", novel: "红楼梦", characters: ["林黛玉", "贾宝玉"], n_chunks: 10}],
+index: [{run_id: "r1", novel: "红楼梦", characters: ["林黛玉", "贾宝玉"], n_chunks: 10},
+{run_id: "shuihu_full", novel: "水浒传", characters: [], n_chunks: 220}],
 runs: {r1: {run_id: "r1", novel: "红楼梦", worldbook: [], relations: [], profiles: []}},
 rp_cards: {r1: [{name: "林黛玉", fields: {core_identity: "林如海之女", core_traits: "敏感多思"}}]},
 };
@@ -187,10 +188,11 @@ vm.runInContext("isekaiPickSrc()", ctx); h = viewHTML();
 t("异世界选人", h.indexOf("林黛玉") >= 0);
 t("异世界选人onclick闭合", onclickWellFormed(h));
 vm.runInContext("isekaiPickDst('r1','林黛玉')", ctx); h = viewHTML();
-t("异世界目标世界", h.indexOf("水浒传") >= 0 && h.indexOf("数据待接入") >= 0);
+t("异世界目标世界", h.indexOf("水浒传") >= 0 && h.indexOf("已接入") >= 0);
 t("异世界红楼已接入", h.indexOf("红楼梦") >= 0 && h.indexOf("已接入") >= 0);
+t("水浒卡片徽标为已接入", (function(){ const i = h.indexOf("水浒传"); const seg = i >= 0 ? h.slice(i, i + 120) : ""; return seg.indexOf("已接入") >= 0 && seg.indexOf("数据待接入") < 0; })());
 t("水浒不预置人物", h.indexOf("宋江") < 0 && h.indexOf("武松") < 0);
-vm.runInContext("isekaiFusion('r1','林黛玉','shuihu')", ctx); h = viewHTML();
+vm.runInContext("isekaiFusion('r1','林黛玉','shuihu_full')", ctx); h = viewHTML();
 t("异世界融合方式", h.indexOf("异乡人") >= 0 && h.indexOf("转生") >= 0);
 t("异世界onclick闭合", onclickWellFormed(h));
 
