@@ -1,161 +1,522 @@
-/* 浮生小助手 (2026-10-07): 借鉴 Marinara-Engine Professor Mari。
- * App 内置 AI 助手：
- * - 讲解功能、回答使用问题（内置知识库 + LLM）
- * - 自然语言创建：角色草稿、世界书条目
- * - 快捷操作 chips：一键直达常用功能
- * - 改动可预览确认，不会自动乱改数据
+/* 浮生小助手 · 全能 Agent (2026-12-02 重写, 原 2026-10-07 FAQ 版退役):
+ * 带工具循环的交互 Agent —— 感知当前书/角色/幕, 用工具查真数据、分析剧情,
+ * 写操作先出改动单经用户确认才执行 (execPending), 只读工具静默执行。
+ * 协议: LLM 在回复里放 <tool>{"name":"...","args":{...}}</tool> 块, 一次一个;
+ * 引擎执行后把结果以 [工具结果·name] 回喂, 循环至纯文本答复 (上限 8 步)。
+ * 防剧透: 有进行中的剧情线时, 未来幕详情与未到达伏笔由工具层确定性过滤,
+ * 用户明说不怕剧透才解锁 (模块级会话状态)。
  */
 var ASSISTANT = (function(){
 "use strict";
 
-/* 内置知识库：功能问答 */
+/* ---------- 内置知识库: 无 Key 时兜底 + 功能速查 ---------- */
 var KB = [
   {q: ["蒸馏", "distill", "小说转"], a: "「创作 · 蒸馏」可以上传小说 TXT，自动发现角色、配置范围深度，生成剧本包（含角色卡/关系/世界书/开场白）。蒸馏完成后会自动抽取文风卡。"},
-  {q: ["文风", "style", "续写"], a: "包页点「文风库」查看已抽取的文风卡。点「用此文风续写」选定文风后，在试玩场输入续写要求，AI 会按该作家文风生成。已预置「红楼梦·曹雪芹」卡。"},
-  {q: ["推剧情", "push", "卡文"], a: "聊天输入框的 🚀 按钮就是 Push Story。卡文时点一下，选顺推或加意外，AI 会基于当前剧情生成一段新的发展（不删历史、不重写）。"},
-  {q: ["关系", "relation", "锁定"], a: "抽屉菜单 → 「关系管理」：查看聊天中演变的关系，点锁定后 AI 不会再改那条。关系每 6 轮后台自动检测更新。"},
-  {q: ["世界书", "lorebook", "lore"], a: "「更多」tab 可看世界书。Lorebook Keeper 会每 4 轮自动从聊天提炼新事实写进去，越玩越厚。也可以在世界书管理里手动加。"},
-  {q: ["记忆", "memory"], a: "聊天有三层记忆：短期（最近30条）、长期印象、事件簿。抽屉菜单 → 「记忆事件簿」查看。引用记忆时 AI 只能用已列出的内容，不会编造。"},
-  {q: ["角色卡", "card", "更新建议"], a: "抽屉菜单 → 「角色卡更新建议」：AI 每 10 轮审计一次，发现角色有持久变化会建议更新卡，每条都要你点接受才生效。"},
-  {q: ["矛盾", "continuity", "逻辑"], a: "Continuity Checker 会自动检查每条回复的逻辑矛盾（人物分身/时间错乱/事实打架），发现自动修一次。可在设置里关。"},
-  {q: ["穿越", "traverse", "魂穿"], a: "「创作 · 穿越」可以魂穿进小说世界或导入的角色卡世界。选书→选幕→开局，走原著线或自由发挥。"},
+  {q: ["文风", "style", "续写"], a: "包页点「文风库」查看已抽取的文风卡。点「用此文风续写」选定文风后，在试玩场输入续写要求，AI 会按该作家文风生成。"},
+  {q: ["推剧情", "push", "卡文"], a: "聊天输入框的 🚀 按钮就是 Push Story。也可以直接让我帮你武装：下一条消息后 AI 会自动推进剧情。"},
+  {q: ["关系", "relation", "锁定"], a: "抽屉菜单 → 「关系管理」：查看聊天中演变的关系，点锁定后 AI 不会再改那条。"},
+  {q: ["世界书", "lorebook", "lore"], a: "世界书在「更多」tab 或聊天抽屉管理；也可以直接让我帮你加一条。"},
+  {q: ["记忆", "memory"], a: "聊天有三层记忆：短期（最近30条）、长期印象、事件簿。抽屉菜单 → 「记忆事件簿」查看。"},
+  {q: ["角色卡", "card", "更新建议"], a: "抽屉菜单 → 「角色卡更新建议」：AI 审计角色持久变化，每条都要你点接受才生效。"},
+  {q: ["穿越", "traverse", "魂穿"], a: "「创作 · 穿越」可以魂穿进小说世界：一键魂穿开局会带你选书、选人、选第一幕开场，直入原著线。"},
   {q: ["备份", "backup", "导出"], a: "包页有备份/导出功能，剧本包可导出为 JSON。换手机时导入即可恢复。"},
-  {q: ["设置", "api", "key", "模型"], a: "「我的 · 设置」里填 API 地址、Key、模型。蒸馏和聊天都走这里的配置。推荐用兼容 OpenAI 格式的接口。"},
+  {q: ["设置", "api", "key", "模型"], a: "「我的 · 设置」里填 API 地址、Key、模型；厂家与用途分配也在设置页「连接」区。"},
 ];
-
 function searchKB(text){
   text = (text || "").toLowerCase();
-  for(var i = 0; i < KB.length; i++){
-    for(var j = 0; j < KB[i].q.length; j++){
+  for(var i = 0; i < KB.length; i++)
+    for(var j = 0; j < KB[i].q.length; j++)
       if(text.indexOf(KB[i].q[j].toLowerCase()) >= 0) return KB[i].a;
+  return null;
+}
+
+/* ---------- 小工具 ---------- */
+function S(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
+function data(){ try{ return (typeof window !== "undefined" && window.__DATA__) || {}; }catch(e){ return {}; } }
+function runOf(runId){ return (data().runs || {})[runId] || null; }
+function rid(ctx, args){ return (args && args.runId) || ctx.runId || null; }
+function chunkNum(s){ var m = String(s || "").match(/(\d+)/); return m ? +m[1] : null; }
+function novelOf(runId){ var r = runOf(runId); return (r && r.novel) || runId || ""; }
+
+/* 防剧透锁: ctx.spoiler={stageIdx, chunkMax} 由 UI 快照给 (有进行中剧情线时);
+ * 解锁是模块级会话状态, 用户明说后本会话内有效。 */
+var spoilerUnlocked = false;
+function lockOf(ctx){
+  if(spoilerUnlocked) return null;
+  return (ctx && ctx.spoiler) || null;
+}
+
+/* ================= 只读工具 ================= */
+function tListBooks(args, ctx){
+  var idx = data().index || [];
+  if(!idx.length) return "书架是空的。";
+  return idx.map(function(r){
+    return "《" + (r.novel || r.run_id) + "》(runId=" + r.run_id + ") 角色 " +
+      ((r.characters || []).length) + " 人" + (r.has_worldcard ? "，有世界卡/剧情线" : "");
+  }).join("\n");
+}
+
+var CARD_KEYS = ["core_identity","gender","age_stage","appearance_feature","core_traits",
+  "temperament_type","fatal_flaw","shadow_side","soul_goal","hidden_desire","inner_need",
+  "moral_bottom_line","ooc_redline","speech_style","signature_phrases","life_timeline",
+  "key_bonds","action_pattern","stress_response"];
+function tGetCharacter(args, ctx){
+  var name = args.name || ctx.charName;
+  if(!name) return "不知道要查哪个角色，给个名字。";
+  var r = rid(ctx, args), card = null;
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){}
+  if(!card){
+    try{ if(typeof RP_WRITER !== "undefined" && RP_WRITER.findCustom) card = RP_WRITER.findCustom(name); }catch(e){}
+  }
+  if(!card){
+    var run = runOf(r);
+    var names = (run && run.characters) || [];
+    return "没找到角色「" + name + "」。" + (names.length ? "本书角色有：" + names.join("、") : "");
+  }
+  var f = card.fields || card;
+  var lines = ["角色：" + (card.name || name) + (r ? "（《" + novelOf(r) + "》）" : "")];
+  CARD_KEYS.forEach(function(k){
+    var v = f[k];
+    if(v == null || v === "") return;
+    if(Array.isArray(v)) v = v.join("；");
+    else if(typeof v === "object") v = JSON.stringify(v);
+    lines.push(k + "：" + S(v, 220));
+  });
+  var run2 = runOf(r);
+  if(run2 && run2.openings && run2.openings[name])
+    lines.push("卡开场白：" + run2.openings[name].length + " 条");
+  if(lines.length === 1) lines.push("(这张卡没有结构化字段)");
+  return lines.join("\n");
+}
+
+function tSearchWorldbook(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我在书架哪本书里查。";
+  var run = runOf(r); if(!run) return "找不到这本书的数据。";
+  var kw = String(args.keyword || "").trim();
+  var out = [];
+  (run.worldbook || []).forEach(function(e){
+    var hay = (e.title || "") + " " + ((e.trigger_keywords || []).join(" ")) + " " + ((e.rules || []).join(" "));
+    if(!kw || hay.indexOf(kw) >= 0)
+      out.push("[" + (e.category || "条目") + "] " + (e.title || "") + "：" + S((e.rules || []).join("；"), 260));
+  });
+  try{
+    if(typeof getLore === "function"){
+      (getLore(r, args.name || ctx.charName) || []).forEach(function(e){
+        var t = e.title || e.name || "", c = e.content || "";
+        if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建] " + t + "：" + S(c, 260));
+      });
+    }
+  }catch(e){}
+  if(!out.length) return "世界书里没有匹配「" + kw + "」的条目。";
+  return "共 " + out.length + " 条，列前 8 条：\n" + out.slice(0, 8).join("\n");
+}
+
+function tGetRelations(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  var run = runOf(r); if(!run) return "找不到这本书的数据。";
+  var rels = run.relations || [];
+  if(args.name) rels = rels.filter(function(x){
+    return (x.source_character || "").indexOf(args.name) >= 0 || (x.target_character || "").indexOf(args.name) >= 0;
+  });
+  if(!rels.length) return "没有匹配的关系记录。";
+  return rels.slice(0, 10).map(function(x){
+    var m = x.metrics || {};
+    var ms = [];
+    if(m.trust_level != null) ms.push("信任 " + Math.round(m.trust_level * 100) + "%");
+    if(m.affection_level != null) ms.push("好感 " + Math.round(m.affection_level * 100) + "%");
+    if(m.conflict_potential != null) ms.push("冲突潜能 " + Math.round(m.conflict_potential * 100) + "%");
+    return x.source_character + " → " + x.target_character + "：" + S(x.relationship_summary, 200) +
+      (ms.length ? "（" + ms.join("，") + "）" : "");
+  }).join("\n");
+}
+
+function tGetFavor(args, ctx){
+  var name = args.name || ctx.charName;
+  if(!name) return "不知道查谁的好感。";
+  try{
+    if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
+      return name + " 当前好感值：" + RP_WIRING.favorOf(ctx.runId, name) + "（-100..100，聊天中实时演变）";
+  }catch(e){}
+  return "好感系统当前不可用。";
+}
+
+function tPlotProgress(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  if(typeof RP_PLOTRUN === "undefined") return "剧情线模块不可用。";
+  var stages = RP_PLOTRUN.listStages(r);
+  if(!stages.length) return "《" + novelOf(r) + "》没有世界卡剧情线。";
+  var lock = lockOf(ctx);
+  var lines = ["《" + novelOf(r) + "》共 " + stages.length + " 幕："];
+  stages.forEach(function(s, i){
+    var tag = s.finished ? "已演完" : (s.resumable ? "进行中 " + s.done + "/" + s.total + " 节点" : "未开始");
+    var title = s.title;
+    if(lock && i > lock.stageIdx) title = title + "（防剧透：仅标题）";
+    lines.push("第" + (i + 1) + "幕 · " + title + " — " + tag);
+  });
+  return lines.join("\n");
+}
+
+function wcOf(runId){
+  try{ if(typeof getWorldcard === "function"){ var w = getWorldcard(runId); if(w) return w; } }catch(e){}
+  try{ return (typeof window !== "undefined" && window["__WORLDCARD_" + runId]) || null; }catch(e){ return null; }
+}
+
+function tStageDetail(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  var wc = wcOf(r); if(!wc) return "这本书没有世界卡数据。";
+  var dd = (wc.directorDefinitions || [])[0]; if(!dd) return "世界卡里没有导演定义。";
+  var stages = dd.stages || [], idx = -1;
+  if(args.stage != null){
+    var want = String(args.stage);
+    for(var i = 0; i < stages.length; i++){
+      if(String(i + 1) === want || stages[i].id === want || (stages[i].title || "").indexOf(want) >= 0){ idx = i; break; }
     }
   }
-  return null;
+  if(idx < 0){
+    var lock0 = lockOf(ctx);
+    idx = (lock0 && lock0.stageIdx != null) ? lock0.stageIdx : 0;
+  }
+  var st = stages[idx]; if(!st) return "没有这一幕。";
+  var lock = lockOf(ctx);
+  if(lock && idx > lock.stageIdx)
+    return "第" + (idx + 1) + "幕 · " + st.title + "（共 " + (st.nodeIds || []).length +
+      " 节点）。防剧透：内容先藏着，你说「不怕剧透」我就全讲。";
+  var nodes = (dd.nodes || []).filter(function(n){ return n.stageId === st.id; });
+  var lines = ["第" + (idx + 1) + "幕 · " + st.title, "梗概：" + S(st.description, 400)];
+  if(st.opening && st.opening.text) lines.push("预生成开场：" + S(st.opening.text, 200));
+  lines.push("节点（" + nodes.length + "）：");
+  nodes.slice(0, 30).forEach(function(n, i){
+    lines.push((i + 1) + ". " + n.title + (n.intent ? " — " + S(n.intent, 90) : "") +
+      ((n.actorIds && n.actorIds.length) ? "（在场：" + n.actorIds.join("、") + "）" : ""));
+  });
+  return lines.join("\n");
 }
 
-/* 系统 prompt */
-function systemPrompt(){
-  return "你是浮生 App 的内置小助手，名字叫「浮生小助手」。\n" +
-    "你帮用户：讲解 App 功能、回答使用问题、用自然语言帮用户创建东西。\n" +
-    "App 功能包括：蒸馏（小说转剧本包）、文风库（作家文风续写）、聊天（角色扮演）、穿越（魂穿小说世界）、世界书、关系管理、记忆系统、Push Story（一键推剧情）。\n" +
-    "回答简洁口语化，像朋友聊天。不知道的就说不知道，不要编。\n" +
-    "如果用户想创建角色/世界书条目，帮他整理成结构化草稿，用 JSON 格式返回，并问他确认。";
+function tForeshadow(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  var run = runOf(r); if(!run) return "找不到这本书的数据。";
+  var fs = run.foreshadowing || [];
+  if(!fs.length) return "伏笔数据还没加载好（打开这本书的页面后会自动加载），或本书没有伏笔表。";
+  var kw = String(args.keyword || "").trim();
+  var lock = lockOf(ctx), cmax = lock ? lock.chunkMax : null;
+  var counts = {resolved: 0, partial: 0, open: 0}, hidden = 0, out = [];
+  fs.forEach(function(f){
+    counts[f.status] = (counts[f.status] || 0) + 1;
+    if(kw && (f.hook || "").indexOf(kw) < 0 && (f.characters || []).join("").indexOf(kw) < 0) return;
+    var setup = chunkNum(f.setup_chunk), payoff = chunkNum(f.payoff_chunk);
+    if(cmax != null && setup != null && setup > cmax){ hidden++; return; }
+    var line = "· " + f.hook + "（" + (f.kind || "") + "，埋于 " + (f.setup_chunk || "?") +
+      "，涉及 " + ((f.characters || []).join("、")) + "）";
+    if(cmax != null && payoff != null && payoff > cmax)
+      line += " — 状态：尚未回收（回收点在后面，防剧透已隐藏）";
+    else
+      line += " — 状态：" + (f.status === "resolved" ? "已回收" : (f.status === "partial" ? "半回收" : "未回收")) +
+        (f.payoff_chunk ? "，回收于 " + f.payoff_chunk : "") + (f.evidence ? "；证据：" + S(f.evidence, 120) : "");
+    out.push(line);
+  });
+  var head = "伏笔共 " + fs.length + " 条：已回收 " + (counts.resolved || 0) + "、半回收 " +
+    (counts.partial || 0) + "、未回收 " + (counts.open || 0) + "。" +
+    (hidden ? "（另有 " + hidden + " 条埋在你还没演到的地方，防剧透已隐藏）" : "");
+  return head + (out.length ? "\n" + out.slice(0, 12).join("\n") : "\n没有匹配的伏笔。");
 }
 
-/* 快捷 chips */
+function tGetArc(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  var run = runOf(r); if(!run) return "找不到这本书的数据。";
+  var name = args.name || ctx.charName;
+  var arcs = run.arcs || [];
+  var a = null;
+  for(var i = 0; i < arcs.length; i++) if(arcs[i].character === name) a = arcs[i];
+  if(!a) return "没有「" + name + "」的人物弧光记录。本书有弧光的角色：" +
+    arcs.map(function(x){ return x.character; }).join("、");
+  return name + " 的人物弧光（" + (a.arc_type || "") + "）：\n起：" + S(a.arc_start, 240) +
+    "\n中：" + S(a.arc_mid, 240) + "\n终：" + S(a.arc_end, 240);
+}
+
+function tWorldState(args, ctx){
+  var lines = [];
+  try{
+    if(ctx.travId && typeof RP_TRAVERSE !== "undefined"){
+      var t = RP_TRAVERSE.get(ctx.travId);
+      if(t){
+        lines.push("穿越会话：" + (t.worldName || "") + "，" + (t.mode === "soul" ? "魂穿成 " + (t.charName || "") : "身份：" + (t.charName || "路人")));
+        var st = RP_TRAVERSE.getState(ctx.travId);
+        lines.push("世界状态：" + RP_TRAVERSE.stateLine(st));
+        if(t.plotrunId && typeof RP_PLOTRUN !== "undefined"){
+          var pst = RP_PLOTRUN.load(t.plotrunId);
+          if(pst){
+            var b = RP_PLOTRUN.stageBrief(pst);
+            var p = RP_PLOTRUN.progress(pst);
+            lines.push("当前幕：《" + (b ? b.title : "") + "》进度 " + p.done + "/" + p.total +
+              (b && b.firstTitle ? "，下一件事：" + b.firstTitle : ""));
+          }
+        }
+      }
+    }
+  }catch(e){}
+  if(!lines.length) return "当前不在穿越/剧情线场景里。单聊的上下文就是左侧聊天记录本身。";
+  return lines.join("\n");
+}
+
+/* ================= 写工具 (经改动单确认后才执行) ================= */
+function wDirectorStyle(args, ctx){
+  var styles = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES) || {};
+  if(!styles[args.style]) return "没有这个导演风格。可选：" + Object.keys(styles).join("、");
+  if(typeof getRpCfg !== "function" || typeof saveRpCfg !== "function") return "配置接口不可用。";
+  var c = getRpCfg(); c.directorStyle = args.style; saveRpCfg(c);
+  return "导演风格已切换为「" + (styles[args.style].name || args.style) + "」，从下一条回复起生效。";
+}
+function wPushStory(args, ctx){
+  if(!ctx.chatId) return "当前不在聊天场景里，Push Story 无处武装。先打开一个聊天再让我推。";
+  if(typeof AGENT_PUSHSTORY === "undefined") return "Push Story 模块不可用。";
+  var mode = args.mode === "event" ? "event" : "natural";
+  AGENT_PUSHSTORY.arm(ctx.chatId, mode);
+  return "Push Story 已武装（" + (mode === "event" ? "加意外转折" : "顺推") +
+    "）：你发下一条消息时，AI 会自动把剧情往前推一段。用一次自动解除。";
+}
+function wInject(args, ctx){
+  if(!ctx.hooks || typeof ctx.hooks.injectNote !== "function") return "当前不在聊天里，注入无处落。";
+  ctx.hooks.injectNote(String(args.text || ""));
+  return "导演事件已注入当前聊天，往下演就会接上它。";
+}
+function wGroupMute(args, ctx){
+  if(!ctx.runId) return "不知道是哪本书的群聊。";
+  var key = "nd_mute_" + ctx.runId + "_" + args.name;
+  try{
+    if(args.mute) localStorage.setItem(key, "1"); else localStorage.removeItem(key);
+  }catch(e){ return "存储不可用：" + e.message; }
+  return "已" + (args.mute ? "禁言 " : "解除禁言 ") + args.name + "（本书记忆，群聊发言规划立即生效）。";
+}
+function wAddLore(args, ctx){
+  if(!ctx.runId) return "不知道往哪本书里加。";
+  if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
+  var arr = getLore(ctx.runId, ctx.charName) || [];
+  arr.push({title: String(args.title || ""), keys: args.keys || [], content: String(args.content || "")});
+  saveLore(ctx.runId, arr);
+  return "世界书条目「" + args.title + "」已加入《" + novelOf(ctx.runId) + "》，关键词触发即生效。";
+}
+function wCreateCard(args, ctx){
+  if(typeof RP_WRITER === "undefined" || !RP_WRITER.quickFinish) return "写卡模块不可用。";
+  var name = String(args.name || "").trim();
+  if(!name) return "角色得有个名字。";
+  if(RP_WRITER.findCustom && RP_WRITER.findCustom(name)) return "我的角色卡里已经有「" + name + "」了，换个名字或先删旧的。";
+  RP_WRITER.quickFinish(name, {fields: args.fields || {},
+    altGreetings: args.greeting ? [String(args.greeting)] : [], exampleDialogue: ""});
+  return "角色卡「" + name + "」已创建，在「创作 · 写卡」的我的角色卡里，能直接开聊。";
+}
+function wEditCardField(args, ctx){
+  if(typeof RP_WRITER === "undefined") return "写卡模块不可用。";
+  var fields = RP_WRITER.CARD_FIELDS || [];
+  if(fields.indexOf(args.field) < 0) return "字段名不对。可改字段：" + fields.join("、");
+  var list = RP_WRITER.getCustomChars();
+  for(var i = 0; i < list.length; i++){
+    if(list[i].name === args.name){
+      list[i].fields = list[i].fields || {};
+      list[i].fields[args.field] = String(args.value || "");
+      RP_WRITER.saveCustomChars(list);
+      return "自创卡「" + args.name + "」的 " + args.field + " 已更新。";
+    }
+  }
+  return "我的角色卡里没有「" + args.name + "」（这个工具只能改自创卡，蒸馏卡是管线数据）。";
+}
+function wSetTheme(args, ctx){
+  var themes = (typeof RP_THEME !== "undefined" && RP_THEME.THEMES) || [];
+  var hit = null;
+  themes.forEach(function(t){ if(t.id === args.theme || t.name === args.theme) hit = t; });
+  if(!hit) return "没有这个主题。可选：" + themes.map(function(t){ return t.name; }).join("、");
+  if(typeof setThemeUI === "function") setThemeUI(hit.id);
+  else if(typeof RP_THEME !== "undefined") RP_THEME.apply(hit.id);
+  else return "主题接口不可用。";
+  return "主题已切换为「" + hit.name + "」。";
+}
+function wCompleteNode(args, ctx){
+  if(typeof RP_PLOTRUN === "undefined") return "剧情线模块不可用。";
+  var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
+  if(!st && ctx.runId){
+    var lss = RP_PLOTRUN.listStages(ctx.runId);
+    for(var i = 0; i < lss.length; i++) if(lss[i].resumable){ st = RP_PLOTRUN.load(lss[i].plotrunId); break; }
+  }
+  if(!st) return "当前没有进行中的剧情线。";
+  var nodeId = args.nodeId || st.currentNodeId;
+  if(!nodeId) return "当前幕还没有定位到具体节点。";
+  var n = RP_PLOTRUN.nodeById(st.runId, nodeId);
+  RP_PLOTRUN.completeNode(st, nodeId);
+  var p = RP_PLOTRUN.progress(RP_PLOTRUN.load(st.id) || st);
+  return "节点「" + (n ? n.title : nodeId) + "」已标记完成，本幕进度 " + p.done + "/" + p.total + "。";
+}
+
+/* ================= 工具注册表 ================= */
+var TOOLS = {
+  list_books: {ro: 1, desc: "列出书架所有书与 runId", args: "{}", run: tListBooks},
+  get_character: {ro: 1, desc: "查角色卡档案字段", args: "{name, runId?}", run: tGetCharacter},
+  search_worldbook: {ro: 1, desc: "按关键词查世界书条目(含自建)", args: "{keyword, runId?}", run: tSearchWorldbook},
+  get_relations: {ro: 1, desc: "查人物关系与数值", args: "{name?, runId?}", run: tGetRelations},
+  get_favor: {ro: 1, desc: "查某角色当前好感值", args: "{name}", run: tGetFavor},
+  get_plot_progress: {ro: 1, desc: "查剧情线各幕进度", args: "{runId?}", run: tPlotProgress},
+  get_stage_detail: {ro: 1, desc: "查某一幕的梗概与节点清单", args: "{stage: 幕序号或幕id或标题片段, runId?}", run: tStageDetail},
+  search_foreshadow: {ro: 1, desc: "查伏笔: 埋设/回收状态(空关键词=总览)", args: "{keyword?, runId?}", run: tForeshadow},
+  get_arc: {ro: 1, desc: "查人物弧光(起中终)", args: "{name, runId?}", run: tGetArc},
+  get_world_state: {ro: 1, desc: "查当前穿越/剧情线的世界状态与位置", args: "{}", run: tWorldState},
+  navigate: {ro: 1, desc: "带用户去某个页面(直接执行)", args: "{page: chat|detail|writer|traverse|lore|distill|create|settings, runId?, name?}",
+    run: function(args, ctx){
+      if(!ctx.hooks || typeof ctx.hooks.navigate !== "function") return "导航接口不可用。";
+      ctx.hooks.navigate(args);
+      return "已带用户前往：" + args.page + (args.name ? " · " + args.name : "");
+    }},
+  director_set_style: {desc: "切换导演风格", args: "{style: slowburn|plotdriver|wildcard|mystery|warm 之一}", run: wDirectorStyle,
+    summary: function(a){
+      var st = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[a.style]) || {};
+      return "把导演风格切换为「" + (st.name || a.style) + "」";
+    }},
+  push_story: {desc: "武装 Push Story, 用户下一条消息后自动推剧情", args: "{mode: natural|event}", run: wPushStory,
+    summary: function(a){ return "武装 Push Story（" + (a.mode === "event" ? "加意外转折" : "顺推") + "），下一条消息自动推进剧情"; }},
+  director_inject: {desc: "向当前聊天注入一个导演事件/旁白提示", args: "{text}", run: wInject,
+    summary: function(a){ return "向当前聊天注入导演事件：「" + S(a.text, 60) + "」"; }},
+  group_mute: {desc: "群聊禁言或解禁某角色", args: "{name, mute: true|false}", run: wGroupMute,
+    summary: function(a){ return (a.mute ? "禁言 " : "解除禁言 ") + a.name; }},
+  add_lorebook_entry: {desc: "给当前书新增一条自建世界书条目", args: "{title, keys: [触发词], content}", run: wAddLore,
+    summary: function(a){ return "新增世界书条目「" + a.title + "」"; }},
+  create_character_card: {desc: "创建一张自创角色卡并保存", args: "{name, fields: {core_identity, core_traits, speech_style, ...}, greeting?}", run: wCreateCard,
+    summary: function(a){ return "创建角色卡「" + a.name + "」并存入我的角色卡"; }},
+  edit_card_field: {desc: "修改自创角色卡的一个字段", args: "{name, field, value}", run: wEditCardField,
+    summary: function(a){ return "把自创卡「" + a.name + "」的 " + a.field + " 改为「" + S(a.value, 40) + "」"; }},
+  set_theme: {desc: "切换 App 主题", args: "{theme: 主题id或主题名}", run: wSetTheme,
+    summary: function(a){ return "切换主题为「" + a.theme + "」"; }},
+  plot_complete_node: {desc: "把当前剧情节点标记为完成", args: "{nodeId?}", run: wCompleteNode,
+    summary: function(){ return "把当前剧情节点标记为完成"; }},
+};
+function toolCatalog(){
+  return Object.keys(TOOLS).map(function(n){
+    var t = TOOLS[n];
+    return "- " + n + " " + t.args + "：" + t.desc + (t.ro ? "（只读）" : "（写操作，要用户确认）");
+  }).join("\n");
+}
+
+/* ================= Agent 引擎 ================= */
+var convo = [];
+var pendingAction = null;
+var MAX_STEPS = 8;
+
+function buildSystem(ctx){
+  var lines = [
+    "你是浮生 App 的全能小助手「浮生小助手」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
+    "回答用简洁口语中文。不知道就说不知道，绝不编造数据——要事实先调工具查。",
+    "",
+    "【工具协议】需要查数据或执行操作时，在回复里输出一个工具块（一次只调一个）：",
+    "<tool>{\"name\":\"工具名\",\"args\":{...}}</tool>",
+    "工具结果会以 [工具结果·名] 回给你，你再继续调下一个工具或给最终答复。最终答复不要带工具块。",
+    "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
+    "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
+    "",
+    "【可用工具】",
+    toolCatalog(),
+    "",
+    "【当前上下文】",
+    (ctx && ctx.snapshot) || "（未知，可能在首页）",
+  ];
+  var lock = lockOf(ctx);
+  if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
+  if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
+  return lines.join("\n");
+}
+
+function parseTool(text){
+  var m = String(text || "").match(/<tool>([\s\S]*?)<\/tool>/);
+  if(!m) return null;
+  try{
+    var o = JSON.parse(m[1]);
+    if(o && (o.name || o.tool)) return {name: o.name || o.tool, args: o.args || {}};
+  }catch(e){}
+  return {bad: 1};
+}
+function pushResult(name, out){
+  convo.push({role: "user", content: "[工具结果·" + name + "]\n" + S(String(out == null ? "" : out), 2400)});
+  if(convo.length > 34) convo = convo.slice(convo.length - 30);
+}
+
+async function runLoop(cfg, callChat, ctx, hooks){
+  for(var step = 0; step < MAX_STEPS; step++){
+    var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
+    var raw = await callChat(cfg, msgs, 0.6);
+    raw = String(raw == null ? "" : raw);
+    var call = parseTool(raw);
+    if(!call){
+      convo.push({role: "assistant", content: raw});
+      return {text: raw};
+    }
+    var pre = raw.slice(0, raw.indexOf("<tool>")).trim();
+    if(pre && hooks && hooks.onSay) hooks.onSay(pre);
+    convo.push({role: "assistant", content: raw});
+    if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
+    var tool = TOOLS[call.name];
+    if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
+    if(!tool.ro){
+      pendingAction = {name: call.name, args: call.args || {},
+        summary: tool.summary ? tool.summary(call.args || {}) : call.name};
+      return {text: pre, pending: pendingAction};
+    }
+    if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
+    var out;
+    try{ out = tool.run(call.args || {}, ctx || {}); }
+    catch(e){ out = "工具出错：" + (e && e.message || e); }
+    pushResult(call.name, out);
+  }
+  return {text: "（这一轮我连着想了太多步，先停一下。你可以说「继续」，我接着办。）"};
+}
+
+async function chat(text, cfg, callChat, ctx, hooks){
+  ctx = ctx || {};
+  if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)) spoilerUnlocked = true;
+  if(!cfg || !cfg.key){
+    var kb = searchKB(text);
+    convo.push({role: "user", content: text});
+    var ans = kb || "先去「我的 · 设置」配好大模型，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
+    convo.push({role: "assistant", content: ans});
+    return {text: ans, fromKB: !!kb};
+  }
+  convo.push({role: "user", content: text});
+  return runLoop(cfg, callChat, ctx, hooks);
+}
+
+async function execPending(cfg, callChat, ctx, hooks){
+  if(!pendingAction) return {text: "没有待执行的操作。"};
+  var p = pendingAction; pendingAction = null;
+  var tool = TOOLS[p.name], out;
+  try{ out = tool.run(p.args || {}, ctx || {}); }
+  catch(e){ out = "执行失败：" + (e && e.message || e); }
+  if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
+  pushResult(p.name, out);
+  if(!cfg || !cfg.key) return {text: String(out)};
+  return runLoop(cfg, callChat, ctx || {}, hooks);
+}
+function cancelPending(){
+  if(!pendingAction) return;
+  pushResult(pendingAction.name, "用户取消了这个操作，未执行。不要再重复提出同一个操作。");
+  pendingAction = null;
+}
+
 function chips(){
   return [
-    {label: "怎么蒸馏小说？", text: "怎么蒸馏小说？"},
-    {label: "文风库怎么用？", text: "文风库怎么用？"},
-    {label: "帮我创建个角色", text: "帮我创建一个武侠角色"},
-    {label: "Push Story 是什么？", text: "Push Story 是什么？"},
+    {label: "我这幕还剩几个节点？", text: "我现在这幕还剩几个节点没演？"},
+    {label: "哪条伏笔还没收？", text: "这本书有哪些伏笔还没回收？"},
+    {label: "导演切悬疑档", text: "帮我把导演风格切成悬疑"},
+    {label: "帮我加条世界书", text: "帮我给这本书加一条世界书条目"},
   ];
 }
-
-/* 检测创建意图 */
-function detectCreateIntent(text){
-  text = text || "";
-  if(/创建.*角色|新建.*角色|写.*角色卡/.test(text)) return "character";
-  if(/创建.*世界书|加.*世界书|新建.*条目/.test(text)) return "lorebook";
-  return null;
-}
-
-var history = [];
-
-function getHistory(){ return history; }
-function clearHistory(){ history = []; }
-
-async function chat(text, cfg, callChat){
-  var kbAnswer = searchKB(text);
-  history.push({role: "user", content: text});
-
-  // 知识库命中直接回
-  if(kbAnswer && !detectCreateIntent(text)){
-    history.push({role: "assistant", content: kbAnswer});
-    return {text: kbAnswer, fromKB: true};
-  }
-
-  // 创建意图：引导式创建
-  var intent = detectCreateIntent(text);
-  if(intent === "character"){
-    var draft = await guideCharacterCreate(text, cfg, callChat);
-    history.push({role: "assistant", content: draft});
-    return {text: draft, fromKB: false, action: "character_draft"};
-  }
-  if(intent === "lorebook"){
-    var lore = await guideLorebookCreate(text, cfg, callChat);
-    history.push({role: "assistant", content: lore});
-    return {text: lore, fromKB: false, action: "lorebook_draft"};
-  }
-
-  // 走 LLM
-  var msgs = [{role: "system", content: systemPrompt()}]
-    .concat(history.slice(-10));
-  try{
-    var r = await callChat(cfg, msgs, 0.7);
-    history.push({role: "assistant", content: r});
-    return {text: r, fromKB: false};
-  }catch(e){
-    var fallback = kbAnswer || "抱歉，我现在连不上 AI。试试问我功能用法，我内置了常见问答。";
-    history.push({role: "assistant", content: fallback});
-    return {text: fallback, fromKB: !!kbAnswer};
-  }
-}
-
-/* 引导式角色创建 */
-async function guideCharacterCreate(text, cfg, callChat){
-  try{
-    var r = await callChat(cfg, [
-      {role: "system", content:
-        "用户想创建一个角色。根据他的描述，生成角色卡草稿。\n" +
-        "返回 JSON: {\"name\": \"名字\", \"core_traits\": \"核心性格\", " +
-        "\"speech_style\": \"说话风格\", \"background\": \"背景故事\", \"appearance\": \"外貌\"}\n" +
-        "只返回 JSON。"},
-      {role: "user", content: text}
-    ], 0.7);
-    var m = r.match(/\{[\s\S]*\}/);
-    if(!m) return "我没理解清楚，能多描述一下这个角色吗？比如名字、性格、背景。";
-    var card = JSON.parse(m[0]);
-    return "我帮你拟了个角色草稿：\n\n" +
-      "名字：" + (card.name || "未定") + "\n" +
-      "性格：" + (card.core_traits || "") + "\n" +
-      "说话风格：" + (card.speech_style || "") + "\n" +
-      "背景：" + (card.background || "") + "\n\n" +
-      "满意吗？去「创作 · 写卡」可以继续完善。";
-  }catch(e){
-    return "创建时出了点问题，换个描述试试？";
-  }
-}
-
-/* 引导式世界书创建 */
-async function guideLorebookCreate(text, cfg, callChat){
-  try{
-    var r = await callChat(cfg, [
-      {role: "system", content:
-        "用户想创建一条世界书。提炼成结构化条目。\n" +
-        "返回 JSON: {\"title\": \"标题\", \"keys\": [\"触发词\"], \"content\": \"内容描述\"}\n" +
-        "只返回 JSON。"},
-      {role: "user", content: text}
-    ], 0.7);
-    var m = r.match(/\{[\s\S]*\}/);
-    if(!m) return "能具体说说这条世界书的内容吗？";
-    var entry = JSON.parse(m[0]);
-    return "世界书草稿：\n\n" +
-      "标题：" + (entry.title || "") + "\n" +
-      "触发词：" + (entry.keys || []).join("、") + "\n" +
-      "内容：" + (entry.content || "") + "\n\n" +
-      "去「更多」→「管理世界书」可以手动添加。";
-  }catch(e){
-    return "创建时出了点问题，换个描述试试？";
-  }
-}
+function getHistory(){ return convo; }
+function clearHistory(){ convo = []; pendingAction = null; }
 
 return {
   chat: chat,
+  execPending: execPending,
+  cancelPending: cancelPending,
+  hasPending: function(){ return !!pendingAction; },
+  isSpoilerUnlocked: function(){ return spoilerUnlocked; },
   chips: chips,
   getHistory: getHistory,
   clearHistory: clearHistory,
   searchKB: searchKB,
-  detectCreateIntent: detectCreateIntent
+  detectCreateIntent: function(){ return null; },
+  _tools: TOOLS,
 };
 })();

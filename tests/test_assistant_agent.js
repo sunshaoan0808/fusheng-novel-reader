@@ -1,0 +1,132 @@
+/* 浮生小助手全能 Agent: 工具循环 / 防剧透过滤 / 改动单确认流 (vm + 脚本化 LLM)
+ * 用法: node tests/test_assistant_agent.js */
+const fs = require("fs"), vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+
+const lsData = {};
+const localStorage = {
+  getItem: k => (k in lsData ? lsData[k] : null),
+  setItem: (k, v) => { lsData[k] = String(v); },
+  removeItem: k => { delete lsData[k]; },
+};
+let rpCfg = {directorStyle: "slowburn"};
+let armedWith = null;
+let loreStore = [];
+const DATA = {
+  index: [{run_id: "r1", novel: "旧梦怪诞", characters: ["林远", "苏清禾"], has_worldcard: true}],
+  runs: {r1: {run_id: "r1", novel: "旧梦怪诞", characters: ["林远", "苏清禾"],
+    worldbook: [{category: "geography", title: "村庄地理", trigger_keywords: ["老槐树"], rules: ["村口有老槐树"]}],
+    relations: [{source_character: "林远", target_character: "苏清禾", relationship_summary: "母子", metrics: {trust_level: 0.8, affection_level: 0.9}}],
+    arcs: [{character: "林远", arc_type: "growth", arc_start: "起", arc_mid: "中", arc_end: "终"}],
+    openings: {"林远": [{situation: "初见", text: "x"}]},
+    foreshadowing: [
+      {hook: "铁门之谜", kind: "mystery", setup_chunk: "ch003", characters: ["林远"], payoff_chunk: "ch020", status: "resolved", evidence: "后面揭晓"},
+      {hook: "后段才埋的坑", kind: "mystery", setup_chunk: "ch009", characters: ["林远"], payoff_chunk: null, status: "open"},
+      {hook: "早期小坑", kind: "item", setup_chunk: "ch002", characters: ["林远"], payoff_chunk: "ch004", status: "resolved", evidence: "已回收证据"},
+    ]}},
+};
+const WC = {directorDefinitions: [{title: "t", anchors: [], stages: [
+  {id: "s1", title: "乡村暑假", description: "第一幕梗概", nodeIds: ["n1"], opening: {text: "第一幕开场原文"}},
+  {id: "s2", title: "旧梦之门", description: "第二幕绝密梗概", nodeIds: ["n2"]}],
+  nodes: [
+    {id: "n1", stageId: "s1", title: "母亲归来", intent: "妈妈回村", actorIds: ["林远"], sourceRefs: ["ch001"]},
+    {id: "n2", stageId: "s2", title: "绝密节点", intent: "不能提前知道", actorIds: ["林远"], sourceRefs: ["ch010"]}]}]};
+
+const ctx = {
+  console, localStorage, setTimeout, clearTimeout,
+  window: null,
+  __DATA__: DATA,
+  getWorldcard: () => WC,
+  getRpCfg: () => rpCfg, saveRpCfg: c => { rpCfg = c; },
+  getLore: () => loreStore, saveLore: (r, arr) => { loreStore = arr; },
+  RP: {findCard: (r, name) => name === "林远" ? {name: "林远", fields: {core_identity: "少年", core_traits: "敏感"}} : null},
+  RP_PLOTRUN: {
+    listStages: () => [
+      {id: "s1", title: "乡村暑假", total: 1, done: 1, resumable: false, finished: true},
+      {id: "s2", title: "旧梦之门", total: 1, done: 0, resumable: true, finished: false, plotrunId: "p1"}],
+    load: id => id === "p1" ? {id: "p1", runId: "r1", stageId: "s2", currentNodeId: "n2", completedNodeIds: []} : null,
+    nodeById: (r, id) => ({n2: {id: "n2", title: "绝密节点"}})[id] || null,
+    completeNode: (st, id) => { st.completedNodeIds.push(id); },
+    progress: st => ({done: st.completedNodeIds.length, total: 1}),
+    stageBrief: () => ({title: "旧梦之门", firstTitle: "绝密节点"}),
+  },
+  RP_DIRECTOR: {STYLES: {slowburn: {name: "慢热"}, mystery: {name: "悬疑"}}},
+  RP_WIRING: {favorOf: () => 42},
+  RP_WRITER: {CARD_FIELDS: ["core_identity", "core_traits"], findCustom: () => null,
+    quickFinish: (name) => name, getCustomChars: () => [], saveCustomChars: () => {}},
+  AGENT_PUSHSTORY: {arm: (id, mode) => { armedWith = {id, mode}; }},
+};
+ctx.window = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(WWW + "/rp/assistant.js", "utf8"), ctx, {filename: "assistant.js"});
+const A = ctx.ASSISTANT;
+
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+let script = [], lastMsgs = null;
+const callChat = async (cfg, msgs) => { lastMsgs = msgs; return script.shift() || "（脚本用完）"; };
+const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
+
+(async () => {
+  /* 1) 无 Key: KB 兜底 */
+  let r = await A.chat("怎么蒸馏小说？", {}, callChat, {runId: "r1"}, {});
+  t("无Key走KB", r.fromKB === true && r.text.indexOf("蒸馏") >= 0);
+
+  /* 2) 只读工具循环: 模型调 get_plot_progress, 结果回喂, 再给答复 */
+  script = ['<tool>{"name":"get_plot_progress","args":{}}</tool>', "你现在第一幕已演完，第二幕刚开始。"];
+  r = await A.chat("我剧情演到哪了？", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("只读循环给最终答复", r.text.indexOf("第二幕") >= 0 && !r.pending);
+  const fed = JSON.stringify(lastMsgs);
+  t("工具结果回喂含真数据", fed.indexOf("[工具结果·get_plot_progress]") >= 0 && fed.indexOf("乡村暑假") >= 0);
+
+  /* 3) 防剧透: 工具层过滤 (直接调工具) */
+  const lockCtx = {runId: "r1", spoiler: {stageIdx: 0, chunkMax: 5}};
+  const d2 = A._tools.get_stage_detail.run({stage: 2}, lockCtx);
+  t("未来幕详情被挡", d2.indexOf("防剧透") >= 0 && d2.indexOf("绝密梗概") < 0 && d2.indexOf("绝密节点") < 0);
+  const d1 = A._tools.get_stage_detail.run({stage: 1}, lockCtx);
+  t("当前幕可查", d1.indexOf("母亲归来") >= 0 && d1.indexOf("第一幕开场原文") >= 0);
+  const f = A._tools.search_foreshadow.run({keyword: ""}, lockCtx);
+  t("未到达伏笔被藏", f.indexOf("后段才埋的坑") < 0 && f.indexOf("防剧透已隐藏") >= 0);
+  t("未来回收点被 redact", f.indexOf("ch020") < 0 && f.indexOf("尚未回收") >= 0);
+  t("已到达伏笔可见", f.indexOf("早期小坑") >= 0 && f.indexOf("已回收证据") >= 0);
+
+  /* 4) 写工具: 只出改动单, 不执行; 确认后才执行并续跑 */
+  script = ['<tool>{"name":"director_set_style","args":{"style":"mystery"}}</tool>'];
+  r = await A.chat("把导演切成悬疑", CFG, callChat, {runId: "r1"}, {});
+  t("写工具出改动单", !!r.pending && r.pending.summary.indexOf("悬疑") >= 0);
+  t("未确认不执行", rpCfg.directorStyle === "slowburn");
+  script = ["好，导演已经是悬疑档了。"];
+  r = await A.execPending(CFG, callChat, {runId: "r1"}, {});
+  t("确认后执行", rpCfg.directorStyle === "mystery");
+  t("执行后续跑答复", r.text.indexOf("悬疑档") >= 0);
+
+  /* 5) 取消改动单: 不执行 */
+  script = ['<tool>{"name":"push_story","args":{"mode":"event"}}</tool>'];
+  r = await A.chat("帮我推一下剧情", CFG, callChat, {runId: "r1", chatId: "c1"}, {});
+  t("push出改动单", !!r.pending);
+  A.cancelPending();
+  t("取消后未武装", armedWith === null && !A.hasPending());
+
+  /* 6) 世界书真落盘 (经确认) */
+  script = ['<tool>{"name":"add_lorebook_entry","args":{"title":"老槐树","keys":["老槐树"],"content":"村口的老槐树是地标"}}</tool>'];
+  r = await A.chat("加一条老槐树的世界书", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  script = ["加好了。"];
+  r = await A.execPending(CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("世界书落盘", loreStore.length === 1 && loreStore[0].title === "老槐树");
+
+  /* 7) 剧透解锁后未来幕可见 */
+  script = ["好，全告诉你。"];
+  await A.chat("不怕剧透，全告诉我", CFG, callChat, {runId: "r1"}, {});
+  t("解锁标记", A.isSpoilerUnlocked() === true);
+  const d2b = A._tools.get_stage_detail.run({stage: 2}, lockCtx);
+  t("解锁后未来幕可见", d2b.indexOf("绝密节点") >= 0);
+
+  /* 8) 步数上限: 模型无限调工具时引擎收口 */
+  A.clearHistory();
+  script = Array(20).fill('<tool>{"name":"list_books","args":{}}</tool>');
+  r = await A.chat("列书", CFG, callChat, {runId: "r1"}, {});
+  t("步数上限收口", r.text.indexOf("太多步") >= 0);
+
+  console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

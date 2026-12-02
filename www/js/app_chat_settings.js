@@ -28,7 +28,7 @@ window.openAssistant = ()=>{
     </div>`;
   document.body.appendChild(w);
   renderAsstChips();
-  asstSay("你好！我是浮生小助手。问我功能用法，或让我帮你创建角色/世界书。", false);
+  asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
   setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
 };
 window.closeAssistant = ()=>{
@@ -55,30 +55,167 @@ window.asstChip = (text)=>{
   sendAssistant();
 };
 function asstSay(text, isUser){
-  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var box = document.getElementById("asst_msgs"); if(!box) return null;
   var d = document.createElement("div");
   d.className = "asst_msg " + (isUser ? "user" : "ai");
   d.textContent = text;
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
+  return d;
 }
+/* ===== 浮生小助手 Agent UI (2026-12-02): 上下文快照 + 工具留痕 + 改动单确认 ===== */
+function asstSnapshot(ctx){
+  var parts = [];
+  try{
+    var run = ctx.runId ? (((window.__DATA__||{}).runs||{})[ctx.runId]||{}) : null;
+    if(ctx.mode) parts.push("模式：" + ctx.mode);
+    if(run && run.novel) parts.push("当前书：《" + run.novel + "》(runId=" + ctx.runId + ")");
+    else if(ctx.runId) parts.push("runId=" + ctx.runId);
+    if(ctx.worldName) parts.push("世界：" + ctx.worldName);
+    if(ctx.charName) parts.push("当前角色：" + ctx.charName);
+    if(ctx.travMode) parts.push("穿越方式：" + ctx.travMode);
+    if(ctx.stageTitle) parts.push("当前幕：《" + ctx.stageTitle + "》进度 " + ctx.stageDone + "/" + ctx.stageTotal);
+  }catch(e){}
+  return parts.length ? parts.join("；") : "（在首页/书架，没有进入具体书或聊天）";
+}
+function asstCtx(){
+  var ctx = {hooks: {injectNote: asstInjectNote, navigate: asstNavigate}};
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      ctx.mode = CHAT.mode || "single";
+      ctx.runId = CHAT.runId || null;
+      ctx.charName = CHAT.name || null;
+      if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined"){
+        var t = RP_TRAVERSE.get(CHAT.travId);
+        if(t){
+          ctx.travId = t.id; ctx.travMode = t.mode; ctx.worldName = t.worldName || "";
+          ctx.plotrunId = t.plotrunId || null;
+          if(t.charName) ctx.charName = t.charName;
+          if(t.worldKind === "book" && t.worldId) ctx.runId = t.worldId;
+        }
+      }
+      if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
+        ctx.chatId = chatKey(ctx.runId, CHAT.name);
+      if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
+        var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
+        var stages = [];
+        try{ stages = RP_PLOTRUN.listStages(ctx.runId); }catch(e){}
+        if(!st){
+          for(var i = 0; i < stages.length; i++)
+            if(stages[i].resumable){ st = RP_PLOTRUN.load(stages[i].plotrunId); break; }
+        }
+        if(st){
+          ctx.plotrunId = st.id;
+          var idx = -1;
+          for(var j = 0; j < stages.length; j++) if(stages[j].id === st.stageId) idx = j;
+          if(idx >= 0){
+            ctx.stageTitle = stages[idx].title; ctx.stageDone = stages[idx].done; ctx.stageTotal = stages[idx].total;
+            var mx = 0;
+            try{
+              var wc = getWorldcard(ctx.runId);
+              var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+              (dd.nodes || []).forEach(function(n){
+                if(n.stageId !== st.stageId) return;
+                (n.sourceRefs || []).forEach(function(rf){
+                  var m = String(rf).match(/ch(\d+)/); if(m) mx = Math.max(mx, +m[1]);
+                });
+              });
+            }catch(e){}
+            ctx.spoiler = {stageIdx: idx, chunkMax: mx || null};
+          }
+        }
+      }
+    }
+  }catch(e){}
+  ctx.snapshot = asstSnapshot(ctx);
+  return ctx;
+}
+function asstInjectNote(text){
+  var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
+  if(!k) throw new Error("当前不在聊天里");
+  var h = getHist(k) || [];
+  h.push({role: "assistant", content: "【导演】" + text, ts: Date.now()});
+  saveHist(k, h);
+  if(typeof renderChat === "function") renderChat();
+}
+function asstNavigate(a){
+  try{
+    if(a.page === "chat" && a.runId && a.name) chatWith(a.runId, a.name);
+    else if(a.page === "detail" && a.runId && a.name) charDetail(a.runId, a.name);
+    else if(a.page === "writer") showWriter();
+    else if(a.page === "traverse") showTraverse();
+    else if(a.page === "lore" && a.runId) loreEditor(a.runId);
+    else if(a.page === "distill") setNav("distill");
+    else if(a.page === "create") setNav("create");
+    else if(a.page === "settings") setNav("settings");
+    closeAssistant();
+  }catch(e){}
+}
+function asstToolLine(name, summary){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var d = document.createElement("div");
+  d.className = "asst_tool";
+  d.textContent = "🔧 " + name + (summary && summary !== name ? " · " + summary : "");
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+function asstConfirmCard(p){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var d = document.createElement("div");
+  d.className = "asst_confirm";
+  var t = document.createElement("div");
+  t.className = "asst_confirm_t";
+  t.textContent = "改动单 · " + p.summary;
+  var row = document.createElement("div");
+  row.className = "asst_confirm_row";
+  var ok = document.createElement("button");
+  ok.className = "btn"; ok.textContent = "执行";
+  ok.onclick = function(){ asstExecPending(d); };
+  var no = document.createElement("button");
+  no.className = "btn ghost"; no.textContent = "取消";
+  no.onclick = function(){ ASSISTANT.cancelPending(); d.remove(); asstSay("已取消，没动它。", false); };
+  row.appendChild(ok); row.appendChild(no);
+  d.appendChild(t); d.appendChild(row);
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+function asstRun(r){
+  if(r && r.text) asstSay(r.text, false);
+  if(r && r.pending) asstConfirmCard(r.pending);
+}
+window.asstExecPending = async (cardEl)=>{
+  if(cardEl) cardEl.remove();
+  var think = asstSay("执行中…", false);
+  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  try{
+    var r = await ASSISTANT.execPending(cfg,
+      function(c, ms, t){ return RP_NET.complete(c, ms, t); },
+      asstCtx(), {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine});
+    if(think) think.remove();
+    asstRun(r);
+  }catch(e){
+    if(think) think.remove();
+    asstSay("执行出错了：" + e.message, false);
+  }
+};
 window.sendAssistant = async ()=>{
   var inp = document.getElementById("asst_in"); if(!inp) return;
   var text = inp.value.trim(); if(!text) return;
   inp.value = "";
   asstSay(text, true);
-  asstSay("想一想…", false);
+  var think = asstSay("想一想…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var ctx = asstCtx();
+  try{
+    if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
+      await RP_LAZY.ensureRunFs(ctx.runId);
+  }catch(e){}
   try{
     var r = await ASSISTANT.chat(text, cfg,
-      function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-    // 移除 "想一想"
-    var box = document.getElementById("asst_msgs");
-    if(box && box.lastChild) box.removeChild(box.lastChild);
-    asstSay(r.text, false);
+      function(c, ms, t){ return RP_NET.complete(c, ms, t); },
+      ctx, {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine});
+    if(think) think.remove();
+    asstRun(r);
   }catch(e){
-    var box2 = document.getElementById("asst_msgs");
-    if(box2 && box2.lastChild) box2.removeChild(box2.lastChild);
+    if(think) think.remove();
     asstSay("出错了：" + e.message, false);
   }
 };
