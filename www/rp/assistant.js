@@ -258,6 +258,85 @@ function tWorldState(args, ctx){
   return lines.join("\n");
 }
 
+/* ================= 三期: 自定义幕 (覆盖层) ================= */
+function resolveStage(ctx, args){
+  var r = rid(ctx, args); if(!r) return {err: "先告诉我是哪本书。"};
+  var wc = wcOf(r); if(!wc) return {err: "这本书没有世界卡数据。"};
+  var dd = (wc.directorDefinitions || [])[0]; if(!dd) return {err: "世界卡里没有导演定义。"};
+  var stages = dd.stages || [];
+  if(args.stage == null) return {err: "没指明哪一幕。"};
+  var want = String(args.stage), idx = -1;
+  for(var i = 0; i < stages.length; i++){
+    if(String(i + 1) === want || stages[i].id === want || (stages[i].title || "").indexOf(want) >= 0){ idx = i; break; }
+  }
+  if(idx < 0) return {err: "找不到这一幕。本书共 " + stages.length + " 幕：" +
+    stages.map(function(s, i){ return (i + 1) + "." + s.title; }).join(" ")};
+  return {runId: r, dd: dd, stages: stages, idx: idx, stage: stages[idx]};
+}
+function tListCustom(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  if(typeof RP_WCOVERRIDE === "undefined") return "覆盖层模块不可用。";
+  var ov = RP_WCOVERRIDE.load(r);
+  var lines = ["《" + novelOf(r) + "》自定义覆盖：自建幕 " + ov.addedStages.length +
+    "、自建节点 " + ov.addedNodes.length + "、改过的幕 " + Object.keys(ov.editedStages).length +
+    "、改过的节点 " + Object.keys(ov.editedNodes).length + "、隐藏的幕 " + ov.hiddenStages.length + "。"];
+  ov.addedStages.forEach(function(s){
+    lines.push("自建幕：「" + s.title + "」" + (s.description ? " — " + S(s.description, 80) : ""));
+  });
+  return lines.join("\n");
+}
+function wAddStage(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  if(typeof RP_WCOVERRIDE === "undefined") return "覆盖层模块不可用。";
+  var afterId = null;
+  if(args.afterStage != null && String(args.afterStage) !== "end" && String(args.afterStage) !== "末尾"){
+    var rs = resolveStage(ctx, {runId: r, stage: args.afterStage});
+    if(rs.err) return rs.err;
+    afterId = rs.stage.id;
+  }
+  var res = RP_WCOVERRIDE.addStage(r, {title: args.title, description: args.description || "",
+    afterId: afterId, nodes: args.nodes || []});
+  return "新幕「" + res.stage.title + "」已建好" + (afterId ? "，插在指定幕后面" : "，排在全书末尾") +
+    "，含 " + res.nodeIds.length + " 个节点。剧情线选幕里就能看到它，点进去就能演（这一幕没有预生成开场，进幕时由 AI 现场写）。";
+}
+function wEditStage(args, ctx){
+  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  if(!args.title && !args.description) return "没说要改什么（标题还是梗概）。";
+  RP_WCOVERRIDE.editStage(rs.runId, rs.stage.id, {title: args.title, description: args.description});
+  return "第" + (rs.idx + 1) + "幕「" + rs.stage.title + "」已按你的要求改好（本地覆盖，原著数据没动）。";
+}
+function wAddNode(args, ctx){
+  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  var nd = RP_WCOVERRIDE.addNode(rs.runId, rs.stage.id,
+    {title: args.title, intent: args.intent || "", actors: args.actors || []});
+  return "节点「" + nd.title + "」已加进第" + (rs.idx + 1) + "幕「" + rs.stage.title + "」末尾。";
+}
+function wEditNode(args, ctx){
+  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  var nodes = (rs.dd.nodes || []).filter(function(n){ return n.stageId === rs.stage.id; });
+  var want = String(args.node || ""), hit = null;
+  nodes.forEach(function(n){ if(n.id === want || (n.title || "").indexOf(want) >= 0) hit = hit || n; });
+  if(!hit) return "这一幕里找不到节点「" + want + "」。本幕节点：" +
+    nodes.map(function(n){ return n.title; }).join("、");
+  if(!args.title && !args.intent) return "没说要改什么（标题还是意图）。";
+  RP_WCOVERRIDE.editNode(rs.runId, hit.id, {title: args.title, intent: args.intent});
+  return "节点「" + hit.title + "」已改好（本地覆盖）。";
+}
+function wDeleteStage(args, ctx){
+  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id))
+    return "这一幕是原著幕，不能删；可以让我把它隐藏（hide_stage）。";
+  RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
+  return "自建幕「" + rs.stage.title + "」及其节点已删除。";
+}
+function wHideStage(args, ctx){
+  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  RP_WCOVERRIDE.setHidden(rs.runId, rs.stage.id, !!args.hide);
+  return args.hide
+    ? "第" + (rs.idx + 1) + "幕「" + rs.stage.title + "」已隐藏，选幕列表里不再出现（数据还在，随时能恢复）。"
+    : "「" + rs.stage.title + "」已恢复显示。";
+}
+
 /* ================= 写工具 (经改动单确认后才执行) ================= */
 function wDirectorStyle(args, ctx){
   var styles = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES) || {};
@@ -363,6 +442,19 @@ var TOOLS = {
       ctx.hooks.navigate(args);
       return "已带用户前往：" + args.page + (args.name ? " · " + args.name : "");
     }},
+  list_custom_stages: {ro: 1, desc: "查本书的自定义幕覆盖情况", args: "{runId?}", run: tListCustom},
+  add_stage: {desc: "新建一幕(可带节点草稿), 插到指定幕后或末尾", args: "{title, description, afterStage?: 幕序号/id/标题, nodes?: [{title, intent, actors}]}", run: wAddStage,
+    summary: function(a){ return "新建一幕「" + a.title + "」" + (a.afterStage ? "（插在「" + a.afterStage + "」后）" : "（排末尾）") + ((a.nodes && a.nodes.length) ? "，含 " + a.nodes.length + " 个节点草稿" : ""); }},
+  edit_stage: {desc: "改某一幕的标题或梗概(本地覆盖)", args: "{stage, title?, description?}", run: wEditStage,
+    summary: function(a){ return "修改「" + a.stage + "」幕" + (a.title ? "标题为「" + a.title + "」" : "") + (a.description ? " 梗概" : ""); }},
+  add_node: {desc: "给某一幕末尾加一个节点", args: "{stage, title, intent, actors?}", run: wAddNode,
+    summary: function(a){ return "给「" + a.stage + "」幕加节点「" + a.title + "」"; }},
+  edit_node: {desc: "改某一幕里一个节点的标题或意图(本地覆盖)", args: "{stage, node: 节点id或标题片段, title?, intent?}", run: wEditNode,
+    summary: function(a){ return "修改「" + a.stage + "」幕的节点「" + a.node + "」"; }},
+  delete_stage: {desc: "删除一幕自建幕(原著幕不能删, 只能隐藏)", args: "{stage}", run: wDeleteStage,
+    summary: function(a){ return "删除自建幕「" + a.stage + "」及其节点"; }},
+  hide_stage: {desc: "隐藏或恢复一幕(隐藏后选幕列表不显示)", args: "{stage, hide: true|false}", run: wHideStage,
+    summary: function(a){ return (a.hide ? "隐藏" : "恢复显示") + "「" + a.stage + "」幕"; }},
   director_set_style: {desc: "切换导演风格", args: "{style: slowburn|plotdriver|wildcard|mystery|warm 之一}", run: wDirectorStyle,
     summary: function(a){
       var st = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[a.style]) || {};

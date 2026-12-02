@@ -482,5 +482,8 @@ window.retryWorldcard = ()=>{
 };
 function getWorldcard(runId){
   if(!runId) return null;
-  return _wcCache[runId] || window["__WORLDCARD_" + runId] || null;
+  var wc = _wcCache[runId] || window["__WORLDCARD_" + runId] || null;
+  /* 自定义幕覆盖层 (2026-12-02): 有覆盖才合并, 原始世界卡永不被改 */
+  if(wc && typeof RP_WCOVERRIDE !== "undefined") wc = RP_WCOVERRIDE.merged(runId, wc);
+  return wc;
 }
