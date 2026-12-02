@@ -78,6 +78,7 @@ function normalize(e, index){
     _legacyPriority: (isLegacyShape && typeof e.priority === "number") ? e.priority : null,
     constant: !!e.constant,
     inclusionGroup: grp,
+    knowers: arrOf(e.knowers).map(trimStr).filter(Boolean),
     groupWeight: (e.groupWeight === undefined || e.groupWeight === "" || e.groupWeight === null)
                  ? 100 : Math.max(1, num(e.groupWeight, 100)),
     prioritizeInclusion: !!e.prioritizeInclusion,

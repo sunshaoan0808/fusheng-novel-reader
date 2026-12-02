@@ -44,7 +44,7 @@ renderLoreList(runId);
 /* 世界书条目归一化展示 (Janitor schema; 老条目缺字段给默认值) */
 function normLore(e, i){
 if(typeof RP_LOREBOOK !== "undefined") return RP_LOREBOOK.normalize(e, i);
-return {name: e.title||"", key: e.keys||e.trigger_keywords||[], content: e.content||"",
+return {name: e.title||"", key: e.keys||e.trigger_keywords||[], content: e.content||"", knowers: Array.isArray(e.knowers) ? e.knowers : [],
 comment: "", keysecondary: [], selectiveLogic: 0, case_sensitive: false, matchWholeWords: true,
 minMessages: 0, constant: !!e.constant, enabled: e.enabled!==false, probability: 100, priority: i+1,
 inclusionGroup: [], groupWeight: 100, prioritizeInclusion: false, placement: "default",
@@ -74,7 +74,7 @@ const n = normLore(e,i);
 const grp = (n.inclusionGroup||[]).join("、");
 return `<div class="card"><div class="row"><div style="flex:1">
 <div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>
-<div class="meta">触发词：${esc((n.key||[]).join("、")||"无")} · P${n.priority} · 概率 ${n.probability}%${n.minMessages?` · ${n.minMessages}条后激活`:""}${n.placement!=="default"?` · 锚定:${esc(n.placement)}`:""} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div>
+<div class="meta">${(n.knowers&&n.knowers.length)?`🔒 知情：${esc(n.knowers.join("、"))} · `:""}触发词：${esc((n.key||[]).join("、")||"无")} · P${n.priority} · 概率 ${n.probability}%${n.minMessages?` · ${n.minMessages}条后激活`:""}${n.placement!=="default"?` · 锚定:${esc(n.placement)}`:""} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div>
 </div></div>
 <div class="btnrow" style="margin-top:8px">
 <button class="btn ghost" onclick="loreMove('${jq(runId)}',${jq(i)},-1)"${i===0?" disabled":""}>↑</button>
@@ -178,6 +178,7 @@ view.innerHTML = `<button class="back" onclick="renderLoreList('${jq(runId)}')">
 <div class="field"><label>次级关键词（逗号/顿号分隔；用于纳入或排除）${RP_AIFILL.btn("l_keys2","世界书次级关键词","逗号分隔；补充的精细控制关键词，5~10个",_loreCtx)}</label><input id="l_keys2" value="${esc((n.keysecondary||[]).join("、"))}"></div>
 <div class="field"><label>次级关键词逻辑</label><select id="l_logic">${logicOpts}</select></div>
 <div class="field"><label>互斥组（逗号分隔；同组每次只激活一条）</label><input id="l_group" value="${esc(grpStr)}" placeholder="如：combat、social"></div>
+<div class="field"><label>知情人（逗号/顿号分隔；留空=人人可知。填了则这条只会注入给这些角色的聊天——秘密不漏给不知情的人）</label><input id="l_knowers" value="${esc((n.knowers||[]).join("、"))}" placeholder="如：苏清禾、老杨头"></div>
 <div class="field"><label>组内权重（同组随机挑选时的权重）</label><input id="l_gweight" type="number" min="1" step="1" value="${n.groupWeight||100}"></div>
 <div class="field"><label><input type="checkbox" id="l_prioin" style="width:auto" ${n.prioritizeInclusion?"checked":""}> 组内按插入顺序而非权重挑选</label></div>
 <div class="field"><label>插入位置（锚定到对应 prompt 段）</label><select id="l_place">${placeOpts}</select>
@@ -205,6 +206,7 @@ comment: $("#l_comment").value.trim(), enabled: $("#l_en").checked, constant: $(
 probability: prob, minMessages: minmsg, case_sensitive: $("#l_case").checked,
 matchWholeWords: $("#l_whole").checked, keysecondary: keys2,
 selectiveLogic: parseInt($("#l_logic").value)||0, inclusionGroup: grp, groupWeight: gw,
+knowers: splitKeys($("#l_knowers").value),
 prioritizeInclusion: $("#l_prioin").checked, placement: $("#l_place").value,
 placementPosition: $("#l_placepos").value, depth: depth,
 priority: (i==null ? a.length+1 : i+1)};

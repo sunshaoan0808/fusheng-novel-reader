@@ -297,6 +297,18 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
   }
   return {text: lines.join("\n"), hits: hits};
 }
+/* 人际知识隔离（2026-12-02 缺口 #6 补件）：条目带 knowers（知情人名单）时，
+ * 只注入给名单内角色的聊天——秘密不再因为触发词命中就漏给不知情的角色。
+ * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
+function loreForKnower(worldbook, knowerName){
+  if(!Array.isArray(worldbook) || !worldbook.length) return worldbook;
+  var nm = String(knowerName || "").trim();
+  return worldbook.filter(function(e){
+    var ks = (e && Array.isArray(e.knowers)) ? e.knowers : [];
+    if(!ks.length) return true;
+    return nm && ks.indexOf(nm) >= 0;
+  });
+}
 function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
@@ -437,7 +449,7 @@ function buildMessages(card, ctx, budget){
   // lore 用独立预算; 传消息数组以支持条目级 depth 扫描窗口; 触发可视化只显示实际注入的条目
   var loreBudget = Math.min(900, Math.floor(avail * preset.loreRatio));
   var histForLore = ctx.history || [];
-  var loreRes = buildLore(ctx.worldbook, histForLore, loreBudget, histForLore.length);
+  var loreRes = buildLore(loreForKnower(ctx.worldbook, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
@@ -633,7 +645,7 @@ function buildMessages(card, ctx, budget){
 return {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS,
   estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
-  buildLore: buildLore, LABELS: LABELS, buildExamples: buildExamples,
+  buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
