@@ -173,6 +173,38 @@ var patch = null;
 try { patch = JSON.parse(last[1]);} catch(e){ patch = null;}
 return {clean: clean, patch: patch};
 }
+/* 穿越 ws favor 收编（一二期遗留，2026-12-02）：<ws> 里的 favor 此前是
+ * 绝对值直写、绕过裁定层。现与单聊同规：模型给的是提议绝对值，转增量后
+ * 过 RP_ADJUDICATE 文本通道（±5 封顶/阶段门/待释放账），裁定值才落账。
+ * 待释放账按穿越会话独立存（rp_adjudicate_trav_v1）。 */
+var TRAV_LEDGER_PRE = "rp_adjudicate_trav_v1";
+function travLedgerLoad(travId){
+  var all = {};
+  try { all = JSON.parse(localStorage.getItem(TRAV_LEDGER_PRE) || "{}") || {}; } catch(e){}
+  var led = RP_ADJUDICATE.createLedger();
+  led.restore(all[travId] || {});
+  return { all: all, led: led };
+}
+function adjudicateFavor(travId, st, patch){
+  if(!patch || !patch.favor || typeof patch.favor !== "object") return patch;
+  if(typeof RP_ADJUDICATE === "undefined" || !RP_ADJUDICATE.createLedger) return patch;
+  var cur = (st && st.favor) || {};
+  var pack = travLedgerLoad(travId);
+  var out = {};
+  Object.keys(patch.favor).forEach(function(k){
+    var v = parseInt(patch.favor[k], 10);
+    if(isNaN(v)) return;
+    var c = (typeof cur[k] === "number" && isFinite(cur[k])) ? cur[k] : 0;
+    var res = pack.led.propose({ name: k, current: c, delta: v - c, source: "text", milestone: false });
+    out[k] = res.value;
+  });
+  pack.all[travId] = pack.led.snapshot();
+  try { localStorage.setItem(TRAV_LEDGER_PRE, JSON.stringify(pack.all)); } catch(e){}
+  var p2 = {};
+  for(var k2 in patch) p2[k2] = patch[k2];
+  p2.favor = out;
+  return p2;
+}
 function mergeState(st, patch){
 if(!patch) return st;
 ["date", "loc", "progress"].forEach(function(k){
@@ -366,7 +398,7 @@ var s = "「穿越规则」\n" +
 "3. 世界按原著/卡片设定的逻辑对玩家的身份做出真实反应；NPC 不知道自己是 NPC。\n" +
 "4. 世界状态变化时，在回复末尾另起一行输出 <ws>JSON</ws>，" +
 "形如 <ws>{\"date\":\"康熙年间某月某日\",\"loc\":\"潇湘馆\",\"favor\":{\"贾宝玉\":5},\"addItems\":[\"通灵宝玉\"],\"progress\":\"刚进贾府\"}</ws>；" +
-"无变化则不输出，不要写进正文。\n";
+"无变化则不输出，不要写进正文。favor 写你提议的好感绝对值（0-100），系统会按裁定规则落账：单轮变动有限、关系阶段不会因单轮文本跳变，不要用 favor 宣称关系突变。\n";
 if(trav.oocRemind){
 s += "5. 若玩家的言行明显不符合其身份/时代（如古人谈论手机），在回复末尾另起一行输出「OOC提醒」+一句话轻轻点醒，不要说教；若无则不输出。\n";
 }
@@ -556,7 +588,7 @@ newSession: newSession, get: get, save: save, del: del, recent: recent, recentId
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,
 defaultState: defaultState, getState: getState, saveState: saveState,
-parseWsBlock: parseWsBlock, mergeState: mergeState, stateLine: stateLine,
+parseWsBlock: parseWsBlock, mergeState: mergeState, adjudicateFavor: adjudicateFavor, stateLine: stateLine,
 anchorsFor: anchorsFor,
 identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInstructions,
 buildMessages: buildMessages, identityOneLiner: identityOneLiner,

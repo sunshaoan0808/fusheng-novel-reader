@@ -1803,6 +1803,8 @@ async function sendTraverse(travId, text, opts){
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
   if(parsed.patch){
     var st = RP_TRAVERSE.getState(travId);
+    /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
+    if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
     RP_TRAVERSE.saveState(travId, RP_TRAVERSE.mergeState(st, parsed.patch));
   }
   reply = parsed.clean || reply;
