@@ -409,7 +409,45 @@ async function visionComplete(cfg, imageDataUrl, prompt, modelOverride, extra){
   }
 }
 
+/* completeTools (2026-12-02, 小助手二档⑥): 原生 function calling 优先 ——
+ * 把 tools schema 注入 OpenAI 兼容请求体, 解析 message.tool_calls 返回 {text, calls, native}。
+ * 适配器不支持 / HTTP 错误 / 无 tool_calls 时回退 complete() 纯文本 (calls 为空, 由调用方走文本协议)。 */
+async function completeTools(cfg, messages, temperature, tools){
+  try{
+    var c = {base: cfg.base, key: cfg.key, model: cfg.model};
+    var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false});
+    if(!q.body || !Array.isArray(q.body.messages) || !tools || !tools.length) throw new Error("adapter-no-tools");
+    q.body.tools = tools;
+    q.body.tool_choice = "auto";
+    var ts = __mkTimeout(cfg, {});
+    var r;
+    try{
+      r = await fetch(q.url, {method: "POST", headers: q.headers, body: JSON.stringify(q.body), signal: ts.signal});
+    }catch(e){ ts.clear(); if(ts.timedOut()) throw __timeoutErr(ts); throw e; }
+    ts.clear();
+    if(!r.ok) throw httpErr(r.status);
+    var d = await r.json();
+    var m = d.choices && d.choices[0] && d.choices[0].message;
+    var calls = [];
+    if(m && Array.isArray(m.tool_calls)) m.tool_calls.forEach(function(tc){
+      if(!tc || !tc.function || !tc.function.name) return;
+      var a = {};
+      try{ a = JSON.parse(tc.function.arguments || "{}"); }catch(e){}
+      calls.push({name: tc.function.name, args: a || {}});
+    });
+    var text = ((m && m.content) || "").trim();
+    __aiEmit({ts: Date.now(), ms: 0, model: cfg.model, stream: false, tag: "tools",
+      messages: __aiSnap(messages), reply: text || ("[tool_calls] " + calls.map(function(x){ return x.name; }).join(",")),
+      params: __aiParams(temperature), thinking: "", finish: ""});
+    return {text: cfg.cleanLeak === false ? text : __cleanLeak(text), calls: calls, native: calls.length > 0};
+  }catch(e){
+    var t = await complete(cfg, messages, temperature);
+    return {text: t, calls: [], native: false};
+  }
+}
+
 return {listModels: listModels, generateImage: generateImage, tts: tts, complete: complete, stream: stream,
+        completeTools: completeTools,
         visionComplete: visionComplete,
         cleanLeak: __cleanLeak,
         adapterFor: adapterFor};

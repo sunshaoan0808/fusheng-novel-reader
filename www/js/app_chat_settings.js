@@ -17,8 +17,11 @@ window.openAssistant = ()=>{
   w.setAttribute("aria-modal","true");
   w.setAttribute("aria-label","浮生小助手");
   w.innerHTML = `<div class="asst_head"><span>浮生小助手</span>
+    <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
+      aria-label="查看助手上下文">👁 上下文</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
-      aria-label="关闭小助手">✕</button></div>
+      aria-label="关闭小助手">✕</button></span></div>
+    <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
     <div class="asst_chips" id="asst_chips"></div>
     <div class="asst_input">
@@ -28,6 +31,10 @@ window.openAssistant = ()=>{
     </div>`;
   document.body.appendChild(w);
   renderAsstChips();
+  try{
+    var _pl = ASSISTANT.getPlan();
+    if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
+  }catch(e){}
   asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
   setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
 };
@@ -205,6 +212,7 @@ function asstRun(r){
   if(r && r.pending) asstConfirmCard(r.pending);
   if(r && r.ask) asstAskCard(r.ask);
   if(r && r.undoLabel) asstUndoRow(r.undoLabel);
+  if(r && r.plan) asstPlanRender(r.plan);
 }
 function asstAskCard(ask){
   var box = document.getElementById("asst_msgs"); if(!box) return;
@@ -248,6 +256,67 @@ function asstUndoRow(label){
   d.appendChild(t); d.appendChild(b);
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
+function asstPlanRender(plan){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var d = document.getElementById("asst_plan_card");
+  if(!plan){ if(d) d.remove(); return; }
+  if(!d){
+    d = document.createElement("div");
+    d.id = "asst_plan_card";
+    d.className = "asst_plan";
+  }
+  box.appendChild(d);
+  d.innerHTML = "";
+  var done = plan.steps.filter(function(x){ return x.status === "done"; }).length;
+  var t = document.createElement("div");
+  t.className = "asst_plan_t";
+  t.textContent = "📋 计划 " + done + "/" + plan.steps.length;
+  d.appendChild(t);
+  plan.steps.forEach(function(x){
+    var r = document.createElement("div");
+    r.className = "asst_plan_row st_" + x.status;
+    r.textContent = (x.status === "done" ? "✓ " : x.status === "doing" ? "▶ " : x.status === "skip" ? "↷ " : "· ") + x.text;
+    d.appendChild(r);
+  });
+  var row = document.createElement("div");
+  row.className = "asst_confirm_row";
+  if(done < plan.steps.length){
+    var go = document.createElement("button");
+    go.className = "btn ghost"; go.textContent = "继续执行";
+    go.onclick = function(){
+      var inp = document.getElementById("asst_in");
+      if(inp){ inp.value = "继续"; window.sendAssistant(); }
+    };
+    row.appendChild(go);
+  }
+  var clr = document.createElement("button");
+  clr.className = "btn ghost"; clr.textContent = "清除计划";
+  clr.onclick = function(){ ASSISTANT.clearPlan(); d.remove(); };
+  row.appendChild(clr);
+  d.appendChild(row);
+  box.scrollTop = box.scrollHeight;
+}
+window.asstToggleCtx = ()=>{
+  var p = document.getElementById("asst_ctx"); if(!p) return;
+  if(p.style.display !== "none"){ p.style.display = "none"; return; }
+  p.innerHTML = "";
+  try{
+    ASSISTANT.getContextView(asstCtx()).forEach(function(line){
+      var d = document.createElement("div");
+      d.textContent = line;
+      p.appendChild(d);
+    });
+  }catch(e){
+    p.textContent = "上下文读取失败。";
+  }
+  p.style.display = "block";
+};
+function asstHooks(){
+  return {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine,
+    onPlan: asstPlanRender,
+    callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools)
+      ? function(c, ms, t, tools){ return RP_NET.completeTools(c, ms, t, tools); } : null};
+}
 window.asstExecPending = async (cardEl)=>{
   if(cardEl) cardEl.remove();
   var think = asstSay("执行中…", false);
@@ -255,7 +324,7 @@ window.asstExecPending = async (cardEl)=>{
   try{
     var r = await ASSISTANT.execPending(cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); },
-      asstCtx(), {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine});
+      asstCtx(), asstHooks());
     if(think) think.remove();
     asstRun(r);
   }catch(e){
@@ -278,7 +347,7 @@ window.sendAssistant = async ()=>{
   try{
     var r = await ASSISTANT.chat(text, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); },
-      ctx, {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine});
+      ctx, asstHooks());
     if(think) think.remove();
     asstRun(r);
   }catch(e){

@@ -687,10 +687,18 @@ function restoreSnap(snap){
       }
     }
     RP_WRITER.saveCustomChars(list);
+  }else if(snap.kind === "asstmem"){
+    memSave(snap.prev);
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
 }
+SNAPS.remember = function(){ return {kind: "asstmem", prev: memLoad()}; };
+SNAPS.forget_memory = SNAPS.remember;
+VERIFIES.remember = function(a){
+  return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
+};
+VERIFIES.forget_memory = function(){ return "记忆现有 " + memLoad().length + " 条"; };
 function undoLast(){
   var list = undoLoad();
   var e = list.pop();
@@ -719,6 +727,71 @@ var READ_REQ = {
   group_mute: ["list_books", "get_chat_transcript", "get_plot_progress"],
 };
 
+/* ================= 可见计划 (二档⑤) ================= */
+var PLAN_KEY = "nd_asst_plan_v1";
+function getPlan(){
+  try{
+    var pl = JSON.parse(localStorage.getItem(PLAN_KEY) || "null");
+    return (pl && Array.isArray(pl.steps) && pl.steps.length) ? pl : null;
+  }catch(e){ return null; }
+}
+function planSave(pl){
+  try{
+    if(pl) localStorage.setItem(PLAN_KEY, JSON.stringify(pl));
+    else localStorage.removeItem(PLAN_KEY);
+  }catch(e){}
+}
+function clearPlan(){ planSave(null); }
+function planUnfinished(pl){
+  return pl ? pl.steps.filter(function(x){ return x.status !== "done" && x.status !== "skip"; }).length : 0;
+}
+function handlePlanCall(call, hooks){
+  var a = call.args || {};
+  if(call.name === "make_plan"){
+    var steps = (a.steps || []).slice(0, 12).map(function(t){ return {text: String(t), status: "todo"}; });
+    if(!steps.length){ pushResult(call.name, "计划是空的：给出 steps 数组（每步一句话）。"); return; }
+    planSave({steps: steps, ts: Date.now()});
+    if(hooks && hooks.onPlan) hooks.onPlan(getPlan());
+    pushResult(call.name, "计划已记录，共 " + steps.length + " 步。边做边用 plan_update 更新进度（index 从 1 数）。");
+    return;
+  }
+  var pl = getPlan();
+  if(!pl){ pushResult(call.name, "当前没有计划，先用 make_plan 列一个。"); return; }
+  var i = (+a.index || 0) - 1;
+  if(i < 0 || i >= pl.steps.length){ pushResult(call.name, "index 超出计划步数（共 " + pl.steps.length + " 步）。"); return; }
+  pl.steps[i].status = ["done", "doing", "skip", "todo"].indexOf(a.status) >= 0 ? a.status : "done";
+  planSave(pl);
+  if(hooks && hooks.onPlan) hooks.onPlan(getPlan());
+  pushResult(call.name, "计划已更新：第 " + (i + 1) + " 步 → " + pl.steps[i].status +
+    "（完成 " + pl.steps.filter(function(x){ return x.status === "done"; }).length + "/" + pl.steps.length + "）。");
+}
+
+/* ================= 助手长期记忆 (二档⑦: 用户批准才存) ================= */
+var MEM_KEY = "nd_asst_memory_v1";
+function memLoad(){
+  try{ var m = JSON.parse(localStorage.getItem(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
+  catch(e){ return []; }
+}
+function memSave(m){
+  try{ localStorage.setItem(MEM_KEY, JSON.stringify((m || []).slice(-50))); }catch(e){}
+}
+function wRemember(a){
+  var t = String(a.text || "").trim();
+  if(!t) return "要记什么，给我一句话。";
+  var m = memLoad();
+  if(m.indexOf(t) >= 0) return "这条我已经记着了。";
+  m.push(t); memSave(m);
+  return "记住了：「" + t + "」。以后每次对话我都会带着它，想让我忘掉就说「忘掉：…」。";
+}
+function wForgetMemory(a){
+  var t = String(a.text || "").trim();
+  var m = memLoad();
+  var n = m.filter(function(x){ return x.indexOf(t) < 0; });
+  if(n.length === m.length) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
+  memSave(n);
+  return "已忘掉 " + (m.length - n.length) + " 条匹配的记忆，现剩 " + n.length + " 条。";
+}
+
 /* ================= 工具注册表 ================= */
 var TOOLS = {
   list_books: {ro: 1, desc: "列出书架所有书与 runId", args: "{}", run: tListBooks},
@@ -740,6 +813,12 @@ var TOOLS = {
   get_chat_transcript: {ro: 1, desc: "读当前聊天的最近消息(分析现场/总结剧情用)", args: "{limit?}", run: tTranscript},
   search_chat: {ro: 1, desc: "在当前聊天记录里搜关键词出现的位置", args: "{keyword}", run: tSearchChat},
   ask_user: {ask: 1, desc: "向用户提一个带选项的澄清问题(仅当请求有实质歧义、选错代价大时用)", args: "{question, options: [选项...最多4个], recommend?: 推荐的选项原文}", run: null},
+  make_plan: {plan: 1, desc: "为多步任务列一份可见计划(超过两步先列计划)", args: "{steps: [每步一句话...]}", run: null},
+  plan_update: {plan: 1, desc: "更新计划某一步的状态", args: "{index: 从1数, status: done|doing|skip|todo}", run: null},
+  remember: {desc: "把一件事记进助手的长期记忆(用户明确让你记住时才用)", args: "{text}", run: wRemember,
+    summary: function(a){ return "记住：「" + S(a.text, 40) + "」"; }},
+  forget_memory: {desc: "忘掉长期记忆里匹配的条目", args: "{text: 关键词}", run: wForgetMemory,
+    summary: function(a){ return "忘掉记忆里含「" + S(a.text, 30) + "」的条目"; }},
   list_custom_stages: {ro: 1, desc: "查本书的自定义幕覆盖情况", args: "{runId?}", run: tListCustom},
   add_stage: {desc: "新建一幕(可带节点草稿), 插到指定幕后或末尾", args: "{title, description, afterStage?: 幕序号/id/标题, nodes?: [{title, intent, actors}]}", run: wAddStage,
     summary: function(a){ return "新建一幕「" + a.title + "」" + (a.afterStage ? "（插在「" + a.afterStage + "」后）" : "（排末尾）") + ((a.nodes && a.nodes.length) ? "，含 " + a.nodes.length + " 个节点草稿" : ""); }},
@@ -778,8 +857,19 @@ var TOOLS = {
 function toolCatalog(){
   return Object.keys(TOOLS).map(function(n){
     var t = TOOLS[n];
-    return "- " + n + " " + t.args + "：" + t.desc + (t.ro ? "（只读）" : "（写操作，要用户确认）");
+    var tag = t.ro ? "（只读）" : t.plan ? "（计划）" : t.ask ? "（提问）" : "（写操作，要用户确认）";
+    return "- " + n + " " + t.args + "：" + t.desc + tag;
   }).join("\n");
+}
+
+function toolSchemas(){
+  return Object.keys(TOOLS).filter(function(n){ return TOOLS[n].run || TOOLS[n].ask || TOOLS[n].plan; })
+    .map(function(n){
+      var t = TOOLS[n];
+      return {type: "function", function: {name: n,
+        description: t.desc + " 参数格式: " + t.args,
+        parameters: {type: "object", properties: {}, additionalProperties: true}}};
+    });
 }
 
 /* ================= Agent 引擎 ================= */
@@ -800,6 +890,7 @@ function buildSystem(ctx){
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
     "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
+    "任务超过两步时，先用 make_plan 列计划让用户看见，边做边 plan_update 打勾；一步的小事别列。",
     "",
     "【可用工具】",
     toolCatalog(),
@@ -810,6 +901,14 @@ function buildSystem(ctx){
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
   if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
+  var mm = memLoad();
+  if(mm.length) lines.push("【长期记忆（用户让你记住的）】\n" + mm.map(function(x){ return "- " + x; }).join("\n"));
+  var pl = getPlan();
+  if(pl && planUnfinished(pl)){
+    lines.push("【当前计划（进行中）】\n" + pl.steps.map(function(x, i){
+      return (i + 1) + ". [" + x.status + "] " + x.text;
+    }).join("\n") + "\n接着计划做，做完一步 plan_update 打勾。");
+  }
   return lines.join("\n");
 }
 
@@ -822,52 +921,82 @@ function parseTool(text){
   }catch(e){}
   return {bad: 1};
 }
+function parseTools(text){
+  var out = [], re = /<tool>([\s\S]*?)<\/tool>/g, m;
+  while((m = re.exec(String(text || "")))){
+    try{
+      var o = JSON.parse(m[1]);
+      if(o && (o.name || o.tool)) out.push({name: o.name || o.tool, args: o.args || {}});
+      else out.push({bad: 1});
+    }catch(e){ out.push({bad: 1}); }
+  }
+  return out;
+}
 function pushResult(name, out){
   convo.push({role: "user", content: "[工具结果·" + name + "]\n" + S(String(out == null ? "" : out), 2400)});
   if(convo.length > 34) convo = convo.slice(convo.length - 30);
 }
 
 async function runLoop(cfg, callChat, ctx, hooks){
-  for(var step = 0; step < MAX_STEPS; step++){
+  var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
+  for(var step = 0; step < cap; step++){
     var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
-    var raw = await callChat(cfg, msgs, 0.6);
-    raw = String(raw == null ? "" : raw);
-    var call = parseTool(raw);
-    if(!call){
-      convo.push({role: "assistant", content: raw});
-      return {text: raw};
+    var raw = "", calls = null;
+    if(hooks && hooks.callChatEx){
+      var resp = await hooks.callChatEx(cfg, msgs, 0.6, toolSchemas());
+      raw = String((resp && resp.text) || "");
+      if(resp && resp.calls && resp.calls.length)
+        calls = resp.calls.map(function(c){ return {name: c.name, args: c.args || {}}; });
     }
-    var pre = raw.slice(0, raw.indexOf("<tool>")).trim();
-    if(pre && hooks && hooks.onSay) hooks.onSay(pre);
-    convo.push({role: "assistant", content: raw});
-    if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
-    var tool = TOOLS[call.name];
-    if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
-    if(tool.ask){
-      var qa = call.args || {};
-      pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
-      return {text: pre, ask: {question: String(qa.question || ""), options: (qa.options || []).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
-    }
-    if(!tool.ro){
-      var req = READ_REQ[call.name];
-      if(req && !req.some(function(r){ return readDone[r]; })){
-        pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
-          " 读一下，再重新提出这个操作。");
-        continue;
+    if(!calls){
+      if(raw === "") raw = String((await callChat(cfg, msgs, 0.6)) || "");
+      calls = parseTools(raw);
+      if(!calls.length){
+        convo.push({role: "assistant", content: raw});
+        return {text: raw};
       }
-      var diffs = [];
-      try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){}
-      pendingAction = {name: call.name, args: call.args || {},
-        summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
-      return {text: pre, pending: pendingAction};
     }
-    readDone[call.name] = 1;
-    if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
-    var out;
-    try{ out = tool.run(call.args || {}, ctx || {}); }
-    catch(e){ out = "工具出错：" + (e && e.message || e); }
-    pushResult(call.name, out);
+    var pre = raw.indexOf("<tool>") >= 0 ? raw.slice(0, raw.indexOf("<tool>")).trim() : raw.trim();
+    if(pre && hooks && hooks.onSay) hooks.onSay(pre);
+    convo.push({role: "assistant", content: raw ||
+      calls.map(function(c){ return "<tool>" + JSON.stringify(c) + "</tool>"; }).join("\n")});
+    var stop = false;
+    for(var ci = 0; ci < calls.length && !stop; ci++){
+      var call = calls[ci];
+      if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
+      var tool = TOOLS[call.name];
+      if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
+      if(tool.ask){
+        var qa = call.args || {};
+        pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
+        return {text: pre, ask: {question: String(qa.question || ""), options: (qa.options || []).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
+      }
+      if(tool.plan){ handlePlanCall(call, hooks); continue; }
+      if(!tool.ro){
+        var req = READ_REQ[call.name];
+        if(req && !req.some(function(r){ return readDone[r]; })){
+          pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
+            " 读一下，再重新提出这个操作。");
+          continue;
+        }
+        var diffs = [];
+        try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){}
+        pendingAction = {name: call.name, args: call.args || {},
+          summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
+        for(var cj = ci + 1; cj < calls.length; cj++)
+          pushResult(calls[cj].name || "tool", "排在这个写操作之后，本轮先停下，等用户确认后再继续。");
+        return {text: pre, pending: pendingAction};
+      }
+      readDone[call.name] = 1;
+      if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
+      var out;
+      try{ out = tool.run(call.args || {}, ctx || {}); }
+      catch(e){ out = "工具出错：" + (e && e.message || e); }
+      pushResult(call.name, out);
+    }
   }
+  var pl = getPlan(), left = planUnfinished(pl);
+  if(left) return {text: "（计划还剩 " + left + " 步没做完，先停一下。说「继续」，我按计划接着办。）", plan: pl};
   return {text: "（这一轮我连着想了太多步，先停一下。你可以说「继续」，我接着办。）"};
 }
 
@@ -917,6 +1046,24 @@ function cancelPending(){
   pendingAction = null;
 }
 
+function getContextView(ctx){
+  ctx = ctx || {};
+  var out = [];
+  out.push("位置：" + (ctx.snapshot || "（未知）"));
+  out.push("防剧透：" + (lockOf(ctx) ? "锁定中（未来幕与未到达伏笔被工具层过滤）"
+    : (spoilerUnlocked ? "已解锁（用户不介意剧透）" : "无进行中剧情线，不过滤")));
+  var pl = getPlan();
+  if(pl){
+    var dn = pl.steps.filter(function(x){ return x.status === "done"; }).length;
+    out.push("计划：" + dn + "/" + pl.steps.length + " 步完成" + (planUnfinished(pl) ? "（进行中）" : "（已收尾）"));
+  }
+  var mm = memLoad();
+  out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
+  out.push("可撤销改动：" + undoDepth() + " 次");
+  var rd = Object.keys(readDone);
+  out.push("本会话已查过：" + (rd.length ? rd.join("、") : "（还没查过）"));
+  return out;
+}
 function chips(){
   return [
     {label: "我这幕还剩几个节点？", text: "我现在这幕还剩几个节点没演？"},
@@ -937,6 +1084,10 @@ return {
   chips: chips,
   undoLast: undoLast,
   undoDepth: undoDepth,
+  getPlan: getPlan,
+  clearPlan: clearPlan,
+  getContextView: getContextView,
+  memLoad: memLoad,
   getHistory: getHistory,
   clearHistory: clearHistory,
   searchKB: searchKB,
