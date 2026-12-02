@@ -424,6 +424,301 @@ function wCompleteNode(args, ctx){
   return "节点「" + (n ? n.title : nodeId) + "」已标记完成，本幕进度 " + p.done + "/" + p.total + "。";
 }
 
+/* ================= 聊天现场工具 (一档②) ================= */
+function histKeyOf(ctx){
+  if(ctx.chatId) return ctx.chatId;
+  if(ctx.travId) return "nd_travchat_" + ctx.travId;
+  return null;
+}
+function readHist(ctx){
+  var k = histKeyOf(ctx);
+  if(!k) return {err: "当前不在聊天里，没有现场记录可读。先打开一个聊天。"};
+  if(typeof getHist !== "function") return {err: "历史接口不可用。"};
+  try{ return {h: getHist(k) || []}; }
+  catch(e){ return {err: "读取聊天记录失败（" + (e && e.message || e) + "）。"}; }
+}
+function whoOf(m, ctx){
+  if(m.role === "user") return "用户";
+  if(m.name) return m.name;
+  if(m.role === "system") return "系统";
+  return ctx.charName || "角色";
+}
+function tTranscript(args, ctx){
+  var r = readHist(ctx); if(r.err) return r.err;
+  var lim = Math.max(1, Math.min(40, +args.limit || 20));
+  var h = r.h.slice(-lim);
+  if(!h.length) return "当前聊天还没有消息记录。";
+  return "当前聊天最近 " + h.length + " 条（共 " + r.h.length + " 条）：\n" + h.map(function(m, i){
+    return "#" + (r.h.length - h.length + i + 1) + " " + whoOf(m, ctx) + "：" +
+      S(String(m.content || m.text || ""), 220);
+  }).join("\n");
+}
+function tSearchChat(args, ctx){
+  var kw = String(args.keyword || "").trim();
+  if(!kw) return "要给个关键词。";
+  var r = readHist(ctx); if(r.err) return r.err;
+  var hits = [];
+  r.h.forEach(function(m, i){
+    var t = String(m.content || m.text || "");
+    if(t.indexOf(kw) >= 0) hits.push({i: i, who: whoOf(m, ctx), t: t});
+  });
+  if(!hits.length) return "当前聊天记录里没出现过「" + kw + "」（共 " + r.h.length + " 条）。";
+  return "「" + kw + "」在聊天里出现 " + hits.length + " 次，最近几处：\n" +
+    hits.slice(-8).map(function(x){ return "#" + (x.i + 1) + " " + x.who + "：" + S(x.t, 140); }).join("\n");
+}
+
+/* ================= 改动单 diff 预览 (一档①) ================= */
+function themeNameOf(id){
+  var ts = (typeof RP_THEME !== "undefined" && RP_THEME.THEMES) || [];
+  for(var i = 0; i < ts.length; i++) if(ts[i].id === id) return ts[i].name;
+  return id || "（默认）";
+}
+var PREVIEWS = {
+  edit_card_field: function(a, ctx){
+    var old = "（空）";
+    try{
+      var list = RP_WRITER.getCustomChars();
+      for(var i = 0; i < list.length; i++)
+        if(list[i].name === a.name) old = S(String((list[i].fields || {})[a.field] || "（空）"), 80);
+    }catch(e){}
+    return [{k: a.field, from: old, to: S(String(a.value || ""), 80)}];
+  },
+  director_set_style: function(a){
+    var cur = "";
+    try{ cur = getRpCfg().directorStyle || ""; }catch(e){}
+    var nm = function(x){
+      var st = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[x]) || {};
+      return st.name || x || "（默认）";
+    };
+    return [{k: "导演风格", from: nm(cur), to: nm(a.style)}];
+  },
+  set_theme: function(a){
+    var cur = null;
+    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){}
+    return [{k: "主题", from: themeNameOf(cur), to: themeNameOf(a.theme)}];
+  },
+  group_mute: function(a, ctx){
+    var cur = false;
+    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){}
+    return [{k: a.name, from: cur ? "已禁言" : "未禁言", to: a.mute ? "禁言" : "解除禁言"}];
+  },
+  add_lorebook_entry: function(a){
+    return [{k: "新条目", from: "（无）", to: "「" + a.title + "」" + S(String(a.content || ""), 60)}];
+  },
+  create_character_card: function(a){
+    return [{k: "新角色卡", from: "（无）", to: "「" + a.name + "」"}];
+  },
+  add_stage: function(a){
+    return [{k: "新幕", from: "（无）", to: "「" + a.title + "」" +
+      ((a.nodes && a.nodes.length) ? "（含 " + a.nodes.length + " 个节点）" : "")}];
+  },
+  edit_stage: function(a, ctx){
+    var out = [];
+    try{
+      var rs = resolveStage(ctx, a);
+      if(!rs.err){
+        if(a.title) out.push({k: "标题", from: rs.stage.title, to: a.title});
+        if(a.description) out.push({k: "梗概", from: S(rs.stage.description || "", 60), to: S(a.description, 60)});
+      }
+    }catch(e){}
+    return out;
+  },
+  hide_stage: function(a){
+    return [{k: "可见性", from: a.hide ? "显示中" : "已隐藏", to: a.hide ? "隐藏" : "恢复显示"}];
+  },
+  plot_complete_node: function(){
+    return [{k: "当前节点", from: "未完成", to: "标记完成"}];
+  },
+};
+
+/* ================= 写后复核 (一档④) ================= */
+var VERIFIES = {
+  add_stage: function(a, ctx){
+    var rid = a.runId || ctx.runId;
+    var ss = RP_WCOVERRIDE.listStages(rid);
+    return ss.some(function(x){ return x.title === a.title; })
+      ? "幕列表已含「" + a.title + "」，共 " + ss.length + " 幕" : "⚠ 幕列表里没找到这一幕";
+  },
+  edit_stage: function(a, ctx){
+    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
+    if(a.title && rs.stage.title !== a.title) return "⚠ 标题未生效";
+    if(a.description && rs.stage.description !== a.description) return "⚠ 梗概未生效";
+    return "已回读确认";
+  },
+  hide_stage: function(a, ctx){
+    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
+    return rs.stage.hidden === !!a.hide ? "已回读确认" : "⚠ 隐藏状态未生效";
+  },
+  delete_stage: function(a, ctx){
+    var rid = a.runId || ctx.runId;
+    var ss = RP_WCOVERRIDE.listStages(rid);
+    return ss.some(function(x){ return x.title === a.stage; }) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
+  },
+  add_node: function(a, ctx){
+    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
+    var dd = rs.dd;
+    var found = (dd.nodes || []).some(function(n){ return n.stageId === rs.stage.id && n.title === a.title; });
+    return found ? "已回读确认节点存在" : "⚠ 节点没找到";
+  },
+  edit_node: function(a, ctx){
+    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
+    var nodes = (rs.dd.nodes || []).filter(function(n){ return n.stageId === rs.stage.id; });
+    var hit = null;
+    nodes.forEach(function(n){ if((n.title || "").indexOf(a.title || "￿") >= 0) hit = n; });
+    return hit ? "已回读确认" : "已执行（按标题复核不到，可能改的是意图）";
+  },
+  add_lorebook_entry: function(a, ctx){
+    var arr = getLore(ctx.runId, ctx.charName) || [];
+    return arr.some(function(e){ return e.title === a.title; })
+      ? "世界书现有 " + arr.length + " 条，含「" + a.title + "」" : "⚠ 世界书里没找到新条目";
+  },
+  create_character_card: function(a){
+    return (RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)) ? "卡列表已含「" + a.name + "」" : "⚠ 卡列表里没找到";
+  },
+  edit_card_field: function(a){
+    var list = RP_WRITER.getCustomChars();
+    for(var i = 0; i < list.length; i++)
+      if(list[i].name === a.name)
+        return String((list[i].fields || {})[a.field] || "") === String(a.value || "") ? "已回读确认" : "⚠ 字段值未生效";
+    return "⚠ 找不到这张卡";
+  },
+  set_theme: function(a){
+    var cur = null;
+    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){}
+    return themeNameOf(cur) === themeNameOf(a.theme) ? "当前主题=" + themeNameOf(cur) : "⚠ 主题未切换";
+  },
+  director_set_style: function(a){
+    try{ return getRpCfg().directorStyle === a.style ? "已回读确认" : "⚠ 风格未生效"; }
+    catch(e){ return null; }
+  },
+  group_mute: function(a, ctx){
+    var cur = false;
+    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){}
+    return cur === !!a.mute ? "已回读确认" : "⚠ 禁言状态未生效";
+  },
+  plot_complete_node: function(a, ctx){
+    try{
+      var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
+      if(!st) return null;
+      var p = RP_PLOTRUN.progress(st);
+      return "本幕进度 " + p.done + "/" + p.total;
+    }catch(e){ return null; }
+  },
+};
+
+/* ================= 写前快照与撤销 (一档①) ================= */
+var UNDO_KEY = "nd_asst_undo_v1";
+function undoLoad(){
+  try{ return JSON.parse(localStorage.getItem(UNDO_KEY) || "[]"); }catch(e){ return []; }
+}
+function undoSave(list){
+  try{ localStorage.setItem(UNDO_KEY, JSON.stringify(list.slice(-20))); }catch(e){}
+}
+function lsSnap(key){ var v = null; try{ v = localStorage.getItem(key); }catch(e){} return {kind: "ls", key: key, prev: v}; }
+var SNAPS = {
+  director_set_style: function(){
+    try{ return {kind: "rpcfg", prev: JSON.parse(JSON.stringify(getRpCfg()))}; }catch(e){ return null; }
+  },
+  set_theme: function(){
+    var s = lsSnap("nd_theme_v1"); s.kind = "lstheme"; return s;
+  },
+  group_mute: function(a, ctx){ return lsSnap("nd_mute_" + ctx.runId + "_" + a.name); },
+  add_lorebook_entry: function(a, ctx){
+    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
+    catch(e){ return null; }
+  },
+  create_character_card: function(a){
+    var ex = false;
+    try{ ex = !!(RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)); }catch(e){}
+    return {kind: "cards", name: a.name, existed: ex};
+  },
+  edit_card_field: function(a){
+    try{
+      var list = RP_WRITER.getCustomChars();
+      for(var i = 0; i < list.length; i++)
+        if(list[i].name === a.name)
+          return {kind: "cardfield", name: a.name, field: a.field, prev: (list[i].fields || {})[a.field]};
+    }catch(e){}
+    return null;
+  },
+  director_inject: function(a, ctx){
+    if(!ctx.hooks || typeof ctx.hooks.injectNote !== "function") return null;
+    return {kind: "inject", text: String(a.text || "")};
+  },
+  plot_complete_node: function(a, ctx){
+    try{
+      var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
+      if(!st && ctx.runId){
+        var lss = RP_PLOTRUN.listStages(ctx.runId);
+        for(var i = 0; i < lss.length; i++) if(lss[i].resumable){ st = RP_PLOTRUN.load(lss[i].plotrunId); break; }
+      }
+      if(!st) return null;
+      return lsSnap("nd_plotrun_" + st.id);
+    }catch(e){ return null; }
+  },
+};
+["add_stage", "edit_stage", "add_node", "edit_node", "delete_stage", "hide_stage"].forEach(function(nm){
+  SNAPS[nm] = function(a, ctx){
+    var rid = a.runId || ctx.runId; if(!rid) return null;
+    var s = lsSnap("nd_wc_override_" + rid); s.kind = "wc"; return s;
+  };
+});
+function restoreSnap(snap){
+  if(!snap) return;
+  if(snap.kind === "ls" || snap.kind === "wc"){
+    if(snap.prev == null) localStorage.removeItem(snap.key); else localStorage.setItem(snap.key, snap.prev);
+  }else if(snap.kind === "lstheme"){
+    if(snap.prev == null) localStorage.removeItem("nd_theme_v1"); else localStorage.setItem("nd_theme_v1", snap.prev);
+    if(typeof RP_THEME !== "undefined" && snap.prev) RP_THEME.apply(snap.prev);
+  }else if(snap.kind === "rpcfg"){
+    saveRpCfg(snap.prev);
+  }else if(snap.kind === "lore"){
+    saveLore(snap.runId, snap.prev);
+  }else if(snap.kind === "cards"){
+    if(!snap.existed && typeof RP_WRITER !== "undefined")
+      RP_WRITER.saveCustomChars(RP_WRITER.getCustomChars().filter(function(c){ return c.name !== snap.name; }));
+  }else if(snap.kind === "cardfield"){
+    var list = RP_WRITER.getCustomChars();
+    for(var i = 0; i < list.length; i++){
+      if(list[i].name === snap.name){
+        list[i].fields = list[i].fields || {};
+        if(snap.prev === undefined) delete list[i].fields[snap.field];
+        else list[i].fields[snap.field] = snap.prev;
+      }
+    }
+    RP_WRITER.saveCustomChars(list);
+  }else if(snap.kind === "inject"){
+    if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
+  }
+}
+function undoLast(){
+  var list = undoLoad();
+  var e = list.pop();
+  if(!e) return null;
+  try{ restoreSnap(e.snap); }catch(err){ return null; }
+  undoSave(list);
+  return e.label;
+}
+function undoDepth(){ return undoLoad().length; }
+
+/* ================= 写前必读纪律 (一档④) ================= */
+var readDone = {};
+var READ_REQ = {
+  add_lorebook_entry: ["search_worldbook"],
+  edit_card_field: ["get_character"],
+  create_character_card: ["get_character", "list_books"],
+  add_stage: ["list_custom_stages", "get_stage_detail"],
+  edit_stage: ["list_custom_stages", "get_stage_detail"],
+  add_node: ["list_custom_stages", "get_stage_detail"],
+  edit_node: ["list_custom_stages", "get_stage_detail"],
+  delete_stage: ["list_custom_stages", "get_stage_detail"],
+  hide_stage: ["list_custom_stages", "get_stage_detail"],
+  plot_complete_node: ["get_plot_progress"],
+  director_inject: ["get_plot_progress", "get_chat_transcript"],
+  push_story: ["get_plot_progress"],
+  group_mute: ["list_books", "get_chat_transcript", "get_plot_progress"],
+};
+
 /* ================= 工具注册表 ================= */
 var TOOLS = {
   list_books: {ro: 1, desc: "列出书架所有书与 runId", args: "{}", run: tListBooks},
@@ -442,6 +737,9 @@ var TOOLS = {
       ctx.hooks.navigate(args);
       return "已带用户前往：" + args.page + (args.name ? " · " + args.name : "");
     }},
+  get_chat_transcript: {ro: 1, desc: "读当前聊天的最近消息(分析现场/总结剧情用)", args: "{limit?}", run: tTranscript},
+  search_chat: {ro: 1, desc: "在当前聊天记录里搜关键词出现的位置", args: "{keyword}", run: tSearchChat},
+  ask_user: {ask: 1, desc: "向用户提一个带选项的澄清问题(仅当请求有实质歧义、选错代价大时用)", args: "{question, options: [选项...最多4个], recommend?: 推荐的选项原文}", run: null},
   list_custom_stages: {ro: 1, desc: "查本书的自定义幕覆盖情况", args: "{runId?}", run: tListCustom},
   add_stage: {desc: "新建一幕(可带节点草稿), 插到指定幕后或末尾", args: "{title, description, afterStage?: 幕序号/id/标题, nodes?: [{title, intent, actors}]}", run: wAddStage,
     summary: function(a){ return "新建一幕「" + a.title + "」" + (a.afterStage ? "（插在「" + a.afterStage + "」后）" : "（排末尾）") + ((a.nodes && a.nodes.length) ? "，含 " + a.nodes.length + " 个节点草稿" : ""); }},
@@ -499,6 +797,9 @@ function buildSystem(ctx){
     "工具结果会以 [工具结果·名] 回给你，你再继续调下一个工具或给最终答复。最终答复不要带工具块。",
     "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
     "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
+    "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
+    "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
+    "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
     "",
     "【可用工具】",
     toolCatalog(),
@@ -542,11 +843,25 @@ async function runLoop(cfg, callChat, ctx, hooks){
     if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
     var tool = TOOLS[call.name];
     if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
+    if(tool.ask){
+      var qa = call.args || {};
+      pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
+      return {text: pre, ask: {question: String(qa.question || ""), options: (qa.options || []).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
+    }
     if(!tool.ro){
+      var req = READ_REQ[call.name];
+      if(req && !req.some(function(r){ return readDone[r]; })){
+        pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
+          " 读一下，再重新提出这个操作。");
+        continue;
+      }
+      var diffs = [];
+      try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){}
       pendingAction = {name: call.name, args: call.args || {},
-        summary: tool.summary ? tool.summary(call.args || {}) : call.name};
+        summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
       return {text: pre, pending: pendingAction};
     }
+    readDone[call.name] = 1;
     if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
     var out;
     try{ out = tool.run(call.args || {}, ctx || {}); }
@@ -574,12 +889,27 @@ async function execPending(cfg, callChat, ctx, hooks){
   if(!pendingAction) return {text: "没有待执行的操作。"};
   var p = pendingAction; pendingAction = null;
   var tool = TOOLS[p.name], out;
+  var snap = null;
+  try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){}
   try{ out = tool.run(p.args || {}, ctx || {}); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
+  var undoLabel = null;
+  try{
+    var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
+    if(vf) out = String(out) + "\n（复核：" + vf + "）";
+  }catch(e){}
+  if(snap && !/执行失败/.test(String(out))){
+    var ul = undoLoad();
+    ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
+    undoSave(ul);
+    undoLabel = p.summary;
+  }
   if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
   pushResult(p.name, out);
-  if(!cfg || !cfg.key) return {text: String(out)};
-  return runLoop(cfg, callChat, ctx || {}, hooks);
+  if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
+  var nx = await runLoop(cfg, callChat, ctx || {}, hooks);
+  if(undoLabel && !nx.undoLabel) nx.undoLabel = undoLabel;
+  return nx;
 }
 function cancelPending(){
   if(!pendingAction) return;
@@ -605,6 +935,8 @@ return {
   hasPending: function(){ return !!pendingAction; },
   isSpoilerUnlocked: function(){ return spoilerUnlocked; },
   chips: chips,
+  undoLast: undoLast,
+  undoDepth: undoDepth,
   getHistory: getHistory,
   clearHistory: clearHistory,
   searchKB: searchKB,

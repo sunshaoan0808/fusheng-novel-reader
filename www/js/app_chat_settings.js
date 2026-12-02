@@ -79,7 +79,7 @@ function asstSnapshot(ctx){
   return parts.length ? parts.join("；") : "（在首页/书架，没有进入具体书或聊天）";
 }
 function asstCtx(){
-  var ctx = {hooks: {injectNote: asstInjectNote, navigate: asstNavigate}};
+  var ctx = {hooks: {injectNote: asstInjectNote, navigate: asstNavigate, undoInject: asstUndoInject}};
   try{
     if(typeof CHAT !== "undefined" && CHAT){
       ctx.mode = CHAT.mode || "single";
@@ -138,6 +138,19 @@ function asstInjectNote(text){
   saveHist(k, h);
   if(typeof renderChat === "function") renderChat();
 }
+function asstUndoInject(text){
+  var k = (typeof chatHistKey === "function") ? chatHistKey() : null;
+  if(!k) return;
+  var h = getHist(k) || [];
+  for(var i = h.length - 1; i >= 0; i--){
+    var c = String(h[i].content || "");
+    if(c.indexOf("【导演】") === 0 && (!text || c.slice(4) === text)){
+      h.splice(i, 1); saveHist(k, h);
+      if(typeof renderChat === "function") renderChat();
+      return;
+    }
+  }
+}
 function asstNavigate(a){
   try{
     if(a.page === "chat" && a.runId && a.name) chatWith(a.runId, a.name);
@@ -165,6 +178,16 @@ function asstConfirmCard(p){
   var t = document.createElement("div");
   t.className = "asst_confirm_t";
   t.textContent = "改动单 · " + p.summary;
+  (p.diffs || []).forEach(function(df){
+    var dr = document.createElement("div");
+    dr.className = "asst_diff";
+    var kk = document.createElement("span"); kk.className = "asst_diff_k"; kk.textContent = df.k;
+    var fr = document.createElement("span"); fr.className = "asst_diff_from"; fr.textContent = df.from;
+    var ar = document.createElement("span"); ar.textContent = " → ";
+    var to = document.createElement("span"); to.className = "asst_diff_to"; to.textContent = df.to;
+    dr.appendChild(kk); dr.appendChild(fr); dr.appendChild(ar); dr.appendChild(to);
+    d.appendChild(dr);
+  });
   var row = document.createElement("div");
   row.className = "asst_confirm_row";
   var ok = document.createElement("button");
@@ -180,6 +203,50 @@ function asstConfirmCard(p){
 function asstRun(r){
   if(r && r.text) asstSay(r.text, false);
   if(r && r.pending) asstConfirmCard(r.pending);
+  if(r && r.ask) asstAskCard(r.ask);
+  if(r && r.undoLabel) asstUndoRow(r.undoLabel);
+}
+function asstAskCard(ask){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var d = document.createElement("div");
+  d.className = "asst_ask";
+  var q = document.createElement("div");
+  q.className = "asst_ask_q";
+  q.textContent = "❓ " + ask.question;
+  d.appendChild(q);
+  (ask.options || []).forEach(function(op){
+    var b = document.createElement("button");
+    b.className = "btn ghost asst_ask_op";
+    b.textContent = op + (ask.recommend && op === ask.recommend ? "（推荐）" : "");
+    b.onclick = function(){
+      d.querySelectorAll("button").forEach(function(x){ x.disabled = true; });
+      var inp = document.getElementById("asst_in");
+      if(inp){ inp.value = op; window.sendAssistant(); }
+    };
+    d.appendChild(b);
+  });
+  var hint = document.createElement("div");
+  hint.className = "asst_ask_hint";
+  hint.textContent = "也可以直接打字回复。";
+  d.appendChild(hint);
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+function asstUndoRow(label){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var d = document.createElement("div");
+  d.className = "asst_undo";
+  var t = document.createElement("span");
+  t.textContent = "这次改动可以撤销：";
+  var b = document.createElement("button");
+  b.className = "btn ghost";
+  b.textContent = "↩ 撤销「" + label + "」";
+  b.onclick = function(){
+    var done = ASSISTANT.undoLast();
+    d.remove();
+    asstSay(done ? "已撤销：" + done + "，恢复到改之前。" : "撤销失败了（可能已经过了太久或页面状态变了）。", false);
+  };
+  d.appendChild(t); d.appendChild(b);
+  box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
 window.asstExecPending = async (cardEl)=>{
   if(cardEl) cardEl.remove();

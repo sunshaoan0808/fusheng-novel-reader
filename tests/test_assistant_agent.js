@@ -108,7 +108,8 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("取消后未武装", armedWith === null && !A.hasPending());
 
   /* 6) 世界书真落盘 (经确认) */
-  script = ['<tool>{"name":"add_lorebook_entry","args":{"title":"老槐树","keys":["老槐树"],"content":"村口的老槐树是地标"}}</tool>'];
+  script = ['<tool>{"name":"search_worldbook","args":{"keyword":"老槐树"}}</tool>',
+    '<tool>{"name":"add_lorebook_entry","args":{"title":"老槐树","keys":["老槐树"],"content":"村口的老槐树是地标"}}</tool>'];
   r = await A.chat("加一条老槐树的世界书", CFG, callChat, {runId: "r1", charName: "林远"}, {});
   script = ["加好了。"];
   r = await A.execPending(CFG, callChat, {runId: "r1", charName: "林远"}, {});

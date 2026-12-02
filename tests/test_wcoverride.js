@@ -74,7 +74,8 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)) };
   t("删后剩2幕且节点清干净", m5.directorDefinitions[0].stages.length === 2 && !m5.directorDefinitions[0].nodes.some(n => n.stageId === res.stage.id));
 
   /* 7) 小助手全链: 对话建幕 → 改动单 → 执行 → 幕详情查得到 */
-  let script = ['<tool>{"name":"add_stage","args":{"title":"梦话夜谈","description":"母子夜话","afterStage":"1","nodes":[{"title":"夜话","intent":"苏清禾说起往事","actors":["林远","苏清禾"]}]}}</tool>', "新幕建好了。"];
+  let script = ['<tool>{"name":"list_custom_stages","args":{}}</tool>',
+    '<tool>{"name":"add_stage","args":{"title":"梦话夜谈","description":"母子夜话","afterStage":"1","nodes":[{"title":"夜话","intent":"苏清禾说起往事","actors":["林远","苏清禾"]}]}}</tool>', "新幕建好了。"];
   const callChat = async () => script.shift() || "（完）";
   const CFG = {key: "k", base: "b", model: "m"};
   let r = await A.chat("在第一幕后面加一幕夜话", CFG, callChat, {runId: "r1", charName: "林远"}, {});
