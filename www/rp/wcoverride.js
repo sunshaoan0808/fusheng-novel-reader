@@ -65,6 +65,8 @@ function buildMerge(wc, ov){
     if(ed){
       if(ed.title) c.title = ed.title;
       if(ed.description) c.description = ed.description;
+      if(ed.goal) c.goal = ed.goal;
+      if(ed.entry) c.entry = ed.entry;
     }
     stages.push(c);
   });
@@ -72,9 +74,10 @@ function buildMerge(wc, ov){
   ov.addedStages.forEach(function(as){
     if(hidden[as.id]) return;
     var st = {id: as.id, title: as.title, description: as.description || "",
-      nodeIds: [], custom: true};
+      goal: as.goal || "", entry: as.entry || "", nodeIds: [], custom: true};
     var ed = ov.editedStages[as.id];
-    if(ed){ if(ed.title) st.title = ed.title; if(ed.description) st.description = ed.description; }
+    if(ed){ if(ed.title) st.title = ed.title; if(ed.description) st.description = ed.description;
+      if(ed.goal) st.goal = ed.goal; if(ed.entry) st.entry = ed.entry; }
     var at = -1;
     if(as.afterId) for(var i = 0; i < stages.length; i++) if(stages[i].id === as.afterId) at = i;
     if(at >= 0) stages.splice(at + 1, 0, st); else stages.push(st);
@@ -117,7 +120,8 @@ function buildMerge(wc, ov){
 function addStage(runId, spec){
   var ov = load(runId);
   var st = {id: uid("cst_"), title: String(spec.title || "未命名幕"),
-    description: String(spec.description || ""), afterId: spec.afterId || null};
+    description: String(spec.description || ""), afterId: spec.afterId || null,
+    goal: String(spec.goal || ""), entry: String(spec.entry || "")};
   ov.addedStages.push(st);
   var nodeIds = [];
   (spec.nodes || []).forEach(function(n){
@@ -147,6 +151,8 @@ function editStage(runId, stageId, patch){
   var cur = ov.editedStages[stageId] || {};
   if(patch.title) cur.title = String(patch.title);
   if(patch.description) cur.description = String(patch.description);
+  if(patch.goal != null) cur.goal = String(patch.goal);
+  if(patch.entry != null) cur.entry = String(patch.entry);
   ov.editedStages[stageId] = cur;
   save(runId, ov);
 }
@@ -179,7 +185,26 @@ function isCustomStage(runId, stageId){
   return load(runId).addedStages.some(function(s){ return s.id === stageId; });
 }
 
+function importOverride(runId, data){
+  if(!data || !Array.isArray(data.addedStages) || !Array.isArray(data.addedNodes))
+    return {err: "格式不对：需要含 addedStages / addedNodes 的自定义幕 JSON。"};
+  var ov = load(runId);
+  var haveS = {}, haveN = {};
+  ov.addedStages.forEach(function(x){ haveS[x.id] = 1; });
+  ov.addedNodes.forEach(function(x){ haveN[x.id] = 1; });
+  var ns = 0, nn = 0;
+  data.addedStages.forEach(function(x){
+    if(x && x.id && x.title && !haveS[x.id]){ ov.addedStages.push(x); ns++; }
+  });
+  data.addedNodes.forEach(function(x){
+    if(x && x.id && x.stageId && !haveN[x.id]){ ov.addedNodes.push(x); nn++; }
+  });
+  save(runId, ov);
+  return {stages: ns, nodes: nn};
+}
+
 return {key: key, load: load, save: save, has: has, merged: merged,
+  importOverride: importOverride,
   addStage: addStage, addNode: addNode, editStage: editStage, editNode: editNode,
   deleteStage: deleteStage, setHidden: setHidden, isCustomStage: isCustomStage};
 })();

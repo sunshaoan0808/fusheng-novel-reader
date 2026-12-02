@@ -214,6 +214,7 @@ function stageBrief(state){
   ((dd && dd.characters) || []).forEach(function(c){ cmap[c.id] = c.name; });
   var actors = first ? (first.actorIds || []).map(function(a){ return cmap[a] || a; }) : [];
   return { title: s.title || "", description: s.description || "",
+    goal: s.goal || "", entry: s.entry || "",
     firstTitle: first ? (first.title || "") : "",
     firstIntent: first ? (first.intent || "") : "", actors: actors };
 }

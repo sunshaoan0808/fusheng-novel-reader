@@ -23,8 +23,9 @@ await page.route("https://llm.test/**", async (route) => {
   try {
     const body = JSON.parse(route.request().postData() || "{}");
     const all = (body.messages || []).map(m => String(m.content || "")).join("\n");
-    if (all.includes("[工具结果·add_stage]")) content = "新幕建好了，选幕列表里能看到。";
-    else content = '<tool>{"name":"add_stage","args":{"runId":"jiumeng","title":"回村对质","description":"林远回村找老杨头对质圆坑之事","afterStage":"1","nodes":[{"title":"敲老杨头家门","intent":"林远深夜敲门","actors":["林远","老杨头"]},{"title":"当面对质","intent":"林远问圆坑的来历","actors":["林远","老杨头"]}]}}</tool>';
+    if (all.includes("[工具结果·add_stage]") && all.includes("已建好")) content = "新幕建好了，选幕列表里能看到。";
+    else if (all.includes("[工具结果·list_custom_stages]")) content = '<tool>{"name":"add_stage","args":{"runId":"jiumeng","title":"回村对质","description":"林远回村找老杨头对质圆坑之事","afterStage":"1","nodes":[{"title":"敲老杨头家门","intent":"林远深夜敲门","actors":["林远","老杨头"]},{"title":"当面对质","intent":"林远问圆坑的来历","actors":["林远","老杨头"]}]}}</tool>';
+    else content = '<tool>{"name":"list_custom_stages","args":{"runId":"jiumeng"}}</tool>';
   } catch (e) {}
   await route.fulfill({ status: 200, contentType: "application/json",
     body: JSON.stringify({ choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }] }) });

@@ -38,7 +38,7 @@ if(mHttp && mErr){
 }
 
 /* ---- (1b) 接线钉子 ---- */
-t("四处抛出点全换 httpErr", (chat.match(/throw httpErr\(r\.status\)/g) || []).length === 4);
+t("五处抛出点全换 httpErr(含 completeTools)", (chat.match(/throw httpErr\(r\.status\)/g) || []).length === 5);
 t("无裸 接口返回 抛错残留", chat.indexOf('throw new Error("接口返回 "') < 0);
 t("三处 errNotice 走 errTextFor", (chat.match(/errNotice\(errTextFor\(/g) || []).length === 3);
 t("RP 导出 errText", chat.indexOf("errText: errTextFor") >= 0);

@@ -295,15 +295,37 @@ function wAddStage(args, ctx){
     afterId = rs.stage.id;
   }
   var res = RP_WCOVERRIDE.addStage(r, {title: args.title, description: args.description || "",
-    afterId: afterId, nodes: args.nodes || []});
+    afterId: afterId, nodes: args.nodes || [], goal: args.goal || "", entry: args.entry || ""});
   return "新幕「" + res.stage.title + "」已建好" + (afterId ? "，插在指定幕后面" : "，排在全书末尾") +
     "，含 " + res.nodeIds.length + " 个节点。剧情线选幕里就能看到它，点进去就能演（这一幕没有预生成开场，进幕时由 AI 现场写）。";
 }
 function wEditStage(args, ctx){
   var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
-  if(!args.title && !args.description) return "没说要改什么（标题还是梗概）。";
-  RP_WCOVERRIDE.editStage(rs.runId, rs.stage.id, {title: args.title, description: args.description});
+  if(!args.title && !args.description && !args.goal && !args.entry) return "没说要改什么（标题/梗概/目标/进入条件）。";
+  RP_WCOVERRIDE.editStage(rs.runId, rs.stage.id, {title: args.title, description: args.description,
+    goal: args.goal, entry: args.entry});
   return "第" + (rs.idx + 1) + "幕「" + rs.stage.title + "」已按你的要求改好（本地覆盖，原著数据没动）。";
+}
+function tExportCustom(args, ctx){
+  var rid2 = (args && args.runId) || ctx.runId;
+  if(!rid2) return "不知道导出哪本书的自定义幕。";
+  if(typeof RP_WCOVERRIDE === "undefined") return "覆盖层不可用。";
+  var ov = RP_WCOVERRIDE.load(rid2);
+  if(!ov.addedStages.length && !ov.addedNodes.length) return "《" + novelOf(rid2) + "》还没有自定义幕可导出。";
+  return "《" + novelOf(rid2) + "》的自定义幕数据（" + ov.addedStages.length + " 幕 / " + ov.addedNodes.length +
+    " 节点），把下面整段发给对方、用 import 导入即可：\n" +
+    JSON.stringify({addedStages: ov.addedStages, addedNodes: ov.addedNodes});
+}
+function wImportCustom(args, ctx){
+  var rid2 = (args && args.runId) || ctx.runId;
+  if(!rid2) return "不知道导入到哪本书。";
+  if(typeof RP_WCOVERRIDE === "undefined") return "覆盖层不可用。";
+  var data = null;
+  try{ data = JSON.parse(String(args.json || "")); }catch(e){ return "JSON 解析失败：" + e.message; }
+  var r = RP_WCOVERRIDE.importOverride(rid2, data);
+  if(r.err) return r.err;
+  if(!r.stages && !r.nodes) return "没有新增（要么为空、要么这些幕已经导入过了）。";
+  return "已导入 " + r.stages + " 幕 / " + r.nodes + " 节点到《" + novelOf(rid2) + "》（同 id 的自动跳过）。";
 }
 function wAddNode(args, ctx){
   var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
@@ -657,7 +679,7 @@ var SNAPS = {
     }catch(e){ return null; }
   },
 };
-["add_stage", "edit_stage", "add_node", "edit_node", "delete_stage", "hide_stage"].forEach(function(nm){
+["add_stage", "edit_stage", "add_node", "edit_node", "delete_stage", "hide_stage", "import_custom_stages"].forEach(function(nm){
   SNAPS[nm] = function(a, ctx){
     var rid = a.runId || ctx.runId; if(!rid) return null;
     var s = lsSnap("nd_wc_override_" + rid); s.kind = "wc"; return s;
@@ -699,6 +721,11 @@ VERIFIES.remember = function(a){
   return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
 };
 VERIFIES.forget_memory = function(){ return "记忆现有 " + memLoad().length + " 条"; };
+VERIFIES.import_custom_stages = function(a, ctx){
+  var rid3 = (a && a.runId) || ctx.runId;
+  var ov = RP_WCOVERRIDE.load(rid3);
+  return "覆盖层现有自建幕 " + ov.addedStages.length + " 个 / 节点 " + ov.addedNodes.length + " 个";
+};
 function undoLast(){
   var list = undoLoad();
   var e = list.pop();
@@ -725,6 +752,7 @@ var READ_REQ = {
   director_inject: ["get_plot_progress", "get_chat_transcript"],
   push_story: ["get_plot_progress"],
   group_mute: ["list_books", "get_chat_transcript", "get_plot_progress"],
+  import_custom_stages: ["list_custom_stages"],
 };
 
 /* ================= 可见计划 (二档⑤) ================= */
@@ -820,9 +848,12 @@ var TOOLS = {
   forget_memory: {desc: "忘掉长期记忆里匹配的条目", args: "{text: 关键词}", run: wForgetMemory,
     summary: function(a){ return "忘掉记忆里含「" + S(a.text, 30) + "」的条目"; }},
   list_custom_stages: {ro: 1, desc: "查本书的自定义幕覆盖情况", args: "{runId?}", run: tListCustom},
-  add_stage: {desc: "新建一幕(可带节点草稿), 插到指定幕后或末尾", args: "{title, description, afterStage?: 幕序号/id/标题, nodes?: [{title, intent, actors}]}", run: wAddStage,
+  export_custom_stages: {ro: 1, desc: "导出本书全部自定义幕为 JSON(可分享给别人导入)", args: "{runId?}", run: tExportCustom},
+  import_custom_stages: {desc: "把别人分享的自定义幕 JSON 导入本书(同 id 跳过)", args: "{json, runId?}", run: wImportCustom,
+    summary: function(){ return "导入一份自定义幕数据"; }},
+  add_stage: {desc: "新建一幕(可带节点草稿/目标/进入条件), 插到指定幕后或末尾", args: "{title, description, afterStage?: 幕序号/id/标题, nodes?: [{title, intent, actors}], goal?: 本幕目标, entry?: 进入条件}", run: wAddStage,
     summary: function(a){ return "新建一幕「" + a.title + "」" + (a.afterStage ? "（插在「" + a.afterStage + "」后）" : "（排末尾）") + ((a.nodes && a.nodes.length) ? "，含 " + a.nodes.length + " 个节点草稿" : ""); }},
-  edit_stage: {desc: "改某一幕的标题或梗概(本地覆盖)", args: "{stage, title?, description?}", run: wEditStage,
+  edit_stage: {desc: "改某一幕的标题/梗概/目标/进入条件(本地覆盖)", args: "{stage, title?, description?, goal?, entry?}", run: wEditStage,
     summary: function(a){ return "修改「" + a.stage + "」幕" + (a.title ? "标题为「" + a.title + "」" : "") + (a.description ? " 梗概" : ""); }},
   add_node: {desc: "给某一幕末尾加一个节点", args: "{stage, title, intent, actors?}", run: wAddNode,
     summary: function(a){ return "给「" + a.stage + "」幕加节点「" + a.title + "」"; }},
@@ -891,6 +922,7 @@ function buildSystem(ctx){
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
     "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
     "任务超过两步时，先用 make_plan 列计划让用户看见，边做边 plan_update 打勾；一步的小事别列。",
+    "用户让你巡检/给建议时：先用只读工具把进度、未收伏笔、聊天现场查清，最后用 ask_user 把 2-4 条建议做成选项（选项原文就是可执行的指令，如「把导演风格切成悬疑」），用户点哪条就办哪条；不要自动执行任何建议。",
     "",
     "【可用工具】",
     toolCatalog(),
@@ -1070,6 +1102,7 @@ function chips(){
     {label: "哪条伏笔还没收？", text: "这本书有哪些伏笔还没回收？"},
     {label: "导演切悬疑档", text: "帮我把导演风格切成悬疑"},
     {label: "帮我加条世界书", text: "帮我给这本书加一条世界书条目"},
+    {label: "巡检一下给我建议", text: "巡检一下当前状态，最后用问题卡给我几条可点选的建议"},
   ];
 }
 function getHistory(){ return convo; }
