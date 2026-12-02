@@ -1,0 +1,146 @@
+/* RP_VERIFY — 分级验货·确定性硬校验（2026-12-02 剧情一致性二期，纯逻辑）。
+ * 每轮生成后跑（零 LLM 成本）：查四类硬伤——
+ *  剧透（severe）：正文出现未解锁后续节点/幕的标志性内容；
+ *  未登场（moderate）：尚未登场的角色被写成出场发言/行动（只是被提及不算）；
+ *  关系越阶（moderate）：正文单方面宣称成亲/结拜/定情/相爱，但系统记录的
+ *    关系阶段还没到（与一期裁定层互为表里：那边管数值，这边管叙事宣称）；
+ *  命运违逆（moderate）：命运骰裁定转折失败，正文却写成了成功。
+ * 处置分级在调用方：中/重度走 Continuity fix 重写一次；仍犯或轻微问题
+ * 留一次性纠偏注（noteFor 消费）写进下一轮；重度另在 plotrun 标记节点易跑偏。
+ * LLM 偏离分抽查由 AGENT_CONTINUITY 承担（单聊每轮、穿越抽查），不在本模块。 */
+var RP_VERIFY = (function () {
+  "use strict";
+
+  var FIAT = [
+    [/结为夫妻|拜堂成亲|喜结连理|成亲|完婚/, 4, "成亲"],
+    [/结拜|义结金兰/, 3, "结拜"],
+    [/定情|私定终身/, 3, "定情"],
+    [/两情相悦|彼此相爱|相爱/, 3, "相爱"]
+  ];
+  var FATE_SUCCESS = /答应了|终于成功|如愿以偿|喜结连理|大功告成|顺利达成|终于在一起/;
+  var ACT = "(?:说道|说|道|笑道|走来|走进|推门|站起|开口|问道|答道|喝道|叫道|哭道|叹道|点头|摇头|拉着|望着|看着|迎上来|转身)";
+
+  function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+  function hardCheck(text, ctx) {
+    var out = [], seen = {};
+    if (!text || !ctx) return out;
+    var t = String(text);
+    function push(type, severity, desc) {
+      var k = type + "|" + desc;
+      if (seen[k]) return; seen[k] = 1;
+      out.push({ type: type, severity: severity, desc: desc });
+    }
+    (ctx.spoilerTerms || []).forEach(function (term) {
+      if (term && term.length >= 4 && t.indexOf(term) >= 0)
+        push("剧透", "severe", "正文出现了尚未解锁的后续剧情内容：「" + term + "」——后续剧情对玩家保密，不得提前写出");
+    });
+    (ctx.unbornNames || []).forEach(function (nm) {
+      if (!nm) return;
+      var re = new RegExp(escRe(nm) + "(?:（[^）]*）)?\\s*" + ACT + "|「" + escRe(nm) + "[:：]|^" + escRe(nm) + "[:：]", "m");
+      if (re.test(t)) push("未登场", "moderate", "尚未登场的角色「" + nm + "」在本轮出场发言或行动——他/她还没有到出场的时候");
+    });
+    if (typeof ctx.stageIndex === "number") {
+      FIAT.forEach(function (f) {
+        if (f[0].test(t) && ctx.stageIndex < f[1])
+          push("关系越阶", "moderate", "正文把关系写成「" + f[2] + "」，但系统记录的关系阶段尚浅（" + (ctx.stageName || "") + "）——关系进展只认系统记录，不得由叙事单方面宣称成立");
+      });
+    }
+    if (ctx.fateTier === "twist" && FATE_SUCCESS.test(t))
+      push("命运违逆", "moderate", "本节点命运骰裁定为转折失败，正文却写成了成功——须按裁定改写为失败但开新路");
+    return out;
+  }
+
+  /* ---------- 上下文组装 ---------- */
+  function singleContext(runId, name) {
+    try {
+      if (typeof RP_WIRING === "undefined" || !RP_WIRING.favorTier) return null;
+      var t = RP_WIRING.favorTier(runId, name);
+      if (!t) return null;
+      return { stageIndex: t.level, stageName: t.levelName };
+    } catch (e) { return null; }
+  }
+
+  function plotContext(trav) {
+    try {
+      if (!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined") return null;
+      if (!RP_PLOTRUN.allNodes || !RP_PLOTRUN.allStages) return null;
+      var st = RP_PLOTRUN.load(trav.plotrunId);
+      if (!st || !st.currentNodeId) return null;
+      var stages = RP_PLOTRUN.allStages(st.runId);
+      var stageIdx = {}; stages.forEach(function (s, i) { stageIdx[s.id] = i; });
+      var curStage = stageIdx[st.stageId];
+      var nodes = RP_PLOTRUN.allNodes(st.runId);
+      var done = {}; (st.completedNodeIds || []).forEach(function (id) { done[id] = 1; });
+      var appeared = {}, futureNodes = [];
+      nodes.forEach(function (n) {
+        if (!n) return;
+        var isFuture = (stageIdx[n.stageId] > curStage)
+          || (n.stageId === st.stageId && !done[n.id] && n.id !== st.currentNodeId);
+        if (isFuture) futureNodes.push(n);
+        if (done[n.id] || n.id === st.currentNodeId)
+          (n.actorIds || []).forEach(function (a) { appeared[a] = 1; });
+      });
+      var id2name = {};
+      var ddChars = RP_PLOTRUN.charEntries ? RP_PLOTRUN.charEntries(st.runId) : [];
+      ddChars.forEach(function (c) { id2name[c.id] = c.name; });
+      var futureTerms = [], unborn = [], futureActorIds = {};
+      futureNodes.forEach(function (n) {
+        if (n.title) futureTerms.push(String(n.title).slice(0, 12));
+        (n.actorIds || []).forEach(function (a) { futureActorIds[a] = 1; });
+      });
+      stages.forEach(function (s, i) { if (i > curStage && s.title) futureTerms.push(String(s.title)); });
+      Object.keys(futureActorIds).forEach(function (a) {
+        if (!appeared[a] && id2name[a]) unborn.push(id2name[a]);
+      });
+      var ctx = { spoilerTerms: futureTerms, unbornNames: unborn };
+      var cur = RP_PLOTRUN.nodeById(st.runId, st.currentNodeId);
+      var actors = cur ? (RP_PLOTRUN.actorsOf(st.runId, cur.id) || []) : [];
+      if (actors.length && typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) {
+        var ft = RP_WIRING.favorTier(st.runId, actors[0]);
+        if (ft) { ctx.stageIndex = ft.level; ctx.stageName = ft.levelName; }
+      }
+      var frec = (st.fate || {})[st.currentNodeId];
+      if (frec) ctx.fateTier = frec.tier;
+      return ctx;
+    } catch (e) { return null; }
+  }
+
+  /* ---------- 一次性纠偏注（按会话键存，noteFor 取走即清） ---------- */
+  var NKEY = "nd_verify_note_v1";
+  function loadNotes() { try { var v = JSON.parse(localStorage.getItem(NKEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
+  function saveNotes(o) { try { localStorage.setItem(NKEY, JSON.stringify(o)); } catch (e) {} }
+  function addNote(key, text) {
+    if (!key || !text) return;
+    var all = loadNotes(); all[key] = text; saveNotes(all);
+  }
+  function noteFor(key) {
+    if (!key) return "";
+    var all = loadNotes(); var v = all[key];
+    if (v) { delete all[key]; saveNotes(all); }
+    return v || "";
+  }
+  function summarize(issues) {
+    if (!issues || !issues.length) return "";
+    return "【验货纠偏（上一轮回复查出的问题，本轮务必避免）】\n"
+      + issues.map(function (i) { return "- " + i.desc; }).join("\n");
+  }
+  function leaveNote(key, issues) { var s = summarize(issues); if (s) addNote(key, s); }
+
+  /* 重度剧透仍犯：把当前节点记为易跑偏（导演素材里会追加警示） */
+  function markRisky(travId) {
+    try {
+      if (typeof RP_TRAVERSE === "undefined" || typeof RP_PLOTRUN === "undefined") return;
+      var trav = RP_TRAVERSE.get(travId); if (!trav || !trav.plotrunId) return;
+      var st = RP_PLOTRUN.load(trav.plotrunId); if (!st || !st.currentNodeId) return;
+      st.risky = st.risky || {};
+      st.risky[st.currentNodeId] = (st.risky[st.currentNodeId] || 0) + 1;
+      RP_PLOTRUN.save(st);
+    } catch (e) {}
+  }
+
+  return { hardCheck: hardCheck, singleContext: singleContext, plotContext: plotContext,
+    addNote: addNote, noteFor: noteFor, summarize: summarize, leaveNote: leaveNote, markRisky: markRisky };
+})();
+
+if (typeof module !== "undefined" && module.exports) { module.exports = RP_VERIFY; }

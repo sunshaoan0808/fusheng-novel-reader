@@ -684,6 +684,12 @@ if(isTrav) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
+/* 二期验货纠偏注：上一轮验货留下的一次性指令，取走即清 */
+const __vNote = (typeof RP_VERIFY !== "undefined") ? RP_VERIFY.noteFor(k) : "";
+if(__vNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __vNote].filter(Boolean).join("\n");
+/* 二期久别重逢注：走剧本当前节点有久未出场的人，带羁绊簿破冰指令 */
+const __bNote = (isTrav && typeof RP_BONDS !== "undefined") ? RP_BONDS.reunionNote(CHAT.travId) : "";
+if(__bNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bNote].filter(Boolean).join("\n");
 /* 行囊与任务注入（#4）：未完成任务全模式注入；通用背包只走单聊/群聊（穿越物品走世界状态） */
 const __bqQuest = (typeof RP_BAGQ !== "undefined") ? RP_BAGQ.questLine(k) : "";
 const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k) : "";
@@ -702,7 +708,7 @@ const r = isGroup
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
@@ -738,6 +744,31 @@ try{
             }
             _fateRec.fresh = false;
             RP_PLOTRUN.save(_st2);
+          }
+        }catch(e){}
+        /* 二期关系演化：出场登记（久别重逢判定用）+ 羁绊记账（只认系统事件：
+           命运节点完成、或标题带羁绊语义的节点完成，记在场前两名演员之间） */
+        try{
+          const _actors2 = RP_PLOTRUN.actorsOf(_st2.runId, _doneNodeId) || [];
+          const _seen2 = _st2.actorSeen || (_st2.actorSeen = {});
+          _actors2.forEach(function(_nm2){ _seen2[_nm2] = (_st2.completedNodeIds || []).length; });
+          RP_PLOTRUN.save(_st2);
+          if(typeof RP_BONDS !== "undefined" && _actors2.length >= 2){
+            const _dn2 = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
+            const _kind2 = RP_BONDS.kindForTitle(_dn2 && _dn2.title)
+              || ((typeof RP_FATE !== "undefined" && _dn2 && RP_FATE.isFateNode(_dn2)) ? "羁绊" : null);
+            if(_kind2) RP_BONDS.add(_st2.runId, _actors2[0], _actors2[1], _kind2, _dn2.title || "");
+          }
+          /* 故事时间衰减：世界时钟跨天时，缺席者好感缓降（阶段下限由裁定层守） */
+          if(typeof RP_BONDS !== "undefined" && typeof RP_WORLDSIM !== "undefined"){
+            const _wst = RP_WORLDSIM.get(k);
+            if(_wst && typeof _wst.y === "number"){
+              const _day = Math.floor(Date.UTC(_wst.y, (_wst.m || 1) - 1, _wst.d || 1) / 86400000);
+              RP_BONDS.decayTick({ key: k, day: _day,
+                names: RP_PLOTRUN.charNames ? RP_PLOTRUN.charNames(_st2.runId) : [],
+                present: ((_wst.present || []).concat(_actors2)),
+                apply: function(_n, _d){ try{ RP_WIRING.applyFavorDelta(_st2.runId, _n, _d, {}); }catch(e){} } });
+            }
           }
         }catch(e){}
         if(!_wasFin && RP_PLOTRUN.isFinished(_st2)){

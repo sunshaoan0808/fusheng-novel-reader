@@ -356,7 +356,21 @@ function loreForKnower(worldbook, knowerName){
     return nm && ks.indexOf(nm) >= 0;
   });
 }
+/* 二期验货配套：世界规则类条目（power_system）改常驻注入——关键词触发
+ * 在预算压力下会静默丢条目（SillyTavern 教训），世界规则丢一条就穿帮。
+ * 只认数据里的 category，不动用户自建/ST 导入条目的原有 constant 设置。 */
+var LORE_KEY_CATS = ["power_system"];
+function markKeyLore(wb){
+  if(!Array.isArray(wb)) return wb;
+  return wb.map(function(e){
+    if(e && e.constant == null && LORE_KEY_CATS.indexOf(String(e.category || "")) >= 0){
+      var c = {}; for(var k in e) c[k] = e[k]; c.constant = true; return c;
+    }
+    return e;
+  });
+}
 function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
+  worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
     return {text: res.text, placed: res.placed,

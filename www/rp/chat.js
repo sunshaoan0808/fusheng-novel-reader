@@ -1188,17 +1188,40 @@ async function send(runId, name, text, opts){
     }
   }
 
-  /* Continuity Checker: LLM 检查逻辑矛盾，发现则自动修一次 */
+  /* 二期分级验货 + Continuity Checker：确定性硬校验（关系越阶等）每轮跑，
+   * 与 LLM 连续性检查合并后走 fix 重写一次；硬伤修不掉则留一次性纠偏注 */
+  var vHardIssues = [], vSingleCtx = null;
   try{
+    if(typeof RP_VERIFY !== "undefined"){
+      vSingleCtx = RP_VERIFY.singleContext(runId, name);
+      if(vSingleCtx) vHardIssues = RP_VERIFY.hardCheck(reply, vSingleCtx);
+    }
+  }catch(e){}
+  try{
+    var contIssues = [];
     if(typeof AGENT_CONTINUITY !== "undefined" && AGENT_CONTINUITY.isEnabled()){
       var contR = await withSoftTimeout(AGENT_CONTINUITY.check(runId, name, reply, h,
         function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg), 20000, "连续性检查");
-      if(contR.issues && contR.issues.length){
-        console.log("[Continuity] 发现 " + contR.issues.length + " 处矛盾，尝试修复");
-        var fixed = await AGENT_CONTINUITY.fix(runId, name, reply, contR.issues, h,
-          function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg);
-        if(fixed && fixed !== reply) reply = fixed;
+      contIssues = (contR && contR.issues) || [];
+    }
+    var allIssues = vHardIssues.concat(contIssues);
+    if(allIssues.length && typeof AGENT_CONTINUITY !== "undefined"){
+      console.log("[Verify] 发现 " + allIssues.length + " 处问题（硬校验 " + vHardIssues.length + "），尝试修复");
+      var fixed = await AGENT_CONTINUITY.fix(runId, name, reply, allIssues, h,
+        function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg);
+      if(fixed && fixed !== reply){
+        reply = fixed;
+        try{
+          if(vHardIssues.length && vSingleCtx){
+            var reHard = RP_VERIFY.hardCheck(reply, vSingleCtx);
+            if(reHard.length) RP_VERIFY.leaveNote(chatKey(runId, name), reHard);
+          }
+        }catch(e){}
+      } else if(vHardIssues.length){
+        try{ RP_VERIFY.leaveNote(chatKey(runId, name), vHardIssues); }catch(e){}
       }
+    } else if(vHardIssues.length){
+      try{ RP_VERIFY.leaveNote(chatKey(runId, name), vHardIssues); }catch(e){}
     }
   }catch(e){}
   reply = applyRegex(reply, getRegex(runId, name));
@@ -1818,6 +1841,44 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ ppaTR = null; }
 
+  /* 二期分级验货（穿越/走剧本）：确定性硬校验每轮跑（剧透/未登场/关系越阶/
+   * 命运违逆）；中/重度走 fix 重写一次，仍犯留纠偏注、重度标记节点易跑偏；
+   * 硬校验干净时以 1/4 概率抽查 LLM 连续性（偏离分抽查口径） */
+  try{
+    if(typeof RP_VERIFY !== "undefined"){
+      var vCtxT = RP_VERIFY.plotContext(trav);
+      if(vCtxT){
+        var vIssuesT = RP_VERIFY.hardCheck(reply, vCtxT);
+        var vNoteKeyT = "nd_travchat_" + travId;
+        if(vIssuesT.length){
+          var vFixedT = null;
+          if(typeof AGENT_CONTINUITY !== "undefined" && AGENT_CONTINUITY.isEnabled()){
+            vFixedT = await AGENT_CONTINUITY.fix("trav", trav.anchorTitle || trav.worldName || "世界",
+              reply, vIssuesT, h, function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg);
+          }
+          if(vFixedT && vFixedT !== reply){
+            reply = vFixedT;
+            var reT = RP_VERIFY.hardCheck(reply, vCtxT);
+            if(reT.length){
+              RP_VERIFY.leaveNote(vNoteKeyT, reT);
+              if(reT.some(function(i){ return i.severity === "severe"; })) RP_VERIFY.markRisky(travId);
+            }
+          } else {
+            RP_VERIFY.leaveNote(vNoteKeyT, vIssuesT);
+            if(vIssuesT.some(function(i){ return i.severity === "severe"; })) RP_VERIFY.markRisky(travId);
+          }
+        } else if(typeof AGENT_CONTINUITY !== "undefined" && AGENT_CONTINUITY.isEnabled() && Math.random() < 0.25){
+          var contRT = await withSoftTimeout(AGENT_CONTINUITY.check("trav", trav.anchorTitle || trav.worldName || "世界",
+            reply, h, function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg), 20000, "连续性抽查");
+          if(contRT && contRT.issues && contRT.issues.length){
+            var fixedT2 = await AGENT_CONTINUITY.fix("trav", trav.anchorTitle || trav.worldName || "世界",
+              reply, contRT.issues, h, function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cfg);
+            if(fixedT2 && fixedT2 !== reply) reply = fixedT2;
+          }
+        }
+      }
+    }
+  }catch(e){}
   var amT = newMsg("assistant", reply);
   if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
     amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};

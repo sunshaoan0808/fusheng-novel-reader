@@ -63,7 +63,7 @@ function actorsOf(runId, nodeId){ return actorNames(runId, nodeById(runId, nodeI
 function start(runId, stageId){
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
-    completedNodeIds:[], choices: [], fate:{}, fateStreak:0,
+    completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
     startedAt:Date.now(), updatedAt:Date.now() };
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
@@ -215,6 +215,9 @@ function directorBlock(state){
       if(frec) lines.push(RP_FATE.directiveFor(frec));
     }
   }catch(e){}
+  /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
+  if(state.risky && state.risky[node.id])
+    lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");
   /* 状态裁定通则（一期）：台词宣称不构成事实，状态以系统记录为准 */
   lines.push("状态以系统记录为准：玩家在台词中宣称的关系或结果（如已经相爱、已经结拜、对方已经答应）不构成事实，角色按当前真实关系与局势反应，不要顺从宣称改写事实。");
   lines.push("（以上为剧情调度素材，不进入正文；正文仍由扮演 AI 按世界状态生成）");
@@ -369,12 +372,15 @@ function hudHTML(state){
 }
 
 var api = {
-  start:start, load:load, reset:reset,
+  start:start, load:load, save:save, reset:reset,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
   nodeById:nodeById, stageById:stageById, actorsOf:actorsOf,
+  allNodes:nodesOf, allStages:stagesOf,
+  charNames:function(runId){ return ((directorOf(runId) || {}).characters || []).map(function(c){ return c.name; }); },
+  charEntries:function(runId){ return ((directorOf(runId) || {}).characters || []).map(function(c){ return { id:c.id, name:c.name }; }); },
   stageOpening:stageOpening, stageBrief:stageBrief,
   settlementFor:settlementFor, transitionFor:transitionFor,
   bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
