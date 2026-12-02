@@ -486,13 +486,30 @@ var idt = getIdentity(trav.identityId) || {};
 return (idt.modern? "现代人": "") + (idt.name || "无名氏") +
 (idt.origin? "（" + idt.origin + "）": "");
 }
+function plotlineStage(trav){
+if(trav.mode !== "plotline" || !trav.plotrunId) return null;
+try{
+if(typeof RP_PLOTRUN === "undefined") return null;
+var st = RP_PLOTRUN.load(trav.plotrunId);
+if(!st) return null;
+return { state: st, opening: RP_PLOTRUN.stageOpening(st), brief: RP_PLOTRUN.stageBrief(st) };
+}catch(e){ return null; }
+}
 async function genOpening(trav, cfg, callChat){
 var bible = buildWorldBible(trav.worldKind, trav.worldId);
+/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02) */
+var pls = plotlineStage(trav);
+if(pls && pls.opening){
+var op = pls.opening;
+var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
+return String(op.text) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
+}
 if(cfg && cfg.key){
 try {
 var prompt = "你是穿越剧的开场旁白。\n世界：" + bible.name + "\n" +
 String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + "\n" +
 "开场锚点：" + (trav.anchorTitle || "故事开端") + "\n" +
+(pls && pls.brief ? ("本幕：《" + pls.brief.title + "》\n本幕梗概：" + String(pls.brief.description).slice(0, 300) + "\n本幕第一个事件：" + pls.brief.firstTitle + (pls.brief.firstIntent ? "（" + String(pls.brief.firstIntent).slice(0, 120) + "）" : "") + (pls.brief.actors.length ? "\n开场在场人物：" + pls.brief.actors.join("、") : "") + "\n开场必须落在本幕第一个事件即将发生的当口，不许写出它的结果，不许提及后续事件。\n") : "") +
 /* 卡片世界: 把卡片原开场白给模型做情境参考, 开场更贴原卡 */
 (bible.greeting ? "角色原开场白（仅作情境参考，可化用其氛围与处境，不要照搬原文）：\n" + String(bible.greeting).slice(0, 300) + "\n" : "") +
 "写一段 150 字内的开场：环境氛围 + 玩家此刻的处境 + 一个钩子。用第二人称“你”。" +
@@ -513,6 +530,15 @@ var scen = "";
 if(trav.worldKind === "card"){
 var m = String(bible.bg || "").match(/^世界设定：(.+)$/m);
 if(m && m[1] && m[1].indexOf("未写明") < 0) scen = "\n" + m[1].slice(0, 120);
+}
+var pls2 = (typeof plotlineStage === "function") ? plotlineStage(trav) : null;
+if(pls2 && pls2.brief){
+var b = pls2.brief;
+return "「" + bible.name + " · " + b.title + "」\n" +
+String(b.description || "").slice(0, 200) + "\n" +
+"此刻，第一件事正在发生：" + b.firstTitle + "。" +
+(b.actors.length ? "在场：" + b.actors.join("、") + "。" : "") + "\n" +
+"（本幕开场白尚未生成：配好大模型后重开本幕，或等管线补齐开场数据）";
 }
 return "「" + bible.name + " · " + (trav.anchorTitle || "故事开端") + "」\n" +
 who + "，睁开眼，周围的一切既陌生又真实。" + scen + "\n" +

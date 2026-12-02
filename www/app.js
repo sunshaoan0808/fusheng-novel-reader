@@ -1517,9 +1517,13 @@ function plotlineStart(runId, stageId, plotrunId){
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const r = idx.find(x=>x.run_id===runId) || {};
   const sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
-    worldName:r.novel||runId, charName:"", anchorTitle:"走原著线", plotrunId:st.id});
+    worldName:r.novel||runId, charName:"", anchorTitle:(function(){ try{ var ss = RP_PLOTRUN.listStages(runId); var s0 = ss.find(function(x){ return x.id===stageId; }); return (s0 && s0.title) || "走原著线"; }catch(e){ return "走原著线"; } })(), plotrunId:st.id});
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
+}
+/* 结算卡「进入下一幕」：与选幕列表点下一幕等价（新建剧情进度+会话） */
+function plotlineNextStage(runId, stageId){
+  plotlineStart(runId, stageId, "");
 }
 /* 导入卡·选幕：AI 补完出来的剧情锚点就是幕。锚点为空/全是占位时说实话 —— 不编造幕 */
 function plotlinePickCardStage(cardId){
@@ -2279,12 +2283,16 @@ async function showTraverseChat(cfg){
       let __th2 = null;
       try{ __th2 = getHist(k); }catch(e){ return; } /* 读失败：放弃写入 */
       if(__th2.length) return; /* 用户已发消息：不开场白覆盖 */
-      saveHist(k, [{role:"assistant", content: parsed.clean || opening, ts:Date.now()}]);
+      const _divMsg = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+      const _openMsg = {role:"assistant", content: parsed.clean || opening, ts:Date.now()};
+      saveHist(k, _divMsg ? [_divMsg, _openMsg] : [_openMsg]);
     }catch(e){
       let __th3 = null;
       try{ __th3 = getHist(k); }catch(e2){ return; }
       if(__th3.length) return;
-      saveHist(k, [{role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()}]);
+      const _divMsg2 = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+      const _openMsg2 = {role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()};
+      saveHist(k, _divMsg2 ? [_divMsg2, _openMsg2] : [_openMsg2]);
     }
     renderChat(); renderWsBar();
   }

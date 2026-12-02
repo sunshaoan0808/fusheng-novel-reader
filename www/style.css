@@ -1911,6 +1911,25 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   display:flex;align-items:center;justify-content:center;gap:6px;}
 .pushnote svg{opacity:.7;}
 
+/* 幕转场分隔卡 + 幕末结算卡（2026-12-02 幕生命周期套件） */
+.stagediv{margin:18px auto 14px;max-width:88%;text-align:center;padding:12px 14px 10px;
+  border-top:1px solid var(--gold-soft);border-bottom:1px solid var(--gold-soft);}
+.stagediv-no{color:var(--gold);font-size:calc(11px * var(--fs));letter-spacing:.35em;margin-bottom:4px;}
+.stagediv-title{color:var(--ink);font-size:calc(16px * var(--fs));font-weight:600;letter-spacing:.08em;}
+.stagediv-recap{color:var(--ink-faint);font-size:calc(12px * var(--fs));line-height:1.6;margin-top:7px;text-align:left;}
+.stageend{margin:12px 2px;padding:13px 14px;border:1px solid var(--gold-soft);border-radius:12px;
+  background:var(--card);box-shadow:0 2px 14px rgba(0,0,0,.18);}
+.stageend-head{color:var(--gold);font-size:calc(14px * var(--fs));font-weight:600;display:flex;align-items:center;gap:6px;}
+.stageend-meta{color:var(--ink-faint);font-size:calc(12px * var(--fs));margin-top:3px;}
+.stageend-sec{color:var(--ink-dim);font-size:calc(12px * var(--fs));font-weight:600;margin-top:10px;letter-spacing:.12em;}
+.stageend-list{margin:5px 0 0;padding-left:18px;color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.65;}
+.stageend-choice{color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;margin-top:4px;}
+.stageend-cnode{color:var(--ink-dim);}
+.stageend-next{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);}
+.stageend-ntitle{color:var(--ink);font-size:calc(13px * var(--fs));font-weight:600;}
+.stageend-nmeta{color:var(--ink-faint);font-size:calc(12px * var(--fs));margin-top:3px;line-height:1.55;}
+.stageend-go{margin-top:9px;width:100%;}
+
 /* Tier1 接线三期：气泡下结算条 + 世界模拟条立绘舞台 chips */
 .wirebar{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
 .wirechip{font-size:calc(11px * var(--fs));padding:3px 9px;border-radius:999px;

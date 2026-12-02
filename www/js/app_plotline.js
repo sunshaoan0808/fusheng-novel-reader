@@ -8,6 +8,37 @@ const plotKey = ()=> CHAT.mode==="group"
   : `nd_plot_${CHAT.runId}_${CHAT.name}`;
 const getPlot = ()=>{ try{ return JSON.parse(localStorage.getItem(plotKey()))||null; }catch(e){ return null; } };
 const savePlot = (p)=>{ try{ localStorage.setItem(plotKey(), JSON.stringify(p||{})); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，剧情线未保存" : "剧情线保存失败"); }catch(_){} } };
+/* 幕末结算卡 HTML（renderChat 调用）：数据来自 RP_PLOTRUN.settlementFor，纯确定性零 LLM */
+function stageEndHTML(s){
+  if(!s) return "";
+  const ev = (s.keyEvents || []).map(t=>`<li>${esc(t)}</li>`).join("");
+  const ch = (s.choices || []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
+  let nx = "";
+  if(s.next){
+    nx = `<div class="stageend-next"><div class="stageend-ntitle">下一幕 · 第 ${s.next.no} 幕《${esc(s.next.title)}》</div>`
+      + (s.next.firstTitle ? `<div class="stageend-nmeta">开场事件：${esc(s.next.firstTitle)}${s.next.actors && s.next.actors.length ? ` · 在场：${esc(s.next.actors.join("、"))}` : ""}</div>` : "")
+      + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">进入下一幕 ›</button></div>`;
+  }else{
+    nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">这本书的原著线到此结束，可以自由聊聊，或回选幕重走一幕。</div></div>`;
+  }
+  return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",15)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
+    + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
+    + (ev ? `<div class="stageend-sec">关键事件</div><ul class="stageend-list">${ev}</ul>` : "")
+    + (ch ? `<div class="stageend-sec">你的选择</div>${ch}` : "")
+    + nx + `</div>`;
+}
+/* 转场分隔消息（进场时垫在开场白之前）：仅第 2 幕起，带上一幕前情提要 */
+function plotlineDivMsg(trav){
+  try{
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId || typeof RP_PLOTRUN === "undefined") return null;
+    const st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st) return null;
+    const tr = RP_PLOTRUN.transitionFor(st.runId, st.stageId);
+    if(!tr) return null;
+    return { role:"assistant", stageDiv: tr, ts: Date.now(),
+      content: "—— 第" + tr.stageNo + "幕《" + tr.stageTitle + "》 ——" };
+  }catch(e){ return null; }
+}
 /* 剧情线 v27: 原著剧情大纲(读者可编辑)。数据源自蒸馏管线(www/data/char_plots.js)。
    char_plots.js 按 runId 分层: CHAR_PLOTS[runId][角色名]。分层是必须的 —— 不同书里
    同名角色只按名字取会泄露别的书的剧情。旧版本 char_plots.js 是扁平的
@@ -637,7 +668,21 @@ try{
       if(_st2 && _st2.currentNodeId){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text);
-        if(!_wasFin && RP_PLOTRUN.isFinished(_st2)) achvUnlock("plotline_1");
+        if(!_wasFin && RP_PLOTRUN.isFinished(_st2)){
+          achvUnlock("plotline_1");
+          /* 幕末结算卡：走完一幕的当轮把结算追加进历史（去重防重复触发） */
+          try{
+            const _settle = RP_PLOTRUN.settlementFor(_st2);
+            if(_settle){
+              const _hh = getHist(k);
+              if(_hh && !_hh.some(m=>m && m.stageEnd && m.stageEnd.stageId === _settle.stageId)){
+                _hh.push({role:"assistant", stageEnd:_settle, ts:Date.now(),
+                  content:"【本幕结算】《" + _settle.stageTitle + "》走完（" + _settle.done + "/" + _settle.total + "）。"});
+                saveHist(k, _hh);
+              }
+            }
+          }catch(e){}
+        }
       }
     }
   }

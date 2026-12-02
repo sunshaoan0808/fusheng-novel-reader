@@ -193,6 +193,72 @@ function directorBlock(state){
   return lines.join("\n");
 }
 
+/* ---------- 分幕开场 (2026-12-02 蒸馏时预生成, 见管线 stage_openings) ---------- */
+function stageOpening(state){
+  if(!state) return null;
+  var s = stageById(state.runId, state.stageId);
+  var op = s && s.opening;
+  if(!op || !op.text) return null;
+  return op;
+}
+function stageBrief(state){
+  if(!state) return null;
+  var s = stageById(state.runId, state.stageId);
+  if(!s) return null;
+  var nodes = stageNodes(state.runId, state.stageId);
+  var first = nodes.length ? nodes[0] : null;
+  var chars = { };
+  (directorOf(state.runId) || {}).characters;
+  var dd = directorOf(state.runId);
+  var cmap = {};
+  ((dd && dd.characters) || []).forEach(function(c){ cmap[c.id] = c.name; });
+  var actors = first ? (first.actorIds || []).map(function(a){ return cmap[a] || a; }) : [];
+  return { title: s.title || "", description: s.description || "",
+    firstTitle: first ? (first.title || "") : "",
+    firstIntent: first ? (first.intent || "") : "", actors: actors };
+}
+
+/* ---------- 幕生命周期: 结算 / 预告 / 转场前情 (2026-12-02, 纯确定性零 LLM) ---------- */
+function settlementFor(state){
+  if(!state || !isFinished(state)) return null;
+  var stage = stageById(state.runId, state.stageId);
+  var nodes = stageNodes(state.runId, state.stageId);
+  var byId = {}; nodes.forEach(function(n){ if(n && n.id) byId[n.id] = n; });
+  var doneIds = state.completedNodeIds || [];
+  var keyEvents = [];
+  doneIds.forEach(function(id){ var n = byId[id]; if(n && n.execution === "foreground") keyEvents.push(cut(n.title, 30)); });
+  if(!keyEvents.length) doneIds.slice(0, 8).forEach(function(id){ var n = byId[id]; if(n) keyEvents.push(cut(n.title, 30)); });
+  keyEvents = keyEvents.slice(0, 8);
+  var cmap = {};
+  ((directorOf(state.runId) || {}).characters || []).forEach(function(c){ cmap[c.id] = c.name; });
+  var choices = (state.choices || []).slice(-5).map(function(c){
+    var n = byId[c.nodeId];
+    return { node: n ? cut(n.title, 30) : "", choice: cut(c.choice, 60) };
+  }).filter(function(c){ return c.choice; });
+  var stages = stagesOf(state.runId), idx = -1;
+  stages.forEach(function(s, i){ if(s.id === state.stageId) idx = i; });
+  var next = null;
+  if(idx >= 0 && idx + 1 < stages.length){
+    var ns = stages[idx + 1];
+    var nn = stageNodes(state.runId, ns.id);
+    var first = nn.length ? nn[0] : null;
+    next = { id: ns.id, title: ns.title || "", no: idx + 2,
+      firstTitle: first ? cut(first.title, 30) : "",
+      actors: first ? (first.actorIds || []).slice(0, 4).map(function(a){ return cmap[a] || a; }) : [] };
+  }
+  return { runId: state.runId, stageId: state.stageId,
+    stageTitle: stage ? (stage.title || "") : "", stageNo: idx + 1, totalStages: stages.length,
+    done: doneIds.length, total: nodes.length, keyEvents: keyEvents, choices: choices, next: next };
+}
+function transitionFor(runId, stageId){
+  var stages = stagesOf(runId), idx = -1;
+  stages.forEach(function(s, i){ if(s.id === stageId) idx = i; });
+  if(idx <= 0) return null;
+  var prev = stages[idx - 1], cur = stages[idx];
+  return { stageNo: idx + 1, stageTitle: cur.title || "",
+    prevTitle: prev.title || "", prevRecap: cut(prev.description || "", 120) };
+}
+
 /* ---------- 选幕 UI 数据 ---------- */
 function listStages(runId){
   var stages = stagesOf(runId), out = [], i;
@@ -238,6 +304,8 @@ var api = {
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
   nodeById:nodeById, stageById:stageById,
+  stageOpening:stageOpening, stageBrief:stageBrief,
+  settlementFor:settlementFor, transitionFor:transitionFor,
   _cut:cut
 };
 return api;

@@ -643,6 +643,18 @@ const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}<
 if(m.pushNote){
   return __sep + `<div class="pushnote">${icon("clapperboard",13)} 剧情推进</div>`;
 }
+/* 幕转场分隔卡：第 N 幕 + 前情提要，居中呈现，不占气泡 */
+if(m.stageDiv){
+  const d = m.stageDiv;
+  return __sep + `<div class="stagediv"><div class="stagediv-no">第 ${d.stageNo} 幕</div>`
+    + `<div class="stagediv-title">《${esc(d.stageTitle)}》</div>`
+    + (d.prevRecap ? `<div class="stagediv-recap">前情 · 上一幕《${esc(d.prevTitle)}》：${esc(d.prevRecap)}</div>` : "")
+    + `</div>`;
+}
+/* 幕末结算卡：关键事件 / 玩家选择 / 下一幕预告 */
+if(m.stageEnd){
+  return __sep + stageEndHTML(m.stageEnd);
+}
 const mtype = m.mtype || (m.role==="user" ? "player" : "char");
 const who = m.role==="user"
 ? (mtype==="narr" ? icon("scroll")+" 旁白" : (mtype==="npc" ? (m.speaker||"我") : travPlayerName()))
