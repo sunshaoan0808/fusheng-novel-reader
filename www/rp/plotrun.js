@@ -227,6 +227,19 @@ function directorBlock(state){
   /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
   if(state.risky && state.risky[node.id])
     lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");
+  /* NPC 目标线（四期）：当前演员的图谋（按幕门控解锁）+ 里程碑 beat */
+  if(typeof RP_SCHEME !== "undefined" && RP_SCHEME.linesFor){
+    var _sIdx = stagesOf(state.runId).findIndex(function(x){ return x.id === state.stageId; });
+    if(_sIdx >= 0){
+      var _scNames = actorNames(state.runId, node); /* 本函数内 actors 是原始 actorIds（带前缀），图谋按人物名查 */
+      var _scLines = RP_SCHEME.linesFor(state.runId, _scNames, _sIdx, 2);
+      if(_scLines.length)
+        lines.push("【人物图谋（各有算盘）】\n" + _scLines.join("\n")
+          + "\n（图谋是人物的暗线：言行朝目标使劲即可，不要让人物直白说破自己的图谋。）");
+      var _beat = RP_SCHEME.beatFor(state.id || state.runId, state.runId, _sIdx, _scNames);
+      if(_beat) lines.push(_beat);
+    }
+  }
   /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
    * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
   if(directorMode() === "free")

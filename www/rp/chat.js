@@ -854,13 +854,24 @@ function stageCardFor(runId, name, card, autoCtx){
   return card;
 }
 function stageTextFor(runId, name, card, autoCtx){
+  var t = "";
   try{
     if(typeof RP_STAGE !== "undefined"){
       var eff = RP_STAGE.effectiveSel(runId, name, card, autoCtx || null);
-      if(eff && eff.stageId) return RP_STAGE.renderStagePrompt(card, eff.stageId) || "";
+      if(eff && eff.stageId) t = RP_STAGE.renderStagePrompt(card, eff.stageId) || "";
     }
   }catch(e){}
-  return "";
+  /* 四期目标线（单聊）：深层目标 + 驱动，作为人物暗线注入（无幕门控） */
+  try{
+    if(typeof RP_SCHEME !== "undefined"){
+      var sc = RP_SCHEME.forActor(runId, name, null);
+      if(sc && sc.goal)
+        t += (t ? "\n" : "") + "【人物图谋】" + name + "的深层目标：" + sc.goal
+          + (sc.drives && sc.drives.length ? "；驱动：" + sc.drives.join("、") : "")
+          + "。让其言行始终朝这个目标暗暗使劲，不要直白说破。";
+    }
+  }catch(e){}
+  return t;
 }
 /* PPA 二遍对齐的对齐依据: 铁律 + 弧光 + 画像库(profile3) + 故事进度约束一句话 */
 function ppaBasisFor(runId, name, card, storyKey, arcText){
