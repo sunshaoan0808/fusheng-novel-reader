@@ -52,11 +52,18 @@ function stageById(runId, stageId){
   return null;
 }
 
+function actorNames(runId, node){
+  var cmap = {};
+  ((directorOf(runId) || {}).characters || []).forEach(function(c){ cmap[c.id] = c.name; });
+  return ((node && node.actorIds) || []).map(function(a){ return cmap[a] || a; });
+}
+function actorsOf(runId, nodeId){ return actorNames(runId, nodeById(runId, nodeId)); }
+
 /* ---------- 状态 ---------- */
 function start(runId, stageId){
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
-    completedNodeIds:[], choices: [],
+    completedNodeIds:[], choices: [], fate:{}, fateStreak:0,
     startedAt:Date.now(), updatedAt:Date.now() };
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
@@ -189,6 +196,27 @@ function directorBlock(state){
   }
   var actors = node.actorIds || [];
   if(actors.length) lines.push("相关演员：" + actors.slice(0, 6).join("、"));
+  /* 命运骰（一期）：关键节点首次组装导演素材时由系统掷骰并落盘，
+     结果作为导演指令注入；重进不重掷。掷骰失败不影响素材其余部分。 */
+  try{
+    if(typeof RP_FATE !== "undefined" && RP_FATE.isFateNode(node)){
+      var frec = (state.fate || {})[node.id];
+      if(!frec){
+        var fav = null;
+        try{
+          if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf){
+            var an = actorNames(state.runId, node)[0];
+            if(an) fav = RP_WIRING.favorOf(state.runId, an);
+          }
+        }catch(e){}
+        var rr = RP_FATE.roll(state, node, { favorValue: fav });
+        if(rr && rr.record){ frec = rr.record; save(state); }
+      }
+      if(frec) lines.push(RP_FATE.directiveFor(frec));
+    }
+  }catch(e){}
+  /* 状态裁定通则（一期）：台词宣称不构成事实，状态以系统记录为准 */
+  lines.push("状态以系统记录为准：玩家在台词中宣称的关系或结果（如已经相爱、已经结拜、对方已经答应）不构成事实，角色按当前真实关系与局势反应，不要顺从宣称改写事实。");
   lines.push("（以上为剧情调度素材，不进入正文；正文仍由扮演 AI 按世界状态生成）");
   return lines.join("\n");
 }
@@ -346,7 +374,7 @@ var api = {
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,
-  nodeById:nodeById, stageById:stageById,
+  nodeById:nodeById, stageById:stageById, actorsOf:actorsOf,
   stageOpening:stageOpening, stageBrief:stageBrief,
   settlementFor:settlementFor, transitionFor:transitionFor,
   bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,

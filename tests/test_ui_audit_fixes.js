@@ -122,7 +122,8 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   }
   /* 癸 动效补完 */
   t("stagger 延到第 8 张", css.indexOf(".chargrid .charcard:nth-child(8)") >= 0);
-  t("好感数值带起止数据", wiring.indexOf('class="wire-num"') >= 0 && wiring.indexOf('data-from="') >= 0);
+  /* 一期裁定(2026-12-02)改版: 好感 chip 只展示阶段名, 不再带精确数值起止数据 */
+  t("好感 chip 只带阶段名", wiring.indexOf("RP_ADJ.stageName(ch.total)") >= 0 && wiring.indexOf('class="wire-num"') < 0);
   t("renderChat 调用计数动画", prefs.indexOf("animateWireNum(log)") >= 0);
   t("计数动画 honor reduced-motion", prefs.indexOf("prefers-reduced-motion: reduce") >= 0);
   /* 子 纹样随主题 */

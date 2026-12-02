@@ -658,6 +658,10 @@ return `<div class="msg sysmsg"><div class="msgcol">${endingHTML(m.ending)}</div
 if(m.stageEnd){
   return __sep + stageEndHTML(m.stageEnd);
 }
+/* 命运骰卡（一期）：系统掷骰结果，居中呈现 */
+if(m.fate){
+  return __sep + fateHTML(m.fate);
+}
 const mtype = m.mtype || (m.role==="user" ? "player" : "char");
 const who = m.role==="user"
 ? (mtype==="narr" ? icon("scroll")+" 旁白" : (mtype==="npc" ? (m.speaker||"我") : travPlayerName()))

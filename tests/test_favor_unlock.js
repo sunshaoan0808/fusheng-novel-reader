@@ -14,19 +14,31 @@ global.localStorage = {
   removeItem(k){ delete store[k]; }
 };
 global.createFavorEngine = require("../" + WWW + "/rp/status.js").createFavorEngine;
+global.RP_ADJUDICATE = require("../" + WWW + "/rp/adjudicate.js");
 const W = require("../" + WWW + "/rp/wiring.js");
 
 const t0 = W.favorTier("r1", "林黛玉");
 t("初始档疏远、全门关", t0 && t0.value === 0 && t0.levelName === "疏远" && !t0.gates.inner && !t0.gates.deep && !t0.gates.voice);
+/* 一期裁定：事件通道单轮封顶 ±15、无里程碑不得越阶；越阶只认 milestone 事件 */
 const d1 = W.applyFavorDelta("r1", "林黛玉", 45);
-t("送礼式 +45 落账", d1 && d1.total === 45 && W.favorOf("r1", "林黛玉") === 45);
+t("事件 +45 封顶到 15、未越阶", d1 && d1.total === 15 && W.favorOf("r1", "林黛玉") === 15);
 const t1 = W.favorTier("r1", "林黛玉");
-t("45 分开 inner 门", t1.gates.inner === true && t1.gates.deep === false && t1.levelName === "友善");
-W.applyFavorDelta("r1", "林黛玉", 40);
+t("15 分仍疏远、inner 关", t1.gates.inner === false && t1.levelName === "疏远");
+W.applyFavorDelta("r1", "林黛玉", 45, { milestone: true });
+W.applyFavorDelta("r1", "林黛玉", 45, { milestone: true });
+const t1b = W.favorTier("r1", "林黛玉");
+t("里程碑两次到 45、友善开 inner", t1b.value === 45 && t1b.gates.inner === true && t1b.gates.deep === false && t1b.levelName === "友善");
+W.applyFavorDelta("r1", "林黛玉", 45, { milestone: true });
+W.applyFavorDelta("r1", "林黛玉", 45, { milestone: true });
+W.applyFavorDelta("r1", "林黛玉", 45, { milestone: true });
 const t2 = W.favorTier("r1", "林黛玉");
-t("85 分全门开、档倾心", t2.value === 85 && t2.gates.deep && t2.gates.voice && t2.levelName === "倾心");
+t("里程碑续推到 90、倾心全门开", t2.value === 90 && t2.gates.deep && t2.gates.voice && t2.levelName === "倾心");
 const d2 = W.applyFavorDelta("r1", "林黛玉", -200);
-t("负向钳制到 0", d2.total === 0 && W.favorOf("r1", "林黛玉") === 0);
+t("负向事件封顶且不越阶、停在倾心下限", d2.total === 80 && W.favorOf("r1", "林黛玉") === 80);
+const d3 = W.applyFavorDelta("r1", "林黛玉", -200, { milestone: true });
+t("里程碑负向可越一阶", d3.total === 65 && W.favorOf("r1", "林黛玉") === 65);
+W.setFavor("r1", "林黛玉", 0);
+t("手动通道仍可归零", W.favorOf("r1", "林黛玉") === 0);
 
 /* ---- portrait 亲近包门控 ---- */
 const ctx = {console, setTimeout, clearTimeout};

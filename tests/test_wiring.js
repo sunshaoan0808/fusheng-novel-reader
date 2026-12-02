@@ -23,6 +23,7 @@ global.createDiary = require("../www/rp/diary.js").createDiary;
 global.createSceneManager = require("../www/rp/scene.js").createSceneManager;
 global.createNotificationCenter = require("../www/rp/system.js").createNotificationCenter;
 global.RP_BEATS = require("../www/rp/beats.js");
+global.RP_ADJUDICATE = require("../www/rp/adjudicate.js");
 
 const W = require("../www/rp/wiring.js");
 
@@ -86,7 +87,8 @@ const W = require("../www/rp/wiring.js");
 {
   const r = await W.settleReply("正文。\n<status>\n好感: +3\n贾母好感： 40\n</status>", { runId: "r1", name: "林黛玉" });
   assert.ok("同引擎累积到 8", W.favorOf("r1", "林黛玉") === 8);
-  assert.ok("具名键设定模式", r.favorChanges.some(c => c.name === "贾母" && c.total === 40 && c.mode === "set"));
+  /* 一期裁定：模型写绝对值 40 不再直接落账——转增量后单轮封顶 +5（贾母 0->5） */
+  assert.ok("具名键设定被裁定为封顶增量", r.favorChanges.some(c => c.name === "贾母" && c.total === 5 && c.mode === "increment"));
 }
 
 /* 4. 剧本行驱动立绘状态 */
@@ -128,7 +130,7 @@ const W = require("../www/rp/wiring.js");
 /* 8. revertFavor：重生回滚上一候选再结算 */
 {
   const a = await W.settleReply("甲版。\n<status> 好感: +10 </status>", { runId: "r2", name: "宝玉" });
-  assert.ok("候选甲结算到 10", W.favorOf("r2", "宝玉") === 10);
+  assert.ok("候选甲 +10 被单轮封顶到 5", W.favorOf("r2", "宝玉") === 5);
   const b = await W.settleReply("乙版。\n<status> 好感: +4 </status>", { runId: "r2", name: "宝玉", revertFavor: a.favorChanges });
   assert.ok("回滚甲版后只剩乙版 4", W.favorOf("r2", "宝玉") === 4 && b.favorChanges[0].total === 4);
 }
@@ -181,9 +183,9 @@ const W = require("../www/rp/wiring.js");
       { kind: "check", text: "判定（属性 50）：掷出 23，成功" }
     ]
   });
-  /* 2026-11-23 美化癸: 当前值包进 .wire-num(带 data-from/to 供滚动计数), 文案不变 */
-  assert.ok("wireHTML 好感 chip 带当前值", html.indexOf("林黛玉 好感 +5 · 当前 ") >= 0
-    && html.indexOf('<span class="wire-num" data-from="57" data-to="62">62</span>') >= 0);
+  /* 一期裁定: chip 只展示关系阶段名(62->亲近), 不展示精确数值 */
+  assert.ok("wireHTML 好感 chip 带阶段名", html.indexOf("林黛玉 好感 +5 · 亲近") >= 0
+    && html.indexOf("wire-num") < 0 && html.indexOf("62") < 0);
   assert.ok("wireHTML 好感通知不重复", (html.match(/好感 \+5/g) || []).length === 1);
   assert.ok("wireHTML cg 通知带 ×2", html.indexOf("图鉴 +cg_x ×2") >= 0 && html.indexOf('wirechip cg') >= 0);
   assert.ok("wireHTML 空输入为空串", W.wireHTML(null) === "" && W.wireHTML({ favorChanges: [], notices: [] }) === "");

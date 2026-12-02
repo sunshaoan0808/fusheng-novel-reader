@@ -47,6 +47,13 @@ function stageEndHTML(s){
     + (ch ? `<div class="stageend-sec">你的选择</div>${ch}` : "")
     + nx + `</div>`;
 }
+/* 命运骰卡（一期）：关键节点的系统掷骰结果，玩家可见、落盘不重掷 */
+function fateHTML(f){
+  if(!f) return "";
+  const label = (typeof RP_FATE !== "undefined" && RP_FATE.TIER_LABEL[f.tier]) || f.tier || "";
+  return `<div class="stageend fatecard"><div class="stageend-head">🎲 命运骰 · 《${esc(f.title || "")}》</div>`
+    + `<div class="stageend-meta">掷出 ${f.roll} · 成功率 ${f.chance}% —— ${esc(label)}${f.upgraded ? "（连续受挫，命运保底）" : ""}</div></div>`;
+}
 /* 转场分隔消息（进场时垫在开场白之前）：仅第 2 幕起，带上一幕前情提要 */
 function plotlineDivMsg(trav){
   try{
@@ -706,7 +713,33 @@ try{
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
       if(_st2 && _st2.currentNodeId){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
+        const _doneNodeId = _st2.currentNodeId;
+        const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
         RP_PLOTRUN.completeNode(_st2, _st2.currentNodeId, text);
+        /* 一期裁定：好感只认系统事件——节点完成给在场演员落账
+           （背景 +4 / 前台决策 +6 / 命运节点 +8 且可越一阶），走事件通道裁定 */
+        try{
+          const _dn = RP_PLOTRUN.nodeById(_st2.runId, _doneNodeId);
+          const _isFate = typeof RP_FATE !== "undefined" && !!(_dn && RP_FATE.isFateNode(_dn));
+          const _amt = _isFate ? 8 : (_dn && _dn.execution === "foreground" ? 6 : 4);
+          (RP_PLOTRUN.actorsOf(_st2.runId, _doneNodeId) || []).slice(0, 3).forEach(function(_nm){
+            try{ RP_WIRING.applyFavorDelta(_st2.runId, _nm, _amt, { milestone: _isFate }); }catch(e){}
+          });
+        }catch(e){}
+        /* 命运骰卡：本节点刚掷过骰就把结果卡落进历史（同节点只落一次） */
+        try{
+          if(_fateRec && _fateRec.fresh && typeof RP_FATE !== "undefined"){
+            const _fh = getHist(k);
+            if(_fh && !_fh.some(m=>m && m.fate && m.fate.nodeId === _fateRec.nodeId)){
+              _fh.push({role:"assistant", fate:{nodeId:_fateRec.nodeId, title:_fateRec.title,
+                roll:_fateRec.roll, chance:_fateRec.chance, tier:_fateRec.tier, upgraded:!!_fateRec.upgraded},
+                ts:Date.now(), content: RP_FATE.cardText(_fateRec)});
+              saveHist(k, _fh);
+            }
+            _fateRec.fresh = false;
+            RP_PLOTRUN.save(_st2);
+          }
+        }catch(e){}
         if(!_wasFin && RP_PLOTRUN.isFinished(_st2)){
           achvUnlock("plotline_1");
           /* 幕末结算卡：走完一幕的当轮把结算追加进历史（去重防重复触发） */

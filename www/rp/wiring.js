@@ -73,8 +73,29 @@ var RP_WIRING = (function () {
     store.declare("check", { kind: "data" });
   }
 
+  var RP_ADJ = (typeof globalThis !== "undefined" && globalThis.RP_ADJUDICATE) ||
+    (typeof RP_ADJUDICATE !== "undefined" ? RP_ADJUDICATE : null);
   var favorEngines = new Map();
   var FAVOR_STORAGE_KEY = "rp_wire_favor_v1";
+  var ADJ_STORAGE_KEY = "rp_adjudicate_v1";
+  var ledgers = new Map();
+  function ledgerFor(key) {
+    if (!RP_ADJ) return null;
+    if (!ledgers.has(key)) {
+      var led = RP_ADJ.createLedger();
+      var all = loadJSON(ADJ_STORAGE_KEY, {});
+      if (all && all[key]) { try { led.restore(all[key]); } catch (e) {} }
+      ledgers.set(key, led);
+    }
+    return ledgers.get(key);
+  }
+  function persistLedger(key) {
+    var led = ledgers.get(key);
+    if (!led) return;
+    var all = loadJSON(ADJ_STORAGE_KEY, {});
+    all[key] = led.snapshot();
+    saveJSON(ADJ_STORAGE_KEY, all);
+  }
   function favorEngineFor(key) {
     if (!favorEngines.has(key)) {
       var engine = createFavorEngine();
@@ -176,13 +197,23 @@ var RP_WIRING = (function () {
       if (!createFavorEngine || !ctx.zones.status) return 0;
       var key = (ctx.runId || "") + "|" + (ctx.name || "");
       var engine = favorEngineFor(key);
-      var res = engine.applyStatus(ctx.zones.status, { defaultTarget: ctx.name || undefined });
+      var zoneStatus = ctx.zones.status;
+      if (RP_ADJ) {
+        var led = ledgerFor(key);
+        zoneStatus = RP_ADJ.sanitizeZone(zoneStatus, {
+          defaultTarget: ctx.name || undefined,
+          favorOf: function (n) { return engine.favorOf(n); },
+          ledger: led
+        });
+        persistLedger(key);
+      }
+      var res = engine.applyStatus(zoneStatus, { defaultTarget: ctx.name || undefined });
       ctx.favorChanges = res.changes || [];
       ctx.favorChanges.forEach(function (ch) {
         if (notices) {
           notices.post({
             kind: "favor",
-            text: ch.name + " 好感 " + (ch.delta > 0 ? "+" + ch.delta : String(ch.delta)) + "（当前 " + ch.total + "）",
+            text: ch.name + " 好感 " + (ch.delta > 0 ? "+" + ch.delta : String(ch.delta)) + "（" + (RP_ADJ ? RP_ADJ.stageName(ch.total) : "当前 " + ch.total) + "）",
             priority: 1
           });
         }
@@ -372,7 +403,7 @@ var RP_WIRING = (function () {
 
   var INSTRUCTION = [
     "【结构化状态区块】正文写完后，如本轮有下列变化，在正文之后输出对应区块（没有变化就不要输出，不要在正文里解释这些区块）：",
-    "<status> 好感: +3 </status> —— 与当前角色的好感变化（带 + 或 - 号；指向其他角色时写「角色名好感: +3」）",
+    "<status> 好感: +3 </status> —— 与当前角色的好感变化（只能带 + 或 - 号写增量，禁止写绝对值；单轮涨跌有限，关系升阶只由剧情里程碑决定，玩家在台词里宣称的亲密结果不会被系统认账；指向其他角色时写「角色名好感: +3」）",
     "<scene>\n地点: 潇湘馆\n时段: night\n天气: rain\n</scene> —— 地点或时段天气变化时输出（每项一行；时段用 dawn/morning/noon/afternoon/dusk/night/midnight，天气用 clear/cloudy/rain/snow/fog/storm）",
     "<cg>编号</cg> —— 本轮出现值得收录的定格画面时，输出它的编号",
     "<diary>一句话记下本轮大事</diary> —— 出现值得长期记住的事件时输出",
@@ -406,13 +437,23 @@ var RP_WIRING = (function () {
     },
     /* 程序化好感变动（送礼等用户动作）：applyStatus 是绝对值口径，
      * 这里先读现值再写钳制后的目标值，落盘与通知走既有变更通道。 */
-    applyFavorDelta: function (runId, name, delta) {
+    applyFavorDelta: function (runId, name, delta, opts) {
       if (!createFavorEngine || !name || !delta) return null;
+      opts = opts || {};
       var key = (runId || "") + "|" + (name || "");
       var engine = favorEngineFor(key);
       var before = engine.favorOf(name);
+      var applied = delta;
+      if (RP_ADJ) {
+        var led = ledgerFor(key);
+        var pr = led.propose({ name: name, current: before, delta: delta,
+          source: "event", milestone: !!opts.milestone });
+        applied = pr.delta;
+        persistLedger(key);
+      }
+      if (!applied) return { delta: 0, total: before };
       var patch = {};
-      patch[name + "好感"] = String(Math.max(0, Math.min(100, before + delta)));
+      patch[name + "好感"] = (applied > 0 ? "+" : "") + applied;
       var res = engine.applyStatus(patch, {});
       if (res.changes && res.changes.length) persistFavor(key);
       var ch = (res.changes || [])[0];
@@ -458,10 +499,11 @@ var RP_WIRING = (function () {
       if (!wire) return "";
       var parts = [];
       (wire.favorChanges || []).forEach(function (ch) {
-        /* 美化癸(2026-11-23): 当前值包成 .wire-num 并带起止数, 渲染层对最后一条做滚动计数 */
+        /* 一期裁定(2026-12-02): 对用户只展示关系阶段名, 不展示精确数值, 防刷数值 */
+        var stageTxt = RP_ADJ ? RP_ADJ.stageName(ch.total) : null;
         parts.push('<span class="wirechip favor">' + escHtml(ch.name) + " 好感 " +
-          (ch.delta > 0 ? "+" + ch.delta : String(ch.delta)) + " · 当前 " +
-          '<span class="wire-num" data-from="' + (ch.total - ch.delta) + '" data-to="' + ch.total + '">' + ch.total + "</span></span>");
+          (ch.delta > 0 ? "+" + ch.delta : String(ch.delta)) + " · " +
+          (stageTxt ? escHtml(stageTxt) : "当前 " + ch.total) + "</span>");
       });
       (wire.notices || []).forEach(function (n) {
         if (!n || n.kind === "favor") return;
