@@ -1,0 +1,62 @@
+/* 浮生 · app 分段 22：图鉴与回忆墙（2026-12-02 新增，非迁移）。
+ * 把已有的三份数据变成可逛的页面：CG 图鉴（rp_wire_cg_v1 解锁名单 +
+ * nd_cg_art_v1 留底图）、回忆墙（rp_wire_diary_v1 大事记）、成就汇总。
+ * 数据都由扮演链路自动积累，这里只读不写。 */
+"use strict";
+
+function galleryData(){
+  let unlocked = [];
+  try{ unlocked = (JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked) || []; }catch(e){}
+  let art = {};
+  try{ art = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}"); }catch(e){}
+  const cgs = unlocked.map(id => ({ id: String(id), title: String(id), img: art[id] || "" }));
+  let diary = [];
+  try{ diary = (JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []; }catch(e){}
+  diary = diary.slice().reverse();
+  const achv = (typeof RP_ACHV !== "undefined")
+    ? { n: RP_ACHV.count(), total: RP_ACHV.DEFS.length } : { n: 0, total: 0 };
+  return { cgs: cgs, diary: diary, achv: achv };
+}
+
+function showGallery(){
+  __backAction = ()=>showSettings();
+  document.body.classList.remove("chatmode", "immersive");
+  titleEl.textContent = "🖼 图鉴与回忆";
+  subEl.textContent = "名场面定格 · 大事记 · 成就";
+  const d = galleryData();
+  const zoomId = window.__galleryZoom || "";
+  const zoomCg = d.cgs.filter(c => c.id === zoomId)[0];
+  let html = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`;
+  if(zoomCg && zoomCg.img){
+    html += `<div class="card"><div class="name" style="font-size:calc(15px * var(--fs))">${esc(zoomCg.title)}</div>`
+      + `<img src="${esc(zoomCg.img)}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`
+      + `<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="galleryZoom('')">收起</button></div></div>`;
+  }
+  html += `<h2 class="sec">${icon("image", 14)} CG 图鉴（${d.cgs.length}）</h2>`;
+  if(d.cgs.length){
+    html += `<div class="cggrid">` + d.cgs.map(c =>
+      `<div class="cgtile" onclick="galleryZoom(${jq(c.id)})">`
+      + (c.img ? `<img src="${esc(c.img)}" alt="">` : `<div class="cgph">${icon("image", 26)}</div>`)
+      + `<div class="cgname">${esc(c.title)}</div></div>`).join("") + `</div>`
+      + `<div class="hint">剧情推进时 AI 定格的名场面会自动解锁到这里；点一张看大图。</div>`;
+  } else {
+    html += `<div class="empty">还没有解锁 CG<br><span style="font-size:calc(12px * var(--fs))">在聊天里推进剧情，名场面会被定格收进图鉴</span></div>`;
+  }
+  html += `<h2 class="sec">${icon("bookmark", 14)} 回忆墙 · 大事记（${d.diary.length}）</h2>`;
+  if(d.diary.length){
+    html += d.diary.map(e => `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">${esc(e.title || "大事记")}</div>`
+      + `<div class="kv" style="margin-top:4px">${esc(e.body || "")}</div>`
+      + (e.round != null ? `<div class="meta" style="margin-top:4px">第 ${esc(String(e.round))} 轮</div>` : "")
+      + `</div>`).join("");
+  } else {
+    html += `<div class="empty">还没有大事记<br><span style="font-size:calc(12px * var(--fs))">剧情里的重大事件会被自动记下来，钉在这面墙上</span></div>`;
+  }
+  html += `<h2 class="sec">🏆 成就</h2><div class="card"><div class="kv">已解锁 ${d.achv.n}/${d.achv.total}（含「循线者」「完本者」等剧情里程碑）</div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button></div></div>`;
+  html += `<div style="height:40px"></div>`;
+  view.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+
+window.showGallery = showGallery;
+window.galleryZoom = (id)=>{ window.__galleryZoom = id || ""; showGallery(); };

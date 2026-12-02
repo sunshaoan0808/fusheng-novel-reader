@@ -14,6 +14,7 @@ var DEFS = [
 {id:"lore_1",     name:"世界建筑师", desc:"创建一条世界书", icon:"book-open"},
 {id:"traverse_1", name:"穿越者",   desc:"完成一次穿越开局", icon:"scroll"},
 {id:"plotline_1", name:"循线者",   desc:"走完一幕原著剧情线", icon:"clapperboard"},
+{id:"plotline_all", name:"完本者", desc:"走完一本书的全部幕", icon:"bookmark"},
 {id:"edit_1",     name:"精雕细琢", desc:"编辑一条聊天消息", icon:"edit"},
 {id:"swipe_1",    name:"再来一次", desc:"使用重生/换一条回答", icon:"dice"},
 ];

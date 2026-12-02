@@ -689,6 +689,7 @@ try{
           /* 幕末结算卡：走完一幕的当轮把结算追加进历史（去重防重复触发） */
           try{
             const _settle = RP_PLOTRUN.settlementFor(_st2);
+            if(_settle && !_settle.next) achvUnlock("plotline_all");
             if(_settle){
               const _hh = getHist(k);
               if(_hh && !_hh.some(m=>m && m.stageEnd && m.stageEnd.stageId === _settle.stageId)){
