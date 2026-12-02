@@ -1783,6 +1783,17 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_plan_row.st_done{ color:var(--gold); }
 .asst_plan_row.st_doing{ color:var(--ink, #e8e0cd); }
 .asst_msg.ai{ background:var(--card,rgba(236,228,211,.08)); }
+.asst_msg.user{ white-space:pre-wrap; }
+.asst_msg.ai{ line-height:1.65; }
+.amd-p{ margin:0 0 8px; }
+.amd-p:last-child{ margin-bottom:0; }
+.amd-ul{ margin:0 0 8px; }
+.amd-ul:last-child{ margin-bottom:0; }
+.amd-li{ position:relative; padding-left:14px; margin:2px 0; }
+.amd-li::before{ content:"·"; position:absolute; left:2px; color:var(--gold); font-weight:700; }
+.amd-h{ font-weight:700; color:var(--gold); margin:8px 0 4px; }
+.amd-h:first-child{ margin-top:0; }
+.amd-code{ background:rgba(127,127,127,.18); padding:0 4px; border-radius:4px; font-size:.92em; }
 .asst_chips{ padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; }
 .asst_chip{
   padding:6px 12px; border-radius:16px; font-size:calc(13px * var(--fs));

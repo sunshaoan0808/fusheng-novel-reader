@@ -61,11 +61,44 @@ window.asstChip = (text)=>{
   var i = document.getElementById("asst_in"); if(i) i.value = text;
   sendAssistant();
 };
+/* 小助手答复排版（2026-12-03 真机实报「完全没有排版」）：先转义再套轻量结构——
+ * 段落、列点、【小标题】、加粗、行内代码，杜绝整坨纯文本。 */
+function asstFmt(text){
+  var esc = (typeof escH === "function") ? escH : function(x){ return String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+  var inline = function(t){
+    return t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, '<span class="amd-code">$1</span>');
+  };
+  var isLi = function(ln){ return /^\s*[-•·]\s+/.test(ln) || /^\s*\d+[.、)]\s+/.test(ln); };
+  var isH = function(ln){ var t = ln.trim(); return /^【[^】]{1,24}】/.test(t) || /^#{1,3}\s+/.test(t); };
+  var html = [];
+  String(text == null ? "" : text).split(/\n{2,}/).forEach(function(block){
+    var lines = block.split("\n"), i = 0;
+    while(i < lines.length){
+      var ln = lines[i];
+      if(isLi(ln)){
+        var items = [];
+        while(i < lines.length && isLi(lines[i])){ items.push(lines[i].replace(/^\s*(?:[-•·]|\d+[.、)])\s+/, "")); i++; }
+        html.push('<div class="amd-ul">' + items.map(function(it){ return '<div class="amd-li">' + inline(esc(it)) + "</div>"; }).join("") + "</div>");
+      } else if(isH(ln)){
+        html.push('<div class="amd-h">' + inline(esc(ln.trim().replace(/^#{1,3}\s+/, ""))) + "</div>"); i++;
+      } else if(!ln.trim()){
+        i++;
+      } else {
+        var para = [];
+        while(i < lines.length && lines[i].trim() && !isLi(lines[i]) && !isH(lines[i])){ para.push(lines[i]); i++; }
+        if(para.length) html.push('<p class="amd-p">' + para.map(function(x){ return inline(esc(x)); }).join("<br>") + "</p>");
+        else i++;
+      }
+    }
+  });
+  return html.join("");
+}
 function asstSay(text, isUser){
   var box = document.getElementById("asst_msgs"); if(!box) return null;
   var d = document.createElement("div");
   d.className = "asst_msg " + (isUser ? "user" : "ai");
-  d.textContent = text;
+  if(isUser) d.textContent = text;
+  else d.innerHTML = asstFmt(text);
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
   return d;

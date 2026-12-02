@@ -26,7 +26,8 @@ await page.route("https://llm.test/**", async (route) => {
     const all = msgs.map(m => String(m.content || "")).join("\n");
     const users = msgs.filter(m => m.role === "user" && !String(m.content || "").startsWith("[工具结果"));
     const lastUser = users.length ? String(users[users.length - 1].content || "") : "";
-    if (all.includes("[工具结果·director_set_style]")) content = "好，悬疑档生效了，下一条回复就按悬疑来。";
+    if (lastUser.includes("排版")) content = "【进度小结】\n你第二幕刚开始，节奏不错。\n\n- 未收伏笔还有 **3 条**\n- 下一节点是旧梦之门\n\n接下来可以先把圆坑那条线推一推。";
+    else if (all.includes("[工具结果·director_set_style]")) content = "好，悬疑档生效了，下一条回复就按悬疑来。";
     else if (lastUser.includes("悬疑")) content = '<tool>{"name":"director_set_style","args":{"style":"mystery"}}</tool>';
     else if (all.includes("[工具结果·get_plot_progress]")) content = "你第一幕已经演完，第二幕刚开始。";
     else content = '<tool>{"name":"get_plot_progress","args":{"runId":"jiumeng"}}</tool>';
@@ -72,6 +73,24 @@ await page.waitForFunction(() => {
   return msgs.includes("悬疑档生效");
 }, null, { timeout: 15000 });
 ok("场景2 执行后配置落盘+续跑答复", true);
+
+/* 场景3: 答复排版（2026-12-03 真机实报「完全没有排版」） */
+await page.fill("#asst_in", "给我一个排版示范");
+await page.evaluate(() => sendAssistant());
+await page.waitForFunction(() => {
+  const ai = [...document.querySelectorAll(".asst_msg.ai")].pop();
+  return ai && ai.querySelector(".amd-li") && ai.textContent.includes("圆坑");
+}, null, { timeout: 15000 });
+const fmt = await page.evaluate(() => {
+  const ai = [...document.querySelectorAll(".asst_msg.ai")].pop();
+  return { b: !!ai.querySelector("b"), li: ai.querySelectorAll(".amd-li").length,
+    h: !!ai.querySelector(".amd-h"), blocks: ai.children.length };
+});
+ok("场景3 答复有加粗", fmt.b);
+ok("场景3 答复有列点", fmt.li === 2);
+ok("场景3 答复有小标题", fmt.h);
+ok("场景3 答复分块不是一坨", fmt.blocks >= 4);
+await page.screenshot({ path: "e2e/shot-assistant-fmt.png" });
 
 console.log("assistant e2e: " + pass + " pass, " + fail + " fail");
 await browser.close();
