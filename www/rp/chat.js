@@ -1085,6 +1085,15 @@ async function send(runId, name, text, opts){
       if(pushText) b.stats.hasPushStory = true;
     }
   }catch(e){}
+  /* 剧情计划: 持续性导演备忘, 每轮注入直到清除 */
+  try{
+    if(typeof RP_PLOTPLAN !== "undefined"){
+      var planText = RP_PLOTPLAN.injectPrompt(wsId);
+      if(planText && b.messages.length && b.messages[0].role === "system")
+        b.messages[0].content += "\n\n" + planText;
+      if(planText) b.stats.hasPlotPlan = true;
+    }
+  }catch(e){}
   /* 送礼纸条: 一次性注入, 让角色对刚收到的礼物自然反应 */
   try{
     if(typeof RP_GIFT !== "undefined"){
@@ -1730,6 +1739,14 @@ async function sendTraverse(travId, text, opts){
       var pushTextT = AGENT_PUSHSTORY.injectPrompt(wsIdT);
       if(pushTextT && b.messages.length && b.messages[0].role === "system")
         b.messages[0].content += "\n\n" + pushTextT;
+    }
+  }catch(e){}
+  /* 剧情计划（穿越会话）: 与单聊同口径持续注入 */
+  try{
+    if(typeof RP_PLOTPLAN !== "undefined"){
+      var planTextT = RP_PLOTPLAN.injectPrompt(wsIdT);
+      if(planTextT && b.messages.length && b.messages[0].role === "system")
+        b.messages[0].content += "\n\n" + planTextT;
     }
   }catch(e){}
   /* 剧情选项卡: 与单聊/群聊一致, 由 RP 设置里的选项开关控制 */

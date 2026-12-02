@@ -446,6 +446,37 @@ function wCompleteNode(args, ctx){
   return "节点「" + (n ? n.title : nodeId) + "」已标记完成，本幕进度 " + p.done + "/" + p.total + "。";
 }
 
+/* ================= 剧情计划工具 (讨论走向 → 钉住计划 → 每轮注入) ================= */
+function planKeyOf(ctx){
+  if(ctx.travId) return "nd_travchat_" + ctx.travId;
+  return ctx.chatId || null;
+}
+function tGetPlotPlan(args, ctx){
+  if(typeof RP_PLOTPLAN === "undefined") return "剧情计划模块不可用。";
+  var k = planKeyOf(ctx);
+  if(!k) return "当前不在聊天里，没有钉住的计划（计划是按聊天钉的）。";
+  var p = RP_PLOTPLAN.get(k);
+  return p ? "当前聊天钉着一份剧情计划（" + new Date(p.ts).toLocaleString() + "）：\n" + p.text
+    : "当前聊天还没有剧情计划。讨论好走向后用 set_plot_plan 钉上，后续剧情就会照着走。";
+}
+function wSetPlotPlan(args, ctx){
+  if(typeof RP_PLOTPLAN === "undefined") return "剧情计划模块不可用。";
+  var k = planKeyOf(ctx);
+  if(!k) return "当前不在聊天里，计划没地方钉。先打开要演的那个聊天再商量。";
+  var t = String(args.text || "").trim();
+  if(!t) return "计划是空的：把商量好的走向写成几条要点再钉。";
+  RP_PLOTPLAN.set(k, t);
+  return "剧情计划已钉在这个聊天上。从下一条回复起，每轮生成都会带着它走，直到你让我改或清掉。";
+}
+function wClearPlotPlan(args, ctx){
+  if(typeof RP_PLOTPLAN === "undefined") return "剧情计划模块不可用。";
+  var k = planKeyOf(ctx);
+  if(!k) return "当前不在聊天里。";
+  if(!RP_PLOTPLAN.get(k)) return "这个聊天本来就没有钉着的计划。";
+  RP_PLOTPLAN.clear(k);
+  return "剧情计划已清除，后续剧情不再受它约束。";
+}
+
 /* ================= 聊天现场工具 (一档②) ================= */
 function histKeyOf(ctx){
   if(ctx.chatId) return ctx.chatId;
@@ -711,6 +742,8 @@ function restoreSnap(snap){
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
     memSave(snap.prev);
+  }else if(snap.kind === "plotplan"){
+    if(snap.prev == null) RP_PLOTPLAN.clear(snap.id); else RP_PLOTPLAN.set(snap.id, snap.prev);
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
@@ -721,6 +754,28 @@ VERIFIES.remember = function(a){
   return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
 };
 VERIFIES.forget_memory = function(){ return "记忆现有 " + memLoad().length + " 条"; };
+PREVIEWS.set_plot_plan = function(a, ctx){
+  var old = "（无）";
+  try{
+    var p0 = RP_PLOTPLAN.get(planKeyOf(ctx));
+    if(p0) old = S(p0.text, 80);
+  }catch(e){}
+  return [{k: "剧情计划", from: old, to: S(String(a.text || ""), 80)}];
+};
+VERIFIES.set_plot_plan = function(a, ctx){
+  var p1 = RP_PLOTPLAN.get(planKeyOf(ctx));
+  return (p1 && p1.text === String(a.text || "").trim()) ? "已回读确认计划在位" : "⚠ 计划未钉上";
+};
+VERIFIES.clear_plot_plan = function(a, ctx){
+  return RP_PLOTPLAN.get(planKeyOf(ctx)) ? "⚠ 计划还在" : "已回读确认清除";
+};
+SNAPS.set_plot_plan = function(a, ctx){
+  var k = planKeyOf(ctx); if(!k) return null;
+  var p2 = null;
+  try{ p2 = RP_PLOTPLAN.get(k); }catch(e){}
+  return {kind: "plotplan", id: k, prev: p2 ? p2.text : null};
+};
+SNAPS.clear_plot_plan = SNAPS.set_plot_plan;
 VERIFIES.import_custom_stages = function(a, ctx){
   var rid3 = (a && a.runId) || ctx.runId;
   var ov = RP_WCOVERRIDE.load(rid3);
@@ -753,6 +808,7 @@ var READ_REQ = {
   push_story: ["get_plot_progress"],
   group_mute: ["list_books", "get_chat_transcript", "get_plot_progress"],
   import_custom_stages: ["list_custom_stages"],
+  set_plot_plan: ["get_plot_progress", "get_chat_transcript"],
 };
 
 /* ================= 可见计划 (二档⑤) ================= */
@@ -839,6 +895,11 @@ var TOOLS = {
       return "已带用户前往：" + args.page + (args.name ? " · " + args.name : "");
     }},
   get_chat_transcript: {ro: 1, desc: "读当前聊天的最近消息(分析现场/总结剧情用)", args: "{limit?}", run: tTranscript},
+  get_plot_plan: {ro: 1, desc: "看当前聊天钉着的剧情计划", args: "{}", run: tGetPlotPlan},
+  set_plot_plan: {desc: "把商量好的剧情走向钉成计划(后续每轮生成都遵循)", args: "{text: 计划要点, 几条短句}", run: wSetPlotPlan,
+    summary: function(a){ return "钉剧情计划：「" + S(a.text, 50) + "」"; }},
+  clear_plot_plan: {desc: "清掉当前聊天的剧情计划", args: "{}", run: wClearPlotPlan,
+    summary: function(){ return "清除当前聊天的剧情计划"; }},
   search_chat: {ro: 1, desc: "在当前聊天记录里搜关键词出现的位置", args: "{keyword}", run: tSearchChat},
   ask_user: {ask: 1, desc: "向用户提一个带选项的澄清问题(仅当请求有实质歧义、选错代价大时用)", args: "{question, options: [选项...最多4个], recommend?: 推荐的选项原文}", run: null},
   make_plan: {plan: 1, desc: "为多步任务列一份可见计划(超过两步先列计划)", args: "{steps: [每步一句话...]}", run: null},
@@ -923,6 +984,7 @@ function buildSystem(ctx){
     "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
     "任务超过两步时，先用 make_plan 列计划让用户看见，边做边 plan_update 打勾；一步的小事别列。",
     "用户让你巡检/给建议时：先用只读工具把进度、未收伏笔、聊天现场查清，最后用 ask_user 把 2-4 条建议做成选项（选项原文就是可执行的指令，如「把导演风格切成悬疑」），用户点哪条就办哪条；不要自动执行任何建议。",
+    "跟用户讨论剧情走向时，结合进度/伏笔/弧光/聊天现场给有依据的建议；商量定了，用 set_plot_plan 把走向写成几条要点钉住——之后每轮生成都会遵循它。改计划前先 get_plot_plan 看现版。",
     "",
     "【可用工具】",
     toolCatalog(),
@@ -1089,6 +1151,10 @@ function getContextView(ctx){
     var dn = pl.steps.filter(function(x){ return x.status === "done"; }).length;
     out.push("计划：" + dn + "/" + pl.steps.length + " 步完成" + (planUnfinished(pl) ? "（进行中）" : "（已收尾）"));
   }
+  try{
+    var pk = planKeyOf(ctx);
+    out.push("剧情计划：" + (pk && typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(pk) ? "已钉（本聊天）" : "无"));
+  }catch(e){}
   var mm = memLoad();
   out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
   out.push("可撤销改动：" + undoDepth() + " 次");
@@ -1103,6 +1169,7 @@ function chips(){
     {label: "导演切悬疑档", text: "帮我把导演风格切成悬疑"},
     {label: "帮我加条世界书", text: "帮我给这本书加一条世界书条目"},
     {label: "巡检一下给我建议", text: "巡检一下当前状态，最后用问题卡给我几条可点选的建议"},
+    {label: "讨论剧情走向", text: "跟我讨论一下接下来的剧情走向，商量好就把计划钉住"},
   ];
 }
 function getHistory(){ return convo; }
