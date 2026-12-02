@@ -1102,6 +1102,7 @@ function pushResult(name, out){
 
 async function runLoop(cfg, callChat, ctx, hooks){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
+  var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
   for(var step = 0; step < cap; step++){
     var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
     var raw = "", calls = null;
@@ -1150,10 +1151,16 @@ async function runLoop(cfg, callChat, ctx, hooks){
           pushResult(calls[cj].name || "tool", "排在这个写操作之后，本轮先停下，等用户确认后再继续。");
         return {text: pre, pending: pendingAction};
       }
+      var rkey = call.name + "|" + JSON.stringify(call.args || {});
+      if(readCache[rkey] != null){
+        if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
+        pushResult(call.name, "【重复查询】这一条本轮已经查过、结果没有变化，不要再重复调用同一个工具——直接用已查到的结果继续分析或回答。\n（上次结果）\n" + readCache[rkey]);
+        continue;
+      }
       readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
       var out;
-      try{ out = tool.run(call.args || {}, ctx || {}); }
+      try{ out = tool.run(call.args || {}, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
       catch(e){ out = "工具出错：" + (e && e.message || e); }
       pushResult(call.name, out);
     }

@@ -140,6 +140,25 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   r = await A.chat("列书", CFG, callChat, {runId: "r1"}, {});
   t("步数上限收口", r.text.indexOf("太多步") >= 0);
 
+  /* 9) 只读去重: 同名同参重复调用只真跑一次（2026-12-03 实跑实证修） */
+  A.clearHistory();
+  const origLS = ctx.RP_PLOTRUN.listStages;
+  let lsCalls = 0;
+  ctx.RP_PLOTRUN.listStages = function(){ lsCalls++; return origLS.apply(null, arguments); };
+  script = [
+    '<tool>{"name":"get_plot_progress","args":{}}</tool>',
+    '<tool>{"name":"get_plot_progress","args":{}}</tool>',
+    '<tool>{"name":"get_stage_detail","args":{"stage":1}}</tool>',
+    '<tool>{"name":"get_stage_detail","args":{"stage":2}}</tool>',
+    "查完了。",
+  ];
+  r = await A.chat("进度和两幕详情都看看", CFG, callChat, {runId: "r1"}, {});
+  ctx.RP_PLOTRUN.listStages = origLS;
+  t("同名同参只真跑一次", lsCalls === 1);
+  const histText = A.getHistory().map(m => m.content || "").join("\n");
+  t("重复调用被回喂去重提示", histText.indexOf("【重复查询】") >= 0);
+  t("不同参数不误杀", (histText.match(/【重复查询】/g) || []).length === 1 && r.text.indexOf("查完了") >= 0);
+
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });
