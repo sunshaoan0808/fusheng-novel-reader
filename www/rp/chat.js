@@ -1379,6 +1379,17 @@ function swipe(msg, dir){
   return true;
 }
 
+/* 删除当前候选版本（2026-12-02 缺口 #1 补件）：至少剩一个版本才允许删；
+ * 删后 ci 钳到有效范围，content 同步到新的当前版本。 */
+function delCandidate(msg){
+  if(!msg || !msg.candidates || msg.candidates.length < 2) return false;
+  var ci = msg.ci || 0;
+  msg.candidates.splice(ci, 1);
+  msg.ci = Math.min(ci, msg.candidates.length - 1);
+  msg.content = msg.candidates[msg.ci];
+  return true;
+}
+
 
 /* 群聊发送一轮。speakers: 本轮发言人序列（数组；兼容单个名字符串），
  * 依次生成，每位发言人都能看到本轮前面发言人的回复。
@@ -1762,7 +1773,7 @@ async function sendTraverse(travId, text, opts){
           worldState: RP_TRAVERSE.getState(travId)};
 }
 
-return {send: send, regenerate: regenerate, swipe: swipe, sendGroup: sendGroup,
+return {send: send, regenerate: regenerate, swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendTraverse: sendTraverse, errText: errTextFor,
         greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};

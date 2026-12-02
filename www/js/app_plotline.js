@@ -112,6 +112,12 @@ let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 if(RP.swipe(h[idx], dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
 };
+window.delCandidateMsg = (idx)=>{
+const k = chatKey(CHAT.runId, CHAT.name);
+let h = null;
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
+};
 window.regenMsg = async ()=>{
 /* P2-2: 与在飞流互斥——流式中重生会并发改同一批消息 */
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return; }

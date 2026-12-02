@@ -684,7 +684,8 @@ extra = `<div class="ghostbar"><button onclick="event.stopPropagation();retryGho
 if(m.candidates && m.candidates.length>1){
 extra += `<div class="swipe" onclick="event.stopPropagation()"><button onclick="swipeMsg(${jq(idx)},-1)">‹</button>`
 + `<span>${(m.ci||0)+1}/${m.candidates.length}</span>`
-+ `<button onclick="swipeMsg(${jq(idx)},1)">›</button></div>`;
++ `<button onclick="swipeMsg(${jq(idx)},1)">›</button>`
++ `<button onclick="event.stopPropagation();delCandidateMsg(${jq(idx)})" title="删除当前这个版本" aria-label="删除当前版本">✕</button></div>`;
 }
 /* P0: 穿越模式的 regenMsg 是坏的（CHAT.runId 为空），改走 regenMsgAt */
 const regenBtn = CHAT.mode==="traverse"

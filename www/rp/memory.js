@@ -536,6 +536,11 @@ return "这条消息已进入聊天记忆(摘要/版本链)。删掉它也会影
 
 /* 借鉴清单 Tier2 #19: 记忆快照状态机 (对标猫箱 BotMemorySnapshot{GeneratePlan,RetryGenerate,SyncGenerate}) */
 function memStatusKey(runId, name){ return "nd_memstatus_" + (runId || "") + "_" + (name || ""); }
+/* 全局暂停收集（2026-12-02 缺口 #5 补件）：暂停后自动记忆分析直接跳过，
+ * 已有记忆照常召回注入，只是不再写入新记忆；事件簿里的手动重试不受影响。 */
+var MEM_PAUSE_KEY = "nd_mem_pause";
+function collectPaused(){ try{ return localStorage.getItem(MEM_PAUSE_KEY) === "1"; }catch(e){ return false; } }
+function setCollectPaused(on){ try{ if(on) localStorage.setItem(MEM_PAUSE_KEY, "1"); else localStorage.removeItem(MEM_PAUSE_KEY); }catch(e){} }
 function getMemStatus(runId, name){
 try{
 var v = JSON.parse(localStorage.getItem(memStatusKey(runId, name)) || "null");
@@ -865,7 +870,8 @@ return {mood: mood, short: short, long: long, updatedAt: Date.now()};
 /* 每周期跑一次分析。返回 {analyzed}。
  * P0-4: 水位改 msg_id 制 (up_to_msg_id): 新消息 = 该 id 之后的消息;
  * 老 up_to(索引) 做一次性迁移; delMsg/历史裁剪后水位不错位。 */
-async function maybeAnalyze(runId, name, history, cfg, callChat, cardHint){
+async function maybeAnalyze(runId, name, history, cfg, callChat, cardHint, force){
+if(collectPaused() && !force) return {analyzed: false, paused: true};
 var st = get(runId, name);
 var lean = leanmemOn();
 if(lean) st = migrate3(runId, name, st); // 幂等迁移, 先保证三库存在; 不丢水位
@@ -1141,6 +1147,7 @@ saveChatSummary: saveChatSummary,
 MEMWIN_DEFAULT: MEMWIN_DEFAULT, memWindowN: memWindowN, applyMemWindow: applyMemWindow,
 EVENT_KINDS: EVENT_KINDS, normKind: normKind, kindLabel: kindLabel,
 msgInMemory: msgInMemory, delAskText: delAskText,
+collectPaused: collectPaused, setCollectPaused: setCollectPaused,
 memStatusKey: memStatusKey, getMemStatus: getMemStatus, setMemStatus: setMemStatus,
 memStatusLine: memStatusLine};
 })();

@@ -163,6 +163,8 @@ return `<div class="alb-fact">· ${esc((e.t_anchor?e.t_anchor+" ":"")+(e.topic||
 view.innerHTML = `<button class="back" onclick="albumBack()">${icon("back")} 返回</button>
 ${muBar}
 ${memStatusHtml}
+${(()=>{ const pz = (typeof RP_MEM !== "undefined" && RP_MEM.collectPaused) ? RP_MEM.collectPaused() : false;
+  return `<div class="memstatus${pz ? " fail" : ""}" style="cursor:pointer" onclick="toggleMemPause()">${pz ? "⏸ 记忆收集已暂停（点此恢复）：聊天照常，旧记忆照常使用，只是不再记新事" : "🧠 记忆收集开启中（点此暂停）：暂停后不再记新事，旧记忆照常使用"}</div>`; })()}
 <div class="alb-stats">${icon("brain",14)} ${short.length} 条记忆 · ${icon("pin",13)} ${pinned.length} 条置顶 · ${icon("thumb-up",13)} ${up} ${icon("thumb-down",13)} ${dn}</div>`
 + ((st && st.migrated3) ? (()=>{ const ms = RP_MEM.memStats(ALBUM.runId, ALBUM.name);
   const pinF = RP_MEM.getFacts(st).auto.concat(RP_MEM.getFacts(st).manual).filter(f=>f.pin).length;
@@ -255,6 +257,12 @@ if(r === "limit") alert(RP_MEM.factPinLimitMsg());
 renderAlbum();
 };
 /* Tier2 #19: 记忆快照失败 → 手动重试 (用摘要模型对最近消息跑一次分析) */
+window.toggleMemPause = ()=>{
+const pz = RP_MEM.collectPaused();
+RP_MEM.setCollectPaused(!pz);
+rpToast(!pz ? "已暂停记忆收集" : "已恢复记忆收集");
+renderAlbum();
+};
 window.retryMemAnalyze = async ()=>{
 const runId = ALBUM.runId, nm = ALBUM.name;
 try{
@@ -264,7 +272,7 @@ if(!h.length){ alert("还没有聊天记录"); return; }
 const card = RP.findCard(runId, nm) || {};
 const hint = (((card.fields||{}).core_traits||"") + " " + ((card.fields||{}).speech_style||"")).trim();
 await RP_MEM.maybeAnalyze(runId, nm, h, cfg,
-function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint);
+function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint, true);
 }catch(e){
 try{ RP_MEM.setMemStatus(ALBUM.runId, ALBUM.name, "fail"); }catch(e2){}
 }
