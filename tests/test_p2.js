@@ -71,13 +71,13 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
   t("首次签到isNew", r1.isNew === true && r1.streak === 1 && r1.total === 1);
   t("重复签到不算", C("RP_CHECKIN.checkin()").isNew === false);
   t("签到后hasToday", C("RP_CHECKIN.hasToday()") === true);
-  // 造连续3天
+  // 造连续3天（逐日取年月日：跨月时复用旧年月会拼出不存在的日期，2026-12-02 实测踩过）
   const d = new Date(); d.setDate(d.getDate() - 1);
   const p = (x)=>String(x).padStart(2,"0");
-  const y = d.getFullYear(), m = d.getMonth()+1;
+  const fmtD = (dt)=>`${dt.getFullYear()}-${p(dt.getMonth()+1)}-${p(dt.getDate())}`;
   const dd = {}; dd[today] = 1;
-  dd[`${y}-${p(m)}-${p(d.getDate())}`] = 1;
-  d.setDate(d.getDate() - 1); dd[`${y}-${p(m)}-${p(d.getDate())}`] = 1;
+  dd[fmtD(d)] = 1;
+  d.setDate(d.getDate() - 1); dd[fmtD(d)] = 1;
   store["nd_checkin_v1"] = JSON.stringify(dd);
   t("连击3天", C("RP_CHECKIN.streak()") === 3);
   // 断签：只留今天和3天前
