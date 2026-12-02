@@ -313,6 +313,14 @@ const n = Math.max(0, cur - (raw.len||0));
 return (n === 0 ? "本轮" : n + " 轮前") + (raw.changed ? " · 已修正" : " · 无修改");
 }catch(e){ return "未运行"; }
 };
+window.promptBpToggle = (kind)=>{
+const bp = RP_PROMPT.blueprint();
+RP_PROMPT.setBlueprintSeg(kind, bp[kind] === false);
+promptDiag();
+};
+window.promptBpRestore = (i)=>{
+if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDiag(); }
+};
 window.promptDiag = ()=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ alert("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
@@ -327,6 +335,27 @@ return `<div class="storow"><span>${DIAG_POOL_LABELS[k] || k}</span><span>${p.to
 }).join("");
 const dropped = (s.droppedSegs || []).map(k=>DIAG_SEG_LABELS[k] || k).join("、");
 /* v41: LAST_SYSTEM 是顶层 let，不在 window 上；以前读 window.LAST_SYSTEM 恒为空，铁律/弧光注入恒显示「未注入」 */
+/* 蓝图编辑（#19）：可关段开关 + 版本快照/diff/恢复。段内容是内部常量与 esc 包裹的用户无关文本。 */
+const BP_LABELS = {lore: "世界书", relations: "人物关系", examples: "对话示例", background: "背景",
+appearance: "外貌与举止", speech: "说话方式", memory: "长期记忆", arc: "人物弧光", tags: "行为标签", flair: "风格指令"};
+const bpNow = (typeof RP_PROMPT !== "undefined" && RP_PROMPT.blueprint) ? RP_PROMPT.blueprint() : {};
+const bpRows = (typeof RP_PROMPT !== "undefined" && RP_PROMPT.blueprintKinds)
+? RP_PROMPT.blueprintKinds.map(k=>{
+  const off = bpNow[k] === false;
+  return `<div class="storow"><span>${BP_LABELS[k] || k}</span><span>${off ? "已关" : "开启中"} `
+  + `<button class="btn ghost" onclick="promptBpToggle(${jq(k)})">${off ? "开启" : "关闭"}</button></span></div>`;
+}).join("") : "";
+const bpHist = (typeof RP_PROMPT !== "undefined" && RP_PROMPT.blueprintHist) ? RP_PROMPT.blueprintHist() : [];
+const bpVerRows = bpHist.map((v, i)=>{
+  const d = RP_PROMPT.bpDiff(v.map, bpNow);
+  const when = new Date(v.ts).toLocaleString("zh-CN", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  return `<div class="storow"><span>v${i + 1} · ${when}</span><span>${d.length ? esc(d.join("；")) : "与当前相同"} `
+  + `<button class="btn ghost" onclick="promptBpRestore(${jq(i)})">恢复此版</button></span></div>`;
+}).join("");
+const bpSection = (bpRows || bpVerRows)
+? `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">蓝图编辑（关掉的段不再注入）</div>${bpRows}`
++ (bpVerRows ? `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">版本（与当前的差异）</div>${bpVerRows}` : "")
++ `<div class="hint">身份/核心人设等功能段不可关。改动从下一条消息起生效。</div></div>` : "";
 const sysPreview = String((typeof LAST_SYSTEM !== "undefined" && LAST_SYSTEM) || "");
 const fidelityRows =
 `<div class="storow"><span>铁律注入</span><span>${sysPreview.indexOf("【铁律记忆】")>=0?"✓ 已注入":"✗ 未注入"}</span></div>`+
@@ -349,7 +378,7 @@ view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返�
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">丢弃情况</div>
 <div class="kv">${dropped ? "整段丢弃：" + esc(dropped) : "无整段丢弃"}</div>
 ${(s.loreHits && s.loreHits.length) ? `<div class="kv" style="margin-top:6px">世界书命中：${s.loreHits.map(esc).join("、")}</div>` : ""}</div>
-<div style="height:40px"></div>`;
+<div style="height:40px"></div>` + bpSection;
 window.scrollTo(0,0);
 };
 

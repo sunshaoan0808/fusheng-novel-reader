@@ -300,6 +300,53 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 /* 人际知识隔离（2026-12-02 缺口 #6 补件）：条目带 knowers（知情人名单）时，
  * 只注入给名单内角色的聊天——秘密不再因为触发词命中就漏给不知情的角色。
  * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
+/* ---------- Prompt 蓝图（#19）：可关段名单 + 开关存储 + 版本快照/diff ---------- */
+var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair"];
+function blueprint(){
+  try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
+  catch(e){ return {}; }
+}
+function blueprintHist(){
+  try{ var h = JSON.parse(localStorage.getItem(BP_HIST_KEY) || "[]"); return Array.isArray(h) ? h : []; }
+  catch(e){ return []; }
+}
+function setBlueprintSeg(kind, on){
+  if(BP_DISABLEABLE.indexOf(kind) < 0) return false;
+  var bp = blueprint();
+  var prevJson = JSON.stringify(bp);
+  if(on) delete bp[kind]; else bp[kind] = false;
+  try{ localStorage.setItem(BP_KEY, JSON.stringify(bp)); }catch(e){ return false; }
+  try{
+    var hist = blueprintHist();
+    /* 首次变更先把变更前的原始状态存为 v1，保证能恢复到改动前 */
+    if(!hist.length) hist.push({ts: Date.now(), map: JSON.parse(prevJson)});
+    var last = hist.length ? hist[hist.length - 1].map : null;
+    if(JSON.stringify(last) !== JSON.stringify(bp)){
+      hist.push({ts: Date.now(), map: bp});
+      while(hist.length > 10) hist.shift();
+      localStorage.setItem(BP_HIST_KEY, JSON.stringify(hist));
+    }
+  }catch(e){}
+  return true;
+}
+function restoreBlueprint(i){
+  var h = blueprintHist();
+  if(!h[i]) return false;
+  try{ localStorage.setItem(BP_KEY, JSON.stringify(h[i].map || {})); }catch(e){ return false; }
+  return true;
+}
+/* 相对 a，b 里开关变了的段：["lore：开→关", ...] */
+function bpDiff(a, b){
+  var out = [];
+  BP_DISABLEABLE.forEach(function(k){
+    var av = (a && a[k] === false) ? "关" : "开";
+    var bv = (b && b[k] === false) ? "关" : "开";
+    if(av !== bv) out.push(k + "：" + av + "→" + bv);
+  });
+  return out;
+}
+
 function loreForKnower(worldbook, knowerName){
   if(!Array.isArray(worldbook) || !worldbook.length) return worldbook;
   var nm = String(knowerName || "").trim();
@@ -511,6 +558,9 @@ function buildMessages(card, ctx, budget){
   add("relations", rel ? "【人物关系】\n" + rel + "\n(约束：不得编造上面未列出的人物关系。)" : "");
   add("lore", loreRes.text ? loreRes.text + "\n(约束：世界书只作为背景参考，不得编造书中未记载的设定细节。)" : "");
 
+  /* 蓝图编辑（2026-12-02 #19）：用户关掉的段整段不注入（身份/核心等功能段不在可关名单） */
+  var __bp = blueprint();
+  if(Object.keys(__bp).length) perm = perm.filter(function(sg){ return __bp[sg.kind] !== false; });
   perm.sort(function(a, b){ return a.pri - b.pri; });
   var sysParts = [], used = 0, dropped = [], segTokens = {};
   for(var i = 0; i < perm.length; i++){
@@ -646,6 +696,8 @@ return {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS,
   estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
+  blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
+  restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
