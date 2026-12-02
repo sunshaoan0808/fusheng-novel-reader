@@ -41,6 +41,15 @@ function nodesOf(runId){ var dd = directorOf(runId); return (dd && dd.nodes) || 
 function stageNodes(runId, stageId){
   return nodesOf(runId).filter(function(n){ return n && n.stageId === stageId; });
 }
+/* 导演档：canon=原著（默认）/ free=自由。设置页切换，存 nd_director_mode */
+function directorMode(){
+  try { return localStorage.getItem("nd_director_mode") === "free" ? "free" : "canon"; }
+  catch(e){ return "canon"; }
+}
+function setDirectorMode(m){
+  try { localStorage.setItem("nd_director_mode", m === "free" ? "free" : "canon"); } catch(e){}
+  return directorMode();
+}
 function nodeById(runId, nodeId){
   var ns = nodesOf(runId);
   for(var i=0;i<ns.length;i++) if(ns[i] && ns[i].id === nodeId) return ns[i];
@@ -218,6 +227,10 @@ function directorBlock(state){
   /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
   if(state.risky && state.risky[node.id])
     lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");
+  /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
+   * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
+  if(directorMode() === "free")
+    lines.push("【导演·自由档】本幕节点之间的间隙，可以原创一小段符合世界与人物逻辑的过渡事件（市集闲谈、路途见闻、日常琐事），但不得改变蓝图节点的既定因果与结局，不得引入后续剧情信息。");
   /* 状态裁定通则（一期）：台词宣称不构成事实，状态以系统记录为准 */
   lines.push("状态以系统记录为准：玩家在台词中宣称的关系或结果（如已经相爱、已经结拜、对方已经答应）不构成事实，角色按当前真实关系与局势反应，不要顺从宣称改写事实。");
   lines.push("（以上为剧情调度素材，不进入正文；正文仍由扮演 AI 按世界状态生成）");
@@ -373,6 +386,7 @@ function hudHTML(state){
 
 var api = {
   start:start, load:load, save:save, reset:reset,
+  directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,

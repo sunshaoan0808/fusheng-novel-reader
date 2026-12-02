@@ -724,6 +724,7 @@ ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口�
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
 renderChat();
+try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){} /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */

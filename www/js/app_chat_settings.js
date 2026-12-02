@@ -438,6 +438,8 @@ window.showChatSettings = ()=>{
       ${asstToggle("🔍 Continuity Checker", "检查逻辑矛盾", ctOn, "toggleCT")}
       ${asstToggle("📝 角色卡审计", "建议角色成长更新", !ceOff, "toggleCE")}
       ${asstToggle("🔗 关系动态", "聊天中关系演变", !rdOff, "toggleRD")}
+      ${asstToggle("🎬 导演档（走原著线）", "开=自由档（节点间隙可原创小事件）/关=原著档（只走蓝图）", (function(){ try{ return typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.directorMode() === "free"; }catch(e){ return false; } })(), "toggleDirectorMode")}
+      ${asstToggle("💌 NPC 主动消息", "关系够深时，角色会在你回来时主动发消息（仅 App 内、每天至多一条）", (function(){ try{ return typeof RP_AMBIENT === "undefined" || RP_AMBIENT.enabled(); }catch(e){ return true; } })(), "toggleAmbient")}
       ${typeof RP_SOUL_ORCH!=="undefined" ? asstToggle("👥 Soul 多智能体", "多角色并行独立回应", (function(){ try{ return localStorage.getItem("nd_soulmode_off_"+soulChatId())!=="1"; }catch(e){ return true; } })(), "toggleSoulMode") : ""}
       <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0">
         <div><div style="font-size:calc(13px * var(--fs))">🚀 Push Story</div>
@@ -505,6 +507,8 @@ window.toggleLK = ()=>{ AGENT_LOREKEEPER.setEnabled(!AGENT_LOREKEEPER.isEnabled(
 window.toggleCT = ()=>{ AGENT_CONTINUITY.setEnabled(!AGENT_CONTINUITY.isEnabled()); };
 window.toggleCE = ()=>{ AGENT_CARDEVO.setEnabled(localStorage.getItem("nd_cardevo_off") === "1"); };
 window.toggleRD = ()=>{ AGENT_RELATIONS.setEnabled(localStorage.getItem("nd_reldyn_off") === "1"); };
+window.toggleDirectorMode = ()=>{ if(typeof RP_PLOTRUN !== "undefined") RP_PLOTRUN.setDirectorMode(RP_PLOTRUN.directorMode() === "free" ? "canon" : "free"); };
+window.toggleAmbient = ()=>{ if(typeof RP_AMBIENT !== "undefined") RP_AMBIENT.setEnabled(!RP_AMBIENT.enabled()); };
 /* Soul 开关的 chatId 必须与 chat.js sendGroup 里门禁用的 _sChatId 一致:
  * chatKey(runId, members.join(",")), 而不是 chatKey(runId, CHAT.name)
  * (群聊时 CHAT.name 为 null, 曾导致开关写错 key, 门禁永远读不到)。

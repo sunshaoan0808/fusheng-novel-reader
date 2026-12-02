@@ -2475,6 +2475,21 @@ function travExtraPrompt(travId, userText){
     if(trav.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _pst = RP_PLOTRUN.load(trav.plotrunId);
       if(_pst){ const _blk = RP_PLOTRUN.directorBlock(_pst); if(_blk) parts.push(_blk); }
+      /* 三期生活模拟：在场判定——本幕出场过的人里不在当前节点的，注明去向 */
+      if(typeof RP_LIFESIM !== "undefined" && RP_PLOTRUN.allStages && RP_PLOTRUN.charEntries){
+        const _stage = RP_PLOTRUN.allStages(_pst.runId).find(x=>x.id===_pst.stageId);
+        if(_stage){
+          const _id2name = {}; RP_PLOTRUN.charEntries(_pst.runId).forEach(c=>{ _id2name[c.id]=c.name; });
+          const _cast = new Set();
+          (_stage.nodeIds||[]).forEach(nid=>{ const _n = RP_PLOTRUN.nodeById(_pst.runId, nid);
+            ((_n && _n.actorIds) || []).forEach(a=>{ if(_id2name[a]) _cast.add(_id2name[a]); }); });
+          const _present = RP_PLOTRUN.actorsOf(_pst.runId, _pst.currentNodeId) || [];
+          const _lines = RP_LIFESIM.presenceLines([..._cast], _present,
+            RP_LIFESIM.daypartOfWorld("nd_travchat_" + travId),
+            (nm)=>{ try{ const c = RP.findCard(_pst.runId, nm); return (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){ return ""; } }, 4);
+          if(_lines.length) parts.push("【在场判定（生活日程）】\n" + _lines.join("\n"));
+        }
+      }
     }
   }catch(e){}
   return parts.join("\n\n");

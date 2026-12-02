@@ -662,6 +662,9 @@ if(m.stageEnd){
 if(m.fate){
   return __sep + fateHTML(m.fate);
 }
+if(m.digest){
+  return __sep + digestHTML(m.digest);
+}
 const mtype = m.mtype || (m.role==="user" ? "player" : "char");
 const who = m.role==="user"
 ? (mtype==="narr" ? icon("scroll")+" 旁白" : (mtype==="npc" ? (m.speaker||"我") : travPlayerName()))

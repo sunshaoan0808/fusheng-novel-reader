@@ -54,6 +54,62 @@ function fateHTML(f){
   return `<div class="stageend fatecard"><div class="stageend-head">🎲 命运骰 · 《${esc(f.title || "")}》</div>`
     + `<div class="stageend-meta">掷出 ${f.roll} · 成功率 ${f.chance}% —— ${esc(label)}${f.upgraded ? "（连续受挫，命运保底）" : ""}</div></div>`;
 }
+/* 离线摘要卡（三期）：离开较久回来时，垫一张「这段时间」的动态卡 */
+function digestHTML(d){
+  if(!d || !d.lines) return "";
+  return `<div class="stageend digestcard"><div class="stageend-head">🕰️ 你不在的这段时间</div>`
+    + d.lines.map(l=>`<div class="stageend-meta">${esc(l)}</div>`).join("") + `</div>`;
+}
+/* NPC 主动消息 + 离线摘要（三期）：单聊打开时触发，全部门控在 RP_AMBIENT。
+ * 生成走 RP_HB 心跳（need=false 即不打扰）；摘要是确定性日程速览、不耗 LLM。 */
+window.ambientOnOpen = async function(){
+  try{
+    if(typeof RP_AMBIENT === "undefined" || !RP_AMBIENT.enabled()) return;
+    if(CHAT.mode === "traverse" || CHAT.mode === "group" || !CHAT.name) return;
+    const k = chatHistKey();
+    const now = Date.now();
+    const absence = RP_AMBIENT.openAbsence(k, now);
+    const charKey = CHAT.runId + "|" + CHAT.name;
+    /* 离线摘要（缺席 >= 12h 且间隔已到） */
+    if(typeof RP_LIFESIM !== "undefined" && RP_AMBIENT.digestDue(k, now, absence)){
+      const dp = RP_LIFESIM.daypartOfWorld(k);
+      const lines = [];
+      const _mk = (nm)=>{
+        let idt = ""; try{ const c = RP.findCard(CHAT.runId, nm); idt = (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){}
+        const w = RP_LIFESIM.whereIs(nm, idt, dp);
+        return nm + "：这个时辰多半在" + w.place + "，" + w.act;
+      };
+      lines.push(_mk(CHAT.name));
+      try{
+        if(typeof RP_BONDS !== "undefined"){
+          const bs = RP_BONDS.forChar(CHAT.runId, CHAT.name);
+          if(bs.length) lines.push("你与" + CHAT.name + "之间记着一笔：" + bs[bs.length - 1].text + "（" + bs[bs.length - 1].kind + "）");
+      }
+      }catch(e){}
+      const h0 = getHist(k) || [];
+      h0.push({ role: "assistant", digest: { lines: lines, absenceH: Math.round(absence / 3600000) }, content: "", ts: now });
+      saveHist(k, h0);
+      RP_AMBIENT.markDigest(k, now);
+      if(chatHistKey() === k) renderChat();
+    }
+    /* 主动消息（门控：关系/阶梯/每日上限/静默时段） */
+    const favor = (typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : 0;
+    const el = RP_AMBIENT.eligibility(k, charKey, now, favor, absence);
+    if(!el.ok || typeof RP_HB === "undefined" || typeof RP_NET === "undefined") return;
+    const cfg = (typeof getCfg === "function") ? getCfg() : {};
+    if(!cfg.key || !cfg.base || !cfg.model) return;
+    const model = (typeof hbCheapModel === "function" && hbCheapModel()) || cfg.model;
+    const r = await RP_HB.runCheck({ charName: CHAT.name, hist: getHist(k) || [],
+      model: model,
+      complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
+    if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
+    const h = getHist(k) || [];
+    h.push({ role: "assistant", content: String(r.message).slice(0, 300), proactive: true, ts: Date.now() });
+    saveHist(k, h);
+    RP_AMBIENT.markSent(charKey, Date.now());
+    if(chatHistKey() === k) renderChat(true);
+  }catch(e){}
+};
 /* 转场分隔消息（进场时垫在开场白之前）：仅第 2 幕起，带上一幕前情提要 */
 function plotlineDivMsg(trav){
   try{
@@ -593,6 +649,8 @@ __liveGen = __sig.__gen; __liveKey = k;
 const t = $("#typing"); if(t) t.remove();
 const isGroup = CHAT.mode==="group";
 const isTrav = CHAT.mode==="traverse";
+if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
+  RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
 if(isGroup){
 let lastSp = null;
@@ -690,6 +748,32 @@ if(__vNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __vNote].filter(Boolea
 /* 二期久别重逢注：走剧本当前节点有久未出场的人，带羁绊簿破冰指令 */
 const __bNote = (isTrav && typeof RP_BONDS !== "undefined") ? RP_BONDS.reunionNote(CHAT.travId) : "";
 if(__bNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bNote].filter(Boolean).join("\n");
+/* 三期扑空留痕：找不在场的人 -> 扑空指令（留痕落盘）；此前扑空的人在场 -> 旧痕回收 */
+let __seekNote = "";
+try{
+  if(typeof RP_LIFESIM !== "undefined"){
+    let _names = [], _present = [], _runForCards = CHAT.runId;
+    if(isTrav){
+      const _travS = RP_TRAVERSE.get(CHAT.travId);
+      const _pstS = (_travS && _travS.plotrunId && typeof RP_PLOTRUN !== "undefined") ? RP_PLOTRUN.load(_travS.plotrunId) : null;
+      if(_pstS){
+        _runForCards = _pstS.runId;
+        _names = RP_PLOTRUN.charNames ? RP_PLOTRUN.charNames(_pstS.runId) : [];
+        _present = RP_PLOTRUN.actorsOf(_pstS.runId, _pstS.currentNodeId) || [];
+      }
+      const _wstP = (typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.get(k)) ? (RP_WORLDSIM.get(k).present || []) : [];
+      _present = _present.concat(_wstP);
+    } else {
+      const _runD = ((window.__DATA__ || {}).runs || {})[CHAT.runId] || {};
+      _names = ((_runD.rp_cards || []).map(c => c.name)).filter(Boolean);
+      _present = isGroup ? (CHAT.members || []) : [CHAT.name];
+    }
+    if(_names.length) __seekNote = RP_LIFESIM.seekNote(k, text, { names: _names, present: _present,
+      daypart: RP_LIFESIM.daypartOfWorld(k),
+      identityOf: (nm)=>{ try{ const c = RP.findCard(_runForCards, nm); return (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){ return ""; } } });
+  }
+}catch(e){}
+if(__seekNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __seekNote].filter(Boolean).join("\n");
 /* 行囊与任务注入（#4）：未完成任务全模式注入；通用背包只走单聊/群聊（穿越物品走世界状态） */
 const __bqQuest = (typeof RP_BAGQ !== "undefined") ? RP_BAGQ.questLine(k) : "";
 const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k) : "";
@@ -708,7 +792,7 @@ const r = isGroup
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
