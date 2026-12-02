@@ -42,15 +42,17 @@ ${chatBgHTML()}
 <div class="hint" style="margin:0 0 4px">自然：被点名者优先，其余按发言欲随机加入，一轮最多 3 人依次发言</div>
 <h3>群聊成员 · 点名字定下一个人说</h3>
 ${ms.map(n=>{const tv=RP_GROUP.getTalk(CHAT.runId,n);
+const muted = RP_GROUP.isMuted(CHAT.runId, n);
 return `<div class="gmember"><button class="whoami ${CHAT.forcedSpeaker===n?"active":""}" onclick="forceSpeaker('${jq(n)}')">
 ${avatarHTML(CHAT.runId, n, "sm")}
-<div><div class="name">${esc(n)}${CHAT.forcedSpeaker===n?" · 下一个说":""}</div></div>
-</button><div class="talkrow"><span>发言欲</span><input type="range" min="0" max="100" step="5" value="${tv}" oninput="setTalkVal('${jq(n)}',this.value)"><b>${tv}</b></div></div>`;}).join("")}
+<div><div class="name">${esc(n)}${esc(muted ? " · 已禁言" : (CHAT.forcedSpeaker===n ? " · 下一个说" : ""))}</div></div>
+</button><div class="talkrow"><span>发言欲</span><input type="range" min="0" max="100" step="5" value="${tv}" oninput="setTalkVal('${jq(n)}',this.value)"><b>${tv}</b><button class="btn ghost" onclick="toggleMute('${jq(n)}')">${esc(muted ? "🔇 解禁" : "🔊 禁言")}</button></div></div>`;}).join("")}
 <h3>角色关系 · 注入群聊 prompt</h3>
 <div id="grelbox"></div>
 <h3>叙事视角</h3>
 ${povChipsHTML()}
 <h3>聊天</h3>
+<button class="ditem" onclick="toggleAutoGroup()">${icon("play")} 自动连演（开了之后每轮自动续演，最多 5 轮）</button>
 <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("lightbulb")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 ${chapterEntryHTML(false)}
@@ -105,6 +107,19 @@ window.setGroupOrder = (v)=>{
 const gk = (CHAT.members||[]).slice().sort().join("_");
 RP_GROUP.setOrder(CHAT.runId, gk, v);
 toggleDrawer(false); showChat();
+};
+window.toggleMute = (n)=>{
+const on = !RP_GROUP.isMuted(CHAT.runId, n);
+RP_GROUP.setMuted(CHAT.runId, n, on);
+rpToast(on ? ("已禁言 " + n + "（点头像指定可临时让 TA 说）") : ("已解禁 " + n));
+showChat();
+};
+window.toggleAutoGroup = ()=>{
+window.__autoGroup = window.__autoGroup || {on: false, left: 0};
+window.__autoGroup.on = !window.__autoGroup.on;
+window.__autoGroup.left = window.__autoGroup.on ? 5 : 0;
+rpToast(window.__autoGroup.on ? "自动连演已开：发一句话开始，连演最多 5 轮" : "自动连演已关");
+toggleDrawer(false);
 };
 window.setTalkVal = (n, v)=>{
 RP_GROUP.setTalk(CHAT.runId, n, v);

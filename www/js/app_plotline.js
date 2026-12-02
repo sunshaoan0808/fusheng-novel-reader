@@ -548,6 +548,7 @@ if(!text) return;
 inp.value = "";
 sendChatText(text);
 };
+const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
 window.sendChatText = async (text)=>{
 text = String(text||"").trim();
 if(!text) return;
@@ -570,14 +571,16 @@ if(isGroup){
 let lastSp = null;
 for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ lastSp = h[i].speaker; break; } }
 const gkey = CHAT.members.slice().sort().join("_");
+const __mutedMap = RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members);
 if(CHAT.forcedSpeaker){ speakers = [CHAT.forcedSpeaker]; }
 else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
-  const nx = RP_GROUP.nextInList(CHAT.members, lastSp);
+  const nx = RP_GROUP.nextInList(CHAT.members, lastSp, __mutedMap);
   speakers = nx ? [nx] : [];
 }else{
   speakers = RP_GROUP.planSpeakers(text, CHAT.members,
-    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS});
+    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
 }
+if(!speakers.length && CHAT.members.every(nm => __mutedMap[nm])){ setStreaming(false); rpToast("全员禁言中，先在抽屉里解禁一位"); return; }
 CHAT.forcedSpeaker = null;
 STREAM_SPEAKER = speakers[0] || null;
 }
@@ -705,6 +708,25 @@ try{
   if(typeof RP_SLOPSTAT !== "undefined" && !r.aborted && !r.failed){
     const _la = r.history[r.history.length - 1];
     if(_la && _la.role === "assistant" && _la.content) RP_SLOPSTAT.observe(k, _la.content);
+  }
+}catch(e){}
+/* 群聊自动连演（#12）：开关在群聊抽屉；每轮结束自动续一轮（可见的占位发言），
+ * 连演额度 5 轮，手动消息刷新额度；离开会话/关开关即停。 */
+try{
+  const AG = window.__autoGroup;
+  if(isGroup && AG && AG.on && !r.aborted && !r.failed){
+    if(text !== AUTO_GROUP_TEXT) AG.left = 5;
+    if(AG.left > 0){
+      AG.left--;
+      const __agKey = k;
+      setTimeout(()=>{
+        try{
+          if(window.__autoGroup && window.__autoGroup.on && CHAT.mode === "group"
+            && chatHistKey() === __agKey && !STREAMING) window.sendChatText(AUTO_GROUP_TEXT);
+          else if(window.__autoGroup) window.__autoGroup.on = false;
+        }catch(e){}
+      }, 900);
+    }
   }
 }catch(e){}
 achvUnlock("first_chat");

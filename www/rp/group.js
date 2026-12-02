@@ -44,6 +44,17 @@ function talkMapFor(runId, members){
   return m;
 }
 
+/* ---- 禁言（2026-12-02 #12 群聊导演台补件）：硬禁言与发言欲 0 的区别——
+ * 禁言后不自动发言、消息里 @点名也不触发；只有抽屉里点头像指定（forcedSpeaker）能让 TA 说。 ---- */
+function muteKey(runId, name){ return "nd_mute_" + runId + "_" + name; }
+function isMuted(runId, name){ return lsGet(muteKey(runId, name)) === "1"; }
+function setMuted(runId, name, on){ lsSet(muteKey(runId, name), on ? "1" : "0"); }
+function mutedMapFor(runId, members){
+  var m = {};
+  (members || []).forEach(function(n){ if(isMuted(runId, n)) m[n] = true; });
+  return m;
+}
+
 /* ---- 排序策略（群维度） ---- */
 function orderKey(runId, gkey){ return "nd_gorder_" + runId + "_" + gkey; }
 function getOrder(runId, gkey){
@@ -77,12 +88,14 @@ function findMentioned(userText, members){
 function planSpeakers(userText, members, talkMap, lastSpeaker, opts){
   opts = opts || {};
   var maxN = opts.maxSpeakers || MAX_SPEAKERS;
+  var muted = opts.muted || {};
   talkMap = talkMap || {};
-  var speakers = findMentioned(userText, members).slice(0, maxN);
+  var speakers = findMentioned(userText, members).filter(function(n){ return !muted[n]; }).slice(0, maxN);
   var i, m, t;
   if(speakers.length < maxN){
     for(i = 0; i < members.length && speakers.length < maxN; i++){
       m = members[i];
+      if(muted[m]) continue;
       if(speakers.indexOf(m) !== -1) continue;
       t = talkMap[m];
       t = (t == null) ? 50 : Math.max(0, Math.min(100, t));
@@ -90,19 +103,24 @@ function planSpeakers(userText, members, talkMap, lastSpeaker, opts){
     }
   }
   if(!speakers.length){
-    // 随机兜底：尽量不连庄
-    var pool = members.filter(function(x){ return x !== lastSpeaker; });
-    if(!pool.length) pool = members.slice();
+    // 随机兜底：尽量不连庄（禁言者不进兜底池；全员禁言时返回空，调用方提示）
+    var pool = members.filter(function(x){ return x !== lastSpeaker && !muted[x]; });
+    if(!pool.length) pool = members.filter(function(x){ return !muted[x]; });
     if(pool.length) speakers.push(pool[Math.floor(Math.random() * pool.length)]);
   }
   return speakers;
 }
 
 /* ---- List Order：按成员顺序轮流，一轮一人 ---- */
-function nextInList(members, lastSpeaker){
+function nextInList(members, lastSpeaker, muted){
   if(!members || !members.length) return null;
+  muted = muted || {};
   var idx = members.indexOf(lastSpeaker);
-  return members[(idx + 1) % members.length];
+  for(var step = 1; step <= members.length; step++){
+    var cand = members[(idx + step) % members.length];
+    if(!muted[cand]) return cand;
+  }
+  return null;
 }
 
 /* ---- 旧接口：单发言人（兼容保留） ---- */
@@ -190,6 +208,7 @@ planSpeakers: planSpeakers,
 findMentioned: findMentioned,
 nextInList: nextInList,
 getTalk: getTalk,
+isMuted: isMuted, setMuted: setMuted, mutedMapFor: mutedMapFor,
 setTalk: setTalk,
 talkMapFor: talkMapFor,
 getOrder: getOrder,
