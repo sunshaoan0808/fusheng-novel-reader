@@ -645,6 +645,9 @@ try{
 }catch(e){}
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
 if(isTrav) travOocCheck(CHAT.travId, text);
+/* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
+const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
+if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
 const r = isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
@@ -656,7 +659,7 @@ const r = isGroup
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text)].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
@@ -685,6 +688,13 @@ try{
         }
       }
     }
+  }
+}catch(e){}
+/* 统计型反 slop: 本轮回复落盘后计数（口头禅/整句复读），供下一轮提醒 */
+try{
+  if(typeof RP_SLOPSTAT !== "undefined" && !r.aborted && !r.failed){
+    const _la = r.history[r.history.length - 1];
+    if(_la && _la.role === "assistant" && _la.content) RP_SLOPSTAT.observe(k, _la.content);
   }
 }catch(e){}
 achvUnlock("first_chat");
