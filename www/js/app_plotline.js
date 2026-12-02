@@ -654,6 +654,10 @@ if(isTrav) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
+/* 行囊与任务注入（#4）：未完成任务全模式注入；通用背包只走单聊/群聊（穿越物品走世界状态） */
+const __bqQuest = (typeof RP_BAGQ !== "undefined") ? RP_BAGQ.questLine(k) : "";
+const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k) : "";
+if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const r = isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
@@ -665,7 +669,7 @@ const r = isGroup
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __bqQuest].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */

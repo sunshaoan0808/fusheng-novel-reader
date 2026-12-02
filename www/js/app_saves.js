@@ -27,6 +27,44 @@ Object.keys(children).forEach(k=>children[k].sort((a,b)=>a.ts-b.ts));
 return {roots, children};
 }
 window.openSaves = ()=>{ renderSaves(); };
+/* 故事树流程图（2026-12-02 缺口 #2 补件）：与列表同一棵 saveTree，
+ * 纯函数布局（代际定 x、DFS 序定 y）+ SVG 节点图，点节点即加载该存档。 */
+let __savesView = "list";
+function saveFlowLayout(tree){
+  const NW = 168, NH = 46, GX = 42, GY = 20;
+  const nodes = [], edges = [];
+  let row = 0, maxDepth = 0;
+  const walk = (s, depth, parent)=>{
+    const x = depth * (NW + GX), y = row * (NH + GY);
+    const node = { id: s.id, name: s.name || "未命名存档", ts: s.ts, n: (s.history || []).length,
+      depth: depth, x: x, y: y, cx: x + NW, cy: y + NH / 2 };
+    nodes.push(node);
+    if(parent) edges.push({ x1: parent.cx, y1: parent.cy, x2: x, y2: node.cy });
+    if(depth > maxDepth) maxDepth = depth;
+    row++;
+    (tree.children[s.id] || []).forEach(c => walk(c, depth + 1, node));
+  };
+  (tree.roots || []).forEach(r => walk(r, 0, null));
+  return { nodes: nodes, edges: edges,
+    w: (maxDepth + 1) * (NW + GX) + 8, h: Math.max(1, row) * (NH + GY) + 8, NW: NW, NH: NH };
+}
+function saveFlowSVG(tree){
+  const L = saveFlowLayout(tree);
+  const fmtT = (ts)=> new Date(ts).toLocaleString("zh-CN", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+  const edgeSvg = L.edges.map(e=>{
+    const mx = (e.x1 + e.x2) / 2;
+    return `<path d="M${e.x1} ${e.y1} C ${mx} ${e.y1}, ${mx} ${e.y2}, ${e.x2} ${e.y2}" fill="none" style="stroke:var(--gold-soft);stroke-width:1.6"/>`;
+  }).join("");
+  const nodeSvg = L.nodes.map(nd=>{
+    const nm = nd.name.length > 9 ? nd.name.slice(0, 9) + "…" : nd.name;
+    return `<g onclick="loadSaveSlot(${jq(nd.id)})" style="cursor:pointer">`
+      + `<rect x="${nd.x}" y="${nd.y}" width="${L.NW}" height="${L.NH}" rx="10" style="fill:var(--card);stroke:${nd.depth ? "var(--line)" : "var(--gold-soft)"};stroke-width:1.4"/>`
+      + `<text x="${nd.x + 10}" y="${nd.y + 19}" style="fill:var(--ink);font-size:12.5px;font-weight:600">${esc(nm)}</text>`
+      + `<text x="${nd.x + 10}" y="${nd.y + 36}" style="fill:var(--muted);font-size:10.5px">${esc(fmtT(nd.ts))} · ${nd.n} 条${nd.depth ? " · 分支" : ""}</text></g>`;
+  }).join("");
+  return `<svg width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="img" aria-label="故事树流程图">${edgeSvg}${nodeSvg}</svg>`;
+}
+window.toggleSavesView = ()=>{ __savesView = (__savesView === "flow") ? "list" : "flow"; renderSaves(); };
 function renderSaves(){
 const __kp = __scrollKeepBegin("saves");
 __backAction = ()=>showChat();
@@ -55,10 +93,13 @@ rows += `<div class="snode" style="margin-left:${depth*20}px">`
 (tree.children[s.id]||[]).forEach((c,i,arr)=>walk(c, depth+1, i===arr.length-1?"└─":"├─"));
 };
 tree.roots.forEach(s=>walk(s, 0, ""));
+const bodyHtml = (rows && __savesView === "flow")
+? `<div class="saveflow">` + saveFlowSVG(tree) + `</div>`
+: (rows ? `<div class="timeline">` + rows + `</div>` : `<div class="empty"><span class="big">${icon("save",44)}</span>还没有存档<br><span style="font-size:calc(12px * var(--fs))">在关键剧情点存个档，就能随时回到这条时间线，或从这里分出新的平行剧情</span></div>`);
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
-<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="newSaveSlot()">＋ 新建存档</button></div>
+<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="newSaveSlot()">＋ 新建存档</button><button class="btn ghost" onclick="toggleSavesView()">🗺 流程图 / 列表</button></div>
 <div class="hint">加载某个存档后, 新建的存档会从它分出一条分支, 形成故事树。</div>`
-+ (rows ? `<div class="timeline">` + rows + `</div>` : `<div class="empty"><span class="big">${icon("save",44)}</span>还没有存档<br><span style="font-size:calc(12px * var(--fs))">在关键剧情点存个档，就能随时回到这条时间线，或从这里分出新的平行剧情</span></div>`)
++ bodyHtml
 + `<div style="height:40px"></div>`;
 __scrollKeepEnd(__kp);
 }

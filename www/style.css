@@ -1912,6 +1912,8 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .pushnote svg{opacity:.7;}
 
 /* 幕转场分隔卡 + 幕末结算卡（2026-12-02 幕生命周期套件） */
+.saveflow{overflow-x:auto;padding:6px 2px}
+.saveflow svg{max-width:none}
 .stagediv{margin:18px auto 14px;max-width:88%;text-align:center;padding:12px 14px 10px;
   border-top:1px solid var(--gold-soft);border-bottom:1px solid var(--gold-soft);}
 .stagediv-no{color:var(--gold);font-size:calc(11px * var(--fs));letter-spacing:.35em;margin-bottom:4px;}

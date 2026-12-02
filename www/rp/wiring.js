@@ -418,6 +418,19 @@ var RP_WIRING = (function () {
       var ch = (res.changes || [])[0];
       return ch ? {delta: ch.delta, total: ch.total} : {delta: 0, total: before};
     },
+    /* 手动设定好感绝对值（2026-12-02 #4 行囊页手改）：与 applyFavorDelta 同通道落盘 */
+    setFavor: function (runId, name, value) {
+      if (!createFavorEngine || !name) return null;
+      var v = Math.round(Number(value));
+      if (isNaN(v)) return null;
+      var key = (runId || "") + "|" + (name || "");
+      var engine = favorEngineFor(key);
+      var patch = {};
+      patch[name + "好感"] = String(Math.max(0, Math.min(100, v)));
+      var res = engine.applyStatus(patch, {});
+      if (res.changes && res.changes.length) persistFavor(key);
+      return engine.favorOf(name);
+    },
     /* 选项卡点选（app.js pickOption 调用）：把卡面选项登记进生命周期并结算点选 */
     noteOptionPick: function (options, idx) {
       if (!actionMgr || !Array.isArray(options)) return null;
