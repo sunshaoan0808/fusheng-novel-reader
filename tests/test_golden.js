@@ -56,7 +56,7 @@ wildcard: {name: "整活", desc: "d3"}, mystery: {name: "悬疑", desc: "d4"}, w
 /* 假世界卡：1 幕 2 节点 + 锚点 */
 ctx.__WORLDCARD_r1 = {name: "红楼梦", worldBookEntries: [],
 directorDefinitions: [{title: "t", coreConflict: "c", anchors: ["大观园", "木石前盟"],
-stages: [{id: "s1", title: "第一幕", description: "开端", nodeIds: ["n1", "n2"]}],
+stages: [{id: "s1", title: "第一幕", description: "开端", nodeIds: ["n1", "n2"], opening: {text: "预生成第一幕开场：黛玉进府。", loc: "荣国府", date: "", progress: ""}}],
 nodes: [
 {id: "n1", stageId: "s1", title: "进府", intent: "黛玉进贾府", execution: "background", conditions: [], dependsOn: [], constraints: [], actorIds: [], sourceRefs: []},
 {id: "n2", stageId: "s1", title: "初见", intent: "宝黛初见", execution: "foreground", conditions: [], dependsOn: ["n1"], constraints: [], actorIds: [], sourceRefs: []}],
@@ -103,6 +103,8 @@ await vm.runInContext("goldenOpening()", ctx);
 await new Promise(r => setTimeout(r, 20));
 h = viewHTML();
 t("开场屏有管线开场白", h.indexOf("潇湘馆的竹影") >= 0);
+t("第一幕预生成开场置顶", h.indexOf("预生成第一幕开场") >= 0 && h.indexOf("预生成第一幕开场") < h.indexOf("潇湘馆的竹影"));
+t("第一幕开场带 stage 标记", vm.runInContext("window._golden.ops[0].stage === true", ctx));
 t("开场屏有情境标签", h.indexOf("初见") >= 0);
 t("开场屏有世界锚点", h.indexOf("大观园") >= 0);
 t("开场屏有第一幕", h.indexOf("第一幕") >= 0);
@@ -121,7 +123,15 @@ const trav = vm.runInContext("RP_TRAVERSE.get(CHAT.travId)", ctx);
 t("魂穿会话", trav && trav.mode === "soul" && trav.charName === "贾宝玉");
 t("会话挂载 plotrun", !!(trav && trav.plotrunId && vm.runInContext("RP_PLOTRUN.load('" + trav.plotrunId + "')", ctx)));
 const hist = JSON.parse(ls.getItem("nd_travchat_" + ch.travId) || "[]");
-t("开场白种子进历史", hist.length === 1 && hist[0].content.indexOf("花冢前") >= 0);
+t("开场白种子进历史", hist.length === 1 && hist[0].content.indexOf("潇湘馆的竹影") >= 0);
+
+/* ---- goldenStart 选第一幕预生成开场：不种历史（进聊天由 genOpening 取用） ---- */
+vm.runInContext("window._golden.openingIdx = 0;", ctx);
+await vm.runInContext("goldenStart()", ctx);
+await new Promise(r => setTimeout(r, 20));
+const ch2 = vm.runInContext("CHAT", ctx);
+const hist2 = JSON.parse(ls.getItem("nd_travchat_" + ch2.travId) || "[]");
+t("第一幕开场不种历史", ch2.travId !== ch.travId && hist2.length === 0);
 const cfg = JSON.parse(ls.getItem("nd_rp_cfg_v1") || "{}");
 t("导演风格落盘", cfg.directorStyle === "plotdriver");
 

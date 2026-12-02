@@ -1621,7 +1621,6 @@ window.goldenOpening = ()=>{
     let ops = [];
     try{ ops = cardOpenings(g.runId, charName) || []; }catch(e){}
     if(!ops.length && g.chars.length){ try{ ops = cardOpenings(g.runId, g.chars[0]) || []; }catch(e){} }
-    g.ops = ops.slice(0, 6);
     let anchors = [], stageTitle = "", stageTotal = 0;
     try{
       const wc = getWorldcard(g.runId);
@@ -1629,7 +1628,14 @@ window.goldenOpening = ()=>{
       anchors = (dd && dd.anchors || []).slice(0, 6);
       const stages = RP_PLOTRUN.listStages(g.runId);
       if(stages.length){ stageTitle = stages[0].title; stageTotal = stages[0].total; }
+      /* 第一幕预生成开场置顶(2026-12-02): 金路直入原著线, 第一幕真正的开场是它;
+         角色卡开场是通用情境(初见/日常/危机/夜话), 与本幕剧情无关, 列后面备选 */
+      const st0 = dd && dd.stages && dd.stages[0];
+      if(st0 && st0.opening && st0.opening.text)
+        ops = [{label: "第一幕 · " + (st0.title || stageTitle || ""), text: st0.opening.text, stage: true}]
+          .concat(ops.filter(o => o.text !== st0.opening.text));
     }catch(e){}
+    g.ops = ops.slice(0, 6);
     const styleName = ((typeof RP_DIRECTOR!=="undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[g.style]) || {}).name || g.style;
     view.innerHTML = `<div class="gopening">
       <button class="back" onclick="goldenPickChar(${jq(g.bookIdx)})">‹ 返回</button>
@@ -1668,7 +1674,9 @@ window.goldenStart = ()=>{
       worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null});
     try{
       const op = (g.ops||[])[g.openingIdx||0];
-      if(op && op.text) saveHist("nd_travchat_"+sess.id, [{role:"assistant", content:op.text, ts:Date.now()}]);
+      /* 选了第一幕预生成开场: 不种历史, 进聊天时 genOpening 原样取用(带世界状态与幕分隔卡);
+         选角色卡开场才按旧路种子进历史 */
+      if(op && op.text && !op.stage) saveHist("nd_travchat_"+sess.id, [{role:"assistant", content:op.text, ts:Date.now()}]);
     }catch(e){}
     CHAT = {mode:"traverse", travId:sess.id};
     setNav("chat");
