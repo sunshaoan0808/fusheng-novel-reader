@@ -18,6 +18,7 @@ const DATA = {
     worldbook: [{category: "geography", title: "村庄地理", trigger_keywords: ["老槐树"], rules: ["村口有老槐树"]}],
     relations: [{source_character: "林远", target_character: "苏清禾", relationship_summary: "母子", metrics: {trust_level: 0.8, affection_level: 0.9}}],
     arcs: [{character: "林远", arc_type: "growth", arc_start: "起", arc_mid: "中", arc_end: "终"}],
+    outline_md: "# 全书大纲\n林远暑假回村，母亲归来，旧梦之门开启，结局走向揭晓。",
     openings: {"林远": [{situation: "初见", text: "x"}]},
     foreshadowing: [
       {hook: "铁门之谜", kind: "mystery", setup_chunk: "ch003", characters: ["林远"], payoff_chunk: "ch020", status: "resolved", evidence: "后面揭晓"},
@@ -41,7 +42,9 @@ const ctx = {
   getLore: () => loreStore, saveLore: (r, arr) => { loreStore = arr; },
   RP: {findCard: (r, name) => name === "林远" ? {name: "林远", fields: {core_identity: "少年", core_traits: "敏感"}} : null},
   RP_PLOTRUN: {
-    listStages: () => [
+    listStages: (runId) => runId === "r2" ? [
+      {id: "s1", title: "乡村暑假", total: 1, done: 1, resumable: false, finished: true},
+      {id: "s2", title: "旧梦之门", total: 1, done: 0, resumable: false, finished: false}] : [
       {id: "s1", title: "乡村暑假", total: 1, done: 1, resumable: false, finished: true},
       {id: "s2", title: "旧梦之门", total: 1, done: 0, resumable: true, finished: false, plotrunId: "p1"}],
     load: id => id === "p1" ? {id: "p1", runId: "r1", stageId: "s2", currentNodeId: "n2", completedNodeIds: []} : null,
@@ -87,6 +90,13 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("当前幕可查", d1.indexOf("母亲归来") >= 0 && d1.indexOf("第一幕开场原文") >= 0);
   const f = A._tools.search_foreshadow.run({keyword: ""}, lockCtx);
   t("未到达伏笔被藏", f.indexOf("后段才埋的坑") < 0 && f.indexOf("防剧透已隐藏") >= 0);
+  /* 3b) 剧本现场与原著大纲（2026-12-03 真机实报「不在剧本中，读不了上下文」） */
+  const sc = A._tools.get_current_scene.run({}, {runId: "r1"});
+  t("剧本现场读到当前幕与节点", sc.indexOf("旧梦之门") >= 0 && sc.indexOf("绝密节点") >= 0 && sc.indexOf("进行中的剧本现场") >= 0);
+  const scNone = A._tools.get_current_scene.run({}, {runId: "r2"});
+  t("没开演不是死胡同", scNone.indexOf("没有进行中的剧本存档") >= 0 && scNone.indexOf("get_stage_detail") >= 0 && scNone.indexOf("get_outline") >= 0);
+  const ol = A._tools.get_outline.run({}, lockCtx);
+  t("大纲被防剧透挡住且不泄内容", ol.indexOf("防剧透") >= 0 && ol.indexOf("结局走向揭晓") < 0);
   t("未来回收点被 redact", f.indexOf("ch020") < 0 && f.indexOf("尚未回收") >= 0);
   t("已到达伏笔可见", f.indexOf("早期小坑") >= 0 && f.indexOf("已回收证据") >= 0);
 
@@ -121,6 +131,8 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("解锁标记", A.isSpoilerUnlocked() === true);
   const d2b = A._tools.get_stage_detail.run({stage: 2}, lockCtx);
   t("解锁后未来幕可见", d2b.indexOf("绝密节点") >= 0);
+  const ol2 = A._tools.get_outline.run({}, lockCtx);
+  t("解锁后大纲可读且标注非全文", ol2.indexOf("结局走向揭晓") >= 0 && ol2.indexOf("不是原文全文") >= 0);
 
   /* 8) 步数上限: 模型无限调工具时引擎收口 */
   A.clearHistory();

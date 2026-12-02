@@ -204,6 +204,58 @@ function tStageDetail(args, ctx){
   return lines.join("\n");
 }
 
+function tCurrentScene(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  if(typeof RP_PLOTRUN === "undefined") return "剧情线模块不可用。";
+  var stages = [];
+  try{ stages = RP_PLOTRUN.listStages(r); }catch(e){}
+  if(!stages.length) return "《" + novelOf(r) + "》没有世界卡剧情线，也就没有进行中的剧本。";
+  var st = null;
+  if(ctx.plotrunId){ var s0 = null; try{ s0 = RP_PLOTRUN.load(ctx.plotrunId); }catch(e){} if(s0 && s0.runId === r) st = s0; }
+  if(!st){
+    for(var i = 0; i < stages.length; i++)
+      if(stages[i].resumable && stages[i].plotrunId){ try{ st = RP_PLOTRUN.load(stages[i].plotrunId); }catch(e){} if(st && st.runId === r) break; st = null; }
+  }
+  if(!st){
+    var fin = stages.filter(function(x){ return x.finished; }).length;
+    return "《" + novelOf(r) + "》目前没有进行中的剧本存档（共 " + stages.length + " 幕" +
+      (fin ? "，其中 " + fin + " 幕已演完" : "") + "）。剧本本身照样能读：用 get_stage_detail 查每一幕的梗概和节点，用 get_outline 读原著大纲。";
+  }
+  var sIdx = -1;
+  for(var j = 0; j < stages.length; j++) if(stages[j].id === st.stageId) sIdx = j;
+  var p = null; try{ p = RP_PLOTRUN.progress(st); }catch(e){}
+  var lines = ["《" + novelOf(r) + "》进行中的剧本现场："];
+  lines.push("当前幕：第" + (sIdx + 1) + "幕 · " + (sIdx >= 0 ? stages[sIdx].title : "") +
+    (p ? "（本幕进度 " + p.done + "/" + p.total + " 节点）" : ""));
+  var node = null;
+  if(st.currentNodeId){ try{ node = RP_PLOTRUN.nodeById(r, st.currentNodeId); }catch(e){} }
+  if(node){
+    lines.push("当前节点：" + node.title + (node.execution === "foreground" ? "（前台决策点：演到这里会停下等用户选择）" : ""));
+    if(node.intent) lines.push("这一场要演什么：" + S(node.intent, 220));
+    var acts = [];
+    try{ acts = (typeof RP_PLOTRUN.actorsOf === "function") ? (RP_PLOTRUN.actorsOf(r, node.id) || []) : (node.actorIds || []); }
+    catch(e){ acts = node.actorIds || []; }
+    if(acts.length) lines.push("在场人物：" + acts.join("、"));
+    var conds = (node.conditions || []).map(function(c){ return String((c && c.description) || c || ""); }).filter(Boolean);
+    if(conds.length) lines.push("触发条件：" + conds.slice(0, 3).join("；"));
+    var frec = (st.fate || {})[node.id];
+    if(frec && typeof RP_FATE !== "undefined" && RP_FATE.TIER_LABEL)
+      lines.push("命运骰：本节点已掷出 " + frec.roll + "（成功率 " + frec.chance + "%）→ " +
+        (RP_FATE.TIER_LABEL[frec.tier] || frec.tier) + (frec.upgraded ? "（连败保底）" : ""));
+  } else {
+    lines.push("当前幕的节点已全部演完，还没切到下一幕。");
+  }
+  return lines.join("\n");
+}
+function tOutline(args, ctx){
+  var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
+  var run = runOf(r); if(!run) return "没有这本书的数据。";
+  var md = run.outline_md || "";
+  if(typeof md !== "string" || !md.trim()) return "《" + novelOf(r) + "》没有蒸馏出全书大纲。";
+  if(lockOf(ctx))
+    return "《" + novelOf(r) + "》的大纲涵盖全书（含结局走向），你正在演这本书的剧情线，先藏着防剧透。你说「不怕剧透」我就把大纲讲给你。";
+  return "《" + novelOf(r) + "》原著大纲（蒸馏自原著，是大纲不是原文全文；App 里没有装原著全文）：\n" + S(md, 6000);
+}
 function tForeshadow(args, ctx){
   var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
   var run = runOf(r); if(!run) return "找不到这本书的数据。";
@@ -897,6 +949,8 @@ var TOOLS = {
   get_favor: {ro: 1, desc: "查某角色当前好感值", args: "{name}", run: tGetFavor},
   get_plot_progress: {ro: 1, desc: "查剧情线各幕进度", args: "{runId?}", run: tPlotProgress},
   get_stage_detail: {ro: 1, desc: "查某一幕的梗概与节点清单", args: "{stage: 幕序号或幕id或标题片段, runId?}", run: tStageDetail},
+  get_current_scene: {ro: 1, desc: "查进行中的剧本现场：当前幕/当前节点/要演什么/在场人物/命运骰（没开演也会说明，并指路蓝图与大纲）", args: "{runId?}", run: tCurrentScene},
+  get_outline: {ro: 1, desc: "读原著全书大纲（蒸馏大纲，不是原文全文）", args: "{runId?}", run: tOutline},
   search_foreshadow: {ro: 1, desc: "查伏笔: 埋设/回收状态(空关键词=总览)", args: "{keyword?, runId?}", run: tForeshadow},
   get_arc: {ro: 1, desc: "查人物弧光(起中终)", args: "{name, runId?}", run: tGetArc},
   get_world_state: {ro: 1, desc: "查当前穿越/剧情线的世界状态与位置", args: "{}", run: tWorldState},
@@ -994,6 +1048,9 @@ function buildSystem(ctx){
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
     "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
+    "【你的阅读范围】书架、人物卡、世界书、关系、好感、伏笔、弧光、剧情蓝图与各幕进度（get_plot_progress / get_stage_detail）、进行中的剧本现场（get_current_scene）、原著大纲（get_outline：蒸馏大纲，不是原文全文，App 里没装原著全文）、当前聊天现场，都能读——不要说自己读不了。",
+    "工具说「没有进行中的剧情线/存档」只表示还没开演或已经演完，不等于读不了：蓝图、大纲、进度照样能查，先查了再回答，绝不把这句话扩大成「不在剧本中、读不了上下文」。",
+    "被防剧透过滤挡住时，明说那是防剧透锁、不是读不到，并告诉用户：说「不怕剧透」即可解锁。",
     "任务超过两步时，先用 make_plan 列计划让用户看见，边做边 plan_update 打勾；一步的小事别列。",
     "用户让你巡检/给建议时：先用只读工具把进度、未收伏笔、聊天现场查清，最后用 ask_user 把 2-4 条建议做成选项（选项原文就是可执行的指令，如「把导演风格切成悬疑」），用户点哪条就办哪条；不要自动执行任何建议。",
     "跟用户讨论剧情走向时，结合进度/伏笔/弧光/聊天现场给有依据的建议；商量定了，用 set_plot_plan 把走向写成几条要点钉住——之后每轮生成都会遵循它。改计划前先 get_plot_plan 看现版。",
