@@ -259,6 +259,48 @@ function transitionFor(runId, stageId){
     prevTitle: prev.title || "", prevRecap: cut(prev.description || "", 120) };
 }
 
+/* ---------- 全书结局与 NG+（2026-12-02 #15） ---------- */
+/* 全书结局汇总：每一幕都有已走完的存档才算完本，否则 null */
+function bookEnding(runId){
+  var stages = stagesOf(runId);
+  if(!stages.length) return null;
+  var totalNodes = 0, doneNodes = 0, choices = [], stageTitles = [];
+  for(var i = 0; i < stages.length; i++){
+    var s = stages[i];
+    var st = latestFor(runId, s.id);
+    if(!st || !isFinished(st)) return null;
+    totalNodes += stageNodes(runId, s.id).length;
+    doneNodes += (st.completedNodeIds || []).length;
+    stageTitles.push(s.title || "");
+    (st.choices || []).slice(-2).forEach(function(c){
+      if(c && c.choice) choices.push({ stage: s.title || "", choice: cut(String(c.choice), 40) });
+    });
+  }
+  return { runId: runId, totalStages: stages.length, totalNodes: totalNodes,
+    doneNodes: doneNodes, stageTitles: stageTitles, choices: choices.slice(-8) };
+}
+/* NG+ 记录：走完一本书就留一世记忆，重开同书时注入 */
+function ngPlusKey(runId){ return "nd_ngplus_" + runId; }
+function ngPlusFor(runId){ var v = lsGet(ngPlusKey(runId)); return (v && v.cycle) ? v : null; }
+function recordNgPlus(runId, ending, novelTitle){
+  if(!ending) return null;
+  var prev = ngPlusFor(runId);
+  var rec = { cycle: (prev ? prev.cycle : 0) + 1, ts: Date.now(),
+    summary: "走完《" + (novelTitle || runId) + "》全 " + ending.totalStages + " 幕、" + ending.doneNodes + " 个剧情节点",
+    choices: ending.choices || [] };
+  lsSet(ngPlusKey(runId), rec);
+  return rec;
+}
+function ngPlusBlock(runId){
+  var rec = ngPlusFor(runId);
+  if(!rec) return "";
+  var lines = ["【前世记忆 · 第 " + (rec.cycle + 1) + " 周目】玩家曾完整走完过这本书的剧情：" + (rec.summary || "") + "。"];
+  if(rec.choices && rec.choices.length)
+    lines.push("上一周目在关键节点的选择：" + rec.choices.map(function(c){ return "「" + c.choice + "」"; }).join("、") + "。");
+  lines.push("本轮是新的轮回：角色们不应明言知道前世，但命运会因这些选择留下回响；玩家若做出不同选择，剧情照新选择走。");
+  return lines.join("\n");
+}
+
 /* ---------- 选幕 UI 数据 ---------- */
 function listStages(runId){
   var stages = stagesOf(runId), out = [], i;
@@ -306,6 +348,7 @@ var api = {
   nodeById:nodeById, stageById:stageById,
   stageOpening:stageOpening, stageBrief:stageBrief,
   settlementFor:settlementFor, transitionFor:transitionFor,
+  bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   _cut:cut
 };
 return api;

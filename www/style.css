@@ -1924,6 +1924,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .stagediv-no{color:var(--gold);font-size:calc(11px * var(--fs));letter-spacing:.35em;margin-bottom:4px;}
 .stagediv-title{color:var(--ink);font-size:calc(16px * var(--fs));font-weight:600;letter-spacing:.08em;}
 .stagediv-recap{color:var(--ink-faint);font-size:calc(12px * var(--fs));line-height:1.6;margin-top:7px;text-align:left;}
+.stageend.ending{border-color:var(--gold-soft);background:linear-gradient(180deg,rgba(212,162,78,.12),transparent)}
 .stageend{margin:12px 2px;padding:13px 14px;border:1px solid var(--gold-soft);border-radius:12px;
   background:var(--card);box-shadow:0 2px 14px rgba(0,0,0,.18);}
 .stageend-head{color:var(--gold);font-size:calc(14px * var(--fs));font-weight:600;display:flex;align-items:center;gap:6px;}

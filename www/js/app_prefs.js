@@ -652,6 +652,9 @@ if(m.stageDiv){
     + `</div>`;
 }
 /* 幕末结算卡：关键事件 / 玩家选择 / 下一幕预告 */
+if(m.ending){
+return `<div class="msg sysmsg"><div class="msgcol">${endingHTML(m.ending)}</div></div>`;
+}
 if(m.stageEnd){
   return __sep + stageEndHTML(m.stageEnd);
 }

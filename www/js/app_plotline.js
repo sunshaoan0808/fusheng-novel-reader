@@ -9,6 +9,26 @@ const plotKey = ()=> CHAT.mode==="group"
 const getPlot = ()=>{ try{ return JSON.parse(localStorage.getItem(plotKey()))||null; }catch(e){ return null; } };
 const savePlot = (p)=>{ try{ localStorage.setItem(plotKey(), JSON.stringify(p||{})); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，剧情线未保存" : "剧情线保存失败"); }catch(_){} } };
 /* 幕末结算卡 HTML（renderChat 调用）：数据来自 RP_PLOTRUN.settlementFor，纯确定性零 LLM */
+/* 全书结局卡（#15）：完本汇总 + NG+ 入口 */
+function endingHTML(e){
+if(!e) return "";
+const ch = (e.choices || []).map(c =>
+`<div class="kv">《${esc(c.stage)}》你选了「${esc(c.choice)}」</div>`).join("");
+return `<div class="stageend ending"><div class="se-title">🏁 全书走完 · 结局</div>
+<div class="se-sub">共 ${e.totalStages} 幕 · ${e.doneNodes}/${e.totalNodes} 个剧情节点</div>
+${ch ? `<div class="se-sec">关键选择回顾</div>${ch}` : ""}
+<div class="se-next">这一世的故事讲完了。可以带着前世记忆重开一局（二周目）：角色们不会明言，
+但命运会因你上一世的选择留下回响。</div>
+<div class="btnrow"><button class="btn" onclick="ngPlusRestart(${jq(e.runId)})">🔄 带着前世记忆重开</button></div></div>`;
+}
+window.ngPlusRestart = (runId)=>{
+try{ achvUnlock("ngplus_1"); }catch(e){}
+const stages = RP_PLOTRUN.listStages(runId);
+if(!stages.length){ rpToast("这本书的蓝图数据不见了"); return; }
+rpToast("新的轮回开始了");
+plotlineStart(runId, stages[0].id, "");
+};
+
 function stageEndHTML(s){
   if(!s) return "";
   const ev = (s.keyEvents || []).map(t=>`<li>${esc(t)}</li>`).join("");
@@ -660,6 +680,9 @@ if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(
 /* 行囊与任务注入（#4）：未完成任务全模式注入；通用背包只走单聊/群聊（穿越物品走世界状态） */
 const __bqQuest = (typeof RP_BAGQ !== "undefined") ? RP_BAGQ.questLine(k) : "";
 const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k) : "";
+/* NG+ 前世记忆（#15）：走完过全书的书，重开的剧情会话把上一周目摘要压进提示 */
+const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
+? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const r = isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
@@ -672,7 +695,7 @@ const r = isGroup
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __bqQuest].filter(Boolean).join("\n")})
+  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
@@ -695,6 +718,19 @@ try{
               if(_hh && !_hh.some(m=>m && m.stageEnd && m.stageEnd.stageId === _settle.stageId)){
                 _hh.push({role:"assistant", stageEnd:_settle, ts:Date.now(),
                   content:"【本幕结算】《" + _settle.stageTitle + "》走完（" + _settle.done + "/" + _settle.total + "）。"});
+                /* 全书结局卡（#15）：紧跟终幕结算，完本才有，同一历史只落一次 */
+                if(!_settle.next){
+                  try{
+                    const _end = RP_PLOTRUN.bookEnding(_st2.runId);
+                    if(_end && !_hh.some(m=>m && m.ending)){
+                      const _idx = (window.__DATA__ && window.__DATA__.index) || [];
+                      const _r = _idx.find(x=>x.run_id===_st2.runId) || {};
+                      RP_PLOTRUN.recordNgPlus(_st2.runId, _end, _r.novel || "");
+                      _hh.push({role:"assistant", ending:_end, ts:Date.now(),
+                        content:"【结局】全书 " + _end.totalStages + " 幕走完（" + _end.doneNodes + "/" + _end.totalNodes + " 个节点）。"});
+                    }
+                  }catch(e){}
+                }
                 saveHist(k, _hh);
               }
             }
