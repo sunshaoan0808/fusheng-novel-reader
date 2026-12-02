@@ -87,6 +87,18 @@ function scripted(replies){
   ]), CTX, {});
   ok("问题卡返回", !!r.ask && r.ask.options.length === 2 && r.ask.recommend === "旧梦怪诞" && !r.pending);
 
+  // 4b) 问题卡回归（2026-12-03 真机实报）：options 发成字符串不能崩
+  A.clearHistory();
+  r = await A.chat("帮我处理一下", cfg, scripted([
+    "<tool>" + JSON.stringify({name: "ask_user", args: {question: "改哪本？", options: JSON.stringify(["旧梦怪诞", "红楼梦"])}}) + "</tool>",
+  ]), CTX, {});
+  ok("问题卡 options 是 JSON 串也归一", !!r.ask && r.ask.options.length === 2 && r.ask.options[1] === "红楼梦");
+  A.clearHistory();
+  r = await A.chat("帮我处理一下", cfg, scripted([
+    '<tool>{"name":"ask_user","args":{"question":"改哪本？","options":"旧梦怪诞|红楼梦"}}</tool>',
+  ]), CTX, {});
+  ok("问题卡 options 是分隔串也归一", !!r.ask && r.ask.options.length === 2 && r.ask.options[0] === "旧梦怪诞");
+
   // 5) 现场工具
   A.clearHistory();
   r = await A.chat("刚才聊到哪了", cfg, scripted([

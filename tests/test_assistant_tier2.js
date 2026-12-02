@@ -44,6 +44,14 @@ function scripted(replies){
   const f3 = scripted(["好。"]);
   await A.chat("嗯", cfg, f3, CTX, {});
   ok("系统提示带当前计划", /当前计划/.test(f3.lastMsgs[0].content) && /查伏笔/.test(f3.lastMsgs[0].content));
+  // 1b) 回归（2026-12-03 真机同类）：steps 发成字符串不能崩
+  A.clearPlan();
+  r = await A.chat("列个计划", cfg, scripted([
+    '<tool>{"name":"make_plan","args":{"steps":"查进度|给结论"}}</tool>',
+    "计划列好了。",
+  ]), CTX, {});
+  ok("计划 steps 是分隔串也归一", !!A.getPlan() && A.getPlan().steps.length === 2 && A.getPlan().steps[1].text === "给结论");
+  A.clearPlan();
 
   // 2) 多个只读工具一块批处理
   A.clearHistory();

@@ -32,6 +32,18 @@ function searchKB(text){
 
 /* ---------- 小工具 ---------- */
 function S(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
+/* 模型偶尔把数组字段发成字符串（JSON 串或分隔符串）：统一归一成数组，
+   否则 .slice().map() 直接抛 TypeError（2026-12-03 真机实报 ask_user）。 */
+function arrOf(v){
+  if(Array.isArray(v)) return v;
+  if(typeof v === "string"){
+    var t = v.trim();
+    if(!t) return [];
+    try{ var j = JSON.parse(t); if(Array.isArray(j)) return j; }catch(e){}
+    return t.split(/[\n|、；;]/).map(function(x){ return x.trim(); }).filter(Boolean);
+  }
+  return [];
+}
 function data(){ try{ return (typeof window !== "undefined" && window.__DATA__) || {}; }catch(e){ return {}; } }
 function runOf(runId){ return (data().runs || {})[runId] || null; }
 function rid(ctx, args){ return (args && args.runId) || ctx.runId || null; }
@@ -832,7 +844,7 @@ function planUnfinished(pl){
 function handlePlanCall(call, hooks){
   var a = call.args || {};
   if(call.name === "make_plan"){
-    var steps = (a.steps || []).slice(0, 12).map(function(t){ return {text: String(t), status: "todo"}; });
+    var steps = arrOf(a.steps).slice(0, 12).map(function(t){ return {text: String(t), status: "todo"}; });
     if(!steps.length){ pushResult(call.name, "计划是空的：给出 steps 数组（每步一句话）。"); return; }
     planSave({steps: steps, ts: Date.now()});
     if(hooks && hooks.onPlan) hooks.onPlan(getPlan());
@@ -1063,7 +1075,7 @@ async function runLoop(cfg, callChat, ctx, hooks){
       if(tool.ask){
         var qa = call.args || {};
         pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
-        return {text: pre, ask: {question: String(qa.question || ""), options: (qa.options || []).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
+        return {text: pre, ask: {question: String(qa.question || ""), options: arrOf(qa.options).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
       }
       if(tool.plan){ handlePlanCall(call, hooks); continue; }
       if(!tool.ro){
