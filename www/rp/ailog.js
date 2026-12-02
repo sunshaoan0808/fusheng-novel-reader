@@ -198,7 +198,7 @@ var DIAG_SYS = "你是浮生（一款 AI 角色扮演 App）的诊断工程师�
   + "输出格式：先给总评（飞轮结论：整体健康度 + 最值得先修的 3 件事），再逐条列问题（注明第几条记录、证据原句、修法建议）。没有问题的维度明确说无。不要复述全部记录，只引关键证据。"
   + "注意：每条记录都标注了产出模型，可能来自不同模型（交叉审核）；若同类问题在某个模型上反复出现，点名指出是哪个模型。"
   + "若附带了「未闭环问题台账」，逐条复查每个问题在本次记录里是否仍然存在，明确写已消失/仍存在；并在最后另起一个 ```verdicts 代码块输出 JSON 数组 [{\"n\":台账序号,\"verdict\":\"gone\"}]，verdict 只能是 gone（已消失）或 still（仍存在），序号与台账清单一一对应、不要遗漏（App 会据此自动推进台账状态）。"
-  + "正文之后，另用一个 ```json 代码块输出问题清单（供 App 自动落台账）：数组元素为 {\"title\":\"一句话问题\",\"evidence\":\"证据原句\",\"severity\":\"high|mid|low\"}；没有发现问题就输出 []。";
+  + "正文之后，另用一个 ```json 代码块输出问题清单（供 App 自动落台账）：数组元素为 {\"title\":\"一句话问题\",\"evidence\":\"证据原句\",\"severity\":\"high|mid|low\",\"fix\":\"给扮演AI的一句纠正指令\"}；fix 只写该怎么做（祈使句，不超过 60 字，不复述问题），App 会把未闭环问题的 fix 自动注入后续聊天提示词末尾做纠偏；没有发现问题就输出 []。";
 function buildDiagMessages(records){
   var parts = [];
   records.forEach(function(e, i){
@@ -262,12 +262,14 @@ function addIssues(items, fromTs, srcIds){
     list.forEach(function(x){ if(!old && normIssueTitle(x.title) === key) old = x; });
     if(old){
       if(ev) old.evidence = ev;
+      if(it.fix) old.fix = String(it.fix).slice(0, 120);
       src.forEach(function(id){ if(old.srcIds.indexOf(id) < 0 && old.srcIds.length < 20) old.srcIds.push(id); });
       if(old.status === "verified") old.status = "open";
       return;
     }
     list.push({ id: "I" + Date.now().toString(36) + (issueSeq++), ts: fromTs || Date.now(),
-      title: title, evidence: ev, severity: sev, status: "open", srcIds: src });
+      title: title, evidence: ev, severity: sev, status: "open", srcIds: src,
+      fix: String(it.fix || "").slice(0, 120) });
     added++;
   });
   saveIssues(list);
@@ -288,6 +290,7 @@ function importIssues(items){
       title: title, evidence: String(it.evidence || "").slice(0, 300),
       severity: (it.severity === "high" || it.severity === "low") ? it.severity : "mid",
       status: (it.status === "fixed" || it.status === "verified") ? it.status : "open",
+      fix: String(it.fix || "").slice(0, 120),
       srcIds: Array.isArray(it.srcIds) ? it.srcIds.slice(0, 20) : [] });
     added++;
   });
@@ -454,6 +457,38 @@ function analyze(completeFn, cfg, n, ids){
   });
 }
 
+/* ---------- 纠偏回注（2026-12-02 飞轮闭环）：未闭环问题 → 运行时纠正指令。
+ * 诊断发现问题后，扮演侧每轮把纠正指令压尾注入；下一次诊断复查判 gone
+ * （条目 verified）后自动停止注入——监测→纠正→复检的闭环在此成立。 */
+var JKEY = "nd_ailog_inject";
+function injectEnabled(){ try{ return localStorage.getItem(JKEY) !== "0"; }catch(e){ return true; } }
+function setInjectEnabled(on){ try{ localStorage.setItem(JKEY, on ? "1" : "0"); }catch(e){} }
+function directives(){
+  var sevRank = { high: 0, mid: 1, low: 2 };
+  var list = loadIssues().filter(function(x){ return x.status !== "verified"; });
+  list.sort(function(a, b){
+    var ra = (sevRank[a.severity] != null ? sevRank[a.severity] : 1);
+    var rb = (sevRank[b.severity] != null ? sevRank[b.severity] : 1);
+    return ra !== rb ? ra - rb : (b.ts || 0) - (a.ts || 0);
+  });
+  var seen = {}, out = [];
+  list.forEach(function(x){
+    var key = normIssueTitle(x.title);
+    if(seen[key]) return; seen[key] = 1;
+    var t = String(x.fix || "").trim();
+    if(!t) t = "避免重犯：" + String(x.title || "").replace(/^记录\d+\s*[:：]?\s*/, "").trim();
+    t = t.slice(0, 90);
+    if(t) out.push(t);
+  });
+  return out.slice(0, 5);
+}
+function directiveBlock(){
+  if(!injectEnabled()) return "";
+  var ds = directives();
+  if(!ds.length) return "";
+  return "【近期纠偏（来自诊断复查，务必避免重犯）】\n" + ds.map(function(d){ return "- " + d; }).join("\n");
+}
+
 try{ window.__aiLogHook = function(rec){ ingest(rec); }; }catch(e){}
 
 return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: get,
@@ -465,5 +500,7 @@ return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: ge
   parseVerdicts: parseVerdicts, applyVerdicts: applyVerdicts,
   getLastReview: function(){ return lastReview; },
   importObj: importObj, diagHint: diagHint,
+  directives: directives, directiveBlock: directiveBlock,
+  injectEnabled: injectEnabled, setInjectEnabled: setInjectEnabled,
   MAX_N: MAX_N, MAX_CHARS: MAX_CHARS };
 })();

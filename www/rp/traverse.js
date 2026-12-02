@@ -469,6 +469,11 @@ var post2 = travPost();
 var messages = [{role: "system", content: sysParts.join("\n\n")}];
 for(var k = 0; k < hr2.hist.length; k++) messages.push(hr2.hist[k]);
 messages.push({role: "system", content: post2});
+/* 飞轮纠偏回注（2026-12-02）：与单聊同口径，诊断未闭环问题的纠正指令压尾 */
+try{
+  var _dirBlk2 = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
+  if(_dirBlk2){ messages.push({role: "system", content: _dirBlk2}); post2 += "\n\n" + _dirBlk2; }
+}catch(e){}
 return {
 messages: messages,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hr2.hUsed,

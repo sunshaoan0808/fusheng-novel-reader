@@ -68,6 +68,8 @@ const __kp = __scrollKeepBegin("ailog");
   subEl.textContent = st.enabled ? ("自动记录中 · " + st.n + " 条") : "自动记录已关";
   const sums = (typeof RP_AILOG !== "undefined") ? RP_AILOG.summaries() : [];
   const diagModel = (typeof RP_AILOG !== "undefined" && RP_AILOG.getDiagModel) ? RP_AILOG.getDiagModel() : "";
+  const injectOn = (typeof RP_AILOG !== "undefined" && RP_AILOG.injectEnabled) ? RP_AILOG.injectEnabled() : true;
+  const dirN = (typeof RP_AILOG !== "undefined" && RP_AILOG.directives) ? RP_AILOG.directives().length : 0;
   const analyses = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
   let h = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
     + `<div class="card"><div class="kv">每一次调用 AI 的<b>完整提示词、思考过程、答复</b>都记在这里（主聊天、导演、世界模拟、摘要等全覆盖），只存本机。上限 ${st.maxN || 40} 条 / 约 ${Math.round((st.maxChars || 1200000) / 10000)} 万字，超限自动淘汰最旧的。</div>`
@@ -82,9 +84,11 @@ const __kp = __scrollKeepBegin("ailog");
     + `<button class="btn ghost" onclick="document.getElementById('ailog_file').click()">导入诊断包</button>`
     + `<input type="file" id="ailog_file" accept=".json,application/json" style="display:none" onchange="aiLogImportFile(this)">`
     + `<button class="btn ghost" onclick="toggleAiLog()">${st.enabled ? "暂停记录" : "开启记录"}</button>`
+    + `<button class="btn ghost" onclick="toggleAilogInject()">${injectOn ? "纠偏回注：开" : "纠偏回注：关"}</button>`
     + `<button class="btn danger" onclick="aiLogClear()">清空</button></div>`
     + `<div class="field" style="margin-top:10px"><label>审核模型（交叉审核：用另一个模型审，避开自诊盲区；留空 = 当前聊天模型）</label>`
     + `<input id="ailog_model" placeholder="填模型名，如 deepseek-chat" value="${esc(diagModel)}" onchange="aiLogSetModel(this.value)"></div>`
+    + `<div class="kv" style="margin-top:6px">纠偏回注：台账里未闭环的问题会生成纠正指令，自动注入后续聊天的提示词末尾；下一次诊断复查判定问题已消失后，自动停止注入。当前生效 ${dirN} 条。</div>`
     + `<div id="ailog_result"></div></div>`;
   if(analyses.length){
     h += `<h2 class="sec">历次分析</h2>` + analyses.slice().reverse().map((a, ri)=>{
@@ -187,6 +191,12 @@ window.aiLogExport = ()=>{
 window.aiLogClear = ()=>{
   if(!confirm("清空全部诊断记录？（分析结论会保留）")) return;
   RP_AILOG.clear();
+  showAiLog();
+};
+window.toggleAilogInject = ()=>{
+  const on = RP_AILOG.injectEnabled();
+  RP_AILOG.setInjectEnabled(!on);
+  rpToast(!on ? "纠偏回注已开启" : "纠偏回注已关闭");
   showAiLog();
 };
 window.toggleAiLog = ()=>{

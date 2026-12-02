@@ -611,6 +611,13 @@ function buildMessages(card, ctx, budget){
     post += "\n\n" + String(ctx.extraPrompt);
   }
 
+  /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
+   * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
+  try{
+    var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
+    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; }
+  }catch(e){}
+
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
