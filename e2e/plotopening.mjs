@@ -46,10 +46,12 @@ const got = await page.evaluate(() => {
   let ws = null;
   for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
     if (k && k.indexOf("nd_travws_") === 0) { try { ws = JSON.parse(localStorage.getItem(k)); } catch (e) {} } }
-  return { first: hist.length ? hist[0] : null, ws };
+  const firstReal = hist.filter(m => m && !m.stageDiv)[0] || null;
+  return { first: firstReal, hasDiv: hist.some(m => m && m.stageDiv), ws };
 });
 const checks = [];
 checks.push(["开局首条是预生成开场原文", !!got.first && got.first.content === expected.opening.text]);
+checks.push(["开场前有幕分隔卡（#8 转场）", got.hasDiv === true]);
 checks.push(["不是离线套话", !!got.first && !got.first.content.includes("睁开眼，周围的一切既陌生又真实")]);
 checks.push(["世界状态 loc 来自预生成 ws", !!got.ws && got.ws.loc === expected.opening.loc]);
 checks.push(["pageerror 为 0", errors.length === 0]);
