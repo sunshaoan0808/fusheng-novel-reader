@@ -871,6 +871,13 @@ function stageTextFor(runId, name, card, autoCtx){
           + "。让其言行始终朝这个目标暗暗使劲，不要直白说破。";
     }
   }catch(e){}
+  /* 自洽审计称谓（单聊）：该角色对他人的原著称呼 */
+  try{
+    if(typeof RP_AUDIT !== "undefined"){
+      var _al = RP_AUDIT.appellationLines(runId, [name], 3);
+      if(_al.length) t += (t ? "\n" : "") + _al.join("\n");
+    }
+  }catch(e){}
   return t;
 }
 /* PPA 二遍对齐的对齐依据: 铁律 + 弧光 + 画像库(profile3) + 故事进度约束一句话 */

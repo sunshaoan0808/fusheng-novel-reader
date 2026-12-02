@@ -464,6 +464,7 @@ function loadWorldcard(runId){
      短路掉这一次注定失败的 script 加载; 调用点(聊天预热/世界 tab/魂穿开局)一并覆盖。 */
   if(runId === "imported") return Promise.resolve(null);
   try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){} /* 四期目标线数据预热 */
+  try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){} /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
   if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
   return new Promise(function(res){

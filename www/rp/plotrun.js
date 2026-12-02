@@ -240,6 +240,16 @@ function directorBlock(state){
       if(_beat) lines.push(_beat);
     }
   }
+  /* 原著口径与称谓（自洽审计消费）：书内两处说法按裁定走；称谓按矩阵 */
+  if(typeof RP_AUDIT !== "undefined"){
+    var _auNames = actorNames(state.runId, node);
+    var _rul = RP_AUDIT.rulingLines(state.runId, _auNames, 2);
+    if(_rul.length)
+      lines.push("【原著口径】（书内有两处说法时按裁定，勿临场摇摆）\n" + _rul.join("\n"));
+    var _apl = RP_AUDIT.appellationLines(state.runId, _auNames, 3);
+    if(_apl.length)
+      lines.push("【称谓】（按原著称呼，勿自创）\n" + _apl.join("\n"));
+  }
   /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
    * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
   if(directorMode() === "free")
