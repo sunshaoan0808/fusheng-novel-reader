@@ -328,9 +328,9 @@ return "跨第 " + a + "–" + b + " 回";
 function showRelations(){
 view.innerHTML = RUN.relations.map(r=>{
 const m = r.metrics||{};
-const bar = (label,v)=> v==null?"":`
-<div class="kv"><span>${label}</span><span>${Math.round(v*100)}%</span></div>
-<div class="meter"><i style="width:${Math.round(v*100)}%"></i></div>`;
+const bar = (label,v,color)=> v==null?"":`
+<div class="kv"><span>${label}</span><span style="color:${color}">${Math.round(v*100)}%</span></div>
+<div class="meter"><i style="width:${Math.round(v*100)}%;background:${color}"></i></div>`;
 const vcText = (r.valid_chapters&&r.valid_chapters.length) ? relChapterText(r.valid_chapters) : "";
 const badges = [
 r.co_occurrence_count?`<span class="badge">同现 ${r.co_occurrence_count} 次</span>`:"",
@@ -343,7 +343,7 @@ ${avatarHTML(null, r.source_character)}
 ${avatarHTML(null, r.target_character)}
 </div>
 <div class="sum">${esc(r.relationship_summary||"")}</div>
-${bar("信任",m.trust_level)}${bar("好感",m.affection_level)}${bar("冲突",m.conflict_potential)}
+${bar("信任",m.trust_level,"#5b9bb5")}${bar("好感",m.affection_level,"var(--gold)")}${bar("冲突",m.conflict_potential,"#c4573b")}
 ${badges?`<div class="rel-badges">${badges}</div>`:""}
 </div>`;
 }).join("") || `<div class="empty">暂无关系数据</div>`;

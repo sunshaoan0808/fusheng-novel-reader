@@ -576,6 +576,37 @@ html[data-theme="qiuxiang"] .chatbg .bgshade{
 body[data-dimstate="sheet"] .chatbg .bgdim{ opacity:.5; }
 body[data-dimstate="sheet"] .chatbg .bglayer{ filter:brightness(.65) saturate(.85); }
 @media (prefers-reduced-motion:reduce){ .chatbg .bglayer{ animation:none; } }
+/* 美化批(2026-12-03): 聊天正文可读性兜底 —— .bgshade 只托顶/底两端, 中段
+ * 全透, 壁纸与立绘层(.bgchar)的线条直接穿过无框正文。新增 .chatbg::before
+ * 全幅压暗渐变罩: 位于 .chatbg 内部诸层之上(::before z-index:1, 其余层皆
+ * z-auto)、消息之下(内容层 .chatwrap 是 .chatbg 的兄弟节点, 不受其内部
+ * 层叠影响)。中段约 .45 墨色托底、上下略收, 壁纸仍透得出来不糊死。
+ * 沉浸式只弱化 .bgshade, 本罩恒在, 上滑读历史时口径一致。 */
+.chatbg::before{
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:linear-gradient(180deg,
+    rgba(7,5,3,.30) 0%, rgba(7,5,3,.40) 26%, rgba(7,5,3,.45) 52%,
+    rgba(7,5,3,.40) 78%, rgba(7,5,3,.32) 100%);
+}
+/* 浅色主题反向(与上方 .bgshade 浅色修正同口径的 5 套): 罩改米白托底,
+ * 不在浅色底上压出黑带 */
+html[data-theme="xuanzhi"] .chatbg::before,
+html[data-theme="qingci"] .chatbg::before,
+html[data-theme="tianqing"] .chatbg::before,
+html[data-theme="taoyao"] .chatbg::before,
+html[data-theme="qiuxiang"] .chatbg::before{
+  background:linear-gradient(180deg,
+    rgba(252,250,243,.26) 0%, rgba(252,250,243,.34) 26%, rgba(252,250,243,.38) 52%,
+    rgba(252,250,243,.34) 78%, rgba(252,250,243,.28) 100%);
+}
+/* 正文补一层轻投影, 字与身后线条再分开一档(气泡/无框/毛玻璃三式同沾);
+ * bars-light(浅色壁纸, JS 按亮度切换)时反向用米白晕, 与三栏转深口径一致 */
+body.chatmode .bubble{
+  text-shadow:0 1px 3px rgba(0,0,0,.42), 0 0 14px rgba(0,0,0,.22);
+}
+body.chatmode.bars-light .bubble{
+  text-shadow:0 1px 3px rgba(255,253,245,.75), 0 0 12px rgba(255,253,245,.5);
+}
 /* 美化甲(2026-11-23): 质感层 —— 两团墨晕(鎏金/石青) + 宣纸噪点, 压在壁纸之上、内容之下。
  * 深浅主题通用(聊天底走 .chatbg 层栈, 与主题无关); 纯 CSS/SVG 零素材, 噪点 alpha 极低不抢字。 */
 .chatbg::after{
@@ -1106,6 +1137,28 @@ button.charcard-hit:active{transform:none !important;}
 /* 游玩统计行：开局次数·平均轮数（单行，金色，压在封面渐变上） */
 .covermeta .statline{font-size:calc(11px * var(--fs)); color:var(--gold-soft); margin-top:2px; line-height:1.4;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 6px rgba(0,0,0,.6);}
+/* 美化批(2026-12-03): 立绘家族化 —— 人物卡封面与各处角色头像的素材来源杂
+ * (线描/彩绘/场景图同页并存, 亮度色温各行其是), CSS 层统一拉进黑金家族:
+ * 同一档暖调滤镜(轻 sepia 染纸色 + 饱和/对比收敛, 不把彩照压成一片黄)、
+ * 封面统一内暗角与暖罩。作用域只限立绘类: 人物卡封面 .charcover .charimg、
+ * 角色头像 .avatar img、消息名牌小头像 .mav img; 书封/场景图/详情页原作
+ * 大图(.charhero, 单张装裱展示)不套这套处理。 */
+.charcover .charimg{
+  filter:sepia(.28) saturate(.82) contrast(1.03) brightness(.96);
+}
+/* 封面内暗角 + 一线暖罩: 亮纸面线描不再白得跳出页面, 彩绘也沉进同一氛围。
+ * ::after 在封面图之上、.covermeta(z-index:1) 之下, 名字渐变与可读性不受影响 */
+.charcover::after{
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg, rgba(212,162,78,.07) 0%, rgba(20,14,6,0) 34%, rgba(20,14,6,.10) 100%);
+  box-shadow:inset 0 0 46px rgba(10,7,3,.48), inset 0 14px 26px -14px rgba(10,7,3,.38), inset 0 -18px 30px -16px rgba(10,7,3,.42);
+}
+.avatar img{
+  filter:sepia(.28) saturate(.82) contrast(1.03) brightness(.96);
+}
+.mav img{
+  filter:sepia(.28) saturate(.82) contrast(1.03) brightness(.96);
+}
 /* 卡片详情落地页（P0） */
 .tagchip{display:inline-block; font-size:calc(11px * var(--fs)); color:var(--gold-soft); border:1px solid var(--gold-deep);
   border-radius:var(--r-badge); padding:2px 10px; margin:0 6px 6px 0; background:rgba(212,162,78,.08);}

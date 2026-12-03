@@ -123,6 +123,47 @@ function humanizeGap(g){
   s = s.replace(/(\d+)\s*个?\s*chunk/gi, "$1 段文本");
   return s;
 }
+/* 核心冲突清洗（只做确定性处理，不改语义、不动数据）：管线原文是
+ * 「标题——展开句（赌注：…）」的结构化直出，渲染层删带冒号的括注、
+ * 破折号分段取展开句一段、截断到合理长度。
+ * 清洗后为空则整卡不渲染。 */
+function cleanConflictText(raw){
+  let s = String(raw == null ? "" : raw).trim();
+  if(!s) return "";
+  /* 删 （…：…） 型括注（全/半角，含「赌注：」类），循环处理嵌套残留 */
+  let prev;
+  do{ prev = s; s = s.replace(/（[^（）]*[：:][^（）]*）/g, "").replace(/\([^()]*[：:][^()]*\)/g, ""); }while(s !== prev);
+  s = s.replace(/（\s*）|\(\s*\)/g, "");
+  /* 破折号分段：管线格式恒为「标题——展开句」，取最后一段（展开句）；
+   * 末段异常短（不足最长段四成）时回退取最长段 */
+  const segs = s.split(/—+/).map(x => x.trim()).filter(Boolean);
+  if(segs.length){
+    const longest = segs.reduce((a, b) => b.length > a.length ? b : a, "");
+    const last = segs[segs.length - 1];
+    s = last.length >= longest.length * 0.4 ? last : longest;
+  }
+  /* 最长段开头若逐字重复了另一段（标题段），删掉这截重复前缀 */
+  for(const g of segs){
+    if(g !== s && g.length >= 4 && s.indexOf(g) === 0) s = s.slice(g.length);
+  }
+  s = s.replace(/\s+/g, " ").replace(/^[，。、；：·—\-\s]+/, "").replace(/[，、；\s]+$/, "").trim();
+  const MAX = 96;
+  if(s.length > MAX){
+    const cut = s.slice(0, MAX);
+    const p = Math.max(cut.lastIndexOf("。"), cut.lastIndexOf("，"), cut.lastIndexOf("；"));
+    s = (p >= MAX * 0.6 ? cut.slice(0, p + 1) : cut) + "…";
+  }
+  return s;
+}
+/* anchors 是事件短语碎片：只留 ≤8 字的短词做 chip，长碎片丢弃，去重 */
+function shortAnchorChips(anchors){
+  const seen = {}, out = [];
+  (anchors || []).forEach(a => {
+    const w = String(a == null ? "" : a).trim();
+    if(w && w.length <= 8 && !seen[w]){ seen[w] = 1; out.push(w); }
+  });
+  return out;
+}
 function showWorldcard(){
   const runId = RUN.run_id;
   _wcData = null;
@@ -154,9 +195,11 @@ function showWorldcard(){
       + `</div>`
       + (gaps.length?`<div class="kvline" style="color:var(--muted,#888);font-size:calc(12px * var(--fs))">待补：${esc(gaps.slice(0,3).map(humanizeGap).join("；"))}${gaps.length>3?"…":""}</div>`:"")
       + `</div>`;
-    const conflict = dd.coreConflict
-      ? `<h2 class="sec">核心冲突</h2><div class="card"><div class="st">${esc(dd.coreConflict)}</div>`
-        + ((dd.anchors||[]).length?`<div class="wb-keys">${dd.anchors.map(a=>`<span class="badge">${esc(a)}</span>`).join("")}</div>`:"") + `</div>`
+    const conflictText = cleanConflictText(dd.coreConflict);
+    const conflictChips = shortAnchorChips(dd.anchors);
+    const conflict = conflictText
+      ? `<h2 class="sec">核心冲突</h2><div class="card"><div class="st">${esc(conflictText)}</div>`
+        + (conflictChips.length?`<div class="wb-keys">${conflictChips.map(a=>`<span class="badge">${esc(a)}</span>`).join("")}</div>`:"") + `</div>`
       : "";
     const stageHtml = stages.length ? `<h2 class="sec">导演分幕 · ${stages.length}</h2>` + stages.slice(0,40).map(s=>{
       const ns = nodes.filter(n=>n.stageId===s.id);

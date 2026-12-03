@@ -245,9 +245,32 @@ function stepDots(){
   return `<div class="dsteps">` +
     labels.map(function(l, i){
       var st = i === S.step ? "cur" : i < S.step ? "done" : "";
-      return `<div class="dstep ${st}"><div class="ds-dot">${i < S.step ? "✓" : (i+1)}</div><div class="ds-label">${l}</div></div>` +
-        (i < labels.length - 1 ? `<div class="ds-line ${i < S.step ? "done" : ""}"></div>` : "");
+      /* 圆圈/字号比 style.css 的 .ds-dot/.ds-label 略放大（内联覆盖，不动样式表）；
+       * 当前步再加一圈光晕 + 标签加粗，更醒目 */
+      var dotStyle = "width:34px;height:34px;font-size:calc(14px * var(--fs))" +
+        (i === S.step ? ";box-shadow:0 0 0 3px rgba(212,162,78,.28)" : "");
+      var labStyle = "font-size:calc(12px * var(--fs))" + (i === S.step ? ";font-weight:700" : "");
+      return `<div class="dstep ${st}"><div class="ds-dot" style="${dotStyle}">${i < S.step ? "✓" : (i+1)}</div><div class="ds-label" style="${labStyle}">${l}</div></div>` +
+        (i < labels.length - 1 ? `<div class="ds-line ${i < S.step ? "done" : ""}" style="margin-top:17px"></div>` : "");
     }).join("") + `</div>`;
+}
+
+/* 每一步下方的说明卡：这一步在做什么 / 接下来会发生什么（人话，不改变流程） */
+var STEP_HINTS = [
+  "选好小说文件（.txt）就可以开始。接下来：配好生成模型 → App 通读全文找出出场角色 → 你勾选要蒸的人 → 按计划逐个蒸馏 → 打包成能直接开聊的剧本包。",
+  "把生成用的模型接口填好。后面发现角色、蒸馏都会调用它，没配好会在下一步直接报错。",
+  "App 正在通读全文、找出出场角色并按出场多少排好。你只需勾选想蒸的人，选得越准，后面越省时间。",
+  "先看一遍要蒸谁、每人大约调用多少次，确认无误再开始。途中可以离开，进度会留着。",
+  "正在逐个角色蒸馏，这一步最花时间。可以切去别的页面或锁屏，回来进度还在。",
+  "蒸好的剧本包都在这里：点开就能看角色、直接开聊，也可以导出备份。"
+];
+function stepHint(){
+  var h = STEP_HINTS[S.step];
+  if(!h) return "";
+  var title = S.step === 0 ? "接下来会发生什么" : "这一步在做什么";
+  return `<div class="card" style="margin-top:12px;padding:10px 12px">`
+    + `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:4px">${title}</div>`
+    + `<div style="font-size:calc(13px * var(--fs));color:var(--ink-dim);line-height:1.7">${h}</div></div>`;
 }
 
 function render(){
@@ -269,6 +292,7 @@ function render(){
   else if(S.step === 3) html += renderPlan();
   else if(S.step === 4) html += renderDistill();
   else if(S.step === 5) html += renderPackages();
+  html += stepHint();
   v.innerHTML = html;
   wire();
 }
