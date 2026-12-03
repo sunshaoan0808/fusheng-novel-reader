@@ -1136,7 +1136,37 @@ function toolSchemas(){
 }
 
 /* ================= Agent 引擎 ================= */
-var convo = [];
+/* 对话持久化（2026-12-03 用户实报「聊完去跑剧情，回来记录没了」）：convo 原先只活在
+ * 内存里，页面/WebView 一重载就全丢；且面板重开也不回放。现在落盘 localStorage，
+ * 初始化恢复，面板按 displayHistory 回放。 */
+var CONVO_KEY = "nd_asst_convo_v1";
+function loadConvo(){
+  try{
+    var a = JSON.parse(localStorage.getItem(CONVO_KEY) || "[]");
+    if(!Array.isArray(a)) return [];
+    return a.filter(function(m){ return m && typeof m.content === "string" &&
+      (m.role === "user" || m.role === "assistant"); }).slice(-60);
+  }catch(e){ return []; }
+}
+function saveConvo(){
+  try{ localStorage.setItem(CONVO_KEY, JSON.stringify(convo.slice(-60))); }catch(e){}
+}
+/* 给面板回放用：只留真人问句与助手可见文本（工具块剥掉、系统注入跳过） */
+function displayHistory(){
+  var out = [];
+  for(var i = 0; i < convo.length; i++){
+    var m = convo[i], c = String(m.content || "");
+    if(m.role === "user"){
+      if(c.charAt(0) === "[" || c.charAt(0) === "【" || !c) continue;
+      out.push({me: 1, text: c});
+    }else if(m.role === "assistant"){
+      var t = c.replace(/<tool>[\s\S]*?<\/tool>/g, "").trim();
+      if(t) out.push({me: 0, text: t});
+    }
+  }
+  return out.slice(-40);
+}
+var convo = loadConvo();
 var pendingAction = null;
 var MAX_STEPS = 8;
 
@@ -1472,12 +1502,15 @@ async function chat(text, cfg, callChat, ctx, hooks){
     convo.push({role: "user", content: text});
     var ans = kb || "先去「我的 · 设置」配好大模型，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
     convo.push({role: "assistant", content: ans});
+    saveConvo();
     return {text: ans, fromKB: !!kb};
   }
   turnRes = [];
   try{ await maybeSummarize(cfg, callChat); }catch(e){}
   convo.push({role: "user", content: text});
-  return runLoop(cfg, callChat, ctx, hooks, text);
+  var rr = await runLoop(cfg, callChat, ctx, hooks, text);
+  saveConvo();
+  return rr;
 }
 
 async function execPending(cfg, callChat, ctx, hooks){
@@ -1504,6 +1537,7 @@ async function execPending(cfg, callChat, ctx, hooks){
   pushResult(p.name, out);
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   var nx = await runLoop(cfg, callChat, ctx || {}, hooks);
+  saveConvo();
   if(undoLabel && !nx.undoLabel) nx.undoLabel = undoLabel;
   return nx;
 }
@@ -1511,6 +1545,7 @@ function cancelPending(){
   if(!pendingAction) return;
   pushResult(pendingAction.name, "用户取消了这个操作，未执行。不要再重复提出同一个操作。");
   pendingAction = null;
+  saveConvo();
 }
 
 function getContextView(ctx){
@@ -1547,7 +1582,10 @@ function chips(){
   ];
 }
 function getHistory(){ return convo; }
-function clearHistory(){ convo = []; pendingAction = null; }
+function clearHistory(){
+  convo = []; pendingAction = null;
+  try{ localStorage.removeItem(CONVO_KEY); }catch(e){}
+}
 
 return {
   chat: chat,
@@ -1562,7 +1600,7 @@ return {
   clearPlan: clearPlan,
   getContextView: getContextView,
   memLoad: memLoad,
-  getHistory: getHistory,
+  getHistory: getHistory, displayHistory: displayHistory,
   clearHistory: clearHistory,
   searchKB: searchKB,
   detectCreateIntent: function(){ return null; },

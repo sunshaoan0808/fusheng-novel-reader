@@ -36,7 +36,11 @@ window.openAssistant = ()=>{
     var _pl = ASSISTANT.getPlan();
     if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
   }catch(e){}
-  asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
+  /* 重开面板回放历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
+  var dh = [];
+  try{ dh = ASSISTANT.displayHistory(); }catch(e){}
+  if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
+  else asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
   setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
 };
 window.closeAssistant = ()=>{

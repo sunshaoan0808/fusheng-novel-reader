@@ -92,6 +92,19 @@ ok("场景3 答复有小标题", fmt.h);
 ok("场景3 答复分块不是一坨", fmt.blocks >= 4);
 await page.screenshot({ path: "e2e/shot-assistant-fmt.png" });
 
+/* 场景4: 关面板重开 + 整页重载，对话都还在（2026-12-03 修「记录没了」） */
+await page.evaluate(() => closeAssistant());
+await page.evaluate(() => openAssistant());
+await page.waitForTimeout(300);
+let msgs = await page.evaluate(() => document.getElementById("asst_msgs").innerText);
+ok("场景4 重开面板回放历史", msgs.includes("我旧梦演到哪了？") && msgs.includes("第二幕"));
+await page.reload();
+await page.waitForTimeout(1200);
+await page.evaluate(() => openAssistant());
+await page.waitForTimeout(300);
+msgs = await page.evaluate(() => document.getElementById("asst_msgs").innerText);
+ok("场景4 整页重载后历史仍在", msgs.includes("我旧梦演到哪了？") && msgs.includes("第二幕"));
+
 console.log("assistant e2e: " + pass + " pass, " + fail + " fail");
 await browser.close();
 process.exit(fail ? 1 : 0);

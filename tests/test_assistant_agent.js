@@ -281,6 +281,18 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("步数将尽强制收束", r.converged === 1 && r.text.indexOf("第二幕") >= 0);
   t("不再吐罐头话", r.text.indexOf("连着想了太多步") < 0);
 
+  /* 14) 对话持久化 + 面板回放（2026-12-03 修「聊完去跑剧情回来记录没了」） */
+  A.clearHistory();
+  script = ['<tool>{"name":"get_plot_progress","args":{}}</tool>', "你现在第一幕已演完，第二幕刚开始，当前节点是绝密节点。"];
+  r = await A.chat("我剧情演到哪了？", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  const savedC = JSON.parse(localStorage.getItem("nd_asst_convo_v1") || "[]");
+  t("对话已落盘", savedC.some(function(m){ return m.content === "我剧情演到哪了？"; }));
+  const dh = A.displayHistory();
+  t("回放含问句与答复", dh.length === 2 && dh[0].me === 1 && dh[1].text.indexOf("第二幕") >= 0);
+  t("回放不带工具块与系统注入", dh.every(function(x){ return x.text.indexOf("<tool>") < 0 && x.text.indexOf("[工具结果") < 0; }));
+  A.clearHistory();
+  t("清空连存储一起清", !localStorage.getItem("nd_asst_convo_v1"));
+
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });
