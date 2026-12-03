@@ -27,6 +27,7 @@ window.openAssistant = ()=>{
     <div class="asst_input">
       <input id="asst_in" placeholder="问我功能用法，或让我帮你创建东西…"
         onkeydown="if(event.key==='Enter')sendAssistant()">
+      <button id="asst_stop" style="display:none" onclick="asstStopRun()">停止</button>
       <button onclick="sendAssistant()">发送</button>
     </div>`;
   document.body.appendChild(w);
@@ -347,8 +348,19 @@ window.asstToggleCtx = ()=>{
 /* 小助手模型主备（2026-12-03 第一档③）：设置页可给助手单独配主模型（asstModel，
  * 空=跟随聊天模型）与备用模型（asstBackup）。每轮先走主模型；主模型报错或返回
  * 空转（无文本无工具）时，本轮自动切备用并给用户一行提示，下一轮重新先试主模型。 */
-function asstHooks(){
+/* 二档停止键：当前运行的 hooks 在创建时登记停止函数，按钮只管触发 */
+var __asstStopFn = null;
+window.asstStopRun = ()=>{ if(__asstStopFn) __asstStopFn(); };
+function asstSetStopVisible(v){
+  var b = document.getElementById("asst_stop");
+  if(b) b.style.display = v ? "" : "none";
+}
+function asstHooks(think){
   var down = false;  /* 本轮已切备用 */
+  var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
+  var stopped = false;
+  __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){} };
+  function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
   function primaryOf(c){ return (c && c.asstModel) || (c && c.model) || ""; }
   function backupOf(c){ return (c && c.asstBackup) || ""; }
@@ -356,34 +368,63 @@ function asstHooks(){
   function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
   function callChat(c, ms, t){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    return RP_NET.complete(withModel(c, use), ms, t).catch(function(e){
-      if(b && !down){ down = true; note(c); return RP_NET.complete(withModel(c, b), ms, t); }
+    return RP_NET.complete(withModel(c, use), ms, t, null, sig()).catch(function(e){
+      if(stopped) throw e;
+      if(b && !down){ down = true; note(c); return RP_NET.complete(withModel(c, b), ms, t, null, sig()); }
       throw e;
     });
+  }
+  /* 流式（二档⑤）：逐块回调 onChunk，返回全文。主模型零字失败才切备用；
+   * 已经吐字再断，交给引擎回退非流式，不在这里重发免得重复。 */
+  function callChatStream(c, ms, t, onChunk){
+    var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
+    var got = false;
+    var wrap = function(ch){ got = true; onChunk(ch); };
+    return RP_NET.stream(withModel(c, use), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap)
+      .then(function(text){
+        if(!got && !String(text || "").trim() && b && !down && !stopped){
+          down = true; note(c);
+          return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap);
+        }
+        return text;
+      }, function(e){
+        if(!got && b && !down && !stopped){
+          down = true; note(c);
+          return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap);
+        }
+        throw e;
+      });
   }
   function callChatEx(c, ms, t, tools){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    return RP_NET.completeTools(withModel(c, use), ms, t, tools).then(function(r){
-      if(isEmpty(r) && b && !down){
+    return RP_NET.completeTools(withModel(c, use), ms, t, tools, sig()).then(function(r){
+      if(isEmpty(r) && b && !down && !stopped){
         down = true; note(c);
-        return RP_NET.completeTools(withModel(c, b), ms, t, tools);
+        return RP_NET.completeTools(withModel(c, b), ms, t, tools, sig());
       }
       return r;
     }, function(e){
-      if(b && !down){ down = true; note(c); return RP_NET.completeTools(withModel(c, b), ms, t, tools); }
+      if(stopped) throw e;
+      if(b && !down){ down = true; note(c); return RP_NET.completeTools(withModel(c, b), ms, t, tools, sig()); }
       throw e;
     });
   }
-  return {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine,
+  return {onSay: function(t){ asstSay(t, false); },
+    onTool: function(name, label){ asstToolLine(name, label); if(think) think.textContent = "正在查证…"; },
+    onStep: function(n, cap){ if(think) think.textContent = "正在查证（第 " + n + " 步）…"; },
+    onToken: function(txt){ if(think && txt) think.textContent = txt; },
+    shouldStop: function(){ return stopped; },
     onPlan: asstPlanRender, callChat: callChat,
+    callChatStream: (typeof RP_NET !== "undefined" && RP_NET.stream) ? callChatStream : null,
     callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools) ? callChatEx : null};
 }
 window.asstExecPending = async (cardEl)=>{
   if(cardEl) cardEl.remove();
   var think = asstSay("执行中…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  asstSetStopVisible(true);
   try{
-    var hk = asstHooks();
+    var hk = asstHooks(think);
     var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk);
     if(think) think.remove();
     asstRun(r);
@@ -391,6 +432,7 @@ window.asstExecPending = async (cardEl)=>{
     if(think) think.remove();
     asstSay("执行出错了：" + e.message, false);
   }
+  asstSetStopVisible(false);
 };
 window.sendAssistant = async ()=>{
   var inp = document.getElementById("asst_in"); if(!inp) return;
@@ -404,8 +446,9 @@ window.sendAssistant = async ()=>{
     if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
       await RP_LAZY.ensureRunFs(ctx.runId);
   }catch(e){}
+  asstSetStopVisible(true);
   try{
-    var hk2 = asstHooks();
+    var hk2 = asstHooks(think);
     var r = await ASSISTANT.chat(text, cfg, hk2.callChat, ctx, hk2);
     if(think) think.remove();
     asstRun(r);
@@ -413,6 +456,7 @@ window.sendAssistant = async ()=>{
     if(think) think.remove();
     asstSay("出错了：" + e.message, false);
   }
+  asstSetStopVisible(false);
 };
 /* ===== 统一聊天设置面板 (2026-10-07, 借鉴 Marinara Chat Settings) =====
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */

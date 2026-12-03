@@ -1204,10 +1204,43 @@ function parseTools(text){
 /* 工具结果投喂上限按工具分级（2026-12-03 第一档②）：统一截 2400 会把大纲这类
  * 长结果喂成残废（产出 6000 字只剩 2400，分析题天然做不深），故长结果工具单独放宽。 */
 var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200 };
+/* 本轮工具结果留痕（二档答复自检的核对材料）；chat/execPending 入口处重置 */
+var turnRes = [];
+/* 硬截断时保住开头的滚动摘要（二档⑥）：摘要被切掉等于白总结 */
+function trimConvo(){
+  if(convo.length <= 34) return;
+  if(convo.length && String(convo[0].content || "").indexOf("[早前对话摘要]") === 0)
+    convo = [convo[0]].concat(convo.slice(convo.length - 29));
+  else convo = convo.slice(convo.length - 30);
+}
 function pushResult(name, out){
   var capN = RESULT_CAPS[name] || 2400;
+  turnRes.push({name: name, out: String(out == null ? "" : out).slice(0, 1200)});
   convo.push({role: "user", content: "[工具结果·" + name + "]\n" + S(String(out == null ? "" : out), capN)});
-  if(convo.length > 34) convo = convo.slice(convo.length - 30);
+  trimConvo();
+}
+
+/* 滚动摘要（二档⑥）：convo 超过 36 条时，把最老的 22 条压成一段摘要顶在开头，
+ * 不再硬截断丢史。摘要失败回退旧的硬截断，绝不因为总结把对话卡死。 */
+var summarizing = false;
+async function maybeSummarize(cfg, callChat){
+  if(summarizing || !callChat || convo.length < 36) return;
+  summarizing = true;
+  try{
+    var chunk = convo.slice(0, 22);
+    var text = chunk.map(function(m){
+      return (m.role === "assistant" ? "助手：" : "用户/系统：") + String(m.content || "");
+    }).join("\n").slice(0, 9000);
+    var sum = await callChat(cfg, [
+      {role: "system", content: "你是对话摘要器。把给定的助手对话历史压成不超过 280 字的中文摘要，必须保留：涉及的书名与人物、查到的关键事实（当前幕与节点、伏笔状态、关系）、已确认执行过的改动、未完成的计划与用户偏好。只输出摘要正文，不要标题。"},
+      {role: "user", content: text}], 0.3);
+    sum = String(sum || "").trim();
+    if(sum.length < 10) throw new Error("摘要太短");
+    convo = [{role: "user", content: "[早前对话摘要] " + sum}].concat(convo.slice(22));
+  }catch(e){
+    convo = convo.slice(convo.length - 30);
+  }
+  summarizing = false;
 }
 
 /* 确定性预取（2026-12-03 第一档①）：高频意图不靠模型自觉决定查什么——引擎按问题
@@ -1238,22 +1271,63 @@ function floorViolation(text, ctx){
   return "";
 }
 
+/* 答复自检（二档⑦）：最终答复出门前核一遍。两层：
+ * 确定性层——进度类问题，工具结果里的当前节点名必须出现在答复里（评估集 Q1 的原样翻车）；
+ * 模型层——分析类长答复，让审校调用对照本轮工具结果挑硬伤，挑出问题打回重答一次。
+ * 每轮最多打回一次；审校调用失败就放行原稿，绝不因为自检把答复卡没。 */
+async function selfCheck(raw, userText, cfg, callChat){
+  var t = String(userText || "");
+  if(/演到哪|演到|进度|第几幕|哪一幕|这一场|当前(幕|场|节点|剧情)/.test(t)){
+    for(var i = 0; i < turnRes.length; i++){
+      if(turnRes[i].name !== "get_current_scene") continue;
+      var m = /当前节点：([^\n（]+)/.exec(turnRes[i].out);
+      if(m){
+        var title = m[1].trim();
+        if(title && raw.indexOf(title) < 0)
+          return "【答复自检】工具结果里当前节点是「" + title + "」，你的答复没有报出这个节点名。" +
+            "重新回答：先报准当前幕与当前节点（用工具结果里的原名），再回答用户的问题。";
+      }
+      break;
+    }
+  }
+  if(!/分析|走向|对照|总结|盘点|为什么|如何评价/.test(t)) return "";
+  if(!turnRes.length || !raw || raw.length < 120) return "";
+  var v = "";
+  try{
+    v = String(await callChat(cfg, [
+      {role: "system", content: "你是审校员。只核对【草稿】与【工具结果】是否矛盾、是否把没查到的事说成事实、是否漏报工具结果里现成的关键名称。没问题只回：OK。有问题回一行：问题：<具体哪句与哪条结果矛盾>。不要改写草稿。"},
+      {role: "user", content: "用户问题：" + t + "\n\n工具结果：\n" +
+        turnRes.map(function(x){ return "[" + x.name + "] " + x.out.slice(0, 700); }).join("\n") +
+        "\n\n草稿：\n" + raw.slice(0, 1600)}], 0.2) || "").trim();
+  }catch(e){ return ""; }
+  if(/^问题/.test(v))
+    return "【答复自检】审校指出：" + v.slice(0, 300) +
+      "。请对照工具结果修正后重新回答：只用查到的事实，没核实的内容不要说成事实。";
+  return "";
+}
+function isAbortErr(e, hooks){
+  if(hooks && hooks.shouldStop && hooks.shouldStop()) return true;
+  return !!(e && (e.name === "AbortError" || /abort/i.test(String(e.message || e))));
+}
+var STOPPED_TEXT = "（已停下。已经查到的东西都在上下文里，接着问就行。）";
+
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
-  var bounced = false;
+  var bounced = false, selfBounced = false, streamBroken = false;
   if(userText && ctx && ctx.runId){
     var preNames = prefetchFor(userText), preDone = 0;
     for(var pi = 0; pi < preNames.length; pi++){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = ptool.run({}, ctx || {});
+        var pout = await ptool.run({}, ctx || {});
+        turnRes.push({name: preNames[pi], out: String(pout == null ? "" : pout).slice(0, 1200)});
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
         convo.push({role: "user", content: "[系统预取·工具结果·" + preNames[pi] + "]\n" +
           S(String(pout == null ? "" : pout), RESULT_CAPS[preNames[pi]] || 2400)});
-        if(convo.length > 34) convo = convo.slice(convo.length - 30);
+        trimConvo();
         if(hooks && hooks.onTool) hooks.onTool(preNames[pi], preNames[pi]);
         preDone++;
       }catch(e){ /* 预取失败静默，模型可自行补查 */ }
@@ -1261,16 +1335,44 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
     if(preDone) convo.push({role: "user", content: "[系统预取] 以上是系统按用户问题预先查好的数据，直接使用，不要重复查询这些工具；缺什么再补查。"});
   }
   for(var step = 0; step < cap; step++){
+    if(hooks && hooks.shouldStop && hooks.shouldStop()) return {text: STOPPED_TEXT, stopped: 1};
+    if(hooks && hooks.onStep) hooks.onStep(step + 1, cap);
     var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
     var raw = "", calls = null;
-    if(hooks && hooks.callChatEx){
-      var resp = await hooks.callChatEx(cfg, msgs, 0.6, toolSchemas());
-      raw = String((resp && resp.text) || "");
-      if(resp && resp.calls && resp.calls.length)
-        calls = resp.calls.map(function(c){ return {name: c.name, args: c.args || {}}; });
+    try{
+      if(hooks && hooks.callChatEx){
+        var resp = await hooks.callChatEx(cfg, msgs, 0.6, toolSchemas());
+        raw = String((resp && resp.text) || "");
+        if(resp && resp.calls && resp.calls.length)
+          calls = resp.calls.map(function(c){ return {name: c.name, args: c.args || {}}; });
+      }
+    }catch(e){
+      if(isAbortErr(e, hooks)) return {text: STOPPED_TEXT, stopped: 1};
+      throw e;
     }
     if(!calls){
-      if(raw === "") raw = String((await callChat(cfg, msgs, 0.6)) || "");
+      if(raw === "" && hooks && hooks.callChatStream && !streamBroken){
+        /* 流式（二档⑤）：文本协议轮次逐字推给 UI；工具块不外露（引擎做安全截断）。
+         * 流式坏掉（端点不支持等）本轮回退非流式，下同。 */
+        var sbuf = "";
+        try{
+          raw = String((await hooks.callChatStream(cfg, msgs, 0.6, function(chunk){
+            sbuf += String(chunk || "");
+            if(!hooks.onToken) return;
+            var tb = sbuf.replace(/^\s+/, "");
+            if(tb.indexOf("<tool>") === 0) return;
+            var cut = sbuf.indexOf("<tool>");
+            hooks.onToken(cut >= 0 ? sbuf.slice(0, cut) : sbuf);
+          })) || "");
+        }catch(e){
+          if(isAbortErr(e, hooks)) return {text: STOPPED_TEXT, stopped: 1};
+          streamBroken = true; raw = "";
+        }
+      }
+      if(raw === ""){
+        try{ raw = String((await callChat(cfg, msgs, 0.6)) || ""); }
+        catch(e){ if(isAbortErr(e, hooks)) return {text: STOPPED_TEXT, stopped: 1}; throw e; }
+      }
       calls = parseTools(raw);
       if(!calls.length){
         var fv = floorViolation(raw, ctx);
@@ -1280,6 +1382,17 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
           convo.push({role: "user", content: fv});
           if(hooks && hooks.onTool) hooks.onTool("下限纠正", "下限纠正");
           continue;
+        }
+        if(!selfBounced){
+          var scMsg = "";
+          try{ scMsg = await selfCheck(raw, userText, cfg, callChat); }catch(e){}
+          if(scMsg){
+            selfBounced = true;
+            convo.push({role: "assistant", content: raw});
+            convo.push({role: "user", content: scMsg});
+            if(hooks && hooks.onTool) hooks.onTool("答复自检", "答复自检");
+            continue;
+          }
         }
         convo.push({role: "assistant", content: raw});
         return {text: raw};
@@ -1291,6 +1404,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       calls.map(function(c){ return "<tool>" + JSON.stringify(c) + "</tool>"; }).join("\n")});
     var stop = false;
     for(var ci = 0; ci < calls.length && !stop; ci++){
+      if(hooks && hooks.shouldStop && hooks.shouldStop()) return {text: STOPPED_TEXT, stopped: 1};
       var call = calls[ci];
       if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
       var tool = TOOLS[call.name];
@@ -1345,6 +1459,8 @@ async function chat(text, cfg, callChat, ctx, hooks){
     convo.push({role: "assistant", content: ans});
     return {text: ans, fromKB: !!kb};
   }
+  turnRes = [];
+  try{ await maybeSummarize(cfg, callChat); }catch(e){}
   convo.push({role: "user", content: text});
   return runLoop(cfg, callChat, ctx, hooks, text);
 }
@@ -1369,6 +1485,7 @@ async function execPending(cfg, callChat, ctx, hooks){
     undoLabel = p.summary;
   }
   if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
+  turnRes = [];
   pushResult(p.name, out);
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   var nx = await runLoop(cfg, callChat, ctx || {}, hooks);

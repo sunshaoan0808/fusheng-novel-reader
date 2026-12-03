@@ -412,14 +412,14 @@ async function visionComplete(cfg, imageDataUrl, prompt, modelOverride, extra){
 /* completeTools (2026-12-02, 小助手二档⑥): 原生 function calling 优先 ——
  * 把 tools schema 注入 OpenAI 兼容请求体, 解析 message.tool_calls 返回 {text, calls, native}。
  * 适配器不支持 / HTTP 错误 / 无 tool_calls 时回退 complete() 纯文本 (calls 为空, 由调用方走文本协议)。 */
-async function completeTools(cfg, messages, temperature, tools){
+async function completeTools(cfg, messages, temperature, tools, extra){
   try{
     var c = {base: cfg.base, key: cfg.key, model: cfg.model};
     var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false});
     if(!q.body || !Array.isArray(q.body.messages) || !tools || !tools.length) throw new Error("adapter-no-tools");
     q.body.tools = tools;
     q.body.tool_choice = "auto";
-    var ts = __mkTimeout(cfg, {});
+    var ts = __mkTimeout(cfg, extra || {});
     var r;
     try{
       r = await fetch(q.url, {method: "POST", headers: q.headers, body: JSON.stringify(q.body), signal: ts.signal});

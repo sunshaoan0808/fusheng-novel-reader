@@ -84,7 +84,7 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("无Key走KB", r.fromKB === true && r.text.indexOf("蒸馏") >= 0);
 
   /* 2) 只读工具循环: 模型调 get_plot_progress, 结果回喂, 再给答复 */
-  script = ['<tool>{"name":"get_plot_progress","args":{}}</tool>', "你现在第一幕已演完，第二幕刚开始。"];
+  script = ['<tool>{"name":"get_plot_progress","args":{}}</tool>', "你现在第一幕已演完，第二幕刚开始，当前节点是绝密节点。"];
   r = await A.chat("我剧情演到哪了？", CFG, callChat, {runId: "r1", charName: "林远"}, {});
   t("只读循环给最终答复", r.text.indexOf("第二幕") >= 0 && !r.pending);
   const fed = JSON.stringify(lastMsgs);
@@ -219,6 +219,58 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   const pm2 = JSON.stringify(lastMsgs);
   t("关系预取真注入", pm2.indexOf("[系统预取·工具结果·get_relations]") >= 0);
   t("无假工具名残留", pm2.indexOf("没有这个工具") < 0);
+
+  /* 12) 二档（2026-12-03）: 预取 await 回归 / 滚动摘要 / 答复自检 / 停止 / 流式 */
+  A.clearHistory();
+  script = ["对照看完了，林远在原著里更被动一些。"];
+  r = await A.chat("把林远和原著对照一下", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("对照预取注的是真结果", JSON.stringify(lastMsgs).indexOf("【原著里的「林远」】") >= 0);
+  t("预取不再注 Promise", JSON.stringify(lastMsgs).indexOf("[object Promise]") < 0);
+  A.clearHistory();
+  script = [];
+  for(let i = 0; i < 18; i++) script.push("好的。");
+  for(let i = 0; i < 18; i++) await A.chat("继续", CFG, callChat, {runId: "r1"}, {});
+  script = ["摘要：旧梦怪诞，林远，圆坑伏笔未收，当前第二幕。", "好的。"];
+  r = await A.chat("继续", CFG, callChat, {runId: "r1"}, {});
+  const hist12 = A.getHistory();
+  t("滚动摘要顶在开头", String(hist12[0].content || "").indexOf("[早前对话摘要]") === 0 && hist12[0].content.indexOf("圆坑伏笔未收") >= 0);
+  t("摘要后历史收束", hist12.length <= 18);
+  A.clearHistory();
+  script = ["你演得挺靠后的，氛围不错。", "你现在在第二幕《旧梦之门》，当前节点是绝密节点。"];
+  r = await A.chat("我演到哪了？", CFG, callChat, {runId: "r1"}, {});
+  t("自检打回补节点名", r.text.indexOf("绝密节点") >= 0 && JSON.stringify(lastMsgs).indexOf("【答复自检】") >= 0);
+  A.clearHistory();
+  script = ["从大纲和伏笔来看，这本书的走向已经很清楚了：铁门之谜其实已经在前文回收完毕，林远和母亲的关系也彻底摊牌，后续主要是圆坑的来历会慢慢揭开，整体节奏会从乡村悬疑转向解谜收尾，人物弧光基本走完，剩下的就是把早期小坑逐个填上，结局大概率走向揭晓。另外从人物关系的变化来看，母子之间的信任已经完全建立，后面的冲突只会来自外部，悬念主要落在圆坑与铁门两条线上。",
+    "问题：草稿称铁门之谜已回收，但工具结果未标回收",
+    "修正后的分析：铁门之谜尚未回收，后续走向应围绕它展开。"];
+  r = await A.chat("分析一下剧情走向", CFG, callChat, {runId: "r1"}, {});
+  t("审校打回后修正", r.text.indexOf("尚未回收") >= 0 && JSON.stringify(lastMsgs).indexOf("【答复自检】") >= 0);
+  A.clearHistory();
+  script = [];
+  r = await A.chat("我演到哪了？", CFG, callChat, {runId: "r1"}, {shouldStop: () => true});
+  t("停止键生效", r.stopped === 1 && r.text.indexOf("已停下") >= 0);
+  A.clearHistory();
+  let streamed12 = "";
+  script = [];
+  r = await A.chat("你好呀", CFG, callChat, {runId: "r1"}, {
+    callChatStream: async (c, ms, tt, onChunk) => { onChunk("流式"); onChunk("答复。"); return "流式答复。"; },
+    onToken: (txt) => { streamed12 = txt; }});
+  t("流式答复到 UI", r.text === "流式答复。" && streamed12 === "流式答复。");
+  script = ["回退答复。"];
+  r = await A.chat("你好呀", CFG, callChat, {runId: "r1"}, {
+    callChatStream: async () => { throw new Error("no stream"); }});
+  t("流式坏掉回退非流式", r.text === "回退答复。");
+  A.clearHistory();
+  let leaked12 = "", streamN12 = 0;
+  script = [];
+  r = await A.chat("查一下进度", CFG, callChat, {runId: "r1"}, {
+    callChatStream: async (c, ms, tt, onChunk) => {
+      streamN12++;
+      if(streamN12 === 1){ onChunk("<tool>{\"name\":\"get_plot_progress\",\"args\":{}}</tool>"); return "<tool>{\"name\":\"get_plot_progress\",\"args\":{}}</tool>"; }
+      onChunk("进度答复。"); return "进度答复。";
+    },
+    onToken: (txt) => { if(String(txt).indexOf("<tool>") >= 0) leaked12 = String(txt); }});
+  t("工具块不外露给 UI", leaked12 === "" && r.text === "进度答复。");
 
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
