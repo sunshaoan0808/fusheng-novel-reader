@@ -77,8 +77,11 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("卡身金线 ::before", /\.charbody::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
   t("卡名带字距", /\.covermeta \.n\{[^}]*letter-spacing:\.05em/.test(css));
   /* 丁: 细节包 */
-  t("封面淡入动画", css.indexOf("@keyframes charimg-in") >= 0 && /\.charcover \.charimg\{[^}]*animation:charimg-in/.test(css));
-  t("淡入有 reduced-motion 兜底", /prefers-reduced-motion:reduce\)\{ \.charcover \.charimg\{ animation:none; \} \}/.test(css));
+  /* 2026-12-03 契约变更（闪屏定位实锤后）：charimg-in 淡入对每张图每次渲染都
+   * 强制从 opacity:0 起，缓存图也先全透明再显形，是切换闪屏的共犯，已移除。
+   * 以下两条由「必须有淡入」反转为「必须无淡入 + 必须有底色占位」。 */
+  t("封面图无淡入动画(解码即绘)", css.indexOf("@keyframes charimg-in") < 0 && !/\.charcover \.charimg\{[^}]*animation:/.test(css));
+  t("立绘未到时有 --card2 底色占位", css.indexOf(".cc0,.cc1,.cc2,.cc3{background:var(--card2)") >= 0);
   t("数字等宽规则", css.indexOf("font-variant-numeric:tabular-nums") >= 0);
   t("卡名标题 balance", /\.covermeta \.n\{[^}]*text-wrap:balance/.test(css));
 }
@@ -89,9 +92,9 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   const prefs = fs.readFileSync(path.join(WWW, "js/app_prefs.js"), "utf8");
   const wiring = fs.readFileSync(path.join(WWW, "rp/wiring.js"), "utf8");
   /* 戊 书架成套 */
-  t("书封淡入", /\.bw-cover\{[^}]*animation:charimg-in/.test(css));
+  t("书封无淡入+底色占位", /\.bw-cover\{[^}]*background:var\(--card2\)/.test(css) && !/\.bw-cover\{[^}]*animation:/.test(css));
   t("书架信息区金线", /\.bw-info::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
-  t("run 横幅淡入", /\.runbanner img\{[^}]*animation:charimg-in/.test(css));
+  t("run 横幅无淡入+底色占位", /\.runbanner\{[^}]*background:var\(--card2\)/.test(css) && !/\.runbanner img\{[^}]*animation:/.test(css));
   /* 己 装裱 + 墨点 */
   t("大图装裱留白+金线", /\.charhero\{[^}]*padding:10px[^}]*inset 0 0 0 1px rgba\(212,162,78/.test(css));
   t("时间线墨点", /\.tl-item:before\{[^}]*radial-gradient\(circle at 35% 32%/.test(css));
@@ -131,13 +134,22 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("浅色主题质感收一档", css.indexOf('html[data-theme="xuanzhi"] .chatbg::after') >= 0);
 }
 
-/* (8) 2026-11-23 美化癸·方向感转场(菜单最后一件大件) */
+/* (8) 2026-11-23 美化癸·方向感转场(菜单最后一件大件)
+ * 2026-12-03 契约变更：方向感转场已移除。闪屏定位实锤——viewin/viewin2/
+ * viewin-fwd/back 与 ui42 的 inkin 四条规则同抢 #view > *，data-navdir
+ * 450ms 自清时获胜规则变更、入场动画整页重启动（内容在 DOM 里再从
+ * opacity:0 淡入一遍）。新契约：#view 入场动画唯一归 ui42 的 inkin，
+ * style.css 不许再给 #view 子元素挂任何 animation，data-navdir 无规则消费。 */
 {
   const core = fs.readFileSync(path.join(WWW, "js/app_core.js"), "utf8");
-  t("方向关键帧齐备", css.indexOf("@keyframes viewin-fwd") >= 0 && css.indexOf("@keyframes viewin-back") >= 0);
-  t("fwd/back 规则存在", css.indexOf('html[data-navdir="fwd"] #view') >= 0 && css.indexOf('html[data-navdir="back"] #view') >= 0);
-  t("方向规则排在 vivid 之后(同分靠后胜出)",
-    css.indexOf('html[data-navdir="fwd"] #view') > css.indexOf('html[data-motion="vivid"] #view'));
+  const ui42c = fs.readFileSync(path.join(WWW, "ui42.css"), "utf8");
+  const viewRules = css.match(/#view > \*:not\(\.drawer\):not\(\.scrim\)\{[^}]*\}/g) || [];
+  t("入场动画唯一归 ui42 inkin(style.css 无 #view 子元素动画)",
+    viewRules.every(r => !/animation:(?!none)/.test(r))
+    && /#view > \*:not\(\.drawer\):not\(\.scrim\)\{\s*animation:inkin/.test(ui42c));
+  t("方向关键帧/规则已移除", css.indexOf("@keyframes viewin-fwd") < 0 && css.indexOf("@keyframes viewin-back") < 0
+    && css.indexOf('html[data-navdir="fwd"] #view') < 0 && css.indexOf('html[data-navdir="back"] #view') < 0);
+  t("vivid 不再给 #view 挂动画", css.indexOf('html[data-motion="vivid"] #view') < 0);
   t("系统返回键设 back", /__onBackPressed = \(\)=>\{\s*try\{\s*__setNavDir\("back"\)/.test(core));
   t("手势推断监听齐备", core.indexOf('t.closest(".backbtn")') >= 0
     && core.indexOf('".charcard, .bw-card, .travmode, .railcard"') >= 0);

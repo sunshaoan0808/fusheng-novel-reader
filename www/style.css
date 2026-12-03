@@ -1104,11 +1104,11 @@ button.charcard{padding:0; font:inherit; color:inherit; text-align:left; width:1
 /* 按下时压的是卡片本身，命中层不能再跟着缩一次（全局 button:active 有 scale） */
 button.charcard-hit:active{transform:none !important;}
 .charcover{height:186px; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden;}
-.charcover .charimg{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 30%;
-  animation:charimg-in .35s ease both;}
-/* 美化丁(2026-11-23): 封面淡入, 不再硬闪; 数字等宽防跳动 */
-@keyframes charimg-in{ from{ opacity:0; } }
-@media (prefers-reduced-motion:reduce){ .charcover .charimg{ animation:none; } }
+.charcover .charimg{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 30%;}
+/* 封面/立绘/横幅图原有的 charimg-in 淡入已于 2026-12-03 移除：该动画对每张图
+ * 每次渲染都强制 0.35s 从 opacity:0 起，缓存命中的图也先全透明再显形，
+ * 页签来回切时整屏图片反复闪（闪屏定位实锤）。图改为解码即绘，容器都已
+ * 预留尺寸（aspect-ratio/定高）并垫 --card2 底色，未到时是体面的色块。 */
 #ctxbar, .statline, .spec .v{ font-variant-numeric:tabular-nums; }
 /* 详情页画像: 完整展示画作, 不裁切 */
 .charhero{display:block; width:100%; max-height:340px; object-fit:contain; background:var(--bg2);
@@ -1439,8 +1439,12 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
 .menubtn{display:inline-flex; align-items:center; justify-content:center;}
 
 /* ============ 视图进入动效 ============ */
-#view > *:not(.drawer):not(.scrim){animation:viewin calc(.22s * var(--anim-mult,1)) var(--ease-out);}
-@keyframes viewin{from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:none;}}
+/* 入场动画唯一归 ui42.css 的 inkin 所有，此处不许再给 #view > * 挂任何
+ * animation：2026-12-03 闪屏定位实锤——viewin（此处）/viewin2（vivid）/
+ * viewin-fwd/back（data-navdir）/inkin（ui42）四条规则曾同抢 #view > *，
+ * data-navdir 在点按后 450ms 自动清除时获胜规则变更，animation 被整页
+ * 重启动，内容已在 DOM 里却再从 opacity:0 淡入一遍 = 切换闪屏。
+ * 获胜规则只要会随状态变化，动画就会重启动；保唯一规则即保不重启动。 */
 
 /* ============ 角色卡片交错入场 ============ */
 .chargrid .charcard{animation:cardin calc(.3s * var(--anim-mult,1)) var(--ease-out) backwards;}
@@ -1764,9 +1768,9 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform .12s ease, border-color .12s ease;}
 .bw-card:active{transform:scale(.97);border-color:var(--gold-deep);}
-.bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;animation:charimg-in .35s ease both;}
-.bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;}
-.bw-cover-default img{width:100%;height:100%;object-fit:cover;animation:charimg-in .35s ease both;}
+.bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
+.bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
+.bw-cover-default img{width:100%;height:100%;object-fit:cover;}
 .bw-cover-default span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-family:var(--serif);font-size:calc(18px * var(--fs));font-weight:700;color:var(--gold-soft);
   letter-spacing:.12em;text-shadow:0 2px 12px rgba(0,0,0,.85);padding:8px;text-align:center;}
@@ -1777,9 +1781,9 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bw-name{font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:600;color:var(--ink);letter-spacing:.04em;}
 .bw-meta{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px;}
 /* ===== run 详情页封面横幅 ===== */
-.runbanner{position:relative;height:138px;border-radius:14px;overflow:hidden;
+.runbanner{position:relative;height:138px;border-radius:14px;overflow:hidden;background:var(--card2);
   margin-bottom:12px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}
-.runbanner img{width:100%;height:100%;object-fit:cover;object-position:center 32%;display:block;animation:charimg-in .35s ease both}
+.runbanner img{width:100%;height:100%;object-fit:cover;object-position:center 32%;display:block}
 .runbanner::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(0,0,0,.06) 0%,transparent 34%,transparent 62%,rgba(0,0,0,.42) 100%)}
 
@@ -2181,15 +2185,11 @@ html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(8),
 html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(8){ animation-delay:calc(.036s * var(--anim-mult,1)); }
 html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(9),
 html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(9){ animation-delay:calc(.018s * var(--anim-mult,1)); }
-/* 绚烂：页面缩放淡入 + 消息带轻微缩放 + 背景呼吸更明显更快 */
-html[data-motion="vivid"] #view > *:not(.drawer):not(.scrim){ animation:viewin2 calc(.3s * var(--anim-mult,1)) var(--ease-out); }
-@keyframes viewin2{ from{opacity:0; transform:translateY(10px) scale(.985);} to{opacity:1; transform:none;} }
-/* 美化癸·方向感转场(2026-11-23): data-navdir 由 app_core 的手势推断设置(450ms 自清)。
- * 放在动效预设之后: 与 vivid 的 #view 规则同分时靠后胜出; still 预设带 !important 仍可全局压停。 */
-@keyframes viewin-fwd{ from{opacity:0; transform:translateX(18px);} to{opacity:1; transform:none;} }
-@keyframes viewin-back{ from{opacity:0; transform:translateX(-18px);} to{opacity:1; transform:none;} }
-html[data-navdir="fwd"] #view > *:not(.drawer):not(.scrim){ animation:viewin-fwd calc(.24s * var(--anim-mult,1)) var(--ease-out); }
-html[data-navdir="back"] #view > *:not(.drawer):not(.scrim){ animation:viewin-back calc(.24s * var(--anim-mult,1)) var(--ease-out); }
+/* 绚烂：消息带轻微缩放 + 背景呼吸更明显更快（#view 入场不参与，见 1442 行注释：
+ * vivid 曾以 viewin2 与 ui42 的 inkin 抢 #view > *，切换动效预设即重启动画） */
+/* 方向感转场（viewin-fwd/back）已于 2026-12-03 移除：data-navdir 450ms 自清
+ * 使获胜规则中途变更、入场动画整页重启动，是切换闪屏的实锤根因。
+ * app_core 的 __setNavDir 仍会写 data-navdir 属性，但不再有任何规则消费它。 */
 html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(-n+20){ animation-name:msgin2; }
 @keyframes msgin2{ from{opacity:0; transform:translateY(12px) scale(.97);} to{opacity:1; transform:none;} }
 html[data-motion="vivid"] .chatbg .bglayer{ animation-name:chatbreathe2; animation-duration:calc(26s * var(--anim-mult,1)); }
