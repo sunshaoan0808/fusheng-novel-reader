@@ -913,6 +913,12 @@ async function distillNovelMixed(chunks, characters, opts){
 
 async function distillNovel(chunks, characters, opts){
   opts = opts || {};
+  /* 事实账本内核 (试点, 2026-12-03): opts.kernel==="ledger" 时转调
+   * distill_ledger.js 的账本内核 (只换精蒸累积结构); 模块不在场时回落
+   * 现行路径, 不让新内核缺失静默蒸没整轮。 */
+  if(opts.kernel === "ledger" && typeof DISTILL_LEDGER !== "undefined" && DISTILL_LEDGER && DISTILL_LEDGER.distillNovelLedger){
+    return DISTILL_LEDGER.distillNovelLedger(chunks, characters, opts);
+  }
   /* 分级蒸馏: charModes 在场时按人分流 (优先级高于 fullScheme /
    * batchProfiles 的整轮路由); 不在场时行为与旧口径完全一致。 */
   if(opts.charModes && typeof opts.charModes === "object"){

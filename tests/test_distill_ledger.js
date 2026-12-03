@@ -1,0 +1,257 @@
+/* 事实账本蒸馏内核试点回归 (2026-12-03):
+ * 覆盖: 抽取解析与别名归一 / 引文不中丢弃 (rejected_noevidence) /
+ * 串名事实送裁判 cross 丢弃 (rejected_crossname) / 裁判 ok 放行与裁判
+ * 抛错 fail-open / 去重 (相等+长句包含) / 同时序矛盾窄口径只标记 /
+ * 非法类型与名单外角色拒收 / 抽取解析失败重试一次、再失败跳块不阻塞 /
+ * 合成缺料留空与 final 结构对齐 / checkpoint 恢复不重复抽取 /
+ * kernel 路由 (在场走账本、不在场回落旧链) / 类型表完整性。
+ * 只用 Node vm, 零依赖 (沙盒搭法同 test_distill_crossname_review.js)。 */
+const fs = require("fs");
+const vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+const rp = f => fs.readFileSync(WWW + "/rp/" + f, "utf8");
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+
+function sandbox(extra) {
+  const mem = new Map();
+  const localStorage = {
+    getItem: k => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: k => mem.delete(k),
+    key: i => Array.from(mem.keys())[i] || null,
+    get length() { return mem.size; },
+    clear: () => mem.clear()
+  };
+  const sb = { localStorage, console, Date, Math, JSON, RegExp, Object, Array, String, Number,
+    parseInt, parseFloat, setTimeout, clearTimeout, Promise, Map, Set };
+  if (extra) Object.assign(sb, extra);
+  const ctx = vm.createContext(sb);
+  sb.window = sb; sb.globalThis = sb;
+  return ctx;
+}
+const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { filename: f }));
+
+const ALIAS_MAP = { "黛玉": "林黛玉", "宝玉": "贾宝玉" };
+const CHARS = ["林黛玉", "贾宝玉"];
+const CH1 = { id: "ch001", stage: "early", title: "第一回",
+  text: "林黛玉进贾府那日，黛玉身量苗条，举止娴雅。贾宝玉摔玉怒道：这破石头有什么稀罕！黛玉掩面而泣。" };
+const CH2 = { id: "ch002", stage: "mid", title: "第二回",
+  text: "贾宝玉与林黛玉在园中对诗，宝玉赞黛玉诗才，黛玉含笑不语。" };
+
+const FACTS_CH1 = [
+  { char: "黛玉", type: "appearance", statement: "林黛玉身量苗条举止娴雅", quote: "黛玉身量苗条，举止娴雅" },
+  { char: "林黛玉", type: "appearance", statement: "林黛玉身量苗条举止娴雅，体态轻盈", quote: "黛玉身量苗条，举止娴雅" },
+  { char: "林黛玉", type: "identity", statement: "林黛玉是贾府表小姐", quote: "林黛玉进贾府那日" },
+  { char: "林黛玉", type: "behavior", statement: "贾宝玉摔玉发怒", quote: "贾宝玉摔玉怒道：这破石头有什么稀罕" },
+  { char: "贾宝玉", type: "speech", statement: "贾宝玉说这破石头没什么稀罕", quote: "这破石头有什么稀罕" },
+  { char: "林黛玉", type: "emotion", statement: "林黛玉掩面而泣", quote: "黛玉掩面而泣" },
+  { char: "林黛玉", type: "identity", statement: "林黛玉是林如海之女", quote: "林黛玉是巡盐御史林如海的女儿" },
+  { char: "林黛玉", type: "cooking", statement: "林黛玉会做饭", quote: "黛玉掩面而泣" },
+  { char: "王熙凤", type: "identity", statement: "王熙凤是贾府管家", quote: "林黛玉进贾府那日" }
+];
+const FACTS_CH2 = [
+  { char: "贾宝玉", type: "trait", statement: "贾宝玉赞赏林黛玉的诗才", quote: "宝玉赞黛玉诗才" }
+];
+const SYNTH_DAIYU = "## 林黛玉\n\n### 基础身份定位\n- **core_identity**: 贾府表小姐 [ch001]\n\n### 外在具象人设\n- **appearance_feature**: 身量苗条，举止娴雅 [ch001]\n";
+const SYNTH_BAOYU = "## 贾宝玉\n\n### 核心精神内核\n- **core_traits**: 重情，痴顽 [ch001]\n";
+
+/* 可编程 stub: handlers.extract/judge/synth/fullMd/batch 均为函数 */
+function makeStub(handlers, counter) {
+  return { chat: async (msgs) => {
+    const sys = (msgs[0] && msgs[0].content) || "";
+    const user = (msgs[1] && msgs[1].content) || "";
+    if (counter) counter.total++;
+    if (sys.indexOf("事实抽取器") >= 0) { if (counter) counter.extract++; return { content: handlers.extract(user) }; }
+    if (sys.indexOf("串名复核员") >= 0) { if (counter) counter.judge++; return { content: handlers.judge(user) }; }
+    if (sys.indexOf("档案合成器") >= 0) { if (counter) counter.synth++; return { content: handlers.synth(user) }; }
+    if (sys.indexOf("给定人物列表") >= 0) { if (counter) counter.batch++; return { content: handlers.batch ? handlers.batch(user) : "{}" }; }
+    if (sys.indexOf("人物档案蒸馏提示词") >= 0) { if (counter) counter.full++; return { content: handlers.fullMd ? handlers.fullMd(user) : "" }; }
+    return { content: "{}" };
+  } };
+}
+function stdHandlers(over) {
+  const h = {
+    extract: (user) => {
+      const req = JSON.parse(user);
+      if (req.chunk_id === "ch001") return JSON.stringify(FACTS_CH1);
+      if (req.chunk_id === "ch002") return JSON.stringify(FACTS_CH2);
+      return "[]";
+    },
+    judge: (user) => {
+      const p = JSON.parse(user);
+      const out = {};
+      (p.fields || []).forEach(f => { out[f.field] = "cross"; });
+      return JSON.stringify(out);
+    },
+    synth: (user) => user.indexOf("事实包: 林黛玉") >= 0 ? SYNTH_DAIYU : SYNTH_BAOYU,
+    fullMd: () => "## 林黛玉\n\n### 基础身份定位\n- **core_identity**: 贾府表小姐 [ch001]\n",
+    batch: () => JSON.stringify({ characters: { "林黛玉": { core_identity: "贾府表小姐" }, "贾宝玉": { core_identity: "贾府公子" } } })
+  };
+  return Object.assign(h, over || {});
+}
+function bootLedger(handlers, counter, extraFiles) {
+  const sb = sandbox({ DISTILL_LLM: makeStub(handlers, counter) });
+  load(sb, ["distill_prompt_full.js", "distill_crossname.js", "distill_core.js"].concat(extraFiles || ["distill_ledger.js"]));
+  return sb;
+}
+
+(async function () {
+  /* ── 0. 类型表完整性 ─────────────────────────────────────────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    t("类型表 12-16 类", L.FACT_TYPES.length >= 12 && L.FACT_TYPES.length <= 16);
+    const ids = L.FACT_TYPES.map(x => x.id);
+    t("类型 id 不重复", new Set(ids).size === ids.length);
+    const covered = new Set();
+    L.FACT_TYPES.forEach(x => x.fields.forEach(f => covered.add(f)));
+    const auto = new Set(["description_count", "dialogue_count", "thought_count", "chunk_count", "evidence_source", "contradiction_note"]);
+    const missing = sb.DISTILL_CORE.PROFILE_FIELDS.filter(f => !covered.has(f) && !auto.has(f));
+    t("95 字段除自动/派生外全被类型覆盖", missing.length === 0);
+    if (missing.length) console.log("  未覆盖:", missing.join(","));
+  }
+
+  /* ── 1. 纯函数: 解析/归一/判重/判反 ──────────────────────────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const arr = L._parseFactArray("```json\n[{\"char\":\"林黛玉\"}]\n```");
+    t("解析: 代码块包裹的 JSON 数组可解析", Array.isArray(arr) && arr.length === 1);
+    t("解析: 垃圾输出返回 null", L._parseFactArray("这不是JSON") === null);
+    t("判重: 归一化相等", L._isDuplicate("林黛玉 身量苗条。", "林黛玉身量苗条") === true);
+    t("判重: 长句包含", L._isDuplicate("林黛玉身量苗条举止娴雅", "林黛玉身量苗条举止娴雅，体态轻盈") === true);
+    t("判重: 短句不做包含判同", L._isDuplicate("黛玉泣", "黛玉掩面而泣") === false);
+    t("判反: 完全同题反义命中", L._isNegationPair("贾宝玉喜欢读书", "贾宝玉不喜欢读书") === true);
+    t("判反: 全等不算矛盾", L._isNegationPair("贾宝玉喜欢读书", "贾宝玉喜欢读书") === false);
+    t("判反: 不同题不算矛盾", L._isNegationPair("贾宝玉喜欢读书", "贾宝玉不喜欢写字") === false);
+    const ai = sb.DISTILL_CORE.buildAliasIndex(ALIAS_MAP);
+    t("归一: 别名归本名", L._resolveChar("黛玉", CHARS, ALIAS_MAP, ai) === "林黛玉");
+    t("归一: 名单外返回 null", L._resolveChar("王熙凤", CHARS, ALIAS_MAP, ai) === null);
+  }
+
+  /* ── 2. 端到端: 守卫全家桶 ───────────────────────────────────── */
+  {
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers(), counter);
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH1, CH2], CHARS, { aliasMap: ALIAS_MAP });
+    const daiyu = fin["林黛玉"], baoyu = fin["贾宝玉"];
+    t("端到端: 两人都有成品", !!daiyu && !!baoyu);
+    t("端到端: 黛玉入账 3 条 (别名归一+去重+串名/无据/非法已剔)", daiyu && daiyu.ledgerFacts.length === 3);
+    t("端到端: 宝玉入账 2 条", baoyu && baoyu.ledgerFacts.length === 2);
+    const st = fin.ledgerAudit.stats;
+    t("审计: rejected_noevidence=1", st.rejected_noevidence === 1);
+    t("审计: rejected_crossname=1", st.rejected_crossname === 1);
+    t("审计: rejected_dup=1", st.rejected_dup === 1);
+    t("审计: rejected_invalid_type=1", st.rejected_invalid_type === 1);
+    t("审计: rejected_invalid_char=1", st.rejected_invalid_char === 1);
+    t("审计: booked=5", st.booked === 5);
+    t("审计: 裁判只为串名嫌疑调用 1 次", counter.judge === 1);
+    t("合成: core_identity 落顶层", daiyu && daiyu.fields.core_identity === "贾府表小姐 [ch001]");
+    t("合成: 缺料字段留空 (soul_goal)", daiyu && daiyu.fields.soul_goal === "");
+    t("合成: evidence_source 由块号填充", daiyu && daiyu.fields.evidence_source.indexOf("ch001") >= 0);
+    t("合成: chunk_count 为原文统计", daiyu && /^\d+$/.test(daiyu.fields.chunk_count) && +daiyu.fields.chunk_count >= 1);
+    t("结构: 条目形状与旧链对齐 (fields/chunks/details/gateFailures)",
+      daiyu && typeof daiyu.fields === "object" && typeof daiyu.chunks === "number" &&
+      Array.isArray(daiyu.details) && Array.isArray(daiyu.gateFailures));
+    t("结构: ledgerFacts 不可枚举 (不污染序列化)", Object.keys(daiyu).indexOf("ledgerFacts") < 0 &&
+      JSON.stringify(daiyu).indexOf("ledgerFacts") < 0);
+    t("结构: 宝玉 core_traits 合成落位", baoyu && baoyu.fields.core_traits.indexOf("重情") >= 0);
+    t("时序: seq 按块序递增", daiyu.ledgerFacts.every((f, i, a) => i === 0 || a[i - 1].seq <= f.seq));
+  }
+
+  /* ── 3. 裁判 ok 放行 / 裁判抛错 fail-open ────────────────────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex(ALIAS_MAP);
+    async function bookWith(judgeImpl) {
+      sb.DISTILL_LLM = { chat: async (msgs) => {
+        if (((msgs[0] || {}).content || "").indexOf("串名复核员") >= 0) return judgeImpl();
+        return { content: "{}" };
+      } };
+      const audit = { rejected: [], conflicts: [], stats: {} };
+      const ledger = { "林黛玉": [], "贾宝玉": [] };
+      const fact = { charId: "林黛玉", type: "behavior", statement: "贾宝玉摔玉发怒",
+        quote: "贾宝玉摔玉怒道", chunkId: "ch001", stage: "early", seq: 0 };
+      const ok = await L._bookFact(fact, { characters: CHARS, aliasMap: ALIAS_MAP, aliasIndex: ai,
+        rosterNames: CHARS, ledger, audit, chunkText: CH1.text, signal: undefined });
+      return { ok, audit, ledger };
+    }
+    const r1 = await bookWith(async () => ({ content: JSON.stringify({ fact: "ok" }) }));
+    t("裁判 ok: 嫌疑事实放行入账", r1.ok === true && r1.ledger["林黛玉"].length === 1);
+    const r2 = await bookWith(async () => { throw new Error("网关挂了"); });
+    t("裁判抛错: fail-open 入账且标记未核", r2.ok === true && r2.ledger["林黛玉"][0].unverified === true &&
+      r2.audit.stats.judgeUnverified === 1);
+  }
+
+  /* ── 4. 同时序矛盾: 只标记不拒收 ────────────────────────────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex(ALIAS_MAP);
+    const audit = { rejected: [], conflicts: [], stats: {} };
+    const ledger = { "贾宝玉": [] };
+    const text = "贾宝玉喜欢读书。贾宝玉不喜欢读书。";
+    const ctx = { characters: CHARS, aliasMap: ALIAS_MAP, aliasIndex: ai, rosterNames: CHARS,
+      ledger, audit, chunkText: text, signal: undefined };
+    const f1 = { charId: "贾宝玉", type: "preference", statement: "贾宝玉喜欢读书", quote: "贾宝玉喜欢读书", chunkId: "chX", stage: "mid", seq: 0 };
+    const f2 = { charId: "贾宝玉", type: "state", statement: "贾宝玉不喜欢读书", quote: "贾宝玉不喜欢读书", chunkId: "chX", stage: "mid", seq: 1 };
+    /* 注: 两条 type 不同则不判矛盾; 这里先验同 type */
+    f1.type = "state"; 
+    const ok1 = await L._bookFact(f1, ctx);
+    const ok2 = await L._bookFact(f2, ctx);
+    t("矛盾: 两条都入账 (不拒收)", ok1 && ok2 && ledger["贾宝玉"].length === 2);
+    t("矛盾: 两条都打 conflictFlag", ledger["贾宝玉"][0].conflictFlag === true && ledger["贾宝玉"][1].conflictFlag === true);
+    t("矛盾: 审计 conflicts=1", audit.stats.conflicts === 1 && audit.conflicts.length === 1);
+  }
+
+  /* ── 5. 抽取解析失败: 重试一次; 再失败跳块不阻塞 ────────────── */
+  {
+    let calls = 0;
+    const sb = bootLedger(stdHandlers({ extract: () => { calls++; return calls === 1 ? "垃圾输出" : JSON.stringify(FACTS_CH2); } }));
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH2], CHARS, { aliasMap: ALIAS_MAP });
+    t("重试: 首次垃圾、二次成功入账", fin["贾宝玉"] && fin["贾宝玉"].ledgerFacts.length === 1 && calls === 2);
+  }
+  {
+    const sb = bootLedger(stdHandlers({ extract: () => "永远垃圾" }));
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH1], CHARS, { aliasMap: ALIAS_MAP });
+    t("跳块: 两次失败不抛错、整轮完成", !!fin);
+    t("跳块: skippedChunks=1 且记 extract_failed", fin.ledgerAudit.stats.skippedChunks === 1 &&
+      fin.ledgerAudit.rejected.some(r => r.kind === "extract_failed"));
+    t("跳块: 无事实则无成品条目", !fin["林黛玉"]);
+  }
+
+  /* ── 6. checkpoint 恢复: 不重复抽取 ─────────────────────────── */
+  {
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers(), counter);
+    const cp = {};
+    await sb.DISTILL_LEDGER.distillNovelLedger([CH1, CH2], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    const extractAfterFirst = counter.extract;
+    const fin2 = await sb.DISTILL_LEDGER.distillNovelLedger([CH1, CH2], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    t("恢复: 第二轮零抽取调用", counter.extract === extractAfterFirst);
+    t("恢复: 事实仍在账", fin2["林黛玉"] && fin2["林黛玉"].ledgerFacts.length === 3 &&
+      fin2.ledgerAudit.stats.restored === 5);
+  }
+
+  /* ── 7. kernel 路由: 在场走账本 / 不在场回落旧全套链 ────────── */
+  {
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0, full: 0 };
+    const sb = bootLedger(stdHandlers(), counter);
+    const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, kernel: "ledger", appearanceMin: 1 });
+    t("路由: kernel=ledger 走账本内核", !!fin.ledgerAudit && counter.extract >= 1);
+    const fin2 = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, appearanceMin: 1 });
+    t("路由: 无 kernel 走旧链 (无 ledgerAudit)", !fin2.ledgerAudit && counter.full >= 1 && !!fin2["林黛玉"]);
+  }
+  {
+    /* 账本模块不在场 + kernel=ledger: 回落旧链不蒸没 */
+    const sb = sandbox({ DISTILL_LLM: makeStub(stdHandlers()) });
+    load(sb, ["distill_prompt_full.js", "distill_crossname.js", "distill_core.js"]);
+    const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, kernel: "ledger", appearanceMin: 1 });
+    t("路由: 账本不在场回落旧全套链", !!fin["林黛玉"] && !fin.ledgerAudit);
+  }
+
+  console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

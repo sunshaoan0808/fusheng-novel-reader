@@ -40,7 +40,7 @@ function boot(failSet) {
   const { lazy, appended } = boot();
   const manifest = lazy.groups.distill;
 
-  t("L1 清单里是 25 个蒸馏文件", manifest.length === 25);
+  t("L1 清单里是 26 个蒸馏文件", manifest.length === 26);
   t("L2 加载前不算就绪", lazy.groupReady("distill") === false);
 
   // 两个入口同时点：只应加载一次
