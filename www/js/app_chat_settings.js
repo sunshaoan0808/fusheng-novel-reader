@@ -368,13 +368,52 @@ function asstHooks(think){
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
   function primaryOf(c){ return (c && c.asstModel) || (c && c.model) || ""; }
   function backupOf(c){ return (c && c.asstBackup) || ""; }
-  function note(c){ try{ asstSay("主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){} }
+  function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){} }
+  /* 卡死看门狗（2026-12-03 晚，评估 Q2 定性后加）：RP_NET 自带 300 秒超时，
+   * 主模型沉默卡死时用户要干等 300 秒才轮得到备用。每次调用单独配一个
+   * AbortController（与本轮停止键联动），STALL_MS 内毫无产出就掐掉，
+   * 由外层既有的切备用路径接手。流式以「已吐字」为产出：吐过字不掐，
+   * 长生成有进度条和停止键兜底。__ASST_STALL_MS 可由测试覆盖。 */
+  function stallMs(){ return (typeof window !== "undefined" && window.__ASST_STALL_MS) || 90000; }
+  function attempt(makeCall, progOf){
+    return new Promise(function(resolve, reject){
+      var cc = (typeof AbortController === "function") ? new AbortController() : null;
+      var settled = false, stalled = false;
+      function onTurnAbort(){ if(cc) try{ cc.abort(); }catch(e){} }
+      if(ctrl && ctrl.signal){
+        if(ctrl.signal.aborted) onTurnAbort();
+        else ctrl.signal.addEventListener("abort", onTurnAbort);
+      }
+      /* 赛跑语义：不指望底层 promise 被 abort 后一定拒绝（completeTools 曾把
+       * abort 吞掉偷偷重发）——到点且进度没变就由本层判卡死、直接拒绝，
+       * 底层请求尽力掐掉，迟到的结果由 settled 守卫丢弃。流式按块计数：
+       * 还在吐字就续命一个周期，停住才判死。 */
+      var lastProg = progOf ? progOf() : 0;
+      var timer = null;
+      function arm(){
+        timer = setTimeout(function(){
+          if(settled) return;
+          var p = progOf ? progOf() : 0;
+          if(p !== lastProg){ lastProg = p; arm(); return; }
+          stalled = true; onTurnAbort();
+          settled = true;
+          var e = new Error("主模型长时间无响应");
+          e.__stalled = true;
+          reject(e);
+        }, stallMs());
+      }
+      arm();
+      var sg = cc ? {signal: cc.signal} : undefined;
+      makeCall(sg).then(function(r){ if(settled) return; settled = true; clearTimeout(timer); resolve(r); },
+        function(e){ if(settled) return; settled = true; clearTimeout(timer); try{ e.__stalled = stalled || e.__stalled; }catch(_){} reject(e); });
+    });
+  }
   function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
   function callChat(c, ms, t){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    return RP_NET.complete(withModel(c, use), ms, t, null, sig()).catch(function(e){
+    return attempt(function(sg){ return RP_NET.complete(withModel(c, use), ms, t, null, sg); }).catch(function(e){
       if(stopped) throw e;
-      if(b && !down){ down = true; note(c); return RP_NET.complete(withModel(c, b), ms, t, null, sig()); }
+      if(b && !down){ down = true; note(c, e && e.__stalled); return attempt(function(sg){ return RP_NET.complete(withModel(c, b), ms, t, null, sg); }); }
       throw e;
     });
   }
@@ -382,34 +421,40 @@ function asstHooks(think){
    * 已经吐字再断，交给引擎回退非流式，不在这里重发免得重复。 */
   function callChatStream(c, ms, t, onChunk){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    var got = false;
-    var wrap = function(ch){ got = true; onChunk(ch); };
-    return RP_NET.stream(withModel(c, use), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap)
+    var got = false, gotN = 0;
+    var wrap = function(ch){ got = true; gotN++; onChunk(ch); };
+    return attempt(function(sg){
+        return RP_NET.stream(withModel(c, use), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
+      }, function(){ return gotN; })
       .then(function(text){
         if(!got && !String(text || "").trim() && b && !down && !stopped){
           down = true; note(c);
-          return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap);
+          return attempt(function(sg){
+            return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
+          }, function(){ return gotN; });
         }
         return text;
       }, function(e){
         if(!got && b && !down && !stopped){
-          down = true; note(c);
-          return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: ctrl ? ctrl.signal : undefined}, wrap);
+          down = true; note(c, e && e.__stalled);
+          return attempt(function(sg){
+            return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
+          }, function(){ return gotN; });
         }
         throw e;
       });
   }
   function callChatEx(c, ms, t, tools){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    return RP_NET.completeTools(withModel(c, use), ms, t, tools, sig()).then(function(r){
+    return attempt(function(sg){ return RP_NET.completeTools(withModel(c, use), ms, t, tools, sg); }).then(function(r){
       if(isEmpty(r) && b && !down && !stopped){
         down = true; note(c);
-        return RP_NET.completeTools(withModel(c, b), ms, t, tools, sig());
+        return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); });
       }
       return r;
     }, function(e){
       if(stopped) throw e;
-      if(b && !down){ down = true; note(c); return RP_NET.completeTools(withModel(c, b), ms, t, tools, sig()); }
+      if(b && !down){ down = true; note(c, e && e.__stalled); return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); }); }
       throw e;
     });
   }

@@ -441,6 +441,10 @@ async function completeTools(cfg, messages, temperature, tools, extra){
       params: __aiParams(temperature), thinking: "", finish: ""});
     return {text: cfg.cleanLeak === false ? text : __cleanLeak(text), calls: calls, native: calls.length > 0};
   }catch(e){
+    /* 调用方已掐断（停止键/卡死看门狗）时不许偷偷换个无 signal 的请求重发：
+     * 2026-12-03 实证——abort 被这里的兜底吞掉后又挂出一个 300 秒的请求，
+     * 上层的主备切换永远等不到拒绝。 */
+    if(extra && extra.signal && extra.signal.aborted) throw e;
     var t = await complete(cfg, messages, temperature);
     return {text: t, calls: [], native: false};
   }
