@@ -1872,9 +1872,13 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_diff_to{ color:var(--gold); }
 .asst_ask{ margin-bottom:10px; max-width:85%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card2); }
 .asst_ask_q{ font-size:calc(13px * var(--fs)); line-height:1.5; margin-bottom:8px; }
-.asst_ask_op{ display:block; width:100%; text-align:left; margin:4px 0; }
+.asst_ask_op{ display:block; width:100%; max-width:100%; box-sizing:border-box;
+  white-space:normal; overflow-wrap:anywhere; word-break:break-word;
+  text-align:left; line-height:1.55; height:auto; padding:10px 14px; border-radius:18px; margin:4px 0; }
 .asst_ask_hint{ font-size:calc(11px * var(--fs)); color:var(--muted); margin-top:6px; }
 .asst_undo{ display:flex; align-items:center; gap:8px; font-size:calc(12px * var(--fs)); color:var(--muted); margin-bottom:10px; }
+.asst_undo{ flex-wrap:wrap; }
+.asst_undo .btn{ white-space:normal; overflow-wrap:anywhere; text-align:left; line-height:1.5; height:auto; }
 .asst_ctx{ padding:8px 14px; font-size:calc(12px * var(--fs)); color:var(--muted); border-bottom:1px solid var(--line); line-height:1.7; }
 .asst_plan{ margin-bottom:10px; max-width:85%; padding:10px 12px; border:1px solid var(--line); border-radius:12px; background:var(--card2); }
 .asst_plan_t{ font-size:calc(13px * var(--fs)); color:var(--gold); margin-bottom:6px; }
@@ -1900,6 +1904,9 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   border:1px solid var(--line,rgba(236,228,211,.15)); cursor:pointer;
 }
 .asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line,rgba(236,228,211,.1)); }
+/* 小助手沉浸式: chrome 高度收起动画(JS 实测高度驱动, 见 app_chat_settings.js asstImm) */
+#asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
+  transition:height .22s ease, padding-top .22s ease, padding-bottom .22s ease, opacity .18s ease; }
 .asst_input input{ flex:1; padding:10px 12px; border-radius:20px; border:1px solid var(--line,rgba(236,228,211,.15)); background:var(--card,rgba(236,228,211,.06)); color:inherit; font-size:calc(14px * var(--fs)); }
 
 /* ===== P0-22 自绘文件上传区（蒸馏页）=====

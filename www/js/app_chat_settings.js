@@ -33,6 +33,7 @@ window.openAssistant = ()=>{
       <button onclick="sendAssistant()">发送</button>
     </div>`;
   document.body.appendChild(w);
+  asstImmAttach();
   renderAsstChips();
   try{
     var _pl = ASSISTANT.getPlan();
@@ -46,6 +47,7 @@ window.openAssistant = ()=>{
   setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
 };
 window.closeAssistant = ()=>{
+  __asstImm = null;
   var w = document.getElementById("asst_win"); if(w) w.remove();
   var s = document.getElementById("asst_scrim"); if(s) s.remove();
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
@@ -375,6 +377,118 @@ window.asstStopRun = ()=>{ if(__asstStopFn) __asstStopFn(); };
 function asstSetStopVisible(v){
   var b = document.getElementById("asst_stop");
   if(b) b.style.display = v ? "" : "none";
+  /* 一轮生成开始时若正沉浸, 先恢复: 停止键必须随时可达 */
+  if(v && __asstImm && __asstImm.on) asstImmSet(false);
+}
+/* ===== 小助手面板沉浸式 (2026-12-04 真机实报: 滑动可以只显示正文) =====
+ * 口径照搬聊天页沉浸的定版语义 (多次真机坑换来的):
+ * - 进面板默认全显示; 程序化滚动 (进场回放历史/落底/新消息跟随) 不触发收起;
+ * - 第一次真实滚动手势 (wheel 或触摸拖动 >10px) 之后才武装;
+ * - 收起只发生在向上滑进历史 (累计上滑 >24px 且离底 >140px) 时;
+ * - 恢复只有两条路: 真滑到底, 或点按正文; 停滑绝不自恢复 —— 点按呼出在
+ *   决策时刻看最近一次 scroll 事件 (<600ms 视为止滑, 不呼出), 不用触摸快照;
+ * - 生成中不收起 (停止键随时可达); 一轮开始若正沉浸先恢复 (asstSetStopVisible);
+ * - 收起走实测高度动画: msgs 是 flex:1 吸收高度变化, scrollTop 不动, 位置不跳。 */
+var __asstImm = null;
+function asstImmEls(){
+  var w = document.getElementById("asst_win"); if(!w) return null;
+  var els = [];
+  var hd = w.querySelector(".asst_head"); if(hd) els.push(hd);
+  var cx = document.getElementById("asst_ctx");
+  if(cx && cx.style.display !== "none") els.push(cx);
+  var ch = document.getElementById("asst_chips"); if(ch) els.push(ch);
+  var ip = w.querySelector(".asst_input"); if(ip) els.push(ip);
+  return { msgs: document.getElementById("asst_msgs"), els: els };
+}
+function asstImmSet(on){
+  var S = __asstImm; if(!S || S.on === on) return;
+  var info = asstImmEls(); if(!info || !info.msgs) return;
+  S.on = on;
+  var box = info.msgs;
+  var keepBottom = (box.scrollHeight - box.clientHeight - box.scrollTop) < 24;
+  info.els.forEach(function(el){
+    if(el.__asstImmT){ clearTimeout(el.__asstImmT); el.__asstImmT = null; }
+    if(on){
+      var cs = getComputedStyle(el);
+      el.__asstSave = { h: el.offsetHeight, pt: cs.paddingTop, pb: cs.paddingBottom,
+                        bt: cs.borderTopWidth, bb: cs.borderBottomWidth };
+      el.style.height = el.__asstSave.h + "px";
+      el.style.overflow = "hidden";
+      el.style.pointerEvents = "none";
+      void el.offsetHeight; /* 先落一帧实测高, 再收到 0, 动画才走 */
+      el.style.height = "0px";
+      el.style.paddingTop = "0px"; el.style.paddingBottom = "0px";
+      el.style.borderTopWidth = "0px"; el.style.borderBottomWidth = "0px";
+      el.style.opacity = "0";
+    }else{
+      var sv = el.__asstSave;
+      if(sv){
+        el.style.height = sv.h + "px";
+        el.style.paddingTop = sv.pt; el.style.paddingBottom = sv.pb;
+        el.style.borderTopWidth = sv.bt; el.style.borderBottomWidth = sv.bb;
+      }
+      el.style.opacity = ""; el.style.pointerEvents = "";
+      el.__asstImmT = setTimeout(function(){
+        el.style.height = ""; el.style.paddingTop = ""; el.style.paddingBottom = "";
+        el.style.borderTopWidth = ""; el.style.borderBottomWidth = ""; el.style.overflow = "";
+        el.__asstImmT = null;
+      }, 260);
+    }
+  });
+  if(!on && keepBottom){
+    setTimeout(function(){
+      /* 动画完再钉底; 期间用户又上滑进历史就不钉了 */
+      if(box.scrollHeight - box.clientHeight - box.scrollTop < 60) box.scrollTop = box.scrollHeight;
+    }, 280);
+  }
+}
+function asstImmInteractive(t){
+  var box = document.getElementById("asst_msgs");
+  var el = t, hops = 0;
+  while(el && hops < 8){
+    if(el === box) return false;
+    var tag = el.tagName || "";
+    if(tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+    if(el.getAttribute && el.getAttribute("onclick")) return true;
+    el = el.parentNode || el.parentElement || null; hops++;
+  }
+  return false;
+}
+function asstImmAttach(){
+  var box = document.getElementById("asst_msgs"); if(!box) return;
+  var S = __asstImm = { on: false, armed: false, lastST: box.scrollTop, lastEvtAt: 0,
+                        upAcc: 0, tX: 0, tY: 0, tAt: 0, tMoved: 0, tST: 0 };
+  box.addEventListener("scroll", function(){
+    var st = box.scrollTop;
+    var dist = Math.max(0, box.scrollHeight - box.clientHeight - st);
+    S.lastEvtAt = Date.now();
+    if(st < S.lastST) S.upAcc += (S.lastST - st); else if(st > S.lastST) S.upAcc = 0;
+    if(S.armed && !__asstBusy){
+      if(!S.on && S.upAcc > 24 && dist > 140) asstImmSet(true);
+      else if(S.on && dist < 24 && st > S.lastST) asstImmSet(false);
+    }
+    S.lastST = st;
+  }, { passive: true });
+  box.addEventListener("wheel", function(){ S.armed = true; }, { passive: true });
+  box.addEventListener("touchstart", function(e){
+    var t = e.changedTouches[0]; if(!t) return;
+    S.tX = t.clientX; S.tY = t.clientY; S.tAt = Date.now(); S.tMoved = 0; S.tST = box.scrollTop;
+  }, { passive: true });
+  box.addEventListener("touchmove", function(e){
+    var t = e.changedTouches[0]; if(!t) return;
+    S.tMoved = Math.max(S.tMoved, Math.hypot(t.clientX - S.tX, t.clientY - S.tY));
+    if(S.tMoved > 10) S.armed = true;
+  }, { passive: true });
+  box.addEventListener("touchend", function(e){
+    if(!S.on) return;
+    var t = e.changedTouches[0]; if(!t) return;
+    var moved = Math.max(S.tMoved, Math.hypot(t.clientX - S.tX, t.clientY - S.tY));
+    if(moved > 12 || Date.now() - S.tAt > 400) return;  /* 拖动/长按, 不是点按 */
+    if(asstImmInteractive(e.target)) return;            /* 点在按钮/链接上不介入 */
+    if(Date.now() - S.lastEvtAt < 600) return;          /* 决策时刻: 刚滚过 = 止滑 */
+    if(Math.abs(box.scrollTop - S.tST) > 8) return;     /* 触摸期间内容还在滚 */
+    asstImmSet(false);
+  }, { passive: true });
 }
 function asstHooks(think){
   var down = false;  /* 本轮已切备用 */
