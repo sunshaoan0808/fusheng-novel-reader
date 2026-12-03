@@ -586,7 +586,15 @@ function wAddLore(args, ctx){
   if(!ctx.runId) return "不知道往哪本书里加。";
   if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
   var arr = getLore(ctx.runId, ctx.charName) || [];
-  arr.push({title: String(args.title || ""), keys: args.keys || [], content: String(args.content || "")});
+  /* 落盘形状与世界书编辑器 loreSave 统一 (Janitor 规范形 name/key/content
+   * + 同款默认字段): 旧写法 {title, keys} 是池里的异形存量, 靠注入侧
+   * userLore 归一才能触发; 新写一律规范形, 不再新增异形。 */
+  arr.push({id: "u" + Date.now(), name: String(args.title || ""), key: arrOf(args.keys),
+    content: String(args.content || ""), comment: "", enabled: true, constant: false,
+    probability: 100, minMessages: 0, case_sensitive: false, matchWholeWords: true,
+    keysecondary: [], selectiveLogic: 0, inclusionGroup: [], groupWeight: 100,
+    knowers: [], prioritizeInclusion: false, placement: "default",
+    placementPosition: "after", depth: null, priority: arr.length + 1});
   saveLore(ctx.runId, arr);
   return "世界书条目「" + args.title + "」已加入《" + novelOf(ctx.runId) + "》，关键词触发即生效。";
 }
@@ -985,7 +993,7 @@ var VERIFIES = {
   },
   add_lorebook_entry: function(a, ctx){
     var arr = getLore(ctx.runId, ctx.charName) || [];
-    return arr.some(function(e){ return e.title === a.title; })
+    return arr.some(function(e){ return loreTitleOf(e) === a.title; })
       ? "世界书现有 " + arr.length + " 条，含「" + a.title + "」" : "⚠ 世界书里没找到新条目";
   },
   edit_lorebook_entry: function(a, ctx){

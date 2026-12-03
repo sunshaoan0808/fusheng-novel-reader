@@ -140,7 +140,9 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   r = await A.chat("加一条老槐树的世界书", CFG, callChat, {runId: "r1", charName: "林远"}, {});
   script = ["加好了。"];
   r = await A.execPending(CFG, callChat, {runId: "r1", charName: "林远"}, {});
-  t("世界书落盘", loreStore.length === 1 && loreStore[0].title === "老槐树");
+  /* 落盘形状已按 2026-12-04 修复统一为编辑器规范形 (name/key), 不再写 title/keys 异形 */
+  t("世界书落盘", loreStore.length === 1 && loreStore[0].name === "老槐树"
+    && Array.isArray(loreStore[0].key) && loreStore[0].key[0] === "老槐树");
 
   /* 6b) 防剧透收束：连撞三回锁 → 系统逼停改纪律口径（须在第 7 组解锁前测） */
   A.clearHistory();

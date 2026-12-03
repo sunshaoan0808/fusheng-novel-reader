@@ -28,7 +28,7 @@ async function extractFacts(runId, name, history, callChat, cfg){
     return (m.role === "user" ? "用户" : name) + ": " + (m.content || "").slice(0, 500);
   }).join("\n");
 
-  var existing = getLore(runId, name).map(function(e){ return e.title; }).join("、");
+  var existing = getLore(runId, name).map(function(e){ return e.title || e.name || ""; }).join("、");
 
   try{
     var r = await callChat(cfg, [
@@ -69,7 +69,7 @@ async function onReply(runId, name, history, callChat, cfg){
     if(!f.title || !f.content) return;
     // 去重：标题相似的不加
     var dup = lore.some(function(e){
-      return e.title === f.title ||
+      return (e.title || e.name) === f.title ||
         (e.content && f.content && e.content.slice(0, 20) === f.content.slice(0, 20));
     });
     if(dup) return;

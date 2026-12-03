@@ -461,13 +461,36 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
 
 /* 用户自建世界书条目 (App 内编辑, localStorage)。键规则与 LoreKeeper / 世界书管理器共用
    RP_SCOPE: 导入卡按卡 id 隔离, 老池 nd_lore_imported 兼容读。 */
+/* 用户条目注入优先级带: 蒸馏条目 priority 分布约 20-95 (老式语义数值大者先),
+ * 用户自建是刻意添加的, 统一改写到 1000 起的高带并按用户列表顺序递减,
+ * 在 normalizeAll 的老式迁移排序里整体排到蒸馏条目之前; 仍受关键词触发
+ * 与每轮 8 条 / 约 900 tok 段预算约束, 不是无条件注入。 */
+var USER_LORE_PRIORITY_BASE = 1000;
 function userLore(runId, name){
   try{
     var arr = RP_SCOPE.readKeyed("nd_lore_", runId, name);
-    return arr.filter(function(e){ return e.enabled !== false; }).map(function(e){
-      return {title: e.title, trigger_keywords: e.keys || [], rules: e.content,
-              priority: e.priority != null ? e.priority : 60, budget: 300,
-              constant: !!e.constant};
+    return arr.filter(function(e){ return e && e.enabled !== false; }).map(function(e, i){
+      /* 形状归一 (2026-12-04 真 bug): 池里存着三种写法——编辑器 Janitor 形
+       * (name/key)、小助手与 LoreKeeper 形 (title/keys)、ST 导入归一形。
+       * 旧映射只读 e.title/e.keys, 编辑器条目被映射成 title=undefined、
+       * trigger_keywords=[], 关键词永不命中 (常驻条目因 constant 字段同名
+       * 直通, 是唯一例外)。这里统一成 title/trigger_keywords/rules, 并透传
+       * 其余字段 (knowers/keysecondary/probability/minMessages/placement/
+       * depth 等), 让 RP_LOREBOOK.normalize 与 loreForKnower 都能读到
+       * (旧映射丢 knowers, 设了知情人的条目会漏给所有角色)。
+       * 注意: 透传时须剥掉 name/key/keys 三个原名——RP_LOREBOOK.normalize
+       * 以「有 title/trigger_keywords 而无 name/key」判定老式形状并记录
+       * _legacyPriority, 原名在场会击穿判定, 高带 priority 就记不上。 */
+      var out = {};
+      for(var k in e){ if(k !== "name" && k !== "key" && k !== "keys") out[k] = e[k]; }
+      out.title = e.title != null ? e.title : (e.name || "");
+      var kw = e.trigger_keywords || e.keys || e.key || [];
+      out.trigger_keywords = Array.isArray(kw) ? kw.slice() : [kw];
+      out.rules = e.rules != null ? e.rules : (e.content || "");
+      out.priority = USER_LORE_PRIORITY_BASE - i;
+      out.budget = e.budget != null ? e.budget : 300;
+      out.constant = !!e.constant;
+      return out;
     });
   }catch(e){ return []; }
 }
@@ -476,7 +499,10 @@ function userLore(runId, name){
    去重按 title+content (同 traverse.js:386 的做法): synthRunFor 给导入卡合成的
    run.worldbook 就是卡自带世界书, 与 card.worldbook 是同一批条目, 不去重会双份进 prompt。 */
 function promptWorldbook(run, runId, card, name){
-  var all = (run.worldbook || []).concat((card && card.worldbook) || [], userLore(runId, name));
+  /* 用户自建条目排最前: normalizeAll 在全表无老式条目时不重排、按拼接序
+   * 定 priority, 蒸馏/卡条目在场时则由 userLore 的高带 priority 保证优先;
+   * 去重同题同文时也保留用户那份 (用户改过的为准)。 */
+  var all = userLore(runId, name).concat((run.worldbook || []), (card && card.worldbook) || []);
   var seen = {}, out = [];
   all.forEach(function(e){
     var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 200);
