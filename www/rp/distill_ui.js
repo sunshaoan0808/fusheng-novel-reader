@@ -837,14 +837,22 @@ function wire(){
   if(bp) bp.addEventListener("click", function(){ S.step = 2; render(); });
 }
 
+/* 编码自适应：先按 UTF-8 严格解码，失败回退 GB18030（覆盖 GBK）。
+ * 写死 utf-8 读 GBK 老书必乱码，乱码文本做分块/角色发现全是错的。 */
+function decodeNovelText(buf){
+  try{ return new TextDecoder("utf-8", {fatal: true}).decode(buf); }
+  catch(e){ return new TextDecoder("gb18030").decode(buf); }
+}
+
 function onFile(e){
   var file = e.target.files[0];
   if(!file) return;
   var rd = new FileReader();
   rd.onload = function(){
+    var text = decodeNovelText(rd.result);
     /* 原著留底（2026-12-03 书架一期）：蒸馏上传的原文顺手存进书架，可读、助手可查 */
-    try{ if(typeof RP_ORIG !== "undefined") RP_ORIG.retainFileText(file.name, rd.result); }catch(e){}
-    S.text = rd.result;
+    try{ if(typeof RP_ORIG !== "undefined") RP_ORIG.retainFileText(file.name, text); }catch(e){}
+    S.text = text;
     S.fileName = file.name.replace(/\.txt$/i, "");
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
     S.discovered = [];
@@ -865,7 +873,7 @@ function onFile(e){
     if(dzs) dzs.textContent = "点这里换一个文件";
     paintResumeBanner();
   };
-  rd.readAsText(file, "utf-8");
+  rd.readAsArrayBuffer(file);
 }
 
 async function runDiscover(){

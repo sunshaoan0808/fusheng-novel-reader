@@ -4,6 +4,14 @@
  * 阅读进度 nd_read_prog_v1{bookId:{ch,ratio}}、字号 nd_read_fs，都存 localStorage。 */
 let RD = {bookId: null, title: "", data: null, ch: 0, back: null};
 let __rdScrollBound = false;
+let __rdActive = false; /* 阅读器打开中才允许滚动保存进度；退出后其它页面滚动不得覆写 */
+
+/* 编码自适应解码：先按 UTF-8 严格解码，失败回退 GB18030（覆盖 GBK）。
+ * 写死 utf-8 读 GBK 文件必乱码，且乱码后分章正则命中不了、整本退化成硬切块。 */
+function rdDecodeText(buf){
+  try{ return new TextDecoder("utf-8", {fatal: true}).decode(buf); }
+  catch(e){ return new TextDecoder("gb18030").decode(buf); }
+}
 
 function rdProg(){
   try{ return JSON.parse(localStorage.getItem("nd_read_prog_v1") || "{}") || {}; }catch(e){ return {}; }
@@ -28,9 +36,17 @@ window.rdSetFs = (d)=>{
 
 /* 书详情页「读原著」入口：back 需回到对应 run 详情，抽成全局函数供横幅按钮调用 */
 window.openReaderFromRun = (bookId, runId)=>{ openReader(bookId, ()=>openRun(runId)); };
+/* 退出阅读器：先存好当前进度，再关掉滚动保存，最后走返回动作 */
+function rdExit(){
+  rdSaveProg();
+  __rdActive = false;
+  (RD.back || showRuns)();
+}
+window.rdExit = rdExit;
 window.openReader = (bookId, back)=>{
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
-  __backAction = ()=>{ rdSaveProg(); (RD.back || showRuns)(); };
+  __rdActive = true;
+  __backAction = ()=>{ rdExit(); };
   titleEl.textContent = "原著";
   subEl.textContent = "加载中…";
   view.innerHTML = `<div class="empty">正在打开原著…</div>`;
@@ -57,7 +73,7 @@ function rdRenderChapter(ratio){
     .map(s=>`<p>${esc(s)}</p>`).join("");
   view.innerHTML = `
 <div class="rd-top">
-  <button class="btn ghost" onclick="rdSaveProg();(RD.back||showRuns)()">${icon("back")} 返回</button>
+  <button class="btn ghost" onclick="rdExit()">${icon("back")} 返回</button>
   <button class="btn ghost" onclick="rdChapterList()">${icon("books")} 目录</button>
   <span class="rd-fs"><button class="btn ghost" onclick="rdSetFs(-1)">A-</button><button class="btn ghost" onclick="rdSetFs(1)">A+</button></span>
 </div>
@@ -75,21 +91,37 @@ function rdRenderChapter(ratio){
   if(!__rdScrollBound){
     __rdScrollBound = true;
     let t = 0;
-    addEventListener("scroll", ()=>{ clearTimeout(t); t = setTimeout(rdSaveProg, 400); }, {passive: true});
+    addEventListener("scroll", ()=>{
+      if(!__rdActive) return;
+      clearTimeout(t);
+      /* 触发保存时再验一次：阅读器已退出/正文已不在屏（切了别的页）就不写 */
+      t = setTimeout(()=>{ if(__rdActive && document.getElementById("rd_body")) rdSaveProg(); }, 400);
+    }, {passive: true});
   }
   if(ratio){ requestAnimationFrame(()=>{ const max = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrollTo(0, max * ratio); }); }
   else window.scrollTo(0, 0);
 }
 window.rdGo = (i)=>{
   if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;
-  RD.ch = i; rdSaveProg(); rdRenderChapter(0);
+  /* 先按旧章当前滚动位置把旧章进度存好，再切章：旧实现先 RD.ch=i 再存，
+   * 旧章的 scrollY 比例会被记到新章名下（串章）。从目录点选时正文不在屏，
+   * 不重复存（进目录时已存过），免得拿目录的滚动位置覆写正文进度。 */
+  if(document.getElementById("rd_body")) rdSaveProg();
+  RD.ch = i; rdRenderChapter(0);
 };
+/* 从目录回到正文：恢复进目录前那一章已存的 ratio 落点，不再恒回章首 */
+function rdBackToText(){
+  const p = RD.bookId ? rdProg()[RD.bookId] : null;
+  rdRenderChapter(p && p.ch === RD.ch ? (p.ratio || 0) : 0);
+}
+window.rdBackToText = rdBackToText;
 window.rdChapterList = ()=>{
   if(!RD.data) return;
-  __backAction = ()=>rdRenderChapter(0);
+  rdSaveProg(); /* 进目录前先把当前章位置落盘，返回时按它恢复 */
+  __backAction = ()=>rdBackToText();
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `共 ${RD.data.chapters.length} 章`;
-  view.innerHTML = `<button class="back" onclick="rdRenderChapter(0)">${icon("back")} 回到正文</button>` +
+  view.innerHTML = `<button class="back" onclick="rdBackToText()">${icon("back")} 回到正文</button>` +
     RD.data.chapters.map((c, i)=>
       `<div class="rd-chitem${i===RD.ch?" cur":""}" data-i="${i}">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
     `<div style="height:76px"></div>`;
@@ -131,7 +163,7 @@ window.upShelfFile = (inp)=>{
   if(!file) return;
   const rd = new FileReader();
   rd.onload = ()=>{
-    const text = String(rd.result || "");
+    const text = rdDecodeText(rd.result);
     const title = file.name.replace(/\.txt$/i, "");
     let n = 0;
     try{ n = RP_ORIG.splitChapters(text).length; }catch(e){}
@@ -150,7 +182,7 @@ window.upShelfFile = (inp)=>{
 </div><div style="height:76px"></div>`;
     window.scrollTo(0, 0);
   };
-  rd.readAsText(file, "utf-8");
+  rd.readAsArrayBuffer(file);
 };
 window.upShelfKeep = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
