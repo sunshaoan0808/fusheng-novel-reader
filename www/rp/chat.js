@@ -1758,6 +1758,10 @@ async function sendTraverse(travId, text, opts){
     memory: memPrompt,
     // run.worldbook 已由 buildWorldBible 注入, 这里只补用户世界书, 避免重复
     worldbook: userLore(worldRunId),
+    /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。
+     * App 调用点未透传 sendOpts.chapterIdx, 有则用; 缺省 -1 时 traverse
+     * 内部按 entryChapter / 走原著线当前幕推导, 手动选段恒优先。 */
+    chapterIdx: (typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : -1,
   }, budget);
   /* P2 穿越 P1/P3: 出戏值 / 组团 / 异世界的 prompt 增补（调用方在 opts.extraPrompt 里拼好） */
   if(opts.extraPrompt){

@@ -603,6 +603,11 @@ function buildMessages(card, ctx, budget){
         "【外貌与举止】\n" + renderFields(card, LAYERS.appearance),
         memSeg ? "【长期记忆】\n" + memSeg : "",
         ctx.arc ? "【人物弧光】\n" + ctx.arc : "",
+        /* 人生阶段段: 经典序里 stage 紧跟 arc(order 15→16), 此前 ST 的 parts
+         * 没有 stage 槽位, chat.js 备好的 ctx.stage 被静默丢弃、阶段知识硬过滤
+         * 在 ST 预设下不生效。现折进 charDesc 同一相对位置; ctx.stage 自带
+         * 【人生阶段】头, 为空时 filter(Boolean) 自动跳过, 不产生空段。 */
+        ctx.stage ? ctx.stage : "",
         rel ? "【人物关系】\n" + rel : ""].filter(Boolean).join("\n\n"),
       charPers: [NARRATOR_INSTR, "【说话方式】\n" + renderFields(card, LAYERS.speech)].filter(Boolean).join("\n\n"),
       scenario: "【背景】\n" + renderFields(card, LAYERS.background) +

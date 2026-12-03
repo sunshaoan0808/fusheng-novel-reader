@@ -299,14 +299,91 @@ if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
 
+/* ================= 人生阶段（与单聊同口径接线） =================
+ * 此前 traverse 全程用 soulCard 原卡: 阶段 overrides 不解析、知识硬过滤
+ * 不生效, 魂穿到少年期的角色也会带出晚年才知道的事。现在组装前先按
+ * 当前进度解析阶段卡 (复用 RP_STAGE, 不另造): 手动选段 (nd_stage_sel_v1,
+ * 与单聊共用同一选择) > 章节进度自动推导 > 无 (全书综合, 旧行为)。
+ * 无 stages 数据的卡返回原卡 + 空段, 行为完全不变。 */
+/* 走原著线「当前幕对应章」: 当前节点 (本幕未开/已走完时取本幕首个带出处的
+ * 节点) 的 sourceRefs 首个 chunk 落入的 section 序号; 无出处信息返回 -1。 */
+function plotlineChapterIdx(trav, sections){
+try{
+if(!trav.plotrunId || typeof RP_PLOTRUN === "undefined" ||
+   typeof RP_STAGE === "undefined" ||
+   !Array.isArray(sections) || !sections.length) return -1;
+var st = RP_PLOTRUN.load(trav.plotrunId);
+if(!st) return -1;
+var cand = [];
+var cur = RP_PLOTRUN.currentNode(st);
+if(cur) cand.push(cur);
+(RP_PLOTRUN.allNodes(st.runId) || []).forEach(function(n){
+  if(n && n.stageId === st.stageId) cand.push(n);
+});
+var cn = -1;
+for(var i = 0; i < cand.length && cn < 0; i++){
+  var refs = cand[i].sourceRefs || [];
+  for(var j = 0; j < refs.length; j++){
+    var v = RP_STAGE.chunkNum(refs[j]);
+    if(v >= 0){ cn = v; break; }
+  }
+}
+if(cn < 0) return -1;
+var pick = -1;
+for(var k = 0; k < sections.length; k++){
+  var cr = sections[k].chunk_range || sections[k].chunkRange || [];
+  if(!cr.length) continue;
+  var a = RP_STAGE.chunkNum(cr[0]), b = RP_STAGE.chunkNum(cr[cr.length - 1]);
+  if(a < 0) continue;
+  if(cn >= a && cn <= b) return k;
+  if(a <= cn) pick = k;
+}
+return pick;
+}catch(e){ return -1; }
+}
+/* 章节进度来源: ctx.chapterIdx (sendTraverse 透传) > 会话进入章
+ * entryChapter > 走原著线当前幕推导; 都没有为 -1 (只认手动选段)。 */
+function travChapterIdx(trav, ctx, sections){
+if(ctx && typeof ctx.chapterIdx === "number" && ctx.chapterIdx >= 0)
+  return ctx.chapterIdx;
+if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0)
+  return trav.entryChapter;
+return plotlineChapterIdx(trav, sections);
+}
+/* 返回 {card, text}: card 为阶段解析后的卡 (无选段时即原卡),
+ * text 为【人生阶段】段 (含知识硬过滤), 无选段时为空串。 */
+function travStageFor(trav, ctx){
+var out = {card: null, text: ""};
+try{
+var raw = soulCard(trav);
+if(!raw) return out;
+out.card = raw;
+if(typeof RP_STAGE === "undefined" || !RP_STAGE.stagesOf(raw).length) return out;
+var runId = trav.worldId || "", name = raw.name || trav.charName || "";
+var autoCtx = null;
+if(trav.worldKind === "book"){
+  var run = ((window.__DATA__ || {}).runs || {})[runId] || {};
+  var sections = Array.isArray(run.sections) ? run.sections : [];
+  var ci = travChapterIdx(trav, ctx, sections);
+  if(sections.length && ci >= 0) autoCtx = {sections: sections, chapterIdx: ci};
+}
+var eff = RP_STAGE.effectiveSel(runId, name, raw, autoCtx);
+if(eff && eff.stageId){
+  out.card = RP_STAGE.resolveCard(raw, eff.stageId) || raw;
+  out.text = RP_STAGE.renderStagePrompt(raw, eff.stageId) || "";
+}
+}catch(e){}
+return out;
+}
+
 /* ST 预设组装用 parts: 与 RP_PRESET.assemble 的 parts 形状一致。
  * 魂穿卡片世界 -> 卡片全字段; 书籍/肉身 -> 世界圣经 + 玩家身份。 */
-function travParts(trav, bible, loreRes){
+function travParts(trav, bible, loreRes, stg){
 var parts = {persona: "", charDesc: "", charPers: "", scenario: "",
   examples: "", loreBefore: "", lore: "", history: [],
   charName: trav.charName || bible.name || "角色", userName: "你"};
 var P = (typeof RP_PROMPT !== "undefined") ? RP_PROMPT : null;
-var card = soulCard(trav);
+var card = (stg && stg.card) || soulCard(trav);
 if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
@@ -317,6 +394,8 @@ var desc = ["你是" + cn + "。", bible.bg, core ? "【核心人设】\n" + cor
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
 var ap = P.renderFields(card, P.LAYERS.appearance);
 if(ap) desc += "\n\n【外貌与举止】\n" + ap;
+/* 人生阶段段折进 charDesc(与 prompt.js 的 ST 路径同一接法: 紧跟角色描述段) */
+if(stg && stg.text) desc += "\n\n" + stg.text;
 var sysp = card.systemPrompt ? String(card.systemPrompt).trim() : "";
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
 if(sysp) desc += "\n\n" + sysp;
@@ -441,9 +520,13 @@ var stTxt = "「当前世界状态」" + stateLine(st) +
 (st.progress? "\n剧情进度：" + st.progress: "") +
 (st.items.length? "\n随身物品：" + st.items.join("、"): "");
 add(stTxt, 8);
-/* 角色卡全字段: 魂穿卡片世界时全量注入 (system_prompt/人设/标签/文风/示例/背景) */
-var tcard = soulCard(trav);
+/* 角色卡全字段: 魂穿卡片世界时全量注入 (system_prompt/人设/标签/文风/示例/背景)。
+ * 卡先经人生阶段解析 (overrides 已覆盖 fields); 阶段段 pri 6.8 贴在说话方式
+ * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
+var stg = travStageFor(trav, ctx);
+var tcard = stg.card;
 cardFullSegs(tcard).forEach(function(sg){ segs.push(sg); });
+if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */
 function takeHistory(src, left){
@@ -465,7 +548,7 @@ return post;
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes);
+var parts = travParts(trav, bible, loreRes, stg);
 var pList = stP.prompts.slice();
 var pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 var guard = 0;
