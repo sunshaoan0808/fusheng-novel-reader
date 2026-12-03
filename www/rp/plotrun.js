@@ -343,6 +343,21 @@ function transitionFor(runId, stageId){
 }
 
 /* ---------- 全书结局与 NG+（2026-12-02 #15） ---------- */
+/* 某幕最近一次「已走完」的存档（没有则 null）。完本判定不用 latestFor：
+ * 金路 goldenStart 在无可续 state 时会对第一幕 start() 一个新 state（不删旧的），
+ * 新 state 更新时间更晚会把已走完的旧 state 挤掉，结局卡就永远出不来。
+ * 语义：一幕只要曾经走完过就算完成；只有「重走这一幕」走 reset 删掉旧 state
+ * 才算推翻重来（reset 后旧 state 不存在，本函数自然返回 null/其它已完 state）。 */
+function finishedFor(runId, stageId){
+  var best = null, all = allStates();
+  for(var i=0;i<all.length;i++){
+    var st = all[i];
+    if(st.runId === runId && st.stageId === stageId && isFinished(st)){
+      if(!best || (st.updatedAt || 0) > (best.updatedAt || 0)) best = st;
+    }
+  }
+  return best;
+}
 /* 全书结局汇总：每一幕都有已走完的存档才算完本，否则 null */
 function bookEnding(runId){
   var stages = stagesOf(runId);
@@ -350,8 +365,8 @@ function bookEnding(runId){
   var totalNodes = 0, doneNodes = 0, choices = [], stageTitles = [];
   for(var i = 0; i < stages.length; i++){
     var s = stages[i];
-    var st = latestFor(runId, s.id);
-    if(!st || !isFinished(st)) return null;
+    var st = finishedFor(runId, s.id);
+    if(!st) return null;
     totalNodes += stageNodes(runId, s.id).length;
     doneNodes += (st.completedNodeIds || []).length;
     stageTitles.push(s.title || "");
