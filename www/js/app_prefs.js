@@ -181,7 +181,7 @@ return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>`
    （360px 视口在 1.3 档下有效宽度仅 277px，底栏"蒸馏"折成两行），
    且 position:fixed / env() 各引擎行为不一致。改为只缩 font-size：
    所有字号写成 calc(Npx * var(--fs))，布局盒子（padding/高度/宽度）不动。*/
-const FONT_SCALES = [1, 1.15, 1.3];
+const FONT_SCALES = [0.9, 1, 1.15, 1.3];
 function getFontScale(){
   let v = 1;
   try{ v = parseFloat(localStorage.getItem("nd_font_scale")); }catch(e){}
@@ -194,7 +194,7 @@ window.setFontScale = (v)=>{
 };
 function fontScaleCardsHTML(){
   const fs = getFontScale();
-  const opts = [[1,"标准"],[1.15,"大"],[1.3,"特大"]];   /* 与 FONT_SCALES 同档 */
+  const opts = [[0.9,"小"],[1,"标准"],[1.15,"大"],[1.3,"特大"]];   /* 与 FONT_SCALES 同档（2026-12-04 补小档，四档齐） */
   return `<div class="chiprow" data-xfade style="margin-top:8px">` + opts.map(o=>
     `<button class="pickchip${fs===o[0]?" on":""}" onclick="setFontScale(${jq(o[0])})">${o[1]}</button>`).join("") + `</div>`;
 }

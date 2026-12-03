@@ -136,13 +136,13 @@ savePlot({outline:"", updatedAt: Date.now()}); plotEditor();
 };
 /* ============ 情景预设 (对标星野: 哄睡/专属时光; 点选后成为本轮+后续的情景模式) ============ */
 const SCENARIOS = [
-{id:"sleep", icon:"🌙", name:"哄睡", starter:"夜深了，哄我睡觉吧。",
+{id:"sleep", icon:"moon", name:"哄睡", starter:"夜深了，哄我睡觉吧。",
  instr:"【情景：哄睡】现在是深夜，用户想听你哄睡。用温柔、缓慢的语气，像讲睡前故事一样哄 TA 入睡；可以讲一小段温柔的故事、哼摇篮曲式的呓语；回复不要太长，氛围安静轻柔。"},
-{id:"moment", icon:"🕯️", name:"专属时光", starter:"今晚只属于我们两个人。",
+{id:"moment", icon:"flame", name:"专属时光", starter:"今晚只属于我们两个人。",
  instr:"【情景：专属时光】营造只属于你们两人的静谧时光：感官描写细腻、节奏放慢，专注彼此，不要引入第三个人或外部事件打扰。"},
-{id:"tea", icon:"☕", name:"茶馆闲聊", starter:"在茶馆偶遇你，坐下来聊会儿天吧。",
+{id:"tea", icon:"coffee", name:"茶馆闲聊", starter:"在茶馆偶遇你，坐下来聊会儿天吧。",
  instr:"【情景：茶馆闲聊】轻松日常的闲聊氛围，像老友在茶馆偶遇：话题随意、语气松弛，可以聊见闻、打趣，不要搞宏大叙事。"},
-{id:"rain", icon:"🌧️", name:"雨夜谈心", starter:"外面下着雨，陪我说说话。",
+{id:"rain", icon:"ws_rain", name:"雨夜谈心", starter:"外面下着雨，陪我说说话。",
  instr:"【情景：雨夜谈心】雨夜氛围：情绪浓郁、适合谈心。多写环境和心境的呼应，引导用户说出心里话，语气真诚。"},
 ];
 function scenarioInstr(){
@@ -157,7 +157,7 @@ if(!el) return;
 const ae = document.activeElement;
 if(ae && ae.id === "scenetext" && el.contains(ae)) return;
 el.innerHTML = `<div class="scenrow" data-xfade>` + SCENARIOS.map(s=>
-`<button class="scenchip ${CHAT.scenario===s.id?"on":""}" onclick="toggleScenario('${jq(s.id)}')">${s.icon}${s.name}</button>`).join("")
+`<button class="scenchip ${CHAT.scenario===s.id?"on":""}" onclick="toggleScenario('${jq(s.id)}')">${icon(s.icon,13)}${s.name}</button>`).join("")
 + (CHAT.scenario ? `<button class="scenchip off" onclick="toggleScenario('')">✕</button>` : "")
 + `</div>`
 + `<label class="scenlabel" for="scenetext">场景设定（可选，帮 AI 对齐画面）</label>`
@@ -194,8 +194,8 @@ renderChat();
 };
 /* ============ 叙事视角/人称 (默认: 玩家主视角+第二人称; 按会话持久化) ============ */
 const POVS = [
-{id:"player", icon:"👤", name:"以我为主", desc:"镜头跟随玩家"},
-{id:"char", icon:"🎭", name:"以角色为主", desc:"深入角色内心"},
+{id:"player", icon:"user", name:"以我为主", desc:"镜头跟随玩家"},
+{id:"char", icon:"masks", name:"以角色为主", desc:"深入角色内心"},
 ];
 const PERSONS = [
 {id:"second", icon:"你", name:"第二人称"},
@@ -215,7 +215,7 @@ try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player"
 function povChipsHTML(){
 const pov = CHAT.pov || "player", person = CHAT.person || "second";
 return `<div class="povsec"><div class="povlabel">${icon("eye",15)} 视角 · 故事围绕谁展开</div><div class="povrow">`
-+ POVS.map(p=>`<button class="povchip ${pov===p.id?"on":""}" title="${p.desc}" onclick="setPov('${jq(p.id)}')">${p.id==="player"?icon("user"):p.icon}${p.name}</button>`).join("")
++ POVS.map(p=>`<button class="povchip ${pov===p.id?"on":""}" title="${p.desc}" onclick="setPov('${jq(p.id)}')">${icon(p.icon,13)}${p.name}</button>`).join("")
 + `</div><div class="povlabel">${icon("user",15)} 人称 · AI 怎么称呼你和 TA</div><div class="povrow">`
 + PERSONS.map(p=>`<button class="povchip ${person===p.id?"on":""}" onclick="setPerson('${jq(p.id)}')">${p.icon}·${p.name}</button>`).join("")
 + `</div></div>`;

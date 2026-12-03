@@ -108,6 +108,10 @@
      等比缩小（360→277 @1.3），底栏"蒸馏"折行 —— 见 DESIGN.md 字体章节 */
   --fs:1;
   --topbar-bg:#12100d; --glow:#1e1913; --nav-bg:rgba(23,20,17,.92); /* P2 命名主题跟随 */
+  /* 世界条（simbar）专用色（2026-12-04 配色修订）：条身恒为深褐、字恒为暖米，
+     不再借主题 --ink/--muted——浅色主题下曾出现深字压近黑条、几乎不可见。
+     条底原写死 #14110d 近黑，与亮纸正文硬拼；现提一档为深褐，浅色主题另行加深衔接。 */
+  --simbar-bg:#2b2119; --simbar-ink:#f0e5cb; --simbar-dim:#c9b78f; --simbar-gold:#e9c979;
   --r:16px; --r-s:12px;
   /* 徽章/头像圆角（P1-21）：胶囊徽章改方角小标签，头像统一 squircle。 */
   --r-badge:4px; --r-avatar:14px;
@@ -340,7 +344,7 @@ body{
 /* L3: markdown 标题/引用收敛进气泡排版，不撑破 16px 正文节奏 */
 .bubble h1,.bubble h2,.bubble h3{font-size:calc(17px * var(--fs)); line-height:26px; margin:.5em 0 .3em; color:var(--gold-soft); font-weight:700;}
 .bubble h1:first-child,.bubble h2:first-child,.bubble h3:first-child{margin-top:0;}
-.bubble blockquote{margin:.4em 0; padding:2px 0 2px 10px; border-left:2px solid rgba(212,162,78,.4); color:rgba(236,228,211,.78); font-style:italic;}
+.bubble blockquote{margin:.4em 0; padding:2px 0 2px 10px; border-left:2px solid rgba(212,162,78,.4); color:var(--ink-dim); font-style:italic;}
 .msg.me .bubble{background:linear-gradient(135deg, rgba(212,162,78,.20), rgba(212,162,78,.10)); border-color:rgba(212,162,78,.30); color:#f4ead2;}
 .typing{align-self:flex-start; padding:8px 4px; display:flex; gap:4px; align-items:center;
   font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
@@ -476,7 +480,7 @@ body.chatmode #app{ background:var(--bg); }
 }
 .chathead .avatar{ width:36px; height:36px; font-size:calc(16px * var(--fs)); }
 .chathead .cname{ flex:1; font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--ink); }
-.chathead .cname small{ display:block; font-family:inherit; font-size:calc(11px * var(--fs)); color:var(--ink-faint); }
+.chathead .cname small{ display:block; font-family:inherit; font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
 .chathead .menubtn{
   border:1px solid var(--line); background:rgba(212,162,78,.08); color:var(--gold-soft);
   border-radius:50%; width:44px; height:44px; font-size:calc(18px * var(--fs)); cursor:pointer; flex:none;
@@ -622,11 +626,14 @@ body.chatmode.bars-light .bubble{
 html[data-theme="xuanzhi"] .chatbg::after, html[data-theme="qingci"] .chatbg::after,
 html[data-theme="tianqing"] .chatbg::after, html[data-theme="taoyao"] .chatbg::after,
 html[data-theme="qiuxiang"] .chatbg::after{ opacity:.38; }
-/* 顶栏半透明悬浮，露出背景；背景色跟随聊天壁纸主色（--barbg-head 由 JS 取色写入） */
+/* 顶栏并进纸面（2026-12-04 用户点评后拍板）：旧版底色是壁纸采样色/写死深色
+ * 半透明（--barbg-head / rgba(13,11,9,.58)），压在浅色纸面上成一条灰褐夹层，
+ * 夹在米纸正文与黑金场景条之间显脏。改为主题纸面 --bg 高不透明 + 毛玻璃，
+ * 与正文同底，靠一条金色细线与下方分隔；采样色 --barbg-head 不再喂顶栏
+ * （底栏 --barbg-bar 仍保留采样跟随）。 */
 body.chatmode .chathead{
-  background:var(--barbg-head, rgba(13,11,9,.58));
-  border-bottom:1px solid rgba(212,162,78,.14);
-  /* 美化庚: 聊天顶栏补毛玻璃(此前只有半透明底, 滚动时字会糊在内容上) */
+  background:color-mix(in srgb, var(--bg) 88%, transparent);
+  border-bottom:1px solid color-mix(in srgb, var(--gold-deep) 50%, transparent);
   backdrop-filter:blur(14px) saturate(1.25); -webkit-backdrop-filter:blur(14px) saturate(1.25);
 }
 /* 兜底：即使 marginTop 收空间失效（如量高为 0），顶栏本身也必须移出视口，
@@ -675,15 +682,22 @@ body.chatmode .chatbar{
   padding:8px 8px 8px 16px;
   transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out);
 }
+/* 底栏工具按钮（2026-12-04 配色修订）：chatbar 是恒深的胶囊面板（采样深色/写死
+ * rgba(16,14,11,.72)），按钮原走主题 --ink——浅色主题下深字压深面板，对比仅约
+ * 1.6:1，六个按钮成了一排鬼影。面板内统一暖米字 + 提亮描边、图标走金；
+ * bars-light（采样到浅色面板）时反转回深字，与 menubtn 旧口径一致。 */
+body.chatmode .cb-tool{ color:#f0e5cb; border-color:rgba(242,221,171,.34); background:rgba(242,221,171,.06); }
+body.chatmode .cb-tool .cb-ico{ color:var(--simbar-gold); } /* 恒亮金：--gold-soft 在浅色主题是深金，压深面板只剩约 1:1（e2e 对比度审计实测） */
+body.chatmode .cb-tool.on{ color:var(--on-gold); }
+body.chatmode .cb-tool.on .cb-ico{ color:var(--on-gold); }
+body.chatmode.bars-light .cb-tool{ color:#2a2013; border-color:rgba(138,106,36,.45); background:rgba(255,255,255,.28); }
+body.chatmode.bars-light .cb-tool .cb-ico{ color:#8a6a24; }
+body.chatmode.bars-light .cb-tool.on{ color:var(--on-gold); }
+body.chatmode.bars-light .cb-tool.on .cb-ico{ color:var(--on-gold); }
 /* 浅色壁纸时三栏文字转深色，保证可读（body.bars-light 由 JS 按背景亮度切换） */
-body.chatmode.bars-light .chathead .cname{ color:#2a2013; }
-body.chatmode.bars-light .chathead .cname small{ color:#6f6046; }
-body.chatmode.bars-light .chathead .backbtn{ color:#8a6a24; }
-body.chatmode.bars-light .chathead .menubtn{ color:#8a6a24; border-color:rgba(138,106,36,.45); background:rgba(255,255,255,.28); }
-body.chatmode.bars-light .simbar{ color:#5c4f38; }
-body.chatmode.bars-light .simbar .simchip{ color:#2a2013; }
-body.chatmode.bars-light .simbar .simchip .ic{ color:#8a6a24; }
-body.chatmode.bars-light .simbar .simgo{ color:#8a7a5c; }
+/* 2026-12-04 配色修订：顶栏已并进主题纸面、世界条已恒为深褐，
+ * 这两处不再随壁纸采样明暗翻转文字（旧 bars-light 覆盖已删）；
+ * bars-light 现只管仍直接坐在壁纸/纸面上的元素（底栏输入框、ctxbar 等）。 */
 body.chatmode.bars-light .chatbar input{ background:rgba(255,255,255,.75); color:#2a2013; border-color:rgba(138,106,36,.4); }
 body.chatmode.bars-light .chatbar input::placeholder{ color:#8a7a5c; }
 /* 浅色壁纸时正文区直接压在背景上的浅色字也要转深，否则被洗掉 */
@@ -983,7 +997,10 @@ padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .scenbar{display:flex; gap:8px; padding:6px 10px 2px; overflow-x:auto;}
 .scenchip{flex:0 0 auto; background:rgba(212,162,78,.07); border:1px solid var(--line);
 color:var(--ink-dim); border-radius:999px; padding:5px 12px; font-size:calc(12.5px * var(--fs)); cursor:pointer;
-min-height:44px; display:inline-flex; align-items:center;}
+min-height:44px; display:inline-flex; align-items:center; gap:5px;}
+/* 情景 chip 图标走金色线条（2026-12-04 撤 emoji 后）：与 simchip 图标同口径 */
+.scenchip .ic{ color:var(--gold-deep); }
+.scenchip.on .ic{ color:var(--on-gold); }
 .scenchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 .scenchip.off{padding:5px 9px;}
 
@@ -1247,7 +1264,7 @@ button.charcard-hit:active{transform:none !important;}
 .tl-item .btnrow .btn{flex:1 1 auto; padding:8px 6px; font-size:calc(13px * var(--fs)); white-space:nowrap;}
 
 /* --- Talkie 式聊天顶栏: 状态行 + 记忆入口 --- */
-.chathead .cstat{font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-top:1px;
+.chathead .cstat{font-size:calc(11px * var(--fs)); color:var(--ink-dim); margin-top:1px;
   display:flex; gap:8px; align-items:center;}
 .chathead .cstat .mement{color:var(--gold-soft);}
 .chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(11px * var(--fs));
@@ -1363,9 +1380,9 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 }
 #tobottom.show{opacity:1; pointer-events:auto; transform:none;}
 /* M8: AI 水印（顶栏名字旁，不浮在消息区避免遮挡） */
-.aimark{display:inline-block; font-size:calc(10px * var(--fs)); letter-spacing:.1em; color:rgba(236,228,211,.45);
-  border:1px solid rgba(236,228,211,.18); border-radius:999px; padding:1px 7px; margin-left:8px;
-  vertical-align:2px; background:rgba(10,8,6,.3);}
+.aimark{display:inline-block; font-size:calc(10px * var(--fs)); letter-spacing:.1em; color:var(--ink-dim);
+  border:1px solid var(--line); border-radius:999px; padding:1px 7px; margin-left:8px;
+  vertical-align:2px; background:color-mix(in srgb, var(--gold) 8%, transparent);}
 
 /* --- 时间戳弱化层级 --- */
 .msg .ts{letter-spacing:.04em;}
@@ -1519,22 +1536,33 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
 .charcard.sel{outline:2px solid var(--gold);border-radius:10px}
 .ooc{color:#e0a33e;font-weight:600}
 /* ---- 世界模拟三件套（2026-09-30）：时间/天气/地理 HUD ---- */
-.simbar{display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--fs));color:var(--muted);
-  background:var(--barbg-solid, #14110d);border-bottom:1px solid var(--line);padding:6px 12px;cursor:pointer;line-height:1.6;
+.simbar{display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--fs));color:var(--simbar-dim);
+  /* 条身恒深褐（--simbar-bg），不再用壁纸采样色 --barbg-solid：采样色随图乱变、
+     写死回退又是近黑 #14110d，与亮纸正文像两个 App 拼接（2026-12-04 配色修订）。
+     底边一条金发丝线与纸面衔接，与顶栏同一手法。 */
+  background:var(--simbar-bg);border-bottom:1px solid color-mix(in srgb, var(--gold) 30%, transparent);padding:6px 12px;cursor:pointer;line-height:1.6;
   flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none; /* 单行横滑：首屏只占一行 */
   transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out); /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
   position:relative;z-index:var(--z-base); /* 浮于 .chatbg 之上：与 chatwrap 同层，否则被背景盖住只剩空白带 */}
 .simbar::-webkit-scrollbar{display:none}
+/* 浅色主题：条底换更深的暖褐，与亮纸拉开层次又同属纸墨色温 */
+html[data-theme="xuanzhi"]{ --simbar-bg:#4a3620; }
+html[data-theme="qingci"]{ --simbar-bg:#33473a; }
+html[data-theme="tianqing"]{ --simbar-bg:#2f4553; }
+html[data-theme="taoyao"]{ --simbar-bg:#54302a; }
+html[data-theme="qiuxiang"]{ --simbar-bg:#4d4520; }
 .simbar .simchip{flex:none}
 /* 兜底：即使 JS 量高为 0，沉浸式下世界条本身也必须移出视口 */
 body.chatmode.immersive #simbar{ transform:translateY(-105%); }
-.simchip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--ink)}
-.simchip .ic{color:var(--gold);vertical-align:-2px}
-.simgo{margin-left:auto;opacity:.5;color:var(--muted)}
+.simchip{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;color:var(--simbar-ink)}
+.simchip .ic{color:var(--simbar-gold);vertical-align:-2px} /* 条内图标走恒亮金：主题 --gold 在浅色主题是深金，压深褐条上发闷 */
+.simgo{margin-left:auto;opacity:.85;color:var(--simbar-dim)}
 .wsbar .simline{display:block;white-space:normal;margin-top:2px}
 /* ---- 导演系统（2026-09-30）：HUD 只显示风格，不剧透指令 ---- */
-.dirchip{color:var(--gold)}
-.dirchip .ic{color:var(--gold)}
+/* 导演 chip 提亮（2026-12-04）：原 --gold/--gold-soft 在浅色主题都是深金，
+ * 压深褐药丸里发闷；统一走世界条恒亮金 --simbar-gold，与条身同为恒定色。 */
+.dirchip{color:var(--simbar-gold)}
+.dirchip .ic{color:var(--simbar-gold)}
 /* ---- 借鉴清单 Tier2（2026-09-30） ---- */
 /* #5 Pin 教育气泡（C.AI 长按教育文案） */
 .pinedu{background:var(--card2);border:1px solid var(--gold);color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;
@@ -1616,7 +1644,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .scenetext{ width:100%; box-sizing:border-box; min-height:40px; background:rgba(0,0,0,.22);
   border:1px solid var(--line); color:var(--ink-dim); border-radius:999px;
   padding:5px 12px; font-size:calc(12px * var(--fs)); outline:none; }
-.scenetext::placeholder{ color:var(--ink-dim); opacity:.65; }
+.scenetext::placeholder{ color:var(--ink-dim); opacity:1; } /* 2026-12-04 淡字提深：原 opacity .65 让占位字在纸面上几乎看不清 */
 
 /* 2026-10-07 剧情线时间线 (event_dag) */
 .tl{position:relative; margin:4px 0 18px 8px; padding-left:22px;}
@@ -2302,12 +2330,10 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
   color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center; }
 /* simbar 纯信息项（时间/天气/在场）：弱化为小字纯文本，不做药丸 */
 .simbar .siminfo{ flex:none; display:inline-flex; align-items:center; gap:4px;
-  white-space:nowrap; color:var(--muted); font-size:calc(11px * var(--fs)); }
-.simbar .siminfo .ic{ color:var(--muted); vertical-align:-2px; }
-body.chatmode.bars-light .simbar .siminfo{ color:#5c4f38; }
-body.chatmode.bars-light .simbar .siminfo .ic{ color:#8a7a5c; }
+  white-space:nowrap; color:var(--simbar-dim); font-size:calc(11px * var(--fs)); }
+.simbar .siminfo .ic{ color:var(--simbar-dim); vertical-align:-2px; }
 /* simbar 可点项（地点/导演/画像）：明确药丸底 + 可点光标 */
-.simbar .simchip.simact{ background:rgba(212,162,78,.12); border:1px solid var(--line);
+.simbar .simchip.simact{ background:rgba(212,162,78,.12); border:1px solid color-mix(in srgb, var(--gold) 38%, transparent);
   border-radius:999px; padding:1px 9px; cursor:pointer; }
 /* 场景设定输入框的可见小标签 */
 .scenlabel{ display:block; font-size:calc(11px * var(--fs)); color:var(--muted); padding:0 2px; }

@@ -358,7 +358,7 @@ const ph = CHAT.mode==="group" ? "在群里说点什么…"
 : CHAT.mode==="traverse" ? `以${esc(travPlayerName())}的身份行动…`
 : `和${esc(CHAT.name||"TA")}说点什么`;
 const spk = CHAT.mode==="group"
-? `<label class="cb-tool"><span class="cb-ico">🗣️</span><select id="spksel" onchange="setAsSpeaker(this.value)" title="发言身份"><option value="">我</option>`
+? `<label class="cb-tool"><span class="cb-ico">${icon("volume",15)}</span><select id="spksel" onchange="setAsSpeaker(this.value)" title="发言身份"><option value="">我</option>`
 + CHAT.members.map(n=>`<option value="${esc(n)}"${CHAT.asSpeaker===n?" selected":""}>${esc(n)}</option>`).join("") + `</select></label>` : "";
 /* Tier3-22: 群聊输入区点头像 @ 指定角色（@ 后本轮点名该角色先回） */
 const atb = CHAT.mode==="group"

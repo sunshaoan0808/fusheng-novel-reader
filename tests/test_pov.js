@@ -130,7 +130,7 @@ t("group chat default", E("CHAT.pov")==="player" && E("CHAT.person")==="second")
 E("setPov('char')");
 t("group key isolated", !!store["nd_pov_r1___group"] && JSON.parse(store["nd_pov_r1_林黛玉"]).pov==="char");
 const html2 = E("povChipsHTML()");
-t("chips reflect char active", html2.includes("🎭以角色为主") && /povchip on[^>]*>🎭/.test(html2));
+t("chips reflect char active", html2.includes("以角色为主") && !html2.includes("🎭") && /povchip on[^>]*><svg/.test(html2)); /* 2026-12-04: 🎭 emoji 换 masks 线图标，断言随新契约 */
 }
 
 // ---- sendChatText sendOpts 含 pov/person/onUserMsg; chat.js 调用 onUserMsg ----
