@@ -64,6 +64,33 @@ window.openReader = (bookId, back)=>{
   });
 };
 
+/* 章内落点：单个 rAF 时字体/布局还没定型，scrollHeight 偏小，落点偏浅。
+ * 改为等字体就绪（document.fonts.ready，500ms 兜底防干等）+ 双 rAF 后再落点；
+ * 落点后 350ms 若用户没自己滚过、且布局定型后高度又变了，再校正一次。
+ * __rdLandSeq 防迟到的定时器在切章后把新章滚动拽走。 */
+let __rdLandSeq = 0;
+function rdLand(ratio){
+  const seq = ++__rdLandSeq;
+  const targetY = ()=> Math.max(1, document.documentElement.scrollHeight - innerHeight) * ratio;
+  const apply = ()=>{
+    if(seq !== __rdLandSeq) return;
+    scrollTo(0, targetY());
+    const landedY = scrollY;
+    setTimeout(()=>{
+      if(seq !== __rdLandSeq || scrollY !== landedY) return; /* 切章了或用户已自己滚过，不抢 */
+      const y = targetY();
+      if(Math.abs(y - scrollY) > 2) scrollTo(0, y);
+    }, 350);
+  };
+  const start = ()=>{ requestAnimationFrame(()=>requestAnimationFrame(apply)); };
+  if(document.fonts && document.fonts.ready){
+    let fired = false;
+    const go = ()=>{ if(!fired){ fired = true; start(); } };
+    document.fonts.ready.then(go);
+    setTimeout(go, 500);
+  }else start();
+}
+
 function rdRenderChapter(ratio){
   const data = RD.data, ch = data.chapters[RD.ch];
   if(!ch) return;
@@ -98,8 +125,8 @@ function rdRenderChapter(ratio){
       t = setTimeout(()=>{ if(__rdActive && document.getElementById("rd_body")) rdSaveProg(); }, 400);
     }, {passive: true});
   }
-  if(ratio){ requestAnimationFrame(()=>{ const max = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrollTo(0, max * ratio); }); }
-  else window.scrollTo(0, 0);
+  if(ratio) rdLand(ratio);
+  else { __rdLandSeq++; window.scrollTo(0, 0); }
 }
 window.rdGo = (i)=>{
   if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;

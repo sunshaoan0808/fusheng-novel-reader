@@ -13,7 +13,8 @@ var S = {
   running: false,   // 镜像: 是否有任一 run 在跑 (syncRunning 维护)
   viewPkgId: null,  // 进度详情页正在看哪个包的 run
   pkgSelMode: false,
-  pkgSel: {}
+  pkgSel: {},
+  restoredPrep: false   // 本次 render 是否要出「已恢复上次未完成的准备」提示
 };
 
 /* 多剧本并行蒸馏 (2026-11-28 用户拍板): 运行状态按剧本包拆成独立 run 上下文。
@@ -170,6 +171,7 @@ function show(){
    * 且切页回来进度展示像暂停了。跑批一直在后台跑, prog 双写两处元素(paintProg),
    * 人在哪一页进度都实时刷。向导中途(steps 1-3)与完成页(5)保持原样不打扰。 */
   if(S.running || S.step === 4) S.step = 0;
+  maybeRestorePrep();   /* 书已在手且有落盘的未完成准备 → 先恢复再渲染 */
   render();
   /* 书架「蒸馏它」带来的待处理文本（2026-12-03）：等同于用户刚选了这个文件 */
   try{
@@ -186,6 +188,7 @@ function show(){
       var dzm = document.getElementById("d_dzmain"); if(dzm) dzm.textContent = pu.title;
       var dzs = document.getElementById("d_dzsub"); if(dzs) dzs.textContent = "来自书架 · 点这里换一个文件";
       if(typeof paintResumeBanner === "function") paintResumeBanner();
+      if(maybeRestorePrep()) render();
     }
   }catch(e){}
 }
@@ -256,6 +259,10 @@ function render(){
     }
   }catch(e){}
   var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner;
+  if(S.restoredPrep && (S.step === 2 || S.step === 3)){
+    html += `<div class="card" style="border-color:var(--gold);margin-bottom:8px"><div style="font-size:calc(13px * var(--fs))">↩️ 已恢复上次未完成的准备：《${esc(S.fileName)}》的发现结果、勾选和计划都在，不用重新发现。</div></div>`;
+    S.restoredPrep = false;   /* 只提示一次 */
+  }
   if(S.step === 0) html += renderUpload();
   else if(S.step === 1) html += renderConfig();
   else if(S.step === 2) html += renderDiscover();
@@ -380,6 +387,65 @@ function rememberPick(){
     if(n > 0) localStorage.setItem(PICK_N_KEY, String(n));
     localStorage.setItem(pickKeyFor(S.fileName), JSON.stringify(S.selected));
   }catch(e){}
+  savePrep();
+}
+
+/* 向导中间状态落盘 (2026-12-03): 发现结果/勾选/计划书此前纯内存, 在第 2/3 步
+ * 杀 App 或 WebView 重载就全丢, 只能重跑发现 (真金白银的 LLM 费用)。
+ * 按书指纹存 localStorage —— 指纹复用 pickKeyFor 的书名哈希, 与「这本书上次
+ * 选了谁」同一口径, 不另造。开跑后由会话+断点体系接管, 开跑即清, 两套不打架。 */
+function prepKeyFor(fileName){
+  return pickKeyFor(fileName).replace("nd_distill_pick_", "nd_distill_prep_");
+}
+function savePrep(){
+  try{
+    if(!S.fileName || !S.discovered || !S.discovered.length) return;
+    localStorage.setItem(prepKeyFor(S.fileName), JSON.stringify({
+      fileName: S.fileName,
+      textLen: S.text ? S.text.length : 0,
+      step: S.plan ? 3 : 2,
+      depth: S.depth || "full",
+      discovered: S.discovered,
+      selected: S.selected || {},
+      plan: S.plan || null,
+      pkgId: S.pkg ? S.pkg.id : null,
+      ts: Date.now()
+    }));
+  }catch(e){}
+}
+function readPrep(fileName){
+  try{
+    var p = JSON.parse(localStorage.getItem(prepKeyFor(fileName)) || "null");
+    if(!p || p.fileName !== fileName || !p.discovered || !p.discovered.length) return null;
+    return p;
+  }catch(e){ return null; }
+}
+function clearPrep(fileName){
+  try{ localStorage.removeItem(prepKeyFor(fileName || S.fileName)); }catch(e){}
+}
+/* 恢复落盘的准备状态: 仅当书已重新载入 (S.text 在手且长度对得上) 且向导
+ * 本会话还没发现结果时才接管, 免得盖掉刚跑出来的新发现。返回 true = 已恢复。 */
+function maybeRestorePrep(){
+  if(!S.text || !S.fileName) return false;
+  if(S.discovered && S.discovered.length) return false;
+  var p = readPrep(S.fileName);
+  if(!p) return false;
+  if(p.textLen && p.textLen !== S.text.length) return false;   // 同名不同书, 不恢复
+  if(p.pkgId && RUNS[p.pkgId]) return false;                    // 正在跑: run 体系接管
+  S.discovered = p.discovered;
+  S.selected = p.selected || {};
+  S.plan = p.plan || null;
+  S.depth = p.depth || S.depth || "full";
+  var pkg = p.pkgId ? DISTILL_PACKAGE.getPackage(p.pkgId) : null;
+  if(!pkg){
+    pkg = DISTILL_PACKAGE.createPackage(S.fileName);
+    pkg.characters = S.discovered;
+    DISTILL_PACKAGE.updatePackage(pkg);
+  }
+  S.pkg = pkg;
+  S.step = S.plan ? 3 : 2;
+  S.restoredPrep = true;
+  return true;
 }
 
 /* 把 S.selected 同步到勾选框与"已选 N"计数，不重渲染（保留滚动位置和筛选词） */
@@ -631,6 +697,7 @@ async function onGenPlan(){
       "embedding 伏笔配对不做 (用关键词版)"
     ]
   };
+  savePrep();
   render();
 }
 
@@ -872,6 +939,9 @@ function onFile(e){
     var dzs = document.getElementById("d_dzsub");
     if(dzs) dzs.textContent = "点这里换一个文件";
     paintResumeBanner();
+    /* 这本书若有上次没走完的准备 (发现/勾选/计划), 直接恢复到那一步,
+     * 不用再花一次发现的钱。恢复成功会重渲染到对应步。 */
+    if(maybeRestorePrep()) render();
   };
   rd.readAsArrayBuffer(file);
 }
@@ -897,6 +967,7 @@ async function runDiscover(){
     S.pkg.characters = S.discovered;
     DISTILL_PACKAGE.updatePackage(S.pkg);
     render();
+    savePrep();
   }catch(e){
     var me = msgEl(); if(me) me.textContent = "发现失败: " + e.message;
   }
@@ -988,6 +1059,7 @@ async function onStartDistill(){
     });
   }
   writeSession();
+  clearPrep(run.fileName);   /* 开跑即脱钩: 准备状态由会话+断点接管, 中间状态落盘清除, 两套不打架 */
   /* checkpoint 每完成一块就全量重写一次 → 写入量随进度平方增长，真机上表现为进度条周期性卡顿。
    * 改为「每 5 条或每 5 秒」两者取先，阶段边界/暂停/中止时强制落盘。 */
   var _ckptSavedAt = 0, _ckptDirty = 0;
@@ -1171,6 +1243,12 @@ async function onStartDistill(){
       msg = "已中止。已完成的块已保存，下次同样的书+角色+深度会从断点继续。";
     }else{
       msg = "出错: " + ((e && e.message) || e);
+      /* 失败提示 (2026-12-03): 原先只有正看这个 run 的详情页或停在主页才
+       * render 得出来, 人在聊天页/别的页时失败完全静默。现在无论在哪都先
+       * 全局弹一声; 断点与会话都保留着, 回蒸馏页走续蒸横幅即可。 */
+      var failMsg = "《" + (run.fileName || run.novel || "") + "》蒸馏失败，可回蒸馏页续蒸";
+      if(typeof rpToastOnce === "function") rpToastOnce(failMsg);
+      else if(typeof rpToast === "function") rpToast(failMsg);
     }
     run.lastProg = {text: msg, pct: 0};
     if(S.viewPkgId === run.pkgId && S.step === 4){
