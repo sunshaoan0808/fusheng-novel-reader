@@ -1666,8 +1666,26 @@ async function execPending(cfg, callChat, ctx, hooks){
   if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
   turnRes = [];
   pushResult(p.name, out);
+  var execFailed = /执行失败/.test(String(out));
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
-  var nx = await runLoop(cfg, callChat, ctx || {}, hooks);
+  /* 两段错误必须分开（2026-12-03 审计）：执行段在上面已经落盘，汇报轮
+   * (runLoop) 再抛错若冒泡到宿主的 catch，会被笼统显示成「执行出错了」，
+   * 用户以为没执行、重复操作。这里捕获汇报错误：如实告知改动已执行、
+   * 附执行结果原文与撤销入口，绝不让它伪装成执行失败。 */
+  var nx;
+  try{
+    nx = await runLoop(cfg, callChat, ctx || {}, hooks);
+  }catch(e){
+    saveConvo();
+    if(hooks && hooks.shouldStop && hooks.shouldStop())
+      return {text: String(out), undoLabel: undoLabel, stopped: 1};
+    if(execFailed)
+      return {text: "执行没成功：" + String(out) +
+        "\n（另外，汇报生成也失败了：" + (e && e.message || e) + "）", reportFailed: 1};
+    return {text: "改动已执行（" + p.summary + "），但汇报生成失败了：" + (e && e.message || e) +
+      "\n执行结果：" + String(out) + "\n不用重复操作；如需反悔，下面可以撤销这次改动。",
+      undoLabel: undoLabel, reportFailed: 1};
+  }
   saveConvo();
   if(undoLabel && !nx.undoLabel) nx.undoLabel = undoLabel;
   return nx;

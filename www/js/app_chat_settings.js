@@ -19,6 +19,8 @@ window.openAssistant = ()=>{
   w.innerHTML = `<div class="asst_head"><span>浮生小助手</span>
     <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
       aria-label="查看助手上下文">👁 上下文</button>
+    <button class="btn ghost" style="padding:4px 10px" onclick="asstClearHistory()"
+      aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
@@ -351,6 +353,18 @@ window.asstToggleCtx = ()=>{
     p.textContent = "上下文读取失败。";
   }
   p.style.display = "block";
+};
+/* 清空助手对话（2026-12-03 审计补入口）：引擎 clearHistory 早就有，UI 一直没接。
+ * 语义保持引擎原样：convo 清空、落盘记录删除、readDone 归零；已执行改动的
+ * 撤销记录是另一个键，不受影响。清完面板消息区一并清空并给 toast 确认。 */
+window.asstClearHistory = ()=>{
+  if(!confirm("清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）")) return;
+  try{ ASSISTANT.clearHistory(); }catch(e){}
+  var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
+  var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
+  var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
+  if(typeof rpToast === "function") rpToast("已清空助手对话");
+  asstSay("对话已清空，咱们重新开始。想问什么直接说。", false);
 };
 /* 小助手模型主备（2026-12-03 第一档③）：设置页可给助手单独配主模型（asstModel，
  * 空=跟随聊天模型）与备用模型（asstBackup）。每轮先走主模型；主模型报错或返回

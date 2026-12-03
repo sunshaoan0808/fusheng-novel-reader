@@ -75,12 +75,21 @@ function regAdd(entry){
 var dbP = null;
 function db(){
   if(dbP) return dbP;
-  dbP = new Promise(function(res, rej){
-    var rq = indexedDB.open("fusheng_originals", 1);
+  var p = new Promise(function(res, rej){
+    var rq;
+    try{ rq = indexedDB.open("fusheng_originals", 1); }
+    catch(e){ rej(e); return; }
     rq.onupgradeneeded = function(){ rq.result.createObjectStore("books", {keyPath: "id"}); };
     rq.onsuccess = function(){ res(rq.result); };
     rq.onerror = function(){ rej(rq.error); };
+    /* 被其它标签页/窗口阻塞时不能静默挂死：给出可重试的失败（dbP 会随
+     * reject 一起清掉，关掉阻塞方后下一次调用能重新打开）。 */
+    rq.onblocked = function(){ rej(new Error("本地书库被其它页面阻塞，请关闭其它打开的浮生页面后重试")); };
   });
+  dbP = p;
+  /* 首次失败不得永久缓存（2026-12-03 审计）：reject 后清掉 dbP，
+   * 本会话后续调用重新尝试打开，而不是全军覆没到重开 App 为止。 */
+  p.then(null, function(){ if(dbP === p) dbP = null; });
   return dbP;
 }
 function idbPut(id, data){
