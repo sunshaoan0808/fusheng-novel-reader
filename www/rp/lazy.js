@@ -1,6 +1,6 @@
 /* 按需加载 (2026-10-18)
  * 两类按需：
- * 1) 模块组 GROUPS：蒸馏的 23 个文件只在点"蒸馏"或用蒸馏包聊天时才需要，
+ * 1) 模块组 GROUPS：蒸馏的 25 个文件只在点"蒸馏"或用蒸馏包聊天时才需要，
  *    首屏不该下载/解析它们。顺序必须与原先 index.html 里一致：distill_quality
  *    在模块初始化时就读 DISTILL_CORE.PROFILE_FIELDS，所以只能串行加载、不能并行。
  * 2) run 数据 data/run_<id>.js：data.js 拆包后只留 index，run 级
@@ -14,6 +14,7 @@ var GROUPS = {
     "rp/distill_llm.js",
     "rp/distill_chunk.js",
     "rp/distill_prompt_full.js",
+    "rp/distill_crossname.js",
     "rp/distill_core.js",
     "rp/distill_alias.js",
     "rp/distill_relations.js",

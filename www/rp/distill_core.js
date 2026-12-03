@@ -588,6 +588,24 @@ async function distillNovelFull(chunks, characters, opts){
   /* 【埋点】本轮选段分类计数挂返回值: 不可枚举, 不污染按角色名遍历与序列化,
    * 质量报告/UI 经 final.parseStats 读本轮差值。 */
   try{ Object.defineProperty(final, "parseStats", {value: diffParseStats(parseStats0), enumerable: false}); }catch(e){}
+  /* 串名防线第二步 (distill_crossname.js 在场时): 高危字段主语分诊 -> 裁判
+   * 复核 -> 判 cross 的字段清空。就地改 final 各条目 fields; 处置记录同
+   * parseStats 口径不可枚举挂返回值 (crossnameStripped / crossnameUnverified)。
+   * 中止态不复核 (不再追加调用); 复核整体失败不阻塞主流程, 字段原样保留。 */
+  var crossnameStripped = [], crossnameUnverified = [];
+  if(!aborted && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
+    try{
+      var cnRes = await DISTILL_CROSSNAME.reviewProfiles(final, {
+        characters: characters, rosterNames: rosterNames, aliasIndex: aliasIndex,
+        signal: opts.abortSignal,
+        onProgress: function(d, t, msg){ onProgress(done, total, msg); }
+      });
+      crossnameStripped = cnRes.stripped || [];
+      crossnameUnverified = cnRes.unverified || [];
+    }catch(e){ /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+  }
+  try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){}
   return final;
 }
 
