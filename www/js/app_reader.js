@@ -114,17 +114,24 @@ window.openReader = (bookId, back)=>{
  * 落点后 350ms 若用户没自己滚过、且布局定型后高度又变了，再校正一次。
  * __rdLandSeq 防迟到的定时器在切章后把新章滚动拽走。 */
 let __rdLandSeq = 0;
+/* 程序化落点滚动的时间戳：chrome 显隐的方向判定必须忽略它，否则落点的大幅
+ * 下滚会被当成用户下滚，刚进场亮起的工具条立刻被藏掉（闪现即隐）。 */
+let __rdProgScrollAt = 0;
 function rdLand(ratio){
   const seq = ++__rdLandSeq;
   const targetY = ()=> Math.max(1, document.documentElement.scrollHeight - innerHeight) * ratio;
   const apply = ()=>{
     if(seq !== __rdLandSeq) return;
+    __rdProgScrollAt = Date.now();
     scrollTo(0, targetY());
     const landedY = scrollY;
     setTimeout(()=>{
       if(seq !== __rdLandSeq || scrollY !== landedY) return; /* 切章了或用户已自己滚过，不抢 */
       const y = targetY();
-      if(Math.abs(y - scrollY) > 2) scrollTo(0, y);
+      if(Math.abs(y - scrollY) > 2){ __rdProgScrollAt = Date.now(); scrollTo(0, y); }
+      /* 落点完成才开始算进场展示时长：工具条完整亮满 2.6 秒再淡出，不闪现。
+       * 用户在落点期间已手动藏掉（rd-chrome-off 在）则不强行唤回。 */
+      if(__rdActive && !document.body.classList.contains("rd-chrome-off")) rdChromeShow();
     }, 350);
   };
   const start = ()=>{ requestAnimationFrame(()=>requestAnimationFrame(apply)); };
@@ -183,7 +190,8 @@ function rdRenderChapter(ratio){
       if(!__rdActive || !document.getElementById("rd_body")) return;
       const y = scrollY, dy = y - lastY;
       lastY = y;
-      if(dy !== 0){
+      /* 程序化落点滚动（600ms 窗口内）不参与方向判定，也不累计 */
+      if(dy !== 0 && Date.now() - __rdProgScrollAt > 600){
         if((dy > 0) !== (accum > 0)) accum = 0;
         accum += dy;
         if(accum > 48){ accum = 0; rdChromeHide(); }
