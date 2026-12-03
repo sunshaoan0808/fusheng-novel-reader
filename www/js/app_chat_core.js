@@ -641,8 +641,24 @@ function applySoulWarm(){
     }
   }catch(e){}
 }
+/* 消息操作提示（一次性）：元素挂在聊天页 .chatwrap 内、场景条上方，
+ * 不用挂 body 的通用 toast——那个 fixed 定位会压住输入栏，且切页后还残留 2.6 秒。
+ * 挂在 view 内则随任何切页（view 重建）自然消失，只活在聊天页。 */
+function showMsgToolsTip(){
+if(NAV!=="chat" || !document.getElementById("chatlog")) return false;
+if(document.getElementById("msgtip")) return true;
+const bar = document.getElementById("scenbar");
+if(!bar || !bar.parentNode) return false;
+const el = document.createElement("div");
+el.id = "msgtip"; el.className = "msgtip";
+el.textContent = "点一下消息，可以编辑 / 复制 / 重生 / 朗读";
+bar.parentNode.insertBefore(el, bar);
+setTimeout(()=>{ try{ el.remove(); }catch(e){} }, 2400);
+return true;
+}
 async function showChat(){
 if(window.__scrollKeepReset) window.__scrollKeepReset();
+tabs.classList.add("hidden"); /* 页签收口：从书籍页开聊直达时 #tabs 只被 chatmode CSS 压住、类没藏，退出聊天/进世界模拟编辑器会漏出来 */
 /* run 数据按需加载：setNav("chat") 直达 / 会话恢复时 CHAT.runId 的数据可能还没拉 */
 if(isRealRun(CHAT.runId) && !runReady(CHAT.runId) && typeof RP_LAZY !== "undefined"){
   try{ await RP_LAZY.ensureRun(CHAT.runId); }
@@ -665,13 +681,14 @@ try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){} /* 世界卡预热：
 let memN = 0;
 try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){}
 await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免先闪默认图/连环 pop-in */
-/* 消息操作发现性：首次进聊天提示一次"点一下消息有更多操作" */
+/* 消息操作发现性：首次进聊天提示一次"点一下消息有更多操作"（只弹一次口径不变；
+ * 载体换成 showMsgToolsTip 的页内元素，不再用会跨页残留的通用 toast） */
 try{
   if(!localStorage.getItem("nd_msgtools_tip")){
     localStorage.setItem("nd_msgtools_tip", "1");
     /* v41: 走提示队列，排在沉浸引导之后，不再靠固定 5.6s 错开 */
-    setTimeout(()=>{ const _tip = ()=>{ if(NAV!=="chat") return false; rpToast("点一下消息，可以编辑 / 复制 / 重生 / 朗读"); };
-      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2600) : _tip(); }catch(e){} }, 1500);
+    setTimeout(()=>{ const _tip = ()=> showMsgToolsTip();
+      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2400) : _tip(); }catch(e){} }, 1500);
   }
 }catch(e){}
 view.innerHTML = `

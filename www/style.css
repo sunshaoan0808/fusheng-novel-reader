@@ -243,6 +243,9 @@ body{
   white-space:nowrap;
 }
 .btn:active{transform:scale(.96);}
+/* 禁用态必须看得出来: 金色按钮 disabled 也曾全色显示, 被当成可点 (蒸馏「下一步」实报) */
+.btn:disabled{opacity:.45; filter:grayscale(.55); cursor:not-allowed; box-shadow:none;}
+.btn:disabled:active{transform:none;}
 .btn.ghost{background:transparent; color:var(--ink-dim); border:1px solid var(--line); box-shadow:none; font-weight:400;}
 .btn.danger{background:transparent; color:var(--red); border:1px solid #5a2f28; box-shadow:none;}
 .btnrow{display:flex; gap:10px; margin:14px 0; flex-wrap:wrap;}
@@ -294,6 +297,8 @@ body{
 .soulctl{min-height:44px;}
 .hint{font-size:calc(12.5px * var(--fs)); color:var(--ink-faint); background:rgba(212,162,78,.06);
   border:1px dashed var(--line); border-radius:var(--r-s); padding:10px 12px; margin:10px 0; line-height:1.7;}
+/* 写卡页生成状态区: 没内容时不占位, 免得留一条无意义的空黑条; 有状态文字才出现 */
+#vibe_status:empty, #qg_status:empty, #vibe_preview:empty{display:none;}
 .sec{font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--gold-soft); letter-spacing:.1em;
   margin:22px 0 4px; padding-bottom:8px; border-bottom:1px solid var(--line-soft);}
 .conn-ok{color:var(--green);} .conn-bad{color:var(--red);}
@@ -2207,3 +2212,49 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
 .upbar{display:flex;gap:10px;align-items:center;margin:4px 0 12px;flex-wrap:wrap}
 .uphint{color:var(--muted);font-size:calc(12px * var(--fs))}
 .upcard .upops{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+
+/* ============ 选幕卡折叠梗概（pls- 前缀，2026-12-03） ============
+ * 梗概默认两行截断防文字墙+防剧透，「详情」展开本卡全文（.pls-open）。 */
+.pls-syn{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:calc(12.5px * var(--fs));color:var(--ink-dim);margin-top:6px;line-height:1.7}
+.pls-syn.pls-open{display:block;-webkit-line-clamp:none;overflow:visible}
+.pls-more{margin-top:6px;padding:2px 12px;font-family:inherit;font-size:calc(12px * var(--fs));
+  color:var(--gold);background:none;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+/* 穿越模式卡已去掉单字印章：收回 .tm-body 为印章预留的右侧 32px */
+.travmodes-noseal .tm-body{padding-right:0}
+
+/* UI 直观批（2026-12-03）：开场卡片化 + 取消降级 + 书架空态瘦身。
+   全部新规则带 .msgsheet / .shelf-empty 前缀，不改既有规则。 */
+/* 开场卡片：标题一行 + 预览两行截断，整卡可点（.opitem 点击契约不变） */
+.msgsheet .opcard{ flex-direction:column; align-items:stretch; gap:4px;
+  border:1px solid var(--line); background:var(--card); border-radius:12px;
+  padding:12px 14px; margin:0 6px 8px; width:calc(100% - 12px); }
+.msgsheet .opcard .opn{ font-size:calc(13px * var(--fs)); font-weight:600; }
+.msgsheet .opcard .opp{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  overflow:hidden; line-height:1.55; color:var(--ink-dim); }
+.msgsheet .opcard:active{ background:rgba(212,162,78,.10); }
+/* 取消降级：底部居中 ghost 小按钮，不抢开场卡片的戏 */
+.msgsheet .mscancel.mscancel-lite{ width:auto; margin:2px auto 0; padding:8px 22px;
+  justify-content:center; font-size:calc(13px * var(--fs)); font-weight:400;
+  color:var(--ink-faint); border-bottom:0; border-radius:999px; }
+/* 书架空态瘦身：无聊过记录时只一行小字，不占首屏 */
+.shelf-empty.shelf-empty-slim{ padding:2px 18px 0; }
+.shelf-empty.shelf-empty-slim .shelf-empty-s{ margin-top:0; max-width:none; }
+
+/* ===== UI 直观性三修（2026-12-03）：消息提示页内化 / simbar 分层 / 场景标签 =====
+ * 全部为新增规则，不改既有规则。 */
+/* 消息操作提示：挂在 .chatwrap 内（场景条上方），居中一行，不遮挡输入栏 */
+.msgtip{ align-self:center; max-width:82vw; margin:6px auto 2px; padding:6px 14px;
+  background:var(--bg2); border:1px solid var(--gold); border-radius:999px;
+  color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center; }
+/* simbar 纯信息项（时间/天气/在场）：弱化为小字纯文本，不做药丸 */
+.simbar .siminfo{ flex:none; display:inline-flex; align-items:center; gap:4px;
+  white-space:nowrap; color:var(--muted); font-size:calc(11px * var(--fs)); }
+.simbar .siminfo .ic{ color:var(--muted); vertical-align:-2px; }
+body.chatmode.bars-light .simbar .siminfo{ color:#5c4f38; }
+body.chatmode.bars-light .simbar .siminfo .ic{ color:#8a7a5c; }
+/* simbar 可点项（地点/导演/画像）：明确药丸底 + 可点光标 */
+.simbar .simchip.simact{ background:rgba(212,162,78,.12); border:1px solid var(--line);
+  border-radius:999px; padding:1px 9px; cursor:pointer; }
+/* 场景设定输入框的可见小标签 */
+.scenlabel{ display:block; font-size:calc(11px * var(--fs)); color:var(--muted); padding:0 2px; }

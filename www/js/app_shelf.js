@@ -4,6 +4,7 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ================= 产物浏览 (原有) ================= */
 function showRuns(){
+tabs.classList.add("hidden"); /* 页签收口：书架不是书籍页，从阅读器/置顶等路径直达也要藏 */
 __backAction = null;
 titleEl.textContent = "浮生";
 subEl.textContent = `${INDEX.length} 个蒸馏任务 · 离线浏览`;
@@ -42,13 +43,30 @@ tabs.classList.remove("hidden");
 setTab("chars");
 }
 
+/* 书页副标题：人话元信息（角色数 / 有原著可读 / 剧情线 / 世界卡），
+   不露内部 run_id 与分块数（那是管线黑话，用户看不懂）。 */
+function runSubText(){
+const parts = [];
+try{
+const idx = (typeof INDEX !== "undefined" ? INDEX : []).find(r=>r && r.run_id===RUN.run_id);
+const n = (idx && idx.characters && idx.characters.length) || (RUN.profiles||[]).length;
+if(n) parts.push(n + " 位角色");
+let av = null;
+try{ av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(RUN.run_id, RUN.novel) : null; }catch(e){}
+if(av) parts.push("有原著可读");
+if(idx && idx.has_plot) parts.push("有剧情线");
+if(idx && idx.has_worldcard) parts.push("有世界卡");
+}catch(e){}
+return parts.join(" · ");
+}
+
 function setTab(t, keep){
 __backAction = null;
 TAB = t;
 tabs.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.tab===t));
 titleEl.textContent = RUN.novel;
-subEl.textContent = `${RUN.run_id} · ${RUN.n_chunks} 块`;
+subEl.textContent = runSubText();
 if(t==="chars") showChars();
 else if(t==="outline") showOutline();
 else if(t==="relations") showRelations();
@@ -297,15 +315,26 @@ ${RUN.outline_md?`<div class="card md">${md(RUN.outline_md)}</div>`:""}
 ${secs || `<div class="empty">暂无分段大纲</div>`}`;
 }
 
+/* 关系卡章节范围：数据里是 ch001 / ch133-1 这类内部编号，
+   展示成人话「跨第 1–133 回」/「第 5 回」；解析不出数字就返回空串（不显示）。 */
+function relChapterText(vc){
+const num = (s)=>{ const m = String(s==null?"":s).match(/\d+/); return m ? parseInt(m[0], 10) : null; };
+const a = num(vc[0]), b = num(vc[vc.length-1]);
+if(a == null) return "";
+if(b == null || b === a) return "第 " + a + " 回";
+return "跨第 " + a + "–" + b + " 回";
+}
+
 function showRelations(){
 view.innerHTML = RUN.relations.map(r=>{
 const m = r.metrics||{};
 const bar = (label,v)=> v==null?"":`
 <div class="kv"><span>${label}</span><span>${Math.round(v*100)}%</span></div>
 <div class="meter"><i style="width:${Math.round(v*100)}%"></i></div>`;
+const vcText = (r.valid_chapters&&r.valid_chapters.length) ? relChapterText(r.valid_chapters) : "";
 const badges = [
 r.co_occurrence_count?`<span class="badge">同现 ${r.co_occurrence_count} 次</span>`:"",
-(r.valid_chapters&&r.valid_chapters.length)?`<span class="badge">${esc(String(r.valid_chapters[0]))}–${esc(String(r.valid_chapters[r.valid_chapters.length-1]))} 回</span>`:""
+vcText?`<span class="badge">${esc(vcText)}</span>`:""
 ].join("");
 return `<div class="rel">
 <div class="rel-top">

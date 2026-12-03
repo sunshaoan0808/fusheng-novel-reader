@@ -101,7 +101,7 @@ function renderSimBar(){
   try{
     const _lp = window.__lastPortrait;
     if(_lp && _lp.hits && _lp.hits.length && typeof RP_PORTRAIT!=="undefined")
-      portChip = `<span class="simchip" onclick="event.stopPropagation();portraitDebug()" title="本轮画像动态检索命中字段">🎭 画像·${_lp.hits.length}</span>`;
+      portChip = `<span class="simchip simact" onclick="event.stopPropagation();portraitDebug()" title="本轮画像动态检索命中字段">🎭 画像·${_lp.hits.length}</span>`;
   }catch(e){}
   /* Tier1 接线：立绘舞台 chips（在场角色+当前表情，随世界模拟条一起沉浸显隐） */
   var stageChip = "";

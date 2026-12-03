@@ -156,6 +156,9 @@ RP_GROUP.delRel(CHAT.runId, gkey, i);
 renderGRelBox();
 };
 function showChatPicker(){
+/* 页签收口：选择页不是书籍页，无论从哪条路径直达（退出聊天/返回键/成就页返回），
+ * 书籍 #tabs 都不许残留——openRun 显示它时加的可见状态只能由书籍页自己管 */
+tabs.classList.add("hidden");
 /* allChars() 要全量 run 的角色列表：数据未齐先拉齐再渲染 */
 if(guardAllRuns(function(){ showChatPicker(); })) return;
 __backAction = null;

@@ -294,10 +294,11 @@ if(!enabled()) return "";
 var st = ensure(chatId, hint);
 var p = curPlace(st);
 var ic = (typeof icon!== "undefined")? icon: function(){ return "";};
-return '<span class="simchip">' + ic("clock",12) + " " + esc(fmtTime(st)) + "</span>" +
-'<span class="simchip">' + ic(weatherIcon(st.wx),12) + " " + esc(weatherName(st.wx)) + "</span>" +
-'<span class="simchip">' + ic("pin",12) + " " + esc(p.name) + "</span>" +
-((st.present && st.present.length) ? '<span class="simchip">' + ic("users",12) + " " + esc(st.present.join("、")) + "</span>" : "");
+/* 直观性分层：时间/天气/在场是纯信息 → .siminfo 弱化小字；地点可点（整条点开编辑器调地点）→ .simchip.simact 药丸 */
+return '<span class="siminfo">' + ic("clock",12) + " " + esc(fmtTime(st)) + "</span>" +
+'<span class="siminfo">' + ic(weatherIcon(st.wx),12) + " " + esc(weatherName(st.wx)) + "</span>" +
+'<span class="simchip simact" title="地点：点开可调整时间/天气/地点">' + ic("pin",12) + " " + esc(p.name) + "</span>" +
+((st.present && st.present.length) ? '<span class="siminfo">' + ic("users",12) + " " + esc(st.present.join("、")) + "</span>" : "");
 }
 
 /* 手动调整（设置页/编辑器调用） */

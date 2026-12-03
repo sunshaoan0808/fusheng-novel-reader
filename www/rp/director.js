@@ -263,7 +263,7 @@ if(!enabled()) return "";
 var c = gcfg();
 var st = STYLES[c.directorStyle] || STYLES.slowburn;
 var ic = (typeof icon!== "undefined")? icon: function(){ return "";};
-return '<span class="simchip dirchip" title="导演系统运行中（' + esc(st.name) +
+return '<span class="simchip dirchip simact" title="导演系统运行中（' + esc(st.name) +
 '风格）：只规划剧情节奏，不写正文、不替你做决定">' +
 ic("clapperboard", 12) + " 导演·" + esc(st.name) + "</span>";
 }

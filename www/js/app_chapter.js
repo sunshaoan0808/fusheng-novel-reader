@@ -160,7 +160,8 @@ el.innerHTML = `<div class="scenrow" data-xfade>` + SCENARIOS.map(s=>
 `<button class="scenchip ${CHAT.scenario===s.id?"on":""}" onclick="toggleScenario('${jq(s.id)}')">${s.icon}${s.name}</button>`).join("")
 + (CHAT.scenario ? `<button class="scenchip off" onclick="toggleScenario('')">✕</button>` : "")
 + `</div>`
-+ `<input id="scenetext" class="scenetext" maxlength="160" placeholder="当前场景：地点/着装/活动（160字内）" value="${esc(getSceneText())}" oninput="setSceneText(this.value)" title="场景描述（160字内），注入权重最高">`;
++ `<label class="scenlabel" for="scenetext">场景设定（可选，帮 AI 对齐画面）</label>`
++ `<input id="scenetext" class="scenetext" maxlength="160" placeholder="比如：夜里的大观园，黛玉着月白衣裳，正和宝玉说话" value="${esc(getSceneText())}" oninput="setSceneText(this.value)" title="场景设定（可选，160 字内）：写清地点、着装、正在做的事，AI 会优先按这个画面来演">`;
 }
 /* S-7 高权重场景 (对标 Kindroid current_scene): 160 字符内, 按聊天存 */
 function sceneKey(){ try{ return "nd_scene_" + chatHistKey(); }catch(e){ return "nd_scene_misc"; } }
