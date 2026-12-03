@@ -9,6 +9,7 @@ var S = {
   text: null, fileName: null, chunks: [],
   discovered: [],   // 发现的角色
   selected: {},     // 选中的角色名
+  charModes: {},    // 分级蒸馏档位: {角色名: "full" 精蒸 | "batch" 粗蒸}，选角步逐人可改
   pkg: null,
   running: false,   // 镜像: 是否有任一 run 在跑 (syncRunning 维护)
   viewPkgId: null,  // 进度详情页正在看哪个包的 run
@@ -159,6 +160,8 @@ function resumeDistill(pkgId){
   }
   S.selected = {};
   (sess.chars || []).forEach(function(n){ S.selected[n] = true; });
+  /* 续蒸沿用上一轮的档位（会话里有就还原），免得粗蒸的人续蒸时被默默改成精蒸 */
+  S.charModes = (sess.charModes && typeof sess.charModes === "object") ? sess.charModes : {};
   S.plan = null;
   S.depth = sess.depth || "full";
   onStartDistill();
@@ -180,7 +183,7 @@ function show(){
       window.__PENDING_UPLOAD__ = null;
       S.text = pu.text; S.fileName = pu.title;
       S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
-      S.discovered = []; S.selected = {}; S.pkg = null;
+      S.discovered = []; S.selected = {}; S.charModes = {}; S.pkg = null;
       var fi = document.getElementById("d_fileinfo");
       if(fi) fi.textContent = pu.title + ".txt · " + S.text.length + " 字 · " + S.chunks.length + " 块（来自书架）";
       var nx = document.getElementById("d_next0"); if(nx) nx.disabled = false;
@@ -259,7 +262,7 @@ function stepDots(){
 var STEP_HINTS = [
   "选好小说文件（.txt）就可以开始。接下来：配好生成模型 → App 通读全文找出出场角色 → 你勾选要蒸的人 → 按计划逐个蒸馏 → 打包成能直接开聊的剧本包。",
   "把生成用的模型接口填好。后面发现角色、蒸馏都会调用它，没配好会在下一步直接报错。",
-  "App 正在通读全文、找出出场角色并按出场多少排好。你只需勾选想蒸的人，选得越准，后面越省时间。",
+  "App 正在通读全文、找出出场角色并按出场多少排好。你只需勾选想蒸的人，再逐人定档位：主要角色默认精蒸（全套细蒸），其余默认粗蒸（快速简蒸），粗蒸的人之后可以单独补精蒸。",
   "先看一遍要蒸谁、每人大约调用多少次，确认无误再开始。途中可以离开，进度会留着。",
   "正在逐个角色蒸馏，这一步最花时间。可以切去别的页面或锁屏，回来进度还在。",
   "蒸好的剧本包都在这里：点开就能看角色、直接开聊，也可以导出备份。"
@@ -345,6 +348,58 @@ function renderUpload(){
 
 function selCount(){
   return Object.keys(S.selected).filter(function(k){ return S.selected[k]; }).length;
+}
+
+/* ── 分级蒸馏档位（2026-12-03 用户拍板）────────────────────────
+ * 精蒸 full = 全套逐人链（95 字段）；粗蒸 batch = 批量（18 字段），
+ * 事后可单独精蒸补蒸升级。默认按戏份给：发现结果的 importance 是
+ * 1-10 戏份分（主角/关键推动者通常 8-10，重要配角 7），>=7 默认精蒸，
+ * 其余默认粗蒸；逐人可改，向导顶部有全精/全粗一键。 */
+var MODE_FULL_MIN_IMPORTANCE = 7;
+function defaultCharMode(c){
+  return (c && (c.importance || 0) >= MODE_FULL_MIN_IMPORTANCE) ? "full" : "batch";
+}
+/* 纯函数（同 selectionTop 口径，供 UI 与测试共用）：按默认口径生成全员档位表 */
+function defaultCharModes(discovered){
+  var out = {};
+  (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
+  return out;
+}
+/* 补齐 S.charModes：已有合法值保留，缺失/非法按默认口径填 */
+function ensureCharModes(){
+  (S.discovered || []).forEach(function(c){
+    if(S.charModes[c.name] !== "full" && S.charModes[c.name] !== "batch"){
+      S.charModes[c.name] = defaultCharMode(c);
+    }
+  });
+}
+/* 已蒸角色的实际档位：读包 meta 的 distillModes；老包无此字段/无此人
+ * 一律按 full（精蒸不标，老包打开零变化）。 */
+function getPkgCharMode(pkg, name){
+  return (pkg && pkg.distillModes && pkg.distillModes[name] === "batch") ? "batch" : "full";
+}
+/* 粗蒸小标（精蒸不标，不吵）；无卡的角色不标（还没蒸，标档位没意义） */
+function modeBadgeHtml(pkg, name, hasCard){
+  if(!hasCard || getPkgCharMode(pkg, name) !== "batch") return "";
+  return ` <span class="dm-badge">粗蒸</span>`;
+}
+/* 把一轮的模式标记合并写进包 meta（本轮覆盖、未跑的人保留旧标记） */
+function writeRunModes(pkgId, modes){
+  if(!pkgId || !modes) return;
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  var cur = pkg.distillModes || {};
+  var changed = false;
+  Object.keys(modes).forEach(function(n){
+    if(modes[n] === "full" || modes[n] === "batch"){
+      if(cur[n] !== modes[n]){ cur[n] = modes[n]; changed = true; }
+    }
+  });
+  if(changed){ pkg.distillModes = cur; DISTILL_PACKAGE.updatePackage(pkg); }
+}
+function setPkgCharMode(pkgId, name, mode){
+  var m = {}; m[name] = mode;
+  writeRunModes(pkgId, m);
 }
 
 /* 按戏份取前 n 个（S.discovered 已按 importance/count 排序）。
@@ -435,6 +490,7 @@ function savePrep(){
       depth: S.depth || "full",
       discovered: S.discovered,
       selected: S.selected || {},
+      charModes: S.charModes || {},
       plan: S.plan || null,
       pkgId: S.pkg ? S.pkg.id : null,
       ts: Date.now()
@@ -462,6 +518,8 @@ function maybeRestorePrep(){
   if(p.pkgId && RUNS[p.pkgId]) return false;                    // 正在跑: run 体系接管
   S.discovered = p.discovered;
   S.selected = p.selected || {};
+  S.charModes = (p.charModes && typeof p.charModes === "object") ? p.charModes : {};
+  ensureCharModes();   /* 老落盘无档位字段时按默认口径补齐，不丢已有选择 */
   S.plan = p.plan || null;
   S.depth = p.depth || S.depth || "full";
   var pkg = p.pkgId ? DISTILL_PACKAGE.getPackage(p.pkgId) : null;
@@ -501,7 +559,29 @@ function applyCharFilter(){
   });
 }
 
+/* 选角步每行的精/粗分段切换。放在 <label> 内，点击必须 preventDefault，
+ * 否则 label 的默认激活会连带翻转该行勾选框。 */
+function modeSegHtml(c){
+  var m = S.charModes[c.name] === "batch" ? "batch" : "full";
+  return `<div class="dm-seg" role="group" aria-label="蒸馏档位">
+    <span data-cmode="full" data-cname="${escA(c.name)}"${m === "full" ? ` class="on"` : ""}>精蒸</span><span data-cmode="batch" data-cname="${escA(c.name)}"${m === "batch" ? ` class="on"` : ""}>粗蒸</span>
+  </div>`;
+}
+/* 档位变更后只刷分段高亮不重渲染（保滚动位置，同 syncSelection 口径），并落盘 */
+function syncCharModes(){
+  document.querySelectorAll("[data-cmode]").forEach(function(el){
+    var on = S.charModes[el.getAttribute("data-cname")] === el.getAttribute("data-cmode");
+    el.classList.toggle("on", !!on);
+  });
+  savePrep();
+}
+function setAllCharModes(mode){
+  (S.discovered || []).forEach(function(c){ S.charModes[c.name] = mode; });
+  syncCharModes();
+}
+
 function renderDiscover(){
+  ensureCharModes();
   if(!S.discovered.length){
     return `<div class="card"><div id="d_disc_msg">正在发现角色...</div>
       <div id="d_disc_bar" style="height:8px;background:var(--line);border-radius:4px;margin-top:8px">
@@ -526,6 +606,12 @@ function renderDiscover(){
       <button class="btn" id="d_sel_all">全选</button>
       <button class="btn" id="d_sel_none">清空</button>
     </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <span style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">蒸馏档位</span>
+      <button class="btn" id="d_mode_full">全部精蒸</button>
+      <button class="btn" id="d_mode_batch">全部粗蒸</button>
+      <span style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">精蒸 = 全套细蒸，粗蒸 = 快速简蒸；粗蒸的人之后可以单独补精蒸</span>
+    </div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
       <input id="d_sel_filter" placeholder="指定角色：输入名字筛选，多个用逗号分隔（如 黛玉,宝玉）" style="flex:1;${inpStyle}">
       <button class="btn" id="d_sel_match">只选匹配</button>
@@ -542,6 +628,7 @@ function renderDiscover(){
           <div class="dchar-meta">
             出现 ${c.count} 次${c.aliases.length ? " · 别名: " + c.aliases.map(esc).join("、") : ""}</div>
           ${c.reason ? `<div class="dchar-reason">💡 ${esc(c.reason)}</div>` : ""}
+          ${modeSegHtml(c)}
         </div>
       </label>`;
     }).join("")}
@@ -630,8 +717,9 @@ function renderPlan(){
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">一、蒸馏角色 (${p.chars.length} 人)</div>
     ${p.chars.map(function(c){
+      var cm = (c.mode || S.charModes[c.name]) === "batch" ? "batch" : "full";
       return `<div style="font-size:calc(13px * var(--fs));padding:6px 0;border-bottom:1px solid var(--line)">
-        <b>${esc(c.name)}</b> <span style="font-size:calc(11px * var(--fs));color:var(--gold)">★${c.importance}</span>
+        <b>${esc(c.name)}</b> <span style="font-size:calc(11px * var(--fs));color:var(--gold)">★${c.importance}</span>${cm === "batch" ? ` <span class="dm-badge">粗蒸</span>` : ` <span style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">精蒸</span>`}
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:2px">推荐理由: ${esc(c.reason)}</div>
       </div>`;
     }).join("")}
@@ -678,7 +766,8 @@ async function onGenPlan(){
   // 生成推荐理由 (LLM)
   var charInfos = chars.map(function(n){
     var d = S.discovered.find(function(x){ return x.name === n; }) || {};
-    return {name: n, importance: d.importance || 5, count: d.count || 0, aliases: d.aliases || []};
+    return {name: n, importance: d.importance || 5, count: d.count || 0, aliases: d.aliases || [],
+      mode: S.charModes[n] === "batch" ? "batch" : "full"};
   });
 
   try{
@@ -917,6 +1006,20 @@ function wire(){
   var sf = document.getElementById("d_sel_filter");
   if(sf) sf.addEventListener("input", applyCharFilter);
 
+  /* 分级蒸馏档位：逐人分段切换 + 顶部全精/全粗。分段在 <label> 内，
+   * click 里 preventDefault 拦下 label 对勾选框的默认激活，只改档位不改勾选。 */
+  document.querySelectorAll("[data-cmode]").forEach(function(el){
+    el.addEventListener("click", function(e){
+      e.preventDefault(); e.stopPropagation();
+      S.charModes[el.getAttribute("data-cname")] = el.getAttribute("data-cmode");
+      syncCharModes();
+    });
+  });
+  var mf = document.getElementById("d_mode_full");
+  if(mf) mf.addEventListener("click", function(){ setAllCharModes("full"); });
+  var mb = document.getElementById("d_mode_batch");
+  if(mb) mb.addEventListener("click", function(){ setAllCharModes("batch"); });
+
   var pl = document.getElementById("d_plan");
   if(pl) pl.addEventListener("click", function(){
     // 收集选中
@@ -952,6 +1055,7 @@ function onFile(e){
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
     S.discovered = [];
     S.selected = {};
+    S.charModes = {};
     S.pkg = null;
     document.getElementById("d_fileinfo").textContent =
       file.name + " · " + S.text.length + " 字 · " + S.chunks.length + " 块";
@@ -990,6 +1094,8 @@ async function runDiscover(){
     try{ savedSel = JSON.parse(localStorage.getItem(pickKeyFor(S.fileName)) || "null"); }catch(e){}
     S.selected = selectionRestore(S.discovered,
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
+    S.charModes = {};
+    ensureCharModes();   /* 档位默认按戏份分级，逐人可在选角步改 */
     // 创建剧本包
     S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
     S.pkg.characters = S.discovered;
@@ -1004,6 +1110,10 @@ async function runDiscover(){
 async function onStartDistill(){
   var chars = S.plan ? S.plan.chars.map(function(c){ return c.name; }) :
     Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
+  /* 分级蒸馏：按选角步的逐人档位组装 charModes（没记录的一律 full，
+   * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
+  var charModes = {};
+  chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
   if(!chars.length){ alert("请至少选一个角色"); return; }
   if(!S.pkg){ alert("剧本包不存在，请重新走一遍发现流程"); return; }
@@ -1083,7 +1193,7 @@ async function onStartDistill(){
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
-      ckptKey: ckptKey, done: run.doneChars.slice(), ts: Date.now()
+      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now()
     });
   }
   writeSession();
@@ -1129,6 +1239,7 @@ async function onStartDistill(){
     setStage("profile", "run");
     var profiles = await DISTILL_CORE.distillNovel(run.chunks, chars, {
       checkpoint: checkpoint,
+      charModes: charModes,
       aliasMap: aliasMap,   // 上一段算出的 {别名: 正名}，缺了它正文用简称的章节会被整章跳过
       // 完整模式下顺带把每块梗概一起产出，剧情阶段的 summarizeChunks 直接复用这块缓存
       withPlotSummary: depth === "full",
@@ -1153,6 +1264,10 @@ async function onStartDistill(){
     // 存角色卡进剧本包: 全套模式已在每个角色完成时分阶段落卡, 这里全量再补一遍兜底
     // (旧批量模式没有分人回调; 全空条目 = 被门禁全拦, 不建空卡, 只留仲裁报告)
     chars.forEach(function(ch){ saveCardFor(run.pkgId, ch, profiles[ch]); });
+    /* 分级标记落盘：引擎回的 distillModes（只含已有成品的角色）写进包 meta，
+     * 包详情/角色页据此给粗蒸角色挂标与补蒸入口。中止时 profiles 也带已完成
+     * 组的标记，写在这里 abortGuard 之前，中止轮次的标记不丢。 */
+    writeRunModes(run.pkgId, profiles && profiles.distillModes);
     // 全套模式: 仲裁冲突与门禁失败落盘, 供人工复核 (不静默吞)
     var arbReport = {};
     chars.forEach(function(ch){
@@ -1332,9 +1447,11 @@ function openPackage(id){
     <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     ${cards.map(function(c){
+      var canUpgrade = c.hasCard && getPkgCharMode(pkg, c.name) === "batch";
       return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${id}" data-dname="${escA(c.name)}">
-        <div style="font-weight:600">${esc(c.name)}</div>
+        <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
         <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance} ${c.hasCard ? "· 已蒸馏" : ""}</div>
+        ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
       </div>`;
     }).join("")}
     </div>
@@ -1551,6 +1668,112 @@ async function startRedo(){
   }
 }
 
+/* ── 精蒸补蒸（2026-12-03 分级蒸馏）──────────────────────────
+ * 粗蒸（batch 18 字段）角色单独升级为精蒸（full 全套逐人链）：
+ * 以 [该角色] + charModes:{该角色:"full"} 再跑一轮单人全链（引擎现成路径）。
+ * 与「重蒸」的区别：重蒸是按字段/理由返工，补蒸是整档升级——不挑字段、
+ * 不写理由。旧卡先存进包内 char_backups 分区留底，成功才替换并把模式
+ * 标记改 full；失败/中止时旧卡与标记原样不动。 */
+async function startUpgrade(pkgId, name){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg){ alert("剧本包不存在"); return; }
+  var oldCard = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+  if(!oldCard){ alert("这个角色还没有卡，先蒸出来再补蒸"); return; }
+  if(getPkgCharMode(pkg, name) !== "batch"){
+    alert(name + " 已经是精蒸档了，不用补蒸"); return;
+  }
+  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return; }
+  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
+    alert("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。");
+    return;
+  }
+  var c = DISTILL_LLM.cfg();
+  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(typeof confirm === "function" &&
+     !confirm("给 " + name + " 精蒸补蒸？\n\n会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。\n完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。")) return;
+
+  /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
+  try{
+    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
+    DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
+  }catch(e){}
+
+  var aliasMap = {};
+  try{
+    var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
+    if(ci[pkgId]){
+      var mainCkpt = JSON.parse(localStorage.getItem(ci[pkgId]) || "{}");
+      if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
+    }
+  }catch(e){}
+  var depth = (readSession(pkgId) || {}).depth || (S.depth || "full");
+  var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [name], depth);
+  var ckpt = {};
+  try{ ckpt = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
+  /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
+   * 别名表沿用主断点的 */
+  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + name)) delete ckpt[k]; });
+  if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
+
+  S.pkg = pkg;
+  /* 与重蒸同制：注册成 run，与整本蒸馏同包互斥，进度走现行双写 UI */
+  var modes = {}; modes[name] = "full";
+  var run = {
+    pkgId: pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
+    depth: depth, chars: [name], paused: false, aborted: false,
+    stageState: "", lastProg: null,
+    arbAccum: DISTILL_PACKAGE.getData(pkgId, "arbitration") || {},
+    doneChars: [], saveCkpt: null, kind: "upgrade"
+  };
+  run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  RUNS[pkgId] = run; syncRunning();
+  S.viewPkgId = pkgId;
+  S.step = 4; render();
+  run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 精蒸补蒸 ${esc(name)}（粗蒸 → 精蒸）</div>`;
+  restoreStages();
+  function prog(msg, pct){
+    run.lastProg = {text: msg, pct: pct || 0};
+    paintProg(run);
+  }
+  function endRun(){ delete RUNS[pkgId]; syncRunning(); }
+  try{
+    var profiles = await DISTILL_CORE.distillNovel(S.chunks, [name], {
+      checkpoint: ckpt,
+      aliasMap: aliasMap,
+      charModes: modes,
+      shouldPause: function(){ return run.paused; },
+      shouldAbort: function(){ return !!run.aborted; },
+      abortSignal: run.ac ? run.ac.signal : undefined,
+      onProgress: function(d2, t2, m2){ prog("[精蒸补蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
+      onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
+    });
+    try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){}
+    var entry = profiles && profiles[name];
+    endRun();
+    if(run.aborted){
+      alert("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      openCharacter(pkgId, name);
+      return;
+    }
+    if(!entry || !saveCardFor(pkgId, name, entry)){
+      alert("补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
+      openCharacter(pkgId, name);
+      return;
+    }
+    saveArbFor(run, name, entry);
+    /* 标记改精蒸：以引擎回的 distillModes 为准，没有就按本轮档位记 full */
+    setPkgCharMode(pkgId, name,
+      (profiles.distillModes && profiles.distillModes[name]) || "full");
+    openCharacter(pkgId, name);
+    if(typeof rpToast === "function") rpToast(name + " 已升级为精蒸（旧档已留底）");
+  }catch(e){
+    endRun();
+    alert("补蒸出错：" + ((e && e.message) || e) + "（原档未动）");
+    openCharacter(pkgId, name);
+  }
+}
+
 function openCharacter(pkgId, name, stage){
   stage = stage || _charStage;
   _charStage = stage;
@@ -1579,8 +1802,10 @@ function openCharacter(pkgId, name, stage){
 
   var prov = DISTILL_PACKAGE.getData(pkgId, "provenance");
   var provStats = prov ? DISTILL_PROVENANCE.stats(prov) : null;
+  var charPkg = DISTILL_PACKAGE.getPackage(pkgId);
+  var isBatchChar = getPkgCharMode(charPkg, name) === "batch";
 
-  v.innerHTML = `<h2 class="sec">${esc(name)}</h2>
+  v.innerHTML = `<h2 class="sec">${esc(name)}${modeBadgeHtml(charPkg, name, true)}</h2>
     <div style="display:flex;gap:8px;margin-bottom:12px">
       ${["early","mid","late"].map(function(s){
         var label = s === "early" ? "前期" : s === "mid" ? "中期" : "后期";
@@ -1589,7 +1814,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
-    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button></div>
+    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}</div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}
@@ -2039,6 +2264,7 @@ async function regenOpenings(pkgId, charName){
 var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
+  defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
   buildRedoGuidance: buildRedoGuidance, mergeRedoneFields: mergeRedoneFields,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
   requestChange: requestChange, confirmChange: confirmChange,
@@ -2286,6 +2512,7 @@ function onDelegatedClick(e){
       case "openProgress": openProgress(d.did); break;
       case "openRedo": renderRedoPanel(d.did, d.dname); break;
       case "startRedo": startRedo(); break;
+      case "upgradeChar": startUpgrade(d.did, d.dname); break;
       case "backToUpload": S.step = 0; render(); break;
       case "openCharacter": api.openCharacter(d.did, d.dname, d.dstage); break;
       case "showProvenance": api.showProvenance(d.did, d.dname); break;

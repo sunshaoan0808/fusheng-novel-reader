@@ -126,7 +126,10 @@ function tplAt(src, from, opts) {
 /* + avatarHTML()/chatAvatarHTML()（app_ui.js，2026-10-25 头像接线时登记）：函数内
  *   全部插值只有 url 与首字，二者都过 esc()；cls 形参的全部调用点传字面量或
  *   charCoverCls 的哈希类名（cc0–cc3），无用户数据。可证明安全，同 renderAnnotated 例。 */
-const SAFE = /(esc|jq\(|jqJ\(|icon\(|md\(|renderAnnotated\(|avatarHTML\(|chatAvatarHTML\(|encodeURI|toFixed|Number\(|parseInt\()/;
+/* + modeBadgeHtml()（distill_ui.js，2026-12-03 分级蒸馏时登记）：函数体只按档位
+ *   返回两个固定字面量之一（空串或写死的「粗蒸」小标 HTML），不插任何数据，
+ *   形参只参与分支判断。可证明安全，同上例。 */
+const SAFE = /(esc|jq\(|jqJ\(|icon\(|md\(|renderAnnotated\(|avatarHTML\(|chatAvatarHTML\(|modeBadgeHtml\(|encodeURI|toFixed|Number\(|parseInt\()/;
 
 function scanP1() {
   let totalExpr = 0, safe = 0, numeric = 0, risky = 0;

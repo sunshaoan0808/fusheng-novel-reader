@@ -2311,3 +2311,18 @@ body.chatmode.bars-light .simbar .siminfo .ic{ color:#8a7a5c; }
   border-radius:999px; padding:1px 9px; cursor:pointer; }
 /* 场景设定输入框的可见小标签 */
 .scenlabel{ display:block; font-size:calc(11px * var(--fs)); color:var(--muted); padding:0 2px; }
+
+/* ===== 分级蒸馏（2026-12-03）：选角步精/粗分段 + 粗蒸标记 + 补蒸按钮 =====
+ * 全部为新增 .dm- 前缀规则，不改既有规则。 */
+/* 选角步逐人档位分段：两段药丸，选中段金底 */
+.dm-seg{ display:inline-flex; margin-top:6px; border:1px solid var(--line);
+  border-radius:999px; overflow:hidden; flex:none; }
+.dm-seg span{ padding:3px 12px; font-size:calc(11px * var(--fs)); color:var(--muted);
+  cursor:pointer; line-height:1.5; }
+.dm-seg span.on{ background:var(--gold); color:#1a1408; font-weight:600; }
+/* 粗蒸小标：弱金描边小字，只标粗蒸（精蒸不标，不吵） */
+.dm-badge{ display:inline-block; vertical-align:2px; margin-left:6px; padding:0 6px;
+  border:1px solid var(--gold); border-radius:999px; color:var(--gold);
+  font-size:calc(10px * var(--fs)); font-weight:400; line-height:1.7; }
+/* 包详情网格卡内的补蒸小按钮 */
+.dm-upbtn{ margin-top:8px; padding:4px 10px; font-size:calc(11px * var(--fs)); }

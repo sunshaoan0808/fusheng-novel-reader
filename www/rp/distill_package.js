@@ -48,7 +48,7 @@ function _storeDel(key){
 /* 剧本包内的固定数据分区 (saveData 用到的 key)，删除时要逐个点名，
  * 不能只依赖 localStorage 枚举 —— 大包的数据根本不在 localStorage 里。 */
 var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
-  "openings", "unanchored", "change_log"];
+  "openings", "unanchored", "change_log", "char_backups"];
 
 function listPackages(){
   var out = [];
