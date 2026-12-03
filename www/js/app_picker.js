@@ -310,13 +310,13 @@ function maybeImmGuide(){
    轻点判定：位移<12px、时长<400ms；中部区域为屏幕 20%~80%。 */
 let tsX=0, tsY=0, tsT=0;
 /* 显隐状态机的时间戳（进场宽限 + 停滑防线共用）：
- * lastScrollEvtAt = 最近一次 scroll 事件时刻；tsScrollEvtAt/tsScrollTop =
- * 本次触摸开始那一刻的快照；armY = 本次触摸起点 Y（算 touchmove 位移用）。 */
-let lastScrollEvtAt = 0, tsScrollEvtAt = 0, tsScrollTop = 0, armY = null;
+ * lastScrollEvtAt = 最近一次 scroll 事件时刻（scroll 监听器持续更新，呼出闸
+ * 在决策时刻读它）；tsScrollTop = 本次触摸开始那一刻的 scrollTop 快照；
+ * armY = 本次触摸起点 Y（算 touchmove 位移用）。 */
+let lastScrollEvtAt = 0, tsScrollTop = 0, armY = null;
 log.addEventListener("touchstart", (e)=>{
   const t = e.touches[0];
   tsX = t.clientX; tsY = t.clientY; tsT = Date.now();
-  tsScrollEvtAt = lastScrollEvtAt;
   tsScrollTop = log.scrollTop;
   armY = t.clientY;
 }, {passive:true});
@@ -335,15 +335,27 @@ log.addEventListener("touchmove", (e)=>{
 }, {passive:true});
 log.addEventListener("wheel", ()=>{ barsArmed = true; }, {passive:true});
 window.__barsArmed = ()=>barsArmed;
-/* 停滑触摸判定（2026-12-03 真机二报）：看历史时手指停下/松开、或伸手按住
- * 正在惯性滚动的内容止滑，这次触摸位移 <12px、时长 <400ms，会被 isTap
- * 误判成「点按呼出」——用户没想呼出，栏自己冒出来。区分信号：(1) 触摸
- * 开始前 250ms 内刚有 scroll 事件 = 内容还在惯性运动，这次触摸是来止滑
- * 的；(2) 触摸期间 scrollTop 动了 >8px = 残余惯性在本次触摸内仍在滚。
- * 命中任一 → 不是呼出点按，吞掉本次呼出（内容静止后再点一次照常呼出）。 */
-function tapIsScrollStop(){
-  if(tsScrollEvtAt && (tsT - tsScrollEvtAt) < 250) return true;
-  if(Math.abs(log.scrollTop - tsScrollTop) > 8) return true;
+/* 停滑触摸判定（2026-12-03 真机二报 → 2026-12-04 真机三报重修）：看历史时
+ * 手指停下/松开、或伸手按住正在惯性滚动的内容止滑，这次触摸位移 <12px、
+ * 时长 <400ms，会被 isTap 误判成「点按呼出」——用户没想呼出，栏自己冒出来。
+ * 二报的快照口径（touchstart 时刻的 lastScrollEvtAt + 250ms 窗）在真机仍漏：
+ * fling 尾段的 scroll 事件会被浏览器合并、或被主线程长任务堵住数百 ms 才
+ * 送达，touchstart 快照里的「最近 scroll」是陈旧的；且手指按下即冻结惯性，
+ * 触摸期间 scrollTop 不动，信号(2)也落空——止滑点按被放行呼出（CDP 真实
+ * 触摸插桩实测: 最后一次 scroll 事件 781ms 前、触摸期间 scrollTop 冻结时，
+ * touchend 在 app_picker 呼出栏位）。
+ * 三报口径：呼出判定统一走 revealBlockedByScroll()，在【决策时刻】（touchend /
+ * click 当下）看当前的 lastScrollEvtAt——迟到的 scroll 事件只要在决策前送达
+ * 都会被计入（事件队列里 scroll 排在 click 之前，迟到 click 同理被拦）：
+ * (1) 距最近一次 scroll 事件 <600ms = 内容刚动过/余震未消，这次点按是止滑；
+ * (2) 本次触摸期间 scrollTop 动了 >8px = 残余惯性在本触摸内仍在滚（仅触摸
+ * 来源的判定用，桌面 click 无 touchstart 快照时不适用此条）。
+ * 命中任一 → 不是呼出点按，吞掉本次呼出（内容静止 600ms 后再点照常呼出；
+ * 细输入条 immstrip 是显式呼出路径，不走本闸）。 */
+const REVEAL_QUIET_MS = 600;
+function revealBlockedByScroll(){
+  if(lastScrollEvtAt && (Date.now() - lastScrollEvtAt) < REVEAL_QUIET_MS) return true;
+  if(tsT && Math.abs(log.scrollTop - tsScrollTop) > 8) return true;
   return false;
 }
 function isTap(clientX, clientY){
@@ -379,7 +391,7 @@ log.addEventListener("touchend", (e)=>{
   if(immTapInteractive(e.target)) return;
   const t = e.changedTouches[0];
   if(!isTap(t.clientX, t.clientY)) return;
-  if(tapIsScrollStop()) return; /* 止滑/停滑触摸，不是呼出点按 */
+  if(revealBlockedByScroll()) return; /* 止滑/停滑触摸，不是呼出点按 */
   if(!barsVisible){
     setBars(true);
     window.__barsRevealTs = Date.now();
@@ -392,6 +404,11 @@ log.addEventListener("click", (e)=>{
   /* 避免 touchend 已处理后又触发一次 */
   if(Date.now() - tsT < 500 && tsT) return;
   if(!barsVisible){
+    /* 止滑触摸的迟到 click（双击等待等可让 click 迟于 500ms 窗）：与 touchend
+     * 同口径过滚动闸。仅触摸来源（tsT 在 1500ms 内）适用，桌面鼠标 click
+     * 行为不变。闸用决策时刻的 lastScrollEvtAt：排队中的 scroll 事件先于
+     * click 送达，迟到 click 到达时闸看到的是最新滚动时刻。 */
+    if(tsT && (Date.now() - tsT) < 1500 && revealBlockedByScroll()) return;
     e.stopPropagation();
     e.preventDefault();
     setBars(true);

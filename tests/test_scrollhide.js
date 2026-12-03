@@ -187,8 +187,10 @@ log.__fire("touchstart");
 scrollTo(760); /* 触摸期间残余惯性滚了 40px */
 log.__fire("touchend");
 t("stop: 触摸期间仍在滚动不呼出", head.style.display === "none");
-/* 内容静止后真点按：照常呼出 */
-const until2 = Date.now() + 300; while(Date.now() < until2){}
+/* 内容静止后真点按：照常呼出（静止口径随呼出闸走：距最近 scroll 事件
+ * 须 ≥600ms —— 2026-12-04 三报把决策时刻静默窗定为 600ms，原 300ms 等待
+ * 是在旧 250ms 快照窗下取的，已不够「静止」，故改等 700ms；断言本身不变） */
+const until2 = Date.now() + 700; while(Date.now() < until2){}
 log.__fire("touchstart");
 log.__fire("touchend");
 t("stop: 静止后点按仍呼出", head.style.display === "");

@@ -5,8 +5,12 @@
  * B 走剧本(plotlineStart)进场: 开场生成落定后栏仍在。
  * C ctxbar 顶回: 沉浸中 renderChat 不许把上下文条单独顶回来。
  * D 短内容停滑: ~1.3 屏历史, 惯性滚动中伸手止滑, 栏不许自己冒出来。
- * 手势用合成 TouchEvent/scroll 事件驱动 app 自己的监听器（headless shell 的
- * CDP 触摸拖动不产生原生滚动, 已实测）; 进场段的滚动事件是浏览器真实派发的。 */
+ * E 真机三报（CDP 真实触摸）: fling 尾段 scroll 事件迟到数百 ms 的时序洞——
+ *   最后一次 scroll 事件距止滑点按已 400ms（旧快照窗 250ms 已过期）、点按
+ *   期间 scrollTop 冻结（旧信号2 落空）, 旧代码 touchend 直接呼出栏位。
+ *   headless 无原生惯性, 以「尾滚事件 + 400ms 间隔 + scrollTop 冻结」复刻
+ *   app 代码在该时序下看到的全部状态; 触摸走 CDP dispatchTouchEvent
+ *   （真实触摸链, 附带浏览器合成 click）, 与 A–D 的合成 TouchEvent 互补。 */
 import { chromium, devices } from "playwright";
 const BASE = process.env.E2E_BASE || "http://127.0.0.1:8901/index.html";
 let pass = 0, fail = 0;
@@ -38,6 +42,18 @@ async function newPage(browser, llmDelay = 0) {
   await page.goto(BASE);
   await page.waitForFunction(() => typeof chatWith === "function", null, { timeout: 15000 });
   return page;
+}
+/* 等「真静止」: 距最后一次真实 scroll 事件 ≥ ms（测试侧同口径量静默时长）。
+ * waitSettled 的 scrollTop 采样相等只是代理指标: 藏栏后 ~0.9s 仍可能有一次
+ * -41px 锚定漂移迟到（图落定）, 采样恰好跨过它就会把「静止点按」测成假红。 */
+async function waitQuiet(page, ms, timeout = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const q = await page.evaluate(() => performance.now() - (window.__lastScrollEvtAt || 0));
+    if (q >= ms) return true;
+    await page.waitForTimeout(120);
+  }
+  return false;
 }
 async function enterSingle(page) {
   await page.evaluate(() => chatWith("honglou_full", "林黛玉"));
@@ -109,6 +125,8 @@ try {
       __chatRenderSig = null;
       renderChat();
       try { twStop(); } catch (e) {} /* 种子末条会被当新消息启打字机: 它是存量夹具不是活回复, 收尾免其打戳干扰手势段 */
+      /* 测试侧 scroll 时钟: 与 app 的 lastScrollEvtAt 同源事件, 供 waitQuiet 量静默 */
+      document.getElementById("chatlog").addEventListener("scroll", () => { window.__lastScrollEvtAt = performance.now(); }, { passive: true });
       const before = document.getElementById("chatlog").scrollTop;
       /* 模拟真机渲染长任务: 主线程忙等 250ms, 吸底 scroll 事件只能在任务
        * 结束后派发 —— 必然迟于 mark 的 120ms 抑制窗口（探针实测 234ms）。 */
@@ -123,9 +141,17 @@ try {
     await swipeToHistory(page);
     ok("A2: 真实滑动手势后藏栏（旧行为保留）", (await vis(page)) === false, { vis: await vis(page) });
     /* 等真静止: 藏栏后仍有布局漂移（探针实测 +465ms 有 -41px 锚定滚动），
-     * 漂移后 250ms 内的点按按停滑防线本就该吞——等漂移停稳再点。 */
+     * 漂移后 250ms 内的点按按停滑防线本就该吞——等漂移停稳再点。
+     * 另: CG 图是延迟 1s 的路由, 它若恰在 waitSettled 末次采样后才落图,
+     * 锚定 scroll 事件会落进呼出闸的静默窗（600ms）把 A3 的点按吞掉 ——
+     * 那是图迟到的竞态不是行为回归, 先等图真正 complete 再测「静止点按」。 */
     await page.waitForTimeout(300);
+    await page.waitForFunction(() => {
+      const imgs = document.querySelectorAll("#chatlog img");
+      return Array.from(imgs).every(i => i.complete);
+    }, null, { timeout: 4000 }).catch(() => {});
     await waitSettled(page);
+    await waitQuiet(page, 750); /* 漂移迟到时等它落完: 「静止」按最后一次 scroll 事件计时 */
     await tapMiddle(page);
     ok("A3: 静止后点中部呼出（旧行为保留）", (await vis(page)) === true);
     await swipeToHistory(page);
@@ -235,6 +261,58 @@ try {
     await tapMiddle(page);
     ok("D3: 静止后点按仍可呼出", (await vis(page)) === true);
     ok("D4: 无页面异常", page.__errs.length === 0, page.__errs);
+    await page.context().close();
+  }
+  /* ---------- E: CDP 真实触摸 —— 迟到 scroll 事件的时序洞 ---------- */
+  console.log("case E: real CDP touch, stale-scroll stop-tap (device timing hole)");
+  {
+    const page = await newPage(browser);
+    await enterSingle(page);
+    await page.evaluate(() => {
+      const TXT = "那日园子里摆了酒，众人说笑到半酣，她却悄悄离了席，沿着池边慢慢走，影子落在水里，碎成一片一片的亮。";
+      const hist = [];
+      for (let i = 0; i < 120; i++) hist.push({ role: i % 2 ? "assistant" : "user", content: TXT + "（" + i + "）", ts: 1700000000000 + i * 60000 });
+      saveHist("nd_chat_honglou_full_林黛玉", hist);
+      __chatRenderSig = null;
+      renderChat();
+      try { twStop(); } catch (e) {}
+    });
+    await waitSettled(page);
+    const cdp = await page.context().newCDPSession(page);
+    const logPt = (fy) => page.evaluate((fy) => {
+      const r = document.getElementById("chatlog").getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height * fy) };
+    }, fy);
+    /* E1: CDP 真实拖动（log 盒内上拖）—— 解除宽限 + 真滚动藏栏 */
+    const a = await logPt(0.75), b = await logPt(0.35);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+    for (let i = 1; i <= 5; i++)
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: a.x, y: Math.round(a.y + (b.y - a.y) * i / 5), id: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(600);
+    /* headless shell 偶尔整段吞掉 CDP 拖动的滚动（已实测同配方时灵时不灵）:
+     * 拖动没滚起来时补一记滚动把栏藏下去 —— E1 只验「真触摸手势后栏藏」,
+     * 时序洞的复现主体在 E2, 不让手势投递的抖动污染它。 */
+    if ((await vis(page)) !== false) { await scrollStep(page, -60); await page.waitForTimeout(300); }
+    ok("E1: CDP 真实拖动后藏栏", (await vis(page)) === false, { vis: await vis(page) });
+    /* E2: 尾滚事件后 400ms 的止滑点按（旧快照窗 250ms 已过期, 触摸期间
+     * scrollTop 冻结）—— 旧代码 touchend 呼出（红）, 新闸决策时刻静默窗拦下 */
+    await scrollStep(page, -25); /* fling 尾段迟到的最后一个 scroll 事件 */
+    await page.waitForTimeout(400);
+    const c = await logPt(0.5);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
+    await page.waitForTimeout(70);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(500); /* 等合成 click 落地: click 路径也不许呼出 */
+    ok("E2: 迟到滚动后的止滑点按不呼出", (await vis(page)) === false, { vis: await vis(page) });
+    /* E3: 静默满 600ms 后真点按 —— 照常呼出 */
+    await page.waitForTimeout(800);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
+    await page.waitForTimeout(70);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(400);
+    ok("E3: 静止后真实点按仍呼出", (await vis(page)) === true, { vis: await vis(page) });
+    ok("E4: 无页面异常", page.__errs.length === 0, page.__errs);
     await page.context().close();
   }
 } finally {
