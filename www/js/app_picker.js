@@ -166,7 +166,11 @@ return h + `</div>`;
 }
 window.PICKER_TAG = "";
 window.pickTag = (t)=>{ window.PICKER_TAG = (window.PICKER_TAG === t ? "" : t); showChatPicker(); };
-window.exitChat = ()=>{ SEARCH.active=false; SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; showChatPicker(); };
+window.exitChat = ()=>{
+/* 与 switchChat 同口径：退出前先停在飞的流。否则旧流在后台继续烧 token，
+ * 且 STREAMING 残留会让重进任何聊天都看到假「生成中」并锁住输入框。 */
+if(typeof abortStreaming === "function") abortStreaming();
+SEARCH.active=false; SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; showChatPicker(); };
 window.exitChatTo = (n)=>{ document.body.classList.remove("chatmode","immersive"); setNav(n); };
 window.toggleDrawer = (on)=>{
 document.getElementById("drawer").classList.toggle("on", !!on);

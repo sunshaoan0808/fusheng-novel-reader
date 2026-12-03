@@ -577,11 +577,34 @@ const inp = document.getElementById("chat_in");
 if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${CHAT.name||"TA"}说点什么`);
 };
 window.setAsSpeaker = (v)=>{ CHAT.asSpeaker = v || null; };
+/* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
+ * setStreaming 重建整个输入栏会把用户打了一半的话静默冲掉。这里在重建前把
+ * 草稿存下、流结束后恢复到新输入框。用户发送（sendChat）会先清空输入框再走
+ * 发送管线，捕获到的恒为空，已发送文本不会被恢复出来。按会话键隔离防串台。 */
+let __barDraft = null; /* {key, text} */
+function __captureBarDraft(){
+const inp = document.getElementById("chat_in");
+if(!inp || inp.disabled) return; /* 已是生成中栏（输入框禁用、无草稿）：不覆盖已存草稿 */
+let key = "";
+try{ key = chatHistKey(); }catch(e){}
+__barDraft = inp.value ? {key: key, text: inp.value} : null;
+}
+function __restoreBarDraft(){
+if(!__barDraft) return;
+const d = __barDraft; __barDraft = null;
+let key = "";
+try{ key = chatHistKey(); }catch(e){}
+if(d.key !== key) return; /* 已切到别的会话：草稿不串台，直接丢弃 */
+const inp = document.getElementById("chat_in");
+if(inp && !inp.disabled) inp.value = d.text;
+}
 function setStreaming(on){
+if(on) __captureBarDraft();
 STREAMING = !!on;
 const bar = document.querySelector(".chatbar");
 if(!bar) return;
 bar.innerHTML = chatbarInner(STREAMING);
+if(!STREAMING) __restoreBarDraft();
 /* v42-10: 开始等回复 → 「X正在提笔…」；结束（完成/停止/出错都走 finally）→ 移除 */
 if(STREAMING) showPenWait(); else hidePenWait();
 /* 流式期间同样冻结背景呼吸，减少半透明气泡下方的持续重采样（与打字机同因） */

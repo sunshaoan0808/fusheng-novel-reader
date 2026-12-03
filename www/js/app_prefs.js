@@ -670,7 +670,14 @@ const who = m.role==="user"
 ? (mtype==="narr" ? icon("scroll")+" 旁白" : (mtype==="npc" ? (m.speaker||"我") : travPlayerName()))
 : (CHAT.mode==="group"?(m.speaker||"?"):(CHAT.mode==="traverse"?"世界":CHAT.name));
 const showWho = CHAT.mode==="group" || m.role==="assistant"; /* S6→v42: 群聊保留说话人姓名行；v42 起 AI 消息一律带头像+名牌（「人」在场） */
-const whoHTML = m.role==="assistant" ? chatWhoHTML(who) : `<div class="who">${esc(who)}</div>`;
+let whoHTML = m.role==="assistant" ? chatWhoHTML(who) : `<div class="who">${esc(who)}</div>`;
+/* NPC 主动消息标记：ambientOnOpen 写入历史时打了 proactive 字段，渲染层此前
+ * 没人读它，用户分不清哪条是角色主动发的。名字行内挂一个克制的小标签，
+ * 用行内样式不新增 CSS；历史里的旧主动消息带同一字段，同样显示。 */
+if(m.proactive && m.role==="assistant"){
+const proTag = `<span class="protag" title="这条是 TA 主动发来的" style="font-size:calc(10px * var(--fs));color:var(--gold-soft);border:1px solid var(--gold-soft);border-radius:8px;padding:0 5px;line-height:1.5;letter-spacing:.08em">主动</span>`;
+whoHTML = whoHTML.replace(/<\/div>\s*$/, proTag + "</div>");
+}
 let extra = "";
 const rateBtns = m.role==="assistant"
 ? `<button class="${m.rating===1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},1)" aria-label="赞" aria-pressed="${m.rating===1?"true":"false"}">${icon("thumb-up",15)}</button>`
