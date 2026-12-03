@@ -446,8 +446,8 @@ function shelfTopHTML(){
       + `</div>`;
   }
   if(!last && !recent.length){
-    h += `<div class="shelf-empty"><img src="bg/empty_state.jpg" alt="" aria-hidden="true"><div class="shelf-empty-t">还没有聊过的人</div>`
-      + `<div class="shelf-empty-s">挑一本书翻开，书里的人都在等你开口。聊过之后，这里会留着「继续上次」。</div></div>`;
+    /* 空态瘦身：没聊过时只留一行小字提示，不放大图占首屏（书才是主角） */
+    h += `<div class="shelf-empty shelf-empty-slim"><div class="shelf-empty-s">还没有聊过的人——挑一本书翻开，聊过之后这里会留着「继续上次」。</div></div>`;
   }
   return h + `<h2 class="sec shelf-sec">书架</h2>`;
 }
@@ -485,11 +485,11 @@ function meStatsHTML(){
     + `<div class="mecell"><b>${met}</b><span>结识角色</span></div>`
     + `<div class="mecell"><b>${s}</b><span>开局次数</span></div>`
     + `<div class="mecell"><b>${t}</b><span>对话轮数</span></div>`
-    + `<div class="mecell"><b>${F(tok)}</b><span>约 tokens</span></div>`
+    + `<div class="mecell"><b>${F(tok)}</b><span>约用量（估算）</span></div>`
     + `</div>`
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")
-    + `<div class="kv me-note">统计只存本机，token 为估算值</div></div>`;
+    + `<div class="kv me-note">统计只存本机，用量为估算值</div></div>`;
 }
 function showMe(){
   showSettings();

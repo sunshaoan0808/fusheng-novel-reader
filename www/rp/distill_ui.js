@@ -289,9 +289,13 @@ function renderTaskHistory(){
 
 function renderUpload(){
   var pkgs = DISTILL_PACKAGE.listPackages();
+  /* 书已在手 (刚选过/书架带入/恢复了落盘准备后回到第 0 步) 时, 上传区直接呈
+   * 已选态且「下一步」点亮; 没书时按钮禁用 (CSS 已给 disabled 灰化, 不再假可点) */
+  var hasFile = !!(S.text && S.fileName);
+  var fileInfo = hasFile ? (S.fileName + ".txt · " + S.text.length + " 字 · " + (S.chunks ? S.chunks.length : 0) + " 块") : "";
   return `<div id="d_resume_slot">${resumeBannerHtml()}</div><div class="card">
     <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim);margin-bottom:12px">
-      上传小说，自动发现角色，蒸馏成剧本包。LLM 走在线 API。
+      上传小说，自动发现角色，蒸馏成剧本包。生成走你在设置里配的模型接口。
     </div>
     <div class="field">
       <label>小说文件 (.txt)</label>
@@ -299,15 +303,15 @@ function renderUpload(){
            （"Choose File / No file chosen"），与全站墨金调完全脱节。改成自绘上传区：
            真 input 藏起来，label 当可点目标，未选文件时给中文空状态。 -->
       <input type="file" id="d_file" accept=".txt" class="d_fileinput">
-      <label class="dropzone" for="d_file" id="d_dropzone">
-        <span class="dz-ico" id="d_dzico">${typeof icon === "function" ? icon("upload", 20) : ""}</span>
-        <span class="dz-main" id="d_dzmain">选择小说文件</span>
-        <span class="dz-sub" id="d_dzsub">点这里从手机里挑一个 .txt</span>
+      <label class="dropzone${hasFile ? " has-file" : ""}" for="d_file" id="d_dropzone">
+        <span class="dz-ico" id="d_dzico">${typeof icon === "function" ? icon(hasFile ? "check" : "upload", 20) : ""}</span>
+        <span class="dz-main" id="d_dzmain">${hasFile ? esc(S.fileName) : "选择小说文件"}</span>
+        <span class="dz-sub" id="d_dzsub">${hasFile ? "点这里换一个文件" : "点这里从手机里挑一个 .txt"}</span>
       </label>
-      <div id="d_fileinfo" class="dz-info"></div>
+      <div id="d_fileinfo" class="dz-info">${esc(fileInfo)}</div>
     </div>
     <div class="btnrow">
-      <button class="btn primary" id="d_next0" disabled>下一步 →</button>
+      <button class="btn primary" id="d_next0"${hasFile ? "" : " disabled"}>下一步 →</button>
     </div>
   </div>
   ${renderTaskHistory()}
@@ -528,7 +532,7 @@ function renderDiscover(){
 // A1: 问答式配置 (Cardwright: 按轮提问替代表单)
 var QA_QUESTIONS = [
   {id: "depth", q: "这次想蒸多深？", options: [
-    {v: "quick", t: "快速", d: "只蒸画像+关系，省 token", rec: false},
+    {v: "quick", t: "快速", d: "只蒸画像+关系，更省用量", rec: false},
     {v: "full", t: "完整", d: "画像+关系+剧情+世界书，全都要", rec: true}
   ]},
   {id: "confirm", q: "确认开始？", options: [
@@ -550,18 +554,18 @@ function renderConfig(){
   if(llmCfg.key){
     var keySrc = llmCfg._fromRole ? "设置 · 模型厂家指派" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
     llmBlock = `<div class="field">
-      <label>LLM <span style="font-size:calc(11px * var(--fs));color:var(--gold)">✓ ${keySrc}</span></label>
+      <label>生成模型 <span style="font-size:calc(11px * var(--fs));color:var(--gold)">✓ ${keySrc}</span></label>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">模型: ${esc(llmCfg.model || "(未指定)")} · Key: ${esc(llmCfg.key.slice(0,4))}****${esc(llmCfg.key.slice(-4))}</div>
       <div class="hint">换厂家或模型：去「我的 · 设置 → 模型厂家 · 用途分配」里改「蒸馏」一项。</div>
     </div>`;
   }else{
     llmBlock = `<div class="field">
-      <label>LLM 未配置</label>
+      <label>生成模型未配置</label>
       <div class="hint">还没有可用的蒸馏配置：去「我的 · 设置 → 模型厂家」添加厂家，并把一个模型指派给「蒸馏」用途，再回来开始。</div>
     </div>`;
   }
   return `<div class="card">
-    <div style="font-size:calc(13px * var(--fs));margin-bottom:12px">先配置 LLM，再发现角色
+    <div style="font-size:calc(13px * var(--fs));margin-bottom:12px">先配置生成模型，再发现角色
       <a href="javascript:void(0)" onclick="DISTILL_UI.qaMode(true)" style="font-size:calc(12px * var(--fs));margin-left:8px">💬 换问答式</a></div>
     ${llmBlock}
     <div class="field">
@@ -613,7 +617,7 @@ function renderPlan(){
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">三、预估成本</div>
     <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim)">
-      约 ${p.estCalls} 次 API 调用 · 预计 ${p.estTime} · ${p.estChunks} 个文本块
+      约 ${p.estCalls} 次模型调用 · 预计 ${p.estTime} · ${p.estChunks} 个文本块
     </div>
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">四、不做清单</div>
@@ -631,7 +635,7 @@ function renderPlan(){
 function saveLlmChoice(){
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){
-    alert("未配置可用的蒸馏 LLM，请先去「我的 · 设置 → 模型厂家」添加厂家并指派「蒸馏」用途");
+    alert("未配置可用的蒸馏模型，请先去「我的 · 设置 → 模型厂家」添加厂家并指派「蒸馏」用途");
     return false;
   }
   var depthSel = document.getElementById("d_depth");
@@ -642,7 +646,7 @@ function saveLlmChoice(){
 async function onGenPlan(){
   /* 配置页已在"开始发现角色"时保存 LLM 选择，这里直接读 */
   var c = DISTILL_LLM.cfg();
-  if(!c.key){ alert("未配置 LLM API Key，请返回上一步配置"); return; }
+  if(!c.key){ alert("还没配好生成模型的密钥，请返回上一步配置"); return; }
   var chars = Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
   if(!chars.length){ alert("请至少选一个角色"); return; }
   S.step = 3; render();
@@ -1213,7 +1217,7 @@ async function onStartDistill(){
       var warns = [];
       if(badId.length) warns.push(badId.length + " 条引用指向不存在的 chunk");
       if(badContent.length) warns.push(badContent.length + " 条引用内容在原文找不到 (无锚定)");
-      S.citationWarnings = warns.length ? warns.join("；") + "，可能为 LLM 幻觉" : null;
+      S.citationWarnings = warns.length ? warns.join("；") + "，可能为模型臆造" : null;
       // 存无锚定引用供质量门使用
       try{ DISTILL_PACKAGE.saveData(run.pkgId, "unanchored", badContent.map(function(b){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
@@ -1427,7 +1431,7 @@ async function startRedo(){
     return;
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏 LLM，请先去设置页指派「蒸馏」用途"); return; }
+  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
   var marked = [];
   document.querySelectorAll("[data-redofield]").forEach(function(cb){
     if(cb.checked) marked.push(cb.getAttribute("data-redofield"));
@@ -2081,7 +2085,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     else alert("生成失败");
   },
   autoExtractFacts: async function(pkgId, name){
-    if(!confirm("自动抽取 " + name + " 的事实？(1次LLM调用)")) return;
+    if(!confirm("自动抽取 " + name + " 的事实？(1 次模型调用)")) return;
     var facts = await DISTILL_LIBRARY.autoExtract(pkgId, name, {
       onProgress: function(msg){ console.log(msg); }
     });
@@ -2125,7 +2129,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       if(!sel) return;
       name = sel;
     }
-    if(!confirm("对 " + name + " 运行9道人格探针？(约18次LLM调用)")) return;
+    if(!confirm("对 " + name + " 运行9道人格探针？(约 18 次模型调用)")) return;
     var v = document.getElementById("view");
     v.innerHTML = `<h2 class="sec">🎭 人格探针 · ${esc(name)}</h2><div id="probeProg" style="font-size:calc(14px * var(--fs))"></div><div id="probeLog"></div>`;
     var result = await DISTILL_PROBES.probe(id, name, {
@@ -2193,7 +2197,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   runAudit: async function(id){
     var cards = DISTILL_PACKAGE.listCharacterCards(id);
     if(!cards.length){ alert("没有角色卡"); return; }
-    if(!confirm("审计 " + cards.length + " 个角色? (每人1次LLM调用)")) return;
+    if(!confirm("审计 " + cards.length + " 个角色? (每人 1 次模型调用)")) return;
     var v = document.getElementById("view");
     v.innerHTML = `<h2 class="sec">🔍 审计中...</h2><div id="auditProg" style="font-size:calc(14px * var(--fs))"></div>`;
     var results = await DISTILL_AUDITOR.auditAll(id, cards.map(function(c){ return c.name; }), {
