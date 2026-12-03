@@ -932,6 +932,19 @@ showATasks(name);
 
 
 /* ================= 写卡助手 ================= */
+/* 写卡页生成卡内的两种方式切换: 一句话描述 (vibeGen) / 名字+设定 (quickGenCard),
+ * 两个 pane 都留在 DOM 里, 只切显隐, 两条生成流程的 id 与函数原样可用 */
+window.genMode = (m)=>{
+const v = document.getElementById("gen_pane_vibe"), q = document.getElementById("gen_pane_quick");
+const tv = document.getElementById("gen_tab_vibe"), tq = document.getElementById("gen_tab_quick");
+if(!v || !q) return;
+const isV = m !== "quick";
+v.style.display = isV ? "" : "none";
+q.style.display = isV ? "none" : "";
+if(tv) tv.className = "btn" + (isV ? "" : " ghost");
+if(tq) tq.className = "btn" + (isV ? " ghost" : "");
+};
+
 window.showWriter = ()=>{
 __backAction = null;
 titleEl.textContent = "写卡助手";
@@ -940,20 +953,24 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 const ss = RP_WRITER.listSessions();
 const cs = RP_WRITER.getCustomChars();
 view.innerHTML = `
-<div class="card"><div class="secttl">✨ AI 生成角色</div>
-<div class="kv">一句话描述你想要的角色, AI 一次生成整张卡: 名字、性格、开场白、示例对话、背景。不满意可换一批, 也可转手动微调。</div>
-<div class="field"><label>Describe your character...（一句话描述）</label><textarea id="vibe_desc" rows="2" maxlength="200" placeholder="比如: 嘴硬心软的落魄书生, 表面清高实则渴望被需要" oninput="taCount('vibe_desc','vibe_desc_cnt',200)"></textarea><div class="kv" id="vibe_desc_cnt" style="text-align:right">0/200</div></div>
+<div class="card"><div class="secttl">✨ 生成角色卡</div>
+<div class="kv">两种方式选一个: 只给一句话描述, 名字性格都由 AI 定; 或先定好名字, 再补一句设定。都是调用一次模型生成整张卡, 不满意可换一批, 也可转手动微调。</div>
+<div class="btnrow" style="margin:10px 0"><button class="btn" id="gen_tab_vibe" onclick="genMode('vibe')">一句话描述</button>
+<button class="btn ghost" id="gen_tab_quick" onclick="genMode('quick')">名字 + 设定</button></div>
+<div id="gen_pane_vibe">
+<div class="field"><label>一句话描述</label><textarea id="vibe_desc" rows="2" maxlength="200" placeholder="比如: 嘴硬心软的落魄书生, 表面清高实则渴望被需要" oninput="taCount('vibe_desc','vibe_desc_cnt',200)"></textarea><div class="kv" id="vibe_desc_cnt" style="text-align:right">0/200</div></div>
 <div class="btnrow"><button class="btn" id="vibe_btn" onclick="vibeGen()">✨ 生成角色卡</button>
-<button class="btn ghost" onclick="vibeToManual()">手动创建</button></div>
+<button class="btn ghost" onclick="vibeToManual()">手动微调</button></div>
 <div id="vibe_status" class="hint"></div>
-<div id="vibe_preview"></div></div>
-<div class="card"><div class="secttl">${icon("dice")} 一键生成角色卡</div>
-<div class="kv">只填名字和一句话设定, 一次调用生成完整卡。可重试、可中断, 失败不影响现有流程。</div>
+<div id="vibe_preview"></div>
+</div>
+<div id="gen_pane_quick" style="display:none">
 <div class="field"><label>名字</label><input id="qg_name" placeholder="如: 沈清辞"></div>
 <div class="field"><label>一句话设定</label><textarea id="qg_premise" rows="2" maxlength="200" placeholder="如: 落魄书生, 表面清高, 说话刻薄但心软" oninput="taCount('qg_premise','qg_premise_cnt',200)"></textarea><div class="kv" id="qg_premise_cnt" style="text-align:right">0/200</div></div>
 <div class="btnrow"><button class="btn" id="qg_btn" onclick="quickGenCard()">${icon("play")} 生成</button>
 <button id="qg_cancel" style="display:none" onclick="quickGenAbort()">中断</button></div>
-<div id="qg_status" class="hint"></div></div>
+<div id="qg_status" class="hint"></div>
+</div></div>
 ${ss.length?`<h2 class="sec">未完成的写卡 (${ss.length})</h2>`+ss.map(x=>`
 <div class="card"><div class="row"><div><div class="name">${esc(RP_WRITER.STEPS[x.step].name)} · 进行中</div>
 <div class="kv">${new Date(x.updatedAt).toLocaleString()} · ${x.history.length} 轮对话</div></div></div>
@@ -1396,11 +1413,11 @@ __backAction = null;
   titleEl.innerHTML = icon("book-open")+" 穿越"; subEl.textContent = "进入书里活";
   const hintTimeline = `<div class="hint" style="margin:0 0 10px">🕰️ 穿越是独立的时间线：这里发生的事，不会影响「聊天」里的对话和记忆。</div>`;
   const modes = [
-    {id:"plotline", ic:"clapperboard", name:"走原著线", desc:"沿导演因果蓝图推进剧情，在决策点做选择", ok:true, seal:"迹"},
-    {id:"soul", ic:"user", name:"魂穿", desc:"成为TA：扮演原著角色，走进TA的人生", ok:true, seal:"魂"},
-    {id:"body", ic:"users", name:"肉身穿越", desc:"成为自己：现代人直穿，或捏一个古代身份", ok:true, seal:"身"},
-    {id:"isekai", ic:"repeat", name:"异世界穿越", desc:"把角色送进另一部作品（林黛玉去水浒）", ok:true, seal:"异"},
-    {id:"party", ic:"chat", name:"组团穿越", desc:"和多名角色组队一起穿", ok:true, seal:"众"},
+    {id:"plotline", ic:"clapperboard", name:"走原著线", desc:"沿导演因果蓝图推进剧情，在决策点做选择", ok:true},
+    {id:"soul", ic:"user", name:"魂穿", desc:"成为TA：扮演原著角色，走进TA的人生", ok:true},
+    {id:"body", ic:"users", name:"肉身穿越", desc:"成为自己：现代人直穿，或捏一个古代身份", ok:true},
+    {id:"isekai", ic:"repeat", name:"异世界穿越", desc:"把角色送进另一部作品（林黛玉去水浒）", ok:true},
+    {id:"party", ic:"chat", name:"组团穿越", desc:"和多名角色组队一起穿", ok:true},
   ];
   const recents = RP_TRAVERSE.recent();
   view.innerHTML = `
@@ -1410,9 +1427,8 @@ __backAction = null;
     <div class="tm-go">›</div>
   </div>
   ${hintTimeline}
-  <div class="travmodes">${modes.map(m=>`
+  <div class="travmodes travmodes-noseal">${modes.map(m=>`
     <div class="travmode${m.ok?"":" locked"}" ${m.ok?`onclick="travMode('${jq(m.id)}')"`:""}>
-      ${m.seal?`<div class="tm-seal" aria-hidden="true">${m.seal}</div>`:""}
       <div class="tm-icon">${icon(m.ic,26)}</div>
       <div class="tm-body"><div class="tm-name">${m.name}</div>
       <div class="tm-desc">${m.desc}</div></div>
@@ -1536,14 +1552,30 @@ function plotlinePickStage(runId){
     const stages = (typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.listStages(runId) : [];
     view.innerHTML = `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>`
       + `<h2 class="sec">选一幕 · ${stages.length} 幕</h2>`
-      + (stages.length ? stages.map(s=>`<div class="card card--tap" onclick="plotlineStart('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">
+      + (stages.length ? stages.map(s=>{ const prog = (s.done>0||s.finished) ? `已走 ${s.done}/${s.total} 段` : `共 ${s.total} 段 · 未开始`;
+        return `<div class="card card--tap" onclick="plotlineStart('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">
         <div class="row"><div><div class="name">${esc(s.title)}</div>
-        <div class="meta">${s.done}/${s.total} 节点（${s.pct}%）${s.finished?' · <span class="badge">已走完</span>':(s.resumable?' · <span class="badge">继续</span>':"")}</div>
-        ${s.description?`<div class="st">${esc(s.description)}</div>`:""}
-        ${s.finished?`<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="event.stopPropagation();plotlineRestartStage('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">🔄 重走这一幕</button></div>`:""}</div><div class="tm-go">›</div></div></div>`).join("")
+        <div class="meta">${prog}${s.finished?' · <span class="badge">已走完</span>':(s.resumable?' · <span class="badge">继续</span>':"")}</div>
+        ${s.description?`<div class="st pls-syn">${esc(s.description)}</div><button class="pls-more" onclick="event.stopPropagation();plotlineStageToggle(this)">详情</button>`:""}
+        ${s.finished?`<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="event.stopPropagation();plotlineRestartStage('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">🔄 重走这一幕</button></div>`:""}</div><div class="tm-go">›</div></div></div>`; }).join("")
         : `<div class="empty">该书暂无导演分幕数据</div>`);
+    /* 梗概没超过两行的卡不给「详情」：展开无东西可看，按钮藏掉 */
+    view.querySelectorAll(".pls-syn").forEach(el=>{
+      if(el.scrollHeight <= el.clientHeight + 2){
+        const b = el.parentElement.querySelector(".pls-more");
+        if(b) b.style.display = "none";
+      }
+    });
     window.scrollTo(0,0);
   });
+}
+/* 选幕卡「详情/收起」：只展开本卡梗概全文，不进幕（按钮已 stopPropagation） */
+function plotlineStageToggle(btn){
+  const card = btn.closest(".card");
+  const syn = card ? card.querySelector(".pls-syn") : null;
+  if(!syn) return;
+  const open = syn.classList.toggle("pls-open");
+  btn.textContent = open ? "收起" : "详情";
 }
 function plotlineStart(runId, stageId, plotrunId){
   let st = plotrunId ? RP_PLOTRUN.load(plotrunId) : null;
