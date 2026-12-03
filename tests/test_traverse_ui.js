@@ -230,6 +230,7 @@ vm.runInContext("window.__setHeadHidden(true)", ctx);   // 滑入沉浸
 t("headhide: 沉浸隐藏", head.style.display === "none");
 vm.runInContext("window.__setHeadHidden(false)", ctx);   // 点按呼出
 t("headhide: 呼出后显示", head.style.display === "");
+log.__fire("wheel");                                     // 【契约变更 2026-12-03 二报】先进场宽限，真实滚动手势解除后才许滑动藏栏
 log.scrollTop = 2000; log.__fire("scroll");              // 上滑 |Δ|=400>8 -> 隐藏
 t("headhide: 滑动后隐藏", head.style.display === "none");
 vm.runInContext("window.__setHeadHidden(false)", ctx);

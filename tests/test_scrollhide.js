@@ -77,6 +77,9 @@ document.getElementById = _origGet;
 // 【契约变更 2026-12-03】进页默认显示顶底栏（不再进场即沉浸——真机实报
 // 「点进剧本后没法返回」）；点按呼出；滑动|Δ|>8 藏；
 // 隐藏时滚动不再反复触发；输入聚焦时不藏。
+// 【契约变更 2026-12-03 二报】进场宽限：第一次真实滚动手势（touchmove
+// 位移>10px / wheel）解除前，scroll 一律不藏栏（治吸底迟发/落图锚定误藏）；
+// 停滑防线：内容在动时的原地 touchend 不算呼出点按（治停滑栏自己冒出来）。
 (function(){
 const head = mkEl();
 const bar = mkEl();
@@ -103,6 +106,7 @@ t("show: 点按呼出顶栏", head.style.display === "");
 t("show: 点按呼出底栏", bar.style.display === "");
 t("show: 摘immersive", lastImmersive()[1] === false);
 
+log.__fire("wheel"); /* 二报契约：先有真实滚动手势解除进场宽限 */
 scrollTo(2000); /* 上滑 |Δ|=400>8 -> 隐藏 */
 t("hide: 滑动隐藏顶栏", head.style.display === "none");
 t("hide: 滑动隐藏底栏", bar.style.display === "none");
@@ -142,8 +146,52 @@ t("settle: 进页默认显示栏位", head3.style.display === "");
 run("window.__setHeadHidden(false)"); /* 已显示，呼出无副作用 */
 scrollTo3(2395); /* |Δ|=5<=8: 抖动不隐藏 */
 t("settle: 8px内抖动不隐藏", head3.style.display === "");
-scrollTo3(2380); /* |Δ|=20>8: 真滑动 -> 隐藏 */
+scrollTo3(2300); /* |Δ|=95>8: 但进场宽限未解除 -> 仍不隐藏（二报新增断言） */
+t("settle: 宽限内大滚动不隐藏", head3.style.display === "");
+log3.__fire("wheel"); /* 真实滚动手势解除宽限 */
+scrollTo3(2200); /* |Δ|=100>8: 真滑动 -> 隐藏 */
 t("settle: 超8px滑动隐藏", head3.style.display === "none");
+})();
+
+// ---------- 进场宽限 + 停滑防线（2026-12-03 真机二报） ----------
+(function(){
+const head = mkEl(); const bar = mkEl(); const log = mkEl();
+Object.assign(log, {scrollHeight: 3000, scrollTop: 2400, clientHeight: 600});
+els["chathead"] = head; els["chatlog"] = log; els["__chatbar"] = bar;
+document.body = {classList: {add(){}, remove(){}, toggle(){}, contains(){ return false; }}};
+document.activeElement = null;
+run("innerHeight = 800"); /* isTap 用视口高判点按区域 */
+run("attachHeadHide()");
+const scrollTo = (st)=>{ log.scrollTop = st; log.__fire("scroll"); };
+
+scrollTo(1500); /* 进场程序化大滚动（吸底迟发/锚定调整） */
+t("grace: 宽限内大幅滚动不藏栏", head.style.display === "");
+t("grace: 初始未解除宽限", run("window.__barsArmed()") === false);
+log.__fire("touchstart"); /* 假 DOM 的 touches 恒为同一点位 */
+log.__fire("touchmove");  /* 位移 0: 不解除宽限 */
+t("grace: 原地触摸不解除宽限", run("window.__barsArmed()") === false);
+scrollTo(1200);
+t("grace: 原地触摸后滚动仍不藏", head.style.display === "");
+log.__fire("wheel");
+t("grace: wheel 解除宽限", run("window.__barsArmed()") === true);
+scrollTo(800);
+t("grace: 解除后滑动藏栏", head.style.display === "none");
+
+/* 停滑防线信号(1)：scroll 刚发生过（内容在惯性运动）时的原地 touchend */
+log.__fire("touchstart");
+log.__fire("touchend");
+t("stop: 停滑触摸不呼出", head.style.display === "none");
+/* 停滑防线信号(2)：信号(1)过期后，触摸期间 scrollTop 仍在动 */
+const until1 = Date.now() + 300; while(Date.now() < until1){}
+log.__fire("touchstart");
+scrollTo(760); /* 触摸期间残余惯性滚了 40px */
+log.__fire("touchend");
+t("stop: 触摸期间仍在滚动不呼出", head.style.display === "none");
+/* 内容静止后真点按：照常呼出 */
+const until2 = Date.now() + 300; while(Date.now() < until2){}
+log.__fire("touchstart");
+log.__fire("touchend");
+t("stop: 静止后点按仍呼出", head.style.display === "");
 })();
 
 // ---------- streamToken: 上滑时不拽回底部 ----------

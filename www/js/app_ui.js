@@ -95,6 +95,7 @@ function showPenWait(){
   hidePenWait();
   const emp = log.querySelector(".empty"); if(emp) emp.remove();
   log.insertAdjacentHTML("beforeend", penWaitHTML(penWaitName()));
+  try{ markProgScroll(); }catch(e){}
   try{ log.scrollTop = log.scrollHeight; }catch(e){}
 }
 window.showPenWait = showPenWait;

@@ -195,7 +195,7 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l) l.scrollTop = l.scrollHeight; };
+b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){} l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
 }
@@ -219,7 +219,7 @@ function setBars(v){
    * 消息区被顶下去一行、首行被切(2026-11-23 真机实报, 掷骰气泡)。 */
   /* 同理迟出生的还有 soul 头卡/快捷条(applySoulWarm 在 attach 之后才造)与
    * 聊天内搜索条，一并现查收编(2026-12-03 盘点: soul 两件套从未接入沉浸)。 */
-  ["simbar", "sw_chead", "sw_quick", "chatsearch"].forEach(function(id){
+  ["simbar", "sw_chead", "sw_quick", "chatsearch", "ctxbar"].forEach(function(id){
     const el = document.getElementById(id);
     if(el && bars.indexOf(el) < 0) bars.push(el);
   });
@@ -309,10 +309,43 @@ function maybeImmGuide(){
    不触发消息的编辑栏（capture 拦截 + 吞掉事件）；栏显示时点空白处隐藏栏。
    轻点判定：位移<12px、时长<400ms；中部区域为屏幕 20%~80%。 */
 let tsX=0, tsY=0, tsT=0;
+/* 显隐状态机的时间戳（进场宽限 + 停滑防线共用）：
+ * lastScrollEvtAt = 最近一次 scroll 事件时刻；tsScrollEvtAt/tsScrollTop =
+ * 本次触摸开始那一刻的快照；armY = 本次触摸起点 Y（算 touchmove 位移用）。 */
+let lastScrollEvtAt = 0, tsScrollEvtAt = 0, tsScrollTop = 0, armY = null;
 log.addEventListener("touchstart", (e)=>{
   const t = e.touches[0];
   tsX = t.clientX; tsY = t.clientY; tsT = Date.now();
+  tsScrollEvtAt = lastScrollEvtAt;
+  tsScrollTop = log.scrollTop;
+  armY = t.clientY;
 }, {passive:true});
+/* 进场宽限（2026-12-03 真机二报）：进场头几秒的滚动全是程序化的——吸底的
+ * scroll 事件在长历史渲染长任务下迟发（实测 234ms，早过 120ms 抑制窗口）、
+ * CG 图迟到落图触发滚动锚定调整、字体落定——bb48591 的进场 setBars(true)
+ * 被它们逐个打掉，真机必现、无头偶发。语义：用户第一次真实滚动手势
+ * （touchmove 累计位移 >10px，或 wheel）解除宽限；在此之前 scroll 一律
+ * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
+ * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
+let barsArmed = false;
+log.addEventListener("touchmove", (e)=>{
+  if(barsArmed || armY == null) return;
+  const t = e.touches[0];
+  if(t && Math.abs(t.clientY - armY) > 10) barsArmed = true;
+}, {passive:true});
+log.addEventListener("wheel", ()=>{ barsArmed = true; }, {passive:true});
+window.__barsArmed = ()=>barsArmed;
+/* 停滑触摸判定（2026-12-03 真机二报）：看历史时手指停下/松开、或伸手按住
+ * 正在惯性滚动的内容止滑，这次触摸位移 <12px、时长 <400ms，会被 isTap
+ * 误判成「点按呼出」——用户没想呼出，栏自己冒出来。区分信号：(1) 触摸
+ * 开始前 250ms 内刚有 scroll 事件 = 内容还在惯性运动，这次触摸是来止滑
+ * 的；(2) 触摸期间 scrollTop 动了 >8px = 残余惯性在本次触摸内仍在滚。
+ * 命中任一 → 不是呼出点按，吞掉本次呼出（内容静止后再点一次照常呼出）。 */
+function tapIsScrollStop(){
+  if(tsScrollEvtAt && (tsT - tsScrollEvtAt) < 250) return true;
+  if(Math.abs(log.scrollTop - tsScrollTop) > 8) return true;
+  return false;
+}
 function isTap(clientX, clientY){
   /* 移动端用 touchstart 记录的起点；桌面端直接视为 tap */
   if(tsT){
@@ -346,6 +379,7 @@ log.addEventListener("touchend", (e)=>{
   if(immTapInteractive(e.target)) return;
   const t = e.changedTouches[0];
   if(!isTap(t.clientX, t.clientY)) return;
+  if(tapIsScrollStop()) return; /* 止滑/停滑触摸，不是呼出点按 */
   if(!barsVisible){
     setBars(true);
     window.__barsRevealTs = Date.now();
@@ -365,13 +399,15 @@ log.addEventListener("click", (e)=>{
     setBars(false);
   }
 }, true);
-/* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏） */
+/* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
+ * 进场宽限未解除时一律不藏，见上方 barsArmed） */
 let lastST = log.scrollTop;
 let __awayT = 0;
 log.addEventListener("scroll", ()=>{
   const st = log.scrollTop;
+  lastScrollEvtAt = Date.now();
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(!progScroll && Math.abs(st - lastST) > 8 && barsVisible){
+  if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");
@@ -380,7 +416,7 @@ log.addEventListener("scroll", ()=>{
   /* 滑动让路(2026-11-23 用户实报): 沉浸态常驻的细输入条与小助手灯泡, 滚动中也得藏。
    * 灯泡的 .away 样式早就写好了, 却从来没人给它加这个类 —— 样式在、接线无, 灯泡纹丝不动;
    * 细条同理补 .away。停稳 650ms 后一并放回。 */
-  if(Math.abs(st - lastST) > 2){
+  if(barsArmed && Math.abs(st - lastST) > 2){
     const fab = document.getElementById("asst_fab");
     const strip = document.getElementById("immstrip");
     if(fab) fab.classList.add("away");

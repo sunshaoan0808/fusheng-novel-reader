@@ -607,7 +607,7 @@ const _sig = chatRenderSig(_k, h);
 const _domFresh = !log.firstChild;
 if(_sig === __chatRenderSig && !(_domFresh && h.length)){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
-  if(forceBottom){ try{ log.scrollTop = log.scrollHeight; }catch(e){} }
+  if(forceBottom){ try{ markProgScroll(); }catch(e){} try{ log.scrollTop = log.scrollHeight; }catch(e){} }
   return;
 }
 __chatRenderSig = _sig;
