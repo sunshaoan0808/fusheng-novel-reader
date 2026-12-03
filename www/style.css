@@ -331,9 +331,9 @@ body{
   border:1px solid rgba(236,228,211,.10); border-radius:14px;
   box-shadow:0 4px 14px rgba(0,0,0,.28), inset 0 1px 0 rgba(242,221,171,.05);
   padding:10px 16px; font-size:calc(16px * var(--fs)); line-height:26px; word-break:break-word;
-  transition:transform .12s ease, border-color .12s ease;
+  transition:border-color .12s ease;
 }
-.bubble:active{transform:scale(.985);}
+/* 正文气泡不做按压缩放：正文是阅读面不是按钮，:active scale 会让整段文字点一下缩一下再弹回（2026-12-03 用户实报） */
 .bubble p{margin:.4em 0;} .bubble p:first-child{margin-top:0;} .bubble p:last-child{margin-bottom:0;}
 .bubble ul{margin:.4em 0; padding-left:1.2em;}
 .bubble code{background:var(--bg); padding:1px 6px; border-radius:5px; font-size:calc(13px * var(--fs)); color:var(--gold-soft);}
@@ -1983,7 +1983,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   .travmode{animation:none;}
   .skel::after{animation:none;}
   button:not(:disabled):not(.off):active,
-  .card--tap:active, .bubble:active, .charcard:active, .travmode:active,
+  .card--tap:active, .charcard:active, .travmode:active,
   .optbtn:active, .bw-card:active, .go-enter:active, .railcard:active,
   .drawer .ditem:not(.danger):active{transform:none;}
 }
