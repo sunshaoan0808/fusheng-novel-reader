@@ -14,7 +14,7 @@ let armedWith = null;
 let loreStore = [];
 const DATA = {
   index: [{run_id: "r1", novel: "旧梦怪诞", characters: ["林远", "苏清禾"], has_worldcard: true}],
-  runs: {r1: {run_id: "r1", novel: "旧梦怪诞", characters: ["林远", "苏清禾"],
+  runs: {r1: {run_id: "r1", novel: "旧梦怪诞", n_chunks: 3, characters: ["林远", "苏清禾"],
     worldbook: [{category: "geography", title: "村庄地理", trigger_keywords: ["老槐树"], rules: ["村口有老槐树"]}],
     relations: [{source_character: "林远", target_character: "苏清禾", relationship_summary: "母子", metrics: {trust_level: 0.8, affection_level: 0.9}}],
     arcs: [{character: "林远", arc_type: "growth", arc_start: "起", arc_mid: "中", arc_end: "终"}],
@@ -58,6 +58,14 @@ const ctx = {
   RP_WRITER: {CARD_FIELDS: ["core_identity", "core_traits"], findCustom: () => null,
     quickFinish: (name) => name, getCustomChars: () => [], saveCustomChars: () => {}},
   AGENT_PUSHSTORY: {arm: (id, mode) => { armedWith = {id, mode}; }},
+  RP_ORIG: {
+    availFor: (runId) => runId === "r1" ? {bookId: "r1", title: "旧梦怪诞"} : null,
+    ensure: async () => ({title: "旧梦怪诞", chapters: [
+      {t: "第一章 起", x: "林远放暑假回村，村口有个圆坑，老杨头蹲在坑边抽烟。"},
+      {t: "第二章 承", x: "圆坑一夜之间变大了，苏清禾从城里回来，站在坑边看了很久。"},
+      {t: "第三章 末", x: "铁门在梦里打开，林远走了进去，一切揭晓。"},
+    ]}),
+  },
 };
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
@@ -100,6 +108,15 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   t("未来回收点被 redact", f.indexOf("ch020") < 0 && f.indexOf("尚未回收") >= 0);
   t("已到达伏笔可见", f.indexOf("早期小坑") >= 0 && f.indexOf("已回收证据") >= 0);
 
+  /* 3b) 原著防剧透门（须在第 4 组解锁前测：解锁是模块级状态） */
+  const lockOrig = {runId: "r1", spoiler: {stageIdx: 0, chunkMax: 1}};
+  const sg = await A._tools.search_original.run({keyword: "铁门"}, lockOrig);
+  t("锁定搜不到后段", sg.indexOf("没找到") >= 0 && sg.indexOf("防剧透") >= 0);
+  const rd3 = await A._tools.read_original.run({chapter: 3}, lockOrig);
+  t("锁定读后段被挡", rd3.indexOf("防剧透锁挡住") >= 0);
+  const rd1 = await A._tools.read_original.run({chapter: 1}, lockOrig);
+  t("锁定读已放行章", rd1.indexOf("圆坑") >= 0 && rd1.indexOf("第 1/3 章") >= 0);
+
   /* 4) 写工具: 只出改动单, 不执行; 确认后才执行并续跑 */
   script = ['<tool>{"name":"director_set_style","args":{"style":"mystery"}}</tool>'];
   r = await A.chat("把导演切成悬疑", CFG, callChat, {runId: "r1"}, {});
@@ -132,7 +149,7 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   const d2b = A._tools.get_stage_detail.run({stage: 2}, lockCtx);
   t("解锁后未来幕可见", d2b.indexOf("绝密节点") >= 0);
   const ol2 = A._tools.get_outline.run({}, lockCtx);
-  t("解锁后大纲可读且标注非全文", ol2.indexOf("结局走向揭晓") >= 0 && ol2.indexOf("不是原文全文") >= 0);
+  t("解锁后大纲可读且标注非原文", ol2.indexOf("结局走向揭晓") >= 0 && ol2.indexOf("是大纲不是原文") >= 0 && ol2.indexOf("search_original") >= 0);
 
   /* 8) 步数上限: 模型无限调工具时引擎收口 */
   A.clearHistory();
@@ -189,6 +206,19 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   script = ["这本书讲的是众好汉聚义的故事。".repeat(16) + "你问的哪本书就是它。"];
   r = await A.chat("讲讲这本书", CFG, callChat, {runId: "r1"}, {});
   t("长答复不误伤", r.text.indexOf("聚义") >= 0 && script.length === 0);
+
+  /* 11) 书架二三期（2026-12-03）: 原著检索/按章读/防剧透门/交叉对照/关系预取修复 */
+  const so = await A._tools.search_original.run({keyword: "圆坑"}, {runId: "r1"});
+  t("原著检索命中带章回", so.indexOf("【第1章") >= 0 && so.indexOf("圆坑") >= 0);
+  const cmp = await A._tools.compare_original.run({name: "林远"}, {runId: "r1", charName: "林远"});
+  t("对照两栏齐", cmp.indexOf("【原著里的「林远」】") >= 0 && cmp.indexOf("【你演成的「林远」】") >= 0);
+  t("对照带演化侧关系", cmp.indexOf("母子") >= 0);
+  A.clearHistory();
+  script = ["他们是母子，关系很亲近。"];
+  r = await A.chat("林远和苏清禾关系怎么样", CFG, callChat, {runId: "r1"}, {});
+  const pm2 = JSON.stringify(lastMsgs);
+  t("关系预取真注入", pm2.indexOf("[系统预取·工具结果·get_relations]") >= 0);
+  t("无假工具名残留", pm2.indexOf("没有这个工具") < 0);
 
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

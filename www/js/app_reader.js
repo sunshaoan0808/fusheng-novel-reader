@@ -26,6 +26,8 @@ window.rdSetFs = (d)=>{
   if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
 };
 
+/* 书详情页「读原著」入口：back 需回到对应 run 详情，抽成全局函数供横幅按钮调用 */
+window.openReaderFromRun = (bookId, runId)=>{ openReader(bookId, ()=>openRun(runId)); };
 window.openReader = (bookId, back)=>{
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
   __backAction = ()=>{ rdSaveProg(); (RD.back || showRuns)(); };
@@ -60,13 +62,16 @@ function rdRenderChapter(ratio){
   <span class="rd-fs"><button class="btn ghost" onclick="rdSetFs(-1)">A-</button><button class="btn ghost" onclick="rdSetFs(1)">A+</button></span>
 </div>
 <h2 class="sec rd-chtitle">${esc(ch.t || "")}</h2>
-<div id="rd_body" class="rd-body" style="font-size:calc(${rdFs()}px * var(--fs))">${paras || `<p class="rd-empty">（本章无正文）</p>`}</div>
+<div id="rd_body" class="rd-body" style="font-size:calc(${Number(rdFs())}px * var(--fs))">` + (paras || '<p class="rd-empty">（本章无正文）</p>') + `</div>
 <div class="rd-nav">
-  <button class="btn ghost" ${RD.ch<=0?"disabled":""} onclick="rdGo(${RD.ch-1})">← 上一章</button>
+  <button class="btn ghost" id="rd_prev">← 上一章</button>
   <button class="btn ghost" onclick="rdChapterList()">目录</button>
-  <button class="btn ghost" ${RD.ch>=data.chapters.length-1?"disabled":""} onclick="rdGo(${RD.ch+1})">下一章 →</button>
+  <button class="btn ghost" id="rd_next">下一章 →</button>
 </div>
 <div style="height:76px"></div>`;
+  const pv = document.getElementById("rd_prev"), nx = document.getElementById("rd_next");
+  if(pv){ pv.disabled = RD.ch <= 0; pv.onclick = ()=>rdGo(RD.ch - 1); }
+  if(nx){ nx.disabled = RD.ch >= data.chapters.length - 1; nx.onclick = ()=>rdGo(RD.ch + 1); }
   if(!__rdScrollBound){
     __rdScrollBound = true;
     let t = 0;
@@ -86,8 +91,11 @@ window.rdChapterList = ()=>{
   subEl.textContent = `共 ${RD.data.chapters.length} 章`;
   view.innerHTML = `<button class="back" onclick="rdRenderChapter(0)">${icon("back")} 回到正文</button>` +
     RD.data.chapters.map((c, i)=>
-      `<div class="rd-chitem${i===RD.ch?" cur":""}" onclick="rdGo(${i})">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
+      `<div class="rd-chitem${i===RD.ch?" cur":""}" data-i="${i}">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
     `<div style="height:76px"></div>`;
+  view.querySelectorAll(".rd-chitem").forEach(el=>{
+    el.addEventListener("click", ()=>rdGo(parseInt(el.getAttribute("data-i"), 10)));
+  });
   window.scrollTo(0, 0);
 };
 

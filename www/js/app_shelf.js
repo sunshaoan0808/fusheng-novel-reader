@@ -64,7 +64,7 @@ try{
 const av = (typeof RP_ORIG !== "undefined" && RUN) ? RP_ORIG.availFor(RUN.run_id, RUN.novel) : null;
 if(av && view && !view.querySelector(".runread"))
   view.insertAdjacentHTML("afterbegin",
-  `<div class="runread"><button class="btn ghost" onclick="openReader('${jq(av.bookId)}', ()=>openRun('${jq(RUN.run_id)}'))">${icon("books")} 读原著 · 《${esc(av.title)}》</button></div>`);
+  `<div class="runread"><button class="btn ghost" onclick="openReaderFromRun('${jq(av.bookId)}','${jq(RUN.run_id)}')">${icon("books")} 读原著 · 《${esc(av.title)}》</button></div>`);
 }catch(e){}
 try{
 const cover = (window.BOOKCOVER||{})[RUN.novel];

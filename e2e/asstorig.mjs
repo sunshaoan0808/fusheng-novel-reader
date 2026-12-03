@@ -1,0 +1,35 @@
+// 书架二三期 e2e：助手原著工具对真数据（旧梦原著经 RP_ORIG 懒加载）。
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:8901";
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+await ctx.addInitScript(() => { try { localStorage.setItem("nd_onboarded", "1"); } catch (e) {} });
+const page = await ctx.newPage();
+page.on("pageerror", (e) => console.log("PAGEERROR:", String(e && e.message || e)));
+await page.goto(BASE + "/index.html", { waitUntil: "load" });
+await page.waitForFunction(() => typeof ASSISTANT !== "undefined" && ASSISTANT._tools, null, { timeout: 20000 });
+const r = await page.evaluate(async () => {
+  const out = {};
+  const T = ASSISTANT._tools;
+  out.hasTools = ["search_original", "read_original", "compare_original"].every(k => !!T[k]);
+  const so = await T.search_original.run({ keyword: "圆坑" }, { runId: "jiumeng" });
+  out.search = so;
+  const rd = await T.read_original.run({ chapter: 1 }, { runId: "jiumeng" });
+  out.read = rd.slice(0, 120);
+  const cmp = await T.compare_original.run({ name: "林远" }, { runId: "jiumeng", charName: "林远" });
+  out.compare = cmp;
+  const chips = ASSISTANT.chips().map(c => c.label).join(" ");
+  out.chips = chips;
+  return out;
+});
+t("三件原著工具在目录", r.hasTools);
+t("真原著搜到圆坑带章回", /【第\d+章/.test(r.search) && r.search.includes("圆坑"));
+t("按章读有正文", r.read.length > 60);
+t("对照两栏齐", r.compare.includes("【原著里的「林远」】") && r.compare.includes("【你演成的「林远」】"));
+t("对照带分歧指令", r.compare.includes("命运被改了"));
+t("面板有原著对照 chip", r.chips.includes("原著对照"));
+await browser.close();
+console.log("asstorig e2e: " + pass + " pass, " + fail + " fail");
+process.exit(fail ? 1 : 0);
