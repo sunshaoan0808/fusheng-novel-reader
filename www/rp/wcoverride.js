@@ -185,6 +185,30 @@ function isCustomStage(runId, stageId){
   return load(runId).addedStages.some(function(s){ return s.id === stageId; });
 }
 
+/* 幕列表（小助手写后复核用，assistant.js VERIFIES 消费 .title/.length）：
+ * 形状与 RP_PLOTRUN.listStages 对齐（id/title/description/total/done/pct/
+ * resumable/finished/plotrunId）。剧情运行时在场时直接委托它——它读的
+ * 正是本模块合并后的世界卡，两处口径永远一致；运行时不在场（独立加载）
+ * 时用合并结果自算，进度字段无状态可读、归零。 */
+function listStages(runId){
+  try{
+    if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function")
+      return RP_PLOTRUN.listStages(runId);
+  }catch(e){}
+  var wc = null;
+  try{ if(typeof window !== "undefined") wc = window["__WORLDCARD_" + runId] || null; }catch(e){}
+  if(wc) wc = merged(runId, wc);
+  var dd = wc && (wc.directorDefinitions || [])[0];
+  var stages = (dd && dd.stages) || [], nodes = (dd && dd.nodes) || [];
+  return stages.map(function(s){
+    var total = 0;
+    nodes.forEach(function(n){ if(n && n.stageId === s.id) total++; });
+    return {id: s.id, title: s.title, description: s.description,
+      total: total, done: 0, pct: 0, resumable: false, finished: false,
+      plotrunId: null, custom: !!s.custom};
+  });
+}
+
 function importOverride(runId, data){
   if(!data || !Array.isArray(data.addedStages) || !Array.isArray(data.addedNodes))
     return {err: "格式不对：需要含 addedStages / addedNodes 的自定义幕 JSON。"};
@@ -206,5 +230,6 @@ function importOverride(runId, data){
 return {key: key, load: load, save: save, has: has, merged: merged,
   importOverride: importOverride,
   addStage: addStage, addNode: addNode, editStage: editStage, editNode: editNode,
-  deleteStage: deleteStage, setHidden: setHidden, isCustomStage: isCustomStage};
+  deleteStage: deleteStage, setHidden: setHidden, isCustomStage: isCustomStage,
+  listStages: listStages};
 })();

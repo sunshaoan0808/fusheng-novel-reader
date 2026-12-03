@@ -26,7 +26,7 @@ function showBagQuest(){
         const cur = st ? RP_PLOTRUN.currentNode(st) : null;
         const stage = st ? RP_PLOTRUN.stageOf(st, st.stageId) : null;
         if(st && stage){
-          const done = (stage.nodeIds || []).filter(id => st.nodes[id] && st.nodes[id].status === "done").length;
+          const done = (stage.nodeIds || []).filter(id => (st.completedNodeIds || []).indexOf(id) >= 0).length;
           html += `<h2 class="sec">正在走的剧情</h2><div class="card">`
             + `<div class="kvline">当前幕：${esc(stage.title || "")}（${done}/${(stage.nodeIds || []).length}）</div>`
             + (cur ? `<div class="kvline">当前事件：${esc(cur.title || "")}</div>` : `<div class="kvline">本幕已走完</div>`)

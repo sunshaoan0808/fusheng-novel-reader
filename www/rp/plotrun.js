@@ -153,6 +153,21 @@ function revertLast(state){
   save(state);
   return state;
 }
+/* 当前节点对象（行囊页等只读展示用）：无当前节点（未开/已走完）返回 null */
+function currentNode(state){
+  if(!state || !state.currentNodeId) return null;
+  return nodeById(state.runId, state.currentNodeId);
+}
+/* 某幕的蓝图对象 + 本幕节点 id 列表（nodeIds 现算，不污染世界卡缓存） */
+function stageOf(state, stageId){
+  if(!state) return null;
+  var s = stageById(state.runId, stageId || state.stageId);
+  if(!s) return null;
+  var out = {};
+  for(var k in s) out[k] = s[k];
+  out.nodeIds = stageNodes(state.runId, s.id).map(function(n){ return n.id; });
+  return out;
+}
 function progress(state){
   if(!state) return { done:0, total:0, pct:0 };
   var total = stageNodes(state.runId, state.stageId).length;
@@ -411,6 +426,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
+  currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
   hudHTML:hudHTML, listStages:listStages, latestFor:latestFor, allStates:allStates,

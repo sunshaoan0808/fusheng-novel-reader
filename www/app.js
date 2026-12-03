@@ -80,8 +80,8 @@ const lsPct = Math.min(100, (su.lsTotal||0) / (su.lsQuota||1) * 100);
 const warn = lsPct >= 80;
 return `<div class="setcard"><h3>本地存储用量</h3>
 <div class="storbar"><div class="storbar-fg${warn?" warn":""}" style="width:${pct.toFixed(1)}%"></div></div>
-<div class="stornum${warn?" warn":""}">${fmtBytes(su.total)} / 2 GB（${pct.toFixed(0)}%）${warn?" · 空间告急，建议清理":""}</div>
-<div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">上限 5MB，超限聊天无法保存</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} / 5 MB（${lsPct.toFixed(0)}%）</span></div>
+<div class="stornum">${fmtBytes(su.total)} / 2 GB（${pct.toFixed(0)}%）</div>
+<div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">上限 5MB，超限聊天无法保存</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} / 5 MB（${lsPct.toFixed(0)}%）${warn?" · 空间告急，建议清理":""}</span></div>
 ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} 项 · ${fmtBytes(g.bytes)}</span></div>`).join("")}
 <div class="storow" id="fileline"><span>大文件存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">App 私有目录，上限 2GB</small></span><span>${su.fileCount} 个文件 · ${fmtBytes(su.fileBytes)}</span></div>
 <div class="storow" id="idbline"><span>浏览器大文件存储（估算）</span><span>统计中…</span></div>
@@ -531,6 +531,15 @@ let _stParams = null;
 try{ const _p = (typeof RP_PRESET!=="undefined") ? RP_PRESET.get(_stId) : null; _stParams = _p ? _p.params : null; }catch(e){}
 const _tempInput = Math.max(0,Math.min(1.5,parseFloat($("#r_temp").value)||0.9));
 const _topPInput = Math.max(0,Math.min(1,parseFloat($("#r_topp").value)||1));
+/* 迁移标记带回：saveRpCfg 是整对象覆盖写，新对象不带 _migResp2000/_migCtx32k
+ * 就会把标记抹掉，下次启动 migrateRpCfgOnce/migrateRpCfgCtxOnce 误判未迁移，
+ * 把用户自设的 512/8192 又改回 2000/32768（静默改值）。从现有存储对象原样
+ * 带回（缺失则不写、保持缺失），标记只防重复迁移，用户填什么值都尊重。 */
+const _mig = {};
+try{ const _oldCfg = JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {};
+if(_oldCfg._migResp2000 !== undefined) _mig._migResp2000 = _oldCfg._migResp2000;
+if(_oldCfg._migCtx32k !== undefined) _mig._migCtx32k = _oldCfg._migCtx32k;
+}catch(e){}
 saveRpCfg({maxContext:Math.max(2048,parseInt($("#r_ctx").value)||32768),
 respTokens:Math.max(128,parseInt($("#r_resp").value)||512),
 summaryModel:$("#r_summ").value.trim(),
@@ -563,7 +572,8 @@ directorTier:$("#r_dir_tier")?$("#r_dir_tier").value:"sentinel",
 directorStyle:$("#r_dir_style")?$("#r_dir_style").value:"slowburn",
 directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")||5),
 directorStale:Math.max(3,parseInt($("#r_dir_stale")?$("#r_dir_stale").value:"8")||8),
-directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim()});
+directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim(),
+_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k});
 /* P2: 壁纸/字体 */
 try{
 if(typeof RP_APPEAR!=="undefined"){
@@ -1511,7 +1521,8 @@ function plotlinePickStage(runId){
       + (stages.length ? stages.map(s=>`<div class="card card--tap" onclick="plotlineStart('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">
         <div class="row"><div><div class="name">${esc(s.title)}</div>
         <div class="meta">${s.done}/${s.total} 节点（${s.pct}%）${s.finished?' · <span class="badge">已走完</span>':(s.resumable?' · <span class="badge">继续</span>':"")}</div>
-        ${s.description?`<div class="st">${esc(s.description)}</div>`:""}</div><div class="tm-go">›</div></div></div>`).join("")
+        ${s.description?`<div class="st">${esc(s.description)}</div>`:""}
+        ${s.finished?`<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="event.stopPropagation();plotlineRestartStage('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">🔄 重走这一幕</button></div>`:""}</div><div class="tm-go">›</div></div></div>`).join("")
         : `<div class="empty">该书暂无导演分幕数据</div>`);
     window.scrollTo(0,0);
   });
@@ -1519,12 +1530,30 @@ function plotlinePickStage(runId){
 function plotlineStart(runId, stageId, plotrunId){
   let st = plotrunId ? RP_PLOTRUN.load(plotrunId) : null;
   if(!st) st = RP_PLOTRUN.start(runId, stageId);
-  const idx = (window.__DATA__ && window.__DATA__.index) || [];
-  const r = idx.find(x=>x.run_id===runId) || {};
-  const sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
-    worldName:r.novel||runId, charName:"", anchorTitle:(function(){ try{ var ss = RP_PLOTRUN.listStages(runId); var s0 = ss.find(function(x){ return x.id===stageId; }); return (s0 && s0.title) || "走原著线"; }catch(e){ return "走原著线"; } })(), plotrunId:st.id});
+  /* 续玩优先 resume 已绑定这个剧情进度的穿越会话（续上旧对话，不重种开场白）；
+     只有从没有过会话（首次进入 / 新建 state 如金路、NG+、重走）才新建。
+     recent() 最近优先，取第一个命中即可。 */
+  let sess = null;
+  try{
+    const rec = RP_TRAVERSE.recent();
+    for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
+  }catch(e){}
+  if(!sess){
+    const idx = (window.__DATA__ && window.__DATA__.index) || [];
+    const r = idx.find(x=>x.run_id===runId) || {};
+    sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
+      worldName:r.novel||runId, charName:"", anchorTitle:(function(){ try{ var ss = RP_PLOTRUN.listStages(runId); var s0 = ss.find(function(x){ return x.id===stageId; }); return (s0 && s0.title) || "走原著线"; }catch(e){ return "走原著线"; } })(), plotrunId:st.id});
+  }
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
+}
+/* 已走完的幕「重走这一幕」：清掉该幕旧进度并全新开局（结算卡文案承诺的入口）。
+ * 只重置这一幕的 state；旧会话绑的是旧 state id，新 state 匹配不到旧会话，
+ * plotlineStart 自然新建会话，不会串旧对话。 */
+function plotlineRestartStage(runId, stageId, plotrunId){
+  if(!confirm("重走这一幕会清掉这一幕已经走过的进度，确定重走？")) return;
+  if(plotrunId) RP_PLOTRUN.reset(plotrunId);
+  plotlineStart(runId, stageId, "");
 }
 /* 结算卡「进入下一幕」：与选幕列表点下一幕等价（新建剧情进度+会话） */
 function plotlineNextStage(runId, stageId){
