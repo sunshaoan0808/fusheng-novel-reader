@@ -36,15 +36,27 @@ async function seed() {
     const cur = RP_PLOTRUN.nodeById("jiumeng", st.currentNodeId);
     const lastStage = d0.stages[d0.stages.length - 1];
     const lastTitles = (lastStage.nodeIds || []).map(id => (RP_PLOTRUN.nodeById("jiumeng", id) || {}).title).filter(Boolean);
-    saveHist("jiumeng", "林远", [
+    return { curTitle: cur ? cur.title : "", lastTitles, doneCount: (st.completedNodeIds || []).length, stateId: st.id };
+  });
+  await page.evaluate(() => chatWith("jiumeng", "林远"));
+  /* 林远卡有 4 个开场：chatWith 只弹开场选择、不进聊天，CHAT 不设值，
+   * 助手会全程无上下文（无预取/快照/聊天记录可读）。必须点掉第一个开场
+   * 才算真进了聊天——2026-12-03 晚才发现，此前所有跑分都是降级模式。 */
+  await page.waitForTimeout(400);
+  await page.evaluate(() => { const it = document.querySelector("#opensheet .opitem"); if (it) it.click(); });
+  await page.waitForFunction(() => { const c = asstCtx(); return c && c.runId === "jiumeng"; }, null, { timeout: 15000 });
+  /* 聊天夹具必须进聊后再灌：选开场会以开场白重置历史，先灌会被冲掉
+   * （AGENTS.md 种子口径；Q6 此前反复测不到现场就是栽在这里）。 */
+  await page.evaluate(() => {
+    saveHist(chatKey("jiumeng", "林远"), [
       { role: "user", content: "昨天我又看见村东边那个圆坑了，边上还是湿的。" },
       { role: "assistant", content: "林远站在坑边，盯着那圈湿痕看了很久。老杨头说过，这坑每逢下雨就会冒水，可昨天明明没下雨。" },
       { role: "user", content: "老杨头的话能信吗？他总神神叨叨的。" },
       { role: "assistant", content: "林远没接话，只是把老杨头提过的那句「墙会记事」在心里又过了一遍。" },
     ]);
-    return { curTitle: cur ? cur.title : "", lastTitles, doneCount: (st.completedNodeIds || []).length, stateId: st.id };
+    if (typeof renderChat === "function") renderChat();
   });
-  await page.evaluate(() => chatWith("jiumeng", "林远"));
+  await page.waitForTimeout(400);
   /* 对话落盘后每题之间必须清助手历史，否则上一题的 convo 会被恢复进下一题 */
   await page.evaluate(() => { try { ASSISTANT.clearHistory(); } catch (e) {} });
   await page.waitForTimeout(1200);
@@ -67,6 +79,8 @@ async function ask(text) {
       const confirm = !!document.querySelector(".asst_confirm");
       return { n: ai.length, text: ai.length > b ? ai[ai.length - 1].innerText : "", tools, confirm };
     }, before);
+    if (cur.n > before && cur.text && cur.text.indexOf("出错了：") === 0)
+      return { text: cur.text, tools: cur.tools, confirm: cur.confirm, ms: Date.now() - t0 };
     if (cur.n > before && cur.text && !cur.text.includes("想一想") && cur.text.trim().length > 8) {
       if (cur.text === lastText) { stable++; if (stable >= 1) return { text: cur.text, tools: cur.tools, confirm: cur.confirm, ms: Date.now() - t0 }; }
       else { lastText = cur.text; stable = 0; }
