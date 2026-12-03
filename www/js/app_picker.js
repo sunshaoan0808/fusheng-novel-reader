@@ -248,8 +248,10 @@ try{
     wrap.appendChild(st);
   }
 }catch(e){}
-/* 初始：隐藏，进入全屏沉浸 */
-setBars(false);
+/* 初始：显示顶底栏（返回/输入都在手边）；沉浸改为滑动后才发生——
+ * 旧版进场即 setBars(false) 全屏沉浸，顶栏（含返回按钮）进场即不在屏上，
+ * 恢复只靠点中部/细条/键盘等隐性路径，真机实报「点进剧本后没法返回」。 */
+setBars(true);
 /* 动效预设（灵动/绚烂）：进场窗口内给消息挂级联浮现，1.6s 后摘除——
    只在进场时播一次，之后发消息/重渲染不重播（CSS 侧按 .entering 命中） */
 try{
@@ -262,10 +264,11 @@ try{
 }catch(e){}
 /* 兼容旧测试钩子：__setHeadHidden(true)=隐藏，(false)=显示 */
 window.__setHeadHidden = (hide)=>setBars(!hide);
-/* P0-1 首屏死路：进入聊天三栏全收起，输入框/顶栏都不在屏上，唯一的恢复入口
-   是"点屏幕中间"——既没有任何提示，键盘用户更是完全走不通。补三条路：
+/* P0-1 首屏死路（旧版进场即沉浸时）：进入聊天三栏全收起，输入框/顶栏都不在屏上，
+   唯一的恢复入口是"点屏幕中间"——既没有任何提示，键盘用户更是完全走不通。补三条路：
    (1) window.__showBars 供键盘/外部调用；(2) document 级 Escape 与可打印键
-       自动唤回（全局只挂一次，避免每次进聊天重复叠加）；(3) 一次性居中引导。*/
+       自动唤回（全局只挂一次，避免每次进聊天重复叠加）；(3) 一次性居中引导
+       （触发点已挪到「第一次把栏滑没时」，见下方 maybeImmGuide）。*/
 window.__showBars = ()=>{ if(!barsVisible) setBars(true); };
 if(!window.__immKeysBound){
   window.__immKeysBound = true;
@@ -282,23 +285,26 @@ if(!window.__immKeysBound){
 }
 window.__immActive = true;
 window.__barsVisible = barsVisible;
-try{
-  if(!localStorage.getItem("nd_immguide")){
-    setTimeout(()=>{
-      const _tip = ()=>{
-      /* 用户自己先唤出来了：这次不打扰，也不写标志 —— 否则 TA 永远看不到了 */
+/* 一次性引导（nd_immguide）：进场默认显示栏位，旧版那张进场弹的「唤回完整
+ * 输入栏」卡前提已不成立。改到用户第一次把栏滑没时再弹（scroll 隐藏路径调用），
+ * 文案同时交代顶栏（含返回）与输入栏的唤回方法。 */
+function maybeImmGuide(){
+  try{
+    if(localStorage.getItem("nd_immguide")) return;
+    const _tip = ()=>{
+      /* 排到队首时栏又回来了：这次不打扰，也不写标志 —— 否则 TA 永远看不到了 */
       if(barsVisible) return false;
       const g = document.createElement("div");
       g.className = "immguide"; g.setAttribute("role","status");
-      g.innerHTML = "点下方输入条或屏幕空白处<br>唤回完整输入栏";
+      g.innerHTML = "顶栏与输入栏已随滑动隐藏<br>点屏幕中间可唤回（含返回按钮）";
       document.body.appendChild(g);
       try{ localStorage.setItem("nd_immguide", "1"); }catch(_){}
       setTimeout(()=>{ if(g.parentNode) g.remove(); }, 4600);
-      };
-      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 4600) : _tip(); }catch(e){}
-    }, 700);
-  }
-}catch(e){}
+      return true;
+    };
+    (typeof window.rpTip==="function") ? window.rpTip(_tip, 4600) : _tip();
+  }catch(e){}
+}
 /* 点按中间呼出/隐藏：栏隐藏时，点中部任意位置（包括消息气泡）只呼出栏，
    不触发消息的编辑栏（capture 拦截 + 吞掉事件）；栏显示时点空白处隐藏栏。
    轻点判定：位移<12px、时长<400ms；中部区域为屏幕 20%~80%。 */
@@ -369,7 +375,7 @@ log.addEventListener("scroll", ()=>{
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");
-    if(!typing) setBars(false);
+    if(!typing){ setBars(false); maybeImmGuide(); }
   }
   /* 滑动让路(2026-11-23 用户实报): 沉浸态常驻的细输入条与小助手灯泡, 滚动中也得藏。
    * 灯泡的 .away 样式早就写好了, 却从来没人给它加这个类 —— 样式在、接线无, 灯泡纹丝不动;

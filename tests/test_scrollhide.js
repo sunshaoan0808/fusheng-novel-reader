@@ -74,7 +74,8 @@ t("nearBottom: 无chatlog默认true", run("chatNearBottom()") === true);
 document.getElementById = _origGet;
 
 // ---------- attachHeadHide: v52 点按式沉浸 ----------
-// 进页即隐藏（display:none + body.immersive）；点按呼出；滑动|Δ|>8 再藏；
+// 【契约变更 2026-12-03】进页默认显示顶底栏（不再进场即沉浸——真机实报
+// 「点进剧本后没法返回」）；点按呼出；滑动|Δ|>8 藏；
 // 隐藏时滚动不再反复触发；输入聚焦时不藏。
 (function(){
 const head = mkEl();
@@ -90,11 +91,13 @@ run("attachHeadHide()");
 const scrollTo = (st)=>{ log.scrollTop = st; log.__fire("scroll"); };
 const lastImmersive = ()=> bodyToggles.filter(x=>x[0]==="immersive").pop();
 
-t("init: 进页即沉浸隐藏顶栏", head.style.display === "none");
-t("init: 进页即沉浸隐藏底栏", bar.style.display === "none");
-t("init: 进页即沉浸隐藏世界条", sim.style.display === "none");
-t("init: body挂immersive", lastImmersive()[1] === true);
+t("init: 进页默认显示顶栏", head.style.display === "");
+t("init: 进页默认显示底栏", bar.style.display === "");
+t("init: 进页默认显示世界条", sim.style.display === "");
+t("init: body不挂immersive", lastImmersive()[1] === false);
 
+run("window.__setHeadHidden(true)"); /* 先滑入沉浸 */
+t("hide0: 沉浸隐藏顶栏", head.style.display === "none");
 run("window.__setHeadHidden(false)"); /* 点按呼出 */
 t("show: 点按呼出顶栏", head.style.display === "");
 t("show: 点按呼出底栏", bar.style.display === "");
@@ -123,7 +126,7 @@ document.activeElement = null;
 })();
 
 // ---------- v52 点按沉浸: 布局沉降抖动(±84px)的回归 ----------
-// 进页即沉浸隐藏；呼出后，8px 内的抖动不隐藏、超 8px 的滑动隐藏。
+// 【契约变更 2026-12-03】进页默认显示；8px 内的抖动不隐藏、超 8px 的滑动隐藏。
 (function(){
 const head3 = mkEl();
 const bar3 = mkEl();
@@ -135,8 +138,8 @@ document.activeElement = null;
 run("attachHeadHide()");
 const scrollTo3 = (st)=>{ log3.scrollTop = st; log3.__fire("scroll"); };
 
-t("settle: 进页抖动不误显示", head3.style.display === "none");
-run("window.__setHeadHidden(false)"); /* 呼出 */
+t("settle: 进页默认显示栏位", head3.style.display === "");
+run("window.__setHeadHidden(false)"); /* 已显示，呼出无副作用 */
 scrollTo3(2395); /* |Δ|=5<=8: 抖动不隐藏 */
 t("settle: 8px内抖动不隐藏", head3.style.display === "");
 scrollTo3(2380); /* |Δ|=20>8: 真滑动 -> 隐藏 */
@@ -205,12 +208,13 @@ document.getElementById = (id)=> id === "simbar" ? simEl : origGet(id);
 document.createElement = ()=>{ simEl = mkEl(); return simEl; };
 document.body = {classList: {add(){}, remove(){}, toggle(){}, contains(){ return false; }}};
 run("attachHeadHide()"); /* 此刻 simbar 不存在: 显隐名单里没有它 */
+run("window.__setHeadHidden(true)"); /* 【契约变更 2026-12-03】进场默认显示，先滑入沉浸再验迟出生盖章 */
 run("window.RP_WORLDSIM = {enabled: () => true, briefHTML: () => ''};");
 try{ run("if(typeof CHAT !== 'undefined' && CHAT) CHAT.mode = 'single';"); }catch(e){}
 run("renderSimBar()");   /* 真实创建点 */
 document.getElementById = origGet;
 document.createElement = origCreate;
-t("late-sim: 创建时正值沉浸, 不摆 flex 占位", !!simEl && simEl.style.display === "none");
+t("late-sim: 沉浸中创建, 不摆 flex 占位", !!simEl && simEl.style.display === "none");
 els["simbar"] = simEl; /* 创建后回归常规查询路径, setBars 现查应找到同一个 */
 run("window.__setHeadHidden(false)");
 t("late-sim: 呼出栏位时被现查收编, 跟随显示", !!simEl && simEl.style.display === "");

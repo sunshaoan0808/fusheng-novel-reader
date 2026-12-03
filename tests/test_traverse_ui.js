@@ -219,13 +219,15 @@ t("队伍页显示talkativeness", h.indexOf("talkativeness") >= 0 && h.indexOf("
 vm.runInContext("renderWsBar()", ctx);
 t("wsbar渲染", /潇湘馆|查看/.test(els["wsbar"].innerHTML));
 
-// ---- 回归: v52 点按式沉浸——进页即隐藏栏（display:none），点按呼出，滑动再藏 ----
+// ---- 回归: v52 点按式沉浸——【契约变更 2026-12-03】进页默认显示栏，滑动藏，点按呼出 ----
 (function(){
 const head = mkEl();
 const log = mkEl(); log.scrollTop = 2400; log.scrollHeight = 3000; log.clientHeight = 600;
 els["chathead"] = head; els["chatlog"] = log;
 vm.runInContext("attachHeadHide()", ctx);
-t("headhide: 初始沉浸隐藏", head.style.display === "none");
+t("headhide: 进页默认显示", head.style.display === "");
+vm.runInContext("window.__setHeadHidden(true)", ctx);   // 滑入沉浸
+t("headhide: 沉浸隐藏", head.style.display === "none");
 vm.runInContext("window.__setHeadHidden(false)", ctx);   // 点按呼出
 t("headhide: 呼出后显示", head.style.display === "");
 log.scrollTop = 2000; log.__fire("scroll");              // 上滑 |Δ|=400>8 -> 隐藏

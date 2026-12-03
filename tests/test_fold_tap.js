@@ -77,7 +77,10 @@ const head = mkEl(), bar = mkEl(), log = mkEl();
 Object.assign(log, {scrollHeight: 3000, scrollTop: 2400, clientHeight: 600});
 els["chathead"] = head; els["chatlog"] = log; els["__chatbar"] = bar; els["simbar"] = mkEl();
 run("attachHeadHide()");
-t("init: 进页沉浸隐藏", head.style.display === "none" && run("window.__barsVisible") === false);
+/* 【契约变更 2026-12-03】进页默认显示栏位；本回归验的是沉浸态下的点按豁免，先滑入沉浸再演 */
+t("init: 进页默认显示栏", head.style.display === "" && run("window.__barsVisible") === true);
+run("window.__setHeadHidden(true)");
+t("init: 滑入沉浸后隐藏", head.style.display === "none" && run("window.__barsVisible") === false);
 t("判定: 按钮是交互元素", run("window.__immTapInteractive") !== undefined && ctx.__immTapInteractive(btnT) === true);
 t("判定: 正文文本不是交互元素", ctx.__immTapInteractive(spanT) === false);
 t("判定: 带 onclick 的图片是交互元素", ctx.__immTapInteractive(imgT) === true);
@@ -95,7 +98,10 @@ const head2 = mkEl(), bar2 = mkEl(), log2 = mkEl();
 Object.assign(log2, {scrollHeight: 3000, scrollTop: 2400, clientHeight: 600});
 els["chathead"] = head2; els["chatlog"] = log2; els["__chatbar"] = bar2; els["simbar"] = mkEl();
 run("attachHeadHide()");
-t("init2: 进页沉浸隐藏", head2.style.display === "none");
+/* 【契约变更 2026-12-03】同场景一：进页默认显示，先滑入沉浸再验 click 豁免 */
+t("init2: 进页默认显示栏", head2.style.display === "");
+run("window.__setHeadHidden(true)");
+t("init2: 滑入沉浸后隐藏", head2.style.display === "none");
 const evBtn = {target: btnT, clientX: 180, clientY: 400, __stopped: false, stopPropagation(){ this.__stopped = true; }, preventDefault(){}};
 log2.__fireEv("click", evBtn);
 t("click: 点按钮不被吞", evBtn.__stopped === false);
