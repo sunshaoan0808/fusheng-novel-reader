@@ -272,6 +272,15 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
     onToken: (txt) => { if(String(txt).indexOf("<tool>") >= 0) leaked12 = String(txt); }});
   t("工具块不外露给 UI", leaked12 === "" && r.text === "进度答复。");
 
+  /* 13) 收束：连查 8 步不收尾 → 预告后强制用已有数据答完，不吐罐头话 */
+  A.clearHistory();
+  script = [];
+  for(let i = 0; i < 8; i++) script.push('<tool>{"name":"get_plot_progress","args":{}}</tool>');
+  script.push("收束答复：你现在在第二幕，当前节点是绝密节点。");
+  r = await A.chat("我演到哪了？", CFG, callChat, {runId: "r1"}, {});
+  t("步数将尽强制收束", r.converged === 1 && r.text.indexOf("第二幕") >= 0);
+  t("不再吐罐头话", r.text.indexOf("连着想了太多步") < 0);
+
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

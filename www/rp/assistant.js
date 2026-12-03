@@ -1443,6 +1443,21 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       catch(e){ out = "工具出错：" + (e && e.message || e); }
       pushResult(call.name, out);
     }
+    /* 收束（2026-12-03 用户实报罐头话后加）：步数将尽先预告、到顶强制收尾，
+     * 不再让模型查到一半干停摆——多数时候料已经够，只是没人催它开口。 */
+    if(step === cap - 2)
+      convo.push({role: "user", content: "【系统·收束预告】本轮只剩最后一步。下一步不要再调工具，直接用已查到的数据回答用户的问题；数据有缺口就如实说明缺什么。"});
+    if(step === cap - 1){
+      convo.push({role: "user", content: "【系统·强制收束】步数已尽，工具结果已经够用。现在直接用查到的数据完整回答用户的问题，不要再调任何工具；确实缺关键数据就明说缺什么、建议用户怎么问更聚焦。"});
+      var fraw = "";
+      try{ fraw = String((await callChat(cfg, [{role: "system", content: buildSystem(ctx)}].concat(convo), 0.6)) || ""); }
+      catch(e){ if(isAbortErr(e, hooks)) return {text: STOPPED_TEXT, stopped: 1}; }
+      var ftext = fraw.replace(/<tool>[\s\S]*?<\/tool>/g, "").trim();
+      if(ftext){
+        convo.push({role: "assistant", content: ftext});
+        return {text: ftext, converged: 1};
+      }
+    }
   }
   var pl = getPlan(), left = planUnfinished(pl);
   if(left) return {text: "（计划还剩 " + left + " 步没做完，先停一下。说「继续」，我按计划接着办。）", plan: pl};
