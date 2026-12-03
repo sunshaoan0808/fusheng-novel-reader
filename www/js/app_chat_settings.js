@@ -344,20 +344,47 @@ window.asstToggleCtx = ()=>{
   }
   p.style.display = "block";
 };
+/* 小助手模型主备（2026-12-03 第一档③）：设置页可给助手单独配主模型（asstModel，
+ * 空=跟随聊天模型）与备用模型（asstBackup）。每轮先走主模型；主模型报错或返回
+ * 空转（无文本无工具）时，本轮自动切备用并给用户一行提示，下一轮重新先试主模型。 */
 function asstHooks(){
+  var down = false;  /* 本轮已切备用 */
+  function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
+  function primaryOf(c){ return (c && c.asstModel) || (c && c.model) || ""; }
+  function backupOf(c){ return (c && c.asstBackup) || ""; }
+  function note(c){ try{ asstSay("主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){} }
+  function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
+  function callChat(c, ms, t){
+    var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
+    return RP_NET.complete(withModel(c, use), ms, t).catch(function(e){
+      if(b && !down){ down = true; note(c); return RP_NET.complete(withModel(c, b), ms, t); }
+      throw e;
+    });
+  }
+  function callChatEx(c, ms, t, tools){
+    var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
+    return RP_NET.completeTools(withModel(c, use), ms, t, tools).then(function(r){
+      if(isEmpty(r) && b && !down){
+        down = true; note(c);
+        return RP_NET.completeTools(withModel(c, b), ms, t, tools);
+      }
+      return r;
+    }, function(e){
+      if(b && !down){ down = true; note(c); return RP_NET.completeTools(withModel(c, b), ms, t, tools); }
+      throw e;
+    });
+  }
   return {onSay: function(t){ asstSay(t, false); }, onTool: asstToolLine,
-    onPlan: asstPlanRender,
-    callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools)
-      ? function(c, ms, t, tools){ return RP_NET.completeTools(c, ms, t, tools); } : null};
+    onPlan: asstPlanRender, callChat: callChat,
+    callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools) ? callChatEx : null};
 }
 window.asstExecPending = async (cardEl)=>{
   if(cardEl) cardEl.remove();
   var think = asstSay("执行中…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
   try{
-    var r = await ASSISTANT.execPending(cfg,
-      function(c, ms, t){ return RP_NET.complete(c, ms, t); },
-      asstCtx(), asstHooks());
+    var hk = asstHooks();
+    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk);
     if(think) think.remove();
     asstRun(r);
   }catch(e){
@@ -378,9 +405,8 @@ window.sendAssistant = async ()=>{
       await RP_LAZY.ensureRunFs(ctx.runId);
   }catch(e){}
   try{
-    var r = await ASSISTANT.chat(text, cfg,
-      function(c, ms, t){ return RP_NET.complete(c, ms, t); },
-      ctx, asstHooks());
+    var hk2 = asstHooks();
+    var r = await ASSISTANT.chat(text, cfg, hk2.callChat, ctx, hk2);
     if(think) think.remove();
     asstRun(r);
   }catch(e){

@@ -254,7 +254,12 @@ function tOutline(args, ctx){
   if(typeof md !== "string" || !md.trim()) return "《" + novelOf(r) + "》没有蒸馏出全书大纲。";
   if(lockOf(ctx))
     return "《" + novelOf(r) + "》的大纲涵盖全书（含结局走向），你正在演这本书的剧情线，先藏着防剧透。你说「不怕剧透」我就把大纲讲给你。";
-  return "《" + novelOf(r) + "》原著大纲（蒸馏自原著，是大纲不是原文全文；App 里没有装原著全文）：\n" + S(md, 6000);
+  var PART = 5500, totalP = Math.max(1, Math.ceil(md.length / PART));
+  var part = Math.min(totalP, Math.max(1, parseInt(args.part, 10) || 1));
+  var seg = md.slice((part - 1) * PART, part * PART);
+  return "《" + novelOf(r) + "》原著大纲（蒸馏自原著，是大纲不是原文全文；App 里没有装原著全文）第 " +
+    part + "/" + totalP + " 段：\n" + seg +
+    (part < totalP ? "\n（还有下一段：再调 get_outline 并在 args 里传 {\"part\":" + (part + 1) + "}）" : "");
 }
 function tForeshadow(args, ctx){
   var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
@@ -950,7 +955,7 @@ var TOOLS = {
   get_plot_progress: {ro: 1, desc: "查剧情线各幕进度", args: "{runId?}", run: tPlotProgress},
   get_stage_detail: {ro: 1, desc: "查某一幕的梗概与节点清单", args: "{stage: 幕序号或幕id或标题片段, runId?}", run: tStageDetail},
   get_current_scene: {ro: 1, desc: "查进行中的剧本现场：当前幕/当前节点/要演什么/在场人物/命运骰（没开演也会说明，并指路蓝图与大纲）", args: "{runId?}", run: tCurrentScene},
-  get_outline: {ro: 1, desc: "读原著全书大纲（蒸馏大纲，不是原文全文）", args: "{runId?}", run: tOutline},
+  get_outline: {ro: 1, desc: "读原著全书大纲（蒸馏大纲，不是原文全文）；长时分段返回，part 取下一段", args: "{runId?, part?}", run: tOutline},
   search_foreshadow: {ro: 1, desc: "查伏笔: 埋设/回收状态(空关键词=总览)", args: "{keyword?, runId?}", run: tForeshadow},
   get_arc: {ro: 1, desc: "查人物弧光(起中终)", args: "{name, runId?}", run: tGetArc},
   get_world_state: {ro: 1, desc: "查当前穿越/剧情线的世界状态与位置", args: "{}", run: tWorldState},
@@ -1043,6 +1048,7 @@ function buildSystem(ctx){
     "【工具协议】需要查数据或执行操作时，在回复里输出一个工具块（一次只调一个）：",
     "<tool>{\"name\":\"工具名\",\"args\":{...}}</tool>",
     "工具结果会以 [工具结果·名] 回给你，你再继续调下一个工具或给最终答复。最终答复不要带工具块。",
+    "标「系统预取」的工具结果是系统按用户问题预先查好的（进度/现场/伏笔/大纲），直接使用，不要重复查询同名工具；缺什么再补查。",
     "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
     "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
@@ -1095,14 +1101,64 @@ function parseTools(text){
   }
   return out;
 }
+/* 工具结果投喂上限按工具分级（2026-12-03 第一档②）：统一截 2400 会把大纲这类
+ * 长结果喂成残废（产出 6000 字只剩 2400，分析题天然做不深），故长结果工具单独放宽。 */
+var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200 };
 function pushResult(name, out){
-  convo.push({role: "user", content: "[工具结果·" + name + "]\n" + S(String(out == null ? "" : out), 2400)});
+  var capN = RESULT_CAPS[name] || 2400;
+  convo.push({role: "user", content: "[工具结果·" + name + "]\n" + S(String(out == null ? "" : out), capN)});
   if(convo.length > 34) convo = convo.slice(convo.length - 30);
 }
 
-async function runLoop(cfg, callChat, ctx, hooks){
+/* 确定性预取（2026-12-03 第一档①）：高频意图不靠模型自觉决定查什么——引擎按问题
+ * 先把进度/现场/伏笔/大纲查好注入，模型只负责表达与补查。今日实跑里 laguna/deepseek
+ * 都死在「决定查什么、认不认已查结果」这一环，预取直接绕开。 */
+function prefetchFor(userText){
+  var t = String(userText || ""), out = [], seen = {};
+  function add(name){ if(!seen[name]){ seen[name] = 1; out.push(name); } }
+  var progress = /演到哪|演到|进度|第几幕|哪一幕|这一场|当前(幕|场|节点|剧情)/.test(t);
+  var analysis = /分析|走向|接下来|后面会|预测|会怎样|怎么发展|后续/.test(t);
+  if(progress || analysis){ add("get_plot_progress"); add("get_current_scene"); }
+  if(/伏笔/.test(t) || analysis) add("search_foreshadows");
+  if(analysis) add("get_outline");
+  if(/关系/.test(t)) add("get_relationships");
+  return out;
+}
+/* 演员下限（2026-12-03 第一档③）：答复反问上下文快照里已写明的信息（当前书/当前角色），
+ * 判为不合格，打回重答一次。只认这两类硬证据，不搞语义猜测，防误伤正常答复。 */
+function floorViolation(text, ctx){
+  if(!text || !ctx || text.length > 200) return "";
+  if(ctx.runId && /哪一本|哪本书|哪部书|想看哪本|演哪本|看哪一本/.test(text))
+    return "【系统纠正】用户问的正是当前这本书《" + novelOf(ctx.runId) +
+      "》（上下文快照里写明了），不许反问是哪本。用已查到的数据直接回答；没查够就继续调工具补查，不要把问题抛回给用户。";
+  var cname = ctx.charName || ctx.name;
+  if(cname && /和谁聊|哪个角色|哪位角色|跟谁对话|和谁对话/.test(text))
+    return "【系统纠正】当前对话角色就是" + cname + "（上下文快照里写明了），不许反问。直接回答。";
+  return "";
+}
+
+async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
+  var bounced = false;
+  if(userText && ctx && ctx.runId){
+    var preNames = prefetchFor(userText), preDone = 0;
+    for(var pi = 0; pi < preNames.length; pi++){
+      var ptool = TOOLS[preNames[pi]];
+      if(!ptool || !ptool.ro || !ptool.run) continue;
+      try{
+        var pout = ptool.run({}, ctx || {});
+        readDone[preNames[pi]] = 1;
+        readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
+        convo.push({role: "user", content: "[系统预取·工具结果·" + preNames[pi] + "]\n" +
+          S(String(pout == null ? "" : pout), RESULT_CAPS[preNames[pi]] || 2400)});
+        if(convo.length > 34) convo = convo.slice(convo.length - 30);
+        if(hooks && hooks.onTool) hooks.onTool(preNames[pi], preNames[pi]);
+        preDone++;
+      }catch(e){ /* 预取失败静默，模型可自行补查 */ }
+    }
+    if(preDone) convo.push({role: "user", content: "[系统预取] 以上是系统按用户问题预先查好的数据，直接使用，不要重复查询这些工具；缺什么再补查。"});
+  }
   for(var step = 0; step < cap; step++){
     var msgs = [{role: "system", content: buildSystem(ctx)}].concat(convo);
     var raw = "", calls = null;
@@ -1116,6 +1172,14 @@ async function runLoop(cfg, callChat, ctx, hooks){
       if(raw === "") raw = String((await callChat(cfg, msgs, 0.6)) || "");
       calls = parseTools(raw);
       if(!calls.length){
+        var fv = floorViolation(raw, ctx);
+        if(fv && !bounced){
+          bounced = true;
+          convo.push({role: "assistant", content: raw});
+          convo.push({role: "user", content: fv});
+          if(hooks && hooks.onTool) hooks.onTool("下限纠正", "下限纠正");
+          continue;
+        }
         convo.push({role: "assistant", content: raw});
         return {text: raw};
       }
@@ -1181,7 +1245,7 @@ async function chat(text, cfg, callChat, ctx, hooks){
     return {text: ans, fromKB: !!kb};
   }
   convo.push({role: "user", content: text});
-  return runLoop(cfg, callChat, ctx, hooks);
+  return runLoop(cfg, callChat, ctx, hooks, text);
 }
 
 async function execPending(cfg, callChat, ctx, hooks){

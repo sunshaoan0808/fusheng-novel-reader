@@ -152,12 +152,43 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
     '<tool>{"name":"get_stage_detail","args":{"stage":2}}</tool>',
     "查完了。",
   ];
-  r = await A.chat("进度和两幕详情都看看", CFG, callChat, {runId: "r1"}, {});
+  r = await A.chat("把第一幕第二幕详情都看看", CFG, callChat, {runId: "r1"}, {});
   ctx.RP_PLOTRUN.listStages = origLS;
   t("同名同参只真跑一次", lsCalls === 1);
   const histText = A.getHistory().map(m => m.content || "").join("\n");
   t("重复调用被回喂去重提示", histText.indexOf("【重复查询】") >= 0);
   t("不同参数不误杀", (histText.match(/【重复查询】/g) || []).length === 1 && r.text.indexOf("查完了") >= 0);
+
+  /* 10) 第一档（2026-12-03）: 确定性预取 / 大纲分页 / 下限打回 */
+  A.clearHistory();
+  script = ["你现在演到第二幕了。"];
+  r = await A.chat("我这本书的剧情演到哪了？", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  const pm = JSON.stringify(lastMsgs);
+  t("预取进度已注入", pm.indexOf("[系统预取·工具结果·get_plot_progress]") >= 0);
+  t("预取现场已注入", pm.indexOf("[系统预取·工具结果·get_current_scene]") >= 0);
+  t("预取说明在", pm.indexOf("[系统预取]") >= 0);
+  A.clearHistory();
+  script = ["你好。"];
+  r = await A.chat("你好呀", CFG, callChat, {runId: "r1"}, {});
+  t("闲聊不预取", JSON.stringify(lastMsgs).indexOf("[系统预取]") < 0);
+  const mdBak = DATA.runs.r1.outline_md;
+  DATA.runs.r1.outline_md = "纲".repeat(12000);
+  const o1 = A._tools.get_outline.run({}, {runId: "r1"});
+  t("大纲分段头", o1.indexOf("第 1/3 段") >= 0 && o1.length > 5400);
+  const o2 = A._tools.get_outline.run({part: 2}, {runId: "r1"});
+  t("大纲第二段", o2.indexOf("第 2/3 段") >= 0);
+  const o3 = A._tools.get_outline.run({part: 99}, {runId: "r1"});
+  t("大纲段号钳制", o3.indexOf("第 3/3 段") >= 0);
+  DATA.runs.r1.outline_md = mdBak;
+  A.clearHistory();
+  script = ["书架上有好几本书，你想看哪本？", "你正在演《旧梦怪诞》，第二幕刚开始。"];
+  r = await A.chat("讲讲这本书", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("反问当前书被打回", r.text.indexOf("旧梦怪诞") >= 0);
+  t("纠正已注入", JSON.stringify(lastMsgs).indexOf("【系统纠正】") >= 0);
+  A.clearHistory();
+  script = ["这本书讲的是众好汉聚义的故事。".repeat(16) + "你问的哪本书就是它。"];
+  r = await A.chat("讲讲这本书", CFG, callChat, {runId: "r1"}, {});
+  t("长答复不误伤", r.text.indexOf("聚义") >= 0 && script.length === 0);
 
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

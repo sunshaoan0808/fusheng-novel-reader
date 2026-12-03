@@ -166,6 +166,10 @@ ${fontCardsHTML()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文�
 <button class="btn ghost" onclick="modelTagAdd()">＋ 标签</button>
 </div>
 <div class="hint">给当前模型打标签，选模型时一眼看清能力；自定义标签会记住。</div></div>
+<div class="field"><label>小助手主模型（可空）</label>
+<input id="c_asst1" placeholder="留空 = 跟随上面的聊天模型" value="${esc(c.asstModel||"")}"></div>
+<div class="field"><label>小助手备用模型（可空）</label>
+<input id="c_asst2" placeholder="主模型报错/空转时自动切换，如 laguna 或 minimax 的完整模型名" value="${esc(c.asstBackup||"")}"></div>
 <div class="field"><label>生图模型（可空，如 dall-e-3）</label>
 <input id="c_img" placeholder="不填则不启用生图" value="${esc(c.imgModel||"")}"></div>
 <div class="field"><label>生图来源（场景配图 / 立绘）</label>
@@ -423,7 +427,8 @@ const typedImg = $("#c_imgkey") ? $("#c_imgkey").value.trim() : "";
 saveCfg({base:base, key:key, model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
-ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy"});
+ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",
+asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():""});
 $("#c_key").value = "";
 $("#c_key").placeholder = "已保存（留空 = 不修改）";
 alert("已保存");
