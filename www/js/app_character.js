@@ -119,7 +119,7 @@ window.chatWithOpening = (runId, name, idx)=>{
 };
 /* P1 开场选择器半屏：列出开场 + 随机开场 */
 /* P0-15：原来只能点遮罩或直接挑一个开场，取消路径等于没有。
-   补三样：顶部「取消」行、把把手做成可点、Esc 关闭。
+   补三样：「取消」按钮（后降为底部 ghost 小按钮，不抢开场卡片的戏）、把把手做成可点、Esc 关闭。
    Esc 处理器只挂一次（openSheet 会被反复调用），靠 sheet 的 .on 判活。 */
 window.__opensheetEsc = (e)=>{
   if(e.key !== "Escape") return;
@@ -150,15 +150,17 @@ document.body.appendChild(sh);
 const hd = sh.querySelector(".mshandle");
 if(hd) hd.addEventListener("click", ()=>openSheet(false));
 const nums = ["一","二","三","四","五","六","七","八"];
-/* P0-15：面板内容。取消行放最上面（拇指可达），Esc 处理器见 __opensheetEsc。 */
-sh.innerHTML = `<button class="msitem mscancel" onclick="openSheet(false)" aria-label="关闭开场选择">取消</button>`
-+ `<div class="mshandle" role="separator" aria-hidden="true"></div><div class="msprev">选个开场，和 ${esc(name)} 开聊</div>`
+/* 面板内容：开场是主角——每个开场做成卡片（标题 + 预览，CSS 两行截断）；
+   取消降为底部不抢眼的 ghost 小按钮（Esc / 点遮罩 / 点把手也能关，见 __opensheetEsc）。
+   .opitem 类名与 pickOpening 点击契约不变（e2e 与单测靠它进聊）。 */
+sh.innerHTML = `<div class="mshandle" role="separator" aria-hidden="true"></div><div class="msprev">选个开场，和 ${esc(name)} 开聊</div>`
 + ops.map((g, i)=>{
-const prev = g.text.length > 64 ? g.text.slice(0, 64) + "…" : g.text;
+const prev = g.text.length > 110 ? g.text.slice(0, 110) + "…" : g.text;
 const lab = g.label || ("开场" + (nums[i] || (i+1)));
-return `<button class="msitem opitem" onclick="pickOpening('${jq(runId)}','${jq(name)}',${jq(i)})"><span class="opn">${esc(lab)}</span><span class="opp">${esc(prev)}</span></button>`;
+return `<button class="msitem opitem opcard" onclick="pickOpening('${jq(runId)}','${jq(name)}',${jq(i)})"><span class="opn">${esc(lab)}</span><span class="opp">${esc(prev)}</span></button>`;
 }).join("")
-+ `<button class="msitem" onclick="pickOpening('${jq(runId)}','${jq(name)}',-1)">随机开场</button>`;
++ `<button class="msitem opcard oprand" onclick="pickOpening('${jq(runId)}','${jq(name)}',-1)"><span class="opn">随机开场</span><span class="opp">不用挑，随机选一个开场直接开聊</span></button>`
++ `<button class="msitem mscancel mscancel-lite" onclick="openSheet(false)" aria-label="关闭开场选择">取消</button>`;
 sc.classList.add("on"); sh.classList.add("on");
 /* 焦点进面板，Esc / Tab 都有落点 */
 setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c) c.focus(); }, 60);
