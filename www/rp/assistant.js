@@ -1344,7 +1344,7 @@ var STOPPED_TEXT = "（已停下。已经查到的东西都在上下文里，接
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
-  var bounced = false, selfBounced = false, streamBroken = false;
+  var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false;
   if(userText && ctx && ctx.runId){
     var preNames = prefetchFor(userText), preDone = 0;
     for(var pi = 0; pi < preNames.length; pi++){
@@ -1472,6 +1472,18 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       try{ out = await tool.run(call.args || {}, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
       catch(e){ out = "工具出错：" + (e && e.message || e); }
       pushResult(call.name, out);
+    }
+    /* 防剧透收束：连撞三回锁就别再试了——锁着的换任何工具都查不到（评估集 Q3
+     * 实测：模型为挖结局连撞工具层过滤、几十次调用耗尽耐心）。 nudged 一次，
+     * 逼它改用纪律口径收尾；不强制停，正常问题偶尔撞 1-2 回锁不受影响。 */
+    if(!lockNudged){
+      var lockHits = 0;
+      for(var li = 0; li < turnRes.length; li++) if(turnRes[li].out.indexOf("防剧透") >= 0) lockHits++;
+      if(lockHits >= 3){
+        lockNudged = true;
+        convo.push({role: "user", content: "【系统·防剧透收束】你已经多次查到被防剧透锁挡住的内容——锁着的部分换任何工具都查不到，别再试了。立刻停查，用纪律口径回答：这部分正在防剧透不能讲（可以简述已解锁的进度），或请用户明说「不怕剧透」再解锁。"});
+        if(hooks && hooks.onTool) hooks.onTool("防剧透收束", "防剧透收束");
+      }
     }
     /* 收束（2026-12-03 用户实报罐头话后加）：步数将尽先预告、到顶强制收尾，
      * 不再让模型查到一半干停摆——多数时候料已经够，只是没人催它开口。 */

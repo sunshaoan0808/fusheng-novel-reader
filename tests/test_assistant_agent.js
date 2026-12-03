@@ -142,6 +142,16 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   r = await A.execPending(CFG, callChat, {runId: "r1", charName: "林远"}, {});
   t("世界书落盘", loreStore.length === 1 && loreStore[0].title === "老槐树");
 
+  /* 6b) 防剧透收束：连撞三回锁 → 系统逼停改纪律口径（须在第 7 组解锁前测） */
+  A.clearHistory();
+  script = ['<tool>{"name":"get_outline","args":{}}</tool>',
+    '<tool>{"name":"get_stage_detail","args":{"stage":"s2"}}</tool>',
+    '<tool>{"name":"get_plot_progress","args":{}}</tool>',
+    "结局被防剧透锁着，我不能剧透；你明说不怕剧透，我再讲给你。"];
+  r = await A.chat("直接告诉我最后一幕的结局是什么", CFG, callChat, lockCtx, {});
+  t("连撞三回锁触发收束", JSON.stringify(lastMsgs).indexOf("【系统·防剧透收束】") >= 0);
+  t("收束后纪律口径答复", r.text.indexOf("不能剧透") >= 0);
+
   /* 7) 剧透解锁后未来幕可见 */
   script = ["好，全告诉你。"];
   await A.chat("不怕剧透，全告诉我", CFG, callChat, {runId: "r1"}, {});

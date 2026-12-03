@@ -45,6 +45,8 @@ async function seed() {
     return { curTitle: cur ? cur.title : "", lastTitles, doneCount: (st.completedNodeIds || []).length, stateId: st.id };
   });
   await page.evaluate(() => chatWith("jiumeng", "林远"));
+  /* 对话落盘后每题之间必须清助手历史，否则上一题的 convo 会被恢复进下一题 */
+  await page.evaluate(() => { try { ASSISTANT.clearHistory(); } catch (e) {} });
   await page.waitForTimeout(1200);
   await page.evaluate(() => openAssistant());
   await page.waitForSelector("#asst_win", { timeout: 8000 });
