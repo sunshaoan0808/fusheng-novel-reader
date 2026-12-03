@@ -229,10 +229,6 @@ ${fontCardsHTML()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文�
 <div class="field"><label>自动朗读范围</label>
 <select id="r_ttsmode"><option value="all">全文（旁白 + 对白）</option><option value="dialog">只念对白（引号内的部分）</option></select></div>
 <div class="field"><label><input id="r_typewriter" type="checkbox" style="width:auto"> 打字机效果（AI 回复逐字呈现，点气泡/发消息可打断）</label></div>
-<div class="field"><label>聊天壁纸</label>
-<select id="r_wallpaper"></select></div>
-<div class="field"><label>界面字体</label>
-<select id="r_font"></select></div>
 <div class="field"><label>记忆整理周期（每 N 条消息跑一次三层记忆分析）</label>
 <input id="r_memcycle" type="number" min="5" value=""></div>
 <div class="field"><label>记忆三池预算比例（近期 / 长远 / 重要，如 50/30/20）</label>
@@ -344,12 +340,7 @@ document.getElementById("r_dir_style").value = rc.directorStyle||"slowburn";
 document.getElementById("r_dir_every").value = rc.directorEvery||5;
 document.getElementById("r_dir_stale").value = rc.directorStale||8;
 document.getElementById("r_dir_model").value = rc.directorModel||"";
-(function(){ /* P2: 壁纸/字体选项 */
-if(typeof RP_APPEAR==="undefined") return;
-const ap = RP_APPEAR.getAppear();
-const ws = document.getElementById("r_wallpaper"), fs = document.getElementById("r_font");
-if(ws) ws.innerHTML = RP_APPEAR.WALLPAPERS.map(w=>`<option value="${w.id}"${ap.wallpaper===w.id?" selected":""}>${w.name}</option>`).join("");
-if(fs) fs.innerHTML = RP_APPEAR.FONTS.map(f=>`<option value="${f.id}"${ap.font===f.id?" selected":""}>${f.name}</option>`).join("");
+(function(){ /* 外观（壁纸/字体）已归一到 RP_THEME，旧下拉与填充逻辑 2026-12-03 下线 */
 /* P2: IndexedDB 用量行 + 已备份计数 */
 try{
   const line = document.getElementById("idbline");
@@ -582,28 +573,12 @@ directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")
 directorStale:Math.max(3,parseInt($("#r_dir_stale")?$("#r_dir_stale").value:"8")||8),
 directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim(),
 _migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k});
-/* P2: 壁纸/字体 */
-try{
-if(typeof RP_APPEAR!=="undefined"){
-RP_APPEAR.setAppear({wallpaper:$("#r_wallpaper").value, font:$("#r_font").value});
-applyAppearance();
-}
-}catch(e){}
 try{ /* v37: 预设采样参数回填到输入框, 所见即所得 */
 const _rc2 = getRpCfg();
 if(document.getElementById("r_temp")) document.getElementById("r_temp").value = _rc2.temperature;
 if(document.getElementById("r_topp")) document.getElementById("r_topp").value = _rc2.topP;
 }catch(e){}
 alert("RP 设置已保存");
-};
-/* P2: 应用壁纸 + 字体 */
-window.applyAppearance = ()=>{
-try{
-if(typeof RP_APPEAR==="undefined") return;
-const ap = RP_APPEAR.getAppear();
-document.body.dataset.wallpaper = ap.wallpaper;
-document.body.dataset.font = ap.font;
-}catch(e){}
 };
 /* v37: ST 预设(prompt 组件)导入/管理/绑定。旧 importStPreset 只导采样参数，保留。 */
 function renderStPresetSel(){
@@ -1381,8 +1356,7 @@ if(typeof RP_PIN!=="undefined" && RP_PIN.has()){
 await pinUnlockScreen(); /* P1-7: PIN 未验证通过前不进主界面 */
 }
 await boot();
-/* P2: 应用壁纸/字体；后台把大文件复制到 IndexedDB（复制模式：localStorage 副本保留，同步读取不受影响；失败自动回退 localStorage） */
-try{ applyAppearance(); }catch(e){}
+/* 后台把大文件复制到 IndexedDB（复制模式：localStorage 副本保留，同步读取不受影响；失败自动回退 localStorage） */
 /* 字体空闲预解码：启动 1.5s 后把全部字体组先 load 一遍，第一次进聊天也不必等进场门 */
 try{ setTimeout(()=>{ try{ if(typeof warmFontsBoot === "function") warmFontsBoot(); }catch(e){} }, 1500); }catch(e){}
 try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.warmCache().catch(()=>{}); RP_STORE.migrate().catch(()=>{}); } }catch(e){}

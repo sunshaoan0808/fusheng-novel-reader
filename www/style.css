@@ -1420,22 +1420,11 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
 .wsbar .ic{vertical-align:-2px;color:var(--gold)}
 .wsbar .wsline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100% - 60px);display:inline-block;vertical-align:middle}
 
-/* ============ P2: 聊天壁纸（深色友好，不影响可读性） ============ */
-body[data-wallpaper="xuanmo"] #chatlog{background:linear-gradient(160deg,#14161c 0%,#1b1e28 45%,#12141a 100%)}
-body[data-wallpaper="daiqing"] #chatlog{background:linear-gradient(160deg,#12211f 0%,#16302b 50%,#101c1a 100%)}
-body[data-wallpaper="zhejin"] #chatlog{background:linear-gradient(160deg,#241b10 0%,#2e2113 50%,#1d150c 100%)}
-body[data-wallpaper="zitan"] #chatlog{background:linear-gradient(160deg,#221418 0%,#2c1a22 50%,#1a1114 100%)}
-body[data-wallpaper="xuanmo"] #chatlog::before,body[data-wallpaper="daiqing"] #chatlog::before,
-body[data-wallpaper="zhejin"] #chatlog::before,body[data-wallpaper="zitan"] #chatlog::before{
-content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
-background-image:radial-gradient(rgba(212,162,78,.06) 1px,transparent 1px);background-size:22px 22px}
+/* ============ 外观归一（2026-12-03）：旧壁纸/字体规则已删 ============
+ * body[data-wallpaper] 壁纸与 body[data-font] 字体规则随旧 RP_APPEAR 外观下线；
+ * 壁纸归 RP_THEME.WP_GRADIENTS（画在 #chatbglayer），字体归 RP_THEME 字体组
+ * （--serif/--sans）。存量选择由 rp/appearance.js 的 migrateAppearToTheme 迁走。 */
 #chatlog{position:relative}
-
-/* ============ P2: 字体选择 ============ */
-body[data-font="song"]{font-family:"Noto Serif SC","Songti SC","SimSun",serif}
-body[data-font="song"] .bubble{font-family:"Noto Serif SC","Songti SC","SimSun",serif}
-body[data-font="kai"]{font-family:"Kaiti SC","STKaiti","KaiTi","TW-Kai",cursive,serif}
-body[data-font="kai"] .bubble{font-family:"Kaiti SC","STKaiti","KaiTi","TW-Kai",cursive,serif}
 
 /* ============ P2: 打字机光标 ============ */
 .twcur{display:inline-block;width:2px;height:1em;background:var(--gold);vertical-align:-2px;margin-left:1px;animation:twblink .8s steps(2) infinite}

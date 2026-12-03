@@ -90,7 +90,9 @@ var THEMES = [
 /* ============ 主题壁纸（2026-10-25 用户拍板：壁纸跟随主题） ============
  * 每套主题带自己的壁纸 wp：auto=不介入（卡背景/默认山水图照旧）、gradient=渐变、image=内置图。
  * 用户上传的图不再默认压过一切：它只是「自定义」背景来源，选用后才生效（见 getBgMode）。
- * 渐变表与 style.css 里 body[data-wallpaper] 的深色四款同值，另加日间浅色五款。 */
+ * 渐变表深色四款（玄墨/黛青/赭金/紫檀）源自旧 RP_APPEAR 壁纸表，2026-12-03 外观
+ * 归一后这里是唯一登记处（旧 style.css body[data-wallpaper] 规则已删，存量选择
+ * 由 rp/appearance.js 的 migrateAppearToTheme 迁为自定义主题快照），另加日间浅色五款。 */
 var WP_GRADIENTS = {
   xuanmo:    {name:"玄墨",   css:"linear-gradient(160deg,#14161c 0%,#1b1e28 45%,#12141a 100%)"},
   daiqing:   {name:"黛青",   css:"linear-gradient(160deg,#12211f 0%,#16302b 50%,#101c1a 100%)"},
