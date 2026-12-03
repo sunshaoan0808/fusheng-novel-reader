@@ -423,7 +423,8 @@ body{
 .swipe span{font-size:calc(11px * var(--fs)); color:var(--ink-faint);}
 
 /* ===== 聊天沉浸模式 ===== */
-body.chatmode #topbar, body.chatmode #mainnav, body.chatmode #tabs{ display:none; }
+body.chatmode #topbar, body.chatmode #mainnav, body.chatmode #tabs,
+body.readermode #topbar, body.readermode #mainnav, body.readermode #tabs{ display:none; }
 body.chatmode #view{ padding:0; max-width:640px; display:flex; flex-direction:column; min-height:0; }
 body.chatmode #app{ height:100dvh; }
 body.chatmode #app{ background:var(--bg); }
@@ -2166,17 +2167,43 @@ body.chatmode.immersive .spbanner{display:none!important}
 
 /* 原著阅读器 + 书架上传（2026-12-03 书架一期） */
 .runread{margin:0 0 10px}
-.rd-top{display:flex;gap:8px;align-items:center;margin-bottom:8px}
-.rd-top .rd-fs{margin-left:auto;display:flex;gap:6px}
-.rd-chtitle{margin:6px 0 10px}
-.rd-body{line-height:1.9;color:var(--ink)}
-.rd-body p{margin:0 0 1em;text-indent:2em}
+/* 阅读沉浸（2026-12-03）：进入阅读器 = 全屏纯阅读。#app 的径向 glow 背景图
+ * 被平整纸面盖掉（纸面/正文都走主题变量，深浅主题随 --bg2/--ink 的既有配对，
+ * 对比不低于全站正文水平）；App 顶栏/底栏已由 readermode 规则隐藏，
+ * 阅读器自有 chrome 改为顶/底浮动条，body.rd-chrome-off 时淡出。 */
+body.readermode{--rd-paper:var(--bg2);--rd-ink:var(--ink)}
+body.readermode #app{background:var(--rd-paper)}
+body.readermode #view{padding:0}
+.rd-page{max-width:660px;margin:0 auto;padding:calc(66px + env(safe-area-inset-top)) 22px calc(108px + env(safe-area-inset-bottom))}
+.rd-chtitle{font-family:var(--serif);font-size:calc(17px * var(--fs));font-weight:700;letter-spacing:.05em;color:var(--rd-ink);margin:0 0 8px}
+.rd-chtitle::after{content:"";display:block;width:34px;height:2px;background:var(--gold);opacity:.65;margin-top:10px;border-radius:1px}
+.rd-body{line-height:1.95;color:var(--rd-ink)}
+.rd-body p{margin:0 0 1.15em;text-indent:2em}
 .rd-body p.rd-empty{text-indent:0;color:var(--muted)}
-.rd-nav{display:flex;gap:8px;justify-content:space-between;margin-top:14px}
+.rd-nav{display:flex;gap:8px;justify-content:space-between;margin-top:36px;padding-top:18px;border-top:1px solid var(--line-soft)}
 .rd-nav button{flex:1}
+.rd-list{padding:10px 16px 0}
 .rd-chitem{padding:11px 12px;border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink);display:flex;justify-content:space-between;gap:10px}
 .rd-chitem.cur{color:var(--gold)}
 .rd-chlen{color:var(--muted);font-size:calc(11px * var(--fs));white-space:nowrap}
+/* 浮动条：与 #mainnav 同款毛玻璃 + 主题变量，宽度随 #app 的 640 上限居中 */
+.rd-bar{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:var(--z-sheet);
+  display:flex;align-items:center;gap:4px;background:var(--nav-bg);
+  backdrop-filter:blur(16px) saturate(1.25);-webkit-backdrop-filter:blur(16px) saturate(1.25);
+  transition:opacity .28s var(--ease-out),transform .28s var(--ease-out)}
+.rd-bar-top{top:0;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;border-bottom:1px solid var(--line-soft)}
+.rd-bar-bot{bottom:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line-soft)}
+body.rd-chrome-off .rd-bar{opacity:0;pointer-events:none}
+body.rd-chrome-off .rd-bar-top{transform:translateX(-50%) translateY(-10px)}
+body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
+.rd-bbtn{background:none;border:0;color:var(--ink);font-size:calc(13.5px * var(--fs));padding:8px 10px;border-radius:10px;cursor:pointer;white-space:nowrap;min-height:40px}
+.rd-bbtn:active{background:var(--card)}
+.rd-bbtn:disabled{opacity:.35;cursor:default}
+.rd-btitle{flex:1;text-align:center;font-size:calc(13px * var(--fs));color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-prog{flex:1;text-align:center;font-size:calc(12px * var(--fs));color:var(--ink-dim);white-space:nowrap}
+.rd-fs{display:flex;gap:2px}
+.rd-tot{position:absolute;top:0;left:0;right:0;height:2px}
+.rd-tot i{display:block;height:100%;width:0;background:var(--gold);opacity:.8;transition:width .2s}
 .upbar{display:flex;gap:10px;align-items:center;margin:4px 0 12px;flex-wrap:wrap}
 .uphint{color:var(--muted);font-size:calc(12px * var(--fs))}
 .upcard .upops{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}

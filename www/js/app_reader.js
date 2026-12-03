@@ -24,28 +24,73 @@ function rdSaveProg(){
   try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){}
 }
 function rdFs(){
-  const v = parseInt(localStorage.getItem("nd_read_fs") || "17", 10);
-  return isNaN(v) ? 17 : Math.min(22, Math.max(14, v));
+  const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
+  return isNaN(v) ? 18 : Math.min(22, Math.max(14, v));
 }
 window.rdSetFs = (d)=>{
   const v = Math.min(22, Math.max(14, rdFs() + d));
   try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){}
   const el = document.getElementById("rd_body");
   if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
+  if(typeof rdChromeSync === "function") rdChromeSync();
 };
 
 /* 书详情页「读原著」入口：back 需回到对应 run 详情，抽成全局函数供横幅按钮调用 */
 window.openReaderFromRun = (bookId, runId)=>{ openReader(bookId, ()=>openRun(runId)); };
+
+/* ---------- 阅读器浮动 chrome（顶/底浮动条）：进场短暂显示后淡出，
+ * 点正文切换显隐，下滚隐藏、上滚短暂唤回。显隐只切 body.rd-chrome-off 类，
+ * 与进度保存的滚动监听各走各的（保存在 rdRenderChapter 里那个 400ms 防抖）。 */
+let __rdChromeTimer = 0;
+function rdChromeShow(){
+  document.body.classList.remove("rd-chrome-off");
+  clearTimeout(__rdChromeTimer);
+  __rdChromeTimer = setTimeout(rdChromeHide, 2600);
+}
+function rdChromeHide(){
+  clearTimeout(__rdChromeTimer);
+  if(__rdActive) document.body.classList.add("rd-chrome-off");
+}
+function rdChromeToggle(){
+  if(document.body.classList.contains("rd-chrome-off")) rdChromeShow();
+  else rdChromeHide();
+}
+/* 底部进度文案与总进度线：本章 % 按整页滚动比（本页即本章），总进度按章序折算 */
+function rdChromeSync(){
+  const el = document.getElementById("rd_prog");
+  if(!el || !RD.data) return;
+  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  const ratio = Math.min(1, Math.max(0, scrollY / max));
+  el.textContent = `第 ${RD.ch + 1}/${RD.data.chapters.length} 章 · 本章 ${Math.round(ratio * 100)}%`;
+  const tot = document.getElementById("rd_totbar");
+  if(tot) tot.style.width = (((RD.ch + ratio) / RD.data.chapters.length) * 100).toFixed(1) + "%";
+}
+/* 点正文（非交互元素）切换 chrome 显隐；只绑一次，阅读器不在场时直接放行 */
+let __rdTapBound = false;
+function rdBindTap(){
+  if(__rdTapBound) return;
+  __rdTapBound = true;
+  document.addEventListener("click", (e)=>{
+    if(!__rdActive || !document.getElementById("rd_body")) return;
+    if(e.target.closest("button, a, input, select, textarea, .rd-bar, .rd-chitem")) return;
+    rdChromeToggle();
+  });
+}
+
 /* 退出阅读器：先存好当前进度，再关掉滚动保存，最后走返回动作 */
 function rdExit(){
   rdSaveProg();
   __rdActive = false;
+  clearTimeout(__rdChromeTimer);
+  document.body.classList.remove("readermode", "rd-chrome-off");
   (RD.back || showRuns)();
 }
 window.rdExit = rdExit;
 window.openReader = (bookId, back)=>{
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
   __rdActive = true;
+  document.body.classList.add("readermode");
+  document.body.classList.remove("rd-chrome-off");
   __backAction = ()=>{ rdExit(); };
   titleEl.textContent = "原著";
   subEl.textContent = "加载中…";
@@ -53,14 +98,14 @@ window.openReader = (bookId, back)=>{
   window.scrollTo(0, 0);
   RP_ORIG.ensure(bookId).then((data)=>{
     if(RD.bookId !== bookId) return;
-    if(!data){ view.innerHTML = `<div class="empty">这本书没有可读的原著</div>`; return; }
+    if(!data){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
     RD.data = data; RD.title = data.title || "";
     const prog = rdProg()[bookId];
     RD.ch = prog && prog.ch < data.chapters.length ? prog.ch : 0;
     rdRenderChapter(prog ? prog.ratio || 0 : 0);
   }).catch((e)=>{
     if(RD.bookId !== bookId) return;
-    view.innerHTML = `<div class="empty">原著打开失败<br><span style="font-size:calc(12px * var(--fs))">${esc(e.message || String(e))}</span></div>`;
+    view.innerHTML = `<div class="empty">原著打开失败<br><span style="font-size:calc(12px * var(--fs))">${esc(e.message || String(e))}</span><br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`;
   });
 };
 
@@ -99,22 +144,29 @@ function rdRenderChapter(ratio){
   const paras = String(ch.x || "").split("\n").map(s=>s.trim()).filter(Boolean)
     .map(s=>`<p>${esc(s)}</p>`).join("");
   view.innerHTML = `
-<div class="rd-top">
-  <button class="btn ghost" onclick="rdExit()">${icon("back")} 返回</button>
-  <button class="btn ghost" onclick="rdChapterList()">${icon("books")} 目录</button>
-  <span class="rd-fs"><button class="btn ghost" onclick="rdSetFs(-1)">A-</button><button class="btn ghost" onclick="rdSetFs(1)">A+</button></span>
+<div class="rd-page">
+  <h2 class="rd-chtitle">${esc(ch.t || "")}</h2>
+  <div id="rd_body" class="rd-body" style="font-size:calc(${Number(rdFs())}px * var(--fs))">` + (paras || '<p class="rd-empty">（本章无正文）</p>') + `</div>
+  <div class="rd-nav">
+    <button class="btn ghost rd-prev">← 上一章</button>
+    <button class="btn ghost" onclick="rdChapterList()">目录</button>
+    <button class="btn ghost rd-next">下一章 →</button>
+  </div>
 </div>
-<h2 class="sec rd-chtitle">${esc(ch.t || "")}</h2>
-<div id="rd_body" class="rd-body" style="font-size:calc(${Number(rdFs())}px * var(--fs))">` + (paras || '<p class="rd-empty">（本章无正文）</p>') + `</div>
-<div class="rd-nav">
-  <button class="btn ghost" id="rd_prev">← 上一章</button>
-  <button class="btn ghost" onclick="rdChapterList()">目录</button>
-  <button class="btn ghost" id="rd_next">下一章 →</button>
+<div class="rd-bar rd-bar-top">
+  <button class="rd-bbtn" onclick="rdExit()">${icon("back")} 返回</button>
+  <div class="rd-btitle">${esc(RD.title || "原著")} · 第 ${RD.ch + 1} 章</div>
+  <button class="rd-bbtn" onclick="rdChapterList()">${icon("books")} 目录</button>
 </div>
-<div style="height:76px"></div>`;
-  const pv = document.getElementById("rd_prev"), nx = document.getElementById("rd_next");
-  if(pv){ pv.disabled = RD.ch <= 0; pv.onclick = ()=>rdGo(RD.ch - 1); }
-  if(nx){ nx.disabled = RD.ch >= data.chapters.length - 1; nx.onclick = ()=>rdGo(RD.ch + 1); }
+<div class="rd-bar rd-bar-bot">
+  <div class="rd-tot"><i id="rd_totbar"></i></div>
+  <button class="rd-bbtn rd-prev">← 上一章</button>
+  <div class="rd-prog" id="rd_prog"></div>
+  <span class="rd-fs"><button class="rd-bbtn" onclick="rdSetFs(-1)">A-</button><button class="rd-bbtn" onclick="rdSetFs(1)">A+</button></span>
+  <button class="rd-bbtn rd-next">下一章 →</button>
+</div>`;
+  view.querySelectorAll(".rd-prev").forEach(b=>{ b.disabled = RD.ch <= 0; b.onclick = ()=>rdGo(RD.ch - 1); });
+  view.querySelectorAll(".rd-next").forEach(b=>{ b.disabled = RD.ch >= data.chapters.length - 1; b.onclick = ()=>rdGo(RD.ch + 1); });
   if(!__rdScrollBound){
     __rdScrollBound = true;
     let t = 0;
@@ -124,9 +176,30 @@ function rdRenderChapter(ratio){
       /* 触发保存时再验一次：阅读器已退出/正文已不在屏（切了别的页）就不写 */
       t = setTimeout(()=>{ if(__rdActive && document.getElementById("rd_body")) rdSaveProg(); }, 400);
     }, {passive: true});
+    /* chrome 显隐与进度同步：独立监听（rAF 节流），与上面的保存防抖互不干扰。
+     * 方向累计过阈值才翻转显隐，防小幅抖动来回闪；进度文案每帧顺带刷新。 */
+    let lastY = scrollY, accum = 0, ticking = false;
+    addEventListener("scroll", ()=>{
+      if(!__rdActive || !document.getElementById("rd_body")) return;
+      const y = scrollY, dy = y - lastY;
+      lastY = y;
+      if(dy !== 0){
+        if((dy > 0) !== (accum > 0)) accum = 0;
+        accum += dy;
+        if(accum > 48){ accum = 0; rdChromeHide(); }
+        else if(accum < -32){ accum = 0; rdChromeShow(); }
+      }
+      if(!ticking){
+        ticking = true;
+        requestAnimationFrame(()=>{ ticking = false; rdChromeSync(); });
+      }
+    }, {passive: true});
   }
+  rdBindTap();
   if(ratio) rdLand(ratio);
   else { __rdLandSeq++; window.scrollTo(0, 0); }
+  rdChromeSync();
+  rdChromeShow();
 }
 window.rdGo = (i)=>{
   if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;
@@ -148,10 +221,10 @@ window.rdChapterList = ()=>{
   __backAction = ()=>rdBackToText();
   titleEl.textContent = RD.title || "原著";
   subEl.textContent = `共 ${RD.data.chapters.length} 章`;
-  view.innerHTML = `<button class="back" onclick="rdBackToText()">${icon("back")} 回到正文</button>` +
+  view.innerHTML = `<div class="rd-list"><button class="back" onclick="rdBackToText()">${icon("back")} 回到正文</button>` +
     RD.data.chapters.map((c, i)=>
       `<div class="rd-chitem${i===RD.ch?" cur":""}" data-i="${i}">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
-    `<div style="height:76px"></div>`;
+    `<div style="height:76px"></div></div>`;
   view.querySelectorAll(".rd-chitem").forEach(el=>{
     el.addEventListener("click", ()=>rdGo(parseInt(el.getAttribute("data-i"), 10)));
   });
@@ -165,7 +238,7 @@ window.uploadShelfHTML = ()=>{
     const list = (typeof RP_ORIG !== "undefined") ? RP_ORIG.registry() : [];
     cards = list.map(e=>`
 <div class="bw-card upcard">
-  <div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(e.title)}</span></div>
+  <div class="bw-cover-default" style="cursor:pointer" title="点击阅读" onclick="openReader('${jq(e.id)}')"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(e.title)}</span></div>
   <div class="bw-info">
     <div class="bw-name">${esc(e.title)}</div>
     <div class="bw-meta">上传作品 · ${e.chapters} 章 · ${Math.round((e.chars||0)/1000)} 千字</div>
