@@ -47,6 +47,28 @@ function ckptFingerprint(fileName, chars, depth){
   return (h >>> 0).toString(36) + "_" + s.length.toString(36);
 }
 
+/* 断点存储助手：nd_distill_ckpt_* 已入 RP_STORE 真搬家名单（落 IDB、删 LS 副本）。
+ * 写：先落 LS 保底再 syncBig 搬家；读：先问 MEM 镜像（warmCache 预热）、未命中回落 LS；
+ * 删：LS 与 IDB 一并清。nd_distill_ckpt_idx 是小映射键，不在此列、仍直存 LS。 */
+function ckptStoreGet(k){
+  var s = null;
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){}
+  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+  return s;
+}
+function ckptStoreSet(k, v){
+  try{ localStorage.setItem(k, v); }catch(e){}
+  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+}
+function ckptStoreDel(k){
+  try{ localStorage.removeItem(k); }catch(e){}
+  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){}
+}
+function ckptExists(k){
+  if(ckptStoreGet(k) != null) return true;
+  try{ return !!(typeof RP_STORE !== "undefined" && RP_STORE.hasIdbMark && RP_STORE.hasIdbMark(k)); }catch(e){ return false; }
+}
+
 /* 未完成蒸馏的会话记录: 与断点 (nd_distill_ckpt_*) 配套 —— 断点存块级进度,
  * 会话存"哪本书/哪些角色/哪个包/已完成几个", 让续蒸入口找得到、说得清。
  * 并行蒸馏后按包存多条 (nd_distill_sessions = {pkgId: sess});
@@ -123,7 +145,7 @@ function resumeBannerHtml(){
     var sess = all[pkgId];
     if(!sess || RUNS[pkgId]) return;   // 正在跑的包走进度条, 不出续蒸横幅
     var hasCkpt = false;
-    try{ hasCkpt = !!localStorage.getItem(sess.ckptKey); }catch(e){}
+    hasCkpt = ckptExists(sess.ckptKey);
     if(!hasCkpt) return;
     var total = (sess.chars || []).length;
     var doneN = (sess.done || []).length;
@@ -1188,7 +1210,7 @@ async function onStartDistill(){
     localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(_ci));
   }catch(e){}
   var checkpoint = {};
-  try{ checkpoint = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
+  try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
   if(checkpoint.aliasMap) prog("发现上次未完成的断点，继续跑…", 0);
   function writeSession(){
     writeSessionFor({
@@ -1205,7 +1227,7 @@ async function onStartDistill(){
     if(!force && _ckptDirty < 5 && Date.now() - _ckptSavedAt < 5000) return;
     _ckptSavedAt = Date.now();
     _ckptDirty = 0;
-    try{ localStorage.setItem(ckptKey, JSON.stringify(checkpoint)); }catch(e){}
+    ckptStoreSet(ckptKey, JSON.stringify(checkpoint));
   }
   function onCkpt(){
     _ckptDirty++;
@@ -1330,7 +1352,7 @@ async function onStartDistill(){
     }
 
     delete RUNS[run.pkgId]; syncRunning();
-    try{ localStorage.removeItem(ckptKey); }catch(e){}
+    ckptStoreDel(ckptKey);
     clearSession(run.pkgId);
     // 时序泄漏检测：在正文还在内存里时算好并落盘。
     /* 原来存 window._distillChunks（只存每块前 2000 字、永不清除）：
@@ -1585,14 +1607,14 @@ async function startRedo(){
   try{
     var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
     if(ci[R.pkgId]){
-      var mainCkpt = JSON.parse(localStorage.getItem(ci[R.pkgId]) || "{}");
+      var mainCkpt = JSON.parse(ckptStoreGet(ci[R.pkgId]) || "{}");
       if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
     }
   }catch(e){}
   var depth = (readSession(R.pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [R.name], depth);
   var ckpt = {};
-  try{ ckpt = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
+  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
   /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
@@ -1627,9 +1649,9 @@ async function startRedo(){
       shouldAbort: function(){ return !!run.aborted; },
       abortSignal: run.ac ? run.ac.signal : undefined,
       onProgress: function(d2, t2, m2){ prog("[重蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
-      onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
+      onCheckpoint: function(){ ckptStoreSet(ckptKey, JSON.stringify(ckpt)); }
     });
-    try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){}
+    ckptStoreSet(ckptKey, JSON.stringify(ckpt));
     var entry = profiles[R.name];
     endRun();
     if(!entry){
@@ -1703,14 +1725,14 @@ async function startUpgrade(pkgId, name){
   try{
     var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
     if(ci[pkgId]){
-      var mainCkpt = JSON.parse(localStorage.getItem(ci[pkgId]) || "{}");
+      var mainCkpt = JSON.parse(ckptStoreGet(ci[pkgId]) || "{}");
       if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
     }
   }catch(e){}
   var depth = (readSession(pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [name], depth);
   var ckpt = {};
-  try{ ckpt = JSON.parse(localStorage.getItem(ckptKey) || "{}"); }catch(e){}
+  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
   /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
    * 别名表沿用主断点的 */
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + name)) delete ckpt[k]; });
@@ -1746,9 +1768,9 @@ async function startUpgrade(pkgId, name){
       shouldAbort: function(){ return !!run.aborted; },
       abortSignal: run.ac ? run.ac.signal : undefined,
       onProgress: function(d2, t2, m2){ prog("[精蒸补蒸] " + m2, t2 ? d2 / t2 * 100 : 0); },
-      onCheckpoint: function(){ try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){} }
+      onCheckpoint: function(){ ckptStoreSet(ckptKey, JSON.stringify(ckpt)); }
     });
-    try{ localStorage.setItem(ckptKey, JSON.stringify(ckpt)); }catch(e){}
+    ckptStoreSet(ckptKey, JSON.stringify(ckpt));
     var entry = profiles && profiles[name];
     endRun();
     if(run.aborted){
@@ -2073,7 +2095,7 @@ function deleteOnePackage(pkgId){
   try{
     var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
     if(ci[pkgId]){
-      localStorage.removeItem(ci[pkgId]);
+      ckptStoreDel(ci[pkgId]);
       delete ci[pkgId];
       localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci));
     }

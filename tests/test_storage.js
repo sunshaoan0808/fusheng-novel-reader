@@ -96,7 +96,8 @@ t("卡片有大文件存储行", card.indexOf("fileline") >= 0 && card.indexOf("
 t("卡片有分组行", card.indexOf("单聊历史") >= 0 && card.indexOf("记忆事件簿") >= 0);
 t("卡片复用clearChat", card.indexOf("clearChat()") >= 0);
 t("卡片复用wipeAll", card.indexOf("wipeAll()") >= 0);
-t("未超80%无告警", card.indexOf("空间告急") < 0);
+t("未超80%无告警", card.indexOf("已接近上限") < 0);
+t("无误导文案", card.indexOf("超限聊天无法保存") < 0);
 
 // ---- fmtBytes ----
 t("fmtBytes B", vm.runInContext("fmtBytes(500)", ctx) === "500 B");
@@ -107,11 +108,11 @@ t("配额常量2GB", vm.runInContext("ND_QUOTA_BYTES", ctx) === 2*1024*1024*1024
 
 // ---- 80% 告警（临时调小 localStorage 配额，确定性触发；5MB 下小用量不该告警） ----
 const cardNoWarn = vm.runInContext("renderStorageCard()", ctx);
-t("5MB配额下小用量无告警", cardNoWarn.indexOf("空间告急") < 0);
-t("卡片有5MB本地存储行", cardNoWarn.indexOf("上限 5MB") >= 0);
+t("5MB配额下小用量无告警", cardNoWarn.indexOf("已接近上限") < 0);
+t("卡片有5MB本地存储行", cardNoWarn.indexOf("/ 5 MB") >= 0 && cardNoWarn.indexOf("只存设置与索引") >= 0);
 vm.runInContext("ND_LS_QUOTA_BYTES = 1024", ctx); // 1KB 配额，种子约 5KB，必超 80%
 const card2 = vm.runInContext("renderStorageCard()", ctx);
-t("超80%显示告警", card2.indexOf("空间告急") >= 0);
+t("超80%显示告警", card2.indexOf("已接近上限") >= 0);
 t("超80%进度条warn", card2.indexOf("storbar-fg warn") >= 0);
 vm.runInContext("ND_LS_QUOTA_BYTES = 5*1024*1024", ctx); // 还原
 

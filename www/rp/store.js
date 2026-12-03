@@ -7,7 +7,9 @@
  * 历史类键（nd_chat_/nd_group_/nd_travchat_）是 5MB localStorage 的主要消耗者，
  * 策略与其它大键不同（真搬家）：写入仍先落 localStorage 保证不丢，IDB 确认落盘
  * （回读验证一致）后删除 LS 副本、只留标记；同步读靠 MEM 镜像，warmCache 冷启动
- * 把全部历史键预热进 MEM。其余大键维持复制模式（LS 副本保留）。 */
+ * 把全部历史键预热进 MEM。其余大键维持复制模式（LS 副本保留）。
+ * 第二批真搬家键（MOVE_PREFIXES：蒸馏包/断点/壁纸/助手存档/平行存档）与历史键
+ * 同策略，入选标准与排除项见 isMoveKey 上方注释。 */
 var RP_STORE = (function(){
 "use strict";
 
@@ -34,8 +36,8 @@ function memSet(k, v){
       for(var i = 0; i < ks.length && drop > 0; i++){
         if(ks[i] === k) continue;
         /* 历史键的 LS 副本已搬走，MEM 是同步读的唯一来源，淘汰了等于读空，不淘汰。
-         * 历史条数有界（每聊天最多 80 条消息），全量驻留可接受。 */
-        if(isHistKey(ks[i])) continue;
+         * 历史条数有界（每聊天最多 80 条消息），全量驻留可接受。真搬家键同理。 */
+        if(isHistKey(ks[i]) || isMoveKey(ks[i])) continue;
         delete MEM[ks[i]]; drop--;
       }
     }
@@ -59,7 +61,11 @@ var BIG_PREFIXES = [
   "nd_saves_",         /* 平行存档（内嵌整段 history） */
   "nd_mem2_",          /* 长期记忆 (memory.js) */
   "nd_lore_",          /* 世界书 (app.js) */
-  "nd_albums_v1"       /* 记忆事件簿 (album.js) */
+  "nd_albums_v1",      /* 记忆事件簿 (album.js) */
+  "nd_package_",       /* 蒸馏剧本包 (distill_package.js，真搬家见 MOVE_PREFIXES) */
+  "nd_distill_ckpt_",  /* 蒸馏断点 (distill_ui.js，真搬家) */
+  "nd_wallpaper_",     /* 壁纸（全局/按聊天，真搬家；新写本就走 setItemAsync） */
+  "nd_asst_"           /* 小助手对话/撤销/记忆/计划 (assistant.js，真搬家) */
 ];
 
 function SUPPORTED(){
@@ -86,6 +92,23 @@ function isHistKey(key){
   if(HIST_EXCLUDE[k]) return false;
   for(var i = 0; i < HIST_PREFIXES.length; i++){
     if(k.indexOf(HIST_PREFIXES[i]) === 0) return true;
+  }
+  return false;
+}
+/* 真搬家键（第二批）：与历史键同策略——写入即落 IDB 并删 LS 副本，同步读走 MEM。
+ * 入选标准：体积可观且全部读路径都经 RP_STORE.getSync / getItemAsync（或已适配为
+ * 该口径）；直读 localStorage 的键族（nd_mem2_ / nd_lore_ / nd_plotrun_ 等）不在此列，
+ * 仍是复制模式，避免搬走后同步读读空。主题元数据 nd_custom_themes_v1 只存壁纸引用
+ * （图本体早已走 setItemAsync），体积小，不入选。
+ * 排除小键：nd_package_index（包索引，多处同步直读 LS、仅几百字节）、
+ * nd_distill_ckpt_idx（pkgId→断点键映射，同上）——它们是搬家后仍留在 LS 的小索引。 */
+var MOVE_PREFIXES = ["nd_package_", "nd_distill_ckpt_", "nd_wallpaper_", "nd_asst_", "nd_saves_"];
+var MOVE_EXCLUDE = {"nd_package_index": true, "nd_distill_ckpt_idx": true};
+function isMoveKey(key){
+  var k = String(key == null ? "" : key);
+  if(MOVE_EXCLUDE[k]) return false;
+  for(var i = 0; i < MOVE_PREFIXES.length; i++){
+    if(k.indexOf(MOVE_PREFIXES[i]) === 0) return true;
   }
   return false;
 }
@@ -412,7 +435,8 @@ function syncBig(key, value){
   var k = String(key), v = (value == null)? "": String(value);
   if(!isBigKey(k)) return;
   var hist = isHistKey(k);
-  if(!hist && v.length <= BIG_MIN_BYTES) return;
+  var mv = isMoveKey(k);
+  if(!hist && !mv && v.length <= BIG_MIN_BYTES) return;
   memSet(k, v);
   if(fileOK() && v.length > FILE_MIN_BYTES){
     NDFILE.setItem(k, v).then(function(){
@@ -422,16 +446,16 @@ function syncBig(key, value){
         _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
       }
     }, function(){
-      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键仍走搬家，其余复制） */
+      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键/真搬家键仍走搬家，其余复制） */
       if(SUPPORTED()){
-        if(hist) evictHistToIdb(k, v, k === lastChatKey());
+        if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
         else idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
       }
     });
     return;
   }
-  if(hist){
-    if(SUPPORTED()) evictHistToIdb(k, v, k === lastChatKey());
+  if(hist || mv){
+    if(SUPPORTED()) evictHistToIdb(k, v, hist && k === lastChatKey());
     return;
   }
   if(SUPPORTED()){
@@ -473,7 +497,7 @@ function warmCache(){
    * 盖掉更新的 LS 副本（App 在 syncBig 落盘前被杀就是这个窗口）。 */
   function warmIdbJob(k){
     return function(){
-      if(isHistKey(k)){
+      if(isHistKey(k) || isMoveKey(k)){
         var lv = _lsGet(k);
         if(lv != null){
           memSet(k, lv);
@@ -491,15 +515,16 @@ function warmCache(){
     _lsKeys().filter(function(k){ return k.indexOf(IDX_PREFIX) === 0; })
       .map(function(k){ return k.slice(IDX_PREFIX.length); })
       .forEach(function(k){
-        if(!isHistKey(k)) return;
+        if(!isHistKey(k) && !isMoveKey(k)) return;
         if(_lsGet(COPY_PREFIX + k) === "1") return; /* 已在上面处理 */
         jobs.push(warmIdbJob(k));
       });
-    /* 搬家清扫（老用户存量）：LS 里还留着的历史键统一搬走——落 IDB、回读验证、
-     * 删 LS 副本。覆盖从未被 syncBig/migrate 碰过的小聊天与上次搬到一半被杀的键；
+    /* 搬家清扫（老用户存量）：LS 里还留着的历史键与真搬家键统一搬走——落 IDB、
+     * 回读验证、删 LS 副本。覆盖从未被 syncBig/migrate 碰过的小聊天、蒸馏包、
+     * 断点、壁纸、助手存档、平行存档与上次搬到一半被杀的键；
      * 幂等：搬完后 LS 无副本，后续启动枚举不到、无事可做。文件层键除外（文件层
      * 自有同步读路径，瞬时 LS 副本由 saveHist/syncBig 流程收尾）。 */
-    _lsKeys().filter(function(k){ return isHistKey(k) && !hasFileMark(k); })
+    _lsKeys().filter(function(k){ return (isHistKey(k) || isMoveKey(k)) && !hasFileMark(k); })
       .forEach(function(k){
         jobs.push(function(){
           var lv = _lsGet(k);
@@ -625,6 +650,7 @@ return {
   FILE_MIN_BYTES: FILE_MIN_BYTES,
   isBigKey: isBigKey,
   isHistKey: isHistKey,
+  isMoveKey: isMoveKey,
   hasIdbMark: hasIdbMark,
   getItemAsync: getItemAsync,
   setItemAsync: setItemAsync,

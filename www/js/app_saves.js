@@ -4,8 +4,20 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ============ 平行存档 (对标 Xclaw: 多时间线快照, 随时存档/加载/删除) ============ */
 function savesKey(){ return "nd_saves_" + chatHistKey(); }
+/* nd_saves_ 已入 RP_STORE 真搬家名单（存档内嵌整段 history，体积可观）：
+ * 写先落 LS 再 syncBig 搬进 IDB 并删副本；读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。 */
+function savesStoreGet(k){
+let s = null;
+try{ if(typeof RP_STORE!=="undefined") s = RP_STORE.getSync(k); }catch(e){}
+if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+return s;
+}
+function savesStoreSet(k, v){
+try{ localStorage.setItem(k, v); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+}
 function getSaves(){
-try{ const s = JSON.parse(localStorage.getItem(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
+try{ const s = JSON.parse(savesStoreGet(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
 catch(e){ return []; }
 }
 /* ============ P1-5: 平行存档故事树: 分支来源(按聊天维度记) ============ */
@@ -280,7 +292,7 @@ history: _bkHist,
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
 plot: getPlot()};
 ss.push(slot);
-try{ localStorage.setItem(savesKey(), JSON.stringify(ss)); }
+try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ alert("自动备份失败，请先手动新建存档"); return; }
 let memSnap = null;
 if(ok && !wipeMem){
@@ -323,7 +335,7 @@ history: _svHist,
 mem: (CHAT.mode==="single" && carry) ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 plot: getPlot()};
 ss.push(slot);
-try{ localStorage.setItem(savesKey(), JSON.stringify(ss)); }
+try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ alert("存档失败：存储空间不足，试试删除旧存档"); return; }
 setBranchSrc(k, id); /* 新存档成为当前分支位置, 下次存档继续从这里分叉 */
 achvUnlock("save_1");
@@ -388,7 +400,7 @@ history: tail,
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 plot: getPlot()};
 ss.push(slot);
-try{ localStorage.setItem(savesKey(), JSON.stringify(ss)); }
+try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ alert("存档失败：存储空间不足，试试删除旧存档"); return; }
 saveHist(k, h.slice(0, idx + 1));
 setBranchSrc(k, id);
@@ -404,14 +416,14 @@ const name = prompt("存档名称", s.name||"");
 if(name === null) return;
 s.name = (name||"").trim() || s.name;
 /* P2-14: 存档重命名写失败必须让用户知道，否则以为改了其实没改 */
-try{ localStorage.setItem(savesKey(), JSON.stringify(ss)); }
+try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档名未保存" : "存档名保存失败"); return; }
 renderSaves();
 };
 window.delSaveSlot = (id)=>{
 const s = getSaves().find(x=>x.id==id);
 if(!confirm(`删除存档「${s?s.name:""}」？`)) return;
-try{ localStorage.setItem(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); }
+try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档未删除" : "存档删除失败"); return; }
 /* P1-5: 删掉的是当前分支源 -> 清掉, 避免新存档挂到悬空节点 */
 const k = chatHistKey();

@@ -29,6 +29,10 @@ const STORAGE_GROUPS = [
 {label: "世界书", prefixes: ["nd_lore_"]},
 {label: "角色卡", prefixes: ["nd_custom_chars", "nd_imported_cards", "nd_cw_"]},
 {label: "人设与正则", prefixes: ["nd_persona", "nd_regex_"]},
+{label: "剧本包", prefixes: ["nd_package_"]},
+{label: "蒸馏断点", prefixes: ["nd_distill_ckpt_"]},
+{label: "平行存档", prefixes: ["nd_saves_"]},
+{label: "小助手", prefixes: ["nd_asst_"]},
 ];
 window.fmtBytes = (b)=>{
 if(b < 1024) return b + " B";
@@ -81,13 +85,13 @@ const warn = lsPct >= 80;
 return `<div class="setcard"><h3>本地存储用量</h3>
 <div class="storbar"><div class="storbar-fg${warn?" warn":""}" style="width:${pct.toFixed(1)}%"></div></div>
 <div class="stornum">${fmtBytes(su.total)} / 2 GB（${pct.toFixed(0)}%）</div>
-<div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">上限 5MB，超限聊天无法保存</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} / 5 MB（${lsPct.toFixed(0)}%）${warn?" · 空间告急，建议清理":""}</span></div>
+<div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">只存设置与索引；聊天、剧本包等大数据在下方的大文件存储里</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} / 5 MB（${lsPct.toFixed(0)}%）${warn?" · 已接近上限，可用下方按钮释放空间":""}</span></div>
 ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} 项 · ${fmtBytes(g.bytes)}</span></div>`).join("")}
 <div class="storow" id="fileline"><span>大文件存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">App 私有目录，上限 2GB</small></span><span>${su.fileCount} 个文件 · ${fmtBytes(su.fileBytes)}</span></div>
 <div class="storow" id="idbline"><span>浏览器大文件存储（估算）</span><span>统计中…</span></div>
 <div class="storow" id="idbcopied"><span>已备份到大文件存储</span><span>—</span></div>
 <div class="btnrow"><button class="btn ghost" onclick="if(confirm('清空所有单聊/群聊/穿越聊天记录？\n会清空记忆和关系，从头来过。'))clearChat()">清空聊天记录</button>
-<button class="btn ghost" onclick="storeCleanup()">释放大文件空间</button>
+<button class="btn ghost" onclick="storeCleanup()">释放本地空间</button>
 <button class="btn danger" onclick="wipeAll()">清空全部数据</button></div>
 </div>`;
 };

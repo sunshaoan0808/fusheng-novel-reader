@@ -963,7 +963,7 @@ border-radius:18px; padding:28px 24px 20px; text-align:center;}
 .obcard .btnrow .btn{width:100%;}
 .obskip{background:none; border:0; color:var(--ink-faint); font-size:calc(13px * var(--fs)); margin-top:14px; cursor:pointer;}
 /* P0-5 存储用量 */
-.storbar{height:10px; border-radius:5px; background:#2a241c; overflow:hidden; margin:10px 0 6px;}
+.storbar{height:10px; border-radius:5px; background:rgba(125,105,60,.14); background:color-mix(in srgb, var(--ink) 9%, transparent); box-shadow:inset 0 0 0 1px rgba(125,105,60,.22); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent); overflow:hidden; margin:10px 0 6px;}
 .storbar-fg{height:100%; border-radius:5px; background:linear-gradient(90deg,#b98a3e,#e8c477); transition:width .3s;}
 .storbar-fg.warn{background:linear-gradient(90deg,#a33f2e,#e07a5f);}
 .stornum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-bottom:8px;}

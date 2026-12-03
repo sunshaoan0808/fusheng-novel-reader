@@ -51,7 +51,7 @@ const ctx = {
   achvUnlock: ()=>{},
 };
 vm.createContext(ctx);
-for(const f of ["savesKey","getSaves","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+for(const f of ["savesKey","savesStoreGet","savesStoreSet","getSaves","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;

@@ -907,13 +907,31 @@ var VERIFIES = {
   },
 };
 
+/* ================= 存储助手（nd_asst_ 真搬家，口径同 distill_package._store*） =================
+ * nd_asst_ 键族已入 RP_STORE 真搬家名单：写入先落 LS 再 syncBig 搬进 IDB 并删副本，
+ * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
+function asstStoreGet(k){
+  var s = null;
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){}
+  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+  return s;
+}
+function asstStoreSet(k, v){
+  try{ localStorage.setItem(k, v); }catch(e){}
+  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+}
+function asstStoreDel(k){
+  try{ localStorage.removeItem(k); }catch(e){}
+  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){}
+}
+
 /* ================= 写前快照与撤销 (一档①) ================= */
 var UNDO_KEY = "nd_asst_undo_v1";
 function undoLoad(){
-  try{ return JSON.parse(localStorage.getItem(UNDO_KEY) || "[]"); }catch(e){ return []; }
+  try{ return JSON.parse(asstStoreGet(UNDO_KEY) || "[]"); }catch(e){ return []; }
 }
 function undoSave(list){
-  try{ localStorage.setItem(UNDO_KEY, JSON.stringify(list.slice(-20))); }catch(e){}
+  asstStoreSet(UNDO_KEY, JSON.stringify(list.slice(-20)));
 }
 function lsSnap(key){ var v = null; try{ v = localStorage.getItem(key); }catch(e){} return {kind: "ls", key: key, prev: v}; }
 var SNAPS = {
@@ -1063,15 +1081,13 @@ var READ_REQ = {
 var PLAN_KEY = "nd_asst_plan_v1";
 function getPlan(){
   try{
-    var pl = JSON.parse(localStorage.getItem(PLAN_KEY) || "null");
+    var pl = JSON.parse(asstStoreGet(PLAN_KEY) || "null");
     return (pl && Array.isArray(pl.steps) && pl.steps.length) ? pl : null;
   }catch(e){ return null; }
 }
 function planSave(pl){
-  try{
-    if(pl) localStorage.setItem(PLAN_KEY, JSON.stringify(pl));
-    else localStorage.removeItem(PLAN_KEY);
-  }catch(e){}
+  if(pl) asstStoreSet(PLAN_KEY, JSON.stringify(pl));
+  else asstStoreDel(PLAN_KEY);
 }
 function clearPlan(){ planSave(null); }
 function planUnfinished(pl){
@@ -1101,11 +1117,11 @@ function handlePlanCall(call, hooks){
 /* ================= 助手长期记忆 (二档⑦: 用户批准才存) ================= */
 var MEM_KEY = "nd_asst_memory_v1";
 function memLoad(){
-  try{ var m = JSON.parse(localStorage.getItem(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
+  try{ var m = JSON.parse(asstStoreGet(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
   catch(e){ return []; }
 }
 function memSave(m){
-  try{ localStorage.setItem(MEM_KEY, JSON.stringify((m || []).slice(-50))); }catch(e){}
+  asstStoreSet(MEM_KEY, JSON.stringify((m || []).slice(-50)));
 }
 function wRemember(a){
   var t = String(a.text || "").trim();
@@ -1224,14 +1240,14 @@ function toolSchemas(){
 var CONVO_KEY = "nd_asst_convo_v1";
 function loadConvo(){
   try{
-    var a = JSON.parse(localStorage.getItem(CONVO_KEY) || "[]");
+    var a = JSON.parse(asstStoreGet(CONVO_KEY) || "[]");
     if(!Array.isArray(a)) return [];
     return a.filter(function(m){ return m && typeof m.content === "string" &&
       (m.role === "user" || m.role === "assistant"); }).slice(-60);
   }catch(e){ return []; }
 }
 function saveConvo(){
-  try{ localStorage.setItem(CONVO_KEY, JSON.stringify(convo.slice(-60))); }catch(e){}
+  asstStoreSet(CONVO_KEY, JSON.stringify(convo.slice(-60)));
 }
 /* 给面板回放用：只留真人问句与助手可见文本（工具块剥掉、系统注入跳过） */
 function displayHistory(){
