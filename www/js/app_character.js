@@ -190,6 +190,14 @@ function cardLandingHTML(runId, nm, card, run){
   let h = "";
   /* 1. 徽章行（v42：头像/名字/出处移到页首大立绘 charHeroHTML，这里只留徽章） */
   if(badges.length) h += `<div class="char-badges">` + badges.map(b=>`<span class="tagchip clickable" onclick="badgeTip('${b}')">${esc(badgeLabel(b))}</span>`).join("") + `</div>`;
+  /* 1b. 卡字段本地覆盖提示（2026-12-04）：findCard 已合并覆盖层并挂
+   * fieldOverrides，这里把「哪些字段是本地改过的」亮出来，与世界卡覆盖层
+   * 的「已改」口径一致；原著数据未动，让小助手改回或撤销即可还原。 */
+  const ovfKeys = (card.fieldOverrides && typeof card.fieldOverrides === "object") ? Object.keys(card.fieldOverrides) : [];
+  if(ovfKeys.length){
+    const lb = (k)=> (typeof RP_PROMPT !== "undefined" && RP_PROMPT.LABELS && RP_PROMPT.LABELS[k]) || k;
+    h += `<div class="hint" style="margin:2px 0 8px">本地已改：${ovfKeys.map(k=>esc(lb(k))).join("、")}（覆盖层生效中，原著数据未动；让小助手改回或撤销即可还原）</div>`;
+  }
   /* 2. 数据（v42：开局/轮数/token 消耗不再占首屏，收进可展开的「数据」；收藏/点赞移到头图右上角） */
   if(st && (st.s || st.t || st.fav || st.like)){
     const avg = avgOf(st), tot = st.pi + st.po;

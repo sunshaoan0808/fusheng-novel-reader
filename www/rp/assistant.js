@@ -15,7 +15,7 @@ var KB = [
   {q: ["文风", "style", "续写"], a: "包页点「文风库」查看已抽取的文风卡。点「用此文风续写」选定文风后，在试玩场输入续写要求，AI 会按该作家文风生成。"},
   {q: ["推剧情", "push", "卡文"], a: "聊天输入框的 🚀 按钮就是 Push Story。也可以直接让我帮你武装：下一条消息后 AI 会自动推进剧情。"},
   {q: ["关系", "relation", "锁定"], a: "抽屉菜单 → 「关系管理」：查看聊天中演变的关系，点锁定后 AI 不会再改那条。"},
-  {q: ["世界书", "lorebook", "lore"], a: "世界书在「更多」tab 或聊天抽屉管理；也可以直接让我帮你加一条。"},
+  {q: ["世界书", "lorebook", "lore"], a: "世界书在「更多」tab 或聊天抽屉管理；也可以直接让我帮你加、改、删（自建条目；蒸馏条目是管线数据改不了）。角色卡字段我也能改：自创卡直改，原著卡走本地覆盖层。"},
   {q: ["记忆", "memory"], a: "聊天有三层记忆：短期（最近30条）、长期印象、事件簿。抽屉菜单 → 「记忆事件簿」查看。"},
   {q: ["角色卡", "card", "更新建议"], a: "抽屉菜单 → 「角色卡更新建议」：AI 审计角色持久变化，每条都要你点接受才生效。"},
   {q: ["穿越", "traverse", "魂穿"], a: "「创作 · 穿越」可以魂穿进小说世界：一键魂穿开局会带你选书、选人、选第一幕开场，直入原著线。"},
@@ -107,6 +107,10 @@ function tGetCharacter(args, ctx){
     else if(typeof v === "object") v = JSON.stringify(v);
     lines.push(k + "：" + S(v, 220));
   });
+  var ovKeys = [];
+  try{ ovKeys = card.fieldOverrides ? Object.keys(card.fieldOverrides) : []; }catch(e){}
+  if(ovKeys.length)
+    lines.push("（其中 " + ovKeys.join("、") + " 是本地改过的覆盖值，原著卡数据未动；edit_card_field 改回原值或撤销即可还原）");
   var run2 = runOf(r);
   if(run2 && run2.openings && run2.openings[name])
     lines.push("卡开场白：" + run2.openings[name].length + " 条");
@@ -126,9 +130,9 @@ function tSearchWorldbook(args, ctx){
   });
   try{
     if(typeof getLore === "function"){
-      (getLore(r, args.name || ctx.charName) || []).forEach(function(e){
+      (getLore(r, args.name || ctx.charName) || []).forEach(function(e, li){
         var t = e.title || e.name || "", c = e.content || "";
-        if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建] " + t + "：" + S(c, 260));
+        if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
       });
     }
   }catch(e){}
@@ -586,6 +590,71 @@ function wAddLore(args, ctx){
   saveLore(ctx.runId, arr);
   return "世界书条目「" + args.title + "」已加入《" + novelOf(ctx.runId) + "》，关键词触发即生效。";
 }
+/* 世界书条目定位 (2026-12-04): 改/删只认自建条目 —— 与世界书页手动编辑
+ * 同一口径 (app_lore 的 loreSave/loreDel 也只动 getLore 的自建表, 走同一
+ * saveLore 落盘; 蒸馏条目是管线数据, 页面里同样改不了)。
+ * entry 解析顺序: 标题精确匹配 → 自建序号 (1 基, 与 search_worldbook 的
+ * [自建#N] 编号一致) → 标题片段。 */
+function loreTitleOf(e){ return String((e && (e.title != null ? e.title : e.name)) || ""); }
+function resolveLoreEntry(arr, want){
+  if(want == null) return null;
+  var w = String(want).trim();
+  if(!w) return null;
+  for(var i = 0; i < arr.length; i++) if(loreTitleOf(arr[i]) === w) return {idx: i, entry: arr[i]};
+  if(/^\d+$/.test(w)){ var n = +w; if(n >= 1 && n <= arr.length) return {idx: n - 1, entry: arr[n - 1]}; }
+  for(var j = 0; j < arr.length; j++) if(loreTitleOf(arr[j]).indexOf(w) >= 0) return {idx: j, entry: arr[j]};
+  return null;
+}
+function loreMissMsg(ctx, want, verb){
+  var run = runOf(ctx.runId) || {};
+  var wb = run.worldbook || [];
+  for(var i = 0; i < wb.length; i++){
+    var t = String(wb[i].title || "");
+    if(t && String(want) && (t === String(want) || t.indexOf(String(want)) >= 0))
+      return "「" + t + "」是蒸馏条目（管线数据），" + verb + "不了——世界书页里同样只能管自建条目。要调整它，可以新建一条自建条目补充说明。";
+  }
+  var arr = [];
+  try{ arr = getLore(ctx.runId, ctx.charName) || []; }catch(e){}
+  return "自建世界书里没有「" + want + "」。" + (arr.length
+    ? "现在能" + verb + "的自建条目有：" + arr.map(function(e, i){ return (i + 1) + ".「" + loreTitleOf(e) + "」"; }).join("、") + "。"
+    : "这本书还没有自建条目（蒸馏条目是管线数据，" + verb + "不了）。");
+}
+function wEditLore(args, ctx){
+  if(!ctx.runId) return "不知道改哪本书的世界书。";
+  if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
+  if(args.title == null && args.keys == null && args.content == null)
+    return "没说要改什么：标题、触发词、内容至少给一项。";
+  if(args.content != null && !String(args.content).trim())
+    return "内容不能改成空的（想清空这条，不如直接删掉它）。";
+  var arr = getLore(ctx.runId, ctx.charName) || [];
+  var hit = resolveLoreEntry(arr, args.entry);
+  if(!hit) return loreMissMsg(ctx, args.entry, "改");
+  var e = hit.entry;
+  var changed = [];
+  if(args.title != null && String(args.title).trim()){
+    /* 与 RP_LOREBOOK.normalize 的双拼写对齐: name/title 都写, 读侧哪套都认 */
+    e.title = String(args.title); e.name = String(args.title); changed.push("标题");
+  }
+  if(args.keys != null){
+    var ks = arrOf(args.keys);
+    e.keys = ks; e.key = ks; changed.push("触发词");
+  }
+  if(args.content != null){ e.content = String(args.content); changed.push("内容"); }
+  arr[hit.idx] = e;
+  saveLore(ctx.runId, arr);
+  return "世界书条目「" + loreTitleOf(e) + "」的" + changed.join("、") + "已更新（自建条目，关键词触发即生效）。";
+}
+function wDeleteLore(args, ctx){
+  if(!ctx.runId) return "不知道删哪本书的世界书条目。";
+  if(typeof getLore !== "function" || typeof saveLore !== "function") return "世界书接口不可用。";
+  var arr = getLore(ctx.runId, ctx.charName) || [];
+  var hit = resolveLoreEntry(arr, args.entry);
+  if(!hit) return loreMissMsg(ctx, args.entry, "删");
+  var t = loreTitleOf(hit.entry);
+  arr.splice(hit.idx, 1);
+  saveLore(ctx.runId, arr);
+  return "世界书条目「" + t + "」已删除（自建条目）。删错了可以让我撤销。";
+}
 function wCreateCard(args, ctx){
   if(typeof RP_WRITER === "undefined" || !RP_WRITER.quickFinish) return "写卡模块不可用。";
   var name = String(args.name || "").trim();
@@ -599,16 +668,30 @@ function wEditCardField(args, ctx){
   if(typeof RP_WRITER === "undefined") return "写卡模块不可用。";
   var fields = RP_WRITER.CARD_FIELDS || [];
   if(fields.indexOf(args.field) < 0) return "字段名不对。可改字段：" + fields.join("、");
+  var name = String(args.name || "").trim();
+  if(!name) return "没说要改谁的卡。";
+  var value = String(args.value == null ? "" : args.value);
+  /* 自创卡: 本体可直改 (原路径不变) */
   var list = RP_WRITER.getCustomChars();
   for(var i = 0; i < list.length; i++){
-    if(list[i].name === args.name){
+    if(list[i].name === name){
       list[i].fields = list[i].fields || {};
-      list[i].fields[args.field] = String(args.value || "");
+      list[i].fields[args.field] = value;
       RP_WRITER.saveCustomChars(list);
-      return "自创卡「" + args.name + "」的 " + args.field + " 已更新。";
+      return "自创卡「" + name + "」的 " + args.field + " 已更新。";
     }
   }
-  return "我的角色卡里没有「" + args.name + "」（这个工具只能改自创卡，蒸馏卡是管线数据）。";
+  /* 原著卡/导入卡/蒸馏包卡: 本体是管线或外部数据, 只读; 改动走卡字段
+   * 覆盖层 RP_CARDOVERRIDE (nd_card_override_<runId>, 原著数据零改动),
+   * findCard 出口合并 —— 聊天、导演、画像与卡面即刻按新值走, 撤销可还原。 */
+  var r = rid(ctx, args);
+  if(!r) return "「" + name + "」不是自创卡；原著卡改字段要先知道在哪本书里（先打开这本书的聊天，或在参数里带上 runId），我走本地覆盖层改。";
+  var card = null;
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){}
+  if(!card) return "在《" + novelOf(r) + "》里没找到「" + name + "」这张卡。先用 get_character 确认角色名。";
+  if(typeof RP_CARDOVERRIDE === "undefined") return "卡覆盖层模块不可用，这次改不了。";
+  RP_CARDOVERRIDE.setField(r, name, args.field, value);
+  return "「" + name + "」的 " + args.field + " 已更新（本地覆盖：原著卡数据未动，聊天、导演与卡面即刻按新值走；不想要了让我撤销或改回去）。";
 }
 function wSetTheme(args, ctx){
   var themes = (typeof RP_THEME !== "undefined" && RP_THEME.THEMES) || [];
@@ -719,12 +802,44 @@ function themeNameOf(id){
 var PREVIEWS = {
   edit_card_field: function(a, ctx){
     var old = "（空）";
+    var isCustom = false;
     try{
       var list = RP_WRITER.getCustomChars();
       for(var i = 0; i < list.length; i++)
-        if(list[i].name === a.name) old = S(String((list[i].fields || {})[a.field] || "（空）"), 80);
+        if(list[i].name === a.name){ old = S(String((list[i].fields || {})[a.field] || "（空）"), 80); isCustom = true; }
     }catch(e){}
+    if(!isCustom){
+      /* 原著卡: from 取 findCard 的生效值 (覆盖层已合并), 与执行后口径一致 */
+      try{
+        var r = rid(ctx, a);
+        var card = (r && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(r, a.name) : null;
+        if(card) old = S(String((card.fields || {})[a.field] || "（空）"), 80) +
+          ((card.fieldOverrides && card.fieldOverrides[a.field] != null) ? "（本地已改）" : "（原著值）");
+      }catch(e){}
+    }
     return [{k: a.field, from: old, to: S(String(a.value || ""), 80)}];
+  },
+  edit_lorebook_entry: function(a, ctx){
+    var out = [];
+    try{
+      var arr = getLore(ctx.runId, ctx.charName) || [];
+      var hit = resolveLoreEntry(arr, a.entry);
+      if(!hit) return [{k: "条目", from: "（找不到）", to: "改动无法预览"}];
+      var e = hit.entry;
+      out.push({k: "条目", from: "「" + loreTitleOf(e) + "」", to: "「" + (a.title || loreTitleOf(e)) + "」"});
+      if(a.keys != null) out.push({k: "触发词", from: S((e.keys || e.key || []).join("、") || "（无）", 60), to: S(arrOf(a.keys).join("、") || "（无）", 60)});
+      if(a.content != null) out.push({k: "内容", from: S(String(e.content || ""), 60), to: S(String(a.content), 60)});
+    }catch(e){}
+    return out;
+  },
+  delete_lorebook_entry: function(a, ctx){
+    try{
+      var arr = getLore(ctx.runId, ctx.charName) || [];
+      var hit = resolveLoreEntry(arr, a.entry);
+      if(!hit) return [{k: "删除条目", from: "（找不到）", to: "（删除）"}];
+      return [{k: "删除条目", from: "「" + loreTitleOf(hit.entry) + "」" + S(String(hit.entry.content || ""), 60), to: "（删除）"}];
+    }catch(e){}
+    return [{k: "删除条目", from: "「" + (a.entry || "") + "」", to: "（删除）"}];
   },
   director_set_style: function(a){
     var cur = "";
@@ -873,14 +988,35 @@ var VERIFIES = {
     return arr.some(function(e){ return e.title === a.title; })
       ? "世界书现有 " + arr.length + " 条，含「" + a.title + "」" : "⚠ 世界书里没找到新条目";
   },
+  edit_lorebook_entry: function(a, ctx){
+    var arr = getLore(ctx.runId, ctx.charName) || [];
+    var hit = resolveLoreEntry(arr, a.title || a.entry);
+    if(!hit) return "⚠ 世界书里没找到改后的条目";
+    if(a.content != null && String(hit.entry.content || "") !== String(a.content)) return "⚠ 条目内容未生效";
+    return "已回读确认（自建条目共 " + arr.length + " 条）";
+  },
+  delete_lorebook_entry: function(a, ctx){
+    var arr = getLore(ctx.runId, ctx.charName) || [];
+    /* 只按标题精确匹配复核: 片段匹配会把同名前缀的其它条目误判成「还在」 */
+    var w = String(a.entry || "");
+    var still = arr.some(function(e){ return loreTitleOf(e) === w; });
+    return still ? "⚠ 条目还在，没删掉" : "已回读确认删除（自建条目剩 " + arr.length + " 条）";
+  },
   create_character_card: function(a){
     return (RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)) ? "卡列表已含「" + a.name + "」" : "⚠ 卡列表里没找到";
   },
-  edit_card_field: function(a){
+  edit_card_field: function(a, ctx){
     var list = RP_WRITER.getCustomChars();
     for(var i = 0; i < list.length; i++)
       if(list[i].name === a.name)
         return String((list[i].fields || {})[a.field] || "") === String(a.value || "") ? "已回读确认" : "⚠ 字段值未生效";
+    /* 原著卡: 回读 findCard 的生效值 (覆盖层合并后) */
+    try{
+      var r = rid(ctx, a);
+      var card = (r && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(r, a.name) : null;
+      if(card) return String((card.fields || {})[a.field] || "") === String(a.value || "")
+        ? "已回读确认（本地覆盖生效）" : "⚠ 字段值未生效";
+    }catch(e){}
     return "⚠ 找不到这张卡";
   },
   set_theme: function(a){
@@ -946,17 +1082,29 @@ var SNAPS = {
     try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
     catch(e){ return null; }
   },
+  /* 改/删自建条目与新增共用整表快照: 撤销一次还原整张自建表 */
+  edit_lorebook_entry: function(a, ctx){
+    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
+    catch(e){ return null; }
+  },
+  delete_lorebook_entry: function(a, ctx){
+    try{ return {kind: "lore", runId: ctx.runId, prev: JSON.parse(JSON.stringify(getLore(ctx.runId, ctx.charName) || []))}; }
+    catch(e){ return null; }
+  },
   create_character_card: function(a){
     var ex = false;
     try{ ex = !!(RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)); }catch(e){}
     return {kind: "cards", name: a.name, existed: ex};
   },
-  edit_card_field: function(a){
+  edit_card_field: function(a, ctx){
     try{
       var list = RP_WRITER.getCustomChars();
       for(var i = 0; i < list.length; i++)
         if(list[i].name === a.name)
           return {kind: "cardfield", name: a.name, field: a.field, prev: (list[i].fields || {})[a.field]};
+      /* 原著卡走覆盖层: 快照整个覆盖键, 撤销时原样写回 (restoreSnap 的 ls 分支) */
+      var r = rid(ctx, a);
+      if(r && typeof RP_CARDOVERRIDE !== "undefined") return lsSnap(RP_CARDOVERRIDE.key(r));
     }catch(e){}
     return null;
   },
@@ -1061,6 +1209,8 @@ function undoDepth(){ return undoLoad().length; }
 var readDone = {};
 var READ_REQ = {
   add_lorebook_entry: ["search_worldbook"],
+  edit_lorebook_entry: ["search_worldbook"],
+  delete_lorebook_entry: ["search_worldbook"],
   edit_card_field: ["get_character"],
   create_character_card: ["get_character", "list_books"],
   add_stage: ["list_custom_stages", "get_stage_detail"],
@@ -1206,10 +1356,14 @@ var TOOLS = {
     summary: function(a){ return (a.mute ? "禁言 " : "解除禁言 ") + a.name; }},
   add_lorebook_entry: {desc: "给当前书新增一条自建世界书条目", args: "{title, keys: [触发词], content}", run: wAddLore,
     summary: function(a){ return "新增世界书条目「" + a.title + "」"; }},
+  edit_lorebook_entry: {desc: "修改一条自建世界书条目（标题/触发词/内容，至少给一项）；entry 用标题、标题片段或 search_worldbook 里的 [自建#N] 编号。蒸馏条目是管线数据，改不了", args: "{entry, title?, keys?, content?}", run: wEditLore,
+    summary: function(a){ return "修改世界书自建条目「" + a.entry + "」"; }},
+  delete_lorebook_entry: {desc: "删除一条自建世界书条目；entry 用标题、标题片段或 [自建#N] 编号。蒸馏条目删不了", args: "{entry}", run: wDeleteLore,
+    summary: function(a){ return "删除世界书自建条目「" + a.entry + "」"; }},
   create_character_card: {desc: "创建一张自创角色卡并保存", args: "{name, fields: {core_identity, core_traits, speech_style, ...}, greeting?}", run: wCreateCard,
     summary: function(a){ return "创建角色卡「" + a.name + "」并存入我的角色卡"; }},
-  edit_card_field: {desc: "修改自创角色卡的一个字段", args: "{name, field, value}", run: wEditCardField,
-    summary: function(a){ return "把自创卡「" + a.name + "」的 " + a.field + " 改为「" + S(a.value, 40) + "」"; }},
+  edit_card_field: {desc: "修改角色卡的一个字段：自创卡直改本体；原著卡（蒸馏/导入卡）走本地覆盖层——原著数据不动，聊天、导演与卡面即刻按新值生效，卡面标「已改」，可撤销还原。补红线 ooc_redline、改设定都用它，别再说原著卡改不了", args: "{name, field, value, runId?}", run: wEditCardField,
+    summary: function(a){ return "把「" + a.name + "」的 " + a.field + " 改为「" + S(a.value, 40) + "」"; }},
   set_theme: {desc: "切换 App 主题", args: "{theme: 主题id或主题名}", run: wSetTheme,
     summary: function(a){ return "切换主题为「" + a.theme + "」"; }},
   plot_complete_node: {desc: "把当前剧情节点标记为完成", args: "{nodeId?}", run: wCompleteNode,
@@ -1258,7 +1412,7 @@ function displayHistory(){
       if(c.charAt(0) === "[" || c.charAt(0) === "【" || !c) continue;
       out.push({me: 1, text: c});
     }else if(m.role === "assistant"){
-      var t = c.replace(/<tool>[\s\S]*?<\/tool>/g, "").trim();
+      var t = scrubToolSyntax(c);
       if(t) out.push({me: 0, text: t});
     }
   }
@@ -1280,6 +1434,7 @@ function buildSystem(ctx){
     "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
     "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
+    "【你能改的】世界书自建条目能增、能改、能删（蒸馏条目是管线数据才改不了）；角色卡字段自创卡直改、原著卡也能改——走本地覆盖层（原著数据不动、立即生效、可撤销），补 ooc_redline 红线就用 edit_card_field。这些都别再说做不到、别让用户去页面手动改。",
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
     "分析剧情走向、总结刚才演的戏时，先用 get_chat_transcript / search_chat 读聊天现场，别凭空分析。",
     "【你的阅读范围】书架、人物卡、世界书、关系、好感、伏笔、弧光、剧情蓝图与各幕进度（get_plot_progress / get_stage_detail）、进行中的剧本现场（get_current_scene）、原著大纲（get_outline：蒸馏大纲）、原著全文（search_original 按关键词定位、read_original 按章读；正演的书只放行已演进度的章）、当前聊天现场，都能读——不要说自己读不了。",
@@ -1309,24 +1464,126 @@ function buildSystem(ctx){
   return lines.join("\n");
 }
 
+/* <tool> JSON 宽容解析（2026-12-04 真机实报）：DeepSeek 系模型常把字面换行
+ * 直接写进 JSON 字符串值，JSON.parse 按规范拒绝控制字符，整块被判 bad——
+ * 模型改用原生 DSML 重发又没人认，最后原始标记漏给用户。先直解，失败时把
+ * 字符串内的字面控制符转义后重试，还不行才算坏块。 */
+function parseToolJSON(s){
+  try{ return JSON.parse(s); }catch(e){}
+  var out = "", inStr = false, esc = false;
+  s = String(s || "");
+  for(var i = 0; i < s.length; i++){
+    var ch = s.charAt(i), code = s.charCodeAt(i);
+    if(inStr){
+      if(esc){ out += ch; esc = false; continue; }
+      if(ch === "\\"){ out += ch; esc = true; continue; }
+      if(ch === "\""){ out += ch; inStr = false; continue; }
+      if(code === 10){ out += "\\n"; continue; }
+      if(code === 13){ out += "\\r"; continue; }
+      if(code === 9){ out += "\\t"; continue; }
+      if(code < 32) continue;
+      out += ch;
+    }else{
+      if(ch === "\"") inStr = true;
+      out += ch;
+    }
+  }
+  try{ return JSON.parse(out); }catch(e){ return null; }
+}
+/* DSML 原生调用识别（2026-12-04 真机实报）：DeepSeek 系模型的原生 FC 习惯是
+ * <｜DSML｜invoke name="x"><｜DSML｜parameter name="y" string="true">值</｜DSML｜parameter></｜DSML｜invoke>
+ * 引擎只认 <tool> 块时它整段漏给用户。这里把 DSML invoke 转成同一路 calls，
+ * 标签写法宽容：全/半角竖线、闭合标签带空格、缺 function_calls 外壳都认。 */
+var DSML_OPEN = "[<＜]\\s*[|｜]\\s*DSML\\s*[|｜]\\s*";
+function dsmlTagRe(body, flags){ return new RegExp(DSML_OPEN + body, flags); }
+function xmlUnescape(s){
+  return String(s || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"").replace(/&apos;/g, "'").replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+function parseDSMLCalls(text){
+  var s = String(text || ""), out = [];
+  var invRe = dsmlTagRe("invoke\\s+name\\s*=\\s*\"([^\"]+)\"[^>]*>", "g"), m;
+  var starts = [];
+  while((m = invRe.exec(s))) starts.push({name: m[1], from: m.index, bodyFrom: invRe.lastIndex});
+  var closeRe = dsmlTagRe("\\/\\s*invoke\\s*>", "");
+  var closeRe2 = new RegExp("<\\/\\s*[|｜]\\s*DSML\\s*[|｜]\\s*invoke\\s*>", "");
+  for(var i = 0; i < starts.length; i++){
+    var end = (i + 1 < starts.length) ? starts[i + 1].from : s.length;
+    var body = s.slice(starts[i].bodyFrom, end);
+    var cm = body.match(closeRe) || body.match(closeRe2);
+    if(cm) body = body.slice(0, cm.index);
+    var args = {}, parRe = dsmlTagRe("parameter\\s+name\\s*=\\s*\"([^\"]+)\"([^>]*)>", "g"), pm;
+    var parClose = dsmlTagRe("\\/\\s*parameter\\s*>", "");
+    var parClose2 = new RegExp("<\\/\\s*[|｜]\\s*DSML\\s*[|｜]\\s*parameter\\s*>", "");
+    while((pm = parRe.exec(body))){
+      var vEnd = body.length;
+      var rest = body.slice(parRe.lastIndex);
+      var pm2 = rest.match(parClose) || rest.match(parClose2);
+      if(pm2) vEnd = parRe.lastIndex + pm2.index;
+      var rawVal = body.slice(parRe.lastIndex, vEnd);
+      parRe.lastIndex = vEnd;
+      var val = xmlUnescape(rawVal);
+      if(/string\s*=\s*"true"/.test(pm[2] || "")){
+        args[pm[1]] = val.replace(/^\s+|\s+$/g, "");
+      }else{
+        var parsed = parseToolJSON(val.trim());
+        args[pm[1]] = (parsed === null || parsed === undefined) ? val.trim() : parsed;
+      }
+    }
+    out.push({name: starts[i].name, args: args});
+  }
+  return out;
+}
+/* 工具语法清洗（兜底硬保证）：任何没被执行的工具语法——<tool> 残块、未闭合
+ * <tool>、DSML invoke 整段、零散 DSML 标签——都不许作为正文出现在用户面前。
+ * 出口（最终答复/预告文本/历史回放/强制收束）统一过这一道。 */
+function scrubToolSyntax(text){
+  var s = String(text || "");
+  var invRe = dsmlTagRe("invoke\\s+name\\s*=\\s*\"[^\"]+\"[^>]*>", "g"), m, cuts = [];
+  var closeRe = dsmlTagRe("\\/\\s*invoke\\s*>", "");
+  var closeRe2 = new RegExp("<\\/\\s*[|｜]\\s*DSML\\s*[|｜]\\s*invoke\\s*>", "");
+  while((m = invRe.exec(s))){
+    var rest = s.slice(invRe.lastIndex);
+    var cm = rest.match(closeRe) || rest.match(closeRe2);
+    var to = cm ? invRe.lastIndex + cm.index + cm[0].length : s.length;
+    cuts.push([m.index, to]);
+    invRe.lastIndex = to;
+  }
+  for(var i = cuts.length - 1; i >= 0; i--) s = s.slice(0, cuts[i][0]) + s.slice(cuts[i][1]);
+  s = s.replace(/[<＜]\/?\s*[|｜]\s*DSML\s*[|｜][^>]*>/g, "");
+  s = s.replace(/<tool>[\s\S]*?<\/tool>/g, "");
+  s = s.replace(/<tool>[\s\S]*$/, "");
+  s = s.replace(/<\/tool>/g, "");
+  return s.replace(/\n{3,}/g, "\n\n").trim();
+}
+function hasToolIntent(text){
+  return /<tool>|[|｜]\s*DSML\s*[|｜]/.test(String(text || ""));
+}
+function firstToolSyntaxAt(text){
+  var s = String(text || ""), best = -1;
+  var a = s.indexOf("<tool>");
+  if(a >= 0) best = a;
+  var dm = s.match(/[<＜]\s*[|｜]\s*DSML\s*[|｜]\s*(invoke|function)/);
+  if(dm && (best < 0 || dm.index < best)) best = dm.index;
+  return best;
+}
 function parseTool(text){
   var m = String(text || "").match(/<tool>([\s\S]*?)<\/tool>/);
   if(!m) return null;
-  try{
-    var o = JSON.parse(m[1]);
-    if(o && (o.name || o.tool)) return {name: o.name || o.tool, args: o.args || {}};
-  }catch(e){}
+  var o = parseToolJSON(m[1]);
+  if(o && (o.name || o.tool)) return {name: o.name || o.tool, args: o.args || {}};
   return {bad: 1};
 }
 function parseTools(text){
   var out = [], re = /<tool>([\s\S]*?)<\/tool>/g, m;
   while((m = re.exec(String(text || "")))){
-    try{
-      var o = JSON.parse(m[1]);
-      if(o && (o.name || o.tool)) out.push({name: o.name || o.tool, args: o.args || {}});
-      else out.push({bad: 1});
-    }catch(e){ out.push({bad: 1}); }
+    var o = parseToolJSON(m[1]);
+    if(o && (o.name || o.tool)) out.push({name: o.name || o.tool, args: o.args || {}});
+    else out.push({bad: 1});
   }
+  var dsml = parseDSMLCalls(text);
+  for(var i = 0; i < dsml.length; i++) out.push(dsml[i]);
   return out;
 }
 /* 工具结果投喂上限按工具分级（2026-12-03 第一档②）：统一截 2400 会把大纲这类
@@ -1462,7 +1719,7 @@ function floorAskBlock(qa, ctx, userText, hasData){
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
-  var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false, disciplineHit = false, discBounced = false;
+  var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false, disciplineHit = false, discBounced = false, syntaxBounced = false;
   if(userText && ctx && ctx.runId){
     var preNames = prefetchFor(userText), preDone = 0;
     for(var pi = 0; pi < preNames.length; pi++){
@@ -1508,8 +1765,8 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
             sbuf += String(chunk || "");
             if(!hooks.onToken) return;
             var tb = sbuf.replace(/^\s+/, "");
-            if(tb.indexOf("<tool>") === 0) return;
-            var cut = sbuf.indexOf("<tool>");
+            if(tb.indexOf("<tool>") === 0 || firstToolSyntaxAt(tb) === 0) return;
+            var cut = firstToolSyntaxAt(sbuf);
             hooks.onToken(cut >= 0 ? sbuf.slice(0, cut) : sbuf);
           })) || "");
         }catch(e){
@@ -1523,44 +1780,60 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       }
       calls = parseTools(raw);
       if(!calls.length){
-        var fv = floorViolation(raw, ctx);
+        /* 工具语法残片兜底（2026-12-04 真机实报）：原文带工具意图（<tool> 残块 /
+         * DSML 碎片）却没解析出可执行调用时，绝不把原始标记当答复丢给用户。
+         * 先给一次格式纠正机会；纠正过仍是残片就清洗，清洗后只剩空壳则在下方
+         * 空分支给明确状态。正常正文一律先过清洗再走后面的检查与出口。 */
+        var hadIntent = hasToolIntent(raw);
+        if(hadIntent && !syntaxBounced){
+          syntaxBounced = true;
+          convo.push({role: "assistant", content: scrubToolSyntax(raw) || "（工具调用）"});
+          convo.push({role: "user", content: "【系统纠正】你刚才的工具调用格式无法识别（原生函数调用语法或工具块损坏），没有执行。需要调工具时只用 <tool>{\"name\":\"工具名\",\"args\":{...}}</tool> 这一种格式重发；不需要工具就直接给答复，不要带任何调用标记。"});
+          if(hooks && hooks.onTool) hooks.onTool("格式纠正", "格式纠正");
+          continue;
+        }
+        var clean = scrubToolSyntax(raw);
+        var fv = floorViolation(clean, ctx);
         if(fv && !bounced){
           bounced = true;
-          convo.push({role: "assistant", content: raw});
+          convo.push({role: "assistant", content: clean});
           convo.push({role: "user", content: fv});
           if(hooks && hooks.onTool) hooks.onTool("下限纠正", "下限纠正");
           continue;
         }
-        if(disciplineHit && !discBounced && /再发一句|请再发|重新发|再说一遍|请重新说|再告诉我一次/.test(raw)){
+        if(disciplineHit && !discBounced && /再发一句|请再发|重新发|再说一遍|请重新说|再告诉我一次/.test(clean)){
           discBounced = true;
-          convo.push({role: "assistant", content: raw});
+          convo.push({role: "assistant", content: clean});
           convo.push({role: "user", content: "【系统纠正】纪律拦截是让你在本轮内先读现状、再重新提出写操作，不是把活推回给用户、让人重复发指令。现在就按拦截提示先读、再重新提出，不要再让用户重说。"});
           if(hooks && hooks.onTool) hooks.onTool("纪律纠正", "纪律纠正");
           continue;
         }
         if(!selfBounced){
           var scMsg = "";
-          try{ scMsg = await selfCheck(raw, userText, cfg, callChat); }catch(e){}
+          try{ scMsg = await selfCheck(clean, userText, cfg, callChat); }catch(e){}
           if(scMsg){
             selfBounced = true;
-            convo.push({role: "assistant", content: raw});
+            convo.push({role: "assistant", content: clean});
             convo.push({role: "user", content: scMsg});
             if(hooks && hooks.onTool) hooks.onTool("答复自检", "答复自检");
             continue;
           }
         }
-        if(!raw.trim()){
+        if(!clean.trim()){
           /* 空答复兜底（2026-12-03 晚）：调用路径全回空时绝不把空文本交给
-           * UI 静默消失——回一句明确提示，用户知道要重试。 */
-          var et = "模型没有返回内容，请重试。";
+           * UI 静默消失——回一句明确提示，用户知道要重试。原文是工具残片时
+           * 把状态说清：是操作没完成，不是模型没说话。 */
+          var et = hadIntent ? "刚才那个操作没能完成（工具调用格式异常），请再说一次。"
+            : "模型没有返回内容，请重试。";
           convo.push({role: "assistant", content: et});
           return {text: et, empty: 1};
         }
-        convo.push({role: "assistant", content: raw});
-        return {text: raw};
+        convo.push({role: "assistant", content: clean});
+        return {text: clean};
       }
     }
-    var pre = raw.indexOf("<tool>") >= 0 ? raw.slice(0, raw.indexOf("<tool>")).trim() : raw.trim();
+    var cutAt = firstToolSyntaxAt(raw);
+    var pre = scrubToolSyntax(cutAt >= 0 ? raw.slice(0, cutAt) : raw);
     if(pre && hooks && hooks.onSay) hooks.onSay(pre);
     convo.push({role: "assistant", content: raw ||
       calls.map(function(c){ return "<tool>" + JSON.stringify(c) + "</tool>"; }).join("\n")});
@@ -1629,7 +1902,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var fraw = "";
       try{ fraw = String((await callChat(cfg, [{role: "system", content: buildSystem(ctx)}].concat(convo), 0.6)) || ""); }
       catch(e){ if(isAbortErr(e, hooks)) return {text: STOPPED_TEXT, stopped: 1}; }
-      var ftext = fraw.replace(/<tool>[\s\S]*?<\/tool>/g, "").trim();
+      var ftext = scrubToolSyntax(fraw);
       if(ftext){
         convo.push({role: "assistant", content: ftext});
         return {text: ftext, converged: 1};

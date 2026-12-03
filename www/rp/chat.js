@@ -700,6 +700,16 @@ function passthroughFields(src){
   };
 }
 
+/* 卡字段本地覆盖层合并出口 (2026-12-04): 原著卡字段的用户改动存
+   RP_CARDOVERRIDE (nd_card_override_<runId>), 在这里统一合并 —— 与
+   RP_WCOVERRIDE 在 getWorldcard 出口合并同范式。无覆盖时原样返回同一
+   引用 (下游行为零变化); 有覆盖时返回克隆, 原始卡数据永不被改。 */
+function withCardOv(runId, card){
+  if(!card) return card;
+  try{ if(typeof RP_CARDOVERRIDE !== "undefined") return RP_CARDOVERRIDE.apply(runId, card); }catch(e){}
+  return card;
+}
+
 function findCard(runId, name){
   var corrs = oocCorrectionsFor(runId, name);
   // 蒸馏包: runId 为 "distill_<pkgId>"
@@ -713,7 +723,7 @@ function findCard(runId, name){
           var all = DISTILL_PACKAGE.getData(pkgId, "openings") || {};
           openings = all[name] || [];
         }catch(e){}
-        return {
+        return withCardOv(runId, {
           name: card.name,
           fields: card._distill || {},
           description: card.description || "",
@@ -723,7 +733,7 @@ function findCard(runId, name){
           scenario: "",
           exampleDialogue: "",
           oocCorrections: corrs
-        };
+        });
       }
     }catch(e){}
     return null;
@@ -735,7 +745,7 @@ function findCard(runId, name){
     var cc = RP_WRITER.findCustom(name);
     if(cc){
       var cf = passthroughFields(cc);
-      return {id: cf.id, name: cc.name, novel: cf.novel, worldRunId: cc.worldRunId || "",
+      return withCardOv(runId, {id: cf.id, name: cc.name, novel: cf.novel, worldRunId: cc.worldRunId || "",
         fields: cc.fields || {}, greeting: cc.greeting || "",
         altGreetings: cc.altGreetings || [], exampleDialogue: cc.exampleDialogue || "",
         exampleBlocks: cc.exampleBlocks || [], scenario: cf.scenario,
@@ -743,7 +753,7 @@ function findCard(runId, name){
         creatorNotes: cf.creatorNotes, characterVersion: cf.characterVersion,
         creator: cf.creator, bookMeta: cf.bookMeta, depthPrompt: cf.depthPrompt,
         sysNote: cf.sysNote, groupOnlyGreetings: cf.groupOnlyGreetings,
-        worldbook: cf.worldbook, oocCorrections: corrs};
+        worldbook: cf.worldbook, oocCorrections: corrs});
     }
   }
   if(runId === "imported" && typeof RP_CARDIMPORT !== "undefined"){
@@ -753,7 +763,7 @@ function findCard(runId, name){
        "你是<角色名>" —— 导入卡聊天人称翻转的主因(回归见 tests/test_imported_pronoun.js) */
     if(ic){
       var pf = passthroughFields(ic);
-      return {id: pf.id, name: ic.name, novel: pf.novel, fields: ic.fields || {},
+      return withCardOv(runId, {id: pf.id, name: ic.name, novel: pf.novel, fields: ic.fields || {},
         greeting: (typeof RP_CARDIMPORT.greetingOf === "function" ? RP_CARDIMPORT.greetingOf(ic) : null) || ic.greeting || "",
         altGreetings: ic.altGreetings || [], exampleDialogue: ic.exampleDialogue || "",
         exampleBlocks: ic.exampleBlocks || [],
@@ -766,14 +776,17 @@ function findCard(runId, name){
         characterVersion: pf.characterVersion, creator: pf.creator, bookMeta: pf.bookMeta,
         depthPrompt: pf.depthPrompt, sysNote: pf.sysNote,
         groupOnlyGreetings: pf.groupOnlyGreetings,
-        oocCorrections: corrs};
+        oocCorrections: corrs});
     }
   }
   var cards = (window.__DATA__ && window.__DATA__.rp_cards || {})[runId] || [];
   for(var i = 0; i < cards.length; i++) if(cards[i].name === name){
     var cd = cards[i];
-    cd.oocCorrections = corrs;
-    return cd;
+    /* 有覆盖时 withCardOv 返回克隆: oocCorrections 挂克隆上, 原卡零改动;
+       无覆盖时 out === cd, 与旧行为完全一致。 */
+    var out = withCardOv(runId, cd);
+    out.oocCorrections = corrs;
+    return out;
   }
   return null;
 }
