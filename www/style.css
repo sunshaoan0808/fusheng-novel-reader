@@ -2155,3 +2155,20 @@ body.chatmode.immersive .spbanner{display:none!important}
 .ailog-pre{white-space:pre-wrap;word-break:break-word;font-size:calc(12px * var(--fs));line-height:1.65;margin:0;font-family:inherit}
 .ailog-ck{display:inline-flex;align-items:center;gap:5px;margin-top:7px;font-size:calc(12px * var(--fs));opacity:.85;cursor:pointer}
 .ailog-ck input{accent-color:var(--gold,#d4a24e);width:15px;height:15px}
+
+/* 原著阅读器 + 书架上传（2026-12-03 书架一期） */
+.runread{margin:0 0 10px}
+.rd-top{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.rd-top .rd-fs{margin-left:auto;display:flex;gap:6px}
+.rd-chtitle{margin:6px 0 10px}
+.rd-body{line-height:1.9;color:var(--ink)}
+.rd-body p{margin:0 0 1em;text-indent:2em}
+.rd-body p.rd-empty{text-indent:0;color:var(--muted)}
+.rd-nav{display:flex;gap:8px;justify-content:space-between;margin-top:14px}
+.rd-nav button{flex:1}
+.rd-chitem{padding:11px 12px;border-bottom:1px solid var(--line);cursor:pointer;color:var(--ink);display:flex;justify-content:space-between;gap:10px}
+.rd-chitem.cur{color:var(--gold)}
+.rd-chlen{color:var(--muted);font-size:calc(11px * var(--fs));white-space:nowrap}
+.upbar{display:flex;gap:10px;align-items:center;margin:4px 0 12px;flex-wrap:wrap}
+.uphint{color:var(--muted);font-size:calc(12px * var(--fs))}
+.upcard .upops{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}

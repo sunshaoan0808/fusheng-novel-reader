@@ -171,6 +171,23 @@ function show(){
    * 人在哪一页进度都实时刷。向导中途(steps 1-3)与完成页(5)保持原样不打扰。 */
   if(S.running || S.step === 4) S.step = 0;
   render();
+  /* 书架「蒸馏它」带来的待处理文本（2026-12-03）：等同于用户刚选了这个文件 */
+  try{
+    var pu = window.__PENDING_UPLOAD__;
+    if(pu && S.step === 0 && document.getElementById("d_file")){
+      window.__PENDING_UPLOAD__ = null;
+      S.text = pu.text; S.fileName = pu.title;
+      S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
+      S.discovered = []; S.selected = {}; S.pkg = null;
+      var fi = document.getElementById("d_fileinfo");
+      if(fi) fi.textContent = pu.title + ".txt · " + S.text.length + " 字 · " + S.chunks.length + " 块（来自书架）";
+      var nx = document.getElementById("d_next0"); if(nx) nx.disabled = false;
+      var dz = document.getElementById("d_dropzone"); if(dz) dz.classList.add("has-file");
+      var dzm = document.getElementById("d_dzmain"); if(dzm) dzm.textContent = pu.title;
+      var dzs = document.getElementById("d_dzsub"); if(dzs) dzs.textContent = "来自书架 · 点这里换一个文件";
+      if(typeof paintResumeBanner === "function") paintResumeBanner();
+    }
+  }catch(e){}
 }
 
 /* 进度详情页: 从主页进度条点进来 (pkgId 指明看哪个包的 run)。
@@ -825,6 +842,8 @@ function onFile(e){
   if(!file) return;
   var rd = new FileReader();
   rd.onload = function(){
+    /* 原著留底（2026-12-03 书架一期）：蒸馏上传的原文顺手存进书架，可读、助手可查 */
+    try{ if(typeof RP_ORIG !== "undefined") RP_ORIG.retainFileText(file.name, rd.result); }catch(e){}
     S.text = rd.result;
     S.fileName = file.name.replace(/\.txt$/i, "");
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);

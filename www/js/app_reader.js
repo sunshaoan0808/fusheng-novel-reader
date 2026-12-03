@@ -1,0 +1,170 @@
+/* 浮生 · app 分段 23：原著阅读器 + 书架上传（2026-12-03 新增，非迁移）。
+ * 书架一期：内置原著（data/original_<runId>.js）与用户上传作品（IndexedDB，
+ * 见 rp/original_store.js）统一从这里读；上传可选「只上架阅读」或「蒸馏它」。
+ * 阅读进度 nd_read_prog_v1{bookId:{ch,ratio}}、字号 nd_read_fs，都存 localStorage。 */
+let RD = {bookId: null, title: "", data: null, ch: 0, back: null};
+let __rdScrollBound = false;
+
+function rdProg(){
+  try{ return JSON.parse(localStorage.getItem("nd_read_prog_v1") || "{}") || {}; }catch(e){ return {}; }
+}
+function rdSaveProg(){
+  if(!RD.bookId || !RD.data) return;
+  const all = rdProg();
+  const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  all[RD.bookId] = {ch: RD.ch, ratio: Math.min(1, Math.max(0, scrollY / max))};
+  try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){}
+}
+function rdFs(){
+  const v = parseInt(localStorage.getItem("nd_read_fs") || "17", 10);
+  return isNaN(v) ? 17 : Math.min(22, Math.max(14, v));
+}
+window.rdSetFs = (d)=>{
+  const v = Math.min(22, Math.max(14, rdFs() + d));
+  try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){}
+  const el = document.getElementById("rd_body");
+  if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
+};
+
+window.openReader = (bookId, back)=>{
+  RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
+  __backAction = ()=>{ rdSaveProg(); (RD.back || showRuns)(); };
+  titleEl.textContent = "原著";
+  subEl.textContent = "加载中…";
+  view.innerHTML = `<div class="empty">正在打开原著…</div>`;
+  window.scrollTo(0, 0);
+  RP_ORIG.ensure(bookId).then((data)=>{
+    if(RD.bookId !== bookId) return;
+    if(!data){ view.innerHTML = `<div class="empty">这本书没有可读的原著</div>`; return; }
+    RD.data = data; RD.title = data.title || "";
+    const prog = rdProg()[bookId];
+    RD.ch = prog && prog.ch < data.chapters.length ? prog.ch : 0;
+    rdRenderChapter(prog ? prog.ratio || 0 : 0);
+  }).catch((e)=>{
+    if(RD.bookId !== bookId) return;
+    view.innerHTML = `<div class="empty">原著打开失败<br><span style="font-size:calc(12px * var(--fs))">${esc(e.message || String(e))}</span></div>`;
+  });
+};
+
+function rdRenderChapter(ratio){
+  const data = RD.data, ch = data.chapters[RD.ch];
+  if(!ch) return;
+  titleEl.textContent = RD.title || "原著";
+  subEl.textContent = `第 ${RD.ch + 1} / ${data.chapters.length} 章`;
+  const paras = String(ch.x || "").split("\n").map(s=>s.trim()).filter(Boolean)
+    .map(s=>`<p>${esc(s)}</p>`).join("");
+  view.innerHTML = `
+<div class="rd-top">
+  <button class="btn ghost" onclick="rdSaveProg();(RD.back||showRuns)()">${icon("back")} 返回</button>
+  <button class="btn ghost" onclick="rdChapterList()">${icon("books")} 目录</button>
+  <span class="rd-fs"><button class="btn ghost" onclick="rdSetFs(-1)">A-</button><button class="btn ghost" onclick="rdSetFs(1)">A+</button></span>
+</div>
+<h2 class="sec rd-chtitle">${esc(ch.t || "")}</h2>
+<div id="rd_body" class="rd-body" style="font-size:calc(${rdFs()}px * var(--fs))">${paras || `<p class="rd-empty">（本章无正文）</p>`}</div>
+<div class="rd-nav">
+  <button class="btn ghost" ${RD.ch<=0?"disabled":""} onclick="rdGo(${RD.ch-1})">← 上一章</button>
+  <button class="btn ghost" onclick="rdChapterList()">目录</button>
+  <button class="btn ghost" ${RD.ch>=data.chapters.length-1?"disabled":""} onclick="rdGo(${RD.ch+1})">下一章 →</button>
+</div>
+<div style="height:76px"></div>`;
+  if(!__rdScrollBound){
+    __rdScrollBound = true;
+    let t = 0;
+    addEventListener("scroll", ()=>{ clearTimeout(t); t = setTimeout(rdSaveProg, 400); }, {passive: true});
+  }
+  if(ratio){ requestAnimationFrame(()=>{ const max = Math.max(1, document.documentElement.scrollHeight - innerHeight); scrollTo(0, max * ratio); }); }
+  else window.scrollTo(0, 0);
+}
+window.rdGo = (i)=>{
+  if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;
+  RD.ch = i; rdSaveProg(); rdRenderChapter(0);
+};
+window.rdChapterList = ()=>{
+  if(!RD.data) return;
+  __backAction = ()=>rdRenderChapter(0);
+  titleEl.textContent = RD.title || "原著";
+  subEl.textContent = `共 ${RD.data.chapters.length} 章`;
+  view.innerHTML = `<button class="back" onclick="rdRenderChapter(0)">${icon("back")} 回到正文</button>` +
+    RD.data.chapters.map((c, i)=>
+      `<div class="rd-chitem${i===RD.ch?" cur":""}" onclick="rdGo(${i})">${esc(c.t || ("第" + (i+1) + "章"))}<span class="rd-chlen">${(c.x||"").length} 字</span></div>`).join("") +
+    `<div style="height:76px"></div>`;
+  window.scrollTo(0, 0);
+};
+
+/* ---------- 书架上传区（showRuns 尾部拼入） ---------- */
+window.uploadShelfHTML = ()=>{
+  let cards = "";
+  try{
+    const list = (typeof RP_ORIG !== "undefined") ? RP_ORIG.registry() : [];
+    cards = list.map(e=>`
+<div class="bw-card upcard">
+  <div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(e.title)}</span></div>
+  <div class="bw-info">
+    <div class="bw-name">${esc(e.title)}</div>
+    <div class="bw-meta">上传作品 · ${e.chapters} 章 · ${Math.round((e.chars||0)/1000)} 千字</div>
+    <div class="upops">
+      <button class="btn ghost" onclick="event.stopPropagation();openReader('${jq(e.id)}')">阅读</button>
+      <button class="btn ghost" onclick="event.stopPropagation();upCardDistill('${jq(e.id)}')">蒸馏</button>
+      <button class="btn ghost" onclick="event.stopPropagation();upCardDel('${jq(e.id)}','${jq(e.title)}')">删除</button>
+    </div>
+  </div>
+</div>`).join("");
+  }catch(e){}
+  return `<h2 class="sec">我的书架 · 上传与原著</h2>
+<div class="upbar"><button class="btn" onclick="document.getElementById('up_file').click()">${icon("upload")} 上传作品（.txt）</button>
+<span class="uphint">蒸馏也可以，不蒸馏也可以——上架就能读，助手也能读原文。</span></div>
+<input type="file" id="up_file" accept=".txt" style="display:none" onchange="upShelfFile(this)">
+<div class="bookwall">${cards}</div>`;
+};
+
+window.upShelfFile = (inp)=>{
+  const file = inp.files && inp.files[0];
+  inp.value = "";
+  if(!file) return;
+  const rd = new FileReader();
+  rd.onload = ()=>{
+    const text = String(rd.result || "");
+    const title = file.name.replace(/\.txt$/i, "");
+    let n = 0;
+    try{ n = RP_ORIG.splitChapters(text).length; }catch(e){}
+    window.__UP_PICK__ = {title: title, text: text};
+    __backAction = ()=>showRuns();
+    titleEl.textContent = "上传作品";
+    subEl.textContent = title;
+    view.innerHTML = `<div class="card">
+<div class="name">${esc(title)}</div>
+<div class="st">${text.length} 字 · 识别到 ${n} 章。这本书怎么处理？</div>
+<div class="btnrow" style="margin-top:12px">
+  <button class="btn" style="flex:1" onclick="upShelfKeep()">只上架阅读</button>
+  <button class="btn" style="flex:1" onclick="upShelfDistill()">蒸馏它</button>
+</div>
+<button class="btn ghost" style="margin-top:10px" onclick="showRuns()">取消</button>
+</div><div style="height:76px"></div>`;
+    window.scrollTo(0, 0);
+  };
+  rd.readAsText(file, "utf-8");
+};
+window.upShelfKeep = ()=>{
+  const p = window.__UP_PICK__; if(!p) return;
+  RP_ORIG.putUpload(p.title, p.text).then(()=>{ window.__UP_PICK__ = null; showRuns(); })
+    .catch((e)=>alert("保存失败：" + (e.message || e)));
+};
+window.upShelfDistill = ()=>{
+  const p = window.__UP_PICK__; if(!p) return;
+  RP_ORIG.putUpload(p.title, p.text).catch(()=>{});
+  window.__UP_PICK__ = null;
+  window.__PENDING_UPLOAD__ = {title: p.title, text: p.text};
+  setNav("distill");
+};
+window.upCardDistill = (id)=>{
+  RP_ORIG.ensure(id).then((data)=>{
+    if(!data) return;
+    const text = data.chapters.map(c=>(c.t || "") + "\n" + (c.x || "")).join("\n\n");
+    window.__PENDING_UPLOAD__ = {title: data.title, text: text};
+    setNav("distill");
+  }).catch((e)=>alert("读取失败：" + (e.message || e)));
+};
+window.upCardDel = (id, title)=>{
+  if(!confirm("删除《" + title + "》的原文？蒸馏包不受影响。")) return;
+  RP_ORIG.removeUpload(id).then(()=>showRuns());
+};

@@ -25,7 +25,7 @@ ${coverHtml}
 <div class="bw-meta">${r.characters.length} 角色${r.has_plot?" · 剧情":""}${r.has_worldcard?" · 世界卡":""}</div>
 ${_pg?`<div class="bw-prog" role="progressbar" aria-label="已结识 ${_pg.met}/${_pg.total} 人" aria-valuenow="${_pg.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${_pg.pct}%"></i></div><div class="bw-progt">已结识 ${_pg.met}/${_pg.total} 人</div>`:""}
 </div>
-</div>`;}).join("") + `</div>`;
+</div>`;}).join("") + `</div>` + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
 }
 
 function openRun(runId){
@@ -59,6 +59,13 @@ prependRunBanner();
 }
 /* 书封面横幅：run 详情各 tab 顶部统一展示（无封面则不展示） */
 function prependRunBanner(){
+/* 原著入口（2026-12-03 书架一期）：这本书有可读原著（内置或同名上传）时挂「读原著」 */
+try{
+const av = (typeof RP_ORIG !== "undefined" && RUN) ? RP_ORIG.availFor(RUN.run_id, RUN.novel) : null;
+if(av && view && !view.querySelector(".runread"))
+  view.insertAdjacentHTML("afterbegin",
+  `<div class="runread"><button class="btn ghost" onclick="openReader('${jq(av.bookId)}', ()=>openRun('${jq(RUN.run_id)}'))">${icon("books")} 读原著 · 《${esc(av.title)}》</button></div>`);
+}catch(e){}
 try{
 const cover = (window.BOOKCOVER||{})[RUN.novel];
 if(!cover || !view) return;

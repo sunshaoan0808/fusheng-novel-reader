@@ -1,0 +1,1 @@
+window.__ORIGINALS_INDEX__ = [{"runId": "shuihu_full", "title": "水浒传", "chapters": 121, "chars": 895553}, {"runId": "honglou_full", "title": "红楼梦", "chapters": 100, "chars": 908782}, {"runId": "qinganlu", "title": "清安录", "chapters": 41, "chars": 193331}, {"runId": "jiumeng", "title": "旧梦怪诞", "chapters": 17, "chars": 76113}];
