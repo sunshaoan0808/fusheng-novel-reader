@@ -69,8 +69,35 @@ function statusLine(runId, name){
   return "";
 }
 
+/* 沉浸式出生盖章：#sw_chead/#sw_quick 由 applySoulWarm 在 attachHeadHide 之后
+ * 才创建(迟出生)，出生瞬间不在 setBars 名单里——若当前已是沉浸态，先按
+ * __barsVisible 把显隐盖上(同 renderSimBar 的做法)，之后的切换由 setBars
+ * 现查收编接管。观察器只在 applySoulWarm 调用前后短暂挂载，两个元素都
+ * 盖过章即自卸，不常驻(流式渲染期 DOM 变动频繁，常驻观察太费)。 */
+var __swObs = null;
+function stampSwBirth(){
+  var a = document.getElementById("sw_chead"), b = document.getElementById("sw_quick");
+  var disp = (typeof window !== "undefined" && window.__barsVisible === false) ? "none" : "";
+  if(a) a.style.display = disp;
+  if(b) b.style.display = disp;
+  return !!(a && b);
+}
+function armSwBirthWatch(){
+  try{
+    if(typeof MutationObserver === "undefined" || !document.body || __swObs) return;
+    var obs = new MutationObserver(function(){
+      if(stampSwBirth()){ obs.disconnect(); if(__swObs === obs) __swObs = null; }
+    });
+    __swObs = obs;
+    obs.observe(document.body, {childList: true, subtree: true});
+    /* 元素已在 DOM(装晚了)时直接盖章收工 */
+    if(stampSwBirth()){ obs.disconnect(); if(__swObs === obs) __swObs = null; }
+  }catch(e){}
+}
+
 /* 角色头卡 (放在 chathead 下方) */
 function cheadHTML(runId, name, novel){
+  armSwBirthWatch();
   var t = trustInfo(runId, name);
   return "" +
   "<div class=\"sw-chead\">" +
@@ -90,6 +117,7 @@ function cheadHTML(runId, name, novel){
 
 /* 快捷 chips */
 function quickChipsHTML(runId, name){
+  armSwBirthWatch();
   var novel = "";
   try{ novel = (((window.__DATA__ || {}).runs || {})[runId] || {}).novel || ""; }catch(e){}
   var chips = ["问他今天怎么样", novel ? ("聊聊" + novel + "的事") : "聊聊最近的事", "安慰他"];
@@ -99,7 +127,9 @@ function quickChipsHTML(runId, name){
 }
 function fillInput(text){
   try{
-    var inp = document.querySelector(".chatbar input[type=text], .chatbar textarea, #chatinput");
+    /* 真实输入框是 <input id="chat_in"> 且没有 type 属性：旧选择器的
+     * input[type=text] 与 #chatinput 全落空，chips 点了毫无反应(2026-12-03 盘点)。 */
+    var inp = document.querySelector("#chat_in, .chatbar input, .chatbar textarea");
     if(inp){ inp.value = text; inp.focus(); }
   }catch(e){}
 }

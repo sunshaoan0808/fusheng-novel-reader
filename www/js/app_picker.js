@@ -213,8 +213,12 @@ function setBars(v){
   /* simbar 由 renderSimBar 在 attach 之后才创建(点名时还没出生), 每次现查收编,
    * 否则它永远不在显隐名单里: 沉浸时只能靠 CSS transform 滑走外壳、占位留下,
    * 消息区被顶下去一行、首行被切(2026-11-23 真机实报, 掷骰气泡)。 */
-  const simLate = document.getElementById("simbar");
-  if(simLate && bars.indexOf(simLate) < 0) bars.push(simLate);
+  /* 同理迟出生的还有 soul 头卡/快捷条(applySoulWarm 在 attach 之后才造)与
+   * 聊天内搜索条，一并现查收编(2026-12-03 盘点: soul 两件套从未接入沉浸)。 */
+  ["simbar", "sw_chead", "sw_quick", "chatsearch"].forEach(function(id){
+    const el = document.getElementById(id);
+    if(el && bars.indexOf(el) < 0) bars.push(el);
+  });
   bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
   if(bar) bar.style.display = barsVisible ? "" : "none";
   if(document.body && document.body.classList)

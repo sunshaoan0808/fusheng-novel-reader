@@ -26,7 +26,7 @@ window.openAssistant = ()=>{
     <div class="asst_chips" id="asst_chips"></div>
     <div class="asst_input">
       <input id="asst_in" placeholder="问我功能用法，或让我帮你创建东西…"
-        onkeydown="if(event.key==='Enter')sendAssistant()">
+        onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)sendAssistant()">
       <button id="asst_stop" style="display:none" onclick="asstStopRun()">停止</button>
       <button onclick="sendAssistant()">发送</button>
     </div>`;
@@ -251,6 +251,9 @@ function asstRun(r){
   if(r && r.ask) asstAskCard(r.ask);
   if(r && r.undoLabel) asstUndoRow(r.undoLabel);
   if(r && r.plan) asstPlanRender(r.plan);
+  /* 空结果兜底：什么都没渲染出来时明确提示，绝不静默消失 */
+  if(!r || (!r.text && !r.pending && !r.ask && !r.undoLabel && !r.plan))
+    asstSay("模型没有返回内容，请重试。", false);
 }
 function asstAskCard(ask){
   var box = document.getElementById("asst_msgs"); if(!box) return;
@@ -409,11 +412,22 @@ function asstHooks(think){
     });
   }
   function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
+  /* 空答复统一口径（2026-12-03 晚）：三条调用路径都把「回空」视为失败——
+   * 有备用先切备用，备用也空（或没备用）就抛 EMPTY_MSG，由 UI 明确提示，
+   * 绝不让空文本一路传到面板静默消失。 */
+  var EMPTY_MSG = "模型没有返回内容，请重试";
+  function emptyText(r){ return !String(r == null ? "" : r).trim(); }
   function callChat(c, ms, t){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    return attempt(function(sg){ return RP_NET.complete(withModel(c, use), ms, t, null, sg); }).catch(function(e){
+    function once(m){ return attempt(function(sg){ return RP_NET.complete(withModel(c, m), ms, t, null, sg); }); }
+    function noEmpty(r){ if(emptyText(r)) throw new Error(EMPTY_MSG); return r; }
+    return once(use).then(function(r){
+      if(!emptyText(r)) return r;
+      if(b && !down && !stopped){ down = true; note(c); return once(b).then(noEmpty); }
+      throw new Error(EMPTY_MSG);
+    }, function(e){
       if(stopped) throw e;
-      if(b && !down){ down = true; note(c, e && e.__stalled); return attempt(function(sg){ return RP_NET.complete(withModel(c, b), ms, t, null, sg); }); }
+      if(b && !down){ down = true; note(c, e && e.__stalled); return once(b).then(noEmpty); }
       throw e;
     });
   }
@@ -427,11 +441,17 @@ function asstHooks(think){
         return RP_NET.stream(withModel(c, use), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
       }, function(){ return gotN; })
       .then(function(text){
-        if(!got && !String(text || "").trim() && b && !down && !stopped){
-          down = true; note(c);
-          return attempt(function(sg){
-            return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
-          }, function(){ return gotN; });
+        if(!got && !String(text || "").trim()){
+          if(b && !down && !stopped){
+            down = true; note(c);
+            return attempt(function(sg){
+              return RP_NET.stream(withModel(c, b), ms, {temperature: t, signal: sg ? sg.signal : undefined}, wrap);
+            }, function(){ return gotN; }).then(function(t2){
+              if(!got && !String(t2 || "").trim()) throw new Error(EMPTY_MSG);
+              return t2;
+            });
+          }
+          throw new Error(EMPTY_MSG);
         }
         return text;
       }, function(e){
@@ -447,9 +467,15 @@ function asstHooks(think){
   function callChatEx(c, ms, t, tools){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
     return attempt(function(sg){ return RP_NET.completeTools(withModel(c, use), ms, t, tools, sg); }).then(function(r){
-      if(isEmpty(r) && b && !down && !stopped){
-        down = true; note(c);
-        return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); });
+      if(isEmpty(r)){
+        if(b && !down && !stopped){
+          down = true; note(c);
+          return attempt(function(sg){ return RP_NET.completeTools(withModel(c, b), ms, t, tools, sg); }).then(function(r2){
+            if(isEmpty(r2)) throw new Error(EMPTY_MSG);
+            return r2;
+          });
+        }
+        throw new Error(EMPTY_MSG);
       }
       return r;
     }, function(e){
@@ -467,8 +493,15 @@ function asstHooks(think){
     callChatStream: (typeof RP_NET !== "undefined" && RP_NET.stream) ? callChatStream : null,
     callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools) ? callChatEx : null};
 }
+/* 在飞守卫（2026-12-03 晚）：引擎的 convo/pendingAction 是模块级单例，
+ * 两轮并发会互相踩状态、__asstStopFn 也会被后一轮覆盖。一轮没结束时
+ * 再发送/再执行一律忽略并给一句轻提示；结束（成功/失败/停止）后在
+ * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。 */
+var __asstBusy = false;
 window.asstExecPending = async (cardEl)=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){} return; }
   if(cardEl) cardEl.remove();
+  __asstBusy = true;
   var think = asstSay("执行中…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
   asstSetStopVisible(true);
@@ -480,12 +513,16 @@ window.asstExecPending = async (cardEl)=>{
   }catch(e){
     if(think) think.remove();
     asstSay("执行出错了：" + e.message, false);
+  }finally{
+    __asstBusy = false;
+    asstSetStopVisible(false);
   }
-  asstSetStopVisible(false);
 };
 window.sendAssistant = async ()=>{
+  if(__asstBusy){ try{ asstSay("上一条还在回复中，等它说完再发。", false); }catch(e){} return; }
   var inp = document.getElementById("asst_in"); if(!inp) return;
   var text = inp.value.trim(); if(!text) return;
+  __asstBusy = true;
   inp.value = "";
   asstSay(text, true);
   var think = asstSay("想一想…", false);
@@ -504,8 +541,10 @@ window.sendAssistant = async ()=>{
   }catch(e){
     if(think) think.remove();
     asstSay("出错了：" + e.message, false);
+  }finally{
+    __asstBusy = false;
+    asstSetStopVisible(false);
   }
-  asstSetStopVisible(false);
 };
 /* ===== 统一聊天设置面板 (2026-10-07, 借鉴 Marinara Chat Settings) =====
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */

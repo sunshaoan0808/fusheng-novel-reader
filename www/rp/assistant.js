@@ -61,11 +61,24 @@ function lockOf(ctx){
 /* ================= 只读工具 ================= */
 function tListBooks(args, ctx){
   var idx = data().index || [];
-  if(!idx.length) return "书架是空的。";
-  return idx.map(function(r){
+  var lines = idx.map(function(r){
     return "《" + (r.novel || r.run_id) + "》(runId=" + r.run_id + ") 角色 " +
       ((r.characters || []).length) + " 人" + (r.has_worldcard ? "，有世界卡/剧情线" : "");
-  }).join("\n");
+  });
+  /* 上传书（只上架/蒸馏留底）不在蒸馏 index 里，但原著可直读：并进列书结果，
+   * id 用注册表原 id（up_/file_ 前缀），与 origData 的直读分支对得上——
+   * 模型先在这里列到，才能用 search_original / read_original 按 id 读。 */
+  try{
+    if(typeof RP_ORIG !== "undefined" && RP_ORIG.registry){
+      RP_ORIG.registry().forEach(function(e){
+        if(!e || !e.id) return;
+        lines.push("《" + (e.title || e.id) + "》(runId=" + e.id + ") 上传书（只上架，未蒸馏）" +
+          " 原著 " + (e.chapters || 0) + " 章，可用 search_original / read_original 按 runId 读原文");
+      });
+    }
+  }catch(e){}
+  if(!lines.length) return "书架是空的。";
+  return lines.join("\n");
 }
 
 var CARD_KEYS = ["core_identity","gender","age_stage","appearance_feature","core_traits",
@@ -518,7 +531,18 @@ function wDeleteStage(args, ctx){
   return "自建幕「" + rs.stage.title + "」及其节点已删除。";
 }
 function wHideStage(args, ctx){
-  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
+  var rs = resolveStage(ctx, args);
+  if(rs.err && !args.hide){
+    /* 恢复显示时目标幕正被隐藏、不在合并后列表里，resolveStage 必然找不到
+     * ——不兜底的话隐藏就成了单行道。改按合并前顺序（verifyStageId）认幕。 */
+    var ridW = rid(ctx, args);
+    var tidW = ridW ? verifyStageId(ridW, args.stage) : null;
+    if(tidW){
+      RP_WCOVERRIDE.setHidden(ridW, tidW, false);
+      return "这一幕已恢复显示。";
+    }
+  }
+  if(rs.err) return rs.err;
   RP_WCOVERRIDE.setHidden(rs.runId, rs.stage.id, !!args.hide);
   return args.hide
     ? "第" + (rs.idx + 1) + "幕「" + rs.stage.title + "」已隐藏，选幕列表里不再出现（数据还在，随时能恢复）。"
@@ -750,6 +774,32 @@ var PREVIEWS = {
   },
 };
 
+/* 复核用幕 id 解析：隐藏/删除之后目标幕已不在合并列表里，resolveStage
+ * （按合并后列表找）必然失效。改按「原始世界卡幕序 + 自建幕按 afterId 插入」
+ * 的合并前顺序（与 buildMerge 同序、只是不过滤隐藏）找 id：依次按 id 相等、
+ * 序号、标题包含匹配。原始卡拿不到时退回覆盖层自建幕本身。找不到返回 null。 */
+function verifyStageId(rid2, want){
+  if(typeof RP_WCOVERRIDE === "undefined" || want == null || want === "") return null;
+  var w = String(want);
+  var ov = RP_WCOVERRIDE.load(rid2);
+  var pool = [];
+  try{
+    var raw = (typeof window !== "undefined" && window["__WORLDCARD_" + rid2]) || null;
+    var dd0 = raw && (raw.directorDefinitions || [])[0];
+    ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(s); });
+  }catch(e){}
+  (ov.addedStages || []).forEach(function(as){
+    var at = -1;
+    if(as.afterId) for(var i = 0; i < pool.length; i++) if(pool[i].id === as.afterId) at = i;
+    if(at >= 0) pool.splice(at + 1, 0, as); else pool.push(as);
+  });
+  for(var j = 0; j < pool.length; j++){
+    if(String(pool[j].id) === w || String(j + 1) === w || (pool[j].title || "").indexOf(w) >= 0)
+      return pool[j].id;
+  }
+  return null;
+}
+
 /* ================= 写后复核 (一档④) ================= */
 var VERIFIES = {
   add_stage: function(a, ctx){
@@ -759,19 +809,51 @@ var VERIFIES = {
       ? "幕列表已含「" + a.title + "」，共 " + ss.length + " 幕" : "⚠ 幕列表里没找到这一幕";
   },
   edit_stage: function(a, ctx){
-    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
-    if(a.title && rs.stage.title !== a.title) return "⚠ 标题未生效";
-    if(a.description && rs.stage.description !== a.description) return "⚠ 梗概未生效";
+    var rs = resolveStage(ctx, a);
+    var st = rs.err ? null : rs.stage;
+    if(!st && a.title){
+      /* 改了标题时按旧名/旧序号找不到（序号还可能因改名无关地错位），
+       * 改按新标题在合并列表里认——认到了才有资格比对字段。 */
+      var ridE = (a && a.runId) || (ctx && ctx.runId);
+      try{
+        var ssE = RP_WCOVERRIDE.listStages(ridE) || [];
+        for(var i = 0; i < ssE.length; i++) if(ssE[i].title === a.title){ st = ssE[i]; break; }
+      }catch(e){}
+    }
+    if(!st) return "⚠ 复核时找不到这一幕";
+    if(a.title && st.title !== a.title) return "⚠ 标题未生效";
+    if(a.description && st.description !== a.description) return "⚠ 梗概未生效";
     return "已回读确认";
   },
   hide_stage: function(a, ctx){
-    var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
-    return rs.stage.hidden === !!a.hide ? "已回读确认" : "⚠ 隐藏状态未生效";
+    /* 隐藏的判据不是某字段：合并后的幕对象根本没有 hidden 字段，隐藏幕是被
+     * buildMerge 直接过滤掉的。成功 = 合并列表里找不到该幕，且覆盖层
+     * hiddenStages 里有它的 id；恢复成功 = 两边反过来。目标 id 也不能再靠
+     * resolveStage（它只看合并后列表），走 verifyStageId 按合并前顺序找。 */
+    var ridH = (a && a.runId) || (ctx && ctx.runId);
+    if(!ridH || typeof RP_WCOVERRIDE === "undefined") return "⚠ 复核条件不足";
+    var tid = verifyStageId(ridH, a.stage);
+    if(!tid) return "⚠ 复核时找不到这一幕";
+    var ovH = RP_WCOVERRIDE.load(ridH);
+    var inHidden = (ovH.hiddenStages || []).indexOf(tid) >= 0;
+    var inMerged = false;
+    try{ inMerged = (RP_WCOVERRIDE.listStages(ridH) || []).some(function(s){ return s.id === tid; }); }catch(e){}
+    if(a.hide) return (inHidden && !inMerged) ? "已回读确认（已隐藏）" : "⚠ 隐藏状态未生效";
+    return (!inHidden && inMerged) ? "已回读确认（已恢复显示）" : "⚠ 恢复状态未生效";
   },
   delete_stage: function(a, ctx){
-    var rid = a.runId || ctx.runId;
-    var ss = RP_WCOVERRIDE.listStages(rid);
-    return ss.some(function(x){ return x.title === a.stage; }) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
+    var ridD = (a && a.runId) || (ctx && ctx.runId);
+    if(!ridD || typeof RP_WCOVERRIDE === "undefined") return "⚠ 复核条件不足";
+    var wantD = String(a.stage == null ? "" : a.stage);
+    var ovD = RP_WCOVERRIDE.load(ridD);
+    var inAdded = (ovD.addedStages || []).some(function(s){
+      return String(s.id) === wantD || s.title === a.stage ||
+        (wantD && (s.title || "").indexOf(wantD) >= 0);
+    });
+    var inMerged = false;
+    try{ inMerged = (RP_WCOVERRIDE.listStages(ridD) || []).some(function(x){
+      return x.title === a.stage || String(x.id) === wantD; }); }catch(e){}
+    return (inAdded || inMerged) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
   },
   add_node: function(a, ctx){
     var rs = resolveStage(ctx, a); if(rs.err) return "⚠ 复核时找不到这一幕";
@@ -1450,6 +1532,13 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
             if(hooks && hooks.onTool) hooks.onTool("答复自检", "答复自检");
             continue;
           }
+        }
+        if(!raw.trim()){
+          /* 空答复兜底（2026-12-03 晚）：调用路径全回空时绝不把空文本交给
+           * UI 静默消失——回一句明确提示，用户知道要重试。 */
+          var et = "模型没有返回内容，请重试。";
+          convo.push({role: "assistant", content: et});
+          return {text: et, empty: 1};
         }
         convo.push({role: "assistant", content: raw});
         return {text: raw};
