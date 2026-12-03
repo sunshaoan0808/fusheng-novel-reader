@@ -1286,6 +1286,7 @@ function prefetchFor(userText){
   if(analysis) add("get_outline");
   if(/关系/.test(t)) add("get_relations");
   if(/对照|原著里|和原著比|本来/.test(t)) add("compare_original");
+  if(/聊到哪|聊过什么|聊了什么|总结|回顾/.test(t)) add("get_chat_transcript");
   return out;
 }
 /* 演员下限（2026-12-03 第一档③）：答复反问上下文快照里已写明的信息（当前书/当前角色），
@@ -1341,10 +1342,29 @@ function isAbortErr(e, hooks){
 }
 var STOPPED_TEXT = "（已停下。已经查到的东西都在上下文里，接着问就行。）";
 
+/* ask_user 下限筛查（2026-12-03 评估集 Q1/Q3 实证）：模型会用问题卡反问上下文里
+ * 已知的信息（在演哪本书/跟谁聊）——文本答复有 floorViolation 拦，问题卡这条路
+ * 原先没人管。命中就拦截成本轮工具结果，逼它用已查数据继续，不把卡弹给用户。 */
+function floorAskBlock(qa, ctx, userText, hasData){
+  var q = String((qa && qa.question) || "");
+  if(!q || !ctx || !ctx.runId) return "";
+  /* 只拦「问题本身就锚定当前书」或「本轮已为它预取了当前书数据」时的反问；
+   * 用户只说「帮我处理一下」这种没锚点的请求，问一句哪本是正当澄清，不拦。 */
+  var anchored = hasData || /这本|当前|现在|演到|剧情|结局|最后一幕|刚才|这幕|本幕/.test(String(userText || ""));
+  if(!anchored) return "";
+  if(/哪一本|哪本书|哪部书|哪部作品|哪本作品|看哪本|演哪本|问的是哪/.test(q))
+    return "【纪律拦截】不许用问题卡反问已知信息：当前书就是《" + novelOf(ctx.runId) +
+      "》（上下文快照与预取数据都写明了）。直接用已查到的数据回答，或继续调工具补查，不要把问题抛回给用户。";
+  var cname = ctx.charName || ctx.name;
+  if(cname && anchored && /哪个角色|哪位角色|和谁聊|跟谁聊|和谁对话|跟谁对话/.test(q))
+    return "【纪律拦截】不许用问题卡反问已知信息：当前对话角色就是" + cname + "。直接回答或继续查。";
+  return "";
+}
+
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
-  var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false;
+  var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false, disciplineHit = false, discBounced = false;
   if(userText && ctx && ctx.runId){
     var preNames = prefetchFor(userText), preDone = 0;
     for(var pi = 0; pi < preNames.length; pi++){
@@ -1413,6 +1433,13 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
           if(hooks && hooks.onTool) hooks.onTool("下限纠正", "下限纠正");
           continue;
         }
+        if(disciplineHit && !discBounced && /再发一句|请再发|重新发|再说一遍|请重新说|再告诉我一次/.test(raw)){
+          discBounced = true;
+          convo.push({role: "assistant", content: raw});
+          convo.push({role: "user", content: "【系统纠正】纪律拦截是让你在本轮内先读现状、再重新提出写操作，不是把活推回给用户、让人重复发指令。现在就按拦截提示先读、再重新提出，不要再让用户重说。"});
+          if(hooks && hooks.onTool) hooks.onTool("纪律纠正", "纪律纠正");
+          continue;
+        }
         if(!selfBounced){
           var scMsg = "";
           try{ scMsg = await selfCheck(raw, userText, cfg, callChat); }catch(e){}
@@ -1441,6 +1468,8 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
       if(tool.ask){
         var qa = call.args || {};
+        var askBlock = floorAskBlock(qa, ctx, userText, turnRes.length > 0);
+        if(askBlock){ pushResult(call.name, askBlock); continue; }
         pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
         return {text: pre, ask: {question: String(qa.question || ""), options: arrOf(qa.options).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
       }
@@ -1448,6 +1477,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       if(!tool.ro){
         var req = READ_REQ[call.name];
         if(req && !req.some(function(r){ return readDone[r]; })){
+          disciplineHit = true;
           pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
             " 读一下，再重新提出这个操作。");
           continue;
@@ -1596,6 +1626,7 @@ function chips(){
 function getHistory(){ return convo; }
 function clearHistory(){
   convo = []; pendingAction = null;
+  readDone = {};  /* 新会话：已查标记一并归零，写前必读的纪律按新会话重新算 */
   try{ localStorage.removeItem(CONVO_KEY); }catch(e){}
 }
 

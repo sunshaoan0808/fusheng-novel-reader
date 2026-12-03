@@ -303,6 +303,24 @@ const CFG = {key: "sk-test", base: "https://llm.test/v1", model: "m"};
   A.clearHistory();
   t("清空连存储一起清", !localStorage.getItem("nd_asst_convo_v1"));
 
+  /* 16) 评估集归因三修：ask_user 反问已知被拦 / 纪律拦截不许推回用户 / 总结类预取聊天记录 */
+  A.clearHistory();
+  script = ['<tool>{"name":"ask_user","args":{"question":"先确认一下，你问的是哪一本书？","options":["旧梦怪诞","红楼梦"]}}</tool>',
+    "你问的是《旧梦怪诞》，当前节点是绝密节点。"];
+  r = await A.chat("我这本书演到哪了？", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("问题卡反问已知被拦", !r.ask && r.text.indexOf("旧梦怪诞") >= 0 && JSON.stringify(lastMsgs).indexOf("纪律拦截") >= 0);
+  A.clearHistory();
+  script = ['<tool>{"name":"add_lorebook_entry","args":{"title":"老槐树","keys":["老槐树"],"content":"村口的老槐树是地标"}}</tool>',
+    "这个要先查一下世界书。系统已拦截，请再发一句，我会先查再加。",
+    '<tool>{"name":"search_worldbook","args":{"keyword":"老槐树"}}</tool>',
+    '<tool>{"name":"add_lorebook_entry","args":{"title":"老槐树","keys":["老槐树"],"content":"村口的老槐树是地标"}}</tool>'];
+  r = await A.chat("帮我加一条世界书", CFG, callChat, {runId: "r1"}, {});
+  t("纪律拦截后不许推回用户", !!r.pending && JSON.stringify(lastMsgs).indexOf("【系统纠正】") >= 0);
+  A.clearHistory();
+  script = ["我们聊到圆坑和老杨头了。"];
+  r = await A.chat("刚才我们聊到哪了？总结一下", CFG, callChat, {runId: "r1", charName: "林远"}, {});
+  t("总结类问题预取聊天记录", JSON.stringify(lastMsgs).indexOf("[系统预取·工具结果·get_chat_transcript]") >= 0 && r.text.indexOf("圆坑") >= 0);
+
   console.log("assistant_agent: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });
