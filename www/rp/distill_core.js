@@ -126,9 +126,59 @@ function stripMalformedLines(md){
   }).join("\n");
 }
 
+/* 【埋点-只统计】parseFullProfile 选段分类计数: 只累加, 不参与任何判定。
+ * distillNovelFull 起始快照、结束算差值挂到返回值 (见该函数尾);
+ * 累计值经导出 getParseStats() 读。类别:
+ *   no_section 无 ## 段整份解析 / single_section 单段归属本人取段 /
+ *   single_matched_other_rejected 单段明确是他人拒收 /
+ *   single_nomatch_taken 单段无归属 (结构小标题) 按旧口径取段 /
+ *   multi_matched_self 多段取本人段 / multi_matched_other_rejected 多段无本人段
+ *   但有他人段拒收 / multi_nomatch_legacy 多段无任何归属保持旧全量口径。 */
+var PARSE_STAT_KEYS = ["no_section", "single_section", "single_matched_other_rejected",
+  "single_nomatch_taken", "multi_matched_self", "multi_matched_other_rejected", "multi_nomatch_legacy"];
+var parseStats = {};
+PARSE_STAT_KEYS.forEach(function(k){ parseStats[k] = 0; });
+function bumpParseStat(k){ if(k in parseStats) parseStats[k]++; }
+function snapshotParseStats(){ var o = {}; PARSE_STAT_KEYS.forEach(function(k){ o[k] = parseStats[k]; }); return o; }
+function diffParseStats(before){ var o = {}; PARSE_STAT_KEYS.forEach(function(k){ o[k] = parseStats[k] - (before[k] || 0); }); return o; }
+
+/* 【行为】段落归属: 一个 ## 标题最像哪个在册角色。
+ * roster: [{name, terms:[本名+别名...]}]; 标题包含某角色本名/别名即候选,
+ * 分数 = 命中串长 x2 + 本名加成 1: 长串优先 (贾宝玉 3 字胜宝玉 2 字,
+ * 防子串陷阱); 同长时本名胜别名 (某串既是甲本名又是乙别名时归甲——
+ * ## 宝玉 归宝玉本人, 不归以宝玉为别名的贾宝玉)。
+ * 最高分唯一者为归属; 并列最高 = 歧义, 返回 null (不算任何一方的阳性证据)。 */
+function sectionOwner(head, roster){
+  var best = null, bestScore = 0, tie = false;
+  roster.forEach(function(r){
+    var score = 0;
+    r.terms.forEach(function(term){
+      if(!term || head.indexOf(term) < 0) return;
+      var s = term.length * 2 + (term === r.name ? 1 : 0);
+      if(s > score) score = s;
+    });
+    if(score > bestScore){ bestScore = score; best = r.name; tie = false; }
+    else if(score && score === bestScore) tie = true;
+  });
+  return tie ? null : best;
+}
+/* opts.characters (在册角色名) + opts.aliasIndex (buildAliasIndex 产物) -> roster */
+function buildRoster(characters, aliasIndex, target){
+  var names = (characters || []).slice();
+  if(target && names.indexOf(target) < 0) names.push(target);
+  return names.map(function(name){
+    return {name: name, terms: [name].concat((aliasIndex && aliasIndex[name]) || [])};
+  });
+}
+
 /* 全套 md 解析: 先按 ## 角色名取节, 跳过 ### 冲突备注节,
- * 再逐行取字段 (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。 */
-function parseFullProfile(md, character){
+ * 再逐行取字段 (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。
+ * opts 给了 characters+aliasIndex 时启用【行为】别名感知选段:
+ * 只取归属目标角色的段; 无目标段但有段明确归属他人 = 整份是别人的档案,
+ * 返回空 fields 并置 opts.out.crossname (调用方走既有重摇/门禁回路记 crossname);
+ * 无任何段有归属 (结构性小标题) 时保持旧口径, 不误杀。无 opts 走旧子串口径。 */
+function parseFullProfile(md, character, opts){
+  opts = opts || {};
   var lines = stripMalformedLines(md).split("\n");
   var sections = [], cur = null;
   lines.forEach(function(ln){
@@ -136,13 +186,41 @@ function parseFullProfile(md, character){
     if(h){ cur = {head: h[1], body: []}; sections.push(cur); }
     else if(cur) cur.body.push(ln);
   });
-  var body = lines;
-  if(sections.length){
+  var body = lines, rejected = false, category = "no_section";
+  if(sections.length && opts.characters){
+    /* 【行为】别名感知 + 最长匹配选段 */
+    var roster = buildRoster(opts.characters, opts.aliasIndex, character);
+    var selfIdx = -1, otherIdx = -1;
+    sections.forEach(function(sec, i){
+      var owner = sectionOwner(sec.head, roster);
+      if(owner === character && selfIdx < 0) selfIdx = i;
+      else if(owner && otherIdx < 0) otherIdx = i;
+    });
+    if(selfIdx >= 0){
+      body = sections[selfIdx].body;
+      category = sections.length === 1 ? "single_section" : "multi_matched_self";
+    }else if(otherIdx >= 0){
+      /* 阳性证据才拒收: 有段明确是别人的、没段是目标的 */
+      rejected = true; body = [];
+      category = sections.length === 1 ? "single_matched_other_rejected" : "multi_matched_other_rejected";
+    }else if(sections.length === 1){
+      body = sections[0].body;
+      category = "single_nomatch_taken";
+    }else{
+      category = "multi_nomatch_legacy";
+    }
+  }else if(sections.length){
+    /* 旧口径 (无在册名单): 子串选段, 行为不变 */
     var pick = null;
     sections.forEach(function(sec){ if(!pick && sec.head.indexOf(character) >= 0) pick = sec; });
+    var hit = !!pick;
     if(!pick && sections.length === 1) pick = sections[0];
     if(pick) body = pick.body;
+    category = sections.length === 1 ? (hit ? "single_section" : "single_nomatch_taken")
+                                     : (hit ? "multi_matched_self" : "multi_nomatch_legacy");
   }
+  bumpParseStat(category); /* 【埋点-只统计】 */
+  if(opts.out){ opts.out.category = category; opts.out.crossname = rejected; }
   var fields = {}, curKey = null, curVal = [], skipSec = false;
   function flush(){ if(curKey) fields[curKey] = curVal.join("\n").trim(); }
   body.forEach(function(ln){
@@ -350,6 +428,14 @@ async function distillNovelFull(chunks, characters, opts){
   var shouldAbort = opts.shouldAbort || function(){ return false; };
   var aliasIndex = buildAliasIndex(opts.aliasMap);
   var aliasMap = opts.aliasMap || {};
+  var parseStats0 = snapshotParseStats(); /* 【埋点】本轮选段分类计数基线, 结束时算差值 */
+  /* 选段归属的在册名单: 本轮蒸的人物 + 别名表里出现过的全部本名
+   * (模型串给未在本轮名单内的人物时, 其段落也能被认出归属, 不至于无归属漏过)。 */
+  var rosterNames = characters.slice();
+  Object.keys(aliasMap).forEach(function(a){
+    var c = aliasMap[a];
+    if(c && rosterNames.indexOf(c) < 0) rosterNames.push(c);
+  });
   var minMentions = (opts.appearanceMin == null ? 3 : opts.appearanceMin);
   var concurrency = Math.max(1, Math.min(parseInt(opts.concurrency, 10) || 3, 8));
   var total = chunks.length * characters.length;
@@ -429,12 +515,13 @@ async function distillNovelFull(chunks, characters, opts){
             guidance: opts.guidance || "",
             signal: opts.abortSignal
           });
-          var fields = parseFullProfile(r.md, ch);
+          var pinfo = {};
+          var fields = parseFullProfile(r.md, ch, {characters: rosterNames, aliasIndex: aliasIndex, out: pinfo});
           stripFabricatedMeasures(fields, chunk.text);
           stripModelCounts(fields);
           if(!Object.keys(fields).length){
-            if(attempt === 0){ onProgress(done, total, "空档案, 重摇 " + ch + " @ " + chunk.id); continue; }
-            gateFailures[ch].push({chunk: chunk.id, kind: "empty", field: ""});
+            if(attempt === 0){ onProgress(done, total, (pinfo.crossname ? "串名档案" : "空档案") + ", 重摇 " + ch + " @ " + chunk.id); continue; }
+            gateFailures[ch].push({chunk: chunk.id, kind: pinfo.crossname ? "crossname" : "empty", field: ""});
             settled = true; break;
           }
           var vio = checkGates(fields);
@@ -498,6 +585,9 @@ async function distillNovelFull(chunks, characters, opts){
     var entry = buildFinalFor(ch);
     if(entry) final[ch] = entry;
   });
+  /* 【埋点】本轮选段分类计数挂返回值: 不可枚举, 不污染按角色名遍历与序列化,
+   * 质量报告/UI 经 final.parseStats 读本轮差值。 */
+  try{ Object.defineProperty(final, "parseStats", {value: diffParseStats(parseStats0), enumerable: false}); }catch(e){}
   return final;
 }
 
@@ -870,6 +960,7 @@ return {
   checkGates: checkGates, computeProfileCounts: computeProfileCounts, stripModelCounts: stripModelCounts,
   stripFabricatedMeasures: stripFabricatedMeasures,
   parseFullProfile: parseFullProfile,
+  getParseStats: snapshotParseStats,
   createStore: createStore,
   applyToStore: applyToStore,
   storeFields: storeFields,
