@@ -14,21 +14,80 @@ function runReady(runId){
   return !!(window.__DATA__ && window.__DATA__.runs && window.__DATA__.runs[runId]);
 }
 function runLoadingFailed(e, replay){
+  runLoadPillOff();
   window.__retryAction = replay;
   view.innerHTML = `<div class="empty">数据加载失败<br><span style="font-size:calc(12px * var(--fs))">${escH(e && e.message || e)}</span><br><button class="btn" style="margin-top:12px" onclick="window.__retryAction&&window.__retryAction()">重试</button></div>`;
 }
-/* 单个 run 未就绪 → 占位 + ensureRun + 重放；返回 true 表示调用方应 return */
+/* #view 是否已有实质页面：整页占位（加载中/失败/骨架屏）不算实质内容。
+ * 有实质内容时加载不许掀页（治点书闪烁：书架→空白页→书页），只挂浮层药丸；
+ * 空页/占位时维持整页占位（冷启动直达没有可保留的页面）。 */
+function viewHasRealContent(){
+  if(!view || !view.innerHTML || !view.innerHTML.trim()) return false;
+  var kids = view.children;
+  if(kids && kids.length === 1){
+    var c = kids[0];
+    if(c.classList && (c.classList.contains("empty") || c.classList.contains("skelwrap"))) return false;
+  }
+  return true;
+}
+/* 加载浮层药丸：单例（重复调用只换文案不叠加），不拦截点击；
+ * __runPillSeq 让浮层以最后一次 guard 调用为准：旧请求先回来不撤浮层、
+ * 也不弹失败页，新请求自己负责收尾。 */
+var __runPillSeq = 0;
+function runLoadPillShow(text){
+  var el = document.getElementById("runload_pill");
+  if(!el){
+    el = document.createElement("div");
+    el.id = "runload_pill";
+    el.className = "runload-pill";
+    var spin = document.createElement("span");
+    spin.className = "runload-spin";
+    spin.setAttribute("aria-hidden", "true");
+    el.appendChild(spin);
+    el.appendChild(document.createElement("span"));
+    document.body.appendChild(el);
+  }
+  el.lastChild.textContent = text;
+}
+function runLoadPillOff(){
+  var el = document.getElementById("runload_pill");
+  if(el) el.remove();
+}
+/* 单个 run 未就绪 → ensureRun + 重放；返回 true 表示调用方应 return。
+ * 已有实质页面时只挂浮层不掀页，失败才走整页错误页。 */
 function guardRun(runId, replay, hint){
   if(runReady(runId) || typeof RP_LAZY === "undefined") return false;
   var r = INDEX.find(x=>x.run_id===runId);
+  if(viewHasRealContent()){
+    var seq = ++__runPillSeq;
+    runLoadPillShow(hint || ("正在加载" + (r ? "《" + r.novel + "》" : "") + "数据…"));
+    RP_LAZY.ensureRun(runId).then(function(){
+      if(seq === __runPillSeq) runLoadPillOff();
+      replay();
+    }).catch(function(e){
+      if(seq === __runPillSeq) runLoadingFailed(e, replay);
+    });
+    return true;
+  }
   view.innerHTML = `<div class="empty">${hint || ("正在加载" + (r ? "《" + esc(r.novel) + "》" : "") + "数据…")}</div>`;
   RP_LAZY.ensureRun(runId).then(replay).catch(function(e){ runLoadingFailed(e, replay); });
   return true;
 }
-/* 全量 run 未齐 → 占位 + ensureAllRuns + 重放（聊天选择器/穿越页要全量角色） */
+/* 全量 run 未齐 → ensureAllRuns + 重放（聊天选择器/穿越页要全量角色）；浮层口径同 guardRun */
 function guardAllRuns(replay, hint){
   var idx = (window.__DATA__ && window.__DATA__.index) || [];
   if(idx.every(r=>runReady(r.run_id)) || typeof RP_LAZY === "undefined") return false;
+  if(viewHasRealContent()){
+    var seq = ++__runPillSeq;
+    runLoadPillShow(hint || "正在加载角色数据…");
+    RP_LAZY.ensureAllRuns().then(function(){
+      if(seq === __runPillSeq) runLoadPillOff();
+      replay();
+    }).catch(function(e){
+      if(seq === __runPillSeq) runLoadingFailed(e, replay);
+    });
+    return true;
+  }
   view.innerHTML = `<div class="empty">${hint || "正在加载角色数据…"}</div>`;
   RP_LAZY.ensureAllRuns().then(replay).catch(function(e){ runLoadingFailed(e, replay); });
   return true;

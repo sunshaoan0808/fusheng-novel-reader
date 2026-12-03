@@ -379,6 +379,25 @@ body{
 @keyframes skelsh{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 
+/* run 数据懒加载浮层：已有页面时不掀页，底部居中一个小药丸（不拦截点击，
+   层级低于遮罩/抽屉/弹窗、高于正文与常驻导航） */
+.runload-pill{
+  position:fixed; left:50%; bottom:96px; transform:translateX(-50%); z-index:var(--z-sheet);
+  display:flex; align-items:center; gap:8px; pointer-events:none;
+  background:var(--bg2); color:var(--ink); border:1px solid var(--line-soft);
+  border-radius:999px; padding:8px 16px; font-size:calc(13px * var(--fs));
+  box-shadow:var(--shadow); max-width:82vw; white-space:nowrap;
+  animation:runloadin .25s ease;
+}
+.runload-spin{
+  width:14px; height:14px; flex:none; border-radius:50%;
+  border:2px solid var(--line-soft); border-top-color:var(--gold);
+  animation:runloadspin .8s linear infinite;
+}
+@keyframes runloadspin{to{transform:rotate(360deg)}}
+@keyframes runloadin{from{opacity:0} to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.runload-spin{animation:none}.runload-pill{animation:none}}
+
 /* 关系 / 大纲 */
 .rel{background:var(--card); border:1px solid var(--line); border-radius:var(--r-s);
   padding:12px 14px; margin-bottom:10px;}
