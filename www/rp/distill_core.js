@@ -3,6 +3,8 @@
  * zaomeng+overlay 全套提示词、95 字段/24 组、出场门/占位词门禁/values 校验、
  * 字段级仲裁合并 (证据强度记账/冻结字段/冲突队列)、按角色串行增量链。
  * 旧简化模式 (18 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
+ * 分级蒸馏 (2026-12-03): opts.charModes 可按人分流 full 精蒸 / batch 粗蒸
+ * (同一轮混跑, 见 distillNovelMixed), 粗蒸角色事后可单独精蒸补蒸升级。
  * localStorage 断点续跑两种模式通用 (checkpoint 形状不变)。 */
 var DISTILL_CORE = (function(){
 "use strict";
@@ -593,7 +595,9 @@ async function distillNovelFull(chunks, characters, opts){
    * parseStats 口径不可枚举挂返回值 (crossnameStripped / crossnameUnverified)。
    * 中止态不复核 (不再追加调用); 复核整体失败不阻塞主流程, 字段原样保留。 */
   var crossnameStripped = [], crossnameUnverified = [];
-  if(!aborted && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
+  /* _skipCrossnameReview: 分级蒸馏 (distillNovelMixed) 调用时关掉本收尾,
+   * 复核提升到合并后的 final 全员统一做一次, 防 full 组被复核两遍。 */
+  if(!aborted && !opts._skipCrossnameReview && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
     try{
       var cnRes = await DISTILL_CROSSNAME.reviewProfiles(final, {
         characters: characters, rosterNames: rosterNames, aliasIndex: aliasIndex,
@@ -791,11 +795,140 @@ function appearsIn(text, charName, aliasIndex){
   return false;
 }
 
+/* 分级蒸馏 (2026-12-03 用户在分级建议上完善拍板): 同一轮里按角色分流——
+ * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (18 字段), 其余走全套精蒸
+ * 链 (95 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
+ * 可单独精蒸补蒸升级 (以 [该角色] + charModes:{该角色:"full"} 再跑一轮即
+ * 单人全链, 与 UI 的单人重蒸入口同形, 引擎层无需额外接口)。
+ * 两组顺序执行: 共用同一 checkpoint 对象, 键都是 chunk|角色 且组间角色
+ * 不重叠, 续跑不会串组; 中止后不再启动第二组, 已完成组结果照常合并。
+ * 串名复核不在各组内做: full 组以 _skipCrossnameReview 关掉自带收尾,
+ * 合并后在本层对全员 (含 batch 产物) 统一复核一次, 防重复调用。 */
+async function distillNovelMixed(chunks, characters, opts){
+  var charModes = opts.charModes || {};
+  var fullGroup = [], batchGroup = [];
+  characters.forEach(function(ch){
+    if(!ch) return;
+    if(charModes[ch] === "batch") batchGroup.push(ch); else fullGroup.push(ch);
+  });
+  var onProgress = opts.onProgress || function(){};
+  var aliasMap = opts.aliasMap || {};
+  var aliasIndex = buildAliasIndex(opts.aliasMap);
+  /* 在册名单口径与 distillNovelFull 一致: 本轮全部角色 + 别名表全部本名,
+   * 分诊时跨组提及 (粗蒸角色字段里写了精蒸角色的事) 同样能被认出。 */
+  var rosterNames = characters.slice();
+  Object.keys(aliasMap).forEach(function(a){
+    var c = aliasMap[a];
+    if(c && rosterNames.indexOf(c) < 0) rosterNames.push(c);
+  });
+  function isAborted(){ return !!(opts.shouldAbort && opts.shouldAbort()); }
+
+  /* 进度合成: full 组按人×块 (distillNovelFull 的 total 口径), batch 组先
+   * 按块估算、legacy 首次进度事件带回其任务口径的真实 total 后校正;
+   * 两组 done 累加后上报, 不回退、不重复计。组跑完 (未中止) 时把该组
+   * done 同步到 total: legacy 的 restore 任务不发进度事件, 全续跑时
+   * 靠事件永远等不到 batch 组的完成数, 只能在组边界对齐。 */
+  var prog = {
+    fullDone: 0, fullTotal: chunks.length * fullGroup.length,
+    batchDone: 0, batchTotal: batchGroup.length ? chunks.length : 0
+  };
+  function emitProgress(msg){
+    onProgress(prog.fullDone + prog.batchDone, prog.fullTotal + prog.batchTotal, msg);
+  }
+  function subOpts(extra, onSub){
+    var o = {};
+    Object.keys(opts).forEach(function(k){ o[k] = opts[k]; });
+    Object.keys(extra).forEach(function(k){ o[k] = extra[k]; });
+    delete o.charModes; /* 子调用不再分流 (防递归); 组内角色已定 */
+    o.onProgress = onSub;
+    return o;
+  }
+
+  var fullFinal = {}, batchFinal = {};
+  if(fullGroup.length){
+    var fullProgress = function(d, t, msg){
+      prog.fullDone = d; if(t) prog.fullTotal = t; emitProgress(msg);
+    };
+    if(FULL_MODE){
+      fullFinal = await distillNovelFull(chunks, fullGroup, subOpts(
+        {_skipCrossnameReview: true}, fullProgress)) || {};
+    }else{
+      /* 全套模块不在场: 精蒸组退化为 legacy 逐人 (旧简化 18 字段),
+       * 与无全套模块时 batchProfiles:false 的旧口径一致, 不让整组静默蒸没。
+       * 模式标记仍记 "full" (用户选的档位), 字段完备度差异由 FULL_MODE 决定。 */
+      fullFinal = await distillNovelLegacy(chunks, fullGroup, subOpts(
+        {batchProfiles: false}, fullProgress)) || {};
+    }
+    if(!isAborted()) prog.fullDone = prog.fullTotal;
+  }
+  /* 中止后不再启动第二组: 两组都停, 口径与各自路径的中止行为一致 */
+  if(batchGroup.length && !isAborted()){
+    batchFinal = await distillNovelLegacy(chunks, batchGroup, subOpts(
+      {batchProfiles: true},
+      function(d, t, msg){
+        prog.batchDone = d; if(t) prog.batchTotal = t; emitProgress(msg);
+      })) || {};
+    if(!isAborted()) prog.batchDone = prog.batchTotal;
+  }
+  /* 收尾对齐一帧: legacy 的 batch 任务在结束时静默累加 done (不发事件),
+   * 不补这一帧, 进度条会停在差一格的位置直到复核消息把数带出来。 */
+  if(!isAborted()) emitProgress("分级蒸馏完成");
+
+  var merged = {};
+  Object.keys(fullFinal).forEach(function(k){ merged[k] = fullFinal[k]; });
+  Object.keys(batchFinal).forEach(function(k){ merged[k] = batchFinal[k]; });
+  /* full 组的选段埋点随合并保留 (挂法同 distillNovelFull: 不可枚举) */
+  if(fullFinal.parseStats){
+    try{ Object.defineProperty(merged, "parseStats", {value: fullFinal.parseStats, enumerable: false}); }catch(e){}
+  }
+
+  /* 串名复核统一收尾: 对合并后的全员复核一次 (batch 粗蒸产物同样在内)。
+   * 中止态不复核 (不再追加调用); 模块不在场自动跳过; 复核整体失败不阻塞
+   * 主流程, 字段原样保留。记录挂法与 parseStats 一致 (不可枚举)。 */
+  var crossnameStripped = [], crossnameUnverified = [];
+  if(!isAborted() && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
+    try{
+      var cnRes = await DISTILL_CROSSNAME.reviewProfiles(merged, {
+        characters: characters, rosterNames: rosterNames, aliasIndex: aliasIndex,
+        signal: opts.abortSignal,
+        onProgress: function(d, t, msg){ emitProgress(msg); }
+      });
+      crossnameStripped = cnRes.stripped || [];
+      crossnameUnverified = cnRes.unverified || [];
+    }catch(e){ /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+  }
+  try{ Object.defineProperty(merged, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(merged, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){}
+
+  /* 模式标记: 只标有成品的角色 (merged 的键), 不可枚举挂 final.distillModes,
+   * 不污染按角色名遍历与 JSON 序列化。UI 据此区分精/粗并给粗蒸角色
+   * 提供单独精蒸补蒸入口。 */
+  var modes = {};
+  Object.keys(merged).forEach(function(k){
+    modes[k] = (charModes[k] === "batch") ? "batch" : "full";
+  });
+  try{ Object.defineProperty(merged, "distillModes", {value: modes, enumerable: false}); }catch(e){}
+  return merged;
+}
+
 async function distillNovel(chunks, characters, opts){
   opts = opts || {};
+  /* 分级蒸馏: charModes 在场时按人分流 (优先级高于 fullScheme /
+   * batchProfiles 的整轮路由); 不在场时行为与旧口径完全一致。 */
+  if(opts.charModes && typeof opts.charModes === "object"){
+    return distillNovelMixed(chunks, characters, opts);
+  }
   if(FULL_MODE && opts.fullScheme !== false && opts.batchProfiles !== true){
     return distillNovelFull(chunks, characters, opts);
   }
+  return distillNovelLegacy(chunks, characters, opts);
+}
+
+/* legacy 路径 (18 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
+ * 或逐人 (batchProfiles:false 时)。原 distillNovel 的整轮 legacy 分支原样
+ * 抽出, 供整轮路由与分级蒸馏的 batch 组共用; checkpoint 键、任务摊平、
+ * 进度 total 的任务口径都与旧实现一致, 不因抽出而漂移。 */
+async function distillNovelLegacy(chunks, characters, opts){
   var onProgress = opts.onProgress || function(){};
   var checkpoint = opts.checkpoint || {};
   var shouldPause = opts.shouldPause || function(){ return false; };
