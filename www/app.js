@@ -166,6 +166,9 @@ ${fontCardsHTML()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文�
 <button class="btn ghost" onclick="modelTagAdd()">＋ 标签</button>
 </div>
 <div class="hint">给当前模型打标签，选模型时一眼看清能力；自定义标签会记住。</div></div>
+<div class="field"><label>请求超时（秒）</label>
+<input id="c_timeout" type="number" min="0" max="3600" step="10" placeholder="留空或 0 = 默认 300 秒" value="${c.timeoutMs ? Math.round(c.timeoutMs/1000) : ""}">
+<div class="hint">聊天请求无响应超过这个秒数就报错重试；端点慢时可调大。存 nd_api_cfg_v1 的 timeoutMs（chat.js 的 cfg 来自 getCfg()，读的就是这个对象）。</div></div>
 <div class="field"><label>小助手主模型（可空）</label>
 <input id="c_asst1" placeholder="留空 = 跟随上面的聊天模型" value="${esc(c.asstModel||"")}"></div>
 <div class="field"><label>小助手备用模型（可空）</label>
@@ -267,6 +270,8 @@ ${fontCardsHTML()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文�
 
 <div class="setcard"><h3>${icon("clapperboard",15)} 导演系统 · 剧情节奏</h3>
 <div class="field"><label><input id="r_dir_on" type="checkbox" style="width:auto"> 启用导演系统（幕后规划剧情节奏、抛事件，AI 扮演不受影响）</label></div>
+<div class="field"><label><input id="r_dir_mode" type="checkbox" style="width:auto" ${(typeof RP_PLOTRUN!=="undefined" && RP_PLOTRUN.directorMode()==="free")?"checked":""} onchange="toggleDirectorModeRp(this)"> 导演档（走原著线）：开 = 自由档（节点间隙可原创小事件）/ 关 = 原著档（只走蓝图）</label>
+<div class="hint">与小助手设置区里的导演档开关是同一个（存 nd_director_mode），改完即时生效，不用点保存。</div></div>
 <div class="field"><label>介入档位</label>
 <select id="r_dir_tier"><option value="sentinel">节奏哨兵（默认）</option><option value="full">全导演（每轮介入）</option></select></div>
 <div class="field"><label>导演风格</label>
@@ -423,12 +428,15 @@ if(typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && !/^https:\/\//i.
   if(!confirm("接口地址不是 https://，Key 会以明文形式发送。仍要保存吗？")) return;
 }
 const m = $("#c_model").value.trim() || $("#c_model_sel").value;
+/* 请求超时：表单以秒计，存储与 chat.js 消费口径是毫秒；留空/0/非法 = 0，chat.js 侧 || 300000 回退默认 */
+const _tsec = $("#c_timeout") ? parseInt($("#c_timeout").value, 10) : NaN;
 const typedImg = $("#c_imgkey") ? $("#c_imgkey").value.trim() : "";
 saveCfg({base:base, key:key, model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
 ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",
-asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():""});
+asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():"",
+timeoutMs:(isFinite(_tsec) && _tsec > 0) ? _tsec * 1000 : 0});
 $("#c_key").value = "";
 $("#c_key").placeholder = "已保存（留空 = 不修改）";
 alert("已保存");
@@ -1458,13 +1466,49 @@ function importedListHTML(){
   <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`).join("");
 }
 function travRecentHTML(t){
-  const who = t.mode==="plotline" ? "旅人" : t.mode==="soul" ? t.charName : ((RP_TRAVERSE.getIdentity(t.identityId)||{}).name || "无名氏");
+  /* who 口径与聊天页 travPlayerName 对齐：plotline=旅人；soul/isekai/party=charName（异世界会话
+   * 没有 identityId，原先落到 identity 分支恒显「无名氏」）；body 才走身份卡名。 */
+  const who = t.mode==="plotline" ? "旅人" : (t.mode==="soul" || t.mode==="isekai" || t.mode==="party") ? (t.charName || "我") : ((RP_TRAVERSE.getIdentity(t.identityId)||{}).name || "我");
+  /* badge 口径与聊天页 modeName 对齐：有同行者=组团穿越，isekai=异世界（MODES 表里没有这两个键） */
+  let _comps = [];
+  try{ _comps = (typeof RP_TRAVERSE2!=="undefined") ? RP_TRAVERSE2.getCompanions(t.id) : []; }catch(e){}
+  const badge = _comps.length ? "组团穿越" : t.mode==="isekai" ? "异世界" : (RP_TRAVERSE.MODES[t.mode] || (t.mode==="party" ? "组团穿越" : "穿越"));
   const d = new Date(t.updatedAt).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
   return `<div class="card card--tap" onclick="travResume('${jq(t.id)}')">
   <div class="row"><div class="avatar">${esc(who[0]||"穿")}</div>
-  <div><div class="name">${esc(who)} <span class="badge">${RP_TRAVERSE.MODES[t.mode]||""}</span></div>
-  <div class="meta">${esc(t.worldName)} · ${esc(t.anchorTitle||"")} · ${d}</div></div></div></div>`;
+  <div><div class="name">${esc(who)} <span class="badge">${badge}</span></div>
+  <div class="meta">${esc(t.worldName)} · ${esc(t.anchorTitle||"")} · ${d}</div></div><span style="flex:1"></span>
+  <button class="btn ghost sm" onclick="event.stopPropagation();travDelSession('${jq(t.id)}')">删除</button></div></div>`;
 }
+/* RP 设置页的导演档开关：与小助手设置区 toggleDirectorMode 同键（nd_director_mode，
+ * 经 RP_PLOTRUN.directorMode/setDirectorMode 读写），即时生效不走 saveRpCfgUI。 */
+window.toggleDirectorModeRp = (el)=>{
+  if(typeof RP_PLOTRUN === "undefined") return;
+  RP_PLOTRUN.setDirectorMode(el && el.checked ? "free" : "canon");
+};
+/* 删除一次穿越会话：会话本体+列表项（RP_TRAVERSE.del）、世界状态、聊天历史（LS/IDB/文件层
+ * 一并走 RP_STORE.removeItemAsync，防已搬家副本复活）；plotrun 状态可能被金路 soul 会话
+ * 共用同一 state，无其它会话引用时才 reset。身份卡是可复用的用户资产，不删。 */
+window.travDelSession = (id)=>{
+  const t = RP_TRAVERSE.get(id);
+  if(!t) return;
+  if(!confirm("删除这次穿越？对话记录与剧情进度将一并清除，无法恢复。")) return;
+  const pid = t.plotrunId || null;
+  RP_TRAVERSE.del(id);
+  try{ localStorage.removeItem("nd_travws_" + id); }catch(e){}
+  try{ localStorage.removeItem("nd_travchat_" + id); }catch(e){}
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync){
+      RP_STORE.removeItemAsync("nd_travchat_" + id).catch(()=>{});
+      RP_STORE.removeItemAsync("nd_travws_" + id).catch(()=>{});
+    }
+  }catch(e){}
+  if(pid && typeof RP_PLOTRUN !== "undefined"){
+    const shared = RP_TRAVERSE.recent().some(x=>x && x.plotrunId === pid);
+    if(!shared) RP_PLOTRUN.reset(pid);
+  }
+  showTraverse();
+};
 window.travMode = (m)=>{
   if(m==="soul") soulPickTarget();
   else if(m==="body") bodyPickWorld();
