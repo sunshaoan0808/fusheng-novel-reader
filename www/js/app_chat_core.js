@@ -91,6 +91,15 @@ const getHist = (k)=>{
     try{ raw = localStorage.getItem(k); }
     catch(e){ throw new Error("HIST_READ_FAIL"); }
   }
+  if(raw == null){
+    /* 历史已搬进 IDB（有落盘标记）但内存镜像尚未预热（冷启动竞态）：这是"还没读到"
+     * 不是"无数据"。抛错让写回路径按读失败放弃，避免空数组被当成新历史覆盖 IDB 全量；
+     * 纯展示路径走 getHistSafe，不受影响。warmCache 完成后同一键即可正常读到。 */
+    let marked = false;
+    try{ marked = typeof RP_STORE!=="undefined" && typeof RP_STORE.hasIdbMark==="function"
+      && RP_STORE.hasIdbMark(k); }catch(e){}
+    if(marked) throw new Error("HIST_NOT_WARMED");
+  }
   let h;
   if(raw == null){
     h = [];

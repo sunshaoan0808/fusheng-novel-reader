@@ -3,7 +3,11 @@
  * localStorage 只留索引；迁移幂等（版本标记）、失败回退 localStorage；
  * 无 IndexedDB 环境（Node 测试）时全部走 localStorage 回退。
  * 浏览器 / Node 双环境兼容：indexedDB / navigator / NDFILE 引用前均有 typeof 守卫。
- */
+ *
+ * 历史类键（nd_chat_/nd_group_/nd_travchat_）是 5MB localStorage 的主要消耗者，
+ * 策略与其它大键不同（真搬家）：写入仍先落 localStorage 保证不丢，IDB 确认落盘
+ * （回读验证一致）后删除 LS 副本、只留标记；同步读靠 MEM 镜像，warmCache 冷启动
+ * 把全部历史键预热进 MEM。其余大键维持复制模式（LS 副本保留）。 */
 var RP_STORE = (function(){
 "use strict";
 
@@ -13,7 +17,8 @@ var OS_NAME = "kv";
 var MIGRATE_VERSION = 1;
 var MARK_KEY = "nd_store_v";
 var IDX_PREFIX = "nd_idbidx_";
-var COPY_PREFIX = "nd_idbcopied_"; /* 已复制到 IDB 的键标记（localStorage 副本仍保留，保证同步读取不丢数据） */
+var COPY_PREFIX = "nd_idbcopied_"; /* 已落盘 IDB 的键标记。普通大键：localStorage 副本保留；
+ * 历史类键：副本已删除，标记是 warmCache 预热与"数据在 IDB"判断的唯一登记。 */
 var FILE_PREFIX = "nd_fileidx_"; /* 已搬进文件层的键标记（localStorage 副本已删，同步读走 MEM 内存镜像） */
 /* 同步读取缓存：IDB/文件内容的内存镜像，保证 localStorage 副本被手动清理后同步读取仍能命中 */
 var MEM = {};
@@ -28,6 +33,9 @@ function memSet(k, v){
       var drop = ks.length - MEM_MAX;
       for(var i = 0; i < ks.length && drop > 0; i++){
         if(ks[i] === k) continue;
+        /* 历史键的 LS 副本已搬走，MEM 是同步读的唯一来源，淘汰了等于读空，不淘汰。
+         * 历史条数有界（每聊天最多 80 条消息），全量驻留可接受。 */
+        if(isHistKey(ks[i])) continue;
         delete MEM[ks[i]]; drop--;
       }
     }
@@ -66,6 +74,37 @@ function isBigKey(key){
     if(k.indexOf(BIG_PREFIXES[i]) === 0) return true;
   }
   return false;
+}
+
+/* 历史类键：聊天历史三类，走"真搬家"策略（见文件头）。
+ * 排除同前缀的小配置键：nd_chat_pins_v1（置顶列表）、nd_chat_last（最近聊天标记），
+ * 它们不是历史，体积小且被多处直读 localStorage，必须留在 LS。 */
+var HIST_PREFIXES = ["nd_chat_", "nd_group_", "nd_travchat_"];
+var HIST_EXCLUDE = {"nd_chat_pins_v1": true, "nd_chat_last": true};
+function isHistKey(key){
+  var k = String(key == null ? "" : key);
+  if(HIST_EXCLUDE[k]) return false;
+  for(var i = 0; i < HIST_PREFIXES.length; i++){
+    if(k.indexOf(HIST_PREFIXES[i]) === 0) return true;
+  }
+  return false;
+}
+/* 最近聊天索引（saveHist 维护，lastChatInfo 在 app_chat_settings.js 只读 localStorage）：
+ * 索引指向的那条历史保留 LS 副本，保住"最近聊天/召回通知"的同步快路径；
+ * 索引换人后，旧键会在下一次 warmCache 清扫时被自动搬走。 */
+var LASTCHAT_IDX_KEY = "nd_lastchat_idx";
+function lastChatKey(){
+  try{
+    var raw = _lsGet(LASTCHAT_IDX_KEY);
+    if(!raw) return null;
+    var o = JSON.parse(raw);
+    return (o && typeof o.key === "string" && o.key) ? o.key : null;
+  }catch(e){ return null; }
+}
+/* 该键是否有 IDB 落盘标记（供 getHist 区分"确实无数据"与"已搬走但尚未预热"） */
+function hasIdbMark(key){
+  var k = String(key);
+  return _lsGet(IDX_PREFIX + k) === "1" || _lsGet(COPY_PREFIX + k) === "1";
 }
 
 /* ---- localStorage 小工具（全部 try/catch） ---- */
@@ -230,6 +269,7 @@ function setItemAsync(key, value){
 function removeItemAsync(key){
   var k = String(key);
   _lsDel(IDX_PREFIX + k); /* 索引标记一并清除 */
+  _lsDel(COPY_PREFIX + k); /* 复制标记也要清：残留会让 warmCache/getHist 以为 IDB 还有这份数据 */
   _lsDel(FILE_PREFIX + k);
   delete MEM[k];
   if(fileOK()) NDFILE.removeItem(k).then(function(){}, function(){});
@@ -347,12 +387,32 @@ function evictFile(key){
     try{ NDFILE.removeItem(k); }catch(e){}
   }
 }
+/* 历史键搬家：把 v 落 IDB 并回读验证一致后，才删 localStorage 副本（留 COPY 标记）。
+ * 验证不过（IDB 没存住、或 idbSetItem 走了 LS 回退）绝不删——LS 副本是数据底线。
+ * 删除前再比对一次 LS 现值：期间若有更新的写入（值已变），跳过删除，交给新值自己的
+ * syncBig 处理，避免删掉新副本。spare=true 时只落盘不删副本（最近聊天索引键）。 */
+function evictHistToIdb(k, v, spare){
+  if(!SUPPORTED()) return Promise.resolve(false);
+  return idbSetItem(k, v).then(function(){
+    return getIdbOnly(k).then(function(back){
+      if(back !== v) return false;
+      memSet(k, v);
+      _lsSet(COPY_PREFIX + k, "1");
+      if(!spare && _lsGet(k) === v) _lsDel(k);
+      return true;
+    }, function(){ return false; });
+  }, function(){ return false; });
+}
 /* 大键双写：localStorage 写入后，若值超过阈值则异步搬到 IDB/文件层（失败静默，读走 localStorage）。
  * 有原生桥接且值 >256KB 时走文件层并删除 localStorage 副本（这就是 5MB 上限的来源），
- * 同步读取走 MEM 内存镜像不受影响。 */
+ * 同步读取走 MEM 内存镜像不受影响。
+ * 历史类键例外：不等 64KB 阈值（几十条小聊天同样能堆满 5MB），每次写入都走
+ * evictHistToIdb 真搬家；无 IDB 时 LS 就是主存，不动。 */
 function syncBig(key, value){
   var k = String(key), v = (value == null)? "": String(value);
-  if(!isBigKey(k) || v.length <= BIG_MIN_BYTES) return;
+  if(!isBigKey(k)) return;
+  var hist = isHistKey(k);
+  if(!hist && v.length <= BIG_MIN_BYTES) return;
   memSet(k, v);
   if(fileOK() && v.length > FILE_MIN_BYTES){
     NDFILE.setItem(k, v).then(function(){
@@ -362,11 +422,16 @@ function syncBig(key, value){
         _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
       }
     }, function(){
-      /* 文件层失败（配额/IO）：回退原 IDB 路径 */
+      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键仍走搬家，其余复制） */
       if(SUPPORTED()){
-        idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
+        if(hist) evictHistToIdb(k, v, k === lastChatKey());
+        else idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
       }
     });
+    return;
+  }
+  if(hist){
+    if(SUPPORTED()) evictHistToIdb(k, v, k === lastChatKey());
     return;
   }
   if(SUPPORTED()){
@@ -381,7 +446,8 @@ function getIdbOnly(key){
     return (rec && rec.v !== undefined && rec.v !== null)? rec.v: null;
   }, function(){ return null; });
 }
-/* 启动时预热：把已复制到 IDB/文件层的大键读回内存镜像（异步，不阻塞 UI）。 */
+/* 启动时预热：把已落盘 IDB/文件层的大键读回内存镜像（异步，不阻塞 UI）；
+ * 历史键另带搬家清扫：LS 残留副本在验证落盘后删掉（见 jobs 构建处）。 */
 function warmCache(){
   if(!SUPPORTED() && !fileOK()) return Promise.resolve(0);
   /* v37: 原来是逐键串行 await（N 个键 = N 个来回），冷启动会把后台队列拖很长。
@@ -401,12 +467,44 @@ function warmCache(){
     return Promise.all(ws);
   }
   var jobs = [];
+  var spare = lastChatKey();
+  /* IDB 预热任务。历史键特殊：LS 副本还在时，写入顺序恒为"LS 先行、IDB 其后"，
+   * LS 即最新写——以 LS 为准回填 MEM 并回写 IDB 愈合，绝不让 IDB 旧值"复活"
+   * 盖掉更新的 LS 副本（App 在 syncBig 落盘前被杀就是这个窗口）。 */
+  function warmIdbJob(k){
+    return function(){
+      if(isHistKey(k)){
+        var lv = _lsGet(k);
+        if(lv != null){
+          memSet(k, lv);
+          return idbSetItem(k, lv).then(function(){ return true; }, function(){ return true; });
+        }
+      }
+      return getIdbOnly(k).then(function(v){ if(v != null){ memSet(k, v); return true; } return false; });
+    };
+  }
   if(SUPPORTED()){
     _lsKeys().filter(function(k){ return k.indexOf(COPY_PREFIX) === 0; })
       .map(function(k){ return k.slice(COPY_PREFIX.length); })
+      .forEach(function(k){ jobs.push(warmIdbJob(k)); });
+    /* 只落了 IDX 标记的历史键（经 setItemAsync 写 IDB、无 COPY 标记）一并预热 */
+    _lsKeys().filter(function(k){ return k.indexOf(IDX_PREFIX) === 0; })
+      .map(function(k){ return k.slice(IDX_PREFIX.length); })
+      .forEach(function(k){
+        if(!isHistKey(k)) return;
+        if(_lsGet(COPY_PREFIX + k) === "1") return; /* 已在上面处理 */
+        jobs.push(warmIdbJob(k));
+      });
+    /* 搬家清扫（老用户存量）：LS 里还留着的历史键统一搬走——落 IDB、回读验证、
+     * 删 LS 副本。覆盖从未被 syncBig/migrate 碰过的小聊天与上次搬到一半被杀的键；
+     * 幂等：搬完后 LS 无副本，后续启动枚举不到、无事可做。文件层键除外（文件层
+     * 自有同步读路径，瞬时 LS 副本由 saveHist/syncBig 流程收尾）。 */
+    _lsKeys().filter(function(k){ return isHistKey(k) && !hasFileMark(k); })
       .forEach(function(k){
         jobs.push(function(){
-          return getIdbOnly(k).then(function(v){ if(v != null){ memSet(k, v); return true; } return false; });
+          var lv = _lsGet(k);
+          if(lv == null) return Promise.resolve(false);
+          return evictHistToIdb(k, lv, k === spare);
         });
       });
   }
@@ -415,7 +513,19 @@ function warmCache(){
       .map(function(k){ return k.slice(FILE_PREFIX.length); })
       .forEach(function(k){
         jobs.push(function(){
-          return NDFILE.getItem(k).then(function(v){ if(v != null){ memSet(k, v); return true; } return false; });
+          return NDFILE.getItem(k).then(function(v){
+            if(v == null) return false;
+            if(isHistKey(k)){
+              var lv = _lsGet(k);
+              if(lv != null && lv !== v){
+                /* LS 有更新的写（上次保存没来得及落文件层）：以 LS 为准并重新同步 */
+                memSet(k, lv);
+                syncBig(k, lv);
+                return true;
+              }
+            }
+            memSet(k, v); return true;
+          }, function(){ return false; });
         });
       });
   }
@@ -514,6 +624,8 @@ return {
   BIG_MIN_BYTES: BIG_MIN_BYTES,
   FILE_MIN_BYTES: FILE_MIN_BYTES,
   isBigKey: isBigKey,
+  isHistKey: isHistKey,
+  hasIdbMark: hasIdbMark,
   getItemAsync: getItemAsync,
   setItemAsync: setItemAsync,
   removeItemAsync: removeItemAsync,
