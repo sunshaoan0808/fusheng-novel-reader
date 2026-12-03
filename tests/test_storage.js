@@ -109,7 +109,7 @@ t("配额常量2GB", vm.runInContext("ND_QUOTA_BYTES", ctx) === 2*1024*1024*1024
 // ---- 80% 告警（临时调小 localStorage 配额，确定性触发；5MB 下小用量不该告警） ----
 const cardNoWarn = vm.runInContext("renderStorageCard()", ctx);
 t("5MB配额下小用量无告警", cardNoWarn.indexOf("已接近上限") < 0);
-t("卡片有5MB本地存储行", cardNoWarn.indexOf("/ 5 MB") >= 0 && cardNoWarn.indexOf("只存设置与索引") >= 0);
+t("本地存储行无 5MB 字样（用户三报：该行只报实际占用）", cardNoWarn.indexOf("5 MB") < 0 && cardNoWarn.indexOf("5MB") < 0 && cardNoWarn.indexOf("只存设置与索引") >= 0);
 vm.runInContext("ND_LS_QUOTA_BYTES = 1024", ctx); // 1KB 配额，种子约 5KB，必超 80%
 const card2 = vm.runInContext("renderStorageCard()", ctx);
 t("超80%显示告警", card2.indexOf("已接近上限") >= 0);

@@ -135,7 +135,7 @@ const browser = await chromium.launch();
   t("文案含中性说明", card.text.indexOf("只存设置与索引") >= 0);
   t("无误导文案（超限聊天无法保存）", card.text.indexOf("超限聊天无法保存") < 0);
   t("无误导文案（空间告急）", card.text.indexOf("空间告急") < 0);
-  t("LS 行显示 0%", card.text.indexOf("/ 5 MB（0%）") >= 0, card.text.slice(0, 120));
+  t("用量卡无 5MB 字样", card.text.indexOf("5 MB") < 0 && card.text.indexOf("5MB") < 0, card.text.slice(0, 120));
   const cardEl = await page.$(".setcard");
   if (cardEl) await cardEl.screenshot({ path: "/tmp/storfix/card-after.png" });
   await ctx.close();
