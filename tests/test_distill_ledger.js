@@ -252,6 +252,39 @@ function bootLedger(handlers, counter, extraFiles) {
     t("路由: 账本不在场回落旧全套链", !!fin["林黛玉"] && !fin.ledgerAudit);
   }
 
+  /* ── 8. 截断抢救: 部分入账, 且守卫强度不降 (2026-12-04 复跑修复) ── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const full = JSON.stringify([FACTS_CH2[0], FACTS_CH2[0]]);
+    const trunc = full.slice(0, full.length - 12); /* 砍掉尾元素后半截 */
+    const sv = L._parseFactArray(trunc);
+    t("抢救: 截断数组救回完整元素", Array.isArray(sv) && sv.length === 1 && sv[0].char === "贾宝玉");
+    t("抢救: salvaged 标记立起", !!(sv && sv.salvaged));
+    const okArr = L._parseFactArray(full);
+    t("抢救: 完整数组走原路无 salvaged 标记", Array.isArray(okArr) && okArr.length === 2 && !okArr.salvaged);
+    t("抢救: 拒答散文返回 null", L._parseFactArray("抱歉，我不能协助处理或抽取这段文本。") === null);
+    t("抢救: 空串返回 null", L._parseFactArray("") === null);
+    const resync = L._parseFactArray('[{"a": },{"b":2}]');
+    t("抢救: 坏元素跳过、后续元素重新同步", Array.isArray(resync) && resync.length === 1 && resync[0].b === 2);
+    const braceInStr = L._parseFactArray('[{"q":"}不是括号"},{"b":2},{"c":');
+    t("抢救: 字符串内的 } 不误判元素闭合", Array.isArray(braceInStr) && braceInStr.length === 2);
+  }
+  {
+    /* 截断输出里混一条伪造引文: 抢救入账后仍须被引文验真拒收 */
+    const truncPayload =
+      '[{"char":"林黛玉","type":"identity","statement":"林黛玉是贾府表小姐","quote":"林黛玉进贾府那日"},' +
+      '{"char":"林黛玉","type":"identity","statement":"林黛玉是林如海之女","quote":"林黛玉是巡盐御史林如海的女儿"},' +
+      '{"char":"林黛玉","type":"emotion","statement":"林黛玉掩面而泣时心想'; /* 尾元素截断 */
+    const sb = bootLedger(stdHandlers({ extract: () => truncPayload }));
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH1], CHARS, { aliasMap: ALIAS_MAP });
+    const st = fin.ledgerAudit.stats;
+    t("抢救入账: 截断块不跳过 (skippedChunks=0)", st.skippedChunks === 0);
+    t("抢救入账: salvagedChunks=1", st.salvagedChunks === 1);
+    t("抢救入账: 真事实入账 (booked=1)", st.booked === 1 && fin["林黛玉"] && fin["林黛玉"].ledgerFacts.length === 1);
+    t("抢救入账: 伪造引文仍被拒 (rejected_noevidence=1)", st.rejected_noevidence === 1);
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

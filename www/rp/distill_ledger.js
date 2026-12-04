@@ -94,11 +94,57 @@ var EXTRACT_SYSTEM = [
 function parseFactArray(content){
   var s = String(content || "").replace(/```json/gi, "```").replace(/```/g, "").trim();
   var a = s.indexOf("["), b = s.lastIndexOf("]");
-  if(a < 0 || b <= a) return null;
-  var arr = null;
-  try{ arr = JSON.parse(s.slice(a, b + 1)); }catch(e){ return null; }
-  if(!Array.isArray(arr)) return null;
-  return arr;
+  if(a >= 0 && b > a){
+    var arr = null;
+    try{ arr = JSON.parse(s.slice(a, b + 1)); }catch(e){ arr = null; }
+    if(Array.isArray(arr)) return arr;
+  }
+  if(a < 0) return null;
+  /* 整段解析失败 (多为输出被 token 上限截断在半途): 降级抢救已完整
+   * 闭合的元素, 部分事实照常入账, 不再整块跳过。抢救只修信封,
+   * 元素内容一字不改, 入账仍过 bookFact 的引文验真等全部守卫。 */
+  var salvaged = salvageFactArray(s, a);
+  if(salvaged){
+    try{ salvaged.salvaged = true; }catch(e){}
+    return salvaged;
+  }
+  return null;
+}
+
+/* 截断抢救: 从数组起点逐个扫描顶层对象 (字符串/转义感知的括号配平),
+ * 完整闭合且可独立解析的元素逐个收下; 断在半途的尾元素丢弃;
+ * 闭合但解析失败的元素跳过并在原地重新同步, 不连累后续元素。
+ * 扫到数组闭合符或非对象元素即停。返回非空数组, 无可救元素返回 null。 */
+function salvageFactArray(s, start){
+  var out = [];
+  var i = start + 1, n = s.length;
+  while(i < n){
+    while(i < n && /[\s,]/.test(s.charAt(i))) i++;
+    if(i >= n || s.charAt(i) === "]") break;
+    if(s.charAt(i) !== "{") break;
+    var depth = 0, inStr = false, esc = false, closed = false, j = i;
+    for(; j < n; j++){
+      var c = s.charAt(j);
+      if(inStr){
+        if(esc) esc = false;
+        else if(c === "\\") esc = true;
+        else if(c === '"') inStr = false;
+        continue;
+      }
+      if(c === '"'){ inStr = true; continue; }
+      if(c === "{") depth++;
+      else if(c === "}"){
+        depth--;
+        if(depth === 0){ closed = true; break; }
+      }
+    }
+    if(!closed) break;
+    var obj = null;
+    try{ obj = JSON.parse(s.slice(i, j + 1)); }catch(e){ obj = null; }
+    if(obj && typeof obj === "object" && !Array.isArray(obj)) out.push(obj);
+    i = j + 1;
+  }
+  return out.length ? out : null;
 }
 
 async function extractFacts(chunk, present, digest, aliasIndex, opts){
@@ -307,7 +353,7 @@ async function distillNovelLedger(chunks, characters, opts){
 
   var ledger = {};
   characters.forEach(function(ch){ ledger[ch] = []; });
-  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0}};
+  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0}};
 
   /* 阶段一: 逐块抽取 + 入账 (串行, 账本按时序生长, 索引摘要依赖已入账内容) */
   for(var ci = 0; ci < chunks.length; ci++){
@@ -346,6 +392,7 @@ async function distillNovelLedger(chunks, characters, opts){
       /* 不落 checkpoint: 与旧链口径一致, 失败块留给续跑重试, 不永久跳过 */
       done++; continue;
     }
+    if(rawFacts.salvaged) audit.stats.salvagedChunks++;
     audit.stats.extracted += rawFacts.length;
     var bookedHere = [];
     var inChunkSeq = 0;
@@ -495,6 +542,7 @@ return {
   /* 供单测/A-B harness 直接验守卫 */
   _bookFact: bookFact,
   _parseFactArray: parseFactArray,
+  _salvageFactArray: salvageFactArray,
   _normStmt: normStmt,
   _isDuplicate: isDuplicate,
   _isNegationPair: isNegationPair,
