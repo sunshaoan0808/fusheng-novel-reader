@@ -285,6 +285,82 @@ function bootLedger(handlers, counter, extraFiles) {
     t("抢救入账: 伪造引文仍被拒 (rejected_noevidence=1)", st.rejected_noevidence === 1);
   }
 
+  /* ── 9. 分诊 v2 + 批量裁判 + 合成去重/并回 (2026-12-04 第三轮) ── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex(ALIAS_MAP);
+    /* T1: 陈述有本人名 (deepseek 口径), 但引文无本人、有他人 -> 送裁 */
+    const fT1 = { charId: "林黛玉", type: "behavior", statement: "林黛玉掷杯怒斥下人", quote: "宝玉掷杯怒道：再胡说便撵出去" };
+    t("分诊v2 T1: 引文失锚命中他人", JSON.stringify(L._triageFact(fT1, CHARS, ai)) === JSON.stringify(["贾宝玉"]));
+    /* 引文有本人 (别名亦算) -> 不送裁 */
+    const fSelf = { charId: "林黛玉", type: "behavior", statement: "林黛玉掩面而泣", quote: "黛玉掩面而泣" };
+    t("分诊v2: 引文有本人不送裁", L._triageFact(fSelf, CHARS, ai).length === 0);
+    /* 引文无任何名单人名 -> 不送裁 (精度优先, 与宁漏勿滥一致) */
+    const fNone = { charId: "林黛玉", type: "emotion", statement: "林黛玉心中悲伤", quote: "她将脸埋在孩子柔软的发顶" };
+    t("分诊v2: 引文无人名不送裁", L._triageFact(fNone, CHARS, ai).length === 0);
+    /* T2: 陈述+引文都无本人、他人只在陈述 -> 送裁 */
+    const fT2 = { charId: "林黛玉", type: "relation", statement: "此人与贾宝玉自幼相识", quote: "两人自幼一处长大" };
+    t("分诊v2 T2: 他人只在陈述亦命中", JSON.stringify(L._triageFact(fT2, CHARS, ai)) === JSON.stringify(["贾宝玉"]));
+    /* T3: 同引文已被他人认领 (claims) -> 送裁, 与引文内容无关 */
+    const claims = {}; claims[L._normQuoteKey("她将脸埋在孩子柔软的发顶")] = ["贾宝玉"];
+    t("分诊v2 T3: 多头认领命中", JSON.stringify(L._triageFact(fNone, CHARS, ai, claims)) === JSON.stringify(["贾宝玉"]));
+    t("分诊v2 T3: 本人认领不算多头", L._triageFact(fNone, CHARS, ai,
+      (function(){ const c = {}; c[L._normQuoteKey(fNone.quote)] = ["林黛玉"]; return c; })()).length === 0);
+  }
+  {
+    /* 批量裁判: 同块同人两条嫌疑只调一次裁判, 一 cross 一 ok 分别处置 */
+    const CH3 = { id: "ch003", stage: "early", title: "第三回",
+      text: "园中众人围看那首咏菊诗，宝玉拍手叫绝，连声说作诗之人心思玲珑。宝玉掷杯怒道：再胡说便撵出去。" };
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        if (req.chunk_id !== "ch003") return "[]";
+        return JSON.stringify([
+          { char: "林黛玉", type: "trait", statement: "林黛玉诗才出众，作诗心思玲珑", quote: "宝玉拍手叫绝，连声说作诗之人心思玲珑" },
+          { char: "林黛玉", type: "behavior", statement: "林黛玉掷杯怒斥下人", quote: "宝玉掷杯怒道：再胡说便撵出去" },
+          { char: "贾宝玉", type: "speech", statement: "贾宝玉夸赞咏菊诗", quote: "宝玉拍手叫绝" }
+        ]);
+      },
+      judge: (user) => {
+        const p = JSON.parse(user);
+        const out = {};
+        (p.fields || []).forEach(f => { out[f.field] = String(f.text || "").indexOf("掷杯") >= 0 ? "cross" : "ok"; });
+        return JSON.stringify(out);
+      }
+    }), counter);
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH3], CHARS, { aliasMap: ALIAS_MAP });
+    const st = fin.ledgerAudit.stats;
+    t("批量裁判: 同人两嫌疑合并一调 (judge=1)", counter.judge === 1 && st.judgeCalls === 1);
+    t("批量裁判: ok 者入账", fin["林黛玉"] && fin["林黛玉"].ledgerFacts.some(f => f.statement.indexOf("诗才") >= 0));
+    t("批量裁判: cross 者拒收 (rejected_crossname=1)", st.rejected_crossname === 1 &&
+      !(fin["林黛玉"] && fin["林黛玉"].ledgerFacts.some(f => f.statement.indexOf("掷杯") >= 0)));
+    t("批量裁判: 无嫌疑者零打扰入账", fin["贾宝玉"] && fin["贾宝玉"].ledgerFacts.length === 1);
+  }
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const mdDup = "## 林黛玉\n\n### 语言表达\n- **sentence_openers**: 「晚辈明白。」[ch006-2]\n- **cadence**: \n\n### 可选语言微特征\n- **sentence_openers**: \n- **connective_tokens**: \n";
+    const dd = L._dedupeFieldLines(mdDup);
+    const soLines = dd.split("\n").filter(x => x.indexOf("sentence_openers") >= 0);
+    t("去重: 重复字段只剩一行且保住已填值", soLines.length === 1 && soLines[0].indexOf("晚辈明白") >= 0);
+    const mdDup2 = "## 林黛玉\n\n### 可选语言微特征\n- **sentence_openers**: \n\n### 语言表达\n- **sentence_openers**: 惯以「我」起句 [ch001]\n";
+    const dd2 = L._dedupeFieldLines(mdDup2);
+    const so2 = dd2.split("\n").filter(x => x.indexOf("sentence_openers") >= 0);
+    t("去重: 空行在前、值在后时保住后面的值", so2.length === 1 && so2[0].indexOf("惯以") >= 0);
+    const prim = { core_identity: "贾府表小姐", age_stage: "青年" };
+    const sec = { big_five: "外向性=1；宜人性=2；尽责性=3；神经质=4；开放性=5", values: "大道=8, 亲情=10" };
+    const mg = L._mergeStageFields(prim, sec, "");
+    t("并回: 合规字段补入 (big_five)", !!mg.big_five);
+    t("并回: 违规字段被门禁摘除 (values 逗号格式)", !mg.values);
+    const primInfant = { core_identity: "某幼童", age_stage: "幼童" };
+    const mg2 = L._mergeStageFields(primInfant, { big_five: "外向性=1；宜人性=2；尽责性=3；神经质=4；开放性=5" }, "");
+    t("并回: 婴幼儿心理门同样拦 (big_five 不得并回)", !mg2.big_five);
+    const mg3 = L._mergeStageFields({ values: "求道=9；亲情=6" }, { values: "大道=8；亲情=10" }, "");
+    t("并回: 次稿已有值不被首稿覆盖", mg3.values === "求道=9；亲情=6");
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

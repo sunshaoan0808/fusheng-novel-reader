@@ -193,16 +193,41 @@ function resolveChar(rawChar, characters, aliasMap, aliasIndex){
   return null;
 }
 
-/* 归因分诊 (确定性, 与 distill_crossname 分诊同口径): 陈述+引文里本人
- * (本名/别名) 一次都没出现、他人名却出现 = 主语明显存疑, 送裁判。
- * 返回命中的他人本名数组 (空数组 = 不需要送裁)。 */
-function triageFact(fact, rosterNames, aliasIndex){
-  var hay = String(fact.statement) + " " + String(fact.quote);
-  if(containsAny(hay, termsOf(fact.charId, aliasIndex))) return [];
+function normQuoteKey(q){
+  return String(q || "").replace(/\s+/g, "");
+}
+
+/* 归因分诊 v2 (2026-12-04 第三轮): 旧口径「陈述+引文里本人一次未现、
+ * 他人名出现」在 deepseek 抽取下永不触发——其陈述主语恒为本人本名,
+ * 前两轮 A/B judgeCalls 恒为 0, 裁判路径从未被真实数据检验。
+ * 新口径盯「证据锚不住归属」, 命中任一即送裁判:
+ * T1 证据失锚: 引文里没有本人 (本名/别名)、却出现他人名——归属全靠
+ *     抽取模型一句话, 引文本身证明不了这条事实属于本人 (类型不限:
+ *     清安录实测嫌疑多在 behavior/belief/mind, 只盯高危类型会漏掉大半);
+ * T2 旧口径保留: 陈述+引文里本人一次未现、他人出现 (含他人只在陈述);
+ * T3 多头认领: 同一引文 (空白归一化) 已被他人认领——账本已有条目或
+ *     本块候选里归到他人名下; 同一证据不可能同时是两个人的事实证据。
+ * claims: {normQuoteKey: [charId,...]}, 调用方按账本+本块候选构建, 可缺省。
+ * 返回命中的他人本名数组 (空数组 = 不送裁)。 */
+function triageFact(fact, rosterNames, aliasIndex, claims){
+  var stmt = String(fact.statement), quote = String(fact.quote);
+  var selfTerms = termsOf(fact.charId, aliasIndex);
+  var selfInQuote = containsAny(quote, selfTerms);
+  var selfInStmt = containsAny(stmt, selfTerms);
   var hits = [];
   (rosterNames || []).forEach(function(n){
-    if(n && n !== fact.charId && containsAny(hay, termsOf(n, aliasIndex))) hits.push(n);
+    if(!n || n === fact.charId) return;
+    var t = termsOf(n, aliasIndex);
+    var inQuote = containsAny(quote, t), inStmt = containsAny(stmt, t);
+    if((!selfInQuote && inQuote) || (!selfInStmt && !selfInQuote && (inQuote || inStmt)))
+      hits.push(n);
   });
+  if(claims){
+    var claimants = claims[normQuoteKey(quote)] || [];
+    claimants.forEach(function(c){
+      if(c && c !== fact.charId && hits.indexOf(c) < 0) hits.push(c);
+    });
+  }
   return hits;
 }
 
@@ -244,11 +269,19 @@ async function bookFact(fact, ctx){
   /* 守卫 1: 引文逐字命中本块原文 (子串校验, 与服务端 A1 引文定位同口径) */
   var chunkText = ctx.chunkText || "";
   if(chunkText.indexOf(fact.quote) < 0) return reject("noevidence", "引文未逐字命中原文");
-  /* 守卫 2: 归因分诊 -> 裁判 (复用 distill_crossname 的 judgeCharacter 口径) */
-  var others = triageFact(fact, ctx.rosterNames, ctx.aliasIndex);
+  /* 守卫 2: 归因分诊 -> 裁判 (复用 distill_crossname 的 judgeCharacter 口径)。
+   * 裁决来源两种: ctx.verdicts (主流程按块批量裁判后按事实对象回填,
+   * judgeCalls 已在批量处计数, 这里不重复计); 无回填且未声明批量时
+   * 逐条直调 (单测/外部调用方路径)。批量已试但无裁决 (整组失败/漏判)
+   * 与直调失败同口径: fail-open 入账记未核, 不二次调用。 */
+  var others = triageFact(fact, ctx.rosterNames, ctx.aliasIndex, ctx.quoteClaims);
   if(others.length){
     var judged = false;
-    if(typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.judgeCharacter){
+    var hasPre = !!(ctx.verdicts && ctx.verdicts.has(fact));
+    var pre = hasPre ? ctx.verdicts.get(fact) : null;
+    if(pre === "cross") return reject("crossname", "裁判判定主语是他人: " + others.join("/"));
+    if(pre === "ok") judged = true;
+    if(!hasPre && !ctx.judgeBatched && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.judgeCharacter){
       audit.stats.judgeCalls = (audit.stats.judgeCalls || 0) + 1;
       try{
         var verdicts = await DISTILL_CROSSNAME.judgeCharacter(fact.charId, [{
@@ -286,11 +319,59 @@ async function bookFact(fact, ctx){
 }
 
 /* ── 合成 ─────────────────────────────────────────────────────── */
+/* 字段派生指引 (2026-12-04 第三轮对账后补): schema 原来只给裸字段名,
+ * 模型对格式型/归纳型/微特征字段无从下手——实测 values 因分隔符用逗号
+ * 被门禁整段重摇、连坐丢掉 big_five 等 5 个已写字段; 语言微特征不知
+ * 该从引文原话归纳而整组留空。这里给易丢字段一句话口径: 写什么、
+ * 什么格式、没料时怎么办。只补合成提示, 不改任何守卫。 */
+var FIELD_GUIDE = {
+  values: "据信念/性格类事实归纳打分, 格式: 名=0-10整数, 多项用中文分号；分隔 (不要用逗号), 例: 求道=9；亲情=6",
+  big_five: "据性格/情绪/行为类事实归纳打分, 格式: 外向性=整数；宜人性=整数；尽责性=整数；神经质=整数；开放性=整数 (均 0-10)",
+  sentence_openers: "从事实引文里该角色的原话归纳其惯用起句方式; 引文里没有该角色原话则留空",
+  connective_tokens: "从事实引文里该角色的原话归纳其惯用连接词/口头衔接; 没有原话则留空",
+  sentence_endings: "从事实引文里该角色的原话归纳其惯用收句方式; 没有原话则留空",
+  forbidden_fillers: "该角色说话时从不使用的填充词 (据其原话风格反推); 无把握则留空",
+  subtext_style: "据语言/行为类事实归纳其言外之意与潜台词风格",
+  signature_phrases: "从事实引文的原话里摘其标志性说法; 没有原话则留空",
+  cadence: "据语言类事实归纳其语速与节奏",
+  theme_role: "据身份类事实归纳其在故事主题中的位置",
+  ensemble_role: "据身份/关系类事实归纳其在群像中的担当",
+  foil_pairs: "据关系类事实写与其形成对照的人物及对照点",
+  carry_style: "据行为类事实归纳其体态步态与待人接物的气度",
+  reputation: "据关系/行为类事实归纳其名声、外号与口碑",
+  interest_claim: "只写事实里明确出现的利益诉求或争夺目标; 事实只有能力描写时留空",
+  resource_dependence: "只写事实里明确出现的资源依赖; 无则留空",
+  trade_principle: "只写事实里明确出现的交易/交换原则; 无则留空",
+  height: "只写事实引文里明确出现的身高/身形定性描写, 不要编数值; 无则留空",
+  build: "只写事实引文里明确出现的体型描写; 无则留空",
+  inner_conflict: "据情感/信念类事实归纳其内心矛盾",
+  shadow_side: "据性格/行为类事实归纳其阴影面",
+  fatal_flaw: "据性格/行为类事实归纳其致命弱点",
+  private_self: "据性格类事实归纳其私下不为人见的一面",
+  disguise_switch: "据性格/行为类事实归纳其伪装与真假切换",
+  self_cognition: "据性格/思维类事实归纳其自我认知",
+  trauma_scar: "据出身类事实归纳其创伤与伤痕",
+  taboo_topics: "据出身/情感类事实归纳其禁忌话题",
+  forbidden_behaviors: "据出身/信念类事实归纳其绝不做的行为",
+  fear_triggers: "只写事实里明确出现的恐惧触发点; 事实只有积极情绪时留空",
+  anger_style: "只写事实里明确出现的发怒方式; 无则留空",
+  joy_style: "据情感类事实归纳其喜悦的表达方式",
+  grievance_style: "据情感类事实归纳其委屈与抱怨方式",
+  arc_type: "据状态类事实归纳其弧光类型 (如压抑-觉醒/平弧/堕落)",
+  life_timeline: "据行为/状态类事实按时序串起其生平节点",
+  thinking_style: "据思维类事实归纳其思考方式",
+  decision_rules: "据思维/行为类事实归纳其决策原则",
+  cognitive_limits: "据思维类事实归纳其认知盲区",
+  reward_logic: "只写事实里明确出现的奖惩与回报逻辑; 无则留空"
+};
+
 function schemaText(){
   var groups = core().FIELD_GROUPS;
   if(!groups) return "";
   return groups.map(function(g){
-    return "### " + g.name + "\n" + g.fields.map(function(f){ return "- **" + f + "**: "; }).join("\n");
+    return "### " + g.name + "\n" + g.fields.map(function(f){
+      return "- **" + f + "**: " + (FIELD_GUIDE[f] || "");
+    }).join("\n");
   }).join("\n");
 }
 var SYNTH_RULES = [
@@ -298,9 +379,13 @@ var SYNTH_RULES = [
   "1. 只能使用事实包里的事实, 不许调用你对原作的记忆补料; 事实包没有依据的字段直接留空 (冒号后不写任何字), 禁止脑补、禁止占位词。",
   "2. 事实按 seq 时序排列: 同一主题前后变化是演进, 按时序写出变化 (如 arc_start/arc_mid/arc_end 与本阶段的时间位置对应)。",
   "3. 带矛盾标记的事实是同块同主题的互斥陈述: 二选一取舍 (优先引文更直接的一条), 并把取舍情况一句话记入 contradiction_note。",
-  "4. typical_lines 只能用事实包引文里的原句; values 用 `名=0-10整数` 格式, 无据留空; 计数字段 (description_count 等) 一律留空, 管线自动统计。",
+  "4. typical_lines 只能用事实包引文里的原句; values 用 `名=0-10整数` 格式 (多项用中文分号；分隔, 不要用逗号), 无据留空; 计数字段 (description_count 等) 一律留空, 管线自动统计。",
   "5. 每条结论尽量在值末尾标注来源 [chunk_id] (用事实包里真实的块号)。",
-  "6. 单个字段值不超过 80 个汉字, 列表最多 6 项; 总长不超过 5500 汉字。"
+  "6. 单个字段值不超过 80 个汉字, 列表最多 6 项; 总长不超过 5500 汉字。",
+  "7. 逐字段核对: 输出前对着字段清单逐个检查, 凡事实包里有直接依据、或能由多条事实合理归纳的字段都必须填写, 不许只写最显眼的几组就收笔; 同一条事实可以同时喂养多个字段, 不要用过一次就丢。",
+  "8. 评分归纳不算脑补: values / big_five 这类字段本来就是据性格、信念、情绪类事实归纳打分, 有相关事实就按字段旁注的格式给出评分; 只有完全没有相关事实时才留空。",
+  "9. 语言微特征 (sentence_openers / connective_tokens / sentence_endings / forbidden_fillers / subtext_style / signature_phrases): 从事实包引文里该角色的原话归纳, 不要凭空编; 引文里没有该角色原话时整组留空。",
+  "10. 每个字段在全文只出现一次, 写在它所属的组里; 不要在别的组里重复该字段行 (哪怕是留空行也不要重复)。"
 ].join("\n");
 
 function factPackText(ch, stage, facts){
@@ -315,6 +400,60 @@ function factPackText(ch, stage, facts){
     });
   });
   return lines.join("\n");
+}
+
+/* 合成 MD 字段行去重 (2026-12-04 第三轮): 模型会把同一字段在两个组里
+ * 各写一行——实测 sentence_openers 在「语言表达」组写了值、又在
+ * 「可选语言微特征」组留了空行, parseFullProfile 后写覆盖先写, 已填值
+ * 被空行吞掉。合成层先做确定性去重: 每字段只保留一行 (优先第一条非空
+ * 行, 全空则保留第一行), 其余重复行整行删除。只删重复行、不改任何
+ * 字段内容, 之后的解析与门禁口径不变。 */
+function dedupeFieldLines(md){
+  var lines = String(md || "").split("\n");
+  var re = /^\s*-\s*\*\*([a-z_]+)\*\*\s*[:：]\s*(.*)$/;
+  var firstSeen = {}, firstFull = {};
+  lines.forEach(function(ln, i){
+    var m = ln.match(re);
+    if(!m) return;
+    if(!(m[1] in firstSeen)) firstSeen[m[1]] = i;
+    if(!(m[1] in firstFull) && m[2].trim()) firstFull[m[1]] = i;
+  });
+  var keep = {};
+  Object.keys(firstSeen).forEach(function(f){
+    keep[(f in firstFull) ? firstFull[f] : firstSeen[f]] = 1;
+  });
+  return lines.filter(function(ln, i){
+    if(!ln.match(re)) return true;
+    return !!keep[i];
+  }).join("\n");
+}
+
+/* 门禁重合成后的并回 (2026-12-04 第三轮): 首稿因单个字段违规被整段
+ * 重摇时, 次稿常把首稿里本已合规的字段一并丢掉 (实测 values 分隔符
+ * 违规连坐 big_five/interest_claim 等 5 个已写字段)。并回口径: 只补
+ * 次稿留空、首稿非空的字段; 并回结果必须整体再过 checkGates, 违规
+ * 字段来自首稿的逐个摘除, 摘不净或违规落在次稿自身字段上则整体
+ * 放弃并回——守卫强度与单稿一致, 不放行任何单稿过不了门的值。 */
+function mergeStageFields(primary, secondary, quotesText){
+  if(!secondary) return primary;
+  var C = core();
+  var merged = {}, fromSec = {};
+  Object.keys(primary || {}).forEach(function(k){ merged[k] = primary[k]; });
+  Object.keys(secondary || {}).forEach(function(k){
+    if(!String(merged[k] == null ? "" : merged[k]).trim() &&
+       String(secondary[k] == null ? "" : secondary[k]).trim()){
+      merged[k] = secondary[k]; fromSec[k] = 1;
+    }
+  });
+  if(!Object.keys(fromSec).length) return primary;
+  C.stripFabricatedMeasures(merged, quotesText);
+  var vio = C.checkGates(merged), guard = 0;
+  while(vio && guard < 8){
+    if(!fromSec[vio.field]) return primary;
+    delete merged[vio.field]; guard++;
+    vio = C.checkGates(merged);
+  }
+  return vio ? primary : merged;
 }
 
 async function synthesizeStage(ch, stage, facts, opts){
@@ -394,10 +533,11 @@ async function distillNovelLedger(chunks, characters, opts){
     }
     if(rawFacts.salvaged) audit.stats.salvagedChunks++;
     audit.stats.extracted += rawFacts.length;
-    var bookedHere = [];
-    var inChunkSeq = 0;
+    /* 候选组装与校验 (原逐条口径不变), 校验过的候选先统一分诊+按人
+     * 批量裁判, 再按原序逐条过 bookFact 入账: 守卫顺序与判定口径与
+     * 逐条直调完全一致, 只是裁判调用合并 (逐条一调成本不可接受)。 */
+    var candidates = [];
     for(var fi = 0; fi < rawFacts.length; fi++){
-      if(shouldAbort()){ aborted = true; break; }
       var raw = rawFacts[fi] || {};
       var charId = resolveChar(String(raw.char || "").trim(), characters, aliasMap, aliasIndex);
       if(!charId){
@@ -406,31 +546,84 @@ async function distillNovelLedger(chunks, characters, opts){
         audit.stats.rejected_invalid_char = (audit.stats.rejected_invalid_char || 0) + 1;
         continue;
       }
-      var fact = {
+      var fact0 = {
         charId: charId,
         type: String(raw.type || "").trim(),
         statement: String(raw.statement || "").trim(),
         quote: String(raw.quote || "").trim(),
         chunkId: chunk.id,
         stage: chunk.stage || "mid",
-        seq: ci * 10000 + inChunkSeq
+        seq: 0
       };
-      if(!TYPE_IDS[fact.type]){
-        audit.rejected.push({kind: "invalid_type", charId: charId, type: fact.type,
-          statement: fact.statement.slice(0, 80), chunkId: chunk.id, reason: "事实类型不在 v1 类型表"});
+      if(!TYPE_IDS[fact0.type]){
+        audit.rejected.push({kind: "invalid_type", charId: charId, type: fact0.type,
+          statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "事实类型不在 v1 类型表"});
         audit.stats.rejected_invalid_type = (audit.stats.rejected_invalid_type || 0) + 1;
         continue;
       }
-      if(!fact.statement || !fact.quote){
-        audit.rejected.push({kind: "invalid_fact", charId: charId, type: fact.type,
-          statement: fact.statement.slice(0, 80), chunkId: chunk.id, reason: "陈述或引文为空"});
+      if(!fact0.statement || !fact0.quote){
+        audit.rejected.push({kind: "invalid_fact", charId: charId, type: fact0.type,
+          statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "陈述或引文为空"});
         audit.stats.rejected_invalid_fact = (audit.stats.rejected_invalid_fact || 0) + 1;
         continue;
       }
+      candidates.push(fact0);
+    }
+    /* 引文认领图 (T3 多头认领分诊用): 账本已有条目 + 本块全部候选 */
+    var quoteClaims = {};
+    function claimAdd(q, cn){
+      var k = normQuoteKey(q);
+      if(!k) return;
+      var a = quoteClaims[k] || (quoteClaims[k] = []);
+      if(a.indexOf(cn) < 0) a.push(cn);
+    }
+    Object.keys(ledger).forEach(function(cn){
+      (ledger[cn] || []).forEach(function(f){ claimAdd(f.quote, cn); });
+    });
+    candidates.forEach(function(f){ claimAdd(f.quote, f.charId); });
+    /* 批量裁判: 只对能过引文验真的候选分诊 (验真不过的不浪费裁判),
+     * 按人一组一调; 裁决按事实对象回填 verdicts, bookFact 直接消费。
+     * 整组失败不回填 -> bookFact 按 fail-open 记未核, 与逐条口径一致。 */
+    var verdicts = new Map();
+    var judgeBatched = false;
+    if(typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.judgeCharacter){
+      judgeBatched = true;
+      var suspectsByChar = {};
+      candidates.forEach(function(f){
+        if(String(chunk.text).indexOf(f.quote) < 0) return;
+        var oth = triageFact(f, rosterNames, aliasIndex, quoteClaims);
+        if(oth.length) (suspectsByChar[f.charId] || (suspectsByChar[f.charId] = [])).push({fact: f, others: oth});
+      });
+      var suspectChars = Object.keys(suspectsByChar);
+      for(var sci = 0; sci < suspectChars.length; sci++){
+        if(shouldAbort()){ aborted = true; break; }
+        var sc = suspectChars[sci], slist = suspectsByChar[sc];
+        audit.stats.judgeCalls = (audit.stats.judgeCalls || 0) + 1;
+        try{
+          var jfields = slist.map(function(s, i){
+            return {field: "f" + i,
+              value: String(s.fact.statement) + " 证据：「" + String(s.fact.quote) + "」",
+              others: s.others};
+          });
+          var jverdicts = await DISTILL_CROSSNAME.judgeCharacter(sc, jfields, aliasIndex, {signal: opts.abortSignal});
+          slist.forEach(function(s, i){
+            var jv = jverdicts && jverdicts["f" + i];
+            if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
+          });
+        }catch(e){ /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
+      }
+    }
+    var bookedHere = [];
+    var inChunkSeq = 0;
+    for(var bi = 0; bi < candidates.length; bi++){
+      if(shouldAbort()){ aborted = true; break; }
+      var fact = candidates[bi];
+      fact.seq = ci * 10000 + inChunkSeq;
       var okBook = await bookFact(fact, {
         characters: characters, aliasMap: aliasMap, aliasIndex: aliasIndex,
         rosterNames: rosterNames, ledger: ledger, audit: audit,
-        chunkText: chunk.text, signal: opts.abortSignal
+        chunkText: chunk.text, signal: opts.abortSignal,
+        quoteClaims: quoteClaims, verdicts: verdicts, judgeBatched: judgeBatched
       });
       if(okBook){ bookedHere.push(fact); inChunkSeq++; }
     }
@@ -461,15 +654,15 @@ async function distillNovelLedger(chunks, characters, opts){
       var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
       if(!stFacts.length) continue;
       var quotesText = stFacts.map(function(f){ return f.quote; }).join("\n");
-      var fields = null;
+      var fields = null, firstParsed = null;
       for(var sAttempt = 0; sAttempt < 2 && !fields; sAttempt++){
         try{
           var md = await synthesizeStage(ch, st, stFacts, opts);
-          var parsed = C.parseFullProfile(md, ch, {characters: rosterNames, aliasIndex: aliasIndex, out: {}});
+          var parsed = C.parseFullProfile(dedupeFieldLines(md), ch, {characters: rosterNames, aliasIndex: aliasIndex, out: {}});
           C.stripFabricatedMeasures(parsed, quotesText);
           C.stripModelCounts(parsed);
           var vio = C.checkGates(parsed);
-          if(vio && sAttempt === 0) continue; /* 门禁违规: 整段重合成一次 */
+          if(vio && sAttempt === 0){ firstParsed = parsed; continue; } /* 门禁违规: 整段重合成一次, 首稿留作并回料 */
           if(vio){
             /* 再犯: 逐个剥违规字段并记 gateFailures, 不整段丢弃 (与旧链的
              * 差别: 合成料是事实包, 剥字段不丢块证据, 只丢违规结论) */
@@ -484,6 +677,20 @@ async function distillNovelLedger(chunks, characters, opts){
         }catch(e){
           if(sAttempt === 1) gateFailures.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
         }
+      }
+      if(!fields && firstParsed){
+        /* 次稿抛错: 回落首稿剥违规字段, 不整段丢弃 (同上口径) */
+        var vio2 = C.checkGates(firstParsed), guard2 = 0;
+        while(vio2 && guard2 < 8){
+          gateFailures.push({chunk: "ledger:" + st, kind: vio2.kind, field: vio2.field});
+          delete firstParsed[vio2.field];
+          vio2 = C.checkGates(firstParsed); guard2++;
+        }
+        fields = firstParsed; firstParsed = null;
+      }
+      if(fields && firstParsed){
+        /* 重合成连坐丢失的合规字段从首稿并回 (并回结果整体再过门禁) */
+        fields = mergeStageFields(fields, firstParsed, quotesText);
       }
       if(fields){
         stageFields[st] = fields;
@@ -547,6 +754,9 @@ return {
   _isDuplicate: isDuplicate,
   _isNegationPair: isNegationPair,
   _triageFact: triageFact,
-  _resolveChar: resolveChar
+  _resolveChar: resolveChar,
+  _dedupeFieldLines: dedupeFieldLines,
+  _mergeStageFields: mergeStageFields,
+  _normQuoteKey: normQuoteKey
 };
 })();
