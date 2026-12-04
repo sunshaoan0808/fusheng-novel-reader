@@ -1,28 +1,51 @@
 #!/usr/bin/env python3
-"""从 novel-distill 红楼梦 plot 产物生成 App 用的角色原著剧情大纲.
+"""从 novel-distill 各书 plot 产物生成 App 用的角色原著剧情大纲（多 run 合并版）.
 
-输入: runs/honglou_full/plot/sections.json (+ outline.json 的 book_summary)
-输出: www/data/char_plots.js
+输入: ~/workspace/novel-distill/runs/<run_id>/plot/sections.json
+      角色名单: App 侧 www/data/rp_cards_<run_id>.json 的卡名全量（不再手写名单）
+      书名: App 侧 www/data/<run_id>.json 的 novel 字段
+输出: ~/workspace/github/fusheng-novel-reader/www/data/char_plots.js
       (window.CHAR_PLOTS = {runId: {人物名: 大纲文本, ...}, ...})
 按 runId 分层是必须的: 不同书里有同名角色时, App 只按名字取会串味泄露别的书的剧情。
-arcs.json 落地后重新跑本脚本即可刷新.
+sections.json 更新后重新跑本脚本即可刷新（四本一起再生）.
+旧版只生成红楼一本（名单手写、OUT 指老仓库）, 导致其余三本魂穿页无预设锚点、
+单聊缺剧情脉络注入, 本版改为四本合并生成。
 """
-import json, os, sys
+import json, os
 
-RUN_ID = "honglou_full"
-RUN = os.path.expanduser("~/workspace/novel-distill/runs/%s/plot" % RUN_ID)
-OUT = os.path.expanduser("~/workspace/github/novel-reader/www/data/char_plots.js")
+REPO = os.path.expanduser("~/workspace/github/fusheng-novel-reader")
+RUNS_DIR = os.path.expanduser("~/workspace/novel-distill/runs")
+DATA = os.path.join(REPO, "www", "data")
+OUT = os.path.join(DATA, "char_plots.js")
 
-CHARS = ["贾宝玉","林黛玉","薛宝钗","王熙凤","贾母","王夫人","袭人","晴雯","刘姥姥","秦钟"]
-# 摘要里常用简称, 补全匹配(全名优先, 简称只补漏)
-ALIASES = {"贾宝玉":["宝玉"], "林黛玉":["黛玉"], "薛宝钗":["宝钗"],
-           "王熙凤":["凤姐"], "刘姥姥":["姥姥"]}
+RUN_IDS = ["honglou_full", "shuihu_full", "qinganlu", "jiumeng"]
 
-def main():
-    secs = json.load(open(os.path.join(RUN, "sections.json"), encoding="utf-8"))
-    plots = {}
-    for name in CHARS:
-        keys = [name] + ALIASES.get(name, [])
+# 摘要里常用简称, 补全匹配(全名优先, 简称只补漏)。沿用旧口径只作用于红楼;
+# 其他书只用全名匹配, 全名零命中的角色会在生成输出里点名列出。
+ALIASES = {
+    "honglou_full": {"贾宝玉": ["宝玉"], "林黛玉": ["黛玉"], "薛宝钗": ["宝钗"],
+                     "王熙凤": ["凤姐"], "刘姥姥": ["姥姥"]},
+}
+
+def load_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+def char_names(run_id):
+    cards = load_json(os.path.join(DATA, "rp_cards_%s.json" % run_id))
+    return [c["name"] for c in cards]
+
+def book_title(run_id):
+    meta = load_json(os.path.join(DATA, "%s.json" % run_id))
+    return meta.get("novel") or run_id
+
+def build_run(run_id):
+    secs = load_json(os.path.join(RUNS_DIR, run_id, "plot", "sections.json"))
+    title = book_title(run_id)
+    aliases = ALIASES.get(run_id, {})
+    plots, zero = {}, []
+    for name in char_names(run_id):
+        keys = [name] + aliases.get(name, [])
         hits = [s for s in secs if any(k in s["title"] or k in s["summary"] for k in keys)]
         lines = []
         for s in hits:
@@ -31,20 +54,34 @@ def main():
                 ev = s["summary"][:80]
             lines.append(f"· {s['title']}：{ev}")
         body = "\n".join(lines) if lines else "（暂无该角色的原著剧情记录）"
-        if len(body) > 1400:  # prompt 注入预算: 截断并标注, 编辑器仍可见全文? 否: 统一截断, 等 arcs.json 后换单人物弧光
+        if len(body) > 1400:  # prompt 注入预算: 截断并标注, 统一截断, 等 arcs.json 后换单人物弧光
             body = body[:1400] + "\n……（后略，全文见蒸馏产物）"
+        if not hits:
+            zero.append(name)
         plots[name] = (
             f"【{name} · 原著剧情脉络】\n"
-            f"以下为《红楼梦》原著中与{name}相关的剧情脉络，由蒸馏管线从全书抽取，读者可自行编辑。\n"
+            f"以下为《{title}》原著中与{name}相关的剧情脉络，由蒸馏管线从全书抽取，读者可自行编辑。\n"
             + body
         )
-    # JS 文件: file:// 下无 fetch 风险, script 标签直接引入
-    js = "// 自动生成: tools/gen_char_plots.py, 数据源 runs/%s/plot/sections.json\n" % RUN_ID
-    js += "window.CHAR_PLOTS = " + json.dumps({RUN_ID: plots}, ensure_ascii=False, indent=1).replace("</", "<\\/") + ";\n"
+    return plots, zero
+
+def main():
+    all_plots, report = {}, {}
+    for run_id in RUN_IDS:
+        plots, zero = build_run(run_id)
+        all_plots[run_id] = plots
+        report[run_id] = (len(plots), zero)
+    srcs = ", ".join("runs/%s/plot/sections.json" % r for r in RUN_IDS)
+    js = "// 自动生成: tools/gen_char_plots.py, 数据源 %s\n" % srcs
+    js += "window.CHAR_PLOTS = " + json.dumps(all_plots, ensure_ascii=False, indent=1).replace("</", "<\\/") + ";\n"
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    open(OUT, "w", encoding="utf-8").write(js)
-    for name in CHARS:
-        print(f"{name}: {len(plots[name])}字")
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write(js)
+    for run_id in RUN_IDS:
+        n, zero = report[run_id]
+        print(f"[{run_id}] 角色 {n} 个; 全名零命中: {zero if zero else '无'}")
+        for name in all_plots[run_id]:
+            print(f"  {name}: {len(all_plots[run_id][name])}字")
     print("total bytes:", os.path.getsize(OUT))
     print("wrote", OUT)
 
