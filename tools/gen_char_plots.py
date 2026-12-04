@@ -10,6 +10,10 @@
 sections.json 更新后重新跑本脚本即可刷新（四本一起再生）.
 旧版只生成红楼一本（名单手写、OUT 指老仓库）, 导致其余三本魂穿页无预设锚点、
 单聊缺剧情脉络注入, 本版改为四本合并生成。
+零命中回落: sections.json 是粗粒度分段(如旧梦全书仅 3 段), 客串角色(如昆子)
+可能在分段摘要里被略写; 此时回落到 plot/chunk_summaries.json, 取 characters
+含该名的逐块事件做锚点。别名不是万能药——昆子在原著与管线记录里只有"昆子"
+一个写法(characters.json aliases 为空), 加别名对不上, 只能靠粒度回落。
 """
 import json, os
 
@@ -39,6 +43,34 @@ def book_title(run_id):
     meta = load_json(os.path.join(DATA, "%s.json" % run_id))
     return meta.get("novel") or run_id
 
+def chunk_events(run_id, name):
+    """零命中回落: 从逐块事件摘要里找 characters 含该名的事件.
+
+    形状容错: 各书 chunk_summaries.json 结构不完全一致(水浒有字符串条目),
+    只认 dict 条目 + list 型 characters, 其余跳过。
+    返回 [(chunk_title, event_text), ...], 按 chunk 顺序去重。
+    """
+    path = os.path.join(RUNS_DIR, run_id, "plot", "chunk_summaries.json")
+    try:
+        cs = load_json(path)
+    except (OSError, ValueError):
+        return []
+    items = cs if isinstance(cs, list) else cs.get("chunks", [])
+    out, seen = [], set()
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        for e in it.get("events") or []:
+            if not isinstance(e, dict):
+                continue
+            if name in (e.get("characters") or []):
+                ev = e.get("event") or ""
+                key = (it.get("chunk_id") or "", ev)
+                if ev and key not in seen:
+                    seen.add(key)
+                    out.append((it.get("title") or it.get("chunk_id") or "", ev))
+    return out
+
 def build_run(run_id):
     secs = load_json(os.path.join(RUNS_DIR, run_id, "plot", "sections.json"))
     title = book_title(run_id)
@@ -53,10 +85,14 @@ def build_run(run_id):
             if not ev:
                 ev = s["summary"][:80]
             lines.append(f"· {s['title']}：{ev}")
+        if not hits:
+            # 粗分段略写了客串角色: 回落到逐块事件摘要, 仍无才算真零命中。
+            for ctitle, ev in chunk_events(run_id, name):
+                lines.append(f"· {ctitle}：{ev}")
         body = "\n".join(lines) if lines else "（暂无该角色的原著剧情记录）"
         if len(body) > 1400:  # prompt 注入预算: 截断并标注, 统一截断, 等 arcs.json 后换单人物弧光
             body = body[:1400] + "\n……（后略，全文见蒸馏产物）"
-        if not hits:
+        if not lines:
             zero.append(name)
         plots[name] = (
             f"【{name} · 原著剧情脉络】\n"
