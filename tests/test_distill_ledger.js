@@ -398,6 +398,49 @@ function bootLedger(handlers, counter, extraFiles) {
     t("并回: 次稿已有值不被首稿覆盖", mg3.values === "求道=9；亲情=6");
   }
 
+  /* ── 10. 守卫 1: 空白归一化回退 (2026-12-04 第三轮复盘) ────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ROSTER = ["鲁智深"];
+    const ai = C.buildAliasIndex({});
+    /* 水浒版式: 句内换行 + 行首缩进 (含全角空格) */
+    const text = "　　鲁达是经略府提辖，\n姓鲁名达。\n　　他生得面圆耳大，\n鼻直口方。";
+    function mkCtx(){
+      return { audit: { rejected: [], conflicts: [], stats: {} }, ledger: { "鲁智深": [] } };
+    }
+    async function tryBook(quote, ctx){
+      const fact = { charId: "鲁智深", type: "identity", statement: "鲁达是经略府提辖",
+        quote: quote, chunkId: "ch003-1", stage: "early", seq: 0 };
+      const ok = await L._bookFact(fact, { characters: ROSTER, aliasMap: {}, aliasIndex: ai,
+        rosterNames: ROSTER, ledger: ctx.ledger, audit: ctx.audit, chunkText: text, signal: undefined });
+      return { ok, fact };
+    }
+    /* (1) 仅差换行/空格: 入账; 落盘仍是原始引文; 归一化计数 +1 */
+    const ctx1 = mkCtx();
+    const r1 = await tryBook("鲁达是经略府提辖，姓鲁名达。", ctx1);
+    t("空白归一: 仅空白差异入账", r1.ok === true && ctx1.ledger["鲁智深"].length === 1);
+    t("空白归一: 落盘仍是原始引文 (不存归一化文本)", ctx1.ledger["鲁智深"][0].quote === "鲁达是经略府提辖，姓鲁名达。");
+    t("空白归一: verified_after_ws_norm=1", ctx1.audit.stats.verified_after_ws_norm === 1);
+    /* 严格逐字命中时不走归一化、不计数 */
+    const ctx1b = mkCtx();
+    const r1b = await tryBook("姓鲁名达", ctx1b);
+    t("空白归一: 严格命中不计数", r1b.ok === true && !ctx1b.audit.stats.verified_after_ws_norm);
+    /* (2) 差一个实字: 仍拒收 */
+    const ctx2 = mkCtx();
+    const r2 = await tryBook("鲁达是经略府提辖，姓鲁名远。", ctx2);
+    t("空白归一红线: 差实字仍拒收", r2.ok === false && ctx2.audit.stats.rejected_noevidence === 1 &&
+      !ctx2.audit.stats.verified_after_ws_norm);
+    /* (3) 差一个标点: 仍拒收 */
+    const ctx3 = mkCtx();
+    const r3 = await tryBook("鲁达是经略府提辖，姓鲁名达，", ctx3);
+    t("空白归一红线: 差标点仍拒收", r3.ok === false && ctx3.audit.stats.rejected_noevidence === 1);
+    /* (4) 顺序颠倒: 仍拒收 */
+    const ctx4 = mkCtx();
+    const r4 = await tryBook("姓鲁名达，鲁达是经略府提辖。", ctx4);
+    t("空白归一红线: 顺序颠倒仍拒收", r4.ok === false && ctx4.audit.stats.rejected_noevidence === 1);
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

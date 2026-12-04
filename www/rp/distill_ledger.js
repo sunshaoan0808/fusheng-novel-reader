@@ -199,6 +199,12 @@ function normQuoteKey(q){
   return String(q || "").replace(/\s+/g, "");
 }
 
+/* 剥尽 Unicode 空白 (JS \s 含全角空格/不换行空格/行分隔符等):
+ * 仅供守卫 1 的归一化比对, 归一化文本不落盘。 */
+function stripWs(s){
+  return String(s == null ? "" : s).replace(/\s/g, "");
+}
+
 /* 归因分诊 v2 (2026-12-04 第三轮): 旧口径「陈述+引文里本人一次未现、
  * 他人名出现」在 deepseek 抽取下永不触发——其陈述主语恒为本人本名,
  * 前两轮 A/B judgeCalls 恒为 0, 裁判路径从未被真实数据检验。
@@ -268,9 +274,21 @@ async function bookFact(fact, ctx){
     audit.stats["rejected_" + kind] = (audit.stats["rejected_" + kind] || 0) + 1;
     return false;
   }
-  /* 守卫 1: 引文逐字命中本块原文 (子串校验, 与服务端 A1 引文定位同口径) */
+  /* 守卫 1: 引文逐字命中本块原文 (子串校验, 与服务端 A1 引文定位同口径)。
+   * 空白归一化回退 (2026-12-04 第三轮复盘后加): 源文本版式常在句内带
+   * 换行/缩进空格, 模型引文连续书写——第三轮水浒轮 70 条 noevidence
+   * 拒收里 69 条仅空白差异、实质失配仅 1 条, 该版式召回白丢约 40%。
+   * 故严格逐字未命中时, 再比一遍双方剥尽 Unicode 空白后的逐字一致性:
+   * 归一化只作用于空白, 除空白外任何字符 (字/标点/顺序) 差异仍算失配
+   * 拒收。靠归一化入账的条数单独记 verified_after_ws_norm 供审计;
+   * 落盘仍存模型给的原始引文与块号, 不存归一化文本。 */
   var chunkText = ctx.chunkText || "";
-  if(chunkText.indexOf(fact.quote) < 0) return reject("noevidence", "引文未逐字命中原文");
+  if(chunkText.indexOf(fact.quote) < 0){
+    var nq = stripWs(fact.quote);
+    if(!nq || stripWs(chunkText).indexOf(nq) < 0)
+      return reject("noevidence", "引文未逐字命中原文");
+    audit.stats.verified_after_ws_norm = (audit.stats.verified_after_ws_norm || 0) + 1;
+  }
   /* 守卫 2: 归因分诊 -> 裁判 (复用 distill_crossname 的 judgeCharacter 口径)。
    * 裁决来源两种: ctx.verdicts (主流程按块批量裁判后按事实对象回填,
    * judgeCalls 已在批量处计数, 这里不重复计); 无回填且未声明批量时
@@ -494,7 +512,7 @@ async function distillNovelLedger(chunks, characters, opts){
 
   var ledger = {};
   characters.forEach(function(ch){ ledger[ch] = []; });
-  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0}};
+  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0, verified_after_ws_norm: 0}};
 
   /* 阶段一: 逐块抽取 + 入账 (串行, 账本按时序生长, 索引摘要依赖已入账内容) */
   for(var ci = 0; ci < chunks.length; ci++){
