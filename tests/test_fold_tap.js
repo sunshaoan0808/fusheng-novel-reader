@@ -84,14 +84,20 @@ t("init: 滑入沉浸后隐藏", head.style.display === "none" && run("window.__
 t("判定: 按钮是交互元素", run("window.__immTapInteractive") !== undefined && ctx.__immTapInteractive(btnT) === true);
 t("判定: 正文文本不是交互元素", ctx.__immTapInteractive(spanT) === false);
 t("判定: 带 onclick 的图片是交互元素", ctx.__immTapInteractive(imgT) === true);
-t("判定: .msg 根是呼出区不是交互元素", ctx.__immTapInteractive(msg) === false);
+t("判定: .msg 根不是交互元素（immTapInteractive 在 .msg 停）", ctx.__immTapInteractive(msg) === false);
+t("判定: 正文 span 在 .msg 内（四报 A 案分流）", run("window.__immTapInMsg") !== undefined && ctx.__immTapInMsg(spanT) === true);
+t("判定: 日志本体不在 .msg 内（空白区）", ctx.__immTapInMsg(log) === false);
 
 log.__fireEv("touchstart", {target: spanT, touches: [{clientX: 180, clientY: 400}]});
 log.__fireEv("touchend", {target: btnT, changedTouches: [{clientX: 180, clientY: 400}]});
 t("touch: 点按钮不呼出栏", head.style.display === "none" && run("window.__barsVisible") === false);
 t("touch: 点按钮不立吞噬 flag", !run("window.__barsRevealTs"));
 log.__fireEv("touchend", {target: spanT, changedTouches: [{clientX: 180, clientY: 400}]});
-t("touch: 点正文仍呼出栏（旧行为保留）", head.style.display === "" && run("window.__barsVisible") === true);
+/* 【契约变更 2026-12-04 四报 A 案】点正文不再呼出栏（旧断言「点正文仍呼出栏」
+ * 就此翻转）: 正文点按只走 toggleTools 弹工具条, 呼出逻辑全程不介入、
+ * 也不立 __barsRevealTs 吞噬 flag（工具条的 click 不许被误吞）。 */
+t("touch: 点正文不呼出栏（四报 A 案）", head.style.display === "none" && run("window.__barsVisible") === false);
+t("touch: 点正文不立吞噬 flag", !run("window.__barsRevealTs"));
 
 /* ---- 场景二：click 路径（新 attach，tsT=0） ---- */
 const head2 = mkEl(), bar2 = mkEl(), log2 = mkEl();
@@ -108,7 +114,9 @@ t("click: 点按钮不被吞", evBtn.__stopped === false);
 t("click: 点按钮不呼出栏", head2.style.display === "none");
 const evTxt = {target: spanT, clientX: 180, clientY: 400, __stopped: false, stopPropagation(){ this.__stopped = true; }, preventDefault(){}};
 log2.__fireEv("click", evTxt);
-t("click: 点正文被吞并呼出栏（旧行为保留）", evTxt.__stopped === true && head2.style.display === "");
+/* 【契约变更 2026-12-04 四报 A 案】同 touch 路径翻转: 正文 click 不吞不呼出,
+ * 放行给 .msg 的 toggleTools（旧断言「点正文被吞并呼出栏」就此作废）。 */
+t("click: 点正文不吞不呼出（四报 A 案）", evTxt.__stopped === false && head2.style.display === "none");
 
 console.log("test_fold_tap: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

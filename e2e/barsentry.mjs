@@ -141,9 +141,9 @@ try {
     await swipeToHistory(page);
     ok("A2: 真实滑动手势后藏栏（旧行为保留）", (await vis(page)) === false, { vis: await vis(page) });
     /* 等真静止: 藏栏后仍有布局漂移（探针实测 +465ms 有 -41px 锚定滚动），
-     * 漂移后 250ms 内的点按按停滑防线本就该吞——等漂移停稳再点。
+     * 漂移刚停时的点按按停滑防线本就该吞——等漂移停稳再点。
      * 另: CG 图是延迟 1s 的路由, 它若恰在 waitSettled 末次采样后才落图,
-     * 锚定 scroll 事件会落进呼出闸的静默窗（600ms）把 A3 的点按吞掉 ——
+     * 锚定滚动会刷新采样时钟把 A3 的点按吞掉 ——
      * 那是图迟到的竞态不是行为回归, 先等图真正 complete 再测「静止点按」。 */
     await page.waitForTimeout(300);
     await page.waitForFunction(() => {
@@ -151,7 +151,9 @@ try {
       return Array.from(imgs).every(i => i.complete);
     }, null, { timeout: 4000 }).catch(() => {});
     await waitSettled(page);
-    await waitQuiet(page, 750); /* 漂移迟到时等它落完: 「静止」按最后一次 scroll 事件计时 */
+    /* 四报对齐（2026-12-04）: 呼出静止判据已由事件时钟 600ms 改为位置采样
+     * 800ms, 测试侧等待由 750 提到 900 留余量; 断言语义不变。 */
+    await waitQuiet(page, 900); /* 漂移迟到时等它落完: 「静止」按最后一次 scroll 事件计时 */
     await tapMiddle(page);
     ok("A3: 静止后点中部呼出（旧行为保留）", (await vis(page)) === true);
     await swipeToHistory(page);
@@ -295,8 +297,8 @@ try {
      * 时序洞的复现主体在 E2, 不让手势投递的抖动污染它。 */
     if ((await vis(page)) !== false) { await scrollStep(page, -60); await page.waitForTimeout(300); }
     ok("E1: CDP 真实拖动后藏栏", (await vis(page)) === false, { vis: await vis(page) });
-    /* E2: 尾滚事件后 400ms 的止滑点按（旧快照窗 250ms 已过期, 触摸期间
-     * scrollTop 冻结）—— 旧代码 touchend 呼出（红）, 新闸决策时刻静默窗拦下 */
+    /* E2: 尾滚事件后 400ms 的止滑点按（触摸期间 scrollTop 冻结）——
+     * 旧事件戳闸在此放行呼出（红）, 四报采样闸按落指前静止 <800ms 拦下 */
     await scrollStep(page, -25); /* fling 尾段迟到的最后一个 scroll 事件 */
     await page.waitForTimeout(400);
     const c = await logPt(0.5);
@@ -305,13 +307,16 @@ try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     await page.waitForTimeout(500); /* 等合成 click 落地: click 路径也不许呼出 */
     ok("E2: 迟到滚动后的止滑点按不呼出", (await vis(page)) === false, { vis: await vis(page) });
-    /* E3: 静默满 600ms 后真点按 —— 照常呼出 */
+    /* E3: 真静止后点按 —— 照常呼出（四报改投递方式, 2026-12-04）: CDP 点按
+     * 落在日志中部会被 Chromium 的 touch adjustment 吸进最近的 .msg（间隙
+     * 12px 也吸, barsleak 文件头有实测）, 按 A 案那是「点正文」本就不呼出;
+     * 空白区点按改用本文件 touch() 的合成精确投递（target=#chatlog 本体）,
+     * 断言语义不变: 静止满采样判据后空白点按照常呼出。 */
     await page.waitForTimeout(800);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
-    await page.waitForTimeout(70);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touch(page, "touchstart", 400);
+    await touch(page, "touchend", 400);
     await page.waitForTimeout(400);
-    ok("E3: 静止后真实点按仍呼出", (await vis(page)) === true, { vis: await vis(page) });
+    ok("E3: 静止后点按仍呼出", (await vis(page)) === true, { vis: await vis(page) });
     ok("E4: 无页面异常", page.__errs.length === 0, page.__errs);
     await page.context().close();
   }

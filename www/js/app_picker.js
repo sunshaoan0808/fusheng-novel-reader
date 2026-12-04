@@ -188,6 +188,37 @@ return (l.scrollHeight - l.scrollTop - l.clientHeight) < (px || 140);
    程序滚动前 markProgScroll() 打标记，120ms 抑制窗口内的 scroll 不触发隐藏。 */
 let __progScrollAt = 0;
 function markProgScroll(){ __progScrollAt = Date.now(); }
+/* 位置采样器（2026-12-04 四报定版）：呼出闸不再信 scroll 事件时间戳——真机
+ * WebView 在惯性滚动时把 scroll 事件节流/合并，手指落下止滑时「最近一次 scroll
+ * 事件」可以陈旧数百 ms，事件戳闸在真机必然失灵（无头不节流，所以历次测试全绿、
+ * 真机一直闪）。改为聊天存活期间每 100ms 直接读 #chatlog.scrollTop：值变了就把
+ * __barsLastMoveAt 记成现在。采样不依赖任何事件，真机把 scroll 事件吞干净也漏
+ * 不过——这是构造性保证，不依赖事件投递的时序运气。开销克制：只在 body.chatmode
+ * 且 #chatlog 在场时读一个数；页面隐藏时跳过（回来后首个 tick 会把隐藏期间的
+ * 位移记成「刚刚动过」，是保守方向）。单例：window.__barSamplerOn 防多次
+ * attachHeadHide 叠加。scroll 监听里也会顺手更新 __barsLastMoveAt（事件到了
+ * 就是更早的信号，但闸的有效性只建立在采样这一路上）。 */
+let barLastMoveAt = 0, __barSampledST = null;
+function __barSamplerTick(){
+  try{
+    if(document.hidden) return;
+    const l = document.getElementById("chatlog");
+    if(!l || !document.body || !document.body.classList || !document.body.classList.contains("chatmode")){
+      __barSampledST = null; return;
+    }
+    const st = l.scrollTop;
+    if(__barSampledST === null){ __barSampledST = st; return; }
+    if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }
+  }catch(e){}
+}
+function ensureBarSampler(){
+  try{
+    if(window.__barSamplerOn || typeof setInterval !== "function") return;
+    window.__barSamplerOn = true;
+    setInterval(__barSamplerTick, 100);
+  }catch(e){}
+}
+window.__barsLastMoveAt = ()=>barLastMoveAt;
 /* M3: 回到底部悬浮按钮（Talkie chat_page_with_bg_v2: 44x44dp, 右12/下20） */
 function ensureToBottom(){
 const wrap = document.querySelector(".chatwrap"); if(!wrap) return;
@@ -202,14 +233,16 @@ wrap.appendChild(b);
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
 if(!log) return;
+ensureBarSampler(); /* 四报：位置采样器随聊天装配启动（单例，重复 attach 不叠加） */
 const head = document.getElementById("chathead");
 const bar = document.querySelector(".chatbar");
 const sim = document.getElementById("simbar");
 const scen = document.getElementById("scenbar");
 const ctx = document.getElementById("ctxbar");
 const ws = document.getElementById("wsbar");
-/* 点按式沉浸 (2026-10-09 v52)：正文全屏，点中间 toggles 顶底栏，滑动隐藏。
-   二态切换，无跟手进度，无 transform 留白，无闪烁。 */
+/* 点按式沉浸 (2026-10-09 v52)：正文全屏，滑动隐藏；呼出走空白区点按
+   （过采样闸）/底部细条/键盘三条显式路径（2026-12-04 四报收窄：正文点按
+   不再 toggles，只弹本条工具条）。二态切换，无跟手进度，无闪烁。 */
 const bars = [head, sim, ctx, ws, scen].filter(Boolean);
 let barsVisible = true;
 function setBars(v){
@@ -296,7 +329,7 @@ function maybeImmGuide(){
       if(barsVisible) return false;
       const g = document.createElement("div");
       g.className = "immguide"; g.setAttribute("role","status");
-      g.innerHTML = "顶栏与输入栏已随滑动隐藏<br>点屏幕中间可唤回（含返回按钮）";
+      g.innerHTML = "顶栏与输入栏已随滑动隐藏<br>点底部细条、或点消息之间的空白处可唤回（含返回按钮）";
       document.body.appendChild(g);
       try{ localStorage.setItem("nd_immguide", "1"); }catch(_){}
       setTimeout(()=>{ if(g.parentNode) g.remove(); }, 4600);
@@ -305,20 +338,30 @@ function maybeImmGuide(){
     (typeof window.rpTip==="function") ? window.rpTip(_tip, 4600) : _tip();
   }catch(e){}
 }
-/* 点按中间呼出/隐藏：栏隐藏时，点中部任意位置（包括消息气泡）只呼出栏，
-   不触发消息的编辑栏（capture 拦截 + 吞掉事件）；栏显示时点空白处隐藏栏。
-   轻点判定：位移<12px、时长<400ms；中部区域为屏幕 20%~80%。 */
+/* 点按呼出/隐藏（2026-12-04 四报重定）：呼出热区只剩日志空白区点按（且须过
+   下方采样闸）；点在消息正文/气泡上不再呼出，只走 toggleTools 弹本条工具条
+   （A 案——点正文的意图是操作这条消息，不是唤栏）。栏显示时点空白处隐藏栏。
+   轻点判定：位移<12px、时长<400ms（isTap 通用口径）；呼出另有更严的 300ms
+   时长上限，见 REVEAL_TAP_MS。中部区域为屏幕 20%~80%。 */
 let tsX=0, tsY=0, tsT=0;
 /* 显隐状态机的时间戳（进场宽限 + 停滑防线共用）：
- * lastScrollEvtAt = 最近一次 scroll 事件时刻（scroll 监听器持续更新，呼出闸
- * 在决策时刻读它）；tsScrollTop = 本次触摸开始那一刻的 scrollTop 快照；
+ * lastScrollEvtAt = 最近一次 scroll 事件时刻（仅观测保留：四报起呼出闸已改走
+ * 位置采样，不再读它）；tsScrollTop = 本次触摸开始那一刻的 scrollTop 快照；
+ * tsMoveAt = 本次触摸开始那一刻的位置采样时钟快照（__barsLastMoveAt）；
  * armY = 本次触摸起点 Y（算 touchmove 位移用）。 */
-let lastScrollEvtAt = 0, tsScrollTop = 0, armY = null;
+let lastScrollEvtAt = 0, tsScrollTop = 0, tsMoveAt = 0, armY = null;
 log.addEventListener("touchstart", (e)=>{
   const t = e.touches[0];
   tsX = t.clientX; tsY = t.clientY; tsT = Date.now();
   tsScrollTop = log.scrollTop;
   armY = t.clientY;
+  /* 落指瞬间补一帧采样：把上个采样 tick 以来（≤100ms）的位移当场记账，
+   * 免得刚动完几十 ms 的内容被误算成「已静止很久」——采样闸的盲区只剩
+   * 「落指这一读与上一 tick 之间又动了」的不可能情形（同一读里已比对）。 */
+  if(__barSampledST !== null && log.scrollTop !== __barSampledST){
+    __barSampledST = log.scrollTop; barLastMoveAt = tsT;
+  }
+  tsMoveAt = barLastMoveAt;
 }, {passive:true});
 /* 进场宽限（2026-12-03 真机二报）：进场头几秒的滚动全是程序化的——吸底的
  * scroll 事件在长历史渲染长任务下迟发（实测 234ms，早过 120ms 抑制窗口）、
@@ -335,27 +378,32 @@ log.addEventListener("touchmove", (e)=>{
 }, {passive:true});
 log.addEventListener("wheel", ()=>{ barsArmed = true; }, {passive:true});
 window.__barsArmed = ()=>barsArmed;
-/* 停滑触摸判定（2026-12-03 真机二报 → 2026-12-04 真机三报重修）：看历史时
- * 手指停下/松开、或伸手按住正在惯性滚动的内容止滑，这次触摸位移 <12px、
- * 时长 <400ms，会被 isTap 误判成「点按呼出」——用户没想呼出，栏自己冒出来。
- * 二报的快照口径（touchstart 时刻的 lastScrollEvtAt + 250ms 窗）在真机仍漏：
- * fling 尾段的 scroll 事件会被浏览器合并、或被主线程长任务堵住数百 ms 才
- * 送达，touchstart 快照里的「最近 scroll」是陈旧的；且手指按下即冻结惯性，
- * 触摸期间 scrollTop 不动，信号(2)也落空——止滑点按被放行呼出（CDP 真实
- * 触摸插桩实测: 最后一次 scroll 事件 781ms 前、触摸期间 scrollTop 冻结时，
- * touchend 在 app_picker 呼出栏位）。
- * 三报口径：呼出判定统一走 revealBlockedByScroll()，在【决策时刻】（touchend /
- * click 当下）看当前的 lastScrollEvtAt——迟到的 scroll 事件只要在决策前送达
- * 都会被计入（事件队列里 scroll 排在 click 之前，迟到 click 同理被拦）：
- * (1) 距最近一次 scroll 事件 <600ms = 内容刚动过/余震未消，这次点按是止滑；
- * (2) 本次触摸期间 scrollTop 动了 >8px = 残余惯性在本触摸内仍在滚（仅触摸
- * 来源的判定用，桌面 click 无 touchstart 快照时不适用此条）。
- * 命中任一 → 不是呼出点按，吞掉本次呼出（内容静止 600ms 后再点照常呼出；
- * 细输入条 immstrip 是显式呼出路径，不走本闸）。 */
-const REVEAL_QUIET_MS = 600;
+/* 停滑触摸判定（2026-12-03 二报 → 12-04 三报 → 12-04 四报定版）：看历史时
+ * 伸手按住正在惯性滚动的内容止滑，这次触摸位移 <12px、时长短，会被 isTap
+ * 误判成「点按呼出」——用户在滑，不是在点，栏却闪出来。
+ * 二报（快照+250ms 窗）与三报（决策时刻读 lastScrollEvtAt + 600ms 窗）在真机
+ * 仍漏，因为两代闸都建立在 scroll 事件时间戳上：真机 WebView 在惯性滚动时
+ * 把 scroll 事件节流/合并，事件流本身就是稀的——手指落下时「最近一次 scroll
+ * 事件」可以陈旧数百 ms，闸看到的世界是静止的，内容其实还在动；且手指按下
+ * 即冻结惯性，触内位移信号也落空。无头里 scroll 事件不节流，两代闸历次
+ * 测试全绿、真机一直闪——测量环境测不出投递节流，这不是断言写错，是信号
+ * 选错。
+ * 四报口径：判据换成位置采样（见文件上方 ensureBarSampler）。呼出须三条全
+ * 满足，revealBlockedByScroll() 是其否定式：
+ * (1) touchstart 时刻 tsT - tsMoveAt ≥ 800ms：落指之前，页面已被采样证明
+ *     静止了至少 800ms（tsMoveAt 是落指瞬间的采样时钟快照，落指时还补读
+ *     一帧防 ≤100ms 盲区）；
+ * (2) 本次触摸期间 scrollTop 位移 ≤8px（残余惯性在本触摸内仍在滚 → 止滑）；
+ * (3) 触摸时长 ≤300ms（在 touchend 判定处单独查，见 REVEAL_TAP_MS）。
+ * 任一不满足 → 不是呼出点按，且不留给随后迟到的 click 复活（click 侧用同一
+ * 份 touchstart 快照复核）。桌面 click 无触摸快照（tsT=0）不走本闸，行为
+ * 不变；细输入条 immstrip 是显式呼出路径，也不走本闸。 */
+const REVEAL_STILL_MS = 800;
+const REVEAL_TAP_MS = 300;
 function revealBlockedByScroll(){
-  if(lastScrollEvtAt && (Date.now() - lastScrollEvtAt) < REVEAL_QUIET_MS) return true;
-  if(tsT && Math.abs(log.scrollTop - tsScrollTop) > 8) return true;
+  if(!tsT) return false;
+  if(tsMoveAt && (tsT - tsMoveAt) < REVEAL_STILL_MS) return true;
+  if(Math.abs(log.scrollTop - tsScrollTop) > 8) return true;
   return false;
 }
 function isTap(clientX, clientY){
@@ -370,8 +418,8 @@ function isTap(clientX, clientY){
 /* 交互元素豁免（2026-11-28 真机实报「展开全文要点三次」）：沉浸时点消息里的
    按钮/链接/带 onclick 的元素，第一下被 touchend 呼出栏吃掉（布局位移让随后
    的 click 落空）、第二下又撞呼出后的回落，第三下才生效。点在交互元素上时
-   呼出逻辑全程不介入，让 click 第一下就直达目标。消息根 .msg 本身是点按
-   呼出区，向上走到它即停。 */
+   呼出逻辑全程不介入，让 click 第一下就直达目标。向上走到消息根 .msg 即停
+   （.msg 内部的非交互区域由 immTapInMsg 接管，见下）。 */
 function immTapInteractive(t){
   let el = t, hops = 0;
   while(el && hops < 8){
@@ -386,28 +434,46 @@ function immTapInteractive(t){
   return false;
 }
 window.__immTapInteractive = immTapInteractive;
-/* 移动端：touchend 先行，呼出栏并立 flag 供 toggleTools 吞掉随后到来的 click */
+/* 正文点按判定（2026-12-04 四报 A 案）：点在 .msg 内部（正文/气泡/旁白段）
+ * 不是呼出热区——呼出逻辑全程不介入，click 放行给 .msg 上的 toggleTools
+ * 弹本条工具条（与栏可见时的点按行为一致）。判定顺序：先 immTapInteractive
+ * （交互元素豁免），再本判定（正文），剩下的才是日志空白区（呼出候选）。 */
+function immTapInMsg(t){
+  let el = t, hops = 0;
+  while(el && hops < 8){
+    if(el === log) return false;
+    if(el.classList && el.classList.contains && el.classList.contains("msg")) return true;
+    el = el.parentNode || el.parentElement || null;
+    hops++;
+  }
+  return false;
+}
+window.__immTapInMsg = immTapInMsg;
+/* 移动端：touchend 先行（仅空白区点按），呼出栏并立 flag 供 toggleTools
+   吞掉随后到来的 click——flag 只在真呼出时立，正文点按不再被误吞。 */
 log.addEventListener("touchend", (e)=>{
   if(immTapInteractive(e.target)) return;
+  if(immTapInMsg(e.target)) return; /* A 案：正文点按只弹工具条，不呼出 */
   const t = e.changedTouches[0];
   if(!isTap(t.clientX, t.clientY)) return;
-  if(revealBlockedByScroll()) return; /* 止滑/停滑触摸，不是呼出点按 */
+  if(tsT && (Date.now() - tsT) > REVEAL_TAP_MS) return; /* 呼出点按时长上限 300ms（四报判据 3） */
+  if(revealBlockedByScroll()) return; /* 采样闸：止滑/停滑触摸，不是呼出点按 */
   if(!barsVisible){
     setBars(true);
     window.__barsRevealTs = Date.now();
   }
 }, {passive:true});
-/* 桌面端 + 兜底：capture 阶段拦截，栏隐藏时吞掉消息的 click */
+/* 桌面端 + 兜底：capture 阶段拦截（仅空白区），栏隐藏时吞掉空白区 click 并呼出 */
 log.addEventListener("click", (e)=>{
   if(immTapInteractive(e.target)) return;
+  if(immTapInMsg(e.target)) return; /* A 案：正文 click 放行给 toggleTools，不吞不呼 */
   if(!isTap(e.clientX, e.clientY)) return;
   /* 避免 touchend 已处理后又触发一次 */
   if(Date.now() - tsT < 500 && tsT) return;
   if(!barsVisible){
     /* 止滑触摸的迟到 click（双击等待等可让 click 迟于 500ms 窗）：与 touchend
-     * 同口径过滚动闸。仅触摸来源（tsT 在 1500ms 内）适用，桌面鼠标 click
-     * 行为不变。闸用决策时刻的 lastScrollEvtAt：排队中的 scroll 事件先于
-     * click 送达，迟到 click 到达时闸看到的是最新滚动时刻。 */
+     * 同口径过采样闸（同一份 touchstart 快照复核），不许复活已被拦下的呼出。
+     * 仅触摸来源（tsT 在 1500ms 内）适用，桌面鼠标 click 行为不变。 */
     if(tsT && (Date.now() - tsT) < 1500 && revealBlockedByScroll()) return;
     e.stopPropagation();
     e.preventDefault();
@@ -423,6 +489,9 @@ let __awayT = 0;
 log.addEventListener("scroll", ()=>{
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
+  /* 事件到了就顺手记账（比下个采样 tick 更早）；闸的有效性只建立在采样上，
+   * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
+  if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
   if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
