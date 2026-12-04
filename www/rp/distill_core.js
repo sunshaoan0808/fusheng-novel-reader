@@ -849,7 +849,13 @@ async function distillNovelMixed(chunks, characters, opts){
     var fullProgress = function(d, t, msg){
       prog.fullDone = d; if(t) prog.fullTotal = t; emitProgress(msg);
     };
-    if(FULL_MODE){
+    if(FULL_MODE && ledgerWanted(opts)){
+      /* 精蒸组默认账本内核 (2026-12-04 转正); _skipCrossnameReview
+       * 让账本跳过自带终审, 合并后由本函数对全员统一复核一次 (与
+       * 全套链在分级下的口径一致)。kernel==="chain" 时走旧全套链。 */
+      fullFinal = await DISTILL_LEDGER.distillNovelLedger(chunks, fullGroup, subOpts(
+        {_skipCrossnameReview: true}, fullProgress)) || {};
+    }else if(FULL_MODE){
       fullFinal = await distillNovelFull(chunks, fullGroup, subOpts(
         {_skipCrossnameReview: true}, fullProgress)) || {};
     }else{
@@ -881,6 +887,11 @@ async function distillNovelMixed(chunks, characters, opts){
   if(fullFinal.parseStats){
     try{ Object.defineProperty(merged, "parseStats", {value: fullFinal.parseStats, enumerable: false}); }catch(e){}
   }
+  /* full 组走账本时其审计记录随合并保留 (挂法同 parseStats;
+   * 条目级的 ledgerFacts 挂在各 entry 上, 随键合并天然保留) */
+  if(fullFinal.ledgerAudit){
+    try{ Object.defineProperty(merged, "ledgerAudit", {value: fullFinal.ledgerAudit, enumerable: false}); }catch(e){}
+  }
 
   /* 串名复核统一收尾: 对合并后的全员复核一次 (batch 粗蒸产物同样在内)。
    * 中止态不复核 (不再追加调用); 模块不在场自动跳过; 复核整体失败不阻塞
@@ -911,20 +922,29 @@ async function distillNovelMixed(chunks, characters, opts){
   return merged;
 }
 
+/* 精蒸内核选择 (2026-12-04 账本转正): 精蒸默认走事实账本内核
+ * (distill_ledger.js); 显式 opts.kernel==="chain" 回旧增量链 (应急
+ * 退路, 旧链代码保留可达); 账本模块不在场时回落旧链, 不让内核
+ * 缺失静默蒸没整轮。粗蒸 (batch) 不经此判, 永远走原批量路径。 */
+function ledgerAvailable(){
+  return typeof DISTILL_LEDGER !== "undefined" && DISTILL_LEDGER && !!DISTILL_LEDGER.distillNovelLedger;
+}
+function ledgerWanted(opts){
+  return (!opts || opts.kernel !== "chain") && ledgerAvailable();
+}
+
 async function distillNovel(chunks, characters, opts){
   opts = opts || {};
-  /* 事实账本内核 (试点, 2026-12-03): opts.kernel==="ledger" 时转调
-   * distill_ledger.js 的账本内核 (只换精蒸累积结构); 模块不在场时回落
-   * 现行路径, 不让新内核缺失静默蒸没整轮。 */
-  if(opts.kernel === "ledger" && typeof DISTILL_LEDGER !== "undefined" && DISTILL_LEDGER && DISTILL_LEDGER.distillNovelLedger){
-    return DISTILL_LEDGER.distillNovelLedger(chunks, characters, opts);
-  }
   /* 分级蒸馏: charModes 在场时按人分流 (优先级高于 fullScheme /
-   * batchProfiles 的整轮路由); 不在场时行为与旧口径完全一致。 */
+   * batchProfiles 的整轮路由); 组内精蒸的内核选择在
+   * distillNovelMixed 里按同一口径判。 */
   if(opts.charModes && typeof opts.charModes === "object"){
     return distillNovelMixed(chunks, characters, opts);
   }
   if(FULL_MODE && opts.fullScheme !== false && opts.batchProfiles !== true){
+    if(ledgerWanted(opts)){
+      return DISTILL_LEDGER.distillNovelLedger(chunks, characters, opts);
+    }
     return distillNovelFull(chunks, characters, opts);
   }
   return distillNovelLegacy(chunks, characters, opts);

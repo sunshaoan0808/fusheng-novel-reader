@@ -1,4 +1,5 @@
-/* 事实账本蒸馏内核 (试点, 2026-12-03; 设计稿: 事实账本蒸馏内核设计-20261203)。
+/* 事实账本蒸馏内核 (2026-12-03 试点, 2026-12-04 转正为精蒸默认内核;
+ * 设计稿: 事实账本蒸馏内核设计-20261203)。
  * 取原子事实包架构的精华, 只换精蒸链的累积结构:
  * - 累积最小单位 = 原子事实条目 {charId, type, statement, quote, chunkId, seq},
  *   无逐字证据不入账; 入账守卫全是确定性代码 (引文验真/归因分诊送裁判/
@@ -8,8 +9,9 @@
  * - 画像是合成视图: 全块入账后按人按阶段 (early/mid/late) 从事实包合成
  *   95 字段, 组装口径与 distillNovelFull 的 buildFinalFor 对齐, 产物结构一致,
  *   以便 A/B 与后续转正替换。粗蒸 (batch) 不走本内核。
- * 接线: distill_core.js 的 distillNovel 在 opts.kernel==="ledger" 时转调
- * distillNovelLedger; 本模块不在场时路由自动回落现行路径。 */
+ * 接线: distill_core.js 的精蒸路由 (整轮 full 与分级 full 组) 默认转调
+ * distillNovelLedger; opts.kernel==="chain" 回旧增量链; 本模块不在场时
+ * 路由自动回落旧链。 */
 var DISTILL_LEDGER = (function(){
 "use strict";
 
@@ -724,9 +726,11 @@ async function distillNovelLedger(chunks, characters, opts){
     onProgress(done, total, "账本合成 " + ch + " (" + facts.length + " 条事实)");
   }
 
-  /* 终审: 合成字段照常过串名复核 (与旧链同一条审计流); 中止态不复核 */
+  /* 终审: 合成字段照常过串名复核 (与旧链同一条审计流); 中止态不复核;
+   * _skipCrossnameReview (分级蒸馏的 full 组) 时跳过, 由合并方对全员
+   * 统一复核一次, 与全套链在分级下的口径一致 */
   var crossnameStripped = [], crossnameUnverified = [];
-  if(!aborted && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
+  if(!aborted && !opts._skipCrossnameReview && typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.reviewProfiles){
     try{
       var cnRes = await DISTILL_CROSSNAME.reviewProfiles(final, {
         characters: characters, rosterNames: rosterNames, aliasIndex: aliasIndex,

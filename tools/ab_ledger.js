@@ -204,7 +204,9 @@ async function main() {
 
   console.log("A/B: " + chunks.length + " 块, 角色 " + chars.join("/") + (useStub ? " (stub LLM)" : ""));
   calls = 0;
-  const oldFin = await sb.DISTILL_CORE.distillNovel(chunks, chars, { aliasMap, appearanceMin: 1, checkpoint: {} });
+  /* 老臂必须显式 kernel:"chain": 2026-12-04 账本转正后精蒸默认已是
+   * 账本, 不钉死的话 "老臂" 会静默变成账本臂, A/B 失去对照意义 */
+  const oldFin = await sb.DISTILL_CORE.distillNovel(chunks, chars, { aliasMap, appearanceMin: 1, checkpoint: {}, kernel: "chain" });
   const oldCalls = calls;
   calls = 0;
   const ledFin = await sb.DISTILL_CORE.distillNovel(chunks, chars, { aliasMap, kernel: "ledger", checkpoint: {} });

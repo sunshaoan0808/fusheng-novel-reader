@@ -1,5 +1,8 @@
 /* 分级蒸馏回归 (2026-12-03): distillNovel 的 opts.charModes 按人分流——
- * full 精蒸 (distillNovelFull 逐人链) / batch 粗蒸 (legacy 批量) 同轮混跑。
+ * full 精蒸 / batch 粗蒸 (legacy 批量) 同轮混跑。注: 本文件沙盒不加载
+ * distill_ledger.js, 测的是账本模块不在场 (回落旧全套链) 口径下的分级
+ * 机制; 账本在场时 full 组默认走账本的路由断言在 test_distill_ledger.js
+ * 第 7b 节。
  * 覆盖: 一精一粗同轮跑通 + 模式标记 + 分流隔离 (两组互不串调用) /
  * 串名复核覆盖 batch 产物且全员只复核一次 / 进度合成 (full 人x块 +
  * batch 任务口径, 不回退、终点对齐) / checkpoint 续跑不串组 /

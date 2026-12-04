@@ -4,7 +4,8 @@
  * 抛错 fail-open / 去重 (相等+长句包含) / 同时序矛盾窄口径只标记 /
  * 非法类型与名单外角色拒收 / 抽取解析失败重试一次、再失败跳块不阻塞 /
  * 合成缺料留空与 final 结构对齐 / checkpoint 恢复不重复抽取 /
- * kernel 路由 (在场走账本、不在场回落旧链) / 类型表完整性。
+ * kernel 路由 (默认账本/chain 回旧链/不在场回落旧链 + 分级路由) /
+ * 类型表完整性。
  * 只用 Node vm, 零依赖 (沙盒搭法同 test_distill_crossname_review.js)。 */
 const fs = require("fs");
 const vm = require("vm");
@@ -235,21 +236,57 @@ function bootLedger(handlers, counter, extraFiles) {
       fin2.ledgerAudit.stats.restored === 5);
   }
 
-  /* ── 7. kernel 路由: 在场走账本 / 不在场回落旧全套链 ────────── */
+  /* ── 7. kernel 路由 (2026-12-04 转正口径): 默认与显式 ledger 走
+   *    账本, 显式 chain 回旧全套链, 账本不在场回落旧链 ────────── */
   {
     const counter = { total: 0, extract: 0, judge: 0, synth: 0, full: 0 };
     const sb = bootLedger(stdHandlers(), counter);
     const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, kernel: "ledger", appearanceMin: 1 });
     t("路由: kernel=ledger 走账本内核", !!fin.ledgerAudit && counter.extract >= 1);
     const fin2 = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, appearanceMin: 1 });
-    t("路由: 无 kernel 走旧链 (无 ledgerAudit)", !fin2.ledgerAudit && counter.full >= 1 && !!fin2["林黛玉"]);
+    t("路由: 无 kernel 默认走账本 (转正)", !!fin2.ledgerAudit && !!fin2["林黛玉"] &&
+      Array.isArray((fin2["林黛玉"] || {}).ledgerFacts));
+    const fullBefore = counter.full;
+    const fin3 = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, kernel: "chain", appearanceMin: 1 });
+    t("路由: kernel=chain 回旧全套链", !fin3.ledgerAudit && counter.full > fullBefore && !!fin3["林黛玉"]);
   }
   {
-    /* 账本模块不在场 + kernel=ledger: 回落旧链不蒸没 */
+    /* 账本模块不在场: 显式 ledger 与默认都回落旧链不蒸没 */
     const sb = sandbox({ DISTILL_LLM: makeStub(stdHandlers()) });
     load(sb, ["distill_prompt_full.js", "distill_crossname.js", "distill_core.js"]);
     const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, kernel: "ledger", appearanceMin: 1 });
-    t("路由: 账本不在场回落旧全套链", !!fin["林黛玉"] && !fin.ledgerAudit);
+    t("路由: 账本不在场 (显式 ledger) 回落旧全套链", !!fin["林黛玉"] && !fin.ledgerAudit);
+    const fin2 = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, { aliasMap: ALIAS_MAP, appearanceMin: 1 });
+    t("路由: 账本不在场 (默认) 回落旧全套链", !!fin2["林黛玉"] && !fin2.ledgerAudit);
+  }
+
+  /* ── 7b. 分级路由: full 组默认账本 / batch 组原批量路径不动 /
+   *     kernel=chain 时 full 组回旧链 ─────────────────────────── */
+  {
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0, full: 0, batch: 0 };
+    const sb = bootLedger(stdHandlers({ judge: () => JSON.stringify({}) }), counter);
+    const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, {
+      aliasMap: ALIAS_MAP, checkpoint: {}, concurrency: 1,
+      charModes: { "贾宝玉": "batch" } });
+    t("分级: 两人都在 final", !!fin["林黛玉"] && !!fin["贾宝玉"]);
+    t("分级: 精蒸组走账本 (条目带 ledgerFacts)", Array.isArray((fin["林黛玉"] || {}).ledgerFacts));
+    t("分级: 账本审计随合并保留", !!fin.ledgerAudit);
+    t("分级: 粗蒸组走原批量 (无 ledgerFacts)", !!fin["贾宝玉"] && !fin["贾宝玉"].ledgerFacts &&
+      (fin["贾宝玉"].fields || {}).core_identity === "贾府公子");
+    t("分级: 旧全套链零调用, 抽取与批量各有调用", counter.full === 0 && counter.extract >= 1 && counter.batch >= 1);
+    t("分级: 模式标记正确", !!fin.distillModes && fin.distillModes["林黛玉"] === "full" &&
+      fin.distillModes["贾宝玉"] === "batch");
+  }
+  {
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0, full: 0, batch: 0 };
+    const sb = bootLedger(stdHandlers(), counter);
+    const fin = await sb.DISTILL_CORE.distillNovel([CH1], CHARS, {
+      aliasMap: ALIAS_MAP, checkpoint: {}, concurrency: 1, kernel: "chain",
+      charModes: { "贾宝玉": "batch" } });
+    t("分级chain: 精蒸组回旧链 (无 ledgerFacts/ledgerAudit)", !!fin["林黛玉"] &&
+      !fin["林黛玉"].ledgerFacts && !fin.ledgerAudit && counter.full >= 1 && counter.extract === 0);
+    t("分级chain: 粗蒸组仍走批量", !!fin["贾宝玉"] &&
+      (fin["贾宝玉"].fields || {}).core_identity === "贾府公子" && counter.batch >= 1);
   }
 
   /* ── 8. 截断抢救: 部分入账, 且守卫强度不降 (2026-12-04 复跑修复) ── */
