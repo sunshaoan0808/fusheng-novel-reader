@@ -180,6 +180,20 @@ function buildDigest(ledger, present){
   return digest;
 }
 
+/* 补抽触发阈值 (2026-12-05 第四轮): 在场角色本块提及 (本名+别名
+ * 出现次数合计) 不低于此数且主 pass 0 入账, 才单独补抽一轮。 */
+var TOPUP_MIN_MENTIONS = 10;
+/* 提及计数: 本名+别名在正文中的非重叠出现次数合计 (逐词 indexOf 推进) */
+function countMentions(text, ch, aliasIndex){
+  var s = String(text || ""), n = 0;
+  termsOf(ch, aliasIndex).forEach(function(t){
+    if(!t) return;
+    var i = 0;
+    while((i = s.indexOf(t, i)) >= 0){ n++; i += t.length; }
+  });
+  return n;
+}
+
 /* ── 入账守卫 ─────────────────────────────────────────────────── */
 /* char 归一: 本名直用; 别名 (aliasMap 的键或某角色别名表命中) 归本名;
  * 都不命中返回 null (拒收)。 */
@@ -512,7 +526,105 @@ async function distillNovelLedger(chunks, characters, opts){
 
   var ledger = {};
   characters.forEach(function(ch){ ledger[ch] = []; });
-  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0, verified_after_ws_norm: 0}};
+  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0, verified_after_ws_norm: 0, topupCalls: 0, topupBooked: 0}};
+
+  /* 候选处理管线 (主抽取与补抽共用, 判定口径逐字一致): 组装校验 ->
+   * 引文认领图 -> 按人批量裁判 -> bookFact 逐条入账 (四道守卫)。
+   * seqState.n 是本块内已入账序号, 两 pass 共享以保证 seq 时序连续。
+   * 返回本 pass 入账的事实数组。 */
+  async function processCandidates(rawList, chunk, ci, seqState){
+  var candidates = [];
+  for(var fi = 0; fi < rawList.length; fi++){
+    var raw = rawList[fi] || {};
+    var charId = resolveChar(String(raw.char || "").trim(), characters, aliasMap, aliasIndex);
+    if(!charId){
+      audit.rejected.push({kind: "invalid_char", charId: String(raw.char || ""), type: String(raw.type || ""),
+        statement: String(raw.statement || "").slice(0, 80), chunkId: chunk.id, reason: "角色不在本轮名单/别名表"});
+      audit.stats.rejected_invalid_char = (audit.stats.rejected_invalid_char || 0) + 1;
+      continue;
+    }
+    var fact0 = {
+      charId: charId,
+      type: String(raw.type || "").trim(),
+      statement: String(raw.statement || "").trim(),
+      quote: String(raw.quote || "").trim(),
+      chunkId: chunk.id,
+      stage: chunk.stage || "mid",
+      seq: 0
+    };
+    if(!TYPE_IDS[fact0.type]){
+      audit.rejected.push({kind: "invalid_type", charId: charId, type: fact0.type,
+        statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "事实类型不在 v1 类型表"});
+      audit.stats.rejected_invalid_type = (audit.stats.rejected_invalid_type || 0) + 1;
+      continue;
+    }
+    if(!fact0.statement || !fact0.quote){
+      audit.rejected.push({kind: "invalid_fact", charId: charId, type: fact0.type,
+        statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "陈述或引文为空"});
+      audit.stats.rejected_invalid_fact = (audit.stats.rejected_invalid_fact || 0) + 1;
+      continue;
+    }
+    candidates.push(fact0);
+  }
+  /* 引文认领图 (T3 多头认领分诊用): 账本已有条目 + 本块全部候选 */
+  var quoteClaims = {};
+  function claimAdd(q, cn){
+    var k = normQuoteKey(q);
+    if(!k) return;
+    var a = quoteClaims[k] || (quoteClaims[k] = []);
+    if(a.indexOf(cn) < 0) a.push(cn);
+  }
+  Object.keys(ledger).forEach(function(cn){
+    (ledger[cn] || []).forEach(function(f){ claimAdd(f.quote, cn); });
+  });
+  candidates.forEach(function(f){ claimAdd(f.quote, f.charId); });
+  /* 批量裁判: 只对能过引文验真的候选分诊 (验真不过的不浪费裁判),
+   * 按人一组一调; 裁决按事实对象回填 verdicts, bookFact 直接消费。
+   * 整组失败不回填 -> bookFact 按 fail-open 记未核, 与逐条口径一致。 */
+  var verdicts = new Map();
+  var judgeBatched = false;
+  if(typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.judgeCharacter){
+    judgeBatched = true;
+    var suspectsByChar = {};
+    candidates.forEach(function(f){
+      if(String(chunk.text).indexOf(f.quote) < 0) return;
+      var oth = triageFact(f, rosterNames, aliasIndex, quoteClaims);
+      if(oth.length) (suspectsByChar[f.charId] || (suspectsByChar[f.charId] = [])).push({fact: f, others: oth});
+    });
+    var suspectChars = Object.keys(suspectsByChar);
+    for(var sci = 0; sci < suspectChars.length; sci++){
+      if(shouldAbort()){ aborted = true; break; }
+      var sc = suspectChars[sci], slist = suspectsByChar[sc];
+      audit.stats.judgeCalls = (audit.stats.judgeCalls || 0) + 1;
+      try{
+        var jfields = slist.map(function(s, i){
+          return {field: "f" + i,
+            value: String(s.fact.statement) + " 证据：「" + String(s.fact.quote) + "」",
+            others: s.others};
+        });
+        var jverdicts = await DISTILL_CROSSNAME.judgeCharacter(sc, jfields, aliasIndex, {signal: opts.abortSignal});
+        slist.forEach(function(s, i){
+          var jv = jverdicts && jverdicts["f" + i];
+          if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
+        });
+      }catch(e){ /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
+    }
+  }
+  var bookedHere = [];
+  for(var bi = 0; bi < candidates.length; bi++){
+    if(shouldAbort()){ aborted = true; break; }
+    var fact = candidates[bi];
+    fact.seq = ci * 10000 + seqState.n;
+    var okBook = await bookFact(fact, {
+      characters: characters, aliasMap: aliasMap, aliasIndex: aliasIndex,
+      rosterNames: rosterNames, ledger: ledger, audit: audit,
+      chunkText: chunk.text, signal: opts.abortSignal,
+      quoteClaims: quoteClaims, verdicts: verdicts, judgeBatched: judgeBatched
+    });
+    if(okBook){ bookedHere.push(fact); seqState.n++; }
+  }
+    return bookedHere;
+  }
 
   /* 阶段一: 逐块抽取 + 入账 (串行, 账本按时序生长, 索引摘要依赖已入账内容) */
   for(var ci = 0; ci < chunks.length; ci++){
@@ -553,99 +665,32 @@ async function distillNovelLedger(chunks, characters, opts){
     }
     if(rawFacts.salvaged) audit.stats.salvagedChunks++;
     audit.stats.extracted += rawFacts.length;
-    /* 候选组装与校验 (原逐条口径不变), 校验过的候选先统一分诊+按人
-     * 批量裁判, 再按原序逐条过 bookFact 入账: 守卫顺序与判定口径与
-     * 逐条直调完全一致, 只是裁判调用合并 (逐条一调成本不可接受)。 */
-    var candidates = [];
-    for(var fi = 0; fi < rawFacts.length; fi++){
-      var raw = rawFacts[fi] || {};
-      var charId = resolveChar(String(raw.char || "").trim(), characters, aliasMap, aliasIndex);
-      if(!charId){
-        audit.rejected.push({kind: "invalid_char", charId: String(raw.char || ""), type: String(raw.type || ""),
-          statement: String(raw.statement || "").slice(0, 80), chunkId: chunk.id, reason: "角色不在本轮名单/别名表"});
-        audit.stats.rejected_invalid_char = (audit.stats.rejected_invalid_char || 0) + 1;
-        continue;
-      }
-      var fact0 = {
-        charId: charId,
-        type: String(raw.type || "").trim(),
-        statement: String(raw.statement || "").trim(),
-        quote: String(raw.quote || "").trim(),
-        chunkId: chunk.id,
-        stage: chunk.stage || "mid",
-        seq: 0
-      };
-      if(!TYPE_IDS[fact0.type]){
-        audit.rejected.push({kind: "invalid_type", charId: charId, type: fact0.type,
-          statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "事实类型不在 v1 类型表"});
-        audit.stats.rejected_invalid_type = (audit.stats.rejected_invalid_type || 0) + 1;
-        continue;
-      }
-      if(!fact0.statement || !fact0.quote){
-        audit.rejected.push({kind: "invalid_fact", charId: charId, type: fact0.type,
-          statement: fact0.statement.slice(0, 80), chunkId: chunk.id, reason: "陈述或引文为空"});
-        audit.stats.rejected_invalid_fact = (audit.stats.rejected_invalid_fact || 0) + 1;
-        continue;
-      }
-      candidates.push(fact0);
-    }
-    /* 引文认领图 (T3 多头认领分诊用): 账本已有条目 + 本块全部候选 */
-    var quoteClaims = {};
-    function claimAdd(q, cn){
-      var k = normQuoteKey(q);
-      if(!k) return;
-      var a = quoteClaims[k] || (quoteClaims[k] = []);
-      if(a.indexOf(cn) < 0) a.push(cn);
-    }
-    Object.keys(ledger).forEach(function(cn){
-      (ledger[cn] || []).forEach(function(f){ claimAdd(f.quote, cn); });
-    });
-    candidates.forEach(function(f){ claimAdd(f.quote, f.charId); });
-    /* 批量裁判: 只对能过引文验真的候选分诊 (验真不过的不浪费裁判),
-     * 按人一组一调; 裁决按事实对象回填 verdicts, bookFact 直接消费。
-     * 整组失败不回填 -> bookFact 按 fail-open 记未核, 与逐条口径一致。 */
-    var verdicts = new Map();
-    var judgeBatched = false;
-    if(typeof DISTILL_CROSSNAME !== "undefined" && DISTILL_CROSSNAME && DISTILL_CROSSNAME.judgeCharacter){
-      judgeBatched = true;
-      var suspectsByChar = {};
-      candidates.forEach(function(f){
-        if(String(chunk.text).indexOf(f.quote) < 0) return;
-        var oth = triageFact(f, rosterNames, aliasIndex, quoteClaims);
-        if(oth.length) (suspectsByChar[f.charId] || (suspectsByChar[f.charId] = [])).push({fact: f, others: oth});
-      });
-      var suspectChars = Object.keys(suspectsByChar);
-      for(var sci = 0; sci < suspectChars.length; sci++){
-        if(shouldAbort()){ aborted = true; break; }
-        var sc = suspectChars[sci], slist = suspectsByChar[sc];
-        audit.stats.judgeCalls = (audit.stats.judgeCalls || 0) + 1;
-        try{
-          var jfields = slist.map(function(s, i){
-            return {field: "f" + i,
-              value: String(s.fact.statement) + " 证据：「" + String(s.fact.quote) + "」",
-              others: s.others};
-          });
-          var jverdicts = await DISTILL_CROSSNAME.judgeCharacter(sc, jfields, aliasIndex, {signal: opts.abortSignal});
-          slist.forEach(function(s, i){
-            var jv = jverdicts && jverdicts["f" + i];
-            if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
-          });
-        }catch(e){ /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
-      }
-    }
-    var bookedHere = [];
-    var inChunkSeq = 0;
-    for(var bi = 0; bi < candidates.length; bi++){
+    var seqState = {n: 0};
+    var bookedHere = await processCandidates(rawFacts, chunk, ci, seqState);
+    /* 补抽 (2026-12-05 第四轮, 用户批准): 主 pass 后, 在场却 0 入账且
+     * 本块提及 >= TOPUP_MIN_MENTIONS 的角色, 产出多半被主角垄断, 单独
+     * 再抽一轮 (present 只含该角色); 结果走同一条 processCandidates
+     * 管线与全部守卫, 并入同一块 checkpoint。补抽不递归、每块每人至多
+     * 一次; 两次尝试都失败则记账跳过, 不影响本块其余结果与落盘。 */
+    for(var ti = 0; ti < present.length && !aborted; ti++){
       if(shouldAbort()){ aborted = true; break; }
-      var fact = candidates[bi];
-      fact.seq = ci * 10000 + inChunkSeq;
-      var okBook = await bookFact(fact, {
-        characters: characters, aliasMap: aliasMap, aliasIndex: aliasIndex,
-        rosterNames: rosterNames, ledger: ledger, audit: audit,
-        chunkText: chunk.text, signal: opts.abortSignal,
-        quoteClaims: quoteClaims, verdicts: verdicts, judgeBatched: judgeBatched
-      });
-      if(okBook){ bookedHere.push(fact); inChunkSeq++; }
+      var tch = present[ti];
+      var tchBooked = 0;
+      bookedHere.forEach(function(f){ if(f.charId === tch) tchBooked++; });
+      if(tchBooked > 0) continue;
+      if(countMentions(chunk.text, tch, aliasIndex) < TOPUP_MIN_MENTIONS) continue;
+      var topRaw = null;
+      for(var tAttempt = 0; tAttempt < 2 && topRaw === null; tAttempt++){
+        audit.stats.topupCalls = (audit.stats.topupCalls || 0) + 1;
+        try{
+          topRaw = await extractFacts(chunk, [tch], buildDigest(ledger, [tch]), aliasIndex, opts);
+        }catch(e){ topRaw = null; }
+      }
+      if(topRaw === null) continue;
+      audit.stats.extracted += topRaw.length;
+      var topBooked = await processCandidates(topRaw, chunk, ci, seqState);
+      audit.stats.topupBooked = (audit.stats.topupBooked || 0) + topBooked.length;
+      bookedHere = bookedHere.concat(topBooked);
     }
     /* 中止半途的块不落 checkpoint (账本只存活在 checkpoint 里, 半块落盘
      * 会让续跑把该块当已完成, 丢掉未处理的那半块事实) */
@@ -779,6 +824,8 @@ return {
   _resolveChar: resolveChar,
   _dedupeFieldLines: dedupeFieldLines,
   _mergeStageFields: mergeStageFields,
-  _normQuoteKey: normQuoteKey
+  _normQuoteKey: normQuoteKey,
+  _countMentions: countMentions,
+  TOPUP_MIN_MENTIONS: TOPUP_MIN_MENTIONS
 };
 })();

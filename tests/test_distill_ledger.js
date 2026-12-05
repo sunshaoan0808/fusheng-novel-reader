@@ -441,6 +441,102 @@ function bootLedger(handlers, counter, extraFiles) {
     t("空白归一红线: 顺序颠倒仍拒收", r4.ok === false && ctx4.audit.stats.rejected_noevidence === 1);
   }
 
+  /* ── 11. 补抽: 主角垄断时给 0 入账在场角色单独再抽 (2026-12-05 第四轮) ── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex(ALIAS_MAP);
+    t("补抽: 阈值常量 TOPUP_MIN_MENTIONS=10", L.TOPUP_MIN_MENTIONS === 10);
+    t("补抽: 提及计数本名+别名合计 (含别名与本名重叠各计)",
+      L._countMentions("黛玉来了。黛玉笑了。林黛玉叹气。", "林黛玉", ai) === 4);
+    t("补抽: 提及计数非重叠推进", L._countMentions("贾宝玉贾宝玉", "贾宝玉", C.buildAliasIndex({})) === 2);
+  }
+  /* 宝玉本块提及 12 次、黛玉 3 次; 主抽取只给黛玉事实 (垄断形态) */
+  const CH_TOP = { id: "chT1", stage: "early", title: "补抽回",
+    text: "贾宝玉在园中散步。贾宝玉见了花儿便笑。贾宝玉同姐妹们说话。贾宝玉读书不用功。贾宝玉爱吃胭脂。贾宝玉与袭人玩笑。贾宝玉怕贾政查问。贾宝玉梦游太虚幻境。贾宝玉醒来怅然。贾宝玉去给贾母请安。贾宝玉回房歇息。贾宝玉又想起林黛玉。林黛玉在窗前看花。林黛玉轻声叹息。" };
+  {
+    const seen = [];
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        seen.push(req.characters.map(c => c.name));
+        if (req.characters.length === 1 && req.characters[0].name === "贾宝玉")
+          return JSON.stringify([{ char: "贾宝玉", type: "behavior", statement: "贾宝玉梦游太虚幻境", quote: "贾宝玉梦游太虚幻境" }]);
+        return JSON.stringify([{ char: "林黛玉", type: "behavior", statement: "林黛玉在窗前看花", quote: "林黛玉在窗前看花" }]);
+      }
+    }), counter);
+    const cp = {};
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH_TOP], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    const st = fin.ledgerAudit.stats;
+    t("补抽触发: 共两次抽取, 第二次 present 只含被饿角色",
+      seen.length === 2 && JSON.stringify(seen[1]) === JSON.stringify(["贾宝玉"]));
+    t("补抽触发: 主 pass present 为全员", JSON.stringify(seen[0]) === JSON.stringify(["林黛玉", "贾宝玉"]));
+    t("补抽触发: 补抽事实经守卫入账", fin["贾宝玉"] && fin["贾宝玉"].ledgerFacts.length === 1 &&
+      fin["贾宝玉"].ledgerFacts[0].statement === "贾宝玉梦游太虚幻境");
+    t("补抽触发: topupCalls=1, topupBooked=1", st.topupCalls === 1 && st.topupBooked === 1);
+    t("补抽触发: 补抽事实并入同一块 checkpoint", cp["ledger|chT1"] && cp["ledger|chT1"].facts.length === 2 &&
+      cp["ledger|chT1"].facts.some(f => f.charId === "贾宝玉"));
+    t("补抽触发: seq 与主 pass 连续 (同块 0,1)", fin["林黛玉"].ledgerFacts[0].seq === 0 &&
+      fin["贾宝玉"].ledgerFacts[0].seq === 1);
+  }
+  {
+    /* 提及 <10 且 0 入账: 不补抽 */
+    const CH_FEW = { id: "chT2", stage: "early", title: "少提及回",
+      text: "贾宝玉来了一趟。贾宝玉坐了坐。贾宝玉便走了。林黛玉在窗前看花。" };
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers({
+      extract: () => JSON.stringify([{ char: "林黛玉", type: "behavior", statement: "林黛玉在窗前看花", quote: "林黛玉在窗前看花" }])
+    }), counter);
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH_FEW], CHARS, { aliasMap: ALIAS_MAP });
+    t("补抽门槛: 提及<10 不补抽 (只调一次, topupCalls=0)",
+      counter.extract === 1 && fin.ledgerAudit.stats.topupCalls === 0 && !fin["贾宝玉"]);
+  }
+  {
+    /* 已有 >=1 条入账: 不补抽 (哪怕提及 >=10) */
+    const counter = { total: 0, extract: 0, judge: 0, synth: 0 };
+    const sb = bootLedger(stdHandlers({
+      extract: () => JSON.stringify([
+        { char: "林黛玉", type: "behavior", statement: "林黛玉在窗前看花", quote: "林黛玉在窗前看花" },
+        { char: "贾宝玉", type: "behavior", statement: "贾宝玉梦游太虚幻境", quote: "贾宝玉梦游太虚幻境" }
+      ])
+    }), counter);
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH_TOP], CHARS, { aliasMap: ALIAS_MAP });
+    t("补抽门槛: 已有入账不补抽", counter.extract === 1 && fin.ledgerAudit.stats.topupCalls === 0 &&
+      fin["贾宝玉"] && fin["贾宝玉"].ledgerFacts.length === 1);
+  }
+  {
+    /* 补抽返回伪造引文: bookFact 照常拒收, 入账仍 0 */
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        if (req.characters.length === 1)
+          return JSON.stringify([{ char: "贾宝玉", type: "behavior", statement: "贾宝玉三日没有吃饭", quote: "贾宝玉三日没有吃饭" }]);
+        return JSON.stringify([{ char: "林黛玉", type: "behavior", statement: "林黛玉在窗前看花", quote: "林黛玉在窗前看花" }]);
+      }
+    }));
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH_TOP], CHARS, { aliasMap: ALIAS_MAP });
+    const st = fin.ledgerAudit.stats;
+    t("补抽守卫: 伪造引文被拒 (rejected_noevidence=1, topupBooked=0)",
+      st.rejected_noevidence === 1 && st.topupBooked === 0 && st.topupCalls === 1 && !fin["贾宝玉"]);
+  }
+  {
+    /* 补抽两次都失败: 该块正常完成, checkpoint 正常落盘 */
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        if (req.characters.length === 1) return "永远垃圾";
+        return JSON.stringify([{ char: "林黛玉", type: "behavior", statement: "林黛玉在窗前看花", quote: "林黛玉在窗前看花" }]);
+      }
+    }));
+    const cp = {};
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH_TOP], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    const st = fin.ledgerAudit.stats;
+    t("补抽失败: 两次尝试后跳过 (topupCalls=2), 整轮完成", st.topupCalls === 2 && !!fin["林黛玉"]);
+    t("补抽失败: 不记跳块, checkpoint 照常落盘主 pass 事实",
+      st.skippedChunks === 0 && cp["ledger|chT1"] && cp["ledger|chT1"].facts.length === 1);
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });
