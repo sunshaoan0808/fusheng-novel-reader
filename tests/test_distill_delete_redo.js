@@ -124,5 +124,44 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   ok(/wipeOutputs: wipeOutputs/.test(pkgSrc), 'DISTILL_PACKAGE 导出 wipeOutputs');
 }
 
+{ // 孤儿准备守卫：包已删、落盘准备还在时，maybeRestorePrep 必须就地清掉而非还魂
+  const ui = fs.readFileSync('www/rp/distill_ui.js', 'utf8');
+  function fnBody(name) {
+    const i = ui.indexOf('function ' + name + '(');
+    const j = ui.indexOf('\nfunction ', i + 10);
+    return ui.slice(i, j < 0 ? undefined : j);
+  }
+  const ls = new Map();
+  const localStorage = {
+    getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+    setItem: (k, v) => ls.set(k, String(v)),
+    removeItem: (k) => ls.delete(k),
+  };
+  const sb2 = {
+    console, JSON, Object, Array, String, Math, localStorage,
+    S: { text: 'x'.repeat(10), fileName: '测试书文件', discovered: [], selected: {}, charModes: {}, plan: null, depth: 'full', pkg: null, step: 0, restoredPrep: false },
+    RUNS: {},
+    DISTILL_PACKAGE: {
+      getPackage: () => null,
+      listPackages: () => [],
+      createPackage: () => { throw new Error('孤儿准备不许新建包还魂'); },
+      updatePackage: () => {},
+    },
+    ensureCharModes: () => {},
+  };
+  const ctx2 = vm.createContext(sb2);
+  const code = ['pickKeyFor', 'prepKeyFor', 'savePrep', 'readPrep', 'clearPrep', 'maybeRestorePrep']
+    .map(fnBody).join('\n');
+  vm.runInContext(code, ctx2);
+  const fileName = '测试书文件';
+  ls.set(sb2.prepKeyFor(fileName), JSON.stringify({ fileName, pkgId: 'pkg_gone', textLen: 10, discovered: [{ name: '甲' }], selected: { '甲': true } }));
+  ls.set(sb2.pickKeyFor(fileName), JSON.stringify({ '甲': true }));
+  const restored = sb2.maybeRestorePrep();
+  ok(restored === false, '孤儿准备不恢复');
+  ok(!ls.has(sb2.prepKeyFor(fileName)), '孤儿准备被就地清除');
+  ok(!ls.has(sb2.pickKeyFor(fileName)), '孤儿选角记忆一并清除');
+  ok(sb2.S.discovered.length === 0, '不按残余灌入发现结果');
+}
+
 console.log(`distill_delete_redo: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

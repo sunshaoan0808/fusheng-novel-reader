@@ -708,6 +708,15 @@ function maybeRestorePrep(){
   if(!p) return false;
   if(p.textLen && p.textLen !== S.text.length) return false;   // 同名不同书, 不恢复
   if(p.pkgId && RUNS[p.pkgId]) return false;                    // 正在跑: run 体系接管
+  if(p.pkgId && !DISTILL_PACKAGE.getPackage(p.pkgId) &&
+     !DISTILL_PACKAGE.listPackages().some(function(x){ return x.id === p.pkgId; })){
+    /* 准备所属的包已经不存在 = 那个包被删过, 这份落盘准备是旧版删除没清掉的
+     * 残余。原地清掉 (连选角记忆), 不许再按它还魂 —— 旧逻辑在这里会直接
+     * createPackage 新建一个包, 删过的书因此原样复活 (2026-12-06 真机实报)。 */
+    clearPrep(p.fileName);
+    try{ localStorage.removeItem(pickKeyFor(p.fileName)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return false;
+  }
   S.discovered = p.discovered;
   S.selected = p.selected || {};
   S.charModes = (p.charModes && typeof p.charModes === "object") ? p.charModes : {};
