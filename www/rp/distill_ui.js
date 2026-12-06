@@ -1559,6 +1559,7 @@ async function onStartDistill(){
         onProgress: function(d, t, m){ prog("[剧情] " + m, 65 + d / t * 20); },
         onCheckpoint: function(){ onCkpt(); }
       });
+      saveCkpt(true);   /* 梗概全部产出即强制落盘: 此后强杀, 续蒸也不重跑梗概 */
       abortGuard();
       var sections = await DISTILL_PLOT.buildOutline(summaries, {});
       var conflicts = await DISTILL_PLOT.extractConflicts(sections, {});

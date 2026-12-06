@@ -731,6 +731,33 @@ async function distillNovelLedger(chunks, characters, opts){
       await waitPause();
       if(shouldAbort()) aborted = true;
     }
+    /* 合成断点 (2026-12-07 用户实报修复): 阶段一 (抽取) 有 checkpoint、
+     * 阶段二 (合成) 原先没有 —— 续蒸时每人最多 3 个阶段的合成调用全额
+     * 重跑, 观感与花费都像从头再来。合成结果按「事实指纹」落 checkpoint:
+     * 指纹取该角色事实的 seq+陈述哈希; 事实没变就整段复用 (仍触发
+     * onCharacterDone 照常落卡), 事实变了 (新块补进/失败块重试成功)
+     * 只重合成这一个人。 */
+    var factsSig = facts.length + ":" + (function(){
+      var h = 5381;
+      var joined = facts.map(function(f){ return (f.seq || 0) + "|" + (f.statement || ""); }).join("\n");
+      for(var fi = 0; fi < joined.length; fi++){ h = ((h << 5) + h + joined.charCodeAt(fi)) | 0; }
+      return (h >>> 0).toString(36);
+    })();
+    var synthKey = "synth|" + ch;
+    var cachedSynth = checkpoint[synthKey];
+    if(!aborted && cachedSynth && cachedSynth.sig === factsSig && cachedSynth.fields){
+      var restoredEntry = {fields: cachedSynth.fields, chunks: cachedSynth.chunks || 0,
+        details: cachedSynth.details || [], conflicts: cachedSynth.conflicts || [],
+        gateFailures: cachedSynth.gateFailures || []};
+      try{ Object.defineProperty(restoredEntry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      final[ch] = restoredEntry;
+      if(opts.onCharacterDone){
+        try{ opts.onCharacterDone(ch, restoredEntry); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
+      done++;
+      onProgress(done, total, "账本恢复合成 " + ch + " (断点命中, 零调用)");
+      continue;
+    }
     var stageFields = {early: {}, mid: {}, late: {}};
     var gateFailures = [], details = [];
     var stages = ["early", "mid", "late"];
@@ -802,6 +829,11 @@ async function distillNovelLedger(chunks, characters, opts){
       conflicts: audit.conflicts.filter(function(c){ return c.charId === ch; }), gateFailures: gateFailures};
     try{ Object.defineProperty(entry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     final[ch] = entry;
+    /* 合成结果落断点 (赶在 onCharacterDone 之前: UI 在回调里强制存盘,
+     * 这一笔正好搭车持久化) */
+    checkpoint[synthKey] = {sig: factsSig, fields: merged, chunks: entry.chunks,
+      details: details, conflicts: entry.conflicts, gateFailures: gateFailures};
+    if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     if(opts.onCharacterDone){
       try{ opts.onCharacterDone(ch, entry); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
