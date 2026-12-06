@@ -162,6 +162,24 @@ function deletePackage(id){
   saveIndex(idx);
 }
 
+/* 整本重蒸用: 只清产物 (角色卡 + 全部数据分区), 保留 meta 与索引 ——
+ * 包还在、角色名单还在, 只是回到「未蒸馏」状态。 */
+function wipeOutputs(id){
+  var pkg = getPackage(id);
+  var keys = [];
+  DATA_KEYS.forEach(function(k){ keys.push(PREFIX + id + "_" + k); });
+  ((pkg && pkg.characters) || []).forEach(function(c){
+    keys.push(PREFIX + id + "_char_" + c.name);
+  });
+  try{
+    for(var i = 0; i < localStorage.length; i++){
+      var k = localStorage.key(i);
+      if(k && k.indexOf(PREFIX + id + "_") === 0 && !/_meta$/.test(k) && keys.indexOf(k) < 0) keys.push(k);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  keys.forEach(function(k){ _storeDel(k); });
+}
+
 // 导出为 JSON (分享)
 function exportPackage(id){
   var pkg = getPackage(id);
@@ -194,6 +212,7 @@ return {
   saveData: saveData,
   getData: getData,
   deletePackage: deletePackage,
+  wipeOutputs: wipeOutputs,
   exportPackage: exportPackage
 };
 })();

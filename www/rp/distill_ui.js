@@ -69,6 +69,73 @@ function ckptExists(k){
   try{ return !!(typeof RP_STORE !== "undefined" && RP_STORE.hasIdbMark && RP_STORE.hasIdbMark(k)); }catch(e){ return false; }
 }
 
+/* 断点键登记册: 一个包一生用过的全部断点键 (整本/单人重蒸/粗蒸升级各一把,
+ * 指纹口径互不相同)。删除与整本重蒸时按登记册逐个清 —— 漏一把, 下次导入
+ * 同一本书就会以「断点续跑」的形式还魂 (用户实报: 删了蒸馏内容再导入还有残余)。 */
+var CKPT_ALL_KEY = "nd_distill_ckpt_all";
+function registerCkptKey(pkgId, ckptKey){
+  if(!pkgId || !ckptKey) return;
+  try{
+    var all = JSON.parse(localStorage.getItem(CKPT_ALL_KEY) || "{}");
+    var arr = all[pkgId] || [];
+    if(arr.indexOf(ckptKey) < 0){ arr.push(ckptKey); all[pkgId] = arr; localStorage.setItem(CKPT_ALL_KEY, JSON.stringify(all)); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function collectPkgCkptKeys(pkgId){
+  var set = {};
+  try{
+    var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
+    if(ci[pkgId]) set[ci[pkgId]] = 1;
+    var all = JSON.parse(localStorage.getItem(CKPT_ALL_KEY) || "{}");
+    (all[pkgId] || []).forEach(function(k){ set[k] = 1; });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 存量兜底: 登记册上线前写下的单人断点没有登记, 按指纹口径现场推导 */
+  try{
+    var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+    var sess = readSession(pkgId);
+    var depths = {};
+    depths[(sess && sess.depth) || "full"] = 1; depths["full"] = 1;
+    if(pkg){
+      var names = (pkg.characters || []).map(function(c){ return c.name; });
+      Object.keys(depths).forEach(function(d){
+        if(sess && sess.fileName && names.length)
+          set["nd_distill_ckpt_" + ckptFingerprint(sess.fileName, names, d)] = 1;
+        names.forEach(function(n){ set["nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [n], d)] = 1; });
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return Object.keys(set);
+}
+/* 彻底清掉一个包的全部运行态: 断点 (登记册+推导兜底)、向导准备、选角记忆、会话。
+ * 删除包与整本重蒸共用; 包本体数据由调用方决定删 (deletePackage) 还是清 (wipeOutputs)。 */
+function wipePkgRuntimeState(pkgId){
+  collectPkgCkptKeys(pkgId).forEach(function(k){ ckptStoreDel(k); });
+  try{
+    var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
+    if(ci[pkgId]){ delete ci[pkgId]; localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci)); }
+    var all = JSON.parse(localStorage.getItem(CKPT_ALL_KEY) || "{}");
+    if(all[pkgId]){ delete all[pkgId]; localStorage.setItem(CKPT_ALL_KEY, JSON.stringify(all)); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 向导准备/选角按书指纹存、与包脱钩: 从会话与落盘准备反查这本书的文件名再清 */
+  var fileNames = {};
+  try{
+    var sess = readSession(pkgId);
+    if(sess && sess.fileName) fileNames[sess.fileName] = 1;
+    for(var i = 0; i < localStorage.length; i++){
+      var k = localStorage.key(i);
+      if(k && k.indexOf("nd_distill_prep_") === 0){
+        var pp = JSON.parse(localStorage.getItem(k) || "null");
+        if(pp && pp.pkgId === pkgId && pp.fileName) fileNames[pp.fileName] = 1;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  Object.keys(fileNames).forEach(function(fn){
+    clearPrep(fn);
+    try{ localStorage.removeItem(pickKeyFor(fn)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  });
+  clearSession(pkgId);
+}
+
 /* 未完成蒸馏的会话记录: 与断点 (nd_distill_ckpt_*) 配套 —— 断点存块级进度,
  * 会话存"哪本书/哪些角色/哪个包/已完成几个", 让续蒸入口找得到、说得清。
  * 并行蒸馏后按包存多条 (nd_distill_sessions = {pkgId: sess});
@@ -445,7 +512,7 @@ function renderUpload(){
    * 已选态且「下一步」点亮; 没书时按钮禁用 (CSS 已给 disabled 灰化, 不再假可点) */
   var hasFile = !!(S.text && S.fileName);
   var fileInfo = hasFile ? (S.fileName + ".txt · " + S.text.length + " 字 · " + (S.chunks ? S.chunks.length : 0) + " 块") : "";
-  return `<div id="d_resume_slot">${resumeBannerHtml()}</div><div class="card">
+  return `<div id="d_resume_slot">${resumeBannerHtml()}${redoBannerHtml()}</div><div class="card">
     <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim);margin-bottom:12px">
       上传小说，自动发现角色，蒸馏成剧本包。生成走你在设置里配的模型接口。
     </div>
@@ -1198,6 +1265,7 @@ function onFile(e){
     paintResumeBanner();
     /* 这本书若有上次没走完的准备 (发现/勾选/计划), 直接恢复到那一步,
      * 不用再花一次发现的钱。恢复成功会重渲染到对应步。 */
+    if(tryAdoptRedo()){ render(); return; }
     if(maybeRestorePrep()) render();
   };
   rd.readAsArrayBuffer(file);
@@ -1311,6 +1379,7 @@ async function onStartDistill(){
     var _ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
     _ci[run.pkgId] = ckptKey;
     localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(_ci));
+  registerCkptKey(run.pkgId, ckptKey);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var checkpoint = {};
   try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1582,6 +1651,7 @@ function openPackage(id){
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${id}">🔍 审计员</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${id}">🎭 人格探针</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${esc(id)}">🧾 蒸馏审计</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="redoPackage" data-did="${escA(id)}">🔁 重新蒸馏</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     ${cards.map(function(c){
@@ -1848,6 +1918,7 @@ async function startRedo(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var depth = (readSession(R.pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [R.name], depth);
+  registerCkptKey(R.pkgId, ckptKey);
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
@@ -1968,6 +2039,7 @@ async function startUpgrade(pkgId, name){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var depth = (readSession(pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [name], depth);
+  registerCkptKey(pkgId, ckptKey);
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
@@ -2333,16 +2405,9 @@ function exportPkg(pkgId){
 
 function deleteOnePackage(pkgId){
   if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，先在进度详情里中止它，再删除"); return; }
-  // 连带清掉这个包的断点（断点键按内容指纹生成，不绑 pkg id）
-  try{
-    var ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
-    if(ci[pkgId]){
-      ckptStoreDel(ci[pkgId]);
-      delete ci[pkgId];
-      localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci));
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  clearSession(pkgId);
+  /* 彻底删除: 全部断点 (整本+单人+升级, 登记册与指纹推导双路)、向导准备、
+   * 选角记忆、会话, 再加包本体 —— 漏任何一处, 再导入同一本书都会还魂。 */
+  wipePkgRuntimeState(pkgId);
   DISTILL_PACKAGE.deletePackage(pkgId);
 }
 
@@ -2367,6 +2432,56 @@ function deletePackagesFlow(ids){
   S.pkgSel = {};
   S.pkgSelMode = false;
   render();
+}
+
+/* 整本重新蒸馏 (2026-12-06 用户令): 清掉一个包的全部产物与运行态, 保留
+ * 角色名单; 用户重新选一次这本书的文件, 向导跳过发现直接按名单重跑。
+ * 待接管记录按包 id 存, onFile 时按文件名/书名认领。 */
+var REDO_KEY = "nd_distill_redo";
+function readRedoRec(){
+  try{ return JSON.parse(localStorage.getItem(REDO_KEY) || "null"); }catch(e){ return null; }
+}
+function redoPackageFlow(pkgId){
+  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  if(typeof confirm === "function" &&
+     !confirm("重新蒸馏《" + pkg.novel + "》？\n将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。\n重新选择一次这本书的文件即可开始，无法恢复。")) return;
+  var sess = readSession(pkgId);
+  var rec = {pkgId: pkgId, novel: pkg.novel,
+    fileName: (sess && sess.fileName) || pkg.novel,
+    characters: pkg.characters || [],
+    charModes: (sess && sess.charModes) || null, ts: Date.now()};
+  wipePkgRuntimeState(pkgId);
+  DISTILL_PACKAGE.wipeOutputs(pkgId);
+  try{ localStorage.setItem(REDO_KEY, JSON.stringify(rec)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  S.step = 0;
+  show();
+  render();
+}
+/* onFile 认领重蒸: 名单已保留, 跳过发现直接落到选角步 (step 2) */
+function tryAdoptRedo(){
+  var rec = readRedoRec();
+  if(!rec) return false;
+  if(rec.fileName !== S.fileName && rec.novel !== S.fileName) return false;
+  var pkg = DISTILL_PACKAGE.getPackage(rec.pkgId);
+  if(!pkg) return false;
+  S.pkg = pkg;
+  S.discovered = rec.characters || [];
+  S.selected = {};
+  S.discovered.forEach(function(c){ S.selected[c.name] = true; });
+  S.charModes = rec.charModes || {};
+  ensureCharModes();
+  try{ localStorage.removeItem(REDO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  S.step = 2;
+  return true;
+}
+function redoBannerHtml(){
+  var rec = readRedoRec();
+  if(!rec) return "";
+  return '<div class="card" style="border-color:var(--gold);margin-bottom:10px"><b>🔁 重新蒸馏《' + esc(rec.novel) + "》</b>"
+    + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">旧产物与断点已清。重新选择这本书的文件即可开始 —— 角色名单已保留 '
+    + ((rec.characters || []).length) + " 个，将跳过发现直接重跑。</div></div>";
 }
 
 function importPkg(file){
@@ -2742,7 +2857,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     });
     html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
     v.innerHTML = html;
-  }, auditFix: auditFix, exportPkg: exportPkg, deletePackage: deletePackageFlow, regenOpenings: regenOpenings};
+  }, auditFix: auditFix, exportPkg: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
 
 /* 点击事件委托（XSS 修复 2026-10-13）：替代全部内联 onclick 字符串模板。
  * 动态值走 data-* 属性（escA 做 HTML 属性转义，含双引号）；dataset 读出即原文，
@@ -2765,6 +2880,7 @@ function onDelegatedClick(e){
     switch(act){
       case "openPackage": api.openPackage(d.did); break;
       case "deletePackage": api.deletePackage(d.did); break;
+      case "redoPackage": redoPackageFlow(d.did); break;
       case "pkgSelMode": S.pkgSelMode = !S.pkgSelMode; if(!S.pkgSelMode) S.pkgSel = {}; render(); break;
       case "togglePkgSel": S.pkgSel[d.did] = !S.pkgSel[d.did]; render(); break;
       case "pkgSelAll":
