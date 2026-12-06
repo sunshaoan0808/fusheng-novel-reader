@@ -5,6 +5,8 @@
 var DISTILL_LLM = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+function __fetch(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
+
 
 
 function cfg(){
@@ -131,7 +133,7 @@ async function chatInner(messages, opts, sink){
         if(!dropTemp) body.temperature = opts.temp || 0.7;
         var maxTok = parseInt(opts.maxTokens, 10);
         if(maxTok > 0) body.max_tokens = maxTok;
-        var r = await fetch(url, {
+        var r = await __fetch(url, {
           method: "POST",
           headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.base)),
           body: JSON.stringify(body),

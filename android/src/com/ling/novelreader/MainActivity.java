@@ -56,6 +56,88 @@ public class MainActivity extends Activity {
         /* P1#3: 单次桥调用大小上限（纵深防御）。sharePng/ndFileWrite 在解码/分配前
          * 先做廉价长度预检，避免恶意超大输入直接触发 OOM（2GB 配额检查在分配之后，拦不住）。 */
         private static final long ND_SINGLE_OP_MAX = 5L * 1024 * 1024;
+
+        /* 原生网络通道（2026-12-06，配合 rp/netfetch.js）：OpenCode Go 网关的
+         * 跨域策略不许浏览器带 x-opencode-session 头，WebView fetch 永远发不出
+         * Go 请求；原生 HttpURLConnection 不受跨域限制。JS 把请求参数经桥交来，
+         * 这里在独立线程发出、响应分片（Base64）经 evaluateJavascript 回灌：
+         * __ndFetchHead(id,status) / __ndFetchChunk(id,b64) / __ndFetchDone(id)
+         * / __ndFetchError(id,msg)。中止由 JS 侧 AbortSignal 触发 ndFetchAbort。 */
+        private final java.util.concurrent.ConcurrentHashMap<String, java.net.HttpURLConnection> ndFetchConns =
+            new java.util.concurrent.ConcurrentHashMap<>();
+        private void ndJs(final String js){
+            runOnUiThread(() -> {
+                try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
+            });
+        }
+        @JavascriptInterface
+        public void ndFetchAbort(final String id){
+            java.net.HttpURLConnection c = ndFetchConns.remove(id);
+            if (c != null) { try { c.disconnect(); } catch (Exception e) {} }
+        }
+        @JavascriptInterface
+        public void ndFetch(final String id, final String method, final String url,
+                            final String headersJson, final String body){
+            if(!pageAllowed()) return;
+            if(id == null || url == null || !url.startsWith("https://")) return;
+            if(body != null && body.length() > 20 * 1024 * 1024){
+                ndJs("window.__ndFetchError && window.__ndFetchError("
+                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote("请求体过大") + ")");
+                return;
+            }
+            new Thread(() -> {
+                java.net.HttpURLConnection conn = null;
+                try {
+                    conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    ndFetchConns.put(id, conn);
+                    conn.setConnectTimeout(30000);
+                    conn.setReadTimeout(600000);
+                    conn.setRequestMethod(method == null || method.isEmpty() ? "GET" : method);
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (headersJson != null && !headersJson.isEmpty()){
+                        org.json.JSONObject h = new org.json.JSONObject(headersJson);
+                        java.util.Iterator<String> it = h.keys();
+                        while (it.hasNext()){
+                            String k = it.next();
+                            conn.setRequestProperty(k, h.optString(k, ""));
+                        }
+                    }
+                    if (body != null && !body.isEmpty()){
+                        byte[] bytes = body.getBytes("UTF-8");
+                        conn.setDoOutput(true);
+                        conn.setRequestProperty("Content-Length", String.valueOf(bytes.length));
+                        java.io.OutputStream os = conn.getOutputStream();
+                        os.write(bytes);
+                        os.flush();
+                        os.close();
+                    }
+                    int status = conn.getResponseCode();
+                    ndJs("window.__ndFetchHead && window.__ndFetchHead("
+                        + org.json.JSONObject.quote(id) + "," + status + ")");
+                    java.io.InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    if (in != null){
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = in.read(buf)) != -1){
+                            if (n == 0) continue;
+                            String b64 = Base64.encodeToString(java.util.Arrays.copyOf(buf, n), Base64.NO_WRAP);
+                            ndJs("window.__ndFetchChunk && window.__ndFetchChunk("
+                                + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(b64) + ")");
+                        }
+                        in.close();
+                    }
+                    ndJs("window.__ndFetchDone && window.__ndFetchDone("
+                        + org.json.JSONObject.quote(id) + ")");
+                } catch (Exception e) {
+                    ndJs("window.__ndFetchError && window.__ndFetchError("
+                        + org.json.JSONObject.quote(id) + ","
+                        + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                } finally {
+                    ndFetchConns.remove(id);
+                    if (conn != null) { try { conn.disconnect(); } catch (Exception e) {} }
+                }
+            }).start();
+        }
         @JavascriptInterface
         public void sharePng(final String base64Png, final String fileName) {
             if(!pageAllowed()) return;

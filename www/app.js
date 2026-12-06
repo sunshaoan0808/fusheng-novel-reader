@@ -440,9 +440,10 @@ $("#c_key").placeholder = "已保存（留空 = 不修改）";
 alert("已保存");
 };
 function __apiHdrSafe(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+function __apiFetchSafe(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
 async function _api(path, cfg, method, body){
 const base = (cfg.base||"").replace(/\/+$/,"");
-const r = await fetch(`${base}${path}`, {
+const r = await __apiFetchSafe(`${base}${path}`, {
 method: method||"GET",
 headers:Object.assign({"Content-Type":"application/json"},
 cfg.key?{"Authorization":`Bearer ${cfg.key}`}:{}, __apiHdrSafe(cfg.base)),

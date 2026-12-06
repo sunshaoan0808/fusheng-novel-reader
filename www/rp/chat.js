@@ -7,6 +7,8 @@
 const RP_NET = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+function __fetch(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
+
 
 
 /* HTTP 错误带上状态码(2026-11-23): 报错文案要按 400/429/5xx 分工,
@@ -22,7 +24,7 @@ var adapters = {
     defaultContext: 8192,
     listModels: async function(cfg){
       var base = cfg.base.replace(/\/+$/, "");
-      var r = await fetch(base + "/models", {
+      var r = await __fetch(base + "/models", {
         headers: Object.assign({}, cfg.key ? {"Authorization": "Bearer " + cfg.key} : {}, __hdr(cfg.base)),
       });
       if(!r.ok) throw new Error("HTTP " + r.status);
@@ -205,7 +207,7 @@ async function continueOnce(cfg, messages, partial, temperature, extra){
     {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024});
   var r;
   try{
-    r = await fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __fetch(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               signal: ts.signal});
   }catch(e){
@@ -236,7 +238,7 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
     topP: ex.topP, maxTokens: ex.maxTokens});
   var r;
   try{
-    r = await fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __fetch(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               /* P1-2: 透传取消信号；无信号时 __mkTimeout 给默认截止 */
                               signal: ts.signal});
@@ -285,7 +287,7 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
   var ts = __mkTimeout(cfg, ex);
   var r;
   try{
-    r = await fetch(base + "/chat/completions", {method: "POST",
+    r = await __fetch(base + "/chat/completions", {method: "POST",
       headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.base)),
       body: JSON.stringify(body), signal: ts.signal});
   }catch(e){
@@ -318,7 +320,7 @@ async function generateImage(cfg, prompt, model){
    * 留空才共用聊天的 base/key。 */
   var eb = (cfg.imgBase || cfg.base || "").replace(/\/$/, "");
   var ek = cfg.imgKey || cfg.key;
-  var r = await fetch(eb + "/images/generations", {
+  var r = await __fetch(eb + "/images/generations", {
     method: "POST",
     headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + ek}, __hdr(eb)),
     body: JSON.stringify({model: model, prompt: prompt, n: 1,
@@ -332,7 +334,7 @@ async function generateImage(cfg, prompt, model){
   throw new Error("生图返回为空");
 }
 async function tts(cfg, text, model, voice){
-  var r = await fetch(apiBase(cfg) + "/audio/speech", {
+  var r = await __fetch(apiBase(cfg) + "/audio/speech", {
     method: "POST",
     headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
     body: JSON.stringify({model: model, input: text.slice(0, 800), voice: voice || "alloy"}),
@@ -349,7 +351,7 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens});
-  var r = await fetch(q.url, {method: "POST", headers: q.headers,
+  var r = await __fetch(q.url, {method: "POST", headers: q.headers,
     body: JSON.stringify(q.body), signal: opts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
@@ -472,7 +474,7 @@ async function completeTools(cfg, messages, temperature, tools, extra){
     var ts = __mkTimeout(cfg, extra || {});
     var r;
     try{
-      r = await fetch(q.url, {method: "POST", headers: q.headers, body: JSON.stringify(q.body), signal: ts.signal});
+      r = await __fetch(q.url, {method: "POST", headers: q.headers, body: JSON.stringify(q.body), signal: ts.signal});
     }catch(e){ ts.clear(); if(ts.timedOut()) throw __timeoutErr(ts); throw e; }
     ts.clear();
     if(!r.ok) throw httpErr(r.status);

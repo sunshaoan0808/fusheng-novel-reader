@@ -7,6 +7,8 @@
 var RP_SOUL_CFG = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+function __fetch(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
+
 
 
 var PROFILES_KEY = "nd_api_profiles";
@@ -174,7 +176,7 @@ async function testProfile(name){
   if(!cfg.base || !cfg.key){ say("地址或 Key 为空（主配置也没填）"); return; }
   say("正在测试 " + (p.name || "") + " …");
   try{
-    var r = await fetch(cfg.base.replace(/\/+$/, "") + "/chat/completions", {
+    var r = await __fetch(cfg.base.replace(/\/+$/, "") + "/chat/completions", {
       method: "POST",
       headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
       body: JSON.stringify({model: cfg.model, messages: [{role: "user", content: "hi"}],

@@ -6,6 +6,8 @@
 var LLM_ROLES = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+function __fetch(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
+
 
 
 var PKEY = "nd_llm_providers_v1";
@@ -85,7 +87,7 @@ async function fetchModels(id){
   var p = providerById(id);
   if(!p) throw new Error("厂家不存在");
   if(!p.base || !p.key) throw new Error("先填好接口地址与 Key");
-  var resp = await fetch(p.base.replace(/\/$/, "") + "/models",
+  var resp = await __fetch(p.base.replace(/\/$/, "") + "/models",
     {headers: Object.assign({"Authorization": "Bearer " + p.key}, __hdr(p.base))});
   if(!resp.ok){
     var eb = ""; try{ eb = await resp.text(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
