@@ -26,7 +26,7 @@ function defaultChapter(card){
 try{
 var ts = String((card && card.fields && card.fields.timeline_stage) || "");
 for(var i = 0; i < STAGE_MAP.length; i++) if(STAGE_MAP[i][0].test(ts)) return STAGE_MAP[i][1];
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return DEFAULT_CH;
 }
 /* 返回 {chapter, manual} */
@@ -37,12 +37,12 @@ if(raw!= null){
 var v = JSON.parse(raw);
 if(v && v.chapter!= null) return {chapter: clampCh(v.chapter), manual: true};
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {chapter: defaultChapter(card), manual: false};
 }
 function setS(chatId, chapter){
 var c = clampCh(chapter);
-try{ localStorage.setItem(storeKey(chatId), JSON.stringify({chapter: c}));}catch(e){}
+try{ localStorage.setItem(storeKey(chatId), JSON.stringify({chapter: c}));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return c;
 }
 function fmtChapter(ch){ return "第" + ch + "回";}
@@ -50,7 +50,7 @@ function fmtChapter(ch){ return "第" + ch + "回";}
 function enabled(){
 try{
 if(typeof getRpCfg === "function"){ var c = getRpCfg(); return c.temporal!== false;}
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;
 }
 
@@ -64,7 +64,7 @@ _loading = fetch(CAL_URL).then(function(r){ if(!r.ok) throw new Error("http"); r
 .catch(function(){ _loading = null;
 /* P2-5: fetch 失败不再永远静默——一次性提示（固定文案防刷屏），时序检索自动降级为不可用 */
 if(!_failNotified){ _failNotified = true;
-  try{ if(typeof rpToast === "function") rpToast("事件日历加载失败，时序检索（往事注入）本次不可用"); }catch(e){} }
+  try{ if(typeof rpToast === "function") rpToast("事件日历加载失败，时序检索（往事注入）本次不可用"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 return null;});
 return _loading;
 }
@@ -88,7 +88,7 @@ for(i = 0; i < chars.length && i < 5; i++){ c = chars[i]; if(c && text.indexOf(c
 return s;
 }
 function est(s){
-try{ if(typeof RP_MEM!== "undefined" && RP_MEM.estTokens) return RP_MEM.estTokens(s);}catch(e){}
+try{ if(typeof RP_MEM!== "undefined" && RP_MEM.estTokens) return RP_MEM.estTokens(s);}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return Math.max(1, Math.ceil(String(s || "").length / 1.6));
 }
 
@@ -131,7 +131,7 @@ function persons(){
         if(c && !seen[c]){ seen[c] = 1; out.push(c); }
       });
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 

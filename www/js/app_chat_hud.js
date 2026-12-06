@@ -62,16 +62,16 @@ function temporalCardFor(runId, name){
     tc = rcards.find(c=>c.name===(name||"")) || null;
   }catch(e){ tc = null; }
   if(!tc && typeof RP_CARDIMPORT!=="undefined"){
-    try{ tc = RP_CARDIMPORT.find(name||"") || null; }catch(e){}
+    try{ tc = RP_CARDIMPORT.find(name||"") || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return tc;
 }
 function simHint(){
   var novel = "";
-  try{ novel = (((window.__DATA__||{}).runs||{})[CHAT.runId]||{}).novel || ""; }catch(e){}
+  try{ novel = (((window.__DATA__||{}).runs||{})[CHAT.runId]||{}).novel || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(CHAT.mode==="traverse"){
     try{ var t = (typeof RP_TRAVERSE!=="undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
-      if(t && t.worldName) novel = t.worldName; }catch(e){}
+      if(t && t.worldName) novel = t.worldName; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return {novel: novel, worldName: novel};
 }
@@ -95,17 +95,17 @@ function renderSimBar(){
   bar.style.display = (window.__barsVisible === false) ? "none" : "flex";
   /* 导演标识：只显示风格，不剧透具体指令 */
   var dirChip = "";
-  try{ if(typeof RP_DIRECTOR!=="undefined") dirChip = RP_DIRECTOR.briefHTML(simChatKey()); }catch(e){}
+  try{ if(typeof RP_DIRECTOR!=="undefined") dirChip = RP_DIRECTOR.briefHTML(simChatKey()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 方向二：画像动态检索命中可见（点开展示本轮命中字段） */
   var portChip = "";
   try{
     const _lp = window.__lastPortrait;
     if(_lp && _lp.hits && _lp.hits.length && typeof RP_PORTRAIT!=="undefined")
       portChip = `<span class="simchip simact" onclick="event.stopPropagation();portraitDebug()" title="本轮画像动态检索命中字段">🎭 画像·${_lp.hits.length}</span>`;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* Tier1 接线：立绘舞台 chips（在场角色+当前表情，随世界模拟条一起沉浸显隐） */
   var stageChip = "";
-  try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.stageHTML) stageChip = RP_WIRING.stageHTML(); }catch(e){}
+  try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.stageHTML) stageChip = RP_WIRING.stageHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + `<span class="simgo">›</span>`;
 }
 /* 入戏横幅（2026-11-25 ScenePlay 打包）：开启时在模拟条下方挂一条
@@ -128,20 +128,20 @@ function refreshSceneBanner(){
       else head.parentNode.insertBefore(bn, head.nextSibling);
     }
     let brief = "";
-    try{ if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()) brief = RP_WORLDSIM.briefHTML(simChatKey(), simHint()); }catch(e){}
+    try{ if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()) brief = RP_WORLDSIM.briefHTML(simChatKey(), simHint()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     /* brief 是 briefHTML 的既成 HTML 出口（与 renderSimBar 同一注入方式，
      * 字符串拼接而非模板字面量，与 simbar 的既有写法保持一致） */
     let scTx = "";
     try{
       const sc = RP_SCENEPLAY.sceneOf(CHAT.runId, CHAT.name);
       if(sc) scTx = " · 当前场景「" + sc.place + "」第" + sc.beat + "拍";
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     bn.innerHTML = "<span class=\"sp-ico\">🎬</span><span class=\"sp-tx\">入戏中"
       + scTx
       + (brief ? " · " + brief : "") + " · 每轮推进选项已开</span>"
       + "<button class=\"sp-off\" onclick=\"toggleScenePlay(event)\">退出</button>";
     bn.style.display = (window.__barsVisible === false) ? "none" : "flex";
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 画像命中调试弹窗（renderSimBar 的 simchip 入口） */
 window.portraitDebug = ()=>{
@@ -177,7 +177,7 @@ window.simEditor = ()=>{
       const gs = RP_TEMPORAL.getS(key, tc);
       storyCh = gs.chapter; storyManual = gs.manual;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const chOpts = Array.from({length:120},(_,i)=>`<option value="${i+1}" ${i+1===storyCh?"selected":""}>第${i+1}回</option>`).join("");
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
   <div class="card"><h3>${icon("clock",15)} 时间</h3>

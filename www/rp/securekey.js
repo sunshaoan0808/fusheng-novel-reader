@@ -99,7 +99,7 @@
   SP.setItem = function(k, v){
     if(isLS(this) && Object.prototype.hasOwnProperty.call(PROTECTED, k)){
       var s = String(v);
-      try{ s = strip(String(k), s); }catch(e){}
+      try{ s = strip(String(k), s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return oSet.call(this, k, s);
     }
     return oSet.apply(this, arguments);
@@ -109,7 +109,7 @@
     return oRem.apply(this, arguments);
   };
   SP.clear = function(){
-    if(isLS(this)){ try{ if(typeof A.ndSecretClear === "function") A.ndSecretClear(); }catch(e){} }
+    if(isLS(this)){ try{ if(typeof A.ndSecretClear === "function") A.ndSecretClear(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
     return oClr.apply(this, arguments);
   };
   state.enabled = true; state.reason = "ok";
@@ -121,6 +121,6 @@
       if(raw == null || raw.indexOf(MARK) >= 0) return;
       var out = strip(k, raw);
       if(out !== raw && out.indexOf(MARK) >= 0){ oSet.call(LS, k, out); state.migrated++; }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
 })(typeof window !== "undefined" ? window : globalThis);

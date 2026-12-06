@@ -43,7 +43,7 @@ ACHV_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
 }
 /* P2 命名主题切换 */
 window.setThemeUI = (id)=>{
-try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){}
+try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 showSettings();
 };
 function themeCardsHTML(){
@@ -88,7 +88,7 @@ const snap = { base: curDef.custom ? curDef.base : curDef.id,
                font: RP_THEME.getFont ? RP_THEME.getFont() : "" };
 RP_THEME.saveCustom(nm, snap);
 showSettings();
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* ---------- 动效（预设组 × 速度档，RP_MOTION） ---------- */
 function motionCardsHTML(){
@@ -108,11 +108,11 @@ const b = document.getElementById("motionbox");
 if(b) b.innerHTML = motionCardsHTML();
 }
 window.setMotionUI = (id)=>{
-try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setPreset(id); }catch(e){}
+try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setPreset(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshMotionBox();
 };
 window.setMotionSpeedUI = (id)=>{
-try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setSpeed(id); }catch(e){}
+try{ if(typeof RP_MOTION !== "undefined") RP_MOTION.setSpeed(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshMotionBox();
 };
 window.delCustomThemeUI = async (id)=>{
@@ -123,7 +123,7 @@ const wasActive = RP_THEME.get() === id;
 RP_THEME.removeCustom(id);
 if(wasActive) RP_THEME.apply("moye");
 showSettings();
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* ---------- 文字阴影（关/柔/浓，RP_TSHADOW） ---------- */
 function tshadowCardsHTML(){
@@ -140,7 +140,7 @@ const b = document.getElementById("tshadowbox");
 if(b) b.innerHTML = tshadowCardsHTML();
 }
 window.setTShadowUI = (id)=>{
-try{ if(typeof RP_TSHADOW !== "undefined") RP_TSHADOW.apply(id, true); }catch(e){}
+try{ if(typeof RP_TSHADOW !== "undefined") RP_TSHADOW.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshTShadowBox();
 };
 /* ---------- 对话样式（无框/毛玻璃/气泡，RP_MSGSTYLE） ---------- */
@@ -158,12 +158,12 @@ const b = document.getElementById("chatstylebox");
 if(b) b.innerHTML = chatstyleCardsHTML();
 }
 window.setChatStyleUI = (id)=>{
-try{ if(typeof RP_MSGSTYLE !== "undefined") RP_MSGSTYLE.apply(id, true); }catch(e){}
+try{ if(typeof RP_MSGSTYLE !== "undefined") RP_MSGSTYLE.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshChatStyleBox();
 };
 /* 字体组切换（内置开源字体，rp/theme.js RP_FONT；预览用该组标题字体渲染） */
 window.setFontUI = (id)=>{
-try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){}
+try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 showSettings();
 };
 function fontCardsHTML(){
@@ -184,12 +184,12 @@ return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>`
 const FONT_SCALES = [0.9, 1, 1.15, 1.3];
 function getFontScale(){
   let v = 1;
-  try{ v = parseFloat(localStorage.getItem("nd_font_scale")); }catch(e){}
+  try{ v = parseFloat(localStorage.getItem("nd_font_scale")); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return FONT_SCALES.indexOf(v) >= 0 ? v : 1;   /* 只认设置页给的档位，脏值回落 1 */
 }
-function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){} }
+function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 window.setFontScale = (v)=>{
-  try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){}
+  try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   applyFontScale(); showSettings();
 };
 function fontScaleCardsHTML(){
@@ -216,7 +216,7 @@ window.checkinQuick = ()=>{
   try{
     const r = RP_CHECKIN.checkin();
     if(r && r.isNew) rpToast(`签到成功，已连续 ${r.streak} 天`);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatPicker();
 };
 /* P2 每日签到 */
@@ -246,8 +246,8 @@ return `<div class="setcard"><h3>${icon("calendar",15)} 每日签到</h3>`
 }
 window.checkinUI = ()=>{
 let r = null;
-try{ r = RP_CHECKIN.checkin(); }catch(e){}
-if(r && r.isNew){ try{ rpToast(`签到成功，已连续 ${r.streak} 天`); }catch(e){} }
+try{ r = RP_CHECKIN.checkin(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(r && r.isNew){ try{ rpToast(`签到成功，已连续 ${r.streak} 天`); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 showSettings();
 };
 window.checkinMonth = (d)=>{ window.CHECKIN_M = (window.CHECKIN_M || 0) + d; showSettings(); };
@@ -318,7 +318,7 @@ if(!confirm("最后确认: 真的要清空一切吗？")) return;
 if(typeof window.__wipeAllData === "function"){
   window.__wipeAllData({clearAll:true, reload:true});
 }else{
-  try{ localStorage.clear(); }catch(e){}
+  try{ localStorage.clear(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   location.reload();
 }
 };
@@ -445,7 +445,7 @@ const m = h.find(x=>x && String(x.mid||x.id||"") === String(d.mid||""));
 if(!m) return;
 const put = (stored)=>{
 m.cgImg = stored; if(d.cgId) m.cgId = d.cgId;
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){}
+try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
@@ -455,15 +455,15 @@ map[d.cgId] = stored;
 const keys = Object.keys(map);
 while(keys.length > 30){ delete map[keys.shift()]; }
 localStorage.setItem("nd_cg_art_v1", JSON.stringify(map));
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(key === chatHistKey()){ __chatRenderSig = null; renderChat(); }
 };
 if(typeof d.img === "string" && d.img.indexOf("data:image/") === 0 && typeof window.shrinkImgForStore === "function")
 window.shrinkImgForStore(d.img).then(put).catch(()=>put(d.img));
 else put(d.img);
-}catch(e){}
-}); }catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 function renderChatSearch(){
 const bar = document.getElementById("chatsearch");
 if(!bar) return;
@@ -491,7 +491,7 @@ document.body.classList.remove("tw-active");
 const tys = document.querySelectorAll(".msg.typing");
 for(let i=0;i<tys.length;i++) tys[i].classList.remove("typing");
 }
-}catch(e){} }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 /* 立即打断完成：停掉定时器并整页重渲染出全文 */
 window.twFinish = ()=>{ if(!TW.timer) return; twStop(); __chatRenderSig = null; renderChat(); };
 function twStart(idx, bodyText, cardHTML, mid){
@@ -515,7 +515,7 @@ b0.classList.remove("segd"); }
 /* 播放态瘦身：摘阴影 + 冻结背景呼吸（见 ui42.css .msg.typing）——带模糊阴影的文字
  * 每帧整段重栅格、底下背景还在呼吸缩放，真机上就是闪个不停（用户定位） */
 el0.classList.add("typing"); }
-try{ document.body.classList.add("tw-active"); }catch(e){}
+try{ document.body.classList.add("tw-active"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 TW.timer = setInterval(()=>{
 fi++;
 const done = fi >= frames.length;
@@ -567,7 +567,7 @@ function daySepText(ts){
     let mo = "", dn = 0;
     parts.forEach(p => { if(p.type === "month") mo = p.value; if(p.type === "day") dn = parseInt(p.value, 10); });
     if(mo && dn >= 1 && dn <= 30) datePart = mo + __LUNAR_DAYS[dn - 1];
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!datePart) datePart = (d.getMonth() + 1) + "月" + d.getDate() + "日";
   const h = d.getHours();
   const sc = __SHICHEN[Math.floor(((h + 1) % 24) / 2)] + "时" + (h % 2 === 1 ? "初" : "正");
@@ -590,7 +590,7 @@ function animateWireNum(log){
       if(p < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function renderChat(forceBottom){
 twStop(); /* 新渲染进来（发消息/切tab/新回复）先停掉旧动画 */
@@ -607,7 +607,7 @@ const _sig = chatRenderSig(_k, h);
 const _domFresh = !log.firstChild;
 if(_sig === __chatRenderSig && !(_domFresh && h.length)){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
-  if(forceBottom){ try{ markProgScroll(); }catch(e){} try{ log.scrollTop = log.scrollHeight; }catch(e){} }
+  if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return;
 }
 __chatRenderSig = _sig;
@@ -690,9 +690,9 @@ if(memBtn){ try{
   if(!localStorage.getItem("nd_memhit_tip")){
     localStorage.setItem("nd_memhit_tip", "1");
     setTimeout(()=>{ const _tip = ()=>{ rpToast("🧠 表示这条回复参考了记忆 / 世界书，点它查看明细"); };
-      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2600) : _tip(); }catch(e){} }, 1200);
+      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2600) : _tip(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1200);
   }
-}catch(e){} }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 if(m.ghost){
 /* 失败提示: 工具条直接常显「重试/删除」, 不藏在点按后面 */
 extra = `<div class="ghostbar"><button onclick="event.stopPropagation();retryGhost(${jq(idx)})">↻ 重试</button>`
@@ -766,11 +766,11 @@ return __sep + `<div class="msg ${m.role==="user"?"me":""}${mtype==="narr"?" nar
 + `</div>`;
 }).join("") || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 renderCtxBar();
-try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){} /* v42: 群聊立绘跟随最近发言者 */
+try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 群聊立绘跟随最近发言者 */
 if(stick){ markProgScroll(); log.scrollTop = log.scrollHeight; }
 renderWsBar();
 renderSimBar();
-try{ refreshSceneBanner(); }catch(e){}
+try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 animateWireNum(log);
 /* P2 打字机：只对"本会话内新到达的最新一条 AI 消息"做逐字动画；
  * 打开已有聊天时现存消息一律先登记为已见、直接全文呈现（修冷启动重播狂闪） */
@@ -795,9 +795,9 @@ seen.add(tok);
 TW.key = key;
 }
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v42-10: 流式中且还没有 live 气泡 → 末尾补上等待态（innerHTML 重建会冲掉它） */
-try{ showPenWait(); }catch(e){}
+try{ showPenWait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* S-4 召回指示器 (对标 Kindroid 紫色脑图标): 点 🧠 展开"这次想起了什么" */
 window.toggleMemHits = (idx)=>{

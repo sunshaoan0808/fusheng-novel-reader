@@ -158,7 +158,7 @@ class ZoneStore {
     const subs = this.subscribers.get(zone);
     if (subs) {
       for (const cb of subs) {
-        try { cb(value, zone); } catch (_) {}
+        try { cb(value, zone); } catch (_) { console.warn('[fusheng]', _ && _.message || _); }
       }
     }
 

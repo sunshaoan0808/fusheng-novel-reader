@@ -23,7 +23,7 @@ function suffix(runId, name){
   try{
     var c = (typeof RP_CARDIMPORT !== "undefined") && RP_CARDIMPORT.find(name);
     if(c) id = String(c.id == null ? "" : c.id);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!id && name != null) id = String(name);
   return id ? "_" + id : "";
 }
@@ -37,8 +37,8 @@ function legacyKey(prefix, runId){ return runId === "imported" ? prefix + runId 
 /* 读: 新键优先, 新键不存在才回落旧共享键 */
 function read(cur, legacy){
   var raw = null;
-  try{ raw = localStorage.getItem(cur); }catch(e){}
-  if(raw == null && legacy && legacy !== cur){ try{ raw = localStorage.getItem(legacy); }catch(e){} }
+  try{ raw = localStorage.getItem(cur); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(raw == null && legacy && legacy !== cur){ try{ raw = localStorage.getItem(legacy); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   try{ return JSON.parse(raw || "[]") || []; }catch(e){ return []; }
 }
 

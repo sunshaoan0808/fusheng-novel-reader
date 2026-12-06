@@ -60,7 +60,7 @@ function give(runId, name, giftId, card){
       var r = RP_WIRING.applyFavorDelta(runId, name, delta);
       if(r) total = r.total;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var flavor = kind === "心头好" ? "这正合你的喜好" :
     kind === "忌讳" ? "这恰是你平日厌恶之物" : "这是一份寻常心意";
   notes[keyOf(runId, name)] =

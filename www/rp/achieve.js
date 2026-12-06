@@ -23,7 +23,7 @@ function load(){
   try{ var m = JSON.parse(localStorage.getItem(STORE)); return (m && typeof m === "object") ? m : {}; }
   catch(e){ return {}; }
 }
-function save(m){ try{ localStorage.setItem(STORE, JSON.stringify(m)); }catch(e){} }
+function save(m){ try{ localStorage.setItem(STORE, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function defOf(id){
   for(var i = 0; i < DEFS.length; i++) if(DEFS[i].id === id) return DEFS[i];
   return null;

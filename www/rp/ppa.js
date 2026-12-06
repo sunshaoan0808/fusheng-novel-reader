@@ -91,19 +91,19 @@ var ppa = ctx.ppa || {};
 var b = ctx.basis || {};
 var hasBasis =!!(b.iron || b.arc || (b.profile && b.profile.length) || b.storyLine);
 if(!shouldTrigger(ppa, ctx.userText, ctx.keyRound, hasBasis)) return null;
-if(ctx.onAligning){ try{ ctx.onAligning(true);}catch(e){}}
+if(ctx.onAligning){ try{ ctx.onAligning(true);}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 var r = null;
 try{
 r = await alignText(ctx.callChat, ppa, ctx.cfg, ctx.name, ctx.draft, b);
 }catch(e){ r = {text: String(ctx.draft || ""), changed: false};}
-if(ctx.onAligning){ try{ ctx.onAligning(false, r? r.text: String(ctx.draft || ""));}catch(e){}}
+if(ctx.onAligning){ try{ ctx.onAligning(false, r? r.text: String(ctx.draft || ""));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 return {text: r.text, changed: r.changed, mode: modeOf(ppa)};
 }
 /* 上次对齐记录 (Inspector "人设保真" 行用): nd_ppa_last_<chatKey> = {len, changed, ts} */
 function lastKey(chatKey){ return "nd_ppa_last_" + chatKey;}
 function recordAlign(chatKey, histLen, changed){
 try{ localStorage.setItem(lastKey(chatKey),
-JSON.stringify({len: histLen, changed:!!changed, ts: Date.now()}));}catch(e){}
+JSON.stringify({len: histLen, changed:!!changed, ts: Date.now()}));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function lastAlign(chatKey){
 try{ var v = localStorage.getItem(lastKey(chatKey)); return v? JSON.parse(v): null;}

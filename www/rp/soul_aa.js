@@ -50,7 +50,7 @@ var F={};
 /*1096*/F.biodiversity=function(c){return Object.keys(g(c).species||{}).length;};
 /*1097*/F.ecosystemHealth=function(c){var b=F.biodiversity(c);return b>10?"健康":b>5?"一般":"脆弱";};
 /*1098*/F.conserve=function(c,species){var o=g(c);o.cons=o.cons||[];if(o.cons.indexOf(species)<0)o.cons.push(species);s(c,o);};
-/*1099*/F.resetAA=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*1099*/F.resetAA=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1100*/F.census=function(c){var o=g(c);return {species:Object.keys(o.species||{}).length,animals:Object.keys(o.animals||{}).length,plants:Object.keys(o.plants||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_AA=RP_SOUL_AA;

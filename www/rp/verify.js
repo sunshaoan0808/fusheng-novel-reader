@@ -109,7 +109,7 @@ var RP_VERIFY = (function () {
   /* ---------- 一次性纠偏注（按会话键存，noteFor 取走即清） ---------- */
   var NKEY = "nd_verify_note_v1";
   function loadNotes() { try { var v = JSON.parse(localStorage.getItem(NKEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function saveNotes(o) { try { localStorage.setItem(NKEY, JSON.stringify(o)); } catch (e) {} }
+  function saveNotes(o) { try { localStorage.setItem(NKEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function addNote(key, text) {
     if (!key || !text) return;
     var all = loadNotes(); all[key] = text; saveNotes(all);
@@ -136,7 +136,7 @@ var RP_VERIFY = (function () {
       st.risky = st.risky || {};
       st.risky[st.currentNodeId] = (st.risky[st.currentNodeId] || 0) + 1;
       RP_PLOTRUN.save(st);
-    } catch (e) {}
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
   }
 
   return { hardCheck: hardCheck, singleContext: singleContext, plotContext: plotContext,

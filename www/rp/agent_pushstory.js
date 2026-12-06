@@ -13,10 +13,10 @@ function keyOf(chatId){ return "nd_pushstory_" + chatId;}
 function arm(chatId, mode){
 try{
 localStorage.setItem(keyOf(chatId), JSON.stringify({mode: mode || "natural", armed: true}));
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function disarm(chatId){
-try{ localStorage.removeItem(keyOf(chatId));}catch(e){}
+try{ localStorage.removeItem(keyOf(chatId));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function isArmed(chatId){
 try{

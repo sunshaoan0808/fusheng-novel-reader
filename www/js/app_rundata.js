@@ -101,7 +101,7 @@ function noBlueprintNote(runId){
        ((getWorldcard(runId).directorDefinitions||[]).length)) return "";
     const idx = (((window.__DATA__||{}).index)||[]).find(r=>r && r.run_id===runId);
     if(idx && idx.has_worldcard) return "";
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "当前无原著因果蓝图（仅蒸馏剧本自带）：导演按通用模式编排剧情节奏，不引用原著事件。";
 }
 /* 骨架屏占位：n 个 shimmer 条，替换纯文字"加载中…" */
@@ -296,10 +296,10 @@ function portraitCardFor(runId, name){
     const c = cards.find(x=>x.name===(name||"")) || null;
     /* 蒸馏 run 已有真 run 时, rp_cards 里查不到就是真没有, 不拿同名导入卡串味 */
     if(c || (((window.__DATA__||{}).runs||{})[runId])) return c;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof RP_CARDIMPORT!=="undefined") return RP_CARDIMPORT.find(name||"") || null;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 /* 卡片里到底有没有外貌可用文本 (genPortrait 的提示门禁) */
@@ -402,7 +402,7 @@ if(!m) continue;
 if(m.scene && m.scene.img){ delete m.scene.img; n--; if(n <= 30) break; }
 if(m.cgImg){ delete m.cgImg; n--; }
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* 场景卡「配图/重画」浮层：prompt 先行可改（沿用立绘浮层模式），生成后预览、保存才挂卡 */
 window.sceneImgForm = (idx)=>{
@@ -423,7 +423,7 @@ const f = ((portraitCardFor(CHAT.runId, nm) || {}).fields) || {};
 const ap = f.appearance_feature || f.visual_identity || "";
 if(ap) appearance[nm] = ap;
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const prompt0 = RP_SCENEIMG.buildPrompt(scene, {appearance, excerpt: m.content || ""});
 const ov = document.createElement("div");
 ov.className = "viewer";
@@ -444,7 +444,7 @@ RP_SCENEIMG.translatePrompt(getCfg(), prompt0).then((en)=>{
 if(document.body.contains(ov) && en && en !== prompt0) ta.value = en;
 }).catch(()=>{});
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let seed = (Date.now() % 100000), lastUrl = "";
 const box = ov.querySelector("#v_img");
 ov.querySelector("#v_gen").onclick = async ()=>{
@@ -474,7 +474,7 @@ const m2 = h2[idx];
 if(!m2){ ov.remove(); return; }
 if(!m2.scene) m2.scene = scene;
 m2.scene.img = stored;
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){}
+try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
 saveHist(k, h2);
 ov.remove();

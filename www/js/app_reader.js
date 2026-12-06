@@ -21,7 +21,7 @@ function rdSaveProg(){
   const all = rdProg();
   const max = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   all[RD.bookId] = {ch: RD.ch, ratio: Math.min(1, Math.max(0, scrollY / max))};
-  try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){}
+  try{ localStorage.setItem("nd_read_prog_v1", JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function rdFs(){
   const v = parseInt(localStorage.getItem("nd_read_fs") || "18", 10);
@@ -29,7 +29,7 @@ function rdFs(){
 }
 window.rdSetFs = (d)=>{
   const v = Math.min(22, Math.max(14, rdFs() + d));
-  try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){}
+  try{ localStorage.setItem("nd_read_fs", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const el = document.getElementById("rd_body");
   if(el) el.style.fontSize = "calc(" + v + "px * var(--fs))";
   if(typeof rdChromeSync === "function") rdChromeSync();
@@ -257,7 +257,7 @@ window.uploadShelfHTML = ()=>{
     </div>
   </div>
 </div>`).join("");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return `<h2 class="sec">我的书架 · 上传与原著</h2>
 <div class="upbar"><button class="btn" onclick="document.getElementById('up_file').click()">${icon("upload")} 上传作品（.txt）</button>
 <span class="uphint">蒸馏也可以，不蒸馏也可以——上架就能读，助手也能读原文。</span></div>
@@ -274,7 +274,7 @@ window.upShelfFile = (inp)=>{
     const text = rdDecodeText(rd.result);
     const title = file.name.replace(/\.txt$/i, "");
     let n = 0;
-    try{ n = RP_ORIG.splitChapters(text).length; }catch(e){}
+    try{ n = RP_ORIG.splitChapters(text).length; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     window.__UP_PICK__ = {title: title, text: text};
     __backAction = ()=>showRuns();
     titleEl.textContent = "上传作品";

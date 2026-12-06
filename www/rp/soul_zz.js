@@ -50,7 +50,7 @@ var F={};
 /*1046*/F.addSensor=function(c,name,type){var o=g(c);o.sensors=o.sensors||{};o.sensors[name]=type;s(c,o);};
 /*1047*/F.readSensor=function(c,name){return Math.floor(Math.random()*100);};
 /*1048*/F.automate=function(c,task,schedule){var o=g(c);o.auto=o.auto||[];o.auto.push({task:task,schedule:schedule});s(c,o);};
-/*1049*/F.resetZ=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*1049*/F.resetZ=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1050*/F.inventoryZ=function(c){var o=g(c);return {devices:Object.keys(o.devices||{}).length,files:Object.keys(o.files||{}).length,vehicles:Object.keys(o.vehicles||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_Z=RP_SOUL_Z;

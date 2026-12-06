@@ -5,9 +5,9 @@
 /* ================= 群聊 ================= */
 async function showGroupChat(cfg){
 /* 群成员可能跨 run：开群前确保全量 run 数据就绪（失败有兜底，不阻断） */
-try{ await RP_LAZY.ensureAllRuns(); }catch(e){}
+try{ await RP_LAZY.ensureAllRuns(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 __backAction = ()=>exitChat();
-try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){} /* 世界卡预热，fire-and-forget */
+try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热，fire-and-forget */
 const ms = CHAT.members;
 const k = chatHistKey();
 const gkey = ms.slice().sort().join("_");
@@ -80,7 +80,7 @@ try{
     RP_SOUL_ORCH.shouldUseSoulMode(CHAT.runId, CHAT.members, soulChatId());
   var _v = document.getElementById("view");
   if(_v) _v.classList.toggle("soulwarm", !!_soulOn);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P0-2/P0-3: 读失败≠空历史，失败时直接返回，绝不写打招呼语覆盖。 */
 let __gh0 = null;
 try{ __gh0 = getHist(k); }catch(e){
@@ -168,7 +168,7 @@ subEl.textContent = "";
 const cs = allChars();
 /* 未配 API Key 时的瘦横幅（跳过新手引导的用户在这里被接住） */
 let keyBanner = "";
-try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings')"><span>⚠️ 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){}
+try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings')"><span>⚠️ 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!cs.length){
 view.innerHTML = `<div class="empty"><span class="big">${icon("masks",44)}</span>还没有角色<br><span style="font-size:calc(12px * var(--fs))">去「创作 · 写卡」创建你的第一个角色</span><br><button class="btn" style="margin-top:10px" onclick="setNav('writer')">去写卡</button></div>`;
 return;
@@ -176,7 +176,7 @@ return;
 /* P1 多轨道发现：最近玩过 / 我的收藏 / 换一批看看（横滑轨道，本地计算） */
 const recent = recentPlayed(cs, 8);
 let favs = [];
-try{ favs = cs.filter(c=>{ try{ return RP_STATS.get(c.runId, c.name).fav; }catch(e){ return false; } }); }catch(e){}
+try{ favs = cs.filter(c=>{ try{ return RP_STATS.get(c.runId, c.name).fav; }catch(e){ return false; } }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const shuffled = shuffle(cs.slice()).slice(0, 8);
 /* P1 分类 chips 带数量：按标签过滤全部角色 */
 const counts = tagCountsOf(cs);
@@ -204,11 +204,11 @@ if(typeof RP_STATS !== "undefined"){
 const _st = RP_STATS.get(c.runId, c.name);
 if(_st.s > 0) _stat = "开局" + _st.s + "次 · 平均" + RP_STATS.avgTurns(_st).toFixed(0) + "轮/局";
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name:c.name, tag:c.novel, img:charImg(c.novel, c.name), sum:_sum, stat:_stat,
 oncard:`chatWith('${jq(c.runId)}','${jq(c.name)}')`,
 ops:`<button class="go" onclick="event.stopPropagation();chatWith('${jq(c.runId)}','${jq(c.name)}')">开聊</button>`
 +`<button onclick="event.stopPropagation();charDetail('${jq(c.runId)}','${jq(c.name)}','picker')">详情</button>`});
 }).join("") + `</div>` : `<div class="empty">这个标签下还没有角色<br><button class="btn ghost sm" style="margin-top:8px" onclick="pickTag('')">清除筛选</button></div>`);
-try{ window.scrollTo(0,0); }catch(e){}
+try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

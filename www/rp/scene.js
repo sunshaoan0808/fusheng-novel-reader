@@ -51,7 +51,7 @@ function createSceneManager() {
     for (const cb of subscribers) {
       try {
         cb(snapshot);
-      } catch (_) {
+      } catch (_) { console.warn('[fusheng]', _ && _.message || _); 
         // ignore callback errors
       }
     }

@@ -38,7 +38,7 @@ function getStage(card, runId){
   try{
     var ov = (typeof localStorage !== "undefined") && localStorage.getItem(storeKey(card, runId));
     if(ov) return ov;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return f.timeline_stage || "";
 }
 /* 阶段选择器写入: 选回默认值则清掉覆盖, 保持存储干净 */
@@ -47,7 +47,7 @@ function setStage(card, runId, stage){
   try{
     if(stage && stage !== f.timeline_stage) localStorage.setItem(storeKey(card, runId), stage);
     else localStorage.removeItem(storeKey(card, runId));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return getStage(card, runId);
 }
 function midsOf(card){

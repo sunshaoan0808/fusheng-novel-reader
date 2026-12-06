@@ -85,7 +85,7 @@ try{
 var all = DISTILL_PACKAGE.getData(pkgId, "probes") || {};
 all[charName] = result;
 DISTILL_PACKAGE.saveData(pkgId, "probes", all);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return result;
 }

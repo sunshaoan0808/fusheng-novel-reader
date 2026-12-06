@@ -90,7 +90,7 @@ function onCcClick(e){
   try{
     if(act === "switch") uiSwitch(runId, name, msgIdx, parseInt(el.getAttribute("data-ccdir"), 10));
     else if(act === "regen") uiRegen(runId, name, msgIdx);
-  }catch(err){ try{ console.warn("[chat_candidates] ccact failed:", act, err); }catch(e2){} }
+  }catch(err){ try{ console.warn("[chat_candidates] ccact failed:", act, err); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); } }
 }
 if(typeof document !== "undefined" && document && typeof document.addEventListener === "function"){
   document.addEventListener("click", onCcClick);

@@ -8,7 +8,7 @@ function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
 }
-function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){} }
+function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function fmt(d){
   var m = d.getMonth() + 1, day = d.getDate();
   return d.getFullYear() + "-" + (m < 10 ? "0" + m : m) + "-" + (day < 10 ? "0" + day : day);

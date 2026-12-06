@@ -27,8 +27,8 @@ function foreAvailable(){
 /* v41 抽屉：导入/导出/正则/Prompt 诊断等低频项收进可折叠「高级」组；展开状态本机记住 */
 function drawerAdvHTML(inner){
   let open = false;
-  try{ open = localStorage.getItem("nd_drawer_adv_open") === "1"; }catch(e){}
-  return `<details class="dadv"${open ? " open" : ""} ontoggle="try{localStorage.setItem('nd_drawer_adv_open', this.open?'1':'0')}catch(e){}">`
+  try{ open = localStorage.getItem("nd_drawer_adv_open") === "1"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return `<details class="dadv"${open ? " open" : ""} ontoggle="try{localStorage.setItem('nd_drawer_adv_open', this.open?'1':'0')}catch(e){ console.warn('[fusheng]', e && e.message || e); }">`
     + `<summary class="dadv-sum">高级 <span class="kv">导入 · 导出 · 正则 · 调试</span></summary>`
     + `<div class="dadv-body">${inner}</div></details>`;
 }
@@ -101,7 +101,7 @@ const a = document.createElement("a");
 a.href = URL.createObjectURL(blob);
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){} a.remove(); }, 800);
+setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
 }
 /* JSON 下载 (ST 制品导出用, 无 BOM) */
@@ -116,7 +116,7 @@ const a = document.createElement("a");
 a.href = URL.createObjectURL(blob);
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){} a.remove(); }, 800);
+setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
 }
 window.exportChatTxt = ()=>{
@@ -176,7 +176,7 @@ const e = {role: role, content: m.mes};
  * 导出时写回, 经本机一进一出不丢失。 */
 if(m.extra && typeof m.extra === "object"){
 try{ const ex = JSON.parse(JSON.stringify(m.extra));
-if(ex && Object.keys(ex).length) e.stExtra = ex; }catch(_){}
+if(ex && Object.keys(ex).length) e.stExtra = ex; }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
 }
 /* ST 的 send_date 如 "January 27, 2026 2:32am"(am 前无空格) Date.parse 吃不下，先规范化 */
 let sd = String(m.send_date || "").replace(/(\d)(am|pm)\s*$/i, "$1 $2");
@@ -241,7 +241,7 @@ function getStChatMeta(){ try{ return JSON.parse(localStorage.getItem(stChatMeta
 function setStChatMeta(o){ try{
 if(o && typeof o === "object" && Object.keys(o).length) localStorage.setItem(stChatMetaKey(), JSON.stringify(o));
 else localStorage.removeItem(stChatMetaKey());
-}catch(e){} }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 /* ST 聊天记录导入: 聊天页抽屉 -> 选 .jsonl -> 确认页(目标/追加或覆盖) -> 写入当前单人聊天 */
 let STCHAT_PENDING = null;
 window.importStChat = ()=>{
@@ -396,7 +396,7 @@ fallbackCopyText(t);
 function fallbackCopyText(t){
 const ta = document.createElement("textarea");
 ta.value = t; document.body.appendChild(ta); ta.select();
-try{ document.execCommand("copy"); }catch(e){}
+try{ document.execCommand("copy"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.body.removeChild(ta);
 }
 window.copyMsg = (idx)=>{
@@ -419,7 +419,7 @@ const m = h[idx]; if(!m) return;
 msgSheet(false);
 let inMem = false;
 if(CHAT.mode === "single"){
-try{ inMem = RP_MEM.msgInMemory(CHAT.runId, CHAT.name, m, h).inMemory; }catch(e){}
+try{ inMem = RP_MEM.msgInMemory(CHAT.runId, CHAT.name, m, h).inMemory; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(!inMem){
 if(confirm("删除这条消息？")) window.delMsg(idx);
@@ -438,7 +438,7 @@ ov.querySelector("#delask_cancel").onclick = done;
 ov.onclick = (e)=>{ if(e.target === ov) done(); };
 ov.querySelector("#delask_both").onclick = ()=>{
 window.delMsg(idx);
-try{ RP_MEM.clear(CHAT.runId, CHAT.name); }catch(e){}
+try{ RP_MEM.clear(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 done();
 };
 ov.querySelector("#delask_msg").onclick = ()=>{ window.delMsg(idx); done(); };

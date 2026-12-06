@@ -135,7 +135,7 @@ window.showAiLogDetail = (id)=>{
     + pre("AI 的思考", e.thinking)
     + pre("AI 的答复", e.reply)
     + `<div style="height:40px"></div>`;
-  try{ window.scrollTo(0, 0); }catch(e2){}
+  try{ window.scrollTo(0, 0); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 };
 window.showAiAnalysis = (i)=>{
   const list = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
@@ -146,7 +146,7 @@ window.showAiAnalysis = (i)=>{
   subEl.textContent = aiLogTime(a.ts) + " · " + (a.scope || "");
   view.innerHTML = `<button class="back" onclick="showAiLog()">${icon("back")} 返回日志</button>`
     + `<div class="card"><pre class="ailog-pre">${esc(a.text || "")}</pre></div><div style="height:40px"></div>`;
-  try{ window.scrollTo(0, 0); }catch(e){}
+  try{ window.scrollTo(0, 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.aiLogAnalyze = async (btn)=>{
   const box = document.getElementById("ailog_result");
@@ -156,7 +156,7 @@ window.aiLogAnalyze = async (btn)=>{
     const alive = new Set(RP_AILOG.summaries().map(s=>s.id));
     __aiLogSel.forEach(id=>{ if(!alive.has(id)) __aiLogSel.delete(id); });
     selIds = Array.from(__aiLogSel);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const scopeTxt = selIds.length ? ("勾选的 " + selIds.length + " 条") : "最近 10 条";
   if(box) box.innerHTML = "<div class=\"kv\" style=\"margin-top:8px\">诊断中…（把" + scopeTxt + "的提示词/思考/答复交给审核模型分析，约十几秒）</div>";
   if(btn) btn.disabled = true;

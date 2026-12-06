@@ -25,7 +25,7 @@ function lsSet(k, v){
   try{
     if(typeof localStorage === "undefined") return;
     localStorage.setItem(k, v);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ---- talkativeness（发言欲 0-100，默认 50） ---- */

@@ -20,7 +20,7 @@ function createNotificationCenter() {
     for (const cb of subscribers) {
       try {
         cb(notification);
-      } catch (_) {
+      } catch (_) { console.warn('[fusheng]', _ && _.message || _); 
         // 回调抛错不影响模块状态
       }
     }

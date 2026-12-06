@@ -14,7 +14,7 @@ function lsGet(k){
   try{ if(typeof localStorage === "undefined") return null; return localStorage.getItem(k); }catch(e){ return null; }
 }
 function lsSet(k, v){
-  try{ if(typeof localStorage === "undefined") return; localStorage.setItem(k, v); }catch(e){}
+  try{ if(typeof localStorage === "undefined") return; localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ---- 聊天壁纸（已退役）：深色友好的古风渐变；渐变值已归 RP_THEME.WP_GRADIENTS，此表只作迁移数据源 ---- */
@@ -132,10 +132,10 @@ function migrateAppearToTheme(){
       }else if(fontTarget){
         RP_THEME.applyFont(fontTarget);
       }
-      try{ localStorage.removeItem(APPEAR_KEY); }catch(e){}
+      try{ localStorage.removeItem(APPEAR_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     lsSet(APPEAR_MIG_KEY, "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 return {
@@ -148,4 +148,4 @@ return {
 };
 })();
 
-try{ RP_APPEAR.migrateToTheme(); }catch(e){}
+try{ RP_APPEAR.migrateToTheme(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

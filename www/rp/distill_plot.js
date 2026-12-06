@@ -124,7 +124,7 @@ async function buildOutline(summaries, opts){
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = m ? JSON.parse(m[0]) : {sections: []};
       sections = sections.concat(obj.sections || []);
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return sections;
 }
@@ -167,7 +167,7 @@ async function extractArcs(characters, summaries, opts){
       ]);
       var m = r.content.match(/\{[\s\S]*\}/);
       arcs[ch] = m ? JSON.parse(m[0]) : {};
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return arcs;
 }

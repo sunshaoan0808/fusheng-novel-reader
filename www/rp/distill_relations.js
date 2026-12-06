@@ -141,7 +141,7 @@ async function enrichOne(e){
       e.summary = d.summary || "";
       e.affinity = d.affinity || 0;
     }
-  }catch(err){}
+  }catch(err){ console.warn('[fusheng]', err && err.message || err); }
   return e;
 }
 

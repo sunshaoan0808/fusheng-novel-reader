@@ -98,10 +98,10 @@ try{
   const _ks = Object.keys(ttsCache);
   if(_ks.length >= 20){
     const _old = _ks[0];
-    try{ URL.revokeObjectURL(ttsCache[_old]); }catch(_){}
+    try{ URL.revokeObjectURL(ttsCache[_old]); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
     delete ttsCache[_old];
   }
-}catch(_){}
+}catch(_){ console.warn('[fusheng]', _ && _.message || _); }
 ttsCache[k] = url;
 }
 const a = new Audio(url);
@@ -130,11 +130,11 @@ speechSynthesis.speak(u);
 function ttsStop(){
 AUTOQ.gen++;
 if(TTS_PLAY){
-if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){} }
-if(TTS_PLAY.audio){ try{TTS_PLAY.audio.pause();}catch(e){} }
+if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+if(TTS_PLAY.audio){ try{TTS_PLAY.audio.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 TTS_PLAY = null;
 }
-if(window._localTtsOn && ("speechSynthesis" in window)){ try{speechSynthesis.cancel();}catch(e){} window._localTtsOn = false; }
+if(window._localTtsOn && ("speechSynthesis" in window)){ try{speechSynthesis.cancel();}catch(e){ console.warn('[fusheng]', e && e.message || e); } window._localTtsOn = false; }
 }
 /* 语音气泡: 替代原来的小喇叭按钮, 含播放/暂停、进度条、预估时长 */
 window.voiceBubbleHTML = (idx, m)=>{
@@ -207,5 +207,5 @@ ttsPaint(); ttsTickStart();
 a.play().catch(()=>{ ttsStop(); ttsPaintStopped(idx); });
 }).catch(()=>{});
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };

@@ -325,7 +325,7 @@ function extractContext(name, paragraphs){
  * 实测失败形态: 模型在 JSON 前后多写了带花括号的文字, 贪婪匹配把两段拼成非法串。 */
 function parseJsonObj(text){
   var m = String(text == null ? "" : text).match(/\{[\s\S]*\}/);
-  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
+  if(m){ try{ return JSON.parse(m[0]); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   var t = String(text == null ? "" : text);
   var pos = t.indexOf("{");
   while(pos >= 0){
@@ -346,7 +346,7 @@ function parseJsonObj(text){
       }
     }
     if(end < 0) return null;
-    try{ return JSON.parse(t.slice(pos, end + 1)); }catch(e){}
+    try{ return JSON.parse(t.slice(pos, end + 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     /* 这段不是合法 JSON (如前言里的 {注: …}), 跳过它找下一个对象 */
     pos = t.indexOf("{", end + 1);
   }
@@ -473,7 +473,7 @@ async function adjudicateKinship(results, text, paragraphs, warnings){
          * 说明那是候选人的亲属, 不是候选人本人, 模型判错也不认。 */
         if(ev.indexOf(cand.name + k.name) >= 0 || ev.indexOf(cand.name + "的" + k.name) >= 0) continue;
         yesTargets.push(cand);
-      }catch(e){ /* 单对裁决失败跳过这一对, 不阻断发现 */ }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 单对裁决失败跳过这一对, 不阻断发现 */ }
     }
     if(yesTargets.length !== 1) continue;
     var target = yesTargets[0];

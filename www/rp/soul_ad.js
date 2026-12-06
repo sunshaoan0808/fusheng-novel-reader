@@ -50,7 +50,7 @@ var F={};
 /*1246*/F.exchange=function(c,from,to,amt){var r=(g(c).fx||{})[to]||1;return amt*r;};
 /*1247*/F.addSouvenir=function(c,who,item,from){var o=g(c);o.souv=o.souv||{};o.souv[who]=o.souv[who]||[];o.souv[who].push({item:item,from:from});s(c,o);};
 /*1248*/F.journal=function(c,who,entry){var o=g(c);o.journals=o.journals||{};o.journals[who]=o.journals[who]||[];o.journals[who].push({t:new Date().toISOString(),entry:entry});s(c,o);};
-/*1249*/F.resetAD=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*1249*/F.resetAD=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1250*/F.tripStats=function(c){var o=g(c);return {trips:(o.trips||[]).length,vehicles:Object.keys(o.veh||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_AD=RP_SOUL_AD;

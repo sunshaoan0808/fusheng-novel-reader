@@ -32,12 +32,12 @@ async function digest(pin, salt){
       var d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(msg));
       return {hash: hex(new Uint8Array(d)), alg: "sha256"};
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {hash: cyrb53(msg, 0x9e37) + cyrb53(msg, 0x7f4a), alg: "cyrb53"};
 }
 function load(){ try{ return JSON.parse(localStorage.getItem(STORE)) || null; }catch(e){ return null; } }
 function lockState(){ try{ return JSON.parse(localStorage.getItem(LOCK)) || {fails: 0, lockUntil: 0}; }catch(e){ return {fails: 0, lockUntil: 0}; } }
-function saveLock(s){ try{ localStorage.setItem(LOCK, JSON.stringify(s)); }catch(e){} }
+function saveLock(s){ try{ localStorage.setItem(LOCK, JSON.stringify(s)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 
 return {
   STORE: STORE,
@@ -54,7 +54,7 @@ return {
     saveLock({fails: 0, lockUntil: 0});
   },
   clear: function(){
-    try{ localStorage.removeItem(STORE); }catch(e){}
+    try{ localStorage.removeItem(STORE); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     saveLock({fails: 0, lockUntil: 0});
   },
   verify: async function(pin){

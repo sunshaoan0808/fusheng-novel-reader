@@ -12,7 +12,7 @@ var ROLES = ["chat", "distill", "image", "tts"];
 var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 朗读"};
 
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function parse(k, dft){ try{ var v = JSON.parse(lsGet(k) || "null"); return v == null ? dft : v; }catch(e){ return dft; } }
 
 function getProviders(){ var a = parse(PKEY, null); return Array.isArray(a) ? a : []; }
@@ -86,7 +86,7 @@ async function fetchModels(id){
   var resp = await fetch(p.base.replace(/\/$/, "") + "/models",
     {headers: {"Authorization": "Bearer " + p.key}});
   if(!resp.ok){
-    var eb = ""; try{ eb = await resp.text(); }catch(_){}
+    var eb = ""; try{ eb = await resp.text(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
     throw new Error("HTTP " + resp.status + (eb ? ": " + String(eb).replace(/\s+/g, " ").slice(0, 140) : ""));
   }
   var d = await resp.json();
@@ -128,7 +128,7 @@ function ensureMigrated(){
   if(main.ttsModel && pidMain) roles.tts = {pid: pidMain, model: main.ttsModel};
   saveRoles(roles);
 }
-try{ ensureMigrated(); }catch(e){}
+try{ ensureMigrated(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return {
   ROLES: ROLES, ROLE_NAMES: ROLE_NAMES,

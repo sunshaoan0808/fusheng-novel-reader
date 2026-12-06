@@ -52,7 +52,7 @@ var F={};
 /* 197 */ F.eliminate=function(c,name){ var o=_g(c);o.out=o.out||[];if(o.out.indexOf(name)<0)o.out.push(name);_s(c,o); };
 /* 198 */ F.isOut=function(c,name){ return (_g(c).out||[]).indexOf(name)>=0; };
 /* 199 */ F.revive=function(c,name){ var o=_g(c);o.out=(o.out||[]).filter(function(x){return x!==name;});_s(c,o); };
-/* 200 */ F.reset=function(c){ try{localStorage.removeItem(_k(c));}catch(e){} };
+/* 200 */ F.reset=function(c){ try{localStorage.removeItem(_k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 return F;
 })();
 if(typeof window!=="undefined") window.RP_SOUL_I=RP_SOUL_I;

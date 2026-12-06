@@ -105,7 +105,7 @@ function applyChange(pkgId, charName, impacts){
       impacts: impacts.map(function(im){ return {field: im.field, reason: im.reason}; })
     });
     DISTILL_PACKAGE.saveData(pkgId, "change_log", hist);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return card;
 }

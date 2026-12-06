@@ -66,7 +66,7 @@ function fullCard(runId, name){
       var cc = RP_WRITER.findCustom(name);
       if(cc) return {runId: "custom", card: cc};
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {runId: runId, ref: {runId: runId, name: name}};
 }
 function exportData(id){

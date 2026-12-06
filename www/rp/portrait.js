@@ -89,7 +89,7 @@ function detect(text, history){
       var m = h[i];
       if(m && m.content) corpus += "\n" + String(m.content);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var hits = [];
   for(var k in KEYWORDS){
     var kws = KEYWORDS[k];
@@ -187,7 +187,7 @@ function enrich(card, text, history, budget, gates){
   }catch(e){
     return {text:"", hits:[], banned:[]};
   }
-  try{ recordHits(out); }catch(e){}
+  try{ recordHits(out); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 
@@ -232,7 +232,7 @@ function renderDebug(hits, banned){
       '</span><div class="st">' + esc(x.snippet) + '</div></div>';
   }).join("");
   var st = null;
-  try{ st = hitStats(); }catch(e){}
+  try{ st = hitStats(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(st && st.rounds){
     var pk = Object.keys(st.packs || {}).map(function(k){
       return esc(PACK_CN[k] || k) + "×" + st.packs[k];

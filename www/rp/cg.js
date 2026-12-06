@@ -49,7 +49,7 @@ function createCgGallery() {
     const entry = registry.get(id);
     const payload = { id: entry.id, title: entry.title };
     for (const cb of subscribers) {
-      try { cb(payload); } catch (_) { /* callback error isolated */ }
+      try { cb(payload); } catch (_) { console.warn('[fusheng]', _ && _.message || _);  /* callback error isolated */ }
     }
 
     return true;

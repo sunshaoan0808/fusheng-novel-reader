@@ -41,7 +41,7 @@ function memSet(k, v){
         delete MEM[ks[i]]; drop--;
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 var BIG_MIN_BYTES = 64 * 1024;
 var FILE_MIN_BYTES = 256 * 1024; /* 超过此体积且有原生桥接时走文件层（2GB），否则走 IDB */
@@ -141,7 +141,7 @@ function _lsSet(k, v){
   try{ localStorage.setItem(k, String(v)); return true; }catch(e){ return false; }
 }
 function _lsDel(k){
-  try{ localStorage.removeItem(k); }catch(e){}
+  try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function _lsKeys(){
   try{
@@ -183,7 +183,7 @@ function _openDb(){
         if(!has && typeof db.createObjectStore === "function"){
           db.createObjectStore(OS_NAME, {keyPath: "k"});
         }
-      }catch(err){}
+      }catch(err){ console.warn('[fusheng]', err && err.message || err); }
       ok(e.target.result);
     };
     req.onsuccess = function(e){ ok(e.target.result); };
@@ -323,7 +323,7 @@ function migrate(onProgress){
   var total = keys.length, moved = 0, failed = 0, i = 0;
   function prog(){
     if(typeof onProgress === "function"){
-      try{ onProgress({done: i, total: total, moved: moved}); }catch(e){}
+      try{ onProgress({done: i, total: total, moved: moved}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
   }
   function step(){
@@ -407,7 +407,7 @@ function evictFile(key){
   var k = String(key);
   _lsDel(FILE_PREFIX + k);
   if(fileOK()){
-    try{ NDFILE.removeItem(k); }catch(e){}
+    try{ NDFILE.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 }
 /* 历史键搬家：把 v 落 IDB 并回读验证一致后，才删 localStorage 副本（留 COPY 标记）。
@@ -583,7 +583,7 @@ function copiedCount(){
  * v36: 文件层改用 NDFILE.clearAll() 直接清空目录，不再依赖 nd_fileidx_ 标记反推
  * （调用方可能先删了 localStorage 导致标记丢失，旧逻辑会留下孤儿文件）。 */
 function wipeAll(){
-  try{ for(var k in MEM){ delete MEM[k]; } }catch(e){}
+  try{ for(var k in MEM){ delete MEM[k]; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var pending = [];
   /* 文件层：直接清空整个 ndblob 目录，不依赖标记 */
   if(fileOK()){
@@ -594,7 +594,7 @@ function wipeAll(){
       if(k.indexOf(FILE_PREFIX) === 0 || k.indexOf(IDX_PREFIX) === 0 ||
          k.indexOf(COPY_PREFIX) === 0 || k === MARK_KEY) _lsDel(k);
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var idbDone = Promise.resolve();
   if(SUPPORTED()){
     try{
@@ -604,7 +604,7 @@ function wipeAll(){
         req.onerror = function(){ resolve(); };
         req.onblocked = function(){ resolve(); };
       });
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return Promise.all(pending.concat([idbDone])).then(function(){ return true; });
 }
@@ -618,7 +618,7 @@ function idbBytes(){
         return (r && typeof r.usage === "number") ? r.usage : null;
       }, function(){ return null; });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 
@@ -627,7 +627,7 @@ function fileBytes(){
   try{
     if(typeof NDFILE !== "undefined" && NDFILE &&
        typeof NDFILE.totalBytes === "function") return NDFILE.totalBytes();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return -1;
 }
 /* 文件层键数量（供存储页展示） */
@@ -635,7 +635,7 @@ function fileCount(){
   try{
     if(typeof NDFILE !== "undefined" && NDFILE &&
        typeof NDFILE.listKeys === "function") return NDFILE.listKeys().length;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return 0;
 }
 

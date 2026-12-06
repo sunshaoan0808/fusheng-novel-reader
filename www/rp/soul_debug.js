@@ -28,7 +28,7 @@ function errorSummary(){
   var hist = [];
   try{
     if(typeof RP_SOUL_RT !== "undefined") hist = RP_SOUL_RT.getCallHistory();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var agg = {};
   hist.forEach(function(h){
     if(!h.ok && h.error){
@@ -117,7 +117,7 @@ function subscribe(fn){ _subs.push(fn); return _subs.length - 1; }
 function unsubscribe(id){ _subs[id] = null; }
 function emit(level, msg){
   var e = {t: new Date().toISOString(), level: level, msg: String(msg).slice(0, 500)};
-  _subs.forEach(function(fn){ try{ if(fn) fn(e); }catch(err){} });
+  _subs.forEach(function(fn){ try{ if(fn) fn(e); }catch(err){ console.warn('[fusheng]', err && err.message || err); } });
   tracePush({type: "log", level: level, msg: e.msg});
 }
 

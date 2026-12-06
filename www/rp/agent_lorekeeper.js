@@ -52,12 +52,12 @@ async function onReply(runId, name, history, callChat, cfg){
   // 开关：默认开
   try{
     if(localStorage.getItem("nd_lorekeeper_off") === "1") return {added: 0};
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   // 每 4 轮跑一次，避免太频繁
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_lorekeeper_count_" + runId) || "0"); }catch(e){}
+  try{ count = parseInt(localStorage.getItem("nd_lorekeeper_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_lorekeeper_count_" + runId, String(count)); }catch(e){}
+  try{ localStorage.setItem("nd_lorekeeper_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 4 !== 0) return {added: 0};
 
   var facts = await extractFacts(runId, name, history, callChat, cfg);
@@ -92,7 +92,7 @@ function setEnabled(on){
   try{
     if(on) localStorage.removeItem("nd_lorekeeper_off");
     else localStorage.setItem("nd_lorekeeper_off", "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function isEnabled(){
   try{ return localStorage.getItem("nd_lorekeeper_off") !== "1"; }

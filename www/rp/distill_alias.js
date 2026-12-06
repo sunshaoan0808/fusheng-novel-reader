@@ -154,7 +154,7 @@ async function judgeAmbiguous(cands, chunks, onProgress){
         var d = JSON.parse(m[0]);
         if(d.conf >= 8 && d.canonical) results[alias] = d.canonical;
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return results;
 }

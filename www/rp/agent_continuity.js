@@ -10,7 +10,7 @@ var AGENT_CONTINUITY = (function(){
 async function check(runId, name, reply, history, callChat, cfg){
 try{
 if(localStorage.getItem("nd_continuity_off") === "1") return {issues: []};
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 // 取前文关键事实（最近10轮摘要）
 var context = history.slice(-10).map(function(m){
@@ -27,7 +27,7 @@ var _lines = [];
 if(_f.forbidden_behaviors) _lines.push(String(_f.forbidden_behaviors));
 if(_f.ooc_redline) _lines.push(String(_f.ooc_redline));
 if(_lines.length) redlineText = _lines.join("；").slice(0, 300);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 try{
 var r = await callChat(cfg, [
@@ -68,7 +68,7 @@ function setEnabled(on){
 try{
 if(on) localStorage.removeItem("nd_continuity_off");
 else localStorage.setItem("nd_continuity_off", "1");
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function isEnabled(){
 try{ return localStorage.getItem("nd_continuity_off")!== "1";}

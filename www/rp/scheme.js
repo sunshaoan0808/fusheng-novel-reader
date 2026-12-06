@@ -63,7 +63,7 @@ var RP_SCHEME = (function () {
    * 触发记录自带存储（nd_scheme_beats_v1），不依赖 plotrun 存档路径。 */
   var BKEY = "nd_scheme_beats_v1";
   function bLoad() { try { var v = JSON.parse(localStorage.getItem(BKEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function bSave(o) { try { localStorage.setItem(BKEY, JSON.stringify(o)); } catch (e) {} }
+  function bSave(o) { try { localStorage.setItem(BKEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function beatFor(plotKey, runId, stageIdx, names) {
     var d = data(runId);
     if (!d || typeof stageIdx !== "number") return "";

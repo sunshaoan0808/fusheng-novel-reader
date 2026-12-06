@@ -20,7 +20,7 @@ function _storeSet(key, json){
       RP_STORE.cacheSet(key, json);
       RP_STORE.syncBig(key, json);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return ok;
 }
 function _storeGet(key){
@@ -29,20 +29,20 @@ function _storeGet(key){
     if(typeof RP_STORE !== "undefined"){
       s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, key);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(s == null){
-    try{ s = localStorage.getItem(key); }catch(e){}
+    try{ s = localStorage.getItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return s;
 }
 function _storeDel(key){
-  try{ localStorage.removeItem(key); }catch(e){}
+  try{ localStorage.removeItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     /* 只删 localStorage 会漏掉 RP_STORE 已搬到 IndexedDB / 文件层的那份，
      * 于是"删了的包"仍占着空间、还能被 getSync 读回来。 */
     if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(key);
     else if(typeof RP_STORE !== "undefined" && RP_STORE.evictFile) RP_STORE.evictFile(key);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 剧本包内的固定数据分区 (saveData 用到的 key)，删除时要逐个点名，
@@ -65,10 +65,10 @@ function listPackages(){
       if(Array.isArray(lsIdx) && lsIdx.length){
         if(typeof console !== "undefined" && console.warn)
           console.warn("[pkg] index store-read empty, fell back to localStorage x" + lsIdx.length);
-        try{ if(typeof RP_STORE !== "undefined") RP_STORE.cacheSet(INDEX_KEY, raw); }catch(e){}
+        try{ if(typeof RP_STORE !== "undefined") RP_STORE.cacheSet(INDEX_KEY, raw); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         return lsIdx;
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return out;
 }
@@ -156,7 +156,7 @@ function deletePackage(id){
       var k = localStorage.key(i);
       if(k && k.indexOf(PREFIX + id) === 0 && keys.indexOf(k) < 0) keys.push(k);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   keys.forEach(function(k){ _storeDel(k); });
   var idx = listPackages().filter(function(x){ return x.id !== id; });
   saveIndex(idx);
@@ -179,7 +179,7 @@ function exportPackage(id){
   // T1: 标记已备份
   try{
     if(typeof DISTILL_BACKUP !== "undefined") DISTILL_BACKUP.markBackedUp(id);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 

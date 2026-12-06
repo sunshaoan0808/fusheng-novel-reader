@@ -64,7 +64,7 @@ function registry(){
   try{ return JSON.parse(localStorage.getItem(REG_KEY) || "[]") || []; }catch(e){ return []; }
 }
 function saveRegistry(list){
-  try{ localStorage.setItem(REG_KEY, JSON.stringify(list)); }catch(e){}
+  try{ localStorage.setItem(REG_KEY, JSON.stringify(list)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function regAdd(entry){
   var list = registry().filter(function(e){ return e.id !== entry.id; });
@@ -204,7 +204,7 @@ function retainFileText(fileName, text){
 function removeUpload(id){
   delete cache[id];
   saveRegistry(registry().filter(function(e){ return e.id !== id; }));
-  return idbDel(id).catch(function(){});
+  return idbDel(id).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
 }
 
 return { ensure: ensure, getCached: getCached, availFor: availFor, registry: registry,

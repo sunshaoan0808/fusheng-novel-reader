@@ -29,10 +29,10 @@ function saveNovel(chatId, novel){
 novel.updatedAt = Date.now();
 try{ localStorage.setItem(novelKey(chatId), JSON.stringify(novel));}
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("小说章节保存失败", e); }
-try{ if(typeof RP_STORE!== "undefined") RP_STORE.cacheSet(novelKey(chatId), JSON.stringify(novel));}catch(e){}
+try{ if(typeof RP_STORE!== "undefined") RP_STORE.cacheSet(novelKey(chatId), JSON.stringify(novel));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function delNovel(chatId){
-try{ localStorage.removeItem(novelKey(chatId));}catch(e){}
+try{ localStorage.removeItem(novelKey(chatId));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ---- 第一步: 生成章节规划 ----

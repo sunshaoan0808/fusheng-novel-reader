@@ -19,9 +19,9 @@ var RP_AMBIENT = (function () {
   var DIGEST_MS = 12 * 3600 * 1000;
 
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function enabled() { try { return localStorage.getItem("nd_ambient_off") !== "1"; } catch (e) { return true; } }
-  function setEnabled(on) { try { if (on) localStorage.removeItem("nd_ambient_off"); else localStorage.setItem("nd_ambient_off", "1"); } catch (e) {} }
+  function setEnabled(on) { try { if (on) localStorage.removeItem("nd_ambient_off"); else localStorage.setItem("nd_ambient_off", "1"); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function dayStr(ts) { var d = new Date(ts); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
   function isQuiet(ts) { var h = new Date(ts).getHours(); return h >= 23 || h < 8; }
 

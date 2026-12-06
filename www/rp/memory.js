@@ -34,7 +34,7 @@ get.__raw = s; get.__data = m;   /* 同步刷新缓存 */
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("长期记忆保存失败", e); }
 }
 function clear(runId, name){
-try { localStorage.removeItem(memKey(runId, name));} catch(e){}
+try { localStorage.removeItem(memKey(runId, name));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function cycle(){
 try {
@@ -67,7 +67,7 @@ var s = String(rc.memPoolRatio || "50/30/20");
 var p = s.split("/").map(function(x){ return parseInt(x, 10); });
 if(p.length === 3 && p.every(function(x){ return x >= 0 && isFinite(x); }) && (p[0] + p[1] + p[2]) > 0)
 return {recent: p[0], similar: p[1], important: p[2]};
-} catch(e){}
+} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {recent: 50, similar: 30, important: 20};
 }
 
@@ -352,7 +352,7 @@ function saveIronLaw(runId, name, cardId, text){
 var raw = String(text || "");
 var truncated = raw.length > IRONLAW_MAX;
 var t = truncated ? raw.slice(0, IRONLAW_MAX) : raw;
-try { localStorage.setItem(ironKey(runId, name, cardId), t); } catch(e){}
+try { localStorage.setItem(ironKey(runId, name, cardId), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {saved: t, truncated: truncated, len: t.length};
 }
 
@@ -368,7 +368,7 @@ function saveChatSummary(runId, name, text){
 var raw = String(text || "");
 var truncated = raw.length > CHATSUM_MAX;
 var t = truncated ? raw.slice(0, CHATSUM_MAX) : raw;
-try { localStorage.setItem(sumKey(runId, name), t); } catch(e){}
+try { localStorage.setItem(sumKey(runId, name), t); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {saved: t, truncated: truncated, len: t.length};
 }
 
@@ -466,7 +466,7 @@ if(typeof getRpCfg !== "function") return MEMWIN_DEFAULT;
 var c = getRpCfg();
 var n = parseInt(c && c.memWindowN, 10);
 if(isFinite(n) && n > 0) return n;
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return MEMWIN_DEFAULT;
 }
 /* 记忆窗口裁剪: 总条数超限时按 important > recent > similar 优先级, 从末段整段裁掉 */
@@ -540,16 +540,16 @@ function memStatusKey(runId, name){ return "nd_memstatus_" + (runId || "") + "_"
  * 已有记忆照常召回注入，只是不再写入新记忆；事件簿里的手动重试不受影响。 */
 var MEM_PAUSE_KEY = "nd_mem_pause";
 function collectPaused(){ try{ return localStorage.getItem(MEM_PAUSE_KEY) === "1"; }catch(e){ return false; } }
-function setCollectPaused(on){ try{ if(on) localStorage.setItem(MEM_PAUSE_KEY, "1"); else localStorage.removeItem(MEM_PAUSE_KEY); }catch(e){} }
+function setCollectPaused(on){ try{ if(on) localStorage.setItem(MEM_PAUSE_KEY, "1"); else localStorage.removeItem(MEM_PAUSE_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function getMemStatus(runId, name){
 try{
 var v = JSON.parse(localStorage.getItem(memStatusKey(runId, name)) || "null");
 if(v && (v.state === "running" || v.state === "done" || v.state === "fail")) return v;
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {state: "idle", at: 0};
 }
 function setMemStatus(runId, name, state){
-try{ localStorage.setItem(memStatusKey(runId, name), JSON.stringify({state: state, at: Date.now()})); }catch(e){}
+try{ localStorage.setItem(memStatusKey(runId, name), JSON.stringify({state: state, at: Date.now()})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function memStatusLine(runId, name){
 var s = getMemStatus(runId, name);
@@ -1094,7 +1094,7 @@ function pinEduSeen(){
 try{ return localStorage.getItem(PIN_EDU_KEY) === "1"; }catch(e){ return false; }
 }
 function pinEduMark(){
-try{ localStorage.setItem(PIN_EDU_KEY, "1"); }catch(e){}
+try{ localStorage.setItem(PIN_EDU_KEY, "1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 聊天消息 Pin 计数 (short 里 pin 的条目) */
 function chatPinCount(runId, name){

@@ -31,7 +31,7 @@ createdAt: Date.now(), updatedAt: Date.now(),
 save(s);
 var ids = recentIds();
 ids.unshift(s.id);
-try { localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));} catch(e){}
+try { localStorage.setItem(LIST_KEY, JSON.stringify(ids.slice(0, 20)));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return s;
 }
 function get(id){
@@ -43,10 +43,10 @@ try { localStorage.setItem(SES_PRE + s.id, JSON.stringify(s));}
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("穿越会话保存失败", e); }
 }
 function del(id){
-try { localStorage.removeItem(SES_PRE + id);} catch(e){}
+try { localStorage.removeItem(SES_PRE + id);} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try {
 localStorage.setItem(LIST_KEY, JSON.stringify(recentIds().filter(function(x){ return x!== id;})));
-} catch(e){}
+} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function recentIds(){
 try { return JSON.parse(localStorage.getItem(LIST_KEY)) || [];} catch(e){ return [];}
@@ -58,7 +58,7 @@ return recentIds().map(get).filter(Boolean);
 /* ================= 身份卡（肉身穿越） ================= */
 function saveIdentity(idt){
 if(!idt.id) idt.id = "i" + Date.now().toString(36);
-try { localStorage.setItem(IDENT_PRE + idt.id, JSON.stringify(idt));} catch(e){}
+try { localStorage.setItem(IDENT_PRE + idt.id, JSON.stringify(idt));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return idt;
 }
 function getIdentity(id){
@@ -91,7 +91,7 @@ var r = (window.__DATA__ && window.__DATA__.runs || {})[id];
 if(r) return "《" + r.novel + "》";
 /* P2: 世界模板注册表回退（如水浒 pending 模板） */
 if(typeof RP_TRAVERSE2!== "undefined" && RP_TRAVERSE2.getWorld){
-try{ var w = RP_TRAVERSE2.getWorld(id); if(w) return "《" + w.title + "》"; }catch(e){}
+try{ var w = RP_TRAVERSE2.getWorld(id); if(w) return "《" + w.title + "》"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 return "未知世界";
 }
@@ -116,7 +116,7 @@ bg = name + "的世界。（蒸馏数据尚未落地：不要编造该世界的�
 + "用开放式异世界遭遇推进——陌生地域、神秘人物剪影、未知的势力暗流。）";
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: []};
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 bg = name + "的世界。时间、地点、人物关系、社会风俗严格遵循原著；" +
 "没有原著依据的事，不要编造得违背常识。";
@@ -146,7 +146,7 @@ if(done.bg) bg += "\n「AI 补完世界设定」\n" + done.bg;
 loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true});
 });
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -180,7 +180,7 @@ return {clean: clean, patch: patch};
 var TRAV_LEDGER_PRE = "rp_adjudicate_trav_v1";
 function travLedgerLoad(travId){
   var all = {};
-  try { all = JSON.parse(localStorage.getItem(TRAV_LEDGER_PRE) || "{}") || {}; } catch(e){}
+  try { all = JSON.parse(localStorage.getItem(TRAV_LEDGER_PRE) || "{}") || {}; } catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var led = RP_ADJUDICATE.createLedger();
   led.restore(all[travId] || {});
   return { all: all, led: led };
@@ -199,7 +199,7 @@ function adjudicateFavor(travId, st, patch){
     out[k] = res.value;
   });
   pack.all[travId] = pack.led.snapshot();
-  try { localStorage.setItem(TRAV_LEDGER_PRE, JSON.stringify(pack.all)); } catch(e){}
+  try { localStorage.setItem(TRAV_LEDGER_PRE, JSON.stringify(pack.all)); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var p2 = {};
   for(var k2 in patch) p2[k2] = patch[k2];
   p2.favor = out;
@@ -372,7 +372,7 @@ if(eff && eff.stageId){
   out.card = RP_STAGE.resolveCard(raw, eff.stageId) || raw;
   out.text = RP_STAGE.renderStagePrompt(raw, eff.stageId) || "";
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return out;
 }
 
@@ -588,7 +588,7 @@ messages.push({role: "system", content: post2});
 try{
   var _dirBlk2 = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
   if(_dirBlk2){ messages.push({role: "system", content: _dirBlk2}); post2 += "\n\n" + _dirBlk2; }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {
 messages: messages,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hr2.hUsed,
@@ -638,7 +638,7 @@ String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + 
 var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
 var t = await callChat(scfg, [{role: "user", content: prompt}], 0.9);
 if(t && t.trim()) return t.trim();
-} catch(e){ /* 回退模板 */}
+} catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 回退模板 */}
 }
 return offlineOpening(trav);
 }

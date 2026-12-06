@@ -68,7 +68,7 @@ if(!n) return;
 tags = (tags || []).map(function(t){ return String(t == null ? "" : t).trim(); }).filter(function(t){ return t; });
 var all = readAll();
 if(!tags.length) delete all[n]; else all[n] = tags.slice();
-try{ localStorage.setItem(KEY, JSON.stringify(all)); }catch(e){}
+try{ localStorage.setItem(KEY, JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 按 TAGS 顺序 + 自定义标签（保持用户添加顺序）合并，用于渲染复选框 */
 function allTagsFor(id){

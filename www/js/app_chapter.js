@@ -20,7 +20,7 @@ function setChapterIdx(i){
   try{
     if(i < 0) localStorage.removeItem(chapterKey());
     else localStorage.setItem(chapterKey(), String(i));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   updateChapterBadge();
 }
 function getSections(){
@@ -47,7 +47,7 @@ function updateChapterBadge(){
         hb.title = secs[idx].title || "";
       }else hb.style.display = "none";
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
  /* 章节入口 HTML (B9): 导入卡/custom 卡在 __DATA__.runs 里没有 run, getSections() 恒空 ——
     抽屉里就不该留一个必点空的入口(徽章 #chapter_badge 随按钮一起消失)。
@@ -169,7 +169,7 @@ function sceneKey(){ try{ return "nd_scene_" + chatHistKey(); }catch(e){ return 
  * 读取优先内存值，保证"刚输入就发送"也能带上最新内容。 */
 const __sceneMem = {};   /* sceneKey -> 最新文本（按会话隔离，防止切角色串值） */
 function getSceneText(){ const k = sceneKey(); if(__sceneMem[k] != null) return __sceneMem[k]; try{ return localStorage.getItem(k) || ""; }catch(e){ return ""; } }
-const __sceneSave = debounce((k, s)=>{ try{ localStorage.setItem(k, s); }catch(e){} }, 400);
+const __sceneSave = debounce((k, s)=>{ try{ localStorage.setItem(k, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 400);
 function setSceneText(v){ const k = sceneKey(); __sceneMem[k] = String(v == null ? "" : v).slice(0, 160); __sceneSave(k, __sceneMem[k]); }
 window.toggleScenario = (id)=>{
 if(!id || CHAT.scenario===id){ CHAT.scenario = null; renderScenChips(); return; }
@@ -188,7 +188,7 @@ if(!confirm(`清空和${label}的聊天记录？\n会清空记忆和关系，从
 const hk = chatHistKey();
 localStorage.removeItem(hk);
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */
-try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){}
+try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode==="single") RP_MEM.clear(CHAT.runId, CHAT.name);
 renderChat();
 };
@@ -205,12 +205,12 @@ const PERSONS = [
 const povStoreKey = ()=> `nd_pov_${CHAT.runId}_${CHAT.mode==="group"?"__group":CHAT.name}`;
 function loadPov(){
 let o = {};
-try{ o = JSON.parse(localStorage.getItem(povStoreKey())) || {}; }catch(e){}
+try{ o = JSON.parse(localStorage.getItem(povStoreKey())) || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 CHAT.pov = o.pov || "player";
 CHAT.person = o.person || "second";
 }
 function savePov(){
-try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player", person: CHAT.person||"second"})); }catch(e){}
+try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player", person: CHAT.person||"second"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function povChipsHTML(){
 const pov = CHAT.pov || "player", person = CHAT.person || "second";

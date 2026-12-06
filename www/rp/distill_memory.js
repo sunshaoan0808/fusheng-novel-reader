@@ -38,7 +38,7 @@ function calcUsage(pkgId){
     var wbTokens = estTokens(JSON.stringify(wb || {}));
     breakdown.worldbook = wbTokens;
     total += wbTokens;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 关系
   try{
@@ -46,7 +46,7 @@ function calcUsage(pkgId){
     var relTokens = estTokens(JSON.stringify(rels));
     breakdown.relations = relTokens;
     total += relTokens;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 开场白
   try{
@@ -54,7 +54,7 @@ function calcUsage(pkgId){
     var opTokens = estTokens(JSON.stringify(openings));
     breakdown.openings = opTokens;
     total += opTokens;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return {total: total, breakdown: breakdown, cards: cards.length};
 }

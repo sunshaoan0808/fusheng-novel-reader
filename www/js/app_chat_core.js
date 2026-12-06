@@ -18,9 +18,9 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
       const tt=LLM_ROLES.resolve("tts");
       if(tt){ if(tt.model) c.ttsModel=tt.model; c.ttsBase=tt.base; c.ttsKey=tt.key; }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return c; };
-const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){} } };
+const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryModel:"",
   temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:false, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
@@ -29,7 +29,7 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   memWindowN:60, /* Tier2 #12 新聊天记忆窗口, 默认 60 条 */
   ppaMode:"key", ppaModel:"",
   director:true, directorTier:"sentinel", directorStyle:"slowburn", directorEvery:5, directorStale:8, directorModel:""}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
-const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){} } };
+const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 /* 2026-11-23 一次性迁移: respTokens 旧默认 512 → 2000。
  * getRpCfg 是「默认值 ← 存量配置」合并, 存量用户在设置里存过整份配置,
  * 旧默认 512 会一直盖掉新默认, 字数修复对他们静默失效。
@@ -43,7 +43,7 @@ function migrateRpCfgOnce(){
     if(raw.respTokens === 512) raw.respTokens = 2000;
     raw._migResp2000 = 1;
     localStorage.setItem(RPCFG_KEY, JSON.stringify(raw));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 migrateRpCfgOnce();
 /* 2026-11-24 一次性迁移: maxContext 旧默认 8192 → 32768（蒸馏全利用复盘 D 级）。
@@ -59,7 +59,7 @@ function migrateRpCfgCtxOnce(){
     if(raw.maxContext === 8192) raw.maxContext = 32768;
     raw._migCtx32k = 1;
     localStorage.setItem(RPCFG_KEY, JSON.stringify(raw));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 migrateRpCfgCtxOnce();
 /* v37: 解析当前绑定的 ST 预设对象(未绑定返回 null); 传给 prompt 构建做预设组装 */
@@ -97,7 +97,7 @@ const getHist = (k)=>{
      * 纯展示路径走 getHistSafe，不受影响。warmCache 完成后同一键即可正常读到。 */
     let marked = false;
     try{ marked = typeof RP_STORE!=="undefined" && typeof RP_STORE.hasIdbMark==="function"
-      && RP_STORE.hasIdbMark(k); }catch(e){}
+      && RP_STORE.hasIdbMark(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(marked) throw new Error("HIST_NOT_WARMED");
   }
   let h;
@@ -135,7 +135,7 @@ function rpToastOnce(msg){
   const now = Date.now();
   if(__toastOnceAt[msg] && now - __toastOnceAt[msg] < 10000) return;
   __toastOnceAt[msg] = now;
-  try{ rpToast(msg); }catch(e){}
+  try{ rpToast(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* v37 说明: 配置类读写函数会被 tests 按源码段单独抽取执行，因此容错必须
  * 内联在各自函数体内，不能依赖模块级 helper。 */
@@ -154,7 +154,7 @@ const saveHist = (k,h)=>{
     if(typeof getHist === "function"){
       getHist.__cache = {raw: s, data: keptArr};
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-3: localStorage 写入失败（配额满）必须让用户知道，不能静默，更不能抛到上层打断流程 */
   try{
     localStorage.setItem(k, s);
@@ -165,7 +165,7 @@ const saveHist = (k,h)=>{
      导入场景的精确条数由导入方自己播报（见 doStChatImport）。 */
   if(dropped) rpToastOnce(`聊天记录最多保留 ${MAX_KEEP} 条，更早的消息已丢弃`);
   /* v37: 维护"最近聊天"轻量索引，避免 onResume 全量扫描解析所有聊天历史 */
-  try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){}
+  try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P2: 大键双写 IDB（异步，失败静默回退 localStorage） */
   /* v36: 值缩小到文件层阈值下但旧文件还在时，必须把旧文件+标记清掉，
      否则下次冷启动 warmCache 会把旧大文件"复活"，盖掉 localStorage 里的新值。 */
@@ -177,7 +177,7 @@ const saveHist = (k,h)=>{
     } else {
       RP_STORE.syncBig(k, s);
     }
-  } }catch(e){}
+  } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {kept: kept, dropped: dropped, max: MAX_KEEP};
 };
 
@@ -195,8 +195,8 @@ let LAST_STATS = null;
 function allChars(){
 const cards = (window.__DATA__ && window.__DATA__.rp_cards) || {};
 const out = [];
-try { RP_WRITER.getCustomChars().forEach(c=>out.push({runId:"custom", novel:c.novel, name:c.name})); } catch(e){}
-try { RP_CARDIMPORT.list().forEach(c=>out.push({runId:"imported", novel:c.novel, name:c.name})); } catch(e){}
+try { RP_WRITER.getCustomChars().forEach(c=>out.push({runId:"custom", novel:c.novel, name:c.name})); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try { RP_CARDIMPORT.list().forEach(c=>out.push({runId:"imported", novel:c.novel, name:c.name})); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 for(const r of INDEX){
 const list = cards[r.run_id] || [];
 if(list.length){ list.forEach(c=>out.push({runId:r.run_id, novel:r.novel, name:c.name})); }
@@ -257,7 +257,7 @@ const fd = RP_THEME.fontDef(RP_THEME.getFont());
 const ms = String(st || "").match(/"([^"]+)"/g) || [];
 ms.forEach(m=>{ const f = m.replace(/"/g, ""); if(fams.indexOf(f) < 0) fams.push(f); });
 });
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!fams.length) fams = ["Noto Serif SC"];
 const jobs = [];
 fams.forEach(f=>{
@@ -266,7 +266,7 @@ jobs.push(document.fonts.load(`600 16px "${f}"`, "永字"));
 jobs.push(document.fonts.load(`700 16px "${f}"`, "永字"));
 });
 await Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1600))]);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* App 启动后空闲时把全部字体组先解码一遍：首个会话的第一次进聊天也赶得上，
  * 不必全靠进场那道门（门只等当前组，真机解码 3MB woff2 可能超过等待上限）。 */
@@ -281,13 +281,13 @@ const ms = String(st || "").match(/"([^"]+)"/g) || [];
 ms.forEach(m=>{ const f = m.replace(/"/g, ""); if(fams.indexOf(f) < 0) fams.push(f); });
 });
 });
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 fams.forEach(f=>{
-try{ document.fonts.load(`16px "${f}"`, "永字"); }catch(e){}
-try{ document.fonts.load(`600 16px "${f}"`, "永字"); }catch(e){}
-try{ document.fonts.load(`700 16px "${f}"`, "永字"); }catch(e){}
+try{ document.fonts.load(`16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ document.fonts.load(`600 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ document.fonts.load(`700 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 });
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 进聊天前预热本聊天的图片（背景图/角色立绘/消息头像）：实测（限速+CPU节流复现）——
  * 不预热时历史先画出来，背景约 1 秒后才 pop-in、立绘再晚、头像因 loading=lazy 在
@@ -296,15 +296,15 @@ try{ document.fonts.load(`700 16px "${f}"`, "永字"); }catch(e){}
 async function warmChatMedia(){
 try{
 const urls = [];
-try{ const r = resolveChatBg(); if(r && r.type === "img" && r.url) urls.push(r.url); }catch(e){}
+try{ const r = resolveChatBg(); if(r && r.type === "img" && r.url) urls.push(r.url); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{
 const names = (typeof CHAT !== "undefined" && CHAT.mode === "group") ? (CHAT.members || [])
   : ((typeof CHAT !== "undefined" && CHAT.name) ? [CHAT.name] : []);
 names.slice(0, 8).forEach(n=>{
-try{ const av = (typeof charAvatarUrl === "function") ? charAvatarUrl(CHAT.runId, n) : ""; if(av) urls.push(av); }catch(e){}
-try{ const p = (typeof charPortrait === "function") ? charPortrait(CHAT.runId, n) : null; if(p && p.url) urls.push(p.url); }catch(e){}
+try{ const av = (typeof charAvatarUrl === "function") ? charAvatarUrl(CHAT.runId, n) : ""; if(av) urls.push(av); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ const p = (typeof charPortrait === "function") ? charPortrait(CHAT.runId, n) : null; if(p && p.url) urls.push(p.url); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 });
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const uniq = [...new Set(urls)].filter(u=>u && u.indexOf("data:") !== 0);
 if(!uniq.length) return;
 const jobs = uniq.map(u=>new Promise(res=>{
@@ -315,14 +315,14 @@ im.onerror = done;
 im.src = u;
 }));
 await Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1200))]);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 async function warmWallpaper(){
 const k = chatHistKey();
 if(k in WALL_MEM) return getWallOpts();
 let v = "";
-try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(wallStoreKey()) || ""; }catch(e){}
-try{ v = JSON.parse(v); }catch(e){ /* 老版本存的是纯 dataURL 字符串 */ }
+try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(wallStoreKey()) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ v = JSON.parse(v); }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 老版本存的是纯 dataURL 字符串 */ }
 WALL_MEM[k] = v || null;
 return getWallOpts();
 }
@@ -337,14 +337,14 @@ let skipSource = false;
 if(own && own.wpTheme){
 /* 单聊钉住某套主题的壁纸：与全局当前主题无关；选墨夜（auto）= 跳过来源层直接卡图/默认图 */
 let tspec = null;
-try{ if(typeof RP_THEME !== "undefined") tspec = RP_THEME.def(own.wpTheme).wp; }catch(e){}
+try{ if(typeof RP_THEME !== "undefined") tspec = RP_THEME.def(own.wpTheme).wp; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(tspec && tspec.kind === "gradient") return {type:"gradient", id:tspec.id};
 if(tspec && tspec.kind === "image" && tspec.url) return {type:"img", url:tspec.url, opts:null};
 if(tspec) skipSource = true;
 }
 let spec = null;
 if(!skipSource){
-try{ if(typeof RP_THEME !== "undefined") spec = RP_THEME.effectiveWp(); }catch(e){}
+try{ if(typeof RP_THEME !== "undefined") spec = RP_THEME.effectiveWp(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!spec) spec = {kind:"upload"}; /* 无主题系统的环境（老页/测试）保持老行为：全局图即默认 */
 if(spec && spec.kind === "upload"){
 const g = getGlobalWallOpts();
@@ -362,7 +362,7 @@ const trav = RP_TRAVERSE.get(CHAT.travId); if(trav && trav.bg) return {type:"img
 const c = (allChars() || []).find(x => x.runId === CHAT.runId && x.name === CHAT.name);
 if(c && c.bg) return {type:"img", url:c.bg, opts:null};
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {type:"img", url:"bg/chat_night.jpg", opts:null};
 }
 function pickChatBgURL(){
@@ -376,14 +376,14 @@ const r = resolveChatBg();
 window.__BG_FROM_UPLOAD__ = !!r.upload; /* 立绘叠加层据此判断：最终背景是用户图就不叠 */
 if(r.type === "gradient"){
 let css = "";
-try{ css = RP_THEME.WP_GRADIENTS[r.id].css; }catch(e){}
+try{ css = RP_THEME.WP_GRADIENTS[r.id].css; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 layer.style.backgroundImage = css || "";
 layer.style.filter = "";
 clearBarColors();
 /* 渐变背景不叠立绘：清掉上一张图背景留下的立绘层，免得切过来还挂着 */
 try{ const cel = document.getElementById("chatbgchar");
 if(cel){ cel.dataset.url = ""; cel.style.backgroundImage = ""; cel.classList.remove("on");
-const bg = cel.parentNode; if(bg && bg.classList) bg.classList.remove("has-por"); } }catch(e){}
+const bg = cel.parentNode; if(bg && bg.classList) bg.classList.remove("has-por"); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return;
 }
 const url = r.url;
@@ -392,7 +392,7 @@ const probe = new Image();
 probe.onload = ()=>{ layer.style.backgroundImage = `url("${url}")`; layer.style.filter = filter; sampleBarColors(probe); };
 probe.onerror = ()=>{ layer.style.backgroundImage = ""; layer.style.filter = ""; clearBarColors(); };
 probe.src = url;
-try{ paintChatPortrait(); }catch(e){} /* v42: 山水底图上叠角色立绘（用户壁纸优先） */
+try{ paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 山水底图上叠角色立绘（用户壁纸优先） */
 }
 /* 三栏跟随背景色：从聊天背景图采样平均色，写成 CSS 变量给顶栏/世界条/底栏用。
    用户上传纯色壁纸换"背景色"时，三栏同步变色，不再是写死的深色。
@@ -420,7 +420,7 @@ try{
 const st = document.body.style;
 st.removeProperty("--barbg-head"); st.removeProperty("--barbg-bar"); st.removeProperty("--barbg-solid");
 document.body.classList.remove("bars-light");
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.setChatBg = (url)=>{
 const layer = document.getElementById("chatbglayer");
@@ -446,7 +446,7 @@ const srcTxt = isCustom ? "自定义壁纸（你上传的图）" : ("跟随主�
 srcCard = `<div class="card"><div class="kv">背景来源：<b>${escH(srcTxt)}</b></div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ${isCustom ? "ghost" : ""}" onclick="bgSrcUI('theme')">跟随主题</button>${cur ? `<button class="btn ${isCustom ? "" : "ghost"}" onclick="bgSrcUI('custom')">使用自定义壁纸</button>` : ""}</div>
 <div class="hint">切主题时壁纸跟着主题换；自定义壁纸只有被选用时才压过主题。</div></div>`;
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 预览区三态：上传图 / 选用的主题壁纸 / 未单独设置 */
 let previewHTML;
@@ -473,7 +473,7 @@ const on = o && o.wpTheme === t.id;
 return `<button class="btn ${on ? "" : "ghost"}" style="display:flex;align-items:center;gap:8px" onclick="setChatWallThemeUI('${jq(t.id)}')"><span style="width:26px;height:26px;border-radius:8px;background:${sw};flex:none"></span>${escH(t.name)}壁纸</button>`;
 }).join("");
 themeWpHTML = `<div class="field"><label>主题壁纸（选一套主题的背景，不用上传图）</label><div class="btnrow" style="flex-wrap:wrap">${chips}</div></div>`;
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 view.innerHTML = `<button class="back" onclick="__backAction()">${icon("back")} 返回</button>
 ${srcCard}
@@ -500,20 +500,20 @@ if(!url){ /* 无图调用（滑杆回写）落在主题壁纸条目上时，只�
 const cur = normWall(WALL_MEM[k]);
 if(cur && cur.wpTheme){ cur.dim = Math.min(70, +(opts && opts.dim) || 0); cur.blur = Math.min(12, +(opts && opts.blur) || 0);
 WALL_MEM[k] = cur;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(cur)); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(cur)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return; }
 }
 const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
 o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
 WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* 单聊选用某套主题的壁纸（不上传图也能换背景） */
 window.saveWallpaperTheme = async (themeId)=>{
 const k = chatHistKey();
 const o = {wpTheme:String(themeId), dim:0, blur:0};
 WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* 滑杆实时预览 + 防抖落盘 */
 let _wallOptT = 0;
@@ -572,8 +572,8 @@ async function warmGlobalWall(){
 if(_gwLoaded) return getGlobalWallOpts();
 _gwLoaded = true;
 let v = "";
-try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(GLOBAL_WALL_KEY) || ""; }catch(e){}
-try{ v = JSON.parse(v); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") v = await RP_STORE.getItemAsync(GLOBAL_WALL_KEY) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ v = JSON.parse(v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 GLOBAL_WALL = v || null;
 return getGlobalWallOpts();
 }
@@ -581,13 +581,13 @@ window.saveGlobalWallpaper = async (url, opts)=>{
 const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
 o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
 GLOBAL_WALL = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(GLOBAL_WALL_KEY, JSON.stringify(o)); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(GLOBAL_WALL_KEY, JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 保存全局图 = 选用自定义壁纸（唯一写入路径在此翻来源，编辑器不再单独处理） */
-try{ if(typeof RP_THEME!=="undefined") RP_THEME.setBgMode("custom"); }catch(e){}
+try{ if(typeof RP_THEME!=="undefined") RP_THEME.setBgMode("custom"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.clearGlobalWallpaper = async ()=>{
 GLOBAL_WALL = null;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WALL_KEY); }catch(e){}
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WALL_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* 壁纸编辑器：单聊 / 全局共用一套 UI，store 决定读写与返回 */
 const _wallStores = {
@@ -595,7 +595,7 @@ chat:{ title:"🖼️ 聊天壁纸", sub:"只换这个聊天的背景，存在�
   hint:"可以直接选用任意一套主题的壁纸，也可以自己上传图片（压缩到最长边 1080px 后存到本机），只影响当前聊天。单聊、群聊、穿越各用各的壁纸。图太亮看不清字时，调高暗度或加一点模糊。",
   get:()=>getWallOpts(), save:(u,o)=>saveWallpaper(u,o),
   clear:async ()=>{ const k = chatHistKey(); WALL_MEM[k] = null;
-    try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(wallStoreKey()); }catch(e){} },
+    try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(wallStoreKey()); }catch(e){ console.warn('[fusheng]', e && e.message || e); } },
   back:()=>showChat() },
 global:{ title:"🖼️ 全局壁纸", sub:"你上传的自定义壁纸，选用后才是所有聊天的默认背景",
   hint:"图片会压缩到最长边 1080px 后存到本机。聊天背景默认跟随主题；上传并选用这张自定义壁纸后，它才压过主题（某个聊天单独设过壁纸的，仍用自己的那张）。",
@@ -607,13 +607,13 @@ window.globalWallpaperEditor = ()=>wallpaperEditor("global");
 /* 单聊选用主题壁纸 */
 window.setChatWallThemeUI = async (tid)=>{
 await saveWallpaperTheme(tid);
-try{ paintChatBg(); }catch(e){}
+try{ paintChatBg(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 wallpaperEditor("chat");
 };
 /* 背景来源切换：跟随主题 / 自定义壁纸（全局上传图） */
 window.bgSrcUI = (m)=>{
-try{ if(typeof RP_THEME !== "undefined") RP_THEME.setBgMode(m); }catch(e){}
-try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.open) paintChatBg(); }catch(e){}
+try{ if(typeof RP_THEME !== "undefined") RP_THEME.setBgMode(m); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.open) paintChatBg(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 wallpaperEditor("global");
 };
 /* 浮生暖系 (2026-10-15): soul 卡单聊时注入暖系角色头卡 + 快捷 chips */
@@ -639,7 +639,7 @@ function applySoulWarm(){
       q.innerHTML = RP_SOUL_WARM.quickChipsHTML(CHAT.runId, CHAT.name);
       bar.parentNode.insertBefore(q, bar);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 消息操作提示（一次性）：元素挂在聊天页 .chatwrap 内、场景条上方，
  * 不用挂 body 的通用 toast——那个 fixed 定位会压住输入栏，且切页后还残留 2.6 秒。
@@ -653,7 +653,7 @@ const el = document.createElement("div");
 el.id = "msgtip"; el.className = "msgtip";
 el.textContent = "点一下消息，可以编辑 / 复制 / 重生 / 朗读";
 bar.parentNode.insertBefore(el, bar);
-setTimeout(()=>{ try{ el.remove(); }catch(e){} }, 2400);
+setTimeout(()=>{ try{ el.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 2400);
 return true;
 }
 async function showChat(){
@@ -677,9 +677,9 @@ const f = cs.find(c=>`${c.runId}|${c.name}`===last) || cs[0];
 CHAT = {runId:f.runId, name:f.name};
 }
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
-try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){} /* 世界卡预热：导演编排可用原著蓝图，fire-and-forget */
+try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热：导演编排可用原著蓝图，fire-and-forget */
 let memN = 0;
-try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){}
+try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免先闪默认图/连环 pop-in */
 /* 消息操作发现性：首次进聊天提示一次"点一下消息有更多操作"（只弹一次口径不变；
  * 载体换成 showMsgToolsTip 的页内元素，不再用会跨页残留的通用 toast） */
@@ -688,9 +688,9 @@ try{
     localStorage.setItem("nd_msgtools_tip", "1");
     /* v41: 走提示队列，排在沉浸引导之后，不再靠固定 5.6s 错开 */
     setTimeout(()=>{ const _tip = ()=> showMsgToolsTip();
-      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2400) : _tip(); }catch(e){} }, 1500);
+      try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2400) : _tip(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1500);
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 view.innerHTML = `
 ${chatBgHTML()}
 <div class="chathead" id="chathead">
@@ -750,7 +750,7 @@ ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口�
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
 renderChat();
-try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){} /* 三期：离线摘要 + NPC 主动消息门控检查 */
+try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */
@@ -765,7 +765,7 @@ return;
 }
 if(!__h0.length){
 /* 游玩统计：空历史进聊天 = 一次开局（纯本地，RP_STATS） */
-try{ if(typeof RP_STATS !== "undefined") RP_STATS.recordSession(CHAT.runId, CHAT.name); }catch(e){}
+try{ if(typeof RP_STATS !== "undefined") RP_STATS.recordSession(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 指定开场开聊：详情页点某开场进来时，首条 AI 消息直接用该开场，不再随机/生成 */
 const _po = window.__pendingOpening; window.__pendingOpening = null;
 const _ops = (typeof cardOpenings === "function") ? cardOpenings(CHAT.runId, CHAT.name) : [];

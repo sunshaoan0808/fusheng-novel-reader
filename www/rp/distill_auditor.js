@@ -50,7 +50,7 @@ try{
 var all = DISTILL_PACKAGE.getData(pkgId, "audits") || {};
 all[charName] = result;
 DISTILL_PACKAGE.saveData(pkgId, "audits", all);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return result;
 }catch(e){
 // fail-open 会让"LLM 全挂"显示成"✅ 全员通过", 这里必须区分"通过"与"未完成"

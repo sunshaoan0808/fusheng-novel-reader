@@ -17,7 +17,7 @@ function norm(o){
 var cache = {};
 function load(runId){
   var raw = null;
-  try{ raw = localStorage.getItem(key(runId)); }catch(e){}
+  try{ raw = localStorage.getItem(key(runId)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!raw) return norm(null);
   var c = cache[runId];
   if(c && c.raw === raw) return c.ov;
@@ -27,7 +27,7 @@ function load(runId){
   return ov;
 }
 function save(runId, ov){
-  try{ localStorage.setItem(key(runId), JSON.stringify(norm(ov))); }catch(e){}
+  try{ localStorage.setItem(key(runId), JSON.stringify(norm(ov))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   delete cache[runId];
 }
 function has(runId){

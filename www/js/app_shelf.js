@@ -11,9 +11,9 @@ subEl.textContent = `${INDEX.length} 个蒸馏任务 · 离线浏览`;
 if(!INDEX.length){ view.innerHTML = `<div class="empty">暂无任务</div>`; return; }
 /* v42：书架顶部「继续上次」横幅 + 「最近聊过」头像条（无记录时给空态），书封下挂结识进度 */
 let _top = "";
-try{ _top = shelfTopHTML(); }catch(e){}
+try{ _top = shelfTopHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 view.innerHTML = _top + `<div class="bookwall">` + INDEX.map(r=>{
-let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){}
+let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const cover = (window.BOOKCOVER||{})[r.novel];
 const coverHtml = cover
   ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
@@ -52,11 +52,11 @@ const idx = (typeof INDEX !== "undefined" ? INDEX : []).find(r=>r && r.run_id===
 const n = (idx && idx.characters && idx.characters.length) || (RUN.profiles||[]).length;
 if(n) parts.push(n + " 位角色");
 let av = null;
-try{ av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(RUN.run_id, RUN.novel) : null; }catch(e){}
+try{ av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(RUN.run_id, RUN.novel) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(av) parts.push("有原著可读");
 if(idx && idx.has_plot) parts.push("有剧情线");
 if(idx && idx.has_worldcard) parts.push("有世界卡");
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return parts.join(" · ");
 }
 
@@ -83,14 +83,14 @@ const av = (typeof RP_ORIG !== "undefined" && RUN) ? RP_ORIG.availFor(RUN.run_id
 if(av && view && !view.querySelector(".runread"))
   view.insertAdjacentHTML("afterbegin",
   `<div class="runread"><button class="btn ghost" onclick="openReaderFromRun('${jq(av.bookId)}','${jq(RUN.run_id)}')">${icon("books")} 读原著 · 《${esc(av.title)}》</button></div>`);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{
 const cover = (window.BOOKCOVER||{})[RUN.novel];
 if(!cover || !view) return;
 if(view.firstElementChild && view.firstElementChild.classList.contains("runbanner")) return;
 view.insertAdjacentHTML("afterbegin",
 `<div class="runbanner"><img src="${esc(cover)}" alt="${esc(RUN.novel)}封面" loading="lazy" onerror="this.closest('.runbanner').remove()"></div>`);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 tabs.querySelectorAll("button").forEach(b=>
 b.addEventListener("click", ()=>setTab(b.dataset.tab)));
@@ -174,7 +174,7 @@ if(cd){ const d=cd.description||cd.personality||""; if(d) return String(d).slice
 const run=((window.__DATA__||{}).runs||{})[runId]||{};
 const p=(run.profiles||[]).find(x=>x.name===name);
 if(p) return tagline(p);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return "";
 }
 function showChars(){
@@ -253,7 +253,7 @@ const pr = RP_GROUP.parseRelLines(relText, ok);
 pr.ok.forEach(r=>RP_GROUP.addRel(CHAT.runId, gkey, r.a, r.b, r.rel));
 if(pr.bad) alert("已设定 " + pr.ok.length + " 条角色关系，" + pr.bad + " 行格式不对被跳过（正确格式：A是B的C）。");
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loadPov();
 setNav("chat");
 };
@@ -265,9 +265,9 @@ if(typeof RP_STATS !== "undefined"){
 const _s2 = RP_STATS.get(RUN.run_id, p.name);
 if(_s2.s > 0) _st2 = "开局" + _s2.s + "次 · 平均" + RP_STATS.avgTurns(_s2).toFixed(0) + "轮/局";
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let _sp = false;
-try{ _sp = typeof RP_SCENEPLAY !== "undefined" && RP_SCENEPLAY.isOn(RUN.run_id, p.name); }catch(e){}
+try{ _sp = typeof RP_SCENEPLAY !== "undefined" && RP_SCENEPLAY.isOn(RUN.run_id, p.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({
 name:p.name, tag:RUN.novel, img:charImg(RUN.novel, p.name), sum:tagline(p)||"人物档案", stat:_st2,
 oncard:`openChar('${jq(p.name)}')`,
@@ -499,8 +499,8 @@ function loadWorldcard(runId){
      这里发请求必然 404。导演与世界 tab 已经走"无蓝图"分支(rp/director.js worldcardBrief),
      短路掉这一次注定失败的 script 加载; 调用点(聊天预热/世界 tab/魂穿开局)一并覆盖。 */
   if(runId === "imported") return Promise.resolve(null);
-  try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){} /* 四期目标线数据预热 */
-  try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){} /* 自洽审计数据预热 */
+  try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 四期目标线数据预热 */
+  try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
   if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
   return new Promise(function(res){
@@ -515,7 +515,7 @@ function loadWorldcard(runId){
 window.retryWorldcard = ()=>{
   const runId = RUN && RUN.run_id;
   delete _wcFailed[runId]; delete _wcCache[runId];
-  try{ delete window["__WORLDCARD_" + runId]; }catch(e){}
+  try{ delete window["__WORLDCARD_" + runId]; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showWorldcard();
 };
 function getWorldcard(runId){

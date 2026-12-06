@@ -15,7 +15,7 @@ function createArtStage() {
     for (const cb of listeners) {
       try {
         cb(payload);
-      } catch (_) {
+      } catch (_) { console.warn('[fusheng]', _ && _.message || _); 
         // swallow listener errors
       }
     }

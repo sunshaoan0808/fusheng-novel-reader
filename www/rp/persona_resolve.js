@@ -35,7 +35,7 @@ function setSel(runId, name, stageId){
     if(stageId) m[runId + "|" + name] = stageId;
     else delete m[runId + "|" + name];
     localStorage.setItem(SEL_KEY, JSON.stringify(m));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 解析视图: fields 以阶段 overrides 覆盖; age_stage 无覆盖时锚到本阶段 */

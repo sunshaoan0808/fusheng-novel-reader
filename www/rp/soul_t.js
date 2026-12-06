@@ -51,7 +51,7 @@ var F={};
 /*747*/F.spend=function(c,name,cat,amt){var o=g(c);var b=((o.budgets||{})[name]||{})[cat]||0;if(b>=amt){o.budgets[name][cat]-=amt;F.take(c,name,amt);s(c,o);return true;}return false;};
 /*748*/F.currency=function(c){return g(c).currency||"金币";};
 /*749*/F.setCurrency=function(c,cur){var o=g(c);o.currency=cur;s(c,o);};
-/*750*/F.resetT=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*750*/F.resetT=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_T=RP_SOUL_T;
 if(typeof module!=="undefined")module.exports=RP_SOUL_T;

@@ -52,7 +52,7 @@ var F={};
 /* 397 */ F.triangle=function(c){var e=_g(c).edges||{},tr=[];Object.keys(e).forEach(function(k1){var m1=k1.split(">");Object.keys(e).forEach(function(k2){var m2=k2.split(">");if(m1[1]===m2[0]&&e[m2[1]+">"+m1[0]])tr.push([m1[0],m1[1],m2[1]]);});});return tr;};
 /* 398 */ F.balance=function(c,a){var f=F.from(c,a);var pos=0,neg=0;Object.keys(f).forEach(function(b){var s=(f[b].strength||50);if(s>=60)pos++;else if(s<=40)neg++;});return {positive:pos,negative:neg};};
 /* 399 */ F.snapshot3=function(c){return JSON.stringify(_g(c).edges||{});};
-/* 400 */ F.reset4=function(c){try{localStorage.removeItem(_k(c));}catch(e){}};
+/* 400 */ F.reset4=function(c){try{localStorage.removeItem(_k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 return F;
 })();
 if(typeof window!=="undefined") window.RP_SOUL_M=RP_SOUL_M;

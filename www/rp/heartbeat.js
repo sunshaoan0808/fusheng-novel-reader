@@ -49,7 +49,7 @@ function getCfg(){
       if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
       if(Array.isArray(o.log)) c.log = o.log.slice(-10);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!c.items.length) c.items = DEFAULT_ITEMS.slice();
   return c;
 }
@@ -62,7 +62,7 @@ function saveCfg(c){
       roundsSince: c.roundsSince || 0, lastCheck: c.lastCheck || 0,
       log: (c.log || []).slice(-10),
     }));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 频率档对应的检查间隔（轮） */

@@ -50,7 +50,7 @@ var F={};
 /*1146*/F.orbit=function(c,obj){return "轨道正常";};
 /*1147*/F.gravity=function(c){return g(c).grav||9.8;};
 /*1148*/F.setGravity=function(c,val){var o=g(c);o.grav=val;s(c,o);};
-/*1149*/F.resetAB=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*1149*/F.resetAB=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1150*/F.weatherReport=function(c){var o=g(c);return {temp:o.temp||20,wind:o.wind||{},precip:o.precip||{}};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_AB=RP_SOUL_AB;

@@ -13,12 +13,12 @@ try{
   if(typeof DISTILL_UI !== "undefined" && DISTILL_UI.getAxisPrompt){
     axis = DISTILL_UI.getAxisPrompt(S.pkgId, S.name);
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var stylePrompt = "";
 try{
   var activeStyle = JSON.parse(localStorage.getItem("distill_active_style") || "null");
   if(activeStyle && activeStyle.prompt) stylePrompt = activeStyle.prompt;
-}catch(e2){}
+}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 return "你是" + card.name + "，小说人物。现在与用户试聊，检验人设是否自然。\n" +
 "" + (d.core_identity || "") + "\n" +
 "" + (d.core_traits || "") + "\n" +

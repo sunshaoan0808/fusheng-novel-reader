@@ -31,6 +31,10 @@ module.exports = [
       "no-undef": "off",
       "valid-typeof": "error",
       "use-isnan": "error",
+      "no-empty": ["error", { allowEmptyCatch: false }],
     },
   },
+  /* tests/ 与 tools/ 里的空 catch 多为测试桩/沙盒里的有意吞错，本轮不修改测试；
+   * 生产代码（www/）必须保持零空 catch。 */
+  { files: ["tests/**/*.js", "tools/**/*.js"], rules: { "no-empty": "off" } },
 ];

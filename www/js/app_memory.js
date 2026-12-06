@@ -203,7 +203,7 @@ try{
 const ms = RP_MEM.memStats(runId, name);
 if(ms.pinned === ms.pinMax)
 alert(`置顶记忆已达 ${ms.pinMax} 条, 建议整理不重要的置顶。\n（只是提醒, 不会禁止继续置顶）`);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.memPin = (id)=>{
 const cur = RP_MEM.togglePin(ALBUM.runId, ALBUM.name, id);
@@ -277,7 +277,7 @@ const hint = (((card.fields||{}).core_traits||"") + " " + ((card.fields||{}).spe
 await RP_MEM.maybeAnalyze(runId, nm, h, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint, true);
 }catch(e){
-try{ RP_MEM.setMemStatus(ALBUM.runId, ALBUM.name, "fail"); }catch(e2){}
+try{ RP_MEM.setMemStatus(ALBUM.runId, ALBUM.name, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 renderAlbum();
 };
@@ -457,7 +457,7 @@ try{
   if(typeof CHAT !== "undefined" && CHAT && CHAT.runId === NOV.runId && CHAT.name === NOV.name){
     return chatHistKey();
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return `nd_chat_${NOV.runId}_${NOV.name}`;
 }
 function novelMaterial(){
@@ -466,7 +466,7 @@ let facts = "";
 try{
 const st = RP_MEM.get(runId, name);
 facts = ((st && st.short) || []).slice(-20).map(m=>`· ${m.time || "往事"}: ${m.fact || ""}`).join("\n");
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const h = getHistSafe(novelChatId()).slice(-40);
 const hist = h.map(m=>`${m.role === "user" ? "我" : name}: ${m.content}`).join("\n");
 let cal = "";
@@ -477,7 +477,7 @@ if(typeof RP_FORE !== "undefined" && foreAvailableFor(runId, name)){
 cal = RP_FORE.all().filter(e=>e.k !== "foreshadowing" && (e.c || []).indexOf(name) >= 0)
 .slice(0, 40).map(e=>`第${e.ch}回: ${e.s}`).join("\n");
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return RP_NOVEL.buildMaterial(facts, hist, cal);
 }
 function novelStatusBadge(ch){

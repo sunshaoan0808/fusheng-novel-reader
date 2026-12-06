@@ -6,12 +6,12 @@
 
 function galleryData(){
   let unlocked = [];
-  try{ unlocked = (JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked) || []; }catch(e){}
+  try{ unlocked = (JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let art = {};
-  try{ art = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}"); }catch(e){}
+  try{ art = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const cgs = unlocked.map(id => ({ id: String(id), title: String(id), img: art[id] || "" }));
   let diary = [];
-  try{ diary = (JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []; }catch(e){}
+  try{ diary = (JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   diary = diary.slice().reverse();
   const achv = (typeof RP_ACHV !== "undefined")
     ? { n: RP_ACHV.count(), total: RP_ACHV.DEFS.length } : { n: 0, total: 0 };

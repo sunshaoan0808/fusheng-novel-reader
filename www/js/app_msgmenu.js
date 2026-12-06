@@ -16,7 +16,7 @@ bub.innerHTML = `<textarea id="editbox" onclick="event.stopPropagation()" style=
 + `<div class="btnrow" style="margin-top:6px" onclick="event.stopPropagation()"><button class="btn" onclick="editMsgSave(${jq(idx)})">保存${m.role==="user"?"并重生成":""}</button>`
 + `<button class="btn ghost" onclick="editMsgCancel(${jq(idx)})">取消</button></div>`;
 const ta = document.getElementById("editbox");
-if(ta){ ta.focus(); try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){} }
+if(ta){ ta.focus(); try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 };
 window.editMsgCancel = (idx)=>{
 const msgs = document.querySelectorAll("#chatlog .msg");
@@ -70,7 +70,7 @@ sh.insertBefore(b, sh.firstChild);
 setTimeout(()=>{ if(b.parentNode) b.remove(); }, 8000);
 }
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.msgSheet = (on, idx)=>{
 DimState.set(on ? "sheet" : "chat"); /* L2: 菜单打开时压暗背景 */
@@ -174,7 +174,7 @@ if(isRealRun(runId) && !runReady(runId)){
 }
 CHAT = {mode:"single", runId, name, members:[], forcedSpeaker:null};
 /* P2-14: 指针写失败（配额满）不应中断切换，最坏只是下次冷启动回不到这个会话 */
-try{ localStorage.setItem("nd_chat_last", v); }catch(e){}
+try{ localStorage.setItem("nd_chat_last", v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 showChat();
 };
 /* P0-1: 抽屉"切换角色"按钮改事件委托 —— runId/name 经 data-* 属性传递（esc 转义引号），
@@ -189,7 +189,7 @@ switchChat(b.dataset.swrun + "|" + b.dataset.swname);
 /* 卡面「入戏」入口（2026-11-25 借鉴 Tipsy 卡面多入口）：先开入戏再进聊天，
  * 横幅与选项在 showChat/renderChat 里按状态自动生效。 */
 window.chatWithScene = (runId, name)=>{
-try{ if(typeof RP_SCENEPLAY !== "undefined") RP_SCENEPLAY.setOn(runId, name, true); }catch(e){}
+try{ if(typeof RP_SCENEPLAY !== "undefined") RP_SCENEPLAY.setOn(runId, name, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 chatWith(runId, name);
 };
 window.chatWith = (runId, name)=>{
@@ -209,7 +209,7 @@ if(isRealRun(runId) && !runReady(runId)){
 /* P1 开场选择器：多开场卡片且非指定开场进入时，先弹半屏选开场 */
 if(window.__pendingOpening == null){
 let ops = [];
-try{ ops = cardOpenings(runId, name); }catch(e){}
+try{ ops = cardOpenings(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(ops.length > 1){ openSheet(true, runId, name); return; }
 }
 startChat(runId, name);
@@ -218,6 +218,6 @@ function startChat(runId, name){
 CHAT = {mode:"single", runId, name, members:[], forcedSpeaker:null};
 loadPov();
 LAST_STATS = null;
-try{ localStorage.setItem("nd_chat_last", `${runId}|${name}`); }catch(e){}
+try{ localStorage.setItem("nd_chat_last", `${runId}|${name}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 setNav("chat");
 }

@@ -15,7 +15,7 @@ function load(runId){
   try{
     var o = JSON.parse(localStorage.getItem(key(runId)) || "null");
     if(o && typeof o === "object") return norm(o);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return norm({});
 }
 function norm(o){
@@ -40,7 +40,7 @@ var cache = {};
 function merged(runId, wc){
   if(!wc) return wc;
   var raw = null;
-  try{ raw = localStorage.getItem(key(runId)); }catch(e){}
+  try{ raw = localStorage.getItem(key(runId)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!raw) return wc;
   var c = cache[runId];
   if(c && c.raw === raw && c.src === wc) return c.out;
@@ -194,9 +194,9 @@ function listStages(runId){
   try{
     if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function")
       return RP_PLOTRUN.listStages(runId);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wc = null;
-  try{ if(typeof window !== "undefined") wc = window["__WORLDCARD_" + runId] || null; }catch(e){}
+  try{ if(typeof window !== "undefined") wc = window["__WORLDCARD_" + runId] || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(wc) wc = merged(runId, wc);
   var dd = wc && (wc.directorDefinitions || [])[0];
   var stages = (dd && dd.stages) || [], nodes = (dd && dd.nodes) || [];

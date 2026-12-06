@@ -13,7 +13,7 @@ function cfg(){
       var rr = LLM_ROLES.resolve("distill");
       if(rr) return {baseUrl: rr.base, key: rr.key, model: rr.model, _fromRole: true};
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* v37 安全: 不再内置任何第三方默认网关。旧版本默认 baseUrl 指向第三方域名，
    * 且会继承主配置的 Key（用户主配置 base 为空时，Key 会被发往该域名）。
    * 现在 baseUrl 必须由用户显式配置，缺失时调用侧直接报错，绝不静默外发 Key。 */
@@ -24,7 +24,7 @@ function cfg(){
     if(s.baseUrl) c.baseUrl = s.baseUrl;
     if(s.key) c.key = s.key;
     if(s.model) c.model = s.model;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 复用主设置页已配置的 LLM（用户投诉：蒸馏不应再填一遍 Key）。
      优先级：蒸馏独立配置 > 主设置 nd_api_cfg_v1。
      注意：只继承 main.base 时才算同一端点；main.base 为空则不继承 baseUrl。 */
@@ -34,7 +34,7 @@ function cfg(){
       if(main.key){ c.key = main.key; c._fromMain = true; }
       if(!s.baseUrl && main.base) c.baseUrl = main.base;
       if(!s.model && main.model) c.model = main.model;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return c;
 }
@@ -82,7 +82,7 @@ function __dEmit(rec){
   try{
     if(typeof window !== "undefined" && typeof window.__aiLogHook === "function")
       window.__aiLogHook(rec);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function __dSnap(messages){
   try{ return JSON.parse(JSON.stringify(messages || [])); }catch(e){ return []; }
@@ -115,10 +115,10 @@ async function chatInner(messages, opts, sink){
     var fatal = false;
     for(var attempt = 0; attempt < 3; attempt++){
       var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
-      var timer = ctrl ? setTimeout(function(){ try{ ctrl.abort(); }catch(_){} }, timeoutMs) : null;
+      var timer = ctrl ? setTimeout(function(){ try{ ctrl.abort(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } }, timeoutMs) : null;
       var onExtAbort = null;
       if(ctrl && extSignal){
-        onExtAbort = function(){ try{ ctrl.abort(); }catch(_){} };
+        onExtAbort = function(){ try{ ctrl.abort(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } };
         if(extSignal.aborted) onExtAbort();
         else if(extSignal.addEventListener) extSignal.addEventListener("abort", onExtAbort, {once: true});
       }
@@ -137,7 +137,7 @@ async function chatInner(messages, opts, sink){
         });
         if(!r.ok){
           var eb = "";
-          try{ eb = await r.text(); }catch(_){}
+          try{ eb = await r.text(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
           throw mkHttpError(r.status, eb);
         }
         var d = await r.json();

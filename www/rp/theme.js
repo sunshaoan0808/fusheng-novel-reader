@@ -117,7 +117,7 @@ function getBgMode(){
   try{ return localStorage.getItem(BGKEY) === "custom" ? "custom" : "theme"; }catch(e){ return "theme"; }
 }
 function setBgMode(m){
-  try{ localStorage.setItem(BGKEY, m === "custom" ? "custom" : "theme"); }catch(e){}
+  try{ localStorage.setItem(BGKEY, m === "custom" ? "custom" : "theme"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return getBgMode();
 }
 /* ============ 自定义主题：用户命名的「色板基底 + 壁纸 + 字体」快照 ============ */
@@ -139,19 +139,19 @@ function saveCustom(name, snap){
     base:(snap && snap.base) || "moye", wp:(snap && snap.wp) || {kind:"auto"},
     font:(snap && snap.font) || "", ts:Date.now()};
   arr.unshift(entry);
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }catch(e){}
+  try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return entry;
 }
 function removeCustom(id){
   var arr = listCustom().filter(function(c){ return c.id !== id; });
-  try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }catch(e){}
+  try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return arr;
 }
 function get(){
   try{
     var id = localStorage.getItem(KEY);
     if(id && (THEMES.some(function(t){ return t.id === id; }) || customById(id))) return id;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "moye";
 }
 function def(id){
@@ -190,9 +190,9 @@ function apply(id, keepBg){
       var meta = document.querySelector('meta[name="theme-color"]');
       if(meta) meta.setAttribute("content", vars["--bg"]);
     }
-  }catch(e){}
-  try{ localStorage.setItem(KEY, id); }catch(e){}
-  if(d.custom){ if(d.font){ try{ applyFont(d.font); }catch(e){} } }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(KEY, id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(d.custom){ if(d.font){ try{ applyFont(d.font); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } }
   else if(!keepBg) setBgMode("theme"); /* 用户主动切内置主题 = 壁纸跟随主题；init 回放不重置来源 */
   return id;
 }
@@ -209,16 +209,16 @@ var LEVELS = [
 ];
 function def(id){ for(var i = 0; i < LEVELS.length; i++) if(LEVELS[i].id === id) return LEVELS[i]; return LEVELS[1]; }
 function get(){
-  try{ var v = localStorage.getItem(KEY); if(v && def(v).id === v) return v; }catch(e){}
+  try{ var v = localStorage.getItem(KEY); if(v && def(v).id === v) return v; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "soft";
 }
 function apply(id, persist){
   var d = def(id);
-  try{ document.documentElement.setAttribute("data-tshadow", d.id); }catch(e){}
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){} }
+  try{ document.documentElement.setAttribute("data-tshadow", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
-try{ apply(get(), false); }catch(e){}
+try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {LEVELS: LEVELS, get: get, apply: apply, def: def};
 })();
 /* ============ 对话样式（2026-11-23 用户拍板「丙」：三式可切换，默认无框） ============
@@ -236,16 +236,16 @@ var LEVELS = [
 ];
 function def(id){ for(var i = 0; i < LEVELS.length; i++) if(LEVELS[i].id === id) return LEVELS[i]; return LEVELS[0]; }
 function get(){
-  try{ var v = localStorage.getItem(KEY); if(v && def(v).id === v) return v; }catch(e){}
+  try{ var v = localStorage.getItem(KEY); if(v && def(v).id === v) return v; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "frameless";
 }
 function apply(id, persist){
   var d = def(id);
-  try{ document.documentElement.setAttribute("data-msgstyle", d.id); }catch(e){}
-  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){} }
+  try{ document.documentElement.setAttribute("data-msgstyle", d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(persist){ try{ localStorage.setItem(KEY, d.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return d.id;
 }
-try{ apply(get(), false); }catch(e){}
+try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {LEVELS: LEVELS, get: get, apply: apply, def: def};
 })();
 /* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
@@ -275,7 +275,7 @@ function getFont(){
   try{
     var id = localStorage.getItem(FKEY);
     if(id && FONTSETS.some(function(f){ return f.id === id; })) return id;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "default";
 }
 function applyFont(id){
@@ -283,13 +283,13 @@ function applyFont(id){
   var root = document.documentElement;
   root.style.setProperty("--serif", f.serif);
   root.style.setProperty("--sans", f.sans);
-  try{ localStorage.setItem(FKEY, f.id); }catch(e){}
+  try{ localStorage.setItem(FKEY, f.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return f.id;
 }
 function init(){
   /* 尽早执行，避免主题闪烁：脚本在 head 引入。keepBg=true：回放持久化状态，不重置背景来源 */
-  try{ apply(get(), true); }catch(e){}
-  try{ applyFont(getFont()); }catch(e){}
+  try{ apply(get(), true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ applyFont(getFont()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
         WP_GRADIENTS: WP_GRADIENTS, wallpaperLabel: wallpaperLabel,
@@ -328,10 +328,10 @@ function load(){
   try{
     var o = JSON.parse(localStorage.getItem(KEY) || "null");
     if(o && presetDef(o.preset).id === o.preset) return {preset:o.preset, speed:speedDef(o.speed).id};
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 没存过：系统要求减少动态时默认静止，否则柔和 */
   var still = false;
-  try{ still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }catch(e){}
+  try{ still = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {preset: still ? "still" : "soft", speed:"std"};
 }
 function apply(o, persist){
@@ -343,14 +343,14 @@ function apply(o, persist){
       if(root.dataset) root.dataset.motion = p.id;
       if(root.style && root.style.setProperty) root.style.setProperty("--anim-mult", String(s.mult));
     }
-  }catch(e){}
-  if(persist){ try{ localStorage.setItem(KEY, JSON.stringify({preset:p.id, speed:s.id})); }catch(e){} }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(persist){ try{ localStorage.setItem(KEY, JSON.stringify({preset:p.id, speed:s.id})); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {preset:p.id, speed:s.id};
 }
 function get(){ return load(); }
 function setPreset(id){ var o = load(); o.preset = presetDef(id).id; return apply(o, true); }
 function setSpeed(id){ var o = load(); o.speed = speedDef(id).id; return apply(o, true); }
-try{ apply(load(), false); }catch(e){}
+try{ apply(load(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {PRESETS: PRESETS, SPEEDS: SPEEDS, get: get, apply: apply,
         setPreset: setPreset, setSpeed: setSpeed, presetDef: presetDef, speedDef: speedDef};
 })();

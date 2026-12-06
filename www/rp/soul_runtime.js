@@ -62,14 +62,14 @@ function logCall(entry){
     cost[mk].tokens += (entry.tokens || 0);
     cost[mk].ms += (entry.ms || 0);
     localStorage.setItem(ck, JSON.stringify(cost));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getCostStats(){
   try{ return JSON.parse(localStorage.getItem("nd_soul_cost") || "{}"); }
   catch(e){ return {}; }
 }
 function clearCostStats(){
-  try{ localStorage.removeItem("nd_soul_cost"); }catch(e){}
+  try{ localStorage.removeItem("nd_soul_cost"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function getCallHistory(){
@@ -87,7 +87,7 @@ function startTurn(turnId){
   try{
     var ks = Object.keys(tokenStats);
     for(var i = 0; i < ks.length - 10; i++) delete tokenStats[ks[i]];
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* v37: 轮次 id 由调用参数显式传入，不再只依赖模块级 currentTurn——
@@ -122,7 +122,7 @@ function getStats(turnId){
 function withTimeout(promise, ms, soulName, controller){
   return new Promise(function(resolve, reject){
     var timer = setTimeout(function(){
-      try{ if(controller && controller.abort) controller.abort(); }catch(_){}
+      try{ if(controller && controller.abort) controller.abort(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
       reject(new Error("soul 超时: " + soulName + " (" + ms + "ms)"));
     }, ms);
     promise.then(function(v){
@@ -149,7 +149,7 @@ function resolveProfile(profileName, defaultCfg){
         }
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {base: defaultCfg.base, key: defaultCfg.key, model: defaultCfg.model};
 }
 
@@ -208,8 +208,8 @@ async function doCall(opts){
       if(sig){
         try{
           if(sig.aborted) ctrl.abort();
-          else if(typeof sig.addEventListener === "function") sig.addEventListener("abort", function(){ try{ ctrl.abort(); }catch(_){} });
-        }catch(_){}
+          else if(typeof sig.addEventListener === "function") sig.addEventListener("abort", function(){ try{ ctrl.abort(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } });
+        }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
       }
       sig = ctrl.signal;
     }
@@ -256,7 +256,7 @@ function listProfiles(){
 
 function saveProfiles(list){
   try{ localStorage.setItem("nd_api_profiles", JSON.stringify(list || [])); }
-  catch(e){}
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function getProfile(name){

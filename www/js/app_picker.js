@@ -7,7 +7,7 @@ function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.rand
 /* P2 专辑轨道（发现页）：专辑横滑 + 新建/导入 */
 function albumRailHTML(){
 let albums = [];
-try{ albums = RP_ALBUM.list(); }catch(e){}
+try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let h = `<h2 class="sec">💿 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
 + `<button class="btn ghost sm" style="margin-left:4px" onclick="document.getElementById('albumFile').click()">导入</button></h2>`;
 h += `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
@@ -32,7 +32,7 @@ window.albumPage = (id)=>{
 __backAction = ()=>showChatPicker();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 let alb = null;
-try{ alb = RP_ALBUM.get(id); }catch(e){}
+try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
 titleEl.textContent = "💿 " + alb.name;
 subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
@@ -40,7 +40,7 @@ let grid = "";
 if(alb.cards.length){
 grid = `<div class="chargrid">` + alb.cards.map(c=>{
 let sum = "";
-try{ sum = charSumFor(c.runId, c.name) || ""; }catch(e){}
+try{ sum = charSumFor(c.runId, c.name) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name: c.name, tag: c.novel || "", img: charImg(c.novel, c.name), sum: sum,
 oncard: `chatWith('${jq(c.runId)}','${jq(c.name)}')`,
 ops: `<button class="go" onclick="event.stopPropagation();chatWith('${jq(c.runId)}','${jq(c.name)}')">开聊</button>`
@@ -56,13 +56,13 @@ view.innerHTML = `<button class="back" onclick="showChatPicker()">${icon("back")
 + `<button class="btn ghost" onclick="albumRename('${jq(id)}')">改名</button>`
 + `<button class="btn danger" onclick="albumDel('${jq(id)}')">删除</button></div>`
 + grid + `<div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){}
+try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumPick = (id)=>{
 __backAction = ()=>albumPage(id);
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 let alb = null;
-try{ alb = RP_ALBUM.get(id); }catch(e){}
+try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
 titleEl.textContent = "加卡到专辑"; subEl.textContent = `「${alb.name}」· 点 ＋ 加入`;
 const cs = allChars();
@@ -72,45 +72,45 @@ view.innerHTML = `<button class="back" onclick="albumPage('${jq(id)}')">${icon("
 + `<div class="chargrid">` + cs.map(c=>{
 const has = inMap[c.runId + "|" + c.name];
 let sum = "";
-try{ sum = charSumFor(c.runId, c.name) || "点我直接开聊"; }catch(e){}
+try{ sum = charSumFor(c.runId, c.name) || "点我直接开聊"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name: c.name, tag: c.novel, img: charImg(c.novel, c.name),
 sum: has ? "已在专辑中" : sum,
 oncard: has ? "" : `albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')`,
 ops: has ? `<button disabled>已加入</button>`
 : `<button class="go" onclick="event.stopPropagation();albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')">＋ 加入</button>`});
 }).join("") + `</div><div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){}
+try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumAdd = (id, runId, name)=>{
 let ok = false;
-try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){}
-try{ rpToast(ok ? `已加入专辑` : `已经在专辑里了`); }catch(e){}
+try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ rpToast(ok ? `已加入专辑` : `已经在专辑里了`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPick(id);
 };
 window.albumRemoveCard = (id, runId, name)=>{
-try{ RP_ALBUM.removeCard(id, runId, name); }catch(e){}
+try{ RP_ALBUM.removeCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPage(id);
 };
 window.albumRename = (id)=>{
 let alb = null;
-try{ alb = RP_ALBUM.get(id); }catch(e){}
+try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb) return;
 const name = prompt("专辑新名字", alb.name);
 if(name == null) return;
-try{ RP_ALBUM.rename(id, name); }catch(e){}
+try{ RP_ALBUM.rename(id, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPage(id);
 };
 window.albumDel = (id)=>{
 if(!confirm("删除这个专辑？（卡片本身不受影响）")) return;
-try{ RP_ALBUM.remove(id); }catch(e){}
+try{ RP_ALBUM.remove(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 showChatPicker();
 };
 window.albumExport = (id)=>{
 let data = null, alb = null;
-try{ alb = RP_ALBUM.get(id); data = RP_ALBUM.exportData(id); }catch(e){}
+try{ alb = RP_ALBUM.get(id); data = RP_ALBUM.exportData(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!data) return;
 downloadJson(`专辑-${alb.name}.json`, data);
-try{ rpToast("专辑已导出"); }catch(e){}
+try{ rpToast("专辑已导出"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumImportFile = (input)=>{
 const f = input.files && input.files[0];
@@ -120,7 +120,7 @@ rd.onload = ()=>{
 try{
 const obj = JSON.parse(rd.result);
 const r = RP_ALBUM.importData(obj);
-try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){}
+try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ alert("导入失败：不是有效的专辑文件"); }
 input.value = "";
 showChatPicker();
@@ -130,7 +130,7 @@ rd.readAsText(f);
 /* 最近玩过：按最后活跃时间倒序，只取开过局的 */
 function recentPlayed(cs, n){
 try{
-return cs.map(c=>{ let st = null; try{ st = RP_STATS.get(c.runId, c.name); }catch(e){}
+return cs.map(c=>{ let st = null; try{ st = RP_STATS.get(c.runId, c.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {c:c, last:(st && st.last) || 0, s:(st && st.s) || 0}; })
 .filter(x=>x.s > 0).sort((a,b)=>b.last - a.last).slice(0, n || 8).map(x=>x.c);
 }catch(e){ return []; }
@@ -149,7 +149,7 @@ function charTagsOf(runId, name){
 try{
 const card = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null;
 if(card) return cardTags(card);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return [];
 }
 function tagCountsOf(cs){
@@ -209,14 +209,14 @@ function __barSamplerTick(){
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
     if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function ensureBarSampler(){
   try{
     if(window.__barSamplerOn || typeof setInterval !== "function") return;
     window.__barSamplerOn = true;
     setInterval(__barSamplerTick, 100);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.__barsLastMoveAt = ()=>barLastMoveAt;
 /* M3: 回到底部悬浮按钮（Talkie chat_page_with_bg_v2: 44x44dp, 右12/下20） */
@@ -226,7 +226,7 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){} l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
 }
@@ -262,7 +262,7 @@ function setBars(v){
     document.body.classList.toggle("immersive", !barsVisible);
   /* 对外发布显隐态：P0-1 的键盘恢复要跨会话读它 */
   window.__barsVisible = barsVisible;
-  try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){}
+  try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* v41 沉浸态细输入条：完整输入栏收起时，底部留一条半透明「说点什么…」，
    点它即唤回完整输入栏并聚焦输入框 —— 不再只能靠"点屏幕中间"这一条隐性路径。 */
@@ -280,7 +280,7 @@ try{
     });
     wrap.appendChild(st);
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 初始：显示顶底栏（返回/输入都在手边）；沉浸改为滑动后才发生——
  * 旧版进场即 setBars(false) 全屏沉浸，顶栏（含返回按钮）进场即不在屏上，
  * 恢复只靠点中部/细条/键盘等隐性路径，真机实报「点进剧本后没法返回」。 */
@@ -291,10 +291,10 @@ try{
   log.classList.add("entering");
   /* 摘除时机随速度档缩放：慢档级联总时长更长，固定 1.6s 会把尾段动画掐断 */
   let _em = 1;
-  try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){}
+  try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const _ew = Math.min(4500, Math.max(900, Math.round(1100 * _em)));
-  setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){} }, _ew);
-}catch(e){}
+  setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, _ew);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 兼容旧测试钩子：__setHeadHidden(true)=隐藏，(false)=显示 */
 window.__setHeadHidden = (hide)=>setBars(!hide);
 /* P0-1 首屏死路（旧版进场即沉浸时）：进入聊天三栏全收起，输入框/顶栏都不在屏上，
@@ -314,7 +314,7 @@ if(!window.__immKeysBound){
     if(k !== "Escape" && k !== "Enter" && k !== " " && k.length !== 1) return;
     if(typeof window.__showBars === "function") window.__showBars();
     if(k.length === 1){ setTimeout(()=>{ const i=document.getElementById("chat_in"); if(i && !i.disabled) i.focus(); }, 0); }
-  }); }catch(e){}
+  }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.__immActive = true;
 window.__barsVisible = barsVisible;
@@ -331,12 +331,12 @@ function maybeImmGuide(){
       g.className = "immguide"; g.setAttribute("role","status");
       g.innerHTML = "顶栏与输入栏已随滑动隐藏<br>点底部细条、或点消息之间的空白处可唤回（含返回按钮）";
       document.body.appendChild(g);
-      try{ localStorage.setItem("nd_immguide", "1"); }catch(_){}
+      try{ localStorage.setItem("nd_immguide", "1"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
       setTimeout(()=>{ if(g.parentNode) g.remove(); }, 4600);
       return true;
     };
     (typeof window.rpTip==="function") ? window.rpTip(_tip, 4600) : _tip();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 点按呼出/隐藏（2026-12-04 四报重定）：呼出热区只剩日志空白区点按（且须过
    下方采样闸）；点在消息正文/气泡上不再呼出，只走 toggleTools 弹本条工具条

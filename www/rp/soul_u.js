@@ -50,7 +50,7 @@ var F={};
 /*796*/F.war2=function(c,teamA,teamB){F.startBattle(c,teamA,teamB);};
 /*797*/F.loot=function(c,winner,loser){return true;};
 /*798*/F.victory=function(c,team){F.battleLog(c,"胜利: "+team.join(","));return F.endBattle(c,team);};
-/*799*/F.resetU=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*799*/F.resetU=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*800*/F.stats=function(c,name){return {hp:F.hp(c,name),atk:(g(c).atk||{})[name]||10,def:(g(c).def||{})[name]||5,level:F.level(c,name)};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_U=RP_SOUL_U;

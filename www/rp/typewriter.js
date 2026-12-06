@@ -28,7 +28,7 @@ function enabled(){
 function setEnabled(v){
   var c = _readCfg();
   c.typewriter = !!v;
-  try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){}
+  try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return !!v;
 }
 

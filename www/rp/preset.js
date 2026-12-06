@@ -60,7 +60,7 @@ function _getGlobals(){
   try{ var g = JSON.parse(localStorage.getItem(GLOBALS_KEY) || "{}"); return (g && typeof g === "object") ? g : {}; }
   catch(e){ return {}; }
 }
-function _setGlobals(g){ try{ localStorage.setItem(GLOBALS_KEY, JSON.stringify(g)); }catch(e){} }
+function _setGlobals(g){ try{ localStorage.setItem(GLOBALS_KEY, JSON.stringify(g)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 
 /* 解析 ST 预设文件 JSON。保留全部条目(含 disabled)与 enabled 状态, 供逐条开关。
  * 成功返回 {ok:true, preset}; 失败 {ok:false, err} */
@@ -118,7 +118,7 @@ function parseFile(json, fallbackName){
         prompts.forEach(function(p, i){ p.pos = i; });
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var params = {};
   if(d.temperature != null && isFinite(+d.temperature)) params.temperature = +d.temperature;
   if(d.top_p != null && isFinite(+d.top_p)) params.top_p = +d.top_p;

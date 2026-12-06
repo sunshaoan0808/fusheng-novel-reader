@@ -7,7 +7,7 @@ var RP_SOUL_MODEL = (function(){
 function _profiles(){
   try{
     if(typeof RP_SOUL_CFG !== "undefined") return RP_SOUL_CFG.list();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return [];
 }
 function _store(k, v){
@@ -28,7 +28,7 @@ function recordSpeed(name, ms){
     if(o[name].samples.length > 20) o[name].samples.shift();
     o[name].avg = Math.round(o[name].samples.reduce(function(a, b){ return a + b; }, 0) / o[name].samples.length);
     _store(k, o);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getSpeeds(){
   try{ return JSON.parse(_store("nd_soul_speed") || "{}"); }
@@ -53,7 +53,7 @@ function autoPick(task){
   if(task === "gen") return profiles[0];
   /* chat: 评分最高 */
   var ratings = {};
-  try{ ratings = JSON.parse(_store("nd_soul_model_rating") || "{}"); }catch(e){}
+  try{ ratings = JSON.parse(_store("nd_soul_model_rating") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var top = profiles[0], topR = -1;
   profiles.forEach(function(p){
     var r = ratings[p.name] || 3;
@@ -71,7 +71,7 @@ function checkBudget(){
     var limit = parseInt(_store("nd_soul_budget") || "0");
     if(!limit) return {over: false};
     var cost = {};
-    try{ cost = JSON.parse(_store("nd_soul_cost") || "{}"); }catch(e){}
+    try{ cost = JSON.parse(_store("nd_soul_cost") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var total = 0;
     Object.keys(cost).forEach(function(k){ total += (cost[k].tokens || 0); });
     return {over: total >= limit, used: total, limit: limit,
@@ -84,7 +84,7 @@ function costBySoul(){
   var hist = [];
   try{
     if(typeof RP_SOUL_RT !== "undefined") hist = RP_SOUL_RT.getCallHistory();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var by = {};
   hist.forEach(function(h){
     by[h.soul] = by[h.soul] || {calls: 0, tokens: 0};
@@ -112,7 +112,7 @@ function markFailed(name){
     var o = JSON.parse(_store(k) || "{}");
     o[name] = Date.now();
     _store(k, o);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function isFailed(name, cooldownMs){
   try{
@@ -143,7 +143,7 @@ function rateModel(name, score){
     var avgO = JSON.parse(_store("nd_soul_model_avg") || "{}");
     avgO[name] = Math.round(avg * 10) / 10;
     _store("nd_soul_model_avg", avgO);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function modelRatings(){
   try{ return JSON.parse(_store("nd_soul_model_avg") || "{}"); }

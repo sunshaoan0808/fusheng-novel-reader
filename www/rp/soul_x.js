@@ -50,7 +50,7 @@ var F={};
 /*946*/F.addGame2=function(c,g2,rules){var o=g(c);o.games2=o.games2||{};o.games2[g2]=rules;s(c,o);};
 /*947*/F.setSport=function(c,sp){var o=g(c);o.sport=sp;s(c,o);};
 /*948*/F.addStory=function(c,title,text){var o=g(c);o.stories=o.stories||{};o.stories[title]=text;s(c,o);};
-/*949*/F.resetX=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*949*/F.resetX=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*950*/F.summary=function(c){var o=g(c);return {proverbs:(o.prov||[]).length,festivals:(o.fests||[]).length,gods:Object.keys(o.gods||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_X=RP_SOUL_X;

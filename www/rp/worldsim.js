@@ -69,12 +69,12 @@ places: [
 
 function keyOf(chatId){ return "nd_worldsim_" + chatId;}
 function lsGet(k){ try{ var v = localStorage.getItem(k); return v? JSON.parse(v): null;}catch(e){ return null;}}
-function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){}}
+function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
 var d = {worldsim: true, wsPerMsg: 3, wsStepMin: 30, wsWxAuto: true, wsWxEvery: 5};
-try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){}
+try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return d;
 }
 function enabled(){ return!!gcfg().worldsim;}
@@ -189,7 +189,7 @@ function capPlaces(st){
       if(curP) keep[0] = curP;
     }
     st.places = keep;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return st;
 }
 function findPlace(st, name){

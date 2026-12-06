@@ -18,7 +18,7 @@ const UI_LIGHT_ART = new Set([
    返回 {url, light, own}；own=卡自带（多为头像式构图，可直接裁成小头像）。 */
 function charPortrait(runId, name){
   let card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const own = card && (card.img || card.avatar);
   if(own) return {url: String(own), light: false, own: true};
   let novel = (card && card.novel) || "";
@@ -26,9 +26,9 @@ function charPortrait(runId, name){
     if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
     if(!novel){ const c = (allChars() || []).find(x => x.name === name && (!runId || x.runId === runId)) ||
                           (allChars() || []).find(x => x.name === name); if(c) novel = c.novel; }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let url = "";
-  try{ url = charImg(novel, name); }catch(e){}
+  try{ url = charImg(novel, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return url ? {url: url, light: UI_LIGHT_ART.has(url), own: false} : null;
 }
 /* 内置头像（data/avatars.js CHARAVATAR）：小说名解析与 charPortrait 同链（卡→INDEX→allChars） */
@@ -36,7 +36,7 @@ function charAvatarUrl(runId, name){
   try{
     const m = window.CHARAVATAR || {};
     let card = null;
-    try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+    try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     let novel = (card && card.novel) || "";
     if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
     if(!novel){ const c = (allChars() || []).find(x => x.name === name && (!runId || x.runId === runId)) ||
@@ -95,8 +95,8 @@ function showPenWait(){
   hidePenWait();
   const emp = log.querySelector(".empty"); if(emp) emp.remove();
   log.insertAdjacentHTML("beforeend", penWaitHTML(penWaitName()));
-  try{ markProgScroll(); }catch(e){}
-  try{ log.scrollTop = log.scrollHeight; }catch(e){}
+  try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.showPenWait = showPenWait;
 window.hidePenWait = hidePenWait;
@@ -109,7 +109,7 @@ function chatPortraitWho(){
     try{
       const h = getHistSafe(chatHistKey());
       for(let i = h.length - 1; i >= 0; i--) if(h[i].role === "assistant" && h[i].speaker) return h[i].speaker;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return (CHAT.members || [])[0] || null;
   }
   return CHAT.name || null;
@@ -120,7 +120,7 @@ function paintChatPortrait(){
   const el = document.getElementById("chatbgchar");
   if(!el) return;
   let userWall = false;
-  try{ const o = getWallOpts(); userWall = !!((o && o.url) || window.__BG_FROM_UPLOAD__); }catch(e){}
+  try{ const o = getWallOpts(); userWall = !!((o && o.url) || window.__BG_FROM_UPLOAD__); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const who = userWall ? null : chatPortraitWho();
   const p = who ? charPortrait(CHAT.runId, who) : null;
   const url = p ? p.url : "";
@@ -278,8 +278,8 @@ function markFreshImg(url){
   if(!url) return;
   try{
     window.__freshImgs.add(url);
-    setTimeout(()=>{ try{ window.__freshImgs.delete(url); }catch(e){} }, 2600);
-  }catch(e){}
+    setTimeout(()=>{ try{ window.__freshImgs.delete(url); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 2600);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function isFreshImg(url){ try{ return !!url && window.__freshImgs.has(url); }catch(e){ return false; } }
 
@@ -354,7 +354,7 @@ function charHeroHTML(runId, nm, card, run){
   const q = cardQuote(card || {});
   const traits = cardTraitTags(card || {});
   let st = null;
-  try{ st = (typeof RP_STATS !== "undefined") ? RP_STATS.get(runId, nm) : null; }catch(e){}
+  try{ st = (typeof RP_STATS !== "undefined") ? RP_STATS.get(runId, nm) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const img = p
     ? `<div class="chx-img${p.light ? " light" : ""}${p.own ? " own" : ""}" style="background-image:url(&quot;${esc(p.url)}&quot;)" role="img" aria-label="${esc(nm)}的画像"></div>`
     : `<div class="chx-img chx-noimg" aria-hidden="true"></div>`;
@@ -390,7 +390,7 @@ window.toggleChatPin = (runId, name)=>{
   const k = runId + "|" + name;
   let p = chatPins();
   p = (p.indexOf(k) >= 0) ? p.filter(x => x !== k) : [k].concat(p);
-  try{ localStorage.setItem("nd_chat_pins_v1", JSON.stringify(p.slice(0, 20))); }catch(e){}
+  try{ localStorage.setItem("nd_chat_pins_v1", JSON.stringify(p.slice(0, 20))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showRuns();
 };
 /* 最近聊过：置顶优先，其次按最后活跃时间倒序（开过局的才算） */
@@ -403,11 +403,11 @@ function shelfRecent(n){
 /* 上次聊天：nd_chat_last（startChat/switchChat 写入）+ 该会话确有记录 */
 function shelfLastChat(){
   let v = null;
-  try{ v = localStorage.getItem("nd_chat_last"); }catch(e){}
+  try{ v = localStorage.getItem("nd_chat_last"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!v || v.indexOf("|") < 0) return null;
   const i = v.indexOf("|"), runId = v.slice(0, i), name = v.slice(i + 1);
   let h = [];
-  try{ h = getHistSafe(chatKey(runId, name)); }catch(e){}
+  try{ h = getHistSafe(chatKey(runId, name)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const st = shelfStatsAll()[v] || {};
   if(!h.length && !(st.s > 0)) return null;
   let snip = "";
@@ -495,7 +495,7 @@ function meStatsHTML(){
 function showMe(){
   showSettings();
   titleEl.textContent = "我的"; subEl.textContent = "游玩数据 · 设置";
-  try{ view.insertAdjacentHTML("afterbegin", meStatsHTML()); }catch(e){}
+  try{ view.insertAdjacentHTML("afterbegin", meStatsHTML()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ---------- 7. 墨晕转场 ---------- */
@@ -507,7 +507,7 @@ function showMe(){
     if(typeof document === "undefined" || typeof MutationObserver === "undefined" || !document.getElementById) return;
     const v = document.getElementById("view"); if(!v || !v.nodeType) return;
     let fx = null, last = null, armed = false, tx = 50, ty = 45;
-    document.addEventListener("pointerdown", (e)=>{ try{ tx = Math.round(e.clientX / window.innerWidth * 100); ty = Math.round(e.clientY / window.innerHeight * 100); }catch(_){} }, {passive: true, capture: true});
+    document.addEventListener("pointerdown", (e)=>{ try{ tx = Math.round(e.clientX / window.innerWidth * 100); ty = Math.round(e.clientY / window.innerHeight * 100); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } }, {passive: true, capture: true});
     const sig = ()=>{ const t = document.getElementById("title"); const f = v.firstElementChild;
       return (typeof NAV !== "undefined" ? NAV : "") + "|" + (t ? t.textContent : "") + "|" + (f ? f.className : ""); };
     new MutationObserver(()=>{
@@ -522,5 +522,5 @@ function showMe(){
     }).observe(v, {childList: true});
     /* 首屏渲染完之后才开始放 */
     setTimeout(()=>{ armed = true; }, 1500);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 })();

@@ -87,7 +87,7 @@ function createTurnOrchestrator() {
     for (const cb of stepListeners) {
       try {
         cb(event);
-      } catch (_) {
+      } catch (_) { console.warn('[fusheng]', _ && _.message || _); 
       }
     }
   }
@@ -96,7 +96,7 @@ function createTurnOrchestrator() {
     for (const cb of settledListeners) {
       try {
         cb(report);
-      } catch (_) {
+      } catch (_) { console.warn('[fusheng]', _ && _.message || _); 
       }
     }
   }

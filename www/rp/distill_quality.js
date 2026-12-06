@@ -22,7 +22,7 @@ var PROFILE_FIELDS = (function(){
       if(DISTILL_CORE.CORE_FIELDS && DISTILL_CORE.CORE_FIELDS.length) return DISTILL_CORE.CORE_FIELDS.slice();
       if(DISTILL_CORE.PROFILE_FIELDS && DISTILL_CORE.PROFILE_FIELDS.length) return DISTILL_CORE.PROFILE_FIELDS.slice();
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return FALLBACK_FIELDS.slice();
 })();
 
@@ -40,7 +40,7 @@ function detectAiCliche(text){
       var re = new RegExp(p, "g");
       var m = text.match(re);
       if(m) hits.push({pattern: p, count: m.length});
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   return hits;
 }
@@ -68,7 +68,7 @@ function polishAiCliche(text){
       var before = fixed;
       fixed = fixed.replace(re, pair[1]);
       if(fixed !== before) count++;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   fixed = fixed.replace(/\s{2,}/g, " ").trim();
   return {text: fixed, fixed: count};
@@ -230,7 +230,7 @@ function checkInner(pkgId){
     }else if(leaks){
       checks.push({id: "timeleak", level: "pass", msg: "无时序泄漏"});
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 5. 剧情完整度 (完整模式)
   var plot = DISTILL_PACKAGE.getData(pkgId, "plot");
@@ -256,7 +256,7 @@ function checkInner(pkgId){
   return {score: score, level: level, checks: checks};
 }
 
-/* 内部错误必须可见: 之前 UI 用 try{}catch{} 吞掉了 check() 的异常,
+/* 内部错误必须可见: 之前 UI 用空 catch 吞掉了 check() 的异常,
  * 面板整块空白, 表现为"没有质量门"。现在异常变成一条 fail 检查项。 */
 function check(pkgId){
   try{

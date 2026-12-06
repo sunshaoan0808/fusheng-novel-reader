@@ -17,7 +17,7 @@ function keyOf(id){ return "nd_plotrun_" + id; }
 function lsGet(k){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("剧情线进度保存失败", e); } }
-function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){} }
+function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 
 /* ---------- 工具 ---------- */
 function cut(s, n){ s = String(s == null ? "" : s); return s.length > n ? s.slice(0, n) + "…" : s; }
@@ -27,8 +27,8 @@ function newId(){ return "pr" + Date.now().toString(36) + Math.floor(Math.random
 
 /* ---------- 世界卡读取（只读） ---------- */
 function worldcardOf(runId){
-  try{ if(typeof getWorldcard === "function"){ var wc = getWorldcard(runId); if(wc) return wc; } }catch(e){}
-  try{ if(typeof window !== "undefined"){ var w2 = window["__WORLDCARD_" + runId]; if(w2) return w2; } }catch(e){}
+  try{ if(typeof getWorldcard === "function"){ var wc = getWorldcard(runId); if(wc) return wc; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof window !== "undefined"){ var w2 = window["__WORLDCARD_" + runId]; if(w2) return w2; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 function directorOf(runId){
@@ -47,7 +47,7 @@ function directorMode(){
   catch(e){ return "canon"; }
 }
 function setDirectorMode(m){
-  try { localStorage.setItem("nd_director_mode", m === "free" ? "free" : "canon"); } catch(e){}
+  try { localStorage.setItem("nd_director_mode", m === "free" ? "free" : "canon"); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return directorMode();
 }
 function nodeById(runId, nodeId){
@@ -87,13 +87,13 @@ function allStates(){
   try{
     for(var i=0;i<localStorage.length;i++){
       var k = null;
-      try{ k = localStorage.key(i); }catch(e){}
+      try{ k = localStorage.key(i); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       if(k && k.indexOf("nd_plotrun_") === 0){
         var st = lsGet(k);
         if(st && st.v === 1) out.push(st);
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 function latestFor(runId, stageId){
@@ -232,13 +232,13 @@ function directorBlock(state){
             var an = actorNames(state.runId, node)[0];
             if(an) fav = RP_WIRING.favorOf(state.runId, an);
           }
-        }catch(e){}
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var rr = RP_FATE.roll(state, node, { favorValue: fav });
         if(rr && rr.record){ frec = rr.record; save(state); }
       }
       if(frec) lines.push(RP_FATE.directiveFor(frec));
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 易跑偏警示（二期验货）：本节点曾查出重度问题，导演素材里追加收紧 */
   if(state.risky && state.risky[node.id])
     lines.push("注意：本节点此前出现过跑偏（剧透/越阶），本轮务必严守以上素材与禁令，不要自由发挥后续剧情。");

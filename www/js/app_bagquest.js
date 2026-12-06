@@ -33,7 +33,7 @@ function showBagQuest(){
             + `</div>`;
         }
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
   /* 任务日志 */

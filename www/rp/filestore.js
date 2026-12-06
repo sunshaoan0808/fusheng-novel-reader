@@ -18,7 +18,7 @@ function bridge(){
   try{
     if(typeof Android !== "undefined" && Android &&
        typeof Android.ndFileWrite === "function") return Android;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 function SUPPORTED(){ return !!bridge(); }

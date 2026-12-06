@@ -24,7 +24,7 @@ function save(all){
     var keys = Object.keys(all).sort(function(a, b){ return (all[b].updatedAt || 0) - (all[a].updatedAt || 0); });
     keys.slice(20).forEach(function(k){ delete all[k]; });
     localStorage.setItem(KEY, JSON.stringify(all));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function bucket(all, key){
   var b = all[key];

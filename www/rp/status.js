@@ -147,7 +147,7 @@ function createFavorEngine(options = {}) {
       for (const cb of subscribers) {
         try {
           cb(changes, snapshot);
-        } catch (_) {}
+        } catch (_) { console.warn('[fusheng]', _ && _.message || _); }
       }
     }
 

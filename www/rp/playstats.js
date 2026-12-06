@@ -13,7 +13,7 @@ function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
 }
-function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){} }
+function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function kk(runId, name){ return String(runId) + "|" + String(name); }
 function blank(){ return {s:0, t:0, pi:0, po:0, fav:0, like:0, first:0, last:0}; }
 function get(runId, name){ var d = load(); return d[kk(runId, name)] || blank(); }

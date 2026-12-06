@@ -43,7 +43,7 @@ var RP_LIFESIM = (function () {
         var st = RP_WORLDSIM.get(chatKey);
         if (st && typeof st.min === "number") return daypartOfMinutes(st.min);
       }
-    } catch (e) {}
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     return "上午";
   }
 
@@ -82,7 +82,7 @@ var RP_LIFESIM = (function () {
   /* ---------- 扑空留痕 ---------- */
   var KEY = "nd_lifesim_v1";
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
   function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   var TRACES = [
     function (w) { return "他刚出门不久，往" + w.place + "方向去了，追是追不上了。"; },

@@ -50,7 +50,7 @@ var F={};
 /*996*/F.setRealm=function(c,realm){var o=g(c);o.realm=realm;s(c,o);};
 /*997*/F.addPlane=function(c,plane,desc){var o=g(c);o.planes=o.planes||{};o.planes[plane]=desc;s(c,o);};
 /*998*/F.planeShift=function(c,who,plane){var o=g(c);o.loc2=o.loc2||{};o.loc2[who]=plane;s(c,o);};
-/*999*/F.resetY=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*999*/F.resetY=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1000*/F.statsY=function(c){var o=g(c);return {spells:Object.keys(o.spells||{}).length,artifacts:Object.keys(o.artifacts||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_Y=RP_SOUL_Y;

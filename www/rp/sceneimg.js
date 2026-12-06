@@ -77,7 +77,7 @@ var r = await RP_NET.complete(cfg,
 var en = String(r || "").trim().replace(/^["']|["']$/g, "");
 if(en && !_mostlyCjk(en)) out = en;
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 _trCache[zh] = out;
 if(Object.keys(_trCache).length > 40) delete _trCache[Object.keys(_trCache)[0]];
 return out;

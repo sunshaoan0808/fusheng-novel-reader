@@ -14,13 +14,13 @@ function createActionManager(config = {}) {
   function emitChange() {
     const snap = state();
     for (const cb of changeSubs) {
-      try { cb(snap); } catch (_) {}
+      try { cb(snap); } catch (_) { console.warn('[fusheng]', _ && _.message || _); }
     }
   }
 
   function emitPick(payload) {
     for (const cb of pickSubs) {
-      try { cb(payload); } catch (_) {}
+      try { cb(payload); } catch (_) { console.warn('[fusheng]', _ && _.message || _); }
     }
   }
 

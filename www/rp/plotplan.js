@@ -10,7 +10,7 @@ function all(){
   try{ return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ return {}; }
 }
 function saveAll(o){
-  try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){}
+  try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function get(id){
   if(!id) return null;

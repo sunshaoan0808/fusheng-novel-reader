@@ -12,7 +12,7 @@ var RP_BONDS = (function () {
 
   var KEY = "nd_bonds_v1";
   function load() { try { var v = JSON.parse(localStorage.getItem(KEY) || "{}"); return (v && typeof v === "object") ? v : {}; } catch (e) { return {}; } }
-  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+  function save(o) { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
 
   function add(runId, a, b, kind, text) {
     if (!runId || !a || !b || a === b) return false;
@@ -61,7 +61,7 @@ var RP_BONDS = (function () {
     var applied = [];
     (o.names || []).forEach(function (n) {
       if (present[n]) return;
-      try { o.apply(n, amt); applied.push({ name: n, delta: amt }); } catch (e) {}
+      try { o.apply(n, amt); applied.push({ name: n, delta: amt }); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     });
     return applied;
   }

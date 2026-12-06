@@ -21,14 +21,14 @@ macros.push({label: "📍 " + (l.name || "场景"), text: "" + (l.name || "") + 
 macros.push({label: "🗡 " + (it.name || "物品"), text: "" + (it.name || "") + "：" + (it.desc || "") + (it.status && it.status !== "完好" ? "（现状：" + it.status + "）" : "")});
 });
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 // 角色
 try{
 var cards = DISTILL_PACKAGE.listCharacterCards(pkgId);
 cards.forEach(function(c){
 macros.push({label: "👤 " + c.name, text: "" + c.name});
 });
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return macros;
 }
 

@@ -51,7 +51,7 @@ function _g2(c){return g(c);}
 /*646*/F.stopwatchStop=function(c){var o=g(c);var e=o.sw?Date.now()-o.sw:0;o.sw=null;s(c,o);return Math.floor(e/1000);};
 /*647*/F.cooldown=function(c,key,sec){var o=g(c);o.cd=o.cd||{};o.cd[key]=Date.now()+sec*1000;s(c,o);};
 /*648*/F.cooldownLeft=function(c,key){var t=(g(c).cd||{})[key]||0;return Math.max(0,Math.floor((t-Date.now())/1000));};
-/*649*/F.resetR=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*649*/F.resetR=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*650*/F.exportR=function(c){return g(c);};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_R=RP_SOUL_R;

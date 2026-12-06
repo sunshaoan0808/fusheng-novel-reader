@@ -29,7 +29,7 @@ function setEnabled(on){
   try{
     if(on) localStorage.removeItem(LS_KEY);
     else localStorage.setItem(LS_KEY, "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 精简版 prompt 指令 (~130 字)。关闭时返回 ""。 */

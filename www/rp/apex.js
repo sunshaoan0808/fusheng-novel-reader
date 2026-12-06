@@ -12,7 +12,7 @@ var LB = String.fromCharCode(0x3010), RB = String.fromCharCode(0x3011); // LB/RB
 function on(){
 try{
 if(typeof getRpCfg === "function"){ var c = getRpCfg(); return!c || c.apex!== false;}
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;
 }
 
@@ -122,8 +122,8 @@ return String(e.gist || "");
 /* 人物词汇表：事件日历已归一化的 144 人名（RP_TEMPORAL.persons）+ 当前卡片名；不另造表 */
 function vocabFor(card){
 var v = [], seen = {}, out = [];
-try{ if(typeof RP_TEMPORAL!== "undefined" && RP_TEMPORAL.persons) v = RP_TEMPORAL.persons();}catch(e){}
-try{ if(card && card.name) v.push(card.name);}catch(e){}
+try{ if(typeof RP_TEMPORAL!== "undefined" && RP_TEMPORAL.persons) v = RP_TEMPORAL.persons();}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(card && card.name) v.push(card.name);}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 v.forEach(function(x){
 x = String(x || "");
 if(x &&!seen[x]){ seen[x] = 1; out.push(x);}

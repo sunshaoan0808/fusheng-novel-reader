@@ -107,7 +107,7 @@ function parseFactArray(content){
    * 元素内容一字不改, 入账仍过 bookFact 的引文验真等全部守卫。 */
   var salvaged = salvageFactArray(s, a);
   if(salvaged){
-    try{ salvaged.salvaged = true; }catch(e){}
+    try{ salvaged.salvaged = true; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return salvaged;
   }
   return null;
@@ -326,7 +326,7 @@ async function bookFact(fact, ctx){
         var v = verdicts && verdicts.fact;
         if(v === "cross") return reject("crossname", "裁判判定主语是他人: " + others.join("/"));
         if(v === "ok") judged = true;
-      }catch(e){ /* 裁判失败: fail-open 入账并标记未核, 与 crossname 口径一致 */ }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 裁判失败: fail-open 入账并标记未核, 与 crossname 口径一致 */ }
     }
     if(!judged){ fact.unverified = true; audit.stats.judgeUnverified = (audit.stats.judgeUnverified || 0) + 1; }
   }
@@ -607,7 +607,7 @@ async function distillNovelLedger(chunks, characters, opts){
           var jv = jverdicts && jverdicts["f" + i];
           if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
         });
-      }catch(e){ /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
     }
   }
   var bookedHere = [];
@@ -780,10 +780,10 @@ async function distillNovelLedger(chunks, characters, opts){
     facts.forEach(function(f){ chunkSet[f.chunkId] = 1; });
     var entry = {fields: merged, chunks: Object.keys(chunkSet).length, details: details,
       conflicts: audit.conflicts.filter(function(c){ return c.charId === ch; }), gateFailures: gateFailures};
-    try{ Object.defineProperty(entry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){}
+    try{ Object.defineProperty(entry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     final[ch] = entry;
     if(opts.onCharacterDone){
-      try{ opts.onCharacterDone(ch, entry); }catch(e){}
+      try{ opts.onCharacterDone(ch, entry); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     done++;
     onProgress(done, total, "账本合成 " + ch + " (" + facts.length + " 条事实)");
@@ -802,11 +802,11 @@ async function distillNovelLedger(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ /* 复核失败不阻塞: 字段原样保留 */ }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留 */ }
   }
-  try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){}
-  try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){}
-  try{ Object.defineProperty(final, "ledgerAudit", {value: audit, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ Object.defineProperty(final, "ledgerAudit", {value: audit, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return final;
 }
 

@@ -19,14 +19,14 @@ try{
   if(typeof fetch === "function")
     fetch("build-info.json").then(function(r){ return r.json(); })
       .then(function(j){ if(j) BV = (j.vname || "") + "/" + (j.commit || ""); })
-      .catch(function(){});
-}catch(e){}
+      .catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 function enabled(){
   try{ return localStorage.getItem(ONKEY) !== "0"; }catch(e){ return true; }
 }
 function setEnabled(on){
-  try{ localStorage.setItem(ONKEY, on ? "1" : "0"); }catch(e){}
+  try{ localStorage.setItem(ONKEY, on ? "1" : "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(d) ? d : []; }
@@ -98,7 +98,7 @@ function ingest(rec){
       list.shift();
     }
     save(list);
-  }catch(err){/* 日志失败绝不影响主流程 */}
+  }catch(err){ console.warn('[fusheng]', err && err.message || err); /* 日志失败绝不影响主流程 */}
 }
 function summaries(){
   return load().slice().reverse().map(function(e){
@@ -115,7 +115,7 @@ function get(id){
   for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
   return null;
 }
-function clear(){ try{ localStorage.removeItem(KEY); }catch(e){} }
+function clear(){ try{ localStorage.removeItem(KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function stats(){
   var list = load(), total = 0, cn = 0, dn = 0;
   list.forEach(function(x){ total += entryChars(x); if(x.tag === "distill") dn++; else cn++; });
@@ -137,7 +137,7 @@ function importObj(obj){
   var inN = importIssues(obj.issues || []);
   if(obj.analyses && obj.analyses.length){
     var merged = loadAnalyses().concat(obj.analyses).sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); }).slice(-5);
-    try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){}
+    try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     an = obj.analyses.length;
   }
   return { records: rn, issues: inN, analyses: an };
@@ -162,7 +162,7 @@ function importObj(obj){
   var inN = importIssues(obj.issues || []);
   if(obj.analyses && obj.analyses.length){
     var merged = loadAnalyses().concat(obj.analyses).sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); }).slice(-5);
-    try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){}
+    try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     an = obj.analyses.length;
   }
   return { records: rn, issues: inN, analyses: an };
@@ -186,7 +186,7 @@ function saveAnalysis(text, scope){
   var list = loadAnalyses();
   list.push({ ts: Date.now(), scope: scope || "", text: String(text || "") });
   while(list.length > 5) list.shift();
-  try{ localStorage.setItem(AKEY, JSON.stringify(list)); }catch(e){}
+  try{ localStorage.setItem(AKEY, JSON.stringify(list)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return list[list.length - 1];
 }
 var DIAG_SYS = "你是浮生（一款 AI 角色扮演 App）的诊断工程师。下面是 App 最近几次调用大模型的完整记录：发给模型的提示词、模型的思考过程、最终答复。请逐条诊断并给出可执行的改进结论，重点检查："
@@ -225,7 +225,7 @@ function setDiagModel(m){
   try{
     if(m) localStorage.setItem(MKEY, String(m));
     else localStorage.removeItem(MKEY);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* ---------- 问题台账（2026-11-27 第三档）：分析结论里的问题落成可追踪
  * 条目，状态 open（待修）→ fixed（已修待验）→ verified（已验证）；
@@ -236,7 +236,7 @@ function loadIssues(){
   catch(e){ return []; }
 }
 function saveIssues(list){
-  try{ localStorage.setItem(IKEY, JSON.stringify(list.slice(-60))); }catch(e){}
+  try{ localStorage.setItem(IKEY, JSON.stringify(list.slice(-60))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 var issueSeq = 0;
 /* 台账去重（2026-11-27 第二轮模拟实锤）：复查分析会把未闭环问题原样
@@ -319,11 +319,11 @@ var lastReview = null;
 function parseVerdicts(text){
   text = String(text || "");
   var m = text.match(/```verdicts\s*([\s\S]*?)```/);
-  if(m){ try{ var arr = JSON.parse(m[1]); if(Array.isArray(arr)) return arr; }catch(e){} }
+  if(m){ try{ var arr = JSON.parse(m[1]); if(Array.isArray(arr)) return arr; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   var open = text.indexOf("```verdicts"), close = text.lastIndexOf("```");
   if(open >= 0 && close > open){
     try{ var arr2 = JSON.parse(text.slice(open + 11, close)); if(Array.isArray(arr2)) return arr2; }
-    catch(e){}
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   /* 容错（2026-11-27 第四轮实锤）：模型把 verdicts 写进 ```json 块
    * （跟着问题清单的样例学），内容分毫不差却因围栏名不同被整段丢弃。
@@ -336,7 +336,7 @@ function parseVerdicts(text){
       if(Array.isArray(a) && a.length && a.every(function(v){
         return v && typeof v.n === "number" && (v.verdict === "gone" || v.verdict === "still");
       })) return a;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return [];
 }
@@ -386,7 +386,7 @@ function salvageIssues(seg){
       depth--;
       if(depth === 0 && start >= 0){
         try{ var o = JSON.parse(seg.slice(start, i + 1));
-          if(o && typeof o.title === "string" && o.title) out.push(o); }catch(e){}
+          if(o && typeof o.title === "string" && o.title) out.push(o); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         start = -1;
       }
       if(depth < 0) depth = 0;
@@ -400,13 +400,13 @@ function parseIssues(text){
   while((m = re.exec(text)) !== null) blocks.push(m[1]);
   for(var i = blocks.length - 1; i >= 0; i--){
     try{ var arr = JSON.parse(blocks[i]); if(Array.isArray(arr)) return arr; }
-    catch(e){}
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   /* 贪婪跨度：第一个 ```json 到最后一个 ``` ——内嵌围栏只是字符串内容时可整段解析 */
   var open = text.indexOf("```json"), close = text.lastIndexOf("```");
   if(open >= 0 && close > open){
     var span = text.slice(open + 7, close);
-    try{ var arr2 = JSON.parse(span); if(Array.isArray(arr2)) return arr2; }catch(e){}
+    try{ var arr2 = JSON.parse(span); if(Array.isArray(arr2)) return arr2; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return salvageIssues(span);
   }
   return [];
@@ -462,7 +462,7 @@ function analyze(completeFn, cfg, n, ids){
  * （条目 verified）后自动停止注入——监测→纠正→复检的闭环在此成立。 */
 var JKEY = "nd_ailog_inject";
 function injectEnabled(){ try{ return localStorage.getItem(JKEY) !== "0"; }catch(e){ return true; } }
-function setInjectEnabled(on){ try{ localStorage.setItem(JKEY, on ? "1" : "0"); }catch(e){} }
+function setInjectEnabled(on){ try{ localStorage.setItem(JKEY, on ? "1" : "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function directives(){
   var sevRank = { high: 0, mid: 1, low: 2 };
   var list = loadIssues().filter(function(x){ return x.status !== "verified"; });
@@ -489,7 +489,7 @@ function directiveBlock(){
   return "【近期纠偏（来自诊断复查，务必避免重犯）】\n" + ds.map(function(d){ return "- " + d; }).join("\n");
 }
 
-try{ window.__aiLogHook = function(rec){ ingest(rec); }; }catch(e){}
+try{ window.__aiLogHook = function(rec){ ingest(rec); }; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: get,
   clear: clear, stats: stats, exportObj: exportObj, analyze: analyze,

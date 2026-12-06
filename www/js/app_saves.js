@@ -8,13 +8,13 @@ function savesKey(){ return "nd_saves_" + chatHistKey(); }
  * 写先落 LS 再 syncBig 搬进 IDB 并删副本；读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。 */
 function savesStoreGet(k){
 let s = null;
-try{ if(typeof RP_STORE!=="undefined") s = RP_STORE.getSync(k); }catch(e){}
-if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+try{ if(typeof RP_STORE!=="undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 return s;
 }
 function savesStoreSet(k, v){
-try{ localStorage.setItem(k, v); }catch(e){}
-try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getSaves(){
 try{ const s = JSON.parse(savesStoreGet(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
@@ -23,7 +23,7 @@ catch(e){ return []; }
 /* ============ P1-5: 平行存档故事树: 分支来源(按聊天维度记) ============ */
 const BRANCH_KEY = "nd_branchsrc";
 const getBranchSrc = ()=>{ try{ return JSON.parse(localStorage.getItem(BRANCH_KEY)) || {}; }catch(e){ return {}; } };
-const setBranchSrc = (chatKey, saveId)=>{ const m = getBranchSrc(); m[chatKey] = saveId; try{ localStorage.setItem(BRANCH_KEY, JSON.stringify(m)); }catch(e){} };
+const setBranchSrc = (chatKey, saveId)=>{ const m = getBranchSrc(); m[chatKey] = saveId; try{ localStorage.setItem(BRANCH_KEY, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 /* 存档树: parentId 指向存在的存档才算父子, 否则按根节点平铺(兼容旧存档) */
 function saveTree(){
 const ss = getSaves();
@@ -151,7 +151,7 @@ try{ return Object.assign({concise:false}, JSON.parse(localStorage.getItem(chatO
 catch(e){ return {concise:false}; }
 };
 const saveChatOpt = (runId, name, o)=>{
-try{ localStorage.setItem(chatOptKey(runId, name), JSON.stringify(o||{})); }catch(e){}
+try{ localStorage.setItem(chatOptKey(runId, name), JSON.stringify(o||{})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.saveConciseUI = ()=>{
 const sw = document.getElementById("concise_sw");
@@ -226,12 +226,12 @@ function cfDialog(title, bodyHtml, footHtml, opts){
     if(ov.__closed) return;          /* 遮罩与 Esc 可能同时触发，只结算一次 */
     ov.__closed = true;
     ov.remove();
-    try{ document.removeEventListener("keydown", onKey, true); }catch(e){}
+    try{ document.removeEventListener("keydown", onKey, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(opts.onClose) opts.onClose(v);
   };
   ov.__forceClose = ()=>done();
   const onKey = (e)=>{ if(e.key === "Escape") done(); };
-  try{ document.addEventListener("keydown", onKey, true); }catch(e){}
+  try{ document.addEventListener("keydown", onKey, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   ov.onclick = (e)=>{ if(e.target === ov) done(); };
   return { ov: ov, done: done };
 }
@@ -269,7 +269,7 @@ window.uiPrompt = (title, bodyHtml, value, opts)=> new Promise((resolve)=>{
   d.ov.querySelector("#cfp_yes").onclick = ok;
   /* 单行输入走回车提交，多行输入留给换行 —— 和聊天输入框的直觉一致 */
   if(!ml) inp.addEventListener("keydown", (e)=>{ if(e.key === "Enter"){ e.preventDefault(); ok(); } });
-  try{ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){}
+  try{ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 });
 /* Tier2 #9: 开新聊天 — 同一角色开新会话, 可选带走 Pin 与记忆。
  * 先自动备份当前聊天为存档, 再清空历史+记忆(可选恢复记忆快照), 空历史触发开场白。 */
@@ -349,7 +349,7 @@ if(!confirm(`加载「${s.name}」？\n当前聊天记录会被替换。建议�
 const k = chatHistKey();
 saveHist(k, s.history || []);
 if(CHAT.mode==="single" && s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
-try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){}
+try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
 setBranchSrc(k, s.id); /* P1-5: 加载后, 后续存档从这里分叉 */
 showChat();
@@ -406,7 +406,7 @@ saveHist(k, h.slice(0, idx + 1));
 setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
 alert("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。");
-try{ renderChat(); }catch(e){}
+try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = (id)=>{
 const ss = getSaves();
@@ -427,7 +427,7 @@ try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); 
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档未删除" : "存档删除失败"); return; }
 /* P1-5: 删掉的是当前分支源 -> 清掉, 避免新存档挂到悬空节点 */
 const k = chatHistKey();
-if(getBranchSrc()[k]==id){ const m = getBranchSrc(); delete m[k]; try{localStorage.setItem(BRANCH_KEY, JSON.stringify(m));}catch(e){} }
+if(getBranchSrc()[k]==id){ const m = getBranchSrc(); delete m[k]; try{localStorage.setItem(BRANCH_KEY, JSON.stringify(m));}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 renderSaves();
 };
 /* ============ Persona: 全局用户人设 + 按聊天覆盖 ============ */

@@ -224,7 +224,7 @@ function log(card, actor, action, result){
       soul.trajectory.shift();
       size = JSON.stringify(soul.trajectory).length;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return soul.trajectory.length;
 }
 

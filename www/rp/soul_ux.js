@@ -89,7 +89,7 @@ function cardData(name, soul){
       try{
         if(typeof RP_SOUL_DATA !== "undefined" && soul && soul._card)
           return RP_SOUL_DATA.soulHealth(soul._card).score;
-      }catch(e){}
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return 0;
     })()
   };
@@ -162,7 +162,7 @@ function muteAll(chatId, members){
       (members || []).forEach(function(m){ RP_SOUL_GROUP.mute(chatId, m); });
       return true;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return false;
 }
 function unmuteAll(chatId, members){
@@ -171,7 +171,7 @@ function unmuteAll(chatId, members){
       (members || []).forEach(function(m){ RP_SOUL_GROUP.unmute(chatId, m); });
       return true;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return false;
 }
 

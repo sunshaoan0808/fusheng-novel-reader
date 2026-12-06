@@ -113,7 +113,7 @@ try{
   var _turn = 0;
   (history || []).forEach(function(m){ if(m.role === "user") _turn++; });
   if(_turn > 0) parts.push("现在是第 " + _turn + " 轮对话。");
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 /* 身份 (persona 核心) */
 var traits = (persona.core_traits || []).map(function(t){
@@ -137,7 +137,7 @@ try{
       }).join(" | ").slice(0, 800));
     }
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 /* 自己的记忆视角 */
 var myFacts = (mem.perspective || []).concat(mem.facts || []).slice(-10);
@@ -161,7 +161,7 @@ try{
     var _dt = RP_DETONE.promptBlock();
     if(_dt) parts.push(_dt);
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 /* 约束 */
 parts.push(
@@ -188,7 +188,7 @@ inner: String(d.inner || ""),
 silence:!!d.silence
 };
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 降级: 纯文本当台词 */
 return {ok: true, structured: false, dialogue: text.trim(),
 action: "", inner: "", silence:!text.trim()};
@@ -201,7 +201,7 @@ function __detoneReply(reply){
     if(typeof RP_DETONE !== "undefined" && RP_DETONE &&
        typeof RP_DETONE.cleanReply === "function")
       return RP_DETONE.cleanReply(reply);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return reply;
 }
 
@@ -232,7 +232,7 @@ var twoCfg = null;
 try{
   var _ts = _lsGet2(_twostageKey(s.name), "nd_soul_twostage_" + s.name);
   if(_ts) twoCfg = JSON.parse(_ts);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(twoCfg && twoCfg.think && twoCfg.speak && typeof RP_SOUL_CFG !== "undefined"){
   var _plist = RP_SOUL_CFG.list();
   var _think = null, _speak = null;
@@ -339,14 +339,14 @@ return conflicts;
 function __soulFindCard(runId, m){
   try{
     if(typeof RP !== "undefined" && RP && typeof RP.findCard === "function") return RP.findCard(runId, m);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 function shouldUseSoulMode(runId, members, chatId){
   try{
     if(chatId){
       var off = null;
-      try{ off = localStorage.getItem("nd_soulmode_off_" + chatId); }catch(e){}
+      try{ off = localStorage.getItem("nd_soulmode_off_" + chatId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       if(off === "1") return false;
     }
     if(!members || members.length < 2) return false;
@@ -356,7 +356,7 @@ function shouldUseSoulMode(runId, members, chatId){
       try{
         var card = __soulFindCard(runId, m);
         if(card && typeof RP_SOUL !== "undefined" && RP_SOUL.getSoul(card)) withSoul++;
-      }catch(e){}
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     });
     return withSoul >= 2;
   }catch(e){ return false; }
@@ -370,13 +370,13 @@ function getChattiness(soulName){
   }catch(e){ return 1; }
 }
 function setChattiness(soulName, level){
-  try{ localStorage.setItem(_chattyKey(soulName), level); }catch(e){}
+  try{ localStorage.setItem(_chattyKey(soulName), level); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function setSoulMode(chatId, on){
   try{
     if(on) localStorage.removeItem("nd_soulmode_off_" + chatId);
     else localStorage.setItem("nd_soulmode_off_" + chatId, "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* Soul 并行群聊主入口 */
@@ -400,7 +400,7 @@ async function sendGroupSoul(runId, members, text, opts){
         }
         soulMembers.push({card: bc, name: m});
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   /* @指定: @名字 开头则只叫 TA (去 @ 后继续) */
   var _atM = String(text || "").match(/^@([^\s@]+)/);
@@ -442,7 +442,7 @@ async function sendGroupSoul(runId, members, text, opts){
           (r.reply.action || "") + (r.reply.dialogue ? (" 说:" + r.reply.dialogue.slice(0, 100)) : ""),
           "ok");
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   if(woven.conflicts && woven.conflicts.length){
     outText += "\n\n[系统: 动作冲突 " +
@@ -477,14 +477,14 @@ async function sendGroupSoul(runId, members, text, opts){
         });
       });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* per-soul 记忆更新: 每 4 轮一次 (成本控制) */
   try{
     var _mk = "nd_soulmem_count_" + (chatId || runId);
     var _mc = 0;
-    try{ _mc = parseInt(localStorage.getItem(_mk) || "0"); }catch(e){}
+    try{ _mc = parseInt(localStorage.getItem(_mk) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     _mc++;
-    try{ localStorage.setItem(_mk, String(_mc)); }catch(e){}
+    try{ localStorage.setItem(_mk, String(_mc)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(_mc % 4 === 0 && typeof RP_NET !== "undefined"){
       var _callFn = function(c, ms, tt){ return RP_NET.complete(c, ms, tt); };
       /* 后台跑, 不阻塞返回 */
@@ -495,10 +495,10 @@ async function sendGroupSoul(runId, members, text, opts){
           var sm = soulMembers.filter(function(s){ return s.name === r.name; })[0];
           if(sm) jobs.push(extractSoulMemory(sm.card, r.name, r.reply, h, cfg, _callFn));
         });
-        Promise.all(jobs).catch(function(){});
+        Promise.all(jobs).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
       })();
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {history: h, speakers: woven.speakers, text: outText,
           stats: runR.stats, mode: "soul", turnId: turnId,
           conflicts: woven.conflicts};
@@ -519,7 +519,7 @@ async function twoStageCall(soulName, card, scene, userText, history, cfg, opts)
   var thinkText = (typeof thinkRaw === "string") ? thinkRaw : (thinkRaw.text || "");
   var m = thinkText.match(/\{[\s\S]*\}/);
   var think = {inner: "", action: ""};
-  try{ if(m) think = JSON.parse(m[0]); }catch(e){}
+  try{ if(m) think = JSON.parse(m[0]); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 阶段2: 说 */
   var speakPrompt = buildSoulPrompt(card, soulName, scene, userText, history) +
@@ -530,7 +530,7 @@ async function twoStageCall(soulName, card, scene, userText, history, cfg, opts)
   var speakText = (typeof speakRaw === "string") ? speakRaw : (speakRaw.text || "");
   var m2 = speakText.match(/\{[\s\S]*\}/);
   var speak = {dialogue: speakText, action: think.action};
-  try{ if(m2) speak = JSON.parse(m2[0]); }catch(e){}
+  try{ if(m2) speak = JSON.parse(m2[0]); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return {ok: true, text: JSON.stringify({
     dialogue: speak.dialogue || "",
@@ -622,7 +622,7 @@ async function updateRelationships(card, soulName, reply, cfg, callFn){
 function trackItems(card){
   var items = {}; /* item -> {holder, t} */
   var soul = null;
-  try{ soul = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getSoul(card) : null; }catch(e){}
+  try{ soul = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getSoul(card) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul) return items;
   (soul.trajectory || []).forEach(function(t){
     var a = String(t.action || "");

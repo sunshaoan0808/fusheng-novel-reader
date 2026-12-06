@@ -31,7 +31,7 @@ function list(){
 
 function save(arr){
   try{ localStorage.setItem(PROFILES_KEY, JSON.stringify(arr || [])); }
-  catch(e){}
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function add(p){
@@ -72,7 +72,7 @@ function resolveForSoul(card, chatId){
   try{
     var sp = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getProfile(card) : "";
     if(sp && get(sp)) return {profile: sp, level: "soul"};
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 2. 聊天覆盖 */
   try{
@@ -80,7 +80,7 @@ function resolveForSoul(card, chatId){
       var cp = localStorage.getItem(CHAT_OVERRIDE_PREFIX + chatId);
       if(cp && get(cp)) return {profile: cp, level: "chat"};
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 3. 全局默认 (第一个 profile, 或 "" 表示用主配置) */
   var arr = list();
@@ -93,7 +93,7 @@ function setChatOverride(chatId, profileName){
   try{
     if(!profileName) localStorage.removeItem(CHAT_OVERRIDE_PREFIX + chatId);
     else localStorage.setItem(CHAT_OVERRIDE_PREFIX + chatId, profileName);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function getChatOverride(chatId){
@@ -165,7 +165,7 @@ async function testProfile(name){
   if(!p){ say("找不到这个配置"); return; }
   /* 用主配置补空字段 */
   var main = {};
-  try{ main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){}
+  try{ main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = {
     base: p.base || main.base, key: p.key || main.key, model: p.model || main.model
   };
@@ -207,7 +207,7 @@ function refreshProfilesList(){
 /* 角色卡编辑器用的下拉 HTML */
 function bindSelectHTML(card){
   var cur = "";
-  try{ cur = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getProfile(card) : ""; }catch(e){}
+  try{ cur = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getProfile(card) : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var opts = "<option value=\"\">默认 (跟全局)</option>" + list().map(function(p){
     return "<option value=\"" + escHtml(p.name) + "\"" +
       (p.name === cur ? " selected" : "") + ">" +
@@ -229,7 +229,7 @@ function debugHTML(){
   var hist = [];
   try{
     if(typeof RP_SOUL_RT !== "undefined") hist = RP_SOUL_RT.getCallHistory();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var rows = hist.map(function(h){
     return "<div class=\"kv\" style=\"font-size:calc(12px * var(--fs))\">" +
       "<span>" + (h.ok ? "OK" : "FAIL") + " <b>" + escHtml(h.soul) + "</b></span>" +
@@ -262,7 +262,7 @@ function promptPreviewHTML(){
   var prompts = {};
   try{
     if(typeof RP_SOUL_ORCH !== "undefined") prompts = RP_SOUL_ORCH.getLastPrompts();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var names = Object.keys(prompts);
   if(!names.length) return "<div class=\"setcard\"><h3>Prompt 预览</h3><div class=\"dim\">跑一轮群聊后这里会显示各 soul 的实际 prompt</div></div>";
   var rows = names.map(function(n){
@@ -277,7 +277,7 @@ function promptPreviewHTML(){
 }
 function showPrompt(name){
   var prompts = {};
-  try{ prompts = RP_SOUL_ORCH.getLastPrompts(); }catch(e){}
+  try{ prompts = RP_SOUL_ORCH.getLastPrompts(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var p = prompts[name] || "无";
   /* 原生 alert 会把换行压平还带系统滚动条；这里保格式 + 可滚动 */
   show("Prompt · " + escHtml(name), "<div class=\"cfpre\">" + escHtml(p.slice(0, 2000)) + "</div>");
@@ -291,7 +291,7 @@ function costHTML(){
   var cost = {};
   try{
     if(typeof RP_SOUL_RT !== "undefined") cost = RP_SOUL_RT.getCostStats();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var rows = Object.keys(cost).map(function(m){
     var c = cost[m];
     return "<div class=\"kv\" style=\"font-size:calc(12px * var(--fs))\"><span>" + escHtml(m) + "</span>" +
@@ -303,7 +303,7 @@ function costHTML(){
     "</div>";
 }
 function clearCost(){
-  try{ if(typeof RP_SOUL_RT !== "undefined") RP_SOUL_RT.clearCostStats(); }catch(e){}
+  try{ if(typeof RP_SOUL_RT !== "undefined") RP_SOUL_RT.clearCostStats(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   refreshPerf();
 }
 
@@ -313,7 +313,7 @@ function perfHTML(){
   try{
     conc = parseInt(localStorage.getItem("nd_soul_concurrent") || "3");
     timeout = parseInt(localStorage.getItem("nd_soul_timeout") || "60000") / 1000;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "<div class=\"setcard\"><h3>性能设置</h3>" +
     "<div class=\"kv\"><span>最大并行数</span><span>" +
     "<button class=\"btn ghost\" style=\"font-size:calc(12px * var(--fs))\" onclick=\"RP_SOUL_CFG.setPerf('concurrent',-1)\">-</button> " +
@@ -332,7 +332,7 @@ function setPerf(key, delta){
       var t = Math.max(10, Math.min(180, (parseInt(localStorage.getItem("nd_soul_timeout") || "60000") || 60000)/1000 + delta));
       localStorage.setItem("nd_soul_timeout", String(t * 1000));
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   refreshPerf();
 }
 function refreshPerf(){
@@ -341,7 +341,7 @@ function refreshPerf(){
 }
 
 function clearDebug(){
-  try{ if(typeof RP_SOUL_RT !== "undefined") RP_SOUL_RT.clearCallHistory(); }catch(e){}
+  try{ if(typeof RP_SOUL_RT !== "undefined") RP_SOUL_RT.clearCallHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   refreshDebug();
 }
 
@@ -356,7 +356,7 @@ function soulViewHTML(card, runId, name){
   var soul = null;
   try{
     if(typeof RP_SOUL !== "undefined") soul = RP_SOUL.getSoul(card);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul){
     return "<div class=\"card\"><div class=\"name\">还没有灵魂包</div>" +
       "<div class=\"meta\">Soul 包是角色的独立心智: 人设内核、记忆、行动日志。</div>" +
@@ -385,10 +385,10 @@ function soulViewHTML(card, runId, name){
       escHtml(x.actor || "") + " " + escHtml((x.action || "").slice(0, 40)) + "</div>";
   }).join("");
   var profile = "";
-  try{ profile = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getProfile(card) : ""; }catch(e){}
+  try{ profile = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getProfile(card) : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 去AI味全局开关 (RP_DETONE, 默认开) */
   var _dtOn = true;
-  try{ _dtOn = (typeof RP_DETONE === "undefined") ? true : RP_DETONE.isEnabled(); }catch(e){}
+  try{ _dtOn = (typeof RP_DETONE === "undefined") ? true : RP_DETONE.isEnabled(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var _dtCard = "<div class=\"card\"><div class=\"name\" style=\"font-size:calc(14px * var(--fs))\">去AI味 (全局)</div>" +
     "<div class=\"kv\">soul 输出自动规避典型 AI 腔 (翻案腔/起手式/提示语冒号等)，prompt 注入 + 确定性后处理两层。</div>" +
     "<div class=\"btnrow\" style=\"margin-top:8px\">" +
@@ -416,7 +416,7 @@ function soulViewHTML(card, runId, name){
     (trajs || "<div class=\"dim\">暂无</div>") + "</div>" +
     (function(){
       var items = {};
-      try{ if(typeof RP_SOUL_ORCH !== "undefined") items = RP_SOUL_ORCH.trackItems(card); }catch(e){}
+      try{ if(typeof RP_SOUL_ORCH !== "undefined") items = RP_SOUL_ORCH.trackItems(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       var keys = Object.keys(items);
       if(!keys.length) return "";
       return "<div class=\"card\"><div class=\"name\" style=\"font-size:calc(14px * var(--fs))\">物品流转</div>" +
@@ -430,7 +430,7 @@ function soulViewHTML(card, runId, name){
     (function(){
       var q2 = escHtml(runId), n2 = escHtml(name);
       var cur = "normal";
-      try{ cur = localStorage.getItem("nd_soul_chatty_" + runId + "_" + name) || localStorage.getItem("nd_soul_chatty_" + name) || "normal"; }catch(e){}
+      try{ cur = localStorage.getItem("nd_soul_chatty_" + runId + "_" + name) || localStorage.getItem("nd_soul_chatty_" + name) || "normal"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return "<div class=\"card\"><div class=\"name\" style=\"font-size:calc(14px * var(--fs))\">发言频率</div>" +
         "<div class=\"btnrow\">" +
         ["quiet", "normal", "chatty"].map(function(lv){
@@ -457,10 +457,10 @@ function soulViewHTML(card, runId, name){
 
 async function genSoulUI(runId, name){
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var cfg = {};
-  try{ cfg = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){}
+  try{ cfg = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!cfg.key){ say("先去设置页配好 API 再生成"); return; }
   if(!await ask("生成 Soul 包",
     "为「" + escHtml(name) + "」生成 Soul 包？会调用模型把角色卡拆成多层内心设定，耗时可能一两分钟，请留在本页。",
@@ -469,7 +469,7 @@ async function genSoulUI(runId, name){
   try{
     var r = await RP_SOUL_GEN.generate(card, cfg, function(c, ms, t){ return RP_NET.complete(c, ms, t); });
     if(r.ok){
-      try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){}
+      try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       say("Soul 包已生成");
       if(typeof renderDetail === "function") renderDetail();
     }else{ show("生成失败", escHtml(String(r.reason || "模型没有返回可用的 Soul 数据"))); }
@@ -507,10 +507,10 @@ function compareSoulsUI(runId, nameA, nameB){
       cardA = RP.findCard(runId, nameA);
       cardB = RP.findCard(runId, nameB);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!cardA || !cardB){ say("找不到角色卡"); return; }
   var sA = null, sB = null;
-  try{ sA = RP_SOUL.getSoul(cardA); sB = RP_SOUL.getSoul(cardB); }catch(e){}
+  try{ sA = RP_SOUL.getSoul(cardA); sB = RP_SOUL.getSoul(cardB); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!sA || !sB){ say("双方都需要先有 Soul 包"); return; }
   var rows = [
     ["宪章", (sA.soul_md || "").slice(0, 80), (sB.soul_md || "").slice(0, 80)],
@@ -534,10 +534,10 @@ function compareSoulsUI(runId, nameA, nameB){
 /* ============ Soul 导出/导入 ============ */
 function exportSoulUI(runId, name){
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var soul = null;
-  try{ soul = RP_SOUL.getSoul(card); }catch(e){}
+  try{ soul = RP_SOUL.getSoul(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul){ say("这个角色还没有 Soul 包"); return; }
   var blob = new Blob([JSON.stringify(soul, null, 2)], {type: "application/json"});
   var a = document.createElement("a");
@@ -550,7 +550,7 @@ function exportSoulUI(runId, name){
 
 function importSoulUI(runId, name){
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var inp = document.createElement("input");
   inp.type = "file"; inp.accept = ".json";
@@ -564,7 +564,7 @@ function importSoulUI(runId, name){
         if(!d.persona && !d.soul_md){ show("导入失败", "这个文件不是 Soul 包。导出文件里应当有 persona 或 soul_md 字段。"); return; }
         card.extensions = card.extensions || {};
         card.extensions.soul = d;
-        try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){}
+        try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         say("Soul 包已导入");
         if(typeof renderDetail === "function") renderDetail();
       }catch(e){ show("解析失败", escHtml(String(e.message || e))); }
@@ -577,7 +577,7 @@ function importSoulUI(runId, name){
 /* ============ Soul 健康度 ============ */
 function soulHealth(card){
   var soul = null;
-  try{ soul = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getSoul(card) : null; }catch(e){}
+  try{ soul = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getSoul(card) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul) return {score: 0, issues: ["无 Soul 包"]};
   var score = 100, issues = [];
   var p = soul.persona || {}, bg = soul.background || {}, mem = (soul.memory || {}).long_term || {};
@@ -607,7 +607,7 @@ var SOUL_TEMPLATES = [
 
 function setChattyUI(runId, name, level){
   /* P2 修复: 直接写 runId 命名空间 key, 不经过模块函数(模块命名空间可能指向别的 run) */
-  try{ localStorage.setItem("nd_soul_chatty_" + runId + "_" + name, level); }catch(e){}
+  try{ localStorage.setItem("nd_soul_chatty_" + runId + "_" + name, level); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof renderDetail === "function") renderDetail();
 }
 
@@ -615,13 +615,13 @@ function setChattyUI(runId, name, level){
 function setDetoneUI(runId, name, lv){
   try{
     if(typeof RP_DETONE !== "undefined") RP_DETONE.setEnabled(lv === "on");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof renderDetail === "function") renderDetail();
 }
 
 async function applyTemplateUI(runId, name){
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var opts = SOUL_TEMPLATES.map(function(t, i){
     return "<li>" + (i+1) + ". <b>" + escHtml(t.name) + "</b>"
@@ -639,7 +639,7 @@ async function applyTemplateUI(runId, name){
   soul.persona.core_traits = tpl.traits.map(function(t){ return {trait: t, intensity: 75, description: ""}; });
   soul.persona.values = tpl.values.slice();
   soul.rules.decision = tpl.decision;
-  try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){}
+  try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   say("已套用「" + tpl.name + "」模板");
   if(typeof renderDetail === "function") renderDetail();
 }
@@ -649,7 +649,7 @@ async function possessSoul(runId, soulName){
   try{
     if(typeof showChat === "function"){
       /* 保存群聊位置以便返回 */
-      try{ localStorage.setItem("nd_possess_return", JSON.stringify({runId: runId})); }catch(e){}
+      try{ localStorage.setItem("nd_possess_return", JSON.stringify({runId: runId})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       showChat(runId, soulName);
     }
   }catch(e){ show("切换失败", escHtml(String(e.message || e))); }
@@ -661,7 +661,7 @@ async function arbitrateUI(msgIdx){
     if(typeof getHist === "function" && typeof CHAT !== "undefined"){
       h = getHist("nd_chat_" + CHAT.runId + "_" + CHAT.name);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var m = h[msgIdx];
   if(!m || !m._conflicts || !m._conflicts.length){ say("没有待裁决的动作冲突"); return; }
   var opts = m._conflicts.map(function(c, i){
@@ -681,17 +681,17 @@ async function arbitrateUI(msgIdx){
     if(typeof saveHist === "function" && typeof CHAT !== "undefined"){
       saveHist("nd_chat_" + CHAT.runId + "_" + CHAT.name, h);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   say(idx >= 0 ? "已裁决：" + m._conflicts[idx].a + " 获胜" : "已裁决：双方动作都不采用");
   if(typeof renderChat === "function") renderChat();
 }
 
 async function editMemoryUI(runId, name){
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var soul = null;
-  try{ soul = RP_SOUL.getSoul(card); }catch(e){}
+  try{ soul = RP_SOUL.getSoul(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul){ say("这个角色还没有 Soul 包"); return; }
   var mem = soul.memory.long_term || {};
   var facts = (mem.facts || []).map(function(f){
@@ -703,7 +703,7 @@ async function editMemoryUI(runId, name){
   if(input == null) return;
   var lines = input.split("\n").map(function(l){ return l.trim(); }).filter(Boolean);
   soul.memory.long_term.facts = lines.map(function(l){ return {t: new Date().toISOString(), text: l}; });
-  try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){}
+  try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   say(lines.length ? "已保存 " + lines.length + " 条记忆" : "记忆已清空");
   if(typeof renderDetail === "function") renderDetail();
 }
@@ -754,7 +754,7 @@ function onSoulCfgClick(e){
       case "importSoulUI": api.importSoulUI(d.sid, d.sname); break;
       case "applyTemplateUI": api.applyTemplateUI(d.sid, d.sname); break;
     }
-  }catch(err){ try{ console.warn("[soul_config] sact failed:", act, err); }catch(e2){} }
+  }catch(err){ try{ console.warn("[soul_config] sact failed:", act, err); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); } }
 }
 if(typeof document !== "undefined" && document && typeof document.addEventListener === "function"){
   document.addEventListener("click", onSoulCfgClick);

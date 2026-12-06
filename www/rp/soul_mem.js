@@ -163,7 +163,7 @@ function detectHallucination(card){
   var lt = _lt(card);
   if(!lt) return [];
   var soul = null;
-  try{ soul = RP_SOUL.getSoul(card); }catch(e){}
+  try{ soul = RP_SOUL.getSoul(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul) return [];
   var traits = ((soul.persona || {}).core_traits || []).map(function(t){
     return (typeof t === "string" ? t : t.trait || "").toLowerCase();

@@ -39,7 +39,7 @@ function arrOf(v){
   if(typeof v === "string"){
     var t = v.trim();
     if(!t) return [];
-    try{ var j = JSON.parse(t); if(Array.isArray(j)) return j; }catch(e){}
+    try{ var j = JSON.parse(t); if(Array.isArray(j)) return j; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return t.split(/[\n|、；;]/).map(function(x){ return x.trim(); }).filter(Boolean);
   }
   return [];
@@ -76,7 +76,7 @@ function tListBooks(args, ctx){
           " 原著 " + (e.chapters || 0) + " 章，可用 search_original / read_original 按 runId 读原文");
       });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!lines.length) return "书架是空的。";
   return lines.join("\n");
 }
@@ -89,9 +89,9 @@ function tGetCharacter(args, ctx){
   var name = args.name || ctx.charName;
   if(!name) return "不知道要查哪个角色，给个名字。";
   var r = rid(ctx, args), card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){
-    try{ if(typeof RP_WRITER !== "undefined" && RP_WRITER.findCustom) card = RP_WRITER.findCustom(name); }catch(e){}
+    try{ if(typeof RP_WRITER !== "undefined" && RP_WRITER.findCustom) card = RP_WRITER.findCustom(name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   if(!card){
     var run = runOf(r);
@@ -108,7 +108,7 @@ function tGetCharacter(args, ctx){
     lines.push(k + "：" + S(v, 220));
   });
   var ovKeys = [];
-  try{ ovKeys = card.fieldOverrides ? Object.keys(card.fieldOverrides) : []; }catch(e){}
+  try{ ovKeys = card.fieldOverrides ? Object.keys(card.fieldOverrides) : []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(ovKeys.length)
     lines.push("（其中 " + ovKeys.join("、") + " 是本地改过的覆盖值，原著卡数据未动；edit_card_field 改回原值或撤销即可还原）");
   var run2 = runOf(r);
@@ -135,7 +135,7 @@ function tSearchWorldbook(args, ctx){
         if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
       });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!out.length) return "世界书里没有匹配「" + kw + "」的条目。";
   return "共 " + out.length + " 条，列前 8 条：\n" + out.slice(0, 8).join("\n");
 }
@@ -165,7 +165,7 @@ function tGetFavor(args, ctx){
   try{
     if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
       return name + " 当前好感值：" + RP_WIRING.favorOf(ctx.runId, name) + "（-100..100，聊天中实时演变）";
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "好感系统当前不可用。";
 }
 
@@ -186,7 +186,7 @@ function tPlotProgress(args, ctx){
 }
 
 function wcOf(runId){
-  try{ if(typeof getWorldcard === "function"){ var w = getWorldcard(runId); if(w) return w; } }catch(e){}
+  try{ if(typeof getWorldcard === "function"){ var w = getWorldcard(runId); if(w) return w; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ return (typeof window !== "undefined" && window["__WORLDCARD_" + runId]) || null; }catch(e){ return null; }
 }
 
@@ -225,13 +225,13 @@ function tCurrentScene(args, ctx){
   var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
   if(typeof RP_PLOTRUN === "undefined") return "剧情线模块不可用。";
   var stages = [];
-  try{ stages = RP_PLOTRUN.listStages(r); }catch(e){}
+  try{ stages = RP_PLOTRUN.listStages(r); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!stages.length) return "《" + novelOf(r) + "》没有世界卡剧情线，也就没有进行中的剧本。";
   var st = null;
-  if(ctx.plotrunId){ var s0 = null; try{ s0 = RP_PLOTRUN.load(ctx.plotrunId); }catch(e){} if(s0 && s0.runId === r) st = s0; }
+  if(ctx.plotrunId){ var s0 = null; try{ s0 = RP_PLOTRUN.load(ctx.plotrunId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(s0 && s0.runId === r) st = s0; }
   if(!st){
     for(var i = 0; i < stages.length; i++)
-      if(stages[i].resumable && stages[i].plotrunId){ try{ st = RP_PLOTRUN.load(stages[i].plotrunId); }catch(e){} if(st && st.runId === r) break; st = null; }
+      if(stages[i].resumable && stages[i].plotrunId){ try{ st = RP_PLOTRUN.load(stages[i].plotrunId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(st && st.runId === r) break; st = null; }
   }
   if(!st){
     var fin = stages.filter(function(x){ return x.finished; }).length;
@@ -240,12 +240,12 @@ function tCurrentScene(args, ctx){
   }
   var sIdx = -1;
   for(var j = 0; j < stages.length; j++) if(stages[j].id === st.stageId) sIdx = j;
-  var p = null; try{ p = RP_PLOTRUN.progress(st); }catch(e){}
+  var p = null; try{ p = RP_PLOTRUN.progress(st); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var lines = ["《" + novelOf(r) + "》进行中的剧本现场："];
   lines.push("当前幕：第" + (sIdx + 1) + "幕 · " + (sIdx >= 0 ? stages[sIdx].title : "") +
     (p ? "（本幕进度 " + p.done + "/" + p.total + " 节点）" : ""));
   var node = null;
-  if(st.currentNodeId){ try{ node = RP_PLOTRUN.nodeById(r, st.currentNodeId); }catch(e){} }
+  if(st.currentNodeId){ try{ node = RP_PLOTRUN.nodeById(r, st.currentNodeId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   if(node){
     lines.push("当前节点：" + node.title + (node.execution === "foreground" ? "（前台决策点：演到这里会停下等用户选择）" : ""));
     if(node.intent) lines.push("这一场要演什么：" + S(node.intent, 220));
@@ -362,10 +362,10 @@ async function tCompareOriginal(args, ctx){
     return x.source_character + "↔" + x.target_character + "：" + String(x.relationship_summary || "").slice(0, 90);
   }).join("；") : "（暂无关系数据）"));
   var prog = "";
-  try{ prog = tProgress({}, ctx); }catch(e){}
+  try{ prog = tProgress({}, ctx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(prog && prog.indexOf("不在") < 0 && prog.indexOf("先告诉我") < 0) L.push("剧情进度：" + prog.split("\n").slice(0, 3).join(" "));
   var hist = [];
-  try{ hist = getHist(ctx) || []; }catch(e){}
+  try{ hist = getHist(ctx) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var mentions = [];
   for(var i = hist.length - 1; i >= 0 && mentions.length < 2; i--){
     var tx = String((hist[i] && hist[i].text) || "");
@@ -436,7 +436,7 @@ function tWorldState(args, ctx){
         }
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!lines.length) return "当前不在穿越/剧情线场景里。单聊的上下文就是左侧聊天记录本身。";
   return lines.join("\n");
 }
@@ -622,7 +622,7 @@ function loreMissMsg(ctx, want, verb){
       return "「" + t + "」是蒸馏条目（管线数据），" + verb + "不了——世界书页里同样只能管自建条目。要调整它，可以新建一条自建条目补充说明。";
   }
   var arr = [];
-  try{ arr = getLore(ctx.runId, ctx.charName) || []; }catch(e){}
+  try{ arr = getLore(ctx.runId, ctx.charName) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "自建世界书里没有「" + want + "」。" + (arr.length
     ? "现在能" + verb + "的自建条目有：" + arr.map(function(e, i){ return (i + 1) + ".「" + loreTitleOf(e) + "」"; }).join("、") + "。"
     : "这本书还没有自建条目（蒸馏条目是管线数据，" + verb + "不了）。");
@@ -695,7 +695,7 @@ function wEditCardField(args, ctx){
   var r = rid(ctx, args);
   if(!r) return "「" + name + "」不是自创卡；原著卡改字段要先知道在哪本书里（先打开这本书的聊天，或在参数里带上 runId），我走本地覆盖层改。";
   var card = null;
-  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){}
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(r, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card) return "在《" + novelOf(r) + "》里没找到「" + name + "」这张卡。先用 get_character 确认角色名。";
   if(typeof RP_CARDOVERRIDE === "undefined") return "卡覆盖层模块不可用，这次改不了。";
   RP_CARDOVERRIDE.setField(r, name, args.field, value);
@@ -815,7 +815,7 @@ var PREVIEWS = {
       var list = RP_WRITER.getCustomChars();
       for(var i = 0; i < list.length; i++)
         if(list[i].name === a.name){ old = S(String((list[i].fields || {})[a.field] || "（空）"), 80); isCustom = true; }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(!isCustom){
       /* 原著卡: from 取 findCard 的生效值 (覆盖层已合并), 与执行后口径一致 */
       try{
@@ -823,7 +823,7 @@ var PREVIEWS = {
         var card = (r && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(r, a.name) : null;
         if(card) old = S(String((card.fields || {})[a.field] || "（空）"), 80) +
           ((card.fieldOverrides && card.fieldOverrides[a.field] != null) ? "（本地已改）" : "（原著值）");
-      }catch(e){}
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     return [{k: a.field, from: old, to: S(String(a.value || ""), 80)}];
   },
@@ -837,7 +837,7 @@ var PREVIEWS = {
       out.push({k: "条目", from: "「" + loreTitleOf(e) + "」", to: "「" + (a.title || loreTitleOf(e)) + "」"});
       if(a.keys != null) out.push({k: "触发词", from: S((e.keys || e.key || []).join("、") || "（无）", 60), to: S(arrOf(a.keys).join("、") || "（无）", 60)});
       if(a.content != null) out.push({k: "内容", from: S(String(e.content || ""), 60), to: S(String(a.content), 60)});
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return out;
   },
   delete_lorebook_entry: function(a, ctx){
@@ -846,12 +846,12 @@ var PREVIEWS = {
       var hit = resolveLoreEntry(arr, a.entry);
       if(!hit) return [{k: "删除条目", from: "（找不到）", to: "（删除）"}];
       return [{k: "删除条目", from: "「" + loreTitleOf(hit.entry) + "」" + S(String(hit.entry.content || ""), 60), to: "（删除）"}];
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return [{k: "删除条目", from: "「" + (a.entry || "") + "」", to: "（删除）"}];
   },
   director_set_style: function(a){
     var cur = "";
-    try{ cur = getRpCfg().directorStyle || ""; }catch(e){}
+    try{ cur = getRpCfg().directorStyle || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var nm = function(x){
       var st = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[x]) || {};
       return st.name || x || "（默认）";
@@ -860,12 +860,12 @@ var PREVIEWS = {
   },
   set_theme: function(a){
     var cur = null;
-    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){}
+    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return [{k: "主题", from: themeNameOf(cur), to: themeNameOf(a.theme)}];
   },
   group_mute: function(a, ctx){
     var cur = false;
-    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){}
+    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return [{k: a.name, from: cur ? "已禁言" : "未禁言", to: a.mute ? "禁言" : "解除禁言"}];
   },
   add_lorebook_entry: function(a){
@@ -886,7 +886,7 @@ var PREVIEWS = {
         if(a.title) out.push({k: "标题", from: rs.stage.title, to: a.title});
         if(a.description) out.push({k: "梗概", from: S(rs.stage.description || "", 60), to: S(a.description, 60)});
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return out;
   },
   hide_stage: function(a){
@@ -910,7 +910,7 @@ function verifyStageId(rid2, want){
     var raw = (typeof window !== "undefined" && window["__WORLDCARD_" + rid2]) || null;
     var dd0 = raw && (raw.directorDefinitions || [])[0];
     ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(s); });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   (ov.addedStages || []).forEach(function(as){
     var at = -1;
     if(as.afterId) for(var i = 0; i < pool.length; i++) if(pool[i].id === as.afterId) at = i;
@@ -941,7 +941,7 @@ var VERIFIES = {
       try{
         var ssE = RP_WCOVERRIDE.listStages(ridE) || [];
         for(var i = 0; i < ssE.length; i++) if(ssE[i].title === a.title){ st = ssE[i]; break; }
-      }catch(e){}
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     if(!st) return "⚠ 复核时找不到这一幕";
     if(a.title && st.title !== a.title) return "⚠ 标题未生效";
@@ -960,7 +960,7 @@ var VERIFIES = {
     var ovH = RP_WCOVERRIDE.load(ridH);
     var inHidden = (ovH.hiddenStages || []).indexOf(tid) >= 0;
     var inMerged = false;
-    try{ inMerged = (RP_WCOVERRIDE.listStages(ridH) || []).some(function(s){ return s.id === tid; }); }catch(e){}
+    try{ inMerged = (RP_WCOVERRIDE.listStages(ridH) || []).some(function(s){ return s.id === tid; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(a.hide) return (inHidden && !inMerged) ? "已回读确认（已隐藏）" : "⚠ 隐藏状态未生效";
     return (!inHidden && inMerged) ? "已回读确认（已恢复显示）" : "⚠ 恢复状态未生效";
   },
@@ -975,7 +975,7 @@ var VERIFIES = {
     });
     var inMerged = false;
     try{ inMerged = (RP_WCOVERRIDE.listStages(ridD) || []).some(function(x){
-      return x.title === a.stage || String(x.id) === wantD; }); }catch(e){}
+      return x.title === a.stage || String(x.id) === wantD; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return (inAdded || inMerged) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
   },
   add_node: function(a, ctx){
@@ -1024,12 +1024,12 @@ var VERIFIES = {
       var card = (r && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(r, a.name) : null;
       if(card) return String((card.fields || {})[a.field] || "") === String(a.value || "")
         ? "已回读确认（本地覆盖生效）" : "⚠ 字段值未生效";
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return "⚠ 找不到这张卡";
   },
   set_theme: function(a){
     var cur = null;
-    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){}
+    try{ cur = localStorage.getItem("nd_theme_v1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return themeNameOf(cur) === themeNameOf(a.theme) ? "当前主题=" + themeNameOf(cur) : "⚠ 主题未切换";
   },
   director_set_style: function(a){
@@ -1038,7 +1038,7 @@ var VERIFIES = {
   },
   group_mute: function(a, ctx){
     var cur = false;
-    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){}
+    try{ cur = !!localStorage.getItem("nd_mute_" + ctx.runId + "_" + a.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return cur === !!a.mute ? "已回读确认" : "⚠ 禁言状态未生效";
   },
   plot_complete_node: function(a, ctx){
@@ -1056,17 +1056,17 @@ var VERIFIES = {
  * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
 function asstStoreGet(k){
   var s = null;
-  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){}
-  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return s;
 }
 function asstStoreSet(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){}
-  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+  try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function asstStoreDel(k){
-  try{ localStorage.removeItem(k); }catch(e){}
-  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){}
+  try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ================= 写前快照与撤销 (一档①) ================= */
@@ -1077,7 +1077,7 @@ function undoLoad(){
 function undoSave(list){
   asstStoreSet(UNDO_KEY, JSON.stringify(list.slice(-20)));
 }
-function lsSnap(key){ var v = null; try{ v = localStorage.getItem(key); }catch(e){} return {kind: "ls", key: key, prev: v}; }
+function lsSnap(key){ var v = null; try{ v = localStorage.getItem(key); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return {kind: "ls", key: key, prev: v}; }
 var SNAPS = {
   director_set_style: function(){
     try{ return {kind: "rpcfg", prev: JSON.parse(JSON.stringify(getRpCfg()))}; }catch(e){ return null; }
@@ -1101,7 +1101,7 @@ var SNAPS = {
   },
   create_character_card: function(a){
     var ex = false;
-    try{ ex = !!(RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)); }catch(e){}
+    try{ ex = !!(RP_WRITER.findCustom && RP_WRITER.findCustom(a.name)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return {kind: "cards", name: a.name, existed: ex};
   },
   edit_card_field: function(a, ctx){
@@ -1113,7 +1113,7 @@ var SNAPS = {
       /* 原著卡走覆盖层: 快照整个覆盖键, 撤销时原样写回 (restoreSnap 的 ls 分支) */
       var r = rid(ctx, a);
       if(r && typeof RP_CARDOVERRIDE !== "undefined") return lsSnap(RP_CARDOVERRIDE.key(r));
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return null;
   },
   director_inject: function(a, ctx){
@@ -1181,7 +1181,7 @@ PREVIEWS.set_plot_plan = function(a, ctx){
   try{
     var p0 = RP_PLOTPLAN.get(planKeyOf(ctx));
     if(p0) old = S(p0.text, 80);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return [{k: "剧情计划", from: old, to: S(String(a.text || ""), 80)}];
 };
 VERIFIES.set_plot_plan = function(a, ctx){
@@ -1194,7 +1194,7 @@ VERIFIES.clear_plot_plan = function(a, ctx){
 SNAPS.set_plot_plan = function(a, ctx){
   var k = planKeyOf(ctx); if(!k) return null;
   var p2 = null;
-  try{ p2 = RP_PLOTPLAN.get(k); }catch(e){}
+  try{ p2 = RP_PLOTPLAN.get(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {kind: "plotplan", id: k, prev: p2 ? p2.text : null};
 };
 SNAPS.clear_plot_plan = SNAPS.set_plot_plan;
@@ -1477,7 +1477,7 @@ function buildSystem(ctx){
  * 模型改用原生 DSML 重发又没人认，最后原始标记漏给用户。先直解，失败时把
  * 字符串内的字面控制符转义后重试，还不行才算坏块。 */
 function parseToolJSON(s){
-  try{ return JSON.parse(s); }catch(e){}
+  try{ return JSON.parse(s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var out = "", inStr = false, esc = false;
   s = String(s || "");
   for(var i = 0; i < s.length; i++){
@@ -1743,7 +1743,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         trimConvo();
         if(hooks && hooks.onTool) hooks.onTool(preNames[pi], preNames[pi]);
         preDone++;
-      }catch(e){ /* 预取失败静默，模型可自行补查 */ }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 预取失败静默，模型可自行补查 */ }
     }
     if(preDone) convo.push({role: "user", content: "[系统预取] 以上是系统按用户问题预先查好的数据，直接使用，不要重复查询这些工具；缺什么再补查。"});
   }
@@ -1818,7 +1818,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         }
         if(!selfBounced){
           var scMsg = "";
-          try{ scMsg = await selfCheck(clean, userText, cfg, callChat); }catch(e){}
+          try{ scMsg = await selfCheck(clean, userText, cfg, callChat); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
           if(scMsg){
             selfBounced = true;
             convo.push({role: "assistant", content: clean});
@@ -1869,7 +1869,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
           continue;
         }
         var diffs = [];
-        try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){}
+        try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         pendingAction = {name: call.name, args: call.args || {},
           summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
         for(var cj = ci + 1; cj < calls.length; cj++)
@@ -1934,7 +1934,7 @@ async function chat(text, cfg, callChat, ctx, hooks){
     return {text: ans, fromKB: !!kb};
   }
   turnRes = [];
-  try{ await maybeSummarize(cfg, callChat); }catch(e){}
+  try{ await maybeSummarize(cfg, callChat); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   convo.push({role: "user", content: text});
   var rr = await runLoop(cfg, callChat, ctx, hooks, text);
   saveConvo();
@@ -1946,14 +1946,14 @@ async function execPending(cfg, callChat, ctx, hooks){
   var p = pendingAction; pendingAction = null;
   var tool = TOOLS[p.name], out;
   var snap = null;
-  try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){}
+  try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ out = tool.run(p.args || {}, ctx || {}); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
   var undoLabel = null;
   try{
     var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
     if(vf) out = String(out) + "\n（复核：" + vf + "）";
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(snap && !/执行失败/.test(String(out))){
     var ul = undoLoad();
     ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
@@ -2008,7 +2008,7 @@ function getContextView(ctx){
   try{
     var pk = planKeyOf(ctx);
     out.push("剧情计划：" + (pk && typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(pk) ? "已钉（本聊天）" : "无"));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var mm = memLoad();
   out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
   out.push("可撤销改动：" + undoDepth() + " 次");
@@ -2031,7 +2031,7 @@ function getHistory(){ return convo; }
 function clearHistory(){
   convo = []; pendingAction = null;
   readDone = {};  /* 新会话：已查标记一并归零，写前必读的纪律按新会话重新算 */
-  try{ localStorage.removeItem(CONVO_KEY); }catch(e){}
+  try{ localStorage.removeItem(CONVO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 return {

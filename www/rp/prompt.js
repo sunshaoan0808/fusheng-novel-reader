@@ -327,7 +327,7 @@ function setBlueprintSeg(kind, on){
       while(hist.length > 10) hist.shift();
       localStorage.setItem(BP_HIST_KEY, JSON.stringify(hist));
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return true;
 }
 function restoreBlueprint(i){
@@ -697,7 +697,7 @@ function buildMessages(card, ctx, budget){
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
     if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return {
     messages: messages,

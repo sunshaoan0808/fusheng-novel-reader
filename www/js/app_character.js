@@ -13,13 +13,13 @@ DETAIL = {runId:runId, name:name, tab:"info", back:(back||null)};
 renderDetail();
 };
 /* 游玩数据收藏/点赞开关（卡片详情落地页数据条用） */
-window.toggleFavUI = ()=>{ try{ RP_STATS.toggleFav(DETAIL.runId, DETAIL.name); }catch(e){} renderDetail(); };
-window.toggleLikeUI = ()=>{ try{ RP_STATS.toggleLike(DETAIL.runId, DETAIL.name); }catch(e){} renderDetail(); };
+window.toggleFavUI = ()=>{ try{ RP_STATS.toggleFav(DETAIL.runId, DETAIL.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); } renderDetail(); };
+window.toggleLikeUI = ()=>{ try{ RP_STATS.toggleLike(DETAIL.runId, DETAIL.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); } renderDetail(); };
 /* ---- 卡片详情落地页（P0）：徽章/数据条/CTA/简介/规格/开场/玩法说明/标签/档案 ----
  * 学电子姬AI 的 share 页结构，全部数据来自本地卡片 + 本地统计，不编造。 */
 function cardOpenings(runId, name){
   let card = null;
-  try{ card = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null; }catch(e){}
+  try{ card = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const out = [];
   const push = (t, label)=>{
     t = String(t == null ? "" : t).trim();
@@ -37,7 +37,7 @@ function cardOpenings(runId, name){
     pops.forEach(function(p){
       push(p && (p.text || p), p && p.situation);
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out.slice(0, 12);
 }
 function cardSettingChars(card){
@@ -49,7 +49,7 @@ function cardSettingChars(card){
       if(typeof v === "string") n += v.length;
       else if(Array.isArray(v)) v.forEach(x=>{ n += String(x).length; });
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return n;
 }
 /* P1 徽章体系：id → 名称 + 说明（移动端点徽章看说明，即 tooltip） */
@@ -100,7 +100,7 @@ function cardTags(card){
     const rt = (card.fields && card.fields.role_tags) || "";
     String(rt).split(/[；;、,，]/).forEach(push);
     if(card.raw && Array.isArray(card.raw.tags)) card.raw.tags.forEach(push);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 /* 分类 chips 只收"身份式"短标签：过滤剧情描述长句（多为原文剧透，如"被宋江赐死…"） */
@@ -131,7 +131,7 @@ try{
     window.__opensheetEscBound = true;
     document.addEventListener("keydown", window.__opensheetEsc);
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.openSheet = (on, runId, name)=>{
 let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
@@ -177,13 +177,13 @@ function cardLandingHTML(runId, nm, card, run){
   const openings = cardOpenings(runId, nm);
   const settingChars = cardSettingChars(card);
   let st = null;
-  try{ st = (typeof RP_STATS !== "undefined") ? RP_STATS.get(runId, nm) : null; }catch(e){}
+  try{ st = (typeof RP_STATS !== "undefined") ? RP_STATS.get(runId, nm) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* RP_STATS 缺失时的展示兜底（脚本加载顺序异常也不崩） */
   const SF = (typeof RP_STATS !== "undefined" && RP_STATS.fmt) ? RP_STATS.fmt : (n=>String(Math.round(n || 0)));
   const avgOf = (s)=>{ try{ return RP_STATS.avgTurns(s); }catch(e){ return 0; } };
   const badges = cardBadges(runId, card, openings, settingChars, st);
   let memN = 0;
-  try{ const mst = (typeof RP_MEM !== "undefined") ? RP_MEM.get(runId, nm) : null; memN = (mst && mst.short ? mst.short.length : 0); }catch(e){}
+  try{ const mst = (typeof RP_MEM !== "undefined") ? RP_MEM.get(runId, nm) : null; memN = (mst && mst.short ? mst.short.length : 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const novel = run.novel || card.novel || "";
   const brief = String((card.fields || {}).core_identity || "").split("\n")[0] || "";
   const tags = cardTags(card);
@@ -288,7 +288,7 @@ function cardLandingHTML(runId, nm, card, run){
         + row("心声独白", 80, tier.gates.voice)
         + `<div class="kvline" style="opacity:.65">聊得越深，TA 对你敞开的越多；解锁只影响深层字段的披露，基础画像不受影响。</div></div>`;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 9. CTA（P1-19：原先顶部、底部各渲染一次巨型胶囊，把近 1/4 屏高吃掉，
      而这一页真正能做的动作只有一个。收成 sticky 底部单条，随滚动常驻。） */
   h += `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${typeof icon === "function" ? icon("chat",18) : ""} 开始对话</button></div>`;
@@ -318,7 +318,7 @@ const ARC_PROD = [
 ];
 window.archiveBack = ()=>{
   __backAction = null;
-  try{ document.body.classList.remove("chatmode","immersive"); }catch(e){}
+  try{ document.body.classList.remove("chatmode","immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   renderDetail();
 };
 /* 世界书条目行: 与 renderLoreList 用同一套 normLore + 行样式, 不另写一份渲染器 */
@@ -335,7 +335,7 @@ function loreRowsHTML(arr){
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
-  try{ document.body.classList.remove("chatmode","immersive"); }catch(e){}
+  try{ document.body.classList.remove("chatmode","immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   titleEl.textContent = (nm || "角色") + " · 卡片档案";
   subEl.textContent = "导入卡与自创卡自带的全部资料";
   if(!card){
@@ -437,7 +437,7 @@ const c = RP_CARDIMPORT.find(name); if(c) return c;
 if(runId === "custom" && typeof RP_WRITER !== "undefined"){
 const c = RP_WRITER.findCustom(name); if(c) return c;
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null;
 }
 /* P2 开源卡：只读设定视图（对照学习，不可编辑） */
@@ -551,7 +551,7 @@ view.innerHTML = charHeroHTML(runId, nm, card, run) + `
 ${body}${_dock}<div style="height:40px"></div>`;
 /* v41: tab 条可横滑，当前 tab 滚进可视区（只动 tab 条自身，不动页面） */
 try{ const _on = view.querySelector(".dtab.on"), _bar = view.querySelector(".dtabs");
-  if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16); }catch(e){}
+  if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 __scrollKeepEnd(__kp);
 }
 /* ============ P0-3 人物弧光展示区 ============ */
@@ -589,7 +589,7 @@ renderDetail();
    try{
      if(typeof RP!=="undefined" && typeof RP.synthRunFor==="function")
        return RP.synthRunFor(runId, name) || {};
-   }catch(e){}
+   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
    return {};
  }
  /* 非蒸馏 run(导入卡/自创卡)又没有静态关系时的空态: 说清"为什么空"和"怎么变出来" */
@@ -656,7 +656,7 @@ window.acceptCardEvo = (idx)=>{
     try{
       var ck = "nd_cardfield_" + runId + "_" + name + "_" + s.field;
       localStorage.setItem(ck, s.newVal);
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   showCardEvo();
 };

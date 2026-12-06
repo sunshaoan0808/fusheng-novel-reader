@@ -88,7 +88,7 @@ try{
   presets.forEach(function(p){
     if(!cards.some(function(c){ return c.id === p.id; })) cards.unshift(p);
   });
-}catch(e2){}
+}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 return cards;
 }
 

@@ -12,8 +12,8 @@ var RP_SOUL_KV = (function(){
     prefix = String(prefix || "");
     function k(c){ return prefix + c; }
     function g(c){ try{ return JSON.parse(localStorage.getItem(k(c)) || "{}"); }catch(e){ return {}; } }
-    function s(c, o){ try{ localStorage.setItem(k(c), JSON.stringify(o)); }catch(e){} }
-    function rm(c){ try{ localStorage.removeItem(k(c)); }catch(e){} }
+    function s(c, o){ try{ localStorage.setItem(k(c), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+    function rm(c){ try{ localStorage.removeItem(k(c)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
     return { k:k, g:g, s:s, rm:rm, prefix:prefix };
   }
   return { bucket: bucket };

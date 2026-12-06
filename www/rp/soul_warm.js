@@ -22,14 +22,14 @@ var jq = (typeof window!=="undefined" && window.jq) || function(s){
 function getCard(runId, name){
   try{
     if(typeof RP !== "undefined" && RP.findCard) return RP.findCard(runId, name);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 function getSoul(runId, name){
   try{
     var card = getCard(runId, name);
     if(card && typeof RP_SOUL !== "undefined") return RP_SOUL.getSoul(card) || null;
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
 /* 本聊天是否为 soul 卡 */
@@ -37,7 +37,7 @@ function hasSoul(runId, name){ return !!getSoul(runId, name); }
 
 function avatarHTML(name, cls){
   var av = "🎭";
-  try{ if(typeof RP_SOUL_UX !== "undefined") av = RP_SOUL_UX.getAvatar(name); }catch(e){}
+  try{ if(typeof RP_SOUL_UX !== "undefined") av = RP_SOUL_UX.getAvatar(name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "<div class=\"" + (cls || "sw-avatar") + "\">" + escH(av) + "</div>";
 }
 
@@ -52,7 +52,7 @@ function trustInfo(runId, name){
       var bp = lt.by_perspective || {};
       Object.keys(bp).forEach(function(k){ facts += (bp[k] || []).length; });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var pct = Math.min(96, 8 + facts * 3);
   var label = pct < 20 ? "初识" : pct < 45 ? "开始信任" : pct < 75 ? "信任" : "亲密无间";
   return {pct: pct, label: label, facts: facts};
@@ -65,7 +65,7 @@ function statusLine(runId, name){
       if(st) return st;
       return "今天看起来安静一些。";
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "";
 }
 
@@ -92,7 +92,7 @@ function armSwBirthWatch(){
     obs.observe(document.body, {childList: true, subtree: true});
     /* 元素已在 DOM(装晚了)时直接盖章收工 */
     if(stampSwBirth()){ obs.disconnect(); if(__swObs === obs) __swObs = null; }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 角色头卡 (放在 chathead 下方) */
@@ -119,7 +119,7 @@ function cheadHTML(runId, name, novel){
 function quickChipsHTML(runId, name){
   armSwBirthWatch();
   var novel = "";
-  try{ novel = (((window.__DATA__ || {}).runs || {})[runId] || {}).novel || ""; }catch(e){}
+  try{ novel = (((window.__DATA__ || {}).runs || {})[runId] || {}).novel || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var chips = ["问他今天怎么样", novel ? ("聊聊" + novel + "的事") : "聊聊最近的事", "安慰他"];
   return "<div class=\"sw-quick\">" + chips.map(function(c){
     return "<button class=\"sw-chip\" onclick=\"RP_SOUL_WARM.fillInput('" + jq(c) + "')\">" + escH(c) + "</button>";
@@ -131,7 +131,7 @@ function fillInput(text){
      * input[type=text] 与 #chatinput 全落空，chips 点了毫无反应(2026-12-03 盘点)。 */
     var inp = document.querySelector("#chat_in, .chatbar input, .chatbar textarea");
     if(inp){ inp.value = text; inp.focus(); }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ---------- 角色档案底 sheet ---------- */
@@ -150,7 +150,7 @@ function memFacts(runId, name){
     if(!lt) return out;
     var bp = (lt.by_perspective || {})[name] || [];
     out = bp.concat(lt.facts || []).slice(-6).reverse();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
 }
 
@@ -170,7 +170,7 @@ function openSoulProfile(runId, name){
   var bearing = [F("carry_style"), F("habit_action")].filter(Boolean).join("；");
   var facts = memFacts(runId, name);
   var novel = "";
-  try{ novel = (((window.__DATA__ || {}).runs || {})[runId] || {}).novel || ""; }catch(e){}
+  try{ novel = (((window.__DATA__ || {}).runs || {})[runId] || {}).novel || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var html =
   "<div class=\"sw-scrim\" id=\"sw_scrim\" onclick=\"RP_SOUL_WARM.closeSoulProfile()\"></div>" +

@@ -17,7 +17,7 @@ function getDefs(runId, name){
   catch(e){ return []; }
 }
 function saveDefs(runId, name, defs){
-  try { localStorage.setItem(defKey(runId, name), JSON.stringify(defs)); } catch(e){}
+  try { localStorage.setItem(defKey(runId, name), JSON.stringify(defs)); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getState(runId, name, id){
   try { return JSON.parse(localStorage.getItem(stateKey(runId, name, id))) || null; }
@@ -28,7 +28,7 @@ function saveState(runId, name, id, st){
   catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("任务进度保存失败", e); }
 }
 function clearState(runId, name, id){
-  try { localStorage.removeItem(stateKey(runId, name, id)); } catch(e){}
+  try { localStorage.removeItem(stateKey(runId, name, id)); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function nextId(defs){
   var m = 0;
@@ -105,7 +105,7 @@ async function maybeRun(runId, name, history, cfg, callChat, cardHint, forceId){
           up_to: history.length, updatedAt: Date.now(), reason: reason});
         ran.push(def.name);
       }
-    } catch(e){ /* 失败: 下次重试, 不打断 */ }
+    } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 失败: 下次重试, 不打断 */ }
   }
   return ran;
 }

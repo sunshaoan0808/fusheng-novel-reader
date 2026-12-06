@@ -137,7 +137,7 @@ DISTILL_PACKAGE.saveData(pkgId, "openings", all);
 card.first_mes = openings[0].text;
 card.alternate_greetings = openings.slice(1).map(function(o){ return o.text;});
 DISTILL_PACKAGE.saveCharacterCard(pkgId, name, card);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 var batches = [];
@@ -163,7 +163,7 @@ if(shouldAbort()) break;
 try{
 var one = await generateOpenings(miss[k].name, miss[k].fields, {n: n, shouldPause: shouldPause});
 if(one && one.length) save(miss[k].name, miss[k].card, one);
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 doneTotal += group.length;
 }
@@ -199,7 +199,7 @@ async function generateDynamic(pkgId, name, context){
     return r.content.trim();
   }catch(e){
     var all = {};
-    try{ all = DISTILL_PACKAGE.getData(pkgId, "openings") || {}; }catch(e2){}
+    try{ all = DISTILL_PACKAGE.getData(pkgId, "openings") || {}; }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
     var ops = all[name] || [];
     return ops.length ? ops[0].text : "";
   }

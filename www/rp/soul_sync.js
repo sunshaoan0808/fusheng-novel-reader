@@ -85,7 +85,7 @@ function checkAchievements(){
         }
       }
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return unlocked;
 }
 function unlock(id){
@@ -96,12 +96,12 @@ function unlock(id){
       localStorage.setItem("nd_soul_achv", JSON.stringify(got));
       return true;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return false;
 }
 function getAchievements(){
   var got = [];
-  try{ got = JSON.parse(localStorage.getItem("nd_soul_achv") || "[]"); }catch(e){}
+  try{ got = JSON.parse(localStorage.getItem("nd_soul_achv") || "[]"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return ACHIEVEMENTS.map(function(a){
     return {id: a.id, name: a.name, desc: a.desc, unlocked: got.indexOf(a.id) >= 0};
   });
@@ -110,7 +110,7 @@ function getAchievements(){
 /* 96. 统计报表 (周报数据) */
 function weeklyReport(){
   var cost = {};
-  try{ cost = JSON.parse(localStorage.getItem("nd_soul_cost") || "{}"); }catch(e){}
+  try{ cost = JSON.parse(localStorage.getItem("nd_soul_cost") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var totalCalls = 0, totalTok = 0;
   Object.keys(cost).forEach(function(k){
     totalCalls += cost[k].calls || 0;
@@ -145,7 +145,7 @@ function on(event, fn){
 }
 function emit(event, data){
   (_hooks[event] || []).forEach(function(fn){
-    try{ fn(data); }catch(e){}
+    try{ fn(data); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
 }
 function off(event, fn){
@@ -159,7 +159,7 @@ function syncPackage(cards){
     try{
       var s = (typeof RP_SOUL !== "undefined") ? RP_SOUL.getSoul(c) : null;
       if(s) pkg.souls[c.name || "unnamed"] = s;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   return pkg;
 }
@@ -172,7 +172,7 @@ function applySyncPackage(cards, pkg){
       c.extensions = c.extensions || {};
       /* 冲突解决: 取 updated_at 更新的 */
       var cur = null;
-      try{ cur = RP_SOUL.getSoul(c); }catch(e){}
+      try{ cur = RP_SOUL.getSoul(c); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       var curT = cur ? new Date(cur.updated_at || 0).getTime() : 0;
       var newT = new Date(s.updated_at || 0).getTime();
       if(newT >= curT){ c.extensions.soul = s; applied++; }
@@ -197,7 +197,7 @@ function applyPlugins(hook, data){
     try{
       var p = _plugins[n];
       if(p[hook]) out = p[hook](out) || out;
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   return out;
 }

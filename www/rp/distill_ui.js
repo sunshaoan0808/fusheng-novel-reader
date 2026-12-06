@@ -52,17 +52,17 @@ function ckptFingerprint(fileName, chars, depth){
  * 删：LS 与 IDB 一并清。nd_distill_ckpt_idx 是小映射键，不在此列、仍直存 LS。 */
 function ckptStoreGet(k){
   var s = null;
-  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){}
-  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){} }
+  try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return s;
 }
 function ckptStoreSet(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){}
-  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){}
+  try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function ckptStoreDel(k){
-  try{ localStorage.removeItem(k); }catch(e){}
-  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){}
+  try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_STORE !== "undefined" && RP_STORE.removeItemAsync) RP_STORE.removeItemAsync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function ckptExists(k){
   if(ckptStoreGet(k) != null) return true;
@@ -77,7 +77,7 @@ var SESSION_KEY = "nd_distill_session";
 var SESSIONS_KEY = "nd_distill_sessions";
 function readSessions(){
   var all = {};
-  try{ all = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "{}") || {}; }catch(e){}
+  try{ all = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "{}") || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     var legacy = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
     if(legacy && legacy.pkgId && !all[legacy.pkgId]){
@@ -85,7 +85,7 @@ function readSessions(){
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(all));
       localStorage.removeItem(SESSION_KEY);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return all;
 }
 function readSession(pkgId){
@@ -98,13 +98,13 @@ function writeSessionFor(sess){
   if(!sess || !sess.pkgId) return;
   var all = readSessions();
   all[sess.pkgId] = sess;
-  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){}
+  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function clearSession(pkgId){
   var all = readSessions();
   if(pkgId) delete all[pkgId]; else all = {};
-  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){}
-  try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
+  try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.removeItem(SESSION_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 分阶段保存: 一个角色蒸完就立刻把它的卡写进剧本包。
@@ -129,7 +129,7 @@ function saveArbFor(run, ch, entry){
   if(!entry || !run) return;
   if((entry.conflicts || []).length || (entry.gateFailures || []).length){
     run.arbAccum[ch] = {conflicts: entry.conflicts || [], gateFailures: entry.gateFailures || []};
-    try{ DISTILL_PACKAGE.saveData(run.pkgId, "arbitration", run.arbAccum); }catch(e){}
+    try{ DISTILL_PACKAGE.saveData(run.pkgId, "arbitration", run.arbAccum); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 }
 
@@ -215,7 +215,7 @@ function show(){
       if(typeof paintResumeBanner === "function") paintResumeBanner();
       if(maybeRestorePrep()) render();
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 进度详情页: 从主页进度条点进来 (pkgId 指明看哪个包的 run)。
@@ -305,7 +305,7 @@ function render(){
     if(typeof DISTILL_BACKUP !== "undefined" && S.step === 0 && DISTILL_BACKUP.shouldShow()){
       banner = DISTILL_BACKUP.renderBanner();
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner;
   if(S.restoredPrep && (S.step === 2 || S.step === 3)){
     html += `<div class="card" style="border-color:var(--gold);margin-bottom:8px"><div style="font-size:calc(13px * var(--fs))">↩️ 已恢复上次未完成的准备：《${esc(S.fileName)}》的发现结果、勾选和计划都在，不用重新发现。</div></div>`;
@@ -325,7 +325,7 @@ function render(){
 // 旧任务历史 (从任务 tab 迁移)
 function renderTaskHistory(){
   var ts = [];
-  try{ ts = JSON.parse(localStorage.getItem("nd_tasks") || "[]"); }catch(e){}
+  try{ ts = JSON.parse(localStorage.getItem("nd_tasks") || "[]"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!ts.length) return "";
   return `<h2 class="sec">历史任务 (${ts.length})</h2>` +
     ts.map(function(t){
@@ -491,7 +491,7 @@ function rememberPick(){
     var n = selCount();
     if(n > 0) localStorage.setItem(PICK_N_KEY, String(n));
     localStorage.setItem(pickKeyFor(S.fileName), JSON.stringify(S.selected));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   savePrep();
 }
 
@@ -517,7 +517,7 @@ function savePrep(){
       pkgId: S.pkg ? S.pkg.id : null,
       ts: Date.now()
     }));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function readPrep(fileName){
   try{
@@ -527,7 +527,7 @@ function readPrep(fileName){
   }catch(e){ return null; }
 }
 function clearPrep(fileName){
-  try{ localStorage.removeItem(prepKeyFor(fileName || S.fileName)); }catch(e){}
+  try{ localStorage.removeItem(prepKeyFor(fileName || S.fileName)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 恢复落盘的准备状态: 仅当书已重新载入 (S.text 在手且长度对得上) 且向导
  * 本会话还没发现结果时才接管, 免得盖掉刚跑出来的新发现。返回 true = 已恢复。 */
@@ -879,10 +879,10 @@ function abortDistill(){
   run.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
   /* 立刻掐断在飞的请求: 旧实现只立旗, 在飞调用要等 120s 超时×3 重试
    * 耗完才停, 点了中止像没点 (2026-11-28 真机实报)。 */
-  if(run.ac){ try{ run.ac.abort(); }catch(e){} }
+  if(run.ac){ try{ run.ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   run.lastProg = {text: "正在中止…", pct: run.lastProg ? run.lastProg.pct : 0};
   paintProg(run);
-  try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){}
+  try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(S.viewPkgId === run.pkgId && S.step === 4) render();
 }
 
@@ -890,7 +890,7 @@ function togglePause(){
   var run = viewedRun();
   if(!run) return;
   run.paused = !run.paused;
-  if(run.paused && run.saveCkpt){ try{ run.saveCkpt(true); }catch(e){} }
+  if(run.paused && run.saveCkpt){ try{ run.saveCkpt(true); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   render();
   // 恢复渲染后需要重建 stages 显示
   restoreStages();
@@ -1071,7 +1071,7 @@ function onFile(e){
   rd.onload = function(){
     var text = decodeNovelText(rd.result);
     /* 原著留底（2026-12-03 书架一期）：蒸馏上传的原文顺手存进书架，可读、助手可查 */
-    try{ if(typeof RP_ORIG !== "undefined") RP_ORIG.retainFileText(file.name, text); }catch(e){}
+    try{ if(typeof RP_ORIG !== "undefined") RP_ORIG.retainFileText(file.name, text); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     S.text = text;
     S.fileName = file.name.replace(/\.txt$/i, "");
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
@@ -1113,7 +1113,7 @@ async function runDiscover(){
     /* 默认选择：这本书上次选过就原样还原，否则按上次用的数量取前 N 个（默认 12）。
      * 别用固定 12 覆盖——用户上次只选了 5 个，这次不该又变回 12。 */
     var savedSel = null;
-    try{ savedSel = JSON.parse(localStorage.getItem(pickKeyFor(S.fileName)) || "null"); }catch(e){}
+    try{ savedSel = JSON.parse(localStorage.getItem(pickKeyFor(S.fileName)) || "null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     S.selected = selectionRestore(S.discovered,
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
     S.charModes = {};
@@ -1208,9 +1208,9 @@ async function onStartDistill(){
     var _ci = JSON.parse(localStorage.getItem("nd_distill_ckpt_idx") || "{}");
     _ci[run.pkgId] = ckptKey;
     localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(_ci));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var checkpoint = {};
-  try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
+  try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(checkpoint.aliasMap) prog("发现上次未完成的断点，继续跑…", 0);
   function writeSession(){
     writeSessionFor({
@@ -1362,16 +1362,16 @@ async function onStartDistill(){
         var leaks = DISTILL_TIMELEAK.detect(run.pkgId, run.chunks);
         DISTILL_PACKAGE.saveData(run.pkgId, "timeleak", leaks || []);
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     // 构建出处索引 + 引用校验 (存在性 + 内容真实性)
     try{
       /* 这里不能重新声明 chars：var 是函数作用域，会静默把外层的「实际蒸馏角色集」
        * 覆盖成「当前勾选集」，出处索引就按错的角色集构建。 */
       var idx = DISTILL_PROVENANCE.buildIndex(run.pkgId, chars);
       // B1: 补充来源哈希+字符位置
-      try{ DISTILL_PROVENANCE.enrichSourceLocation(idx, run.chunks); }catch(e){}
+      try{ DISTILL_PROVENANCE.enrichSourceLocation(idx, run.chunks); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       // B2: 证据确定性分级
-      try{ DISTILL_PROVENANCE.gradeCertainty(idx); }catch(e){}
+      try{ DISTILL_PROVENANCE.gradeCertainty(idx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       var chunkIds = (run.chunks || []).map(function(c){ return c.id; });
       var badId = DISTILL_PROVENANCE.validateCitations(idx, chunkIds);
       var badContent = DISTILL_PROVENANCE.verifyCitationContent(idx, run.chunks);
@@ -1382,18 +1382,18 @@ async function onStartDistill(){
       // 存无锚定引用供质量门使用
       try{ DISTILL_PACKAGE.saveData(run.pkgId, "unanchored", badContent.map(function(b){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
-      })); }catch(e){}
-    }catch(e){}
+      })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     prog("完成! 剧本包已生成", 100);
     // 文风抽取 (后台，不阻塞)
     try{
       if(run.chunks && run.chunks.length && typeof DISTILL_STYLE !== "undefined"){
         var samples = run.chunks.slice(0, 3).map(function(c){ return c.text; });
         DISTILL_STYLE.extract(run.pkgId, run.novel, samples, {}).then(function(card){
-          console.log("文风卡已生成:", card.name);
-        }).catch(function(e){ console.log("文风抽取跳过:", e.message); });
+          console.warn("文风卡已生成:", card.name);
+        }).catch(function(e){ console.warn("文风抽取跳过:", e.message); });
       }
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     /* 完成落点: 在这个包的详情页看着的人去完成页; 在主页的人原地刷新
      * (这条进度条消失、包列表更新), 其他页面不打扰。 */
     setTimeout(function(){
@@ -1436,7 +1436,7 @@ function openPackage(id){
     if(((_sess && _sess.pkgId === id) || RUNS[id]) && !cards.some(function(c){ return c.hasCard; })){
       sessHint = `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-bottom:12px">⏳ 这个包的蒸馏还没跑完，角色卡会在每个角色蒸完时逐个出现；断点已保留，回蒸馏页重新上传同一本书就能继续。</div>`;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var v = document.getElementById("view");
   var qualityHtml = "";
   try{
@@ -1458,7 +1458,7 @@ function openPackage(id){
     if(typeof DISTILL_MEMORY !== "undefined"){
       memHtml = DISTILL_MEMORY.renderUsage(id);
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   v.innerHTML = `<h2 class="sec">${esc(pkg.novel)}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">剧本包 · ${cards.length} 个角色${wbCount ? " · " + wbCount + " 条世界书" : ""}</div>
     ${qualityHtml}
@@ -1535,7 +1535,7 @@ function fieldLabel(key){
   try{
     var spec = (typeof DISTILL_CORE !== "undefined" && DISTILL_CORE.FIELD_SPEC) || [];
     for(var i = 0; i < spec.length; i++) if(spec[i][0] === key) return spec[i][1];
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "";
 }
 
@@ -1610,11 +1610,11 @@ async function startRedo(){
       var mainCkpt = JSON.parse(ckptStoreGet(ci[R.pkgId]) || "{}");
       if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var depth = (readSession(R.pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [R.name], depth);
   var ckpt = {};
-  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
+  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
@@ -1719,7 +1719,7 @@ async function startUpgrade(pkgId, name){
     var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
     backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
     DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var aliasMap = {};
   try{
@@ -1728,11 +1728,11 @@ async function startUpgrade(pkgId, name){
       var mainCkpt = JSON.parse(ckptStoreGet(ci[pkgId]) || "{}");
       if(mainCkpt.aliasMap) aliasMap = mainCkpt.aliasMap;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var depth = (readSession(pkgId) || {}).depth || (S.depth || "full");
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(pkg.novel, [name], depth);
   var ckpt = {};
-  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){}
+  try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
    * 别名表沿用主断点的 */
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + name)) delete ckpt[k]; });
@@ -1869,7 +1869,7 @@ function openCharacter(pkgId, name, stage){
       try{
         var all = DISTILL_PACKAGE.getData(pkgId, "openings") || {};
         openings = all[name] || [];
-      }catch(e){}
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       if(!openings.length) return "";
       return `<div class="card" style="margin-top:12px">
         <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:8px">💬 开场白 (${openings.length})</div>
@@ -1890,7 +1890,7 @@ function openCharacter(pkgId, name, stage){
         try{
           var prefs = JSON.parse(localStorage.getItem("distill_axis_" + pkgId + "_" + name) || "{}");
           val = prefs[axis] != null ? prefs[axis] : 50;
-        }catch(e){}
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         return `<div style="margin-bottom:8px">
           <div style="font-size:calc(12px * var(--fs));display:flex;justify-content:space-between">
             <span>${labels[axis][0]}</span><span>${labels[axis][1]}</span>
@@ -2099,7 +2099,7 @@ function deleteOnePackage(pkgId){
       delete ci[pkgId];
       localStorage.setItem("nd_distill_ckpt_idx", JSON.stringify(ci));
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   clearSession(pkgId);
   DISTILL_PACKAGE.deletePackage(pkgId);
 }
@@ -2346,7 +2346,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     var text = prompt("续写内容（会按【" + c.name + "】文风生成）：", "");
     if(!text) return;
     // 存待用，下次聊天/写卡时注入
-    try{ localStorage.setItem("distill_active_style", JSON.stringify({id: id, prompt: styleText})); }catch(e){}
+    try{ localStorage.setItem("distill_active_style", JSON.stringify({id: id, prompt: styleText})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     alert("已选用【" + c.name + "】文风，将在下次生成时应用");
     DISTILL_UI.showStyles();
   },
@@ -2359,7 +2359,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   autoExtractFacts: async function(pkgId, name){
     if(!confirm("自动抽取 " + name + " 的事实？(1 次模型调用)")) return;
     var facts = await DISTILL_LIBRARY.autoExtract(pkgId, name, {
-      onProgress: function(msg){ console.log(msg); }
+      onProgress: function(msg){ console.warn(msg); }
     });
     alert("抽取了 " + facts.length + " 条事实");
     DISTILL_UI.showProvenance(pkgId, name);
@@ -2373,12 +2373,12 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       var prefs = JSON.parse(localStorage.getItem("distill_axis_" + pkgId + "_" + name) || "{}");
       prefs[axis] = val;
       localStorage.setItem("distill_axis_" + pkgId + "_" + name, JSON.stringify(prefs));
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   },
   getAxisPrompt: function(pkgId, name){
     // 返回三轴对应的 prompt 补充
     var prefs = {};
-    try{ prefs = JSON.parse(localStorage.getItem("distill_axis_" + pkgId + "_" + name) || "{}"); }catch(e){}
+    try{ prefs = JSON.parse(localStorage.getItem("distill_axis_" + pkgId + "_" + name) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var parts = [];
     var rigor = prefs.rigor != null ? prefs.rigor : 50;
     var breadth = prefs.breadth != null ? prefs.breadth : 50;
@@ -2505,8 +2505,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
  * "点了没反应"，这是本模块 bug 长期潜伏的结构性原因。现在必须让用户看见。 */
 function failNotice(act, err){
   var msg = (err && err.message) || String(err);
-  try{ console.error("[distill_ui] " + act + " failed:", err); }catch(e){}
-  try{ if(typeof alert === "function") alert("操作失败（" + act + "）：" + msg); }catch(e2){}
+  try{ console.error("[distill_ui] " + act + " failed:", err); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof alert === "function") alert("操作失败（" + act + "）：" + msg); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
 function onDelegatedClick(e){

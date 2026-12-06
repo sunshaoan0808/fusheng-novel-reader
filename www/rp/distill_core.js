@@ -575,7 +575,7 @@ async function distillNovelFull(chunks, characters, opts){
       if(!ch) return;
       await runChain(ch);
       if(opts.onCharacterDone){
-        try{ opts.onCharacterDone(ch, buildFinalFor(ch)); }catch(e){}
+        try{ opts.onCharacterDone(ch, buildFinalFor(ch)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       }
     }
   }
@@ -589,7 +589,7 @@ async function distillNovelFull(chunks, characters, opts){
   });
   /* 【埋点】本轮选段分类计数挂返回值: 不可枚举, 不污染按角色名遍历与序列化,
    * 质量报告/UI 经 final.parseStats 读本轮差值。 */
-  try{ Object.defineProperty(final, "parseStats", {value: diffParseStats(parseStats0), enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(final, "parseStats", {value: diffParseStats(parseStats0), enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 串名防线第二步 (distill_crossname.js 在场时): 高危字段主语分诊 -> 裁判
    * 复核 -> 判 cross 的字段清空。就地改 final 各条目 fields; 处置记录同
    * parseStats 口径不可枚举挂返回值 (crossnameStripped / crossnameUnverified)。
@@ -606,10 +606,10 @@ async function distillNovelFull(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
   }
-  try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){}
-  try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(final, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ Object.defineProperty(final, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return final;
 }
 
@@ -885,12 +885,12 @@ async function distillNovelMixed(chunks, characters, opts){
   Object.keys(batchFinal).forEach(function(k){ merged[k] = batchFinal[k]; });
   /* full 组的选段埋点随合并保留 (挂法同 distillNovelFull: 不可枚举) */
   if(fullFinal.parseStats){
-    try{ Object.defineProperty(merged, "parseStats", {value: fullFinal.parseStats, enumerable: false}); }catch(e){}
+    try{ Object.defineProperty(merged, "parseStats", {value: fullFinal.parseStats, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   /* full 组走账本时其审计记录随合并保留 (挂法同 parseStats;
    * 条目级的 ledgerFacts 挂在各 entry 上, 随键合并天然保留) */
   if(fullFinal.ledgerAudit){
-    try{ Object.defineProperty(merged, "ledgerAudit", {value: fullFinal.ledgerAudit, enumerable: false}); }catch(e){}
+    try{ Object.defineProperty(merged, "ledgerAudit", {value: fullFinal.ledgerAudit, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
   /* 串名复核统一收尾: 对合并后的全员复核一次 (batch 粗蒸产物同样在内)。
@@ -906,10 +906,10 @@ async function distillNovelMixed(chunks, characters, opts){
       });
       crossnameStripped = cnRes.stripped || [];
       crossnameUnverified = cnRes.unverified || [];
-    }catch(e){ /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 复核失败不阻塞: 字段原样保留, 记录为空 */ }
   }
-  try{ Object.defineProperty(merged, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){}
-  try{ Object.defineProperty(merged, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(merged, "crossnameStripped", {value: crossnameStripped, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ Object.defineProperty(merged, "crossnameUnverified", {value: crossnameUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 模式标记: 只标有成品的角色 (merged 的键), 不可枚举挂 final.distillModes,
    * 不污染按角色名遍历与 JSON 序列化。UI 据此区分精/粗并给粗蒸角色
@@ -918,7 +918,7 @@ async function distillNovelMixed(chunks, characters, opts){
   Object.keys(merged).forEach(function(k){
     modes[k] = (charModes[k] === "batch") ? "batch" : "full";
   });
-  try{ Object.defineProperty(merged, "distillModes", {value: modes, enumerable: false}); }catch(e){}
+  try{ Object.defineProperty(merged, "distillModes", {value: modes, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return merged;
 }
 
@@ -1027,7 +1027,7 @@ async function distillNovelLegacy(chunks, characters, opts){
     try{
       var r = await distillOne(chunk, ch, {signal: opts.abortSignal});
       storeResult(chunk, ch, key, parseProfile(r.md), r.stage);
-    }catch(e){ /* 单人也失败：留空，由合并阶段跳过 */ }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 单人也失败：留空，由合并阶段跳过 */ }
   }
 
   async function runTask(t){

@@ -32,7 +32,7 @@ function buildTavernCard(c){
     ext = Object.assign({},
       ((c && c.raw && c.raw.extensions) || {}),
       ((c && c.extensions) || {}));
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(c && c.exampleDialogue) ext.example_dialogue = c.exampleDialogue;
   else delete ext.example_dialogue;
   /* P0 卡兼容: 导入卡再导出时, 原卡字段 roundtrip 不丢。

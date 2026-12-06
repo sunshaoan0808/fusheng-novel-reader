@@ -14,7 +14,7 @@ function getSuggestions(runId, name){
   catch(e){ return []; }
 }
 function setSuggestions(runId, name, arr){
-  try{ localStorage.setItem(keyOf(runId, name), JSON.stringify(arr)); }catch(e){}
+  try{ localStorage.setItem(keyOf(runId, name), JSON.stringify(arr)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function pendingCount(runId, name){
   return getSuggestions(runId, name).filter(function(s){ return s.status === "pending"; }).length;
@@ -24,14 +24,14 @@ function pendingCount(runId, name){
 async function audit(runId, name, card, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_cardevo_off") === "1") return {suggested: 0};
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   // 已有太多待处理的不再加
   if(pendingCount(runId, name) >= 5) return {suggested: 0};
 
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_cardevo_count_" + runId + "_" + name) || "0"); }catch(e){}
+  try{ count = parseInt(localStorage.getItem("nd_cardevo_count_" + runId + "_" + name) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_cardevo_count_" + runId + "_" + name, String(count)); }catch(e){}
+  try{ localStorage.setItem("nd_cardevo_count_" + runId + "_" + name, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 10 !== 0) return {suggested: 0};
 
   var fields = card.fields || {};
@@ -98,7 +98,7 @@ function setEnabled(on){
   try{
     if(on) localStorage.removeItem("nd_cardevo_off");
     else localStorage.setItem("nd_cardevo_off", "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 return {

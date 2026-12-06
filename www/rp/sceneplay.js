@@ -7,7 +7,7 @@ var RP_SCENEPLAY = (function(){
 "use strict";
 var KEY = "nd_sceneplay_v1";
 function load(){ try{ return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ return {}; } }
-function save(m){ try{ localStorage.setItem(KEY, JSON.stringify(m)); }catch(e){} }
+function save(m){ try{ localStorage.setItem(KEY, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function keyOf(runId, name){ return (runId || "") + "|" + (name || ""); }
 function isOn(runId, name){ return !!load()[keyOf(runId, name)]; }
 function setOn(runId, name, on){
@@ -25,7 +25,7 @@ function toggle(runId, name){ return setOn(runId, name, !isOn(runId, name)); }
 var SKEY = "nd_sceneplay_state_v1";
 var BEAT_CAP = 16;
 function loadState(){ try{ return JSON.parse(localStorage.getItem(SKEY) || "{}") || {}; }catch(e){ return {}; } }
-function saveState(m){ try{ localStorage.setItem(SKEY, JSON.stringify(m)); }catch(e){} }
+function saveState(m){ try{ localStorage.setItem(SKEY, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function pacingOf(beat){
   if(beat <= 3) return "铺垫";
   if(beat <= 9) return "推进";

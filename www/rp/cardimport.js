@@ -177,7 +177,7 @@ function normalizeTavern(d){
           try{ out[k] = JSON.stringify(v).length <= FIELD_MAX ? v : null; }catch(e){ out[k] = null; }
         }else out[k] = v;
       });
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return out;
   }
   var name = capStr(d.name || "未命名", NAME_MAX).trim() || "未命名";
@@ -219,7 +219,7 @@ function normalizeTavern(d){
     try {
       var wb = RP_LOREBOOK.importST({entries: rawEntries});
       if(wb && wb.length){ worldbook = wb; importOk = true; }
-    } catch(e){}
+    } catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   if(!importOk){
     rawEntries.forEach(function(e, i){
@@ -296,12 +296,12 @@ function list(){
      * 用户的全部导入卡被静默清空且不可恢复。 */
     try{
       var raw = null;
-      try{ raw = localStorage.getItem(STORE); }catch(_e){}
+      try{ raw = localStorage.getItem(STORE); }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); }
       if(raw && !localStorage.getItem(CORRUPT_BAK)){
         localStorage.setItem(CORRUPT_BAK, raw);
         if(typeof RP_WARN !== "undefined") RP_WARN.saveFail("角色卡库数据损坏，已保留原始备份", e);
       }
-    }catch(_e){}
+    }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); }
     return [];
   }
 }
@@ -310,7 +310,7 @@ function save(list){
   var ok = true;
   try { localStorage.setItem(STORE, s); } catch(e){ ok = false; typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("角色卡库保存失败", e); }
   /* P2: 大体积角色卡 IDB 双写（复制模式）；LS 失败时靠 syncBig 兜底，故仍尝试 */
-  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(STORE, s); RP_STORE.syncBig(STORE, s); } }catch(e){}
+  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(STORE, s); RP_STORE.syncBig(STORE, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return ok;
 }
 function find(name){

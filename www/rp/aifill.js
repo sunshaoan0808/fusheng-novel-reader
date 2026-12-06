@@ -23,13 +23,13 @@ return '<button type="button" class="aifillbtn" title="AI 帮你填" onclick=\''
 }
 
 function getCfgSafe(){
-try{ if(typeof getCfg === "function") return getCfg() || {};}catch(e){}
+try{ if(typeof getCfg === "function") return getCfg() || {};}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {};
 }
 
 function toast(msg){
-try{ if(typeof rpToast === "function"){ rpToast(msg); return;}}catch(e){}
-try{ if(typeof alert === "function") alert(msg);}catch(e2){}
+try{ if(typeof rpToast === "function"){ rpToast(msg); return;}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof alert === "function") alert(msg);}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
 /* 组装填表 prompt，导出供测试。 */
@@ -77,7 +77,7 @@ try{
   } else {
     p = JSON.parse(localStorage.getItem("nd_persona_global") || "{}");
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var bits = [];
 if(p.name) bits.push("名字：" + p.name);
 if(p.called) bits.push("希望被称呼：" + p.called);
@@ -97,8 +97,8 @@ return RP_NET.complete(
 function setFilled(el, text){
 el.value = text;
 /* 触发 oninput（如字数统计 tokCount） */
-try{ el.dispatchEvent(new Event("input", {bubbles: true}));}catch(e){}
-try{ if(el.focus) el.focus();}catch(e2){}
+try{ el.dispatchEvent(new Event("input", {bubbles: true}));}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(el.focus) el.focus();}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
 /* 通用填表。btnEl: 被点的按钮；其余为 btn() 传入的参数。 */
@@ -149,7 +149,7 @@ who = CHAT.mode === "traverse" && typeof travPlayerName === "function"
 ? travPlayerName()
 : (CHAT.mode === "group"? "玩家（群聊）": ("玩家（正和 " + (CHAT.name || "TA") + " 聊天）"));
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var prompt = "你是 RP 聊天里玩家的「代笔助手」。根据最近的对话和玩家人设，以玩家的第一人称口吻写一句玩家接下来可能说的话或做的行动（一句话，20~60字，自然口语)。\n"
 + "严格要求：只输出这一句话，不要任何解释、前言、引号。\n"
 + "[玩家身份]" + who + "\n"

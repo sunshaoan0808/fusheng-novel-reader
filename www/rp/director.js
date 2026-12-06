@@ -39,13 +39,13 @@ function pacingOk(p){ return p === "continue" || p === "escalate" || p === "brea
 /* ---------- 存储 ---------- */
 function keyOf(chatId){ return "nd_director_" + chatId;}
 function lsGet(k){ try{ var v = localStorage.getItem(k); return v? JSON.parse(v): null;}catch(e){ return null;}}
-function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){}}
+function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
 var d = {director: true, directorTier: "sentinel", directorStyle: "slowburn",
 directorEvery: 5, directorStale: 8, directorModel: ""};
-try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){}
+try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return d;
 }
 function enabled(){ return!!gcfg().director;}
@@ -66,7 +66,7 @@ return st;
 }
 function save(chatId, st){ lsSet(keyOf(chatId), st);}
 function get(chatId){ return lsGet(keyOf(chatId));}
-function reset(chatId){ try{ localStorage.removeItem(keyOf(chatId));}catch(e){}}
+function reset(chatId){ try{ localStorage.removeItem(keyOf(chatId));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 
 /* ---------- 主权检查：导演永远不替玩家做决定 ----------
 * beat 里不许让"你/玩家"当行动句的主语（决定/选择/说/做/走/去/想…），
@@ -126,7 +126,7 @@ var ws = RP_WORLDSIM.get(chatId) || RP_WORLDSIM.ensure(chatId, hint);
 return RP_WORLDSIM.fmtTime(ws) + " / " + RP_WORLDSIM.weatherName(ws.wx) +
 " / " + RP_WORLDSIM.curPlace(ws).name;
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return "未知";
 }
 /* ---------- 原著因果蓝图（蒸馏管线 worldcard.json，供导演作编排灵感） ----------

@@ -25,7 +25,7 @@ var RP_WIRING = (function () {
     try {
       if (typeof localStorage === "undefined") return;
       localStorage.setItem(key, JSON.stringify(val));
-    } catch (e) {}
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
   }
   var lastStageFocus = null;
   function escHtml(s) {
@@ -44,7 +44,7 @@ var RP_WIRING = (function () {
       if (typeof localStorage !== "undefined") {
         localStorage.setItem("rp_wiring_enabled", on ? "1" : "0");
       }
-    } catch (e) {}
+    } catch (e) { console.warn('[fusheng]', e && e.message || e); }
   }
 
   /* ---------- 实例 ---------- */
@@ -84,7 +84,7 @@ var RP_WIRING = (function () {
     if (!ledgers.has(key)) {
       var led = RP_ADJ.createLedger();
       var all = loadJSON(ADJ_STORAGE_KEY, {});
-      if (all && all[key]) { try { led.restore(all[key]); } catch (e) {} }
+      if (all && all[key]) { try { led.restore(all[key]); } catch (e) { console.warn('[fusheng]', e && e.message || e); } }
       ledgers.set(key, led);
     }
     return ledgers.get(key);
@@ -101,7 +101,7 @@ var RP_WIRING = (function () {
       var engine = createFavorEngine();
       var all = loadJSON(FAVOR_STORAGE_KEY, {});
       if (all && all[key]) {
-        try { engine.restore(all[key]); } catch (e) {}
+        try { engine.restore(all[key]); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
       }
       favorEngines.set(key, engine);
     }
@@ -130,7 +130,7 @@ var RP_WIRING = (function () {
   if (diaryLog) {
     var savedDiary = loadJSON(DIARY_STORAGE_KEY, null);
     if (savedDiary) {
-      try { diaryLog.restore(savedDiary); } catch (e) {}
+      try { diaryLog.restore(savedDiary); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     }
   }
   var notices = createNotificationCenter ? createNotificationCenter() : null;
@@ -350,7 +350,7 @@ var RP_WIRING = (function () {
     var WS = typeof globalThis !== "undefined" ? globalThis.RP_WORLDSIM : null;
     if (!WS || typeof WS.parseMarkers !== "function" || typeof text !== "string") return null;
     var mk = null;
-    try { mk = WS.parseMarkers(text); } catch (e) {}
+    try { mk = WS.parseMarkers(text); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
     if (!mk) return null;
     var card = null;
     if (mk.timeAdd) { card = card || {}; card.timeAdd = mk.timeAdd; }

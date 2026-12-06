@@ -32,10 +32,10 @@ function listSessions(){
     for(var i = 0; i < localStorage.length; i++){
       var k = localStorage.key(i);
       if(k && k.indexOf(SES_PRE) === 0){
-        try { out.push(JSON.parse(localStorage.getItem(k))); } catch(e){}
+        try { out.push(JSON.parse(localStorage.getItem(k))); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
       }
     }
-  } catch(e){}
+  } catch(e){ console.warn('[fusheng]', e && e.message || e); }
   out.sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
   return out;
 }
@@ -52,9 +52,9 @@ function saveSession(s){
   try { localStorage.setItem(key, str); }
   catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("写卡草稿保存失败", e); }
   /* P2: 写卡草稿大体积时 IDB 双写（复制模式） */
-  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(key, str); RP_STORE.syncBig(key, str); } }catch(e){}
+  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(key, str); RP_STORE.syncBig(key, str); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-function delSession(id){ try { localStorage.removeItem(SES_PRE + id); } catch(e){} }
+function delSession(id){ try { localStorage.removeItem(SES_PRE + id); } catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 
 function newSession(worldRunId){
   var id = "w" + Date.now().toString(36);
@@ -78,7 +78,7 @@ function saveCustomChars(list){
   try { localStorage.setItem(CHAR_KEY, s); }
   catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("自定义角色保存失败", e); }
   /* P2: 大体积角色卡 IDB 双写（复制模式） */
-  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(CHAR_KEY, s); RP_STORE.syncBig(CHAR_KEY, s); } }catch(e){}
+  try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(CHAR_KEY, s); RP_STORE.syncBig(CHAR_KEY, s); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function findCustom(name){
   var list = getCustomChars();

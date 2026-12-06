@@ -54,7 +54,7 @@
       for(var i = 0; i < cs.length; i++) fixClickable(cs[i]);
       var bs = rootEl.querySelectorAll("button");
       for(var j = 0; j < bs.length; j++) labelButton(bs[j]);
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   function syncNav(){
     try{
@@ -69,7 +69,7 @@
       }
       var tabs = doc.getElementById("tabs");
       if(tabs && !tabs.hasAttribute("aria-label")) tabs.setAttribute("aria-label", "书目分区");
-    }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
   var pending = [], scheduled = false;
@@ -101,7 +101,7 @@
     if(!el || el.nodeType !== 1 || NATIVE.test(el.tagName)) return;
     if(el.getAttribute("role") !== "button" || el.isContentEditable) return;
     e.preventDefault();
-    try{ el.click(); }catch(_){}
+    try{ el.click(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
   }, true);
 
   function start(){

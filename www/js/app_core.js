@@ -23,15 +23,15 @@ function __setNavDir(d){
     const el = document.documentElement;
     if(d) el.setAttribute("data-navdir", d); else el.removeAttribute("data-navdir");
     clearTimeout(__navDirTimer);
-    if(d) __navDirTimer = setTimeout(()=>{ try{ el.removeAttribute("data-navdir"); }catch(e){} }, 450);
-  }catch(e){}
+    if(d) __navDirTimer = setTimeout(()=>{ try{ el.removeAttribute("data-navdir"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 450);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 try{ document.addEventListener("click", (ev)=>{
   const t = ev.target;
   if(!t || !t.closest) return;
   if(t.closest(".backbtn")){ __setNavDir("back"); return; }
   if(t.closest(".charcard, .bw-card, .travmode, .railcard")) __setNavDir("fwd");
-}, true); }catch(e){}
+}, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.__onBackPressed = ()=>{
   try{
     __setNavDir("back");
@@ -40,7 +40,7 @@ window.__onBackPressed = ()=>{
     if(typeof __backAction === "function"){ __backAction(); return true; }
     /* v42：蒸馏/穿越/写卡归到「创作」下，顶层态按返回先回创作页，而不是直接退出 App */
     if(NAV === "distill" || NAV === "traverse" || NAV === "writer"){ setNav("create"); return true; }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return false;
 };
 
@@ -96,19 +96,19 @@ window.__scrollKeepBegin = (key)=>{
 window.__scrollKeepEnd = (ctx)=>{
   if(!ctx) return;
   __skCurrent = ctx.key;
-  if(ctx.top > 0){ window.scrollTo(0, ctx.top); try{ view.scrollTop = ctx.top; }catch(e){} }
+  if(ctx.top > 0){ window.scrollTo(0, ctx.top); try{ view.scrollTop = ctx.top; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   else window.scrollTo(0, 0);
 };
 function setNav(n){
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
-try{ msgSheet(false); }catch(e){} /* L2: 切页时关消息菜单，背景压暗回 chat */
+try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 /* v42 底栏 4 栏：蒸馏/穿越/写卡 归「创作」，设置归「我的 · 设置」；老路由名照常可用，只是高亮落到所属栏 */
 const _navTab = ({distill:"create", traverse:"create", writer:"create", tasks:"create", settings:"me"})[n] || n;
 mainnav.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.nav===_navTab));
-try{ document.body.classList.toggle("nav-sub", n==="distill" || n==="traverse" || n==="writer"); }catch(e){}
+try{ document.body.classList.toggle("nav-sub", n==="distill" || n==="traverse" || n==="writer"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.scrollTo(0,0);
 if(n==="product"){ tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns();}
 else if(n==="tasks"){ setNav("distill"); }
@@ -146,7 +146,7 @@ showRuns();
 /* data.js 拆包：空闲时预取第一个 run，最常见的「点第一本书」路径零等待 */
 var _first = INDEX[0] && INDEX[0].run_id;
 if(_first){
-  var _prefetch = function(){ try{ RP_LAZY.ensureRun(_first); }catch(e){} };
+  var _prefetch = function(){ try{ RP_LAZY.ensureRun(_first); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
   if(typeof requestIdleCallback === "function") requestIdleCallback(_prefetch);
   else setTimeout(_prefetch, 300);
 }

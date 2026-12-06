@@ -17,7 +17,7 @@ function getDyn(runId, cardName){
   return RP_SCOPE.read(keyOf(runId, cardName), RP_SCOPE.legacyKey("nd_rel_dyn_", runId));
 }
 function setDyn(runId, cardName, arr){
-  try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){}
+  try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 合并：动态层覆盖静态层 */
@@ -51,11 +51,11 @@ function relKey(a, b){
 async function detectChanges(runId, name, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_reldyn_off") === "1") return {updated: 0};
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){}
+  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){}
+  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 6 !== 0) return {updated: 0};
 
   var dyn = getDyn(runId, name);
@@ -125,7 +125,7 @@ function setEnabled(on){
   try{
     if(on) localStorage.removeItem("nd_reldyn_off");
     else localStorage.setItem("nd_reldyn_off", "1");
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 return {

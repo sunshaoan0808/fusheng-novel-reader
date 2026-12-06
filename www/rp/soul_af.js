@@ -50,7 +50,7 @@ var F={};
 /*1346*/F.addApprentice=function(c,master,app){F.mentor2(c,master,app);};
 /*1347*/F.graduate=function(c,who){var o=g(c);o.grads=o.grads||[];if(o.grads.indexOf(who)<0)o.grads.push(who);s(c,o);};
 /*1348*/F.addAlumni=function(c,who,year){var o=g(c);o.alumni=o.alumni||[];o.alumni.push({who:who,year:year});s(c,o);};
-/*1349*/F.resetAF=function(c){try{localStorage.removeItem(k(c));}catch(e){}};
+/*1349*/F.resetAF=function(c){try{localStorage.removeItem(k(c));}catch(e){ console.warn('[fusheng]', e && e.message || e); }};
 /*1350*/F.eduStats=function(c){var o=g(c);return {courses:Object.keys(o.courses||{}).length,students:Object.keys(o.scores||{}).length};};
 return F;})();
 if(typeof window!=="undefined")window.RP_SOUL_AF=RP_SOUL_AF;

@@ -17,7 +17,7 @@ function _get(chatId){
   catch(e){ return {}; }
 }
 function _set(chatId, o){
-  try{ _store(_gkey(chatId), JSON.stringify(o)); }catch(e){}
+  try{ _store(_gkey(chatId), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 16. 发言顺序: fixed(固定) / random(随机) / free(自由) */

@@ -17,7 +17,7 @@ function lsGet(k){
 }
 function lsSet(k, v){
   try { if(typeof localStorage !== "undefined") localStorage.setItem(k, v); }
-  catch(e){}
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* ================= 通用小工具 ================= */
@@ -274,7 +274,7 @@ function listWorlds(){
       out.push({key: r.run_id, kind: "book", title: r.novel || r.run_id,
         status: "ready", note: "蒸馏世界" + (n ? " · " + n + " 位角色" : "")});
     });
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.list){
       RP_CARDIMPORT.list().forEach(function(c){
@@ -286,7 +286,7 @@ function listWorlds(){
           status: "ready", note: "导入角色卡世界"});
       });
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   Object.keys(WORLD_REGISTRY).forEach(function(k){
     if(seen[k]) return;
     seen[k] = 1;

@@ -38,10 +38,10 @@ window.openAssistant = ()=>{
   try{
     var _pl = ASSISTANT.getPlan();
     if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 重开面板回放历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
   var dh = [];
-  try{ dh = ASSISTANT.displayHistory(); }catch(e){}
+  try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
   else asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
   setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
@@ -59,7 +59,7 @@ try{
       if(e.key === "Escape" && document.getElementById("asst_win")) closeAssistant();
     });
   }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 function renderAsstChips(){
   var c = document.getElementById("asst_chips"); if(!c) return;
   c.innerHTML = ASSISTANT.chips().map(function(ch){
@@ -124,7 +124,7 @@ function asstSnapshot(ctx){
     if(ctx.charName) parts.push("当前角色：" + ctx.charName);
     if(ctx.travMode) parts.push("穿越方式：" + ctx.travMode);
     if(ctx.stageTitle) parts.push("当前幕：《" + ctx.stageTitle + "》进度 " + ctx.stageDone + "/" + ctx.stageTotal);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return parts.length ? parts.join("；") : "（在首页/书架，没有进入具体书或聊天）";
 }
 function asstCtx(){
@@ -148,7 +148,7 @@ function asstCtx(){
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];
-        try{ stages = RP_PLOTRUN.listStages(ctx.runId); }catch(e){}
+        try{ stages = RP_PLOTRUN.listStages(ctx.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         if(!st){
           for(var i = 0; i < stages.length; i++)
             if(stages[i].resumable){ st = RP_PLOTRUN.load(stages[i].plotrunId); break; }
@@ -169,13 +169,13 @@ function asstCtx(){
                   var m = String(rf).match(/ch(\d+)/); if(m) mx = Math.max(mx, +m[1]);
                 });
               });
-            }catch(e){}
+            }catch(e){ console.warn('[fusheng]', e && e.message || e); }
             ctx.spoiler = {stageIdx: idx, chunkMax: mx || null};
           }
         }
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   ctx.snapshot = asstSnapshot(ctx);
   return ctx;
 }
@@ -211,7 +211,7 @@ function asstNavigate(a){
     else if(a.page === "create") setNav("create");
     else if(a.page === "settings") setNav("settings");
     closeAssistant();
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function asstToolLine(name, summary){
   var box = document.getElementById("asst_msgs"); if(!box) return;
@@ -361,7 +361,7 @@ window.asstToggleCtx = ()=>{
  * 撤销记录是另一个键，不受影响。清完面板消息区一并清空并给 toast 确认。 */
 window.asstClearHistory = ()=>{
   if(!confirm("清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）")) return;
-  try{ ASSISTANT.clearHistory(); }catch(e){}
+  try{ ASSISTANT.clearHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
   var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
@@ -494,12 +494,12 @@ function asstHooks(think){
   var down = false;  /* 本轮已切备用 */
   var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
   var stopped = false;
-  __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){} };
+  __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
   function primaryOf(c){ return (c && c.asstModel) || (c && c.model) || ""; }
   function backupOf(c){ return (c && c.asstBackup) || ""; }
-  function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){} }
+  function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* 卡死看门狗（2026-12-03 晚，评估 Q2 定性后加）：RP_NET 自带 300 秒超时，
    * 主模型沉默卡死时用户要干等 300 秒才轮得到备用。每次调用单独配一个
    * AbortController（与本轮停止键联动），STALL_MS 内毫无产出就掐掉，
@@ -510,7 +510,7 @@ function asstHooks(think){
     return new Promise(function(resolve, reject){
       var cc = (typeof AbortController === "function") ? new AbortController() : null;
       var settled = false, stalled = false;
-      function onTurnAbort(){ if(cc) try{ cc.abort(); }catch(e){} }
+      function onTurnAbort(){ if(cc) try{ cc.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
       if(ctrl && ctrl.signal){
         if(ctrl.signal.aborted) onTurnAbort();
         else ctrl.signal.addEventListener("abort", onTurnAbort);
@@ -536,7 +536,7 @@ function asstHooks(think){
       arm();
       var sg = cc ? {signal: cc.signal} : undefined;
       makeCall(sg).then(function(r){ if(settled) return; settled = true; clearTimeout(timer); resolve(r); },
-        function(e){ if(settled) return; settled = true; clearTimeout(timer); try{ e.__stalled = stalled || e.__stalled; }catch(_){} reject(e); });
+        function(e){ if(settled) return; settled = true; clearTimeout(timer); try{ e.__stalled = stalled || e.__stalled; }catch(_){ console.warn('[fusheng]', _ && _.message || _); } reject(e); });
     });
   }
   function isEmpty(r){ return !r || ((!r.text || !String(r.text).trim()) && (!r.calls || !r.calls.length)); }
@@ -627,7 +627,7 @@ function asstHooks(think){
  * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。 */
 var __asstBusy = false;
 window.asstExecPending = async (cardEl)=>{
-  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){} return; }
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
   __asstBusy = true;
   var think = asstSay("执行中…", false);
@@ -647,7 +647,7 @@ window.asstExecPending = async (cardEl)=>{
   }
 };
 window.sendAssistant = async ()=>{
-  if(__asstBusy){ try{ asstSay("上一条还在回复中，等它说完再发。", false); }catch(e){} return; }
+  if(__asstBusy){ try{ asstSay("上一条还在回复中，等它说完再发。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   var inp = document.getElementById("asst_in"); if(!inp) return;
   var text = inp.value.trim(); if(!text) return;
   __asstBusy = true;
@@ -659,7 +659,7 @@ window.sendAssistant = async ()=>{
   try{
     if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
       await RP_LAZY.ensureRunFs(ctx.runId);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   asstSetStopVisible(true);
   try{
     var hk2 = asstHooks(think);
@@ -685,9 +685,9 @@ window.showChatSettings = ()=>{
   var lkOn = (typeof AGENT_LOREKEEPER !== "undefined") ? AGENT_LOREKEEPER.isEnabled() : true;
   var ctOn = (typeof AGENT_CONTINUITY !== "undefined") ? AGENT_CONTINUITY.isEnabled() : true;
   var ceOff = false;
-  try{ ceOff = localStorage.getItem("nd_cardevo_off") === "1"; }catch(e){}
+  try{ ceOff = localStorage.getItem("nd_cardevo_off") === "1"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var rdOff = false;
-  try{ rdOff = localStorage.getItem("nd_reldyn_off") === "1"; }catch(e){}
+  try{ rdOff = localStorage.getItem("nd_reldyn_off") === "1"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var pushMode = (typeof AGENT_PUSHSTORY !== "undefined") ? AGENT_PUSHSTORY.getMode(chatId) : null;
 
   // 生成参数 (per-chat)
@@ -695,7 +695,7 @@ window.showChatSettings = ()=>{
   try{
     tp = localStorage.getItem("nd_temp_" + chatId) || "";
     mt = localStorage.getItem("nd_maxtok_" + chatId) || "";
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 世界状态
   var wsHtml = "";
@@ -712,7 +712,7 @@ window.showChatSettings = ()=>{
           <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="wsSetPlacePrompt()">📍 换地点</button>
         </div></div>`;
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 角色变化三期: 人生阶段选段(卡上有 stages 才出现; 单聊限定)
   var stageHtml = "";
@@ -730,7 +730,7 @@ window.showChatSettings = ()=>{
             var srun = (window.__DATA__.runs || {})[runId] || {};
             sauto = RP_STAGE.autoStageId(scard, srun.sections || [], schi);
           }
-        }catch(e){}
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var sdefLabel = sauto ? ("跟随章节进度（自动 → " + sauto + "）") : "全书综合（默认）";
         var sstate = ssel ? ("当前：手动选段「" + ssel + "」生效中，章节推进不会改变它。")
           : (sauto ? ("当前：未手动选段，已按章节进度自动定位到「" + sauto + "」（第" + (schi + 1) + "章）；在章节进度里推进章节，阶段会跟着切换。")
@@ -747,7 +747,7 @@ window.showChatSettings = ()=>{
       </div></div>`;
       }
     }
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
@@ -842,7 +842,7 @@ window.toggleSoulMode = ()=>{
     var wasOff = localStorage.getItem("nd_soulmode_off_" + chatId) === "1";
     if(typeof RP_SOUL_ORCH !== "undefined") RP_SOUL_ORCH.setSoulMode(chatId, wasOff);
     if(wasOff && typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.maybeShowGuide(chatId);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.saveChatParams = ()=>{
   var chatId = soulChatId();
@@ -850,7 +850,7 @@ window.saveChatParams = ()=>{
   try{
     if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
     if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   alert("已保存");
 };
 window.saveChatSoulProfile = ()=>{
@@ -858,21 +858,21 @@ window.saveChatSoulProfile = ()=>{
   var v = document.getElementById("cs_soul_profile").value;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
-  }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   alert(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = ()=>{
   var m = prompt("推进多少分钟？（如 30）", "30");
   if(!m) return;
   var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
-  try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){}
+  try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.wsSetPlacePrompt = ()=>{
   var p = prompt("去哪里？", "");
   if(!p) return;
   var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
-  try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){}
+  try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.showSystem = ()=>{
@@ -1012,7 +1012,7 @@ if(raw != null && idx.fp === histFp(raw)){
 return {key:idx.key, ts:idx.ts, name:idx.name||"", group:!!idx.group};
 }
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let best = null;
 const n = localStorage.length;
 for(let i=0;i<n;i++){
@@ -1021,7 +1021,7 @@ if(!k) continue;
 let m = k.match(/^nd_chat_([^_]+)_(.+)$/) || k.match(/^nd_group_([^_]+)_(.+)$/);
 if(!m) continue;
 let h = null;
-try{ h = JSON.parse(localStorage.getItem(k)||"[]"); }catch(e){}
+try{ h = JSON.parse(localStorage.getItem(k)||"[]"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!Array.isArray(h) || !h.length) continue;
 const last = h[h.length-1];
 const ts = (last && last.ts) || 0;
@@ -1030,7 +1030,7 @@ const isGroup = k.indexOf("nd_group_")===0;
 best = {key:k, ts:ts, name: isGroup ? (last.speaker || m[2].split("_")[0]) : m[2], group:isGroup};
 }
 /* 扫描结果回写索引，下一次走快路径 */
-if(best){ try{ best.fp = histFp(localStorage.getItem(best.key)); localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify(best)); }catch(e){} }
+if(best){ try{ best.fp = histFp(localStorage.getItem(best.key)); localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify(best)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 return best;
 }
 /* saveHist 写历史时同步维护索引（O(1)，不解析全量历史）。
@@ -1044,18 +1044,18 @@ const ts = (last && last.ts) || 0;
 if(!ts){
 /* 历史被清空：若索引指向本条，删掉索引，避免召回通知用到空会话 */
 let cur = null;
-try{ cur = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY)||"null"); }catch(e){}
+try{ cur = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY)||"null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(cur && cur.key === k) localStorage.removeItem(LASTCHAT_IDX_KEY);
 return;
 }
 let cur = null;
-try{ cur = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY)||"null"); }catch(e){}
+try{ cur = JSON.parse(localStorage.getItem(LASTCHAT_IDX_KEY)||"null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(cur && cur.key !== k && (cur.ts||0) >= ts) return; /* 别的会话更新，不覆盖 */
 const m = k.match(/^nd_chat_([^_]+)_(.+)$/) || k.match(/^nd_group_([^_]+)_(.+)$/);
 const isGroup = k.indexOf("nd_group_") === 0;
 const name = isGroup ? ((last && last.speaker) || (m ? m[2].split("_")[0] : "群聊")) : (m ? m[2] : "");
 localStorage.setItem(LASTCHAT_IDX_KEY, JSON.stringify({key:k, ts:ts, name:name, group:isGroup, fp:histFp(rawStr != null ? rawStr : JSON.stringify(h))}));
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function usernameOf(){
 try{
@@ -1108,7 +1108,7 @@ if(typeof CHAT!=="undefined" && CHAT && (CHAT.name || CHAT.mode==="group") && ty
 const k = chatHistKey(); const h = (typeof getHist==="function") ? getHistSafe(k) : [];
 if(h && h.length) return {key:k, name: CHAT.mode==="group" ? (CHAT.members||[]).join("、") : CHAT.name};
 }
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const last = (typeof lastChatInfo==="function") ? lastChatInfo() : null;
 return last ? {key:last.key, name:last.name} : null;
 }
@@ -1156,7 +1156,7 @@ if(!confirm("用模型「" + model + "」做一次心跳检查？（约 1 次小
 try{
 const r = await RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});
-try{ renderHbLog(); }catch(e){}
+try{ renderHbLog(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 alert(r.ok ? (r.need ? "检查完成：角色想主动说——\n" + r.message + "\n（已记入日志，未自动发送）" : "检查完成：这次无需打扰。")
 : "检查失败：" + (r.error||"未知错误"));
 }catch(e){ alert("检查失败：" + e.message); }
@@ -1179,6 +1179,6 @@ RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: mod
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)})
 .then(r=>{ if(r && r.ok && r.need) hbToast("💓 心跳检查：" + esc(target.name) + "好像想主动和你说句话，去设置页看看"); })
 .catch(()=>{});
-}catch(e){}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
