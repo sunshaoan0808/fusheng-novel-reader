@@ -1,0 +1,80 @@
+/* 经典收录 (2026-12-06 用户拍板的产品分层): 全书只挑极少数真正经典的人物
+ * 收录进跨书收藏, 规格高于普通角色 —— 当前落地: 收录标记 + 跨书收录架 +
+ * 可设为小助手人设 (助手能力不变, 换成这个角色的身份与口吻说话)。
+ * 注册表只存小数据, 直存 localStorage; 本文件首屏 eager 加载 (assistant.js
+ * 要读人设), 不进蒸馏 lazy 组。 */
+var ND_CLASSICS = (function(){
+"use strict";
+
+var KEY = "nd_classics";
+var PKEY = "nd_classics_persona";
+
+function load(){
+  try{ return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; }catch(e){ return {}; }
+}
+function save(m){
+  try{ localStorage.setItem(KEY, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function idOf(pkgId, name){ return pkgId + "|" + name; }
+function isClassic(pkgId, name){ return !!load()[idOf(pkgId, name)]; }
+function toggle(pkgId, name, novel){
+  var m = load(), id = idOf(pkgId, name);
+  if(m[id]){ delete m[id]; save(m); return false; }
+  m[id] = {pkgId: pkgId, name: name, novel: novel || "", ts: Date.now()};
+  save(m);
+  return true;
+}
+function list(){
+  var m = load();
+  return Object.keys(m).map(function(k){ return m[k]; })
+    .sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); });
+}
+/* 删包/整本重蒸时连带清: 收录条目与指向该包的助手人设一并失效 */
+function removePackage(pkgId){
+  var m = load(), changed = false;
+  Object.keys(m).forEach(function(k){
+    if(m[k] && m[k].pkgId === pkgId){ delete m[k]; changed = true; }
+  });
+  if(changed) save(m);
+  var p = persona();
+  if(p && p.pkgId === pkgId) clearPersona();
+}
+function persona(){
+  try{ return JSON.parse(localStorage.getItem(PKEY) || "null"); }catch(e){ return null; }
+}
+function setPersona(rec){
+  try{ localStorage.setItem(PKEY, JSON.stringify(rec)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function clearPersona(){
+  try{ localStorage.removeItem(PKEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
+/* 助手人设文本: 从角色卡全量层取人格核心字段 (身份/性格/语言/红线),
+ * 设人设的那一刻组装并存进注册表 —— 助手侧只读注册表, 不依赖蒸馏包存储。 */
+var PERSONA_KEYS = [
+  ["core_identity", "身份"], ["core_traits", "性格"], ["temperament_type", "气质"],
+  ["speech_style", "说话方式"], ["typical_lines", "典型台词"], ["signature_phrases", "口头禅"],
+  ["soul_goal", "追求"], ["values", "价值观"], ["worldview", "世界观"],
+  ["key_bonds", "重要关系"], ["background", "背景"], ["life_experience", "经历"],
+  ["moral_bottom_line", "底线"], ["pressure_truth", "压力下的真面目"], ["ooc_redline", "绝不可违背的红线"]
+];
+function buildPersonaText(pkgId, name){
+  if(typeof DISTILL_PACKAGE === "undefined") return "";
+  var card = null;
+  try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!card) return "";
+  var d = (card._distill && Object.keys(card._distill).length) ? card._distill : card;
+  var lines = [];
+  PERSONA_KEYS.forEach(function(pair){
+    var v = d[pair[0]] != null ? d[pair[0]] : card[pair[0]];
+    if(v != null && String(v).trim()) lines.push(pair[1] + ": " + String(v).trim().slice(0, 200));
+  });
+  return lines.join("\n").slice(0, 1500);
+}
+
+return {
+  isClassic: isClassic, toggle: toggle, list: list, removePackage: removePackage,
+  persona: persona, setPersona: setPersona, clearPersona: clearPersona,
+  buildPersonaText: buildPersonaText, idOf: idOf
+};
+})();

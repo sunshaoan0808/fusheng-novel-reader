@@ -1458,6 +1458,12 @@ function buildSystem(ctx){
     "【当前上下文】",
     (ctx && ctx.snapshot) || "（未知，可能在首页）",
   ];
+  var _persona = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.persona) ? ND_CLASSICS.persona() : null;
+  if(_persona && _persona.text){
+    lines.push("",
+      "【当前人设: 经典收录角色】你现在以《" + (_persona.novel || "") + "》中「" + _persona.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与立场都按下面的人物设定来; 聊到剧情与人物时, 先以这个角色的视角与认知作答, 该调工具照调。",
+      _persona.text);
+  }
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
   if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");

@@ -134,6 +134,8 @@ function wipePkgRuntimeState(pkgId){
     try{ localStorage.removeItem(pickKeyFor(fn)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   clearSession(pkgId);
+  /* 经典收录连带失效: 包都删了/重蒸了, 收录与指向它的助手人设不能留 */
+  try{ if(typeof ND_CLASSICS !== "undefined") ND_CLASSICS.removePackage(pkgId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 /* 未完成蒸馏的会话记录: 与断点 (nd_distill_ckpt_*) 配套 —— 断点存块级进度,
@@ -1146,11 +1148,24 @@ function pkgListHtml(pkgs, withDate){
   return bar + rows;
 }
 
+function classicsShelfHtml(){
+  if(typeof ND_CLASSICS === "undefined") return "";
+  var list = ND_CLASSICS.list().filter(function(r){ return !!DISTILL_PACKAGE.getPackage(r.pkgId); });
+  if(!list.length) return "";
+  var persona = ND_CLASSICS.persona();
+  var rows = list.map(function(r){
+    var isP = persona && persona.pkgId === r.pkgId && persona.name === r.name;
+    return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}">
+      <div style="font-weight:600">⭐ ${esc(r.name)}${isP ? ' <span style="color:var(--gold);font-size:calc(11px * var(--fs))">🤖 当前小助手</span>' : ""}</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(r.novel)}》 · 经典收录</div></div>`;
+  }).join("");
+  return `<h2 class="sec">⭐ 经典收录 (${list.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">${rows}</div>`;
+}
 function renderPackages(){
   var pkgs = DISTILL_PACKAGE.listPackages();
-  if(!pkgs.length) return `<div class="empty">还没有剧本包</div>`;
+  if(!pkgs.length) return classicsShelfHtml() + `<div class="empty">还没有剧本包</div>`;
   var citeWarn = S.citationWarnings ? `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e;margin:8px 0">⚠️ ${esc(S.citationWarnings)}</div>` : "";
-  return `<h2 class="sec">剧本包 (${pkgs.length})</h2>` + citeWarn + pkgListHtml(pkgs, false);
+  return classicsShelfHtml() + `<h2 class="sec">剧本包 (${pkgs.length})</h2>` + citeWarn + pkgListHtml(pkgs, false);
 }
 
 /* P1-3 修复：document 级委托监听只注册一次（模块加载时），wire() 每次 render 不再累加。
@@ -1700,6 +1715,7 @@ function openPackage(id){
         <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
         <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance} ${c.hasCard ? "· 已蒸馏" : ""}</div>
         ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
+        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(id, c.name)) ? "⭐ 已收录" : "☆ 经典收录"}</button>` : ""}
       </div>`;
     }).join("")}
     </div>
@@ -2190,7 +2206,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
-    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
+    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? "⭐ 已经典收录（取消）" : "☆ 经典收录"}</button>${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${(ND_CLASSICS.persona() && ND_CLASSICS.persona().pkgId === pkgId && ND_CLASSICS.persona().name === name) ? "🤖 当前小助手（取消）" : "🤖 设为小助手"}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}
@@ -2477,6 +2493,34 @@ function deletePackagesFlow(ids){
 /* 整本重新蒸馏 (2026-12-06 用户令): 清掉一个包的全部产物与运行态, 保留
  * 角色名单; 用户重新选一次这本书的文件, 向导跳过发现直接按名单重跑。
  * 待接管记录按包 id 存, onFile 时按文件名/书名认领。 */
+/* 经典收录: 包详情/角色页共用的两个动作 */
+function toggleClassicFlow(pkgId, name, from){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  var on = ND_CLASSICS.toggle(pkgId, name, pkg ? pkg.novel : "");
+  if(!on){
+    var p = ND_CLASSICS.persona();
+    if(p && p.pkgId === pkgId && p.name === name) ND_CLASSICS.clearPersona();
+  }
+  if(from === "char") openCharacter(pkgId, name);
+  else if(from === "pkg") openPackage(pkgId);
+  else render();
+}
+function setAssistantFlow(pkgId, name){
+  var cur = ND_CLASSICS.persona();
+  if(cur && cur.pkgId === pkgId && cur.name === name){
+    ND_CLASSICS.clearPersona();
+    alert("已取消「" + name + "」的小助手人设，恢复默认浮生小助手。");
+    openCharacter(pkgId, name);
+    return;
+  }
+  var text = ND_CLASSICS.buildPersonaText(pkgId, name);
+  if(!text){ alert("读不到这个角色的卡，设不了人设"); return; }
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  ND_CLASSICS.setPersona({pkgId: pkgId, name: name, novel: pkg ? pkg.novel : "", text: text, ts: Date.now()});
+  alert("已把小助手换成「" + name + "」: 去小助手聊天，就是 TA 在跟你说话 (能力与工具照旧)。\n角色卡重蒸后，回这里再点一次可刷新人设。");
+  openCharacter(pkgId, name);
+}
+
 var REDO_KEY = "nd_distill_redo";
 function readRedoRec(){
   try{ return JSON.parse(localStorage.getItem(REDO_KEY) || "null"); }catch(e){ return null; }
@@ -2921,6 +2965,8 @@ function onDelegatedClick(e){
       case "openPackage": api.openPackage(d.did); break;
       case "deletePackage": api.deletePackage(d.did); break;
       case "redoPackage": redoPackageFlow(d.did); break;
+      case "toggleClassic": toggleClassicFlow(d.did, d.dname, d.dfrom); break;
+      case "setAssistant": setAssistantFlow(d.did, d.dname); break;
       case "pkgSelMode": S.pkgSelMode = !S.pkgSelMode; if(!S.pkgSelMode) S.pkgSel = {}; render(); break;
       case "togglePkgSel": S.pkgSel[d.did] = !S.pkgSel[d.did]; render(); break;
       case "pkgSelAll":
