@@ -6,6 +6,8 @@
 
 var RP_SOUL_CFG = (function(){
 "use strict";
+function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+
 
 var PROFILES_KEY = "nd_api_profiles";
 var CHAT_OVERRIDE_PREFIX = "nd_soul_profile_"; /* + chatId */
@@ -174,7 +176,7 @@ async function testProfile(name){
   try{
     var r = await fetch(cfg.base.replace(/\/+$/, "") + "/chat/completions", {
       method: "POST",
-      headers: {"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key},
+      headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
       body: JSON.stringify({model: cfg.model, messages: [{role: "user", content: "hi"}],
         max_tokens: 5})
     });

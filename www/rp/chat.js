@@ -6,6 +6,8 @@
  */
 const RP_NET = (function(){
 "use strict";
+function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+
 
 /* HTTP 错误带上状态码(2026-11-23): 报错文案要按 400/429/5xx 分工,
  * 状态只嵌在 message 字符串里下游没法可靠分流, 在抛出处挂 .status。 */
@@ -21,7 +23,7 @@ var adapters = {
     listModels: async function(cfg){
       var base = cfg.base.replace(/\/+$/, "");
       var r = await fetch(base + "/models", {
-        headers: cfg.key ? {"Authorization": "Bearer " + cfg.key} : {},
+        headers: Object.assign({}, cfg.key ? {"Authorization": "Bearer " + cfg.key} : {}, __hdr(cfg.base)),
       });
       if(!r.ok) throw new Error("HTTP " + r.status);
       var d = await r.json();
@@ -31,8 +33,8 @@ var adapters = {
       var base = cfg.base.replace(/\/+$/, "");
       return {
         url: base + "/chat/completions",
-        headers: {"Content-Type": "application/json",
-                  "Authorization": "Bearer " + cfg.key},
+        headers: Object.assign({"Content-Type": "application/json",
+                  "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
         body: {
           model: cfg.model, messages: messages,
           temperature: opts.temperature != null ? opts.temperature : 0.9,
@@ -284,7 +286,7 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
   var r;
   try{
     r = await fetch(base + "/chat/completions", {method: "POST",
-      headers: {"Content-Type": "application/json", "Authorization": "Bearer " + c.key},
+      headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.base)),
       body: JSON.stringify(body), signal: ts.signal});
   }catch(e){
     ts.clear();
@@ -318,7 +320,7 @@ async function generateImage(cfg, prompt, model){
   var ek = cfg.imgKey || cfg.key;
   var r = await fetch(eb + "/images/generations", {
     method: "POST",
-    headers: {"Content-Type": "application/json", "Authorization": "Bearer " + ek},
+    headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + ek}, __hdr(eb)),
     body: JSON.stringify({model: model, prompt: prompt, n: 1,
       size: "1024x1024", response_format: "b64_json"}),
   });
@@ -332,7 +334,7 @@ async function generateImage(cfg, prompt, model){
 async function tts(cfg, text, model, voice){
   var r = await fetch(apiBase(cfg) + "/audio/speech", {
     method: "POST",
-    headers: {"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key},
+    headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
     body: JSON.stringify({model: model, input: text.slice(0, 800), voice: voice || "alloy"}),
   });
   if(!r.ok) throw new Error("TTS 接口 " + r.status);

@@ -439,12 +439,13 @@ $("#c_key").value = "";
 $("#c_key").placeholder = "已保存（留空 = 不修改）";
 alert("已保存");
 };
+function __apiHdrSafe(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
 async function _api(path, cfg, method, body){
 const base = (cfg.base||"").replace(/\/+$/,"");
 const r = await fetch(`${base}${path}`, {
 method: method||"GET",
 headers:Object.assign({"Content-Type":"application/json"},
-cfg.key?{"Authorization":`Bearer ${cfg.key}`}:{}),
+cfg.key?{"Authorization":`Bearer ${cfg.key}`}:{}, __apiHdrSafe(cfg.base)),
 body: body?JSON.stringify(body):undefined,
 });
 if(!r.ok) throw new Error(`HTTP ${r.status}`);

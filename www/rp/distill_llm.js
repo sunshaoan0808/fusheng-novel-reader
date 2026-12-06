@@ -4,6 +4,8 @@
  */
 var DISTILL_LLM = (function(){
 "use strict";
+function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+
 
 function cfg(){
   /* 多厂家用途分配优先 (2026-11-28): 「蒸馏」被指派时直接用指派的厂家+模型,
@@ -131,7 +133,7 @@ async function chatInner(messages, opts, sink){
         if(maxTok > 0) body.max_tokens = maxTok;
         var r = await fetch(url, {
           method: "POST",
-          headers: {"Content-Type": "application/json", "Authorization": "Bearer " + c.key},
+          headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.base)),
           body: JSON.stringify(body),
           signal: ctrl ? ctrl.signal : undefined
         });

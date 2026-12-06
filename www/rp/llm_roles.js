@@ -5,6 +5,8 @@
  * 首次加载自动把旧配置迁移成厂家与指派 (旧键保留不删, 可回滚)。 */
 var LLM_ROLES = (function(){
 "use strict";
+function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
+
 
 var PKEY = "nd_llm_providers_v1";
 var RKEY = "nd_llm_roles_v1";
@@ -84,7 +86,7 @@ async function fetchModels(id){
   if(!p) throw new Error("厂家不存在");
   if(!p.base || !p.key) throw new Error("先填好接口地址与 Key");
   var resp = await fetch(p.base.replace(/\/$/, "") + "/models",
-    {headers: {"Authorization": "Bearer " + p.key}});
+    {headers: Object.assign({"Authorization": "Bearer " + p.key}, __hdr(p.base))});
   if(!resp.ok){
     var eb = ""; try{ eb = await resp.text(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
     throw new Error("HTTP " + resp.status + (eb ? ": " + String(eb).replace(/\s+/g, " ").slice(0, 140) : ""));
