@@ -150,7 +150,7 @@ def dump_data(header, run, cards):
 def sync_md(md, field, new_value):
     """把 md 中该字段的行改写为新值，保留原行的前缀格式（`- \\`f\\`：` 或 `- f: `）。
     改写前断言行内旧值与 fields 旧值一致，不一致即报错停机，防写坏。"""
-    pat = re.compile(r"^(- `?" + re.escape(field) + r"`?(?:：|:) ?)(.*)$", re.M)
+    pat = re.compile(r"^(- (?:\*\*)?`?" + re.escape(field) + r"`?(?:\*\*)?(?:：|:) ?)(.*)$", re.M)
     m = pat.search(md)
     assert m, ("md 中找不到字段行", field)
     return pat.sub(lambda mm: mm.group(1) + new_value, md, count=1), m.group(2)
