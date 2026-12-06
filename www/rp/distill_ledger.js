@@ -160,8 +160,12 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
     booked_index: digest,
     excerpt: String(chunk.text || "").slice(0, cap)
   };
+  /* guidance (指定重蒸的理由 + 目标字段) 追加在 system 尾部, 与旧全套链
+   * distillOneFull 同口径 (distill_core.js:117)。账本抽取不读它, 精蒸内核下
+   * 「按字段+理由重蒸」就是空操作 (审计发现 #1)。只加文本, 不改抽取口径。 */
+  var sys = EXTRACT_SYSTEM + (opts && opts.guidance ? "\n\n" + opts.guidance : "");
   var r = await llm().chat([
-    {role: "system", content: EXTRACT_SYSTEM},
+    {role: "system", content: sys},
     {role: "user", content: JSON.stringify(payload, null, 1)}
   ], {maxTokens: 4000, signal: opts.signal});
   return parseFactArray(r && r.content);
@@ -493,6 +497,9 @@ function mergeStageFields(primary, secondary, quotesText){
 async function synthesizeStage(ch, stage, facts, opts){
   var system = "你是小说人物档案合成器。下面给你一个角色在一个人生阶段内的全部原子事实包 (每条带逐字证据与来源块号), 请据此合成该阶段的人物档案。\n\n" +
     "## 输出格式 (只输出 Markdown 档案正文, 不要解释、不要代码围栏)\n## " + ch + "\n\n" + schemaText() + "\n\n" + SYNTH_RULES;
+  /* 重蒸要求同样注入合成提示: 用户点名要重做的字段, 合成时须逐项修正。
+   * 与抽取侧注入配套, 否则抽取照做、合成却按旧口径压回原样 (审计发现 #1)。 */
+  if(opts && opts.guidance) system += "\n\n" + opts.guidance;
   var r = await llm().chat([
     {role: "system", content: system},
     {role: "user", content: factPackText(ch, stage, facts)}

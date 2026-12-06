@@ -107,14 +107,38 @@ function clearSession(pkgId){
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
+/* 旧卡留底: 覆盖某角色的卡之前, 把它现有的卡存进包内 char_backups 分区
+ * (与精蒸补蒸 :1717-1722 同一存储, 同一人只保留最近一版旧卡)。
+ * 无旧卡 (首次蒸馏) 时静默跳过。审计发现 #4/#13: 整本重跑/重蒸/补蒸都会
+ * 直接覆盖旧卡, 此前只有补蒸会备份, 且备份没有任何恢复入口。 */
+function backupCharCard(pkgId, name){
+  if(!pkgId || !name) return false;
+  try{
+    var old = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+    if(!old) return false;
+    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+    backups[name] = {card: old, mode: getPkgCharMode(pkg, name), ts: Date.now()};
+    DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+
 /* 分阶段保存: 一个角色蒸完就立刻把它的卡写进剧本包。
- * (此前卡要等全部角色跑完才批量生成, 中途切页/卡住/被杀 = 包里 0 张卡。) */
+ * (此前卡要等全部角色跑完才批量生成, 中途切页/卡住/被杀 = 包里 0 张卡。)
+ * saveCardFor 保持原签名 (test_distill_home 静态断言依赖它), 内部转调
+ * _saveCardFor; skipBackup=true 用于同一轮已经备份过的二次兜底落卡。 */
 function saveCardFor(pkgId, ch, entry){
+  return _saveCardFor(pkgId, ch, entry, false);
+}
+function _saveCardFor(pkgId, ch, entry, skipBackup){
   if(!entry || !pkgId) return false;
   var anyField = Object.keys(entry.fields || {}).some(function(k){
     return k !== "early" && k !== "mid" && k !== "late" && String(entry.fields[k] || "").trim();
   });
   if(!(anyField || !entry.gateFailures)) return false;
+  /* 真正要覆盖时才备份: 全空条目上面已提前返回, 旧卡原样不动, 不必留底。 */
+  if(!skipBackup) backupCharCard(pkgId, ch);
   var card = {
     name: ch,
     description: entry.fields.core_identity || "",
@@ -130,6 +154,85 @@ function saveArbFor(run, ch, entry){
   if((entry.conflicts || []).length || (entry.gateFailures || []).length){
     run.arbAccum[ch] = {conflicts: entry.conflicts || [], gateFailures: entry.gateFailures || []};
     try{ DISTILL_PACKAGE.saveData(run.pkgId, "arbitration", run.arbAccum); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+}
+
+/* 把本轮账本证据落进包内独立分区 "ledger" (审计发现 #2/#3):
+ * 逐字事实 (ledgerFacts, 带 quote/来源块/类型/阶段)、拒收与裁判记录
+ * (ledgerAudit)、串名清空/未核 (crossnameStripped/Unverified)、门禁失败与
+ * 冲突。这些此前只挂在返回值上, 整轮成功后 checkpoint 一删就全没了。
+ * 走 DISTILL_PACKAGE.saveData 的既有分区约定 (localStorage + RP_STORE 大包
+ * 搬家), 重开 App 仍在。只在本阶段成功 (未中止) 时覆盖, 中止轮保留上一版
+ * 快照, 不会用半截数据把完整证据冲掉。 */
+function persistLedgerEvidence(pkgId, profiles, chars){
+  if(!pkgId || !profiles) return false;
+  try{
+    var names = (chars && chars.length) ? chars : Object.keys(profiles);
+    var facts = {}, gateFailures = {}, conflicts = {};
+    var factCount = 0;
+    names.forEach(function(ch){
+      var e = profiles[ch];
+      if(!e) return;
+      var lf = e.ledgerFacts;
+      if(lf && lf.length){
+        facts[ch] = lf.map(function(f){
+          return {charId: f.charId, type: f.type, statement: f.statement,
+            quote: f.quote, chunkId: f.chunkId, stage: f.stage, seq: f.seq,
+            conflictFlag: !!f.conflictFlag, unverified: !!f.unverified};
+        });
+        factCount += lf.length;
+      }
+      if(e.gateFailures && e.gateFailures.length) gateFailures[ch] = e.gateFailures;
+      if(e.conflicts && e.conflicts.length) conflicts[ch] = e.conflicts;
+    });
+    var audit = profiles.ledgerAudit || null;
+    var stripped = profiles.crossnameStripped || [];
+    var unverified = profiles.crossnameUnverified || [];
+    var hasAny = factCount || audit || stripped.length || unverified.length ||
+      Object.keys(gateFailures).length || Object.keys(conflicts).length;
+    if(!hasAny) return false;   /* 粗蒸/旧链无账本证据: 不写空快照, 保留上一版 */
+    DISTILL_PACKAGE.saveData(pkgId, "ledger", {
+      ts: Date.now(),
+      chars: names.slice(),
+      factCount: factCount,
+      facts: facts,
+      audit: audit,
+      gateFailures: gateFailures,
+      conflicts: conflicts,
+      crossnameStripped: stripped,
+      crossnameUnverified: unverified
+    });
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+
+/* 恢复上一版 (纯数据操作, 不弹窗不渲染, 便于测试): 读 char_backups,
+ * 先把当前版本另存一份 (让恢复可逆), 再写回旧卡并还原档位标记。 */
+function restoreBackupCard(pkgId, name){
+  if(!pkgId || !name) return false;
+  try{
+    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    var b = backups[name];
+    if(!b || !b.card) return false;
+    backupCharCard(pkgId, name);   /* 当前版本留底, 恢复本身也可撤销 */
+    DISTILL_PACKAGE.saveCharacterCard(pkgId, name, b.card);
+    if(b.mode) setPkgCharMode(pkgId, name, b.mode);
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+
+/* 角色页「恢复上一版」入口: 带二次确认, 成功后重绘角色页 (审计发现 #13)。 */
+function restoreBackup(pkgId, name){
+  var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+  var b = backups[name];
+  if(!b || !b.card){ alert("没有可恢复的旧版本"); return; }
+  if(typeof confirm === "function" &&
+     !confirm("恢复 " + name + " 的上一版角色卡？\n\n当前版本会先另存一份（仍可再恢复回来），然后替换为上一版。")) return;
+  if(restoreBackupCard(pkgId, name)){
+    openCharacter(pkgId, name);
+    if(typeof rpToast === "function") rpToast("已恢复 " + name + " 的上一版");
+  }else{
+    alert("恢复失败：备份数据不可用");
   }
 }
 
@@ -1285,7 +1388,11 @@ async function onStartDistill(){
     });
     // 存角色卡进剧本包: 全套模式已在每个角色完成时分阶段落卡, 这里全量再补一遍兜底
     // (旧批量模式没有分人回调; 全空条目 = 被门禁全拦, 不建空卡, 只留仲裁报告)
-    chars.forEach(function(ch){ saveCardFor(run.pkgId, ch, profiles[ch]); });
+    // 已在 onCharacterDone 落过卡 (并已留底) 的角色二次落卡时跳过备份, 否则会
+    // 把刚写的「新卡」当成旧卡覆盖掉真正的上一版备份。
+    chars.forEach(function(ch){
+      _saveCardFor(run.pkgId, ch, profiles[ch], run.doneChars.indexOf(ch) >= 0);
+    });
     /* 分级标记落盘：引擎回的 distillModes（只含已有成品的角色）写进包 meta，
      * 包详情/角色页据此给粗蒸角色挂标与补蒸入口。中止时 profiles 也带已完成
      * 组的标记，写在这里 abortGuard 之前，中止轮次的标记不丢。 */
@@ -1301,6 +1408,10 @@ async function onStartDistill(){
     setStage("profile", "done");
     saveCkpt(true);
     abortGuard();   // 已完成的角色卡已落盘，可以安全停下
+    /* 审计证据落盘 (审计发现 #2): 逐字事实/拒收/裁判/串名/门禁记录写进包内
+     * ledger 分区。放在 abortGuard 之后 = 只有画像阶段成功完成才覆盖, 中止轮
+     * 保留上一版完整快照; 后续剧情/关系阶段即使失败, 这份证据也已耐久保存。 */
+    persistLedgerEvidence(run.pkgId, profiles, chars);
 
     // 关系
     await waitIfPaused();
@@ -1352,6 +1463,10 @@ async function onStartDistill(){
     }
 
     delete RUNS[run.pkgId]; syncRunning();
+    /* 成功即删工作断点 (保留"成功轮无需续跑"的原语义)。账本证据不在这里:
+     * persistLedgerEvidence 已在画像阶段把逐字事实/审计写进包内 ledger 分区,
+     * 断点只承载块级进度与别名表, 其证据部分已被该分区完全取代 (审计发现 #2/#6)。
+     * 故删断点不会丢证据; 未完成/中止轮仍靠断点续跑。 */
     ckptStoreDel(ckptKey);
     clearSession(run.pkgId);
     // 时序泄漏检测：在正文还在内存里时算好并落盘。
@@ -1466,6 +1581,7 @@ function openPackage(id){
     ${wbCount ? `<button class="btn" style="margin-bottom:12px" data-dact="showWorldbook" data-did="${id}">📖 世界书 (${wbCount})</button>` : ""}
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${id}">🔍 审计员</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${id}">🎭 人格探针</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${esc(id)}">🧾 蒸馏审计</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
     ${cards.map(function(c){
@@ -1483,6 +1599,125 @@ function openPackage(id){
       <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
     </div>`;
+}
+
+/* 包页「蒸馏审计」报告 (审计发现 #3): 从包内 ledger 分区读取, 渲染仲裁/拒收/
+ * 串名处置的计数与明细。数据在成功蒸馏时已持久化 (审计发现 #2), 因此重开
+ * App 后照样能看, 不依赖刚跑完的返回值。列表做上限截断, 避免大包撑爆 DOM。 */
+function showLedgerReport(pkgId){
+  var v = document.getElementById("view");
+  var snap = DISTILL_PACKAGE.getData(pkgId, "ledger");
+  var back = `<div class="btnrow" style="margin-top:16px"><button class="btn" data-dact="openPackage" data-did="${esc(pkgId)}">← 返回</button></div>`;
+  if(!snap){
+    v.innerHTML = `<h2 class="sec">🧾 蒸馏审计</h2>
+      <div class="empty">这个剧本包还没有持久化的蒸馏审计记录。<br>跑一次精蒸（或重蒸）后，逐字证据、拒收原因、裁判与串名处置会保存在这里。</div>` + back;
+    return;
+  }
+  function capList(arr, n){
+    var a = arr || [];
+    return {items: a.slice(0, n), more: Math.max(0, a.length - n)};
+  }
+  var kvCell = function(label, val, color){
+    return `<div style="background:var(--line);border-radius:8px;padding:8px 10px">
+      <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(label)}</div>
+      <div style="font-size:calc(18px * var(--fs));font-weight:600;color:${color || "var(--ink)"}">${esc(String(val))}</div></div>`;
+  };
+  var audit = snap.audit || {};
+  var st = audit.stats || {};
+  var rejected = audit.rejected || [];
+  var conflicts = audit.conflicts || [];
+  var stripped = snap.crossnameStripped || [];
+  var unverified = snap.crossnameUnverified || [];
+  var gateFailures = snap.gateFailures || {};
+  var facts = snap.facts || {};
+
+  var factChars = Object.keys(facts).map(function(c){
+    return `<div style="font-size:calc(12px * var(--fs));padding:2px 0">${esc(c)}：${facts[c].length} 条</div>`;
+  }).join("");
+
+  var counts = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+    ${kvCell("抽取事实", st.extracted || snap.factCount || 0)}
+    ${kvCell("入账事实", st.booked || 0, "var(--gold)")}
+    ${kvCell("拒收", rejected.length, rejected.length ? "#e74c3c" : "var(--ink)")}
+    ${kvCell("裁判调用", st.judgeCalls || 0)}
+    ${kvCell("裁判未核", st.judgeUnverified || 0, st.judgeUnverified ? "#f0ad4e" : "var(--ink)")}
+    ${kvCell("跳块", st.skippedChunks || 0, st.skippedChunks ? "#f0ad4e" : "var(--ink)")}
+    ${kvCell("补抽", st.topupCalls || 0)}
+    ${kvCell("冲突标记", st.conflicts || 0)}
+    ${kvCell("串名清空", stripped.length, stripped.length ? "#e74c3c" : "var(--ink)")}
+  </div>`;
+
+  var rejectedSec = "";
+  if(rejected.length){
+    var byKind = {};
+    rejected.forEach(function(r){ byKind[r.kind] = (byKind[r.kind] || 0) + 1; });
+    var kindLine = Object.keys(byKind).map(function(k){ return k + " × " + byKind[k]; }).join("，");
+    var rc = capList(rejected, 200);
+    rejectedSec = `<div class="card" style="margin-top:12px">
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">🚫 拒收事实 (${rejected.length})</div>
+      <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">${esc(kindLine)}</div>
+      ${rc.items.map(function(r){
+        return `<div style="font-size:calc(12px * var(--fs));padding:5px 0;border-bottom:1px solid var(--line)">
+          <span style="color:#e74c3c">[${esc(r.kind)}]</span>
+          <b>${esc(r.charId || "?")}</b> · ${esc(r.type || "")}
+          ${r.chunkId ? " · " + esc(r.chunkId) : ""}
+          <div style="color:var(--ink-dim);margin-top:2px">${esc(r.statement || "")}</div>
+          ${r.reason ? `<div style="color:var(--ink-faint);font-size:calc(11px * var(--fs));margin-top:1px">原因：${esc(r.reason)}</div>` : ""}
+        </div>`;
+      }).join("")}
+      ${rc.more ? `<div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:6px">…另有 ${rc.more} 条未展示</div>` : ""}
+    </div>`;
+  }
+
+  var arbSec = "";
+  var gfNames = Object.keys(gateFailures);
+  var conflictLine = conflicts.length ? conflicts.slice(0, 100).map(function(c){
+    return `<div style="font-size:calc(12px * var(--fs));padding:4px 0;border-bottom:1px solid var(--line)">
+      <b>${esc(c.charId || "?")}</b> · ${esc(c.type || "")}${c.chunkId ? " · " + esc(c.chunkId) : ""}
+      <div style="color:var(--ink-dim);margin-top:2px">保留：${esc(c.kept || "")}<br>标记：${esc(c.flagged || "")}</div>
+    </div>`;
+  }).join("") : "";
+  var gfHtml = gfNames.map(function(ch){
+    return `<div style="font-size:calc(12px * var(--fs));padding:4px 0;border-bottom:1px solid var(--line)">
+      <b>${esc(ch)}</b>：
+      ${(gateFailures[ch] || []).slice(0, 20).map(function(g){
+        return `${esc(g.kind || "")}${g.field ? "·" + esc(g.field) : ""}${g.reason ? "（" + esc(g.reason) + "）" : ""}`;
+      }).join("；")}
+    </div>`;
+  }).join("");
+  if(conflicts.length || gfNames.length){
+    arbSec = `<div class="card" style="margin-top:12px">
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">⚖️ 仲裁 / 门禁</div>
+      ${conflictLine}
+      ${gfHtml}
+      ${(conflicts.length > 100) ? `<div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:6px">…冲突另有 ${conflicts.length - 100} 条未展示</div>` : ""}
+    </div>`;
+  }
+
+  var crossSec = "";
+  if(stripped.length || unverified.length){
+    crossSec = `<div class="card" style="margin-top:12px">
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">🎭 串名处置</div>
+      ${stripped.length ? `<div style="font-size:calc(12px * var(--fs));margin-bottom:4px;color:#e74c3c">已清空 ${stripped.length} 个字段：</div>` : ""}
+      ${stripped.map(function(s){
+        return `<div style="font-size:calc(12px * var(--fs));padding:2px 0">• <b>${esc(s.character)}</b> · ${esc(s.field)}${(s.others && s.others.length) ? "（文中出现：" + esc(s.others.join("、")) + "）" : ""}</div>`;
+      }).join("")}
+      ${unverified.length ? `<div style="font-size:calc(12px * var(--fs));margin:8px 0 4px;color:#f0ad4e">未核实 ${unverified.length} 个字段（裁判失败/未判，已原样保留）：</div>` : ""}
+      ${unverified.map(function(s){
+        return `<div style="font-size:calc(12px * var(--fs));padding:2px 0">• <b>${esc(s.character)}</b> · ${esc(s.field)}${s.error ? "（" + esc(s.error) + "）" : ""}</div>`;
+      }).join("")}
+    </div>`;
+  }
+
+  var head = `<h2 class="sec">🧾 蒸馏审计</h2>
+    <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">
+      快照时间：${snap.ts ? esc(new Date(snap.ts).toLocaleString()) : "未知"} · ${esc((snap.chars || []).join("、"))}
+    </div>`;
+  var factSec = `<div class="card" style="margin-top:12px">
+    <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">📑 逐字证据 (${snap.factCount || 0} 条，按角色)</div>
+    ${factChars || `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">本轮没有账本事实（可能走了粗蒸/旧链）。</div>`}
+  </div>`;
+  v.innerHTML = head + counts + factSec + rejectedSec + arbSec + crossSec + back;
 }
 
 var _charStage = "late"; // 当前查看阶段
@@ -1669,6 +1904,8 @@ async function startRedo(){
         first_mes: oldCard.first_mes || "",
         _distill: merged
       };
+      /* 字段级重蒸直接写卡, 覆盖前先把旧卡留底 (审计发现 #4) */
+      backupCharCard(R.pkgId, R.name);
       DISTILL_PACKAGE.saveCharacterCard(R.pkgId, R.name, newCard);
       saveArbFor(run, R.name, entry);
       openCharacter(R.pkgId, R.name);
@@ -1778,7 +2015,9 @@ async function startUpgrade(pkgId, name){
       openCharacter(pkgId, name);
       return;
     }
-    if(!entry || !saveCardFor(pkgId, name, entry)){
+    /* 补蒸在开跑前已显式留底 (见本函数上方), 这里二次落卡跳过备份, 避免把
+     * 同一张旧卡重复写一遍或覆盖掉真正的开跑前快照。 */
+    if(!entry || !_saveCardFor(pkgId, name, entry, true)){
       alert("补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
       openCharacter(pkgId, name);
       return;
@@ -1826,6 +2065,9 @@ function openCharacter(pkgId, name, stage){
   var provStats = prov ? DISTILL_PROVENANCE.stats(prov) : null;
   var charPkg = DISTILL_PACKAGE.getPackage(pkgId);
   var isBatchChar = getPkgCharMode(charPkg, name) === "batch";
+  /* 有旧卡备份才出「恢复上一版」入口 (审计发现 #13: char_backups 此前只写不读) */
+  var _backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+  var hasBackup = !!(_backups[name] && _backups[name].card);
 
   v.innerHTML = `<h2 class="sec">${esc(name)}${modeBadgeHtml(charPkg, name, true)}</h2>
     <div style="display:flex;gap:8px;margin-bottom:12px">
@@ -1836,7 +2078,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
-    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}</div>
+    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}
@@ -2288,6 +2530,10 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
   buildRedoGuidance: buildRedoGuidance, mergeRedoneFields: mergeRedoneFields,
+  /* 审计发现 #2/#3/#4/#13 的纯数据助手, 供 UI 与测试共用 */
+  persistLedgerEvidence: persistLedgerEvidence, showLedgerReport: showLedgerReport,
+  backupCharCard: backupCharCard, restoreBackupCard: restoreBackupCard,
+  restoreBackup: restoreBackup, saveCardFor: saveCardFor,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
   requestChange: requestChange, confirmChange: confirmChange,
   editFact: editFact, saveFact: saveFact, deleteFact: deleteFact, addFact: addFact, recompileCard: recompileCard,
@@ -2542,6 +2788,8 @@ function onDelegatedClick(e){
       case "runAudit": api.runAudit(d.did); break;
       case "auditFix": api.auditFix(d.did, d.dname, idx); break;
       case "runProbes": api.runProbes(d.did); break;
+      case "showLedgerReport": api.showLedgerReport(d.did); break;
+      case "restoreBackup": api.restoreBackup(d.did, d.dname); break;
       case "exportPkg": api.exportPkg(d.did); break;
       case "qaAnswer": api.qaAnswer(d.dqid, d.dv); break;
       case "requestChange": api.requestChange(d.did, d.dname); break;
