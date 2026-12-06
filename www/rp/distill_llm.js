@@ -135,7 +135,7 @@ async function chatInner(messages, opts, sink){
         if(maxTok > 0) body.max_tokens = maxTok;
         var r = await __fetch(url, {
           method: "POST",
-          headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.base)),
+          headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.baseUrl)),
           body: JSON.stringify(body),
           signal: ctrl ? ctrl.signal : undefined
         });
