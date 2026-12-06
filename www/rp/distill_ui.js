@@ -1148,6 +1148,21 @@ function pkgListHtml(pkgs, withDate){
   return bar + rows;
 }
 
+/* 经典收录的按钮文案小包装: 只按状态返回固定字面量, 不插任何用户数据
+ * (xss_guard 已登记为安全出口, 同 modeBadgeHtml 例) */
+function classicBtnLabel(pkgId, name){
+  return (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? "⭐ 已收录" : "☆ 经典收录";
+}
+function classicCharLabel(pkgId, name){
+  return (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? "⭐ 已经典收录（取消）" : "☆ 经典收录";
+}
+function assistantBtnLabel(pkgId, name){
+  var p = (typeof ND_CLASSICS !== "undefined") ? ND_CLASSICS.persona() : null;
+  return (p && p.pkgId === pkgId && p.name === name) ? "🤖 当前小助手（取消）" : "🤖 设为小助手";
+}
+function personaBadgeHtml(isP){
+  return isP ? ' <span style="color:var(--gold);font-size:calc(11px * var(--fs))">🤖 当前小助手</span>' : "";
+}
 function classicsShelfHtml(){
   if(typeof ND_CLASSICS === "undefined") return "";
   var list = ND_CLASSICS.list().filter(function(r){ return !!DISTILL_PACKAGE.getPackage(r.pkgId); });
@@ -1156,7 +1171,7 @@ function classicsShelfHtml(){
   var rows = list.map(function(r){
     var isP = persona && persona.pkgId === r.pkgId && persona.name === r.name;
     return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}">
-      <div style="font-weight:600">⭐ ${esc(r.name)}${isP ? ' <span style="color:var(--gold);font-size:calc(11px * var(--fs))">🤖 当前小助手</span>' : ""}</div>
+      <div style="font-weight:600">⭐ ${esc(r.name)}${personaBadgeHtml(isP)}</div>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(r.novel)}》 · 经典收录</div></div>`;
   }).join("");
   return `<h2 class="sec">⭐ 经典收录 (${list.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">${rows}</div>`;
@@ -1715,7 +1730,7 @@ function openPackage(id){
         <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
         <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance} ${c.hasCard ? "· 已蒸馏" : ""}</div>
         ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
-        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(id, c.name)) ? "⭐ 已收录" : "☆ 经典收录"}</button>` : ""}
+        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${classicBtnLabel(id, c.name)}</button>` : ""}
       </div>`;
     }).join("")}
     </div>
@@ -2206,7 +2221,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
-    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? "⭐ 已经典收录（取消）" : "☆ 经典收录"}</button>${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${(ND_CLASSICS.persona() && ND_CLASSICS.persona().pkgId === pkgId && ND_CLASSICS.persona().name === name) ? "🤖 当前小助手（取消）" : "🤖 设为小助手"}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
+    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${classicCharLabel(pkgId, name)}</button>${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${assistantBtnLabel(pkgId, name)}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}

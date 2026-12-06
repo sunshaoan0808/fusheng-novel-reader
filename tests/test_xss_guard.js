@@ -129,7 +129,10 @@ function tplAt(src, from, opts) {
 /* + modeBadgeHtml()（distill_ui.js，2026-12-03 分级蒸馏时登记）：函数体只按档位
  *   返回两个固定字面量之一（空串或写死的「粗蒸」小标 HTML），不插任何数据，
  *   形参只参与分支判断。可证明安全，同上例。 */
-const SAFE = /(esc|jq\(|jqJ\(|icon\(|md\(|renderAnnotated\(|avatarHTML\(|chatAvatarHTML\(|modeBadgeHtml\(|encodeURI|toFixed|Number\(|parseInt\()/;
+/* + classicBtnLabel()/classicCharLabel()/assistantBtnLabel()/personaBadgeHtml()
+ *   （distill_ui.js，2026-12-06 经典收录时登记）：函数体只按收录/人设状态返回
+ *   固定字面量，不插任何数据，形参只参与分支判断。可证明安全，同 modeBadgeHtml 例。 */
+const SAFE = /(esc|jq\(|jqJ\(|icon\(|md\(|renderAnnotated\(|avatarHTML\(|chatAvatarHTML\(|modeBadgeHtml\(|classicBtnLabel\(|classicCharLabel\(|assistantBtnLabel\(|personaBadgeHtml\(|encodeURI|toFixed|Number\(|parseInt\()/;
 
 function scanP1() {
   let totalExpr = 0, safe = 0, numeric = 0, risky = 0;
