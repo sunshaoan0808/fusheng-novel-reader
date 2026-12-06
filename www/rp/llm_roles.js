@@ -242,7 +242,12 @@ return {
   roleProvider: function(role){
     var pid = document.getElementById("lr_p_" + role).value;
     var cur = LLM_ROLES.getRoles()[role];
-    LLM_ROLES.setRole(role, pid || null, pid && cur && cur.pid === pid ? cur.model : "");
+    var model = "";
+    if(pid){
+      if(cur && cur.pid === pid) model = cur.model;
+      else { var prov = LLM_ROLES.providerById(pid); model = (prov && prov.models && prov.models[0]) || ""; }
+    }
+    LLM_ROLES.setRole(role, pid || null, model);
     refresh();
   },
   roleApply: function(role){

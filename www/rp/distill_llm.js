@@ -15,7 +15,7 @@ function cfg(){
   try{
     if(typeof LLM_ROLES !== "undefined"){
       var rr = LLM_ROLES.resolve("distill");
-      if(rr) return {baseUrl: rr.base, key: rr.key, model: rr.model, _fromRole: true};
+      if(rr) return {baseUrl: rr.base, key: rr.key, model: rr.model, _fromRole: true, _providerName: rr.provider || ""};
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* v37 安全: 不再内置任何第三方默认网关。旧版本默认 baseUrl 指向第三方域名，
@@ -100,7 +100,10 @@ async function chatInner(messages, opts, sink){
   _stats.calls++;
   var t0 = Date.now();
   var model = opts.model || c.model;
-  if(!model) throw new Error("未指定蒸馏模型, 请到设置页填写");
+  if(!model){
+    if(c._fromRole) throw new Error("蒸馏已指派厂家「" + (c._providerName || "") + "」，但还没选模型——去『我的 · 设置 → 模型厂家 · 用途分配』给『蒸馏』选一个模型（厂家还没拉过模型列表的，先在厂家列表点『拉取模型列表』）");
+    throw new Error("未指定蒸馏模型, 请到设置页填写");
+  }
   var url = c.baseUrl.replace(/\/$/, "") + "/chat/completions";
   // 60s 对"6000 字正文 + 8 字段输出"在慢模型/慢网下并不宽裕, 默认放宽到 120s
   var timeoutMs = opts.timeoutMs || 120000;

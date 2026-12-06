@@ -791,7 +791,7 @@ function renderConfig(){
     var keySrc = llmCfg._fromRole ? "设置 · 模型厂家指派" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
     llmBlock = `<div class="field">
       <label>生成模型 <span style="font-size:calc(11px * var(--fs));color:var(--gold)">✓ ${keySrc}</span></label>
-      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">模型: ${esc(llmCfg.model || "(未指定)")} · Key: ${esc(llmCfg.key.slice(0,4))}****${esc(llmCfg.key.slice(-4))}</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">模型: ${esc(llmCfg.model || "(未指定)")} · Key: 已配置</div>
       <div class="hint">换厂家或模型：去「我的 · 设置 → 模型厂家 · 用途分配」里改「蒸馏」一项。</div>
     </div>`;
   }else{
