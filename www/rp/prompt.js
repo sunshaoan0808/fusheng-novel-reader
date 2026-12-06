@@ -482,6 +482,18 @@ function flairInstr(f){
   return (FLAIR[k] && FLAIR[k].instr) || "";
 }
 
+/* 2026-12-06 第一步: ST 分支恢复 sysprompt/flair 段用的小工具。
+ * 标准 ST 预设没有这两个 marker，需要按经典序的相对位置合成条目；
+ * 已有同名 marker 时不再重复插入。 */
+function _stMarkerIndex(list, ids){
+  for(var i = 0; i < list.length; i++){
+    var e = list[i];
+    if(e && e.marker && ids.indexOf(String(e.identifier || "")) >= 0) return i;
+  }
+  return -1;
+}
+function _stHasMarker(list, ids){ return _stMarkerIndex(list, ids) >= 0; }
+
 /* 借鉴清单 Tier2 #15: 简洁回复开关 (Janitor "Snappier, more concise replies. Leave off for longer responses.")。
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
 var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免冗长铺垫；除非用户明确要求，否则不要写长段落，保持节奏轻快。";
@@ -616,10 +628,39 @@ function buildMessages(card, ctx, budget){
       loreBefore: "",
       lore: loreRes.text || "",
       history: [],
+      /* 2026-12-06 第一步: 恢复被 ST 分支丢掉的卡 systemPrompt/creatorNotes 与
+       * 文风档。无内容时为空串，下面的合成逻辑不会插入任何条目，行为不变。 */
+      sysprompt: sysPromptSeg,
+      flair: flairInstr(card.flair),
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
     var pList = stP.prompts.slice();
+    /* 标准 ST 预设没有 sysprompt/flair marker，按经典序相对位置合成：
+     * sysprompt(经典 pri 7) 在 persona 之后、charDescription 之前；
+     * flair(经典 pri 35) 在 charPersonality 之后、examples/scenario 之前。
+     * 已有同名 marker 的预设不再重复插入，尊重预设自己的顺序。 */
+    if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
+      var _sAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_sAt >= 0) _sAt += 1;
+      else {
+        var _cdAt = _stMarkerIndex(pList, ["charDescription"]);
+        _sAt = _cdAt >= 0 ? _cdAt : 0;
+      }
+      pList.splice(_sAt, 0, {name: "卡片系统提示", role: "system", content: "", marker: true,
+        identifier: "sysprompt", enabled: true, group: "定位标记", injection_position: "", injection_depth: null});
+    }
+    if(parts.flair && !_stHasMarker(pList, ["flair"])){
+      var _fAt = _stMarkerIndex(pList, ["charPersonality"]);
+      if(_fAt >= 0) _fAt += 1;
+      else {
+        var _exAt = _stMarkerIndex(pList, ["dialogueExamples"]);
+        if(_exAt < 0) _exAt = _stMarkerIndex(pList, ["scenario"]);
+        _fAt = _exAt >= 0 ? _exAt : pList.length;
+      }
+      pList.splice(_fAt, 0, {name: "文风档", role: "system", content: "", marker: true,
+        identifier: "flair", enabled: true, group: "定位标记", injection_position: "", injection_depth: null});
+    }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
     var guard = 0;
     while(pUsed > avail && guard++ < 200){

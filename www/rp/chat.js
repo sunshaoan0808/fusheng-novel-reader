@@ -97,6 +97,50 @@ function __cleanLeak(text){
   if(!stripped) return text;
   return lines.slice(i, j + 1).join("\n").trim();
 }
+/* ST 预设产物清洗（2026-12-06 天琴座实测驱动）：某些导入预设让模型先走
+ * 思维链模板，思考脚手架会漏进正文（begin▁of▁thinking 段、<think> 段），
+ * 并带一句「好的，这是你需求的最终输出：」式的元开场白。在酒馆里这类
+ * 东西靠正则扩展处理，浮生在传输层兜底：规则只认机器标记与整行元话术，
+ * 正常 RP 正文不可能命中；整段被剥空则返回空串，走上层空回复重试。
+ * 与 __cleanLeak 同一开关（cfg.cleanLeak===false 全关）。 */
+function __cleanStArtifacts(text){
+  if(!text || typeof text !== "string") return text;
+  if(text.trim() === "(空回复)") return text;
+  var out = text;
+  /* 占位符与正文粘连（旧续写路径的残留形态）时剥掉占位符前缀 */
+  if(out.indexOf("(空回复)") === 0 && out.slice(5).trim()) out = out.slice(5).trim();
+  /* 1) 成对思考块整体剥除 */
+  out = out.replace(/<｜begin▁of▁thinking｜>[\s\S]*?<｜end▁of▁thinking｜>/g, "");
+  out = out.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
+  /* 2) 未成对的思考起始标记：切到「最终输出」标记行为止（含标记行）；
+   *    没有标记行且标记在全文开头 40 字内，视为整段都是脚手架，切掉；
+   *    其余情况只剥标记本身，不赌正文边界。 */
+  var bi = out.indexOf("<｜begin▁of▁thinking｜>");
+  if(bi >= 0){
+    var rest = out.slice(bi);
+    var mm = rest.match(/[\s\S]*?最终输出[：:]?[ \t]*\n/);
+    if(mm) out = out.slice(0, bi) + rest.slice(mm[0].length);
+    else if(bi < 40) out = out.slice(0, bi);
+    else out = out.replace(/<｜begin▁of▁thinking｜>/g, "");
+  }
+  out = out.replace(/<｜end▁of▁thinking｜>/g, "");
+  /* 3) 首行元开场白：整行命中才剥，且后面还有正文 */
+  var lines = out.split("\n");
+  var fi = -1;
+  for(var k = 0; k < lines.length; k++){ if(lines[k].trim()){ fi = k; break; } }
+  if(fi >= 0 && lines.slice(fi + 1).some(function(x){ return !!x.trim(); })){
+    var first = lines[fi].trim();
+    if(/^(好的|好|嗯|OK|Okay)[，,、]?\s*这是(你|您)(所)?(需要|需求|要求)的(最终)?输出[：:]?$/i.test(first)
+      || /^以下是(你|您)?(所)?(需要|需求|要求)?的?(最终)?输出[：:]?$/.test(first)
+      || /^这是(你|您)?(所)?(需要|需求|要求)的?最终输出[：:]?$/.test(first)
+      || /^最终输出[：:]?$/.test(first)){
+      lines.splice(fi, 1);
+      out = lines.join("\n");
+    }
+  }
+  return out.trim();
+}
+function __cleanOut(text){ return __cleanStArtifacts(__cleanLeak(text)); }
 /* 参数入账（2026-11-27）：温度/topP/最大长度——不少质量问题是参数问题 */
 function __aiParams(t, topP, max){
   var p = {};
@@ -204,9 +248,13 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   var ch = d.choices && d.choices[0];
   var m = ch && ch.message;
   if(sink){ sink.reasoning = (m && (m.reasoning_content || m.reasoning)) || ""; sink.finish = (ch && ch.finish_reason) || ""; }
-  var text = ((m && m.content) || "(空回复)").trim();
-  /* 截断自动续写一次（与主请求共享同一截止） */
-  if(!ex._noContinue && looksTruncated(text, ch && ch.finish_reason)){
+  var rawText = ((m && m.content) || "").trim();
+  var text = rawText || "(空回复)";
+  /* 截断自动续写一次（与主请求共享同一截止）。正文为空时不续写：
+   * 2026-12-06 实测，推理模型思考吃满 token 时 content 为空但
+   * finish=length，旧逻辑拿「(空回复)」占位符当上文续写，占位符被
+   * 缝进正文漏给用户。空回复交回上层既有的重试兜底。 */
+  if(rawText && !ex._noContinue && looksTruncated(text, ch && ch.finish_reason)){
     try{
       var more = await continueOnce(c, messages, text, temperature,
         {topP: ex.topP, maxTokens: ex.maxTokens, signal: ts.signal});
@@ -359,7 +407,7 @@ async function complete(cfg, messages, temperature, modelOverride, extra){
       tag: (extra && extra.tag) || "", messages: __aiSnap(messages), reply: out,
       params: __aiParams(temperature, extra && extra.topP, extra && extra.maxTokens),
       thinking: sink.reasoning || "", finish: sink.finish || ""});
-    return cfg.cleanLeak === false ? out : __cleanLeak(out);
+    return cfg.cleanLeak === false ? out : __cleanOut(out);
   }catch(e){
     __aiEmit({ts: t0, ms: Date.now() - t0, model: modelOverride || cfg.model, stream: false,
       tag: (extra && extra.tag) || "", messages: __aiSnap(messages), reply: "",
@@ -379,7 +427,7 @@ async function stream(cfg, messages, opts, onToken){
       tag: (opts && opts.tag) || "", messages: __aiSnap(messages), reply: out,
       params: __aiParams(opts.temperature, opts.topP, opts.maxTokens),
       thinking: sink.reasoning || "", finish: sink.finish || ""});
-    return cfg.cleanLeak === false ? out : __cleanLeak(out);
+    return cfg.cleanLeak === false ? out : __cleanOut(out);
   }catch(e){
     /* 流式中断：用户实际看到的半截答复也要落盘（sink.partial 实时更新） */
     __aiEmit({ts: t0, ms: Date.now() - t0, model: cfg.model, stream: true,
@@ -439,7 +487,7 @@ async function completeTools(cfg, messages, temperature, tools, extra){
     __aiEmit({ts: Date.now(), ms: 0, model: cfg.model, stream: false, tag: "tools",
       messages: __aiSnap(messages), reply: text || ("[tool_calls] " + calls.map(function(x){ return x.name; }).join(",")),
       params: __aiParams(temperature), thinking: "", finish: ""});
-    return {text: cfg.cleanLeak === false ? text : __cleanLeak(text), calls: calls, native: calls.length > 0};
+    return {text: cfg.cleanLeak === false ? text : __cleanOut(text), calls: calls, native: calls.length > 0};
   }catch(e){
     /* 调用方已掐断（停止键/卡死看门狗）时不许偷偷换个无 signal 的请求重发：
      * 2026-12-03 实证——abort 被这里的兜底吞掉后又挂出一个 300 秒的请求，
@@ -454,6 +502,8 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
         completeTools: completeTools,
         visionComplete: visionComplete,
         cleanLeak: __cleanLeak,
+        cleanStArtifacts: __cleanStArtifacts,
+        cleanOut: __cleanOut,
         adapterFor: adapterFor};
 })();
 

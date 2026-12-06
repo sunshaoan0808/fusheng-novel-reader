@@ -261,6 +261,23 @@ function parseOptCard(text){
   if(opts.length < 2) return null;
   return {intro: parts[0].trim(), options: opts, tips: tips, full: m[0]};
 }
+/* SUOT 选项块（2026-12-06 天琴座等 ST 预设的尾部选项协议）：正文末尾
+ * <SUOT> 1. … 2. … </SUOT>，与 <small> 选项卡同构，解析成同一形状
+ * {intro, options, tips, full} 复用 optCardHTML 与 pickOption 全链路。 */
+function parseSuotCard(text){
+  var m = String(text || "").match(/<SUOT>([\s\S]*?)<\/SUOT>/i);
+  if(!m) return null;
+  var opts = [];
+  m[1].split("\n").forEach(function(ln){
+    var mm = String(ln).trim().match(/^\d{1,2}\s*[.、．)）:：]\s*(.+)$/);
+    if(mm && mm[1].trim().length >= 2) opts.push(mm[1].trim());
+  });
+  if(opts.length < 2) return null;
+  return {intro: "", options: opts, tips: "", full: m[0]};
+}
+function parseAnyOptCard(text){
+  return parseOptCard(text) || parseSuotCard(text);
+}
 function optCardHTML(card, active, idx){
   var nums = ["壹","贰","叁","肆","伍","陆"];
   var btns = card.options.map(function(o, i){

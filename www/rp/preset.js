@@ -30,7 +30,12 @@ var MARKER_PARTS = {
   dialogueExamples: "examples",
   worldInfoBefore: "loreBefore",
   worldInfoAfter: "lore",
-  chatHistory: "history"
+  chatHistory: "history",
+  /* 2026-12-06 第一步: 卡 systemPrompt/creatorNotes 与文风档的槽位。
+   * 标准 ST 预设没有这两个 marker, prompt.js 的 ST 分支会按经典序的相对位置
+   * 合成对应 marker 条目; 这里登记是为了让手写/第三方预设也能用同名 marker 显式定位。 */
+  sysprompt: "sysprompt",
+  flair: "flair"
 };
 
 function _load(){
@@ -40,20 +45,51 @@ function _load(){
 function _saveAll(a){ try{ localStorage.setItem(LS_KEY, JSON.stringify(a)); }
 catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("预设保存失败", e); } }
 
-function list(){ return _load(); }
+/* ---- 内置预设（preset_builtin.js 注册到 window.RP_PRESET_BUILTINS）----
+ * 独立脚本按需加载：未加载内置包时 list() 仍只返回用户预设，旧用例/旧页面
+ * 行为不变；加载后合并到列表最前。内置对象一律返回深拷贝，用户操作改不到
+ * 注册表本体。 */
+function _builtins(){
+  try{
+    var b = (typeof window !== "undefined") ? window.RP_PRESET_BUILTINS : null;
+    return Array.isArray(b) ? b : [];
+  }catch(e){ return []; }
+}
+function _isBuiltinId(id){
+  if(!id) return false;
+  var b = _builtins();
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return true;
+  return false;
+}
+function _clone(x){
+  try{ return JSON.parse(JSON.stringify(x)); }catch(e){ return x; }
+}
+
+function list(){
+  var b = _builtins().map(_clone);
+  return b.concat(_load());
+}
 function get(id){
   if(!id) return null;
+  var b = _builtins();
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _clone(b[i]);
   var a = _load();
-  for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === id) return a[i];
+  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return a[j];
   return null;
 }
 function save(p){
+  if(!p || _isBuiltinId(p.id)) return false; /* 内置预设只读, 拒绝覆盖 */
   var a = _load(), found = false;
   for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = p; found = true; break; }
   if(!found) a.push(p);
   _saveAll(a);
+  return true;
 }
-function remove(id){ _saveAll(_load().filter(function(p){ return !p || p.id !== id; })); }
+function remove(id){
+  if(_isBuiltinId(id)) return false; /* 内置预设不可删除 */
+  _saveAll(_load().filter(function(p){ return !p || p.id !== id; }));
+  return true;
+}
 
 /* 全局变量存取(ST setglobalvar/getglobalvar, 跨会话持久化) */
 function _getGlobals(){
@@ -91,31 +127,53 @@ function parseFile(json, fallbackName){
   });
   if(!prompts.length) return {ok: false, err: "empty"};
   /* ST 的 prompt_order 才是实际生效的配置（按角色覆盖启用状态和排序）。
-   * 忽略它会导致多启用几十条、prompt 体积失控。取第一条 prompt_order
-   * （导入的预设通常只有一条模板），按它的 enabled 和顺序重排。 */
+   * 忽略它会导致多启用几十条、prompt 体积失控。导出文件可含多组 order
+   * （每角色一组），取覆盖条目最多的一组（并列时优先 character_id
+   * 100001，即 ST 的默认模板组），按它的 enabled 和顺序重排。
+   * 采用门槛分两档：
+   * - 覆盖 >= 80%：按组内 enabled 覆盖，未入组条目保留原始启用状态。
+   * - 覆盖 < 80% 但组内条目 >= 30：这是作者的主配置组（组外条目是
+   *   备选库存，ST 里不进该角色的提示管理器），未入组条目一律禁用。
+   *   实测样本：天琴座 V2（144 条，双组 11/59）主组仅覆盖 41%，旧逻辑
+   *   两组都不采用、按原始 flags 只启用 12 条，丢掉四分之三配置。
+   * - 其余（只有十几条的残缺组）：视为导出残留，不采用。 */
   try{
     var po = d.prompt_order;
-    if(Array.isArray(po) && po.length && Array.isArray(po[0].order) && po[0].order.length){
-      var orderMap = {}, orderIdx = {};
-      po[0].order.forEach(function(o, i){
-        if(!o || !o.identifier) return;
-        orderMap[o.identifier] = (o.enabled !== false);
-        orderIdx[o.identifier] = i;
+    if(Array.isArray(po) && po.length){
+      var best = null;
+      po.forEach(function(g){
+        if(!g || !Array.isArray(g.order) || !g.order.length) return;
+        var om = {}, oi = {};
+        g.order.forEach(function(o, i){
+          if(!o || !o.identifier) return;
+          om[o.identifier] = (o.enabled !== false);
+          oi[o.identifier] = i;
+        });
+        var cc = prompts.filter(function(p){ return p.identifier in om; }).length;
+        if(!cc) return;
+        var cand = {map: om, idx: oi, cover: cc, len: g.order.length,
+                    isDefault: (g.character_id === 100001)};
+        if(!best || cand.cover > best.cover ||
+           (cand.cover === best.cover && cand.isDefault && !best.isDefault)){
+          best = cand;
+        }
       });
-      var hasAny = prompts.some(function(p){ return p.identifier in orderMap; });
-      /* 只有 prompt_order 覆盖了大部分条目时才采用；残缺的 order（比如只含
-       * 十几条）是导出时的角色残留，不能覆盖全局启用状态。 */
-      var coverCount = prompts.filter(function(p){ return p.identifier in orderMap; }).length;
-      if(hasAny && coverCount >= prompts.length * 0.8){
-        prompts.forEach(function(p){
-          if(p.identifier in orderMap) p.enabled = orderMap[p.identifier];
-        });
-        prompts.sort(function(a, b){
-          var ia = (a.identifier in orderIdx) ? orderIdx[a.identifier] : 1e9;
-          var ib = (b.identifier in orderIdx) ? orderIdx[b.identifier] : 1e9;
-          return ia - ib;
-        });
-        prompts.forEach(function(p, i){ p.pos = i; });
+      if(best){
+        var legacy = best.cover >= prompts.length * 0.8;
+        var mainGroup = !legacy && best.len >= 30;
+        if(legacy || mainGroup){
+          var orderMap = best.map, orderIdx = best.idx;
+          prompts.forEach(function(p){
+            if(p.identifier in orderMap) p.enabled = orderMap[p.identifier];
+            else if(mainGroup) p.enabled = false;
+          });
+          prompts.sort(function(a, b){
+            var ia = (a.identifier in orderIdx) ? orderIdx[a.identifier] : 1e9;
+            var ib = (b.identifier in orderIdx) ? orderIdx[b.identifier] : 1e9;
+            return ia - ib;
+          });
+          prompts.forEach(function(p, i){ p.pos = i; });
+        }
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -231,6 +289,19 @@ function _lastUserMessage(parts){
   return "";
 }
 
+/* marker 内容也走系统同款宏替换（2026-12-06 第一步）。
+ * 经典路径对卡字段统一用 RP_PROMPT.subMacros, ST 的 marker 分支此前直接把
+ * parts[key] 原样塞进 prompt, 导入卡 description 里的 {{char}}/{{user}} 会以
+ * 字面量泄漏给模型。优先复用 RP_PROMPT.subMacros（不另造宏引擎）；极端情况下
+ * 未加载 prompt.js 时退回本文件的 evalMacros。 */
+function _markerText(text, ctx){
+  var s = String(text == null ? "" : text);
+  if(!s) return "";
+  if(typeof RP_PROMPT !== "undefined" && typeof RP_PROMPT.subMacros === "function")
+    return RP_PROMPT.subMacros(s, ctx.charName, ctx.userName);
+  return evalMacros(s, ctx);
+}
+
 /* 按预设顺序组装 messages。disabled 条目跳过; 变量宏在单次组装内按顺序求值。
  * parts: {persona, charDesc, charPers, scenario, examples, loreBefore, lore,
  *         history:[{role,content}], charName, userName, lastUserMessage?}
@@ -257,7 +328,7 @@ function assemble(preset, parts){
         });
         return;
       }
-      var text = key ? String(parts[key] || "") : "";
+      var text = key ? _markerText(parts[key], ctx) : "";
       if(text) msgs.push({role: "system", content: text});
       return;
     }
@@ -327,12 +398,14 @@ function _rePos(p){
   (p.prompts || []).forEach(function(e, k){ if(e) e.pos = k; });
 }
 function addEntry(pid, entry){
+  if(_isBuiltinId(pid)) return null;
   var p = get(pid); if(!p) return null;
   p.prompts = p.prompts || [];
   p.prompts.push(normEntry(entry, p.prompts.length));
   save(p); return p;
 }
 function updateEntry(pid, i, fields){
+  if(_isBuiltinId(pid)) return null;
   var p = get(pid), e = p && p.prompts[i]; if(!e) return null;
   fields = fields || {};
   if(fields.name != null) e.name = String(fields.name).slice(0, 60) || e.name;
@@ -347,6 +420,7 @@ function updateEntry(pid, i, fields){
   save(p); return e;
 }
 function moveEntry(pid, i, delta){
+  if(_isBuiltinId(pid)) return null;
   var p = get(pid); if(!p || !p.prompts) return null;
   var j = i + delta;
   if(j < 0 || j >= p.prompts.length) return p;
@@ -354,6 +428,7 @@ function moveEntry(pid, i, delta){
   _rePos(p); save(p); return p;
 }
 function deleteEntry(pid, i){
+  if(_isBuiltinId(pid)) return null;
   var p = get(pid); if(!p || !p.prompts || !p.prompts[i]) return null;
   p.prompts.splice(i, 1); _rePos(p); save(p); return p;
 }

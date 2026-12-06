@@ -149,7 +149,8 @@ window.pickOption = async (idx, oi)=>{
   if(pickLock) return;
   const h = getHistSafe(chatHistKey());
   const m = h[idx]; if(!m || m.role!=="assistant") return;
-  const oc = parseOptCard(m.content); if(!oc || !oc.options[oi]) return;
+  const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(m.content) : parseOptCard(m.content);
+  if(!oc || !oc.options[oi]) return;
   pickLock = true;
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; }

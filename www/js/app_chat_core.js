@@ -63,10 +63,26 @@ function migrateRpCfgCtxOnce(){
 }
 migrateRpCfgCtxOnce();
 /* v37: 解析当前绑定的 ST 预设对象(未绑定返回 null); 传给 prompt 构建做预设组装 */
+/* v43 (2026-12-06): 按聊天绑定。返回当前会话的 chatId（与 nd_temp_/nd_maxtok_
+ * 同口径；群聊用成员名拼 key），不在聊天上下文时返回 null（只走全局）。 */
+function stPresetChatId(){
+try{
+if(typeof CHAT === "undefined" || !CHAT || typeof chatKey !== "function") return null;
+if(CHAT.mode === "traverse" && CHAT.travId) return "trav_" + CHAT.travId;
+const nm = (CHAT.mode === "group" && CHAT.members && CHAT.members.length) ? CHAT.members.join(",") : CHAT.name;
+if(!CHAT.runId || !nm) return null;
+return chatKey(CHAT.runId, nm);
+}catch(e){ return null; }
+}
 function resolveStPreset(){
 try{
 if(typeof RP_PRESET === "undefined") return null;
-return RP_PRESET.get(getRpCfg().stPreset) || null;
+/* 本聊天覆盖优先；未设置则跟随全局 stPreset。键: nd_stpreset_<chatId> */
+let id = null;
+const cid = stPresetChatId();
+if(cid){ try{ id = localStorage.getItem("nd_stpreset_" + cid); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+if(!id) id = getRpCfg().stPreset;
+return RP_PRESET.get(id) || null;
 }catch(e){ return null; }
 }
 const chatKey = (runId, name)=> `nd_chat_${runId}_${name}`;

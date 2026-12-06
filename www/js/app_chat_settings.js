@@ -697,6 +697,29 @@ window.showChatSettings = ()=>{
     mt = localStorage.getItem("nd_maxtok_" + chatId) || "";
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  // ST 预设 (per-chat 覆盖; 键 nd_stpreset_<chatId>)
+  var stpHtml = "";
+  try{
+    if(typeof RP_PRESET !== "undefined" && typeof RP_PRESET.list === "function"){
+      var stChatId = (typeof stPresetChatId === "function") ? stPresetChatId() : chatId;
+      var stOv = "";
+      try{ stOv = stChatId ? (localStorage.getItem("nd_stpreset_" + stChatId) || "") : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      var gCfg = (typeof getRpCfg === "function") ? getRpCfg() : {};
+      var gP = gCfg.stPreset ? RP_PRESET.get(gCfg.stPreset) : null;
+      var stOpts = RP_PRESET.list().map(function(p){
+        return '<option value="' + esc(p.id) + '"' + (p.id === stOv ? " selected" : "") + '>' + esc(p.name) + (p.builtin ? "（内置）" : "") + '</option>';
+      }).join("");
+      stpHtml = '<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🎭 本聊天预设</div>'
+        + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:6px">仅本次聊天生效；留空跟随全局设置。</div>'
+        + '<div style="display:flex;gap:8px;align-items:center">'
+        + '<select id="cs_stpreset" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">'
+        + '<option value=""' + (!stOv ? " selected" : "") + '>跟随全局' + (gP ? '（' + esc(gP.name) + '）' : '（当前未绑定）') + '</option>'
+        + stOpts + '</select>'
+        + '<button class="btn" style="font-size:calc(12px * var(--fs))" onclick="saveChatStPreset()">保存</button>'
+        + '</div></div>';
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   // 世界状态
   var wsHtml = "";
   try{
@@ -780,6 +803,8 @@ window.showChatSettings = ()=>{
       <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">留空用全局设置。温度越高越发散，0-2。</div>
     </div>
 
+    ${stpHtml}
+
     ${typeof RP_SOUL_CFG!=="undefined" ? `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔌 Soul 模型（本次聊天覆盖）</div>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:6px">覆盖角色卡上的绑定，仅本次聊天有效</div>
       <div style="display:flex;gap:8px;align-items:center">
@@ -852,6 +877,22 @@ window.saveChatParams = ()=>{
     if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   alert("已保存");
+};
+/* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
+window.saveChatStPreset = ()=>{
+  var sel = document.getElementById("cs_stpreset");
+  if(!sel) return;
+  var id = sel.value || "";
+  var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
+  if(!cid){ alert("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  try{
+    if(id) localStorage.setItem("nd_stpreset_" + cid, id);
+    else localStorage.removeItem("nd_stpreset_" + cid);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var nm = "";
+  try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  alert(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
+  showChatSettings();
 };
 window.saveChatSoulProfile = ()=>{
   var chatId = soulChatId();

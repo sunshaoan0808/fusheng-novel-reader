@@ -726,7 +726,8 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 let body = m.content, cardHTML = "";
 if(m.role==="assistant"){
 const oc = parseOptCard(m.content);
-if(oc){ body = m.content.replace(oc.full, "").trim(); cardHTML = optCardHTML(oc, idx===lastAI, idx); }
+const ocF = oc || ((typeof parseSuotCard === "function") ? parseSuotCard(m.content) : null);
+if(ocF){ body = m.content.replace(ocF.full, "").trim(); cardHTML = optCardHTML(ocF, idx===lastAI, idx); }
 }
 const isHit = !!__hitSet && __hitSet.has(idx);
 const isCur = isHit && SEARCH.hits[SEARCH.cur]===idx;

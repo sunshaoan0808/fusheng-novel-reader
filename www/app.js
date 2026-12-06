@@ -595,7 +595,7 @@ const cur = getRpCfg().stPreset || "";
 let html = `<option value="">不使用（经典组装）</option>`;
 RP_PRESET.list().forEach(p=>{
 const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
-html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}（${on}/${n} 启用）</option>`;
+html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
 });
 sel.innerHTML = html;
 }
@@ -629,6 +629,7 @@ const sel = document.getElementById("r_stpreset");
 const id = sel ? sel.value : "";
 if(!id){ alert("当前没有选择已导入的预设。"); return; }
 const p = RP_PRESET.get(id);
+if(p && p.builtin){ alert("「" + p.name + "」是内置预设，不能删除。"); return; }
 if(!confirm("删除预设「" + (p ? p.name : id) + "」？")) return;
 RP_PRESET.remove(id);
 const rc = getRpCfg();
@@ -663,16 +664,23 @@ if(!e.marker && e.injection_position === "chat") b += `<span class="badge">聊�
 if(e.enabled === false) b += `<span class="badge">停用</span>`;
 return b;
 }
+/* 2026-12-06 第一步: 内置预设只读。注册表层面 save/remove 已拒绝覆盖,
+ * UI 层再挡一道, 免得“点了保存却没生效”的困惑。 */
+function stPresetReadonly(pid){
+try{ const p = (typeof RP_PRESET !== "undefined") ? RP_PRESET.get(pid) : null; return !!(p && p.builtin); }
+catch(e){ return false; }
+}
 /* v38b: ST 任意组合。条目列表页: 新增 + 上移/下移排序 + 逐条开关 */
 function renderStPresetEntries(pid){
 __backAction = ()=>{ setNav("settings"); };
 const p = RP_PRESET.get(pid);
 if(!p){ setNav("settings"); return; }
+const ro = !!p.builtin;
 const total = p.prompts.length, on = p.prompts.filter(e=>e.enabled!==false).length;
 let html = `<button class="back" onclick="setNav('settings')">${icon("back")} 返回设置</button>
-<h2 style="margin:6px 0">${esc(p.name)}</h2>
-<div class="hint">${total} 条目，${on} 启用 · 点行编辑，右侧开关逐条启用/停用（停用条目不参与 prompt 组装）；↑↓ 调整组装顺序</div>
-<div class="btnrow"><button class="btn" onclick="stPresetAddEntry('${jq(pid)}')">${icon("plus")} 新增自定义条目</button></div>`;
+<h2 style="margin:6px 0">${esc(p.name)}${ro?' <span class="badge">内置</span>':''}</h2>
+<div class="hint">${total} 条目，${on} 启用 · 点行编辑，右侧开关逐条启用/停用（停用条目不参与 prompt 组装）；↑↓ 调整组装顺序${ro?" · 内置预设为只读，不能修改/删除":""}</div>`
++ (ro ? "" : `<div class="btnrow"><button class="btn" onclick="stPresetAddEntry('${jq(pid)}')">${icon("plus")} 新增自定义条目</button></div>`);
 let lastGroup = "\0";
 p.prompts.forEach((e, i)=>{
 const g = e.group || "";
@@ -693,6 +701,7 @@ view.innerHTML = html;
 window.scrollTo(0, 0);
 }
 window.stPresetToggleEntry = (pid, i)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const p = RP_PRESET.get(pid);
 if(!p || !p.prompts[i]) return;
 p.prompts[i].enabled = p.prompts[i].enabled === false ? true : false;
@@ -701,12 +710,14 @@ renderStPresetSel();
 renderStPresetEntries(pid);
 };
 window.stPresetMoveEntry = (pid, i, delta)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 if(typeof RP_PRESET.moveEntry !== "function") return;
 RP_PRESET.moveEntry(pid, i, delta);
 renderStPresetEntries(pid);
 };
 /* 新增自定义条目: 先建空条目, 直接进编辑页 */
 window.stPresetAddEntry = (pid)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const p = RP_PRESET.addEntry(pid, {name: "自定义条目", role: "system", content: "", group: "自定义"});
 if(!p) return;
 renderStPresetSel();
@@ -754,6 +765,7 @@ view.innerHTML = `<button class="back" onclick="renderStPresetEntries('${jq(pid)
 window.scrollTo(0, 0);
 };
 window.stPresetToggleEntryDetail = (pid, i)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const p = RP_PRESET.get(pid);
 if(!p || !p.prompts[i]) return;
 p.prompts[i].enabled = p.prompts[i].enabled === false ? true : false;
@@ -762,6 +774,7 @@ renderStPresetSel();
 stPresetEntryDetail(pid, i);
 };
 window.stPresetSaveEntry = (pid, i)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const name = document.getElementById("pe_name").value.trim();
 const role = document.getElementById("pe_role").value;
 const pos = document.getElementById("pe_pos").value;
@@ -773,6 +786,7 @@ renderStPresetEntries(pid);
 rpToast("已保存");
 };
 window.stPresetDelEntry = (pid, i)=>{
+if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const p = RP_PRESET.get(pid), e = p && p.prompts[i];
 if(!e || !confirm(`删除条目「${e.name}」？`)) return;
 RP_PRESET.deleteEntry(pid, i);
