@@ -10,9 +10,9 @@ const UI_LIGHT_ART = new Set([
   "data/charimg/honglou/jiabaoyu.jpg", "data/charimg/honglou/jiamu.jpg", "data/charimg/honglou/lindaiyu.jpg",
   "data/charimg/honglou/liulaolao.jpg", "data/charimg/honglou/qingwen.jpg", "data/charimg/honglou/qinzhong.jpg",
   "data/charimg/honglou/wangfuren.jpg", "data/charimg/honglou/wangxifeng.jpg", "data/charimg/honglou/xiren.jpg",
-  "data/charimg/honglou/xuebaochai.jpg", "data/charimg/shuihu/gongsunsheng.png", "data/charimg/shuihu/likui.png",
-  "data/charimg/shuihu/linchong.jpg", "data/charimg/shuihu/lujunyi.png", "data/charimg/shuihu/songjiang.jpg",
-  "data/charimg/shuihu/wusong.png", "data/charimg/shuihu/wuyong.gif"
+  "data/charimg/honglou/xuebaochai.jpg", "data/charimg/shuihu/gongsunsheng.jpg", "data/charimg/shuihu/likui.jpg",
+  "data/charimg/shuihu/linchong.jpg", "data/charimg/shuihu/lujunyi.jpg", "data/charimg/shuihu/songjiang.jpg",
+  "data/charimg/shuihu/wusong.jpg", "data/charimg/shuihu/wuyong.jpg"
 ]);
 /* 角色的画像：卡自带 img/avatar（导入卡、写卡）优先，否则查内置 CHARIMG。
    返回 {url, light, own}；own=卡自带（多为头像式构图，可直接裁成小头像）。 */

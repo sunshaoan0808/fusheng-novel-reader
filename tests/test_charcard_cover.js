@@ -47,7 +47,7 @@ t("无图用默认头像", h3.includes('src="bg/avatar_default.jpg"'));
 
 /* 4. CSS：封面加高 + covermeta 渐变在位 */
 const css = fs.readFileSync(WWW + "/style.css", "utf8");
-t("封面高度 186px", /\.charcover\{height:186px/.test(css));
+t("封面按立绘原比例 1:2（2026-12-06 改：186px 定高横条会把全身立绘切到腰部，真机实报）", /\.charcover\{aspect-ratio:1\/2/.test(css));
 t("covermeta 渐变规则", css.includes(".covermeta{") && css.includes("linear-gradient(180deg, rgba(10,8,4,0)"));
 t("钩子收为 2 行", /\.charbody \.s\{[^}]*-webkit-line-clamp:2/.test(css));
 
