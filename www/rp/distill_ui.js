@@ -231,6 +231,24 @@ function saveArbFor(run, ch, entry){
  * 走 DISTILL_PACKAGE.saveData 的既有分区约定 (localStorage + RP_STORE 大包
  * 搬家), 重开 App 仍在。只在本阶段成功 (未中止) 时覆盖, 中止轮保留上一版
  * 快照, 不会用半截数据把完整证据冲掉。 */
+/* 抽取失败汇总: 把账本审计里的 extract_failed 拒收按原因聚合, 供完成提示
+ * 与包页横幅共用。此前失败原因只躺在蒸馏审计页的拒收列表里, 进度与完成
+ * 提示一个字不提, 用户只看到「失败率高」却无从下手 (2026-12-06 实报)。 */
+function extractFailSummary(audit){
+  if(!audit) return null;
+  var failed = (audit.rejected || []).filter(function(r){ return r.kind === "extract_failed"; });
+  var skipped = (audit.stats && audit.stats.skippedChunks) || failed.length;
+  if(!skipped && !failed.length) return null;
+  var byReason = {};
+  failed.forEach(function(r){
+    var k = String(r.reason || "未知原因").slice(0, 60);
+    byReason[k] = (byReason[k] || 0) + 1;
+  });
+  var top = Object.keys(byReason).sort(function(x, y){ return byReason[y] - byReason[x]; }).slice(0, 3)
+    .map(function(k){ return k + (byReason[k] > 1 ? " ×" + byReason[k] : ""); });
+  return {skipped: skipped, reasons: top};
+}
+
 function persistLedgerEvidence(pkgId, profiles, chars){
   if(!pkgId || !profiles) return false;
   try{
@@ -1577,7 +1595,9 @@ async function onStartDistill(){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
       })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    prog("完成! 剧本包已生成", 100);
+    var _efs = extractFailSummary(profiles && profiles.ledgerAudit);
+    prog(_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
+      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成", 100);
     // 文风抽取 (后台，不阻塞)
     try{
       if(run.chunks && run.chunks.length && typeof DISTILL_STYLE !== "undefined"){
@@ -1643,6 +1663,17 @@ function openPackage(id){
       esc((e && e.message) || String(e)) + '</div></div>';
   }
   if(sessHint) qualityHtml = sessHint + qualityHtml;
+  try{
+    var _snap = DISTILL_PACKAGE.getData(id, "ledger");
+    var _efs2 = extractFailSummary(_snap && _snap.audit);
+    if(_efs2){
+      qualityHtml += '<div class="card" style="margin-bottom:12px;border:1px solid #f0ad4e">'
+        + '<div style="font-size:calc(13px * var(--fs));font-weight:600;color:#f0ad4e">⚠️ 上次蒸馏有 ' + _efs2.skipped + ' 个块抽取失败被跳过</div>'
+        + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
+        + esc(_efs2.reasons.join("；"))
+        + '<br>这些块没有落断点 —— 回蒸馏页重新上传同一本书续蒸，会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div></div>';
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wb = DISTILL_PACKAGE.getData(id, "worldbook");
   var wbCount = wb ? (wb.rules || []).length + (wb.locations || []).length + (wb.factions || []).length : 0;
   // M1: Memory Usage (Character.AI)

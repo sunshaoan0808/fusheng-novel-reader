@@ -94,23 +94,32 @@ var EXTRACT_SYSTEM = [
 ].join("\n");
 
 function parseFactArray(content){
-  var s = String(content || "").replace(/```json/gi, "```").replace(/```/g, "").trim();
+  return parseFactArrayDiag(content).arr;
+}
+
+/* 带诊断的解析: 失败时说清是哪一类 —— 空正文 / 没有数组 / JSON 不完整。
+ * 此前一律塌成「抽取输出解析失败」五个字, 用户只看到失败率高, 不知道是
+ * 网关掐了、模型只吐推理、还是输出被截断 (2026-12-06 用户实报)。 */
+function parseFactArrayDiag(content){
+  var raw = String(content || "");
+  var s = raw.replace(/```json/gi, "```").replace(/```/g, "").trim();
+  if(!s) return {arr: null, why: "模型返回空正文"};
   var a = s.indexOf("["), b = s.lastIndexOf("]");
   if(a >= 0 && b > a){
     var arr = null;
     try{ arr = JSON.parse(s.slice(a, b + 1)); }catch(e){ arr = null; }
-    if(Array.isArray(arr)) return arr;
+    if(Array.isArray(arr)) return {arr: arr, why: ""};
   }
-  if(a < 0) return null;
+  if(a < 0) return {arr: null, why: "回复里没有 JSON 数组 (回复 " + s.length + " 字, 疑似只输出了推理过程或闲聊)"};
   /* 整段解析失败 (多为输出被 token 上限截断在半途): 降级抢救已完整
    * 闭合的元素, 部分事实照常入账, 不再整块跳过。抢救只修信封,
    * 元素内容一字不改, 入账仍过 bookFact 的引文验真等全部守卫。 */
   var salvaged = salvageFactArray(s, a);
   if(salvaged){
     try{ salvaged.salvaged = true; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    return salvaged;
+    return {arr: salvaged, why: ""};
   }
-  return null;
+  return {arr: null, why: "JSON 不完整或不合法 (回复 " + s.length + " 字, 疑似输出被截断)"};
 }
 
 /* 截断抢救: 从数组起点逐个扫描顶层对象 (字符串/转义感知的括号配平),
@@ -168,7 +177,9 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
     {role: "system", content: sys},
     {role: "user", content: JSON.stringify(payload, null, 1)}
   ], {maxTokens: 4000, signal: opts.signal});
-  return parseFactArray(r && r.content);
+  var dg = parseFactArrayDiag(r && r.content);
+  if(!dg.arr) throw new Error("抽取解析失败: " + dg.why);
+  return dg.arr;
 }
 
 /* 已入账事实索引摘要: 只给类型+陈述摘要供抽取去重对照, 不给引文、不作真相。
@@ -668,6 +679,8 @@ async function distillNovelLedger(chunks, characters, opts){
       audit.rejected.push({kind: "extract_failed", charId: "", type: "", statement: "",
         chunkId: chunk.id, reason: String((extractErr && extractErr.message) || extractErr || "解析失败")});
       /* 不落 checkpoint: 与旧链口径一致, 失败块留给续跑重试, 不永久跳过 */
+      onProgress(done + 1, total, "账本跳过 " + chunk.id + " (抽取失败: " +
+        String((extractErr && extractErr.message) || extractErr || "解析失败").slice(0, 48) + ", 续蒸会重试)");
       done++; continue;
     }
     if(rawFacts.salvaged) audit.stats.salvagedChunks++;
@@ -823,6 +836,7 @@ return {
   /* 供单测/A-B harness 直接验守卫 */
   _bookFact: bookFact,
   _parseFactArray: parseFactArray,
+  _parseFactArrayDiag: parseFactArrayDiag,
   _salvageFactArray: salvageFactArray,
   _normStmt: normStmt,
   _isDuplicate: isDuplicate,
