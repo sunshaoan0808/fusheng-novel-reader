@@ -33,5 +33,16 @@ window.CHARAVATAR = {
 "清安录|凌清寒":"data/avatars/qinganlu/lingqinghan.jpg",
 "清安录|墨屠":"data/avatars/qinganlu/motu.jpg",
 "清安录|苏清婉":"data/avatars/qinganlu/suqingwan.jpg",
-"清安录|苏清鸢":"data/avatars/qinganlu/suqingyuan.jpg"
+"清安录|苏清鸢":"data/avatars/qinganlu/suqingyuan.jpg",
+"妈，既然世界明天重置……|江逾白":"data/avatars/mingri/jiangyubai.jpg",
+"妈，既然世界明天重置……|顾云澜":"data/avatars/mingri/guyunlan.jpg",
+"妈，既然世界明天重置……|王虎":"data/avatars/mingri/wanghu.jpg",
+"妈，既然世界明天重置……|周浩":"data/avatars/mingri/zhouhao.jpg",
+"妈，既然世界明天重置……|钟承":"data/avatars/mingri/zhongcheng.jpg",
+"妈，既然世界明天重置……|沈泽":"data/avatars/mingri/shenze.jpg",
+"妈，既然世界明天重置……|陆宇":"data/avatars/mingri/luyu.jpg",
+"妈，既然世界明天重置……|小敏":"data/avatars/mingri/xiaomin.jpg",
+"妈，既然世界明天重置……|王太太":"data/avatars/mingri/wangtaitai.jpg",
+"妈，既然世界明天重置……|李大":"data/avatars/mingri/lida.jpg",
+"妈，既然世界明天重置……|李二":"data/avatars/mingri/lier.jpg"
 };

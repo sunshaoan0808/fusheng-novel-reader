@@ -44,5 +44,16 @@ window.CHARIMG = {
 "旧梦怪诞|林栀":"data/charimg/jiumeng/linzhi.jpg",
 "旧梦怪诞|陈青":"data/charimg/jiumeng/chenqing.jpg",
 "旧梦怪诞|小萌":"data/charimg/jiumeng/xiaomeng.jpg",
-"旧梦怪诞|黄豆":"data/charimg/jiumeng/huangdou.jpg"
+"旧梦怪诞|黄豆":"data/charimg/jiumeng/huangdou.jpg",
+"妈，既然世界明天重置……|江逾白":"data/charimg/mingri/jiangyubai.jpg",
+"妈，既然世界明天重置……|顾云澜":"data/charimg/mingri/guyunlan.jpg",
+"妈，既然世界明天重置……|王虎":"data/charimg/mingri/wanghu.jpg",
+"妈，既然世界明天重置……|周浩":"data/charimg/mingri/zhouhao.jpg",
+"妈，既然世界明天重置……|钟承":"data/charimg/mingri/zhongcheng.jpg",
+"妈，既然世界明天重置……|沈泽":"data/charimg/mingri/shenze.jpg",
+"妈，既然世界明天重置……|陆宇":"data/charimg/mingri/luyu.jpg",
+"妈，既然世界明天重置……|小敏":"data/charimg/mingri/xiaomin.jpg",
+"妈，既然世界明天重置……|王太太":"data/charimg/mingri/wangtaitai.jpg",
+"妈，既然世界明天重置……|李大":"data/charimg/mingri/lida.jpg",
+"妈，既然世界明天重置……|李二":"data/charimg/mingri/lier.jpg"
 };

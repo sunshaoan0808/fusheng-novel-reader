@@ -77,5 +77,27 @@
   "has_plot": true,
   "scope": null,
   "has_worldcard": true
+ },
+ {
+  "run_id": "mingri_chongzhi",
+  "novel": "妈，既然世界明天重置……",
+  "characters": [
+   "周浩",
+   "小敏",
+   "李二",
+   "李大",
+   "江逾白",
+   "沈泽",
+   "王太太",
+   "王虎",
+   "钟承",
+   "陆宇",
+   "顾云澜"
+  ],
+  "n_chunks": 43,
+  "n_profiles": 11,
+  "has_plot": true,
+  "has_worldcard": true,
+  "scope": null
  }
 ]
