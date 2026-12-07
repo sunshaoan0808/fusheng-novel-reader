@@ -265,6 +265,19 @@ function directorBlock(state){
     if(_apl.length)
       lines.push("【称谓】（按原著称呼，勿自创）\n" + _apl.join("\n"));
   }
+  /* 人物锚（2026-12-07 实测修）：演员模型会把人物叫成自创的名字
+     （明日重置 App 实跑：顾云澜把江逾白叫成了"白昊"）。本场人物全名
+     钉进导演素材，姓名只许原著口径，不许自创/改写。 */
+  var _anchorNames = actorNames(state.runId, node);
+  if(_anchorNames.length)
+    lines.push("【人物锚】本场人物：" + _anchorNames.join("、")
+      + "。人物姓名以原著为准，严禁改写或自创姓名（不得把人物叫成未出场的其他名字）；"
+      + "称呼按称谓表与原著习惯，不得自创称呼。");
+  /* 时空锚（2026-12-07 实测修）：正文时间曾与原著季节打架（高考季
+     写成秋天、同一段里阶段自相矛盾）。本幕背景自带时令与阶段，钉进素材。 */
+  if(stage && stage.description)
+    lines.push("【时空锚】本幕背景：" + cut(stage.description, 140)
+      + "正文涉及的时令、日期与事件阶段以本幕背景及原著为准，不得自创与之冲突的时间信息。");
   /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
    * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
   if(directorMode() === "free")

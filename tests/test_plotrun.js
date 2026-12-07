@@ -237,5 +237,27 @@ await t("跨幕依赖不阻塞：后幕节点依赖前幕事件时仍可走完�
   assert.strictEqual(st.currentNodeId, null);
   assert.strictEqual(P.isFinished(st), true);
 });
+/* ---- 2026-12-07 人物锚/时空锚（明日重置实跑修：错名「白昊」+ 季节打架） ---- */
+await t("directorBlock：人物锚钉全名、时空锚带本幕背景", ()=>{
+  const { P } = mkCtx(WC);
+  const st = P.start("wctest", "stage-00"); /* 当前节点 e0：actorIds 主角A；stage-00 description=主角出场。 */
+  const blk = P.directorBlock(st);
+  assert.ok(blk.indexOf("【人物锚】") >= 0, "有人物锚");
+  assert.ok(blk.indexOf("主角A") >= 0, "人物锚含本场人物全名");
+  assert.ok(blk.indexOf("严禁改写或自创姓名") >= 0, "人物锚含禁自创姓名");
+  assert.ok(blk.indexOf("【时空锚】") >= 0, "有时空锚");
+  assert.ok(blk.indexOf("主角出场。") >= 0, "时空锚带本幕背景原文");
+});
+await t("directorBlock：无演员节点不输出人物锚（不空钉）", ()=>{
+  const { P } = mkCtx(WC);
+  const st = P.start("wctest", "stage-00");
+  P.completeNode(st, "event-e0", "x");
+  P.completeNode(st, "event-e1", "x"); /* 当前节点 e2：actorIds 为空 */
+  const blk = P.directorBlock(st);
+  assert.ok(blk.indexOf("【人物锚】") < 0, "无演员时不输出人物锚");
+  assert.ok(blk.indexOf("【时空锚】") >= 0, "时空锚仍在（幕背景与演员无关）");
+});
+
 console.log("\n" + n + " pass, 0 fail");
 })().catch(e=>{ console.error("FAIL:", e); process.exit(1); });
+

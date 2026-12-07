@@ -137,6 +137,12 @@ t("世界模板识别", ()=>{
 assert.strictEqual(W.detectWorld({novel:"水浒传全本"}), "shuihu");
 assert.strictEqual(W.detectWorld({worldName:"红楼梦·大观园"}), "honglou");
 assert.strictEqual(W.detectWorld({novel:"原创都市"}), "modern");
+assert.strictEqual(W.detectWorld({novel:"妈，既然世界明天重置……"}), "mingri");
+const mst = W.ensure("c15", {novel:"妈，既然世界明天重置……"});
+assert.strictEqual(mst.m, 6, "明日重置开局在六月（高考季），不是通用现代模板的九月");
+assert.strictEqual(mst.d, 8, "循环日 6 月 8 日（原著第 2 章明示）");
+assert.strictEqual(W.curPlace(mst).name, "家");
+assert.ok(W.renderPrompt("c15", {novel:"妈，既然世界明天重置……"}).indexOf("夏") >= 0, "注入季节为夏");
 const st = W.ensure("c14", {novel:"水浒传"});
 assert.strictEqual(W.curPlace(st).name, "梁山泊");
 assert.strictEqual(st.era, "宣和");

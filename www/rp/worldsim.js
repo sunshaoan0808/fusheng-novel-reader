@@ -59,6 +59,15 @@ places: [
 {id: "jy", name: "荆州", desc: "刘备暂居，卧龙未出", mood: "暗流涌动，静待风云"},
 {id: "jd", name: "江东", desc: "孙氏基业，周瑜掌军", mood: "水军威武，少年意气"},
 ], start: "xc"},
+mingri: {label: "明日重置", mode: "modern", y: 2026, m: 6, d: 8, min: 390,
+places: [
+{id: "jia", name: "家", desc: "顾云澜与江逾白的家，高档小区，顾云澜把一切收拾得一丝不苟", mood: "表面平静，暗涌都在饭桌上"},
+{id: "xuexiao", name: "学校", desc: "高考考场所在学校，铃声一响人生分流", mood: "紧张、燥热"},
+{id: "cangku", name: "旧仓库区", desc: "江逾白藏机车的地方，路灯坏了一半", mood: "偏僻、自由"},
+{id: "daqiao", name: "江滩大桥", desc: "凌晨骑行冲过的桥，看日出的地方", mood: "开阔、释然"},
+{id: "lanweilou", name: "城西烂尾楼", desc: "王虎一伙被带去见「老板」的地方", mood: "荒废、危险"},
+{id: "naicha", name: "奶茶店", desc: "学校门口的奶茶店，小敏打工的地方", mood: "市井、甜腻"},
+], start: "jia"},
 modern: {label: "现代", mode: "modern", y: 2026, m: 9, d: 30, min: 480,
 places: [
 {id: "apt", name: "市中心公寓", desc: "你租住的高层公寓，落地窗看得到江", mood: "安静私密，灯火可亲"},
@@ -85,6 +94,7 @@ var s = String(hint.novel || "") + " " + String(hint.worldName || "");
 if(/红楼/.test(s)) return "honglou";
 if(/水浒/.test(s)) return "shuihu";
 if(/三国/.test(s)) return "sanguo";
+if(/明日重置|世界明天重置/.test(s)) return "mingri";
 return "modern";
 }
 
