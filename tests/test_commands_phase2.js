@@ -3,7 +3,8 @@
  * distill_status 的会话/准备/无任务三态；distill_candidates 的名单字段；
  * distill_set_grade 写回剧本包 distillModes + 准备状态 charModes 并读回；
  * distill_discover 走真实 DISTILL_DISCOVER.discover（DISTILL_LLM.chat 打桩，
- * 绝不真跑 LLM）并写回准备状态；distill_start/upgrade 的未接通占位。
+ * 绝不真跑 LLM）并写回准备状态；distill_start/distill_upgrade 接通后
+ * 委托 DISTILL_UI.startDistill/startUpgrade（桩记调用）与入口缺失时的结构化报错。
  * 运行：node tests/test_commands_phase2.js
  */
 const fs = require("fs");
@@ -93,8 +94,11 @@ ctx.DISTILL_LLM = {
   }
 };
 
-/* 蒸馏界面导出的纯函数桩（commands.js 只调这三个公开纯函数） */
+/* 蒸馏界面导出桩：三个纯函数 + start/upgrade 真入口（接通后 commands.js 委托调用） */
+const uiCalls = {startDistill: 0, startUpgrade: []};
 ctx.DISTILL_UI = {
+  startDistill: async () => { uiCalls.startDistill++; },
+  startUpgrade: async (pkgId, name) => { uiCalls.startUpgrade.push([pkgId, name]); },
   defaultPickCount: (total, saved, fallback) => {
     let n = parseInt(saved, 10);
     if(!(n > 0)) n = parseInt(fallback, 10);
@@ -157,9 +161,11 @@ const PREP_KEY = "nd_distill_prep_" + hash("测试书");
     .every(id => !CMD.get(id).ro));
   t("四条写命令均有 summary", ["distill_discover", "distill_set_grade", "distill_start", "distill_upgrade"]
     .every(id => typeof CMD.get(id).summary === "function"));
-  t("start/upgrade desc 标注未接通",
-    CMD.get("distill_start").desc.indexOf("未接通") >= 0 &&
-    CMD.get("distill_upgrade").desc.indexOf("未接通") >= 0);
+  t("start/upgrade desc 已接通（指向 DISTILL_UI 真入口）",
+    CMD.get("distill_start").desc.indexOf("未接通") < 0 &&
+    CMD.get("distill_start").desc.indexOf("DISTILL_UI.startDistill") >= 0 &&
+    CMD.get("distill_upgrade").desc.indexOf("未接通") < 0 &&
+    CMD.get("distill_upgrade").desc.indexOf("DISTILL_UI.startUpgrade") >= 0);
 
   /* ---------- 种子：一个剧本包 + 准备状态 + 未完成会话 ---------- */
   const pkg = PKG.createPackage("测试书");
@@ -238,12 +244,44 @@ const PREP_KEY = "nd_distill_prep_" + hash("测试书");
   t("discover 无文本时明确报错", out.indexOf("没有已载入的待蒸文本") >= 0);
   origRegistry = savedReg;
 
-  /* ---------- start / upgrade 占位 ---------- */
+  /* ---------- distill_start / distill_upgrade（已接通，委托真入口） ---------- */
   out = await callA("distill_start");
-  t("start 未接通并给 UI 位置", out.indexOf("未接通") >= 0 && out.indexOf("distill_ui.js:1360") >= 0);
+  t("start 调用到 DISTILL_UI.startDistill", uiCalls.startDistill === 1);
+  t("start 返回回执而非错误", typeof out === "string" && out.indexOf("蒸馏启动入口") >= 0);
+
+  /* upgrade 只对粗蒸档有效：把包内薛宝钗直接设回粗蒸（夹具直写）。
+   * 不走 distill_set_grade：上面刚跑过 discover，新 prep 已按设计与旧包脱钩
+   * （pkgId=null，见 commands.js distillPersistDiscovered 注释），
+   * set_grade 只会写进新 prep、动不到这个既有包——那正是生产语义。 */
+  const pkgU = PKG.getPackage(pkg.id);
+  pkgU.distillModes["薛宝钗"] = "batch";
+  PKG.updatePackage(pkgU);
   out = await callA("distill_upgrade", {name: "薛宝钗"});
-  t("upgrade 未接通并给 UI 位置", out.indexOf("未接通") >= 0 &&
-    out.indexOf("distill_ui.js:2079") >= 0 && out.indexOf("薛宝钗") >= 0);
+  t("upgrade 调用到 DISTILL_UI.startUpgrade", uiCalls.startUpgrade.length === 1);
+  t("upgrade 参数映射正确（pkg.id + name）",
+    uiCalls.startUpgrade[0] && uiCalls.startUpgrade[0][0] === pkg.id &&
+    uiCalls.startUpgrade[0][1] === "薛宝钗");
+  t("upgrade 返回回执而非错误", typeof out === "string" && out.indexOf("精蒸补蒸入口") >= 0);
+
+  /* 参数/状态不合法：结构化错误，不抛崩 */
+  out = await callA("distill_upgrade", {});
+  t("upgrade 缺 name 返回 {err}", !!out && typeof out.err === "string" && out.err.indexOf("name") >= 0);
+  out = await callA("distill_upgrade", {name: "不存在的人"});
+  t("upgrade 未知角色返回 {err}", !!out && out.err && out.err.indexOf("找不到角色") >= 0);
+  out = await callA("distill_upgrade", {name: "林黛玉"});
+  t("upgrade 已是精蒸档返回 {err}", !!out && out.err && out.err.indexOf("已经是精蒸档") >= 0);
+  t("非法调用不触达真入口", uiCalls.startUpgrade.length === 1);
+
+  /* 入口缺失：返回结构化错误而非抛崩 */
+  const sd = ctx.DISTILL_UI.startDistill, su = ctx.DISTILL_UI.startUpgrade;
+  delete ctx.DISTILL_UI.startDistill;
+  delete ctx.DISTILL_UI.startUpgrade;
+  out = await callA("distill_start");
+  t("start 入口缺失返回 {err}", !!out && out.err && out.err.indexOf("startDistill 不可用") >= 0);
+  out = await callA("distill_upgrade", {name: "薛宝钗"});
+  t("upgrade 入口缺失返回 {err}", !!out && out.err && out.err.indexOf("startUpgrade 不可用") >= 0);
+  ctx.DISTILL_UI.startDistill = sd;
+  ctx.DISTILL_UI.startUpgrade = su;
 
   /* ---------- 无任务三态 ---------- */
   Object.keys(store).forEach(k => { delete store[k]; });

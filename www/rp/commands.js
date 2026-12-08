@@ -876,19 +876,57 @@ async function cmdDistillDiscover(args){
     top.join("、") + (chars.length > 10 ? " 等" : "") + "。结果已写回准备状态；回蒸馏页重新载入同一本书会自动恢复。";
 }
 
-/* ================= distill_start / distill_upgrade（占位，入口未公开） ================= */
-function cmdDistillStart(){
-  return "未接通：蒸馏启动入口 onStartDistill 未在 DISTILL_UI 公开 API 导出" +
-    "（www/rp/distill_ui.js:1360 定义，:1281 只绑定到「确认，开始蒸馏」按钮 #d_confirm）。" +
-    "命令层在不改 distill_ui.js 的前提下无法调用它。请在蒸馏页第 4 步点「确认，开始蒸馏」。";
+/* ================= distill_start / distill_upgrade ================= */
+async function cmdDistillStart(){
+  if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startDistill !== "function")
+    return {err: "蒸馏启动入口 DISTILL_UI.startDistill 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
+  try{
+    await DISTILL_UI.startDistill();
+  }catch(e){
+    return {err: "启动蒸馏失败：" + ((e && e.message) || e)};
+  }
+  return "已调用蒸馏启动入口（与蒸馏页第 4 步「确认，开始蒸馏」是同一个函数）。进度用 distill_status 查看；" +
+    "若界面提示缺少选中角色或剧本包，说明准备流程没走完，请先跑 distill_discover 或回蒸馏页完成前 3 步。";
 }
-function cmdDistillUpgrade(args){
-  var name = String((args && args.name) || "").trim();
-  return "未接通：单人补蒸入口 startUpgrade 未在 DISTILL_UI 公开 API 导出" +
-    "（www/rp/distill_ui.js:2079 定义，:3001 由「⬆ 精蒸补蒸」按钮 upgradeChar 触发）" +
-    (name ? "，无法直接补蒸「" + name + "」" : "") +
-    "。请在剧本包角色页点「⬆ 精蒸补蒸」。底层引擎入口是 DISTILL_CORE.distillNovel(chunks,[name],{charModes:{name:'full'}})" +
-    "（distill_ui.js:2144），但它还需要 run/进度/落卡配套，命令层不重复实现。";
+async function cmdDistillUpgrade(args){
+  args = args || {};
+  var name = String(args.name || "").trim();
+  if(!name) return {err: "要给角色名 name。"};
+  if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startUpgrade !== "function")
+    return {err: "单人补蒸入口 DISTILL_UI.startUpgrade 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
+  await ensureDistillPkg();
+  var ctx = distillResolveCtx(args), pkg = ctx.pkg;
+  var pkgHasChar = !!pkg && Array.isArray(pkg.characters) &&
+    pkg.characters.some(function(c){ return c.name === name; });
+  if(!pkg || !pkgHasChar){
+    /* 兜底定位：没点名目标时 resolveCtx 按「准备状态权威」口径可能给不出包
+     * （如刚跑过一次新发现、prep 已与旧包脱钩）。补蒸是按人找包的命令：
+     * 全架扫描含该角色的包，粗蒸档唯一命中才用；多命中报歧义请点名。 */
+    var cands = distillPkgList().map(function(e){ return distillPkgGet(e && e.id); })
+      .filter(function(p){
+        return p && Array.isArray(p.characters) &&
+          p.characters.some(function(c){ return c.name === name; });
+      });
+    var batchCands = cands.filter(function(p){ return distillPkgMode(p, name) === "batch"; });
+    if(batchCands.length === 1) pkg = batchCands[0];
+    else if(batchCands.length > 1)
+      return {err: "有 " + batchCands.length + " 个剧本包都把「" + name + "」列为粗蒸待补蒸，请用 pkgId 或 novel 指定是哪一本。"};
+    else if(cands.length) pkg = cands[0];   /* 含其名但非粗蒸：落回下面的档位错误 */
+    else if(!pkg)
+      return {err: "找不到角色「" + name + "」：没有任何剧本包收录这个角色（可用 pkgId 或 novel 指定，或先在蒸馏页完成角色发现）。"};
+  }
+  var pkgChars = Array.isArray(pkg.characters) ? pkg.characters : [];
+  if(!pkgChars.some(function(c){ return c.name === name; }))
+    return {err: "找不到角色「" + name + "」：它不在剧本包 " + pkg.id + "（《" + (pkg.novel || "未命名") + "》）的名单里。"};
+  if(distillPkgMode(pkg, name) !== "batch")
+    return {err: "「" + name + "」已经是精蒸档了，不用补蒸（要改内容请用角色页的修订/重蒸）。"};
+  try{
+    await DISTILL_UI.startUpgrade(pkg.id, name);
+  }catch(e){
+    return {err: "补蒸失败：" + ((e && e.message) || e)};
+  }
+  return "已对「" + name + "」调用精蒸补蒸入口（剧本包 " + pkg.id + "，与角色页「⬆ 精蒸补蒸」是同一个函数）。" +
+    "注意：补蒸要读原文，若蒸馏页当前没载入《" + (pkg.novel || "该书") + "》的 .txt，界面会提示先上传，不会真的开跑。";
 }
 
 /* ================= 注册表 ================= */
@@ -965,13 +1003,13 @@ var DISTILL_COMMANDS = [
       return "把角色「" + (a && a.name || "?") + "」设为" + label;
     }},
   {id: "distill_start",
-    desc: "【未接通】按当前选择与分级启动蒸馏。启动入口 onStartDistill 未在 DISTILL_UI 公开 API 导出，命令层只能提示去蒸馏页点「确认，开始蒸馏」",
+    desc: "按当前选择与分级启动蒸馏，调 DISTILL_UI.startDistill（与蒸馏页第 4 步「确认，开始蒸馏」同一入口，会调用模型）。前提是准备流程已走完（已发现角色、已勾选、已建包），否则界面入口会拒绝",
     args: "{}", run: cmdDistillStart,
-    summary: function(){ return "启动蒸馏（入口未接通，仅提示）"; }},
+    summary: function(){ return "启动蒸馏（会调用模型，走全套蒸馏链）"; }},
   {id: "distill_upgrade",
-    desc: "【未接通】对单个角色补蒸/升级为精蒸。单人入口 startUpgrade 未在 DISTILL_UI 公开 API 导出，命令层只能提示去角色页点「⬆ 精蒸补蒸」",
-    args: "{name}", run: cmdDistillUpgrade,
-    summary: function(a){ return "补蒸「" + (a && a.name || "?") + "」（入口未接通）"; }},
+    desc: "对单个粗蒸角色补蒸/升级为精蒸，调 DISTILL_UI.startUpgrade(pkgId, name)（与角色页「⬆ 精蒸补蒸」同一入口，会调用模型）。只对粗蒸档角色有效；可用 pkgId 或 novel 指定书目",
+    args: "{name, pkgId? | novel?}", run: cmdDistillUpgrade,
+    summary: function(a){ return "把「" + (a && a.name || "?") + "」从粗蒸补蒸为精蒸（会调用模型）"; }},
 ];
 DISTILL_COMMANDS.forEach(function(c){ c._distill = 1; });
 

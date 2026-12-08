@@ -2750,6 +2750,9 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   backupCharCard: backupCharCard, restoreBackupCard: restoreBackupCard,
   restoreBackup: restoreBackup, saveCardFor: saveCardFor,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
+  /* 命令层二期接通（2026-12-08）：蒸馏启动/单人补蒸的真入口。
+   * 只加导出指向既有实现（onStartDistill / startUpgrade），不改行为、不改签名。 */
+  startDistill: onStartDistill, startUpgrade: startUpgrade,
   requestChange: requestChange, confirmChange: confirmChange,
   editFact: editFact, saveFact: saveFact, deleteFact: deleteFact, addFact: addFact, recompileCard: recompileCard,
   showWorldbook: showWorldbook,
