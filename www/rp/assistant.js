@@ -1377,6 +1377,24 @@ var TOOLS = {
   plot_complete_node: {desc: "把当前剧情节点标记为完成", args: "{nodeId?}", run: wCompleteNode,
     summary: function(){ return "把当前剧情节点标记为完成"; }},
 };
+/* ================= 命令层合并 (2026-12-08) =================
+ * 新能力统一在 rp/commands.js 的注册表里定义；上面 46 个旧工具原样保留、不迁移。
+ * 合并只补空缺、不覆盖同名旧工具。commands.js 若晚于本文件加载，或二期/三期
+ * 运行期 register 新命令，都会经 ASSISTANT._mergeCommands 再次并入。 */
+function mergeCommands(){
+  var n = 0;
+  try{
+    if(typeof RP_COMMANDS === "undefined" || !RP_COMMANDS || typeof RP_COMMANDS.list !== "function") return 0;
+    RP_COMMANDS.list().forEach(function(c){
+      if(!c || !c.id || TOOLS[c.id]) return;
+      TOOLS[c.id] = {ro: c.ro ? 1 : 0, desc: c.desc || c.id,
+        args: c.args || "{}", run: c.run, summary: c.summary, _cmd: 1};
+      n++;
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return n;
+}
+mergeCommands();
 function toolCatalog(){
   return Object.keys(TOOLS).map(function(n){
     var t = TOOLS[n];
@@ -1953,7 +1971,9 @@ async function execPending(cfg, callChat, ctx, hooks){
   var tool = TOOLS[p.name], out;
   var snap = null;
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ out = tool.run(p.args || {}, ctx || {}); }
+  /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
+   * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
+  try{ out = await tool.run(p.args || {}, ctx || {}); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
   var undoLabel = null;
   try{
@@ -2058,5 +2078,6 @@ return {
   searchKB: searchKB,
   detectCreateIntent: function(){ return null; },
   _tools: TOOLS,
+  _mergeCommands: mergeCommands,
 };
 })();

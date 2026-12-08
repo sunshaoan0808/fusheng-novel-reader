@@ -400,7 +400,26 @@ function shelfRecent(n){
     .filter(x => x.runId && x.name && (x.st.s > 0 || x.st.t > 0))
     .sort((a, b) => ((isChatPinned(b.runId, b.name) ? 1 : 0) - (isChatPinned(a.runId, a.name) ? 1 : 0)) || ((b.st.last || 0) - (a.st.last || 0))).slice(0, n || 10);
 }
-/* 上次聊天：nd_chat_last（startChat/switchChat 写入）+ 该会话确有记录 */
+/* 相对时间：书架「继续上次」卡用（刚刚 / 3 小时前 / 昨天 / 12 月 3 日）。
+   now 可注入便于单测固定时钟；未来时间（用户改系统时间）按「刚刚」处理，不出现负数。 */
+function shelfRelTime(ts, now){
+  ts = Number(ts) || 0;
+  if(!ts) return "";
+  now = Number(now) || Date.now();
+  const mins = Math.floor(Math.max(0, now - ts) / 60000);
+  if(mins < 1) return "刚刚";
+  if(mins < 60) return mins + " 分钟前";
+  const hrs = Math.floor(mins / 60);
+  if(hrs < 24) return hrs + " 小时前";
+  const days = Math.floor(hrs / 24);
+  if(days === 1) return "昨天";
+  if(days < 7) return days + " 天前";
+  const d = new Date(ts), n = new Date(now);
+  const md = (d.getMonth() + 1) + " 月 " + d.getDate() + " 日";
+  return d.getFullYear() === n.getFullYear() ? md : d.getFullYear() + " 年 " + md;
+}
+/* 上次聊天：nd_chat_last（startChat/switchChat 写入）+ 该会话确有记录。
+   ts 取最后一条消息的 ts（真实最后活动），缺失才回落到游玩统计的 last。 */
 function shelfLastChat(){
   let v = null;
   try{ v = localStorage.getItem("nd_chat_last"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -412,8 +431,11 @@ function shelfLastChat(){
   if(!h.length && !(st.s > 0)) return null;
   let snip = "";
   for(let j = h.length - 1; j >= 0; j--){ if(h[j] && h[j].role === "assistant" && h[j].content){ snip = String(h[j].content); break; } }
+  if(!snip && h.length) snip = String((h[h.length - 1] || {}).content || ""); /* 只有用户句时退而用最后一句，不留空摘要 */
   snip = snip.replace(/[*#>`]/g, "").replace(/\s+/g, " ").trim();
-  return {runId: runId, name: name, novel: shelfNovelOf(runId), snip: snip.length > 40 ? snip.slice(0, 40) + "…" : snip, turns: st.t || 0};
+  const tail = h.length ? h[h.length - 1] : null;
+  const ts = Math.max(Number(st.last) || 0, (tail && Number(tail.ts)) || 0);
+  return {runId: runId, name: name, novel: shelfNovelOf(runId), snip: snip.length > 40 ? snip.slice(0, 40) + "…" : snip, turns: st.t || 0, ts: ts};
 }
 window.resumeLastChat = ()=>{ const l = shelfLastChat(); if(l) startChat(l.runId, l.name); };
 /* 每本书「已结识 X/Y 人」：开过局的角色数 / 书中角色数 */
@@ -429,10 +451,12 @@ function shelfTopHTML(){
   const recent = shelfRecent(10);
   let h = "";
   if(last){
-    const p = charPortrait(last.runId, last.name);
+    const when = shelfRelTime(last.ts);
     h += `<button class="resume" onclick="resumeLastChat()" aria-label="继续上次：和${esc(last.name)}的聊天">`
-      + (p ? `<span class="resume-img${p.light ? " light" : ""}" style="background-image:url(&quot;${esc(p.url)}&quot;)" aria-hidden="true"></span>` : "")
-      + `<span class="resume-txt"><span class="resume-k">继续上次</span>`
+      + chatAvatarHTML(last.runId, last.name, "lg")
+      + `<span class="resume-txt"><span class="resume-k"><span>继续上次</span>`
+      + (when ? `<span class="resume-t">${esc(when)}</span>` : "")
+      + `</span>`
       + `<span class="resume-n">${esc(last.name)}<span class="resume-b">${esc(last.novel ? "《" + last.novel + "》" : "")}</span></span>`
       + (last.snip ? `<span class="resume-s">${esc(last.snip)}</span>` : "")
       + `</span><span class="resume-go" aria-hidden="true">${icon("chat", 16)} 续聊</span></button>`;
@@ -492,8 +516,8 @@ function meStatsHTML(){
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")
     + `<div class="kv me-note">统计只存本机，用量为估算值</div></div>`;
 }
-function showMe(){
-  showSettings();
+function showMe(opt){
+  showSettings(opt);
   titleEl.textContent = "我的"; subEl.textContent = "游玩数据 · 设置";
   try{ view.insertAdjacentHTML("afterbegin", meStatsHTML()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

@@ -1131,7 +1131,9 @@ c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
 if(t) c.template = t;
 saveNotifyCfg(c);
-alert(c.on ? "已开启：从后台回到前台、且超过 " + c.hours + " 小时没聊天时，会收到一条角色召回本地通知。" : "角色召回通知已关闭。");
+/* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
+if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
+if(typeof settingsToast === "function") settingsToast("已保存"); else alert("已保存");
 };
 
 /* ============ Tier3-25: 可编辑 heartbeat 主动消息（执行面，保守：仅前台） ============ */
@@ -1175,7 +1177,9 @@ const items = (((document.getElementById("r_hb_items")||{}).value)||"").split(/\
 if(items.length) c.items = items;
 RP_HB.saveCfg(c);
 renderHbLog();
-alert(c.enabled ? "心跳检查已启用（仅前台生效，后台不执行）。" : "心跳检查已关闭。");
+/* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
+if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_hb");
+if(typeof settingsToast === "function") settingsToast("已保存"); else alert("已保存");
 };
 let HB_TOAST_TIMER = null;
 function hbToast(msg){

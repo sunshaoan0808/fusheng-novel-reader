@@ -1,0 +1,1015 @@
+/* 浮生小助手 · 命令层 (2026-12-08)
+ * 命令 = {id, desc, args, ro, run(args,ctx), summary(args)}
+ *   id      唯一命令名，直接作为 assistant.js TOOLS 的工具名
+ *   desc    给模型看的说明（会进系统提示与 function schema）
+ *   args    参数格式说明
+ *   ro      true=只读（静默执行）；省略/false=写操作（走改动单，必须有 summary）
+ *   run     实际执行体；可返回 Promise（assistant 的 runLoop / execPending 都会 await）
+ *   summary 写命令的改动单文案；只读命令不需要
+ *
+ * 这是小助手「新能力」的唯一注册处：旧 46 个工具仍在 assistant.js 的 TOOLS 里原样不动，
+ * assistant.js 启动时把本表合并进去（同名不覆盖）。二期（蒸馏）、三期命令只要
+ * 在这里追加定义或调用 RP_COMMANDS.register(...) 即可，assistant 会自动收编。
+ */
+var RP_COMMANDS = (function(){
+"use strict";
+
+var REG = {};
+var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 朗读"};
+
+function cut(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function readRawCfg(){
+  var c = null;
+  try{ c = JSON.parse(lsGet("nd_api_cfg_v1") || "{}"); }catch(e){ c = null; }
+  return (c && typeof c === "object" && !Array.isArray(c)) ? c : {};
+}
+/* Key 只回掩码：前 3 后 2；太短就整段打码，绝不回明文 */
+function maskKey(k){
+  k = String(k == null ? "" : k);
+  if(!k) return "（未设置）";
+  if(k.length <= 5) return "***";
+  return k.slice(0, 3) + "***" + k.slice(-2);
+}
+function hostOf(base){
+  base = String(base == null ? "" : base).trim();
+  if(!base) return "（未设置）";
+  var m = base.match(/^[a-z][a-z0-9+.-]*:\/\/([^\/?#]+)/i);
+  return m ? m[1] : base;
+}
+function valOf(v){
+  if(v == null) return "（空）";
+  if(typeof v === "object") return JSON.stringify(v);
+  return String(v);
+}
+function parseBool(v){
+  if(typeof v === "boolean") return v;
+  var s = String(v == null ? "" : v).trim().toLowerCase();
+  if(["true", "1", "yes", "on", "开", "是"].indexOf(s) >= 0) return true;
+  if(["false", "0", "no", "off", "关", "否", ""].indexOf(s) >= 0) return false;
+  return null;
+}
+function parseNum(v){
+  var s = String(v == null ? "" : v).trim();
+  if(!s) return null;
+  var n = Number(s);
+  return isFinite(n) ? n : null;
+}
+
+/* ================= 白名单 ================= */
+var API_KEYS = ["base", "key", "model", "imgModel", "imgSrc", "imgBase", "imgKey",
+  "ttsModel", "ttsVoice", "asstModel", "asstBackup", "timeoutMs"];
+var RP_KEYS = ["maxContext", "respTokens", "summaryModel", "temperature", "topP",
+  "ooc", "preset", "stPreset", "optCards", "optCount", "optMood", "ttsAuto", "ttsMode",
+  "typewriter", "worldsim", "wsPerMsg", "wsStepMin", "wsWxAuto", "wsWxEvery",
+  "temporal", "leanmem", "apex", "cgAuto", "memCycle", "memPoolRatio", "memWindowN",
+  "ppaMode", "ppaModel", "director", "directorTier", "directorStyle", "directorEvery",
+  "directorStale", "directorModel"];
+var ROLE_KEYS = ["chat", "distill", "image", "tts"];
+var RP_BOOL = {ooc: 1, optCards: 1, ttsAuto: 1, typewriter: 1, worldsim: 1, wsWxAuto: 1,
+  temporal: 1, leanmem: 1, apex: 1, cgAuto: 1, director: 1};
+var RP_NUM = {maxContext: 1, respTokens: 1, temperature: 1, topP: 1, optCount: 1,
+  wsPerMsg: 1, wsStepMin: 1, wsWxEvery: 1, memCycle: 1, memWindowN: 1,
+  directorEvery: 1, directorStale: 1};
+
+/* ================= get_config ================= */
+function cmdGetConfig(){
+  var cfg = {}, rcfg = {}, roles = null;
+  try{ cfg = (typeof getCfg === "function") ? (getCfg() || {}) : {}; }catch(e){ cfg = {}; }
+  try{ rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {}; }catch(e){ rcfg = {}; }
+  try{ if(typeof LLM_ROLES !== "undefined" && LLM_ROLES.getRoles) roles = LLM_ROLES.getRoles(); }catch(e){ roles = null; }
+
+  var L = [];
+  L.push("【聊天接口（getCfg 生效值）】");
+  L.push("- 端点 host：" + hostOf(cfg.base));
+  L.push("- 当前模型：" + (cfg.model || "（未设置）"));
+  L.push("- 备用模型：" + (cfg.asstBackup || "（未设置）"));
+  L.push("- API Key：" + maskKey(cfg.key) + "（只回掩码，明文不出口）");
+
+  L.push("");
+  L.push("【RP 参数（getRpCfg 生效值）】");
+  var rk = Object.keys(rcfg).sort();
+  if(!rk.length) L.push("- （读不到 RP 配置）");
+  rk.forEach(function(k){ L.push("- " + k + "：" + valOf(rcfg[k])); });
+
+  L.push("");
+  L.push("【LLM 四用途指派】");
+  ROLE_KEYS.forEach(function(role){
+    var a = roles && roles[role];
+    if(!a || !a.pid){ L.push("- " + ROLE_NAMES[role] + "：未指派（沿用旧配置）"); return; }
+    var p = null;
+    try{ p = (typeof LLM_ROLES !== "undefined" && LLM_ROLES.providerById) ? LLM_ROLES.providerById(a.pid) : null; }catch(e){ p = null; }
+    L.push("- " + ROLE_NAMES[role] + "：" + (p ? p.name : "（厂家已删除）") +
+      " / " + (a.model || "（未选模型）") + (p && p.base ? "（" + hostOf(p.base) + "）" : ""));
+  });
+  return L.join("\n");
+}
+
+/* ================= set_config ================= */
+function cmdSetConfig(args){
+  args = args || {};
+  var scope = String(args.scope || "").trim();
+  var key = String(args.key || "").trim();
+  var value = args.value;
+  if(!scope) return "要给 scope（api / rp / role）。";
+  if(!key) return "要给 key。";
+
+  if(scope === "api"){
+    if(API_KEYS.indexOf(key) < 0)
+      return "api 不允许改 key「" + key + "」。允许的 key：" + API_KEYS.join("、") + "。";
+    /* 切聊天模型：严格按 getCfg 的解析顺序——有 chat 指派改指派，没有才写 nd_api_cfg_v1.model */
+    if(key === "model"){
+      var m = String(value == null ? "" : value).trim();
+      if(!m) return "模型名不能为空。";
+      var role = null;
+      try{ if(typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve) role = LLM_ROLES.resolve("chat"); }catch(e){ role = null; }
+      if(role){
+        if(typeof LLM_ROLES.setRole !== "function") return "LLM_ROLES.setRole 不可用，改不了指派。";
+        if(!LLM_ROLES.setRole("chat", role.pid, m)) return "指派接口拒绝写入。";
+        return "当前 chat 已指派厂家「" + (role.provider || role.pid) + "」，已把指派模型改为「" + m +
+          "」（写 nd_llm_roles_v1.chat.model）。下一条消息立即生效。";
+      }
+      var rawM = readRawCfg();
+      rawM.model = m;
+      if(typeof saveCfg !== "function") return "saveCfg 不可用，配置没写回。";
+      saveCfg(rawM);
+      return "当前 chat 未指派厂家，已写入 nd_api_cfg_v1.model =「" + m + "」。下一条消息立即生效。";
+    }
+    var raw = readRawCfg();
+    var nv = (key === "timeoutMs") ? parseNum(value) : String(value == null ? "" : value);
+    if(key === "timeoutMs" && nv === null) return "timeoutMs 必须是数字（毫秒）。";
+    var old = raw[key];
+    raw[key] = nv;
+    if(typeof saveCfg !== "function") return "saveCfg 不可用，配置没写回。";
+    saveCfg(raw);
+    var shownOld = (key === "key" || key === "imgKey") ? maskKey(old) : valOf(old);
+    var shownNew = (key === "key" || key === "imgKey") ? maskKey(nv) : valOf(nv);
+    var note = "";
+    try{
+      if((key === "base" || key === "key") && typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve && LLM_ROLES.resolve("chat"))
+        note = "（注意：chat 用途已指派厂家，实际聊天仍走指派；要改实际端点请改 role 或先解除指派）";
+    }catch(e){ note = ""; }
+    return "已写入 nd_api_cfg_v1." + key + "：" + shownOld + " → " + shownNew + note + "。";
+  }
+
+  if(scope === "rp"){
+    if(RP_KEYS.indexOf(key) < 0)
+      return "rp 不允许改 key「" + key + "」。允许的 key：" + RP_KEYS.join("、") + "。";
+    var cur = null;
+    try{ cur = (typeof getRpCfg === "function") ? getRpCfg() : null; }catch(e){ cur = null; }
+    if(!cur || typeof cur !== "object") return "getRpCfg 不可用，读不到当前 RP 配置。";
+    var rv;
+    if(RP_BOOL[key]){
+      rv = parseBool(value);
+      if(rv === null) return key + " 必须是布尔值（true/false）。";
+    }else if(RP_NUM[key]){
+      rv = parseNum(value);
+      if(rv === null) return key + " 必须是数字。";
+    }else{
+      rv = String(value == null ? "" : value);
+    }
+    var rold = cur[key];
+    cur[key] = rv;
+    if(typeof saveRpCfg !== "function") return "saveRpCfg 不可用，配置没写回。";
+    saveRpCfg(cur);
+    return "已写入 nd_rp_cfg_v1." + key + "：" + valOf(rold) + " → " + valOf(rv) + "。下一条回复即按新参数生成。";
+  }
+
+  if(scope === "role"){
+    if(ROLE_KEYS.indexOf(key) < 0)
+      return "role 的 key 必须是用途名：" + ROLE_KEYS.join("、") + "。";
+    if(typeof LLM_ROLES === "undefined" || typeof LLM_ROLES.setRole !== "function")
+      return "LLM_ROLES 指派接口不可用。";
+    var curRole = null;
+    try{ curRole = LLM_ROLES.getRoles()[key]; }catch(e){ curRole = null; }
+    var pid = null, model = "";
+    if(value && typeof value === "object"){
+      pid = value.pid || (curRole && curRole.pid) || null;
+      model = String(value.model != null ? value.model : ((curRole && curRole.model) || "")).trim();
+    }else{
+      pid = (curRole && curRole.pid) || null;
+      model = String(value == null ? "" : value).trim();
+    }
+    if(!pid)
+      return "用途「" + key + "」还没有指派厂家。要一次指定，value 传 {pid, model}（pid 取自 LLM_ROLES.getProviders()）。";
+    if(!LLM_ROLES.setRole(key, pid, model)) return "指派接口拒绝写入（role 不存在）。";
+    return "已把「" + ROLE_NAMES[key] + "」用途指派为厂家 " + pid + " / 模型「" +
+      (model || "（未选）") + "」（写 nd_llm_roles_v1）。";
+  }
+
+  return "未知 scope「" + scope + "」，只支持 api / rp / role。";
+}
+function summarySetConfig(a){
+  a = a || {};
+  var scope = String(a.scope || ""), key = String(a.key || ""), old = "?", nv;
+  try{
+    if(scope === "rp") old = valOf((getRpCfg() || {})[key]);
+    else if(scope === "api"){
+      var raw = readRawCfg();
+      old = (key === "key" || key === "imgKey") ? maskKey(raw[key]) : valOf(raw[key]);
+    }else if(scope === "role"){
+      var rr = (typeof LLM_ROLES !== "undefined" && LLM_ROLES.getRoles) ? LLM_ROLES.getRoles()[key] : null;
+      old = rr ? (rr.model || "（未选模型）") : "未指派";
+    }
+  }catch(e){ old = "?"; }
+  if(a.value && typeof a.value === "object")
+    nv = String(a.value.model != null ? a.value.model : JSON.stringify(a.value));
+  else if(scope === "api" && (key === "key" || key === "imgKey"))
+    nv = maskKey(a.value);
+  else
+    nv = valOf(a.value);
+  return "改 " + (scope || "?") + "." + (key || "?") + "：「" + old + "」→「" + nv + "」";
+}
+
+/* ================= 聊天消息操作 ================= */
+function inChat(){
+  try{ return !!(typeof CHAT !== "undefined" && CHAT && CHAT.name); }catch(e){ return false; }
+}
+function histKeyNow(){
+  try{ if(typeof chatHistKey === "function") return chatHistKey(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function cmdChatSend(args){
+  var text = String((args && args.text) == null ? "" : args.text).trim();
+  if(!text) return "要发的内容不能为空。";
+  if(!inChat()) return "当前不在聊天里，先打开一个角色聊天再发。";
+  if(typeof sendChatText !== "function") return "发送管线 sendChatText 不可用。";
+  var p = sendChatText(text);
+  if(p && typeof p.then === "function")
+    return p.then(function(){ return "已把这条用户消息发进当前聊天：" + cut(text, 60); })
+      .catch(function(e){ return "发送失败：" + (e && e.message || e); });
+  return "已把这条用户消息发进当前聊天：" + cut(text, 60);
+}
+function cmdChatRegen(){
+  if(!inChat()) return "当前不在聊天里，没有可重生的回复。";
+  if(typeof regenMsg !== "function") return "重生函数 regenMsg 不可用。";
+  var p = regenMsg();
+  if(p && typeof p.then === "function")
+    return p.then(function(){ return "已重生最后一条 AI 回复。"; })
+      .catch(function(e){ return "重生失败：" + (e && e.message || e); });
+  return "已重生最后一条 AI 回复。";
+}
+function resolveMsgIndex(args, h){
+  args = args || {};
+  if(args.index != null && String(args.index) !== ""){
+    var n = parseInt(args.index, 10);
+    if(!isFinite(n)) return {err: "index 必须是数字。"};
+    if(n < 0 || n >= h.length) return {err: "index 越界（当前 0.." + (h.length - 1) + "）。"};
+    return {idx: n};
+  }
+  var which = String(args.which || "").trim();
+  if(!which) return {err: "要给 index（从 0 数）或 which=last_user|last_ai。"};
+  if(which !== "last_user" && which !== "last_ai")
+    return {err: "which 只能是 last_user 或 last_ai。"};
+  var role = which === "last_user" ? "user" : "assistant";
+  for(var i = h.length - 1; i >= 0; i--)
+    if(h[i] && h[i].role === role) return {idx: i};
+  return {err: "聊天里没有" + (role === "user" ? "用户" : "AI") + "消息。"};
+}
+function cmdChatEdit(args){
+  args = args || {};
+  var text = String(args.text == null ? "" : args.text);
+  if(!text.trim()) return "编辑后的内容不能为空。";
+  if(!inChat()) return "当前不在聊天里。";
+  var k = histKeyNow();
+  if(!k) return "当前不在聊天里。";
+  if(typeof getHist !== "function" || typeof saveHist !== "function") return "聊天历史接口不可用。";
+  var h = null;
+  try{ h = getHist(k); }catch(e){ return "聊天记录读取失败：" + (e && e.message || e); }
+  if(!h || !h.length) return "当前聊天还没有消息。";
+  var r = resolveMsgIndex(args, h);
+  if(r.err) return r.err;
+  var role = h[r.idx].role;
+  h[r.idx].content = text;
+  saveHist(k, h);
+  try{ if(typeof renderChat === "function") renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "已把第 " + (r.idx + 1) + " 条（" + (role === "user" ? "用户" : "AI") + "）消息改成：" + cut(text, 60) + "。";
+}
+function cmdChatDelete(args){
+  args = args || {};
+  if(!inChat()) return "当前不在聊天里。";
+  var k = histKeyNow();
+  if(!k) return "当前不在聊天里。";
+  if(typeof getHist !== "function" || typeof saveHist !== "function") return "聊天历史接口不可用。";
+  var h = null;
+  try{ h = getHist(k); }catch(e){ return "聊天记录读取失败：" + (e && e.message || e); }
+  if(!h || !h.length) return "当前聊天还没有消息。";
+  var r = resolveMsgIndex(args, h);
+  if(r.err) return r.err;
+  var role = h[r.idx].role;
+  h.splice(r.idx, 1);
+  saveHist(k, h);
+  try{ if(typeof renderChat === "function") renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "已删除第 " + (r.idx + 1) + " 条（" + (role === "user" ? "用户" : "AI") + "）消息，剩 " + h.length + " 条。";
+}
+
+/* ================= 开聊 ================= */
+function dataNow(){
+  try{ return (typeof window !== "undefined" && window.__DATA__) || {}; }catch(e){ return {}; }
+}
+function resolveRunForName(name){
+  var d = dataNow(), idx = d.index || [], runs = d.runs || {}, k;
+  for(var i = 0; i < idx.length; i++)
+    if(idx[i] && (idx[i].characters || []).indexOf(name) >= 0) return idx[i].run_id;
+  for(k in runs)
+    if(runs[k] && (runs[k].characters || []).indexOf(name) >= 0) return k;
+  try{
+    if(typeof RP_WRITER !== "undefined" && RP_WRITER.findCustom && RP_WRITER.findCustom(name)) return "custom";
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var rp = d.rp_cards || {};
+  for(k in rp){
+    var arr = rp[k] || [];
+    for(var j = 0; j < arr.length; j++) if(arr[j] && arr[j].name === name) return k;
+  }
+  return null;
+}
+function cmdOpenChat(args){
+  args = args || {};
+  var name = String(args.name || "").trim();
+  if(!name) return "要给角色名。";
+  var runId = String(args.runId || "").trim();
+  if(!runId) runId = resolveRunForName(name) || "";
+  if(!runId) return "找不到角色「" + name + "」在哪本书里。可以带 runId 直接指定。";
+  if(typeof startChat !== "function" && typeof chatWith !== "function") return "开聊入口不可用。";
+  try{ if(typeof closeAssistant === "function") closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof startChat === "function") startChat(runId, name);
+  else chatWith(runId, name);
+  return "已打开与「" + name + "」的聊天（runId=" + runId + "）。";
+}
+
+/* ================= 平行存档 ================= */
+function savesCtx(){
+  if(typeof chatHistKey !== "function" || typeof getSaves !== "function" ||
+     typeof savesKey !== "function" || typeof savesStoreSet !== "function")
+    return {err: "平行存档接口不可用。"};
+  var k = null;
+  try{ k = chatHistKey(); }catch(e){ k = null; }
+  if(!k) return {err: "当前不在聊天里，存档是按聊天分的。"};
+  return {k: k, list: getSaves()};
+}
+function fmtTime(ts){
+  try{ return new Date(ts).toLocaleString("zh-CN", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}); }
+  catch(e){ return String(ts || ""); }
+}
+function findSave(c, args){
+  args = args || {};
+  var list = c.list, id = (args.id != null && String(args.id) !== "") ? String(args.id) : "";
+  var name = String(args.name || "").trim();
+  if(id){
+    for(var i = 0; i < list.length; i++) if(String(list[i].id) === id) return list[i];
+  }
+  if(name){
+    for(var j = 0; j < list.length; j++) if((list[j].name || "").indexOf(name) >= 0) return list[j];
+  }
+  if(args.index != null && String(args.index) !== ""){
+    var n = parseInt(args.index, 10);
+    if(isFinite(n) && n >= 1 && n <= list.length) return list[n - 1];
+  }
+  return null;
+}
+function cmdListSaves(){
+  var c = savesCtx(); if(c.err) return c.err;
+  if(!c.list.length) return "当前聊天还没有平行存档。";
+  return "当前聊天共 " + c.list.length + " 个存档：\n" + c.list.map(function(s, i){
+    return (i + 1) + ". id=" + s.id + "「" + (s.name || "未命名") + "」" +
+      (s.history || []).length + " 条" + (s.parentId ? "（分支）" : "") + " · " + fmtTime(s.ts);
+  }).join("\n");
+}
+function cmdCreateSave(args){
+  args = args || {};
+  var c = savesCtx(); if(c.err) return c.err;
+  var name = String(args.name || "").trim();
+  if(!name) name = "存档 " + fmtTime(Date.now());
+  var h = null;
+  try{ h = getHist(c.k); }catch(e){ return "聊天记录读取失败，存档已中止。"; }
+  var slot = {id: Date.now(), name: name, ts: Date.now(), parentId: null,
+    history: h, mem: null, plot: null};
+  try{ if(typeof getBranchSrc === "function") slot.parentId = getBranchSrc()[c.k] || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && typeof RP_MEM !== "undefined")
+      slot.mem = RP_MEM.get(CHAT.runId, CHAT.name);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof getPlot === "function") slot.plot = getPlot(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  c.list.push(slot);
+  try{ savesStoreSet(savesKey(), JSON.stringify(c.list)); }
+  catch(e){ return "存档失败：" + (e && e.message || e); }
+  try{ if(typeof setBranchSrc === "function") setBranchSrc(c.k, slot.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof achvUnlock === "function") achvUnlock("save_1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "已新建存档「" + name + "」（id=" + slot.id + "，" + (h || []).length + " 条消息）。";
+}
+function cmdLoadSave(args){
+  var c = savesCtx(); if(c.err) return c.err;
+  var s = findSave(c, args);
+  if(!s) return "找不到这个存档（给 id、name 或 index（从 1 数））。";
+  if(typeof saveHist !== "function") return "历史写入接口不可用。";
+  saveHist(c.k, s.history || []);
+  try{
+    if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && s.mem && typeof RP_MEM !== "undefined")
+      RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof savePlot === "function") savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof setBranchSrc === "function") setBranchSrc(c.k, s.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof showChat === "function") showChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "已加载存档「" + (s.name || s.id) + "」（" + (s.history || []).length + " 条消息）。";
+}
+function cmdDeleteSave(args){
+  var c = savesCtx(); if(c.err) return c.err;
+  var s = findSave(c, args);
+  if(!s) return "找不到这个存档（给 id、name 或 index（从 1 数））。";
+  var left = c.list.filter(function(x){ return String(x.id) !== String(s.id); });
+  try{ savesStoreSet(savesKey(), JSON.stringify(left)); }
+  catch(e){ return "存档删除失败：" + (e && e.message || e); }
+  try{ if(typeof setBranchSrc === "function") setBranchSrc(c.k, null); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "已删除存档「" + (s.name || s.id) + "」，剩 " + left.length + " 个。";
+}
+
+/* ================= 蒸馏域（二期） =================
+ * 状态事实源（与蒸馏界面同一套）：
+ *   剧本包索引/元数据  nd_package_index / nd_package_<pkgId>_meta
+ *   逐人分级           pkg.distillModes（distill_ui.js:590-615）
+ *   发现/勾选/档位准备  nd_distill_prep_<书指纹>（distill_ui.js:688-721）
+ *   未完成会话          nd_distill_sessions（distill_ui.js:141-177）
+ * 本段只读这些存储、只调 DISTILL_PACKAGE / DISTILL_DISCOVER 的公开入口；
+ * 不碰 distill_*.js 内部状态（S / RUNS 都是 IIFE 私有）。
+ */
+var DISTILL_PREP_PREFIX = "nd_distill_prep_";
+var DISTILL_PICK_N_KEY = "nd_distill_pick_n";
+var DISTILL_SESSIONS_KEY = "nd_distill_sessions";
+var DISTILL_SESSION_KEY = "nd_distill_session";
+var DISTILL_FULL_MIN_IMPORTANCE = 7;   // 与 distill_ui.js:570 同一口径
+
+function lsJSON(k, dft){
+  try{ var s = lsGet(k); return s ? JSON.parse(s) : dft; }catch(e){ return dft; }
+}
+function lsSetJSON(k, v){
+  try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; }
+}
+function distillHash(s){
+  s = String(s == null ? "" : s);
+  var h = 5381;
+  for(var i = 0; i < s.length; i++){ h = ((h << 5) + h + s.charCodeAt(i)) | 0; }
+  return (h >>> 0).toString(36);
+}
+function distillPrepKey(fileName){ return DISTILL_PREP_PREFIX + distillHash(fileName); }
+function distillPickKey(fileName){ return "nd_distill_pick_" + distillHash(fileName); }
+function distillPkgReady(){
+  try{ return typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE &&
+    typeof DISTILL_PACKAGE.listPackages === "function"; }catch(e){ return false; }
+}
+function ensureDistillPkg(){
+  if(distillPkgReady()) return Promise.resolve(true);
+  try{
+    if(typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureGroup === "function")
+      return RP_LAZY.ensureGroup("distill").then(function(){ return distillPkgReady(); }, function(){ return false; });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return Promise.resolve(distillPkgReady());
+}
+function ensureDistillDiscover(){
+  if(distillPkgReady() && typeof DISTILL_DISCOVER !== "undefined" && DISTILL_DISCOVER &&
+     typeof DISTILL_DISCOVER.discover === "function") return Promise.resolve(true);
+  return ensureDistillPkg().then(function(){
+    return typeof DISTILL_DISCOVER !== "undefined" && DISTILL_DISCOVER &&
+      typeof DISTILL_DISCOVER.discover === "function";
+  });
+}
+
+/* ---- 剧本包读取：优先公开模块，模块未加载时回落 localStorage ---- */
+function distillPkgList(){
+  try{ if(distillPkgReady()) return DISTILL_PACKAGE.listPackages() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var a = lsJSON("nd_package_index", []);
+  return Array.isArray(a) ? a : [];
+}
+function distillPkgGet(id){
+  if(!id) return null;
+  try{ if(distillPkgReady()){ var p = DISTILL_PACKAGE.getPackage(id); if(p) return p; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return lsJSON("nd_package_" + id + "_meta", null);
+}
+function distillPkgSave(pkg){
+  if(!pkg || !pkg.id) return false;
+  try{ if(distillPkgReady()){ DISTILL_PACKAGE.updatePackage(pkg); return true; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return lsSetJSON("nd_package_" + pkg.id + "_meta", pkg);
+}
+function distillCardStats(pkgId, pkg){
+  try{
+    if(distillPkgReady()){
+      var cards = DISTILL_PACKAGE.listCharacterCards(pkgId) || [];
+      return {done: cards.filter(function(c){ return c.hasCard; }).length, total: cards.length};
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var chars = (pkg && pkg.characters) || [], done = 0;
+  chars.forEach(function(c){
+    try{ if(localStorage.getItem("nd_package_" + pkgId + "_char_" + c.name)) done++; }catch(e){}
+  });
+  return {done: done, total: chars.length};
+}
+
+/* ---- 准备状态 / 会话读取 ---- */
+function distillPrepList(){
+  var out = [];
+  try{
+    for(var i = 0; i < localStorage.length; i++){
+      var k = localStorage.key(i);
+      if(!k || k.indexOf(DISTILL_PREP_PREFIX) !== 0) continue;
+      var p = lsJSON(k, null);
+      if(p && p.fileName && p.discovered && p.discovered.length){ p._key = k; out.push(p); }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out.sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); });
+}
+function distillSessionList(){
+  var all = lsJSON(DISTILL_SESSIONS_KEY, {});
+  if(!all || typeof all !== "object" || Array.isArray(all)) all = {};
+  var legacy = lsJSON(DISTILL_SESSION_KEY, null);
+  if(legacy && legacy.pkgId && !all[legacy.pkgId]) all[legacy.pkgId] = legacy;
+  var out = [];
+  Object.keys(all).forEach(function(k){ if(all[k]) out.push(all[k]); });
+  return out.sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); });
+}
+function distillSessionCtx(pkgId){
+  if(!pkgId) return null;
+  var all = lsJSON(DISTILL_SESSIONS_KEY, {});
+  if(!all || typeof all !== "object" || Array.isArray(all)) all = {};
+  if(all[pkgId] && typeof all[pkgId] === "object") return {all: all, sess: all[pkgId], storeKey: DISTILL_SESSIONS_KEY};
+  var legacy = lsJSON(DISTILL_SESSION_KEY, null);
+  if(legacy && typeof legacy === "object" && legacy.pkgId === pkgId) return {all: null, sess: legacy, storeKey: DISTILL_SESSION_KEY};
+  return null;
+}
+function distillPrepForPkg(pkgId){
+  if(!pkgId) return null;
+  var ps = distillPrepList();
+  for(var i = 0; i < ps.length; i++) if(ps[i].pkgId === pkgId) return ps[i];
+  return null;
+}
+function distillPrepForNovel(novel){
+  if(!novel) return null;
+  var ps = distillPrepList();
+  for(var i = 0; i < ps.length; i++){
+    if(ps[i].fileName === novel || String(ps[i].fileName || "").indexOf(novel) >= 0) return ps[i];
+  }
+  return null;
+}
+function distillLatestPkg(){
+  var list = distillPkgList().slice().sort(function(a, b){
+    return (b.updated || b.created || 0) - (a.updated || a.created || 0);
+  });
+  for(var i = 0; i < list.length; i++){
+    var p = distillPkgGet(list[i].id);
+    if(p) return p;
+  }
+  return null;
+}
+function distillResolvePkg(args){
+  args = args || {};
+  var id = String(args.pkgId || args.runId || "").trim();
+  if(id) return distillPkgGet(id);
+  var novel = String(args.novel || args.book || "").trim();
+  if(novel){
+    var list = distillPkgList();
+    for(var i = 0; i < list.length; i++){
+      if(String(list[i].novel || "").indexOf(novel) >= 0) return distillPkgGet(list[i].id);
+    }
+    return null;
+  }
+  var preps = distillPrepList();
+  if(preps.length){
+    /* 最新准备状态是权威：它没挂包就返回 null，不去翻旧 prep 的包。 */
+    return preps[0].pkgId ? distillPkgGet(preps[0].pkgId) : null;
+  }
+  /* 没有准备状态时，未完成会话的包是次权威 */
+  var sessions = distillSessionList();
+  for(var si = 0; si < sessions.length; si++){
+    if(sessions[si].pkgId){ var sp = distillPkgGet(sessions[si].pkgId); if(sp) return sp; }
+  }
+  return distillLatestPkg();
+}
+function distillResolveCtx(args){
+  args = args || {};
+  var pkg = distillResolvePkg(args);
+  var prep = pkg ? distillPrepForPkg(pkg.id) : null;
+  if(!prep && args.novel) prep = distillPrepForNovel(args.novel);
+  if(!prep){
+    var ps = distillPrepList();
+    if(ps.length){
+      prep = ps[0];
+      /* 没点名目标时，准备状态才是权威：它没挂包就不要再拿“最近包”硬凑，
+       * 否则同名角色可能把档位写进另一本书的包。 */
+      if(!args.pkgId && !args.runId && !args.novel){
+        pkg = prep.pkgId ? distillPkgGet(prep.pkgId) : null;
+      }
+    }
+  }
+  if(!pkg && prep && prep.pkgId) pkg = distillPkgGet(prep.pkgId);
+  return {pkg: pkg, prep: prep};
+}
+
+/* ---- 分级 ---- */
+function distillNormGrade(v){
+  var s = String(v == null ? "" : v).trim().toLowerCase();
+  if(s === "full" || s === "精蒸" || s === "精") return "full";
+  if(s === "sketch" || s === "batch" || s === "粗蒸" || s === "粗") return "batch";
+  return null;
+}
+function distillGradeText(m){ return m === "batch" ? "粗蒸（sketch）" : "精蒸（full）"; }
+function distillPkgMode(pkg, name){
+  return (pkg && pkg.distillModes && pkg.distillModes[name] === "batch") ? "batch" : "full";
+}
+function distillPrepMode(prep, name){
+  return (prep && prep.charModes && prep.charModes[name] === "batch") ? "batch" : "full";
+}
+function distillDefaultMode(c){
+  return (c && (c.importance || 0) >= DISTILL_FULL_MIN_IMPORTANCE) ? "full" : "batch";
+}
+
+/* ================= distill_status ================= */
+async function cmdDistillStatus(){
+  await ensureDistillPkg();   /* 尽力拉起剧本包模块；失败则下面走 localStorage 回落 */
+  var sessions = distillSessionList();
+  if(sessions.length){
+    var s = sessions[0];
+    var chars = Array.isArray(s.chars) ? s.chars : [];
+    var done = Array.isArray(s.done) ? s.done : [];
+    var modes = (s.charModes && typeof s.charModes === "object") ? s.charModes : {};
+    var full = 0, batch = 0;
+    chars.forEach(function(n){ if(modes[n] === "batch") batch++; else full++; });
+    var L = ["【当前/最近蒸馏任务】",
+      "- 书名：《" + (s.fileName || s.novel || "未命名") + "》",
+      "- runId/包ID：" + (s.pkgId || "（无）"),
+      "- 阶段：未完成（断点保留，可续蒸）",
+      "- 已选角色：" + chars.length + " 人（精蒸 " + full + " · 粗蒸 " + batch + "）",
+      "- 进度：" + done.length + "/" + chars.length + " 个角色已保存",
+      "- 续蒸断点：" + (s.ckptKey ? "已记录" : "无")];
+    if(sessions.length > 1) L.push("- 另有 " + (sessions.length - 1) + " 个未完成任务");
+    return L.join("\n");
+  }
+  var preps = distillPrepList();
+  if(preps.length){
+    var p = preps[0];
+    var sel = (p.selected && typeof p.selected === "object") ? p.selected : {};
+    var picked = Object.keys(sel).filter(function(k){ return sel[k]; }).length;
+    var pDisc = Array.isArray(p.discovered) ? p.discovered : [];
+    var f1 = 0, b1 = 0;
+    pDisc.forEach(function(c){
+      if(p.charModes && p.charModes[c.name] === "batch") b1++; else f1++;
+    });
+    return ["【当前蒸馏准备】",
+      "- 书名：《" + (p.fileName || "未命名") + "》",
+      "- runId/包ID：" + (p.pkgId || "（尚未建包）"),
+      "- 阶段：待开始（已发现 " + pDisc.length + " 人，已选 " + picked + " 人）",
+      "- 分级：精蒸 " + f1 + " · 粗蒸 " + b1,
+      "- 进度：0/" + pDisc.length + "（尚未开始蒸馏）"].join("\n");
+  }
+  var pkgs = distillPkgList();
+  if(pkgs.length){
+    var lp = distillLatestPkg();
+    if(lp){
+      var st = distillCardStats(lp.id, lp);
+      var lpChars = Array.isArray(lp.characters) ? lp.characters : [];
+      var f2 = 0, b2 = 0;
+      lpChars.forEach(function(c){ if(distillPkgMode(lp, c.name) === "batch") b2++; else f2++; });
+      var stage = (st.total > 0 && st.done >= st.total) ? "已完成" : "未完成（已蒸 " + st.done + "/" + st.total + "）";
+      return ["【最近蒸馏剧本包】",
+        "- 书名：《" + (lp.novel || "未命名") + "》",
+        "- runId/包ID：" + lp.id,
+        "- 阶段：" + stage,
+        "- 角色：" + lpChars.length + " 人（精蒸 " + f2 + " · 粗蒸 " + b2 + "）",
+        "- 进度：" + st.done + "/" + st.total + " 张角色卡"].join("\n");
+    }
+  }
+  return "当前没有蒸馏任务：既没有未完成会话，也没有发现准备或剧本包。先在蒸馏页上传小说并跑一次角色发现。";
+}
+
+/* ================= distill_candidates ================= */
+async function cmdDistillCandidates(args){
+  await ensureDistillPkg();
+  var ctx = distillResolveCtx(args);
+  var pkg = ctx.pkg, prep = ctx.prep;
+  var discovered = (prep && prep.discovered && prep.discovered.length) ? prep.discovered : ((pkg && pkg.characters) || []);
+  if(!Array.isArray(discovered)) discovered = [];
+  if(!discovered.length) return "还没有可列的候选角色：先在蒸馏页上传小说并跑一次角色发现。";
+  var novel = (prep && prep.fileName) || (pkg && pkg.novel) || "当前书目";
+  var selected = (prep && prep.selected && typeof prep.selected === "object") ? prep.selected : null;
+  var modes = (prep && prep.charModes && typeof prep.charModes === "object") ? prep.charModes : null;
+  /* 没有准备状态时，用最近会话的 chars/charModes 补“已选/分级” */
+  if(!selected || !modes){
+    var ss = distillSessionList(), sess = null;
+    for(var si = 0; si < ss.length; si++){
+      if(!pkg || !ss[si].pkgId || ss[si].pkgId === pkg.id){ sess = ss[si]; break; }
+    }
+    if(sess){
+      if(!selected){
+        selected = {};
+        var chosen = Array.isArray(sess.chars) ? sess.chars : [];
+        discovered.forEach(function(c){ selected[c.name] = chosen.indexOf(c.name) >= 0; });
+      }
+      if(!modes) modes = (sess.charModes && typeof sess.charModes === "object") ? sess.charModes : {};
+    }
+  }
+  var arr = discovered.slice().sort(function(a, b){
+    return (b.importance || 0) - (a.importance || 0) || (b.count || 0) - (a.count || 0);
+  });
+  var lines = ["《" + novel + "》候选 " + arr.length + " 人（按戏份排序）："];
+  arr.forEach(function(c, i){
+    var m = modes ? (modes[c.name] === "batch" ? "batch" : "full") : distillPkgMode(pkg, c.name);
+    var sel = selected ? (selected[c.name] === true ? "已选" : "未选") : "（未记录）";
+    lines.push((i + 1) + ". " + c.name + " · 提及 " + (c.count || 0) + " 次 · 戏份 ★" +
+      (c.importance == null ? 5 : c.importance) + " · " + distillGradeText(m) + " · " + sel);
+  });
+  return lines.join("\n");
+}
+
+/* ================= distill_set_grade ================= */
+async function cmdDistillSetGrade(args){
+  args = args || {};
+  var name = String(args.name || "").trim();
+  if(!name) return "要给角色名 name。";
+  var grade = distillNormGrade(args.grade);
+  if(!grade) return "grade 只能是 full（精蒸）或 sketch（粗蒸）。";
+  await ensureDistillPkg();   /* 写前确保走 DISTILL_PACKAGE，避免只写 LS 被 RP_STORE 缓存盖住 */
+  var ctx = distillResolveCtx(args), pkg = ctx.pkg, prep = ctx.prep;
+  if(!pkg && !prep) return "没有可设置的蒸馏任务：先跑一次角色发现。";
+  var pkgChars = (pkg && Array.isArray(pkg.characters)) ? pkg.characters : [];
+  var prepDisc = (prep && Array.isArray(prep.discovered)) ? prep.discovered : [];
+  var inPkg = pkgChars.some(function(c){ return c.name === name; });
+  var inPrep = prepDisc.some(function(c){ return c.name === name; });
+  if(!inPkg && !inPrep) return "找不到角色「" + name + "」：它不在当前蒸馏候选名单里。";
+  var old = inPkg ? distillPkgMode(pkg, name) : distillPrepMode(prep, name);
+  var wrote = [];
+  if(inPkg){
+    pkg.distillModes = (pkg.distillModes && typeof pkg.distillModes === "object") ? pkg.distillModes : {};
+    pkg.distillModes[name] = grade;
+    if(!distillPkgSave(pkg)) return "分级写入失败：剧本包存储不可写。";
+    wrote.push("剧本包 " + pkg.id + " 的 distillModes");
+  }
+  var prepKey = null;
+  if(inPrep){
+    prepKey = prep._key || distillPrepKey(prep.fileName);
+    prep.charModes = (prep.charModes && typeof prep.charModes === "object") ? prep.charModes : {};
+    prep.charModes[name] = grade;
+    prep.ts = Date.now();
+    delete prep._key;
+    if(!lsSetJSON(prepKey, prep)) return "分级写入失败：准备状态存储不可写。";
+    wrote.push("准备状态 " + prepKey);
+  }
+  /* 未完成会话的续蒸用的是 session.charModes（distill_ui.js:376），
+   * 改档必须同步，否则下次续蒸还是旧档位。 */
+  var sessCtx = distillSessionCtx(pkg ? pkg.id : (prep && prep.pkgId));
+  if(sessCtx){
+    sessCtx.sess.charModes = (sessCtx.sess.charModes && typeof sessCtx.sess.charModes === "object") ? sessCtx.sess.charModes : {};
+    sessCtx.sess.charModes[name] = grade;
+    var sessOk = sessCtx.storeKey === DISTILL_SESSIONS_KEY
+      ? lsSetJSON(sessCtx.storeKey, sessCtx.all)
+      : lsSetJSON(sessCtx.storeKey, sessCtx.sess);
+    if(sessOk) wrote.push("未完成会话 charModes");
+    else wrote.push("未完成会话 charModes（写入失败）");
+  }
+  var rb = null;
+  if(inPkg){ var p2 = distillPkgGet(pkg.id); rb = p2 ? distillPkgMode(p2, name) : null; }
+  if(prepKey){ var p3 = lsJSON(prepKey, null); if(p3) rb = distillPrepMode(p3, name); }
+  return "已把「" + name + "」从 " + distillGradeText(old) + " 改为 " + distillGradeText(grade) +
+    "；写回 " + wrote.join("、") + "。读回：" + distillGradeText(rb) + "。";
+}
+
+/* ================= distill_discover ================= */
+function distillTextFromOrig(title){
+  if(typeof RP_ORIG === "undefined" || !RP_ORIG || typeof RP_ORIG.ensure !== "function")
+    return Promise.resolve(null);
+  var bookId = null;
+  try{
+    var reg = (typeof RP_ORIG.registry === "function") ? RP_ORIG.registry() : [];
+    for(var i = reg.length - 1; i >= 0; i--){
+      var t = String(reg[i].title || "");
+      if(!title || t === title || t.indexOf(title) >= 0 || title.indexOf(t) >= 0){ bookId = reg[i].id; break; }
+    }
+    if(!bookId && reg.length) bookId = reg[reg.length - 1].id;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!bookId) return Promise.resolve(null);
+  return RP_ORIG.ensure(bookId).then(function(d){
+    if(!d || !d.chapters || !d.chapters.length) return null;
+    /* 章节还原的文本长度与原始 .txt 不等（切章会 trim），textLen 置 0
+     * 让 maybeRestorePrep 跳过长度校验；书名仍是主键。 */
+    return {title: d.title || title || bookId, text: d.chapters.map(function(c){ return c.x || ""; }).join("\n"), textLen: 0};
+  }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); return null; });
+}
+async function distillResolveText(args){
+  args = args || {};
+  try{
+    var pu = window.__PENDING_UPLOAD__;
+    if(pu && pu.text && String(pu.text).trim())
+      return {title: pu.title || "待蒸文本", text: String(pu.text), textLen: String(pu.text).length};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var prep = null;
+  if(args.pkgId || args.runId){
+    var pkg = distillPkgGet(args.pkgId || args.runId);
+    prep = pkg ? distillPrepForPkg(pkg.id) : null;
+  }
+  if(!prep && args.novel) prep = distillPrepForNovel(args.novel);
+  /* 只有没点名任何目标时才回落到“最近准备状态”，否则会读错书 */
+  if(!prep && !args.novel && !args.bookId && !args.pkgId && !args.runId){
+    var ps = distillPrepList();
+    if(ps.length) prep = ps[0];
+  }
+  var title = (prep && prep.fileName) || String(args.novel || args.book || "").trim();
+  if(!title && (args.pkgId || args.runId)){
+    var tp = distillPkgGet(args.pkgId || args.runId);
+    if(tp) title = tp.novel || "";
+  }
+  /* 显式 bookId 优先，避免空 title 时误取“最近上传”的另一本书 */
+  if(args.bookId && typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.ensure === "function"){
+    try{
+      var d = await RP_ORIG.ensure(args.bookId);
+      if(d && d.chapters && d.chapters.length)
+        return {title: d.title || args.bookId, text: d.chapters.map(function(c){ return c.x || ""; }).join("\n"), textLen: 0};
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  var got = await distillTextFromOrig(title);
+  if(got && got.text) return got;
+  return {err: "没有已载入的待蒸文本：请先在蒸馏页上传小说（或从书架点「蒸馏它」），再运行角色发现。"};
+}
+function distillPersistDiscovered(fileName, chars, textLen){
+  var key = distillPrepKey(fileName);
+  var old = lsJSON(key, null) || {};
+  if(!Array.isArray(chars)) chars = [];
+  var discovered = chars.map(function(c){
+    return {name: c.name, aliases: c.aliases || [], importance: c.importance == null ? 5 : c.importance,
+      count: c.count || 0, reason: c.reason || ""};
+  });
+  var selected = {}, modes = {};
+  if(typeof DISTILL_UI !== "undefined" && DISTILL_UI &&
+     typeof DISTILL_UI.selectionRestore === "function" && typeof DISTILL_UI.defaultCharModes === "function"){
+    var savedSel = lsJSON(distillPickKey(fileName), null);
+    var savedN = parseInt(lsGet(DISTILL_PICK_N_KEY), 10) || 0;
+    var defN = (typeof DISTILL_UI.defaultPickCount === "function") ?
+      DISTILL_UI.defaultPickCount(discovered.length, savedN, 12) : Math.min(12, discovered.length);
+    selected = DISTILL_UI.selectionRestore(discovered, savedSel, defN);
+    modes = DISTILL_UI.defaultCharModes(discovered);
+  }else{
+    discovered.forEach(function(c, i){
+      selected[c.name] = i < 12;
+      modes[c.name] = distillDefaultMode(c);
+    });
+  }
+  var prep = {fileName: fileName, textLen: textLen || 0, step: 2, depth: old.depth || "full",
+    discovered: discovered, selected: selected, charModes: modes, plan: null,
+    /* 与 UI 的 runDiscover 同语义：一次新发现 = 一份新准备；pkgId 留空，
+     * 回到蒸馏页恢复时再建新包（distill_ui.js:1349-1352），不覆盖旧包。 */
+    pkgId: null, ts: Date.now()};
+  lsSetJSON(key, prep);
+  var selectedCount = Object.keys(selected).filter(function(k){ return selected[k]; }).length;
+  var full = 0, batch = 0;
+  discovered.forEach(function(c){ if(modes[c.name] === "batch") batch++; else full++; });
+  return {selectedCount: selectedCount, full: full, batch: batch, prepKey: key};
+}
+async function cmdDistillDiscover(args){
+  var src = await distillResolveText(args);
+  if(src.err) return src.err;
+  var ok = await ensureDistillDiscover();
+  if(!ok) return "角色发现入口 DISTILL_DISCOVER.discover 不可用（蒸馏模块未加载）。请先打开蒸馏页再试。";
+  var chars;
+  try{ chars = await DISTILL_DISCOVER.discover(src.text, {onProgress: function(){}}); }
+  catch(e){ return "角色发现失败：" + ((e && e.message) || e); }
+  if(!Array.isArray(chars)) chars = [];
+  if(!chars.length) return "发现结束，但没有识别出角色（《" + src.title + "》）。";
+  var saved = distillPersistDiscovered(src.title, chars, src.textLen);
+  var top = chars.slice(0, 10).map(function(c){ return c.name; });
+  return "已对《" + src.title + "》跑完角色发现：发现 " + chars.length + " 人；默认选中 " +
+    saved.selectedCount + " 人（精蒸 " + saved.full + " · 粗蒸 " + saved.batch + "）。前 10：" +
+    top.join("、") + (chars.length > 10 ? " 等" : "") + "。结果已写回准备状态；回蒸馏页重新载入同一本书会自动恢复。";
+}
+
+/* ================= distill_start / distill_upgrade（占位，入口未公开） ================= */
+function cmdDistillStart(){
+  return "未接通：蒸馏启动入口 onStartDistill 未在 DISTILL_UI 公开 API 导出" +
+    "（www/rp/distill_ui.js:1360 定义，:1281 只绑定到「确认，开始蒸馏」按钮 #d_confirm）。" +
+    "命令层在不改 distill_ui.js 的前提下无法调用它。请在蒸馏页第 4 步点「确认，开始蒸馏」。";
+}
+function cmdDistillUpgrade(args){
+  var name = String((args && args.name) || "").trim();
+  return "未接通：单人补蒸入口 startUpgrade 未在 DISTILL_UI 公开 API 导出" +
+    "（www/rp/distill_ui.js:2079 定义，:3001 由「⬆ 精蒸补蒸」按钮 upgradeChar 触发）" +
+    (name ? "，无法直接补蒸「" + name + "」" : "") +
+    "。请在剧本包角色页点「⬆ 精蒸补蒸」。底层引擎入口是 DISTILL_CORE.distillNovel(chunks,[name],{charModes:{name:'full'}})" +
+    "（distill_ui.js:2144），但它还需要 run/进度/落卡配套，命令层不重复实现。";
+}
+
+/* ================= 注册表 ================= */
+var COMMANDS = [
+  {id: "get_config", ro: 1,
+    desc: "查看当前生效配置概览：聊天端点 host、当前模型、备用模型、RP 参数全量、LLM 四用途指派；API Key 只回掩码，绝不回明文",
+    args: "{}", run: cmdGetConfig},
+  {id: "set_config",
+    desc: "修改一项配置并写回事实源。scope=api 写 nd_api_cfg_v1（key=model 时按 getCfg 解析顺序切聊天模型：有 chat 指派改指派、没有才写 api）；scope=rp 写 nd_rp_cfg_v1；scope=role 走 LLM_ROLES.setRole 指派。未知 key 直接拒绝",
+    args: "{scope: api|rp|role, key: 配置项, value: 新值}",
+    run: cmdSetConfig, summary: summarySetConfig},
+  {id: "chat_send",
+    desc: "把一条用户消息发进当前聊天，走现有发送管线 sendChatText（会触发 AI 回复）",
+    args: "{text}", run: cmdChatSend,
+    summary: function(a){ return "在当前聊天发送：「" + cut(a && a.text, 60) + "」"; }},
+  {id: "chat_regen",
+    desc: "重生最后一条 AI 回复，调现有重生函数 regenMsg",
+    args: "{}", run: cmdChatRegen,
+    summary: function(){ return "重生最后一条 AI 回复"; }},
+  {id: "chat_edit_message",
+    desc: "编辑一条聊天消息的文本并写回历史。index 从 0 数；或用 which=last_user|last_ai。只改文本，不触发重生成",
+    args: "{index? | which: last_user|last_ai, text}", run: cmdChatEdit,
+    summary: function(a){
+      var pos = (a && a.index != null) ? ("第 " + (+a.index + 1) + " 条") : ("最后一条 " + (a && a.which === "last_user" ? "用户" : "AI") + " 消息");
+      return "编辑" + pos + "为：「" + cut(a && a.text, 50) + "」";
+    }},
+  {id: "chat_delete_message",
+    desc: "删除一条聊天消息。index 从 0 数；或用 which=last_user|last_ai",
+    args: "{index? | which: last_user|last_ai}", run: cmdChatDelete,
+    summary: function(a){
+      return (a && a.index != null) ? ("删除第 " + (+a.index + 1) + " 条消息")
+        : ("删除最后一条 " + (a && a.which === "last_user" ? "用户" : "AI") + " 消息");
+    }},
+  {id: "open_chat",
+    desc: "按角色名直接打开/切换到该角色的聊天（调 startChat 真开聊，不是导航带路）；name 同名时可用 runId 指定",
+    args: "{name, runId?}", run: cmdOpenChat,
+    summary: function(a){ return "打开与「" + (a && a.name) + "」的聊天"; }},
+  {id: "list_saves", ro: 1,
+    desc: "列出当前聊天的平行存档（id/名称/消息数/分支/时间）",
+    args: "{}", run: cmdListSaves},
+  {id: "create_save",
+    desc: "为当前聊天新建一个平行存档（可带名称），写入现有存档存储",
+    args: "{name?}", run: cmdCreateSave,
+    summary: function(a){ return "新建存档「" + (a && a.name || "自动命名") + "」"; }},
+  {id: "load_save",
+    desc: "加载当前聊天的一个平行存档（id / name / index 从 1 数），会替换当前聊天记录",
+    args: "{id? | name? | index?}", run: cmdLoadSave,
+    summary: function(a){ return "加载存档 " + (a && (a.name || a.id || a.index) || "?"); }},
+  {id: "delete_save",
+    desc: "删除当前聊天的一个平行存档（id / name / index 从 1 数）",
+    args: "{id? | name? | index?}", run: cmdDeleteSave,
+    summary: function(a){ return "删除存档 " + (a && (a.name || a.id || a.index) || "?"); }},
+];
+
+/* 二期：蒸馏域。命令本身始终注册；list() 在宿主没有 RP_LAZY 时把二期命令
+ * 过滤掉（真实 App 恒有；一期单测桩环境没有，保持一期工具数不变）。 */
+var DISTILL_COMMANDS = [
+  {id: "distill_status", ro: 1,
+    desc: "查看当前/最近一次蒸馏任务：书名、runId/包ID、阶段、已选人数与精蒸/粗蒸分级、已完成/总数；没有任务时明确说没有",
+    args: "{}", run: cmdDistillStatus},
+  {id: "distill_candidates", ro: 1,
+    desc: "列出角色发现结果里的候选角色：名字、提及次数、戏份分、当前分级（精蒸/粗蒸）、是否已选；可选 pkgId/novel 指定书目",
+    args: "{pkgId? | novel?}", run: cmdDistillCandidates},
+  {id: "distill_discover",
+    desc: "对当前已载入的待蒸文本/书目跑一次角色发现，调 DISTILL_DISCOVER.discover；没有已载入文本时明确报错。会调用模型",
+    args: "{bookId? | novel? | pkgId?}", run: cmdDistillDiscover,
+    summary: function(a){ return "对《" + (a && (a.bookId || a.novel) || "当前待蒸文本") + "》跑角色发现（会调用模型）"; }},
+  {id: "distill_set_grade",
+    desc: "设置某角色的蒸馏档位：full=精蒸，sketch=粗蒸。写回剧本包 distillModes 与准备状态 charModes（与蒸馏界面同一事实源）",
+    args: "{name, grade: full|sketch, pkgId? | novel?}", run: cmdDistillSetGrade,
+    summary: function(a){
+      var g = distillNormGrade(a && a.grade);
+      var label = g === "batch" ? "粗蒸（sketch）" : (g === "full" ? "精蒸（full）" : "未知档位");
+      return "把角色「" + (a && a.name || "?") + "」设为" + label;
+    }},
+  {id: "distill_start",
+    desc: "【未接通】按当前选择与分级启动蒸馏。启动入口 onStartDistill 未在 DISTILL_UI 公开 API 导出，命令层只能提示去蒸馏页点「确认，开始蒸馏」",
+    args: "{}", run: cmdDistillStart,
+    summary: function(){ return "启动蒸馏（入口未接通，仅提示）"; }},
+  {id: "distill_upgrade",
+    desc: "【未接通】对单个角色补蒸/升级为精蒸。单人入口 startUpgrade 未在 DISTILL_UI 公开 API 导出，命令层只能提示去角色页点「⬆ 精蒸补蒸」",
+    args: "{name}", run: cmdDistillUpgrade,
+    summary: function(a){ return "补蒸「" + (a && a.name || "?") + "」（入口未接通）"; }},
+];
+DISTILL_COMMANDS.forEach(function(c){ c._distill = 1; });
+
+function register(cmd){
+  if(!cmd || !cmd.id) throw new Error("命令必须有 id");
+  if(typeof cmd.run !== "function") throw new Error("命令 " + cmd.id + " 缺少 run");
+  if(!cmd.ro && typeof cmd.summary !== "function")
+    throw new Error("写命令 " + cmd.id + " 必须有 summary（改动单展示）");
+  REG[cmd.id] = cmd;
+  /* 运行期追加的命令：若 assistant 已在，立即并入 TOOLS（二期/三期扩展位） */
+  try{
+    if(typeof ASSISTANT !== "undefined" && ASSISTANT && typeof ASSISTANT._mergeCommands === "function")
+      ASSISTANT._mergeCommands();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return cmd;
+}
+function list(){
+  /* 没有 RP_LAZY 的宿主（一期单测桩）不把二期命令交给 assistant：
+   * 命令仍在 REG 里可用 get()/ids() 访问，只是不并入 TOOLS，保持一期 57 个工具。 */
+  var noLazy = !(typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureGroup === "function");
+  return Object.keys(REG).map(function(k){ return REG[k]; }).filter(function(c){
+    return !(noLazy && c._distill);
+  });
+}
+function get(id){ return REG[id] || null; }
+function has(id){ return !!REG[id]; }
+function ids(){ return Object.keys(REG); }
+
+COMMANDS.forEach(register);
+/* 二期命令始终进注册表；list() 会在无 RP_LAZY 的桩环境过滤，避免改变一期工具数。 */
+DISTILL_COMMANDS.forEach(register);
+
+return {
+  register: register,
+  list: list,
+  get: get,
+  has: has,
+  ids: ids,
+  _REG: REG
+};
+})();

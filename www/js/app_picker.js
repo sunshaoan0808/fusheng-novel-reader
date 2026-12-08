@@ -245,6 +245,39 @@ const ws = document.getElementById("wsbar");
    不再 toggles，只弹本条工具条）。二态切换，无跟手进度，无闪烁。 */
 const bars = [head, sim, ctx, ws, scen].filter(Boolean);
 let barsVisible = true;
+/* 首次沉浸提示（nd_immhint，本机计数最多 2 次，满 2 次后永不再扰）：
+ * 用户第一次把栏滑没时，居中靠下浮一条小胶囊交代唤回方法，约 2.6s 自消。
+ * fixed 悬浮 + pointer-events:none + 不进 bars 显隐名单 —— 零布局影响，
+ * 绝不参与 chatlog 高度与滚动补偿（「静默离底距离」血泪：任何占布局的
+ * 新元素都会让显隐状态机误判）。退出沉浸（setBars(true)）立即消失。
+ * 前身为一次性 maybeImmGuide（nd_immguide），本提示取而代之。 */
+let __immHintEl = null, __immHintT = 0;
+function __immHintDismiss(){
+  clearTimeout(__immHintT);
+  const el = __immHintEl;
+  __immHintEl = null;
+  if(el){
+    try{ if(el.parentNode) el.parentNode.removeChild(el); else if(el.remove) el.remove(); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+}
+function __immHintShow(){
+  try{
+    let n = 0;
+    try{ n = parseInt(localStorage.getItem("nd_immhint") || "0", 10) || 0; }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
+    if(n >= 2) return; /* 满 2 次后永不再扰 */
+    __immHintDismiss(); /* 防重入：常规只在可见→隐藏切换时触发 */
+    const g = document.createElement("div");
+    g.id = "immhint"; g.className = "immhint"; g.setAttribute("role","status");
+    g.textContent = "顶栏和输入框已隐藏，滑到最底部就会回来";
+    document.body.appendChild(g);
+    __immHintEl = g;
+    try{ localStorage.setItem("nd_immhint", String(n + 1)); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
+    clearTimeout(__immHintT);
+    __immHintT = setTimeout(__immHintDismiss, 2600); /* 约 2.6s 自消 */
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.__immHintActive = ()=>!!__immHintEl; /* 测试钩子：提示是否在场 */
 function setBars(v){
   barsVisible = !!v;
   /* simbar 由 renderSimBar 在 attach 之后才创建(点名时还没出生), 每次现查收编,
@@ -263,6 +296,8 @@ function setBars(v){
   /* 对外发布显隐态：P0-1 的键盘恢复要跨会话读它 */
   window.__barsVisible = barsVisible;
   try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 首次沉浸提示：进沉浸时触发（计数满 2 后静默）；退出沉浸立即消失 */
+  if(barsVisible) __immHintDismiss(); else __immHintShow();
 }
 /* v41 沉浸态细输入条：完整输入栏收起时，底部留一条半透明「说点什么…」，
    点它即唤回完整输入栏并聚焦输入框 —— 不再只能靠"点屏幕中间"这一条隐性路径。 */
@@ -300,8 +335,8 @@ window.__setHeadHidden = (hide)=>setBars(!hide);
 /* P0-1 首屏死路（旧版进场即沉浸时）：进入聊天三栏全收起，输入框/顶栏都不在屏上，
    唯一的恢复入口是"点屏幕中间"——既没有任何提示，键盘用户更是完全走不通。补三条路：
    (1) window.__showBars 供键盘/外部调用；(2) document 级 Escape 与可打印键
-       自动唤回（全局只挂一次，避免每次进聊天重复叠加）；(3) 一次性居中引导
-       （触发点已挪到「第一次把栏滑没时」，见下方 maybeImmGuide）。*/
+       自动唤回（全局只挂一次，避免每次进聊天重复叠加）；(3) 首次沉浸提示
+       （触发点已挪到「第一次把栏滑没时」，见上方 setBars 里的 __immHintShow）。*/
 window.__showBars = ()=>{ if(!barsVisible) setBars(true); };
 if(!window.__immKeysBound){
   window.__immKeysBound = true;
@@ -318,26 +353,6 @@ if(!window.__immKeysBound){
 }
 window.__immActive = true;
 window.__barsVisible = barsVisible;
-/* 一次性引导（nd_immguide）：进场默认显示栏位，旧版那张进场弹的「唤回完整
- * 输入栏」卡前提已不成立。改到用户第一次把栏滑没时再弹（scroll 隐藏路径调用），
- * 文案同时交代顶栏（含返回）与输入栏的唤回方法。 */
-function maybeImmGuide(){
-  try{
-    if(localStorage.getItem("nd_immguide")) return;
-    const _tip = ()=>{
-      /* 排到队首时栏又回来了：这次不打扰，也不写标志 —— 否则 TA 永远看不到了 */
-      if(barsVisible) return false;
-      const g = document.createElement("div");
-      g.className = "immguide"; g.setAttribute("role","status");
-      g.innerHTML = "顶栏与输入栏已随滑动隐藏<br>点底部细条、或点消息之间的空白处可唤回（含返回按钮）";
-      document.body.appendChild(g);
-      try{ localStorage.setItem("nd_immguide", "1"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
-      setTimeout(()=>{ if(g.parentNode) g.remove(); }, 4600);
-      return true;
-    };
-    (typeof window.rpTip==="function") ? window.rpTip(_tip, 4600) : _tip();
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}
 /* 点按呼出/隐藏（2026-12-04 四报重定）：呼出热区只剩日志空白区点按（且须过
    下方采样闸）；点在消息正文/气泡上不再呼出，只走 toggleTools 弹本条工具条
    （A 案——点正文的意图是操作这条消息，不是唤栏）。栏显示时点空白处隐藏栏。
@@ -497,7 +512,7 @@ log.addEventListener("scroll", ()=>{
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");
-    if(!typing){ setBars(false); maybeImmGuide(); }
+    if(!typing) setBars(false); /* 首次进沉浸的提示由 setBars 内部触发 */
   }
   /* 滑动让路(2026-11-23 用户实报): 沉浸态常驻的细输入条与小助手灯泡, 滚动中也得藏。
    * 灯泡的 .away 样式早就写好了, 却从来没人给它加这个类 —— 样式在、接线无, 灯泡纹丝不动;

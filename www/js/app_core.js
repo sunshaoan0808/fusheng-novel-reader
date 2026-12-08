@@ -99,7 +99,7 @@ window.__scrollKeepEnd = (ctx)=>{
   if(ctx.top > 0){ window.scrollTo(0, ctx.top); try{ view.scrollTop = ctx.top; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   else window.scrollTo(0, 0);
 };
-function setNav(n){
+function setNav(n, opt){
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
@@ -114,7 +114,7 @@ if(n==="product"){ tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): 
 else if(n==="tasks"){ setNav("distill"); }
 else if(n==="chat"){ tabs.classList.add("hidden"); (CHAT.name||CHAT.mode==="traverse"||CHAT.mode==="group") ? showChat() : showChatPicker(); }
 else if(n==="traverse"){ tabs.classList.add("hidden"); showTraverse(); }
-else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); showMe();}
+else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); showMe(opt);}
 else if(n==="create"){ tabs.classList.add("hidden"); showCreateHub();}
 else if(n==="writer"){ tabs.classList.add("hidden"); showWriter();}
 else if(n==="distill"){

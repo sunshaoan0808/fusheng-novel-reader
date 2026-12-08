@@ -59,7 +59,7 @@ const seed = {
 "nd_lore_r1": "l".repeat(400),
 "nd_custom_chars": "c".repeat(100),
 "nd_persona_global": "p".repeat(50),
-"nd_api_cfg_v1": "k".repeat(20),
+"nd_api_cfg_v1": '{"key":"sk-test-key-123456"}',
 };
 Object.keys(seed).forEach(k => { store[k] = seed[k]; });
 
@@ -120,6 +120,14 @@ vm.runInContext("ND_LS_QUOTA_BYTES = 5*1024*1024", ctx); // 还原
 vm.runInContext("showSettings()", ctx);
 t("设置页顶部是存储卡", els["view"].innerHTML.indexOf("本地存储用量") >= 0 &&
 els["view"].innerHTML.indexOf("本地存储用量") < els["view"].innerHTML.indexOf("大模型接口"));
+
+// ---- 无 Key 时 API 段置顶（UI-③ 新行为：先配 Key 才能聊天） ----
+const savedApiCfg = store["nd_api_cfg_v1"];
+store["nd_api_cfg_v1"] = "{}";
+vm.runInContext("showSettings()", ctx);
+t("无Key时顶部是API段", els["view"].innerHTML.indexOf("大模型接口") >= 0 &&
+els["view"].innerHTML.indexOf("大模型接口") < els["view"].innerHTML.indexOf("本地存储用量"));
+store["nd_api_cfg_v1"] = savedApiCfg;
 
 console.log(`storage: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

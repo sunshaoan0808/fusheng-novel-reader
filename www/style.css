@@ -453,26 +453,27 @@ body.chatmode #app{ background:var(--bg); }
   transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out);
 }
 
-/* P0-1 沉浸态首屏引导：进聊天三栏全收起，屏幕上什么都没有。
-   一次性的居中胶囊告诉用户点空白处能唤回输入栏，自己淡出不挡路。 */
-.immguide{
-  position:fixed; left:50%; top:50%; transform:translate(-50%,-50%);
-  z-index:var(--z-sheet); max-width:76vw; text-align:center; pointer-events:none;
-  padding:13px 20px; border-radius:14px;
-  background:rgba(16,14,11,.92); border:1px solid var(--gold-deep);
-  color:var(--ink); font-size:calc(13.5px * var(--fs)); line-height:1.7;
+/* 首次沉浸提示（nd_immhint，最多 2 次）：第一次把栏滑没时，居中靠下浮一条
+   小胶囊交代唤回方法，2.6s 自消。fixed 悬浮 + pointer-events:none + 不进
+   bars 显隐名单——零布局影响，绝不参与 chatlog 高度与滚动补偿。 */
+.immhint{
+  position:fixed; left:50%; bottom:18%; transform:translateX(-50%);
+  z-index:var(--z-sheet); max-width:78vw; text-align:center; pointer-events:none;
+  padding:9px 18px; border-radius:999px; white-space:nowrap;
+  background:rgba(16,14,11,.88); border:1px solid var(--gold-deep);
+  color:var(--ink); font-size:calc(12.5px * var(--fs)); line-height:1.5;
   box-shadow:var(--shadow);
-  animation:immguide 4.4s ease forwards;
+  animation:immhint 2.6s ease forwards;
 }
-@keyframes immguide{
-  0%{opacity:0; transform:translate(-50%,-46%);}
-  10%{opacity:1; transform:translate(-50%,-50%);}
-  80%{opacity:1; transform:translate(-50%,-50%);}
-  100%{opacity:0; transform:translate(-50%,-56%);}
+@keyframes immhint{
+  0%{opacity:0; transform:translate(-50%,6px);}
+  12%{opacity:1; transform:translate(-50%,0);}
+  82%{opacity:1; transform:translate(-50%,0);}
+  100%{opacity:0; transform:translate(-50%,-6px);}
 }
 @media (prefers-reduced-motion:reduce){
-  .immguide{ animation:immguide-fade 4.4s ease forwards; }
-  @keyframes immguide-fade{ 0%,80%{opacity:1;} 100%{opacity:0;} }
+  .immhint{ animation:immhint-fade 2.6s ease forwards; }
+  @keyframes immhint-fade{ 0%,82%{opacity:1;} 100%{opacity:0;} }
 }
 /* 注：聊天顶栏显隐现由 JS 的 setBars() 直接切 display/transform（不再有 .hide 类切换）。 */
 .chathead .backbtn{
@@ -1943,8 +1944,8 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
    （#view > * 与 .chargrid .charcard），穿越模式卡复用同一条 cardin
    却漏在外面；按压的 scale 缩放一条都没覆盖。
 
-   刻意不用 "* { animation: none !important }" 通配：.immguide 的 reduce
-   分支靠 4.4s 的淡出把引导语留在屏上，通配会让它一闪即逝。 */
+   刻意不用 "* { animation: none !important }" 通配：.immhint 的 reduce
+   分支靠 2.6s 的淡出把提示留在屏上，通配会让它一闪即逝。 */
 
 /* ============ P1-19 详情页 CTA：sticky 底部单条 ============
    原来这一页渲染两次巨型发光胶囊（顶部一次、底部一次），把近 1/4 屏高吃掉，

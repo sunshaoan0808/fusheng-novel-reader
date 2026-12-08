@@ -70,7 +70,7 @@ const obHTML = () => (idReg["onboard"] ? idReg["onboard"].innerHTML : "");
 vm.runInContext("showOnboard(1)", ctx);
 t("引导overlay被创建", !!idReg["onboard"]);
 t("第1步讲API Key", obHTML().indexOf("API Key") >= 0);
-t("第1步有去设置按钮", obHTML().indexOf("setNav('settings')") >= 0);
+t("第1步有去设置按钮", obHTML().indexOf("去设置配 Key") >= 0 && /setNav\('settings','api'\)/.test(obHTML()));
 t("三步指示点", (obHTML().match(/obdots/g) || []).length >= 1);
 vm.runInContext("showOnboard(2)", ctx);
 t("第2步讲选角色", obHTML().indexOf("选一个角色") >= 0);

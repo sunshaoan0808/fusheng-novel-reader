@@ -52,6 +52,7 @@ ${avatarHTML(CHAT.runId, n, "sm")}
 <h3>叙事视角</h3>
 ${povChipsHTML()}
 <h3>聊天</h3>
+<div id="chat_model_slot"></div>
 <button class="ditem" onclick="toggleAutoGroup()">${icon("play")} 自动连演（开了之后每轮自动续演，最多 5 轮）</button>
 <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("lightbulb")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
@@ -68,6 +69,7 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
 </div>
 ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口，先去「我的 · 设置」里填 API 地址/Key/模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
+mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
 renderScenChips();
 renderChat();
@@ -168,7 +170,7 @@ subEl.textContent = "";
 const cs = allChars();
 /* 未配 API Key 时的瘦横幅（跳过新手引导的用户在这里被接住） */
 let keyBanner = "";
-try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings')"><span>⚠️ 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings','api')"><span>⚠️ 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!cs.length){
 view.innerHTML = `<div class="empty"><span class="big">${icon("masks",44)}</span>还没有角色<br><span style="font-size:calc(12px * var(--fs))">去「创作 · 写卡」创建你的第一个角色</span><br><button class="btn" style="margin-top:10px" onclick="setNav('writer')">去写卡</button></div>`;
 return;

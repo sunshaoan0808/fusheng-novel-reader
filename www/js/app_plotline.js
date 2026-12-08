@@ -352,6 +352,45 @@ renderChat();
 REWRITING = false;
 }
 };
+/* 输入行「↻ 重生」常驻入口（2026-12-08）：重生原先只藏在「点按气泡」才浮现的消息
+ * 工具条里，用户找不到。这里在输入行常驻一个，只对「最后一条是 AI 回复」开放。
+ * 推剧情注记/幕转场/幕末结算/命运骰卡/记忆摘要这些记录条目虽然 role 也是 assistant，
+ * 但不占气泡、不是回复，遇到就往前找。 */
+function lastMsgInfo(){
+  let h = null;
+  try{ h = getHistSafe(chatHistKey()); }catch(e){ return null; }
+  if(!h || !h.length) return null;
+  for(let i = h.length - 1; i >= 0; i--){
+    const m = h[i];
+    if(!m || m.pushNote || m.stageDiv || m.ending || m.stageEnd || m.fate || m.digest) continue;
+    return { idx: i, m: m };
+  }
+  return null;
+}
+function regenEntryAvailable(){
+  const t = lastMsgInfo();
+  return !!t && t.m.role === "assistant";
+}
+/* 点击入口：单聊/群聊直接走 regenMsg（与命令层同款）；穿越模式 regenMsg 用 CHAT.runId
+ * 拼出空 key（见 app_prefs.js 消息工具条的 P0 注释），照工具条同一分支改走 regenMsgAt。 */
+window.regenFromBar = ()=>{
+  const t = lastMsgInfo();
+  if(!t || t.m.role !== "assistant"){
+    try{ if(typeof rpToast === "function") rpToast("最后一条不是 AI 回复，没有可重生的"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return;
+  }
+  if(CHAT.mode === "traverse" && typeof regenMsgAt === "function") return regenMsgAt(t.idx);
+  return regenMsg();
+};
+/* 删消息/改消息后 renderChat 会重绘消息区但不重建 .chatbar（重建会吞掉输入草稿），
+ * 这里只同步那一个钮的可用态，供 renderChat 末尾调用。 */
+window.refreshRegenEntry = ()=>{
+  const b = document.getElementById("regenbtn");
+  if(!b) return;
+  const ok = regenEntryAvailable();
+  b.disabled = !ok;
+  try{ b.setAttribute("aria-disabled", ok ? "false" : "true"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 /* 输入栏（含旁白按钮；群聊多发言身份选择） */
 function chatbarInner(disabled){
 if(disabled) return `<div class="cb-inputrow"><input id="chat_in" disabled placeholder="生成中…"><button class="stopbtn" onclick="stopGen()" title="停止">${icon("stop",16)}</button></div>`;
@@ -364,11 +403,17 @@ const spk = CHAT.mode==="group"
 /* Tier3-22: 群聊输入区点头像 @ 指定角色（@ 后本轮点名该角色先回） */
 const atb = CHAT.mode==="group"
 ? `<button id="atbtn" class="cb-tool" onclick="toggleAtMenu(event)" title="＠ 指定角色：本轮点名 TA 先回"><span class="cb-ico">＠</span><span class="cb-tx">点名</span></button>` : "";
+/* 常驻「↻ 重生」（2026-12-08）：重生原先只藏在点按气泡浮现的工具条里，用户找不到。
+ * 这里在输入行常驻一个，只对「最后一条是 AI 回复」开放；不可用时置灰而非隐藏，
+ * 免得整行按钮跳位。生成中整条工具行按既有惯例换成「输入+停止」（见上方 disabled 分支），
+ * 钮随行一起消失。文案与消息工具条的「↩ 重选」区分：这里只重生这条回复。 */
+const regenB = `<button id="regenbtn" class="cb-tool" onclick="regenFromBar()" title="重新生成这条回复" aria-label="重新生成这条回复"${regenEntryAvailable() ? "" : " disabled aria-disabled=\"true\""}><span class="cb-ico">↻</span><span class="cb-tx">重生</span></button>`;
 return `<div class="cb-tools" data-xfade>`
 + `<button id="pushbtn" class="cb-tool${CHAT.pushStory?" on":""}" onclick="togglePushStory(event)" title="推剧情：基于当前剧情生成新的发展"><span class="cb-ico">${icon("clapperboard",15)}</span><span class="cb-tx">推剧情</span></button>`
 + `<button id="narrbtn" class="cb-tool${CHAT.narrMode?" on":""}" onclick="toggleNarr()" title="旁白模式：发送场景/动作描写"><span class="cb-ico">${icon("scroll",15)}</span><span class="cb-tx">旁白</span></button>`
 + `${atb}${spk}`
 + `<button class="cb-tool" onclick="RP_AIFILL.fillChat(this)" title="AI 帮我说一句（只填入，不发送）"><span class="cb-ico">${icon("sparkles",15)}</span><span class="cb-tx">帮我说</span></button>`
++ regenB
 + `<button class="cb-tool" onclick="wireDiceRoll()" title="掷骰：掷一个 1-100 填入输入框。跟行动一起发=按点数+好感修正判定这件事的成败；只发骰签=赌当前局面的运气（成功则局面朝你有利松动）"><span class="cb-ico">${icon("dice",15)}</span><span class="cb-tx">掷骰</span></button>`
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button class="cb-tool" onclick="openGiftSheet(event)" title="送礼：按 TA 的喜好挑一份礼物，好感随之变化，TA 会在回复里作出反应"><span class="cb-ico">${icon("gift",15)}</span><span class="cb-tx">送礼</span></button>`)
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button id="spbtn" class="cb-tool${(typeof RP_SCENEPLAY!=="undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name))?" on":""}" onclick="toggleScenePlay(event)" title="入戏（ScenePlay）：场景横幅 + 每轮推进选项 + 关键场景自动配图，一次打包开启"><span class="cb-ico">🎬</span><span class="cb-tx">入戏</span></button>`)

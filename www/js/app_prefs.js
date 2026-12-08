@@ -767,6 +767,9 @@ return __sep + `<div class="msg ${m.role==="user"?"me":""}${mtype==="narr"?" nar
 + `</div>`;
 }).join("") || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 renderCtxBar();
+/* 输入行常驻「↻ 重生」跟着最后一条消息走（2026-12-08）：删/改消息后 renderChat 不会重建
+ * .chatbar（重建会吞输入草稿），只同步那个钮的可用态。 */
+try{ if(typeof refreshRegenEntry === "function") refreshRegenEntry(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 群聊立绘跟随最近发言者 */
 if(stick){ markProgScroll(); log.scrollTop = log.scrollHeight; }
 renderWsBar();

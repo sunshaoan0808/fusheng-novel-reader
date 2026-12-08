@@ -748,6 +748,7 @@ ${chapterEntryHTML(true)}
 <button class="ditem" onclick="toggleDrawer(false);showRelManager()">${icon("users")} 关系管理</button>
 <button class="ditem" onclick="toggleDrawer(false);showCardEvo()">${icon("edit")} 角色卡更新建议<span id="cardevo_badge"></span></button>
 <h3>本次聊天设置</h3>
+<div id="chat_model_slot"></div>
 <button class="ditem" onclick="toggleDrawer(false);showChatSettings()">${icon("settings")} 聊天设置（Agent/参数/世界）</button>
 ${foreEntryHTML()}
 <button class="ditem danger" onclick="toggleDrawer(false);clearChat()">${icon("trash")} 清空聊天记录</button>
@@ -763,6 +764,7 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
 </div>
 ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口，先去「我的 · 设置」里填 API 地址/Key/模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
+mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
 renderChat();
@@ -797,5 +799,144 @@ saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toSt
 });
 }
 }
+}
+
+/* ================= 聊天内快速切换模型 (2026-12-08) =================
+ * UI 易用性清单第 ① 条：不用退出聊天→我的→设置→RP 设置→保存。
+ * 事实源与设置页完全一致，按 getCfg 的优先级决定写回哪一层：
+ *   1) LLM_ROLES.resolve("chat") 命中（用途指派有效）→ 写 nd_llm_roles_v1 的 chat.model，
+ *      厂家 base/key 不动。这与设置页「模型厂家 · 用途分配」的 roleApply 同一条路径。
+ *   2) 未命中（无指派 / 厂家缺 Key）→ 写 nd_api_cfg_v1.model，与设置页旧表单
+ *      saveCfgUI 同一条路径。
+ * 这样两处读到的永远是同一个生效模型，不会出现「设置页显示 A、聊天实际用 B」。
+ * 立即生效的依据：sendChatText 每次发送都重新 getCfg()（js/app_plotline.js:662）。 */
+function chatModelState(){
+var cfg = {};
+try{ cfg = (typeof getCfg === "function") ? getCfg() : {}; }catch(e){ cfg = {}; }
+var out = {model:String((cfg && cfg.model) || ""), base:(cfg && cfg.base) || "",
+provider:"", pid:"", source:"legacy", models:[]};
+var role = null;
+try{ if(typeof LLM_ROLES !== "undefined") role = LLM_ROLES.resolve("chat"); }catch(e){ role = null; }
+if(role){
+out.source = "role"; out.provider = role.provider || ""; out.pid = role.pid || "";
+try{
+var p = LLM_ROLES.providerById(role.pid);
+if(p && Array.isArray(p.models)) out.models = p.models.slice();
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}else{
+try{
+var cached = JSON.parse(localStorage.getItem("nd_models") || "[]");
+if(Array.isArray(cached)) out.models = cached.slice();
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+return out;
+}
+/* 写回事实源；返回是否成功。只改模型名，不碰 base/key。 */
+function applyChatModel(model){
+model = String(model == null ? "" : model).trim();
+if(!model) return false;
+var role = null;
+try{ if(typeof LLM_ROLES !== "undefined") role = LLM_ROLES.resolve("chat"); }catch(e){ role = null; }
+try{
+if(role){
+return LLM_ROLES.setRole("chat", role.pid, model) === true;
+}
+var c = {};
+try{ c = JSON.parse(localStorage.getItem(CFG_KEY) || "{}") || {}; }catch(e){ c = {}; }
+if(!c || typeof c !== "object" || Array.isArray(c)) c = {};
+c.model = model;
+if(typeof saveCfg === "function"){ saveCfg(c); return true; }
+localStorage.setItem(CFG_KEY, JSON.stringify(c));
+return true;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+function chatModelRefreshLabel(){
+try{
+var el = document.getElementById("chat_model_name");
+if(el) el.textContent = chatModelState().model || "未设置";
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 抽屉入口：单聊/群聊/穿越三处抽屉共用。入口本身在抽屉里，不属于聊天页顶部区域，
+ * 不参与 attachHeadHide 的沉浸式显隐；选择层是 body 级底部面板，也不在顶部。 */
+function chatModelEntryHTML(){
+var m = "未设置";
+try{ m = chatModelState().model || "未设置"; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+var ic = (typeof icon === "function") ? icon("settings") : "";
+var E = (typeof esc === "function") ? esc : function(s){ return String(s == null ? "" : s); };
+return '<button class="ditem" id="chat_model_entry" onclick="toggleDrawer(false);openChatModelPicker()">'
++ ic + ' 当前模型：<span id="chat_model_name">' + E(m) + '</span> ›</button>';
+}
+/* 抽屉里先放静态槽位，渲染完再填入口：避免在 view.innerHTML 模板里新增裸插值，
+ * 也让入口能在切换后由 chatModelRefreshLabel 原地更新，不必整页重绘。 */
+function mountChatModelEntry(){
+try{
+var slot = document.getElementById("chat_model_slot");
+if(slot) slot.innerHTML = chatModelEntryHTML();
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function chatModelPickerHTML(){
+var st = chatModelState();
+var E = (typeof esc === "function") ? esc : function(s){ return String(s == null ? "" : s); };
+var J = (typeof jq === "function") ? jq : function(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); };
+var list = [];
+if(st.model) list.push(st.model);
+(st.models || []).forEach(function(m){ if(m && list.indexOf(m) < 0) list.push(m); });
+var rows = list.map(function(m){
+return '<button class="msitem mpitem' + (m === st.model ? " on" : "") + '" onclick="pickChatModel(\'' + J(m) + '\')">'
++ '<span class="mpname">' + E(m) + '</span>'
++ (m === st.model ? '<span class="mpcur">当前</span>' : '')
++ '</button>';
+}).join("");
+var srcTxt = st.source === "role" ? ('指派厂家：' + (st.provider || "未命名")) : "沿用旧接口配置";
+return '<div class="mshandle" role="separator" aria-hidden="true"></div>'
++ '<div class="msprev">当前模型：' + E(st.model || "未设置") + ' · ' + E(srcTxt) + '</div>'
++ (rows || '<div class="hint" style="padding:10px 14px">还没有已保存的模型列表，直接在下方输入模型名。</div>')
++ '<div class="mpmanual"><label>手动输入模型名</label>'
++ '<div class="modelrow"><input id="mp_manual" placeholder="与设置页同一个模型名" value="">'
++ '<button class="btn" onclick="chatModelManualApply()">切换</button></div>'
++ '<div class="hint">切换后下一条消息立即生效；写回设置页同一个事实源，不用再去设置页保存。</div></div>'
++ '<button class="msitem mscancel mscancel-lite" onclick="closeChatModelPicker()">取消</button>';
+}
+function openChatModelPicker(){
+try{ closeChatModelPicker(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+var sc = document.createElement("div");
+sc.id = "modelpickscrim"; sc.className = "scrim msscrim";
+sc.onclick = function(){ closeChatModelPicker(); };
+document.body.appendChild(sc);
+var sh = document.createElement("div");
+sh.id = "modelpick"; sh.className = "msgsheet";
+sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true");
+sh.setAttribute("aria-label", "切换聊天模型");
+sh.innerHTML = chatModelPickerHTML();
+document.body.appendChild(sh);
+setTimeout(function(){ sc.classList.add("on"); sh.classList.add("on"); }, 10);
+setTimeout(function(){ var i = document.getElementById("mp_manual"); if(i && i.focus) i.focus(); }, 80);
+}
+function closeChatModelPicker(){
+var sh = document.getElementById("modelpick");
+var sc = document.getElementById("modelpickscrim");
+if(sh) sh.classList.remove("on");
+if(sc) sc.classList.remove("on");
+setTimeout(function(){
+if(sh && sh.parentNode) sh.parentNode.removeChild(sh);
+if(sc && sc.parentNode) sc.parentNode.removeChild(sc);
+}, 260);
+}
+function pickChatModel(model){
+var m = String(model == null ? "" : model).trim();
+if(!m) return;
+if(!applyChatModel(m)){
+try{ rpToast("模型切换失败，请检查配置"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return;
+}
+closeChatModelPicker();
+chatModelRefreshLabel();
+try{ rpToast("已切换到 " + m); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function chatModelManualApply(){
+var el = document.getElementById("mp_manual");
+var m = el ? String(el.value || "").trim() : "";
+if(!m){ try{ rpToast("先输入模型名"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+pickChatModel(m);
 }
 
