@@ -161,6 +161,25 @@ window.setChatStyleUI = (id)=>{
 try{ if(typeof RP_MSGSTYLE !== "undefined") RP_MSGSTYLE.apply(id, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshChatStyleBox();
 };
+/* ---------- 无标记分排默认（I3: nd_seg_default_v1, segDefaultType 在 js/app_ui.js） ---------- */
+function segDefaultCardsHTML(){
+try{
+if(typeof segDefaultType !== "function") return "";
+const cur = segDefaultType();
+const opts = [{id:"nar", name:"旁白", desc:"没加引号的散文按叙述排（推荐，叙事向）"},{id:"dlg", name:"台词", desc:"没加引号的散文按角色台词排（旧版行为）"}];
+return `<div class="themerow" style="margin-top:8px">` + opts.map(o=>`
+<div class="themecard${cur===o.id?" on":""}" onclick="setSegDefaultUI('${jq(o.id)}')">
+<div class="tname">${o.name}</div><div class="tdesc">${o.desc}</div></div>`).join("") + `</div>`;
+}catch(e){ return ""; }
+}
+function refreshSegDefaultBox(){
+const b = document.getElementById("segdefaultbox");
+if(b) b.innerHTML = segDefaultCardsHTML();
+}
+window.setSegDefaultUI = (id)=>{
+try{ localStorage.setItem("nd_seg_default_v1", id === "dlg" ? "dlg" : "nar"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+refreshSegDefaultBox();
+};
 /* 字体组切换（内置开源字体，rp/theme.js RP_FONT；预览用该组标题字体渲染） */
 window.setFontUI = (id)=>{
 try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

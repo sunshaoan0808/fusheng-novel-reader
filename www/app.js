@@ -246,7 +246,7 @@ ${fontCardsHTML()}${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>
 <div class="kv">聊天正文、旁白与压图标题的文字阴影浓淡。设为「关」时聊天正文与气泡的阴影全部失效；壁纸花哨时调浓更看得清。</div>
 <div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("chat",15)} 对话样式</h3>
 <div class="kv">角色的话怎么呈现：无框最沉浸（文字直接落在场景上），毛玻璃半透明融进壁纸，气泡区分最分明。</div>
-<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("clapperboard",15)} 动效</h3>
+<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>` + `\n<div class="setcard"><h3>${icon("clapperboard",15)} 动效</h3>
 <div class="kv">整体动效风格与速度，纯本地，切换即时生效。</div>
 <div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("image",15)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
