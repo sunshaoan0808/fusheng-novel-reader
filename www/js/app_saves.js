@@ -216,6 +216,7 @@ function cfDialog(title, bodyHtml, footHtml, opts){
   if(prev && typeof prev.__forceClose === "function") prev.__forceClose();
   const ov = document.createElement("div");
   ov.className = "cfcheck";
+  if(opts.z) ov.style.zIndex = opts.z; /* 锁屏(z-lock 120)之上的弹窗由调用方传 z 顶层 */
   ov.setAttribute("role", "dialog");
   ov.setAttribute("aria-modal", "true");
   ov.innerHTML = `<div class="cfbox"><div class="cfttl">${esc(title)}</div>`
@@ -241,14 +242,14 @@ window.uiMessage = (title, bodyHtml)=> new Promise((resolve)=>{
     { scroll:true, onClose: ()=>resolve() });
   d.ov.querySelector("#cfmsg_ok").onclick = ()=>d.done();
 });
-window.uiConfirm = (title, bodyHtml, okLabel)=> new Promise((resolve)=>{
+window.uiConfirm = (title, bodyHtml, okLabel, opts)=> new Promise((resolve)=>{
   const d = cfDialog(title, bodyHtml,
     `<button class="btn ghost" id="cfy_no">取消</button>`
     + `<button class="btn" id="cfy_yes">${esc(okLabel||"确定")}</button>`,
     /* 结算值一律走 done(v)：取消/Esc/遮罩/被后来的弹窗顶掉都是无参 done() → null，
        确认走 done(true)。不要在 onclick 里再补一次 resolve —— done() 内部的
        onClose 已经先结算，后面那次会被静默丢弃，确认键就变成了"取消"。 */
-    { scroll:true, onClose: (v)=>resolve(v === undefined ? null : v) });
+    { scroll:true, z: (opts && opts.z) || 0, onClose: (v)=>resolve(v === undefined ? null : v) });
   d.ov.querySelector("#cfy_no").onclick = ()=>d.done();
   d.ov.querySelector("#cfy_yes").onclick = ()=>d.done(true);
 });
@@ -256,8 +257,13 @@ window.uiPrompt = (title, bodyHtml, value, opts)=> new Promise((resolve)=>{
   opts = opts || {};
   const ph = opts.placeholder ? ` placeholder="${esc(opts.placeholder)}"` : "";
   const ml = !!opts.multiline;
+  /* type/inputmode/maxlength 只对单行 input 生效; 缺省为空串, 生成 HTML 与旧版逐字一致 */
+  const ty = (!ml && opts.type) ? ` type="${esc(opts.type)}"` : "";
+  const im = (!ml && opts.inputmode) ? ` inputmode="${esc(opts.inputmode)}"` : "";
+  const mx = (!ml && opts.maxlength != null) ? ` maxlength="${esc(String(opts.maxlength))}"` : "";
+  const ac = (!ml && opts.type === "password") ? ` autocomplete="off"` : "";
   const d = cfDialog(title, bodyHtml
-    + `<${ml ? "textarea" : "input"} class="cfinput" id="cfp_in"${ph}${ml ? ` rows="${opts.rows||5}"` : ""}>`
+    + `<${ml ? "textarea" : "input"} class="cfinput" id="cfp_in"${ty}${im}${mx}${ac}${ph}${ml ? ` rows="${opts.rows||5}"` : ""}>`
     + `${ml ? esc(value == null ? "" : String(value)) : ""}</${ml ? "textarea" : "input"}>`,
     `<button class="btn ghost" id="cfp_no">取消</button>`
     + `<button class="btn" id="cfp_yes">${esc(opts.okLabel||"确定")}</button>`,

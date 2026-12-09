@@ -329,9 +329,12 @@ if(remain <= 0){ msg(""); render(); return; }
 msg(`已锁定, ${Math.ceil(remain/1000)} 秒后重试`);
 setTimeout(lockCount, 1000);
 };
-const wipe = ()=>{
-if(!confirm("确定清除全部数据吗？\n所有聊天记录、记忆、角色卡、存档都会被删除, 不可恢复！")) return;
-if(!confirm("最后确认: 真的要清空一切吗？")) return;
+const wipe = async ()=>{
+/* 锁屏层 z-lock=120 高于弹窗 z-modal=60, 两道确认须传 z 顶层, 否则弹在锁屏底下看不见 */
+if(!(await uiConfirm("清除全部数据",
+  "确定清除全部数据吗？<br>所有聊天记录、记忆、角色卡、存档都会被删除, <b>不可恢复！</b>",
+  "清除全部数据", {z:130}))) return;
+if(!(await uiConfirm("最后确认", "真的要清空一切吗？<b>此操作不可恢复！</b>", "确认清空", {z:130}))) return;
 /* 必须走统一执行器：只 localStorage.clear() 会留下 IDB 整库和原生 ndblob 文件，
  * 重启后数据"隐身"但仍可被恢复，与"不可恢复"承诺不符。 */
 if(typeof window.__wipeAllData === "function"){
@@ -366,9 +369,9 @@ box.innerHTML = `<div class="kv">应用锁已开启${RP_PIN.lockRemain()>0?" · 
 window.pinSet = async ()=>{
 const a = (document.getElementById("pin_new1").value||"").trim();
 const b = (document.getElementById("pin_new2").value||"").trim();
-if(a !== b){ alert("两次输入不一致"); return; }
-try{ await RP_PIN.set(a); alert("应用锁已开启"); renderPinSettings(); }
-catch(e){ alert(e.message); }
+if(a !== b){ rpToast("两次输入不一致"); return; }
+try{ await RP_PIN.set(a); rpToast("应用锁已开启"); renderPinSettings(); }
+catch(e){ rpToast(e.message); }
 };
 window.pinChangeUI = ()=>{
 const box = document.getElementById("pinchange"); if(!box) return;
@@ -383,16 +386,17 @@ window.pinChangeDo = async ()=>{
 const old = (document.getElementById("pin_old").value||"").trim();
 const a = (document.getElementById("pin_ch1").value||"").trim();
 const b = (document.getElementById("pin_ch2").value||"").trim();
-if(!(await RP_PIN.verify(old))){ alert("旧 PIN 不正确"); return; }
-if(a !== b){ alert("两次输入不一致"); return; }
-try{ await RP_PIN.set(a); alert("PIN 已修改"); renderPinSettings(); }
-catch(e){ alert(e.message); }
+if(!(await RP_PIN.verify(old))){ rpToast("旧 PIN 不正确"); return; }
+if(a !== b){ rpToast("两次输入不一致"); return; }
+try{ await RP_PIN.set(a); rpToast("PIN 已修改"); renderPinSettings(); }
+catch(e){ rpToast(e.message); }
 };
 window.pinRemoveUI = async ()=>{
-const old = prompt("输入当前 PIN 以关闭应用锁:");
+const old = await uiPrompt("关闭应用锁", "输入当前 PIN 以关闭应用锁:", "",
+  { type:"password", inputmode:"numeric", maxlength:4, placeholder:"••••" });
 if(old === null) return;
-if(await RP_PIN.verify(old)){ RP_PIN.clear(); alert("应用锁已关闭"); renderPinSettings(); }
-else alert("PIN 不正确");
+if(await RP_PIN.verify(old)){ RP_PIN.clear(); rpToast("应用锁已关闭"); renderPinSettings(); }
+else rpToast("PIN 不正确");
 };
 
 /* ============ P1-4: 聊天记录搜索(单聊/群聊/穿越通用, 大小写不敏感, 关键词高亮, n/总数, 上下跳转) ============ */
