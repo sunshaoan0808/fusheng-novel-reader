@@ -778,7 +778,7 @@ textarea:focus-visible, [role="button"]:focus-visible{
 .mu-bar{ height:8px; border-radius:4px; background:var(--line-soft); overflow:hidden; }
 .mu-fill{ height:100%; border-radius:4px; background:linear-gradient(90deg,#c9a35c,#e8c876); transition:width .3s; }
 .mu-label{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-top:4px; }
-.hint.warn{ color:#e8a49a; }
+.hint.warn{ color:color-mix(in srgb, var(--red) 72%, var(--ink)); }
 
 /* ===== P1-7: PIN 应用锁 ===== */
 .pinlock{
@@ -844,7 +844,7 @@ mark{ background:rgba(212,162,78,.45); color:inherit; border-radius:2px; padding
 .voicebub.playing{ border-color:var(--gold); color:var(--ink); }
 
 /* ===== v8: 发现页 ===== */
-.badge.warn{ color:#e8a49a; border-color:#5a2f28; background:rgba(208,120,100,.08); }
+.badge.warn{ color:color-mix(in srgb, var(--red) 72%, var(--ink)); border-color:color-mix(in srgb, var(--red) 45%, transparent); background:color-mix(in srgb, var(--red) 8%, transparent); }
 .sec-item .r{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-top:2px; }
 .searchwrap{ position:sticky; top:0; z-index:var(--z-sticky); padding:2px 0 10px; background:var(--bg); }
 .searchwrap input{
@@ -935,8 +935,7 @@ padding:10px; background:rgba(201,162,39,.06);}
   color:var(--ink); font-size:calc(14.5px * var(--fs)); line-height:1.6; cursor:pointer;
   transition:border-color .15s ease, transform .12s ease, background .15s ease;}
 .optbtn .onum{font-family:var(--serif); color:var(--gold); font-size:calc(16px * var(--fs)); font-weight:700; flex:none;}
-.optbtn:active{transform:scale(.98); border-color:var(--gold); background:rgba(212,162,78,.08);}
-.optbtn:active{background:rgba(201,162,39,.25);}
+.optbtn:active{transform:scale(.98); border-color:var(--gold); background:color-mix(in srgb, var(--gold) 25%, transparent);}
 .optbtn.off{opacity:.55; cursor:default; border-style:dashed;}
 .opttips{margin-top:8px; font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
 
@@ -1760,7 +1759,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 /* ===== 角色详情 hero ===== */
 .char-hero{position:relative;text-align:center;padding:0 0 18px;overflow:hidden;}
 .char-hero::before{content:"";position:absolute;top:0;left:0;right:0;height:120px;
-  background:url('bg/splash.jpg') center/cover;opacity:.35;}
+  background:radial-gradient(120% 130% at 50% 0%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 70%), url('bg/splash.jpg') center/cover;opacity:.22;}
 .char-hero::after{content:"";position:absolute;top:0;left:0;right:0;height:120px;
   background:linear-gradient(180deg,transparent 40%,var(--card) 100%);}
 .char-hero-avatar{position:relative;z-index:var(--z-base);width:88px;height:88px;border-radius:var(--r-avatar);object-fit:cover;
@@ -2034,6 +2033,8 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .foldtxt:has(> .foldlbl-more:not(.hide)) .foldlbl-less{ display:none; }
 @media (prefers-reduced-motion:reduce){
   #view > *:not(.drawer):not(.scrim){animation:none;}
+  .msg{animation:none;}
+  .pushmask, .pushcard{animation:none;}
   .chargrid .charcard{animation:none;}
   .travmode{animation:none;}
   .skel::after{animation:none;}
