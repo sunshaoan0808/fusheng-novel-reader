@@ -157,7 +157,7 @@ ok("S3 内边距 10px 16px", css.indexOf("padding:10px 16px") >= 0);
 /* P2-7: AI 气泡由冷白 rgba(255,255,255,.05) 改为暖墨 rgba(236,228,211,.05)
    (浓度不变, 色相归暖灰家族); 用户侧金色 .13 不变 */
 ok("S7/S8 纸感化: AI 暖墨5% / 用户金13%", css.indexOf("rgba(236,228,211,.05)") >= 0 && css.indexOf("rgba(212,162,78,.13)") >= 0);
-ok("S9 流式渐隐: #live mask", css.indexOf("#live{") >= 0 && css.indexOf("mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)") >= 0);
+ok("S9 流式渐隐: #live mask（aibox P1 后弱化为只淡最底一行下半）", css.indexOf("#live{") >= 0 && css.indexOf("rgba(0,0,0,.8) 100%)") >= 0 && css.indexOf("mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)") < 0);
 
 /* ---------- L1: 打字机点按快进 ---------- */
 const twStopSrc = extract("function twStop(){");

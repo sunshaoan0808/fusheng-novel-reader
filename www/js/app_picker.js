@@ -229,6 +229,11 @@ b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = 
 b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
+/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节） */
+try{
+  const cb = document.querySelector(".chatbar");
+  if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
