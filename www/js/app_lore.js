@@ -139,7 +139,7 @@ if(!a.length){ rpToast("没有可导出的正则规则"); return; }
 downloadJson("regex_st.json", a.map(stRuleToScript));
 rpToast(`已导出 ${a.length} 条正则 (ST 格式)`);
 };
-window.loreDel = (runId, i)=>{ if(!confirm("删除这条世界书？")) return; const a = getLore(runId); a.splice(i,1); saveLore(runId, a); renderLoreList(runId); };
+window.loreDel = async (runId, i)=>{ if(!(await uiConfirm("删除世界书", "删除这条世界书？", "删除"))) return; const a = getLore(runId); a.splice(i,1); saveLore(runId, a); renderLoreList(runId); };
 /* ST 世界书导出(JSON): RP_LOREBOOK.exportST 的逆操作, 可导回 ST */
 window.exportStLore = (runId)=>{
 if(typeof RP_LOREBOOK === "undefined" || !RP_LOREBOOK.exportST){ rpToast("世界书模块未加载"); return; }
@@ -266,7 +266,7 @@ __scrollKeepEnd(__kp);
 };
 window.regexGoBack = ()=>{ showChat(); };
 window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); a[i].enabled = a[i].enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
-window.regexDel = (runId, name, i)=>{ if(!confirm("删除这条规则？")) return; const a=getRegexUI(runId,name); a.splice(i,1); saveRegexUI(runId,name,a); renderRegexList(runId,name); };
+window.regexDel = async (runId, name, i)=>{ if(!(await uiConfirm("删除规则", "删除这条规则？", "删除"))) return; const a=getRegexUI(runId,name); a.splice(i,1); saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 let RX_CTX = {runId:null, name:null};
 /* SillyTavern 正则脚本 -> 本机规则。
  * ST 语义(源码 public/scripts/extensions/regex/engine.js 实证):
@@ -420,8 +420,8 @@ created_at: new Date().toLocaleString("zh-CN",{hour12:false}),
 };
 ts.unshift(t); saveTasks(ts); showTasks();
 };
-window.delTask = (id)=>{
-if(!confirm("删除这个任务?")) return;
+window.delTask = async (id)=>{
+if(!(await uiConfirm("删除任务", "删除这个任务？", "删除"))) return;
 saveTasks(getTasks().filter(t=>t.id!==id)); showTasks();
 };
 window.copyTask = (id)=>{

@@ -210,8 +210,8 @@ const cur = RP_MEM.togglePin(ALBUM.runId, ALBUM.name, id);
 if(cur) pinNudge(ALBUM.runId, ALBUM.name);
 renderAlbum();
 };
-window.memDel = (id)=>{
-if(!confirm("删除这条记忆？")) return;
+window.memDel = async (id)=>{
+if(!(await uiConfirm("删除记忆", "删除这条记忆？", "删除"))) return;
 RP_MEM.delItem(ALBUM.runId, ALBUM.name, id);
 renderAlbum();
 };
@@ -320,8 +320,8 @@ if(!r.ok){ rpToast("保存失败，请重试。\nFailed to save fact. Please try
 rpToast("Fact saved successfully · 事实已保存");
 renderAlbum();
 };
-window.factDel = (fid)=>{
-if(!confirm("确定删除这条事实吗？此操作不可撤销。\nAre you sure you want to delete this Smart Fact? This action cannot be undone.")) return;
+window.factDel = async (fid)=>{
+if(!(await uiConfirm("删除事实", "确定删除这条事实吗？此操作不可撤销。", "删除"))) return;
 RP_MEM.delFact(ALBUM.runId, ALBUM.name, fid);
 renderAlbum();
 };
@@ -361,8 +361,8 @@ const r = RP_MEM.editStoreEntry(ALBUM.runId, ALBUM.name, store, id, opt);
 if(!r.ok){ rpToast(r.err === "empty" ? "内容不能为空。" : "保存失败，请重试。"); return; }
 renderAlbum();
 };
-window.storeDel = (store, id)=>{
-if(!confirm(store === "record3" ? "作废这条记录？作废后不会再被想起，历史版本仍可查。" : "删除这条？当前列表移除，历史版本仍可查。")) return;
+window.storeDel = async (store, id)=>{
+if(!(await uiConfirm(store === "record3" ? "作废记录" : "删除记录", store === "record3" ? "作废这条记录？作废后不会再被想起，历史版本仍可查。" : "删除这条？当前列表移除，历史版本仍可查。", store === "record3" ? "作废" : "删除"))) return;
 RP_MEM.voidStoreEntry(ALBUM.runId, ALBUM.name, store, id);
 renderAlbum();
 };
@@ -413,12 +413,18 @@ ${st && st.long ? `<div class="nov-ch"><div class="nov-chh">尾声</div><div cla
 window.scrollTo(0,0);
 };
 /* P2: AI 按风格模板润色记忆小说（风格写入 prompt） */
+window.novelReplanConfirm = async ()=>{
+if(await uiConfirm("重新规划", "重新规划会清空现有章节，继续？", "重新规划")) novelPlan(true);
+};
+window.novelDelConfirm = async ()=>{
+if(await uiConfirm("删除小说", "删除这本小说？", "删除")){ RP_NOVEL.delNovel(novelChatId()); renderNovel3(); }
+};
 window.novelPolish = async ()=>{
 const el = document.querySelector(".novel");
 if(!el || !el.innerText.trim()){ rpToast("没有可润色的内容"); return; }
 const cfg = getCfg();
 if(!cfg.base || !cfg.key){ rpToast("请先去「我的 · 设置」配置大模型接口"); return; }
-if(!confirm("把全文发给大模型按所选风格润色一遍？")) return;
+if(!(await uiConfirm("全文润色", "把全文发给大模型按所选风格润色一遍？", "润色"))) return;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
 const material = el.innerText || "";
@@ -507,9 +513,9 @@ novel.chapters.map((ch, i)=>`<div class="card">
 ${ch.status === RP_NOVEL.ST_DONE ? `<button class="btn ghost" onclick="novelRead()">📖 阅读</button>` : ""}
 </div><div id="nrw_${i}"></div></div>`).join("") +
 `<div class="btnrow" style="margin-top:12px">
-<button class="btn ghost" onclick="if(confirm('重新规划会清空现有章节, 继续?'))novelPlan(true)">🔄 重新规划</button>
+<button class="btn ghost" onclick="novelReplanConfirm()">🔄 重新规划</button>
 <button class="btn ghost" onclick="novelExportTxt()">${icon("download")} 导出 TXT</button>
-<button class="btn danger ghost" onclick="if(confirm('删除这本小说?')){RP_NOVEL.delNovel(novelChatId());renderNovel3();}">删除</button>
+<button class="btn danger ghost" onclick="novelDelConfirm()">删除</button>
 </div>`;
 }
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>

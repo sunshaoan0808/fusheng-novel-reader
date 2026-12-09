@@ -299,10 +299,10 @@ ${nExtra ? `<div class="meta">${nExtra} 条消息含 extra 扩展数据（如楼
 <div class="meta" style="margin-bottom:10px">聊天记录最多保留 80 条，超出部分只保留最新的 80 条；swipe 变体等多轮回复只导入当前显示的一条；消息的 extra 扩展数据会一并保留，导出时写回。</div>
 <button class="btn primary" onclick="doStChatImport()">开始导入</button>`;
 }
-window.doStChatImport = ()=>{
+window.doStChatImport = async ()=>{
 const p = STCHAT_PENDING; if(!p) return;
 const mode = (document.querySelector('input[name="stchat_mode"]:checked') || {}).value || "append";
-if(mode === "replace" && !confirm("确定清空当前聊天记录并导入？")) return;
+if(mode === "replace" && !(await uiConfirm("清空并导入", "确定清空当前聊天记录并导入？", "导入"))) return;
 const k = chatHistKey();
 /* P0-3: 追加导入前严格读历史，读失败则中止导入（不能拿空数组覆盖真实历史） */
 let cur = [];
@@ -412,7 +412,7 @@ saveHist(k, h); renderChat();
 };
 /* Tier2 #13: 消息已进记忆时, 删除前询问"删消息和记忆 / 只删消息" (对标 Janitor 删除对话框)。
  * 未进记忆 → 走旧 confirm 直删。 */
-window.delMsgAsk = (idx)=>{
+window.delMsgAsk = async (idx)=>{
 const k = chatHistKey();
 const h = getHistSafe(k);
 const m = h[idx]; if(!m) return;
@@ -422,7 +422,7 @@ if(CHAT.mode === "single"){
 try{ inMem = RP_MEM.msgInMemory(CHAT.runId, CHAT.name, m, h).inMemory; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(!inMem){
-if(confirm("删除这条消息？")) window.delMsg(idx);
+if(await uiConfirm("删除消息", "删除这条消息？", "删除")) window.delMsg(idx);
 return;
 }
 const ov = document.createElement("div");

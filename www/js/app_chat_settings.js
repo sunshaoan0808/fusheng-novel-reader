@@ -359,8 +359,8 @@ window.asstToggleCtx = ()=>{
 /* 清空助手对话（2026-12-03 审计补入口）：引擎 clearHistory 早就有，UI 一直没接。
  * 语义保持引擎原样：convo 清空、落盘记录删除、readDone 归零；已执行改动的
  * 撤销记录是另一个键，不受影响。清完面板消息区一并清空并给 toast 确认。 */
-window.asstClearHistory = ()=>{
-  if(!confirm("清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）")) return;
+window.asstClearHistory = async ()=>{
+  if(!(await uiConfirm("清空助手对话", "清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）", "清空"))) return;
   try{ ASSISTANT.clearHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
@@ -1197,7 +1197,7 @@ if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」�
 const target = hbTargetChat();
 if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再检查。"); return; }
 const model = hbCheapModel() || cfg.model;
-if(!confirm("用模型「" + model + "」做一次心跳检查？（约 1 次小模型调用）")) return;
+if(!(await uiConfirm("心跳检查", "用模型「" + esc(model) + "」做一次心跳检查？（约 1 次小模型调用）", "检查"))) return;
 try{
 const r = await RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});

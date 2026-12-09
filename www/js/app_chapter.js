@@ -130,8 +130,8 @@ const pg = getPlot()||{};
 pg.outline = bundledPlot(); pg.updatedAt = Date.now();
 savePlot(pg); plotEditor();
 };
-window.plotClearOutline = ()=>{
-if(!confirm("清空当前剧情大纲？")) return;
+window.plotClearOutline = async ()=>{
+if(!(await uiConfirm("清空大纲", "清空当前剧情大纲？", "清空"))) return;
 savePlot({outline:"", updatedAt: Date.now()}); plotEditor();
 };
 /* ============ 情景预设 (对标星野: 哄睡/专属时光; 点选后成为本轮+后续的情景模式) ============ */
@@ -181,10 +181,10 @@ const inp = $("#chat_in");
 if(inp){ inp.value = s.starter; sendChat(); }
 }
 };
-window.clearChat = ()=>{
+window.clearChat = async ()=>{
 const label = CHAT.mode==="group" ? "这个群聊" : CHAT.name;
 /* Tier2 #16: 星野 "设置·重启对话会清空记忆和关系，从头来过" — 明确告知后果 */
-if(!confirm(`清空和${label}的聊天记录？\n会清空记忆和关系，从头来过。`)) return;
+if(!(await uiConfirm("清空聊天记录", `清空和${esc(label)}的聊天记录？<br>会清空记忆和关系，从头来过。`, "清空"))) return;
 const hk = chatHistKey();
 localStorage.removeItem(hk);
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */

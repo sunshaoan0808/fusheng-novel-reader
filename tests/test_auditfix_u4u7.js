@@ -63,7 +63,7 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
     });
   }
   t("U4: delMsg 直接调用方只剩确认路径内部", outside === 0);
-  t("U4: delMsgAsk 仍有确认语义", /if\(confirm\("删除这条消息\？"\)\) window\.delMsg\(idx\)/.test(foreshadow)
+  t("U4: delMsgAsk 仍有确认语义（已走 uiConfirm）", /await uiConfirm\("删除消息", "删除这条消息？", "删除"\)/.test(foreshadow)
     && /delask_both/.test(foreshadow) && /delask_msg/.test(foreshadow));
 }
 

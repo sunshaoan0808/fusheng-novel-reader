@@ -179,8 +179,8 @@ window.aiLogSetModel = (v)=>{
   RP_AILOG.setDiagModel((v || "").trim());
   rpToast(RP_AILOG.getDiagModel() ? ("审核模型已设为 " + RP_AILOG.getDiagModel()) : "审核模型已清空（跟随聊天模型）");
 };
-window.aiLogExport = ()=>{
-  if(!confirm("诊断包包含你的全部聊天原文、提示词与思考记录，等于完整聊天记录。只发给可信的人（比如你自己的 Muse）做迭代诊断，不要公开分享。确定导出？")) return;
+window.aiLogExport = async ()=>{
+  if(!(await uiConfirm("导出诊断包", "诊断包包含你的全部聊天原文、提示词与思考记录，等于完整聊天记录。只发给可信的人（比如你自己的 Muse）做迭代诊断，不要公开分享。", "导出"))) return;
   try{
     const obj = RP_AILOG.exportObj();
     const d = new Date();
@@ -188,8 +188,8 @@ window.aiLogExport = ()=>{
     rpToast("诊断包已导出（含全部记录与分析）");
   }catch(e){ rpToast("导出失败：" + (e.message || e)); }
 };
-window.aiLogClear = ()=>{
-  if(!confirm("清空全部诊断记录？（分析结论会保留）")) return;
+window.aiLogClear = async ()=>{
+  if(!(await uiConfirm("清空诊断记录", "清空全部诊断记录？（分析结论会保留）", "清空"))) return;
   RP_AILOG.clear();
   showAiLog();
 };
