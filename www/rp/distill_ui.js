@@ -312,14 +312,14 @@ function restoreBackupCard(pkgId, name){
 function restoreBackup(pkgId, name){
   var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
   var b = backups[name];
-  if(!b || !b.card){ alert("没有可恢复的旧版本"); return; }
+  if(!b || !b.card){ rpToast("没有可恢复的旧版本"); return; }
   if(typeof confirm === "function" &&
      !confirm("恢复 " + name + " 的上一版角色卡？\n\n当前版本会先另存一份（仍可再恢复回来），然后替换为上一版。")) return;
   if(restoreBackupCard(pkgId, name)){
     openCharacter(pkgId, name);
     if(typeof rpToast === "function") rpToast("已恢复 " + name + " 的上一版");
   }else{
-    alert("恢复失败：备份数据不可用");
+    rpToast("恢复失败：备份数据不可用");
   }
 }
 
@@ -361,7 +361,7 @@ function resumeDistill(pkgId){
   if(!sess) return;
   if(RUNS[sess.pkgId]){ openProgress(sess.pkgId); return; }
   if(!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length)){
-    alert("请先重新上传同一个文件：" + sess.fileName + ".txt");
+    rpToast("请先重新上传同一个文件：" + sess.fileName + ".txt");
     return;
   }
   var pkg = sess.pkgId ? DISTILL_PACKAGE.getPackage(sess.pkgId) : null;
@@ -968,7 +968,7 @@ function renderPlan(){
 function saveLlmChoice(){
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){
-    alert("未配置可用的蒸馏模型，请先去「我的 · 设置 → 模型厂家」添加厂家并指派「蒸馏」用途");
+    rpToast("未配置可用的蒸馏模型，请先去「我的 · 设置 → 模型厂家」添加厂家并指派「蒸馏」用途");
     return false;
   }
   var depthSel = document.getElementById("d_depth");
@@ -979,9 +979,9 @@ function saveLlmChoice(){
 async function onGenPlan(){
   /* 配置页已在"开始发现角色"时保存 LLM 选择，这里直接读 */
   var c = DISTILL_LLM.cfg();
-  if(!c.key){ alert("还没配好生成模型的密钥，请返回上一步配置"); return; }
+  if(!c.key){ rpToast("还没配好生成模型的密钥，请返回上一步配置"); return; }
   var chars = Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
-  if(!chars.length){ alert("请至少选一个角色"); return; }
+  if(!chars.length){ rpToast("请至少选一个角色"); return; }
   S.step = 3; render();
 
   // 生成推荐理由 (LLM)
@@ -1247,7 +1247,7 @@ function wire(){
   var sm = document.getElementById("d_sel_match");
   if(sm) sm.addEventListener("click", function(){
     var terms = charFilterTerms();
-    if(!terms.length){ alert("先在上面的输入框里输入要蒸馏的角色名（多个用逗号分隔）"); return; }
+    if(!terms.length){ rpToast("先在上面的输入框里输入要蒸馏的角色名（多个用逗号分隔）"); return; }
     S.selected = selectionMatch(S.discovered, terms);
     syncSelection();
     applyCharFilter();
@@ -1365,8 +1365,8 @@ async function onStartDistill(){
   var charModes = {};
   chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
-  if(!chars.length){ alert("请至少选一个角色"); return; }
-  if(!S.pkg){ alert("剧本包不存在，请重新走一遍发现流程"); return; }
+  if(!chars.length){ rpToast("请至少选一个角色"); return; }
+  if(!S.pkg){ rpToast("剧本包不存在，请重新走一遍发现流程"); return; }
   if(RUNS[S.pkg.id]){ openProgress(S.pkg.id); return; }   // 同一个包已在跑: 去看它, 不重开
 
   /* 开跑即脱钩: 把这一本的全部运行状态装进 run, 注册进 RUNS。
@@ -1965,13 +1965,13 @@ async function startRedo(){
   var R = S._redo;
   if(!R) return;
   var pkg = DISTILL_PACKAGE.getPackage(R.pkgId);
-  if(!pkg){ alert("剧本包不存在"); return; }
+  if(!pkg){ rpToast("剧本包不存在"); return; }
   if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
-    alert("先回蒸馏页上传《" + pkg.novel + "》的原文 .txt，再来重蒸（只需上传，不用重新发现）");
+    rpToast("先回蒸馏页上传《" + pkg.novel + "》的原文 .txt，再来重蒸（只需上传，不用重新发现）");
     return;
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(!c.key || !c.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
   var marked = [];
   document.querySelectorAll("[data-redofield]").forEach(function(cb){
     if(cb.checked) marked.push(cb.getAttribute("data-redofield"));
@@ -1997,7 +1997,7 @@ async function startRedo(){
   Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
-  if(RUNS[R.pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
+  if(RUNS[R.pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   S.pkg = pkg;
   /* 重蒸也注册成一个 run: 与整本蒸馏同包互斥, 与别的包并行不悖。 */
   var run = {
@@ -2033,7 +2033,7 @@ async function startRedo(){
     var entry = profiles[R.name];
     endRun();
     if(!entry){
-      alert("重蒸没有产出可用内容（可能被门禁全拦或出场不足），原卡未动。");
+      uiMessage("重蒸无产出", "重蒸没有产出可用内容（可能被门禁全拦或出场不足），原卡未动。");
       openCharacter(R.pkgId, R.name);
       return;
     }
@@ -2059,13 +2059,13 @@ async function startRedo(){
         openCharacter(R.pkgId, R.name);
         if(typeof rpToast === "function") rpToast("已重蒸 " + R.name);
       }else{
-        alert("重蒸产出的字段全空（被门禁拦下），原卡未动。");
+        rpToast("重蒸产出的字段全空（被门禁拦下），原卡未动。");
         openCharacter(R.pkgId, R.name);
       }
     }
   }catch(e){
     endRun();
-    alert("重蒸出错：" + ((e && e.message) || e) + "（原卡未动）");
+    rpToast("重蒸出错：" + ((e && e.message) || e) + "（原卡未动）");
     openCharacter(R.pkgId, R.name);
   }
 }
@@ -2078,19 +2078,19 @@ async function startRedo(){
  * 标记改 full；失败/中止时旧卡与标记原样不动。 */
 async function startUpgrade(pkgId, name){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
-  if(!pkg){ alert("剧本包不存在"); return; }
+  if(!pkg){ rpToast("剧本包不存在"); return; }
   var oldCard = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!oldCard){ alert("这个角色还没有卡，先蒸出来再补蒸"); return; }
+  if(!oldCard){ rpToast("这个角色还没有卡，先蒸出来再补蒸"); return; }
   if(getPkgCharMode(pkg, name) !== "batch"){
-    alert(name + " 已经是精蒸档了，不用补蒸"); return;
+    rpToast(name + " 已经是精蒸档了，不用补蒸"); return;
   }
-  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return; }
+  if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return; }
   if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
-    alert("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。");
+    rpToast("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。");
     return;
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ alert("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(!c.key || !c.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
   if(typeof confirm === "function" &&
      !confirm("给 " + name + " 精蒸补蒸？\n\n会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。\n完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。")) return;
 
@@ -2155,14 +2155,14 @@ async function startUpgrade(pkgId, name){
     var entry = profiles && profiles[name];
     endRun();
     if(run.aborted){
-      alert("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
       openCharacter(pkgId, name);
       return;
     }
     /* 补蒸在开跑前已显式留底 (见本函数上方), 这里二次落卡跳过备份, 避免把
      * 同一张旧卡重复写一遍或覆盖掉真正的开跑前快照。 */
     if(!entry || !_saveCardFor(pkgId, name, entry, true)){
-      alert("补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
+      uiMessage("补蒸无产出", "补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
       openCharacter(pkgId, name);
       return;
     }
@@ -2174,7 +2174,7 @@ async function startUpgrade(pkgId, name){
     if(typeof rpToast === "function") rpToast(name + " 已升级为精蒸（旧档已留底）");
   }catch(e){
     endRun();
-    alert("补蒸出错：" + ((e && e.message) || e) + "（原档未动）");
+    rpToast("补蒸出错：" + ((e && e.message) || e) + "（原档未动）");
     openCharacter(pkgId, name);
   }
 }
@@ -2371,7 +2371,7 @@ async function requestChange(pkgId, name){
     </div>`;
   document.getElementById("d_change_go").onclick = async function(){
     var req = document.getElementById("d_change_req").value.trim();
-    if(!req){ alert("请先描述改动"); return; }
+    if(!req){ rpToast("请先描述改动"); return; }
     var msg = document.getElementById("d_change_msg");
     msg.textContent = "AI 分析中...";
     try{
@@ -2392,7 +2392,7 @@ async function auditFix(pkgId, name, idx){
   var iss = rec && rec.issues && rec.issues[idx];
   var v = document.getElementById("view");
   if(!iss){
-    alert("这条审计记录已不存在（可能重跑过审计），请重新审计");
+    rpToast("这条审计记录已不存在（可能重跑过审计），请重新审计");
     return;
   }
   var req = DISTILL_AUDITOR.fixRequest(iss);
@@ -2455,7 +2455,7 @@ function confirmChange(){
     _pendingChange = null;
     openCharacter(p.pkgId, p.name);
   }catch(e){
-    alert("应用失败: " + e.message);
+    rpToast("应用失败: " + e.message);
   }
 }
 
@@ -2463,7 +2463,7 @@ function confirmChange(){
 function exportPkg(pkgId){
   try{
     var data = DISTILL_PACKAGE.exportPackage(pkgId);
-    if(!data){ alert("导出失败"); return; }
+    if(!data){ rpToast("导出失败"); return; }
     var blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -2471,12 +2471,12 @@ function exportPkg(pkgId){
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
   }catch(e){
-    alert("导出失败: " + e.message);
+    rpToast("导出失败: " + e.message);
   }
 }
 
 function deleteOnePackage(pkgId){
-  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，先在进度详情里中止它，再删除"); return; }
+  if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，先在进度详情里中止它，再删除"); return; }
   /* 彻底删除: 全部断点 (整本+单人+升级, 登记册与指纹推导双路)、向导准备、
    * 选角记忆、会话, 再加包本体 —— 漏任何一处, 再导入同一本书都会还魂。 */
   wipePkgRuntimeState(pkgId);
@@ -2493,7 +2493,7 @@ function deletePackageFlow(pkgId){
 }
 
 function deletePackagesFlow(ids){
-  if(!ids.length){ alert("先勾选要删除的剧本包"); return; }
+  if(!ids.length){ rpToast("先勾选要删除的剧本包"); return; }
   var names = ids.map(function(id){
     var p = DISTILL_PACKAGE.getPackage(id);
     return p ? "《" + p.novel + "》" : id;
@@ -2525,15 +2525,15 @@ function setAssistantFlow(pkgId, name){
   var cur = ND_CLASSICS.persona();
   if(cur && cur.pkgId === pkgId && cur.name === name){
     ND_CLASSICS.clearPersona();
-    alert("已取消「" + name + "」的小助手人设，恢复默认浮生小助手。");
+    rpToast("已取消「" + name + "」的小助手人设，恢复默认浮生小助手。");
     openCharacter(pkgId, name);
     return;
   }
   var text = ND_CLASSICS.buildPersonaText(pkgId, name);
-  if(!text){ alert("读不到这个角色的卡，设不了人设"); return; }
+  if(!text){ rpToast("读不到这个角色的卡，设不了人设"); return; }
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   ND_CLASSICS.setPersona({pkgId: pkgId, name: name, novel: pkg ? pkg.novel : "", text: text, ts: Date.now()});
-  alert("已把小助手换成「" + name + "」: 去小助手聊天，就是 TA 在跟你说话 (能力与工具照旧)。\n角色卡重蒸后，回这里再点一次可刷新人设。");
+  rpToast("已把小助手换成「" + name + "」: 去小助手聊天，就是 TA 在跟你说话 (能力与工具照旧)。\n角色卡重蒸后，回这里再点一次可刷新人设。");
   openCharacter(pkgId, name);
 }
 
@@ -2542,7 +2542,7 @@ function readRedoRec(){
   try{ return JSON.parse(localStorage.getItem(REDO_KEY) || "null"); }catch(e){ return null; }
 }
 function redoPackageFlow(pkgId){
-  if(RUNS[pkgId]){ alert("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
+  if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
   if(typeof confirm === "function" &&
@@ -2607,10 +2607,10 @@ function importPkg(file){
       ["relations", "plot", "worldbook", "provenance"].forEach(function(k){
         if(data[k]) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
       });
-      alert("导入成功: " + data.meta.novel);
+      rpToast("导入成功: " + data.meta.novel);
       show();
     }catch(e){
-      alert("导入失败: " + e.message);
+      rpToast("导入失败: " + e.message);
     }
   };
   rd.readAsText(file, "utf-8");
@@ -2673,7 +2673,7 @@ function editFact(pkgId, charName, factIndex){
 
 function saveFact(pkgId, charName, factIndex){
   var val = document.getElementById("d_fact_val").value.trim();
-  if(!val){ alert("内容不能为空"); return; }
+  if(!val){ rpToast("内容不能为空"); return; }
   DISTILL_LIBRARY.editFact(pkgId, charName, factIndex, val);
   showProvenance(pkgId, charName);
 }
@@ -2704,7 +2704,7 @@ function addFact(pkgId, charName){
   document.getElementById("d_fact_add_go").onclick = function(){
     var field = document.getElementById("d_fact_field").value;
     var val = document.getElementById("d_fact_val").value.trim();
-    if(!val){ alert("内容不能为空"); return; }
+    if(!val){ rpToast("内容不能为空"); return; }
     DISTILL_LIBRARY.addFact(pkgId, charName, field, val, "inference");
     showProvenance(pkgId, charName);
   };
@@ -2716,7 +2716,7 @@ function recompileCard(pkgId, charName){
     DISTILL_LIBRARY.recompileCard(pkgId, charName);
     openCharacter(pkgId, charName);
   }catch(e){
-    alert("重编译失败: " + e.message);
+    rpToast("重编译失败: " + e.message);
   }
 }
 
@@ -2736,7 +2736,7 @@ async function regenOpenings(pkgId, charName){
     }
     openCharacter(pkgId, charName);
   }catch(e){
-    alert("生成失败: " + e.message);
+    rpToast("生成失败: " + e.message);
   }
 }
 
@@ -2811,21 +2811,21 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     if(!text) return;
     // 存待用，下次聊天/写卡时注入
     try{ localStorage.setItem("distill_active_style", JSON.stringify({id: id, prompt: styleText})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    alert("已选用【" + c.name + "】文风，将在下次生成时应用");
+    rpToast("已选用【" + c.name + "】文风，将在下次生成时应用");
     DISTILL_UI.showStyles();
   },
   dynamicGreeting: async function(pkgId, name){
     var stage = prompt("当前阶段？(early/mid/late，可空)", "");
     var text = await DISTILL_OPENINGS.generateDynamic(pkgId, name, {stage: stage || undefined});
-    if(text) alert("动态开场白：\n\n" + text);
-    else alert("生成失败");
+    if(text) rpToast("动态开场白：\n\n" + text);
+    else rpToast("生成失败");
   },
   autoExtractFacts: async function(pkgId, name){
     if(!confirm("自动抽取 " + name + " 的事实？(1 次模型调用)")) return;
     var facts = await DISTILL_LIBRARY.autoExtract(pkgId, name, {
       onProgress: function(msg){ console.warn(msg); }
     });
-    alert("抽取了 " + facts.length + " 条事实");
+    rpToast("抽取了 " + facts.length + " 条事实");
     DISTILL_UI.showProvenance(pkgId, name);
   },
   setAxis: function(el){
@@ -2857,7 +2857,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   },
   runProbes: async function(id){
     var cards = DISTILL_PACKAGE.listCharacterCards(id);
-    if(!cards.length){ alert("没有角色卡"); return; }
+    if(!cards.length){ rpToast("没有角色卡"); return; }
     // 选一个人
     var name = cards[0].name;
     if(cards.length > 1){
@@ -2924,15 +2924,15 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     });
     if(total > 0){
       DISTILL_PACKAGE.saveCharacterCard(pkgId, name, card);
-      alert("修复了 " + total + " 处 AI 腔表达");
+      rpToast("修复了 " + total + " 处 AI 腔表达");
       DISTILL_UI.openCharacter(pkgId, name);
     }else{
-      alert("没有发现 AI 腔，无需修复");
+      rpToast("没有发现 AI 腔，无需修复");
     }
   },
   runAudit: async function(id){
     var cards = DISTILL_PACKAGE.listCharacterCards(id);
-    if(!cards.length){ alert("没有角色卡"); return; }
+    if(!cards.length){ rpToast("没有角色卡"); return; }
     if(!confirm("审计 " + cards.length + " 个角色? (每人 1 次模型调用)")) return;
     var v = document.getElementById("view");
     v.innerHTML = `<h2 class="sec">🔍 审计中...</h2><div id="auditProg" style="font-size:calc(14px * var(--fs))"></div>`;
@@ -2970,7 +2970,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
 function failNotice(act, err){
   var msg = (err && err.message) || String(err);
   try{ console.error("[distill_ui] " + act + " failed:", err); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof alert === "function") alert("操作失败（" + act + "）：" + msg); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+  try{ if(typeof rpToast === "function") rpToast("操作失败（" + act + "）：" + msg); else alert("操作失败（" + act + "）：" + msg); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
 function onDelegatedClick(e){

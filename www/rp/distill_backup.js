@@ -88,7 +88,7 @@ function gotoSettings(){
   var days = prompt("备份提醒周期（天）:", getDays());
   if(days && parseInt(days) > 0){
     setDays(parseInt(days));
-    alert("已设为 " + days + " 天");
+    rpToast("已设为 " + days + " 天");
   }
   if(typeof DISTILL_UI !== "undefined") DISTILL_UI.show();
 }

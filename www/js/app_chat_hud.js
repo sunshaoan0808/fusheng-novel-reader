@@ -156,7 +156,7 @@ window.portraitDebug = ()=>{
 };
 /* ============ 世界模拟编辑器（手动调整时间/天气/地点） ============ */
 window.simEditor = ()=>{
-  if(typeof RP_WORLDSIM==="undefined"){ alert("世界模拟模块未加载"); return; }
+  if(typeof RP_WORLDSIM==="undefined"){ rpToast("世界模拟模块未加载"); return; }
   const key = simChatKey(), hint = simHint();
   const st = RP_WORLDSIM.ensure(key, hint);
   __backAction = ()=>showChat();

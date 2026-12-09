@@ -295,7 +295,7 @@ window.upShelfFile = (inp)=>{
 window.upShelfKeep = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
   RP_ORIG.putUpload(p.title, p.text).then(()=>{ window.__UP_PICK__ = null; showRuns(); })
-    .catch((e)=>alert("保存失败：" + (e.message || e)));
+    .catch((e)=>rpToast("保存失败：" + (e.message || e)));
 };
 window.upShelfDistill = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
@@ -310,7 +310,7 @@ window.upCardDistill = (id)=>{
     const text = data.chapters.map(c=>(c.t || "") + "\n" + (c.x || "")).join("\n\n");
     window.__PENDING_UPLOAD__ = {title: data.title, text: text};
     setNav("distill");
-  }).catch((e)=>alert("读取失败：" + (e.message || e)));
+  }).catch((e)=>rpToast("读取失败：" + (e.message || e)));
 };
 window.upCardDel = (id, title)=>{
   if(!confirm("删除《" + title + "》的原文？蒸馏包不受影响。")) return;

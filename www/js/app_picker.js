@@ -121,7 +121,7 @@ try{
 const obj = JSON.parse(rd.result);
 const r = RP_ALBUM.importData(obj);
 try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}catch(e){ alert("导入失败：不是有效的专辑文件"); }
+}catch(e){ rpToast("导入失败：不是有效的专辑文件"); }
 input.value = "";
 showChatPicker();
 };
@@ -546,5 +546,5 @@ window.exportChat = ()=>{
 const h = getHistSafe(chatHistKey());
 const txt = h.map(m=>`${m.role==="user"?"我":(CHAT.mode==="group"?(m.speaker||"?"):CHAT.name)}：${m.content}`).join("\n\n");
 copyText(txt);
-alert(`已复制 ${h.length} 条消息到剪贴板`);
+rpToast(`已复制 ${h.length} 条消息到剪贴板`);
 };

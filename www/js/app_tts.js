@@ -111,11 +111,11 @@ a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k && a.duration) { TTS_PLAY
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 await a.play();
-}catch(e){ TTS_PLAY = null; alert("TTS 失败：" + e.message); }
+}catch(e){ TTS_PLAY = null; rpToast("TTS 失败：" + e.message); }
 return;
 }
 /* 无远端 TTS 配置: 用手机自带免费语音兜底（对标猫箱端侧语音参考） */
-if(!("speechSynthesis" in window)){ alert("先去「我的 · 设置」填 API 地址/Key 和 TTS 模型"); return; }
+if(!("speechSynthesis" in window)){ rpToast("先去「我的 · 设置」填 API 地址/Key 和 TTS 模型"); return; }
 try{
 const u = new SpeechSynthesisUtterance(text);
 u.lang = "zh-CN";
@@ -125,7 +125,7 @@ u.onend = u.onerror = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 speechSynthesis.speak(u);
-}catch(e){ TTS_PLAY = null; window._localTtsOn = false; alert("本地语音失败：" + e.message); }
+}catch(e){ TTS_PLAY = null; window._localTtsOn = false; rpToast("本地语音失败：" + e.message); }
 };
 function ttsStop(){
 AUTOQ.gen++;

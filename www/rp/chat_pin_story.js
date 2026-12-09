@@ -14,7 +14,7 @@ catch(e){ return [];}
 
 function pin(runId, name, text){
 var pins = getPins(runId, name);
-if(pins.length >= 30){ alert("Pin 已满 (30个上限)"); return false;}
+if(pins.length >= 30){ rpToast("Pin 已满 (30个上限)"); return false;}
 pins.push({text: text.slice(0, 500), at: Date.now()});
 localStorage.setItem(key(runId, name), JSON.stringify(pins));
 return true;

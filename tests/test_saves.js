@@ -52,6 +52,7 @@ const ctx = {
   confirm: (msg)=>confirmHook ? confirmHook(msg) : true,
   confirmCheck: async ()=>true, /* #9: 存档确认弹窗在测试里自动勾选 */
   alert: (msg)=>alerts.push(String(msg)),
+  uiMessage: (t2, b)=>alerts.push(String(t2) + " " + String(b)), /* 关键失败已走 uiMessage, 捕获口径并入 alerts */
   rpToast: (msg)=>toasts.push(String(msg)),
   renderSaves: ()=>{}, showChat: ()=>{},
   titleEl: {}, subEl: {}, view: {},

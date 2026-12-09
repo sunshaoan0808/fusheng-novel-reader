@@ -181,6 +181,7 @@ t("U1 确认重开：下标原样记住", ctx2.window.__pendingOpening === 2);
 /* 备份失败：中止重开，不进聊天不清史 */
 let alerted = 0;
 ctx2.alert = ()=>{ alerted++; };
+ctx2.uiMessage = ()=>{ alerted++; }; /* 备份失败提示已走 uiMessage（aibox P1） */
 ctx2.savesStoreSet = ()=>{ throw new Error("quota"); };
 ctx2.__started.length = 0; ctx2.__savedHist = null;
 ctx2.window.chatWithOpening("imported", "白月光", 0);

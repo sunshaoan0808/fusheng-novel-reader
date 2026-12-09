@@ -126,7 +126,7 @@ const ta = document.getElementById("chatsum_box");
 if(!ta) return;
 const r = RP_MEM.saveChatSummary(DETAIL.runId, DETAIL.name, ta.value);
 chatsumCount();
-alert(r.truncated ? "已保存（超 1000 字部分已截断）" : "本聊摘要已保存，每次对话会最先注入");
+rpToast(r.truncated ? "已保存（超 1000 字部分已截断）" : "本聊摘要已保存，每次对话会最先注入");
 };
 window.taCount = (taId, cntId, max)=>{
 const ta = document.getElementById(taId), c = document.getElementById(cntId);
@@ -142,7 +142,7 @@ const v = ta ? ta.value : "";
 const card = RP.findCard(DETAIL.runId, DETAIL.name) || {};
 const r = RP_MEM.saveIronLaw(DETAIL.runId, DETAIL.name, card.id || null, v);
 ironlawCount();
-alert(r.truncated ? "已保存（超 2000 字部分已截断）" : "铁律记忆已保存，对话时会永远最先注入");
+rpToast(r.truncated ? "已保存（超 2000 字部分已截断）" : "铁律记忆已保存，对话时会永远最先注入");
 };
 /* Tier2 #15: 单聊选项 (concise 简洁回复开关), 按聊天存 */
 const chatOptKey = (runId, name)=> `nd_chatopt_${runId}_${name}`;
@@ -159,7 +159,7 @@ if(!sw) return;
 const o = getChatOpt(DETAIL.runId, DETAIL.name);
 o.concise = !!sw.checked;
 saveChatOpt(DETAIL.runId, DETAIL.name, o);
-alert(sw.checked ? "简洁回复已开启" : "简洁回复已关闭");
+rpToast(sw.checked ? "简洁回复已开启" : "简洁回复已关闭");
 };
 /* Tier2 #9: 带复选框的确认弹窗 (C.AI "Copy facts and Story Memory to new chat" 风格)。
  * 返回 Promise: 勾选状态 true/false, 取消/点遮罩返回 null */
@@ -299,7 +299,7 @@ mem: RP_MEM.get(CHAT.runId, CHAT.name),
 plot: getPlot()};
 ss.push(slot);
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
-catch(e){ alert("自动备份失败，请先手动新建存档"); return; }
+catch(e){ uiMessage("自动备份失败", "请先手动新建存档。"); return; }
 let memSnap = null;
 if(ok && !wipeMem){
 const st = RP_MEM.get(CHAT.runId, CHAT.name) || {};
@@ -342,7 +342,7 @@ mem: (CHAT.mode==="single" && carry) ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 plot: getPlot()};
 ss.push(slot);
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
-catch(e){ alert("存档失败：存储空间不足，试试删除旧存档"); return; }
+catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 setBranchSrc(k, id); /* 新存档成为当前分支位置, 下次存档继续从这里分叉 */
 achvUnlock("save_1");
 if(slot.parentId) achvUnlock("branch_1");
@@ -370,7 +370,7 @@ savesStoreSet(sk, raw);
 /* savesStoreSet 内部会记录存储异常；读回不一致同样视为快照失败，绝不继续覆盖。 */
 if(savesStoreGet(sk) !== raw) throw new Error("snapshot write verification failed");
 backedUp = true;
-}catch(e){ alert("自动备份失败，已中止加载。请先手动新建存档。"); return; }
+}catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。"); return; }
 }
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
 if(!confirm(`加载「${s.name}」？\n当前聊天记录会被替换。${backupNote}`)) return;
@@ -410,13 +410,13 @@ if(CHAT.mode === "single") idx = snapRewindIdx(h, idx);
 const chk = rewindCheck(h, idx);
 if(!chk.ok){
 if(chk.code === "count")
-alert("单次最多只能回溯 " + chk.max + " 条消息。\n请选择更靠后的消息再回溯。");
+rpToast("单次最多只能回溯 " + chk.max + " 条消息。\n请选择更靠后的消息再回溯。");
 else
-alert("目前仅支持回溯近 " + chk.days + " 天内的消息。");
+rpToast("目前仅支持回溯近 " + chk.days + " 天内的消息。");
 return;
 }
 const tail = h.slice(idx + 1);
-if(!tail.length){ alert("这条已经是最后一条消息，没有可回溯的内容。"); return; }
+if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
 if(!confirm("回溯到这条消息？\n之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。")) return;
 const ss = getSaves();
 const id = Date.now();
@@ -428,11 +428,11 @@ mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 plot: getPlot()};
 ss.push(slot);
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
-catch(e){ alert("存档失败：存储空间不足，试试删除旧存档"); return; }
+catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 saveHist(k, h.slice(0, idx + 1));
 setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
-alert("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。");
+rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。");
 try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = (id)=>{
@@ -510,7 +510,7 @@ document.getElementById("p_desc").value = p0.desc;
 document.getElementById("p_extra").value = p0.extra;
 tokCount(["p_name","p_called","p_desc","p_extra"], "p_tok");
 rpToast(arr.length > 1 ? `共 ${arr.length} 个人设，已填入「${p0.name}」，点保存生效` : `已填入人设「${p0.name}」，点保存生效`);
-}catch(e){ alert("解析失败: " + e.message); }
+}catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
 };
@@ -530,16 +530,16 @@ const c = RP_WRITER.findCustom(id);
 if(!c) return;
 try{
 const r = await RP_CARDEXPORT.exportAndShare(c);
-if(r.shared){ alert("已调起系统分享"); return; }
+if(r.shared){ rpToast("已调起系统分享"); return; }
 __backAction = ()=>showWriter();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 titleEl.textContent = "角色卡 PNG"; subEl.textContent = c.name;
 view.innerHTML = `<button class="back" onclick="showWriter()">${icon("back")} 返回</button>
 <div class="card" style="text-align:center"><img src="${r.dataUrl}" style="max-width:100%;border-radius:8px" alt="角色卡"></div>
-<div class="btnrow"><button class="btn" onclick="copyText(document.getElementById('cardjson').value);alert('卡片 JSON 已复制')">复制卡片 JSON</button></div>
+<div class="btnrow"><button class="btn" onclick="copyText(document.getElementById('cardjson').value);rpToast('卡片 JSON 已复制')">复制卡片 JSON</button></div>
 <textarea id="cardjson" style="display:none">${esc(r.json)}</textarea>
 <div class="hint">PNG 内已嵌入 Tavern v2 卡数据，可直接导入 SillyTavern。</div>
 <div style="height:40px"></div>`;
 window.scrollTo(0,0);
-}catch(e){ alert("导出失败：" + (e && e.message || e)); }
+}catch(e){ rpToast("导出失败：" + (e && e.message || e)); }
 };

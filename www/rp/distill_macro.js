@@ -35,7 +35,7 @@ return macros;
 // 显示宏选择器 (inputId: 要插入的 input 元素 id)
 function show(pkgId, inputId){
 var macros = getMacros(pkgId);
-if(!macros.length){ alert("没有可用宏"); return;}
+if(!macros.length){ rpToast("没有可用宏"); return;}
 
 // 简单用 prompt 选 (移动端可用)
 var list = macros.map(function(m, i){ return (i + 1) + ". " + m.label;}).join("\n");

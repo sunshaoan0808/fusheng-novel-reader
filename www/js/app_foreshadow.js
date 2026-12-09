@@ -245,7 +245,7 @@ else localStorage.removeItem(stChatMetaKey());
 /* ST 聊天记录导入: 聊天页抽屉 -> 选 .jsonl -> 确认页(目标/追加或覆盖) -> 写入当前单人聊天 */
 let STCHAT_PENDING = null;
 window.importStChat = ()=>{
-if(CHAT.mode !== "single" || !CHAT.name){ alert("请先打开一个单人聊天再导入"); return; }
+if(CHAT.mode !== "single" || !CHAT.name){ rpToast("请先打开一个单人聊天再导入"); return; }
 const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".jsonl,application/json";
 inp.onchange = ()=>{
 const f = inp.files[0]; if(!f) return;
@@ -253,12 +253,12 @@ const rd = new FileReader();
 rd.onload = ()=>{
 try{
 const parsed = stChatParse(rd.result);
-if(!parsed){ alert("解析失败: 不是 ST 聊天记录(JSONL, 每行一个 JSON)"); return; }
+if(!parsed){ rpToast("解析失败: 不是 ST 聊天记录(JSONL, 每行一个 JSON)"); return; }
 const entries = stChatToEntries(parsed);
-if(!entries.length){ alert("解析失败: 文件里没有可导入的消息"); return; }
+if(!entries.length){ rpToast("解析失败: 文件里没有可导入的消息"); return; }
 STCHAT_PENDING = {parsed: parsed, entries: entries, file: f.name};
 stChatConfirm();
-}catch(e){ alert("解析失败: " + e.message); }
+}catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
 };
@@ -331,7 +331,7 @@ showChat();
  * 只做数据吸收, 不解释构画功能; 世界书条目走既有 lorebook 存储, 照常参与触发。 */
 let GOUHUA_PENDING = null;
 window.importGouhua = ()=>{
-if(CHAT.mode !== "single" || !CHAT.name){ alert("请先打开一个单人聊天再导入"); return; }
+if(CHAT.mode !== "single" || !CHAT.name){ rpToast("请先打开一个单人聊天再导入"); return; }
 if(typeof RP_GOUHUA === "undefined" || !RP_GOUHUA.parsePortable){ rpToast("构画模块未加载"); return; }
 const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json,application/json";
 inp.onchange = ()=>{
@@ -339,7 +339,7 @@ const f = inp.files[0]; if(!f) return;
 const rd = new FileReader();
 rd.onload = ()=>{
 const r = RP_GOUHUA.parsePortable(rd.result);
-if(!r.ok){ alert("解析失败: " + r.message); return; }
+if(!r.ok){ rpToast("解析失败: " + r.message); return; }
 GOUHUA_PENDING = {pkg: r.pkg, file: f.name};
 gouhuaConfirm();
 };

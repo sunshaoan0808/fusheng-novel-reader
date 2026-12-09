@@ -147,7 +147,7 @@ box.innerHTML = (rels.length
 }
 window.gRelAdd = ()=>{
 const a = ($("#grel_a")||{}).value, b = ($("#grel_b")||{}).value, r = (($("#grel_r")||{}).value||"").trim();
-if(!a || !b || !r){ alert("把 A / B / 关系都填上"); return; }
+if(!a || !b || !r){ rpToast("把 A / B / 关系都填上"); return; }
 const gkey = (CHAT.members||[]).slice().sort().join("_");
 RP_GROUP.addRel(CHAT.runId, gkey, a, b, r);
 renderGRelBox();

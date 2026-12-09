@@ -202,7 +202,7 @@ function pinNudge(runId, name){
 try{
 const ms = RP_MEM.memStats(runId, name);
 if(ms.pinned === ms.pinMax)
-alert(`置顶记忆已达 ${ms.pinMax} 条, 建议整理不重要的置顶。\n（只是提醒, 不会禁止继续置顶）`);
+rpToast(`置顶记忆已达 ${ms.pinMax} 条, 建议整理不重要的置顶。\n（只是提醒, 不会禁止继续置顶）`);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.memPin = (id)=>{
@@ -223,7 +223,7 @@ __backAction = ()=>renderAlbum();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const st = RP_MEM.get(runId, nm);
 const m = ((st && st.short)||[]).find(x=>x.id==id);
-if(!m){ alert("记忆不存在"); return; }
+if(!m){ rpToast("记忆不存在"); return; }
 titleEl.innerHTML = icon("books")+" 编辑记忆"; subEl.textContent = nm;
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 <div class="card">
@@ -236,7 +236,7 @@ window.scrollTo(0,0);
 window.memEditSave = (id)=>{
 const r = RP_MEM.editItem(ALBUM.runId, ALBUM.name, id, {
   fact: $("#me_fact").value, view: $("#me_view").value, time: $("#me_time").value});
-if(!r.ok){ alert(r.err==="empty" ? "事实内容不能为空。" : "保存失败，请重试。"); return; }
+if(!r.ok){ rpToast(r.err==="empty" ? "事实内容不能为空。" : "保存失败，请重试。"); return; }
 renderAlbum();
 };
 /* Tier2 #10: 永久记忆切换 (Talkie "Select the event you want Talkie to remember permanently…")。
@@ -247,7 +247,7 @@ const apexW = (typeof RP_APEX !== "undefined") && RP_MEM.leanmemOn() && RP_APEX.
 const latest = apexW ? RP_APEX.latestOf(st.event3) : ((st && st.event3) || []);
 const hit = latest.filter(e=>e && String(e.id) === String(id))[0];
 const r = RP_MEM.setEventPerm(ALBUM.runId, ALBUM.name, id, !(hit && hit.perm));
-if(r === "limit") alert(RP_MEM.permLimitMsg());
+if(r === "limit") rpToast(RP_MEM.permLimitMsg());
 renderAlbum();
 };
 /* 置顶事实切换 (2026-11-25): 与永久事件同制, 达上限提示 */
@@ -256,7 +256,7 @@ const st = RP_MEM.get(ALBUM.runId, ALBUM.name) || {};
 const gf = RP_MEM.getFacts(st);
 const hit = gf.auto.concat(gf.manual).filter(f=>f && String(f.id) === String(id))[0];
 const r = RP_MEM.setFactPin(ALBUM.runId, ALBUM.name, id, !(hit && hit.pin));
-if(r === "limit") alert(RP_MEM.factPinLimitMsg());
+if(r === "limit") rpToast(RP_MEM.factPinLimitMsg());
 renderAlbum();
 };
 /* Tier2 #19: 记忆快照失败 → 手动重试 (用摘要模型对最近消息跑一次分析) */
@@ -271,7 +271,7 @@ const runId = ALBUM.runId, nm = ALBUM.name;
 try{
 const cfg = getCfg();
 const h = getHistSafe(`nd_chat_${runId}_${nm}`);
-if(!h.length){ alert("还没有聊天记录"); return; }
+if(!h.length){ rpToast("还没有聊天记录"); return; }
 const card = RP.findCard(runId, nm) || {};
 const hint = (((card.fields||{}).core_traits||"") + " " + ((card.fields||{}).speech_style||"")).trim();
 await RP_MEM.maybeAnalyze(runId, nm, h, cfg,
@@ -286,7 +286,7 @@ const st = RP_MEM.get(ALBUM.runId, ALBUM.name);
 const m = ((st && st.short)||[]).find(x=>x.id==id);
 if(!m) return;
 copyText(`📌 记忆快照 · ${ALBUM.name}\n时间：${m.time||"往事"}\n事实：${m.fact||""}${m.view?"\n此刻看法："+m.view:""}`);
-alert("记忆卡片已复制");
+rpToast("记忆卡片已复制");
 };
 /* ============ Facts 事实增改删 (第 4 项: 独立产品面, 自动区+手动区, 分类, 2000 字上限) ============ */
 window.factForm = (fid)=>{
@@ -313,11 +313,11 @@ const runId = ALBUM.runId, nm = ALBUM.name;
 const opt = {text: $("#f_text").value, cat: $("#f_cat").value};
 const r = (fid==null) ? RP_MEM.addFact(runId, nm, opt) : RP_MEM.editFact(runId, nm, fid, opt);
 if(!r.ok && r.err === "over"){
-alert("事实总字数已达上限（"+RP_MEM.FACTS_MAX_CHARS+"字），请删除或缩短一条事实后再添加。\nYour Story and Facts exceeds allowed text limit, try removing or shortening another fact.");
+rpToast("事实总字数已达上限（"+RP_MEM.FACTS_MAX_CHARS+"字），请删除或缩短一条事实后再添加。\nYour Story and Facts exceeds allowed text limit, try removing or shortening another fact.");
 return;
 }
-if(!r.ok){ alert("保存失败，请重试。\nFailed to save fact. Please try again."); return; }
-alert("Fact saved successfully · 事实已保存");
+if(!r.ok){ rpToast("保存失败，请重试。\nFailed to save fact. Please try again."); return; }
+rpToast("Fact saved successfully · 事实已保存");
 renderAlbum();
 };
 window.factDel = (fid)=>{
@@ -335,7 +335,7 @@ document.body.classList.remove("chatmode","immersive");
 const st = RP_MEM.get(runId, nm) || {};
 const arr = (typeof RP_APEX !== "undefined" && RP_APEX.on()) ? RP_APEX.latestOf(st[store] || []) : (st[store] || []);
 const e = arr.find(x=>x && x.id == id && !x.void);
-if(!e){ alert("条目不存在"); return; }
+if(!e){ rpToast("条目不存在"); return; }
 const titles = {profile3: "编辑稳定事实", event3: "编辑事件", record3: "编辑记录"};
 titleEl.innerHTML = icon("books")+" "+titles[store]; subEl.textContent = nm;
 let fields = "";
@@ -358,7 +358,7 @@ if(store === "profile3") opt = {text: $("#sf_text").value};
 else if(store === "record3") opt = {gist: $("#sf_text").value};
 else opt = {topic: $("#sf_topic").value, state: $("#sf_state").value, t_anchor: $("#sf_anchor").value};
 const r = RP_MEM.editStoreEntry(ALBUM.runId, ALBUM.name, store, id, opt);
-if(!r.ok){ alert(r.err === "empty" ? "内容不能为空。" : "保存失败，请重试。"); return; }
+if(!r.ok){ rpToast(r.err === "empty" ? "内容不能为空。" : "保存失败，请重试。"); return; }
 renderAlbum();
 };
 window.storeDel = (store, id)=>{
@@ -415,9 +415,9 @@ window.scrollTo(0,0);
 /* P2: AI 按风格模板润色记忆小说（风格写入 prompt） */
 window.novelPolish = async ()=>{
 const el = document.querySelector(".novel");
-if(!el || !el.innerText.trim()){ alert("没有可润色的内容"); return; }
+if(!el || !el.innerText.trim()){ rpToast("没有可润色的内容"); return; }
 const cfg = getCfg();
-if(!cfg.base || !cfg.key){ alert("请先去「我的 · 设置」配置大模型接口"); return; }
+if(!cfg.base || !cfg.key){ rpToast("请先去「我的 · 设置」配置大模型接口"); return; }
 if(!confirm("把全文发给大模型按所选风格润色一遍？")) return;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
@@ -431,15 +431,15 @@ if(out && out.trim()){
 const paras = out.trim().split(/\n{2,}|\n/).filter(s=>s.trim());
 el.innerHTML = paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join("");
 }else{
-alert("润色失败，保留原文"); memoryNovel();
+rpToast("润色失败，保留原文"); memoryNovel();
 }
-}catch(e){ alert("润色失败："+e.message); memoryNovel(); }
+}catch(e){ rpToast("润色失败："+e.message); memoryNovel(); }
 };
 window.exportNovel = ()=>{
 const el = document.querySelector(".novel");
 if(!el) return;
 copyText(el.innerText);
-alert("全文已复制");
+rpToast("全文已复制");
 };
 /* ============ 记忆转小说 · 分章改写 (对标猫箱 novel/*: 生成->分章节->可改写) ============ */
 /* 三步: 1 生成章节列表 -> 2 逐章改写正文(先概要后正文) -> 3 阅读 / 导出 TXT; 全本地存储 nd_novel_<chatId> */
@@ -520,7 +520,7 @@ __scrollKeepEnd(__kp);
 window.novelPlan = async (force)=>{
 if(typeof RP_NOVEL === "undefined") return;
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ alert("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
 const mat = novelMaterial();
 if(!mat.trim()){ rpToast("没有足够的聊天记录或记忆可写"); return; }
 rpToast("正在规划章节…");
@@ -544,7 +544,7 @@ if(inp) inp.focus();
 };
 window.novelRewriteDo = async (i)=>{
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ alert("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
 const novel = RP_NOVEL.getNovel(novelChatId());
 if(!novel || !novel.chapters[i]){ rpToast("章节不存在"); return; }
 const inp = document.getElementById("nrw_in_" + i);

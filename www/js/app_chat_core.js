@@ -552,7 +552,7 @@ window.uploadWallpaperUI = (input)=>{
 const f = input.files && input.files[0];
 input.value = "";
 if(!f) return;
-if(!/^image\//.test(f.type || "")){ alert("请选择图片文件"); return; }
+if(!/^image\//.test(f.type || "")){ rpToast("请选择图片文件"); return; }
 const rd = new FileReader();
 rd.onload = ()=>{
 const img = new Image();
@@ -567,19 +567,19 @@ const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
 cv.getContext("2d").drawImage(img, 0, 0, w, h);
 const url = cv.toDataURL("image/jpeg", 0.85);
 const S = _wallStores[_wallStore] || _wallStores.chat;
-S.save(url).then(()=>{ alert("壁纸已更换"); wallpaperEditor(_wallStore); });
-}catch(e){ alert("图片处理失败：" + (e && e.message || e)); }
+S.save(url).then(()=>{ rpToast("壁纸已更换"); wallpaperEditor(_wallStore); });
+}catch(e){ rpToast("图片处理失败：" + (e && e.message || e)); }
 };
-img.onerror = ()=>alert("图片读取失败，换一张试试");
+img.onerror = ()=>rpToast("图片读取失败，换一张试试");
 img.src = rd.result;
 };
-rd.onerror = ()=>alert("文件读取失败");
+rd.onerror = ()=>rpToast("文件读取失败");
 rd.readAsDataURL(f);
 };
 window.clearWallpaperUI = async ()=>{
 const S = _wallStores[_wallStore] || _wallStores.chat;
 await S.clear();
-alert("已恢复默认壁纸"); wallpaperEditor(_wallStore);
+rpToast("已恢复默认壁纸"); wallpaperEditor(_wallStore);
 };
 /* ============ 全局壁纸：所有聊天的默认背景；单聊单独设置的优先 ============ */
 const GLOBAL_WALL_KEY = "nd_wallpaper_global";

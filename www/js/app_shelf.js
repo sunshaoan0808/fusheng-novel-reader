@@ -239,9 +239,9 @@ const sel = Array.from(document.querySelectorAll("#gpick input:checked")).map(i=
 /* 只认 GROUP_CTX.members 里有的名字: 页面上的复选框就是这些, 但仍做一次交集,
    避免 GROUP_CTX 与 DOM 不同步时把陌生名字写进群成员。 */
 const ok = sel.filter(n => GROUP_CTX.members.indexOf(n) >= 0);
-if(sel.length < 2){ alert("至少选 2 个人才能群聊"); return; }
-if(ok.length !== sel.length){ alert("选中的成员已失效，请重新进入选择"); return; }
-if(!GROUP_CTX.runId){ alert("群聊成员来源已失效，请重新进入"); return; }
+if(sel.length < 2){ rpToast("至少选 2 个人才能群聊"); return; }
+if(ok.length !== sel.length){ rpToast("选中的成员已失效，请重新进入选择"); return; }
+if(!GROUP_CTX.runId){ rpToast("群聊成员来源已失效，请重新进入"); return; }
 /* runId 取自 GROUP_CTX（蒸馏 run 的 RUN.run_id, 或导入卡组的 "imported"），不再硬置 */
 CHAT = {mode:"group", runId: GROUP_CTX.runId, name:null, members: ok, forcedSpeaker:null};
 /* Tier3-22: 建群时可选设定角色关系（"A是B的C" 每行一条），注入群聊 prompt */
@@ -251,7 +251,7 @@ const relText = ((document.getElementById("grel_in")||{}).value || "").trim();
 if(relText && typeof RP_GROUP!=="undefined"){
 const pr = RP_GROUP.parseRelLines(relText, ok);
 pr.ok.forEach(r=>RP_GROUP.addRel(CHAT.runId, gkey, r.a, r.b, r.rel));
-if(pr.bad) alert("已设定 " + pr.ok.length + " 条角色关系，" + pr.bad + " 行格式不对被跳过（正确格式：A是B的C）。");
+if(pr.bad) uiMessage("角色关系", "已设定 " + pr.ok.length + " 条角色关系，" + pr.bad + " 行格式不对被跳过（正确格式：A是B的C）。");
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 loadPov();

@@ -431,12 +431,12 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.storeCleanup = async ()=>{
-  if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ alert("当前环境不支持"); return; }
+  if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ rpToast("当前环境不支持"); return; }
   if(!confirm("把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。")) return;
   try{
     const r = await RP_STORE.cleanupCopied();
-    alert(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
-  }catch(e){ alert("清理失败："+e.message); }
+    rpToast(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
+  }catch(e){ rpToast("清理失败："+e.message); }
   showSettings();
 };
 })();
@@ -594,7 +594,7 @@ renderModelTags();
 };
 window.fetchModels = async (silent)=>{const cfg = _cfgFromUI();
 const box = $("#conn_result");
-if(!cfg.base){ if(!silent) alert("先填 API 地址"); return []; }
+if(!cfg.base){ if(!silent) rpToast("先填 API 地址"); return []; }
 try{
 if(box && !silent) box.innerHTML = "正在拉取模型列表…";
 const d = await _api("/models", cfg);
@@ -703,7 +703,7 @@ rd.onload = ()=>{
 const fname = (f.name || "").replace(/\.json$/i, "");
 const r = RP_PRESET.parseFile(rd.result, fname);
 if(!r.ok){
-alert(r.err==="noprompts" ? "这不是 ST 预设文件（缺少 prompts 数组）。" :
+rpToast(r.err==="noprompts" ? "这不是 ST 预设文件（缺少 prompts 数组）。" :
       r.err==="empty" ? "预设里没有可用的条目。" : "JSON 解析失败。");
 return;
 }
@@ -712,7 +712,7 @@ const rc = getRpCfg(); rc.stPreset = r.preset.id; saveRpCfg(rc);
 renderStPresetSel();
 const all = r.preset.prompts, on = all.filter(p=>p.enabled!==false).length;
 const mk = all.filter(p=>p.marker).length;
-alert("已导入预设「" + r.preset.name + "」：" + all.length + " 条（" + on + " 启用），" +
+rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（" + on + " 启用），" +
   mk + " 个定位标记。" +
   (r.preset.params.temperature != null ? "采样温度 " + r.preset.params.temperature + " 将在保存设置时应用。" : "") +
   "可在「管理条目」里逐条开关。");
@@ -722,9 +722,9 @@ rd.readAsText(f);
 window.delStPromptPreset = ()=>{
 const sel = document.getElementById("r_stpreset");
 const id = sel ? sel.value : "";
-if(!id){ alert("当前没有选择已导入的预设。"); return; }
+if(!id){ rpToast("当前没有选择已导入的预设。"); return; }
 const p = RP_PRESET.get(id);
-if(p && p.builtin){ alert("「" + p.name + "」是内置预设，不能删除。"); return; }
+if(p && p.builtin){ rpToast("「" + p.name + "」是内置预设，不能删除。"); return; }
 if(!confirm("删除预设「" + (p ? p.name : id) + "」？")) return;
 RP_PRESET.remove(id);
 const rc = getRpCfg();
@@ -747,7 +747,7 @@ window.stPresetEntries = ()=>{
 if(typeof RP_PRESET === "undefined") return;
 const sel = document.getElementById("r_stpreset");
 const id = sel ? sel.value : "";
-if(!id){ alert("请先在下拉框选择一个已导入的预设。"); return; }
+if(!id){ rpToast("请先在下拉框选择一个已导入的预设。"); return; }
 renderStPresetEntries(id);
 };
 function stPresetEntryBadges(e){
@@ -908,14 +908,14 @@ rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
 const rc = stPresetToCfg(d, getRpCfg());
-if(!rc){ alert("解析失败: 不是 ST 文本预设"); return; }
+if(!rc){ rpToast("解析失败: 不是 ST 文本预设"); return; }
 saveRpCfg(rc);
 document.getElementById("r_temp").value = rc.temperature;
 document.getElementById("r_topp").value = rc.topP;
 document.getElementById("r_resp").value = rc.respTokens;
 document.getElementById("r_ctx").value = rc.maxContext;
-alert("已导入采样参数: 温度 " + rc.temperature + " / Top P " + rc.topP);
-}catch(e){ alert("解析失败: " + e.message); }
+rpToast("已导入采样参数: 温度 " + rc.temperature + " / Top P " + rc.topP);
+}catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
 };
@@ -947,7 +947,7 @@ window.__wipeAllData = function(opts){
 };
 window.wipeAll = ()=>{
 if(!confirm("清空所有任务、聊天记录和 API 配置? 产物数据不受影响。")) return;
-window.__wipeAllData({clearAll:false, after:()=>{ alert("已清空"); showSettings(); }});
+window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSettings(); }});
 };
 
 
@@ -1010,7 +1010,7 @@ const defs = RP_TASKS.getDefs(CHAT.runId, name).map(RP_TASKS.normDef);
 const t = RP_TASKS.normDef({id: id, name: $("#at_name").value, prompt: $("#at_prompt").value,
 cycle: $("#at_cycle").value, keywords: $("#at_kw").value, mode: $("#at_mode").value,
 enabled: $("#at_enabled").checked});
-if(!t.prompt.trim()){ alert("提示词不能为空"); return; }
+if(!t.prompt.trim()){ rpToast("提示词不能为空"); return; }
 const i = defs.findIndex(d=>d.id===id);
 if(i>=0) defs[i]=t; else defs.push(t);
 RP_TASKS.saveDefs(CHAT.runId, name, defs);
@@ -1037,14 +1037,14 @@ view.innerHTML = `<div class="setcard">
 };
 window.runATaskNow = async (name, id)=>{
 const cfg = getCfg();
-if(!cfg.key){ alert("先去设置里配 API"); return; }
+if(!cfg.key){ rpToast("先去设置里配 API"); return; }
 if(!confirm("用最近的聊天记录跑一次这个任务? (约 1 次模型调用)")) return;
 const h = getHistSafe(chatHistKey());
 const card = (RP.findCard(CHAT.runId, name)||{});
 const hint = ((card.fields||{}).core_traits||"");
 const ran = await RP_TASKS.maybeRun(CHAT.runId, name, h, cfg,
 function(c,ms,t){ return RP_NET.complete(c,ms,t); }, hint, id);
-alert(ran.length ? "已运行: "+ran.join("、") : "未能运行 (检查提示词/聊天记录/网络)");
+rpToast(ran.length ? "已运行: "+ran.join("、") : "未能运行 (检查提示词/聊天记录/网络)");
 showATasks(name);
 };
 
@@ -1112,11 +1112,11 @@ let QG_ABORT = null;
 window.quickGenAbort = ()=>{ if(QG_ABORT){ QG_ABORT.aborted = true; } };
 window.quickGenCard = async ()=>{
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ alert("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
 const get = (i)=>document.getElementById(i);
 const name = get("qg_name").value.trim(), premise = get("qg_premise").value.trim();
-if(!name){ alert("填个名字"); return; }
-if(!premise){ alert("填一句话设定"); return; }
+if(!name){ rpToast("填个名字"); return; }
+if(!premise){ rpToast("填一句话设定"); return; }
 const btn = get("qg_btn"), cancel = get("qg_cancel"), status = get("qg_status");
 const signal = {aborted:false}; QG_ABORT = signal;
 btn.disabled = true; cancel.style.display = ""; status.textContent = "生成中…(可中断)";
@@ -1153,7 +1153,7 @@ window.vibeGen = async (shuffle)=>{
 if(typeof RP_VIBE === "undefined"){ rpToast("模块未加载"); return; }
 if(VIBE_STATE.busy) return;
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ alert("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
 const descEl = document.getElementById("vibe_desc");
 const desc = shuffle ? VIBE_STATE.desc : (descEl ? descEl.value.trim() : "");
 if(!desc){ rpToast("先用一句话描述你想要的角色"); return; }
@@ -1212,7 +1212,7 @@ window.editCard = (src, id)=>{
 const card = src==="custom"
 ? (RP_WRITER.getCustomChars()||[]).find(c=>c.id===id)
 : RP_CARDIMPORT.findById(id);
-if(!card){ alert("卡片不存在"); return; }
+if(!card){ rpToast("卡片不存在"); return; }
 __backAction = ()=>{ src==="custom" ? showWriter() : showTraverse(); };
 titleEl.textContent = "编辑角色卡";
 subEl.textContent = esc(card.name) + (src==="custom"?" · 自创卡":" · 导入卡");
@@ -1305,7 +1305,7 @@ const tags = get("ce_tags").value.split(/[,，、]/).map(s=>s.trim()).filter(Boo
 if(src==="custom"){
 const list = RP_WRITER.getCustomChars()||[];
 const i = list.findIndex(c=>c.id===id);
-if(i<0){ alert("卡片不存在"); return; }
+if(i<0){ rpToast("卡片不存在"); return; }
 list[i] = Object.assign({}, list[i], {name, fields:f, altGreetings:alt, exampleDialogue:exd,
 systemPrompt:sysp, postHistoryInstructions:phi, creatorNotes:cnote, scenario:scen,
 flair:flair||"", temperature:temp, tags:tags});
@@ -1318,7 +1318,7 @@ try{
 RP_WRITER.saveCustomChars(list);
 }else{
 const c = RP_CARDIMPORT.findById(id);
-if(!c){ alert("卡片不存在"); return; }
+if(!c){ rpToast("卡片不存在"); return; }
 /* 功能一: 保留 AI 补完来源标注(字段被清空则去掉标注) */
 const keepAi = {};
 Object.keys((c.aiFilled||{})).forEach(k=>{ if(f[k] && String(f[k]).trim()) keepAi[k] = true; });
@@ -1333,7 +1333,7 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-alert("已保存");
+rpToast("已保存");
 if(src==="custom") showWriter(); else showTraverse();
 };
 window.newWriter = ()=>{
@@ -1385,7 +1385,7 @@ s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2); write
 };
 window.sendWriterMsg = async (id)=>{
 const inp = $("#w_in"); const text = inp.value.trim(); if(!text) return;
-const cfg = getCfg(); if(!cfg.key){ alert("先去设置里配 API"); return; }
+const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
 const s = RP_WRITER.getSession(id); if(!s) return;
 s.history.push({role:"user", content:text}); RP_WRITER.saveSession(s); writerChat(id);
 try{
@@ -1394,11 +1394,11 @@ const t = await RP_NET.complete(cfg,
 .concat(s.history.map(m=>({role:m.role, content:m.content}))), 0.8);
 const s2 = RP_WRITER.getSession(id); s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2);
 writerChat(id);
-}catch(e){ alert("请求失败: "+e.message); }
+}catch(e){ rpToast("请求失败: "+e.message); }
 };
 window.finalizeStep = async (id)=>{
-const cfg = getCfg(); if(!cfg.key){ alert("先去设置里配 API"); return; }
-const s = RP_WRITER.getSession(id); if(!s||!s.history.length){ alert("先聊几句再定稿"); return; }
+const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+const s = RP_WRITER.getSession(id); if(!s||!s.history.length){ rpToast("先聊几句再定稿"); return; }
 if(!confirm("把本步采访定稿, 进入下一步?")) return;
 try{
 const sum = await RP_WRITER.summarize(RP_WRITER.STEPS[s.step].id, s.history, cfg,
@@ -1406,12 +1406,12 @@ function(c,ms,t){ return RP_NET.complete(c,ms,t); });
 s.summaries[RP_WRITER.STEPS[s.step].id] = sum;
 s.step = Math.min(s.step+1, 4); s.history = [];
 RP_WRITER.saveSession(s);
-alert("定稿已保存 ✅\n\n"+sum.slice(0,300));
+rpToast("定稿已保存 ✅\n\n"+sum.slice(0,300));
 writerChat(id);
-}catch(e){ alert("定稿失败: "+e.message); }
+}catch(e){ rpToast("定稿失败: "+e.message); }
 };
 window.genCardUI = async (id)=>{
-const cfg = getCfg(); if(!cfg.key){ alert("先去设置里配 API"); return; }
+const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
 if(!confirm("根据前三步定稿生成完整人设卡? (约 1 次调用)")) return;
 try{
 const s = RP_WRITER.getSession(id);
@@ -1419,11 +1419,11 @@ const fields = await RP_WRITER.genCard(s, cfg, function(c,ms,t){ return RP_NET.c
 s.card = fields; s.step = 4; s.history = [];
 RP_WRITER.saveSession(s);
 writerChat(id);
-alert("人设卡已生成, 进自检前先看一眼, 下一步可清洗。");
-}catch(e){ alert("生成失败: "+e.message); }
+rpToast("人设卡已生成, 进自检前先看一眼, 下一步可清洗。");
+}catch(e){ rpToast("生成失败: "+e.message); }
 };
 window.finishWriterUI = async (id)=>{
-const s = RP_WRITER.getSession(id); if(!s||!s.card){ alert("卡片还没生成"); return; }
+const s = RP_WRITER.getSession(id); if(!s||!s.card){ rpToast("卡片还没生成"); return; }
 const cfg = getCfg();
 const keys = Object.keys(s.card);
 const preview = keys.map(k=>"- "+k+": "+String(s.card[k]).slice(0,80)).join("\n");
@@ -1433,8 +1433,8 @@ return saveWriterChar(id);
 try{
 s.card = await RP_WRITER.selfCheck(s.card, cfg, function(c,ms,t){ return RP_NET.complete(c,ms,t); });
 RP_WRITER.saveSession(s);
-alert("自检完成 ✅");
-}catch(e){ alert("自检失败, 用原卡继续: "+e.message); }
+rpToast("自检完成 ✅");
+}catch(e){ rpToast("自检失败, 用原卡继续: "+e.message); }
 saveWriterChar(id);
 };
 function saveWriterChar(id){
@@ -1445,7 +1445,7 @@ const novel = prompt("故事/世界名 (显示用):", "自定义");
 try{
 RP_WRITER.finish(id, name.trim(), (novel||"自定义").trim());
 chatWith("custom", name.trim());
-}catch(e){ alert("保存失败: "+e.message); }
+}catch(e){ rpToast("保存失败: "+e.message); }
 }
 
 /* ============ P0-4 新手引导 (nd_onboarded=完成；nd_onboard_state=config/role=未完成中间态) ============ */
@@ -1895,7 +1895,7 @@ window.goldenStart = ()=>{
   });
 };
 window.travResume = (id)=>{
-  const t = RP_TRAVERSE.get(id); if(!t){ alert("会话已删除"); showTraverse(); return; }
+  const t = RP_TRAVERSE.get(id); if(!t){ rpToast("会话已删除"); showTraverse(); return; }
   CHAT = {mode:"traverse", travId:id};
   setNav("chat");
 };
@@ -1911,9 +1911,9 @@ window.travImportFile = async (inp)=>{
     const miss = (typeof RP_CARDIMPORT.missingGapfillKeys === "function")
       ? RP_CARDIMPORT.missingGapfillKeys(card) : [];
     if(miss.length >= 2){ cardGapfillPrompt(card.id, miss, []); return; }
-    alert(`已导入「${card.name}」：魂穿目标和卡片世界里都能选到`);
+    rpToast(`已导入「${card.name}」：魂穿目标和卡片世界里都能选到`);
     showTraverse();
-  }catch(e){ alert("导入失败："+e.message); }
+  }catch(e){ rpToast("导入失败："+e.message); }
 };
 /* ---- 功能一: 角色卡 AI 补完缺失层 ---- */
 const GAPFILL_LABEL = {ooc_redline: "绝不做的事", soul_goal: "自觉目标", hidden_desire: "隐秘欲望", inner_need: "深层需求",
@@ -1950,19 +1950,19 @@ window.cardGapfillNext = (queue)=>{
 };
 window.cardGapfillGen = async (cardId)=>{
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
   const card = RP_CARDIMPORT.findById(cardId); if(!card) return;
   const keys = RP_CARDIMPORT.missingGapfillKeys(card);
-  if(!keys.length){ alert("没有缺失层了"); return; }
+  if(!keys.length){ rpToast("没有缺失层了"); return; }
   view.innerHTML = `<div class="card"><div class="kv">AI 正在补完…</div><div class="hint">基于卡片原文推断 ${esc(keys.map(k=>GAPFILL_LABEL[k]||k).join("、"))}</div></div>`;
   try{
     const raw = await RP_NET.complete({base:cfg.base,key:cfg.key,model:cfg.model},
       [{role:"user", content: RP_CARDIMPORT.gapfillPrompt(card, keys)}], 0.7);
     const out = RP_CARDIMPORT.parseGapfillJson(raw, keys);
-    if(!out || !Object.keys(out).length){ alert("AI 没有返回可用补完，可稍后在编辑页手动填写"); cardGapfillPrompt(cardId, keys, window._gapfillQueue||[]); return; }
+    if(!out || !Object.keys(out).length){ rpToast("AI 没有返回可用补完，可稍后在编辑页手动填写"); cardGapfillPrompt(cardId, keys, window._gapfillQueue||[]); return; }
     window._gapfillDraft = {cardId, fields: out};
     cardGapfillView();
-  }catch(e){ alert("补完失败："+e.message); cardGapfillPrompt(cardId, keys, window._gapfillQueue||[]); }
+  }catch(e){ rpToast("补完失败："+e.message); cardGapfillPrompt(cardId, keys, window._gapfillQueue||[]); }
 };
 function cardGapfillView(){
   const d = window._gapfillDraft; if(!d) return;
@@ -2019,15 +2019,15 @@ window.travVisionFile = async (inp)=>{
         RP_CARDIMPORT.add(card); achvUnlock("card_1");
         const miss = RP_CARDIMPORT.missingGapfillKeys(card);
         if(miss.length >= 2){ cardGapfillPrompt(card.id, miss, []); return; }
-        alert(`已导入「${card.name}」`); showTraverse(); return;
+        rpToast(`已导入「${card.name}」`); showTraverse(); return;
       }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 无内嵌数据, 继续 vision 流程 */ }
     }
     travVisionSetup(dataUrl);
-  }catch(e){ alert("读取图片失败："+e.message); }
+  }catch(e){ rpToast("读取图片失败："+e.message); }
 };
 window.travVisionSetup = (dataUrl)=>{
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base){ alert("先去「我的 · 设置」配好 API 地址/Key"); return; }
+  if(!cfg.key||!cfg.base){ rpToast("先去「我的 · 设置」配好 API 地址/Key"); return; }
   window._visionDataUrl = dataUrl;
   __backAction = ()=>{ showTraverse(); };
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
@@ -2054,16 +2054,16 @@ window.travVisionGen = async ()=>{
   const vModelEl = document.getElementById("vv_model");
   const vModel = vModelEl ? vModelEl.value.trim() : "";
   const model = vModel || cfg.model;
-  if(!model){ alert("请指定 vision 模型"); return; }
+  if(!model){ rpToast("请指定 vision 模型"); return; }
   view.innerHTML = `<div class="card"><div class="kv">AI 正在看图…</div><div class="hint">识别图中人物并写卡，稍候</div></div>`;
   try{
     const raw = await RP_NET.visionComplete({base:cfg.base,key:cfg.key,model:model},
       dataUrl, RP_CARDIMPORT.visionCardPrompt(), null, {maxTokens: 4000});
     const chars = RP_CARDIMPORT.parseVisionCards(raw);
-    if(!chars || !chars.length){ alert("AI 没有识别出人物，换张图或换个 vision 模型试试"); travVisionSetup(dataUrl); return; }
+    if(!chars || !chars.length){ rpToast("AI 没有识别出人物，换张图或换个 vision 模型试试"); travVisionSetup(dataUrl); return; }
     window._visionChars = chars;
     travVisionSelect();
-  }catch(e){ alert("识别失败："+e.message); travVisionSetup(dataUrl); }
+  }catch(e){ rpToast("识别失败："+e.message); travVisionSetup(dataUrl); }
 };
 function travVisionSelect(){
   const chars = window._visionChars || [];
@@ -2093,7 +2093,7 @@ window.travVisionImport = ()=>{
   });
   window._visionChars = null; window._visionDataUrl = null;
   achvUnlock("card_1");
-  if(!n){ alert("没有选中任何人物"); return; }
+  if(!n){ rpToast("没有选中任何人物"); return; }
   /* 批量导入后: 有缺失层的卡走 AI 补完队列 */
   if(queue.length){
     const first = queue.shift();
@@ -2101,7 +2101,7 @@ window.travVisionImport = ()=>{
     cardGapfillPrompt(first, RP_CARDIMPORT.missingGapfillKeys(c), queue);
     return;
   }
-  alert(`已导入 ${n} 张角色卡`);
+  rpToast(`已导入 ${n} 张角色卡`);
   showTraverse();
 };
 
@@ -2374,9 +2374,9 @@ function readIdtForm(){
 }
 window.bodyAiGen = async (kind, id)=>{
   const wish = ($("#idWish").value||"").trim();
-  if(!wish){ alert("先写一句愿望，比如：我想当个落魄书生"); return; }
+  if(!wish){ rpToast("先写一句愿望，比如：我想当个落魄书生"); return; }
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
   const btn = window.event && window.event.target;
   try{
     if(btn) btn.textContent = "生成中…";
@@ -2385,29 +2385,29 @@ window.bodyAiGen = async (kind, id)=>{
     draft._wish = wish;
     window._idtDraft = draft;
     fillIdtForm(draft);
-  }catch(e){ alert("生成失败："+e.message); }
+  }catch(e){ rpToast("生成失败："+e.message); }
   finally{ if(btn) btn.textContent = "AI 生成"; }
 };
 window.bodyReroll = async (kind, id, fieldKey)=>{
   readIdtForm();
   const d = window._idtDraft||{};
   const wish = ($("#idWish").value||"").trim() || d._wish || "";
-  if(!wish){ alert("先写一句愿望"); return; }
+  if(!wish){ rpToast("先写一句愿望"); return; }
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
   try{
     const v = await RP_TRAVERSE2.rerollField(fieldKey, d, wish,
       RP_TRAVERSE.worldDisplayName(kind,id), cfg, (c,m,t)=>RP_NET.complete(c,m,t));
     d[fieldKey] = v;
     window._idtDraft = d;
     fillIdtForm(d);
-  }catch(e){ alert("重随失败："+e.message); }
+  }catch(e){ rpToast("重随失败："+e.message); }
 };
 window.bodyStart = (kind, id)=>{
   const d = readIdtForm();
   const modern = d.modern;
   const name = (d.name||"").trim();
-  if(!modern && !name){ alert("给身份起个名字，或勾选现代人直穿"); return; }
+  if(!modern && !name){ rpToast("给身份起个名字，或勾选现代人直穿"); return; }
   let finalName = name;
   if(modern && !finalName){
     try{ finalName = (RP_PERSONA.resolve("trav").name)||"我"; }catch(e){ finalName = "我"; }
@@ -2636,7 +2636,7 @@ window.travUseItem = (ix)=>{
   const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav || trav.mode!=="body") return;
   const idt = RP_TRAVERSE.getIdentity(trav.identityId); if(!idt || !idt.items) return;
   const res = RP_TRAVERSE2.useItem(idt.items, ix);
-  if(!res.used){ alert("没有这件物品"); return; }
+  if(!res.used){ rpToast("没有这件物品"); return; }
   idt.items = res.items;
   RP_TRAVERSE.saveIdentity(idt);
   /* P1: 同步世界状态里的物品 */
@@ -2737,13 +2737,13 @@ window.travWorldComplete = (kind, id)=>{
 };
 window.travWorldCompleteGen = async (kind, id)=>{
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
   try{
     const card = (kind === "card" && typeof RP_CARDIMPORT !== "undefined") ? RP_CARDIMPORT.findById(id) : null;
     const bible = await RP_TRAVERSE2.genWorldBible(card, cfg, (c,m,t)=>RP_NET.complete(c,m,t));
     window._wbDraft = {kind, id, bg: bible.bg, anchors: bible.anchors};
     travWorldCompleteView();
-  }catch(e){ alert("补完失败："+e.message); }
+  }catch(e){ rpToast("补完失败："+e.message); }
 };
 function travWorldCompleteView(){
   const d = window._wbDraft; if(!d) return;
@@ -2928,14 +2928,14 @@ window.partyToggleComp = (ix)=>{
   const el = $("#pc_"+ix);
   const at = s.indexOf(ix);
   if(at >= 0){ s.splice(at,1); if(el) el.classList.remove("sel"); }
-  else{ if(s.length >= 3){ alert("最多 3 名队友"); return; } s.push(ix); if(el) el.classList.add("sel"); }
+  else{ if(s.length >= 3){ rpToast("最多 3 名队友"); return; } s.push(ix); if(el) el.classList.add("sel"); }
   window._partySel = s;
 };
 window.partyStart = (kind, id, main)=>{
   const sel = window._partySel || [];
   main = main || window._partyMain;
   if(!main) return;
-  if(!sel.length){ alert("至少选 1 名队友"); return; }
+  if(!sel.length){ rpToast("至少选 1 名队友"); return; }
   const wname = RP_TRAVERSE.worldDisplayName(kind, id);
   let sess;
   if(main.mode === "soul"){

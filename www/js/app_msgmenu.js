@@ -4,7 +4,7 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ============ P0-2 消息编辑: 原地改文本; 改用户消息后自动重生成其后 AI 回复 ============ */
 window.editMsg = (idx)=>{
-if(document.getElementById("live")){ alert("等这条生成完再编辑"); return; }
+if(document.getElementById("live")){ rpToast("等这条生成完再编辑"); return; }
 const msgs = document.querySelectorAll("#chatlog .msg");
 const el = msgs[idx]; if(!el) return;
 const bub = el.querySelector(".bubble"); if(!bub || bub.querySelector("textarea")) return;
@@ -28,7 +28,7 @@ if(bub && ("orig" in bub.dataset)) bub.innerHTML = bub.dataset.orig;
 window.pinChatMsg = (idx)=>{
 if(CHAT.mode !== "single") return;
 /* Tier2 #5: Pin 上限 5 条 (C.AI "Pin up to 5 messages") */
-if(!RP_MEM.canPinChatMsg(CHAT.runId, CHAT.name)){ msgSheet(false); alert(RP_MEM.msgPinLimitMsg()); return; }
+if(!RP_MEM.canPinChatMsg(CHAT.runId, CHAT.name)){ msgSheet(false); rpToast(RP_MEM.msgPinLimitMsg()); return; }
 const h = getHistSafe(chatHistKey());
 const m = h[idx]; if(!m) return;
 const who = m.role === "user" ? "我" : (CHAT.name || "TA");
@@ -117,7 +117,7 @@ window.editMsgSave = async (idx)=>{
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再编辑"); return; }
 const ta = document.getElementById("editbox");
 const nv = ta ? ta.value : "";
-if(!nv.trim()){ alert("内容不能为空"); return; }
+if(!nv.trim()){ rpToast("内容不能为空"); return; }
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
@@ -131,7 +131,7 @@ return;
 }
 // 用户消息: 截掉其后所有消息, 弹出本条, 用现有发送管线重生成
 const cfg0 = getCfg();
-if(!cfg0.key || !cfg0.base || !cfg0.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg0.key || !cfg0.base || !cfg0.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
 const after = h.length - 1 - idx;
 if(!confirm(`保存并重生成将删除其后的 ${after} 条消息，继续吗？`)) return;
 /* U2: 快照只留在本轮内存中，不建立任何存档键；失败时恢复截断前的完整历史。 */

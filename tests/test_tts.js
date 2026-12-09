@@ -46,7 +46,7 @@ rp_cards: {r1: [{name: "林黛玉", fields: {}}]},
 };
 const alerts = [];
 const ctx = {localStorage, document, console,
-alert(m){ alerts.push(String(m)); }, confirm(){ return true;}, prompt(){ return null;},
+alert(m){ alerts.push(String(m)); }, rpToast(m){ alerts.push(String(m)); }, confirm(){ return true;}, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){},
 fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2};
@@ -99,12 +99,13 @@ t("ttsMode默认all", vm.runInContext("getRpCfg().ttsMode", ctx) === "all");
 vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsMode:'dialog'}))", ctx);
 t("ttsMode保存后dialog", vm.runInContext("getRpCfg().ttsMode", ctx) === "dialog");
 vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsMode:'all'}))", ctx);
+ctx.rpToast = (m)=>alerts.push(String(m)); /* 加载完全部 app 文件后重钉捕获桩（真 rpToast 在假 DOM 里不落 alerts） */
 // ---- 无 TTS 配置、无本地语音: 提示去设置 ----
 const HKEY = "nd_chat_r1_林黛玉";
 store[HKEY] = JSON.stringify([{role:"user", content:"hi", ts:1},{role:"assistant", content:"姑娘好", ts:2}]);
 (async ()=>{
 await vm.runInContext("ttsMsg(1)", ctx);
-t("无配置时alert提示", alerts.some(a=>a.indexOf("设置")>=0));
+t("无配置时提示（原 alert 已换 rpToast）", alerts.some(a=>a.indexOf("设置")>=0));
 t("无配置时不进入播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
 // 自动朗读静默性：开自动 + 无任何可用通道 → 不弹窗、不进播放态（防每条回复弹一次窗）
 const alertsBefore = alerts.length;

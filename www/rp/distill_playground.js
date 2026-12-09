@@ -107,7 +107,7 @@ addMsg("ai", "（出错了：" + e.message + "）");
 
 /* 改名 confirmCard: 原名 confirm 会在本 IIFE 内遮蔽 window.confirm, 任何原生确认框都会变成调用自身 */
 function confirmCard(){
-alert("已确认！" + S.name + " 的人设通过试玩。");
+rpToast("已确认！" + S.name + " 的人设通过试玩。");
 DISTILL_UI.openCharacter(S.pkgId, S.name);
 }
 

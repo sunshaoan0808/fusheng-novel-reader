@@ -338,7 +338,7 @@ try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
 if(!m || m.role!=="assistant" || m.content.indexOf("⚠️")===0) return;
 const cfg = getCfg();
-if(!cfg.key){ alert("还没配大模型接口"); return; }
+if(!cfg.key){ rpToast("还没配大模型接口"); return; }
 const el = document.getElementById("smsg-"+idx);
 const bub = el ? el.querySelector(".bubble") : null;
 if(bub) bub.innerHTML = `<span style="color:var(--ink-faint);font-size:calc(13px * var(--fs))">改写中…</span>`;
@@ -710,7 +710,7 @@ if(!text) return;
 /* U3: 配置/历史前置检查必须在清空输入框之前完成；共享管线仍保留同样的检查，
  * 因为编辑、重生及其它调用方会直接进入 sendChatText。 */
 const cfg = getCfg();
-if(!cfg.key || !cfg.base || !cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
 const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
@@ -721,7 +721,7 @@ window.sendChatText = async (text)=>{
 text = String(text||"").trim();
 if(!text) return false;
 const cfg = getCfg();
-if(!cfg.key ||!cfg.base ||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;}
+if(!cfg.key ||!cfg.base ||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;}
 const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝发送（不能拿空历史去覆盖） */

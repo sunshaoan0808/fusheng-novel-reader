@@ -121,12 +121,12 @@ rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
 const es = (typeof RP_LOREBOOK !== "undefined") ? RP_LOREBOOK.importST(d) : stLoreToEntries(d);
-if(!es){ alert("解析失败: 不是 ST 世界书格式"); return; }
+if(!es){ rpToast("解析失败: 不是 ST 世界书格式"); return; }
 let a = getLore(runId); es.forEach(function(e){ a.push(e); });
 if(typeof RP_LOREBOOK !== "undefined") a = RP_LOREBOOK.normalizeAll(a);
 saveLore(runId, a); renderLoreList(runId);
-alert("已导入 " + es.length + " 条世界书");
-}catch(e){ alert("解析失败: " + e.message); }
+rpToast("已导入 " + es.length + " 条世界书");
+}catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
 };
@@ -210,7 +210,7 @@ knowers: splitKeys($("#l_knowers").value),
 prioritizeInclusion: $("#l_prioin").checked, placement: $("#l_place").value,
 placementPosition: $("#l_placepos").value, depth: depth,
 priority: (i==null ? a.length+1 : i+1)};
-if(!e.content){ alert("内容不能为空"); return; }
+if(!e.content){ rpToast("内容不能为空"); return; }
 if(i==null) a.push(e); else a[i] = e;
 saveLore(runId, a); renderLoreList(runId);
 if(i==null) achvUnlock("lore_1");
@@ -324,13 +324,13 @@ rd.onload = ()=>{
 try{
 const d = JSON.parse(rd.result);
 const rs = stRegexToRules(d);
-if(!rs.length){ alert("解析失败: 不是 ST 正则脚本, 或没有作用于 AI 输出的脚本(本机正则只处理 AI 输出显示)"); return; }
+if(!rs.length){ rpToast("解析失败: 不是 ST 正则脚本, 或没有作用于 AI 输出的脚本(本机正则只处理 AI 输出显示)"); return; }
 const purePrompt = rs.filter(r=>r.promptOnly && !r.markdownOnly).length;
 const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
 rs.forEach(function(r){ a.push(r); });
 saveRegexUI(RX_CTX.runId, RX_CTX.name, a); renderRegexList(RX_CTX.runId, RX_CTX.name);
-alert("已导入 " + rs.length + " 条正则" + (purePrompt ? "；其中 " + purePrompt + " 条为纯 promptOnly(只在 prompt 构建时执行)，本机无此路径，已保留但不执行" : ""));
-}catch(e){ alert("解析失败: " + e.message); }
+rpToast("已导入 " + rs.length + " 条正则" + (purePrompt ? "；其中 " + purePrompt + " 条为纯 promptOnly(只在 prompt 构建时执行)，本机无此路径，已保留但不执行" : ""));
+}catch(e){ rpToast("解析失败: " + e.message); }
 };
 rd.readAsText(f);
 };
@@ -351,8 +351,8 @@ window.scrollTo(0,0);
 };
 window.regexSave = (runId, name, i)=>{
 const find = $("#x_find").value;
-if(!find){ alert("查找不能为空"); return; }
-try{ new RegExp(find); }catch(e){ alert("正则写错了："+e.message); return; }
+if(!find){ rpToast("查找不能为空"); return; }
+try{ new RegExp(find); }catch(e){ rpToast("正则写错了："+e.message); return; }
 const r = {find, replace: $("#x_rep").value, enabled: $("#x_en").checked};
 const a = getRegexUI(runId, name);
 if(i==null) a.push(r); else a[i] = r;
@@ -406,7 +406,7 @@ view.innerHTML = `
 window.saveTask = ()=>{
 const v = (id)=> $(id).value.trim();
 const novel = v("#f_novel");
-if(!novel){ alert("请填小说名"); return;}
+if(!novel){ rpToast("请填小说名"); return;}
 const ts = getTasks();
 const t = {
 id: "task-" + Date.now().toString(36),
@@ -435,7 +435,7 @@ if(t.note) lines.push(`备注: ${t.note}`);
 copyText(lines.join("\n"), "已复制, 去聊天里发给 Muse 吧");
 };
 function copyText(text, okMsg){
-const done = ()=>alert(okMsg||"已复制");
+const done = ()=>rpToast(okMsg||"已复制");
 if(navigator.clipboard && navigator.clipboard.writeText){
 navigator.clipboard.writeText(text).then(done).catch(()=>fallbackCopy(text, done));
 }else fallbackCopy(text, done);
@@ -444,7 +444,7 @@ function fallbackCopy(text, done){
 const ta = document.createElement("textarea");
 ta.value = text; ta.style.position="fixed"; ta.style.opacity="0";
 document.body.appendChild(ta); ta.select();
-try{ document.execCommand("copy"); done();}catch(e){ alert("复制失败, 请手动长按复制");}
+try{ document.execCommand("copy"); done();}catch(e){ rpToast("复制失败, 请手动长按复制");}
 document.body.removeChild(ta);
 }
 

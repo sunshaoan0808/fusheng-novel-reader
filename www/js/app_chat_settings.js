@@ -876,7 +876,7 @@ window.saveChatParams = ()=>{
     if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
     if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  alert("已保存");
+  rpToast("已保存");
 };
 /* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
 window.saveChatStPreset = ()=>{
@@ -884,14 +884,14 @@ window.saveChatStPreset = ()=>{
   if(!sel) return;
   var id = sel.value || "";
   var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
-  if(!cid){ alert("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  if(!cid){ rpToast("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
   try{
     if(id) localStorage.setItem("nd_stpreset_" + cid, id);
     else localStorage.removeItem("nd_stpreset_" + cid);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var nm = "";
   try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  alert(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
+  rpToast(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
   showChatSettings();
 };
 window.saveChatSoulProfile = ()=>{
@@ -900,7 +900,7 @@ window.saveChatSoulProfile = ()=>{
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  alert(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
+  rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = ()=>{
   var m = prompt("推进多少分钟？（如 30）", "30");
@@ -917,7 +917,7 @@ window.wsSetPlacePrompt = ()=>{
   showChatSettings();
 };
 window.showSystem = ()=>{
-if(!LAST_SYSTEM){ alert("先发一句话，引擎组装好人设 prompt 后这里才能预览。"); return; }
+if(!LAST_SYSTEM){ rpToast("先发一句话，引擎组装好人设 prompt 后这里才能预览。"); return; }
 __backAction = ()=>showChat();
 titleEl.textContent = "人设 prompt 预览"; subEl.textContent = CHAT.name||"";
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
@@ -960,7 +960,7 @@ if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDi
 };
 window.promptDiag = ()=>{
 const lp = window.__LAST_PROMPT__;
-if(!lp || !lp.stats){ alert("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
+if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
 const s = lp.stats;
 const sysPct = Math.min(100, (s.sysTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const histPct = Math.min(100, (s.histTokens || 0) / Math.max(1, s.avail || 1) * 100);
@@ -1133,7 +1133,7 @@ if(t) c.template = t;
 saveNotifyCfg(c);
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
-if(typeof settingsToast === "function") settingsToast("已保存"); else alert("已保存");
+if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");
 };
 
 /* ============ Tier3-25: 可编辑 heartbeat 主动消息（执行面，保守：仅前台） ============ */
@@ -1167,7 +1167,7 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近检查�
 + (c.enabled ? `<div class="kv">已启用 · ${RP_HB.FREQS[c.freq].name}（每 ${RP_HB.intervalOf(c.freq)} 轮用户消息检查一次）· 距上次 ${c.roundsSince||0} 轮</div>` : "");
 }
 window.saveHbUI = ()=>{
-if(typeof RP_HB==="undefined"){ alert("心跳模块未加载"); return; }
+if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const c = RP_HB.getCfg();
 c.enabled = !!document.getElementById("r_hb_on").checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
@@ -1179,7 +1179,7 @@ RP_HB.saveCfg(c);
 renderHbLog();
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_hb");
-if(typeof settingsToast === "function") settingsToast("已保存"); else alert("已保存");
+if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");
 };
 let HB_TOAST_TIMER = null;
 function hbToast(msg){
@@ -1191,20 +1191,20 @@ if(HB_TOAST_TIMER) clearTimeout(HB_TOAST_TIMER);
 HB_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 3200);
 }
 window.hbCheckOnce = async ()=>{
-if(typeof RP_HB==="undefined"){ alert("心跳模块未加载"); return; }
+if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const cfg = (typeof getCfg==="function") ? getCfg() : {};
-if(!cfg.key || !cfg.base || !cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
 const target = hbTargetChat();
-if(!target || !target.key){ alert("还没有任何聊天记录，先去聊几句再检查。"); return; }
+if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再检查。"); return; }
 const model = hbCheapModel() || cfg.model;
 if(!confirm("用模型「" + model + "」做一次心跳检查？（约 1 次小模型调用）")) return;
 try{
 const r = await RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});
 try{ renderHbLog(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-alert(r.ok ? (r.need ? "检查完成：角色想主动说——\n" + r.message + "\n（已记入日志，未自动发送）" : "检查完成：这次无需打扰。")
+rpToast(r.ok ? (r.need ? "检查完成：角色想主动说——\n" + r.message + "\n（已记入日志，未自动发送）" : "检查完成：这次无需打扰。")
 : "检查失败：" + (r.error||"未知错误"));
-}catch(e){ alert("检查失败：" + e.message); }
+}catch(e){ rpToast("检查失败：" + e.message); }
 };
 /* 每轮用户消息后调用：轮次到达则在前台触发一次检查（fire-and-forget，不阻塞聊天） */
 function hbAfterSend(){

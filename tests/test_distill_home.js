@@ -31,8 +31,8 @@ t("开跑注册独立 run 上下文", /RUNS\[run\.pkgId\] = run/.test(src));
 t("同包重复开跑被拦下去看现有 run", /if\(RUNS\[S\.pkg\.id\]\)\{ openProgress\(S\.pkg\.id\); return; \}/.test(src));
 t("落卡按包 id 不读全局 pkg", /function saveCardFor\(pkgId, ch, entry\)/.test(src) && /saveCharacterCard\(pkgId, ch, card\)/.test(src));
 t("会话按包多条存储", /nd_distill_sessions/.test(src) && /function writeSessionFor/.test(src));
-t("运行中的包禁止删除", /if\(RUNS\[pkgId\]\)\{ alert\("这个剧本包正在蒸馏中/.test(src));
-t("重蒸与整本同包互斥", /if\(RUNS\[R\.pkgId\]\)\{ alert\("这个剧本包正在蒸馏中，等它跑完再来重蒸"\)/.test(src));
+t("运行中的包禁止删除", /if\(RUNS\[pkgId\]\)\{ rpToast\("这个剧本包正在蒸馏中/.test(src));
+t("重蒸与整本同包互斥", /if\(RUNS\[R\.pkgId\]\)\{ rpToast\("这个剧本包正在蒸馏中，等它跑完再来重蒸"\)/.test(src));
 
 /* 行为: 假 DOM 下 show() 落主页, 上传区与剧本包列表都在 */
 const mem = new Map();

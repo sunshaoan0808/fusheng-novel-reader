@@ -132,7 +132,7 @@ window.chatWithOpening = (runId, name, idx)=>{
       backed = true;
     }catch(e){ backed = false; }
     if(!backed){
-      alert("自动备份失败，已取消重开。请先在聊天里手动存档，再换开场。");
+      uiMessage("自动备份失败", "已取消重开。请先在聊天里手动存档，再换开场。");
       return;
     }
     if(!confirm("「" + name + "」已有一段进行中的剧情。\n换新开场会清空当前对话（已自动备份到该角色的存档里，可随时读回）。\n确定重开？")){

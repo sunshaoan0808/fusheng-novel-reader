@@ -66,7 +66,7 @@ rp_cards: {r1: [{name: "n1", fields: {}}]},
 };
 const alerts = [];
 const ctx2 = {localStorage, document, console,
-alert(m){ alerts.push(String(m)); }, confirm(){ return true;}, prompt(){ return null;},
+alert(m){ alerts.push(String(m)); }, rpToast(m){ alerts.push(String(m)); }, confirm(){ return true;}, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){},
 fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2, location: {reload(){}}};
@@ -101,6 +101,7 @@ Array.from({length:29},(_,i)=>({id:200+i,time:"t",fact:"f"+i,pin:true}))
 .concat([{id:999,time:"t",fact:"new"}])) + "})", ctx2);
 vm.runInContext("openAlbum('r1','n1')", ctx2);
 alerts.length = 0;
+ctx2.rpToast = (m)=>alerts.push(String(m)); /* 同 test_tts: 加载后重钉捕获桩 */
 vm.runInContext("memPin(999)", ctx2);
 t("第30个置顶弹提醒", alerts.some(a=>a.indexOf("已达 30 条") >= 0 && a.indexOf("只是提醒") >= 0));
 t("提醒后仍可置顶(不禁止)", vm.runInContext("RP_MEM.memStats('r1','n1').pinned", ctx2) === 30);

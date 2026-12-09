@@ -81,7 +81,7 @@ if(typeof RP_THEME === "undefined" || typeof uiPrompt === "undefined") return;
 const name = await uiPrompt("存为自定义主题", "给这套外观起个名字：", "");
 if(name === null) return;
 const nm = String(name || "").trim();
-if(!nm){ alert("名字不能为空"); return; }
+if(!nm){ rpToast("名字不能为空"); return; }
 const curDef = RP_THEME.def(RP_THEME.get());
 const snap = { base: curDef.custom ? curDef.base : curDef.id,
                wp: RP_THEME.effectiveWp(),

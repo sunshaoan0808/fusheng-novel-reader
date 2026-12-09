@@ -29,7 +29,7 @@ return {};
 
 function toast(msg){
 try{ if(typeof rpToast === "function"){ rpToast(msg); return;}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(typeof alert === "function") alert(msg);}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+try{ if(typeof alert === "function") rpToast(msg);}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
 /* 组装填表 prompt，导出供测试。 */
