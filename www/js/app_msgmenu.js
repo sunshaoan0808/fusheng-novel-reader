@@ -44,7 +44,7 @@ RP_MEM.save(CHAT.runId, CHAT.name, st);
 msgSheet(false);
 achvUnlock("pin_1");
 pinNudge(CHAT.runId, CHAT.name);
-alert("已 Pin 为长期记忆 📌");
+rpToast("已 Pin 为长期记忆 📌");
 };
 let _pressT = null, _pressFired = false;
 window.msgPressStart = (ev, idx)=>{

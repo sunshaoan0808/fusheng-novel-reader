@@ -317,7 +317,7 @@ showChat();
 
 window.newSaveSlot = async ()=>{
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-const name = prompt("存档名称", "存档 " + def);
+const name = await uiPrompt("存档名称", "给当前进度起个名字：", "存档 " + def);
 if(name === null) return;
 /* Tier2 #9: 存档时可选是否带走 Pin 与记忆 (C.AI "Copy facts and Story Memory to new chat") */
 const carry = CHAT.mode === "single" ? await confirmCheck("新建存档",
@@ -345,8 +345,29 @@ renderSaves();
 window.loadSaveSlot = (id)=>{
 const s = getSaves().find(x=>x.id==id);
 if(!s) return;
-if(!confirm(`加载「${s.name}」？\n当前聊天记录会被替换。建议先新建存档备份当前进度。`)) return;
 const k = chatHistKey();
+let current = null;
+try{ current = getHist(k); }catch(e){ rpToast("聊天记录读取失败，自动备份已中止"); return; }
+let backedUp = false;
+if(current && current.length){
+try{
+const ss = getSaves();
+const snapshotId = Date.now();
+const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
+parentId: getBranchSrc()[k] || null,
+history: current,
+mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
+plot: getPlot()});
+const sk = savesKey(), raw = JSON.stringify(ss);
+savesStoreSet(sk, raw);
+/* savesStoreSet 内部会记录存储异常；读回不一致同样视为快照失败，绝不继续覆盖。 */
+if(savesStoreGet(sk) !== raw) throw new Error("snapshot write verification failed");
+backedUp = true;
+}catch(e){ alert("自动备份失败，已中止加载。请先手动新建存档。"); return; }
+}
+const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
+if(!confirm(`加载「${s.name}」？\n当前聊天记录会被替换。${backupNote}`)) return;
 saveHist(k, s.history || []);
 if(CHAT.mode==="single" && s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

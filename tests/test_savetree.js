@@ -51,7 +51,8 @@ for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
 vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 }
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
-/* #9: newSaveSlot 改为 async（含 confirmCheck 弹窗），测试里自动勾选 */
+/* newSaveSlot 使用应用内异步 uiPrompt；记忆确认在测试里自动勾选 */
+ctx.uiPrompt = async ()=>promptQ.shift() || "存档";
 vm.runInContext("confirmCheck = async ()=>true;", ctx);
 
 let pass = 0, fail = 0;

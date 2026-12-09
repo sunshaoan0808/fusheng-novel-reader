@@ -48,8 +48,9 @@ index: [{run_id: "r1", novel: "红楼梦", characters: ["林黛玉"], n_chunks: 
 runs: {r1: {run_id: "r1", novel: "红楼梦", worldbook: [], relations: [], profiles: []}},
 rp_cards: {r1: [{name: "林黛玉", fields: {}}]},
 };
+const alerts = [], toasts = [];
 const ctx = {localStorage, document, console,
-alert(){}, confirm(){ return true;}, prompt(){ return null;},
+alert(m){ alerts.push(String(m)); }, confirm(){ return true;}, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2};
 ctx.window = ctx; ctx.globalThis = ctx; ctx.__DATA__ = DATA;
@@ -60,6 +61,7 @@ for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
 vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 }
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
+ctx.rpToast = m=>toasts.push(String(m));
 
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
@@ -79,6 +81,8 @@ const mem = JSON.parse(store["nd_mem2_r1_林黛玉"] || "null");
 t("pin写入记忆", !!(mem && mem.short && mem.short.length === 1));
 t("pin标记置顶", mem.short[0].pin === true);
 t("pin内容带消息", mem.short[0].fact.indexOf("姑娘好") >= 0);
+t("pin成功走rpToast", toasts.length === 1 && toasts[0] === "已 Pin 为长期记忆 📌");
+t("pin成功不弹原生alert", alerts.length === 0);
 // 再 pin 一条, id 递增
 vm.runInContext("pinChatMsg(0)", ctx);
 const mem2 = JSON.parse(store["nd_mem2_r1_林黛玉"]);
