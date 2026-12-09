@@ -2348,9 +2348,14 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
 /* ===== UI 直观性三修（2026-12-03）：消息提示页内化 / simbar 分层 / 场景标签 =====
  * 全部为新增规则，不改既有规则。 */
 /* 消息操作提示：挂在 .chatwrap 内（场景条上方），居中一行，不遮挡输入栏 */
-.msgtip{ align-self:center; max-width:82vw; margin:6px auto 2px; padding:6px 14px;
+/* I5: 绝对定位浮层（锚点是既有定位祖先 #view，不新建包含块、不动 #tobottom 的锚）：
+ * 出现/消失零布局影响；DOM 仍在聊天 view 内，切页随 view 重建自然消失。 */
+.msgtip{ position:absolute; left:50%; bottom:22%; transform:translateX(-50%);
+  z-index:5; pointer-events:none; max-width:82vw; padding:6px 14px; white-space:nowrap;
   background:var(--bg2); border:1px solid var(--gold); border-radius:999px;
-  color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center; }
+  color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center;
+  box-shadow:0 4px 14px rgba(0,0,0,.35); transition:opacity .2s ease, visibility .2s; }
+body.immersive .msgtip{ opacity:0; visibility:hidden; }
 /* simbar 纯信息项（时间/天气/在场）：弱化为小字纯文本，不做药丸 */
 .simbar .siminfo{ flex:none; display:inline-flex; align-items:center; gap:4px;
   white-space:nowrap; color:var(--simbar-dim); font-size:calc(11px * var(--fs)); }

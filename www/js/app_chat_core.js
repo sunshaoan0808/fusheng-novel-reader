@@ -658,9 +658,9 @@ function applySoulWarm(){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* 消息操作提示（一次性）：元素挂在聊天页 .chatwrap 内、场景条上方，
- * 不用挂 body 的通用 toast——那个 fixed 定位会压住输入栏，且切页后还残留 2.6 秒。
- * 挂在 view 内则随任何切页（view 重建）自然消失，只活在聊天页。 */
+/* 消息操作提示（一次性）：元素挂在聊天页 .chatwrap 内（DOM 位置在场景条前），
+ * CSS 绝对定位浮于正文上方、不占布局（I5）；不用挂 body 的通用 toast——那会跨页残留。
+ * 挂在 view 内则随任何切页（view 重建）自然消失，只活在聊天页；沉浸时由 CSS 隐藏。 */
 function showMsgToolsTip(){
 if(NAV!=="chat" || !document.getElementById("chatlog")) return false;
 if(document.getElementById("msgtip")) return true;
