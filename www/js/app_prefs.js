@@ -882,3 +882,68 @@ const p = document.createElement("div"); p.className = "mmhits";
 p.innerHTML = `<div class="mmhits-ttl">这次想起了</div>` + rows.join("");
 box.querySelector(".msgcol").appendChild(p);
 };
+
+/* ==== ST 预设采样锁定/条目页辅助（aibox P1 批；放分段文件守 app.js 3000 行闸） ==== */
+/* 采样参数口径：绑定的预设自带 temperature/top_p 时，生成以预设为准
+ * （stPresetToCfg/保存逻辑同口径）。设置页输入框改为只读并明示，杜绝「改了被静默覆盖」。 */
+function syncSamplingLock(){
+const sel = document.getElementById("r_stpreset");
+const t = document.getElementById("r_temp"), tp = document.getElementById("r_topp"), hint = document.getElementById("r_sampling_hint");
+if(!t || !tp) return;
+let pp = null;
+try{ const p0 = (sel && sel.value && typeof RP_PRESET !== "undefined") ? RP_PRESET.get(sel.value) : null; pp = p0 ? p0.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const has = !!(pp && (pp.temperature != null || pp.top_p != null));
+if(has){
+  const rc = getRpCfg();
+  t.value = pp.temperature != null ? pp.temperature : rc.temperature;
+  tp.value = pp.top_p != null ? pp.top_p : rc.topP;
+}
+t.readOnly = has; tp.readOnly = has;
+t.style.opacity = has ? .55 : ""; tp.style.opacity = has ? .55 : "";
+if(hint){ hint.style.display = has ? "" : "none"; if(has) hint.textContent = "当前预设自带采样参数（温度 " + t.value + " · Top P " + tp.value + "），生成时以预设为准，此处不可改；想自定义请先取消绑定预设，或换用不带采样参数的预设。"; }
+}
+/* 条目编辑页快照：进入时存，返回时比对，改了没存先确认，不再静默丢失 */
+function stPresetEntryFormSnap(){
+const g = id => { const el = document.getElementById(id); return el ? el.value : ""; };
+return JSON.stringify([g("pe_name"), g("pe_role"), g("pe_pos"), g("pe_depth"), g("pe_content")]);
+}
+window.stPresetEntryBack = async (pid)=>{
+const dirty = window.__peSnap != null && !!document.getElementById("pe_content") && stPresetEntryFormSnap() !== window.__peSnap;
+if(dirty && typeof uiConfirm !== "undefined"){
+  if(!(await uiConfirm("放弃修改？", "条目内容已修改但未保存，返回将丢失这些修改。", "放弃修改"))) return;
+}
+window.__peSnap = null;
+renderStPresetEntries(pid);
+};
+/* 内置预设只读：复制一份为我的预设再编辑 */
+window.stPresetCloneToMine = (pid)=>{
+const src = (typeof RP_PRESET !== "undefined") ? RP_PRESET.get(pid) : null;
+if(!src) return;
+const p = JSON.parse(JSON.stringify(src));
+delete p.builtin;
+p.id = "st" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+p.name = (src.name || "预设") + "（我的）";
+if(!RP_PRESET.save(p)){ rpToast("复制失败"); return; }
+try{ const rc = getRpCfg(); rc.stPreset = p.id; saveRpCfg(rc); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+renderStPresetSel();
+renderStPresetEntries(p.id);
+rpToast("已复制为「" + p.name + "」，可自由编辑");
+};
+
+/* ==== 自 app.js 迁出：ST 预设下拉与只读判定（守 3000 行闸） ==== */
+function stPresetReadonly(pid){
+try{ const p = (typeof RP_PRESET !== "undefined") ? RP_PRESET.get(pid) : null; return !!(p && p.builtin); }
+catch(e){ return false; }
+}
+function renderStPresetSel(){
+const sel = document.getElementById("r_stpreset");
+if(!sel || typeof RP_PRESET === "undefined") return;
+const cur = getRpCfg().stPreset || "";
+let html = `<option value="">不使用（经典组装）</option>`;
+RP_PRESET.list().forEach(p=>{
+const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
+html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
+});
+sel.innerHTML = html;
+sel.onchange = ()=>{ try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+}

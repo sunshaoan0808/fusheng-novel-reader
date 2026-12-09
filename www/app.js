@@ -286,6 +286,7 @@ ${fontCardsHTML()}${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>
 <input id="r_temp" type="number" min="0" max="1.5" step="0.1" value=""></div>
 <div class="field"><label>Top P（0-1，越小越保守）</label>
 <input id="r_topp" type="number" min="0" max="1" step="0.05" value=""></div>
+<div class="hint" id="r_sampling_hint" style="display:none"></div>
 <div class="field"><label><input id="r_optcards" type="checkbox" style="width:auto"> ${icon("dice",14)} 剧情选项卡（AI 在回复末尾输出行动选项，点选项直接继续）</label></div>
 <div class="field"><label>剧情选项数量（2-6 个）</label>
 <input id="r_optcount" type="number" min="2" max="6" step="1" value=""></div>
@@ -395,6 +396,7 @@ document.getElementById("r_summ").value = rc.summaryModel||"";
 document.getElementById("r_temp").value = rc.temperature;
 document.getElementById("r_topp").value = rc.topP;
 try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.getElementById("r_optcards").checked = !!rc.optCards;
 document.getElementById("r_optcount").value = rc.optCount||4;
 document.getElementById("r_optmood").value = rc.optMood||"none";
@@ -686,22 +688,12 @@ try{ /* v37: 预设采样参数回填到输入框, 所见即所得 */
 const _rc2 = getRpCfg();
 if(document.getElementById("r_temp")) document.getElementById("r_temp").value = _rc2.temperature;
 if(document.getElementById("r_topp")) document.getElementById("r_topp").value = _rc2.topP;
+try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 settingsClearRpDirty();
 settingsToast("已保存");
 };
 /* v37: ST 预设(prompt 组件)导入/管理/绑定。旧 importStPreset 只导采样参数，保留。 */
-function renderStPresetSel(){
-const sel = document.getElementById("r_stpreset");
-if(!sel || typeof RP_PRESET === "undefined") return;
-const cur = getRpCfg().stPreset || "";
-let html = `<option value="">不使用（经典组装）</option>`;
-RP_PRESET.list().forEach(p=>{
-const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
-html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
-});
-sel.innerHTML = html;
-}
 window.importStPromptPreset = (input)=>{
 const f = input.files && input.files[0];
 input.value = "";
@@ -769,10 +761,6 @@ return b;
 }
 /* 2026-12-06 第一步: 内置预设只读。注册表层面 save/remove 已拒绝覆盖,
  * UI 层再挡一道, 免得“点了保存却没生效”的困惑。 */
-function stPresetReadonly(pid){
-try{ const p = (typeof RP_PRESET !== "undefined") ? RP_PRESET.get(pid) : null; return !!(p && p.builtin); }
-catch(e){ return false; }
-}
 /* v38b: ST 任意组合。条目列表页: 新增 + 上移/下移排序 + 逐条开关 */
 function renderStPresetEntries(pid){
 __backAction = ()=>{ setNav("settings"); };
@@ -830,7 +818,8 @@ stPresetEntryDetail(pid, p.prompts.length - 1);
 window.stPresetEntryDetail = (pid, i)=>{
 const p = RP_PRESET.get(pid), e = p && p.prompts[i];
 if(!e) return;
-__backAction = ()=>renderStPresetEntries(pid);
+const ro = stPresetReadonly(pid), dis = ro ? " disabled" : "";
+__backAction = ()=>stPresetEntryBack(pid);
 const en = e.enabled !== false;
 if(e.marker){
 view.innerHTML = `<button class="back" onclick="renderStPresetEntries('${jq(pid)}')">${icon("back")} 返回条目</button>
@@ -843,28 +832,29 @@ window.scrollTo(0, 0);
 return;
 }
 const isChat = e.injection_position === "chat";
-view.innerHTML = `<button class="back" onclick="renderStPresetEntries('${jq(pid)}')">${icon("back")} 返回条目</button>
+view.innerHTML = `<button class="back" onclick="stPresetEntryBack('${jq(pid)}')">${icon("back")} 返回条目</button>
 <div class="card">
-<div class="row"><div style="flex:1;min-width:0"><div class="spname">编辑条目</div>
+<div class="row"><div style="flex:1;min-width:0"><div class="spname">${ro ? "查看条目" : "编辑条目"}${ro ? ' <span class="badge">内置·只读</span>' : ""}</div>
 <div class="meta">顺序 #${(e.pos == null ? i : e.pos) + 1}${e.group ? " · 分组:" + esc(e.group) : ""}</div></div>
 <button class="pswitch${en ? " on" : ""}" aria-label="启用开关" onclick="stPresetToggleEntryDetail('${jq(pid)}',${jq(i)})"></button></div>
-<div class="field"><label>名称</label><input id="pe_name" value="${esc(e.name)}" maxlength="60"></div>
-<div class="field"><label>角色</label><select id="pe_role">
+<div class="field"><label>名称</label><input id="pe_name"${dis} value="${esc(e.name)}" maxlength="60"></div>
+<div class="field"><label>角色</label><select id="pe_role"${dis}>
 <option value="system"${e.role==="system"?" selected":""}>system（系统指令）</option>
 <option value="user"${e.role==="user"?" selected":""}>user（用户消息）</option>
 <option value="assistant"${e.role==="assistant"?" selected":""}>assistant（助手消息）</option>
 </select></div>
-<div class="field"><label>注入位置</label><select id="pe_pos" onchange="document.getElementById('pe_depthrow').style.display=this.value==='chat'?'':'none'">
+<div class="field"><label>注入位置</label><select id="pe_pos"${dis} onchange="document.getElementById('pe_depthrow').style.display=this.value==='chat'?'':'none'">
 <option value=""${isChat?"":" selected"}>主提示（按顺序组装）</option>
 <option value="chat"${isChat?" selected":""}>聊天中注入（插进历史消息）</option>
 </select></div>
 <div class="field" id="pe_depthrow" style="display:${isChat?"":"none"}"><label>注入深度（插在历史末尾 N 条消息之前，0=紧贴末尾）</label>
-<input id="pe_depth" type="number" min="0" max="99" value="${e.injection_depth || 0}"></div>
+<input id="pe_depth"${dis} type="number" min="0" max="99" value="${e.injection_depth || 0}"></div>
 <div class="field"><label>内容（支持 {{char}}/{{user}}/{{time}} 等变量宏）</label>
-<textarea id="pe_content" rows="8">${esc(e.content)}</textarea></div>
-<div class="btnrow"><button class="btn" onclick="stPresetSaveEntry('${jq(pid)}',${jq(i)})">保存</button>
-<button class="btn danger" onclick="stPresetDelEntry('${jq(pid)}',${jq(i)})">删除条目</button></div>
+<textarea id="pe_content"${dis} rows="8">${esc(e.content)}</textarea></div>
+${ro ? `<div class="hint">内置预设不可修改。想调整请先复制一份。</div><div class="btnrow"><button class="btn" onclick="stPresetCloneToMine('${jq(pid)}')">复制为我的预设</button></div>` : `<div class="btnrow"><button class="btn" onclick="stPresetSaveEntry('${jq(pid)}',${jq(i)})">保存</button>
+<button class="btn danger" onclick="stPresetDelEntry('${jq(pid)}',${jq(i)})">删除条目</button></div>`}
 </div>`;
+window.__peSnap = stPresetEntryFormSnap();
 window.scrollTo(0, 0);
 };
 window.stPresetToggleEntryDetail = (pid, i)=>{
@@ -874,7 +864,10 @@ if(!p || !p.prompts[i]) return;
 p.prompts[i].enabled = p.prompts[i].enabled === false ? true : false;
 RP_PRESET.save(p);
 renderStPresetSel();
-stPresetEntryDetail(pid, i);
+/* 只切开关样式不整页重渲染，未保存的编辑不被冲掉（aibox P1）；找不到开关才回落重渲染 */
+const sw = view.querySelector(".pswitch");
+if(sw && document.getElementById("pe_content")) sw.classList.toggle("on", p.prompts[i].enabled !== false);
+else stPresetEntryDetail(pid, i);
 };
 window.stPresetSaveEntry = (pid, i)=>{
 if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
@@ -884,6 +877,7 @@ const pos = document.getElementById("pe_pos").value;
 const depth = Math.max(0, Math.min(99, parseInt(document.getElementById("pe_depth").value) || 0));
 const content = document.getElementById("pe_content").value;
 RP_PRESET.updateEntry(pid, i, {name: name || undefined, role, content, injection_position: pos, injection_depth: depth});
+window.__peSnap = null;
 renderStPresetSel();
 renderStPresetEntries(pid);
 rpToast("已保存");
