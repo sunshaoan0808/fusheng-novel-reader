@@ -2579,7 +2579,7 @@ window.travWsEditor = ()=>{
   <div class="hint">每会话独立时钟，随聊天自动流逝；天气按季节流转；地点切换消耗移动时间。三者会注入 prompt，AI 叙述自动呼应。</div>
   </div>
   <h2 class="sec">随身物品</h2>
-  <div class="card">${st.items.length? st.items.map(i=>`<div class="kvline">${esc(i)}</div>`).join("") : `<div class="meta">空</div>`}</div>
+  <div class="card">${(st.items||[]).map(i=>{ const nm = typeof i==="string"?i:((i&&i.name)||""); if(!nm) return ""; const det = (typeof i==="string"||!i)?"":[(i.durability?"耐久 "+i.durability:""),(i.uses!=null&&i.uses!==""?("可用 "+i.uses+" 次"):"")].filter(Boolean).join(" · "); return `<div class="kvline">${esc(nm)}${det?` <span class="dim">· ${esc(det)}</span>`:""}</div>`; }).join("") || `<div class="meta">空</div>`}</div>
   <h2 class="sec">人物好感</h2>
   <div class="card">${favRows}</div>
   <div class="hint">世界状态由 AI 在剧情推进时自动更新，你也可以手动修正时间地点。</div>
