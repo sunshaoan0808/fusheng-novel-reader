@@ -137,7 +137,7 @@ function sendOpts(history){
     const prefs = fs.readFileSync(path.join(WWW, "js/app_prefs.js"), "utf8");
     const plot = fs.readFileSync(path.join(WWW, "js/app_plotline.js"), "utf8");
     const css = fs.readFileSync(path.join(WWW, "style.css"), "utf8");
-    t("renderChat 有 ghost 专属分支", /if\(m\.ghost\)\{[\s\S]{0,300}ghostbar/.test(prefs));
+    t("renderChat 有 ghost 专属分支", /if\(m\.ghost\)\{[\s\S]{0,1200}ghostbar/ /* I2 后 ghost 改系统警示条, 分支变长, 窗口放宽 */.test(prefs));
     t("ghost 气泡渲染重试按钮", prefs.indexOf("retryGhost(") >= 0);
     t("retryGhost 已定义", plot.indexOf("window.retryGhost") >= 0);
     t("retryGhost 截断到用户消息并走 sendChatText",

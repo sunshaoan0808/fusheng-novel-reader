@@ -682,6 +682,22 @@ if(m.fate){
 if(m.digest){
   return __sep + digestHTML(m.digest);
 }
+/* 发送失败的 ghost 消息：系统身份呈现（kimi 审计 I2）。居中警示条，不带头像/名牌、
+ * 不走分排、不显示时间；群聊里即使带 speaker 也不显示。文案按 m.content 原文 esc。
+ * 保留 id/data-mid 供搜索跳转与按 mid 定位使用。 */
+if(m.ghost){
+  const __gHit = !!__hitSet && __hitSet.has(idx);
+  const __gCur = __gHit && SEARCH.hits[SEARCH.cur]===idx;
+  return __sep + `<div class="ghostnote${__gCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" role="alert"`
+    + ` style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px auto;max-width:86%;padding:8px 14px;`
+    + `border:1px dashed rgba(200,80,60,.55);border-radius:10px;background:rgba(200,80,60,.08);text-align:center">`
+    + `<div class="ghostnote-text" style="font-size:calc(13px * var(--fs));color:var(--danger, #c8503c);white-space:pre-wrap;word-break:break-word">${esc(m.content)}</div>`
+    + `<div class="ghostbar">`
+    +   `<button onclick="event.stopPropagation();retryGhost(${jq(idx)})">↻ 重试</button>`
+    +   `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button>`
+    + `</div>`
+    + `</div>`;
+}
 const mtype = m.mtype || (m.role==="user" ? "player" : "char");
 const who = m.role==="user"
 ? (mtype==="narr" ? icon("scroll")+" 旁白" : (mtype==="npc" ? (m.speaker||"我") : travPlayerName()))
@@ -710,11 +726,7 @@ if(memBtn){ try{
       try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2600) : _tip(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1200);
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-if(m.ghost){
-/* 失败提示: 工具条直接常显「重试/删除」, 不藏在点按后面 */
-extra = `<div class="ghostbar"><button onclick="event.stopPropagation();retryGhost(${jq(idx)})">↻ 重试</button>`
-+ `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button></div>`;
-} else if(m.role==="assistant" && idx===lastAI){
+if(m.role==="assistant" && idx===lastAI){
 if(m.candidates && m.candidates.length>1){
 extra += `<div class="swipe" onclick="event.stopPropagation()"><button onclick="swipeMsg(${jq(idx)},-1)">‹</button>`
 + `<span>${(m.ci||0)+1}/${m.candidates.length}</span>`
