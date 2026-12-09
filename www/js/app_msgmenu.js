@@ -12,7 +12,7 @@ let h = null;
 try{ h = getHist(chatHistKey()); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx]; if(!m) return;
 bub.dataset.orig = bub.innerHTML;
-bub.innerHTML = `<textarea id="editbox" onclick="event.stopPropagation()" style="width:100%;min-height:80px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px;font-size:calc(14px * var(--fs))">${esc(m.content)}</textarea>`
+bub.innerHTML = `<textarea id="editbox" onclick="event.stopPropagation()" style="width:100%;min-height:80px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px;font-size:calc(14px * var(--fs))">${esc(m.content)}</textarea>`
 + `<div class="btnrow" style="margin-top:6px" onclick="event.stopPropagation()"><button class="btn" onclick="editMsgSave(${jq(idx)})">保存${m.role==="user"?"并重生成":""}</button>`
 + `<button class="btn ghost" onclick="editMsgCancel(${jq(idx)})">取消</button></div>`;
 const ta = document.getElementById("editbox");

@@ -369,7 +369,7 @@ view.innerHTML = `<div class="searchwrap"><input id="set_q" placeholder="搜索�
 <div class="btnrow"><button class="btn" id="btn_save_notify" data-label="保存通知设置" onclick="saveNotifyUI()">保存通知设置</button></div>
 </div>
 
-<div class="setcard"><h3>${icon("clock",15)} 主动消息 · 心跳检查（可编辑）</h3>
+<div class="setcard"><h3>${icon("clock",15)} 心跳检查（只记录，不自动发送）</h3>
 <div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 启用心跳检查（仅前台生效，后台不执行）</label></div>
 <div class="field"><label>检查频率</label>
 <select id="r_hb_freq"></select></div>
@@ -383,7 +383,7 @@ view.innerHTML = `<div class="searchwrap"><input id="set_q" placeholder="搜索�
 </div>
 
 <h2 class="sec setsec">数据</h2>
-<div class="hint">产物数据随 App 版本更新。新蒸馏任务跑完后, 我会打新版 APK, 覆盖安装即可。</div>
+<div class="hint">新内容会随 App 版本更新，覆盖安装新版即可看到。</div>
 <div class="btnrow"><button class="btn ghost" onclick="showOnboard(1)">重新查看新手引导</button>
 <button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>
 </div>`;
@@ -618,28 +618,7 @@ if(box && !silent) box.innerHTML = `<span class="conn-bad">${icon("x",14)} 拉�
 return [];
 }
 };
-window.testConn = async ()=>{
-const cfg = _cfgFromUI();
-const box = $("#conn_result");
-const t0 = Date.now();
-try{
-box.innerHTML = "① 检查地址与 Key…";
-await _api("/models", cfg);
-box.innerHTML = "① <span class='conn-ok'>" + icon("check",14) + " 地址/Key 有效</span><br>② 测试模型对话…";
-const d = await _api("/chat/completions", cfg, "POST", {
-model: cfg.model, max_tokens: 8,
-messages:[{role:"user", content:"回一个字：好"}],
-});
-const reply = d.choices && d.choices[0] && d.choices[0].message
-? d.choices[0].message.content : "(空)";
-box.innerHTML = `① <span class='conn-ok'>${icon("check",14)} 地址/Key 有效</span><br>`
-+ `② <span class='conn-ok'>${icon("check",14)} 模型 ${esc(cfg.model)} 可用</span>（${((Date.now()-t0)/1000).toFixed(1)}s，回复：${esc(String(reply).slice(0,20))}）`;
-}catch(e){
-box.innerHTML = `<span class="conn-bad">${icon("x",14)} ${esc(e.message)}</span><br>`
-+ `<span style="color:var(--ink-faint);font-size:calc(12px * var(--fs))">检查地址/Key/模型名，或手机网络/代理。</span>`;
-}
-};
-window.saveRpCfgUI = ()=>{
+/* testConn 已迁 js/app_prefs.js（守 app.js 3000 行闸） */window.saveRpCfgUI = ()=>{
 const _stId = document.getElementById("r_stpreset") ? document.getElementById("r_stpreset").value || null : null;
 /* v37: 绑定的 ST 预设自带采样参数则应用到温度/TopP */
 let _stParams = null;
@@ -2178,7 +2157,7 @@ function anchorOptionsHTML(anchors){
   view.innerHTML = `<button class="back" onclick="soulPickTarget()">${icon("back")} 返回</button>
   <h2 class="sec">你想从哪里开始成为${esc(name)}？</h2>
   <div class="card">${anchorOptionsHTML(anchors)}
-    <label class="kvline" style="display:block"><input type="radio" name="anchor" value="custom"> 自定：<input id="anchorCustom" style="width:55%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px" placeholder="比如：黛玉初进贾府那天">${RP_AIFILL.btn("anchorCustom","魂穿锚点","一句话描述想切入的剧情时间点，如：黛玉初进贾府那天","魂穿进"+(_anchNovel?("小说《"+_anchNovel+"》"):"异世界")+"成为"+name)}</label>
+    <label class="kvline" style="display:block"><input type="radio" name="anchor" value="custom"> 自定：<input id="anchorCustom" style="width:55%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:6px" placeholder="比如：黛玉初进贾府那天">${RP_AIFILL.btn("anchorCustom","魂穿锚点","一句话描述想切入的剧情时间点，如：黛玉初进贾府那天","魂穿进"+(_anchNovel?("小说《"+_anchNovel+"》"):"异世界")+"成为"+name)}</label>
   </div>
   ${secs.length?`<h2 class="sec">📖 时间线（可选）</h2>
   <div class="card"><div class="field" style="margin:0"><label>从哪一章切入？角色只知道该章及之前的事</label>
@@ -2194,7 +2173,7 @@ function anchorOptionsHTML(anchors){
   </select></div></div>`:""}
   <h2 class="sec">⚡ 事件（可选）</h2>
   <div class="card"><div class="field" style="margin:0"><label>从哪个关键事件切入？（输入关键词搜索）</label>
-  <input id="travEventKey" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:8px" placeholder="比如：葬花、拳打镇关西" oninput="travEventSearch('${jq(runId)}')">
+  <input id="travEventKey" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:8px" placeholder="比如：葬花、拳打镇关西" oninput="travEventSearch('${jq(runId)}')">
   <div id="travEventList" style="margin-top:8px;max-height:200px;overflow-y:auto"></div>
   <input type="hidden" id="travEventSel" value="">
   </div></div>
@@ -2316,7 +2295,7 @@ function bodyPickWorld(){
 const IDT_INPUTS = {name:"idName",gender:"idGender",age:"idAge",looks:"idLooks",origin:"idOrigin",
   traits:"idTraits",talent:"idTalent",situation:"idSituation"};
 function idtInp(fid, tag){ tag = tag||"input";
-  const style = "width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px";
+  const style = "width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px";
   return tag==="textarea"
     ? `<textarea id="${fid}" style="${style};min-height:52px"></textarea>`
     : `<input id="${fid}" style="${style}">`;
@@ -2334,12 +2313,12 @@ window.bodyIdentity = (kind, id)=>{
   const lbl = k=>{ const f = F.find(x=>x.key===k); return f?f.label:k; };
   view.innerHTML = `<button class="back" onclick="bodyPickWorld()">${icon("back")} 返回</button>
   <div class="card"><div class="kv">一句话愿望，AI 帮你捏身份（十项完整字段）</div>
-  <div class="row" style="margin-top:8px"><input id="idWish" style="flex:1;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" placeholder="比如：我想当个落魄书生混进贾府">
+  <div class="row" style="margin-top:8px"><input id="idWish" style="flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" placeholder="比如：我想当个落魄书生混进贾府">
   <button class="btn" style="white-space:nowrap" onclick="bodyAiGen('${jq(kind)}','${jq(id)}')">AI 生成</button></div></div>
   <div class="card"><label class="kvline" style="display:block"><input type="checkbox" id="idModern"> 现代人直穿：不捏古代身份，以现在的自己进去（携带手机/打火机/纸巾）</label></div>
   <h2 class="sec">身份卡</h2>
   <div class="card">
-  ${idtRow(kind,id,"name",lbl("name"),`<select id="idNameCand" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px;margin-bottom:6px" onchange="idNamePick()"></select>`+idtInp("idName"))}
+  ${idtRow(kind,id,"name",lbl("name"),`<select id="idNameCand" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px;margin-bottom:6px" onchange="idNamePick()"></select>`+idtInp("idName"))}
   ${idtRow(kind,id,"gender",lbl("gender"),idtInp("idGender"))}
   ${idtRow(kind,id,"age",lbl("age"),idtInp("idAge"))}
   ${idtRow(kind,id,"looks",lbl("looks"),idtInp("idLooks"))}
@@ -2579,9 +2558,9 @@ window.travWsEditor = ()=>{
     `<div class="kvline">${esc(k)}：好感 ${st.favor[k]}</div>`).join("") || `<div class="meta">暂无</div>`;
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
   <div class="card">
-  <div class="field"><label>日期${RP_AIFILL.btn("wsDate","世界日期","如：某年八月十五；结合剧情进度推断",_wsCtx)}</label><input id="wsDate" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.date||"")}"></div>
-  <div class="field"><label>地点${RP_AIFILL.btn("wsLoc","当前地点","故事当前所在的地点名",_wsCtx)}</label><input id="wsLoc" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.loc||"")}"></div>
-  <div class="field"><label>剧情进度${RP_AIFILL.btn("wsProg","剧情进度","一句话概括当前剧情进展到哪了",_wsCtx)}</label><input id="wsProg" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.progress||"")}"></div>
+  <div class="field"><label>日期${RP_AIFILL.btn("wsDate","世界日期","如：某年八月十五；结合剧情进度推断",_wsCtx)}</label><input id="wsDate" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.date||"")}"></div>
+  <div class="field"><label>地点${RP_AIFILL.btn("wsLoc","当前地点","故事当前所在的地点名",_wsCtx)}</label><input id="wsLoc" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.loc||"")}"></div>
+  <div class="field"><label>剧情进度${RP_AIFILL.btn("wsProg","剧情进度","一句话概括当前剧情进展到哪了",_wsCtx)}</label><input id="wsProg" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.progress||"")}"></div>
   <div class="btnrow" style="margin-top:8px"><button class="btn" onclick="travWsSave()">保存</button></div>
   </div>
   <div class="card"><h3>${icon("clock",15)} 世界模拟</h3>
@@ -2758,9 +2737,9 @@ function travWorldCompleteView(){
   view.innerHTML = `<button class="back" onclick="travWorldComplete('${jq(d.kind)}','${jq(d.id)}')">${icon("back")} 返回</button>
   <div class="card"><div class="kv">补完结果（可编辑，确认后生效）</div>
   <div class="field"><label>世界设定 <span class="badge">AI 补完</span></label>
-  <textarea id="wbBg" style="width:100%;min-height:180px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc(d.bg)}</textarea></div>
-  <div class="field"><label>剧情锚点（每行一条） <span class="badge">AI 补完</span></label>
-  <textarea id="wbAnchors" style="width:100%;min-height:80px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc(d.anchors.join("\n"))}</textarea></div>
+  <textarea id="wbBg" style="width:100%;min-height:180px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc(d.bg)}</textarea></div>
+  <div class="field"><label>剧情锚点（每行一条，最多 5 条） <span class="badge">AI 补完</span></label>
+  <textarea id="wbAnchors" style="width:100%;min-height:80px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc(d.anchors.join("\n"))}</textarea></div>
   <div class="btnrow" style="margin-top:8px"><button class="btn" style="flex:1" onclick="travWorldCompleteSave()">确认生效</button></div></div>
   <div class="hint">来源标注：卡片原文保持原样；上方内容均为 AI 补完，注入 prompt 时自动标注。</div>
   <div style="height:40px"></div>`;
@@ -2769,7 +2748,9 @@ function travWorldCompleteView(){
 window.travWorldCompleteSave = ()=>{
   const d = window._wbDraft; if(!d) return;
   d.bg = $("#wbBg").value.trim();
-  d.anchors = $("#wbAnchors").value.split("\n").map(s=>s.trim()).filter(Boolean).slice(0,5);
+  const _allAnchors = $("#wbAnchors").value.split("\n").map(s=>s.trim()).filter(Boolean);
+  d.anchors = _allAnchors.slice(0,5);
+  if(_allAnchors.length > 5) rpToast("锚点最多保留 5 条，已舍弃多余的 " + (_allAnchors.length - 5) + " 条");
   d.updatedAt = Date.now();
   /* P2-14: 世界设定是用户手输内容，写失败必须明确提示，不能静默丢 */
   try{ localStorage.setItem("nd_wb2_"+d.kind+"_"+d.id, JSON.stringify(d)); }
@@ -2900,12 +2881,14 @@ window.partyPickMainBody = (kind, id)=>{
   __backAction = ()=>partyPickMain(kind, id);
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
   titleEl.innerHTML = icon("chat")+" 组团穿越"; subEl.textContent = "肉身：快速捏身份";
+  const _pm = (window._partyMain && window._partyMain.mode === "body") ? window._partyMain : null;
   view.innerHTML = `<button class="back" onclick="partyPickMain('${jq(kind)}','${jq(id)}')">${icon("back")} 返回</button>
   <div class="card"><div class="field"><label>一句话设定你的身份/开场</label>
-  <input id="pbWish" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" placeholder="比如：现代大学生，带着手机穿进大观园"></div>
+  <input id="pbWish" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" placeholder="比如：现代大学生，带着手机穿进大观园" value="${_pm ? esc(_pm.wish || "") : ""}"></div>
   <label class="kvline"><input type="checkbox" id="pbModern" checked> 现代人直穿（携带手机/打火机/纸巾）</label>
   <div class="btnrow" style="margin-top:8px"><button class="btn" style="flex:1" onclick="partyBodyNext('${jq(kind)}','${jq(id)}')">下一步：选队友</button></div></div>
   <div style="height:40px"></div>`;
+  if(_pm && !_pm.modern){ const _cb = document.getElementById("pbModern"); if(_cb) _cb.checked = false; }
   window.scrollTo(0,0);
 };
 window.partyBodyNext = (kind, id)=>{
@@ -2913,12 +2896,14 @@ window.partyBodyNext = (kind, id)=>{
     wish:($("#pbWish").value||"").trim(), modern:$("#pbModern").checked});
 };
 window.partyPickComps = (kind, id, main)=>{
-  __backAction = ()=>partyPickMain(kind, id);
+  /* 返回走真正的上一步（aibox P2）: 魂穿回选人页、肉身回身份表单（表单会回填已写内容）,
+     不再一律跳回模式选择页、把肉身那句设定弄丢 */
+  __backAction = ()=>{ if(main.mode === "soul") partyPickMainSoul(kind, id); else if(main.mode === "body") partyPickMainBody(kind, id); else partyPickMain(kind, id); };
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
   titleEl.innerHTML = icon("chat")+" 组团穿越"; subEl.textContent = "第三步：选择队友（最多3人）";
   const cs = allChars().filter(c=>!(main.mode==="soul" && c.name===main.name));
   window._partyCands = cs; window._partySel = []; window._partyMain = main;
-  view.innerHTML = `<button class="back" onclick="partyPickMain('${jq(kind)}','${jq(id)}')">${icon("back")} 返回</button>
+  view.innerHTML = `<button class="back" onclick="__backAction()">${icon("back")} 返回</button>
   <div class="hint">主身份：${esc(main.mode==="soul"?main.name:((main.wish||"")+"（肉身）")||"肉身")}</div>
   <div class="chargrid">${cs.map((c,ix)=>`
     <button type="button" class="charcard" id="pc_${ix}" onclick="partyToggleComp(${jq(ix)})">

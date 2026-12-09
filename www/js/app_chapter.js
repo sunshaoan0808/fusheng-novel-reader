@@ -110,7 +110,7 @@ const hasBundled = !!bundled;
 titleEl.innerHTML = icon("book-open")+" 剧情线"; subEl.textContent = label + " · 原著剧情大纲，读者可自行编辑";
 view.innerHTML = `<button class="back" onclick="plotGoBack()">${icon("back")} 返回</button>
 <div class="field"><label>原著剧情大纲${hasBundled?"（来自蒸馏管线）":""}</label>
-<textarea id="p_outline" oninput="tokCount('p_outline','p_tok')" style="width:100%;min-height:300px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px">${esc(cur)}</textarea><div class="tokline" id="p_tok"></div></div>
+<textarea id="p_outline" oninput="tokCount('p_outline','p_tok')" style="width:100%;min-height:300px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px">${esc(cur)}</textarea><div class="tokline" id="p_tok"></div></div>
 ${hasBundled?"":`<div class="hint">暂无该角色的原著大纲数据，可自行编写。</div>`}
 <div class="btnrow"><button class="btn" onclick="plotSave()">保存大纲</button>
 ${hasBundled&&cur!==bundled?`<button class="btn ghost" onclick="plotRestore()">↺ 恢复原著大纲</button>`:""}

@@ -44,7 +44,7 @@ function showBagQuest(){
       + `<span style="flex:1;${q.done ? "text-decoration:line-through;opacity:.55" : ""}">${esc(q.title)}</span>`
       + `<button class="btn danger" style="flex:none" onclick="bagqDelQuest(${jq(q.id)})">删</button></div>`).join("")
       : `<div class="meta">还没有任务。在下面记一个你想达成的目标，AI 会知道并配合。</div>`)
-    + `<div class="btnrow" style="margin-top:8px"><input id="bqQuestTitle" placeholder="新任务，如：查清戒指的来历" style="flex:1;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
+    + `<div class="btnrow" style="margin-top:8px"><input id="bqQuestTitle" placeholder="新任务，如：查清戒指的来历" style="flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
     + `<button class="btn" onclick="bagqAddQuest()">添加</button></div></div>`;
 
   /* 随身物品 */
@@ -53,7 +53,7 @@ function showBagQuest(){
     const trav = RP_TRAVERSE.get(CHAT.travId);
     const st = trav ? RP_TRAVERSE.getState(trav.id) : { items: [] };
     html += `<div class="card"><div class="hint" style="margin-bottom:6px">每行一件，保存后生效（AI 叙述会呼应你带着的东西）。</div>`
-      + `<textarea id="bqTravItems" rows="5" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc((st.items || []).join("\n"))}</textarea>`
+      + `<textarea id="bqTravItems" rows="5" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">${esc((st.items || []).join("\n"))}</textarea>`
       + `<div class="btnrow" style="margin-top:8px"><button class="btn" onclick="bagqSaveTravItems()">保存物品</button></div></div>`;
   } else {
     const items = RP_BAGQ.bag(key);
@@ -62,9 +62,9 @@ function showBagQuest(){
         + `<span style="flex:1">${esc(it.name)}${it.n > 1 ? " ×" + it.n : ""}${it.note ? ` <span class="meta">${esc(it.note)}</span>` : ""}</span>`
         + `<button class="btn danger" style="flex:none" onclick="bagqDelItem(${jq(it.id)})">删</button></div>`).join("")
         : `<div class="meta">背包是空的。把你随身带着的东西记下来，AI 会记得。</div>`)
-      + `<div class="btnrow" style="margin-top:8px"><input id="bqItemName" placeholder="物品名" style="flex:2;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
-      + `<input id="bqItemN" type="number" value="1" min="1" max="999" style="flex:1;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
-      + `<input id="bqItemNote" placeholder="备注（可空）" style="flex:2;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
+      + `<div class="btnrow" style="margin-top:8px"><input id="bqItemName" placeholder="物品名" style="flex:2;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
+      + `<input id="bqItemN" type="number" value="1" min="1" max="999" style="flex:1;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
+      + `<input id="bqItemNote" placeholder="备注（可空）" style="flex:2;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">`
       + `<button class="btn" onclick="bagqAddItem()">放入</button></div></div>`;
   }
 
@@ -76,19 +76,19 @@ function showBagQuest(){
     const st = trav ? RP_TRAVERSE.getState(trav.id) : { favor: {} };
     __bqFavNames = Object.keys(st.favor || {});
     favRows = __bqFavNames.map((nm, i) => `<div class="kvline" style="display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(nm)}</span>`
-      + `<input id="bqFav${i}" type="number" value="${esc(String(st.favor[nm]))}" style="width:90px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`).join("");
+      + `<input id="bqFav${i}" type="number" value="${esc(String(st.favor[nm]))}" style="width:90px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`).join("");
   } else if(CHAT.mode === "group"){
     __bqFavNames = (CHAT.members || []).slice();
     favRows = __bqFavNames.map((nm, i) => {
       const v = (typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) ? RP_WIRING.favorOf(CHAT.runId, nm) : 0;
       return `<div class="kvline" style="display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(nm)}</span>`
-        + `<input id="bqFav${i}" type="number" value="${v == null ? 0 : v}" style="width:90px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`;
+        + `<input id="bqFav${i}" type="number" value="${v == null ? 0 : v}" style="width:90px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`;
     }).join("");
   } else if(CHAT.name){
     __bqFavNames = [CHAT.name];
     const v = (typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : 0;
     favRows = `<div class="kvline" style="display:flex;gap:8px;align-items:center"><span style="flex:1">${esc(CHAT.name)}</span>`
-      + `<input id="bqFav0" type="number" value="${v == null ? 0 : v}" style="width:90px;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`;
+      + `<input id="bqFav0" type="number" value="${v == null ? 0 : v}" style="width:90px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px"></div>`;
   }
   if(favRows){
     html += `<h2 class="sec">❤ 好感（可手改）</h2><div class="card">${favRows}`

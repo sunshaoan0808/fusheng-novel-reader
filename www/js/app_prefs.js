@@ -990,3 +990,32 @@ rpToast("请求失败: "+e.message);
 }
 window.__writerBusy = false;
 };
+
+/* ==== 测试连接（自 app.js 迁出） ==== */
+window.testConn = async ()=>{
+const cfg = _cfgFromUI();
+const box = $("#conn_result");
+/* 前置校验（aibox P2）: 地址/Key/模型没填就别发请求, 免得拿一条网络报错让人猜 */
+if(!cfg.base || !cfg.key || !cfg.model){
+box.innerHTML = `<span class="conn-bad">${icon("x",14)} 先把接口地址、Key 和模型名填好再测试</span>`;
+return;
+}
+const t0 = Date.now();
+try{
+box.innerHTML = "① 检查地址与 Key…";
+await _api("/models", cfg);
+box.innerHTML = "① <span class='conn-ok'>" + icon("check",14) + " 地址/Key 有效</span><br>② 测试模型对话…";
+const d = await _api("/chat/completions", cfg, "POST", {
+model: cfg.model, max_tokens: 8,
+messages:[{role:"user", content:"回一个字：好"}],
+});
+const reply = d.choices && d.choices[0] && d.choices[0].message
+? d.choices[0].message.content : "(空)";
+box.innerHTML = `① <span class='conn-ok'>${icon("check",14)} 地址/Key 有效</span><br>`
++ `② <span class='conn-ok'>${icon("check",14)} 模型 ${esc(cfg.model)} 可用</span>（${((Date.now()-t0)/1000).toFixed(1)}s，回复：${esc(String(reply).slice(0,20))}）`;
+}catch(e){
+box.innerHTML = `<span class="conn-bad">${icon("x",14)} ${esc(e.message)}</span><br>`
++ `<span style="color:var(--ink-faint);font-size:calc(12px * var(--fs))">检查地址/Key/模型名，或手机网络/代理。</span>`;
+}
+};
+
