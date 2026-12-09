@@ -193,6 +193,14 @@ function segSplitPara(inner, baseType){
     }
   }
   runs.push(cur);
+  /* 引号未闭合兜底（aibox P2）: 段末还停在对白态 = 开引号没等到闭引号。这段若很长,
+     多半是旁白里一个落单的开引号而非一句台词, 整段按对白排会全篇变色——超过 60 字
+     改判回 baseType; 短的（真被截断的台词）保持对白。 */
+  if(mode === "dlg" && runs.length){
+    const last = runs[runs.length - 1];
+    const vis = last.s.replace(/<[^>]*>/g, "").replace(/&[a-z]+;/g, " ").length;
+    if(vis > 60) last.t = baseType;
+  }
   return runs.map(r => ({t: r.t, s: r.s.split(SEG_Q).join("&quot;")}))
     .filter(r => r.s.replace(/<[^>]*>/g, "").replace(/[\s\u3000]/g, "").length);
 }
@@ -272,8 +280,8 @@ function parseSceneTail(content) {
   s = s.replace(/<scene>([\s\S]*?)<\/scene>/gi, (m0, inner) => {
     const c = bump();
     const mp = inner.match(/地点\s*[:：]\s*(.+)/); if (mp && !c.place) c.place = mp[1].trim();
-    const mt = inner.match(/时段\s*[:：]\s*([A-Za-z]+)/); if (mt && !c.period) c.period = mt[1].trim();
-    const mw = inner.match(/天气\s*[:：]\s*([A-Za-z]+)/); if (mw && !c.weather) c.weather = mw[1].trim();
+    const mt = inner.match(/时段\s*[:：]\s*([^\s，,；;。]+)/); if (mt && !c.period) c.period = mt[1].trim();
+    const mw = inner.match(/天气\s*[:：]\s*([^\s，,；;。]+)/); if (mw && !c.weather) c.weather = mw[1].trim();
     return "";
   });
   s = s.replace(/<diary>([\s\S]*?)<\/diary>/gi, (m0, inner) => {
@@ -385,7 +393,7 @@ function charHeroHTML(runId, nm, card, run){
   return `<section class="chx" aria-label="${esc(nm)}">${img}<div class="chx-fade" aria-hidden="true"></div>`
     + `<button class="chx-back" onclick="detailBack()" aria-label="返回">${icon("back", 18)}</button>`
     + `<div class="chx-acts">`
-    + `<button class="chx-act${st && st.fav ? " on" : ""}" onclick="toggleFavUI()" aria-pressed="${st && st.fav ? "true" : "false"}">${st && st.fav ? "★ 已收藏" : "☆ 收藏"}</button>`
+    + `<button class="chx-act${st && st.fav ? " on" : ""}" onclick="toggleFavUI()" aria-pressed="${st && st.fav ? "true" : "false"}">${icon("star", 14)} ${st && st.fav ? "已收藏" : "收藏"}</button>`
     + `<button class="chx-act${st && st.like ? " on" : ""}" onclick="toggleLikeUI()" aria-pressed="${st && st.like ? "true" : "false"}">${icon("thumb-up", 14)} ${st && st.like ? "已点赞" : "点赞"}</button>`
     + `</div>`
     + `<div class="chx-txt"><div class="chx-name">${esc(nm)}</div>`
@@ -415,7 +423,12 @@ window.toggleChatPin = (runId, name)=>{
   let p = chatPins();
   p = (p.indexOf(k) >= 0) ? p.filter(x => x !== k) : [k].concat(p);
   try{ localStorage.setItem("nd_chat_pins_v1", JSON.stringify(p.slice(0, 20))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 置顶后整页重绘会把「最近聊过」横排滚回最左（aibox P2）: 先存 scrollLeft 再恢复 */
+  const rr = document.querySelector(".recentrow");
+  const sl = rr ? rr.scrollLeft : 0;
   showRuns();
+  const rr2 = document.querySelector(".recentrow");
+  if(rr2 && sl) rr2.scrollLeft = sl;
 };
 /* 最近聊过：置顶优先，其次按最后活跃时间倒序（开过局的才算） */
 function shelfRecent(n){
