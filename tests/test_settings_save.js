@@ -156,9 +156,9 @@ const hint = run("settingsInstantHint()");
 t("即时提示函数返回 .seg-instant 小字", hint.indexOf("seg-instant") >= 0 && hint.indexOf("改完即生效") >= 0);
 const appSrc = fs.readFileSync(WWW + "/app.js", "utf8");
 const instantPairs = [
-  "${themeCardsHTML()}${settingsInstantHint()}",
-  "${fontScaleCardsHTML()}${settingsInstantHint()}",
-  "${fontCardsHTML()}${settingsInstantHint()}",
+  "${themeCardsHTML()}</div>${settingsInstantHint()}",
+  "${fontScaleCardsHTML()}</div>${settingsInstantHint()}",
+  "${fontCardsHTML()}</div>${settingsInstantHint()}",
   "tshadowCardsHTML()}</div>${settingsInstantHint()}",
   "chatstyleCardsHTML()}</div>${settingsInstantHint()}",
   "motionCardsHTML()}</div>${settingsInstantHint()}"

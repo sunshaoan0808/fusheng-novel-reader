@@ -44,7 +44,10 @@ ACHV_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
 /* P2 命名主题切换 */
 window.setThemeUI = (id)=>{
 try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-showSettings();
+/* 刷新口径统一（aibox P1）: 与文字阴影等局部刷新一致, 只重绘本卡区保住设置页滚动位置,
+   不再整页 showSettings 重建; 容器不在（从别处调用）才回落整页。 */
+const box = document.getElementById("themecardsbox");
+if(box) box.innerHTML = themeCardsHTML(); else showSettings();
 };
 function themeCardsHTML(){
 try{
@@ -183,7 +186,8 @@ refreshSegDefaultBox();
 /* 字体组切换（内置开源字体，rp/theme.js RP_FONT；预览用该组标题字体渲染） */
 window.setFontUI = (id)=>{
 try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-showSettings();
+const box = document.getElementById("fontcardsbox");
+if(box) box.innerHTML = fontCardsHTML(); else showSettings();
 };
 function fontCardsHTML(){
 try{
@@ -209,7 +213,9 @@ function getFontScale(){
 function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 window.setFontScale = (v)=>{
   try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  applyFontScale(); showSettings();
+  applyFontScale();
+  const box = document.getElementById("fontscalebox");
+  if(box) box.innerHTML = fontScaleCardsHTML(); else showSettings();
 };
 function fontScaleCardsHTML(){
   const fs = getFontScale();

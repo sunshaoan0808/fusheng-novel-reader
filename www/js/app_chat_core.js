@@ -472,7 +472,7 @@ previewHTML = `<img id="wall_preview" src="${cur}" style="max-width:100%;border-
 }else if(o && o.wpTheme && typeof RP_THEME !== "undefined"){
 try{
 const td = RP_THEME.def(o.wpTheme), twp = td.wp || {kind:"auto"};
-const sw = twp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[twp.id].css : `url("bg/chat_night.jpg") center/cover`;
+const sw = twp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[twp.id].css : twp.kind === "image" && twp.url ? `url("${twp.url}") center/cover` : `url("bg/chat_night.jpg") center/cover`;
 previewHTML = `<div id="wall_preview" style="height:180px;border-radius:8px;background:${sw};filter:${wallFilterCSS(o)};display:flex;align-items:flex-end;justify-content:center;padding:10px"><span style="background:rgba(0,0,0,.45);color:#f2e8d5;padding:2px 10px;border-radius:99px;font-size:calc(12px * var(--fs))">当前：${escH(td.name)}主题的壁纸（${escH(RP_THEME.wallpaperLabel(twp))}）</span></div>`;
 }catch(e){ previewHTML = ""; }
 }
@@ -967,7 +967,8 @@ sh.setAttribute("aria-label", "切换聊天模型");
 sh.innerHTML = chatModelPickerHTML();
 document.body.appendChild(sh);
 setTimeout(function(){ sc.classList.add("on"); sh.classList.add("on"); }, 10);
-setTimeout(function(){ var i = document.getElementById("mp_manual"); if(i && i.focus) i.focus(); }, 80);
+/* 不自动聚焦手动输入框（aibox P1）: 打开面板是来选模型的, 自动弹键盘会盖住大半列表;
+   要手输的用户自己点输入框即可。 */
 }
 function closeChatModelPicker(){
 var sh = document.getElementById("modelpick");

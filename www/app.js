@@ -237,12 +237,12 @@ view.innerHTML = `<div class="searchwrap"><input id="set_q" placeholder="搜索�
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",15)} 命名主题</h3>
 <div class="kv">八套中式意象色板（夜间 3 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
-${themeCardsHTML()}${settingsInstantHint()}</div>` + `
+<div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>` + `
 <div class="setcard"><h3>${icon("type",15)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
-${fontScaleCardsHTML()}${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 字体</h3>
+<div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 字体</h3>
 <div class="kv">内置开源字体（霞鹜文楷 / 思源宋体 / 马善政毛笔 / 得意黑），随包分发，离线可用。</div>
-${fontCardsHTML()}${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文字阴影</h3>
+<div id="fontcardsbox">${fontCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文字阴影</h3>
 <div class="kv">聊天正文、旁白与压图标题的文字阴影浓淡。设为「关」时聊天正文与气泡的阴影全部失效；壁纸花哨时调浓更看得清。</div>
 <div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("chat",15)} 对话样式</h3>
 <div class="kv">角色的话怎么呈现：无框最沉浸（文字直接落在场景上），毛玻璃半透明融进壁纸，气泡区分最分明。</div>
