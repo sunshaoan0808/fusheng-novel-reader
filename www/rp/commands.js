@@ -1220,6 +1220,55 @@ async function cmdSetAssistantPersona(args){
   return "已把小助手人设换成「" + rec.name + "」（《" + (rec.novel || "未命名") + "》）：去小助手聊天就是 TA 在跟你说话，能力与工具照旧（与收录架「设为小助手」同一路径）。";
 }
 
+/* ================= 三期 B1：备份域 ================= */
+async function cmdBackupOverview(){
+  await ensureDistillPkg();
+  var list = distillPkgList();
+  var L = ["【备份盘点】"];
+  L.push("- 剧本包：" + list.length + " 个");
+  list.forEach(function(e){
+    var p = distillPkgGet(e && e.id);
+    var n = p && Array.isArray(p.characters) ? p.characters.length : 0;
+    L.push("  · 《" + ((p && p.novel) || (e && e.novel) || "未命名") + "》" + n + " 位角色（" + (e && e.id) + "）");
+  });
+  var nc = classicsReady() ? ND_CLASSICS.list().length : 0;
+  L.push("- 经典收录：" + nc + " 位");
+  var cfg = readRawCfg();
+  L.push("- API 配置：" + (cfg && cfg.key ? "已配 Key（内容不回显）" : "未配 Key") +
+    "；端点 " + hostOf(cfg && cfg.base) + "；模型 " + ((cfg && cfg.model) || "（未设）"));
+  if(themeReady()) L.push("- 当前主题：" + RP_THEME.def(RP_THEME.get()).name);
+  L.push("整包备份用 export_package 组装（与包页导出同一份 JSON）；换机恢复在包页导入。");
+  return L.join("\n");
+}
+async function cmdExportPackage(args){
+  args = args || {};
+  await ensureDistillPkg();
+  if(!(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && typeof DISTILL_PACKAGE.exportPackage === "function"))
+    return {err: "剧本包导出入口 DISTILL_PACKAGE.exportPackage 不可用（包模块未加载）。"};
+  var pkg = null;
+  var id = String(args.pkgId || args.runId || "").trim();
+  if(id) pkg = distillPkgGet(id);
+  else if(args.novel){
+    var r = classicResolve({novel: args.novel}, "");
+    if(r.err) return {err: r.err};
+    pkg = r.pkg;
+  } else {
+    var list = distillPkgList();
+    if(list.length) pkg = distillPkgGet(list[list.length - 1].id);
+  }
+  if(!pkg) return {err: "找不到要导出的剧本包（可用 pkgId 或 novel 指定）。"};
+  var data = null;
+  try{ data = DISTILL_PACKAGE.exportPackage(pkg.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!data) return {err: "导出组装失败：exportPackage 没有返回数据。"};
+  var text = "";
+  try{ text = JSON.stringify(data); }catch(e){ return {err: "导出组装失败：JSON 序列化出错。"}; }
+  var charNames = data.characters ? Object.keys(data.characters) : [];
+  var cardN = charNames.filter(function(n){ return !!data.characters[n]; }).length;
+  return "已组装《" + (pkg.novel || "未命名") + "》的完整备份 JSON（与包页导出同一组装）：" +
+    "共 " + text.length + " 字符，含 " + charNames.length + " 位角色（" + cardN + " 位有完整卡）。" +
+    "JSON 全文不贴进聊天（太长）；要文件请在包页点导出下载。换机后在包页导入即可恢复。";
+}
+
 var PHASE3_COMMANDS = [
   {id: "get_appearance", ro: 1,
     desc: "查看当前外观：主题、壁纸来源、字体组、字号档、消息样式、文字阴影、动效",
@@ -1254,6 +1303,13 @@ var PHASE3_COMMANDS = [
     desc: "把一个角色移出经典收录架（ND_CLASSICS.toggle，与角色页 ☆ 同一事实源）；同名多本时用 pkgId 或 novel 指定",
     args: "{name, pkgId? | novel?}", run: cmdRemoveClassic,
     summary: function(a){ return "把「" + (a && a.name || "?") + "」移出经典收录架"; }},
+  {id: "backup_overview", ro: 1,
+    desc: "盘点可备份内容：剧本包数量与名单（附每包角色数）、经典收录数、API 是否已配置（只报有无、绝不回 Key 明文）、当前主题",
+    args: "{}", run: cmdBackupOverview},
+  {id: "export_package",
+    desc: "组装一个剧本包的完整备份 JSON（DISTILL_PACKAGE.exportPackage，与包页导出同一组装）：回执给体量与内容计数，JSON 全文不贴进聊天（太长），下载文件在包页导出。导入/恢复走 UI 文件选择器，命令层做不了",
+    args: "{pkgId? | novel?}", run: cmdExportPackage,
+    summary: function(a){ return "组装剧本包备份 JSON（" + (a && (a.novel || a.pkgId) || "最近的包") + "）"; }},
   {id: "set_assistant_persona",
     desc: "把某个已收录角色设为小助手人设（从卡组装人设文本存 nd_classics_persona，与收录架「设为小助手」同一路径，助手能力工具照旧）；clear:true 恢复默认小助手",
     args: "{name, pkgId? | novel?} 或 {clear: true}", run: cmdSetAssistantPersona,
