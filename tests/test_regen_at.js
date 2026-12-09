@@ -74,7 +74,7 @@ getHist:()=>JSON.parse(state.raw),
 saveHist:(k,h)=>{ state.raw=JSON.stringify(h); },
 renderChat:()=>{ state.renders++; },
 rpToast:m=>{ state.toasts.push(String(m)); },
-confirm:m=>{ state.confirms.push(String(m)); return true; },
+confirm:m=>{ state.confirms.push(String(m)); return true; }, uiConfirm: async (t2, b)=>{ state.confirms.push(String(t2) + " " + String(b || "")); return true; },
 sendChatText:async(text)=>{
 if(mode === "throw") throw new Error("mock request failure");
 if(mode === "success"){

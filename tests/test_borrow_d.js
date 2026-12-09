@@ -49,7 +49,7 @@ rp_cards: {r1: [{name: "林黛玉", fields: {}}]},
 };
 const notifyCalls = [];
 const ctx = {localStorage, document, console,
-alert(){}, confirm(){ return true;}, prompt(){ return null;},
+alert(){}, confirm(){ return true;}, uiConfirm: async ()=>true, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2};
 ctx.window = ctx; ctx.globalThis = ctx; ctx.__DATA__ = DATA;
@@ -87,7 +87,9 @@ r = vm.runInContext("rewindCheck(" + JSON.stringify(hnots) + ", 0)", ctx);
 t("21 无ts旧消息不拦", r && r.ok===true);
 // 完整流程：回溯到 idx=2，之后 3 条移入新分支
 store[HKEY] = JSON.stringify([mk("user","u1"),mk("assistant","a1"),mk("user","u2"),mk("assistant","a2"),mk("assistant","a3")]);
-vm.runInContext("rewindMsg(2)", ctx);
+(async ()=>{ /* rewindMsg 已 async 化（uiConfirm）: 本段断言进异步块, 汇总在文件尾 300ms 定时器内 */
+ctx.uiConfirm = async ()=>true; /* 全量加载后真 uiConfirm 会覆盖桩且在假 DOM 里崩, 场景前重钉 */
+await vm.runInContext("rewindMsg(2)", ctx);
 const cur = JSON.parse(store[HKEY]);
 t("21 回溯后当前只保留到idx", cur.length===3 && cur[2].content==="u2");
 const saves = JSON.parse(store["nd_saves_"+HKEY]||"[]");
@@ -96,6 +98,7 @@ t("21 分支存档装的是被移走的尾巴", saves[0].history.length===2 && s
 t("21 分支存档链向原分支源(parentId null 兼容)", saves[0].parentId==null || typeof saves[0].parentId==="number");
 const bsrc = JSON.parse(store["nd_branchsrc"]||"{}");
 t("21 分支源指向新分支", bsrc[HKEY]===saves[0].id);
+})();
 // 消息菜单里有"回溯到这里"
 const sheetOf = () => created.find(e => e.className === "msgsheet");
 store[HKEY] = JSON.stringify([mk("user","u1"),mk("assistant","a1")]);

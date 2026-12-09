@@ -171,10 +171,10 @@ function repickInfo(){
     return { decIdx: h.length-3 };
   }catch(e){ return null; }
 }
-window.repickOption = ()=>{
+window.repickOption = async ()=>{
   const info = repickInfo();
   if(!info){ rpToast("之后已有新的对话，无法回退到决策点"); return; }
-  if(!confirm("回到决策点重新选择？你的选择和 AI 的回复会被删除，剧情回退一步。")) return;
+  if(!(await uiConfirm("回到决策点重新选择？", "你的选择和 AI 的回复会被删除，剧情回退一步。", "回退"))) return;
   const k = chatHistKey();
   let h = null;
   try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
@@ -260,7 +260,7 @@ if(uidx < 0){ rpToast("找不到对应的用户消息"); return; }
 /* 非末尾：会删掉后面的消息，先确认 */
 const after = h.length - 1 - idx;
 if(after > 0){
-if(!confirm(`重生这条回复会删掉它后面的 ${after} 条消息，继续吗？`)) return;
+if(!(await uiConfirm("重生这条回复？", `会删掉它后面的 ${after} 条消息。`, "重生"))) return;
 }
 const userText = h[uidx].content;
 /* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
@@ -292,7 +292,7 @@ for(let i = idx - 1; i >= 0; i--){ if(h[i].role === "user"){ uidx = i; break; } 
 if(uidx < 0){ rpToast("找不到要重发的那句话"); return; }
 const after = h.length - 1 - idx;
 if(after > 0){
-if(!confirm(`重试会删掉这条提示后面的 ${after} 条消息，继续吗？`)) return;
+if(!(await uiConfirm("重试这条？", `会删掉这条提示后面的 ${after} 条消息。`, "重试"))) return;
 }
 const um = h[uidx];
 saveHist(k, h.slice(0, uidx));

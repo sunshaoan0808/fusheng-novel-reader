@@ -100,8 +100,8 @@ if(name == null) return;
 try{ RP_ALBUM.rename(id, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPage(id);
 };
-window.albumDel = (id)=>{
-if(!confirm("删除这个专辑？（卡片本身不受影响）")) return;
+window.albumDel = async (id)=>{
+if(!(await uiConfirm("删除专辑", "删除这个专辑？（卡片本身不受影响）", "删除"))) return;
 try{ RP_ALBUM.remove(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 showChatPicker();
 };

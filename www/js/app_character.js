@@ -113,7 +113,7 @@ function isChipTag(t){
  * U1 修复（2026-12-09 kimi 审计 P0）：已有真实进度（有用户消息）时，先自动备份
  * 进该角色自己的存档（nd_saves_<chatKey>，与抽屉「开新聊天」同口径），再弹确认；
  * 取消＝按续聊进入、不清史；备份失败＝中止重开，绝不无声清零。 */
-window.chatWithOpening = (runId, name, idx)=>{
+window.chatWithOpening = async (runId, name, idx)=>{
   var k = chatKey(runId, name);
   var old = null;
   try{ old = getHist(k); }catch(e){ old = null; }
@@ -135,7 +135,7 @@ window.chatWithOpening = (runId, name, idx)=>{
       uiMessage("自动备份失败", "已取消重开。请先在聊天里手动存档，再换开场。");
       return;
     }
-    if(!confirm("「" + name + "」已有一段进行中的剧情。\n换新开场会清空当前对话（已自动备份到该角色的存档里，可随时读回）。\n确定重开？")){
+    if(!(await uiConfirm("确定重开？", "「" + esc(name) + "」已有一段进行中的剧情。<br>换新开场会清空当前对话（已自动备份到该角色的存档里，可随时读回）。", "重开"))){
       startChat(runId, name);
       return;
     }

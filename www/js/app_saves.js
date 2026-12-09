@@ -348,7 +348,7 @@ achvUnlock("save_1");
 if(slot.parentId) achvUnlock("branch_1");
 renderSaves();
 };
-window.loadSaveSlot = (id)=>{
+window.loadSaveSlot = async (id)=>{
 const s = getSaves().find(x=>x.id==id);
 if(!s) return;
 const k = chatHistKey();
@@ -373,7 +373,7 @@ backedUp = true;
 }catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。"); return; }
 }
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
-if(!confirm(`加载「${s.name}」？\n当前聊天记录会被替换。${backupNote}`)) return;
+if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
 saveHist(k, s.history || []);
 if(CHAT.mode==="single" && s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -401,7 +401,7 @@ let j = idx;
 while(j > 0 && h[j] && h[j].role !== "user") j--;
 return (h[j] && h[j].role === "user") ? j : idx;
 }
-window.rewindMsg = (idx)=>{
+window.rewindMsg = async (idx)=>{
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
@@ -417,7 +417,7 @@ return;
 }
 const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
-if(!confirm("回溯到这条消息？\n之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。")) return;
+if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
 const ss = getSaves();
 const id = Date.now();
 const nm = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -447,9 +447,9 @@ try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档名未保存" : "存档名保存失败"); return; }
 renderSaves();
 };
-window.delSaveSlot = (id)=>{
+window.delSaveSlot = async (id)=>{
 const s = getSaves().find(x=>x.id==id);
-if(!confirm(`删除存档「${s?s.name:""}」？`)) return;
+if(!(await uiConfirm("删除存档", `删除存档「${esc(s?s.name:"")}」？`, "删除"))) return;
 try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档未删除" : "存档删除失败"); return; }
 /* P1-5: 删掉的是当前分支源 -> 清掉, 避免新存档挂到悬空节点 */

@@ -45,7 +45,7 @@ runs: {r1: {run_id: "r1", novel: "红楼梦", worldbook: [], relations: [], prof
 rp_cards: {r1: [{name: "林黛玉", fields: {}}]},
 };
 const ctx = {localStorage, document, console,
-alert(){}, confirm(msg){ confirmMsgs.push(String(msg)); return confirmResult;}, prompt(){ return null;},
+alert(){}, confirm(msg){ confirmMsgs.push(String(msg)); return confirmResult;}, uiConfirm: async (t2, b)=>{ confirmMsgs.push(String(t2) + " " + String(b || "")); return confirmResult; }, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2, AbortController};
 ctx.window = ctx; ctx.globalThis = ctx; ctx.__DATA__ = DATA;
@@ -57,6 +57,7 @@ vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 }
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
 vm.runInContext("window.__realSendChatText = sendChatText;", ctx);
+ctx.uiConfirm = async (t2, b)=>{ confirmMsgs.push(String(t2) + " " + String(b || "")); return confirmResult; }; /* 全量加载后重钉: 真 uiConfirm 在假 DOM 里崩 */
 
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };

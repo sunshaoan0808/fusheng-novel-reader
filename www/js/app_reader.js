@@ -312,7 +312,7 @@ window.upCardDistill = (id)=>{
     setNav("distill");
   }).catch((e)=>rpToast("读取失败：" + (e.message || e)));
 };
-window.upCardDel = (id, title)=>{
-  if(!confirm("删除《" + title + "》的原文？蒸馏包不受影响。")) return;
+window.upCardDel = async (id, title)=>{
+  if(!(await uiConfirm("删除原文", "删除《" + esc(title) + "》的原文？蒸馏包不受影响。", "删除"))) return;
   RP_ORIG.removeUpload(id).then(()=>showRuns());
 };

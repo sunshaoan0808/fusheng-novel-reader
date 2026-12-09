@@ -50,6 +50,8 @@ const ctx = {
   prompt: (msg, def)=>{ promptCalls.push([msg, def]); return "测试存档"; },
   uiPrompt: async (title, body, value)=>{ uiPromptCalls.push([title, body, value]); return "测试存档"; },
   confirm: (msg)=>confirmHook ? confirmHook(msg) : true,
+  uiConfirm: async (t2, b)=>{ const msg = String(t2) + " " + String(b || ""); return confirmHook ? confirmHook(msg) : true; }, /* 加载/删除确认已走 uiConfirm */
+  esc: (x)=>String(x == null ? "" : x), /* loadSaveSlot 的 uiConfirm 正文走 esc */
   confirmCheck: async ()=>true, /* #9: 存档确认弹窗在测试里自动勾选 */
   alert: (msg)=>alerts.push(String(msg)),
   uiMessage: (t2, b)=>alerts.push(String(t2) + " " + String(b)), /* 关键失败已走 uiMessage, 捕获口径并入 alerts */
@@ -96,7 +98,7 @@ confirmHook = (msg)=>{
   snapshotAtConfirm = currentSaves.some(x=>x.name.indexOf("读档前自动备份 ") === 0);
   return true;
 };
-E(`loadSaveSlot(${target.id})`);
+await E(`loadSaveSlot(${target.id})`);
 confirmHook = null;
 const restored = E(`getHist("nd_chat_r1_阿绫")`);
 ss = E("getSaves()");
@@ -116,8 +118,8 @@ await E(`renameSaveSlot(${target.id})`);
 t("rename works", E("getSaves()").find(x=>x.id === target.id).name === "新名字");
 
 // 删除目标与自动快照，恢复空存档列表。
-E(`delSaveSlot(${target.id})`);
-E(`delSaveSlot(${backup.id})`);
+await E(`delSaveSlot(${target.id})`);
+await E(`delSaveSlot(${backup.id})`);
 t("delete works", E("getSaves()").length === 0);
 
 // uiPrompt 取消不建档
@@ -136,7 +138,7 @@ const chain = E("getSaves()");
 t("首存档parentId null", chain[0].parentId === null);
 t("次存档parentId指向上一个", chain[1].parentId === chain[0].id);
 // 删除分支源 -> 分支源记录被清理
-E(`delSaveSlot(${chain[1].id})`);
+await E(`delSaveSlot(${chain[1].id})`);
 t("删分支源后清理记录", E("getBranchSrc()['nd_chat_r1_阿绫']") === undefined);
 
 // 快照写入失败：不弹加载确认、不改历史、不新增存档，并明确提示。
@@ -146,7 +148,7 @@ let confirmOnFailure = false;
 alerts.length = 0;
 confirmHook = ()=>{ confirmOnFailure = true; return true; };
 denySaveWrites = true;
-E(`loadSaveSlot(${chain[0].id})`);
+await E(`loadSaveSlot(${chain[0].id})`);
 denySaveWrites = false;
 confirmHook = null;
 t("snapshot failure aborts before confirmation", !confirmOnFailure);
@@ -157,7 +159,7 @@ t("snapshot failure explains abort", alerts.some(x=>x.indexOf("自动备份失�
 // 空历史不生成空快照，但仍照常确认并加载。
 E(`saveHist("nd_chat_r1_阿绫", [])`);
 const countBeforeEmptyLoad = E("getSaves()").length;
-E(`loadSaveSlot(${chain[0].id})`);
+await E(`loadSaveSlot(${chain[0].id})`);
 t("empty history skips empty snapshot", E("getSaves()").length === countBeforeEmptyLoad);
 t("empty history still loads target", E(`getHist("nd_chat_r1_阿绫")`).length === 2);
 
@@ -166,7 +168,7 @@ const readHist = ctx.getHist;
 let confirmOnReadFailure = false;
 ctx.getHist = ()=>{ throw new Error("read denied"); };
 confirmHook = ()=>{ confirmOnReadFailure = true; return true; };
-E(`loadSaveSlot(${chain[0].id})`);
+await E(`loadSaveSlot(${chain[0].id})`);
 confirmHook = null;
 ctx.getHist = readHist;
 t("snapshot read failure aborts before confirmation", !confirmOnReadFailure);

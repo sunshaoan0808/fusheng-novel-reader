@@ -53,6 +53,7 @@ vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
 /* newSaveSlot 使用应用内异步 uiPrompt；记忆确认在测试里自动勾选 */
 ctx.uiPrompt = async ()=>promptQ.shift() || "存档";
+ctx.uiConfirm = async ()=>true; /* loadSaveSlot 已走 uiConfirm */
 vm.runInContext("confirmCheck = async ()=>true;", ctx);
 
 let pass = 0, fail = 0;
@@ -92,7 +93,7 @@ const tree1 = vm.runInContext("saveTree()", ctx);
 t("树: A是B的父", (tree1.children[A.id]||[]).length === 1 && tree1.children[A.id][0].id === B.id);
 t("树: 根剩3个(旧1旧2A)", tree1.roots.length === 3);
 // ---- 加载 A 后再存 -> 从 A 分叉 ----
-vm.runInContext("loadSaveSlot(" + A.id + ")", ctx);
+await vm.runInContext("loadSaveSlot(" + A.id + ")", ctx);
 t("加载后分支源=A", vm.runInContext("getBranchSrc()['" + HKEY + "']", ctx) === A.id);
 await vm.runInContext("newSaveSlot()", ctx);
 saves = JSON.parse(store[SKEY]);
