@@ -6,6 +6,7 @@
  *        穿越模式末尾也走 regenMsgAt; regenMsgAt 截断历史后走 sendChatText 重发。
  */
 const fs = require("fs");
+const vm = require("vm");
 const { APP_FILES: __APP_FILES, appSource: __appSource } = require("./lib_appsrc.js"); /* v41: app.js 拆分后按加载顺序取全部分段 */
 const path = require("path");
 
@@ -57,5 +58,46 @@ ok("末尾重生截断正确", r.kept.length === 5 && r.resend === "u3" && r.aft
 r = truncateForRetry(h, 1); // 重生 a1
 ok("首条重生截断正确", r.kept.length === 1 && r.resend === "u1" && r.after === 4);
 
+/* 5. U2 行为回归：真实 regenMsgAt 函数 + 可控发送桩，验证失败回滚而非只看源码。 */
+const regenFnSrc = appSrc.slice(fnStart, appSrc.indexOf("/* 2026-11-23", fnStart));
+async function runRegen(mode){
+const initial = [
+{role:"user", content:"u1"}, {role:"assistant", content:"a1"},
+{role:"user", content:"u2"}, {role:"assistant", content:"a2"},
+];
+const state = {raw:JSON.stringify(initial), renders:0, toasts:[], confirms:[]};
+const ctx = {console, STREAMING:false,
+document:{getElementById:()=>null},
+CHAT:{mode:"single", runId:"r1", name:"n"},
+chatHistKey:()=>"k",
+getHist:()=>JSON.parse(state.raw),
+saveHist:(k,h)=>{ state.raw=JSON.stringify(h); },
+renderChat:()=>{ state.renders++; },
+rpToast:m=>{ state.toasts.push(String(m)); },
+confirm:m=>{ state.confirms.push(String(m)); return true; },
+sendChatText:async(text)=>{
+if(mode === "throw") throw new Error("mock request failure");
+if(mode === "success"){
+const h=JSON.parse(state.raw); h.push({role:"user",content:text}, {role:"assistant",content:"new-a"});
+state.raw=JSON.stringify(h); return true;
+}
+return false;
+},
+};
+ctx.window=ctx; vm.createContext(ctx); vm.runInContext(regenFnSrc, ctx);
+await ctx.regenMsgAt(1);
+return {state, history:JSON.parse(state.raw)};
+}
+(async()=>{
+for(const mode of ["false", "throw"]){
+const r=await runRegen(mode);
+ok("重生" + mode + "失败恢复快照", r.history.length===4 && r.history.map(m=>m.content).join("|")==="u1|a1|u2|a2");
+ok("重生" + mode + "失败重渲染并提示恢复", r.state.renders>=2 && r.state.toasts.some(m=>m.indexOf("已恢复重生前")>=0));
+ok("重生确认写明后续条数", r.state.confirms.some(m=>m.indexOf("2 条消息")>=0));
+}
+const success=await runRegen("success");
+ok("重生成功保留新历史", success.history.length===3 && success.history.map(m=>m.content).join("|")==="u1|u1|new-a");
+ok("重生成功无回滚提示", success.state.toasts.length===0);
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
+})().catch(e=>{ console.log("ERROR", e && e.stack || e); process.exit(1); });

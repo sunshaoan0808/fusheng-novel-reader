@@ -9,7 +9,7 @@ style: {}, dataset: {},
 querySelector(){ return null;}, querySelectorAll(){ return [];},
 addEventListener(){}, removeEventListener(){}, appendChild(){}, remove(){},
 setAttribute(){}, getAttribute(){ return null;}, removeAttribute(){},
-closest(){ return null;}, scrollTo(){}, focus(){}, click(){},
+closest(){ return null;}, scrollTo(){}, focus(){}, click(){}, insertAdjacentHTML(){},
 getBoundingClientRect(){ return {left:0,top:0,right:0,bottom:0,width:0,height:0};}};
 }
 const els = {};
@@ -22,6 +22,8 @@ key: i => Object.keys(store)[i] || null,
 get length(){ return Object.keys(store).length; },
 };
 let msgMocks = [];
+const confirmMsgs = [];
+let confirmResult = true;
 const document = {
 body: mkEl(),
 getElementById: id => {
@@ -43,9 +45,9 @@ runs: {r1: {run_id: "r1", novel: "红楼梦", worldbook: [], relations: [], prof
 rp_cards: {r1: [{name: "林黛玉", fields: {}}]},
 };
 const ctx = {localStorage, document, console,
-alert(){}, confirm(){ return true;}, prompt(){ return null;},
+alert(){}, confirm(msg){ confirmMsgs.push(String(msg)); return confirmResult;}, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){}, fetch: () => Promise.reject(new Error("no net")),
-scrollTo(){}, devicePixelRatio: 2};
+scrollTo(){}, devicePixelRatio: 2, AbortController};
 ctx.window = ctx; ctx.globalThis = ctx; ctx.__DATA__ = DATA;
 vm.createContext(ctx);
 for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
@@ -54,6 +56,7 @@ for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
 vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 }
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
+vm.runInContext("window.__realSendChatText = sendChatText;", ctx);
 
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
@@ -94,6 +97,7 @@ h = JSON.parse(store[HKEY]);
 t("用户编辑截断后续", h.length === 4 && h[0].content === "你好" && h[1].content === "改后的AI回复");
 t("用户编辑调重生成", ctx.__sent === "改后的用户问");
 t("重生成接在截断后", h[2].content === "改后的用户问" && h[3].content === "AI重生成回复");
+t("编辑确认写明后续条数", confirmMsgs.some(m => m.indexOf("其后的 1 条消息") >= 0));
 
 // ---- 未配 key: 不截断历史 ----
 delete store["nd_api_cfg_v1"];
@@ -104,6 +108,68 @@ await vm.runInContext("editMsgSave(0)", ctx);
 h = JSON.parse(store[HKEY]);
 t("无key不截断", h.length === 2 && h[0].content === "q1" && !ctx.__sent);
 store["nd_api_cfg_v1"] = JSON.stringify({key: "k", base: "https://x", model: "m"});
+
+// ---- U2: 确认取消不动历史；请求失败恢复完整快照 ----
+store[HKEY] = JSON.stringify([mk("user","q1"), mk("assistant","a1"), mk("user","q2"), mk("assistant","a2")]);
+confirmResult = false;
+delete ctx.__sent;
+els["editbox"].value = "取消的编辑";
+await vm.runInContext("editMsgSave(0)", ctx);
+confirmResult = true;
+h = JSON.parse(store[HKEY]);
+t("编辑确认取消不截断", h.length === 4 && h.map(m=>m.content).join("|") === "q1|a1|q2|a2" && !ctx.__sent);
+
+vm.runInContext(`window.__toastLog=[]; window.__renderCount=0;
+renderChat = function(){ window.__renderCount++; };
+rpToast = function(msg){ window.__toastLog.push(String(msg)); };`, ctx);
+store[HKEY] = JSON.stringify([mk("user","old-u"), mk("assistant","old-a"), mk("user","later-u"), mk("assistant","later-a")]);
+vm.runInContext("sendChatText = async function(){ return false; };", ctx);
+els["editbox"].value = "失败编辑";
+await vm.runInContext("editMsgSave(0)", ctx);
+h = JSON.parse(store[HKEY]);
+t("编辑失败恢复快照", h.length === 4 && h.map(m=>m.content).join("|") === "old-u|old-a|later-u|later-a");
+t("编辑失败重渲染并提示恢复", ctx.__renderCount >= 1 && ctx.__toastLog.some(m => m.indexOf("已恢复编辑前") >= 0));
+
+// 走真实 sendChatText 的 ghost resolve 分支，确认失败状态确实传回编辑路径。
+store[HKEY] = JSON.stringify([mk("user","old-u"), mk("assistant","old-a"), mk("user","later-u"), mk("assistant","later-a")]);
+ctx.__toastLog.length = 0; ctx.__renderCount = 0;
+vm.runInContext(`sendChatText = window.__realSendChatText;
+window.__rpSendCalled = 0;
+RP.send = async function(runId, name, text, opts){
+window.__rpSendCalled++;
+opts.history.push({role:"user", content:text});
+opts.history.push({role:"assistant", ghost:true, content:"⚠️ mock failure"});
+return {history:opts.history, aborted:false};
+};`, ctx);
+els["editbox"].value = "ghost失败编辑";
+await vm.runInContext("editMsgSave(0)", ctx);
+h = JSON.parse(store[HKEY]);
+t("真实ghost请求进入发送管线", ctx.__rpSendCalled === 1);
+t("真实ghost结果触发编辑回滚", h.length === 4 && h.map(m=>m.content).join("|") === "old-u|old-a|later-u|later-a");
+t("真实ghost恢复提示", ctx.__toastLog.some(m => m.indexOf("已恢复编辑前") >= 0));
+
+// ---- U3: 配置/历史前置失败不能清掉输入框 ----
+for(const missing of ["key", "base", "model"]){
+const cfg = {key:"k", base:"https://x", model:"m"}; cfg[missing] = "";
+store["nd_api_cfg_v1"] = JSON.stringify(cfg);
+els["chat_in"].value = "draft-" + missing;
+delete ctx.__sent;
+vm.runInContext("sendChat()", ctx);
+t("U3 缺" + missing + "保留草稿", els["chat_in"].value === "draft-" + missing && !ctx.__sent);
+}
+store["nd_api_cfg_v1"] = JSON.stringify({key:"k", base:"https://x", model:"m"});
+store[HKEY] = "{bad json";
+els["chat_in"].value = "draft-history";
+delete ctx.__sent;
+vm.runInContext("sendChat()", ctx);
+t("U3历史读失败保留草稿", els["chat_in"].value === "draft-history" && !ctx.__sent);
+store[HKEY] = JSON.stringify([mk("user","旧")]);
+els["chat_in"].value = "正常草稿";
+delete ctx.__sent;
+// 真实管线已由上面的 ghost 用例验证；这里用轻量桩检查成功入口仍清草稿。
+vm.runInContext(`sendChatText = async function(tx){ window.__sent = tx; };`, ctx);
+vm.runInContext("sendChat()", ctx);
+t("U3前置通过仍清空并发送", els["chat_in"].value === "" && ctx.__sent === "正常草稿");
 
 // ---- editMsg UI: 气泡变 textarea ----
 const bub = mkEl(); bub.dataset = {};

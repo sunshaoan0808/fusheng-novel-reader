@@ -263,9 +263,19 @@ if(after > 0){
 if(!confirm(`重生这条回复会删掉它后面的 ${after} 条消息，继续吗？`)) return;
 }
 const userText = h[uidx].content;
+/* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
+const snapshot = h.slice();
+const rollback = ()=>{
+saveHist(k, snapshot);
+renderChat();
+rpToast("重生失败，已恢复重生前的聊天记录");
+};
 saveHist(k, h.slice(0, idx));
 renderChat();
-await sendChatText(userText);
+try{
+const ok = await sendChatText(userText);
+if(ok === false) rollback();
+}catch(e){ rollback(); }
 };
 /* 2026-11-23: 失败提示(ghost)气泡上的「重试」: 截掉那句用户消息及之后的一切
  * (含 ghost 本人), 走正常发送管线重发 —— 用户不必把话再打一遍。
@@ -697,20 +707,26 @@ window.sendChat = ()=>{
 const inp = $("#chat_in");
 const text = inp.value.trim();
 if(!text) return;
+/* U3: 配置/历史前置检查必须在清空输入框之前完成；共享管线仍保留同样的检查，
+ * 因为编辑、重生及其它调用方会直接进入 sendChatText。 */
+const cfg = getCfg();
+if(!cfg.key || !cfg.base || !cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+const k = chatHistKey();
+try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
 sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
 window.sendChatText = async (text)=>{
 text = String(text||"").trim();
-if(!text) return;
+if(!text) return false;
 const cfg = getCfg();
-if(!cfg.key ||!cfg.base ||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return;}
+if(!cfg.key ||!cfg.base ||!cfg.model){ alert("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;}
 const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝发送（不能拿空历史去覆盖） */
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
 const __sig = streamSignal();
@@ -734,7 +750,7 @@ else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
   speakers = RP_GROUP.planSpeakers(text, CHAT.members,
     RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
 }
-if(!speakers.length && CHAT.members.every(nm => __mutedMap[nm])){ setStreaming(false); rpToast("全员禁言中，先在抽屉里解禁一位"); return; }
+if(!speakers.length && CHAT.members.every(nm => __mutedMap[nm])){ setStreaming(false); rpToast("全员禁言中，先在抽屉里解禁一位"); return false; }
 CHAT.forcedSpeaker = null;
 STREAM_SPEAKER = speakers[0] || null;
 }
@@ -864,6 +880,10 @@ const r = isGroup
   extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
+/* U2: RP 的单聊/穿越请求失败会以带 ghost 的历史 resolve（群聊还可能有 failed），
+ * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
+const __lastReply = r && r.history && r.history[r.history.length - 1];
+const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
 try{
   if(!r.aborted && !r.failed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
@@ -996,12 +1016,14 @@ if(hh){ hh.push({role:"assistant", content:"（已停止生成）", ts:Date.now(
 const li = r.history.length-1;
 if(r.history[li] && r.history[li].role==="assistant"){ try{ if(window.autoTtsMsg) autoTtsMsg(li); else ttsMsg(li); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 }
+return !__requestFailed;
 }catch(e){
 /* P0-3: 读失败时只提示、不写回 */
 let hh = null;
 try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
 if(hh){ hh.push({role:"assistant", speaker: (speakers[0]||null), ghost:true, content:(typeof RP!=="undefined" && RP.errText ? RP.errText(e) : `⚠️ 出错了：${e.message}`), ts:Date.now()}); saveHist(k, hh); }
 else{ rpToast("发送失败："+e.message); }
+return false;
 }finally{
 /* P0-3: 收尾必须执行——setStreaming(false) 进 finally，任何异常都不能让输入框永久锁死 */
 STREAM_SPEAKER = null;
