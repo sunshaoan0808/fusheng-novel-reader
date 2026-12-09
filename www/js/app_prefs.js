@@ -696,7 +696,7 @@ if(memBtn){ try{
 if(m.ghost){
 /* 失败提示: 工具条直接常显「重试/删除」, 不藏在点按后面 */
 extra = `<div class="ghostbar"><button onclick="event.stopPropagation();retryGhost(${jq(idx)})">↻ 重试</button>`
-+ `<button onclick="event.stopPropagation();delMsg(${jq(idx)})">删除</button></div>`;
++ `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button></div>`;
 } else if(m.role==="assistant" && idx===lastAI){
 if(m.candidates && m.candidates.length>1){
 extra += `<div class="swipe" onclick="event.stopPropagation()"><button onclick="swipeMsg(${jq(idx)},-1)">‹</button>`
@@ -714,14 +714,14 @@ extra += `<div class="msgtools">` + rateBtns + memBtn
 + `<button onclick="event.stopPropagation();editMsg(${jq(idx)})">编辑</button>`
 + `<button onclick="event.stopPropagation();copyMsg(${jq(idx)})">复制</button>`
 + regenBtn
-+ `<button onclick="event.stopPropagation();delMsg(${jq(idx)})">删除</button></div>`;
++ `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button></div>`;
 } else {
 extra = `<div class="msgtools">` + rateBtns + memBtn
 + (m.role==="assistant"?voiceBubbleHTML(idx,m):"")
 + (m.role==="assistant" ? `<button onclick="event.stopPropagation();regenMsgAt(${jq(idx)})" title="重生这条（会删掉它后面的消息）">↻ 重生</button>` : "")
 + `<button onclick="event.stopPropagation();editMsg(${jq(idx)})">编辑</button>`
 + `<button onclick="event.stopPropagation();copyMsg(${jq(idx)})">复制</button>`
-+ `<button onclick="event.stopPropagation();delMsg(${jq(idx)})">删除</button></div>`;
++ `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button></div>`;
 }
 let body = m.content, cardHTML = "";
 if(m.role==="assistant"){

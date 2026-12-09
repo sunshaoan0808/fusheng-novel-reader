@@ -20,7 +20,8 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return c; };
-const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
+/* U7: 写失败要回传给调用方（返回 true/false），不能吞掉后让上层报成功 */
+const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryModel:"",
   temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:false, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
@@ -831,7 +832,9 @@ if(Array.isArray(cached)) out.models = cached.slice();
 }
 return out;
 }
-/* 写回事实源；返回是否成功。只改模型名，不碰 base/key。 */
+/* 写回事实源；返回是否成功。只改模型名，不碰 base/key。
+ * U7: 写入后回读确认新值生效才算成功；写失败/回读不符返回 false，
+ * 上层据此提示"保存失败，仍在使用原模型"，不再误报已切换。 */
 function applyChatModel(model){
 model = String(model == null ? "" : model).trim();
 if(!model) return false;
@@ -845,9 +848,15 @@ var c = {};
 try{ c = JSON.parse(localStorage.getItem(CFG_KEY) || "{}") || {}; }catch(e){ c = {}; }
 if(!c || typeof c !== "object" || Array.isArray(c)) c = {};
 c.model = model;
-if(typeof saveCfg === "function"){ saveCfg(c); return true; }
-localStorage.setItem(CFG_KEY, JSON.stringify(c));
-return true;
+if(typeof saveCfg === "function"){
+if(saveCfg(c) !== true) return false;
+}else{
+try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+/* 回读确认：走 getCfg 同一读取路径（含指派覆盖），模型名须等于刚写入的新值 */
+var after = null;
+try{ after = getCfg(); }catch(e){ after = null; }
+return !!(after && after.model === model);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
 }
 function chatModelRefreshLabel(){
@@ -926,7 +935,8 @@ function pickChatModel(model){
 var m = String(model == null ? "" : model).trim();
 if(!m) return;
 if(!applyChatModel(m)){
-try{ rpToast("模型切换失败，请检查配置"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* U7: 写失败不关面板、不报已切换；当前生效模型仍是原值 */
+try{ rpToast("保存失败，仍在使用原模型"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return;
 }
 closeChatModelPicker();

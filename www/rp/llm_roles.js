@@ -16,7 +16,7 @@ var ROLES = ["chat", "distill", "image", "tts"];
 var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 朗读"};
 
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function lsSet(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; } }
 function parse(k, dft){ try{ var v = JSON.parse(lsGet(k) || "null"); return v == null ? dft : v; }catch(e){ return dft; } }
 
 function getProviders(){ var a = parse(PKEY, null); return Array.isArray(a) ? a : []; }
@@ -27,7 +27,7 @@ function getRoles(){
   ROLES.forEach(function(k){ if(!(k in r)) r[k] = null; });
   return r;
 }
-function saveRoles(r){ lsSet(RKEY, JSON.stringify(r)); }
+function saveRoles(r){ return lsSet(RKEY, JSON.stringify(r)); }
 function providerById(id){
   var a = getProviders();
   for(var i = 0; i < a.length; i++) if(a[i].id === id) return a[i];
@@ -66,11 +66,17 @@ function removeProvider(id){
   ROLES.forEach(function(k){ if(r[k] && r[k].pid === id){ r[k] = null; changed = true; } });
   if(changed) saveRoles(r);
 }
+/* 写回指派并回读确认 (U7): 存储被拒/配额异常时返回 false, 不再静默当成功 */
 function setRole(role, pid, model){
   if(ROLES.indexOf(role) < 0) return false;
   var r = getRoles();
   r[role] = pid ? {pid: pid, model: String(model || "").trim()} : null;
-  saveRoles(r); return true;
+  if(!saveRoles(r)) return false;
+  var after = getRoles()[role]; /* 回读确认新值已生效 */
+  if(pid){
+    if(!after || after.pid !== pid || (after.model || "") !== String(model || "").trim()) return false;
+  }else if(after !== null) return false;
+  return true;
 }
 
 /* 解析某用途的有效配置: 指派优先; 无指派或厂家缺失/无 Key 返回 null, 消费方走旧逻辑 */
