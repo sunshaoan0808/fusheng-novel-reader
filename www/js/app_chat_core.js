@@ -355,8 +355,8 @@ if(own && own.wpTheme){
 /* 单聊钉住某套主题的壁纸：与全局当前主题无关；选墨夜（auto）= 跳过来源层直接卡图/默认图 */
 let tspec = null;
 try{ if(typeof RP_THEME !== "undefined") tspec = RP_THEME.def(own.wpTheme).wp; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(tspec && tspec.kind === "gradient") return {type:"gradient", id:tspec.id};
-if(tspec && tspec.kind === "image" && tspec.url) return {type:"img", url:tspec.url, opts:null};
+if(tspec && tspec.kind === "gradient") return {type:"gradient", id:tspec.id, opts:own};
+if(tspec && tspec.kind === "image" && tspec.url) return {type:"img", url:tspec.url, opts:own};
 if(tspec) skipSource = true;
 }
 let spec = null;
@@ -395,7 +395,7 @@ if(r.type === "gradient"){
 let css = "";
 try{ css = RP_THEME.WP_GRADIENTS[r.id].css; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 layer.style.backgroundImage = css || "";
-layer.style.filter = "";
+layer.style.filter = wallFilterCSS(r.opts || {});
 clearBarColors();
 /* 渐变背景不叠立绘：清掉上一张图背景留下的立绘层，免得切过来还挂着 */
 try{ const cel = document.getElementById("chatbgchar");
@@ -473,7 +473,7 @@ previewHTML = `<img id="wall_preview" src="${cur}" style="max-width:100%;border-
 try{
 const td = RP_THEME.def(o.wpTheme), twp = td.wp || {kind:"auto"};
 const sw = twp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[twp.id].css : `url("bg/chat_night.jpg") center/cover`;
-previewHTML = `<div style="height:180px;border-radius:8px;background:${sw};display:flex;align-items:flex-end;justify-content:center;padding:10px"><span style="background:rgba(0,0,0,.45);color:#f2e8d5;padding:2px 10px;border-radius:99px;font-size:calc(12px * var(--fs))">当前：${escH(td.name)}主题的壁纸（${escH(RP_THEME.wallpaperLabel(twp))}）</span></div>`;
+previewHTML = `<div id="wall_preview" style="height:180px;border-radius:8px;background:${sw};filter:${wallFilterCSS(o)};display:flex;align-items:flex-end;justify-content:center;padding:10px"><span style="background:rgba(0,0,0,.45);color:#f2e8d5;padding:2px 10px;border-radius:99px;font-size:calc(12px * var(--fs))">当前：${escH(td.name)}主题的壁纸（${escH(RP_THEME.wallpaperLabel(twp))}）</span></div>`;
 }catch(e){ previewHTML = ""; }
 }
 if(!previewHTML) previewHTML = `<div style="padding:24px;color:var(--ink-faint)">当前使用默认壁纸<br><span style="font-size:calc(12px * var(--fs))">上传后可调暗度和模糊</span></div>`;
@@ -498,7 +498,7 @@ ${srcCard}
 ${previewHTML}
 </div>
 ${themeWpHTML}
-${cur ? `<div class="field"><label>暗度 <span id="wall_dim_v">${dim}%</span></label>
+${(cur || (o && o.wpTheme)) ? `<div class="field"><label>暗度 <span id="wall_dim_v">${dim}%</span></label>
 <input type="range" id="wall_dim" min="0" max="70" value="${dim}" oninput="wallOptUI()"></div>
 <div class="field"><label>模糊 <span id="wall_blur_v">${blur}px</span></label>
 <input type="range" id="wall_blur" min="0" max="12" value="${blur}" oninput="wallOptUI()"></div>` : ""}
