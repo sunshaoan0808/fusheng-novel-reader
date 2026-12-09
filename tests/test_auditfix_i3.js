@@ -1,0 +1,15 @@
+/* kimi 审计 I3 接线守卫: segDefaultType 存在且 chatSegHTML 四处默认点都走它,
+ * baseType 启发式保持原样。行为断言在 test_ui42_seg。 */
+const fs = require("fs");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+const src = fs.readFileSync(WWW + "/js/app_ui.js", "utf8");
+t("segDefaultType 已定义且读 nd_seg_default_v1", src.includes("function segDefaultType(){") && src.includes('localStorage.getItem("nd_seg_default_v1")'));
+t("无记号整段走 defT", src.includes('if(!hasMark) return `<div class="seg seg-${defT}">${html}</div>`;'));
+t("gap 走 defT", src.includes("push(defT, gap)"));
+t("tail 走 defT", src.includes("push(defT, tail)"));
+t("空 blocks 兜底走 defT", src.includes('if(!blocks.length) return `<div class="seg seg-${defT}">${html}</div>`;'));
+t("baseType 启发式未动", src.includes('const baseType = hasQuote ? "nar" : "dlg";'));
+console.log(`\ni3: ${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);

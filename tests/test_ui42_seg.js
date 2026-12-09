@@ -4,7 +4,8 @@ const fs = require("fs"), vm = require("vm"), path = require("path");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
-const ctx = {console, CHAT: {mode: "single", runId: "r", name: "黛玉"}, INDEX: [], icon: () => "<svg></svg>",
+const __ls = new Map();
+const ctx = {console, localStorage: {getItem: k => (__ls.has(k) ? __ls.get(k) : null), setItem: (k, v) => __ls.set(k, String(v)), removeItem: k => __ls.delete(k)}, CHAT: {mode: "single", runId: "r", name: "黛玉"}, INDEX: [], icon: () => "<svg></svg>",
   charImg: () => "", allChars: () => [], getHistSafe: () => [], chatHistKey: () => "k"};
 ctx.window = ctx; vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(WWW, "rp/escutil.js"), "utf8"), ctx);
@@ -14,7 +15,10 @@ const seg = (h) => vm.runInContext("chatSegHTML(" + JSON.stringify(h) + ")", ctx
 const kinds = (h) => (seg(h).match(/class="seg seg-(\w+)"/g) || []).map(x => x.replace(/.*seg-/, "").replace('"', ""));
 const balanced = (h) => { const st = []; for(const m of h.matchAll(/<(\/?)([a-z0-9]+)[^>]*>/g)){ if(m[1]){ if(st.pop() !== m[2]) return false; } else if(!/^(br|img|hr)$/.test(m[2])) st.push(m[2]); } return !st.length; };
 
-t("无记号整段 = 一个对白块（与 v41 一样一个气泡）", JSON.stringify(kinds("<p>何妨，进来坐罢。</p>")) === '["dlg"]');
+t("无记号整段默认 = 一个旁白块（I3: 默认旁白）", JSON.stringify(kinds("<p>何妨，进来坐罢。</p>")) === '["nar"]');
+__ls.set("nd_seg_default_v1", "dlg");
+t("配置 dlg 后无记号整段 = 对白块（v41 行为可恢复）", JSON.stringify(kinds("<p>何妨，进来坐罢。</p>")) === '["dlg"]');
+__ls.delete("nd_seg_default_v1");
 t("引号外叙述 = 旁白，引号内 = 对白", JSON.stringify(kinds("<p>她抬眼看你。</p><p>「你来了。」</p>")) === '["nar","dlg"]');
 t("同段混排切成三块", JSON.stringify(kinds("<p>她道：「你来了。」然后低头。</p>")) === '["nar","dlg","nar"]');
 t("*动作* 是旁白，星号不显示", JSON.stringify(kinds("<p>*她笑了笑*  好啊。</p>")) === '["nar","dlg"]' && seg("<p>*她笑了笑* 好啊。</p>").indexOf("*") < 0);
