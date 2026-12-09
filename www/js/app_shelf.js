@@ -525,3 +525,22 @@ function getWorldcard(runId){
   if(wc && typeof RP_WCOVERRIDE !== "undefined") wc = RP_WCOVERRIDE.merged(runId, wc);
   return wc;
 }
+
+/* 世界卡加载失败态（aibox P1）: 与「确实没有数据」分开, 给重试。与 loadWorldcard 同文件。 */
+function wcFailHTML(retryFn, retryArg, withBack){
+  return (withBack ? `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>` : "")
+    + `<div class="empty">世界卡加载失败（网络或数据文件异常）。<br><button class="btn ghost" style="margin-top:10px" onclick="${retryFn}(${retryArg != null ? jq(retryArg) : ""})">重试</button></div>`;
+}
+window.travWorldCompleteGen = async (kind, id)=>{
+  if(window.__wbGenBusy){ rpToast("正在补完，等一下"); return; }
+  const cfg = getCfg();
+  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  window.__wbGenBusy = true;
+  try{
+    const card = (kind === "card" && typeof RP_CARDIMPORT !== "undefined") ? RP_CARDIMPORT.findById(id) : null;
+    const bible = await RP_TRAVERSE2.genWorldBible(card, cfg, (c,m,t)=>RP_NET.complete(c,m,t));
+    window._wbDraft = {kind, id, bg: bible.bg, anchors: bible.anchors};
+    travWorldCompleteView();
+  }catch(e){ rpToast("补完失败："+e.message); }
+  finally{ window.__wbGenBusy = false; }
+};

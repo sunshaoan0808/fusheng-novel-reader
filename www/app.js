@@ -1682,6 +1682,7 @@ function plotlinePickStage(runId){
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一幕";
   view.innerHTML = skeletonHTML(4);
   loadWorldcard(runId).then(()=>{
+    if(typeof _wcFailed !== "undefined" && _wcFailed[runId]){ view.innerHTML = wcFailHTML("plotlinePickStage", runId, true); return; }
     const stages = (typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.listStages(runId) : [];
     view.innerHTML = `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>`
       + `<h2 class="sec">选一幕 · ${stages.length} 幕</h2>`
@@ -1834,6 +1835,7 @@ window.goldenOpening = ()=>{
   view.innerHTML = skeletonHTML(3);
   window.scrollTo(0,0);
   loadWorldcard(g.runId).then(()=>{
+    if(typeof _wcFailed !== "undefined" && _wcFailed[g.runId]){ view.innerHTML = wcFailHTML("goldenOpening", null, false); return; }
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
     let ops = [];
     try{ ops = cardOpenings(g.runId, charName) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2394,6 +2396,9 @@ window.bodyAiGen = async (kind, id)=>{
   finally{ if(btn) btn.textContent = "AI 生成"; }
 };
 window.bodyReroll = async (kind, id, fieldKey)=>{
+  if(window.__bodyRerollBusy){ rpToast("正在重随，等一下"); return; }
+  window.__bodyRerollBusy = true;
+  try{
   readIdtForm();
   const d = window._idtDraft||{};
   const wish = ($("#idWish").value||"").trim() || d._wish || "";
@@ -2407,6 +2412,7 @@ window.bodyReroll = async (kind, id, fieldKey)=>{
     window._idtDraft = d;
     fillIdtForm(d);
   }catch(e){ rpToast("重随失败："+e.message); }
+  }finally{ window.__bodyRerollBusy = false; }
 };
 window.bodyStart = (kind, id)=>{
   const d = readIdtForm();
@@ -2502,8 +2508,12 @@ async function showTraverseChat(cfg){
     return;
   }
   if(!__th0.length){
+    /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */
+    try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    const rmTravWait = ()=>{ const w = document.getElementById("travOpenWait"); if(w) w.remove(); };
     try{
       const opening = await RP_TRAVERSE.genOpening(trav, cfg, (c,m,t)=>RP_NET.complete(c,m,t));
+      rmTravWait();
       const parsed = RP_TRAVERSE.parseWsBlock(opening);
       if(parsed.patch) RP_TRAVERSE.saveState(trav.id,
         RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(trav.id), parsed.patch));
@@ -2514,6 +2524,7 @@ async function showTraverseChat(cfg){
       const _openMsg = {role:"assistant", content: parsed.clean || opening, ts:Date.now()};
       saveHist(k, _divMsg ? [_divMsg, _openMsg] : [_openMsg]);
     }catch(e){
+      rmTravWait();
       let __th3 = null;
       try{ __th3 = getHist(k); }catch(e2){ return; }
       if(__th3.length) return;
@@ -2739,16 +2750,6 @@ window.travWorldComplete = (kind, id)=>{
   <div class="hint">AI 只补：时代背景、势力/门派、关键地点、当前局势、3–5 个剧情锚点。补完内容会标注「AI 补完」来源，你确认后才生效。</div>
   <div style="height:40px"></div>`;
   window.scrollTo(0,0);
-};
-window.travWorldCompleteGen = async (kind, id)=>{
-  const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
-  try{
-    const card = (kind === "card" && typeof RP_CARDIMPORT !== "undefined") ? RP_CARDIMPORT.findById(id) : null;
-    const bible = await RP_TRAVERSE2.genWorldBible(card, cfg, (c,m,t)=>RP_NET.complete(c,m,t));
-    window._wbDraft = {kind, id, bg: bible.bg, anchors: bible.anchors};
-    travWorldCompleteView();
-  }catch(e){ rpToast("补完失败："+e.message); }
 };
 function travWorldCompleteView(){
   const d = window._wbDraft; if(!d) return;

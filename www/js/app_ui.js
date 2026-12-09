@@ -130,10 +130,10 @@ function paintChatPortrait(){
   const url = p ? p.url : "";
   if(el.dataset.url === url) return;
   el.dataset.url = url;
-  el.classList.remove("on");
   const bg = el.parentNode;
-  if(bg && bg.classList) bg.classList.remove("has-por");
-  if(!url){ el.style.backgroundImage = ""; return; }
+  if(!url){ el.classList.remove("on"); if(bg && bg.classList) bg.classList.remove("has-por"); el.style.backgroundImage = ""; return; }
+  /* 换图不闪（aibox P1）: 旧图先留着, 新图加载完成才换上——原先先摘 .on 再等 onload,
+     说话人一切换立绘先消失再出现, 群聊连闪。 */
   const probe = new Image();
   probe.onload = ()=>{ if(el.dataset.url !== url) return;
     el.style.backgroundImage = `url("${url}")`; el.classList.toggle("inv", !!p.light); el.classList.add("on");
@@ -258,6 +258,13 @@ function chatSegEligible(m){
  * 保证协议原文永不裸露（截图实报：错括号 + <scene>/<diary> 整段漏出）。 */
 const SCENE_PERIOD_LABELS = { dawn: "清晨", morning: "上午", noon: "正午", afternoon: "下午", dusk: "黄昏", night: "夜晚", midnight: "深夜" };
 const SCENE_WX_LABELS = { clear: "晴", cloudy: "阴", rain: "雨", snow: "雪", fog: "雾", storm: "暴雨" };
+/* 场景卡时间增量显示（aibox P1）: 不再恒按分钟——90 分钟写 1小时30分钟, 整天写天 */
+function fmtTimeAdd(m){
+  m = Math.round(+m || 0);
+  if(m >= 1440 && m % 1440 === 0) return (m / 1440) + "天";
+  if(m >= 60) return Math.floor(m / 60) + "小时" + (m % 60 ? (m % 60) + "分钟" : "");
+  return m + "分钟";
+}
 function parseSceneTail(content) {
   let s = String(content || "");
   let card = null;
@@ -310,7 +317,7 @@ function sceneCardHTML(card, opts) {
   if (!place && !meta && !present && !card.diary && !card.timeAdd && !card.img) return "";
   let h = `<div class="scenetpl"><div class="sct-head"><span class="sct-k">场景</span>`
     + `<span class="sct-place">${esc(place || "场景变化")}</span>`
-    + (card.timeAdd ? `<span class="sct-time">+${card.timeAdd}分钟</span>` : "") + `</div>`;
+    + (card.timeAdd ? `<span class="sct-time">+${fmtTimeAdd(card.timeAdd)}</span>` : "") + `</div>`;
   if (meta || present)
     h += `<div class="sct-meta">${meta ? `<span>${esc(meta)}</span>` : ""}${present ? `<span>在场：${esc(present)}</span>` : ""}</div>`;
   if (card.diary)
