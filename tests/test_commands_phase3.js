@@ -100,7 +100,7 @@ async function callA(id, args){
   ids.forEach(id => t("assistant.TOOLS 已合并 " + id, !!ASST._tools[id]));
   t("set_theme 不重复注册（旧工具同名覆盖同事实源）",
     !CMD.get("set_theme") && !!ASST._tools["set_theme"]);
-  t("工具总数 46 旧 + 11 一期 + 6 二期 + 11 三期 = 74", Object.keys(ASST._tools).length === 74);
+  t("工具总数 46 旧 + 11 一期 + 6 二期 + 15 三期 = 78", Object.keys(ASST._tools).length === 78);
   t("get_appearance/list_classics 只读",
     CMD.get("get_appearance").ro === 1 && CMD.get("list_classics").ro === 1);
   t("七条写命令均非只读且有 summary",

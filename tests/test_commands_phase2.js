@@ -155,7 +155,7 @@ const PREP_KEY = "nd_distill_prep_" + hash("测试书");
   ids.forEach(id => t("assistant.TOOLS 已合并 " + id, !!ASST._tools[id]));
   t("一期命令仍在（get_config/set_config/open_chat）",
     !!CMD.get("get_config") && !!CMD.get("set_config") && !!CMD.get("open_chat"));
-  t("工具总数 46 旧 + 11 一期 + 6 二期 + 11 三期 = 74", Object.keys(ASST._tools).length === 74);
+  t("工具总数 46 旧 + 11 一期 + 6 二期 + 15 三期 = 78", Object.keys(ASST._tools).length === 78);
   t("status/candidates 只读", CMD.get("distill_status").ro === 1 && CMD.get("distill_candidates").ro === 1);
   t("四条写命令均非只读", ["distill_discover", "distill_set_grade", "distill_start", "distill_upgrade"]
     .every(id => !CMD.get(id).ro));

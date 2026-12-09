@@ -1269,6 +1269,109 @@ async function cmdExportPackage(args){
     "JSON 全文不贴进聊天（太长）；要文件请在包页点导出下载。换机后在包页导入即可恢复。";
 }
 
+/* ================= 三期 B2：行囊/任务域 =================
+ * 事实源 RP_BAGQ（www/rp/bagquest.js），纯本地 nd_bagq_v1，按会话键（chatHistKey）分桶。
+ * UI 侧同源：js/app_bagquest.js 任务/行囊页所有读写都传 chatHistKey()。
+ * key 拿不到（不在聊天里）时如实 {err}，不落到别的键上编数据。
+ */
+function bagqReady(){
+  try{ return typeof RP_BAGQ !== "undefined" && RP_BAGQ &&
+    typeof RP_BAGQ.addQuest === "function" && typeof RP_BAGQ.delItem === "function"; }catch(e){ return false; }
+}
+function bagqKey(){
+  if(!inChat()) return {err: "当前不在聊天里，行囊和任务是按会话存的。"};
+  var k = histKeyNow();
+  if(!k) return {err: "拿不到当前聊天的会话键（chatHistKey），读写不了行囊/任务。"};
+  return {k: k};
+}
+function cmdListBagQuests(){
+  var c = bagqKey(); if(c.err) return {err: c.err};
+  if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
+  var bag = RP_BAGQ.bag(c.k), qs = RP_BAGQ.quests(c.k);
+  if(!bag.length && !qs.length) return "当前聊天的行囊和任务都是空的。在行囊页可添加物品与任务；未完成任务会注入对话提示。";
+  var L = ["【行囊】" + (bag.length ? "" : "（空）")];
+  bag.forEach(function(it, i){
+    L.push((i + 1) + ". " + it.name + (it.n > 1 ? "×" + it.n : "") + (it.note ? "（" + it.note + "）" : "") +
+      "（id=" + it.id + "）");
+  });
+  var act = qs.filter(function(q){ return !q.done; }), done = qs.filter(function(q){ return q.done; });
+  L.push("【任务】" + (qs.length ? "未完成 " + act.length + " / 已完成 " + done.length : "（空）"));
+  act.forEach(function(q, i){
+    L.push((i + 1) + ". [未完成] " + q.title + "（id=" + q.id + "）");
+  });
+  done.forEach(function(q, i){
+    L.push("　" + (i + 1) + ". [已完成] " + q.title + "（id=" + q.id + "）");
+  });
+  return L.join("\n");
+}
+function cmdAddQuest(args){
+  args = args || {};
+  var text = String(args.text == null ? "" : args.text).trim();
+  if(!text) return {err: "要给任务内容 text（做什么，60 字内）。"};
+  var c = bagqKey(); if(c.err) return {err: c.err};
+  if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
+  var q = RP_BAGQ.addQuest(c.k, text);
+  if(!q) return {err: "任务没写进去（addQuest 拒绝，可能为空或超 60 字）。"};
+  var back = RP_BAGQ.quests(c.k).filter(function(x){ return x.id === q.id; })[0];
+  if(!back) return {err: "任务写入后读回不一致，请重试。"};
+  return "已给当前聊天记下任务：" + back.title + "（id=" + back.id + "，未完成）。未完成任务会注入对话提示。";
+}
+function cmdCompleteQuest(args){
+  args = args || {};
+  var c = bagqKey(); if(c.err) return {err: c.err};
+  if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
+  var qs = RP_BAGQ.quests(c.k);
+  if(!qs.length) return {err: "当前聊天还没有任务，先用 add_quest 记一条。"};
+  var id = String(args.id == null ? "" : args.id).trim();
+  var text = String(args.text == null ? "" : args.text).trim();
+  var q = null;
+  if(id){
+    q = qs.filter(function(x){ return x.id === id; })[0];
+    if(!q) return {err: "找不到 id 为「" + id + "」的任务。用 list_bag_quests 看 id。"};
+  } else if(text){
+    var hits = qs.filter(function(x){ return x.title.indexOf(text) >= 0; });
+    if(!hits.length) return {err: "找不到文本含「" + text + "」的任务。"};
+    if(hits.length > 1) return {err: "有 " + hits.length + " 条任务都含「" + text + "」，请用 id 指定是哪条：" +
+      hits.map(function(x){ return x.id + "「" + x.title + "」"; }).join("、") + "。"};
+    q = hits[0];
+  } else {
+    return {err: "要给任务 id 或文本片段 text（用 list_bag_quests 查）。"};
+  }
+  if(q.done) return {err: "任务「" + q.title + "」（id=" + q.id + "）已经是完成状态，不用再标。"};
+  if(!RP_BAGQ.setQuestDone(c.k, q.id, true)) return {err: "任务标记失败（setQuestDone 返回 false）。"};
+  var back = RP_BAGQ.quests(c.k).filter(function(x){ return x.id === q.id; })[0];
+  if(!back || !back.done) return {err: "任务标记后读回不一致，请重试。"};
+  return "已把任务「" + back.title + "」（id=" + back.id + "）标为完成。";
+}
+function cmdDropBagItem(args){
+  args = args || {};
+  var c = bagqKey(); if(c.err) return {err: c.err};
+  if(!bagqReady()) return {err: "行囊/任务模块 RP_BAGQ 未加载。"};
+  var bag = RP_BAGQ.bag(c.k);
+  if(!bag.length) return {err: "当前聊天的行囊是空的，没东西可移除。"};
+  var id = String(args.id == null ? "" : args.id).trim();
+  var name = String(args.name == null ? "" : args.name).trim();
+  var it = null;
+  if(id){
+    it = bag.filter(function(x){ return x.id === id; })[0];
+    if(!it) return {err: "找不到 id 为「" + id + "」的物品。用 list_bag_quests 看 id。"};
+  } else if(name){
+    var exact = bag.filter(function(x){ return x.name === name; });
+    var hits = exact.length ? exact : bag.filter(function(x){ return x.name.indexOf(name) >= 0; });
+    if(!hits.length) return {err: "行囊里没有名字含「" + name + "」的物品。"};
+    if(hits.length > 1) return {err: "有 " + hits.length + " 件物品都叫/含「" + name + "」，请用 id 指定是哪件：" +
+      hits.map(function(x){ return x.id + "「" + x.name + "」"; }).join("、") + "。"};
+    it = hits[0];
+  } else {
+    return {err: "要给物品 id 或名字 name（用 list_bag_quests 查）。"};
+  }
+  /* 移除真入口：RP_BAGQ.delItem（只按 id）；按名字时先读回定位 id，再走同一入口 */
+  if(!RP_BAGQ.delItem(c.k, it.id)) return {err: "物品移除失败（delItem 返回 false）。"};
+  var back = RP_BAGQ.bag(c.k).filter(function(x){ return x.id === it.id; })[0];
+  if(back) return {err: "物品移除后读回仍在，请重试。"};
+  return "已从行囊移除「" + it.name + "」（id=" + it.id + "），剩 " + RP_BAGQ.bag(c.k).length + " 件。";
+}
+
 var PHASE3_COMMANDS = [
   {id: "get_appearance", ro: 1,
     desc: "查看当前外观：主题、壁纸来源、字体组、字号档、消息样式、文字阴影、动效",
@@ -1317,6 +1420,21 @@ var PHASE3_COMMANDS = [
       if(a && a.clear) return "清除小助手人设，恢复默认浮生小助手";
       return "把小助手人设换成「" + (a && a.name || "?") + "」";
     }},
+  {id: "list_bag_quests", ro: 1,
+    desc: "查看当前聊天的行囊物品与任务列表：未完成任务在前（带状态与 id），任务/物品都按会话存（与行囊页同一事实源）",
+    args: "{}", run: cmdListBagQuests},
+  {id: "add_quest",
+    desc: "给当前聊天记一条任务（RP_BAGQ.addQuest，与行囊页「任务日志」同一事实源，60 字内）；未完成任务会注入对话提示",
+    args: "{text}", run: cmdAddQuest,
+    summary: function(a){ return "记下任务「" + (a && a.text || "?") + "」"; }},
+  {id: "complete_quest",
+    desc: "把当前聊天的一条任务标为完成（RP_BAGQ.setQuestDone，与行囊页 ✔ 同一事实源）；给任务 id 或文本片段，多命中报歧义",
+    args: "{id | text}", run: cmdCompleteQuest,
+    summary: function(a){ return "完成任务" + (a && a.id ? "（id=" + a.id + "）" : "「" + (a && a.text || "?") + "」"); }},
+  {id: "drop_bag_item",
+    desc: "从当前聊天的行囊移除一件物品（RP_BAGQ.delItem，与行囊页删除同一事实源）；给物品 id 或名字 name，按名多命中报歧义",
+    args: "{id | name}", run: cmdDropBagItem,
+    summary: function(a){ return "从行囊移除" + (a && a.id ? "物品（id=" + a.id + "）" : "「" + (a && a.name || "?") + "」"); }},
 ];
 PHASE3_COMMANDS.forEach(function(c){ c._p3 = 1; });
 
