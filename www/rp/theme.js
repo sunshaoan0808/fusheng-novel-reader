@@ -196,6 +196,59 @@ function apply(id, keepBg){
   else if(!keepBg) setBgMode("theme"); /* 用户主动切内置主题 = 壁纸跟随主题；init 回放不重置来源 */
   return id;
 }
+/* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
+ * 每组 = 标题衬线（--serif）+ 正文（--sans）的搭配；切换写 CSS 变量 + 持久化。
+ * 字体子集口径与既有思源宋体一致：GB2312 常用字 + latin 片，woff2 内置离线可用。
+ * 授权均为 SIL OFL 1.1，可随 App 分发，明细见 www/fonts/LICENSES.md。 */
+var FKEY = "nd_fontset_v1";
+var SANS_SYS = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+var FONTSETS = [
+  {id:"default", name:"默认", desc:"系统黑体正文 + 思源宋体标题",
+   serif:'"Noto Serif SC","Songti SC",serif', sans:SANS_SYS},
+  {id:"wenkai", name:"文楷", desc:"霞鹜文楷全文 · 楷体书卷气，长读舒适",
+   serif:'"LXGW WenKai","Noto Serif SC","Songti SC",serif',
+   sans:'"LXGW WenKai","PingFang SC","Microsoft YaHei",sans-serif'},
+  {id:"songti", name:"宋体", desc:"思源宋体全文 · 正式排版感（含 400 正文重）",
+   serif:'"Noto Serif SC","Songti SC",serif', sans:'"Noto Serif SC","Songti SC",serif'},
+  {id:"maobi", name:"毛笔", desc:"马善政毛笔体标题 + 系统黑体正文",
+   serif:'"Ma Shan Zheng","Noto Serif SC","Songti SC",serif', sans:SANS_SYS},
+  {id:"deyi", name:"得意", desc:"得意黑标题（斜体海报感）+ 系统黑体正文",
+   serif:'"Smiley Sans","Noto Serif SC",sans-serif', sans:SANS_SYS},
+];
+function fontDef(id){
+  for(var i = 0; i < FONTSETS.length; i++) if(FONTSETS[i].id === id) return FONTSETS[i];
+  return FONTSETS[0];
+}
+function getFont(){
+  try{
+    var id = localStorage.getItem(FKEY);
+    if(id && FONTSETS.some(function(f){ return f.id === id; })) return id;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "default";
+}
+function applyFont(id){
+  var f = fontDef(id);
+  var root = document.documentElement;
+  root.style.setProperty("--serif", f.serif);
+  root.style.setProperty("--sans", f.sans);
+  try{ localStorage.setItem(FKEY, f.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return f.id;
+}
+function init(){
+  /* 尽早执行，避免主题闪烁：脚本在 head 引入。keepBg=true：回放持久化状态，不重置背景来源 */
+  try{ apply(get(), true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ applyFont(getFont()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
+        WP_GRADIENTS: WP_GRADIENTS, wallpaperLabel: wallpaperLabel,
+        getBgMode: getBgMode, setBgMode: setBgMode, effectiveWp: effectiveWp,
+        listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
+        FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont};
+})();
+
+/* 2026-12-09 修复：RP_TSHADOW / RP_MSGSTYLE 原误置于 RP_THEME 的 IIFE 内部，
+ * 作用域困住、全局不可见——设置页两组选择器自 2026-11-23 起恒为空、点选无效，
+ * 功能靠出厂默认（无框/柔）在跑。现移回顶层，与文件头注释的模块划分一致。 */
 /* ============ 文字阴影（2026-11-23 用户要求可控） ============
  * 三档: off 关 / soft 柔(默认, 即原有效果) / strong 浓。
  * 只写 <html data-tshadow>, 具体影值在 ui42.css 的覆盖层里按档生效。 */
@@ -247,55 +300,6 @@ function apply(id, persist){
 }
 try{ apply(get(), false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return {LEVELS: LEVELS, get: get, apply: apply, def: def};
-})();
-/* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
- * 每组 = 标题衬线（--serif）+ 正文（--sans）的搭配；切换写 CSS 变量 + 持久化。
- * 字体子集口径与既有思源宋体一致：GB2312 常用字 + latin 片，woff2 内置离线可用。
- * 授权均为 SIL OFL 1.1，可随 App 分发，明细见 www/fonts/LICENSES.md。 */
-var FKEY = "nd_fontset_v1";
-var SANS_SYS = '-apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
-var FONTSETS = [
-  {id:"default", name:"默认", desc:"系统黑体正文 + 思源宋体标题",
-   serif:'"Noto Serif SC","Songti SC",serif', sans:SANS_SYS},
-  {id:"wenkai", name:"文楷", desc:"霞鹜文楷全文 · 楷体书卷气，长读舒适",
-   serif:'"LXGW WenKai","Noto Serif SC","Songti SC",serif',
-   sans:'"LXGW WenKai","PingFang SC","Microsoft YaHei",sans-serif'},
-  {id:"songti", name:"宋体", desc:"思源宋体全文 · 正式排版感（含 400 正文重）",
-   serif:'"Noto Serif SC","Songti SC",serif', sans:'"Noto Serif SC","Songti SC",serif'},
-  {id:"maobi", name:"毛笔", desc:"马善政毛笔体标题 + 系统黑体正文",
-   serif:'"Ma Shan Zheng","Noto Serif SC","Songti SC",serif', sans:SANS_SYS},
-  {id:"deyi", name:"得意", desc:"得意黑标题（斜体海报感）+ 系统黑体正文",
-   serif:'"Smiley Sans","Noto Serif SC",sans-serif', sans:SANS_SYS},
-];
-function fontDef(id){
-  for(var i = 0; i < FONTSETS.length; i++) if(FONTSETS[i].id === id) return FONTSETS[i];
-  return FONTSETS[0];
-}
-function getFont(){
-  try{
-    var id = localStorage.getItem(FKEY);
-    if(id && FONTSETS.some(function(f){ return f.id === id; })) return id;
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return "default";
-}
-function applyFont(id){
-  var f = fontDef(id);
-  var root = document.documentElement;
-  root.style.setProperty("--serif", f.serif);
-  root.style.setProperty("--sans", f.sans);
-  try{ localStorage.setItem(FKEY, f.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return f.id;
-}
-function init(){
-  /* 尽早执行，避免主题闪烁：脚本在 head 引入。keepBg=true：回放持久化状态，不重置背景来源 */
-  try{ apply(get(), true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ applyFont(getFont()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}
-return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
-        WP_GRADIENTS: WP_GRADIENTS, wallpaperLabel: wallpaperLabel,
-        getBgMode: getBgMode, setBgMode: setBgMode, effectiveWp: effectiveWp,
-        listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
-        FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont};
 })();
 var RP_FONT = {SETS: RP_THEME.FONTSETS, get: RP_THEME.getFont, def: RP_THEME.fontDef, apply: RP_THEME.applyFont};
 

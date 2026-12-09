@@ -1013,6 +1013,257 @@ var DISTILL_COMMANDS = [
 ];
 DISTILL_COMMANDS.forEach(function(c){ c._distill = 1; });
 
+/* ================= 三期 A：外观域 =================
+ * 事实源与设置页完全一致：主题 RP_THEME（nd_theme_v1）、壁纸来源
+ * RP_THEME.getBgMode/setBgMode（nd_bg_src_v1）、字体组 RP_FONT（nd_fontset_v1）、
+ * 字号 nd_font_scale（只认设置页四档 0.9/1/1.15/1.3，应用 = 写 --fs 变量）、
+ * 消息样式 RP_MSGSTYLE（nd_msgstyle_v1）、文字阴影 RP_TSHADOW（nd_tshadow_v1）。 */
+var FONT_SCALES = [0.9, 1, 1.15, 1.3];
+var FONT_SCALE_NAMES = {"0.9": "小", "1": "标准", "1.15": "大", "1.3": "特大"};
+
+function themeReady(){ return typeof RP_THEME !== "undefined" && RP_THEME && typeof RP_THEME.apply === "function"; }
+function fontScaleNow(){
+  var v = parseFloat(lsGet("nd_font_scale"));
+  return FONT_SCALES.indexOf(v) >= 0 ? v : 1;
+}
+function applyFontScaleVar(){
+  try{
+    if(typeof document !== "undefined" && document.documentElement && document.documentElement.style)
+      document.documentElement.style.setProperty("--fs", String(fontScaleNow()));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function cmdGetAppearance(){
+  var L = ["【当前外观】"];
+  if(themeReady()){
+    var cur = RP_THEME.def(RP_THEME.get());
+    L.push("- 主题：" + (cur ? cur.name + "（" + cur.id + "）" : RP_THEME.get()));
+    var bgm = RP_THEME.getBgMode();
+    var wp = null; try{ wp = RP_THEME.effectiveWp(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    L.push("- 壁纸来源：" + (bgm === "custom" ? "自定义壁纸" : "跟随主题") +
+      (wp && wp.kind ? "（当前生效：" + wp.kind + "）" : ""));
+  } else L.push("- 主题：（主题模块未加载）");
+  if(typeof RP_FONT !== "undefined" && RP_FONT){
+    var f = RP_FONT.def(RP_FONT.get());
+    L.push("- 字体组：" + (f ? f.name + "（" + f.id + "）" : RP_FONT.get()));
+  }
+  L.push("- 字号：" + FONT_SCALE_NAMES[String(fontScaleNow())] + "（×" + fontScaleNow() + "）");
+  if(typeof RP_MSGSTYLE !== "undefined" && RP_MSGSTYLE){
+    var ms = RP_MSGSTYLE.def(RP_MSGSTYLE.get());
+    L.push("- 消息样式：" + (ms ? ms.name + "（" + ms.id + "）" : RP_MSGSTYLE.get()));
+  }
+  if(typeof RP_TSHADOW !== "undefined" && RP_TSHADOW){
+    var ts = RP_TSHADOW.def(RP_TSHADOW.get());
+    L.push("- 文字阴影：" + (ts ? ts.name + "（" + ts.id + "）" : RP_TSHADOW.get()));
+  }
+  if(typeof RP_MOTION !== "undefined" && RP_MOTION && typeof RP_MOTION.get === "function"){
+    try{ var mo = RP_MOTION.get(); if(mo) L.push("- 动效：" + mo.preset + " / 速度 " + mo.speed); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(themeReady()){
+    L.push("- 可选主题：" + RP_THEME.THEMES.map(function(t){ return t.name; }).join("、"));
+  }
+  return L.join("\n");
+}
+/* 注：切主题不另设命令——assistant 旧工具 set_theme（wSetTheme，带撤销快照）
+ * 已覆盖且同走 RP_THEME 事实源，命令层不重复注册（合并规则同名不覆盖）。 */
+async function cmdSetWallpaper(args){
+  args = args || {};
+  var q = String(args.source || args.mode || args.wallpaper || "").trim().toLowerCase();
+  var mode = null;
+  if(q === "theme" || q === "follow" || q === "跟随主题" || q === "主题") mode = "theme";
+  if(q === "custom" || q === "upload" || q === "自定义" || q === "自定义壁纸") mode = "custom";
+  if(!mode) return {err: "source 只能是 theme（跟随主题）或 custom（用我上传的自定义壁纸）。"};
+  if(!themeReady()) return {err: "主题模块 RP_THEME 未加载，改不了壁纸来源。"};
+  RP_THEME.setBgMode(mode);
+  var back = RP_THEME.getBgMode();
+  if(back !== mode) return {err: "壁纸来源写入后读回不一致（期望 " + mode + "，实际 " + back + "）。"};
+  var wp = null; try{ wp = RP_THEME.effectiveWp(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(mode === "custom" && wp && wp.kind !== "upload")
+    return "已把壁纸来源切到「自定义」，但当前还没有可用的上传壁纸（生效类型 " + (wp ? wp.kind : "?") + "）——先在设置页上传一张自定义壁纸才会显示。";
+  return "已把壁纸来源切到「" + (mode === "custom" ? "自定义壁纸" : "跟随主题") + "」（与设置页同一事实源）。";
+}
+async function cmdSetFontScale(args){
+  args = args || {};
+  var raw = args.scale != null ? args.scale : (args.size != null ? args.size : args.value);
+  var v = null;
+  if(typeof raw === "number") v = raw;
+  else {
+    var s = String(raw == null ? "" : raw).trim();
+    var byName = {"小": 0.9, "标准": 1, "大": 1.15, "特大": 1.3};
+    if(byName[s] != null) v = byName[s]; else v = parseFloat(s);
+  }
+  if(FONT_SCALES.indexOf(v) < 0)
+    return {err: "字号只认四档：0.9（小）/ 1（标准）/ 1.15（大）/ 1.3（特大），与设置页一致。"};
+  try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){ return {err: "字号写入失败：" + ((e && e.message) || e)}; }
+  applyFontScaleVar();
+  var back = fontScaleNow();
+  if(back !== v) return {err: "字号写入后读回不一致（期望 " + v + "，实际 " + back + "）。"};
+  return "已把字号设为「" + FONT_SCALE_NAMES[String(v)] + "」（×" + v + "，与设置页同一事实源）。";
+}
+async function cmdSetFontset(args){
+  args = args || {};
+  var q = String(args.font || args.fontset || args.name || args.id || "").trim();
+  if(!q) return {err: "要给字体组名或 id（如 文楷 / wenkai）。"};
+  if(typeof RP_FONT === "undefined" || !RP_FONT) return {err: "字体模块 RP_FONT 未加载。"};
+  var hit = null;
+  RP_FONT.SETS.forEach(function(f){ if(f.id === q || f.name === q) hit = f; });
+  if(!hit) return {err: "没有叫「" + q + "」的字体组。可选：" +
+    RP_FONT.SETS.map(function(f){ return f.name; }).join("、") + "。"};
+  RP_FONT.apply(hit.id);
+  var now = RP_FONT.def(RP_FONT.get());
+  return "已切换字体组为「" + (now ? now.name : hit.name) + "」（与设置页同一事实源）。";
+}
+async function cmdSetMsgStyle(args){
+  args = args || {};
+  var q = String(args.style || args.msgstyle || args.name || args.id || "").trim().toLowerCase();
+  var byKey = {frameless: "frameless", glass: "glass", bubble: "bubble",
+    "无框": "frameless", "毛玻璃": "glass", "气泡": "bubble"};
+  var id = byKey[q];
+  if(!id) return {err: "消息样式只认三式：无框（frameless）/ 毛玻璃（glass）/ 气泡（bubble）。"};
+  if(typeof RP_MSGSTYLE === "undefined" || !RP_MSGSTYLE) return {err: "消息样式模块 RP_MSGSTYLE 未加载。"};
+  RP_MSGSTYLE.apply(id, true);
+  var now = RP_MSGSTYLE.def(RP_MSGSTYLE.get());
+  return "已把消息样式设为「" + (now ? now.name : id) + "」（与设置页同一事实源）。";
+}
+
+/* ================= 三期 A：经典收录域 =================
+ * 事实源 ND_CLASSICS（www/rp/classics.js）：收录表 nd_classics、
+ * 助手人设 nd_classics_persona。设人设流程与 distill_ui.js 的
+ * setAssistantFlow 同一条路：buildPersonaText 组装 → setPersona 存快照。 */
+function classicsReady(){ return typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.list === "function"; }
+function classicResolve(args, name){
+  /* 返回 {pkg} 或 {err}：pkgId 直达 > novel 匹配 > 按角色名全架唯一命中 */
+  var id = String((args && (args.pkgId || args.runId)) || "").trim();
+  if(id){ var p0 = distillPkgGet(id); return p0 ? {pkg: p0} : {err: "找不到 pkgId=" + id + " 的剧本包。"}; }
+  var novel = String((args && args.novel) || "").trim();
+  var all = distillPkgList().map(function(e){ return distillPkgGet(e && e.id); }).filter(Boolean);
+  if(novel){
+    var hits = all.filter(function(p){ return String(p.novel || "").indexOf(novel) >= 0; });
+    if(hits.length === 1) return {pkg: hits[0]};
+    if(hits.length > 1) return {err: "有 " + hits.length + " 本书名含「" + novel + "」，请用 pkgId 指定。"};
+    return {err: "找不到书名含「" + novel + "」的剧本包。"};
+  }
+  var withChar = all.filter(function(p){
+    return Array.isArray(p.characters) && p.characters.some(function(c){ return c.name === name; });
+  });
+  if(withChar.length === 1) return {pkg: withChar[0]};
+  if(withChar.length > 1) return {err: "有 " + withChar.length + " 个剧本包都收录了「" + name + "」，请用 pkgId 或 novel 指定是哪一本。"};
+  return {err: "找不到角色「" + name + "」：没有任何剧本包收录这个角色。"};
+}
+async function cmdListClassics(){
+  if(!classicsReady()) return {err: "经典收录模块 ND_CLASSICS 未加载。"};
+  var arr = ND_CLASSICS.list();
+  var persona = null; try{ persona = ND_CLASSICS.persona(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!arr.length) return "收录架还是空的：还没有任何角色被 ☆ 经典收录。在角色页点 ☆，或用 add_classic 命令收录。";
+  var L = ["【经典收录架】共 " + arr.length + " 位："];
+  arr.forEach(function(r, i){
+    var cur = persona && persona.pkgId === r.pkgId && persona.name === r.name;
+    L.push((i + 1) + ". 《" + (r.novel || "未命名") + "》" + r.name + (cur ? "（当前小助手人设）" : ""));
+  });
+  return L.join("\n");
+}
+async function cmdAddClassic(args){
+  args = args || {};
+  var name = String(args.name || "").trim();
+  if(!name) return {err: "要给角色名 name。"};
+  if(!classicsReady()) return {err: "经典收录模块 ND_CLASSICS 未加载。"};
+  await ensureDistillPkg();
+  var r = classicResolve(args, name);
+  if(r.err) return {err: r.err};
+  var pkg = r.pkg;
+  if(!Array.isArray(pkg.characters) || !pkg.characters.some(function(c){ return c.name === name; }))
+    return {err: "找不到角色「" + name + "」：它不在剧本包 " + pkg.id + "（《" + (pkg.novel || "未命名") + "》）的名单里。"};
+  if(ND_CLASSICS.isClassic(pkg.id, name))
+    return "「" + name + "」（《" + (pkg.novel || "未命名") + "》）已经在收录架上了，不用重复收录。";
+  ND_CLASSICS.toggle(pkg.id, name, pkg.novel || "");
+  if(!ND_CLASSICS.isClassic(pkg.id, name)) return {err: "收录写入后读回不一致，请重试。"};
+  return "已把「" + name + "」（《" + (pkg.novel || "未命名") + "》）☆ 收录进经典收录架（与角色页 ☆ 同一事实源）。";
+}
+async function cmdRemoveClassic(args){
+  args = args || {};
+  var name = String(args.name || "").trim();
+  if(!name) return {err: "要给角色名 name。"};
+  if(!classicsReady()) return {err: "经典收录模块 ND_CLASSICS 未加载。"};
+  var arr = ND_CLASSICS.list().filter(function(r){ return r.name === name; });
+  var novel = String(args.novel || "").trim(), pkgId = String(args.pkgId || "").trim();
+  if(pkgId) arr = arr.filter(function(r){ return r.pkgId === pkgId; });
+  if(novel) arr = arr.filter(function(r){ return String(r.novel || "").indexOf(novel) >= 0; });
+  if(!arr.length) return {err: "收录架上没有「" + name + "」，取消不了。"};
+  if(arr.length > 1) return {err: "收录架上有 " + arr.length + " 位「" + name + "」（不同书），请用 pkgId 或 novel 指定。"};
+  var rec = arr[0];
+  ND_CLASSICS.toggle(rec.pkgId, rec.name, rec.novel || "");
+  if(ND_CLASSICS.isClassic(rec.pkgId, rec.name)) return {err: "取消收录后读回不一致，请重试。"};
+  return "已把「" + name + "」（《" + (rec.novel || "未命名") + "》）移出经典收录架。";
+}
+async function cmdSetAssistantPersona(args){
+  args = args || {};
+  if(!classicsReady()) return {err: "经典收录模块 ND_CLASSICS 未加载。"};
+  if(args.clear){
+    ND_CLASSICS.clearPersona();
+    return ND_CLASSICS.persona() ? {err: "清除人设后读回不一致，请重试。"}
+      : "已清除小助手人设，恢复默认浮生小助手。";
+  }
+  var name = String(args.name || "").trim();
+  if(!name) return {err: "要给角色名 name（或传 clear:true 恢复默认小助手）。"};
+  var arr = ND_CLASSICS.list().filter(function(r){ return r.name === name; });
+  var novel = String(args.novel || "").trim(), pkgId = String(args.pkgId || "").trim();
+  if(pkgId) arr = arr.filter(function(r){ return r.pkgId === pkgId; });
+  if(novel) arr = arr.filter(function(r){ return String(r.novel || "").indexOf(novel) >= 0; });
+  if(!arr.length) return {err: "「" + name + "」还不在经典收录架上——先用 add_classic 收录，再设为小助手人设。"};
+  if(arr.length > 1) return {err: "收录架上有 " + arr.length + " 位「" + name + "」（不同书），请用 pkgId 或 novel 指定。"};
+  var rec = arr[0];
+  var text = "";
+  try{ text = ND_CLASSICS.buildPersonaText(rec.pkgId, rec.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!text) return {err: "读不到「" + name + "」的角色卡，组装不出人设文本，设不了（卡可能已被删或未蒸出）。"};
+  ND_CLASSICS.setPersona({pkgId: rec.pkgId, name: rec.name, novel: rec.novel || "", text: text, ts: Date.now()});
+  var back = ND_CLASSICS.persona();
+  if(!back || back.name !== rec.name) return {err: "人设写入后读回不一致，请重试。"};
+  return "已把小助手人设换成「" + rec.name + "」（《" + (rec.novel || "未命名") + "》）：去小助手聊天就是 TA 在跟你说话，能力与工具照旧（与收录架「设为小助手」同一路径）。";
+}
+
+var PHASE3_COMMANDS = [
+  {id: "get_appearance", ro: 1,
+    desc: "查看当前外观：主题、壁纸来源、字体组、字号档、消息样式、文字阴影、动效",
+    args: "{}", run: cmdGetAppearance},
+  {id: "set_wallpaper",
+    desc: "切换聊天壁纸来源：theme=跟随当前主题壁纸，custom=用用户上传的自定义壁纸（nd_bg_src_v1，与设置页同一事实源）。只能切来源，生成不了新图",
+    args: "{source: theme|custom}", run: cmdSetWallpaper,
+    summary: function(a){
+      var q = String(a && (a.source || a.mode) || "");
+      return "把壁纸来源切到「" + (q === "custom" ? "自定义壁纸" : "跟随主题") + "」";
+    }},
+  {id: "set_font_scale",
+    desc: "设置全局字号档：0.9 小 / 1 标准 / 1.15 大 / 1.3 特大（nd_font_scale，与设置页四档一致，写后立即应用）",
+    args: "{scale: 0.9|1|1.15|1.3 或 小|标准|大|特大}", run: cmdSetFontScale,
+    summary: function(a){ return "把字号设为 " + (a && a.scale != null ? a.scale : "?") + " 档"; }},
+  {id: "set_fontset",
+    desc: "切换字体组：默认/文楷/宋体/毛笔/得意（RP_FONT，nd_fontset_v1，与设置页同一事实源）",
+    args: "{font: 字体组名或id}", run: cmdSetFontset,
+    summary: function(a){ return "切换字体组为「" + (a && (a.font || a.name || a.id) || "?") + "」"; }},
+  {id: "set_msg_style",
+    desc: "切换消息样式三式：无框 frameless（默认）/ 毛玻璃 glass / 气泡 bubble（RP_MSGSTYLE，nd_msgstyle_v1，与设置页同一事实源）",
+    args: "{style: frameless|glass|bubble 或 无框|毛玻璃|气泡}", run: cmdSetMsgStyle,
+    summary: function(a){ return "把消息样式设为「" + (a && (a.style || a.name) || "?") + "」"; }},
+  {id: "list_classics", ro: 1,
+    desc: "列出经典收录架：跨书 ☆ 收录的角色（书名/角色名），并标出当前小助手人设是谁",
+    args: "{}", run: cmdListClassics},
+  {id: "add_classic",
+    desc: "把一个角色 ☆ 收录进经典收录架（ND_CLASSICS，与角色页 ☆ 同一事实源）；可用 pkgId 或 novel 指定书目",
+    args: "{name, pkgId? | novel?}", run: cmdAddClassic,
+    summary: function(a){ return "把「" + (a && a.name || "?") + "」☆ 收录进经典收录架"; }},
+  {id: "remove_classic",
+    desc: "把一个角色移出经典收录架（ND_CLASSICS.toggle，与角色页 ☆ 同一事实源）；同名多本时用 pkgId 或 novel 指定",
+    args: "{name, pkgId? | novel?}", run: cmdRemoveClassic,
+    summary: function(a){ return "把「" + (a && a.name || "?") + "」移出经典收录架"; }},
+  {id: "set_assistant_persona",
+    desc: "把某个已收录角色设为小助手人设（从卡组装人设文本存 nd_classics_persona，与收录架「设为小助手」同一路径，助手能力工具照旧）；clear:true 恢复默认小助手",
+    args: "{name, pkgId? | novel?} 或 {clear: true}", run: cmdSetAssistantPersona,
+    summary: function(a){
+      if(a && a.clear) return "清除小助手人设，恢复默认浮生小助手";
+      return "把小助手人设换成「" + (a && a.name || "?") + "」";
+    }},
+];
+PHASE3_COMMANDS.forEach(function(c){ c._p3 = 1; });
+
 function register(cmd){
   if(!cmd || !cmd.id) throw new Error("命令必须有 id");
   if(typeof cmd.run !== "function") throw new Error("命令 " + cmd.id + " 缺少 run");
@@ -1031,7 +1282,7 @@ function list(){
    * 命令仍在 REG 里可用 get()/ids() 访问，只是不并入 TOOLS，保持一期 57 个工具。 */
   var noLazy = !(typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureGroup === "function");
   return Object.keys(REG).map(function(k){ return REG[k]; }).filter(function(c){
-    return !(noLazy && c._distill);
+    return !(noLazy && (c._distill || c._p3));
   });
 }
 function get(id){ return REG[id] || null; }
@@ -1041,6 +1292,8 @@ function ids(){ return Object.keys(REG); }
 COMMANDS.forEach(register);
 /* 二期命令始终进注册表；list() 会在无 RP_LAZY 的桩环境过滤，避免改变一期工具数。 */
 DISTILL_COMMANDS.forEach(register);
+/* 三期 A 同理（_p3 标记，桩环境过滤）。 */
+PHASE3_COMMANDS.forEach(register);
 
 return {
   register: register,
