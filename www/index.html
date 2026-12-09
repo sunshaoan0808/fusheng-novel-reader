@@ -214,16 +214,31 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
 (function(){
   var fab = document.getElementById("asst_fab");
   if(!fab) return;
-  /* 恢复上次位置（避开顶栏区） */
+  /* 恢复上次位置（避开顶栏区）。aibox P1: x 也要夹（转屏/换窄屏后旧 x 会把球送出屏幕，
+     且 .pinned 只认存值不验可见，球就永远找不回来）；顶界按聊天日志实际顶边取，不写死。 */
+  function topLimit(){
+    var log = document.getElementById("chatlog");
+    if(log){ try{ return Math.max(0, Math.round(log.getBoundingClientRect().top)); }catch(e){} }
+    return 220;
+  }
   try{
     var pos = JSON.parse(localStorage.getItem("nd_asst_fab_pos") || "null");
     if(pos && typeof pos.x === "number" && typeof pos.y === "number"){
-      var cy = Math.max(220, Math.min(window.innerHeight - 48, pos.y));
-      fab.style.left = pos.x + "px"; fab.style.top = cy + "px";
+      var cx = Math.max(0, Math.min(window.innerWidth - 48, pos.x));
+      var cy = Math.max(topLimit(), Math.min(window.innerHeight - 48, pos.y));
+      fab.style.left = cx + "px"; fab.style.top = cy + "px";
       fab.style.right = "auto"; fab.style.bottom = "auto";
     }
   }catch(e){}
-  var sx, sy, ox, oy, moved, pid;
+  /* 转屏/窗口尺寸变化时把已钉住的球夹回可见区 */
+  window.addEventListener("resize", function(){
+    if(!fab.style.left) return;
+    var r = fab.getBoundingClientRect();
+    var nx = Math.max(0, Math.min(window.innerWidth - 48, r.left));
+    var ny = Math.max(topLimit(), Math.min(window.innerHeight - 48, r.top));
+    if(nx !== Math.round(r.left) || ny !== Math.round(r.top)){ fab.style.left = nx + "px"; fab.style.top = ny + "px"; }
+  });
+  var sx, sy, ox, oy, moved, pid, dragTopLim = 220;
   function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
   function onStart(e){
     var t = e.touches ? e.touches[0] : e;
@@ -231,6 +246,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
     sx = t.clientX; sy = t.clientY;
     var r = fab.getBoundingClientRect();
     ox = r.left; oy = r.top;
+    dragTopLim = topLimit(); /* 按下时实测顶界：顶栏行数随页面/沉浸态变化，写死 220 两头不讨好 */
     moved = false;
     fab.classList.add("dragging");
     fab.style.left = ox + "px"; fab.style.top = oy + "px";
@@ -245,8 +261,8 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
     if(Math.abs(dx) + Math.abs(dy) > 8) moved = true;
     if(!moved) return;
     var nx = clamp(ox + dx, 0, window.innerWidth - 48);
-    /* 避开顶栏区（chathead+ctxbar+wsbar 约 220px），不遮挡内容 */
-    var ny = clamp(oy + dy, 220, window.innerHeight - 48);
+    /* 避开顶栏区（实测 chatlog 顶边），不遮挡内容、松手也不会压在栏按钮上 */
+    var ny = clamp(oy + dy, dragTopLim, window.innerHeight - 48);
     fab.style.left = nx + "px"; fab.style.top = ny + "px";
     e.preventDefault();
   }
@@ -279,13 +295,9 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
     var saved = JSON.parse(localStorage.getItem("nd_asst_fab_pos") || "null");
     if(saved && typeof saved.x === "number" && typeof saved.y === "number") fab.classList.add("pinned");
   }catch(e){}
-  var awayTimer = null;
-  window.addEventListener("scroll", function(){
-    if(fab.classList.contains("pinned")) return;
-    fab.classList.add("away");
-    clearTimeout(awayTimer);
-    awayTimer = setTimeout(function(){ fab.classList.remove("away"); }, 700);
-  }, {passive:true});
+  /* 滚动让位只留一处所有权（aibox P1）：原 window scroll 监听与 attachHeadHide 的
+     日志滚动让位（650ms）抢同一个 .away 类、双计时器互相拆台，已删除；
+     聊天内让位由 app_picker 的日志滚动处理（fab+immstrip 一并），非聊天页球本就隐藏。 */
 })();
 </script>
 </body>
