@@ -1520,7 +1520,7 @@ function travPlayerName(){
 function travWorlds(){
   const out = [];
   (INDEX || []).forEach(r=>out.push({kind:"book", id:r.run_id,
-    name:"《"+r.novel+"》", sub:"蒸馏世界 · "+r.run_id}));
+    name:"《"+r.novel+"》", sub:"蒸馏世界 · "+((r.characters||[]).length)+" 位角色"}));
   try{ RP_CARDIMPORT.list().forEach(c=>out.push({kind:"card", id:c.id,
     name:"《"+c.name+"》的世界", sub:"导入角色卡"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
@@ -1570,10 +1570,18 @@ function importedListHTML(){
   let list = [];
   try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!list.length) return `<div class="meta">还没有导入过角色卡</div>`;
-  return list.map(c=>`<div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
+  /* 续玩口径统一（aibox P1）: 导入卡在 hub 原只有编辑/删除, 玩要去别处且穿越恒起新会话——
+     现在单聊续玩（与书架同一 chatWith）与已有穿越会话的续玩（travResume）都在原地可达。 */
+  let recents = [];
+  try{ recents = RP_TRAVERSE.recent() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return list.map(c=>{
+  const lastTrav = recents.find(t=>t.worldKind === "card" && t.worldId === c.id);
+  return `<div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
   <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
+  <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
+  ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
   <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`).join("");
+  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`; }).join("");
 }
 function travRecentHTML(t){
   /* who 口径与聊天页 travPlayerName 对齐：plotline=旅人；soul/isekai/party=charName（异世界会话
@@ -1660,7 +1668,7 @@ function plotlinePickBook(){
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一本书，沿原著因果线推进";
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
     + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
-      <div class="name">${esc(r.novel)}</div><div class="meta">${esc(r.run_id)} · <span class="badge">有世界卡</span></div></div>`).join("")
+      <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
       : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">管线执行 worldcard 阶段后自动出现</span></div>`)
     + cardSec;
   window.scrollTo(0,0);
@@ -1779,7 +1787,7 @@ function goldenPickBook(){
       const cover = (window.BOOKCOVER||{})[r.novel];
       return `<div class="card card--tap" onclick="goldenPickChar(${jq(i)})">
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
-      <div class="meta">${esc(r.run_id)}${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
+      <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
       : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">管线执行 worldcard 阶段后自动出现</span></div>`);
   window._goldenRuns = runs;
