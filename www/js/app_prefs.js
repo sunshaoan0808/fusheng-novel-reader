@@ -430,10 +430,29 @@ function hlRestore(html){
 if(!SEARCH.active || !SEARCH.q.trim()) return html;
 return String(html).split("\u0001").join("<mark>").split("\u0002").join("</mark>");
 }
+/* 搜索跳转前确保命中消息展开（aibox P1）：走 m.foldOpen + saveHist 同一事实源；
+ * 历史必须走 getHist（直读 localStorage 会被 RP_STORE 影子盖住）；读失败绝不写（P0-3）。 */
+function ensureHitUnfolded(){
+try{
+  const idx = SEARCH.hits[SEARCH.cur];
+  if(idx == null) return;
+  const k = chatHistKey();
+  let h = null;
+  try{ h = getHist(k); }catch(e){ return; }
+  if(!Array.isArray(h)) return;
+  const m = h[idx];
+  if(!m || m.ghost || m.foldOpen) return;
+  /* 原文长度近似（≥剥离后正文）：只会多判折叠，多置 foldOpen 对不折叠消息无副作用 */
+  if(String(m.content || "").length <= 600) return;
+  m.foldOpen = true;
+  try{ saveHist(k, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 window.chatSearchInput = (v)=>{
 SEARCH.q = v;
 searchHits();
 SEARCH.cur = SEARCH.hits.length ? 0 : -1;
+if(SEARCH.cur >= 0) ensureHitUnfolded();
 renderChat();
 updateSearchBar();
 if(SEARCH.cur>=0) scrollToHit();
@@ -441,6 +460,7 @@ if(SEARCH.cur>=0) scrollToHit();
 window.chatSearchGo = (dir)=>{
 if(!SEARCH.hits.length) return;
 SEARCH.cur = (SEARCH.cur + dir + SEARCH.hits.length) % SEARCH.hits.length;
+ensureHitUnfolded();
 renderChat();
 updateSearchBar();
 scrollToHit();
@@ -449,7 +469,13 @@ function scrollToHit(){
 const idx = SEARCH.hits[SEARCH.cur];
 if(idx==null) return;
 const el = document.getElementById("smsg-"+idx);
-if(el && el.scrollIntoView){ markProgScroll(); el.scrollIntoView({block:"center"}); }
+if(!el) return;
+/* DOM 兜底：持久化失败时仅本次显示展开（不写历史），按钮文案同步 */
+try{
+  const f = el.querySelector(".foldable.collapsed");
+  if(f){ f.classList.remove("collapsed"); const b = f.querySelector(".foldtoggle"); if(b) b.textContent = "收起"; }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(el.scrollIntoView){ markProgScroll(); el.scrollIntoView({block:"center"}); }
 }
 function updateSearchBar(){
 const n = document.getElementById("cs_num");
