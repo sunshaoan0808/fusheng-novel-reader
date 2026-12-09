@@ -70,7 +70,8 @@ const obHTML = () => (idReg["onboard"] ? idReg["onboard"].innerHTML : "");
 vm.runInContext("showOnboard(1)", ctx);
 t("引导overlay被创建", !!idReg["onboard"]);
 t("第1步讲API Key", obHTML().indexOf("API Key") >= 0);
-t("第1步有去设置按钮", obHTML().indexOf("去设置配 Key") >= 0 && /setNav\('settings','api'\)/.test(obHTML()));
+t("第1步有去设置按钮且不直接完成", obHTML().indexOf("去设置配 Key") >= 0
+  && /onboardConfig\(\);setNav\('settings','api'\)/.test(obHTML()));
 t("三步指示点", (obHTML().match(/obdots/g) || []).length >= 1);
 vm.runInContext("showOnboard(2)", ctx);
 t("第2步讲选角色", obHTML().indexOf("选一个角色") >= 0);
@@ -81,9 +82,13 @@ t("每步可跳过", obHTML().indexOf("跳过引导") >= 0);
 t("越界step钳制", (()=>{ vm.runInContext("showOnboard(99)", ctx);
 return obHTML().indexOf("开始聊天") >= 0; })());
 
-// ---- 完成/跳过写标记 ----
+// ---- 去配置只记未完成状态；完成/跳过才写 nd_onboarded ----
+vm.runInContext("showOnboard(1);onboardConfig()", ctx);
+t("去配置不写完成标记", !store["nd_onboarded"]);
+t("去配置记录 config 状态", store["nd_onboard_state"] === "config");
 vm.runInContext("onboardDone()", ctx);
 t("完成写nd_onboarded", store["nd_onboarded"] === "1");
+t("完成清除配置中间态", !store["nd_onboard_state"]);
 
 // ---- 空状态: 选角色页 ----
 vm.runInContext("showChatPicker()", ctx);

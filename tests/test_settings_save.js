@@ -106,7 +106,9 @@ t("脏标记不影响其它段按钮", B.rpBase.classList.contains("dirty") === 
 /* ---------- 2. saveCfgUI：保存后清脏 + toast ---------- */
 ["c_key", "c_model_sel", "c_model", "c_timeout", "c_asst1", "c_asst2", "c_img",
  "c_imgsrc", "c_imgbase", "c_imgkey", "c_tts", "c_voice"].forEach(id => { els[id] = els[id] || mkEl(); });
+els["c_key"].value = "sk-test";
 els["c_model_sel"].value = "gpt-test";
+ls.setItem("nd_onboarded", "1");
 toast.textContent = "";
 run("saveCfgUI()");
 t("saveCfgUI 保存后脏标记消失", B.cfg.classList.contains("dirty") === false);
@@ -176,6 +178,95 @@ t("主 API 表单与 RP 段保存都归一到 settingsToast(\"已保存\")",
   (appSrc.match(/settingsToast\("已保存"\)/g) || []).length >= 2);
 t("API 保存按钮全页唯一（apiSecHTML 不重复渲染）",
   (appSrc.match(/id="btn_save_cfg"/g) || []).length === 1);
+
+/* ---------- 8. U5：配置完整性与引导接续 ---------- */
+const API_STORE = "nd_api_cfg_v1";
+const validBase = "https://api.example.com/v1";
+function setApiForm(base, key, model, selected){
+  els["c_base"].value = base;
+  els["c_key"].value = key;
+  els["c_model"].value = model;
+  els["c_model_sel"].value = selected;
+}
+function seedApiCfg(cfg){ ls.setItem(API_STORE, JSON.stringify(cfg)); }
+function resetU5Spies(){ run("__u5Steps.length=0;__u5Nav.length=0"); }
+run("window.__u5Steps=[];window.__u5Nav=[];"
+  + "window.showOnboard=s=>__u5Steps.push(s);"
+  + "window.setNav=(nav,opt)=>__u5Nav.push([nav,opt]);");
+
+/* 配置出口留下的未完成引导：空配置三项都报错，且不保存、不接续。 */
+ls.removeItem("nd_onboarded");
+ls.setItem("nd_onboard_state", "config");
+seedApiCfg({});
+setApiForm("", "", "", "");
+toast.textContent = "";
+resetU5Spies();
+const emptyBefore = ls.getItem(API_STORE);
+run("saveCfgUI()");
+t("空配置同时给三个字段级提示",
+  els["c_base_err"].textContent.indexOf("API 地址") >= 0
+  && els["c_key_err"].textContent.indexOf("API Key") >= 0
+  && els["c_model_err"].textContent.indexOf("模型") >= 0);
+t("空配置不落盘也不提示已保存",
+  ls.getItem(API_STORE) === emptyBefore && toast.textContent !== "已保存");
+t("无效保存保留 config 中间态且不写完成标记",
+  ls.getItem("nd_onboard_state") === "config" && !ls.getItem("nd_onboarded"));
+t("无效保存不跳转也不接续引导",
+  run("__u5Steps.length") === 0 && run("__u5Nav.length") === 0);
+
+/* 每个关键项单独缺失，以及 URL 形态错误，都只拦无法调用的配置。 */
+const invalidCases = [
+  {name:"缺 API 地址", base:"", key:"sk-new", model:"m1", selected:"", err:"c_base_err", msg:"API 地址"},
+  {name:"API 地址不是 URL", base:"api.example.com/v1", key:"sk-new", model:"m1", selected:"", err:"c_base_err", msg:"http://"},
+  {name:"缺 API Key", base:validBase, key:"", model:"m1", selected:"", err:"c_key_err", msg:"API Key"},
+  {name:"缺模型", base:validBase, key:"sk-new", model:"", selected:"", err:"c_model_err", msg:"模型"}
+];
+for(const c of invalidCases){
+  ls.setItem("nd_onboarded", "1");
+  seedApiCfg({});
+  setApiForm(c.base, c.key, c.model, c.selected);
+  toast.textContent = "";
+  run("saveCfgUI()");
+  t(c.name + "有字段级提示且中止保存",
+    els[c.err].textContent.indexOf(c.msg) >= 0
+    && ls.getItem(API_STORE) === "{}" && toast.textContent !== "已保存");
+}
+
+/* 日常编辑：Key 输入留空沿用旧 Key；手输模型清空可用下拉值；可选项允许清空。 */
+ls.setItem("nd_onboarded", "1");
+ls.removeItem("nd_onboard_state");
+seedApiCfg({base:validBase, key:"sk-old", model:"old-model", imgModel:"dall-e-3", asstModel:"old-asst"});
+setApiForm(validBase, "", "", "gpt-selected");
+els["c_img"].value = "";
+els["c_asst1"].value = "";
+toast.textContent = "";
+resetU5Spies();
+run("saveCfgUI()");
+const dailyCfg = JSON.parse(ls.getItem(API_STORE));
+t("Key 输入留空仍沿用已保存 Key", dailyCfg.key === "sk-old");
+t("手输模型清空时保存下拉模型", dailyCfg.model === "gpt-selected");
+t("合法编辑仍可清空可选字段", dailyCfg.imgModel === "" && dailyCfg.asstModel === "");
+t("有效日常保存清除字段错误并提示已保存",
+  ["c_base_err", "c_key_err", "c_model_err"].every(id => !els[id].textContent)
+  && toast.textContent === "已保存");
+t("已完成引导的用户保存不跳转、不续引导、不写中间态",
+  run("__u5Steps.length") === 0 && run("__u5Nav.length") === 0
+  && !ls.getItem("nd_onboard_state"));
+
+/* 未完成引导的有效保存：进入选角色页和第 2 步，但仍由用户完成后续引导。 */
+ls.removeItem("nd_onboarded");
+ls.setItem("nd_onboard_state", "config");
+seedApiCfg({});
+setApiForm(validBase, "sk-new", "m-new", "");
+toast.textContent = "";
+resetU5Spies();
+run("saveCfgUI()");
+t("有效配置真实落盘", JSON.parse(ls.getItem(API_STORE)).model === "m-new");
+t("有效保存把 config 中间态推进为 role，且不提前完成",
+  ls.getItem("nd_onboard_state") === "role" && !ls.getItem("nd_onboarded"));
+t("有效保存回到选角色页", run("__u5Nav.length") === 1 && run("__u5Nav[0][0]") === "chat");
+t("有效保存接续第 2 步引导", run("__u5Steps.length") === 1 && run("__u5Steps[0]") === 2);
+t("接续前仍提示配置已保存", toast.textContent === "已保存");
 
 console.log(`settings_save: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

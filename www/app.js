@@ -187,9 +187,11 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 + (hasKey ? "" : `<div class="keyneed">⚠️ 先配这里才能聊天</div>`)
 + `<h3>大模型接口 · RP 聊天用 (OpenAI 兼容)</h3>
 <div class="field"><label>API 地址</label>
-<input id="c_base" placeholder="https://api.openai.com/v1" value="${esc(c.base||"")}"></div>
+<input id="c_base" placeholder="https://api.openai.com/v1" value="${esc(c.base||"")}" aria-describedby="c_base_err">
+<div class="hint" id="c_base_err" role="alert"></div></div>
 <div class="field"><label>API Key</label>
-<input id="c_key" type="password" placeholder="${c.key?"已保存（留空 = 不修改）":"sk-…"}" value=""></div>
+<input id="c_key" type="password" placeholder="${c.key?"已保存（留空 = 不修改）":"sk-…"}" value="" aria-describedby="c_key_err">
+<div class="hint" id="c_key_err" role="alert"></div></div>
 <div class="btnrow">
 <button class="btn" onclick="fetchModels()">拉取模型列表</button>
 <button class="btn ghost" onclick="testConn()">测试连接</button>
@@ -198,8 +200,9 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <div class="field"><label>模型</label>
 <div class="modelrow">
 <select id="c_model_sel" onchange="document.getElementById('c_model').value=this.value;renderModelTags()"></select>
-<input id="c_model" placeholder="或手动输入模型名" value="${esc(c.model||"")}" oninput="renderModelTags()">
-</div></div>
+<input id="c_model" placeholder="或手动输入模型名" value="${esc(c.model||"")}" oninput="renderModelTags()" aria-describedby="c_model_err">
+</div>
+<div class="hint" id="c_model_err" role="alert"></div></div>
 <div class="field"><label>模型能力标签（对标 Janitor 模型目录：推理 / 视觉 / 长上下文）</label>
 <div id="modeltags_row"></div>
 <div class="modelrow" style="margin-top:6px">
@@ -494,30 +497,47 @@ try{ setTimeout(focusApiCard, 0); }catch(e){ focusApiCard(); }
 }
 window.saveCfgUI = ()=>{
 const base = $("#c_base").value.trim();
-/* v37 安全: http:// 会明文传输 API Key，保存前必须让用户明确知晓 */
-if(/^http:\/\//i.test(base) && !confirm("当前接口地址是 http://，API Key 将以明文在网络上传输，存在被窃听风险。\n建议改用 https://。仍要保存吗？")) return;
 /* v37 安全(P2-S1): Key 不再回显到页面 DOM。输入框留空表示"沿用已保存的 Key"，
  * 避免任何同源脚本/开发者工具直接读到明文口令。 */
 const typed = $("#c_key").value.trim();
 const prev = getCfg();
 const key = typed || (prev.key || "");
+const m = $("#c_model").value.trim() || $("#c_model_sel").value.trim();
+const issues = [];
+if(!base) issues.push({id:"c_base", msg:"请填写 API 地址。"});
+else if(!/^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/i.test(base)) issues.push({id:"c_base", msg:"API 地址需是完整的 http:// 或 https:// URL。"});
+if(!key.trim()) issues.push({id:"c_key", msg:"请填写 API Key。"});
+if(!m) issues.push({id:"c_model", msg:"请选择或输入模型。"});
+["c_base", "c_key", "c_model"].forEach(id=>{ const err = $("#"+id+"_err"); if(err) err.textContent = ""; });
+if(issues.length){
+issues.forEach(issue=>{ const err = $("#"+issue.id+"_err"); if(err) err.textContent = issue.msg; });
+const first = $("#"+issues[0].id); if(first && first.focus) first.focus();
+return;
+}
+/* v37 安全: http:// 会明文传输 API Key，保存前必须让用户明确知晓 */
+if(/^http:\/\//i.test(base) && !confirm("当前接口地址是 http://，API Key 将以明文在网络上传输，存在被窃听风险。\n建议改用 https://。仍要保存吗？")) return;
 if(typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && !/^https:\/\//i.test(base)){
   if(!confirm("接口地址不是 https://，Key 会以明文形式发送。仍要保存吗？")) return;
 }
-const m = $("#c_model").value.trim() || $("#c_model_sel").value;
 /* 请求超时：表单以秒计，存储与 chat.js 消费口径是毫秒；留空/0/非法 = 0，chat.js 侧 || 300000 回退默认 */
 const _tsec = $("#c_timeout") ? parseInt($("#c_timeout").value, 10) : NaN;
 const typedImg = $("#c_imgkey") ? $("#c_imgkey").value.trim() : "";
-saveCfg({base:base, key:key, model:m,
+if(!saveCfg({base:base, key:key, model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
 ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",
 asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():"",
-timeoutMs:(isFinite(_tsec) && _tsec > 0) ? _tsec * 1000 : 0});
+timeoutMs:(isFinite(_tsec) && _tsec > 0) ? _tsec * 1000 : 0})) return;
 $("#c_key").value = "";
 $("#c_key").placeholder = "已保存（留空 = 不修改）";
 settingsClearDirty("btn_save_cfg");
 settingsToast("已保存");
+let resumeOnboard = false;
+try{
+resumeOnboard = !localStorage.getItem("nd_onboarded");
+if(resumeOnboard) localStorage.setItem("nd_onboard_state", "role");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(resumeOnboard){ setNav("chat"); showOnboard(2); }
 };
 function __apiHdrSafe(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
 function __apiFetchSafe(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
@@ -1434,7 +1454,7 @@ chatWith("custom", name.trim());
 }catch(e){ alert("保存失败: "+e.message); }
 }
 
-/* ============ P0-4 新手引导 (localStorage.nd_onboarded) ============ */
+/* ============ P0-4 新手引导 (nd_onboarded=完成；nd_onboard_state=config/role=未完成中间态) ============ */
 window.showOnboard = (step)=>{
 step = Math.min(Math.max(step||1, 1), 3);
 let ob = document.getElementById("onboard");
@@ -1446,7 +1466,7 @@ document.body.appendChild(ob);
 const S = [
 { t:"第 1 步 · 配置 API Key",
 d:"去「我的 · 设置」填入你的 LLM Key<br>(OpenAI 兼容接口均可, 如硅基流动 / DeepSeek)。",
-btns:[["去设置配 Key","onboardDone();setNav('settings','api')"],["下一步 →","showOnboard(2)"]] },
+btns:[["去设置配 Key","onboardConfig();setNav('settings','api')"],["下一步 →","showOnboard(2)"]] },
 { t:"第 2 步 · 选一个角色",
 d:"从蒸馏人物里选一位开聊,<br>或自己写一张原创角色卡。",
 btns:[["去选角色","onboardDone();setNav('chat')"],["自己写卡","onboardDone();setNav('writer')"],["下一步 →","showOnboard(3)"]] },
@@ -1463,8 +1483,18 @@ ob.innerHTML = `<div class="obcard">
 </div>`;
 ob.classList.add("on");
 };
+window.onboardConfig = ()=>{
+try{
+if(!localStorage.getItem("nd_onboarded")) localStorage.setItem("nd_onboard_state", "config");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const ob = document.getElementById("onboard");
+if(ob) ob.classList.remove("on");
+};
 window.onboardDone = ()=>{
-try{ localStorage.setItem("nd_onboarded", "1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+localStorage.setItem("nd_onboarded", "1");
+localStorage.removeItem("nd_onboard_state");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const ob = document.getElementById("onboard");
 if(ob) ob.classList.remove("on");
 };
@@ -1485,7 +1515,7 @@ try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.warmCache().catch(()=>{}); RP_S
 try{ if(typeof navigator!=="undefined" && navigator.storage && typeof navigator.storage.persist==="function"){ navigator.storage.persist().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* Tier3-24: 冷启动也算一次"回到前台"，检查是否需要角色召回本地通知 */
 try{ maybeRecallNotify(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(!localStorage.getItem("nd_onboarded")) showOnboard(1);
+if(!localStorage.getItem("nd_onboarded")) showOnboard(localStorage.getItem("nd_onboard_state") === "role" ? 2 : 1);
 })();
 
 /* ================= 穿越 P0: 魂穿 / 肉身穿越 ================= */

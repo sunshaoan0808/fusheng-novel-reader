@@ -142,7 +142,7 @@ t("不带参不加 .keyfocus", !card._cls.has("keyfocus"));
 
 /* ---- 6. 两个入口都带直达参数（静态接线） ---- */
 const src = __appSource(WWW);
-t("引导卡直达带参", /onboardDone\(\);setNav\('settings','api'\)/.test(src));
+t("引导卡直达带参且不提前完成", /onboardConfig\(\);setNav\('settings','api'\)/.test(src));
 t("未配 Key 横幅直达带参", (src.match(/setNav\('settings','api'\)/g) || []).length >= 2);
 t("setNav 透传参数给 showMe", /showMe\(opt\)/.test(src));
 t("showMe 透传给 showSettings", /showSettings\(opt\)/.test(src));
