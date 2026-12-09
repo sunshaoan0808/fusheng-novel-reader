@@ -59,7 +59,7 @@ t("透传 optMood", /optMood:\s*sendOpts\.optMood/.test(m[1]));
 }
 
 // 4. 渲染侧: 选项卡解析点不对穿越设限(单聊/群聊/穿越共用消息构建器)
-const oci = appSrc.indexOf("const oc = parseOptCard(m.content);");
+const oci = appSrc.indexOf("oc = parseOptCard(m.content)"); /* 剥离已抽到 stripAssistantBody（常规渲染与打字机共用），锚点随之更新 */
 t("找到选项渲染点", oci > 0);
 if (oci > 0) {
 const around = appSrc.slice(Math.max(0, oci - 300), oci);

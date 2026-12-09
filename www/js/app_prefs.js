@@ -302,7 +302,7 @@ if(ok){ RP_PIN.resetFails(); document.body.classList.remove("pinlocked"); ov.rem
 const r = RP_PIN.fail();
 digits = "";
 if(r.locked){ msg("连续错误 5 次, 锁定 1 分钟"); lockCount(); }
-else { msg(`PIN 错误, 还剩 ${r.left} 次机会`); render(); }
+else { render(); msg(`PIN 错误, 还剩 ${r.left} 次机会`); } /* 先重建再写提示：render 会重写 #pinMsg，反过来提示会一闪即没 */
 };
 const lockCount = ()=>{
 const remain = RP_PIN.lockRemain();
@@ -592,6 +592,23 @@ function animateWireNum(log){
     requestAnimationFrame(step);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* AI 消息正文剥离（常规渲染与打字机共用）：选项卡/Suot 卡 → OOC 存档标记 → 场景协议尾巴。
+ * 返回剥净的 body，以及卡片 HTML、OOC 标签、场景卡数据；非 AI 消息原样返回。 */
+function stripAssistantBody(m, idx, isLast){
+var body = m.content, cardHTML = "", oocTag = null, sceneCard = null;
+if(m.role!=="assistant") return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
+var oc = parseOptCard(m.content);
+var ocF = oc || ((typeof parseSuotCard === "function") ? parseSuotCard(m.content) : null);
+if(ocF){ body = m.content.replace(ocF.full, "").trim(); cardHTML = optCardHTML(ocF, isLast, idx); }
+oocTag = (typeof parseOocTag === "function") ? parseOocTag(body) : null;
+if(oocTag) body = oocTag.rest;
+sceneCard = m.scene ? m.scene : null;
+if(typeof parseSceneTail === "function"){
+var stl = parseSceneTail(body);
+if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
+}
+return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
+}
 function renderChat(forceBottom){
 twStop(); /* 新渲染进来（发消息/切tab/新回复）先停掉旧动画 */
 const _k = chatHistKey();
@@ -723,27 +740,13 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 + `<button onclick="event.stopPropagation();copyMsg(${jq(idx)})">复制</button>`
 + `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button></div>`;
 }
-let body = m.content, cardHTML = "";
-if(m.role==="assistant"){
-const oc = parseOptCard(m.content);
-const ocF = oc || ((typeof parseSuotCard === "function") ? parseSuotCard(m.content) : null);
-if(ocF){ body = m.content.replace(ocF.full, "").trim(); cardHTML = optCardHTML(ocF, idx===lastAI, idx); }
-}
+const _st = stripAssistantBody(m, idx, idx===lastAI);
+let body = _st.body;
+const cardHTML = _st.cardHTML;
 const isHit = !!__hitSet && __hitSet.has(idx);
 const isCur = isHit && SEARCH.hits[SEARCH.cur]===idx;
-/* OOC 存档标记摘条（2026-11-23）：标记做小标签贴在气泡顶，正文照常分排（三样式通用）。
- * 剥离要在 md/分排之前做，否则标记会混进正文；已存档的老消息同样在渲染时剥离，
- * 历史记录本身不动。单聊/群聊走同一 renderChat，改一处即全覆盖。 */
-const oocTag = (m.role==="assistant" && typeof parseOocTag === "function") ? parseOocTag(body) : null;
-if(oocTag) body = oocTag.rest;
-/* 场景模板卡（2026-11-23 用户拍板）：AI 只填字、App 出固定漂亮模板。
- * 正常消息用接收时存好的 m.scene；老消息/绕过清理的消息正文里若还躺着
- * 协议原文（错括号标记、<scene>/<diary>），渲染时现抽现剥并同样填卡。 */
-let sceneCard = (m.role==="assistant" && m.scene) ? m.scene : null;
-if(m.role==="assistant" && typeof parseSceneTail === "function"){
-const stl = parseSceneTail(body);
-if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
-}
+const oocTag = _st.oocTag;
+const sceneCard = _st.sceneCard;
 const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx}) : "";
 /* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后 */
 const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
@@ -791,9 +794,9 @@ TW.key = key;
 seen.add(tok);
 TW.key = key;
 const m = h[lastAI];
-const oc0 = parseOptCard(m.content);
-const body0 = oc0 ? m.content.replace(oc0.full,"").trim() : m.content;
-twStart(lastAI, body0, oc0 ? optCardHTML(oc0, true, lastAI) : "", h[lastAI].mid || h[lastAI].id || "");
+/* 与常规渲染同一剥离：<scene>/<diary>、OOC、Suot 协议原文不会在打字期间裸露 */
+const st0 = stripAssistantBody(m, lastAI, true);
+twStart(lastAI, st0.body, st0.cardHTML, h[lastAI].mid || h[lastAI].id || "");
 }else{
 seen.add(tok);
 TW.key = key;
