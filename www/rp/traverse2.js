@@ -414,6 +414,14 @@ function addCompanion(travId, cardRef){
   lsSet(PARTY_PRE + travId, JSON.stringify(list));
   return {ok: true, list: list};
 }
+/* 原地更新队友字段（aibox P1）: 原先调 talk 要先删后加, 两次写盘且记录上的额外字段会被 addCompanion 的归一化丢掉 */
+function updateCompanion(travId, name, patch){
+  var list = getCompanions(travId);
+  for(var i = 0; i < list.length; i++){
+    if(list[i].name === name){ for(var k in (patch || {})) list[i][k] = patch[k]; lsSet(PARTY_PRE + travId, JSON.stringify(list)); return list[i]; }
+  }
+  return null;
+}
 function removeCompanion(travId, name){
   var list = getCompanions(travId).filter(function(c){ return c.name !== name; });
   lsSet(PARTY_PRE + travId, JSON.stringify(list));
@@ -432,6 +440,6 @@ return {
   isekaiSession: isekaiSession, isekaiPrompt: isekaiPrompt,
   /* P3 */
   planParty: planParty, partyPrompt: partyPrompt,
-  addCompanion: addCompanion, removeCompanion: removeCompanion, getCompanions: getCompanions,
+  addCompanion: addCompanion, removeCompanion: removeCompanion, getCompanions: getCompanions, updateCompanion: updateCompanion,
 };
 })();

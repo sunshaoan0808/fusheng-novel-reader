@@ -955,3 +955,32 @@ if(await uiConfirm("放弃写卡", "放弃这次写卡？", "放弃")){ RP_WRITE
 window.writerDelCustom = async (id)=>{
 if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ RP_WRITER.delCustom(id); showWriter(); }
 };
+
+/* ==== 写卡对话发送（自 app.js 迁出, 守 3000 行闸） ==== */
+window.sendWriterMsg = async (id)=>{
+if(window.__writerBusy){ rpToast("等 Ruby 回复完再发"); return; }
+const inp = $("#w_in"); const text = inp.value.trim(); if(!text) return;
+const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+const s = RP_WRITER.getSession(id); if(!s) return;
+s.history.push({role:"user", content:text}); RP_WRITER.saveSession(s);
+window.__writerBusy = true;
+inp.value = "";
+/* 不整页重绘（aibox P1）: 直接往 #wlog 追加气泡——整页重建会打断输入法组字、丢滚动位置;
+   再挂一个等待泡, 失败就地改字, 不再只弹 toast 留一条孤零零的用户消息。 */
+const log = document.getElementById("wlog");
+const bub = (cls, txt)=>`<div class="msg ${cls}"><div class="bub">${esc(txt).replace(/\n/g,"<br>")}</div></div>`;
+if(log){ log.insertAdjacentHTML("beforeend", bub("me", text) + `<div class="msg ai" id="w_wait"><div class="bub dim">Ruby 正在输入…</div></div>`); log.scrollTop = log.scrollHeight; }
+try{
+const t = await RP_NET.complete(cfg,
+[{role:"system", content: RP_WRITER.interviewPrompt(s.step, s)}]
+.concat(s.history.map(m=>({role:m.role, content:m.content}))), 0.8);
+const s2 = RP_WRITER.getSession(id); s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2);
+const w = document.getElementById("w_wait");
+if(w) w.outerHTML = bub("ai", t); else writerChat(id);
+}catch(e){
+const w = document.getElementById("w_wait");
+if(w) w.outerHTML = `<div class="msg ai"><div class="bub dim">请求失败：${esc(e.message)}（你的话已保留，可直接重发）</div></div>`;
+rpToast("请求失败: "+e.message);
+}
+window.__writerBusy = false;
+};

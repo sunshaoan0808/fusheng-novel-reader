@@ -1388,19 +1388,6 @@ s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2); write
 .catch(e=>{ document.getElementById("wlog").innerHTML = `<div class="empty">请求失败: ${esc(e.message)}</div>`; });
 }
 };
-window.sendWriterMsg = async (id)=>{
-const inp = $("#w_in"); const text = inp.value.trim(); if(!text) return;
-const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
-const s = RP_WRITER.getSession(id); if(!s) return;
-s.history.push({role:"user", content:text}); RP_WRITER.saveSession(s); writerChat(id);
-try{
-const t = await RP_NET.complete(cfg,
-[{role:"system", content: RP_WRITER.interviewPrompt(s.step, s)}]
-.concat(s.history.map(m=>({role:m.role, content:m.content}))), 0.8);
-const s2 = RP_WRITER.getSession(id); s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2);
-writerChat(id);
-}catch(e){ rpToast("请求失败: "+e.message); }
-};
 window.finalizeStep = async (id)=>{
 const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
 const s = RP_WRITER.getSession(id); if(!s||!s.history.length){ rpToast("先聊几句再定稿"); return; }
@@ -2983,9 +2970,9 @@ window.travPartyTalk = (ix, d)=>{
   const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return;
   const comps = RP_TRAVERSE2.getCompanions(trav.id);
   const c = comps[ix]; if(!c) return;
-  c.talk = Math.max(0, Math.min(100, (c.talk==null?50:c.talk) + d));
-  RP_TRAVERSE2.removeCompanion(trav.id, c.name);
-  RP_TRAVERSE2.addCompanion(trav.id, c);
+  const nt = Math.max(0, Math.min(100, (c.talk==null?50:c.talk) + d));
+  if(typeof RP_TRAVERSE2.updateCompanion === "function") RP_TRAVERSE2.updateCompanion(trav.id, c.name, {talk: nt});
+  else { c.talk = nt; RP_TRAVERSE2.removeCompanion(trav.id, c.name); RP_TRAVERSE2.addCompanion(trav.id, c); }
   travPartyView();
 };
 window.travPartyRemove = async (ix)=>{
