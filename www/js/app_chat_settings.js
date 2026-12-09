@@ -902,15 +902,15 @@ window.saveChatSoulProfile = ()=>{
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
-window.wsAdjustTimePrompt = ()=>{
-  var m = prompt("推进多少分钟？（如 30）", "30");
+window.wsAdjustTimePrompt = async ()=>{
+  var m = await uiPrompt("推进时间", "推进多少分钟？（如 30）", "30");
   if(!m) return;
   var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
   try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
-window.wsSetPlacePrompt = ()=>{
-  var p = prompt("去哪里？", "");
+window.wsSetPlacePrompt = async ()=>{
+  var p = await uiPrompt("移动地点", "去哪里？", "");
   if(!p) return;
   var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
   try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

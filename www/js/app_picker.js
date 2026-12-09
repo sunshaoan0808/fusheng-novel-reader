@@ -21,8 +21,8 @@ return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk"> </div></div>`;
 return h + `</div>`;
 }
-window.albumCreate = ()=>{
-const name = prompt("给专辑起个名字", "");
+window.albumCreate = async ()=>{
+const name = await uiPrompt("新建专辑", "给专辑起个名字", "");
 if(name == null) return;
 let alb = null;
 try{ alb = RP_ALBUM.create(name); }catch(e){ return; }
@@ -91,11 +91,11 @@ window.albumRemoveCard = (id, runId, name)=>{
 try{ RP_ALBUM.removeCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPage(id);
 };
-window.albumRename = (id)=>{
+window.albumRename = async (id)=>{
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb) return;
-const name = prompt("专辑新名字", alb.name);
+const name = await uiPrompt("重命名专辑", "专辑新名字", alb.name);
 if(name == null) return;
 try{ RP_ALBUM.rename(id, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPage(id);

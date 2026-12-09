@@ -952,12 +952,12 @@ window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSett
 
 
 /* ================= 分析任务 (通用周期分析引擎 UI) ================= */
-window.showATasks = (name)=>{
+window.showATasks = async (name)=>{
 __backAction = ()=>showChat();
 const nm = name || (CHAT.mode==="group" ? null : CHAT.name);
 if(!nm){
 const ms = CHAT.members||[]; if(!ms.length) return;
-const pick = prompt("管理谁的分析任务?\n"+ms.map((n,i)=>(i+1)+". "+n).join("\n"), "1");
+const pick = await uiPrompt("管理谁的分析任务？", ms.map((n,i)=>(i+1)+". "+esc(n)).join("<br>"), "1");
 const idx = parseInt(pick)-1;
 if(ms[idx]) showATasks(ms[idx]);
 return;
@@ -1437,11 +1437,11 @@ rpToast("自检完成 ✅");
 }catch(e){ rpToast("自检失败, 用原卡继续: "+e.message); }
 saveWriterChar(id);
 };
-function saveWriterChar(id){
+async function saveWriterChar(id){
 const s = RP_WRITER.getSession(id); if(!s) return;
-const name = prompt("给这个角色起个名字:", "");
+const name = await uiPrompt("给这个角色起个名字", "", "");
 if(!name||!name.trim()) return;
-const novel = prompt("故事/世界名 (显示用):", "自定义");
+const novel = await uiPrompt("故事/世界名（显示用）", "", "自定义");
 try{
 RP_WRITER.finish(id, name.trim(), (novel||"自定义").trim());
 chatWith("custom", name.trim());

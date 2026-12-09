@@ -84,8 +84,8 @@ function shouldShow(){
   return checkNeeded().length > 0;
 }
 
-function gotoSettings(){
-  var days = prompt("备份提醒周期（天）:", getDays());
+async function gotoSettings(){
+  var days = await uiPrompt("备份提醒", "备份提醒周期（天）：", String(getDays()));
   if(days && parseInt(days) > 0){
     setDays(parseInt(days));
     rpToast("已设为 " + days + " 天");

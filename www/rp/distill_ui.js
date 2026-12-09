@@ -2803,11 +2803,11 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     </div>`;
     v.innerHTML = html;
   },
-  useStyle: function(id){
+  useStyle: async function(id){
     var c = DISTILL_STYLE.getCard(id);
     if(!c) return;
     var styleText = DISTILL_STYLE.toPrompt(c);
-    var text = prompt("续写内容（会按【" + c.name + "】文风生成）：", "");
+    var text = await uiPrompt("续写内容", "会按【" + esc(c.name) + "】文风生成", "");
     if(!text) return;
     // 存待用，下次聊天/写卡时注入
     try{ localStorage.setItem("distill_active_style", JSON.stringify({id: id, prompt: styleText})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2815,7 +2815,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     DISTILL_UI.showStyles();
   },
   dynamicGreeting: async function(pkgId, name){
-    var stage = prompt("当前阶段？(early/mid/late，可空)", "");
+    var stage = await uiPrompt("当前阶段", "early / mid / late，可空", "");
     var text = await DISTILL_OPENINGS.generateDynamic(pkgId, name, {stage: stage || undefined});
     if(text) rpToast("动态开场白：\n\n" + text);
     else rpToast("生成失败");
@@ -2861,7 +2861,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     // 选一个人
     var name = cards[0].name;
     if(cards.length > 1){
-      var sel = prompt("探针哪个人物？\n" + cards.map(function(c){ return c.name; }).join("\n"), name);
+      var sel = await uiPrompt("探针哪个人物？", cards.map(function(c){ return esc(c.name); }).join("<br>"), name);
       if(!sel) return;
       name = sel;
     }

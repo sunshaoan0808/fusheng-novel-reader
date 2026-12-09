@@ -435,11 +435,11 @@ if(slot.parentId) achvUnlock("branch_1");
 rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。");
 try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
-window.renameSaveSlot = (id)=>{
+window.renameSaveSlot = async (id)=>{
 const ss = getSaves();
 const s = ss.find(x=>x.id==id);
 if(!s) return;
-const name = prompt("存档名称", s.name||"");
+const name = await uiPrompt("重命名存档", "存档名称", s.name||"");
 if(name === null) return;
 s.name = (name||"").trim() || s.name;
 /* P2-14: 存档重命名写失败必须让用户知道，否则以为改了其实没改 */

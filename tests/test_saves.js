@@ -110,9 +110,9 @@ t("snapshot captures mem plot and parent", backup.mem === "MEMSTATE" && backup.p
 t("snapshot written before confirmation", snapshotAtConfirm);
 t("load confirmation reflects backup", confirmText.indexOf("已自动备份") >= 0 && confirmText.indexOf("建议先新建存档") < 0);
 
-// 改名（改名仍走原有路径，不在 I6 范围内）
-ctx.prompt = ()=>"新名字";
-E(`renameSaveSlot(${target.id})`);
+// 改名（已走 uiPrompt，aibox P1）
+ctx.uiPrompt = async ()=>"新名字";
+await E(`renameSaveSlot(${target.id})`);
 t("rename works", E("getSaves()").find(x=>x.id === target.id).name === "新名字");
 
 // 删除目标与自动快照，恢复空存档列表。
