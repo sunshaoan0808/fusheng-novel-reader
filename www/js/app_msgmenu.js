@@ -154,10 +154,20 @@ if(ok === false) rollback();
 finally{ CHAT.narrMode = keepNarr; CHAT.asSpeaker = keepSpk; }
 };
 /* M4: 长文本折叠开关 */
-window.foldToggle = (btn)=>{
+window.foldToggle = (btn, idx)=>{
 const b = btn.closest(".bubble"); if(!b) return;
 const collapsed = b.classList.toggle("collapsed");
 btn.textContent = collapsed ? "展开全文" : "收起";
+/* I4: 展开态写回 m.foldOpen, 重渲染后保持（收起时删字段, 缺省即折叠） */
+if(typeof idx !== "number") return;
+try{
+  const k = chatHistKey();
+  const h = getHist(k);
+  const m = h && h[idx];
+  if(!m) return;
+  if(collapsed) delete m.foldOpen; else m.foldOpen = true;
+  saveHist(k, h);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.toggleTools = (ev, idx)=>{
 /* 沉浸式呼出栏的点按：吞掉，不弹编辑栏 */

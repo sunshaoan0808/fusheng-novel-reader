@@ -27,7 +27,7 @@ return src.slice(s, i + 1) + ";";
 }
 
 /* ---------- M4: foldToggle ---------- */
-const foldSrc = extract("window.foldToggle = (btn)=>{");
+const foldSrc = extract("window.foldToggle = (btn, idx)=>{") /* I4 后签名带 idx, 无 idx 时仅切 DOM */;
 function makeBtn(){
 const cls = new Set(["bubble", "foldable", "collapsed"]);
 return {
@@ -50,7 +50,7 @@ ok("M4 展开->折叠: 加回 collapsed, 按钮变展开全文", t.cls.has("coll
 }
 // 模板里长消息走折叠结构
 ok("M4 模板: needFold 阈值 + foldable collapsed + foldbody",
-src.indexOf("needFold") >= 0 && src.indexOf("foldable collapsed") >= 0 && src.indexOf("foldbody") >= 0);
+src.indexOf("needFold") >= 0 && src.indexOf('" foldable"+(foldOpen?"":" collapsed")') >= 0 && src.indexOf("foldbody") >= 0); /* I4: collapsed 改为按 foldOpen 动态拼接 */
 ok("M4 CSS: collapsed 时 max-height + 底部渐隐",
 css.indexOf(".bubble.foldable.collapsed .foldbody") >= 0 && css.indexOf("max-height:210px") >= 0);
 
