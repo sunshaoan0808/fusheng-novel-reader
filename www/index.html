@@ -273,6 +273,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
     fab.classList.remove("dragging");
     if(!moved){
       /* 点按：打开小助手 */
+      lastPtrOpen = Date.now();
       if(typeof openAssistant === "function") openAssistant();
     }else{
       /* 拖拽结束：记忆位置 */
@@ -287,6 +288,13 @@ try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(
   fab.addEventListener("pointermove", onMove);
   fab.addEventListener("pointerup", onEnd);
   fab.addEventListener("pointercancel", onEnd);
+  /* 无障碍兜底（aibox P2）: 键盘 Enter/Space 与 TalkBack 双击只发 click 不走 pointer,
+     原先这类用户点不开悬浮球。pointer 点按会紧接着合成一次 click, 用时间戳去重。 */
+  var lastPtrOpen = 0;
+  fab.addEventListener("click", function(){
+    if(Date.now() - lastPtrOpen < 400) return;
+    if(typeof openAssistant === "function") openAssistant();
+  });
 
   /* P0-2/P1-32 内容避让：
      1) 球被拖过（或上次就存过位置）就标 .pinned，此后一律交给 inline left/top，

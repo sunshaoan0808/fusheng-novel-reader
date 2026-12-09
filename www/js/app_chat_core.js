@@ -608,13 +608,13 @@ try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WAL
 };
 /* 壁纸编辑器：单聊 / 全局共用一套 UI，store 决定读写与返回 */
 const _wallStores = {
-chat:{ title:"🖼️ 聊天壁纸", sub:"只换这个聊天的背景，存在本机",
+chat:{ title:"聊天壁纸", sub:"只换这个聊天的背景，存在本机",
   hint:"可以直接选用任意一套主题的壁纸，也可以自己上传图片（压缩到最长边 1080px 后存到本机），只影响当前聊天。单聊、群聊、穿越各用各的壁纸。图太亮看不清字时，调高暗度或加一点模糊。",
   get:()=>getWallOpts(), save:(u,o)=>saveWallpaper(u,o),
   clear:async ()=>{ const k = chatHistKey(); WALL_MEM[k] = null;
     try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(wallStoreKey()); }catch(e){ console.warn('[fusheng]', e && e.message || e); } },
   back:()=>showChat() },
-global:{ title:"🖼️ 全局壁纸", sub:"你上传的自定义壁纸，选用后才是所有聊天的默认背景",
+global:{ title:"全局壁纸", sub:"你上传的自定义壁纸，选用后才是所有聊天的默认背景",
   hint:"图片会压缩到最长边 1080px 后存到本机。聊天背景默认跟随主题；上传并选用这张自定义壁纸后，它才压过主题（某个聊天单独设过壁纸的，仍用自己的那张）。",
   get:()=>getGlobalWallOpts(), save:(u,o)=>saveGlobalWallpaper(u,o),
   clear:()=>clearGlobalWallpaper(), back:()=>setNav("settings") }
@@ -738,12 +738,12 @@ ${avatarHTML(c.runId, c.name, "sm")}
 <h3>叙事视角</h3>
 ${povChipsHTML()}
 <h3>聊天</h3>
-<button class="ditem" onclick="toggleDrawer(false);personaEditor('${jq(CHAT.runId)}','chat')">${icon("user")} 我的人设（本次覆盖）</button>
+<button class="ditem" onclick="toggleDrawer(false);personaEditor('${jq(CHAT.runId)}','chat')">${icon("masks")} 我的人设（本次覆盖）</button>
 <button class="ditem" onclick="toggleDrawer(false);charDetail('${jq(CHAT.runId)}','${jq(CHAT.name)}')">${icon("user")} 角色详情</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 <button class="ditem" onclick="toggleDrawer(false);plotEditor()">${icon("book-open")} 剧情线</button>
 ${chapterEntryHTML(true)}
-<button class="ditem" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')">${icon("book-open")} 世界书管理</button>
+<button class="ditem" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')">${icon("bookmark")} 世界书管理</button>
 <h3>AI 助手</h3>
 <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("lightbulb")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showRelManager()">${icon("users")} 关系管理</button>
@@ -779,7 +779,7 @@ let __h0 = null, __h0ok = true;
 try{ __h0 = getHist(k); }catch(e){ __h0ok = false; }
 if(!__h0ok){
 const _log = document.getElementById("chatlog");
-if(_log) _log.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。请稍后重进，历史数据仍在。</div></div></div>`;
+if(_log) _log.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。历史数据仍在。<br><button class="btn ghost" style="margin-top:8px" onclick="showChat()">重试</button></div></div></div>`;
 return;
 }
 if(!__h0.length){
