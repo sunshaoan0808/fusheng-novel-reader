@@ -93,7 +93,7 @@ ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} �
 <div class="storow" id="fileline"><span>大文件存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">App 私有目录，上限 2GB</small></span><span>${su.fileCount} 个文件 · ${fmtBytes(su.fileBytes)}</span></div>
 <div class="storow" id="idbline"><span>浏览器大文件存储（估算）</span><span>统计中…</span></div>
 <div class="storow" id="idbcopied"><span>已备份到大文件存储</span><span>—</span></div>
-<div class="btnrow"><button class="btn ghost" onclick="if(confirm('清空所有单聊/群聊/穿越聊天记录？\n会清空记忆和关系，从头来过。'))clearChat()">清空聊天记录</button>
+<div class="btnrow"><button class="btn ghost" onclick="clearChat()">清空聊天记录</button>
 <button class="btn ghost" onclick="storeCleanup()">释放本地空间</button>
 <button class="btn danger" onclick="wipeAll()">清空全部数据</button></div>
 </div>`;
@@ -432,7 +432,7 @@ try{
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.storeCleanup = async ()=>{
   if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ rpToast("当前环境不支持"); return; }
-  if(!confirm("把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。")) return;
+  if(!(await uiConfirm("释放空间", "把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。", "清理"))) return;
   try{
     const r = await RP_STORE.cleanupCopied();
     rpToast(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
@@ -497,7 +497,7 @@ try{ setTimeout(()=>{ try{ card.classList.remove("keyfocus"); }catch(e){ console
 try{ setTimeout(focusApiCard, 0); }catch(e){ focusApiCard(); }
 }
 }
-window.saveCfgUI = ()=>{
+window.saveCfgUI = async ()=>{
 const base = $("#c_base").value.trim();
 /* v37 安全(P2-S1): Key 不再回显到页面 DOM。输入框留空表示"沿用已保存的 Key"，
  * 避免任何同源脚本/开发者工具直接读到明文口令。 */
@@ -516,10 +516,15 @@ issues.forEach(issue=>{ const err = $("#"+issue.id+"_err"); if(err) err.textCont
 const first = $("#"+issues[0].id); if(first && first.focus) first.focus();
 return;
 }
-/* v37 安全: http:// 会明文传输 API Key，保存前必须让用户明确知晓 */
-if(/^http:\/\//i.test(base) && !confirm("当前接口地址是 http://，API Key 将以明文在网络上传输，存在被窃听风险。\n建议改用 https://。仍要保存吗？")) return;
-if(typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && !/^https:\/\//i.test(base)){
-  if(!confirm("接口地址不是 https://，Key 会以明文形式发送。仍要保存吗？")) return;
+/* v37 安全: http:// 会明文传输 API Key，保存前必须让用户明确知晓。
+ * aibox P1: 两道 http 警告原会连弹两次（http+换 Key 时），合并为一次确认。 */
+let _httpWarned = false;
+if(/^http:\/\//i.test(base)){
+  _httpWarned = true;
+  if(!(await uiConfirm("接口地址不安全", "当前接口地址是 http://，API Key 将以明文在网络上传输，存在被窃听风险。<br>建议改用 https://。仍要保存吗？", "仍要保存"))) return;
+}
+if(!_httpWarned && typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && !/^https:\/\//i.test(base)){
+  if(!(await uiConfirm("接口地址不安全", "接口地址不是 https://，Key 会以明文形式发送。仍要保存吗？", "仍要保存"))) return;
 }
 /* 请求超时：表单以秒计，存储与 chat.js 消费口径是毫秒；留空/0/非法 = 0，chat.js 侧 || 300000 回退默认 */
 const _tsec = $("#c_timeout") ? parseInt($("#c_timeout").value, 10) : NaN;
@@ -719,13 +724,13 @@ rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（"
 };
 rd.readAsText(f);
 };
-window.delStPromptPreset = ()=>{
+window.delStPromptPreset = async ()=>{
 const sel = document.getElementById("r_stpreset");
 const id = sel ? sel.value : "";
 if(!id){ rpToast("当前没有选择已导入的预设。"); return; }
 const p = RP_PRESET.get(id);
 if(p && p.builtin){ rpToast("「" + p.name + "」是内置预设，不能删除。"); return; }
-if(!confirm("删除预设「" + (p ? p.name : id) + "」？")) return;
+if(!(await uiConfirm("删除预设", "删除预设「" + esc(p ? p.name : id) + "」？", "删除"))) return;
 RP_PRESET.remove(id);
 const rc = getRpCfg();
 if(rc.stPreset === id){ rc.stPreset = null; saveRpCfg(rc); }
@@ -882,10 +887,10 @@ renderStPresetSel();
 renderStPresetEntries(pid);
 rpToast("已保存");
 };
-window.stPresetDelEntry = (pid, i)=>{
+window.stPresetDelEntry = async (pid, i)=>{
 if(stPresetReadonly(pid)){ rpToast("内置预设为只读"); return; }
 const p = RP_PRESET.get(pid), e = p && p.prompts[i];
-if(!e || !confirm(`删除条目「${e.name}」？`)) return;
+if(!e || !(await uiConfirm("删除条目", `删除条目「${esc(e.name)}」？`, "删除"))) return;
 RP_PRESET.deleteEntry(pid, i);
 renderStPresetSel();
 renderStPresetEntries(pid);
@@ -945,8 +950,8 @@ window.__wipeAllData = function(opts){
     } else finish();
   }catch(e){ finish(); }
 };
-window.wipeAll = ()=>{
-if(!confirm("清空所有任务、聊天记录和 API 配置? 产物数据不受影响。")) return;
+window.wipeAll = async ()=>{
+if(!(await uiConfirm("清空数据", "清空所有任务、聊天记录和 API 配置？产物数据不受影响。", "清空"))) return;
 window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSettings(); }});
 };
 
@@ -1016,8 +1021,8 @@ if(i>=0) defs[i]=t; else defs.push(t);
 RP_TASKS.saveDefs(CHAT.runId, name, defs);
 showATasks(name);
 };
-window.delATask = (name, id)=>{
-if(!confirm("删除这个分析任务? 已存的输出也会清除。")) return;
+window.delATask = async (name, id)=>{
+if(!(await uiConfirm("删除分析任务", "删除这个分析任务？已存的输出也会清除。", "删除"))) return;
 RP_TASKS.saveDefs(CHAT.runId, name, RP_TASKS.getDefs(CHAT.runId, name).filter(d=>d.id!==id));
 RP_TASKS.clearState(CHAT.runId, name, id);
 showATasks(name);
@@ -1038,7 +1043,7 @@ view.innerHTML = `<div class="setcard">
 window.runATaskNow = async (name, id)=>{
 const cfg = getCfg();
 if(!cfg.key){ rpToast("先去设置里配 API"); return; }
-if(!confirm("用最近的聊天记录跑一次这个任务? (约 1 次模型调用)")) return;
+if(!(await uiConfirm("运行分析任务", "用最近的聊天记录跑一次这个任务？（约 1 次模型调用）", "运行"))) return;
 const h = getHistSafe(chatHistKey());
 const card = (RP.findCard(CHAT.runId, name)||{});
 const hint = ((card.fields||{}).core_traits||"");
@@ -1093,7 +1098,7 @@ ${ss.length?`<h2 class="sec">未完成的写卡 (${ss.length})</h2>`+ss.map(x=>`
 <div class="card"><div class="row"><div><div class="name">${esc(RP_WRITER.STEPS[x.step].name)} · 进行中</div>
 <div class="kv">${new Date(x.updatedAt).toLocaleString()} · ${x.history.length} 轮对话</div></div></div>
 <div class="btnrow"><button class="btn" onclick="writerChat('${jq(x.id)}')">继续</button>
-<button class="btn danger ghost" onclick="if(confirm('放弃这次写卡?')){RP_WRITER.delSession('${jq(x.id)}');showWriter();}">放弃</button></div></div>`).join(""):""}
+<button class="btn danger ghost" onclick="writerAbandon('${jq(x.id)}')">放弃</button></div></div>`).join(""):""}
 <h2 class="sec">我的角色卡 (${cs.length})</h2>
 ${cs.length?`<div class="chargrid">`+cs.map(c=>charCardHTML({
 name:c.name, tag:c.novel, sum:String((c.fields&&c.fields.core_identity)||"").slice(0,46)||"自创角色 · 点我直接开聊",
@@ -1101,7 +1106,7 @@ oncard:`chatWith('custom','${jq(c.name)}')`,
 ops:`<button class="go" onclick="event.stopPropagation();chatWith('custom','${jq(c.name)}')">开聊</button>`
 +`<button onclick="event.stopPropagation();editCard('custom','${jq(c.id)}')">编辑</button>`
 +`<button onclick="event.stopPropagation();exportCard('${jq(c.id)}')">导出</button>`
-+`<button class="danger" onclick="event.stopPropagation();if(confirm('删除这张角色卡?')){RP_WRITER.delCustom('${jq(c.id)}');showWriter();}">删</button>`
++`<button class="danger" onclick="event.stopPropagation();writerDelCustom('${jq(c.id)}')">删</button>`
 })).join("")+`</div>`:`<div class="empty"><span class="big">${icon("masks",44)}</span>还没有自创角色<br><span style="font-size:calc(12px * var(--fs))">点下面「新建写卡」，和 Ruby 一起创作</span></div>`}
 <div class="btnrow"><button class="btn" onclick="newWriter()">${icon("plus")} 新建写卡</button></div>
 <div class="hint">写卡全程走你在设置里配的大模型接口, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
@@ -1271,10 +1276,10 @@ ${typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.bindSelectHTML(card) : ""}
 };
 /* Tier2 #17: 角色卡模板一键填充 (对标 C.AI CreateCharacter definition-template)。
  * 数组字段按行展开；覆盖前 confirm。 */
-window.fillCardTemplate = (tid)=>{
+window.fillCardTemplate = async (tid)=>{
 const t = (RP_WRITER.CARD_TEMPLATES||[]).find(x=>x.id===tid);
 if(!t) return;
-if(!confirm(`用「${t.name}」模板填充？\n当前表单内容会被覆盖。`)) return;
+if(!(await uiConfirm("使用模板", `用「${esc(t.name)}」模板填充？<br>当前表单内容会被覆盖。`, "填充"))) return;
 Object.keys(RP_PROMPT.LABELS).forEach(k=>{
 const ta = document.getElementById("cef_"+k);
 if(!ta) return;
@@ -1399,7 +1404,7 @@ writerChat(id);
 window.finalizeStep = async (id)=>{
 const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
 const s = RP_WRITER.getSession(id); if(!s||!s.history.length){ rpToast("先聊几句再定稿"); return; }
-if(!confirm("把本步采访定稿, 进入下一步?")) return;
+if(!(await uiConfirm("定稿本步", "把本步采访定稿，进入下一步？", "定稿"))) return;
 try{
 const sum = await RP_WRITER.summarize(RP_WRITER.STEPS[s.step].id, s.history, cfg,
 function(c,ms,t){ return RP_NET.complete(c,ms,t); });
@@ -1412,7 +1417,7 @@ writerChat(id);
 };
 window.genCardUI = async (id)=>{
 const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
-if(!confirm("根据前三步定稿生成完整人设卡? (约 1 次调用)")) return;
+if(!(await uiConfirm("生成人设卡", "根据前三步定稿生成完整人设卡？（约 1 次调用）", "生成"))) return;
 try{
 const s = RP_WRITER.getSession(id);
 const fields = await RP_WRITER.genCard(s, cfg, function(c,ms,t){ return RP_NET.complete(c,ms,t); });
@@ -1427,7 +1432,7 @@ const s = RP_WRITER.getSession(id); if(!s||!s.card){ rpToast("卡片还没生成
 const cfg = getCfg();
 const keys = Object.keys(s.card);
 const preview = keys.map(k=>"- "+k+": "+String(s.card[k]).slice(0,80)).join("\n");
-if(!confirm("先自检清洗一遍? (推荐, 约 1 次调用)\n\n"+preview.slice(0,400))){
+if(!(await uiConfirm("先自检清洗一遍？", "推荐，约 1 次调用。<br><br>" + esc(preview.slice(0,400)), "自检并继续"))){
 return saveWriterChar(id);
 }
 try{
@@ -1607,10 +1612,10 @@ window.toggleDirectorModeRp = (el)=>{
 /* 删除一次穿越会话：会话本体+列表项（RP_TRAVERSE.del）、世界状态、聊天历史（LS/IDB/文件层
  * 一并走 RP_STORE.removeItemAsync，防已搬家副本复活）；plotrun 状态可能被金路 soul 会话
  * 共用同一 state，无其它会话引用时才 reset。身份卡是可复用的用户资产，不删。 */
-window.travDelSession = (id)=>{
+window.travDelSession = async (id)=>{
   const t = RP_TRAVERSE.get(id);
   if(!t) return;
-  if(!confirm("删除这次穿越？对话记录与剧情进度将一并清除，无法恢复。")) return;
+  if(!(await uiConfirm("删除穿越", "删除这次穿越？对话记录与剧情进度将一并清除，无法恢复。", "删除"))) return;
   const pid = t.plotrunId || null;
   RP_TRAVERSE.del(id);
   try{ localStorage.removeItem("nd_travws_" + id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1728,8 +1733,8 @@ function plotlineStart(runId, stageId, plotrunId){
 /* 已走完的幕「重走这一幕」：清掉该幕旧进度并全新开局（结算卡文案承诺的入口）。
  * 只重置这一幕的 state；旧会话绑的是旧 state id，新 state 匹配不到旧会话，
  * plotlineStart 自然新建会话，不会串旧对话。 */
-function plotlineRestartStage(runId, stageId, plotrunId){
-  if(!confirm("重走这一幕会清掉这一幕已经走过的进度，确定重走？")) return;
+async function plotlineRestartStage(runId, stageId, plotrunId){
+  if(!(await uiConfirm("重走这一幕", "重走这一幕会清掉这一幕已经走过的进度，确定重走？", "重走"))) return;
   if(plotrunId) RP_PLOTRUN.reset(plotrunId);
   plotlineStart(runId, stageId, "");
 }
@@ -1904,7 +1909,7 @@ window.travImportFile = async (inp)=>{
   const file = inp.files && inp.files[0]; if(!file) return;
   try{
     const card = await RP_CARDIMPORT.fromFile(file);
-    if(!confirm(`导入角色卡「${card.name}」？\n${(card.scenario||card.fields.core_identity||"").slice(0,80)}`)) return;
+    if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}`, "导入"))) return;
     RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */
@@ -1993,8 +1998,8 @@ window.cardGapfillSave = ()=>{
   rpToast("已写入卡片");
   cardGapfillNext(window._gapfillQueue || []);
 };
-window.travDelImport = (id)=>{
-  if(!confirm("删除这张导入的角色卡？")) return;
+window.travDelImport = async (id)=>{
+  if(!(await uiConfirm("删除角色卡", "删除这张导入的角色卡？", "删除"))) return;
   RP_CARDIMPORT.del(id); showTraverse();
 };
 
@@ -2015,7 +2020,7 @@ window.travVisionFile = async (inp)=>{
         const buf = await (await fetch(dataUrl)).arrayBuffer();
         const jsonText = RP_CARDIMPORT.extractChara(buf);
         const card = RP_CARDIMPORT.normalizeTavern(RP_CARDIMPORT.parseCardJson(jsonText));
-        if(!confirm(`导入角色卡「${card.name}」？\n${(card.scenario||card.fields.core_identity||"").slice(0,80)}`)) return;
+        if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}`, "导入"))) return;
         RP_CARDIMPORT.add(card); achvUnlock("card_1");
         const miss = RP_CARDIMPORT.missingGapfillKeys(card);
         if(miss.length >= 2){ cardGapfillPrompt(card.id, miss, []); return; }
@@ -2623,8 +2628,8 @@ window.travIdentityView = ()=>{
   <div style="height:40px"></div>`;
   window.scrollTo(0,0);
 };
-window.travEnd = ()=>{
-  if(!confirm("结束这次穿越？聊天记录和世界状态会保留在「最近穿越」里。")) return;
+window.travEnd = async ()=>{
+  if(!(await uiConfirm("结束穿越", "结束这次穿越？聊天记录和世界状态会保留在「最近穿越」里。", "结束"))) return;
   CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};
   setNav("traverse");
 };
@@ -2982,10 +2987,10 @@ window.travPartyTalk = (ix, d)=>{
   RP_TRAVERSE2.addCompanion(trav.id, c);
   travPartyView();
 };
-window.travPartyRemove = (ix)=>{
+window.travPartyRemove = async (ix)=>{
   const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return;
   const comps = RP_TRAVERSE2.getCompanions(trav.id);
-  if(comps[ix] && confirm("移除队友 "+comps[ix].name+"？")){
+  if(comps[ix] && await uiConfirm("移除队友", "移除队友 " + esc(comps[ix].name) + "？", "移除")){
     RP_TRAVERSE2.removeCompanion(trav.id, comps[ix].name);
   }
   travPartyView();

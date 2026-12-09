@@ -947,3 +947,11 @@ html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.b
 sel.innerHTML = html;
 sel.onchange = ()=>{ try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 }
+
+/* 写卡页两处确认（aibox P1: 原 inline onclick 的 confirm 抽成命名函数） */
+window.writerAbandon = async (id)=>{
+if(await uiConfirm("放弃写卡", "放弃这次写卡？", "放弃")){ RP_WRITER.delSession(id); showWriter(); }
+};
+window.writerDelCustom = async (id)=>{
+if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ RP_WRITER.delCustom(id); showWriter(); }
+};

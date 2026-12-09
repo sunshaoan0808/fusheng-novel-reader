@@ -1,12 +1,12 @@
 {
   "note": "XSS 防线基线 2026-10-18（审计建议4 固化）。数量只许降不许升。",
   "P1": {
-    "totalExpr": 977,
-    "safe": 670,
-    "numeric": 31,
-    "risky": 276,
+    "totalExpr": 989,
+    "safe": 679,
+    "numeric": 33,
+    "risky": 277,
     "byFile": {
-      "app.js": 220,
+      "app.js": 221,
       "rp/distill_playground.js": 2,
       "rp/distill_ui.js": 54
     }

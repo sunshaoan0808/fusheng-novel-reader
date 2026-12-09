@@ -12,7 +12,7 @@ const document = {body: mkEl(), getElementById:id=>els[id]||(els[id]=mkEl()),
   querySelector:(sel)=>{const id=String(sel).replace("#","");return els[id]||(els[id]=mkEl());}, createElement:()=>mkEl()};
 const window = {__DATA__:{index:[{run_id:"r1",novel:"测试小说"}], runs:{r1:{novel:"测试小说",worldbook:[],relations:[]}}, rp_cards:{}}};
 const ctx = {localStorage: ls, document, console,
-  alert(){}, confirm(){return true;}, prompt(){return null;},
+  alert(){}, confirm(){return true;}, uiConfirm: async ()=>true, prompt(){return null;},
   setTimeout, clearTimeout};
 ctx.window = ctx; ctx.globalThis = ctx;
 ctx.__DATA__ = {index:[{run_id:"r1",novel:"测试小说"}], runs:{r1:{novel:"测试小说",worldbook:[],relations:[]}}, rp_cards:{}};
@@ -53,6 +53,7 @@ t("taCount 函数存在", typeof ctx.taCount === "function");
 
 // finalizeStep 需要 confirm=true, RP_NET.complete 桩
 (async()=>{
+  ctx.uiConfirm = async ()=>true; /* 抽取源码里的真 uiConfirm 会覆盖桩且在假 DOM 里崩, 场景前重钉 */
   // 先塞两轮对话
   vm.runInContext(`var s=RP_WRITER.getSession('${sid}'); s.history=[{role:'user',content:'想写个落魄书生'},{role:'assistant',content:'有点意思'}]; RP_WRITER.saveSession(s);`, ctx);
   try{ await vm.runInContext(`finalizeStep('${sid}')`, ctx); }catch(e){ console.log("ERR finalize", e.message); }
