@@ -766,6 +766,8 @@ textarea:focus-visible, [role="button"]:focus-visible{
   opacity:0; transition:opacity .3s, transform .3s; pointer-events:none; max-width:82vw; text-align:center;
 }
 .achv-toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+/* 成就 toast 与通用 rpToast 同类名同位置会叠在一起（aibox P2）: 成就的往上错一层 */
+.achv-toast--achv{ bottom:152px; }
 /* P2-44：`.dim` 原来只写在 `.achv-toast` 作用域里，app.js/soul_config.js 十几处
    <span class="dim"> 都不在那个选择器下，等于没生效、退回正文字色。提到全局。 */
 .dim{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); }

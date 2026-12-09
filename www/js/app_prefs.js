@@ -35,7 +35,7 @@ RP_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
 function achvToast(id){
 const def = RP_ACHV.DEFS.find(d=>d.id===id); if(!def) return;
 let el = document.getElementById("achvToast");
-if(!el){ el = document.createElement("div"); el.id = "achvToast"; el.className = "achv-toast"; document.body.appendChild(el); }
+if(!el){ el = document.createElement("div"); el.id = "achvToast"; el.className = "achv-toast achv-toast--achv"; document.body.appendChild(el); }
 el.innerHTML = `${icon("check",14)} 成就解锁: <b>${esc(def.name)}</b><br><span class="dim">${esc(def.desc)}</span>`;
 el.classList.add("show");
 if(ACHV_TOAST_TIMER) clearTimeout(ACHV_TOAST_TIMER);
@@ -67,7 +67,7 @@ if(customs.length){
     const b = RP_THEME.def(c.base);
     return `<div class="themecard${cur===c.id?" on":""}" onclick="setThemeUI('${jq(c.id)}')">
 <div class="dots"><span class="dot" style="background:${b.vars["--bg"]}"></span><span class="dot" style="background:${b.vars["--gold"]}"></span><span class="dot" style="background:${b.vars["--ink"]}"></span></div>
-<div class="tname">${esc(c.name)}<span style="float:right;color:var(--ink-faint);padding:0 2px" onclick="event.stopPropagation();delCustomThemeUI('${jq(c.id)}')">✕</span></div>
+<div class="tname">${esc(c.name)}<span style="float:right;color:var(--ink-faint);padding:8px 10px;margin:-6px -4px" onclick="event.stopPropagation();delCustomThemeUI('${jq(c.id)}')">✕</span></div>
 <div class="tdesc">自定义 · ${esc(b.name)}色板 · 壁纸：${esc(RP_THEME.wallpaperLabel(c.wp))}</div></div>`;
   };
   h += `<div class="themesub">我的主题</div><div class="themerow">` + customs.map(ccard).join("") + `</div>`;
@@ -301,14 +301,14 @@ let digits = "";
 const dots = ()=> [0,1,2,3].map(i=>`<span class="pdot${i<digits.length?" on":""}"></span>`).join("");
 const render = ()=>{
 ov.innerHTML = `<div class="pin-box">
-<div class="pin-title">${icon("check",18)} 应用已锁定</div>
+<div class="pin-title">${icon("lock",18)} 应用已锁定</div>
 <div class="pin-dots">${dots()}</div>
 <div class="pin-pad">${[1,2,3,4,5,6,7,8,9,"",0,"del"].map(k=>
 k==="" ? `<span></span>`
 : k==="del" ? `<button class="pkey" data-k="del">⌫</button>`
 : `<button class="pkey" data-k="${k}">${k}</button>`).join("")}</div>
 <div class="pin-msg" id="pinMsg"></div>
-<div class="pin-warn">忘记 PIN 只能清除全部数据, 没有找回途径</div>
+<div class="pin-warn">忘记 PIN 只能清除全部数据，没有找回途径</div>
 <button class="pin-wipe" id="pinWipe">清除全部数据</button>
 </div>`;
 ov.querySelectorAll(".pkey").forEach(b=>b.addEventListener("click", ()=>press(b.getAttribute("data-k"))));
@@ -364,7 +364,7 @@ box.innerHTML = `<div class="field"><label>设置 4 位数字 PIN</label>
 <div class="pinrow"><input id="pin_new1" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
 <input id="pin_new2" type="password" inputmode="numeric" maxlength="4" placeholder="再输一次"></div></div>
 <div class="btnrow"><button class="btn" onclick="pinSet()">设置 PIN 锁</button></div>
-<div class="hint">忘记 PIN 只能清除全部数据, 没有找回途径。</div>`;
+<div class="hint">忘记 PIN 只能清除全部数据，没有找回途径。</div>`;
 }else{
 box.innerHTML = `<div class="kv">应用锁已开启${RP_PIN.lockRemain()>0?" · 当前锁定中":""}</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="pinChangeUI()">修改 PIN</button>
