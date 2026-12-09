@@ -198,7 +198,7 @@ t("异世界onclick闭合", onclickWellFormed(h));
 
 // ---- P3: 组团三步 ----
 vm.runInContext("partySetup()", ctx); h = viewHTML();
-t("组团选世界", h.indexOf("talkativeness") >= 0);
+t("组团选世界", h.indexOf("活跃度") >= 0);
 t("组团onclick闭合", onclickWellFormed(h));
 vm.runInContext("partyPickMain('book','r1')", ctx); h = viewHTML();
 t("组团选身份", h.indexOf("魂穿") >= 0 && h.indexOf("肉身") >= 0);
@@ -213,7 +213,7 @@ t("组团建队+队友默认talk50", vm.runInContext("CHAT.mode", ctx) === "trav
 vm.runInContext("travPartyTalk(0,10)", ctx);
 t("组团talkativeness+10", vm.runInContext("RP_TRAVERSE2.getCompanions('" + _trav3.id + "')[0].talk", ctx) === 60);
 vm.runInContext("travPartyView()", ctx); h = viewHTML();
-t("队伍页显示talkativeness", h.indexOf("talkativeness") >= 0 && h.indexOf("60") >= 0);
+t("队伍页显示活跃度", h.indexOf("活跃度") >= 0 && h.indexOf("60") >= 0);
 
 // ---- 世界状态栏渲染 ----
 vm.runInContext("renderWsBar()", ctx);

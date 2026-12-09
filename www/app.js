@@ -1669,7 +1669,7 @@ function plotlinePickBook(){
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
     + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
       <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">管线执行 worldcard 阶段后自动出现</span></div>`)
+      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`)
     + cardSec;
   window.scrollTo(0,0);
 }
@@ -1768,7 +1768,12 @@ function plotlineStartCard(cardId, anchorIdx){
   const anchors = plotlineCardAnchors(plotlineCardBible(cardId));
   const a = anchors[anchorIdx];
   if(!a) return;
-  const sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
+  /* 续玩口径与书本线 plotlineStart 对齐（aibox P1）: 同一张卡同一幕已有会话就续上,
+     不再每次点进来都新建会话、旧对话找不回来。换一幕仍是新会话（与书线换幕同理）。 */
+  let sess = null;
+  try{ for(const t of RP_TRAVERSE.recent()){ if(t && t.mode === "plotline" && t.worldKind === "card" && t.worldId === cardId && t.anchorTitle === a){ sess = t; break; } } }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
     worldName:"《"+((card&&card.name)||cardId)+"》的世界", charName:"", anchorTitle:a});
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
@@ -1789,7 +1794,7 @@ function goldenPickBook(){
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
       <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">管线执行 worldcard 阶段后自动出现</span></div>`);
+      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`);
   window._goldenRuns = runs;
   window.scrollTo(0,0);
 }
@@ -2332,7 +2337,7 @@ window.bodyIdentity = (kind, id)=>{
   <div class="row" style="margin-top:8px"><input id="idWish" style="flex:1;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" placeholder="比如：我想当个落魄书生混进贾府">
   <button class="btn" style="white-space:nowrap" onclick="bodyAiGen('${jq(kind)}','${jq(id)}')">AI 生成</button></div></div>
   <div class="card"><label class="kvline" style="display:block"><input type="checkbox" id="idModern"> 现代人直穿：不捏古代身份，以现在的自己进去（携带手机/打火机/纸巾）</label></div>
-  <h2 class="sec">身份卡 <span class="badge">P1</span></h2>
+  <h2 class="sec">身份卡</h2>
   <div class="card">
   ${idtRow(kind,id,"name",lbl("name"),`<select id="idNameCand" style="width:100%;background:#100e0b;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px;margin-bottom:6px" onchange="idNamePick()"></select>`+idtInp("idName"))}
   ${idtRow(kind,id,"gender",lbl("gender"),idtInp("idGender"))}
@@ -2853,7 +2858,7 @@ window.partySetup = ()=>{
   titleEl.innerHTML = icon("chat")+" 组团穿越"; subEl.textContent = "第一步：选择世界";
   const ws = travWorlds();
   view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
-  <div class="hint">2–4 人小队：你 + 最多 3 名队友。AI 按 talkativeness 调度发言，被你点名的队友一定发言。</div>
+  <div class="hint">2–4 人小队：你 + 最多 3 名队友。AI 按活跃度调度发言，被你点名的队友一定发言。</div>
   ${ws.map(w=>`
     <div class="card card--tap" onclick="partyPickMain('${jq(w.kind)}','${jq(w.id)}')">
       <div class="name">${esc(w.name)}</div><div class="meta">${esc(w.sub)}</div>
@@ -2963,10 +2968,10 @@ window.travPartyView = ()=>{
   titleEl.innerHTML = icon("chat")+" 队伍"; subEl.textContent = trav.worldName || "";
   const comps = RP_TRAVERSE2.getCompanions(trav.id);
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
-  <div class="hint">AI 按 talkativeness（0–100，默认 50）调度队友发言；被你点名的队友一定发言。聊天记录独立保存在这次穿越里。</div>
+  <div class="hint">AI 按活跃度（0–100，默认 50）调度队友发言；被你点名的队友一定发言。聊天记录独立保存在这次穿越里。</div>
   ${comps.map((c,ix)=>`
   <div class="card"><div class="row"><div style="flex:1"><div class="name">${esc(c.name)}</div>
-  <div class="meta">talkativeness ${c.talk==null?50:c.talk}</div></div>
+  <div class="meta">活跃度 ${c.talk==null?50:c.talk}</div></div>
   <button class="linkbtn" onclick="travPartyTalk(${jq(ix)},-10)">−</button>
   <button class="linkbtn" onclick="travPartyTalk(${jq(ix)},10)">＋</button>
   <button class="linkbtn danger" onclick="travPartyRemove(${jq(ix)})">移除</button></div></div>`).join("")
