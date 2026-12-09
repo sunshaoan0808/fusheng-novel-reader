@@ -92,6 +92,17 @@ ctx.DISTILL_PACKAGE = {
   },
 };
 
+/* ---------- B3：世界数值域 ----------
+ * RP_WORLDSIM 载入真实 worldsim.js（桩环境只依赖 localStorage/console/Math/Date）：
+ * 真实现按 nd_worldsim_<chatId> 落盘，setWeather/adjustTime 真改状态。
+ * 当前聊天上下文同 B2 口径：CHAT + chatHistKey()。 */
+vm.runInContext(rp("worldsim.js"), ctx, {filename: "worldsim.js"});
+const WS = ctx.RP_WORLDSIM;
+const wsKey = () => ctx.chatHistKey();
+const wsState = k => { try{ return JSON.parse(store[WS.keyOf(k)] || "null"); }catch(e){ return null; } };
+const wsWeatherName = id => (WS.WEATHER.filter(w => w.id === id)[0] || {}).name || String(id);
+const fmtMin = st => String(Math.floor(st.min / 60)).padStart(2, "0") + ":" + String(st.min % 60).padStart(2, "0");
+
 ["theme.js", "classics.js", "commands.js", "assistant.js"]
   .forEach(f => vm.runInContext(rp(f), ctx, {filename: f}));
 
@@ -109,7 +120,7 @@ async function callA(id, args){
   t("backup_overview 只读", CMD.get("backup_overview").ro === 1);
   t("export_package 写命令有 summary",
     !CMD.get("export_package").ro && typeof CMD.get("export_package").summary === "function");
-  t("工具总数 46 旧 + 11 一期 + 6 二期 + 15 三期 = 78", Object.keys(ASST._tools).length === 78);
+  t("工具总数 46 旧 + 11 一期 + 6 二期 + 15 三期(含 B3) = 81", Object.keys(ASST._tools).length === 81);
 
   let out = await callA("backup_overview");
   t("overview 报包数", typeof out === "string" && out.indexOf("剧本包：2 个") >= 0);
@@ -216,6 +227,77 @@ async function callA(id, args){
   out = await callA("list_bag_quests");
   t("列表行囊与状态齐全", typeof out === "string" && out.indexOf("【行囊】") >= 0 &&
     out.indexOf("铜钱") >= 0 && out.indexOf("未完成 2 / 已完成 2") >= 0);
+
+  /* ================= 三期 B3：世界数值域 ================= */
+  t("注册表含 world_state/set_weather/adjust_world_time",
+    !!CMD.get("world_state") && !!CMD.get("set_weather") && !!CMD.get("adjust_world_time"));
+  t("assistant.TOOLS 已合并 B3 三条", !!ASST._tools["world_state"] &&
+    !!ASST._tools["set_weather"] && !!ASST._tools["adjust_world_time"]);
+  t("工具总数 46 旧 + 11 一期 + 6 二期 + 18 三期 = 81（与 B3 段互证）", Object.keys(ASST._tools).length === 81);
+  t("world_state 只读", CMD.get("world_state").ro === 1);
+  t("B3 两条写命令均非只读且有 summary",
+    ["set_weather", "adjust_world_time"].every(id =>
+      !CMD.get(id).ro && typeof CMD.get(id).summary === "function"));
+
+  /* 不在聊天里：三条都如实 {err}，不落到别的键上 */
+  ctx.CHAT = null;
+  out = await callA("world_state");
+  t("不在聊天里 world_state 返回 {err}", !!out && typeof out.err === "string" && out.err.indexOf("不在聊天里") >= 0);
+  out = await callA("set_weather", {weather: "雨"});
+  t("不在聊天里 set_weather 返回 {err}", !!out && typeof out.err === "string" && out.err.indexOf("不在聊天里") >= 0);
+  out = await callA("adjust_world_time", {minutes: 30});
+  t("不在聊天里 adjust_world_time 返回 {err}", !!out && typeof out.err === "string" && out.err.indexOf("不在聊天里") >= 0);
+  ctx.CHAT = savedChat;
+
+  /* 世界状态键按当前 chatHistKey 落 nd_worldsim_<chatId>；测试直接用真实 ensure 初始化 */
+  const wk = wsKey();
+  WS.ensure(wk, {novel: "红楼梦测试"});
+  t("ensure 按当前聊天键落盘 nd_worldsim_<chatId>", !!wsState(wk) && store[WS.keyOf(wk)].indexOf("nd_worldsim") < 0);
+  t("状态字段齐全（v/tpl/mode/wx/m/d/min/cur/places）",
+    ["v", "tpl", "mode", "wx", "m", "d", "min", "cur", "places"].every(f => f in wsState(wk)));
+
+  out = await callA("world_state");
+  t("world_state 输出时间/天气/地点摘要", typeof out === "string" &&
+    out.indexOf("【世界状态】") >= 0 && out.indexOf("时间：") >= 0 &&
+    out.indexOf("天气：") >= 0 && out.indexOf("地点：") >= 0);
+  t("摘要天气与实际 wx 一致", out.indexOf("天气：" + wsWeatherName(wsState(wk).wx)) >= 0);
+  t("红楼梦模板带年号", out.indexOf("年号：乾隆") >= 0);
+
+  /* set_weather：按名走真 setWeather，写后读回核对 */
+  out = await callA("set_weather", {weather: "雷阵雨"});
+  t("set_weather 回执带新天气名", typeof out === "string" && out.indexOf("雷阵雨") >= 0);
+  t("set_weather 真落 nd_worldsim_<chatId>", wsState(wk).wx === 6);
+  out = await callA("set_weather", {weather: 3});
+  t("set_weather 支持数字 id", typeof out === "string" && out.indexOf("雨") >= 0 && wsState(wk).wx === 3);
+  out = await callA("set_weather", {});
+  t("set_weather 缺参提示可选值", !!out && typeof out.err === "string" && out.err.indexOf("要给 weather") >= 0);
+  out = await callA("set_weather", {weather: "台风"});
+  t("set_weather 未知天气 {err} 并列可选", !!out && typeof out.err === "string" &&
+    out.err.indexOf("台风") >= 0 && out.err.indexOf("雷阵雨") >= 0);
+
+  /* adjust_world_time：走真 adjustTime，推进/回拨/跨天，写后读回核对 */
+  const t0 = wsState(wk);
+  out = await callA("adjust_world_time", {minutes: 90});
+  const t1 = wsState(wk);
+  t("adjust 回执带分钟数与新时间", typeof out === "string" && out.indexOf("90 分钟") >= 0 && out.indexOf("现在：") >= 0);
+  t("adjust 同日推进真落盘", t1.d === t0.d && (t1.min - t0.min + 1440) % 1440 === 90);
+  /* 古风模式回执带时辰（shichenOf），不含 HH:MM；现代模式才是 fmtMin */
+  t("adjust 读回时辰与状态一致",
+    t1.mode === "ancient" ? out.indexOf(ctx.RP_WORLDSIM.shichenOf(t1.min)) >= 0 : out.indexOf(fmtMin(t1)) >= 0);
+  out = await callA("adjust_world_time", {minutes: -240});
+  const t2 = wsState(wk);
+  t("adjust 负数回拨真落盘", t2.d === t1.d && t2.min === (t1.min - 240 + 1440) % 1440);
+  t("adjust 回拨回执说回拨", out.indexOf("回拨") >= 0);
+  /* 跨天：再推 1500 分钟 → 过 30 天历法的次日 */
+  out = await callA("adjust_world_time", {minutes: 1500});
+  const t3 = wsState(wk);
+  t("adjust 跨天换日", t3.d === t2.d + 1 && t3.min === (t2.min + 1500) % 1440);
+  out = await callA("adjust_world_time", {});
+  t("adjust 缺参提示给 minutes", !!out && typeof out.err === "string" && out.err.indexOf("minutes") >= 0);
+  out = await callA("adjust_world_time", {minutes: "abc"});
+  t("adjust 非数字拒绝", !!out && typeof out.err === "string" && out.err.indexOf("数字") >= 0);
+  out = await callA("adjust_world_time", {minutes: 0});
+  t("adjust 0 如实拒绝", !!out && typeof out.err === "string" && out.err.indexOf("0") >= 0);
 
   console.log("commands_phase3b: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);

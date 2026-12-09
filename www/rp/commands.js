@@ -1372,6 +1372,91 @@ function cmdDropBagItem(args){
   return "已从行囊移除「" + it.name + "」（id=" + it.id + "），剩 " + RP_BAGQ.bag(c.k).length + " 件。";
 }
 
+/* ================= 三期 B3：世界数值域 =================
+ * 事实源 RP_WORLDSIM（www/rp/worldsim.js），纯本地 nd_worldsim_<chatId>。
+ * chatId 口径与 UI 同源：app_chat_hud.js simChatKey() 就是 chatHistKey()，
+ * 单聊=chatKey(runId,name)（chat.js:1125 同口径）、群聊=groupKey(runId,members)、
+ * 穿越=nd_travchat_<travId>（chat.js:1823）。这里统一走 histKeyNow() 拿同一个键。
+ * 拿不到（不在聊天里）时如实 {err}，不落到别的键上编数据。
+ * adjust_world_time 选 adjustTime（chatId, minutes, hint）而不是 setDateTime：
+ * setDateTime 需要给全 y/m/d/min 四参（0/缺省会被当"不改"），对"推/回拨 N 分钟"
+ * 这个需求多算一步还容易把日期写坏；adjustTime 是同文件对 UI 暴露的同一入口
+ * （app_chat_hud.js:213、app_chat_settings.js:909 都走它），加法语义直接。
+ */
+function worldsimReady(){
+  try{ return typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM &&
+    typeof RP_WORLDSIM.get === "function" && typeof RP_WORLDSIM.setWeather === "function" &&
+    typeof RP_WORLDSIM.adjustTime === "function"; }catch(e){ return false; }
+}
+function wsKey(){
+  if(!inChat()) return {err: "当前不在聊天里，世界状态是按会话存的。"};
+  var k = histKeyNow();
+  if(!k) return {err: "拿不到当前聊天的会话键（chatHistKey），读写不了世界状态。"};
+  return {k: k};
+}
+function wsWeatherName(id){
+  try{
+    var list = RP_WORLDSIM.WEATHER || [];
+    for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i].name;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function cmdWorldState(){
+  var c = wsKey(); if(c.err) return {err: c.err};
+  if(!worldsimReady()) return {err: "世界模拟模块 RP_WORLDSIM 未加载。"};
+  var st = RP_WORLDSIM.get(c.k);
+  if(!st) return "当前聊天还没有世界状态（世界模拟会在角色聊天进行中自动生成；也可以在聊天设置页手动开启/初始化）。";
+  var L = ["【世界状态】"];
+  try{ L.push("时间：" + RP_WORLDSIM.fmtTime(st)); }catch(e){ L.push("时间：" + st.y + "年" + st.m + "月" + st.d + "日 " + st.min + "分"); }
+  try{ L.push("天气：" + RP_WORLDSIM.weatherName(st.wx)); }catch(e){ L.push("天气：" + st.wx); }
+  try{ L.push("地点：" + RP_WORLDSIM.curPlace(st).name); }catch(e){ L.push("地点id：" + st.cur); }
+  if(st.era) L.push("年号：" + st.era);
+  if(st.present && st.present.length) L.push("在场：" + st.present.join("、"));
+  if(st.places && st.places.length) L.push("已登记地点：" + st.places.length + " 处");
+  if(st.msgCount != null) L.push("累计消息：" + st.msgCount + " 条");
+  return L.join("\n");
+}
+function cmdSetWeather(args){
+  args = args || {};
+  var c = wsKey(); if(c.err) return {err: c.err};
+  if(!worldsimReady()) return {err: "世界模拟模块 RP_WORLDSIM 未加载。"};
+  var raw = args.weather == null ? "" : String(args.weather).trim();
+  if(!raw) return {err: "要给 weather（" + (RP_WORLDSIM.WEATHER || []).map(function(w){ return w.name; }).join("/") + "）。"};
+  var wid = null;
+  if(/^\d+$/.test(raw)) wid = parseInt(raw, 10);
+  else {
+    var list = RP_WORLDSIM.WEATHER || [];
+    for(var i = 0; i < list.length; i++) if(list[i].name === raw) wid = list[i].id;
+  }
+  if(wid == null) return {err: "不认识的天气「" + raw + "」。可选：" + (RP_WORLDSIM.WEATHER || []).map(function(w){ return w.name; }).join("/") + "。"};
+  RP_WORLDSIM.setWeather(c.k, wid, {});
+  var back = RP_WORLDSIM.get(c.k);
+  if(!back || back.wx !== wid) return {err: "天气写入后读回不一致，请重试。"};
+  return "当前聊天天气已改为「" + wsWeatherName(back.wx) + "」。" +
+    "时间 " + (function(){ try{ return RP_WORLDSIM.fmtTime(back); }catch(e){ return back.min + "分"; } })() +
+    "、地点 " + (function(){ try{ return RP_WORLDSIM.curPlace(back).name; }catch(e){ return back.cur; } })();
+}
+function cmdAdjustWorldTime(args){
+  args = args || {};
+  var c = wsKey(); if(c.err) return {err: c.err};
+  if(!worldsimReady()) return {err: "世界模拟模块 RP_WORLDSIM 未加载。"};
+  if(args.minutes == null || args.minutes === "") return {err: "要给 minutes：推进用正数、回拨用负数（单位分钟，如 30 或 -120）。"};
+  var n = parseInt(args.minutes, 10);
+  if(!isFinite(n)) return {err: "minutes 必须是数字（分钟，正推进/负回拨）。"};
+  if(!n) return {err: "minutes 是 0，时间不会变。要推进给正数，要回拨给负数。"};
+  var before = RP_WORLDSIM.get(c.k);
+  RP_WORLDSIM.adjustTime(c.k, n, {});
+  var back = RP_WORLDSIM.get(c.k);
+  if(!back) return {err: "时间调整后读回不到状态，请重试。"};
+  /* 写后读回：同一期望状态（ensure→addMinutes 后的快照）应与实际落盘一致 */
+  var want = RP_WORLDSIM.ensure(c.k, {});
+  if(!before) RP_WORLDSIM.addMinutes(want, n);
+  if(want.min !== back.min || want.d !== back.d || want.m !== back.m || want.y !== back.y)
+    return {err: "时间写入后读回不一致，请重试。"};
+  return "已把当前聊天时间" + (n > 0 ? "推进" : "回拨") + " " + Math.abs(n) + " 分钟。" +
+    "现在：" + (function(){ try{ return RP_WORLDSIM.fmtTime(back); }catch(e){ return back.y + "年" + back.m + "月" + back.d + "日 " + back.min + "分"; } })();
+}
+
 var PHASE3_COMMANDS = [
   {id: "get_appearance", ro: 1,
     desc: "查看当前外观：主题、壁纸来源、字体组、字号档、消息样式、文字阴影、动效",
@@ -1435,6 +1520,20 @@ var PHASE3_COMMANDS = [
     desc: "从当前聊天的行囊移除一件物品（RP_BAGQ.delItem，与行囊页删除同一事实源）；给物品 id 或名字 name，按名多命中报歧义",
     args: "{id | name}", run: cmdDropBagItem,
     summary: function(a){ return "从行囊移除" + (a && a.id ? "物品（id=" + a.id + "）" : "「" + (a && a.name || "?") + "」"); }},
+  {id: "world_state", ro: 1,
+    desc: "查看当前聊天的世界状态摘要：时间（含时辰）、天气、当前地点、在场人物等（RP_WORLDSIM，与世界状态条同一事实源，按会话存）",
+    args: "{}", run: cmdWorldState},
+  {id: "set_weather",
+    desc: "设置当前聊天的世界天气（RP_WORLDSIM.setWeather，与世界状态条天气同一事实源）；可选：晴/多云/阴/雨/雪/雾/雷阵雨，写后读回核对",
+    args: "{weather: 晴|多云|阴|雨|雪|雾|雷阵雨 或 0-6}", run: cmdSetWeather,
+    summary: function(a){ return "把天气改为「" + (a && a.weather != null ? a.weather : "?") + "」"; }},
+  {id: "adjust_world_time",
+    desc: "推进或回拨当前聊天的世界时间（RP_WORLDSIM.adjustTime，与聊天设置页「调整时间」同一入口）：minutes 正数推进、负数回拨，单位分钟；跨天自动换日",
+    args: "{minutes: 正推进 | 负回拨}", run: cmdAdjustWorldTime,
+    summary: function(a){
+      var n = parseInt(a && a.minutes, 10);
+      return "把世界时间" + (n > 0 ? "推进" : "回拨") + " " + (isFinite(n) ? Math.abs(n) : "?") + " 分钟";
+    }},
 ];
 PHASE3_COMMANDS.forEach(function(c){ c._p3 = 1; });
 
