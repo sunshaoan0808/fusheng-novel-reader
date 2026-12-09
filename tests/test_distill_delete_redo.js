@@ -52,7 +52,7 @@ function mkWorld() {
     document: { getElementById: (id) => (id === 'view' ? view : mkEl()),
       querySelectorAll: () => [], querySelector: () => null,
       addEventListener: function () {}, createElement: () => mkEl() },
-    confirm: () => true, alert: () => {},
+    confirm: () => true, alert: () => {}, uiConfirm: async () => true, /* 删除/重蒸确认已走 uiConfirm */
     esc: (s) => String(s == null ? '' : s), icon: () => '',
   };
   sb.window = sb; sb.globalThis = sb;
@@ -78,6 +78,7 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   return { mainKey, redoKeyA, redoKeyB };
 }
 
+async function main(){
 { // 删除：包外状态一并清干净
   const { sb, ls, idb } = mkWorld();
   const P = sb.DISTILL_PACKAGE;
@@ -85,7 +86,7 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   pkg.characters = [{ name: '甲' }, { name: '乙' }];
   P.updatePackage(pkg);
   const keys = seedRun(sb, ls, idb, pkg, '测试书文件');
-  sb.DISTILL_UI.deletePackage(pkg.id);
+  await sb.DISTILL_UI.deletePackage(pkg.id);
   ok(P.getPackage(pkg.id) === null && P.listPackages().length === 0, '删后包本体与索引消失');
   ok(P.getCharacterCard(pkg.id, '甲') === null && P.getData(pkg.id, 'ledger') === null, '删后卡与分区数据消失');
   ok(!ls.has(keys.mainKey) && !idb.has(keys.mainKey), '整本断点 LS+IDB 双清');
@@ -104,7 +105,7 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   pkg.characters = [{ name: '甲' }, { name: '乙' }];
   P.updatePackage(pkg);
   const keys = seedRun(sb, ls, idb, pkg, '测试书文件');
-  sb.DISTILL_UI.redoPackage(pkg.id);
+  await sb.DISTILL_UI.redoPackage(pkg.id);
   const after = P.getPackage(pkg.id);
   ok(!!after && after.characters.length === 2, '重蒸后包与角色名单保留');
   ok(P.getCharacterCard(pkg.id, '甲') === null && P.getData(pkg.id, 'relations') === null && P.getData(pkg.id, 'ledger') === null, '重蒸清掉卡与分区产物');
@@ -114,6 +115,7 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   ok(rec.charModes && rec.charModes['乙'] === 'batch', '待重蒸记录保留档位');
 }
 
+}
 { // 静态接线
   const ui = fs.readFileSync('www/rp/distill_ui.js', 'utf8');
   ok((ui.match(/registerCkptKey\(/g) || []).length >= 4, '三条运行路径都登记断点键（定义+3 调用）');
@@ -163,5 +165,4 @@ function seedRun(sb, ls, idb, pkg, fileName) {
   ok(sb2.S.discovered.length === 0, '不按残余灌入发现结果');
 }
 
-console.log(`distill_delete_redo: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+main().then(()=>{ console.log(`distill_delete_redo: ${pass} pass, ${fail} fail`); process.exit(fail ? 1 : 0); }).catch(e=>{ console.error(e); process.exit(1); });

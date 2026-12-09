@@ -309,12 +309,11 @@ function restoreBackupCard(pkgId, name){
 }
 
 /* 角色页「恢复上一版」入口: 带二次确认, 成功后重绘角色页 (审计发现 #13)。 */
-function restoreBackup(pkgId, name){
+async function restoreBackup(pkgId, name){
   var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
   var b = backups[name];
   if(!b || !b.card){ rpToast("没有可恢复的旧版本"); return; }
-  if(typeof confirm === "function" &&
-     !confirm("恢复 " + name + " 的上一版角色卡？\n\n当前版本会先另存一份（仍可再恢复回来），然后替换为上一版。")) return;
+  if(!(await uiConfirm("恢复上一版", "恢复 " + esc(name) + " 的上一版角色卡？<br><br>当前版本会先另存一份（仍可再恢复回来），然后替换为上一版。", "恢复"))) return;
   if(restoreBackupCard(pkgId, name)){
     openCharacter(pkgId, name);
     if(typeof rpToast === "function") rpToast("已恢复 " + name + " 的上一版");
@@ -1069,11 +1068,11 @@ function renderDistill(){
   </div><div id="d_results"></div>`;
 }
 
-function abortDistill(){
+async function abortDistill(){
   var run = viewedRun();
   if(!run) return;
   if(typeof confirm === "function" &&
-     !confirm("中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。")) return;
+     !(await uiConfirm("中止蒸馏", "中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。", "中止"))) return;
   run.aborted = true;
   run.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
   /* 立刻掐断在飞的请求: 旧实现只立旗, 在飞调用要等 120s 超时×3 重试
@@ -2091,8 +2090,7 @@ async function startUpgrade(pkgId, name){
   }
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
-  if(typeof confirm === "function" &&
-     !confirm("给 " + name + " 精蒸补蒸？\n\n会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。\n完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。")) return;
+  if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸"))) return;
 
   /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
   try{
@@ -2483,23 +2481,23 @@ function deleteOnePackage(pkgId){
   DISTILL_PACKAGE.deletePackage(pkgId);
 }
 
-function deletePackageFlow(pkgId){
+async function deletePackageFlow(pkgId){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
   if(typeof confirm === "function" &&
-     !confirm("删除剧本包《" + pkg.novel + "》？\n角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。")) return;
+     !(await uiConfirm("删除剧本包", "删除剧本包《" + esc(pkg.novel) + "》？<br>角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。", "删除"))) return;
   deleteOnePackage(pkgId);
   render();
 }
 
-function deletePackagesFlow(ids){
+async function deletePackagesFlow(ids){
   if(!ids.length){ rpToast("先勾选要删除的剧本包"); return; }
   var names = ids.map(function(id){
     var p = DISTILL_PACKAGE.getPackage(id);
     return p ? "《" + p.novel + "》" : id;
   });
   if(typeof confirm === "function" &&
-     !confirm("删除 " + ids.length + " 个剧本包？\n" + names.join("、") + "\n角色卡、关系、剧情、世界书、断点都会删除，无法恢复。")) return;
+     !(await uiConfirm("批量删除剧本包", "删除 " + ids.length + " 个剧本包？<br>" + esc(names.join("、")) + "<br>角色卡、关系、剧情、世界书、断点都会删除，无法恢复。", "删除"))) return;
   ids.forEach(deleteOnePackage);
   S.pkgSel = {};
   S.pkgSelMode = false;
@@ -2541,12 +2539,12 @@ var REDO_KEY = "nd_distill_redo";
 function readRedoRec(){
   try{ return JSON.parse(localStorage.getItem(REDO_KEY) || "null"); }catch(e){ return null; }
 }
-function redoPackageFlow(pkgId){
+async function redoPackageFlow(pkgId){
   if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
   if(typeof confirm === "function" &&
-     !confirm("重新蒸馏《" + pkg.novel + "》？\n将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。\n重新选择一次这本书的文件即可开始，无法恢复。")) return;
+     !(await uiConfirm("重新蒸馏", "重新蒸馏《" + esc(pkg.novel) + "》？<br>将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。<br>重新选择一次这本书的文件即可开始，无法恢复。", "重新蒸馏"))) return;
   var sess = readSession(pkgId);
   var rec = {pkgId: pkgId, novel: pkg.novel,
     fileName: (sess && sess.fileName) || pkg.novel,
@@ -2678,8 +2676,8 @@ function saveFact(pkgId, charName, factIndex){
   showProvenance(pkgId, charName);
 }
 
-function deleteFact(pkgId, charName, factIndex){
-  if(!confirm("确定删除这条事实吗？")) return;
+async function deleteFact(pkgId, charName, factIndex){
+  if(!(await uiConfirm("删除事实", "确定删除这条事实吗？", "删除"))) return;
   DISTILL_LIBRARY.deleteFact(pkgId, charName, factIndex);
   showProvenance(pkgId, charName);
 }
@@ -2710,8 +2708,8 @@ function addFact(pkgId, charName){
   };
 }
 
-function recompileCard(pkgId, charName){
-  if(!confirm("将根据当前资料库事实重新生成角色卡，确定吗？")) return;
+async function recompileCard(pkgId, charName){
+  if(!(await uiConfirm("重新生成角色卡", "将根据当前资料库事实重新生成角色卡，确定吗？", "重新生成"))) return;
   try{
     DISTILL_LIBRARY.recompileCard(pkgId, charName);
     openCharacter(pkgId, charName);
@@ -2721,7 +2719,7 @@ function recompileCard(pkgId, charName){
 }
 
 async function regenOpenings(pkgId, charName){
-  if(!confirm("重新生成开场白？")) return;
+  if(!(await uiConfirm("重新生成开场白", "重新生成开场白？", "重新生成"))) return;
   var card = DISTILL_PACKAGE.getCharacterCard(pkgId, charName);
   if(!card) return;
   try{
@@ -2821,7 +2819,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     else rpToast("生成失败");
   },
   autoExtractFacts: async function(pkgId, name){
-    if(!confirm("自动抽取 " + name + " 的事实？(1 次模型调用)")) return;
+    if(!(await uiConfirm("自动抽取事实", "自动抽取 " + esc(name) + " 的事实？（1 次模型调用）", "抽取"))) return;
     var facts = await DISTILL_LIBRARY.autoExtract(pkgId, name, {
       onProgress: function(msg){ console.warn(msg); }
     });
@@ -2865,7 +2863,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       if(!sel) return;
       name = sel;
     }
-    if(!confirm("对 " + name + " 运行9道人格探针？(约 18 次模型调用)")) return;
+    if(!(await uiConfirm("人格探针", "对 " + esc(name) + " 运行 9 道人格探针？（约 18 次模型调用）", "运行"))) return;
     var v = document.getElementById("view");
     v.innerHTML = `<h2 class="sec">🎭 人格探针 · ${esc(name)}</h2><div id="probeProg" style="font-size:calc(14px * var(--fs))"></div><div id="probeLog"></div>`;
     var result = await DISTILL_PROBES.probe(id, name, {
@@ -2933,7 +2931,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   runAudit: async function(id){
     var cards = DISTILL_PACKAGE.listCharacterCards(id);
     if(!cards.length){ rpToast("没有角色卡"); return; }
-    if(!confirm("审计 " + cards.length + " 个角色? (每人 1 次模型调用)")) return;
+    if(!(await uiConfirm("审计角色", "审计 " + cards.length + " 个角色？（每人 1 次模型调用）", "审计"))) return;
     var v = document.getElementById("view");
     v.innerHTML = `<h2 class="sec">🔍 审计中...</h2><div id="auditProg" style="font-size:calc(14px * var(--fs))"></div>`;
     var results = await DISTILL_AUDITOR.auditAll(id, cards.map(function(c){ return c.name; }), {
@@ -2973,7 +2971,7 @@ function failNotice(act, err){
   try{ if(typeof rpToast === "function") rpToast("操作失败（" + act + "）：" + msg); else alert("操作失败（" + act + "）：" + msg); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
-function onDelegatedClick(e){
+async function onDelegatedClick(e){
   var el = null;
   try{ el = (e.target && e.target.closest) ? e.target.closest("[data-dact]") : null; }
   catch(err){ el = null; }
@@ -3032,7 +3030,7 @@ function onDelegatedClick(e){
       case "showStyleDetail": api.showStyleDetail(d.did); break;
       case "useStyle": api.useStyle(d.did); break;
       case "deleteStyle":
-        if(confirm("删除？")){ DISTILL_STYLE.deleteCard(d.did); api.showStyles(); }
+        if(await uiConfirm("删除文风卡", "删除这张文风卡？", "删除")){ DISTILL_STYLE.deleteCard(d.did); api.showStyles(); }
         break;
     }
   }catch(err){ failNotice(act, err); }
