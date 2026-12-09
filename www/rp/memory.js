@@ -15,23 +15,65 @@ function get(runId, name){
 /* v37 性能: 解析缓存（挂在函数对象上，兼容按段抽取的测试）。
  * 同一轮消息里 maybeAnalyze / renderBudgeted / retrieveApex 会各读一次，
  * 原先每次都 JSON.parse 整份记忆；现在按原始串命中缓存。 */
+var key = memKey(runId, name), raw = null;
 try {
-var raw = localStorage.getItem(memKey(runId, name));
-if(raw == null){ get.__raw = null; get.__data = null; return null; }
-if(get.__raw === raw) return get.__data;
+raw = localStorage.getItem(key);
+if(raw == null){ get.__key = key; get.__raw = null; get.__data = null; return null; }
+if(get.__key === key && get.__raw === raw) return get.__data;
 var v = JSON.parse(raw) || null;
-get.__raw = raw; get.__data = v;
+get.__key = key; get.__raw = raw; get.__data = v;
 return v;
 }
-catch(e){ return null;}
+catch(e){
+/* 损坏的原始串不能清掉本角色最后一份成功解析的内存副本；缓存按角色键隔离。 */
+var cached = get.__key === key && get.__data != null ? get.__data : null;
+if(cached) get.__raw = raw;
+typeof RP_WARN!=="undefined"&&RP_WARN.saveFail(cached ? "长期记忆读取失败，已回退到上次成功的内存副本" : "长期记忆读取失败", e);
+return cached;
+}
+}
+/* 配额异常路径：三库各裁一个最旧逻辑条目，永久事件仍按 pruneEvents 保留；
+ * long 最旧内容在前，裁掉前半。只在原写失败后构造瘦身副本，不改调用方对象。 */
+function slimForRetry(m){
+var src = m && typeof m === "object" ? m : {}, slim = {}, k;
+for(k in src) slim[k] = src[k];
+var apex = _apexW();
+["profile3", "record3"].forEach(function(key){
+var arr = Array.isArray(src[key]) ? src[key] : null;
+if(!arr || !arr.length) return;
+if(!apex){ slim[key] = arr.slice(1); return; }
+var keep = RP_APEX.latestOf(arr).length - 1;
+slim[key] = keep > 0 ? RP_APEX.capLogical(arr, keep) : [];
+});
+var events = Array.isArray(src.event3) ? src.event3 : null;
+if(events && events.length){
+var latest = apex ? RP_APEX.latestOf(events) : events;
+var keep = latest.length - 1;
+slim.event3 = keep > 0 ? pruneEvents(events, keep) : ((latest[0] && latest[0].perm) ? events : []);
+}
+var long = String(src.long || "");
+if(long) slim.long = long.slice(Math.ceil(long.length / 2));
+return slim;
 }
 function save(runId, name, m){
+var key = memKey(runId, name);
 try {
 var s = JSON.stringify(m);
-localStorage.setItem(memKey(runId, name), s);
-get.__raw = s; get.__data = m;   /* 同步刷新缓存 */
+localStorage.setItem(key, s);
+get.__key = key; get.__raw = s; get.__data = m;   /* 同步刷新缓存 */
+return true;
 }
-catch(e){ typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("长期记忆保存失败", e); }
+catch(e){
+try {
+var slim = slimForRetry(m), retryRaw = JSON.stringify(slim);
+localStorage.setItem(key, retryRaw);
+get.__key = key; get.__raw = retryRaw; get.__data = slim;
+return true;
+} catch(e2){
+typeof RP_WARN!=="undefined"&&RP_WARN.saveFail("长期记忆保存失败（瘦身重试后仍失败）", e2);
+return false;
+}
+}
 }
 function clear(runId, name){
 try { localStorage.removeItem(memKey(runId, name));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -173,13 +215,13 @@ seedStores(st);
 save(runId, name, st);
 return st;
 }
-/* 事件同类判定: topic 共有 bigram >= 2 则视为同类 (启发式, 演化合并用) */
+/* 事件同类判定: topic 共有 bigram >= 3 才合并；两个共有 bigram 仅是共同场景，不足以判同事件。 */
 function eventSimilar(a, topicB){
 var ba = {}, i, ta = String((a && a.topic) || "");
 for(i = 0; i < ta.length - 1; i++) ba[ta.substr(i, 2)] = 1;
 var tb = String(topicB || ""), hit = 0;
 for(i = 0; i < tb.length - 1; i++) if(ba[tb.substr(i, 2)]) hit++;
-return hit >= 2;
+return hit >= 3;
 }
 /* LeanMem Controlled Writing: 分流输出 profile/event/record; 低信息量周期直接 drop。 */
 function buildAnalysisPrompt3(name, cardHint, st, newMsgs){
@@ -232,7 +274,7 @@ var p3Void = _voidIds(p3), e3Void = _voidIds(e3);
 /* appendVersion 会把 payload 的字段盖到版本对象上, id 必须走 logicalId 参数, 故剥掉 */
 function p3payload(rec){ var o = {}; for(var k in rec) if(k !== "id") o[k] = rec[k]; return o; }
 if(!o.drop){
-/* profile: 只追加/覆盖 (新条目包含旧条目或反之 -> 替换, 否则追加);
+/* profile: 只追加/覆盖 (精确文本匹配 -> 替换, 扩展/收缩文本均作为新条目, 避免子串吞并);
  * 条目可为字符串或 {text, relationship} 对象 (第 3 项: relationship 段 stage/boundaries/type/communicationPreferences/currentLocation) */
 (o.profile || []).forEach(function(it){
 var tx, rel = null;
@@ -242,7 +284,7 @@ if(!tx) return;
 var found = -1, foundVoid = false;
 for(var i = 0; i < p3.length; i++){
 var e = String(p3[i].text || "");
-if(e && (e.indexOf(tx) >= 0 || tx.indexOf(e) >= 0)){
+if(e === tx){
 if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 }
 }
@@ -276,7 +318,7 @@ var cat = FACT_CATS.indexOf(f.cat) >= 0 ? f.cat : "其他";
 var dup = false;
 for(var i = 0; i < p3.length; i++){
 var e = String(p3[i].text || "");
-if(e && (e.indexOf(tx) >= 0 || tx.indexOf(e) >= 0)){ dup = true; break; }
+if(e === tx){ dup = true; break; }
 }
 if(dup) return;
 if(_fc + tx.length > FACTS_MAX_CHARS) return; /* 自动抽取超限静默跳过, 不挤掉已有 */
@@ -870,7 +912,16 @@ return {mood: mood, short: short, long: long, updatedAt: Date.now()};
 /* 每周期跑一次分析。返回 {analyzed}。
  * P0-4: 水位改 msg_id 制 (up_to_msg_id): 新消息 = 该 id 之后的消息;
  * 老 up_to(索引) 做一次性迁移; delMsg/历史裁剪后水位不错位。 */
+var inFlight = new Map();
 async function maybeAnalyze(runId, name, history, cfg, callChat, cardHint, force){
+var key = String(runId) + "\n" + String(name);
+/* 同角色后到者直接跳过：避免重复 LLM 调用和无界排队；下一周期会按已提交水位继续。 */
+if(inFlight.has(key)) return {analyzed: false, skipped: "inFlight"};
+inFlight.set(key, true);
+try { return await maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force); }
+finally { inFlight.delete(key); }
+}
+async function maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force){
 if(collectPaused() && !force) return {analyzed: false, paused: true};
 var st = get(runId, name);
 var lean = leanmemOn();
@@ -915,7 +966,10 @@ if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
 var lastM = history[history.length - 1];
 next.up_to = history.length;
 next.up_to_msg_id = (lastM && (lastM.mid || lastM.id)) || upId || null;
-save(runId, name, next);
+if(!save(runId, name, next)){
+setMemStatus(runId, name, "fail");
+return {analyzed: false, saveFailed: true};
+}
 setMemStatus(runId, name, "done");
 return {analyzed: true};
 }

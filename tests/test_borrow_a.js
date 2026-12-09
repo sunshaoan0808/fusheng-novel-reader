@@ -19,7 +19,9 @@ const localStorage = {
   removeItem: (k)=>{ delete store[k]; },
 };
 let rpcfg = {leanmem: true};
-const ctx3 = {console, localStorage, getRpCfg: ()=>Object.assign({}, rpcfg)};
+const warnings = [];
+const ctx3 = {console, localStorage, getRpCfg: ()=>Object.assign({}, rpcfg),
+  RP_WARN: {saveFail: (msg, err)=>warnings.push({msg, err})}};
 vm.createContext(ctx3);
 vm.runInContext(fs.readFileSync(WWW + "/rp/memory.js", "utf8"), ctx3);
 const RP_MEM = vm.runInContext("RP_MEM", ctx3);
@@ -184,6 +186,36 @@ const oldEv = {migrated3: true, profile3: [], record3: [],
   event3: [{id: 1, topic: "旧事", t_anchor: "昨天", state: "旧态"}]};
 const oldEvOut = RP_MEM.parseState3(JSON.stringify({drop: false, event: [], profile: [], facts: [], record: []}), oldEv);
 t("老 event3 缺字段读取容错", oldEvOut.event3[0].location === undefined && oldEvOut.event3[0].topic === "旧事");
+
+/* P0-4: profile3 精确去重，扩展事实不被较短的子串吞掉 */
+const p0ProfilePrev = {migrated3: true, short: [], long: "", event3: [], record3: [],
+  profile3: [{id: 1, text: "喜欢吃甜点", updatedAt: 1}]};
+const p0ProfileOut = RP_MEM.parseState3(JSON.stringify({drop: false,
+  profile: ["喜欢吃甜点和酸奶"], facts: [], event: [], record: []}), p0ProfilePrev);
+t("P0-4: 子串扩展 profile 独立入库", p0ProfileOut.profile3.length === 2
+  && p0ProfileOut.profile3.some(p=>p.text === "喜欢吃甜点")
+  && p0ProfileOut.profile3.some(p=>p.text === "喜欢吃甜点和酸奶"));
+const p0ProfileDup = RP_MEM.parseState3(JSON.stringify({drop: false,
+  profile: ["喜欢吃甜点"], facts: [], event: [], record: []}), p0ProfileOut);
+t("P0-4: 精确重复 profile 仍去重", p0ProfileDup.profile3.length === 2);
+const p0FactsOut = RP_MEM.parseState3(JSON.stringify({drop: false, profile: [],
+  facts: [{text: "喜欢吃甜点和酸奶", cat: "偏好"}], event: [], record: []}), p0ProfilePrev);
+t("P0-4: facts 同样不被子串误去重", p0FactsOut.profile3.length === 2
+  && p0FactsOut.profile3.some(p=>p.fact && p.text === "喜欢吃甜点和酸奶"));
+
+/* P0-5 + 审计附录 A: 共同场景不合并，同事件复述仍合并 */
+t("P0-5: 附录A 买点心/买衣裳不相似", RP_MEM.eventSimilar({topic: "逛街买点心"}, "一起逛街买衣裳") === false);
+t("P0-5: 附录A 吵架离家/摔门不相似", RP_MEM.eventSimilar({topic: "吵架离家"}, "吵架摔门") === false);
+t("P0-5: 同事件复述仍相似", RP_MEM.eventSimilar({topic: "逛街买点心"}, "一起逛街买了点心") === true);
+const p0EventBase = RP_MEM.parseState3(JSON.stringify({drop: false, profile: [], facts: [], record: [],
+  event: [{topic: "逛街买点心", t_anchor: "昨天", state: "买了点心"}]}), {});
+const p0EventDiff = RP_MEM.parseState3(JSON.stringify({drop: false, profile: [], facts: [], record: [],
+  event: [{topic: "一起逛街买衣裳", t_anchor: "今天", state: "买了衣裳"}]}), p0EventBase);
+t("P0-5: 不同事件实际分条保存", p0EventDiff.event3.length === 2);
+const p0EventSame = RP_MEM.parseState3(JSON.stringify({drop: false, profile: [], facts: [], record: [],
+  event: [{topic: "一起逛街买了点心", t_anchor: "昨天", state: "大家很开心"}]}), p0EventBase);
+t("P0-5: 同事件复述实际演化合并", p0EventSame.event3.length === 1 && p0EventSame.event3[0].merged === 2
+  && p0EventSame.event3[0].state.includes("大家很开心"));
 /* relationship 段 */
 const relJSON = JSON.stringify({drop: false, profile: [
   {text: "与宝玉渐近", relationship: {stage: "暧昧", boundaries: "发乎情", type: "爱情", communicationPreferences: "含蓄", currentLocation: "大观园"}},
@@ -205,6 +237,82 @@ t("字符串 profile 条目仍兼容", relSt.profile3[1].text === "喜欢吃甜�
   t("maybeAnalyze 水位推进到最后消息", r.analyzed === true && wst.up_to_msg_id === "m11" && wst.up_to === 12);
   t("maybeAnalyze 写入 facts 自动区", (wst.profile3 || []).some(p=>p.fact && p.auto && p.text === "爱穿白衣"));
   t("maybeAnalyze 写入 event 结构化字段", (wst.event3 || []).some(e=>e.location === "园中"));
+
+  /* P0-2: 坏 JSON 回退到同角色最后成功解析的内存副本 */
+  const badKey = "nd_mem2_p0-badjson_甲";
+  RP_MEM.save("p0-badjson", "甲", {migrated3: true, short: [{id: 1, fact: "不能丢"}], long: "旧印象",
+    profile3: [], event3: [], record3: []});
+  store[badKey] = "{not-json";
+  const recovered = RP_MEM.get("p0-badjson", "甲");
+  t("P0-2: 坏 JSON 恢复最后内存副本", recovered && recovered.short[0].fact === "不能丢" && recovered.long === "旧印象");
+  t("P0-2: 回退发出 RP_WARN", warnings.some(w=>w.msg.includes("回退") && w.msg.includes("长期记忆读取失败")));
+  store["nd_mem2_p0-badjson-empty_乙"] = "{still-not-json";
+  t("P0-2: 无同角色副本才返回 null", RP_MEM.get("p0-badjson-empty", "乙") === null);
+
+  /* P0-1: 同 runId+name 后到者跳过，不同角色不被全局锁阻塞 */
+  let releaseAnalysis = null, lockCalls = 0;
+  const firstAnalysis = RP_MEM.maybeAnalyze("p0-lock", "甲", hist, {}, ()=>{
+    lockCalls++;
+    return new Promise(resolve=>{ releaseAnalysis = resolve; });
+  }, "");
+  const skippedAnalysis = await RP_MEM.maybeAnalyze("p0-lock", "甲", hist, {}, async ()=>fakeJSON, "");
+  t("P0-1: 同角色并发重入跳过且只调用一次模型", skippedAnalysis.skipped === "inFlight" && lockCalls === 1);
+  const otherAnalysis = await RP_MEM.maybeAnalyze("p0-lock", "乙", hist, {}, async ()=>fakeJSON, "");
+  t("P0-1: 不同角色可并行分析", otherAnalysis.analyzed === true);
+  releaseAnalysis(fakeJSON);
+  const firstResult = await firstAnalysis;
+  t("P0-1: 首个分析正常提交", firstResult.analyzed === true && RP_MEM.get("p0-lock", "甲").up_to_msg_id === "m11");
+  const afterFlight = await RP_MEM.maybeAnalyze("p0-lock", "甲", hist, {}, async ()=>fakeJSON, "");
+  t("P0-1: 完成后释放 inFlight", afterFlight.skipped !== "inFlight");
+
+  /* P0-3: 首次配额失败按既有口径瘦身重试；仍失败必须返回 false */
+  const normalSet = localStorage.setItem;
+  const quotaKey = "nd_mem2_p0-quota_甲";
+  let quotaAttempts = 0;
+  localStorage.setItem = (k, v)=>{
+    if(k === quotaKey){
+      quotaAttempts++;
+      if(quotaAttempts === 1){ const err = new Error("quota"); err.name = "QuotaExceededError"; throw err; }
+    }
+    normalSet(k, v);
+  };
+  const quotaState = {migrated3: true, short: [], long: "旧印象新印象",
+    profile3: [{id: 1, text: "旧画像"}, {id: 2, text: "新画像"}],
+    event3: [{id: 1, topic: "最旧事件"}, {id: 2, topic: "永久事件", perm: true}, {id: 3, topic: "最新事件"}],
+    record3: [{id: 1, gist: "旧记录"}, {id: 2, gist: "新记录"}]};
+  let quotaSaved;
+  try { quotaSaved = RP_MEM.save("p0-quota", "甲", quotaState); }
+  finally { localStorage.setItem = normalSet; }
+  const quotaStored = JSON.parse(store[quotaKey]);
+  t("P0-3: 配额失败只重试一次并成功", quotaSaved === true && quotaAttempts === 2);
+  t("P0-3: 重试裁掉各库最旧条目", quotaStored.profile3.length === 1 && quotaStored.profile3[0].text === "新画像"
+    && quotaStored.record3.length === 1 && quotaStored.record3[0].gist === "新记录"
+    && !quotaStored.event3.some(e=>e.id === 1) && quotaStored.event3.some(e=>e.id === 3));
+  t("P0-3: 瘦身仍保留永久事件", quotaStored.event3.some(e=>e.id === 2 && e.perm));
+  t("P0-3: 异常瘦身不修改调用方对象", quotaState.profile3.length === 2 && quotaState.event3.length === 3);
+
+  const failKey = "nd_mem2_p0-savefail_甲";
+  RP_MEM.save("p0-savefail", "甲", {migrated3: true, short: [], long: "", up_to: 0,
+    profile3: [], event3: [], record3: []});
+  let failAttempts = 0, failAnalysis;
+  localStorage.setItem = (k, v)=>{
+    if(k === failKey){ failAttempts++; const err = new Error("quota"); err.name = "QuotaExceededError"; throw err; }
+    normalSet(k, v);
+  };
+  try { failAnalysis = await RP_MEM.maybeAnalyze("p0-savefail", "甲", hist, {}, async ()=>fakeJSON, ""); }
+  finally { localStorage.setItem = normalSet; }
+  t("P0-3: 重试仍失败只写两次", failAttempts === 2);
+  t("P0-3: 最终失败对调用方可见", failAnalysis.analyzed === false && failAnalysis.saveFailed === true
+    && RP_MEM.getMemStatus("p0-savefail", "甲").state === "fail");
+  let directAttempts = 0, directResult;
+  localStorage.setItem = (k, v)=>{
+    if(k === failKey){ directAttempts++; const err = new Error("quota"); err.name = "QuotaExceededError"; throw err; }
+    normalSet(k, v);
+  };
+  try { directResult = RP_MEM.save("p0-savefail", "甲", {migrated3: true, event3: [{id: 1, topic: "无法保存"}]}); }
+  finally { localStorage.setItem = normalSet; }
+  t("P0-3: save 最终失败返回 false 并告警", directResult === false && directAttempts === 2
+    && warnings.some(w=>w.msg.includes("瘦身重试后仍失败")));
 
 /* ================= 第 4 项: Facts 独立产品面 ================= */
   t("FACT_CATS 五分类", JSON.stringify(RP_MEM.FACT_CATS) === JSON.stringify(["外貌", "怪癖", "关系", "偏好", "其他"]));

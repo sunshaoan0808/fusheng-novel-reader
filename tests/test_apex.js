@@ -67,10 +67,10 @@ const ana2 = JSON.stringify({drop: false, profile: ["喜欢吃甜点和酸奶"],
 event: [{topic: "一起逛街买点心", t_anchor: "今天", state: "又去了"}],
 record: []});
 let next2 = RP_MEM.parseState3(ana2, RP_MEM.get("w1", "乙"), null);
-t("profile 改写追加 v2", next2.profile3.length === 2);
-let lp = RP_APEX.latestOf(next2.profile3)[0];
-t("profile 最新版是新文本", lp.v === 2 && lp.text === "喜欢吃甜点和酸奶" && lp.supersedes === next2.profile3[0].vid);
-t("profile v1 仍在", RP_APEX.versionsOf(next2.profile3, lp.id)[0].text === "喜欢吃甜点");
+t("P0-4: 扩展文本不再作为旧事实版本吞并", next2.profile3.length === 2 && RP_APEX.latestOf(next2.profile3).length === 2);
+let lp = RP_APEX.latestOf(next2.profile3).filter(e=>e.text === "喜欢吃甜点和酸奶")[0];
+t("P0-4: 扩展文本是独立 v1", lp && lp.v === 1 && lp.id !== next2.profile3[0].id && lp.supersedes === null);
+t("P0-4: 原短文本仍独立保留", next2.profile3[0].text === "喜欢吃甜点" && next2.profile3[0].v === 1);
 let le = RP_APEX.latestOf(next2.event3)[0];
 t("event 演化追加 merged=2", le.v === 2 && (le.merged || 0) === 2 && le.state.indexOf("又去了") >= 0);
 t("event v1 仍在", next2.event3.length === 2 && RP_APEX.versionsOf(next2.event3, le.id)[0].state === "很开心");
