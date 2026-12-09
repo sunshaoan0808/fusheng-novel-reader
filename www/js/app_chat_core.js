@@ -791,15 +791,63 @@ const _ops = (typeof cardOpenings === "function") ? cardOpenings(CHAT.runId, CHA
 if(_po != null && _ops[_po]){
 saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:_ops[_po].text, ts:Date.now()}]); renderChat();
 }else{
-RP.greeting(CHAT.runId, CHAT.name, cfg, run.novel).then(g=>{
-/* P1-4: 写前再确认——await 窗口内用户可能已发消息；读失败则放弃写入 */
-let _h2 = null;
-try{ _h2 = getHist(k); }catch(e){ return; }
-if(_h2.length) return;
-saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:g, ts:Date.now()}]); renderChat();
-});
+greetRetry(CHAT.runId, CHAT.name, cfg, run.novel); /* P0: 等待占位 + 失败错误气泡/重试; P1-4 写前再确认在函数内保留 */
 }
 }
+}
+
+/* ================= 开局招呼语：等待占位 + 失败重试 (P0, aibox 审计) =================
+ * 首次开局与「重试」共用。无参调用（重试按钮）时取 window.__greetCtx。
+ * 取舍：runId/name 在发起时固定，聊天已切换则失效不执行；cfg 每次优先 getCfg() 重读。
+ * 占位/错误气泡均为临时 DOM，不写入历史存档。 */
+function greetRetry(runId, name, cfg0, novel){
+  if(runId === undefined){
+    const s = window.__greetCtx; if(!s) return;
+    runId = s.runId; name = s.name; cfg0 = s.cfg; novel = s.novel;
+  }
+  if(typeof CHAT === "undefined" || !CHAT || CHAT.runId !== runId || CHAT.name !== name){ window.__greetCtx = null; return; }
+  const log = document.getElementById("chatlog"); if(!log) return;
+  const k = chatKey(runId, name);
+  let _h1 = null;
+  try{ _h1 = getHist(k); }catch(e){ return; }
+  if(_h1.length){ window.__greetCtx = null; return; }
+  window.__greetCtx = {runId: runId, name: name, cfg: cfg0, novel: novel};
+  const seq = window.__greetSeq = (window.__greetSeq || 0) + 1;
+  const alive = () => seq === window.__greetSeq && CHAT && CHAT.runId === runId && CHAT.name === name;
+  let cfgNow = cfg0;
+  try{ if(typeof getCfg === "function") cfgNow = getCfg() || cfg0; }catch(e){ cfgNow = cfg0; }
+  const paint = (html) => {
+    const lg = document.getElementById("chatlog"); if(!lg) return;
+    let el = document.getElementById("greetPending");
+    if(!el){ el = document.createElement("div"); el.id = "greetPending"; el.className = "msg"; lg.appendChild(el); }
+    el.innerHTML = `<div class="msgcol"><div class="bubble">${html}</div></div>`;
+    lg.scrollTop = lg.scrollHeight;
+  };
+  const clear = () => { const el = document.getElementById("greetPending"); if(el) el.remove(); };
+  paint(`<span style="opacity:.7">${escH(name)} 正在走来……</span>`);
+  Promise.resolve().then(() => RP.greeting(runId, name, cfgNow, novel)).then(g => {
+    /* P1-4: 写前再确认——await 窗口内用户可能已发消息；读失败则放弃写入 */
+    let _h2 = null;
+    try{ _h2 = getHist(k); }catch(e){ if(alive()) clear(); return; }
+    if(_h2.length){ if(alive()) clear(); return; }
+    saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:g, ts:Date.now()}]);
+    window.__greetCtx = null;
+    if(alive()){ clear(); renderChat(); }
+  }).catch(err => {
+    console.warn("[fusheng] greeting failed", err && err.message || err);
+    if(!alive()) return;
+    let _h3 = null;
+    try{ _h3 = getHist(k); }catch(e){ _h3 = null; }
+    if(_h3 && _h3.length){ clear(); return; }
+    const m = String(err && (err.message || err.status) || err || "");
+    const why = /401|403|unauthori|forbidden|invalid.*key|api.?key/i.test(m) ? "API Key 无效或无权限"
+              : /timeout|timed out|abort/i.test(m) ? "请求超时"
+              : /network|failed to fetch|load failed|offline/i.test(m) ? "网络连接异常"
+              : "接口返回错误";
+    paint(`⚠️ 开场招呼生成失败（可能原因：${why}）。可检查网络或「我的 · 设置」里的 API 地址/Key/模型。`
+      + (m ? `<div style="margin-top:4px;opacity:.6">${escH(m.slice(0,160))}</div>` : "")
+      + `<div style="margin-top:8px"><button class="ditem" onclick="greetRetry()">↻ 重试</button></div>`);
+  });
 }
 
 /* ================= 聊天内快速切换模型 (2026-12-08) =================
