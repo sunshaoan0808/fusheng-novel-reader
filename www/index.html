@@ -47,16 +47,19 @@ try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
     <button data-nav="me" data-ico="user">我的</button>
   </nav>
 </div>
+<script src="icons.js"></script>
+<script>/* v40 UI：底栏图标 + 文字（图标由 data-ico 指定，复用 icons.js）。
+ * 提前到 data.js 之前执行（aibox P1）: 原先排在几个大数据文件之后, 冷启动首屏先出
+ * 纯文字底栏与空灯泡按钮、图标随后跳入; 现在导航与顶栏图标赶在首绘前就位。 */
+try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
+  b.innerHTML = '<span class="nav-ico" aria-hidden="true">' + icon(b.dataset.ico, 20) + '</span><span class="nav-lb">' + b.textContent + '</span>';
+}); }catch(e){}
+try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(e){}</script>
 <script src="data.js"></script>
 <script src="data/originals_index.js"></script>
 <script src="data/charimg.js"></script>
 <script src="data/avatars.js"></script>
 <script src="data/covers.js"></script>
-<script src="icons.js"></script>
-<script>/* v40 UI：底栏图标 + 文字（图标由 data-ico 指定，复用 icons.js） */
-try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
-  b.innerHTML = '<span class="nav-ico" aria-hidden="true">' + icon(b.dataset.ico, 20) + '</span><span class="nav-lb">' + b.textContent + '</span>';
-}); }catch(e){}</script>
 <script src="data/char_plots.js"></script>
 <script src="data/foreshadow_cal.js"></script>
 <script src="rp/foreshadow.js"></script>
@@ -207,8 +210,7 @@ try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
 <button id="asst_fab" type="button" title="浮生小助手" aria-label="浮生小助手"></button>
 <script>document.getElementById("asst_fab").innerHTML = icon("lightbulb",20);
 /* v42：小助手是「功能用法 / 帮你建角色、世界书」的帮手。悬浮球只留在聊天沉浸态（v41 为它留好的位置），
-   其它页面收进顶栏右侧的灯泡按钮，不再浮在书封/设置项上。 */
-try{ document.getElementById("tbasst").innerHTML = icon("lightbulb",18); }catch(e){}</script>
+   其它页面收进顶栏右侧的灯泡按钮，不再浮在书封/设置项上（顶栏灯泡图标已在首屏脚本提前注入）。 */</script>
 <script>
 /* 小助手悬浮球：可拖动，点按打开；位置记忆 */
 (function(){
