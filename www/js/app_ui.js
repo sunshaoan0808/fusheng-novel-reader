@@ -94,9 +94,13 @@ function showPenWait(){
   if(!log) return;
   hidePenWait();
   const emp = log.querySelector(".empty"); if(emp) emp.remove();
+  let stick = true; /* 插入前判定贴底: 插入后 scrollHeight 变大会误判 (aibox P1) */
+  try{ stick = (typeof chatNearBottom === "function") ? !!chatNearBottom() : true; }catch(e){ stick = true; console.warn('[fusheng]', e && e.message || e); }
   log.insertAdjacentHTML("beforeend", penWaitHTML(penWaitName()));
-  try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(stick){ /* 仅真滚动时标记程序滚动, 避免悬空标记吞掉用户下一次上滑 */
+    try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
 }
 window.showPenWait = showPenWait;
 window.hidePenWait = hidePenWait;
@@ -443,8 +447,25 @@ function shelfLastChat(){
   const st = shelfStatsAll()[v] || {};
   if(!h.length && !(st.s > 0)) return null;
   let snip = "";
-  for(let j = h.length - 1; j >= 0; j--){ if(h[j] && h[j].role === "assistant" && h[j].content){ snip = String(h[j].content); break; } }
-  if(!snip && h.length) snip = String((h[h.length - 1] || {}).content || ""); /* 只有用户句时退而用最后一句，不留空摘要 */
+  const stripSnip = (m, idx)=>{ /* 协议剥离 (aibox P1); 不可用/异常时回落原文 */
+    let s = String(m.content);
+    if(typeof stripAssistantBody !== "function") return s;
+    try{
+      const r = stripAssistantBody(m, idx, idx === h.length - 1);
+      if(r && typeof r.body === "string") s = r.body;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); return String(m.content); }
+    return s
+      .replace(/<(scene|diary)\b[^>]*>[\s\S]*$/i, "")   /* 未闭合协议块(截断)整体去掉 */
+      .replace(/<\/?[a-z][\w-]*\b[^>]*>/gi, "")        /* 残留标签 */
+      .split(/\n/).filter(l => !/^\s*(地点|天气|时间|人物|在场|场景)\s*[：:]\s*$/.test(l)).join("\n"); /* 孤立场景字段名(白名单, 防误删正文短行) */
+  };
+  for(let j = h.length - 1; j >= 0; j--){
+    if(h[j] && h[j].role === "assistant" && h[j].content){
+      const s2 = stripSnip(h[j], j).trim();
+      if(s2){ snip = s2; break; } /* 纯卡片/纯场景消息剥空后继续往前找 */
+    }
+  }
+  if(!snip && h.length){ const _last = h[h.length - 1] || {}; snip = _last.role === "assistant" ? stripSnip(_last, h.length - 1) : String(_last.content || ""); } /* 兜底也剥协议: AI 句不裸奔, 只有用户句才用原句 */
   snip = snip.replace(/[*#>`]/g, "").replace(/\s+/g, " ").trim();
   const tail = h.length ? h[h.length - 1] : null;
   const ts = Math.max(Number(st.last) || 0, (tail && Number(tail.ts)) || 0);
