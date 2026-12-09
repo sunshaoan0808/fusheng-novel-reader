@@ -109,10 +109,39 @@ function isChipTag(t){
   if(/[。！？]$/.test(t)) return false;
   return true;
 }
-/* 用指定开场白开聊：清掉当前历史，进聊天时首条 AI 消息用该开场 */
+/* 用指定开场白开聊：清掉当前历史，进聊天时首条 AI 消息用该开场。
+ * U1 修复（2026-12-09 kimi 审计 P0）：已有真实进度（有用户消息）时，先自动备份
+ * 进该角色自己的存档（nd_saves_<chatKey>，与抽屉「开新聊天」同口径），再弹确认；
+ * 取消＝按续聊进入、不清史；备份失败＝中止重开，绝不无声清零。 */
 window.chatWithOpening = (runId, name, idx)=>{
+  var k = chatKey(runId, name);
+  var old = null;
+  try{ old = getHist(k); }catch(e){ old = null; }
+  var hasProgress = !!(old && old.some(function(m){ return m && m.role === "user"; }));
+  if(hasProgress){
+    var backed = false;
+    try{
+      var sk = "nd_saves_" + k;
+      var ss = [];
+      try{ var raw = savesStoreGet(sk); ss = raw ? JSON.parse(raw) : []; if(!Array.isArray(ss)) ss = []; }catch(e2){ ss = []; }
+      var def = new Date().toLocaleString("zh-CN", {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"});
+      var mem = null;
+      try{ mem = RP_MEM.get(runId, name); }catch(e3){ mem = null; }
+      ss.push({id: Date.now(), name: "重开前自动备份 " + def, ts: Date.now(), parentId: null, history: old, mem: mem, plot: null});
+      savesStoreSet(sk, JSON.stringify(ss));
+      backed = true;
+    }catch(e){ backed = false; }
+    if(!backed){
+      alert("自动备份失败，已取消重开。请先在聊天里手动存档，再换开场。");
+      return;
+    }
+    if(!confirm("「" + name + "」已有一段进行中的剧情。\n换新开场会清空当前对话（已自动备份到该角色的存档里，可随时读回）。\n确定重开？")){
+      startChat(runId, name);
+      return;
+    }
+  }
   try{
-    saveHist(chatKey(runId, name), []);
+    saveHist(k, []);
     window.__pendingOpening = idx;
   }catch(e){ window.__pendingOpening = idx; }
   startChat(runId, name);

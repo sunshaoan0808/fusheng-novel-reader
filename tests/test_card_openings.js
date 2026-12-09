@@ -76,9 +76,14 @@ function mkCtx(){
     DETAIL:{runId:"imported", name:"白月光"},
     renderDetail: ()=>{}, chatWith: ()=>{},
     toggleFavUI: ()=>{}, toggleLikeUI: ()=>{},
-    /* chatWithOpening 的三个依赖 */
+    /* chatWithOpening 的依赖（U1 修复后含进度守卫一组） */
     startChat: (r,n)=> started.push([r,n]),
     openSheet: ()=>{},
+    getHist: ()=> null,
+    savesStoreGet: ()=> "[]",
+    savesStoreSet: ()=>{},
+    confirm: ()=> true,
+    alert: ()=>{},
     __started: started,
   };
   /* 让 window === globalThis，使得 window.xxx 赋值成为全局（供 picked 源码使用） */
@@ -149,6 +154,45 @@ for(let i = 0; i < ops.length; i++){
 ctx.__started.length = 0;
 ctx.window.pickOpening("imported", "白月光", 3);
 t("pickOpening 透传下标", ctx.window.__pendingOpening === 3);
+
+/* ---- U1 守卫（2026-12-09）：已有真实进度时换开场必须先备份＋确认 ---- */
+const ctx2 = mkCtx();
+const PROG = [{role: "assistant", content: "开场白"}, {role: "user", content: "我来了"}, {role: "assistant", content: "回应"}];
+ctx2.getHist = ()=> PROG.map(m=> ({role: m.role, content: m.content}));
+let bkWrite = null;
+ctx2.savesStoreGet = ()=> "[]";
+ctx2.savesStoreSet = (k, v)=>{ bkWrite = [k, v]; };
+/* 取消确认：不清史、按续聊进入、但备份已落 */
+ctx2.confirm = ()=> false;
+ctx2.__started.length = 0; ctx2.__savedHist = null; bkWrite = null;
+ctx2.window.chatWithOpening("imported", "白月光", 1);
+t("U1 取消重开：历史未被清空", ctx2.__savedHist === null);
+t("U1 取消重开：仍进入聊天（续聊）", ctx2.__started.length === 1);
+t("U1 取消重开：备份已写入该角色存档键",
+  !!bkWrite && bkWrite[0] === "nd_saves_imported|白月光" &&
+  JSON.parse(bkWrite[1])[0].history.length === 3);
+/* 确认重开：清史＋下标照常 */
+ctx2.confirm = ()=> true;
+ctx2.__started.length = 0; ctx2.__savedHist = null; bkWrite = null;
+ctx2.window.chatWithOpening("imported", "白月光", 2);
+t("U1 确认重开：历史被清空", !!ctx2.__savedHist && ctx2.__savedHist[1].length === 0);
+t("U1 确认重开：备份同样先落盘", !!bkWrite && JSON.parse(bkWrite[1])[0].history.length === 3);
+t("U1 确认重开：下标原样记住", ctx2.window.__pendingOpening === 2);
+/* 备份失败：中止重开，不进聊天不清史 */
+let alerted = 0;
+ctx2.alert = ()=>{ alerted++; };
+ctx2.savesStoreSet = ()=>{ throw new Error("quota"); };
+ctx2.__started.length = 0; ctx2.__savedHist = null;
+ctx2.window.chatWithOpening("imported", "白月光", 0);
+t("U1 备份失败：中止且不清史不进聊天", alerted === 1 && ctx2.__savedHist === null && ctx2.__started.length === 0);
+/* 只有开场白、无用户消息：不算真实进度，照旧直接重开不打扰 */
+const ctx3 = mkCtx();
+ctx3.getHist = ()=> [{role: "assistant", content: "开场白"}];
+let asked3 = 0;
+ctx3.confirm = ()=>{ asked3++; return true; };
+ctx3.__savedHist = null;
+ctx3.window.chatWithOpening("imported", "白月光", 0);
+t("U1 无进度：不弹确认、直接清史重开", asked3 === 0 && !!ctx3.__savedHist && ctx3.__savedHist[1].length === 0);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -85,7 +85,7 @@ run("attachHeadHide()");
 run("window.__setHeadHidden(true)");
 let hint = document.body.children.find(c=>c.id==="immhint");
 t("hint1: 首次进沉浸触发提示", !!hint);
-t("hint1: 文案为指定内容", !!hint && hint.textContent === "顶栏和输入框已隐藏，滑到最底部就会回来");
+t("hint1: 文案为指定内容", !!hint && hint.textContent === "顶栏和输入框已隐藏，点底部细条或轻点正文空白处就能唤回");
 t("hint1: 计数写入 nd_immhint=1", run("localStorage.getItem('nd_immhint')") === "1");
 t("hint1: 挂 2600ms 自消定时", timeouts.some(x=>x.ms===2600));
 t("hint1: 测试钩子确认在场", run("window.__immHintActive()") === true);

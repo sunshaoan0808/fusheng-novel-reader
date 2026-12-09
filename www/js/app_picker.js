@@ -269,7 +269,7 @@ function __immHintShow(){
     __immHintDismiss(); /* 防重入：常规只在可见→隐藏切换时触发 */
     const g = document.createElement("div");
     g.id = "immhint"; g.className = "immhint"; g.setAttribute("role","status");
-    g.textContent = "顶栏和输入框已隐藏，滑到最底部就会回来";
+    g.textContent = "顶栏和输入框已隐藏，点底部细条或轻点正文空白处就能唤回";
     document.body.appendChild(g);
     __immHintEl = g;
     try{ localStorage.setItem("nd_immhint", String(n + 1)); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
