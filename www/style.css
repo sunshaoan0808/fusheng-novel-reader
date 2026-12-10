@@ -1006,6 +1006,7 @@ padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .storow span:last-child{white-space:nowrap; margin-left:12px; flex-shrink:0;}
 .storow:last-of-type{border-bottom:0;}
 .ctxnum{white-space:nowrap; color:var(--ink-faint);}
+.ctxmem.hot{color:#c25b4a;}
 .ctxlore{margin-top:4px; color:var(--gold-soft); font-size:calc(12px * var(--fs));
   max-height:200px; overflow:hidden; transition:max-height .35s ease, opacity .35s ease, margin .35s ease;}
 .ctxlore.folded{max-height:0; opacity:0; margin-top:0;}

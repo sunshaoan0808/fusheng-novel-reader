@@ -150,6 +150,17 @@ ctx._els["chat_in"] = dis;
 await ctx.RP_AIFILL.fillChat({innerHTML: "✨", disabled: false});
 t("输入框 disabled 时不调模型", called2 === 0);
 
+/* ---------- 6) _parseCands()：去编号/符号/引号、去重、截断 ---------- */
+const pc = ctx.RP_AIFILL._parseCands("1. “你好”\n2、- 走吧\n\n3) 你好\n4. 第四条\n5. 第五条");
+t("parseCands 去编号与引号", pc[0] === "你好");
+t("parseCands 去项目符号", pc[1] === "走吧");
+t("parseCands 去重并截断为 3 条", pc.length === 3 && pc[2] === "第四条");
+t("parseCands 空输入返回空数组", ctx.RP_AIFILL._parseCands("").length === 0);
+/* 多候选 + 无 DOM 构造能力时退化为直接填第一条 */
+ctx.RP_NET.complete = async () => "1. 甲\n2. 乙\n3. 丙";
+ctx._els["chat_in"] = mkEl("input", "", "");
+await ctx.RP_AIFILL.fillChat({innerHTML: "✨", disabled: false});
+t("无 createElement 时多候选退化填第一条", ctx._els["chat_in"].value === "甲");
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })().catch(e=>{ console.error("ERROR", e); process.exit(1); });

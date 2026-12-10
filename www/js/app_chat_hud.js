@@ -17,6 +17,7 @@ const hitDet = (s.loreHitDetails||[]).filter(Boolean);
 bar.style.display = (window.__barsVisible === false) ? "none" : "block"; /* 沉浸时跟随顶栏藏：写死 block 会在每次 renderChat 后把上下文条顶回来（2026-12-03 真机实报，与 renderSimBar 同口径） */
 bar.innerHTML = `<div class="ctxrow"><div class="ctxbar-bg"><div class="ctxbar-fg${pct>85?" hot":""}" style="width:${pct}%"></div></div>`
 + `<span class="ctxnum">上下文 ${used}/${max} · 历史${s.histKept||0}条</span>`
++ (s.memPools && s.memPools.windowN ? (()=>{ const mp = s.memPools; const n = (mp.important?mp.important.items:0)+(mp.recent?mp.recent.items:0)+(mp.similar?mp.similar.items:0); const tk = (mp.important?mp.important.tokens:0)+(mp.recent?mp.recent.tokens:0)+(mp.similar?mp.similar.tokens:0); return `<span class="ctxnum ctxmem${mp.windowDropped?" hot":""}" title="记忆窗口 ${mp.windowN} 条，可在设置中调整"> · 记忆${n}/${mp.windowN}条·${tk}t${mp.windowDropped?` · 裁${mp.windowDropped}条`:""}</span>`; })() : "")
 + (hits.length ? `<span class="ctxfold" onclick="toggleCtxLore(event)">触发${hits.length}条 ▾</span>` : "")
 + `</div>`
 + (hits.length ? `<div class="ctxlore" id="ctxlore">${icon("book-open",14)} 触发：${hitDet.length

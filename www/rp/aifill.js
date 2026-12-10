@@ -1,7 +1,7 @@
 /* AI 帮填：所有手动填写的输入框旁加 ✨AI 按钮，点一下调大模型生成内容填入。
 * 用法（放在 <label> 标题文字后面）：
 * <label>标题${RP_AIFILL.btn("l_title","世界书条目标题","2~8个字，如人物名/地点名","小说《红楼梦》")}</label>
-* 聊天输入框用专用 RP_AIFILL.fillChat(this)。
+* 聊天输入框用专用 RP_AIFILL.fillChat(this)：一次出多条候选，底部面板挑一条填入。
 * 依赖: getCfg (app.js 全局), RP_NET.complete (rp/chat.js), rpToast(可选)。
 * Node/测试环境兼容：浏览器 API 引用前均有 typeof 守卫。
 */
@@ -128,7 +128,46 @@ btnEl.disabled = false; btnEl.innerHTML = old;
 }
 }
 
-/* 聊天输入框专用：以玩家口吻代笔一句话（只填入不发送）。 */
+var CAND_N = 3;
+
+/* 把模型输出拆成候选：按行切，去编号/项目符号/包裹引号，去空去重，最多 CAND_N 条。 */
+function parseCands(out){
+var seen = {}, res = [];
+String(out || "").split(/\r?\n/).forEach(function(line){
+var s = line.replace(/^\s*(?:(?:\d+\s*[.、)）:：]|[-*•·])\s*)+/, "").trim()
+.replace(/^["“「『]+|["”」』]+$/g, "").trim();
+if(s && !seen[s] && res.length < CAND_N){ seen[s] = 1; res.push(s); }
+});
+return res;
+}
+
+function closeCandSheet(){
+try{ var d = document.getElementById("aicandsheet"); if(d) d.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
+/* 候选面板：复用送礼单 .giftsheet 样式；文本走 textContent，不拼 HTML。 */
+function showCandSheet(doc, el, cands){
+closeCandSheet();
+var d = doc.createElement("div");
+d.id = "aicandsheet"; d.className = "giftsheet";
+d.onclick = function(ev){ if(ev.target === d) closeCandSheet(); };
+var p = doc.createElement("div"); p.className = "gs-panel";
+var t = doc.createElement("div"); t.className = "gs-title"; t.textContent = "✨ 挑一句代笔（填入后可再改）";
+p.appendChild(t);
+cands.forEach(function(c){
+var b = doc.createElement("button"); b.type = "button"; b.className = "gs-item";
+b.style.textAlign = "left"; b.textContent = c;
+b.onclick = function(){ closeCandSheet(); setFilled(el, c); };
+p.appendChild(b);
+});
+var x = doc.createElement("button"); x.type = "button"; x.className = "gs-cancel"; x.textContent = "取消";
+x.onclick = closeCandSheet;
+p.appendChild(x);
+d.appendChild(p);
+doc.body.appendChild(d);
+}
+
+/* 聊天输入框专用：以玩家口吻代笔若干候选（只填入不发送）。 */
 async function fillChat(btnEl){
 var doc = (typeof document!== "undefined")? document: null;
 if(!doc) return;
@@ -150,14 +189,18 @@ who = CHAT.mode === "traverse" && typeof travPlayerName === "function"
 : (CHAT.mode === "group"? "玩家（群聊）": ("玩家（正和 " + (CHAT.name || "TA") + " 聊天）"));
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-var prompt = "你是 RP 聊天里玩家的「代笔助手」。根据最近的对话和玩家人设，以玩家的第一人称口吻写一句玩家接下来可能说的话或做的行动（一句话，20~60字，自然口语)。\n"
-+ "严格要求：只输出这一句话，不要任何解释、前言、引号。\n"
+var pc = personaCtx(), rc = recentChatCtx(6);
+var prompt = "你是 RP 聊天里玩家的「代笔助手」。根据最近的对话和玩家人设，以玩家的第一人称口吻写 " + CAND_N + " 条玩家接下来可能说的话或做的行动，作为候选（每条一句话，20~60字，自然口语；三条走向/语气要明显不同）。\n"
++ "严格要求：每条一行，行首用 1. 2. 3. 编号；每条只输出这一句话本身，不要任何解释、前言、引号。\n"
 + "[玩家身份]" + who + "\n"
-+ (personaCtx()? "[玩家人设]" + personaCtx() + "\n": "")
-+ (recentChatCtx(6)? "[最近对话]\n" + recentChatCtx(6): "[最近对话]（暂无，直接开场）");
-var out = (await callModel(cfg, prompt, 200) || "").trim();
-if(out){ setFilled(el, out); toast("已代笔一句，可改完再发");}
-else toast("AI 返回为空，再点一次试试");
++ (pc? "[玩家人设]" + pc + "\n": "")
++ (rc? "[最近对话]\n" + rc: "[最近对话]（暂无，直接开场）");
+var cands = parseCands(await callModel(cfg, prompt, 400));
+if(!cands.length) toast("AI 返回为空，再点一次试试");
+else if(cands.length === 1 || typeof doc.createElement !== "function" || !doc.body){
+setFilled(el, cands[0]); toast("已代笔一句，可改完再发");
+}
+else showCandSheet(doc, el, cands);
 }catch(e){
 toast("AI 帮填失败：" + ((e && e.message) || e));
 }finally{
@@ -169,8 +212,10 @@ return {
 btn: btn,
 fill: fill,
 fillChat: fillChat,
+closeCandSheet: closeCandSheet,
 /* 导出供测试 */
 _buildPrompt: buildPrompt,
+_parseCands: parseCands,
 _recentChatCtx: recentChatCtx,
 _personaCtx: personaCtx,
 _getCfgSafe: getCfgSafe
