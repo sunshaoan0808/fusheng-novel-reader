@@ -116,7 +116,9 @@ function isChipTag(t){
 window.chatWithOpening = async (runId, name, idx)=>{
   var k = chatKey(runId, name);
   var old = null;
-  try{ old = getHist(k); }catch(e){ old = null; }
+  /* P1-4: 读历史失败绝不能当成"没有进度"继续清史——直接中止开聊并给可见提示 */
+  try{ old = getHist(k); }
+  catch(e){ uiMessage("聊天记录读取失败", "已取消换开场，避免误清当前对话。请稍后重试。"); return; }
   var hasProgress = !!(old && old.some(function(m){ return m && m.role === "user"; }));
   if(hasProgress){
     var backed = false;
@@ -340,7 +342,7 @@ const ARC_PROD = [
   ["人物档案 profiles", "导入卡只带一个角色自己的设定，没有同书其他角色的档案表。"],
   ["分段大纲 sections", "ST 卡不含分段大纲。导入时若有大纲正文，会出现在下面的「场景 · 系统提示」里。"],
   ["静态人物关系 relations", "ST 卡没有关系表。群聊时可以在「角色关系」里手写；单聊里聊天满 6 轮后，AI 抽取的动态关系会自动积累到「关系管理」。"],
-  ["剧情线 event_dag", "因果事件 DAG 是蒸馏管线的产物，导入卡没有。卡片自带的 worldbook 条目已经列在下面。"],
+  ["剧情线", "因果事件图是系统整理的产物，导入卡没有。卡片自带的 worldbook 条目已经列在下面。"],
   ["世界卡 worldcard", "世界卡只随蒸馏剧本生成，导入卡没有。卡片自带的世界书（若有）就是这里全部的世界设定。"],
   ["伏笔 / 冲突 / 修正", "伏笔、冲突点、反 OOC 纠错都是管线产物，导入卡没有。"],
   ["判词 / 脂批 / 方法论", "红楼专属的呈现层，导入卡没有。"],

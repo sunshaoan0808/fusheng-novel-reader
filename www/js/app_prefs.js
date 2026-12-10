@@ -327,7 +327,7 @@ if(ok){ RP_PIN.resetFails(); document.body.classList.remove("pinlocked"); ov.rem
 const r = RP_PIN.fail();
 digits = "";
 if(r.locked){ msg("连续错误 5 次, 锁定 1 分钟"); lockCount(); }
-else { render(); msg(`PIN 错误, 还剩 ${r.left} 次机会`); } /* 先重建再写提示：render 会重写 #pinMsg，反过来提示会一闪即没 */
+else { render(); msg(`PIN 错误，还剩 ${r.left} 次机会`); } /* 先重建再写提示：render 会重写 #pinMsg，反过来提示会一闪即没 */
 };
 const lockCount = ()=>{
 const remain = RP_PIN.lockRemain();
@@ -407,6 +407,9 @@ else rpToast("PIN 不正确");
 
 /* ============ P1-4: 聊天记录搜索(单聊/群聊/穿越通用, 大小写不敏感, 关键词高亮, n/总数, 上下跳转) ============ */
 let SEARCH = {active:false, q:"", hits:[], cur:-1};
+/* P2-1: 搜索命中自动展开只记内存（按 mid），不写历史——否则搜过的长消息会永久展开。
+ * 挂在 window 上供 app_msgmenu.js 的 foldToggle 手动收起时同步清除。 */
+window.__searchUnfold = new Set();
 window.toggleChatSearch = (force)=>{
 SEARCH.active = force!=null ? !!force : !SEARCH.active;
 if(!SEARCH.active){ SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; }
@@ -436,8 +439,9 @@ function hlRestore(html){
 if(!SEARCH.active || !SEARCH.q.trim()) return html;
 return String(html).split("\u0001").join("<mark>").split("\u0002").join("</mark>");
 }
-/* 搜索跳转前确保命中消息展开（aibox P1）：走 m.foldOpen + saveHist 同一事实源；
- * 历史必须走 getHist（直读 localStorage 会被 RP_STORE 影子盖住）；读失败绝不写（P0-3）。 */
+/* 搜索跳转前确保命中消息展开（aibox P1）：展开态只记内存集合（按 mid），不写历史，
+ * 否则搜索过的长消息会被持久化成永久展开（P2-1）。历史必须走 getHist（直读 localStorage
+ * 会被 RP_STORE 影子盖住）；读失败绝不写（P0-3）。 */
 function ensureHitUnfolded(){
 try{
   const idx = SEARCH.hits[SEARCH.cur];
@@ -448,10 +452,9 @@ try{
   if(!Array.isArray(h)) return;
   const m = h[idx];
   if(!m || m.ghost || m.foldOpen) return;
-  /* 原文长度近似（≥剥离后正文）：只会多判折叠，多置 foldOpen 对不折叠消息无副作用 */
+  /* 原文长度近似（≥剥离后正文）：只会多判折叠，多置展开对不折叠消息无副作用 */
   if(String(m.content || "").length <= 600) return;
-  m.foldOpen = true;
-  try{ saveHist(k, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  window.__searchUnfold.add(String(m.mid || m.id || idx));
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.chatSearchInput = (v)=>{
@@ -824,7 +827,7 @@ const _mdh = hlRestore(md(hlSearchRaw(body)));
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
 const needFold = body.length > 600;
-const foldOpen = needFold && m.foldOpen === true;
+const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
 : rendered;
@@ -900,9 +903,17 @@ let pp = null;
 try{ const p0 = (sel && sel.value && typeof RP_PRESET !== "undefined") ? RP_PRESET.get(sel.value) : null; pp = p0 ? p0.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const has = !!(pp && (pp.temperature != null || pp.top_p != null));
 if(has){
+  /* P1-1: 首次上锁前把用户原值记在元素上（设置页重建元素即自然清空）；
+   * 解绑时恢复，避免输入框残留预设值、下次保存把用户原参数覆盖掉。 */
+  if(t.__preLockVal === undefined) t.__preLockVal = t.value;
+  if(tp.__preLockVal === undefined) tp.__preLockVal = tp.value;
   const rc = getRpCfg();
   t.value = pp.temperature != null ? pp.temperature : rc.temperature;
   tp.value = pp.top_p != null ? pp.top_p : rc.topP;
+}else{
+  /* P1-1: 解绑（或换成不带采样参数的预设）时恢复用户原值 */
+  if(t.__preLockVal !== undefined){ t.value = t.__preLockVal; t.__preLockVal = undefined; }
+  if(tp.__preLockVal !== undefined){ tp.value = tp.__preLockVal; tp.__preLockVal = undefined; }
 }
 t.readOnly = has; tp.readOnly = has;
 t.style.opacity = has ? .55 : ""; tp.style.opacity = has ? .55 : "";
@@ -948,7 +959,7 @@ const cur = getRpCfg().stPreset || "";
 let html = `<option value="">不使用（经典组装）</option>`;
 RP_PRESET.list().forEach(p=>{
 const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
-html += `<option value="${p.id}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
+html += `<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
 });
 sel.innerHTML = html;
 sel.onchange = ()=>{ try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };

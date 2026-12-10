@@ -231,9 +231,13 @@ return {
     }
     refresh();
   },
-  remove: function(id){
+  remove: async function(id){
     var p = LLM_ROLES.providerById(id);
-    if(!window.confirm("删除厂家「" + (p ? p.name : "") + "」？指向它的用途分配会一并清空（回退旧配置）。")) return;
+    /* P1-3: 原生 confirm 残留改走仓内 uiConfirm（异步，确认才删、取消不删） */
+    if(typeof window.uiConfirm !== "function") return;
+    var ok = await window.uiConfirm("删除厂家",
+      "删除厂家「" + escHtml(p ? p.name : "") + "」？指向它的用途分配会一并清空（回退旧配置）。", "删除");
+    if(!ok) return;
     if(editingId === id) editingId = null;
     LLM_ROLES.removeProvider(id); refresh();
   },

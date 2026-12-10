@@ -6,7 +6,7 @@ let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const prefs = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 const menu = fs.readFileSync(WWW + "/js/app_msgmenu.js", "utf8");
-t("renderChat 读 m.foldOpen", prefs.includes("const foldOpen = needFold && m.foldOpen === true;"));
+t("renderChat 读 m.foldOpen/搜索内存集", /const foldOpen = needFold && \(m\.foldOpen === true \|\|/.test(prefs));
 t("collapsed 类随 foldOpen", prefs.includes('needFold?(" foldable"+(foldOpen?"":" collapsed")):""'));
 t("按钮文案随状态且传 idx", prefs.includes("foldToggle(this,${jq(idx)})") && prefs.includes('foldOpen ? "收起" : "展开全文"'));
 t("foldToggle 写回 foldOpen 并 saveHist", /foldToggle = \(btn, idx\)=>\{[\s\S]*?m\.foldOpen = true[\s\S]*?saveHist\(k, h\)/.test(menu));

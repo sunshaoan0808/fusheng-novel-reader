@@ -10,8 +10,8 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const src = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 
 /* A: PIN 提示顺序 (源码接线守卫) */
-t("A1 输错分支先 render 后 msg", src.includes("render(); msg(`PIN 错误, 还剩 ${r.left} 次机会`);"));
-t("A2 旧顺序(先 msg 后 render)已消失", !src.includes("msg(`PIN 错误, 还剩 ${r.left} 次机会`); render();"));
+t("A1 输错分支先 render 后 msg", src.includes("render(); msg(`PIN 错误，还剩 ${r.left} 次机会`);"));
+t("A2 旧顺序(先 msg 后 render)已消失", !src.includes("msg(`PIN 错误，还剩 ${r.left} 次机会`); render();"));
 t("A3 锁定分支仍不走 render 顺序改动", src.includes("if(r.locked){ msg(\"连续错误 5 次, 锁定 1 分钟\"); lockCount(); }"));
 
 /* B: stripAssistantBody 行为 (vm 载入真实函数 + 桩解析器) */

@@ -21,7 +21,10 @@ t("配置 dlg 后无记号整段 = 对白块（v41 行为可恢复）", JSON.str
 __ls.delete("nd_seg_default_v1");
 t("引号外叙述 = 旁白，引号内 = 对白", JSON.stringify(kinds("<p>她抬眼看你。</p><p>「你来了。」</p>")) === '["nar","dlg"]');
 t("同段混排切成三块", JSON.stringify(kinds("<p>她道：「你来了。」然后低头。</p>")) === '["nar","dlg","nar"]');
-t("*动作* 是旁白，星号不显示", JSON.stringify(kinds("<p>*她笑了笑*  好啊。</p>")) === '["nar","dlg"]' && seg("<p>*她笑了笑* 好啊。</p>").indexOf("*") < 0);
+__ls.set("nd_seg_default_v1", "dlg");
+t("*动作* 是旁白，星号不显示；baseType 跟随默认 dlg", JSON.stringify(kinds("<p>*她笑了笑*  好啊。</p>")) === '["nar","dlg"]' && seg("<p>*她笑了笑* 好啊。</p>").indexOf("*") < 0);
+__ls.delete("nd_seg_default_v1");
+t("*动作* 是旁白；默认旁白下无引号散文也归旁白（P1-6）", JSON.stringify(kinds("<p>*她笑了笑*  好啊。</p>")) === '["nar"]');
 t("（动作）是旁白，括号保留", JSON.stringify(kinds("<p>（低头不语）</p><p>「好。」</p>")) === '["nar","dlg"]' && seg("<p>（低头不语）</p>").indexOf("（低头不语）") > 0);
 t("“”与 &quot; 也算对白", JSON.stringify(kinds("<p>他说“好”。</p>")) === '["nar","dlg","nar"]' && JSON.stringify(kinds("<p>&quot;Hi&quot; she said.</p>")) === '["dlg","nar"]');
 t("「」里套『』不提前收", JSON.stringify(kinds("<p>「这一句『冷月』是谁写的？」</p>")) === '["dlg"]');

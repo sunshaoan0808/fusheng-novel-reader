@@ -1,5 +1,5 @@
 /* kimi 审计 I3 接线守卫: segDefaultType 存在且 chatSegHTML 四处默认点都走它,
- * baseType 启发式保持原样。行为断言在 test_ui42_seg。 */
+ * baseType 无引号时跟随 segDefaultType。行为断言在 test_ui42_seg。 */
 const fs = require("fs");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
@@ -10,7 +10,7 @@ t("无记号整段走 defT", src.includes('if(!hasMark) return `<div class="seg 
 t("gap 走 defT", src.includes("push(defT, gap)"));
 t("tail 走 defT", src.includes("push(defT, tail)"));
 t("空 blocks 兜底走 defT", src.includes('if(!blocks.length) return `<div class="seg seg-${defT}">${html}</div>`;'));
-t("baseType 启发式未动", src.includes('const baseType = hasQuote ? "nar" : "dlg";'));
+t("baseType 无引号时跟随 defT", src.includes('const baseType = hasQuote ? "nar" : defT;'));
 const prefs = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 const appjs = fs.readFileSync(WWW + "/app.js", "utf8");
 t("设置页入口在位(segdefaultbox)", appjs.includes('id="segdefaultbox"') && appjs.includes("segDefaultCardsHTML()"));

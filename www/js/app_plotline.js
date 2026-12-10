@@ -295,12 +295,22 @@ if(after > 0){
 if(!(await uiConfirm("重试这条？", `会删掉这条提示后面的 ${after} 条消息。`, "重试"))) return;
 }
 const um = h[uidx];
+/* U2 残留（P1-5）: 截断前留内存快照；重发失败（返回 false / 抛错）恢复原历史，不丢剧情。 */
+const snapshot = h.slice();
+const rollback = ()=>{
+saveHist(k, snapshot);
+renderChat();
+rpToast("重发失败，已恢复重发前的聊天记录");
+};
 saveHist(k, h.slice(0, uidx));
 renderChat();
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;
 CHAT.narrMode = (um.mtype === "narr");
 CHAT.asSpeaker = um.speaker || null;
-try{ await sendChatText(um.content); }
+try{
+const ok = await sendChatText(um.content);
+if(ok === false) rollback();
+}catch(e){ rollback(); }
 finally{ CHAT.narrMode = keepNarr; CHAT.asSpeaker = keepSpk; }
 };
 /* P0-4: 每轮发送独立 AbortController + 代数。旧的单全局 aborter 会被新发送覆盖，

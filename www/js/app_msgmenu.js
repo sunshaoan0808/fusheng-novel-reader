@@ -166,6 +166,8 @@ try{
   const m = h && h[idx];
   if(!m) return;
   if(collapsed) delete m.foldOpen; else m.foldOpen = true;
+  /* P2-1: 手动收起时同步清掉搜索自动展开的内存标记，否则重渲染又会被撑开 */
+  if(collapsed && window.__searchUnfold) window.__searchUnfold.delete(String(m.mid || m.id || idx));
   saveHist(k, h);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };

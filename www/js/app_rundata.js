@@ -174,7 +174,7 @@ function showWorldcard(){
       /* P2-5: 加载失败 ≠ 确实没有数据，分开文案并给重试 */
       view.innerHTML = _wcFailed[runId]
         ? `<div class="empty">世界卡数据加载失败<br><span style="font-size:calc(12px * var(--fs));color:var(--muted,#888)">文件缺失或读取出错</span><br><button class="btn ghost" style="margin-top:10px" onclick="retryWorldcard()">重试</button></div>`
-        : `<div class="empty">暂无世界卡数据<br><span style="font-size:calc(12px * var(--fs));color:var(--muted,#888)">管线执行 worldcard 阶段后自动出现</span></div>`;
+        : `<div class="empty">暂无世界卡数据<br><span style="font-size:calc(12px * var(--fs));color:var(--muted,#888)">世界卡生成后自动出现</span></div>`;
       prependRunBanner();
       return;
     }

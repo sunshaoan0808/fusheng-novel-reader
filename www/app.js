@@ -1844,7 +1844,7 @@ window.goldenOpening = ()=>{
         <div class="go-op${oi===0?" sel":""}" data-oi="${oi}" onclick="goldenSetOpening(${jq(oi)})">
           ${o.label?`<span class="badge">${esc(o.label)}</span>`:""}
           <div class="go-text">${esc(String(o.text||"").slice(0,160))}${String(o.text||"").length>160?"…":""}</div>
-        </div>`).join("") : `<div class="empty">暂无管线开场白，将由 AI 现场生成</div>`}</div>
+        </div>`).join("") : `<div class="empty">暂无开场白，将由 AI 现场生成</div>`}</div>
       ${stageTitle?`<div class="go-stage">📜 第一幕 · ${esc(stageTitle)}（${stageTotal} 节点）</div>`:""}
       <button class="go-enter" onclick="goldenStart()">进入原著线 →</button>
     </div>`;

@@ -254,7 +254,7 @@ function testB7(){
 
   /* 缺席清单: 逐条说清"这是什么/为什么没有/怎么补", 且不许塞假数据 */
   const ABSENT = ["人物档案 profiles", "分段大纲 sections", "静态人物关系 relations",
-    "剧情线 event_dag", "世界卡 worldcard", "伏笔 / 冲突 / 修正", "判词 / 脂批 / 方法论"];
+    "剧情线", "世界卡 worldcard", "伏笔 / 冲突 / 修正", "判词 / 脂批 / 方法论"];
   ABSENT.forEach(k => t("缺席清单列出 " + k, bare.indexOf(k) >= 0));
   t("缺席清单标题说明是蒸馏产物", bare.indexOf("蒸馏产物 · 导入卡天然没有") >= 0);
   t("缺席清单说明了补救路径(关系)", bare.indexOf("关系管理") >= 0);

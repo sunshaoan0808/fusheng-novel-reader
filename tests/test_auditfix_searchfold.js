@@ -1,5 +1,5 @@
 /* aibox 审计 P1 修复回归: 搜索跳转命中折叠长文时高亮被截断看不见 ->
- * 跳转前 ensureHitUnfolded 置 m.foldOpen 持久展开 + scrollToHit DOM 兜底。 */
+ * 跳转前 ensureHitUnfolded 置内存展开标记（P2-1 起不写历史）+ scrollToHit DOM 兜底。 */
 const fs = require("fs");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
@@ -8,7 +8,7 @@ const src = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 t("ensureHitUnfolded 已定义", src.includes("function ensureHitUnfolded(){"));
 const __fnBody = (src.slice(src.indexOf("function ensureHitUnfolded(){"), src.indexOf("window.chatSearchInput")) || "");
 t("历史走 getHist 不直读 localStorage", __fnBody.includes("getHist(k)") && !__fnBody.includes("localStorage.getItem"));
-t("置 foldOpen 并 saveHist", /function ensureHitUnfolded\(\)\{[\s\S]*?m\.foldOpen = true;[\s\S]*?saveHist\(k, h\)/.test(src));
+t("展开只记内存不写历史", __fnBody.includes("window.__searchUnfold.add(") && !__fnBody.includes("saveHist(k, h)"));
 t("ghost 与已展开跳过", src.includes("if(!m || m.ghost || m.foldOpen) return;"));
 t("两入口在 renderChat 前调用", src.includes("if(SEARCH.cur >= 0) ensureHitUnfolded();\nrenderChat();") && src.includes("ensureHitUnfolded();\nrenderChat();\nupdateSearchBar();\nscrollToHit();"));
 t("scrollToHit 有 DOM 兜底展开", src.includes('el.querySelector(".foldable.collapsed")'));

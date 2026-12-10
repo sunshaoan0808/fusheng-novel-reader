@@ -148,7 +148,7 @@ function paintChatPortrait(){
  *   2) *动作* 或 （动作）/(动作) 包起来的舞台说明，其余是台词；
  *   3) 什么记号都没有——整段按 segDefaultType()（默认旁白，可配置为台词）。
  * 规则：引号内 = 对白；*…* / （…）内 = 旁白；记号外的散文——全文出现过引号则是旁白，
- *   仅有星号/全角括号记号则是对白；全文无任何记号、块间 gap、文末 tail 用 segDefaultType()。
+ *   仅有星号/全角括号记号则按 segDefaultType()；全文无任何记号、块间 gap、文末 tail 也用 segDefaultType()。
  * 在 md() 产出的 HTML 上做：逐段切成「旁白块 / 对白块」，跨块时把打开的行内标签（<b>/<mark>/<code>）
  * 先闭合再在下一块重开，保证每块都是合法 HTML；相邻同类块合并。 */
 const SEG_Q = "\uE010"; /* &quot; 的占位，避免把实体拆开 */
@@ -207,7 +207,7 @@ function segSplitPara(inner, baseType){
 /* 无标记内容的默认分排类型。
  * 配置键：localStorage "nd_seg_default_v1"："dlg" → 台词（v41 行为）；其余/未设置/异常 → "nar"（默认）。
  * 作用范围：chatSegHTML 中全文无记号的整段、块间 gap、文末 tail、blocks 为空的兜底。
- * 不影响有记号时的 baseType 启发式与 segSplitPara。设置页 UI 另行接线。 */
+ * 有引号时 baseType 恒为旁白；无引号（仅星号/括号记号）时 baseType 也跟随本默认值。设置页 UI 另行接线。 */
 function segDefaultType(){
   try{
     return localStorage.getItem("nd_seg_default_v1") === "dlg" ? "dlg" : "nar";
@@ -221,7 +221,7 @@ function chatSegHTML(html){
   const hasQuote = /[「“『]|&quot;/.test(html);
   const hasMark = hasQuote || /[*（(]/.test(html.replace(/<[^>]+>/g, ""));
   if(!hasMark) return `<div class="seg seg-${defT}">${html}</div>`;
-  const baseType = hasQuote ? "nar" : "dlg";
+  const baseType = hasQuote ? "nar" : defT;
   const blocks = [];
   const push = (t, s)=>{ const last = blocks[blocks.length - 1]; if(last && last.t === t) last.s += s; else blocks.push({t: t, s: s}); };
   const re = /<(p|h[1-6]|blockquote|ul|ol|pre)\b[^>]*>[\s\S]*?<\/\1>/g;

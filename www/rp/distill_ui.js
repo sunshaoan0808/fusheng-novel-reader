@@ -1071,8 +1071,7 @@ function renderDistill(){
 async function abortDistill(){
   var run = viewedRun();
   if(!run) return;
-  if(typeof confirm === "function" &&
-     !(await uiConfirm("中止蒸馏", "中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。", "中止"))) return;
+  if(!(await uiConfirm("中止蒸馏", "中止蒸馏？已完成的块会保留，下次同样的书+角色+深度可以从断点继续。", "中止"))) return;
   run.aborted = true;
   run.paused = false;   // 让 waitIfPaused 退出，跑到最近一个检查点停下
   /* 立刻掐断在飞的请求: 旧实现只立旗, 在飞调用要等 120s 超时×3 重试
@@ -2484,8 +2483,7 @@ function deleteOnePackage(pkgId){
 async function deletePackageFlow(pkgId){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
-  if(typeof confirm === "function" &&
-     !(await uiConfirm("删除剧本包", "删除剧本包《" + esc(pkg.novel) + "》？<br>角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。", "删除"))) return;
+  if(!(await uiConfirm("删除剧本包", "删除剧本包《" + esc(pkg.novel) + "》？<br>角色卡、关系、剧情、世界书、出处索引都会删除，无法恢复。", "删除"))) return;
   deleteOnePackage(pkgId);
   render();
 }
@@ -2496,8 +2494,7 @@ async function deletePackagesFlow(ids){
     var p = DISTILL_PACKAGE.getPackage(id);
     return p ? "《" + p.novel + "》" : id;
   });
-  if(typeof confirm === "function" &&
-     !(await uiConfirm("批量删除剧本包", "删除 " + ids.length + " 个剧本包？<br>" + esc(names.join("、")) + "<br>角色卡、关系、剧情、世界书、断点都会删除，无法恢复。", "删除"))) return;
+  if(!(await uiConfirm("批量删除剧本包", "删除 " + ids.length + " 个剧本包？<br>" + esc(names.join("、")) + "<br>角色卡、关系、剧情、世界书、断点都会删除，无法恢复。", "删除"))) return;
   ids.forEach(deleteOnePackage);
   S.pkgSel = {};
   S.pkgSelMode = false;
@@ -2543,8 +2540,7 @@ async function redoPackageFlow(pkgId){
   if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
-  if(typeof confirm === "function" &&
-     !(await uiConfirm("重新蒸馏", "重新蒸馏《" + esc(pkg.novel) + "》？<br>将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。<br>重新选择一次这本书的文件即可开始，无法恢复。", "重新蒸馏"))) return;
+  if(!(await uiConfirm("重新蒸馏", "重新蒸馏《" + esc(pkg.novel) + "》？<br>将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。<br>重新选择一次这本书的文件即可开始，无法恢复。", "重新蒸馏"))) return;
   var sess = readSession(pkgId);
   var rec = {pkgId: pkgId, novel: pkg.novel,
     fileName: (sess && sess.fileName) || pkg.novel,
