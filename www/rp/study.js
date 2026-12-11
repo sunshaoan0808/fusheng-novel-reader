@@ -20,6 +20,14 @@ var ACTIVE_KEY = "nd_study_active";
 var ACTIVITY_KEY = "nd_study_activity";  /* v4：日期 → 课 → 步数 */
 var REMIND_KEY = "nd_study_reminded";    /* v6：心跳提醒复习的日期守卫（YYYY-MM-DD） */
 var DIARY_KEY = "rp_wire_diary_v1";      /* 现有日记存储（createDiary 快照） */
+var PROFILE_NOTE_KEY = "nd_study_profile_note"; /* v8：导师寄语缓存（只清它，不动课程进度） */
+
+/* v8：学习者画像口径。样本少于 3 个知识点时不生成结论，也不注入导师 prompt。 */
+var PROFILE_MIN_KPS = 3;
+var PROFILE_STUCK_LIMIT = 5;
+var PROFILE_RECENT_LIMIT = 5;
+var TIME_SLOTS = ["dawn", "morning", "afternoon", "evening"];
+var TIME_SLOT_LABELS = { dawn: "凌晨", morning: "上午", afternoon: "下午", evening: "晚上" };
 
 /* v7：课堂编组。主讲固定用现有导师；陪练/考官/记录员只在经典收录里选。
  * 编组只存身份三元组（pkgId/name/novel），人设文本每次从角色卡重新组装，
@@ -1241,6 +1249,7 @@ function buildJudgePrompt(s, answerText){
     "【当前环节】" + (phase === "verify" ? "讲解后的反问验证" : "提问推导"),
     "【标准结论】\n" + standardConclusion(step, phase),
     "【已用提示层级】" + (ks.hints || 0) + " / " + step.hints.length,
+    learnerPromptBlock(),
     "【用户原话】\n<<<\n" + String(answerText == null ? "" : answerText).slice(0, 500) + "\n>>>",
     '【输出格式】{"verdict":"correct|partial|wrong","feedback":"导师口吻一句话","hint":"下一级提示或空串"}'
   ].join("\n");
@@ -1270,6 +1279,7 @@ function buildTutorPrompt(s, opts){
     verify ? "【反问验证问题】" + step.verify.question : "",
     "【判定要点（只用于把问题问准，绝不可直接说给学生）】" + standardConclusion(step, phase),
     "【已用提示层级】" + (ks.hints || 0) + " / " + total,
+    learnerPromptBlock(),
     opts.explained ? "【学生刚点了直接讲】可以讲解本步，并必须反问验证。" : "",
     "现在只输出导师台词。"
   ].filter(Boolean).join("\n");
@@ -2647,6 +2657,282 @@ function weeklyNote(rep, opts){
   });
 }
 
+/* ---------- v8：学习者画像 ----------
+ * 只聚合已开始课程的真实进度、作答证据、闪卡自评与每日活动。
+ * 明确不读 evidence.answer：画像、导师 prompt 与寄语里都不会出现学生原话。
+ * 少于 3 个知识点时标记 enough=false，signals 为空且不注入 prompt。 */
+function ratioPct(n, d){ return d ? Math.round((Number(n) || 0) * 100 / d) : 0; }
+function round1(n){ return Math.round((Number(n) || 0) * 10) / 10; }
+function round3(n){ return Math.round((Number(n) || 0) * 1000) / 1000; }
+function profileSlotOf(ts){
+  var t = parseInt(ts, 10) || 0;
+  if(t <= 0) return "";
+  var h = new Date(t).getHours();
+  if(h < 6) return "dawn";
+  if(h < 12) return "morning";
+  if(h < 18) return "afternoon";
+  return "evening";
+}
+function learnerSignals(p){
+  if(!p || !p.enough) return [];
+  var out = [];
+  var derivePct = ratioPct(p.selfDerived, p.totalKps);
+  if(p.selfDeriveRate >= 0.6) out.push("自己推导率 " + derivePct + "%（偏高）：少给提示，多追问一句「为什么」。");
+  else if(p.selfDeriveRate < 0.3) out.push("自己推导率 " + derivePct + "%（偏低）：提示要分层，先扶一步再放手。");
+  if(p.avgHintLevel >= 1.5) out.push("平均提示层级 " + p.avgHintLevel + " 级（偏高）：先让学生自己说，再逐级补提示。");
+  if(p.flashcards.forgettingRate >= 0.3) out.push("闪卡遗忘率 " + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%（偏高）：多安排回顾式提问，先问上次的结论。");
+  if(p.stuck.length) out.push("常卡在「" + p.stuck[0].title + "」：优先用生活化类比或换情境切入。");
+  return out;
+}
+function profileStatsLines(p){
+  if(!p || !p.enough) return [];
+  return [
+    "【总知识点】" + p.totalKps + "；【已掌握】" + p.mastered + "；【待复习】" + p.due,
+    "【平均提示层级】" + p.avgHintLevel + " 级；【自己推导率】" + ratioPct(p.selfDerived, p.totalKps) + "%（" + p.selfDerived + "/" + p.totalKps + "）",
+    "【卡住点 Top】" + (p.stuck.length
+      ? p.stuck.map(function(x){ return x.title + "（" + x.count + " 次）"; }).join("、")
+      : "（无）"),
+    "【闪卡】" + p.flashcards.total + " 张（记得 " + p.flashcards.remember + " / 模糊 " + p.flashcards.fuzzy + " / 忘了 " + p.flashcards.forgot + "）；【遗忘率】" + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%",
+    "【学习节奏】活跃 " + p.activity.activeDays + " 天；连续 " + p.activity.streak + " 天"
+      + (p.activity.peakLabel ? "；常在" + p.activity.peakLabel : ""),
+    "【最近课程】" + (p.recentCourses.length
+      ? p.recentCourses.map(function(c){ return c.title + "（" + c.pct + "%）"; }).join("、")
+      : "（无）")
+  ];
+}
+function learnerPromptBlock(p){
+  p = p || learnerProfile();
+  if(!p || !p.enough) return "";
+  var lines = ["【学习者画像（只由真实学习统计生成，不得据此编造经历或引用原话）】"]
+    .concat(profileStatsLines(p));
+  if(p.signals && p.signals.length) lines.push("【教学调整】" + p.signals.join(" "));
+  return lines.join("\n");
+}
+function learnerProfile(now){
+  now = now == null ? Date.now() : now;
+  var totalKps = 0, mastered = 0, due = 0, totalHints = 0, selfDerived = 0;
+  var graded = 0, grades = { remember: 0, fuzzy: 0, forgot: 0 };
+  var stuckMap = {};
+  var slots = { dawn: 0, morning: 0, afternoon: 0, evening: 0 };
+  var slotTotal = 0, recent = [];
+  var acts = activity();
+  var activeDays = 0;
+  Object.keys(acts.days || {}).forEach(function(k){ if(dayHasStudy(acts, k)) activeDays++; });
+  function addSlot(ts){
+    var key = profileSlotOf(ts);
+    if(!key) return;
+    slots[key]++;
+    slotTotal++;
+  }
+  (lessonList() || []).forEach(function(L){
+    if(!L || !L.kps || !L.kps.length) return;
+    var s = readSession(L.id);
+    if(!s) return;
+    L.kps.forEach(function(kp){
+      totalKps++;
+      var x = (s.kps && s.kps[kp.id]) || {};
+      totalHints += Math.max(0, parseInt(x.hints, 10) || 0);
+      if(x.state === "derived" && !x.explained) selfDerived++;
+      var st = kpStateOf(s, kp.id, now);
+      if(st === "derived") mastered++;
+      else if(st === "review") due++;
+    });
+    (s.evidence || []).forEach(function(e){
+      if(!e) return;
+      addSlot(e.ts);
+      if(e.verdict === "correct" || e.mode === "exam") return;
+      var key = L.id + "|" + e.kpId;
+      if(!stuckMap[key]) stuckMap[key] = {
+        lessonId: L.id, lessonTitle: L.title, kpId: e.kpId || "", title: "", count: 0
+      };
+      stuckMap[key].count++;
+    });
+    (s.reviews || []).forEach(function(r){
+      if(!r) return;
+      var g = String(r.lastGrade || "");
+      if(REVIEW_GRADES.indexOf(g) < 0) return;
+      graded++;
+      grades[g]++;
+      addSlot(r.lastReviewAt);
+    });
+    addSlot(s.completedAt);
+    var pg = progress(s);
+    recent.push({
+      id: L.id, title: L.title, builtin: !!L.builtin,
+      done: pg.done, total: pg.total, pct: pg.pct,
+      completed: !!s.completedAt,
+      due: reviewCount(now, s),
+      updatedAt: parseInt(s.updatedAt, 10) || 0
+    });
+  });
+  var stuck = Object.keys(stuckMap).map(function(k){
+    var it = stuckMap[k];
+    var L = lessonById(it.lessonId);
+    var kp = null;
+    if(L) (L.kps || []).forEach(function(x){ if(x.id === it.kpId) kp = x; });
+    it.title = kp ? kp.title : (it.kpId || "知识点");
+    return it;
+  }).sort(function(a, b){
+    if(a.count !== b.count) return b.count - a.count;
+    if(a.lessonTitle !== b.lessonTitle) return a.lessonTitle < b.lessonTitle ? -1 : 1;
+    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
+  }).slice(0, PROFILE_STUCK_LIMIT);
+  recent.sort(function(a, b){ return b.updatedAt - a.updatedAt; });
+  recent = recent.slice(0, PROFILE_RECENT_LIMIT);
+  var peak = "", peakCount = 0;
+  TIME_SLOTS.forEach(function(k){ if(slots[k] > peakCount){ peak = k; peakCount = slots[k]; } });
+  var streak = 0;
+  try{ streak = studyStreak(now, acts); }catch(e){ streak = 0; }
+  var out = {
+    version: 1,
+    at: now,
+    enough: totalKps >= PROFILE_MIN_KPS,
+    minKps: PROFILE_MIN_KPS,
+    sampleKps: totalKps,
+    totalKps: totalKps,
+    mastered: mastered,
+    due: due,
+    totalHints: totalHints,
+    avgHintLevel: totalKps ? round1(totalHints / totalKps) : 0,
+    selfDerived: selfDerived,
+    selfDeriveRate: totalKps ? round3(selfDerived / totalKps) : 0,
+    stuck: stuck,
+    flashcards: {
+      total: graded,
+      remember: grades.remember,
+      fuzzy: grades.fuzzy,
+      forgot: grades.forgot,
+      forgettingRate: graded ? round3(grades.forgot / graded) : 0
+    },
+    activity: {
+      activeDays: activeDays,
+      streak: streak,
+      slots: slots,
+      labels: TIME_SLOT_LABELS,
+      total: slotTotal,
+      peak: peak,
+      peakLabel: peak ? TIME_SLOT_LABELS[peak] : ""
+    },
+    recentCourses: recent,
+    signals: [],
+    summary: ""
+  };
+  if(!out.enough){
+    out.reason = "样本不足：已记录 " + totalKps + " 个知识点，至少需要 " + PROFILE_MIN_KPS + " 个才能形成画像。";
+    return out;
+  }
+  out.signals = learnerSignals(out);
+  out.summary = profileTemplate(out);
+  return out;
+}
+function profileTemplate(p){
+  p = p || learnerProfile();
+  if(!p || !p.enough){
+    return "样本还不足：目前只记录到 " + ((p && p.sampleKps) || 0)
+      + " 个知识点，至少 " + PROFILE_MIN_KPS + " 个才能看清你的学习方式。先把一门课走完，我再慢慢看出来。";
+  }
+  var parts = [
+    "你已经记录到 " + p.totalKps + " 个知识点，自己推出 " + p.selfDerived + " 个（" + ratioPct(p.selfDerived, p.totalKps) + "%），平均用了 " + p.avgHintLevel + " 级提示",
+    "已掌握 " + p.mastered + " 个，待复习 " + p.due + " 个",
+    "闪卡自评 " + p.flashcards.total + " 张（记得 " + p.flashcards.remember + " / 模糊 " + p.flashcards.fuzzy + " / 忘了 " + p.flashcards.forgot + "），遗忘率 " + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%"
+  ];
+  if(p.stuck.length) parts.push("最常卡在「" + p.stuck[0].title + "」");
+  if(p.activity.peakLabel) parts.push("你多在" + p.activity.peakLabel + "学习");
+  parts.push(p.signals && p.signals.length ? "下一步：" + p.signals[0] : "保持这个节奏");
+  var text = parts.join("；");
+  return /[。！？]$/.test(text) ? text : text + "。";
+}
+function profileSignature(p){
+  var st = {};
+  try{ st = llmStatus(); }catch(e){ st = {}; }
+  return [
+    p.enough ? 1 : 0, p.totalKps, p.mastered, p.due, p.selfDerived,
+    p.avgHintLevel, p.flashcards.total, p.flashcards.remember, p.flashcards.fuzzy, p.flashcards.forgot,
+    p.activity.activeDays, p.activity.peak,
+    p.stuck.map(function(x){ return x.lessonId + ":" + x.kpId + ":" + x.count; }).join(","),
+    st.model || "", st.provider || ""
+  ].join("|");
+}
+function readProfileNote(){
+  var raw = null;
+  try{ raw = rawGetKey(PROFILE_NOTE_KEY); }catch(e){ return null; }
+  if(!raw) return null;
+  try{
+    var v = JSON.parse(raw);
+    if(!v || typeof v !== "object" || !v.text || !v.signature) return null;
+    return v;
+  }catch(e){ return null; }
+}
+function writeProfileNote(p, text, source){
+  var rec = {
+    version: 1,
+    signature: profileSignature(p),
+    text: String(text || "").slice(0, 800),
+    source: source || "template",
+    at: Date.now()
+  };
+  try{ rawSetKey(PROFILE_NOTE_KEY, JSON.stringify(rec)); }catch(e){ /* 缓存失败不影响正文 */ }
+  return rec;
+}
+function cleanProfileText(raw){
+  var t = String(raw == null ? "" : raw).trim();
+  t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
+  t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+  if(!t || t === "(空回复)") return "";
+  return t.length > 400 ? t.slice(0, 400) + "…" : t;
+}
+function buildProfilePrompt(p){
+  p = p || learnerProfile();
+  if(!p || !p.enough) return "";
+  var lines = [
+    personaPrompt(tutorPersona()),
+    "下面是学生跨课程的学习画像统计（全部由代码从真实学习记录聚合）。请以导师本人的口吻写一段寄语。",
+    "【要求】",
+    "1. 只输出 80-140 字寄语正文：不要标题、Markdown、代码围栏、JSON 或括号动作。",
+    "2. 只能转述下面给出的统计与建议；不得编造未发生的学习、课程、对话或学生原话。",
+    "3. 不要猜测学生的身份、性格或经历；只谈学习方式。",
+    "4. 若提到卡点，只使用下面列出的知识点名。"
+  ].concat(profileStatsLines(p));
+  if(p.signals && p.signals.length) lines.push("【教学建议】" + p.signals.join(" "));
+  lines.push("现在只输出寄语正文。");
+  return lines.join("\n");
+}
+function profileNote(p, opts){
+  p = p || learnerProfile();
+  opts = opts || {};
+  var tpl = profileTemplate(p);
+  if(!p || !p.enough) return Promise.resolve({ text: tpl, source: "template", insufficient: true, empty: true });
+  var sig = profileSignature(p);
+  if(!opts.refresh){
+    var cached = readProfileNote();
+    if(cached && cached.signature === sig && cached.text)
+      return Promise.resolve({ text: cached.text, source: cached.source || "cache", cached: true });
+  }
+  var cfg = null;
+  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
+  return callLLM(cfg, [{ role: "user", content: buildProfilePrompt(p) }],
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile" }).then(function(raw){
+    var text = cleanProfileText(raw);
+    if(!text) return { text: tpl, source: "template", fallback: true };
+    writeProfileNote(p, text, "llm");
+    return { text: text, source: "llm", model: cfg.model };
+  }).catch(function(){
+    return { text: tpl, source: "template", fallback: true };
+  });
+}
+/* 画像统计是实时派生值，没有独立副本可清；这里只清导师寄语缓存（不动课程进度）。 */
+function clearProfile(){
+  var had = false;
+  try{ had = rawGetKey(PROFILE_NOTE_KEY) != null; }catch(e){ had = false; }
+  if(had) rawDelKey(PROFILE_NOTE_KEY);
+  return {
+    ok: true,
+    cleared: had ? [PROFILE_NOTE_KEY] : [],
+    note: "画像统计由课程进度、作答证据与闪卡记录实时汇总，无法单独清空；这里只清除导师寄语缓存，课程进度不受影响。"
+  };
+}
+
 return {
   KEY: KEY,
   KEY_PREFIX: KEY_PREFIX,
@@ -2757,6 +3043,16 @@ return {
   buildWeeklyPrompt: buildWeeklyPrompt,
   cleanWeeklyText: cleanWeeklyText,
   weeklyNote: weeklyNote,
+  PROFILE_NOTE_KEY: PROFILE_NOTE_KEY,
+  PROFILE_MIN_KPS: PROFILE_MIN_KPS,
+  TIME_SLOT_LABELS: TIME_SLOT_LABELS,
+  learnerProfile: learnerProfile,
+  learnerPromptBlock: learnerPromptBlock,
+  profileTemplate: profileTemplate,
+  buildProfilePrompt: buildProfilePrompt,
+  cleanProfileText: cleanProfileText,
+  profileNote: profileNote,
+  clearProfile: clearProfile,
   _setStorage: _setStorage
 };
 })();

@@ -479,3 +479,29 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 .study-variant-t{ font-size:calc(11px * var(--fs)); color:var(--gold); margin-bottom:2px; }
 .study-variant-q{ color:var(--ink); }
 .study-variant-a{ color:var(--ink-dim); font-size:calc(11px * var(--fs)); margin-top:3px; }
+
+/* ---------- v8：学习者画像 ---------- */
+.study-profile{ margin-top:10px; }
+.study-profile-h{ font-size:calc(18px * var(--fs)); font-weight:700; color:var(--gold); }
+.study-profile-sub{ font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); margin-top:3px; }
+.study-profile-grid{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin:12px 0; }
+.study-profile-empty{
+  margin:12px 0 8px; padding:12px 11px; border-radius:10px;
+  background:var(--card2); border:1px solid var(--line);
+  font-size:calc(13px * var(--fs)); line-height:1.7; color:var(--ink);
+}
+.study-profile-note{
+  margin-top:4px; padding:10px 11px; border-radius:10px; background:var(--card2);
+  border:1px solid var(--line); font-size:calc(13px * var(--fs)); line-height:1.7; color:var(--ink);
+  overflow-wrap:anywhere; white-space:pre-wrap;
+}
+.study-profile-acts{ display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.study-profile-acts .btn{ flex:1 1 0; min-width:0; }
+.study-profile-msg{
+  margin-top:8px; font-size:calc(11.5px * var(--fs)); color:var(--gold);
+  line-height:1.55; overflow-wrap:anywhere;
+}
+@media (max-width:380px){
+  .study-profile-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+.study-courses-acts{ flex-wrap:wrap; justify-content:flex-end; }

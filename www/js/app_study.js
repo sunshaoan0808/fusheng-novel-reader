@@ -73,6 +73,11 @@ var __studyWeeklyUI = {
   report: null, note: "", source: "", loadingNote: false, error: "", mount: 0
 };
 window.__studyWeeklyUI = __studyWeeklyUI;
+/* v8：跨教材学习者画像页状态。 */
+var __studyProfileUI = {
+  profile: null, note: "", source: "", loadingNote: false, error: "", msg: "", mount: 0
+};
+window.__studyProfileUI = __studyProfileUI;
 
 /* 书架卡片上的「共读」入口：只有拿得到原著书目时才渲染；无原著返回空串。 */
 function studyCoreadEntryHTML(avail){
@@ -253,7 +258,8 @@ function studyShelfCardHTML(){
     }
     h += `<div class="study-today-stats"><span>本周学习 ${today.weekDays} 天</span>`
       + `<span>已掌握 ${today.mastered} 个知识点</span></div>`
-      + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`;
+      + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`
+      + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyProfile()">我的画像 ›</button>`;
   }
   h += `<div class="study-shelf-list">` + list.map(c => {
     const line = studyCourseLine(c);
@@ -367,6 +373,7 @@ function studyCoursesHTML(){
     + `<span class="study-courses-acts">`
     + `<button class="study-course-del" type="button" onclick="studyImportStart()">导入教材</button>`
     + `<button class="study-course-del" type="button" onclick="showStudyWeekly()">周报</button>`
+    + `<button class="study-course-del" type="button" onclick="showStudyProfile()">我的画像</button>`
     + studyCrewEntryHTML()
     + `<button class="study-course-del" type="button" aria-pressed="${studyHbRemindOn() ? "true" : "false"}" title="角色主动消息里是否自然提醒复习/续课" onclick="event.stopPropagation();studyToggleHbRemind()">角色提醒我复习：${studyHbRemindOn() ? "开" : "关"}</button>`
     + `</span></div>`;
@@ -980,6 +987,161 @@ function showStudyWeekly(){
   });
 }
 window.showStudyWeekly = showStudyWeekly;
+
+/* ---------- v8：我的画像（跨教材统计 + 导师寄语） ---------- */
+function studyProfileStat(n, label){
+  return `<div class="study-week-stat"><b>${esc(String(n))}</b><span>${esc(label)}</span></div>`;
+}
+function studyProfileHTML(p, ui){
+  let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
+  h += `<div class="study-profile card"><div class="study-profile-h">我的画像</div>`
+    + `<div class="study-profile-sub">跨教材 · 只由课程进度、作答证据与闪卡记录汇总</div>`;
+  if(!p || !p.enough){
+    h += `<div class="study-profile-empty">样本不足：目前只记录到 ${(p && p.sampleKps) || 0} 个知识点，`
+      + `至少 ${(p && p.minKps) || 3} 个知识点才能形成画像。先把一门课走完，再来看看。</div>`
+      + `<div class="hint">画像不读取聊天内容，也不会把学生原话写进统计。样本不足时不会生成结论，也不会注入导师 prompt。</div>`;
+    if(ui.msg) h += `<div class="study-profile-msg" role="status">${esc(ui.msg)}</div>`;
+    h += `<div class="study-profile-acts"><button class="btn ghost" type="button" onclick="setNav('product')">回到书架</button>`
+      + `<button class="btn" type="button" onclick="showStudy()">去同修</button></div>`;
+    return h + `</div>`;
+  }
+  const derivePct = Math.round((p.selfDeriveRate || 0) * 100);
+  const forgetPct = Math.round((p.flashcards.forgettingRate || 0) * 100);
+  h += `<div class="study-profile-grid">`
+    + studyProfileStat(p.totalKps, "总知识点")
+    + studyProfileStat(p.mastered, "已掌握")
+    + studyProfileStat(p.due, "待复习")
+    + studyProfileStat(derivePct + "%", "自己推导率")
+    + studyProfileStat(p.avgHintLevel, "平均提示层级")
+    + studyProfileStat(p.flashcards.total, "闪卡自评")
+    + studyProfileStat(forgetPct + "%", "遗忘率")
+    + studyProfileStat(p.activity.activeDays, "活跃天")
+    + `</div>`;
+
+  h += `<h2 class="sec">卡住点 Top</h2>`;
+  h += p.stuck.length
+    ? p.stuck.map((x, i) => `<div class="study-week-row"><span>${i + 1}. ${esc(x.title)}`
+      + `<span class="study-week-row-l">${esc(x.lessonTitle)}</span></span>`
+      + `<span class="study-week-row-n">${x.count} 次</span></div>`).join("")
+    : `<div class="hint">还没有记下卡住点。</div>`;
+
+  h += `<h2 class="sec">闪卡三档</h2>`;
+  h += `<div class="study-week-cards"><span>记得 ${p.flashcards.remember}</span>`
+    + `<span>模糊 ${p.flashcards.fuzzy}</span><span>忘了 ${p.flashcards.forgot}</span>`
+    + `<span>遗忘率 ${forgetPct}%</span></div>`;
+  if(!p.flashcards.total) h += `<div class="hint">还没有自评过闪卡。</div>`;
+
+  h += `<h2 class="sec">学习节奏</h2>`;
+  h += `<div class="study-week-cards"><span>活跃 ${p.activity.activeDays} 天</span>`
+    + `<span>连续 ${p.activity.streak} 天</span>`;
+  ["dawn", "morning", "afternoon", "evening"].forEach(k => {
+    const label = (p.activity.labels && p.activity.labels[k]) || k;
+    h += `<span>${esc(label)} ${p.activity.slots[k] || 0}</span>`;
+  });
+  h += `</div>`;
+  if(p.activity.peakLabel) h += `<div class="hint">你多在${esc(p.activity.peakLabel)}学习。</div>`;
+
+  h += `<h2 class="sec">最近课程</h2>`;
+  h += p.recentCourses.length
+    ? p.recentCourses.map(c => `<div class="study-week-row"><span>${esc(c.title)}`
+      + `<span class="study-week-row-l">${c.completed ? "已学完" : "进行中"} · ${c.pct}%`
+      + `${c.due ? " · 待复习 " + c.due + " 张" : ""}</span></span>`
+      + `<span class="study-week-row-n">${esc(studyFmtDate(c.updatedAt))}</span></div>`).join("")
+    : `<div class="hint">还没有开始过课程。</div>`;
+
+  h += `<h2 class="sec">导师寄语</h2>`;
+  h += `<div class="study-profile-note">${ui.loadingNote ? "导师正在看你的学习记录…" : esc(ui.note || "")}</div>`;
+  if(ui.error) h += `<div class="study-msg bad" role="status">${esc(ui.error)}</div>`;
+  if(ui.msg) h += `<div class="study-profile-msg" role="status">${esc(ui.msg)}</div>`;
+  h += `<div class="hint">画像口径：已掌握=自己推出且未用「直接讲」；待复习=有到期复习卡的知识点；`
+    + `自己推导率=自己推出的知识点/总知识点；遗忘率=忘了/已自评闪卡。`
+    + `画像统计由课程进度实时汇总，无法单独清空；清空只清导师寄语缓存，课程进度不受影响。</div>`;
+  h += `<div class="study-profile-acts"><button class="btn ghost" type="button" onclick="setNav('product')">回到书架</button>`
+    + (p.due > 0 ? `<button class="btn" type="button" onclick="showStudyReview()">去复习闪卡</button>` : "")
+    + `<button class="btn ghost" type="button" onclick="studyProfileClear()">清空画像缓存</button></div>`;
+  return h + `</div>`;
+}
+function renderStudyProfile(){
+  const ui = __studyProfileUI;
+  if(!ui.profile){
+    view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`
+      + `<div class="empty">${esc(ui.error || "画像数据未加载")}</div>`;
+    return;
+  }
+  view.innerHTML = studyProfileHTML(ui.profile, ui);
+}
+function studyProfileLoadNote(p, mount){
+  const ui = __studyProfileUI;
+  if(!p || !p.enough || typeof ND_STUDY === "undefined" || typeof ND_STUDY.profileNote !== "function"){
+    ui.loadingNote = false;
+    return;
+  }
+  ui.loadingNote = true;
+  Promise.resolve().then(() => ND_STUDY.profileNote(p)).then(r => {
+    if(ui.mount !== mount) return;
+    ui.loadingNote = false;
+    ui.note = (r && r.text) || "";
+    ui.source = (r && r.source) || "template";
+    if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
+    renderStudyProfile();
+  }).catch(e => {
+    if(ui.mount !== mount) return;
+    console.warn('[fusheng]', e && e.message || e);
+    ui.loadingNote = false;
+    ui.note = ND_STUDY.profileTemplate(p);
+    ui.source = "template";
+    ui.error = "LLM 寄语生成失败，已回退模板。";
+    renderStudyProfile();
+  });
+}
+function showStudyProfile(){
+  __backAction = () => setNav("product");
+  try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const ui = __studyProfileUI;
+  ui.profile = null;
+  ui.note = "";
+  ui.source = "";
+  ui.error = "";
+  ui.msg = "";
+  ui.loadingNote = false;
+  ui.mount = (ui.mount || 0) + 1;
+  titleEl.textContent = "我的画像";
+  subEl.textContent = studyTutorName() + " · 跨教材学习画像";
+  if(window.__scrollKeepReset) window.__scrollKeepReset();
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.learnerProfile !== "function"){
+    ui.error = "同修引擎未加载，无法生成画像。";
+    renderStudyProfile();
+    return;
+  }
+  let p = null;
+  try{ p = ND_STUDY.learnerProfile(Date.now()); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!p){
+    ui.error = "画像数据读取失败。";
+    renderStudyProfile();
+    return;
+  }
+  ui.profile = p;
+  renderStudyProfile();
+  if(p.enough) studyProfileLoadNote(p, ui.mount);
+}
+function studyProfileClear(){
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.clearProfile !== "function") return;
+  const ui = __studyProfileUI;
+  let r = null;
+  try{ r = ND_STUDY.clearProfile(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  ui.msg = (r && r.note) || "已清除画像寄语缓存。";
+  ui.note = "";
+  ui.source = "";
+  ui.error = "";
+  ui.loadingNote = false;
+  ui.mount = (ui.mount || 0) + 1;
+  if(ui.profile && ui.profile.enough) studyProfileLoadNote(ui.profile, ui.mount);
+  else renderStudyProfile();
+}
+window.showStudyProfile = showStudyProfile;
+window.studyProfileClear = studyProfileClear;
 
 function renderStudy(){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined"){
