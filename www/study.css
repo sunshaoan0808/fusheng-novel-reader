@@ -380,6 +380,7 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 }
 .study-chapter:active{ transform:scale(.995); }
 .study-chapter:disabled{ opacity:.5; cursor:not-allowed; }
+.study-chapter.is-on{ border-color:var(--gold); }
 .study-chapter-t{ font-size:calc(13px * var(--fs)); overflow-wrap:anywhere; }
 .study-chapter-n{ flex:none; font-size:calc(10.5px * var(--fs)); color:var(--ink-faint); }
 .study-preview-src{ font-size:calc(12px * var(--fs)); color:var(--gold); margin:2px 0 6px; overflow-wrap:anywhere; }

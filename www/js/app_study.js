@@ -40,6 +40,12 @@ var __studyUI = {
   importMsg: "",
   importMsgBad: false,
   importBusy: false,
+  /* v9：epub 解析与按章导入 */
+  importBook: null,
+  importChapter: "all",
+  importParsing: false,
+  importParseSeq: 0,
+  importTitleAuto: true,
   extracting: false,
   extractMsg: "",
   extractMsgBad: false,
@@ -389,23 +395,57 @@ function studyCoursesHTML(){
   return h + `</div>`;
 }
 
-/* 教材导入表单：支持粘贴与 .md/.txt 文件；标题必填。 */
+/* v9：epub 文件大小 / 文本上限一律取现有守卫口径，不在页面另造一套。 */
+function studyImportMaxChars(){
+  return (typeof ND_STUDY !== "undefined" && ND_STUDY.IMPORT_MAX_CHARS) || 200000;
+}
+function studyImportMaxBytes(){
+  return (typeof ND_EPUB !== "undefined" && ND_EPUB.MAX_BYTES) || (4 * 1024 * 1024);
+}
+/* 已解析 epub 的按章选择：复用共读页的章节列表（标题 + 字数），全文超上限时只能选单章。 */
+function studyImportBookHTML(book, max){
+  const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+  const cur = __studyUI.importChapter;
+  const allOver = book.chars > max;
+  let h = `<div class="hint">已解析《${esc(book.title)}》：${chapters.length} 章，共 ${book.chars} 字。</div>`
+    + `<label>导入范围</label><div class="study-chapters" role="list">`
+    + `<button type="button" class="study-chapter${cur === "all" ? " is-on" : ""}" role="listitem" data-chapter="all"`
+    + ` aria-pressed="${cur === "all" ? "true" : "false"}" onclick="studyImportPickChapter('all')"${allOver ? " disabled" : ""}>`
+    + `<span class="study-chapter-t">全文（${chapters.length} 章${allOver ? "，超过单次上限" : ""}）</span>`
+    + `<span class="study-chapter-n">${book.chars} 字</span></button>`;
+  chapters.forEach((c, i) => {
+    const over = c.chars > max;
+    h += `<button type="button" class="study-chapter${String(cur) === String(i) ? " is-on" : ""}" role="listitem" data-chapter="${i}"`
+      + ` aria-pressed="${String(cur) === String(i) ? "true" : "false"}" onclick="studyImportPickChapter('${jq(i)}')"${over ? " disabled" : ""}>`
+      + `<span class="study-chapter-t">第 ${i + 1} 章 · ${esc(c.title)}${over ? "（超上限）" : ""}</span>`
+      + `<span class="study-chapter-n">${c.chars} 字</span></button>`;
+  });
+  h += `</div>`;
+  const sel = cur === "all" ? null : chapters[parseInt(cur, 10) || 0];
+  if(sel) h += `<div class="hint">已选：${esc(sel.title)} · ${sel.chars} 字，进入 v3 分块与抽取管线。</div>`;
+  return h;
+}
+/* 教材导入表单：粘贴 / .md / .txt / .epub；epub 解析后按章选。标题必填。 */
 function studyImportPanelHTML(){
-  const max = (typeof ND_STUDY !== "undefined" && ND_STUDY.IMPORT_MAX_CHARS) || 200000;
+  const max = studyImportMaxChars();
   const chunk = (typeof ND_STUDY !== "undefined" && ND_STUDY.CHUNK_MAX) || 4000;
-  const busy = __studyUI.importBusy;
+  const busy = __studyUI.importBusy || __studyUI.importParsing;
+  const book = __studyUI.importBook;
   return `<div class="study-import card"><h2 class="sec">导入教材</h2>`
-    + `<div class="hint">粘贴正文或选择 .md/.txt。按 Markdown 标题/空行分段，单块上限 ${chunk} 字；单次导入上限 ${max} 字。</div>`
+    + `<div class="hint">粘贴正文，或选择 .md / .txt / .epub 教材文件。Markdown 按标题/空行分段；`
+    + `epub 按 spine 顺序取章节并剥掉 HTML 只留文本，整本超过 ${max} 字时按章导入。`
+    + `单块上限 ${chunk} 字；单次导入上限 ${max} 字。PDF 暂不支持（纯前端无法可靠取文本层）。</div>`
     + `<label for="studyImportTitle">教材标题</label>`
-    + `<input id="studyImportTitle" type="text" autocomplete="off" maxlength="120" value="${esc(__studyUI.importTitle)}" oninput="__studyUI.importTitle=this.value" placeholder="例如：实验设计讲义">`
-    + `<label for="studyImportText">教材正文</label>`
-    + `<textarea id="studyImportText" oninput="__studyUI.importText=this.value" placeholder="把教材文本粘贴到这里…">${esc(__studyUI.importText)}</textarea>`
-    + `<label for="studyImportFile">或选择文件（.md / .txt）</label>`
-    + `<input id="studyImportFile" type="file" accept=".md,.txt,text/plain,text/markdown" onchange="studyImportFile(event)">`
+    + `<input id="studyImportTitle" type="text" autocomplete="off" maxlength="120" value="${esc(__studyUI.importTitle)}" oninput="__studyUI.importTitle=this.value;__studyUI.importTitleAuto=false" placeholder="例如：实验设计讲义">`
+    + (book ? studyImportBookHTML(book, max)
+      : `<label for="studyImportText">教材正文</label>`
+        + `<textarea id="studyImportText" oninput="__studyUI.importText=this.value" placeholder="把教材文本粘贴到这里…">${esc(__studyUI.importText)}</textarea>`)
+    + `<label for="studyImportFile">或选择文件（.md / .txt / .epub）</label>`
+    + `<input id="studyImportFile" type="file" accept=".md,.txt,.epub,text/plain,text/markdown,application/epub+zip" onchange="studyImportFile(event)">`
     + (__studyUI.importFileName ? `<div class="hint">已选择：${esc(__studyUI.importFileName)}</div>` : "")
     + (__studyUI.importMsg ? `<div class="study-msg${__studyUI.importMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.importMsg)}</div>` : "")
     + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyImportCancel()"${busy ? " disabled" : ""}>取消</button>`
-    + `<button class="btn" type="button" onclick="studyImportSave()"${busy ? " disabled" : ""}>${busy ? "保存中…" : "保存教材"}</button></div></div>`;
+    + `<button class="btn" type="button" onclick="studyImportSave()"${busy ? " disabled" : ""}>${busy ? (__studyUI.importParsing ? "解析中…" : "保存中…") : "保存教材"}</button></div></div>`;
 }
 
 function studyPreviewHTML(p){
@@ -1478,7 +1518,53 @@ window.studyOpenLesson = (id)=>{
   __studyUI.sparringKey = ""; __studyUI.sparringText = ""; __studyUI.sparringBusy = false;
   showStudy();
 };
+/* epub 选择章节后：只换导入文本与建议标题，不写入课程（保存时才进 v3 管线）。 */
+function studyImportSetChapter(sel){
+  const book = __studyUI.importBook;
+  if(!book || typeof ND_EPUB === "undefined") return null;
+  const raw = String(sel == null ? "all" : sel);
+  const all = raw === "all";
+  const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+  const i = all ? -1 : Math.max(0, Math.min(chapters.length - 1, parseInt(raw, 10) || 0));
+  const ch = all ? null : chapters[i];
+  const text = all ? ND_EPUB.materialForBook(book) : ND_EPUB.materialForChapter(book, i);
+  __studyUI.importChapter = all ? "all" : i;
+  __studyUI.importText = String(text || "");
+  if(__studyUI.importTitleAuto || !String(__studyUI.importTitle || "").trim()){
+    __studyUI.importTitle = (String(book.title || "epub 教材") + (ch ? " · " + ch.title : "")).slice(0, 120);
+    __studyUI.importTitleAuto = true;
+  }
+  return { all, index: i, chapter: ch, chars: all ? book.chars : (ch ? ch.chars : 0) };
+}
+function studyImportResetEpub(){
+  __studyUI.importParseSeq = (__studyUI.importParseSeq || 0) + 1;
+  __studyUI.importBook = null;
+  __studyUI.importChapter = "all";
+  __studyUI.importParsing = false;
+}
+function studyImportReadArrayBuffer(f){
+  if(f && typeof f.arrayBuffer === "function") return Promise.resolve().then(()=>f.arrayBuffer());
+  return new Promise((resolve, reject)=>{
+    if(typeof FileReader === "undefined") return reject(new Error("文件读取不可用"));
+    const fr = new FileReader();
+    fr.onload = ()=>resolve(fr.result);
+    fr.onerror = ()=>reject(new Error("文件读取失败"));
+    fr.readAsArrayBuffer(f);
+  });
+}
+function studyImportReadText(f){
+  if(f && typeof f.text === "function") return Promise.resolve().then(()=>f.text());
+  return new Promise((resolve, reject)=>{
+    if(typeof FileReader === "undefined") return reject(new Error("文件读取不可用"));
+    const fr = new FileReader();
+    fr.onload = ()=>resolve(fr.result);
+    fr.onerror = ()=>reject(new Error("文件读取失败"));
+    fr.readAsText(f, "utf-8");
+  });
+}
+
 window.studyImportStart = ()=>{
+  studyImportResetEpub();
   __studyUI.importing = true;
   __studyUI.importMsg = "";
   __studyUI.importMsgBad = false;
@@ -1487,52 +1573,147 @@ window.studyImportStart = ()=>{
 };
 window.studyImportCancel = ()=>{
   if(__studyUI.importBusy) return;
+  studyImportResetEpub();
   __studyUI.importing = false;
   __studyUI.importMsg = "";
   renderStudy();
 };
+window.studyImportPickChapter = (v)=>{
+  const book = __studyUI.importBook;
+  if(!book) return;
+  const max = studyImportMaxChars();
+  const raw = String(v == null ? "all" : v);
+  if(raw === "all" && book.chars > max){
+    __studyUI.importMsg = `整本 ${book.chars} 字，超过单次导入上限 ${max} 字；请选择单章导入。`;
+    __studyUI.importMsgBad = true;
+    renderStudy();
+    return;
+  }
+  const r = studyImportSetChapter(raw);
+  if(!r){ renderStudy(); return; }
+  if(r.chars > max){
+    __studyUI.importMsg = `这一章 ${r.chars} 字，超过单次导入上限 ${max} 字；请先拆分章节内容。`;
+    __studyUI.importMsgBad = true;
+  } else {
+    __studyUI.importMsg = r.all
+      ? `已选全文：${book.chapters.length} 章，共 ${r.chars} 字。`
+      : `已选第 ${r.index + 1} 章「${r.chapter.title}」：${r.chars} 字。`;
+    __studyUI.importMsgBad = false;
+  }
+  renderStudy();
+};
 window.studyImportFile = (ev)=>{
   const f = ev && ev.target && ev.target.files && ev.target.files[0];
-  if(!f) return;
+  if(!f) return Promise.resolve();
   const name = String(f.name || "");
-  if(!/\.(md|txt)$/i.test(name)){
-    __studyUI.importMsg = "只支持 .md / .txt 文件。";
+  const epub = /\.epub$/i.test(name);
+  if(/\.pdf$/i.test(name)){
+    __studyUI.importMsg = "PDF 暂不支持：纯前端无法可靠读取文本层。请先转成 .txt / .md 或 .epub 后再导入。";
     __studyUI.importMsgBad = true;
     renderStudy();
-    return;
+    return Promise.resolve();
   }
-  if(f.size > 4 * 1024 * 1024){
-    __studyUI.importMsg = "文件过大（超过 4 MB），请先拆分。";
+  if(!epub && !/\.(md|txt)$/i.test(name)){
+    __studyUI.importMsg = "只支持 .md / .txt / .epub 文件。";
     __studyUI.importMsgBad = true;
     renderStudy();
-    return;
+    return Promise.resolve();
   }
-  const done = (text)=>{
-    __studyUI.importText = String(text == null ? "" : text);
-    __studyUI.importFileName = name;
-    if(!__studyUI.importTitle) __studyUI.importTitle = name.replace(/\.(md|txt)$/i, "").slice(0, 120);
-    __studyUI.importMsg = "";
-    __studyUI.importMsgBad = false;
-    renderStudy();
-  };
-  const fail = ()=> {
-    __studyUI.importMsg = "文件读取失败，请重试或直接粘贴文本。";
+  const maxBytes = studyImportMaxBytes();
+  if(f.size > maxBytes){
+    __studyUI.importMsg = `文件过大（超过 ${Math.round(maxBytes / 1024 / 1024)} MB），请先拆分。`;
     __studyUI.importMsgBad = true;
     renderStudy();
+    return Promise.resolve();
+  }
+  if(!epub){
+    studyImportResetEpub();
+    const done = (text)=>{
+      __studyUI.importText = String(text == null ? "" : text);
+      __studyUI.importFileName = name;
+      if(!String(__studyUI.importTitle || "").trim()){
+        __studyUI.importTitle = name.replace(/\.(md|txt)$/i, "").slice(0, 120);
+        __studyUI.importTitleAuto = true;
+      }
+      __studyUI.importMsg = "";
+      __studyUI.importMsgBad = false;
+      renderStudy();
+    };
+    const fail = ()=> {
+      __studyUI.importMsg = "文件读取失败，请重试或直接粘贴文本。";
+      __studyUI.importMsgBad = true;
+      renderStudy();
+    };
+    return studyImportReadText(f).then(done).catch(e=>{ console.warn('[fusheng]', e && e.message || e); fail(); });
+  }
+
+  /* epub：解析期间显示已读章节数；失败只报错，不建课。 */
+  if(typeof ND_EPUB === "undefined" || typeof ND_EPUB.parse !== "function"){
+    __studyUI.importMsg = "epub 解析模块未加载，请刷新页面后重试。";
+    __studyUI.importMsgBad = true;
+    renderStudy();
+    return Promise.resolve();
+  }
+  studyImportResetEpub();
+  const seq = __studyUI.importParseSeq;
+  const mount = __studyUI.mount;
+  __studyUI.importParsing = true;
+  __studyUI.importFileName = name;
+  __studyUI.importText = "";
+  __studyUI.importMsg = "正在解析 epub…";
+  __studyUI.importMsgBad = false;
+  renderStudy();
+  const alive = ()=>seq === __studyUI.importParseSeq && __studyUI.importParsing;
+  const onProgress = (p)=>{
+    if(!alive()) return;
+    if(p.done !== p.total && p.done > 20 && p.done % 5 !== 0) return;
+    __studyUI.importMsg = `正在解析 epub：${p.done}/${p.total} 章…`;
+    if(__studyUI.mount === mount) renderStudy();
   };
-  try{
-    if(typeof f.text === "function"){
-      f.text().then(done).catch(fail);
-    } else if(typeof FileReader !== "undefined"){
-      const fr = new FileReader();
-      fr.onload = ()=>done(fr.result);
-      fr.onerror = fail;
-      fr.readAsText(f, "utf-8");
-    } else fail();
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); fail(); }
+  return studyImportReadArrayBuffer(f)
+    .then(buf=>ND_EPUB.parse(buf, { onProgress }))
+    .then(r=>{
+      if(!alive()) return;
+      __studyUI.importParsing = false;
+      if(!r || !r.ok){
+        __studyUI.importBook = null;
+        __studyUI.importText = "";
+        __studyUI.importChapter = "all";
+        __studyUI.importMsg = (r && r.error) || "epub 解析失败，请检查文件。";
+        __studyUI.importMsgBad = true;
+        renderStudy();
+        return;
+      }
+      const book = r.book;
+      const max = studyImportMaxChars();
+      let sel = "all";
+      if(book.chars > max){
+        const fit = book.chapters.findIndex(c=>c.chars <= max);
+        sel = fit >= 0 ? fit : 0;
+      }
+      __studyUI.importBook = book;
+      __studyUI.importTitleAuto = !String(__studyUI.importTitle || "").trim();
+      const picked = studyImportSetChapter(sel);
+      const over = !!(picked && picked.chars > max);
+      __studyUI.importMsg = book.chars > max
+        ? `已解析《${book.title}》共 ${book.chapters.length} 章、${book.chars} 字；整本超过单次导入上限 ${max} 字，已选${sel === "all" ? "全文" : "第 " + (sel + 1) + " 章"}，请按章导入。`
+        : `已解析《${book.title}》共 ${book.chapters.length} 章、${book.chars} 字，可整本导入。`;
+      __studyUI.importMsgBad = over;
+      renderStudy();
+    })
+    .catch(e=>{
+      if(!alive()) return;
+      __studyUI.importParsing = false;
+      __studyUI.importBook = null;
+      __studyUI.importText = "";
+      __studyUI.importChapter = "all";
+      __studyUI.importMsg = "epub 读取失败：" + (e && e.message || "请重试。");
+      __studyUI.importMsgBad = true;
+      renderStudy();
+    });
 };
 window.studyImportSave = ()=>{
-  if(typeof ND_STUDY === "undefined" || __studyUI.importBusy) return;
+  if(typeof ND_STUDY === "undefined" || __studyUI.importBusy || __studyUI.importParsing) return;
   __studyUI.importBusy = true;
   __studyUI.importMsg = "";
   renderStudy();
@@ -1558,6 +1739,8 @@ window.studyImportSave = ()=>{
   __studyUI.importFileName = "";
   __studyUI.importMsg = "";
   __studyUI.section = "all";
+  __studyUI.importTitleAuto = true;
+  studyImportResetEpub();
   ND_STUDY.setLesson(r.course.id);
   showStudy();
 };

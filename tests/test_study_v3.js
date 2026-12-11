@@ -368,7 +368,7 @@ t("页面接线：课程列表/导入表单/抽取预览/删除入口，所有�
   const impUI = page.view.innerHTML;
   ["studyImportTitle", "studyImportText", "type=\"file\"", ".md,.txt", "studyImportSave"].forEach(s =>
     assert(impUI.includes(s), "导入表单缺：" + s));
-  assert(impUI.includes('accept=".md,.txt,text/plain,text/markdown"'));
+  assert(impUI.includes('accept=".md,.txt,.epub,text/plain,text/markdown,application/epub+zip"'));
   assert(impUI.includes("value=\"\""), "标题输入转义");
 
   const applied = E.applyExtraction(course.id, [{
