@@ -287,6 +287,14 @@ function worldWorldHTML(){
       + `<span class="wh-room-ic" aria-hidden="true">${worldIcon(r.ic, 22)}</span>`
       + `<span class="wh-room-k">${r.k}</span><span class="wh-room-d">${r.d}</span></button>`;
   }).join("") + `</div>`
+    + `<h2 class="sec">设定</h2><div class="wh-rooms wh-settings">`
+    + `<button type="button" class="wh-room" onclick="worldDocsOpen()">`
+    + `<span class="wh-room-ic" aria-hidden="true">${worldIcon("edit", 22)}</span>`
+    + `<span class="wh-room-k">文档</span><span class="wh-room-d">世界叙事 / 角色补充 / 关系，先预览再保存</span></button>`
+    + `<button type="button" class="wh-room" onclick="worldNuwaOpen()">`
+    + `<span class="wh-room-ic" aria-hidden="true">${worldIcon("sparkles", 22)}</span>`
+    + `<span class="wh-room-k">自定义</span><span class="wh-room-d">和女娲说想法，逐文件看方案再确认</span></button>`
+    + `</div>`
     + `<div class="wh-world-foot"><button type="button" class="wh-link" onclick="worldHomeTab('now')">回现在 ›</button>`
     + `<button type="button" class="wh-link" onclick="worldHomeTab('shelf')">逛书架 ›</button></div>`;
 }
@@ -502,6 +510,7 @@ function worldHasUserData(){
       if(k === "nd_chat_last" || k.indexOf("nd_chat_") === 0 || k.indexOf("nd_plot_") === 0
         || k.indexOf("nd_plotrun_") === 0 || k.indexOf("rp_wire_") === 0 || k.indexOf("nd_playstats") === 0
         || k.indexOf("nd_saves") === 0 || k.indexOf("nd_study") === 0 || k.indexOf("nd_classics") === 0
+        || k.indexOf("nd_world_docs") === 0
         || k === WORLD_KEY_V11 || k.indexOf("nd_custom") === 0){
         hit = true; break;
       }

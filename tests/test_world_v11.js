@@ -283,7 +283,10 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
     && character.indexOf("window.charDetail") >= 0);
   t("世界房间复用旧路径名", ["showStudy", "groupPicker", "galleryData", "plotlinePickStage"].every(n => world.indexOf(n) >= 0));
   t("设置开关挂在「我的」统计卡", ui.indexOf("worldHomeSwitchHTML") >= 0);
-  t("app_world 在 index.html 挂载且位于 app.js 前", /js\/app_world\.js"><\/script>\s*<script src="app\.js">/.test(html));
+  t("app_world 在 index.html 挂载且位于 app.js 前", (() => {
+    const a = html.indexOf('<script src="js/app_world.js"></script>');
+    return a >= 0 && a < html.indexOf('<script src="app.js">');
+  })());
   t("world.css 已挂载", /href="world\.css"/.test(html));
   t("新模块未写进 app.js", read("app.js").indexOf("worldHome") < 0 && read("app.js").indexOf("nd_world_v1") < 0);
   t("app.js 未新增（行数仍 under 3000）", read("app.js").split("\n").length < 3000);

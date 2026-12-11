@@ -1689,6 +1689,14 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
         b.messages[0].content += "\n\n【角色关系】\n" + relText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* v12：世界设定（用户层叙事/角色补充/关系）只在该书有内容时注入群聊。 */
+  try{
+    if(typeof ND_WORLDDOCS !== "undefined" && ND_WORLDDOCS && typeof ND_WORLDDOCS.promptFor === "function"
+      && b.messages.length && b.messages[0].role === "system"){
+      var _wd = ND_WORLDDOCS.promptFor({ runId: runId, bookTitle: run.novel });
+      if(_wd) b.messages[0].content += "\n\n" + _wd;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(opts.optCards && b.messages.length && b.messages[0].role === "system")
     b.messages[0].content += "\n\n" + optCardsInstr(opts.optCount, opts.optMood);
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){

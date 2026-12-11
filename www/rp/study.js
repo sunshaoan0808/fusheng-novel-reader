@@ -2269,6 +2269,15 @@ function buildJudgePrompt(s, answerText){
   ].join("\n");
 }
 
+/* v12：世界设定注入。只在用户层设定非空时返回；没有设定就零污染。 */
+function worldSettingPrompt(L){
+  try{
+    if(typeof ND_WORLDDOCS === "undefined" || !ND_WORLDDOCS || typeof ND_WORLDDOCS.promptFor !== "function") return "";
+    var o = (L && L.origin) || {};
+    return ND_WORLDDOCS.promptFor({ runId: o.runId, bookId: o.bookId, bookTitle: o.bookTitle }) || "";
+  }catch(e){ return ""; }
+}
+
 /* 主讲 prompt：苏格拉底约束（一次一问、不替用户思考、提示阶梯当前层级、讲解后反问）。 */
 function buildTutorPrompt(s, opts){
   opts = opts || {};
@@ -2281,6 +2290,7 @@ function buildTutorPrompt(s, opts){
   var verify = phase === "verify" && !!step.verify;
   return [
     personaPrompt(p),
+    worldSettingPrompt(lessonOf(s)),
     "你是「今日同修」的导师。只输出你要说的台词正文（不超过 80 字），不要引号、旁白、括号动作、Markdown 或 JSON。",
     "【苏格拉底约束】",
     "1. 一次只问一个问题；不替学生思考，不直接给出答案、完整结论或推理过程。",
