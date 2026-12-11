@@ -262,6 +262,9 @@ if(ok.length !== sel.length){ rpToast("选中的成员已失效，请重新进�
 if(!GROUP_CTX.runId){ rpToast("群聊成员来源已失效，请重新进入"); return; }
 /* runId 取自 GROUP_CTX（蒸馏 run 的 RUN.run_id, 或导入卡组的 "imported"），不再硬置 */
 CHAT = {mode:"group", runId: GROUP_CTX.runId, name:null, members: ok, forcedSpeaker:null};
+/* v13：建群即登记，课后复盘可找到这本书的群。 */
+try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, ok); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* Tier3-22: 建群时可选设定角色关系（"A是B的C" 每行一条），注入群聊 prompt */
 try{
 const gkey = ok.slice().sort().join("_");

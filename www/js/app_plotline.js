@@ -725,17 +725,62 @@ if(!text) return;
 /* U3: 配置/历史前置检查必须在清空输入框之前完成；共享管线仍保留同样的检查，
  * 因为编辑、重生及其它调用方会直接进入 sendChatText。 */
 const cfg = getCfg();
-if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model){
+  /* v13：复盘线程的回复可以无 LLM 收下（判分明确记未判），不被聊天配置挡住。 */
+  let __reviewThread = null;
+  try{
+    if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function")
+      __reviewThread = ND_STUDY.reviewThreadForGroup(CHAT.runId, CHAT.members);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!__reviewThread){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+}
 const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
 sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
+/* v13：群聊里接课后复盘追问。只认同修复盘线程（reviewThreadForGroup 非空）；
+ * 普通群聊没有线程，完全不进这条分支。判分复用同修 v2 口径，回复只落导师一条。 */
+async function studyReviewGroupReply(thread, text){
+const k = chatHistKey();
+let h = null;
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
+const now = Date.now();
+h.push({mid: (typeof nextMsgId==="function" ? nextMsgId() : "m"+now.toString(36)),
+  role:"user", content:text, ts:now, mtype:"player"});
+saveHist(k, h);
+renderChat();
+setStreaming(true);
+let r = null;
+try{ r = await ND_STUDY.reviewAnswer(thread.lessonId, text, now); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(r && r.handled && r.reply){
+  h.push(r.reply);
+}else{
+  h.push({role:"assistant", speaker: thread.tutorName || "导师", ts:Date.now(),
+    content:"（这一轮复盘已经收尾了，去课程页看看课后卡。）",
+    studyEntry:{lesson:{id:thread.lessonId, title:thread.lessonTitle || ""}, review:true, due:0}});
+}
+saveHist(k, h);
+setStreaming(false);
+renderChat();
+return true;
+}
 window.sendChatText = async (text)=>{
 text = String(text||"").trim();
 if(!text) return false;
 const cfg = getCfg();
+/* v13：群聊处于复盘线程时，先按复盘回答处理；线程不存在就照常走群聊管线。 */
+if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function"){
+  let __reviewThread = null;
+  try{ __reviewThread = ND_STUDY.reviewThreadForGroup(CHAT.runId, CHAT.members); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__reviewThread){
+    const __reviewDone = await studyReviewGroupReply(__reviewThread, text);
+    if(__reviewDone) return true;
+  }
+}
 if(!cfg.key ||!cfg.base ||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;}
 const rcfg = getRpCfg();
 const k = chatHistKey();
@@ -895,6 +940,11 @@ const r = isGroup
   extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
+/* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
+if(isGroup){
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* U2: RP 的单聊/穿越请求失败会以带 ghost 的历史 resolve（群聊还可能有 failed），
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];

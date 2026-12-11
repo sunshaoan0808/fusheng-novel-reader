@@ -388,13 +388,33 @@ function studySetHbRemind(on){
 window.studySetHbRemind = studySetHbRemind;
 window.studyToggleHbRemind = ()=>studySetHbRemind(!studyHbRemindOn());
 
-/* 主动消息里的同修入口：复用消息渲染层，点击直达闪卡页 / 继续未完课程。 */
+/* v13：课后群聊复盘开关（默认开）。配置在同修自己的键里，不动 heartbeat 配置。 */
+function studyReviewChatOn(){
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewChatOn === "function") return !!ND_STUDY.reviewChatOn(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function studySetReviewChat(on){
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.setReviewChatOn === "function") ND_STUDY.setReviewChatOn(!!on);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.notice = on ? "已开启「课后群聊复盘」。" : "已关闭「课后群聊复盘」。";
+  renderStudy();
+}
+window.studyToggleReviewChat = ()=>studySetReviewChat(!studyReviewChatOn());
+
+/* 主动消息里的同修入口：复用消息渲染层，点击直达闪卡页 / 继续未完课程。
+ * v13：课后群聊复盘的消息也走这里（lesson + review），回课程 / 去闪卡。 */
 function studyMsgEntryHTML(entry){
   if(!entry) return "";
   const btns = [];
   const due = Math.max(0, parseInt(entry.due, 10) || 0);
-  if(due > 0){
-    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();showStudyReview()">复习闪卡 · ${due} 张</button>`);
+  const lesson = (entry.lesson && entry.lesson.id) ? entry.lesson : null;
+  if(entry.review === true || due > 0){
+    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();showStudyReview()">${due > 0 ? `复习闪卡 · ${due} 张` : "复习闪卡"}</button>`);
+  }
+  if(lesson){
+    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();studyOpenLesson('${jq(lesson.id)}')">回到课程「${esc(lesson.title || "本课")}」</button>`);
   }
   const u = entry.unfinished;
   if(u && u.id){
@@ -420,6 +440,7 @@ function studyCoursesHTML(){
     + `<button class="study-course-del" type="button" onclick="showStudyProfile()">我的画像</button>`
     + studyCrewEntryHTML()
     + `<button class="study-course-del" type="button" aria-pressed="${studyHbRemindOn() ? "true" : "false"}" title="角色主动消息里是否自然提醒复习/续课" onclick="event.stopPropagation();studyToggleHbRemind()">角色提醒我复习：${studyHbRemindOn() ? "开" : "关"}</button>`
+    + `<button class="study-course-del" type="button" aria-pressed="${studyReviewChatOn() ? "true" : "false"}" title="下课后让导师和同伴在本书群聊里主动复盘" onclick="event.stopPropagation();studyToggleReviewChat()">课后群聊复盘：${studyReviewChatOn() ? "开" : "关"}</button>`
     + `</span></div>`;
   list.forEach(c => {
     h += `<div class="study-course-row${c.current ? " cur" : ""}">`
@@ -897,6 +918,15 @@ function studyDoneHTML(s){
     if(next) h += `<div class="hint">最近一张：${esc(studyFmtDate(next.due))} 到期。到期后在书架进复习闪卡，按「记得 / 模糊 / 忘了」调整下一次间隔。</div>`;
   } else {
     h += `<div class="hint">暂无复习卡。</div>`;
+  }
+  /* v13：课后复盘的去向如实显示（已发群聊 / 无群聊 / 开关关 / 正在发）。 */
+  const rc = s.reviewChat || null;
+  if(rc){
+    if(rc.status === "posted") h += `<div class="hint">课后复盘已发到这本书的群聊，去群里接${esc((rc.thread && rc.thread.tutorName) || "导师")}那一问。</div>`;
+    else if(rc.status === "answered") h += `<div class="hint">课后复盘已经在群聊里接过一轮，复习卡状态已更新。</div>`;
+    else if(rc.status === "pending") h += `<div class="hint">课后复盘正在发到群聊…</div>`;
+    else if(rc.status === "no-group") h += `<div class="hint">这本书还没有群聊，复盘追问先留在课后卡与日记里；建个群后下次下课会发过去。</div>`;
+    else if(rc.status === "off") h += `<div class="hint">「课后群聊复盘」已关，这次只留课后卡与日记。</div>`;
   }
   h += `<div class="study-done-acts"><button class="btn ghost" type="button" onclick="setNav('product')">回到书架</button>`
     + `<button class="btn" type="button" onclick="studyRestart()">重学一遍</button></div>`
@@ -1653,7 +1683,9 @@ function renderStudy(){
     + `oninput="__studyDraft=this.value" onkeydown="if(!__studyUI.busy&&event.key==='Enter'){event.preventDefault();studySubmit();}">`
     + `<button class="btn" type="button" onclick="studySubmit()"${busy ? " disabled" : ""}>${busy ? "判定中…" : "提交"}</button></div>`;
   html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${phaseVerify || busy || exam ? " disabled" : ""}>提示</button>`
-    + `<button class="btn ghost" type="button" onclick="studyExplain()"${phaseVerify || busy || exam ? " disabled" : ""}>直接讲</button></div>`;
+    + `<button class="btn ghost" type="button" onclick="studyExplain()"${phaseVerify || busy || exam ? " disabled" : ""}>直接讲</button>`
+    + (L.goalType === "habit" ? "" : `<button class="btn ghost" type="button" onclick="studyTakeBreak()"${busy ? " disabled" : ""}>下课</button>`)
+    + `</div>`;
   html += `<div class="study-foot">${exam ? "考官变式题 · " + esc(exam.kpTitle) : "第 " + (s.kpIndex + 1) + " 课点 · 当前状态：" + esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
     + `${!exam && ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
     + `${phaseVerify ? " · 讲解后验证" : ""}</div>`;
@@ -1825,6 +1857,13 @@ window.studySubmit = async ()=>{
   renderStudy();
   /* 陪练只在答错/卡住后出现；异步生成，失败静默跳过。 */
   if(r && r.sparringNeeded) studyEnsureSparring(ND_STUDY.load(), r, val);
+  /* v13：复盘是异步投递的，投递完刷新一次去向提示（不打断别的操作）。 */
+  if(r && r.complete && typeof ND_STUDY.reviewSettled === "function"){
+    const reviewMount = __studyUI.mount;
+    ND_STUDY.reviewSettled().then(()=>{
+      if(__studyUI.mount === reviewMount && !__studyUI.busy && ND_STUDY.load() && ND_STUDY.load().completedAt) renderStudy();
+    }).catch(()=>{});
+  }
 };
 window.studyHint = ()=>{
   if(typeof ND_STUDY === "undefined" || __studyUI.busy) return;
@@ -1843,6 +1882,33 @@ window.studyExplain = ()=>{
   __studyUI.hint = "";
   __studyUI.notice = "";
   __studyUI.focus = true;
+  renderStudy();
+};
+/* v13：中途下课。只发课后复盘，不动课程进度；同一次课只发一轮。 */
+window.studyTakeBreak = async ()=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.takeBreak !== "function" || __studyUI.busy) return;
+  const mount = __studyUI.mount;
+  __studyUI.busy = true;
+  __studyUI.notice = "";
+  renderStudy();
+  let r = null;
+  try{ r = await ND_STUDY.takeBreak(); }
+  catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    if(__studyUI.mount !== mount) return;
+    __studyUI.busy = false;
+    __studyUI.notice = "下课处理失败，请重试。";
+    renderStudy();
+    return;
+  }
+  if(__studyUI.mount !== mount) return;
+  __studyUI.busy = false;
+  if(r && r.status === "posted") __studyUI.notice = "已下课，复盘发到群聊了。";
+  else if(r && r.skipped === "off") __studyUI.notice = "「课后群聊复盘」关着，这次只留课后卡。";
+  else if(r && r.skipped === "no-group") __studyUI.notice = "这本书还没有群聊，复盘追问先留在课后卡里。";
+  else if(r && r.skipped === "already") __studyUI.notice = "这一节已经下过课了，不重复发。";
+  else if(r && r.reason === "habit") __studyUI.notice = "习惯目标没有课堂复盘。";
+  else __studyUI.notice = "已下课。";
   renderStudy();
 };
 window.studyRestart = ()=>{

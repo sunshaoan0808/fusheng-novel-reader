@@ -11,6 +11,9 @@ try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng
 const ms = CHAT.members;
 const k = chatHistKey();
 const gkey = ms.slice().sort().join("_");
+/* v13：登记到书包索引，下课后复盘能找到这个群（历史搬去 IDB 后也能找）。 */
+try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, ms); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const gorder = RP_GROUP.getOrder(CHAT.runId, gkey);
 const stack = ms.slice(0,4).map(n=>avatarHTML(CHAT.runId, n, "sm stacka")).join("");
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */
