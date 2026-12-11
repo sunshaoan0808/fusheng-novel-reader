@@ -22,6 +22,16 @@ var __studyUI = {
   tutorText: "",
   tutorSource: "",
   mount: 0,
+  /* v7：课堂编组与陪练气泡 */
+  crewOpen: false,
+  crewDraft: { sparring: "", examiner: "", recorder: "" },
+  crewMsg: "",
+  crewMsgBad: false,
+  sparringKey: "",
+  sparringText: "",
+  sparringBusy: false,
+  sparringName: "",
+  sparringRole: "",
   /* v3：课程管理 / 教材导入 / 知识点抽取预览 */
   importing: false,
   importTitle: "",
@@ -126,6 +136,81 @@ function studyModeHTML(){
     + `${st.ready ? "" : ` disabled title="未配置 chat 用途的 LLM"`}>LLM 主讲</button></div>`
     + `<div class="study-model">${st.ready ? "当前模型：" + esc(st.model) : "未配置 LLM · 使用脚本台词"}</div>`
     + `</div>`;
+}
+
+/* v7：课堂编组。主讲固定为现有导师；其余角色只从经典收录里选。
+ * 没有可收录角色时返回 null，页面保持 v6 原样。 */
+function studyCrew(s){
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.crewOf === "function") return ND_STUDY.crewOf(s);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function studyCrewId(p){
+  return p ? (String(p.pkgId || "") + "|" + String(p.name || "")) : "";
+}
+function studyCrewOptionHTML(role, current){
+  let list = [];
+  try{ list = ND_STUDY.classicOptions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return `<option value="">不设</option>` + list.map(e =>
+    `<option value="${esc(e.id)}"${e.id === current ? " selected" : ""}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}</option>`
+  ).join("");
+}
+function studyCrewSetupHTML(){
+  if(!__studyUI.crewOpen) return "";
+  let list = [];
+  try{ list = ND_STUDY.classicOptions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const d = __studyUI.crewDraft || {};
+  const roles = ["sparring", "examiner", "recorder"];
+  let h = `<div class="study-crew-setup card"><div class="study-crew-setup-t">课堂编组</div>`
+    + `<div class="hint">主讲固定为 ${esc(studyTutorName())}（现有导师）。陪练、考官、记录员从经典收录里选；没有收录时本课只有主讲。</div>`;
+  if(!list.length){
+    h += `<div class="hint">经典收录里还没有角色。先去角色页 ☆ 收录一个，再回来编组。</div>`;
+  } else {
+    roles.forEach(role => {
+      const label = (ND_STUDY.CREW_ROLES && ND_STUDY.CREW_ROLES[role]) || role;
+      h += `<label for="studyCrew_${role}">${esc(label)}</label>`
+        + `<select id="studyCrew_${role}" class="study-import-select" onchange="studyCrewPick('${jq(role)}',this.value)">`
+        + studyCrewOptionHTML(role, d[role] || "") + `</select>`;
+    });
+  }
+  if(__studyUI.crewMsg) h += `<div class="study-msg${__studyUI.crewMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.crewMsg)}</div>`;
+  h += `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyCrewCancel()">取消</button>`
+    + `<button class="btn" type="button" onclick="studyCrewSave()">保存编组</button></div></div>`;
+  return h;
+}
+function studyCrewHTML(s){
+  const g = studyCrew(s);
+  if(!g && !__studyUI.crewOpen && !__studyUI.crewMsg) return "";
+  let h = `<div class="study-crew">`;
+  if(g){
+    const members = [g.tutor, g.sparring, g.examiner, g.recorder].filter(Boolean);
+    h += `<div class="study-crew-bar" aria-label="课堂编组">`
+      + members.map(p => `<span class="study-crew-m">`
+        + `<span class="study-crew-av" aria-hidden="true">${esc(String(p.name || "?").slice(0, 1))}</span>`
+        + `<span class="study-crew-txt"><span class="study-crew-n">${esc(p.name)}</span>`
+        + `<span class="study-crew-r">${esc(p.role)}</span></span></span>`).join("")
+      + `<button type="button" class="study-crew-edit" onclick="studyCrewStart()">调整编组</button></div>`;
+  }
+  h += studyCrewSetupHTML();
+  if(!__studyUI.crewOpen && __studyUI.crewMsg)
+    h += `<div class="study-crew-msg${__studyUI.crewMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.crewMsg)}</div>`;
+  h += `</div>`;
+  return h;
+}
+function studyCrewEntryHTML(){
+  let list = [];
+  try{ list = ND_STUDY.classicOptions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!list.length) return "";
+  return `<button class="study-course-del" type="button" onclick="studyCrewStart()">编组</button>`;
+}
+/* 气泡统一渲染：发言者姓名 + 角色徽标（只在有编组时加徽标，v6 无编组路径不变）。 */
+function studySpeakerHTML(p, text, extraClass){
+  if(!p) return "";
+  return `<div class="study-tutor study-speaker${extraClass ? " " + extraClass : ""}">`
+    + `<div class="study-avatar" aria-hidden="true">${esc(String(p.name || "?").slice(0, 1))}</div>`
+    + `<div class="study-bubble"><div class="study-tutor-n">${esc(p.name)}<span class="study-role">${esc(p.role || "")}</span></div>`
+    + `<div class="study-q">${esc(text || "")}</div></div></div>`;
 }
 
 /* 课程状态一句话：书架与课程列表共用。 */
@@ -282,6 +367,7 @@ function studyCoursesHTML(){
     + `<span class="study-courses-acts">`
     + `<button class="study-course-del" type="button" onclick="studyImportStart()">导入教材</button>`
     + `<button class="study-course-del" type="button" onclick="showStudyWeekly()">周报</button>`
+    + studyCrewEntryHTML()
     + `<button class="study-course-del" type="button" aria-pressed="${studyHbRemindOn() ? "true" : "false"}" title="角色主动消息里是否自然提醒复习/续课" onclick="event.stopPropagation();studyToggleHbRemind()">角色提醒我复习：${studyHbRemindOn() ? "开" : "关"}</button>`
     + `</span></div>`;
   list.forEach(c => {
@@ -430,6 +516,14 @@ function studyDoneHTML(s){
     + `<h2 class="sec">卡住点</h2><div class="study-stuck">`
     + card.stuckPoints.map(x => `<div class="kvline">${esc(x)}</div>`).join("")
     + `</div><h2 class="sec">下次约定</h2><div class="study-next">${esc(card.nextPromise)}</div>`
+    + (Array.isArray(card.variants) && card.variants.length
+      ? `<h2 class="sec">考官变式题（${card.variants.length}）</h2><div class="study-variants">`
+        + card.variants.map(v => `<div class="study-variant ${v.passed ? "ok" : "bad"}">`
+          + `<div class="study-variant-t">${esc(v.kpTitle)} · ${v.passed ? "通过" : (v.verdict === "unjudged" ? "未判" : "未通过")}</div>`
+          + `<div class="study-variant-q">${esc(v.question)}</div>`
+          + `<div class="study-variant-a">你的作答：${esc(v.answer || "（空）")}</div></div>`).join("")
+        + `</div>`
+      : "")
     + `<h2 class="sec">复习卡（${revs.length}）</h2>`;
   if(revs.length){
     h += revs.map(r => `<div class="study-rev"><span class="study-rev-k">${esc(r.kpTitle || r.kpId)}</span>`
@@ -448,6 +542,7 @@ function studyDoneHTML(s){
 function studyEnsureTutor(s){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.tutorLine !== "function") return;
   if(studyMode() !== "llm" || __studyUI.busy || __studyUI.busyTutor || s.completedAt) return;
+  if(s.phase === "exam" && s.exam) return; /* v7：变式题由考官出，不生成主讲台词 */
   const step = ND_STUDY.currentStep(s);
   const key = step.id + ":" + s.phase;
   if(__studyUI.tutorKey === key && __studyUI.tutorText) return;
@@ -470,6 +565,39 @@ function studyEnsureTutor(s){
   }).catch(e => {
     __studyUI.busyTutor = false;
     if(__studyUI.mount === mount){ studyNotice("LLM 台词生成失败，已回退脚本台词。"); renderStudy(); }
+  });
+}
+
+/* v7 陪练：答错/卡住后异步垫一句；失败/空回复静默跳过，不阻断判分与下一步。 */
+function studyEnsureSparring(s, r, answer){
+  if(!s || s.completedAt || s.phase === "exam") return;
+  const crew = studyCrew(s);
+  if(!crew || !crew.sparring) return;
+  if(typeof ND_STUDY.sparringLine !== "function") return;
+  if(__studyUI.sparringBusy) return;
+  const step = ND_STUDY.currentStep(s);
+  const key = step.id + ":" + s.phase;
+  const mount = __studyUI.mount;
+  __studyUI.sparringKey = key;
+  __studyUI.sparringBusy = true;
+  __studyUI.sparringText = "";
+  renderStudy();
+  Promise.resolve().then(() => ND_STUDY.sparringLine(s, undefined, {
+    answer: answer, verdict: r && r.verdict
+  })).then(out => {
+    if(__studyUI.mount !== mount){ __studyUI.sparringBusy = false; return; }
+    __studyUI.sparringBusy = false;
+    const now = ND_STUDY.load();
+    if(!now || now.completedAt || now.phase === "exam") return;
+    const nowKey = ND_STUDY.currentStep(now).id + ":" + now.phase;
+    if(nowKey !== key) return;
+    __studyUI.sparringText = out && out.text ? String(out.text) : "";
+    __studyUI.sparringName = (out && out.name) || crew.sparring.name;
+    __studyUI.sparringRole = (out && out.role) || crew.sparring.role;
+    renderStudy();
+  }).catch(() => {
+    __studyUI.sparringBusy = false;
+    if(__studyUI.mount === mount) renderStudy(); /* 静默跳过，不弹错误 */
   });
 }
 
@@ -890,6 +1018,7 @@ function renderStudy(){
   }
   html += studyOriginHTML(L);
   html += studyModeHTML();
+  html += studyCrewHTML(s);
   html += studyKpHTML(s);
 
   if(s.completedAt){
@@ -911,6 +1040,15 @@ function renderStudy(){
   const kp = ND_STUDY.currentKp(s);
   const ks = s.kps[kp.id] || {};
   const phaseVerify = s.phase === "verify" && step.verify;
+  const exam = s.phase === "exam" && s.exam ? s.exam : null;
+  const crew = studyCrew(s);
+  /* 陪练气泡只属于当前一步/环节；换步自动清空，避免旧台词串到下一问。 */
+  const sparKey = step.id + ":" + s.phase;
+  if(__studyUI.sparringKey !== sparKey){
+    __studyUI.sparringKey = sparKey;
+    __studyUI.sparringText = "";
+    __studyUI.sparringBusy = false;
+  }
 
   /* 图与问题同屏：图在上方常驻，答题区在下方 */
   const caption = step.visual === "map"
@@ -927,9 +1065,26 @@ function renderStudy(){
   const tutorReady = mode === "llm" && __studyUI.tutorKey === tutorKey && !!__studyUI.tutorText;
   const tutorLoading = mode === "llm" && __studyUI.busyTutor && !tutorReady;
   const bubble = tutorReady ? esc(__studyUI.tutorText) : esc(prompt);
-  html += `<div class="study-tutor"><div class="study-avatar" aria-hidden="true">${esc(String(tutorName || "吴").slice(0, 1))}</div>`
-    + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}</div>`
-    + `<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${tutorLoading ? "（正在斟酌台词…）" : bubble}</div></div></div>`;
+  if(exam){
+    /* v7 考官：知识点通过后的变式题，由考官单独发问；主讲不插话。 */
+    html += studySpeakerHTML((crew && crew.examiner) || { name: "考官", role: "考官" }, exam.question, "study-exam");
+    if(exam.source === "template" && exam.fallback)
+      html += `<div class="hint">考官 LLM 生成失败，这道是模板变式题；判分不会回退知识点状态。</div>`;
+  } else if(crew){
+    if(__studyUI.sparringBusy){
+      html += studySpeakerHTML((crew.sparring || { name: "陪练", role: "陪练" }), "（陪练正在想一个生活化的例子…）", "study-sparring");
+    } else if(__studyUI.sparringText){
+      html += studySpeakerHTML((crew.sparring || { name: __studyUI.sparringName || "陪练", role: __studyUI.sparringRole || "陪练" }),
+        __studyUI.sparringText, "study-sparring");
+    }
+    html += `<div class="study-tutor study-speaker"><div class="study-avatar" aria-hidden="true">${esc(String(tutorName || "吴").slice(0, 1))}</div>`
+      + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}<span class="study-role">主讲</span></div>`
+      + `<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${tutorLoading ? "（正在斟酌台词…）" : bubble}</div></div></div>`;
+  } else {
+    html += `<div class="study-tutor"><div class="study-avatar" aria-hidden="true">${esc(String(tutorName || "吴").slice(0, 1))}</div>`
+      + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}</div>`
+      + `<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${tutorLoading ? "（正在斟酌台词…）" : bubble}</div></div></div>`;
+  }
 
   if(phaseVerify && s.lastExplain){
     html += `<div class="study-explain card"><div class="study-explain-t">刚才的讲解</div>`
@@ -946,25 +1101,25 @@ function renderStudy(){
     html += `<div class="study-notice" role="status">${esc(__studyUI.notice)}</div>`;
   }
   if(__studyUI.busy){
-    html += `<div class="study-loading" role="status">${esc(tutorName)}正在判分…</div>`;
+    html += `<div class="study-loading" role="status">${exam ? "考官正在判分…" : esc(tutorName) + "正在判分…"}</div>`;
   }
   html += studyHintsHTML(s);
 
   const draft = __studyDraft || "";
   const busy = __studyUI.busy;
   html += `<div class="study-answer"><input id="studyInput" type="text" autocomplete="off" `
-    + `placeholder="写下你的判断，不用写长" value="${esc(draft)}" ${busy ? "disabled " : ""}`
+    + `placeholder="${exam ? "写下你的变式题答案" : "写下你的判断，不用写长"}" value="${esc(draft)}" ${busy ? "disabled " : ""}`
     + `oninput="__studyDraft=this.value" onkeydown="if(!__studyUI.busy&&event.key==='Enter'){event.preventDefault();studySubmit();}">`
     + `<button class="btn" type="button" onclick="studySubmit()"${busy ? " disabled" : ""}>${busy ? "判定中…" : "提交"}</button></div>`;
-  html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${phaseVerify || busy ? " disabled" : ""}>提示</button>`
-    + `<button class="btn ghost" type="button" onclick="studyExplain()"${phaseVerify || busy ? " disabled" : ""}>直接讲</button></div>`;
-  html += `<div class="study-foot">第 ${s.kpIndex + 1} 课点 · 当前状态：${esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
-    + `${ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
+  html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${phaseVerify || busy || exam ? " disabled" : ""}>提示</button>`
+    + `<button class="btn ghost" type="button" onclick="studyExplain()"${phaseVerify || busy || exam ? " disabled" : ""}>直接讲</button></div>`;
+  html += `<div class="study-foot">${exam ? "考官变式题 · " + esc(exam.kpTitle) : "第 " + (s.kpIndex + 1) + " 课点 · 当前状态：" + esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
+    + `${!exam && ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
     + `${phaseVerify ? " · 讲解后验证" : ""}</div>`;
   html += `<div style="height:96px"></div>`;
   view.innerHTML = html;
   if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
-  if(mode === "llm" && !s.completedAt) studyEnsureTutor(s);
+  if(mode === "llm" && !s.completedAt && !exam) studyEnsureTutor(s);
   if(__studyUI.focus){
     __studyUI.focus = false;
     try{ const inp = document.getElementById("studyInput"); if(inp) inp.focus(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -997,6 +1152,12 @@ function showStudy(){
   __studyUI.extractMsg = "";
   __studyUI.extracting = false;
   __studyUI.preview = null;
+  __studyUI.crewOpen = false;
+  __studyUI.crewMsg = "";
+  __studyUI.crewMsgBad = false;
+  __studyUI.sparringKey = "";
+  __studyUI.sparringText = "";
+  __studyUI.sparringBusy = false;
   __studyUI.mount = (__studyUI.mount || 0) + 1;
   renderStudy();
 }
@@ -1010,6 +1171,58 @@ window.studySetMode = (mode)=>{
   __studyUI.tutorText = "";
   __studyUI.tutorSource = "";
   __studyUI.notice = "";
+  renderStudy();
+};
+/* v7：编组面板（主讲固定，其余从经典收录里选）。 */
+window.studyCrewStart = ()=>{
+  const s = (typeof ND_STUDY !== "undefined") ? ND_STUDY.load() : null;
+  const g = studyCrew(s);
+  __studyUI.crewOpen = true;
+  __studyUI.crewMsg = "";
+  __studyUI.crewMsgBad = false;
+  __studyUI.crewDraft = {
+    sparring: g && g.sparring ? studyCrewId(g.sparring) : "",
+    examiner: g && g.examiner ? studyCrewId(g.examiner) : "",
+    recorder: g && g.recorder ? studyCrewId(g.recorder) : ""
+  };
+  renderStudy();
+};
+window.studyCrewPick = (role, val)=>{
+  if(role !== "sparring" && role !== "examiner" && role !== "recorder") return;
+  __studyUI.crewDraft = __studyUI.crewDraft || {};
+  __studyUI.crewDraft[role] = String(val || "");
+  renderStudy();
+};
+window.studyCrewCancel = ()=>{
+  __studyUI.crewOpen = false;
+  __studyUI.crewMsg = "";
+  __studyUI.crewMsgBad = false;
+  renderStudy();
+};
+window.studyCrewSave = ()=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.setCrew !== "function") return;
+  const d = __studyUI.crewDraft || {};
+  let r = null;
+  try{ r = ND_STUDY.setCrew({ sparring: d.sparring, examiner: d.examiner, recorder: d.recorder }); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok){
+    __studyUI.crewOpen = true;
+    __studyUI.crewMsg = (r && r.error) || "编组保存失败，请重试。";
+    __studyUI.crewMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.crewOpen = false;
+  __studyUI.sparringKey = "";
+  __studyUI.sparringText = "";
+  __studyUI.sparringBusy = false;
+  __studyUI.crewMsgBad = !!(r.rejected && r.rejected.length);
+  if(__studyUI.crewMsgBad)
+    __studyUI.crewMsg = "这些角色已不在经典收录里，未写入：" + r.rejected.join("、") + "。";
+  else if(!r.stored)
+    __studyUI.crewMsg = r.classics ? "未选择额外角色，本课只有主讲。" : "暂无经典收录，本课只有主讲。";
+  else
+    __studyUI.crewMsg = "编组已保存：主讲 + " + [r.crew && r.crew.sparring ? "陪练" : "", r.crew && r.crew.examiner ? "考官" : "", r.crew && r.crew.recorder ? "记录员" : ""].filter(Boolean).join("、") + "。";
   renderStudy();
 };
 window.studyPickData = (id)=>{
@@ -1061,6 +1274,8 @@ window.studySubmit = async ()=>{
   __studyDraft = "";
   __studyUI.focus = true;
   renderStudy();
+  /* 陪练只在答错/卡住后出现；异步生成，失败静默跳过。 */
+  if(r && r.sparringNeeded) studyEnsureSparring(ND_STUDY.load(), r, val);
 };
 window.studyHint = ()=>{
   if(typeof ND_STUDY === "undefined" || __studyUI.busy) return;
@@ -1098,6 +1313,7 @@ window.studyOpenLesson = (id)=>{
   __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
   __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
+  __studyUI.sparringKey = ""; __studyUI.sparringText = ""; __studyUI.sparringBusy = false;
   showStudy();
 };
 window.studyImportStart = ()=>{
