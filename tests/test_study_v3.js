@@ -431,17 +431,27 @@ t("页面接线：课程列表/导入表单/抽取预览/删除入口，所有�
   page.__studyUI.importing = false;
   page.renderStudy();
   const readyUI = page.view.innerHTML;
-  ["sv-map", "study-quote", "原文引文 · 第一章 变量", "自变量由研究者主动改变。", "出处：书架教材", "提交"]
-    .forEach(s => assert(readyUI.includes(s), "导入课学习页缺：" + s));
-  assert(readyUI.includes("节点颜色表示掌握状态"), "导入课使用通用知识点地图");
+  ["study-cite", "第一章 变量", "提交"].forEach(s => assert(readyUI.includes(s), "导入课学习页缺：" + s));
+  assert(!readyUI.includes("sv-map"), "v14 弱进度：知识点地图默认收起");
+  assert(!readyUI.includes("class=\"study-quote\""), "v14 引文卡不再单独占屏");
+  page.studyToggleKpMap();
+  const mapUI = page.view.innerHTML;
+  ["sv-map", "节点颜色表示掌握状态", "class=\"study-kps\""]
+    .forEach(s => assert(mapUI.includes(s), "展开后缺：" + s));
+  page.studyOpenCite();
+  const citeUI = page.view.innerHTML;
+  ["study-cite-pop", "原文引文 · 第一章 变量", "自变量由研究者主动改变。", "出处：书架教材", "1/1"]
+    .forEach(s => assert(citeUI.includes(s), "原文弹窗缺：" + s));
+  page.studyCloseCite();
+  assert(!page.view.innerHTML.includes("study-cite-pop"), "关闭后弹窗移除");
 
   const src = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
-  ["esc(it.quote)", "esc(it.conclusion)", "esc(kp.quote)", "esc(src)",
+  ["esc(it.quote)", "esc(it.conclusion)", "esc(e.quote)", "esc(e.label || e.source)", "esc(e.source || e.label)",
     "esc(__studyUI.importText)", "esc(__studyUI.importMsg)", "esc(__studyUI.extractMsg)",
     "jq(c.id)"]
     .forEach(s => assert(src.includes(s), "页面缺转义：" + s));
   const css = fs.readFileSync(WWW + "/study.css", "utf8");
-  [".study-courses", ".study-import", ".study-preview", ".study-quote", ".sv-map-node"]
+  [".study-courses", ".study-import", ".study-preview", ".study-quote", ".sv-map-node", ".study-cite", ".study-kpbar"]
     .forEach(s => assert(css.includes(s), "样式缺：" + s));
 });
 

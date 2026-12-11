@@ -22,6 +22,10 @@ var __studyUI = {
   tutorText: "",
   tutorSource: "",
   mount: 0,
+  /* v14：原文胶囊弹窗 / 弱进度展开 */
+  citeOpen: false,
+  citeIndex: 0,
+  kpMapOpen: false,
   /* v7：课堂编组与陪练气泡 */
   crewOpen: false,
   crewDraft: { sparring: "", examiner: "", recorder: "" },
@@ -317,17 +321,35 @@ function studyShelfCardHTML(){
 function studyKpHTML(s){
   const L = ND_STUDY.currentLesson();
   const now = Date.now();
-  let h = `<div class="study-kps" aria-label="知识点进度">`;
-  L.kps.forEach((kp, i) => {
+  const expanded = studyKpExpanded();
+  const always = studyKpAlways();
+  const states = L.kps.map((kp, i) => {
     const st = ND_STUDY.kpStateOf(s, kp.id, now);
-    const label = ND_STUDY.STATE_LABELS[st] || st;
-    const cls = st === "derived" ? "ok" : st === "review" ? "rev" :
-      st === "stuck" ? "bad" : st === "hinted" ? "warn" : st === "asking" ? "on" : "";
-    const cur = i === s.kpIndex && !s.completedAt;
-    h += `<div class="study-kp ${cls}${cur ? " cur" : ""}" data-kp="${esc(kp.id)}">`
-      + `<span class="study-kp-dot" aria-hidden="true">${i + 1}</span>`
-      + `<span class="study-kp-t">${esc(kp.title)}</span>`
-      + `<span class="study-kp-s">${esc(label)}</span></div>`;
+    return { kp, i, st, label: ND_STUDY.STATE_LABELS[st] || st,
+      cls: st === "derived" ? "ok" : st === "review" ? "rev" :
+        st === "stuck" ? "bad" : st === "hinted" ? "warn" : st === "asking" ? "on" : "",
+      cur: i === s.kpIndex && !s.completedAt };
+  });
+  const curSt = states[s.kpIndex] || states[0];
+  let h = `<div class="study-kpbar">`
+    + `<button type="button" class="study-kpmin" onclick="studyToggleKpMap()" aria-expanded="${expanded ? "true" : "false"}" `
+    + `aria-label="知识点进度：第 ${Math.min(s.kpIndex + 1, L.kps.length)}/${L.kps.length} 课点，点击${expanded ? "收起" : "展开"}完整地图">`
+    + `<span class="study-kpmin-cells" aria-hidden="true">`
+    + states.map(x => `<i class="study-cell ${x.cls}${x.cur ? " cur" : ""}" title="第 ${x.i + 1} 个课点：${esc(x.kp.title)}（${esc(x.label)}）"></i>`).join("")
+    + `</span>`
+    + `<span class="study-kpmin-t">第 ${Math.min(s.kpIndex + 1, L.kps.length)}/${L.kps.length} 课点`
+    + (curSt && curSt.label ? ` · ${esc(curSt.label)}` : "") + `</span>`
+    + `<span class="study-kpmin-x" aria-hidden="true">${expanded ? "收起" : "展开完整地图"}</span></button>`
+    + `<button type="button" class="study-kpalways${always ? " on" : ""}" role="switch" aria-checked="${always ? "true" : "false"}" `
+    + `onclick="studyToggleKpAlways()" title="常显完整知识点地图">${always ? "常显开" : "常显"}</button>`
+    + `</div>`;
+  if(!expanded) return h;
+  h += `<div class="study-kps" aria-label="知识点地图">`;
+  states.forEach(x => {
+    h += `<div class="study-kp ${x.cls}${x.cur ? " cur" : ""}" data-kp="${esc(x.kp.id)}">`
+      + `<span class="study-kp-dot" aria-hidden="true">${x.i + 1}</span>`
+      + `<span class="study-kp-t">${esc(x.kp.title)}</span>`
+      + `<span class="study-kp-s">${esc(x.label)}</span></div>`;
   });
   return h + `</div>`;
 }
@@ -780,17 +802,142 @@ function studyExtractPanelHTML(L){
   return h;
 }
 
-/* 当前知识点的原文引文卡（导入课带 quote；共读课标《书名》第X章）。 */
-function studyQuoteHTML(s){
-  const kp = ND_STUDY.currentKp(s);
-  if(!kp || !kp.quote) return "";
-  const L = ND_STUDY.lessonById(s.lessonId) || ND_STUDY.currentLesson();
-  const src = L.origin ? ND_STUDY.originLabel(L.origin) : (kp.quoteSource || L.title);
-  const sub = L.origin ? src : L.title;
-  return `<div class="study-quote"><div class="study-quote-t">原文引文 · ${esc(src)}</div>`
-    + `<div class="study-quote-b">「${esc(kp.quote)}」</div>`
-    + `<div class="study-quote-s">出处：${esc(sub)}</div></div>`;
+/* v14：原文胶囊与弹窗。胶囊只挂在导师气泡正文末尾；没有逐字引文就不渲染、不占位。
+ * 弹窗按本课所有带引文的知识点提供上一条/下一条，不丢原有引文卡信息。 */
+function studyQuoteLabel(L, kp){
+  if(kp && (kp.quoteBook || kp.quoteChapter))
+    return (kp.quoteBook ? "《" + kp.quoteBook + "》" : "") + (kp.quoteChapter || "");
+  if(L && L.origin) return ND_STUDY.originLabel(L.origin);
+  return (kp && kp.quoteSource) || (L && L.title) || "";
 }
+function studyQuoteEntries(){
+  const L = ND_STUDY.currentLesson();
+  if(!L || !Array.isArray(L.kps)) return [];
+  const origin = L.origin ? ND_STUDY.originLabel(L.origin) : "";
+  return L.kps.filter(kp => kp && kp.quote).map(kp => ({
+    kpId: kp.id,
+    title: kp.title || "",
+    quote: String(kp.quote),
+    label: studyQuoteLabel(L, kp),
+    /* 与旧引文卡同口径：共读课出处=书名+章节；导入课出处=课程名（章节在胶囊/标题上）。 */
+    source: origin || L.title || kp.quoteSource || ""
+  }));
+}
+function studyQuoteIndexOf(entries, s){
+  let kp = null;
+  try{ kp = s ? ND_STUDY.currentKp(s) : null; }catch(e){ kp = null; }
+  if(kp) for(let i = 0; i < entries.length; i++) if(entries[i].kpId === kp.id) return i;
+  return -1;
+}
+/* 引文卡（导入课带 quote；共读课标《书名》第X章）。
+ * v14 起不再单独占一屏，作为原文弹窗的内容渲染器；不传 entry 时取当前知识点。 */
+function studyQuoteHTML(s, entry){
+  let e = entry;
+  if(!e){
+    const entries = studyQuoteEntries();
+    const idx = entries.length ? studyQuoteIndexOf(entries, s) : -1;
+    if(idx >= 0) e = entries[idx];
+  }
+  if(!e || !e.quote) return "";
+  return `<div class="study-quote"><div class="study-quote-t">原文引文 · ${esc(e.label || e.source)}</div>`
+    + `<div class="study-quote-b">「${esc(e.quote)}」</div>`
+    + `<div class="study-quote-s">出处：${esc(e.source || e.label)}</div></div>`;
+}
+function studyCiteCapsuleHTML(s){
+  if(!s) return "";
+  const entries = studyQuoteEntries();
+  if(!entries.length) return "";
+  const idx = studyQuoteIndexOf(entries, s);
+  if(idx < 0) return "";
+  const e = entries[idx];
+  if(!e || !e.quote) return "";
+  const label = e.label || e.source || "原文";
+  return `<button type="button" class="study-cite" onclick="studyOpenCite()" `
+    + `aria-label="查看原文引文：${esc(label)}"><span class="study-cite-ic" aria-hidden="true">📖</span>${esc(label)}</button>`;
+}
+function studyCiteModalHTML(s){
+  if(!__studyUI.citeOpen || !s) return "";
+  const entries = studyQuoteEntries();
+  if(!entries.length) return "";
+  const i = Math.max(0, Math.min(entries.length - 1, parseInt(__studyUI.citeIndex, 10) || 0));
+  const e = entries[i];
+  return `<div class="study-cite-mask" onclick="if(event.target===this)studyCloseCite()">`
+    + `<div class="study-cite-pop" id="studyCitePop" role="dialog" aria-modal="true" aria-label="原文引文">`
+    + `<div class="study-cite-h"><span class="study-cite-t">原文引文</span>`
+    + `<button type="button" class="study-cite-x" onclick="studyCloseCite()" aria-label="关闭原文引文">×</button></div>`
+    + studyQuoteHTML(s, e)
+    + (entries.length > 1
+      ? `<div class="study-cite-nav">`
+        + `<button type="button" class="btn ghost" onclick="studyCiteStep(-1)"${i <= 0 ? " disabled" : ""}>上一条</button>`
+        + `<span class="study-cite-n">${i + 1}/${entries.length}</span>`
+        + `<button type="button" class="btn ghost" onclick="studyCiteStep(1)"${i >= entries.length - 1 ? " disabled" : ""}>下一条</button>`
+        + `</div>`
+      : "")
+    + `</div></div>`;
+}
+window.studyOpenCite = ()=>{
+  if(typeof ND_STUDY === "undefined") return;
+  const s = ND_STUDY.load();
+  const entries = studyQuoteEntries();
+  if(!entries.length) return;
+  const idx = studyQuoteIndexOf(entries, s);
+  __studyUI.citeIndex = idx < 0 ? 0 : idx;
+  __studyUI.citeOpen = true;
+  renderStudy();
+};
+window.studyCloseCite = ()=>{
+  if(!__studyUI.citeOpen) return;
+  __studyUI.citeOpen = false;
+  renderStudy();
+};
+window.studyCiteStep = (delta)=>{
+  if(!__studyUI.citeOpen) return;
+  const entries = studyQuoteEntries();
+  if(!entries.length) return;
+  __studyUI.citeIndex = Math.max(0, Math.min(entries.length - 1, (parseInt(__studyUI.citeIndex, 10) || 0) + (parseInt(delta, 10) || 0)));
+  renderStudy();
+};
+
+/* v14：轻旁白。约定首行 *动作*，渲染为独立斜体行；无标记时正文原样显示。 */
+function studySpeechParts(text){
+  const raw = String(text == null ? "" : text);
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.parseSpeech === "function"){
+      const p = ND_STUDY.parseSpeech(raw);
+      return { narration: p.narration || "", body: p.text == null ? raw : String(p.text) };
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return { narration: "", body: raw };
+}
+function studyNarrationHTML(parts){
+  return parts && parts.narration ? `<div class="study-narr"><em>${esc(parts.narration)}</em></div>` : "";
+}
+
+/* v14：课堂弱进度。默认只露一行精力格 + 课点步数，点击展开完整知识点地图。
+ * 「常显」开关写 localStorage，跨课保持；DOE 的交互/自由度图示不受此开关影响。 */
+var __studyKpMapKey = "nd_study_kpmap_always";
+function studyKpAlways(){
+  try{ return localStorage.getItem(__studyKpMapKey) === "1"; }catch(e){ return false; }
+}
+function studyKpExpanded(){
+  return !!__studyUI.kpMapOpen || studyKpAlways();
+}
+function studyKpAlwaysSet(on){
+  try{
+    if(on) localStorage.setItem(__studyKpMapKey, "1");
+    else localStorage.removeItem(__studyKpMapKey);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.studyToggleKpMap = ()=>{
+  if(studyKpAlways()){ studyKpAlwaysSet(false); __studyUI.kpMapOpen = false; }
+  else __studyUI.kpMapOpen = !__studyUI.kpMapOpen;
+  renderStudy();
+};
+window.studyToggleKpAlways = ()=>{
+  studyKpAlwaysSet(!studyKpAlways());
+  __studyUI.kpMapOpen = false;
+  renderStudy();
+};
 
 /* 共读课可跳回原著该章：复用 reader 的 openReader(bookId, back, chapter)。
  * reader 不在当前页面环境时隐藏按钮，不渲染死入口。 */
@@ -1611,21 +1758,27 @@ function renderStudy(){
     __studyUI.sparringBusy = false;
   }
 
-  /* 图与问题同屏：图在上方常驻，答题区在下方 */
-  const caption = step.visual === "map"
-    ? "节点颜色表示掌握状态，连线是学习顺序。"
-    : (__studyUI.selected && step.visual !== "dof" ? ((ND_STUDY_SVG.pointById(__studyUI.selected) || {}).label || "") : "点图上的数值点，看这一格在说什么。");
-  html += `<div class="study-stage">`
-    + `<div class="study-visual" id="study-visual">${studyVisualHTML(s)}</div>`
-    + studyVisualControls(s)
-    + `<div class="study-caption" id="studyCaption">${esc(caption)}</div>`
-    + `</div>`;
-  html += studyQuoteHTML(s);
+  /* 图与问题同屏：DOE 图示常驻；知识点地图（视觉类型 map）随弱进度开关收起，
+   * 收起时由上方一行精力格承担进度暗示，展开后恢复完整地图。 */
+  const mapFolded = step.visual === "map" && !studyKpExpanded();
+  if(!mapFolded){
+    const caption = step.visual === "map"
+      ? "节点颜色表示掌握状态，连线是学习顺序。"
+      : (__studyUI.selected && step.visual !== "dof" ? ((ND_STUDY_SVG.pointById(__studyUI.selected) || {}).label || "") : "点图上的数值点，看这一格在说什么。");
+    html += `<div class="study-stage">`
+      + `<div class="study-visual" id="study-visual">${studyVisualHTML(s)}</div>`
+      + studyVisualControls(s)
+      + `<div class="study-caption" id="studyCaption">${esc(caption)}</div>`
+      + `</div>`;
+  }
 
   const tutorKey = step.id + ":" + s.phase;
   const tutorReady = mode === "llm" && __studyUI.tutorKey === tutorKey && !!__studyUI.tutorText;
   const tutorLoading = mode === "llm" && __studyUI.busyTutor && !tutorReady;
-  const bubble = tutorReady ? esc(__studyUI.tutorText) : esc(prompt);
+  const speech = studySpeechParts(tutorReady ? __studyUI.tutorText : prompt);
+  const narrHTML = studyNarrationHTML(speech);
+  const citeHTML = studyCiteCapsuleHTML(s);
+  const bubble = tutorLoading ? "（正在斟酌台词…）" : (esc(speech.body) + (citeHTML ? " " + citeHTML : ""));
   if(exam){
     /* v7 考官：知识点通过后的变式题，由考官单独发问；主讲不插话。 */
     html += studySpeakerHTML((crew && crew.examiner) || { name: "考官", role: "考官" }, exam.question, "study-exam");
@@ -1640,12 +1793,13 @@ function renderStudy(){
     }
     html += `<div class="study-tutor study-speaker"><div class="study-avatar" aria-hidden="true">${esc(String(tutorName || "吴").slice(0, 1))}</div>`
       + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}<span class="study-role">主讲</span></div>`
-      + `<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${tutorLoading ? "（正在斟酌台词…）" : bubble}</div></div></div>`;
+      + `${narrHTML}<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${bubble}</div></div></div>`;
   } else {
     html += `<div class="study-tutor"><div class="study-avatar" aria-hidden="true">${esc(String(tutorName || "吴").slice(0, 1))}</div>`
       + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}</div>`
-      + `<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${tutorLoading ? "（正在斟酌台词…）" : bubble}</div></div></div>`;
+      + `${narrHTML}<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${bubble}</div></div></div>`;
   }
+  html += studyCiteModalHTML(s);
 
   if(phaseVerify && s.lastExplain){
     html += `<div class="study-explain card"><div class="study-explain-t">刚才的讲解</div>`
@@ -1720,6 +1874,9 @@ function showStudy(){
   __studyUI.tutorKey = "";
   __studyUI.tutorText = "";
   __studyUI.tutorSource = "";
+  __studyUI.citeOpen = false;
+  __studyUI.citeIndex = 0;
+  __studyUI.kpMapOpen = false;
   __studyUI.importing = false;
   __studyUI.importMsg = "";
   __studyUI.extractMsg = "";

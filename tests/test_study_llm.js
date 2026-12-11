@@ -271,7 +271,7 @@ t("页面接线：脚本/LLM 切换、模型名、加载态、防重入、LLM �
   assert(idx.indexOf("rp/llm_roles.js") < idx.indexOf("rp/study.js"), "配置层先于引擎加载");
   const page = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
   ["studySetMode", "LLM 主讲", "当前模型：", "判定中…", "__studyUI.busy",
-    "esc(__studyUI.tutorText)", "esc(__studyUI.feedback)", "esc(__studyUI.hint)",
+    "esc(speech.body)", "esc(parts.narration)", "esc(__studyUI.feedback)", "esc(__studyUI.hint)",
     "esc(__studyUI.notice)", "esc(st.model)", "await ND_STUDY.answer"].forEach(s =>
     assert(page.includes(s), "页面缺：" + s));
   assert(page.includes("if(typeof ND_STUDY === \"undefined\" || __studyUI.busy) return;"), "提交防重入");

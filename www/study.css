@@ -71,6 +71,62 @@
 .study-kp.rev{ border-color:var(--gold-deep); }
 .study-kp.rev .study-kp-dot{ background:transparent; border:2px solid var(--gold); color:var(--gold); }
 
+/* v14：弱进度 —— 一行精力格 + 课点步数；点击展开完整地图，常显开关跨课保持。 */
+.study-kpbar{ display:flex; gap:7px; margin:10px 0; align-items:stretch; }
+.study-kpmin{
+  flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px;
+  padding:7px 10px; border-radius:11px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink-dim); font:inherit; text-align:left; cursor:pointer;
+}
+.study-kpmin:hover{ border-color:var(--gold-deep); }
+.study-kpmin-cells{ flex:0 1 auto; min-width:0; display:flex; gap:3px; overflow:hidden; }
+.study-cell{ flex:0 0 auto; width:9px; height:9px; border-radius:3px; background:var(--line); }
+.study-cell.on{ background:var(--gold); }
+.study-cell.warn{ background:var(--gold-deep); }
+.study-cell.ok{ background:var(--green); }
+.study-cell.bad{ background:var(--red); }
+.study-cell.rev{ background:transparent; border:1.5px solid var(--gold); }
+.study-cell.cur{ box-shadow:0 0 0 1.5px var(--gold); }
+.study-kpmin-t{ flex:0 0 auto; font-size:calc(10.5px * var(--fs)); line-height:1.35; color:var(--ink-dim); white-space:nowrap; }
+.study-kpmin-x{ flex:0 0 auto; margin-left:auto; font-size:calc(10px * var(--fs)); color:var(--ink-faint); white-space:nowrap; }
+.study-kpalways{
+  flex:0 0 auto; padding:0 9px; border-radius:11px; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink-faint); font:inherit; font-size:calc(10.5px * var(--fs)); cursor:pointer;
+}
+.study-kpalways.on{ border-color:var(--gold); color:var(--gold); }
+
+/* v14：原文胶囊（气泡正文内嵌）与原文弹窗 */
+.study-cite{
+  display:inline-flex; align-items:center; gap:3px; margin-left:3px; padding:1px 8px;
+  border-radius:999px; border:1px solid var(--line); background:var(--bg2);
+  color:var(--gold); font:inherit; font-size:calc(10.5px * var(--fs)); line-height:1.6;
+  vertical-align:baseline; cursor:pointer; max-width:100%; overflow-wrap:anywhere;
+}
+.study-cite:hover{ border-color:var(--gold); }
+.study-cite-ic{ font-size:calc(10px * var(--fs)); }
+.study-cite-mask{
+  position:fixed; inset:0; z-index:var(--z-modal); background:rgba(0,0,0,.58);
+  display:flex; align-items:center; justify-content:center; padding:18px;
+}
+.study-cite-pop{
+  width:100%; max-width:520px; max-height:80vh; overflow:auto;
+  background:var(--card); border:1px solid var(--line); border-radius:14px;
+  padding:14px 15px; box-shadow:var(--shadow);
+}
+.study-cite-h{ display:flex; align-items:flex-start; gap:10px; }
+.study-cite-t{ flex:1 1 auto; font-size:calc(11px * var(--fs)); color:var(--gold); overflow-wrap:anywhere; }
+.study-cite-x{
+  flex:0 0 auto; width:28px; height:28px; border-radius:50%; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink-dim); font:inherit; font-size:16px; line-height:1; cursor:pointer;
+}
+.study-cite-nav{ display:flex; align-items:center; gap:10px; margin-top:12px; }
+.study-cite-nav .btn{ flex:1 1 0; }
+.study-cite-n{ flex:0 0 auto; font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
+
+/* v14：气泡内一行斜体动作旁白，与正文分排 */
+.study-narr{ font-size:calc(11.5px * var(--fs)); line-height:1.5; color:var(--ink-faint); margin-bottom:4px; overflow-wrap:anywhere; }
+.study-narr em{ font-style:italic; }
+
 .study-stage{
   margin:10px 0 12px; padding:10px 10px 8px; border-radius:16px;
   background:var(--card); border:1px solid var(--line); overflow:hidden;

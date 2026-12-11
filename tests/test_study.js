@@ -264,7 +264,7 @@ t("页面接线：index 加载顺序、书架入口、输入转义", async () =>
   assert(shelf.includes("studyShelfCardHTML()"), "书架入口");
   const page = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
   assert(page.includes('value="${esc(draft)}"'), "输入值转义");
-  assert(page.includes("esc(prompt)"), "导师问题转义");
+  assert(page.includes("esc(speech.body)"), "导师问题转义");
   assert(page.includes("showStudy"), "页面入口挂 window");
 });
 
