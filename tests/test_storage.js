@@ -51,6 +51,8 @@ let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 
 // ---- 播种已知数据 ----
+/* v11：全新存储启动会写引导键；本文件只量播种数据的分组/总量，先清掉启动期键。 */
+["nd_onboarded", "nd_onboarded_v2", "nd_world_v1", "nd_home_v11"].forEach(k => { delete store[k]; });
 const seed = {
 "nd_chat_r1_林黛玉": "x".repeat(1000),
 "nd_group_r1_a_b": "y".repeat(500),

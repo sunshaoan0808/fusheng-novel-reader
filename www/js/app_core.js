@@ -110,7 +110,7 @@ mainnav.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.nav===_navTab));
 try{ document.body.classList.toggle("nav-sub", n==="distill" || n==="traverse" || n==="writer"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.scrollTo(0,0);
-if(n==="product"){ tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns();}
+if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
 else if(n==="tasks"){ setNav("distill"); }
 else if(n==="chat"){ tabs.classList.add("hidden"); (CHAT.name||CHAT.mode==="traverse"||CHAT.mode==="group") ? showChat() : showChatPicker(); }
 else if(n==="traverse"){ tabs.classList.add("hidden"); showTraverse(); }
@@ -142,7 +142,8 @@ view.innerHTML = `<div class="empty">数据未生成<br><span style="font-size:c
 return;
 }
 INDEX = D.index;
-showRuns();
+/* v11：默认落点是世界层首页（现在/世界/书架）。开关关掉或模块缺失时回旧书架。 */
+if(typeof showHomeRoute === "function") showHomeRoute(); else showRuns();
 /* data.js 拆包：空闲时预取第一个 run，最常见的「点第一本书」路径零等待 */
 var _first = INDEX[0] && INDEX[0].run_id;
 if(_first){

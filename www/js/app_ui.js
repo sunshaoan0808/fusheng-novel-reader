@@ -568,7 +568,9 @@ function meStatsHTML(){
     + `</div>`
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")
-    + `<div class="kv me-note">统计只存本机，用量为估算值</div></div>`;
+    + `<div class="kv me-note">统计只存本机，用量为估算值</div>`
+    + (typeof worldHomeSwitchHTML === "function" ? worldHomeSwitchHTML() : "")
+    + `</div>`;
 }
 function showMe(opt){
   showSettings(opt);

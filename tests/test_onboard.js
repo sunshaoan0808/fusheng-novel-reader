@@ -61,6 +61,10 @@ vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, {filename: f});
 }
 vm.runInContext("window.__DATA__=" + JSON.stringify(DATA), ctx);
 vm.runInContext("INDEX = window.__DATA__.index", ctx); // boot() 已按 data.js 真实数据设置, 重置
+/* v11：全新存储时启动会拉起首启仪式并写 nd_onboarded（旧三步因此不叠加）。
+   本文件单测的是旧 showOnboard 函数本身，先清掉 v11 在启动期留下的键。 */
+["nd_onboarded", "nd_onboarded_v2", "nd_onboard_state"].forEach(k => { delete store[k]; });
+vm.runInContext("worldObClose()", ctx);
 
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };

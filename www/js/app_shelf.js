@@ -8,17 +8,24 @@ tabs.classList.add("hidden"); /* 页签收口：书架不是书籍页，从阅�
 __backAction = null;
 titleEl.textContent = "浮生";
 subEl.textContent = `${INDEX.length} 个蒸馏任务 · 离线浏览`;
+view.innerHTML = shelfBodyHTML();
+}
+/* 书架主体 HTML（v11：世界层首页的「书架」段直接复用这一份，不再重写一套书墙） */
+function shelfBodyHTML(){
 if(!INDEX.length){
   let _empty = "";
   try{ if(typeof studyShelfCardHTML === "function") _empty = studyShelfCardHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  view.innerHTML = _empty + `<div class="empty">暂无任务</div>`; return;
+  /* 空书架不死胡同：主入口宽卡 + 导入并排（v11）。模块未加载时退回原来的空态。 */
+  let _wide = "";
+  try{ if(typeof worldEmptyShelfHTML === "function") _wide = worldEmptyShelfHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return _empty + (_wide || `<div class="empty">暂无任务</div>`);
 }
 /* v42：书架顶部「继续上次」横幅 + 「最近聊过」头像条（无记录时给空态），书封下挂结识进度 */
 let _top = "";
 try{ _top = shelfTopHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 同修 v1：书架顶部「今日同修」卡。页面在 js/app_study.js，晚于本段加载，运行时才调用。 */
 try{ if(typeof studyShelfCardHTML === "function") _top += studyShelfCardHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-view.innerHTML = _top + `<div class="bookwall">` + INDEX.map(r=>{
+return _top + `<div class="bookwall">` + INDEX.map(r=>{
 let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 共读 v5：只有这本书确实拿得到原著时才挂入口；无原著不渲染、不报错。 */
 let _av = null;
