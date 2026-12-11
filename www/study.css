@@ -506,3 +506,45 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
   .study-profile-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
 }
 .study-courses-acts{ flex-wrap:wrap; justify-content:flex-end; }
+
+/* ---------- v10：目标模板 / 习惯打卡 / 共读剧情提示 ---------- */
+.study-goal{ margin:10px 0; }
+.study-goal label{ display:block; font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); margin:8px 0 3px; }
+.study-goal input[type=text], .study-goal textarea{
+  width:100%; box-sizing:border-box; border:1px solid var(--line); border-radius:10px;
+  background:var(--bg2); color:var(--ink); font:inherit;
+  font-size:calc(12.5px * var(--fs)); padding:8px 9px; line-height:1.5;
+}
+.study-goal textarea{ min-height:88px; resize:vertical; }
+.study-habit{ margin:10px 0; }
+.study-habit-h{ font-size:calc(14px * var(--fs)); font-weight:700; color:var(--gold); margin-bottom:8px; }
+.study-habit-grid{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; margin-bottom:8px; }
+.study-habit-mile{ display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+.study-habit-chip{
+  border:1px solid var(--line); background:var(--bg2); color:var(--ink-dim);
+  border-radius:999px; padding:3px 9px; font-size:calc(11px * var(--fs));
+}
+.study-habit-chip.ok{ border-color:var(--green); color:var(--green); }
+.study-habit-done{
+  margin:8px 0 2px; padding:7px 10px; border-radius:9px; background:var(--card2);
+  border-left:3px solid var(--green); font-size:calc(12.5px * var(--fs)); color:var(--ink);
+}
+.study-critique{ margin:4px 0 8px; padding:9px 10px; border-radius:10px; background:var(--card2); border-left:3px solid var(--gold-deep); }
+.study-critique.ok{ border-left-color:var(--green); }
+.study-critique-t{ font-size:calc(11px * var(--fs)); color:var(--gold); margin-bottom:3px; }
+.study-critique-b{ font-size:calc(12.5px * var(--fs)); line-height:1.6; color:var(--ink); overflow-wrap:anywhere; }
+.study-plan{
+  width:100%; box-sizing:border-box; min-height:190px; resize:vertical;
+  border:1px solid var(--line); border-radius:10px; background:var(--bg2);
+  color:var(--ink); font:inherit; font-size:calc(12px * var(--fs));
+  line-height:1.65; padding:9px 10px; margin-top:4px;
+}
+.study-plot-hint{
+  margin:10px 0; padding:10px 11px; border-radius:11px; background:var(--card2);
+  border:1px solid var(--gold-deep); border-left-width:3px;
+}
+.study-plot-t{ font-size:calc(13px * var(--fs)); font-weight:600; color:var(--gold); overflow-wrap:anywhere; }
+.study-plot-hint .btn{ margin-top:7px; }
+@media (max-width:380px){
+  .study-habit-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
+}

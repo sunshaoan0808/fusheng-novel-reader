@@ -51,7 +51,19 @@ var __studyUI = {
   extractMsgBad: false,
   preview: null,
   previewMsg: "",
-  section: "all"
+  section: "all",
+  /* v10：目标模板创建 / 习惯打卡 / 共读剧情提示 */
+  goalOpen: false,
+  goalType: "creative",
+  goalTitle: "",
+  goalText: "",
+  goalTutor: "",
+  goalMsg: "",
+  goalMsgBad: false,
+  goalBusy: false,
+  habitText: "",
+  habitMsg: "",
+  habitMsgBad: false
 };
 window.__studyDraft = "";
 window.__studyUI = __studyUI;
@@ -224,10 +236,20 @@ function studySpeakerHTML(p, text, extraClass){
     + `<div class="study-q">${esc(text || "")}</div></div></div>`;
 }
 
-/* 课程状态一句话：书架与课程列表共用。 */
+/* v10：目标类型标签（旧教材课返回空串，不改变既有文案）。 */
+function studyGoalLabel(t){
+  try{ return (typeof ND_STUDY !== "undefined" && ND_STUDY.GOAL_TYPES && ND_STUDY.GOAL_TYPES[t]) || ""; }
+  catch(e){ return ""; }
+}
+/* 课程状态一句话：书架与课程列表共用。习惯目标按打卡口径，其余目标沿用课点口径。 */
 function studyCourseLine(c){
   if(!c) return "";
   if(c.status === "raw") return "讲义已导入 · 待抽取知识点";
+  if(c.goalType === "habit" && c.habit){
+    const h = c.habit;
+    return (c.completed ? "里程碑已达成 · " : "") + "连续 " + (h.streak || 0) + " 天 · 今日"
+      + (h.checkedToday ? "已打卡" : "未打卡") + " · 最长 " + (h.longest || 0) + " 天";
+  }
   if(c.completed) return "已学完 " + c.done + "/" + c.total + " · 待复习 " + c.due + " 张";
   if(c.done > 0) return "进行中 " + c.done + "/" + c.total + " · 待复习 " + c.due + " 张";
   return "未开课 · " + c.kps + " 个知识点";
@@ -263,15 +285,27 @@ function studyShelfCardHTML(){
         + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
     }
     h += `<div class="study-today-stats"><span>本周学习 ${today.weekDays} 天</span>`
-      + `<span>已掌握 ${today.mastered} 个知识点</span></div>`
-      + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`
+      + `<span>已掌握 ${today.mastered} 个知识点</span></div>`;
+    const goals = today.goals || {};
+    if(goals.total){
+      h += `<div class="study-today-stats"><span>目标 ${goals.total} 个</span>`
+        + `<span>创作 ${goals.creative || 0}</span><span>备课 ${goals.prep || 0}</span><span>习惯 ${goals.habit || 0}</span></div>`;
+    }
+    if(today.habit && today.habit.id){
+      h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(today.habit.id)}')">`
+        + `<span class="study-today-c">习惯：${esc(today.habit.title)} 连续 ${today.habit.streak || 0} 天 · 今日未打卡</span>`
+        + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+    }
+    h += `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`
       + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyProfile()">我的画像 ›</button>`;
   }
+  h += studyShelfPlotHintHTML(list);
   h += `<div class="study-shelf-list">` + list.map(c => {
     const line = studyCourseLine(c);
+    const goalLabel = studyGoalLabel(c.goalType);
     return `<button type="button" class="study-shelf" onclick="studyOpenLesson('${jq(c.id)}')" aria-label="今日同修：${esc(c.title)}，${esc(line)}">`
       + `<span class="study-shelf-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
-      + `<span class="study-shelf-txt"><span class="study-shelf-k">今日同修${c.builtin ? " · 内置" : " · 导入"}</span>`
+      + `<span class="study-shelf-txt"><span class="study-shelf-k">今日同修${goalLabel ? " · " + esc(goalLabel) : (c.builtin ? " · 内置" : " · 导入")}</span>`
       + `<span class="study-shelf-n">${esc(tutor)}陪你推「${esc(c.title)}」</span>`
       + `<span class="study-shelf-s">${esc(line)}</span>`
       + `<span class="study-shelf-bar" role="progressbar" aria-label="${esc(c.title)} 同修进度" aria-valuenow="${c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${c.pct}%"></i></span>`
@@ -366,6 +400,9 @@ function studyMsgEntryHTML(entry){
   if(u && u.id){
     btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();studyOpenLesson('${jq(u.id)}')">继续课程「${esc(u.title || "未完课程")}」</button>`);
   }
+  if(entry.habit && entry.habit.id){
+    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();studyOpenLesson('${jq(entry.habit.id)}')">习惯打卡「${esc(entry.habit.title || "习惯目标")}」</button>`);
+  }
   if(!btns.length) return "";
   return `<div class="study-msg-entry" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${btns.join("")}</div>`;
 }
@@ -377,6 +414,7 @@ function studyCoursesHTML(){
   try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let h = `<div class="study-courses"><div class="study-courses-h"><span class="study-courses-t">同修课程（${list.length}）</span>`
     + `<span class="study-courses-acts">`
+    + `<button class="study-course-del" type="button" onclick="studyGoalStart()">新建目标</button>`
     + `<button class="study-course-del" type="button" onclick="studyImportStart()">导入教材</button>`
     + `<button class="study-course-del" type="button" onclick="showStudyWeekly()">周报</button>`
     + `<button class="study-course-del" type="button" onclick="showStudyProfile()">我的画像</button>`
@@ -387,13 +425,234 @@ function studyCoursesHTML(){
     h += `<div class="study-course-row${c.current ? " cur" : ""}">`
       + `<button class="study-course-open" type="button" onclick="studyOpenLesson('${jq(c.id)}')">`
       + `<span class="study-course-title">${esc(c.title)}</span>`
-      + `<span class="study-course-meta">${c.builtin ? "内置课 · " : (c.sourceType === "original" ? "原著课 · " : "导入课 · ")}${esc(studyCourseLine(c))}</span>`
+      + `<span class="study-course-meta">${c.builtin ? "内置课 · " : (studyGoalLabel(c.goalType) ? "目标 · " + esc(studyGoalLabel(c.goalType)) + " · " : (c.sourceType === "original" ? "原著课 · " : "导入课 · "))}${esc(studyCourseLine(c))}</span>`
       + `<span class="study-course-bar"><i style="width:${c.pct}%"></i></span></button>`;
     if(!c.builtin) h += `<button class="study-course-del" type="button" aria-label="删除课程 ${esc(c.title)}" onclick="studyDeleteCourse('${jq(c.id)}')">删除</button>`;
     h += `</div>`;
   });
   return h + `</div>`;
 }
+
+/* ---------- v10：新建目标（创作陪练 / 备课同修 / 习惯养成） ---------- */
+function studyGoalTypeLabel(t){
+  const m = (typeof ND_STUDY !== "undefined" && ND_STUDY.GOAL_TYPES) || {};
+  return m[t] || (t === "prep" ? "备课同修" : (t === "habit" ? "习惯养成" : "创作陪练"));
+}
+function studyGoalPanelHTML(){
+  if(!__studyUI.goalOpen) return "";
+  const type = __studyUI.goalType || "creative";
+  let classics = [];
+  try{ classics = ND_STUDY.classicOptions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const titles = { creative: "创作目标（作品名）", prep: "课题", habit: "习惯名称" };
+  const texts = {
+    creative: "想写什么、给谁看？例如：写一首关于台风的短诗，给一个刚失恋的朋友。",
+    prep: "课题范围与学情。例如：高一物理「自由落体」，学生还没学过加速度。",
+    habit: "打卡要求与触发时间。例如：每天早起后晨读 10 分钟，读完写一句记录。"
+  };
+  const labels = ["creative", "prep", "habit"];
+  let h = `<div class="study-goal card"><h2 class="sec">新建目标</h2>`
+    + `<div class="study-tgs" role="group" aria-label="目标类型">`
+    + labels.map(t => `<button type="button" class="study-tg${t === type ? " on" : ""}" onclick="studyGoalPickType('${jq(t)}')">${esc(studyGoalTypeLabel(t))}</button>`).join("")
+    + `</div>`
+    + `<div class="hint">${type === "creative" ? "拆成立意、提纲、初稿、打磨、定稿五步；每步产出进证据账本，完成后考官点评。"
+      : (type === "prep" ? "拆成目标、重难点、活动、作业四项；完成后拼成可复制的教案文本。"
+        : "每日打卡；连续天数自动记录，断签不惩罚；3 / 7 / 14 天各写一篇里程碑日记。")}</div>`
+    + `<label for="studyGoalTitle">${esc(titles[type])}</label>`
+    + `<input id="studyGoalTitle" type="text" autocomplete="off" maxlength="60" value="${esc(__studyUI.goalTitle)}" oninput="__studyUI.goalTitle=this.value" placeholder="${esc(titles[type])}">`
+    + `<label for="studyGoalText">${type === "habit" ? "打卡说明（可选）" : "目标说明"}</label>`
+    + `<textarea id="studyGoalText" oninput="__studyUI.goalText=this.value" placeholder="${esc(texts[type])}">${esc(__studyUI.goalText)}</textarea>`
+    + `<label for="studyGoalTutor">导师（从经典收录选）</label>`
+    + `<select id="studyGoalTutor" class="study-import-select" onchange="__studyUI.goalTutor=this.value">`
+    + `<option value="">吴用（默认导师）</option>`
+    + classics.map(e => `<option value="${esc(e.id)}"${e.id === __studyUI.goalTutor ? " selected" : ""}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}</option>`).join("")
+    + `</select>`
+    + (classics.length ? "" : `<div class="hint">经典收录里还没有角色；不选导师时由吴用带这一步。</div>`)
+    + (__studyUI.goalMsg ? `<div class="study-msg${__studyUI.goalMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.goalMsg)}</div>` : "")
+    + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyGoalCancel()">取消</button>`
+    + `<button class="btn" type="button" onclick="studyGoalSave()"${__studyUI.goalBusy ? " disabled" : ""}>${__studyUI.goalBusy ? "创建中…" : "创建目标"}</button></div></div>`;
+  return h;
+}
+window.studyGoalStart = ()=>{
+  __studyUI.goalOpen = true;
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  __studyUI.goalBusy = false;
+  __studyUI.importing = false;
+  __studyUI.goalType = __studyUI.goalType || "creative";
+  renderStudy();
+};
+window.studyGoalCancel = ()=>{
+  if(__studyUI.goalBusy) return;
+  __studyUI.goalOpen = false;
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  renderStudy();
+};
+window.studyGoalPickType = (t)=>{
+  if(["creative", "prep", "habit"].indexOf(String(t)) < 0) return;
+  __studyUI.goalType = String(t);
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  renderStudy();
+};
+window.studyGoalSave = ()=>{
+  if(typeof ND_STUDY === "undefined" || __studyUI.goalBusy) return;
+  const type = __studyUI.goalType || "creative";
+  const title = String(__studyUI.goalTitle || "").trim();
+  const goal = String(__studyUI.goalText || "").trim();
+  if(!title && !goal){
+    __studyUI.goalMsg = type === "prep" ? "请填写课题。" : (type === "habit" ? "请填写习惯名称。" : "请填写创作目标。");
+    __studyUI.goalMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.goalBusy = true;
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  renderStudy();
+  let r = null;
+  try{ r = ND_STUDY.createGoal({ type: type, title: title, goal: goal, tutor: __studyUI.goalTutor }); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.goalBusy = false;
+  if(!r || !r.ok){
+    __studyUI.goalMsg = (r && r.error) || "创建目标失败，请重试。";
+    __studyUI.goalMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.goalOpen = false;
+  __studyUI.goalTitle = "";
+  __studyUI.goalText = "";
+  __studyUI.goalTutor = "";
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  ND_STUDY.setLesson(r.course.id);
+  showStudy();
+};
+
+/* ---------- v10：习惯打卡面板 ---------- */
+function studyHabitHTML(s, L){
+  if(!L || L.goalType !== "habit" || typeof ND_STUDY.habitStats !== "function") return "";
+  let st = null;
+  try{ st = ND_STUDY.habitStats(L.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!st) return "";
+  const cur = ND_STUDY.currentKp(s) || {};
+  const need = Math.max(0, parseInt(cur.days, 10) || 0);
+  const remain = need ? Math.max(0, need - (st.streak || 0)) : 0;
+  let h = `<div class="study-habit card"><div class="study-habit-h">每日打卡 · ${esc(L.title)}</div>`
+    + `<div class="study-habit-grid">`
+    + `<div class="study-week-stat"><b>${st.streak}</b><span>连续天数</span></div>`
+    + `<div class="study-week-stat"><b>${st.longest}</b><span>最长连续</span></div>`
+    + `<div class="study-week-stat"><b>${st.total}</b><span>累计打卡</span></div>`
+    + `<div class="study-week-stat"><b>${st.missedCount}</b><span>断签记录</span></div></div>`
+    + `<div class="hint">断签不惩罚，只记录；连续天数从下一次打卡重新累计。${need ? "当前里程碑：连续 " + need + " 天，还差 " + remain + " 天。" : ""}</div>`
+    + `<div class="study-habit-mile">`
+    + (L.kps || []).map(kp => {
+      const state = s.kps && s.kps[kp.id] ? s.kps[kp.id].state : "new";
+      return `<span class="study-habit-chip${state === "derived" ? " ok" : ""}">${esc(kp.title)}${state === "derived" ? " ✓" : ""}</span>`;
+    }).join("")
+    + `</div>`;
+  if(st.checkedToday){
+    h += `<div class="study-habit-done">今日已打卡 · 连续 ${st.streak} 天</div>`;
+  } else {
+    h += `<div class="study-answer"><input id="studyHabitInput" type="text" autocomplete="off" maxlength="200" `
+      + `placeholder="写一句今天的记录（可留空，留空记作打卡）" value="${esc(__studyUI.habitText || "")}" `
+      + `oninput="__studyUI.habitText=this.value" onkeydown="if(!__studyUI.habitBusy&&event.key==='Enter'){event.preventDefault();studyHabitCheckin();}">`
+      + `<button class="btn" type="button" onclick="studyHabitCheckin()"${__studyUI.habitBusy ? " disabled" : ""}>${__studyUI.habitBusy ? "记录中…" : "今日打卡"}</button></div>`;
+  }
+  if(__studyUI.habitMsg)
+    h += `<div class="study-msg${__studyUI.habitMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.habitMsg)}</div>`;
+  if(st.missedCount)
+    h += `<div class="hint">断签日期只做本地记录（最近 ${Math.min(5, st.missed.length)} 天：${esc(st.missed.slice(-5).join("、"))}）。</div>`;
+  h += `</div>`;
+  return h;
+}
+window.studyHabitCheckin = ()=>{
+  if(typeof ND_STUDY === "undefined" || __studyUI.habitBusy) return;
+  const L = ND_STUDY.currentLesson();
+  if(!L || L.goalType !== "habit") return;
+  __studyUI.habitBusy = true;
+  __studyUI.habitMsg = "";
+  __studyUI.habitMsgBad = false;
+  renderStudy();
+  let r = null;
+  try{ r = ND_STUDY.habitCheckin(L.id, __studyUI.habitText || ""); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.habitBusy = false;
+  __studyUI.habitMsg = (r && (r.ok ? r.message : r.error)) || "打卡失败，请重试。";
+  __studyUI.habitMsgBad = !(r && r.ok);
+  if(r && r.ok){
+    __studyUI.habitText = "";
+    __studyUI.notice = r.message || "";
+  }
+  renderStudy();
+};
+
+/* ---------- v10：共读章 → 剧情幕提示（只提示，入口跳选幕；不推进、不改存档） ---------- */
+var __studyPlotWarmed = {};
+function studyWarmPlot(bookId, cb){
+  const id = String(bookId || "");
+  if(!id || __studyPlotWarmed[id]) return;
+  if(typeof loadWorldcard !== "function") return;
+  __studyPlotWarmed[id] = 1;
+  try{
+    Promise.resolve(loadWorldcard(id)).then(()=>{ if(cb) cb(); }).catch(()=>{});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function studyPlotHintBlock(h){
+  if(!h) return "";
+  const cur = h.reachedStageNo > 0 ? "当前剧情在第 " + h.reachedStageNo + " 幕" : "剧情还没开始";
+  return `<div class="study-plot-hint"><div class="study-plot-t">${esc(h.text)}</div>`
+    + `<div class="hint">共读已到第 ${h.chapterNo} 章 · ${esc(cur)}。只作提示，不会自动推进剧情，也不会改动剧情存档。</div>`
+    + `<button type="button" class="btn ghost" onclick="studyGoPlot('${jq(h.runId)}')">去剧情选幕 ›</button></div>`;
+}
+function studyPlotHintHTML(L){
+  if(!L || !L.origin || typeof ND_STUDY === "undefined" || typeof ND_STUDY.plotHintForLesson !== "function") return "";
+  let h = null;
+  try{ h = ND_STUDY.plotHintForLesson(L); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(h) return studyPlotHintBlock(h);
+  studyWarmPlot(L.origin.bookId, ()=>{
+    try{
+      const cur = ND_STUDY.currentLesson();
+      if(!cur || cur.id !== L.id) return;
+      if(!view || String(view.innerHTML || "").indexOf("study-done") < 0) return;
+      renderStudy();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  });
+  return "";
+}
+function studyShelfPlotHintHTML(list){
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.plotHintForLesson !== "function") return "";
+  let out = "";
+  (list || []).forEach(c => {
+    if(out || !c || !c.origin || !c.completed) return;
+    let L = null, h = null;
+    try{ L = ND_STUDY.lessonById(c.id); h = L ? ND_STUDY.plotHintForLesson(L) : null; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(h){ out = studyPlotHintBlock(h); return; }
+    studyWarmPlot(c.origin.bookId, ()=>{
+      try{
+        const cur = ND_STUDY.lessonById(c.id);
+        if(!cur || !ND_STUDY.plotHintForLesson(cur)) return;
+        const html = (typeof view !== "undefined" && view && view.innerHTML) || "";
+        if(html.indexOf("study-today") < 0) return;
+        if(typeof NAV !== "undefined" && NAV !== "product") return;
+        if(typeof showRuns === "function") showRuns();
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    });
+  });
+  return out;
+}
+window.studyGoPlot = (bookId)=>{
+  const id = String(bookId || "");
+  if(!id) return;
+  if(typeof plotlinePickStage === "function"){
+    plotlinePickStage(id);
+    return;
+  }
+  studyNotice("剧情入口未就绪，请从「穿越 · 走原著线」进入。");
+  renderStudy();
+};
 
 /* v9：epub 文件大小 / 文本上限一律取现有守卫口径，不在页面另造一套。 */
 function studyImportMaxChars(){
@@ -547,9 +806,68 @@ function studyHintsHTML(s){
     + `</div>`;
 }
 
+/* v10：目标完成后的专属产出（考官点评 / 可复制教案 / 习惯里程碑）+ 共读剧情提示。 */
+function studyGoalDoneHTML(s, L, card){
+  let h = "";
+  if(L.goalType === "creative" && card && card.critique){
+    const c = card.critique;
+    const label = c.verdict === "correct" ? "完成" : (c.verdict === "partial" ? "待打磨" : "未成稿");
+    h += `<h2 class="sec">考官点评</h2><div class="study-critique ${c.verdict === "correct" ? "ok" : ""}">`
+      + `<div class="study-critique-t">考官 · ${esc(label)}${c.source === "llm" ? "" : "（模板点评）"}</div>`
+      + `<div class="study-critique-b">${esc(c.feedback || "")}</div></div>`;
+  }
+  if(L.goalType === "prep" && typeof ND_STUDY.prepPlanText === "function"){
+    let plan = null;
+    try{ plan = ND_STUDY.prepPlanText(L.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(plan && plan.ok){
+      h += `<h2 class="sec">教案文本（可复制）</h2>`
+        + `<textarea class="study-plan" readonly aria-label="可复制的教案文本">${esc(plan.text)}</textarea>`
+        + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyCopyPlan()">复制教案</button></div>`;
+    }
+  }
+  if(L.goalType === "habit" && typeof ND_STUDY.habitStats === "function"){
+    let st = null;
+    try{ st = ND_STUDY.habitStats(L.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(st){
+      h += `<h2 class="sec">打卡记录</h2><div class="study-week-cards"><span>连续 ${st.streak} 天</span>`
+        + `<span>最长 ${st.longest} 天</span><span>累计 ${st.total} 天</span><span>断签 ${st.missedCount} 天（只记录）</span></div>`;
+      if(st.checkedToday){
+        h += `<div class="study-habit-done">今日已打卡 · 连续 ${st.streak} 天</div>`;
+      } else {
+        h += `<div class="study-answer"><input id="studyHabitInput" type="text" autocomplete="off" maxlength="200" `
+          + `placeholder="写下今天的一句记录（可留空）" value="${esc(__studyUI.habitText || "")}" `
+          + `oninput="__studyUI.habitText=this.value" onkeydown="if(!__studyUI.habitBusy&&event.key==='Enter'){event.preventDefault();studyHabitCheckin();}">`
+          + `<button class="btn" type="button" onclick="studyHabitCheckin()"${__studyUI.habitBusy ? " disabled" : ""}>今日打卡</button></div>`;
+      }
+      if(__studyUI.habitMsg)
+        h += `<div class="study-msg${__studyUI.habitMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.habitMsg)}</div>`;
+    }
+  }
+  h += studyPlotHintHTML(L);
+  return h;
+}
+window.studyCopyPlan = ()=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.prepPlanText !== "function") return;
+  const L = ND_STUDY.currentLesson();
+  if(!L || L.goalType !== "prep") return;
+  let p = null;
+  try{ p = ND_STUDY.prepPlanText(L.id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!p || !p.ok){
+    studyNotice((p && p.error) || "教案还没有生成。");
+    renderStudy();
+    return;
+  }
+  if(typeof copyText === "function"){
+    try{ copyText(p.text, "教案已复制"); return; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p.text);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 function studyDoneHTML(s){
+  const L = ND_STUDY.lessonById(s.lessonId) || ND_STUDY.currentLesson();
   const card = ND_STUDY.afterCard(s) || {
-    conclusion: (ND_STUDY.currentLesson() || {}).summary || "",
+    conclusion: (L || {}).summary || "",
     stuckPoints: ["（课后卡数据缺失）"],
     nextPromise: "下次同修：再走一遍这一课。",
     kps: []
@@ -571,6 +889,7 @@ function studyDoneHTML(s){
           + `<div class="study-variant-a">你的作答：${esc(v.answer || "（空）")}</div></div>`).join("")
         + `</div>`
       : "")
+    + studyGoalDoneHTML(s, L, card)
     + `<h2 class="sec">复习卡（${revs.length}）</h2>`;
   if(revs.length){
     h += revs.map(r => `<div class="study-rev"><span class="study-rev-k">${esc(r.kpTitle || r.kpId)}</span>`
@@ -956,6 +1275,15 @@ function studyWeeklyHTML(rep, ui){
     + `<span>记得 ${rep.flashcards.remember}</span><span>模糊 ${rep.flashcards.fuzzy}</span><span>忘了 ${rep.flashcards.forgot}</span></div>`;
   if(!rep.flashcards.total) h += `<div class="hint">本周没有复习闪卡记录。</div>`;
 
+  const gt = rep.goalTypes || {};
+  const goalTotal = (gt.creative || 0) + (gt.prep || 0) + (gt.habit || 0);
+  if(goalTotal || rep.habitCheckins){
+    h += `<h2 class="sec">目标与习惯</h2>`
+      + `<div class="study-week-cards"><span>完成目标 ${goalTotal} 个</span>`
+      + `<span>创作 ${gt.creative || 0}</span><span>备课 ${gt.prep || 0}</span><span>习惯 ${gt.habit || 0}</span>`
+      + `<span>习惯打卡 ${rep.habitCheckins || 0} 天</span></div>`;
+  }
+
   h += `<h2 class="sec">卡住点 Top</h2>`;
   h += rep.stuck.length
     ? rep.stuck.map((x, i) => `<div class="study-week-row"><span>${i + 1}. ${esc(x.title)}<span class="study-week-row-l">${esc(x.lessonTitle)}</span></span><span class="study-week-row-n">${x.count} 次</span></div>`).join("")
@@ -1205,6 +1533,7 @@ function renderStudy(){
     + `<div class="study-meta">导师 ${esc(tutorName)}${ready ? " · 第 " + Math.min(s.kpIndex + 1, L.kps.length) + "/" + L.kps.length + " 课点" : " · 教材课程"}`
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
   html += studyCoursesHTML();
+  if(__studyUI.goalOpen) html += studyGoalPanelHTML();
 
   if(__studyUI.importing){
     html += studyImportPanelHTML();
@@ -1307,6 +1636,16 @@ function renderStudy(){
   }
   html += studyHintsHTML(s);
 
+  /* v10：习惯目标只走每日打卡，不渲染通用答题区（避免答一次就跳里程碑）。 */
+  if(L.goalType === "habit"){
+    html += studyHabitHTML(s, L);
+    html += `<div class="study-foot">第 ${s.kpIndex + 1}/${L.kps.length} 个里程碑 · 当前状态：${esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}</div>`;
+    html += `<div style="height:96px"></div>`;
+    view.innerHTML = html;
+    if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
+    return;
+  }
+
   const draft = __studyDraft || "";
   const busy = __studyUI.busy;
   html += `<div class="study-answer"><input id="studyInput" type="text" autocomplete="off" `
@@ -1354,6 +1693,14 @@ function showStudy(){
   __studyUI.extractMsg = "";
   __studyUI.extracting = false;
   __studyUI.preview = null;
+  __studyUI.goalOpen = false;
+  __studyUI.goalMsg = "";
+  __studyUI.goalMsgBad = false;
+  __studyUI.goalBusy = false;
+  __studyUI.habitText = "";
+  __studyUI.habitMsg = "";
+  __studyUI.habitMsgBad = false;
+  __studyUI.habitBusy = false;
   __studyUI.crewOpen = false;
   __studyUI.crewMsg = "";
   __studyUI.crewMsgBad = false;
@@ -1505,6 +1852,7 @@ window.studyRestart = ()=>{
   __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
   __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
+  __studyUI.habitText = ""; __studyUI.habitMsg = ""; __studyUI.habitBusy = false;
   showStudy();
 };
 
@@ -1516,6 +1864,7 @@ window.studyOpenLesson = (id)=>{
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
   __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
   __studyUI.sparringKey = ""; __studyUI.sparringText = ""; __studyUI.sparringBusy = false;
+  __studyUI.habitText = ""; __studyUI.habitMsg = ""; __studyUI.habitBusy = false;
   showStudy();
 };
 /* epub 选择章节后：只换导入文本与建议标题，不写入课程（保存时才进 v3 管线）。 */
@@ -1565,6 +1914,8 @@ function studyImportReadText(f){
 
 window.studyImportStart = ()=>{
   studyImportResetEpub();
+  __studyUI.goalOpen = false;
+  __studyUI.goalMsg = "";
   __studyUI.importing = true;
   __studyUI.importMsg = "";
   __studyUI.importMsgBad = false;

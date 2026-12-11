@@ -36,6 +36,13 @@ var CREW_ROLES = { tutor: "主讲", sparring: "陪练", examiner: "考官", reco
 var CREW_KEYS = ["sparring", "examiner", "recorder"];
 var DAY = 24 * 60 * 60 * 1000;
 
+/* v10：目标模板。三类目标仍然落进同一个课程库/进度/证据/复习/日记结构，
+ * 不另起状态机；goalType 只决定知识点怎么拆、怎么推进。 */
+var GOAL_TYPES = { creative: "创作陪练", prep: "备课同修", habit: "习惯养成" };
+var GOAL_KEYS = ["creative", "prep", "habit"];
+var HABIT_MILESTONES = [3, 7, 14];
+var HABIT_MISSED_LIMIT = 90;
+
 /* v4 复习自评三档：记得翻倍（上限 60 天）/ 模糊 +1 天 / 忘了重置 1 天。 */
 var REVIEW_GRADES = ["remember", "fuzzy", "forgot"];
 var REVIEW_MAX_DAYS = 60;
@@ -620,6 +627,19 @@ function normalizeCourse(c){
   c.kps = Array.isArray(c.kps) ? c.kps.filter(function(k){ return k && k.id && k.title && Array.isArray(k.steps); }) : [];
   c.status = c.kps.length ? "ready" : "raw";
   c.summary = String(c.summary || (c.status === "raw" ? "待抽取知识点。" : ""));
+  /* v10：目标类型只存枚举，旧课/教材课一律按 study 处理，不改变既有口径。 */
+  c.goalType = GOAL_TYPES[c.goalType] ? c.goalType : "study";
+  c.goalMeta = (c.goalMeta && typeof c.goalMeta === "object" && !Array.isArray(c.goalMeta))
+    ? {
+      goal: String(c.goalMeta.goal || "").slice(0, 400),
+      milestones: Array.isArray(c.goalMeta.milestones)
+        ? c.goalMeta.milestones.map(function(n){ return Math.max(1, parseInt(n, 10) || 0); }).filter(Boolean).slice(0, 6)
+        : []
+    }
+    : null;
+  c.tutorRef = (c.tutorRef && typeof c.tutorRef === "object" && c.tutorRef.name)
+    ? { pkgId: String(c.tutorRef.pkgId || ""), name: String(c.tutorRef.name).slice(0, 40), novel: String(c.tutorRef.novel || "") }
+    : null;
   return c;
 }
 function readCourses(){
@@ -717,6 +737,398 @@ function deleteCourse(id){
   return { ok: true };
 }
 
+/* ---------- v10：目标模板（创作陪练 / 备课同修 / 习惯养成） ----------
+ * 创建目标 = 在课程库里建一门目标课；知识点/步骤与教材课同构，
+ * 因此课程列表、聚合卡、复习、日记、周报全部沿用现有口径。 */
+function outputRule(minChars){
+  return { type: "output", minChars: Math.max(1, parseInt(minChars, 10) || 1) };
+}
+function goalStep(id, ask, explain, verifyQuestion){
+  return {
+    id: id,
+    visual: "map",
+    focus: "",
+    question: String(ask || "").slice(0, 500),
+    expect: outputRule(2),
+    hints: [
+      "先写最短的一版：一句话也算产出。",
+      "如果卡住，把「已经确定的部分」和「还没想好的部分」分开写。",
+      "写完后自己读一遍，补一个具体细节再交。"
+    ],
+    explain: String(explain || "").slice(0, 1200),
+    verify: {
+      question: String(verifyQuestion || "用一句话复述这一步交付了什么。").slice(0, 300),
+      expect: outputRule(1)
+    }
+  };
+}
+function creativeKps(title, goal){
+  var items = [
+    { title: "立意与素材", ask: "第一步：用两三句话写下《" + title + "》要写什么、给谁看；再列两样能用的素材或细节。", explain: "先把「写什么」和「给谁看」钉住，素材才有取舍。素材不必多，两样具体的就够开笔。" },
+    { title: "结构提纲", ask: "给《" + title + "》列一个开头—发展—收束的提纲，每一段只写一句话。", explain: "提纲是承诺：读者知道每段要发生什么。开头给钩子，发展给变化，收束给回响。" },
+    { title: "初稿", ask: "按提纲写初稿；可以只交最关键的一段，但要写成完整的一段。", explain: "初稿先求写完，不求完美。把提纲里的承诺落成具体场景、动作或一句话。" },
+    { title: "修改打磨", ask: "挑出初稿里最弱的一处，改一版，并说明为什么这样改。", explain: "修改不是重写：先指出弱在哪（空、绕、假），再只改那一处，看看是否更准。" },
+    { title: "交付定稿", ask: "交出定稿，并用一句话说明它现在最打动人的地方。", explain: "定稿要能一句话说清它好在哪。说不清，就再回到那一处改。" }
+  ];
+  return items.map(function(it, i){
+    var id = "creative" + (i + 1);
+    return {
+      id: id,
+      title: it.title,
+      conclusion: it.explain,
+      question: it.ask,
+      hints: ["先写最短的一版。", "把已经确定的部分先落到纸上。", "补一个具体细节再交。"],
+      state: "new",
+      deliverable: true,
+      steps: [goalStep(id + "s1", it.ask, it.explain)]
+    };
+  });
+}
+function prepKps(title){
+  var items = [
+    { key: "目标", ask: "写下《" + title + "》这节课的教学目标：学生上完能做什么？用「能……」「会……」写两到三条。" , explain: "教学目标写学生可观察的变化，不写教师活动。" },
+    { key: "重难点", ask: "列出《" + title + "》的重难点：最难理解的一点是什么？学生最可能卡在哪？", explain: "重点是最该学会的，难点是最容易卡住的；两者可以不是同一个。" },
+    { key: "活动", ask: "设计一个课堂活动：学生做什么、分几步、你怎么知道他们做成了？", explain: "活动要有可观察的产出（说、写、做），否则无法判断是否达成目标。" },
+    { key: "作业", ask: "设计课后作业：一道必做、一道选做，并说明各自检验哪个目标。", explain: "作业是目标的回声：必做保底，选做给有余力的学生。" }
+  ];
+  return items.map(function(it, i){
+    var id = "prep" + (i + 1);
+    return {
+      id: id,
+      title: it.key,
+      conclusion: it.explain,
+      question: it.ask,
+      hints: ["先写一句最直接的答案。", "对照教学目标，删掉与它无关的内容。", "补一个可观察的细节。"],
+      state: "new",
+      planSection: it.key,
+      steps: [goalStep(id + "s1", it.ask, it.explain, "用一句话复述你写下的「" + it.key + "」。")]
+    };
+  });
+}
+function habitKps(title){
+  var milestones = HABIT_MILESTONES.slice();
+  return milestones.map(function(days, i){
+    var id = "habit" + (i + 1);
+    return {
+      id: id,
+      title: "连续 " + days + " 天",
+      conclusion: "连续 " + days + " 天完成「" + title + "」。断签不惩罚，只记录；连续天数从下一次打卡重新累计。",
+      question: "今天完成「" + title + "」了吗？写一句今天的记录或感受。",
+      hints: ["先做最小的一步。", "断签只记录，不扣分；明天继续就好。", "写一句今天真实发生的事。"],
+      state: "new",
+      days: days,
+      milestone: true,
+      steps: [goalStep(id + "s1", "今天完成「" + title + "」了吗？写一句今天的记录或感受。", "习惯靠连续的可见记录长出来；断签只记录，不惩罚。", "用一句话说出今天做到了什么。")]
+    };
+  });
+}
+function goalKps(type, title, goal){
+  if(type === "creative") return creativeKps(title, goal);
+  if(type === "prep") return prepKps(title);
+  return habitKps(title);
+}
+function goalSummary(type, title, goal){
+  if(type === "creative")
+    return "创作陪练 · 《" + title + "》：按立意→提纲→初稿→打磨→定稿五步交付，每一步的产出都记进证据账本，完成后由考官点评。";
+  if(type === "prep")
+    return "备课同修 · 《" + title + "》：目标 / 重难点 / 活动 / 作业逐项过，完成后生成可复制的教案文本。";
+  return "习惯养成 · 「" + title + "」：每日打卡，记录连续天数与断签；里程碑 " + HABIT_MILESTONES.join(" / ") + " 天各写一篇日记。"
+    + (goal ? " 目标：" + goal : "");
+}
+function createGoal(input, now){
+  input = input || {};
+  now = now || Date.now();
+  var type = String(input.type || "");
+  if(!GOAL_TYPES[type]) return { ok: false, error: "请选择目标类型：创作陪练 / 备课同修 / 习惯养成。" };
+  var title = String(input.title == null ? "" : input.title).trim();
+  var goal = String(input.goal == null ? "" : input.goal).trim();
+  if(!title && goal) title = goal.split("\n")[0];
+  title = title.slice(0, 60);
+  if(!title) return { ok: false, error: type === "prep" ? "请填写课题。" : (type === "habit" ? "请填写习惯名称。" : "请填写创作目标。") };
+  var list = readCourses();
+  if(list.length >= MAX_COURSES) return { ok: false, error: "课程数量已达上限 " + MAX_COURSES + "，请先删除旧课程。" };
+  var tutorRef = null;
+  if(input.tutor){
+    var ent = resolveClassic(input.tutor);
+    if(ent) tutorRef = { pkgId: ent.pkgId, name: ent.name, novel: ent.novel || "" };
+  }
+  var kps = goalKps(type, title, goal);
+  var nowBuild = now;
+  var course = normalizeCourse({
+    version: 1,
+    id: "goal-" + type + "-" + nowBuild.toString(36) + "-" + Math.random().toString(36).slice(2, 7),
+    title: title,
+    createdAt: nowBuild,
+    updatedAt: nowBuild,
+    sourceType: "goal",
+    goalType: type,
+    goalMeta: { goal: goal.slice(0, 400), milestones: type === "habit" ? HABIT_MILESTONES.slice() : [] },
+    tutorRef: tutorRef,
+    tutor: tutorRef ? tutorRef.name : "吴用",
+    sections: [],
+    kps: kps,
+    status: "ready",
+    charCount: goal.length,
+    intro: type === "creative"
+      ? "创作陪练：你先写，我一次只追问一步；每步产出都会进证据账本。"
+      : (type === "prep" ? "备课同修：按目标、重难点、活动、作业逐项过，最后拼成一份教案。" : "习惯养成：每天打一次卡；断签只记录，不惩罚。"),
+    outro: type === "habit" ? "里程碑都达成了。以后每天继续打卡，连续天数会接着记。" : "目标走完了。产出都在证据账本里，可以随时回看。",
+    summary: goalSummary(type, title, goal)
+  });
+  list.push(course);
+  var w = writeCourses(list);
+  if(!w.ok) return { ok: false, error: w.error };
+  return { ok: true, course: clone(course) };
+}
+
+/* 备课：把四个栏目的作答按顺序拼成可复制的纯文本教案。 */
+function prepPlanText(lessonId, now){
+  var L = lessonById(String(lessonId || ""));
+  if(!L) return { ok: false, error: "课程不存在。" };
+  if(L.goalType !== "prep") return { ok: false, error: "这不是备课目标。" };
+  var s = readSession(L.id);
+  var byKp = {};
+  if(s){
+    (s.evidence || []).forEach(function(e){
+      if(!e || !e.kpId) return;
+      var a = String(e.answer == null ? "" : e.answer).trim();
+      if(a) byKp[e.kpId] = a;
+    });
+  }
+  var nums = ["一", "二", "三", "四", "五", "六"];
+  var sectionNames = { "目标": "教学目标", "重难点": "教学重难点", "活动": "课堂活动", "作业": "作业设计" };
+  var lines = ["《" + L.title + "》备课教案", ""];
+  var items = [];
+  (L.kps || []).forEach(function(kp, i){
+    var a = byKp[kp.id] || "";
+    items.push({ id: kp.id, title: kp.title, answer: a });
+    lines.push((nums[i] || String(i + 1)) + "、" + (sectionNames[kp.title] || kp.title), a || "（未填写）", "");
+  });
+  return {
+    ok: true,
+    lessonId: L.id,
+    title: L.title,
+    complete: !!(s && s.completedAt),
+    items: items,
+    text: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n"
+  };
+}
+
+/* ---------- v10：习惯打卡（复用 evidence / activity / diary，不建第二套状态机） ---------- */
+function dayKeyToTs(k){
+  var p = String(k || "").split("-");
+  if(p.length !== 3) return 0;
+  return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)).getTime();
+}
+function nextDayKey(k){
+  var d = new Date(dayKeyToTs(k));
+  d.setDate(d.getDate() + 1);
+  return studyDayKey(d);
+}
+function habitStatSet(s){
+  var set = {};
+  ((s && s.checkins) || []).forEach(function(k){ if(/^\d{4}-\d{2}-\d{2}$/.test(String(k))) set[k] = 1; });
+  return set;
+}
+function habitStats(lessonId, now, sess){
+  now = now == null ? Date.now() : now;
+  var id = String(lessonId || readActiveId());
+  var s = sess || readSession(id);
+  var set = habitStatSet(s);
+  var keys = Object.keys(set).sort();
+  var today = studyDayKey(now);
+  var checkedToday = !!set[today];
+  var cursor = dayStart(now);
+  if(!set[studyDayKey(cursor)]) cursor = prevDayStart(now);
+  var streak = 0;
+  while(streak < 3650 && set[studyDayKey(cursor)]){ streak++; cursor = prevDayStart(cursor); }
+  var longest = 0, run = 0, prev = "";
+  keys.forEach(function(k){
+    run = (prev && nextDayKey(prev) === k) ? run + 1 : 1;
+    if(run > longest) longest = run;
+    prev = k;
+  });
+  var missed = [];
+  if(keys.length){
+    var c = keys[0];
+    var guard = 0;
+    while(missed.length < HABIT_MISSED_LIMIT && guard < 4000){
+      if(!set[c] && c !== today && dayKeyToTs(c) < dayStart(now)) missed.push(c);
+      if(c === today) break;
+      c = nextDayKey(c);
+      guard++;
+    }
+  }
+  return {
+    lessonId: id,
+    today: today,
+    checkedToday: checkedToday,
+    streak: streak,
+    longest: longest,
+    total: keys.length,
+    firstDay: keys.length ? keys[0] : "",
+    lastDay: keys.length ? keys[keys.length - 1] : "",
+    missed: missed,
+    missedCount: missed.length
+  };
+}
+function habitCheckin(lessonId, text, now){
+  now = now == null ? Date.now() : now;
+  var id = String(lessonId || readActiveId());
+  var L = lessonById(id);
+  if(!L) return { ok: false, error: "习惯目标不存在。" };
+  if(L.goalType !== "habit") return { ok: false, error: "这不是习惯目标，不能打卡。" };
+  var s = readSession(id);
+  if(!s) s = start(now, id);
+  if(!s) return { ok: false, error: "习惯目标还没有开始。" };
+  var today = studyDayKey(now);
+  if(s.checkins.indexOf(today) >= 0)
+    return { ok: false, already: true, error: "今天已经打过卡了。", stats: habitStats(id, now), state: s };
+  s.checkins.push(today);
+  s.checkins = s.checkins.filter(function(k, i, arr){ return arr.indexOf(k) === i; }).sort();
+  var kp = currentKp(s) || (L.kps && L.kps[0]);
+  var answer = String(text == null ? "" : text).trim().slice(0, 500) || "打卡";
+  s.evidence.push({
+    id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
+    kpId: kp ? kp.id : "",
+    stepId: kp && kp.steps && kp.steps[0] ? kp.steps[0].id : "",
+    question: "今日打卡 · " + L.title,
+    answer: answer,
+    verdict: "correct",
+    mode: "checkin",
+    ts: now
+  });
+  try{ noteActivity(L.id, 1, now); }catch(e){ /* 活动统计失败不影响打卡 */ }
+  var stats = habitStats(L.id, now, s);
+  var milestone = 0, completed = false, diaryId = "";
+  if(!s.completedAt && kp && s.kps[kp.id]){
+    var need = Math.max(1, parseInt(kp.days, 10) || (kp.steps && kp.steps[0] && kp.steps[0].days) || 0);
+    if(need && stats.streak >= need && s.kps[kp.id].state !== "derived"){
+      s.kps[kp.id].state = "derived";
+      milestone = need;
+      var rec = appendDiaryRecord({
+        title: "习惯里程碑 · " + L.title + " 连续 " + need + " 天",
+        body: "今天，我把「" + L.title + "」连续做到了 " + need + " 天。\n\n"
+          + "连续天数：" + stats.streak + " 天；累计打卡：" + stats.total + " 天；最长连续：" + stats.longest + " 天。\n\n"
+          + (stats.missedCount ? "断签 " + stats.missedCount + " 天，只做记录，不惩罚。" : "这一程没有断签。")
+          + "\n\n—— 记录员 · 同修",
+        tags: ["同修", "习惯", L.title]
+      });
+      if(rec) diaryId = rec.id;
+      if(s.kpIndex + 1 < L.kps.length){
+        s.kpIndex++;
+        s.stepIndex = 0;
+        s.phase = "ask";
+        if(s.kps[L.kps[s.kpIndex].id]) s.kps[L.kps[s.kpIndex].id].state = "asking";
+      } else {
+        complete(s, now);
+        completed = true;
+      }
+    }
+  }
+  save(s);
+  return {
+    ok: true,
+    lessonId: L.id,
+    date: today,
+    answer: answer,
+    stats: habitStats(L.id, now),
+    milestone: milestone,
+    diaryId: diaryId,
+    completed: completed,
+    state: s,
+    message: completed
+      ? "✔ 最后一个里程碑达成，习惯目标完成。"
+      : (milestone ? "✔ 连续 " + milestone + " 天里程碑达成，已写进日记。" : "✔ 今日打卡已记录。")
+  };
+}
+
+/* ---------- v10：创作陪练的考官式点评（复用 v7 考官 JSON 判分结构） ---------- */
+function creativeOutputs(s){
+  return ((s && s.evidence) || []).filter(function(e){
+    return e && e.mode !== "exam" && String(e.answer == null ? "" : e.answer).trim();
+  }).map(function(e){
+    return { kpId: e.kpId || "", answer: String(e.answer).trim().slice(0, 500), verdict: e.verdict || "" };
+  });
+}
+function critiqueTemplate(s, now){
+  now = now == null ? Date.now() : now;
+  var L = lessonOf(s);
+  if(!L || L.goalType !== "creative") return null;
+  var outs = creativeOutputs(s);
+  var long = outs.filter(function(e){ return e.answer.length >= 8; }).length;
+  var verdict = outs.length >= 4 && long >= 3 ? "correct" : (outs.length ? "partial" : "wrong");
+  var fb = outs.length
+    ? "考官点评：五步里留下 " + outs.length + " 条产出，其中 " + long + " 条写到了具体细节。"
+      + (verdict === "correct" ? "完成度够，可以交付。" : "先把最空的那一步补成具体场景，再交。")
+    : "考官点评：还没有留下产出。先写最短的一版，再谈打磨。";
+  return { verdict: verdict, feedback: fb.slice(0, 300), source: "template", at: now };
+}
+function buildCritiquePrompt(s){
+  var L = lessonOf(s);
+  var g = crewOf(s);
+  var p = (g && g.examiner) || tutorPersonaFor(L);
+  var outs = creativeOutputs(s);
+  var lines = [
+    personaPrompt(p, "考官"),
+    "学生刚完成一次创作陪练目标《" + L.title + "》，请以考官身份给出点评。",
+    "只输出一个 JSON 对象，不要输出解释、Markdown 或代码围栏。",
+    "【铁律】",
+    "1. 只点评下面列出的真实产出，不得编造学生没写过的内容或经历。",
+    "2. verdict 只能是 correct / partial / wrong；feedback 一句话，不超过 80 字，具体指出一处可改的地方。",
+    "3. 不替学生重写全文，只给判断与一处修改方向。",
+    "【创作目标】" + (L.goalMeta && L.goalMeta.goal ? L.goalMeta.goal : L.title),
+    "【里程碑与产出】"
+  ];
+  (L.kps || []).forEach(function(kp, i){
+    var o = outs.filter(function(x){ return x.kpId === kp.id; }).slice(-1)[0];
+    lines.push((i + 1) + ". " + kp.title + "：" + (o ? o.answer : "（未留下产出）"));
+  });
+  lines.push('【输出格式】{"verdict":"correct|partial|wrong","feedback":"考官口吻一句话"}');
+  return lines.join("\n");
+}
+var critiqueLast = null;
+function critiqueGoal(s, opts){
+  opts = opts || {};
+  s = s || load();
+  var tpl = critiqueTemplate(s, opts.now);
+  if(!tpl) return Promise.resolve({ verdict: "", feedback: "", source: "none" });
+  var cfg = null;
+  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  if(!cfg || !cfg.model || opts.mode === "script")
+    return Promise.resolve({ verdict: tpl.verdict, feedback: tpl.feedback, source: "template" });
+  return callLLM(cfg, [{ role: "user", content: buildCritiquePrompt(s) }],
+    { maxTokens: 220, temperature: 0.4, tag: "study-critique" }).then(function(raw){
+    var j = parseVerdict(raw);
+    if(!j || !j.feedback) return { verdict: tpl.verdict, feedback: tpl.feedback, source: "template", fallback: true };
+    return { verdict: j.verdict, feedback: j.feedback, source: "llm", model: cfg.model };
+  }).catch(function(){
+    return { verdict: tpl.verdict, feedback: tpl.feedback, source: "template", fallback: true };
+  });
+}
+function queueCritique(lessonId, completedAt){
+  var p = Promise.resolve().then(function(){
+    var s = readSession(lessonId);
+    if(!s || s.completedAt !== completedAt || !s.afterCard) return null;
+    var L = lessonOf(s);
+    if(L.goalType !== "creative" || !s.afterCard.critique) return null;
+    var cfg = null;
+    try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+    if(!cfg || !cfg.model) return null;
+    return critiqueGoal(s, { now: completedAt }).then(function(r){
+      if(!r || !r.feedback) return null;
+      var now = readSession(lessonId);
+      if(!now || now.completedAt !== completedAt || !now.afterCard) return null;
+      now.afterCard.critique = { verdict: r.verdict || now.afterCard.critique.verdict, feedback: r.feedback, source: r.source || "template", at: Date.now() };
+      save(now);
+      return now.afterCard.critique;
+    }).catch(function(){ return null; });
+  });
+  critiqueLast = p.catch(function(){ return null; });
+  return critiqueLast;
+}
+function critiqueSettled(){ return critiqueLast || Promise.resolve(null); }
+
 /* ---------- 每课进度：新键带 lessonId，旧 nd_study_v1 兼容读取并迁移 ---------- */
 function progressKey(id){ return KEY_PREFIX + id; }
 function kpTemplate(lesson){
@@ -743,7 +1155,8 @@ function newSession(now, lessonId){
     reviews: [],
     crew: null,               /* v7：编组（陪练/考官/记录员，主讲运行时取现有导师） */
     exam: null,               /* v7：当前考官变式题 */
-    exams: []                 /* v7：变式题作答记录（不参与知识点状态） */
+    exams: [],                /* v7：变式题作答记录（不参与知识点状态） */
+    checkins: []              /* v10：习惯目标的打卡日期（YYYY-MM-DD，去重升序） */
   };
 }
 function normalize(s, lesson){
@@ -768,6 +1181,11 @@ function normalize(s, lesson){
   s.exams = Array.isArray(s.exams) ? s.exams.filter(function(e){ return e && typeof e === "object"; }).slice(-60) : [];
   if(!s.exam || typeof s.exam !== "object" || Array.isArray(s.exam) || !s.exam.question) s.exam = null;
   if(s.phase === "exam" && !s.exam) s.phase = "ask";
+  /* v10：习惯打卡日期只做合法性/去重归一；旧进度没有该字段时从空开始。 */
+  s.checkins = Array.isArray(s.checkins)
+    ? s.checkins.filter(function(k){ return /^\d{4}-\d{2}-\d{2}$/.test(String(k)); })
+      .filter(function(k, i, arr){ return arr.indexOf(k) === i; }).sort()
+    : [];
   s.kpIndex = Math.max(0, Math.min(Math.max(0, lesson.kps.length - 1), parseInt(s.kpIndex, 10) || 0));
   s.stepIndex = Math.max(0, parseInt(s.stepIndex, 10) || 0);
   if(typeof s.phase !== "string") s.phase = s.completedAt ? "done" : "ask";
@@ -1084,6 +1502,11 @@ function classicForBook(bookTitle){
 }
 function tutorPersonaFor(L){
   L = L || currentLesson() || LESSON;
+  /* v10：目标课可显式指定经典收录角色当导师；角色被移出收录时自然落回原路径。 */
+  if(L && L.tutorRef && L.tutorRef.name){
+    var ref = resolveClassic(L.tutorRef);
+    if(ref) return classicPersona("tutor", ref);
+  }
   if(L && L.origin){
     var c = classicForBook(String(L.origin.bookTitle || ""));
     if(c) return c;
@@ -1726,6 +2149,16 @@ function judge(expect, answer){
     /* 导入课的开放题：只由 LLM 按引文/结论判分，没有 LLM 时明确拒绝，不假装判对。 */
     return { ok: false, kind: "open", expected: "", reason: "开放题需要 LLM 判分" };
   }
+  if(expect.type === "output"){
+    /* v10：目标模板的「产出」判定：只要求写出自己的东西，不拿标准答案对错。
+     * 空话/跳过不算产出；长度门槛由模板配置。 */
+    var raw = String(answer == null ? "" : answer).trim();
+    var min = Math.max(1, parseInt(expect.minChars, 10) || 1);
+    var empty = !raw || /^(不知道|不会|没有|无|跳过|略)$/.test(normalizeText(raw));
+    var okOut = !empty && raw.length >= min;
+    return { ok: okOut, kind: "output", expected: "至少 " + min + " 字产出",
+      reason: okOut ? "已记录产出" : (empty ? "没有写出产出" : "产出太短") };
+  }
   /* 无规则时不放行，避免课程配置写错造成「随便答都过」 */
   return { ok: false, kind: "none", expected: "", reason: "步骤未配置判定规则" };
 }
@@ -1779,7 +2212,8 @@ function progress(s){
   return { done: done, total: total, pct: total ? Math.round(done * 100 / total) : 0, kps: kps };
 }
 /* 书架/课程列表：每课独立进度与待复习数，不切换当前课。 */
-function lessonProgress(id){
+function lessonProgress(id, now){
+  now = now == null ? Date.now() : now;
   var L = lessonById(id);
   if(!L) return null;
   var s = readSession(id);
@@ -1789,18 +2223,21 @@ function lessonProgress(id){
     title: L.title,
     builtin: !!L.builtin,
     sourceType: L.builtin ? "builtin" : (L.sourceType || "import"),
+    goalType: L.goalType || "study",
+    goal: (L.goalMeta && L.goalMeta.goal) || "",
     origin: L.origin ? clone(L.origin) : null,
     status: L.builtin ? "ready" : (L.kps && L.kps.length ? "ready" : "raw"),
     kps: (L.kps || []).length,
     total: p.total,
     done: p.done,
     pct: p.pct,
-    due: s ? reviewCount(Date.now(), s) : 0,
+    due: s ? reviewCount(now, s) : 0,
+    habit: L.goalType === "habit" ? habitStats(L.id, now) : null,
     completed: !!(s && s.completedAt),
     current: id === readActiveId()
   };
 }
-function lessons(){ return (lessonList() || []).map(function(L){ return lessonProgress(L.id); }).filter(Boolean); }
+function lessons(now){ return (lessonList() || []).map(function(L){ return lessonProgress(L.id, now); }).filter(Boolean); }
 function kpStateOf(s, kpId, now){
   if(!s) return "new";
   now = now || Date.now();
@@ -1846,6 +2283,8 @@ function complete(s, now){
   });
   s.diary = { completedAt: now, at: now, status: "pending", entryId: "", source: "" };
   queueDiary(L.id, now);
+  /* v10：创作陪练完成后先落模板考官点评，LLM 可用时异步替换。 */
+  if(L.goalType === "creative") queueCritique(L.id, now);
 }
 
 function advance(s, now){
@@ -2009,6 +2448,9 @@ function answerInner(text, now){
   if(s.completedAt){
     return Promise.resolve({ ok: false, complete: true, state: s, judgeSource: "none", feedback: "这一课已经学完，可以去看课后卡或等复习到期。" });
   }
+  if(lessonOf(s).goalType === "habit")
+    return Promise.resolve({ ok: false, habit: true, state: s, judgeSource: "none",
+      feedback: "这是习惯目标：点「今日打卡」记录今天，不用提交答案。", prompt: currentPrompt(s) });
   if(s.phase === "exam" && s.exam) return answerExam(s, text, now);
   var step = currentStep(s);
   var phase = s.phase === "verify" ? "verify" : "ask";
@@ -2077,7 +2519,12 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
       });
     }
     moved = advance(s, now);
-    if(moved.lessonDone) feedback = "✔ 对。三个知识点都走完了——结论、卡住点、下次约定已写进课后卡。";
+    if(moved.lessonDone){
+      var doneL = lessonOf(s);
+      feedback = doneL && doneL.goalType !== "study"
+        ? "✔ 对。目标的所有步骤都走完了——产出都记在证据账本里，课后卡也写好了。"
+        : "✔ 对。三个知识点都走完了——结论、卡住点、下次约定已写进课后卡。";
+    }
     else if(moved.kpDone) feedback = "✔ 对。这个知识点过了，进入下一课点。";
     else feedback = "✔ 对，继续下一问。";
   } else {
@@ -2223,9 +2670,13 @@ function buildAfterCard(s, now){
     }
   });
   if(!stuck.length) stuck.push((L.builtin ? "三个" : "这些") + "知识点都自己推出来了，暂未卡住。");
+  var critique = (L.goalType === "creative") ? critiqueTemplate(s, now) : null;
   return {
     lessonId: L.id,
     title: "今日同修 · " + L.title,
+    goalType: L.goalType || "study",
+    goal: (L.goalMeta && L.goalMeta.goal) || "",
+    critique: critique,
     conclusion: L.summary || "",
     stuckPoints: stuck,
     nextPromise: L.builtin
@@ -2397,6 +2848,7 @@ function unfinishedLesson(){
   var best = null;
   lessonList().forEach(function(L){
     if(!L.kps || !L.kps.length) return;
+    if(L.goalType === "habit") return; /* 习惯有自己的每日打卡提醒，不混进「未完课程」 */
     var s = readSession(L.id);
     if(!s || s.completedAt) return;
     var p = progress(s);
@@ -2432,6 +2884,19 @@ function todayStudy(now){
   now = now == null ? Date.now() : now;
   var cards = dueReviewCards(now);
   var week = weekStats(now);
+  /* v10：目标口径适配——三类目标仍算课程，但聚合卡单列数量与习惯今日状态。 */
+  var goals = { total: 0, creative: 0, prep: 0, habit: 0 };
+  var habit = null;
+  (lessonList() || []).forEach(function(L){
+    if(!L || !GOAL_TYPES[L.goalType]) return;
+    if(!L.kps || !L.kps.length) return;
+    goals.total++;
+    goals[L.goalType]++;
+    if(L.goalType === "habit" && !habit){
+      var h = habitStats(L.id, now);
+      if(!h.checkedToday) habit = { id: L.id, title: L.title, streak: h.streak, today: h.today };
+    }
+  });
   return {
     at: now,
     due: cards.length,
@@ -2439,7 +2904,9 @@ function todayStudy(now){
     weekDays: week.days,
     weekSteps: week.steps,
     mastered: masteredCount(),
-    courses: lessonList().length
+    courses: lessonList().length,
+    goals: goals,
+    habit: habit
   };
 }
 
@@ -2501,13 +2968,25 @@ function dueSummary(now){
       step: total ? Math.min(total, done) : done
     };
   }
+  /* v10：习惯目标的今日打卡提醒（复用 v6 heartbeat 通道，不另开提醒）。 */
+  var habit = null;
+  try{
+    (lessonList() || []).forEach(function(L){
+      if(habit || !L || L.goalType !== "habit" || !L.kps || !L.kps.length) return;
+      if(!readSession(L.id)) return; /* 没开过的习惯先不提醒，避免新建即催 */
+      var h = habitStats(L.id, now);
+      if(!h.checkedToday)
+        habit = { id: L.id, title: L.title, streak: h.streak, longest: h.longest, total: h.total };
+    });
+  }catch(e){ habit = null; }
   return {
     at: now,
     due: due,
     unfinished: unfinished,
     streak: streak,
     todayStudied: today,
-    hasData: due > 0 || !!unfinished || streak > 0 || today
+    habit: habit,
+    hasData: due > 0 || !!unfinished || streak > 0 || today || !!habit
   };
 }
 /* 心跳提醒复习的日期守卫：同一自然日只注入一次到期复习提醒。 */
@@ -2531,13 +3010,22 @@ function weeklyReport(now){
   var week = weekStats(now);
   var completed = [], stuckMap = {}, grades = { remember: 0, fuzzy: 0, forgot: 0 };
   var reviewed = 0, mastered = 0, review = 0, pendingReviews = 0;
+  var goalTypes = { study: 0, creative: 0, prep: 0, habit: 0 };
+  var habitCheckins = 0;
   lessonList().forEach(function(L){
     if(!L.kps || !L.kps.length) return;
     var s = readSession(L.id);
     if(!s) return;
     var at = parseInt(s.completedAt, 10) || 0;
-    if(at >= since && at <= now)
-      completed.push({ id: L.id, title: L.title, builtin: !!L.builtin, completedAt: at });
+    if(at >= since && at <= now){
+      completed.push({ id: L.id, title: L.title, builtin: !!L.builtin, completedAt: at, goalType: L.goalType || "study" });
+      goalTypes[L.goalType || "study"] = (goalTypes[L.goalType || "study"] || 0) + 1;
+    }
+    (s.evidence || []).forEach(function(e){
+      if(!e || e.mode !== "checkin") return;
+      var ts = parseInt(e.ts, 10) || 0;
+      if(ts >= since && ts <= now) habitCheckins++;
+    });
     L.kps.forEach(function(kp){
       /* 以当前状态为准：到期待复习的优先归入「待复习」，两栏不重复计数。 */
       var st = kpStateOf(s, kp.id, now);
@@ -2585,6 +3073,8 @@ function weeklyReport(now){
     days: week.days,
     steps: week.steps,
     completed: completed,
+    goalTypes: goalTypes,
+    habitCheckins: habitCheckins,
     mastered: mastered,
     review: review,
     pendingReviews: pendingReviews,
@@ -2602,6 +3092,11 @@ function weeklyTemplate(rep){
   var f = rep.flashcards || {};
   parts.push("复习闪卡 " + (f.total || 0) + " 张（记得 " + (f.remember || 0)
     + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）");
+  var gt = rep.goalTypes || {};
+  var goalDone = (gt.creative || 0) + (gt.prep || 0) + (gt.habit || 0);
+  if(goalDone || rep.habitCheckins)
+    parts.push("目标完成 " + goalDone + " 个（创作 " + (gt.creative || 0) + " / 备课 " + (gt.prep || 0)
+      + " / 习惯 " + (gt.habit || 0) + "），习惯打卡 " + (rep.habitCheckins || 0) + " 天");
   if(rep.stuck && rep.stuck.length){
     parts.push("最常卡住的是「" + rep.stuck.slice(0, 2).map(function(x){ return x.title; }).join("」「") + "」");
     parts.push("下周先把这几处捋顺，再开新章。");
@@ -2625,6 +3120,10 @@ function buildWeeklyPrompt(rep){
     "【完成课程】" + (rep.completed.length ? rep.completed.map(function(c){ return c.title; }).join("、") : "（无）"),
     "【已掌握知识点】" + rep.mastered + " 个；【待复习】" + rep.review + " 个",
     "【复习闪卡】" + (f.total || 0) + " 张（记得 " + (f.remember || 0) + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）",
+    "【目标与习惯】完成 创作 " + ((rep.goalTypes && rep.goalTypes.creative) || 0)
+      + " / 备课 " + ((rep.goalTypes && rep.goalTypes.prep) || 0)
+      + " / 习惯 " + ((rep.goalTypes && rep.goalTypes.habit) || 0)
+      + "；习惯打卡 " + (rep.habitCheckins || 0) + " 天",
     "【卡住点 Top】" + (rep.stuck && rep.stuck.length
       ? rep.stuck.map(function(x){ return x.title + "（" + x.count + " 次）"; }).join("、")
       : "（无）"),
@@ -2933,6 +3432,107 @@ function clearProfile(){
   };
 }
 
+/* ---------- v10：共读章 → 剧情幕提示（只读蓝图与剧情进度，绝不推进/改写存档） ----------
+ * 章-幕映射从现有导演蓝图的节点 sourceRefs（ch001…）推导：某幕的章节号取本幕节点引用的最小值。
+ * 蓝图未加载/没有 sourceRefs/推不出章节时一律返回 null（页面不显示提示）。 */
+function plotBlueprintOf(runId){
+  var wc = null;
+  try{ if(typeof getWorldcard === "function") wc = getWorldcard(runId); }catch(e){ wc = null; }
+  if(!wc && typeof window !== "undefined")
+    wc = window["__WORLDCARD_" + runId] || null;
+  var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+  if(!dd || !Array.isArray(dd.stages) || !dd.stages.length) return null;
+  return dd;
+}
+function chapterNoOfRef(ref){
+  var m = String(ref == null ? "" : ref).match(/ch0*(\d+)/i);
+  if(!m) return 0;
+  var n = parseInt(m[1], 10);
+  return n > 0 ? n : 0;
+}
+function plotStageMap(dd){
+  var byStage = {};
+  (Array.isArray(dd.nodes) ? dd.nodes : []).forEach(function(n){
+    if(!n || !n.stageId) return;
+    var refs = Array.isArray(n.sourceRefs) ? n.sourceRefs : [];
+    refs.forEach(function(r){
+      var ch = chapterNoOfRef(r);
+      if(!ch) return;
+      var s = byStage[n.stageId] || (byStage[n.stageId] = { minCh: 0, maxCh: 0, mapped: 0 });
+      s.mapped++;
+      if(!s.minCh || ch < s.minCh) s.minCh = ch;
+      if(ch > s.maxCh) s.maxCh = ch;
+    });
+  });
+  return dd.stages.map(function(st, i){
+    var s = byStage[st && st.id] || null;
+    return {
+      index: i,
+      id: st && st.id ? st.id : "",
+      title: String((st && st.title) || "").slice(0, 80),
+      mapped: !!(s && s.mapped),
+      minCh: s ? s.minCh : 0,
+      maxCh: s ? s.maxCh : 0
+    };
+  });
+}
+function plotStatesOf(runId){
+  var out = [];
+  try{
+    if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allStates === "function"){
+      out = RP_PLOTRUN.allStates() || [];
+    } else if(store()){
+      var st = store();
+      for(var i = 0; i < st.length; i++){
+        var k = null;
+        try{ k = st.key(i); }catch(e){ k = null; }
+        if(!k || k.indexOf("nd_plotrun_") !== 0) continue;
+        try{ var v = JSON.parse(st.getItem(k)); if(v && v.v === 1) out.push(v); }catch(e){ /* 坏存档跳过 */ }
+      }
+    }
+  }catch(e){ out = []; }
+  return out.filter(function(st){ return st && st.runId === runId; });
+}
+function plotChapterHint(bookId, chapterIndex, now){
+  var runId = String(bookId || "").trim();
+  var chIdx = parseInt(chapterIndex, 10);
+  if(!runId || !(chIdx >= 0)) return null;
+  var dd = plotBlueprintOf(runId);
+  if(!dd) return null;
+  var map = plotStageMap(dd);
+  var chapterNo = chIdx + 1;
+  var target = -1;
+  map.forEach(function(st){
+    if(st.mapped && st.minCh && st.minCh <= chapterNo && st.index > target) target = st.index;
+  });
+  if(target < 0) return null;
+  var reached = -1;
+  var states = plotStatesOf(runId);
+  states.forEach(function(st){
+    for(var i = 0; i < map.length; i++){
+      if(map[i].id === st.stageId && i > reached) reached = i;
+    }
+  });
+  if(target <= reached) return null;
+  var hit = map[target];
+  return {
+    runId: runId,
+    stageId: hit.id,
+    stageIndex: target,
+    stageNo: target + 1,
+    stageTitle: hit.title,
+    chapterIndex: chIdx,
+    chapterNo: chapterNo,
+    reachedStageNo: reached >= 0 ? reached + 1 : 0,
+    text: "剧情可推进到第 " + (target + 1) + " 幕" + (hit.title ? "《" + hit.title + "》" : ""),
+    at: now == null ? Date.now() : now
+  };
+}
+function plotHintForLesson(L, now){
+  if(!L || !L.origin || !L.origin.bookId) return null;
+  return plotChapterHint(L.origin.bookId, L.origin.chapterIndex, now);
+}
+
 return {
   KEY: KEY,
   KEY_PREFIX: KEY_PREFIX,
@@ -2951,6 +3551,21 @@ return {
   STATE_LABELS: STATE_LABELS,
   CREW_ROLES: CREW_ROLES,
   CREW_KEYS: CREW_KEYS,
+  GOAL_TYPES: GOAL_TYPES,
+  GOAL_KEYS: GOAL_KEYS,
+  HABIT_MILESTONES: HABIT_MILESTONES,
+  createGoal: createGoal,
+  goalKps: goalKps,
+  prepPlanText: prepPlanText,
+  habitStats: habitStats,
+  habitCheckin: habitCheckin,
+  critiqueTemplate: critiqueTemplate,
+  buildCritiquePrompt: buildCritiquePrompt,
+  critiqueGoal: critiqueGoal,
+  critiqueSettled: critiqueSettled,
+  plotChapterHint: plotChapterHint,
+  plotHintForLesson: plotHintForLesson,
+  plotStageMap: plotStageMap,
   classicOptions: classicOptions,
   crewOf: crewOf,
   groupOf: crewOf,

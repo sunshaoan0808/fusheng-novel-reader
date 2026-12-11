@@ -101,6 +101,13 @@ function studyBriefText(summary, alreadyReminded){
     var total = Math.max(0, parseInt(u.total, 10) || 0);
     parts.push("【未完课程】「" + String(u.title || "未命名课程") + "」进行到第 " + step + "/" + total + " 步。");
   }
+  /* v10：习惯目标复用同一条心跳通道；断签不催促、不惩罚，只提今天还没打卡。 */
+  var hb = summary.habit;
+  if(hb && hb.id){
+    var hs = Math.max(0, parseInt(hb.streak, 10) || 0);
+    parts.push("【习惯打卡】「" + String(hb.title || "习惯目标") + "」今天还没打卡"
+      + (hs > 0 ? "，之前已连续 " + hs + " 天" : "") + "。");
+  }
   if(!parts.length) return "";
   var extra = [];
   var streak = Math.max(0, parseInt(summary.streak, 10) || 0);
@@ -123,7 +130,8 @@ function studyInjection(now){
   if(!summary) return { text: "", skipped: "empty" };
   var due = Math.max(0, parseInt(summary.due, 10) || 0);
   var hasUnfinished = !!(summary.unfinished && summary.unfinished.id);
-  if(!due && !hasUnfinished) return { text: "", summary: summary, skipped: "empty" };
+  var hasHabit = !!(summary.habit && summary.habit.id);
+  if(!due && !hasUnfinished && !hasHabit) return { text: "", summary: summary, skipped: "empty" };
   var already = false;
   try{ already = !!(typeof ND_STUDY.remindedToday === "function" && ND_STUDY.remindedToday(now)); }
   catch(e){ already = false; }
@@ -139,6 +147,7 @@ function studyInjection(now){
     summary: summary,
     due: injectedDue,
     unfinished: hasUnfinished ? summary.unfinished : null,
+    habit: hasHabit ? summary.habit : null,
     alreadyReminded: already,
     marked: marked,
   };
@@ -204,6 +213,7 @@ async function runCheck(opts){
     study: studyInfo ? {
       due: studyInfo.due || 0,
       unfinished: studyInfo.unfinished || null,
+      habit: studyInfo.habit || null,
     } : null,
   };
 }
