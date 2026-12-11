@@ -29,6 +29,23 @@
 .study-head{ margin:4px 0 10px; }
 .study-title{ font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.02em; }
 .study-meta{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:2px; }
+.study-mode{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.study-mode .study-tgs{ margin-top:0; }
+.study-model{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); overflow-wrap:anywhere; }
+.study-tg:disabled{ opacity:.45; cursor:not-allowed; }
+.study-loading{
+  margin:10px 0; padding:7px 10px; border-radius:9px;
+  background:var(--bg2); color:var(--ink-dim);
+  font-size:calc(12px * var(--fs)); border-left:3px solid var(--gold);
+}
+.study-notice{
+  margin:8px 0; font-size:calc(11.5px * var(--fs));
+  color:var(--ink-faint); line-height:1.5; overflow-wrap:anywhere;
+}
+.study-subhint{
+  margin:-4px 0 10px; font-size:calc(12px * var(--fs));
+  color:var(--ink-dim); line-height:1.5; overflow-wrap:anywhere;
+}
 
 .study-kps{
   display:flex; gap:6px; margin:10px 0; align-items:stretch;
