@@ -39,6 +39,18 @@ var __studyUI = {
 };
 window.__studyDraft = "";
 window.__studyUI = __studyUI;
+/* v4 复习闪卡页状态：一轮复习在进入页面时快照当时到期的卡，自评后不重排。 */
+var __studyReviewUI = {
+  cards: [],
+  index: 0,
+  flipped: false,
+  stats: { remember: 0, fuzzy: 0, forgot: 0 },
+  total: 0,
+  done: false,
+  error: "",
+  mount: 0
+};
+window.__studyReviewUI = __studyReviewUI;
 
 function studyMotionOK(){
   try{ return !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
@@ -105,14 +117,39 @@ function studyCourseLine(c){
   return "未开课 · " + c.kps + " 个知识点";
 }
 
-/* 书架顶部「今日同修」卡：列出全部课程与各自进度/待复习，只读不自动开课。 */
+/* 书架顶部「今日同修」聚合卡：到期复习 / 未完成课程 / 本周学习天数 / 已掌握知识点，
+ * 下列全部课程与各自进度（只读，不自动开课）。数字全部来自 ND_STUDY 的真实存储。 */
 function studyShelfCardHTML(){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined") return "";
   let list = [];
   try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!list.length) return "";
   const tutor = studyTutorName();
-  return `<div class="study-shelf-list" aria-label="今日同修课程">` + list.map(c => {
+  let today = null;
+  try{ if(typeof ND_STUDY.todayStudy === "function") today = ND_STUDY.todayStudy(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let h = `<div class="study-today" aria-label="今日同修聚合">`
+    + `<div class="study-today-h"><span class="study-today-t">今日同修</span>`
+    + `<span class="study-today-by">${esc(tutor)}</span></div>`;
+  if(today){
+    if(today.due > 0){
+      h += `<button type="button" class="study-today-due" onclick="showStudyReview()" aria-label="到期复习 ${today.due} 张，进入复习闪卡">`
+        + `<span class="study-today-n">到期复习 ${today.due} 张</span><span class="study-today-go" aria-hidden="true">进闪卡 ›</span></button>`;
+    } else if(!today.unfinished){
+      h += `<div class="study-today-ok">今日无待复习，去开新课</div>`;
+    } else {
+      h += `<div class="study-today-ok">今日无待复习</div>`;
+    }
+    if(today.unfinished){
+      const uf = today.unfinished;
+      h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(uf.id)}')">`
+        + `<span class="study-today-c">继续：${esc(uf.title)} 第 ${uf.done}/${uf.total} 步</span>`
+        + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+    }
+    h += `<div class="study-today-stats"><span>本周学习 ${today.weekDays} 天</span>`
+      + `<span>已掌握 ${today.mastered} 个知识点</span></div>`;
+  }
+  h += `<div class="study-shelf-list">` + list.map(c => {
     const line = studyCourseLine(c);
     return `<button type="button" class="study-shelf" onclick="studyOpenLesson('${jq(c.id)}')" aria-label="今日同修：${esc(c.title)}，${esc(line)}">`
       + `<span class="study-shelf-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
@@ -121,7 +158,8 @@ function studyShelfCardHTML(){
       + `<span class="study-shelf-s">${esc(line)}</span>`
       + `<span class="study-shelf-bar" role="progressbar" aria-label="${esc(c.title)} 同修进度" aria-valuenow="${c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${c.pct}%"></i></span>`
       + `</span><span class="study-shelf-go" aria-hidden="true">›</span></button>`;
-  }).join("") + `</div>`;
+  }).join("") + `</div></div>`;
+  return h;
 }
 
 function studyKpHTML(s){
@@ -297,7 +335,7 @@ function studyDoneHTML(s){
   if(revs.length){
     h += revs.map(r => `<div class="study-rev"><span class="study-rev-k">${esc(r.kpTitle || r.kpId)}</span>`
       + `<span class="study-rev-v">第 ${r.interval} 天 · ${esc(r.status === "done" ? "已完成" : studyFmtDate(r.due))}</span></div>`).join("");
-    if(next) h += `<div class="hint">最近一张：${esc(studyFmtDate(next.due))} 到期。答对后自动排下一次（1 → 3 → 7 天）。</div>`;
+    if(next) h += `<div class="hint">最近一张：${esc(studyFmtDate(next.due))} 到期。到期后在书架进复习闪卡，按「记得 / 模糊 / 忘了」调整下一次间隔。</div>`;
   } else {
     h += `<div class="hint">暂无复习卡。</div>`;
   }
@@ -335,6 +373,135 @@ function studyEnsureTutor(s){
     if(__studyUI.mount === mount){ studyNotice("LLM 台词生成失败，已回退脚本台词。"); renderStudy(); }
   });
 }
+
+/* ---------- v4：复习闪卡页（跨课到期卡 → 翻面 → 三档自评 → 本轮小结） ---------- */
+function studyReviewVerdictLabel(v){
+  if(v === "correct") return "答对";
+  if(v === "partial") return "部分对";
+  if(v === "wrong") return "答错";
+  return "";
+}
+function studyReviewCardHTML(c, ui){
+  let h = `<div class="study-review-bar"><span>第 ${ui.index + 1}/${ui.total} 张</span>`
+    + `<span>${esc(c.lessonTitle)}</span></div>`
+    + `<div class="study-review card${ui.flipped ? " flipped" : ""}" onclick="studyReviewFlip()" role="button" tabindex="0" `
+    + `onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();studyReviewFlip();}" `
+    + `aria-label="${esc(c.lessonTitle)} · ${esc(c.kpTitle)}，点击翻面">`
+    + `<div class="study-review-tag">${esc(c.lessonTitle)} · ${esc(c.kpTitle)}</div>`
+    + `<div class="study-review-q">${esc(c.question)}</div>`;
+  if(!ui.flipped){
+    h += `<div class="study-review-flip">点击卡片翻面看标准结论</div>`;
+  } else {
+    h += `<div class="study-review-back"><div class="study-review-l">标准结论</div>`
+      + `<div class="study-review-c">${esc(c.conclusion)}</div>`;
+    if(c.quote){
+      h += `<div class="study-quote"><div class="study-quote-t">原文引文 · ${esc(c.quoteSource || c.lessonTitle)}</div>`
+        + `<div class="study-quote-b">「${esc(c.quote)}」</div></div>`;
+    }
+    if(c.builtin){
+      h += `<div class="study-review-l">你留下的证据</div>`;
+      if(c.evidence && c.evidence.length){
+        h += c.evidence.map(e => {
+          const lb = studyReviewVerdictLabel(e.verdict);
+          return `<div class="study-review-ev"><span class="study-review-ev-q">${esc(e.question || "作答")}</span>`
+            + `<span class="study-review-ev-a">「${esc(e.answer)}」</span>`
+            + (lb ? `<span class="study-review-ev-v">${esc(lb)}</span>` : "") + `</div>`;
+        }).join("");
+      } else {
+        h += `<div class="hint">这一课没有留下作答原话。</div>`;
+      }
+    }
+    h += `</div>`;
+  }
+  h += `</div>`;
+  if(ui.flipped){
+    h += `<div class="study-review-acts" role="group" aria-label="复习自评，调整下次间隔">`
+      + `<button type="button" class="btn study-grade ok" onclick="studyReviewGrade('remember')"><b>记得</b><span>间隔翻倍</span></button>`
+      + `<button type="button" class="btn ghost study-grade" onclick="studyReviewGrade('fuzzy')"><b>模糊</b><span>再多一天</span></button>`
+      + `<button type="button" class="btn danger study-grade" onclick="studyReviewGrade('forgot')"><b>忘了</b><span>重置 1 天</span></button></div>`;
+  }
+  if(ui.error) h += `<div class="study-msg bad" role="status">${esc(ui.error)}</div>`;
+  return h;
+}
+function renderStudyReview(){
+  const ui = __studyReviewUI;
+  let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueReviewCards !== "function"){
+    view.innerHTML = h + `<div class="empty">同修引擎未加载<br><span style="font-size:calc(12px * var(--fs))">请检查 index.html 的 rp/study.js</span></div>`;
+    return;
+  }
+  if(ui.done){
+    h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
+      + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
+      + `<div class="hint">记得的卡间隔翻倍（上限 60 天）；模糊的再多一天；忘了的重置为 1 天后，知识点回到待复习。</div>`
+      + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyReviewAgain()">再复习一轮</button>`
+      + `<button class="btn" type="button" onclick="setNav('product')">返回书架</button></div></div>`;
+  } else if(!ui.cards.length){
+    h += `<div class="empty">暂无到期复习卡<br><span style="font-size:calc(12px * var(--fs))">今天没有需要复习的知识点，去书架开新课或等下一张到期。</span></div>`
+      + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="setNav('product')">返回书架</button></div>`;
+  } else {
+    h += studyReviewCardHTML(ui.cards[ui.index], ui);
+  }
+  view.innerHTML = h;
+}
+function showStudyReview(){
+  try{ __backAction = ()=>setNav("product"); }catch(e){ /* 分段/测试环境无全局 back */ }
+  try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  titleEl.textContent = "复习闪卡";
+  subEl.textContent = studyTutorName() + " · 到期复习";
+  if(window.__scrollKeepReset) window.__scrollKeepReset();
+  let cards = [];
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") cards = ND_STUDY.dueReviewCards(Date.now()); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyReviewUI.cards = cards;
+  __studyReviewUI.index = 0;
+  __studyReviewUI.flipped = false;
+  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
+  __studyReviewUI.total = cards.length;
+  __studyReviewUI.done = false;
+  __studyReviewUI.error = "";
+  __studyReviewUI.mount = (__studyReviewUI.mount || 0) + 1;
+  renderStudyReview();
+}
+window.showStudyReview = showStudyReview;
+window.studyReviewFlip = ()=>{
+  if(!__studyReviewUI.cards.length || __studyReviewUI.done) return;
+  __studyReviewUI.flipped = !__studyReviewUI.flipped;
+  renderStudyReview();
+};
+window.studyReviewGrade = (grade)=>{
+  const ui = __studyReviewUI;
+  if(ui.done || !ui.cards.length) return;
+  const g = String(grade || "");
+  if(["remember", "fuzzy", "forgot"].indexOf(g) < 0) return;
+  const card = ui.cards[ui.index];
+  let r = null;
+  try{ r = ND_STUDY.gradeReview(card.lessonId, card.id, g, Date.now()); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok){
+    ui.error = (r && r.error) || "这张复习卡保存失败，请重试。";
+    renderStudyReview();
+    return;
+  }
+  ui.stats[g] += 1;
+  ui.index += 1;
+  ui.flipped = false;
+  ui.error = "";
+  if(ui.index >= ui.cards.length) ui.done = true;
+  renderStudyReview();
+};
+window.studyReviewAgain = ()=>{
+  __studyReviewUI.cards = [];
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") __studyReviewUI.cards = ND_STUDY.dueReviewCards(Date.now()); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyReviewUI.index = 0;
+  __studyReviewUI.flipped = false;
+  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
+  __studyReviewUI.total = __studyReviewUI.cards.length;
+  __studyReviewUI.done = false;
+  __studyReviewUI.error = "";
+  renderStudyReview();
+};
 
 function renderStudy(){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined"){
