@@ -21,7 +21,21 @@ var __studyUI = {
   tutorKey: "",
   tutorText: "",
   tutorSource: "",
-  mount: 0
+  mount: 0,
+  /* v3：课程管理 / 教材导入 / 知识点抽取预览 */
+  importing: false,
+  importTitle: "",
+  importText: "",
+  importFileName: "",
+  importMsg: "",
+  importMsgBad: false,
+  importBusy: false,
+  extracting: false,
+  extractMsg: "",
+  extractMsgBad: false,
+  preview: null,
+  previewMsg: "",
+  section: "all"
 };
 window.__studyDraft = "";
 window.__studyUI = __studyUI;
@@ -82,30 +96,36 @@ function studyModeHTML(){
     + `</div>`;
 }
 
-/* 书架顶部「今日同修」卡：只读进度，不自动开课 */
+/* 课程状态一句话：书架与课程列表共用。 */
+function studyCourseLine(c){
+  if(!c) return "";
+  if(c.status === "raw") return "讲义已导入 · 待抽取知识点";
+  if(c.completed) return "已学完 " + c.done + "/" + c.total + " · 待复习 " + c.due + " 张";
+  if(c.done > 0) return "进行中 " + c.done + "/" + c.total + " · 待复习 " + c.due + " 张";
+  return "未开课 · " + c.kps + " 个知识点";
+}
+
+/* 书架顶部「今日同修」卡：列出全部课程与各自进度/待复习，只读不自动开课。 */
 function studyShelfCardHTML(){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined") return "";
-  let s = null;
-  try{ s = ND_STUDY.load(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const total = ND_STUDY.totalSteps();
-  const p = s ? ND_STUDY.progress(s) : { done: 0, total: total, pct: 0 };
-  const due = s ? ND_STUDY.reviewCount(Date.now(), s) : 0;
+  let list = [];
+  try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!list.length) return "";
   const tutor = studyTutorName();
-  let line;
-  if(!s) line = "还没开课 · 3 个知识点，" + tutor + "陪你一步步推";
-  else if(s.completedAt) line = "已学完 " + p.done + "/" + p.total + " · 待复习 " + due + " 张";
-  else line = "进行中 " + p.done + "/" + p.total + " · 从第 " + (s.kpIndex + 1) + " 课点继续";
-  return `<button type="button" class="study-shelf" onclick="showStudy()" aria-label="今日同修：${esc(ND_STUDY.LESSON.title)}，${esc(line)}">`
-    + `<span class="study-shelf-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
-    + `<span class="study-shelf-txt"><span class="study-shelf-k">今日同修</span>`
-    + `<span class="study-shelf-n">${esc(tutor)}陪你推「${esc(ND_STUDY.LESSON.title)}」</span>`
-    + `<span class="study-shelf-s">${esc(line)}</span>`
-    + `<span class="study-shelf-bar" role="progressbar" aria-label="同修进度" aria-valuenow="${p.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.pct}%"></i></span>`
-    + `</span><span class="study-shelf-go" aria-hidden="true">›</span></button>`;
+  return `<div class="study-shelf-list" aria-label="今日同修课程">` + list.map(c => {
+    const line = studyCourseLine(c);
+    return `<button type="button" class="study-shelf" onclick="studyOpenLesson('${jq(c.id)}')" aria-label="今日同修：${esc(c.title)}，${esc(line)}">`
+      + `<span class="study-shelf-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
+      + `<span class="study-shelf-txt"><span class="study-shelf-k">今日同修${c.builtin ? " · 内置" : " · 导入"}</span>`
+      + `<span class="study-shelf-n">${esc(tutor)}陪你推「${esc(c.title)}」</span>`
+      + `<span class="study-shelf-s">${esc(line)}</span>`
+      + `<span class="study-shelf-bar" role="progressbar" aria-label="${esc(c.title)} 同修进度" aria-valuenow="${c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${c.pct}%"></i></span>`
+      + `</span><span class="study-shelf-go" aria-hidden="true">›</span></button>`;
+  }).join("") + `</div>`;
 }
 
 function studyKpHTML(s){
-  const L = ND_STUDY.LESSON;
+  const L = ND_STUDY.currentLesson();
   const now = Date.now();
   let h = `<div class="study-kps" aria-label="知识点进度">`;
   L.kps.forEach((kp, i) => {
@@ -125,6 +145,13 @@ function studyKpHTML(s){
 function studyVisualHTML(s){
   const ui = __studyUI;
   const step = ND_STUDY.currentStep(s);
+  if(step.visual === "map"){
+    return ND_STUDY_SVG.mapSVG({
+      lesson: ND_STUDY.lessonById(s.lessonId) || ND_STUDY.currentLesson(),
+      session: s,
+      animate: studyMotionOK()
+    });
+  }
   if(step.visual === "dof"){
     return ND_STUDY_SVG.dofSVG(ui.dofMode === "interaction" ? "interaction" : "factors");
   }
@@ -137,6 +164,7 @@ function studyVisualHTML(s){
 
 function studyVisualControls(s){
   const step = ND_STUDY.currentStep(s);
+  if(step.visual === "map") return "";
   if(step.visual === "dof"){
     const m = __studyUI.dofMode;
     return `<div class="study-tgs" role="group" aria-label="自由度分配">`
@@ -145,6 +173,99 @@ function studyVisualControls(s){
   }
   return `<div class="study-tgs"><button type="button" class="study-tg${__studyUI.forecast ? " on" : ""}" onclick="studyToggleForecast()">`
     + `${__studyUI.forecast ? "隐藏" : "显示"}无交互预测</button></div>`;
+}
+
+/* 课程列表：切换/删除/导入入口。 */
+function studyCoursesHTML(){
+  let list = [];
+  try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let h = `<div class="study-courses"><div class="study-courses-h"><span class="study-courses-t">同修课程（${list.length}）</span>`
+    + `<button class="study-course-del" type="button" onclick="studyImportStart()">导入教材</button></div>`;
+  list.forEach(c => {
+    h += `<div class="study-course-row${c.current ? " cur" : ""}">`
+      + `<button class="study-course-open" type="button" onclick="studyOpenLesson('${jq(c.id)}')">`
+      + `<span class="study-course-title">${esc(c.title)}</span>`
+      + `<span class="study-course-meta">${c.builtin ? "内置课 · " : "导入课 · "}${esc(studyCourseLine(c))}</span>`
+      + `<span class="study-course-bar"><i style="width:${c.pct}%"></i></span></button>`;
+    if(!c.builtin) h += `<button class="study-course-del" type="button" aria-label="删除课程 ${esc(c.title)}" onclick="studyDeleteCourse('${jq(c.id)}')">删除</button>`;
+    h += `</div>`;
+  });
+  return h + `</div>`;
+}
+
+/* 教材导入表单：支持粘贴与 .md/.txt 文件；标题必填。 */
+function studyImportPanelHTML(){
+  const max = (typeof ND_STUDY !== "undefined" && ND_STUDY.IMPORT_MAX_CHARS) || 200000;
+  const chunk = (typeof ND_STUDY !== "undefined" && ND_STUDY.CHUNK_MAX) || 4000;
+  const busy = __studyUI.importBusy;
+  return `<div class="study-import card"><h2 class="sec">导入教材</h2>`
+    + `<div class="hint">粘贴正文或选择 .md/.txt。按 Markdown 标题/空行分段，单块上限 ${chunk} 字；单次导入上限 ${max} 字。</div>`
+    + `<label for="studyImportTitle">教材标题</label>`
+    + `<input id="studyImportTitle" type="text" autocomplete="off" maxlength="120" value="${esc(__studyUI.importTitle)}" oninput="__studyUI.importTitle=this.value" placeholder="例如：实验设计讲义">`
+    + `<label for="studyImportText">教材正文</label>`
+    + `<textarea id="studyImportText" oninput="__studyUI.importText=this.value" placeholder="把教材文本粘贴到这里…">${esc(__studyUI.importText)}</textarea>`
+    + `<label for="studyImportFile">或选择文件（.md / .txt）</label>`
+    + `<input id="studyImportFile" type="file" accept=".md,.txt,text/plain,text/markdown" onchange="studyImportFile(event)">`
+    + (__studyUI.importFileName ? `<div class="hint">已选择：${esc(__studyUI.importFileName)}</div>` : "")
+    + (__studyUI.importMsg ? `<div class="study-msg${__studyUI.importMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.importMsg)}</div>` : "")
+    + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyImportCancel()"${busy ? " disabled" : ""}>取消</button>`
+    + `<button class="btn" type="button" onclick="studyImportSave()"${busy ? " disabled" : ""}>${busy ? "保存中…" : "保存教材"}</button></div></div>`;
+}
+
+function studyPreviewHTML(p){
+  if(!p) return "";
+  const items = Array.isArray(p.items) ? p.items : [];
+  const d = p.dropped || {};
+  const drop = [];
+  if(d.quote) drop.push("引文不是原文 " + d.quote + " 项");
+  if(d.fields) drop.push("字段不全 " + d.fields + " 项");
+  if(d.malformed) drop.push("格式不对 " + d.malformed + " 项");
+  if(d.duplicate) drop.push("重复 " + d.duplicate + " 项");
+  let h = `<div class="study-preview"><h2 class="sec">抽取预览（${items.length} 个知识点）</h2>`
+    + `<div class="hint">${d.removed ? `已丢弃 ${d.removed} 项${drop.length ? "：" + esc(drop.join("，")) : ""}。` : "全部通过原文逐字引文校验。"}${p.failed ? `有 ${p.failed} 个章节抽取失败。` : ""}</div>`;
+  items.forEach((it, i) => {
+    h += `<div class="study-preview-item"><div class="study-preview-t">${i + 1}. ${esc(it.title)}</div>`
+      + `<div class="study-preview-q">引文：${esc(it.quote)}</div>`
+      + `<div class="study-preview-b">结论：${esc(it.conclusion)}</div>`
+      + `<div class="study-preview-b">提问：${esc(it.question)}</div>`
+      + `<div class="study-preview-b">提示：${esc((it.hints || []).join(" / "))}</div></div>`;
+  });
+  h += `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyCancelPreview()">取消</button>`
+    + `<button class="btn" type="button" onclick="studyConfirmExtract()">确认成课</button></div></div>`;
+  return h;
+}
+
+/* 已导入但还没抽知识点的课：选章节 → LLM 抽取 → 预览 → 确认成课。 */
+function studyExtractPanelHTML(L){
+  const sections = Array.isArray(L.sections) ? L.sections : [];
+  const ids = sections.map(s => s.id);
+  const sel = ids.indexOf(__studyUI.section) >= 0 ? __studyUI.section : "all";
+  const st = studyLLMStatus();
+  const preview = (__studyUI.preview && __studyUI.preview.courseId === L.id) ? __studyUI.preview : null;
+  let h = `<div class="study-extract card"><h2 class="sec">${esc(L.title)}</h2>`
+    + `<div class="hint">讲义已导入：${sections.length} 段、${L.charCount || 0} 字。知识点由 LLM 抽取，引文必须逐字出现在原文里，不合格项直接丢弃。</div>`
+    + `<label for="studySection">抽取范围</label>`
+    + `<select id="studySection" class="study-import-select" onchange="studySetSection(this.value)">`
+    + `<option value="all"${sel === "all" ? " selected" : ""}>全文（${sections.length} 段）</option>`
+    + sections.map(s => `<option value="${esc(s.id)}"${sel === s.id ? " selected" : ""}>${esc(s.title)}</option>`).join("")
+    + `</select>`
+    + `<div class="hint">${st.ready ? "当前模型：" + esc(st.model) : "未配置 chat 用途的 LLM；抽取会明确失败，不会生成假课。"}</div>`
+    + (__studyUI.extractMsg ? `<div class="study-msg${__studyUI.extractMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.extractMsg)}</div>` : "")
+    + `<div class="study-import-acts"><button class="btn" type="button" onclick="studyExtract()"${__studyUI.extracting ? " disabled" : ""}>${__studyUI.extracting ? "抽取中…" : "抽取知识点"}</button></div>`
+    + (preview ? studyPreviewHTML(preview) : "")
+    + `</div>`;
+  return h;
+}
+
+/* 当前知识点的原文引文卡（导入课带 quote）。 */
+function studyQuoteHTML(s){
+  const kp = ND_STUDY.currentKp(s);
+  if(!kp || !kp.quote) return "";
+  const L = ND_STUDY.lessonById(s.lessonId) || ND_STUDY.currentLesson();
+  const src = kp.quoteSource || L.title;
+  return `<div class="study-quote"><div class="study-quote-t">原文引文 · ${esc(src)}</div>`
+    + `<div class="study-quote-b">「${esc(kp.quote)}」</div>`
+    + `<div class="study-quote-s">出处：${esc(L.title)}</div></div>`;
 }
 
 function studyHintsHTML(s){
@@ -158,9 +279,9 @@ function studyHintsHTML(s){
 
 function studyDoneHTML(s){
   const card = ND_STUDY.afterCard(s) || {
-    conclusion: ND_STUDY.LESSON.summary,
+    conclusion: (ND_STUDY.currentLesson() || {}).summary || "",
     stuckPoints: ["（课后卡数据缺失）"],
-    nextPromise: "下次同修：再走一遍自由度分配。",
+    nextPromise: "下次同修：再走一遍这一课。",
     kps: []
   };
   const revs = ND_STUDY.reviews(s);
@@ -221,15 +342,35 @@ function renderStudy(){
     return;
   }
   const __kp = window.__scrollKeepBegin ? window.__scrollKeepBegin("study") : null;
-  const s = ND_STUDY.resume();
-  const L = ND_STUDY.LESSON;
+  const L = ND_STUDY.currentLesson();
+  const ready = !!(L && L.kps && L.kps.length);
+  const s = ready ? ND_STUDY.resume() : null;
+  if(ready && !s){
+    view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`
+      + `<div class="empty">课程进度读取失败<br><span style="font-size:calc(12px * var(--fs))">请重试，或删除该课重新导入</span></div>`;
+    return;
+  }
   const mode = studyMode();
   const st = studyLLMStatus();
   const tutorName = studyTutorName();
   let html = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
-  html += `<div class="study-head"><div class="study-title">${esc(L.title)}</div>`
-    + `<div class="study-meta">导师 ${esc(tutorName)} · 第 ${Math.min(s.kpIndex + 1, L.kps.length)}/${L.kps.length} 课点`
+  html += `<div class="study-head"><div class="study-title">${esc(L ? L.title : "今日同修")}</div>`
+    + `<div class="study-meta">导师 ${esc(tutorName)}${ready ? " · 第 " + Math.min(s.kpIndex + 1, L.kps.length) + "/" + L.kps.length + " 课点" : " · 教材课程"}`
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
+  html += studyCoursesHTML();
+
+  if(__studyUI.importing){
+    html += studyImportPanelHTML();
+    view.innerHTML = html;
+    if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
+    return;
+  }
+  if(!ready){
+    html += studyExtractPanelHTML(L);
+    view.innerHTML = html;
+    if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
+    return;
+  }
   html += studyModeHTML();
   html += studyKpHTML(s);
 
@@ -254,11 +395,15 @@ function renderStudy(){
   const phaseVerify = s.phase === "verify" && step.verify;
 
   /* 图与问题同屏：图在上方常驻，答题区在下方 */
+  const caption = step.visual === "map"
+    ? "节点颜色表示掌握状态，连线是学习顺序。"
+    : (__studyUI.selected && step.visual !== "dof" ? ((ND_STUDY_SVG.pointById(__studyUI.selected) || {}).label || "") : "点图上的数值点，看这一格在说什么。");
   html += `<div class="study-stage">`
     + `<div class="study-visual" id="study-visual">${studyVisualHTML(s)}</div>`
     + studyVisualControls(s)
-    + `<div class="study-caption" id="studyCaption">${__studyUI.selected && step.visual !== "dof" ? esc((ND_STUDY_SVG.pointById(__studyUI.selected) || {}).label || "") : "点图上的数值点，看这一格在说什么。"}</div>`
+    + `<div class="study-caption" id="studyCaption">${esc(caption)}</div>`
     + `</div>`;
+  html += studyQuoteHTML(s);
 
   const tutorKey = step.id + ":" + s.phase;
   const tutorReady = mode === "llm" && __studyUI.tutorKey === tutorKey && !!__studyUI.tutorText;
@@ -317,8 +462,9 @@ function showStudy(){
   }
   __backAction = ()=>setNav("product");
   document.body.classList.remove("chatmode", "immersive");
+  const L = ND_STUDY.currentLesson();
   titleEl.textContent = "今日同修";
-  subEl.textContent = studyTutorName() + " · " + ND_STUDY.LESSON.title;
+  subEl.textContent = studyTutorName() + " · " + (L ? L.title : "");
   if(window.__scrollKeepReset) window.__scrollKeepReset();
   __studyUI.feedback = "";
   __studyUI.hint = "";
@@ -328,6 +474,11 @@ function showStudy(){
   __studyUI.tutorKey = "";
   __studyUI.tutorText = "";
   __studyUI.tutorSource = "";
+  __studyUI.importing = false;
+  __studyUI.importMsg = "";
+  __studyUI.extractMsg = "";
+  __studyUI.extracting = false;
+  __studyUI.preview = null;
   __studyUI.mount = (__studyUI.mount || 0) + 1;
   renderStudy();
 }
@@ -419,5 +570,172 @@ window.studyRestart = ()=>{
   __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
   __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
+  showStudy();
+};
+
+/* ---------- v3：多课切换 / 导入 / 抽取确认 / 删除 ---------- */
+window.studyOpenLesson = (id)=>{
+  if(typeof ND_STUDY === "undefined") return;
+  if(!ND_STUDY.setLesson(String(id || ""))) return;
+  __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
+  __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
+  __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
+  showStudy();
+};
+window.studyImportStart = ()=>{
+  __studyUI.importing = true;
+  __studyUI.importMsg = "";
+  __studyUI.importMsgBad = false;
+  __studyUI.importBusy = false;
+  renderStudy();
+};
+window.studyImportCancel = ()=>{
+  if(__studyUI.importBusy) return;
+  __studyUI.importing = false;
+  __studyUI.importMsg = "";
+  renderStudy();
+};
+window.studyImportFile = (ev)=>{
+  const f = ev && ev.target && ev.target.files && ev.target.files[0];
+  if(!f) return;
+  const name = String(f.name || "");
+  if(!/\.(md|txt)$/i.test(name)){
+    __studyUI.importMsg = "只支持 .md / .txt 文件。";
+    __studyUI.importMsgBad = true;
+    renderStudy();
+    return;
+  }
+  if(f.size > 4 * 1024 * 1024){
+    __studyUI.importMsg = "文件过大（超过 4 MB），请先拆分。";
+    __studyUI.importMsgBad = true;
+    renderStudy();
+    return;
+  }
+  const done = (text)=>{
+    __studyUI.importText = String(text == null ? "" : text);
+    __studyUI.importFileName = name;
+    if(!__studyUI.importTitle) __studyUI.importTitle = name.replace(/\.(md|txt)$/i, "").slice(0, 120);
+    __studyUI.importMsg = "";
+    __studyUI.importMsgBad = false;
+    renderStudy();
+  };
+  const fail = ()=> {
+    __studyUI.importMsg = "文件读取失败，请重试或直接粘贴文本。";
+    __studyUI.importMsgBad = true;
+    renderStudy();
+  };
+  try{
+    if(typeof f.text === "function"){
+      f.text().then(done).catch(fail);
+    } else if(typeof FileReader !== "undefined"){
+      const fr = new FileReader();
+      fr.onload = ()=>done(fr.result);
+      fr.onerror = fail;
+      fr.readAsText(f, "utf-8");
+    } else fail();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); fail(); }
+};
+window.studyImportSave = ()=>{
+  if(typeof ND_STUDY === "undefined" || __studyUI.importBusy) return;
+  __studyUI.importBusy = true;
+  __studyUI.importMsg = "";
+  renderStudy();
+  let r = null;
+  try{
+    r = ND_STUDY.importCourse({
+      title: __studyUI.importTitle,
+      text: __studyUI.importText,
+      fileName: __studyUI.importFileName,
+      sourceType: __studyUI.importFileName ? "file" : "paste"
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.importBusy = false;
+  if(!r || !r.ok){
+    __studyUI.importMsg = (r && r.error) || "导入失败，请重试。";
+    __studyUI.importMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.importing = false;
+  __studyUI.importTitle = "";
+  __studyUI.importText = "";
+  __studyUI.importFileName = "";
+  __studyUI.importMsg = "";
+  __studyUI.section = "all";
+  ND_STUDY.setLesson(r.course.id);
+  showStudy();
+};
+window.studySetSection = (v)=>{
+  __studyUI.section = String(v || "all");
+  __studyUI.extractMsg = "";
+  renderStudy();
+};
+window.studyExtract = async ()=>{
+  if(typeof ND_STUDY === "undefined" || __studyUI.extracting) return;
+  const L = ND_STUDY.currentLesson();
+  if(!L || (L.kps && L.kps.length)) return;
+  const mount = __studyUI.mount;
+  __studyUI.extracting = true;
+  __studyUI.extractMsg = "";
+  __studyUI.extractMsgBad = false;
+  __studyUI.preview = null;
+  renderStudy();
+  let r = null;
+  try{ r = await ND_STUDY.extractKnowledge(L.id, __studyUI.section || "all"); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__studyUI.mount !== mount) return;
+  __studyUI.extracting = false;
+  if(!r || !r.ok){
+    __studyUI.extractMsg = (r && r.error) || "抽取失败，请稍后重试。";
+    __studyUI.extractMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.preview = {
+    courseId: L.id,
+    section: __studyUI.section || "all",
+    items: r.items,
+    dropped: r.dropped,
+    failed: r.failed,
+    model: r.model
+  };
+  __studyUI.extractMsg = "";
+  renderStudy();
+};
+window.studyCancelPreview = ()=>{
+  __studyUI.preview = null;
+  __studyUI.extractMsg = "";
+  renderStudy();
+};
+window.studyConfirmExtract = ()=>{
+  if(typeof ND_STUDY === "undefined" || !__studyUI.preview) return;
+  const p = __studyUI.preview;
+  let r = null;
+  try{ r = ND_STUDY.applyExtraction(p.courseId, p.items, p); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok){
+    __studyUI.extractMsg = (r && r.error) || "成课失败，请重试。";
+    __studyUI.extractMsgBad = true;
+    renderStudy();
+    return;
+  }
+  __studyUI.preview = null;
+  __studyUI.extractMsg = "";
+  ND_STUDY.setLesson(r.course.id);
+  showStudy();
+};
+window.studyDeleteCourse = (id)=>{
+  if(typeof ND_STUDY === "undefined") return;
+  const L = ND_STUDY.lessonById(String(id || ""));
+  if(!L || L.builtin) return;
+  try{ if(window.confirm && !window.confirm("删除课程「" + L.title + "」及其本机进度？教材原文会一并删除。")) return; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const r = ND_STUDY.deleteCourse(L.id);
+  if(!r.ok){
+    __studyUI.extractMsg = r.error || "删除失败。";
+    __studyUI.extractMsgBad = true;
+    studyNotice(r.error || "删除失败。");
+    renderStudy();
+    return;
+  }
   showStudy();
 };

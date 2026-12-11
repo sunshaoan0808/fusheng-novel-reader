@@ -119,9 +119,61 @@ function dofSVG(mode){
   return h.join("");
 }
 
+/* ---------- 通用知识点地图：导入课用；节点按状态着色，连线表顺序 ---------- */
+var MAP_LABELS = {
+  "new": "未学", "asking": "提问中", "stuck": "卡住",
+  "hinted": "已提示", "derived": "已推导", "review": "待复习"
+};
+function mapState(s, kp, now){
+  if(!s) return "new";
+  var due = (s.reviews || []).some(function(r){ return r.kpId === kp.id && r.status === "pending" && r.due <= now; });
+  if(due) return "review";
+  var x = s.kps && s.kps[kp.id];
+  return (x && x.state) || "new";
+}
+function shortTitle(t, n){
+  var s = String(t == null ? "" : t);
+  return s.length > n ? s.slice(0, n - 1) + "…" : s;
+}
+function mapSVG(opts){
+  opts = opts || {};
+  var lesson = opts.lesson || { kps: [] };
+  var s = opts.session || null;
+  var now = opts.now || Date.now();
+  var animate = opts.animate !== false;
+  var kps = Array.isArray(lesson.kps) ? lesson.kps : [];
+  var rowH = 54, top = 38;
+  var height = Math.max(120, top + Math.max(1, kps.length) * rowH + 12);
+  var h = [];
+  h.push('<svg class="study-svg sv-map' + (animate ? "" : " sv-still") + '" viewBox="0 0 340 ' + height + '" role="img" aria-label="知识点地图：共 ' + kps.length + ' 个知识点，按顺序推进">');
+  h.push('<rect class="sv-bg" x="0" y="0" width="340" height="' + height + '" rx="10"></rect>');
+  h.push('<text class="sv-note" x="30" y="21">知识点地图 · 按顺序推进</text>');
+  kps.forEach(function(kp, i){
+    var y = top + i * rowH;
+    var state = mapState(s, kp, now);
+    var cur = !!(s && !s.completedAt && i === (parseInt(s.kpIndex, 10) || 0));
+    if(i < kps.length - 1){
+      h.push('<path class="sv-map-edge" d="M170 ' + (y + 40) + ' L170 ' + (y + rowH - 6) + '"></path>');
+      h.push('<polygon class="sv-map-arrow" points="166,' + (y + rowH - 10) + ' 174,' + (y + rowH - 10) + ' 170,' + (y + rowH - 3) + '"></polygon>');
+    }
+    h.push('<g class="sv-map-node sv-map-' + state + (cur ? ' is-cur' : '') + '" data-state="' + state + '"'
+      + ' aria-label="第 ' + (i + 1) + ' 个知识点：' + xesc(kp.title || "") + '，' + xesc(MAP_LABELS[state] || state) + '">');
+    h.push('<rect class="sv-map-box" x="30" y="' + y + '" width="280" height="40" rx="10"></rect>');
+    if(cur) h.push('<rect class="sv-map-ring" x="28" y="' + (y - 2) + '" width="284" height="44" rx="12"></rect>');
+    h.push('<circle class="sv-map-dot" cx="50" cy="' + (y + 20) + '" r="11"></circle>');
+    h.push('<text class="sv-map-idx" x="50" y="' + (y + 24) + '">' + (i + 1) + '</text>');
+    h.push('<text class="sv-map-title" x="70" y="' + (y + 17) + '">' + xesc(shortTitle(kp.title || ("知识点 " + (i + 1)), 18)) + '</text>');
+    h.push('<text class="sv-map-state" x="298" y="' + (y + 17) + '">' + xesc(MAP_LABELS[state] || state) + '</text>');
+    h.push('</g>');
+  });
+  h.push('</svg>');
+  return h.join("");
+}
+
 return {
   interactionSVG: interactionSVG,
   dofSVG: dofSVG,
+  mapSVG: mapSVG,
   pointById: pointById,
   PTS: PTS,
   _xesc: xesc
