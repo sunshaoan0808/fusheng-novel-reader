@@ -390,7 +390,7 @@ function buildDiaryPrompt(s){
   var card = (s && s.afterCard) || buildAfterCard(s, (s && s.completedAt) || Date.now());
   var draft = diaryDraft(s, (s && s.completedAt) || Date.now());
   return [
-    personaPrompt(tutorPersona()),
+    personaPrompt(tutorPersonaFor(L)),
     "学生刚完成「" + L.title + "」这一课。请以导师本人的口吻写一篇课后日记。",
     "【要求】",
     "1. 200-400 字，只输出日记正文：不要标题、Markdown、代码围栏、JSON 或括号动作。",
@@ -651,6 +651,7 @@ function deleteCourse(id){
   var w = writeCourses(next);
   if(!w.ok) return { ok: false, error: w.error };
   rawDelKey(KEY_PREFIX + id);
+  delete sourceCache[id];
   if(wasActive) rawSetKey(ACTIVE_KEY, LESSON.id);
   return { ok: true };
 }
@@ -757,6 +758,163 @@ var CFG_KEY = "nd_api_cfg_v1";
 var judgeBusy = false;
 var llmTransport = null;
 
+/* v5：原著共读。章节原文只用现有 RP_ORIG 读取路径，解析结果只放本会话内存，
+ * 不把整章原文另存进课程库；课程只留来源元数据与逐字引文。 */
+var originalLoader = null;
+var sourceCache = {};
+function setOriginalLoader(fn){ originalLoader = (typeof fn === "function") ? fn : null; }
+function loadOriginalBook(bookId){
+  return Promise.resolve().then(function(){
+    if(originalLoader) return originalLoader(String(bookId || ""));
+    if(typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.ensure === "function")
+      return RP_ORIG.ensure(String(bookId || ""));
+    throw new Error("原著读取未就绪");
+  });
+}
+function chapterTitleOf(ch, index){
+  var t = ch && typeof ch.t === "string" ? ch.t.trim() : "";
+  return t || ("第" + ((parseInt(index, 10) || 0) + 1) + "章");
+}
+function originLabel(origin){
+  if(!origin) return "";
+  var book = String(origin.bookTitle || "").trim();
+  var ch = String(origin.chapterTitle || "").trim();
+  var idx = parseInt(origin.chapterIndex, 10) || 0;
+  if(!ch) ch = "第" + (idx + 1) + "章";
+  else if(!/^第/.test(ch)) ch = "第" + (idx + 1) + "章 · " + ch;
+  return (book ? "《" + book + "》" : "") + ch;
+}
+function bookTutorName(bookTitle){
+  try{
+    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS){
+      if(typeof ND_CLASSICS.list === "function"){
+        var list = ND_CLASSICS.list() || [];
+        for(var i = 0; i < list.length; i++){
+          var e = list[i];
+          if(e && e.name && e.novel && e.novel === bookTitle) return String(e.name).slice(0, 40);
+        }
+      }
+      if(typeof ND_CLASSICS.persona === "function"){
+        var p = ND_CLASSICS.persona();
+        if(p && p.name) return String(p.name).slice(0, 40);
+      }
+    }
+  }catch(e){ /* 收藏层异常按默认导师处理 */ }
+  return "吴用";
+}
+function parseChapterText(text, title){
+  var t = String(text == null ? "" : text).trim();
+  if(!t) return null;
+  var parsed = parseMaterial(t, title);
+  if(!parsed.sections.length) return null;
+  return {
+    sections: parsed.sections,
+    full: parsed.sections.map(function(s){ return s.text; }).join("\n\n"),
+    charCount: parsed.charCount
+  };
+}
+function sourceSections(course){
+  if(!course || !course.origin) return Promise.resolve(null);
+  if(sourceCache[course.id]) return Promise.resolve(sourceCache[course.id]);
+  var o = course.origin;
+  return loadOriginalBook(o.bookId).then(function(data){
+    var idx = parseInt(o.chapterIndex, 10) || 0;
+    var ch = data && data.chapters && data.chapters[idx];
+    if(!ch) throw new Error("章节不存在");
+    var parsed = parseChapterText(ch.x, chapterTitleOf(ch, idx));
+    if(!parsed) throw new Error("这一章没有正文");
+    parsed.chapterTitle = chapterTitleOf(ch, idx);
+    sourceCache[course.id] = parsed;
+    return parsed;
+  });
+}
+/* 书架/共读页：列出某本书的章节（只读元数据，不落盘）。 */
+function originalChapters(bookId){
+  var id = String(bookId || "").trim();
+  if(!id) return Promise.resolve({ ok: false, error: "缺少书目。" });
+  return loadOriginalBook(id).then(function(data){
+    if(!data || !Array.isArray(data.chapters) || !data.chapters.length)
+      return { ok: false, error: "这本书没有可读的原著。" };
+    return {
+      ok: true,
+      bookId: id,
+      bookTitle: String(data.title || "").slice(0, 120),
+      chapters: data.chapters.map(function(ch, i){
+        return { index: i, title: chapterTitleOf(ch, i), chars: String((ch && ch.x) || "").length };
+      })
+    };
+  }).catch(function(e){
+    return { ok: false, error: "原著读取失败：" + (e && e.message || String(e)) };
+  });
+}
+/* 选章后先建一个只有来源元数据的课程壳（sections 为空），再走 v3 抽取链路。
+ * 章节超过 v3 单块上限时用同一 parseMaterial 分块，并把块数写进来源信息。 */
+function beginOriginalChapter(bookId, chapterIndex, opts){
+  opts = opts || {};
+  var id = String(bookId || "").trim();
+  var idx = parseInt(chapterIndex, 10);
+  if(!id || !(idx >= 0)) return Promise.resolve({ ok: false, error: "没有选择章节。" });
+  return loadOriginalBook(id).then(function(data){
+    if(!data || !Array.isArray(data.chapters) || !data.chapters.length)
+      return { ok: false, error: "这本书没有可读的原著。" };
+    var ch = data.chapters[idx];
+    if(!ch) return { ok: false, error: "这一章不存在，可能原文已更新。" };
+    var text = String(ch.x || "").trim();
+    if(!text) return { ok: false, error: "这一章没有正文。" };
+    var bookTitle = String(data.title || opts.bookTitle || "").slice(0, 120);
+    var chapterTitle = chapterTitleOf(ch, idx).slice(0, 120);
+    var parsed = parseChapterText(text, chapterTitle);
+    if(!parsed) return { ok: false, error: "这一章没有可用的正文段落。" };
+    var list = readCourses();
+    if(list.length >= MAX_COURSES) return { ok: false, error: "课程数量已达上限 " + MAX_COURSES + "，请先删除旧课程。" };
+    var now = Date.now();
+    var origin = {
+      bookId: id,
+      bookTitle: bookTitle,
+      chapterIndex: idx,
+      chapterTitle: chapterTitle,
+      charCount: text.length,
+      chunks: parsed.sections.length,
+      chunkMax: CHUNK_MAX
+    };
+    var course = normalizeCourse({
+      version: 1,
+      id: newCourseId(now),
+      title: originLabel(origin).slice(0, 120),
+      createdAt: now,
+      updatedAt: now,
+      sourceType: "original",
+      origin: origin,
+      tutor: bookTutorName(bookTitle),
+      charCount: text.length,
+      chunkMax: CHUNK_MAX,
+      sections: [],
+      kps: [],
+      status: "raw",
+      intro: "这一课从《" + (bookTitle || "原著") + "》" + chapterTitle + " 出发，先由原文引文立住结论，再一步步推。",
+      outro: "这一章的知识点都走完了。把结论收进课后卡，过几天回来复习，也可以点上面回原著再读一遍。"
+    });
+    sourceCache[course.id] = parsed;
+    sourceCache[course.id].chapterTitle = chapterTitle;
+    list.push(course);
+    var w = writeCourses(list);
+    if(!w.ok){ delete sourceCache[course.id]; return { ok: false, error: w.error }; }
+    return {
+      ok: true,
+      course: clone(course),
+      chapter: {
+        index: idx,
+        title: chapterTitle,
+        chars: text.length,
+        chunks: parsed.sections.length,
+        chunked: parsed.sections.length > 1
+      }
+    };
+  }).catch(function(e){
+    return { ok: false, error: "原著读取失败：" + (e && e.message || String(e)) };
+  });
+}
+
 /* 测试/高级调用可注入传输层；默认走 RP_NET（浏览器里已有超时/日志/清洗），
  * Node 或 RP_NET 缺失时直接 fetch OpenAI 兼容端点。 */
 function setLLM(fn){ llmTransport = (typeof fn === "function") ? fn : null; }
@@ -816,7 +974,7 @@ function callLLM(cfg, messages, opts){
 }
 
 /* 默认吴用；若经典收录已设小助手人设（nd_classics_persona），用其身份与口吻。 */
-function tutorPersona(){
+function baseTutorPersona(){
   var p = null;
   try{
     if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function") p = ND_CLASSICS.persona();
@@ -826,6 +984,47 @@ function tutorPersona(){
   }
   return {name:(currentLesson() || LESSON).tutor, novel:"", text:"", source:"default"};
 }
+/* 共读课默认该书经典收录角色；没有收录或收藏层不可用时，落回 v2 的
+ * 「已设小助手人设 → 吴用」路径，不改动任何既有配置。 */
+function classicForBook(bookTitle){
+  if(!bookTitle) return null;
+  try{
+    if(typeof ND_CLASSICS === "undefined" || !ND_CLASSICS) return null;
+    var list = (typeof ND_CLASSICS.list === "function") ? (ND_CLASSICS.list() || []) : [];
+    for(var i = 0; i < list.length; i++){
+      var e = list[i];
+      if(!e || !e.name || e.novel !== bookTitle) continue;
+      var text = "";
+      var p = (typeof ND_CLASSICS.persona === "function") ? ND_CLASSICS.persona() : null;
+      if(p && p.name === e.name && p.text) text = p.text;
+      else if(typeof ND_CLASSICS.buildPersonaText === "function") text = ND_CLASSICS.buildPersonaText(e.pkgId, e.name) || "";
+      return {
+        name:String(e.name).slice(0, 40),
+        novel:String(e.novel || bookTitle),
+        text:String(text || "").slice(0, 1200),
+        source:"classic"
+      };
+    }
+  }catch(err){ /* 收藏层异常按默认人设处理 */ }
+  return null;
+}
+function tutorPersonaFor(L){
+  L = L || currentLesson() || LESSON;
+  if(L && L.origin){
+    var c = classicForBook(String(L.origin.bookTitle || ""));
+    if(c) return c;
+    /* 该书没有经典收录：用已设小助手人设；都没有就回吴用，不沿用别的课的人设。 */
+    var p = null;
+    try{
+      if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function") p = ND_CLASSICS.persona();
+    }catch(e){ p = null; }
+    if(p && p.name && p.text)
+      return {name:String(p.name).slice(0, 40), novel:String(p.novel || ""), text:String(p.text).slice(0, 1200), source:"classic"};
+    return {name:"吴用", novel:"", text:"", source:"default"};
+  }
+  return baseTutorPersona();
+}
+function tutorPersona(){ return tutorPersonaFor(currentLesson() || LESSON); }
 
 function personaPrompt(p){
   if(p.source === "classic")
@@ -851,7 +1050,7 @@ function buildJudgePrompt(s, answerText){
   var step = currentStep(s);
   var phase = s.phase === "verify" ? "verify" : "ask";
   var ks = s.kps[kp.id] || {};
-  var p = tutorPersona();
+  var p = tutorPersonaFor(lessonOf(s));
   return [
     personaPrompt(p),
     "你负责判定学生这一步的回答。只输出一个 JSON 对象，不要输出解释、Markdown、代码围栏或其他文字。",
@@ -879,7 +1078,7 @@ function buildTutorPrompt(s, opts){
   var phase = s.phase === "verify" ? "verify" : "ask";
   var ks = s.kps[kp.id] || {};
   var total = step.hints.length;
-  var p = tutorPersona();
+  var p = tutorPersonaFor(lessonOf(s));
   var verify = phase === "verify" && !!step.verify;
   return [
     personaPrompt(p),
@@ -999,21 +1198,32 @@ function addDropped(total, d){
   total.total = (total.total || 0) + (d.total || 0);
 }
 
-/* 对选定章节或全文逐段调 LLM；任何一段失败都计数，不会拼凑假知识点。 */
+/* 对选定章节或全文逐段调 LLM；任何一段失败都计数，不会拼凑假知识点。
+ * 原著共读课通过 sourceSections 用 RP_ORIG 取章后走同一套 prompt/解析/守卫。 */
 function extractKnowledge(courseId, sectionId, opts){
   opts = opts || {};
   var course = courseById(courseId);
   if(!course) return Promise.resolve({ ok: false, error: "课程不存在。" });
-  if(!course.sections.length) return Promise.resolve({ ok: false, error: "这门课没有可抽取的教材正文。" });
   var cfg = null;
   try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model)
     return Promise.resolve({ ok: false, unconfigured: true,
       error: "未配置 chat 用途的 LLM，无法抽取知识点。请先在设置里给 chat 选择模型。" });
+  return sourceSections(course).then(function(src){
+    var sections = src ? src.sections : course.sections;
+    if(!sections.length) return { ok: false, error: course.origin ? "原著章节没有可抽取的正文。" : "这门课没有可抽取的教材正文。" };
+    return runExtraction(course, sections, sectionId, opts, cfg);
+  }).catch(function(e){
+    return { ok: false, error: "原著章节读取失败：" + (e && e.message || String(e)) };
+  });
+}
+
+function runExtraction(course, sections, sectionId, opts, cfg){
+  opts = opts || {};
   var targets = (!sectionId || sectionId === "all")
-    ? course.sections.slice()
-    : course.sections.filter(function(s){ return s.id === sectionId; });
-  if(!targets.length) return Promise.resolve({ ok: false, error: "没有找到要抽取的章节。" });
+    ? sections.slice()
+    : sections.filter(function(s){ return s.id === sectionId; });
+  if(!targets.length) return { ok: false, error: "没有找到要抽取的章节。" };
 
   var all = [], dropped = { total: 0, kept: 0, quote: 0, fields: 0, malformed: 0, duplicate: 0 };
   var failed = 0, model = cfg.model;
@@ -1067,7 +1277,11 @@ function applyExtraction(courseId, items, meta){
   for(var i = 0; i < list.length; i++) if(list[i].id === courseId) idx = i;
   if(idx < 0) return { ok: false, error: "课程不存在。" };
   var course = list[idx];
-  var full = course.sections.map(function(s){ return s.text; }).join("\n\n");
+  var src = course.origin ? sourceCache[course.id] : null;
+  if(course.origin && !src)
+    return { ok: false, error: "原著章节缓存已失效，请重新抽取后再确认成课。" };
+  var sections = src ? src.sections : course.sections;
+  var full = src ? src.full : sections.map(function(s){ return s.text; }).join("\n\n");
   var v = validateKnowledge(items, full);
   if(!v.items.length) return { ok: false, error: "没有通过引文校验的知识点，课程未生成。", dropped: v.dropped };
   var kps = v.items.map(function(it, i){
@@ -1076,7 +1290,15 @@ function applyExtraction(courseId, items, meta){
       id: id,
       title: it.title,
       quote: it.quote,
-      quoteSource: quoteSource(course, it.quote),
+      quoteSource: course.origin ? originLabel(course.origin) : quoteSource(course, it.quote),
+      quoteBook: course.origin ? String(course.origin.bookTitle || "") : "",
+      quoteChapter: course.origin ? String(course.origin.chapterTitle || "") : "",
+      origin: course.origin ? {
+        bookId: course.origin.bookId,
+        bookTitle: course.origin.bookTitle,
+        chapterIndex: course.origin.chapterIndex,
+        chapterTitle: course.origin.chapterTitle
+      } : null,
       conclusion: it.conclusion,
       question: it.question,
       hints: it.hints.slice(0, 3),
@@ -1219,6 +1441,8 @@ function lessonProgress(id){
     id: L.id,
     title: L.title,
     builtin: !!L.builtin,
+    sourceType: L.builtin ? "builtin" : (L.sourceType || "import"),
+    origin: L.origin ? clone(L.origin) : null,
     status: L.builtin ? "ready" : (L.kps && L.kps.length ? "ready" : "raw"),
     kps: (L.kps || []).length,
     total: p.total,
@@ -1710,6 +1934,141 @@ function todayStudy(now){
   };
 }
 
+/* ---------- v5：学习周报 ----------
+ * 周口径与 v4 一致（本地周一 00:00 起，到当前时刻）。所有数字只从
+ * nd_study_activity 与各课进度/复习记录聚合；没有记录就返回 hasData=false。 */
+function weeklyReport(now){
+  now = now == null ? Date.now() : now;
+  var since = weekStartTs(now);
+  var week = weekStats(now);
+  var completed = [], stuckMap = {}, grades = { remember: 0, fuzzy: 0, forgot: 0 };
+  var reviewed = 0, mastered = 0, review = 0, pendingReviews = 0;
+  lessonList().forEach(function(L){
+    if(!L.kps || !L.kps.length) return;
+    var s = readSession(L.id);
+    if(!s) return;
+    var at = parseInt(s.completedAt, 10) || 0;
+    if(at >= since && at <= now)
+      completed.push({ id: L.id, title: L.title, builtin: !!L.builtin, completedAt: at });
+    L.kps.forEach(function(kp){
+      /* 以当前状态为准：到期待复习的优先归入「待复习」，两栏不重复计数。 */
+      var st = kpStateOf(s, kp.id, now);
+      if(st === "derived") mastered++;
+      if(st === "review") review++;
+    });
+    (s.reviews || []).forEach(function(r){
+      if(!r) return;
+      if(r.status === "pending") pendingReviews++;
+      var rt = parseInt(r.lastReviewAt, 10) || 0;
+      if(rt >= since && rt <= now && REVIEW_GRADES.indexOf(r.lastGrade) >= 0){
+        reviewed++;
+        grades[r.lastGrade]++;
+      }
+    });
+    (s.evidence || []).forEach(function(e){
+      if(!e || e.verdict === "correct") return;
+      var ts = parseInt(e.ts, 10) || 0;
+      if(!(ts >= since && ts <= now)) return;
+      var key = L.id + "|" + e.kpId;
+      if(!stuckMap[key]) stuckMap[key] = {
+        key: key, lessonId: L.id, lessonTitle: L.title, kpId: e.kpId, title: "", count: 0
+      };
+      stuckMap[key].count++;
+    });
+  });
+  var stuck = Object.keys(stuckMap).map(function(k){
+    var it = stuckMap[k];
+    var L = lessonById(it.lessonId);
+    var kp = null;
+    if(L) (L.kps || []).forEach(function(x){ if(x.id === it.kpId) kp = x; });
+    it.title = kp ? kp.title : it.kpId;
+    return it;
+  }).sort(function(a, b){
+    if(a.count !== b.count) return b.count - a.count;
+    if(a.lessonTitle !== b.lessonTitle) return a.lessonTitle < b.lessonTitle ? -1 : 1;
+    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
+  }).slice(0, 5);
+  var hasData = week.days > 0 || week.steps > 0 || completed.length > 0
+    || reviewed > 0 || stuck.length > 0 || mastered > 0 || review > 0;
+  return {
+    now: now,
+    since: since,
+    until: now,
+    days: week.days,
+    steps: week.steps,
+    completed: completed,
+    mastered: mastered,
+    review: review,
+    pendingReviews: pendingReviews,
+    flashcards: { total: reviewed, remember: grades.remember, fuzzy: grades.fuzzy, forgot: grades.forgot },
+    stuck: stuck,
+    hasData: hasData
+  };
+}
+function weeklyTemplate(rep){
+  if(!rep || !rep.hasData)
+    return "本周还没有同修记录。选一本原著共读一章，或者继续手上的课，下周我在这儿等你。";
+  var parts = [];
+  parts.push("本周你同修了 " + rep.days + " 天，完成 " + rep.completed.length + " 门课");
+  parts.push("已掌握 " + rep.mastered + " 个知识点，" + rep.review + " 个待复习");
+  var f = rep.flashcards || {};
+  parts.push("复习闪卡 " + (f.total || 0) + " 张（记得 " + (f.remember || 0)
+    + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）");
+  if(rep.stuck && rep.stuck.length){
+    parts.push("最常卡住的是「" + rep.stuck.slice(0, 2).map(function(x){ return x.title; }).join("」「") + "」");
+    parts.push("下周先把这几处捋顺，再开新章。");
+  } else {
+    parts.push("这周没有记下卡点，保持这个节奏。");
+  }
+  return parts.join("；").replace(/；([^；]*)$/, "。$1");
+}
+function buildWeeklyPrompt(rep){
+  rep = rep || weeklyReport();
+  var p = tutorPersona();
+  var f = rep.flashcards || {};
+  return [
+    personaPrompt(p),
+    "下面是学生本周的同修数据。请以导师本人的口吻写一段学习周报寄语。",
+    "【要求】",
+    "1. 只输出 80-140 字寄语正文：不要标题、Markdown、代码围栏、JSON 或括号动作。",
+    "2. 只能使用下面给出的数字与课程/知识点名；不得编造未发生的学习、课程或对话。",
+    "3. 语气具体、鼓励但不夸张；卡住点多时给一个可执行的小建议。",
+    "【学习天数】" + rep.days,
+    "【完成课程】" + (rep.completed.length ? rep.completed.map(function(c){ return c.title; }).join("、") : "（无）"),
+    "【已掌握知识点】" + rep.mastered + " 个；【待复习】" + rep.review + " 个",
+    "【复习闪卡】" + (f.total || 0) + " 张（记得 " + (f.remember || 0) + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）",
+    "【卡住点 Top】" + (rep.stuck && rep.stuck.length
+      ? rep.stuck.map(function(x){ return x.title + "（" + x.count + " 次）"; }).join("、")
+      : "（无）"),
+    "现在只输出寄语正文。"
+  ].join("\n");
+}
+function cleanWeeklyText(raw){
+  var t = String(raw == null ? "" : raw).trim();
+  t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
+  t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+  if(!t || t === "(空回复)") return "";
+  return t.length > 400 ? t.slice(0, 400) + "…" : t;
+}
+/* LLM 失败/未配置/空数据一律回退模板；空数据时连请求都不发，避免编造。 */
+function weeklyNote(rep, opts){
+  rep = rep || weeklyReport();
+  opts = opts || {};
+  var tpl = weeklyTemplate(rep);
+  if(!rep.hasData) return Promise.resolve({ text: tpl, source: "template", empty: true });
+  var cfg = null;
+  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
+  return callLLM(cfg, [{ role: "user", content: buildWeeklyPrompt(rep) }],
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly" }).then(function(raw){
+    var text = cleanWeeklyText(raw);
+    if(!text) return { text: tpl, source: "template", fallback: true };
+    return { text: text, source: "llm", model: cfg.model };
+  }).catch(function(){
+    return { text: tpl, source: "template", fallback: true };
+  });
+}
+
 return {
   KEY: KEY,
   KEY_PREFIX: KEY_PREFIX,
@@ -1754,6 +2113,7 @@ return {
   setTutor: setTutor,
   tutorLine: tutorLine,
   tutorPersona: tutorPersona,
+  tutorPersonaFor: tutorPersonaFor,
   llmStatus: llmStatus,
   setLLM: setLLM,
   buildJudgePrompt: buildJudgePrompt,
@@ -1786,6 +2146,15 @@ return {
   cleanDiaryText: cleanDiaryText,
   diarySettled: diarySettled,
   diaryOf: diaryOf,
+  setOriginalLoader: setOriginalLoader,
+  originalChapters: originalChapters,
+  beginOriginalChapter: beginOriginalChapter,
+  originLabel: originLabel,
+  weeklyReport: weeklyReport,
+  weeklyTemplate: weeklyTemplate,
+  buildWeeklyPrompt: buildWeeklyPrompt,
+  cleanWeeklyText: cleanWeeklyText,
+  weeklyNote: weeklyNote,
   _setStorage: _setStorage
 };
 })();

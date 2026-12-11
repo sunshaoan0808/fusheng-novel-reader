@@ -20,6 +20,10 @@ try{ _top = shelfTopHTML(); }catch(e){ console.warn('[fusheng]', e && e.message 
 try{ if(typeof studyShelfCardHTML === "function") _top += studyShelfCardHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 view.innerHTML = _top + `<div class="bookwall">` + INDEX.map(r=>{
 let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 共读 v5：只有这本书确实拿得到原著时才挂入口；无原著不渲染、不报错。 */
+let _av = null;
+try{ _av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(r.run_id, r.novel) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const _coread = (_av && typeof studyCoreadEntryHTML === "function") ? studyCoreadEntryHTML(_av) : "";
 const cover = (window.BOOKCOVER||{})[r.novel];
 const coverHtml = cover
   ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
@@ -30,6 +34,7 @@ ${coverHtml}
 <div class="bw-info">
 <div class="bw-name">${esc(r.novel)}</div>
 <div class="bw-meta">${r.characters.length} 角色${r.has_plot?" · 剧情":""}${r.has_worldcard?" · 世界卡":""}</div>
+${_coread}
 ${_pg?`<div class="bw-prog" role="progressbar" aria-label="已结识 ${_pg.met}/${_pg.total} 人" aria-valuenow="${_pg.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${_pg.pct}%"></i></div><div class="bw-progt">已结识 ${_pg.met}/${_pg.total} 人</div>`:""}
 </div>
 </div>`;}).join("") + `</div>` + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");

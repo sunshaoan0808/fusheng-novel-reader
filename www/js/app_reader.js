@@ -86,7 +86,9 @@ function rdExit(){
   (RD.back || showRuns)();
 }
 window.rdExit = rdExit;
-window.openReader = (bookId, back)=>{
+/* chapter 可选：共读页跳回原著本章时传入章序；不传则沿用阅读进度。 */
+window.openReader = (bookId, back, chapter)=>{
+  const wantCh = Number.isInteger(chapter) ? chapter : null;
   RD = {bookId: bookId, title: "", data: null, ch: 0, back: back || (()=>showRuns())};
   __rdActive = true;
   document.body.classList.add("readermode");
@@ -101,8 +103,9 @@ window.openReader = (bookId, back)=>{
     if(!data){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
     RD.data = data; RD.title = data.title || "";
     const prog = rdProg()[bookId];
-    RD.ch = prog && prog.ch < data.chapters.length ? prog.ch : 0;
-    rdRenderChapter(prog ? prog.ratio || 0 : 0);
+    const fromChapter = wantCh != null && wantCh >= 0 && wantCh < data.chapters.length;
+    RD.ch = fromChapter ? wantCh : (prog && prog.ch < data.chapters.length ? prog.ch : 0);
+    rdRenderChapter(fromChapter ? 0 : (prog ? prog.ratio || 0 : 0));
   }).catch((e)=>{
     if(RD.bookId !== bookId) return;
     view.innerHTML = `<div class="empty">原著打开失败<br><span style="font-size:calc(12px * var(--fs))">${esc(e.message || String(e))}</span><br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`;
@@ -252,6 +255,7 @@ window.uploadShelfHTML = ()=>{
     <div class="bw-meta">上传作品 · ${e.chapters} 章 · ${Math.round((e.chars||0)/1000)} 千字</div>
     <div class="upops">
       <button class="btn ghost" onclick="event.stopPropagation();openReader('${jq(e.id)}')">阅读</button>
+      <button class="btn ghost" onclick="event.stopPropagation();showStudyCoRead('${jq(e.id)}','${jq(e.title)}')">共读</button>
       <button class="btn ghost" onclick="event.stopPropagation();upCardDistill('${jq(e.id)}')">蒸馏</button>
       <button class="btn ghost" onclick="event.stopPropagation();upCardDel('${jq(e.id)}','${jq(e.title)}')">删除</button>
     </div>

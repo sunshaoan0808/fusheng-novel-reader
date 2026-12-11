@@ -356,3 +356,81 @@ html[data-motion="still"] .study-shelf:active{ transform:none; }
   .study-today-due:active,.study-today-cont:active{ transform:none; }
 }
 html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .study-today-cont:active{ transform:none; }
+
+/* ---------- v5：书架「共读」入口 ---------- */
+.bw-coread{
+  display:inline-flex; align-items:center; gap:4px; margin-top:6px;
+  padding:5px 9px; border-radius:9px; cursor:pointer;
+  background:var(--card2); border:1px solid var(--line); color:var(--gold);
+  font:inherit; font-size:calc(11.5px * var(--fs));
+}
+.bw-coread:active{ transform:scale(.97); }
+
+/* ---------- v5：原著共读页 ---------- */
+.study-coread{ margin-top:10px; }
+.study-coread-h{ font-size:calc(17px * var(--fs)); font-weight:700; color:var(--ink); overflow-wrap:anywhere; }
+.study-chapters{
+  margin-top:10px; max-height:62vh; overflow:auto; display:flex; flex-direction:column; gap:6px;
+  -webkit-overflow-scrolling:touch;
+}
+.study-chapter{
+  width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:10px 11px; border-radius:10px; cursor:pointer; text-align:left;
+  background:var(--card2); border:1px solid var(--line); color:var(--ink); font:inherit;
+}
+.study-chapter:active{ transform:scale(.995); }
+.study-chapter:disabled{ opacity:.5; cursor:not-allowed; }
+.study-chapter-t{ font-size:calc(13px * var(--fs)); overflow-wrap:anywhere; }
+.study-chapter-n{ flex:none; font-size:calc(10.5px * var(--fs)); color:var(--ink-faint); }
+.study-preview-src{ font-size:calc(12px * var(--fs)); color:var(--gold); margin:2px 0 6px; overflow-wrap:anywhere; }
+.study-origin{
+  display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;
+  margin:8px 0; padding:8px 10px; border-radius:10px;
+  background:var(--card2); border:1px solid var(--line);
+}
+.study-origin-t{ font-size:calc(12px * var(--fs)); color:var(--gold); overflow-wrap:anywhere; }
+.study-origin .btn{ flex:none; font-size:calc(11.5px * var(--fs)); }
+
+/* ---------- v5：学习周报 ---------- */
+.study-weekly-open{
+  display:block; width:100%; margin-top:8px; padding:7px 10px; border-radius:9px; cursor:pointer;
+  background:transparent; border:1px solid var(--line); color:var(--gold);
+  font:inherit; font-size:calc(11.5px * var(--fs)); text-align:center;
+}
+.study-courses-acts{ display:flex; gap:6px; flex:none; }
+.study-weekly{ margin-top:10px; }
+.study-weekly-h{ font-size:calc(18px * var(--fs)); font-weight:700; color:var(--gold); }
+.study-weekly-range{ font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); margin-top:3px; }
+.study-weekly-grid{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin:12px 0; }
+.study-week-stat{
+  display:flex; flex-direction:column; align-items:center; gap:2px;
+  padding:10px 6px; border-radius:10px; background:var(--card2); border:1px solid var(--line);
+}
+.study-week-stat b{ font-size:calc(21px * var(--fs)); color:var(--gold); font-weight:700; }
+.study-week-stat span{ font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
+.study-weekly-empty{ margin:8px 0 4px; font-size:calc(13px * var(--fs)); color:var(--ink); line-height:1.65; }
+.study-week-row{
+  display:flex; align-items:baseline; justify-content:space-between; gap:10px;
+  padding:7px 0; border-bottom:1px solid var(--line); font-size:calc(12.5px * var(--fs)); line-height:1.5;
+}
+.study-week-row:last-child{ border-bottom:none; }
+.study-week-row span:first-child{ overflow-wrap:anywhere; }
+.study-week-row-n{ flex:none; color:var(--ink-dim); font-size:calc(11px * var(--fs)); }
+.study-week-row-l{ display:block; color:var(--ink-faint); font-size:calc(10.5px * var(--fs)); margin-top:2px; }
+.study-week-cards{ display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 8px; }
+.study-week-cards span{
+  padding:4px 8px; border-radius:8px; background:var(--card2); border:1px solid var(--line);
+  font-size:calc(11.5px * var(--fs)); color:var(--ink);
+}
+.study-weekly-note{
+  margin-top:4px; padding:10px 11px; border-radius:10px; background:var(--card2);
+  border:1px solid var(--line); font-size:calc(13px * var(--fs)); line-height:1.7; color:var(--ink);
+  overflow-wrap:anywhere; white-space:pre-wrap;
+}
+.study-weekly-acts{ display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.study-weekly-acts .btn{ flex:1 1 0; min-width:0; }
+
+@media (max-width:380px){
+  .study-weekly-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .study-chapters{ max-height:56vh; }
+}
