@@ -145,9 +145,10 @@ t("heartbeat 注入：有到期复习和未完课时带摘要并写同日守卫"
   assert(inj.text.includes("未完课程") && inj.text.includes("DOE 交互作用"), "带未完课程名");
   assert(inj.text.includes("连续学习 3 天") && inj.text.includes("今天已经学过"), "带节奏摘要");
   assert.equal(inj.due, 1);
+  assert.equal(inj.pendingDue, 1, "只返回待消耗的到期数");
   assert.equal(inj.unfinished.id, "doe-interaction");
-  assert.equal(E.remindedToday(NOW), true, "注入后写 nd_study_reminded");
-  assert.equal(store.getItem(E.REMIND_KEY), E.studyDayKey(NOW), "守卫值为 YYYY-MM-DD");
+  assert.equal(E.remindedToday(NOW), false, "仅决策不写 nd_study_reminded");
+  assert.equal(store.getItem(E.REMIND_KEY), null, "守卫要等真正投递才落盘");
   assert.equal(HB.getCfg().studyRemind, true);
 });
 
@@ -157,6 +158,8 @@ t("heartbeat 注入：同日不再重复提醒复习，但仍可续课", async (
   HB.saveCfg(Object.assign(HB.getCfg(), { studyRemind: true }));
   const first = HB.studyInjection(NOW);
   assert(first.text.includes("到期复习"));
+  assert.equal(E.remindedToday(NOW), false, "决策阶段不消耗");
+  E.markReminded(NOW); /* 模拟投递成功 */
   const second = HB.studyInjection(NOW);
   assert(!second.text.includes("到期复习"), "同日不重复注入复习");
   assert(second.text.includes("未完课程"), "未完课程仍可提");
@@ -167,6 +170,7 @@ t("heartbeat 注入：同日不再重复提醒复习，但仍可续课", async (
   seedCompleted(dueOnly.E, importedCourse(dueOnly.E, "乙课"), NOW, NOW - 1);
   dueOnly.HB.saveCfg(Object.assign(dueOnly.HB.getCfg(), { studyRemind: true }));
   assert(dueOnly.HB.studyInjection(NOW).text.includes("到期复习"));
+  dueOnly.E.markReminded(NOW);
   assert.equal(dueOnly.HB.studyInjection(NOW).text, "", "只剩复习时第二次完全不注入");
 });
 
@@ -217,6 +221,31 @@ t("runCheck：注入摘要并原样回传入口信息；同日第二次去重复
   assert(!prompts[1].includes("到期复习"), "同日第二次不再注入复习");
   assert(prompts[1].includes("未完课程"));
   assert(r2.study && r2.study.due === 0 && r2.study.unfinished.id === "doe-interaction");
+});
+
+t("runCheck：LLM 失败/角色沉默不消耗到期复习守卫，成功投递后才写", async () => {
+  const { E, HB } = loadFull();
+  await seedStudyState(E, NOW);
+  HB.saveCfg(Object.assign(HB.getCfg(), { studyRemind: true }));
+  const base = { charName: "林黛玉", hist: [{ role: "user", content: "你好", ts: 1 }], now: NOW };
+
+  let r = await HB.runCheck(Object.assign({}, base, { complete: async () => { throw new Error("down"); } }));
+  assert.equal(r.ok, false);
+  assert.equal(E.remindedToday(NOW), false, "调用失败不消耗守卫");
+
+  r = await HB.runCheck(Object.assign({}, base, { complete: async () => "不是 JSON" }));
+  assert.equal(r.ok, false);
+  assert.equal(E.remindedToday(NOW), false, "解析失败不消耗守卫");
+
+  r = await HB.runCheck(Object.assign({}, base, { complete: async () => '{"need":false,"message":""}' }));
+  assert.equal(r.ok, true);
+  assert.equal(r.need, false);
+  assert.equal(E.remindedToday(NOW), false, "角色选择沉默不消耗守卫");
+
+  r = await HB.runCheck(Object.assign({}, base, { complete: async () => '{"need":true,"message":"回来看看那张卡"}' }));
+  assert.equal(r.ok, true);
+  assert(r.study && r.study.due === 1, "成功后回传入口信息");
+  assert.equal(E.remindedToday(NOW), true, "真正投递后才消耗守卫");
 });
 
 t("消息入口：闪卡/续课按钮可达且转义，开关默认开、可关", async () => {

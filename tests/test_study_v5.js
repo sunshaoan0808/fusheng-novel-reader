@@ -310,8 +310,34 @@ t("周报聚合：学习天数/完成课程/掌握待复习/闪卡三档/卡住�
   assert(rep.stuck.every(x => x.title), "卡点带知识点标题");
 
   const tpl = E.weeklyTemplate(rep);
-  ["同修了 2 天", "完成 1 门课", "已掌握 1 个知识点", "1 个待复习", "复习闪卡 2 张", "甲一"].forEach(x =>
+  ["同修了 2 天", "完成 1 门课", "累计掌握 1 个知识点", "1 个待复习", "复习闪卡 2 张", "甲一"].forEach(x =>
     assert(tpl.includes(x), "模板缺：" + x));
+});
+
+t("周报：本周零活动但历史有掌握点 → 空状态，不触发 LLM 寄语", async () => {
+  const f = mockFetch(() => reply("不应调用"));
+  const env = loadEngine({ fetch: f });
+  const E = env.E;
+  const now = new Date(2026, 11, 11, 12).getTime();
+  const id = importedCourse(E, "旧课");
+  const s = E.startLesson(id, now - 30 * DAY);
+  s.completedAt = now - 30 * DAY;
+  s.phase = "done";
+  s.kps.kp1.state = "derived";
+  s.reviews = [{ id: "old", kpId: "kp1", kpTitle: "甲", interval: 30,
+    due: now + DAY, status: "pending", lastGrade: "remember", lastReviewAt: now - 30 * DAY }];
+  s.evidence = [];
+  E.save(s);
+
+  const rep = E.weeklyReport(now);
+  assert.equal(rep.mastered, 1, "累计掌握仍暴露给页面");
+  assert.equal(rep.review, 0);
+  assert.equal(rep.hasData, false, "历史掌握点不算本周数据");
+  const note = await E.weeklyNote(rep);
+  assert.equal(note.source, "template");
+  assert.equal(note.empty, true);
+  assert(note.text.includes("本周还没有同修记录"));
+  assert.equal(f.calls.length, 0, "空周不请求 LLM 寄语");
 });
 
 t("导师寄语：未配置/调用失败/空回复回退模板，成功用 LLM 正文；prompt 含真实数字与铁律", async () => {
@@ -346,7 +372,7 @@ t("导师寄语：未配置/调用失败/空回复回退模板，成功用 LLM �
   assert.equal(r.source, "llm");
   assert.equal(r.text, "这一周你走了 3 天，先捋顺甲一，再开新章。");
   const prompt = ok.calls[0].prompt;
-  ["学习周报寄语", "学习天数】3", "完成课程】甲课", "已掌握知识点】2", "复习闪卡】4 张",
+  ["学习周报寄语", "学习天数】3", "完成课程】甲课", "累计掌握知识点】2", "复习闪卡】4 张",
     "甲一（2 次）", "不得编造"].forEach(x => assert(prompt.includes(x), "prompt 缺：" + x));
   assert.equal(JSON.stringify(ok.calls[0].body).includes("sk-test-secret"), false);
 });

@@ -281,6 +281,8 @@ t("习惯养成：14 天连续完成全部里程碑并完成目标；里程碑�
   const db = JSON.parse(store.getItem(E.DIARY_KEY));
   const ms = db.entries.filter(e => e.title.indexOf("习惯里程碑") >= 0);
   assert.equal(ms.length, 3, "三个里程碑各一篇，不重复");
+  assert.equal(db.entries.filter(e => e.category === "study").length, 3,
+    "完成日不再额外写第二篇日记");
   assert(db.entries.some(e => e.category === "study"), "沿用现有日记 category");
   /* 完成里程碑后习惯仍可继续每日打卡（不重置完成态/复习）。 */
   const after = E.habitCheckin(c.course.id, "完成后继续打卡", NOW + 14 * DAY);

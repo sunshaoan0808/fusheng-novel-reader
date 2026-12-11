@@ -124,6 +124,52 @@ t("导入：Markdown/空行分段、超长分块、单次大小守卫、写入 n
   assert.equal(stored.length, 2, "只有成功的两门课入库");
 });
 
+t("分块：短块 + >4000 字长块同组时保持原文顺序，编号不重复", async () => {
+  const { E } = loadEngine({ role: false });
+  const short = "短块引言。";
+  const long = "长".repeat(E.CHUNK_MAX * 2 + 123);
+  const text = short + "\n\n" + long;
+  const r = E.importCourse({ title: "同组长短块", text });
+  assert.equal(r.ok, true, r.error || "");
+  const secs = r.course.sections;
+  assert.equal(secs[0].text, short, "短块必须排在最前，不能被长块挤到后面");
+  assert.equal(secs.slice(1).map(x => x.text).join(""), long, "长块片段按原顺序拼回");
+  assert.equal(secs[0].text + "\n\n" + secs.slice(1).map(x => x.text).join(""), text,
+    "短块在前、长块片段在后，拼回去仍是原文顺序");
+  assert.equal(secs.length, 4, "1 个短块 + 3 个长块片段");
+  const titles = secs.map(x => x.title);
+  assert.equal(new Set(titles).size, titles.length, "标题编号不重复");
+  titles.forEach((t, i) => assert(t.includes("（" + (i + 1) + "/4）"), "编号顺序：" + t));
+  secs.forEach((x, i) => assert.equal(x.id, "sec" + (i + 1)));
+});
+
+t("抽取上限：代码层只保留前 8 条，超出计入 dropped.limit", () => {
+  const { E } = loadEngine({ role: false });
+  const source = Array.from({ length: 10 }, (_, i) => "原文" + i + "。").join("");
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    title: "点" + i, quote: "原文" + i + "。", conclusion: "结论" + i,
+    question: "问" + i, hints: ["a", "b", "c"]
+  }));
+  const v = E.validateKnowledge(items, source);
+  assert.equal(v.items.length, 8, "prompt 写 1~8，代码也必须守住");
+  assert.equal(v.dropped.limit, 2, "超出的两条计入上限丢弃");
+  assert.equal(v.dropped.kept, 8);
+  assert.equal(v.items[7].title, "点7", "保留的是原文顺序前 8 条");
+});
+
+t("删课：同步清理该 lessonId 的每日活动，不再计入周统计", () => {
+  const { E } = loadEngine({ role: false });
+  const now = new Date(2026, 11, 11, 12).getTime();
+  const imp = E.importCourse({ title: "待删课", text: "# 章\n\n原文一句。" });
+  E.noteActivity(imp.course.id, 4, now);
+  assert.equal(E.weekStats(now).steps, 4);
+  const del = E.deleteCourse(imp.course.id);
+  assert.equal(del.ok, true, del.error || "");
+  assert.equal(E.weekStats(now).steps, 0, "删课后活动不再计入");
+  const days = E.activity().days;
+  assert(!Object.keys(days).some(d => days[d] && days[d][imp.course.id]), "活动记录已清");
+});
+
 t("存储守卫：写盘配额失败明确报错，不静默当成功", async () => {
   const { E } = loadEngine({ store: quotaStore(), role: false });
   const r = E.importCourse({ title: "存不下", text: "正文\n\n更多正文" });
@@ -341,6 +387,12 @@ t("通用地图：节点按状态着色、连线表顺序、标题转义；DOE �
   assert(svg.includes("is-cur"));
   const evil = V.mapSVG({ lesson: { kps: [{ id: "k", title: "<img onerror=alert(1)>" }] }, session: null });
   assert.equal(evil.includes("<img"), false, "节点标题转义");
+  const evilState = V.mapSVG({
+    lesson: { kps: [{ id: "k", title: "t" }] },
+    session: { kpIndex: 0, kps: { k: { state: 'x" onload="alert(1)' } } }
+  });
+  assert.equal(evilState.includes("onload"), false, "未归一化 state 不得进入 class/data-*");
+  assert(evilState.includes('data-state="new"'), "白名单外状态回退 new");
   assert(V.interactionSVG({}).includes("不平行 = 有交互"));
   assert.equal((V.dofSVG("interaction").match(/class="sv-cell/g) || []).length, 8);
 });

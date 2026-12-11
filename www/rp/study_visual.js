@@ -151,6 +151,8 @@ function mapSVG(opts){
   kps.forEach(function(kp, i){
     var y = top + i * rowH;
     var state = mapState(s, kp, now);
+    /* 防御：即使调用方传了未归一化的 session，也只允许白名单状态进 class/data-*。 */
+    if(!Object.prototype.hasOwnProperty.call(MAP_LABELS, state)) state = "new";
     var cur = !!(s && !s.completedAt && i === (parseInt(s.kpIndex, 10) || 0));
     if(i < kps.length - 1){
       h.push('<path class="sv-map-edge" d="M170 ' + (y + 40) + ' L170 ' + (y + rowH - 6) + '"></path>');

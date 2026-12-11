@@ -9,6 +9,8 @@
 
 var ND_EPUB = (function(){
   var MAX_BYTES = 4 * 1024 * 1024;          /* 与 v3 文件选择守卫同口径（4 MB） */
+  var MAX_ENTRY_BYTES = 8 * 1024 * 1024;   /* 单条目解压后上限：防 zip 炸弹把标签页撑爆 */
+  var MAX_TOTAL_BYTES = 32 * 1024 * 1024;  /* 整本累计解压上限（含重复读取） */
   var SIG_EOCD = 0x06054b50;
   var SIG_CEN = 0x02014b50;
   var SIG_LOC = 0x04034b50;
@@ -27,6 +29,10 @@ var ND_EPUB = (function(){
     var e = new Error(msg);
     e.code = code || "epub";
     return e;
+  }
+  function limitLabel(n){
+    n = Math.max(0, parseInt(n, 10) || 0);
+    return n >= 1024 * 1024 ? Math.round(n / 1024 / 1024) + " MB" : n + " 字节";
   }
   function u16(b, o){ return (b[o] | (b[o + 1] << 8)) >>> 0; }
   function u32(b, o){ return ((b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0); }
@@ -78,7 +84,11 @@ var ND_EPUB = (function(){
     }
     return -1;
   }
-  function openZip(input){
+  function openZip(input, opts){
+    opts = opts || {};
+    var maxEntry = parseInt(opts.maxEntryBytes, 10) > 0 ? parseInt(opts.maxEntryBytes, 10) : MAX_ENTRY_BYTES;
+    var maxTotal = parseInt(opts.maxTotalBytes, 10) > 0 ? parseInt(opts.maxTotalBytes, 10) : MAX_TOTAL_BYTES;
+    var decodedTotal = 0;
     var b = bytesOf(input);
     if(!b || b.length < 22) throw fail("不是有效的 epub：zip 结构不完整。", "badzip");
     var eocd = findEocd(b);
@@ -130,26 +140,57 @@ var ND_EPUB = (function(){
       if(start + rec.csize > b.length)
         return Promise.reject(fail("epub 条目数据被截断：" + found, "badzip"));
       var raw = b.subarray(start, start + rec.csize);
+      /* 中央目录的 usize 也可能被伪造；先按声明值拦一次，仍对实际解压字节做流式上限。 */
+      if(rec.usize > maxEntry)
+        return Promise.reject(fail("epub 单个条目解压后过大（超过 " + limitLabel(maxEntry) + "）：" + found, "toolarge"));
       if(rec.method === 0) return Promise.resolve(verify(raw, rec));
       if(rec.method !== 8)
         return Promise.reject(fail("epub 使用了不支持的压缩方式（method " + rec.method + "）：" + found, "method"));
       if(typeof DecompressionStream === "undefined")
         return Promise.reject(fail("当前环境不支持 DecompressionStream('deflate-raw')，无法解压这本 epub。请换用支持该 API 的浏览器。", "nodeflate"));
-      var ds;
-      try{ ds = new DecompressionStream("deflate-raw"); }
-      catch(e){ return Promise.reject(fail("当前环境无法创建 deflate 解压流：" + (e && e.message || e), "nodeflate")); }
-      return new Response(new Blob([raw]).stream().pipeThrough(ds)).arrayBuffer()
-        .then(function(ab){ return verify(new Uint8Array(ab), rec); })
+      return inflate(raw, rec).then(function(buf){ return verify(buf, rec); })
         .catch(function(e){
           if(e && e.code) throw e;
           throw fail("epub 解压失败（文件可能损坏）：" + found, "badzip");
         });
     }
+    /* 流式解压并在超过单条目上限时立刻取消，避免一次性 arrayBuffer 把内存撑爆。 */
+    function inflate(raw, rec){
+      var ds;
+      try{ ds = new DecompressionStream("deflate-raw"); }
+      catch(e){ return Promise.reject(fail("当前环境无法创建 deflate 解压流：" + (e && e.message || e), "nodeflate")); }
+      var reader = new Blob([raw]).stream().pipeThrough(ds).getReader();
+      var chunks = [], total = 0;
+      function next(){
+        return reader.read().then(function(step){
+          if(step.done){
+            var out = new Uint8Array(total), off = 0;
+            chunks.forEach(function(c){ out.set(c, off); off += c.length; });
+            return out;
+          }
+          total += step.value.length;
+          if(total > maxEntry){
+            try{ reader.cancel(); }catch(e){ /* ignore */ }
+            throw fail("epub 单个条目解压后过大（超过 " + limitLabel(maxEntry) + "）：" + rec.name, "toolarge");
+          }
+          chunks.push(step.value);
+          return next();
+        });
+      }
+      return next();
+    }
     function verify(buf, rec){
-      if(rec.usize && buf.length !== rec.usize)
-        throw fail("epub 解压后大小不符：" + rec.name, "badzip");
-      if(rec.crc && crc32(buf) !== rec.crc)
+      /* 0 值不能短路：usize=0 但实际有数据、CRC=0 但实际 CRC 非 0 都要判坏件。
+       * 合法空文件 usize=0 / crc32(空)=0，用严格相等天然放行。 */
+      if(buf.length !== rec.usize)
+        throw fail("epub 解压后大小不符（声明 " + rec.usize + "，实际 " + buf.length + "）：" + rec.name, "badzip");
+      if(crc32(buf) !== rec.crc)
         throw fail("epub 文件校验失败（CRC 不符）：" + rec.name, "badzip");
+      if(buf.length > maxEntry)
+        throw fail("epub 单个条目解压后过大（超过 " + limitLabel(maxEntry) + "）：" + rec.name, "toolarge");
+      decodedTotal += buf.length;
+      if(decodedTotal > maxTotal)
+        throw fail("epub 解压后总大小超过 " + limitLabel(maxTotal) + "，已拒绝以避免内存耗尽。", "toolarge");
       return buf;
     }
     function readText(name){ return read(name).then(decodeText); }
@@ -264,7 +305,7 @@ var ND_EPUB = (function(){
       if(!bytes) throw fail("没有读取到 epub 文件内容。", "nofile");
       if(bytes.length > maxBytes)
         throw fail("文件过大（超过 " + Math.round(maxBytes / 1024 / 1024) + " MB），请先拆分。", "toolarge");
-      zip = openZip(bytes);
+      zip = openZip(bytes, { maxEntryBytes: opts.maxEntryBytes, maxTotalBytes: opts.maxTotalBytes });
       if(!zip.has("META-INF/container.xml")) throw fail("不是有效的 epub：缺少 META-INF/container.xml。", "badepub");
       return zip.readText("META-INF/container.xml");
     }).then(function(containerXml){
@@ -407,6 +448,8 @@ var ND_EPUB = (function(){
 
   return {
     MAX_BYTES: MAX_BYTES,
+    MAX_ENTRY_BYTES: MAX_ENTRY_BYTES,
+    MAX_TOTAL_BYTES: MAX_TOTAL_BYTES,
     openZip: openZip,
     parse: parse,
     stripHTML: stripHTML,

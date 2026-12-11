@@ -33,6 +33,7 @@ function loadEngine(o){
   ctx.localStorage = store;
   if(o.role !== false) ctx.LLM_ROLES = { resolve: role => (role === "chat" ? (o.role || ROLE) : null) };
   if(o.fetch) ctx.fetch = o.fetch;
+  if(o.wiring) ctx.RP_WIRING = o.wiring;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   for(const f of ["rp/study.js", "rp/study_visual.js"])
@@ -242,6 +243,49 @@ t("三档自评：记得翻倍封顶 60、模糊 +1、忘了重置 1 天且知�
   assert.equal(E.gradeReview(id, rid, "bad", now).ok, false);
   assert.equal(E.gradeReview(id, "no-such-card", "remember", now).ok, false);
   assert.equal(E.gradeReview("no-such-lesson", rid, "remember", now).ok, false);
+});
+
+t("课后日记：wired 引擎写盘失败时不标 written，明确落 failed", async () => {
+  const store = mkStore();
+  const origSet = store.setItem.bind(store);
+  const entries = [];
+  store.setItem = (k, v) => {
+    if(k === "rp_wire_diary_v1") throw new Error("QuotaExceeded");
+    return origSet(k, v);
+  };
+  const wiring = { engines: { diary: {
+    add(item){ const e = Object.assign({ id: 1, round: null }, item); entries.push(e); return e; },
+    snapshot(){ return { entries: entries.slice(), nextId: 2 }; }
+  } } };
+  const f = mockFetch((url, opts) => {
+    const p = JSON.parse(opts.body).messages[0].content;
+    if(p.includes("课后日记")) return reply("今天你把结论说清楚了。");
+    return reply(JSON.stringify({ verdict: "correct", feedback: "好", hint: "" }));
+  });
+  const { E } = loadEngine({ store, fetch: f, wiring });
+  const id = importedCourse(E, "写盘失败课");
+  E.startLesson(id, 1000);
+  const r = await E.answer("结论甲", 1001);
+  assert.equal(r.ok, true, r.feedback || "");
+  await E.diarySettled();
+  const d = E.diaryOf(id);
+  assert(d, "日记状态应存在");
+  assert.equal(d.status, "failed", "写盘失败不能标 written");
+  assert.equal(d.error, "日记写入失败");
+  assert.equal(entries.length, 1, "wired 引擎确实收到过条目");
+});
+
+t("复习：v1 markReviewDone 也计入本周复习卡（按卡计数，不要求三档评分）", async () => {
+  const { E } = loadEngine({ role: false });
+  const now = new Date(2026, 11, 11, 12).getTime();
+  const id = importedCourse(E, "旧复习课");
+  seedCompleted(E, id, now, { due: now - 1 });
+  const rid = E.load().reviews[0].id;
+  const card = E.markReviewDone(rid, now);
+  assert.equal(card.lastReviewAt, now);
+  const rep = E.weeklyReport(now);
+  assert.equal(rep.flashcards.total, 1, "复习过一张卡就计入");
+  assert.equal(rep.hasData, true);
 });
 
 t("课后日记：模板含掌握点/卡住点/用户原话，同一课同一次完成只写一条", async () => {

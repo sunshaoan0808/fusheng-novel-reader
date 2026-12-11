@@ -76,6 +76,7 @@ function correctRule(rule){
     if(rule.all && rule.all.length) return rule.all[0];
     if(rule.any && rule.any.length) return rule.any[0];
   }
+  if(rule.type === "open" || rule.type === "output") return "我的理解";
   return "";
 }
 async function finish(E, now){
@@ -205,6 +206,9 @@ t("陪练：只在答错/卡住后触发；prompt 带本人人设与不揭晓约
   assert.equal(spLeak.text, "", "陪练直接吐标准答案时丢弃");
   assert.equal(spLeak.source, "suppressed");
   assert.equal(leak.E.sparringReveals("-4", leak.E.load()), true);
+  assert.equal(leak.E.sparringReveals("先看 10，再减 6，得到 -4", leak.E.load()), true,
+    "答案不在首位时也要扫全部数字");
+  assert.equal(leak.E.sparringReveals("先看 10，再减 6", leak.E.load()), false);
   assert.equal(leak.E.sparringReveals("像做菜一样，看火候。", leak.E.load()), false);
 
   const noCrew = loadEngine({ fetch: mockFetch(() => reply("不应调用")) });
@@ -230,14 +234,13 @@ t("考官：知识点通过后出 LLM 变式题；变式题判分不回退知识
 
   let r = await E.answer("-4", NOW + 1);
   assert.equal(r.examPending, false, "同一知识点中间步骤不考");
-  r = await E.answer("依赖", NOW + 2);
+  r = await E.answer("依赖 B 的取值", NOW + 2);
   assert.equal(r.examPending, true, "最后一步通过后交考官");
   assert.equal(r.exam.source, "llm");
   assert.equal(r.exam.question, "变式题：如果 A 的效果整体翻倍，交互会怎么变？");
   assert.equal(r.kpDone, true);
   assert.equal(E.load().phase, "exam");
   const examPrompt = f.calls.find(c => c.prompt.includes("变式题约束")).prompt;
-  ["换一个情境", "不得直接透露标准结论", "不能照抄原问题", "林冲"].forEach(() => {});
   ["换一个情境", "题目不得直接透露标准结论", "不能照抄原问题", "鲁智深"].forEach(x =>
     assert(examPrompt.includes(x), "考官 prompt 缺：" + x));
 
@@ -276,7 +279,7 @@ t("考官回退：LLM 出题失败用模板题；无 LLM 时模板题走规则�
   E.start(NOW);
   E.setCrew({ examiner: CREW.examiner }, NOW);
   await E.answer("-4", NOW + 1);
-  const r = await E.answer("依赖", NOW + 2);
+  const r = await E.answer("依赖 B 的取值", NOW + 2);
   assert.equal(r.examPending, true);
   assert.equal(r.exam.source, "template");
   assert.equal(r.exam.fallback, true);
@@ -313,7 +316,7 @@ t("考官坏 JSON：LLM 题退回规则判分并明确计未判，不卡住课�
   E.start(NOW);
   E.setCrew({ examiner: CREW.examiner }, NOW);
   await E.answer("-4", NOW + 1);
-  await E.answer("依赖", NOW + 2);
+  await E.answer("依赖 B 的取值", NOW + 2);
   const e = await E.answer("我的理解", NOW + 3);
   assert.equal(e.variantPassed, false);
   assert.equal(E.load().exams[0].verdict, "unjudged");

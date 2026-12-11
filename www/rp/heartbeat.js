@@ -138,10 +138,8 @@ function studyInjection(now){
   var text = studyBriefText(summary, already);
   if(!text) return { text: "", summary: summary, alreadyReminded: already, skipped: "already-reminded" };
   var injectedDue = (due > 0 && !already) ? due : 0;
-  var marked = false;
-  if(injectedDue > 0 && typeof ND_STUDY.markReminded === "function"){
-    try{ marked = !!ND_STUDY.markReminded(now); }catch(e){ marked = false; }
-  }
+  /* 这里只决策、不消耗守卫：runCheck 在模型成功投递（need=true 且有 message）后才落盘，
+   * 否则 LLM 失败/角色选择沉默会把当天的到期复习提醒吃掉。 */
   return {
     text: text,
     summary: summary,
@@ -149,7 +147,8 @@ function studyInjection(now){
     unfinished: hasUnfinished ? summary.unfinished : null,
     habit: hasHabit ? summary.habit : null,
     alreadyReminded: already,
-    marked: marked,
+    marked: false,
+    pendingDue: injectedDue,
   };
 }
 
@@ -200,6 +199,12 @@ async function runCheck(opts){
   }
   var r = parseResult(raw);
   if(!r) return {ok: false, error: "模型输出解析失败"};
+  /* 只有真正会投递的消息才消耗「到期复习」当日守卫。 */
+  var delivered = !!(r.need && r.message);
+  if(delivered && studyInfo && studyInfo.pendingDue > 0
+    && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.markReminded === "function"){
+    try{ ND_STUDY.markReminded(opts.now == null ? Date.now() : opts.now); }catch(e){ /* ignore */ }
+  }
   var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice()};
   var c2 = getCfg();
   c2.log = (c2.log || []).concat([entry]).slice(-10);

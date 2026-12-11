@@ -78,6 +78,7 @@ t("判定：数值（含负号/全角）与关键词（all/any/否定）", async
   assert.equal(E.judge({ type: "number", values: [-4] }, "-4").ok, true);
   assert.equal(E.judge({ type: "number", values: [-4] }, "−４").ok, true);
   assert.equal(E.judge({ type: "number", values: [5] }, "5.2").ok, false);
+  assert.equal(E.judge({ type: "number", values: [-4] }, "10 到 6，变化 -4").ok, true, "看全部数字，不能只读首个");
   assert.equal(E.judge({ type: "keywords", all: ["b"] }, "看 B 的取值").ok, true);
   assert.equal(E.judge({ type: "keywords", all: ["b"] }, "A 的取值").ok, false);
   assert.equal(E.judge({ type: "keywords", any: ["有交互"], negatives: ["没有", "无"] }, "没有交互").ok, false);
@@ -98,6 +99,44 @@ t("提示阶梯：逐级下台阶，到底后不越界", async () => {
   assert.equal(d.text, c.text);
   const s = E.load();
   assert.equal(s.kps.kp1.hints, 3);
+});
+
+t("提示阶梯：换步后从第 1 级重新开始，不继承上一问层级", async () => {
+  const { E } = loadEngine();
+  E.start(2500);
+  E.hint(2501);
+  E.hint(2502);
+  const before = E.load();
+  assert.equal(before.kps.kp1.hints, 2);
+  const r = await E.answer("-4", 2503);
+  assert.equal(r.ok, true);
+  const after = E.load();
+  assert.equal(after.stepIndex, 1);
+  assert.equal(after.kps.kp1.hints, 0, "换步即清零");
+  const h = E.hint(2504);
+  assert.equal(h.level, 1, "第二问首点是第 1 级");
+  assert.equal(h.exhausted, false, "不能一上来就耗尽");
+  assert.equal(h.text, E.currentLesson().kps[0].steps[1].hints[0]);
+});
+
+t("存储：写盘失败返回 saved=false 并在反馈里可见；脏 stepIndex 被夹紧", async () => {
+  const quota = mkStore();
+  quota.setItem = () => { throw new Error("QuotaExceeded"); };
+  const env = loadEngine(quota);
+  env.E.start(2600);
+  const r = await env.E.answer("-4", 2601);
+  assert.equal(r.saved, false, "save() 失败必须透传");
+  assert(r.feedback.includes("进度保存失败"), r.feedback);
+  assert.equal(env.E.load().stepIndex, 1, "失败后本会话仍读内存新值，不假装回退");
+
+  const clean = loadEngine();
+  clean.E.start(2700);
+  const s = clean.E.load();
+  s.stepIndex = 999;
+  clean.E.save(s);
+  const max = clean.E.currentLesson().kps[0].steps.length - 1;
+  assert.equal(clean.E.load().stepIndex, max, "stepIndex 按当前知识点步数夹紧");
+  assert(clean.E.progress(clean.E.load()).pct <= 100, "进度不超过 100%");
 });
 
 t("直接讲：讲解后必须反问验证，验证通过才推进", async () => {

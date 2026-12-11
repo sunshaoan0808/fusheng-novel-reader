@@ -273,6 +273,54 @@ t("epub 存储条目（method 0）与 deflate 条目都能读；CRC/大小不符
   assert(bad.error.includes("CRC") || bad.error.includes("校验"), bad.error);
 });
 
+t("epub 炸弹防御：单条目/累计解压上限明确报错，流式拦截谎报 usize", async () => {
+  const { E } = loadEpub();
+  assert(E.MAX_ENTRY_BYTES > 0 && E.MAX_TOTAL_BYTES >= E.MAX_ENTRY_BYTES);
+
+  const zip = buildEpub({ chapters: [{ title: "第一章", body: "<p>" + "爆".repeat(400) + "</p>" }] });
+  const zDecl = E.openZip(zip, { maxEntryBytes: 100 });
+  let err = null;
+  try{ await zDecl.read("OEBPS/ch1.xhtml"); }catch(e){ err = e; }
+  assert(err && err.code === "toolarge", "声明 usize 超限应在解压前拒绝");
+  assert(err.message.includes("过大"), err.message);
+
+  /* 谎报 usize=10：解压前放行，但流式累计超过 100 字节必须中止。 */
+  const lie = Buffer.from(zip);
+  const nameAt = lie.lastIndexOf(Buffer.from("OEBPS/ch1.xhtml"));
+  lie.writeUInt32LE(10, nameAt - 46 + 24);
+  const zLie = E.openZip(lie, { maxEntryBytes: 100 });
+  err = null;
+  try{ await zLie.read("OEBPS/ch1.xhtml"); }catch(e){ err = e; }
+  assert(err && err.code === "toolarge", "usize 谎报也要按实际解压字节拦截");
+
+  const small = makeZip([{ name: "a.txt", data: "x".repeat(40), store: true }]);
+  const zTotal = E.openZip(small, { maxTotalBytes: 60 });
+  await zTotal.read("a.txt");
+  err = null;
+  try{ await zTotal.read("a.txt"); }catch(e){ err = e; }
+  assert(err && err.code === "toolarge", "累计解压超限要拒绝");
+  assert(err.message.includes("总大小"), err.message);
+});
+
+t("epub usize/crc=0 不再跳过校验：谎报 0 的非空条目/坏 CRC 都判坏件", async () => {
+  const { E } = loadEpub();
+  const buf = buildEpub({ chapters: [{ title: "第一章", body: "<p>正文</p>" }] });
+  const nameAt = buf.lastIndexOf(Buffer.from("OEBPS/ch1.xhtml"));
+  const cen = nameAt - 46;
+
+  const zeroUsize = Buffer.from(buf);
+  zeroUsize.writeUInt32LE(0, cen + 24);
+  const r1 = await E.parse(zeroUsize);
+  assert.equal(r1.ok, false);
+  assert(r1.error.includes("大小不符"), r1.error);
+
+  const zeroCrc = Buffer.from(buf);
+  zeroCrc.writeUInt32LE(0, cen + 16);
+  const r2 = await E.parse(zeroCrc);
+  assert.equal(r2.ok, false);
+  assert(r2.error.includes("CRC") || r2.error.includes("校验"), r2.error);
+});
+
 t("坏文件/缺件/空 spine/DRM：全部明确报错，不产出章节", async () => {
   const { E } = loadEpub();
   const notZip = await E.parse(Buffer.from("这不是 zip"));
