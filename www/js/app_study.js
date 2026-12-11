@@ -234,6 +234,46 @@ function studyVisualControls(s){
     + `${__studyUI.forecast ? "隐藏" : "显示"}无交互预测</button></div>`;
 }
 
+/* v6：角色主动消息是否带同修提醒（默认开）。配置存在心跳模块，开关放同修页课程栏，
+ * 不改设置页那份 app.js 里的 HTML。 */
+function studyHbRemindOn(){
+  try{
+    if(typeof RP_HB !== "undefined" && RP_HB.getCfg) return RP_HB.getCfg().studyRemind !== false;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function studySetHbRemind(on){
+  if(typeof RP_HB === "undefined" || !RP_HB.saveCfg){
+    studyNotice("心跳模块未加载，提醒开关无法保存。");
+    renderStudy();
+    return;
+  }
+  const c = RP_HB.getCfg();
+  c.studyRemind = !!on;
+  RP_HB.saveCfg(c);
+  __studyUI.notice = on ? "已开启「角色提醒我复习」。" : "已关闭「角色提醒我复习」。";
+  renderStudy();
+}
+window.studySetHbRemind = studySetHbRemind;
+window.studyToggleHbRemind = ()=>studySetHbRemind(!studyHbRemindOn());
+
+/* 主动消息里的同修入口：复用消息渲染层，点击直达闪卡页 / 继续未完课程。 */
+function studyMsgEntryHTML(entry){
+  if(!entry) return "";
+  const btns = [];
+  const due = Math.max(0, parseInt(entry.due, 10) || 0);
+  if(due > 0){
+    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();showStudyReview()">复习闪卡 · ${due} 张</button>`);
+  }
+  const u = entry.unfinished;
+  if(u && u.id){
+    btns.push(`<button type="button" class="btn ghost study-msg-go" onclick="event.stopPropagation();studyOpenLesson('${jq(u.id)}')">继续课程「${esc(u.title || "未完课程")}」</button>`);
+  }
+  if(!btns.length) return "";
+  return `<div class="study-msg-entry" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${btns.join("")}</div>`;
+}
+window.studyMsgEntryHTML = studyMsgEntryHTML;
+
 /* 课程列表：切换/删除/导入入口。 */
 function studyCoursesHTML(){
   let list = [];
@@ -242,6 +282,7 @@ function studyCoursesHTML(){
     + `<span class="study-courses-acts">`
     + `<button class="study-course-del" type="button" onclick="studyImportStart()">导入教材</button>`
     + `<button class="study-course-del" type="button" onclick="showStudyWeekly()">周报</button>`
+    + `<button class="study-course-del" type="button" aria-pressed="${studyHbRemindOn() ? "true" : "false"}" title="角色主动消息里是否自然提醒复习/续课" onclick="event.stopPropagation();studyToggleHbRemind()">角色提醒我复习：${studyHbRemindOn() ? "开" : "关"}</button>`
     + `</span></div>`;
   list.forEach(c => {
     h += `<div class="study-course-row${c.current ? " cur" : ""}">`

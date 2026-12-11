@@ -18,6 +18,7 @@ var KEY_PREFIX = "nd_study_v2:";         /* 每课独立进度 */
 var COURSES_KEY = "nd_study_courses";
 var ACTIVE_KEY = "nd_study_active";
 var ACTIVITY_KEY = "nd_study_activity";  /* v4：日期 → 课 → 步数 */
+var REMIND_KEY = "nd_study_reminded";    /* v6：心跳提醒复习的日期守卫（YYYY-MM-DD） */
 var DIARY_KEY = "rp_wire_diary_v1";      /* 现有日记存储（createDiary 快照） */
 var DAY = 24 * 60 * 60 * 1000;
 
@@ -1934,6 +1935,85 @@ function todayStudy(now){
   };
 }
 
+/* ---------- v6：主动消息用的同修状态摘要（纯读，不切课、不写存储） ----------
+ * 到期复习张数 / 最近一门未完课程（名 + 第几步）/ 连续学习天数 / 今日是否已学。
+ * 没有 localStorage 或存储为空时返回空摘要，不抛错。 */
+function dayStart(ts){
+  var d = new Date(ts == null ? Date.now() : ts);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+function prevDayStart(ts){
+  var d = new Date(ts == null ? Date.now() : ts);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+function dayHasStudy(a, key){
+  var day = a && a.days ? a.days[key] : null;
+  if(!day || typeof day !== "object") return false;
+  var n = 0;
+  Object.keys(day).forEach(function(id){ n += parseInt(day[id], 10) || 0; });
+  return n > 0;
+}
+/* 连续学习：今日已学则从今日倒数；今日未学但昨日学过，连续纪录仍算延续。 */
+function studyStreak(now, acts){
+  now = now == null ? Date.now() : now;
+  var a = acts || activity();
+  var cursor = dayStart(now);
+  if(!dayHasStudy(a, studyDayKey(cursor))) cursor = prevDayStart(now);
+  var n = 0;
+  while(n < 3650 && dayHasStudy(a, studyDayKey(cursor))){
+    n++;
+    cursor = prevDayStart(cursor);
+  }
+  return n;
+}
+function dueSummary(now){
+  now = now == null ? Date.now() : now;
+  var due = 0;
+  try{ due = dueReviewCards(now).length; }catch(e){ due = 0; }
+  var un = null;
+  try{ un = unfinishedLesson(); }catch(e){ un = null; }
+  var a = activity();
+  var today = dayHasStudy(a, studyDayKey(now));
+  var streak = 0;
+  try{ streak = studyStreak(now, a); }catch(e){ streak = 0; }
+  var unfinished = null;
+  if(un && un.id){
+    var done = Math.max(0, parseInt(un.done, 10) || 0);
+    var total = Math.max(0, parseInt(un.total, 10) || 0);
+    unfinished = {
+      id: un.id,
+      title: un.title || "",
+      builtin: !!un.builtin,
+      done: done,
+      total: total,
+      pct: Math.max(0, parseInt(un.pct, 10) || 0),
+      step: total ? Math.min(total, done) : done
+    };
+  }
+  return {
+    at: now,
+    due: due,
+    unfinished: unfinished,
+    streak: streak,
+    todayStudied: today,
+    hasData: due > 0 || !!unfinished || streak > 0 || today
+  };
+}
+/* 心跳提醒复习的日期守卫：同一自然日只注入一次到期复习提醒。 */
+function remindedToday(now){
+  try{
+    var v = rawGetKey(REMIND_KEY);
+    return !!v && String(v) === studyDayKey(now);
+  }catch(e){ return false; }
+}
+function markReminded(now){
+  try{ return rawSetKey(REMIND_KEY, studyDayKey(now)); }
+  catch(e){ return false; }
+}
+
 /* ---------- v5：学习周报 ----------
  * 周口径与 v4 一致（本地周一 00:00 起，到当前时刻）。所有数字只从
  * nd_study_activity 与各课进度/复习记录聚合；没有记录就返回 hasData=false。 */
@@ -2075,6 +2155,7 @@ return {
   COURSES_KEY: COURSES_KEY,
   ACTIVE_KEY: ACTIVE_KEY,
   ACTIVITY_KEY: ACTIVITY_KEY,
+  REMIND_KEY: REMIND_KEY,
   DIARY_KEY: DIARY_KEY,
   REVIEW_GRADES: REVIEW_GRADES,
   REVIEW_MAX_DAYS: REVIEW_MAX_DAYS,
@@ -2137,6 +2218,10 @@ return {
   weekStats: weekStats,
   studyDayKey: studyDayKey,
   todayStudy: todayStudy,
+  dueSummary: dueSummary,
+  studyStreak: studyStreak,
+  remindedToday: remindedToday,
+  markReminded: markReminded,
   dueReviewCards: dueReviewCards,
   gradeReview: gradeReview,
   masteredCount: masteredCount,

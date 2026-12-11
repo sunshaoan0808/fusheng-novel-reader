@@ -29,6 +29,7 @@ function defaults(){
     freq: "mid",
     items: DEFAULT_ITEMS.slice(),
     model: "",
+    studyRemind: true,   /* v6：角色主动消息里是否自然带一句同修提醒（默认开） */
     roundsSince: 0,
     lastCheck: 0,
     log: [],
@@ -45,6 +46,7 @@ function getCfg(){
       if(Array.isArray(o.items) && o.items.length)
         c.items = o.items.map(function(x){ return String(x); }).filter(function(x){ return x.trim(); });
       if(typeof o.model === "string") c.model = o.model;
+      if(typeof o.studyRemind === "boolean") c.studyRemind = o.studyRemind;
       if(typeof o.roundsSince === "number") c.roundsSince = Math.max(0, Math.floor(o.roundsSince));
       if(typeof o.lastCheck === "number") c.lastCheck = o.lastCheck;
       if(Array.isArray(o.log)) c.log = o.log.slice(-10);
@@ -59,6 +61,7 @@ function saveCfg(c){
   try{
     localStorage.setItem(KEY, JSON.stringify({
       enabled: !!c.enabled, freq: c.freq, items: c.items, model: c.model || "",
+      studyRemind: c.studyRemind !== false,
       roundsSince: c.roundsSince || 0, lastCheck: c.lastCheck || 0,
       log: (c.log || []).slice(-10),
     }));
@@ -68,15 +71,77 @@ function saveCfg(c){
 /* 频率档对应的检查间隔（轮） */
 function intervalOf(freq){ return (FREQS[freq] || FREQS.mid).rounds; }
 
-/* 构建检查 prompt：给最近对话 + 检查事项，要求只输出 JSON */
-function renderPrompt(items, historyText, charName){
+/* 构建检查 prompt：给最近对话 + 检查事项，要求只输出 JSON。
+ * studyText（可选）只在有同修状态时传入；为空时 prompt 与旧版逐字一致。 */
+function renderPrompt(items, historyText, charName, studyText){
   var lines = (items || []).map(function(x, i){ return (i + 1) + ". " + x; }).join("\n");
+  var study = String(studyText || "").trim();
   return "你是" + (charName || "某角色") + "的心跳检查器（只在 App 前台运行的心跳，不做后台推送）。"
     + "请根据最近的对话，逐条回答下面的检查事项，判断 TA 此刻是否想主动对玩家说点什么。\n"
     + "检查事项：\n" + lines + "\n\n"
     + "最近对话（由旧到新）：\n" + (historyText || "（暂无）") + "\n\n"
+    + (study ? "【同修状态（只作是否主动开口的参考）】\n" + study + "\n"
+      + "如果同修状态值得提起，用你自己的口吻自然带一句（例如提醒该复习了、问问那门课要不要续上）；"
+      + "不许报数字清单，不许催促式说教，不要像老师留作业。若此刻不适合提，可以完全不提。\n\n" : "")
     + "只输出一个 JSON，无其他文字：\n"
     + '{"need":true/false,"message":"若 need 为 true，写出角色想主动说的一句话（符合人设、简短自然、不超过60字）；否则为空字符串"}';
+}
+
+/* 同修摘要 → 注入 heartbeat 的文本。到期复习按 nd_study_reminded 做同日去重；
+ * 未完课程不受复习去重影响（不是催促复习，只是把课接着上）。 */
+function studyBriefText(summary, alreadyReminded){
+  if(!summary) return "";
+  var parts = [];
+  var due = Math.max(0, parseInt(summary.due, 10) || 0);
+  if(due > 0 && !alreadyReminded)
+    parts.push("【到期复习】还有 " + due + " 张复习闪卡到期了。");
+  var u = summary.unfinished;
+  if(u && u.id){
+    var step = Math.max(0, parseInt(u.step, 10) || 0);
+    var total = Math.max(0, parseInt(u.total, 10) || 0);
+    parts.push("【未完课程】「" + String(u.title || "未命名课程") + "」进行到第 " + step + "/" + total + " 步。");
+  }
+  if(!parts.length) return "";
+  var extra = [];
+  var streak = Math.max(0, parseInt(summary.streak, 10) || 0);
+  if(streak > 0) extra.push("连续学习 " + streak + " 天");
+  extra.push(summary.todayStudied ? "今天已经学过" : "今天还没学");
+  return parts.join("\n") + "\n【节奏】" + extra.join("；") + "。";
+}
+
+/* 计算本次 heartbeat 是否/如何注入同修摘要（纯决策 + 到期复习日期守卫）。
+ * 返回 {text, summary, due, unfinished, alreadyReminded, marked}；text 为空表示不注入。 */
+function studyInjection(now){
+  now = now == null ? Date.now() : now;
+  var cfg = getCfg();
+  if(cfg.studyRemind === false) return { text: "", skipped: "off" };
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueSummary !== "function")
+    return { text: "", skipped: "no-engine" };
+  var summary = null;
+  try{ summary = ND_STUDY.dueSummary(now); }
+  catch(e){ return { text: "", skipped: "error" }; }
+  if(!summary) return { text: "", skipped: "empty" };
+  var due = Math.max(0, parseInt(summary.due, 10) || 0);
+  var hasUnfinished = !!(summary.unfinished && summary.unfinished.id);
+  if(!due && !hasUnfinished) return { text: "", summary: summary, skipped: "empty" };
+  var already = false;
+  try{ already = !!(typeof ND_STUDY.remindedToday === "function" && ND_STUDY.remindedToday(now)); }
+  catch(e){ already = false; }
+  var text = studyBriefText(summary, already);
+  if(!text) return { text: "", summary: summary, alreadyReminded: already, skipped: "already-reminded" };
+  var injectedDue = (due > 0 && !already) ? due : 0;
+  var marked = false;
+  if(injectedDue > 0 && typeof ND_STUDY.markReminded === "function"){
+    try{ marked = !!ND_STUDY.markReminded(now); }catch(e){ marked = false; }
+  }
+  return {
+    text: text,
+    summary: summary,
+    due: injectedDue,
+    unfinished: hasUnfinished ? summary.unfinished : null,
+    alreadyReminded: already,
+    marked: marked,
+  };
 }
 
 /* 从最近聊天记录取对话文本（由旧到新，最多 10 条） */
@@ -106,7 +171,17 @@ async function runCheck(opts){
   opts = opts || {};
   var cfg = getCfg();
   var items = cfg.items && cfg.items.length ? cfg.items : DEFAULT_ITEMS.slice();
-  var prompt = renderPrompt(items, historyTextOf(opts.hist), opts.charName);
+  /* v6：有同修状态才注入；无状态 / 开关关 / 同日已提醒过复习时不污染原 prompt。 */
+  var studyInfo = null;
+  var studyText = "";
+  if(typeof opts.studyText === "string"){
+    studyText = opts.studyText;
+  } else if(opts.study !== false){
+    studyInfo = studyInjection(opts.now == null ? Date.now() : opts.now);
+    studyText = studyInfo.text || "";
+    if(!studyText) studyInfo = null;
+  }
+  var prompt = renderPrompt(items, historyTextOf(opts.hist), opts.charName, studyText);
   var raw = "";
   try{
     raw = await opts.complete({model: opts.model || ""},
@@ -122,7 +197,15 @@ async function runCheck(opts){
   c2.lastCheck = Date.now();
   c2.roundsSince = 0;
   saveCfg(c2);
-  return {ok: true, need: r.need, message: r.message};
+  return {
+    ok: true,
+    need: r.need,
+    message: r.message,
+    study: studyInfo ? {
+      due: studyInfo.due || 0,
+      unfinished: studyInfo.unfinished || null,
+    } : null,
+  };
 }
 
 return {
@@ -132,6 +215,8 @@ return {
   getCfg: getCfg,
   saveCfg: saveCfg,
   intervalOf: intervalOf,
+  studyBriefText: studyBriefText,
+  studyInjection: studyInjection,
   renderPrompt: renderPrompt,
   historyTextOf: historyTextOf,
   parseResult: parseResult,

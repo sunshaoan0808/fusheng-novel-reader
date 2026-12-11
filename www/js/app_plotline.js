@@ -104,7 +104,10 @@ window.ambientOnOpen = async function(){
       complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
     if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
     const h = getHist(k) || [];
-    h.push({ role: "assistant", content: String(r.message).slice(0, 300), proactive: true, ts: Date.now() });
+    const msg = { role: "assistant", content: String(r.message).slice(0, 300), proactive: true, ts: Date.now() };
+    /* v6：注入过同修摘要的主动消息带可达入口（到期闪卡 / 未完课程），渲染层只读这个字段。 */
+    if(r.study && (r.study.due > 0 || (r.study.unfinished && r.study.unfinished.id))) msg.studyEntry = r.study;
+    h.push(msg);
     saveHist(k, h);
     RP_AMBIENT.markSent(charKey, Date.now());
     if(chatHistKey() === k) renderChat(true);
