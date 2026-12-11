@@ -8,10 +8,16 @@ tabs.classList.add("hidden"); /* 页签收口：书架不是书籍页，从阅�
 __backAction = null;
 titleEl.textContent = "浮生";
 subEl.textContent = `${INDEX.length} 个蒸馏任务 · 离线浏览`;
-if(!INDEX.length){ view.innerHTML = `<div class="empty">暂无任务</div>`; return; }
+if(!INDEX.length){
+  let _empty = "";
+  try{ if(typeof studyShelfCardHTML === "function") _empty = studyShelfCardHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  view.innerHTML = _empty + `<div class="empty">暂无任务</div>`; return;
+}
 /* v42：书架顶部「继续上次」横幅 + 「最近聊过」头像条（无记录时给空态），书封下挂结识进度 */
 let _top = "";
 try{ _top = shelfTopHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 同修 v1：书架顶部「今日同修」卡。页面在 js/app_study.js，晚于本段加载，运行时才调用。 */
+try{ if(typeof studyShelfCardHTML === "function") _top += studyShelfCardHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 view.innerHTML = _top + `<div class="bookwall">` + INDEX.map(r=>{
 let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const cover = (window.BOOKCOVER||{})[r.novel];

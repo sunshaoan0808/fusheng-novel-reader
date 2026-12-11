@@ -1,0 +1,231 @@
+/* 同修 v1 回归（2026-12-11）：
+ * 状态机 / 数值与关键词判定 / 提示阶梯 / 直接讲后反问 / 证据入账 /
+ * 复习卡 1-3-7 天 / SVG 两线与差距标注 / 自由度 8 格两种分配 / 页面接线。 */
+const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+
+function mkStore(){
+  const m = {};
+  return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); },
+    removeItem: k => { delete m[k]; }, clear: () => { for(const k in m) delete m[k]; },
+    key: i => Object.keys(m)[i] || null, get length(){ return Object.keys(m).length; } };
+}
+function loadEngine(storage){
+  const ctx = { console, JSON, Math, Date, setTimeout: () => 0, clearTimeout(){},
+    setInterval: () => 0, clearInterval(){} };
+  if(storage) ctx.localStorage = storage;
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for(const f of ["rp/study.js", "rp/study_visual.js"])
+    vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
+  return {
+    E: vm.runInContext("ND_STUDY", ctx),
+    V: vm.runInContext("ND_STUDY_SVG", ctx)
+  };
+}
+function correctRule(rule){
+  if(!rule) return "";
+  if(rule.type === "number") return String((rule.values || [rule.value])[0]);
+  if(rule.type === "keywords"){
+    if(rule.all && rule.all.length) return rule.all[0];
+    if(rule.any && rule.any.length) return rule.any[0];
+  }
+  return "";
+}
+function finish(E, now){
+  let guard = 0;
+  while(!E.load().completedAt && guard++ < 40){
+    const s = E.load();
+    const r = E.answer(correctRule(E.currentRule(s)), now);
+    assert(r.ok, "自动作答应命中：" + E.currentPrompt(s));
+  }
+  assert.equal(guard < 40, true, "课程应在 40 步内走完");
+}
+
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log("ok -", name); };
+
+t("状态机：未学→提问中→卡住→已提示→推进→已推导→下一课点", () => {
+  const { E } = loadEngine();
+  let s = E.start(1000);
+  assert.equal(s.kps.kp1.state, "asking", "开课即提问中");
+  let r = E.answer("0", 1001);
+  assert.equal(r.ok, false);
+  s = E.load();
+  assert.equal(s.kps.kp1.state, "stuck", "答错卡住");
+  const h = E.hint(1002);
+  assert.equal(h.ok, true);
+  assert.equal(h.level, 1);
+  assert.equal(h.exhausted, false);
+  s = E.load();
+  assert.equal(s.kps.kp1.state, "hinted", "提示后为已提示");
+  r = E.answer("-4", 1003);
+  assert.equal(r.ok, true);
+  s = E.load();
+  assert.equal(s.stepIndex, 1, "答对推进到下一问");
+  assert.equal(s.kps.kp1.state, "asking", "课点未走完不提前标已推导");
+  r = E.answer("A 的效果取决于 B 的取值", 1004);
+  assert.equal(r.ok, true);
+  s = E.load();
+  assert.equal(s.kps.kp1.state, "derived", "课点走完标已推导");
+  assert.equal(s.kpIndex, 1);
+  assert.equal(s.stepIndex, 0);
+});
+
+t("判定：数值（含负号/全角）与关键词（all/any/否定）", () => {
+  const { E } = loadEngine();
+  assert.equal(E.judge({ type: "number", values: [-4] }, "-4").ok, true);
+  assert.equal(E.judge({ type: "number", values: [-4] }, "−４").ok, true);
+  assert.equal(E.judge({ type: "number", values: [5] }, "5.2").ok, false);
+  assert.equal(E.judge({ type: "keywords", all: ["b"] }, "看 B 的取值").ok, true);
+  assert.equal(E.judge({ type: "keywords", all: ["b"] }, "A 的取值").ok, false);
+  assert.equal(E.judge({ type: "keywords", any: ["有交互"], negatives: ["没有", "无"] }, "没有交互").ok, false);
+  assert.equal(E.judge({ type: "keywords", any: ["有交互", "存在交互"] }, "存在交互").ok, true);
+  assert.equal(E.judge({}, "随便").ok, false, "未配置规则不得放行");
+});
+
+t("提示阶梯：逐级下台阶，到底后不越界", () => {
+  const { E } = loadEngine();
+  E.start(2000);
+  E.answer("0", 2001);
+  const a = E.hint(2002), b = E.hint(2003), c = E.hint(2004), d = E.hint(2005);
+  assert.equal(a.level, 1);
+  assert.equal(b.level, 2);
+  assert.equal(c.level, 3);
+  assert.equal(c.exhausted, true);
+  assert.equal(d.level, 3, "用完不越界");
+  assert.equal(d.text, c.text);
+  const s = E.load();
+  assert.equal(s.kps.kp1.hints, 3);
+});
+
+t("直接讲：讲解后必须反问验证，验证通过才推进", () => {
+  const { E } = loadEngine();
+  E.start(3000);
+  const r = E.explain(3001);
+  assert.equal(r.ok, true);
+  assert(r.text.length > 10);
+  assert(r.verifyQuestion.includes("变化量"));
+  let s = E.load();
+  assert.equal(s.phase, "verify", "讲解后进入反问");
+  assert.equal(E.currentPrompt(s), r.verifyQuestion);
+  const bad = E.answer("0", 3002);
+  assert.equal(bad.ok, false);
+  s = E.load();
+  assert.equal(s.phase, "verify", "答错仍留在反问");
+  const good = E.answer("-4", 3003);
+  assert.equal(good.ok, true);
+  s = E.load();
+  assert.equal(s.stepIndex, 1, "验证通过才推进");
+  assert.equal(s.kps.kp1.explained, true);
+  assert.equal(s.kps.kp1.verified, true);
+  const taught = s.evidence.filter(e => e.mode === "taught");
+  assert.equal(taught.length, 2, "两次反问都入账");
+  assert.equal(taught[0].verdict, "wrong");
+  assert.equal(taught[1].verdict, "correct");
+});
+
+t("证据入账：用户原话 + 判定 + 时间（含错误答案）", () => {
+  const { E } = loadEngine();
+  E.start(4000);
+  E.answer("我猜是 0", 4001);
+  E.answer("-4", 4002);
+  const s = E.load();
+  assert.equal(s.evidence.length, 2);
+  assert.equal(s.evidence[0].answer, "我猜是 0");
+  assert.equal(s.evidence[0].verdict, "wrong");
+  assert.equal(s.evidence[1].verdict, "correct");
+  assert.equal(typeof s.evidence[0].ts, "number");
+  assert.equal(s.evidence[0].ts, 4001);
+  assert.equal(s.evidence[0].kpId, "kp1");
+});
+
+t("持久化：无 localStorage 安全降级；换引擎实例可续", () => {
+  const store = mkStore();
+  const one = loadEngine(store);
+  one.E.start(5000);
+  one.E.answer("-4", 5001);
+  const two = loadEngine(store);
+  const s = two.E.load();
+  assert(s, "同键重启后能读到");
+  assert.equal(s.stepIndex, 1);
+  assert.equal(s.evidence.length, 1);
+  assert.equal(s.evidence[0].answer, "-4");
+  // 无 localStorage 时也不得抛（内存降级）
+  const noStore = loadEngine();
+  assert.doesNotThrow(() => noStore.E.start(6000));
+  assert(noStore.E.load());
+});
+
+t("课后卡 + 复习队列：1/3/7 天到期推进", () => {
+  const { E } = loadEngine();
+  const now = 1000000000000;
+  E.start(now);
+  finish(E, now);
+  const s = E.load();
+  assert(s.completedAt > 0);
+  const card = E.afterCard(s);
+  assert(card && card.conclusion.includes("交互"));
+  assert(card.stuckPoints.length >= 1);
+  assert(card.nextPromise.includes("下次"));
+  const revs = E.reviews(s);
+  assert.equal(revs.length, 3, "3 个 KP 各一张复习卡");
+  assert(revs.every(r => r.due === s.completedAt + 86400000));
+  assert.equal(E.reviewCount(now, s), 0, "1 天后才到期");
+  assert.equal(E.dueReviews(now + 86400000 + 1, s).length, 3);
+  const first = revs[0];
+  const next = E.markReviewDone(first.id, now + 86400000 + 1);
+  assert.equal(next.interval, 3);
+  assert.equal(next.due, now + 86400000 + 1 + 3 * 86400000);
+  assert.equal(E.reviewCount(now + 86400000 + 1, E.load()), 2);
+  const third = E.markReviewDone(first.id, now + 86400000 + 1);
+  assert.equal(third.interval, 7);
+});
+
+t("交互 SVG：两条线、四个数值点、预测差距 5、不平行标注", () => {
+  const { V } = loadEngine();
+  const plain = V.interactionSVG({});
+  assert.equal((plain.match(/class="sv-line /g) || []).length, 2, "两条线");
+  ["10", "6", "8", "9"].forEach(v => assert(plain.includes(">" + v + "</text>"), "数值点标签 " + v));
+  assert(plain.includes("不平行 = 有交互"));
+  assert(!plain.includes("sv-forecast"), "默认不显示预测");
+  assert(plain.includes("sv-points") || plain.includes("sv-pt"), "数据点可点");
+  const fc = V.interactionSVG({ showForecast: true, selected: "bh_ah", animate: false });
+  assert(fc.includes("sv-forecast"));
+  assert(fc.includes("预测 4"));
+  assert(fc.includes(">5</text>"), "差距标注 5");
+  assert(fc.includes("sv-still"), "reduced-motion 关闭动画");
+  assert(fc.includes("is-sel"), "选中点高亮");
+});
+
+t("自由度 SVG：两种分配都是 8 格；估 AB 时 C/D 列变灰并标注", () => {
+  const { V } = loadEngine();
+  const factors = V.dofSVG("factors");
+  const inter = V.dofSVG("interaction");
+  assert.equal((factors.match(/class="sv-cell/g) || []).length, 8, "4 因素放满 8 格");
+  assert.equal((inter.match(/class="sv-cell/g) || []).length, 8, "估 AB 仍是 8 格");
+  assert(factors.includes("A、B、C、D 各占 2 个自由度"));
+  assert(!factors.includes("牺牲"));
+  assert.equal((inter.match(/class="sv-cell is-lost/g) || []).length, 4, "C/D 两列共 4 格变灰");
+  assert(inter.includes("AB = 4 df（2 列）"));
+  assert(inter.includes("牺牲"));
+  assert(inter.includes("C 列") && inter.includes("D 列"));
+});
+
+t("页面接线：index 加载顺序、书架入口、输入转义", () => {
+  const idx = fs.readFileSync(WWW + "/index.html", "utf8");
+  assert(idx.includes('href="study.css"'));
+  const iStudy = idx.indexOf("rp/study.js");
+  const iVis = idx.indexOf("rp/study_visual.js");
+  const iPage = idx.indexOf("js/app_study.js");
+  const iApp = idx.indexOf('<script src="app.js">');
+  assert(iStudy > 0 && iVis > iStudy && iPage > iVis && iApp > iPage, "加载顺序：引擎→图示→页面→app.js");
+  const shelf = fs.readFileSync(WWW + "/js/app_shelf.js", "utf8");
+  assert(shelf.includes("studyShelfCardHTML()"), "书架入口");
+  const page = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
+  assert(page.includes('value="${esc(draft)}"'), "输入值转义");
+  assert(page.includes("esc(prompt)"), "导师问题转义");
+  assert(page.includes("showStudy"), "页面入口挂 window");
+});
+
+console.log("PASS:", n, "项");
