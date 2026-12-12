@@ -197,6 +197,20 @@ function buildEnv(ls, pkgStore){
   t("入口改名有 toast", /金陵十二钗/.test(toast));
   t("改名后刷新书架", (c.__refreshed || 0) === 1);
 
+  /* 通用首页路由存在时，旧书架不能被残留 RUN 带回详情页。 */
+  let homeRefresh = 0;
+  c.showHomeRoute = () => { homeRefresh++; };
+  c.document = { querySelector: () => null };
+  c.__refreshed = 0;
+  c.uiPrompt = async () => "旧书架新名";
+  asked = await vm.runInContext("bookRenameAsk('r1','红楼梦')", c);
+  t("旧书架保存成功后仍刷新书架", asked === true && c.__refreshed === 1 && homeRefresh === 0);
+  c.document = { querySelector: sel => sel === "#whroot" ? {} : null };
+  c.__refreshed = 0;
+  c.uiPrompt = async () => "新首页新名";
+  asked = await vm.runInContext("bookRenameAsk('r1','红楼梦')", c);
+  t("新首页保存后刷新首页外壳", asked === true && homeRefresh === 1 && c.__refreshed === 0);
+
   /* 恢复入口 */
   c.uiConfirm = async () => true;
   toast = "";

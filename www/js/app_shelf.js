@@ -183,7 +183,9 @@ function bookRenameReset(id, fallback){
 function bookRefreshShelf(){
   try{
     if(typeof NAV !== "undefined" && NAV === "product"){
-      if(typeof showHomeRoute === "function") showHomeRoute();
+      /* 按当前书架外壳刷新：旧书架可能留着上次打开的 RUN，
+       * showHomeRoute 会据此跳回书页，导致保存成功却看不到新名。 */
+      if(typeof document !== "undefined" && document.querySelector("#whroot") && typeof showHomeRoute === "function") showHomeRoute();
       else if(typeof showRuns === "function") showRuns();
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

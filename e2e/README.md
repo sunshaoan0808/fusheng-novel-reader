@@ -121,3 +121,8 @@ bash e2e/run-parallel.sh
   真包各删一个，其余包必须立刻还在（数据层+界面层双验）。真机「删一个、
   列表全空、切换才回来」在 Chromium 两期复现不出，差异只剩手机文件层；
   已在 listPackages 加 localStorage 交叉校验兜底（tests/test_package_index.js）。
+
+书架改名回归：`bash e2e/run-shelfrename.sh [www目录]`。
+真实 Chromium 手机触摸覆盖新首页书架、曾打开内置书的旧书架：按钮命中、弹窗预填、
+空名拒绝、取消、保存后仍显示书架新名、id 不变、刷新持久化与恢复原名。
+旧书架夹具通过真实点按打开书籍，再用阅读器等返回路径的 `showRuns()` 回到书架。
