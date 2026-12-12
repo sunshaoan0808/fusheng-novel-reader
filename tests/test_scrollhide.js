@@ -29,7 +29,7 @@ setItem: (k, v) => { m[k] = String(v);},
 removeItem: k => { delete m[k];},
 key: i => Object.keys(m)[i] || null,
 get length(){ return Object.keys(m).length;}};})();
-let capturedInterval = null;
+let capturedInterval = null, capturedFrame = null;
 const document = {
 body: mkEl(),
 activeElement: null,
@@ -48,6 +48,7 @@ const ctx = {localStorage: ls, document, console,
 alert(){}, confirm(){ return true;}, prompt(){ return null;},
 setTimeout: () => 0, clearTimeout(){},
 setInterval: (fn)=>{ capturedInterval = fn; return 1; }, clearInterval(){},
+requestAnimationFrame: fn=>{capturedFrame=fn;return 1;}, cancelAnimationFrame(){},
 fetch: () => Promise.reject(new Error("no net")),
 scrollTo(){}, devicePixelRatio: 2};
 ctx.window = ctx; ctx.globalThis = ctx;
@@ -206,11 +207,11 @@ insertAdjacentHTML(pos, html){ els["live"] = mkEl(); }});
 els["chatlog"] = log;
 /* P0-4: streamToken 只写"当前在飞轮次+当前会话"的 token；测试先登记一次合法轮次 */
 run("__liveGen = __curGen; __liveKey = chatHistKey();");
-run("streamToken('你')");
+run("streamToken('你')"); capturedFrame(0);
 t("streamToken: 上滑看历史不拽回", log.scrollTop === 100);
 t("streamToken: token照常追加", els["live"].textContent === "你");
 log.scrollTop = 2900; // 回到底部附近
-run("streamToken('好')");
+run("streamToken('好')"); capturedFrame(16);
 t("streamToken: 在底部继续跟随", log.scrollTop === 3000);
 })();
 
@@ -221,13 +222,13 @@ Object.assign(log, {scrollHeight: 3000, scrollTop: 100, clientHeight: 600});
 els["chatlog"] = log;
 const smsg = mkEl(); smsg.querySelector = ()=>null;
 els["smsg-7"] = smsg;
-capturedInterval = null;
+capturedFrame = null;
 run("twStart(7, 'hello', '')");
-t("twStart: 定时器装上", typeof capturedInterval === "function");
-capturedInterval(); // 手动跑一帧
+t("twStart: rAF装上", typeof capturedFrame === "function");
+capturedFrame(0); capturedFrame(45); // 时间累积推进
 t("twStart: 上滑看历史不拽回", log.scrollTop === 100);
 log.scrollTop = 2950;
-capturedInterval();
+capturedFrame(90);
 t("twStart: 在底部继续跟随", log.scrollTop === 3000);
 run("twStop()");
 })();

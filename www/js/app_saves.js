@@ -171,8 +171,9 @@ ov.innerHTML = `<div class="cfbox"><div class="cfttl">${esc(title)}</div><div cl
 + `<label class="cfrow"><input type="checkbox" id="cfcheck_box" checked> ${esc(checkLabel)}</label>`
 + `<div class="cfbtns"><button class="btn ghost" id="cfcheck_cancel">取消</button>`
 + `<button class="btn" id="cfcheck_ok">${esc(okLabel||"确定")}</button></div></div>`;
-document.body.appendChild(ov);
-const done = (v)=>{ ov.remove(); resolve(v); };
+document.body.appendChild(ov); mountModal(ov);
+const done = (v)=>{ unmountModal(ov); resolve(v); };
+ov.__motionClose = ()=>done(false);
 ov.querySelector("#cfcheck_cancel").onclick = ()=>done(null);
 ov.onclick = (e)=>{ if(e.target === ov) done(null); };
 ov.querySelector("#cfcheck_ok").onclick = ()=>done(!!ov.querySelector("#cfcheck_box").checked);
@@ -188,8 +189,9 @@ ov.innerHTML = `<div class="cfbox"><div class="cfttl">${esc(title)}</div><div cl
 + labels.map((l,i)=>`<label class="cfrow"><input type="checkbox" class="cfcheck2_box" data-i="${i}"${i===0?" checked":""}> ${esc(l)}</label>`).join("")
 + `<div class="cfbtns"><button class="btn ghost" id="cfcheck2_cancel">取消</button>`
 + `<button class="btn" id="cfcheck2_ok">${esc(okLabel||"确定")}</button></div></div>`;
-document.body.appendChild(ov);
-const done = (v)=>{ ov.remove(); resolve(v); };
+document.body.appendChild(ov); mountModal(ov);
+const done = (v)=>{ unmountModal(ov); resolve(v); };
+ov.__motionClose = ()=>done(false);
 ov.querySelector("#cfcheck2_cancel").onclick = ()=>done(null);
 ov.onclick = (e)=>{ if(e.target === ov) done(null); };
 ov.querySelector("#cfcheck2_ok").onclick = ()=>{
@@ -222,15 +224,16 @@ function cfDialog(title, bodyHtml, footHtml, opts){
   ov.innerHTML = `<div class="cfbox"><div class="cfttl">${esc(title)}</div>`
     + `<div class="cfbody${opts.scroll ? " scroll" : ""}">${bodyHtml}</div>`
     + `<div class="cfbtns">${footHtml}</div></div>`;
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); mountModal(ov);
   const done = (v)=>{
     if(ov.__closed) return;          /* 遮罩与 Esc 可能同时触发，只结算一次 */
     ov.__closed = true;
-    ov.remove();
+    unmountModal(ov);
     try{ document.removeEventListener("keydown", onKey, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(opts.onClose) opts.onClose(v);
   };
   ov.__forceClose = ()=>done();
+  ov.__motionClose = ()=>done();
   const onKey = (e)=>{ if(e.key === "Escape") done(); };
   try{ document.addEventListener("keydown", onKey, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   ov.onclick = (e)=>{ if(e.target === ov) done(); };

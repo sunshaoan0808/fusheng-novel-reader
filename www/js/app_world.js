@@ -553,7 +553,7 @@ function worldObOpen(){
     document.body.appendChild(ob);
   }
   ob.innerHTML = worldObHTML();
-  ob.classList.add("on");
+  if(typeof openAnimated === "function") openAnimated(ob, "on"); else ob.classList.add("on");
 }
 /* 仪式内换步只重画卡面，不动遮罩与滚动位置 */
 function worldObRender(){
@@ -708,7 +708,7 @@ function worldObPickChar(name){
 function worldObClose(){
   try{
     var ob = document.getElementById("worldob");
-    if(ob) ob.classList.remove("on");
+    if(ob){ if(typeof closeAnimated === "function") closeAnimated(ob, "on"); else ob.classList.remove("on"); }
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
 function worldObFinish(){

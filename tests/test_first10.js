@@ -90,7 +90,7 @@ function loadCtx(o){
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/escutil.js", "js/app_quickcfg.js", "js/app_world.js", "js/app_plotline.js"]){
+  for(const f of ["rp/motion.js", "rp/escutil.js", "js/app_quickcfg.js", "js/app_world.js", "js/app_plotline.js"]){
     if(fs.existsSync(path.join(WWW, f))) vm.runInContext(read(f), ctx, { filename: f });
   }
   ctx.store = store;

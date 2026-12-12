@@ -51,7 +51,7 @@ return zh.find(v => /xiaoxiao|tingting|huihui|yaoyao|female|女/i.test(v.name ||
 function ttsPaint(){ // 只更新气泡 DOM, 不整页重绘(避免滚动跳动)
 if(!TTS_PLAY) return;
 const fg = document.getElementById("vbfg-"+TTS_PLAY.idx);
-if(fg) fg.style.width = Math.round((TTS_PLAY.prog||0)*100) + "%";
+if(fg) fg.style.transform = "scaleX(" + (TTS_PLAY.prog||0) + ")";
 const ic = document.getElementById("vbico-"+TTS_PLAY.idx);
 if(ic) ic.innerHTML = icon("pause",13);
 const b = document.getElementById("vb-"+TTS_PLAY.idx);
@@ -59,7 +59,7 @@ if(b) b.classList.add("playing");
 }
 function ttsPaintStopped(idx){
 const fg = document.getElementById("vbfg-"+idx);
-if(fg) fg.style.width = "0%";
+if(fg) fg.style.transform = "scaleX(0)";
 const ic = document.getElementById("vbico-"+idx);
 if(ic) ic.innerHTML = icon("play",13);
 const b = document.getElementById("vb-"+idx);
@@ -143,7 +143,7 @@ const playing = !!(TTS_PLAY && TTS_PLAY.key===k);
 const dur = window.ttsEstDur(ttsClean(m));
 return `<button class="voicebub${playing?" playing":""}" id="vb-${idx}" onclick="event.stopPropagation();ttsMsg(${jq(idx)})" title="点击播放/暂停">`
 + `<span class="vb-ico" id="vbico-${idx}">${icon(playing?"pause":"play",13)}</span>`
-+ `<span class="vb-bar"><span class="vb-fg" id="vbfg-${idx}" style="width:${playing?Math.round((TTS_PLAY.prog||0)*100):0}%"></span></span>`
++ `<span class="vb-bar"><span class="vb-fg" id="vbfg-${idx}" style="transform:scaleX(${(playing?Math.round((TTS_PLAY.prog||0)*100):0)/100})"></span></span>`
 + `<span class="vb-dur">${window.fmtDur(dur)}</span></button>`;
 };
 
