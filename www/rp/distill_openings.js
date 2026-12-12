@@ -6,6 +6,12 @@
 var DISTILL_OPENINGS = (function(){
 "use strict";
 
+/* 单轮逐人回退上限 (2026-12-12 审计 #21): 批量解析失败/漏人时旧实现
+ * 对每个漏掉的角色再单发一次; 批次多、批量连续失败时调用量会放大。
+ * 每轮 generateAll 最多回退 20 人, 超出部分跳过并计数 (result.fallbackStats),
+ * 已成功的批次不受影响。 */
+var OPENINGS_FALLBACK_MAX = 20;
+
 async function generateOpenings(charName, profileFields, opts){
 opts = opts || {};
 var n = opts.n || 3;
@@ -120,6 +126,7 @@ if(card) items.push({name: name, card: card, fields: card._distill || {}});
 });
 var total = items.length;
 var doneTotal = 0, result = {};
+var fallbackCalls = 0, fallbackSkipped = 0;
 async function gate(){
 while(shouldPause() && !shouldAbort()){
 onProgress(doneTotal, total, "已暂停…");
@@ -157,9 +164,11 @@ var got = map && map[it.name];
 if(got && got.length) save(it.name, it.card, got);
 else miss.push(it);
 });
-// 批量漏了或者整批解析失败 → 单个补（每条只几百字，代价可控）
+// 批量漏了或者整批解析失败 → 单个补；每轮最多回退 OPENINGS_FALLBACK_MAX 人
 for(var k = 0; k < miss.length; k++){
 if(shouldAbort()) break;
+if(fallbackCalls >= OPENINGS_FALLBACK_MAX){ fallbackSkipped += miss.length - k; break; }
+fallbackCalls++;
 try{
 var one = await generateOpenings(miss[k].name, miss[k].fields, {n: n, shouldPause: shouldPause});
 if(one && one.length) save(miss[k].name, miss[k].card, one);
@@ -179,6 +188,12 @@ await runGroup(g);
 var pool = [];
 for(var w = 0; w < Math.min(concurrency, batches.length); w++) pool.push(worker());
 await Promise.all(pool);
+try{
+Object.defineProperty(result, "fallbackStats", {
+value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: OPENINGS_FALLBACK_MAX},
+enumerable: false
+});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return result;
 }
 
@@ -208,6 +223,7 @@ async function generateDynamic(pkgId, name, context){
 return {
 generateOpenings: generateOpenings,
 generateAll: generateAll,
-generateDynamic: generateDynamic
+generateDynamic: generateDynamic,
+FALLBACK_MAX: OPENINGS_FALLBACK_MAX
 };
 })();

@@ -969,6 +969,12 @@ async function distillNovel(chunks, characters, opts){
   return distillNovelLegacy(chunks, characters, opts);
 }
 
+/* 单轮逐人回退上限 (2026-12-12 审计 #21): 批量解析失败/漏角色时旧实现
+ * 对每个缺失角色再单发一次, 大书多块连续失败会把调用量放大回逐人模式。
+ * 本轮最多回退 20 次, 超出部分跳过并计数 (final.fallbackStats), 正常
+ * 批量路径不受影响。 */
+var CORE_FALLBACK_MAX = 20;
+
 /* legacy 路径 (17 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
  * 或逐人 (batchProfiles:false 时)。原 distillNovel 的整轮 legacy 分支原样
  * 抽出, 供整轮路由与分级蒸馏的 batch 组共用; checkpoint 键、任务摊平、
@@ -1038,6 +1044,7 @@ async function distillNovelLegacy(chunks, characters, opts){
   }
 
   var batchOk = 0, batchFallback = 0;
+  var fallbackCalls = 0, fallbackSkipped = 0;
 
   // 逐个补跑（批量里漏掉的角色，或整批解析失败时的兜底）
   async function fallbackOne(chunk, ch){
@@ -1092,6 +1099,8 @@ async function distillNovelLegacy(chunks, characters, opts){
         onProgress(done, total, "批量解析失败，回退逐人 @" + t.chunk.id + (err ? "：" + err.message : ""));
       }
       for(var mi = 0; mi < missing.length; mi++){
+        if(fallbackCalls >= CORE_FALLBACK_MAX){ fallbackSkipped += missing.length - mi; break; }
+        fallbackCalls++;
         batchFallback++;
         await fallbackOne(t.chunk, missing[mi]);
       }
@@ -1121,9 +1130,10 @@ async function distillNovelLegacy(chunks, characters, opts){
   var pool = [];
   for(var w = 0; w < concurrency; w++) pool.push(worker());
   await Promise.all(pool);
-  if(batch && (batchOk || batchFallback)){
+  if(batch && (batchOk || batchFallback || fallbackSkipped)){
     onProgress(done, total, "画像完成：批量 " + batchOk + " 块" +
-      (batchFallback ? "，回退 " + batchFallback + " 次" : ""));
+      (batchFallback ? "，回退 " + batchFallback + " 次" : "") +
+      (fallbackSkipped ? "，回退超限跳过 " + fallbackSkipped + " 次" : ""));
   }
 
   // 合并
@@ -1137,6 +1147,14 @@ async function distillNovelLegacy(chunks, characters, opts){
       };
     }
   });
+  /* 回退计数与 relations/openings 同口径, 挂不可枚举属性供审计/测试读取
+   * (审计 #21; 与进度行里的「回退超限跳过 N 次」同源)。 */
+  try{
+    Object.defineProperty(final, "fallbackStats", {
+      value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: CORE_FALLBACK_MAX},
+      enumerable: false
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return final;
 }
 
@@ -1150,6 +1168,7 @@ return {
   parseBatch: parseBatch,
   PROFILE_FIELDS: PROFILE_FIELDS,
   CORE_FIELDS: CORE_FIELDS,
+  CORE_FALLBACK_MAX: CORE_FALLBACK_MAX,
   FIELD_GROUPS: FIELD_GROUPS,
   FULL_MODE: FULL_MODE,
   countMentions: countMentions,

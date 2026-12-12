@@ -563,6 +563,22 @@ function bootLedger(handlers, counter, extraFiles) {
       st.skippedChunks === 0 && cp["ledger|chT1"] && cp["ledger|chT1"].facts.length === 1);
   }
 
+  /* ── 12. 抽取输出上限动态化 (审计 #16) ─────────────────────────
+   * 旧实现固定 maxTokens:4000, 一次抽本块全部在场角色, 人一多输出被截断。
+   * 现按在场人数 + 块长动态抬, 小块保持 4000, 封顶 12000。 */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const f = L._extractMaxTokens || function(){ return -1; };
+    t("maxTokens: 单人短块保持基线 4000", f(1, 1000) === 4000);
+    t("maxTokens: 每多一人 +800", f(3, 1000) === 4000 + 2 * 800);
+    t("maxTokens: 超 4000 字的长块每满 1000 字 +300", f(1, 6000) === 4000 + 2 * 300);
+    t("maxTokens: 人数与块长叠加", f(3, 5000) === 4000 + 1600 + 300);
+    t("maxTokens: 封顶 12000", f(30, 20000) === 12000);
+    t("maxTokens: 非法入参兜底为基线", f(null, null) === 4000 && f("x", "y") === 4000);
+    t("maxTokens: 导出常量与实现一致", L.EXTRACT_BASE_TOKENS === 4000 && L.EXTRACT_MAX_TOKENS === 12000);
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

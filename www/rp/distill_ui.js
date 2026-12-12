@@ -588,6 +588,21 @@ function selCount(){
   return Object.keys(S.selected).filter(function(k){ return S.selected[k]; }).length;
 }
 
+/* 选角页提示 (2026-12-12 审计 #20): 默认只勾 12 人、候选池上限 100,
+ * 但页面上不提示"还有多少人没选/候选是否被截断", 用户以为全书角色就这些。
+ * 只做文案+计数, 不改默认人数与上限逻辑。 */
+var DISCOVER_CANDIDATE_CAP = 100;
+function unselHintText(total, picked){
+  total = Math.max(0, parseInt(total, 10) || 0);
+  picked = Math.max(0, parseInt(picked, 10) || 0);
+  var unsel = Math.max(0, total - picked);
+  var parts = [];
+  if(unsel > 0) parts.push("还有 " + unsel + " 个角色未选中，不会蒸馏");
+  if(total >= DISCOVER_CANDIDATE_CAP)
+    parts.push("候选已达 " + DISCOVER_CANDIDATE_CAP + " 个上限，可能还有更少出场的角色未列出");
+  return parts.join("；");
+}
+
 /* ── 分级蒸馏档位（2026-12-03 用户拍板）────────────────────────
  * 精蒸 full = 全套逐人链（95 字段）；粗蒸 batch = 批量（18 字段），
  * 事后可单独精蒸补蒸升级。默认按戏份给：发现结果的 importance 是
@@ -899,6 +914,8 @@ function syncSelection(){
   });
   var el = document.getElementById("d_sel_count");
   if(el) el.textContent = selCount();
+  var uh = document.getElementById("d_unsel_hint");
+  if(uh) uh.textContent = unselHintText(S.discovered.length, selCount());
   rememberPick();
 }
 
@@ -955,8 +972,9 @@ function renderDiscover(){
   var inpStyle = "padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)";
   return `<div class="card">
     ${warnHtml}
-    <div style="font-size:calc(13px * var(--fs));margin-bottom:10px">
+    <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">
       发现 <b>${total}</b> 个角色，已选 <b id="d_sel_count">${picked}</b> 个</div>
+    <div id="d_unsel_hint" style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:10px">${esc(unselHintText(total, picked))}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
       <span style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">按戏份取前</span>
       <input id="d_sel_n" type="number" min="1" max="${total}" value="${defN}" style="width:70px;${inpStyle}">
@@ -1338,6 +1356,8 @@ function onImportChange(e){
     S.selected[e.target.getAttribute("data-char")] = !!e.target.checked;
     var el = document.getElementById("d_sel_count");
     if(el) el.textContent = selCount();
+    var uh = document.getElementById("d_unsel_hint");
+    if(uh) uh.textContent = unselHintText(S.discovered.length, selCount());
     rememberPick();
   }
 }
@@ -3138,6 +3158,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   backupCharCard: backupCharCard, restoreBackupCard: restoreBackupCard,
   restoreBackup: restoreBackup, saveCardFor: saveCardFor,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
+  unselHintText: unselHintText,
   /* 命令层二期接通（2026-12-08）：蒸馏启动/单人补蒸的真入口。
    * 只加导出指向既有实现（onStartDistill / startUpgrade），不改行为、不改签名。 */
   startDistill: onStartDistill, startUpgrade: startUpgrade,

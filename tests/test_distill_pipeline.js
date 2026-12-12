@@ -332,6 +332,46 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
       calls.every(c => typeof c[0] === "number" && typeof c[1] === "number" && typeof c[2] === "string"));
   }
 
+  /* ── D8d 审计送审文本: 核心字段优先 + 截断标注 (审计 #19) ─────
+   * 旧实现整份档案 slice(0,5000), 95 字段只审到前 60 来个, 状态弧光/红线等
+   * 核心字段完全没送审。现改为核心字段优先全量送审, 其余按序续接, 超限标注。 */
+  {
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_package.js", "distill_auditor.js"]);
+    const A = sb.DISTILL_AUDITOR;
+    const B = A._buildAuditText || function(){
+      return { text: "", sentFields: [], omittedFields: [], totalFields: 0, truncated: false };
+    };
+    const distill = {};
+    for (let i = 0; i < 200; i++) distill["filler_" + i] = "填充内容".repeat(10);
+    distill.arc_end = "终局弧光核心";     // 核心字段故意排在对象末尾
+    distill.ooc_redline = "越界红线核心";
+    const built = B(distill, 600);
+    t("D8d 核心字段优先送审 (超限仍含 ooc_redline/arc_end)",
+      built.sentFields.indexOf("ooc_redline") >= 0 && built.sentFields.indexOf("arc_end") >= 0);
+    t("D8d 核心字段排在送审文本最前",
+      built.sentFields[0] === "ooc_redline" && built.sentFields[1] === "arc_end");
+    t("D8d 超限部分进 omitted 且 truncated, 已送+未送=总数",
+      built.truncated === true && built.omittedFields.length > 0 &&
+      built.sentFields.length + built.omittedFields.length === built.totalFields);
+    t("D8d 未送字段不出现在正文", built.omittedFields.every(k => built.text.indexOf(k + ":") < 0));
+
+    /* 接线: audit() 的 coverage 反映同一口径 */
+    const P = sb.DISTILL_PACKAGE;
+    const pkg = P.createPackage("审计覆盖书");
+    pkg.characters = [{ name: "甲", importance: 5 }];
+    P.updatePackage(pkg);
+    P.saveCharacterCard(pkg.id, "甲", { name: "甲", _distill: { core_identity: "书生", arc_end: "归隐" } });
+    let userSeen = "";
+    sb.DISTILL_LLM.chat = (msgs) => { userSeen = msgs[1].content;
+      return Promise.resolve({ content: "{\"issues\": [], \"pass\": true}" }); };
+    const ares = await A.audit(pkg.id, "甲", {});
+    t("D8d audit 结果带 coverage (未截断 sent==total==2)",
+      !!ares.coverage && ares.coverage.total === 2 && ares.coverage.sent === 2 &&
+      ares.coverage.truncated === false);
+    t("D8d audit 送审正文包含核心字段 arc_end", userSeen.indexOf("arc_end: 归隐") >= 0);
+  }
+
   /* ── D8c 审计→改动单闭环（2026-11-03）：审计结果此前只有写没有读，
    * 「按此修订」把问题组句喂给 proposeChange 生成提案、确认后落卡。 ── */
   {
@@ -686,6 +726,68 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("R3 已丰富的边不重复请求", calls3 === 0);
   }
 
+  /* ── 回退上限 (审计 #21): 批量失败逐条兜底必须封顶, 不放大回逐人模式 ── */
+  {
+    /* 关系: 30 条边批量全失败 → 4 批 + 最多 20 条回退 */
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_relations.js"]);
+    const R = sb.DISTILL_RELATIONS;
+    const mk = n => Array.from({ length: n }, (_, i) => ({
+      source_character: "甲" + i, target_character: "乙" + i,
+      _both_core: true, _evidence: ["他们在一处说话"]
+    }));
+    let calls = 0;
+    sb.DISTILL_LLM.chat = () => { calls++; return Promise.resolve({ content: "抱歉" }); };
+    const e = mk(30);
+    await R.enrichEdges(e, () => {}, {});
+    const fs = e.fallbackStats || {};
+    t("R4 关系回退封顶 20 (cap=20)", fs.calls === 20 && fs.cap === 20);
+    t("R5 超限 10 条跳过并计数", fs.skipped === 10);
+    t("R6 调用量 = 4 批 + 20 回退 (旧实现为 34)", calls === 24);
+  }
+  {
+    /* 开场白: 25 人批量全失败 → 8 批 + 最多 20 人回退 */
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_package.js", "distill_openings.js"]);
+    const P = sb.DISTILL_PACKAGE, O = sb.DISTILL_OPENINGS;
+    const pkg = P.createPackage("回退上限书");
+    const names = [];
+    for (let i = 0; i < 25; i++) names.push("人" + i);
+    pkg.characters = names.map(n => ({ name: n, importance: 5 }));
+    P.updatePackage(pkg);
+    names.forEach(n => P.saveCharacterCard(pkg.id, n, { name: n, _distill: { core_identity: n } }));
+    let calls = 0;
+    sb.DISTILL_LLM.chat = () => { calls++; return Promise.resolve({ content: "抱歉" }); };
+    const res = await O.generateAll(pkg.id, names, { concurrency: 1 });
+    const fs = res.fallbackStats || {};
+    t("O4 开场白回退封顶 20 (cap=20)", fs.calls === 20 && fs.cap === 20);
+    t("O5 超限 5 人跳过", fs.skipped === 5);
+    t("O6 调用量 = 8 批 + 20 回退 (旧实现为 33)", calls === 28);
+  }
+  {
+    /* 画像 legacy 批量: 25 人批量解析失败 → 1 批 + 最多 20 次回退 */
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_core.js"]);
+    const C = sb.DISTILL_CORE;
+    const names = [];
+    for (let i = 0; i < 25; i++) names.push("甲" + i);
+    const chunk = { id: "c1", stage: "mid", text: names.join("，") + "。" };
+    let batch = 0, single = 0;
+    sb.DISTILL_LLM.chat = (msgs) => {
+      const sys = msgs[0].content || "";
+      if (sys.indexOf("给定人物列表") >= 0) { batch++; return Promise.resolve({ content: "{}" }); }
+      single++;
+      return Promise.resolve({ content: "- **core_identity**: 某人" });
+    };
+    const fin = await C.distillNovel([chunk], names, { batchProfiles: true });
+    const fs = fin.fallbackStats || {};
+    t("C3 画像回退封顶 20 (cap=20)", fs.calls === 20 && fs.cap === 20);
+    t("C4 超限 5 人跳过", fs.skipped === 5);
+    t("C5 批量 1 次 + 回退 20 次 (旧实现为 26)", batch === 1 && single === 20);
+    t("C6 只成功产出前 20 人", Object.keys(fin).filter(k => k.indexOf("甲") === 0).length === 20);
+    t("C7 导出 CORE_FALLBACK_MAX=20", C.CORE_FALLBACK_MAX === 20);
+  }
+
   /* ── 画像与梗概同块产出 ─────────────────────────────────────── */
   {
     const sb = sandbox();
@@ -850,6 +952,15 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     const stale = U.selectionRestore(d, { "已删除的角色": true }, 2);
     t("U16 角色表变了就退回取前 N", stale["林黛玉"] === true && stale["贾宝玉"] === true &&
       stale["薛宝钗"] === false);
+
+    /* 未选人数提示 (审计 #20): 默认只勾 12 人、候选上限 100, 页面须说清
+     * 还有多少人没选、候选是否可能被截断。 */
+    const H = U.unselHintText || function(){ return ""; };
+    t("U17 未选人数提示给出差额", H(20, 12).indexOf("还有 8 个角色未选中") >= 0);
+    t("U18 全选时无未选提示", H(5, 5) === "");
+    t("U19 候选达上限时提示可能截断", H(100, 12).indexOf("100 个上限") >= 0);
+    t("U20 未达上限不提示截断", H(50, 12).indexOf("上限") < 0);
+    t("U21 已选大于总数时不出现负数", H(3, 5).indexOf("-") < 0);
   }
 
   /* ── parseProfile 字段名引号误写容忍（2026-11-29） ─────────────── */

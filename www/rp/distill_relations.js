@@ -126,6 +126,10 @@ function extractPairs(chunks, characters, aliasMap, opts){
 
 var REL_SYS_ONE = "你是关系分析器。根据共现证据提炼人物关系。返回 JSON: {\"relation\": \"关系类型\", \"summary\": \"一句话总结\", \"affinity\": -10到10}";
 var REL_SYS_BATCH = "你是关系分析器。为给定的每一对人物分别提炼关系。返回 JSON: {\"edges\":[{\"a\":\"甲\",\"b\":\"乙\",\"relation\":\"关系类型\",\"summary\":\"一句话总结\",\"affinity\":-10到10}]}。必须为每一对都给出结果，不要合并、不要遗漏。";
+/* 单轮逐条回退上限 (2026-12-12 审计 #21): 批量解析失败时旧实现把本批
+ * 全部边逐条重调, 多批连续失败会把调用量放大回"每条一调"。每轮 enrichEdges
+ * 最多回退 20 条, 超出部分保留原值 (relation 留空, 合并阶段跳过) 并计数。 */
+var REL_FALLBACK_MAX = 20;
 
 // 单条丰富（批量解析失败或只有一条时的兜底）
 async function enrichOne(e){
@@ -191,6 +195,7 @@ async function enrichEdges(edges, onProgress, opts){
   // 续跑时已丰富过的边不重复请求
   var pending = edges.filter(function(e){ return e._both_core && !e.relation; });
   var processed = 0;
+  var fallbackCalls = 0, fallbackSkipped = 0;
   for(var i = 0; i < pending.length; i += batchSize){
     while(shouldPause() && !shouldAbort()){
       if(onProgress) onProgress(processed, pending.length, "已暂停…");
@@ -203,14 +208,22 @@ async function enrichEdges(edges, onProgress, opts){
     if(group.length === 1){
       await enrichOne(group[0]);
     }else if(!(await enrichGroup(group))){
-      // 整批没解析出来（或漏了对），逐条兜底，宁可慢也不能留空
+      // 整批没解析出来（或漏了对），逐条兜底；每轮最多回退 REL_FALLBACK_MAX 条
       for(var k = 0; k < group.length; k++){
+        if(fallbackCalls >= REL_FALLBACK_MAX){ fallbackSkipped += group.length - k; break; }
+        fallbackCalls++;
         await enrichOne(group[k]);
         if(shouldAbort()) break;
       }
     }
     processed += group.length;
   }
+  try{
+    Object.defineProperty(edges, "fallbackStats", {
+      value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: REL_FALLBACK_MAX},
+      enumerable: false
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return edges;
 }
 
@@ -218,6 +231,7 @@ return {
   extractPairs: extractPairs,
   enrichEdges: enrichEdges,
   sentencesOf: sentencesOf,
-  hasExplicitInteraction: hasExplicitInteraction
+  hasExplicitInteraction: hasExplicitInteraction,
+  FALLBACK_MAX: REL_FALLBACK_MAX
 };
 })();

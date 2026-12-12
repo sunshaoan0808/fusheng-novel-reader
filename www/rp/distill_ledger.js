@@ -93,6 +93,25 @@ var EXTRACT_SYSTEM = [
   "7. 本块没有某角色的事实就不要给该角色输出条目; 整块无事实输出 []。"
 ].join("\n");
 
+/* 抽取输出上限 (2026-12-12 审计 #16): 旧实现固定 maxTokens:4000, 一次抽
+ * 本块全部在场角色, 人一多输出必被截断, salvage 只能救回闭合元素, 尾部
+ * 事实整段丢。按在场人数与块长动态抬, 小块保持原 4000 不变:
+ * 每多一人 +800, 超过 4000 字的长块每 1000 字 +300, 封顶 12000。 */
+var EXTRACT_BASE_TOKENS = 4000;
+var EXTRACT_TOKENS_PER_EXTRA_CHAR = 800;
+var EXTRACT_LONG_CHUNK_THRESHOLD = 4000;
+var EXTRACT_TOKENS_PER_EXTRA_1K = 300;
+var EXTRACT_MAX_TOKENS = 12000;
+function extractMaxTokens(presentCount, textLen){
+  var n = Math.max(1, parseInt(presentCount, 10) || 1);
+  var len = Math.max(0, parseInt(textLen, 10) || 0);
+  var extraChars = Math.max(0, len - EXTRACT_LONG_CHUNK_THRESHOLD);
+  var t = EXTRACT_BASE_TOKENS +
+    (n - 1) * EXTRACT_TOKENS_PER_EXTRA_CHAR +
+    Math.floor(extraChars / 1000) * EXTRACT_TOKENS_PER_EXTRA_1K;
+  return Math.min(EXTRACT_MAX_TOKENS, t);
+}
+
 function parseFactArray(content){
   return parseFactArrayDiag(content).arr;
 }
@@ -160,6 +179,7 @@ function salvageFactArray(s, start){
 
 async function extractFacts(chunk, present, digest, aliasIndex, opts){
   var cap = (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000;
+  var excerpt = String(chunk.text || "").slice(0, cap);
   var payload = {
     chunk_id: chunk.id,
     chunk_title: chunk.title || "",
@@ -167,7 +187,7 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
       return {name: ch, aliases: (aliasIndex && aliasIndex[ch]) || []};
     }),
     booked_index: digest,
-    excerpt: String(chunk.text || "").slice(0, cap)
+    excerpt: excerpt
   };
   /* guidance (指定重蒸的理由 + 目标字段) 追加在 system 尾部, 与旧全套链
    * distillOneFull 同口径 (distill_core.js:117)。账本抽取不读它, 精蒸内核下
@@ -176,7 +196,7 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
   var r = await llm().chat([
     {role: "system", content: sys},
     {role: "user", content: JSON.stringify(payload, null, 1)}
-  ], {maxTokens: 4000, signal: opts.signal});
+  ], {maxTokens: extractMaxTokens(present.length, excerpt.length), signal: opts.signal});
   var dg = parseFactArrayDiag(r && r.content);
   if(!dg.arr) throw new Error("抽取解析失败: " + dg.why);
   return dg.arr;
@@ -888,6 +908,9 @@ return {
   _mergeStageFields: mergeStageFields,
   _normQuoteKey: normQuoteKey,
   _countMentions: countMentions,
+  _extractMaxTokens: extractMaxTokens,
+  EXTRACT_BASE_TOKENS: EXTRACT_BASE_TOKENS,
+  EXTRACT_MAX_TOKENS: EXTRACT_MAX_TOKENS,
   TOPUP_MIN_MENTIONS: TOPUP_MIN_MENTIONS
 };
 })();
