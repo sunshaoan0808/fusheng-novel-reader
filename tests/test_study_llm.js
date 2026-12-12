@@ -202,6 +202,17 @@ t("prompt：判分含铁律/知识点/标准结论/用户原话/提示层级/人
   assert.equal(JSON.stringify(f.calls[0].body).includes("sk-test-secret"), false, "Key 不得进 body");
 });
 
+t("prompt：课程末级揭晓答案，LLM hint 始终只给思路或缺口", async () => {
+  const { E } = loadEngine({ role: false });
+  E.start(5100);
+  E.hint(5101);
+  const prompt = E.buildJudgePrompt(E.load(), "我的答案");
+  ["【已用提示层级】1 / 3", "【已用提示层级】x / y 表示已用层级与阶梯总级数",
+    "最终答案只在阶梯最后一级由课程数据提示揭晓，不归 LLM 判分 hint 管",
+    "LLM 的 hint 只给思路或缺口指向（不超过 50 字），永远不得包含最终结论"]
+    .forEach(s => assert(prompt.includes(s), "prompt 缺：" + s));
+});
+
 t("主讲 prompt：苏格拉底约束 + 人设；LLM 台词覆盖脚本", async () => {
   const persona = { name: "林黛玉", novel: "红楼梦", text: "说话方式：敏感细腻，善用反问。" };
   const f = mockFetch(() => reply("你且说说，B 低时 A 升一档，结果变了多少？"));
