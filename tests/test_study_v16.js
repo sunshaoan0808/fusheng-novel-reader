@@ -201,6 +201,12 @@ t("XSS：候选名/书名/人设标注进下拉统一转义", () => {
   assert(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "候选名保留转义文本");
 });
 
+t("确认框走 uiConfirm，不用原生 window.confirm", () => {
+  const src = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
+  assert(!src.includes("window.confirm"), "不得出现原生 window.confirm");
+  assert(src.includes("uiConfirm"), "确认框应走 uiConfirm");
+});
+
 (async () => {
   for(const [name, fn] of tests){ await fn(); n++; console.log("ok -", name); }
   console.log("PASS:", n, "项");

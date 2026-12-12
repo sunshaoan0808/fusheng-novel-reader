@@ -2175,9 +2175,10 @@ window.studyTakeBreak = async ()=>{
   else __studyUI.notice = "已下课。";
   renderStudy();
 };
-window.studyRestart = ()=>{
+window.studyRestart = async ()=>{
   if(typeof ND_STUDY === "undefined" || __studyUI.busy) return;
-  try{ if(window.confirm && !window.confirm("清空本课进度与证据，从头再学一遍？")) return; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof uiConfirm !== "function") return;
+  if(!(await uiConfirm("重学一遍", "清空本课进度与证据，从头再学一遍？", "清空"))) return;
   ND_STUDY.reset();
   __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
@@ -2512,11 +2513,12 @@ window.studyConfirmExtract = ()=>{
   ND_STUDY.setLesson(r.course.id);
   showStudy();
 };
-window.studyDeleteCourse = (id)=>{
+window.studyDeleteCourse = async (id)=>{
   if(typeof ND_STUDY === "undefined") return;
   const L = ND_STUDY.lessonById(String(id || ""));
   if(!L || L.builtin) return;
-  try{ if(window.confirm && !window.confirm("删除课程「" + L.title + "」及其本机进度？教材原文会一并删除。")) return; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof uiConfirm !== "function") return;
+  if(!(await uiConfirm("删除课程", "删除课程「" + esc(L.title) + "」及其本机进度？教材原文会一并删除。", "删除"))) return;
   const r = ND_STUDY.deleteCourse(L.id);
   if(!r.ok){
     __studyUI.extractMsg = r.error || "删除失败。";
