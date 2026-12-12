@@ -136,7 +136,7 @@ function ensureMigrated(){
     roles.distill = {pid: pidMain, model: d.model}; /* 仅覆盖模型名、共用主接口 (用户当前形态) */
   }
   if(main.imgBase || main.imgKey){
-    var pidI = add(main.imgBase || main.base, main.imgKey || main.key, "生图接口");
+    var pidI = add(main.imgBase || main.base, main.imgBase ? (main.imgKey || "") : (main.key || ""), "生图接口");
     if(pidI && main.imgModel) roles.image = {pid: pidI, model: main.imgModel};
   }else if(main.imgModel && pidMain){
     roles.image = {pid: pidMain, model: main.imgModel};
