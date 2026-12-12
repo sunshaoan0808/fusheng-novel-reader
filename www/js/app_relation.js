@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 27：关系档案（角色页 Tab + 经典收录架入口）
+/* 浮生 · app 分段 28：关系档案（角色页 Tab + 经典收录架入口）
  * 2026-12-12 新增（非迁移）：只读展示已有关系记忆（好感/约定/共同经历/学习记录），
  * 不新增采集、不写存储。数据聚合在 rp/relation_archive.js。 */
 let REL_ARCHIVE = { runId: null, name: null, back: null };
