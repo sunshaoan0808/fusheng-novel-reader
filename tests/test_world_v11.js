@@ -77,6 +77,7 @@ function loadCtx(o){
     plotlinePickBook: () => { ctx.__plotbook = 1; },
     plotlinePickStageCalled: 0,
     charDetail: (r, n) => { ctx.__detail = r + "|" + n; },
+    chatWith: (r, n) => { ctx.__chat = r + "|" + n; ctx.NAV = "chat"; ctx.view.innerHTML = "CHAT_PAGE"; },
     groupPicker: () => { ctx.__group = 1; },
     galleryData: () => ({ diary: o.diary || [] }),
     chatAvatarHTML: (r, n) => `<span class="mav">${ESC(n)}</span>`,
@@ -142,15 +143,18 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   c.eval("worldObPickChar('林黛玉')");
   t("选角后到立世界确认", c.eval("__worldOb.step") === 3);
   t("世界名默认书名世界且可改", /id="wob_wname"[^>]*value="红楼梦世界"/.test(ob.innerHTML));
-  t("确认页带书/邻居/起点", ["红楼梦", "林黛玉", "剧情 / 同修 / 群聊 / 日记"].every(s => ob.innerHTML.indexOf(s) >= 0));
+  t("确认页带书/邻居/起点", ["红楼梦", "林黛玉", "说第一句话"].every(s => ob.innerHTML.indexOf(s) >= 0));
 
   c.eval("worldObSetName('大观园');worldObFinish()");
   const rec = JSON.parse(c.store.getItem("nd_world_v1"));
   t("完成写入世界记录", rec.runId === "honglou_full" && rec.name === "大观园" && rec.char === "林黛玉");
   t("完成记 nd_onboarded_v2=1", c.store.getItem("nd_onboarded_v2") === "1");
   t("完成后关闭遮罩", closeOb(c));
-  t("完成后落到新首页世界段", c.NAV === "product" && c.view.innerHTML.indexOf("当前世界") >= 0 && c.view.innerHTML.indexOf("大观园") >= 0);
-  t("世界卡带角色头像组", c.view.innerHTML.indexOf("林黛玉") >= 0 && c.view.innerHTML.indexOf("charDetail(") >= 0);
+  t("完成后直接进入所选角色的对话", c.__chat === "honglou_full|林黛玉" && c.view.innerHTML === "CHAT_PAGE");
+  t("完成后不落世界导航页", c.view.innerHTML.indexOf("当前世界") < 0);
+  c.NAV = "product";
+  c.eval("__worldTab='world';view.innerHTML=worldHomeHTML()");
+  t("世界卡带角色头像组", c.view.innerHTML.indexOf("林黛玉") >= 0 && c.view.innerHTML.indexOf("chatWith(") >= 0);
   t("世界卡四个房间", ["剧情", "同修", "群聊", "日记"].every(s => c.view.innerHTML.indexOf(s) >= 0));
   t("再进首页不再弹", c.eval("worldMaybeOnboard()") === false);
 }
@@ -196,7 +200,7 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   const world = c.view.innerHTML;
   t("世界卡用记录名", world.indexOf("大观园") >= 0);
   t("世界卡列角色（记录角色在前）", world.indexOf("林黛玉") >= 0 && world.indexOf("贾宝玉") >= 0);
-  t("角色进主页复用 charDetail", world.indexOf("charDetail('honglou_full','林黛玉')") >= 0);
+  t("角色头像直达聊天", world.indexOf("chatWith('honglou_full','林黛玉')") >= 0 && world.indexOf("charDetail('honglou_full','林黛玉')") < 0);
   t("房间入口复用现有路径", ["worldRoomGo('honglou_full',0)", "worldRoomGo('honglou_full',1)", "worldRoomGo('honglou_full',2)", "worldRoomGo('honglou_full',3)"].every(s => world.indexOf(s) >= 0));
   t("房间分发到旧路径", ["worldOpenPlot()", "showStudy()", "worldOpenGroup(runId)", "showWorldDiary()"].every(s => c.eval("worldRoomGo.toString()").indexOf(s) >= 0));
 

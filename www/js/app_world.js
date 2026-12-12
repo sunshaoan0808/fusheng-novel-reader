@@ -199,12 +199,17 @@ function worldNowData(){
 function worldNowHTML(){
   var d = worldNowData();
   if(!d.any){
+    var w0 = worldCurrent();
+    var chatLead = (w0.runId && w0.char)
+      ? `<button type="button" class="btn" onclick="chatWith('${jq(w0.runId)}','${jq(w0.char)}')">${worldIcon("chat")} 和 ${__worldEsc(w0.char)} 说句话</button>`
+      : "";
     return `<div class="wh-now empty-state">`
       + `<div class="wh-empty-wide"><div class="wh-ew-k">现在</div>`
       + `<div class="wh-ew-t">手头没有未完的事</div>`
-      + `<div class="wh-ew-d">这不是死胡同：开一课、翻原著共读，或者进书里看看剧情走到哪。数据都只在本机，随时可以回来。</div>`
+      + `<div class="wh-ew-d">这不是死胡同：和住进来的书中人说句话，或者开一课、翻原著共读、进书里看看剧情走到哪。数据都只在本机，随时可以回来。</div>`
       + `<div class="wh-ew-acts">`
-      + `<button type="button" class="btn" onclick="worldOpenNewCourse()">${worldIcon("lightbulb")} 开新课</button>`
+      + chatLead
+      + `<button type="button" class="btn${chatLead ? " ghost" : ""}" onclick="worldOpenNewCourse()">${worldIcon("lightbulb")} 开新课</button>`
       + `<button type="button" class="btn ghost" onclick="worldOpenCoread()">${worldIcon("books")} 共读</button>`
       + `<button type="button" class="btn ghost" onclick="worldOpenPlot()">${worldIcon("clapperboard")} 去剧情</button>`
       + `</div></div></div>`;
@@ -260,7 +265,7 @@ function worldAvatarGroupHTML(w){
     var av = "";
     try{ av = (typeof chatAvatarHTML === "function") ? chatAvatarHTML(w.runId, n, "lg") : __worldEsc(String(n)[0]); }
     catch(e){ av = __worldEsc(String(n)[0]); }
-    return `<button type="button" class="wh-ava" onclick="charDetail('${jq(w.runId)}','${jq(n)}')" aria-label="进入 ${__worldEsc(n)} 的主页">`
+    return `<button type="button" class="wh-ava" onclick="chatWith('${jq(w.runId)}','${jq(n)}')" aria-label="和 ${__worldEsc(n)} 开始对话">`
       + av + `<span class="wh-ava-n">${__worldEsc(n)}</span></button>`;
   }).join("") + `</div>`;
 }
@@ -669,10 +674,10 @@ function worldObWorldHTML(){
     + `<div class="wob-review">`
     + `<div><span class="wob-rk">书</span><span class="wob-rv">${__worldEsc(idx ? (idx.novel || "") : "未选")}</span></div>`
     + `<div><span class="wob-rk">邻居</span><span class="wob-rv">${chars.length ? __worldEsc(chars.join("、")) : "先空着"}</span></div>`
-    + `<div><span class="wob-rk">起点</span><span class="wob-rv">首页「世界」——剧情 / 同修 / 群聊 / 日记四个房间</span></div>`
+    + `<div><span class="wob-rk">起点</span><span class="wob-rv">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话" : "首页「世界」"}</span></div>`
     + `</div>`
     + `<div class="wob-acts"><button type="button" class="btn ghost" onclick="worldObStep(2)">‹ 换角色</button>`
-    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">进入我的世界 →</button></div></div>`;
+    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话 →" : "进入我的世界 →"}</button></div></div>`;
 }
 function worldObStep(n){
   if(!__worldOb) return;
@@ -718,6 +723,12 @@ function worldObFinish(){
   if(rec.runId) worldWrite(WORLD_KEY_V11, JSON.stringify(rec));
   worldWrite(WORLD_OB_KEY, "1");
   worldObClose();
+  /* 仪式终点就是第一句对话：选过角色就直接开聊，不再落世界导航页。 */
+  if(rec.runId && rec.char && typeof chatWith === "function"){
+    try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」立好了，和 " + rec.char + " 说第一句话吧"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    chatWith(rec.runId, rec.char);
+    return;
+  }
   __worldTab = "world";
   showWorldHome();
   try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」已经立好"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }

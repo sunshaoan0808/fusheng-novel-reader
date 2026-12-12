@@ -110,6 +110,8 @@ t("世界书空状态有新增CTA", els["view"].innerHTML.indexOf("新增第一�
 // ---- 设置页可重看 ----
 vm.runInContext("showSettings()", ctx);
 t("设置页有重看引导", els["view"].innerHTML.indexOf("showOnboard(1)") >= 0);
+t("设置页可见快速配置入口", els["view"].innerHTML.indexOf("快速配置") >= 0
+  && els["view"].innerHTML.indexOf("quickCfgOpen") >= 0);
 
 console.log(`onboard: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

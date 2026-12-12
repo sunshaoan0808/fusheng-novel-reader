@@ -735,7 +735,15 @@ if(!cfg.key || !cfg.base || !cfg.model){
     if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function")
       __reviewThread = ND_STUDY.reviewThreadForGroup(CHAT.runId, CHAT.members);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!__reviewThread){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!__reviewThread){
+    /* 价值墙原地拆：留在当前对话上配好地址/模型/Key，配完继续这段对话。 */
+    if(typeof quickCfgOpen === "function"){
+      try{ quickCfgOpen({ from: "chat", draft: text }); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return;
+    }
+    rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return;
+  }
 }
 const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
@@ -784,7 +792,10 @@ if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.r
     if(__reviewDone) return true;
   }
 }
-if(!cfg.key ||!cfg.base ||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;}
+if(!cfg.key ||!cfg.base ||!cfg.model){
+  if(typeof quickCfgOpen === "function"){ quickCfgOpen({ from: "chat" }); return false; }
+  rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;
+}
 const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝发送（不能拿空历史去覆盖） */

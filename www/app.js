@@ -231,7 +231,8 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <input id="c_voice" placeholder="alloy" value="${esc(c.ttsVoice||"")}"></div>
 <div class="btnrow"><button class="btn" id="btn_save_cfg" data-label="保存" onclick="saveCfgUI()">保存</button></div>
 </div>`;
-view.innerHTML = `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
+var __qcfgCard = (typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "";
+view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
 + (hasKey ? "" : apiSecHTML)
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard()
 + `<h2 class="sec setsec">外观</h2>` + `
@@ -545,6 +546,8 @@ resumeOnboard = !localStorage.getItem("nd_onboarded");
 if(resumeOnboard) localStorage.setItem("nd_onboard_state", "role");
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(resumeOnboard){ setNav("chat"); showOnboard(2); }
+/* 从对话页「更多设置」过来的：保存成功后回原角色并回填草稿，不把用户丢在设置页。 */
+try{ if(typeof quickCfgAfterSave === "function") quickCfgAfterSave(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 function __apiHdrSafe(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
 function __apiFetchSafe(url, opts){ return (typeof window !== "undefined" && typeof window.__apiFetch === "function") ? window.__apiFetch(url, opts) : fetch(url, opts); }
