@@ -323,6 +323,11 @@ body{
 @keyframes msgin{from{opacity:0; transform:translateY(7px);} to{opacity:1; transform:none;}}
 @media (prefers-reduced-motion:reduce){.msg:last-child{animation:none;}}
 .msg.me{align-self:flex-end;}
+/* 2026-12-13 真机旧报：点按我方消息弹工具条时，.msgtools 的固有宽度把
+   shrink-to-fit 的 .msg.me 撑宽，气泡随 align-self:flex-end 左移、宽度跳变
+   （360x800 实测 x -67px / width +67px；工具条消失再弹回 = 横向跳动）。
+   我方消息行占满整行，列内右对齐，气泡宽度只由正文决定。 */
+.msg.me:not(.narr){align-self:stretch;}
 .msg.me .who{text-align:right;}
 .msg .who{font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-bottom:3px; letter-spacing:.05em;
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
@@ -339,6 +344,12 @@ body{
   transition:border-color .12s ease;
 }
 /* 正文气泡不做按压缩放：正文是阅读面不是按钮，:active scale 会让整段文字点一下缩一下再弹回（2026-12-03 用户实报） */
+/* 2026-12-13 真机旧报复燃：a11y.js 会给带 onclick 的 .msg 补 role="button"，
+   ui42.css 的 [role="button"]:active{transform:scale(.97)} 于是命中整条消息，
+   点正文仍会缩一下再弹回（7ef0ca6 只摘了 .bubble:active，漏了这条链）。
+   消息行是阅读面不是按钮：按住不缩放，transition 也不带 transform。 */
+#chatlog .msg[role="button"]{transition:background-color .12s ease;}
+#chatlog .msg[role="button"]:active{transform:none;}
 .bubble p{margin:.4em 0;} .bubble p:first-child{margin-top:0;} .bubble p:last-child{margin-bottom:0;}
 .bubble ul{margin:.4em 0; padding-left:1.2em;}
 .bubble code{background:var(--bg); padding:1px 6px; border-radius:5px; font-size:calc(13px * var(--fs)); color:var(--gold-soft);}
@@ -727,6 +738,11 @@ body.chatmode.bars-light .typing{ color:#6b5c42; }
 
 /* 消息工具条（点按浮现） */
 .msgcol{ min-width:0; }
+/* 2026-12-13 真机旧报（续）：我方消息列占满整行、列内右对齐——工具条浮现时
+   .msgtools 的固有宽度不再撑宽消息列，气泡 x/宽度不跳（原 shrink-to-fit 下
+   360x800 实测 x -67px / width +67px）。 */
+.msg.me:not(.narr) .msgcol{display:flex; flex-direction:column; align-items:flex-end;}
+.msg.me:not(.narr) .msgcol > .bubble{max-width:100%;}
 .msgtools{ display:none; gap:6px; margin-top:6px; flex-wrap:wrap; }
 .msg.show-tools .msgtools{ display:flex; }
 .msgtools button{
