@@ -166,13 +166,13 @@ const twFinishSrc = extract("window.twFinish = ()=>{");
 let cleared = 0, rendered = 0;
 const sandbox = {
 TW: { timer: 123, key: "k", idx: 0 },
-clearInterval: (t)=>{ cleared++; },
+cancelAnimationFrame: (t)=>{ cleared++; },
 renderChat: ()=>{ rendered++; },
 window: {}
 };
-const run = new Function("TW", "clearInterval", "renderChat", "window",
+const run = new Function("TW", "cancelAnimationFrame", "renderChat", "window",
 twStopSrc + "\n" + twFinishSrc + "\nreturn window.twFinish;");
-const twFinish = run(sandbox.TW, sandbox.clearInterval, sandbox.renderChat, sandbox.window);
+const twFinish = run(sandbox.TW, sandbox.cancelAnimationFrame, sandbox.renderChat, sandbox.window);
 twFinish();
 ok("L1 twFinish: 停定时器 + 整页重渲染出全文", cleared === 1 && rendered === 1 && sandbox.TW.timer === null);
 cleared = 0; rendered = 0;

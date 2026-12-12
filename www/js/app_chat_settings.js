@@ -9,6 +9,7 @@ window.openAssistant = ()=>{
      补一层遮罩压暗，抽屉才有"浮起来"的层次。 */
   var sc = document.createElement("div");
   sc.id = "asst_scrim";
+  sc.__motionClose = ()=>closeAssistant();
   sc.onclick = function(){ closeAssistant(); };
   document.body.appendChild(sc); mountModal(sc);
   var w = document.createElement("div");
@@ -389,7 +390,7 @@ function asstSetStopVisible(v){
  * - 恢复只有两条路: 真滑到底, 或点按正文; 停滑绝不自恢复 —— 点按呼出在
  *   决策时刻看最近一次 scroll 事件 (<600ms 视为止滑, 不呼出), 不用触摸快照;
  * - 生成中不收起 (停止键随时可达); 一轮开始若正沉浸先恢复 (asstSetStopVisible);
- * - 收起走实测高度动画: msgs 是 flex:1 吸收高度变化, scrollTop 不动, 位置不跳。 */
+ * - 收起仅改变 chrome 的 opacity/transform，保留占位，不扩大 msgs 阅读区。 */
 var __asstImm = null;
 function asstImmEls(){
   var w = document.getElementById("asst_win"); if(!w) return null;

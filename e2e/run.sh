@@ -15,4 +15,6 @@ S1=$?
 # 人物收纳（S5-S7）套件：收录资格 / 升降级 / 整本重蒸告知 / 整理角色
 E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/cast-collect.mjs
 S2=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ]
+E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/animation.mjs
+S3=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ]

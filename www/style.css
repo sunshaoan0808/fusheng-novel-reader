@@ -357,7 +357,7 @@ body{
 .typing{align-self:flex-start; padding:8px 4px; display:flex; gap:4px; align-items:center;
   font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
 .typing i{width:6px; height:6px; border-radius:50%; background:var(--gold); opacity:.4;
-  animation:tdot calc(var(--dur-wait) * var(--anim-mult,1)) infinite var(--ease-enter);}
+  animation:tdot calc(var(--dur-wait) * var(--anim-mult,1)) infinite var(--ease-breath);}
 .typing i:nth-child(2){animation-delay:calc(var(--dur-ui) * 0.769231 * var(--anim-mult,1));}
 .typing i:nth-child(3){animation-delay:calc(var(--dur-ui) * 1.538462 * var(--anim-mult,1));}
 @keyframes tdot{0%,100%{opacity:.25; transform:none;} 50%{opacity:1; transform:translateY(-3px);}}
@@ -769,7 +769,7 @@ textarea:focus-visible, [role="button"]:focus-visible{
   position:fixed; left:50%; bottom:96px; transform:translateX(-50%) translateY(16px);
   background:var(--bg2); border:1px solid var(--gold); color:var(--ink);
   border-radius:12px; padding:10px 18px; font-size:calc(13px * var(--fs)); z-index:var(--z-toast);
-  opacity:0; transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); pointer-events:none; max-width:82vw; text-align:center;
+  opacity:0; transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); pointer-events:none; max-width:82vw; text-align:center;
 }
 .achv-toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
 /* 成就 toast 与通用 rpToast 同类名同位置会叠在一起（aibox P2）: 成就的往上错一层 */
@@ -1856,7 +1856,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
      避免两条等优先级的规则互相覆盖。 */
   opacity:var(--fab-o,1); transform:scale(var(--fab-s,1));
   pointer-events:var(--fab-pe,auto);
-  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
+  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
 }
 #asst_fab.away{ --fab-o:0; --fab-s:.6; --fab-pe:none; }
 /* P0-2：实测聊天输入栏 113px 高、「发送」键在 y=653..697，悬浮球无论放
@@ -1971,7 +1971,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
    （#view > * 与 .chargrid .charcard），穿越模式卡复用同一条 cardin
    却漏在外面；按压的 scale 缩放一条都没覆盖。
 
-   刻意不用 "* { animation: none !important  var(--ease-enter)}" 通配：.immhint 的 reduce
+   刻意不用 "* { animation: none !important}" 通配：.immhint 的 reduce
    分支靠 2.6s 的淡出把提示留在屏上，通配会让它一闪即逝。 */
 
 /* ============ P1-19 详情页 CTA：sticky 底部单条 ============

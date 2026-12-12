@@ -31,9 +31,9 @@ const colRule = (css.match(/\.msgcol\s*\{[^}]*\}/) || [""])[0];
 ok(".msgcol has min-width:0", /min-width\s*:\s*0/.test(colRule));
 
 // 4) 工具条仍是点按浮现(默认隐藏), 修法没把常显写死
-ok(".msgtools default display:none kept", /display\s*:\s*none/.test(toolsRule));
-ok(".msg.show-tools .msgtools display:flex kept",
-  /\.msg\.show-tools\s+\.msgtools\s*\{[^}]*display\s*:\s*flex/.test(css));
+ok(".msgtools default hidden and reserves flow", /visibility\s*:\s*hidden/.test(toolsRule));
+ok(".msg.show-tools .msgtools visible on request",
+  /\.msg\.show-tools\s+\.msgtools\s*\{[^}]*visibility\s*:\s*visible/.test(css));
 
 // 5) 工具条(${extra})仍在 msgcol 内部: 顺序 bubble -> ${extra} -> 闭合
 //    (S5 已移除时间戳, S6 姓名行改为条件渲染)

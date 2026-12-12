@@ -718,11 +718,11 @@ __liveText = "";
 }
 __liveText += tok;
 if(__liveRaf) return;   /* 本帧已排期，继续累积即可 */
-const streamKey = chatHistKey();
+const streamKey = chatHistKey(), streamGen = __curGen;
 const streamElement = live;
 const flush = ()=>{
 __liveRaf = 0;
-if(chatHistKey() !== streamKey || document.getElementById("live") !== streamElement) return;
+if(document.hidden || __curGen !== streamGen || chatHistKey() !== streamKey || document.getElementById("live") !== streamElement) return;
 const el = document.getElementById("live");
 const lg = $("#chatlog");
 if(!el || !lg) return;

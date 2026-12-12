@@ -9,6 +9,6 @@ let pass = 0, fail = 0;
 const t = (name, cond) => { cond ? pass++ : fail++; console.log((cond ? "  ok: " : "  FAIL: ") + name); };
 t("无 .bubble:active 缩放规则", !/\.bubble:active\s*\{[^}]*scale/.test(css));
 t(".bubble transition 不含 transform", !/\.bubble\{[^}]*transition:[^;}]*transform/.test(css));
-t("按钮类按压反馈仍在（.btn:active 未误伤）", /\.btn:active\{transform:scale/.test(css));
+t("按钮类按压反馈仍在（.btn:active 未误伤）", /\.btn:active\{transform:var\(--press-sm\)/.test(css));
 console.log(`bubble_press: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

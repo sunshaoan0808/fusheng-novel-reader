@@ -266,7 +266,7 @@ body:not(.chatmode) #asst_fab{ display:none; }
   @keyframes inkin{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
   /* 新消息浮现：气泡/分排块依次淡入上浮 */
   #chatlog .msg.msg-new{ animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
-  /* 按压微缩：全局 button:active 已有 scale(.96)，这里补过渡与非 button 的可点块 */
+  /* 按压微缩：全局 button:active 已使用 press-sm，这里补过渡与非 button 的可点块 */
   .resume, .recent, .hubtile, .hubassist, .drawer .dtile, .chx-act, .chx-back, .bw-card, [role="button"]{ transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); }
   [role="button"]:active{ transform:var(--press-sm); }
   .resume:active, .hubtile:active{ transform:var(--press-lg); }
