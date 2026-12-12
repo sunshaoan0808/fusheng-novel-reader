@@ -281,3 +281,47 @@
   .wob-chars{ grid-template-columns:repeat(2,1fr); }
   .wh-rooms{ grid-template-columns:1fr; }
 }
+
+/* ---------- 对话页原地配置（首次十分钟 2026-12-12） ---------- */
+.qcfg{
+  position:fixed; inset:0; z-index:var(--z-overlay);
+  display:none; align-items:flex-end; justify-content:center;
+}
+.qcfg.on{ display:flex; }
+.qcfg-scrim{ position:absolute; inset:0; background:rgba(0,0,0,.58); }
+.qcfg-card{
+  position:relative; width:100%; max-width:520px; max-height:88vh; overflow:auto;
+  background:var(--bg2); border:1px solid var(--line); border-bottom:0;
+  border-radius:20px 20px 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  box-shadow:0 -12px 40px rgba(0,0,0,.42);
+  animation:qcfgin calc(.2s * var(--anim-mult,1)) var(--ease-out) both;
+}
+@keyframes qcfgin{ from{ transform:translateY(14px); opacity:.4; } to{ transform:none; opacity:1; } }
+.qcfg-k{ font-size:calc(11px * var(--fs)); letter-spacing:.2em; color:var(--gold); text-align:center; }
+.qcfg-t{
+  font-family:var(--serif); font-size:calc(21px * var(--fs)); line-height:1.4;
+  color:var(--gold-soft); text-align:center; font-weight:700; letter-spacing:.06em; margin:7px 0 0;
+}
+.qcfg-d{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin:10px 0 16px; }
+.qcfg-label{ display:block; font-size:calc(12px * var(--fs)); color:var(--ink-faint); letter-spacing:.08em; margin:12px 0 6px; }
+.qcfg-input{
+  width:100%; box-sizing:border-box; background:var(--bg); color:var(--ink);
+  border:1px solid var(--line); border-radius:10px; padding:11px 12px;
+  font-size:calc(14px * var(--fs)); outline:none;
+}
+.qcfg-input:focus{ border-color:var(--gold-deep); }
+.qcfg-err{ min-height:16px; margin-top:4px; font-size:calc(11.5px * var(--fs)); color:#e08a86; line-height:1.5; }
+.qcfg-acts{ display:flex; gap:8px; margin-top:8px; }
+.qcfg-acts .btn{ flex:1; min-height:46px; }
+.qcfg-more{
+  display:block; width:100%; margin-top:10px; padding:9px;
+  background:none; border:0; color:var(--ink-faint); cursor:pointer;
+  font-size:calc(12px * var(--fs));
+}
+.qcfg-more:active{ color:var(--gold-soft); }
+.qcfg-setcard{ border-color:var(--gold-deep); background:rgba(212,162,78,.05); }
+.qcfg-setcard .btn{ margin-top:8px; }
+@media (min-width:640px){
+  .qcfg{ align-items:center; }
+  .qcfg-card{ border-radius:18px; border-bottom:1px solid var(--line); padding-bottom:18px; max-width:460px; }
+}

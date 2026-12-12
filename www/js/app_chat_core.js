@@ -764,7 +764,8 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <h3>设置</h3>
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
 </div>
-${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口，先去「我的 · 设置」里填 API 地址/Key/模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
+${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}`;
+try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
