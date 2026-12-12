@@ -65,6 +65,10 @@ var __studyUI = {
   goalMsg: "",
   goalMsgBad: false,
   goalBusy: false,
+  /* v16：讲师选择（导入面板 / 课程页） */
+  importTutor: "",
+  tutorMsg: "",
+  tutorMsgBad: false,
   habitText: "",
   habitMsg: "",
   habitMsgBad: false
@@ -141,6 +145,96 @@ function studyTutorName(){
   try{ if(typeof ND_STUDY !== "undefined" && ND_STUDY.tutorPersona) return ND_STUDY.tutorPersona().name; }catch(e){ /* fallback */ }
   return "吴用";
 }
+
+/* v16：讲师候选（各书重点角色 + 经典收录）与按课程换讲师。
+ * 候选只来自 ND_STUDY.tutorOptions()，页面只负责渲染与转义。 */
+function studyTutorOptions(){
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.tutorOptions === "function")
+      return ND_STUDY.tutorOptions() || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return [];
+}
+function studyTutorOptionHTML(cur, opts){
+  return (opts || studyTutorOptions()).map(e =>
+    `<option value="${esc(e.id)}"${esc(e.id === cur ? " selected" : "")}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}${e.persona ? esc("（小助手）") : ""}</option>`
+  ).join("");
+}
+/* 课程页/教材导入页共用的讲师选择条；默认项始终保留「跟随默认」。 */
+function studyTutorPanelHTML(L){
+  if(!L) return "";
+  const opts = studyTutorOptions();
+  let cur = "";
+  try{ cur = (typeof ND_STUDY !== "undefined" && ND_STUDY.courseTutorId) ? ND_STUDY.courseTutorId(L) : ""; }catch(e){ cur = ""; }
+  /* 角色被移出候选（删包/降配角）后旧引用失效：下拉按「跟随默认」显示，别留空选项。 */
+  if(cur && !opts.some(e => e.id === cur)) cur = "";
+  let def = "吴用";
+  try{ def = (typeof ND_STUDY !== "undefined" && ND_STUDY.defaultTutorName) ? ND_STUDY.defaultTutorName(L) : "吴用"; }catch(e){ def = "吴用"; }
+  return `<div class="study-tutor-pick card"><label for="studyTutorPick">主讲导师</label>`
+    + `<select id="studyTutorPick" class="study-import-select" onchange="studyTutorPick(this.value)">`
+    + `<option value=""${esc(cur ? "" : " selected")}>跟随默认（${esc(def)}）</option>`
+    + studyTutorOptionHTML(cur, opts)
+    + `</select>`
+    + `<div class="hint">当前主讲：${esc(studyTutorName())}。换讲师后，后续提问、判分和课后日记都会改用这位角色的口吻。</div>`
+    + (__studyUI.tutorMsg ? `<div class="study-msg${__studyUI.tutorMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.tutorMsg)}</div>` : "")
+    + `</div>`;
+}
+/* 内置书的角色卡按需加载：选中内置书 lead 后先拉 run 数据，再重渲染取人设文本。 */
+var __studyTutorPrefetch = "";
+function studyPrefetchTutorRun(){
+  let ref = null;
+  try{
+    if(typeof ND_STUDY !== "undefined" && ND_STUDY.courseTutorRef)
+      ref = ND_STUDY.courseTutorRef(ND_STUDY.currentLesson());
+  }catch(e){ ref = null; }
+  if(!ref || !ref.pkgId) return;
+  const data = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
+  const idx = (data && data.index) || [];
+  if(!idx.some(r => r && r.run_id === ref.pkgId)) return;
+  if(data.runs && data.runs[ref.pkgId]) return;
+  if(typeof RP_LAZY === "undefined" || !RP_LAZY.ensureRun) return;
+  if(__studyTutorPrefetch === ref.pkgId) return;
+  __studyTutorPrefetch = ref.pkgId;
+  const mount = __studyUI.mount;
+  RP_LAZY.ensureRun(ref.pkgId).then(() => {
+    __studyTutorPrefetch = "";
+    if(__studyUI.mount === mount) renderStudy();
+  }).catch(() => { __studyTutorPrefetch = ""; });
+}
+/* 蒸馏包模块按需加载：加载成功后候选表才会出现「收纳分流后的 lead」。 */
+var __studyPkgLoading = false;
+function studyEnsurePackageLeads(){
+  if(typeof DISTILL_PACKAGE !== "undefined") return;
+  if(__studyPkgLoading) return;
+  if(typeof RP_LAZY === "undefined" || !RP_LAZY.ensureGroup) return;
+  __studyPkgLoading = true;
+  const mount = __studyUI.mount;
+  RP_LAZY.ensureGroup("pkg").then(() => {
+    __studyPkgLoading = false;
+    if(typeof DISTILL_PACKAGE !== "undefined" && __studyUI.mount === mount) renderStudy();
+  }).catch(() => { __studyPkgLoading = false; });
+}
+window.studyTutorPick = (id)=>{
+  if(typeof ND_STUDY === "undefined") return;
+  const L = ND_STUDY.currentLesson();
+  if(!L) return;
+  let r = null;
+  try{ r = ND_STUDY.setCourseTutor(L.id, id); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.tutorMsg = (r && !r.ok) ? ((r && r.error) || "换讲师失败，请重试。") : "";
+  __studyUI.tutorMsgBad = !!(r && !r.ok);
+  if(r && r.ok){
+    __studyUI.tutorKey = "";
+    __studyUI.tutorText = "";
+    __studyUI.tutorSource = "";
+    __studyUI.sparringKey = "";
+    __studyUI.sparringText = "";
+    __studyUI.sparringBusy = false;
+    __studyUI.notice = "讲师已切换为 " + ((r.persona && r.persona.name) || "默认导师") + "。";
+  }
+  renderStudy();
+  studyPrefetchTutorRun();
+};
 /* 轻提示：判分失败与台词失败可能同屏发生，不互相覆盖。 */
 function studyNotice(msg){
   const m = String(msg || "");
@@ -484,8 +578,7 @@ function studyGoalTypeLabel(t){
 function studyGoalPanelHTML(){
   if(!__studyUI.goalOpen) return "";
   const type = __studyUI.goalType || "creative";
-  let classics = [];
-  try{ classics = ND_STUDY.classicOptions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const tutors = studyTutorOptions();
   const titles = { creative: "创作目标（作品名）", prep: "课题", habit: "习惯名称" };
   const texts = {
     creative: "想写什么、给谁看？例如：写一首关于台风的短诗，给一个刚失恋的朋友。",
@@ -505,11 +598,12 @@ function studyGoalPanelHTML(){
     + `<label for="studyGoalText">${type === "habit" ? "打卡说明（可选）" : "目标说明"}</label>`
     + `<textarea id="studyGoalText" oninput="__studyUI.goalText=this.value" placeholder="${esc(texts[type])}">${esc(__studyUI.goalText)}</textarea>`
     + `<label for="studyGoalTutor">导师（从经典收录选）</label>`
+    + `<div class="hint">候选已放开到各书重点角色（按书名标注），经典收录也在列；不选时由吴用带这一步。</div>`
     + `<select id="studyGoalTutor" class="study-import-select" onchange="__studyUI.goalTutor=this.value">`
     + `<option value="">吴用（默认导师）</option>`
-    + classics.map(e => `<option value="${esc(e.id)}"${e.id === __studyUI.goalTutor ? " selected" : ""}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}</option>`).join("")
+    + studyTutorOptionHTML(__studyUI.goalTutor)
     + `</select>`
-    + (classics.length ? "" : `<div class="hint">经典收录里还没有角色；不选导师时由吴用带这一步。</div>`)
+    + (tutors.length ? "" : `<div class="hint">还没有可选的重点角色；不选导师时由吴用带这一步。</div>`)
     + (__studyUI.goalMsg ? `<div class="study-msg${__studyUI.goalMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.goalMsg)}</div>` : "")
     + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyGoalCancel()">取消</button>`
     + `<button class="btn" type="button" onclick="studyGoalSave()"${__studyUI.goalBusy ? " disabled" : ""}>${__studyUI.goalBusy ? "创建中…" : "创建目标"}</button></div></div>`;
@@ -739,6 +833,11 @@ function studyImportPanelHTML(){
     + `单块上限 ${chunk} 字；单次导入上限 ${max} 字。PDF 暂不支持（纯前端无法可靠取文本层）。</div>`
     + `<label for="studyImportTitle">教材标题</label>`
     + `<input id="studyImportTitle" type="text" autocomplete="off" maxlength="120" value="${esc(__studyUI.importTitle)}" oninput="__studyUI.importTitle=this.value;__studyUI.importTitleAuto=false" placeholder="例如：实验设计讲义">`
+    + `<label for="studyImportTutor">主讲导师</label>`
+    + `<select id="studyImportTutor" class="study-import-select" onchange="__studyUI.importTutor=this.value">`
+    + `<option value="">吴用（默认导师）</option>`
+    + studyTutorOptionHTML(__studyUI.importTutor)
+    + `</select>`
     + (book ? studyImportBookHTML(book, max)
       : `<label for="studyImportText">教材正文</label>`
         + `<textarea id="studyImportText" oninput="__studyUI.importText=this.value" placeholder="把教材文本粘贴到这里…">${esc(__studyUI.importText)}</textarea>`)
@@ -1711,6 +1810,11 @@ function renderStudy(){
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
   html += studyCoursesHTML();
   if(__studyUI.goalOpen) html += studyGoalPanelHTML();
+  if(!__studyUI.importing && L) html += studyTutorPanelHTML(L);
+  if(!__studyUI.importing){
+    studyEnsurePackageLeads();
+    studyPrefetchTutorRun();
+  }
 
   if(__studyUI.importing){
     html += studyImportPanelHTML();
@@ -1879,6 +1983,9 @@ function showStudy(){
   __studyUI.kpMapOpen = false;
   __studyUI.importing = false;
   __studyUI.importMsg = "";
+  __studyUI.importTutor = "";
+  __studyUI.tutorMsg = "";
+  __studyUI.tutorMsgBad = false;
   __studyUI.extractMsg = "";
   __studyUI.extracting = false;
   __studyUI.preview = null;
@@ -2140,6 +2247,7 @@ window.studyImportStart = ()=>{
   __studyUI.goalOpen = false;
   __studyUI.goalMsg = "";
   __studyUI.importing = true;
+  __studyUI.importTutor = "";
   __studyUI.importMsg = "";
   __studyUI.importMsgBad = false;
   __studyUI.importBusy = false;
@@ -2297,7 +2405,8 @@ window.studyImportSave = ()=>{
       title: __studyUI.importTitle,
       text: __studyUI.importText,
       fileName: __studyUI.importFileName,
-      sourceType: __studyUI.importFileName ? "file" : "paste"
+      sourceType: __studyUI.importFileName ? "file" : "paste",
+      tutor: __studyUI.importTutor
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   __studyUI.importBusy = false;
@@ -2312,6 +2421,7 @@ window.studyImportSave = ()=>{
   __studyUI.importText = "";
   __studyUI.importFileName = "";
   __studyUI.importMsg = "";
+  __studyUI.importTutor = "";
   __studyUI.section = "all";
   __studyUI.importTitleAuto = true;
   studyImportResetEpub();

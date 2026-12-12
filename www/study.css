@@ -285,6 +285,9 @@
   border-radius:9px; border:1px solid var(--line); background:var(--bg2);
   color:var(--ink); font:inherit; font-size:calc(12.5px * var(--fs));
 }
+.study-tutor-pick{ margin:10px 0; }
+.study-tutor-pick label{ display:block; font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); margin:2px 0 4px; }
+.study-tutor-pick .hint{ margin-top:2px; }
 .study-extract{ margin:10px 0; }
 .study-import input[type=file]{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); max-width:100%; }
 .study-import-acts{ display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }

@@ -75,18 +75,34 @@ var PERSONA_KEYS = [
   ["key_bonds", "重要关系"], ["background", "背景"], ["life_experience", "经历"],
   ["moral_bottom_line", "底线"], ["pressure_truth", "压力下的真面目"], ["ooc_redline", "绝不可违背的红线"]
 ];
-function buildPersonaText(pkgId, name){
-  if(typeof DISTILL_PACKAGE === "undefined") return "";
-  var card = null;
-  try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+function personaTextFromCard(card){
   if(!card) return "";
-  var d = (card._distill && Object.keys(card._distill).length) ? card._distill : card;
+  var d = (card._distill && Object.keys(card._distill).length) ? card._distill : (card.fields || card);
   var lines = [];
   PERSONA_KEYS.forEach(function(pair){
     var v = d[pair[0]] != null ? d[pair[0]] : card[pair[0]];
     if(v != null && String(v).trim()) lines.push(pair[1] + ": " + String(v).trim().slice(0, 200));
   });
   return lines.join("\n").slice(0, 1500);
+}
+/* 蒸馏包卡优先；包模块未加载时回落内置书的 __DATA__.rp_cards（结构同字段名）。
+ * 内置书 run 数据按需加载，未拉到时返回空串，调用方按无卡处理，不编造。 */
+function buildPersonaText(pkgId, name){
+  var card = null;
+  try{
+    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && typeof DISTILL_PACKAGE.getCharacterCard === "function")
+      card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!card){
+    try{
+      var data = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
+      var cards = (data && data.rp_cards && data.rp_cards[pkgId]) || [];
+      for(var i = 0; i < cards.length; i++){
+        if(cards[i] && cards[i].name === name){ card = cards[i]; break; }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return personaTextFromCard(card);
 }
 
 return {

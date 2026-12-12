@@ -21,6 +21,7 @@ var ACTIVITY_KEY = "nd_study_activity";  /* v4：日期 → 课 → 步数 */
 var REMIND_KEY = "nd_study_reminded";    /* v6：心跳提醒复习的日期守卫（YYYY-MM-DD） */
 var DIARY_KEY = "rp_wire_diary_v1";      /* 现有日记存储（createDiary 快照） */
 var PROFILE_NOTE_KEY = "nd_study_profile_note"; /* v8：导师寄语缓存（只清它，不动课程进度） */
+var TUTOR_KEY = "nd_study_tutor_v1";     /* v16：内置课的讲师选择（课程库里的课直接写 tutorRef） */
 
 /* v8：学习者画像口径。样本少于 3 个知识点时不生成结论，也不注入导师 prompt。 */
 var PROFILE_MIN_KPS = 3;
@@ -1290,6 +1291,11 @@ function importCourse(data){
   var parsed = parseMaterial(text, title);
   if(!parsed.sections.length) return { ok: false, error: "没有读到可导入的正文。" };
   var now = Date.now();
+  var tutorRef = null;
+  if(data.tutor){
+    var ent = resolveTutor(data.tutor);
+    if(ent) tutorRef = normalizeTutorRef(ent);
+  }
   var course = normalizeCourse({
     version: 1,
     id: newCourseId(now),
@@ -1302,7 +1308,9 @@ function importCourse(data){
     chunkMax: CHUNK_MAX,
     sections: parsed.sections,
     kps: [],
-    status: "raw"
+    status: "raw",
+    tutorRef: tutorRef,
+    tutor: tutorRef ? tutorRef.name : "吴用"
   });
   list.push(course);
   var w = writeCourses(list);
@@ -1436,8 +1444,8 @@ function createGoal(input, now){
   if(list.length >= MAX_COURSES) return { ok: false, error: "课程数量已达上限 " + MAX_COURSES + "，请先删除旧课程。" };
   var tutorRef = null;
   if(input.tutor){
-    var ent = resolveClassic(input.tutor);
-    if(ent) tutorRef = { pkgId: ent.pkgId, name: ent.name, novel: ent.novel || "" };
+    var ent = resolveTutor(input.tutor);
+    if(ent) tutorRef = normalizeTutorRef(ent);
   }
   var kps = goalKps(type, title, goal);
   var nowBuild = now;
@@ -2056,16 +2064,15 @@ function callLLM(cfg, messages, opts){
   catch(e){ return Promise.reject(e); }
 }
 
-/* 默认吴用；若经典收录已设小助手人设（nd_classics_persona），用其身份与口吻。 */
-function baseTutorPersona(){
+/* 已设小助手人设（nd_classics_persona）的快照；没有就返回 null。 */
+function assistantPersonaSnapshot(){
   var p = null;
   try{
     if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function") p = ND_CLASSICS.persona();
   }catch(e){ p = null; }
-  if(p && p.name && p.text){
+  if(p && p.name && p.text)
     return {name:String(p.name).slice(0, 40), novel:String(p.novel || ""), text:String(p.text).slice(0, 1200), source:"classic"};
-  }
-  return {name:(currentLesson() || LESSON).tutor, novel:"", text:"", source:"default"};
+  return null;
 }
 /* 共读课默认该书经典收录角色；没有收录或收藏层不可用时，落回 v2 的
  * 「已设小助手人设 → 吴用」路径，不改动任何既有配置。 */
@@ -2091,28 +2098,191 @@ function classicForBook(bookTitle){
   }catch(err){ /* 收藏层异常按默认人设处理 */ }
   return null;
 }
-function tutorPersonaFor(L){
-  L = L || currentLesson() || LESSON;
-  /* v10：目标课可显式指定经典收录角色当导师；角色被移出收录时自然落回原路径。 */
-  if(L && L.tutorRef && L.tutorRef.name){
-    var ref = resolveClassic(L.tutorRef);
-    if(ref) return classicPersona("tutor", ref);
+
+/* v16：讲师候选 = 各书重点角色（内置书 index / 蒸馏包 lead，排除 supporting）
+ * + 经典收录；按 pkgId|name 去重，带书名。配角不进候选。
+ * 蒸馏包模块按需加载，未加载时先用内置书 + 收录；加载完成后页面会重渲染。 */
+function tutorOptions(){
+  var out = [], seen = {};
+  function add(ent){
+    if(!ent || !ent.name) return;
+    var name = String(ent.name).slice(0, 40);
+    var pkgId = String(ent.pkgId || "");
+    var novel = String(ent.novel || "");
+    var key = pkgId + "|" + name;
+    if(seen[key]){
+      if(ent.classic) seen[key].classic = true;
+      if(ent.persona) seen[key].persona = true;
+      return;
+    }
+    var rec = { pkgId: pkgId, name: name, novel: novel, id: key,
+      classic: !!ent.classic, persona: !!ent.persona };
+    seen[key] = rec;
+    out.push(rec);
   }
+  /* 内置书：index 里的角色就是该书蒸馏出的重点角色，全部可当讲师。 */
+  try{
+    var data = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
+    var idx = (data && data.index) || [];
+    (Array.isArray(idx) ? idx : []).forEach(function(r){
+      if(!r) return;
+      (r.characters || []).forEach(function(n){
+        add({ pkgId: r.run_id, name: n, novel: r.novel });
+      });
+    });
+  }catch(e){ /* 数据未就绪时只用其余来源 */ }
+  /* 蒸馏剧本包：只收 lead（无 tier 的老包按 lead 放行），supporting 一律不进候选。 */
+  try{
+    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && typeof DISTILL_PACKAGE.listPackages === "function"){
+      (DISTILL_PACKAGE.listPackages() || []).forEach(function(p){
+        if(!p || !p.id) return;
+        var pkg = (typeof DISTILL_PACKAGE.getPackage === "function") ? DISTILL_PACKAGE.getPackage(p.id) : null;
+        var chars = (pkg && pkg.characters) || [];
+        (Array.isArray(chars) ? chars : []).forEach(function(c){
+          if(!c || !c.name) return;
+          if(c.tier === "supporting") return;
+          add({ pkgId: p.id, name: c.name, novel: (pkg && pkg.novel) || p.novel || "" });
+        });
+      });
+    }
+  }catch(e){ /* 包模块异常时不影响内置书与收录 */ }
+  /* 经典收录：显式收藏的角色优先保留，并标注是否已设小助手人设。 */
+  try{
+    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.list === "function"){
+      var persona = (typeof ND_CLASSICS.persona === "function") ? ND_CLASSICS.persona() : null;
+      (ND_CLASSICS.list() || []).forEach(function(e){
+        if(!e || !e.name) return;
+        var isP = !!(persona && persona.name === e.name
+          && (!e.pkgId || !persona.pkgId || String(persona.pkgId) === String(e.pkgId)));
+        add({ pkgId: e.pkgId, name: e.name, novel: e.novel, classic: true, persona: isP });
+      });
+    }
+  }catch(e){ /* 收藏层异常时只用其余来源 */ }
+  return out;
+}
+/* 只认候选表里的身份；不在候选里的旧引用自然失效，落回默认导师。 */
+function resolveTutor(v){
+  var id = crewIdentityOf(v);
+  if(!id || !id.name) return null;
+  var list = tutorOptions();
+  for(var i = 0; i < list.length; i++){
+    if(list[i].name !== id.name) continue;
+    if(id.pkgId && list[i].pkgId !== id.pkgId) continue;
+    return list[i];
+  }
+  return null;
+}
+/* 从角色卡组装人设；已设小助手人设的角色优先用快照，其余现组。 */
+function candidatePersona(key, ent){
+  var text = "";
+  try{
+    var p = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function")
+      ? ND_CLASSICS.persona() : null;
+    if(p && p.name === ent.name && p.text
+      && (!ent.pkgId || !p.pkgId || String(p.pkgId) === String(ent.pkgId))) text = p.text;
+  }catch(e){ text = ""; }
+  if(!text){
+    try{
+      if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.buildPersonaText === "function")
+        text = ND_CLASSICS.buildPersonaText(ent.pkgId, ent.name) || "";
+    }catch(e){ text = ""; }
+  }
+  return {
+    key: key,
+    role: CREW_ROLES[key] || key,
+    name: String(ent.name).slice(0, 40),
+    pkgId: ent.pkgId || "",
+    novel: ent.novel || "",
+    text: String(text || "").slice(0, 1500),
+    source: "classic"
+  };
+}
+
+/* v16：讲师选择按课程持久化。内置课没有课程库记录，单独存一份覆盖表；
+ * 其余课程直接写回课程库的 tutorRef/tutor，不动任何进度。 */
+function normalizeTutorRef(r){
+  if(!r || !r.name) return null;
+  return { pkgId: String(r.pkgId || ""), name: String(r.name).slice(0, 40), novel: String(r.novel || "") };
+}
+function readTutorOverrides(){
+  try{
+    var raw = rawGetKey(TUTOR_KEY);
+    var m = raw ? JSON.parse(raw) : null;
+    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
+  }catch(e){ return {}; }
+}
+function writeTutorOverrides(m){
+  return rawSetKey(TUTOR_KEY, JSON.stringify(m || {}));
+}
+function tutorOverrideOf(lessonId){
+  var m = readTutorOverrides();
+  return normalizeTutorRef(m[String(lessonId || "")]);
+}
+function courseTutorRef(L){
+  L = L || currentLesson() || LESSON;
+  if(L && L.tutorRef && L.tutorRef.name) return normalizeTutorRef(L.tutorRef);
+  return tutorOverrideOf(L && L.id);
+}
+function courseTutorId(L){
+  var ref = courseTutorRef(L);
+  return ref ? (String(ref.pkgId || "") + "|" + ref.name) : "";
+}
+/* 不带显式讲师时该课本来的默认人设：共读课按书，其余按小助手人设 → 吴用。 */
+function defaultTutorPersona(L){
+  L = L || currentLesson() || LESSON;
   if(L && L.origin){
     var c = classicForBook(String(L.origin.bookTitle || ""));
     if(c) return c;
-    /* 该书没有经典收录：用已设小助手人设；都没有就回吴用，不沿用别的课的人设。 */
-    var p = null;
-    try{
-      if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function") p = ND_CLASSICS.persona();
-    }catch(e){ p = null; }
-    if(p && p.name && p.text)
-      return {name:String(p.name).slice(0, 40), novel:String(p.novel || ""), text:String(p.text).slice(0, 1200), source:"classic"};
+    var p = assistantPersonaSnapshot();
+    if(p) return p;
     return {name:"吴用", novel:"", text:"", source:"default"};
   }
-  return baseTutorPersona();
+  var d = assistantPersonaSnapshot();
+  if(d) return d;
+  return {name:String((L && L.tutor) || "吴用").slice(0, 40), novel:"", text:"", source:"default"};
+}
+function defaultTutorName(L){ return String(defaultTutorPersona(L).name || "吴用"); }
+function tutorPersonaFor(L){
+  L = L || currentLesson() || LESSON;
+  /* 显式选择（课程库 tutorRef / 内置课覆盖表）优先；角色失效时自然落回默认路径。 */
+  var ref = courseTutorRef(L);
+  if(ref){
+    var ent = resolveTutor(ref);
+    if(ent) return candidatePersona("tutor", ent);
+  }
+  return defaultTutorPersona(L);
 }
 function tutorPersona(){ return tutorPersonaFor(currentLesson() || LESSON); }
+/* 换讲师：tutor 为空 = 恢复默认。返回落盘后的人设，页面据此重渲染。 */
+function setCourseTutor(lessonId, tutor){
+  var L = lessonById(String(lessonId || ""));
+  if(!L) return { ok: false, error: "课程不存在。" };
+  var ref = null;
+  if(tutor){
+    var ent = resolveTutor(tutor);
+    if(!ent) return { ok: false, error: "该角色不在可选讲师里。" };
+    ref = normalizeTutorRef(ent);
+  }
+  if(L.builtin || L.id === LESSON.id){
+    var m = readTutorOverrides();
+    if(ref) m[L.id] = ref; else delete m[L.id];
+    if(!writeTutorOverrides(m)) return { ok: false, error: "保存失败：本机存储空间不足或被禁用。" };
+  } else {
+    var list = readCourses(), idx = -1;
+    for(var i = 0; i < list.length; i++) if(list[i].id === L.id){ idx = i; break; }
+    if(idx < 0) return { ok: false, error: "课程不存在。" };
+    list[idx].tutorRef = ref;
+    /* 重置时不能读旧 tutor 字段：那里还存着刚被撤销的角色名，
+     * 直接取会把自己「重置」回上一个讲师。清空副本再取真默认。 */
+    list[idx].tutor = ref ? ref.name : defaultTutorName(Object.assign({}, list[idx], { tutor: "" }));
+    list[idx].updatedAt = Date.now();
+    var w = writeCourses(list);
+    if(!w.ok) return { ok: false, error: w.error };
+  }
+  var next = lessonById(L.id) || L;
+  return { ok: true, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+    persona: tutorPersonaFor(next) };
+}
 
 /* ---------- v7：课堂编组（经典收录 → 陪练/考官/记录员） ---------- */
 function classicOptions(){
@@ -4328,6 +4498,12 @@ return {
   plotHintForLesson: plotHintForLesson,
   plotStageMap: plotStageMap,
   classicOptions: classicOptions,
+  tutorOptions: tutorOptions,
+  resolveTutor: resolveTutor,
+  courseTutorRef: courseTutorRef,
+  courseTutorId: courseTutorId,
+  setCourseTutor: setCourseTutor,
+  defaultTutorName: defaultTutorName,
   crewOf: crewOf,
   groupOf: crewOf,
   crewMembers: crewMembers,

@@ -10,6 +10,11 @@
 "use strict";
 
 var GROUPS = {
+  /* 同修讲师候选只需要剧本包索引/角色档位，单拉 distill_package.js 即可，
+   * 不必为一次选导师付整套蒸馏模块的下载与解析。 */
+  pkg: [
+    "rp/distill_package.js"
+  ],
   distill: [
     "rp/distill_llm.js",
     "rp/distill_chunk.js",
