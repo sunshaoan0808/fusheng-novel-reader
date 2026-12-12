@@ -167,7 +167,7 @@ function callSync(id, args){
   out = callSync("set_config", {scope: "api", key: "model", value: "new-model"});
   t("api.model 未指派时写 nd_api_cfg_v1", JSON.parse(store["nd_api_cfg_v1"]).model === "new-model");
   t("api.model 改完 getCfg 生效值变化", vm.runInContext("getCfg().model", ctx) === "new-model");
-  t("api.model 回执说明写入层", out.indexOf("nd_api_cfg_v1.model") >= 0);
+  t("api.model 回执说明写入层", out.indexOf("旧表单 model") >= 0);
   out = callSync("set_config", {scope: "api", key: "key", value: "sk-new-key-999888"});
   t("api.key 写回 nd_api_cfg_v1", JSON.parse(store["nd_api_cfg_v1"]).key === "sk-new-key-999888");
   t("api.key 回执只回掩码", out.indexOf("sk-new-key-999888") < 0 && out.indexOf("sk-***88") >= 0);

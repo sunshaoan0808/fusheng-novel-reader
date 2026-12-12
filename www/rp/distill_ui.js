@@ -1049,16 +1049,16 @@ function renderConfig(){
    * 指派厂家+模型, 这里只展示当前生效配置, 不再在此填 Key/选模型。 */
   var llmBlock;
   if(llmCfg.key){
-    var keySrc = llmCfg._fromRole ? "设置 · 模型厂家指派" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
+    var keySrc = llmCfg._fromRole ? "设置 · 模型用途分配" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
     llmBlock = `<div class="field">
       <label>生成模型 <span style="font-size:calc(11px * var(--fs));color:var(--gold)">✓ ${keySrc}</span></label>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">模型: ${esc(llmCfg.model || "(未指定)")} · Key: 已配置</div>
-      <div class="hint">换厂家或模型：去「我的 · 设置 → 模型厂家 · 用途分配」里改「蒸馏」一项。</div>
+      <div class="hint">换连接或模型：去「我的 · 设置 → 模型连接 · 模型用途」里改「蒸馏」一项。</div>
     </div>`;
   }else{
     llmBlock = `<div class="field">
       <label>生成模型未配置</label>
-      <div class="hint">还没有可用的蒸馏配置：去「我的 · 设置 → 模型厂家」添加厂家，并把一个模型指派给「蒸馏」用途，再回来开始。</div>
+      <div class="hint">还没有可用的蒸馏配置：去「我的 · 设置」添加连接，并把一个模型分配给「蒸馏」用途，再回来开始。</div>
     </div>`;
   }
   return `<div class="card">

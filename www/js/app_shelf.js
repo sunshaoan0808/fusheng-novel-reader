@@ -724,7 +724,7 @@ function wcFailHTML(retryFn, retryArg, withBack){
 window.travWorldCompleteGen = async (kind, id)=>{
   if(window.__wbGenBusy){ rpToast("正在补完，等一下"); return; }
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ llmNeedCfg("chat"); return; }
   window.__wbGenBusy = true;
   try{
     const card = (kind === "card" && typeof RP_CARDIMPORT !== "undefined") ? RP_CARDIMPORT.findById(id) : null;

@@ -1094,7 +1094,7 @@ ops:`<button class="go" onclick="event.stopPropagation();chatWith('custom','${jq
 +`<button class="danger" onclick="event.stopPropagation();writerDelCustom('${jq(c.id)}')">删</button>`
 })).join("")+`</div>`:`<div class="empty"><span class="big">${icon("masks",44)}</span>还没有自创角色<br><span style="font-size:calc(12px * var(--fs))">点下面「新建写卡」，和 Ruby 一起创作</span></div>`}
 <div class="btnrow"><button class="btn" onclick="newWriter()">${icon("plus")} 新建写卡</button></div>
-<div class="hint">写卡全程走你在设置里配的大模型接口, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
+<div class="hint">写卡全程走你在设置里配置的模型, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
 };
 
 /* ============ P1-3: 一键生成角色卡 ============ */

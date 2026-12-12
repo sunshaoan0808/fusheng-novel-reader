@@ -1021,7 +1021,7 @@ if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ RP
 window.sendWriterMsg = async (id)=>{
 if(window.__writerBusy){ rpToast("等 Ruby 回复完再发"); return; }
 const inp = $("#w_in"); const text = inp.value.trim(); if(!text) return;
-const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+const cfg = getCfg(); if(!cfg.key){ llmNeedCfg("chat"); return; }
 const s = RP_WRITER.getSession(id); if(!s) return;
 s.history.push({role:"user", content:text}); RP_WRITER.saveSession(s);
 window.__writerBusy = true;

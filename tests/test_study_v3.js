@@ -268,7 +268,7 @@ t("抽取失败与未配置：明确提示，不生成假课", async () => {
   const r1 = await none.E.extractKnowledge(id1, "all");
   assert.equal(r1.ok, false);
   assert.equal(r1.unconfigured, true);
-  assert(r1.error.includes("未配置"));
+  assert(r1.error.includes("还没设置对话模型"));
   assert.equal(none.E.lessonById(id1).kps.length, 0);
 
   const bad = loadEngine({ fetch: mockFetch(() => reply("抱歉，没有 JSON")) });

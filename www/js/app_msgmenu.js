@@ -131,7 +131,7 @@ return;
 }
 // 用户消息: 截掉其后所有消息, 弹出本条, 用现有发送管线重生成
 const cfg0 = getCfg();
-if(!cfg0.key || !cfg0.base || !cfg0.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg0.key || !cfg0.base || !cfg0.model){ llmNeedCfg("chat"); return; }
 const after = h.length - 1 - idx;
 if(!(await uiConfirm("保存并重生成？", `将删除其后的 ${after} 条消息。`, "保存并重生成"))) return;
 /* U2: 快照只留在本轮内存中，不建立任何存档键；失败时恢复截断前的完整历史。 */

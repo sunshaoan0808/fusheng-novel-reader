@@ -1207,7 +1207,7 @@ HB_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 3200);
 window.hbCheckOnce = async ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const cfg = (typeof getCfg==="function") ? getCfg() : {};
-if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined"){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined"){ llmNeedCfg("chat"); return; }
 const target = hbTargetChat();
 if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再掷骰子。"); return; }
 const model = hbCheapModel() || cfg.model;

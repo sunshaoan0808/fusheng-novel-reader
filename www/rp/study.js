@@ -2767,7 +2767,7 @@ function extractKnowledge(courseId, sectionId, opts){
   try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model)
     return Promise.resolve({ ok: false, unconfigured: true,
-      error: "未配置 chat 用途的 LLM，无法抽取知识点。请先在设置里给 chat 选择模型。" });
+      error: "还没设置对话模型，无法抽取知识点。请到「我的 · 设置」补好。" });
   return sourceSections(course).then(function(src){
     var sections = src ? src.sections : course.sections;
     if(!sections.length) return { ok: false, error: course.origin ? "原著章节没有可抽取的正文。" : "这门课没有可抽取的教材正文。" };
@@ -3371,7 +3371,7 @@ function answerInner(text, now){
   }
   if(rule && rule.type === "open"){
     return Promise.resolve({ ok: false, state: s, judgeSource: "none", llmTried: false,
-      feedback: "这门课的知识点是开放题，需要 LLM 判分。请先在设置里给 chat 用途选择模型。",
+      feedback: "这门课的知识点是开放题，需要对话模型判分。请到「我的 · 设置」补好模型。",
       prompt: currentPrompt(s) });
   }
   return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", ""));
