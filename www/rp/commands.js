@@ -19,7 +19,7 @@ var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 
 
 function cut(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function readRawCfg(){ return typeof LLM !== "undefined" ? LLM.resolve("chat") : (typeof getCfg === "function" ? getCfg() : {}); }
+function readRawCfg(){ return typeof LLM !== "undefined" ? LLM.config() : (typeof getCfg === "function" ? getCfg() : {}); }
 /* Key 只回掩码：前 3 后 2；太短就整段打码，绝不回明文 */
 function maskKey(k){
   k = String(k == null ? "" : k);

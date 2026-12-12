@@ -41,7 +41,8 @@ function syncChat(c){
   var pid=LLM_ROLES.addProvider({name:"对话连接",base:c.base,key:c.key,models:read("nd_models",[])});
   return LLM_ROLES.setRole("chat",pid,c.model);
 }
-return {resolve:resolve,syncChat:syncChat};
+function config(){ return Object.assign({},read("nd_api_cfg_v1",{}),resolve("chat")); }
+return {resolve:resolve,syncChat:syncChat,config:config};
 })();
 function llmNeedCfg(role){
   var names={chat:"对话",distill:"小说整理",assist:"小助手",tts:"朗读",image:"配图",summary:"记忆摘要",director:"导演",ppa:"剧情推进",heartbeat:"心跳",diag:"诊断"};
