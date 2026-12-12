@@ -37,7 +37,7 @@ var r = await DISTILL_LLM.chat([
 characters: characters,
 summaries: allText
 })}
-]);
+], {stage: "worldbook"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) throw new Error("格式错误");
 var obj = JSON.parse(m[0]);
@@ -141,7 +141,7 @@ async function extractEntitiesFromChunk(chunk, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: ENTITY_SYS},
     {role: "user", content: JSON.stringify({chunk_id: chunk.id, text: chunk.text})}
-  ]);
+  ], {stage: "worldbook"});
   var obj = parseEntityJson(r.content) || {};
   return {chunk_id: chunk.id, locations: obj.locations || [], items: obj.items || []};
 }

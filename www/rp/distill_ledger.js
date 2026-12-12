@@ -196,7 +196,7 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
   var r = await llm().chat([
     {role: "system", content: sys},
     {role: "user", content: JSON.stringify(payload, null, 1)}
-  ], {maxTokens: extractMaxTokens(present.length, excerpt.length), signal: opts.signal});
+  ], {maxTokens: extractMaxTokens(present.length, excerpt.length), signal: opts.signal, stage: "extract"});
   var dg = parseFactArrayDiag(r && r.content);
   if(!dg.arr) throw new Error("抽取解析失败: " + dg.why);
   return dg.arr;
@@ -363,7 +363,7 @@ async function bookFact(fact, ctx){
           field: "fact",
           value: String(fact.statement) + " 证据：「" + String(fact.quote) + "」",
           others: others
-        }], ctx.aliasIndex, {signal: ctx.signal});
+        }], ctx.aliasIndex, {signal: ctx.signal, stage: "judge"});
         var v = verdicts && verdicts.fact;
         if(v === "cross") return reject("crossname", "裁判判定主语是他人: " + others.join("/"));
         if(v === "ok") judged = true;
@@ -455,7 +455,7 @@ var SYNTH_RULES = [
   "2. 事实按 seq 时序排列: 同一主题前后变化是演进, 按时序写出变化 (如 arc_start/arc_mid/arc_end 与本阶段的时间位置对应)。",
   "3. 带矛盾标记的事实是同块同主题的互斥陈述: 二选一取舍 (优先引文更直接的一条), 并把取舍情况一句话记入 contradiction_note。",
   "4. typical_lines 只能用事实包引文里的原句; values 用 `名=0-10整数` 格式 (多项用中文分号；分隔, 不要用逗号), 无据留空; 计数字段 (description_count 等) 一律留空, 管线自动统计。",
-  "5. 每条结论尽量在值末尾标注来源 [chunk_id] (用事实包里真实的块号)。",
+  "5. 每条结论必须在值末尾标注来源事实序号, 格式: 〔seq:12,15〕 (seq 只能取事实包里对应事实的 seq, 多个用英文逗号分隔)。程序会按 seq 反查块号与引文, 不要再写 [chunk_id]; 没有事实依据的字段留空, 不写标记。",
   "6. 单个字段值不超过 80 个汉字, 列表最多 6 项; 总长不超过 5500 汉字。",
   "7. 逐字段核对: 输出前对着字段清单逐个检查, 凡事实包里有直接依据、或能由多条事实合理归纳的字段都必须填写, 不许只写最显眼的几组就收笔; 同一条事实可以同时喂养多个字段, 不要用过一次就丢。",
   "8. 评分归纳不算脑补: values / big_five 这类字段本来就是据性格、信念、情绪类事实归纳打分, 有相关事实就按字段旁注的格式给出评分; 只有完全没有相关事实时才留空。",
@@ -503,6 +503,39 @@ function dedupeFieldLines(md){
   }).join("\n");
 }
 
+/* 审计 #10: 合成要求每个字段值末尾标来源事实 seq。解析侧把标记摘出来,
+ * 只保留事实包里真实存在的 seq (事实 seq/quote 已随账本持久化), 生成
+ * 字段->事实映射; 标记本身从值里剥掉, 字段值语义不变。解析不到映射
+ * 不阻断落卡, 只把覆盖率记进 _fieldFactCoverage 供审计。
+ * 标记格式: 〔seq:12,15〕 / [seq:12] / (seq 12) 均可。 */
+var FIELD_LINE_RE = /^\s*-\s*\*\*([a-z_]+)\*\*\s*[:：]\s*(.*)$/;
+var FIELD_SEQ_RE = /[〔\[（(]\s*seq\s*[:：]?\s*([0-9]+(?:\s*[,，、]\s*[0-9]+)*)\s*[〕\]）)]\s*$/i;
+function splitFieldSeq(md, facts){
+  var valid = {};
+  (facts || []).forEach(function(f){ valid[f.seq] = 1; });
+  var map = {}, fields = 0, mapped = 0, invalidSeq = 0;
+  var lines = String(md || "").split("\n").map(function(ln){
+    var m = ln.match(FIELD_LINE_RE);
+    if(!m) return ln;
+    fields++;
+    var val = m[2], seqs = null;
+    var sm = val.match(FIELD_SEQ_RE);
+    if(sm){
+      seqs = sm[1].split(/[,，、]/).map(function(x){ return parseInt(x, 10); })
+        .filter(function(n){ return !isNaN(n); });
+      val = val.slice(0, sm.index).replace(/\s+$/, "");
+    }
+    if(seqs && seqs.length){
+      var ok = seqs.filter(function(n){ return valid[n]; });
+      invalidSeq += seqs.length - ok.length;
+      if(ok.length && val.trim()){ map[m[1]] = ok; mapped++; }
+    }
+    return "- **" + m[1] + "**: " + val;
+  });
+  return {md: lines.join("\n"), map: map,
+    coverage: {fields: fields, mapped: mapped, invalidSeq: invalidSeq}};
+}
+
 /* 门禁重合成后的并回 (2026-12-04 第三轮): 首稿因单个字段违规被整段
  * 重摇时, 次稿常把首稿里本已合规的字段一并丢掉 (实测 values 分隔符
  * 违规连坐 big_five/interest_claim 等 5 个已写字段)。并回口径: 只补
@@ -540,7 +573,7 @@ async function synthesizeStage(ch, stage, facts, opts){
   var r = await llm().chat([
     {role: "system", content: system},
     {role: "user", content: factPackText(ch, stage, facts)}
-  ], {maxTokens: 16000, signal: opts.signal});
+  ], {maxTokens: 16000, signal: opts.signal, stage: "synth"});
   return r && r.content;
 }
 
@@ -573,7 +606,7 @@ async function distillNovelLedger(chunks, characters, opts){
 
   var ledger = {};
   characters.forEach(function(ch){ ledger[ch] = []; });
-  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0, verified_after_ws_norm: 0, topupCalls: 0, topupBooked: 0}};
+  var audit = {rejected: [], conflicts: [], stats: {extracted: 0, booked: 0, judgeCalls: 0, judgeUnverified: 0, unverifiedExcluded: 0, conflicts: 0, restored: 0, skippedChunks: 0, salvagedChunks: 0, verified_after_ws_norm: 0, topupCalls: 0, topupBooked: 0}};
 
   /* 候选处理管线 (主抽取与补抽共用, 判定口径逐字一致): 组装校验 ->
    * 引文认领图 -> 按人批量裁判 -> bookFact 逐条入账 (四道守卫)。
@@ -649,7 +682,7 @@ async function distillNovelLedger(chunks, characters, opts){
             value: String(s.fact.statement) + " 证据：「" + String(s.fact.quote) + "」",
             others: s.others};
         });
-        var jverdicts = await DISTILL_CROSSNAME.judgeCharacter(sc, jfields, aliasIndex, {signal: opts.abortSignal});
+        var jverdicts = await DISTILL_CROSSNAME.judgeCharacter(sc, jfields, aliasIndex, {signal: opts.abortSignal, stage: "judge"});
         slist.forEach(function(s, i){
           var jv = jverdicts && jverdicts["f" + i];
           if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
@@ -754,8 +787,22 @@ async function distillNovelLedger(chunks, characters, opts){
   var final = {};
   for(var hi = 0; hi < characters.length; hi++){
     var ch = characters[hi];
-    var facts = (ledger[ch] || []).slice().sort(function(a, b){ return a.seq - b.seq; });
-    if(!facts.length){ done++; continue; }
+    var allFacts = (ledger[ch] || []).slice().sort(function(a, b){ return a.seq - b.seq; });
+    if(!allFacts.length){ done++; continue; }
+    /* 审计 #9: 裁判失败/未判的事实只标了 unverified 仍会参与合成, 等于
+     * fail-open 把未核归属直接写进档案。保守处置: 合成只喂已核事实,
+     * 未核事实仍留在账本 (ledgerFacts/审计/待核可见), 只是不参与合成;
+     * 全部事实都未核时跳过该人合成并在审计计数。裁判通过路径不变。 */
+    var facts = allFacts.filter(function(f){ return !f.unverified; });
+    var excludedUnverified = allFacts.length - facts.length;
+    if(excludedUnverified){
+      audit.stats.unverifiedExcluded = (audit.stats.unverifiedExcluded || 0) + excludedUnverified;
+    }
+    if(!facts.length){
+      done++;
+      onProgress(done, total, "账本跳过合成 " + ch + " (" + excludedUnverified + " 条事实均未核, 不入档)");
+      continue;
+    }
     if(!aborted){
       await waitPause();
       if(shouldAbort()) aborted = true;
@@ -778,7 +825,14 @@ async function distillNovelLedger(chunks, characters, opts){
       var restoredEntry = {fields: cachedSynth.fields, chunks: cachedSynth.chunks || 0,
         details: cachedSynth.details || [], conflicts: cachedSynth.conflicts || [],
         gateFailures: cachedSynth.gateFailures || []};
-      try{ Object.defineProperty(restoredEntry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      try{ Object.defineProperty(restoredEntry, "ledgerFacts", {value: allFacts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      try{ Object.defineProperty(restoredEntry, "unverifiedExcluded", {value: excludedUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      if(cachedSynth.fieldFacts){
+        try{ Object.defineProperty(restoredEntry, "_fieldFacts", {value: cachedSynth.fieldFacts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
+      if(cachedSynth.factCoverage){
+        try{ Object.defineProperty(restoredEntry, "_fieldFactCoverage", {value: cachedSynth.factCoverage, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
       final[ch] = restoredEntry;
       if(opts.onCharacterDone){
         try{ opts.onCharacterDone(ch, restoredEntry); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -788,22 +842,31 @@ async function distillNovelLedger(chunks, characters, opts){
       continue;
     }
     var stageFields = {early: {}, mid: {}, late: {}};
+    var stageMaps = {early: {}, mid: {}, late: {}};
     var gateFailures = [], details = [];
+    var factCoverage = {fields: 0, mapped: 0, invalidSeq: 0};
     var stages = ["early", "mid", "late"];
     for(var si = 0; si < stages.length; si++){
       var st = stages[si];
       var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
       if(!stFacts.length) continue;
       var quotesText = stFacts.map(function(f){ return f.quote; }).join("\n");
-      var fields = null, firstParsed = null;
+      var fields = null, firstParsed = null, firstMap = null, firstInvalid = 0;
+      var fieldMap = null, fieldInvalid = 0;
       for(var sAttempt = 0; sAttempt < 2 && !fields; sAttempt++){
         try{
           var md = await synthesizeStage(ch, st, stFacts, opts);
-          var parsed = C.parseFullProfile(dedupeFieldLines(md), ch, {characters: rosterNames, aliasIndex: aliasIndex, out: {}});
+          /* 审计 #10: 先把字段末尾的 seq 标记摘出来并校验, 再交给解析器;
+           * 标记不进字段值, 映射单独随条目持久化。 */
+          var sf = splitFieldSeq(dedupeFieldLines(md), stFacts);
+          var parsed = C.parseFullProfile(sf.md, ch, {characters: rosterNames, aliasIndex: aliasIndex, out: {}});
           C.stripFabricatedMeasures(parsed, quotesText);
           C.stripModelCounts(parsed);
           var vio = C.checkGates(parsed);
-          if(vio && sAttempt === 0){ firstParsed = parsed; continue; } /* 门禁违规: 整段重合成一次, 首稿留作并回料 */
+          if(vio && sAttempt === 0){
+            firstParsed = parsed; firstMap = sf.map; firstInvalid = sf.coverage.invalidSeq;
+            continue; /* 门禁违规: 整段重合成一次, 首稿留作并回料 */
+          }
           if(vio){
             /* 再犯: 逐个剥违规字段并记 gateFailures, 不整段丢弃 (与旧链的
              * 差别: 合成料是事实包, 剥字段不丢块证据, 只丢违规结论) */
@@ -814,7 +877,7 @@ async function distillNovelLedger(chunks, characters, opts){
               vio = C.checkGates(parsed); guard++;
             }
           }
-          fields = parsed;
+          fields = parsed; fieldMap = sf.map; fieldInvalid = sf.coverage.invalidSeq;
         }catch(e){
           if(sAttempt === 1) gateFailures.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
         }
@@ -827,21 +890,39 @@ async function distillNovelLedger(chunks, characters, opts){
           delete firstParsed[vio2.field];
           vio2 = C.checkGates(firstParsed); guard2++;
         }
-        fields = firstParsed; firstParsed = null;
+        fields = firstParsed; fieldMap = firstMap; fieldInvalid = firstInvalid;
+        firstParsed = null; firstMap = null;
       }
       if(fields && firstParsed){
         /* 重合成连坐丢失的合规字段从首稿并回 (并回结果整体再过门禁) */
+        var beforeMerge = {};
+        Object.keys(fields).forEach(function(k){ beforeMerge[k] = fields[k]; });
         fields = mergeStageFields(fields, firstParsed, quotesText);
+        /* 从首稿并回的字段补上首稿的 seq 映射 (次稿本来就没有它) */
+        Object.keys(fields).forEach(function(k){
+          if((!beforeMerge[k] || !String(beforeMerge[k]).trim()) &&
+             String(fields[k] || "").trim() && firstMap && firstMap[k])
+            fieldMap[k] = firstMap[k];
+        });
       }
       if(fields){
         stageFields[st] = fields;
+        stageMaps[st] = fieldMap || {};
+        factCoverage.fields += Object.keys(fields).length;
+        factCoverage.mapped += Object.keys(fieldMap || {}).length;
+        factCoverage.invalidSeq += fieldInvalid;
         details.push({fields: fields, chunkId: "ledger:" + st, md: "", stage: st});
       }
     }
     var merged = {};
     stages.forEach(function(st2){ merged[st2] = stageFields[st2]; });
+    /* 字段 -> 事实 seq 映射: 取值来源阶段 (late>mid>early) 与该阶段的映射
+     * 对齐, 保证映射描述的就是最终落卡的那个值。 */
+    var fieldFacts = {};
     C.PROFILE_FIELDS.concat(["brief_intro", "appearance", "relationships_summary", "key_events", "arc_summary"]).forEach(function(k){
-      merged[k] = merged.late[k] || merged.mid[k] || merged.early[k] || "";
+      var src = merged.late[k] ? "late" : merged.mid[k] ? "mid" : merged.early[k] ? "early" : "";
+      merged[k] = src ? merged[src][k] : "";
+      if(src && stageMaps[src] && stageMaps[src][k]) fieldFacts[k] = stageMaps[src][k];
     });
     /* 计数字段以全书原文统计为准 (与旧链同口径, 模型自报已剥离) */
     var counts = C.computeProfileCounts(chunks, ch, aliasMap);
@@ -849,25 +930,42 @@ async function distillNovelLedger(chunks, characters, opts){
     /* evidence_source 组装时由事实块号确定性填充 (合成留空时) */
     if(!merged.evidence_source){
       var seen = [];
-      facts.forEach(function(f){ if(seen.indexOf(f.chunkId) < 0) seen.push(f.chunkId); });
+      allFacts.forEach(function(f){ if(seen.indexOf(f.chunkId) < 0) seen.push(f.chunkId); });
       merged.evidence_source = seen.slice(0, 12).join("；");
     }
+    /* 映射只保留最终有值的字段, 并算覆盖率 (审计 #10: 解析不到映射
+     * 不阻断落卡, 只记覆盖率)。 */
+    Object.keys(fieldFacts).forEach(function(k){
+      if(!String(merged[k] == null ? "" : merged[k]).trim()) delete fieldFacts[k];
+    });
+    var covFields = 0;
+    C.PROFILE_FIELDS.concat(["brief_intro", "appearance", "relationships_summary", "key_events", "arc_summary"]).forEach(function(k){
+      if(String(merged[k] == null ? "" : merged[k]).trim()) covFields++;
+    });
+    factCoverage.fields = covFields;
+    factCoverage.mapped = Object.keys(fieldFacts).length;
+    factCoverage.ratio = covFields ? Math.round(factCoverage.mapped / covFields * 1000) / 1000 : 0;
     var chunkSet = {};
-    facts.forEach(function(f){ chunkSet[f.chunkId] = 1; });
+    allFacts.forEach(function(f){ chunkSet[f.chunkId] = 1; });
     var entry = {fields: merged, chunks: Object.keys(chunkSet).length, details: details,
       conflicts: audit.conflicts.filter(function(c){ return c.charId === ch; }), gateFailures: gateFailures};
-    try{ Object.defineProperty(entry, "ledgerFacts", {value: facts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ Object.defineProperty(entry, "ledgerFacts", {value: allFacts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ Object.defineProperty(entry, "unverifiedExcluded", {value: excludedUnverified, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ Object.defineProperty(entry, "_fieldFacts", {value: fieldFacts, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ Object.defineProperty(entry, "_fieldFactCoverage", {value: factCoverage, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     final[ch] = entry;
     /* 合成结果落断点 (赶在 onCharacterDone 之前: UI 在回调里强制存盘,
-     * 这一笔正好搭车持久化) */
+     * 这一笔正好搭车持久化); seq 映射与覆盖率一并落断点, 续蒸不丢。 */
     checkpoint[synthKey] = {sig: factsSig, fields: merged, chunks: entry.chunks,
-      details: details, conflicts: entry.conflicts, gateFailures: gateFailures};
+      details: details, conflicts: entry.conflicts, gateFailures: gateFailures,
+      fieldFacts: fieldFacts, factCoverage: factCoverage};
     if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     if(opts.onCharacterDone){
       try{ opts.onCharacterDone(ch, entry); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     done++;
-    onProgress(done, total, "账本合成 " + ch + " (" + facts.length + " 条事实)");
+    onProgress(done, total, "账本合成 " + ch + " (" + facts.length + " 条事实" +
+      (excludedUnverified ? ", 排除未核 " + excludedUnverified + " 条" : "") + ")");
   }
 
   /* 终审: 合成字段照常过串名复核 (与旧链同一条审计流); 中止态不复核;
@@ -905,6 +1003,7 @@ return {
   _triageFact: triageFact,
   _resolveChar: resolveChar,
   _dedupeFieldLines: dedupeFieldLines,
+  _splitFieldSeq: splitFieldSeq,
   _mergeStageFields: mergeStageFields,
   _normQuoteKey: normQuoteKey,
   _countMentions: countMentions,

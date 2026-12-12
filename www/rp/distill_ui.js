@@ -242,6 +242,10 @@ function _saveCardFor(pkgId, ch, entry, skipBackup){
     first_mes: "",
     _distill: entry.fields
   };
+  /* 审计 #10: 字段 -> 事实 seq 映射随卡持久化 (不可枚举挂在 entry 上,
+   * 这里显式拷到卡里), 卡外仍可用 seq 反查账本事实。无映射不写空对象。 */
+  if(entry._fieldFacts && Object.keys(entry._fieldFacts).length) card._fieldFacts = entry._fieldFacts;
+  if(entry._fieldFactCoverage) card._fieldFactCoverage = entry._fieldFactCoverage;
   DISTILL_PACKAGE.saveCharacterCard(pkgId, ch, card);
   return true;
 }
@@ -282,7 +286,7 @@ function persistLedgerEvidence(pkgId, profiles, chars){
   if(!pkgId || !profiles) return false;
   try{
     var names = (chars && chars.length) ? chars : Object.keys(profiles);
-    var facts = {}, gateFailures = {}, conflicts = {};
+    var facts = {}, gateFailures = {}, conflicts = {}, fieldFacts = {}, fieldCoverage = {};
     var factCount = 0;
     names.forEach(function(ch){
       var e = profiles[ch];
@@ -296,6 +300,9 @@ function persistLedgerEvidence(pkgId, profiles, chars){
         });
         factCount += lf.length;
       }
+      /* 审计 #10: 字段->事实 seq 映射随证据快照持久化, 卡外可复核 */
+      if(e._fieldFacts && Object.keys(e._fieldFacts).length) fieldFacts[ch] = e._fieldFacts;
+      if(e._fieldFactCoverage) fieldCoverage[ch] = e._fieldFactCoverage;
       if(e.gateFailures && e.gateFailures.length) gateFailures[ch] = e.gateFailures;
       if(e.conflicts && e.conflicts.length) conflicts[ch] = e.conflicts;
     });
@@ -303,7 +310,8 @@ function persistLedgerEvidence(pkgId, profiles, chars){
     var stripped = profiles.crossnameStripped || [];
     var unverified = profiles.crossnameUnverified || [];
     var hasAny = factCount || audit || stripped.length || unverified.length ||
-      Object.keys(gateFailures).length || Object.keys(conflicts).length;
+      Object.keys(gateFailures).length || Object.keys(conflicts).length ||
+      Object.keys(fieldFacts).length;
     if(!hasAny) return false;   /* 粗蒸/旧链无账本证据: 不写空快照, 保留上一版 */
     DISTILL_PACKAGE.saveData(pkgId, "ledger", {
       ts: Date.now(),
@@ -313,6 +321,8 @@ function persistLedgerEvidence(pkgId, profiles, chars){
       audit: audit,
       gateFailures: gateFailures,
       conflicts: conflicts,
+      fieldFacts: fieldFacts,
+      fieldCoverage: fieldCoverage,
       crossnameStripped: stripped,
       crossnameUnverified: unverified
     });
@@ -1582,7 +1592,13 @@ async function onStartDistill(){
     }
   }
   function prog(msg, pct){
-    var stat = (window.DISTILL_LLM && DISTILL_LLM.fmtStats) ? DISTILL_LLM.fmtStats() : "";
+    /* 审计 #17: 旧文案只报总调用数, 传输重试 (单块最坏 6 次 HTTP) 不可见。
+     * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。 */
+    var stat = "";
+    if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats){
+      try{ stat = DISTILL_LLM.fmtStageStats(4); }catch(e){ stat = ""; }
+    }
+    if(!stat && window.DISTILL_LLM && DISTILL_LLM.fmtStats) stat = DISTILL_LLM.fmtStats();
     run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
     paintProg(run);
   }
@@ -1598,6 +1614,26 @@ async function onStartDistill(){
   var checkpoint = {};
   try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(checkpoint.aliasMap) prog("发现上次未完成的断点，继续跑…", 0);
+  /* 审计 #5: 账本精蒸轮不产 sum_ 断点, 剧情阶段会重新逐块调用梗概。
+   * 粗蒸/混合轮或上次运行已产出的同书同块梗概存在独立缓存里 (按块文本
+   * 哈希校验), 命中即填进本轮 checkpoint, summarizeChunks 原逻辑直接跳过
+   * 逐块调用。缓存键与角色集合/深度解耦, 只按书指纹; 文本变化不复用。 */
+  var sumCacheKey = "nd_distill_ckpt_sumcache_" + ckptFingerprint(run.fileName, [], "sum");
+  try{ registerCkptKey(run.pkgId, sumCacheKey); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sumCache = null;
+  try{ sumCache = JSON.parse(ckptStoreGet(sumCacheKey) || "null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sumCacheHits = 0;
+  if(depth === "full" && typeof DISTILL_PLOT !== "undefined" && DISTILL_PLOT && DISTILL_PLOT.hydrateSummaryCache){
+    try{ sumCacheHits = DISTILL_PLOT.hydrateSummaryCache(run.chunks, checkpoint, sumCache) || 0; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  function saveSummaryCache(){
+    if(depth !== "full" || typeof DISTILL_PLOT === "undefined" || !DISTILL_PLOT || !DISTILL_PLOT.collectSummaryCache) return;
+    try{
+      sumCache = DISTILL_PLOT.collectSummaryCache(run.chunks, checkpoint, sumCache);
+      ckptStoreSet(sumCacheKey, JSON.stringify(sumCache));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(sumCacheHits) prog("梗概复用缓存 " + sumCacheHits + "/" + run.chunks.length + " 块 (跳过逐块梗概调用)", 0);
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
@@ -1695,6 +1731,9 @@ async function onStartDistill(){
      * ledger 分区。放在 abortGuard 之后 = 只有画像阶段成功完成才覆盖, 中止轮
      * 保留上一版完整快照; 后续剧情/关系阶段即使失败, 这份证据也已耐久保存。 */
     persistLedgerEvidence(run.pkgId, profiles, chars);
+    /* 粗蒸/混合轮在本阶段已产出 sum_ (batch withPlotSummary): 立即收进
+     * 梗概缓存, 后续精蒸轮/重跑直接复用 (审计 #5)。 */
+    saveSummaryCache();
 
     // 关系
     await waitIfPaused();
@@ -1717,6 +1756,7 @@ async function onStartDistill(){
         onCheckpoint: function(){ onCkpt(); }
       });
       saveCkpt(true);   /* 梗概全部产出即强制落盘: 此后强杀, 续蒸也不重跑梗概 */
+      saveSummaryCache();   /* 梗概收进跨轮缓存 (审计 #5), 下次精蒸轮直接复用 */
       abortGuard();
       var sections = await DISTILL_PLOT.buildOutline(summaries, {});
       var conflicts = await DISTILL_PLOT.extractConflicts(sections, {});
@@ -1784,8 +1824,12 @@ async function onStartDistill(){
       })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var _efs = extractFailSummary(profiles && profiles.ledgerAudit);
-    prog(_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
-      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成", 100);
+    /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
+    var _stageStat = "";
+    try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
+    prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
+      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
+      (_stageStat ? "  [" + _stageStat + "]" : ""), 100);
     // 文风抽取 (后台，不阻塞)
     try{
       if(run.chunks && run.chunks.length && typeof DISTILL_STYLE !== "undefined"){
@@ -1804,6 +1848,10 @@ async function onStartDistill(){
   }catch(e){
     delete RUNS[run.pkgId]; syncRunning();
     saveCkpt(true);   // 中止/出错时把已有进度落盘，下次能续
+    /* 审计 #5: 中止/出错轮里已产出的梗概也收进跨轮缓存, 下次精蒸轮/重跑
+     * 直接复用 (否则这批梗概随主断点删除而白跑)。缓存按块文本哈希校验,
+     * 半截/脏数据不会被误用。 */
+    saveSummaryCache();
     var msg;
     if(e && e.message === "__aborted__"){
       msg = "已中止。已完成的块已保存，下次同样的书+角色+深度会从断点继续。";
@@ -1980,6 +2028,7 @@ function showLedgerReport(pkgId){
     ${kvCell("拒收", rejected.length, rejected.length ? "#e74c3c" : "var(--ink)")}
     ${kvCell("裁判调用", st.judgeCalls || 0)}
     ${kvCell("裁判未核", st.judgeUnverified || 0, st.judgeUnverified ? "#f0ad4e" : "var(--ink)")}
+    ${kvCell("未核排除合成", st.unverifiedExcluded || 0, st.unverifiedExcluded ? "#f0ad4e" : "var(--ink)")}
     ${kvCell("跳块", st.skippedChunks || 0, st.skippedChunks ? "#f0ad4e" : "var(--ink)")}
     ${kvCell("补抽", st.topupCalls || 0)}
     ${kvCell("冲突标记", st.conflicts || 0)}
@@ -2056,7 +2105,24 @@ function showLedgerReport(pkgId){
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">📑 逐字证据 (${snap.factCount || 0} 条，按角色)</div>
     ${factChars || `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">本轮没有账本事实（可能走了粗蒸/旧链）。</div>`}
   </div>`;
-  v.innerHTML = head + counts + factSec + rejectedSec + arbSec + crossSec + back;
+  /* 审计 #10: 字段 -> 事实 seq 映射的覆盖率。映射随快照落盘 (fieldFacts/
+   * fieldCoverage), 这里给人看, 卡外可复核。无映射 (旧链/粗蒸) 不出此段。 */
+  var fieldCov = snap.fieldCoverage || {};
+  var covNames = Object.keys(fieldCov);
+  var covSec = "";
+  if(covNames.length){
+    covSec = `<div class="card" style="margin-top:12px">
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">🔗 字段事实映射</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim)">
+        ${covNames.map(function(c){
+          var v = fieldCov[c] || {};
+          var pct = Math.round((v.ratio || 0) * 100);
+          return esc(c) + "：" + (v.mapped || 0) + "/" + (v.fields || 0) + " 个字段可追到事实 seq" + (pct ? " (" + pct + "%)" : "");
+        }).join("<br>")}
+      </div>
+    </div>`;
+  }
+  v.innerHTML = head + counts + factSec + covSec + rejectedSec + arbSec + crossSec + back;
 }
 
 var _charStage = "late"; // 当前查看阶段

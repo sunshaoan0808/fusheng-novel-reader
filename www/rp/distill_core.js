@@ -89,7 +89,7 @@ async function distillOne(chunk, character, onProgress){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: SYSTEM_PROMPT},
     {role: "user", content: user}
-  ], {maxTokens: 6000, signal: (onProgress && onProgress.signal) || undefined});
+  ], {maxTokens: 6000, signal: (onProgress && onProgress.signal) || undefined, stage: "profile"});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid"};
 }
 
@@ -116,7 +116,7 @@ async function distillOneFull(chunk, character, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: DISTILL_PROMPT_FULL.text + (opts.guidance ? "\n\n" + opts.guidance : "")},
     {role: "user", content: JSON.stringify(req, null, 1)}
-  ], {maxTokens: 16000, signal: opts.signal});
+  ], {maxTokens: 16000, signal: opts.signal, stage: "profile"});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid", full: true};
 }
 
@@ -681,7 +681,7 @@ async function distillMany(chunk, names, opts){
    * 800+500n 是 8 字段时代的账: 17 字段 + evidence/others_impression 这类长文本字段,
    * 单人约 1.5~2K token, 且 withSummary 还要再搭一份梗概 JSON。
    * 8000 上限不变 (网关硬顶), 人数多时靠调用方分批, 不靠无限加 token。 */
-  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal});
+  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal, stage: "profile"});
   return {raw: r.content, chunkId: chunk.id, stage: chunk.stage || "mid"};
 }
 
@@ -910,6 +910,12 @@ async function distillNovelMixed(chunks, characters, opts){
    * 条目级的 ledgerFacts 挂在各 entry 上, 随键合并天然保留) */
   if(fullFinal.ledgerAudit){
     try{ Object.defineProperty(merged, "ledgerAudit", {value: fullFinal.ledgerAudit, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  /* batch 组的回退统计随合并保留 (审计 #21): 分级蒸馏下粗蒸组仍可能触发
+   * 批量解析失败回退, 不传播则 UI/审计看不到回退放大 (口径与 distillNovelLegacy
+   * 的 final.fallbackStats 一致, 不可枚举)。 */
+  if(batchFinal.fallbackStats){
+    try{ Object.defineProperty(merged, "fallbackStats", {value: batchFinal.fallbackStats, enumerable: false, configurable: true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
   /* 串名复核统一收尾: 对合并后的全员复核一次 (batch 粗蒸产物同样在内)。
@@ -1152,7 +1158,8 @@ async function distillNovelLegacy(chunks, characters, opts){
   try{
     Object.defineProperty(final, "fallbackStats", {
       value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: CORE_FALLBACK_MAX},
-      enumerable: false
+      enumerable: false,
+      configurable: true
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return final;

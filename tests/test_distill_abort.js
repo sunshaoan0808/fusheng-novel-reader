@@ -45,7 +45,7 @@ const R = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
   /* ── 接线: core 透传 + ui 建控制器/掐断/反馈 ── */
   const core = R("www/rp/distill_core.js");
   ok(core.includes("signal: opts.abortSignal"), "core: runChain 把 abortSignal 透传给 distillOneFull");
-  ok(core.includes("{maxTokens: 16000, signal: opts.signal}"), "core: distillOneFull 把 signal 交给 chat");
+  ok(core.includes("{maxTokens: 16000, signal: opts.signal, stage: \"profile\"}"), "core: distillOneFull 把 signal 交给 chat");
   const ui = R("www/rp/distill_ui.js");
   ok((ui.match(/run\.ac = \(typeof AbortController/g) || []).length === 3, "ui: 三个开跑入口（整本/重蒸/精蒸补蒸）都给 run 建 AbortController");
   ok((ui.match(/abortSignal: run\.ac \? run\.ac\.signal : undefined/g) || []).length === 3, "ui: 整本、重蒸与补蒸都把 signal 传进 distillNovel");

@@ -137,7 +137,7 @@ async function enrichOne(e){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: REL_SYS_ONE},
       {role: "user", content: JSON.stringify({a: e.source_character, b: e.target_character, evidence: e._evidence.slice(0, 3)})}
-    ]);
+    ], {stage: "relations"});
     var m = r.content.match(/\{[\s\S]*\}/);
     if(m){
       var d = JSON.parse(m[0]);
@@ -160,7 +160,7 @@ async function enrichGroup(group){
     r = await DISTILL_LLM.chat([
       {role: "system", content: REL_SYS_BATCH},
       {role: "user", content: JSON.stringify(payload)}
-    ], {maxTokens: Math.min(4000, 300 + 260 * group.length)});
+    ], {maxTokens: Math.min(4000, 300 + 260 * group.length), stage: "relations"});
   }catch(e){ return false; }
   var s = String(r.content || "");
   var a = s.indexOf("{"), b = s.lastIndexOf("}");
@@ -221,7 +221,8 @@ async function enrichEdges(edges, onProgress, opts){
   try{
     Object.defineProperty(edges, "fallbackStats", {
       value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: REL_FALLBACK_MAX},
-      enumerable: false
+      enumerable: false,
+      configurable: true
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return edges;

@@ -43,6 +43,11 @@ const BAOYU_EVENTS = "贾宝玉大闹学堂，宝玉被贾政笞挞，宝玉卧�
     ["brief_intro", "key_events", "arc_summary", "core_identity", "life_experience",
      "background_imprint", "life_timeline", "arc_start", "arc_mid", "arc_end"].forEach(k =>
       t("名单含 " + k, X.HIGH_RISK_FIELDS.indexOf(k) >= 0));
+    /* 审计 #9 扩围: 性格/心理类字段同样以本人为主语, 整段写别人也是串名 */
+    ["core_traits", "temperament_type", "big_five", "self_cognition", "shadow_side",
+     "fatal_flaw", "emotion_model", "fear_triggers", "inner_conflict",
+     "thinking_style", "decision_rules", "soul_goal", "values", "worldview"].forEach(k =>
+      t("扩围名单含 " + k, X.HIGH_RISK_FIELDS.indexOf(k) >= 0));
     ["relationships_summary", "others_impression", "key_bonds", "foil_pairs", "reputation"].forEach(k =>
       t("名单排除 " + k, X.HIGH_RISK_FIELDS.indexOf(k) < 0));
   }
@@ -63,6 +68,11 @@ const BAOYU_EVENTS = "贾宝玉大闹学堂，宝玉被贾政笞挞，宝玉卧�
     t("分诊: 关系字段不标记", f4.length === 0);
     const f5 = X.triageFields({ key_events: "" }, "林黛玉", ROSTER, ALIAS_INDEX);
     t("分诊: 空字段跳过", f5.length === 0);
+    /* 审计 #9 扩围: 性格/心理字段里整段写别人, 也要分诊出来 */
+    const f6 = X.triageFields({ core_traits: "贾宝玉性情温顺，宝玉待人宽厚" }, "林黛玉", ROSTER, ALIAS_INDEX);
+    t("分诊扩围: 性格字段整段他人被标记", f6.length === 1 && f6[0].field === "core_traits");
+    const f7 = X.triageFields({ core_traits: "黛玉敏感多疑，常自伤身世" }, "林黛玉", ROSTER, ALIAS_INDEX);
+    t("分诊扩围: 含别名不标记", f7.length === 0);
   }
 
   /* ── 2. 裁判判 cross: 清空 + 记录; 无标记角色零调用 ─────────── */

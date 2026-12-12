@@ -744,6 +744,8 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("R4 关系回退封顶 20 (cap=20)", fs.calls === 20 && fs.cap === 20);
     t("R5 超限 10 条跳过并计数", fs.skipped === 10);
     t("R6 调用量 = 4 批 + 20 回退 (旧实现为 34)", calls === 24);
+    const rd = Object.getOwnPropertyDescriptor(e, "fallbackStats");
+    t("R7 回退统计不可枚举且可重定义", !!rd && rd.enumerable === false && rd.configurable === true);
   }
   {
     /* 开场白: 25 人批量全失败 → 8 批 + 最多 20 人回退 */
@@ -763,6 +765,8 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("O4 开场白回退封顶 20 (cap=20)", fs.calls === 20 && fs.cap === 20);
     t("O5 超限 5 人跳过", fs.skipped === 5);
     t("O6 调用量 = 8 批 + 20 回退 (旧实现为 33)", calls === 28);
+    const od = Object.getOwnPropertyDescriptor(res, "fallbackStats");
+    t("O7 回退统计不可枚举且可重定义", !!od && od.enumerable === false && od.configurable === true);
   }
   {
     /* 画像 legacy 批量: 25 人批量解析失败 → 1 批 + 最多 20 次回退 */
@@ -786,6 +790,8 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("C5 批量 1 次 + 回退 20 次 (旧实现为 26)", batch === 1 && single === 20);
     t("C6 只成功产出前 20 人", Object.keys(fin).filter(k => k.indexOf("甲") === 0).length === 20);
     t("C7 导出 CORE_FALLBACK_MAX=20", C.CORE_FALLBACK_MAX === 20);
+    const cd = Object.getOwnPropertyDescriptor(fin, "fallbackStats");
+    t("C8 回退统计不可枚举且可重定义", !!cd && cd.enumerable === false && cd.configurable === true);
   }
 
   /* ── 画像与梗概同块产出 ─────────────────────────────────────── */
@@ -833,6 +839,57 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     };
     await C.distillNovel(only, ["甲"], { checkpoint: ck2, withPlotSummary: true });
     t("S3 无角色的块仍产出梗概", calls2 === 1 && !!ck2["sum_c9"]);
+  }
+
+  /* ── 梗概跨轮缓存复用 (审计 #5) ───────────────────────────────── */
+  {
+    const sb = sandbox();
+    load(sb, ["distill_llm.js", "distill_chunk.js", "distill_plot.js"]);
+    const P = sb.DISTILL_PLOT;
+    const H = P._textHash || function(){ return "nohash"; };
+    const hydrate = P.hydrateSummaryCache || function(){ return 0; };
+    const collect = P.collectSummaryCache || function(){ return {v: 1, items: {}}; };
+    const chunks = [
+      { id: "c1", title: "一", text: "甲进了院子。" },
+      { id: "c2", title: "二", text: "乙出了城。" }
+    ];
+    t("S4 textHash 同文同值/异文异值", H("甲进了院子。") === H("甲进了院子。") &&
+      H("甲进了院子。") !== H("乙出了城。"));
+
+    const cache = { v: 1, items: {
+      c1: { h: H("甲进了院子。"), summary: { chunk_id: "c1", events: [] } },
+      c2: { h: "WRONGHASH", summary: { chunk_id: "c2", events: [] } }
+    }};
+    const ck = {};
+    const hits = hydrate(chunks, ck, cache);
+    t("S5 hydrate 命中 1 块且只填文本一致者", hits === 1 && !!ck["sum_c1"] && !ck["sum_c2"]);
+    t("S5 命中标记 fromCache", !!ck["sum_c1"] && ck["sum_c1"].fromCache === true);
+
+    const ck2 = { sum_c1: { summary: { chunk_id: "c1", events: ["本地"] } } };
+    hydrate(chunks, ck2, cache);
+    t("S6 已有断点不被缓存覆盖", ck2["sum_c1"].summary.events[0] === "本地");
+
+    const prev = { v: 1, items: { old: { h: "x", summary: {} }, c1: { h: "stale", summary: {} } } };
+    const out = collect(chunks, ck2, prev);
+    t("S7 collect 丢弃旧块集条目", !out.items.old);
+    t("S7 collect 用当前断点覆盖哈希", out.items.c1 && out.items.c1.h === H("甲进了院子。"));
+    t("S7 collect 无断点的当前块不写", !out.items.c2);
+    t("S8 版本不符不命中", hydrate(chunks, {}, { v: 2, items: cache.items }) === 0);
+
+    /* 集成: 命中块 summarizeChunks 直接跳过 LLM */
+    let calls = 0, seenStage = "";
+    sb.DISTILL_LLM.chat = (msgs, opts) => {
+      calls++;
+      seenStage = (opts || {}).stage;
+      return Promise.resolve({ content: JSON.stringify({ events: ["新事件"], turning_points: [], hooks: [] }) });
+    };
+    const ck3 = {};
+    hydrate(chunks, ck3, cache);
+    const sums = await P.summarizeChunks(chunks, [], {}, { checkpoint: ck3 });
+    t("S9 缓存命中块零调用 (只 c2 调 1 次)", calls === 1 && sums.length === 2);
+    t("S9 命中块沿用缓存梗概", sums.some(s => s.chunk_id === "c1"));
+    /* 审计 #17: 剧情梗概调用必须带 stage, 才能归入分阶段计数 */
+    t("S10 剧情梗概调用带 stage=summary (#17)", seenStage === "summary");
   }
 
   /* ── 开场白：分批 + 并发 ───────────────────────────────────── */
