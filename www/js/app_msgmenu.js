@@ -239,6 +239,30 @@ if(ops.length > 1){ openSheet(true, runId, name); return; }
 startChat(runId, name);
 };
 function startChat(runId, name){
+/* 续聊语义（2026-12-12 真机 bug）：打开已有历史的角色聊天 = 接着聊，不重开。
+ * - 同一聊天再次进入（续玩卡/最近聊天/小助手 open_chat 的兜底）保留 CHAT 上的
+ *   视角/场景等现场字段，只补导航，绝不重写历史；
+ * - 换角色前先取消在飞的流，避免旧流 token 写进新会话（串台）；
+ * - 目标已有历史时清掉可能残留的待开场标记；只有确实无历史才允许新开场。
+ * 历史键仍是 nd_chat_<runId>_<name>（chatKey），showChat 读到非空即按续聊渲染。 */
+var same = false;
+try{
+same = !!(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" &&
+CHAT.runId === runId && CHAT.name === name);
+}catch(e){ same = false; }
+var hasHist = false;
+try{
+hasHist = !!(typeof chatKey === "function" && typeof getHist === "function" &&
+(getHist(chatKey(runId, name)) || []).length);
+}catch(e){ hasHist = true; } /* 读失败按"有历史"保护：宁可续聊，也不新开场覆盖 */
+if(hasHist && window.__pendingOpening != null) window.__pendingOpening = null;
+if(same){
+try{ if(typeof loadPov === "function") loadPov(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ localStorage.setItem("nd_chat_last", `${runId}|${name}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+setNav("chat");
+return;
+}
+try{ if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 CHAT = {mode:"single", runId, name, members:[], forcedSpeaker:null};
 loadPov();
 LAST_STATS = null;

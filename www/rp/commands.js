@@ -323,13 +323,45 @@ function resolveRunForName(name){
   }
   return null;
 }
+/* 当前是否正停在某个聊天里（与 setNav 的 NAV 同一口径）。
+ * 只有 NAV==="chat" 才做"同角色不重开"守卫：其它页面即便 CHAT 还指着上个会话，
+ * 正常进入也不算重开。单聊按 runId+name 认；穿越按会话的 worldId+charName 认
+ * （魂穿/异世界会话里 charName 就是用户正在对话/扮演的角色）。 */
+function currentChatView(){
+  try{
+    if(typeof NAV === "undefined" || NAV !== "chat") return null;
+    if(typeof CHAT === "undefined" || !CHAT) return null;
+    if(CHAT.mode === "single" && CHAT.runId && CHAT.name)
+      return {mode: "single", runId: String(CHAT.runId), name: String(CHAT.name)};
+    if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined"){
+      var t = RP_TRAVERSE.get(CHAT.travId);
+      if(t) return {mode: "traverse", runId: String(t.worldId || ""), name: String(t.charName || "")};
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
 function cmdOpenChat(args){
   args = args || {};
   var name = String(args.name || "").trim();
   if(!name) return "要给角色名。";
-  var runId = String(args.runId || "").trim();
+  var explicitRun = String(args.runId || "").trim();
+  var runId = explicitRun;
   if(!runId) runId = resolveRunForName(name) || "";
   if(!runId) return "找不到角色「" + name + "」在哪本书里。可以带 runId 直接指定。";
+  /* 2026-12-12 真机 bug：用户正在聊天，小助手为发消息调 open_chat，把当前会话
+   * 重开成空新会话（穿越会话更直接丢掉 nd_travchat_ 里的历史与计划）。
+   * 目标就是当前聊天 → 直接 no-op，绝不重开、不关助手面板。 */
+  var cur = currentChatView();
+  if(cur && cur.name === name){
+    if(!cur.runId || cur.runId === runId)
+      return "已在该聊天中（「" + name + "」，runId=" + (cur.runId || runId) +
+        "），没有重开；历史、存档与剧情计划都还在。要发消息直接用 chat_send 即可。";
+    /* 同名角色在别的书/卡里另有一份（如自创卡 vs 蒸馏卡）：助手只给了名字时
+     * 按当前聊天算，绝不因自动解析的 runId 把用户切走；明确指定 runId 才放行。 */
+    if(!explicitRun)
+      return "已在该聊天中（「" + name + "」，runId=" + cur.runId +
+        "），没有重开；同名角色在 " + runId + " 另有一份，如确实要切换请明确 runId。要发消息直接用 chat_send 即可。";
+  }
   if(typeof startChat !== "function" && typeof chatWith !== "function") return "开聊入口不可用。";
   try{ if(typeof closeAssistant === "function") closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof startChat === "function") startChat(runId, name);
@@ -939,7 +971,7 @@ var COMMANDS = [
     args: "{scope: api|rp|role, key: 配置项, value: 新值}",
     run: cmdSetConfig, summary: summarySetConfig},
   {id: "chat_send",
-    desc: "把一条用户消息发进当前聊天，走现有发送管线 sendChatText（会触发 AI 回复）",
+    desc: "把一条用户消息发进当前聊天，走现有发送管线 sendChatText（会触发 AI 回复）。已在某个聊天里就发消息时直接用它，不要先 open_chat",
     args: "{text}", run: cmdChatSend,
     summary: function(a){ return "在当前聊天发送：「" + cut(a && a.text, 60) + "」"; }},
   {id: "chat_regen",
@@ -961,7 +993,7 @@ var COMMANDS = [
         : ("删除最后一条 " + (a && a.which === "last_user" ? "用户" : "AI") + " 消息");
     }},
   {id: "open_chat",
-    desc: "按角色名直接打开/切换到该角色的聊天（调 startChat 真开聊，不是导航带路）；name 同名时可用 runId 指定",
+    desc: "按角色名打开/切换到该角色的聊天（真开聊）。若目标角色和 runId 就是当前聊天，直接 no-op、不重开会话（历史、存档与剧情计划保留）；已在聊天中要发消息请直接用 chat_send，不要先调本命令。name 同名时可用 runId 指定",
     args: "{name, runId?}", run: cmdOpenChat,
     summary: function(a){ return "打开与「" + (a && a.name) + "」的聊天"; }},
   {id: "list_saves", ro: 1,
