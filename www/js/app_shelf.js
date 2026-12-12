@@ -31,21 +31,188 @@ let _pg = null; try{ _pg = shelfBookProgress(r); }catch(e){ console.warn('[fushe
 let _av = null;
 try{ _av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(r.run_id, r.novel) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const _coread = (_av && typeof studyCoreadEntryHTML === "function") ? studyCoreadEntryHTML(_av) : "";
+/* 改名只影响显示：封面索引仍按数据里的原名取，展示统一走 bookDisplayName。 */
+const _disp = bookDisplayName(r.run_id, r.novel);
 const cover = (window.BOOKCOVER||{})[r.novel];
 const coverHtml = cover
-  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
-  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(r.novel)}</span></div>`;
+  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
+  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(_disp)}</span></div>`;
+const _ops = `<div class="bw-ops">`
+  + `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameAsk('${jq(r.run_id)}','${jq(r.novel)}')">改名</button>`
+  + (bookNameIsCustom(r.run_id) ? `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameResetAsk('${jq(r.run_id)}','${jq(r.novel)}')">恢复原名</button>` : "")
+  + `</div>`;
 return `
 <div class="bw-card" onclick="openRun('${jq(r.run_id)}')">
 ${coverHtml}
 <div class="bw-info">
-<div class="bw-name">${esc(r.novel)}</div>
+<div class="bw-name">${esc(_disp)}</div>
 <div class="bw-meta">${r.characters.length} 角色${r.has_plot?" · 剧情":""}${r.has_worldcard?" · 世界卡":""}</div>
 ${_coread}
 ${_pg?`<div class="bw-prog" role="progressbar" aria-label="已结识 ${_pg.met}/${_pg.total} 人" aria-valuenow="${_pg.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${_pg.pct}%"></i></div><div class="bw-progt">已结识 ${_pg.met}/${_pg.total} 人</div>`:""}
+${_ops}
 </div>
 </div>`;}).join("") + `</div>` + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
 }
+
+/* ================= 书名显示名（改名只改显示名，不动 id / runId / 数据键） =================
+ * 内置书（data index）：覆盖表 nd_book_names_v1，按 run_id 记 {name, orig}；
+ * 导入剧本包（DISTILL_PACKAGE）：显示名写 pkg.displayName，原名始终是 pkg.novel。
+ * 包内 novel / fileName / 断点指纹仍是原名，重蒸与续蒸匹配不受改名影响。
+ * 所有展示点统一走 bookDisplayName(id, fallback)，id 可传 run_id / distill_<pkgId> / <pkgId>。 */
+var BOOKNAME_KEY = "nd_book_names_v1";
+function bookNameOverrides(){
+  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}"); return (m && typeof m === "object") ? m : {}; }
+  catch(e){ return {}; }
+}
+function bookNameSave(m){
+  try{ localStorage.setItem(BOOKNAME_KEY, JSON.stringify(m)); return true; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+function bookNameKey(id){
+  var s = String(id == null ? "" : id);
+  if(s.indexOf("distill_") === 0) return "pkg:" + s.slice(8);
+  if(s.indexOf("pkg_") === 0) return "pkg:" + s;
+  try{
+    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage && DISTILL_PACKAGE.getPackage(s))
+      return "pkg:" + s;
+  }catch(e){ /* 包模块未加载：按内置书处理 */ }
+  return "run:" + s;
+}
+function bookNamePkg(id){
+  try{
+    var key = bookNameKey(id);
+    if(key.indexOf("pkg:") !== 0) return null;
+    if(typeof DISTILL_PACKAGE === "undefined" || !DISTILL_PACKAGE.getPackage) return null;
+    return DISTILL_PACKAGE.getPackage(key.slice(4)) || null;
+  }catch(e){ return null; }
+}
+/* 统一显示名：覆盖表 > 包 displayName > 包 novel > 调用方 fallback */
+function bookDisplayName(id, fallback){
+  fallback = String(fallback == null ? "" : fallback);
+  try{
+    var key = bookNameKey(id);
+    var m = bookNameOverrides();
+    if(m[key] && m[key].name) return String(m[key].name);
+    if(key.indexOf("pkg:") === 0){
+      var pkg = bookNamePkg(key.slice(4));
+      if(pkg && pkg.displayName) return String(pkg.displayName);
+      if(pkg && pkg.novel) return String(pkg.novel);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return fallback;
+}
+function bookNameIsCustom(id){
+  try{
+    var key = bookNameKey(id);
+    if(bookNameOverrides()[key]) return true;
+    var pkg = bookNamePkg(key.slice(4));
+    return !!(pkg && pkg.displayName);
+  }catch(e){ return false; }
+}
+/* 原名：包取 pkg.novel；内置书取首次改名时记下的 orig，没记过就用 fallback */
+function bookNameOriginal(id, fallback){
+  fallback = String(fallback == null ? "" : fallback);
+  var pkg = bookNamePkg(id);
+  if(pkg && pkg.novel) return String(pkg.novel);
+  try{
+    var rec = bookNameOverrides()[bookNameKey(id)];
+    if(rec && rec.orig) return String(rec.orig);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return fallback;
+}
+/* 重名校验的对照集：当前所有书的显示名（排除自己） */
+function bookNameAll(excludeKey){
+  var out = [];
+  try{
+    (typeof INDEX !== "undefined" ? INDEX : []).forEach(function(r){
+      out.push({key: bookNameKey(r.run_id), name: bookDisplayName(r.run_id, r.novel)});
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.listPackages){
+      DISTILL_PACKAGE.listPackages().forEach(function(p){
+        out.push({key: bookNameKey(p.id), name: bookDisplayName("distill_" + p.id, p.novel)});
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out.filter(function(x){ return x.key !== excludeKey; });
+}
+/* 改名：空名/超长/重名一律拒绝；同名于原名视为恢复。返回 {ok, name|msg} */
+function bookRenameApply(id, name, fallback){
+  var key = bookNameKey(id);
+  var trimmed = String(name == null ? "" : name).trim();
+  if(!trimmed) return {ok:false, msg:"书名不能为空"};
+  if(trimmed.length > 30) return {ok:false, msg:"书名最多 30 个字"};
+  var dup = bookNameAll(key).some(function(x){ return x.name === trimmed; });
+  if(dup) return {ok:false, msg:"已经有同名书籍：" + trimmed};
+  try{
+    if(key.indexOf("pkg:") === 0){
+      var pid = key.slice(4);
+      var pkg = (typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage) ? DISTILL_PACKAGE.getPackage(pid) : null;
+      if(!pkg) return {ok:false, msg:"剧本包不存在"};
+      if(trimmed === String(pkg.novel || "")) return bookRenameReset(id, fallback);
+      pkg.displayName = trimmed;
+      if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg);
+    }else{
+      var orig = bookNameOriginal(id, fallback);
+      if(trimmed === orig) return bookRenameReset(id, fallback);
+      var m = bookNameOverrides();
+      m[key] = {name: trimmed, orig: orig, at: Date.now()};
+      if(!bookNameSave(m)) return {ok:false, msg:"改名保存失败"};
+    }
+    return {ok:true, name: trimmed};
+  }catch(e){ return {ok:false, msg:"改名失败：" + (e && e.message || e)}; }
+}
+/* 恢复原名：内置书删覆盖项，包删 displayName（包 meta 原样保留） */
+function bookRenameReset(id, fallback){
+  var key = bookNameKey(id);
+  try{
+    if(key.indexOf("pkg:") === 0){
+      var pid = key.slice(4);
+      var pkg = (typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage) ? DISTILL_PACKAGE.getPackage(pid) : null;
+      if(!pkg) return {ok:false, msg:"剧本包不存在"};
+      if(pkg.displayName){ delete pkg.displayName; if(DISTILL_PACKAGE.updatePackage) DISTILL_PACKAGE.updatePackage(pkg); }
+      return {ok:true, name: String(pkg.novel || fallback || "")};
+    }
+    var m = bookNameOverrides();
+    if(m[key]){ delete m[key]; bookNameSave(m); }
+    return {ok:true, name: bookNameOriginal(id, fallback)};
+  }catch(e){ return {ok:false, msg:"恢复失败：" + (e && e.message || e)}; }
+}
+/* 改名后只重画当前书架（旧首页 / 世界层首页都覆盖） */
+function bookRefreshShelf(){
+  try{
+    if(typeof NAV !== "undefined" && NAV === "product"){
+      if(typeof showHomeRoute === "function") showHomeRoute();
+      else if(typeof showRuns === "function") showRuns();
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.bookRenameAsk = async (id, fallback)=>{
+  var cur = "";
+  try{ cur = bookDisplayName(id, fallback); }catch(e){ cur = String(fallback == null ? "" : fallback); }
+  var name = null;
+  try{ name = await uiPrompt("给书改名", "只改显示名，不影响角色、聊天记录和存档。", cur, {maxlength:30}); }
+  catch(e){ return false; }
+  if(name == null) return false;
+  var r = bookRenameApply(id, name, fallback);
+  if(!r.ok){ try{ rpToast(r.msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return false; }
+  try{ rpToast("已改名为《" + r.name + "》"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  bookRefreshShelf();
+  return true;
+};
+window.bookRenameResetAsk = async (id, fallback)=>{
+  var orig = bookNameOriginal(id, fallback);
+  var ok = false;
+  try{ ok = await uiConfirm("恢复原名", "把显示名恢复为《" + esc(orig) + "》？", "恢复"); }
+  catch(e){ return false; }
+  if(!ok) return false;
+  var r = bookRenameReset(id, fallback);
+  if(!r.ok){ try{ rpToast(r.msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return false; }
+  try{ rpToast("已恢复原名"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  bookRefreshShelf();
+  return true;
+};
 
 function openRun(runId){
 /* P2-4: data.js 截断/损坏时给可读提示（与 boot 一致），不许 TypeError 白屏 */
@@ -83,7 +250,7 @@ __backAction = null;
 TAB = t;
 tabs.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.tab===t));
-titleEl.textContent = RUN.novel;
+titleEl.textContent = bookDisplayName(RUN.run_id, RUN.novel);
 subEl.textContent = runSubText();
 if(t==="chars") showChars();
 else if(t==="outline") showOutline();
@@ -107,7 +274,7 @@ const cover = (window.BOOKCOVER||{})[RUN.novel];
 if(!cover || !view) return;
 if(view.firstElementChild && view.firstElementChild.classList.contains("runbanner")) return;
 view.insertAdjacentHTML("afterbegin",
-`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(RUN.novel)}封面" loading="lazy" onerror="this.closest('.runbanner').remove()"></div>`);
+`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(bookDisplayName(RUN.run_id, RUN.novel))}封面" loading="lazy" onerror="this.closest('.runbanner').remove()"></div>`);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 tabs.querySelectorAll("button").forEach(b=>

@@ -3,6 +3,13 @@
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ================= RP 聊天 (RP 引擎) ================= */
+/* 书名显示名（改名只改显示名，不动 runId / novel）：聊天顶栏、切换角色等展示处统一走这里。
+ * app_shelf.js 的 bookDisplayName 在首屏已加载；单测抽函数体执行时可能没有它，回落原名。 */
+function chatBookName(runId, novel){
+  try{ if(typeof bookDisplayName === "function") return bookDisplayName(runId, novel); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return novel;
+}
 const CFG_KEY = "nd_api_cfg_v1";
 const RPCFG_KEY = "nd_rp_cfg_v1";
 const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))||{} }catch(e){ c={} }
@@ -714,7 +721,7 @@ ${chatBgHTML()}
 <button class="backbtn" onclick="exitChat()">‹</button>
 ${avatarHTML(CHAT.runId, CHAT.name)}
 <div class="chead-main"><div class="cname">${esc(CHAT.name)}<span class="aimark">AI</span></div>
-<div class="cstat">${run.novel?`<span>${esc(run.novel)}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",15)} ${memN}条记忆</span>›</button></div></div>
+<div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",15)} ${memN}条记忆</span>›</button></div></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
@@ -732,7 +739,7 @@ ${avatarHTML(CHAT.runId, CHAT.name)}
 <div class="whorow" data-xfade>
 ${cs.map(c=>`<button class="whoami ${c.runId===CHAT.runId&&c.name===CHAT.name?"active":""}" data-swrun="${esc(c.runId)}" data-swname="${esc(c.name)}">
 ${avatarHTML(c.runId, c.name, "sm")}
-<div><div class="name">${esc(c.name)}</div><div class="kv">${esc(c.novel)}</div></div>
+<div><div class="name">${esc(c.name)}</div><div class="kv">${esc(chatBookName(c.runId, c.novel))}</div></div>
 </button>`).join("")}
 </div>
 <h3>叙事视角</h3>

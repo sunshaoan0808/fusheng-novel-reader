@@ -1828,6 +1828,11 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border-radius:2px; background:linear-gradient(90deg, var(--gold), rgba(212,162,78,0));}
 .bw-name{font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:600;color:var(--ink);letter-spacing:.04em;}
 .bw-meta{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px;}
+/* 书名改名入口（2026-12-12）：小胶囊按钮，不抢书封主角；点按只触发改名，不打开书 */
+.bw-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
+.bw-ren{padding:3px 11px;font-family:inherit;font-size:calc(12px * var(--fs));color:var(--ink-dim);
+  background:none;border:1px solid var(--line);border-radius:999px;cursor:pointer;min-height:28px;}
+.bw-ren:active{color:var(--gold);border-color:var(--gold-deep);}
 /* ===== run 详情页封面横幅 ===== */
 .runbanner{position:relative;height:138px;border-radius:14px;overflow:hidden;background:var(--card2);
   margin-bottom:12px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}

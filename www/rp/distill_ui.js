@@ -37,6 +37,15 @@ function escA(s){
   return esc(s);
 }
 
+/* 书名显示名解析（改名只改显示名，不动包内 novel / id）。
+ * 真实 App 里 app_shelf.js 的 bookDisplayName 已在首屏加载；单测 vm 沙盒可能没加载它，
+ * 缺省回落到包内原名，保证本文件可独立执行。 */
+function pkgDisplayName(pkgId, novel){
+  try{ if(typeof bookDisplayName === "function") return bookDisplayName("distill_" + pkgId, novel); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return novel;
+}
+
 /* 断点续跑键: 按「书 + 角色集合 + 深度」指纹，与 pkg id 解耦。
  * 旧实现把这把键绑在 S.pkg.id 上，而每次发现角色都 createPackage 生成新 id，
  * 于是每个会话都得到新键 —— 旧断点永远读不到。 */
@@ -1243,13 +1252,13 @@ function pkgListHtml(pkgs, withDate){
       return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${p.id}">
         <div style="display:flex;gap:10px;align-items:center">
           <span style="font-size:calc(18px * var(--fs));color:${on ? "var(--gold)" : "var(--ink-faint)"}">${on ? "☑" : "☐"}</span>
-          <div><div style="font-weight:600">${esc(p.novel)}</div>
+          <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
           <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
         </div></div>`;
     }
     return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <div><div style="font-weight:600">${esc(p.novel)}</div>
+        <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
         <button class="btn" data-dact="deletePackage" data-did="${p.id}" style="color:#e74c3c">删除</button>
       </div></div>`;
@@ -1281,7 +1290,7 @@ function classicsShelfHtml(){
     var isP = persona && persona.pkgId === r.pkgId && persona.name === r.name;
     return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}">
       <div style="font-weight:600">⭐ ${esc(r.name)}${personaBadgeHtml(isP)}</div>
-      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(r.novel)}》 · 经典收录</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(pkgDisplayName(r.pkgId, r.novel))}》 · 经典收录</div>
       <button class="btn ghost" data-dact="relationArchive" data-did="${esc(r.pkgId)}" data-dname="${esc(r.name)}" style="margin-top:6px;font-size:calc(12px * var(--fs))">关系档案</button></div>`;
   }).join("");
   return `<h2 class="sec">⭐ 经典收录 (${list.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">${rows}</div>`;
@@ -1872,11 +1881,12 @@ function openPackage(id){
   var supSection = supCards.length
     ? `<h2 class="sec">剧本群像 (${supCards.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${supCards.map(supCardHtml).join("")}</div>`
     : "";
-  var pkgBody = `<h2 class="sec">${esc(pkg.novel)}</h2>
+  var pkgBody = `<h2 class="sec">${esc(pkgDisplayName(id, pkg.novel))}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">剧本包 · ${cards.length} 个角色${wbCount ? " · " + wbCount + " 条世界书" : ""}</div>
     ${qualityHtml}
     ${memHtml}
-    ${wbCount ? `<button class="btn" style="margin-bottom:12px" data-dact="showWorldbook" data-did="${escA(id)}">📖 世界书 (${wbCount})</button>` : ""}
+    <button class="btn" style="margin-bottom:12px" data-dact="renamePackage" data-did="${escA(id)}">✏️ 改名</button>
+    ${wbCount ? `<button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showWorldbook" data-did="${escA(id)}">📖 世界书 (${wbCount})</button>` : ""}
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${escA(id)}">🔍 审计员</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${escA(id)}">🎭 人格探针</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${escA(id)}">🧾 蒸馏审计</button>
@@ -3041,6 +3051,24 @@ async function regenOpenings(pkgId, charName){
   }
 }
 
+/* 剧本包改名（只改显示名）：复用 app_shelf 的覆盖逻辑，pkg.novel / id / 数据键不动。
+ * 剧本包不在书架上（书架只列内置 data index），入口放在包详情页。 */
+async function renamePackageFlow(id){
+  var pkg = DISTILL_PACKAGE.getPackage(id);
+  if(!pkg) return;
+  var cur = pkgDisplayName(id, pkg.novel);
+  var name = null;
+  try{ name = await uiPrompt("给书改名", "只改显示名，不影响角色、聊天记录和存档。", cur, {maxlength:30}); }
+  catch(e){ return; }
+  if(name == null) return;
+  var r;
+  try{ r = (typeof bookRenameApply === "function") ? bookRenameApply("distill_" + id, name, pkg.novel) : { ok: false, msg: "改名功能未就绪" }; }
+  catch(e){ r = { ok: false, msg: "改名失败：" + (e && e.message || e) }; }
+  if(!r.ok){ try{ rpToast(r.msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  try{ rpToast("已改名为《" + r.name + "》"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  openPackage(id);
+}
+
 var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDistill: resumeDistill, openPackage: openPackage, openCharacter: openCharacter, showProvenance: showProvenance,
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
@@ -3288,6 +3316,7 @@ async function onDelegatedClick(e){
   try{
     switch(act){
       case "openPackage": api.openPackage(d.did); break;
+      case "renamePackage": renamePackageFlow(d.did); break;
       case "deletePackage": api.deletePackage(d.did); break;
       case "redoPackage": redoPackageFlow(d.did); break;
       case "toggleClassic": toggleClassicFlow(d.did, d.dname, d.dfrom); break;
