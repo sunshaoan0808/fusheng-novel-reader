@@ -36,6 +36,11 @@ var MARKER_PARTS = {
    * 合成对应 marker 条目; 这里登记是为了让手写/第三方预设也能用同名 marker 显式定位。 */
   sysprompt: "sysprompt",
   flair: "flair",
+  /* 2026-12-12 P0: 经典路径已有、ST 分支此前缺失的三段。标准 ST 预设没有
+   * 对应标识符，prompt.js 会按经典序合成 marker；登记后手写预设也可显式定位。 */
+  scene: "scene",
+  ooc: "ooc",
+  tags: "tags",
   /* P0-1: 穿越 ST 路径的三个合成槽位。标准 ST 预设没有世界状态/长期记忆/
    * 在场人物 marker，traverse.js 会按经典序位置合成条目；这里登记键位，
    * 手写/第三方预设也可用同名 marker 显式定位。 */

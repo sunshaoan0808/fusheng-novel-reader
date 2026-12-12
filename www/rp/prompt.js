@@ -486,15 +486,25 @@ function flairInstr(f){
 
 /* 2026-12-06 第一步: ST 分支恢复 sysprompt/flair 段用的小工具。
  * 标准 ST 预设没有这两个 marker，需要按经典序的相对位置合成条目；
- * 已有同名 marker 时不再重复插入。 */
+ * 已有同名 marker 时不再重复插入。
+ * 2026-12-12: 与 traverse.js 的 stMarkerIndex 对齐——只认启用中的 marker，
+ * 预设里同名但被关掉的条目不能顶替合成槽位（否则该段静默丢失）。 */
 function _stMarkerIndex(list, ids){
   for(var i = 0; i < list.length; i++){
     var e = list[i];
-    if(e && e.marker && ids.indexOf(String(e.identifier || "")) >= 0) return i;
+    if(e && e.marker && e.enabled !== false && ids.indexOf(String(e.identifier || "")) >= 0) return i;
   }
   return -1;
 }
 function _stHasMarker(list, ids){ return _stMarkerIndex(list, ids) >= 0; }
+/* 合成 marker 条目：字段与 parseFile 产物同形，assemble/sysTokens 都能识别。
+ * scene/ooc/tags 与 sysprompt/flair 一样是 App 侧分段，标准 ST 预设没有对应
+ * 标识符；缺槽位时按经典序相对位置补一个完整 marker，避免整段静默丢弃。 */
+function _stSynMarker(name, id){
+  return {name: name, role: "system", content: "", marker: true,
+    identifier: id, enabled: true, group: "定位标记",
+    injection_position: "", injection_depth: null};
+}
 
 /* 借鉴清单 Tier2 #15: 简洁回复开关 (Janitor "Snappier, more concise replies. Leave off for longer responses.")。
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
@@ -607,41 +617,67 @@ function buildMessages(card, ctx, budget){
   if(stP){
     /* ---- ST 预设组装 ---- */
     stName = stP.name;
+    /* 2026-12-12: Prompt 蓝图开关此前只过滤经典 perm, ST 分支完全绕过。
+     * 关掉的段在这里直接不组装进 parts —— 预设里对应 marker 拿到空串就不会
+     * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
+     * 不在 BP_DISABLEABLE 名单，不受影响。 */
+    var __bpOff = function(k){ return __bp && __bp[k] === false; };
+    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance);
+    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech);
+    var __examplesText = __bpOff("examples") ? ""
+      : (buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
     var parts = {
       persona: ctx.persona ? "【玩家人设】\n" + ctx.persona : "",
+      /* 2026-12-12 P0: 经典路径的 scene(pri 5.5)/tags(8)/ooc(9) 三段此前
+       * 在 ST 分支整体缺席。scene 是最高权重场景，ooc 是管线反 OOC 纠错，
+       * tags 是行为标签，丢掉等于 ST 预设聊天少了三层约束。这里按经典序
+       * 折成独立 parts；标准 ST 预设没有对应 marker 时下面合成完整条目。 */
+      scene: sceneSeg ? "【当前场景（高权重）】\n" + sceneSeg : "",
+      ooc: oocSeg,
+      tags: (!__bpOff("tags") && tagList.length) ? "【行为标签】" + tagList.join("、") : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
         "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core)) + lorePlacedText(loreRes, "core"),
-        "【外貌与举止】\n" + renderFields(card, LAYERS.appearance),
-        memSeg ? "【长期记忆】\n" + memSeg : "",
-        ctx.arc ? "【人物弧光】\n" + ctx.arc : "",
+        __appearText ? "【外貌与举止】\n" + __appearText : "",
+        (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg : "",
+        (!__bpOff("arc") && ctx.arc) ? "【人物弧光】\n" + ctx.arc : "",
         /* 人生阶段段: 经典序里 stage 紧跟 arc(order 15→16), 此前 ST 的 parts
          * 没有 stage 槽位, chat.js 备好的 ctx.stage 被静默丢弃、阶段知识硬过滤
          * 在 ST 预设下不生效。现折进 charDesc 同一相对位置; ctx.stage 自带
          * 【人生阶段】头, 为空时 filter(Boolean) 自动跳过, 不产生空段。 */
         ctx.stage ? ctx.stage : "",
-        rel ? "【人物关系】\n" + rel : ""].filter(Boolean).join("\n\n"),
-      charPers: [NARRATOR_INSTR, "【说话方式】\n" + renderFields(card, LAYERS.speech)].filter(Boolean).join("\n\n"),
-      scenario: "【背景】\n" + renderFields(card, LAYERS.background) +
-        (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"),
-      examples: buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"),
+        (!__bpOff("relations") && rel) ? "【人物关系】\n" + rel : ""].filter(Boolean).join("\n\n"),
+      charPers: [NARRATOR_INSTR,
+        __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
+      scenario: __bpOff("background") ? ""
+        : ("【背景】\n" + renderFields(card, LAYERS.background) +
+          (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background")),
+      examples: __examplesText,
+      /* 世界书槽位在 pList 建好后按预设实际 marker 决定（见下方接线），
+       * 避免 before/after 两个 marker 同时存在时重复注入。 */
       loreBefore: "",
-      lore: loreRes.text || "",
+      lore: "",
       history: [],
       /* 2026-12-06 第一步: 恢复被 ST 分支丢掉的卡 systemPrompt/creatorNotes 与
        * 文风档。无内容时为空串，下面的合成逻辑不会插入任何条目，行为不变。 */
       sysprompt: sysPromptSeg,
-      flair: flairInstr(card.flair),
+      flair: __bpOff("flair") ? "" : flairInstr(card.flair),
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
     var pList = stP.prompts.slice();
-    /* 标准 ST 预设没有 sysprompt/flair marker，按经典序相对位置合成：
-     * sysprompt(经典 pri 7) 在 persona 之后、charDescription 之前；
-     * flair(经典 pri 35) 在 charPersonality 之后、examples/scenario 之前。
-     * 已有同名 marker 的预设不再重复插入，尊重预设自己的顺序。 */
+    /* 标准 ST 预设没有 scene/tags/ooc/sysprompt/flair marker，按经典序相对位置
+     * 合成完整条目（经典 order: scene 5.5 → persona 6 → sysprompt 7 →
+     * tags 8 → ooc 9 → core 10；flair 35 在 charPersonality 之后）。
+     * 已有同名 marker 的预设不再重复插入，尊重预设自己的顺序。
+     * 只合成有内容的段：蓝图关掉的段 parts 为空，不产生空节点。 */
+    if(parts.scene && !_stHasMarker(pList, ["scene"])){
+      var _scAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_scAt < 0) _scAt = _stMarkerIndex(pList, ["charDescription"]);
+      pList.splice(_scAt >= 0 ? _scAt : 0, 0, _stSynMarker("当前场景", "scene"));
+    }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
       var _sAt = _stMarkerIndex(pList, ["personaDescription"]);
       if(_sAt >= 0) _sAt += 1;
@@ -649,8 +685,37 @@ function buildMessages(card, ctx, budget){
         var _cdAt = _stMarkerIndex(pList, ["charDescription"]);
         _sAt = _cdAt >= 0 ? _cdAt : 0;
       }
-      pList.splice(_sAt, 0, {name: "卡片系统提示", role: "system", content: "", marker: true,
-        identifier: "sysprompt", enabled: true, group: "定位标记", injection_position: "", injection_depth: null});
+      pList.splice(_sAt, 0, _stSynMarker("卡片系统提示", "sysprompt"));
+    }
+    if(parts.tags && !_stHasMarker(pList, ["tags"])){
+      var _tAt = _stMarkerIndex(pList, ["sysprompt"]);
+      if(_tAt >= 0) _tAt += 1;
+      else {
+        _tAt = _stMarkerIndex(pList, ["personaDescription"]);
+        if(_tAt >= 0) _tAt += 1;
+        else {
+          _tAt = _stMarkerIndex(pList, ["charDescription"]);
+          if(_tAt < 0) _tAt = 0;
+        }
+      }
+      pList.splice(_tAt, 0, _stSynMarker("行为标签", "tags"));
+    }
+    if(parts.ooc && !_stHasMarker(pList, ["ooc"])){
+      var _oAt = _stMarkerIndex(pList, ["tags"]);
+      if(_oAt >= 0) _oAt += 1;
+      else {
+        _oAt = _stMarkerIndex(pList, ["sysprompt"]);
+        if(_oAt >= 0) _oAt += 1;
+        else {
+          _oAt = _stMarkerIndex(pList, ["personaDescription"]);
+          if(_oAt >= 0) _oAt += 1;
+          else {
+            _oAt = _stMarkerIndex(pList, ["charDescription"]);
+            if(_oAt < 0) _oAt = 0;
+          }
+        }
+      }
+      pList.splice(_oAt, 0, _stSynMarker("OOC 纠错", "ooc"));
     }
     if(parts.flair && !_stHasMarker(pList, ["flair"])){
       var _fAt = _stMarkerIndex(pList, ["charPersonality"]);
@@ -660,8 +725,28 @@ function buildMessages(card, ctx, budget){
         if(_exAt < 0) _exAt = _stMarkerIndex(pList, ["scenario"]);
         _fAt = _exAt >= 0 ? _exAt : pList.length;
       }
-      pList.splice(_fAt, 0, {name: "文风档", role: "system", content: "", marker: true,
-        identifier: "flair", enabled: true, group: "定位标记", injection_position: "", injection_depth: null});
+      pList.splice(_fAt, 0, _stSynMarker("文风档", "flair"));
+    }
+    /* 2026-12-12 P0: worldInfoBefore 此前恒为空串（marker 在预设里但永远
+     * 注入不到东西）。世界书默认段优先落 before 槽；预设只有 after 时回落
+     * after（向后兼容）；两个槽都没有时合成 worldInfoBefore，世界书不得
+     * 静默丢失。只注入一次，避免 before/after 同时存在时重复。 */
+    if(!__bpOff("lore") && loreRes.text){
+      if(_stHasMarker(pList, ["worldInfoBefore"])){
+        parts.loreBefore = loreRes.text;
+      }else if(_stHasMarker(pList, ["worldInfoAfter"])){
+        parts.lore = loreRes.text;
+      }else{
+        var _wbAt = _stMarkerIndex(pList, ["charPersonality"]);
+        if(_wbAt < 0) _wbAt = _stMarkerIndex(pList, ["charDescription"]);
+        if(_wbAt >= 0) _wbAt += 1;
+        else {
+          _wbAt = _stMarkerIndex(pList, ["chatHistory"]);
+          if(_wbAt < 0) _wbAt = pList.length;
+        }
+        pList.splice(_wbAt, 0, _stSynMarker("世界书(前)", "worldInfoBefore"));
+        parts.loreBefore = loreRes.text;
+      }
     }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
     var guard = 0;

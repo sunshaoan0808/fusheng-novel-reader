@@ -606,6 +606,26 @@ _synAt = _synAt >= 0 ? _synAt + 1 : 0;
  ["长期记忆", "travMemory", parts.travMemory]].forEach(function(x){
   if(x[2] && !stHasMarker(pList, [x[1]])) pList.splice(_synAt++, 0, stMarker(x[0], x[1]));
 });
+/* 2026-12-12 P0: worldInfoBefore 接线（与 prompt.js 单聊 ST 分支同口径）。
+ * travParts 此前把世界书默认段只放进 parts.lore（worldInfoAfter），
+ * parts.loreBefore 恒空——预设里的 worldInfoBefore marker 永远注入不到东西。
+ * 有 before 槽就落 before；只有 after 时回落 after（向后兼容）；两个都没有
+ * 时合成 worldInfoBefore，世界书不得静默丢失。只注入一次，避免重复。 */
+if(parts.lore){
+  if(stHasMarker(pList, ["worldInfoBefore"])){
+    parts.loreBefore = parts.lore; parts.lore = "";
+  }else if(!stHasMarker(pList, ["worldInfoAfter"])){
+    var _wbAt = stMarkerIndex(pList, ["charPersonality"]);
+    if(_wbAt < 0) _wbAt = stMarkerIndex(pList, ["charDescription"]);
+    if(_wbAt >= 0) _wbAt += 1;
+    else {
+      _wbAt = stMarkerIndex(pList, ["chatHistory"]);
+      if(_wbAt < 0) _wbAt = pList.length;
+    }
+    pList.splice(_wbAt, 0, stMarker("世界书(前)", "worldInfoBefore"));
+    parts.loreBefore = parts.lore; parts.lore = "";
+  }
+}
 var pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 var guard = 0;
 while(pUsed > avail && guard++ < 200){
