@@ -80,7 +80,7 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
         {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
           // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
           excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
-      ]);
+      ], {stage: "summary"});
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = m ? JSON.parse(m[0]) : {events: [], turning_points: [], hooks: []};
       var summary = {chunk_id: ch.id, title: ch.title,
@@ -120,7 +120,7 @@ async function buildOutline(summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是大纲合并器。把多个章节梗概合并为连贯大纲。返回 JSON: {\"sections\": [{\"title\": \"标题\", \"summary\": \"摘要\"}]}"},
         {role: "user", content: JSON.stringify(batch.map(function(s){ return {chunk_id: s.chunk_id, title: s.title, events: (s.events || []).map(eventText)}; }))}
-      ]);
+      ], {stage: "outline"});
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = m ? JSON.parse(m[0]) : {sections: []};
       sections = sections.concat(obj.sections || []);
@@ -136,7 +136,7 @@ async function extractConflicts(sections, opts){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: "你是冲突分析器。从大纲提取核心冲突。返回 JSON: {\"conflicts\": [{\"type\": \"类型\", \"desc\": \"描述\"}]}"},
       {role: "user", content: JSON.stringify(sections.slice(0, 20))}
-    ]);
+    ], {stage: "conflict"});
     var m = r.content.match(/\{[\s\S]*\}/);
     var obj = m ? JSON.parse(m[0]) : {conflicts: []};
     return obj.conflicts || [];
@@ -164,7 +164,7 @@ async function extractArcs(characters, summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是人物弧光分析器。根据事件提炼人物成长弧线。返回 JSON: {\"arc_type\": \"类型\", \"arc_start\": \"起点\", \"arc_mid\": \"中点\", \"arc_end\": \"终点\"}"},
         {role: "user", content: JSON.stringify({character: ch, events: relevant})}
-      ]);
+      ], {stage: "arc"});
       var m = r.content.match(/\{[\s\S]*\}/);
       arcs[ch] = m ? JSON.parse(m[0]) : {};
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -210,6 +210,49 @@ function pairForeshadowing(summaries, opts){
   return pairs;
 }
 
+/* ── 梗概缓存复用 (审计 #5) ─────────────────────────────────────
+ * 账本精蒸轮不产 sum_ 断点, 剧情阶段会为每块重新调用一次梗概; 而粗蒸/
+ * 混合轮 (batch withPlotSummary) 或上次运行早已产出同书同块的梗概。
+ * 这里做可证明等价的去重: 梗概缓存按「块文本哈希」校验, 文本完全一致才
+ * 复用; 命中就把 checkpoint["sum_<id>"] 填好, summarizeChunks 原逻辑
+ * 直接跳过逐块调用。无缓存/文本变化时行为不变 (照常调用)。 */
+function textHash(s){
+  var t = String(s == null ? "" : s);
+  var h = 5381;
+  for(var i = 0; i < t.length; i++){ h = ((h << 5) + h + t.charCodeAt(i)) | 0; }
+  return (h >>> 0).toString(36);
+}
+function hydrateSummaryCache(chunks, checkpoint, cache){
+  if(!cache || cache.v !== 1 || !cache.items) return 0;
+  var hits = 0;
+  (chunks || []).forEach(function(ch){
+    var e = cache.items[ch.id];
+    if(!e || !e.summary) return;
+    if(e.h !== textHash(ch.text || "")) return;           /* 同 id 不同文: 不复用 */
+    var cur = checkpoint["sum_" + ch.id];
+    if(cur && cur.summary) return;                        /* 断点已有: 不覆盖 */
+    checkpoint["sum_" + ch.id] = {summary: e.summary, fromCache: true};
+    hits++;
+  });
+  return hits;
+}
+function collectSummaryCache(chunks, checkpoint, prev){
+  var out = {v: 1, items: {}};
+  var cur = {};
+  (chunks || []).forEach(function(ch){ cur[ch.id] = 1; });
+  /* 只保留本次块集里的旧条目 (换分块后旧 id 自动清掉), 再用当前断点覆盖 */
+  if(prev && prev.v === 1 && prev.items){
+    Object.keys(prev.items).forEach(function(id){
+      if(cur[id]) out.items[id] = prev.items[id];
+    });
+  }
+  (chunks || []).forEach(function(ch){
+    var s = checkpoint["sum_" + ch.id];
+    if(s && s.summary) out.items[ch.id] = {h: textHash(ch.text || ""), summary: s.summary};
+  });
+  return out;
+}
+
 return {
   summarizeChunks: summarizeChunks,
   buildOutline: buildOutline,
@@ -218,6 +261,9 @@ return {
   pairForeshadowing: pairForeshadowing,
   buildTimeline: buildTimeline,
   normEvent: normEvent,
-  eventText: eventText
+  eventText: eventText,
+  hydrateSummaryCache: hydrateSummaryCache,
+  collectSummaryCache: collectSummaryCache,
+  _textHash: textHash
 };
 })();

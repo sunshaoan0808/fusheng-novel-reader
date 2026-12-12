@@ -1,8 +1,8 @@
 /* App 端蒸馏核心 (2026-10-07 移植; 2026-11-28 升级为全套方案)。
  * 全套模式 (distill_prompt_full.js 在场时): 与 novel-distill 管线同源 ——
- * zaomeng+overlay 全套提示词、95 字段/24 组、出场门/占位词门禁/values 校验、
+ * zaomeng+overlay 全套提示词、97 字段/24 组、出场门/占位词门禁/values 校验、
  * 字段级仲裁合并 (证据强度记账/冻结字段/冲突队列)、按角色串行增量链。
- * 旧简化模式 (18 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
+ * 旧简化模式 (17 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
  * 分级蒸馏 (2026-12-03): opts.charModes 可按人分流 full 精蒸 / batch 粗蒸
  * (同一轮混跑, 见 distillNovelMixed), 粗蒸角色事后可单独精蒸补蒸升级。
  * localStorage 断点续跑两种模式通用 (checkpoint 形状不变)。 */
@@ -22,7 +22,7 @@ var FIELD_SPEC = [
   /* evidence (关键证据原文引用) 已摘除 (2026-11-28 质量盘点 P1): 全套提示词
    * 根本不产出此字段 (证据走 evidence_source + 行内 [ch] 引用), 39 份存量档案
    * 填充为 0, 且无任何消费方 (prompt 不注入、档案页不展示) —— 留在核心字段集
-   * 里只会让完整度永远差 1/18。证据组由 evidence_source 等字段承载。 */
+   * 里只会让完整度永远差 1/17。证据组由 evidence_source 等字段承载。 */
   /* 外在集群: 官方 run 的 rp_cards 一直有这 10 个键(红楼梦/水浒/清安录都有),
    * 但本提示词历史上只产 8 字段 → 新书蒸馏出来的人物"没有外在",
    * 而 app 侧 prompt.js 早就登记渲染 —— 断层在这里, 不在渲染侧。
@@ -39,8 +39,8 @@ var FIELD_SPEC = [
   ["action_pattern", "行动模式 (典型行为方式与处事套路)"]
 ];
 var PROFILE_FIELDS = FIELD_SPEC.map(function(f){ return f[0]; });
-/* 全套字段: 核心字段集 (旧 18) 供质量门完整度打分与批量模式使用;
- * 全套模块在场时 PROFILE_FIELDS 升级为 95 字段 (解析/合并/落卡口径)。 */
+/* 全套字段: 核心字段集 (旧 17) 供质量门完整度打分与批量模式使用;
+ * 全套模块在场时 PROFILE_FIELDS 升级为 97 字段 (解析/合并/落卡口径)。 */
 var CORE_FIELDS = PROFILE_FIELDS.slice();
 var FIELD_GROUPS = (typeof DISTILL_PROMPT_FULL !== "undefined" && DISTILL_PROMPT_FULL.groups) || null;
 var FULL_MODE = !!FIELD_GROUPS;
@@ -84,12 +84,12 @@ async function distillOne(chunk, character, onProgress){
     chunk_id: chunk.id,
     character: character
   }, null, 1);
-  /* 单发模式同样显式给上限: 字段扩到 18 个后 md 产出可达 2~3K token,
+  /* 单发模式同样显式给上限: 字段扩到 17 个后 md 产出可达 2~3K token,
    * 不传 max_tokens 就跟着网关默认值(常见 1024/2048)被腰斩。 */
   var r = await DISTILL_LLM.chat([
     {role: "system", content: SYSTEM_PROMPT},
     {role: "user", content: user}
-  ], {maxTokens: 6000, signal: (onProgress && onProgress.signal) || undefined});
+  ], {maxTokens: 6000, signal: (onProgress && onProgress.signal) || undefined, stage: "profile"});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid"};
 }
 
@@ -116,7 +116,7 @@ async function distillOneFull(chunk, character, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: DISTILL_PROMPT_FULL.text + (opts.guidance ? "\n\n" + opts.guidance : "")},
     {role: "user", content: JSON.stringify(req, null, 1)}
-  ], {maxTokens: 16000, signal: opts.signal});
+  ], {maxTokens: 16000, signal: opts.signal, stage: "profile"});
   return {md: r.content, chunkId: chunk.id, character: character, stage: chunk.stage || "mid", full: true};
 }
 
@@ -173,12 +173,32 @@ function buildRoster(characters, aliasIndex, target){
   });
 }
 
+/* 单段正文 -> 字段表: 跳过 ### 冲突备注节, 逐行取字段
+ * (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。
+ * 独立成函数是为了多段无归属时逐段解析: 段标题/段尾续行不再跨段串味。 */
+function parseFieldLines(lines){
+  var fields = {}, curKey = null, curVal = [], skipSec = false;
+  function flush(){ if(curKey) fields[curKey] = curVal.join("\n").trim(); }
+  (lines || []).forEach(function(ln){
+    var sec = ln.match(/^###\s+(.+)$/);
+    if(sec){ flush(); curKey = null; curVal = []; skipSec = sec[1].indexOf("冲突备注") >= 0; return; }
+    if(skipSec) return;
+    var m = ln.match(/^\s*-\s*`?\*{0,2}([a-z][a-z0-9_]*)["”]?\*{0,2}`?\s*[:：]\s*(.*)$/);
+    if(m){ flush(); curKey = m[1]; curVal = [m[2]]; }
+    else if(curKey) curVal.push(ln);
+  });
+  flush();
+  return fields;
+}
+
 /* 全套 md 解析: 先按 ## 角色名取节, 跳过 ### 冲突备注节,
  * 再逐行取字段 (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。
  * opts 给了 characters+aliasIndex 时启用【行为】别名感知选段:
  * 只取归属目标角色的段; 无目标段但有段明确归属他人 = 整份是别人的档案,
  * 返回空 fields 并置 opts.out.crossname (调用方走既有重摇/门禁回路记 crossname);
- * 无任何段有归属 (结构性小标题) 时保持旧口径, 不误杀。无 opts 走旧子串口径。 */
+ * 无任何段有归属 (结构性小标题) 时逐段独立解析, 先写优先, 禁止后段覆盖
+ * 前段 (审计 #8: 旧口径退回全量 lines 会把跨段内容混在一起, 后写覆盖先写);
+ * 单段无归属时只解析该段。无 opts 走旧子串口径。 */
 function parseFullProfile(md, character, opts){
   opts = opts || {};
   var lines = stripMalformedLines(md).split("\n");
@@ -188,7 +208,7 @@ function parseFullProfile(md, character, opts){
     if(h){ cur = {head: h[1], body: []}; sections.push(cur); }
     else if(cur) cur.body.push(ln);
   });
-  var body = lines, rejected = false, category = "no_section";
+  var body = lines, rejected = false, category = "no_section", preParsed = null;
   if(sections.length && opts.characters){
     /* 【行为】别名感知 + 最长匹配选段 */
     var roster = buildRoster(opts.characters, opts.aliasIndex, character);
@@ -209,6 +229,16 @@ function parseFullProfile(md, character, opts){
       body = sections[0].body;
       category = "single_nomatch_taken";
     }else{
+      /* 无归属多段: 逐段独立解析后合并, 先写优先。
+       * 旧口径 body=lines 会把各段揉成一串: 段标题被当成上一字段的续行,
+       * 同名后段字段又覆盖前段 (审计 #8)。逐段解析可同时消掉两个串味。 */
+      preParsed = {};
+      sections.forEach(function(sec){
+        var pf = parseFieldLines(sec.body);
+        Object.keys(pf).forEach(function(k){
+          if(!(k in preParsed)) preParsed[k] = pf[k];
+        });
+      });
       category = "multi_nomatch_legacy";
     }
   }else if(sections.length){
@@ -223,18 +253,7 @@ function parseFullProfile(md, character, opts){
   }
   bumpParseStat(category); /* 【埋点-只统计】 */
   if(opts.out){ opts.out.category = category; opts.out.crossname = rejected; }
-  var fields = {}, curKey = null, curVal = [], skipSec = false;
-  function flush(){ if(curKey) fields[curKey] = curVal.join("\n").trim(); }
-  body.forEach(function(ln){
-    var sec = ln.match(/^###\s+(.+)$/);
-    if(sec){ flush(); curKey = null; curVal = []; skipSec = sec[1].indexOf("冲突备注") >= 0; return; }
-    if(skipSec) return;
-    var m = ln.match(/^\s*-\s*`?\*{0,2}([a-z][a-z0-9_]*)["”]?\*{0,2}`?\s*[:：]\s*(.*)$/);
-    if(m){ flush(); curKey = m[1]; curVal = [m[2]]; }
-    else if(curKey) curVal.push(ln);
-  });
-  flush();
-  return fields;
+  return preParsed || parseFieldLines(body);
 }
 
 /* ── 三道门 (移植管线 distill.py 门禁, 口径一致) ─────────────────── */
@@ -658,11 +677,11 @@ async function distillMany(chunk, names, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: opts.withSummary ? BATCH_SYSTEM_PROMPT_WITH_SUMMARY : BATCH_SYSTEM_PROMPT},
     {role: "user", content: user}
-  /* max_tokens: 字段从 8 扩到 18 (外在集群 10 个) 后按人头重算。
-   * 800+500n 是 8 字段时代的账: 18 字段 + evidence/others_impression 这类长文本字段,
+  /* max_tokens: 字段从 8 扩到 17 (外在集群 10 个) 后按人头重算。
+   * 800+500n 是 8 字段时代的账: 17 字段 + evidence/others_impression 这类长文本字段,
    * 单人约 1.5~2K token, 且 withSummary 还要再搭一份梗概 JSON。
    * 8000 上限不变 (网关硬顶), 人数多时靠调用方分批, 不靠无限加 token。 */
-  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal});
+  ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal, stage: "profile"});
   return {raw: r.content, chunkId: chunk.id, stage: chunk.stage || "mid"};
 }
 
@@ -796,8 +815,8 @@ function appearsIn(text, charName, aliasIndex){
 }
 
 /* 分级蒸馏 (2026-12-03 用户在分级建议上完善拍板): 同一轮里按角色分流——
- * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (18 字段), 其余走全套精蒸
- * 链 (95 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
+ * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (17 字段), 其余走全套精蒸
+ * 链 (97 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
  * 可单独精蒸补蒸升级 (以 [该角色] + charModes:{该角色:"full"} 再跑一轮即
  * 单人全链, 与 UI 的单人重蒸入口同形, 引擎层无需额外接口)。
  * 两组顺序执行: 共用同一 checkpoint 对象, 键都是 chunk|角色 且组间角色
@@ -859,7 +878,7 @@ async function distillNovelMixed(chunks, characters, opts){
       fullFinal = await distillNovelFull(chunks, fullGroup, subOpts(
         {_skipCrossnameReview: true}, fullProgress)) || {};
     }else{
-      /* 全套模块不在场: 精蒸组退化为 legacy 逐人 (旧简化 18 字段),
+      /* 全套模块不在场: 精蒸组退化为 legacy 逐人 (旧简化 17 字段),
        * 与无全套模块时 batchProfiles:false 的旧口径一致, 不让整组静默蒸没。
        * 模式标记仍记 "full" (用户选的档位), 字段完备度差异由 FULL_MODE 决定。 */
       fullFinal = await distillNovelLegacy(chunks, fullGroup, subOpts(
@@ -891,6 +910,12 @@ async function distillNovelMixed(chunks, characters, opts){
    * 条目级的 ledgerFacts 挂在各 entry 上, 随键合并天然保留) */
   if(fullFinal.ledgerAudit){
     try{ Object.defineProperty(merged, "ledgerAudit", {value: fullFinal.ledgerAudit, enumerable: false}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  /* batch 组的回退统计随合并保留 (审计 #21): 分级蒸馏下粗蒸组仍可能触发
+   * 批量解析失败回退, 不传播则 UI/审计看不到回退放大 (口径与 distillNovelLegacy
+   * 的 final.fallbackStats 一致, 不可枚举)。 */
+  if(batchFinal.fallbackStats){
+    try{ Object.defineProperty(merged, "fallbackStats", {value: batchFinal.fallbackStats, enumerable: false, configurable: true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
   /* 串名复核统一收尾: 对合并后的全员复核一次 (batch 粗蒸产物同样在内)。
@@ -950,7 +975,13 @@ async function distillNovel(chunks, characters, opts){
   return distillNovelLegacy(chunks, characters, opts);
 }
 
-/* legacy 路径 (18 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
+/* 单轮逐人回退上限 (2026-12-12 审计 #21): 批量解析失败/漏角色时旧实现
+ * 对每个缺失角色再单发一次, 大书多块连续失败会把调用量放大回逐人模式。
+ * 本轮最多回退 20 次, 超出部分跳过并计数 (final.fallbackStats), 正常
+ * 批量路径不受影响。 */
+var CORE_FALLBACK_MAX = 20;
+
+/* legacy 路径 (17 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
  * 或逐人 (batchProfiles:false 时)。原 distillNovel 的整轮 legacy 分支原样
  * 抽出, 供整轮路由与分级蒸馏的 batch 组共用; checkpoint 键、任务摊平、
  * 进度 total 的任务口径都与旧实现一致, 不因抽出而漂移。 */
@@ -1019,6 +1050,7 @@ async function distillNovelLegacy(chunks, characters, opts){
   }
 
   var batchOk = 0, batchFallback = 0;
+  var fallbackCalls = 0, fallbackSkipped = 0;
 
   // 逐个补跑（批量里漏掉的角色，或整批解析失败时的兜底）
   async function fallbackOne(chunk, ch){
@@ -1073,6 +1105,8 @@ async function distillNovelLegacy(chunks, characters, opts){
         onProgress(done, total, "批量解析失败，回退逐人 @" + t.chunk.id + (err ? "：" + err.message : ""));
       }
       for(var mi = 0; mi < missing.length; mi++){
+        if(fallbackCalls >= CORE_FALLBACK_MAX){ fallbackSkipped += missing.length - mi; break; }
+        fallbackCalls++;
         batchFallback++;
         await fallbackOne(t.chunk, missing[mi]);
       }
@@ -1102,9 +1136,10 @@ async function distillNovelLegacy(chunks, characters, opts){
   var pool = [];
   for(var w = 0; w < concurrency; w++) pool.push(worker());
   await Promise.all(pool);
-  if(batch && (batchOk || batchFallback)){
+  if(batch && (batchOk || batchFallback || fallbackSkipped)){
     onProgress(done, total, "画像完成：批量 " + batchOk + " 块" +
-      (batchFallback ? "，回退 " + batchFallback + " 次" : ""));
+      (batchFallback ? "，回退 " + batchFallback + " 次" : "") +
+      (fallbackSkipped ? "，回退超限跳过 " + fallbackSkipped + " 次" : ""));
   }
 
   // 合并
@@ -1118,6 +1153,15 @@ async function distillNovelLegacy(chunks, characters, opts){
       };
     }
   });
+  /* 回退计数与 relations/openings 同口径, 挂不可枚举属性供审计/测试读取
+   * (审计 #21; 与进度行里的「回退超限跳过 N 次」同源)。 */
+  try{
+    Object.defineProperty(final, "fallbackStats", {
+      value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: CORE_FALLBACK_MAX},
+      enumerable: false,
+      configurable: true
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return final;
 }
 
@@ -1131,6 +1175,7 @@ return {
   parseBatch: parseBatch,
   PROFILE_FIELDS: PROFILE_FIELDS,
   CORE_FIELDS: CORE_FIELDS,
+  CORE_FALLBACK_MAX: CORE_FALLBACK_MAX,
   FIELD_GROUPS: FIELD_GROUPS,
   FULL_MODE: FULL_MODE,
   countMentions: countMentions,

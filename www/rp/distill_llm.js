@@ -48,16 +48,56 @@ function saveCfg(c){
 }
 
 // 调用统计
-var _stats = {calls: 0, errors: 0, totalMs: 0, startTime: 0};
+/* 审计 #17: 单次逻辑调用在传输层最多重试 3 次, 抽取/合成外层再各重试 2 次,
+ * 单块最坏 6 次 HTTP。旧统计只有 calls/errors, UI 只报「调用 N 次」, 重试
+ * 放大完全不可见。这里在原有计数结构上补 requests(实际 HTTP 次数) /
+ * retries(重试次数) / byStage(分阶段 calls/requests/retries/errors), 不改
+ * 重试策略本身。stage 由调用方经 opts.stage 传入, 缺省记 "misc"。 */
+var _stats = {calls: 0, errors: 0, totalMs: 0, startTime: 0,
+  requests: 0, retries: 0, byStage: {}};
+var STAGE_LABELS = {extract: "抽取", synth: "合成", judge: "裁判", summary: "梗概",
+  outline: "大纲", conflict: "冲突", arc: "弧光", worldbook: "世界书",
+  openings: "开场白", relations: "关系", profile: "画像", alias: "别名", misc: "其它"};
+function stageSlot(name){
+  var k = name || "misc";
+  var s = _stats.byStage[k];
+  if(!s) s = _stats.byStage[k] = {calls: 0, requests: 0, retries: 0, errors: 0};
+  return s;
+}
 function getStats(){
-  return {calls: _stats.calls, errors: _stats.errors, totalMs: _stats.totalMs};
+  var by = {};
+  Object.keys(_stats.byStage).forEach(function(k){
+    var s = _stats.byStage[k];
+    by[k] = {calls: s.calls, requests: s.requests, retries: s.retries, errors: s.errors};
+  });
+  return {calls: _stats.calls, errors: _stats.errors, totalMs: _stats.totalMs,
+    requests: _stats.requests, retries: _stats.retries, byStage: by};
 }
 function resetStats(){
   _stats.calls = 0; _stats.errors = 0; _stats.totalMs = 0; _stats.startTime = 0;
+  _stats.requests = 0; _stats.retries = 0; _stats.byStage = {};
 }
 function fmtStats(){
   var s = (_stats.totalMs / 1000).toFixed(0);
-  return "调用 " + _stats.calls + " 次" + (_stats.errors ? " (失败 " + _stats.errors + ")" : "") + " · 耗时 " + s + "s";
+  return "调用 " + _stats.calls + " 次" +
+    (_stats.requests > _stats.calls ? " (请求 " + _stats.requests + " 次, 重试 " + _stats.retries + ")" : "") +
+    (_stats.errors ? " (失败 " + _stats.errors + ")" : "") + " · 耗时 " + s + "s";
+}
+/* 分阶段摘要: 「抽取 3/5 · 合成 2/2」= 逻辑调用/实际请求; 有失败再带 ↓N。
+ * max 控制最多显示几个阶段 (按请求数降序), 0/缺省显示全部。 */
+function fmtStageStats(max){
+  var rows = Object.keys(_stats.byStage).map(function(k){
+    var s = _stats.byStage[k];
+    return {k: k, s: s};
+  }).filter(function(r){ return r.s.calls > 0; })
+    .sort(function(a, b){ return b.s.requests - a.s.requests; });
+  if(max > 0) rows = rows.slice(0, max);
+  if(!rows.length) return "";
+  return rows.map(function(r){
+    var label = STAGE_LABELS[r.k] || r.k;
+    return label + " " + r.s.calls + "/" + r.s.requests +
+      (r.s.errors ? "↓" + r.s.errors : "");
+  }).join(" · ");
 }
 
 /* 错误分流: 4xx（除 429）是参数/鉴权问题, 重试 3 次只是让用户多等 6 秒;
@@ -98,6 +138,8 @@ async function chatInner(messages, opts, sink){
   if(!c.key) throw new Error("未配置 LLM API Key, 请到设置页填写");
   if(!c.baseUrl) throw new Error("未配置蒸馏 LLM 接口地址, 请到设置页填写（出于安全考虑不再使用任何内置默认地址）");
   _stats.calls++;
+  var stg = stageSlot(opts.stage);
+  stg.calls++;
   var t0 = Date.now();
   var model = opts.model || c.model;
   if(!model){
@@ -121,6 +163,7 @@ async function chatInner(messages, opts, sink){
   for(var mi = 0; mi < models.length; mi++){
     var fatal = false;
     for(var attempt = 0; attempt < 3; attempt++){
+      _stats.requests++; stg.requests++;
       var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function(){ try{ ctrl.abort(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } }, timeoutMs) : null;
       var onExtAbort = null;
@@ -172,7 +215,10 @@ async function chatInner(messages, opts, sink){
         }
         // 不可重试的错误直接冒泡, 不要拿 6 秒换同一个 401
         if(lastErr && lastErr.retryable === false){ fatal = true; break; }
-        if(attempt < 2) await new Promise(res=>setTimeout(res, 2000 * (attempt + 1)));
+        if(attempt < 2){
+          _stats.retries++; stg.retries++;
+          await new Promise(res=>setTimeout(res, 2000 * (attempt + 1)));
+        }
       }finally{
         if(timer) clearTimeout(timer);
         if(onExtAbort && extSignal && extSignal.removeEventListener) extSignal.removeEventListener("abort", onExtAbort);
@@ -181,6 +227,7 @@ async function chatInner(messages, opts, sink){
     if(fatal) break;
   }
   _stats.errors++;
+  stg.errors++;
   _stats.totalMs += Date.now() - t0;
   throw lastErr || new Error("LLM 调用失败");
 }
@@ -206,5 +253,5 @@ async function chat(messages, opts){
   }
 }
 
-return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats};
+return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats};
 })();

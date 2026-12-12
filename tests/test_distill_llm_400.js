@@ -68,6 +68,39 @@ const errResp = (status, body) => ({ ok: false, status,
     t("C 401 冒泡且带原因", !!err && err.message.includes("invalid api key"));
     t("C 401 只请求一次", n === 1);
   }
+  /* D: 分阶段计数 (审计 #17): calls/requests/retries 按 stage 归槽 */
+  {
+    const sb = makeSb(async () => okResp());
+    const L = sb.DISTILL_LLM;
+    if(L.resetStats) L.resetStats();
+    await L.chat([{ role: "user", content: "a" }], { stage: "extract" });
+    await L.chat([{ role: "user", content: "b" }], { stage: "synth" });
+    const st = L.getStats() || {};
+    const by = st.byStage || {};
+    t("D 分阶段 extract calls=1", !!(by.extract && by.extract.calls === 1));
+    t("D 分阶段 synth requests=1", !!(by.synth && by.synth.requests === 1));
+    t("D 总请求/调用累计", st.requests === 2 && st.calls === 2);
+    const f = L.fmtStageStats || (() => "");
+    t("D fmtStageStats 含抽取 1/1", f(0).indexOf("抽取 1/1") >= 0);
+    if(L.resetStats) L.resetStats();
+    const st2 = L.getStats() || {};
+    t("D reset 清空分阶段与请求数", Object.keys(st2.byStage || {}).length === 0 && st2.requests === 0);
+  }
+  /* E: 传输重试可见 (审计 #17): 一次 500 后成功 = 2 请求 1 重试 0 失败 */
+  {
+    let n = 0;
+    const sb = makeSb(async () => { n++; return n === 1 ? errResp(500, "boom") : okResp(); });
+    const L = sb.DISTILL_LLM;
+    if(L.resetStats) L.resetStats();
+    await L.chat([{ role: "user", content: "x" }], { stage: "extract" });
+    const st = L.getStats() || {};
+    const by = (st.byStage || {}).extract || {};
+    t("E 重试计数 requests=2/retries=1", st.requests === 2 && st.retries === 1 &&
+      by.requests === 2 && by.retries === 1);
+    t("E 成功轮不计错误", st.errors === 0 && by.errors === 0);
+    const fmtS = L.fmtStats || (() => "");
+    t("E fmtStats 显示重试", fmtS().indexOf("重试 1") >= 0);
+  }
   console.log("distill_llm_400: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

@@ -76,6 +76,13 @@ function fakeProfiles() {
     value: [{ character: "林黛玉", field: "core_traits", others: [], error: "裁判调用失败" }],
     enumerable: false
   });
+  /* 审计 #10: 字段 -> 事实 seq 映射与覆盖率随条目一起持久化 */
+  Object.defineProperty(profiles["林黛玉"], "_fieldFacts", {
+    value: { core_identity: [0] }, enumerable: false
+  });
+  Object.defineProperty(profiles["林黛玉"], "_fieldFactCoverage", {
+    value: { fields: 1, mapped: 1, ratio: 1 }, enumerable: false
+  });
   return profiles;
 }
 
@@ -99,6 +106,10 @@ function fakeProfiles() {
   t("裁判计数保留", snap && snap.audit.stats.judgeCalls === 1 && snap.audit.stats.judgeUnverified === 1);
   t("串名清空记录保留", snap && snap.crossnameStripped[0].field === "life_experience");
   t("串名未核记录保留", snap && snap.crossnameUnverified[0].error === "裁判调用失败");
+  t("字段->事实映射随快照持久化 (#10)", snap && snap.fieldFacts["林黛玉"] &&
+    JSON.stringify(snap.fieldFacts["林黛玉"].core_identity) === "[0]");
+  t("字段覆盖率随快照持久化 (#10)", snap && snap.fieldCoverage["林黛玉"] &&
+    snap.fieldCoverage["林黛玉"].mapped === 1 && snap.fieldCoverage["林黛玉"].fields === 1);
 
   /* ── 2. 成功路径删 checkpoint 不销毁证据 ───────────────────── */
   /* 模拟 distill_ui.js 成功后 ckptStoreDel: 证据已写进包分区, 与断点解耦 */
@@ -121,6 +132,7 @@ function fakeProfiles() {
   t("报告渲染仲裁/门禁", html.indexOf("仲裁 / 门禁") >= 0 && html.indexOf("保留：寄居贾府") >= 0);
   t("报告渲染串名处置", html.indexOf("串名处置") >= 0 && html.indexOf("life_experience") >= 0);
   t("报告渲染逐字证据计数", html.indexOf("逐字证据") >= 0 && html.indexOf("2 条") >= 0);
+  t("报告渲染字段事实映射 (#10)", html.indexOf("字段事实映射") >= 0 && html.indexOf("1/1") >= 0);
 
   /* ── 5. 无快照时给出空态而不是崩溃 ─────────────────────────── */
   const pkg2 = env2.PKG.createPackage("空包");

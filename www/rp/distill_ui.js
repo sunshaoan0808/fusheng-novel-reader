@@ -209,12 +209,30 @@ function backupCharCard(pkgId, name){
 function saveCardFor(pkgId, ch, entry){
   return _saveCardFor(pkgId, ch, entry, false);
 }
+/* 计数字段与派生字段不算实质内容 (审计发现 #11): 管线自动统计的
+ * description/dialogue/thought/chunk_count 恒有值 (可能是字符串 "0"),
+ * evidence_source 由账本事实块号确定性拼出 —— 只看它们会把"全空档案"
+ * 误判成有内容, 建出一张 description 为空的卡。字符串 "0" 同样不算。 */
+var CARD_COUNT_FIELDS = ["description_count", "dialogue_count", "thought_count", "chunk_count"];
+var CARD_DERIVED_FIELDS = ["evidence_source"];
+function hasSubstantiveField(fields){
+  return Object.keys(fields || {}).some(function(k){
+    if(k === "early" || k === "mid" || k === "late") return false;
+    if(CARD_COUNT_FIELDS.indexOf(k) >= 0 || CARD_DERIVED_FIELDS.indexOf(k) >= 0) return false;
+    var v = String(fields[k] == null ? "" : fields[k]).trim();
+    return !!v && v !== "0";
+  });
+}
 function _saveCardFor(pkgId, ch, entry, skipBackup){
   if(!entry || !pkgId) return false;
-  var anyField = Object.keys(entry.fields || {}).some(function(k){
-    return k !== "early" && k !== "mid" && k !== "late" && String(entry.fields[k] || "").trim();
-  });
-  if(!(anyField || !entry.gateFailures)) return false;
+  if(!hasSubstantiveField(entry.fields)){
+    /* 全空不建卡, 但要明确记一条蒸馏失败, 否则失败无声无息 (旧批量条目
+     * 没有 gateFailures 字段, 这里补上让仲裁报告看得见)。 */
+    if(!Array.isArray(entry.gateFailures)) entry.gateFailures = [];
+    var marked = entry.gateFailures.some(function(g){ return g && g.kind === "empty_fields"; });
+    if(!marked) entry.gateFailures.push({chunk: "", kind: "empty_fields", field: ""});
+    return false;
+  }
   /* 真正要覆盖时才备份: 全空条目上面已提前返回, 旧卡原样不动, 不必留底。 */
   if(!skipBackup) backupCharCard(pkgId, ch);
   var card = {
@@ -224,6 +242,10 @@ function _saveCardFor(pkgId, ch, entry, skipBackup){
     first_mes: "",
     _distill: entry.fields
   };
+  /* 审计 #10: 字段 -> 事实 seq 映射随卡持久化 (不可枚举挂在 entry 上,
+   * 这里显式拷到卡里), 卡外仍可用 seq 反查账本事实。无映射不写空对象。 */
+  if(entry._fieldFacts && Object.keys(entry._fieldFacts).length) card._fieldFacts = entry._fieldFacts;
+  if(entry._fieldFactCoverage) card._fieldFactCoverage = entry._fieldFactCoverage;
   DISTILL_PACKAGE.saveCharacterCard(pkgId, ch, card);
   return true;
 }
@@ -264,7 +286,7 @@ function persistLedgerEvidence(pkgId, profiles, chars){
   if(!pkgId || !profiles) return false;
   try{
     var names = (chars && chars.length) ? chars : Object.keys(profiles);
-    var facts = {}, gateFailures = {}, conflicts = {};
+    var facts = {}, gateFailures = {}, conflicts = {}, fieldFacts = {}, fieldCoverage = {};
     var factCount = 0;
     names.forEach(function(ch){
       var e = profiles[ch];
@@ -278,6 +300,9 @@ function persistLedgerEvidence(pkgId, profiles, chars){
         });
         factCount += lf.length;
       }
+      /* 审计 #10: 字段->事实 seq 映射随证据快照持久化, 卡外可复核 */
+      if(e._fieldFacts && Object.keys(e._fieldFacts).length) fieldFacts[ch] = e._fieldFacts;
+      if(e._fieldFactCoverage) fieldCoverage[ch] = e._fieldFactCoverage;
       if(e.gateFailures && e.gateFailures.length) gateFailures[ch] = e.gateFailures;
       if(e.conflicts && e.conflicts.length) conflicts[ch] = e.conflicts;
     });
@@ -285,7 +310,8 @@ function persistLedgerEvidence(pkgId, profiles, chars){
     var stripped = profiles.crossnameStripped || [];
     var unverified = profiles.crossnameUnverified || [];
     var hasAny = factCount || audit || stripped.length || unverified.length ||
-      Object.keys(gateFailures).length || Object.keys(conflicts).length;
+      Object.keys(gateFailures).length || Object.keys(conflicts).length ||
+      Object.keys(fieldFacts).length;
     if(!hasAny) return false;   /* 粗蒸/旧链无账本证据: 不写空快照, 保留上一版 */
     DISTILL_PACKAGE.saveData(pkgId, "ledger", {
       ts: Date.now(),
@@ -295,6 +321,8 @@ function persistLedgerEvidence(pkgId, profiles, chars){
       audit: audit,
       gateFailures: gateFailures,
       conflicts: conflicts,
+      fieldFacts: fieldFacts,
+      fieldCoverage: fieldCoverage,
       crossnameStripped: stripped,
       crossnameUnverified: unverified
     });
@@ -568,6 +596,21 @@ function renderUpload(){
 
 function selCount(){
   return Object.keys(S.selected).filter(function(k){ return S.selected[k]; }).length;
+}
+
+/* 选角页提示 (2026-12-12 审计 #20): 默认只勾 12 人、候选池上限 100,
+ * 但页面上不提示"还有多少人没选/候选是否被截断", 用户以为全书角色就这些。
+ * 只做文案+计数, 不改默认人数与上限逻辑。 */
+var DISCOVER_CANDIDATE_CAP = 100;
+function unselHintText(total, picked){
+  total = Math.max(0, parseInt(total, 10) || 0);
+  picked = Math.max(0, parseInt(picked, 10) || 0);
+  var unsel = Math.max(0, total - picked);
+  var parts = [];
+  if(unsel > 0) parts.push("还有 " + unsel + " 个角色未选中，不会蒸馏");
+  if(total >= DISCOVER_CANDIDATE_CAP)
+    parts.push("候选已达 " + DISCOVER_CANDIDATE_CAP + " 个上限，可能还有更少出场的角色未列出");
+  return parts.join("；");
 }
 
 /* ── 分级蒸馏档位（2026-12-03 用户拍板）────────────────────────
@@ -881,6 +924,8 @@ function syncSelection(){
   });
   var el = document.getElementById("d_sel_count");
   if(el) el.textContent = selCount();
+  var uh = document.getElementById("d_unsel_hint");
+  if(uh) uh.textContent = unselHintText(S.discovered.length, selCount());
   rememberPick();
 }
 
@@ -937,8 +982,9 @@ function renderDiscover(){
   var inpStyle = "padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)";
   return `<div class="card">
     ${warnHtml}
-    <div style="font-size:calc(13px * var(--fs));margin-bottom:10px">
+    <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">
       发现 <b>${total}</b> 个角色，已选 <b id="d_sel_count">${picked}</b> 个</div>
+    <div id="d_unsel_hint" style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:10px">${esc(unselHintText(total, picked))}</div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
       <span style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">按戏份取前</span>
       <input id="d_sel_n" type="number" min="1" max="${total}" value="${defN}" style="width:70px;${inpStyle}">
@@ -1320,6 +1366,8 @@ function onImportChange(e){
     S.selected[e.target.getAttribute("data-char")] = !!e.target.checked;
     var el = document.getElementById("d_sel_count");
     if(el) el.textContent = selCount();
+    var uh = document.getElementById("d_unsel_hint");
+    if(uh) uh.textContent = unselHintText(S.discovered.length, selCount());
     rememberPick();
   }
 }
@@ -1544,7 +1592,13 @@ async function onStartDistill(){
     }
   }
   function prog(msg, pct){
-    var stat = (window.DISTILL_LLM && DISTILL_LLM.fmtStats) ? DISTILL_LLM.fmtStats() : "";
+    /* 审计 #17: 旧文案只报总调用数, 传输重试 (单块最坏 6 次 HTTP) 不可见。
+     * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。 */
+    var stat = "";
+    if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats){
+      try{ stat = DISTILL_LLM.fmtStageStats(4); }catch(e){ stat = ""; }
+    }
+    if(!stat && window.DISTILL_LLM && DISTILL_LLM.fmtStats) stat = DISTILL_LLM.fmtStats();
     run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
     paintProg(run);
   }
@@ -1560,6 +1614,26 @@ async function onStartDistill(){
   var checkpoint = {};
   try{ checkpoint = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(checkpoint.aliasMap) prog("发现上次未完成的断点，继续跑…", 0);
+  /* 审计 #5: 账本精蒸轮不产 sum_ 断点, 剧情阶段会重新逐块调用梗概。
+   * 粗蒸/混合轮或上次运行已产出的同书同块梗概存在独立缓存里 (按块文本
+   * 哈希校验), 命中即填进本轮 checkpoint, summarizeChunks 原逻辑直接跳过
+   * 逐块调用。缓存键与角色集合/深度解耦, 只按书指纹; 文本变化不复用。 */
+  var sumCacheKey = "nd_distill_ckpt_sumcache_" + ckptFingerprint(run.fileName, [], "sum");
+  try{ registerCkptKey(run.pkgId, sumCacheKey); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sumCache = null;
+  try{ sumCache = JSON.parse(ckptStoreGet(sumCacheKey) || "null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sumCacheHits = 0;
+  if(depth === "full" && typeof DISTILL_PLOT !== "undefined" && DISTILL_PLOT && DISTILL_PLOT.hydrateSummaryCache){
+    try{ sumCacheHits = DISTILL_PLOT.hydrateSummaryCache(run.chunks, checkpoint, sumCache) || 0; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  function saveSummaryCache(){
+    if(depth !== "full" || typeof DISTILL_PLOT === "undefined" || !DISTILL_PLOT || !DISTILL_PLOT.collectSummaryCache) return;
+    try{
+      sumCache = DISTILL_PLOT.collectSummaryCache(run.chunks, checkpoint, sumCache);
+      ckptStoreSet(sumCacheKey, JSON.stringify(sumCache));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(sumCacheHits) prog("梗概复用缓存 " + sumCacheHits + "/" + run.chunks.length + " 块 (跳过逐块梗概调用)", 0);
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
@@ -1657,6 +1731,9 @@ async function onStartDistill(){
      * ledger 分区。放在 abortGuard 之后 = 只有画像阶段成功完成才覆盖, 中止轮
      * 保留上一版完整快照; 后续剧情/关系阶段即使失败, 这份证据也已耐久保存。 */
     persistLedgerEvidence(run.pkgId, profiles, chars);
+    /* 粗蒸/混合轮在本阶段已产出 sum_ (batch withPlotSummary): 立即收进
+     * 梗概缓存, 后续精蒸轮/重跑直接复用 (审计 #5)。 */
+    saveSummaryCache();
 
     // 关系
     await waitIfPaused();
@@ -1679,6 +1756,7 @@ async function onStartDistill(){
         onCheckpoint: function(){ onCkpt(); }
       });
       saveCkpt(true);   /* 梗概全部产出即强制落盘: 此后强杀, 续蒸也不重跑梗概 */
+      saveSummaryCache();   /* 梗概收进跨轮缓存 (审计 #5), 下次精蒸轮直接复用 */
       abortGuard();
       var sections = await DISTILL_PLOT.buildOutline(summaries, {});
       var conflicts = await DISTILL_PLOT.extractConflicts(sections, {});
@@ -1746,8 +1824,12 @@ async function onStartDistill(){
       })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     var _efs = extractFailSummary(profiles && profiles.ledgerAudit);
-    prog(_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
-      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成", 100);
+    /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
+    var _stageStat = "";
+    try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
+    prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
+      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
+      (_stageStat ? "  [" + _stageStat + "]" : ""), 100);
     // 文风抽取 (后台，不阻塞)
     try{
       if(run.chunks && run.chunks.length && typeof DISTILL_STYLE !== "undefined"){
@@ -1766,6 +1848,10 @@ async function onStartDistill(){
   }catch(e){
     delete RUNS[run.pkgId]; syncRunning();
     saveCkpt(true);   // 中止/出错时把已有进度落盘，下次能续
+    /* 审计 #5: 中止/出错轮里已产出的梗概也收进跨轮缓存, 下次精蒸轮/重跑
+     * 直接复用 (否则这批梗概随主断点删除而白跑)。缓存按块文本哈希校验,
+     * 半截/脏数据不会被误用。 */
+    saveSummaryCache();
     var msg;
     if(e && e.message === "__aborted__"){
       msg = "已中止。已完成的块已保存，下次同样的书+角色+深度会从断点继续。";
@@ -1942,6 +2028,7 @@ function showLedgerReport(pkgId){
     ${kvCell("拒收", rejected.length, rejected.length ? "#e74c3c" : "var(--ink)")}
     ${kvCell("裁判调用", st.judgeCalls || 0)}
     ${kvCell("裁判未核", st.judgeUnverified || 0, st.judgeUnverified ? "#f0ad4e" : "var(--ink)")}
+    ${kvCell("未核排除合成", st.unverifiedExcluded || 0, st.unverifiedExcluded ? "#f0ad4e" : "var(--ink)")}
     ${kvCell("跳块", st.skippedChunks || 0, st.skippedChunks ? "#f0ad4e" : "var(--ink)")}
     ${kvCell("补抽", st.topupCalls || 0)}
     ${kvCell("冲突标记", st.conflicts || 0)}
@@ -2018,7 +2105,24 @@ function showLedgerReport(pkgId){
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">📑 逐字证据 (${snap.factCount || 0} 条，按角色)</div>
     ${factChars || `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">本轮没有账本事实（可能走了粗蒸/旧链）。</div>`}
   </div>`;
-  v.innerHTML = head + counts + factSec + rejectedSec + arbSec + crossSec + back;
+  /* 审计 #10: 字段 -> 事实 seq 映射的覆盖率。映射随快照落盘 (fieldFacts/
+   * fieldCoverage), 这里给人看, 卡外可复核。无映射 (旧链/粗蒸) 不出此段。 */
+  var fieldCov = snap.fieldCoverage || {};
+  var covNames = Object.keys(fieldCov);
+  var covSec = "";
+  if(covNames.length){
+    covSec = `<div class="card" style="margin-top:12px">
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">🔗 字段事实映射</div>
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim)">
+        ${covNames.map(function(c){
+          var v = fieldCov[c] || {};
+          var pct = Math.round((v.ratio || 0) * 100);
+          return esc(c) + "：" + (v.mapped || 0) + "/" + (v.fields || 0) + " 个字段可追到事实 seq" + (pct ? " (" + pct + "%)" : "");
+        }).join("<br>")}
+      </div>
+    </div>`;
+  }
+  v.innerHTML = head + counts + factSec + covSec + rejectedSec + arbSec + crossSec + back;
 }
 
 var _charStage = "late"; // 当前查看阶段
@@ -2152,8 +2256,12 @@ async function startRedo(){
   registerCkptKey(R.pkgId, ckptKey);
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
-  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
+  /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的。
+   * 账本内核的抽取断点是 "ledger|<chunkId>" (按块存, 键里没有角色名),
+   * 只按 "|角色名" 后缀清会全部漏掉, 重蒸会整轮命中旧事实 (审计发现 #15)。 */
+  Object.keys(ckpt).forEach(function(k){
+    if(k.endsWith("|" + R.name) || k.indexOf("ledger|") === 0) delete ckpt[k];
+  });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
   if(RUNS[R.pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
@@ -2196,6 +2304,9 @@ async function startRedo(){
       openCharacter(R.pkgId, R.name);
       return;
     }
+    /* 模式标记落盘 (审计发现 #14): 重蒸走的是全套精蒸链, 成功后包 meta 的
+     * 档位必须同步成 full; 此前不写, 粗蒸角色重蒸完仍挂「粗蒸」标和补蒸入口。
+     * 与主流程 writeRunModes / 补蒸 setPkgCharMode 同一事实源, 只在落卡成功后写。 */
     if(fieldMode){
       var merged = mergeRedoneFields(oldCard._distill || {}, entry, marked);
       var anyNew = marked.some(function(k){ return String(merged[k] || "") !== String((oldCard._distill || {})[k] || ""); });
@@ -2209,11 +2320,15 @@ async function startRedo(){
       /* 字段级重蒸直接写卡, 覆盖前先把旧卡留底 (审计发现 #4) */
       backupCharCard(R.pkgId, R.name);
       DISTILL_PACKAGE.saveCharacterCard(R.pkgId, R.name, newCard);
+      setPkgCharMode(R.pkgId, R.name,
+        (profiles.distillModes && profiles.distillModes[R.name]) || "full");
       saveArbFor(run, R.name, entry);
       openCharacter(R.pkgId, R.name);
       if(typeof rpToast === "function") rpToast(anyNew ? "已按你的理由重蒸所选字段" : "重蒸完成，所选字段内容没有变化");
     }else{
       if(saveCardFor(R.pkgId, R.name, entry)){
+        setPkgCharMode(R.pkgId, R.name,
+          (profiles.distillModes && profiles.distillModes[R.name]) || "full");
         saveArbFor(run, R.name, entry);
         openCharacter(R.pkgId, R.name);
         if(typeof rpToast === "function") rpToast("已重蒸 " + R.name);
@@ -2273,8 +2388,11 @@ async function startUpgrade(pkgId, name){
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
-   * 别名表沿用主断点的 */
-  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + name)) delete ckpt[k]; });
+   * 账本抽取断点是 "ledger|<chunkId>" (按块存, 键里没有角色名), 只按
+   * "|角色名" 后缀清会全部漏掉 (审计发现 #15); 别名表沿用主断点的。 */
+  Object.keys(ckpt).forEach(function(k){
+    if(k.endsWith("|" + name) || k.indexOf("ledger|") === 0) delete ckpt[k];
+  });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
   S.pkg = pkg;
@@ -2932,9 +3050,13 @@ function importPkg(file){
           DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, data.characters[name]);
         }
       });
-      // 导入关系/剧情/世界书/出处
-      ["relations", "plot", "worldbook", "provenance"].forEach(function(k){
-        if(data[k]) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
+      // 导入数据分区: 以包模块的分区清单为准 (与导出/删除同源), 老包缺失
+      // 的键直接跳过 —— 旧版只恢复 relations/plot/worldbook/provenance,
+      // 新版全量备份里的 audits/probes/openings/ledger/cast 等在此一并恢复。
+      var dataKeys = (DISTILL_PACKAGE.DATA_KEYS || ["relations", "plot", "worldbook", "provenance",
+        "audits", "probes", "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"]);
+      dataKeys.forEach(function(k){
+        if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
       });
       rpToast("导入成功: " + data.meta.novel);
       show();
@@ -3102,6 +3224,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   backupCharCard: backupCharCard, restoreBackupCard: restoreBackupCard,
   restoreBackup: restoreBackup, saveCardFor: saveCardFor,
   defaultPickCount: defaultPickCount, selectionRestore: selectionRestore,
+  unselHintText: unselHintText,
   /* 命令层二期接通（2026-12-08）：蒸馏启动/单人补蒸的真入口。
    * 只加导出指向既有实现（onStartDistill / startUpgrade），不改行为、不改签名。 */
   startDistill: onStartDistill, startUpgrade: startUpgrade,

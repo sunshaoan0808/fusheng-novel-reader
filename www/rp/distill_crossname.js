@@ -19,15 +19,31 @@ var DISTILL_CROSSNAME = (function(){
  *   life_experience / trauma_scar
  * - 经历类 (生平与社会组): life_timeline / social_soil
  * - 经历类 (弧光三段 + 出场前): arc_start / arc_mid / arc_end / pre_intro
+ * - 性格/心理类 (审计 #9 扩围): 性格心理组 (core_traits / temperament_type /
+ *   big_five / self_cognition / private_self / disguise_switch / shadow_side /
+ *   fatal_flaw / pressure_truth)、情感应激组 (emotion_model / fear_triggers /
+ *   stress_response / anger_style / joy_style / grievance_style / inner_conflict)、
+ *   思维决策组 (thinking_style / cognitive_limits / decision_rules / reward_logic)、
+ *   信念价值组 (soul_goal / hidden_desire / inner_need / values / worldview /
+ *   belief_anchor / moral_bottom_line / moral_position / restraint_threshold)。
+ *   这些字段同样以角色本人为主语, 整段写别人也是串名; 原先只复核 19 个
+ *   身份/经历字段, 性格/心理类串名无人复核。
  * 明确排除: relationships_summary / others_impression / key_bonds /
  * foil_pairs (天然写别人), reputation (外界评价, 与他人印象同族),
- * 其余性格/心理/能力/语言类字段 (主语归属不是其语义)。 */
+ * 能力/语言/物品类字段 (主语归属不是其语义)。 */
 var HIGH_RISK_FIELDS = [
   "brief_intro", "key_events", "arc_summary",
   "core_identity", "faction_position", "world_belong", "story_role", "identity_anchor", "socio_economics",
   "background", "background_imprint", "life_experience", "trauma_scar",
   "life_timeline", "social_soil",
-  "arc_start", "arc_mid", "arc_end", "pre_intro"
+  "arc_start", "arc_mid", "arc_end", "pre_intro",
+  "core_traits", "temperament_type", "big_five", "self_cognition", "private_self",
+  "disguise_switch", "shadow_side", "fatal_flaw", "pressure_truth",
+  "emotion_model", "fear_triggers", "stress_response", "anger_style", "joy_style",
+  "grievance_style", "inner_conflict",
+  "thinking_style", "cognitive_limits", "decision_rules", "reward_logic",
+  "soul_goal", "hidden_desire", "inner_need", "values", "worldview",
+  "belief_anchor", "moral_bottom_line", "moral_position", "restraint_threshold"
 ];
 
 /* 裁判单字段文本上限: 只限发给裁判的副本, 不动原字段 */
@@ -95,7 +111,7 @@ async function judgeCharacter(ch, flagged, aliasIndex, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: JUDGE_SYSTEM},
     {role: "user", content: JSON.stringify(payload, null, 1)}
-  ], {maxTokens: 800, signal: opts.signal});
+  ], {maxTokens: 800, signal: opts.signal, stage: "judge"});
   var m = String((r && r.content) || "").match(/\{[\s\S]*\}/);
   if(!m) throw new Error("裁判结果不是 JSON");
   var obj = JSON.parse(m[0]);
