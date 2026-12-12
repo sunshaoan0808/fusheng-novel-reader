@@ -259,31 +259,20 @@ body:not(.chatmode) #asst_fab{ display:none; }
 #title, #sub{ padding-right:56px; }
 
 /* ===== 7. 动效：墨晕转场 / 消息浮现 / 按压微缩（prefers-reduced-motion 下全部关闭） ===== */
-#inkfx{ position:fixed; inset:0; z-index:var(--z-sheet); pointer-events:none; opacity:0;
-  background:radial-gradient(circle at var(--ink-x,50%) var(--ink-y,45%), rgba(242,221,171,0) 0%, rgba(242,221,171,0) 16%, rgba(242,221,171,.10) 34%, rgba(10,8,6,.45) 48%, rgba(10,8,6,0) 74%); }
 @media (prefers-reduced-motion:no-preference){
   /* 页面转场：淡入 + 微放大（原 translateY 版换掉）；常驻 CTA 有自己的 transform，不参与 */
-  #view > *:not(.drawer):not(.scrim){ animation:inkin .3s ease; }
+  #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
   #view > .ctadock{ animation:none; }
-  @keyframes inkin{ from{ opacity:0; transform:scale(.985); } to{ opacity:1; transform:none; } }
-  /* 墨晕：一圈淡墨从点按处向外洇开再散去（JS 只在「换页」时加 .go） */
-  #inkfx.go{ animation:inkspread .3s ease; }
-  @keyframes inkspread{ 0%{ opacity:.9; transform:scale(.35); } 100%{ opacity:0; transform:scale(1.6); } }
+  @keyframes inkin{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
   /* 新消息浮现：气泡/分排块依次淡入上浮 */
   #chatlog .msg:last-child{ animation:msgin calc(.3s * var(--anim-mult,1)) var(--ease-out); }
-  #chatlog .msg:last-child .seg{ animation:segin calc(.36s * var(--anim-mult,1)) var(--ease-out) backwards; }
-  #chatlog .msg:last-child .seg:nth-child(2){ animation-delay:.06s; }
-  #chatlog .msg:last-child .seg:nth-child(3){ animation-delay:.12s; }
-  #chatlog .msg:last-child .seg:nth-child(n+4){ animation-delay:.18s; }
-  @keyframes segin{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
   /* 按压微缩：全局 button:active 已有 scale(.96)，这里补过渡与非 button 的可点块 */
   .resume, .recent, .hubtile, .hubassist, .drawer .dtile, .chx-act, .chx-back, .bw-card, [role="button"]{ transition:transform .12s ease, background-color .12s ease; }
   [role="button"]:active{ transform:scale(.97); }
   .resume:active, .hubtile:active{ transform:scale(.98); }
 }
 @media (prefers-reduced-motion:reduce){
-  #inkfx{ display:none; }
-  .resume:active, .recent:active, .hubtile:active, .hubassist:active, .drawer .dtile:active, .chx-act:active, .chx-back:active,
+    .resume:active, .recent:active, .hubtile:active, .hubassist:active, .drawer .dtile:active, .chx-act:active, .chx-back:active,
   #tbasst:active, [role="button"]:active{ transform:none; }
 }
 

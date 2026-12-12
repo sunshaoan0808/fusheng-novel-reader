@@ -577,30 +577,3 @@ function showMe(opt){
   titleEl.textContent = "我的"; subEl.textContent = "游玩数据 · 设置";
   try{ view.insertAdjacentHTML("afterbegin", meStatsHTML()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-
-/* ---------- 7. 墨晕转场 ---------- */
-/* #view 的直接子节点被整体替换、且「页面签名」（NAV + 标题 + 首节点类名）变了，才算换页——
-   蒸馏进度轮询之类的同页重绘不触发。首屏（boot）不放，遵守 DESIGN.md「首屏不做无用户意图的动效」。
-   墨晕从最近一次点按的位置洇开。纯装饰：reduced-motion 下 CSS 直接 display:none。 */
-(function(){
-  try{
-    if(typeof document === "undefined" || typeof MutationObserver === "undefined" || !document.getElementById) return;
-    const v = document.getElementById("view"); if(!v || !v.nodeType) return;
-    let fx = null, last = null, armed = false, tx = 50, ty = 45;
-    document.addEventListener("pointerdown", (e)=>{ try{ tx = Math.round(e.clientX / window.innerWidth * 100); ty = Math.round(e.clientY / window.innerHeight * 100); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } }, {passive: true, capture: true});
-    const sig = ()=>{ const t = document.getElementById("title"); const f = v.firstElementChild;
-      return (typeof NAV !== "undefined" ? NAV : "") + "|" + (t ? t.textContent : "") + "|" + (f ? f.className : ""); };
-    new MutationObserver(()=>{
-      const s = sig();
-      if(s === last) return;
-      const first = last === null; last = s;
-      if(first || !armed) return;
-      if(!fx){ fx = document.createElement("div"); fx.id = "inkfx"; fx.setAttribute("aria-hidden", "true"); document.body.appendChild(fx); }
-      fx.style.setProperty("--ink-x", tx + "%"); fx.style.setProperty("--ink-y", ty + "%");
-      fx.style.transformOrigin = tx + "% " + ty + "%";
-      fx.classList.remove("go"); void fx.offsetWidth; fx.classList.add("go");
-    }).observe(v, {childList: true});
-    /* 首屏渲染完之后才开始放 */
-    setTimeout(()=>{ armed = true; }, 1500);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-})();

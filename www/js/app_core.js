@@ -3,6 +3,8 @@
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* 浮生 v3: 产物浏览器 + 任务管理 + RP 聊天 (纯手机端, 数据内联) */
+if(typeof window.openAnimated !== "function") window.openAnimated = (el, cls)=>{ if(el) el.classList.add(cls || "on"); };
+if(typeof window.closeAnimated !== "function") window.closeAnimated = (el, cls)=>{ if(el) el.classList.remove(cls || "on"); };
 const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
@@ -10,31 +12,10 @@ let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
 
 /* ---------- 系统返回键 ---------- */
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
-   原生层 onBackPressed 会先调 window.__onBackPressed(), 返回 true 表示已消费。 */
+   原生层 onBackPressed 调用此入口。 */
 let __backAction = null;
-/* 美化癸·方向感转场(2026-11-23): 前进右滑入 / 后退左滑入, 顶层切栏保持中性淡入。
- * 方向由手势层推断: 系统返回键与 .backbtn 点击 = back; 卡片入口点击 = fwd;
- * 底栏切页显式清中性。data-navdir 属性 450ms 后自动清除, 一次手势只影响紧接着的渲染;
- * 系统减少动态时不设方向; data-motion=still 的全局规则会把时长压到近零, 无需另判。 */
-let __navDirTimer = 0;
-function __setNavDir(d){
-  try{
-    if(d && window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) d = "";
-    const el = document.documentElement;
-    if(d) el.setAttribute("data-navdir", d); else el.removeAttribute("data-navdir");
-    clearTimeout(__navDirTimer);
-    if(d) __navDirTimer = setTimeout(()=>{ try{ el.removeAttribute("data-navdir"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 450);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}
-try{ document.addEventListener("click", (ev)=>{
-  const t = ev.target;
-  if(!t || !t.closest) return;
-  if(t.closest(".backbtn")){ __setNavDir("back"); return; }
-  if(t.closest(".charcard, .bw-card, .travmode, .railcard")) __setNavDir("fwd");
-}, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.__onBackPressed = ()=>{
   try{
-    __setNavDir("back");
     const dr = document.getElementById("drawer");
     if(dr && dr.classList.contains("on")){ toggleDrawer(false); return true; }
     if(typeof __backAction === "function"){ __backAction(); return true; }
@@ -100,6 +81,7 @@ window.__scrollKeepEnd = (ctx)=>{
   else window.scrollTo(0, 0);
 };
 function setNav(n, opt){
+const previousNav = NAV;
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
@@ -131,9 +113,10 @@ else if(n==="distill"){
     });
   }
 }
+if(previousNav !== n){ Array.from(view.children || []).forEach(el=>el.classList.add("page-enter")); }
 }
 mainnav.querySelectorAll("button").forEach(b=>
-b.addEventListener("click", ()=>{ __setNavDir(""); setNav(b.dataset.nav); }));
+b.addEventListener("click", ()=>{ setNav(b.dataset.nav); }));
 
 async function boot(){
 const D = window.__DATA__;

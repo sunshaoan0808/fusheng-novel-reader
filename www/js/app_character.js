@@ -68,9 +68,9 @@ function tipToast(html){
   let el = document.getElementById("tipToast");
   if(!el){ el = document.createElement("div"); el.id = "tipToast"; el.className = "achv-toast"; document.body.appendChild(el); }
   el.innerHTML = html;
-  el.classList.add("show");
+  openAnimated(el, "show");
   if(TIP_TOAST_TIMER) clearTimeout(TIP_TOAST_TIMER);
-  TIP_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
+  TIP_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 }
 window.badgeTip = (id)=>{
   const d = BADGE_DEFS[id]; if(!d) return;
@@ -166,7 +166,7 @@ try{
 window.openSheet = (on, runId, name)=>{
 let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
-if(!on){ if(sh) sh.classList.remove("on"); if(sc) sc.classList.remove("on"); return; }
+if(!on){ if(sh) closeAnimated(sh, "on"); if(sc) closeAnimated(sc, "on"); return; }
 const ops = cardOpenings(runId, name);
 if(!sh){
 sc = document.createElement("div"); sc.id = "openscrim"; sc.className = "scrim msscrim";
@@ -192,7 +192,7 @@ return `<button class="msitem opitem opcard" onclick="pickOpening('${jq(runId)}'
 }).join("")
 + `<button class="msitem opcard oprand" onclick="pickOpening('${jq(runId)}','${jq(name)}',-1)"><span class="opn">随机开场</span><span class="opp">不用挑，随机选一个开场直接开聊</span></button>`
 + `<button class="msitem mscancel mscancel-lite" onclick="openSheet(false)" aria-label="关闭开场选择">取消</button>`;
-sc.classList.add("on"); sh.classList.add("on");
+openAnimated(sc, "on"); openAnimated(sh, "on");
 /* 焦点进面板，Esc / Tab 都有落点 */
 setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c) c.focus(); }, 60);
 };

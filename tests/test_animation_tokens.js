@@ -1,0 +1,18 @@
+'use strict';
+const fs=require('fs'), assert=require('assert'), path=require('path');
+const read=f=>fs.readFileSync(path.join(__dirname,'../www',f),'utf8');
+const style=read('style.css'), ui=read('ui42.css'), core=read('js/app_core.js'), prefs=read('js/app_prefs.js'), gate=read('motion.css');
+assert(!ui.includes('#inkfx') && !read('js/app_ui.js').includes('new MutationObserver'), 'Q1 ink overlay removed');
+assert(ui.includes('translateY(4px)') && ui.includes('.page-enter'), 'Q1 only deliberate navigation');
+assert(!ui.includes('animation:segin') && style.includes('translateY(6px)'), 'Q2 single owner');
+assert(prefs.includes('__twSettledMid = TW.mid') && style.includes('.msg.msg-noanim'), 'Q3 settle without replay');
+assert(style.includes('pushpop calc(var(--dur-ui)') && !style.includes('cubic-bezier(.2,1.4'), 'Q4 restrained card');
+assert(read('index.html').indexOf('motion.css') > read('index.html').indexOf('world.css'), 'Q5 gate loaded last');
+assert(gate.includes('*::after') && gate.includes('animation-delay:0s !important') && gate.includes('prefers-reduced-motion:reduce'), 'Q5 pseudo/delay/system gate');
+assert(!style.includes('animation:skelsh') && style.includes('shimmer 1.4s linear infinite'), 'Q6 single shimmer');
+assert(/\.optbtn, #mainnav button, \.wh-seg-b\{transition:transform/.test(gate), 'Q7 press property restored');
+assert(style.includes('html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid'), 'Q8 stagger gated');
+assert.equal((style.match(/charcard:nth-child\(4\)\{animation-delay/g)||[]).length,1,'Q8 duplicate removed');
+assert(read('rp/motion.js').includes('cancelAnimationFrame') && read('js/app_msgmenu.js').includes('openAnimated(sh'), 'Q9 cancellable first mount');
+assert(!core.includes('__setNavDir') && !core.includes('data-navdir'), 'Q10 dead attribute removed');
+console.log('animation quick assertions passed');

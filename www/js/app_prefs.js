@@ -28,18 +28,18 @@ window.rpToast = (msg)=>{
 let el = document.getElementById("rpToast");
 if(!el){ el = document.createElement("div"); el.id = "rpToast"; el.className = "achv-toast"; document.body.appendChild(el); }
 el.textContent = msg;
-el.classList.add("show");
+openAnimated(el, "show");
 if(RP_TOAST_TIMER) clearTimeout(RP_TOAST_TIMER);
-RP_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
+RP_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 };
 function achvToast(id){
 const def = RP_ACHV.DEFS.find(d=>d.id===id); if(!def) return;
 let el = document.getElementById("achvToast");
 if(!el){ el = document.createElement("div"); el.id = "achvToast"; el.className = "achv-toast achv-toast--achv"; document.body.appendChild(el); }
 el.innerHTML = `${icon("check",14)} 成就解锁: <b>${esc(def.name)}</b><br><span class="dim">${esc(def.desc)}</span>`;
-el.classList.add("show");
+openAnimated(el, "show");
 if(ACHV_TOAST_TIMER) clearTimeout(ACHV_TOAST_TIMER);
-ACHV_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
+ACHV_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 }
 /* P2 命名主题切换 */
 window.setThemeUI = (id)=>{
@@ -542,6 +542,7 @@ let TW = {timer:null, key:"", idx:-1, mid:""};
  * （长文 ~110 帧 × 45ms ≈ 5 秒，气泡 innerHTML 反复重写 = 用户实报的「打开就狂闪」）。
  * 本会话内新到达的消息（新开局的开场白、刚收到的回复）不在登记里，照常播放。 */
 let __twSeenChats = {};
+let __twSettledMid = "";
 function twStop(){ if(TW.timer){ clearInterval(TW.timer); TW.timer = null; }
 try{
 if(typeof document !== "undefined"){
@@ -593,7 +594,7 @@ bub.innerHTML = (bub.classList.contains("segd") ? chatSegHTML(_ph) : _ph) + (don
 }
 }
 if(chatNearBottom()){ markProgScroll(); log.scrollTop = log.scrollHeight; }
-if(done){ twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：出分排成品/长消息折叠结构，否则签名相同会被跳过、停在播放期的纯文本形态） */ }
+if(done){ __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：出分排成品/长消息折叠结构，否则签名相同会被跳过、停在播放期的纯文本形态） */ }
 }, 45);
 }
 /* v37 性能: 渲染签名——数据未变时跳过全量重建。
@@ -840,7 +841,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + `<div class="msg${m.mid && m.mid === __twSettledMid ? " msg-noanim" : ""} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 }).join("") || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;

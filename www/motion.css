@@ -1,0 +1,16 @@
+:root{
+ --dur-tap:110ms; --dur-micro:180ms; --dur-ui:260ms; --dur-mood:520ms;
+ --dur-breath:28s; --dur-cursor:.9s; --dur-wait:1.3s; --dur-shimmer:1.4s;
+ --ease-enter:cubic-bezier(0.22,1,0.36,1); --ease-exit:cubic-bezier(0.4,0,1,1);
+ --ease-std:cubic-bezier(0.4,0,0.2,1); --ease-breath:cubic-bezier(0.45,0.05,0.55,0.95);
+ --press-sm:scale(0.95); --press-lg:scale(0.98);
+}
+.optbtn, #mainnav button, .wh-seg-b{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+html[data-motion="still"] *, html[data-motion="still"] *::before, html[data-motion="still"] *::after{
+ animation:none !important; animation-delay:0s !important; transition:none !important; transition-delay:0s !important; scroll-behavior:auto !important;
+}
+html[data-motion="still"] *:active{transform:none !important;}
+@media(prefers-reduced-motion:reduce){
+ html body *, html body *::before, html body *::after{animation:none !important; animation-delay:0s !important; transition:none !important; transition-delay:0s !important; scroll-behavior:auto !important;}
+ html body *:active{transform:none !important;}
+}

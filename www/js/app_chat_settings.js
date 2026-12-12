@@ -1228,9 +1228,9 @@ function hbToast(msg){
 let el = document.getElementById("hbToast");
 if(!el){ el = document.createElement("div"); el.id = "hbToast"; el.className = "achv-toast"; document.body.appendChild(el); }
 el.innerHTML = msg;
-el.classList.add("show");
+openAnimated(el, "show");
 if(HB_TOAST_TIMER) clearTimeout(HB_TOAST_TIMER);
-HB_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 3200);
+HB_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 3200);
 }
 window.hbCheckOnce = async ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }

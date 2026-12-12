@@ -91,7 +91,7 @@
   /* 动效缓动令牌（2026-11-24 调校）：入场/滑动态统一用 ease-out 指数曲线，
      告别浏览器默认 ease 的"先慢后慢"廉价感；ease-io 留给往返型过渡。 */
   --ease-out:cubic-bezier(.22,1,.36,1);
-  --ease-io:cubic-bezier(.65,0,.35,1);
+  --ease-unused:cubic-bezier(.65,0,.35,1);
   --bg:#12100d; --bg2:#171411; --card:#1d1915; --card2:#23201b;
   --line:#2d2720; --line-soft:#242019;
   --ink:#ece4d3; --ink-dim:#b3a88f; --ink-faint:#9a917e; /* faint 提亮：WCAG 4.5:1 底线 */
@@ -320,7 +320,7 @@ body{
 #chatlog.noanchor{overflow-anchor:none;}
 .msg{max-width:100%;}
 .msg:last-child{animation:msgin calc(.28s * var(--anim-mult,1)) var(--ease-out);}
-@keyframes msgin{from{opacity:0; transform:translateY(7px);} to{opacity:1; transform:none;}}
+@keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
 @media (prefers-reduced-motion:reduce){.msg:last-child{animation:none;}}
 .msg.me{align-self:flex-end;}
 .msg.me .who{text-align:right;}
@@ -385,8 +385,7 @@ body{
 .skelwrap{display:grid;gap:10px;padding:6px 0}
 .skel{height:66px;border-radius:12px;border:1px solid var(--line-soft);
   background:linear-gradient(100deg,var(--card) 35%,var(--card2) 50%,var(--card) 65%);
-  background-size:200% 100%;animation:skelsh 1.25s linear infinite}
-@keyframes skelsh{to{background-position:-200% 0}}
+}
 @media (prefers-reduced-motion:reduce){.skel{animation:none}}
 
 /* run 数据懒加载浮层：已有页面时不掀页，底部居中一个小药丸（不拦截点击，
@@ -1484,27 +1483,22 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
  * 获胜规则只要会随状态变化，动画就会重启动；保唯一规则即保不重启动。 */
 
 /* ============ 角色卡片交错入场 ============ */
-.chargrid .charcard{animation:cardin calc(.3s * var(--anim-mult,1)) var(--ease-out) backwards;}
-.chargrid .charcard:nth-child(2){animation-delay:calc(.04s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(3){animation-delay:calc(.08s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard{animation:cardin calc(.3s * var(--anim-mult,1)) var(--ease-out) backwards;}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(2){animation-delay:calc(.04s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(3){animation-delay:calc(.08s * var(--anim-mult,1));}
 /* 美化癸(2026-11-23): 入场 stagger 从 3 张延到 8 张 */
-.chargrid .charcard:nth-child(4){animation-delay:calc(.12s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(5){animation-delay:calc(.16s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(6){animation-delay:calc(.20s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(7){animation-delay:calc(.24s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(8){animation-delay:calc(.28s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(4){animation-delay:calc(.12s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(5){animation-delay:calc(.16s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(6){animation-delay:calc(.2s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(7){animation-delay:calc(.24s * var(--anim-mult,1));}
-.chargrid .charcard:nth-child(8){animation-delay:calc(.28s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(4){animation-delay:calc(.12s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(5){animation-delay:calc(.16s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(6){animation-delay:calc(.20s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(7){animation-delay:calc(.24s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(8){animation-delay:calc(.28s * var(--anim-mult,1));}
 @keyframes cardin{from{opacity:0; transform:translateY(12px) scale(.98);} to{opacity:1; transform:none;}}
 
 /* ============ 骨架屏 shimmer ============ */
 .skel{position:relative; overflow:hidden; background:rgba(236,228,211,.05); border-radius:var(--r-s); min-height:20px;}
 .skel::after{content:""; position:absolute; inset:0; transform:translateX(-100%);
   background:linear-gradient(90deg,transparent,rgba(212,162,78,.14),transparent);
-  animation:shimmer 1.4s infinite;}
+  animation:shimmer 1.4s linear infinite;}
 @keyframes shimmer{to{transform:translateX(100%);}}
 
 
@@ -2041,7 +2035,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   #view > *:not(.drawer):not(.scrim){animation:none;}
   .msg{animation:none;}
   .pushmask, .pushcard{animation:none;}
-  .chargrid .charcard{animation:none;}
+  html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard{animation:none;}
   .travmode{animation:none;}
   .skel::after{animation:none;}
   button:not(:disabled):not(.off):active,
@@ -2056,7 +2050,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   animation:pushfade calc(.18s * var(--anim-mult,1)) ease;}
 .pushcard{background:var(--card);border:1px solid var(--line);border-radius:16px;
   padding:20px;width:100%;max-width:320px;box-shadow:0 12px 40px rgba(0,0,0,.5);
-  animation:pushpop .22s cubic-bezier(.2,1.4,.4,1);}
+  animation:pushpop calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 .pushcard .pt{font-size:calc(16px * var(--fs));font-weight:700;color:var(--ink);margin-bottom:6px;text-align:center;}
 .pushcard .pd{font-size:calc(13px * var(--fs));color:var(--ink-dim);margin-bottom:16px;text-align:center;line-height:1.5;}
 .pushrow{display:flex;gap:10px;}
@@ -2067,7 +2061,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   border-color:var(--gold-deep);color:var(--on-gold);}
 .pushbtn .sub{display:block;font-size:calc(11px * var(--fs));font-weight:400;opacity:.7;margin-top:2px;}
 @keyframes pushfade{from{opacity:0;}to{opacity:1;}}
-@keyframes pushpop{from{opacity:0;transform:scale(.92) translateY(8px);}to{opacity:1;transform:none;}}
+@keyframes pushpop{from{opacity:0;transform:scale(.96) translateY(6px);}to{opacity:1;transform:none;}}
 
 /* 推剧情触发注记：居中 subtle，不占气泡 */
 .pushnote{text-align:center;color:var(--ink-faint);font-size:calc(12px * var(--fs));margin:10px 0;opacity:.85;
@@ -2411,3 +2405,5 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
   font-size:calc(10px * var(--fs)); font-weight:400; line-height:1.7; }
 /* 包详情网格卡内的补蒸小按钮 */
 .dm-upbtn{ margin-top:8px; padding:4px 10px; font-size:calc(11px * var(--fs)); }
+
+.msg.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}

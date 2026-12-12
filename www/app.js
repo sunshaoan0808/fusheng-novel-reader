@@ -1452,14 +1452,14 @@ ob.innerHTML = `<div class="obcard">
 <div class="btnrow">${s.btns.map(b=>`<button class="btn" onclick="${b[1]}">${b[0]}</button>`).join("")}</div>
 <button class="obskip" onclick="onboardDone()">跳过引导</button>
 </div>`;
-ob.classList.add("on");
+openAnimated(ob, "on");
 };
 window.onboardConfig = ()=>{
 try{
 if(!localStorage.getItem("nd_onboarded")) localStorage.setItem("nd_onboard_state", "config");
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const ob = document.getElementById("onboard");
-if(ob) ob.classList.remove("on");
+if(ob) closeAnimated(ob, "on");
 };
 window.onboardDone = ()=>{
 try{
@@ -1467,7 +1467,7 @@ localStorage.setItem("nd_onboarded", "1");
 localStorage.removeItem("nd_onboard_state");
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const ob = document.getElementById("onboard");
-if(ob) ob.classList.remove("on");
+if(ob) closeAnimated(ob, "on");
 };
 
 /* ---------- 启动 ---------- */
