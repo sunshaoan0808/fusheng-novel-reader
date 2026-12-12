@@ -2857,7 +2857,25 @@ async function redoPackageFlow(pkgId){
   if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
-  if(!(await uiConfirm("重新蒸馏", "重新蒸馏《" + esc(pkg.novel) + "》？<br>将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。<br>重新选择一次这本书的文件即可开始，无法恢复。", "重新蒸馏"))) return;
+  /* 整本重蒸会连带清收录（wipePkgRuntimeState → ND_CLASSICS.removePackage），
+   * 先把会失效的条目列在确认弹窗里，别让用户点完才发现收藏没了。 */
+  var classics = [];
+  try{
+    if(typeof ND_CLASSICS !== "undefined")
+      classics = ND_CLASSICS.list().filter(function(r){ return r && r.pkgId === pkgId; });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var classicWarn = "";
+  if(classics.length){
+    classicWarn = "<br><br>⚠️ 以下 " + classics.length + " 个角色在经典收录架上，重蒸后收录会失效："
+      + classics.map(function(r){ return "「" + esc(r.name) + "」"; }).join("、") + "。";
+    try{
+      var curPersona = ND_CLASSICS.persona();
+      if(curPersona && curPersona.pkgId === pkgId)
+        classicWarn += "<br>当前小助手人设「" + esc(curPersona.name) + "」也会一并失效。";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!(await uiConfirm("重新蒸馏", "重新蒸馏《" + esc(pkg.novel) + "》？<br>将清掉该包现有的全部角色卡、关系、剧情、世界书与蒸馏断点，按当前模型设置从头重跑；角色名单保留。"
+    + classicWarn + "<br>重新选择一次这本书的文件即可开始，无法恢复。", "重新蒸馏"))) return;
   var sess = readSession(pkgId);
   var rec = {pkgId: pkgId, novel: pkg.novel,
     fileName: (sess && sess.fileName) || pkg.novel,

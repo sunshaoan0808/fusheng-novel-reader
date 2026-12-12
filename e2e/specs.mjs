@@ -42,9 +42,14 @@ async function enterChat(page) {
     localStorage.setItem("nd_chat_honglou_full_林黛玉", JSON.stringify(hist));
     return chatWith("honglou_full", "林黛玉");
   }, LONG);
-  /* 多开场卡会先弹开场选择半屏：点第一个开场（真实用户路径） */
-  const op = page.locator("#opensheet.on .opitem").first();
-  if (await op.count()) await op.tap();
+  /* 多开场卡会先弹开场选择半屏：等半屏开稳再点第一个开场（真实用户路径）。
+   * 2026-12-12：夹具预置了带用户消息的历史，换开场会先弹「确定重开？」确认，
+   * 这里按真实用户路径点确认，否则聊天页不会渲染（旧夹具没这步，一直超时）。 */
+  await page.waitForSelector("#opensheet.on .opitem", { timeout: 10000 });
+  await page.locator("#opensheet.on .opitem").first().tap();
+  await page.waitForSelector("#cfy_yes", { timeout: 1000 }).catch(() => {});
+  const reopen = page.locator("#cfy_yes");
+  if (await reopen.count()) await reopen.tap();
   await page.waitForSelector("#chatlog .msg", { timeout: 15000 });
   /* 选开场会以开场白重置历史，故进聊后再灌入夹具历史并强制重渲 */
   await page.evaluate((long) => {
@@ -148,7 +153,9 @@ console.log("case: saves delete keeps scroll");
   await page.evaluate(() => {
     const slots = [];
     for (let i = 0; i < 15; i++) slots.push({ id: 1732000000000 + i, name: "存档 " + i, ts: Date.now() - i * 60000, history: [{ role: "user", content: "x" }], parentId: null }); /* id 用数字：生产 id 恒为 Date.now()，字符串 id 不是真实形态 */
-    localStorage.setItem(savesKey(), JSON.stringify(slots));
+    /* 必须走 savesStoreSet：getSaves 先读 RP_STORE 内存镜像，直写 localStorage
+       会被镜像里的旧值盖住（与 saveHist 同一条夹具口径）。 */
+    savesStoreSet(savesKey(), JSON.stringify(slots));
     renderSaves();
   });
   await page.waitForTimeout(300);
@@ -158,6 +165,11 @@ console.log("case: saves delete keeps scroll");
   const y0 = await page.evaluate(() => window.scrollY);
   t("存档列表可滚到深处", y0 >= 400, y0);
   await del.nth(10).tap();
+  /* 删除已从原生 confirm 改为 App 内 uiConfirm（2026-11 原生弹窗清零），
+   * 夹具按真实路径点确认；不点则存档不会删。 */
+  await page.waitForSelector("#cfy_yes", { timeout: 2000 }).catch(() => {});
+  const delYes = page.locator("#cfy_yes");
+  if (await delYes.count()) await delYes.tap();
   await page.waitForTimeout(400);
   const st = await page.evaluate(() => ({ y: window.scrollY, left: getSaves().length }));
   t("删第 11 个存档后不弹回页首", Math.abs(st.y - y0) <= 30, { y0, y1: st.y });
