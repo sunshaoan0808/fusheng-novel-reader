@@ -277,8 +277,59 @@ function parseSuotCard(text){
   if(opts.length < 2) return null;
   return {intro: "", options: opts, tips: "", full: m[0]};
 }
+/* 普通编号列表兜底（2026-12-12）：模型没按 <small>/<SUOT> 输出，只在正文末尾
+ * 给了「1. … 2. …」或「一、… 二、…」编号列表。与 small/SUOT 同形状返回，
+ * 复用 optCardHTML / pickOption 全链路。保守三闸，防误伤正文里的正常编号列表：
+ *   ① 必须是正文最末尾的连续编号块（2-6 条，序号 1..n 连续）；
+ *   ② 块前必须有一句选项语义的引导语（请选择/下一步/怎么办…，≤100 字）；
+ *   ③ 每条选项 2-80 字。
+ * 任一条不满足就返回 null（拿不准宁可不出卡片）。 */
+function parsePlainOptCard(text){
+  var s = String(text || "").replace(/\s+$/, "");
+  if(!s) return null;
+  var lines = s.split("\n");
+  var end = lines.length - 1;
+  while(end >= 0 && !String(lines[end]).trim()) end--;
+  if(end < 0) return null;
+  /* 末尾 tips 行归入卡片，不参与编号块识别 */
+  var tips = "";
+  var tm = String(lines[end]).match(/^\s*(?:tips|提示)\s*[:：]\s*["“]?([\s\S]*?)["”]?\s*$/i);
+  if(tm){
+    tips = tm[1].trim();
+    end--;
+    while(end >= 0 && !String(lines[end]).trim()) end--;
+  }
+  var numRe = /^\s*(?:(\d{1,2})\s*[.、．)）:：]|([一二三四五六七八九十])\s*[、.．)）:：])\s*(\S[\s\S]*)$/;
+  var cnMap = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+  var items = [], nums = [], start = -1;
+  for(var i = end; i >= 0; i--){
+    var ln = String(lines[i]);
+    if(!ln.trim()) break;
+    var mm = ln.match(numRe);
+    if(!mm) break;
+    var n = mm[1] ? parseInt(mm[1], 10) : cnMap[mm[2]];
+    var body = mm[3].trim();
+    if(!n || body.length < 2 || body.length > 80) break;
+    items.unshift(body); nums.unshift(n); start = i;
+  }
+  if(items.length < 2 || items.length > 6) return null;
+  for(var q = 0; q < nums.length; q++) if(nums[q] !== q + 1) return null;
+  /* 引导语：块前最近的非空行，必须像“让玩家做选择”的一句话 */
+  var intro = "", introIdx = -1;
+  for(var p = start - 1; p >= 0; p--){
+    if(String(lines[p]).trim()){ intro = String(lines[p]).trim(); introIdx = p; break; }
+  }
+  if(!intro || intro.length > 100) return null;
+  if(!/(请选择|选择|下一步|行动|怎么办|怎么做|如何|你要|你打算|你准备|接下来|选项|决定|抉择|打算)/.test(intro)) return null;
+  /* full 取引导语行到末尾的精确切片（含编号块与 tips），引导语也一并归入卡片 intro */
+  var off = 0;
+  for(var k = 0; k < introIdx; k++) off += lines[k].length + 1;
+  var full = s.slice(off);
+  return {intro: intro, options: items, tips: tips, full: full};
+}
 function parseAnyOptCard(text){
-  return parseOptCard(text) || parseSuotCard(text);
+  return parseOptCard(text) || parseSuotCard(text)
+    || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
 function optCardHTML(card, active, idx){
   var nums = ["壹","贰","叁","肆","伍","陆"];

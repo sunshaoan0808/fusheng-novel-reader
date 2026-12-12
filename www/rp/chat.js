@@ -692,6 +692,23 @@ function optCardsInstr(count, mood){
   "除 small 标签块外不要输出多余包裹。";
 }
 var OPTCARDS_INSTR = optCardsInstr(4, "none");
+/* 2026-12-12 剧情选项不触发修复：指令原先拼在首条 system 末尾，长上下文里被
+ * 历史消息淹没，模型经常忘掉输出格式。改为压到消息序列尾部——插在「尾部连续
+ * system 段」之前：正常组装下就是最后一条 user 之后、叙事硬边界（玩家行动铁律）
+ * 之前，既贴近生成点，又不越过硬边界。找不到尾部 system 时追加到末尾。
+ * 四个发送入口（send/regenerate/sendGroup/sendTraverse）统一走这里。 */
+function injectTailSystem(messages, content){
+  if(!messages || !messages.length || !content) return messages;
+  /* 插在最后一条非 system 消息之后 = 尾部连续 system 段的段首（硬边界之前）；
+   * 全是 system 时插在最后一条（硬边界）之前，避免跑到首条身份 prompt 前面。 */
+  var at = -1;
+  for(var i = messages.length - 1; i >= 0; i--){
+    if(messages[i] && messages[i].role !== "system"){ at = i + 1; break; }
+  }
+  if(at < 0) at = messages.length - 1;
+  messages.splice(at, 0, {role: "system", content: content});
+  return messages;
+}
 
 /* 剧情线 → 模型可见的参考: 原著剧情大纲(读者可编辑), 只作背景参考, 不再是指令 */
 function plotRef(outline){
@@ -1298,8 +1315,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   b.stats.hasWorldsim = !!wsText;   // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!dirText;
-  if(opts.optCards && b.messages.length && b.messages[0].role === "system")
-    b.messages[0].content += "\n\n" + optCardsInstr(opts.optCount, opts.optMood);
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
   /* Tier1 接线：结构化状态区块指令（RP_WIRING，可在接线层停用） */
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi = RP_WIRING.instruction(); if(_wi) b.messages[0].content += "\n\n" + _wi; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1573,8 +1589,7 @@ async function regenerate(runId, name, opts){
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
   }, opts.budget || {});
-  if(opts.optCards && b.messages.length && b.messages[0].role === "system")
-    b.messages[0].content += "\n\n" + optCardsInstr(opts.optCount, opts.optMood);
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi2 = RP_WIRING.instruction(); if(_wi2) b.messages[0].content += "\n\n" + _wi2; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -1836,8 +1851,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(_wd) b.messages[0].content += "\n\n" + _wd;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(opts.optCards && b.messages.length && b.messages[0].role === "system")
-    b.messages[0].content += "\n\n" + optCardsInstr(opts.optCount, opts.optMood);
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi3 = RP_WIRING.instruction(); if(_wi3) b.messages[0].content += "\n\n" + _wi3; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -2048,8 +2062,7 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 剧情选项卡: 与单聊/群聊一致, 由 RP 设置里的选项开关控制 */
-  if(opts.optCards && b.messages.length && b.messages[0].role === "system")
-    b.messages[0].content += "\n\n" + optCardsInstr(opts.optCount, opts.optMood);
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi4 = RP_WIRING.instruction(); if(_wi4) b.messages[0].content += "\n\n" + _wi4; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }

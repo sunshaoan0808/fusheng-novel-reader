@@ -783,6 +783,39 @@ setStreaming(false);
 renderChat();
 return true;
 }
+/* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
+ * 这里后台补一轮「只要选项块」的轻量生成，成功则把选项块追加到该条 AI 消息并重渲；
+ * 失败静默（不弹错、不阻塞正文）。用 mid 定位消息，期间用户继续聊也不会写错条。 */
+function optSupplementMessages(reply, count, mood){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood)
+    : "在末尾用 <small> 输出 2-6 个行动选项。";
+  var tail = String(reply || "");
+  if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
+  return [
+    {role: "system", content: "你只输出剧情选项块，不续写正文，不解释。"},
+    {role: "user", content: "下面是已经写完的一段剧情：\n\n" + tail + "\n\n" + instr + "\n只输出选项块本身。"}
+  ];
+}
+async function supplementOptCards(k, mid, replyText, count, mood){
+  try{
+    if(!mid || !replyText) return;
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
+    var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood), 0.7, null,
+      {maxTokens: 320, tag: "optfill"});
+    var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
+    if(!oc) return;
+    var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
+    var m = null;
+    for(var i = 0; i < h.length; i++) if(h[i] && h[i].mid === mid){ m = h[i]; break; }
+    if(!m || m.role !== "assistant") return;
+    if(typeof parseAnyOptCard === "function" && parseAnyOptCard(m.content)) return; /* 期间已有选项 */
+    /* 只追加选项块本身（oc.full），不把补生成可能带出的多余正文塞进消息 */
+    m.content = String(m.content || "").replace(/\s+$/, "") + "\n\n" + String(oc.full || "").trim();
+    if(typeof saveHist === "function") saveHist(k, h);
+    if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
+  }catch(e){ /* 静默：补生成失败不影响正文 */ }
+}
 window.sendChatText = async (text)=>{
 text = String(text||"").trim();
 if(!text) return false;
@@ -968,6 +1001,14 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
+/* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
+let __decNodeId = "";
+try{
+  if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined"){
+    const _dn0 = RP_PLOTRUN.decisionNode(CHAT.travId);
+    if(_dn0 && _dn0.id) __decNodeId = _dn0.id;
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
 try{
   if(!r.aborted && !r.failed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
@@ -1070,6 +1111,20 @@ try{
         }
         }
       }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 前台决策点：节点推进判定之后再查——本轮回复若没带选项块，后台补一轮（失败静默，
+ * 不阻塞正文）。只补「生成时那个决策点仍在等待」的轮次：节点已推进说明这条回复是
+ * 对玩家选择的收束，选项该等下一轮新节点呈现时再出，避免拿旧节点上下文硬凑。 */
+try{
+  if(__decNodeId && isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined"){
+    const _dn1 = RP_PLOTRUN.decisionNode(CHAT.travId);
+    const _la = r.history && r.history[r.history.length - 1];
+    if(_dn1 && _dn1.id === __decNodeId
+      && _la && _la.role === "assistant" && !_la.ghost
+      && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
+      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none");
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
