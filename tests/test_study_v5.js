@@ -220,6 +220,18 @@ t("无原著：书架不挂共读入口、共读读取明确失败；有原著�
   assert(uploader.includes("showStudyCoRead"), "上传书卡也有共读入口");
 });
 
+t("共读页章节标题 XSS 负例：标题含 img onerror 时只输出转义文本", async () => {
+  const env = loadEngine({ role: false, original: () => BOOK });
+  const page = loadPage(env.E, env.V, env.store);
+  page.__studyCoReadUI.active = true;
+  page.__studyCoReadUI.chapter = { title: '<img src=x onerror="alert(1)">', chars: 12, chunks: 1 };
+  page.__studyCoReadUI.chapters = [];
+  page.renderStudyCoRead();
+  const html = page.view.innerHTML;
+  assert(html.includes("&lt;img src=x onerror="), "标题应转义后展示");
+  assert(!html.includes("<img src=x onerror="), "不得输出原样标签");
+});
+
 t("陪读：引文卡标《书名》第X章；原著跳读按钮在 reader 不可用时隐藏、可用时跳对章节", async () => {
   const env = loadEngine({ fetch: mockFetch(extractHandler()), original: () => BOOK });
   const E = env.E;

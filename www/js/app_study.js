@@ -1280,7 +1280,7 @@ function renderStudyCoRead(){
   let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
   h += `<div class="study-coread card"><div class="study-coread-h">共读 · ${esc(title)}</div>`;
   if(ui.chapter){
-    h += `<div class="hint">已读取：${ui.chapter.title} · ${ui.chapter.chars} 字，按 v3 分块口径拆成 ${ui.chapter.chunks} 块（每块 ≤ ${ND_STUDY.CHUNK_MAX} 字）。</div>`;
+    h += `<div class="hint">已读取：${esc(ui.chapter.title)} · ${ui.chapter.chars} 字，按 v3 分块口径拆成 ${ui.chapter.chunks} 块（每块 ≤ ${ND_STUDY.CHUNK_MAX} 字）。</div>`;
   }
   if(ui.error) h += `<div class="study-msg bad" role="status">${esc(ui.error)}</div>`;
   if(ui.loading){

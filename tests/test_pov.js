@@ -23,6 +23,8 @@ const cf = RP_PROMPT.postInstructions("林黛玉", "char", "first");
 t("char+first mentions first person", cf.includes("第一人称"));
 t("char POV centers character", cf.includes("以林黛玉为中心"));
 t("char+first keeps 你 for player", cf.includes("“你”指代玩家"));
+t("char+first only marks dialogue", !cf.includes("以“我”自称进行叙事") && cf.includes("台词"));
+t("char+first narration keeps third person", cf.includes("旁白") && cf.includes("第三人称"));
 
 const th = RP_PROMPT.postInstructions("林黛玉", "player", "third");
 t("third person", th.includes("第三人称"));
@@ -55,6 +57,9 @@ t("group default not 你就是本人", !g1.includes("你就是贾宝玉本人"))
 t("group keeps others rule", g1.includes("林黛玉"));
 const g2 = RP_GROUP.groupPostInstructions("贾宝玉", ["林黛玉"], "char", "third");
 t("group char+third", g2.includes("以贾宝玉为中心") && g2.includes("第三人称"));
+const g3 = RP_GROUP.groupPostInstructions("贾宝玉", ["林黛玉"], "char", "first");
+t("group char+first only marks dialogue", !g3.includes("以“我”自称进行叙事") && g3.includes("台词"));
+t("group char+first narration keeps third person", g3.includes("旁白") && g3.includes("第三人称"));
 }
 
 // ---- app.js: POVS/PERSONS + povChipsHTML + setPov/setPerson + 持久化 ----

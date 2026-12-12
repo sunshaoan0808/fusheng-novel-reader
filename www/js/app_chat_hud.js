@@ -135,7 +135,8 @@ function refreshSceneBanner(){
     let scTx = "";
     try{
       const sc = RP_SCENEPLAY.sceneOf(CHAT.runId, CHAT.name);
-      if(sc) scTx = " · 当前场景「" + sc.place + "」第" + sc.beat + "拍";
+      /* P1: place 来自模型标记并已落盘，横幅是最后一道输出口，必须转义；beat 数值化 */
+      if(sc) scTx = " · 当前场景「" + esc(sc.place) + "」第" + (Number(sc.beat) || 0) + "拍";
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     bn.innerHTML = "<span class=\"sp-ico\">🎬</span><span class=\"sp-tx\">入戏中"
       + scTx

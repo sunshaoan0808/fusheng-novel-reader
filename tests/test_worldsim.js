@@ -161,4 +161,15 @@ const r = W.applyReply("c15", "她点点头。〚+25分钟〛", {});
 assert.ok(r.clean.indexOf("〚") < 0 && r.clean.indexOf("25分钟") < 0);
 assert.strictEqual(W.get("c15").min, (m0 + 25) % 1440);
 });
+t("地点标记去尖括号并限长，落盘状态不含 HTML", ()=>{
+const mk = W.parseMarkers("⟦地点=<img src=x onerror=alert(1)>⟧");
+assert.ok(mk.place && !/[<>]/.test(mk.place), "尖括号必须剔除");
+const long = W.parseMarkers("⟦地点=" + "长".repeat(200) + "⟧");
+assert.ok(long.place && long.place.length <= 40, "地点名有长度上限");
+W.ensure("c16", {novel:"原创都市"});
+W.applyReply("c16", "她走了。⟦地点=<script>alert(1)</script>⟧", {});
+const st = W.get("c16");
+assert.ok(st.places.every(p => !/[<>]/.test(p.name)), "持久化的地点名不得含尖括号");
+assert.strictEqual(W.curPlace(st).name, "scriptalert(1)/script");
+});
 console.log(`\n${n} pass, 0 fail`);

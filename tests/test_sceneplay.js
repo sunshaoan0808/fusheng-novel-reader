@@ -65,5 +65,42 @@ t("sendChat 调 tick 注入", plot2.includes("RP_SCENEPLAY.tick(CHAT.runId, CHAT
 const hud2 = fs.readFileSync(WWW + "/js/app_chat_hud.js", "utf8");
 t("横幅显示场景拍数", hud2.includes("RP_SCENEPLAY.sceneOf(CHAT.runId, CHAT.name)"));
 
+/* ---- 入戏横幅 XSS 负例：地点名来自模型标记并已落盘，横幅是最后一道输出口 ---- */
+{
+  const nodes = {};
+  function mkNode(id){
+    return { id, innerHTML: "", style: {}, parentNode: null, remove(){ delete nodes[id]; } };
+  }
+  const head = mkNode("chathead");
+  const parent = { insertBefore(node){ node.parentNode = parent; nodes[node.id] = node; } };
+  head.parentNode = parent;
+  nodes.chathead = head;
+  const esc = s => String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const ctxHud = {
+    console,
+    document: {
+      getElementById: id => nodes[id] || null,
+      createElement: () => mkNode("spbanner")
+    },
+    CHAT: { mode: "solo", runId: "r1", name: "甲" },
+    RP_WORLDSIM: { enabled: () => false },
+    RP_SCENEPLAY: {
+      isOn: () => true,
+      sceneOf: () => ({ place: '<img src=x onerror="window.__pwn=1">', beat: '<b>2</b>' })
+    },
+    esc
+  };
+  ctxHud.window = ctxHud; ctxHud.globalThis = ctxHud;
+  vm.createContext(ctxHud);
+  vm.runInContext(fs.readFileSync(WWW + "/js/app_chat_hud.js", "utf8"), ctxHud, { filename: "js/app_chat_hud.js" });
+  ctxHud.refreshSceneBanner();
+  const html = nodes["spbanner"].innerHTML;
+  t("横幅地点名转义", html.includes("&lt;img src=x onerror="));
+  t("横幅不出原样标签", !html.includes("<img src=x"));
+  t("横幅拍数数值化", html.includes("第0拍") && !html.includes("<b>2</b>"));
+}
+
 console.log("sceneplay: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);

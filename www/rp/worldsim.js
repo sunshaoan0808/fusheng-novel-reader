@@ -253,7 +253,9 @@ var tm = s.match(/^\+(\d+)\s*分钟$/); if(tm){ out.timeAdd += parseInt(tm[1],10
 var th = s.match(/^\+(\d+)\s*小时$/); if(th){ out.timeAdd += parseInt(th[1],10)*60; continue;}
 var td = s.match(/^\+(\d+)\s*天$/); if(td){ out.timeAdd += parseInt(td[1],10)*1440; continue;}
 var tw = s.match(/^天气\s*=\s*(.+)$/); if(tw){ out.weatherName = tw[1].trim(); var wid = WX_BY_NAME[tw[1].trim()]; if(wid!= null) out.weather = wid; continue;}
-var tp = s.match(/^地点\s*=\s*(.+)$/); if(tp){ out.place = tp[1].trim(); continue;}
+/* P1: 地点名进入持久状态并回流到横幅/HUD，解析时就剔尖括号并限长，
+ * 不把 HTML 片段留给下游任何输出口。 */
+var tp = s.match(/^地点\s*=\s*(.+)$/); if(tp){ var pn = tp[1].replace(/[<>＜＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 40); if(pn) out.place = pn; continue;}
 var tz = s.match(/^在场\s*=\s*(.+)$/); if(tz){ out.present = tz[1].split(/[,，、]/).map(function(x){ return x.trim(); }).filter(Boolean); continue;}
 }
 return out;

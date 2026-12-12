@@ -192,7 +192,8 @@ function groupPostInstructions(active, others, pov, person){
   else
     s += "叙事以玩家为中心：镜头跟随玩家，" + active + "通过对话、神态与行动来回应玩家，不要写大段" + active + "的内心独白喧宾夺主。";
   if(person === "first")
-    s += "人称：第一人称，" + active + "以“我”自称进行叙事与对话；用“你”指代玩家。";
+    /* 与单聊同口径：第一人称仅限台词，旁白不得用“我” */
+    s += "人称：第一人称仅用于" + active + "的台词：" + active + "开口时以“我”自称；旁白一律用“" + active + "”或“他/她”等第三人称指代，不得用“我”充当旁白。用“你”指代玩家。";
   else if(person === "third")
     s += "人称：第三人称叙事，以“" + active + "”或“他/她”指代" + active + "；用“你”指代玩家。";
   else
