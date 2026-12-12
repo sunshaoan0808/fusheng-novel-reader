@@ -10,7 +10,7 @@ window.openAssistant = ()=>{
   var sc = document.createElement("div");
   sc.id = "asst_scrim";
   sc.onclick = function(){ closeAssistant(); };
-  document.body.appendChild(sc);
+  document.body.appendChild(sc); mountModal(sc);
   var w = document.createElement("div");
   w.id = "asst_win";
   w.setAttribute("role","dialog");
@@ -32,7 +32,8 @@ window.openAssistant = ()=>{
       <button id="asst_stop" style="display:none" onclick="asstStopRun()">停止</button>
       <button onclick="sendAssistant()">发送</button>
     </div>`;
-  document.body.appendChild(w);
+  w.__motionClose = ()=>closeAssistant();
+  document.body.appendChild(w); mountModal(w);
   asstImmAttach();
   renderAsstChips();
   try{
@@ -44,12 +45,12 @@ window.openAssistant = ()=>{
   try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
   else asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
-  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i) i.focus(); }, 100);
+  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i && w.classList.contains("on")) i.focus(); }, 100);
 };
 window.closeAssistant = ()=>{
   __asstImm = null;
-  var w = document.getElementById("asst_win"); if(w) w.remove();
-  var s = document.getElementById("asst_scrim"); if(s) s.remove();
+  var w = document.getElementById("asst_win"); if(w) unmountModal(w);
+  var s = document.getElementById("asst_scrim"); if(s) unmountModal(s);
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
@@ -404,43 +405,10 @@ function asstImmSet(on){
   var S = __asstImm; if(!S || S.on === on) return;
   var info = asstImmEls(); if(!info || !info.msgs) return;
   S.on = on;
-  var box = info.msgs;
-  var keepBottom = (box.scrollHeight - box.clientHeight - box.scrollTop) < 24;
   info.els.forEach(function(el){
-    if(el.__asstImmT){ clearTimeout(el.__asstImmT); el.__asstImmT = null; }
-    if(on){
-      var cs = getComputedStyle(el);
-      el.__asstSave = { h: el.offsetHeight, pt: cs.paddingTop, pb: cs.paddingBottom,
-                        bt: cs.borderTopWidth, bb: cs.borderBottomWidth };
-      el.style.height = el.__asstSave.h + "px";
-      el.style.overflow = "hidden";
-      el.style.pointerEvents = "none";
-      void el.offsetHeight; /* 先落一帧实测高, 再收到 0, 动画才走 */
-      el.style.height = "0px";
-      el.style.paddingTop = "0px"; el.style.paddingBottom = "0px";
-      el.style.borderTopWidth = "0px"; el.style.borderBottomWidth = "0px";
-      el.style.opacity = "0";
-    }else{
-      var sv = el.__asstSave;
-      if(sv){
-        el.style.height = sv.h + "px";
-        el.style.paddingTop = sv.pt; el.style.paddingBottom = sv.pb;
-        el.style.borderTopWidth = sv.bt; el.style.borderBottomWidth = sv.bb;
-      }
-      el.style.opacity = ""; el.style.pointerEvents = "";
-      el.__asstImmT = setTimeout(function(){
-        el.style.height = ""; el.style.paddingTop = ""; el.style.paddingBottom = "";
-        el.style.borderTopWidth = ""; el.style.borderBottomWidth = ""; el.style.overflow = "";
-        el.__asstImmT = null;
-      }, 260);
-    }
+    el.classList.toggle("asst-chrome-away", on);
+    el.inert = on;
   });
-  if(!on && keepBottom){
-    setTimeout(function(){
-      /* 动画完再钉底; 期间用户又上滑进历史就不钉了 */
-      if(box.scrollHeight - box.clientHeight - box.scrollTop < 60) box.scrollTop = box.scrollHeight;
-    }, 280);
-  }
 }
 function asstImmInteractive(t){
   var box = document.getElementById("asst_msgs");
@@ -1004,7 +972,7 @@ titleEl.innerHTML = icon("chart") + " Prompt 诊断"; subEl.textContent = CHAT.n
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">预设：${esc(s.preset || "")}</div>
 <div class="meta">上下文 ${s.maxCtx ?? "—"} · 可用预算 ${s.avail ?? "—"} tokens</div>
-<div class="storbar"><div class="storbar-fg" style="width:${sysPct.toFixed(1)}%"></div></div>
+<div class="storbar"><div class="storbar-fg" style="transform:scaleX(${(sysPct.toFixed(1))/100})"></div></div>
 <div class="storow"><span>系统段（含人设/记忆/世界书）</span><span>${s.sysTokens} tok</span></div>
 <div class="storow"><span>聊天历史（保留 ${s.histKept ?? "—"} 条）</span><span>${s.histTokens ?? "—"} tok${s.histDropped ? ` · 丢弃最早 ${s.histDropped} 条` : ""}</span></div></div>
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">各段 token</div>${segRows || '<div class="empty">无</div>'}</div>

@@ -543,7 +543,8 @@ let TW = {timer:null, key:"", idx:-1, mid:""};
  * 本会话内新到达的消息（新开局的开场白、刚收到的回复）不在登记里，照常播放。 */
 let __twSeenChats = {};
 let __twSettledMid = "";
-function twStop(){ if(TW.timer){ clearInterval(TW.timer); TW.timer = null; }
+const __motionSeenMessages = new Map();
+function twStop(){ if(TW.timer){ cancelAnimationFrame(TW.timer); TW.timer = null; }
 try{
 if(typeof document !== "undefined"){
 document.body.classList.remove("tw-active");
@@ -552,7 +553,7 @@ for(let i=0;i<tys.length;i++) tys[i].classList.remove("typing");
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 /* 立即打断完成：停掉定时器并整页重渲染出全文 */
-window.twFinish = ()=>{ if(!TW.timer) return; twStop(); __chatRenderSig = null; renderChat(); };
+window.twFinish = ()=>{ if(!TW.timer) return; __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); };
 function twStart(idx, bodyText, cardHTML, mid){
 const log = $("#chatlog"); if(!log) return;
 const frames = (typeof RP_TYPEWRITER!=="undefined") ? RP_TYPEWRITER.progressFrames(bodyText) : [bodyText];
@@ -560,7 +561,9 @@ const frames = (typeof RP_TYPEWRITER!=="undefined") ? RP_TYPEWRITER.progressFram
  * 超过 1200 字时动画阶段改用 textContent 纯文本推进，播完（done）再一次性 md 出成品；
  * 视觉上只差动画期间的粗体/斜体，换来的是常数级帧成本。搜索高亮态保持原路径。 */
 const twPlain = String(bodyText||"").length > 1200;
-let fi = 0;
+let fi = 0, lastTime = null, accumulator = 0;
+const originKey = chatHistKey();
+let followIntent = chatNearBottom(), previousTop = log.scrollTop;
 TW.idx = idx;
 TW.mid = mid || "";
 /* 首帧立即置空+光标，避免 45ms 后才改造成的全文闪烁 */
@@ -575,8 +578,21 @@ b0.classList.remove("segd"); }
  * 每帧整段重栅格、底下背景还在呼吸缩放，真机上就是闪个不停（用户定位） */
 el0.classList.add("typing"); }
 try{ document.body.classList.add("tw-active"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-TW.timer = setInterval(()=>{
-fi++;
+previousTop = log.scrollTop;
+const step = (time)=>{
+if(chatHistKey() !== originKey){ twStop(); return; }
+if(document.hidden){ window.twFinish(); return; }
+if(typeof motionReduced === "function" && motionReduced()){ window.twFinish(); return; }
+if(lastTime === null) lastTime = time;
+accumulator += Math.max(0, time - lastTime); lastTime = time;
+const advance = Math.floor(accumulator / 45);
+if(!advance){ TW.timer = requestAnimationFrame(step); return; }
+accumulator -= advance * 45;
+fi += advance;
+const near = chatNearBottom();
+if(log.scrollTop < previousTop - 1) followIntent = false;
+else if(log.scrollTop > previousTop + 1) followIntent = near;
+const follow = followIntent && near;
 const done = fi >= frames.length;
 const el = document.getElementById("smsg-"+idx);
 /* P2-3: idx 漂移（播放中插入/删除消息）——元素没了，或该位置已被别的消息顶替：
@@ -593,10 +609,14 @@ const _ph = hlRestore(md(hlSearchRaw(partial)));
 bub.innerHTML = (bub.classList.contains("segd") ? chatSegHTML(_ph) : _ph) + (done?cardHTML:`<span class="twcur"></span>`);
 }
 }
-if(chatNearBottom()){ markProgScroll(); log.scrollTop = log.scrollHeight; }
+if(follow){ markProgScroll(); log.scrollTop = log.scrollHeight; }
+previousTop = log.scrollTop;
 if(done){ __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：出分排成品/长消息折叠结构，否则签名相同会被跳过、停在播放期的纯文本形态） */ }
-}, 45);
+else TW.timer = requestAnimationFrame(step);
+};
+TW.timer = requestAnimationFrame(step);
 }
+try{ document.addEventListener("visibilitychange",()=>{ if(document.hidden && TW.timer) window.twFinish(); }); }catch(e){}
 /* v37 性能: 渲染签名——数据未变时跳过全量重建。
  * 发一条消息的流程会调 renderChat 3+ 次（用户消息入库后 / AI 入库后 / finally），
  * 其中多次传入的是同一份历史；原先每次都 md() 逐条解析 + 整体替换 innerHTML。 */
@@ -634,16 +654,26 @@ function daySepText(ts){
 }
 /* 美化癸: 好感结算数字滚动计数 —— 只动日志里最后一个 .wire-num(即最新一条结算),
  * renderChat 每次重建都会触发, 但只有最后一条会滚, 老 chip 保持静止。 */
+const __wireAnimated = new Set();
 function animateWireNum(log){
   try{
-    if(!log || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+    if(!log) return;
     const nums = log.querySelectorAll(".wire-num");
     if(!nums.length) return;
     const el = nums[nums.length - 1];
     const from = parseInt(el.getAttribute("data-from"), 10), to = parseInt(el.getAttribute("data-to"), 10);
     if(isNaN(from) || isNaN(to) || from === to) return;
-    const t0 = performance.now(), dur = 550;
+    const mid = el.closest && el.closest("[data-mid]");
+    const key = chatHistKey()+"|"+(mid && mid.dataset.mid || "")+"|"+from+"|"+to;
+    const still = ()=> (typeof motionReduced === "function" && motionReduced()) ||
+      (document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") ||
+      !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if(still() || __wireAnimated.has(key)){ el.textContent = String(to); return; }
+    __wireAnimated.add(key);
+    const mult = typeof RP_MOTION !== "undefined" ? RP_MOTION.speedDef(RP_MOTION.get().speed).mult : 1;
+    const t0 = performance.now(), dur = 520 * mult;
     const step = (t)=>{
+      if(still() || document.hidden || el.isConnected === false){ el.textContent = String(to); return; }
       const p = Math.min(1, (t - t0) / dur);
       el.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
       if(p < 1) requestAnimationFrame(step);
@@ -671,7 +701,6 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
 function renderChat(forceBottom){
-twStop(); /* 新渲染进来（发消息/切tab/新回复）先停掉旧动画 */
 const _k = chatHistKey();
 /* 打字机准入：这个聊天在本会话是否已经被渲染过（即用户正看着它时新消息才配逐字播）。
  * 首次渲染（刚打开这个聊天）一律全文直出——进门重播就是用户实报的「打开就狂闪」。 */
@@ -688,6 +717,7 @@ if(_sig === __chatRenderSig && !(_domFresh && h.length)){
   if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return;
 }
+twStop(); /* 真重建才取消旧帧；签名相同的重复刷新保留正在揭示的全文进度。 */
 __chatRenderSig = _sig;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true */
 const stick = !!forceBottom || chatNearBottom();
@@ -715,6 +745,13 @@ const __sepSet = new Set();
     if(dk !== lastDay){ __sepSet.add(i); lastDay = dk; }
   });
 }
+const motionSeen = __motionSeenMessages.get(_k) || new Set();
+const newMids = new Set();
+h.forEach((m, i)=>{ const id = m.mid || m.id || String(i)+"|"+(m.ts||"");
+ if(_chatWasOpen && !_domFresh && !motionSeen.has(id)) newMids.add(id);
+ motionSeen.add(id);
+});
+__motionSeenMessages.set(_k, motionSeen);
 log.innerHTML = h.map((m, idx)=>{
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
 /* 推剧情触发注记：居中显示，不占气泡 */
@@ -841,7 +878,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg${m.mid && m.mid === __twSettledMid ? " msg-noanim" : ""} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + `<div class="msg${newMids.has(m.mid || m.id || String(idx)+"|"+(m.ts||"")) ? " msg-new" : ""}${m.mid && m.mid === __twSettledMid ? " msg-noanim" : ""} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 }).join("") || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;

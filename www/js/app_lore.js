@@ -15,7 +15,7 @@ const n = RP_PROMPT.estTokens(txt);
 const max = (getRpCfg().maxContext || 8192);
 const pct = Math.min(100, Math.round(n / max * 100));
 const cls = pct >= 100 ? "over" : (pct >= 80 ? "warn" : "");
-out.innerHTML = `<div class="tokbar"><div class="tokbar-fg ${cls}" style="width:${pct}%"></div></div>`
+out.innerHTML = `<div class="tokbar"><div class="tokbar-fg ${cls}" style="transform:scaleX(${(pct)/100})"></div></div>`
 + `<span class="toknum ${cls}">约 ${n} / ${max} tokens${pct >= 100 ? " · 已超上下文窗口！" : (pct >= 80 ? " · 接近上限" : "")}</span>`;
 };
 /* 世界书管理器的存储键。导入卡全部共用 runId="imported", 必须按卡隔离, 否则 A 卡

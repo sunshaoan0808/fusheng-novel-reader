@@ -1,3 +1,11 @@
+:root{
+ --dur-tap:110ms; --dur-micro:180ms; --dur-ui:260ms; --dur-mood:520ms;
+ --dur-breath:28s; --dur-cursor:.9s; --dur-wait:1.3s; --dur-shimmer:1.4s;
+ --ease-enter:cubic-bezier(0.22,1,0.36,1); --ease-exit:cubic-bezier(0.4,0,1,1);
+ --ease-std:cubic-bezier(0.4,0,0.2,1); --ease-breath:cubic-bezier(0.45,0.05,0.55,0.95);
+ --press-sm:scale(0.95); --press-lg:scale(0.98);
+ --dur-hint:2.6s;
+}
 /* 蒸馏工坊 v5: 墨色鎏金主题 */
 /* ===== Noto Serif SC 自托管 =====
    DESIGN.md:27 承诺"标题/书名/人名用 Noto Serif SC"，但此前全项目零 @font-face、
@@ -90,8 +98,7 @@
 :root{
   /* 动效缓动令牌（2026-11-24 调校）：入场/滑动态统一用 ease-out 指数曲线，
      告别浏览器默认 ease 的"先慢后慢"廉价感；ease-io 留给往返型过渡。 */
-  --ease-out:cubic-bezier(.22,1,.36,1);
-  --ease-unused:cubic-bezier(.65,0,.35,1);
+  --ease-out:var(--ease-enter);
   --bg:#12100d; --bg2:#171411; --card:#1d1915; --card2:#23201b;
   --line:#2d2720; --line-soft:#242019;
   --ink:#ece4d3; --ink-dim:#b3a88f; --ink-faint:#9a917e; /* faint 提亮：WCAG 4.5:1 底线 */
@@ -172,7 +179,7 @@ body{
   border-radius:10px; letter-spacing:.08em; cursor:pointer; white-space:nowrap;
 }
 #mainnav button.active{color:var(--gold-soft); background:rgba(212,162,78,.10);}
-#mainnav button:active{transform:scale(.96);}
+#mainnav button:active{transform:var(--press-sm);}
 
 /* 顶部 tabs */
 #tabs{display:flex; gap:6px; padding:2px 0 12px; overflow-x:auto; scrollbar-width:none;}
@@ -213,7 +220,7 @@ body{
   box-shadow:var(--shadow);
 }
 .card--tap{cursor:pointer;}
-.card--tap:active{transform:scale(.985); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
+.card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
 /* <details class="card"> 的真实目标是 <summary>，不是整张卡 */
 .card summary{cursor:pointer;}
 .card .t{font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--ink); font-weight:600;}
@@ -246,7 +253,7 @@ body{
   letter-spacing:.06em; cursor:pointer; box-shadow:var(--shadow-s);
   white-space:nowrap;
 }
-.btn:active{transform:scale(.96);}
+.btn:active{transform:var(--press-sm);}
 /* 禁用态必须看得出来: 金色按钮 disabled 也曾全色显示, 被当成可点 (蒸馏「下一步」实报) */
 .btn:disabled{opacity:.45; filter:grayscale(.55); cursor:not-allowed; box-shadow:none;}
 .btn:disabled:active{transform:none;}
@@ -259,9 +266,9 @@ body{
 .pswitch{flex:none; width:66px; height:42px; border-radius:999px; border:1px solid var(--line);
   background:var(--line); position:relative; cursor:pointer; padding:0;}
 .pswitch::after{content:""; position:absolute; top:5px; left:6px; width:30px; height:30px;
-  border-radius:50%; background:#8a7a5c; transition:left .15s;}
+  border-radius:50%; background:#8a7a5c; transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .pswitch.on{background:rgba(212,162,78,.35); border-color:var(--gold-deep);}
-.pswitch.on::after{left:28px; background:var(--gold);}
+.pswitch.on::after{transform:translateX(22px); background:var(--gold);}
 .spname{font-size:calc(15px * var(--fs)); font-weight:600; overflow-wrap:anywhere;}
 .spname .badge{margin:2px 0 2px 6px;}
 .spdetail{white-space:pre-wrap; overflow-wrap:anywhere; font-size:calc(13px * var(--fs)); line-height:1.7;
@@ -282,7 +289,7 @@ body{
 .field input, .field select, .field textarea{
   width:100%; background:var(--bg); border:1px solid var(--line); color:var(--ink);
   border-radius:var(--r-s); padding:12px 14px; font-size:calc(16px * var(--fs)); outline:none;
-  transition:border-color .15s, box-shadow .15s;
+  transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), box-shadow calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
 .field input:focus, .field select:focus, .field textarea:focus{
   border-color:var(--gold-deep);
@@ -319,9 +326,9 @@ body{
    图片加载等场景的锚定 */
 #chatlog.noanchor{overflow-anchor:none;}
 .msg{max-width:100%;}
-.msg:last-child{animation:msgin calc(.28s * var(--anim-mult,1)) var(--ease-out);}
+.msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 @keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
-@media (prefers-reduced-motion:reduce){.msg:last-child{animation:none;}}
+@media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
 .msg.me{align-self:flex-end;}
 .msg.me .who{text-align:right;}
 .msg .who{font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-bottom:3px; letter-spacing:.05em;
@@ -336,7 +343,7 @@ body{
   border:1px solid rgba(236,228,211,.10); border-radius:14px;
   box-shadow:0 4px 14px rgba(0,0,0,.28), inset 0 1px 0 rgba(242,221,171,.05);
   padding:10px 16px; font-size:calc(16px * var(--fs)); line-height:26px; word-break:break-word;
-  transition:border-color .12s ease;
+  transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
 /* 正文气泡不做按压缩放：正文是阅读面不是按钮，:active scale 会让整段文字点一下缩一下再弹回（2026-12-03 用户实报） */
 .bubble p{margin:.4em 0;} .bubble p:first-child{margin-top:0;} .bubble p:last-child{margin-bottom:0;}
@@ -350,9 +357,9 @@ body{
 .typing{align-self:flex-start; padding:8px 4px; display:flex; gap:4px; align-items:center;
   font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
 .typing i{width:6px; height:6px; border-radius:50%; background:var(--gold); opacity:.4;
-  animation:tdot 1.2s infinite;}
-.typing i:nth-child(2){animation-delay:.2s;}
-.typing i:nth-child(3){animation-delay:.4s;}
+  animation:tdot calc(var(--dur-wait) * var(--anim-mult,1)) infinite var(--ease-enter);}
+.typing i:nth-child(2){animation-delay:calc(var(--dur-ui) * 0.769231 * var(--anim-mult,1));}
+.typing i:nth-child(3){animation-delay:calc(var(--dur-ui) * 1.538462 * var(--anim-mult,1));}
 @keyframes tdot{0%,100%{opacity:.25; transform:none;} 50%{opacity:1; transform:translateY(-3px);}}
 @media (prefers-reduced-motion:reduce){.typing i{animation:none; opacity:.6;}}
 .chatbar{display:flex; gap:8px; padding:10px; background:var(--nav-bg);
@@ -366,7 +373,7 @@ body{
   border:0; border-radius:999px; padding:0 22px; font-size:calc(14px * var(--fs)); font-weight:700;
   background:var(--gold); color:var(--on-gold); cursor:pointer;
 }
-.chatbar button:active{transform:scale(.94);}
+.chatbar button:active{transform:var(--press-sm);}
 .chatbar button:disabled{opacity:.5;}
 .empty{text-align:center; color:var(--ink-faint); font-size:calc(13px * var(--fs)); padding:40px 20px; line-height:2;}
 /* 美化辛(2026-11-23): 聊天空状态的竖排淡印 —— 「浮生」二字作水印题跋 */
@@ -396,12 +403,12 @@ body{
   background:var(--bg2); color:var(--ink); border:1px solid var(--line-soft);
   border-radius:999px; padding:8px 16px; font-size:calc(13px * var(--fs));
   box-shadow:var(--shadow); max-width:82vw; white-space:nowrap;
-  animation:runloadin .25s ease;
+  animation:runloadin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
 }
 .runload-spin{
   width:14px; height:14px; flex:none; border-radius:50%;
   border:2px solid var(--line-soft); border-top-color:var(--gold);
-  animation:runloadspin .8s linear infinite;
+  animation:runloadspin calc(var(--dur-wait) * var(--anim-mult,1)) linear infinite;
 }
 @keyframes runloadspin{to{transform:rotate(360deg)}}
 @keyframes runloadin{from{opacity:0} to{opacity:1}}
@@ -428,7 +435,7 @@ body{
 .swipe button{background:rgba(212,162,78,.10); border:1px solid var(--line); color:var(--gold-soft);
   border-radius:999px; padding:3px 12px; font-size:calc(12px * var(--fs)); cursor:pointer;
   min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center;}
-.swipe button:active{transform:scale(.94);}
+.swipe button:active{transform:var(--press-sm);}
 .swipe span{font-size:calc(11px * var(--fs)); color:var(--ink-faint);}
 
 /* ===== 聊天沉浸模式 ===== */
@@ -449,7 +456,7 @@ body.chatmode #app{ background:var(--bg); }
   /* 沉浸式显隐：布局变化(marginTop)由 JS 即时切换+同步补偿 scrollTop；
      只给 transform 加 .3s 过渡做滑入滑出，纯视觉、不碰布局，所以补偿精确、
      弱环境下也不闪烁（2026-10-01 曾用 rAF 逐帧补偿布局过渡，实测闪烁，已废弃） */
-  transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out);
+  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
 }
 
 /* 首次沉浸提示（nd_immhint，最多 2 次）：第一次把栏滑没时，居中靠下浮一条
@@ -462,7 +469,7 @@ body.chatmode #app{ background:var(--bg); }
   background:color-mix(in srgb, var(--nav-bg) 90%, transparent); border:1px solid color-mix(in srgb, var(--gold) 30%, transparent);
   color:var(--ink); font-size:calc(12.5px * var(--fs)); line-height:1.5;
   box-shadow:var(--shadow);
-  animation:immhint 2.6s ease forwards;
+  animation:immhint var(--dur-hint) var(--ease-enter) forwards;
 }
 @keyframes immhint{
   0%{opacity:0; transform:translate(-50%,6px);}
@@ -471,7 +478,7 @@ body.chatmode #app{ background:var(--bg); }
   100%{opacity:0; transform:translate(-50%,-6px);}
 }
 @media (prefers-reduced-motion:reduce){
-  .immhint{ animation:immhint-fade 2.6s ease forwards; }
+  .immhint{ animation:immhint-fade var(--dur-hint) var(--ease-enter) forwards; }
   @keyframes immhint-fade{ 0%,82%{opacity:1;} 100%{opacity:0;} }
 }
 /* 注：聊天顶栏显隐现由 JS 的 setBars() 直接切 display/transform（不再有 .hide 类切换）。 */
@@ -490,13 +497,13 @@ body.chatmode #app{ background:var(--bg); }
 /* 右抽屉 */
 .scrim{
   position:fixed; inset:0; z-index:var(--z-overlay); background:rgba(0,0,0,.55);
-  opacity:0; pointer-events:none; transition:opacity calc(.25s * var(--anim-mult,1));
+  opacity:0; pointer-events:none; transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
 }
 .scrim.on{ opacity:1; pointer-events:auto; }
 .drawer{
   position:fixed; top:0; right:0; bottom:0; z-index:var(--z-panel); width:min(300px, 82vw);
   background:var(--bg2); border-left:1px solid var(--line);
-  transform:translateX(102%); transition:transform calc(.28s * var(--anim-mult,1)) var(--ease-out);
+  transform:translateX(102%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
   display:flex; flex-direction:column; padding:18px 16px calc(18px + env(safe-area-inset-bottom));
   overflow-y:auto;
 }
@@ -516,7 +523,7 @@ body.chatmode #app{ background:var(--bg); }
   font-family:var(--serif); font-size:calc(15px * var(--fs)); color:var(--gold-soft); letter-spacing:.1em; padding:14px 6px 8px; min-height:44px; }
 .drawer .dadv-sum::-webkit-details-marker{ display:none; }
 .drawer .dadv-sum .kv{ font-family:inherit; letter-spacing:0; font-size:calc(12px * var(--fs)); color:var(--ink-faint); flex:1; }
-.drawer .dadv-sum:after{ content:"›"; color:var(--ink-faint); transition:transform .15s ease; font-size:calc(18px * var(--fs)); }
+.drawer .dadv-sum:after{ content:"›"; color:var(--ink-faint); transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); font-size:calc(18px * var(--fs)); }
 .drawer .dadv[open] > .dadv-sum:after{ transform:rotate(90deg); }
 .drawer .whoami{ display:flex; align-items:center; gap:10px; padding:10px 6px; border-bottom:1px solid var(--line-soft); cursor:pointer; border:0; background:none; width:100%; text-align:left; color:var(--ink);}
 .drawer .whoami.active .name{ color:var(--gold-soft); }
@@ -548,8 +555,8 @@ body.chatmode #chatlog{ min-height:0; }
 .chatbg .bglayer{
   position:absolute; inset:-5%;
   background-size:cover; background-position:center 28%; background-repeat:no-repeat;
-  animation:chatbreathe calc(34s * var(--anim-mult,1)) ease-in-out infinite;
-  transition:filter .25s ease;
+  animation:chatbreathe calc(var(--dur-breath) * var(--anim-mult,1)) var(--ease-breath) infinite;
+  transition:filter calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
 }
 /* 呼吸感：26 秒一轮缓慢推近，营造"活的"场景（猫箱 CreatorSkinRespiratory 的 CSS 版） */
 @keyframes chatbreathe{ 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.03);} }
@@ -576,7 +583,7 @@ html[data-theme="qiuxiang"] .chatbg .bgshade{
 /* L2: 状态机驱动的压暗层（菜单打开时加深） */
 .chatbg .bgdim{
   position:absolute; inset:0; background:#000; opacity:0;
-  transition:opacity .25s ease; pointer-events:none;
+  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); pointer-events:none;
 }
 body[data-dimstate="sheet"] .chatbg .bgdim{ opacity:.5; }
 body[data-dimstate="sheet"] .chatbg .bglayer{ filter:brightness(.65) saturate(.85); }
@@ -696,7 +703,7 @@ body.chatmode .chatbar{
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   border:1px solid rgba(212,162,78,.16);
   padding:8px 8px 8px 16px;
-  transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out);
+  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
 }
 /* 底栏工具按钮（2026-12-04 配色修订）：chatbar 是恒深的胶囊面板（采样深色/写死
  * rgba(16,14,11,.72)），按钮原走主题 --ink——浅色主题下深字压深面板，对比仅约
@@ -726,8 +733,8 @@ body.chatmode.bars-light .typing{ color:#6b5c42; }
 
 /* 消息工具条（点按浮现） */
 .msgcol{ min-width:0; }
-.msgtools{ display:none; gap:6px; margin-top:6px; flex-wrap:wrap; }
-.msg.show-tools .msgtools{ display:flex; }
+.msgtools{ display:flex; opacity:0; visibility:hidden; pointer-events:none; gap:6px; margin-top:6px; flex-wrap:wrap; }
+.msg.show-tools .msgtools{ opacity:1; visibility:visible; pointer-events:auto; }
 .msgtools button{
   background:rgba(212,162,78,.10); border:1px solid var(--line); color:var(--ink-dim);
   border-radius:999px; padding:4px 12px; font-size:calc(12px * var(--fs)); cursor:pointer;
@@ -762,7 +769,7 @@ textarea:focus-visible, [role="button"]:focus-visible{
   position:fixed; left:50%; bottom:96px; transform:translateX(-50%) translateY(16px);
   background:var(--bg2); border:1px solid var(--gold); color:var(--ink);
   border-radius:12px; padding:10px 18px; font-size:calc(13px * var(--fs)); z-index:var(--z-toast);
-  opacity:0; transition:opacity .3s, transform .3s; pointer-events:none; max-width:82vw; text-align:center;
+  opacity:0; transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); pointer-events:none; max-width:82vw; text-align:center;
 }
 .achv-toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
 /* 成就 toast 与通用 rpToast 同类名同位置会叠在一起（aibox P2）: 成就的往上错一层 */
@@ -775,7 +782,7 @@ textarea:focus-visible, [role="button"]:focus-visible{
 /* ===== P1-8: 记忆库用量条 ===== */
 .mem-usage{ margin:10px 0; }
 .mu-bar{ height:8px; border-radius:4px; background:var(--line-soft); overflow:hidden; }
-.mu-fill{ height:100%; border-radius:4px; background:linear-gradient(90deg,#c9a35c,#e8c876); transition:width .3s; }
+.mu-fill{width:100%;transform-origin:left;transform:scaleX(0); height:100%; border-radius:4px; background:linear-gradient(90deg,#c9a35c,#e8c876); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); }
 .mu-label{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-top:4px; }
 .hint.warn{ color:color-mix(in srgb, var(--red) 72%, var(--ink)); }
 
@@ -838,7 +845,7 @@ mark{ background:rgba(212,162,78,.45); color:inherit; border-radius:2px; padding
 }
 .voicebub .vb-ico{ display:inline-flex; color:var(--gold); }
 .voicebub .vb-bar{ width:64px; height:4px; border-radius:2px; background:rgba(236,228,211,.14); overflow:hidden; }
-.voicebub .vb-fg{ display:block; height:100%; width:0%; background:var(--gold); border-radius:2px; transition:width .4s linear; }
+.voicebub .vb-fg{width:100%;transform-origin:left;transform:scaleX(0); display:block; height:100%;  background:var(--gold); border-radius:2px; transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) linear; }
 .voicebub .vb-dur{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); min-width:28px; }
 .voicebub.playing{ border-color:var(--gold); color:var(--ink); }
 
@@ -859,7 +866,7 @@ mark{ background:rgba(212,162,78,.45); color:inherit; border-radius:2px; padding
   border-radius:999px; padding:7px 14px; background:rgba(212,162,78,.08); cursor:pointer;
   min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center;
 }
-.gochat:active{ transform:scale(.94); }
+.gochat:active{ transform:var(--press-sm); }
 .actionbar{
   position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
   display:flex; gap:10px; padding:12px 16px calc(12px + env(safe-area-inset-bottom));
@@ -932,9 +939,9 @@ padding:10px; background:rgba(201,162,39,.06);}
   margin:8px 0; padding:12px 12px; border-radius:12px;
   border:1px solid var(--line); background:var(--card2);
   color:var(--ink); font-size:calc(14.5px * var(--fs)); line-height:1.6; cursor:pointer;
-  transition:border-color .15s ease, transform .12s ease, background .15s ease;}
+  transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .optbtn .onum{font-family:var(--serif); color:var(--gold); font-size:calc(16px * var(--fs)); font-weight:700; flex:none;}
-.optbtn:active{transform:scale(.98); border-color:var(--gold); background:color-mix(in srgb, var(--gold) 25%, transparent);}
+.optbtn:active{transform:var(--press-sm); border-color:var(--gold); background:color-mix(in srgb, var(--gold) 25%, transparent);}
 .optbtn.off{opacity:.55; cursor:default; border-style:dashed;}
 .opttips{margin-top:8px; font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
 
@@ -946,12 +953,12 @@ color:var(--ink-dim); background:rgba(212,162,78,.05); border:1px solid var(--li
 border-radius:8px;}
 .ctxrow{display:flex; align-items:center; gap:8px;}
 .ctxbar-bg{flex:1; height:6px; background:var(--bg2); border-radius:3px; overflow:hidden;}
-.ctxbar-fg{height:100%; background:var(--gold-deep); border-radius:3px; transition:width .3s;}
+.ctxbar-fg{width:100%;transform-origin:left;transform:scaleX(0);height:100%; background:var(--gold-deep); border-radius:3px; transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);}
 .ctxbar-fg.hot{background:#c25b4a;}
 /* 编辑器 token 计数条 (P0-1) */
 .tokline{margin-top:6px;}
 .tokbar{height:5px; background:var(--bg2); border-radius:3px; overflow:hidden; margin-bottom:3px;}
-.tokbar-fg{height:100%; background:var(--gold-deep); border-radius:3px; transition:width .2s;}
+.tokbar-fg{width:100%;transform-origin:left;transform:scaleX(0);height:100%; background:var(--gold-deep); border-radius:3px; transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);}
 .tokbar-fg.warn{background:#c9973f;}
 .tokbar-fg.over{background:#c25b4a;}
 .toknum{font-size:calc(11px * var(--fs)); color:var(--ink-faint);}
@@ -962,7 +969,7 @@ border-radius:8px;}
 .msgsheet{position:fixed; left:0; right:0; bottom:0; z-index:var(--z-panel); background:var(--bg2);
 border-top:1px solid var(--line); border-radius:16px 16px 0 0;
 padding:6px 8px calc(14px + env(safe-area-inset-bottom));
-transform:translateY(110%); transition:transform .25s ease; max-height:70vh; overflow-y:auto;}
+transform:translateY(110%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); max-height:70vh; overflow-y:auto;}
 .msgsheet.on{transform:none;}
 /* P0-15：把手从纯装饰改成可点区（28px 高的命中区），点它等价于取消 */
 .mshandle{width:56px; height:4px; border-radius:2px; background:#3a332a;
@@ -982,7 +989,7 @@ background:none; border:0; color:var(--ink); font-size:calc(15px * var(--fs)); t
 /* P0-4 新手引导 */
 .onboard{position:fixed; inset:0; z-index:var(--z-modal); background:rgba(8,6,4,.94);
 display:flex; align-items:center; justify-content:center; padding:24px;
-opacity:0; pointer-events:none; transition:opacity calc(.25s * var(--anim-mult,1));}
+opacity:0; pointer-events:none; transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);}
 .onboard.on{opacity:1; pointer-events:auto;}
 .obcard{width:min(340px, 92vw); background:var(--bg2); border:1px solid var(--line);
 border-radius:18px; padding:28px 24px 20px; text-align:center;}
@@ -996,7 +1003,7 @@ border-radius:18px; padding:28px 24px 20px; text-align:center;}
 .obskip{background:none; border:0; color:var(--ink-faint); font-size:calc(13px * var(--fs)); margin-top:14px; cursor:pointer;}
 /* P0-5 存储用量 */
 .storbar{height:10px; border-radius:5px; background:rgba(125,105,60,.14); background:color-mix(in srgb, var(--ink) 9%, transparent); box-shadow:inset 0 0 0 1px rgba(125,105,60,.22); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent); overflow:hidden; margin:10px 0 6px;}
-.storbar-fg{height:100%; border-radius:5px; background:linear-gradient(90deg,#b98a3e,#e8c477); transition:width .3s;}
+.storbar-fg{width:100%;transform-origin:left;transform:scaleX(0);height:100%; border-radius:5px; background:linear-gradient(90deg,#b98a3e,#e8c477); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);}
 .storbar-fg.warn{background:linear-gradient(90deg,#a33f2e,#e07a5f);}
 .stornum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-bottom:8px;}
 .stornum.warn{color:#e07a5f; font-weight:bold;}
@@ -1007,7 +1014,7 @@ padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .ctxnum{white-space:nowrap; color:var(--ink-faint);}
 .ctxmem.hot{color:#c25b4a;}
 .ctxlore{margin-top:4px; color:var(--gold-soft); font-size:calc(12px * var(--fs));
-  max-height:200px; overflow:hidden; transition:max-height .35s ease, opacity .35s ease, margin .35s ease;}
+  max-height:200px; overflow:hidden; transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);}
 .ctxlore.folded{max-height:0; opacity:0; margin-top:0;}
 .ctxfold{display:inline-flex; align-items:center; margin-left:6px; font-size:calc(12px * var(--fs)); color:var(--gold);
   border:1px solid var(--line-soft); border-radius:999px; padding:0 14px; cursor:pointer; min-height:44px;}
@@ -1124,9 +1131,9 @@ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow
   position:relative;
   border:1px solid var(--line); border-radius:16px; overflow:hidden; cursor:pointer;
   background:var(--card); box-shadow:var(--shadow);
-  transition:transform .12s ease, border-color .12s;
+  transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
-.charcard:active{transform:scale(.97); border-color:var(--gold-deep);}
+.charcard:active{transform:var(--press-lg); border-color:var(--gold-deep);}
 /* P1-14：整卡可点却不可聚焦 —— div[onclick] 对键盘和读屏都是死的。
    两种改法按"卡里有没有别的控件"分：卡内无控件的（灵魂锚点 / 穿越选人 /
    队伍选人）直接换成真 <button>；charCardHTML 里有 ops 按钮，嵌套按钮是
@@ -1209,7 +1216,7 @@ button.charcard-hit:active{transform:none !important;}
   scrollbar-width:none;}
 .rail::-webkit-scrollbar{display:none;}
 .railcard{flex:0 0 auto; width:92px; text-align:center; cursor:pointer;}
-.railcard:active{transform:scale(.96);}
+.railcard:active{transform:var(--press-lg);}
 .railcard .avatar{width:56px; height:56px; font-size:calc(22px * var(--fs)); margin:0 auto;}
 .railcard .rn{font-size:calc(12px * var(--fs)); margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .railcard .rk{font-size:calc(12px * var(--fs)); color:var(--ink-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
@@ -1256,7 +1263,7 @@ button.charcard-hit:active{transform:none !important;}
   min-width:44px; min-height:44px;}
 .charbody .ops button.go{background:linear-gradient(180deg,#e0b45e,#c9973f); color:#1c1407;
   border-color:var(--gold-deep); font-weight:700;}
-.charbody .ops button:active{transform:scale(.94);}
+.charbody .ops button:active{transform:var(--press-sm);}
 .charbody .ops button.danger{color:var(--red); border-color:#5a2f28; background:transparent;}
 /* P0-13：角色卡封底原本按名字哈希在 4 个色相里选（.cc1 紫蓝 .cc2 绿 .cc3 酒红），
    约 1/4 的角色拿到紫蓝渐变封底，且四个色相在一屏内混用 = 一屏多个强调色 +
@@ -1321,7 +1328,7 @@ button.charcard-hit:active{transform:none !important;}
   border:1px solid var(--line-soft); background:rgba(236,228,211,.05);
   color:var(--ink); border-radius:999px; padding:8px 14px; font-size:calc(13px * var(--fs));
   cursor:pointer; white-space:nowrap; min-height:44px;}
-.cb-tool:active{transform:scale(.95);}
+.cb-tool:active{transform:var(--press-sm);}
 .cb-tool.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold); font-weight:600;}
 .cb-ico{font-size:calc(15px * var(--fs)); line-height:1;}
 .cb-tx{font-size:calc(13px * var(--fs)); line-height:1;}
@@ -1333,11 +1340,11 @@ button.charcard-hit:active{transform:none !important;}
   font-weight:700; color:var(--on-gold); cursor:pointer;
   background:var(--gold);
   box-shadow:var(--shadow-s);}
-.cbsend:active{transform:scale(.94);}
+.cbsend:active{transform:var(--press-sm);}
 
 /* --- 剧情选项卡片精修 --- */
-.optbtn{border-radius:12px; padding:11px 12px; transition:background .12s;}
-.optbtn:active{transform:scale(.98);}
+.optbtn{border-radius:12px; padding:11px 12px; transition:background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.optbtn:active{transform:var(--press-sm);}
 
 /* --- 设置页分组头 --- */
 .setcard h3{display:flex; align-items:center; gap:8px; font-size:calc(13px * var(--fs));}
@@ -1363,12 +1370,12 @@ button.charcard-hit:active{transform:none !important;}
 /* ===== v28: UI 精修 (对标 Talkie / C.AI / Janitor / 星野) ===== */
 
 /* --- 全局按压反馈: 没有专属 :active 的按钮统一轻缩放 --- */
-button{transition:transform .12s ease;}
-button:not(:disabled):not(.off):active{transform:scale(.96);}
+button{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+button:not(:disabled):not(.off):active{transform:var(--press-sm);}
 button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; border-radius:8px;}
 
 /* --- 流式输出光标 (Talkie 式打字感) --- */
-#live::after{content:"▍"; color:var(--gold); font-size:.85em; animation:blink 1s steps(2) infinite;}
+#live::after{content:"▍"; color:var(--gold); font-size:.85em; animation:blink calc(var(--dur-cursor) * var(--anim-mult,1)) steps(2) infinite;}
 @keyframes blink{50%{opacity:0;}}
 @media (prefers-reduced-motion:reduce){#live::after{animation:none;}}
 /* S9: 流式中底部渐隐（Talkie TypeWriterMsgTextView fadingEdge 100dp 的 CSS 版） */
@@ -1393,7 +1400,7 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
   position:absolute; right:12px; bottom:calc(var(--chatbar-h, 116px) + 12px); width:44px; height:44px; border-radius:50%;
   border:1px solid color-mix(in srgb, var(--gold) 35%, transparent); background:color-mix(in srgb, var(--nav-bg) 90%, transparent); color:var(--gold-soft);
   font-size:calc(18px * var(--fs)); line-height:1; z-index:var(--z-sheet); cursor:pointer; opacity:0; pointer-events:none;
-  transform:translateY(8px); transition:opacity .2s ease, transform .2s ease;
+  transform:translateY(8px); transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
   backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
   display:flex; align-items:center; justify-content:center; padding:0;
 }
@@ -1413,11 +1420,11 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 .empty span{display:block; margin-top:6px; font-size:calc(12px * var(--fs));}
 
 /* --- 发送按钮状态反馈 --- */
-.chatbar button{transition:transform .12s ease, filter .15s ease;}
+.chatbar button{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), filter calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .chatbar button:not(:disabled):active{filter:brightness(1.1);}
 .chatbar button:disabled{cursor:default;}
 .stopbtn{background:var(--red) !important; color:#fff4ec !important;}
-.chatbar .narrbtn:active{transform:scale(.9);}
+.chatbar .narrbtn:active{transform:var(--press-sm);}
 
 /* --- 角色卡片: 封面底部渐变增强纵深, 阴影统一小档 --- */
 .charcover:after{content:""; position:absolute; left:0; right:0; bottom:0; height:46px;
@@ -1425,25 +1432,25 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 .charcard{box-shadow:var(--shadow-s);}
 
 /* --- 抽屉: 行按压过渡 + 触控高度 --- */
-.drawer .ditem{transition:background .12s ease, transform .12s ease; min-height:44px;}
-.drawer .ditem:not(.danger):active{transform:scale(.99);}
-.drawer .whoami{border-radius:10px; transition:background .12s ease;}
+.drawer .ditem{transition:background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); min-height:44px;}
+.drawer .ditem:not(.danger):active{transform:var(--press-sm);}
+.drawer .whoami{border-radius:10px; transition:background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .drawer .whoami:active{background:rgba(212,162,78,.08);}
 .drawer .talkrow{padding:2px 8px 6px 44px; white-space:nowrap;}
 
 /* --- chips 按压 --- */
-.scenchip, .povchip{transition:transform .12s ease, background .15s, border-color .15s;}
-.scenchip:active, .povchip:active{transform:scale(.94);}
+.scenchip, .povchip{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.scenchip:active, .povchip:active{transform:var(--press-sm);}
 
 /* --- 消息工具条 / 详情 tab / 返回键按压 --- */
-.msgtools button{transition:transform .12s ease, background .15s, border-color .15s;}
-.msgtools button:active{transform:scale(.94);}
-.dtab{transition:transform .12s ease, background .15s, border-color .15s;}
-.dtab:active{transform:scale(.96);}
-.back{transition:opacity .12s;}
+.msgtools button{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.msgtools button:active{transform:var(--press-sm);}
+.dtab{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.dtab:active{transform:var(--press-sm);}
+.back{transition:opacity calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .back:active{opacity:.6;}
-.gochat{transition:transform .12s ease;}
-.swipe button{transition:transform .12s ease;}
+.gochat{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.swipe button{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 
 /* --- 表单复选框金色统一 --- */
 input[type=checkbox]{accent-color:var(--gold);}
@@ -1483,29 +1490,29 @@ input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(
  * 获胜规则只要会随状态变化，动画就会重启动；保唯一规则即保不重启动。 */
 
 /* ============ 角色卡片交错入场 ============ */
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard{animation:cardin calc(.3s * var(--anim-mult,1)) var(--ease-out) backwards;}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(2){animation-delay:calc(.04s * var(--anim-mult,1));}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(3){animation-delay:calc(.08s * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard{animation:cardin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter) backwards;}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(2){animation-delay:calc(var(--dur-ui) * 0.153846 * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(3){animation-delay:calc(var(--dur-ui) * 0.307692 * var(--anim-mult,1));}
 /* 美化癸(2026-11-23): 入场 stagger 从 3 张延到 8 张 */
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(4){animation-delay:calc(.12s * var(--anim-mult,1));}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(5){animation-delay:calc(.16s * var(--anim-mult,1));}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(6){animation-delay:calc(.20s * var(--anim-mult,1));}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(7){animation-delay:calc(.24s * var(--anim-mult,1));}
-html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(8){animation-delay:calc(.28s * var(--anim-mult,1));}
-@keyframes cardin{from{opacity:0; transform:translateY(12px) scale(.98);} to{opacity:1; transform:none;}}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(4){animation-delay:calc(var(--dur-ui) * 0.461538 * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(5){animation-delay:calc(var(--dur-ui) * 0.615385 * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(6){animation-delay:calc(var(--dur-ui) * 0.769231 * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(7){animation-delay:calc(var(--dur-ui) * 0.923077 * var(--anim-mult,1));}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargrid .charcard:nth-child(8){animation-delay:calc(var(--dur-ui) * 1.076923 * var(--anim-mult,1));}
+@keyframes cardin{from{opacity:0; transform:translateY(6px) scale(.98);} to{opacity:1; transform:none;}}
 
 /* ============ 骨架屏 shimmer ============ */
 .skel{position:relative; overflow:hidden; background:rgba(236,228,211,.05); border-radius:var(--r-s); min-height:20px;}
 .skel::after{content:""; position:absolute; inset:0; transform:translateX(-100%);
   background:linear-gradient(90deg,transparent,rgba(212,162,78,.14),transparent);
-  animation:shimmer 1.4s linear infinite;}
+  animation:shimmer calc(var(--dur-shimmer) * var(--anim-mult,1)) linear infinite;}
 @keyframes shimmer{to{transform:translateX(100%);}}
 
 
 /* ================= 穿越 P0 ================= */
 .travmodes{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:6px}
-.travmode{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:16px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:transform .12s ease,border-color .12s ease;animation:cardin calc(.45s * var(--anim-mult,1)) var(--ease-out) both;position:relative;overflow:hidden;box-shadow:var(--shadow-s)}
-.travmode:nth-child(2){animation-delay:calc(.06s * var(--anim-mult,1))}.travmode:nth-child(3){animation-delay:calc(.12s * var(--anim-mult,1))}.travmode:nth-child(4){animation-delay:calc(.18s * var(--anim-mult,1))}
+.travmode{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--r);padding:16px 14px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std),border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);position:relative;overflow:hidden;box-shadow:var(--shadow-s)}
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmode:nth-child(2){animation-delay:calc(var(--dur-ui) * 0.230769 * var(--anim-mult,1))}html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmode:nth-child(3){animation-delay:calc(var(--dur-ui) * 0.461538 * var(--anim-mult,1))}html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmode:nth-child(4){animation-delay:calc(var(--dur-ui) * 0.692308 * var(--anim-mult,1))}
 .travmode .tm-icon{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;
   border-radius:12px;background:rgba(212,162,78,.10);border:1px solid rgba(212,162,78,.25);color:var(--gold-soft);}
 .travmode .tm-name{font-family:var(--serif);font-size:calc(16px * var(--fs));font-weight:600;color:var(--ink);}
@@ -1522,7 +1529,7 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargr
   border:1px solid rgba(255,255,255,.14);
   opacity:.94;pointer-events:none}
 .travmode .tm-body{padding-right:32px} /* 给右上角印章让位 */
-.travmode:active{transform:scale(.97)}
+.travmode:active{transform:var(--press-lg)}
 .travmode.locked{opacity:.55;cursor:default}
 .tm-icon{color:var(--gold);flex:none}
 .tm-body{flex:1;min-width:0}
@@ -1540,7 +1547,7 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargr
 #chatlog{position:relative}
 
 /* ============ P2: 打字机光标 ============ */
-.twcur{display:inline-block;width:2px;height:1em;background:var(--gold);vertical-align:-2px;margin-left:1px;animation:twblink .8s steps(2) infinite}
+.twcur{display:inline-block;width:2px;height:1em;background:var(--gold);vertical-align:-2px;margin-left:1px;animation:twblink calc(var(--dur-cursor) * var(--anim-mult,1)) steps(2) infinite}
 @keyframes twblink{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.twcur{animation:none}}
 
@@ -1556,7 +1563,7 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .chargr
      底边一条金发丝线与纸面衔接，与顶栏同一手法。 */
   background:var(--simbar-bg);border-bottom:1px solid color-mix(in srgb, var(--gold) 30%, transparent);padding:6px 12px;cursor:pointer;line-height:1.6;
   flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none; /* 单行横滑：首屏只占一行 */
-  transition:transform calc(.3s * var(--anim-mult,1)) var(--ease-out); /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
+  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
   position:relative;z-index:var(--z-base); /* 浮于 .chatbg 之上：与 chatwrap 同层，否则被背景盖住只剩空白带 */}
 .simbar::-webkit-scrollbar{display:none}
 /* 浅色主题：条底换更深的暖褐，与亮纸拉开层次又同属纸墨色温 */
@@ -1598,7 +1605,7 @@ padding:6px 10px;margin:6px 12px;line-height:1.6}
 .cfinput{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--ink);
   border-radius:var(--r-s);padding:12px 14px;font-size:calc(16px * var(--fs));line-height:1.7;
   outline:none;resize:vertical;margin-bottom:12px;
-  transition:border-color .15s, box-shadow .15s;}
+  transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), box-shadow calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .cfinput:focus{border-color:var(--gold-deep);outline:2px solid var(--gold-deep);outline-offset:1px;}
 .cfbody .cfopts{margin:0 0 10px; padding-left:20px;}
 .cfbody .cfopts li{margin-bottom:8px;}
@@ -1642,7 +1649,7 @@ color:#e8c06a;background:rgba(232,192,106,.08);border:1px solid rgba(232,192,106
 border-radius:20px;cursor:pointer;vertical-align:1px;white-space:nowrap}
 .aifillbtn::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
 .aifillbtn:disabled{opacity:.5;cursor:wait}
-.aifillbtn:active{transform:scale(.94)}
+.aifillbtn:active{transform:var(--press-sm)}
 /* 聊天输入栏里的 AI 代笔按钮：小方块，和 narrbtn 同尺寸。
    命中区同样由 .aifillbtn::after 撑到 44px，输入栏高度不受影响。 */
 .chatbar .aifillbtn.chatfill{flex:0 0 auto;align-self:center;margin-left:0;padding:8px 10px;
@@ -1709,7 +1716,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   font-size:calc(16px * var(--fs));font-weight:700;letter-spacing:.06em;cursor:pointer;
   border:1px solid var(--gold-deep);color:#1c1407;
   background:linear-gradient(180deg,#e0b45e,#c9973f);box-shadow:var(--shadow-s)}
-.go-enter:active{transform:scale(.97)}
+.go-enter:active{transform:var(--press-sm)}
 .plotchip{background:rgba(212,162,78,.13)!important;color:var(--gold-soft)!important;
   border:1px solid var(--gold-deep)}
 
@@ -1808,8 +1815,8 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bookwall{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 2px;}
 .bw-card{position:relative;border-radius:var(--r);overflow:hidden;background:var(--card);
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
-  transition:transform .12s ease, border-color .12s ease;}
-.bw-card:active{transform:scale(.97);border-color:var(--gold-deep);}
+  transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+.bw-card:active{transform:var(--press-lg);border-color:var(--gold-deep);}
 .bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
@@ -1849,7 +1856,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
      避免两条等优先级的规则互相覆盖。 */
   opacity:var(--fab-o,1); transform:scale(var(--fab-s,1));
   pointer-events:var(--fab-pe,auto);
-  transition:opacity .25s ease, transform .25s ease;
+  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
 }
 #asst_fab.away{ --fab-o:0; --fab-s:.6; --fab-pe:none; }
 /* P0-2：实测聊天输入栏 113px 高、「发送」键在 y=653..697，悬浮球无论放
@@ -1925,7 +1932,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line,rgba(236,228,211,.1)); }
 /* 小助手沉浸式: chrome 高度收起动画(JS 实测高度驱动, 见 app_chat_settings.js asstImm) */
 #asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
-  transition:height .22s ease, padding-top .22s ease, padding-bottom .22s ease, opacity .18s ease; }
+  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
 .asst_input input{ flex:1; padding:10px 12px; border-radius:20px; border:1px solid var(--line,rgba(236,228,211,.15)); background:var(--card,rgba(236,228,211,.06)); color:inherit; font-size:calc(14px * var(--fs)); }
 
 /* ===== P0-22 自绘文件上传区（蒸馏页）=====
@@ -1939,7 +1946,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   grid-template-rows:auto auto; gap:0 12px; align-items:center; cursor:pointer;
   min-height:72px; padding:14px 16px; border-radius:var(--r-s);
   border:1px dashed var(--line); background:var(--bg2);
-  transition:border-color .15s ease, background .15s ease;
+  transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
 .dropzone:active{ background:var(--card); border-color:var(--gold-deep); }
 .dz-ico{ grid-column:1; grid-row:1/3; display:inline-flex;
@@ -1964,7 +1971,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
    （#view > * 与 .chargrid .charcard），穿越模式卡复用同一条 cardin
    却漏在外面；按压的 scale 缩放一条都没覆盖。
 
-   刻意不用 "* { animation: none !important }" 通配：.immhint 的 reduce
+   刻意不用 "* { animation: none !important  var(--ease-enter)}" 通配：.immhint 的 reduce
    分支靠 2.6s 的淡出把提示留在屏上，通配会让它一闪即逝。 */
 
 /* ============ P1-19 详情页 CTA：sticky 底部单条 ============
@@ -1989,7 +1996,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .card>summary::after{
   content:""; margin-left:auto; flex:none; width:10px; height:10px;
   border-right:2px solid var(--gold); border-bottom:2px solid var(--gold);
-  transform:rotate(45deg); transition:transform .2s ease;
+  transform:rotate(45deg); transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
 }
 .card[open]>summary::after{ transform:rotate(-135deg); }
 .card>summary:focus-visible{ outline:2px solid var(--gold-deep); outline-offset:2px; border-radius:var(--r); }
@@ -2047,7 +2054,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 /* 推剧情选项弹窗：替代原生 confirm，风格与应用统一 */
 .pushmask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:var(--z-lock);
   display:flex;align-items:center;justify-content:center;padding:32px;
-  animation:pushfade calc(.18s * var(--anim-mult,1)) ease;}
+  animation:pushfade calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 .pushcard{background:var(--card);border:1px solid var(--line);border-radius:16px;
   padding:20px;width:100%;max-width:320px;box-shadow:0 12px 40px rgba(0,0,0,.5);
   animation:pushpop calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
@@ -2056,7 +2063,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .pushrow{display:flex;gap:10px;}
 .pushbtn{flex:1;padding:12px 0;border-radius:12px;border:1px solid var(--line);
   background:var(--card2);color:var(--ink);font-size:calc(15px * var(--fs));font-weight:600;cursor:pointer;}
-.pushbtn:active{transform:scale(.97);}
+.pushbtn:active{transform:var(--press-sm);}
 .pushbtn.primary{background:linear-gradient(135deg,var(--gold),var(--gold-deep));
   border-color:var(--gold-deep);color:var(--on-gold);}
 .pushbtn .sub{display:block;font-size:calc(11px * var(--fs));font-weight:400;opacity:.7;margin-top:2px;}
@@ -2145,9 +2152,9 @@ html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[
 #mainnav button{
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
   position:relative; padding:4px 4px 2px; min-height:46px; min-width:48px;
-  font-size:calc(11px * var(--fs)); letter-spacing:.06em; transition:color .15s ease;
+  font-size:calc(11px * var(--fs)); letter-spacing:.06em; transition:color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
-#mainnav .nav-ico{ display:inline-flex; line-height:0; opacity:.75; transition:opacity .15s ease, transform .15s ease; }
+#mainnav .nav-ico{ display:inline-flex; line-height:0; opacity:.75; transition:opacity calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); }
 #mainnav button.active{ background:none; color:var(--gold-soft); }
 #mainnav button.active .nav-ico{ opacity:1; color:var(--gold); transform:translateY(-1px); }
 #mainnav button.active::before{
@@ -2216,7 +2223,7 @@ body.chatmode.immersive .immstrip{
      ink-dim 是深字, 压在深药丸上几乎看不见(2026-11-23 对比度排查)。固定浅字。 */
   border:1px solid rgba(212,162,78,.18); color:#ddd5bf;
   font-size:calc(13.5px * var(--fs)); text-align:left; cursor:text;
-  transition:opacity .25s ease, transform .25s ease;
+  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
 }
 /* 滑动让路: 滚动中细条淡出让开正文, 停稳后由 JS 摘 .away 放回(与灯泡 .away 同步) */
 body.chatmode.immersive .immstrip.away{ opacity:0; pointer-events:none; transform:translateY(8px); }
@@ -2231,42 +2238,13 @@ body.chatmode.bars-light .immstrip .immstrip-go{ color:var(--gold-deep); opacity
 /* ============ 动效预设（RP_MOTION：html[data-motion] 切换，--anim-mult 调速） ============ */
 /* 静止：全部动画/过渡压到近零（保留功能，只去掉运动） */
 html[data-motion="still"] *, html[data-motion="still"] *::before, html[data-motion="still"] *::after{
-  animation-duration:.01ms !important; animation-iteration-count:1 !important;
-  transition-duration:.01ms !important;
+  animation:none !important; animation-iteration-count:1 !important;
+  transition:none !important var(--ease-std);
 }
-/* 灵动/绚烂：进聊天时最近 20 条消息依次浮现（entering 由 attachHeadHide 进场时挂、1.6s 后摘；
-   只挂进场窗口，平时发消息/重渲染不重播，不会重演历史闪烁） */
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(-n+20),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(-n+20){
-  animation:msgin calc(.3s * var(--anim-mult,1)) var(--ease-out) both;
-}
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(1),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(1){ animation-delay:calc(.162s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(2),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(2){ animation-delay:calc(.144s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(3),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(3){ animation-delay:calc(.126s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(4),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(4){ animation-delay:calc(.108s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(5),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(5){ animation-delay:calc(.09s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(6),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(6){ animation-delay:calc(.072s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(7),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(7){ animation-delay:calc(.054s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(8),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(8){ animation-delay:calc(.036s * var(--anim-mult,1)); }
-html[data-motion="fluid"] #chatlog.entering .msg:nth-last-child(9),
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(9){ animation-delay:calc(.018s * var(--anim-mult,1)); }
-/* 绚烂：消息带轻微缩放 + 背景呼吸更明显更快（#view 入场不参与，见 1442 行注释：
- * vivid 曾以 viewin2 与 ui42 的 inkin 抢 #view > *，切换动效预设即重启动画） */
-/* 方向感转场（viewin-fwd/back）已于 2026-12-03 移除：data-navdir 450ms 自清
- * 使获胜规则中途变更、入场动画整页重启动，是切换闪屏的实锤根因。
- * app_core 的 __setNavDir 仍会写 data-navdir 属性，但不再有任何规则消费它。 */
-html[data-motion="vivid"] #chatlog.entering .msg:nth-last-child(-n+20){ animation-name:msgin2; }
-@keyframes msgin2{ from{opacity:0; transform:translateY(12px) scale(.97);} to{opacity:1; transform:none;} }
-html[data-motion="vivid"] .chatbg .bglayer{ animation-name:chatbreathe2; animation-duration:calc(26s * var(--anim-mult,1)); }
-@keyframes chatbreathe2{ 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.05);} }
+/* 历史/冷打开不播放气泡；新消息由 mid 门控单一 msgin。 */
+html[data-motion="vivid"] .chatbg .bglayer{animation-name:chatbreathe2;animation-duration:calc(var(--dur-breath) * var(--anim-mult,1));}
+
+@keyframes chatbreathe2{0%,100%{transform:scale(1);}50%{transform:scale(1.05);}}
 
 /* 送礼单（2026-11-25）：底部升起的选礼面板 */
 .giftsheet{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:var(--z-panel);display:flex;align-items:flex-end;justify-content:center}
@@ -2321,7 +2299,7 @@ body.readermode #view{padding:0}
 .rd-bar{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:var(--z-sheet);
   display:flex;align-items:center;gap:4px;background:var(--nav-bg);
   backdrop-filter:blur(16px) saturate(1.25);-webkit-backdrop-filter:blur(16px) saturate(1.25);
-  transition:opacity .28s var(--ease-out),transform .28s var(--ease-out)}
+  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter)}
 .rd-bar-top{top:0;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;border-bottom:1px solid var(--line-soft)}
 .rd-bar-bot{bottom:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line-soft)}
 body.rd-chrome-off .rd-bar{opacity:0;pointer-events:none}
@@ -2334,7 +2312,7 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
 .rd-prog{flex:1;text-align:center;font-size:calc(12px * var(--fs));color:var(--ink-dim);white-space:nowrap}
 .rd-fs{display:flex;gap:2px}
 .rd-tot{position:absolute;top:0;left:0;right:0;height:2px}
-.rd-tot i{display:block;height:100%;width:0;background:var(--gold);opacity:.8;transition:width .2s}
+.rd-tot i{width:100%;transform-origin:left;transform:scaleX(0);display:block;height:100%;background:var(--gold);opacity:.8;transition:none;}
 .upbar{display:flex;gap:10px;align-items:center;margin:4px 0 12px;flex-wrap:wrap}
 .uphint{color:var(--muted);font-size:calc(12px * var(--fs))}
 .upcard .upops{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
@@ -2376,7 +2354,7 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
   z-index:5; pointer-events:none; max-width:82vw; padding:6px 14px; white-space:nowrap;
   background:var(--bg2); border:1px solid var(--gold); border-radius:999px;
   color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center;
-  box-shadow:0 4px 14px rgba(0,0,0,.35); transition:opacity .2s ease, visibility .2s; }
+  box-shadow:0 4px 14px rgba(0,0,0,.35); transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), visibility calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
 body.immersive .msgtip{ opacity:0; visibility:hidden; }
 /* simbar 纯信息项（时间/天气/在场）：弱化为小字纯文本，不做药丸 */
 .simbar .siminfo{ flex:none; display:inline-flex; align-items:center; gap:4px;

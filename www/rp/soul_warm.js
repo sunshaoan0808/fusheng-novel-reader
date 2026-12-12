@@ -216,17 +216,13 @@ function openSoulProfile(runId, name){
   d.className = "soulwarm"; /* 变量作用域: sheet 挂 body 下, 需自带 soulwarm */
   d.innerHTML = html;
   document.body.appendChild(d);
-  requestAnimationFrame(function(){
-    requestAnimationFrame(function(){
-      var s = document.getElementById("sw_scrim"), sh = document.getElementById("sw_sheet");
-      if(s) s.classList.add("on");
-      if(sh) sh.classList.add("on");
-    });
-  });
+  d.__motionClose = closeSoulProfile;
+  if(typeof mountModal === "function") mountModal(d);
+  else { var s = document.getElementById("sw_scrim"), sh = document.getElementById("sw_sheet"); if(s) s.classList.add("on"); if(sh) sh.classList.add("on"); }
 }
 function closeSoulProfile(){
   var root = document.getElementById("sw_profile_root");
-  if(root) root.remove();
+  if(root){ if(typeof unmountModal === "function") unmountModal(root); else root.remove(); }
 }
 
 return {

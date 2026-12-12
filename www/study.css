@@ -8,7 +8,7 @@
   background:linear-gradient(135deg, var(--card2), var(--card));
   border:1px solid var(--line); color:var(--ink); font:inherit;
 }
-.study-shelf:active{ transform:scale(.995); }
+.study-shelf:active{ transform:var(--press-sm); }
 .study-shelf-ic{
   flex:none; width:38px; height:38px; border-radius:12px; display:flex;
   align-items:center; justify-content:center; color:var(--on-gold);
@@ -154,7 +154,7 @@
 .sv-line{
   fill:none; stroke-width:2.8; stroke-linecap:round;
   stroke-dasharray:260; stroke-dashoffset:260;
-  animation:studyDraw .75s ease forwards;
+  animation:studyDraw calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-enter) forwards;
 }
 .sv-line-bl{ stroke:var(--gold); }
 .sv-line-bh{ stroke:var(--green); }
@@ -356,7 +356,7 @@ html[data-motion="still"] .study-shelf:active{ transform:none; }
   border:1px solid var(--line); background:var(--bg2); color:var(--ink); font:inherit; text-align:left;
 }
 .study-today-due{ border-color:var(--gold); background:var(--card); }
-.study-today-due:active,.study-today-cont:active{ transform:scale(.995); }
+.study-today-due:active,.study-today-cont:active{ transform:var(--press-sm); }
 .study-today-n{ font-size:calc(14px * var(--fs)); font-weight:600; overflow-wrap:anywhere; }
 .study-today-c{ flex:1; min-width:0; font-size:calc(13px * var(--fs)); font-weight:600; overflow-wrap:anywhere; }
 .study-today-go{ flex:none; color:var(--ink-faint); font-size:calc(12px * var(--fs)); }
@@ -423,7 +423,7 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
   background:var(--card2); border:1px solid var(--line); color:var(--gold);
   font:inherit; font-size:calc(11.5px * var(--fs));
 }
-.bw-coread:active{ transform:scale(.97); }
+.bw-coread:active{ transform:var(--press-sm); }
 
 /* ---------- v5：原著共读页 ---------- */
 .study-coread{ margin-top:10px; }
@@ -437,7 +437,7 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
   padding:10px 11px; border-radius:10px; cursor:pointer; text-align:left;
   background:var(--card2); border:1px solid var(--line); color:var(--ink); font:inherit;
 }
-.study-chapter:active{ transform:scale(.995); }
+.study-chapter:active{ transform:var(--press-sm); }
 .study-chapter:disabled{ opacity:.5; cursor:not-allowed; }
 .study-chapter.is-on{ border-color:var(--gold); }
 .study-chapter-t{ font-size:calc(13px * var(--fs)); overflow-wrap:anywhere; }

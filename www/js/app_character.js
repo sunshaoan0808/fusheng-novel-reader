@@ -194,7 +194,7 @@ return `<button class="msitem opitem opcard" onclick="pickOpening('${jq(runId)}'
 + `<button class="msitem mscancel mscancel-lite" onclick="openSheet(false)" aria-label="关闭开场选择">取消</button>`;
 openAnimated(sc, "on"); openAnimated(sh, "on");
 /* 焦点进面板，Esc / Tab 都有落点 */
-setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c) c.focus(); }, 60);
+setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c && sh.classList.contains("on")) c.focus(); }, 60);
 };
 window.pickOpening = (runId, name, idx)=>{
 openSheet(false);
@@ -309,7 +309,7 @@ function cardLandingHTML(runId, nm, card, run){
        * 0/20/40/60/80 与 favorTier 同源；预告只报最近的未解锁项。 */
       const NEXTS = [[40, "自我认知 · 内心冲突"], [60, "私密自我 · 判词全文"], [80, "心声独白"]];
       const nxt = NEXTS.find(x => tier.value < x[0]);
-      const prog = `<div class="favbar" role="progressbar" aria-label="好感进度" aria-valuenow="${tier.value}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(0, Math.min(100, tier.value))}%"></i></div>`
+      const prog = `<div class="favbar" role="progressbar" aria-label="好感进度" aria-valuenow="${tier.value}" aria-valuemin="0" aria-valuemax="100"><i style="transform:scaleX(${Math.max(0, Math.min(100, tier.value))/100})"></i></div>`
         + `<div class="kvline" style="opacity:.8">${nxt ? ("下一解锁：好感 " + nxt[0] + " 的「" + nxt[1] + "」，还差 " + (nxt[0] - tier.value)) : "深层心迹已全部解锁"}</div>`;
       h += `<h2 class="sec">心迹 · 好感 ${tier.value}（${esc(tier.levelName)}）</h2><div class="card">`
         + prog

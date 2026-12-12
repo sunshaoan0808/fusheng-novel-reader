@@ -86,7 +86,7 @@ const pct = Math.min(100, su.total / su.quota * 100);
 const lsPct = Math.min(100, (su.lsTotal||0) / (su.lsQuota||1) * 100);
 const warn = lsPct >= 80;
 return `<div class="setcard"><h3>本地存储用量</h3>
-<div class="storbar"><div class="storbar-fg${warn?" warn":""}" style="width:${pct.toFixed(1)}%"></div></div>
+<div class="storbar"><div class="storbar-fg${warn?" warn":""}" style="transform:scaleX(${pct/100})"></div></div>
 <div class="stornum">${fmtBytes(su.total)} / 2 GB（${pct.toFixed(0)}%）</div>
 <div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">只存设置与索引；聊天、剧本包等大数据在下方的大文件存储里</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} ${warn?" · 已接近上限，可用下方按钮释放空间":""}</span></div>
 ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} 项 · ${fmtBytes(g.bytes)}</span></div>`).join("")}

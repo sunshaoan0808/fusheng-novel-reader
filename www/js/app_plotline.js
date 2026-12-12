@@ -480,10 +480,11 @@ window.openGiftSheet = (ev)=>{
       + opts.map(o=>`<button class="gs-item" onclick="pickGift(${jq(o.id)})"><span class="gs-name">${esc(o.name)}</span><span class="gs-kind ${o.kind==="心头好"?"good":o.kind==="忌讳"?"bad":""}">${o.kind} · 好感 ${o.delta>0?"+"+o.delta:o.delta}</span></button>`).join("")
       + `<button class="gs-cancel" onclick="closeGiftSheet()">取消</button></div>`;
     d.addEventListener("click", (e)=>{ if(e.target === d) window.closeGiftSheet(); });
-    document.body.appendChild(d);
+    d.__motionClose = ()=>window.closeGiftSheet();
+    document.body.appendChild(d); mountModal(d);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
-window.closeGiftSheet = ()=>{ const d = document.getElementById("giftsheet"); if(d) d.remove(); };
+window.closeGiftSheet = ()=>{ const d = document.getElementById("giftsheet"); if(d) unmountModal(d); };
 window.pickGift = (id)=>{
   try{
     const card = RP.findCard(CHAT.runId, CHAT.name) || {};
@@ -570,7 +571,7 @@ const m = document.getElementById("atmenu"); if(m) m.remove();
 function pushStoryChoice(){
   return new Promise((resolve)=>{
     const old = document.getElementById("pushmask");
-    if(old) old.remove();
+    if(old) unmountModal(old);
     const mask = document.createElement("div");
     mask.id = "pushmask"; mask.className = "pushmask";
     mask.innerHTML = `<div class="pushcard" onclick="event.stopPropagation()">`
@@ -580,9 +581,11 @@ function pushStoryChoice(){
       + `<button class="pushbtn primary" id="pushNatural">顺推<span class="sub">沿当前剧情往前走</span></button>`
       + `<button class="pushbtn" id="pushEvent">转折<span class="sub">加一个意外转折</span></button>`
       + `</div></div>`;
-    const done = (v)=>{ mask.remove(); resolve(v); };
+    let closed = false;
+    const done = (v)=>{ if(closed) return; closed = true; unmountModal(mask); resolve(v); };
+    mask.__motionClose = ()=>done(null);
     mask.onclick = ()=> done(null);
-    document.body.appendChild(mask);
+    document.body.appendChild(mask); mountModal(mask);
     document.getElementById("pushNatural").onclick = ()=> done("natural");
     document.getElementById("pushEvent").onclick = ()=> done("event");
   });
@@ -715,13 +718,17 @@ __liveText = "";
 }
 __liveText += tok;
 if(__liveRaf) return;   /* 本帧已排期，继续累积即可 */
+const streamKey = chatHistKey();
+const streamElement = live;
 const flush = ()=>{
 __liveRaf = 0;
+if(chatHistKey() !== streamKey || document.getElementById("live") !== streamElement) return;
 const el = document.getElementById("live");
 const lg = $("#chatlog");
 if(!el || !lg) return;
+const follow = chatNearBottom();
 el.textContent = __liveText;
-if(chatNearBottom()){ markProgScroll(); lg.scrollTop = lg.scrollHeight; }
+if(follow){ markProgScroll(); lg.scrollTop = lg.scrollHeight; }
 };
 if(typeof requestAnimationFrame === "function"){ __liveRaf = requestAnimationFrame(flush); }
 else flush();

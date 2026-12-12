@@ -5,6 +5,8 @@
 /* 浮生 v3: 产物浏览器 + 任务管理 + RP 聊天 (纯手机端, 数据内联) */
 if(typeof window.openAnimated !== "function") window.openAnimated = (el, cls)=>{ if(el) el.classList.add(cls || "on"); };
 if(typeof window.closeAnimated !== "function") window.closeAnimated = (el, cls)=>{ if(el) el.classList.remove(cls || "on"); };
+if(typeof window.mountModal !== "function") window.mountModal = (el)=>{ if(!el.parentNode) document.body.appendChild(el); openAnimated(el); };
+if(typeof window.unmountModal !== "function") window.unmountModal = (el, keep)=>{ if(!el) return; closeAnimated(el); if(!keep) el.remove(); };
 const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
@@ -82,6 +84,7 @@ window.__scrollKeepEnd = (ctx)=>{
 };
 function setNav(n, opt){
 const previousNav = NAV;
+if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "function") window.twFinish();
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */

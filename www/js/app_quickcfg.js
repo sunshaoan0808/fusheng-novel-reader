@@ -66,14 +66,15 @@ function quickCfgOpen(opts){
     document.body.appendChild(el);
   }
   el.innerHTML = quickCfgHTML(cfg);
-  el.classList.add("on");
+  el.__motionClose = quickCfgClose;
+  mountModal(el);
   try{ var first = document.getElementById("qc_base"); if(first && first.focus) first.focus(); }catch(e){ /* 焦点失败不挡配置 */ }
   return el;
 }
 function quickCfgClose(){
   try{
     var el = document.getElementById("qcfg");
-    if(el) el.classList.remove("on");
+    if(el) unmountModal(el, true);
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
 window.quickCfgSave = async function(){
