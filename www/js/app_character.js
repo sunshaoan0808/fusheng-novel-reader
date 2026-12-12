@@ -534,7 +534,7 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 const card = RP.findCard(runId, nm) || {name:nm, fields:{}};
 const run = ((window.__DATA__||{}).runs||{})[runId] || {};
 titleEl.innerHTML = icon("user")+" "+esc(nm); subEl.textContent = run.novel || "";
-const tabs = [["info","资料"],["memory","记忆"],["chat","最近聊天"],["arc","人物弧光"],["soul","灵魂包"]];
+const tabs = [["info","资料"],["memory","记忆"],["relation","关系档案"],["chat","最近聊天"],["arc","人物弧光"],["soul","灵魂包"]];
 let body = "";
 if(DETAIL.tab === "info"){
 /* P0 卡片详情落地页：徽章/数据条/CTA/简介/规格/开场/玩法说明/标签/档案 */
@@ -563,6 +563,10 @@ body = `<div class="card"><div class="name" style="font-size:calc(14px * var(--f
 + `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">${st&&st.mood&&st.mood.state?esc(st.mood.state):"还没有心境记录"}</div>`
 + `<div class="meta">${n} 条近期记忆${st&&st.long?" · 有长远印象":""}</div>`
 + `<div class="btnrow" style="margin-top:8px"><button class="btn" onclick="detailOpenAlbum()">${icon("books")} 打开记忆事件簿</button></div></div>`;
+} else if(DETAIL.tab === "relation"){
+body = (typeof renderRelationArchiveBody === "function")
+? renderRelationArchiveBody(runId, nm)
+: `<div class="empty">关系档案模块未加载</div>`;
 } else if(DETAIL.tab === "arc"){
 body = renderArcBody(runId, nm, card);
 } else if(DETAIL.tab === "soul"){

@@ -99,12 +99,17 @@ window.ambientOnOpen = async function(){
     const cfg = (typeof getCfg === "function") ? getCfg() : {};
     if(!cfg.key || !cfg.base || !cfg.model) return;
     const model = (typeof hbCheapModel === "function" && hbCheapModel()) || cfg.model;
+    /* 骰子决定发不发/发什么；约定、未完话头、场景线都取现有只读档案。 */
+    const mat = (typeof hbHeartbeatMaterial === "function")
+      ? hbHeartbeatMaterial(k, CHAT.runId, CHAT.name)
+      : { promises: [], continuation: "", scene: "" };
     const r = await RP_HB.runCheck({ charName: CHAT.name, hist: getHist(k) || [],
-      model: model,
+      model: model, dice: true, material: mat, sceneText: mat.scene,
       complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
     if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
     const h = getHist(k) || [];
-    const msg = { role: "assistant", content: String(r.message).slice(0, 300), proactive: true, ts: Date.now() };
+    const msg = { role: "assistant", content: String(r.message).slice(0, 300), proactive: true,
+      hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0, ts: Date.now() };
     /* v6：注入过同修摘要的主动消息带可达入口（到期闪卡 / 未完课程）；
      * v10：习惯目标待打卡也复用同一入口字段。渲染层只读这个字段。 */
     if(r.study && (r.study.due > 0 || (r.study.unfinished && r.study.unfinished.id)

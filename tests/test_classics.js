@@ -59,6 +59,8 @@ ok(/case "toggleClassic": toggleClassicFlow/.test(ui) && /case "setAssistant": s
 ok(/function classicsShelfHtml/.test(ui) && /classicsShelfHtml\(\) \+ `<h2 class="sec">剧本包/.test(ui), "剧本包页有经典收录架");
 ok(/ND_CLASSICS\.removePackage\(pkgId\)/.test(ui), "删包/重蒸共用的 wipe 钩了 removePackage");
 ok(/data-dact="toggleClassic" data-dfrom="char"/.test(ui) && /data-dact="toggleClassic" data-dfrom="pkg"/.test(ui), "角色页与包详情都有收录按钮");
+ok(/data-dact="relationArchive"/.test(ui) && /case "relationArchive"/.test(ui), "收录架有「关系档案」入口且分发器接上");
+ok(/window.distillBackToPackages/.test(ui), "关系档案返回收录架");
 
 console.log(`test_classics: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
