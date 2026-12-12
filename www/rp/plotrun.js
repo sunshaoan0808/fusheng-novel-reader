@@ -127,10 +127,67 @@ function nextNode(state){
   }
   return null; /* 本幕走完 */
 }
+/* ---------- 前台节点完成判定（P0-2，纯规则零 LLM） ----------
+ * 旧行为：每轮发送成功都 completeNode，闲聊/偏离照样计步，决策被跳过。
+ * 现规则（保守、可解释）：
+ *  1) 后台事件自然织入，照旧直接推进；
+ *  2) 玩家点了剧情选项卡（fromOption）→ 视为已决策；
+ *  3) 玩家文本与节点标题/触发条件有 2 字以上中文片段重叠 → 视为演到了本节点；
+ *  4) 都不满足 → 停留，等待轮次记进 state.waitRounds；连续 MAX_WAIT 轮
+ *     仍未命中则强制放行一次。第 4 条是死锁保险：与 nextNode 跨幕依赖不
+ *     阻塞同理——宁可少卡一轮，也不许把整幕永久锁死。 */
+var ADVANCE_MAX_WAIT = 3;
+function _norm(s){ return String(s == null ? "" : s).replace(/\s+/g, ""); }
+function _bigrams(s){
+  var t = _norm(s), out = {};
+  for(var i = 0; i + 1 < t.length; i++){
+    var g = t.slice(i, i + 2);
+    if(/^[\u4e00-\u9fa5]{2}$/.test(g)) out[g] = 1;
+  }
+  return out;
+}
+function _condText(c){ return (c && c.description) ? c.description : c; }
+function nodeMatch(node, text){
+  if(!node) return false;
+  var tb = _bigrams(text), keys = Object.keys(tb);
+  if(!keys.length) return false;
+  var pool = _bigrams(node.title || "");
+  (node.conditions || []).forEach(function(c){
+    var b = _bigrams(_condText(c));
+    for(var k in b) pool[k] = 1;
+  });
+  /* 标题/条件没有可用词时退回 intent，避免空集导致永远不匹配 */
+  if(!Object.keys(pool).length){
+    var ib = _bigrams(node.intent || "");
+    for(var k2 in ib) pool[k2] = 1;
+  }
+  for(var i = 0; i < keys.length; i++) if(pool[keys[i]]) return true;
+  return false;
+}
+function canAdvance(state, nodeId, text, opts){
+  opts = opts || {};
+  if(!state || !nodeId) return { ok: true, reason: "no-node" };
+  var node = nodeById(state.runId, nodeId);
+  if(!node) return { ok: true, reason: "no-node" };
+  if(node.execution !== "foreground") return { ok: true, reason: "background" };
+  if(opts.fromOption) return { ok: true, reason: "option" };
+  if(nodeMatch(node, text)) return { ok: true, reason: "match" };
+  var waits = state.waitRounds || (state.waitRounds = {});
+  var n = (waits[nodeId] || 0) + 1;
+  if(n >= ADVANCE_MAX_WAIT){
+    delete waits[nodeId];
+    save(state);
+    return { ok: true, reason: "forced", waited: n };
+  }
+  waits[nodeId] = n;
+  save(state);
+  return { ok: false, reason: "waiting", waited: n };
+}
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
   if(cids.indexOf(nodeId) < 0) cids.push(nodeId);
+  if(state.waitRounds) delete state.waitRounds[nodeId];
   if(choice !== undefined && choice !== null && String(choice) !== ""){
     state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
   }
@@ -215,6 +272,10 @@ function directorBlock(state){
     lines.push("本节点为【前台决策点】：呈现事件后必须停下，把选择权交给玩家；"
       + "选项走【剧情选项】卡输出（不要在正文里重复列选项）；也接受玩家自由行动；"
       + "绝不替玩家做决定、不写正文。");
+    /* P0-2: 上一轮未通过完成判定（闲聊/偏离/还没选）→ 明示仍在等待，
+     * 防止模型把“没推进”误读成“该自己往下演”。 */
+    if(state.waitRounds && state.waitRounds[node.id])
+      lines.push("注意：玩家尚未对当前决策点作出明确选择，本轮仍停在等待：继续呈现当前事件、把选择权留给玩家，不要替玩家推进到下一节点。");
   }else{
     lines.push("本节点为【后台事件】：自然织入叙事，不打断玩家。");
   }
@@ -454,6 +515,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
+  canAdvance:canAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,

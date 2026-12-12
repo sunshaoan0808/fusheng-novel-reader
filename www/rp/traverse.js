@@ -376,11 +376,37 @@ if(eff && eff.stageId){
 return out;
 }
 
+/* P0-1: 穿越版叙事者短指令（ST 路径 charPers 恒注入）。
+ * 与单聊 NARRATOR_INSTR 第 6/7 条同口径，只保留穿越最需要的人称约定：
+ * 不写主角动作/表情/心理、「我」只在角色台词、旁白第三人称、叙事用「你」。
+ * 不整段搬 NARRATOR_INSTR，避免和第三方 ST 预设的文风/篇幅要求打架。 */
+var TRAV_NARRATOR_INSTR = "【叙事者人称约定】叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词；" +
+"旁白里在场角色一律用名字或第三人称指代，“我”只准出现在角色台词里，禁止角色以第一人称充当旁白；" +
+"叙事用第二人称“你”指代玩家。";
+/* ST 预设 marker 小工具（与 prompt.js 的 _stMarkerIndex/_stHasMarker 同义，
+ * 那边是私有的，穿越分支自己留一份，避免跨模块改导出面）。 */
+function stMarkerIndex(list, ids){
+for(var i = 0; i < list.length; i++){
+  var e = list[i];
+  /* 只认启用中的 marker：预设里同名但被关掉的条目不能顶替合成槽位 */
+  if(e && e.marker && e.enabled !== false && ids.indexOf(String(e.identifier || "")) >= 0) return i;
+}
+return -1;
+}
+function stHasMarker(list, ids){ return stMarkerIndex(list, ids) >= 0; }
+function stMarker(name, id){
+return {name: name, role: "system", content: "", marker: true,
+  identifier: id, enabled: true, group: "定位标记", injection_position: "", injection_depth: null};
+}
+
 /* ST 预设组装用 parts: 与 RP_PRESET.assemble 的 parts 形状一致。
- * 魂穿卡片世界 -> 卡片全字段; 书籍/肉身 -> 世界圣经 + 玩家身份。 */
-function travParts(trav, bible, loreRes, stg){
+ * 魂穿卡片世界 -> 卡片全字段; 书籍/肉身 -> 世界圣经 + 玩家身份。
+ * P0-1: 额外接 st(穿越世界状态) 与 ctx(记忆)，把经典路径的
+ * 世界状态/长期记忆/在场人物三段折进 parts，由 ST 分支合成 marker 落位。 */
+function travParts(trav, bible, loreRes, stg, st, ctx){
 var parts = {persona: "", charDesc: "", charPers: "", scenario: "",
   examples: "", loreBefore: "", lore: "", history: [],
+  travState: "", travMemory: "", travCast: "",
   charName: trav.charName || bible.name || "角色", userName: "你"};
 var P = (typeof RP_PROMPT !== "undefined") ? RP_PROMPT : null;
 var card = (stg && stg.card) || soulCard(trav);
@@ -402,7 +428,7 @@ if(sysp) desc += "\n\n" + sysp;
 parts.charDesc = sub(desc);
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
-var pers = [P.flairInstr(card.flair),
+var pers = [TRAV_NARRATOR_INSTR, P.flairInstr(card.flair),
   tagList.length ? "【行为标签】" + tagList.join("、") : "",
   P.renderFields(card, P.LAYERS.speech) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech) : ""]
   .filter(Boolean).join("\n\n");
@@ -412,8 +438,22 @@ parts.examples = sub(P.buildExamples(card, cn, 600));
 }else{
 parts.charDesc = [bible.bg, identityBlock(trav)].filter(Boolean).join("\n\n");
 parts.scenario = bible.bg;
+/* 肉身/走原著线没有卡片性格段，charPers 只放叙事者人称约定；
+ * 若预设缺 charPersonality marker，ST 分支会合成一个兜底槽位。 */
+parts.charPers = TRAV_NARRATOR_INSTR;
 }
 parts.lore = (loreRes && loreRes.text) || "";
+/* P0-1: 经典路径由 segs 注入的三段（世界状态 pri 8 / 在场 pri 10 / 记忆 pri 20），
+ * ST 分支此前完全绕过 segs，切预设即当轮失忆。这里折进 parts，由 assemble 前
+ * 合成的 travState/travCast/travMemory marker 落位，位置与经典序一致。 */
+if(st){
+  parts.travState = "「当前世界状态」" + stateLine(st) +
+    (st.progress ? "\n剧情进度：" + st.progress : "") +
+    ((st.items && st.items.length) ? "\n随身物品：" + st.items.join("、") : "");
+}
+parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
+var castText = castBriefs(trav);
+parts.travCast = castText ? "「在场人物」\n" + castText : "";
 return parts;
 }
 
@@ -548,8 +588,24 @@ return post;
 
 if(stP){
 /* ---- ST 预设组装 ---- */
-var parts = travParts(trav, bible, loreRes, stg);
+var parts = travParts(trav, bible, loreRes, stg, st, ctx);
 var pList = stP.prompts.slice();
+/* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
+ * 标准 ST 预设没有世界状态/长期记忆/在场人物槽位；按经典序 pri 8→10→20
+ * 的顺序挂在 charDescription/charPersonality 之后。charPersonality 缺失时
+ * 也合成一个，保证叙事者人称约定不因第三方预设缺段而丢。 */
+if(parts.charPers && !stHasMarker(pList, ["charPersonality"])){
+  var _cpAt = stMarkerIndex(pList, ["charDescription"]);
+  pList.splice(_cpAt >= 0 ? _cpAt + 1 : 0, 0, stMarker("叙事者人称约定", "charPersonality"));
+}
+var _synAt = stMarkerIndex(pList, ["charPersonality"]);
+if(_synAt < 0) _synAt = stMarkerIndex(pList, ["charDescription"]);
+_synAt = _synAt >= 0 ? _synAt + 1 : 0;
+[["世界状态", "travState", parts.travState],
+ ["在场人物", "travCast", parts.travCast],
+ ["长期记忆", "travMemory", parts.travMemory]].forEach(function(x){
+  if(x[2] && !stHasMarker(pList, [x[1]])) pList.splice(_synAt++, 0, stMarker(x[0], x[1]));
+});
 var pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 var guard = 0;
 while(pUsed > avail && guard++ < 200){

@@ -158,7 +158,10 @@ window.pickOption = async (idx, oi)=>{
   if(!oc || !oc.options[oi]) return;
   pickLock = true;
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; }
+  /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
+   * 发送完成后的节点判定（canAdvance）据此直接放行；sendChatText 返回后清除。 */
+  try{ window.__plotPick = {text: String(oc.options[oi]).trim(), ts: Date.now()}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 };
 /* 后悔药：仅当"决策→你的选择→AI回复"恰好是最后三条消息时可回退 */
 function repickInfo(){
@@ -956,6 +959,17 @@ try{
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
       if(_st2 && _st2.currentNodeId){
+        /* P0-2: 前台节点先过确定性完成判定（选项点击 / 与节点标题·条件关键词重叠），
+         * 未命中则本轮停留：不 completeNode、不落好感/出场/结算，下一轮导演素材
+         * 会带“仍在等待你的决定”。后台事件与死锁保险在 canAdvance 内处理。 */
+        let _fromOpt = false;
+        try{
+          const _pk = window.__plotPick;
+          if(_pk && _pk.text === String(text||"").trim() && (Date.now() - _pk.ts) < 60000) _fromOpt = true;
+          window.__plotPick = null;
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        const _adv = RP_PLOTRUN.canAdvance(_st2, _st2.currentNodeId, text, {fromOption:_fromOpt});
+        if(_adv.ok){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;
         const _fateRec = (_st2.fate && _st2.fate[_doneNodeId]) || null;
@@ -1037,6 +1051,7 @@ try{
               }
             }
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        }
         }
       }
     }
