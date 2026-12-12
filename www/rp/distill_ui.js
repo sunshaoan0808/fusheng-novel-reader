@@ -209,12 +209,30 @@ function backupCharCard(pkgId, name){
 function saveCardFor(pkgId, ch, entry){
   return _saveCardFor(pkgId, ch, entry, false);
 }
+/* 计数字段与派生字段不算实质内容 (审计发现 #11): 管线自动统计的
+ * description/dialogue/thought/chunk_count 恒有值 (可能是字符串 "0"),
+ * evidence_source 由账本事实块号确定性拼出 —— 只看它们会把"全空档案"
+ * 误判成有内容, 建出一张 description 为空的卡。字符串 "0" 同样不算。 */
+var CARD_COUNT_FIELDS = ["description_count", "dialogue_count", "thought_count", "chunk_count"];
+var CARD_DERIVED_FIELDS = ["evidence_source"];
+function hasSubstantiveField(fields){
+  return Object.keys(fields || {}).some(function(k){
+    if(k === "early" || k === "mid" || k === "late") return false;
+    if(CARD_COUNT_FIELDS.indexOf(k) >= 0 || CARD_DERIVED_FIELDS.indexOf(k) >= 0) return false;
+    var v = String(fields[k] == null ? "" : fields[k]).trim();
+    return !!v && v !== "0";
+  });
+}
 function _saveCardFor(pkgId, ch, entry, skipBackup){
   if(!entry || !pkgId) return false;
-  var anyField = Object.keys(entry.fields || {}).some(function(k){
-    return k !== "early" && k !== "mid" && k !== "late" && String(entry.fields[k] || "").trim();
-  });
-  if(!(anyField || !entry.gateFailures)) return false;
+  if(!hasSubstantiveField(entry.fields)){
+    /* 全空不建卡, 但要明确记一条蒸馏失败, 否则失败无声无息 (旧批量条目
+     * 没有 gateFailures 字段, 这里补上让仲裁报告看得见)。 */
+    if(!Array.isArray(entry.gateFailures)) entry.gateFailures = [];
+    var marked = entry.gateFailures.some(function(g){ return g && g.kind === "empty_fields"; });
+    if(!marked) entry.gateFailures.push({chunk: "", kind: "empty_fields", field: ""});
+    return false;
+  }
   /* 真正要覆盖时才备份: 全空条目上面已提前返回, 旧卡原样不动, 不必留底。 */
   if(!skipBackup) backupCharCard(pkgId, ch);
   var card = {
@@ -2152,8 +2170,12 @@ async function startRedo(){
   registerCkptKey(R.pkgId, ckptKey);
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的 */
-  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + R.name)) delete ckpt[k]; });
+  /* 本人旧断点清掉，强制整条链按新要求重跑；别名表沿用主断点的。
+   * 账本内核的抽取断点是 "ledger|<chunkId>" (按块存, 键里没有角色名),
+   * 只按 "|角色名" 后缀清会全部漏掉, 重蒸会整轮命中旧事实 (审计发现 #15)。 */
+  Object.keys(ckpt).forEach(function(k){
+    if(k.endsWith("|" + R.name) || k.indexOf("ledger|") === 0) delete ckpt[k];
+  });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
   if(RUNS[R.pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来重蒸"); return; }
@@ -2196,6 +2218,9 @@ async function startRedo(){
       openCharacter(R.pkgId, R.name);
       return;
     }
+    /* 模式标记落盘 (审计发现 #14): 重蒸走的是全套精蒸链, 成功后包 meta 的
+     * 档位必须同步成 full; 此前不写, 粗蒸角色重蒸完仍挂「粗蒸」标和补蒸入口。
+     * 与主流程 writeRunModes / 补蒸 setPkgCharMode 同一事实源, 只在落卡成功后写。 */
     if(fieldMode){
       var merged = mergeRedoneFields(oldCard._distill || {}, entry, marked);
       var anyNew = marked.some(function(k){ return String(merged[k] || "") !== String((oldCard._distill || {})[k] || ""); });
@@ -2209,11 +2234,15 @@ async function startRedo(){
       /* 字段级重蒸直接写卡, 覆盖前先把旧卡留底 (审计发现 #4) */
       backupCharCard(R.pkgId, R.name);
       DISTILL_PACKAGE.saveCharacterCard(R.pkgId, R.name, newCard);
+      setPkgCharMode(R.pkgId, R.name,
+        (profiles.distillModes && profiles.distillModes[R.name]) || "full");
       saveArbFor(run, R.name, entry);
       openCharacter(R.pkgId, R.name);
       if(typeof rpToast === "function") rpToast(anyNew ? "已按你的理由重蒸所选字段" : "重蒸完成，所选字段内容没有变化");
     }else{
       if(saveCardFor(R.pkgId, R.name, entry)){
+        setPkgCharMode(R.pkgId, R.name,
+          (profiles.distillModes && profiles.distillModes[R.name]) || "full");
         saveArbFor(run, R.name, entry);
         openCharacter(R.pkgId, R.name);
         if(typeof rpToast === "function") rpToast("已重蒸 " + R.name);
@@ -2273,8 +2302,11 @@ async function startUpgrade(pkgId, name){
   var ckpt = {};
   try{ ckpt = JSON.parse(ckptStoreGet(ckptKey) || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 本人旧断点清掉，强制整条精蒸链重跑（尤其防粗蒸 restore 条目被当精蒸收）；
-   * 别名表沿用主断点的 */
-  Object.keys(ckpt).forEach(function(k){ if(k.endsWith("|" + name)) delete ckpt[k]; });
+   * 账本抽取断点是 "ledger|<chunkId>" (按块存, 键里没有角色名), 只按
+   * "|角色名" 后缀清会全部漏掉 (审计发现 #15); 别名表沿用主断点的。 */
+  Object.keys(ckpt).forEach(function(k){
+    if(k.endsWith("|" + name) || k.indexOf("ledger|") === 0) delete ckpt[k];
+  });
   if(!ckpt.aliasMap && Object.keys(aliasMap).length) ckpt.aliasMap = aliasMap;
 
   S.pkg = pkg;

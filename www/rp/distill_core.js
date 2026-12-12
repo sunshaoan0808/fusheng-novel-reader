@@ -1,8 +1,8 @@
 /* App 端蒸馏核心 (2026-10-07 移植; 2026-11-28 升级为全套方案)。
  * 全套模式 (distill_prompt_full.js 在场时): 与 novel-distill 管线同源 ——
- * zaomeng+overlay 全套提示词、95 字段/24 组、出场门/占位词门禁/values 校验、
+ * zaomeng+overlay 全套提示词、97 字段/24 组、出场门/占位词门禁/values 校验、
  * 字段级仲裁合并 (证据强度记账/冻结字段/冲突队列)、按角色串行增量链。
- * 旧简化模式 (18 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
+ * 旧简化模式 (17 字段批量 JSON) 保留为 legacy: batchProfiles:true 或无全套模块时走。
  * 分级蒸馏 (2026-12-03): opts.charModes 可按人分流 full 精蒸 / batch 粗蒸
  * (同一轮混跑, 见 distillNovelMixed), 粗蒸角色事后可单独精蒸补蒸升级。
  * localStorage 断点续跑两种模式通用 (checkpoint 形状不变)。 */
@@ -22,7 +22,7 @@ var FIELD_SPEC = [
   /* evidence (关键证据原文引用) 已摘除 (2026-11-28 质量盘点 P1): 全套提示词
    * 根本不产出此字段 (证据走 evidence_source + 行内 [ch] 引用), 39 份存量档案
    * 填充为 0, 且无任何消费方 (prompt 不注入、档案页不展示) —— 留在核心字段集
-   * 里只会让完整度永远差 1/18。证据组由 evidence_source 等字段承载。 */
+   * 里只会让完整度永远差 1/17。证据组由 evidence_source 等字段承载。 */
   /* 外在集群: 官方 run 的 rp_cards 一直有这 10 个键(红楼梦/水浒/清安录都有),
    * 但本提示词历史上只产 8 字段 → 新书蒸馏出来的人物"没有外在",
    * 而 app 侧 prompt.js 早就登记渲染 —— 断层在这里, 不在渲染侧。
@@ -39,8 +39,8 @@ var FIELD_SPEC = [
   ["action_pattern", "行动模式 (典型行为方式与处事套路)"]
 ];
 var PROFILE_FIELDS = FIELD_SPEC.map(function(f){ return f[0]; });
-/* 全套字段: 核心字段集 (旧 18) 供质量门完整度打分与批量模式使用;
- * 全套模块在场时 PROFILE_FIELDS 升级为 95 字段 (解析/合并/落卡口径)。 */
+/* 全套字段: 核心字段集 (旧 17) 供质量门完整度打分与批量模式使用;
+ * 全套模块在场时 PROFILE_FIELDS 升级为 97 字段 (解析/合并/落卡口径)。 */
 var CORE_FIELDS = PROFILE_FIELDS.slice();
 var FIELD_GROUPS = (typeof DISTILL_PROMPT_FULL !== "undefined" && DISTILL_PROMPT_FULL.groups) || null;
 var FULL_MODE = !!FIELD_GROUPS;
@@ -84,7 +84,7 @@ async function distillOne(chunk, character, onProgress){
     chunk_id: chunk.id,
     character: character
   }, null, 1);
-  /* 单发模式同样显式给上限: 字段扩到 18 个后 md 产出可达 2~3K token,
+  /* 单发模式同样显式给上限: 字段扩到 17 个后 md 产出可达 2~3K token,
    * 不传 max_tokens 就跟着网关默认值(常见 1024/2048)被腰斩。 */
   var r = await DISTILL_LLM.chat([
     {role: "system", content: SYSTEM_PROMPT},
@@ -658,8 +658,8 @@ async function distillMany(chunk, names, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: opts.withSummary ? BATCH_SYSTEM_PROMPT_WITH_SUMMARY : BATCH_SYSTEM_PROMPT},
     {role: "user", content: user}
-  /* max_tokens: 字段从 8 扩到 18 (外在集群 10 个) 后按人头重算。
-   * 800+500n 是 8 字段时代的账: 18 字段 + evidence/others_impression 这类长文本字段,
+  /* max_tokens: 字段从 8 扩到 17 (外在集群 10 个) 后按人头重算。
+   * 800+500n 是 8 字段时代的账: 17 字段 + evidence/others_impression 这类长文本字段,
    * 单人约 1.5~2K token, 且 withSummary 还要再搭一份梗概 JSON。
    * 8000 上限不变 (网关硬顶), 人数多时靠调用方分批, 不靠无限加 token。 */
   ], {maxTokens: Math.min(8000, 1600 + 700 * names.length), signal: opts.signal});
@@ -796,8 +796,8 @@ function appearsIn(text, charName, aliasIndex){
 }
 
 /* 分级蒸馏 (2026-12-03 用户在分级建议上完善拍板): 同一轮里按角色分流——
- * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (18 字段), 其余走全套精蒸
- * 链 (95 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
+ * charModes[ch]==="batch" 的走 legacy 批量粗蒸 (17 字段), 其余走全套精蒸
+ * 链 (97 字段)。默认按戏份分级 (主角精、配角粗), 逐人可改; 粗蒸角色事后
  * 可单独精蒸补蒸升级 (以 [该角色] + charModes:{该角色:"full"} 再跑一轮即
  * 单人全链, 与 UI 的单人重蒸入口同形, 引擎层无需额外接口)。
  * 两组顺序执行: 共用同一 checkpoint 对象, 键都是 chunk|角色 且组间角色
@@ -859,7 +859,7 @@ async function distillNovelMixed(chunks, characters, opts){
       fullFinal = await distillNovelFull(chunks, fullGroup, subOpts(
         {_skipCrossnameReview: true}, fullProgress)) || {};
     }else{
-      /* 全套模块不在场: 精蒸组退化为 legacy 逐人 (旧简化 18 字段),
+      /* 全套模块不在场: 精蒸组退化为 legacy 逐人 (旧简化 17 字段),
        * 与无全套模块时 batchProfiles:false 的旧口径一致, 不让整组静默蒸没。
        * 模式标记仍记 "full" (用户选的档位), 字段完备度差异由 FULL_MODE 决定。 */
       fullFinal = await distillNovelLegacy(chunks, fullGroup, subOpts(
@@ -950,7 +950,7 @@ async function distillNovel(chunks, characters, opts){
   return distillNovelLegacy(chunks, characters, opts);
 }
 
-/* legacy 路径 (18 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
+/* legacy 路径 (17 字段): 批量 (distillMany + parseBatch, 解析失败回退逐人)
  * 或逐人 (batchProfiles:false 时)。原 distillNovel 的整轮 legacy 分支原样
  * 抽出, 供整轮路由与分级蒸馏的 batch 组共用; checkpoint 键、任务摊平、
  * 进度 total 的任务口径都与旧实现一致, 不因抽出而漂移。 */

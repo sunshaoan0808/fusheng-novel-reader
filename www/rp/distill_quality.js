@@ -7,7 +7,7 @@ var DISTILL_QUALITY = (function(){
 
 /* 画像字段口径: 必须与 distill_core 的提示词同一份常量。
  * 早期这里手写了 17 个字段, 而提示词只产出 8 个 → 完整度上限 24%, 恒判"建议重蒸"。
- * 现在 DISTILL_CORE 在场时整体取它的 PROFILE_FIELDS(18 个, 含外在集群);
+ * 现在 DISTILL_CORE 在场时整体取它的 PROFILE_FIELDS(17 个, 含外在集群);
  * 这个兜底名单只在 DISTILL_CORE 没加载时生效, 仍须与 FIELD_SPEC 保持同序同集。 */
 var FALLBACK_FIELDS = ["core_identity", "core_traits", "speech_style", "typical_lines",
   "background", "soul_goal", "key_bonds",
@@ -17,7 +17,7 @@ var FALLBACK_FIELDS = ["core_identity", "core_traits", "speech_style", "typical_
 var PROFILE_FIELDS = (function(){
   try{
     if(typeof DISTILL_CORE !== "undefined"){
-      /* 完整度按核心字段集 (18) 打分: 全套 95 字段是"尽量覆盖"的产出面,
+      /* 完整度按核心字段集 (17) 打分: 全套 97 字段是"尽量覆盖"的产出面,
        * 不是完整度分母, 否则全套模式下完整度恒低、误报"建议重蒸"。 */
       if(DISTILL_CORE.CORE_FIELDS && DISTILL_CORE.CORE_FIELDS.length) return DISTILL_CORE.CORE_FIELDS.slice();
       if(DISTILL_CORE.PROFILE_FIELDS && DISTILL_CORE.PROFILE_FIELDS.length) return DISTILL_CORE.PROFILE_FIELDS.slice();
