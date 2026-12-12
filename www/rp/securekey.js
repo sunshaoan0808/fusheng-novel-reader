@@ -51,6 +51,13 @@
     try{ o = JSON.parse(raw); }catch(e){ return raw; }
     if(kind === "obj"){
       if(!o || typeof o !== "object" || Array.isArray(o)) return raw;
+      if(k === "nd_api_cfg_v1"){
+        var imageKey = typeof o.imgKey === "string" ? o.imgKey : "";
+        if(imageKey){
+          if(!sPut(secName(k + ".imgKey"), imageKey)) return raw;
+          o.imgKey = ""; o[MARK + "_img"] = 1;
+        }else if(!o[MARK + "_img"]){ sDel(secName(k + ".imgKey")); }
+      }
       var key = typeof o.key === "string" ? o.key : "";
       if(!key){ delete o[MARK]; sDel(secName(k)); return JSON.stringify(o); }
       if(!sPut(secName(k), key)) return raw;
@@ -76,6 +83,10 @@
     if(sec === SENT) sec = null;
     if(kind === "obj" && o && typeof o === "object" && !Array.isArray(o)){
       if(o[MARK]){ o.key = sec || ""; delete o[MARK]; }
+      if(o[MARK + "_img"]){
+        var im = sGet(secName(k + ".imgKey"));
+        o.imgKey = im === SENT ? "" : (im || ""); delete o[MARK + "_img"];
+      }
       return JSON.stringify(o);
     }
     if(kind === "arr" && Array.isArray(o)){
@@ -105,7 +116,7 @@
     return oSet.apply(this, arguments);
   };
   SP.removeItem = function(k){
-    if(isLS(this) && Object.prototype.hasOwnProperty.call(PROTECTED, k)) sDel(secName(String(k)));
+    if(isLS(this) && Object.prototype.hasOwnProperty.call(PROTECTED, k)) { sDel(secName(String(k))); sDel(secName(String(k) + ".imgKey")); }
     return oRem.apply(this, arguments);
   };
   SP.clear = function(){
@@ -118,7 +129,8 @@
   Object.keys(PROTECTED).forEach(function(k){
     try{
       var raw = oGet.call(LS, k);
-      if(raw == null || raw.indexOf(MARK) >= 0) return;
+      if(raw == null) return;
+      raw = inject(k, raw);
       var out = strip(k, raw);
       if(out !== raw && out.indexOf(MARK) >= 0){ oSet.call(LS, k, out); state.migrated++; }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }

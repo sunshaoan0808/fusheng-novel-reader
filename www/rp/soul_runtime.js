@@ -143,7 +143,7 @@ function resolveProfile(profileName, defaultCfg){
         if(profiles[i].name === profileName){
           return {
             base: profiles[i].base || defaultCfg.base,
-            key: profiles[i].key || defaultCfg.key,
+            key: profiles[i].base ? (profiles[i].key || "") : defaultCfg.key,
             model: profiles[i].model || defaultCfg.model
           };
         }

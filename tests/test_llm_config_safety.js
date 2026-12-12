@@ -1,0 +1,10 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const data={nd_api_cfg_v1:JSON.stringify({base:'https://main/v1',key:'main-secret',model:'m'}),nd_distill_llm:JSON.stringify({baseUrl:'https://other/v1',key:'',model:'d'}),nd_api_profiles:JSON.stringify([{name:'p',base:'https://profile/v1',key:'',model:'p'}])};
+const c={console,localStorage:{getItem:k=>data[k]||null,setItem:(k,v)=>data[k]=v},setTimeout,clearTimeout};c.window=c;vm.createContext(c);
+for(const f of ['distill_llm','soul_runtime'])vm.runInContext(fs.readFileSync('www/rp/'+f+'.js','utf8'),c);
+assert.strictEqual(c.DISTILL_LLM.cfg().key,'');
+assert.strictEqual(c.RP_SOUL_RT.resolveProfile('p',JSON.parse(data.nd_api_cfg_v1)).key,'');
+data.nd_distill_llm=JSON.stringify({model:'d'});
+assert.strictEqual(c.DISTILL_LLM.cfg().key,'main-secret');
+assert.ok(fs.readFileSync('www/rp/soul_config.js','utf8').includes('已保存（留空 = 不修改）'));
+console.log('4 safety assertions passed');

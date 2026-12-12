@@ -126,8 +126,8 @@ function profilesCardHTML(){
     "<input id=\"sp_name\" placeholder=\"如 Qwen\"></div>" +
     "<div class=\"field\"><label>API 地址 (空=用主配置)</label>" +
     "<input id=\"sp_base\" placeholder=\"https://...\"></div>" +
-    "<div class=\"field\"><label>API Key (空=用主配置)</label>" +
-    "<input id=\"sp_key\" type=\"password\" placeholder=\"sk-...\"></div>" +
+    "<div class=\"field\"><label>Key（填写独立地址时请补 Key）</label>" +
+    "<input id=\"sp_key\" type=\"password\" placeholder=\"已保存（留空 = 不修改）\"></div>" +
     "<div class=\"field\"><label>模型</label>" +
     "<input id=\"sp_model\" placeholder=\"如 qwen-max\"></div>" +
     "<div class=\"btnrow\"><button class=\"btn\" onclick=\"RP_SOUL_CFG.addProfileUI()\">＋ 添加</button></div>" +
@@ -171,9 +171,9 @@ async function testProfile(name){
   var main = {};
   try{ main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = {
-    base: p.base || main.base, key: p.key || main.key, model: p.model || main.model
+    base: p.base || main.base, key: p.base ? (p.key || "") : main.key, model: p.model || main.model
   };
-  if(!cfg.base || !cfg.key){ say("地址或 Key 为空（主配置也没填）"); return; }
+  if(!cfg.base || !cfg.key){ say("还没设置角色模型，请去设置补地址和 Key"); return; }
   say("正在测试 " + (p.name || "") + " …");
   try{
     var r = await __fetch(cfg.base.replace(/\/+$/, "") + "/chat/completions", {

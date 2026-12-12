@@ -32,10 +32,10 @@ function cfg(){
   /* 复用主设置页已配置的 LLM（用户投诉：蒸馏不应再填一遍 Key）。
      优先级：蒸馏独立配置 > 主设置 nd_api_cfg_v1。
      注意：只继承 main.base 时才算同一端点；main.base 为空则不继承 baseUrl。 */
-  if(!c.key){
+  if(!s.baseUrl){
     try{
       var main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}");
-      if(main.key){ c.key = main.key; c._fromMain = true; }
+      c.key = main.key || ""; c._fromMain = true;
       if(!s.baseUrl && main.base) c.baseUrl = main.base;
       if(!s.model && main.model) c.model = main.model;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -135,7 +135,7 @@ function __dSnap(messages){
 async function chatInner(messages, opts, sink){
   opts = opts || {};
   var c = cfg();
-  if(!c.key) throw new Error("未配置 LLM API Key, 请到设置页填写");
+  if(!c.key) throw new Error("还没设置小说整理模型，请去设置补 Key");
   if(!c.baseUrl) throw new Error("未配置蒸馏 LLM 接口地址, 请到设置页填写（出于安全考虑不再使用任何内置默认地址）");
   _stats.calls++;
   var stg = stageSlot(opts.stage);
