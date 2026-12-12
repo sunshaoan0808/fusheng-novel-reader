@@ -2523,11 +2523,15 @@ function renderWsBar(){
   let dateStr = st.date || "", locStr = st.loc || "", weatherStr = "";
   try{
     if(typeof RP_WORLDSIM!=="undefined" && RP_WORLDSIM.enabled()){
-      const ws = RP_WORLDSIM.get("nd_travchat_"+CHAT.travId) || {};
-      if(ws.weather) weatherStr = ws.weather;
-      /* traverse state 为空时才用 worldsim 的 */
-      if(!dateStr && ws.date) dateStr = ws.date;
-      if(!locStr && ws.loc) locStr = ws.loc;
+      const ws = RP_WORLDSIM.get("nd_travchat_"+CHAT.travId);
+      /* P2-1 真 bug：worldsim state 字段是 wx(int)/y/m/d/min/cur，没有
+       * .weather/.date/.loc；旧代码裸读这三个不存在的字段，兜底恒为空。
+       * 走与 briefHTML 同式的格式化口：weatherName/fmtTime/curPlace。 */
+      if(ws){
+        weatherStr = RP_WORLDSIM.weatherName(ws.wx);
+        if(!dateStr) dateStr = RP_WORLDSIM.fmtTime(ws);
+        if(!locStr){ const cp = RP_WORLDSIM.curPlace(ws); if(cp && cp.name) locStr = cp.name; }
+      }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dateStr) parts.push(esc(dateStr));

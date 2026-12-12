@@ -275,6 +275,9 @@ var p = findPlace(st, mk.place);
 if(!p){ p = {id: "p"+Date.now().toString(36), name: mk.place, desc: "", mood: ""}; st.places.push(p); capPlaces(st);}
 if(p.id!== st.cur){ st.cur = p.id; changed = true;}
 }
+/* P0/P1-6 真 bug：⟦在场=…⟧ 此前只解析不落盘，st.present 永远是初始 []，
+ * 导致 renderPrompt/HUD/上层在场判定全部空转。协议写了就必须消费。 */
+if(mk.present && mk.present.length){ st.present = mk.present.slice(0, 10); changed = true;}
 if(changed) save(chatId, st);
 if(clean!== text) changed = true;
 return {clean: clean, changed: changed};

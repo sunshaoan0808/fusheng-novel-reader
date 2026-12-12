@@ -35,7 +35,13 @@ var MARKER_PARTS = {
    * 标准 ST 预设没有这两个 marker, prompt.js 的 ST 分支会按经典序的相对位置
    * 合成对应 marker 条目; 这里登记是为了让手写/第三方预设也能用同名 marker 显式定位。 */
   sysprompt: "sysprompt",
-  flair: "flair"
+  flair: "flair",
+  /* P0-1: 穿越 ST 路径的三个合成槽位。标准 ST 预设没有世界状态/长期记忆/
+   * 在场人物 marker，traverse.js 会按经典序位置合成条目；这里登记键位，
+   * 手写/第三方预设也可用同名 marker 显式定位。 */
+  travState: "travState",
+  travMemory: "travMemory",
+  travCast: "travCast"
 };
 
 function _load(){
