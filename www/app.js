@@ -146,7 +146,7 @@ const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
 {btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optcards","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
-{btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model"]},
+{btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
 {btn:"btn_save_notify", fields:["r_notify_on","r_notify_hours","r_notify_tpl"]},
 {btn:"btn_save_hb", fields:["r_hb_on","r_hb_freq","r_hb_model","r_hb_items"]}
 ];
@@ -342,6 +342,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 
 <div class="setcard"><h3>${icon("clapperboard",15)} 导演系统 · 剧情节奏</h3>
 <div class="field"><label><input id="r_dir_on" type="checkbox" style="width:auto"> 启用导演系统（幕后规划剧情节奏、抛事件，AI 扮演不受影响）</label></div>
+<div class="field"><label><input id="r_dir_npccast" type="checkbox" style="width:auto"> 配角调度（开=导演可点名剧本群像配角出场；关=不点名，配角不会临时登场）</label></div>
 <div class="field"><label><input id="r_dir_mode" type="checkbox" style="width:auto" ${(typeof RP_PLOTRUN!=="undefined" && RP_PLOTRUN.directorMode()==="free")?"checked":""} onchange="toggleDirectorModeRp(this)"> 导演档（走原著线）：开 = 自由档（节点间隙可原创小事件）/ 关 = 原著档（只走蓝图）</label>
 <div class="hint">与小助手设置区里的导演档开关是同一个（存 nd_director_mode），改完即时生效，不用点保存。</div></div>
 <div class="field"><label>介入档位</label>
@@ -412,6 +413,7 @@ document.getElementById("r_ws_wxauto").checked = rc.wsWxAuto!==false;
 document.getElementById("r_ws_wxevery").value = rc.wsWxEvery||5;
 document.getElementById("r_temporal_on").checked = rc.temporal!==false;
 document.getElementById("r_dir_on").checked = rc.director!==false;
+document.getElementById("r_dir_npccast").checked = rc.npcCast === true;
 document.getElementById("r_dir_tier").value = rc.directorTier||"sentinel";
 document.getElementById("r_dir_style").value = rc.directorStyle||"slowburn";
 document.getElementById("r_dir_every").value = rc.directorEvery||5;
@@ -665,6 +667,7 @@ wsWxEvery:Math.max(1,parseInt($("#r_ws_wxevery")?$("#r_ws_wxevery").value:"5")||
 temporal:$("#r_temporal_on")?$("#r_temporal_on").checked:true,
 /* 导演系统 */
 director:$("#r_dir_on")?$("#r_dir_on").checked:true,
+npcCast:$("#r_dir_npccast")?$("#r_dir_npccast").checked:false,
 directorTier:$("#r_dir_tier")?$("#r_dir_tier").value:"sentinel",
 directorStyle:$("#r_dir_style")?$("#r_dir_style").value:"slowburn",
 directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")||5),

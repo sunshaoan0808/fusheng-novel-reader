@@ -45,6 +45,14 @@ function relStudyCard(a) {
     + `${c.due ? ` <span class="badge warn">${relNum(c.due, 999)} 张待复习</span>` : ""}</div>`
     + relBar(c.pct)
     + `<div class="kvline" style="opacity:.72">${relNum(c.done, 9999)}/${relNum(c.total, 9999)} 步</div></div>`).join("");
+  /* 课堂编组记录（陪练/考官/记录员）：来自已有的课程进度，只读摊开。 */
+  var sessRows = (s.sessions || []).map(x => {
+    var roles = (x.roles || []).map(r => esc(r && r.role)).filter(Boolean).join("、");
+    return `<div class="alb-fact">· <span class="badge">${roles || "编组"}</span> ${esc(x.title || "同修课程")}`
+      + (x.day ? ` · <span class="kv">${esc(x.day)}</span>` : "")
+      + (x.completed ? ` <span class="badge">已走完</span>` : "")
+      + `<span class="kv"> · ${relNum(x.done, 9999)}/${relNum(x.total, 9999)} 步</span></div>`;
+  }).join("");
   var meta = [];
   if (s.courses && s.courses.length) {
     meta.push(`同修 ${s.courses.length} 门`);
@@ -54,9 +62,16 @@ function relStudyCard(a) {
     if (s.lastDay) meta.push(`最近一起学习 ${esc(s.lastDay)}`);
     if (s.diaryCount) meta.push(`同修日记 ${relNum(s.diaryCount, 999)} 篇`);
   }
+  if (s.sessions && s.sessions.length) meta.push(`编组 ${relNum(s.sessions.length, 99)} 课`);
+  var coursesBlock = (s.courses && s.courses.length)
+    ? `<div class="kvline" style="opacity:.78">${meta.join(" · ")}</div>${rows}` : "";
+  var sessionBlock = (s.sessions && s.sessions.length)
+    ? `<div class="kvline" style="opacity:.78;margin-top:10px">课堂编组 · ${relNum(s.sessions.length, 99)} 课</div>${sessRows}`
+    : "";
+  var hasStudy = (s.courses && s.courses.length) || (s.sessions && s.sessions.length);
   return `<h2 class="sec">${icon("brain", 14)} 学习记录 <span class="kv">${(s.courses || []).length}</span></h2>`
     + `<div class="card">`
-    + (s.courses && s.courses.length ? `<div class="kvline" style="opacity:.78">${meta.join(" · ")}</div>${rows}`
+    + (hasStudy ? (coursesBlock || `<div class="kvline" style="opacity:.78">${meta.join(" · ")}</div>`) + sessionBlock
       : `<div class="empty">你们还没有一起上过同修课。去书架「今日同修」开一门，这里会跟着长。</div>`)
     + `</div>`;
 }

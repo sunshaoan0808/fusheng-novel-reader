@@ -2890,6 +2890,52 @@ function progress(s){
   var kps = (L.kps || []).filter(function(kp){ return s.kps[kp.id] && s.kps[kp.id].state === "derived"; }).length;
   return { done: done, total: total, pct: total ? Math.round(done * 100 / total) : 0, kps: kps };
 }
+/* 只读窥视一课进度：与 readSession 同口径，但不触发 v1 旧键迁移写回。
+ * 关系档案等纯展示调用只借数据，不能因为「看了一眼」而改存储。 */
+function peekSession(lessonId){
+  var L = lessonById(lessonId);
+  if(!L || !L.kps || !L.kps.length) return null;
+  var raw = rawGetKey(progressKey(lessonId));
+  if(raw == null && lessonId === LESSON.id) raw = rawGetKey(KEY);
+  if(!raw) return null;
+  try{ return normalize(JSON.parse(raw), L); }catch(e){ return null; }
+}
+/* v15：该角色参与过的课堂编组记录（关系档案只读聚合用）。
+ * 只扫已有课程进度里的 crew（陪练/考官/记录员），不新增采集、不写任何存储；
+ * 主讲不算编组（课程卡另有聚合），重名按名字精确匹配、首尾空白容忍。 */
+function sessionsFor(name){
+  var who = String(name == null ? "" : name).trim();
+  if(!who) return [];
+  var out = [];
+  (lessonList() || []).forEach(function(L){
+    if(!L || !L.id) return;
+    var s = peekSession(L.id);
+    if(!s || !s.crew || typeof s.crew !== "object") return;
+    var roles = [];
+    CREW_KEYS.forEach(function(k){
+      var c = s.crew[k];
+      if(c && String(c.name == null ? "" : c.name).trim() === who)
+        roles.push({ key: k, role: CREW_ROLES[k] || k });
+    });
+    if(!roles.length) return;
+    var p = progress(s);
+    var when = s.completedAt || s.updatedAt || s.startedAt || 0;
+    out.push({
+      lessonId: L.id,
+      title: String(L.title || ""),
+      roles: roles,
+      roleText: roles.map(function(r){ return r.role; }).join("、"),
+      startedAt: parseInt(s.startedAt, 10) || 0,
+      completedAt: parseInt(s.completedAt, 10) || 0,
+      updatedAt: parseInt(s.updatedAt, 10) || 0,
+      day: when ? studyDayKey(when) : "",
+      completed: !!s.completedAt,
+      done: p.done, total: p.total, pct: p.pct
+    });
+  });
+  out.sort(function(a, b){ return (b.updatedAt || b.startedAt || 0) - (a.updatedAt || a.startedAt || 0); });
+  return out;
+}
 /* 书架/课程列表：每课独立进度与待复习数，不切换当前课。 */
 function lessonProgress(id, now){
   now = now == null ? Date.now() : now;
@@ -4314,6 +4360,7 @@ return {
   progress: progress,
   lessonProgress: lessonProgress,
   lessons: lessons,
+  sessionsFor: sessionsFor,
   lessonList: lessonList,
   lessonById: lessonById,
   currentLesson: currentLesson,

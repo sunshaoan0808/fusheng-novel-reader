@@ -11,6 +11,7 @@ var RP_RELARCHIVE = (function () {
   var PROMISE_MAX = 6;
   var EXPERIENCE_MAX = 8;
   var COURSE_MAX = 6;
+  var SESSION_MAX = 6;
 
   function _latest(st, key) {
     var arr = (st && st[key]) || [];
@@ -61,7 +62,7 @@ var RP_RELARCHIVE = (function () {
     return _latest(st, "event3");
   }
   function _study(runId, name) {
-    var out = { courses: [], done: 0, total: 0, due: 0, streak: 0, todayStudied: false,
+    var out = { courses: [], sessions: [], done: 0, total: 0, due: 0, streak: 0, todayStudied: false,
       lastDay: "", diaryCount: 0 };
     if (typeof ND_STUDY === "undefined" || !ND_STUDY || typeof ND_STUDY.lessons !== "function")
       return out;
@@ -95,6 +96,31 @@ var RP_RELARCHIVE = (function () {
         }
       });
       out.courses = out.courses.slice(0, COURSE_MAX);
+      /* 课堂编组（陪练/考官/记录员）：只读查询，不新增采集；课程卡不收的
+       * 编组参与记录也在这里补上，关系档案才不会漏掉「一起上过课」的痕迹。 */
+      try {
+        if (typeof ND_STUDY.sessionsFor === "function") {
+          var ss = ND_STUDY.sessionsFor(name) || [];
+          out.sessions = ss.slice(0, SESSION_MAX).map(function (x) {
+            x = x || {};
+            var roles = Array.isArray(x.roles) ? x.roles.filter(function (r) { return r && r.role; }).map(function (r) {
+              return { key: String(r.key || ""), role: String(r.role) };
+            }) : [];
+            return {
+              lessonId: String(x.lessonId || ""),
+              title: String(x.title || "").slice(0, 120),
+              roles: roles,
+              roleText: roles.map(function (r) { return r.role; }).join("、"),
+              day: String(x.day || ""),
+              completed: !!x.completed,
+              done: Math.max(0, parseInt(x.done, 10) || 0),
+              total: Math.max(0, parseInt(x.total, 10) || 0),
+              pct: Math.max(0, Math.min(100, parseInt(x.pct, 10) || 0))
+            };
+          });
+          out.sessions.forEach(function (x) { if (x.lessonId) relatedIds[x.lessonId] = 1; });
+        }
+      } catch (e) { /* 编组查询失败不影响课程卡 */ }
       try {
         var sum = (typeof ND_STUDY.dueSummary === "function") ? ND_STUDY.dueSummary() : null;
         if (sum) {
@@ -153,7 +179,8 @@ var RP_RELARCHIVE = (function () {
     promises = _uniq(promises, PROMISE_MAX);
     experiences = _uniq(experiences, EXPERIENCE_MAX);
     var study = _study(runId, name);
-    var counts = { promises: promises.length, experiences: experiences.length, studyCourses: study.courses.length };
+    var counts = { promises: promises.length, experiences: experiences.length, studyCourses: study.courses.length,
+      studySessions: study.sessions.length };
     return {
       runId: runId,
       name: name,
@@ -162,7 +189,7 @@ var RP_RELARCHIVE = (function () {
       experiences: experiences,
       study: study,
       counts: counts,
-      hasAny: !!(counts.promises || counts.experiences || counts.studyCourses)
+      hasAny: !!(counts.promises || counts.experiences || counts.studyCourses || counts.studySessions)
     };
   }
 
