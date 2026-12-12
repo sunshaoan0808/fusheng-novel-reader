@@ -216,7 +216,8 @@ staleWarn +
 /* ---------- LLM 调用（可被测试 stub：RP_DIRECTOR._complete） ---------- */
 function defaultComplete(cfg, messages){
 if(typeof RP_NET=== "undefined" ||!RP_NET.complete) return Promise.reject(new Error("RP_NET missing"));
-var model = directorModel(cfg);
+if(typeof LLM !== "undefined") cfg=LLM.resolve("director");
+var model = typeof LLM !== "undefined" ? cfg.model : directorModel(cfg);
 return RP_NET.complete({base: cfg.base, key: cfg.key}, messages, 0.7, model, {maxTokens: 400});
 }
 var api = null; /* 后面赋值，供内部调用可 stub 的 _complete */

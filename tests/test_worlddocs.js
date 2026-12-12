@@ -29,6 +29,7 @@ function loadDocs(store){
   const ctx = { console, JSON, Math, Date, Promise, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(read("rp/llm.js"), ctx);
   vm.runInContext(read("rp/worlddocs.js"), ctx, { filename: "rp/worlddocs.js" });
   return { D: ctx.ND_WORLDDOCS, ctx, store };
 }
@@ -38,6 +39,7 @@ function loadStudy(store, docs, INDEX){
   ctx.ND_WORLDDOCS = docs;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(read("rp/llm.js"), ctx);
   vm.runInContext(read("rp/study.js"), ctx, { filename: "rp/study.js" });
   return ctx;
 }
@@ -74,6 +76,7 @@ function loadUI(D, store, opts){
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(read("rp/llm.js"), ctx);
   vm.runInContext(read("js/app_worlddocs.js"), ctx, { filename: "js/app_worlddocs.js" });
   ctx.els = els;
   return ctx;

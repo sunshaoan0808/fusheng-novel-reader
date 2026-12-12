@@ -953,7 +953,7 @@ var newMsgs = history.slice(idx).map(function(m){
 return (m.role === "user"? "我": (m.speaker || name)) + ": " + stripNpcSegments(String(m.content)).slice(0, 300);
 }).join("\n").slice(0, 8000);
 if(!newMsgs.trim()) return {analyzed: false};
-var sumCfg = {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
+var sumCfg = typeof LLM !== "undefined" ? LLM.resolve("summary") : {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
 /* LeanMem: record 指针 = 本周期新消息的 msg_id 区间 */
 var msgRange = null;
 if(lean && history.length){

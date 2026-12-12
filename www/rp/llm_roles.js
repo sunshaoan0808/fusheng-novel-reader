@@ -1,8 +1,8 @@
-/* 多厂家 LLM 配置层 (2026-11-28): 厂家 (name/base/key/模型列表) 与用途分配分离。
- * 用途四种: chat 对话 / distill 蒸馏 / image 生图 / tts 朗读。
- * 每个用途可指派 {厂家, 模型}; 未指派时各消费方沿用旧配置 (全局 nd_api_cfg_v1、
- * 蒸馏 nd_distill_llm、生图 imgBase/imgKey、TTS ttsModel), 行为不变。
- * 首次加载自动把旧配置迁移成厂家与指派 (旧键保留不删, 可回滚)。 */
+/* 多连接 LLM 配置层 (2026-11-28): 连接 (name/base/key/模型列表) 与模型用途分离。
+ * 用途四种: chat 对话 / distill 小说整理 / image 生图 / tts 朗读。
+ * 每个用途可选择 {连接, 模型}; 未选择时各消费方沿用旧配置 (全局 nd_api_cfg_v1、
+ * 小说整理 nd_distill_llm、生图 imgBase/imgKey、TTS ttsModel), 行为不变。
+ * 首次加载自动把旧配置迁移成连接与选择 (旧键保留不删, 可回滚)。 */
 var LLM_ROLES = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
@@ -12,8 +12,8 @@ function __fetch(url, opts){ return (typeof window !== "undefined" && typeof win
 
 var PKEY = "nd_llm_providers_v1";
 var RKEY = "nd_llm_roles_v1";
-var ROLES = ["chat", "distill", "image", "tts"];
-var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 朗读"};
+var ROLES = ["chat", "distill", "image", "tts", "assist", "assistBackup", "summary", "director", "ppa", "heartbeat", "diag"];
+var ROLE_NAMES = {chat: "对话", distill: "小说整理", image: "生图", tts: "朗读", assist:"小助手", assistBackup:"小助手备用", summary:"记忆摘要", director:"导演", ppa:"剧情推进", heartbeat:"心跳", diag:"诊断"};
 
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
 function lsSet(k, v){ try{ localStorage.setItem(k, v); return true; }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; } }
@@ -43,7 +43,7 @@ function addProvider(p){
   for(var i = 0; i < a.length; i++){
     if(a[i].base === base && a[i].key === key && base) return a[i].id; /* 同址同 Key 去重 */
   }
-  var item = {id: newId(), name: String((p && p.name) || "未命名厂家").trim() || "未命名厂家",
+  var item = {id: newId(), name: String((p && p.name) || "未命名连接").trim() || "未命名连接",
     base: base, key: key, models: (p && Array.isArray(p.models)) ? p.models.slice() : []};
   a.push(item); saveProviders(a);
   return item.id;
@@ -66,7 +66,7 @@ function removeProvider(id){
   ROLES.forEach(function(k){ if(r[k] && r[k].pid === id){ r[k] = null; changed = true; } });
   if(changed) saveRoles(r);
 }
-/* 写回指派并回读确认 (U7): 存储被拒/配额异常时返回 false, 不再静默当成功 */
+/* 写回选择并回读确认 (U7): 存储被拒/配额异常时返回 false, 不再静默当成功 */
 function setRole(role, pid, model){
   if(ROLES.indexOf(role) < 0) return false;
   var r = getRoles();
@@ -76,10 +76,16 @@ function setRole(role, pid, model){
   if(pid){
     if(!after || after.pid !== pid || (after.model || "") !== String(model || "").trim()) return false;
   }else if(after !== null) return false;
+  if(role === "chat"){
+    var p=providerById(pid); if(p){ var main=parse("nd_api_cfg_v1",{}); Object.assign(main,{base:p.base,key:p.key,model:model || ""}); lsSet("nd_api_cfg_v1",JSON.stringify(main)); }
+  }
+  var map={assist:["nd_api_cfg_v1","asstModel"],assistBackup:["nd_api_cfg_v1","asstBackup"],summary:["nd_rp_cfg_v1","summaryModel"],director:["nd_rp_cfg_v1","directorModel"],ppa:["nd_rp_cfg_v1","ppaModel"],heartbeat:["nd_hb_cfg","model"]};
+  if(map[role]){ var dest=map[role], obj=parse(dest[0],{}); obj[dest[1]]=pid ? String(model || "") : ""; lsSet(dest[0],JSON.stringify(obj)); }
+  if(role === "diag") lsSet("nd_ailog_model",pid ? String(model || "") : "");
   return true;
 }
 
-/* 解析某用途的有效配置: 指派优先; 无指派或厂家缺失/无 Key 返回 null, 消费方走旧逻辑 */
+/* 解析某用途的有效配置: 选择优先; 无选择或连接缺失/无 Key 返回 null, 消费方走旧逻辑 */
 function resolve(role){
   var r = getRoles()[role];
   if(!r || !r.pid) return null;
@@ -88,10 +94,10 @@ function resolve(role){
   return {base: p.base, key: p.key, model: r.model || "", provider: p.name, pid: p.id, source: "role"};
 }
 
-/* 拉取厂家模型列表 (OpenAI 兼容 GET /models), 成功后存入厂家记录 */
+/* 拉取连接模型列表 (OpenAI 兼容 GET /models), 成功后存入连接记录 */
 async function fetchModels(id){
   var p = providerById(id);
-  if(!p) throw new Error("厂家不存在");
+  if(!p) throw new Error("连接不存在");
   if(!p.base || !p.key) throw new Error("先填好接口地址与 Key");
   var resp = await __fetch(p.base.replace(/\/$/, "") + "/models",
     {headers: Object.assign({"Authorization": "Bearer " + p.key}, __hdr(p.base))});
@@ -106,7 +112,7 @@ async function fetchModels(id){
   return models;
 }
 
-/* 旧配置迁移: 只在厂家表不存在时执行一次; 旧键一律保留 */
+/* 旧配置迁移: 只在连接表不存在时执行一次; 旧键一律保留 */
 function ensureMigrated(){
   if(lsGet(PKEY) !== null) return;
   var providers = [], roles = {chat: null, distill: null, image: null, tts: null};
@@ -124,7 +130,7 @@ function ensureMigrated(){
   });
   var d = parse("nd_distill_llm", {});
   if(d.baseUrl || d.key){
-    var pidD = add(d.baseUrl, d.key, "蒸馏接口");
+    var pidD = add(d.baseUrl, d.key, "小说整理接口");
     if(pidD && d.model) roles.distill = {pid: pidD, model: d.model};
   }else if(d.model && pidMain){
     roles.distill = {pid: pidMain, model: d.model}; /* 仅覆盖模型名、共用主接口 (用户当前形态) */
@@ -138,7 +144,15 @@ function ensureMigrated(){
   if(main.ttsModel && pidMain) roles.tts = {pid: pidMain, model: main.ttsModel};
   saveRoles(roles);
 }
-try{ ensureMigrated(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+function migrateAuxModels(){
+  var main=parse("nd_api_cfg_v1",{}), rp=parse("nd_rp_cfg_v1",{}), roles=getRoles();
+  var pid=roles.chat && roles.chat.pid;
+  if(!pid && main.base) pid=addProvider({base:main.base,key:main.key,name:"对话连接"});
+  if(!pid) return;
+  var models={assist:main.asstModel,assistBackup:main.asstBackup,summary:rp.summaryModel,director:rp.directorModel,ppa:rp.ppaModel,heartbeat:parse("nd_hb_cfg",{}).model,diag:lsGet("nd_ailog_model")};
+  Object.keys(models).forEach(function(role){ if(!roles[role] && models[role]) setRole(role,pid,models[role]); });
+}
+try{ ensureMigrated(); migrateAuxModels(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return {
   ROLES: ROLES, ROLE_NAMES: ROLE_NAMES,
@@ -148,7 +162,7 @@ return {
 };
 })();
 
-/* 设置页 UI: 厂家管理 + 用途分配。挂载点为设置页的 #llm_roles_box。 */
+/* 设置页 UI: 连接管理 + 模型用途。挂载点为设置页的 #llm_roles_box。 */
 var LLM_ROLES_UI = (function(){
 "use strict";
 /* 收敛到 escutil.js 的 escH()；独立加载（测试 vm）无 escH 时回退同款实现 */
@@ -167,7 +181,8 @@ function roleRow(role){
   var modelOpts = models.map(function(m){
     return '<option value="' + escHtml(m) + '"' + (cur && cur.model === m ? " selected" : "") + '>' + escHtml(m) + '</option>';
   }).join("");
-  var provOpts = '<option value="">未分配（沿用旧配置）</option>' + providers.map(function(p){
+  var follow = typeof LLM !== "undefined" ? LLM.resolve("chat").model : "";
+  var provOpts = '<option value="">跟随对话：' + escHtml(follow || "未设置") + '</option>' + providers.map(function(p){
     return '<option value="' + escHtml(p.id) + '"' + (p.id === pid ? " selected" : "") + '>' + escHtml(p.name) + '</option>';
   }).join("");
   return '<div class="field"><label>' + LLM_ROLES.ROLE_NAMES[role] + '</label>'
@@ -196,17 +211,17 @@ function providerRow(p){
 function html(){
   var providers = LLM_ROLES.getProviders();
   var ep = editingId ? LLM_ROLES.providerById(editingId) : null;
-  var s = '<h3>模型厂家 · 用途分配</h3>'
-    + '<div class="kv">可以配多个厂家（地址 + Key + 模型列表），再把每个厂家的某个模型指派给一种用途：对话、蒸馏、生图、TTS 朗读。指派优先于下方旧接口表单；未分配的用途沿用旧配置，行为不变。</div>'
-    + '<div style="margin-top:10px;font-weight:600">用途分配</div>'
-    + LLM_ROLES.ROLES.map(roleRow).join("")
-    + '<div style="margin-top:12px;font-weight:600">厂家列表</div>'
-    + (providers.length ? providers.map(providerRow).join("") : '<div class="kv">还没有厂家，用下方表单添加第一个。</div>')
-    + '<div style="margin-top:12px;font-weight:600">' + (ep ? "编辑厂家" : "添加厂家") + '</div>'
-    + '<div class="field"><label>厂家名</label><input id="lr_name" placeholder="如：zen 网关 / OpenAI / 硅基流动" value="' + escHtml(ep ? ep.name : "") + '"></div>'
+  var s = '<h3>模型连接 · 模型用途</h3>'
+    + '<div class="kv">连接只需填写地址和 Key。其他用途默认跟随对话，也可选择自己的连接和模型。</div>'
+    + '<div style="margin-top:10px;font-weight:600">模型用途</div>'
+    + roleRow("chat") + '<details><summary>其他用途</summary>' + LLM_ROLES.ROLES.filter(function(r){ return r !== "chat"; }).map(roleRow).join("") + '</details>'
+    + '<div style="margin-top:12px;font-weight:600">连接列表</div>'
+    + (providers.length ? providers.map(providerRow).join("") : '<div class="kv">还没有连接，用下方表单添加第一个。</div>')
+    + '<div style="margin-top:12px;font-weight:600">' + (ep ? "编辑连接" : "添加连接") + '</div>'
+    + '<div class="field"><label>连接名</label><input id="lr_name" placeholder="如：zen 网关 / OpenAI / 硅基流动" value="' + escHtml(ep ? ep.name : "") + '"></div>'
     + '<div class="field"><label>API 地址</label><input id="lr_base" placeholder="https://…/v1" value="' + escHtml(ep ? ep.base : "") + '"></div>'
     + '<div class="field"><label>API Key</label><input id="lr_key" type="password" placeholder="' + (ep && ep.key ? "已保存（留空 = 不修改）" : "sk-…") + '" value=""></div>'
-    + '<div class="btnrow"><button class="btn" onclick="LLM_ROLES_UI.saveProvider()">' + (ep ? "保存修改" : "添加厂家") + '</button>'
+    + '<div class="btnrow"><button class="btn" onclick="LLM_ROLES_UI.saveProvider()">' + (ep ? "保存修改" : "添加连接") + '</button>'
     + (ep ? '<button class="btn ghost" onclick="LLM_ROLES_UI.edit(null)">取消编辑</button>' : "") + '</div>'
     + '<div id="lr_msg" style="margin-top:6px"></div>';
   return s;
@@ -222,11 +237,11 @@ return {
     var name = document.getElementById("lr_name").value.trim();
     var base = document.getElementById("lr_base").value.trim();
     var key = document.getElementById("lr_key").value;
-    if(!name){ msg("先给厂家起个名"); return; }
+    if(!name){ msg("先给连接起个名"); return; }
     if(!base){ msg("先填 API 地址"); return; }
     if(editingId){ LLM_ROLES.updateProvider(editingId, {name: name, base: base, key: key}); editingId = null; msg("已保存"); }
     else{
-      if(!key){ msg("新厂家需要填 Key"); return; }
+      if(!key){ msg("新连接需要填 Key"); return; }
       LLM_ROLES.addProvider({name: name, base: base, key: key}); msg("已添加");
     }
     refresh();
@@ -235,8 +250,8 @@ return {
     var p = LLM_ROLES.providerById(id);
     /* P1-3: 原生 confirm 残留改走仓内 uiConfirm（异步，确认才删、取消不删） */
     if(typeof window.uiConfirm !== "function") return;
-    var ok = await window.uiConfirm("删除厂家",
-      "删除厂家「" + escHtml(p ? p.name : "") + "」？指向它的用途分配会一并清空（回退旧配置）。", "删除");
+    var ok = await window.uiConfirm("删除连接",
+      "删除连接「" + escHtml(p ? p.name : "") + "」？指向它的模型用途会一并清空（回退旧配置）。", "删除");
     if(!ok) return;
     if(editingId === id) editingId = null;
     LLM_ROLES.removeProvider(id); refresh();
@@ -245,7 +260,7 @@ return {
     msg("拉取中…");
     try{
       var models = await LLM_ROLES.fetchModels(id);
-      msg("已拉取 " + models.length + " 个模型，可在上方用途分配里选");
+      msg("已拉取 " + models.length + " 个模型，可在上方模型用途里选");
       refresh();
     }catch(e){ msg("拉取失败：" + e.message); }
   },
@@ -265,7 +280,7 @@ return {
     var custom = document.getElementById("lr_mc_" + role).value.trim();
     var sel = document.getElementById("lr_m_" + role).value;
     LLM_ROLES.setRole(role, pid || null, custom || sel || "");
-    msg(LLM_ROLES.ROLE_NAMES[role] + " 已指派");
+    msg(LLM_ROLES.ROLE_NAMES[role] + " 已选择");
   }
 };
 })();

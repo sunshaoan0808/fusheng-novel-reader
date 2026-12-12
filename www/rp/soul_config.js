@@ -169,11 +169,11 @@ async function testProfile(name){
   if(!p){ say("找不到这个配置"); return; }
   /* 用主配置补空字段 */
   var main = {};
-  try{ main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ main = typeof LLM !== "undefined" ? LLM.resolve("chat") : (typeof getCfg === "function" ? getCfg() : {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = {
     base: p.base || main.base, key: p.base ? (p.key || "") : main.key, model: p.model || main.model
   };
-  if(!cfg.base || !cfg.key){ say("还没设置角色模型，请去设置补地址和 Key"); return; }
+  if(!cfg.base || !cfg.key){ llmNeedCfg("chat"); return; }
   say("正在测试 " + (p.name || "") + " …");
   try{
     var r = await __fetch(cfg.base.replace(/\/+$/, "") + "/chat/completions", {
@@ -464,8 +464,8 @@ async function genSoulUI(runId, name){
   try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!card){ say("找不到角色卡"); return; }
   var cfg = {};
-  try{ cfg = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!cfg.key){ say("先去设置页配好 API 再生成"); return; }
+  try{ cfg = typeof LLM !== "undefined" ? LLM.resolve("chat") : (typeof getCfg === "function" ? getCfg() : {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!cfg.key){ llmNeedCfg("chat"); return; }
   if(!await ask("生成 Soul 包",
     "为「" + escHtml(name) + "」生成 Soul 包？会调用模型把角色卡拆成多层内心设定，耗时可能一两分钟，请留在本页。",
     "生成")) return;

@@ -71,7 +71,8 @@ async function alignText(callChat, ppaCfg, cfg, name, draft, basis, timeoutMs){
 var d = String(draft || "");
 if(!d.trim()) return {text: d, changed: false};
 var model = (ppaCfg && ppaCfg.model) || (ppaCfg && ppaCfg.summaryModel) || null;
-var c = {base: cfg.base, key: cfg.key, model: cfg.model};
+var c = typeof LLM !== "undefined" ? LLM.resolve("ppa") : {base: cfg.base, key: cfg.key, model: cfg.model};
+if(typeof LLM !== "undefined") model=c.model;
 var raw = "";
 try{
 raw = await withTimeout(

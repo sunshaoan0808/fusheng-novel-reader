@@ -72,7 +72,7 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
   t("role: getCfg 立即生效", run(sb, "getCfg().model") === "m2");
   const roles = JSON.parse(sb.localStorage.getItem("nd_llm_roles_v1"));
   t("role: 写回 chat.model 且厂家不变", roles.chat.model === "m2" && roles.chat.pid === "p1");
-  t("role: 不误改旧表单模型", JSON.parse(sb.localStorage.getItem("nd_api_cfg_v1")).model === "legacy-a");
+  t("role: 同步旧表单模型", JSON.parse(sb.localStorage.getItem("nd_api_cfg_v1")).model === "m2");
   t("role: 手动模型名同样生效",
     run(sb, "applyChatModel('m3-manual')") === true && run(sb, "getCfg().model") === "m3-manual");
 

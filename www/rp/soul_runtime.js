@@ -135,6 +135,7 @@ function withTimeout(promise, ms, soulName, controller){
 
 /* 解析 profile 为 cfg {base, key, model} */
 function resolveProfile(profileName, defaultCfg){
+  if(typeof LLM !== "undefined") return LLM.resolve("chat", {soul:profileName, chat:defaultCfg});
   /* profiles 存 localStorage nd_api_profiles, 默认回退全局 nd_api_cfg_v1 */
   try{
     var profiles = JSON.parse(localStorage.getItem("nd_api_profiles") || "[]");

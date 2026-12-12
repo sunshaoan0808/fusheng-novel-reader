@@ -182,7 +182,7 @@ function callSync(id, args){
   out = callSync("set_config", {scope: "api", key: "model", value: "rm2"});
   t("已有 chat 指派时改指派模型", vm.runInContext('LLM_ROLES.getRoles().chat.model', ctx) === "rm2");
   t("指派改完 getCfg 生效值变化", vm.runInContext("getCfg().model", ctx) === "rm2");
-  t("改指派不污染 nd_api_cfg_v1.model", JSON.parse(store["nd_api_cfg_v1"]).model === "legacy-model");
+  t("改对话选择同步 nd_api_cfg_v1.model", JSON.parse(store["nd_api_cfg_v1"]).model === "rm2");
   out = callSync("get_config", {});
   t("get_config 指派厂家 Key 也只回掩码", out.indexOf("sk-provider-xyz") < 0);
 
