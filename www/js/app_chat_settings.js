@@ -1149,22 +1149,64 @@ function hbTargetChat(){
 try{
 if(typeof CHAT!=="undefined" && CHAT && (CHAT.name || CHAT.mode==="group") && typeof chatHistKey==="function"){
 const k = chatHistKey(); const h = (typeof getHist==="function") ? getHistSafe(k) : [];
-if(h && h.length) return {key:k, name: CHAT.mode==="group" ? (CHAT.members||[]).join("、") : CHAT.name};
+if(h && h.length) return {key:k, runId:CHAT.runId||"", name: CHAT.mode==="group" ? (CHAT.members||[]).join("、") : CHAT.name};
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const last = (typeof lastChatInfo==="function") ? lastChatInfo() : null;
-return last ? {key:last.key, name:last.name} : null;
+return last ? {key:last.key, runId:hbRunIdOfKey(last.key), name:last.name} : null;
+}
+/* 心跳素材：约定/未完话头/场景线都从现有只读档案里取；不新增采集。 */
+function hbHeartbeatMaterial(key, runId, name){
+  try{
+    if(typeof RP_RELARCHIVE !== "undefined" && RP_RELARCHIVE && typeof RP_RELARCHIVE.heartbeatMaterials === "function")
+      return RP_RELARCHIVE.heartbeatMaterials(runId, name, getHistSafe(key));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {promises: [], continuation: "", scene: ""};
+}
+/* 主动消息投递：写回它被检查的那段会话（target.key），不跟当前 CHAT 走。
+ * 当前不在那段会话时只落盘，不抢渲；60 秒内同一句不重复落。 */
+function hbDeliver(target, r){
+  try{
+    if(!target || !target.key || !r || !r.ok || !r.need || !r.message) return false;
+    var h = getHistSafe(target.key);
+    if(!Array.isArray(h)) h = [];
+    var text = String(r.message).slice(0, 300);
+    var last = h[h.length - 1];
+    if(last && last.role === "assistant" && last.proactive
+      && String(last.content || "") === text && Date.now() - (parseInt(last.ts, 10) || 0) < 60000) return false;
+    var msg = {role: "assistant", content: text, proactive: true, ts: Date.now(),
+      hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0};
+    if(r.study && ((parseInt(r.study.due, 10) || 0) > 0
+      || (r.study.unfinished && r.study.unfinished.id)
+      || (r.study.habit && r.study.habit.id))) msg.studyEntry = r.study;
+    h.push(msg);
+    saveHist(target.key, h);
+    if(typeof chatHistKey === "function" && chatHistKey() === target.key && typeof renderChat === "function")
+      renderChat(true);
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+window.hbDeliver = hbDeliver;
+window.hbHeartbeatMaterial = hbHeartbeatMaterial;
+/* 从聊天键反推 runId（最近聊天索引只有 key/name）。 */
+function hbRunIdOfKey(key){
+  var m = String(key || "").match(/^nd_chat_([^_]+)_(.+)$/) || String(key || "").match(/^nd_group_([^_]+)_(.+)$/);
+  return m ? m[1] : "";
 }
 function renderHbLog(){
 const box = document.getElementById("hb_log"); if(!box || typeof RP_HB==="undefined") return;
 const c = RP_HB.getCfg();
 const rows = (c.log||[]).slice().reverse().map(e=>{
 const t = new Date(e.ts).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-return `<div class="storow"><span>${t} · ${e.need?"想主动说话":"无需打扰"}</span><span>${esc(String(e.message||"").slice(0,24))}</span></div>`;
+const die = parseInt(e.die,10)||0;
+const ty = (e.type && RP_HB.TYPE_NAMES) ? (RP_HB.TYPE_NAMES[e.type]||"") : "";
+const state = e.skipped==="dice" ? "骰子说先不打扰"
+  : (e.send || (e.need && e.message && e.send !== false) ? "主动消息 · " + (ty||"问候") : "无需打扰");
+return `<div class="storow"><span>${t} · ${esc(state)}${parseInt(die,10)?` · 骰子 ${parseInt(die,10)}/10`:""}</span><span>${esc(String(e.message||"").slice(0,24))}</span></div>`;
 }).join("");
-box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近检查记录</div>` + rows
-: `<div class="hint">还没有检查记录。</div>`)
-+ (c.enabled ? `<div class="kv">已启用 · ${RP_HB.FREQS[c.freq].name}（每 ${RP_HB.intervalOf(c.freq)} 轮用户消息检查一次）· 距上次 ${c.roundsSince||0} 轮</div>` : "");
+box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳记录</div>` + rows
+: `<div class="hint">还没有心跳记录。</div>`)
++ (c.enabled ? `<div class="kv">已启用 · ${esc((RP_HB.FREQS[c.freq]||RP_HB.FREQS.mid).name)}（约每 ${RP_HB.intervalOf(c.freq)} 轮掷一次）· 距上次 ${parseInt(c.roundsSince,10)||0} 轮</div>` : "");
 }
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
@@ -1193,20 +1235,29 @@ HB_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 3200);
 window.hbCheckOnce = async ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const cfg = (typeof getCfg==="function") ? getCfg() : {};
-if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined"){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
 const target = hbTargetChat();
-if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再检查。"); return; }
+if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再掷骰子。"); return; }
 const model = hbCheapModel() || cfg.model;
-if(!(await uiConfirm("心跳检查", "用模型「" + esc(model) + "」做一次心跳检查？（约 1 次小模型调用）", "检查"))) return;
+if(!(await uiConfirm("掷一次骰子", "先掷 d10：1-3 这次不打扰；掷中才用「" + esc(model||"默认模型") + "」生成一条主动消息并放回「" + esc(target.name) + "」的聊天里。", "掷骰子"))) return;
 try{
+const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 const r = await RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
+dice: true, material: mat, sceneText: mat.scene,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});
 try{ renderHbLog(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-rpToast(r.ok ? (r.need ? "检查完成：角色想主动说——\n" + r.message + "\n（已记入日志，未自动发送）" : "检查完成：这次无需打扰。")
-: "检查失败：" + (r.error||"未知错误"));
-}catch(e){ rpToast("检查失败：" + e.message); }
+if(!r.ok){ rpToast("掷骰失败：" + (r.error||"未知错误")); return; }
+if(!r.send){
+  rpToast(r.skipped==="dice" ? ("骰子 " + (parseInt(r.die,10)||0) + "/10：这次先不打扰。") : "这次 TA 选择不说。");
+  return;
+}
+const ok = hbDeliver(target, r);
+rpToast("骰子 " + (parseInt(r.die,10)||0) + "/10 · " + esc((RP_HB.TYPE_NAMES[r.type]||"问候"))
+  + (ok ? "：消息已放回「" + esc(target.name) + "」的聊天里，打开就能看到。" : "：这条没能写回聊天（存储可能已满）。"));
+}catch(e){ rpToast("掷骰失败：" + e.message); }
 };
-/* 每轮用户消息后调用：轮次到达则在前台触发一次检查（fire-and-forget，不阻塞聊天） */
+/* 每轮用户消息后调用：轮次到达则在前台掷一次骰子（fire-and-forget，不阻塞聊天）。
+ * 掷中才生成，并把消息写回这次检查所在的会话；不跟之后切换的 CHAT 走。 */
 function hbAfterSend(){
 try{
 if(typeof RP_HB==="undefined") return;
@@ -1214,15 +1265,22 @@ const hb = RP_HB.getCfg();
 if(!hb.enabled) return;
 hb.roundsSince = (hb.roundsSince||0) + 1;
 if(hb.roundsSince < RP_HB.intervalOf(hb.freq)){ RP_HB.saveCfg(hb); return; }
-RP_HB.saveCfg(hb); /* runCheck 成功后会清零并写 log */
+RP_HB.saveCfg(hb);
 const cfg = (typeof getCfg==="function") ? getCfg() : {};
 if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined") return;
 const target = hbTargetChat();
 if(!target || !target.key) return;
 const model = hbCheapModel() || cfg.model;
+const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
+dice: true, material: mat, sceneText: mat.scene,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)})
-.then(r=>{ if(r && r.ok && r.need) hbToast("💓 心跳检查：" + esc(target.name) + "好像想主动和你说句话，去设置页看看"); })
+.then(r=>{
+if(!r || !r.ok || !r.send) return;
+const ok = hbDeliver(target, r);
+if(ok && typeof chatHistKey === "function" && chatHistKey() !== target.key)
+  hbToast("💓 骰子 " + (parseInt(r.die,10)||0) + "/10：已把一条主动消息放回「" + esc(target.name) + "」的聊天里");
+})
 .catch(()=>{});
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

@@ -1170,7 +1170,8 @@ function classicsShelfHtml(){
     var isP = persona && persona.pkgId === r.pkgId && persona.name === r.name;
     return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}">
       <div style="font-weight:600">⭐ ${esc(r.name)}${personaBadgeHtml(isP)}</div>
-      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(r.novel)}》 · 经典收录</div></div>`;
+      <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(r.novel)}》 · 经典收录</div>
+      <button class="btn ghost" data-dact="relationArchive" data-did="${esc(r.pkgId)}" data-dname="${esc(r.name)}" style="margin-top:6px;font-size:calc(12px * var(--fs))">关系档案</button></div>`;
   }).join("");
   return `<h2 class="sec">⭐ 经典收录 (${list.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">${rows}</div>`;
 }
@@ -2998,6 +2999,9 @@ async function onDelegatedClick(e){
       case "upgradeChar": startUpgrade(d.did, d.dname); break;
       case "backToUpload": S.step = 0; render(); break;
       case "openCharacter": api.openCharacter(d.did, d.dname, d.dstage); break;
+      case "relationArchive":
+        if(typeof openRelationArchive === "function") openRelationArchive("distill_" + d.did, d.dname, "packages");
+        break;
       case "showProvenance": api.showProvenance(d.did, d.dname); break;
       case "showWorldbook": api.showWorldbook(d.did); break;
       case "runAudit": api.runAudit(d.did); break;
@@ -3031,6 +3035,8 @@ async function onDelegatedClick(e){
     }
   }catch(err){ failNotice(act, err); }
 }
+/* 关系档案从收录架打开后，返回键回到剧本包列表（不丢蒸馏页）。 */
+window.distillBackToPackages = function(){ S.step = 5; render(); };
 if(typeof document !== "undefined" && document && typeof document.addEventListener === "function"){
   document.addEventListener("click", onDelegatedClick);
   document.addEventListener("click", onPauseClick);

@@ -11,11 +11,21 @@ var RP_HB = (function(){
 var KEY = "nd_hb_cfg";
 
 var FREQS = {
-  low:     {name: "低",   rounds: 30},
-  mid:     {name: "中",   rounds: 15},
-  high:    {name: "高",   rounds: 8},
-  extreme: {name: "极高", rounds: 4},
+  low:     {name: "低",   desc: "很少",   rounds: 30},
+  mid:     {name: "中",   desc: "偶尔",   rounds: 15},
+  high:    {name: "高",   desc: "经常",   rounds: 8},
+  extreme: {name: "极高", desc: "很频繁", rounds: 4},
 };
+
+/* 日常线的主动消息先掷 d10：1-3 沉默，4-5 问候，6-7 约定跟进，
+ * 8-9 未完待续，10 同修复习。掷中但素材不存在时回退问候。 */
+var TYPES = {
+  greeting:     {name: "问候"},
+  promise:      {name: "约定跟进"},
+  continuation: {name: "未完待续"},
+  study:        {name: "同修复习"},
+};
+var TYPE_NAMES = Object.keys(TYPES).reduce(function (o, k) { o[k] = TYPES[k].name; return o; }, {});
 
 var DEFAULT_ITEMS = [
   "角色是否会主动开启话题",
@@ -70,6 +80,60 @@ function saveCfg(c){
 
 /* 频率档对应的检查间隔（轮） */
 function intervalOf(freq){ return (FREQS[freq] || FREQS.mid).rounds; }
+
+/* 掷一枚十面骰。rng 可注入（测试用）；任何异常值都钳到 0..0.999999。
+ * 返回 {die:1..10, send:boolean, type:"greeting|promise|continuation|study|"}。 */
+function rollDice(rng){
+  var r = typeof rng === "function" ? Number(rng()) : Math.random();
+  if(!isFinite(r)) r = Math.random();
+  r = Math.max(0, Math.min(0.999999, r));
+  var die = 1 + Math.floor(r * 10);
+  var type = die <= 3 ? "" : (die <= 5 ? "greeting" : (die <= 7 ? "promise" : (die <= 9 ? "continuation" : "study")));
+  return {die: die, send: !!type, type: type};
+}
+
+/* 掷中类型后按素材回落：没有约定就不硬发「约定跟进」，退成问候。 */
+function chooseType(roll, material){
+  if(!roll || !roll.send) return "";
+  var t = TYPES[roll.type] ? roll.type : "greeting";
+  material = material || {};
+  if(t === "promise" && !(Array.isArray(material.promises) && material.promises.length)) t = "greeting";
+  if(t === "continuation" && !String(material.continuation || "").trim()) t = "greeting";
+  if(t === "study" && !String(material.study || "").trim()) t = "greeting";
+  return t;
+}
+
+/* 类型化 prompt：只把对应素材给模型，并明确要求接住原来的场景线。 */
+function renderTypedPrompt(type, items, historyText, charName, material){
+  material = material || {};
+  var name = charName || "某角色";
+  var head = "你是" + name + "的日常心跳生成器（只在 App 前台运行，不做后台推送）。"
+    + "请以" + name + "本人的口吻，主动对玩家说一句话；只写这一句，不解释你在做什么。\n";
+  var scene = String(material.scene || "").trim();
+  var typeText = "";
+  if(type === "promise"){
+    typeText = "这次掷到「约定跟进」。你们之间记着这些约定：\n"
+      + (material.promises || []).map(function(x){ return "- " + x; }).join("\n") + "\n"
+      + "挑一件最自然的，提一句进度或问一句要不要兑现；不要列清单，不要催债式说教，不要一次追问多件事。";
+  }else if(type === "continuation"){
+    typeText = "这次掷到「未完待续」。上次停在这里：\n" + String(material.continuation || "").slice(0, 400) + "\n"
+      + "沿这个场景或话头往下接一句，像刚离开片刻又回来；不要重开话题，不要总结前情，不要复述玩家说过的话。";
+  }else if(type === "study"){
+    typeText = "这次掷到「同修复习」。同修状态：\n" + String(material.study || "").slice(0, 500) + "\n"
+      + "用你自己的口吻自然带一句（提醒复习、续课或打卡）；不许报数字清单，不许催促式说教，不要像老师留作业。若此刻不适合提，可以完全不提。";
+  }else{
+    typeText = "这次掷到「问候」。结合最近对话和当前场景，主动开口说一句日常的话："
+      + "可以分享你此刻在做什么、看到什么，或轻轻接回上次的话头。不要盘问，不要连续发问。";
+  }
+  return head
+    + (scene ? "【当前场景】\n" + scene + "\n（消息要接着这个场景说，不要凭空换地点/换时辰。）\n\n" : "")
+    + typeText + "\n\n"
+    + (type === "greeting" ? "你平时会留意：\n" + (items || []).map(function(x, i){ return (i + 1) + ". " + x; }).join("\n") + "\n\n" : "")
+    + "最近对话（由旧到新）：\n" + (historyText || "（暂无）") + "\n\n"
+    + "如果此刻实在不该开口，可以把 need 设为 false。\n"
+    + "只输出一个 JSON，无其他文字：\n"
+    + '{"need":true/false,"message":"若 need 为 true，写出角色想主动说的一句话（符合人设、简短自然、不超过60字）；否则为空字符串"}';
+}
 
 /* 构建检查 prompt：给最近对话 + 检查事项，要求只输出 JSON。
  * studyText（可选）只在有同修状态时传入；为空时 prompt 与旧版逐字一致。 */
@@ -173,39 +237,64 @@ function parseResult(raw){
   }catch(e){ return null; }
 }
 
-/* 执行一次检查：opts = {charName, hist, complete, model}
- * complete(cfg, messages, temperature) -> Promise<string>，与 RP_NET.complete 同签名 */
+/* 执行一次检查：opts = {charName, hist, complete, model, dice, rng, material, sceneText}
+ * complete(cfg, messages, temperature) -> Promise<string>，与 RP_NET.complete 同签名。
+ * dice=true 时先掷 d10：掷空不调模型（省一次调用），掷中才按类型生成。
+ * 不传 dice 时保持旧行为（只做一次通用检查）。 */
 async function runCheck(opts){
   opts = opts || {};
   var cfg = getCfg();
   var items = cfg.items && cfg.items.length ? cfg.items : DEFAULT_ITEMS.slice();
-  /* v6：有同修状态才注入；无状态 / 开关关 / 同日已提醒过复习时不污染原 prompt。 */
+  var dice = opts.dice ? rollDice(opts.rng) : null;
+  if(dice && !dice.send){
+    var c0 = getCfg();
+    c0.log = (c0.log || []).concat([{ts: Date.now(), need: false, message: "",
+      items: items.slice(), die: dice.die, type: "", skipped: "dice"}]).slice(-10);
+    c0.lastCheck = Date.now();
+    c0.roundsSince = 0;
+    saveCfg(c0);
+    return {ok: true, need: false, message: "", send: false, die: dice.die, type: "", skipped: "dice"};
+  }
+  /* v6：有同修状态才注入；无状态 / 开关关 / 同日已提醒过复习时不污染原 prompt。
+   * 骰子掷到非「同修复习」时不读同修摘要，也不消耗当日复习守卫。 */
   var studyInfo = null;
   var studyText = "";
+  var wantStudy = !dice || dice.type === "study" || opts.type === "study";
   if(typeof opts.studyText === "string"){
     studyText = opts.studyText;
-  } else if(opts.study !== false){
+  } else if(wantStudy && opts.study !== false){
     studyInfo = studyInjection(opts.now == null ? Date.now() : opts.now);
     studyText = studyInfo.text || "";
     if(!studyText) studyInfo = null;
   }
-  var prompt = renderPrompt(items, historyTextOf(opts.hist), opts.charName, studyText);
+  var src = opts.material || {};
+  var material = {
+    promises: Array.isArray(src.promises) ? src.promises : [],
+    continuation: String(src.continuation || ""),
+    study: studyText,
+    scene: String(opts.sceneText || src.scene || ""),
+  };
+  var type = dice ? chooseType(dice, material) : (opts.type ? chooseType({send: true, type: opts.type}, material) : "");
+  var prompt = type
+    ? renderTypedPrompt(type, items, historyTextOf(opts.hist), opts.charName, material)
+    : renderPrompt(items, historyTextOf(opts.hist), opts.charName, studyText);
   var raw = "";
   try{
     raw = await opts.complete({model: opts.model || ""},
       [{role: "user", content: prompt}], 0.5);
   }catch(e){
-    return {ok: false, error: String((e && e.message) || e)};
+    return {ok: false, error: String((e && e.message) || e), die: dice ? dice.die : 0, type: type};
   }
   var r = parseResult(raw);
-  if(!r) return {ok: false, error: "模型输出解析失败"};
+  if(!r) return {ok: false, error: "模型输出解析失败", die: dice ? dice.die : 0, type: type};
   /* 只有真正会投递的消息才消耗「到期复习」当日守卫。 */
   var delivered = !!(r.need && r.message);
   if(delivered && studyInfo && studyInfo.pendingDue > 0
     && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.markReminded === "function"){
     try{ ND_STUDY.markReminded(opts.now == null ? Date.now() : opts.now); }catch(e){ /* ignore */ }
   }
-  var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice()};
+  var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
+    die: dice ? dice.die : 0, type: type || "", send: delivered};
   var c2 = getCfg();
   c2.log = (c2.log || []).concat([entry]).slice(-10);
   c2.lastCheck = Date.now();
@@ -215,6 +304,9 @@ async function runCheck(opts){
     ok: true,
     need: r.need,
     message: r.message,
+    send: delivered,
+    die: dice ? dice.die : 0,
+    type: type || "",
     study: studyInfo ? {
       due: studyInfo.due || 0,
       unfinished: studyInfo.unfinished || null,
@@ -226,10 +318,15 @@ async function runCheck(opts){
 return {
   KEY: KEY,
   FREQS: FREQS,
+  TYPES: TYPES,
+  TYPE_NAMES: TYPE_NAMES,
   DEFAULT_ITEMS: DEFAULT_ITEMS,
   getCfg: getCfg,
   saveCfg: saveCfg,
   intervalOf: intervalOf,
+  rollDice: rollDice,
+  chooseType: chooseType,
+  renderTypedPrompt: renderTypedPrompt,
   studyBriefText: studyBriefText,
   studyInjection: studyInjection,
   renderPrompt: renderPrompt,

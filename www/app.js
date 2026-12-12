@@ -369,16 +369,16 @@ view.innerHTML = `<div class="searchwrap"><input id="set_q" placeholder="搜索�
 <div class="btnrow"><button class="btn" id="btn_save_notify" data-label="保存通知设置" onclick="saveNotifyUI()">保存通知设置</button></div>
 </div>
 
-<div class="setcard"><h3>${icon("clock",15)} 心跳检查（只记录，不自动发送）</h3>
-<div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 启用心跳检查（仅前台生效，后台不执行）</label></div>
-<div class="field"><label>检查频率</label>
+<div class="setcard"><h3>${icon("clock",15)} 角色主动消息 · 日常心跳</h3>
+<div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 让角色偶尔主动找你说话（骰子决定发不发、发什么）</label></div>
+<div class="field"><label>大概隔多久掷一次骰子</label>
 <select id="r_hb_freq"></select></div>
-<div class="field"><label>心跳用模型（留空=跟随摘要模型；建议填便宜小模型）</label>
+<div class="field"><label>生成主动消息用哪个模型（留空=跟随摘要模型；建议填便宜小模型）</label>
 <input id="r_hb_model" placeholder="留空跟随" value=""></div>
-<div class="field"><label>检查事项（每行一条，可编辑）</label>
+<div class="field"><label>TA 主动开口时会留意（每行一条，只影响问候）</label>
 <textarea id="r_hb_items" rows="4"></textarea></div>
-<div class="hint">仅前台生效，后台不执行。用户消息轮次到达间隔、或手动点"检查一次"时，用便宜模型做一次检查；即使判定"想主动说话"，也只记入日志、不自动发送。</div>
-<div class="btnrow"><button class="btn" id="btn_save_hb" data-label="保存心跳设置" onclick="saveHbUI()">保存心跳设置</button><button class="btn ghost" onclick="hbCheckOnce()">检查一次</button></div>
+<div class="hint">到间隔先掷 d10：1-3 这次不打扰；4-5 问候；6-7 跟进你们的约定；8-9 提醒未完的剧情；10 提一句同修复习。消息会回到它原本那段聊天里，接着当时的场景说。仅前台生效，后台不执行。</div>
+<div class="btnrow"><button class="btn" id="btn_save_hb" data-label="保存心跳设置" onclick="saveHbUI()">保存心跳设置</button><button class="btn ghost" onclick="hbCheckOnce()">掷一次骰子</button></div>
 <div id="hb_log"></div>
 </div>
 
@@ -464,7 +464,7 @@ if(typeof RP_HB==="undefined") return;
 const hb = RP_HB.getCfg();
 document.getElementById("r_hb_on").checked = !!hb.enabled;
 document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
-`<option value="${k}"${hb.freq===k?" selected":""}>${RP_HB.FREQS[k].name}（每 ${RP_HB.FREQS[k].rounds} 轮）</option>`).join("");
+`<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
 document.getElementById("r_hb_model").value = hb.model||"";
 document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
 renderHbLog();
