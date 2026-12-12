@@ -465,7 +465,7 @@ function asstHooks(think){
   var stopped = false;
   __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
-  function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
+  function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
   function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
   function backupOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assistBackup").model; return (c && c.asstBackup) || ""; }
   function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }

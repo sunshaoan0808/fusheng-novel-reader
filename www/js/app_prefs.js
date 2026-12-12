@@ -28,6 +28,7 @@ window.rpToast = (msg, action)=>{
 let el = document.getElementById("rpToast");
 if(!el){ el = document.createElement("div"); el.id = "rpToast"; el.className = "achv-toast"; document.body.appendChild(el); }
 el.textContent = msg;
+el.style.pointerEvents = action ? "auto" : "none";
 if(action && typeof action.onClick === "function"){ const b=document.createElement("button"); b.type="button"; b.textContent=action.label || "去设置"; b.onclick=action.onClick; el.appendChild(b); }
 openAnimated(el, "show");
 if(RP_TOAST_TIMER) clearTimeout(RP_TOAST_TIMER);
