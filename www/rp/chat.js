@@ -790,6 +790,69 @@ function withCardOv(runId, card){
   return card;
 }
 
+/* 配角 (cast) 查找: 剧本包走 DISTILL_PACKAGE.getCast, 内置书走 run_data.cast。
+ * 名字命中全名或别名即算, 返回 members 条目, 查不到 null。 */
+function findCastMember(members, name){
+  if(!Array.isArray(members)) return null;
+  for(var i = 0; i < members.length; i++){
+    var m = members[i];
+    if(!m) continue;
+    if(m.name === name) return m;
+    var al = m.aliases;
+    if(Array.isArray(al)) for(var j = 0; j < al.length; j++) if(al[j] === name) return m;
+  }
+  return null;
+}
+
+/* 配角薄卡: 形状与主卡同构 (name/fields/greeting...), 只多 tier/thin 两个标记。
+ * fields 只填 cast 条目实际有的四组, 不编造主卡字段。 */
+function castMemberCard(runId, m, corrs){
+  return withCardOv(runId, {
+    name: m.name,
+    fields: {
+      core_identity: m.brief || "",
+      speech_style: m.voice || "",
+      core_traits: m.traits || "",
+      redline: m.redline || ""
+    },
+    description: m.brief || "",
+    personality: m.voice || "",
+    greeting: "",
+    altGreetings: [],
+    scenario: "",
+    exampleDialogue: Array.isArray(m.lines) ? m.lines.join("\n") : "",
+    oocCorrections: corrs || [],
+    tier: m.tier || "supporting",
+    thin: m.evidence === "thin"
+  });
+}
+
+function castCardFor(runId, name, corrs){
+  try{
+    if(runId && runId.indexOf("distill_") === 0 && typeof DISTILL_PACKAGE !== "undefined"){
+      var cast = DISTILL_PACKAGE.getCast(runId.slice(8));
+      var m = findCastMember(cast && cast.members, name);
+      return m ? castMemberCard(runId, m, corrs) : null;
+    }
+    var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+    var ms = Array.isArray(run.cast) ? run.cast : (run.cast && run.cast.members);
+    var bm = findCastMember(ms, name);
+    return bm ? castMemberCard(runId, bm, corrs) : null;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+
+/* 取整包 cast 成员数组 (剧本包与内置书两种来源), NPC 调度用。 */
+function castMembersFor(runId){
+  try{
+    if(runId && runId.indexOf("distill_") === 0 && typeof DISTILL_PACKAGE !== "undefined"){
+      var cast = DISTILL_PACKAGE.getCast(runId.slice(8));
+      return (cast && cast.members) || [];
+    }
+    var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+    return Array.isArray(run.cast) ? run.cast : ((run.cast && run.cast.members) || []);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return []; }
+}
+
 function findCard(runId, name){
   var corrs = oocCorrectionsFor(runId, name);
   // 蒸馏包: runId 为 "distill_<pkgId>"
@@ -815,6 +878,9 @@ function findCard(runId, name){
           oocCorrections: corrs
         });
       }
+      /* 重点卡查不到 → 查配角层, 返回带 tier:"supporting" 的薄卡 */
+      var cm = castCardFor(runId, name, corrs);
+      if(cm) return cm;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return null;
   }
@@ -863,12 +929,24 @@ function findCard(runId, name){
   for(var i = 0; i < cards.length; i++) if(cards[i].name === name){
     var cd = cards[i];
     /* 有覆盖时 withCardOv 返回克隆: oocCorrections 挂克隆上, 原卡零改动;
-       无覆盖时 out === cd, 与旧行为完全一致。 */
+       无覆盖时 out === cd, 与旧行为完全一致。新导出带 tier 时随卡透传。 */
     var out = withCardOv(runId, cd);
     out.oocCorrections = corrs;
     return out;
   }
+  /* 内置书配角: run_data.cast (S2 导出), 无 tier 数据的旧书自然落到 null */
+  var bm = castCardFor(runId, name, corrs);
+  if(bm) return bm;
   return null;
+}
+
+/* 兜底取卡: findCard 已含 cast 分流, 查不到才造空卡并告警
+ * (旧行为静默造 {name, fields:{}}, 配角穿帮无从发现)。 */
+function cardOrEmpty(runId, name){
+  var c = findCard(runId, name);
+  if(c) return c;
+  try{ console.warn("[card] 查不到角色卡, 按空卡处理: " + runId + " / " + name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {name: name, fields: {}};
 }
 
 function newMsg(role, content){
@@ -1079,7 +1157,7 @@ async function send(runId, name, text, opts){
   /* 非蒸馏 runId (imported/custom/其它卡片库 runId) 没有真 run, 按卡合成最小 run */
   var _syn = synthRunFor(runId, name);
   if(_syn) run = _syn;
-  var card = findCard(runId, name) || {name: name, fields: {}};
+  var card = cardOrEmpty(runId, name);
   /* 聊天设置 per-chat 参数覆盖 */
   try{
     var _csId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
@@ -1468,7 +1546,7 @@ async function regenerate(runId, name, opts){
   }
   if(!last) return {history: h};
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
-  var card = findCard(runId, name) || {name: name, fields: {}};
+  var card = cardOrEmpty(runId, name);
   /* S-6 按卡温度: regenerate 同样覆盖 */
   opts.temperature = cardTempOf(card, opts.temperature);
   var mem = RP_MEM.get(runId, name);
@@ -1622,10 +1700,43 @@ async function sendGroup(runId, members, speakers, text, opts){
       RP_WORLDSIM.onUserMessage(groupKey(runId, members), {novel: run.novel});
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 导演系统：群聊每轮只跑一次导演（不是每位发言人一次），指令分发给各发言人 */
+  /* 配角调度 (S6): 开关 npcCast 默认关 —— 关着时整条 NPC 链路（名单/点名/注入）
+   * 都不启动，导演 prompt 也不带名单，行为与旧版一致。
+   * 开时：可调度名单 = 非 thin、非群成员的 cast 成员，且 bonds 为空或挂在
+   * 本群在场重点角色上；最多 10 个，控 token。 */
+  var castSched = cfg.npcCast ? castMembersFor(runId).filter(function(m){
+    if(!m || !m.name || m.evidence === "thin") return false;
+    if(members.indexOf(m.name) >= 0) return false;
+    var bonds = Array.isArray(m.bonds) ? m.bonds : [];
+    if(!bonds.length) return true;
+    return bonds.some(function(b){ return b && members.indexOf(b.to) >= 0; });
+  }).slice(0, 10) : [];
   try{
     if(typeof RP_DIRECTOR !== "undefined" && typeof groupKey !== "undefined")
       opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h, runId: runId,
-        hint: {novel: run.novel}, cardBrief: "群聊：" + members.join("、")}), 30000, "导演");
+        hint: {novel: run.novel}, cardBrief: "群聊：" + members.join("、"),
+        castNames: castSched.map(function(m){ return m.name; }),
+        castList: castSched}), 30000, "导演");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 本轮 NPC = 导演点名 + 用户点名（只认非 thin 的 cast 成员），最多 2 人；
+   * 由本轮第一位发言人代写，不进 planSpeakers 轮次。 */
+  var npcList = [];
+  try{
+    var schedNames = castSched.map(function(m){ return m.name; });
+    var dirNpc = (typeof RP_DIRECTOR !== "undefined" && RP_DIRECTOR.getNpc && typeof groupKey !== "undefined")
+      ? (RP_DIRECTOR.getNpc(groupKey(runId, members)) || []) : [];
+    dirNpc.forEach(function(n){
+      if(n && schedNames.indexOf(n.name) >= 0 && npcList.length < 2 &&
+         !npcList.some(function(x){ return x.name === n.name; }))
+        npcList.push({name: n.name, intent: n.intent || ""});
+    });
+    var mentionedNpc = (typeof RP_GROUP !== "undefined" && RP_GROUP.findMentionedNpc)
+      ? RP_GROUP.findMentionedNpc(text, schedNames) : [];
+    mentionedNpc.forEach(function(nm){
+      if(npcList.length < 2 && !npcList.some(function(x){ return x.name === nm; }))
+        npcList.push({name: nm, intent: ""});
+    });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var doneSpeakers = [], lastStats = null, aborted = false, failed = false;
@@ -1633,7 +1744,8 @@ async function sendGroup(runId, members, speakers, text, opts){
   for(var si = 0; si < speakers.length && !aborted && !failed; si++){
     var speaker = speakers[si];
     if(opts.onSpeaker) opts.onSpeaker(speaker, si);
-    var r = await genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg);
+    var speakOpts = (si === 0 && npcList.length) ? Object.assign({}, opts, {_npcList: npcList}) : opts;
+    var r = await genOneSpeaker(runId, run, members, speaker, text, h, speakOpts, budget, cfg);
     lastStats = r.stats || lastStats;
     if(r.aborted){ aborted = true; break; }
     if(r.failed){ failed = true; break; }
@@ -1647,7 +1759,7 @@ async function sendGroup(runId, members, speakers, text, opts){
 
 /* 群聊单发言人生成（内部）：为 speaker 构建 prompt 并生成一条回复，push 进 h */
 async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg){
-  var activeCard = findCard(runId, speaker) || {name: speaker, fields: {}};
+  var activeCard = cardOrEmpty(runId, speaker);
   var others = members.filter(function(m){ return m !== speaker; });
   var otherCards = others.map(function(m){ return findCard(runId, m); });
 
@@ -1680,6 +1792,33 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   // 注入"在场人物"简介, 替换 post-history 为群聊版
   var briefs = otherCards.map(function(c){ return RP_GROUP.memberBrief(c); }).join("\n");
   if(briefs) b.messages[0].content += "\n\n【在场人物】\n" + briefs;
+  /* 本轮 NPC 卡注入 (S6): 导演/用户点名的配角, 由当前发言人代写一段引语。
+   * 只注入非 thin 条目; 格式固定为【NPC 名字】, 供消息标注与记忆分析跳过。 */
+  var npcInjected = [];
+  try{
+    var npcList = opts._npcList || [];
+    if(npcList.length && b.messages.length && b.messages[0].role === "system"){
+      var castAll = castMembersFor(runId);
+      var rows = [];
+      npcList.forEach(function(it){
+        var mm = null;
+        for(var qi = 0; qi < castAll.length; qi++){
+          if(castAll[qi] && castAll[qi].name === it.name){ mm = castAll[qi]; break; }
+        }
+        if(!mm || mm.evidence === "thin") return;
+        var row = "- " + mm.name + "：" + String(mm.brief || "").slice(0, 80);
+        if(mm.voice) row += "；说话：" + String(mm.voice).slice(0, 60);
+        if(mm.traits) row += "；性格：" + String(mm.traits).slice(0, 60);
+        if(mm.redline) row += "；不可违背：" + String(mm.redline).slice(0, 40);
+        if(Array.isArray(mm.lines) && mm.lines.length) row += "；台词参考：" + mm.lines.slice(0, 3).join(" / ");
+        rows.push(row); npcInjected.push(mm.name);
+      });
+      if(rows.length){
+        b.messages[0].content += "\n\n【本轮出场的配角（NPC）】\n" + rows.join("\n") +
+          "\n配角只作点缀：需要他们开口时，另起一行写成「【NPC 名字】台词或动作」，不要让他们抢主角的戏，也不要替玩家行动；没需要就不写。";
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 角色关系设定（群设置里配的 "A是B的…"）：注入群聊 prompt */
   try{
     if(typeof RP_GROUP.renderRels === "function"){
@@ -1809,6 +1948,15 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
   msg.speaker = speaker;
+  /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
+   * 【NPC 名】引语才记, 只注入没开口的不标。 */
+  if(npcInjected.length){
+    var npcSpoke = npcInjected.filter(function(nm){
+      return reply.indexOf("【NPC " + nm) >= 0 || reply.indexOf("【NPC·" + nm) >= 0 ||
+        reply.indexOf("【NPC" + nm) >= 0;
+    });
+    if(npcSpoke.length) msg.npcSpeaker = npcSpoke;
+  }
   h.push(msg);
   if(ppaSpkR){ try{ RP_PPA.recordAlign(wsIdSpk, h.length, ppaSpkR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {stats: b.stats, failed: false, aborted: false};

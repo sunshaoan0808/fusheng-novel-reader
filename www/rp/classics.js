@@ -17,9 +17,26 @@ function save(m){
 }
 function idOf(pkgId, name){ return pkgId + "|" + name; }
 function isClassic(pkgId, name){ return !!load()[idOf(pkgId, name)]; }
+/* 收纳层级: 只有重点角色 (lead) 可收录; 配角 (supporting) 不可收录。
+ * 老包 / 无 tier / 读不到包时一律按 lead 放行 —— 不误伤存量收录。 */
+function tierOf(pkgId, name){
+  try{
+    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && DISTILL_PACKAGE.getPackage){
+      var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+      var cs = (pkg && pkg.characters) || [];
+      for(var i = 0; i < cs.length; i++){
+        if(cs[i] && cs[i].name === name)
+          return cs[i].tier === "supporting" ? "supporting" : "lead";
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "lead";
+}
+function canCollect(pkgId, name){ return tierOf(pkgId, name) === "lead"; }
 function toggle(pkgId, name, novel){
   var m = load(), id = idOf(pkgId, name);
   if(m[id]){ delete m[id]; save(m); return false; }
+  if(!canCollect(pkgId, name)) return false; /* 配角不可收录: 先升为重点 */
   m[id] = {pkgId: pkgId, name: name, novel: novel || "", ts: Date.now()};
   save(m);
   return true;
@@ -74,6 +91,7 @@ function buildPersonaText(pkgId, name){
 
 return {
   isClassic: isClassic, toggle: toggle, list: list, removePackage: removePackage,
+  tierOf: tierOf, canCollect: canCollect,
   persona: persona, setPersona: setPersona, clearPersona: clearPersona,
   buildPersonaText: buildPersonaText, idOf: idOf
 };

@@ -48,7 +48,7 @@ function _storeDel(key){
 /* 剧本包内的固定数据分区 (saveData 用到的 key)，删除时要逐个点名，
  * 不能只依赖 localStorage 枚举 —— 大包的数据根本不在 localStorage 里。 */
 var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
-  "openings", "unanchored", "change_log", "char_backups", "ledger"];
+  "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"];
 
 function listPackages(){
   var out = [];
@@ -142,6 +142,40 @@ function getData(pkgId, key){
   }catch(e){ return null; }
 }
 
+/* 配角/群像层 (cast): 每包一个分区, 结构 {v, members:[...]}。
+ * 老包没有这个分区时返回空表 (members 为空), 调用方无需判空。 */
+function getCast(pkgId){
+  var c = getData(pkgId, "cast");
+  if(!c || typeof c !== "object") return {v: 1, members: []};
+  if(!Array.isArray(c.members)) c.members = [];
+  if(!c.v) c.v = 1;
+  return c;
+}
+
+/* 收纳层级: lead(重点, 独立卡) / supporting(配角, 进 cast)。
+ * 只改包 meta 的 characters[i].tier, 不搬数据 —— 补蒸/降级的产物迁移由上层做。 */
+function setCharTier(pkgId, name, tier){
+  if(tier !== "lead" && tier !== "supporting") return false;
+  var pkg = getPackage(pkgId);
+  if(!pkg || !Array.isArray(pkg.characters)) return false;
+  for(var i = 0; i < pkg.characters.length; i++){
+    var c = pkg.characters[i];
+    if(c && c.name === name){
+      c.tier = tier;
+      updatePackage(pkg);
+      return true;
+    }
+  }
+  return false;
+}
+
+/* 删除单个角色卡 (重点降配角时用): localStorage 与 RP_STORE 两份一起清。
+ * 只删 _char_ 键, meta 名单与档位标记保留 (升回重点时还要用)。 */
+function deleteCharacterCard(pkgId, name){
+  _storeDel(PREFIX + pkgId + "_char_" + name);
+  return true;
+}
+
 function deletePackage(id){
   var pkg = getPackage(id);
   // 已知 key 全点名（不依赖 localStorage 枚举：搬到 IDB/文件层的键枚举不到）
@@ -211,6 +245,9 @@ return {
   listCharacterCards: listCharacterCards,
   saveData: saveData,
   getData: getData,
+  getCast: getCast,
+  setCharTier: setCharTier,
+  deleteCharacterCard: deleteCharacterCard,
   deletePackage: deletePackage,
   wipeOutputs: wipeOutputs,
   exportPackage: exportPackage

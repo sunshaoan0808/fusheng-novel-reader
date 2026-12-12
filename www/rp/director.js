@@ -44,7 +44,7 @@ function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
 var d = {director: true, directorTier: "sentinel", directorStyle: "slowburn",
-directorEvery: 5, directorStale: 8, directorModel: ""};
+directorEvery: 5, directorStale: 8, directorModel: "", npcCast: false};
 try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return d;
 }
@@ -66,6 +66,11 @@ return st;
 }
 function save(chatId, st){ lsSet(keyOf(chatId), st);}
 function get(chatId){ return lsGet(keyOf(chatId));}
+/* 本轮导演点名的配角 (供 chat.js 注入 NPC 卡); 无则空数组 */
+function getNpc(chatId){
+var st = get(chatId);
+return (st && Array.isArray(st.lastNpc)) ? st.lastNpc : [];
+}
 function reset(chatId){ try{ localStorage.removeItem(keyOf(chatId));}catch(e){ console.warn('[fusheng]', e && e.message || e); }}
 
 /* ---------- 主权检查：导演永远不替玩家做决定 ----------
@@ -74,8 +79,11 @@ function reset(chatId){ try{ localStorage.removeItem(keyOf(chatId));}catch(e){ c
 var SOV_RE = /让玩家|(你|玩家)(决定|选择|说|做|回答|走|去|拿|想|觉得|必须|应该|将会|要|打算)/;
 function sovereignOk(beat){ return!SOV_RE.test(String(beat || ""));}
 
-/* ---------- 导演输出解析 ---------- */
-function parseOutput(text){
+/* ---------- 导演输出解析 ----------
+ * allowedNpcs: 可调度的配角名单 (cast.members 里非 thin 的名字)。只有传了名单
+ * 才接受 npc 字段, 且名字必须在名单内, 否则丢弃 (同 sovereignOk 的丢弃范式)。
+ * 没传名单时一律丢弃 —— 没有 cast 数据就不许凭空点名新人物。 */
+function parseOutput(text, allowedNpcs){
 if(!text) return null;
 var m = String(text).match(/\{[\s\S]*\}/);
 if(!m) return null;
@@ -89,8 +97,18 @@ var after = Math.max(1, Math.min(20, parseInt(o.delayed.after, 10) || 3));
 delayed = {after: after, beat: String(o.delayed.beat).trim().slice(0, 160)};
 }
 var ban = Array.isArray(o.ban)? o.ban.map(String).filter(Boolean).slice(0, 3): [];
-if(!beat &&!delayed &&!ban.length) return null;
-return {pacing: pacing, beat: beat, delayed: delayed, ban: ban};
+var npc = [];
+if(Array.isArray(o.npc) && Array.isArray(allowedNpcs)){
+o.npc.forEach(function(it){
+if(npc.length >= 2) return;
+var nm = String((it && it.name) || "").trim();
+if(!nm || allowedNpcs.indexOf(nm) < 0) return;
+if(npc.some(function(x){ return x.name === nm; })) return;
+npc.push({name: nm, intent: String((it && it.intent) || "").trim().slice(0, 60)});
+});
+}
+if(!beat &&!delayed &&!ban.length &&!npc.length) return null;
+return {pacing: pacing, beat: beat, delayed: delayed, ban: ban, npc: npc};
 }
 
 /* ---------- 延迟事件卡（Pathweaver Surprise Me 思路） ---------- */
@@ -149,6 +167,21 @@ return "【原著因果蓝图】以下来自原著蒸馏，可作编排灵感：
 }catch(e){ return ""; }
 }
 
+/* 可调度配角名单: 只列与当前场景重点角色有 bonds 的 (调用方已按 bonds 过滤),
+ * 最多 10 条, 只带 brief/voice, 控 token。 */
+function castRosterText(list){
+if(!Array.isArray(list) ||!list.length) return "";
+var rows = list.slice(0, 10).map(function(m){
+var s = "- " + String(m.name || "");
+var brief = String(m.brief || "").trim();
+if(brief) s += "：" + brief.slice(0, 40);
+var voice = String(m.voice || "").trim();
+if(voice) s += "；说话：" + voice.slice(0, 30);
+return s;
+});
+return "可调度配角名单（只能从这里点名，名单外不许新人物登场）：\n" + rows.join("\n") + "\n";
+}
+
 function buildPrompt(chatId, st, o, forceStale){
 var c = gcfg();
 var style = STYLES[c.directorStyle] || STYLES.slowburn;
@@ -160,10 +193,12 @@ return "你是这场角色扮演聊天的幕后导演（Director），不是演�
 "1. 只输出下方 JSON，绝不写正文、对话、旁白、心理描写；\n" +
 "2. 永远不替玩家做决定：beat 里不许出现「你/玩家 + 决定/选择/说/做/走/去/想」这类替玩家行动的表述，只编排世界与 NPC 那一半；\n" +
 "3. 剧情规划停在玩家决策点之前，把选择权留给玩家；\n" +
-"4. 不许剧透玩家不应知道的隐藏信息。\n" +
+"4. 不许剧透玩家不应知道的隐藏信息；\n" +
+"5. 只许从下方「可调度配角名单」里点名配角，名单外不许让新人物突然登场。\n" +
 "导演风格：" + style.name + "——" + style.desc + "\n" +
 "当前世界状态（时间 / 天气 / 地点）：" + simLine(chatId, o.hint) + "\n" +
 worldcardBrief(o.runId) +
+castRosterText(o.castList) +
 "角色：" + (o.cardBrief || "未知") + "\n" +
 (o.cardNarrative? "叙事定位（原著蒸馏）：" + o.cardNarrative + "\n": "") +
 (st.lastBeat? "上次导演指令：" + st.lastBeat + "（" + (PACING_CN[st.lastPacing] || "保持") + "）\n": "") +
@@ -173,8 +208,9 @@ staleWarn +
 "pacing=continue(保持)|escalate(升温)|breathe(喘息)|transition(转场)；\n" +
 "beat=一句话剧情走向，只写世界/NPC 发生什么；\n" +
 "delayed=延迟事件卡 {after:N轮后, beat:事件}，想埋雷几轮后引爆时用，否则 null；\n" +
+"npc=本轮可短暂开口的配角数组 [{name,intent}]，最多 2 人，name 必须来自上面的可调度名单，没有就 []；\n" +
 "ban=本轮禁令数组，如「不许让新人物突然登场」。\n" +
-'{"pacing":"continue","beat":"…","delayed":null,"ban":[]}';
+'{"pacing":"continue","beat":"…","delayed":null,"npc":[],"ban":[]}';
 }
 
 /* ---------- LLM 调用（可被测试 stub：RP_DIRECTOR._complete） ---------- */
@@ -192,10 +228,12 @@ return f(cfg, messages);
 async function runDirector(chatId, st, o, forceStale){
 var prompt = buildPrompt(chatId, st, o, forceStale);
 var raw = await callLLM(o.cfg, [{role: "system", content: prompt}]);
-var d = parseOutput(raw);
+var d = parseOutput(raw, o.castNames);
 if(!d) return null;
 if(d.beat &&!sovereignOk(d.beat)) d.beat = ""; /* 主权过滤：越界 beat 直接丢弃 */
 if(d.beat && d.beat.length > 160) d.beat = d.beat.slice(0, 160) + "…";
+/* 配角调度开关默认关: 关着就当导演没点名, 不注入 NPC */
+if(!gcfg().npcCast) d.npc = [];
 return d;
 }
 
@@ -203,6 +241,7 @@ return d;
 function renderBrief(d){
 var lines = ["【导演】", "节奏：" + (PACING_CN[d.pacing] || "保持")];
 if(d.beat) lines.push("剧情走向：" + d.beat);
+if(d.npc && d.npc.length) lines.push("可出场配角：" + d.npc.map(function(n){ return n.name; }).join("、"));
 if(d.ban && d.ban.length) lines.push("禁令：" + d.ban.join("；"));
 lines.push("（以上为幕后剧情规划，只调度世界与 NPC，绝不替玩家做决定；本块不对用户可见）");
 return lines.join("\n");
@@ -220,6 +259,7 @@ var cfg = o.cfg || {};
 if(!cfg.base ||!cfg.key) return ""; /* 未配 API：静默跳过 */
 var st = ensure(chatId);
 st.msgCount++;
+st.lastNpc = []; /* 每轮清空: 只有本轮导演真点名才留下 */
 var out = [];
 /* 1. 延迟事件卡引爆 */
 var fired = fireDue(st);
@@ -239,6 +279,7 @@ try{
 var d = await runDirector(chatId, st, o, forceStale);
 if(d){
 if(d.delayed) scheduleDelayed(st, d.delayed);
+if(d.npc && d.npc.length) st.lastNpc = d.npc;
 if(d.beat || (d.ban && d.ban.length)) out.push(renderBrief(d));
 st.lastBeat = d.beat || st.lastBeat;
 st.lastPacing = d.pacing;
@@ -271,10 +312,11 @@ ic("clapperboard", 12) + " 导演·" + esc(st.name) + "</span>";
 api = {
 STYLES: STYLES, PACING_CN: PACING_CN,
 keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
+getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
-buildPrompt: buildPrompt, recentText: recentText, simLine: simLine,
+buildPrompt: buildPrompt, recentText: recentText, simLine: simLine, castRosterText: castRosterText,
 renderBrief: renderBrief, renderEventBlock: renderEventBlock,
 onUserMessage: onUserMessage, briefHTML: briefHTML,
 _complete: null /* 测试可 stub：D._complete = async (cfg, msgs)=> "..." */,

@@ -613,6 +613,117 @@ function setPkgCharMode(pkgId, name, mode){
   writeRunModes(pkgId, m);
 }
 
+/* ── 收纳层级 lead/supporting (S5, 2026-12-12) ────────────────────
+ * 重点角色独立成卡、可收录；配角进包内 cast 分区、只做群像 NPC。
+ * 老包 / 无 tier 一律按 lead（打开零变化，不自动降级）。 */
+function pkgCharTier(pkg, name){
+  var cs = (pkg && pkg.characters) || [];
+  for(var i = 0; i < cs.length; i++){
+    if(cs[i] && cs[i].name === name)
+      return cs[i].tier === "supporting" ? "supporting" : "lead";
+  }
+  return "lead";
+}
+
+/* 规则摘要（零 LLM）：从 _char_ 卡抽一张 cast 条目。字段过薄标 thin。 */
+function summarizeCardToCast(card, meta){
+  var d = (card && card._distill && Object.keys(card._distill).length) ? card._distill : (card || {});
+  function cut(v, n){ return String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, n); }
+  var brief = cut(d.core_identity || d.brief_intro || card && card.description, 80);
+  var voice = cut(d.speech_style, 60);
+  var traits = cut(d.core_traits || d.temperament_type, 60);
+  var redline = cut(d.ooc_redline || d.moral_bottom_line, 40);
+  var lines = [];
+  [d.typical_lines, d.signature_phrases].forEach(function(v){
+    if(!v) return;
+    String(v).split(/[；;。\n]/).forEach(function(s){
+      s = s.trim();
+      if(s && lines.length < 3) lines.push(s.slice(0, 60));
+    });
+  });
+  var bonds = [];
+  if(d.key_bonds){
+    String(d.key_bonds).split(/[；;\n]/).forEach(function(s){
+      s = s.trim();
+      if(!s || bonds.length >= 6) return;
+      var m = s.match(/^(.+?)[:：是](.+)$/);
+      if(m) bonds.push({to: m[1].trim().slice(0, 20), rel: m[2].trim().slice(0, 40)});
+    });
+  }
+  return {
+    name: (meta && meta.name) || (card && card.name) || "",
+    aliases: (meta && Array.isArray(meta.aliases)) ? meta.aliases.slice(0, 8) : [],
+    tier: "supporting", brief: brief, voice: voice, traits: traits,
+    bonds: bonds, lines: lines, redline: redline,
+    appears: {chunks: (meta && meta.count) || 0, mentions: 0},
+    source: "card", evidence: (brief && voice) ? "ok" : "thin"
+  };
+}
+function upsertCastMember(pkgId, member){
+  var cast = DISTILL_PACKAGE.getCast(pkgId);
+  var ms = cast.members || [];
+  var hit = false;
+  for(var i = 0; i < ms.length; i++){
+    if(ms[i] && ms[i].name === member.name){ ms[i] = member; hit = true; break; }
+  }
+  if(!hit) ms.push(member);
+  cast.members = ms; cast.v = cast.v || 1;
+  DISTILL_PACKAGE.saveData(pkgId, "cast", cast);
+  return cast;
+}
+function removeCastMember(pkgId, name){
+  var cast = DISTILL_PACKAGE.getCast(pkgId);
+  var before = (cast.members || []).length;
+  cast.members = (cast.members || []).filter(function(m){ return !(m && m.name === name); });
+  if(cast.members.length !== before) DISTILL_PACKAGE.saveData(pkgId, "cast", cast);
+  return before - cast.members.length;
+}
+function logTierChange(pkgId, name, from, to, note){
+  try{
+    var hist = DISTILL_PACKAGE.getData(pkgId, "change_log") || [];
+    hist.push({time: Date.now(), character: name, action: "tier", from: from, to: to, note: note || ""});
+    DISTILL_PACKAGE.saveData(pkgId, "change_log", hist);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 降级（重点 → 配角）：规则摘要写 cast、删 _char_ 卡、meta 改 supporting、
+ * 写 change_log。收录条目/人设快照由调用方先处理（人设快照与包解耦，保留）。 */
+function demoteChar(pkgId, name, opts){
+  opts = opts || {};
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return {ok: false, err: "no_pkg"};
+  if(pkgCharTier(pkg, name) === "supporting") return {ok: false, err: "already"};
+  var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+  if(!card) return {ok: false, err: "no_card"};
+  var meta = null;
+  (pkg.characters || []).forEach(function(c){ if(c && c.name === name) meta = c; });
+  if(!meta) return {ok: false, err: "no_meta"};
+  var member = summarizeCardToCast(card, meta);
+  upsertCastMember(pkgId, member);
+  if(typeof DISTILL_PACKAGE.deleteCharacterCard === "function") DISTILL_PACKAGE.deleteCharacterCard(pkgId, name);
+  DISTILL_PACKAGE.setCharTier(pkgId, name, "supporting");
+  logTierChange(pkgId, name, "lead", "supporting", opts.note || "");
+  return {ok: true, member: member};
+}
+/* 整理角色（S7）建议口径（2.1 的保守版）：粗蒸档且戏份 < 7，
+ * 且不在经典收录架、不是当前小助手、确有角色卡。只建议，不自动执行。 */
+function suggestDemotions(pkg){
+  if(!pkg) return [];
+  var persona = (typeof ND_CLASSICS !== "undefined") ? ND_CLASSICS.persona() : null;
+  var out = [];
+  (pkg.characters || []).forEach(function(c){
+    if(!c || !c.name) return;
+    if(pkgCharTier(pkg, c.name) === "supporting") return;
+    if(getPkgCharMode(pkg, c.name) !== "batch") return;
+    if((c.importance || 0) >= MODE_FULL_MIN_IMPORTANCE) return;
+    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkg.id, c.name)) return;
+    if(persona && persona.pkgId === pkg.id && persona.name === c.name) return;
+    if(!DISTILL_PACKAGE.getCharacterCard(pkg.id, c.name)) return;
+    out.push({name: c.name, importance: c.importance || 0,
+      reason: "粗蒸档 · 戏份 " + (c.importance || 0) + " 分（低于 " + MODE_FULL_MIN_IMPORTANCE + "）"});
+  });
+  return out;
+}
+
 /* 按戏份取前 n 个（S.discovered 已按 importance/count 排序）。
  * 抽成纯函数是为了能脱离 DOM 测：返回新的选中表，不碰 S。 */
 function selectionTop(discovered, n){
@@ -1712,33 +1823,72 @@ function openPackage(id){
       memHtml = DISTILL_MEMORY.renderUsage(id);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  v.innerHTML = `<h2 class="sec">${esc(pkg.novel)}</h2>
+  var cast = DISTILL_PACKAGE.getCast(id);
+  var castMap = {};
+  (cast.members || []).forEach(function(m){ if(m && m.name) castMap[m.name] = m; });
+  var leadCards = [], supCards = [], seenNames = {};
+  cards.forEach(function(c){
+    seenNames[c.name] = 1;
+    if(pkgCharTier(pkg, c.name) === "supporting") supCards.push(c);
+    else leadCards.push(c);
+  });
+  /* cast 里可能有不在 meta.characters 的成员（管线支持/导入包），补进群像区 */
+  (cast.members || []).forEach(function(m){
+    if(m && m.name && !seenNames[m.name])
+      supCards.push({name: m.name, aliases: m.aliases || [], importance: 0, hasCard: false});
+  });
+  function leadCardHtml(c){
+    var canUpgrade = c.hasCard && getPkgCharMode(pkg, c.name) === "batch";
+    return `<div class="card" style="padding:12px">
+      <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
+        <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance || 0}${c.hasCard ? " · 已蒸馏" : ""}</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+        ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
+        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${classicBtnLabel(id, c.name)}</button>` : ""}
+        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="demoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">↓ 降为配角</button>` : ""}
+      </div>
+    </div>`;
+  }
+  function supCardHtml(c){
+    var cm = castMap[c.name] || {};
+    var thin = cm.evidence === "thin";
+    return `<div class="card" style="padding:12px">
+      <div class="card--tap" data-dact="openCharacter" data-did="${escA(id)}" data-dname="${escA(c.name)}">
+        <div style="font-weight:600">${esc(c.name)}${thin ? ` <span class="dm-badge">资料薄</span>` : ""}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${esc(cm.brief || "剧本群像")}</div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+        <button class="btn dm-upbtn" data-dact="promoteChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 升为重点</button>
+        <button class="btn dm-upbtn" disabled title="配角不能收录，先升为重点">☆ 经典收录（先升重点）</button>
+      </div>
+    </div>`;
+  }
+  var leadSection = leadCards.length
+    ? `<h2 class="sec">重点角色 (${leadCards.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${leadCards.map(leadCardHtml).join("")}</div>`
+    : "";
+  var supSection = supCards.length
+    ? `<h2 class="sec">剧本群像 (${supCards.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${supCards.map(supCardHtml).join("")}</div>`
+    : "";
+  var pkgBody = `<h2 class="sec">${esc(pkg.novel)}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">剧本包 · ${cards.length} 个角色${wbCount ? " · " + wbCount + " 条世界书" : ""}</div>
     ${qualityHtml}
     ${memHtml}
-    ${wbCount ? `<button class="btn" style="margin-bottom:12px" data-dact="showWorldbook" data-did="${id}">📖 世界书 (${wbCount})</button>` : ""}
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${id}">🔍 审计员</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${id}">🎭 人格探针</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${esc(id)}">🧾 蒸馏审计</button>
+    ${wbCount ? `<button class="btn" style="margin-bottom:12px" data-dact="showWorldbook" data-did="${escA(id)}">📖 世界书 (${wbCount})</button>` : ""}
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${escA(id)}">🔍 审计员</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${escA(id)}">🎭 人格探针</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${escA(id)}">🧾 蒸馏审计</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="organize" data-did="${escA(id)}">🧹 整理角色</button>
     <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="redoPackage" data-did="${escA(id)}">🔁 重新蒸馏</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-    ${cards.map(function(c){
-      var canUpgrade = c.hasCard && getPkgCharMode(pkg, c.name) === "batch";
-      return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${id}" data-dname="${escA(c.name)}">
-        <div style="font-weight:600">${esc(c.name)}${modeBadgeHtml(pkg, c.name, c.hasCard)}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">★${c.importance} ${c.hasCard ? "· 已蒸馏" : ""}</div>
-        ${canUpgrade ? `<button class="btn dm-upbtn" data-dact="upgradeChar" data-did="${escA(id)}" data-dname="${escA(c.name)}">⬆ 精蒸补蒸</button>` : ""}
-        ${c.hasCard ? `<button class="btn dm-upbtn" data-dact="toggleClassic" data-dfrom="pkg" data-did="${escA(id)}" data-dname="${escA(c.name)}">${classicBtnLabel(id, c.name)}</button>` : ""}
-      </div>`;
-    }).join("")}
-    </div>
-    <div class="btnrow" style="margin-top:16px">
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>`;
+  var pkgFoot = `<div class="btnrow" style="margin-top:16px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="exportPkg" data-did="${id}">📤 导出</button>
+      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}">📤 导出</button>
       <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
     </div>`;
+  v.innerHTML = pkgBody + leadSection + supSection + pkgFoot;
 }
 
 /* 包页「蒸馏审计」报告 (审计发现 #3): 从包内 ledger 分区读取, 渲染仲裁/拒收/
@@ -2182,9 +2332,30 @@ function openCharacter(pkgId, name, stage){
   var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
   var v = document.getElementById("view");
   if(!card){
+    /* 配角没有独立卡: 角色页展示 cast 摘要 + 升为重点入口 (S5) */
+    var cast = DISTILL_PACKAGE.getCast(pkgId);
+    var cm = null;
+    (cast.members || []).forEach(function(m){ if(m && m.name === name) cm = m; });
+    if(cm){
+      var cmHtml = `<h2 class="sec">${esc(name)} <span class="dm-badge">剧本群像</span></h2>
+        <div class="card">
+          ${cm.brief ? `<div class="kvline"><b>身份</b>：${esc(cm.brief)}</div>` : ""}
+          ${cm.voice ? `<div class="kvline"><b>说话</b>：${esc(cm.voice)}</div>` : ""}
+          ${cm.traits ? `<div class="kvline"><b>性格</b>：${esc(cm.traits)}</div>` : ""}
+          ${cm.redline ? `<div class="kvline"><b>红线</b>：${esc(cm.redline)}</div>` : ""}
+          ${(Array.isArray(cm.lines) && cm.lines.length) ? `<div class="kvline"><b>台词</b>：${esc(cm.lines.join(" / "))}</div>` : ""}
+        </div>
+        <div class="btnrow" style="margin-top:12px">
+          <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
+          <button class="btn" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button>
+          <button class="btn primary" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>
+        </div>`;
+      v.innerHTML = cmHtml;
+      return;
+    }
     v.innerHTML = `<div class="empty">角色卡未生成（可能还没蒸到它，或被门禁拦下）</div>
     <div class="btnrow"><button class="btn" onclick="DISTILL_UI.showHome()">返回</button>
-    <button class="btn primary" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button></div>`;
+    <button class="btn primary" data-dact="openRedo" data-did="${escA(pkgId)}" data-dname="${escA(name)}">蒸馏这个角色</button></div>`;
     return;
   }
   var d = card._distill || {};
@@ -2206,6 +2377,8 @@ function openCharacter(pkgId, name, stage){
   var provStats = prov ? DISTILL_PROVENANCE.stats(prov) : null;
   var charPkg = DISTILL_PACKAGE.getPackage(pkgId);
   var isBatchChar = getPkgCharMode(charPkg, name) === "batch";
+  var isSupChar = pkgCharTier(charPkg, name) === "supporting";
+  var isClassicChar = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name));
   /* 有旧卡备份才出「恢复上一版」入口 (审计发现 #13: char_backups 此前只写不读) */
   var _backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
   var hasBackup = !!(_backups[name] && _backups[name].card);
@@ -2219,7 +2392,7 @@ function openCharacter(pkgId, name, stage){
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
-    <div class="btnrow" style="margin-bottom:10px"><button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${classicCharLabel(pkgId, name)}</button>${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${assistantBtnLabel(pkgId, name)}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}</div>
+    <div class="btnrow" style="margin-bottom:10px">${(isSupChar && !isClassicChar) ? `<button class="btn" disabled title="配角不能收录，先升为重点">☆ 经典收录（先升重点）</button>` : `<button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${classicCharLabel(pkgId, name)}</button>`}${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${assistantBtnLabel(pkgId, name)}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}<span id="d_tier_btn"></span></div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
       ${stageData.brief_intro ? `<div class="kvline"><b>简介</b>：${renderAnnotated(stageData.brief_intro)}</div>` : ""}
@@ -2291,6 +2464,15 @@ function openCharacter(pkgId, name, stage){
       <button class="btn" data-dact="dynamicGreeting" data-did="${pkgId}" data-dname="${escA(name)}">✨ 动态开场</button>
       <button class="btn primary" data-dact="chat" data-did="${pkgId}" data-dname="${escA(name)}">开聊</button>
     </div>`;
+  /* 收纳层级按钮: 重点可降级, 配角可升级 (S5)。单独填充, 避免在模板里做条件分支 */
+  try{
+    var tierBtn = document.getElementById("d_tier_btn");
+    if(tierBtn){
+      tierBtn.innerHTML = isSupChar
+        ? `<button class="btn" data-dact="promoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⬆ 升为重点角色</button>`
+        : `<button class="btn" data-dact="demoteChar" data-did="${escA(pkgId)}" data-dname="${escA(name)}">↓ 降为配角</button>`;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function showProvenance(pkgId, name){
@@ -2507,6 +2689,11 @@ async function deletePackagesFlow(ids){
 /* 经典收录: 包详情/角色页共用的两个动作 */
 function toggleClassicFlow(pkgId, name, from){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  /* 配角不可收录: 已在架上的允许取消, 未在架上的直接拒绝并提示 */
+  if(!ND_CLASSICS.isClassic(pkgId, name) && !ND_CLASSICS.canCollect(pkgId, name)){
+    rpToast("「" + name + "」是剧本群像里的配角，不能收录；先升为重点角色。");
+    return;
+  }
   var on = ND_CLASSICS.toggle(pkgId, name, pkg ? pkg.novel : "");
   if(!on){
     var p = ND_CLASSICS.persona();
@@ -2531,6 +2718,125 @@ function setAssistantFlow(pkgId, name){
   rpToast("已把小助手换成「" + name + "」: 去小助手聊天，就是 TA 在跟你说话 (能力与工具照旧)。\n角色卡重蒸后，回这里再点一次可刷新人设。");
   openCharacter(pkgId, name);
 }
+
+/* ── 升降级流程 (S5) ──────────────────────────────────────────── */
+async function demoteCharFlow(pkgId, name){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return false;
+  if(pkgCharTier(pkg, name) === "supporting"){ rpToast("「" + name + "」已经是配角了"); return false; }
+  var classic = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name));
+  var persona = (typeof ND_CLASSICS !== "undefined") ? ND_CLASSICS.persona() : null;
+  var isPersona = !!(persona && persona.pkgId === pkgId && persona.name === name);
+  var msg = "把「" + esc(name) + "」从重点角色降为剧本群像？<br><br>"
+    + "会删除 TA 的独立角色卡，只留一句身份 / 说话方式等摘要；以后想单聊，需要升回重点并补蒸。";
+  if(classic) msg += "<br><br>⚠️ TA 目前在经典收录架上，降级会同时移出收录。";
+  if(isPersona) msg += "<br><br>小助手人设快照会保留（仍是 TA 的口吻），但角色本身降为配角。";
+  if(!(await uiConfirm("降为配角", msg, "确认降级"))) return false;
+  if(classic) ND_CLASSICS.toggle(pkgId, name, pkg.novel);
+  var r = demoteChar(pkgId, name);
+  if(!r.ok){
+    rpToast("降级失败：" + (r.err === "no_card" ? "找不到角色卡" : r.err));
+    return false;
+  }
+  rpToast("已把「" + name + "」降为剧本群像。");
+  return true;
+}
+/* 升为重点：已有精蒸卡直接改层级；粗蒸卡接单人精蒸补蒸，补蒸成功才改层级并移除 cast 薄卡。
+ * 层级只在补蒸真正成功后落盘：取消确认 / 中止 / 失败时保持配角 + cast 薄卡，
+ * 不会留下"标了重点却没有精蒸卡"的悬空状态。 */
+async function upgradeCharFlow(pkgId, name){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
+  if(!card){
+    /* 降级会删独立卡；没有卡就先把单人蒸馏入口打开，蒸出卡再回来升重点 */
+    if(S.chunks && S.chunks.length && S.fileName === pkg.novel){
+      rpToast("先给「" + name + "」蒸出角色卡，蒸好后再回来升为重点。");
+      renderRedoPanel(pkgId, name);
+    }else{
+      rpToast("「" + name + "」还没有角色卡：先回蒸馏页上传《" + pkg.novel + "》的 .txt，蒸出卡后再升重点。");
+    }
+    return;
+  }
+  var mode = getPkgCharMode(pkg, name);
+  if(mode === "full"){
+    DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+    logTierChange(pkgId, name, "supporting", "lead", "upgrade");
+    removeCastMember(pkgId, name);
+    rpToast("「" + name + "」已升为重点角色。");
+    openPackage(pkgId);
+    return;
+  }
+  /* 粗蒸卡补蒸要读原文与蒸馏模型; 前置不满足就不改层级 */
+  if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
+    rpToast("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来升级。");
+    return;
+  }
+  var lc = DISTILL_LLM.cfg();
+  if(!lc.key || !lc.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  /* 粗蒸卡：走既有单人精蒸补蒸入口（startUpgrade 自带确认/进度 UI，跑完才返回） */
+  await startUpgrade(pkgId, name);
+  var after = DISTILL_PACKAGE.getPackage(pkgId) || pkg;
+  if(getPkgCharMode(after, name) === "full" && DISTILL_PACKAGE.getCharacterCard(pkgId, name)){
+    DISTILL_PACKAGE.setCharTier(pkgId, name, "lead");
+    logTierChange(pkgId, name, "supporting", "lead", "upgrade");
+    removeCastMember(pkgId, name);
+    openCharacter(pkgId, name);
+  }
+}
+
+/* ── 手动整理角色 (S7) ────────────────────────────────────────── */
+function renderOrganizePanel(pkgId){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  var v = document.getElementById("view");
+  if(!pkg || !v) return;
+  var list = suggestDemotions(pkg);
+  var sel = S.orgSel || {};
+  var head = `<h2 class="sec">🧹 整理角色 · ${esc(pkg.novel)}</h2>`;
+  if(!list.length){
+    v.innerHTML = head + `<div class="empty">没有可建议降级的角色（粗蒸且戏份低于 ${MODE_FULL_MIN_IMPORTANCE} 分的才会列在这里）。</div>
+      <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>`;
+    return;
+  }
+  var rows = list.map(function(it){
+    var on = !!sel[it.name];
+    return `<div class="card" style="padding:12px" data-dact="orgToggle" data-did="${escA(pkgId)}" data-dname="${escA(it.name)}">
+      <div style="display:flex;gap:10px;align-items:center">
+        <span style="font-size:calc(18px * var(--fs));color:${on ? "var(--gold)" : "var(--ink-faint)"}">${on ? "☑" : "☐"}</span>
+        <div><div style="font-weight:600">${esc(it.name)}</div>
+        <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${esc(it.reason)}</div></div>
+      </div></div>`;
+  }).join("");
+  var n = Object.keys(sel).filter(function(k){ return sel[k]; }).length;
+  v.innerHTML = head +
+    `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">按戏份与蒸馏档位给出的建议降级名单，勾选后确认执行。降级会删除独立角色卡，只保留群像摘要。</div>` +
+    rows +
+    `<div class="btnrow" style="margin-top:12px">
+      <button class="btn" data-dact="orgCancel" data-did="${escA(pkgId)}">取消</button>
+      <button class="btn primary" data-dact="orgRun" data-did="${escA(pkgId)}">整理选中的 ${n} 人</button>
+    </div>`;
+}
+async function runOrganize(pkgId){
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg) return;
+  var sel = S.orgSel || {};
+  var names = Object.keys(sel).filter(function(k){ return sel[k]; });
+  if(!names.length){ rpToast("先勾选要降级的角色"); return; }
+  var ok = await uiConfirm("整理角色", "把选中的 " + names.length + " 个角色降为剧本群像？<br>"
+    + esc(names.join("、")) + "<br><br>会删除他们的独立角色卡，只保留群像摘要。", "确认整理");
+  if(!ok) return;
+  var done = 0;
+  names.forEach(function(nm){
+    if((typeof ND_CLASSICS !== "undefined") && ND_CLASSICS.isClassic(pkgId, nm))
+      ND_CLASSICS.toggle(pkgId, nm, pkg.novel);
+    var r = demoteChar(pkgId, nm, {note: "organize"});
+    if(r.ok) done++;
+  });
+  S.orgSel = {};
+  rpToast("已整理 " + done + " 个角色为剧本群像。");
+  openPackage(pkgId);
+}
+
 
 var REDO_KEY = "nd_distill_redo";
 function readRedoRec(){
@@ -2738,6 +3044,11 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
+  /* 收纳层级 (S5/S7): 纯函数供 UI 与测试共用 */
+  pkgCharTier: pkgCharTier, summarizeCardToCast: summarizeCardToCast,
+  demoteChar: demoteChar, suggestDemotions: suggestDemotions,
+  upgradeCharFlow: upgradeCharFlow, demoteCharFlow: demoteCharFlow,
+  renderOrganizePanel: renderOrganizePanel, runOrganize: runOrganize,
   buildRedoGuidance: buildRedoGuidance, mergeRedoneFields: mergeRedoneFields,
   /* 审计发现 #2/#3/#4/#13 的纯数据助手, 供 UI 与测试共用 */
   persistLedgerEvidence: persistLedgerEvidence, showLedgerReport: showLedgerReport,
@@ -2996,6 +3307,12 @@ async function onDelegatedClick(e){
       case "openRedo": renderRedoPanel(d.did, d.dname); break;
       case "startRedo": startRedo(); break;
       case "upgradeChar": startUpgrade(d.did, d.dname); break;
+      case "promoteChar": upgradeCharFlow(d.did, d.dname); break;
+      case "demoteChar": demoteCharFlow(d.did, d.dname).then(function(ok){ if(ok) openPackage(d.did); }); break;
+      case "organize": S.orgSel = {}; renderOrganizePanel(d.did); break;
+      case "orgToggle": S.orgSel = S.orgSel || {}; S.orgSel[d.dname] = !S.orgSel[d.dname]; renderOrganizePanel(d.did); break;
+      case "orgRun": runOrganize(d.did); break;
+      case "orgCancel": S.orgSel = {}; openPackage(d.did); break;
       case "backToUpload": S.step = 0; render(); break;
       case "openCharacter": api.openCharacter(d.did, d.dname, d.dstage); break;
       case "showProvenance": api.showProvenance(d.did, d.dname); break;

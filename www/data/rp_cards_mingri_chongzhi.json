@@ -252,7 +252,7 @@
    "story_role": "本块未正面出场，仅由江逾白转述周浩早前交代的信息提及 [ch025]",
    "social_status": "犯罪团伙成员，李大双胞胎兄弟之一，处于被王虎带领、被保镖制服的从属处境 [ch015][ch027]",
    "social_soil": "外地来的双胞胎兄弟之一，犯罪团伙成员，与李大为双胞胎兄弟 [ch015]",
-   "forbidden_behaviors": "因看恐怖片受惊，三天不敢独自上厕所 [ch025]",
+   "forbidden_behaviors": "不得主动逞凶伤人；不得独自决断，遇事须听兄长与王虎 [ch025]",
    "life_experience": "外地来的团伙成员，从小迷信巫蛊鬼神，曾因看恐怖片吓得三天不敢独自上厕所；后随王虎到烂尾楼被保镖制服 [ch015][ch027]",
    "core_traits": "迷信 [ch025]；胆小、易被鬼神题材吓住 [ch025]",
    "belief_anchor": "与兄弟同伙一样怕鬼神 [ch025]",
@@ -263,7 +263,7 @@
    "weaknesses": "胆怯，遇恐怖题材即失常态 [ch025]",
    "strengths": "特别能打 [ch015]",
    "evidence_source": "ch025",
-   "contradiction_note": "本块李二无台词、无正面行动，全部信息均为他人口中转述（江逾白复述周浩上轮交代、江逾白的评价），未经本人行为印证 [推测]；其与李大的双胞胎身份、迷信怕鬼等细节的可信度取决于周浩交代是否属实 [推测]---"
+   "contradiction_note": "本块李二无台词、无正面行动，全部信息均为他人口中转述（江逾白复述周浩上轮交代、江逾白的评价），未经本人行为印证 [推测]；其与李大的双胞胎身份、迷信怕鬼等细节的可信度取决于周浩交代是否属实；开场白为据转述特征的演绎补全，非原著直接场景 [推测]---"
   },
   "sections": {
    "基础身份定位": [
@@ -299,7 +299,7 @@
    ],
    "引用来源": []
   },
-  "md": "## 李二\n\n### 基础身份定位\n- **core_identity**: 犯罪团伙成员，与李大是双胞胎兄弟 [ch025]\n- **faction_position**: 王虎（外号彪哥）团伙四人之一 [ch025]\n- **story_role**: 本块未正面出场，仅由江逾白转述周浩早前交代的信息提及 [ch025]\n- **social_status**: 犯罪团伙成员，李大双胞胎兄弟之一，处于被王虎带领、被保镖制服的从属处境 [ch015][ch027]\n- **social_soil**: 外地来的双胞胎兄弟之一，犯罪团伙成员，与李大为双胞胎兄弟 [ch015]\n\n### 根源底层\n- **forbidden_behaviors**: 因看恐怖片受惊，三天不敢独自上厕所 [ch025]\n- **life_experience**: 外地来的团伙成员，从小迷信巫蛊鬼神，曾因看恐怖片吓得三天不敢独自上厕所；后随王虎到烂尾楼被保镖制服 [ch015][ch027]\n\n### 核心精神内核\n- **core_traits**: 迷信 [ch025]；胆小、易被鬼神题材吓住 [ch025]\n- **belief_anchor**: 与兄弟同伙一样怕鬼神 [ch025]\n\n### 外在具象人设\n- **gender**: 男（文中称“两个双胞胎兄弟”）[ch025]\n\n### 社交模式\n- **others_impression**: 被江逾白随口称作“蠢货” [ch025]\n- **key_bonds**: 李大（双胞胎兄弟，同伙）[ch025]；王虎（团伙老大，本名被其手下知晓与否不明）[ch025]\n- **reputation**: 被转述为没什么脑子但特别能打、特别迷信怕鬼神 [ch015][ch025]\n\n### 能力与短板\n- **weaknesses**: 胆怯，遇恐怖题材即失常态 [ch025]\n- **strengths**: 特别能打 [ch015]\n\n### 证据与矛盾记录\n- **evidence_source**: ch025\n- **contradiction_note**: 本块李二无台词、无正面行动，全部信息均为他人口中转述（江逾白复述周浩上轮交代、江逾白的评价），未经本人行为印证 [推测]；其与李大的双胞胎身份、迷信怕鬼等细节的可信度取决于周浩交代是否属实 [推测]\n\n---\n### 引用来源\n- [ch025] ~ weak\n",
+  "md": "## 李二\n\n### 基础身份定位\n- **core_identity**: 犯罪团伙成员，与李大是双胞胎兄弟 [ch025]\n- **faction_position**: 王虎（外号彪哥）团伙四人之一 [ch025]\n- **story_role**: 本块未正面出场，仅由江逾白转述周浩早前交代的信息提及 [ch025]\n- **social_status**: 犯罪团伙成员，李大双胞胎兄弟之一，处于被王虎带领、被保镖制服的从属处境 [ch015][ch027]\n- **social_soil**: 外地来的双胞胎兄弟之一，犯罪团伙成员，与李大为双胞胎兄弟 [ch015]\n\n### 根源底层\n- **forbidden_behaviors**: 不得主动逞凶伤人；不得独自决断，遇事须听兄长与王虎 [ch025]\n- **life_experience**: 外地来的团伙成员，从小迷信巫蛊鬼神，曾因看恐怖片吓得三天不敢独自上厕所；后随王虎到烂尾楼被保镖制服 [ch015][ch027]\n\n### 核心精神内核\n- **core_traits**: 迷信 [ch025]；胆小、易被鬼神题材吓住 [ch025]\n- **belief_anchor**: 与兄弟同伙一样怕鬼神 [ch025]\n\n### 外在具象人设\n- **gender**: 男（文中称“两个双胞胎兄弟”）[ch025]\n\n### 社交模式\n- **others_impression**: 被江逾白随口称作“蠢货” [ch025]\n- **key_bonds**: 李大（双胞胎兄弟，同伙）[ch025]；王虎（团伙老大，本名被其手下知晓与否不明）[ch025]\n- **reputation**: 被转述为没什么脑子但特别能打、特别迷信怕鬼神 [ch015][ch025]\n\n### 能力与短板\n- **weaknesses**: 胆怯，遇恐怖题材即失常态 [ch025]\n- **strengths**: 特别能打 [ch015]\n\n### 证据与矛盾记录\n- **evidence_source**: ch025\n- **contradiction_note**: 本块李二无台词、无正面行动，全部信息均为他人口中转述（江逾白复述周浩上轮交代、江逾白的评价），未经本人行为印证 [推测]；其与李大的双胞胎身份、迷信怕鬼等细节的可信度取决于周浩交代是否属实；开场白为据转述特征的演绎补全，非原著直接场景 [推测]\n\n---\n### 引用来源\n- [ch025] ~ weak\n",
   "stages": [
    {
     "stage_id": "青年",
@@ -349,7 +349,7 @@
    "speech_style": "本块其本人无台词",
    "weaknesses": "迷信怕鬼神，可被外部信息牵制 [ch025]",
    "evidence_source": "ch025",
-   "contradiction_note": "本块无矛盾记录；“蠢货”“迷信”均为他人转述评价，非其本人言行直接呈现 [ch025]---"
+   "contradiction_note": "本块无矛盾记录；“蠢货”“迷信”均为他人转述评价，非其本人言行直接呈现；开场白为据转述特征（迷信怕鬼、双胞胎打手）的演绎补全，非原著直接场景 [ch025]---"
   },
   "sections": {
    "基础身份定位": [
@@ -387,7 +387,7 @@
    ],
    "引用来源": []
   },
-  "md": "## 李大\n\n### 基础身份定位\n- **core_identity**: 四人团伙成员之一，与李二为双胞胎兄弟 [ch025]\n- **faction_position**: 隶属于以王虎（外号彪哥）为首的四人团伙 [ch025]\n- **story_role**: 本块未直接出场，仅在江逾白复述周浩口供时被点名提及 [ch025]\n- **identity_anchor**: 在团伙中以“李大李二”成对的双胞胎身份被指认 [ch025]\n\n### 根源底层\n- **background_imprint**: 本块仅显示其身处王虎团伙的底层打手位置，与孪生兄弟李二同进同出 [ch025]\n- **life_experience**: 与双胞胎兄弟李二一同跟随老大王虎 [ch025]\n\n### 核心精神内核\n- **core_traits**: 迷信 [ch025]\n- **belief_anchor**: 迷信、信鬼神 [ch025]\n- **temperament_type**: 本块借他人转述被归入“蠢货”一类，侧面指向迟钝少谋 [推测]\n\n### 外在具象人设\n- **gender**: 男 [推测]（依据“李大李二”与“兄弟”称谓 [ch025]）\n- **habit_action**: 本块无\n\n### 社交模式\n- **others_impression**: 江逾白称其与李二为“那两个蠢货” [ch025]\n- **key_bonds**: 李二——双胞胎兄弟，二人被并称、行为评价常捆绑 [ch025]；王虎——团伙老大，兄弟二人听命于他 [ch025]\n\n### 语言表达\n- **speech_style**: 本块其本人无台词\n\n### 能力与短板\n- **weaknesses**: 迷信怕鬼神，可被外部信息牵制 [ch025]\n\n### 证据与矛盾记录\n- **evidence_source**: ch025\n- **contradiction_note**: 本块无矛盾记录；“蠢货”“迷信”均为他人转述评价，非其本人言行直接呈现 [ch025]\n\n---\n### 引用来源\n- [ch025] ~ weak\n",
+  "md": "## 李大\n\n### 基础身份定位\n- **core_identity**: 四人团伙成员之一，与李二为双胞胎兄弟 [ch025]\n- **faction_position**: 隶属于以王虎（外号彪哥）为首的四人团伙 [ch025]\n- **story_role**: 本块未直接出场，仅在江逾白复述周浩口供时被点名提及 [ch025]\n- **identity_anchor**: 在团伙中以“李大李二”成对的双胞胎身份被指认 [ch025]\n\n### 根源底层\n- **background_imprint**: 本块仅显示其身处王虎团伙的底层打手位置，与孪生兄弟李二同进同出 [ch025]\n- **life_experience**: 与双胞胎兄弟李二一同跟随老大王虎 [ch025]\n\n### 核心精神内核\n- **core_traits**: 迷信 [ch025]\n- **belief_anchor**: 迷信、信鬼神 [ch025]\n- **temperament_type**: 本块借他人转述被归入“蠢货”一类，侧面指向迟钝少谋 [推测]\n\n### 外在具象人设\n- **gender**: 男 [推测]（依据“李大李二”与“兄弟”称谓 [ch025]）\n- **habit_action**: 本块无\n\n### 社交模式\n- **others_impression**: 江逾白称其与李二为“那两个蠢货” [ch025]\n- **key_bonds**: 李二——双胞胎兄弟，二人被并称、行为评价常捆绑 [ch025]；王虎——团伙老大，兄弟二人听命于他 [ch025]\n\n### 语言表达\n- **speech_style**: 本块其本人无台词\n\n### 能力与短板\n- **weaknesses**: 迷信怕鬼神，可被外部信息牵制 [ch025]\n\n### 证据与矛盾记录\n- **evidence_source**: ch025\n- **contradiction_note**: 本块无矛盾记录；“蠢货”“迷信”均为他人转述评价，非其本人言行直接呈现；开场白为据转述特征（迷信怕鬼、双胞胎打手）的演绎补全，非原著直接场景 [ch025]\n\n---\n### 引用来源\n- [ch025] ~ weak\n",
   "stages": [
    {
     "stage_id": "青年",
@@ -1061,7 +1061,7 @@
     "role": "actor",
     "emotion": {
      "valence": 0.5,
-     "intensity": 1.0
+     "intensity": 1
     },
     "summary": "他与母亲发生关系并达到高潮",
     "meaning": "欲望释放，但越界已成事实",
@@ -1134,7 +1134,7 @@
     "type": "创伤",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
+     "valence": -1,
      "intensity": 0.95
     },
     "summary": "母亲怒斥并抽打他，责骂昨晚的混账事",
@@ -2546,7 +2546,7 @@
     "role": "actor",
     "emotion": {
      "valence": -0.8,
-     "intensity": 1.0
+     "intensity": 1
     },
     "summary": "货车撞来瞬间扑向母亲，用身体护住她",
     "meaning": "以自我牺牲保护母亲，身体受重创",
@@ -2569,8 +2569,8 @@
     "type": "创伤",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "车祸翻滚后后背被碎玻璃扎穿，重伤濒死",
     "meaning": "身体遭受毁灭性创伤，生命垂危",
@@ -3673,8 +3673,8 @@
     "type": "关系变动",
     "role": "experiencer",
     "emotion": {
-     "valence": 1.0,
-     "intensity": 1.0
+     "valence": 1,
+     "intensity": 1
     },
     "summary": "顾云澜主动回吻，江逾白错愕后狂喜。",
     "meaning": "他确认她并非全然抗拒，关系出现突破。",
@@ -4138,8 +4138,8 @@
     "type": "揭示",
     "role": "experiencer",
     "emotion": {
-     "valence": 1.0,
-     "intensity": 1.0
+     "valence": 1,
+     "intensity": 1
     },
     "summary": "顾云澜带江逾白进入秘密仓库，展示为他精心收集的全部梦想物品并祝他毕业快乐。",
     "meaning": "他确认自己被深深记住和爱着，获得情感救赎与安全感。",
@@ -6815,7 +6815,7 @@
     "role": "experiencer",
     "emotion": {
      "valence": -0.8,
-     "intensity": 1.0
+     "intensity": 1
     },
     "summary": "撞击瞬间江逾白扑向驾驶座，用身体护住顾云澜。",
     "meaning": "她亲历儿子以命相护，母子羁绊被血与痛证实。",
@@ -6838,8 +6838,8 @@
     "type": "丧失",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "顾云澜被卡车内，发现江逾白浑身是血、气息渐冷。",
     "meaning": "她面对可能失去儿子的极致恐惧与无力。",
@@ -6861,8 +6861,8 @@
     "type": "角色转换",
     "role": "actor",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "顾云澜认定自己没用，用玻璃碎片割颈殉子。",
     "meaning": "她把儿子的牺牲视为自己的失败，选择以死相伴。",
@@ -7178,7 +7178,7 @@
     "role": "experiencer",
     "emotion": {
      "valence": -0.8,
-     "intensity": 1.0
+     "intensity": 1
     },
     "summary": "与江逾白发生性关系并被内射。",
     "meaning": "母子关系彻底越界，无法回头。",
@@ -7589,7 +7589,7 @@
     "type": "揭示",
     "role": "actor",
     "emotion": {
-     "valence": 0.0,
+     "valence": 0,
      "intensity": 0.6
     },
     "summary": "她向江逾白透露沈泽秘密研究时空物理，循环可能与他有关",
@@ -7893,7 +7893,7 @@
     "role": "experiencer",
     "emotion": {
      "valence": 0.5,
-     "intensity": 1.0
+     "intensity": 1
     },
     "summary": "在猛烈撞击中理智崩塌，再次失控潮吹",
     "meaning": "矜持与伪装彻底瓦解，失控的羞耻与快感同时登顶",
@@ -8592,8 +8592,8 @@
     "type": "创伤",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "她无法并拢双腿，防线全面崩溃并放弃抵抗。",
     "meaning": "从身体到精神同时失守，母性权威彻底崩塌。",
@@ -8616,8 +8616,8 @@
     "type": "创伤",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "在强迫性交中她达到高潮并哭喊失控。",
     "meaning": "快感与羞耻叠加，精神防线被彻底击穿。",
@@ -8806,8 +8806,8 @@
     "type": "创伤",
     "role": "experiencer",
     "emotion": {
-     "valence": -1.0,
-     "intensity": 1.0
+     "valence": -1,
+     "intensity": 1
     },
     "summary": "彪哥发现车内视线后带人逼近，危险一触即发。",
     "meaning": "威胁从潜伏转为直接人身危险，恐惧达到顶点。",

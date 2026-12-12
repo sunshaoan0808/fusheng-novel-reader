@@ -921,6 +921,13 @@ inFlight.set(key, true);
 try { return await maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force); }
 finally { inFlight.delete(key); }
 }
+/* NPC 引语段 (【NPC 名字】…) 不进记忆分析: 配角的话不能写进发言人的记忆 (S6)。
+ * 只剥整行以【NPC…】开头的段, 发言人的正常叙事原样保留。 */
+function stripNpcSegments(text){
+return String(text == null ? "" : text).split("\n").filter(function(ln){
+return !/^\s*【NPC[^】]*】/.test(ln);
+}).join("\n");
+}
 async function maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force){
 if(collectPaused() && !force) return {analyzed: false, paused: true};
 var st = get(runId, name);
@@ -943,7 +950,7 @@ idx = Math.min((st && st.up_to) || 0, history.length); // 老状态一次性迁�
 }
 if(history.length - idx < cycle()) return {analyzed: false};
 var newMsgs = history.slice(idx).map(function(m){
-return (m.role === "user"? "我": (m.speaker || name)) + ": " + String(m.content).slice(0, 300);
+return (m.role === "user"? "我": (m.speaker || name)) + ": " + stripNpcSegments(String(m.content)).slice(0, 300);
 }).join("\n").slice(0, 8000);
 if(!newMsgs.trim()) return {analyzed: false};
 var sumCfg = {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
@@ -1179,7 +1186,7 @@ return {get: get, save: save, clear: clear, renderPrompt: renderPrompt,
 renderBudgeted: renderBudgeted, memPoolRatio: memPoolRatio,
 ironKey: ironKey, getIronLaw: getIronLaw, saveIronLaw: saveIronLaw,
 IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,
-maybeAnalyze: maybeAnalyze, togglePin: togglePin, delItem: delItem, editItem: editItem,
+maybeAnalyze: maybeAnalyze, stripNpcSegments: stripNpcSegments, togglePin: togglePin, delItem: delItem, editItem: editItem,
 memStats: memStats, SHORT_MAX: SHORT_MAX, PIN_MAX: PIN_MAX,
 leanmemOn: leanmemOn, leanRatio: leanRatio, migrate3: migrate3, seedStores: seedStores,
 buildAnalysisPrompt3: buildAnalysisPrompt3, parseState3: parseState3, eventSimilar: eventSimilar,

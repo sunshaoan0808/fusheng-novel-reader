@@ -84,6 +84,12 @@ function findMentioned(userText, members){
   return out;
 }
 
+/* ---- 配角点名 (S6): 用户消息里点到 cast 名单时交给 NPC 注入,
+ * 不进入 planSpeakers 的发言轮次 (配角不独立成轮)。匹配口径与 findMentioned 一致。 ---- */
+function findMentionedNpc(userText, castNames){
+  return findMentioned(userText, Array.isArray(castNames) ? castNames : []);
+}
+
 /* ---- Natural Order：一轮的发言人序列（点名优先，其次 talkativeness roll） ---- */
 function planSpeakers(userText, members, talkMap, lastSpeaker, opts){
   opts = opts || {};
@@ -207,6 +213,7 @@ return {
 pickSpeaker: pickSpeaker,
 planSpeakers: planSpeakers,
 findMentioned: findMentioned,
+findMentionedNpc: findMentionedNpc,
 nextInList: nextInList,
 getTalk: getTalk,
 isMuted: isMuted, setMuted: setMuted, mutedMapFor: mutedMapFor,
