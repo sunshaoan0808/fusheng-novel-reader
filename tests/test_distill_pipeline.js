@@ -424,6 +424,24 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("D24 50 次连续创建 id 全不同", new Set(ids).size === 50);
   }
 
+  /* ── D25 导出为完整备份: 遍历 DATA_KEYS 全量打包 (审计 #12) ───── */
+  {
+    const sb = sandbox();
+    load(sb, ["distill_package.js"]);
+    const P = sb.DISTILL_PACKAGE;
+    const pkg = P.createPackage("备份书");
+    pkg.characters = [{ name: "甲" }];
+    P.updatePackage(pkg);
+    const keys = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
+      "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"];
+    keys.forEach((k, i) => P.saveData(pkg.id, k, { key: k, n: i }));
+    P.saveCharacterCard(pkg.id, "甲", { name: "甲" });
+    const exp = P.exportPackage(pkg.id);
+    t("D25 导出含全部 DATA_KEYS", keys.every(k => exp[k] && exp[k].key === k));
+    t("D25 导出仍含 meta/characters", !!exp.meta && exp.characters["甲"].name === "甲");
+    t("D25 DATA_KEYS 对外可见", Array.isArray(P.DATA_KEYS) && keys.every(k => P.DATA_KEYS.indexOf(k) >= 0));
+  }
+
   /* ── D19/D22 时序泄漏结果落盘，质量门可复现 ─────────────────── */
   {
     const sb = sandbox();

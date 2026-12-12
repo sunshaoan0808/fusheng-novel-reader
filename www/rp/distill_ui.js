@@ -2964,9 +2964,13 @@ function importPkg(file){
           DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, data.characters[name]);
         }
       });
-      // 导入关系/剧情/世界书/出处
-      ["relations", "plot", "worldbook", "provenance"].forEach(function(k){
-        if(data[k]) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
+      // 导入数据分区: 以包模块的分区清单为准 (与导出/删除同源), 老包缺失
+      // 的键直接跳过 —— 旧版只恢复 relations/plot/worldbook/provenance,
+      // 新版全量备份里的 audits/probes/openings/ledger/cast 等在此一并恢复。
+      var dataKeys = (DISTILL_PACKAGE.DATA_KEYS || ["relations", "plot", "worldbook", "provenance",
+        "audits", "probes", "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"]);
+      dataKeys.forEach(function(k){
+        if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
       });
       rpToast("导入成功: " + data.meta.novel);
       show();

@@ -451,6 +451,32 @@ function bootLedger(handlers, counter, extraFiles) {
       L._countMentions("黛玉来了。黛玉笑了。林黛玉叹气。", "林黛玉", ai) === 4);
     t("补抽: 提及计数非重叠推进", L._countMentions("贾宝玉贾宝玉", "贾宝玉", C.buildAliasIndex({})) === 2);
   }
+
+  /* ── 11b. 裸亲属词所有格守卫 (审计 #7) ───────────────────────────
+   * 账本自实现的 countMentions 曾绕过 distill_core 的所有格排除:
+   * 「陈猴妈妈」会被算成裸词条目「妈妈」的提及/在场。 */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex({});
+    const txt = "陈猴妈妈来了，妈妈笑了。";
+    t("亲属守卫: 他人所有格不计入裸词条目",
+      L._countMentions(txt, "妈妈", ai, ["妈妈", "陈猴"]) === 1);
+    t("亲属守卫: 无全量名单时保持旧计数",
+      L._countMentions(txt, "妈妈", ai) === 2);
+  }
+  /* 在场筛选: 正文只有「陈猴妈妈」时, 裸词条目「妈妈」不算在场 */
+  {
+    const seen = [];
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => { seen.push(JSON.parse(user).characters.map(c => c.name)); return "[]"; }
+    }));
+    await sb.DISTILL_LEDGER.distillNovelLedger(
+      [{ id: "chM", stage: "early", text: "陈猴妈妈来了。" }],
+      ["妈妈", "陈猴"], { checkpoint: {} });
+    t("在场筛选: 他人所有格不算裸词条目在场",
+      seen.length === 1 && JSON.stringify(seen[0]) === JSON.stringify(["陈猴"]));
+  }
   /* 宝玉本块提及 12 次、黛玉 3 次; 主抽取只给黛玉事实 (垄断形态) */
   const CH_TOP = { id: "chT1", stage: "early", title: "补抽回",
     text: "贾宝玉在园中散步。贾宝玉见了花儿便笑。贾宝玉同姐妹们说话。贾宝玉读书不用功。贾宝玉爱吃胭脂。贾宝玉与袭人玩笑。贾宝玉怕贾政查问。贾宝玉梦游太虚幻境。贾宝玉醒来怅然。贾宝玉去给贾母请安。贾宝玉回房歇息。贾宝玉又想起林黛玉。林黛玉在窗前看花。林黛玉轻声叹息。" };

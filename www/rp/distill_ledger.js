@@ -198,8 +198,14 @@ function buildDigest(ledger, present){
 /* 补抽触发阈值 (2026-12-05 第四轮): 在场角色本块提及 (本名+别名
  * 出现次数合计) 不低于此数且主 pass 0 入账, 才单独补抽一轮。 */
 var TOPUP_MIN_MENTIONS = 10;
-/* 提及计数: 本名+别名在正文中的非重叠出现次数合计 (逐词 indexOf 推进) */
-function countMentions(text, ch, aliasIndex){
+/* 提及计数: 本名+别名在正文中的非重叠出现次数合计 (逐词 indexOf 推进)。
+ * 有 DISTILL_CORE 时直接复用其 countMentions —— 裸亲属词 (妈妈/爸爸…)
+ * 走所有格守卫, 他人亲属 (「陈猴妈妈」) 不算到裸词条目头上; 审计 #7 前
+ * 本模块自实现计数, 绕过了这道守卫, 把别人的亲属戏份算成自己的在场。 */
+function countMentions(text, ch, aliasIndex, allNames){
+  if(typeof DISTILL_CORE !== "undefined" && DISTILL_CORE &&
+     typeof DISTILL_CORE.countMentions === "function")
+    return DISTILL_CORE.countMentions(text, ch, aliasIndex, allNames);
   var s = String(text || ""), n = 0;
   termsOf(ch, aliasIndex).forEach(function(t){
     if(!t) return;
@@ -528,6 +534,9 @@ async function distillNovelLedger(chunks, characters, opts){
   var shouldAbort = opts.shouldAbort || function(){ return false; };
   var aliasMap = opts.aliasMap || {};
   var aliasIndex = C.buildAliasIndex(aliasMap);
+  /* 裸亲属词所有格守卫要的全量名单 (本名 + 别名键), 与 distill_core 同口径:
+   * 「陈猴妈妈」里的妈妈属于陈猴, 不把裸词条目「妈妈」算作在场。 */
+  var allNames = characters.concat(Object.keys(aliasMap));
   var rosterNames = characters.slice();
   Object.keys(aliasMap).forEach(function(a){
     var c = aliasMap[a];
@@ -658,7 +667,7 @@ async function distillNovelLedger(chunks, characters, opts){
       done++; onProgress(done, total, "账本恢复 " + chunk.id + " (" + saved.facts.length + " 条)");
       continue;
     }
-    var present = characters.filter(function(ch){ return C.appearsIn(chunk.text, ch, aliasIndex); });
+    var present = characters.filter(function(ch){ return countMentions(chunk.text, ch, aliasIndex, allNames) > 0; });
     if(!present.length){
       checkpoint[key] = {facts: []};
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
@@ -698,7 +707,7 @@ async function distillNovelLedger(chunks, characters, opts){
       var tchBooked = 0;
       bookedHere.forEach(function(f){ if(f.charId === tch) tchBooked++; });
       if(tchBooked > 0) continue;
-      if(countMentions(chunk.text, tch, aliasIndex) < TOPUP_MIN_MENTIONS) continue;
+      if(countMentions(chunk.text, tch, aliasIndex, allNames) < TOPUP_MIN_MENTIONS) continue;
       var topRaw = null;
       for(var tAttempt = 0; tAttempt < 2 && topRaw === null; tAttempt++){
         audit.stats.topupCalls = (audit.stats.topupCalls || 0) + 1;

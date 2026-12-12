@@ -173,12 +173,32 @@ function buildRoster(characters, aliasIndex, target){
   });
 }
 
+/* 单段正文 -> 字段表: 跳过 ### 冲突备注节, 逐行取字段
+ * (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。
+ * 独立成函数是为了多段无归属时逐段解析: 段标题/段尾续行不再跨段串味。 */
+function parseFieldLines(lines){
+  var fields = {}, curKey = null, curVal = [], skipSec = false;
+  function flush(){ if(curKey) fields[curKey] = curVal.join("\n").trim(); }
+  (lines || []).forEach(function(ln){
+    var sec = ln.match(/^###\s+(.+)$/);
+    if(sec){ flush(); curKey = null; curVal = []; skipSec = sec[1].indexOf("冲突备注") >= 0; return; }
+    if(skipSec) return;
+    var m = ln.match(/^\s*-\s*`?\*{0,2}([a-z][a-z0-9_]*)["”]?\*{0,2}`?\s*[:：]\s*(.*)$/);
+    if(m){ flush(); curKey = m[1]; curVal = [m[2]]; }
+    else if(curKey) curVal.push(ln);
+  });
+  flush();
+  return fields;
+}
+
 /* 全套 md 解析: 先按 ## 角色名取节, 跳过 ### 冲突备注节,
  * 再逐行取字段 (容忍 **field**: 与 **field": 误写)。只收小写 snake_case 名。
  * opts 给了 characters+aliasIndex 时启用【行为】别名感知选段:
  * 只取归属目标角色的段; 无目标段但有段明确归属他人 = 整份是别人的档案,
  * 返回空 fields 并置 opts.out.crossname (调用方走既有重摇/门禁回路记 crossname);
- * 无任何段有归属 (结构性小标题) 时保持旧口径, 不误杀。无 opts 走旧子串口径。 */
+ * 无任何段有归属 (结构性小标题) 时逐段独立解析, 先写优先, 禁止后段覆盖
+ * 前段 (审计 #8: 旧口径退回全量 lines 会把跨段内容混在一起, 后写覆盖先写);
+ * 单段无归属时只解析该段。无 opts 走旧子串口径。 */
 function parseFullProfile(md, character, opts){
   opts = opts || {};
   var lines = stripMalformedLines(md).split("\n");
@@ -188,7 +208,7 @@ function parseFullProfile(md, character, opts){
     if(h){ cur = {head: h[1], body: []}; sections.push(cur); }
     else if(cur) cur.body.push(ln);
   });
-  var body = lines, rejected = false, category = "no_section";
+  var body = lines, rejected = false, category = "no_section", preParsed = null;
   if(sections.length && opts.characters){
     /* 【行为】别名感知 + 最长匹配选段 */
     var roster = buildRoster(opts.characters, opts.aliasIndex, character);
@@ -209,6 +229,16 @@ function parseFullProfile(md, character, opts){
       body = sections[0].body;
       category = "single_nomatch_taken";
     }else{
+      /* 无归属多段: 逐段独立解析后合并, 先写优先。
+       * 旧口径 body=lines 会把各段揉成一串: 段标题被当成上一字段的续行,
+       * 同名后段字段又覆盖前段 (审计 #8)。逐段解析可同时消掉两个串味。 */
+      preParsed = {};
+      sections.forEach(function(sec){
+        var pf = parseFieldLines(sec.body);
+        Object.keys(pf).forEach(function(k){
+          if(!(k in preParsed)) preParsed[k] = pf[k];
+        });
+      });
       category = "multi_nomatch_legacy";
     }
   }else if(sections.length){
@@ -223,18 +253,7 @@ function parseFullProfile(md, character, opts){
   }
   bumpParseStat(category); /* 【埋点-只统计】 */
   if(opts.out){ opts.out.category = category; opts.out.crossname = rejected; }
-  var fields = {}, curKey = null, curVal = [], skipSec = false;
-  function flush(){ if(curKey) fields[curKey] = curVal.join("\n").trim(); }
-  body.forEach(function(ln){
-    var sec = ln.match(/^###\s+(.+)$/);
-    if(sec){ flush(); curKey = null; curVal = []; skipSec = sec[1].indexOf("冲突备注") >= 0; return; }
-    if(skipSec) return;
-    var m = ln.match(/^\s*-\s*`?\*{0,2}([a-z][a-z0-9_]*)["”]?\*{0,2}`?\s*[:：]\s*(.*)$/);
-    if(m){ flush(); curKey = m[1]; curVal = [m[2]]; }
-    else if(curKey) curVal.push(ln);
-  });
-  flush();
-  return fields;
+  return preParsed || parseFieldLines(body);
 }
 
 /* ── 三道门 (移植管线 distill.py 门禁, 口径一致) ─────────────────── */

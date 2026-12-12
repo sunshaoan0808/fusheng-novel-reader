@@ -214,17 +214,19 @@ function wipeOutputs(id){
   keys.forEach(function(k){ _storeDel(k); });
 }
 
-// 导出为 JSON (分享)
+// 导出为 JSON (分享/完整备份)
 function exportPackage(id){
   var pkg = getPackage(id);
   if(!pkg) return null;
+  /* 审计 #12: 只导 relations/plot/worldbook 会漏掉 provenance/audits/probes/
+   * openings/unanchored/change_log/char_backups/ledger/cast —— 换机恢复后
+   * 出处链、审计、开场、变更日志、账本全丢。按 DATA_KEYS 全量打包,
+   * 与删除/清产物的分区清单同源, 新增分区不会再漏。 */
   var out = {
     meta: pkg,
-    characters: {},
-    relations: getData(id, "relations"),
-    plot: getData(id, "plot"),
-    worldbook: getData(id, "worldbook")
+    characters: {}
   };
+  DATA_KEYS.forEach(function(k){ out[k] = getData(id, k); });
   pkg.characters.forEach(function(c){
     out.characters[c.name] = getCharacterCard(id, c.name);
   });
@@ -250,6 +252,7 @@ return {
   deleteCharacterCard: deleteCharacterCard,
   deletePackage: deletePackage,
   wipeOutputs: wipeOutputs,
-  exportPackage: exportPackage
+  exportPackage: exportPackage,
+  DATA_KEYS: DATA_KEYS
 };
 })();

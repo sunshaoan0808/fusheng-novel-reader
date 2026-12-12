@@ -116,6 +116,22 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     }
   }
 
+  /* ── 1b. 多段无归属: 逐段独立解析, 禁止后段覆盖/段标题串味 (审计 #8) ── */
+  {
+    const sb = sandbox({ DISTILL_CHUNK: { MAX_CHARS: 6000 } });
+    load(sb, ["distill_prompt_full.js", "distill_core.js"]);
+    const C = sb.DISTILL_CORE;
+    const aliasIndex = C.buildAliasIndex({});
+    const roster = ["林黛玉", "贾宝玉"];
+    const P = (md, ch) => C.parseFullProfile(md, ch, { characters: roster, aliasIndex, out: {} });
+    const md1 = ["## 外在", "- appearance_feature: 甲貌", "## 补记", "- appearance_feature: 乙貌"].join("\n");
+    t("结构多段: 同字段先段优先不覆盖", P(md1, "林黛玉").appearance_feature === "甲貌");
+    const md2 = ["## 外在", "- appearance_feature: 眉眼含愁", "## 经历", "- life_experience: 幼年丧母"].join("\n");
+    const f2 = P(md2, "林黛玉");
+    t("结构多段: 段标题不混入上段字段值", f2.appearance_feature === "眉眼含愁");
+    t("结构多段: 两段各自字段都在", f2.life_experience === "幼年丧母");
+  }
+
   /* ── 2. 旧两参口径不回归 ─────────────────────────────────────── */
   {
     const sb = sandbox({ DISTILL_CHUNK: { MAX_CHARS: 6000 } });
