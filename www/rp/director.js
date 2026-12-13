@@ -44,7 +44,7 @@ function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v));}catch(e){
 /* 全局配置（读 app.js 的 getRpCfg，测试环境无则用默认） */
 function gcfg(){
 var d = {director: true, directorTier: "sentinel", directorStyle: "slowburn",
-directorEvery: 5, directorStale: 8, directorModel: "", npcCast: false};
+directorEvery: 5, directorStale: 8, directorModel: "", npcCast: true};
 try{ if(typeof getRpCfg!== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k]!== undefined) d[k] = c[k];}}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return d;
 }
@@ -232,7 +232,7 @@ var d = parseOutput(raw, o.castNames);
 if(!d) return null;
 if(d.beat &&!sovereignOk(d.beat)) d.beat = ""; /* 主权过滤：越界 beat 直接丢弃 */
 if(d.beat && d.beat.length > 160) d.beat = d.beat.slice(0, 160) + "…";
-/* 配角调度开关默认关: 关着就当导演没点名, 不注入 NPC */
+/* 配角调度开关默认开: 关着就当导演没点名, 不注入 NPC */
 if(!gcfg().npcCast) d.npc = [];
 return d;
 }

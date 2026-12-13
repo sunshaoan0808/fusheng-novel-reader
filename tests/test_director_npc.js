@@ -1,8 +1,8 @@
 /* S6 导演 NPC 调度回归（2026-12-12）。
  * 负例先红：改动前 parseOutput 不认 npc、buildPrompt 没有可调度名单、
- * getRpCfg 没有 npcCast 开关（默认关）。
+ * getRpCfg 没有 npcCast 开关（2026-12-13 起默认开）。
  * 覆盖：npc 名单校验（名单外丢弃/去重/最多 2 人/无名单全丢）、
- *      buildPrompt 含名单与禁令、npcCast 默认关、开启后导演点名能取到。 */
+ *      buildPrompt 含名单与禁令、npcCast 默认开、关闭后丢弃、开启后导演点名能取到。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const ls = (function(){
@@ -48,18 +48,23 @@ t("prompt 含名单外禁令", prompt.indexOf("名单外不许新人物登场") 
 t("prompt 含 npc 字段说明", prompt.indexOf("npc=") >= 0);
 t("无名单时不出现名单块", D.buildPrompt("c1", {}, { cfg: {}, history: [], hint: {} }).indexOf("可调度配角名单（只能从这里点名") < 0);
 
-/* ---- 开关默认关 ---- */
-t("gcfg 默认 npcCast=false", D.gcfg().npcCast === false);
+/* ---- 开关默认开 ---- */
+t("gcfg 默认 npcCast=true", D.gcfg().npcCast === true);
 
-/* ---- 端到端：导演点名在开关关闭时被丢弃，开启后保留 ---- */
+/* ---- 端到端：默认开时保留，显式关闭后丢弃，重新开启后保留 ---- */
 const O = extra => Object.assign({ cfg: { base: "b", key: "k", model: "m" }, history: [], hint: {},
   cardBrief: "群聊", castNames: ["张三"], castList: [{ name: "张三", brief: "账房先生" }] }, extra || {});
 
 (async () => {
   ls.clear(); ctx.__cfg = { directorTier: "full" };
   nextReply = '{"pacing":"continue","beat":"风声","npc":[{"name":"张三","intent":"递茶"}]}';
+  await D.onUserMessage("g0", O());
+  t("未配置该键时默认开：导演点名保留", D.getNpc("g0").length === 1 && D.getNpc("g0")[0].name === "张三");
+
+  ls.clear(); ctx.__cfg = { directorTier: "full", npcCast: false };
+  nextReply = '{"pacing":"continue","beat":"风声","npc":[{"name":"张三","intent":"递茶"}]}';
   await D.onUserMessage("g1", O());
-  t("开关关闭时 getNpc 为空", D.getNpc("g1").length === 0);
+  t("显式关闭时 getNpc 为空", D.getNpc("g1").length === 0);
 
   ls.clear(); ctx.__cfg = { directorTier: "full", npcCast: true };
   nextReply = '{"pacing":"continue","beat":"风声","npc":[{"name":"张三","intent":"递茶"}]}';

@@ -122,6 +122,12 @@ bash e2e/run-parallel.sh
   列表全空、切换才回来」在 Chromium 两期复现不出，差异只剩手机文件层；
   已在 listPackages 加 localStorage 交叉校验兜底（tests/test_package_index.js）。
 
+配角调度默认开：`bash e2e/run-npccast.sh [www目录]`（已并入 `e2e/run.sh`）。
+真实群聊发送链路验证：老配置没有 npcCast 键时启动即开；剧情线导演点名 cast 配角后，
+主演 prompt 注入蒸馏群像 brief/voice/traits/redline/lines，正文以【NPC 名字】真实出场，
+消息记 npcSpeaker 且界面渲染出该台词。迁移侧由 `migration.mjs` 覆盖存量 false
+一次性翻开、以及设置页关掉后重载仍保持关。
+
 书架改名回归：`bash e2e/run-shelfrename.sh [www目录]`。
 真实 Chromium 手机触摸覆盖新首页书架、曾打开内置书的旧书架：按钮命中、弹窗预填、
 空名拒绝、取消、保存后仍显示书架新名、id 不变、刷新持久化与恢复原名。

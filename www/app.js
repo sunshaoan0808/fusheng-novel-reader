@@ -342,7 +342,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 
 <div class="setcard"><h3>${icon("clapperboard",15)} 导演系统 · 剧情节奏</h3>
 <div class="field"><label><input id="r_dir_on" type="checkbox" style="width:auto"> 启用导演系统（幕后规划剧情节奏、抛事件，AI 扮演不受影响）</label></div>
-<div class="field"><label><input id="r_dir_npccast" type="checkbox" style="width:auto"> 配角调度（开=导演可点名剧本群像配角出场；关=不点名，配角不会临时登场）</label></div>
+<div class="field"><label><input id="r_dir_npccast" type="checkbox" style="width:auto"> 配角调度（默认开；开=导演可点名剧本群像配角出场；关=不点名，配角不会临时登场）</label></div>
 <div class="field"><label><input id="r_dir_mode" type="checkbox" style="width:auto" ${(typeof RP_PLOTRUN!=="undefined" && RP_PLOTRUN.directorMode()==="free")?"checked":""} onchange="toggleDirectorModeRp(this)"> 导演档（走原著线）：开 = 自由档（节点间隙可原创小事件）/ 关 = 原著档（只走蓝图）</label>
 <div class="hint">与小助手设置区里的导演档开关是同一个（存 nd_director_mode），改完即时生效，不用点保存。</div></div>
 <div class="field"><label>介入档位</label>
@@ -630,15 +630,19 @@ let _stParams = null;
 try{ const _p = (typeof RP_PRESET!=="undefined") ? RP_PRESET.get(_stId) : null; _stParams = _p ? _p.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const _tempInput = Math.max(0,Math.min(1.5,parseFloat($("#r_temp").value)||0.9));
 const _topPInput = Math.max(0,Math.min(1,parseFloat($("#r_topp").value)||1));
-/* 迁移标记带回：saveRpCfg 是整对象覆盖写，新对象不带 _migResp2000/_migCtx32k
- * 就会把标记抹掉，下次启动 migrateRpCfgOnce/migrateRpCfgCtxOnce 误判未迁移，
- * 把用户自设的 512/8192 又改回 2000/32768（静默改值）。从现有存储对象原样
- * 带回（缺失则不写、保持缺失），标记只防重复迁移，用户填什么值都尊重。 */
+/* 迁移标记带回：saveRpCfg 是整对象覆盖写，新对象不带 _migResp2000/_migCtx32k/_migNpcCastOn
+ * 就会把标记抹掉，下次启动 migrateRpCfgOnce/migrateRpCfgCtxOnce/migrateRpCfgNpcCastOnce
+ * 误判未迁移，把用户自设的 512/8192 又改回 2000/32768，或把用户关掉的 npcCast 再翻回开
+ * （静默改值）。从现有存储对象原样带回（缺失则不写、保持缺失），标记只防重复迁移，
+ * 用户填什么值都尊重。 */
 const _mig = {};
 try{ const _oldCfg = JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {};
 if(_oldCfg._migResp2000 !== undefined) _mig._migResp2000 = _oldCfg._migResp2000;
 if(_oldCfg._migCtx32k !== undefined) _mig._migCtx32k = _oldCfg._migCtx32k;
+if(_oldCfg._migNpcCastOn !== undefined) _mig._migNpcCastOn = _oldCfg._migNpcCastOn;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 新装无存量时启动迁移不落标记；保存已表达明确意图，补标记防下次启动翻回开。 */
+if(_mig._migNpcCastOn === undefined) _mig._migNpcCastOn = 1;
 saveRpCfg({maxContext:Math.max(2048,parseInt($("#r_ctx").value)||32768),
 respTokens:Math.max(128,parseInt($("#r_resp").value)||512),
 summaryModel:$("#r_summ").value.trim(),
@@ -667,13 +671,13 @@ wsWxEvery:Math.max(1,parseInt($("#r_ws_wxevery")?$("#r_ws_wxevery").value:"5")||
 temporal:$("#r_temporal_on")?$("#r_temporal_on").checked:true,
 /* 导演系统 */
 director:$("#r_dir_on")?$("#r_dir_on").checked:true,
-npcCast:$("#r_dir_npccast")?$("#r_dir_npccast").checked:false,
+npcCast:$("#r_dir_npccast")?$("#r_dir_npccast").checked:true,
 directorTier:$("#r_dir_tier")?$("#r_dir_tier").value:"sentinel",
 directorStyle:$("#r_dir_style")?$("#r_dir_style").value:"slowburn",
 directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")||5),
 directorStale:Math.max(3,parseInt($("#r_dir_stale")?$("#r_dir_stale").value:"8")||8),
 directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim(),
-_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k});
+_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k, _migNpcCastOn:_mig._migNpcCastOn});
 try{ /* v37: 预设采样参数回填到输入框, 所见即所得 */
 const _rc2 = getRpCfg();
 if(document.getElementById("r_temp")) document.getElementById("r_temp").value = _rc2.temperature;
