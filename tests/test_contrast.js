@@ -64,6 +64,29 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
   t("浅色用户气泡与细条覆盖在位", ui42.indexOf('html[data-light="1"] .msg.me .bubble') >= 0 && ui42.indexOf('html[data-light="1"] body.chatmode.immersive .immstrip{') >= 0);
 }
 
+/* (1d) .keyneed 徽标对比度守卫（2026-12-11 补）：未配 Key 段的置顶标记此前色值
+ * 未纳入守卫，换令牌/换填色可能悄悄跌破 4.5。这里锁的是 ui42.css 里实际声明的
+ * color/background 令牌对 × 8 套主题的合成比值，改任一侧都会变红。 */
+{
+  const km = /\.keyneed\{([\s\S]*?)\}/.exec(ui42);
+  const decl = km ? km[1] : "";
+  const fg = (/color:\s*var\((--[\w-]+)\)/.exec(decl) || [])[1] || "";
+  const bg = (/background:\s*var\((--[\w-]+)\)/.exec(decl) || [])[1] || "";
+  t(".keyneed 声明 on-gold × 金填充", fg === "--on-gold" && (bg === "--gold" || bg === "--gold-deep"));
+  const re = /\{id:"(\w+)", name:"[^"]+",(?: light:true,)? wp:\{[^}]*\}, desc:"[^"]*",\s*vars:\{(.*?)\}\}/gs;
+  let m, n = 0, worst = 99, worstDesc = "";
+  while((m = re.exec(themeSrc))){
+    const vars = {};
+    for(const v of m[2].matchAll(/"(--[\w-]+)":"(#[0-9a-fA-F]{6})"/g)) vars[v[1]] = v[2];
+    if(!fg || !bg || !vars[fg] || !vars[bg]) continue;
+    n++;
+    const r = ratio(vars[fg], vars[bg]);
+    if(r < worst){ worst = r; worstDesc = `${m[1]} ${fg} on ${bg}`; }
+  }
+  t("8 套主题均解析到 keyneed 令牌对", n === 8);
+  t(`.keyneed 对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
+}
+
 /* (1c) 浅色 diff/告警小字对比度（P2-A2）：文本色 × 自身 8% 叠色（再落到 --fill-sunken
  * 的卡片底）后必须 >= 4.5。锁的是**合成后的实际比值**，改令牌或改叠色 alpha 都会变红。 */
 {

@@ -1573,7 +1573,9 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 
 /* --- 表单复选框金色统一 --- */
 input[type=checkbox]{accent-color:var(--gold);}
-.field label input[type=checkbox]{width:18px; height:18px; vertical-align:-3px;}
+.field label input[type=checkbox]{width:22px; height:22px; vertical-align:-3px;}
+/* 整行 label 可点：命中区撑到 44px，勾选框与文字垂直居中 */
+.field label:has(>input[type=checkbox]){min-height:44px;display:flex;align-items:center;gap:8px;margin-bottom:0}
 /* --- placeholder 对比度：与 --ink-faint 同级，保证 4.5:1 --- */
 input::placeholder, textarea::placeholder{color:var(--ink-faint); opacity:1;}
 input::-webkit-input-placeholder, textarea::-webkit-input-placeholder{color:var(--ink-faint); opacity:1;}
@@ -1907,7 +1909,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .srcbtn{width:100%; margin:4px 0;}
 /* ===== 蒸馏角色选择卡 ===== */
 .dchar{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line-soft);cursor:pointer;}
-.dchar input[type="checkbox"]{width:20px;height:20px;flex:none;accent-color:var(--gold);}
+.dchar input[type="checkbox"]{width:22px;height:22px;flex:none;accent-color:var(--gold);}
 .dchar-avatar{width:48px;height:48px;border-radius:var(--r-avatar);object-fit:cover;flex:none;
   border:1px solid var(--line);}
 .dchar-name{font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:600;color:var(--ink);}
