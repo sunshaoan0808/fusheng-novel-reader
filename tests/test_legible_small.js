@@ -11,7 +11,7 @@ t('#mainnav button 12px', has(css, 'min-height:46px; min-width:48px;\n  font-siz
 t('.bw-meta 12px', has(css, '.bw-meta{font-size:calc(12px * var(--fs));'));
 t('.msg .who 12px', has(css, '.msg .who{font-size:calc(12px * var(--fs));'));
 t('.badge 保留 11px + 600', has(css, '.badge{display:inline-block; font-size:calc(11px * var(--fs)); font-weight:600;'));
-t('.tagchip 保留 11px + 600', has(css, '.tagchip{display:inline-block; font-size:calc(11px * var(--fs)); font-weight:600;'));
+t('.tagchip 已升 12px + 600', has(css, '.tagchip{display:inline-block; font-size:calc(12px * var(--fs)); font-weight:600;') && !has(css, '.tagchip{display:inline-block; font-size:calc(11px'));
 t('.study-foot 12px', has(st, '.study-foot{\n  margin-top:14px; font-size:calc(12px * var(--fs));'));
 t('.study-shelf-k 12px', has(st, '.study-shelf-k{ font-size:calc(12px * var(--fs));'));
 t('.study-model 12px', has(st, '.study-model{ font-size:calc(12px * var(--fs));'));
