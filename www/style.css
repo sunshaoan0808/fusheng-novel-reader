@@ -938,6 +938,13 @@ padding:10px; background:rgba(201,162,39,.06);}
 .optbtn:active{transform:scale(.98); border-color:var(--gold); background:color-mix(in srgb, var(--gold) 25%, transparent);}
 .optbtn.off{opacity:.55; cursor:default; border-style:dashed;}
 .opttips{margin-top:8px; font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
+/* 「换一批」：只重生成选项，不推进剧情；生成中禁用，失败可重试 */
+.optshuffle{margin-top:8px; display:flex; justify-content:flex-end;}
+.opt-shuffle{font:inherit; font-size:calc(12.5px * var(--fs)); color:var(--gold);
+  background:transparent; border:1px dashed var(--gold-deep); border-radius:999px;
+  padding:6px 12px; cursor:pointer; transition:background .12s, transform .12s;}
+.opt-shuffle:active{transform:scale(.97); background:color-mix(in srgb, var(--gold) 18%, transparent);}
+.opt-shuffle:disabled{opacity:.55; cursor:default; border-style:solid;}
 
 /* v28 已移除: #plotbar 正文区入口删除, 大纲编辑只留抽屉「📖 剧情线」 */
 

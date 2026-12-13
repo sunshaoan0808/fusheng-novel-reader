@@ -30,7 +30,7 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
 /* U7: 写失败要回传给调用方（返回 true/false），不能吞掉后让上层报成功 */
 const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryModel:"",
-  temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:false, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
+  temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
   apex:true,
   memCycle:10, memPoolRatio:"50/30/20",
@@ -70,6 +70,22 @@ function migrateRpCfgCtxOnce(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 migrateRpCfgCtxOnce();
+/* 2026-12-13 一次性迁移: optCards 旧默认 false → true（真机实报「还是没有剧情选项」）。
+ * getRpCfg 同样被存量配置整份覆盖; 老用户哪怕从没碰过开关, 存下来的 false 也会
+ * 一直盖住新默认。存储里无法回溯区分「从未改过」与「主动关掉」, 所以：
+ *   - 没有 _migOptCardsOn 标记的存量 false 一律翻成 true（迁移一次）；
+ *   - 迁移后用户在设置页/小助手关掉会写回 false + 标记, 之后永不再翻。
+ * 标记放在配置对象内部, 与 _migResp2000/_migCtx32k 同口径; 无存量不落盘。 */
+function migrateRpCfgOptCardsOnce(){
+  try{
+    const raw = JSON.parse(localStorage.getItem(RPCFG_KEY) || "null");
+    if(!raw || raw._migOptCardsOn) return;
+    if(raw.optCards === false) raw.optCards = true;
+    raw._migOptCardsOn = 1;
+    localStorage.setItem(RPCFG_KEY, JSON.stringify(raw));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+migrateRpCfgOptCardsOnce();
 /* v37: 解析当前绑定的 ST 预设对象(未绑定返回 null); 传给 prompt 构建做预设组装 */
 /* v43 (2026-12-06): 按聊天绑定。返回当前会话的 chatId（与 nd_temp_/nd_maxtok_
  * 同口径；群聊用成员名拼 key），不在聊天上下文时返回 null（只走全局）。 */

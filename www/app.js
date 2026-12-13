@@ -289,6 +289,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <input id="r_topp" type="number" min="0" max="1" step="0.05" value=""></div>
 <div class="hint" id="r_sampling_hint" style="display:none"></div>
 <div class="field"><label><input id="r_optcards" type="checkbox" style="width:auto"> ${icon("dice",14)} 剧情选项卡（AI 在回复末尾输出行动选项，点选项直接继续）</label></div>
+<div class="hint">默认开启。卡片上的「换一批」只重生成选项，不消耗剧情轮次、不进聊天记录；生成中会锁住按钮，失败可再点一次重试。</div>
 <div class="field"><label>剧情选项数量（2-6 个）</label>
 <input id="r_optcount" type="number" min="2" max="6" step="1" value=""></div>
 <div class="field"><label>剧情选项氛围</label>
@@ -630,14 +631,15 @@ let _stParams = null;
 try{ const _p = (typeof RP_PRESET!=="undefined") ? RP_PRESET.get(_stId) : null; _stParams = _p ? _p.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const _tempInput = Math.max(0,Math.min(1.5,parseFloat($("#r_temp").value)||0.9));
 const _topPInput = Math.max(0,Math.min(1,parseFloat($("#r_topp").value)||1));
-/* 迁移标记带回：saveRpCfg 是整对象覆盖写，新对象不带 _migResp2000/_migCtx32k
- * 就会把标记抹掉，下次启动 migrateRpCfgOnce/migrateRpCfgCtxOnce 误判未迁移，
+/* 迁移标记带回：saveRpCfg 是整对象覆盖写，新对象不带 _migResp2000/_migCtx32k/_migOptCardsOn
+ * 就会把标记抹掉，下次启动 migrateRpCfgOnce/migrateRpCfgCtxOnce/migrateRpCfgOptCardsOnce 误判未迁移，
  * 把用户自设的 512/8192 又改回 2000/32768（静默改值）。从现有存储对象原样
  * 带回（缺失则不写、保持缺失），标记只防重复迁移，用户填什么值都尊重。 */
 const _mig = {};
 try{ const _oldCfg = JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {};
 if(_oldCfg._migResp2000 !== undefined) _mig._migResp2000 = _oldCfg._migResp2000;
 if(_oldCfg._migCtx32k !== undefined) _mig._migCtx32k = _oldCfg._migCtx32k;
+if(_oldCfg._migOptCardsOn !== undefined) _mig._migOptCardsOn = _oldCfg._migOptCardsOn;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 saveRpCfg({maxContext:Math.max(2048,parseInt($("#r_ctx").value)||32768),
 respTokens:Math.max(128,parseInt($("#r_resp").value)||512),
@@ -673,7 +675,7 @@ directorStyle:$("#r_dir_style")?$("#r_dir_style").value:"slowburn",
 directorEvery:Math.max(2,parseInt($("#r_dir_every")?$("#r_dir_every").value:"5")||5),
 directorStale:Math.max(3,parseInt($("#r_dir_stale")?$("#r_dir_stale").value:"8")||8),
 directorModel:(($("#r_dir_model")?$("#r_dir_model").value:"")||"").trim(),
-_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k});
+_migResp2000:_mig._migResp2000, _migCtx32k:_mig._migCtx32k, _migOptCardsOn:_mig._migOptCardsOn});
 try{ /* v37: 预设采样参数回填到输入框, 所见即所得 */
 const _rc2 = getRpCfg();
 if(document.getElementById("r_temp")) document.getElementById("r_temp").value = _rc2.temperature;
