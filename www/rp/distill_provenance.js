@@ -181,7 +181,7 @@ var SOURCE_LABEL = {
 var SOURCE_COLOR = {
   canon: "var(--gold)",
   ref: "#7fb3d5",
-  inference: "#f0ad4e",
+  inference: "var(--warn)",
   unknown: "var(--ink-faint)"
 };
 

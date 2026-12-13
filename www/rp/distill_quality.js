@@ -270,7 +270,7 @@ function check(pkgId){
 }
 
 var LEVEL_ICON = {pass: "✅", warn: "⚠️", fail: "❌"};
-var LEVEL_COLOR = {pass: "var(--gold)", warn: "#f0ad4e", fail: "#e74c3c"};
+var LEVEL_COLOR = {pass: "var(--gold)", warn: "var(--warn)", fail: "var(--danger)"};
 
 /* 与其它模块一致: 优先用全局 escH, 独立加载(测试 vm)时回退同款实现。
  * 直接调 esc 在没有 app.js 的环境里会 ReferenceError，整个质量门渲染就废了。 */

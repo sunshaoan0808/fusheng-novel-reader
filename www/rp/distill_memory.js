@@ -64,7 +64,7 @@ function renderUsage(pkgId){
   var usage = calcUsage(pkgId);
   var maxTokens = 128000;  // 主流模型上下文
   var pct = Math.min(100, Math.round(usage.total / maxTokens * 100));
-  var color = pct > 80 ? "#e74c3c" : pct > 50 ? "#f0ad4e" : "var(--gold)";
+  var color = pct > 80 ? "var(--danger)" : pct > 50 ? "var(--warn)" : "var(--gold)";
 
   var bd = usage.breakdown;
   var detail = Object.keys(bd).map(function(k){

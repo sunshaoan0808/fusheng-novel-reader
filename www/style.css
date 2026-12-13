@@ -119,7 +119,7 @@
   --line:#2d2720; --line-soft:#242019;
   --ink:#ece4d3; --ink-dim:#b3a88f; --ink-faint:#9a917e; /* faint 提亮：WCAG 4.5:1 底线 */
   --on-gold:#1c1407; --gold:#d4a24e; --gold-deep:#ad7f2f; --gold-soft:#f2ddab;
-  --red:#d07864; --green:#8fb573;
+  --red:#d07864; --green:#8fb573; --warn:#e0a84a; /* warn 兜底：主题脚本加载前 var(--warn) 不落空 */
   /* 语义别名（P0-29/P0-39/P0-3）：这三个变量被引用了十几次却从未定义。
      未定义变量在 computed-value 阶段整体失效 —— color:var(--muted) 不是"透明"，
      是整条声明作废，元素退回继承父色。这几个界面（穿越首页说明、世界 HUD、
