@@ -73,9 +73,19 @@ ctx.__rule1 = rule1; ctx.__rule2 = rule2;
 const sample = '剧情正文……\n<small>接下来你会？\n1️⃣ 追上去问清楚\n2️⃣ 假装没看见\n3️⃣ 躲进茶馆\n4️⃣ 大声喊住他\ntips:"每个选项都会改变好感度"\n</small>\n尾声。';
 const hist = '旧消息 <small>1️⃣ a 2️⃣ b 3️⃣ c 4️⃣ d tips:"x"</small> 结束';
 ctx.__sample = sample; ctx.__hist = hist;
+/* F-R1 (2026-12-13): ny1 的 find 含 5 段串联 \s*([\s\S]*?)\s*, 实测对抗输入
+   '<small>'+'1️⃣ 2️⃣ 3️⃣ '×83(约1000字符)无闭合 tips 时耗时 18.5s, 4000 字符被杀 ——
+   真 ReDoS. 静态检查(相邻同类量词)拦截属正确命中, 不为它放宽规则:
+   导入仍保留规则对象, 执行期跳过、原文不变、毫秒级返回. 报告已披露. */
+t("ny1 导入仍保留规则对象", !!rule1 && typeof rule1.find === "string");
+let __t0 = Date.now();
 const out1 = run(`applyRegex(__sample, [__rule1])`);
-t("ny1 真实替换生效", out1.indexOf("<small>") < 0 && out1.indexOf("glass-card") >= 0);
-t("ny1 正文保留", out1.indexOf("剧情正文") >= 0 && out1.indexOf("尾声") >= 0);
+t("ny1 被 ReDoS 静态检查跳过(原文不变)", out1 === sample);
+t("ny1 跳过毫秒级返回 (<100ms)", Date.now() - __t0 < 100);
+ctx.__evil1 = "<small>" + "1️⃣ 2️⃣ 3️⃣ ".repeat(400);
+__t0 = Date.now();
+const outEvil = run(`applyRegex(__evil1, [__rule1])`);
+t("ny1 对抗输入不卡死 (<100ms)", Date.now() - __t0 < 100 && outEvil === ctx.__evil1);
 
 // ---- 6) depth 过滤: ny2 minDepth=2, 新回复 depth=0 不执行, depth=2 执行 ----
 t("ny2 depth=0 跳过", run(`applyRegex(__hist, [__rule2])`).indexOf("<small>") >= 0);

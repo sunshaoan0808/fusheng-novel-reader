@@ -638,20 +638,167 @@ function applyRegex(text, rules, depth){
   /* v37 安全: r.find 来自导入的 ST 正则脚本(不可信)。JS 正则无超时, 灾难性回溯
    * (如 (a+)+$ 对长回复)会卡死 UI 线程, 故执行前做静态检查 + 文本截断。
    * 检查逻辑内联在本函数内(测试按函数名抽取执行, 不能依赖外部辅助符号)。 */
-  var RX_MAXLEN = 20000;          /* 单次替换的输入上限 */
-  /* 注意: 本函数被测试按大括号配对抽取执行, 函数体内不能出现字面大括号,
-     所以量词花括号用 fromCharCode 拼 */
+  var RX_MAXLEN = 20000;          /* 单次替换的输入上限(超长按块处理) */
+  var RX_SLOW_MS = 150;           /* F-R1: 单条规则单次执行超过此值即熔断, 之后永久跳过 */
+  /* 注意: 本函数被测试按大括号配对抽取执行, 函数体内的字符串/正则/注释里不能出现字面大括号,
+     所以花括号一律用 fromCharCode 拼 */
   var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
-  var reGroupQuant = new RegExp("\\([^()]*[+*][^()]*\\)\\s*[+*" + LB + "]");
-  var reAltQuant = new RegExp("\\([^()]*\\|[^()]*\\)\\s*[+*" + LB + "]");
-  var reDoubleQuant = new RegExp("[+*" + RB + "]\\s*[+*" + LB + "]");
+  var LS = null;
+  try{ LS = (typeof localStorage !== "undefined") ? localStorage : null; }catch(e){ LS = null; }
+  /* F-R1 退路: 设置里「停用全部正则脚本」开关, 开 = 全部跳过、原文返回 */
+  try{ if(LS && LS.getItem("nd_regex_off") === "1") return text; }catch(e){ /* 读失败按未停用, 静态检查仍兜底 */ }
+  /* F-R1 熔断名单: 曾经单次执行超时的 find 串 */
+  var slow = null;
+  function slowList(){
+    if(slow) return slow;
+    try{ slow = JSON.parse((LS && LS.getItem("nd_regex_slow")) || "[]") || []; }catch(e){ slow = []; }
+    if(!Array.isArray(slow)) slow = [];
+    return slow;
+  }
+  function markSlow(p){
+    var l = slowList();
+    if(l.indexOf(p) >= 0) return;
+    l.push(p);
+    if(l.length > 50) l.shift();
+    try{ if(LS) LS.setItem("nd_regex_slow", JSON.stringify(l)); }catch(e){ /* 落盘失败仅本次生效 */ }
+  }
+  /* F-R1 静态检查(按嵌套深度解析, 取代旧的三条单层启发式正则):
+   *  1) 嵌套量词: 分组内含量词, 分组本身又被大次数量词修饰, 如 (a+)+ / (\w+\s?)* / (a?) 重复 20 次;
+   *     含分支的分组被无界量词修饰, 如 (a|aa)+ 。小次数的 (\d 1到3 次 \.) 3 次 之类放行。
+   *  2) 相邻同类量词 X*X*: 两个大次数量词原子之间只隔可空原子, 且两者字符集有交集,
+   *     如 \d*\d*、.*.*、[a]*[a]*、\d+\s?\d+; 字符集交集用探针字符实测, 不靠字面比较。
+   *  3) 链式重叠: 同一序列里第三个与前者有交集的大次数量词(中间只隔有交集的必选原子),
+   *     如 .*a.*b.* , 多项式次数过高; 两个(如 <a>(.*?)</a>\s*<b>)放行, 由分块长度闸兜底。
+   *  4) 连续量词、量词前无原子、括号不配对: 直接拒绝。
+   * 普通(无量词无分支)分组展平参与相邻判定, 防 (\d*)(\d*)x 这种套括号绕过。 */
+  var QSTART = new RegExp("^\\" + LB + "(\\d+)(,(\\d*))?\\" + RB);
+  var SPECIAL = "\\^$.*+?()[]|/" + LB + RB;
+  var ANY = "[\\s\\S]";
+  var PROBE = "09az AZ_-.,!?*+()[]<>/\\\"':;=#@&%~`|^$\t\r\n中文「」，。！？…—" + LB + RB;
+  function readQ(p, i){
+    var c = p.charAt(i);
+    if(c === "*") return {min: 0, max: Infinity, len: 1};
+    if(c === "+") return {min: 1, max: Infinity, len: 1};
+    if(c === "?") return {min: 0, max: 1, len: 1};
+    if(c === LB){
+      var m = QSTART.exec(p.slice(i));
+      if(m) return {min: +m[1], max: m[2] ? (m[3] === "" ? Infinity : +m[3]) : +m[1], len: m[0].length};
+    }
+    return null;
+  }
+  var uCache = Object.create(null);
   function unsafePattern(p){
     p = String(p == null ? "" : p);
     if(!p || p.length > 200) return true;
-    if(reGroupQuant.test(p)) return true;   /* (a+)+ 型 */
-    if(reAltQuant.test(p)) return true;     /* (a|aa)+ 型 */
-    if(reDoubleQuant.test(p)) return true;  /* 连续量词 */
-    return false;
+    if(p in uCache) return uCache[p];
+    return (uCache[p] = rxUnsafe(p));
+  }
+  function rxUnsafe(p){
+    var probe = PROBE + p, mcache = Object.create(null), bad = false;
+    function mt(src){
+      if(src in mcache) return mcache[src];
+      var r = null;
+      try{ r = new RegExp("^(?:" + src + ")$", "i"); }catch(e){ r = null; }
+      return (mcache[src] = r);
+    }
+    function overlap(a, b){
+      var A = mt(a), B = mt(b);
+      if(!A || !B) return true;          /* 看不懂的原子按有交集处理(保守) */
+      for(var k = 0; k < probe.length; k++){
+        var ch = probe.charAt(k);
+        if(A.test(ch) && B.test(ch)) return true;
+      }
+      return false;
+    }
+    function cp(s){ return {prev: s.prev, adj: s.adj, chain: s.chain}; }
+    function frame(inh){ return {s: cp(inh), inh: cp(inh), first: null, alt: false, innerQ: false, innerMax: 0, look: false}; }
+    function feed(fr, src, q, zw){
+      if(fr.first === null && !zw) fr.first = src;
+      if(q){ fr.innerQ = true; if(q.max > fr.innerMax) fr.innerMax = q.max; }
+      if(zw) return;
+      var s = fr.s;
+      if(q && q.max > 8){
+        if(s.prev !== null && overlap(s.prev, src)){
+          if(s.adj){ bad = true; return; }      /* X*X* */
+          s.chain++;
+          if(s.chain >= 2){ bad = true; return; } /* 三连重叠 */
+        } else s.chain = 0;
+        s.prev = src; s.adj = true;
+      } else if(q && q.min === 0){
+        /* 可空原子: 不打断相邻关系 */
+      } else if(s.prev !== null){
+        if(overlap(s.prev, src)) s.adj = false;
+        else { s.prev = null; s.chain = 0; s.adj = false; }
+      }
+    }
+    var stack = [frame({prev: null, adj: false, chain: 0})], i = 0, n = p.length;
+    while(i < n && !bad){
+      var fr = stack[stack.length - 1], c = p.charAt(i), src = null, zw = false, grp = null;
+      if(c === "("){
+        var look = /^\(\?(?:[=!]|<[=!])/.test(p.slice(i, i + 4)), hdr = 1;
+        if(p.charAt(i + 1) === "?"){
+          var c2 = p.charAt(i + 2);
+          if(look) hdr = c2 === "<" ? 4 : 3;
+          else if(c2 === ":") hdr = 3;
+          else if(c2 === "<"){ var e1 = p.indexOf(">", i); hdr = e1 < 0 ? 3 : e1 - i + 1; }
+          else return true;
+        }
+        var nf = frame(fr.s); nf.look = look;
+        stack.push(nf); i += hdr; continue;
+      }
+      if(c === "|"){ fr.alt = true; fr.s = cp(fr.inh); i++; continue; }
+      if(c === ")"){
+        if(stack.length < 2) return true;
+        grp = stack.pop(); fr = stack[stack.length - 1]; i++;
+        zw = grp.look;
+        src = (grp.alt || grp.first === null) ? ANY : grp.first;
+      } else if(c === "^" || c === "$"){ zw = true; src = ""; i++; }
+      else if(c === "\\"){
+        var d = p.charAt(i + 1);
+        if(!d) return true;
+        if("dwsDWS".indexOf(d) >= 0){ src = "\\" + d; i += 2; }
+        else if(d === "b" || d === "B"){ zw = true; src = ""; i += 2; }
+        else if(/[1-9]/.test(d)){ src = ANY; i += 2; while(/[0-9]/.test(p.charAt(i))) i++; }
+        else if(d === "k"){ src = ANY; var e2 = p.indexOf(">", i); i = e2 < 0 ? i + 2 : e2 + 1; }
+        else if(d === "p" || d === "P"){
+          src = ANY; i += 2;
+          if(p.charAt(i) === LB){ var e3 = p.indexOf(RB, i); i = e3 < 0 ? i + 1 : e3 + 1; }
+        }
+        else if(d === "u"){ src = p.slice(i, i + 6); i += 6; }
+        else if(d === "x"){ src = p.slice(i, i + 4); i += 4; }
+        else if(d === "c"){ src = p.slice(i, i + 3); i += 3; }
+        else { src = "\\" + d; i += 2; }
+      } else if(c === "["){
+        var j = i + 1;
+        if(p.charAt(j) === "^") j++;
+        while(j < n && p.charAt(j) !== "]") j += (p.charAt(j) === "\\") ? 2 : 1;
+        if(j >= n) return true;
+        src = p.slice(i, j + 1); i = j + 1;
+      } else if(c === "."){ src = "."; i++; }
+      else if(readQ(p, i)) return true;      /* 量词前无原子 / 连续量词 */
+      else { src = SPECIAL.indexOf(c) >= 0 ? "\\" + c : c; i++; }
+      var q = readQ(p, i);
+      if(q){
+        i += q.len;
+        if(p.charAt(i) === "?") i++;          /* 惰性: 回溯代价不变, 照常判 */
+        if(readQ(p, i)) return true;           /* 连续量词 */
+      }
+      if(grp){
+        if(q && q.max > 1 && !grp.look){
+          if(grp.innerQ && (q.max > 8 || grp.innerMax > 8)) return true;  /* 嵌套量词 */
+          if(grp.alt && q.max > 8) return true;                           /* 分支 + 无界量词 */
+        }
+        if(grp.innerQ){ fr.innerQ = true; if(grp.innerMax > fr.innerMax) fr.innerMax = grp.innerMax; }
+        if(grp.look) continue;                 /* 零宽断言不参与相邻判定 */
+        if(!q && !grp.alt){                    /* 普通分组展平: 外层接续组内相邻状态 */
+          if(fr.first === null) fr.first = src;
+          fr.s = grp.s; continue;
+        }
+      }
+      feed(fr, src, q, zw);
+    }
+    if(bad) return true;
+    return stack.length !== 1;
   }
   if(!text || !rules || !rules.length) return text;
   /* ST 语义(engine.js): markdownOnly 只在 markdown 显示路径执行(本机气泡即 markdown
@@ -666,8 +813,12 @@ function applyRegex(text, rules, depth){
       if(r.minDepth != null && depth < r.minDepth) return;
       if(r.maxDepth != null && depth > r.maxDepth) return;
       if(unsafePattern(r.find)) return;   /* ReDoS 形态直接不执行 */
+      if(slowList().indexOf(String(r.find)) >= 0) return;   /* 曾超时被熔断 */
+      var t0 = Date.now();
       try{ out = out.replace(new RegExp(r.find, r.flags || "g"), r.replace == null ? "" : r.replace); }
       catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 非法正则跳过 */ }
+      /* JS 正则无法中断: 这一次冻住已无法挽回, 但熔断后不会每条回复都冻一次 */
+      if(Date.now() - t0 > RX_SLOW_MS){ markSlow(String(r.find)); console.warn('[fusheng] 正则规则执行过慢已熔断:', r.find); }
     });
     return out;
   }
