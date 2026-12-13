@@ -118,9 +118,8 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="rp/slopstat.js"></script>
 <script src="rp/bagquest.js"></script>
 <script src="rp/worlddocs.js"></script>
-<script src="rp/study.js"></script>
-<script src="rp/epub.js"></script>
-<script src="rp/study_visual.js"></script>
+<!-- PF-6：rp/study.js 同修引擎随 studyui 组懒加载（有学习数据时 idle 预热） -->
+<!-- PF-6：epub/study_visual/app_study 同修 UI 已移出首屏，点同修入口时 RP_LAZY.ensureGroup("studyui") 按需加载（入口桩在 rp/lazy.js）；引擎 rp/study.js 留首屏 -->
 <script src="rp/soul_orch.js"></script>
 <script src="rp/soul_config.js"></script>
 <script src="rp/soul_gen.js"></script>
@@ -161,12 +160,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="rp/aifill.js"></script>
 <script src="rp/store.js"></script>
 <script src="rp/limits.js"></script>
-<script src="rp/backup.js"></script>
-<script src="rp/backup_pkg.js"></script>
-<script src="rp/backup_restore.js"></script>
-<script src="rp/backup_bridge.js"></script>
-<script src="rp/backup_ui.js"></script>
-<script src="rp/backup_auto.js"></script>
+<!-- PF-6：backup* 备份与恢复已移出首屏，设置页打开时 RP_LAZY.ensureGroup("backup") 按需加载（自动备份开时 idle 预热） -->
 <script src="rp/appearance.js"></script>
 <script src="rp/traverse2.js"></script>
 <script src="rp/chat_candidates.js"></script>
@@ -181,8 +175,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="rp/wcoverride.js"></script>
 <script src="rp/cardoverride.js"></script>
 <script src="rp/classics.js"></script>
-<script src="rp/commands.js"></script>
-<script src="rp/assistant.js"></script>
+<!-- PF-6：commands/assistant 小助手引擎已移出首屏，openAssistant 时 RP_LAZY.ensureGroup("assistant") 按需加载 -->
 <script src="rp/worldsim.js"></script>
 <script src="rp/worldline.js"></script>
 <script src="rp/gift.js"></script>
@@ -245,22 +238,12 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="js/app_bagquest.js"></script>
 <script src="js/app_gallery.js"></script>
 <script src="js/app_reader.js"></script>
-<script src="js/app_study.js"></script>
 <script src="js/app_world.js"></script>
 <script src="js/app_worlddocs.js"></script>
 <script src="js/app_quickcfg.js"></script>
 <script src="js/app_relation.js"></script>
 <script src="app.js"></script>
-<script src="js/fspk_manifest.js"></script>
-<script src="js/fspk_zip.js"></script>
-<script src="js/fspk_store.js"></script>
-<script src="js/fspk_seal.js"></script>
-<script src="js/fspk_share.js"></script>
-<script src="js/fspk_export.js"></script>
-<script src="js/fspk_import.js"></script>
-<script src="js/fspk_entry.js"></script>
-<script src="js/fspk_preview.js"></script>
-<script src="js/fspk_book.js"></script>
+<!-- PF-6：fspk_* 剧本包已移出首屏，导入/分享/打开导入书时 RP_LAZY.ensureGroup("fspk") 按需加载（已有导入包时 idle 预热） -->
 <script src="js/a11y.js"></script>
 <button id="asst_fab" type="button" title="浮生小助手" aria-label="浮生小助手"></button>
 <script>document.getElementById("asst_fab").innerHTML = icon("asst-logo",34); document.getElementById("asst_fab").setAttribute("data-al","idle"); if(window.asstLogoBind) asstLogoBind();

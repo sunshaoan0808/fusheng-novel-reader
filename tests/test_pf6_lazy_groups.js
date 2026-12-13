@@ -1,0 +1,109 @@
+/* PF-6 脚本懒加载治性能门禁：studyui/fspk/backup 三组移出首屏。
+ * 断言：index.html 不再静态引入三组文件（资源数 198 -> <=185 的静态口径）、
+ * lazy.js 分组清单与原 index 顺序一致、入口桩齐全且桩能拉起分组后转交真实现、
+ * 自动备份置脏桩不丢 dirty。真机/浏览器行为由 e2e firstscreen + tongxiu + fspk-pack 验。 */
+const fs = require("fs");
+const vm = require("vm");
+const path = require("path");
+
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+
+const index = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
+const srcs = [...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
+
+const STUDYUI = ["rp/study.js", "rp/epub.js", "rp/study_visual.js", "js/app_study.js"];
+const FSPK = ["js/fspk_manifest.js", "js/fspk_zip.js", "js/fspk_store.js", "js/fspk_seal.js",
+  "js/fspk_share.js", "js/fspk_export.js", "js/fspk_import.js", "js/fspk_entry.js",
+  "js/fspk_preview.js", "js/fspk_book.js"];
+const BACKUP = ["rp/backup.js", "rp/backup_pkg.js", "rp/backup_restore.js",
+  "rp/backup_bridge.js", "rp/backup_ui.js", "rp/backup_auto.js"];
+const ASSISTANT = ["rp/commands.js", "rp/assistant.js"];
+const LAZY_ALL = [...STUDYUI, ...FSPK, ...BACKUP, ...ASSISTANT];
+
+for (const f of LAZY_ALL) t("index 不静态引入 " + f, !srcs.includes(f));
+t("index 不静态引入 rp/study.js（随 studyui 组，有学习数据 idle 预热）", !srcs.includes("rp/study.js"));
+t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
+/* 门禁资源数 198 = script 189 + 非 script 9（css/字体等）；阈值 185 => script <= 176 */
+t("静态 script 数 <= 176（资源数门禁 185 的静态口径）", srcs.length <= 176);
+for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
+
+/* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */
+function boot(storageSeed) {
+  const appended = [];
+  const store = Object.assign({}, storageSeed || {});
+  const listeners = {};
+  const document = {
+    readyState: "complete",
+    createElement() { return { onload: null, onerror: null, src: "", async: true }; },
+    head: {
+      appendChild(el) {
+        appended.push(el.src);
+        setTimeout(() => {
+          /* 模拟真文件加载后的全局定义，验桩转交 */
+          if (el.src === "js/app_study.js") sb.showStudy = function () { sb.__realShowStudy = (sb.__realShowStudy || 0) + 1; };
+          if (el.src === "rp/backup_ui.js") sb.RP_BACKUP_UI = { backupUiOpen: function () { sb.__realBackupOpen = (sb.__realBackupOpen || 0) + 1; } };
+          if (el.onload) el.onload();
+        }, 0);
+      }
+    },
+    documentElement: {},
+    addEventListener(name, fn) { (listeners[name] = listeners[name] || []).push(fn); }
+  };
+  const localStorage = {
+    getItem(k) { return k in store ? store[k] : null; },
+    setItem(k, v) { store[k] = String(v); },
+    removeItem(k) { delete store[k]; }
+  };
+  const sb = { console, setTimeout, clearTimeout, Promise, Math, JSON, Object, Array, String, document, localStorage };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(WWW, "rp", "lazy.js"), "utf8"), ctx, { filename: "lazy.js" });
+  return { sb, appended, store, listeners };
+}
+
+(async () => {
+  const { sb, appended, store } = boot();
+  const g = sb.RP_LAZY.groups;
+  t("studyui 分组清单/顺序", JSON.stringify(g.studyui) === JSON.stringify(STUDYUI));
+  t("fspk 分组清单/顺序", JSON.stringify(g.fspk) === JSON.stringify(FSPK));
+  t("backup 分组清单/顺序", JSON.stringify(g.backup) === JSON.stringify(BACKUP));
+  t("assistant 分组清单/顺序", JSON.stringify(g.assistant) === JSON.stringify(ASSISTANT));
+
+  for (const n of ["showStudy", "showStudyReview", "showStudyCoRead", "showStudyWeekly",
+                   "showStudyProfile", "studyOpenLesson", "studyCoreadEntryHTML",
+                   "studyShelfCardHTML", "fspkImportBarHTML", "backupUiCardHTML",
+                   "backupUiOpen", "__onFspkPending"])
+    t("入口桩存在 " + n, typeof sb[n] === "function");
+  t("RP_BACKUP_AUTO 桩存在", !!sb.RP_BACKUP_AUTO && typeof sb.RP_BACKUP_AUTO.markDirty === "function"
+    && typeof sb.RP_BACKUP_AUTO.markCritical === "function");
+
+  t("fspk 导入条桩含 data-fspk-import", typeof sb.fspkImportBarHTML==="function" && /data-fspk-import="pick"/.test(sb.fspkImportBarHTML()));
+  t("备份卡桩含打开按钮", typeof sb.backupUiCardHTML==="function" && /backupUiOpen\(\)/.test(sb.backupUiCardHTML()));
+  t("共读入口桩无原著返回空", typeof sb.studyCoreadEntryHTML==="function" && sb.studyCoreadEntryHTML(null) === "");
+  sb.jq = s => String(s).replace(/'/g, "\\'");
+  sb.icon = () => "<i></i>";
+  t("共读入口桩含 showStudyCoRead", typeof sb.studyCoreadEntryHTML==="function" && /showStudyCoRead\('up_1'/.test(sb.studyCoreadEntryHTML({ bookId: "up_1", title: "红楼梦" })));
+
+  /* markDirty 桩：未加载 backup 组也必须落 dirty */
+  if(sb.RP_BACKUP_AUTO) sb.RP_BACKUP_AUTO.markDirty("chat");
+  const st = JSON.parse(store["nd_backup_auto_v1"] || "{}");
+  t("markDirty 桩落 dirty", st.dirty === true && st.dirtyReason === "chat");
+  t("markDirty 不拉起 backup 组", !appended.some(s => s.indexOf("backup") >= 0));
+
+  /* showStudy 桩：拉 studyui 组（串行顺序）后转交真实现 */
+  if(typeof sb.showStudy==="function") sb.showStudy();
+  for (let i = 0; i < 200 && !sb.__realShowStudy; i++) await new Promise(r => setTimeout(r, 10));
+  t("showStudy 桩按序拉 studyui", JSON.stringify(appended.filter(s => STUDYUI.includes(s))) === JSON.stringify(STUDYUI));
+  t("showStudy 桩转交真实现一次", sb.__realShowStudy === 1);
+
+  /* backupUiOpen 桩：拉 backup 组后转交 */
+  if(typeof sb.backupUiOpen==="function") sb.backupUiOpen();
+  for (let i = 0; i < 200 && !sb.__realBackupOpen; i++) await new Promise(r => setTimeout(r, 10));
+  t("backupUiOpen 桩按序拉 backup", JSON.stringify(appended.filter(s => BACKUP.includes(s))) === JSON.stringify(BACKUP));
+  t("backupUiOpen 桩转交真实现一次", sb.__realBackupOpen === 1);
+
+  console.log(`pf6_lazy_groups: ${pass} pass, ${fail} fail`);
+  process.exit(fail ? 1 : 0);
+})();

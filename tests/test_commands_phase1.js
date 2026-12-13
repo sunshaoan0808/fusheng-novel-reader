@@ -249,9 +249,12 @@ function callSync(id, args){
   const asstSrc = fs.readFileSync(WWW + "/rp/assistant.js", "utf8");
   t("execPending 对写命令 await", /out = await tool\.run\(p\.args/.test(asstSrc));
   const idxHtml = fs.readFileSync(WWW + "/index.html", "utf8");
-  t("index.html 先加载 commands.js 再加载 assistant.js",
-    idxHtml.indexOf('src="rp/commands.js"') >= 0 &&
-    idxHtml.indexOf('src="rp/commands.js"') < idxHtml.indexOf('src="rp/assistant.js"'));
+  /* PF-6：commands/assistant 进 assistant 懒加载组，组内序 commands 先于 assistant */
+  const lazyC = fs.readFileSync(WWW + "/rp/lazy.js", "utf8");
+  t("assistant 懒加载组内先 commands.js 再 assistant.js（index 不静态引入）",
+    idxHtml.indexOf('src="rp/commands.js"') === -1 &&
+    lazyC.indexOf('"rp/commands.js"') >= 0 &&
+    lazyC.indexOf('"rp/commands.js"') < lazyC.indexOf('"rp/assistant.js"'));
 
   console.log(`commands_phase1: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);

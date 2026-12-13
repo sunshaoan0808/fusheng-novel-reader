@@ -3,7 +3,18 @@
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ===== 浮生小助手 UI (2026-10-07) ===== */
+/* PF-6：引擎 rp/commands.js+rp/assistant.js 已移出首屏（约 209KB）；
+ * openAssistant 先 ensureGroup("assistant") 再开抽屉，ASSISTANT 未就绪不拼 UI。 */
 window.openAssistant = ()=>{
+  if(typeof ASSISTANT === "undefined" && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureGroup){
+    RP_LAZY.ensureGroup("assistant").then(function(){ window.openAssistant(); }).catch(function(e){
+      try{ if(typeof toast === "function") toast("小助手加载失败：" + (e && e.message || e)); }catch(ignore){}
+    });
+    return;
+  }
+  openAssistantNow();
+};
+function openAssistantNow(){
   if(document.getElementById("asst_win")) return;
   /* P0-3：抽屉原先只有自己一层，右侧 12px 亮缝直接露出底层页面，观感像错位。
      补一层遮罩压暗，抽屉才有"浮起来"的层次。 */

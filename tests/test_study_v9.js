@@ -524,11 +524,12 @@ t("页面：大 epub 自动选第一章，选章切换文本，整本选项禁�
   assert(saved.title.includes("第 3 章"), saved.title);
 });
 
-t("接线：index 在 app_study 之前加载 rp/epub.js；页面引用 ND_EPUB 有守卫", () => {
+t("接线：studyui 懒加载组内 epub 先于 app_study；页面引用 ND_EPUB 有守卫", () => {
   const idx = fs.readFileSync(WWW + "/index.html", "utf8");
-  const iEpub = idx.indexOf('src="rp/epub.js"');
-  const iPage = idx.indexOf('src="js/app_study.js"');
-  assert(iEpub > 0 && iPage > iEpub, "epub 解析器要先于同修页面加载");
+  const lazy9 = fs.readFileSync(WWW + "/rp/lazy.js", "utf8");
+  const iEpub = lazy9.indexOf('"rp/epub.js"');
+  const iPage = lazy9.indexOf('"js/app_study.js"');
+  assert(idx.indexOf('src="rp/epub.js"') === -1 && iEpub > 0 && iPage > iEpub, "epub 解析器要先于同修页面加载（PF-6 组内序）");
   const src = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
   ["typeof ND_EPUB", "ND_EPUB.parse", "accept=\".md,.txt,.epub", "PDF 暂不支持", "studyImportPickChapter"]
     .forEach(s => assert(src.includes(s), "页面缺：" + s));

@@ -32,6 +32,8 @@ async function buildInPage(page, book, opts){
     images: (book.images || []).map(im => Object.assign({}, im, { bytes: Array.from(im.bytes || []) }))
   });
   const arr = await page.evaluate(async ({ b, o }) => {
+    /* PF-6：fspk 整组懒加载，构建样本前先拉组 */
+    if (window.RP_LAZY && RP_LAZY.ensureGroup) await RP_LAZY.ensureGroup("fspk");
     const bk = b;
     for (const im of bk.images || []) im.bytes = new Uint8Array(im.bytes);
     const pack = await window.FSPK_EXPORT.buildPack(bk, {

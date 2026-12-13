@@ -158,7 +158,11 @@ async function buildParsed(o){
   t("封面按包注入（coverFor）", bookSrc.indexOf("coverFor") >= 0);
   t("不新增 onclick 拼包字段", !/onclick=.*\$\{.*manifest/.test(bookSrc));
   const html = fs.readFileSync(path.join(__dirname, "../www/index.html"), "utf8");
-  t("index.html 接入 fspk_book.js（在 app.js 之后）", html.indexOf('js/fspk_book.js') > html.indexOf('src="app.js"'));
+  /* PF-6：fspk_book 在懒加载组末尾（拉组时 app.js 早已就绪），index 不静态引入 */
+  const lazyB = fs.readFileSync(path.join(__dirname, "../www/rp/lazy.js"), "utf8");
+  t("fspk_book 在 PF-6 懒加载组（组内最后）",
+    html.indexOf('src="js/fspk_book.js"') === -1
+    && lazyB.indexOf('"js/fspk_book.js"') > lazyB.indexOf('"js/fspk_preview.js"'));
 
   console.log(`\n${pass} passed / ${fail} failed`);
   process.exit(fail ? 1 : 0);
