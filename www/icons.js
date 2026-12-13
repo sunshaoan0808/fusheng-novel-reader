@@ -68,8 +68,84 @@ var P = {
 };
 /* 实心图标: stop(方块)、menu(省略号圆点)、play/pause */
 var FILLED = {stop:1, menu:1, play:1, pause:1};
+/* ===== 浮生小助手「月与书页」logo (2026-12-13) =====
+ * 暖金满月 + 墨弧环抱 + 展开书页，深墨底。内联 SVG，零依赖。
+ * icon("asst-logo", size) 与 window.asstLogo(size) 同源；入口按钮统一走这里。
+ * 五态动效（idle/think/speak/listen/done）由 asstLogoState() 写到宿主 data-al，
+ * 具体动画在 style.css，时长乘 --anim-mult，motion.css 的 reduced-motion 总闸统一关。 */
+var __asstLogoSeq = 0;
+function asstLogo(size){
+  size = size || 24;
+  var u = "al" + (++__asstLogoSeq);
+  var gm = u + "m", ga = u + "a", gh = u + "h";
+  return '<svg class="asst-logo ic" width="'+size+'" height="'+size+'" viewBox="0 0 64 64"'
+    + ' fill="none" aria-hidden="true" focusable="false">'
+    + '<defs>'
+    + '<radialGradient id="'+gm+'" cx="38%" cy="32%" r="74%">'
+    + '<stop offset="0" stop-color="#f8e7b4"/><stop offset=".52" stop-color="#e3b968"/><stop offset="1" stop-color="#c48d36"/>'
+    + '</radialGradient>'
+    + '<linearGradient id="'+ga+'" x1=".86" y1=".92" x2=".1" y2=".08">'
+    + '<stop offset="0" stop-color="#e8c273"/><stop offset=".38" stop-color="#c99a4a"/><stop offset=".7" stop-color="#6b5230"/><stop offset="1" stop-color="#2a2116"/>'
+    + '</linearGradient>'
+    + '<radialGradient id="'+gh+'"><stop offset="0" stop-color="#f2d68f" stop-opacity=".5"/>'
+    + '<stop offset=".55" stop-color="#d4a24e" stop-opacity=".16"/><stop offset="1" stop-color="#d4a24e" stop-opacity="0"/>'
+    + '</radialGradient>'
+    + '</defs>'
+    + '<circle class="al-disc" cx="32" cy="32" r="30" fill="#1a1510"/>'
+    + '<circle cx="32" cy="32" r="29.2" fill="none" stroke="#d4a24e" stroke-opacity=".22" stroke-width=".9"/>'
+    + '<circle class="al-halo" cx="32" cy="30" r="24" fill="url(#'+gh+')"/>'
+    + '<circle class="al-burst" cx="32" cy="30" r="23" fill="none" stroke="#f2d68f" stroke-width="1.1" opacity="0"/>'
+    + '<path class="al-arc" d="M44.4 53.1 A24.4 24.4 0 1 1 55 23.7" stroke="url(#'+ga+')" stroke-width="4" stroke-linecap="round" pathLength="1"/>'
+    + '<circle class="al-moon" cx="31.4" cy="29" r="13.4" fill="url(#'+gm+')"/>'
+    + '<ellipse class="al-sheen" cx="26" cy="24" rx="4.2" ry="2.8" fill="#fff6da" opacity=".22"/>'
+    + '<ellipse cx="43" cy="53.6" rx="13" ry="1.6" fill="#000" opacity=".36"/>'
+    + '<g class="al-pages">'
+    /* 书页：每侧三笔扇面，先铺墨色底描边把书页从墨弧亮部里衬出来，再压暖金细线。
+       合在一条 path 里（多段 M）才能让说话态整侧一起轻翻。 */
+    + '<path d="M42.5 51.8C37.5 49.6 32.2 48.8 26.6 49.6M42.5 50.4C37.8 47.8 32.6 46.6 27.2 47M42.5 49C38.2 46.2 33.2 44.6 28 44.6M42.5 51.8C47.5 49.6 52.8 48.8 58.4 49.6M42.5 50.4C47.2 47.8 52.4 46.6 57.8 47M42.5 49C46.8 46.2 51.8 44.6 57 44.6" stroke="#1a1510" stroke-width="2.6" stroke-linecap="round" opacity=".7"/>'
+    + '<path class="al-page al-page-l" d="M42.5 51.8C37.5 49.6 32.2 48.8 26.6 49.6M42.5 50.4C37.8 47.8 32.6 46.6 27.2 47M42.5 49C38.2 46.2 33.2 44.6 28 44.6" stroke="#f8e7b4" stroke-width="1.4" stroke-linecap="round"/>'
+    + '<path class="al-page al-page-r" d="M42.5 51.8C47.5 49.6 52.8 48.8 58.4 49.6M42.5 50.4C47.2 47.8 52.4 46.6 57.8 47M42.5 49C46.8 46.2 51.8 44.6 57 44.6" stroke="#f8e7b4" stroke-width="1.4" stroke-linecap="round"/>'
+    + '<path d="M42.5 48.6v3.8" stroke="#1a1510" stroke-width="1.7" stroke-linecap="round"/>'
+    + '</g>'
+    + '</svg>';
+}
+window.asstLogo = asstLogo;
+/* 把状态写到入口宿主的 data-al 上；done 是一次性绽放，1.5s 后自动落回 idle/listen。 */
+var __alDoneT = 0;
+window.asstLogoState = function(state){
+  state = state || "idle";
+  var ids = ["asst_fab", "tbasst", "asst_brand_logo"];
+  for(var i = 0; i < ids.length; i++){
+    var el = document.getElementById(ids[i]);
+    if(el && el.querySelector && el.querySelector(".asst-logo")) el.setAttribute("data-al", state);
+  }
+  if(state === "done"){
+    clearTimeout(__alDoneT);
+    __alDoneT = setTimeout(function(){
+      if(window.__asstBusy) return;
+      var inp = document.getElementById("asst_in");
+      var focused = false;
+      try{ focused = !!(inp && document.activeElement === inp); }catch(e){}
+      window.asstLogoState(focused ? "listen" : "idle");
+    }, 1500);
+  }
+};
+/* 入口初始化 + 输入框焦点绑定（面板动态创建，openAssistant 里再调一次） */
+window.asstLogoBind = function(){
+  var fab = document.getElementById("asst_fab");
+  if(fab && !fab.getAttribute("data-al")) fab.setAttribute("data-al", "idle");
+  var tb = document.getElementById("tbasst");
+  if(tb && !tb.getAttribute("data-al")) tb.setAttribute("data-al", "idle");
+  var inp = document.getElementById("asst_in");
+  if(inp && !inp.__alBound){
+    inp.__alBound = 1;
+    inp.addEventListener("focus", function(){ if(!window.__asstBusy) window.asstLogoState("listen"); });
+    inp.addEventListener("blur", function(){ if(!window.__asstBusy) window.asstLogoState("idle"); });
+  }
+};
 window.icon = function(name, size){
   size = size || 18;
+  if(name === "asst-logo") return asstLogo(size);
   var inner = P[name] || "";
   var filled = !!FILLED[name];
   return '<svg class="ic" width="'+size+'" height="'+size+'" viewBox="0 0 24 24"'

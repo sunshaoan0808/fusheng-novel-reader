@@ -2481,7 +2481,7 @@ async function showTraverseChat(cfg){
   <h3>穿越</h3>
   <div id="chat_model_slot"></div>
   <button class="ditem" onclick="toggleDrawer(false);travRegexEditor()">${icon("type")} 正则替换</button>
-  <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("lightbulb")} 浮生小助手</button>
+  <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
   <button class="ditem" onclick="toggleDrawer(false);showSystem()">${icon("settings")} prompt 预览</button>
   <button class="ditem" onclick="toggleDrawer(false);exportChat()">${icon("download")} 复制聊天记录</button>
   <button class="ditem danger" onclick="toggleDrawer(false);travEnd()">${icon("x")} 结束穿越</button>

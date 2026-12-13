@@ -17,7 +17,7 @@ window.openAssistant = ()=>{
   w.setAttribute("role","dialog");
   w.setAttribute("aria-modal","true");
   w.setAttribute("aria-label","浮生小助手");
-  w.innerHTML = `<div class="asst_head"><span>浮生小助手</span>
+  w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>浮生小助手</span>
     <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
       aria-label="查看助手上下文">👁 上下文</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="asstClearHistory()"
@@ -37,6 +37,7 @@ window.openAssistant = ()=>{
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();
   renderAsstChips();
+  try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
   try{
     var _pl = ASSISTANT.getPlan();
     if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
@@ -50,6 +51,7 @@ window.openAssistant = ()=>{
 };
 window.closeAssistant = ()=>{
   __asstImm = null;
+  try{ if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
   var w = document.getElementById("asst_win"); if(w) unmountModal(w);
   var s = document.getElementById("asst_scrim"); if(s) unmountModal(s);
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
@@ -584,7 +586,7 @@ function asstHooks(think){
   return {onSay: function(t){ asstSay(t, false); },
     onTool: function(name, label){ asstToolLine(name, label); if(think) think.textContent = "正在查证…"; },
     onStep: function(n, cap){ if(think) think.textContent = "正在查证（第 " + n + " 步）…"; },
-    onToken: function(txt){ if(think && txt) think.textContent = txt; },
+    onToken: function(txt){ if(think && txt) think.textContent = txt; if(txt){ try{ if(window.asstLogoState) asstLogoState("speak"); }catch(e){} } },
     shouldStop: function(){ return stopped; },
     onPlan: asstPlanRender, callChat: callChat,
     callChatStream: (typeof RP_NET !== "undefined" && RP_NET.stream) ? callChatStream : null,
@@ -599,6 +601,7 @@ window.asstExecPending = async (cardEl)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
   __asstBusy = true;
+  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
   var think = asstSay("执行中…", false);
   var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
   asstSetStopVisible(true);
@@ -613,6 +616,7 @@ window.asstExecPending = async (cardEl)=>{
   }finally{
     __asstBusy = false;
     asstSetStopVisible(false);
+    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
   }
 };
 window.sendAssistant = async ()=>{
@@ -620,6 +624,7 @@ window.sendAssistant = async ()=>{
   var inp = document.getElementById("asst_in"); if(!inp) return;
   var text = inp.value.trim(); if(!text) return;
   __asstBusy = true;
+  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
   inp.value = "";
   asstSay(text, true);
   var think = asstSay("想一想…", false);
@@ -641,6 +646,7 @@ window.sendAssistant = async ()=>{
   }finally{
     __asstBusy = false;
     asstSetStopVisible(false);
+    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
   }
 };
 /* ===== 统一聊天设置面板 (2026-10-07, 借鉴 Marinara Chat Settings) =====
