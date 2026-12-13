@@ -3,24 +3,13 @@
  * 本文件载入期不调用任何其它分段里的东西（见 js/INDEX.md 加载规则）。 */
 
 /* ---------- 角色画像 ---------- */
-/* 内置画像里的「白底线描/木刻」（PIL 灰度均值 > 0.6，2026-10-23 离线测得）。
-   深色界面上直接铺白底图是一块刺眼的灰板，这类图改成「反相 + 滤色」只留墨线；
-   彩色/深底画像正常叠。真机 WebView 走 file://，canvas 取像素会被污染，没法运行时测，只能离线标。 */
-const UI_LIGHT_ART = new Set([
-  "data/charimg/honglou/jiabaoyu.jpg", "data/charimg/honglou/jiamu.jpg", "data/charimg/honglou/lindaiyu.jpg",
-  "data/charimg/honglou/liulaolao.jpg", "data/charimg/honglou/qingwen.jpg", "data/charimg/honglou/qinzhong.jpg",
-  "data/charimg/honglou/wangfuren.jpg", "data/charimg/honglou/wangxifeng.jpg", "data/charimg/honglou/xiren.jpg",
-  "data/charimg/honglou/xuebaochai.jpg", "data/charimg/shuihu/gongsunsheng.jpg", "data/charimg/shuihu/likui.jpg",
-  "data/charimg/shuihu/linchong.jpg", "data/charimg/shuihu/lujunyi.jpg", "data/charimg/shuihu/songjiang.jpg",
-  "data/charimg/shuihu/wusong.jpg", "data/charimg/shuihu/wuyong.jpg"
-]);
 /* 角色的画像：卡自带 img/avatar（导入卡、写卡）优先，否则查内置 CHARIMG。
-   返回 {url, light, own}；own=卡自带（多为头像式构图，可直接裁成小头像）。 */
+   own=卡自带（多为头像式构图，可直接裁成小头像）。 */
 function charPortrait(runId, name){
   let card = null;
   try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const own = card && (card.img || card.avatar);
-  if(own) return {url: String(own), light: false, own: true};
+  if(own) return {url: String(own), own: true};
   let novel = (card && card.novel) || "";
   try{
     if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
@@ -29,7 +18,7 @@ function charPortrait(runId, name){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let url = "";
   try{ url = charImg(novel, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return url ? {url: url, light: UI_LIGHT_ART.has(url), own: false} : null;
+  return url ? {url: url, own: false} : null;
 }
 /* 内置头像（data/avatars.js CHARAVATAR）：小说名解析与 charPortrait 同链（卡→INDEX→allChars） */
 function charAvatarUrl(runId, name){
@@ -137,7 +126,7 @@ function paintChatPortrait(){
      说话人一切换立绘先消失再出现, 群聊连闪。 */
   const probe = new Image();
   probe.onload = ()=>{ if(el.dataset.url !== url) return;
-    el.style.backgroundImage = `url("${url}")`; el.classList.toggle("inv", !!p.light); el.classList.add("on");
+    el.style.backgroundImage = `url("${url}")`; el.classList.add("on");
     if(bg && bg.classList) bg.classList.add("has-por"); };
   probe.onerror = ()=>{ if(el.dataset.url === url){ el.style.backgroundImage = ""; el.classList.remove("on"); } };
   probe.src = url;
@@ -389,7 +378,7 @@ function charHeroHTML(runId, nm, card, run){
   let st = null;
   try{ st = (typeof RP_STATS !== "undefined") ? RP_STATS.get(runId, nm) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const img = p
-    ? `<div class="chx-img${p.light ? " light" : ""}${p.own ? " own" : ""}" style="background-image:url(&quot;${esc(p.url)}&quot;)" role="img" aria-label="${esc(nm)}的画像"></div>`
+    ? `<div class="chx-img${p.own ? " own" : ""}" style="background-image:url(&quot;${esc(p.url)}&quot;)" role="img" aria-label="${esc(nm)}的画像"></div>`
     : `<div class="chx-img chx-noimg" aria-hidden="true"></div>`;
   return `<section class="chx" aria-label="${esc(nm)}">${img}<div class="chx-fade" aria-hidden="true"></div>`
     + `<button class="chx-back" onclick="detailBack()" aria-label="返回">${icon("back", 20)}</button>`
