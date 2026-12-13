@@ -291,6 +291,8 @@ function importIssues(items){
       severity: (it.severity === "high" || it.severity === "low") ? it.severity : "mid",
       status: (it.status === "fixed" || it.status === "verified") ? it.status : "open",
       fix: String(it.fix || "").slice(0, 120),
+      /* F-L1：外来条目标记来源、默认不参与纠偏回注，须用户逐条显式启用 */
+      origin: "import", enabled: false,
       srcIds: Array.isArray(it.srcIds) ? it.srcIds.slice(0, 20) : [] });
     added++;
   });
@@ -300,6 +302,12 @@ function importIssues(items){
 function setIssueStatus(id, status){
   var list = loadIssues();
   list.forEach(function(x){ if(x.id === id) x.status = status; });
+  saveIssues(list);
+}
+/* F-L1：导入条目的逐条注入许可（本机条目无此字段，恒参与） */
+function setIssueEnabled(id, on){
+  var list = loadIssues();
+  list.forEach(function(x){ if(x.id === id) x.enabled = !!on; });
   saveIssues(list);
 }
 function delIssue(id){
@@ -461,11 +469,17 @@ function analyze(completeFn, cfg, n, ids){
  * 诊断发现问题后，扮演侧每轮把纠正指令压尾注入；下一次诊断复查判 gone
  * （条目 verified）后自动停止注入——监测→纠正→复检的闭环在此成立。 */
 var JKEY = "nd_ailog_inject";
-function injectEnabled(){ try{ return localStorage.getItem(JKEY) !== "0"; }catch(e){ return true; } }
+/* 安全审计 F-L1（2026-12-13）：默认关 + fail-closed——键缺失或读取异常一律视为关闭，
+ * 须用户显式开启（旧实现键缺失=开，导入的纠偏条目未经验收就注入提示词）。 */
+function injectEnabled(){ try{ return localStorage.getItem(JKEY) === "1"; }catch(e){ return false; } }
 function setInjectEnabled(on){ try{ localStorage.setItem(JKEY, on ? "1" : "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function directives(){
   var sevRank = { high: 0, mid: 1, low: 2 };
-  var list = loadIssues().filter(function(x){ return x.status !== "verified"; });
+  var list = loadIssues().filter(function(x){
+    if(x.status === "verified") return false;
+    if(x.origin === "import" && x.enabled !== true) return false;  /* F-L1：导入条目未显式启用不注入 */
+    return true;
+  });
   list.sort(function(a, b){
     var ra = (sevRank[a.severity] != null ? sevRank[a.severity] : 1);
     var rb = (sevRank[b.severity] != null ? sevRank[b.severity] : 1);
@@ -495,7 +509,7 @@ return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: ge
   clear: clear, stats: stats, exportObj: exportObj, analyze: analyze,
   loadAnalyses: loadAnalyses, splitThink: splitThink, _ingest: ingest,
   getDiagModel: getDiagModel, setDiagModel: setDiagModel,
-  loadIssues: loadIssues, setIssueStatus: setIssueStatus, delIssue: delIssue,
+  loadIssues: loadIssues, setIssueStatus: setIssueStatus, setIssueEnabled: setIssueEnabled, delIssue: delIssue,
   openIssues: openIssues, addIssues: addIssues, parseIssues: parseIssues,
   parseVerdicts: parseVerdicts, applyVerdicts: applyVerdicts,
   getLastReview: function(){ return lastReview; },
