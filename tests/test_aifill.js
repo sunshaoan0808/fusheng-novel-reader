@@ -106,12 +106,12 @@ t("成功时按钮恢复", b2.disabled === false && b2.innerHTML === "✨AI");
 t("prompt 含字段说明", gotPrompt.indexOf("2~8个字") >= 0);
 /* textarea 走 800 maxTokens */
 let gotMax = 0;
-ctx.RP_NET.complete = async (cfg, msgs, temp, ov, ex) => { gotMax = ex.maxTokens; return "y"; };
+ctx.RP_NET.complete = async (cfg, msgs, temp, ov, ex) => { gotMax = ex.maxTokens; gotPrompt = msgs[0].content; return "y"; };
 const ta = mkEl("textarea", "已有内容", "");
 ctx._els["l_content"] = ta;
 await ctx.RP_AIFILL.fill({innerHTML: "x", disabled: false}, "l_content", "内容", "说明", "");
 t("textarea 用 800 maxTokens", gotMax === 800);
-t("已有内容时 prompt 要求续写", true); /* 由 _buildPrompt 覆盖 */
+t("已有内容时 prompt 要求续写", gotPrompt.indexOf("[用户已写的内容") >= 0 && gotPrompt.indexOf("已有内容") >= 0);
 /* 模型抛错 */
 ctx.RP_NET.complete = async () => { throw new Error("500"); };
 const b3 = {innerHTML: "✨AI", disabled: false};

@@ -29,7 +29,7 @@ G.endDebate(CH);
 /* 28 */ G.setMood(CH, "欢乐"); t("28. 情绪", G.getMood(CH) === "欢乐");
 /* 29 */ G.injectEvent(CH, "天降陨石"); t("29. 事件注入", G.peekEvents(CH).length === 1 && G.popEvent(CH).text === "天降陨石");
 /* 30 */ G.setShareMem(CH, false); t("30. 记忆共享", !G.isShareMem(CH)); G.setShareMem(CH, true);
-/* 31 */ G.checkpoint(CH, [1,2]); t("31. 存档点", true);
+/* 31 */ t("31. 存档点", G.checkpoint(CH, [1,2]) === 0);
 /* 32 */ t("32. 回放", G.replayRange([1,2,3,4], 1, 3).length === 2);
 /* 33 */ G.setWordLimit(CH, 10); t("33. 字数限制", G.trimToLimit(CH, "1234567890123").length === 11);
 /* 34 */ t("34. 敏感词", G.filterBad(CH, "你傻逼").indexOf("傻逼") < 0);

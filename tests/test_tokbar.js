@@ -74,8 +74,9 @@ t("tokCount 100%超限类", els["out"].innerHTML.indexOf("over") >= 0);
 t("tokCount超限提示文案", els["out"].innerHTML.indexOf("已超上下文") >= 0);
 
 // 缺失元素不抛错
+const beforeMissing = els["out"].innerHTML;
 vm.runInContext("tokCount('nope','alsono')", ctx);
-t("tokCount缺失元素不崩", true);
+t("tokCount缺失元素不崩且不误写他人输出", els["out"].innerHTML === beforeMissing);
 
 // 剧情线/Persona 编辑器模板里挂了 tokCount
 const src = __appSource(WWW);

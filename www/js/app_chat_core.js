@@ -13,6 +13,9 @@ function chatBookName(runId, novel){
 const CFG_KEY = "nd_api_cfg_v1";
 const RPCFG_KEY = "nd_rp_cfg_v1";
 const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))||{} }catch(e){ c={} }
+  /* T-3(2026-12-13): 旧表单的 Key 只属于它保存时的 base；地址变过就不带旧 Key。
+   * 必须在下面厂家指派覆盖之前做——指派自带 base/key，不能被旧 keyBase 误伤。 */
+  try{ if(typeof RP_KEYBIND !== "undefined") c = RP_KEYBIND.scope(c); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 多厂家用途指派覆盖 (2026-11-28): 指派优先于旧表单; 未指派的用途保持旧值。
    * 生图覆盖 imgBase/imgKey/imgModel 并切到 api 来源; TTS 只记 ttsBase/ttsKey,
    * 由 app_tts 在调用时拼路由 (不污染聊天 base/key)。 */

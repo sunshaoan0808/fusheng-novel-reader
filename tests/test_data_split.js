@@ -163,7 +163,7 @@ function deepEq(a, b) {
       })());
     t("D11 原版 run 在拼回后齐全", origIds.every(id => !!merged.runs[id]));
   } else {
-    t("D8-D11 git 不可用，跳过", true);
+    console.log("skip - D8-D11: git 不可用");
   }
 
   /* ---- 4) RP_LAZY.ensureRun ---- */

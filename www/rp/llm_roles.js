@@ -44,7 +44,7 @@ function addProvider(p){
     if(a[i].base === base && a[i].key === key && base) return a[i].id; /* 同址同 Key 去重 */
   }
   var item = {id: newId(), name: String((p && p.name) || "未命名厂家").trim() || "未命名厂家",
-    base: base, key: key, models: (p && Array.isArray(p.models)) ? p.models.slice() : []};
+    base: base, key: key, keyBase: key ? base : "", models: (p && Array.isArray(p.models)) ? p.models.slice() : []};
   a.push(item); saveProviders(a);
   return item.id;
 }
@@ -54,7 +54,11 @@ function updateProvider(id, patch){
     if(a[i].id !== id) continue;
     if(patch.name != null) a[i].name = String(patch.name).trim() || a[i].name;
     if(patch.base != null) a[i].base = String(patch.base).trim();
-    if(patch.key != null && patch.key !== "") a[i].key = String(patch.key); /* 空 = 不修改 */
+    if(patch.key != null && patch.key !== ""){ a[i].key = String(patch.key); a[i].keyBase = a[i].base; } /* 空 = 不修改 */
+    /* T-3: 地址变了但没重填 Key => 旧 Key 不属于新地址，清空 */
+    else if(patch.base != null && a[i].key && a[i].keyBase && String(a[i].keyBase).trim().replace(/\/+$/, "") !== String(a[i].base).trim().replace(/\/+$/, "")){
+      a[i].key = ""; a[i].keyBase = "";
+    }
     if(Array.isArray(patch.models)) a[i].models = patch.models.slice();
     saveProviders(a); return true;
   }
@@ -85,7 +89,9 @@ function resolve(role){
   if(!r || !r.pid) return null;
   var p = providerById(r.pid);
   if(!p || !p.base || !p.key) return null;
-  return {base: p.base, key: p.key, model: r.model || "", provider: p.name, pid: p.id, source: "role"};
+  /* T-3: 厂家记录的 Key 若仍绑定旧地址，不随新 base 发出 */
+  if(p.keyBase && String(p.keyBase).trim().replace(/\/+$/, "") !== String(p.base).trim().replace(/\/+$/, "")) return null;
+  return {base: p.base, key: p.key, keyBase: p.keyBase || p.base, model: r.model || "", provider: p.name, pid: p.id, source: "role"};
 }
 
 /* 拉取厂家模型列表 (OpenAI 兼容 GET /models), 成功后存入厂家记录 */

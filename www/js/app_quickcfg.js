@@ -84,7 +84,8 @@ window.quickCfgSave = async function(){
   var typed = quickCfgVal("qc_key");
   var prev = {};
   try{ prev = (typeof getCfg === "function") ? (getCfg() || {}) : {}; }catch(e){ prev = {}; }
-  var key = typed || String(prev.key || "");
+  /* T-3: 改地址且未重填 Key 时不复用旧地址的 Key */
+  var key = (typeof RP_KEYBIND !== "undefined") ? RP_KEYBIND.resolveKey(prev, base, typed) : (typed || String(prev.key || ""));
   var issues = [];
   if(!base) issues.push({ id: "qc_base", msg: "请填写接口地址。" });
   else if(!/^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/i.test(base)) issues.push({ id: "qc_base", msg: "接口地址要完整的 http:// 或 https:// 链接。" });
@@ -99,7 +100,7 @@ window.quickCfgSave = async function(){
     var ok = await uiConfirm("接口地址不安全", "当前是 http://，API Key 会以明文传输。仍要保存吗？", "仍要保存");
     if(!ok) return false;
   }
-  var next = Object.assign({}, prev, { base: base, key: key, model: model });
+  var next = Object.assign({}, prev, { base: base, key: key, keyBase: key ? base : "", model: model });
   var saved = false;
   try{ saved = (typeof saveCfg === "function") ? (saveCfg(next) === true) : false; }catch(e){ saved = false; }
   if(!saved) return false;

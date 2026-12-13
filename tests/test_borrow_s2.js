@@ -55,9 +55,9 @@ t("flairInstr 未知档返回空", PM.flairInstr("xxx") === "");
 const card = {name: "阿茶", fields: {core_identity: "茶馆老板"}, flair: "roleplay", tags: ["傲娇", "毒舌"]};
 const sys = PM.buildMessages(card, {novel: "测试", history: [], sceneText: "雨夜，屋顶，两个人"}, {}).messages
 .filter(m => m.role === "system").map(m => m.content).join("\n");
-t("文风段进 system", sys.includes(""));
+t("文风段进 system", sys.includes("【文风·扮演】"));
 t("行为标签进 system", sys.includes("傲娇、毒舌"));
-t("高权重场景进 system", sys.includes(""));
+t("高权重场景进 system", sys.includes("【当前场景（高权重）】") && sys.includes("雨夜，屋顶，两个人"));
 const iId = sys.indexOf("你是阿茶"), iScene = sys.indexOf("【当前场景");
 t("场景段在 identity 之后", iId >= 0 && iScene > iId);
 const sys2 = PM.buildMessages({name: "阿茶", fields: {}}, {novel: "t", history: []}, {}).messages

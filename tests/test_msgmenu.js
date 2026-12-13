@@ -123,7 +123,7 @@ t("群聊pin不写记忆", store["nd_mem2_r1_null"] === before);
 
 // ---- 关闭不抛错 ----
 vm.runInContext("msgSheet(false)", ctx);
-t("关闭sheet不崩", true);
+t("关闭sheet后压暗状态回到 chat", ctx.document.body.dataset.dimstate === "chat");
 
 // ---- renderChat 模板带长按绑定 ----
 const src = __appSource(WWW);
