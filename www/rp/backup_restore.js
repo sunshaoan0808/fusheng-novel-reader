@@ -10,11 +10,13 @@
  *   · 平行存档：按 id 合并、追加不删，同 id 取 ts 较新者；nd_branchsrc 逐键补缺。
  *   · 长期记忆：short 按 id 并集去重；event3/record3 按 id（updatedAt 新者胜）；
  *     profile3 事实按文本并集；其余字段空不覆盖非空。
- *   · 角色卡：同名/同 id 且内容不同 -> 保留两者（导入卡名与 id 加后缀），绝不静默覆盖。
+ *   · 角色卡：同名/同 id 且内容不同 -> 保留两者（导入卡名加后缀；id 撞了才加后缀），绝不静默覆盖。
  *   · 剧本包：按 pkgId 覆盖，索引 nd_package_index 按 id 并集。
  *   · 配置/偏好：逐字段合并，空值不覆盖非空（被 __redacted 的 Key 就是空串，天然不覆盖）。
  *   · 世界书：条目按标题/首个触发词覆盖，内容全等去重。
  * 版本/schema 不符、篡改包 -> verify 阶段抛错，**零存储写入**（快照也不会写）。
+ * 已知偏离（均写进 notes，不静默）：schema 只认完全相等，旧版包迁移器尚未实现；
+ * 包内 blobs/* 附件不写回（当前 App 打包不产生附件）；单项 scope 是"存储键"粒度。
  * 写入期失败（配额/IO）-> resolve {ok:false, snapshot, rollback, written}，不抛到 UI；
  * rollback() 读回快照后按原样覆盖并删除快照外的新键，把受影响域退回恢复前。
  * Node 测试可注入 storage / store / bridge / b1 / pkg（见 opts）。 */
@@ -383,6 +385,8 @@ function _selectPayload(unpacked, opts, notes){
   }
   if(scope === "character")
     notes.push("按角色范围只覆盖角色卡/聊天/存档/记忆（含该角色的穿越会话组）；配置、偏好、剧本包等未选域不动。");
+  if(scope === "item")
+    notes.push("单项恢复是存储键粒度：若该键本身是整表（角色卡库/存档数组），仍按整表合并规则写入。");
   return { scope: scope, character: ch, itemKey: itemKey, byDomain: byDomain };
 }
 
@@ -565,7 +569,8 @@ function _unpack(ctx, input){
   return Promise.resolve(ctx.pkg.unpackBackup(bytes)).then(function(u){
     var want = (ctx.b1.SCHEMA != null) ? ctx.b1.SCHEMA : ctx.pkg.SCHEMA;
     if(u.schema !== want)
-      throw fail("备份包 schema " + u.schema + " 与当前数据层 " + want + " 不符，拒绝落盘。", "schema");
+      throw fail("备份包 schema " + u.schema + " 与当前数据层 " + want + " 不符，拒绝落盘"
+        + (u.schema > want ? "（请升级 App 后再恢复）。" : "（旧版包迁移器未实现）。"), "schema");
     return u;
   });
 }
@@ -609,6 +614,8 @@ function restore(input, opts){
     if(!unpacked || !unpacked.domains || !Object.keys(unpacked.domains).length)
       throw fail("备份包里没有可恢复的数据域。", "empty");
     st.inc = (unpacked.includes && typeof unpacked.includes === "object") ? unpacked.includes : null;
+    var nb = (unpacked.blobs && typeof unpacked.blobs === "object") ? Object.keys(unpacked.blobs).length : 0;
+    if(nb) notes.push("备份包含 " + nb + " 个附件（blobs/*），本次未写回：附件正文需另落文件层，当前不支持。");
     st.sel = _selectPayload(unpacked, opts, notes);
     if(opts.skipSnapshot){
       notes.push("跳过恢复前快照（内部 rollback 调用）。");
