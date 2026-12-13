@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
             });
         }
         /* P1 F-B1: 原生请求通道主机白名单，仅放行 OpenCode Go 网关（与 apihdr.js isGo 同口径）。 */
-        private static boolean ndFetchUrlAllowed(String url){
+        private boolean ndFetchUrlAllowed(String url){
             try {
                 java.net.URL u = new java.net.URL(url);
                 if(!"https".equals(u.getProtocol())) return false;
@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
                 return p.equals("/zen/go") || p.startsWith("/zen/go/");
             } catch (Exception e) { return false; }
         }
-        private static boolean ndFetchHeaderBlocked(String k){
+        private boolean ndFetchHeaderBlocked(String k){
             if(k == null) return true;
             String l = k.trim().toLowerCase(java.util.Locale.ROOT);
             return l.isEmpty() || l.equals("host") || l.equals("cookie") || l.equals("cookie2")
