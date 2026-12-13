@@ -30,6 +30,21 @@ window.aiLogIssueDel = (id)=>{
   RP_AILOG.delIssue(id);
   showAiLog();
 };
+/* 安全审计 F-L1：导入条目逐条显式启用后才参与纠偏回注 */
+window.aiLogIssueToggleEnable = async (id)=>{
+  const it = RP_AILOG.loadIssues().find(x=>x.id === id);
+  if(!it || it.origin !== "import") return;
+  if(it.enabled !== true){
+    const body = `<div class="kv">启用后，以下纠正指令会注入后续聊天提示词（仍受「纠偏回注」总开关约束）：</div><div class="kv" style="margin-top:6px">${esc(String(it.fix || it.title || ""))}</div>`;
+    if(!(await uiConfirm("启用导入条目", body, "启用注入"))) return;
+    RP_AILOG.setIssueEnabled(id, true);
+    rpToast("已启用该导入条目的注入");
+  }else{
+    RP_AILOG.setIssueEnabled(id, false);
+    rpToast("已停用该导入条目的注入");
+  }
+  showAiLog();
+};
 /* 台账条目跳来源记录（证据链接） */
 window.aiLogIssueSrc = (id)=>{
   const it = RP_AILOG.loadIssues().find(x=>x.id === id);
@@ -42,9 +57,15 @@ window.aiLogImportFile = (input)=>{
   const f = input && input.files && input.files[0];
   if(!f) return;
   const rd = new FileReader();
-  rd.onload = ()=>{
+  rd.onload = async ()=>{
     try{
       const obj = JSON.parse(String(rd.result || ""));
+      /* 安全审计 F-L1：导入前列出全部 fix 原文让用户确认；导入条目默认不参与纠偏回注 */
+      const iss = (obj && Array.isArray(obj.issues)) ? obj.issues : [];
+      const fixes = iss.map(it=>String((it && (it.fix || it.title)) || "").slice(0, 120)).filter(Boolean);
+      const body = `<div class="kv">将导入台账 ${iss.length} 条。导入条目<b>默认不会注入</b>后续聊天提示词，需逐条手动启用。请核对以下纠正指令原文：</div>`
+        + (fixes.length ? `<ol style="margin:6px 0 0 18px">${fixes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>` : `<div class="kv">（无纠正指令）</div>`);
+      if(!(await uiConfirm("导入诊断包", body, "确认导入"))){ showAiLog(); return; }
       const r = RP_AILOG.importObj(obj);
       rpToast("已导入：记录 " + r.records + " 条 · 台账 " + r.issues + " 条 · 分析 " + r.analyses + " 份");
     }catch(e){ rpToast("导入失败：" + ((e && e.message) || e)); }
@@ -68,7 +89,7 @@ const __kp = __scrollKeepBegin("ailog");
   subEl.textContent = st.enabled ? ("自动记录中 · " + st.n + " 条") : "自动记录已关";
   const sums = (typeof RP_AILOG !== "undefined") ? RP_AILOG.summaries() : [];
   const diagModel = (typeof RP_AILOG !== "undefined" && RP_AILOG.getDiagModel) ? RP_AILOG.getDiagModel() : "";
-  const injectOn = (typeof RP_AILOG !== "undefined" && RP_AILOG.injectEnabled) ? RP_AILOG.injectEnabled() : true;
+  const injectOn = (typeof RP_AILOG !== "undefined" && RP_AILOG.injectEnabled) ? RP_AILOG.injectEnabled() : false;
   const dirN = (typeof RP_AILOG !== "undefined" && RP_AILOG.directives) ? RP_AILOG.directives().length : 0;
   const analyses = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
   let h = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
@@ -101,10 +122,10 @@ const __kp = __scrollKeepBegin("ailog");
     const stLabel = {open: "待修", fixed: "已修待验", verified: "已验证"};
     h += `<h2 class="sec">问题台账（${issues.filter(x=>x.status !== "verified").length} 条未闭环）</h2>`
       + issues.slice().reverse().map(x=>`<div class="card">`
-        + `<div class="kv"><b>${x.status === "verified" ? "✅" : (x.status === "fixed" ? "🔧" : "🔴")} ${esc(x.title)}</b> <span style="opacity:.65">${esc(stLabel[x.status] || x.status)} · ${esc(x.severity || "")} · ${esc(aiLogTime(x.ts))}</span></div>`
+        + `<div class="kv"><b>${x.status === "verified" ? "✅" : (x.status === "fixed" ? "🔧" : "🔴")} ${esc(x.title)}</b> <span style="opacity:.65">${esc(stLabel[x.status] || x.status)} · ${esc(x.severity || "")} · ${esc(aiLogTime(x.ts))}${x.origin === "import" ? (x.enabled === true ? " · 导入·已启用注入" : " · 导入·未注入") : ""}</span></div>`
         + (x.evidence ? `<div class="kv" style="opacity:.75">证据：${esc(x.evidence)}</div>` : "")
         + (x.lastVerdict ? `<div class="kv" style="opacity:.75">上次复查：${x.lastVerdict === "gone" ? "已消失（自动闭环）" : "仍存在"} · ${esc(aiLogTime(x.lastVerdictTs || x.ts))}</div>` : "")
-        + `<div class="btnrow" style="margin-top:6px">${x.status !== "verified" ? `<button class="btn ghost" onclick="aiLogIssueNext('${jq(x.id)}')">${x.status === "open" ? "标为已修待验" : "标为已验证"}</button>` : ""}${(x.srcIds && x.srcIds.length) ? `<button class="btn ghost" onclick="aiLogIssueSrc('${jq(x.id)}')">来源记录</button>` : ""}<button class="btn ghost" onclick="aiLogIssueDel('${jq(x.id)}')">删除</button></div></div>`).join("");
+        + `<div class="btnrow" style="margin-top:6px">${x.status !== "verified" ? `<button class="btn ghost" onclick="aiLogIssueNext('${jq(x.id)}')">${x.status === "open" ? "标为已修待验" : "标为已验证"}</button>` : ""}${(x.srcIds && x.srcIds.length) ? `<button class="btn ghost" onclick="aiLogIssueSrc('${jq(x.id)}')">来源记录</button>` : ""}${x.origin === "import" ? `<button class="btn ghost" onclick="aiLogIssueToggleEnable('${jq(x.id)}')">${x.enabled === true ? "停用注入" : "启用注入"}</button>` : ""}<button class="btn ghost" onclick="aiLogIssueDel('${jq(x.id)}')">删除</button></div></div>`).join("");
   }
   const shown = sums.filter(s=> __aiLogFilter === "all" ? true : (__aiLogFilter === "distill" ? s.tag === "distill" : s.tag !== "distill"));
   const chip = (f, label)=>`<button class="btn ${__aiLogFilter === f ? "" : "ghost"}" style="padding:2px 12px" onclick="aiLogSetFilter('${jq(f)}')">${label}</button>`;
