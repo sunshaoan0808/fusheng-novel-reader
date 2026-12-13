@@ -103,7 +103,7 @@ function setNav(n, opt){
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
-document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
+document.body.classList.remove("chatmode","immersive","studymode"); /* P2-1: 切页同时清 immersive, 不留残；v17 同修课堂整屏态一并复位 */
 /* v42 底栏 4 栏：蒸馏/穿越/写卡 归「创作」，设置归「我的 · 设置」；老路由名照常可用，只是高亮落到所属栏 */
 const _navTab = ({distill:"create", traverse:"create", writer:"create", tasks:"create", settings:"me"})[n] || n;
 mainnav.querySelectorAll("button").forEach(b=>

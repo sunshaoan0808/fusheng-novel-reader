@@ -15,4 +15,7 @@ S1=$?
 # 人物收纳（S5-S7）套件：收录资格 / 升降级 / 整本重蒸告知 / 整理角色
 E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/cast-collect.mjs
 S2=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ]
+# 同修课堂 360×800 布局：进度条不挤压 / 课点卡横滑 / 对话区吃满 / 多行输入
+E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/tongxiu.mjs
+S3=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ]

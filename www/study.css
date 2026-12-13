@@ -607,3 +607,121 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 @media (max-width:380px){
   .study-habit-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
 }
+
+/* ---------- v17：同修课堂整屏布局（360×800 真机反馈改版） ----------
+ * 1) 课程/导师/模式收进一条可折叠工具栏，课堂首屏不再被配置区占满；
+ * 2) 进度条允许换行、展开文案缩成「地图 ▾」，和常显开关不再互相挤压；
+ * 3) 课点卡横向滚动，8 张不再硬挤成竖排细条；
+ * 4) 对话区占满剩余高度并在内部滚动，问题字号/行高提升；
+ * 5) 输入栏改为多行文本域，常驻底部。 */
+body.studymode:not(.readermode):not(.chatmode) #app{ height:100dvh; }
+body.studymode:not(.readermode):not(.chatmode) #view{
+  display:flex; flex-direction:column; min-height:0; overflow:hidden;
+  padding-bottom:calc(var(--nav-h) + 4px);
+}
+body.studymode #view > .back{ flex:none; align-self:flex-start; margin-bottom:2px; }
+body.studymode .study-head{ flex:none; margin:0 0 8px; }
+body.studymode .study-head .study-title{ font-size:calc(18px * var(--fs)); }
+body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
+
+/* 工具栏 */
+.study-toolsbar{ flex:none; display:flex; margin:0 0 8px; }
+.study-tools-toggle{
+  width:100%; min-height:38px; display:flex; align-items:center; gap:8px;
+  padding:6px 11px; border-radius:11px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink-dim); font:inherit; text-align:left; cursor:pointer;
+}
+.study-tools-toggle:active{ transform:scale(.995); }
+.study-tools-t{ flex:none; font-size:calc(12.5px * var(--fs)); color:var(--gold); font-weight:600; }
+.study-tools-s{
+  flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:calc(11px * var(--fs)); color:var(--ink-faint);
+}
+.study-tools-caret{ flex:none; color:var(--ink-faint); }
+.study-tools{
+  flex:0 1 auto; min-height:0; max-height:44vh; overflow-y:auto;
+  margin-bottom:8px; padding-right:2px;
+}
+.study-tools[hidden]{ display:none; }
+.study-tools .study-courses,
+.study-tools .study-tutor-pick,
+.study-tools .study-origin,
+.study-tools .study-mode,
+.study-tools .study-crew{ margin-top:0; }
+
+/* 进度行：可换行，短标签，不再和常显开关挤成一团 */
+.study-kpbar{ flex:none; flex-wrap:wrap; gap:6px; margin:8px 0; }
+.study-kpmin{ flex:1 1 180px; min-width:0; }
+.study-kpmin-cells{ flex:0 1 auto; min-width:0; overflow:hidden; }
+.study-kpmin-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.study-kpmin-x{ flex:none; margin-left:0; }
+.study-kpalways{ flex:0 0 auto; min-width:44px; min-height:32px; padding:0 10px; font-size:calc(11px * var(--fs)); }
+
+/* 课点卡：横向滚动 */
+.study-kps{
+  flex:none; display:flex; gap:8px; margin:8px 0 10px;
+  overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity;
+  padding-bottom:4px; scrollbar-width:none;
+}
+.study-kps::-webkit-scrollbar{ display:none; }
+.study-kp{
+  flex:0 0 128px; width:128px; min-width:128px;
+  scroll-snap-align:start; padding:9px 10px;
+}
+/* 1~3 张时均分一行放得下，不必为滚动而截断；4 张起横滑 */
+.study-kps[data-n="1"] .study-kp,
+.study-kps[data-n="2"] .study-kp,
+.study-kps[data-n="3"] .study-kp{ flex:1 1 0; width:auto; min-width:0; }
+.study-kp-t{ font-size:calc(12px * var(--fs)); line-height:1.35; }
+.study-kp-s{ font-size:calc(10.5px * var(--fs)); line-height:1.3; }
+
+/* 课堂主体：对话区吃满剩余高度，输入栏常驻底部 */
+.study-live{ flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:8px; }
+.study-live-chat{
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch; padding:2px 2px 6px;
+}
+.study-live-chat .study-stage{ margin-top:0; }
+/* 展开课程与设置时进入「设置」视图：对话区收起，设置面板吃满剩余高度 */
+.study-tools:not([hidden]){ flex:1 1 auto; max-height:none; }
+.study-live.tools-open{ flex:0 0 auto; }
+.study-live.tools-open .study-live-chat{ display:none; }
+.study-live-compose{ flex:none; padding-top:2px; }
+.study-live-compose .study-foot{ margin-top:8px; }
+
+/* 问题区：更大的字号与行高 */
+.study-live .study-bubble{ padding:12px 14px; border-radius:4px 16px 16px 16px; }
+.study-live .study-q{ font-size:calc(16px * var(--fs)); line-height:1.72; }
+.study-live .study-narr{ font-size:calc(12.5px * var(--fs)); line-height:1.6; }
+.study-live .study-tutor-n{ font-size:calc(12px * var(--fs)); }
+.study-live .study-caption{ font-size:calc(12px * var(--fs)); line-height:1.5; }
+.study-live .study-feedback{ font-size:calc(13.5px * var(--fs)); line-height:1.65; }
+.study-live .study-hint{ font-size:calc(13px * var(--fs)); line-height:1.65; }
+.study-live .study-explain-b{ font-size:calc(14px * var(--fs)); line-height:1.7; }
+.study-live .study-subhint,
+.study-live .study-notice{ font-size:calc(12.5px * var(--fs)); line-height:1.6; }
+.study-live .study-avatar{ width:40px; height:40px; font-size:16px; }
+
+/* 输入栏：多行文本域，至少 3 行高，随内容长高；提交按钮保持 44px 触控 */
+.study-live .study-answer{ flex-wrap:nowrap; align-items:stretch; margin:0 0 8px; }
+.study-live .study-answer textarea{
+  flex:1 1 auto; min-width:0; min-height:72px; max-height:160px; resize:none;
+  padding:10px 12px; border-radius:12px; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink); font:inherit;
+  font-size:calc(15px * var(--fs)); line-height:1.6; overflow-y:auto;
+}
+.study-live .study-answer textarea:focus{ outline:none; border-color:var(--gold); }
+.study-live .study-answer .btn{ flex:0 0 82px; min-width:82px; align-self:flex-end; min-height:48px; padding:10px 8px; font-size:calc(14px * var(--fs)); }
+.study-live .study-acts{ gap:8px; }
+.study-live .study-acts .btn{ min-height:42px; }
+
+/* 课程列表头：按钮多时换行，不要横向溢出 */
+.study-courses-h{ flex-wrap:wrap; align-items:flex-start; }
+.study-tools .study-courses-acts{ flex:1 1 auto; min-width:0; justify-content:flex-start; }
+
+@media (max-width:380px){
+  .study-kp{ flex-basis:120px; width:120px; min-width:120px; }
+  .study-kpmin-t{ font-size:calc(10px * var(--fs)); }
+  .study-live .study-q{ font-size:calc(15.5px * var(--fs)); }
+}

@@ -26,6 +26,8 @@ var __studyUI = {
   citeOpen: false,
   citeIndex: 0,
   kpMapOpen: false,
+  /* v17：课程/导师/模式收进可折叠工具栏，默认让课堂占满屏幕 */
+  toolsOpen: false,
   /* v7：课堂编组与陪练气泡 */
   crewOpen: false,
   crewDraft: { sparring: "", examiner: "", recorder: "" },
@@ -433,12 +435,12 @@ function studyKpHTML(s){
     + `</span>`
     + `<span class="study-kpmin-t">第 ${Math.min(s.kpIndex + 1, L.kps.length)}/${L.kps.length} 课点`
     + (curSt && curSt.label ? ` · ${esc(curSt.label)}` : "") + `</span>`
-    + `<span class="study-kpmin-x" aria-hidden="true">${expanded ? "收起" : "展开完整地图"}</span></button>`
+    + `<span class="study-kpmin-x" aria-hidden="true">地图 ${expanded ? "▴" : "▾"}</span></button>`
     + `<button type="button" class="study-kpalways${always ? " on" : ""}" role="switch" aria-checked="${always ? "true" : "false"}" `
     + `onclick="studyToggleKpAlways()" title="常显完整知识点地图">${always ? "常显开" : "常显"}</button>`
     + `</div>`;
   if(!expanded) return h;
-  h += `<div class="study-kps" aria-label="知识点地图">`;
+  h += `<div class="study-kps" data-n="${states.length}" aria-label="知识点地图">`;
   states.forEach(x => {
     h += `<div class="study-kp ${x.cls}${x.cur ? " cur" : ""}" data-kp="${esc(x.kp.id)}">`
       + `<span class="study-kp-dot" aria-hidden="true">${x.i + 1}</span>`
@@ -1293,6 +1295,7 @@ function studyReviewCardHTML(c, ui){
   return h;
 }
 function renderStudyReview(){
+  studySetLayout(false);
   const ui = __studyReviewUI;
   let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueReviewCards !== "function"){
@@ -1374,6 +1377,7 @@ window.studyReviewAgain = ()=>{
 
 /* ---------- v5：原著共读页（选章 → 取原文 → v3 抽取 → 预览确认） ---------- */
 function renderStudyCoRead(){
+  studySetLayout(false);
   const ui = __studyCoReadUI;
   const title = ui.bookTitle ? "《" + ui.bookTitle + "》" : "原著";
   let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
@@ -1574,6 +1578,7 @@ function studyWeeklyHTML(rep, ui){
   return h;
 }
 function renderStudyWeekly(){
+  studySetLayout(false);
   const ui = __studyWeeklyUI;
   if(!ui.report){
     view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`
@@ -1706,6 +1711,7 @@ function studyProfileHTML(p, ui){
   return h + `</div>`;
 }
 function renderStudyProfile(){
+  studySetLayout(false);
   const ui = __studyProfileUI;
   if(!ui.profile){
     view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`
@@ -1787,16 +1793,58 @@ function studyProfileClear(){
 window.showStudyProfile = showStudyProfile;
 window.studyProfileClear = studyProfileClear;
 
+/* v17：课堂页整屏布局开关。只在「课堂进行中」打开：body.studymode 让 #view 变成
+ * 定高 flex 列，对话区占满剩余高度；课程列表/导入/课后卡等仍走普通整页滚动。 */
+function studySetLayout(on){
+  try{
+    const cl = (typeof document !== "undefined" && document.body) ? document.body.classList : null;
+    if(cl && typeof cl.toggle === "function") cl.toggle("studymode", !!on);
+  }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
+}
+window.studyToggleTools = ()=>{
+  __studyUI.toolsOpen = !__studyUI.toolsOpen;
+  renderStudy();
+};
+
+/* v17：课程/导师/模式/编组统一收进一条可折叠工具栏。内容始终渲染（隐藏时用
+ * CSS 收起），既有入口与转义口径不变，只是不再挤占课堂首屏。 */
+function studyToolsHTML(L, s){
+  const open = !!__studyUI.toolsOpen;
+  let list = [];
+  try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let h = `<div class="study-toolsbar">`
+    + `<button type="button" class="study-tools-toggle" aria-expanded="${open ? "true" : "false"}" `
+    + `onclick="studyToggleTools()" title="${open ? "收起课程与设置" : "展开课程与设置"}">`
+    + `<span class="study-tools-t">课程与设置</span>`
+    + `<span class="study-tools-s">${list.length} 课 · ${esc(studyMode() === "llm" ? "LLM 主讲" : "脚本")} · ${esc(studyTutorName())}</span>`
+    + `<span class="study-tools-caret" aria-hidden="true">${open ? "▴" : "▾"}</span></button></div>`;
+  h += `<div class="study-tools${open ? " is-open" : ""}"${open ? "" : " hidden"}>`;
+  h += studyCoursesHTML();
+  if(__studyUI.goalOpen) h += studyGoalPanelHTML();
+  if(!__studyUI.importing && L) h += studyTutorPanelHTML(L);
+  if(!__studyUI.importing){
+    h += studyOriginHTML(L);
+    h += studyModeHTML();
+    h += studyCrewHTML(s);
+  }
+  return h + `</div>`;
+}
+
 function renderStudy(){
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined"){
+    studySetLayout(false);
     view.innerHTML = `<div class="empty">同修引擎未加载<br><span style="font-size:calc(12px * var(--fs))">请检查 index.html 是否加载 rp/study.js 与 rp/study_visual.js</span></div>`;
     return;
   }
   const __kp = window.__scrollKeepBegin ? window.__scrollKeepBegin("study") : null;
+  const __chatEl = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("studyChat") : null;
+  const __chatTop = __chatEl ? __chatEl.scrollTop : 0;
+  const __chatBottom = __chatEl ? (__chatEl.scrollHeight - __chatEl.scrollTop - __chatEl.clientHeight < 48) : false;
   const L = ND_STUDY.currentLesson();
   const ready = !!(L && L.kps && L.kps.length);
   const s = ready ? ND_STUDY.resume() : null;
   if(ready && !s){
+    studySetLayout(false);
     view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`
       + `<div class="empty">课程进度读取失败<br><span style="font-size:calc(12px * var(--fs))">请重试，或删除该课重新导入</span></div>`;
     return;
@@ -1808,37 +1856,41 @@ function renderStudy(){
   html += `<div class="study-head"><div class="study-title">${esc(L ? L.title : "今日同修")}</div>`
     + `<div class="study-meta">导师 ${esc(tutorName)}${ready ? " · 第 " + Math.min(s.kpIndex + 1, L.kps.length) + "/" + L.kps.length + " 课点" : " · 教材课程"}`
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
-  html += studyCoursesHTML();
-  if(__studyUI.goalOpen) html += studyGoalPanelHTML();
-  if(!__studyUI.importing && L) html += studyTutorPanelHTML(L);
+  html += studyToolsHTML(L, s);
   if(!__studyUI.importing){
     studyEnsurePackageLeads();
     studyPrefetchTutorRun();
   }
 
   if(__studyUI.importing){
+    studySetLayout(false);
     html += studyImportPanelHTML();
     view.innerHTML = html;
     if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
     return;
   }
   if(!ready){
+    studySetLayout(false);
     html += studyExtractPanelHTML(L);
     view.innerHTML = html;
     if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
     return;
   }
-  html += studyOriginHTML(L);
-  html += studyModeHTML();
-  html += studyCrewHTML(s);
   html += studyKpHTML(s);
 
   if(s.completedAt){
+    studySetLayout(false);
     html += studyDoneHTML(s);
     view.innerHTML = html;
     if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
     return;
   }
+
+  /* v17：课堂进行中走整屏布局——顶部工具栏/进度固定，中间对话区滚动，输入栏
+   * 常驻底部（含底部操作行），不再和课程配置挤在一条整页滚动里。 */
+  const live = L.goalType !== "habit";
+  studySetLayout(live);
+  if(live) html += `<div class="study-live${__studyUI.toolsOpen ? " tools-open" : ""}"><div class="study-live-chat" id="studyChat">`;
 
   const step = ND_STUDY.currentStep(s);
   /* 换步骤时图示跟着切：默认高亮该问相关的数据点 / 自由度分配 */
@@ -1862,14 +1914,15 @@ function renderStudy(){
     __studyUI.sparringBusy = false;
   }
 
-  /* 图与问题同屏：DOE 图示常驻；知识点地图（视觉类型 map）随弱进度开关收起，
-   * 收起时由上方一行精力格承担进度暗示，展开后恢复完整地图。 */
+  /* 图与问题同屏：先出问题气泡，图示紧随其后作为同一对话流的参照；DOE 图示常驻，
+   * 知识点地图（视觉类型 map）随弱进度开关收起。 */
   const mapFolded = step.visual === "map" && !studyKpExpanded();
+  let stageHTML = "";
   if(!mapFolded){
     const caption = step.visual === "map"
       ? "节点颜色表示掌握状态，连线是学习顺序。"
       : (__studyUI.selected && step.visual !== "dof" ? ((ND_STUDY_SVG.pointById(__studyUI.selected) || {}).label || "") : "点图上的数值点，看这一格在说什么。");
-    html += `<div class="study-stage">`
+    stageHTML = `<div class="study-stage">`
       + `<div class="study-visual" id="study-visual">${studyVisualHTML(s)}</div>`
       + studyVisualControls(s)
       + `<div class="study-caption" id="studyCaption">${esc(caption)}</div>`
@@ -1903,6 +1956,7 @@ function renderStudy(){
       + `<div class="study-bubble"><div class="study-tutor-n">${esc(tutorName)}</div>`
       + `${narrHTML}<div class="study-q"${tutorLoading ? ' aria-busy="true"' : ""}>${bubble}</div></div></div>`;
   }
+  html += stageHTML;
   html += studyCiteModalHTML(s);
 
   if(phaseVerify && s.lastExplain){
@@ -1936,9 +1990,12 @@ function renderStudy(){
 
   const draft = __studyDraft || "";
   const busy = __studyUI.busy;
-  html += `<div class="study-answer"><input id="studyInput" type="text" autocomplete="off" `
-    + `placeholder="${exam ? "写下你的变式题答案" : "写下你的判断，不用写长"}" value="${esc(draft)}" ${busy ? "disabled " : ""}`
-    + `oninput="__studyDraft=this.value" onkeydown="if(!__studyUI.busy&&event.key==='Enter'){event.preventDefault();studySubmit();}">`
+  html += `</div>`; /* /study-live-chat */
+  html += `<div class="study-live-compose">`;
+  html += `<div class="study-answer"><textarea id="studyInput" rows="3" autocomplete="off" `
+    + `placeholder="${exam ? "写下你的变式题答案，可多行" : "写下你的判断，可多行"}" ${busy ? "disabled " : ""}`
+    + `oninput="__studyDraft=this.value;this.style.height='auto';this.style.height=Math.min(160,this.scrollHeight)+'px'" `
+    + `onkeydown="if(!__studyUI.busy&&event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();studySubmit();}">${esc(draft)}</textarea>`
     + `<button class="btn" type="button" onclick="studySubmit()"${busy ? " disabled" : ""}>${busy ? "判定中…" : "提交"}</button></div>`;
   html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${phaseVerify || busy || exam ? " disabled" : ""}>提示</button>`
     + `<button class="btn ghost" type="button" onclick="studyExplain()"${phaseVerify || busy || exam ? " disabled" : ""}>直接讲</button>`
@@ -1947,9 +2004,13 @@ function renderStudy(){
   html += `<div class="study-foot">${exam ? "考官变式题 · " + esc(exam.kpTitle) : "第 " + (s.kpIndex + 1) + " 课点 · 当前状态：" + esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
     + `${!exam && ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
     + `${phaseVerify ? " · 讲解后验证" : ""}</div>`;
-  html += `<div style="height:96px"></div>`;
+  html += `</div></div>`; /* /study-live-compose /study-live */
   view.innerHTML = html;
   if(window.__scrollKeepEnd) window.__scrollKeepEnd(__kp);
+  const chatNow = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("studyChat") : null;
+  if(chatNow){
+    chatNow.scrollTop = __chatBottom ? chatNow.scrollHeight : __chatTop;
+  }
   if(mode === "llm" && !s.completedAt && !exam) studyEnsureTutor(s);
   if(__studyUI.focus){
     __studyUI.focus = false;
@@ -1981,6 +2042,7 @@ function showStudy(){
   __studyUI.citeOpen = false;
   __studyUI.citeIndex = 0;
   __studyUI.kpMapOpen = false;
+  __studyUI.toolsOpen = false;
   __studyUI.importing = false;
   __studyUI.importMsg = "";
   __studyUI.importTutor = "";
