@@ -181,7 +181,10 @@ t("大改3: 聊天页两个方向都不做影像（chatbg/内部滚动交回 ink
 t("大改3: 减动效 / still 不生成影像",
   /prefers-reduced-motion: reduce\)"\)\.matches\) return;/.test(core) && /data-motion"\) === "still"\) return;/.test(core));
 t("大改3: 同页刷新不重播（previousNav !== n 才生成）",
-  /if\(previousNav !== n\) __pageGhost\(previousNav, n\);/.test(core));
+  /if\(previousNav !== n && !__swipeSwap\) __pageGhost\(previousNav, n\);/.test(core));
+t("大改3: 左右滑换页跳过影像（位移由手势层负责，避免两套动画抢 #view）",
+  /const __swipeSwap = !!\(opt && opt\.navSwipe\);/.test(core) &&
+  /if\(previousNav !== n && !__swipeSwap\)\{ Array\.from\(view\.children/.test(core));
 t("大改3: 影像复制 view 的计算内边距（否则整页上移一个 padding）",
   /getComputedStyle\(view\)/.test(core) && /padding:" \+ padCss/.test(core));
 t("大改3: 不再叠加 scrollY 位移（rect.top 已含滚动，重复补偿会错位）",
