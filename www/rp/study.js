@@ -4266,10 +4266,9 @@ function aidLevelOf(s, stepId){
   return aidsOf(s, "", stepId, "hint").length;
 }
 function wasExplainedBefore(s, kpId, stepId){
-  if(aidsOf(s, kpId, "", "explain").length) return true;
-  if(stepId && aidsOf(s, kpId, stepId, "explain").length) return true;
-  var x = s && s.kps && s.kps[kpId];
-  return !!(x && x.explained);
+  /* P0-B：只看「本步」是否讲解过。KP 内别的步骤讲解过，不应污染这一步的独立性。
+   * ks.explained 仍是 KP 级状态（状态机/课后卡用），但不参与本步独立性判定。 */
+  return !!(stepId && aidsOf(s, kpId, stepId, "explain").length);
 }
 function findAttemptEvidence(s, attemptId){
   if(!s || !attemptId) return null;
@@ -4562,7 +4561,7 @@ function beginAttempt(s, step, text, phase, ctx, now){
     var kpId = (kp && kp.id) || ctx.kpId || "";
     var hintLevel = aidLevelOf(s, step.id);
     var explained = wasExplainedBefore(s, kpId, step.id);
-    var independent = phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kpId).length;
+    var independent = phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kpId, step.id).length;
     ev = record(s, step, text, "unjudged", phase === "verify" ? "taught" : "self", now, {
       id: "ev-" + ctx.attemptId,
       kpVersion: ctx.kpVersion,
@@ -4819,12 +4818,12 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
     hintLevel = ev.hintLevel == null ? aidLevelOf(s, step.id) : Math.max(0, parseInt(ev.hintLevel, 10) || 0);
     explained = ev.wasExplained === undefined ? wasExplainedBefore(s, kp.id, step.id) : !!ev.wasExplained;
     independent = ev.independent === undefined
-      ? (phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kp.id).length)
+      ? (phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kp.id, step.id).length)
       : !!ev.independent;
   } else {
     hintLevel = aidLevelOf(s, step.id);
     explained = wasExplainedBefore(s, kp.id, step.id);
-    independent = phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kp.id).length;
+    independent = phase !== "verify" && hintLevel === 0 && !explained && !aidsOf(s, kp.id, step.id).length;
   }
   if(ctx && ev){
     ev.verdict = verdict;
