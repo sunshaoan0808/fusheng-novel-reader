@@ -290,7 +290,7 @@ body:not(.chatmode) #asst_fab{ display:none; }
 .resume-go{ background:var(--gold); color:var(--on-gold); border-color:var(--gold-deep); font-weight:700; }
 /* 聊天工具行：.chatbar button（实心金）把 .cb-tool 盖住了，推剧情/旁白/帮我说/掷骰一排四块金——还原成次要样式 */
 .chatbar .cb-tool{ padding:8px 14px; font-size:calc(13px * var(--fs)); font-weight:400;
-  background:rgba(236,228,211,.05); color:var(--ink); border:1px solid var(--line-soft); }
+  background:var(--fill-1); color:var(--ink); border:1px solid var(--line-soft); }
 .chatbar .cb-tool .cb-ico{ color:var(--gold); }
 .chatbar .cb-tool.on, .cb-tool.on{ background:var(--gold-a16); color:var(--gold-soft); border-color:var(--gold); font-weight:600; }
 /* 选中态 chips：金边淡底 */
