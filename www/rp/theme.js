@@ -181,11 +181,13 @@ function get(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "moye";
 }
-function def(id){
+function def(id, _depth){
   for(var i = 0; i < THEMES.length; i++) if(THEMES[i].id === id) return THEMES[i];
+  if((_depth || 0) > 2) return THEMES[0]; /* P2 F-TH1 base 互指防无限递归 */
   var c = customById(id);
   if(c){
-    var b = def(c.base);
+    /* base 只允许内置主题，自定义互指直接回落默认 */
+    var b = THEMES.some(function(t){ return t.id === c.base; }) ? def(c.base, (_depth || 0) + 1) : THEMES[0];
     return {id:c.id, name:c.name, desc:"自定义主题", light:!!b.light, vars:b.vars,
             wp:c.wp || {kind:"auto"}, font:c.font || "", custom:true, base:b.id};
   }

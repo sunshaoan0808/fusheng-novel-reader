@@ -270,7 +270,7 @@ function deletePackage(id){
   try{
     for(var i = 0; i < localStorage.length; i++){
       var k = localStorage.key(i);
-      if(k && k.indexOf(PREFIX + id) === 0 && keys.indexOf(k) < 0) keys.push(k);
+      if(k && k.indexOf(PREFIX + id + "_") === 0 && keys.indexOf(k) < 0) keys.push(k); /* P2 F-G1 前缀带分隔防误删他包 */
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   keys.forEach(function(k){ _storeDel(k); });

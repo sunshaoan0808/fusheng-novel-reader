@@ -100,6 +100,7 @@ const __kp = __scrollKeepBegin("ailog");
           ? `<div class="kv" style="margin-top:2px;color:var(--gold,#d4a24e)">🩺 新增 ${hint.unseen} 条还没诊断${hint.open ? " · 台账 " + hint.open + " 条未闭环" : ""}${hint.openHigh ? "（高危 " + hint.openHigh + "）" : ""}，建议跑一次 AI 分析</div>` : ""; })()
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" onclick="aiLogAnalyze(this)">AI 分析最近 10 条</button>`
+    + `<div class="kv" style="margin-top:4px">注意：AI 分析会把所选记录的聊天原文再发给当前模型一次。</div>`
     + `<button class="btn ghost" onclick="aiLogExport()">导出诊断包</button>`
     + `<button class="btn ghost" onclick="document.getElementById('ailog_file').click()">导入诊断包</button>`
     + `<input type="file" id="ailog_file" accept=".json,application/json" style="display:none" onchange="aiLogImportFile(this)">`

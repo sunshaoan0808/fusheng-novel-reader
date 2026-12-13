@@ -14,7 +14,7 @@ function __fetch(url, opts){ return (typeof window !== "undefined" && typeof win
 var PROFILES_KEY = "nd_api_profiles";
 var CHAT_OVERRIDE_PREFIX = "nd_soul_profile_"; /* + chatId */
 
-/* P2-43：App 内弹窗组件。uiMessage / uiConfirm / uiPrompt / rpToast 都定义在 app.js，
+/* P2-43：App 内弹窗组件。uiMessage / uiConfirm / uiPrompt 定义在 js/app_saves.js、rpToast 在 js/app_prefs.js:27，
    而本文件先于 app.js 加载，所以在调用时才去 window 上取。
    组件缺失说明脚本顺序坏了 —— 直接抛，不静默退回原生 alert/confirm/prompt。
    say     轻提示，2.6s 自动消失（完成 / 失败 / 一句提醒）

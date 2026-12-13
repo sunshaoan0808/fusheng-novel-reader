@@ -104,10 +104,10 @@ function ingest(rec){
       messages: (Array.isArray(rec.messages) ? rec.messages : []).map(function(m){
         m = (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
         var content = typeof m.content === "string" ? m.content : (m.content == null ? "" : JSON.stringify(m.content));
-        return { role: typeof m.role === "string" ? m.role.slice(0, 20) : "", content: content || "" };
+        return { role: typeof m.role === "string" ? m.role.slice(0, 20) : "", content: (content || "").slice(0, 200000) }; /* P2 F-L4 单段截断 */
       }),
-      thinking: (typeof rec.thinking === "string" && rec.thinking) || split.thinking || "",
-      reply: split.reply
+      thinking: ((typeof rec.thinking === "string" && rec.thinking) || split.thinking || "").slice(0, 200000),
+      reply: String(split.reply || "").slice(0, 200000)
     };
     var list = pruneTTL(load());
     list.push(e);

@@ -1003,7 +1003,7 @@ if(slot) slot.innerHTML = chatModelEntryHTML();
 function chatModelPickerHTML(){
 var st = chatModelState();
 var E = (typeof esc === "function") ? esc : function(s){ return String(s == null ? "" : s); };
-var J = (typeof jq === "function") ? jq : function(s){ return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); };
+var J = (typeof jq === "function") ? jq : function(s){ return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;"); }; /* P2 F-J1 兜底与 escutil.jq 同口径 */
 var list = [];
 if(st.model) list.push(st.model);
 (st.models || []).forEach(function(m){ if(m && list.indexOf(m) < 0) list.push(m); });

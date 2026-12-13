@@ -1303,18 +1303,18 @@ function pkgListHtml(pkgs, withDate){
     var meta = `${p.charCount} 个角色${withDate ? " · " + new Date(p.created).toLocaleDateString() : ""}${badge}`;
     if(selMode){
       var on = !!(S.pkgSel && S.pkgSel[p.id]);
-      return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${p.id}">
+      return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${escA(p.id)}">
         <div style="display:flex;gap:10px;align-items:center">
           <span style="font-size:calc(18px * var(--fs));color:${on ? "var(--gold)" : "var(--ink-faint)"}">${on ? "☑" : "☐"}</span>
           <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
           <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
         </div></div>`;
     }
-    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
+    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${escA(p.id)}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
-        <button class="btn" data-dact="deletePackage" data-did="${p.id}" style="color:#e74c3c">删除</button>
+        <button class="btn" data-dact="deletePackage" data-did="${escA(p.id)}" style="color:#e74c3c">删除</button>
       </div></div>`;
   }).join("");
   return bar + rows;
@@ -2526,7 +2526,7 @@ function openCharacter(pkgId, name, stage){
       ${["early","mid","late"].map(function(s){
         var label = s === "early" ? "前期" : s === "mid" ? "中期" : "后期";
         var active = s === stage ? "var(--gold)" : "var(--line)";
-        return `<button class="btn" style="flex:1;border-color:${active}" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
+        return `<button class="btn" style="flex:1;border-color:${active}" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
@@ -2556,7 +2556,7 @@ function openCharacter(pkgId, name, stage){
         <span style="color:${DISTILL_PROVENANCE.SOURCE_COLOR.ref};margin-left:8px">●</span> 间接旁证 ${provStats.ref || 0}
         <span style="color:${DISTILL_PROVENANCE.SOURCE_COLOR.inference};margin-left:8px">●</span> 合理推断 ${provStats.inference || 0}
       </div>
-      <button class="btn" style="margin-top:8px" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(name)}">查看出处索引</button>
+      <button class="btn" style="margin-top:8px" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(name)}">查看出处索引</button>
     </div>` : ""}
     ${function(){
       var openings = [];
@@ -2573,7 +2573,7 @@ function openCharacter(pkgId, name, stage){
             <div style="margin-top:2px">${esc(o.text.slice(0, 120))}${o.text.length > 120 ? "..." : ""}</div>
           </div>`;
         }).join("")}
-        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${pkgId}" data-dname="${escA(name)}">🔄 重新生成</button>
+        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🔄 重新生成</button>
       </div>`;
     }()}
     <div class="card" style="margin-top:12px">
@@ -2596,11 +2596,11 @@ function openCharacter(pkgId, name, stage){
     </div>
     <div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="requestChange" data-did="${pkgId}" data-dname="${escA(name)}">✏️ 改动</button>
-      <button class="btn" data-dact="polishCard" data-did="${pkgId}" data-dname="${escA(name)}">✨ 去AI腔</button>
-      <button class="btn" data-dact="playground" data-did="${pkgId}" data-dname="${escA(name)}">🎮 试玩</button>
-      <button class="btn" data-dact="dynamicGreeting" data-did="${pkgId}" data-dname="${escA(name)}">✨ 动态开场</button>
-      <button class="btn primary" data-dact="chat" data-did="${pkgId}" data-dname="${escA(name)}">开聊</button>
+      <button class="btn" data-dact="requestChange" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✏️ 改动</button>
+      <button class="btn" data-dact="polishCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 去AI腔</button>
+      <button class="btn" data-dact="playground" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🎮 试玩</button>
+      <button class="btn" data-dact="dynamicGreeting" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 动态开场</button>
+      <button class="btn primary" data-dact="chat" data-did="${escA(pkgId)}" data-dname="${escA(name)}">开聊</button>
     </div>`;
   /* 收纳层级按钮: 重点可降级, 配角可升级 (S5)。单独填充, 避免在模板里做条件分支 */
   try{
@@ -2641,7 +2641,7 @@ function showProvenance(pkgId, name){
   }
   var libStats = (typeof DISTILL_LIBRARY !== "undefined") ? DISTILL_LIBRARY.stats(pkgId) : null;
   v.innerHTML = `<h2 class="sec">📚 资料库 ${name ? "· " + esc(name) : ""}
-    ${name ? `<button class="btn" style="font-size:calc(12px * var(--fs));margin-left:8px" data-dact="autoExtractFacts" data-did="${pkgId}" data-dname="${escA(name)}">⚡ 自动抽取</button>` : ""}</h2>
+    ${name ? `<button class="btn" style="font-size:calc(12px * var(--fs));margin-left:8px" data-dact="autoExtractFacts" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⚡ 自动抽取</button>` : ""}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">
       ${facts.length} 条事实${libStats && libStats.edited ? " · " + libStats.edited + " 条已编辑" : ""}
     </div>
@@ -2657,17 +2657,17 @@ function showProvenance(pkgId, name){
         <div style="font-size:calc(12px * var(--fs))"><b>${esc(f.field)}</b>:
           <span style="color:${color};font-size:calc(11px * var(--fs));margin-left:6px">${label}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}${f.edited ? " · ✏️已编辑" : ""}</span>
           ${name ? `<span style="float:right">
-            <a href="javascript:void(0)" data-dact="editFact" data-did="${pkgId}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
-            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${pkgId}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:#e74c3c;margin-left:8px">删除</a>
+            <a href="javascript:void(0)" data-dact="editFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
+            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:#e74c3c;margin-left:8px">删除</a>
           </span>` : ""}
         </div>
         <div style="font-size:calc(13px * var(--fs));margin-top:4px">${esc(f.value)}</div>
       </div>`;
     }).join("")}
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name || "")}">← 返回</button>
-      ${name ? `<button class="btn" data-dact="addFact" data-did="${pkgId}" data-dname="${escA(name)}">+ 新增事实</button>
-      <button class="btn primary" data-dact="recompileCard" data-did="${pkgId}" data-dname="${escA(name)}">🔄 重新编译角色卡</button>` : ""}
+      <button class="btn" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name || "")}">← 返回</button>
+      ${name ? `<button class="btn" data-dact="addFact" data-did="${escA(pkgId)}" data-dname="${escA(name)}">+ 新增事实</button>
+      <button class="btn primary" data-dact="recompileCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🔄 重新编译角色卡</button>` : ""}
     </div>`;
 }
 
@@ -2681,7 +2681,7 @@ async function requestChange(pkgId, name){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">一句话描述你想怎么改：</div>
       <textarea id="d_change_req" rows="3" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px" placeholder="例如：把她改得更活泼一点，少一点忧郁"></textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name)}">取消</button>
+        <button class="btn" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}">取消</button>
         <button class="btn primary" id="d_change_go">分析影响 →</button>
       </div>
       <div id="d_change_msg" style="font-size:calc(12px * var(--fs));margin-top:8px;color:var(--ink-faint)"></div>
@@ -2718,7 +2718,7 @@ async function auditFix(pkgId, name, idx){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">审计问题：${esc(iss.desc)}</div>
       <div id="d_change_msg" style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">AI 分析中...</div>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="openPackage" data-did="${pkgId}">取消</button>
+        <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">取消</button>
       </div>
     </div>`;
   var msg = document.getElementById("d_change_msg");
@@ -3085,7 +3085,7 @@ function showWorldbook(pkgId){
   var wb = DISTILL_PACKAGE.getData(pkgId, "worldbook");
   var v = document.getElementById("view");
   if(!wb || (!(wb.rules || []).length && !(wb.locations || []).length && !(wb.factions || []).length)){
-    v.innerHTML = `<div class="empty">暂无世界书</div><button class="btn" data-dact="openPackage" data-did="${pkgId}">← 返回</button>`;
+    v.innerHTML = `<div class="empty">暂无世界书</div><button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>`;
     return;
   }
   function ruleCard(r){
@@ -3114,7 +3114,7 @@ function showWorldbook(pkgId){
       </div>`;
     }).join("") : ""}
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" data-dact="openPackage" data-did="${pkgId}">← 返回</button>
+      <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
     </div>`;
 }
 
@@ -3129,8 +3129,8 @@ function editFact(pkgId, charName, factIndex){
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:8px">${esc(f.field)} · ${esc(f.source)}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}</div>
       <textarea id="d_fact_val" rows="4" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px">${esc(f.value)}</textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(charName)}">取消</button>
-        <button class="btn primary" data-dact="saveFact" data-did="${pkgId}" data-dname="${escA(charName)}" data-didx="${factIndex}">保存</button>
+        <button class="btn" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(charName)}">取消</button>
+        <button class="btn primary" data-dact="saveFact" data-did="${escA(pkgId)}" data-dname="${escA(charName)}" data-didx="${factIndex}">保存</button>
       </div>
     </div>`;
 }
@@ -3161,7 +3161,7 @@ function addFact(pkgId, charName){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">内容：</div>
       <textarea id="d_fact_val" rows="4" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px"></textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(charName)}">取消</button>
+        <button class="btn" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(charName)}">取消</button>
         <button class="btn primary" id="d_fact_add_go">添加</button>
       </div>
     </div>`;
@@ -3254,7 +3254,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     }
     cards.forEach(function(c){
       var total = Object.keys(c.sheet || {}).reduce(function(n, k){ return n + (c.sheet[k] || []).length; }, 0);
-      html += `<div class="card card--tap" style="margin-bottom:8px;padding:12px" data-dact="showStyleDetail" data-did="${c.id}">
+      html += `<div class="card card--tap" style="margin-bottom:8px;padding:12px" data-dact="showStyleDetail" data-did="${escA(c.id)}">
         <div style="font-weight:600">${esc(c.name)}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${total} 条风格特征 · ${c.signature_lines.length} 句式</div>
       </div>`;
@@ -3286,8 +3286,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     }
     html += `<div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showStyles()">← 返回</button>
-      <button class="btn" style="color:#e74c3c" data-dact="deleteStyle" data-did="${id}">删除</button>
-      <button class="btn primary" data-dact="useStyle" data-did="${id}">✍️ 用此文风续写</button>
+      <button class="btn" style="color:#e74c3c" data-dact="deleteStyle" data-did="${escA(id)}">删除</button>
+      <button class="btn primary" data-dact="useStyle" data-did="${escA(id)}">✍️ 用此文风续写</button>
     </div>`;
     v.innerHTML = html;
   },
@@ -3375,7 +3375,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
         ${r.ooc === null ? `<div style="font-size:calc(12px * var(--fs));color:#e74c3c;margin-top:4px">${esc(r.reason)}</div>` : ""}
       </div>`;
     });
-    html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
+    html += `<button class="btn" data-dact="openPackage" data-did="${escA(id)}">返回</button>`;
     v.innerHTML = html;
   },
   qaMode: function(on){
@@ -3441,12 +3441,12 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       }
       (r.issues || []).forEach(function(iss, ii){
         html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px">• [${iss.severity}] ${esc(iss.desc)}</div>`;
-        html += `<div style="margin:2px 0 8px"><button class="btn" data-dact="auditFix" data-did="${id}" data-dname="${escA(name)}" data-didx="${ii}">按此修订</button></div>`;
+        html += `<div style="margin:2px 0 8px"><button class="btn" data-dact="auditFix" data-did="${escA(id)}" data-dname="${escA(name)}" data-didx="${ii}">按此修订</button></div>`;
       });
       if((r.pass !== null) && !(r.issues || []).length) html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint)">无问题</div>`;
       html += `</div>`;
     });
-    html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
+    html += `<button class="btn" data-dact="openPackage" data-did="${escA(id)}">返回</button>`;
     v.innerHTML = html;
   }, auditFix: auditFix, exportPkg: exportPkg, exportPkgFull: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
 
