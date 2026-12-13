@@ -190,7 +190,7 @@ for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 7) & 0xFF;
     const fp = fs.readFileSync(fpPath, "utf8");
     t("file_paths.xml 覆盖 cache 下 shared 目录", /<cache-path[^>]*shared/.test(fp));
   } else {
-    t("无 file_paths.xml 时由 SharedFileProvider 覆盖 cache/shared（已断言）", true);
+    t("无 file_paths.xml 时由 SharedFileProvider 覆盖 cache/shared", /getCacheDir\(\)[\s\S]{0,200}shared/.test(provider));
   }
   t("index.html 先加载 fspk_share 再 fspk_export",
     html.indexOf("js/fspk_share.js") > 0 && html.indexOf("js/fspk_share.js") < html.indexOf("js/fspk_export.js"));

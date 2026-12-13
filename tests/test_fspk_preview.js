@@ -154,7 +154,7 @@ function mkEvilBook(){
   /* ── 7. CSS 与接线 ── */
   const css = read("www/style.css");
   t("CSS: .fspk-preview 存在", css.indexOf(".fspk-preview") >= 0);
-  t("CSS: mature 徽标醒目样式", /\.fspk-badge-mature\{[^}]*background:#c0392b/.test(css));
+  t("CSS: mature 徽标醒目样式", /\.fspk-badge-mature\{[^}]*background:var\(--danger\)/.test(css));
   t("CSS: 角色墙 flex-wrap（防撑破）", /\.fspk-wall\{[^}]*flex-wrap:wrap/.test(css));
   t("CSS: 封面尺寸固定", /\.fspk-cover-img\{[^}]*width:96px/.test(css));
   const html2 = read("www/index.html");
