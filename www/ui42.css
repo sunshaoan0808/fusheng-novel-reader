@@ -311,7 +311,7 @@ body.chatmode.bars-light .chatbar .cb-tool{ color:var(--bar-ink-light); backgrou
 :root{ --read:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","Source Han Serif CN","STSong","SimSun","STKaiti",serif; }
 body:not([data-font="song"]):not([data-font="kai"]) #chatlog .bubble,
 body:not([data-font="song"]):not([data-font="kai"]) .chx-quote{ font-family:var(--read); }
-#chatlog .bubble{ font-size:calc(16px * var(--fs)); line-height:calc(25px * var(--fs)); letter-spacing:.02em; }
+#chatlog .bubble{ font-size:calc(16px * var(--fs)); line-height:calc(27px * var(--fs)); letter-spacing:.02em; }
 #chatlog .bubble.segd .seg-nar{ font-size:calc(15px * var(--fs)); line-height:calc(24px * var(--fs)); }
 /* 元信息：名牌 12、工具条 12、上下文条 11（装饰性计数） —— 与正文 16 至少差两档 */
 #chatlog .msgtools button{ font-size:calc(12px * var(--fs)); }

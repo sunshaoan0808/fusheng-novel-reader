@@ -369,7 +369,7 @@ body{
    触控尺寸交给类，内联只留外观。 */
 .soulctl{min-height:44px;}
 .hint{font-size:calc(12.5px * var(--fs)); color:var(--ink-faint); background:var(--gold-a05);
-  border:1px dashed var(--line); border-radius:var(--r-s); padding:10px 12px; margin:10px 0; line-height:1.7;}
+  border:1px dashed var(--line); border-radius:var(--r); padding:12px 14px; margin:10px 0; line-height:1.7;}
 /* 写卡页生成状态区: 没内容时不占位, 免得留一条无意义的空黑条; 有状态文字才出现 */
 #vibe_status:empty, #qg_status:empty, #vibe_preview:empty{display:none;}
 .sec{font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--gold-soft); letter-spacing:.1em;
@@ -381,7 +381,7 @@ body{
 .chatwrap{display:flex; flex-direction:column; height:calc(100vh - 300px); min-height:380px;
   background:var(--fill-sunken-2); border:1px solid var(--line-soft); border-radius:var(--r); overflow:hidden;}
 .chatwrap>.hint{flex:none}
-#chatlog{flex:1; overflow-y:auto; padding:14px 12px; display:flex; flex-direction:column; gap:12px;}
+#chatlog{flex:1; overflow-y:auto; padding:14px 12px; display:flex; flex-direction:column; gap:16px;}
 /* 沉浸式显隐过渡期间禁用浏览器滚动锚定：过渡中 chatlog 高度变化时，
    浏览器会自动调整 scrollTop"保持视图稳定"，会和 setHidden 的逐帧补偿
    打架（实测 unhide 时 st 被往下拽 1716→1690，离底距离搅成 0→107→0…，
@@ -566,7 +566,7 @@ body.chatmode #app{ background:var(--bg); }
   min-width:44px; min-height:44px;
 }
 .chathead .avatar{ width:36px; height:36px; font-size:calc(16px * var(--fs)); }
-.chathead .cname{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--ink); }
+.chathead .cname{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--serif); font-size:calc(17px * var(--fs)); color:var(--ink); }
 .chathead .cname small{ display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:inherit; font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
 .chathead .menubtn{
   border:1px solid var(--line); background:var(--gold-a08); color:var(--gold-soft);
