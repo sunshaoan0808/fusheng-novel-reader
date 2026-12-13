@@ -2,6 +2,8 @@
  * resolveLegacy：旧键读取链（中改版原样搬入，语义未改）。
  * LLM.v2（llm-v2 W1, 2026-12-13）：nd_llm_v2 结构 schema 1、resolveV2 纯函数、不变式 I1 校验器。
  *   构建默认 LLM_V2_DEFAULT="legacy"：未经用户覆盖时 resolve 一律走 resolveLegacy，线上行为零变化。
+ *   W3：mode=on 时 save*() 单次写 v2 后同步投影镜像（nd_api_cfg_v1 永久镜像）；启动一致性校验；
+ *   nd_llm_v2_mig.alerts 为 20 条环形缓冲。默认 mode 仍 legacy，零行为变化。
  *   v2 的 Key 由 securekey.js PROTECTED["nd_llm_v2"] 加密落盘。 */
 var LLM = (function(){
 "use strict";
@@ -506,7 +508,7 @@ function boot(opts){
     saveMig(mig);
     return {ok:true, mode:"shadow", step:"shadow", diffs:sd.length};
   }
-  if(done) return {ok:true, mode:"on", step:"done", skipped:true};
+  if(done){ runCheck(mig, now, existing, snap); return {ok:true, mode:"on", step:"done", skipped:true}; }
   if((mig.tries || 0) >= 3) return {ok:false, mode:"on", step:"stopped", tries:mig.tries}; /* R7：连续 3 次失败停自动迁移 */
   if(!hasAnySource(snap.snap)){
     mig.step = "empty"; mig.at = now; mig.srcHash = snap.hash; saveMig(mig);
@@ -549,10 +551,216 @@ function boot(opts){
     return {ok:false, mode:"on", step:"verify", diffs:diffs.length, err:mig.err};
   }
   mig.step = "done"; mig.at = now; mig.srcHash = snap.hash; mig.tries = 0; mig.diffs = 0;
-  mig.conflicts = conflicts; mig.alerts = arrOf(back.migratedFrom.alerts);
+  mig.conflicts = conflicts; mig.alerts = [];
+  ringAppend(mig, arrOf(back.migratedFrom.alerts), now); /* 迁移告警入环（含 at） */
+  if(mig.alerts.length) mig.okBoots = 0;
   saveMig(mig);
+  runCheck(mig, now, back, snap); /* §3.5 启动一致性校验 */
   return {ok:true, mode:"on", step:"done", rev:v2.rev};
 }
+/* ---------------- W3：双写镜像 + 启动一致性校验 + alerts 环形缓冲（§2.5/§3.5） ---------------- */
+/* 投影：v2 真相源 → 旧键镜像视图。跟随用途（role=null）镜像为空串，旧读取链自动跟随 chat。
+ * 只投影，不碰 nd_distill_llm / nd_api_profiles（§2.5 只读冻结）。 */
+function projection(v2){
+  var roles = objOf(v2 && v2.roles), chat = resolveV2(v2, "chat");
+  function rv(role){ return isObj(roles[role]) ? roles[role] : null; }
+  function rm(role){ var x = rv(role); return x ? str(x.model) : ""; }
+  var img = rv("image"), tts = rv("tts"), imgConn = img && img.conn ? connOf(v2, img.conn) : null;
+  var api = {base:str(chat.base), key:str(chat.key), model:str(chat.model),
+    asstModel:rm("assist"), asstBackup:rm("assistBackup"),
+    imgModel:img ? str(img.model) : "",
+    imgSrc:img ? (img.conn === "pollinations" ? "pollinations" : (imgConn ? "api" : "")) : "",
+    imgBase:imgConn ? str(imgConn.base) : "", imgKey:imgConn ? str(imgConn.key) : "",
+    ttsModel:(tts && tts.conn !== "system") ? str(tts.model) : "",
+    ttsVoice:tts ? str(tts.voice) : "",
+    timeoutMs:(isObj(v2.params) && typeof v2.params.timeoutMs === "number") ? v2.params.timeoutMs : 0,
+    __v2rev:typeof v2.rev === "number" ? v2.rev : 0};
+  var providers = arrOf(v2.conns).map(function(c){
+    return {id:str(c.id), name:str(c.name), base:str(c.base), key:str(c.key), models:arrOf(c.models).slice()};
+  });
+  var rv1 = {};
+  V2_ROLES.forEach(function(role){
+    var x = rv(role);
+    if(!x){ rv1[role] = null; return; }
+    var real = x.conn && connOf(v2, x.conn) ? x.conn : null; /* pollinations/system/悬空 ⇒ 旧链无对应 pid */
+    rv1[role] = {pid:real, model:str(x.model)};
+  });
+  return {api:api, providers:providers, roles:rv1,
+    rp:{summaryModel:rm("summary"), directorModel:rm("director"), ppaModel:rm("ppa")},
+    hb:{model:rm("heartbeat")}, ailog:rm("diag")};
+}
+var V2_ALERT_MAX = 20;
+var API_MIRROR_FIELDS = ["base", "key", "model", "asstModel", "asstBackup", "imgModel", "imgSrc", "imgBase", "imgKey", "ttsModel", "ttsVoice", "timeoutMs"];
+/* 镜像回读：只取投影字段，未知旧字段（温度等杂项）不参与比较。 */
+function mirrorRead(){
+  var api = objOf(read("nd_api_cfg_v1", null)), rp = objOf(read("nd_rp_cfg_v1", null)), hb = objOf(read("nd_hb_cfg", null));
+  var av = {};
+  API_MIRROR_FIELDS.forEach(function(f){ av[f] = api[f] == null ? (f === "timeoutMs" ? 0 : "") : api[f]; });
+  var rs = objOf(read("nd_llm_roles_v1", null)), rv = {};
+  V2_ROLES.forEach(function(r){ var x = isObj(rs[r]) ? rs[r] : null; rv[r] = x ? {pid:str(x.pid) || null, model:str(x.model)} : null; });
+  return {api:av, rev:typeof api.__v2rev === "number" ? api.__v2rev : 0,
+    providers:arrOf(read("nd_llm_providers_v1", null)).map(function(c){
+      return {id:str(c && c.id), name:str(c && c.name), base:str(c && c.base), key:str(c && c.key), models:arrOf(c && c.models).slice()};
+    }),
+    roles:rv, rp:{summaryModel:str(rp.summaryModel), directorModel:str(rp.directorModel), ppaModel:str(rp.ppaModel)},
+    hb:{model:str(hb.model)}, ailog:str(lsGet("nd_ailog_model") || "")};
+}
+/* 镜像重投影差异：只记字段/用途名，不带 key/base 值（R-RES-2 同一口径）。 */
+function mirrorDiffs(v2){
+  var p = projection(v2), m = mirrorRead(), out = [];
+  var apiDiff = API_MIRROR_FIELDS.some(function(f){ return str(p.api[f]) !== str(m.api[f]); });
+  if(apiDiff) out.push({kind:"mirror-drift", role:"api"});
+  if(canon(p.providers) !== canon(m.providers)) out.push({kind:"mirror-drift", role:"conns"});
+  if(canon(p.roles) !== canon(m.roles)) out.push({kind:"mirror-drift", role:"roles"});
+  if(canon(p.rp) !== canon(m.rp)) out.push({kind:"mirror-drift", role:"rp"});
+  if(str(p.hb.model) !== str(m.hb.model)) out.push({kind:"mirror-drift", role:"hb"});
+  if(str(p.ailog) !== str(m.ailog)) out.push({kind:"mirror-drift", role:"ailog"});
+  return out;
+}
+/* 双写：真实写盘。nd_api_cfg_v1 永久镜像；nd_llm_providers_v1/nd_llm_roles_v1 投影给降级旧版。
+ * 已有旧对象里的未知字段保留（不重置温度等杂项）。 */
+function writeMirror(v2){
+  var p = projection(v2);
+  var api = read("nd_api_cfg_v1", {});
+  lsPut("nd_api_cfg_v1", JSON.stringify(Object.assign({}, isObj(api) ? api : {}, p.api)));
+  lsPut("nd_llm_providers_v1", JSON.stringify(p.providers));
+  lsPut("nd_llm_roles_v1", JSON.stringify(p.roles));
+  var rp = read("nd_rp_cfg_v1", {}); lsPut("nd_rp_cfg_v1", JSON.stringify(Object.assign({}, isObj(rp) ? rp : {}, p.rp)));
+  var hb = read("nd_hb_cfg", {}); lsPut("nd_hb_cfg", JSON.stringify(Object.assign({}, isObj(hb) ? hb : {}, p.hb)));
+  lsPut("nd_ailog_model", p.ailog);
+  return p;
+}
+function deep(v){ return JSON.parse(JSON.stringify(v)); }
+function findConn(v2, base, key){
+  var dk = normBase(base) + "\u0001" + str(key), cs = arrOf(v2 && v2.conns);
+  for(var i = 0; i < cs.length; i++) if(normBase(cs[i].base) + "\u0001" + str(cs[i].key) === dk) return cs[i];
+  return null;
+}
+function newConnId(v2, base){ return "c_" + fnv1a(normBase(base) + "|save|" + arrOf(v2.conns).length); }
+/* 保存 = 单次写 v2（rev+1）→ 同步写镜像。仅 mode=on 生效；shadow/legacy 返回 false，不落盘。 */
+function persist(v2){
+  if(getMode() !== "on" || !validate(v2).ok) return false;
+  v2.rev = (typeof v2.rev === "number" ? v2.rev : 0) + 1;
+  v2.updatedAt = Date.now();
+  if(!lsPut(V2_KEY, JSON.stringify(v2))) return false;
+  writeMirror(v2);
+  return true;
+}
+function saveChat(val){
+  var s = v2State();
+  if(!s || !isObj(val)) return false;
+  var next = deep(s);
+  if(val.conn){
+    if(!connOf(next, val.conn)) return false;
+    next.roles.chat = {conn:str(val.conn), model:str(val.model)};
+  }else{
+    var base = str(val.base).trim();
+    if(!base) return false;
+    var c = findConn(next, base, val.key);
+    if(!c){
+      var cid = newConnId(next, base); while(connOf(next, cid)) cid += "_";
+      c = {id:cid, name:str(val.name) || "对话连接", base:base, key:str(val.key), models:[], modelsAt:0, kind:"openai"};
+      next.conns.push(c);
+    }
+    next.roles.chat = {conn:c.id, model:str(val.model)};
+  }
+  return persist(next) ? deep(next.roles.chat) : false;
+}
+function saveRole(role, val){
+  if(role === "chat") return saveChat(isObj(val) ? val : {});
+  var s = v2State();
+  if(!s || V2_ROLES.indexOf(role) < 0) return false;
+  var next = deep(s);
+  if(val == null){ next.roles[role] = null; return persist(next); }
+  if(!isObj(val)) return false;
+  var conn = val.conn == null || val.conn === "" ? null : str(val.conn);
+  if(conn && conn !== SPECIAL[role] && !connOf(next, conn)) return false;
+  var o = {conn:conn, model:str(val.model)};
+  if(val.voice != null) o.voice = str(val.voice);
+  next.roles[role] = o;
+  return persist(next);
+}
+function saveConn(c){
+  var s = v2State();
+  if(!s || !isObj(c) || !str(c.base).trim()) return false;
+  var next = deep(s), x = c.id && connOf(next, c.id) ? connOf(next, c.id) : null;
+  if(x){
+    x.name = str(c.name) || x.name; x.base = str(c.base).trim();
+    if(c.key != null && c.key !== "") x.key = str(c.key); /* 留空 = 不修改（R-UI-2） */
+    if(c.models != null) x.models = arrOf(c.models).slice();
+    if(str(x.key)) delete x.incomplete;
+  }else{
+    var nid = newConnId(next, c.base); while(connOf(next, nid)) nid += "_";
+    x = {id:nid, name:str(c.name) || "连接", base:str(c.base).trim(), key:str(c.key), models:arrOf(c.models).slice(), modelsAt:0, kind:"openai"};
+    next.conns.push(x);
+  }
+  return persist(next) ? x.id : false;
+}
+function saveParams(patch){
+  var s = v2State();
+  if(!s || !isObj(patch)) return false;
+  var next = deep(s);
+  next.params = Object.assign({}, objOf(next.params), patch);
+  var t = next.params.timeoutMs; /* §2.2 M11：非正/非法值一律归 0，取整 */
+  next.params.timeoutMs = (typeof t === "number" && isFinite(t) && t > 0) ? Math.floor(t) : 0;
+  return persist(next);
+}
+function saveBinding(chatId, val){
+  var s = v2State();
+  if(!s || !str(chatId)) return false;
+  var next = deep(s);
+  if(val == null) delete next.bindings.chat[chatId];
+  else if(isObj(val)) next.bindings.chat[chatId] = deep(val);
+  else return false;
+  return persist(next);
+}
+/* 启动一致性校验（只读）：I1 / 悬空引用 / Key 读不出 / 镜像重投影漂移 / 11 用途新旧链差异。
+ * 返回的条目只有 {kind, role}，不含 Key/base；环形缓冲最多 20 条（§3.5）。 */
+function checkV2(v2, sn){
+  var out = [], i1 = verifyI1(v2), vr = validate(v2), pf = objOf(v2.profiles), b = objOf(v2.bindings);
+  i1.violations.forEach(function(v){ out.push({kind:"i1", role:v.role}); });
+  vr.warnings.forEach(function(w){ if(w.indexOf("dangling-role:") === 0) out.push({kind:"dangling-conn", role:w.split(":")[1]}); });
+  Object.keys(objOf(b.chat)).forEach(function(id){
+    var x = b.chat[id];
+    if(isObj(x) && x.profile && !pf[x.profile]) out.push({kind:"binding-profile-missing", role:"chat"});
+  });
+  if(isObj(b.soulDefault) && b.soulDefault.profile && !pf[b.soulDefault.profile]) out.push({kind:"binding-profile-missing", role:"soul"});
+  arrOf(v2.conns).forEach(function(c){ if(c && c.keyBroken) out.push({kind:"key-broken", role:"chat"}); });
+  mirrorDiffs(v2).forEach(function(d){ out.push(d); });
+  if(sn){
+    var cf = isObj(v2.migratedFrom) ? arrOf(v2.migratedFrom.conflicts) : [];
+    var diffs = diffList(v2, ctxPairs(sn), {chatConflict:cf.some(function(c){ return c.rule === "R1"; })});
+    diffs.forEach(function(d){ out.push({kind:"resolve-diff", role:d.role}); });
+  }
+  return out;
+}
+function normAlert(a, now){
+  a = isObj(a) ? a : {};
+  return {at:typeof a.at === "number" ? a.at : now, kind:str(a.kind), role:str(a.role)}; /* R-ALERT-1：只留这三项 */
+}
+function ringAppend(mig, list, now){
+  var arr = arrOf(mig.alerts).map(function(a){ return normAlert(a, now); });
+  arrOf(list).forEach(function(a){ arr.push(normAlert(a, now)); });
+  mig.alerts = arr.slice(-V2_ALERT_MAX);
+  return mig.alerts;
+}
+function runCheck(mig, now, v2, sn){
+  var list = checkV2(v2, sn);
+  ringAppend(mig, list, now);
+  mig.okBoots = (list.length || arrOf(mig.alerts).length) ? 0 : (mig.okBoots || 0) + 1; /* 任一告警 ⇒ okBoots 归零（§2.6） */
+  saveMig(mig);
+  return list;
+}
+/* 手动/启动校验入口：只读 v2，唯一写出是 nd_llm_v2_mig。 */
+function checkNow(opts){
+  opts = opts || {};
+  var s = v2State();
+  if(!s) return [];
+  var now = typeof opts.now === "number" ? opts.now : Date.now();
+  return runCheck(migState(), now, s, {snap:snapshot().snap});
+}
+function shadowSummary(){ var m = migState(); return isObj(m.shadow) ? m.shadow : null; }
+function alertList(){ return arrOf(migState().alerts); }
 /* §3.4 “恢复迁移前备份”：bak.keys 原串逐个 rawSet 写回（保住密文，不让 securekey 重新 strip），删除 v2 */
 function restoreBackup(){
   var bak = read(V2_BAK_KEY, null);
@@ -579,6 +787,9 @@ return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:
     empty:emptyV2, normBase:normBase, validate:validate, normCtx:normCtx, resolve:resolveV2,
     checkI1:checkI1, verifyI1:verifyI1, mode:getMode, state:v2State,
     migrateV2:migrateV2, snapshot:snapshot, boot:boot, restoreBackup:restoreBackup, mig:migState,
+    saveChat:saveChat, saveRole:saveRole, saveConn:saveConn, saveParams:saveParams, saveBinding:saveBinding,
+    projection:projection, mirror:mirrorRead, check:checkNow, checkV2:checkV2,
+    alerts:alertList, shadow:shadowSummary, ALERT_MAX:V2_ALERT_MAX,
     BAK_KEY:V2_BAK_KEY, MIG_KEY:V2_MIG_KEY}};
 })();
 function llmNeedCfg(role){
