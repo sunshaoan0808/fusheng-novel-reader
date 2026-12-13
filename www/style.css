@@ -216,13 +216,13 @@ body{
 /* 顶栏：透明化，透出 #app 的顶部 glow，与中间融为一体；滚动时毛玻璃 frost */
 #topbar{
   position:sticky; top:0; z-index:var(--z-nav); padding:calc(14px + env(safe-area-inset-top)) 18px 12px;
-  background:transparent;
+  background:color-mix(in srgb,var(--topbar-bg) 90%,transparent);
   backdrop-filter:var(--mat-chrome); -webkit-backdrop-filter:var(--mat-chrome);
   /* 美化庚(2026-11-23): 顶栏底边换发丝金线(顶/底栏本就有 blur, 这里补金线与饱和) */
   border-bottom:1px solid var(--gold-a16);
 }
 #title{font-family:var(--serif); font-size:calc(21px * var(--fs)); letter-spacing:.14em; color:var(--gold-soft); font-weight:700;}
-#sub{display:block; font-size:calc(11px * var(--fs)); color:var(--ink-faint); letter-spacing:.06em; margin-top:2px;}
+#sub{display:block; font-size:calc(12px * var(--fs)); color:var(--ink-dim); letter-spacing:.06em; margin-top:2px;}
 #view{flex:1; padding:14px 14px calc(76px + env(safe-area-inset-bottom));}
 
 /* 底部导航 */
@@ -380,6 +380,7 @@ body{
 /* 聊天 */
 .chatwrap{display:flex; flex-direction:column; height:calc(100vh - 300px); min-height:380px;
   background:var(--fill-sunken-2); border:1px solid var(--line-soft); border-radius:var(--r); overflow:hidden;}
+.chatwrap>.hint{flex:none}
 #chatlog{flex:1; overflow-y:auto; padding:14px 12px; display:flex; flex-direction:column; gap:12px;}
 /* 沉浸式显隐过渡期间禁用浏览器滚动锚定：过渡中 chatlog 高度变化时，
    浏览器会自动调整 scrollTop"保持视图稳定"，会和 setHidden 的逐帧补偿
@@ -387,7 +388,7 @@ body{
    直接触发 re-hide 闪烁）。只在过渡 350ms 内加这个类，平时不影响
    图片加载等场景的锚定 */
 #chatlog.noanchor{overflow-anchor:none;}
-.msg{max-width:100%;}
+.msg{max-width:100%; scroll-margin-bottom:24px;}
 .msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 @keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
 @media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
@@ -614,7 +615,7 @@ body.chatmode .chatwrap{
 }
 body.chatmode .chathead{ flex:none; }
 body.chatmode #chatlog{ min-height:0; }
-#chatlog{ padding:16px 14px calc(16px + env(safe-area-inset-bottom)); }
+#chatlog{ padding:16px 14px calc(28px + env(safe-area-inset-bottom)); }
 .chatbar{
   position:sticky; bottom:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   align-items:center;
@@ -1410,7 +1411,7 @@ button.charcard-hit:active{transform:none !important;}
   display:flex; gap:8px; align-items:center;}
 .chathead .cstat .mement{color:var(--gold-soft);}
 .chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(11px * var(--fs));
-  padding:6px 4px; margin:-6px -4px; cursor:pointer; display:flex; gap:8px; align-items:center; min-height:32px;}
+  padding:6px 4px; margin:-6px -4px; cursor:pointer; display:inline-flex; gap:8px; align-items:center; min-height:44px;}
 
 /* --- 空状态美化 --- */
 /* .empty 尺寸已收拢至主定义 */
@@ -2366,7 +2367,7 @@ body.chatmode.immersive .immstrip .immstrip-ph{ flex:1; opacity:.85; white-space
 body.chatmode.immersive .immstrip .immstrip-go{ display:flex; color:var(--gold); opacity:.8; }
 /* 大改1: 沉浸时底部留白由「实测被移出的底栏高度」驱动（setBars 写入
    --imm-pad-bottom），与顶栏 padding 补偿同一口径；细条 44px 由该值覆盖。 */
-body.chatmode.immersive #chatlog{ padding-bottom:calc(16px + env(safe-area-inset-bottom) + var(--imm-pad-bottom,0px)); }
+body.chatmode.immersive #chatlog{ padding-bottom:calc(28px + env(safe-area-inset-bottom) + var(--imm-pad-bottom,0px)); }
 /* M1: 细输入条跟随壁纸亮度（bars-light）——深色主题 + 浅色壁纸时反转成浅底深字，
    与 ui42.css 的 html[data-light="1"] 覆盖同口径；置于基态之后同权重生效。 */
 body.chatmode.bars-light .immstrip{ background:var(--bar-paper-light); color:var(--bar-ink-light-2); border-color:var(--bar-line-light-paper); }

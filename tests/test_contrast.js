@@ -225,5 +225,40 @@ t("wirechip 深色主题浅字版", css.indexOf('html[data-theme="moye"] .wirech
   t("书名深罩边缘仍透图（最外档 <=.40，不拍成黑板）", Math.min(...bwStops.map(s => s.a)) <= 0.4);
 }
 
+/* (5) 顶栏对比度守卫（2026-12-13 审计：#topbar 透明压壁纸 → title 1.68~2.75 / sub 1.19·1.47~3.71）：
+ * 底罩改 90% 主题 --topbar-bg（保留 backdrop 毛玻璃），#sub 11→12px 且 --ink-faint→--ink-dim。
+ * 有效底色按「90% --topbar-bg + 10% --glow（壁纸透出）」算：title >= 3、sub >= 4.5。 */
+{
+  const hex2rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const rgbLum = rgb => {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+  };
+  const ratioRgb = (fg, bg) => { const a = rgbLum(fg), b = rgbLum(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  const mix = (a, b, t) => a.map((v, i) => Math.round(v * t + b[i] * (1 - t)));
+  const topbar = /#topbar\{([\s\S]*?)\}/.exec(css)?.[1] || "";
+  t("顶栏有 90% 主题底罩（不再压透明壁纸）", /background:color-mix\(in srgb,var\(--topbar-bg\) 90%,transparent\)/.test(topbar));
+  t("顶栏毛玻璃保留（backdrop-filter）", /backdrop-filter:var\(--mat-chrome\)/.test(topbar));
+  const sub = /#sub\{([\s\S]*?)\}/.exec(css)?.[1] || "";
+  t("#sub 12px", /font-size:calc\(12px \* var\(--fs\)\)/.test(sub));
+  t("#sub 用 --ink-dim", /color:var\(--ink-dim\)/.test(sub));
+  const re2 = /\{id:"(\w+)", name:"[^"]+",(?: light:true,)? wp:\{[^}]*\}, desc:"[^"]*",\s*vars:\{(.*?)\}\}/gs;
+  let m2, n2 = 0, wTitle = 99, wSub = 99, wdT = "", wdS = "";
+  while((m2 = re2.exec(themeSrc))){
+    const v = {};
+    for(const vm3 of m2[2].matchAll(/"(--[\w-]+)":"(#[0-9a-fA-F]{6})"/g)) v[vm3[1]] = vm3[2];
+    if(!v["--topbar-bg"] || !v["--glow"] || !v["--gold-soft"] || !v["--ink-dim"]) continue;
+    n2++;
+    const eff = mix(hex2rgb(v["--topbar-bg"]), hex2rgb(v["--glow"]), 0.90);
+    const rt = ratioRgb(hex2rgb(v["--gold-soft"]), eff);
+    const rs = ratioRgb(hex2rgb(v["--ink-dim"]), eff);
+    if(rt < wTitle){ wTitle = rt; wdT = m2[1]; }
+    if(rs < wSub){ wSub = rs; wdS = m2[1]; }
+  }
+  t("顶栏对比度：解析到 8 套主题", n2 === 8);
+  t(`#title 对底罩 >= 3 (最差 ${wTitle.toFixed(2)} @ ${wdT})`, wTitle >= 3);
+  t(`#sub 对底罩 >= 4.5 (最差 ${wSub.toFixed(2)} @ ${wdS})`, wSub >= 4.5);
+}
+
 console.log(`test_contrast: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
