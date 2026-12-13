@@ -6,7 +6,8 @@ function str(v){ return Array.isArray(v) ? v.join("\n") : String(v == null ? "" 
 function nonEmpty(s){ return String(s == null ? "" : s).trim() !== ""; }
 
 /* 自创角色卡 -> Tavern v2 JSON */
-function buildTavernCard(c){
+function buildTavernCard(c, opts){
+  opts = opts || {};
   var f = (c && c.fields) || {};
   var desc = [f.core_identity, f.appearance_feature, f.visual_identity].filter(nonEmpty).join("\n");
   var pers = [];
@@ -33,6 +34,15 @@ function buildTavernCard(c){
       ((c && c.raw && c.raw.extensions) || {}),
       ((c && c.extensions) || {}));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 安全 P1 F-E2: 深拷贝后默认剥离 Soul 私有记忆/轨迹与 llm 配置(P2 F-E3 llm 部分),
+   * 仅 opts.includeSoulMemory === true(用户显式勾选)才保留记忆; llm 恒剥离。
+   * 导出 PNG 与 sharePng 分享都经此函数, 两路径同时覆盖。 */
+  try{ ext = JSON.parse(JSON.stringify(ext || {})); }catch(e){ ext = {}; }
+  delete ext.llm;
+  if(opts.includeSoulMemory !== true && ext.soul && typeof ext.soul === "object"){
+    delete ext.soul.memory;
+    delete ext.soul.trajectory;
+  }
   if(c && c.exampleDialogue) ext.example_dialogue = c.exampleDialogue;
   else delete ext.example_dialogue;
   /* P0 卡兼容: 导入卡再导出时, 原卡字段 roundtrip 不丢。
@@ -171,8 +181,8 @@ function renderCover(card){
 }
 
 /* 主流程: 生成带卡数据的 PNG; 有原生桥则调分享, 否则返回 dataUrl 供预览 */
-async function exportAndShare(c){
-  var card = buildTavernCard(c);
+async function exportAndShare(c, opts){
+  var card = buildTavernCard(c, opts);
   var json = JSON.stringify(card);
   var b64 = b64encodeUnicode(json);
   var blob = await renderCover(card);

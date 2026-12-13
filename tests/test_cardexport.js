@@ -147,5 +147,19 @@ t("raw extensions preserved as fallback",
 const cs3 = {name: "无魂", fields: {}};
 t("no-soul card safe", typeof X.buildTavernCard(cs3).data.extensions === "object");
 
+// --- 安全 P1 F-E2: 默认剥离 Soul 私有记忆/轨迹与 llm ---
+const cm = {name: "秘", fields: {},
+  extensions: {soul: {soul_md: "m", memory: {long_term: {facts: ["私密"]}}, trajectory: [1]},
+    llm: {apiKey: "sk-x"}}};
+const bm = X.buildTavernCard(cm);
+t("F-E2 memory stripped by default", !bm.data.extensions.soul.memory);
+t("F-E2 trajectory stripped by default", !bm.data.extensions.soul.trajectory);
+t("F-E2 llm stripped", !bm.data.extensions.llm);
+t("F-E2 soul_md kept", bm.data.extensions.soul.soul_md === "m");
+t("F-E2 source not mutated", !!cm.extensions.soul.memory && !!cm.extensions.llm);
+const bm2 = X.buildTavernCard(cm, {includeSoulMemory: true});
+t("F-E2 opt-in keeps memory", !!bm2.data.extensions.soul.memory && !!bm2.data.extensions.soul.trajectory);
+t("F-E2 opt-in still strips llm", !bm2.data.extensions.llm);
+
 console.log(`\ncardexport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

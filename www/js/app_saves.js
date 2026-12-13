@@ -676,7 +676,10 @@ window.exportCard = async (id)=>{
 const c = RP_WRITER.findCustom(id);
 if(!c) return;
 try{
-const r = await RP_CARDEXPORT.exportAndShare(c);
+/* 安全 P1 F-E2: 「包含 Soul 记忆」默认关, 仅用户显式确认才带出私有记忆 */
+const hasMem = !!(c.extensions && c.extensions.soul && (c.extensions.soul.memory || c.extensions.soul.trajectory));
+const includeSoulMemory = hasMem && !!(await uiConfirm("包含 Soul 记忆？", "是否在导出/分享的角色卡中包含 Soul 私有记忆（长期记忆与轨迹）？默认不包含；点「包含记忆」才会带出。", "包含记忆"));
+const r = await RP_CARDEXPORT.exportAndShare(c, {includeSoulMemory});
 if(r.shared){ rpToast("已调起系统分享"); return; }
 __backAction = ()=>showWriter();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
