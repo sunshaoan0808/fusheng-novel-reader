@@ -713,7 +713,7 @@ const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
 cv.getContext("2d").drawImage(img, 0, 0, w, h);
 const url = cv.toDataURL("image/jpeg", 0.85);
 const S = _wallStores[_wallStore] || _wallStores.chat;
-S.save(url).then(()=>{ rpToast("壁纸已更换"); wallpaperEditor(_wallStore); });
+S.save(url).then(__navGuard(()=>{ rpToast("壁纸已更换"); wallpaperEditor(_wallStore); }));
 }catch(e){ rpToast("图片处理失败：" + (e && e.message || e)); }
 };
 img.onerror = ()=>rpToast("图片读取失败，换一张试试");
@@ -724,7 +724,9 @@ rd.readAsDataURL(f);
 };
 window.clearWallpaperUI = async ()=>{
 const S = _wallStores[_wallStore] || _wallStores.chat;
+const __navTok = (typeof __navToken === "function") ? __navToken() : 0;
 await S.clear();
+if(typeof __navStale === "function" && __navStale(__navTok)) return;
 rpToast("已恢复默认壁纸"); wallpaperEditor(_wallStore);
 };
 /* ============ 全局壁纸：所有聊天的默认背景；单聊单独设置的优先 ============ */

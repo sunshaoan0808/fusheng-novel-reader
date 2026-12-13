@@ -6,6 +6,14 @@
 "use strict";
 
 var __studyModeKey = "nd_study_mode";
+/* 进入同修时的导航代次：LLM/懒加载回调可能在用户点底栏切页后才重画，
+ * 那时整页重绘会把新页盖掉（v135 底栏复报同型）。同修各子页共用一个游标：
+ * 每个 showStudy* 入口都 studyNavBegin()，所有 renderStudy* 与异步续接先问
+ * studyNavGone()。子页自己的 ui.mount 只防「同页内旧请求盖新请求」，切页前
+ * 它不变，所以上一轮只守 renderStudy() 时，共读/周报/画像仍会把底栏新页盖回。 */
+var __studyNavTok = null;
+function studyNavBegin(){ __studyNavTok = (typeof __navToken === "function") ? __navToken() : null; }
+function studyNavGone(){ return __studyNavTok != null && typeof __navStale === "function" && __navStale(__studyNavTok); }
 var __studyUI = {
   selected: "",
   forecast: false,
@@ -1549,6 +1557,7 @@ function studyReviewCardHTML(c, ui){
   return h;
 }
 function renderStudyReview(){
+  if(studyNavGone()) return;
   studySetLayout(false);
   const ui = __studyReviewUI;
   let h = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
@@ -1580,6 +1589,7 @@ function studyReviewTakeCards(){
   return { cards: due.slice(0, budget), remaining: Math.max(0, due.length - budget) };
 }
 function showStudyReview(){
+  studyNavBegin();
   try{ __backAction = ()=>setNav("product"); }catch(e){ /* 分段/测试环境无全局 back */ }
   try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   titleEl.textContent = "复习闪卡";
@@ -1703,6 +1713,7 @@ window.studyReviewAgain = ()=>{
 
 /* ---------- v5：原著共读页（选章 → 取原文 → v3 抽取 → 预览确认） ---------- */
 function renderStudyCoRead(){
+  if(studyNavGone()) return;
   studySetLayout(false);
   const ui = __studyCoReadUI;
   const title = ui.bookTitle ? "《" + ui.bookTitle + "》" : "原著";
@@ -1732,6 +1743,7 @@ function renderStudyCoRead(){
   view.innerHTML = h;
 }
 function showStudyCoRead(bookId, bookTitle){
+  studyNavBegin();
   __backAction = ()=>setNav("product");
   try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const ui = __studyCoReadUI;
@@ -1760,7 +1772,7 @@ function showStudyCoRead(bookId, bookTitle){
   }
   const mount = ui.mount;
   ND_STUDY.originalChapters(ui.bookId).then(r => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     ui.loading = false;
     if(!r || !r.ok){
       ui.error = (r && r.error) || "原著读取失败。";
@@ -1773,7 +1785,7 @@ function showStudyCoRead(bookId, bookTitle){
     subEl.textContent = ui.bookTitle ? "《" + ui.bookTitle + "》" : "选择章节";
     renderStudyCoRead();
   }).catch(e => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     console.warn('[fusheng]', e && e.message || e);
     ui.loading = false;
     ui.error = "原著读取失败：" + (e.message || String(e));
@@ -1798,7 +1810,7 @@ window.studyCoReadPick = (index)=>{
   renderStudyCoRead();
   let courseId = "";
   ND_STUDY.beginOriginalChapter(ui.bookId, idx, { bookTitle: ui.bookTitle }).then(r => {
-    if(ui.mount !== mount) return null;
+    if(ui.mount !== mount || studyNavGone()) return null;
     if(!r || !r.ok){
       ui.busy = false;
       ui.error = (r && r.error) || "读取章节失败。";
@@ -1814,7 +1826,7 @@ window.studyCoReadPick = (index)=>{
     renderStudyCoRead();
     return ND_STUDY.extractKnowledge(courseId, "all");
   }).then(r => {
-    if(ui.mount !== mount || !r) return;
+    if(ui.mount !== mount || !r || studyNavGone()) return;
     if(!r.ok){
       ui.busy = false;
       ui.error = r.error || "抽取失败。";
@@ -1847,7 +1859,7 @@ window.studyCoReadPick = (index)=>{
     __studyUI.preview = preview;
     renderStudyCoRead();
   }).catch(e => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     console.warn('[fusheng]', e && e.message || e);
     ui.busy = false;
     ui.error = "共读失败：" + (e.message || String(e));
@@ -1904,6 +1916,7 @@ function studyWeeklyHTML(rep, ui){
   return h;
 }
 function renderStudyWeekly(){
+  if(studyNavGone()) return;
   studySetLayout(false);
   const ui = __studyWeeklyUI;
   if(!ui.report){
@@ -1914,6 +1927,7 @@ function renderStudyWeekly(){
   view.innerHTML = studyWeeklyHTML(ui.report, ui);
 }
 function showStudyWeekly(){
+  studyNavBegin();
   __backAction = ()=>setNav("product");
   try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const ui = __studyWeeklyUI;
@@ -1945,14 +1959,14 @@ function showStudyWeekly(){
   renderStudyWeekly();
   const mount = ui.mount;
   Promise.resolve().then(() => ND_STUDY.weeklyNote(rep)).then(r => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     ui.loadingNote = false;
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
     renderStudyWeekly();
   }).catch(e => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     console.warn('[fusheng]', e && e.message || e);
     ui.loadingNote = false;
     ui.note = ND_STUDY.weeklyTemplate(rep);
@@ -2037,6 +2051,7 @@ function studyProfileHTML(p, ui){
   return h + `</div>`;
 }
 function renderStudyProfile(){
+  if(studyNavGone()) return;
   studySetLayout(false);
   const ui = __studyProfileUI;
   if(!ui.profile){
@@ -2054,14 +2069,14 @@ function studyProfileLoadNote(p, mount){
   }
   ui.loadingNote = true;
   Promise.resolve().then(() => ND_STUDY.profileNote(p)).then(r => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     ui.loadingNote = false;
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
     renderStudyProfile();
   }).catch(e => {
-    if(ui.mount !== mount) return;
+    if(ui.mount !== mount || studyNavGone()) return;
     console.warn('[fusheng]', e && e.message || e);
     ui.loadingNote = false;
     ui.note = ND_STUDY.profileTemplate(p);
@@ -2071,6 +2086,7 @@ function studyProfileLoadNote(p, mount){
   });
 }
 function showStudyProfile(){
+  studyNavBegin();
   __backAction = () => setNav("product");
   try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const ui = __studyProfileUI;
@@ -2266,6 +2282,8 @@ window.studyResumeRun = ()=>{
 };
 
 function renderStudy(){
+  /* 迟到回调（LLM 主讲/判分、懒加载）在用户点底栏切页后不许重画同修页。 */
+  if(studyNavGone()) return;
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined"){
     studySetLayout(false);
     view.innerHTML = `<div class="empty">同修引擎未加载<br><span style="font-size:calc(12px * var(--fs))">请检查 index.html 是否加载 rp/study.js 与 rp/study_visual.js</span></div>`;
@@ -2464,6 +2482,7 @@ function renderStudy(){
 }
 
 function showStudy(){
+  studyNavBegin();
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY_SVG === "undefined"){
     titleEl.textContent = "今日同修"; subEl.textContent = "";
     view.innerHTML = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`

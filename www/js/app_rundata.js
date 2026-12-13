@@ -249,7 +249,14 @@ function showWorldcard(){
     prependRunBanner();
     window.scrollTo(0,0);
   };
-  loadWorldcard(runId).then(function(wc){ if(TAB === "world") render(wc); });
+  const navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  loadWorldcard(runId).then(function(wc){
+    /* 迟到守卫：TAB 不随底栏切页复位；用户点「我的」后这份世界卡不许再重放。 */
+    if(TAB !== "world") return;
+    if(typeof __navStale === "function" && __navStale(navTok)) return;
+    if(!RUN || RUN.run_id !== runId) return;
+    render(wc);
+  });
 }
 function wcSearch(){
   const qEl = document.getElementById("wc-q"), box = document.getElementById("wc-res");
@@ -273,9 +280,16 @@ function showMore(){
    未就绪先拉再渲染；下面 RUN.foreshadowing.length 不容 undefined。 */
 if(RUN && RUN.run_id && RUN.foreshadowing === undefined && typeof RP_LAZY !== "undefined"){
   var _rid = RUN.run_id;
+  /* 迟到守卫：伏笔脚本加载完成后若已点底栏切页，不许把旧书页重放到新页上。
+   * 双条件——仍在本 tab 且导航代次未变；RUN 也须还是这本书。 */
+  var _navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  var _stillHere = function(){
+    return TAB === "more" && (!(typeof __navStale === "function") || !__navStale(_navTok))
+      && typeof RUN !== "undefined" && RUN && RUN.run_id === _rid;
+  };
   view.innerHTML = `<div class="empty">正在加载伏笔数据…</div>`;
-  RP_LAZY.ensureRunFs(_rid).then(function(){ if(TAB === "more") showMore(); })
-    .catch(function(e){ runLoadingFailed(e, function(){ showMore(); }); });
+  RP_LAZY.ensureRunFs(_rid).then(function(){ if(_stillHere()) showMore(); })
+    .catch(function(e){ if(_stillHere()) runLoadingFailed(e, function(){ showMore(); }); });
   return;
 }
 const wb = RUN.worldbook;

@@ -221,8 +221,8 @@ window.chatWith = (runId, name)=>{
    冷启动后直接开聊蒸馏包时先把它们拉起来，否则 findCard 找不到卡。 */
 if(typeof runId === "string" && runId.indexOf("distill_") === 0 && typeof DISTILL_PACKAGE === "undefined"){
   view.innerHTML = `<div class="empty">正在加载蒸馏模块…</div>`;
-  RP_LAZY.ensureGroup("distill").then(function(){ chatWith(runId, name); })
-    .catch(function(e){ view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${escH(e.message)}</span></div>`; });
+  RP_LAZY.ensureGroup("distill").then(__navGuard(function(){ chatWith(runId, name); }))
+    .catch(__navGuard(function(e){ view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${escH(e.message)}</span></div>`; }));
   return;
 }
 /* run 数据按需加载（data.js 拆包）：真蒸馏 run 未就绪时先拉数据再开聊。
