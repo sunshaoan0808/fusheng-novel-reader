@@ -726,3 +726,23 @@ body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
   .study-kpmin-t{ font-size:calc(10px * var(--fs)); }
   .study-live .study-q{ font-size:calc(15.5px * var(--fs)); }
 }
+
+/* P0-04/06：持久对话、短课范围、暂停与掌握口径 */
+.study-history{ display:flex; flex-direction:column; gap:8px; margin:0 0 10px; }
+.study-history-turn{ padding:8px 10px; border-radius:10px; background:var(--bg2); border-left:3px solid var(--line); }
+.study-history-q{ font-size:calc(12.5px * var(--fs)); line-height:1.55; color:var(--muted); overflow-wrap:anywhere; }
+.study-history-a{ margin-top:4px; font-size:calc(13.5px * var(--fs)); line-height:1.6; color:var(--ink); overflow-wrap:anywhere; white-space:pre-wrap; }
+.study-history-v{ font-size:calc(12.5px * var(--fs)); line-height:1.55; padding:6px 10px; border-radius:8px; background:var(--bg2); color:var(--ink); overflow-wrap:anywhere; }
+.study-history-v.ok{ border-left:3px solid var(--gold); }
+.study-history-v.bad{ border-left:3px solid var(--red); }
+.study-history-v.pending{ border-left:3px solid var(--muted); }
+.study-history-aid{ font-size:calc(12px * var(--fs)); line-height:1.55; color:var(--muted); padding-left:8px; overflow-wrap:anywhere; }
+.study-scope{ margin:8px 0; }
+.study-scope-t{ font-size:calc(13px * var(--fs)); font-weight:600; }
+.study-scope-chips{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.study-scope-chip{ min-height:44px; padding:8px 12px; border-radius:999px; border:1px solid var(--line); background:var(--bg2); color:var(--ink); font:inherit; font-size:calc(12.5px * var(--fs)); }
+.study-scope-chip.on{ border-color:var(--gold); color:var(--gold); }
+.study-paused{ margin:8px 0; border-left:3px solid var(--gold); }
+.study-paused-t{ font-size:calc(13px * var(--fs)); font-weight:600; color:var(--gold); }
+.study-mastery{ display:flex; flex-direction:column; gap:6px; }
+.study-mastery .kvline b{ font-weight:600; }

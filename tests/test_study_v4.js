@@ -143,7 +143,10 @@ t("聚合：到期复习 / 未完成课程 / 本周天数 / 已掌握知识点�
   const id = importedCourse(E, "甲课");
   seedCompleted(E, id, now, {
     due: now - 1000,
-    evidence: [{ id: "ev1", kpId: "kp1", stepId: "kp1s1", question: "问甲", answer: "结论甲", verdict: "correct", mode: "self", ts: now - 4000 }]
+    evidence: [
+      { id: "ev1", kpId: "kp1", stepId: "kp1s1", question: "问甲", answer: "结论甲", verdict: "correct", mode: "self", independent: true, hintLevel: 0, wasExplained: false, ts: now - 86400000 },
+      { id: "ev2", kpId: "kp1", stepId: "review", question: "迁移问", answer: "隔日复习", verdict: "correct", mode: "review", independent: true, ts: now - 4000 }
+    ]
   });
   E.setLesson("doe-interaction");
 
@@ -224,21 +227,26 @@ t("三档自评：记得翻倍封顶 60、模糊 +1、忘了重置 1 天且知�
   r = E.gradeReview(id, rid, "fuzzy", now);
   assert.equal(r.interval, 60, "模糊也封顶 60");
 
-  s = E.load(); s.reviews[0].interval = 10; s.reviews[0].due = now; s.kps.kp1.state = "derived"; E.save(s);
-  assert.equal(E.masteredCount(), 1, "回退前计入已掌握");
+  s = E.load(); s.reviews[0].interval = 10; s.reviews[0].due = now; s.kps.kp1.state = "derived";
+  s.evidence = [
+    { kpId: "kp1", stepId: "kp1s1", answer: "独立答对", verdict: "correct", mode: "self", independent: true, hintLevel: 0, wasExplained: false, ts: now - DAY },
+    { kpId: "kp1", stepId: "review", answer: "隔日复习", verdict: "correct", mode: "review", independent: true, ts: now - 1000 }
+  ];
+  E.save(s);
+  assert.equal(E.masteredCount(), 1, "课堂独立 + 隔日复习达标才计入掌握");
   r = E.gradeReview(id, rid, "forgot", now);
   assert.equal(r.interval, 1, "忘了重置 1 天");
   assert.equal(r.due, now + DAY);
-  assert.equal(r.state, "review", "知识点状态回退待复习");
-  assert.equal(E.masteredCount(), 0, "回退后不再计入已掌握");
+  assert.equal(r.state, "derived", "自评只改排期，不改课堂状态");
+  assert.equal(E.masteredCount(), 1, "自评不抹掉已成立掌握证据");
   s = E.load();
-  assert.equal(s.kps.kp1.state, "review");
-  assert.equal(E.kpStateOf(s, "kp1", now), "review");
+  assert.equal(s.kps.kp1.state, "derived");
+  assert.equal(E.kpStateOf(s, "kp1", now), "derived", "未到期时仍是课堂通过");
   assert.equal(E.dueReviewCards(now).length, 0, "明天才重新到期");
   assert.equal(E.dueReviewCards(now + DAY + 1).length, 1);
 
   r = E.gradeReview(id, rid, "remember", now + DAY + 1);
-  assert.equal(r.state, "derived", "重新记得后恢复已掌握");
+  assert.equal(r.state, "derived", "记得也不额外升级掌握");
 
   assert.equal(E.gradeReview(id, rid, "bad", now).ok, false);
   assert.equal(E.gradeReview(id, "no-such-card", "remember", now).ok, false);

@@ -299,7 +299,9 @@ t("周报聚合：学习天数/完成课程/掌握待复习/闪卡三档/卡住�
     { kpId: "kp1", verdict: "partial", ts: now - 200, answer: "y" },
     { kpId: "kp2", verdict: "wrong", ts: now - 300, answer: "z" },
     { kpId: "kp1", verdict: "wrong", ts: prevSun, answer: "旧" },
-    { kpId: "kp1", verdict: "correct", ts: now - 50, answer: "ok" }
+    { kpId: "kp1", verdict: "correct", ts: now - 50, answer: "ok" },
+    { kpId: "kp1", stepId: "kp1s1", answer: "独立答对", verdict: "correct", mode: "self", independent: true, hintLevel: 0, wasExplained: false, ts: prevSun },
+    { kpId: "kp1", stepId: "review", answer: "隔日复习", verdict: "correct", mode: "review", independent: true, ts: now - 40 }
   ];
   E.save(s);
 
@@ -342,7 +344,7 @@ t("周报：本周零活动但历史有掌握点 → 空状态，不触发 LLM �
   E.save(s);
 
   const rep = E.weeklyReport(now);
-  assert.equal(rep.mastered, 1, "累计掌握仍暴露给页面");
+  assert.equal(rep.mastered, 0, "历史 derived 缺独立/隔日证据，不再冒充掌握");
   assert.equal(rep.review, 0);
   assert.equal(rep.hasData, false, "历史掌握点不算本周数据");
   const note = await E.weeklyNote(rep);

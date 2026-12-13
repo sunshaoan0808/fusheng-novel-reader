@@ -59,10 +59,19 @@
   lessonRunId,             // 课次身份；新建即生成，legacy 由旧键+startedAt 稳定派生
   previousRunId,           // 重学时的上一课次（可空）
   startedAt, updatedAt, completedAt,
-  selectedKpIds: [],       // 本次范围；空表示整课（P0-04 启用）
+  runCompletedAt,          // 本次短课结束（不等于整章 completedAt）
+  runStatus,               // active | paused | completed
+  pausedAt, pausePoint,    // { kpId, stepId, kpIndex, stepIndex, phase, prompt }
+  activeDurationMs, activeSince, // 有界活跃时长；单次间隔最多计 5 分钟
+  selectedKpIds: [],       // 本次范围 1~3 个；空表示整课（P0-04）
+  coveredKpIds: [],        // 同一课程跨短课次已覆盖的点；走完最后一个才写 completedAt
+  messages: [],            // 持久课堂流：user / judge / aid，带 attemptId 与 evidenceId
+  aids: [],                // 提示/讲解历史，只追加，跨 step 不丢
   ...
 }
 ```
+
+**短课次语义（P0-04）**：`complete` 只把本次 `selectedKpIds` 记入 `coveredKpIds`；`coveredKpIds` 覆盖整课才写 `completedAt` 与完成日记，否则只写 `runCompletedAt` 和 `diary.status="paused-run"`。`continueRemaining` 新建 run 并携带已覆盖集合，旧 run 归档。`pause` 只写暂停点，不改完成状态；`resume` 从同一 `lessonRunId` 的暂停点继续。
 
 `lessonRunId` 一旦生成不得因重启变化。legacy 规则：`legacy-<lessonId>-<startedAt||0>`，并写入迁移 manifest 的 `legacyRuns` 映射，重复启动不再随机生成。
 
@@ -80,9 +89,15 @@
   attemptId, requestId,   // 幂等/重试用
   hintLevel, wasExplained, independent,
   judgeSource, model,
+  pendingJudge,            // 先存待判；无模型/断网/超时为 true，不判错
+  judgements: [],          // 同一 attempt 的判定版本；重试只追加，不覆盖历史
   ts
 }
 ```
+
+**作答先存（P0-05）**：`answer` 在发模型前写入完整原答与 `pendingJudge`；无模型开放题也保存为待判。锁按 `lessonId|lessonRunId` 隔离，A 课判分不挡 B 课；`attemptId` 相同则重试只更新同一条证据。迟到结果必须同时匹配 `lessonRunId`、`kpVersion` 与当前 step，否则只记在原课次/标记 stale，不推进当前课堂。超时释放锁并保留待判。
+
+**掌握（P0-06）**：`masteryStateOf` 只认证据——一次课堂独立 correct（未提示/未讲解）加一次不同本地日的独立复习 correct 才是 `mastered`；仅有课堂证据是 `classroom`，旧 `derived` 无证据是 `historical`。自评只改排期，不升级掌握；`unjudged` 不进错题密度、课后卡卡住点或掌握。
 
 未落盘或 `unjudged` 的记录不得生成永久关系事件；`unjudged` 不进入错题密度与掌握升级。
 
@@ -119,6 +134,10 @@
 - `archivesFor(lessonId)`：旧 run/旧版本快照列表，含 `archiveKey/sourceHash/reason/kpVersion/runId/savedAt`。
 - `exportData()`：全部同修键 + 日记键的只读导出对象，供下载备份。
 - `masteredCount`/今日待办等仍由查询导出；P0-01 不新增掌握布尔真值。
+- `masteryOf(lessonId,kpId,now)` / `masteryLabelOf(state)`：掌握等级与状态词；`masteredCount/weeklyReport/learnerProfile/diaryDraft` 同口径。
+- `runInfo(lessonId)` / `remainingKpsOf(s)`：当前课次范围、暂停点、活跃时长、已覆盖与剩余点。
+- `messagesOf(lessonId)`：持久课堂流（最近 200 条；原答完整保存在 Evidence）。
+- `pause/unpause/setRunScope/continueRemaining`：暂停点与短课次命令；`setRunScope` 只允许作答前改范围。
 
 ## 6. 迁移契约
 
