@@ -4,8 +4,12 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ================= 群聊 ================= */
 async function showGroupChat(cfg){
+/* 2026-12-13 底栏串页修复：await 期间导航变了就放弃本次渲染（同 showChat）。 */
+const __navAt = (typeof __navToken === "function") ? __navToken() : 0;
+const __navGone = ()=> (typeof __navStale === "function") && __navStale(__navAt);
 /* 群成员可能跨 run：开群前确保全量 run 数据就绪（失败有兜底，不阻断） */
 try{ await RP_LAZY.ensureAllRuns(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(__navGone()) return;
 __backAction = ()=>exitChat();
 try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热，fire-and-forget */
 const ms = CHAT.members;
@@ -17,7 +21,9 @@ catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const gorder = RP_GROUP.getOrder(CHAT.runId, gkey);
 const stack = ms.slice(0,4).map(n=>avatarHTML(CHAT.runId, n, "sm stacka")).join("");
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */
+if(__navGone()) return;
 await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */
+if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 view.innerHTML = `
 ${chatBgHTML()}
 <div class="chathead" id="chathead">

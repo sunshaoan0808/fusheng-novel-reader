@@ -724,14 +724,20 @@ setTimeout(()=>{ try{ el.remove(); }catch(e){ console.warn('[fusheng]', e && e.m
 return true;
 }
 async function showChat(){
+/* 2026-12-13 底栏串页修复：本次渲染对应的导航代次。await 期间用户点了别的底栏页，
+ * 后续 await 回来必须放弃，否则慢字体/壁纸完成后会把新页覆盖回聊天。 */
+const __navAt = (typeof __navToken === "function") ? __navToken() : 0;
+const __navGone = ()=> (typeof __navStale === "function") && __navStale(__navAt);
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 tabs.classList.add("hidden"); /* 页签收口：从书籍页开聊直达时 #tabs 只被 chatmode CSS 压住、类没藏，退出聊天/进世界模拟编辑器会漏出来 */
 /* run 数据按需加载：setNav("chat") 直达 / 会话恢复时 CHAT.runId 的数据可能还没拉 */
 if(isRealRun(CHAT.runId) && !runReady(CHAT.runId) && typeof RP_LAZY !== "undefined"){
   try{ await RP_LAZY.ensureRun(CHAT.runId); }
-  catch(e){ runLoadingFailed(e, function(){ showChat(); }); return; }
+  catch(e){ if(__navGone()) return; runLoadingFailed(e, function(){ showChat(); }); return; }
 }
+if(__navGone()) return;
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁（与预热壁纸同理） */
+if(__navGone()) return;
 __backAction = ()=>exitChat();
 document.body.classList.add("chatmode");
 const cs = allChars();
@@ -748,6 +754,7 @@ try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng
 let memN = 0;
 try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免先闪默认图/连环 pop-in */
+if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 /* 消息操作发现性：首次进聊天提示一次"点一下消息有更多操作"（只弹一次口径不变；
  * 载体换成 showMsgToolsTip 的页内元素，不再用会跨页残留的通用 toast） */
 try{

@@ -11,6 +11,13 @@ const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
 let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
+/* 导航代次（2026-12-13 底栏串页修复）：每次 setNav 自增。
+ * 按需拉 run 数据 / 等字体壁纸的异步页在每段 await 回来后用它确认自己仍是当前路由；
+ * 否则慢加载完成后会把用户后来点的页（如「我的」）覆盖成聊天/选人页。
+ * 只判「setNav 之后是否又切过页」，不判 NAV 值，因此同页重刷与页内子页不受影响。 */
+let __navSeq = 0;
+function __navToken(){ return __navSeq; }
+function __navStale(tok){ return tok !== __navSeq; }
 
 /* ---------- 系统返回键 ---------- */
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
@@ -166,6 +173,7 @@ function __pageGhost(from, to){
 window.__pageGhost = __pageGhost;           /* 测试钩子 */
 window.__pageGhostCancel = __pageGhostCancel;
 function setNav(n, opt){
+__navSeq++;  /* 让所有在飞的异步渲染在下一段 await 后自行作废 */
 const previousNav = NAV;
 /* 大改3: 真实换页前留一张旧页只读影像；同页刷新不生成（不重播） */
 if(previousNav !== n) __pageGhost(previousNav, n);
