@@ -73,6 +73,7 @@
   global.openAnimated = openAnimated; global.closeAnimated = closeAnimated;
   global.mountModal = mountModal; global.unmountModal = unmountModal;
   global.motionReduced = reduced;
+  global.motionDuration = duration; /* 大改1: 沉浸栏按实际过渡时长安排 padding 补偿 */
   try{ document.addEventListener("visibilitychange",()=>{ const root=document.documentElement;
     if(!root) return; if(document.hidden) root.setAttribute("data-motion-paused", ""); else root.removeAttribute("data-motion-paused"); }); }catch(e){}
   try{ const media = global.matchMedia("(prefers-reduced-motion: reduce)");

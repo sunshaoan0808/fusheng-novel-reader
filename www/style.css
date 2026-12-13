@@ -453,10 +453,14 @@ body.chatmode #app{ background:var(--bg); }
   padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
   background:var(--nav-bg); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   border-bottom:1px solid var(--line-soft);
-  /* 沉浸式显隐：布局变化(marginTop)由 JS 即时切换+同步补偿 scrollTop；
-     只给 transform 加 .3s 过渡做滑入滑出，纯视觉、不碰布局，所以补偿精确、
-     弱环境下也不闪烁（2026-10-01 曾用 rAF 逐帧补偿布局过渡，实测闪烁，已废弃） */
-  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
+  /* 沉浸式显隐：大改1(2026-12-12) 改为「视觉叠层移动 + 文档流同步补偿」：
+     栏位仍 display 切换（既有契约），但 display 走 allow-discrete 过渡，180ms
+     淡出后才真正塌陷；同一帧把被移除的流高度折算成 #chatlog 的 padding
+     （--imm-pad-top/bottom，见 app_picker setBars），正文锚点不跳。
+     transform/opacity 只做视觉滑动，不参与布局数学。 */
+  transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
 }
 
 /* 首次沉浸提示（nd_immhint，最多 2 次）：第一次把栏滑没时，居中靠下浮一条
@@ -674,14 +678,20 @@ html[data-theme="qiuxiang"] body.chatmode.immersive .chatbg .bgshade{
     rgba(252,250,243,.26) 0%, rgba(252,250,243,.08) 14%, rgba(252,250,243,0) 30%,
     rgba(252,250,243,0) 62%, rgba(252,250,243,.18) 84%, rgba(252,250,243,.52) 100%);
 }
-body.chatmode.immersive #chatlog{ padding-top:8px;
-  /* 2026-11-23 用户真机实报(掷骰气泡被顶部长条切掉上半截): viewport-fit=cover
-   * 下页面画到状态栏底下, 顶栏可见时靠它自己的 safe-area 内边距护住正文;
-   * 一进沉浸顶栏 display:none, 日志顶边直接顶到屏幕顶, 上滑时首行消息钻进
-   * 状态栏区被系统黑条切掉(实测切线恰在安全区高度处)。沉浸时给日志顶边
-   * 留出安全区: 顶边落在状态栏之下, 露出的那条是壁纸本身, 不再是黑条吃字。
-   * 顶边位移与栏位显隐同属一帧布局变化, 由滚动锚定补偿, 不跳。 */
+/* 2026-11-23 用户真机实报(掷骰气泡被顶部长条切掉上半截): viewport-fit=cover
+ * 下页面画到状态栏底下, 顶栏可见时靠它自己的 safe-area 内边距护住正文;
+ * 一进沉浸顶栏隐藏, 日志顶边直接顶到屏幕顶, 上滑时首行消息钻进状态栏区被切。
+ * 大改1(2026-12-12): 沉浸时 #chatlog 的 padding-top 由「被移出的顶栏高度」
+ * (--imm-pad-top) 补偿, 再减去下面 margin-top 的安全区, 两者相加等于原顶栏
+ * 占位 —— 内容锚点一像素不跳, 同时顶边仍让开状态栏。
+ * padding 尚未落地(allow-discrete 淡出中)时用 :not(.imm-padded) 保持基态,
+ * 避免安全区 margin 提前把正文推下去。 */
+body.chatmode.immersive #chatlog{
+  padding-top:calc(16px + var(--imm-pad-top,0px) - env(safe-area-inset-top));
   margin-top:env(safe-area-inset-top); }
+body.chatmode.immersive #chatlog:not(.imm-padded){
+  padding-top:calc(16px + var(--imm-pad-top,0px));
+  margin-top:0; }
 body.chatmode.immersive #ctxbar{ padding-top:0; padding-bottom:0; }
 /* 气泡浮在场景上：底色用主题表面色 --nav-bg（与对白块同方），文字 --ink。
  * 旧版写死深棕 rgba(34,30,25,.74)+毛玻璃：浅色主题（如青瓷）的深色字压上去
@@ -703,7 +713,9 @@ body.chatmode .chatbar{
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   border:1px solid rgba(212,162,78,.16);
   padding:8px 8px 8px 16px;
-  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
+  transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
 }
 /* 底栏工具按钮（2026-12-04 配色修订）：chatbar 是恒深的胶囊面板（采样深色/写死
  * rgba(16,14,11,.72)），按钮原走主题 --ink——浅色主题下深字压深面板，对比仅约
@@ -1563,7 +1575,9 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmo
      底边一条金发丝线与纸面衔接，与顶栏同一手法。 */
   background:var(--simbar-bg);border-bottom:1px solid color-mix(in srgb, var(--gold) 30%, transparent);padding:6px 12px;cursor:pointer;line-height:1.6;
   flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none; /* 单行横滑：首屏只占一行 */
-  transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
+  transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete; /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
   position:relative;z-index:var(--z-base); /* 浮于 .chatbg 之上：与 chatwrap 同层，否则被背景盖住只剩空白带 */}
 .simbar::-webkit-scrollbar{display:none}
 /* 浅色主题：条底换更深的暖褐，与亮纸拉开层次又同属纸墨色温 */
@@ -2212,8 +2226,13 @@ body.chatmode .actionbar{ bottom:0; padding-bottom:calc(12px + env(safe-area-ins
 #tabs button{ flex:0 0 auto; }
 #tabs button.active{ background:linear-gradient(180deg,rgba(212,162,78,.22),rgba(212,162,78,.10)); color:var(--gold-soft); font-weight:600; }
 
-/* v41 沉浸态细输入条：只在 immersive 时出现，半透明，右侧给悬浮球留位 */
-.immstrip{ display:none; }
+/* v41 沉浸态细输入条：只在 immersive 时出现，半透明，右侧给悬浮球留位。
+ * 大改1: display 走 allow-discrete，进场淡入 + 上移 8px，退场反向淡出，不再硬闪。 */
+.immstrip{ display:none; opacity:0; transform:translateY(8px);
+  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),
+             transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),
+             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+}
 body.chatmode.immersive .immstrip{
   display:flex; align-items:center; gap:8px;
   position:fixed; left:12px; right:72px; bottom:calc(14px + env(safe-area-inset-bottom));
@@ -2223,17 +2242,91 @@ body.chatmode.immersive .immstrip{
      ink-dim 是深字, 压在深药丸上几乎看不见(2026-11-23 对比度排查)。固定浅字。 */
   border:1px solid rgba(212,162,78,.18); color:#ddd5bf;
   font-size:calc(13.5px * var(--fs)); text-align:left; cursor:text;
-  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
+  opacity:1; transform:none;
+  transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),
+             transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),
+             display calc(var(--dur-ui) * var(--anim-mult,1)) allow-discrete;
 }
 /* 滑动让路: 滚动中细条淡出让开正文, 停稳后由 JS 摘 .away 放回(与灯泡 .away 同步) */
 body.chatmode.immersive .immstrip.away{ opacity:0; pointer-events:none; transform:translateY(8px); }
 body.chatmode.immersive .immstrip .immstrip-ph{ flex:1; opacity:.85; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 body.chatmode.immersive .immstrip .immstrip-go{ display:flex; color:var(--gold); opacity:.8; }
-body.chatmode.immersive #chatlog{ padding-bottom:calc(64px + env(safe-area-inset-bottom)); }
+/* 大改1: 沉浸时底部留白由「实测被移出的底栏高度」驱动（setBars 写入
+   --imm-pad-bottom），与顶栏 padding 补偿同一口径；细条 44px 由该值覆盖。 */
+body.chatmode.immersive #chatlog{ padding-bottom:calc(16px + env(safe-area-inset-bottom) + var(--imm-pad-bottom,0px)); }
 /* M1: 细输入条跟随壁纸亮度（bars-light）——深色主题 + 浅色壁纸时反转成浅底深字，
    与 ui42.css 的 html[data-light="1"] 覆盖同口径；置于基态之后同权重生效。 */
 body.chatmode.bars-light .immstrip{ background:rgba(250,246,235,.88); color:#3a3226; border-color:rgba(120,95,40,.28); }
 body.chatmode.bars-light .immstrip .immstrip-go{ color:var(--gold-deep); opacity:1; }
+
+/* ============ 大改1/2（2026-12-12）：沉浸栏视觉叠层 + 滚动毛玻璃降级 ============ */
+/* 栏位统一 transition：display 走 allow-discrete，先淡出/滑出 180ms 再真正塌陷；
+   同一刻 JS 把被移出的流高度补成 #chatlog 的 padding（--imm-pad-*），锚点不跳。
+   这条规则置于各栏基态之后，统一覆盖旧的 transform-only 过渡。 */
+body.chatmode .chathead,
+body.chatmode #simbar,
+body.chatmode #scenbar,
+body.chatmode #wsbar,
+body.chatmode .chatbar,
+body.chatmode #ctxbar,
+body.chatmode #chatsearch,
+body.chatmode #sw_chead,
+body.chatmode #sw_quick{
+  transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
+             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+}
+body.chatmode.immersive .chathead{ opacity:0; transform:translateY(-105%); pointer-events:none; }
+body.chatmode.immersive #simbar{ opacity:0; pointer-events:none; } /* transform 由下方兜底规则给 */
+body.chatmode.immersive #scenbar{ opacity:0; transform:translateY(20px); pointer-events:none; }
+body.chatmode.immersive .chatbar{ opacity:0; transform:translateY(110%); pointer-events:none; }
+body.chatmode.immersive #ctxbar,
+body.chatmode.immersive #chatsearch,
+body.chatmode.immersive #sw_chead{ opacity:0; transform:translateY(-12px); pointer-events:none; }
+body.chatmode.immersive #sw_quick{ opacity:0; transform:translateY(12px); pointer-events:none; }
+/* 入场：display:none -> 可见时从透明开始（@starting-style），减动效/静止档不参与 */
+@media (prefers-reduced-motion:no-preference){
+  @starting-style{
+    html:not([data-motion="still"]) body.chatmode .chathead,
+    html:not([data-motion="still"]) body.chatmode #simbar,
+    html:not([data-motion="still"]) body.chatmode #scenbar,
+    html:not([data-motion="still"]) body.chatmode .chatbar,
+    html:not([data-motion="still"]) body.chatmode #ctxbar,
+    html:not([data-motion="still"]) body.chatmode #chatsearch,
+    html:not([data-motion="still"]) body.chatmode #sw_chead,
+    html:not([data-motion="still"]) body.chatmode #sw_quick{ opacity:0; }
+    html:not([data-motion="still"]) body.chatmode.immersive .immstrip{ opacity:0; transform:translateY(8px); }
+  }
+}
+/* 滚动期间毛玻璃降级：blur 在 28s 呼吸背景上逐帧重采样，Android WebView 易掉帧。
+   改成不透明纸面，停稳 650ms 后由 JS 摘 bars-scrolling 恢复。 */
+body.chatmode.bars-scrolling .chathead,
+body.chatmode.bars-scrolling #simbar.simbar,
+body.chatmode.bars-scrolling #scenbar.scenbar,
+body.chatmode.bars-scrolling .chatbar,
+body.chatmode.bars-scrolling .immstrip{
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+body.chatmode.bars-scrolling .chathead,
+body.chatmode.bars-scrolling #simbar.simbar,
+body.chatmode.bars-scrolling #scenbar.scenbar{ background:color-mix(in srgb, var(--bg) 94%, transparent); }
+body.chatmode.bars-scrolling .chatbar{ background:var(--barbg-bar, rgba(16,14,11,.92)); }
+body.chatmode.bars-scrolling .immstrip{ background:rgba(16,14,11,.82); }
+body.chatmode.bars-light.bars-scrolling .immstrip{ background:rgba(250,246,235,.92); }
+/* 合成层提示：只给滚动中的栏位（动完由 bars-scrolling 摘除）；背景层常驻
+   will-change 已被既有回归 test_motion 禁止（长期占层），不在此恢复。 */
+body.chatmode.bars-scrolling .chathead,
+body.chatmode.bars-scrolling .chatbar,
+body.chatmode.bars-scrolling #simbar{ will-change:transform; }
+@media (prefers-reduced-motion:reduce){
+  body.chatmode .chathead, body.chatmode #simbar.simbar, body.chatmode #scenbar.scenbar,
+  body.chatmode .chatbar, body.chatmode .immstrip{
+    -webkit-backdrop-filter:none; backdrop-filter:none;
+  }
+}
+/* 大改3: 路由退场只读影像（clone 后摘 id、inert、pointer-events:none） */
+.page-ghost{ contain:strict; }
+.page-ghost *{ pointer-events:none !important; }
 
 /* ============ 动效预设（RP_MOTION：html[data-motion] 切换，--anim-mult 调速） ============ */
 /* 静止：全部动画/过渡压到近零（保留功能，只去掉运动） */
