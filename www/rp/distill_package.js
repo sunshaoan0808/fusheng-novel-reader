@@ -50,6 +50,74 @@ function _storeDel(key){
 var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
   "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"];
 
+/* F-I2（安全审计 P2）: 角色名来自导入包/外部文件，既是存储键的一部分，又被当
+ * 对象键用。统一做「名字规整」，校验不过返回 ""（调用方跳过该角色）：
+ *  - 限长 64，过滤控制字符（含 \u0000）与首尾空白
+ *  - 拒绝空名、含 / \ ..（路径式注入）、含 _char_（混淆键结构）
+ *  - 拒绝 __proto__ / constructor / prototype（对象键原型污染）
+ * 不静默改名：改名会让卡/档位的归属串位。 */
+var CHAR_NAME_MAX = 64;
+function safeCharName(name){
+  if(typeof name !== "string" && typeof name !== "number") return "";
+  var s = String(name).replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  if(!s || s.length > CHAR_NAME_MAX) return "";
+  if(s.indexOf("/") >= 0 || s.indexOf("\\") >= 0 || s.indexOf("..") >= 0) return "";
+  if(s.indexOf("_char_") >= 0) return "";
+  if(s === "__proto__" || s === "constructor" || s === "prototype") return "";
+  return s;
+}
+/* F-I2: 拼进存储键前编码。常规名字（中文/字母数字/空格/常用标点）保持原键，
+ * 老包照旧可读；含 % " ' & 等会改变键结构的字符一律 encodeURIComponent。 */
+function charKeyName(name){
+  var s = String(name == null ? "" : name);
+  if(/^[A-Za-z0-9\u3400-\u9fff\u3000-\u303f\uff00-\uffef .·_\-]+$/.test(s)) return s;
+  return encodeURIComponent(s);
+}
+function _charKey(pkgId, name){ return PREFIX + pkgId + "_char_" + charKeyName(name); }
+
+/* F-I2: 导入包里的角色对象按白名单重建（只留 meta 名单真正用的字段），
+ * 类型/长度逐项校验；返回 null = 该条目不合规，导入方跳过并计数。 */
+function sanitizeImportCharacter(c){
+  if(!c || typeof c !== "object" || Array.isArray(c)) return null;
+  var name = safeCharName(c.name);
+  if(!name) return null;
+  /* F-I2: 结果对象的原型显式锁在 Object.prototype（白名单拷贝不搬 __proto__，
+   * 这里再把原型定死，源包里的 __proto__/constructor 无论如何碰不到原型链） */
+  var out = Object.create(Object.prototype);
+  out.name = name;
+  out.aliases = (Array.isArray(c.aliases) ? c.aliases : []).filter(function(a){
+    return typeof a === "string" && a.length > 0 && a.length <= CHAR_NAME_MAX;
+  }).map(function(a){
+    return a.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  }).filter(function(a){
+    return a && a !== name;
+  }).filter(function(a, i, arr){
+    return arr.indexOf(a) === i;   /* F-I2: 别名去重（同名重复占名额没有意义） */
+  }).slice(0, 20);
+  var imp = Number(c.importance);
+  out.importance = (isFinite(imp) && imp > 0) ? Math.min(10, Math.max(1, Math.round(imp))) : 5;
+  var cnt = Number(c.count);
+  out.count = (isFinite(cnt) && cnt > 0) ? Math.min(1000000, Math.floor(cnt)) : 0;
+  if(typeof c.reason === "string") out.reason = c.reason.slice(0, 200);
+  if(c.tier === "supporting" || c.tier === "lead") out.tier = c.tier;
+  return out;
+}
+/* F-I2: 限角色数（默认 200，硬上限同值）；重名去重。 */
+var IMPORT_CHAR_MAX = 200;
+function sanitizeImportCharacters(list, max){
+  var cap = parseInt(max, 10);
+  if(!(cap > 0)) cap = IMPORT_CHAR_MAX;
+  cap = Math.min(cap, IMPORT_CHAR_MAX);
+  var out = [], skipped = 0, seen = Object.create(null);
+  (Array.isArray(list) ? list : []).forEach(function(c){
+    var s = sanitizeImportCharacter(c);
+    if(!s || seen[s.name] || out.length >= cap){ skipped++; return; }
+    seen[s.name] = 1;
+    out.push(s);
+  });
+  return { characters: out, skipped: skipped };
+}
+
 function listPackages(){
   var out = [];
   try{ out = JSON.parse(_storeGet(INDEX_KEY) || "[]"); }catch(e){ out = []; }
@@ -113,12 +181,23 @@ function updatePackage(pkg){
 
 // 角色卡
 function saveCharacterCard(pkgId, name, card){
-  _storeSet(PREFIX + pkgId + "_char_" + name, JSON.stringify(card));
+  var n = safeCharName(name);
+  if(!n) return false;   /* F-I2: 非法名不落盘 */
+  _storeSet(_charKey(pkgId, n), JSON.stringify(card));
+  return true;
 }
 
 function getCharacterCard(pkgId, name){
+  var n = safeCharName(name);
+  if(!n){
+    /* 旧包/外部数据里的不规范名字：只读兜底（不新建），不因为收紧校验丢历史卡 */
+    if(name == null || String(name) === "") return null;
+    n = String(name);
+  }
   try{
-    return JSON.parse(_storeGet(PREFIX + pkgId + "_char_" + name) || "null");
+    var raw = _storeGet(_charKey(pkgId, n));
+    if(raw == null && charKeyName(n) !== n) raw = _storeGet(PREFIX + pkgId + "_char_" + n);
+    return JSON.parse(raw || "null");
   }catch(e){ return null; }
 }
 
@@ -172,7 +251,10 @@ function setCharTier(pkgId, name, tier){
 /* 删除单个角色卡 (重点降配角时用): localStorage 与 RP_STORE 两份一起清。
  * 只删 _char_ 键, meta 名单与档位标记保留 (升回重点时还要用)。 */
 function deleteCharacterCard(pkgId, name){
-  _storeDel(PREFIX + pkgId + "_char_" + name);
+  _storeDel(_charKey(pkgId, name));
+  /* 老包可能仍用未编码键（特殊字符名），一起清 */
+  var n = String(name == null ? "" : name);
+  if(charKeyName(n) !== n) _storeDel(PREFIX + pkgId + "_char_" + n);
   return true;
 }
 
@@ -182,7 +264,7 @@ function deletePackage(id){
   var keys = [PREFIX + id + "_meta"];
   DATA_KEYS.forEach(function(k){ keys.push(PREFIX + id + "_" + k); });
   ((pkg && pkg.characters) || []).forEach(function(c){
-    keys.push(PREFIX + id + "_char_" + c.name);
+    if(c && c.name) keys.push(_charKey(id, c.name));
   });
   // 兜底：localStorage 里还能枚举到的同前缀键
   try{
@@ -203,7 +285,7 @@ function wipeOutputs(id){
   var keys = [];
   DATA_KEYS.forEach(function(k){ keys.push(PREFIX + id + "_" + k); });
   ((pkg && pkg.characters) || []).forEach(function(c){
-    keys.push(PREFIX + id + "_char_" + c.name);
+    if(c && c.name) keys.push(_charKey(id, c.name));
   });
   try{
     for(var i = 0; i < localStorage.length; i++){
@@ -227,8 +309,10 @@ function exportPackage(id){
     characters: {}
   };
   DATA_KEYS.forEach(function(k){ out[k] = getData(id, k); });
+  /* F-P2: 角色名作对象键，用 null 原型字典兜住 __proto__/constructor 这类名字 */
+  out.characters = Object.create(null);
   pkg.characters.forEach(function(c){
-    out.characters[c.name] = getCharacterCard(id, c.name);
+    if(c && c.name) out.characters[c.name] = getCharacterCard(id, c.name);
   });
   // T1: 标记已备份
   try{
@@ -253,6 +337,11 @@ return {
   deletePackage: deletePackage,
   wipeOutputs: wipeOutputs,
   exportPackage: exportPackage,
-  DATA_KEYS: DATA_KEYS
+  DATA_KEYS: DATA_KEYS,
+  safeCharName: safeCharName,
+  charKeyName: charKeyName,
+  sanitizeImportCharacter: sanitizeImportCharacter,
+  sanitizeImportCharacters: sanitizeImportCharacters,
+  IMPORT_CHAR_MAX: IMPORT_CHAR_MAX
 };
 })();

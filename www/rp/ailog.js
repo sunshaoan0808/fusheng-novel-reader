@@ -63,27 +63,50 @@ function splitThink(text){
   return { thinking: m[1].trim(), reply: s.replace(m[0], "").trim() };
 }
 var seq = 0;
+/* F-L3（安全审计 P2）: 导入包里的 ts 是外部输入。未来时间戳能让记录/台账
+ * 永远排在"最新"（顶掉本机新记录、也让"未诊断提醒"永远算不到），统一钳到 now。 */
+function clampTs(ts, fallback){
+  var n = Number(ts), now = Date.now();
+  if(!isFinite(n) || n <= 0) return (fallback == null) ? now : fallback;
+  return n > now ? now : n;
+}
+/* F-L3: params 只留扁平标量（导入对象里可能挂巨大嵌套结构占内存） */
+function cleanParams(p){
+  if(!p || typeof p !== "object" || Array.isArray(p)) return null;
+  var out = {}, n = 0;
+  Object.keys(p).slice(0, 40).forEach(function(k){
+    var v = p[k];
+    if(typeof v === "string") out[k] = v.slice(0, 200);
+    else if(typeof v === "number" && isFinite(v)) out[k] = v;
+    else if(typeof v === "boolean") out[k] = v;
+    else return;
+    n++;
+  });
+  return n ? out : null;
+}
 function ingest(rec){
-  if(!enabled() || !rec) return;
+  if(!enabled() || !rec || typeof rec !== "object" || Array.isArray(rec)) return false;
   try{
     var split = splitThink(rec.reply || "");
     var e = {
       id: "L" + Date.now().toString(36) + (seq++),
-      ts: rec.ts || Date.now(),
+      ts: clampTs(rec.ts),
       at: Date.now(),
-      ms: rec.ms || 0,
-      model: rec.model || "",
+      ms: (typeof rec.ms === "number" && isFinite(rec.ms)) ? rec.ms : 0,
+      model: typeof rec.model === "string" ? rec.model.slice(0, 100) : "",
       bv: BV || "",
       stream: !!rec.stream,
-      tag: rec.tag || "",
-      finish: rec.finish || "",
-      params: rec.params || null,
+      tag: typeof rec.tag === "string" ? rec.tag.slice(0, 40) : "",
+      finish: typeof rec.finish === "string" ? rec.finish.slice(0, 40) : "",
+      params: cleanParams(rec.params),
       partial: !!rec.partial,
-      error: rec.error || "",
-      messages: (rec.messages || []).map(function(m){
-        return { role: m.role || "", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content) };
+      error: typeof rec.error === "string" ? rec.error.slice(0, 500) : "",
+      messages: (Array.isArray(rec.messages) ? rec.messages : []).map(function(m){
+        m = (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
+        var content = typeof m.content === "string" ? m.content : (m.content == null ? "" : JSON.stringify(m.content));
+        return { role: typeof m.role === "string" ? m.role.slice(0, 20) : "", content: content || "" };
       }),
-      thinking: rec.thinking || split.thinking || "",
+      thinking: (typeof rec.thinking === "string" && rec.thinking) || split.thinking || "",
       reply: split.reply
     };
     var list = pruneTTL(load());
@@ -106,7 +129,8 @@ function ingest(rec){
       list.shift();
     }
     save(list);
-  }catch(err){ console.warn('[fusheng]', err && err.message || err); /* 日志失败绝不影响主流程 */}
+    return true;
+  }catch(err){ console.warn('[fusheng]', err && err.message || err); /* 日志失败绝不影响主流程 */ return false; }
 }
 function summaries(){
   return load().slice().reverse().map(function(e){
@@ -158,13 +182,27 @@ function exportObj(opts){
  * 导出的包，都能并进本机飞轮——记录走分环淘汰、台账保留状态、分析留 5。 */
 function importObj(obj){
   if(!obj || obj.kind !== "ai-diag-log") throw new Error("不是浮生诊断包");
-  var rn = 0, an = 0;
-  (obj.records || []).forEach(function(r){ ingest(r, true); rn++; });
-  var inN = importIssues(obj.issues || []);
-  if(obj.analyses && obj.analyses.length){
-    var merged = loadAnalyses().concat(obj.analyses).sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); }).slice(-5);
+  /* F-L3: 记录按 ingest 实际落盘条数计数（自动记录关闭时导入 0 条就报 0，
+   * 不拿输入数组长度虚报）；怪类型条目由 ingest 自己挡掉。 */
+  var rn = 0;
+  (Array.isArray(obj.records) ? obj.records : []).forEach(function(r){
+    if(ingest(r) === true) rn++;
+  });
+  var inN = importIssues(Array.isArray(obj.issues) ? obj.issues : []);
+  /* F-L3: analyses 逐份校验（对象 / ts 钳 now / scope、text 限类型与长度），
+   * 只留最近 5 份，计数按实际并入的份数。 */
+  var an = 0, clean = [];
+  (Array.isArray(obj.analyses) ? obj.analyses : []).forEach(function(a){
+    if(!a || typeof a !== "object" || Array.isArray(a)) return;
+    clean.push({ ts: clampTs(a.ts), scope: typeof a.scope === "string" ? a.scope.slice(0, 120) : "",
+      text: typeof a.text === "string" ? a.text.slice(0, 20000) : "" });
+  });
+  if(clean.length){
+    var merged = loadAnalyses().concat(clean).sort(function(a, b){
+      return ((a && a.ts) || 0) - ((b && b.ts) || 0);
+    }).slice(-5);
     try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    an = obj.analyses.length;
+    an = clean.filter(function(a){ return merged.indexOf(a) >= 0; }).length;
   }
   return { records: rn, issues: inN, analyses: an };
 }
@@ -254,7 +292,7 @@ function addIssues(items, fromTs, srcIds){
   if(!items || !items.length) return 0;
   var list = loadIssues(), added = 0;
   items.forEach(function(it){
-    if(!it || !it.title) return;
+    if(!it || typeof it !== "object" || Array.isArray(it) || !it.title) return;
     var title = String(it.title).slice(0, 120);
     var key = normIssueTitle(title), ev = String(it.evidence || "").slice(0, 300);
     var sev = (it.severity === "high" || it.severity === "low") ? it.severity : "mid";
@@ -282,19 +320,27 @@ function importIssues(items){
   if(!items || !items.length) return 0;
   var list = loadIssues(), added = 0;
   items.forEach(function(it){
-    if(!it || !it.title) return;
+    if(!it || typeof it !== "object" || Array.isArray(it) || !it.title) return;
     var title = String(it.title).slice(0, 120);
     var dup = false;
     list.forEach(function(x){ if(normIssueTitle(x.title) === normIssueTitle(title)) dup = true; });
     if(dup) return;
-    list.push({ id: "I" + Date.now().toString(36) + (issueSeq++), ts: it.ts || Date.now(),
+    list.push({ id: "I" + Date.now().toString(36) + (issueSeq++), ts: clampTs(it.ts),
       title: title, evidence: String(it.evidence || "").slice(0, 300),
       severity: (it.severity === "high" || it.severity === "low") ? it.severity : "mid",
       status: (it.status === "fixed" || it.status === "verified") ? it.status : "open",
       fix: String(it.fix || "").slice(0, 120),
       /* F-L1：外来条目标记来源、默认不参与纠偏回注，须用户逐条显式启用 */
       origin: "import", enabled: false,
-      srcIds: Array.isArray(it.srcIds) ? it.srcIds.slice(0, 20) : [] });
+      /* F-L3: srcIds 逐项归一为字符串——字符串截断保留，null/undefined → ""，
+       * 对象走 JSON 序列化，其余转 String；条数 20、单条 64 字上限。
+       * 不做 Boolean 过滤：空串保留占位，编号下标与原包对得上。 */
+      srcIds: Array.isArray(it.srcIds) ? it.srcIds.slice(0, 20).map(function(s){
+        if(typeof s === "string") return s.slice(0, 64);
+        if(s == null) return "";
+        if(typeof s === "object"){ try{ return String(JSON.stringify(s)).slice(0, 64); }catch(e){ return ""; } }
+        return String(s).slice(0, 64);
+      }) : [] });
     added++;
   });
   saveIssues(list);

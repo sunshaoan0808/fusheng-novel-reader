@@ -24,6 +24,13 @@ var S = {
  * run = {pkgId, novel, fileName, chunks, depth, chars, paused, aborted,
  *        stageState, lastProg, arbAccum, doneChars, saveCkpt} */
 var RUNS = {};
+/* F-P2（安全审计 P2）: 角色名一律来自导入包/落盘 JSON，直接作对象键会被
+ * "__proto__" 等名字改写原型。统一用 null 原型字典：违禁名也只是普通键。 */
+function dict(src){
+  var o = Object.create(null);
+  if(src && typeof src === "object") Object.keys(src).forEach(function(k){ o[k] = src[k]; });
+  return o;
+}
 function syncRunning(){ S.running = Object.keys(RUNS).length > 0; }
 function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
@@ -194,7 +201,8 @@ function backupCharCard(pkgId, name){
   try{
     var old = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
     if(!old) return false;
-    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    /* F-P2: char_backups 以角色名为键，load 出来的老数据也转 null 原型 */
+    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
     var pkg = DISTILL_PACKAGE.getPackage(pkgId);
     backups[name] = {card: old, mode: getPkgCharMode(pkg, name), ts: Date.now()};
     DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
@@ -406,10 +414,10 @@ function resumeDistill(pkgId){
     S.pkg.characters = (sess.chars || []).map(function(n){ return {name: n, aliases: [], importance: 5}; });
     DISTILL_PACKAGE.updatePackage(S.pkg);
   }
-  S.selected = {};
+  S.selected = dict(null);
   (sess.chars || []).forEach(function(n){ S.selected[n] = true; });
   /* 续蒸沿用上一轮的档位（会话里有就还原），免得粗蒸的人续蒸时被默默改成精蒸 */
-  S.charModes = (sess.charModes && typeof sess.charModes === "object") ? sess.charModes : {};
+  S.charModes = dict(sess.charModes);
   S.plan = null;
   S.depth = sess.depth || "full";
   onStartDistill();
@@ -431,7 +439,7 @@ function show(){
       window.__PENDING_UPLOAD__ = null;
       S.text = pu.text; S.fileName = pu.title;
       S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
-      S.discovered = []; S.selected = {}; S.charModes = {}; S.pkg = null;
+      S.discovered = []; S.selected = dict(null); S.charModes = dict(null); S.pkg = null;
       var fi = document.getElementById("d_fileinfo");
       if(fi) fi.textContent = pu.title + ".txt · " + S.text.length + " 字 · " + S.chunks.length + " 块（来自书架）";
       var nx = document.getElementById("d_next0"); if(nx) nx.disabled = false;
@@ -624,7 +632,7 @@ function defaultCharMode(c){
 }
 /* 纯函数（同 selectionTop 口径，供 UI 与测试共用）：按默认口径生成全员档位表 */
 function defaultCharModes(discovered){
-  var out = {};
+  var out = dict(null);
   (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
   return out;
 }
@@ -651,7 +659,7 @@ function writeRunModes(pkgId, modes){
   if(!pkgId || !modes) return;
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
-  var cur = pkg.distillModes || {};
+  var cur = dict(pkg.distillModes);   /* F-P2: 角色名作键，null 原型字典 */
   var changed = false;
   Object.keys(modes).forEach(function(n){
     if(modes[n] === "full" || modes[n] === "batch"){
@@ -661,7 +669,7 @@ function writeRunModes(pkgId, modes){
   if(changed){ pkg.distillModes = cur; DISTILL_PACKAGE.updatePackage(pkg); }
 }
 function setPkgCharMode(pkgId, name, mode){
-  var m = {}; m[name] = mode;
+  var m = dict(null); m[name] = mode;
   writeRunModes(pkgId, m);
 }
 
@@ -779,7 +787,7 @@ function suggestDemotions(pkg){
 /* 按戏份取前 n 个（S.discovered 已按 importance/count 排序）。
  * 抽成纯函数是为了能脱离 DOM 测：返回新的选中表，不碰 S。 */
 function selectionTop(discovered, n){
-  var out = {};
+  var out = dict(null);
   n = Math.max(0, Math.min(parseInt(n, 10) || 0, (discovered || []).length));
   (discovered || []).forEach(function(c, i){ out[c.name] = i < n; });
   return out;
@@ -788,7 +796,7 @@ function selectionTop(discovered, n){
 /* 按名字/别名指定：命中即选，其余取消。
  * terms 支持简称（"黛玉" 命中 "林黛玉"）和别名（"宝玉" 命中 贾宝玉 的别名 宝玉）。 */
 function selectionMatch(discovered, terms){
-  var out = {};
+  var out = dict(null);
   terms = (terms || []).filter(Boolean);
   (discovered || []).forEach(function(c){
     out[c.name] = terms.some(function(t){
@@ -829,7 +837,7 @@ function defaultPickCount(total, saved, fallback){
 /* 还原这本书上次的选择；一条都对不上（角色表大变）就退回"取前 N 个" */
 function selectionRestore(discovered, savedSel, fallbackN){
   if(!savedSel || typeof savedSel !== "object") return selectionTop(discovered, fallbackN);
-  var out = {}, any = false;
+  var out = dict(null), any = false;
   (discovered || []).forEach(function(c){
     var v = savedSel[c.name] === true;
     out[c.name] = v;
@@ -900,8 +908,8 @@ function maybeRestorePrep(){
     return false;
   }
   S.discovered = p.discovered;
-  S.selected = p.selected || {};
-  S.charModes = (p.charModes && typeof p.charModes === "object") ? p.charModes : {};
+  S.selected = dict(p.selected);
+  S.charModes = dict(p.charModes);
   ensureCharModes();   /* 老落盘无档位字段时按默认口径补齐，不丢已有选择 */
   S.plan = p.plan || null;
   S.depth = p.depth || S.depth || "full";
@@ -1470,8 +1478,8 @@ function onFile(e){
     S.fileName = file.name.replace(/\.txt$/i, "");
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
     S.discovered = [];
-    S.selected = {};
-    S.charModes = {};
+    S.selected = dict(null);
+    S.charModes = dict(null);
     S.pkg = null;
     document.getElementById("d_fileinfo").textContent =
       file.name + " · " + S.text.length + " 字 · " + S.chunks.length + " 块";
@@ -1511,7 +1519,7 @@ async function runDiscover(){
     try{ savedSel = JSON.parse(localStorage.getItem(pickKeyFor(S.fileName)) || "null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     S.selected = selectionRestore(S.discovered,
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
-    S.charModes = {};
+    S.charModes = dict(null);
     ensureCharModes();   /* 档位默认按戏份分级，逐人可在选角步改 */
     // 创建剧本包
     S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
@@ -1529,7 +1537,7 @@ async function onStartDistill(){
     Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
   /* 分级蒸馏：按选角步的逐人档位组装 charModes（没记录的一律 full，
    * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
-  var charModes = {};
+  var charModes = dict(null);
   chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
   if(!chars.length){ rpToast("请至少选一个角色"); return; }
@@ -1920,9 +1928,9 @@ function openPackage(id){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cast = DISTILL_PACKAGE.getCast(id);
-  var castMap = {};
+  var castMap = dict(null);
   (cast.members || []).forEach(function(m){ if(m && m.name) castMap[m.name] = m; });
-  var leadCards = [], supCards = [], seenNames = {};
+  var leadCards = [], supCards = [], seenNames = dict(null);
   cards.forEach(function(c){
     seenNames[c.name] = 1;
     if(pkgCharTier(pkg, c.name) === "supporting") supCards.push(c);
@@ -2369,7 +2377,7 @@ async function startUpgrade(pkgId, name){
 
   /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
   try{
-    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
     backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
     DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2397,7 +2405,7 @@ async function startUpgrade(pkgId, name){
 
   S.pkg = pkg;
   /* 与重蒸同制：注册成 run，与整本蒸馏同包互斥，进度走现行双写 UI */
-  var modes = {}; modes[name] = "full";
+  var modes = dict(null); modes[name] = "full";
   var run = {
     pkgId: pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
     depth: depth, chars: [name], paused: false, aborted: false,
@@ -3015,9 +3023,9 @@ function tryAdoptRedo(){
   if(!pkg) return false;
   S.pkg = pkg;
   S.discovered = rec.characters || [];
-  S.selected = {};
+  S.selected = dict(null);
   S.discovered.forEach(function(c){ S.selected[c.name] = true; });
-  S.charModes = rec.charModes || {};
+  S.charModes = dict(rec.charModes);
   ensureCharModes();
   try{ localStorage.removeItem(REDO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   S.step = 2;
@@ -3036,19 +3044,22 @@ function importPkg(file){
   readFileLimited(file, 32 * 1024 * 1024, "text").then(function(text){
     try{
       var data = JSON.parse(text);
-      if(!data.meta || !data.meta.novel) throw new Error("格式错误");
+      if(!data || typeof data !== "object" || !data.meta || typeof data.meta !== "object" || !data.meta.novel)
+        throw new Error("格式错误");
+      var novel = String(data.meta.novel).slice(0, 200);
+      /* F-I2: 剧本包是外部文件 —— 角色名单按白名单重建（限长/过滤控制字符与
+       * 路径分隔符/拒 _char_ 与保留名/限 200 人），违规条目跳过并计数，
+       * 不再把导入对象原样塞进 meta。 */
+      var san = DISTILL_PACKAGE.sanitizeImportCharacters(data.meta.characters);
       // 创建新包
-      var pkg = DISTILL_PACKAGE.createPackage(data.meta.novel + "(导入)");
-      // 导入角色
-      (data.meta.characters || []).forEach(function(c){
-        pkg.characters.push(c);
-      });
+      var pkg = DISTILL_PACKAGE.createPackage(novel + "(导入)");
+      pkg.characters = san.characters;
       DISTILL_PACKAGE.updatePackage(pkg);
-      // 导入角色卡
-      Object.keys(data.characters || {}).forEach(function(name){
-        if(data.characters[name]){
-          DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, data.characters[name]);
-        }
+      // 导入角色卡（名字由 saveCharacterCard 再校验一遍，非法名不落盘）
+      var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};
+      Object.keys(cardsIn).forEach(function(name){
+        var card = cardsIn[name];
+        if(card && typeof card === "object") DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, card);
       });
       // 导入数据分区: 以包模块的分区清单为准 (与导出/删除同源), 老包缺失
       // 的键直接跳过 —— 旧版只恢复 relations/plot/worldbook/provenance,
@@ -3058,7 +3069,7 @@ function importPkg(file){
       dataKeys.forEach(function(k){
         if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
       });
-      rpToast("导入成功: " + data.meta.novel);
+      rpToast("导入成功: " + novel + (san.skipped ? "（跳过 " + san.skipped + " 个不合规角色）" : ""));
       show();
     }catch(e){
       rpToast("导入失败: " + e.message);

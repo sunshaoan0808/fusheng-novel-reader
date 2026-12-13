@@ -536,6 +536,192 @@ function compareSoulsUI(runId, nameA, nameB){
 
 /* 附体: 从群聊切换到与指定 soul 的单聊 (保留群聊上下文) */
 /* ============ Soul 导出/导入 ============ */
+/* F-S1（安全审计 P2）: Soul 包是外部 JSON，此前整包直接挂进
+ * card.extensions.soul，任意字段/任意类型都会进提示词。这里按白名单逐字段
+ * 重建：只收已知字段，逐项 typeof 校验 + 长度/条数截断，未列出的字段丢弃。
+ * 不做递归深拷贝（避免 __proto__ / 循环引用），只拆到真正使用的层级。 */
+var SOUL_LIM = { soulMd: 20000, text: 4000, item: 500, list: 200, facts: 500, book: 200, keys: 64 };
+function sStr(v, max){
+  return (typeof v === "string") ? v.slice(0, max) : undefined;
+}
+/* F-S1: 白名单重建的结果对象显式挂在纯净原型上。导入包是 JSON.parse 出来的，
+ * "__proto__" 是自有属性并不可怕——可怕的是任何一次「按源键赋值」把它当成
+ * 原型设置器写进结果对象。这里白名单拷贝本就不会搬这个键，再显式指定
+ * Object.prototype 作为原型，结果对象与「原型被污染的全局对象」彻底无关。 */
+function flatObj(){ return Object.create(Object.prototype); }
+function sStrList(v, maxN, maxLen){
+  if(!Array.isArray(v)) return undefined;
+  return v.filter(function(x){ return typeof x === "string"; })
+    .slice(0, maxN).map(function(x){ return x.slice(0, maxLen); });
+}
+/* F-S1: 白名单结果覆盖到默认 Soul 结构上，保证 soul.js 的数组/对象路径
+ * （facts / emotional / by_perspective / stats…）一定存在；只合并已知的
+ * 纯对象，数组和非对象直接替换，危险键跳过。 */
+function mergeSoulBase(base, patch){
+  Object.keys(patch || {}).forEach(function(k){
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    var pv = patch[k];
+    if(pv && typeof pv === "object" && !Array.isArray(pv) &&
+       base[k] && typeof base[k] === "object" && !Array.isArray(base[k])){
+      mergeSoulBase(base[k], pv);
+    }else{
+      base[k] = pv;
+    }
+  });
+  return base;
+}
+/* 扁平字符串映射（relationships / context / status），跳过危险键 */
+function sStrMap(v, maxN, maxLen){
+  if(!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  var out = flatObj(), n = 0;
+  Object.keys(v).forEach(function(k){
+    if(n >= maxN) return;
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    if(k.length > 64) return;
+    var s = (typeof v[k] === "string") ? v[k].slice(0, maxLen) : undefined;
+    if(s == null) return;
+    out[k] = s; n++;
+  });
+  return out;
+}
+/* F-S1: 特质逐项 typeof 校验后归一为字符串列表（消费方 soul_data/soul_mem/
+ * 特质渲染都按「字符串或 t.trait」两态处理，字符串态信息无损）。
+ * 对象条目只取 trait 字段且必须是字符串；数字/空值/无 trait 的对象项丢弃。 */
+function sSoulTraits(v){
+  if(!Array.isArray(v)) return undefined;
+  var out = [];
+  v.slice(0, 40).forEach(function(x){
+    if(typeof x === "string"){ out.push(x.slice(0, 120)); return; }
+    if(!x || typeof x !== "object" || Array.isArray(x)) return;
+    var tr = sStr(x.trait, 120);
+    if(tr != null && tr) out.push(tr);
+  });
+  return out;
+}
+function sSoulFacts(v){
+  if(!Array.isArray(v)) return undefined;
+  var out = [];
+  v.slice(0, SOUL_LIM.facts).forEach(function(f){
+    if(typeof f === "string"){ out.push(f.slice(0, SOUL_LIM.item)); return; }
+    if(!f || typeof f !== "object" || Array.isArray(f)) return;
+    var o = {};
+    var tt = sStr(f.t, 40); if(tt != null) o.t = tt;
+    var tx = sStr(f.text, SOUL_LIM.item); if(tx != null) o.text = tx;
+    var cr = sStr(f.cred, 20); if(cr != null) o.cred = cr;
+    var tags = sStrList(f.tags, 10, 40); if(tags) o.tags = tags;
+    if(Object.keys(o).length) out.push(o);
+  });
+  return out;
+}
+function sanitizeSoulImport(d){
+  if(!d || typeof d !== "object" || Array.isArray(d)) return null;
+  var out = flatObj();
+  var md = sStr(d.soul_md, SOUL_LIM.soulMd);
+  if(md != null) out.soul_md = md;
+  var sv = sStr(d.schema_version, 20) || d.schema_version;
+  if(typeof sv === "string" || typeof sv === "number") out.schema_version = sv;
+
+  var p = d.persona;
+  if(p && typeof p === "object" && !Array.isArray(p)){
+    var persona = flatObj();
+    var ct = sSoulTraits(p.core_traits); if(ct) persona.core_traits = ct;
+    var mo = sStrList(p.motivations, 40, 200); if(mo) persona.motivations = mo;
+    var va = sStrList(p.values, 40, 200); if(va) persona.values = va;
+    var rel = sStrMap(p.relationships, 40, 200); if(rel) persona.relationships = rel;
+    out.persona = persona;
+  }
+
+  var bg = d.background;
+  if(bg && typeof bg === "object" && !Array.isArray(bg)){
+    var background = flatObj();
+    ["origin", "history", "secrets"].forEach(function(k){
+      var s = sStr(bg[k], SOUL_LIM.text); if(s != null) background[k] = s;
+    });
+    out.background = background;
+  }
+
+  var ch = d.character;
+  if(ch && typeof ch === "object" && !Array.isArray(ch)){
+    var character = flatObj();
+    var stats = sStrMap(ch.stats, 64, 200); if(stats) character.stats = stats;
+    var inv = sStrList(ch.inventory, SOUL_LIM.list, 200); if(inv) character.inventory = inv;
+    var status = sStrMap(ch.status, 64, 200); if(status) character.status = status;
+    out.character = character;
+  }
+
+  var ru = d.rules;
+  if(ru && typeof ru === "object" && !Array.isArray(ru)){
+    var rules = flatObj();
+    ["decision", "interaction", "action"].forEach(function(k){
+      var s = sStr(ru[k], SOUL_LIM.text); if(s != null) rules[k] = s;
+    });
+    out.rules = rules;
+  }
+
+  var m = d.memory;
+  if(m && typeof m === "object" && !Array.isArray(m)){
+    var memory = flatObj();
+    var st = m.short_term;
+    if(st && typeof st === "object" && !Array.isArray(st)){
+      var shortTerm = flatObj();
+      var ctx = sStrMap(st.context, 64, SOUL_LIM.text); if(ctx) shortTerm.context = ctx;
+      var recent = sStrList(st.recent, SOUL_LIM.list, SOUL_LIM.item); if(recent) shortTerm.recent = recent;
+      memory.short_term = shortTerm;
+    }
+    var lt = m.long_term;
+    if(lt && typeof lt === "object" && !Array.isArray(lt)){
+      var longTerm = flatObj();
+      var facts = sSoulFacts(lt.facts); if(facts) longTerm.facts = facts;
+      if(Array.isArray(lt.emotional)){
+        longTerm.emotional = lt.emotional.slice(0, 100).map(function(e){
+          if(!e || typeof e !== "object" || Array.isArray(e)) return null;
+          var o = flatObj();
+          ["t", "emotion", "text"].forEach(function(k){
+            var s = sStr(e[k], k === "t" ? 40 : SOUL_LIM.item); if(s != null) o[k] = s;
+          });
+          return Object.keys(o).length ? o : null;
+        }).filter(Boolean);
+      }
+      if(lt.by_perspective && typeof lt.by_perspective === "object" && !Array.isArray(lt.by_perspective)){
+        var bp = flatObj();
+        Object.keys(lt.by_perspective).slice(0, 20).forEach(function(k){
+          if(k === "__proto__" || k === "constructor" || k === "prototype" || k.length > 64) return;
+          var f = sSoulFacts(lt.by_perspective[k]);
+          if(f) bp[k] = f;
+        });
+        longTerm.by_perspective = bp;
+      }
+      memory.long_term = longTerm;
+    }
+    out.memory = memory;
+  }
+
+  if(Array.isArray(d.trajectory)){
+    out.trajectory = d.trajectory.slice(0, SOUL_LIM.facts).map(function(e){
+      if(!e || typeof e !== "object" || Array.isArray(e)) return null;
+      var o = flatObj();
+      ["t", "actor", "action", "result"].forEach(function(k){
+        var s = sStr(e[k], k === "t" || k === "actor" || k === "action" ? 200 : SOUL_LIM.text);
+        if(s != null) o[k] = s;
+      });
+      return Object.keys(o).length ? o : null;
+    }).filter(Boolean);
+  }
+
+  if(Array.isArray(d.character_book)){
+    out.character_book = d.character_book.slice(0, SOUL_LIM.book).map(function(e){
+      if(!e || typeof e !== "object" || Array.isArray(e)) return null;
+      var o = flatObj();
+      var keys = sStrList(e.keys, 20, SOUL_LIM.keys); if(keys) o.keys = keys;
+      var content = sStr(e.content, 2000); if(content != null) o.content = content;
+      if(typeof e.enabled === "boolean") o.enabled = e.enabled;
+      var tt = sStr(e.t, 40); if(tt != null) o.t = tt;
+      return Object.keys(o).length ? o : null;
+    }).filter(Boolean);
+  }
+  return out;
+}
+
 function exportSoulUI(runId, name){
   var card = null;
   try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -565,9 +751,14 @@ function importSoulUI(runId, name){
     readFileLimited(f, 2 * 1024 * 1024, "text").then(function(text){
       try{
         var d = JSON.parse(text);
-        if(!d.persona && !d.soul_md){ show("导入失败", "这个文件不是 Soul 包。导出文件里应当有 persona 或 soul_md 字段。"); return; }
+        if(!d || (!d.persona && !d.soul_md)){ show("导入失败", "这个文件不是 Soul 包。导出文件里应当有 persona 或 soul_md 字段。"); return; }
+        /* F-S1: 外部 JSON 先按白名单重建（逐字段 typeof/长度），再落到卡上 */
+        var s = sanitizeSoulImport(d);
+        if(!s || (!s.persona && !s.soul_md)){ show("导入失败", "这个文件没有可用的 Soul 字段。"); return; }
+        /* F-S1: 缺省的记忆/数值容器用默认结构补齐，否则后续 addFact 等会踩空 */
+        if(typeof RP_SOUL !== "undefined" && RP_SOUL.blankSoul) s = mergeSoulBase(RP_SOUL.blankSoul(), s);
         card.extensions = card.extensions || {};
-        card.extensions.soul = d;
+        card.extensions.soul = s;
         try{ if(typeof RP_CARDIMPORT !== "undefined" && card.id) RP_CARDIMPORT.update(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         say("Soul 包已导入");
         if(typeof renderDetail === "function") renderDetail();
@@ -724,6 +915,7 @@ var api = {
   conflictBadgeHTML: conflictBadgeHTML, arbitrateUI: arbitrateUI,
   possessSoul: possessSoul,
   exportSoulUI: exportSoulUI, importSoulUI: importSoulUI,
+  sanitizeSoulImport: sanitizeSoulImport, mergeSoulBase: mergeSoulBase,
   soulHealth: soulHealth, applyTemplateUI: applyTemplateUI,
   setChattyUI: setChattyUI, maybeShowGuide: maybeShowGuide,
   setDetoneUI: setDetoneUI,
