@@ -1074,3 +1074,33 @@ box.innerHTML = `<span class="conn-bad">${icon("x",14)} ${esc(e.message)}</span>
 }
 };
 
+/* B7: 设置页「本机存储」卡的保留策略 + 写入健康两行。
+ * 放在分段文件里而不是 app.js，避免 app.js 增长（3000 行闸由 test_app_split 把守）。
+ * 写入失败用 RP_WARN 的全局状态位（Storage.prototype 守卫集中记录，覆盖面见 tools/rp_warn_census.js）。 */
+function storageHealthRows(){
+let limRow = "";
+try{
+if(typeof RP_LIMITS !== "undefined"){
+limRow = `<div class="storow"><span>保留策略</span><span>平行存档 ≤ ${RP_LIMITS.savesMax()} 份 · 记忆备份 ≤ ${RP_LIMITS.soulBakMax()} 份（超出自动清理最旧）</span></div>`;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let healthRow = "";
+try{
+const lf = (typeof RP_WARN !== "undefined" && RP_WARN.status) ? RP_WARN.status().lastFail : null;
+let when = "无";
+if(lf && lf.ts){
+const d = new Date(lf.ts);
+when = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")} · ${esc(lf.message)}${lf.key ? "（" + esc(String(lf.key).slice(0,24)) + "）" : ""}`;
+}
+healthRow = `<div class="storow"><span>写入健康<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">上次本地写入失败（配额满等）会记在这里</small></span><span class="${lf ? "warn" : ""}">${when}</span></div>`;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return limRow + healthRow;
+}
+/* 设置页即时存提示/保存 toast（自 app.js 下沉，守 3000 行闸） */
+function settingsInstantHint(){
+return `<div class="seg-instant">改完即生效</div>`;
+}
+function settingsToast(msg){
+try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ alert(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}

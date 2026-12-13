@@ -348,8 +348,8 @@ return `<div class="charcard">`
 + (o.oncard?`<button type="button" class="charcard-hit" aria-label="${esc(o.name)}" onclick="${o.oncard}"></button>`:"")
 + `<div class="charcover ${charCoverCls(o.name)}">`
 + (o.tag?`<div class="tag">${esc(o.tag)}</div>`:"")
- + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" loading="lazy" onerror="this.src='bg/avatar_default.jpg'">`
-        :`<img class="charimg" src="bg/avatar_default.jpg" alt="" aria-hidden="true">`)
+ + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" width="360" height="540" loading="lazy" decoding="async" onerror="this.src='bg/avatar_default.jpg'">`
+        :`<img class="charimg" src="bg/avatar_default.jpg" alt="" aria-hidden="true" width="360" height="540" loading="lazy" decoding="async">`)
 + `<div class="covermeta"><div class="n">${esc(o.name)}</div>`
 + (o.stat?`<div class="statline">${esc(o.stat)}</div>`:"")
 + `</div></div>`

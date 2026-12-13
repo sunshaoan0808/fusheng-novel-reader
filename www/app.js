@@ -89,7 +89,7 @@ return `<div class="setcard"><h3>本地存储用量</h3>
 <div class="storbar"><div class="storbar-fg${warn?" warn":""}" style="transform:scaleX(${pct/100})"></div></div>
 <div class="stornum">${fmtBytes(su.total)} / 2 GB（${pct.toFixed(0)}%）</div>
 <div class="storow"><span>浏览器本地存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">只存设置与索引；聊天、剧本包等大数据在下方的大文件存储里</small></span><span class="${warn?"warn":""}">${fmtBytes(su.lsTotal||0)} ${warn?" · 已接近上限，可用下方按钮释放空间":""}</span></div>
-${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} 项 · ${fmtBytes(g.bytes)}</span></div>`).join("")}
+${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} 项 · ${fmtBytes(g.bytes)}</span></div>`).join("")}${storageHealthRows()}
 <div class="storow" id="fileline"><span>大文件存储<br><small style="color:var(--ink-faint);font-size:calc(11px * var(--fs))">App 私有目录，上限 2GB</small></span><span>${su.fileCount} 个文件 · ${fmtBytes(su.fileBytes)}</span></div>
 <div class="storow" id="idbline"><span>浏览器大文件存储（估算）</span><span>统计中…</span></div>
 <div class="storow" id="idbcopied"><span>已备份到大文件存储</span><span>—</span></div>
@@ -118,13 +118,6 @@ window.filterSettings = (q)=>{
  *         保存成功后清除并统一走 rpToast「已保存」。
  * 即时存：段尾一行小字「改完即生效」，保存行为不变。
  * 只做提示与反馈，不动任何字段的存储 key / 默认值 / 设置项顺序。 */
-function settingsInstantHint(){
-return `<div class="seg-instant">改完即生效</div>`;
-}
-function settingsToast(msg){
-try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ alert(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}
 function settingsSegBtn(id){
 try{ return document.getElementById(id); }catch(e){ return null; }
 }
@@ -235,7 +228,7 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 var __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
 + (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
-+ `<h2 class="sec setsec">本机</h2>` + renderStorageCard()
++ `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "")
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
 <div class="kv">八套中式意象色板（夜间 3 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>

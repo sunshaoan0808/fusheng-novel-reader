@@ -81,6 +81,9 @@ t("编辑器无目标语义",!asrc.includes("保存目标") &&!asrc.includes("�
 t("发送透传 plotOutline", (asrc.match(/plotOutline: activePlotOutline\(\)/g)||[]).length===2);
 t("正文区无 plotbar 入口", !asrc.includes('id="plotbar"') && !asrc.includes("原著剧情大纲 · 点击编辑"));
 t("抽屉入口改名", asrc.includes('icon("book-open")') && asrc.includes("剧情线") &&!asrc.includes("🎯 剧情线"));
-t("index.html 引入数据", fs.readFileSync(WWW+"/index.html","utf8").includes('src="data/char_plots.js"'));
+/* PF-1 (2026-12-13): char_plots.js 不再写死在 index.html（首屏 85KB 白背），
+ * 改为 RP_LAZY.ensureData 按需拉；编辑器打开前 await，数据仍能拿到。 */
+t("index.html 不再静态引入数据", !fs.readFileSync(WWW+"/index.html","utf8").includes('src="data/char_plots.js"'));
+t("编辑器按需加载数据", asrc.includes('ensureData("char_plots")') && fs.readFileSync(WWW+"/rp/lazy.js","utf8").includes("char_plots"));
 console.log(`plotline: ${pass} pass, ${fail} fail`);
 process.exit(fail?1:0);

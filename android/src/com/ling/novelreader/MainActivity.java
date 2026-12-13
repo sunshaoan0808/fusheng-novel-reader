@@ -37,6 +37,76 @@ public class MainActivity extends Activity {
     private String pendingNotifyTitle = null;
     private String pendingNotifyText = null;
     private static final int REQ_NOTIFY_PERM = 1002;
+    /** 2026-12-13 B3: 备份 SAF 导出/导入请求码 + 暂存待写字节 */
+    private static final int REQ_BACKUP_EXPORT = 1003;
+    private static final int REQ_BACKUP_IMPORT = 1004;
+    /** SAF 导入上限：整包（zip 内含贴图等 blobs）可到 64MB；导出/落盘仍受 JsBridge.ND_BACKUP_MAX 约束 */
+    private static final long ND_BACKUP_IMPORT_MAX = 64L * 1024 * 1024;
+    /** SAF 导出回调前暂存的数据；onActivityResult 消费后立刻清空 */
+    private volatile byte[] pendingSafExportBytes = null;
+    private volatile String pendingSafExportName = null;
+
+    /** 判空安全的 JSON 错误串，供 JS 桥与 Activity 回调共用，不静默失败 */
+    private static String ndErrJson(String code, String msg) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("error", code == null ? "io" : code);
+            if (msg != null) o.put("message", msg);
+            return o.toString();
+        } catch (Exception e) { return "{\"error\":\"io\"}"; }
+    }
+
+    /** 向 JS 派发 window 事件: new CustomEvent(type,{detail:<jsonDetail>}) */
+    private void ndDispatch(final String type, final String jsonDetail) {
+        if (type == null || jsonDetail == null) return;
+        final String js = "(function(){try{var d=" + jsonDetail + ";"
+                + "window.dispatchEvent(new CustomEvent(" + org.json.JSONObject.quote(type)
+                + ",{detail:d}));}catch(e){}})()";
+        runOnUiThread(new Runnable() { public void run() {
+            try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
+        }});
+    }
+
+    /** 读 content:// Uri 全量字节（SAF 导入用），超过上限直接抛异常 */
+    private byte[] ndReadUri(Uri uri, long maxBytes) throws Exception {
+        if (uri == null) throw new IllegalArgumentException("uri 为空");
+        java.io.InputStream is = getContentResolver().openInputStream(uri);
+        if (is == null) throw new IllegalStateException("无法打开所选文件");
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = is.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+                if (maxBytes > 0 && bos.size() > maxBytes) throw new IllegalStateException("文件过大");
+            }
+            return bos.toByteArray();
+        } finally { try { is.close(); } catch (Exception e) {} }
+    }
+
+    /** 从 Content-Disposition/URL/ MIME 猜一个安全文件名 */
+    private static String ndGuessName(String disposition, String url, String mime) {
+        String nm = null;
+        if (disposition != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("filename\\*?=\"?([^\";]+)\"?").matcher(disposition);
+            if (m.find()) nm = m.group(1);
+        }
+        if (nm == null && url != null && !url.startsWith("data:") && !url.startsWith("blob:")) {
+            int q = url.indexOf('?');
+            String path = q >= 0 ? url.substring(0, q) : url;
+            int sl = path.lastIndexOf('/');
+            if (sl >= 0 && sl + 1 < path.length()) nm = path.substring(sl + 1);
+        }
+        nm = nm == null ? "" : nm.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (nm.isEmpty() || nm.equals(".") || nm.equals("..")) {
+            nm = "download_" + System.currentTimeMillis();
+            if (mime != null && mime.contains("json")) nm += ".json";
+            else if (mime != null && mime.contains("zip")) nm += ".zip";
+        }
+        if (nm.length() > 120) nm = nm.substring(nm.length() - 120);
+        return nm;
+    }
 
     /* ============ v43 (M5): 剧本包外部入口（VIEW / SEND intent） ============
      * 微信/QQ/文件管理器「用浮生打开」→ AndroidManifest 里的 intent-filter
@@ -647,6 +717,156 @@ public class MainActivity extends Activity {
             }catch(Exception e){ return "[]"; }
         }
 
+        /* ============ 2026-12-13 B3: 备份文件桥（files/backups/） ============
+         * 约定：写/删/列表返回 JSON 文本；读返回 base64 文本，文件不存在返回 ""；
+         * 任何失败都返回 {"error":..}，绝不静默返回空值。 */
+        private File ndBackupDir(){
+            File d = new File(getFilesDir(), "backups");
+            if(!d.exists()) d.mkdirs();
+            return d;
+        }
+        /** 文件名白名单: [A-Za-z0-9._-]，禁 .. 与斜杠，首字符须字母数字 */
+        private File ndBackupFile(String name){
+            if(name == null) return null;
+            String s = name.trim();
+            if(s.isEmpty() || s.length() > 128) return null;
+            if(s.contains("..") || s.contains("/") || s.contains("\\")) return null;
+            if(!s.matches("[A-Za-z0-9._-]+")) return null;
+            if(!Character.isLetterOrDigit(s.charAt(0))) return null;
+            return new File(ndBackupDir(), s);
+        }
+        private static final long ND_BACKUP_MAX = 8L * 1024 * 1024;
+        @JavascriptInterface
+        public String ndBackupWrite(final String name, final String base64){
+            if(!pageAllowed()) return ndErrJson("forbidden", "页面未授权");
+            File f = ndBackupFile(name);
+            if(f == null) return ndErrJson("bad_name", "文件名不合法");
+            if(base64 == null) return ndErrJson("bad_arg", "缺少内容");
+            if((long)base64.length() > ND_BACKUP_MAX * 4 / 3) return ndErrJson("too_large", "内容过大");
+            try{
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+                FileOutputStream os = new FileOutputStream(tmp);
+                os.write(data);
+                os.getFD().sync();
+                os.close();
+                if(f.exists() && !f.delete()){ tmp.delete(); return ndErrJson("io", "无法覆盖旧备份"); }
+                if(!tmp.renameTo(f)){ tmp.delete(); return ndErrJson("io", "改名失败"); }
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("ok", true);
+                o.put("name", f.getName());
+                o.put("size", f.length());
+                return o.toString();
+            }catch(Exception e){
+                android.util.Log.e("novelreader", "ndBackupWrite failed", e);
+                return ndErrJson("io", String.valueOf(e.getMessage()));
+            }
+        }
+        @JavascriptInterface
+        public String ndBackupRead(final String name){
+            if(!pageAllowed()) return ndErrJson("forbidden", "页面未授权");
+            File f = ndBackupFile(name);
+            if(f == null) return ndErrJson("bad_name", "文件名不合法");
+            try{
+                if(!f.exists()) return "";
+                if(f.length() > ND_BACKUP_MAX) return ndErrJson("too_large", "备份过大");
+                FileInputStream is = new FileInputStream(f);
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                is.close();
+                return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+            }catch(Exception e){
+                android.util.Log.e("novelreader", "ndBackupRead failed", e);
+                return ndErrJson("io", String.valueOf(e.getMessage()));
+            }
+        }
+        @JavascriptInterface
+        public String ndBackupList(){
+            if(!pageAllowed()) return ndErrJson("forbidden", "页面未授权");
+            try{
+                org.json.JSONArray arr = new org.json.JSONArray();
+                File[] fs = ndBackupDir().listFiles();
+                if(fs != null) for(File x : fs){
+                    String fn = x.getName();
+                    if(!x.isFile() || fn.endsWith(".tmp")) continue;
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    o.put("name", fn);
+                    o.put("size", x.length());
+                    o.put("mtime", x.lastModified());
+                    arr.put(o);
+                }
+                return arr.toString();
+            }catch(Exception e){
+                android.util.Log.e("novelreader", "ndBackupList failed", e);
+                return ndErrJson("io", String.valueOf(e.getMessage()));
+            }
+        }
+        @JavascriptInterface
+        public String ndBackupDelete(final String name){
+            if(!pageAllowed()) return ndErrJson("forbidden", "页面未授权");
+            File f = ndBackupFile(name);
+            if(f == null) return ndErrJson("bad_name", "文件名不合法");
+            try{
+                boolean ok = !f.exists() || f.delete();
+                if(!ok) return ndErrJson("io", "删除失败");
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("ok", true);
+                o.put("name", f.getName());
+                return o.toString();
+            }catch(Exception e){
+                return ndErrJson("io", String.valueOf(e.getMessage()));
+            }
+        }
+        /** SAF 导出（ACTION_CREATE_DOCUMENT）：字节暂存成员，onActivityResult 写入用户所选 Uri */
+        @JavascriptInterface
+        public void ndBackupExportSAF(final String name, final String base64){
+            if(!pageAllowed()){ ndDispatch("nd-backup-export", ndErrJson("forbidden", "页面未授权")); return; }
+            File f = ndBackupFile(name);
+            if(f == null){ ndDispatch("nd-backup-export", ndErrJson("bad_name", "文件名不合法")); return; }
+            if(base64 == null){ ndDispatch("nd-backup-export", ndErrJson("bad_arg", "缺少内容")); return; }
+            if((long)base64.length() > ND_BACKUP_MAX * 4 / 3){
+                ndDispatch("nd-backup-export", ndErrJson("too_large", "内容过大")); return;
+            }
+            byte[] bytes;
+            try{
+                bytes = Base64.decode(base64, Base64.DEFAULT);
+            }catch(Exception e){
+                ndDispatch("nd-backup-export", ndErrJson("bad_arg", "base64 解码失败")); return;
+            }
+            pendingSafExportBytes = bytes;
+            pendingSafExportName = f.getName();
+            runOnUiThread(new Runnable() { public void run() {
+                try{
+                    Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    it.addCategory(Intent.CATEGORY_OPENABLE);
+                    it.setType("application/octet-stream");
+                    it.putExtra(Intent.EXTRA_TITLE, pendingSafExportName);
+                    MainActivity.this.startActivityForResult(it, REQ_BACKUP_EXPORT);
+                }catch(Exception e){
+                    pendingSafExportBytes = null;
+                    pendingSafExportName = null;
+                    ndDispatch("nd-backup-export", ndErrJson("no_activity", String.valueOf(e.getMessage())));
+                }
+            }});
+        }
+        /** SAF 导入（ACTION_OPEN_DOCUMENT）：读到字节后 base64 派发 nd-backup-import 事件 */
+        @JavascriptInterface
+        public void ndBackupImportSAF(){
+            if(!pageAllowed()){ ndDispatch("nd-backup-import", ndErrJson("forbidden", "页面未授权")); return; }
+            runOnUiThread(new Runnable() { public void run() {
+                try{
+                    Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    it.addCategory(Intent.CATEGORY_OPENABLE);
+                    it.setType("*/*");
+                    MainActivity.this.startActivityForResult(it, REQ_BACKUP_IMPORT);
+                }catch(Exception e){
+                    ndDispatch("nd-backup-import", ndErrJson("no_activity", String.valueOf(e.getMessage())));
+                }
+            }});
+        }
+
         /* ============ v41: API Key 安全存储（Android Keystore AES-256-GCM） ============
          * 零依赖实现（不引 androidx.security EncryptedSharedPreferences）：密钥由
          * AndroidKeyStore 生成且不可导出，密文 "iv:ct"(Base64) 存私有 SharedPreferences。
@@ -880,6 +1100,57 @@ public class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new JsBridge(), "Android");
+        /* 2026-12-13 B3: 下载监听。WebView 默认对 blob:/data:/http 下载一律静默丢弃，
+         * 这里 data: 能直接落的落到 files/backups/，其余至少 toast + 派发 nd-download 给 JS。 */
+        web.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            if (url == null) { return; }
+            String nm = ndGuessName(contentDisposition, url, mimetype);
+            try {
+                if (url.startsWith("data:")) {
+                    int comma = url.indexOf(',');
+                    if (comma > 0) {
+                        String meta = url.substring(5, comma);
+                        String body = url.substring(comma + 1);
+                        byte[] raw = meta.contains("base64")
+                                ? Base64.decode(body, Base64.DEFAULT)
+                                : java.net.URLDecoder.decode(body, "UTF-8").getBytes("UTF-8");
+                        File dir = new File(getFilesDir(), "backups");
+                        dir.mkdirs();
+                        File f = new File(dir, "dl_" + System.currentTimeMillis() + "_" + nm);
+                        FileOutputStream os = new FileOutputStream(f);
+                        os.write(raw);
+                        os.getFD().sync();
+                        os.close();
+                        org.json.JSONObject o = new org.json.JSONObject();
+                        o.put("ok", true);
+                        o.put("url", "data:");
+                        o.put("name", f.getName());
+                        o.put("path", f.getAbsolutePath());
+                        o.put("size", f.length());
+                        o.put("mime", mimetype == null ? "" : mimetype);
+                        ndDispatch("nd-download", o.toString());
+                        return;
+                    }
+                }
+                android.widget.Toast.makeText(MainActivity.this,
+                        "下载已交给页面处理: " + nm, android.widget.Toast.LENGTH_SHORT).show();
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("ok", false);
+                o.put("url", url);
+                o.put("name", nm);
+                o.put("mime", mimetype == null ? "" : mimetype);
+                o.put("size", contentLength);
+                o.put("reason", "needs_js");
+                ndDispatch("nd-download", o.toString());
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "download handler failed", e);
+                try {
+                    android.widget.Toast.makeText(MainActivity.this, "下载失败: " + e.getMessage(),
+                            android.widget.Toast.LENGTH_LONG).show();
+                } catch (Exception ig) {}
+                ndDispatch("nd-download", ndErrJson("io", String.valueOf(e.getMessage())));
+            }
+        });
         // JS 弹窗桥: alert/confirm/prompt 在 WebView 里默认被静默吞掉,
         // 这里用原生对话框实现, 否则大量按钮点了没反应
         web.setWebChromeClient(new WebChromeClient() {
@@ -980,6 +1251,70 @@ public class MainActivity extends Activity {
             }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
+            return;
+        }
+        if (requestCode == REQ_BACKUP_EXPORT) {
+            /* 2026-12-13 B3: SAF 导出回调——把暂存字节写进用户选的 Uri */
+            byte[] bytes = pendingSafExportBytes;
+            String nm = pendingSafExportName;
+            pendingSafExportBytes = null;
+            pendingSafExportName = null;
+            Uri uri = (data != null) ? data.getData() : null;
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                ndDispatch("nd-backup-export", ndErrJson("cancel", "用户取消导出"));
+                return;
+            }
+            try {
+                if (bytes == null) throw new IllegalStateException("无可写数据");
+                java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+                if (os == null) throw new IllegalStateException("无法打开目标文件");
+                os.write(bytes);
+                os.flush();
+                os.close();
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("ok", true);
+                o.put("name", nm);
+                o.put("uri", uri.toString());
+                o.put("size", bytes.length);
+                ndDispatch("nd-backup-export", o.toString());
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "SAF export failed", e);
+                ndDispatch("nd-backup-export", ndErrJson("io", String.valueOf(e.getMessage())));
+            }
+            return;
+        }
+        if (requestCode == REQ_BACKUP_IMPORT) {
+            /* 2026-12-13 B3: SAF 导入回调——读 Uri 后 base64 派发事件给 JS */
+            Uri uri = (data != null) ? data.getData() : null;
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                ndDispatch("nd-backup-import", ndErrJson("cancel", "用户取消导入"));
+                return;
+            }
+            try {
+                /* 2026-12-13 B3b: 导入上限 8MB -> 64MB（整包备份含 blobs 时 8MB 不够；
+                 * 与 ND_BACKUP_MAX 的 8MB 不同：那是单次 JS<->原生 base64 传递的安全阀） */
+                byte[] raw = ndReadUri(uri, ND_BACKUP_IMPORT_MAX);
+                String nm = null;
+                try {
+                    android.database.Cursor c = getContentResolver().query(uri, null, null, null, null);
+                    if (c != null) {
+                        try {
+                            int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                            if (c.moveToFirst() && i >= 0) nm = c.getString(i);
+                        } finally { c.close(); }
+                    }
+                } catch (Exception ig) {}
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("ok", true);
+                o.put("name", ndGuessName(nm, null, null));
+                o.put("size", raw.length);
+                o.put("base64", Base64.encodeToString(raw, Base64.NO_WRAP));
+                ndDispatch("nd-backup-import", o.toString());
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "SAF import failed", e);
+                ndDispatch("nd-backup-import", ndErrJson("io", String.valueOf(e.getMessage())));
+            }
+            return;
         }
     }
 

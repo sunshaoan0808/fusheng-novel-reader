@@ -56,9 +56,19 @@ const run = (sb, expr) => vm.runInContext(expr, sb);
   for (const f of files) {
     if (!fs.existsSync(WWW + "/" + f)) continue;
     const src = fs.readFileSync(WWW + "/" + f, "utf8");
-    src.split("\n").forEach((line, i) => {
+    /* 2026-12-13 PF-1 施工：原先写死行号 404–446，注释/代码一动行就误红。
+     * 改为按 delMsgAsk→(window.delMsg 定义) 的函数体区间计算豁免区。 */
+    const lines = src.split("\n");
+    let lo = -1, hi = -1;
+    if (f === "js/app_foreshadow.js") {
+      lo = lines.findIndex(l => /^window\.delMsgAsk = /.test(l));
+      /* 豁免到确认弹窗的两个 onclick 结束（delask_msg 绑定点） */
+      const end = lines.findIndex(l => /#delask_msg"\)\.onclick/.test(l));
+      hi = end >= 0 ? end : (lo >= 0 ? lo + 60 : -1);
+    }
+    lines.forEach((line, i) => {
       if (/\bdelMsg\(/.test(line) && !/\bdelMsgAsk\(/.test(line) && !/window\.delMsg = /.test(line)) {
-        if (!(f === "js/app_foreshadow.js" && i >= 404 && i <= 446)) outside++;
+        if (!(f === "js/app_foreshadow.js" && lo >= 0 && i >= lo && i <= hi)) outside++;
       }
     });
   }

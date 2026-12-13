@@ -130,6 +130,31 @@ function ensureRunFs(runId, field){
   return runFsState[key];
 }
 
+/* ---------- 首屏外的大数据文件按需加载（2026-12-13 PF-1）----------
+ * foreshadow_cal.js (583KB) / char_plots.js (85KB) 原先写死在 index.html，
+ * 首屏白背；改为：进聊天与打开对应面板前 ensureData 拉一次，单飞幂等。 */
+var DATA = {
+  foreshadow_cal: "data/foreshadow_cal.js",
+  char_plots: "data/char_plots.js"
+};
+var dataState = {};
+
+function ensureData(name){
+  var src = DATA[name];
+  if(!src) return Promise.resolve();
+  if(name === "foreshadow_cal" && typeof window !== "undefined" && window.__CAL__) return Promise.resolve();
+  if(name === "char_plots" && typeof window !== "undefined" && window.CHAR_PLOTS) return Promise.resolve();
+  if(dataState[name]) return dataState[name];
+  dataState[name] = loadOne(src).then(function(){
+    if(name === "foreshadow_cal" && !(window.__CAL__)) throw new Error("伏笔数据加载后仍缺失");
+    if(name === "char_plots" && !(window.CHAR_PLOTS)) throw new Error("剧情大纲数据加载后仍缺失");
+  }).catch(function(e){
+    dataState[name] = null;   /* 失败可重试 */
+    throw e;
+  });
+  return dataState[name];
+}
+
 /* index 里所有 run 全量确保 */
 function ensureAllRuns(){
   var idx = (window.__DATA__ && window.__DATA__.index) || [];
@@ -138,5 +163,5 @@ function ensureAllRuns(){
 
 window.RP_LAZY = { ensureGroup: ensureGroup, groupReady: groupReady, groups: GROUPS,
                    ensureRun: ensureRun, ensureRuns: ensureRuns, ensureAllRuns: ensureAllRuns,
-                   ensureRunFs: ensureRunFs };
+                   ensureRunFs: ensureRunFs, ensureData: ensureData, dataFiles: DATA };
 })();

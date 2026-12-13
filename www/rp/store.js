@@ -65,7 +65,8 @@ var BIG_PREFIXES = [
   "nd_package_",       /* 蒸馏剧本包 (distill_package.js，真搬家见 MOVE_PREFIXES) */
   "nd_distill_ckpt_",  /* 蒸馏断点 (distill_ui.js，真搬家) */
   "nd_wallpaper_",     /* 壁纸（全局/按聊天，真搬家；新写本就走 setItemAsync） */
-  "nd_asst_"           /* 小助手对话/撤销/记忆/计划 (assistant.js，真搬家) */
+  "nd_asst_",          /* 小助手对话/撤销/记忆/计划 (assistant.js，真搬家) */
+  "nd_chatarc_"        /* PF-5a 聊天归档 (app_chat_core.js，只追加；复制模式不入 MOVE，见 isMoveKey 上方) */
 ];
 
 function SUPPORTED(){
@@ -101,7 +102,12 @@ function isHistKey(key){
  * 仍是复制模式，避免搬走后同步读读空。主题元数据 nd_custom_themes_v1 只存壁纸引用
  * （图本体早已走 setItemAsync），体积小，不入选。
  * 排除小键：nd_package_index（包索引，多处同步直读 LS、仅几百字节）、
- * nd_distill_ckpt_idx（pkgId→断点键映射，同上）——它们是搬家后仍留在 LS 的小索引。 */
+ * nd_distill_ckpt_idx（pkgId→断点键映射，同上）——它们是搬家后仍留在 LS 的小索引。
+ * PF-5a 聊天归档 nd_chatarc_ 只进 BIG_PREFIXES，故意不入选 MOVE：MOVE 会把 LS 副本
+ * 删掉、同步读只能走 MEM/文件层，而 saveHist 要在每次写入时先读归档做去重；冷启动
+ * warmCache 未完成时读空会把旧归档覆盖掉（getHist 的 HIST_NOT_WARMED 守卫防的正是
+ * 这类顺序）。归档仍需 LS 副本兜底去重，故维持复制模式；将来归档读路径全部改
+ * RP_STORE.getSync + 冷启动守卫后，再评估搬到 MOVE。 */
 var MOVE_PREFIXES = ["nd_package_", "nd_distill_ckpt_", "nd_wallpaper_", "nd_asst_", "nd_saves_"];
 var MOVE_EXCLUDE = {"nd_package_index": true, "nd_distill_ckpt_idx": true};
 function isMoveKey(key){

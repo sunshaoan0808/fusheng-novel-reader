@@ -1,0 +1,17 @@
+{
+  "_comment": "PF-4 首屏性能门禁阈值（唯一来源；e2e/perf-budget.mjs 断言，e2e/firstscreen.mjs --gate 与 e2e/perf-gate.mjs 共用）。口径：360x800 headless Chromium(Pixel 7 UA)、本地 http、冷启动 x3 取中位；TTI=NAV 已定义且 #view 渲染>100 字符。字节一律按 encodedBodySize 累加（本地 http 下≈文件大小）。注意 woff2 取首屏中位之外的 6s 晚加载（stat.late.woff2n / stat.late.woff2）：字体按需预热是 6s 后才补齐的，中位口径会漏掉晚到字体，与 PF 验收（≤2 个 / ≤5MB）不符，故门禁优先查 late，late 缺失时才回落中位。",
+  "_fields": {
+    "resources": "首屏资源请求数（performance resource entries 中位）。基线 183（script 173）；报告 PF-1 目标 ≤120 需 PF-6 脚本合并，当前先设 185 防回退，PF-6 合并脚本后收紧到 120。1.2 倍余量（183*1.2≈220）过宽，故取 183+2 的防回退口径。",
+    "jsBytes": "首屏 .js 字节合计（中位）。基线 6.78MB（7,109,271 B），+20% ≈ 8.1MB；PF 验收口径更严，取 6MB（6291456）。PF-1 撤预热后实测 3.01MB。",
+    "woff2Bytes": "6s 晚加载 .woff2 字节累计。基线（PF-1 前）13.99MB；PF-2 字体按需预热后实测 3.37MB，PF 验收 ≤5MB（5242880），+20% 与验收取较严者。",
+    "woff2Count": "6s 晚加载 .woff2 个数。基线（PF-1 前）6 个；PF-2 后实测 2 个，PF 验收 ≤2 个。首屏中位口径实测同为 2 个，late 与中位一致。",
+    "ttiMs": "可交互时间中位（ms，相对导航开始）。基线 2080ms，+20% ≈ 2496 → 取整 2500。",
+    "totalBytes": "首屏全部资源字节（含 css/img/wasm 等，中位）。基线 13.62MB（14,278,224 B），+20% ≈ 16.3MB；PF 验收口径更严取 10MB（10485760）。PF-1/PF-3 后实测 6.66MB。"
+  },
+  "resources": 185,
+  "jsBytes": 6291456,
+  "woff2Bytes": 5242880,
+  "woff2Count": 2,
+  "ttiMs": 2500,
+  "totalBytes": 10485760
+}

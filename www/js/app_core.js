@@ -228,12 +228,8 @@ INDEX = D.index;
 try{ if(typeof LLM!=="undefined" && LLM.v2) LLM.v2.boot(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v11：默认落点是世界层首页（现在/世界/书架）。开关关掉或模块缺失时回旧书架。 */
 if(typeof showHomeRoute === "function") showHomeRoute(); else showRuns();
-/* data.js 拆包：空闲时预取第一个 run，最常见的「点第一本书」路径零等待 */
-var _first = INDEX[0] && INDEX[0].run_id;
-if(_first){
-  var _prefetch = function(){ try{ RP_LAZY.ensureRun(_first); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
-  if(typeof requestIdleCallback === "function") requestIdleCallback(_prefetch);
-  else setTimeout(_prefetch, 300);
-}
+/* 2026-12-13 PF-1: 撤掉「空闲预取第一个 run」。实测首屏多背 1.01MB，
+ * 而点第一本书本来就只多等一次本地读盘（ensureRun 依旧在 openRun/chatWith 里保证）。
+ * 预热留给用户手势之后，首屏只付真正要画的资源。 */
 }
 

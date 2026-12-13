@@ -359,7 +359,9 @@ function showWorldHome(){
   try{ subEl.textContent = "现在 · 世界 · 书架"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   view.innerHTML = worldHomeHTML();
   try{ window.scrollTo(0, 0); }catch(e){ /* 无窗口环境（单测） */ }
-  worldWarmWorld(w.runId);
+  /* 2026-12-13 PF-1: 世界卡（2.26MB）只在「世界」分区才拉；默认落点是「现在」，
+   * 首屏不该为它付流量。用户切到世界分区（worldHomeTab）时照旧补拉并重绘氛围句。 */
+  if(__worldTab === "world") worldWarmWorld(w.runId);
   worldMaybeOnboard();
 }
 /* 旧书架首页/当前书页的兼容入口：关掉开关时完全走老逻辑。 */

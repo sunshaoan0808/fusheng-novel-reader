@@ -204,9 +204,11 @@ function rpToastOnce(msg){
 }
 /* v37 说明: 配置类读写函数会被 tests 按源码段单独抽取执行，因此容错必须
  * 内联在各自函数体内，不能依赖模块级 helper。 */
-/* 聊天记录最多保留条数（P1-10：超出丢最早的，截断必须可见）。
+/* 聊天记录最多保留条数（P1-10：超出归档，归档必须可见）。
  * 常量放在 saveHist 内部：tests/test_gethist_fallback.js 按源码段提取执行，要求自包含；
- * 调用方需要上限时用返回值里的 max。 */
+ * 调用方需要上限时用返回值里的 max。
+ * PF-5a：超上限的旧消息不再丢弃，追加进 nd_chatarc_<聊天键> 归档（JSON 数组），
+ * 归档失败要 toast 且返回值 archivedOk=false，绝不假装归档成功。 */
 const saveHist = (k,h)=>{
   const MAX_KEEP = 80;
   const dropped = Math.max(0, h.length - MAX_KEEP);
@@ -230,9 +232,65 @@ const saveHist = (k,h)=>{
     saveErr = e;
     rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
   }
-  /* P1-10: 超上限截断不再静默丢。固定文案 + rpToastOnce 节流，长聊天不刷屏；
-     导入场景的精确条数由导入方自己播报（见 doStChatImport）。 */
-  if(dropped) rpToastOnce(`聊天记录最多保留 ${MAX_KEEP} 条，更早的消息已丢弃`);
+  /* PF-5a: 超上限的旧消息追加归档到 nd_chatarc_<k>（只追加不重排）。
+   * 自包含：哈希/去重键均内联，读现有归档用 RP_STORE.getSync 兜底 localStorage；
+   * 写归档先落 localStorage，再 cacheSet/syncBig 同步内存镜像与 IDB/文件层。 */
+  let archived = 0, archivedOk = true, archiveKey = "nd_chatarc_" + k;
+  if(dropped){
+    const hash80 = (t)=>{
+      const s = String(t == null ? "" : t);
+      let x = 5381;
+      for(let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0;
+      return (x >>> 0).toString(36);
+    };
+    /* 去重口径：优先 mid（老消息由 getHist 补 mid，id 同理），无 mid 用 ts+role+content 前 80 字 */
+    const akey = (m)=>{
+      if(!m || typeof m !== "object") return "raw:" + hash80(m);
+      const mid = m.mid || m.id;
+      if(mid) return "mid:" + String(mid);
+      return "h:" + hash80(String(m.ts == null ? "" : m.ts) + "|" +
+        String(m.role == null ? "" : m.role) + "|" +
+        String(m.content == null ? "" : m.content).slice(0, 80));
+    };
+    let prev = null;
+    try{ if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getSync === "function") prev = RP_STORE.getSync(archiveKey); }
+    catch(e){ prev = null; }
+    if(prev == null){ try{ prev = localStorage.getItem(archiveKey); }catch(e){ prev = null; } }
+    let prevArr = [];
+    if(prev){
+      try{ const p = JSON.parse(prev); if(Array.isArray(p)) prevArr = p; }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    const seen = {};
+    for(const m of prevArr) seen[akey(m)] = 1;
+    const add = [];
+    for(const m of h.slice(0, dropped)){
+      const a = akey(m);
+      if(seen[a]) continue;
+      seen[a] = 1;
+      add.push(m);
+    }
+    if(add.length){
+      const merged = prevArr.concat(add);
+      const arcS = JSON.stringify(merged);
+      try{
+        localStorage.setItem(archiveKey, arcS);
+        archived = add.length;
+      }catch(e){
+        archivedOk = false;
+        rpToastOnce(isQuotaErr(e) ? "存储空间已满，更早的消息归档失败" : "更早的消息归档失败，旧消息未能保留");
+      }
+      if(archivedOk){
+        try{ if(typeof RP_STORE !== "undefined" && RP_STORE){
+          if(typeof RP_STORE.cacheSet === "function") RP_STORE.cacheSet(archiveKey, arcS);
+          if(typeof RP_STORE.syncBig === "function") RP_STORE.syncBig(archiveKey, arcS);
+        } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
+    }
+  }
+  /* P1-10/PF-5a: 固定文案 + rpToastOnce 节流，长聊天不刷屏；归档失败已在上方单独播报，
+     此处只在归档成功时提示"已归档"。导入场景的精确条数由导入方自己播报（见 doStChatImport）。 */
+  if(dropped && archivedOk) rpToastOnce(`聊天记录最多保留 ${MAX_KEEP} 条，更早的消息已归档`);
   /* v37: 维护"最近聊天"轻量索引，避免 onResume 全量扫描解析所有聊天历史 */
   try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P2: 大键双写 IDB（异步，失败静默回退 localStorage） */
@@ -247,8 +305,11 @@ const saveHist = (k,h)=>{
       RP_STORE.syncBig(k, s);
     }
   } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */
+  try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
   return {kept: kept, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
-    durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : ""};
+    durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : "",
+    archived: archived, archivedOk: archivedOk, archiveKey: archiveKey};
 };
 
 let CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};
@@ -361,25 +422,29 @@ jobs.push(document.fonts.load(`700 16px "${f}"`, "永字"));
 await Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1600))]);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* App 启动后空闲时把全部字体组先解码一遍：首个会话的第一次进聊天也赶得上，
- * 不必全靠进场那道门（门只等当前组，真机解码 3MB woff2 可能超过等待上限）。 */
+/* App 启动后空闲时预热「当前字体组」：首个会话的第一次进聊天也赶得上，
+ * 不必全靠进场那道门（门只等当前组，真机解码 3MB woff2 可能超过等待上限）。
+ * PF-2 (2026-12-13): 以前这里遍历 5 套组全部字重，实测 6s 时多拉 6 个 woff2 / 14MB，
+ * 而用户绝大多数只用一组；现在只热当前组，且只热真正会用到的字重：
+ *  - 标题/正文共用的组（serif === sans，如宋体/文楷）：400 + 600 + 700；
+ *  - 标题字体与系统正文混搭的组（默认/毛笔/得意）：serif 只热 600/700（正文走系统字体，400 子集用不上）。
+ * 切组后由 applyFont 落地新字体族，下一次进聊天时 warmFonts() 现拉；本函数幂等可重跑。 */
 function warmFontsBoot(){
 try{
 if(typeof document === "undefined" || !document.fonts || !document.fonts.load) return;
-const fams = [];
-try{
-RP_THEME.FONTSETS.forEach(fd=>{
-[fd.serif, fd.sans].forEach(st=>{
-const ms = String(st || "").match(/"([^"]+)"/g) || [];
-ms.forEach(m=>{ const f = m.replace(/"/g, ""); if(fams.indexOf(f) < 0) fams.push(f); });
+if(typeof RP_THEME === "undefined" || !RP_THEME.fontDef || !RP_THEME.getFont) return;
+const fd = RP_THEME.fontDef(RP_THEME.getFont());
+const pick = st => (String(st || "").match(/"([^"]+)"/g) || []).map(m=>m.replace(/"/g, ""));
+const serifFams = pick(fd.serif);
+const sansFams = pick(fd.sans);
+const fullText = String(fd.serif) === String(fd.sans); /* 全文同族：正文也吃这个字体 */
+const jobs = [];
+serifFams.forEach(f=>{
+  [600, 700].forEach(w=>{ try{ jobs.push(document.fonts.load(w + ` 16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+  if(fullText){ try{ jobs.push(document.fonts.load(`16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 });
-});
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-fams.forEach(f=>{
-try{ document.fonts.load(`16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ document.fonts.load(`600 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ document.fonts.load(`700 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-});
+if(fullText) sansFams.forEach(f=>{ try{ jobs.push(document.fonts.load(`16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+return Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1600))]);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 进聊天前预热本聊天的图片（背景图/角色立绘/消息头像）：实测（限速+CPU节流复现）——
@@ -767,6 +832,12 @@ if(isRealRun(CHAT.runId) && !runReady(CHAT.runId) && typeof RP_LAZY !== "undefin
   catch(e){ if(__navGone()) return; runLoadingFailed(e, function(){ showChat(); }); return; }
 }
 if(__navGone()) return;
+/* PF-1: 伏笔日历/剧情大纲从首屏挪到进聊天时按需拉（记忆抽取与剧情线都要读它们），
+ * 与字体预热并行，不额外串行等待。失败不阻断进聊天。 */
+if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
+  try{ await Promise.all([RP_LAZY.ensureData("foreshadow_cal"), RP_LAZY.ensureData("char_plots")]); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁（与预热壁纸同理） */
 if(__navGone()) return;
 __backAction = ()=>exitChat();
