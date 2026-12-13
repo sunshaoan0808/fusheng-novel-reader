@@ -95,3 +95,12 @@ t("清空 Key 时删除原生密文", () => {
   assert.strictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")).key, "");
 });
 console.log(`\n${pass} passed`);
+t("imgKey 加密及旧明文迁移（包含已保护主 Key）", () => {
+  const b = mkBridge(); const w = mkEnv(b, {nd_api_cfg_v1: JSON.stringify({key:"", __nd_sec:1, imgKey:"image-secret"})});
+  assert.ok(!w.localStorage._d.nd_api_cfg_v1.includes("image-secret"));
+  assert.strictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")).imgKey, "image-secret");
+  w.localStorage.setItem("nd_api_cfg_v1", JSON.stringify({key:"main", imgKey:"image2"}));
+  assert.ok(!w.localStorage._d.nd_api_cfg_v1.includes("image2"));
+  assert.strictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")).key,"main");
+  assert.strictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")).imgKey,"image2");
+});

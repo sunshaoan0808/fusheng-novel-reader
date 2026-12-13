@@ -39,6 +39,7 @@ function loadEngine(o){
   if(o.fetch) ctx.fetch = o.fetch;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
   return { E: vm.runInContext("ND_STUDY", ctx), ctx, store };
 }

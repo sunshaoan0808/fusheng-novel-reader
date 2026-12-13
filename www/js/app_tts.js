@@ -115,7 +115,7 @@ await a.play();
 return;
 }
 /* 无远端 TTS 配置: 用手机自带免费语音兜底（对标猫箱端侧语音参考） */
-if(!("speechSynthesis" in window)){ rpToast("先去「我的 · 设置」填 API 地址/Key 和 TTS 模型"); return; }
+if(!("speechSynthesis" in window)){ rpToast("这台设备不支持系统朗读，可在设置中选择在线朗读模型"); return; }
 try{
 const u = new SpeechSynthesisUtterance(text);
 u.lang = "zh-CN";

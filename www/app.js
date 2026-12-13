@@ -203,7 +203,7 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <input id="c_model" placeholder="或手动输入模型名" value="${esc(c.model||"")}" oninput="renderModelTags()" aria-describedby="c_model_err">
 </div>
 <div class="hint" id="c_model_err" role="alert"></div></div>
-<div class="field"><label>模型能力标签（对标 Janitor 模型目录：推理 / 视觉 / 长上下文）</label>
+<div class="field"><label>模型能力标签（可查看模型说明：推理 / 视觉 / 长上下文）</label>
 <div id="modeltags_row"></div>
 <div class="modelrow" style="margin-top:6px">
 <input id="modeltag_new" placeholder="自定义标签，如：联网搜索" style="flex:1">
@@ -212,11 +212,11 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <div class="hint">给当前模型打标签，选模型时一眼看清能力；自定义标签会记住。</div></div>
 <div class="field"><label>请求超时（秒）</label>
 <input id="c_timeout" type="number" min="0" max="3600" step="10" placeholder="留空或 0 = 默认 300 秒" value="${c.timeoutMs ? Math.round(c.timeoutMs/1000) : ""}">
-<div class="hint">聊天请求无响应超过这个秒数就报错重试；端点慢时可调大。存 nd_api_cfg_v1 的 timeoutMs（chat.js 的 cfg 来自 getCfg()，读的就是这个对象）。</div></div>
-<div class="field"><label>小助手主模型（可空）</label>
-<input id="c_asst1" placeholder="留空 = 跟随上面的聊天模型" value="${esc(c.asstModel||"")}"></div>
-<div class="field"><label>小助手备用模型（可空）</label>
-<input id="c_asst2" placeholder="主模型报错/空转时自动切换，如 laguna 或 minimax 的完整模型名" value="${esc(c.asstBackup||"")}"></div>
+<div class="hint">聊天请求无响应超过这个秒数就报错重试；端点慢时可调大。设置对话请求的最长等待时间。</div></div>
+<div class="field" hidden><label>小助手主模型（可空）</label>
+<input hidden id="c_asst1" placeholder="跟随对话：${esc(c.model || "未设置")}" value="${esc(c.asstModel||"")}"></div>
+<div class="field" hidden><label>小助手备用模型（可空）</label>
+<input hidden id="c_asst2" placeholder="主模型报错/空转时自动切换，如 laguna 或 minimax 的完整模型名" value="${esc(c.asstBackup||"")}"></div>
 <div class="field"><label>生图模型（可空，如 dall-e-3）</label>
 <input id="c_img" placeholder="不填则不启用生图" value="${esc(c.imgModel||"")}"></div>
 <div class="field"><label>生图来源（场景配图 / 立绘）</label>
@@ -281,8 +281,8 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <input id="r_ctx" type="number" min="2048" max="200000" step="1024" value=""></div>
 <div class="field"><label>预留回复长度（tokens）</label>
 <input id="r_resp" type="number" min="128" max="4096" step="128" value=""></div>
-<div class="field"><label>摘要子模型（可空，为空则用主模型）</label>
-<input id="r_summ" placeholder="如 gpt-4o-mini / deepseek-chat" value=""></div>
+<div class="field" hidden><label>摘要子模型（可空，为空则用主模型）</label>
+<input hidden id="r_summ" placeholder="如 gpt-4o-mini / deepseek-chat" value=""></div>
 <div class="field"><label>温度（0-1.5，越高越放飞）</label>
 <input id="r_temp" type="number" min="0" max="1.5" step="0.1" value=""></div>
 <div class="field"><label>Top P（0-1，越小越保守）</label>
@@ -310,17 +310,17 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <input id="r_memcycle" type="number" min="5" value=""></div>
 <div class="field"><label>记忆三池预算比例（近期 / 长远 / 重要，如 50/30/20）</label>
 <input id="r_mempool" placeholder="50/30/20" value=""></div>
-<div class="field"><label>新聊天记忆窗口（单次 prompt 注入记忆条数；条数越低越不易出错，对标 Janitor "Set New Chat Memory window. Lower if you get errors."）</label>
+<div class="field"><label>新聊天记忆窗口（单次 prompt 注入记忆条数；条数越低越不易出错）</label>
 <input id="r_memwin" type="number" min="10" max="500" step="10" value=""></div>
-<div class="field"><label><input id="r_leanmem_on" type="checkbox" style="width:auto"> 启用三库记忆（LeanMem：画像 / 事件 / 记录分流，检索按问题类型自适应）</label></div>
+<div class="field"><label><input id="r_leanmem_on" type="checkbox" style="width:auto"> 启用三库记忆（画像 / 事件 / 记录分流，检索按问题类型自适应）</label></div>
 <div class="field"><label><input id="r_apex_on" type="checkbox" style="width:auto"> 启用记忆版本链（APEX-MEM：只追加不覆盖，旧版本可查；检索时消解矛盾记忆）</label></div>
 <div class="field"><label><input id="r_cgauto" type="checkbox" style="width:auto"> CG 定格自动配图（模型标出值得定格的画面时，自动生成一张场景图挂到消息下；来源见上方「生图来源」）</label></div>
-<div class="field"><label>二遍对齐 PPA（第一遍自由生成，第二遍对照铁律/弧光改写，只修人设与穿帮）</label>
+<div class="field"><label>二遍对齐 剧情推进（第一遍自由生成，第二遍对照铁律/弧光改写，只修人设与穿帮）</label>
 <select id="r_ppa_mode"><option value="off">关闭</option><option value="key">关键轮触发（默认）</option><option value="always">每轮都跑</option></select></div>
-<div class="field"><label>二遍对齐模型（留空=用摘要模型，再空=用主模型，建议填便宜小模型）</label>
-<input id="r_ppa_model" placeholder="留空跟随" value=""></div>
+<div class="field" hidden><label>二遍对齐模型（留空=用摘要模型，再空=用主模型，建议填便宜小模型）</label>
+<input hidden id="r_ppa_model" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
 <div class="btnrow"><button class="btn" id="btn_save_rp_base" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button><button class="btn ghost" onclick="importStPreset()">${icon("download")} 仅导入采样参数</button></div>
-<div class="hint">每 N 条消息，引擎自动整理一次记忆：LeanMem 三库分流（画像库 / 事件库 / 记录库）+ 当前心境（1 次模型调用），存在本机；关闭三库记忆则回退为三池旧行为。</div>
+<div class="hint">每 N 条消息，引擎自动整理一次记忆：三库分流（画像库 / 事件库 / 记录库）+ 当前心境（1 次模型调用），存在本机；关闭三库记忆则回退为三池旧行为。</div>
 <div class="hint">Key 只保存在本机, 聊天时由手机直接请求你填的接口, 不经过任何中转。
 免费/便宜的兼容接口 (如硅基流动、DeepSeek) 都可以直接填。</div>
 <div class="setcard"><h3>🧠 记忆说明</h3>
@@ -354,8 +354,8 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <input id="r_dir_every" type="number" min="2" max="20" step="1" value=""></div>
 <div class="field"><label>停滞强制升级：连续 N 轮无波澜则强制抛事件打破循环</label>
 <input id="r_dir_stale" type="number" min="3" max="30" step="1" value=""></div>
-<div class="field"><label>导演用模型（留空则与主模型一致；建议填便宜小模型省 token）</label>
-<input id="r_dir_model" type="text" placeholder="留空 = 与主模型一致" value=""></div>
+<div class="field" hidden><label>导演用模型（留空则与主模型一致；建议填便宜小模型省 token）</label>
+<input hidden id="r_dir_model" type="text" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
 <div class="hint">导演只规划剧情（节奏/事件/转场），永远不写正文、不替你做决定；指令注入 prompt 后从正文剥离，你看不到导演的存在。节奏哨兵约增加 1/5 token 消耗。</div>
 <div class="hint">${noBlueprintNote((typeof CHAT!=="undefined" && CHAT) ? CHAT.runId : null)}</div>
 <div class="btnrow"><button class="btn" id="btn_save_rp_dir" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div>
@@ -376,8 +376,8 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 让角色偶尔主动找你说话（骰子决定发不发、发什么）</label></div>
 <div class="field"><label>大概隔多久掷一次骰子</label>
 <select id="r_hb_freq"></select></div>
-<div class="field"><label>生成主动消息用哪个模型（留空=跟随摘要模型；建议填便宜小模型）</label>
-<input id="r_hb_model" placeholder="留空跟随" value=""></div>
+<div class="field" hidden><label>生成主动消息用哪个模型（留空=跟随摘要模型；建议填便宜小模型）</label>
+<input hidden id="r_hb_model" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
 <div class="field"><label>TA 主动开口时会留意（每行一条，只影响问候）</label>
 <textarea id="r_hb_items" rows="4"></textarea></div>
 <div class="hint">到间隔先掷 d10：1-3 这次不打扰；4-5 问候；6-7 跟进你们的约定；8-9 提醒未完的剧情；10 提一句同修复习。消息会回到它原本那段聊天里，接着当时的场景说。仅前台生效，后台不执行。</div>
@@ -530,7 +530,7 @@ if(/^http:\/\//i.test(base)){
 if(!_httpWarned && typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && !/^https:\/\//i.test(base)){
   if(!(await uiConfirm("接口地址不安全", "接口地址不是 https://，Key 会以明文形式发送。仍要保存吗？", "仍要保存"))) return;
 }
-/* 请求超时：表单以秒计，存储与 chat.js 消费口径是毫秒；留空/0/非法 = 0，chat.js 侧 || 300000 回退默认 */
+/* 请求超时：表单以秒计，存储与 对话请求 消费口径是毫秒；留空/0/非法 = 0，对话请求 侧 || 300000 回退默认 */
 const _tsec = $("#c_timeout") ? parseInt($("#c_timeout").value, 10) : NaN;
 const typedImg = $("#c_imgkey") ? $("#c_imgkey").value.trim() : "";
 if(!saveCfg({base:base, key:key, model:m,
@@ -571,7 +571,7 @@ const typed = $("#c_key").value.trim();
 return {base:$("#c_base").value.trim(), key:typed || (getCfg().key || ""),
 model:$("#c_model").value.trim()||$("#c_model_sel").value};
 }
-/* Tier2 #18: 模型能力标签 (对标 Janitor 模型目录过滤器：推理 / 视觉 / 长上下文)。
+/* Tier2 #18: 模型能力标签 (可查看模型说明过滤器：推理 / 视觉 / 长上下文)。
  * 用户自配模型时给模型打标签，不再盲选。 */
 window.renderModelTags = ()=>{
 const row = document.getElementById("modeltags_row");
@@ -1031,7 +1031,7 @@ view.innerHTML = `<div class="setcard">
 };
 window.runATaskNow = async (name, id)=>{
 const cfg = getCfg();
-if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+if(!cfg.key){ llmNeedCfg("chat"); return; }
 if(!(await uiConfirm("运行分析任务", "用最近的聊天记录跑一次这个任务？（约 1 次模型调用）", "运行"))) return;
 const h = getHistSafe(chatHistKey());
 const card = (RP.findCard(CHAT.runId, name)||{});
@@ -1098,7 +1098,7 @@ ops:`<button class="go" onclick="event.stopPropagation();chatWith('custom','${jq
 +`<button class="danger" onclick="event.stopPropagation();writerDelCustom('${jq(c.id)}')">删</button>`
 })).join("")+`</div>`:`<div class="empty"><span class="big">${icon("masks",44)}</span>还没有自创角色<br><span style="font-size:calc(12px * var(--fs))">点下面「新建写卡」，和 Ruby 一起创作</span></div>`}
 <div class="btnrow"><button class="btn" onclick="newWriter()">${icon("plus")} 新建写卡</button></div>
-<div class="hint">写卡全程走你在设置里配的大模型接口, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
+<div class="hint">写卡全程走你在设置里配置的模型, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
 };
 
 /* ============ P1-3: 一键生成角色卡 ============ */
@@ -1106,7 +1106,7 @@ let QG_ABORT = null;
 window.quickGenAbort = ()=>{ if(QG_ABORT){ QG_ABORT.aborted = true; } };
 window.quickGenCard = async ()=>{
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ llmNeedCfg("chat"); return; }
 const get = (i)=>document.getElementById(i);
 const name = get("qg_name").value.trim(), premise = get("qg_premise").value.trim();
 if(!name){ rpToast("填个名字"); return; }
@@ -1147,7 +1147,7 @@ window.vibeGen = async (shuffle)=>{
 if(typeof RP_VIBE === "undefined"){ rpToast("模块未加载"); return; }
 if(VIBE_STATE.busy) return;
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ llmNeedCfg("chat"); return; }
 const descEl = document.getElementById("vibe_desc");
 const desc = shuffle ? VIBE_STATE.desc : (descEl ? descEl.value.trim() : "");
 if(!desc){ rpToast("先用一句话描述你想要的角色"); return; }
@@ -1369,7 +1369,7 @@ ${s.step===4?`<button class="btn" onclick="finishWriterUI('${jq(id)}')">${icon("
 <div id="wsum"></div>`;
 if(!s.history.length){
 const cfg = getCfg();
-if(!cfg.key){ document.getElementById("wlog").innerHTML = `<div class="empty">先去「我的 · 设置」配好 API 才能采访。</div>`; return; }
+if(!cfg.key){ llmNeedCfg("chat"); return; }
 RP_NET.complete(cfg, [{role:"system", content: RP_WRITER.interviewPrompt(s.step, s)},
 {role:"user", content:"开始吧, 先跟我打个招呼, 然后开始这一步的采访。"}], 0.8)
 .then(t=>{ const s2 = RP_WRITER.getSession(id); if(!s2||s2.history.length) return;
@@ -1378,7 +1378,7 @@ s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2); write
 }
 };
 window.finalizeStep = async (id)=>{
-const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+const cfg = getCfg(); if(!cfg.key){ llmNeedCfg("chat"); return; }
 const s = RP_WRITER.getSession(id); if(!s||!s.history.length){ rpToast("先聊几句再定稿"); return; }
 if(!(await uiConfirm("定稿本步", "把本步采访定稿，进入下一步？", "定稿"))) return;
 try{
@@ -1392,7 +1392,7 @@ writerChat(id);
 }catch(e){ rpToast("定稿失败: "+e.message); }
 };
 window.genCardUI = async (id)=>{
-const cfg = getCfg(); if(!cfg.key){ rpToast("先去设置里配 API"); return; }
+const cfg = getCfg(); if(!cfg.key){ llmNeedCfg("chat"); return; }
 if(!(await uiConfirm("生成人设卡", "根据前三步定稿生成完整人设卡？（约 1 次调用）", "生成"))) return;
 try{
 const s = RP_WRITER.getSession(id);
@@ -1946,7 +1946,7 @@ window.cardGapfillNext = (queue)=>{
 };
 window.cardGapfillGen = async (cardId)=>{
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ llmNeedCfg("chat"); return; }
   const card = RP_CARDIMPORT.findById(cardId); if(!card) return;
   const keys = RP_CARDIMPORT.missingGapfillKeys(card);
   if(!keys.length){ rpToast("没有缺失层了"); return; }
@@ -2023,7 +2023,7 @@ window.travVisionFile = async (inp)=>{
 };
 window.travVisionSetup = (dataUrl)=>{
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base){ rpToast("先去「我的 · 设置」配好 API 地址/Key"); return; }
+  if(!cfg.key||!cfg.base){ llmNeedCfg("chat"); return; }
   window._visionDataUrl = dataUrl;
   __backAction = ()=>{ showTraverse(); };
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
@@ -2372,7 +2372,7 @@ window.bodyAiGen = async (kind, id)=>{
   const wish = ($("#idWish").value||"").trim();
   if(!wish){ rpToast("先写一句愿望，比如：我想当个落魄书生"); return; }
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ llmNeedCfg("chat"); return; }
   const btn = window.event && window.event.target;
   try{
     if(btn) btn.textContent = "生成中…";
@@ -2393,7 +2393,7 @@ window.bodyReroll = async (kind, id, fieldKey)=>{
   const wish = ($("#idWish").value||"").trim() || d._wish || "";
   if(!wish){ rpToast("先写一句愿望"); return; }
   const cfg = getCfg();
-  if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key||!cfg.base||!cfg.model){ llmNeedCfg("chat"); return; }
   try{
     const v = await RP_TRAVERSE2.rerollField(fieldKey, d, wish,
       RP_TRAVERSE.worldDisplayName(kind,id), cfg, (c,m,t)=>RP_NET.complete(c,m,t));

@@ -256,8 +256,8 @@ function studyModeHTML(){
     + `<div class="study-tgs" role="group" aria-label="主讲模式">`
     + `<button type="button" class="study-tg${mode === "script" ? " on" : ""}" onclick="studySetMode('script')">脚本</button>`
     + `<button type="button" class="study-tg${mode === "llm" ? " on" : ""}" onclick="studySetMode('llm')"`
-    + `${st.ready ? "" : ` disabled title="未配置 chat 用途的 LLM"`}>LLM 主讲</button></div>`
-    + `<div class="study-model">${st.ready ? "当前模型：" + esc(st.model) : "未配置 LLM · 使用脚本台词"}</div>`
+    + `${st.ready ? "" : ` disabled title="还没设置对话模型，去「我的 · 设置」补好"`}>LLM 主讲</button></div>`
+    + `<div class="study-model">${st.ready ? "当前模型：" + esc(st.model) : "未配置对话模型 · 使用脚本台词"}</div>`
     + `</div>`;
 }
 
@@ -895,7 +895,7 @@ function studyExtractPanelHTML(L){
     + `<option value="all"${sel === "all" ? " selected" : ""}>全文（${origin ? (origin.chunks || 1) + " 块" : sections.length + " 段"}）</option>`
     + (origin ? "" : sections.map(s => `<option value="${esc(s.id)}"${sel === s.id ? " selected" : ""}>${esc(s.title)}</option>`).join(""))
     + `</select>`
-    + `<div class="hint">${st.ready ? "当前模型：" + esc(st.model) : "未配置 chat 用途的 LLM；抽取会明确失败，不会生成假课。"}</div>`
+    + `<div class="hint">${st.ready ? "当前模型：" + esc(st.model) : "还没设置对话模型，去「我的 · 设置」补好；抽取会明确失败，不会生成假课。"}</div>`
     + (__studyUI.extractMsg ? `<div class="study-msg${__studyUI.extractMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.extractMsg)}</div>` : "")
     + `<div class="study-import-acts"><button class="btn" type="button" onclick="studyExtract()"${__studyUI.extracting ? " disabled" : ""}>${__studyUI.extracting ? "抽取中…" : "抽取知识点"}</button></div>`
     + (preview ? studyPreviewHTML(preview) : "")

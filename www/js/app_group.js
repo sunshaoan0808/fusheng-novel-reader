@@ -71,7 +71,7 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <h3>设置</h3>
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
 </div>
-${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口，先去「我的 · 设置」里填 API 地址/Key/模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
+${!cfg.key?`<div class="hint" style="margin:10px 14px">还没设置对话模型，去「我的 · 设置」补好地址、Key 和模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
 renderScenChips();

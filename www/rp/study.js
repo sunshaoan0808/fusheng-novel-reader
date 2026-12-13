@@ -2012,22 +2012,7 @@ function setLLM(fn){ llmTransport = (typeof fn === "function") ? fn : null; }
 
 /* 解析 chat 用途配置：LLM_ROLES.resolve("chat") 优先（与 getCfg 同一事实源），
  * 未指派时回退旧键 nd_api_cfg_v1；无 base/key/model 视为未配置。 */
-function readChatCfg(){
-  try{
-    if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
-      var r = LLM_ROLES.resolve("chat");
-      if(r && r.base && r.key) return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || "", source:"role"};
-    }
-  }catch(e){ /* 配置层异常按未配置处理，不影响规则判定 */ }
-  try{
-    var raw = null;
-    if(typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") raw = localStorage.getItem(CFG_KEY);
-    var c = raw ? JSON.parse(raw) : null;
-    if(c && c.base && c.key) return {base:c.base, key:c.key, model:c.model || "", provider:"", source:"legacy"};
-  }catch(e){ /* 旧配置损坏同样按未配置处理 */ }
-  return null;
-}
-
+function readChatCfg(){ return typeof LLM !== "undefined" ? LLM.resolve("chat") : null; }
 /* 页面展示用：只给模型名/来源，绝不返回 base/key。 */
 function llmStatus(){
   var c = readChatCfg();
@@ -2782,7 +2767,7 @@ function extractKnowledge(courseId, sectionId, opts){
   try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model)
     return Promise.resolve({ ok: false, unconfigured: true,
-      error: "未配置 chat 用途的 LLM，无法抽取知识点。请先在设置里给 chat 选择模型。" });
+      error: "还没设置对话模型，无法抽取知识点。请到「我的 · 设置」补好。" });
   return sourceSections(course).then(function(src){
     var sections = src ? src.sections : course.sections;
     if(!sections.length) return { ok: false, error: course.origin ? "原著章节没有可抽取的正文。" : "这门课没有可抽取的教材正文。" };
@@ -3386,7 +3371,7 @@ function answerInner(text, now){
   }
   if(rule && rule.type === "open"){
     return Promise.resolve({ ok: false, state: s, judgeSource: "none", llmTried: false,
-      feedback: "这门课的知识点是开放题，需要 LLM 判分。请先在设置里给 chat 用途选择模型。",
+      feedback: "这门课的知识点是开放题，需要对话模型判分。请到「我的 · 设置」补好模型。",
       prompt: currentPrompt(s) });
   }
   return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", ""));

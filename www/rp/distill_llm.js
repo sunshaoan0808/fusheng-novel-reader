@@ -10,6 +10,7 @@ function __fetch(url, opts){ return (typeof window !== "undefined" && typeof win
 
 
 function cfg(){
+  if(typeof LLM !== "undefined"){ var r=LLM.resolve("distill"); return Object.assign({},r,{baseUrl:r.base}); }
   /* 多厂家用途分配优先 (2026-11-28): 「蒸馏」被指派时直接用指派的厂家+模型,
    * 不再走下方独立配置/继承逻辑。 */
   try{
@@ -32,10 +33,10 @@ function cfg(){
   /* 复用主设置页已配置的 LLM（用户投诉：蒸馏不应再填一遍 Key）。
      优先级：蒸馏独立配置 > 主设置 nd_api_cfg_v1。
      注意：只继承 main.base 时才算同一端点；main.base 为空则不继承 baseUrl。 */
-  if(!c.key){
+  if(!s.baseUrl){
     try{
       var main = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}");
-      if(main.key){ c.key = main.key; c._fromMain = true; }
+      c.key = main.key || ""; c._fromMain = true;
       if(!s.baseUrl && main.base) c.baseUrl = main.base;
       if(!s.model && main.model) c.model = main.model;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -135,16 +136,16 @@ function __dSnap(messages){
 async function chatInner(messages, opts, sink){
   opts = opts || {};
   var c = cfg();
-  if(!c.key) throw new Error("未配置 LLM API Key, 请到设置页填写");
-  if(!c.baseUrl) throw new Error("未配置蒸馏 LLM 接口地址, 请到设置页填写（出于安全考虑不再使用任何内置默认地址）");
+  if(!c.key) throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型，请去设置补 Key");
+  if(!c.baseUrl) throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型，请去设置补 Key");
   _stats.calls++;
   var stg = stageSlot(opts.stage);
   stg.calls++;
   var t0 = Date.now();
   var model = opts.model || c.model;
   if(!model){
-    if(c._fromRole) throw new Error("蒸馏已指派厂家「" + (c._providerName || "") + "」，但还没选模型——去『我的 · 设置 → 模型厂家 · 用途分配』给『蒸馏』选一个模型（厂家还没拉过模型列表的，先在厂家列表点『拉取模型列表』）");
-    throw new Error("未指定蒸馏模型, 请到设置页填写");
+    if(c._fromRole) throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型");
+    throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型，请去设置补 Key");
   }
   var url = c.baseUrl.replace(/\/$/, "") + "/chat/completions";
   // 60s 对"6000 字正文 + 8 字段输出"在慢模型/慢网下并不宽裕, 默认放宽到 120s

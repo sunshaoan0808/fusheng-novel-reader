@@ -19,11 +19,7 @@ var ROLE_NAMES = {chat: "对话", distill: "蒸馏", image: "生图", tts: "TTS 
 
 function cut(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
-function readRawCfg(){
-  var c = null;
-  try{ c = JSON.parse(lsGet("nd_api_cfg_v1") || "{}"); }catch(e){ c = null; }
-  return (c && typeof c === "object" && !Array.isArray(c)) ? c : {};
-}
+function readRawCfg(){ return typeof LLM !== "undefined" ? LLM.config() : (typeof getCfg === "function" ? getCfg() : {}); }
 /* Key 只回掩码：前 3 后 2；太短就整段打码，绝不回明文 */
 function maskKey(k){
   k = String(k == null ? "" : k);
@@ -93,13 +89,13 @@ function cmdGetConfig(){
   rk.forEach(function(k){ L.push("- " + k + "：" + valOf(rcfg[k])); });
 
   L.push("");
-  L.push("【LLM 四用途指派】");
+  L.push("【模型用途分配】");
   ROLE_KEYS.forEach(function(role){
     var a = roles && roles[role];
-    if(!a || !a.pid){ L.push("- " + ROLE_NAMES[role] + "：未指派（沿用旧配置）"); return; }
+    if(!a || !a.pid){ L.push("- " + ROLE_NAMES[role] + "：未分配（沿用旧配置）"); return; }
     var p = null;
     try{ p = (typeof LLM_ROLES !== "undefined" && LLM_ROLES.providerById) ? LLM_ROLES.providerById(a.pid) : null; }catch(e){ p = null; }
-    L.push("- " + ROLE_NAMES[role] + "：" + (p ? p.name : "（厂家已删除）") +
+    L.push("- " + ROLE_NAMES[role] + "：" + (p ? p.name : "（连接已删除）") +
       " / " + (a.model || "（未选模型）") + (p && p.base ? "（" + hostOf(p.base) + "）" : ""));
   });
   return L.join("\n");
@@ -124,16 +120,16 @@ function cmdSetConfig(args){
       var role = null;
       try{ if(typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve) role = LLM_ROLES.resolve("chat"); }catch(e){ role = null; }
       if(role){
-        if(typeof LLM_ROLES.setRole !== "function") return "LLM_ROLES.setRole 不可用，改不了指派。";
-        if(!LLM_ROLES.setRole("chat", role.pid, m)) return "指派接口拒绝写入。";
-        return "当前 chat 已指派厂家「" + (role.provider || role.pid) + "」，已把指派模型改为「" + m +
+        if(typeof LLM_ROLES.setRole !== "function") return "LLM_ROLES.setRole 不可用，改不了用途分配。";
+        if(!LLM_ROLES.setRole("chat", role.pid, m)) return "用途分配接口拒绝写入。";
+        return "当前对话已指定连接「" + (role.provider || role.pid) + "」，已把模型改为「" + m +
           "」（写 nd_llm_roles_v1.chat.model）。下一条消息立即生效。";
       }
       var rawM = readRawCfg();
       rawM.model = m;
       if(typeof saveCfg !== "function") return "saveCfg 不可用，配置没写回。";
       saveCfg(rawM);
-      return "当前 chat 未指派厂家，已写入 nd_api_cfg_v1.model =「" + m + "」。下一条消息立即生效。";
+      return "当前对话未指定连接，已写入旧表单 model =「" + m + "」。下一条消息立即生效。";
     }
     var raw = readRawCfg();
     var nv = (key === "timeoutMs") ? parseNum(value) : String(value == null ? "" : value);
@@ -147,7 +143,7 @@ function cmdSetConfig(args){
     var note = "";
     try{
       if((key === "base" || key === "key") && typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve && LLM_ROLES.resolve("chat"))
-        note = "（注意：chat 用途已指派厂家，实际聊天仍走指派；要改实际端点请改 role 或先解除指派）";
+        note = "（注意：对话模型已在设置页单独指定连接和模型，改这里的 base/key 不影响实际聊天；要换聊天端点请去设置）";
     }catch(e){ note = ""; }
     return "已写入 nd_api_cfg_v1." + key + "：" + shownOld + " → " + shownNew + note + "。";
   }
@@ -179,7 +175,7 @@ function cmdSetConfig(args){
     if(ROLE_KEYS.indexOf(key) < 0)
       return "role 的 key 必须是用途名：" + ROLE_KEYS.join("、") + "。";
     if(typeof LLM_ROLES === "undefined" || typeof LLM_ROLES.setRole !== "function")
-      return "LLM_ROLES 指派接口不可用。";
+      return "LLM_ROLES 分配接口不可用。";
     var curRole = null;
     try{ curRole = LLM_ROLES.getRoles()[key]; }catch(e){ curRole = null; }
     var pid = null, model = "";
@@ -191,9 +187,9 @@ function cmdSetConfig(args){
       model = String(value == null ? "" : value).trim();
     }
     if(!pid)
-      return "用途「" + key + "」还没有指派厂家。要一次指定，value 传 {pid, model}（pid 取自 LLM_ROLES.getProviders()）。";
-    if(!LLM_ROLES.setRole(key, pid, model)) return "指派接口拒绝写入（role 不存在）。";
-    return "已把「" + ROLE_NAMES[key] + "」用途指派为厂家 " + pid + " / 模型「" +
+      return "用途「" + key + "」还没有分配连接。要一次指定，value 传 {pid, model}（pid 取自 LLM_ROLES.getProviders()）。";
+    if(!LLM_ROLES.setRole(key, pid, model)) return "用途分配接口拒绝写入（用途不存在）。";
+    return "已把「" + ROLE_NAMES[key] + "」用途分配为连接 " + pid + " / 模型「" +
       (model || "（未选）") + "」（写 nd_llm_roles_v1）。";
   }
 
@@ -209,7 +205,7 @@ function summarySetConfig(a){
       old = (key === "key" || key === "imgKey") ? maskKey(raw[key]) : valOf(raw[key]);
     }else if(scope === "role"){
       var rr = (typeof LLM_ROLES !== "undefined" && LLM_ROLES.getRoles) ? LLM_ROLES.getRoles()[key] : null;
-      old = rr ? (rr.model || "（未选模型）") : "未指派";
+      old = rr ? (rr.model || "（未选模型）") : "未分配";
     }
   }catch(e){ old = "?"; }
   if(a.value && typeof a.value === "object")
@@ -964,10 +960,10 @@ async function cmdDistillUpgrade(args){
 /* ================= 注册表 ================= */
 var COMMANDS = [
   {id: "get_config", ro: 1,
-    desc: "查看当前生效配置概览：聊天端点 host、当前模型、备用模型、RP 参数全量、LLM 四用途指派；API Key 只回掩码，绝不回明文",
+    desc: "查看当前生效配置概览：聊天端点 host、当前模型、备用模型、RP 参数全量、模型用途分配；API Key 只回掩码，绝不回明文",
     args: "{}", run: cmdGetConfig},
   {id: "set_config",
-    desc: "修改一项配置并写回事实源。scope=api 写 nd_api_cfg_v1（key=model 时按 getCfg 解析顺序切聊天模型：有 chat 指派改指派、没有才写 api）；scope=rp 写 nd_rp_cfg_v1；scope=role 走 LLM_ROLES.setRole 指派。未知 key 直接拒绝",
+    desc: "修改一项配置并写回事实源。scope=api 写旧表单（key=model 时按 getCfg 解析顺序切聊天模型：对话用途有分配改分配、没有才写旧表单）；scope=rp 写 RP 配置；scope=role 走 LLM_ROLES.setRole 分配。未知 key 直接拒绝",
     args: "{scope: api|rp|role, key: 配置项, value: 新值}",
     run: cmdSetConfig, summary: summarySetConfig},
   {id: "chat_send",

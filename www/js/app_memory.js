@@ -423,7 +423,7 @@ window.novelPolish = async ()=>{
 const el = document.querySelector(".novel");
 if(!el || !el.innerText.trim()){ rpToast("没有可润色的内容"); return; }
 const cfg = getCfg();
-if(!cfg.base || !cfg.key){ rpToast("请先去「我的 · 设置」配置大模型接口"); return; }
+if(!cfg.base || !cfg.key){ llmNeedCfg("summary"); return; }
 if(!(await uiConfirm("全文润色", "把全文发给大模型按所选风格润色一遍？", "润色"))) return;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
@@ -526,7 +526,7 @@ __scrollKeepEnd(__kp);
 window.novelPlan = async (force)=>{
 if(typeof RP_NOVEL === "undefined") return;
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
 const mat = novelMaterial();
 if(!mat.trim()){ rpToast("没有足够的聊天记录或记忆可写"); return; }
 rpToast("正在规划章节…");
@@ -550,7 +550,7 @@ if(inp) inp.focus();
 };
 window.novelRewriteDo = async (i)=>{
 const cfg = getCfg();
-if(!cfg.key || !cfg.base){ rpToast("先去「我的 · 设置」填 API 地址和 Key"); return; }
+if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
 const novel = RP_NOVEL.getNovel(novelChatId());
 if(!novel || !novel.chapters[i]){ rpToast("章节不存在"); return; }
 const inp = document.getElementById("nrw_in_" + i);

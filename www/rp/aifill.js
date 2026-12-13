@@ -22,11 +22,7 @@ js = js.replace(/&/g, "&amp;").replace(/'/g, "&#39;");
 return '<button type="button" class="aifillbtn" title="AI 帮你填" onclick=\'' + js + '\'>✨AI</button>';
 }
 
-function getCfgSafe(){
-try{ if(typeof getCfg === "function") return getCfg() || {};}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return {};
-}
-
+function getCfgSafe(){ return typeof LLM !== "undefined" ? LLM.resolve("assist") : (typeof getCfg === "function" ? getCfg() : {}); }
 function toast(msg){
 try{ if(typeof rpToast === "function"){ rpToast(msg); return;}}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof alert === "function") rpToast(msg);}catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
@@ -109,7 +105,7 @@ var el = doc.getElementById(targetId);
 if(!el) return;
 var cfg = getCfgSafe();
 if(!cfg.key ||!cfg.base){
-toast("还没配大模型接口，去「我的 · 设置」填一下 API 地址和 Key 再用 AI 帮填");
+llmNeedCfg("assist");
 return;
 }
 var old = btnEl.innerHTML;
@@ -175,7 +171,7 @@ var el = doc.getElementById("chat_in");
 if(!el || el.disabled) return;
 var cfg = getCfgSafe();
 if(!cfg.key ||!cfg.base){
-toast("还没配大模型接口，去「我的 · 设置」填一下 API 地址和 Key 再用 AI 帮填");
+llmNeedCfg("assist");
 return;
 }
 var old = btnEl.innerHTML;

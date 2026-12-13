@@ -36,6 +36,7 @@ function loadEngine(o){
   if(o.classics) ctx.ND_CLASSICS = o.classics;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
   for(const f of ["rp/study.js", "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   const E = vm.runInContext("ND_STUDY", ctx);
@@ -52,6 +53,7 @@ function loadPage(E, V, store){
     document: { body: { classList: { remove(){} } } }, setNav: () => {}, __backAction: null };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/escutil.js", "utf8"), ctx, { filename: "rp/escutil.js" });
   vm.runInContext(fs.readFileSync(WWW + "/js/app_study.js", "utf8"), ctx, { filename: "js/app_study.js" });
   return ctx;

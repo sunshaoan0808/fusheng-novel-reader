@@ -85,7 +85,7 @@ const FIX = {
   load(sb, ["llm_roles.js"]);
   const box = { innerHTML: "" };
   sb.LLM_ROLES_UI.mount(box);
-  t("UI 含用途分配与厂家名", box.innerHTML.includes("用途分配") && box.innerHTML.includes("主接口"));
+  t("UI 含模型用途与连接名", box.innerHTML.includes("模型用途") && box.innerHTML.includes("主接口"));
   t("UI 含四种用途行", ["chat", "distill", "image", "tts"].every(r => box.innerHTML.includes('id="lr_p_' + r + '"')));
 }
 

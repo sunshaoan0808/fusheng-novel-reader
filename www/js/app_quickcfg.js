@@ -31,14 +31,16 @@ function quickCfgHTML(cfg){
     + `<div class="qcfg-k">还差一步就能聊</div>`
     + `<h2 class="qcfg-t">配好接口，听 TA 回话</h2>`
     + `<p class="qcfg-d">只填地址、模型和 Key。保存后回到现在这段对话，不用去设置页；Key 只存在这台设备上。</p>`
+    + `<label class="qcfg-label">服务商</label><select class="qcfg-input" onchange="quickCfgTemplate(this.value)"><option value="">自定义</option><option value="openai">OpenAI</option><option value="deepseek">DeepSeek</option><option value="silicon">硅基流动</option><option value="openrouter">OpenRouter</option></select>`
     + `<label class="qcfg-label" for="qc_base">接口地址</label>`
     + `<input id="qc_base" class="qcfg-input" type="url" inputmode="url" autocomplete="off" placeholder="https://api.openai.com/v1" value="${(typeof esc === "function") ? esc(cfg.base || "") : ""}">`
     + `<div class="qcfg-err" id="qc_base_err" role="alert"></div>`
     + `<label class="qcfg-label" for="qc_model">模型</label>`
     + `<input id="qc_model" class="qcfg-input" type="text" autocomplete="off" placeholder="比如 gpt-4o-mini" value="${(typeof esc === "function") ? esc(cfg.model || "") : ""}">`
+    + `<select id="qc_models" class="qcfg-input" aria-label="已获取模型" onchange="document.getElementById('qc_model').value=this.value"><option value="">获取模型后在这里选择</option></select>`
     + `<div class="qcfg-err" id="qc_model_err" role="alert"></div>`
     + `<label class="qcfg-label" for="qc_key">API Key</label>`
-    + `<input id="qc_key" class="qcfg-input" type="password" autocomplete="off" placeholder="${hasKey ? "已保存（留空 = 不改）" : "sk-…"}" value="">`
+    + `<input id="qc_key" oninput="quickCfgScheduleDiscover()" class="qcfg-input" type="password" autocomplete="off" placeholder="${hasKey ? "已保存（留空 = 不改）" : "sk-…"}" value="">`
     + `<div class="qcfg-err" id="qc_key_err" role="alert"></div>`
     + `<div class="qcfg-acts"><button type="button" class="btn" onclick="quickCfgSave()">保存，继续聊</button>`
     + `<button type="button" class="btn ghost" onclick="quickCfgClose()">先不配</button></div>`
@@ -72,6 +74,7 @@ function quickCfgOpen(opts){
   return el;
 }
 function quickCfgClose(){
+  __qcfgProbe++; if(__qcfgDiscoverTimer) clearTimeout(__qcfgDiscoverTimer);
   try{
     var el = document.getElementById("qcfg");
     if(el) unmountModal(el, true);
@@ -79,12 +82,12 @@ function quickCfgClose(){
 }
 window.quickCfgSave = async function(){
   var st = __qcfgState || { from: "chat", draft: "", runId: "", name: "" };
-  var base = quickCfgVal("qc_base");
+  var base = quickCfgNormalize(quickCfgVal("qc_base"));
   var model = quickCfgVal("qc_model");
   var typed = quickCfgVal("qc_key");
   var prev = {};
   try{ prev = (typeof getCfg === "function") ? (getCfg() || {}) : {}; }catch(e){ prev = {}; }
-  var key = typed || String(prev.key || "");
+  var key = typed || (base === quickCfgNormalize(prev.base) ? String(prev.key || "") : "");
   var issues = [];
   if(!base) issues.push({ id: "qc_base", msg: "请填写接口地址。" });
   else if(!/^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/i.test(base)) issues.push({ id: "qc_base", msg: "接口地址要完整的 http:// 或 https:// 链接。" });
@@ -175,3 +178,39 @@ window.quickCfgToSettings = quickCfgToSettings;
 window.quickCfgAfterSave = quickCfgAfterSave;
 window.quickCfgRestoreDraft = quickCfgRestoreDraft;
 window.quickCfgSetCardHTML = quickCfgSetCardHTML;
+/* Connection shortcuts and automatic discovery; manual model entry remains available. */
+var QCFG_TEMPLATES = {openai:"https://api.openai.com/v1",deepseek:"https://api.deepseek.com/v1",silicon:"https://api.siliconflow.cn/v1",openrouter:"https://openrouter.ai/api/v1"};
+function quickCfgNormalize(base){
+  base=String(base || "").trim().replace(/\/+$/, "");
+  try{ var u=new URL(base); if(!u.pathname || u.pathname === "/") base += "/v1"; }catch(e){ /* validation occurs on save */ }
+  return base;
+}
+function quickCfgTemplate(id){
+  var el=document.getElementById("qc_base"); if(el && QCFG_TEMPLATES[id]) el.value=QCFG_TEMPLATES[id];
+  var k=document.getElementById("qc_key"); if(k) k.focus();
+}
+var __qcfgProbe=0;
+async function quickCfgDiscover(){
+  var base=quickCfgNormalize(quickCfgVal("qc_base")), key=quickCfgVal("qc_key");
+  if(!base || !key) return;
+  var seq=++__qcfgProbe;
+  var input=document.getElementById("qc_base"); if(input) input.value=base;
+  quickCfgSetErr("qc_key_err","正在测试连接并获取模型…");
+  try{
+    var headers=Object.assign({Authorization:"Bearer " + key}, typeof window.__apiHdr === "function" ? window.__apiHdr(base) : {});
+    var resp=await (typeof window.__apiFetch === "function" ? window.__apiFetch(base + "/models",{headers:headers}) : fetch(base + "/models",{headers:headers}));
+    if(!resp.ok) throw new Error(resp.status === 401 || resp.status === 403 ? "Key 无效或无权限" : "连接返回 " + resp.status);
+    var body=await resp.json(), models=(body.data || []).map(function(m){return m.id;}).filter(Boolean);
+    if(seq !== __qcfgProbe || key !== quickCfgVal("qc_key") || base !== quickCfgNormalize(quickCfgVal("qc_base"))) return;
+    var sel=document.getElementById("qc_models");
+    if(sel){ sel.textContent=""; models.forEach(function(m){var o=document.createElement("option");o.value=m;o.textContent=m;sel.appendChild(o);}); }
+    var model=document.getElementById("qc_model"); if(model && !model.value && models.length) model.value=models[0];
+    quickCfgSetErr("qc_key_err",models.length ? "连接成功，已获取 " + models.length + " 个模型" : "连接成功，可手动填写模型名");
+  }catch(e){ if(seq === __qcfgProbe) quickCfgSetErr("qc_key_err",String(e.message || e) + "；也可手动填写模型名后保存"); }
+}
+
+var __qcfgDiscoverTimer=null;
+function quickCfgScheduleDiscover(){
+  if(__qcfgDiscoverTimer) clearTimeout(__qcfgDiscoverTimer);
+  __qcfgDiscoverTimer=setTimeout(quickCfgDiscover,400);
+}

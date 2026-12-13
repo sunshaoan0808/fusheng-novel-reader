@@ -39,7 +39,7 @@ vm.runInContext(fs.readFileSync('www/rp/distill_llm.js', 'utf8'), sandbox);
   let msg = '';
   try { await sandbox.DISTILL_LLM.chat([{ role: 'user', content: 'x' }], {}); }
   catch (e) { msg = e.message; }
-  ok(/Go厂家/.test(msg) && /还没选模型/.test(msg) && /用途分配/.test(msg), '空模型报错点名厂家与补法: ' + msg);
+  ok(/还没设置小说整理模型/.test(msg), '空模型报错点名厂家与补法: ' + msg);
 
   // ③ 全仓不得再有回显 Key 片段的代码
   const bad = [];
