@@ -2514,3 +2514,101 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 .dm-upbtn{ margin-top:8px; padding:4px 10px; font-size:calc(11px * var(--fs)); }
 
 .msg.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}
+
+/* ===== 浮生小助手「月与书页」logo 五态动效 (2026-12-13) =====
+ * 内联 SVG 见 icons.js（asst-logo）；状态由 asstLogoState() 写到入口宿主 data-al。
+ * 五态：idle 待机光晕呼吸 / think 墨弧描画 / speak 书页轻翻 /
+ *       listen 月光渐柔 / done 光晕绽放（一次性）。
+ * 所有时长乘 --anim-mult；motion.css 的 reduced-motion 总闸会整体关掉动画。 */
+.asst-logo{ display:block; overflow:visible; pointer-events:none; }
+.asst_brand{ display:inline-flex; align-items:center; gap:6px; }
+.asst_brand_logo{ display:inline-flex; width:20px; height:20px; flex:none; }
+.asst_brand_logo .asst-logo{ width:20px; height:20px; }
+.asst_head{ flex-wrap:wrap; row-gap:6px; }
+.asst_head > span:last-child{ white-space:nowrap; }
+.asst-logo .al-halo{ transform-box:fill-box; transform-origin:center; opacity:.45; }
+.asst-logo .al-burst{ transform-box:fill-box; transform-origin:center; }
+.asst-logo .al-moon{ transform-box:fill-box; transform-origin:center; }
+.asst-logo .al-arc{ stroke-dasharray:1; stroke-dashoffset:0; }
+.asst-logo .al-page{ transform-box:fill-box; }
+.asst-logo .al-page-l{ transform-origin:100% 100%; }
+.asst-logo .al-page-r{ transform-origin:0% 100%; }
+
+[data-al="idle"] .asst-logo .al-halo{
+  animation: al-breathe calc(4.8s * var(--anim-mult,1)) var(--ease-breath) infinite;
+}
+[data-al="think"] .asst-logo .al-arc{
+  animation: al-draw calc(1.9s * var(--anim-mult,1)) var(--ease-std) infinite;
+}
+[data-al="think"] .asst-logo .al-halo{
+  animation: al-thinkglow calc(2.4s * var(--anim-mult,1)) var(--ease-breath) infinite;
+}
+[data-al="speak"] .asst-logo .al-page-l{
+  animation: al-flip-l calc(1.05s * var(--anim-mult,1)) var(--ease-breath) infinite alternate;
+}
+[data-al="speak"] .asst-logo .al-page-r{
+  animation: al-flip-r calc(1.05s * var(--anim-mult,1)) var(--ease-breath) infinite alternate;
+}
+[data-al="listen"] .asst-logo .al-moon{
+  animation: al-moonsoft calc(3.6s * var(--anim-mult,1)) var(--ease-breath) infinite;
+}
+[data-al="listen"] .asst-logo .al-halo{
+  animation: al-listenhalo calc(3.6s * var(--anim-mult,1)) var(--ease-breath) infinite;
+}
+[data-al="done"] .asst-logo .al-halo{
+  animation: al-bloom calc(1.3s * var(--anim-mult,1)) var(--ease-enter) 1 both;
+}
+[data-al="done"] .asst-logo .al-burst{
+  animation: al-burst calc(1.1s * var(--anim-mult,1)) linear 1 both;
+}
+[data-al="done"] .asst-logo .al-moon{
+  animation: al-flash calc(1.3s * var(--anim-mult,1)) var(--ease-enter) 1;
+}
+@keyframes al-breathe{
+  0%,100%{ opacity:.26; transform:scale(.92); }
+  50%{ opacity:.7; transform:scale(1.04); }
+}
+@keyframes al-thinkglow{
+  0%,100%{ opacity:.32; transform:scale(.96); }
+  50%{ opacity:.58; transform:scale(1.03); }
+}
+@keyframes al-draw{
+  0%{ stroke-dashoffset:1; }
+  68%{ stroke-dashoffset:0; }
+  100%{ stroke-dashoffset:0; }
+}
+@keyframes al-flip-l{
+  from{ transform:scaleX(1) skewY(0deg); }
+  to{ transform:scaleX(.82) skewY(2deg); }
+}
+@keyframes al-flip-r{
+  from{ transform:scaleX(1) skewY(0deg); }
+  to{ transform:scaleX(1.1) skewY(-2deg); }
+}
+@keyframes al-moonsoft{
+  0%,100%{ opacity:1; transform:scale(1); }
+  50%{ opacity:.78; transform:scale(1.04); }
+}
+@keyframes al-listenhalo{
+  0%,100%{ opacity:.3; transform:scale(.95); }
+  50%{ opacity:.55; transform:scale(1.18); }
+}
+@keyframes al-bloom{
+  0%{ opacity:.5; transform:scale(.9); }
+  45%{ opacity:.95; transform:scale(1.6); }
+  100%{ opacity:0; transform:scale(2.2); }
+}
+@keyframes al-burst{
+  0%{ opacity:.85; transform:scale(.55); }
+  100%{ opacity:0; transform:scale(1.55); }
+}
+@keyframes al-flash{
+  0%,100%{ transform:scale(1); }
+  35%{ transform:scale(1.05); }
+}
+@media (prefers-reduced-motion: reduce){
+  .asst-logo .al-halo, .asst-logo .al-burst, .asst-logo .al-moon, .asst-logo .al-arc, .asst-logo .al-page{
+    animation:none !important;
+  }
+  .asst-logo .al-arc{ stroke-dashoffset:0; }
+}

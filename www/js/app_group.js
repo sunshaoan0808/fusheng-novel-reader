@@ -57,7 +57,7 @@ ${povChipsHTML()}
 <h3>聊天</h3>
 <div id="chat_model_slot"></div>
 <button class="ditem" onclick="toggleAutoGroup()">${icon("play")} 自动连演（开了之后每轮自动续演，最多 5 轮）</button>
-<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("lightbulb")} 浮生小助手</button>
+<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 ${chapterEntryHTML(false)}
 <button class="ditem" onclick="toggleDrawer(false);personaEditor(null,'chat')">${icon("user")} 我的人设（全局）</button>
