@@ -42,7 +42,7 @@ t("lazy ensureData 幂等/可重试", lazy.includes("dataState[name] = null") &&
 t("伏笔面板打开前 ensureData", /showForeshadow = async[\s\S]{0,600}ensureData\("foreshadow_cal"\)/.test(fore));
 t("剧情线编辑器打开前 ensureData", /plotEditor = async[\s\S]{0,600}ensureData\("char_plots"\)/.test(chapter));
 t("进聊天 await 两份数据", /ensureRun\(CHAT\.runId\)[\s\S]{0,900}ensureData\("foreshadow_cal"\)[\s\S]{0,200}ensureData\("char_plots"\)/.test(chatcore));
-t("聊天里的按需加载失败不阻断", /catch\(e\)\{ console\.warn\('\[fusheng\]', e && e\.message \|\| e\); \}\s*\}\s*await warmFonts\(\);/.test(chatcore));
+t("聊天里的按需加载失败不阻断", /catch\(e\)\{ console\.warn\('\[fusheng\]', e && e\.message \|\| e\); \}\s*\}\s*if\(__navGone\(\)\) return;\s*await warmFonts\(\);/.test(chatcore));
 
 /* ensureData 行为：node 里用最小 window/document 夹具真跑 lazy.js */
 {
