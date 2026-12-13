@@ -1935,7 +1935,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .empty-illust img{width:180px;height:180px;object-fit:cover;border-radius:50%;
   border:1px solid var(--line);margin-bottom:12px;opacity:.9;}
 /* ===== 书架封面墙 ===== */
-.bookwall{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:4px 2px;}
+.bookwall{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:8px 2px;}
 .bw-card{position:relative;border-radius:var(--r);overflow:hidden;background:var(--card);
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
@@ -1951,11 +1951,11 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   font-family:var(--serif);font-size:calc(18px * var(--fs));font-weight:700;color:var(--hero-ink);
   letter-spacing:.12em;text-shadow:0 2px 12px rgba(0,0,0,.85);padding:8px;text-align:center;
   background:radial-gradient(ellipse at 50% 50%, rgba(10,8,4,.80) 0%, rgba(10,8,4,.70) 58%, rgba(10,8,4,.34) 100%);}
-.bw-info{padding:10px 12px; position:relative;}
+.bw-info{padding:12px 14px; position:relative;}
 /* 美化戊(2026-11-23): 书架与选角卡成套 —— 信息区顶部同款渐隐金线 */
 .bw-info::before{content:""; position:absolute; top:0; left:12px; width:34px; height:2px;
   border-radius:var(--r-hair); background:linear-gradient(90deg, var(--gold), transparent);}
-.bw-name{font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:600;color:var(--ink);letter-spacing:.04em;}
+.bw-name{font-family:var(--serif);font-size:calc(16px * var(--fs));font-weight:600;color:var(--ink);letter-spacing:.04em;}
 .bw-meta{font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:3px;}
 /* 书名改名入口（2026-12-12）：小胶囊按钮，不抢书封主角；点按只触发改名，不打开书 */
 .bw-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
