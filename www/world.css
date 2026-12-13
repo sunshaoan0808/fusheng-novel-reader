@@ -239,7 +239,7 @@
 .wd-ver .btnrow{ margin-top:7px; }
 .wd-foot{ margin-top:14px; }
 .wd-diffmeta{ display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin:8px 0 6px; }
-.wd-tag{ font-size:calc(10px * var(--fs)); border-radius:999px; padding:1px 7px; border:1px solid var(--line); }
+.wd-tag{ font-size:calc(11px * var(--fs)); border-radius:999px; padding:1px 7px; border:1px solid var(--line); }
 .wd-tag.add{ color:var(--diff-add); border-color:var(--diff-add-line); background:var(--diff-add-bg); }
 .wd-tag.del{ color:var(--diff-del); border-color:var(--diff-del-line); background:var(--diff-del-bg); }
 .wd-tag.same{ color:var(--ink-faint); }

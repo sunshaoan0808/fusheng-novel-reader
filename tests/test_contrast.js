@@ -64,6 +64,44 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
   t("浅色用户气泡与细条覆盖在位", ui42.indexOf('html[data-light="1"] .msg.me .bubble') >= 0 && ui42.indexOf('html[data-light="1"] body.chatmode.immersive .immstrip{') >= 0);
 }
 
+/* (1c) 浅色 diff/告警小字对比度（P2-A2）：文本色 × 自身 8% 叠色（再落到 --fill-sunken
+ * 的卡片底）后必须 >= 4.5。锁的是**合成后的实际比值**，改令牌或改叠色 alpha 都会变红。 */
+{
+  const pick = (src, re) => { const m = src.match(re); return m ? m[1] : ""; };
+  const lightBlock = pick(css, /html\[data-light="1"\]\{([\s\S]*?)\n\}/);
+  const L = {};
+  for(const v of lightBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) L[v[1]] = v[2].trim();
+  const zh = pick(themeSrc, /\{id:"xuanzhi",[\s\S]*?vars:\{([\s\S]*?)\}\}/);
+  const X = {};
+  for(const v of zh.matchAll(/"(--[\w-]+)":"(#[0-9a-fA-F]{6})"/g)) X[v[1]] = v[2];
+  const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const hex = a => "#" + a.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const rgba = s => { const m = /rgba?\(([^)]+)\)/.exec(s || ""); if(!m) return null;
+    const p = m[1].split(",").map(Number); return { rgb: p.slice(0, 3), a: p.length > 3 ? p[3] : 1 }; };
+  const over = (c, bg) => hex(c.rgb.map((v, i) => v * c.a + rgb(bg)[i] * (1 - c.a)));
+  const BGS = [X["--bg"], X["--bg2"], X["--card"], X["--card2"]].filter(Boolean);
+  t("解析到浅色覆盖块与宣纸四底", !!lightBlock && BGS.length === 4);
+  const sunken = rgba("rgba(60,45,20,.06)"); /* --fill-sunken: 标签实际落座的卡片底 */
+  const worstOf = (fg, tint) => {
+    let worst = 99, at = "";
+    for(const b of BGS){
+      const plate = over(sunken, b);
+      const bg = tint ? over(tint, plate) : plate;
+      for(const cmp of [ratio(fg, bg), ratio(fg, b)]) if(cmp < worst){ worst = cmp; at = b; }
+    }
+    return { worst, at };
+  };
+  for(const [label, fgTok, bgTok] of [["diff-add", "--diff-add", "--diff-add-bg"], ["diff-del", "--diff-del", "--diff-del-bg"]]){
+    const r = worstOf(L[fgTok], rgba(L[bgTok]));
+    t(`浅色 ${label} 叠色后 >= 4.5 (最差 ${r.worst.toFixed(2)} @ ${r.at})`, r.worst >= 4.5);
+  }
+  for(const [label, tok] of [["danger-soft", "--danger-soft"], ["hot", "--hot"]]){
+    const r = worstOf(L[tok], null);
+    t(`浅色 ${label} 四底 >= 4.5 (最差 ${r.worst.toFixed(2)} @ ${r.at})`, r.worst >= 4.5);
+  }
+  t("diff 标签字号 >= 11px", /\.wd-tag\{\s*font-size:calc\(11px/.test(fs.readFileSync(path.join(WWW, "world.css"), "utf8")));
+}
+
 /* (2) RP_TSHADOW 行为(切片求值, 只依赖 localStorage/document) */
 {
   const start = themeSrc.indexOf("var RP_TSHADOW = (function(){");

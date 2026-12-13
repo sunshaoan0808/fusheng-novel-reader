@@ -2583,11 +2583,18 @@ html[data-light="1"]{
   --fill-1:rgba(60,45,20,.04); --fill-2:rgba(60,45,20,.08); --fill-3:rgba(60,45,20,.12);
   --fill-sunken:rgba(60,45,20,.06);
   --fill-grad-top:rgba(60,45,20,.06); --fill-grad-bot:rgba(60,45,20,.035); --fill-track:rgba(60,45,20,.14);
-  --diff-add:#3f8a4a; --diff-add-ink:#2f7a3a; --diff-del:#b04a44; --diff-del-ink:#9a3a34;
-  --diff-add-line:rgba(63,138,74,.45); --diff-add-bg:rgba(63,138,74,.08);
-  --diff-del-line:rgba(176,74,68,.45); --diff-del-bg:rgba(176,74,68,.08);
+  /* 语义色·浅色（2026-12-13 对比度补债）：diff 标签是 10/11px 小字，文本色必须对"叠在
+     米纸上的自身 8% 底色"仍 >= 4.5:1。旧值 #3f8a4a 在 --bg 只有 3.76、叠底后 3.11；
+     #b04a44 叠底后 3.88。逐级压深到 --bg/--bg2/--card/--card2 四底最差 4.75/4.59
+     （叠底后），--diff-*-ink 同步压深（.wd-add 正文行 6.10）。 */
+  --diff-add:#226428; --diff-add-ink:#1f5f26; --diff-del:#9a3a34; --diff-del-ink:#8a2f2a;
+  --diff-add-line:rgba(34,100,40,.45); --diff-add-bg:rgba(34,100,40,.08);
+  --diff-del-line:rgba(154,58,52,.45); --diff-del-bg:rgba(154,58,52,.08);
   --shadow-l:0 18px 50px rgba(60,45,20,.22); --shadow-sheet:0 -12px 40px rgba(60,45,20,.18);
   --backdrop-solid:rgba(244,238,224,.96);
   --handle:#cbbfa4; --warn-hot:#b5533a; --warn-hot-deep:#8f3424; --tp:#a8453a; --ooc:#8a5a12;
   --hint-gold:#7c5c14; --me-ink:#2f2a21; --bad:#a8453a;
+  /* 旧债（P2-A2 顺带）：--danger-soft 原沿用深色主题的 #e8a49a，浅底上仅 1.82/1.98；
+     --hot #c25b4a 4.13，均低于 4.5。浅色覆盖到"四底含 .06 沉底"最差 4.60 / 4.77，深色主题不动。 */
+  --danger-soft:#a24237; --hot:#a03f34;
 }
