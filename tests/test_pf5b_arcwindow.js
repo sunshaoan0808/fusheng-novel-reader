@@ -1,4 +1,5 @@
 /* PF-5b 归档窗口逻辑层：readArchive / pageBefore / searchArchive / mergeSearch。
+ * PF-5b2 扩展：buttonHTML（聊天页入口按钮）/ searchCount（搜索栏归档命中数）。
  * 归档口径沿用 PF-5a：localStorage["nd_chatarc_<聊天键>"] = JSON 数组（旧→新）。 */
 const fs = require("fs"), path = require("path");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
@@ -163,6 +164,40 @@ const AKEY = "nd_chatarc_" + K;
   T("index.html 引入 rp/chatarc.js 恰好一次", srcs.filter((s) => s === "rp/chatarc.js").length === 1);
   T("chatarc.js 在 js/app_chat_core.js 之前（rp 逻辑先于 UI 分段）",
     srcs.indexOf("rp/chatarc.js") >= 0 && srcs.indexOf("rp/chatarc.js") < srcs.indexOf("js/app_chat_core.js"));
+}
+
+/* 8. PF-5b2：聊天页归档按钮 HTML + 归档搜索计数（纯逻辑，不触 DOM） */
+{
+  T("无归档 → buttonHTML 空串", arc.buttonHTML("nd_chat_none_x") === "");
+  LS[AKEY] = JSON.stringify(mk(3));
+  const btn = arc.buttonHTML(K);
+  T("有归档 → 返回按钮 HTML", typeof btn === "string" && btn.length > 0);
+  T("按钮文案含加载更早 + 剩余条数 3", btn.indexOf("加载更早") >= 0 && btn.indexOf("3 条") >= 0);
+  T("按钮 onclick 调 window.openChatArchive()", btn.indexOf('onclick="openChatArchive()"') >= 0);
+  T("按钮不含归档正文（无注入面）", btn.indexOf("黛玉葬花") < 0);
+  LS[AKEY] = JSON.stringify([{ content: '<img src=x onerror=alert(1)>' }, { content: "正常" }]);
+  const btnX = arc.buttonHTML(K);
+  T("归档含 HTML 时按钮 HTML 不携带正文", btnX.indexOf("onerror") < 0 && btnX.indexOf("2 条") >= 0);
+  LS[AKEY] = JSON.stringify([null, "字符串", 42]);
+  T("归档全是坏条目（readArchive 过滤后为空）→ 空串", arc.buttonHTML(K) === "");
+  delete LS[AKEY];
+
+  T("无归档 → searchCount 0", arc.searchCount("nd_chat_none_x", "黛玉") === 0);
+  T("无归档但查询为空 → 0", arc.searchCount("nd_chat_none_x", "") === 0);
+  LS[AKEY] = JSON.stringify(mk(30));
+  T("searchCount 命中 1（大小写不敏感）", arc.searchCount(K, "M7") === 1);
+  T("searchCount 中文命中 1", arc.searchCount(K, "黛玉葬花") === 1);
+  T("searchCount 无命中 → 0", arc.searchCount(K, "不存在的词") === 0);
+  T("searchCount 空查询 → 0", arc.searchCount(K, "") === 0 && arc.searchCount(K, null) === 0);
+  LS[AKEY] = JSON.stringify([{ content: "黛玉" }, null, "x", { content: "黛玉又来" }, { content: "宝钗" }]);
+  T("searchCount 跳过坏条目：2 命中", arc.searchCount(K, "黛玉") === 2);
+  T("searchCount 键为 null 不抛", arc.searchCount(null, "黛玉") === 0);
+  delete LS[AKEY];
+
+  T("导出 API：buttonHTML/searchCount/openChatArchive/closeChatArchive",
+    typeof arc.buttonHTML === "function" && typeof arc.searchCount === "function" &&
+    typeof arc.openChatArchive === "function" && typeof arc.closeChatArchive === "function");
+  T("node 下无 document 时 openChatArchive 静默返回 null", arc.openChatArchive(K) === null);
 }
 
 console.log(`pf5b_arcwindow: pass=${pass} fail=${fail}`);

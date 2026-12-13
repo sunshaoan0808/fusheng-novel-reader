@@ -406,7 +406,7 @@ else rpToast("PIN 不正确");
 };
 
 /* ============ P1-4: 聊天记录搜索(单聊/群聊/穿越通用, 大小写不敏感, 关键词高亮, n/总数, 上下跳转) ============ */
-let SEARCH = {active:false, q:"", hits:[], cur:-1};
+let SEARCH = {active:false, q:"", hits:[], cur:-1, arcHits:0};
 /* P2-1: 搜索命中自动展开只记内存（按 mid），不写历史——否则搜过的长消息会永久展开。
  * 挂在 window 上供 app_msgmenu.js 的 foldToggle 手动收起时同步清除。 */
 window.__searchUnfold = new Set();
@@ -421,12 +421,18 @@ function searchHits(){
 const h = getHistSafe(chatHistKey());
 const q = SEARCH.q.trim().toLowerCase();
 SEARCH.hits = [];
+SEARCH.arcHits = 0;
 if(!q) return;
 for(let i=0;i<h.length;i++){
 const m = h[i];
 const txt = ((m.speaker?m.speaker+"：":"") + String(m.content||"")).toLowerCase();
 if(txt.indexOf(q)>=0) SEARCH.hits.push(i);
 }
+/* PF-5b2: 归档命中数（只计数，不改 SEARCH.hits 的 h 下标语义） */
+try{
+if(typeof RP_CHATARC !== "undefined" && RP_CHATARC && typeof RP_CHATARC.searchCount === "function")
+SEARCH.arcHits = RP_CHATARC.searchCount(chatHistKey(), SEARCH.q) || 0;
+}catch(e){ SEARCH.arcHits = 0; console.warn('[fusheng]', e && e.message || e); }
 }
 function hlSearchRaw(text){ // 先在原文里插占位符, md() 之后再还原成 <mark>(避免破坏 HTML 标签)
 if(!SEARCH.active || !SEARCH.q.trim()) return text;
@@ -488,7 +494,11 @@ if(el.scrollIntoView){ markProgScroll(); el.scrollIntoView({block:"center"}); }
 }
 function updateSearchBar(){
 const n = document.getElementById("cs_num");
-if(n) n.textContent = (SEARCH.cur>=0?SEARCH.cur+1:0) + "/" + SEARCH.hits.length;
+if(n){
+let t = (SEARCH.cur>=0?SEARCH.cur+1:0) + "/" + SEARCH.hits.length;
+if(SEARCH.arcHits > 0) t += " +归档" + SEARCH.arcHits;
+n.textContent = t;
+}
 }
 /* CG 定格自动落图回挂（2026-11-24）：rp 层生成完发 rp-cgimg 事件，
  * 这里按 mid 找到消息挂图、落盘；是当前打开的聊天才重渲染。
@@ -752,7 +762,12 @@ h.forEach((m, i)=>{ const id = m.mid || m.id || String(i)+"|"+(m.ts||"");
  motionSeen.add(id);
 });
 __motionSeenMessages.set(_k, motionSeen);
-log.innerHTML = h.map((m, idx)=>{
+/* PF-5b2: 归档入口按钮（有归档才显示；纯静态 HTML + 整数条数，无注入面）。
+ * 按钮只开只读面板，归档消息不拼进 h —— 保住 delMsg/搜索对 h 下标的依赖。 */
+let __arcBtn = "";
+try{ if(typeof RP_CHATARC !== "undefined" && RP_CHATARC) __arcBtn = RP_CHATARC.buttonHTML(_k) || ""; }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+log.innerHTML = __arcBtn + h.map((m, idx)=>{
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
 /* 推剧情触发注记：居中显示，不占气泡 */
 if(m.pushNote){
