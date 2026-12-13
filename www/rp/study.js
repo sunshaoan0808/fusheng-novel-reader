@@ -142,8 +142,8 @@ var LESSON = {
           id: "kp1s2",
           visual: "interaction",
           focus: "bh_ah",
-          question: "再看 B 高：A 从低到高是 8→9，变化 +1。−4 和 +1 方向不同——A 的效果依赖哪个因素的取值？直接说它依赖谁。",
-          expect: { type: "keywords", all: ["b"], negatives: ["无关", "不依赖"] },
+          question: "再看 B 高：A 从低到高是 8→9，变化 +1。−4 和 +1 方向不同——用一句话说明 A 的效果与哪个因素有关。",
+          expect: { type: "keywords", all: ["b"], relation: "b", negatives: ["无关", "不依赖", "不取决于", "并不是随", "并非随"] },
           hints: [
             "两次 A 的效果：−4 与 +1。",
             "同样升一档 A，结果一个往下、一个往上。说明它跟谁的取值有关？",
@@ -152,7 +152,7 @@ var LESSON = {
           explain: "A 的效果随 B 变，叫 A×B 交互。主效应是平均来看 A 的影响；交互是「看 B 的脸色」的那部分。",
           verify: {
             question: "用一句话说：什么叫交互？",
-            expect: { type: "keywords", any: ["依赖", "取决于", "随", "不一样", "条件"] }
+            expect: { type: "keywords", any: ["依赖", "取决于", "随", "不一样", "条件"], negatives: ["不依赖", "不取决于", "并不是随", "并非随", "没有交互", "无关"] }
           }
         }
       ]
@@ -4008,8 +4008,7 @@ function normalizeText(t){
 }
 /* 判分/陪练兜底都要看句子里所有数字：只取首个会把「10 到 6，变化 -4」读成 10。 */
 function numbersIn(t){
-  var m = normalizeText(t).match(/-?\d+(?:\.\d+)?/g) || [];
-  return m.map(function(x){ return parseFloat(x); });
+  return numberTokens(t).map(function(x){ return x.value; });
 }
 /* 确定性规则（数值/关键词/产出）不允许被 LLM 单方面升级：
  * 只有规则与 LLM 都判 correct 才通过；LLM 可降级，不可把规则失败改成通过。
@@ -4049,57 +4048,139 @@ function keywordRule(opts){ opts = opts || {}; opts.type = "keywords"; return op
 
 /* 数字不是“出现过就对”：先去掉被否定的干扰值，再看最后给出的结论是否命中。
  * 这样「10 到 6，变化 -4」通过，而「-4 不对，应该是 1」「答案 5，实际是 3」不放行。 */
+function cnNumberValue(str){
+  var digits = {"零":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+  var units = {"十":10,"百":100,"千":1000};
+  var parts = String(str).split("点");
+  var intPart = parts[0], total = 0, cur = null, seen = false;
+  for(var i = 0; i < intPart.length; i++){
+    var ch = intPart[i];
+    if(digits[ch] != null){ cur = digits[ch]; seen = true; }
+    else if(units[ch]){
+      total += (cur == null ? 1 : cur) * units[ch];
+      cur = null; seen = true;
+    } else return null;
+  }
+  if(cur != null) total += cur;
+  if(!seen && !parts[1]) return null;
+  var v = total;
+  if(parts[1]){
+    var frac = "";
+    for(var j = 0; j < parts[1].length; j++){
+      if(digits[parts[1][j]] == null) return null;
+      frac += digits[parts[1][j]];
+    }
+    v = parseFloat(total + "." + frac);
+  }
+  return v;
+}
 function numberTokens(t){
-  /* 保留空格/标点：判分需要分句，不能先做 normalizeText 的全标点压缩。 */
+  /* 保留空格/标点与小数点：判分需要分句和位置，不能先做 normalizeText 压缩。
+   * P1-03：记录位置/符号/否定/过程数/结果候选；中文数词与方向词同口径。 */
   var text = String(t == null ? "" : t)
     .replace(/[−–—]/g, "-")
+    .replace(/＋/g, "+").replace(/－/g, "-")
     .replace(/[０-９]/g, function(ch){ return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); })
     .toLowerCase();
-  var re = /-?\d+(?:\.\d+)?/g;
-  var out = [], m;
-  while((m = re.exec(text))){
-    var before = text.slice(Math.max(0, m.index - 8), m.index);
-    var after = text.slice(m.index + m[0].length, m.index + m[0].length + 8);
-    var negated = /(不是|并非|没有|不等于|而非|并不|非)[\s：:]*$/.test(before)
-      || /^(不对|错了|有误|不正确)/.test(after);
-    /* 算式/过程里的数字不是结论：从 10 到 6、6-10、即……都不参与“相反结论”判断。
-     * 正负号本身不等于算式：只有运算符前同一分句里已有数字，才按算式处理。 */
-    var opBefore = /[+\-−×x*\/÷]\s*$/.exec(before);
-    var arithmeticBefore = false;
-    if(opBefore){
-      var opPos = m.index - before.length + opBefore.index;
-      var clauseCut = Math.max(
-        text.lastIndexOf("，", opPos), text.lastIndexOf("。", opPos),
-        text.lastIndexOf("；", opPos), text.lastIndexOf(";", opPos),
-        text.lastIndexOf("：", opPos), text.lastIndexOf(":", opPos));
-      arithmeticBefore = /\d/.test(text.slice(clauseCut + 1, opPos));
-    }
-    var explanatory = /(从|到|即|因为|计算|算式|过程|由)[\s：:]*$/.test(before)
-      || /^[\s：:，,]*[到变]/.test(after)
-      || arithmeticBefore
-      || /^[\s]*[+\-−×x*\/÷]\s*\d/.test(after);
-    out.push({ value: parseFloat(m[0]), index: m.index, raw: m[0], negated: negated, explanatory: explanatory });
+  var out = [];
+  function clauseStart(idx){
+    return Math.max(text.lastIndexOf("，", idx), text.lastIndexOf("。", idx),
+      text.lastIndexOf("；", idx), text.lastIndexOf(";", idx),
+      text.lastIndexOf("：", idx), text.lastIndexOf(":", idx),
+      text.lastIndexOf(",", idx), text.lastIndexOf("\n", idx));
   }
+  function classify(value, index, raw, explicitSign){
+    var before = text.slice(Math.max(0, index - 10), index);
+    var after = text.slice(index + raw.length, index + raw.length + 10);
+    var negated = /(不是|并非|没有|不等于|而非|并不|非|可能不是)[\s：:是为]*$/.test(before)
+      || /^(不对|错了|有误|不正确)/.test(after);
+    var cs = clauseStart(index - 1);
+    var clauseBefore = text.slice(cs + 1, index);
+    /* 过程数：等号左边、算式操作数、从…到…、即/因为引出的演算。 */
+    var explanatory = false;
+    if(/^\s*[+\-×x*\/÷=]/.test(after) && !/^\s*=/.test(after) === false) explanatory = true;
+    if(/^\s*=/.test(after)) explanatory = true;
+    if(/^\s*[+\-×x*\/÷]\s*[\d零一二两三四五六七八九十]/.test(after)) explanatory = true;
+    if(/(即|因为|算式|过程|计算|由)[\s：:]*$/.test(before)) explanatory = true;
+    if(/从[\s]*$/.test(before)) explanatory = true;
+    if(/到[\s]*$/.test(before) && /[\d从]/.test(clauseBefore) &&
+       !/(下降|减少|降低|上升|增加|升高)了?\s*到\s*$/.test(before)) explanatory = true;
+    if(/^\s*[到变]/.test(after)) explanatory = true;
+    if(/^[到变]/.test(after) && /从[\s]*$/.test(before)) explanatory = true;
+    /* 二元运算符后的操作数（6-10 的 10）：符号前同分句已有数字。 */
+    if(explicitSign && /[\d零一二两三四五六七八九十百千）)]\s*$/.test(text.slice(Math.max(0, index - 3), index))) explanatory = true;
+    if(/[-+×x*\/÷]\s*$/.test(before) && /\d/.test(clauseBefore)) explanatory = true;
+    /* 方向词只修饰紧随幅度；「下降到4」是终值不取负。 */
+    var dir = 0, conflict = false, v = value;
+    var dm = /(下降|减少|降低|少了|掉了|上升|增加|升高|多了)(了)?\s*(到)?\s*$/.exec(before);
+    if(dm && !dm[3]){
+      dir = /下降|减少|降低|少了|掉了/.test(dm[1]) ? -1 : 1;
+      if(explicitSign){
+        if((dir < 0 && value > 0) || (dir > 0 && value < 0)) conflict = true;
+      } else v = dir * Math.abs(value);
+    }
+    if(/(^|[^a-z0-9])负\s*$/.test(before) && !explicitSign) v = -Math.abs(v);
+    if(/(^|[^a-z0-9])正\s*$/.test(before) && !explicitSign) v = Math.abs(v);
+    out.push({ value: v, index: index, raw: raw, negated: negated,
+      explanatory: explanatory, conflict: conflict });
+  }
+  var re = /[+-]?\d+(?:\.\d+)?/g, m;
+  while((m = re.exec(text))){
+    classify(parseFloat(m[0]), m.index, m[0], /^[+-]/.test(m[0]));
+  }
+  var cre = /[零一二两三四五六七八九十百千]+(?:点[零一二两三四五六七八九]+)?/g;
+  while((m = cre.exec(text))){
+    var raw = m[0];
+    var before = text.slice(Math.max(0, m.index - 8), m.index);
+    var after = text.slice(m.index + raw.length, m.index + raw.length + 6);
+    if(/^[样般些直定起下次分]/.test(after)) continue;      /* 不一样/一般/十分 不是数值 */
+    if(raw === "一" && /^个/.test(after) && !/(负|正|是|为|变化|下降|减少|上升|增加|等于|到|：|:|=)/.test(before)) continue;
+    var ctxOk = /(负|正|是|为|变化|下降|减少|降低|少了|上升|增加|升高|多了|到|等于|答案|结果|：|:|=|从)\s*$/.test(before)
+      || /^(个单位|个|。|，|；|;|）|\)|$)/.test(after)
+      || /[十百千点]/.test(raw)
+      || text.trim() === raw;
+    if(!ctxOk) continue;
+    var v = cnNumberValue(raw);
+    if(v == null) continue;
+    classify(v, m.index, raw, false);
+  }
+  out.sort(function(a, b){ return a.index - b.index; });
   return out;
+}
+function negatedRelationPhrase(text){
+  var t = String(text || "").replace(/不一样/g, "");
+  return /(不依赖|不取决于|并不是随|并非随|并非取决于|并非依赖|并不是取决于|不随|没有依赖|与[^，。；]{0,8}无关|跟[^，。；]{0,8}无关)/.test(t);
+}
+function relationJudgeOk(expect, answer){
+  var letter = String(expect.relation || "").toLowerCase();
+  if(!letter) return false;
+  var raw = String(answer == null ? "" : answer);
+  if(negatedRelationPhrase(raw)) return false;
+  var clauses = raw.split(/[，。；、,.!?！？;:：\n]+/);
+  var letterRe = new RegExp("(^|[^a-zA-Z0-9_])" + letter + "(?![a-zA-Z0-9_])", "i");
+  for(var i = 0; i < clauses.length; i++){
+    var c = clauses[i];
+    if(!letterRe.test(c)) continue;
+    if(/(依赖|取决于|有关|随|跟|与|受|看)/.test(c) &&
+       /(依赖|取决于|有关|随[^，。]{0,6}变|受[^，。]{0,6}影响)/.test(c)) return true;
+  }
+  return false;
 }
 function judge(expect, answer){
   expect = expect || {};
   var text = normalizeText(answer);
   if(expect.type === "number"){
     var tokens = numberTokens(answer);
-    var asserted = tokens.filter(function(x){ return !x.negated; });
+    var results = tokens.filter(function(x){ return !x.negated && !x.explanatory; });
     var vals = Array.isArray(expect.values) ? expect.values : [expect.value];
     var tol = expect.tolerance == null ? 0.1 : Math.abs(expect.tolerance);
     function hitValue(x){ return vals.some(function(v){ return Math.abs(Number(x) - Number(v)) <= tol; }); }
-    var hits = asserted.filter(function(x){ return hitValue(x.value); });
-    var lastHit = null, lastHitIndex = -1;
-    hits.forEach(function(h){ if(h.index > lastHitIndex){ lastHit = h; lastHitIndex = h.index; } });
-    var laterConflict = asserted.some(function(x){ return x.index > lastHitIndex && !x.explanatory && !hitValue(x.value); });
-    var ok = !!lastHit && !laterConflict;
-    var n = asserted.length ? asserted[asserted.length - 1].value : null;
+    /* P1-03：至少一个肯定结果，且全部结果候选（并列「或/也可能」两端）都在容差内。 */
+    var ok = results.length > 0 && results.every(function(x){ return !x.conflict && hitValue(x.value); });
+    var n = results.length ? results[results.length - 1].value : null;
     return {
-      ok: ok, kind: "number", got: lastHit ? lastHit.value : n, expected: vals.join(" / "),
-      reason: ok ? "数值命中" : (lastHit ? "后面又给了相反结论" : (n == null ? "没读到数字" : "数值不符"))
+      ok: ok, kind: "number", got: n, expected: vals.join(" / "),
+      reason: ok ? "数值命中" : (n == null ? "没读到数字" : "数值不符或给了并列/相反结论")
     };
   }
   if(expect.type === "keywords"){
@@ -4109,12 +4190,13 @@ function judge(expect, answer){
     var any = Array.isArray(expect.any) ? expect.any : null;
     var miss = [];
     var ok2;
-    if(negHit) ok2 = false;
+    if(negHit || negatedRelationPhrase(answer)) ok2 = false;
+    else if(expect.relation) ok2 = relationJudgeOk(expect, answer);
     else if(all) { ok2 = all.every(function(k){ var hit = text.indexOf(normalizeText(k)) >= 0; if(!hit) miss.push(k); return hit; }); }
     else { var list = any || []; ok2 = list.some(function(k){ return text.indexOf(normalizeText(k)) >= 0; }); }
     return { ok: !!ok2, kind: "keywords",
       expected: (all || any || []).join(" / "),
-      reason: negHit ? "出现了否定/相反说法" : (ok2 ? "关键词命中" : "关键词未命中") };
+      reason: (negHit || negatedRelationPhrase(answer)) ? "出现了否定/相反说法" : (ok2 ? "关键词命中" : "关键词未命中") };
   }
   if(expect.type === "open"){
     /* 导入课的开放题：只由 LLM 按引文/结论判分，没有 LLM 时明确拒绝，不假装判对。 */
@@ -6789,6 +6871,8 @@ return {
   diaryAuthor: diaryAuthor,
   diarySignedBody: diarySignedBody,
   judge: judge,
+  numbersIn: numbersIn,
+  numberTokens: numberTokens,
   numberRule: numberRule,
   keywordRule: keywordRule,
   newSession: newSession,
