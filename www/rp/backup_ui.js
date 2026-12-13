@@ -4,7 +4,7 @@
  *   立即备份   = RP_BACKUP.collect -> serialize -> RP_BACKUP_PKG.pack -> verify -> RP_BACKUP_BRIDGE.write
  *                （可选再走 exportSAF 导出到系统文件选择器）
  *   从文件恢复 = RP_BACKUP_BRIDGE.importSAF -> RP_BACKUP_PKG.verifyBackup -> 显示 manifest 摘要
- *                **零写入**：真正落域/覆盖策略是 B6，本版只给入口与校验，并在界面上明示。
+ *                -> 用户再次确认 -> RP_BACKUP_RESTORE.restore（B6：快照 -> 按域合并写回 -> 回读）。
  *   自动备份   = 开关存 nd_backup_cfg（定时触发在 B5），本层只读写配置。
  *   上次成功   = nd_backup_health（lastOkAt/lastOkBytes/…），成功后落盘，失败也记一次 attempt。
  *
@@ -30,6 +30,7 @@ function _global(name){
 function _b1(){ try{ if(typeof RP_BACKUP !== "undefined" && RP_BACKUP) return RP_BACKUP; }catch(e){ } return _global("RP_BACKUP"); }
 function _pkg(){ try{ if(typeof RP_BACKUP_PKG !== "undefined" && RP_BACKUP_PKG) return RP_BACKUP_PKG; }catch(e){ } return _global("RP_BACKUP_PKG"); }
 function _bridge(){ try{ if(typeof RP_BACKUP_BRIDGE !== "undefined" && RP_BACKUP_BRIDGE) return RP_BACKUP_BRIDGE; }catch(e){ } return _global("RP_BACKUP_BRIDGE"); }
+function _restore(){ try{ if(typeof RP_BACKUP_RESTORE !== "undefined" && RP_BACKUP_RESTORE) return RP_BACKUP_RESTORE; }catch(e){ /* 未加载时走全局兜底 */ } return _global("RP_BACKUP_RESTORE"); }
 
 /* ---------- 小工具 ---------- */
 function fail(msg, code){ var e = new Error(msg); if(code) e.code = code; return e; }
@@ -249,7 +250,7 @@ function runBackup(opts){
   });
 }
 
-/* ---------- 从文件恢复（B4 只校验+预览；写入是 B6） ---------- */
+/* ---------- 从文件恢复（校验预览 + B6 真写入） ---------- */
 function inspectFile(opts){
   opts = opts || {};
   var pkg = _pkg();
@@ -257,7 +258,7 @@ function inspectFile(opts){
   var toResult = function(bytes, name, size){
     return Promise.resolve(pkg.verifyBackup(bytes)).then(function(v){
       return { ok: true, name: name || "", size: Number(size) || (bytes && bytes.length) || 0,
-        manifest: v.manifest, counts: v.counts, includes: v.includes,
+        bytes: bytes, manifest: v.manifest, counts: v.counts, includes: v.includes,
         entries: (v.entries || []).map(function(e){ return e.path; }) };
     });
   };
@@ -456,8 +457,8 @@ function backupUiOpen(){
   /* --- 从文件恢复 --- */
   panel.appendChild(_el("h3", null, "从文件恢复"));
   panel.appendChild(_el("div", "bku-sub",
-    "选中一个备份包，先做完整校验（schema / 逐文件 SHA-256 / manifestDigest）并显示摘要。"
-    + "本版只校验与预览，不会写入任何数据——真正的恢复写入在 B6 落地后开放。"));
+    "选中一个备份包，先做完整校验（schema / 逐文件 SHA-256 / manifestDigest）并显示摘要；"
+    + "确认恢复后先自动写一份 pre-restore 快照并读回校验，通过才按域合并写入（每域回读比对）。"));
   var btnRestore = _el("button", "btn ghost", "选择备份包并校验");
   var restoreRow = _el("div", "btnrow");
   restoreRow.appendChild(btnRestore);
@@ -466,19 +467,109 @@ function backupUiOpen(){
   ui.summary.style.display = "none";
   panel.appendChild(ui.summary);
 
+  /* 二次确认区：校验通过才出现。keepBoth 只影响聊天同 key 冲突。 */
+  var keepRow = _el("label", "bku-row");
+  var chkKeep = _el("input"); chkKeep.type = "checkbox"; chkKeep.checked = false;
+  var keepBox = _el("span");
+  keepBox.appendChild(_el("span", null, "聊天冲突保留两者"));
+  keepBox.appendChild(_el("div", "bku-sub", "同 key 聊天不覆盖，导入的一份改名为 …__restored_<时间>；不勾则同 key 以包内为准。"));
+  keepRow.appendChild(chkKeep); keepRow.appendChild(keepBox);
+  keepRow.style.display = "none";
+  panel.appendChild(keepRow);
+  var btnDo = _el("button", "btn", "确认恢复（先自动快照）");
+  var doRow = _el("div", "btnrow");
+  doRow.appendChild(btnDo);
+  doRow.style.display = "none";
+  panel.appendChild(doRow);
+  var btnRollback = _el("button", "btn ghost", "从恢复前快照回滚");
+  var rollRow = _el("div", "btnrow");
+  rollRow.appendChild(btnRollback);
+  rollRow.style.display = "none";
+  panel.appendChild(rollRow);
+  ui.pending = null;
+
+  function showRestoreResult(r){
+    var lines = [];
+    if(r && r.ok){
+      lines.push("✅ 恢复完成（范围：" + String(r.scope || "full") + "）");
+      var ws = Object.keys(r.written || {}).map(function(k){ return k + " " + r.written[k]; });
+      if(ws.length) lines.push("写入域：" + ws.join(" · "));
+      if(r.snapshot && r.snapshot.name) lines.push("恢复前快照：" + r.snapshot.name
+        + (r.snapshot.verified ? "（读回校验通过）" : ""));
+      else lines.push("恢复前快照：无（原数据为空，没有可覆盖内容）");
+      (r.notes || []).forEach(function(n){ lines.push("· " + n); });
+      lines.push("建议刷新页面或重开聊天，让界面重新读取恢复后的数据。");
+    }else{
+      lines.push("❌ 恢复中止：" + String((r && r.error) || "未知错误"));
+      if(r && r.domain) lines.push("失败域：" + r.domain);
+      lines.push("（已停止后续域；可点下方按钮从恢复前快照回滚，或重试恢复）");
+      (r && r.notes || []).forEach(function(n){ lines.push("· " + n); });
+    }
+    ui.summary.textContent = lines.join("\n");
+  }
+
   btnRestore.onclick = function(){
     if(ui.busy) return;
     ui.busy = true; btnRestore.disabled = true;
     ui.summary.style.display = "block";
     ui.summary.textContent = "等待选择文件…";
+    keepRow.style.display = "none"; doRow.style.display = "none"; rollRow.style.display = "none";
+    ui.pending = null;
     inspectFile({}).then(function(r){
+      ui.pending = { bytes: r.bytes, name: r.name };
       var lines = formatManifest(r.manifest);
       lines.push("");
-      lines.push("⚠️ 本版只校验与预览：真正写入恢复（哪些域覆盖、冲突怎么处理）在 B6 落地后开放，现在点这个按钮不会改动任何数据。");
+      lines.push("✅ 校验通过。点「确认恢复」才会写入；写入前会先做本机快照并读回校验。");
       ui.summary.textContent = lines.join("\n");
+      keepRow.style.display = "flex"; doRow.style.display = "flex";
     }, function(e){
       ui.summary.textContent = "❌ 校验失败：" + ((e && e.message) || e) + "\n（未写入任何数据）";
     }).then(function(){ ui.busy = false; btnRestore.disabled = false; });
+  };
+
+  /* 仓内禁止裸 confirm（test_auditfix_confirms4）：走 app.js 的异步 uiConfirm。 */
+  function askConfirm(title, body, okLabel){
+    try{ if(typeof uiConfirm === "function") return Promise.resolve(uiConfirm(title, body, okLabel)); }catch(e){ /* 降级：直接确认 */ }
+    return Promise.resolve(true);
+  }
+
+  btnDo.onclick = function(){
+    if(ui.busy || !ui.pending) return;
+    var rst = _restore();
+    if(!rst || typeof rst.restore !== "function"){
+      ui.summary.textContent = "❌ 恢复组件未加载（缺少 RP_BACKUP_RESTORE），未写入任何数据。";
+      return;
+    }
+    var keep = chkKeep.checked === true;
+    askConfirm("确认恢复", "会先自动写一份恢复前快照并读回校验，再按域合并写入本机数据。确定恢复？", "恢复").then(function(okGo){
+      if(!okGo) return;
+      ui.busy = true; btnDo.disabled = true;
+      ui.summary.textContent = "恢复中：校验 -> 快照 -> 按域写入 -> 回读比对…";
+      return rst.restore(ui.pending.bytes, { scope: "full", keepBoth: keep }).then(function(r){
+        ui.pending.rollback = (r && r.rollback) || null;
+        showRestoreResult(r);
+        rollRow.style.display = (ui.pending.rollback) ? "flex" : "none";
+        backupUiSyncCard();
+      }, function(e){
+        /* 校验/选择/快照在写入前失败：零写入，直接抛到这里 */
+        ui.summary.textContent = "❌ 恢复中止（未写入任何数据）：" + ((e && e.message) || e);
+      }).then(function(){ ui.busy = false; btnDo.disabled = false; });
+    });
+  };
+
+  btnRollback.onclick = function(){
+    if(ui.busy || !ui.pending || !ui.pending.rollback) return;
+    askConfirm("从快照回滚", "从恢复前快照回滚？本次恢复期间新增的数据会被清除。", "回滚").then(function(okGo){
+      if(!okGo) return;
+      ui.busy = true; btnRollback.disabled = true;
+      ui.summary.textContent = "回滚中：读回快照 -> 覆盖 -> 校验…";
+      return Promise.resolve(ui.pending.rollback()).then(function(r){
+        showRestoreResult(r);
+        rollRow.style.display = "none";
+      }, function(e){
+        ui.summary.textContent = "❌ 回滚失败：" + ((e && e.message) || e);
+      }).then(function(){ ui.busy = false; btnRollback.disabled = false; });
+    });
   };
 
   document.body.appendChild(panel); _mount(panel);
