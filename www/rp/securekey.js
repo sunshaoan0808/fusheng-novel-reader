@@ -14,6 +14,9 @@
   var MARK = "__nd_sec";
   /* 受保护项：obj = 顶层对象的 .key；arr = 数组每个元素的 .key */
   var PROTECTED = { "nd_api_cfg_v1": "obj", "nd_distill_llm": "obj", "nd_api_profiles": "arr", "nd_llm_providers_v1": "arr" };
+  /* F-K1: obj 类逐字段保护（生图/TTS Key 同样不落明文）；未列出的 obj 默认只保护 .key */
+  var FIELDS = { "nd_api_cfg_v1": ["key", "imgKey", "ttsKey"] };
+  function fieldsOf(k){ return FIELDS[k] || ["key"]; }
   var state = { enabled: false, reason: "init", migrated: 0 };
   var api = {
     PROTECTED: PROTECTED,
@@ -51,10 +54,12 @@
     try{ o = JSON.parse(raw); }catch(e){ return raw; }
     if(kind === "obj"){
       if(!o || typeof o !== "object" || Array.isArray(o)) return raw;
-      var key = typeof o.key === "string" ? o.key : "";
-      if(!key){ delete o[MARK]; sDel(secName(k)); return JSON.stringify(o); }
-      if(!sPut(secName(k), key)) return raw;
-      o.key = ""; o[MARK] = 1;
+      var fs = fieldsOf(k), vals = {}, any = false;
+      fs.forEach(function(f){ if(typeof o[f] === "string" && o[f]){ vals[f] = o[f]; any = true; } });
+      if(!any){ delete o[MARK]; sDel(secName(k)); return JSON.stringify(o); }
+      if(!sPut(secName(k), JSON.stringify(vals))) return raw;
+      fs.forEach(function(f){ if(vals[f]) o[f] = ""; });
+      o[MARK] = 2;
       return JSON.stringify(o);
     }
     if(kind === "arr"){
@@ -75,7 +80,14 @@
     var sec = sGet(secName(k));
     if(sec === SENT) sec = null;
     if(kind === "obj" && o && typeof o === "object" && !Array.isArray(o)){
-      if(o[MARK]){ o.key = sec || ""; delete o[MARK]; }
+      if(o[MARK]){
+        if(o[MARK] === 2){
+          var m = {};
+          try{ m = sec ? (JSON.parse(sec) || {}) : {}; }catch(e){ m = {}; }
+          fieldsOf(k).forEach(function(f){ if(Object.prototype.hasOwnProperty.call(m, f)) o[f] = m[f] || ""; });
+        } else { o.key = sec || ""; } /* 旧格式 MARK=1：密文即裸 key */
+        delete o[MARK];
+      }
       return JSON.stringify(o);
     }
     if(kind === "arr" && Array.isArray(o)){

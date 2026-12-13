@@ -94,4 +94,30 @@ t("清空 Key 时删除原生密文", () => {
   assert.ok(!("nd_api_cfg_v1__key" in b.store));
   assert.strictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")).key, "");
 });
+t("F-K1：imgKey/ttsKey 同样不落明文，读回完整", () => {
+  const b = mkBridge(); const w = mkEnv(b);
+  const cfg = {key:"sk-chat", imgKey:"sk-img", ttsKey:"sk-tts", base:"b"};
+  w.localStorage.setItem("nd_api_cfg_v1", JSON.stringify(cfg));
+  const raw = w.localStorage._d.nd_api_cfg_v1;
+  ["sk-chat", "sk-img", "sk-tts"].forEach(s => assert.ok(raw.indexOf(s) < 0, s + " 不应明文落盘"));
+  assert.deepStrictEqual(JSON.parse(w.localStorage.getItem("nd_api_cfg_v1")), cfg);
+  w.localStorage.setItem("nd_api_cfg_v1", JSON.stringify({key:"", imgKey:"sk-img2", base:"b"}));
+  const back = JSON.parse(w.localStorage.getItem("nd_api_cfg_v1"));
+  assert.strictEqual(back.imgKey, "sk-img2"); assert.strictEqual(back.key, ""); assert.ok(!("__nd_sec" in back));
+});
+t("F-K1：旧格式 MARK=1（密文为裸 key）向后兼容", () => {
+  const b = mkBridge(); b.store["nd_api_cfg_v1__key"] = "ENC(sk-old)";
+  const w = mkEnv(b, { nd_api_cfg_v1: JSON.stringify({key:"", base:"b", __nd_sec:1}) });
+  const o = JSON.parse(w.localStorage.getItem("nd_api_cfg_v1"));
+  assert.strictEqual(o.key, "sk-old"); assert.ok(!("__nd_sec" in o));
+});
+t("F-K1：启动迁移已有明文 imgKey/ttsKey", () => {
+  const b = mkBridge();
+  const w = mkEnv(b, { nd_api_cfg_v1: JSON.stringify({imgKey:"pi", ttsKey:"pt", base:"b"}) });
+  assert.strictEqual(w.RP_SECURE.status().migrated, 1);
+  const raw = w.localStorage._d.nd_api_cfg_v1;
+  assert.ok(raw.indexOf("\"pi\"") < 0 && raw.indexOf("\"pt\"") < 0);
+  const o = JSON.parse(w.localStorage.getItem("nd_api_cfg_v1"));
+  assert.strictEqual(o.imgKey, "pi"); assert.strictEqual(o.ttsKey, "pt");
+});
 console.log(`\n${pass} passed`);
