@@ -163,10 +163,11 @@ T("A11", "最近聊天索引 + 指纹自愈",
 T("A12", "流式输出按帧合并（requestAnimationFrame）",
   has("www/app.js", /__liveRaf/) && has("www/app.js", /__liveText/));
 
-/* A-13 打字机长文本不再逐帧 md */
-T("A13", "打字机 >1200 字走 textContent，播完单次 markdown",
-  has("www/app.js", /const twPlain = String\(bodyText\|\|""\)\.length > 1200/) &&
-  has("www/app.js", /bub\.textContent = partial/));
+/* A-13 打字机逐帧增量格式化（长文也不再退化成纯文本） */
+T("A13", "打字机每帧 md+分排（无 >1200 字纯文本分支）",
+  has("www/app.js", /const _ph = hlRestore\(md\(hlSearchRaw\(partial\)\)\)/) &&
+  has("www/app.js", /bub\.innerHTML = \(bub\.classList\.contains\("segd"\)/) &&
+  !has("www/app.js", /const twPlain/));
 
 /* A-14 WebView 导航策略
  * 注意：真机验收（tools/device_acceptance.js D19）证明 iframe 的程序化导航**不会**触发
@@ -463,9 +464,10 @@ section("B. 行为验收");
     T("B18", "80 条历史签名耗时 < 2ms（短路本身不能成为新瓶颈）", tSig / 20 < 2, (tSig / 20).toFixed(3) + "ms");
   }
 
-  /* B-19 打字机：长文本分支存在且阈值合理 */
-  T("B19", "打字机长回复分支（>1200 字）已就位",
-    has("www/app.js", /twPlain && !done && !SEARCH\.active/));
+  /* B-19 打字机：播放期格式即时成型（不再等播完才 md） */
+  T("B19", "打字机播放期即出格式化正文（markdown/分排）",
+    has("www/app.js", /const _ph = hlRestore\(md\(hlSearchRaw\(partial\)\)\)/) &&
+    !has("www/app.js", /twPlain && !done/));
 
   /* B-20 2000 字回复的分帧成本（真机 60fps 的前置条件：分帧本身不能是瓶颈） */
   {

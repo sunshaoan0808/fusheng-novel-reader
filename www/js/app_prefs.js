@@ -569,10 +569,9 @@ window.twFinish = ()=>{ if(!TW.timer) return; __twSettledMid = TW.mid; twStop();
 function twStart(idx, bodyText, cardHTML, mid){
 const log = $("#chatlog"); if(!log) return;
 const frames = (typeof RP_TYPEWRITER!=="undefined") ? RP_TYPEWRITER.progressFrames(bodyText) : [bodyText];
-/* P1-P2: 长回复的每帧都 md() 全文等于把 markdown 解析跑了 ~110 遍（O(n²) 主因）。
- * 超过 1200 字时动画阶段改用 textContent 纯文本推进，播完（done）再一次性 md 出成品；
- * 视觉上只差动画期间的粗体/斜体，换来的是常数级帧成本。搜索高亮态保持原路径。 */
-const twPlain = String(bodyText||"").length > 1200;
+/* 打字机逐帧出的是「已格式化」的前缀：md + 旁白/对白分排随揭示即时成型。
+ * 帧数固定（长文约 110 帧），每帧解析的是单调增长的前缀，总成本 O(n×帧数)；
+ * 不再走「动画期纯文本、播完一次性成型」——那条路会让长回复先裸文本再重排。 */
 let fi = 0, lastTime = null, accumulator = 0;
 const originKey = chatHistKey();
 let followIntent = chatNearBottom(), previousTop = log.scrollTop;
@@ -580,12 +579,11 @@ TW.idx = idx;
 TW.mid = mid || "";
 /* 首帧立即置空+光标，避免 45ms 后才改造成的全文闪烁 */
 const el0 = document.getElementById("smsg-"+idx);
-if(el0){ const b0 = el0.querySelector(".bubble"); if(b0){ b0.innerHTML = `<span class="twcur"></span>`;
-/* 播放期间摘掉分排（segd）：分排按「引号是否已出现」给文本分类，未打完的半截文本
- * 会被整段判成对白块（深色底+毛玻璃），引号一出现又翻成无底斜体旁白——背景块
- * 随每帧分类翻转而闪烁、播完又凭空消失（用户实报）。播放期走纯文本渲染，
- * 播完的 renderChat 一次性出分排成品。 */
-b0.classList.remove("segd"); }
+if(el0){
+const b0 = el0.querySelector(".bubble");
+/* 分排（segd）从第一帧就保留：半截文本也按当前内容即时分块，绝不再摘掉样式
+ * 退化成纯文本等播完重排。 */
+if(b0) b0.innerHTML = `<span class="twcur"></span>`;
 /* 播放态瘦身：摘阴影 + 冻结背景呼吸（见 ui42.css .msg.typing）——带模糊阴影的文字
  * 每帧整段重栅格、底下背景还在呼吸缩放，真机上就是闪个不停（用户定位） */
 el0.classList.add("typing"); }
@@ -613,17 +611,14 @@ if(!el || (TW.mid && el.dataset && el.dataset.mid !== TW.mid)){ twStop(); __chat
 const bub = el.querySelector(".bubble");
 if(bub){
 const partial = frames[Math.min(fi, frames.length-1)];
-if(twPlain && !done && !SEARCH.active){
-  bub.textContent = partial;
-  bub.insertAdjacentHTML("beforeend", `<span class="twcur"></span>`);
-}else{
+/* 每帧都是格式化后的前缀（markdown + 旁白/对白分排）：格式随揭示即时成型，
+ * 不存在「先裸文本、后来才套格式」的中间态。 */
 const _ph = hlRestore(md(hlSearchRaw(partial)));
 bub.innerHTML = (bub.classList.contains("segd") ? chatSegHTML(_ph) : _ph) + (done?cardHTML:`<span class="twcur"></span>`);
 }
-}
 if(follow){ markProgScroll(); log.scrollTop = log.scrollHeight; }
 previousTop = log.scrollTop;
-if(done){ __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：出分排成品/长消息折叠结构，否则签名相同会被跳过、停在播放期的纯文本形态） */ }
+if(done){ __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：挂长消息折叠结构等静态外壳；正文格式已在播放期成型，不会重排） */ }
 else TW.timer = requestAnimationFrame(step);
 };
 TW.timer = requestAnimationFrame(step);
