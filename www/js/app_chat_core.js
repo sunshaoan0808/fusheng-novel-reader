@@ -282,12 +282,35 @@ window.DimState = DimState;
    dataURL 在上传时已压缩到最长边 1080px JPEG，不会撑爆存储 */
 const wallStoreKey = ()=> "nd_wallpaper_" + chatHistKey();
 let WALL_MEM = {}; /* k -> {url, dim(0-70), blur(0-12)} */
-/* 兼容老版本存的纯字符串。单聊壁纸两种形态：{url} 上传图 / {wpTheme} 选用某套主题的壁纸 */
+/* P2 F-W1/F-W2 壁纸 URL 白名单（唯一入口）。允许三种形态：
+ *   ① 上传图 dataURL：canvas 产出，只认 image/(jpeg|png|webp);base64,<b64>
+ *   ② 随包内置图：bg/<安全文件名>
+ *   ③ https 绝对地址：导入卡自带的背景图
+ * 三种都不许含引号、括号、反斜杠、空白与控制字符——nd_wallpaper_* 一旦被备份恢复/本地
+ * 篡改写入 `x") ... url(...)` 这种值，既不能在 <img src> 里闭合属性，也不能在 CSS url("…")
+ * 里闭合引号/右括号。非法值一律当空处理（回退默认图），不做「清理后照用」。 */
+const WALL_DATA_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const WALL_BUILTIN_RE = /^bg\/[A-Za-z0-9._-]+$/;
+const WALL_HTTPS_RE = /^https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+$/;
+function safeWallUrl(u){
+if(u == null) return "";
+const s = String(u);
+if(!s || s.length > 12 * 1024 * 1024) return "";
+return (WALL_DATA_RE.test(s) || WALL_BUILTIN_RE.test(s) || WALL_HTTPS_RE.test(s)) ? s : "";
+}
+/* 只接受上传 dataURL 的场合（壁纸本体）：纯度更高，内置图/远程图另行放行 */
+function safeWallDataUrl(u){ const s = (u == null) ? "" : String(u); return WALL_DATA_RE.test(s) ? s : ""; }
+/* 拼 CSS url()：值先过白名单，非法的给空串（调用方据此回退） */
+function wallCssUrl(u){ const s = safeWallUrl(u); return s ? `url("${s}")` : ""; }
+function wallCoverCss(u){ const s = wallCssUrl(u); return s ? (s + " center/cover") : `url("bg/chat_night.jpg") center/cover`; }
+/* 兼容老版本存的纯字符串。单聊壁纸两种形态：{url} 上传图 / {wpTheme} 选用某套主题的壁纸。
+ * F-W1: 两种形态统一走 data:image 白名单（旧代码对象分支只判真值，篡改后可属性逃逸）。 */
 function normWall(v){
 if(!v) return null;
-if(typeof v === "string") return v.indexOf("data:") === 0 ? {url:v, dim:0, blur:0} : null;
+if(typeof v === "string"){ const u = safeWallDataUrl(v); return u ? {url:u, dim:0, blur:0} : null; }
 if(v && v.wpTheme) return {wpTheme:String(v.wpTheme), dim:Math.min(70, +v.dim || 0), blur:Math.min(12, +v.blur || 0)};
-return (v && v.url) ? {url:v.url, dim:Math.min(70, +v.dim || 0), blur:Math.min(12, +v.blur || 0)} : null;
+const u = safeWallDataUrl(v && v.url);
+return u ? {url:u, dim:Math.min(70, +v.dim || 0), blur:Math.min(12, +v.blur || 0)} : null;
 }
 function getWallOpts(){ return normWall(WALL_MEM[chatHistKey()]); }
 /* 滤镜 CSS：调暗 + 模糊，保证用户自选亮图上文字依然可读 */
@@ -446,7 +469,7 @@ return;
 const url = r.url;
 const filter = wallFilterCSS(r.opts || {});
 const probe = new Image();
-probe.onload = ()=>{ layer.style.backgroundImage = `url("${url}")`; layer.style.filter = filter; sampleBarColors(probe); };
+probe.onload = ()=>{ layer.style.backgroundImage = wallCssUrl(url); layer.style.filter = filter; sampleBarColors(probe); };
 probe.onerror = ()=>{ layer.style.backgroundImage = ""; layer.style.filter = ""; clearBarColors(); };
 probe.src = url;
 try{ paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 山水底图上叠角色立绘（用户壁纸优先） */
@@ -486,7 +509,7 @@ document.body.classList.toggle("bars-themed-light", __light);
 }
 window.setChatBg = (url)=>{
 const layer = document.getElementById("chatbglayer");
-if(layer) layer.style.backgroundImage = url ? `url("${url}")` : "";
+if(layer) layer.style.backgroundImage = wallCssUrl(url);
 };
 /* ============ 聊天壁纸（上传 / 恢复默认） ============ */
 window.wallpaperEditor = (storeId)=>{
@@ -513,11 +536,11 @@ srcCard = `<div class="card"><div class="kv">背景来源：<b>${escH(srcTxt)}</
 /* 预览区三态：上传图 / 选用的主题壁纸 / 未单独设置 */
 let previewHTML;
 if(cur){
-previewHTML = `<img id="wall_preview" src="${cur}" style="max-width:100%;border-radius:8px;filter:${wallFilterCSS(o)}" alt="当前壁纸">`;
+previewHTML = `<img id="wall_preview" src="${escH(cur)}" style="max-width:100%;border-radius:8px;filter:${wallFilterCSS(o)}" alt="当前壁纸">`;
 }else if(o && o.wpTheme && typeof RP_THEME !== "undefined"){
 try{
 const td = RP_THEME.def(o.wpTheme), twp = td.wp || {kind:"auto"};
-const sw = twp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[twp.id].css : twp.kind === "image" && twp.url ? `url("${twp.url}") center/cover` : `url("bg/chat_night.jpg") center/cover`;
+const sw = twp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[twp.id].css : twp.kind === "image" ? wallCoverCss(twp.url) : `url("bg/chat_night.jpg") center/cover`;
 previewHTML = `<div id="wall_preview" style="height:180px;border-radius:8px;background:${sw};filter:${wallFilterCSS(o)};display:flex;align-items:flex-end;justify-content:center;padding:10px"><span style="background:rgba(0,0,0,.45);color:#f2e8d5;padding:2px 10px;border-radius:99px;font-size:calc(12px * var(--fs))">当前：${escH(td.name)}主题的壁纸（${escH(RP_THEME.wallpaperLabel(twp))}）</span></div>`;
 }catch(e){ previewHTML = ""; }
 }
@@ -529,7 +552,7 @@ try{
 const chips = RP_THEME.THEMES.map(t=>{
 const wp = t.wp || {kind:"auto"};
 const sw = wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[wp.id].css
-         : wp.kind === "image" ? `url("${wp.url}") center/cover`
+         : wp.kind === "image" ? wallCoverCss(wp.url)
          : `url("bg/chat_night.jpg") center/cover`;
 const on = o && o.wpTheme === t.id;
 return `<button class="btn ${on ? "" : "ghost"}" style="display:flex;align-items:center;gap:8px" onclick="setChatWallThemeUI('${jq(t.id)}')"><span style="width:26px;height:26px;border-radius:8px;background:${sw};flex:none"></span>${escH(t.name)}壁纸</button>`;

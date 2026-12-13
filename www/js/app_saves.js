@@ -260,7 +260,8 @@ done(Array.prototype.map.call(boxes, b=>!!b.checked));
  *   uiMessage(title, html)          -> Promise<void>          只读说明（长文自动滚动）
  *   uiConfirm(title, html, okLabel) -> Promise<boolean|null>  取消/遮罩/Esc = null
  *   uiPrompt(title, html, value, o) -> Promise<string|null>   取消 = null（空串是合法输入）
- * bodyHtml 走 HTML（要支持 <br> 与链接），调用方自己 esc。 */
+ * bodyHtml 走 HTML（要支持 <br> 与链接）。P2 F-X9 约定：bodyHtml 必须已转义——
+ * 任何用户/导入数据插值必须先过 esc()/escH()，静态测试 test_security_p2d 扫描调用点。 */
 function cfDialog(title, bodyHtml, footHtml, opts){
   opts = opts || {};
   /* 同一时刻只允许一个弹窗：并发调用（连点两个按钮、脚本批量触发）会把弹窗叠成三层，

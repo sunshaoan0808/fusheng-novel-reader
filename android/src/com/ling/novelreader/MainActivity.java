@@ -160,9 +160,15 @@ public class MainActivity extends Activity {
                     ndJs("window.__ndFetchDone && window.__ndFetchDone("
                         + org.json.JSONObject.quote(id) + ")");
                 } catch (Exception e) {
+                    /* P2 F-B3: 异常原文可能带内网主机名/证书细节，只回固定错误码分类 */
+                    String code = "network_error";
+                    if(e instanceof java.net.SocketTimeoutException) code = "timeout";
+                    else if(e instanceof java.net.UnknownHostException) code = "dns_error";
+                    else if(e instanceof javax.net.ssl.SSLException) code = "tls_error";
+                    else if(e instanceof java.io.IOException) code = "io_error";
                     ndJs("window.__ndFetchError && window.__ndFetchError("
                         + org.json.JSONObject.quote(id) + ","
-                        + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                        + org.json.JSONObject.quote(code) + ")");
                 } finally {
                     ndFetchConns.remove(id);
                     if (conn != null) { try { conn.disconnect(); } catch (Exception e) {} }
