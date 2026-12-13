@@ -26,17 +26,25 @@ async function main(){
   /* 默认开启 */
   t("默认开启", RP_DETONE.isEnabled() === true);
 
-  /* 1. R1 翻案腔：不是……而是…… */
-  t("R1: 不是…而是→是",
-    eq(RP_DETONE.cleanText("真正的壁垒不是技术，而是认知。"), "真正的壁垒是认知。"));
-  t("R1: 无逗号版",
-    eq(RP_DETONE.cleanText("这不是工具的问题而是思维方式的问题。"), "这是思维方式的问题。"));
-  t("R1: 并非变体",
-    eq(RP_DETONE.cleanText("这并非运气，而是实力。"), "这是实力。"));
-  t("R1: 不在于变体",
-    eq(RP_DETONE.cleanText("问题不在于钱，而在于人。"), "问题在于人。"));
-  t("R1: 与其说变体",
-    eq(RP_DETONE.cleanText("与其说他是累，不如说他是心死了。"), "他是心死了。"));
+  /* 1. R1 翻案腔：自动改写已停用，只留 prompt（2026-12-13 T1，替反原 5 条） */
+  t("R1 停用: 叙述保留翻案腔",
+    eq(RP_DETONE.cleanText("真正的壁垒不是技术，而是认知。"),
+       "真正的壁垒不是技术，而是认知。"));
+  t("R1 停用: 无逗号版保留",
+    eq(RP_DETONE.cleanText("这不是工具的问题而是思维方式的问题。"),
+       "这不是工具的问题而是思维方式的问题。"));
+  t("R1 停用: 并非变体保留",
+    eq(RP_DETONE.cleanText("这并非运气，而是实力。"), "这并非运气，而是实力。"));
+  t("R1 停用: 不在于变体保留",
+    eq(RP_DETONE.cleanText("问题不在于钱，而在于人。"), "问题不在于钱，而在于人。"));
+  t("R1 停用: 与其说变体保留",
+    eq(RP_DETONE.cleanText("与其说他是累，不如说他是心死了。"),
+       "与其说他是累，不如说他是心死了。"));
+  t("R1 停用: 台词逐字保留",
+    eq(RP_DETONE.cleanText("我们去，不是为了改变他，而是为了给我们自己一个交代。"),
+       "我们去，不是为了改变他，而是为了给我们自己一个交代。"));
+  t("R1 停用: prompt 仍保留引导",
+    RP_DETONE.promptBlock().indexOf("不是……而是") >= 0);
 
   /* 2. R9 起手式 */
   t("R9: 说白了",
@@ -62,14 +70,26 @@ async function main(){
   t("不误伤: 空串/空值",
     RP_DETONE.cleanText("") === "" && RP_DETONE.cleanText(null) === "");
 
-  /* 5. cleanReply 三字段 */
+  /* 5. cleanReply 三字段（R1 不再改，R5a 仍生效） */
   var r = RP_DETONE.cleanReply({dialogue: "说白了，我不是针对你，而是就事论事。",
     action: "真正的关键不是速度，而是方向。", inner: "核心是：先冷静。",
     silence: false, extra: 123});
-  t("cleanReply: dialogue", eq(r.dialogue, "我是就事论事。"));
-  t("cleanReply: action", eq(r.action, "真正的关键是方向。"));
-  t("cleanReply: inner", eq(r.inner, "先冷静。"));
+  t("cleanReply: dialogue 只清 R9", eq(r.dialogue, "我不是针对你，而是就事论事。"));
+  t("cleanReply: action R1 不改", eq(r.action, "真正的关键不是速度，而是方向。"));
+  t("cleanReply: inner 清 R5a", eq(r.inner, "先冷静。"));
   t("cleanReply: 非字符串字段保留", r.silence === false && r.extra === 123);
+
+  /* 5b. 47 条真实误杀夹具：全部零改写（2026-12-13 T1 §5.3 回归夹具） */
+  var FP = require("./fixtures/detone_false_positive.json");
+  t("夹具 47 条", FP.length === 47);
+  var fpBad = 0;
+  FP.forEach(function(c){ if(RP_DETONE.cleanText(c) !== c) fpBad++; });
+  t("夹具 47 条全部零改写 (实际未过 " + fpBad + ")", fpBad === 0);
+  /* 其中 2 条台词原句逐字保留（§5.3） */
+  t("夹具: 台词原句逐字保留", RP_DETONE.cleanText("她顿了顿，语气坚定：“我们去，不是为了改变他，而是为了给我们自己一个交代。”") ===
+    "她顿了顿，语气坚定：“我们去，不是为了改变他，而是为了给我们自己一个交代。”");
+  t("夹具: 叙述语义反转例保留", RP_DETONE.cleanText("瘦子被问得面如死灰，双眼无神，他感觉自己面对的不是绑匪，而是两个精神不正常的变态。") ===
+    "瘦子被问得面如死灰，双眼无神，他感觉自己面对的不是绑匪，而是两个精神不正常的变态。");
 
   /* 6. 开关关闭时零影响 */
   RP_DETONE.setEnabled(false);
@@ -87,6 +107,7 @@ async function main(){
   t("promptBlock 非空", pb.length > 50);
   t("promptBlock 含去AI味标记", pb.indexOf("去AI味") >= 0);
   t("promptBlock 含文风卡优先条款", pb.indexOf("文风卡") >= 0);
+  t("promptBlock 含 R1 引导", pb.indexOf("翻案腔") >= 0);
 
   /* 8. 集成: buildSoulPrompt 注入 */
   var card = {name: "黛玉", description: "黛玉其人", fields: {}, scenario: "", extensions: {}};
