@@ -152,31 +152,6 @@ function diagHint(){
   return { unseen: unseen, open: open.length,
     openHigh: open.filter(function(x){ return x.severity === "high" && x.status === "open"; }).length };
 }
-
-/* 导入诊断包（2026-11-27 补全）：管线 trace 转出的包、或另一台设备/旧包
- * 导出的包，都能并进本机飞轮——记录走分环淘汰、台账保留状态、分析留 5。 */
-function importObj(obj){
-  if(!obj || obj.kind !== "ai-diag-log") throw new Error("不是浮生诊断包");
-  var rn = 0, an = 0;
-  (obj.records || []).forEach(function(r){ ingest(r, true); rn++; });
-  var inN = importIssues(obj.issues || []);
-  if(obj.analyses && obj.analyses.length){
-    var merged = loadAnalyses().concat(obj.analyses).sort(function(a, b){ return (a.ts || 0) - (b.ts || 0); }).slice(-5);
-    try{ localStorage.setItem(AKEY, JSON.stringify(merged)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    an = obj.analyses.length;
-  }
-  return { records: rn, issues: inN, analyses: an };
-}
-
-/* 待诊断提醒：上次分析之后新增了多少条、台账还有多少未闭环/高危 */
-function diagHint(){
-  var ans = loadAnalyses();
-  var lastTs = ans.length ? Math.max.apply(null, ans.map(function(a){ return a.ts || 0; })) : 0;
-  var unseen = load().filter(function(e){ return (e.ts || 0) > lastTs; }).length;
-  var open = openIssues();
-  return { unseen: unseen, open: open.length,
-    openHigh: open.filter(function(x){ return x.severity === "high" && x.status === "open"; }).length };
-}
 /* ---------- AI 分析 ---------- */
 function loadAnalyses(){
   try{ var d = JSON.parse(localStorage.getItem(AKEY) || "[]"); return Array.isArray(d) ? d : []; }
