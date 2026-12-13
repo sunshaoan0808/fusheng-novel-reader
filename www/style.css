@@ -126,7 +126,7 @@
   --grad-gold:linear-gradient(180deg,#e0b45e,#c9973f); --on-grad-gold:#1c1407;
   --red:#d07864; --green:#8fb573; --warn:#e0a84a; /* warn 兜底：主题脚本加载前 var(--warn) 不落空 */
   /* 主题无关固定令牌（第二轮清零）：浅色栏墨色 / 危险描边 / 头图暖字 / 浅色我方气泡墨 */
-  --bar-ink-light:#2a2013; --bar-ink-light-2:#3a3226; --bar-gold-light:#8a6a24; --on-gold-light:#33270f;
+  --bar-ink-light:#2a2013; --bar-ink-light-2:#3a3226; --bar-gold-light:#8a6a24; --on-gold-light:#33270f; --bar-fill-light-1:rgba(255,255,255,.28); --bar-fill-light-2:rgba(255,255,255,.35); --bar-fill-light-3:rgba(255,255,255,.75); --bar-line-light-1:rgba(138,106,36,.35); --bar-line-light-2:rgba(138,106,36,.4); --bar-line-light-3:rgba(138,106,36,.45); --bar-ink-light-3:#4a3d24; --bar-ink-light-4:#5c4f38; --bar-ink-light-5:#6b5c42; --bar-ink-light-ph:#8a7a5c; --bar-paper-light:rgba(250,246,235,.88); --bar-paper-light-2:rgba(250,246,235,.92); --bar-line-light-paper:rgba(120,95,40,.28);
   --danger-line:#5a2f28; --danger-soft:#e8a49a; --hero-ink-2:#f6eedc; --hero-ink-dim:#e8dcc2;
   /* 语义别名（P0-29/P0-39/P0-3）：这三个变量被引用了十几次却从未定义。
      未定义变量在 computed-value 阶段整体失效 —— color:var(--muted) 不是"透明"，
@@ -788,7 +788,7 @@ body.chatmode .cb-tool{ color:#f0e5cb; border-color:rgba(242,221,171,.34); backg
 body.chatmode .cb-tool .cb-ico{ color:var(--simbar-gold); } /* 恒亮金：--gold-soft 在浅色主题是深金，压深面板只剩约 1:1（e2e 对比度审计实测） */
 body.chatmode .cb-tool.on{ color:var(--on-gold); }
 body.chatmode .cb-tool.on .cb-ico{ color:var(--on-gold); }
-body.chatmode.bars-light .cb-tool{ color:var(--bar-ink-light); border-color:rgba(138,106,36,.45); background:rgba(255,255,255,.28); }
+body.chatmode.bars-light .cb-tool{ color:var(--bar-ink-light); border-color:var(--bar-line-light-3); background:var(--bar-fill-light-1); }
 body.chatmode.bars-light .cb-tool .cb-ico{ color:var(--bar-gold-light); }
 body.chatmode.bars-light .cb-tool.on{ color:var(--on-gold); }
 body.chatmode.bars-light .cb-tool.on .cb-ico{ color:var(--on-gold); }
@@ -801,15 +801,15 @@ html[data-light="1"] body.chatmode.bars-themed-light .cb-tool .cb-ico{ color:var
 /* 2026-12-04 配色修订：顶栏已并进主题纸面、世界条已恒为深褐，
  * 这两处不再随壁纸采样明暗翻转文字（旧 bars-light 覆盖已删）；
  * bars-light 现只管仍直接坐在壁纸/纸面上的元素（底栏输入框、ctxbar 等）。 */
-body.chatmode.bars-light .chatbar input{ background:rgba(255,255,255,.75); color:var(--bar-ink-light); border-color:rgba(138,106,36,.4); }
-body.chatmode.bars-light .chatbar input::placeholder{ color:#8a7a5c; }
+body.chatmode.bars-light .chatbar input{ background:var(--bar-fill-light-3); color:var(--bar-ink-light); border-color:var(--bar-line-light-2); }
+body.chatmode.bars-light .chatbar input::placeholder{ color:var(--bar-ink-light-ph); }
 /* 浅色壁纸时正文区直接压在背景上的浅色字也要转深，否则被洗掉 */
-body.chatmode.bars-light .msg.me .bubble{ color:var(--on-gold-light); background:var(--gold-a30); border-color:rgba(138,106,36,.35); }
-body.chatmode.bars-light #ctxbar{ color:#5c4f38; background:rgba(255,255,255,.35); }
-body.chatmode.bars-light .hint{ color:#6b5c42; }
-body.chatmode.bars-light .scenchip{ color:#4a3d24; background:rgba(255,255,255,.35); border-color:rgba(138,106,36,.35); }
+body.chatmode.bars-light .msg.me .bubble{ color:var(--on-gold-light); background:var(--gold-a30); border-color:var(--bar-line-light-1); }
+body.chatmode.bars-light #ctxbar{ color:var(--bar-ink-light-4); background:var(--bar-fill-light-2); }
+body.chatmode.bars-light .hint{ color:var(--bar-ink-light-5); }
+body.chatmode.bars-light .scenchip{ color:var(--bar-ink-light-3); background:var(--bar-fill-light-2); border-color:var(--bar-line-light-1); }
 body.chatmode.bars-light .scenchip.on{ color:var(--bar-gold-light); background:var(--gold-a30); }
-body.chatmode.bars-light .typing{ color:#6b5c42; }
+body.chatmode.bars-light .typing{ color:var(--bar-ink-light-5); }
 
 /* 消息工具条（点按浮现） */
 .msgcol{ min-width:0; }
@@ -2343,7 +2343,7 @@ body.chatmode.immersive .immstrip .immstrip-go{ display:flex; color:var(--gold);
 body.chatmode.immersive #chatlog{ padding-bottom:calc(16px + env(safe-area-inset-bottom) + var(--imm-pad-bottom,0px)); }
 /* M1: 细输入条跟随壁纸亮度（bars-light）——深色主题 + 浅色壁纸时反转成浅底深字，
    与 ui42.css 的 html[data-light="1"] 覆盖同口径；置于基态之后同权重生效。 */
-body.chatmode.bars-light .immstrip{ background:rgba(250,246,235,.88); color:var(--bar-ink-light-2); border-color:rgba(120,95,40,.28); }
+body.chatmode.bars-light .immstrip{ background:var(--bar-paper-light); color:var(--bar-ink-light-2); border-color:var(--bar-line-light-paper); }
 body.chatmode.bars-light .immstrip .immstrip-go{ color:var(--gold-deep); opacity:1; }
 
 /* ============ 大改1/2（2026-12-12）：沉浸栏视觉叠层 + 滚动毛玻璃降级 ============ */
@@ -2399,7 +2399,7 @@ body.chatmode.bars-scrolling #simbar.simbar,
 body.chatmode.bars-scrolling #scenbar.scenbar{ background:color-mix(in srgb, var(--bg) 94%, transparent); }
 body.chatmode.bars-scrolling .chatbar{ background:var(--barbg-bar, rgba(16,14,11,.92)); }
 body.chatmode.bars-scrolling .immstrip{ background:var(--scrim-pill-strong); }
-body.chatmode.bars-light.bars-scrolling .immstrip{ background:rgba(250,246,235,.92); }
+body.chatmode.bars-light.bars-scrolling .immstrip{ background:var(--bar-paper-light-2); }
 /* 合成层提示：只给滚动中的栏位（动完由 bars-scrolling 摘除）；背景层常驻
    will-change 已被既有回归 test_motion 禁止（长期占层），不在此恢复。 */
 body.chatmode.bars-scrolling .chathead,
