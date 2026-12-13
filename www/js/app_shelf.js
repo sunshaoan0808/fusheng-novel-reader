@@ -40,6 +40,8 @@ const coverHtml = cover
 const _ops = `<div class="bw-ops">`
   + `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameAsk('${jq(r.run_id)}','${jq(r.novel)}')">改名</button>`
   + (bookNameIsCustom(r.run_id) ? `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameResetAsk('${jq(r.run_id)}','${jq(r.novel)}')">恢复原名</button>` : "")
+  /* 剧本包分享（M2）：只挂 data-*，点击走 fspk_export.js 的捕获阶段委托（不拼 onclick）。 */
+  + `<button type="button" class="bw-ren" data-fspk-share="${esc(r.run_id)}" title="导出为剧本包（.fusheng.zip）">分享</button>`
   + `</div>`;
 return `
 <div class="bw-card" onclick="openRun('${jq(r.run_id)}')">
