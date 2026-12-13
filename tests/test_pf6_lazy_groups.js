@@ -13,7 +13,10 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const index = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
 const srcs = [...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
 
-const STUDYUI = ["rp/study.js", "rp/epub.js", "rp/study_visual.js", "js/app_study.js"];
+/* studyui 组含 P1-05 经典导师卡（data/classic_tutors/index.js + rp/classic_tutors.js，
+ * 契约要求 rp/classic_tutors.js 在 rp/study.js 前加载）。 */
+const STUDYUI = ["data/classic_tutors/index.js", "rp/classic_tutors.js",
+  "rp/study.js", "rp/epub.js", "rp/study_visual.js", "js/app_study.js"];
 const FSPK = ["js/fspk_manifest.js", "js/fspk_zip.js", "js/fspk_store.js", "js/fspk_seal.js",
   "js/fspk_share.js", "js/fspk_export.js", "js/fspk_import.js", "js/fspk_entry.js",
   "js/fspk_preview.js", "js/fspk_book.js"];
