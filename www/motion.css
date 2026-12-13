@@ -50,7 +50,11 @@ html[data-motion-paused] body *,html[data-motion-paused] body *::before,html[dat
 
 /* Shared mounted sheets: enter slower than exit; Toast dwell stays in JS. */
 .drawer, .msgsheet{transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
+.drawer.on, .msgsheet.on{transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-sheet);}
 .scrim, .onboard, .worldob{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
 .drawer.on, .msgsheet.on, .scrim.on, .onboard.on, .worldob.on{transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
 .achv-toast{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
 .achv-toast.show{transition-timing-function:var(--ease-enter);}
+
+/* Apple 式按压: 按下用 --ease-press 轻回弹, 松开回 --ease-std; still/reduced-motion 总闸 !important 仍压制 */
+button:not(:disabled):active, .card--tap:active, .charcard:active, .railcard:active, .travmode:active, .bw-card:active, [role="button"]:active{transition-timing-function:var(--ease-press);}
