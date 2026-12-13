@@ -1378,7 +1378,10 @@ function studyDoneHTML(s){
     + `<h2 class="sec">复习卡（${revs.length}）</h2>`;
   if(revs.length){
     h += revs.map(r => `<div class="study-rev"><span class="study-rev-k">${esc(r.kpTitle || r.kpId)}</span>`
-      + `<span class="study-rev-v">第 ${r.interval} 天 · ${esc(r.status === "done" ? "已完成" : studyFmtDate(r.due))}</span></div>`).join("");
+      + (r.status === "graduated"
+        ? `<span class="study-rev-v">已毕业</span><button type="button" class="btn ghost" onclick="studyReactivateReview('${jq(s.lessonId)}','${jq(r.id)}')">重新练习</button>`
+        : `<span class="study-rev-v">第 ${r.interval} 天 · ${esc(r.status === "done" ? "已完成" : studyFmtDate(r.due))}</span>`)
+      + `</div>`).join("");
     if(next) h += `<div class="hint">最近一张：${esc(studyFmtDate(next.due))} 到期。到期后在书架进复习闪卡；「记得 / 模糊 / 忘了」只调整下次排期，不单独升级掌握。</div>`;
   } else {
     h += `<div class="hint">暂无复习卡。</div>`;
@@ -1667,6 +1670,10 @@ window.studyReviewNext = ()=>{
   ui.error = "";
   if(ui.index >= ui.cards.length) ui.done = true;
   renderStudyReview();
+};
+window.studyReactivateReview = (lessonId, reviewId)=>{
+  try{ ND_STUDY.reactivateReview(lessonId, reviewId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  renderStudy();
 };
 window.studyReviewGrade = (grade)=>{
   const ui = __studyReviewUI;

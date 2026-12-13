@@ -1495,7 +1495,7 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   var attemptId = "review:" + String(thread.roundId || "");
   if(tc.status !== "answered"){
     var kpForVer = (L.kps || []).filter(function(k){ return k.id === thread.kpId; })[0] || null;
-    cur.evidence.push({
+    var groupEv = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: thread.kpId, kpVersion: cur.kpVersion || 0,
       stepId: "review", phase: "review", question: String(thread.question || "").slice(0, 300),
@@ -1506,12 +1506,15 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
       independent: thread.seenConclusion === false,
       pendingJudge: verdict === "unjudged", ts: now,
       judgements: [{ verdict: verdict, judgeSource: judgeSource, at: now }]
-    });
+    };
+    cur.evidence.push(groupEv);
     /* 三入口统一 scheduler：答对进一级、部分保持、答错重置；未判不动卡。 */
     if(verdict !== "unjudged"){
       var card = (cur.reviews || []).filter(function(r){ return r.kpId === thread.kpId && r.status === "pending"; })[0]
         || ensureReviewCard(cur, L, kpForVer, now);
-      if(card) applyReviewSchedule(card, verdict, now, { attemptId: attemptId });
+      if(card && card.status === "pending") applyReviewSchedule(card, verdict, now,
+        { attemptId: attemptId,
+          graduate: { evidence: groupEv, mastery: masteryStateOf(cur, L, thread.kpId, now) } });
     }
     /* 客观结果只入证据与排期；掌握等级由 masteryStateOf 统一查询。 */
   }
@@ -5399,10 +5402,39 @@ function nextReviewInterval(interval, signal){
   /* 旧数据里可能有 40/60 这类阶梯外间隔：只保留，不擅自缩短。 */
   return Math.min(REVIEW_MAX_DAYS, Math.max(REVIEW_LADDER[REVIEW_LADDER.length - 1], cur));
 }
+/* P1-02 毕业判定：原卡 pending 且已到期、原 interval 已达阶梯末档、
+ * 当次真实 review 证据同 KP/版本、独立 correct、写入后已 mastered。
+ * 自评/仅 correct 标记/看过结论/未到期都不能毕业（调用方不传 graduate）。 */
+function canGraduate(before, ev, mastery, now){
+  if(!before || before.status !== "pending") return false;
+  if(!((parseInt(before.due, 10) || 0) <= now)) return false;
+  if((parseInt(before.interval, 10) || 0) < REVIEW_LADDER[REVIEW_LADDER.length - 1]) return false;
+  if(!ev || ev.verdict !== "correct" || ev.independent !== true) return false;
+  if(ev.kpId !== before.kpId) return false;
+  if(before.kpVersion != null && ev.kpVersion != null &&
+     parseInt(before.kpVersion, 10) !== parseInt(ev.kpVersion, 10)) return false;
+  return mastery === "mastered";
+}
 function applyReviewSchedule(card, signal, now, opts){
   opts = opts || {};
   if(!card) return null;
+  if(card.status === "graduated" || card.status === "done") return card;
   if(opts.attemptId && card.lastAttemptId === String(opts.attemptId)) return card;
+  var before = clone(card);
+  if(opts.graduate && canGraduate(before, opts.graduate.evidence, opts.graduate.mastery, now)){
+    card.status = "graduated";
+    card.graduatedAt = now;
+    card.graduationEvidenceId = String(opts.graduate.evidence.id || "");
+    card.due = null;
+    card.lastReviewAt = now;
+    card.lastSignal = String(signal || "");
+    card.lastResult = "correct";
+    if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
+    card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
+    delete card.revealedAt;
+    delete card.revealedReviewCount;
+    return card;
+  }
   var sig = String(signal || "");
   var interval = nextReviewInterval(card.interval, sig);
   card.interval = interval;
@@ -5420,12 +5452,17 @@ function applyReviewSchedule(card, signal, now, opts){
 }
 function ensureReviewCard(s, L, kp, now){
   if(!s || !L || !kp) return null;
-  var have = (s.reviews || []).filter(function(r){ return r && r.kpId === kp.id; })[0];
-  if(have) return have;
+  var ver = parseInt(s.kpVersion, 10) || 0;
+  var have = (s.reviews || []).filter(function(r){ return r && r.kpId === kp.id; });
+  var pend = have.filter(function(r){ return r.status === "pending"; })[0];
+  if(pend) return pend;
+  var grad = have.filter(function(r){ return r.status === "graduated"; })[0];
+  if(grad && (grad.kpVersion == null || parseInt(grad.kpVersion, 10) === ver)) return grad;
   var card = {
-    id: "rev_" + L.id + "_" + kp.id + "_1",
+    id: "rev_" + L.id + "_" + kp.id + "_" + (have.length + 1),
     kpId: kp.id,
     kpTitle: kp.title,
+    kpVersion: ver,
     interval: 1,
     due: reviewDueAt(now, 1),
     status: "pending",
@@ -5433,6 +5470,22 @@ function ensureReviewCard(s, L, kp, now){
   };
   s.reviews.push(card);
   return card;
+}
+function reactivateReview(lessonId, reviewId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId);
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  var card = (s.reviews || []).filter(function(r){ return r && r.id === reviewId; })[0];
+  if(!card || card.status !== "graduated") return { ok: false, error: "只有已毕业的复习卡可以重新练习。" };
+  if(card.kpVersion != null && parseInt(card.kpVersion, 10) !== (parseInt(s.kpVersion, 10) || 0))
+    return { ok: false, error: "这张卡属于旧版本，请按新版本重新学习。" };
+  card.status = "pending";
+  card.interval = 1;
+  card.due = now;
+  delete card.revealedAt;
+  delete card.revealedReviewCount;
+  var w = save(s);
+  return { ok: true, card: clone(card), durableSaved: w.durableSaved };
 }
 function findReviewOwner(reviewId){
   var active = readActiveId();
@@ -5740,13 +5793,17 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
       judgements: [judgementOf(verdict, judgeSource, judgeSource === "llm", false, judgeFeedback, hint, now, attemptId, "")]
     };
     cur.evidence.push(ev);
-    if(verdict !== "unjudged") applyReviewSchedule(liveCard, verdict, now, { attemptId: attemptId });
+    var masteryNow = masteryStateOf(cur, L, kp.id, now);
+    if(verdict !== "unjudged") applyReviewSchedule(liveCard, verdict, now,
+      { attemptId: attemptId, graduate: { evidence: ev, mastery: masteryNow } });
     cur.lastReviewAt = now;
     var w = save(cur);
     return {
       ok: true, verdict: verdict, correct: verdict === "correct",
-      feedback: reviewCardFeedback(verdict, judgeFeedback),
-      mastery: masteryStateOf(cur, L, kp.id, now),
+      graduated: liveCard.status === "graduated",
+      feedback: reviewCardFeedback(verdict, judgeFeedback) +
+        (liveCard.status === "graduated" ? " 这张卡已毕业，不再进入到期队列；想练可重新练习。" : ""),
+      mastery: masteryNow,
       card: clone(liveCard), durableSaved: w.durableSaved,
       evidenceId: ev.id, attemptId: attemptId
     };
@@ -7068,6 +7125,8 @@ return {
   gradeReview: gradeReview,
   answerReviewCard: answerReviewCard,
   markReviewRevealed: markReviewRevealed,
+  canGraduate: canGraduate,
+  reactivateReview: reactivateReview,
   reviewTaskOf: reviewTaskOf,
   masteredCount: masteredCount,
   unfinishedLesson: unfinishedLesson,

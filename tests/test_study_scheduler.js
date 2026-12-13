@@ -228,6 +228,65 @@ t("部分/错误都有排期；未判不动卡；自评不改课堂状态", () =
   assert.equal(r2.state, "derived", "自评不把课堂状态改成掌握");
 });
 
+async function seedKp1Card(E, day1, interval){
+  E.startLesson("doe-interaction", day1);
+  let r = await E.answer("-4", day1 + 2);
+  assert.equal(r.ok, true);
+  r = await E.answer("依赖 B 的取值", day1 + 3);
+  assert.equal(r.ok, true);
+  const s = E.load();
+  const card = s.reviews.filter(x => x.kpId === "kp1")[0];
+  card.interval = interval;
+  card.due = day1 + DAY;
+  E.save(s);
+  return card;
+}
+
+t("P1-02 毕业：35 天到期独立答对且已掌握才毕业，查询排除，可重新练习", async () => {
+  const { E } = loadEngine();
+  const day1 = new Date(2026, 10, 1, 10).getTime();
+  const card = await seedKp1Card(E, day1, 35);
+  const day2 = day1 + DAY + 1000;
+  const r = await E.answerReviewCard("doe-interaction", card.id, "-4", day2, { attemptId: "att-grad" });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.mastery, "mastered");
+  assert.equal(r.card.status, "graduated", "35 档独立答对+已掌握应毕业");
+  assert.equal(r.card.due, null);
+  assert(r.card.graduatedAt >= day2);
+  assert.equal(r.card.graduationEvidenceId, r.evidenceId);
+  assert.equal(E.dueReviewCards(day2 + DAY * 40).filter(c => c.id === card.id).length, 0);
+  const dup = await E.answerReviewCard("doe-interaction", card.id, "-4", day2 + 1000, { attemptId: "att-grad" });
+  assert.equal(dup.duplicate, true, "重复提交不复活");
+  assert.equal(E.load().reviews.filter(x => x.id === card.id)[0].status, "graduated");
+  const re = E.reactivateReview("doe-interaction", card.id, day2 + 2000);
+  assert.equal(re.ok, true, re.error);
+  assert.equal(re.card.status, "pending");
+  assert.equal(re.card.interval, 1);
+  assert(re.card.due <= day2 + 2000, "立即可练");
+  assert.equal(E.load().reviews.filter(x => x.id === card.id).length, 1, "复用原 id 只有一张");
+});
+
+t("P1-02 不毕业：16→35 当次、自评 remember、看过结论都不毕业", async () => {
+  const day1 = new Date(2026, 10, 1, 10).getTime();
+  const a = loadEngine();
+  const cardA = await seedKp1Card(a.E, day1, 16);
+  const ra = await a.E.answerReviewCard("doe-interaction", cardA.id, "-4", day1 + DAY + 1000);
+  assert.equal(ra.card.status, "pending");
+  assert.equal(ra.card.interval, 35, "16 正确进 35 不毕业");
+
+  const b = loadEngine();
+  const cardB = await seedKp1Card(b.E, day1, 35);
+  const gb = b.E.gradeReview("doe-interaction", cardB.id, "remember", day1 + DAY + 1000);
+  assert.equal(gb.card.status, "pending", "自评只改排期不毕业");
+  assert.equal(gb.card.interval, 35);
+
+  const c = loadEngine();
+  const cardC = await seedKp1Card(c.E, day1, 35);
+  const rc = await c.E.answerReviewCard("doe-interaction", cardC.id, "-4", day1 + DAY + 1000, { seenConclusion: true });
+  assert.equal(rc.card.status, "pending", "非独立不毕业");
+});
+
+
 (async () => {
   let n = 0;
   for(const [name, fn] of tests){ await fn(); n++; console.log("ok -", name); }
