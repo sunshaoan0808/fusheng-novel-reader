@@ -159,6 +159,9 @@
   --mat-edge:rgba(201,169,97,.16);
   /* 组件叠色（fill，apple-ui）：卡内分组底/输入底的半透明层，按强度三档 */
   --fill-1:rgba(236,228,211,.05); --fill-2:rgba(236,228,211,.10); --fill-3:rgba(236,228,211,.15);
+  --fill-grad-top:rgba(236,228,211,.075); --fill-grad-bot:rgba(236,228,211,.045); --fill-track:rgba(236,228,211,.14);
+  /* 头图深遮罩上的按钮描边（主题无关，恒压深底） */
+  --hero-edge:rgba(236,228,211,.22);
   --fill-sunken:rgba(0,0,0,.16); --fill-sunken-2:rgba(0,0,0,.22); --shadow-inset-input:inset 0 2px 6px rgba(0,0,0,.4);
   /* 遮罩（overlay）：弹层/sheet 背后的压暗，主题无关 */
   --overlay:rgba(0,0,0,.55); --overlay-strong:rgba(0,0,0,.72);
@@ -395,8 +398,8 @@ body{
      暖色叠色，浓度不变 —— 视觉重量一样，色相回到暖灰家族里。 */
   /* 美化乙(2026-11-23): 纵深 —— 自上而下的微渐变 + 暖影 + 顶部一条受光高光,
      底色仍走 --ink 暖叠色家族(P2-7 口径不变), 行高 24→26 长读更松。 */
-  background:linear-gradient(180deg, rgba(236,228,211,.075), rgba(236,228,211,.045));
-  border:1px solid rgba(236,228,211,.10); border-radius:14px;
+  background:linear-gradient(180deg, var(--fill-grad-top), var(--fill-grad-bot));
+  border:1px solid var(--fill-2); border-radius:14px;
   box-shadow:0 4px 14px rgba(0,0,0,.28), inset 0 1px 0 rgba(242,221,171,.05);
   padding:10px 16px; font-size:calc(16px * var(--fs)); line-height:26px; word-break:break-word;
   transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
@@ -934,7 +937,7 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
   min-height:44px;
 }
 .voicebub .vb-ico{ display:inline-flex; color:var(--gold); }
-.voicebub .vb-bar{ width:64px; height:4px; border-radius:var(--r-hair); background:rgba(236,228,211,.14); overflow:hidden; }
+.voicebub .vb-bar{ width:64px; height:4px; border-radius:var(--r-hair); background:var(--fill-track); overflow:hidden; }
 .voicebub .vb-fg{width:100%;transform-origin:left;transform:scaleX(0); display:block; height:100%;  background:var(--gold); border-radius:var(--r-hair); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) linear; }
 .voicebub .vb-dur{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); min-width:28px; }
 .voicebub.playing{ border-color:var(--gold); color:var(--ink); }
@@ -1253,7 +1256,7 @@ button.charcard-hit:active{transform:none !important;}
 #ctxbar, .statline, .spec .v{ font-variant-numeric:tabular-nums; }
 /* 详情页画像: 完整展示画作, 不裁切 */
 .charhero{display:block; width:100%; max-height:340px; object-fit:contain; background:var(--bg2);
-  border-radius:var(--r-card); margin-bottom:12px; border:1px solid rgba(236,228,211,.10);
+  border-radius:var(--r-card); margin-bottom:12px; border:1px solid var(--fill-2);
   /* 美化己(2026-11-23): 装裱 —— 10px 留白作裱边 + 内描金线, 像挂轴上墙 */
   padding:10px; box-shadow:inset 0 0 0 1px var(--gold-a30), var(--shadow-s);}
 .charcover .big{font-family:var(--serif); font-size:calc(44px * var(--fs)); color:rgba(255,248,235,.92);

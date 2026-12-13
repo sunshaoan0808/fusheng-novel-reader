@@ -139,7 +139,7 @@ body:has(.chx) #topbar{ display:none; }
   -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
 .chx-acts{ position:absolute; top:calc(12px + env(safe-area-inset-top)); right:12px; z-index:var(--z-float); display:flex; gap:8px; }
 .chx-act{ display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 12px; border-radius:999px; cursor:pointer;
-  font-size:calc(12px * var(--fs)); color:var(--hero-ink-2); background:var(--scrim-hero); border:1px solid rgba(236,228,211,.22);
+  font-size:calc(12px * var(--fs)); color:var(--hero-ink-2); background:var(--scrim-hero); border:1px solid var(--hero-edge);
   -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
 .chx-act.on{ color:var(--hero-ink); border-color:var(--gold-a50); }
 .chx-txt{ position:absolute; left:18px; right:18px; bottom:14px; z-index:var(--z-base); }
