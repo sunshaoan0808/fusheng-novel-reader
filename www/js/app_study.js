@@ -249,6 +249,55 @@ function studyClearNotice(msg){
   if(!m || !__studyUI.notice) return;
   __studyUI.notice = __studyUI.notice.split(m).join("").replace(/\s+/g, " ").trim();
 }
+/* P0-02：保存结果必须可见。durableSaved=false 表示只在本次内存，刷新会丢；
+ * conflict 表示其他窗口已改写，本次没有覆盖。 */
+function studyDurableNotice(r){
+  if(!r) return;
+  if(r.conflict) studyNotice("学习进度已在其他窗口更新，本次修改没有写入；请重新载入，或先导出本地草稿。");
+  else if(r.durableSaved === false) studyNotice("本次修改只存在内存：本机存储不可用或已满，刷新后不会保留。请在「课程与设置」里导出学习数据。");
+}
+/* 全部学习数据导出：先走下载，失败再复制文本，不静默吞掉。 */
+window.studyExportData = ()=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.exportData !== "function"){
+    studyNotice("同修引擎未加载，无法导出。");
+    renderStudy();
+    return;
+  }
+  let data = null;
+  try{ data = ND_STUDY.exportData(); }catch(e){ data = null; }
+  if(!data){ studyNotice("导出失败：读取学习数据出错。"); renderStudy(); return; }
+  const text = JSON.stringify(data, null, 2);
+  const name = "fusheng-study-backup-" + new Date().toISOString().slice(0, 10) + ".json";
+  try{
+    if(typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL && typeof document !== "undefined"){
+      const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = name;
+      if(document.body && document.body.appendChild) document.body.appendChild(a);
+      a.click();
+      if(a.parentNode && a.parentNode.removeChild) a.parentNode.removeChild(a);
+      setTimeout(()=>{ try{ URL.revokeObjectURL(url); }catch(e){ /* ignore */ } }, 1000);
+      studyNotice("学习数据已导出：" + name + "。");
+      renderStudy();
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof copyText === "function"){ copyText(text, "学习数据已复制到剪贴板"); return; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __studyUI.feedback = "导出失败：当前环境不支持下载或复制。";
+  renderStudy();
+};
+/* 多标签：别的窗口改了同修数据时先提示；真正写入由引擎 revision 冲突拦截。 */
+try{
+  if(typeof window !== "undefined" && typeof window.addEventListener === "function"){
+    window.addEventListener("storage", function(e){
+      if(!e || !e.key || String(e.key).indexOf("nd_study") !== 0) return;
+      studyNotice("检测到另一窗口修改了学习数据；本页继续提交时不会覆盖更新的结果，请先重新载入或导出本地草稿。");
+      if(__studyUI.mount) renderStudy();
+    });
+  }
+}catch(e){ /* 测试/无窗口环境跳过 */ }
 function studyModeHTML(){
   const st = studyLLMStatus();
   const mode = studyMode();
@@ -1358,7 +1407,7 @@ window.studyReviewGrade = (grade)=>{
   ui.stats[g] += 1;
   ui.index += 1;
   ui.flipped = false;
-  ui.error = "";
+  ui.error = r.durableSaved === false ? "这张卡只在内存中更新：本机存储不可用或已满，刷新后会回到旧排期。" : "";
   if(ui.index >= ui.cards.length) ui.done = true;
   renderStudyReview();
 };
@@ -1826,6 +1875,9 @@ function studyToolsHTML(L, s){
     h += studyOriginHTML(L);
     h += studyModeHTML();
     h += studyCrewHTML(s);
+    h += `<div class="study-data-tools card"><div class="study-data-t">学习数据</div>`
+      + `<div class="hint">课程、进度、证据与日记只存在本机。换机或清理前先导出一份 JSON；导出不会修改现有数据。</div>`
+      + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyExportData()">导出学习数据</button></div></div>`;
   }
   return h + `</div>`;
 }
@@ -2177,6 +2229,7 @@ window.studySubmit = async ()=>{
   }
   __studyUI.feedback = (r && r.feedback) || "";
   __studyUI.hint = (r && r.hint) || "";
+  studyDurableNotice(r);
   if(r && r.llmFallback) studyNotice("LLM 判分暂不可用，已按规则判定。");
   __studyDraft = "";
   __studyUI.focus = true;
@@ -2198,6 +2251,7 @@ window.studyHint = ()=>{
   __studyUI.feedback = r.ok ? (r.feedback + "：" + r.text) : r.text;
   __studyUI.hint = "";
   __studyUI.focus = true;
+  studyDurableNotice(r);
   renderStudy();
 };
 window.studyExplain = ()=>{
@@ -2208,6 +2262,7 @@ window.studyExplain = ()=>{
   __studyUI.hint = "";
   __studyUI.notice = "";
   __studyUI.focus = true;
+  studyDurableNotice(r);
   renderStudy();
 };
 /* v13：中途下课。只发课后复盘，不动课程进度；同一次课只发一轮。 */
@@ -2235,6 +2290,7 @@ window.studyTakeBreak = async ()=>{
   else if(r && r.skipped === "already") __studyUI.notice = "这一节已经下过课了，不重复发。";
   else if(r && r.reason === "habit") __studyUI.notice = "习惯目标没有课堂复盘。";
   else __studyUI.notice = "已下课。";
+  studyDurableNotice(r);
   renderStudy();
 };
 window.studyRestart = async ()=>{
@@ -2242,8 +2298,12 @@ window.studyRestart = async ()=>{
   if(typeof uiConfirm !== "function") return;
   if(!(await uiConfirm("重学一遍", "清空本课进度与证据，从头再学一遍？", "清空"))) return;
   ND_STUDY.reset();
+  let resetInfo = null;
+  try{ resetInfo = ND_STUDY.lastMaintenance ? ND_STUDY.lastMaintenance() : null; }catch(e){ resetInfo = null; }
   __studyUI.selected = ""; __studyUI.forecast = false; __studyUI.dofMode = "factors"; __studyUI.stepId = "";
   __studyUI.feedback = ""; __studyUI.hint = ""; __studyUI.notice = ""; __studyDraft = "";
+  if(resetInfo && resetInfo.action === "reset" && !resetInfo.ok)
+    __studyUI.notice = "重学已开始，但旧进度归档或删除未完全成功：" + (resetInfo.error || "本机存储异常") + "。请导出学习数据。";
   __studyUI.tutorKey = ""; __studyUI.tutorText = ""; __studyUI.tutorSource = "";
   __studyUI.habitText = ""; __studyUI.habitMsg = ""; __studyUI.habitBusy = false;
   showStudy();

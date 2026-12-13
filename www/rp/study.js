@@ -23,6 +23,17 @@ var DIARY_KEY = "rp_wire_diary_v1";      /* 现有日记存储（createDiary 快
 var PROFILE_NOTE_KEY = "nd_study_profile_note"; /* v8：导师寄语缓存（只清它，不动课程进度） */
 var TUTOR_KEY = "nd_study_tutor_v1";     /* v16：内置课的讲师选择（课程库里的课直接写 tutorRef） */
 
+/* v18（P0-01/02/03）：数据与命令契约版本、迁移/备份/归档键。
+ * 契约见 docs/study-contracts.md；旧键只读，迁移先影子后提交。 */
+var COURSE_SCHEMA = 2;
+var SESSION_SCHEMA = 2;
+var MIGRATION_MANIFEST_KEY = "nd_study_migration_manifest_v1";
+var RECOVERY_KEY = "nd_study_recovery_v1";
+var SHADOW_PREFIX = "nd_study_migration_shadow:";
+var CORRUPT_PREFIX = "nd_study_corrupt:";
+var ARCHIVE_PREFIX = "nd_study_archive:";
+var lastMaintenance = null;              /* 最近一次迁移/归档/删除结果（只读诊断） */
+
 /* v8：学习者画像口径。样本少于 3 个知识点时不生成结论，也不注入导师 prompt。 */
 var PROFILE_MIN_KPS = 3;
 var PROFILE_STUCK_LIMIT = 5;
@@ -256,21 +267,231 @@ function rawGetKey(k){
   if(st){ try{ var v = st.getItem(k); if(v != null) return v; }catch(e){ /* ignore */ } }
   return (k in memory) ? memory[k] : null;
 }
-/* 写盘失败（配额/禁用）返回 false；课程库/进度写入据此明确报错，不静默截断。 */
-function rawSetKey(k, v){
-  memory[k] = v; /* 当前会话始终可续 */
-  var st = store();
-  if(!st) return true;
-  try{ st.setItem(k, v); delete dirty[k]; return true; }
-  catch(e){ dirty[k] = 1; return false; }
+/* 内容摘要：只用于 revision/去重，不做安全哈希。 */
+function revisionOf(raw){
+  var s = String(raw == null ? "" : raw), h = 5381;
+  for(var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + "-" + s.length.toString(36);
 }
+function storageModeOf(st){ return st ? "localStorage" : "memory"; }
+function storageErrorText(e){
+  var name = String(e && e.name || "");
+  var msg = String(e && e.message || e || "");
+  if(/quota/i.test(name + msg) || (e && (e.code === 22 || e.code === 1014))) return "存储空间已满";
+  if(/security|denied|notallowed/i.test(name + msg)) return "本机存储被禁用";
+  return msg || "本机存储写入失败";
+}
+/* 统一写入口：ok=本次会话可继续；durableSaved=确认落盘。无 storage 不得报已落盘。 */
+function writeKey(k, v){
+  var st = store();
+  memory[k] = v;
+  if(!st){
+    dirty[k] = 1;
+    return { ok: true, durableSaved: false, storageMode: "memory", revision: revisionOf(v), conflict: false, error: null };
+  }
+  try{
+    st.setItem(k, v);
+    delete dirty[k];
+    return { ok: true, durableSaved: true, storageMode: "localStorage", revision: revisionOf(v), conflict: false, error: null };
+  }catch(e){
+    dirty[k] = 1;
+    return { ok: false, durableSaved: false, storageMode: "localStorage", revision: revisionOf(v), conflict: false, error: storageErrorText(e) };
+  }
+}
+/* 兼容旧调用：只需要“本次会话可继续”的布尔值。新代码用 writeKey 取 durableSaved。 */
+function rawSetKey(k, v){ return writeKey(k, v).ok; }
 function rawDelKey(k){
   var st = store();
-  if(st){ try{ st.removeItem(k); }catch(e){ /* ignore */ } }
+  var rev = rawGetKey(k) == null ? "" : revisionOf(rawGetKey(k));
+  if(st){
+    try{ st.removeItem(k); }
+    catch(e){
+      return { ok: false, durableSaved: false, storageMode: "localStorage", revision: rev, error: storageErrorText(e) };
+    }
+  }
   delete memory[k];
   delete dirty[k];
+  return { ok: true, durableSaved: !!st, storageMode: storageModeOf(st), revision: rev, error: null };
+}
+function storageStatus(){
+  var st = store();
+  return { mode: storageModeOf(st), available: !!st, durable: !!st };
 }
 function _setStorage(s){ overrideStore = s || null; }
+
+/* ---------- v18：迁移 manifest / 坏数据备份 / 归档 / 导出 ---------- */
+function allStorageKeys(){
+  var seen = {}, out = [];
+  var st = store();
+  if(st){
+    try{
+      for(var i = 0; i < st.length; i++){
+        var k = st.key(i);
+        if(k && !seen[k]){ seen[k] = 1; out.push(k); }
+      }
+    }catch(e){ /* 某些 WebView 的 key 枚举不可用，退回内存键 */ }
+  }
+  for(var m in memory) if(!seen[m]){ seen[m] = 1; out.push(m); }
+  return out;
+}
+function readManifest(){
+  var m = null;
+  try{ m = JSON.parse(rawGetKey(MIGRATION_MANIFEST_KEY) || "null"); }catch(e){ m = null; }
+  if(!m || typeof m !== "object" || m.version !== 1 || !m.migrations || typeof m.migrations !== "object")
+    m = { version: 1, migrations: {} };
+  return m;
+}
+function migrationCommitted(id){ return !!readManifest().migrations[id]; }
+function commitMigration(id, info){
+  var m = readManifest();
+  if(m.migrations[id]) return true;
+  m.migrations[id] = {
+    committedAt: Date.now(),
+    sourceHash: String(info && info.sourceHash || ""),
+    targetHash: String(info && info.targetHash || ""),
+    targetKey: String(info && info.targetKey || ""),
+    bytes: Math.max(0, parseInt(info && info.bytes, 10) || 0)
+  };
+  var json = JSON.stringify(m);
+  var prev = (MIGRATION_MANIFEST_KEY in memory) ? memory[MIGRATION_MANIFEST_KEY] : null;
+  var w = writeKey(MIGRATION_MANIFEST_KEY, json);
+  if(!w.ok || rawGetKey(MIGRATION_MANIFEST_KEY) !== json){
+    /* 提交失败不得在内存里留下“已提交”的假 manifest。 */
+    if(prev == null) delete memory[MIGRATION_MANIFEST_KEY]; else memory[MIGRATION_MANIFEST_KEY] = prev;
+    delete dirty[MIGRATION_MANIFEST_KEY];
+    return false;
+  }
+  return true;
+}
+function readRecovery(){
+  var r = null;
+  try{ r = JSON.parse(rawGetKey(RECOVERY_KEY) || "null"); }catch(e){ r = null; }
+  if(!r || typeof r !== "object") r = {};
+  if(!Array.isArray(r.corrupt)) r.corrupt = [];
+  if(!Array.isArray(r.deleted)) r.deleted = [];
+  return r;
+}
+function writeRecovery(r){ return writeKey(RECOVERY_KEY, JSON.stringify(r)); }
+/* 坏 JSON 不覆盖原键：原串另存，同一源摘要只备份一次。 */
+function backupCorrupt(key, raw, reason){
+  var hash = revisionOf(raw);
+  var backupKey = CORRUPT_PREFIX + revisionOf(key) + ":" + hash;
+  var rec = readRecovery();
+  for(var i = 0; i < rec.corrupt.length; i++) if(rec.corrupt[i].backupKey === backupKey) return backupKey;
+  var w = writeKey(backupKey, raw);
+  rec.corrupt.push({
+    id: hash, key: key, reason: String(reason || "bad-json"),
+    backupKey: w.ok ? backupKey : "", bytes: String(raw || "").length,
+    backupFailed: !w.ok, at: Date.now()
+  });
+  writeRecovery(rec);
+  lastMaintenance = { action: "backup-corrupt", key: key, backupKey: w.ok ? backupKey : "", ok: w.ok, at: Date.now() };
+  return w.ok ? backupKey : "";
+}
+/* 影子写入 → 回读校验 → 写目标 → 回读校验 → 最后提交 manifest。
+ * 任一步失败都不提交；旧键/旧目标保持可读，下次启动重试。 */
+function migrateShadow(id, srcRaw, targetKey, buildJson, verify){
+  if(migrationCommitted(id)) return { ok: true, skipped: true };
+  var json = null;
+  try{ json = buildJson(); }catch(e){ json = null; }
+  if(json == null){
+    return { ok: false, error: "build-failed" };
+  }
+  var shadowKey = SHADOW_PREFIX + id;
+  var w = writeKey(shadowKey, json);
+  if(!w.ok){
+    try{ rawDelKey(shadowKey); }catch(e){ /* ignore */ }
+    return { ok: false, error: w.error || "shadow-write-failed" };
+  }
+  var back = rawGetKey(shadowKey);
+  if(back !== json || (verify && !verify(back))){
+    try{ rawDelKey(shadowKey); }catch(e){ /* ignore */ }
+    return { ok: false, error: "shadow-verify-failed" };
+  }
+  var wt = writeKey(targetKey, json);
+  if(!wt.ok){
+    try{ rawDelKey(shadowKey); }catch(e){ /* ignore */ }
+    return { ok: false, error: wt.error || "target-write-failed" };
+  }
+  if(rawGetKey(targetKey) !== json){
+    return { ok: false, error: "target-verify-failed" };
+  }
+  if(!commitMigration(id, { targetKey: targetKey, sourceHash: revisionOf(srcRaw), targetHash: revisionOf(json), bytes: json.length })){
+    /* 目标可能已写但 manifest 未提交：保留目标，重启重做；不重复归档/run。 */
+    return { ok: false, error: "manifest-write-failed" };
+  }
+  try{ rawDelKey(shadowKey); }catch(e){ /* ignore */ }
+  lastMaintenance = { action: "migrate", id: id, targetKey: targetKey, ok: true, at: Date.now() };
+  return { ok: true, json: json };
+}
+/* 归档旧 run/旧版本：内容 hash 去重，写失败不假装成功。 */
+function archiveRaw(lessonId, raw, reason){
+  if(raw == null) return { ok: true, skipped: true };
+  var hash = revisionOf(raw);
+  var key = ARCHIVE_PREFIX + lessonId + ":" + hash;
+  if(rawGetKey(key) != null) return { ok: true, dedup: true, archiveKey: key };
+  var obj = null;
+  try{ obj = JSON.parse(raw); }catch(e){ obj = null; }
+  var payload = (obj && typeof obj === "object" && !Array.isArray(obj))
+    ? Object.assign({}, obj, { _archiveReason: String(reason || "archive"), _archivedAt: Date.now() })
+    : { _archiveReason: String(reason || "archive"), _archivedAt: Date.now(), _raw: String(raw) };
+  var w = writeKey(key, JSON.stringify(payload));
+  lastMaintenance = { action: "archive", lessonId: lessonId, archiveKey: key, ok: w.ok, durableSaved: w.durableSaved, error: w.error, at: Date.now() };
+  return { ok: w.ok, dedup: false, archiveKey: key, durableSaved: w.durableSaved, error: w.error };
+}
+function archivesFor(lessonId){
+  var prefix = ARCHIVE_PREFIX + String(lessonId) + ":";
+  var out = [];
+  allStorageKeys().forEach(function(k){
+    if(k.indexOf(prefix) !== 0) return;
+    var raw = rawGetKey(k);
+    var s = null;
+    try{ s = JSON.parse(raw); }catch(e){ s = null; }
+    out.push({
+      archiveKey: k,
+      lessonId: String(lessonId),
+      lessonRunId: s && s.lessonRunId ? String(s.lessonRunId) : "",
+      startedAt: s && s.startedAt ? parseInt(s.startedAt, 10) || 0 : 0,
+      savedAt: s && s._archivedAt ? parseInt(s._archivedAt, 10) || 0 : 0,
+      reason: s && s._archiveReason ? String(s._archiveReason) : "",
+      sourceHash: k.slice(prefix.length)
+    });
+  });
+  out.sort(function(a, b){ return (b.savedAt || 0) - (a.savedAt || 0); });
+  return out;
+}
+function orphanProgress(){
+  var out = [];
+  allStorageKeys().forEach(function(k){
+    if(k.indexOf(KEY_PREFIX) !== 0) return;
+    var id = k.slice(KEY_PREFIX.length);
+    if(!id || id === LESSON.id) return;
+    if(!courseById(id)) out.push(id);
+  });
+  return out;
+}
+function recoverable(){
+  var rec = readRecovery();
+  return {
+    corrupt: rec.corrupt.slice(),
+    deleted: rec.deleted.slice(),
+    orphans: orphanProgress(),
+    archives: allStorageKeys().filter(function(k){ return k.indexOf(ARCHIVE_PREFIX) === 0; }).map(function(k){
+      var s = null;
+      try{ s = JSON.parse(rawGetKey(k)); }catch(e){ s = null; }
+      return { archiveKey: k, lessonRunId: s && s.lessonRunId ? String(s.lessonRunId) : "", savedAt: s && s._archivedAt ? parseInt(s._archivedAt, 10) || 0 : 0, reason: s && s._archiveReason ? String(s._archiveReason) : "" };
+    }),
+    migrations: readManifest().migrations
+  };
+}
+function exportData(){
+  var keys = {};
+  allStorageKeys().forEach(function(k){
+    if(k.indexOf("nd_study") === 0 || k === DIARY_KEY) keys[k] = rawGetKey(k);
+  });
+  return { version: 1, exportedAt: Date.now(), storage: storageStatus(), keys: keys };
+}
+function lastMaintenanceResult(){ return lastMaintenance ? clone(lastMaintenance) : null; }
 
 /* ---------- v4：每日学习活动（nd_study_activity） ----------
  * 结构：{ version:1, days:{ "YYYY-MM-DD": { "<lessonId>": 步数 } }, updatedAt }
@@ -583,8 +804,8 @@ function reviewChatOn(){
   return v !== "0";
 }
 function setReviewChatOn(on){
-  var ok = rawSetKey(REVIEW_CHAT_KEY, on === false ? "0" : "1");
-  return { ok: ok, on: reviewChatOn() };
+  var w = writeKey(REVIEW_CHAT_KEY, on === false ? "0" : "1");
+  return { ok: w.ok, on: reviewChatOn(), durableSaved: w.durableSaved, error: w.error };
 }
 function reviewTokenOf(s){
   if(!s) return "";
@@ -915,8 +1136,8 @@ function finishReviewChat(lessonId, token, now, round, group, ctx, L){
   var wr = reviewAppend(group.key, msgs);
   if(!wr.ok){
     s.reviewChat.status = "failed";
-    save(s);
-    return { ok: false, reason: "write" };
+    var wf = save(s);
+    return { ok: false, reason: "write", durableSaved: wf.durableSaved, error: wf.error };
   }
   s.reviewChat = {
     token: token, status: "posted", at: now, runId: s.reviewChat.runId,
@@ -931,8 +1152,8 @@ function finishReviewChat(lessonId, token, now, round, group, ctx, L){
       askedAt: now, awaiting: true, source: round.source
     }
   };
-  save(s);
-  return { ok: true, status: "posted", roundId: roundId, source: round.source, groupKey: group.key, messages: msgs };
+  var wp = save(s);
+  return { ok: true, status: "posted", roundId: roundId, source: round.source, groupKey: group.key, messages: msgs, durableSaved: wp.durableSaved };
 }
 function reviewCore(lessonId, now, opts){
   opts = opts || {};
@@ -947,16 +1168,16 @@ function reviewCore(lessonId, now, opts){
     return Promise.resolve({ ok: true, skipped: "already", status: s.reviewChat.status });
   if(!reviewChatOn()){
     s.reviewChat = { token: token, status: "off", at: now };
-    save(s);
-    return Promise.resolve({ ok: true, skipped: "off" });
+    var wo = save(s);
+    return Promise.resolve({ ok: true, skipped: "off", durableSaved: wo.durableSaved });
   }
   var runId = bagRunIdOf(L);
   var roles = reviewRolesFor(s, L);
   var group = reviewPickGroup(runId, roles);
   if(!group){
     s.reviewChat = { token: token, status: "no-group", at: now, runId: runId };
-    save(s);
-    return Promise.resolve({ ok: true, skipped: "no-group", runId: runId });
+    var wn = save(s);
+    return Promise.resolve({ ok: true, skipped: "no-group", runId: runId, durableSaved: wn.durableSaved });
   }
   s.reviewChat = {
     token: token, status: "pending", at: now, runId: runId, groupKey: group.key,
@@ -969,11 +1190,12 @@ function reviewCore(lessonId, now, opts){
   }).catch(function(e){
     console.warn("[fusheng]", e && e.message || e);
     var cur = readSession(lessonId);
+    var we = null;
     if(cur && cur.reviewChat && cur.reviewChat.token === token){
       cur.reviewChat.status = "failed";
-      save(cur);
+      we = save(cur);
     }
-    return { ok: false, reason: "error" };
+    return { ok: false, reason: "error", durableSaved: we ? we.durableSaved : false };
   });
 }
 function reviewAfterClass(lessonId, now){
@@ -1091,8 +1313,9 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   tc.answeredAt = now;
   tc.answer = String(text || "").slice(0, 500);
   cur.reviewChat.status = "answered";
-  save(cur);
+  var wa = save(cur);
   return {
+    durableSaved: wa.durableSaved,
     ok: true, handled: true, verdict: verdict, correct: correct, judgeSource: judgeSource,
     reply: {
       mid: "m" + now.toString(36) + Math.random().toString(36).slice(2, 8),
@@ -1204,6 +1427,8 @@ function parseMaterial(text, title){
 function normalizeCourse(c){
   if(!c || typeof c !== "object" || !c.id) return null;
   c.version = 1;
+  c.schemaVersion = COURSE_SCHEMA;
+  c.kpVersion = Math.max(0, parseInt(c.kpVersion, 10) || 0);
   c.id = String(c.id);
   c.title = String(c.title || "未命名教材").slice(0, 120);
   c.builtin = false;
@@ -1224,33 +1449,81 @@ function normalizeCourse(c){
         : []
     }
     : null;
+  /* v18：讲师身份统一；classic_tutor/1 的 kind/cardId/subject 先预留，旧数据按 novel 推断。 */
   c.tutorRef = (c.tutorRef && typeof c.tutorRef === "object" && c.tutorRef.name)
-    ? { pkgId: String(c.tutorRef.pkgId || ""), name: String(c.tutorRef.name).slice(0, 40), novel: String(c.tutorRef.novel || "") }
+    ? {
+      pkgId: String(c.tutorRef.pkgId || ""),
+      name: String(c.tutorRef.name).slice(0, 40),
+      novel: String(c.tutorRef.novel || ""),
+      kind: c.tutorRef.kind === "historical" ? "historical" : (c.tutorRef.novel ? "novel" : String(c.tutorRef.kind || "novel")),
+      cardId: String(c.tutorRef.cardId || ""),
+      subject: String(c.tutorRef.subject || ""),
+      sourceLabel: String(c.tutorRef.sourceLabel || "")
+    }
     : null;
   return c;
 }
-function readCourses(){
+var coursesBaseline = null;
+var migrationKnown = {}; /* 本次会话已确认无需迁移的 id：纯读查询不写 manifest */
+function readCoursesState(){
   var raw = null;
-  try{ raw = rawGetKey(COURSES_KEY); }catch(e){ return []; }
-  if(!raw) return [];
-  try{
-    var arr = JSON.parse(raw);
-    if(!Array.isArray(arr)) return [];
-    return arr.map(normalizeCourse).filter(Boolean);
-  }catch(e){ return []; }
+  try{ raw = rawGetKey(COURSES_KEY); }catch(e){ return { list: [], status: "unavailable" }; }
+  if(!raw){ coursesBaseline = ""; return { list: [], status: "empty" }; }
+  var arr = null;
+  try{ arr = JSON.parse(raw); }catch(e){ arr = null; }
+  if(!Array.isArray(arr)){
+    var backupKey = backupCorrupt(COURSES_KEY, raw, "courses-json");
+    coursesBaseline = revisionOf(raw);
+    return { list: [], status: "corrupt", backupKey: backupKey };
+  }
+  var list = arr.map(normalizeCourse).filter(Boolean);
+  var migId = "courses-normalize-v2";
+  if(!migrationKnown[migId] && !migrationCommitted(migId)){
+    var json = JSON.stringify(list);
+    if(json !== raw || rawGetKey(SHADOW_PREFIX + migId) != null){
+      var mr = migrateShadow(migId, raw, COURSES_KEY, function(){ return json; }, function(back){
+        try{
+          var a = JSON.parse(back);
+          if(!Array.isArray(a) || a.length !== list.length) return false;
+          for(var i = 0; i < list.length; i++) if(!a[i] || a[i].id !== list[i].id) return false;
+          return true;
+        }catch(e2){ return false; }
+      });
+      if(mr.ok) migrationKnown[migId] = 1;
+    }else{
+      /* 已是目标结构：只记内存，不为了“已迁移”写盘（档案/书架读查询保持只读）。 */
+      migrationKnown[migId] = 1;
+    }
+  }
+  coursesBaseline = revisionOf(rawGetKey(COURSES_KEY) || "");
+  return { list: list, status: "ok" };
 }
-function writeCourses(list){
+function readCourses(){ return readCoursesState().list; }
+function writeCourses(list, opts){
+  opts = opts || {};
   var json = JSON.stringify(list);
   var bytes = utf8Len(json);
-  if(bytes > COURSE_STORE_MAX) return { ok: false, error: "课程库超出存储上限（约 1 MB），请缩短教材或删除旧课程。" };
-  var prev = (COURSES_KEY in memory) ? memory[COURSES_KEY] : null;
-  var w = rawSetKey(COURSES_KEY, json);
-  if(!w){
-    /* 写盘失败时回滚内存副本，别让界面误以为已经保存。 */
-    if(prev == null) delete memory[COURSES_KEY]; else memory[COURSES_KEY] = prev;
-    return { ok: false, error: "保存失败：本机存储空间不足或被禁用，教材没有被写入。" };
+  var mode = storageStatus().mode;
+  if(bytes > COURSE_STORE_MAX)
+    return { ok: false, durableSaved: false, storageMode: mode, revision: revisionOf(json), error: "课程库超出存储上限（约 1 MB），请缩短教材或删除旧课程。" };
+  var prevRaw = rawGetKey(COURSES_KEY);
+  var cur = revisionOf(prevRaw || "");
+  /* 跨标签：读后写前发现盘上 revision 已变，拒绝旧快照覆盖。 */
+  if(!opts.force && coursesBaseline != null && !dirty[COURSES_KEY] && prevRaw != null && cur !== coursesBaseline){
+    return {
+      ok: false, durableSaved: false, storageMode: mode, revision: cur, conflict: true,
+      error: "课程库已被其他窗口修改，请刷新后重试（本次修改未写入）。"
+    };
   }
-  return { ok: true, bytes: bytes };
+  var w = writeKey(COURSES_KEY, json);
+  if(!w.ok){
+    /* 写盘失败时回滚内存副本，别让界面误以为已经保存。 */
+    if(prevRaw == null) delete memory[COURSES_KEY]; else memory[COURSES_KEY] = prevRaw;
+    delete dirty[COURSES_KEY];
+    return { ok: false, durableSaved: false, storageMode: w.storageMode, revision: revisionOf(prevRaw || ""), error: "保存失败：" + (w.error || "本机存储空间不足或被禁用") + "，教材没有被写入。" };
+  }
+  coursesBaseline = w.revision;
+  return { ok: true, bytes: bytes, durableSaved: w.durableSaved, storageMode: w.storageMode, revision: w.revision, error: null };
 }
 function courseById(id){
   var list = readCourses();
@@ -1314,8 +1587,8 @@ function importCourse(data){
   });
   list.push(course);
   var w = writeCourses(list);
-  if(!w.ok) return { ok: false, error: w.error };
-  return { ok: true, course: clone(course) };
+  if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
+  return { ok: true, course: clone(course), durableSaved: w.durableSaved, revision: w.revision };
 }
 function deleteCourse(id){
   if(id === LESSON.id) return { ok: false, error: "内置课程不能删除。" };
@@ -1324,12 +1597,20 @@ function deleteCourse(id){
   if(next.length === list.length) return { ok: false, error: "课程不存在。" };
   var wasActive = rawGetKey(ACTIVE_KEY) === id;
   var w = writeCourses(next);
-  if(!w.ok) return { ok: false, error: w.error };
-  rawDelKey(KEY_PREFIX + id);
+  if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
+  /* v18：进度删除失败不假报成功；残留键作为可恢复孤儿保留，不暗中清掉。 */
+  var del = rawDelKey(KEY_PREFIX + id);
   delete sourceCache[id];
   try{ dropActivityLesson(id); }catch(e){ /* 活动清理失败不阻塞删课 */ }
   if(wasActive) rawSetKey(ACTIVE_KEY, LESSON.id);
-  return { ok: true };
+  if(!del.ok){
+    lastMaintenance = { action: "delete-course", lessonId: id, deleted: false, error: del.error, at: Date.now() };
+    return {
+      ok: false, partial: true, durableSaved: false, error: "课程已从列表移除，但进度删除失败（" + (del.error || "本机存储拒绝删除") + "）；残留进度可在恢复列表导出。"
+    };
+  }
+  lastMaintenance = { action: "delete-course", lessonId: id, deleted: true, durableSaved: del.durableSaved, at: Date.now() };
+  return { ok: true, durableSaved: !!(w.durableSaved && del.durableSaved) };
 }
 
 /* ---------- v10：目标模板（创作陪练 / 备课同修 / 习惯养成） ----------
@@ -1731,12 +2012,22 @@ function kpTemplate(lesson){
   (lesson.kps || []).forEach(function(kp){ out[kp.id] = { state: "new", hints: 0, attempts: 0, explained: false, verified: false }; });
   return out;
 }
+function newLessonRunId(lessonId, now){
+  return "run-" + String(lessonId || "lesson").replace(/[^\w-]/g, "").slice(0, 40)
+    + "-" + (now || Date.now()).toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+}
+function legacyLessonRunId(lessonId, startedAt){
+  return "legacy-" + String(lessonId || "lesson") + "-" + (parseInt(startedAt, 10) || 0);
+}
 function newSession(now, lessonId){
   now = now || Date.now();
   var L = lessonId ? lessonById(lessonId) : currentLesson();
   return {
     version: 2,
+    schemaVersion: SESSION_SCHEMA,
     lessonId: L ? L.id : LESSON.id,
+    lessonRunId: newLessonRunId(L ? L.id : LESSON.id, now),
+    previousRunId: "",
     startedAt: now,
     updatedAt: now,
     completedAt: 0,
@@ -1759,6 +2050,10 @@ function normalize(s, lesson){
   if(!s.lessonId) s.lessonId = lesson.id; /* v1 旧数据没有 lessonId */
   if(s.lessonId !== lesson.id) return null;
   s.version = 2;
+  s.schemaVersion = SESSION_SCHEMA;
+  /* v18：legacy 课次身份稳定派生，重复启动不随机换 ID。 */
+  if(!s.lessonRunId) s.lessonRunId = legacyLessonRunId(lesson.id, s.startedAt);
+  if(typeof s.previousRunId !== "string") s.previousRunId = "";
   if(!s.kps || typeof s.kps !== "object") s.kps = kpTemplate(lesson);
   lesson.kps.forEach(function(kp){
     if(!s.kps[kp.id]) s.kps[kp.id] = { state: "new", hints: 0, attempts: 0, explained: false, verified: false };
@@ -1790,26 +2085,76 @@ function normalize(s, lesson){
   if(typeof s.phase !== "string") s.phase = s.completedAt ? "done" : "ask";
   return s;
 }
+var sessionBaselines = {}; /* 每个进度键读取时的 revision，用于拒绝旧快照覆盖 */
+function verifySessionJson(json, lessonId){
+  try{
+    var s = JSON.parse(json);
+    return !!(s && s.lessonId === lessonId && s.kps && typeof s.kps === "object" && Array.isArray(s.evidence) && Array.isArray(s.reviews));
+  }catch(e){ return false; }
+}
 function readSession(lessonId){
   var L = lessonById(lessonId);
   if(!L || !L.kps || !L.kps.length) return null;
-  var raw = rawGetKey(progressKey(lessonId));
-  var migrated = false;
+  var targetKey = progressKey(lessonId);
+  var raw = rawGetKey(targetKey);
+  var legacy = false;
   if(raw == null && lessonId === LESSON.id){
     raw = rawGetKey(KEY); /* v1 只有 DOE 一课，旧键必然属于内置课 */
-    migrated = raw != null;
+    legacy = raw != null;
   }
-  if(!raw) return null;
-  try{
-    var s = normalize(JSON.parse(raw), L);
-    if(s && migrated) rawSetKey(progressKey(lessonId), JSON.stringify(s));
-    return s;
-  }catch(e){ return null; }
+  if(!raw){
+    delete sessionBaselines[targetKey];
+    return null;
+  }
+  var s = null;
+  try{ s = normalize(JSON.parse(raw), L); }catch(e){ s = null; }
+  if(!s){
+    /* 坏进度不覆盖：原串备份后返回空，后续可导出恢复。 */
+    backupCorrupt(targetKey, raw, "session-json");
+    delete sessionBaselines[targetKey];
+    return null;
+  }
+  var migId = "session-v2:" + lessonId;
+  if(!migrationKnown[migId] && !migrationCommitted(migId)){
+    var json = JSON.stringify(s);
+    if(legacy || raw !== json || rawGetKey(SHADOW_PREFIX + migId) != null){
+      var mr = migrateShadow(migId, raw, targetKey, function(){ return json; }, function(back){
+        return verifySessionJson(back, lessonId);
+      });
+      if(mr.ok) migrationKnown[migId] = 1;
+    }else{
+      /* 当前代码写入的进度已是目标结构：读查询不补写 manifest。 */
+      migrationKnown[migId] = 1;
+    }
+  }
+  var stored = rawGetKey(targetKey);
+  sessionBaselines[targetKey] = stored == null ? null : revisionOf(stored);
+  return s;
 }
-/* 返回是否成功落盘；调用方（answer/hint 等）把失败透传给页面提示。 */
-function save(s){
+/* 统一保存：返回 repository 结果；expectedRevision 缺省用读取 baseline。
+ * 旧调用方只读 .ok 仍兼容；页面读 .durableSaved 显示未保存横幅。 */
+function save(s, expectedRevision, opts){
+  opts = opts || {};
+  if(!s || !s.lessonId) return { ok: false, durableSaved: false, storageMode: storageStatus().mode, revision: "", conflict: false, error: "无课次身份" };
   s.updatedAt = Date.now();
-  return rawSetKey(progressKey(s.lessonId), JSON.stringify(s));
+  var key = progressKey(s.lessonId);
+  var storedRev = revisionOf(rawGetKey(key) || "");
+  var expected = (expectedRevision === undefined || expectedRevision === null)
+    ? sessionBaselines[key]
+    : String(expectedRevision);
+  if(!opts.force && !dirty[key] && expected != null && expected !== "" && storedRev !== expected){
+    return {
+      ok: false, durableSaved: false, storageMode: storageStatus().mode,
+      revision: storedRev, conflict: true,
+      error: "学习进度已在其他窗口更新，本次修改未写入；请重新载入或先导出本地草稿。"
+    };
+  }
+  var json = JSON.stringify(s);
+  var w = writeKey(key, json);
+  if(w.durableSaved) sessionBaselines[key] = w.revision;
+  else if(w.ok) sessionBaselines[key] = revisionOf(json); /* memory：本次会话可续 */
+  else sessionBaselines[key] = storedRev;
+  return w;
 }
 function load(){
   return readSession(readActiveId());
@@ -1817,9 +2162,12 @@ function load(){
 function start(now, lessonId){
   var L = lessonId ? lessonById(lessonId) : currentLesson();
   if(!L || !L.kps || !L.kps.length) return null;
+  var prev = readSession(L.id);
+  if(prev) archiveRaw(L.id, JSON.stringify(prev), "start-overwrite");
   var s = newSession(now, L.id);
+  s.previousRunId = prev ? String(prev.lessonRunId || "") : "";
   s.kps[L.kps[0].id].state = "asking";
-  save(s);
+  save(s, null, { force: true });
   return s;
 }
 function startLesson(id, now){
@@ -1836,11 +2184,18 @@ function reset(){
   var L = currentLesson();
   var prev = readSession(L.id);
   var crew = prev && prev.crew ? clone(prev.crew) : null; /* v7：重学保留课堂编组 */
-  rawDelKey(progressKey(L.id));
+  var archived = prev ? archiveRaw(L.id, JSON.stringify(prev), "restart") : { ok: true, skipped: true };
+  var del = rawDelKey(progressKey(L.id));
   if(L.id === LESSON.id) rawDelKey(KEY); /* 旧键同属内置课，重置时一并清掉，避免又迁回旧进度 */
   var s = L.kps && L.kps.length ? newSession(Date.now(), L.id) : null;
   if(s && crew) s.crew = crew;
-  if(s) save(s);
+  if(s && prev) s.previousRunId = String(prev.lessonRunId || "");
+  if(s) save(s, null, { force: true });
+  lastMaintenance = {
+    action: "reset", ok: !!(archived && archived.ok && del && del.ok),
+    archived: !!(archived && archived.ok), archiveKey: archived && archived.archiveKey || "",
+    deleted: !!(del && del.ok), error: (del && del.error) || (archived && archived.error) || null, at: Date.now()
+  };
   return s;
 }
 
@@ -2212,7 +2567,7 @@ function readTutorOverrides(){
   }catch(e){ return {}; }
 }
 function writeTutorOverrides(m){
-  return rawSetKey(TUTOR_KEY, JSON.stringify(m || {}));
+  return writeKey(TUTOR_KEY, JSON.stringify(m || {}));
 }
 function tutorOverrideOf(lessonId){
   var m = readTutorOverrides();
@@ -2266,7 +2621,8 @@ function setCourseTutor(lessonId, tutor){
   if(L.builtin || L.id === LESSON.id){
     var m = readTutorOverrides();
     if(ref) m[L.id] = ref; else delete m[L.id];
-    if(!writeTutorOverrides(m)) return { ok: false, error: "保存失败：本机存储空间不足或被禁用。" };
+    var tw = writeTutorOverrides(m);
+    if(!tw.ok) return { ok: false, durableSaved: false, error: "保存失败：" + (tw.error || "本机存储空间不足或被禁用") };
   } else {
     var list = readCourses(), idx = -1;
     for(var i = 0; i < list.length; i++) if(list[i].id === L.id){ idx = i; break; }
@@ -2277,11 +2633,14 @@ function setCourseTutor(lessonId, tutor){
     list[idx].tutor = ref ? ref.name : defaultTutorName(Object.assign({}, list[idx], { tutor: "" }));
     list[idx].updatedAt = Date.now();
     var w = writeCourses(list);
-    if(!w.ok) return { ok: false, error: w.error };
+    if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
+    var next = lessonById(L.id) || L;
+    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+      persona: tutorPersonaFor(next) };
   }
-  var next = lessonById(L.id) || L;
-  return { ok: true, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
-    persona: tutorPersonaFor(next) };
+  var cur = lessonById(L.id) || L;
+  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+    persona: tutorPersonaFor(cur) };
 }
 
 /* ---------- v7：课堂编组（经典收录 → 陪练/考官/记录员） ---------- */
@@ -2863,6 +3222,15 @@ function applyExtraction(courseId, items, meta){
   var full = src ? src.full : sections.map(function(s){ return s.text; }).join("\n\n");
   var v = validateKnowledge(items, full);
   if(!v.items.length) return { ok: false, error: "没有通过引文校验的知识点，课程未生成。", dropped: v.dropped };
+  /* v18：重抽先归档旧进度，再生成新 kpVersion；归档失败则中止，旧证据不被覆盖。 */
+  var progressK = progressKey(course.id);
+  var oldRaw = rawGetKey(progressK);
+  var archive = { ok: true, skipped: true };
+  var replacing = !!(course.kps && course.kps.length);
+  if(oldRaw){
+    archive = archiveRaw(course.id, oldRaw, replacing ? "reextract" : "extract");
+    if(!archive.ok) return { ok: false, error: "旧进度归档失败（" + (archive.error || "存储空间不足") + "），课程未重抽。" };
+  }
   var kps = v.items.map(function(it, i){
     var id = "kp" + (i + 1);
     return {
@@ -2900,19 +3268,25 @@ function applyExtraction(courseId, items, meta){
   course.kps = kps;
   course.status = "ready";
   course.updatedAt = Date.now();
+  if(replacing) course.kpVersion = Math.max(0, parseInt(course.kpVersion, 10) || 0) + 1;
   course.extract = {
     source: meta.sectionId || "all",
     model: String(meta.model || ""),
     at: course.updatedAt,
+    kpVersion: course.kpVersion,
     dropped: meta.dropped || v.dropped
   };
   course.summary = kps.map(function(k){ return k.title + "：" + k.conclusion; }).join("；").slice(0, 900);
   course.outro = "「" + course.title + "」的知识点都走完了。把结论收进课后卡，过几天回来复习。";
   list[idx] = course;
   var w = writeCourses(list);
-  if(!w.ok) return { ok: false, error: w.error };
-  rawDelKey(progressKey(course.id)); /* 重新成课后旧进度作废，避免 kp id 错位 */
-  return { ok: true, course: clone(course), dropped: v.dropped };
+  if(!w.ok) return { ok: false, durableSaved: false, error: w.error || "课程保存失败，旧进度未删除。" };
+  var del = oldRaw ? rawDelKey(progressK) : { ok: true };
+  return {
+    ok: del.ok, partial: !del.ok, course: clone(course), dropped: v.dropped,
+    durableSaved: !!(w.durableSaved && del.ok), archiveKey: archive.archiveKey || "",
+    error: del.ok ? null : "新版本已生成，但旧进度删除失败；旧数据已归档，可稍后重试删除。"
+  };
 }
 
 /* ---------- 判定规则（与台词/步骤数据分离） ---------- */
@@ -3315,7 +3689,8 @@ function finishExam(now, s, text, j, llmTried, llmFallback, llmVerdict, llmFeedb
   if(llmFeedback && judgeSource === "llm"){
     feedback = llmFeedback + (passed ? "" : "（已记录到课后卡，知识点状态不回退。）");
   }
-  var saved = save(s);
+  var saveRes = save(s);
+  var saved = saveRes.ok;
   if(!saved) feedback += "（进度保存失败：存储空间可能已满。）";
   return {
     ok: passed,
@@ -3330,6 +3705,7 @@ function finishExam(now, s, text, j, llmTried, llmFallback, llmVerdict, llmFeedb
     kpDone: !!moved && moved.kpDone,
     state: s,
     saved: saved,
+    durableSaved: saveRes.durableSaved,
     feedback: feedback,
     prompt: currentPrompt(s)
   };
@@ -3461,7 +3837,8 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
     feedback += "（这一步有确定答案，以规则判定为准。）";
   if(judgeSource === "llm" && moved && moved.kpDone && !moved.lessonDone) feedback += "（这个知识点过了，进入下一课点。）";
   s.phase = phase === "verify" && verdict !== "correct" ? "verify" : s.phase;
-  var saved = save(s);
+  var saveRes = save(s);
+  var saved = saveRes.ok;
   if(!saved) feedback += "（进度保存失败：存储空间可能已满，请导出备份并清理空间后重试。）";
   return {
     ok: verdict === "correct",
@@ -3482,6 +3859,7 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
     examiner: examiner,
     state: s,
     saved: saved,
+    durableSaved: saveRes.durableSaved,
     feedback: feedback,
     prompt: currentPrompt(s)
   };
@@ -3498,7 +3876,7 @@ function hint(now){
   var total = step.hints.length;
   if(ks.hints < total) ks.hints++;
   ks.state = "hinted";
-  save(s);
+  var hsave = save(s);
   var idx = Math.max(0, Math.min(total - 1, ks.hints - 1));
   return {
     ok: true,
@@ -3507,6 +3885,7 @@ function hint(now){
     exhausted: ks.hints >= total,
     text: step.hints[idx],
     state: s,
+    durableSaved: hsave.durableSaved,
     feedback: ks.hints >= total ? "提示已经放到最后一级；再答不上就点「直接讲」。" : "提示 " + ks.hints + "/" + total
   };
 }
@@ -3522,13 +3901,14 @@ function explain(now){
   ks.state = "hinted";
   s.phase = "verify";
   s.lastExplain = { stepId: step.id, text: step.explain };
-  save(s);
+  var esave = save(s);
   return {
     ok: true,
     text: step.explain,
     verifyQuestion: step.verify ? step.verify.question : "请你复述一遍刚才的结论。",
     phase: "verify",
     state: s,
+    durableSaved: esave.durableSaved,
     feedback: "讲解完毕。按约定，我要反问一句，验证你真的接住了。"
   };
 }
@@ -3759,7 +4139,7 @@ function gradeReview(lessonId, reviewId, grade, now){
   if(grade === "forgot") ks.state = "review";
   else if(grade === "remember" && ks.state === "review") ks.state = "derived";
   s.lastReviewAt = now;
-  save(s);
+  var gsave = save(s);
   return {
     ok: true,
     lessonId: lessonId,
@@ -3769,7 +4149,8 @@ function gradeReview(lessonId, reviewId, grade, now){
     interval: card.interval,
     due: card.due,
     state: ks.state,
-    grade: grade
+    grade: grade,
+    durableSaved: gsave.durableSaved
   };
 }
 function unfinishedLesson(){
@@ -4472,6 +4853,24 @@ return {
   ACTIVITY_KEY: ACTIVITY_KEY,
   REMIND_KEY: REMIND_KEY,
   DIARY_KEY: DIARY_KEY,
+  MIGRATION_MANIFEST_KEY: MIGRATION_MANIFEST_KEY,
+  RECOVERY_KEY: RECOVERY_KEY,
+  SHADOW_PREFIX: SHADOW_PREFIX,
+  CORRUPT_PREFIX: CORRUPT_PREFIX,
+  ARCHIVE_PREFIX: ARCHIVE_PREFIX,
+  COURSE_SCHEMA: COURSE_SCHEMA,
+  SESSION_SCHEMA: SESSION_SCHEMA,
+  storageStatus: storageStatus,
+  storageMode: function(){ return storageStatus().mode; },
+  writeKey: writeKey,
+  revisionOf: revisionOf,
+  studyRevision: function(lessonId){ return revisionOf(rawGetKey(progressKey(String(lessonId || ""))) || ""); },
+  keyRevision: function(k){ return revisionOf(rawGetKey(String(k || "")) || ""); },
+  readCoursesState: readCoursesState,
+  recoverable: recoverable,
+  archivesFor: archivesFor,
+  exportData: exportData,
+  lastMaintenance: lastMaintenanceResult,
   REVIEW_GRADES: REVIEW_GRADES,
   REVIEW_MAX_DAYS: REVIEW_MAX_DAYS,
   CHUNK_MAX: CHUNK_MAX,
