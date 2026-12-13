@@ -294,8 +294,16 @@ try {
     const box = await btn.boundingBox();
     t("共读：书架有「共读」入口", !!box);
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-    await page.waitForTimeout(120);
-    t("共读：先进入读取中", (await snapshot(page)).text.includes("正在读取章节"));
+    /* 主线程忙时触摸到 click 的合成本身可能 >120ms；先等页面真正进入「读取中」
+     * 再切栏，才能稳定测到「加载中切页」这条竞态（原著脚本仍按 1.2s 延迟）。 */
+    let entered = true;
+    try{
+      await page.waitForFunction(
+        () => document.getElementById("title").textContent === "共读原著"
+          && document.getElementById("view").innerText.includes("正在读取章节"),
+        null, { timeout: 8000 });
+    }catch(e){ entered = false; }
+    t("共读：先进入读取中", entered, await snapshot(page));
     await tapNav(page, "me");
     await page.waitForTimeout(80);
     t("共读迟到：底栏触点命中「我的」", (await navHit(page, "me")) === "me");
