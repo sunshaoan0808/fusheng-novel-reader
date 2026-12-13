@@ -105,10 +105,12 @@
 
 ## 动效
 
-- 同一页面只用一种 easing：`ease`
-- 时长：120ms（按压）/ 300ms（显隐）
-- 禁止 bounce/elastic
-- 首屏不做无用户意图的动效
+- 时长 token：`--dur-tap:110ms`（按压）、`--dur-micro:180ms`（局部显隐/退场）、`--dur-ui:260ms`（页面/气泡/弹窗入场）、`--dur-mood:520ms`（仪式）。运动时长与错落 delay 均乘 `var(--anim-mult,1)`；提示阅读停留独立。
+- 四曲线：enter `cubic-bezier(0.22,1,0.36,1)`，exit `cubic-bezier(0.4,0,1,1)`，std `cubic-bezier(0.4,0,0.2,1)`，breath `cubic-bezier(0.45,0.05,0.55,0.95)`。`--ease-out` 仅为 enter 别名。
+- 小按钮 `--press-sm:scale(0.95)`；宽卡片 `--press-lg:scale(0.98)`。禁用/正文不缩放；页面上浮4px、气泡6px，不叠加父子动画，不用 bounce/elastic。
+- 弹窗双 rAF 建立初态，入场260ms enter、退场180ms exit；取消旧任务后等目标 transitionend 或实际时长加余量再移除，零时长直接完成。
+- 首屏、同页重绘、历史与打字收尾不播放装饰入场。系统 reduce 或用户 still 任一开启，全部 CSS（含伪元素、delay）和 JS 采用减动效；总闸最后加载。
+- 环境循环分别用 breath 28s、cursor .9s、wait 1.3s、shimmer 1.4s token；打字阅读速度45ms不随动效倍率变化。
 
 ## 禁止清单
 

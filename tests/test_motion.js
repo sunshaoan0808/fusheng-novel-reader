@@ -40,7 +40,7 @@ t("重载已应用慢速", ctx2.__vars["--anim-mult"] === "1.4" && ctx2.__attrs[
 
 /* CSS 侧调校守卫（2026-11-24）：缓动令牌存在、呼吸幅度收敛、旧标定不许回潮 */
 const css = fs.readFileSync(WWW + "/style.css", "utf8");
-t("缓动令牌 --ease-out 已定义", css.indexOf("--ease-out:cubic-bezier(.22,1,.36,1)") >= 0);
+t("缓动令牌 --ease-out 已定义", css.includes("--ease-out:var(--ease-enter)") && css.includes("--ease-enter:cubic-bezier(0.22,1,0.36,1)"));
 t("呼吸幅度收敛 1.03", css.indexOf("transform:scale(1.03)") >= 0 && css.indexOf("scale(1.07)") < 0);
 t("绚烂呼吸幅度收敛 1.05", css.indexOf("transform:scale(1.05)") >= 0 && css.indexOf("scale(1.12)") < 0);
 t("壁纸层不再常驻 will-change", !/\.bglayer\{[^}]*will-change/.test(css));

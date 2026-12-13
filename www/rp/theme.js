@@ -344,6 +344,7 @@ function apply(o, persist){
     var root = document.documentElement;
     if(root){
       root.setAttribute("data-motion", p.id);
+      if(typeof Event !== "undefined" && document.dispatchEvent) document.dispatchEvent(new Event("motionchange"));
       if(root.dataset) root.dataset.motion = p.id;
       if(root.style && root.style.setProperty) root.style.setProperty("--anim-mult", String(s.mult));
     }

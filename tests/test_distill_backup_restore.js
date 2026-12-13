@@ -77,6 +77,20 @@ const emptyPkg = PKG.createPackage("空包");
 t("无备份时恢复返回 false", UI.restoreBackupCard(emptyPkg.id, "无名") === false);
 t("无旧卡时备份返回 false", UI.backupCharCard(emptyPkg.id, "无名") === false);
 
+/* #11 计数卡: 计数字段/派生字段/字符串"0"都不算实质内容, 全空不建卡且记失败 */
+const countPkg = PKG.createPackage("计数卡测试");
+countPkg.characters = [{ name: "空壳", aliases: [], importance: 3 }];
+PKG.updatePackage(countPkg);
+const emptyEntry = { fields: {
+  description_count: "0", dialogue_count: "0", thought_count: "0", chunk_count: "0",
+  evidence_source: "ch001；ch002", early: {}, mid: {}, late: {}
+} };
+t("计数卡: 全空不建卡", UI.saveCardFor(countPkg.id, "空壳", emptyEntry) === false);
+t("计数卡: 不落空卡", !PKG.getCharacterCard(countPkg.id, "空壳"));
+t("计数卡: 标记 empty_fields 蒸馏失败", (emptyEntry.gateFailures || []).some(g => g && g.kind === "empty_fields"));
+t("计数卡: 字符串 0 不算实质内容", UI.saveCardFor(countPkg.id, "空壳", { fields: { core_identity: "0" } }) === false);
+t("计数卡: 有实质字段仍正常落卡", UI.saveCardFor(countPkg.id, "空壳", { fields: { core_identity: "真身份", chunk_count: "3" } }) === true);
+
 /* 删包要连 ledger / char_backups 分区一起清 */
 PKG.saveData(ID, "ledger", { factCount: 1 });
 PKG.deletePackage(ID);

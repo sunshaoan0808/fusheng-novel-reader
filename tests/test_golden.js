@@ -193,7 +193,7 @@ t("选书页有封面", viewHTML().indexOf('class="bookcover gbk"') >= 0);
 t("印章CSS存在", /\.tm-seal[\s\S]{0,300}?border-radius:7px/.test(css));
 t("统计格CSS存在", /\.statgrid[\s\S]{0,80}?grid-template-columns:1fr 1fr/.test(css));
 t("空状态分隔线", /\.empty::before[\s\S]{0,200}?linear-gradient/.test(css));
-t("骨架屏CSS存在", /@keyframes skelsh/.test(css));
+t("骨架屏CSS存在", /@keyframes shimmer/.test(css));
 
 /* ---- 易用性十项回归 ---- */
 // 1. 后悔药

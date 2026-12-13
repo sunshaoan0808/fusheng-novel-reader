@@ -63,7 +63,7 @@ function rdChromeSync(){
   const ratio = Math.min(1, Math.max(0, scrollY / max));
   el.textContent = `第 ${RD.ch + 1}/${RD.data.chapters.length} 章 · 本章 ${Math.round(ratio * 100)}%`;
   const tot = document.getElementById("rd_totbar");
-  if(tot) tot.style.width = (((RD.ch + ratio) / RD.data.chapters.length) * 100).toFixed(1) + "%";
+  if(tot) tot.style.transform = "scaleX(" + ((RD.ch + ratio) / RD.data.chapters.length) + ")";
 }
 /* 点正文（非交互元素）切换 chrome 显隐；只绑一次，阅读器不在场时直接放行 */
 let __rdTapBound = false;

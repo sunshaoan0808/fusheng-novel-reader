@@ -35,6 +35,7 @@ function setEnabled(v){
 /* reduce motion 偏好；Node 等无 matchMedia 环境返回 false */
 function reducedMotion(){
   try{
+    if(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") return true;
     return typeof matchMedia !== "undefined" &&
       !!matchMedia("(prefers-reduced-motion: reduce)").matches;
   }catch(e){ return false; }

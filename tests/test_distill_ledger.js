@@ -276,6 +276,9 @@ function bootLedger(handlers, counter, extraFiles) {
     t("分级: 旧全套链零调用, 抽取与批量各有调用", counter.full === 0 && counter.extract >= 1 && counter.batch >= 1);
     t("分级: 模式标记正确", !!fin.distillModes && fin.distillModes["林黛玉"] === "full" &&
       fin.distillModes["贾宝玉"] === "batch");
+    /* 审计 #21: 粗蒸组的回退统计要随合并保留, 否则分级模式下看不见回退放大 */
+    t("分级: 粗蒸组回退统计随合并保留", !!fin.fallbackStats && fin.fallbackStats.cap === 20 &&
+      Object.keys(fin).indexOf("fallbackStats") < 0);
   }
   {
     const counter = { total: 0, extract: 0, judge: 0, synth: 0, full: 0, batch: 0 };
@@ -451,6 +454,32 @@ function bootLedger(handlers, counter, extraFiles) {
       L._countMentions("黛玉来了。黛玉笑了。林黛玉叹气。", "林黛玉", ai) === 4);
     t("补抽: 提及计数非重叠推进", L._countMentions("贾宝玉贾宝玉", "贾宝玉", C.buildAliasIndex({})) === 2);
   }
+
+  /* ── 11b. 裸亲属词所有格守卫 (审计 #7) ───────────────────────────
+   * 账本自实现的 countMentions 曾绕过 distill_core 的所有格排除:
+   * 「陈猴妈妈」会被算成裸词条目「妈妈」的提及/在场。 */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER, C = sb.DISTILL_CORE;
+    const ai = C.buildAliasIndex({});
+    const txt = "陈猴妈妈来了，妈妈笑了。";
+    t("亲属守卫: 他人所有格不计入裸词条目",
+      L._countMentions(txt, "妈妈", ai, ["妈妈", "陈猴"]) === 1);
+    t("亲属守卫: 无全量名单时保持旧计数",
+      L._countMentions(txt, "妈妈", ai) === 2);
+  }
+  /* 在场筛选: 正文只有「陈猴妈妈」时, 裸词条目「妈妈」不算在场 */
+  {
+    const seen = [];
+    const sb = bootLedger(stdHandlers({
+      extract: (user) => { seen.push(JSON.parse(user).characters.map(c => c.name)); return "[]"; }
+    }));
+    await sb.DISTILL_LEDGER.distillNovelLedger(
+      [{ id: "chM", stage: "early", text: "陈猴妈妈来了。" }],
+      ["妈妈", "陈猴"], { checkpoint: {} });
+    t("在场筛选: 他人所有格不算裸词条目在场",
+      seen.length === 1 && JSON.stringify(seen[0]) === JSON.stringify(["陈猴"]));
+  }
   /* 宝玉本块提及 12 次、黛玉 3 次; 主抽取只给黛玉事实 (垄断形态) */
   const CH_TOP = { id: "chT1", stage: "early", title: "补抽回",
     text: "贾宝玉在园中散步。贾宝玉见了花儿便笑。贾宝玉同姐妹们说话。贾宝玉读书不用功。贾宝玉爱吃胭脂。贾宝玉与袭人玩笑。贾宝玉怕贾政查问。贾宝玉梦游太虚幻境。贾宝玉醒来怅然。贾宝玉去给贾母请安。贾宝玉回房歇息。贾宝玉又想起林黛玉。林黛玉在窗前看花。林黛玉轻声叹息。" };
@@ -535,6 +564,97 @@ function bootLedger(handlers, counter, extraFiles) {
     t("补抽失败: 两次尝试后跳过 (topupCalls=2), 整轮完成", st.topupCalls === 2 && !!fin["林黛玉"]);
     t("补抽失败: 不记跳块, checkpoint 照常落盘主 pass 事实",
       st.skippedChunks === 0 && cp["ledger|chT1"] && cp["ledger|chT1"].facts.length === 1);
+  }
+
+  /* ── 12. 抽取输出上限动态化 (审计 #16) ─────────────────────────
+   * 旧实现固定 maxTokens:4000, 一次抽本块全部在场角色, 人一多输出被截断。
+   * 现按在场人数 + 块长动态抬, 小块保持 4000, 封顶 12000。 */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const f = L._extractMaxTokens || function(){ return -1; };
+    t("maxTokens: 单人短块保持基线 4000", f(1, 1000) === 4000);
+    t("maxTokens: 每多一人 +800", f(3, 1000) === 4000 + 2 * 800);
+    t("maxTokens: 超 4000 字的长块每满 1000 字 +300", f(1, 6000) === 4000 + 2 * 300);
+    t("maxTokens: 人数与块长叠加", f(3, 5000) === 4000 + 1600 + 300);
+    t("maxTokens: 封顶 12000", f(30, 20000) === 12000);
+    t("maxTokens: 非法入参兜底为基线", f(null, null) === 4000 && f("x", "y") === 4000);
+    t("maxTokens: 导出常量与实现一致", L.EXTRACT_BASE_TOKENS === 4000 && L.EXTRACT_MAX_TOKENS === 12000);
+  }
+
+  /* ── 13. 未核事实不参与合成 (审计 #9) ───────────────────────── */
+  {
+    const CH = { id: "ch009", stage: "early", title: "九",
+      text: "林黛玉进了贾府。贾宝玉摔玉怒道：这破石头有什么稀罕！黛玉掩面而泣。" };
+    let synthInput = "";
+    const handlers = stdHandlers({
+      extract: () => JSON.stringify([
+        { char: "林黛玉", type: "behavior", statement: "贾宝玉摔玉发怒", quote: "贾宝玉摔玉怒道" },
+        { char: "林黛玉", type: "emotion", statement: "林黛玉掩面而泣", quote: "黛玉掩面而泣" }
+      ]),
+      judge: () => { throw new Error("裁判网关挂了"); },
+      synth: (user) => { synthInput = user; return "## 林黛玉\n\n### 核心精神内核\n- **core_traits**: 多愁善感\n"; }
+    });
+    const sb = bootLedger(handlers);
+    const cp = {};
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH], ["林黛玉"], {
+      aliasMap: { "黛玉": "林黛玉", "宝玉": "贾宝玉" }, checkpoint: cp
+    });
+    const e = fin["林黛玉"];
+    t("#9 未核事实不进合成输入", synthInput.indexOf("贾宝玉摔玉发怒") < 0 &&
+      synthInput.indexOf("林黛玉掩面而泣") >= 0);
+    t("#9 未核事实仍在账本 (待核可见)", !!e && e.ledgerFacts.length === 2 &&
+      e.ledgerFacts.filter(f => f.unverified).length === 1);
+    t("#9 条目记排除数", !!e && e.unverifiedExcluded === 1);
+    t("#9 审计计数 unverifiedExcluded=1", fin.ledgerAudit.stats.unverifiedExcluded === 1);
+    t("#9 未核标记随断点落盘", cp["ledger|ch009"].facts.some(f => f.unverified === true));
+  }
+
+  /* ── 14. 字段 -> 事实 seq 映射 (审计 #10) ────────────────────── */
+  {
+    const sb = bootLedger(stdHandlers());
+    const L = sb.DISTILL_LEDGER;
+    const sp = L._splitFieldSeq || function(){
+      return {md: "", map: {}, coverage: {fields: 0, mapped: 0, invalidSeq: 0}};
+    };
+    const facts = [{ seq: 12 }, { seq: 15 }, { seq: 3 }];
+    const r = sp("- **core_identity**: 甲 〔seq:12,15〕\n" +
+                 "- **core_traits**: 乙 [seq:3]\n" +
+                 "- **soul_goal**: 丙 (seq 99)\n" +
+                 "- **values**: 丁", facts);
+    t("#10 标记从字段值剥离", r.md.indexOf("seq") < 0 && r.md.indexOf("甲") >= 0 && r.md.indexOf("丁") >= 0);
+    t("#10 多 seq 映射", JSON.stringify(r.map.core_identity) === "[12,15]");
+    t("#10 方括号格式映射", JSON.stringify(r.map.core_traits) === "[3]");
+    t("#10 无效 seq 不映射并计数", !r.map.soul_goal && r.coverage.invalidSeq === 1);
+    t("#10 无标记字段不映射", !r.map.values);
+    t("#10 覆盖率字段/映射计数", r.coverage.fields === 4 && r.coverage.mapped === 2);
+  }
+
+  /* ── 15. 合成落卡带字段->事实映射 (审计 #10 端到端) ─────────── */
+  {
+    const CH = { id: "ch010", stage: "early", title: "十",
+      text: "林黛玉进贾府。黛玉掩面而泣。" };
+    const handlers = stdHandlers({
+      extract: () => JSON.stringify([
+        { char: "林黛玉", type: "identity", statement: "林黛玉是贾府表小姐", quote: "林黛玉进贾府" },
+        { char: "林黛玉", type: "trait", statement: "林黛玉性情敏感", quote: "黛玉掩面而泣" }
+      ]),
+      synth: () => "## 林黛玉\n\n### 基础身份定位\n- **core_identity**: 贾府表小姐 〔seq:0〕\n\n" +
+                   "### 核心精神内核\n- **core_traits**: 敏感多情 〔seq:1〕\n"
+    });
+    const sb = bootLedger(handlers);
+    const fin = await sb.DISTILL_LEDGER.distillNovelLedger([CH], ["林黛玉"], {
+      aliasMap: { "黛玉": "林黛玉" }, checkpoint: {}
+    });
+    const e = fin["林黛玉"];
+    t("#10 字段值不含 seq 标记", !!e && e.fields.core_identity === "贾府表小姐" &&
+      e.fields.core_traits === "敏感多情");
+    t("#10 字段->事实映射落条目", !!e && !!e._fieldFacts &&
+      JSON.stringify(e._fieldFacts.core_identity) === "[0]" &&
+      JSON.stringify(e._fieldFacts.core_traits) === "[1]");
+    t("#10 覆盖率落条目", !!e && !!e._fieldFactCoverage &&
+      e._fieldFactCoverage.mapped === 2 && e._fieldFactCoverage.fields >= 2);
+    t("#10 映射不可枚举 (不污染序列化)", !!e && Object.keys(e).indexOf("_fieldFacts") < 0);
   }
 
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");

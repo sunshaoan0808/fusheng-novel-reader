@@ -3,6 +3,10 @@
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* 浮生 v3: 产物浏览器 + 任务管理 + RP 聊天 (纯手机端, 数据内联) */
+if(typeof window.openAnimated !== "function") window.openAnimated = (el, cls)=>{ if(el) el.classList.add(cls || "on"); };
+if(typeof window.closeAnimated !== "function") window.closeAnimated = (el, cls)=>{ if(el) el.classList.remove(cls || "on"); };
+if(typeof window.mountModal !== "function") window.mountModal = (el)=>{ if(!el.parentNode) document.body.appendChild(el); openAnimated(el); };
+if(typeof window.unmountModal !== "function") window.unmountModal = (el, keep)=>{ if(!el) return; closeAnimated(el); if(!keep) el.remove(); };
 const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
@@ -10,31 +14,10 @@ let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
 
 /* ---------- 系统返回键 ---------- */
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
-   原生层 onBackPressed 会先调 window.__onBackPressed(), 返回 true 表示已消费。 */
+   原生层 onBackPressed 调用此入口。 */
 let __backAction = null;
-/* 美化癸·方向感转场(2026-11-23): 前进右滑入 / 后退左滑入, 顶层切栏保持中性淡入。
- * 方向由手势层推断: 系统返回键与 .backbtn 点击 = back; 卡片入口点击 = fwd;
- * 底栏切页显式清中性。data-navdir 属性 450ms 后自动清除, 一次手势只影响紧接着的渲染;
- * 系统减少动态时不设方向; data-motion=still 的全局规则会把时长压到近零, 无需另判。 */
-let __navDirTimer = 0;
-function __setNavDir(d){
-  try{
-    if(d && window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) d = "";
-    const el = document.documentElement;
-    if(d) el.setAttribute("data-navdir", d); else el.removeAttribute("data-navdir");
-    clearTimeout(__navDirTimer);
-    if(d) __navDirTimer = setTimeout(()=>{ try{ el.removeAttribute("data-navdir"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 450);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-}
-try{ document.addEventListener("click", (ev)=>{
-  const t = ev.target;
-  if(!t || !t.closest) return;
-  if(t.closest(".backbtn")){ __setNavDir("back"); return; }
-  if(t.closest(".charcard, .bw-card, .travmode, .railcard")) __setNavDir("fwd");
-}, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.__onBackPressed = ()=>{
   try{
-    __setNavDir("back");
     const dr = document.getElementById("drawer");
     if(dr && dr.classList.contains("on")){ toggleDrawer(false); return true; }
     if(typeof __backAction === "function"){ __backAction(); return true; }
@@ -99,11 +82,101 @@ window.__scrollKeepEnd = (ctx)=>{
   if(ctx.top > 0){ window.scrollTo(0, ctx.top); try{ view.scrollTop = ctx.top; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   else window.scrollTo(0, 0);
 };
+/* ===== 大改3: 路由退场双缓冲（只读影像） =====
+ * 单容器 #view 每次路由直接覆写 innerHTML，旧页瞬灭。这里在 setNav 真实换页前
+ * 把旧页克隆成一张 fixed 的只读影像盖在新页上淡出：影像 inert + aria-hidden +
+ * 摘掉全部 id，不复制事件/定时器，读屏不会读到两页；新页仍由 ui42 的 inkin
+ * 负责入场（唯一入场动画所有权不变）。快速连点用序号取消上一张影像。
+ * 只对 setNav 生效（一级 Tab / 顶栏路由），不对 142 处 view.innerHTML 机械挂钩；
+ * 聊天页含内部滚动与大量节点，退场交回既有 chatmode/inkin 路径，不做影像。 */
+const __PAGE_ORDER = { product: 0, chat: 1, create: 2, me: 3, settings: 3 };
+let __pageGhostSeq = 0, __pageGhostEl = null, __pageGhostTimer = 0;
+function __pageGhostCancel(){
+  __pageGhostSeq++;
+  clearTimeout(__pageGhostTimer); __pageGhostTimer = 0;
+  const g = __pageGhostEl; __pageGhostEl = null;
+  if(g){ try{ g.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+function __pageGhostDir(from, to){
+  const a = __PAGE_ORDER[from], b = __PAGE_ORDER[to];
+  if(a == null || b == null) return "fwd";
+  return b < a ? "back" : "fwd";
+}
+function __pageGhost(from, to){
+  try{
+    if(!view || !view.children || !view.children.length) return;
+    /* 聊天页有自己的入场（inkin/chatmode）且含 .chatbg 背景层与内部滚动：
+     * 复制它会重造背景动画与上百条消息，收益不抵成本，两个方向都交回既有路径。 */
+    if(from === "chat" || to === "chat") return;
+    if(document.body && document.body.classList && document.body.classList.contains("chatmode")) return;
+    if(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if(document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") return;
+    __pageGhostCancel();
+    const rect = view.getBoundingClientRect();
+    const g = document.createElement("div");
+    g.className = "page-ghost";
+    g.setAttribute("aria-hidden", "true");
+    try{ g.inert = true; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    g.style.cssText = "position:fixed;left:" + rect.left + "px;top:" + rect.top +
+      "px;width:" + rect.width + "px;height:" + rect.height +
+      "px;overflow:hidden;pointer-events:none;z-index:35;background:var(--bg);";
+    const inner = document.createElement("div");
+    /* #view 的内边距（14px 左右）不属于子节点，裸 div 承接子节点会整体上移
+     * 一个 padding —— 实测 14px 错位。把 view 的计算内边距复制到影像内层，
+     * 子节点即可与旧页逐像素对齐；box-sizing 保证宽度口径一致。 */
+    let padCss = "14px";
+    try{
+      const cs = getComputedStyle(view);
+      padCss = cs.paddingTop + " " + cs.paddingRight + " " + cs.paddingBottom + " " + cs.paddingLeft;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    inner.style.cssText = "position:absolute;left:0;top:0;width:100%;box-sizing:border-box;padding:" + padCss + ";";
+    /* 影像定位已用 view 的视口矩形（rect.top 已含滚动位移），子节点按文档内
+     * 相对 view 的偏移排布即可与旧页像素对齐；再叠加 scrollY 会重复补偿，
+     * 滚动后切页的影像会整体上移错位。 */
+    Array.from(view.children).forEach(ch=>{
+      if(!ch || ch.tagName === "SCRIPT") return;
+      if(ch.id === "scrim" || (ch.classList && ch.classList.contains("drawer"))) return;
+      inner.appendChild(ch.cloneNode(true));
+    });
+    g.appendChild(inner);
+    /* 只读影像：摘 id/tabindex，避免与新页重复 ID 与焦点落点 */
+    g.querySelectorAll("[id]").forEach(n=>n.removeAttribute("id"));
+    g.querySelectorAll("[tabindex]").forEach(n=>n.removeAttribute("tabindex"));
+    document.body.appendChild(g);
+    __pageGhostEl = g;
+    const seq = ++__pageGhostSeq;
+    const back = __pageGhostDir(from, to) === "back";
+    g.style.opacity = "1";
+    g.style.transform = "translateX(0)";
+    g.style.transition = "opacity 160ms cubic-bezier(0.4,0,1,1), transform 160ms cubic-bezier(0.4,0,1,1)";
+    const kick = ()=>{
+      if(seq !== __pageGhostSeq || !g.isConnected) return;
+      g.style.opacity = "0";
+      g.style.transform = back ? "translateX(16px)" : "translateX(-16px)";
+    };
+    if(typeof requestAnimationFrame === "function") requestAnimationFrame(kick); else kick();
+    const done = ()=>{
+      if(__pageGhostEl === g) __pageGhostEl = null;
+      try{ g.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    };
+    g.addEventListener("transitionend", done, { once: true });
+    __pageGhostTimer = setTimeout(done, 240);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.__pageGhost = __pageGhost;           /* 测试钩子 */
+window.__pageGhostCancel = __pageGhostCancel;
 function setNav(n, opt){
+const previousNav = NAV;
+/* 大改3: 真实换页前留一张旧页只读影像；同页刷新不生成（不重播） */
+if(previousNav !== n) __pageGhost(previousNav, n);
+if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "function") window.twFinish();
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
+try{ document.body.classList.remove("bars-scrolling"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 大改1: 离开聊天页停位置采样器（app_picker 后加载，调用时已可用） */
+try{ if(previousNav === "chat" && n !== "chat" && typeof window.__barSamplerStop === "function") window.__barSamplerStop(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v42 底栏 4 栏：蒸馏/穿越/写卡 归「创作」，设置归「我的 · 设置」；老路由名照常可用，只是高亮落到所属栏 */
 const _navTab = ({distill:"create", traverse:"create", writer:"create", tasks:"create", settings:"me"})[n] || n;
 mainnav.querySelectorAll("button").forEach(b=>
@@ -131,9 +204,10 @@ else if(n==="distill"){
     });
   }
 }
+if(previousNav !== n){ Array.from(view.children || []).forEach(el=>el.classList.add("page-enter")); }
 }
 mainnav.querySelectorAll("button").forEach(b=>
-b.addEventListener("click", ()=>{ __setNavDir(""); setNav(b.dataset.nav); }));
+b.addEventListener("click", ()=>{ setNav(b.dataset.nav); }));
 
 async function boot(){
 const D = window.__DATA__;

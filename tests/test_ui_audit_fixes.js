@@ -42,7 +42,7 @@ t("index.html 有 theme-color meta", /<meta name="theme-color" content="#[0-9a-f
 
 /* (2) transition:all 清零, toast 只动画 opacity/transform */
 t("style.css 无 transition:all", !/transition\s*:\s*all/.test(css));
-t("achv-toast 列明属性", /\.achv-toast\{[^}]*transition:opacity \.3s, transform \.3s/.test(css));
+t("achv-toast 列明属性", /\.achv-toast\{[^}]*transition:opacity calc\(var\(--dur-micro\).*transform calc\(var\(--dur-micro\)/.test(css));
 
 /* (3) 全局 focus-visible 焦点环 */
 t("有全局 :focus-visible 规则", /button:focus-visible[^{]*\{[^}]*outline:2px solid var\(--gold-deep\)/.test(css));
@@ -143,44 +143,16 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
 {
   const core = fs.readFileSync(path.join(WWW, "js/app_core.js"), "utf8");
   const ui42c = fs.readFileSync(path.join(WWW, "ui42.css"), "utf8");
-  const viewRules = css.match(/#view > \*:not\(\.drawer\):not\(\.scrim\)\{[^}]*\}/g) || [];
+  const viewRules = css.match(/#view > \.page-enter:not\(\.drawer\):not\(\.scrim\)\{[^}]*\}/g) || [];
   t("入场动画唯一归 ui42 inkin(style.css 无 #view 子元素动画)",
     viewRules.every(r => !/animation:(?!none)/.test(r))
-    && /#view > \*:not\(\.drawer\):not\(\.scrim\)\{\s*animation:inkin/.test(ui42c));
+    && /#view > \.page-enter:not\(\.drawer\):not\(\.scrim\)\{\s*animation:inkin/.test(ui42c));
   t("方向关键帧/规则已移除", css.indexOf("@keyframes viewin-fwd") < 0 && css.indexOf("@keyframes viewin-back") < 0
     && css.indexOf('html[data-navdir="fwd"] #view') < 0 && css.indexOf('html[data-navdir="back"] #view') < 0);
   t("vivid 不再给 #view 挂动画", css.indexOf('html[data-motion="vivid"] #view') < 0);
-  t("系统返回键设 back", /__onBackPressed = \(\)=>\{\s*try\{\s*__setNavDir\("back"\)/.test(core));
-  t("手势推断监听齐备", core.indexOf('t.closest(".backbtn")') >= 0
-    && core.indexOf('".charcard, .bw-card, .travmode, .railcard"') >= 0);
-  t("底栏切页清中性", core.indexOf('__setNavDir(""); setNav(b.dataset.nav)') >= 0);
-  /* __setNavDir 行为实测: 抽函数 + DOM 桩 */
-  const mFn = core.match(/let __navDirTimer = 0;\nfunction __setNavDir\(d\)\{[\s\S]*?\n\}/);
-  t("__setNavDir 可抽取", !!mFn);
-  if(mFn){
-    const attrs = {};
-    const ctx = {
-      window: { matchMedia: null },
-      document: { documentElement: {
-        setAttribute: (k, v)=>{ attrs[k] = v; },
-        removeAttribute: (k)=>{ delete attrs[k]; },
-      } },
-      setTimeout, clearTimeout, console,
-    };
-    ctx.matchMedia = ()=>({ matches: false });
-    ctx.window.matchMedia = ctx.matchMedia;
-    vm.createContext(ctx);
-    vm.runInContext(mFn[0] + "\nthis.__f = __setNavDir;", ctx);
-    ctx.__f("fwd");
-    t("fwd 落属性", attrs["data-navdir"] === "fwd");
-    ctx.__f("");
-    t("空串清属性", !("data-navdir" in attrs));
-    ctx.matchMedia = ()=>({ matches: true });
-    ctx.__f("back");
-    t("减少动态时不设方向", !("data-navdir" in attrs));
-  }
+  t("删除闲置方向写入与定时器", !core.includes("__setNavDir") && !core.includes("__navDirTimer") && !core.includes("data-navdir"));
+  t("导航仅真实换页入场", core.includes("previousNav !== n") && core.includes('el.classList.add("page-enter")'));
 }
-
 /* (9) 2026-11-23 浅色主题旁白修正(用户真机截图: 深色阴影压浅壁纸灰糊突兀) */
 {
   const ui42 = fs.readFileSync(path.join(WWW, "ui42.css"), "utf8");

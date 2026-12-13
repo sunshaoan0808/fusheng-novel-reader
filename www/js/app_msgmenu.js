@@ -77,8 +77,8 @@ DimState.set(on ? "sheet" : "chat"); /* L2: 菜单打开时压暗背景 */
 let sh = document.getElementById("msgsheet");
 let sc = document.getElementById("msgscrim");
 if(!on){
-if(sh) sh.classList.remove("on");
-if(sc) sc.classList.remove("on");
+if(sh) closeAnimated(sh, "on");
+if(sc) closeAnimated(sc, "on");
 return;
 }
 const h = getHistSafe(chatHistKey());
@@ -109,8 +109,8 @@ sh.innerHTML = `<div class="mshandle"></div><div class="msprev">${esc(prev)}${m.
 + (isAI ? item(close+`ttsMsg(${jq(idx)})`, "volume", "TTS 朗读") : "")
 + item(close+`delMsgAsk(${jq(idx)})`, "trash", "删除", true)
 + item(close+`rewindMsg(${jq(idx)})`, "history", "回溯到这里");
-document.getElementById("msgscrim").classList.add("on");
-sh.classList.add("on");
+openAnimated(document.getElementById("msgscrim"));
+openAnimated(sh, "on");
 };
 window.editMsgSave = async (idx)=>{
 /* P2-2: 与在飞流互斥——流式中保存编辑会并发改同一批消息 */

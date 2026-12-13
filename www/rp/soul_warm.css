@@ -62,14 +62,14 @@
 /* 角色档案底 sheet */
 .sw-scrim{
   position:fixed; inset:0; background:rgba(60,40,20,.45); z-index:90;
-  opacity:0; pointer-events:none; transition:opacity .25s ease;
+  opacity:0; pointer-events:none; transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
 }
 .sw-scrim.on{ opacity:1; pointer-events:auto; }
 .sw-sheet{
   position:fixed; left:0; right:0; bottom:0; z-index:91;
   background:var(--sw-cream); border-radius:22px 22px 0 0;
   max-height:86vh; display:flex; flex-direction:column;
-  transform:translateY(105%); transition:transform .3s ease;
+  transform:translateY(105%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
   box-shadow:0 -8px 32px rgba(120,80,30,.18);
 }
 .sw-sheet.on{ transform:translateY(0); }

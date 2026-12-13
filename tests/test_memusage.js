@@ -83,7 +83,7 @@ t("相册有用量条", html.indexOf("mu-bar") >= 0);
 t("用量条数字 3/30", html.indexOf("长期记忆 3/30") >= 0);
 t("用量条置顶 2/30", html.indexOf("置顶 2/30") >= 0);
 t("用量条长远印象 1/1", html.indexOf("长远印象 1/1") >= 0);
-t("用量条宽度10%", html.indexOf("width:10%") >= 0);
+t("用量条scaleX表示10%", html.includes("transform:scaleX(0.1)"));
 t("未达30无软提示", html.indexOf("建议整理") < 0);
 // 造 30 条置顶
 const many = [];

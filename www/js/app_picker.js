@@ -170,8 +170,10 @@ window.exitChat = ()=>{
 /* 与 switchChat 同口径：退出前先停在飞的流。否则旧流在后台继续烧 token，
  * 且 STREAMING 残留会让重进任何聊天都看到假「生成中」并锁住输入框。 */
 if(typeof abortStreaming === "function") abortStreaming();
+/* 大改1: 退聊天停位置采样器，别让它退到书架后继续空转 */
+if(typeof stopBarSampler === "function") stopBarSampler();
 SEARCH.active=false; SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; showChatPicker(); };
-window.exitChatTo = (n)=>{ document.body.classList.remove("chatmode","immersive"); setNav(n); };
+window.exitChatTo = (n)=>{ if(typeof stopBarSampler === "function") stopBarSampler(); document.body.classList.remove("chatmode","immersive"); setNav(n); };
 window.toggleDrawer = (on)=>{
 document.getElementById("drawer").classList.toggle("on", !!on);
 document.getElementById("scrim").classList.toggle("on", !!on);
@@ -204,7 +206,9 @@ function __barSamplerTick(){
     if(document.hidden) return;
     const l = document.getElementById("chatlog");
     if(!l || !document.body || !document.body.classList || !document.body.classList.contains("chatmode")){
-      __barSampledST = null; return;
+      /* 大改1(2026-12-12): 离开聊天/日志不在场时把采样器本身停掉。旧版只把
+       * __barSampledST 清空、100ms 定时器永远转，退到书架/设置后仍在空跑。 */
+      __barSampledST = null; stopBarSampler(); return;
     }
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
@@ -215,10 +219,133 @@ function ensureBarSampler(){
   try{
     if(window.__barSamplerOn || typeof setInterval !== "function") return;
     window.__barSamplerOn = true;
-    setInterval(__barSamplerTick, 100);
+    window.__barSamplerId = setInterval(__barSamplerTick, 100);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* 大改1: 采样器可停可续。退出聊天/切页时调用；再进聊天由 attachHeadHide 重开。 */
+function stopBarSampler(){
+  try{
+    if(window.__barSamplerId && typeof clearInterval === "function") clearInterval(window.__barSamplerId);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  window.__barSamplerId = 0;
+  window.__barSamplerOn = false;
+  __barSampledST = null;
+}
+window.__barSamplerStop = stopBarSampler;
 window.__barsLastMoveAt = ()=>barLastMoveAt;
+/* ===== 大改1: 沉浸显隐的同步 padding 补偿 =====
+ * 栏位仍用 display 切换（既有单测/e2e/外部钩子的契约），但切换会让文档流少掉
+ * 顶/底栏占位，#chatlog 长高、正文锚点跳一格。这里在「真实塌陷发生的同一帧」把
+ * 被移除的流高度（含 margin）折算成 #chatlog 的 --imm-pad-top/bottom，内容盒的
+ * 位置与高度完全不变 —— 等价于阅读器 .rd-bar 的浮层，但不改 DOM 结构。
+ * 栏位 CSS 加了 transition-behavior:allow-discrete 时，display:none 会等 180ms
+ * 淡出后才真正塌陷，所以补偿也推迟到那一刻；不支持 allow-discrete / 减动效时
+ * 立即补偿。 */
+let __immPadTimer = 0;
+function __flowHeight(el){
+  if(!el) return 0;
+  try{
+    if(el.style && el.style.display === "none") return 0;
+    const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    const h = (r && r.height) || el.offsetHeight || 0;
+    if(!h) return 0;
+    let mt = 0, mb = 0;
+    if(typeof getComputedStyle === "function"){
+      const cs = getComputedStyle(el);
+      mt = parseFloat(cs.marginTop) || 0;
+      mb = parseFloat(cs.marginBottom) || 0;
+    }
+    return h + mt + mb;
+  }catch(e){ return 0; }
+}
+function __barSlot(el){
+  if(!el) return "top";
+  if(el.id === "scenbar" || el.id === "sw_quick") return "bottom";
+  if(el.classList && el.classList.contains && el.classList.contains("chatbar")) return "bottom";
+  return "top";
+}
+function __immPadMeasure(els){
+  let top = 0, bottom = 0;
+  (els || []).forEach(el=>{
+    const h = __flowHeight(el);
+    if(!h) return;
+    if(__barSlot(el) === "bottom") bottom += h; else top += h;
+  });
+  return {top, bottom};
+}
+function __immPadApply(log, top, bottom){
+  if(!log || !log.style) return;
+  try{
+    if(typeof log.style.setProperty === "function"){
+      log.style.setProperty("--imm-pad-top", Math.max(0, Math.round(top * 100) / 100) + "px");
+      log.style.setProperty("--imm-pad-bottom", Math.max(0, Math.round(bottom * 100) / 100) + "px");
+    }
+    if(log.classList && log.classList.add) log.classList.add("imm-padded");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function __immPadClear(log){
+  if(!log || !log.style) return;
+  try{
+    if(typeof log.style.removeProperty === "function"){
+      log.style.removeProperty("--imm-pad-top");
+      log.style.removeProperty("--imm-pad-bottom");
+    }
+    if(log.classList && log.classList.remove) log.classList.remove("imm-padded");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 补偿必须与「display 真正塌陷」同帧落地，否则会露出一帧正文上跳（实测 73px）。
+ * allow-discrete 下 display 在过渡结束的那一帧才变 none，transitionend 正好在
+ * 该帧样式计算之后、绘制之前派发——在回调里写 padding，这一帧就带着补偿绘制。
+ * 只用定时器（旧写法 fadeMs+40）会晚 2–3 帧，正文跳一下再被拉回，肉眼可见。
+ * 定时器保留为兜底：transitionend 因故不投递时按理论时长+80ms 落地，宁可晚
+ * 一点也不能永远不补偿。 */
+let __immPadEnds = [];
+function __immPadUnhook(){
+  const arr = __immPadEnds; __immPadEnds = [];
+  arr.forEach(function(it){
+    try{ it[0].removeEventListener("transitionend", it[1]); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  });
+}
+function __immPadSchedule(log, top, bottom, delay, isHidden, els){
+  __immPadCancel();
+  let done = false;
+  const fire = function(){
+    if(done) return; done = true;
+    __immPadUnhook();
+    clearTimeout(__immPadTimer); __immPadTimer = 0;
+    if(!isHidden || isHidden()) __immPadApply(log, top, bottom);
+  };
+  (els || []).forEach(function(el){
+    if(!el || typeof el.addEventListener !== "function") return;
+    const fn = function(e){ if(e && e.propertyName === "display") fire(); };
+    try{ el.addEventListener("transitionend", fn); __immPadEnds.push([el, fn]); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  });
+  __immPadTimer = setTimeout(fire, Math.max(0, delay || 0) + 80);
+}
+function __immPadCancel(){ __immPadUnhook(); clearTimeout(__immPadTimer); __immPadTimer = 0; }
+function __discreteBars(){
+  try{
+    if(!window.CSS || !window.CSS.supports || !window.CSS.supports("transition-behavior", "allow-discrete")) return false;
+    if(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+    if(document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") return false;
+    return true;
+  }catch(e){ return false; }
+}
+function __barFadeMs(els){
+  let ms = 0;
+  try{
+    if(typeof window.motionDuration !== "function") return 0;
+    (els || []).forEach(el=>{
+      if(!el || (el.style && el.style.display === "none")) return;
+      const d = window.motionDuration(el) || 0;
+      if(d > ms) ms = d;
+    });
+  }catch(e){ /* 量不到就按 0（立即补偿） */ }
+  return ms;
+}
+window.__immPad = {measure:__immPadMeasure, apply:__immPadApply, clear:__immPadClear, flowHeight:__flowHeight, slot:__barSlot};
 /* M3: 回到底部悬浮按钮（Talkie chat_page_with_bg_v2: 44x44dp, 右12/下20） */
 function ensureToBottom(){
 const wrap = document.querySelector(".chatwrap"); if(!wrap) return;
@@ -284,6 +411,7 @@ function __immHintShow(){
 }
 window.__immHintActive = ()=>!!__immHintEl; /* 测试钩子：提示是否在场 */
 function setBars(v){
+  const wasVisible = barsVisible;
   barsVisible = !!v;
   /* simbar 由 renderSimBar 在 attach 之后才创建(点名时还没出生), 每次现查收编,
    * 否则它永远不在显隐名单里: 沉浸时只能靠 CSS transform 滑走外壳、占位留下,
@@ -294,10 +422,31 @@ function setBars(v){
     const el = document.getElementById(id);
     if(el && bars.indexOf(el) < 0) bars.push(el);
   });
+  /* 大改1: 藏栏前先量被移出文档流的栏位（含 margin）。必须在改 display 之前，
+   * 否则量到的是 0。量完在真实塌陷的同一帧折算成 chatlog 的 padding 补偿。 */
+  const allBars = bars.concat(bar ? [bar] : []);
+  const pad = (wasVisible && !barsVisible) ? __immPadMeasure(allBars) : null;
+  /* 过渡时长必须在改 display 之前量：改完 display:none 后 __barFadeMs 会跳过它们。 */
+  const fadeMs = pad ? __barFadeMs(allBars) : 0;
   bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
   if(bar) bar.style.display = barsVisible ? "" : "none";
   if(document.body && document.body.classList)
     document.body.classList.toggle("immersive", !barsVisible);
+  if(barsVisible && document.body && document.body.classList) document.body.classList.remove("bars-scrolling");
+  const logEl = log || document.getElementById("chatlog");
+  if(logEl){
+    if(pad){
+      if(__discreteBars() && fadeMs > 0){
+        /* display 走 allow-discrete：过渡结束那一帧才塌陷，padding 同帧落地 */
+        __immPadSchedule(logEl, pad.top, pad.bottom, fadeMs, ()=>!barsVisible, allBars);
+      }else{
+        __immPadApply(logEl, pad.top, pad.bottom);
+      }
+    }else if(barsVisible){
+      __immPadCancel();
+      __immPadClear(logEl);
+    }
+  }
   /* 对外发布显隐态：P0-1 的键盘恢复要跨会话读它 */
   window.__barsVisible = barsVisible;
   try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -505,7 +654,7 @@ log.addEventListener("click", (e)=>{
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
 let lastST = log.scrollTop;
-let __awayT = 0;
+let __awayT = 0, __tbRaf = 0;
 log.addEventListener("scroll", ()=>{
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
@@ -521,24 +670,39 @@ log.addEventListener("scroll", ()=>{
   }
   /* 滑动让路(2026-11-23 用户实报): 沉浸态常驻的细输入条与小助手灯泡, 滚动中也得藏。
    * 灯泡的 .away 样式早就写好了, 却从来没人给它加这个类 —— 样式在、接线无, 灯泡纹丝不动;
-   * 细条同理补 .away。停稳 650ms 后一并放回。 */
+   * 细条同理补 .away。停稳 650ms 后一并放回。
+   * 大改2: 同时给 body 挂 bars-scrolling —— 滚动期间顶/底栏毛玻璃降级为半透明纸面,
+   * 减少 blur 在 28s 呼吸背景上的逐帧重采样。 */
+  const bodyCls = document.body && document.body.classList;
   if(barsArmed && Math.abs(st - lastST) > 2){
     const fab = document.getElementById("asst_fab");
     const strip = document.getElementById("immstrip");
     if(fab) fab.classList.add("away");
     if(strip) strip.classList.add("away");
+    if(bodyCls) bodyCls.add("bars-scrolling");
     clearTimeout(__awayT);
     __awayT = setTimeout(()=>{
       if(fab) fab.classList.remove("away");
       if(strip) strip.classList.remove("away");
+      if(bodyCls) bodyCls.remove("bars-scrolling");
     }, 650);
   }
   lastST = st;
-  const tb = document.getElementById("tobottom");
-  if(tb){
-    const dist = Math.max(0, (log.scrollHeight - log.clientHeight) - st);
-    tb.classList.toggle("show", dist > 200);
-  }
+  /* 大改1: 回到底部按钮的几何读取（scrollHeight/clientHeight）合并到 rAF，
+   * 滚动帧内最多算一次；栏位显隐判定仍同步，守住止滑/呼出闸的时序语义。 */
+  if(__tbRaf) return;
+  const tick = ()=>{
+    __tbRaf = 0;
+    const tb = document.getElementById("tobottom");
+    if(tb){
+      /* 帧内取最新 scrollTop（同一帧多个 scroll 事件只跑一次，别用首个事件的旧值） */
+      const cur = log.scrollTop;
+      const dist = Math.max(0, (log.scrollHeight - log.clientHeight) - cur);
+      tb.classList.toggle("show", dist > 200);
+    }
+  };
+  if(typeof requestAnimationFrame === "function") __tbRaf = requestAnimationFrame(tick);
+  else tick();
 }, {passive:true});
 ensureToBottom(); /* M3: 注入回到底部按钮（单聊/群聊/穿越共用） */
 } /* attachHeadHide end */

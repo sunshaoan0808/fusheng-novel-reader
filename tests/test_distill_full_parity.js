@@ -251,6 +251,16 @@ const load = (ctx, files) => files.forEach(f => vm.runInContext(rp(f), ctx, { fi
     t("数值门: 干瘦保留", f4.build === "干瘦 [ch005-12]");
   }
 
+  /* ── 10. 注释口径与实际字段数一致 (17 核心 / 97 全套, 审计残留 #18) ── */
+  {
+    const core = rp("distill_core.js"), qual = rp("distill_quality.js");
+    t("核心注释无 18 字段旧口径", !/18 字段/.test(core) && !/\(旧 18\)/.test(core) && !/1\/18/.test(core) && !/18 个/.test(core));
+    t("核心注释无 95 字段旧口径", !/95 字段/.test(core));
+    t("质量门注释无 18 核心字段旧口径", !/\(18 个/.test(qual) && !/核心字段集 \(18\)/.test(qual));
+    t("质量门注释无 95 字段旧口径", !/95 字段/.test(qual));
+    t("注释已写 17/97", /17 字段/.test(core) && /97 字段/.test(core) && /\(17 个/.test(qual) && /97 字段/.test(qual));
+  }
+
   console.log("distill_full_parity: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

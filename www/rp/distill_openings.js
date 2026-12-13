@@ -6,6 +6,12 @@
 var DISTILL_OPENINGS = (function(){
 "use strict";
 
+/* 单轮逐人回退上限 (2026-12-12 审计 #21): 批量解析失败/漏人时旧实现
+ * 对每个漏掉的角色再单发一次; 批次多、批量连续失败时调用量会放大。
+ * 每轮 generateAll 最多回退 20 人, 超出部分跳过并计数 (result.fallbackStats),
+ * 已成功的批次不受影响。 */
+var OPENINGS_FALLBACK_MAX = 20;
+
 async function generateOpenings(charName, profileFields, opts){
 opts = opts || {};
 var n = opts.n || 3;
@@ -34,7 +40,7 @@ var r = await DISTILL_LLM.chat([
 "4. 符合人物性格和说话风格\n" +
 "返回 JSON: {\"openings\": [{\"situation\": \"情境标签\", \"text\": \"开场白正文\"}]}"},
 {role: "user", content: "" + charName + "\n\n\n" + md}
-]);
+], {stage: "openings"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) return [];
 var obj = JSON.parse(m[0]);
@@ -77,7 +83,7 @@ var r = await DISTILL_LLM.chat([
 "4. 绝对不要替玩家行动，不要写玩家说什么做什么\n" +
 "返回 JSON: {\"openings\":{\"角色名\":[{\"situation\": \"情境标签\", \"text\": \"开场白正文\"}]}}"},
 {role: "user", content: JSON.stringify(payload)}
-], {maxTokens: Math.min(6000, 400 + 700 * items.length)});
+], {maxTokens: Math.min(6000, 400 + 700 * items.length), stage: "openings"});
 var s = String(r.content || "");
 var a = s.indexOf("{"), b = s.lastIndexOf("}");
 if(a < 0 || b <= a) return null;
@@ -120,6 +126,7 @@ if(card) items.push({name: name, card: card, fields: card._distill || {}});
 });
 var total = items.length;
 var doneTotal = 0, result = {};
+var fallbackCalls = 0, fallbackSkipped = 0;
 async function gate(){
 while(shouldPause() && !shouldAbort()){
 onProgress(doneTotal, total, "已暂停…");
@@ -157,9 +164,11 @@ var got = map && map[it.name];
 if(got && got.length) save(it.name, it.card, got);
 else miss.push(it);
 });
-// 批量漏了或者整批解析失败 → 单个补（每条只几百字，代价可控）
+// 批量漏了或者整批解析失败 → 单个补；每轮最多回退 OPENINGS_FALLBACK_MAX 人
 for(var k = 0; k < miss.length; k++){
 if(shouldAbort()) break;
+if(fallbackCalls >= OPENINGS_FALLBACK_MAX){ fallbackSkipped += miss.length - k; break; }
+fallbackCalls++;
 try{
 var one = await generateOpenings(miss[k].name, miss[k].fields, {n: n, shouldPause: shouldPause});
 if(one && one.length) save(miss[k].name, miss[k].card, one);
@@ -179,6 +188,13 @@ await runGroup(g);
 var pool = [];
 for(var w = 0; w < Math.min(concurrency, batches.length); w++) pool.push(worker());
 await Promise.all(pool);
+try{
+Object.defineProperty(result, "fallbackStats", {
+value: {calls: fallbackCalls, skipped: fallbackSkipped, cap: OPENINGS_FALLBACK_MAX},
+enumerable: false,
+configurable: true
+});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return result;
 }
 
@@ -195,7 +211,7 @@ async function generateDynamic(pkgId, name, context){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: "你是" + name + "。\n身份:" + (d.core_identity||"") + "\n性格:" + (d.core_traits||"") + "\n" + (ctxDesc.length ? ctxDesc.join(";") + "\n" : "") + "生成一句开场白，第一人称50字内，只输出本身。"},
       {role: "user", content: "开场白"}
-    ]);
+    ], {stage: "openings"});
     return r.content.trim();
   }catch(e){
     var all = {};
@@ -208,6 +224,7 @@ async function generateDynamic(pkgId, name, context){
 return {
 generateOpenings: generateOpenings,
 generateAll: generateAll,
-generateDynamic: generateDynamic
+generateDynamic: generateDynamic,
+FALLBACK_MAX: OPENINGS_FALLBACK_MAX
 };
 })();

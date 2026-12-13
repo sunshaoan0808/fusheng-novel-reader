@@ -49,5 +49,22 @@ const m2 = U.mergeRedoneFields(old, entry, ["soul_goal"]);
 t("新值为空的被勾字段保留旧值", m2.soul_goal === "旧追求" && m2.late.soul_goal === "旧追求");
 t("原对象不被改动", old.core_traits === "旧性格" && old.mid.core_traits === "中性格");
 
+/* ---- 重蒸/补蒸接线静态检查 (审计残留 #14/#15) ---- */
+const src = rp("distill_ui.js");
+function sliceFn(startMark, endMark){
+  const a = src.indexOf(startMark);
+  if(a < 0) return "";
+  const b = src.indexOf(endMark, a + startMark.length);
+  return src.slice(a, b < 0 ? undefined : b);
+}
+const redoBody = sliceFn("async function startRedo(", "async function startUpgrade(");
+const upgBody = sliceFn("async function startUpgrade(", "function openCharacter(");
+t("#14 重蒸成功后同步包档位", /setPkgCharMode\(R\.pkgId, R\.name/.test(redoBody));
+t("#14 档位同步在产出判定之后", redoBody.indexOf("setPkgCharMode(R.pkgId, R.name") > redoBody.indexOf("if(!entry)"));
+t("#15 重蒸清 ledger| 抽取断点", /indexOf\("ledger\|"\) === 0/.test(redoBody));
+t("#15 补蒸清 ledger| 抽取断点", /indexOf\("ledger\|"\) === 0/.test(upgBody));
+t("#15 重蒸仍清本人 synth| 断点", /endsWith\("\|" \+ R\.name\)/.test(redoBody));
+t("#15 补蒸仍清本人 synth| 断点", /endsWith\("\|" \+ name\)/.test(upgBody));
+
 console.log(`test_distill_redo: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

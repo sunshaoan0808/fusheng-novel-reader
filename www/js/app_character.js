@@ -68,9 +68,9 @@ function tipToast(html){
   let el = document.getElementById("tipToast");
   if(!el){ el = document.createElement("div"); el.id = "tipToast"; el.className = "achv-toast"; document.body.appendChild(el); }
   el.innerHTML = html;
-  el.classList.add("show");
+  openAnimated(el, "show");
   if(TIP_TOAST_TIMER) clearTimeout(TIP_TOAST_TIMER);
-  TIP_TOAST_TIMER = setTimeout(()=>el.classList.remove("show"), 2600);
+  TIP_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 }
 window.badgeTip = (id)=>{
   const d = BADGE_DEFS[id]; if(!d) return;
@@ -166,7 +166,7 @@ try{
 window.openSheet = (on, runId, name)=>{
 let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
-if(!on){ if(sh) sh.classList.remove("on"); if(sc) sc.classList.remove("on"); return; }
+if(!on){ if(sh) closeAnimated(sh, "on"); if(sc) closeAnimated(sc, "on"); return; }
 const ops = cardOpenings(runId, name);
 if(!sh){
 sc = document.createElement("div"); sc.id = "openscrim"; sc.className = "scrim msscrim";
@@ -192,9 +192,9 @@ return `<button class="msitem opitem opcard" onclick="pickOpening('${jq(runId)}'
 }).join("")
 + `<button class="msitem opcard oprand" onclick="pickOpening('${jq(runId)}','${jq(name)}',-1)"><span class="opn">随机开场</span><span class="opp">不用挑，随机选一个开场直接开聊</span></button>`
 + `<button class="msitem mscancel mscancel-lite" onclick="openSheet(false)" aria-label="关闭开场选择">取消</button>`;
-sc.classList.add("on"); sh.classList.add("on");
+openAnimated(sc, "on"); openAnimated(sh, "on");
 /* 焦点进面板，Esc / Tab 都有落点 */
-setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c) c.focus(); }, 60);
+setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c && sh.classList.contains("on")) c.focus(); }, 60);
 };
 window.pickOpening = (runId, name, idx)=>{
 openSheet(false);
@@ -309,7 +309,7 @@ function cardLandingHTML(runId, nm, card, run){
        * 0/20/40/60/80 与 favorTier 同源；预告只报最近的未解锁项。 */
       const NEXTS = [[40, "自我认知 · 内心冲突"], [60, "私密自我 · 判词全文"], [80, "心声独白"]];
       const nxt = NEXTS.find(x => tier.value < x[0]);
-      const prog = `<div class="favbar" role="progressbar" aria-label="好感进度" aria-valuenow="${tier.value}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(0, Math.min(100, tier.value))}%"></i></div>`
+      const prog = `<div class="favbar" role="progressbar" aria-label="好感进度" aria-valuenow="${tier.value}" aria-valuemin="0" aria-valuemax="100"><i style="transform:scaleX(${Math.max(0, Math.min(100, tier.value))/100})"></i></div>`
         + `<div class="kvline" style="opacity:.8">${nxt ? ("下一解锁：好感 " + nxt[0] + " 的「" + nxt[1] + "」，还差 " + (nxt[0] - tier.value)) : "深层心迹已全部解锁"}</div>`;
       h += `<h2 class="sec">心迹 · 好感 ${tier.value}（${esc(tier.levelName)}）</h2><div class="card">`
         + prog

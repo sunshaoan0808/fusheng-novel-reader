@@ -75,7 +75,7 @@ titleEl.innerHTML = icon("books")+" 记忆事件簿"; subEl.textContent = nm + "
 /* P1-8: 长期记忆库用量条 */
 const ms = RP_MEM.memStats(runId, nm);
 const muPct = Math.min(100, Math.round(ms.events / Math.max(1, ms.shortMax) * 100));
-const muBar = `<div class="mem-usage"><div class="mu-bar"><div class="mu-fill" style="width:${muPct}%"></div></div>
+const muBar = `<div class="mem-usage"><div class="mu-bar"><div class="mu-fill" style="transform:scaleX(${(muPct)/100})"></div></div>
 <div class="mu-label">长期记忆 ${ms.events}/${ms.shortMax} · 置顶 ${ms.pinned}/${ms.pinMax} · 长远印象 ${ms.longN}/1</div></div>`
 + (ms.pinned >= ms.pinMax ? `<div class="hint warn">置顶已达 ${ms.pinned} 条, 建议整理：取消不重要的置顶, 让最重要的记忆排在前面。（只是提醒, 不会禁止继续置顶）</div>` : "");
 /* Tier2 #19: 记忆快照状态行 (对标猫箱 BotMemorySnapshot 状态机) */

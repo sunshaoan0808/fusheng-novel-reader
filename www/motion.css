@@ -1,0 +1,56 @@
+
+.optbtn, #mainnav button, .wh-seg-b{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
+html[data-motion="still"] *, html[data-motion="still"] *::before, html[data-motion="still"] *::after{
+ animation:none !important; animation-delay:0s !important; transition:none !important; transition-delay:0s !important; scroll-behavior:auto !important;
+}
+html[data-motion="still"] *:active{transform:none !important;}
+@media(prefers-reduced-motion:reduce){
+ html body *, html body *::before, html body *::after{animation:none !important; animation-delay:0s !important; transition:none !important; transition-delay:0s !important; scroll-behavior:auto !important;}
+ html body *:active{transform:none !important;}
+}
+
+
+.motion-modal{opacity:0;pointer-events:none;transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit) !important;}
+.motion-modal.on{opacity:1;pointer-events:auto;transition-duration:calc(var(--dur-ui) * var(--anim-mult,1)) !important;transition-timing-function:var(--ease-enter) !important;}
+.motion-modal .cfbox, .motion-modal .gs-panel, .motion-modal .pushcard, .motion-modal .qcfg-card{transform:translateY(6px) scale(.96);transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);animation:none;}
+.motion-modal.on .cfbox, .motion-modal.on .gs-panel, .motion-modal.on .pushcard, .motion-modal.on .qcfg-card{transform:none;transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
+#asst_win.motion-modal{transform:translateY(6px);transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit) !important;}
+#asst_win.motion-modal.on{transform:none;}
+.pushmask.motion-modal, .pushmask.motion-modal .pushcard{animation:none;}
+.qcfg{display:flex;visibility:hidden;}
+.qcfg.on{visibility:visible;}
+#sw_profile_root.motion-modal .sw-sheet{transition-duration:calc(var(--dur-micro) * var(--anim-mult,1));transition-timing-function:var(--ease-exit);}
+#sw_profile_root.motion-modal.on .sw-sheet{transform:translateY(0);transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
+#sw_profile_root.motion-modal.on .sw-scrim{opacity:1;pointer-events:auto;}
+
+.asst-chrome-away{opacity:0;transform:translateY(-6px);pointer-events:none;}
+.msgtools{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);}
+
+.penwait-ink i{position:relative;}
+.penwait-ink i::after{content:"";position:absolute;inset:0;box-shadow:0 0 6px rgba(212,162,78,.45);border-radius:inherit;opacity:.5;}
+html[data-motion="still"] .polaroid.developing::after{display:none;}
+
+html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmode{animation:cardin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter) both;}
+
+/* Final authority: the ID arm supplies specificity without matching a real node. */
+html:root[data-motion="still"] body :is(*,#motion-reduce-priority),
+html:root[data-motion="still"] body :is(*,#motion-reduce-priority)::before,
+html:root[data-motion="still"] body :is(*,#motion-reduce-priority)::after{
+ animation:none !important;animation-delay:0s !important;transition:none !important;transition-delay:0s !important;scroll-behavior:auto !important;
+}
+@media(prefers-reduced-motion:reduce){
+ html:root body :is(*,#motion-reduce-priority),html:root body :is(*,#motion-reduce-priority)::before,html:root body :is(*,#motion-reduce-priority)::after{
+  animation:none !important;animation-delay:0s !important;transition:none !important;transition-delay:0s !important;scroll-behavior:auto !important;
+ }
+ .polaroid.developing::after{display:none;}
+}
+
+html body button:disabled:active{transform:none !important;}
+html[data-motion-paused] body *,html[data-motion-paused] body *::before,html[data-motion-paused] body *::after{animation-play-state:paused !important;}
+
+/* Shared mounted sheets: enter slower than exit; Toast dwell stays in JS. */
+.drawer, .msgsheet{transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
+.scrim, .onboard, .worldob{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
+.drawer.on, .msgsheet.on, .scrim.on, .onboard.on, .worldob.on{transition-duration:calc(var(--dur-ui) * var(--anim-mult,1));transition-timing-function:var(--ease-enter);}
+.achv-toast{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);}
+.achv-toast.show{transition-timing-function:var(--ease-enter);}
