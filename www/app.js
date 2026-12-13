@@ -2448,6 +2448,7 @@ function travBegin(sess){
   setNav("chat");
 }
 async function showTraverseChat(cfg){
+  const __navAt = (typeof __navToken === "function") ? __navToken() : 0, __navGone = ()=> (typeof __navStale === "function") && __navStale(__navAt); /* 2026-12-13 底栏串页修复：await 期间导航变了就放弃本次渲染（同 showChat） */
   __backAction = ()=>exitChat();
   document.body.classList.add("chatmode");
   const trav = RP_TRAVERSE.get(CHAT.travId);
@@ -2456,8 +2457,8 @@ async function showTraverseChat(cfg){
   const modeName = _comps0.length? "组团穿越" : trav.mode==="isekai"? "异世界" : (RP_TRAVERSE.MODES[trav.mode]||"穿越");
   const _plotHud = (trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "";
   const title = travPlayerName();
-  await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */
-  await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */
+  await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
+  await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   view.innerHTML = `
   ${chatBgHTML()}
   <div class="chathead" id="chathead">

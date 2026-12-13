@@ -58,38 +58,64 @@ function runLoadPillOff(){
 function guardRun(runId, replay, hint){
   if(runReady(runId) || typeof RP_LAZY === "undefined") return false;
   var r = INDEX.find(x=>x.run_id===runId);
+  /* 2026-12-13：记录本次加载对应的导航代次。用户在加载期间点了别的底栏页时，
+   * 数据回来后不许再 replay 旧页（曾把「我的」覆盖成聊天选人页）。 */
+  var navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  var stale = function(){ return (typeof __navStale === "function") && __navStale(navTok); };
   if(viewHasRealContent()){
     var seq = ++__runPillSeq;
     runLoadPillShow(hint || ("正在加载" + (r ? "《" + r.novel + "》" : "") + "数据…"));
     RP_LAZY.ensureRun(runId).then(function(){
       if(seq === __runPillSeq) runLoadPillOff();
+      if(stale()) return;
       replay();
     }).catch(function(e){
-      if(seq === __runPillSeq) runLoadingFailed(e, replay);
+      if(seq === __runPillSeq){
+        if(stale()) runLoadPillOff();
+        else runLoadingFailed(e, replay);
+      }
     });
     return true;
   }
   view.innerHTML = `<div class="empty">${hint || ("正在加载" + (r ? "《" + esc(r.novel) + "》" : "") + "数据…")}</div>`;
-  RP_LAZY.ensureRun(runId).then(replay).catch(function(e){ runLoadingFailed(e, replay); });
+  RP_LAZY.ensureRun(runId).then(function(){
+    if(stale()) return;
+    replay();
+  }).catch(function(e){
+    if(stale()) return;
+    runLoadingFailed(e, replay);
+  });
   return true;
 }
 /* 全量 run 未齐 → ensureAllRuns + 重放（聊天选择器/穿越页要全量角色）；浮层口径同 guardRun */
 function guardAllRuns(replay, hint){
   var idx = (window.__DATA__ && window.__DATA__.index) || [];
   if(idx.every(r=>runReady(r.run_id)) || typeof RP_LAZY === "undefined") return false;
+  var navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  var stale = function(){ return (typeof __navStale === "function") && __navStale(navTok); };
   if(viewHasRealContent()){
     var seq = ++__runPillSeq;
     runLoadPillShow(hint || "正在加载角色数据…");
     RP_LAZY.ensureAllRuns().then(function(){
       if(seq === __runPillSeq) runLoadPillOff();
+      if(stale()) return;
       replay();
     }).catch(function(e){
-      if(seq === __runPillSeq) runLoadingFailed(e, replay);
+      if(seq === __runPillSeq){
+        if(stale()) runLoadPillOff();
+        else runLoadingFailed(e, replay);
+      }
     });
     return true;
   }
   view.innerHTML = `<div class="empty">${hint || "正在加载角色数据…"}</div>`;
-  RP_LAZY.ensureAllRuns().then(replay).catch(function(e){ runLoadingFailed(e, replay); });
+  RP_LAZY.ensureAllRuns().then(function(){
+    if(stale()) return;
+    replay();
+  }).catch(function(e){
+    if(stale()) return;
+    runLoadingFailed(e, replay);
+  });
   return true;
 }
 /* 导演"无蓝图"提示 (B14): 原著因果蓝图(worldcard)只随蒸馏剧本自带, 导入卡/自创卡没有。
