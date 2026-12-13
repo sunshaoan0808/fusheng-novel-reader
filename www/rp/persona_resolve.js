@@ -46,12 +46,22 @@ function resolveCard(card, stageId){
   var st = stagesOf(card)[idx];
   var fields = {};
   var src = card.fields || {};
-  for(var k in src) fields[k] = src[k];
+  /* F-P1: 卡体/阶段字段来自不可信导入 JSON，跳过保留名，只拷自有键 */
+  Object.keys(src).forEach(function(k){
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    fields[k] = src[k];
+  });
   var ov = st.overrides || {};
-  for(var k2 in ov) if(ov[k2]) fields[k2] = ov[k2];
+  Object.keys(ov).forEach(function(k2){
+    if(k2 === "__proto__" || k2 === "constructor" || k2 === "prototype") return;
+    if(ov[k2]) fields[k2] = ov[k2];
+  });
   if(!ov.age_stage) fields.age_stage = st.stage_id + "（" + (st.age_range || "") + "）";
   var out = {};
-  for(var p in card) out[p] = card[p];
+  Object.keys(card).forEach(function(p){
+    if(p === "__proto__" || p === "constructor" || p === "prototype") return;
+    out[p] = card[p];
+  });
   out.fields = fields;
   out.__stageResolved = stageId;
   return out;

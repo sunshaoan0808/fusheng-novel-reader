@@ -122,10 +122,37 @@ function setBgMode(m){
 }
 /* ============ 自定义主题：用户命名的「色板基底 + 壁纸 + 字体」快照 ============ */
 var CKEY = "nd_custom_themes_v1";
+/* P2 F-W2: 自定义主题里的壁纸 URL 白名单。CKEY 在 localStorage，可被备份恢复/本地篡改写入，
+ * 而 themeCardsHTML / effectiveWp 会把这个 url 拼进 CSS url("…")。
+ * 只放行：上传图 data:image base64 / 内置图 bg·xxx / https 绝对地址；且一律不许含引号、
+ * 右括号、反斜杠、空白与控制字符。非法值在读出时就丢掉（wp 回落 auto），不进 CSS。 */
+var WP_URL_RE = /^(?:data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+|bg\/[A-Za-z0-9._-]+|https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+)$/;
+function safeWpUrl(u){
+  if(u == null) return "";
+  var s = String(u);
+  if(!s || s.length > 12 * 1024 * 1024) return "";
+  return WP_URL_RE.test(s) ? s : "";
+}
+/* 归一化壁纸条目：gradient 要求登记过的 id；image 要求 url 过白名单；upload 不带 url（用全局图）。 */
+function sanitizeWp(wp){
+  if(!wp || typeof wp !== "object" || Array.isArray(wp)) return {kind:"auto"};
+  if(wp.kind === "gradient") return WP_GRADIENTS[wp.id] ? {kind:"gradient", id:String(wp.id)} : {kind:"auto"};
+  if(wp.kind === "image"){ var u = safeWpUrl(wp.url); return u ? {kind:"image", url:u} : {kind:"auto"}; }
+  if(wp.kind === "upload"){
+    var u2 = safeWpUrl(wp.url);
+    return u2 ? {kind:"upload", url:u2} : {kind:"upload"};
+  }
+  return {kind:"auto"};
+}
 function listCustom(){
   try{
     var arr = JSON.parse(localStorage.getItem(CKEY) || "[]");
-    return Array.isArray(arr) ? arr.filter(function(c){ return c && c.id && c.name; }) : [];
+    if(!Array.isArray(arr)) return [];
+    /* 读出时按同口径过滤：wp 里的非法 url 直接丢弃，不让它流向 CSS url() */
+    return arr.filter(function(c){ return c && c.id && c.name; }).map(function(c){
+      c.wp = sanitizeWp(c.wp);
+      return c;
+    });
   }catch(e){ return []; }
 }
 function customById(id){
@@ -136,7 +163,7 @@ function customById(id){
 function saveCustom(name, snap){
   var arr = listCustom();
   var entry = {id:"ct" + Date.now().toString(36), name:String(name || "我的主题"),
-    base:(snap && snap.base) || "moye", wp:(snap && snap.wp) || {kind:"auto"},
+    base:(snap && snap.base) || "moye", wp:sanitizeWp((snap && snap.wp) || {kind:"auto"}),
     font:(snap && snap.font) || "", ts:Date.now()};
   arr.unshift(entry);
   try{ localStorage.setItem(CKEY, JSON.stringify(arr.slice(0, 24))); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -154,11 +181,13 @@ function get(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "moye";
 }
-function def(id){
+function def(id, _depth){
   for(var i = 0; i < THEMES.length; i++) if(THEMES[i].id === id) return THEMES[i];
+  if((_depth || 0) > 2) return THEMES[0]; /* P2 F-TH1 base 互指防无限递归 */
   var c = customById(id);
   if(c){
-    var b = def(c.base);
+    /* base 只允许内置主题，自定义互指直接回落默认 */
+    var b = THEMES.some(function(t){ return t.id === c.base; }) ? def(c.base, (_depth || 0) + 1) : THEMES[0];
     return {id:c.id, name:c.name, desc:"自定义主题", light:!!b.light, vars:b.vars,
             wp:c.wp || {kind:"auto"}, font:c.font || "", custom:true, base:b.id};
   }
@@ -243,6 +272,7 @@ return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
         WP_GRADIENTS: WP_GRADIENTS, wallpaperLabel: wallpaperLabel,
         getBgMode: getBgMode, setBgMode: setBgMode, effectiveWp: effectiveWp,
         listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
+        safeWpUrl: safeWpUrl, sanitizeWp: sanitizeWp,
         FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont};
 })();
 

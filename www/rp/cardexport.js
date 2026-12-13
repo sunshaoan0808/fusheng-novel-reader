@@ -5,8 +5,28 @@ var RP_CARDEXPORT = (function(){
 function str(v){ return Array.isArray(v) ? v.join("\n") : String(v == null ? "" : v); }
 function nonEmpty(s){ return String(s == null ? "" : s).trim() !== ""; }
 
+/* F-E3（安全审计 P2）: 导入卡的 extensions 此前整体随分享 PNG 再转发——原作者塞的
+ * 任意字段（追踪参数、提示词注入载荷）会跟着扩散；应用内写入的 llm 档名也曾一并带出。
+ * 这里改成白名单拷贝，两张源表分别只收：
+ *  - raw.extensions（外部卡）：ST 标准键 + soul（soul 是本应用自己的扩展命名空间）
+ *  - card.extensions（应用内写入）：soul / soul_pinned + 上述 ST 标准键
+ * 未列出的键一律丢弃；llm 仍按 F-E2 恒剥离。 */
+var EXT_KEEP = {
+  "talkativeness": 1, "fav": 1, "world": 1, "depth_prompt": 1,
+  "group_only_greetings": 1, "regex_scripts": 1, "soul": 1, "soul_pinned": 1
+};
+function keepExt(src, out){
+  Object.keys(src).forEach(function(k){
+    /* 用 hasOwnProperty 判白名单：EXT_KEEP["__proto__"] 会命中原型链上的对象而误放行 */
+    if(!Object.prototype.hasOwnProperty.call(EXT_KEEP, k)) return;
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    out[k] = src[k];
+  });
+}
+
 /* 自创角色卡 -> Tavern v2 JSON */
-function buildTavernCard(c){
+function buildTavernCard(c, opts){
+  opts = opts || {};
   var f = (c && c.fields) || {};
   var desc = [f.core_identity, f.appearance_feature, f.visual_identity].filter(nonEmpty).join("\n");
   var pers = [];
@@ -28,11 +48,23 @@ function buildTavernCard(c){
   try{
     /* Soul Phase1 契约: 应用内 card.extensions 优先, 导入残留 c.raw.extensions 兜底
      * (2026-10-09 修: 之前只读 c.raw.extensions, 自建卡的 extensions.soul
-     *  在 PNG 导出中被静默丢掉; 优先级与 RP_SOUL.getSoul 一致) */
-    ext = Object.assign({},
-      ((c && c.raw && c.raw.extensions) || {}),
-      ((c && c.extensions) || {}));
+     *  在 PNG 导出中被静默丢掉; 优先级与 RP_SOUL.getSoul 一致)
+     * 安全审计 F-P1: 不用 Object.assign 盲拷——导入 JSON 的 __proto__/constructor/
+     * prototype 键会改掉 ext 原型或原样带进导出卡。只拷自有键并跳过保留名。
+     * 安全审计 F-E3: 再叠一层键白名单（见 EXT_KEEP）。 */
+    [((c && c.raw && c.raw.extensions) || {}), ((c && c.extensions) || {})].forEach(function(src){
+      keepExt(src, ext);
+    });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 安全 P1 F-E2: 深拷贝后默认剥离 Soul 私有记忆/轨迹与 llm 配置(P2 F-E3 llm 部分),
+   * 仅 opts.includeSoulMemory === true(用户显式勾选)才保留记忆; llm 恒剥离。
+   * 导出 PNG 与 sharePng 分享都经此函数, 两路径同时覆盖。 */
+  try{ ext = JSON.parse(JSON.stringify(ext || {})); }catch(e){ ext = {}; }
+  delete ext.llm;
+  if(opts.includeSoulMemory !== true && ext.soul && typeof ext.soul === "object"){
+    delete ext.soul.memory;
+    delete ext.soul.trajectory;
+  }
   if(c && c.exampleDialogue) ext.example_dialogue = c.exampleDialogue;
   else delete ext.example_dialogue;
   /* P0 卡兼容: 导入卡再导出时, 原卡字段 roundtrip 不丢。
@@ -171,8 +203,8 @@ function renderCover(card){
 }
 
 /* 主流程: 生成带卡数据的 PNG; 有原生桥则调分享, 否则返回 dataUrl 供预览 */
-async function exportAndShare(c){
-  var card = buildTavernCard(c);
+async function exportAndShare(c, opts){
+  var card = buildTavernCard(c, opts);
   var json = JSON.stringify(card);
   var b64 = b64encodeUnicode(json);
   var blob = await renderCover(card);

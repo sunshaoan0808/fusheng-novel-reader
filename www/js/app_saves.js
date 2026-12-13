@@ -260,7 +260,8 @@ done(Array.prototype.map.call(boxes, b=>!!b.checked));
  *   uiMessage(title, html)          -> Promise<void>          只读说明（长文自动滚动）
  *   uiConfirm(title, html, okLabel) -> Promise<boolean|null>  取消/遮罩/Esc = null
  *   uiPrompt(title, html, value, o) -> Promise<string|null>   取消 = null（空串是合法输入）
- * bodyHtml 走 HTML（要支持 <br> 与链接），调用方自己 esc。 */
+ * bodyHtml 走 HTML（要支持 <br> 与链接）。P2 F-X9 约定：bodyHtml 必须已转义——
+ * 任何用户/导入数据插值必须先过 esc()/escH()，静态测试 test_security_p2d 扫描调用点。 */
 function cfDialog(title, bodyHtml, footHtml, opts){
   opts = opts || {};
   /* 同一时刻只允许一个弹窗：并发调用（连点两个按钮、脚本批量触发）会把弹窗叠成三层，
@@ -646,10 +647,10 @@ const inp = document.createElement("input");
 inp.type = "file"; inp.accept = ".json,application/json";
 inp.onchange = ()=>{
 const f = inp.files[0]; if(!f) return;
-const rd = new FileReader();
-rd.onload = ()=>{
+/* F-D1: 人设 JSON 只需要几十 KB，2MB 上限留足余量 */
+readFileLimited(f, 2 * 1024 * 1024, "text").then((text)=>{
 try{
-const arr = RP_PERSONA.stPersonaParse(JSON.parse(rd.result));
+const arr = RP_PERSONA.stPersonaParse(JSON.parse(text));
 const p0 = arr[0];
 document.getElementById("p_name").value = p0.name;
 document.getElementById("p_called").value = p0.called;
@@ -658,8 +659,7 @@ document.getElementById("p_extra").value = p0.extra;
 tokCount(["p_name","p_called","p_desc","p_extra"], "p_tok");
 rpToast(arr.length > 1 ? `共 ${arr.length} 个人设，已填入「${p0.name}」，点保存生效` : `已填入人设「${p0.name}」，点保存生效`);
 }catch(e){ rpToast("解析失败: " + e.message); }
-};
-rd.readAsText(f);
+}).catch((e)=>{ rpToast("导入失败: " + ((e && e.message) || e)); });
 };
 inp.click();
 };
@@ -676,7 +676,10 @@ window.exportCard = async (id)=>{
 const c = RP_WRITER.findCustom(id);
 if(!c) return;
 try{
-const r = await RP_CARDEXPORT.exportAndShare(c);
+/* 安全 P1 F-E2: 「包含 Soul 记忆」默认关, 仅用户显式确认才带出私有记忆 */
+const hasMem = !!(c.extensions && c.extensions.soul && (c.extensions.soul.memory || c.extensions.soul.trajectory));
+const includeSoulMemory = hasMem && !!(await uiConfirm("包含 Soul 记忆？", "是否在导出/分享的角色卡中包含 Soul 私有记忆（长期记忆与轨迹）？默认不包含；点「包含记忆」才会带出。", "包含记忆"));
+const r = await RP_CARDEXPORT.exportAndShare(c, {includeSoulMemory});
 if(r.shared){ rpToast("已调起系统分享"); return; }
 __backAction = ()=>showWriter();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */

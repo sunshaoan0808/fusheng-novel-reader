@@ -24,6 +24,13 @@ var S = {
  * run = {pkgId, novel, fileName, chunks, depth, chars, paused, aborted,
  *        stageState, lastProg, arbAccum, doneChars, saveCkpt} */
 var RUNS = {};
+/* F-P2（安全审计 P2）: 角色名一律来自导入包/落盘 JSON，直接作对象键会被
+ * "__proto__" 等名字改写原型。统一用 null 原型字典：违禁名也只是普通键。 */
+function dict(src){
+  var o = Object.create(null);
+  if(src && typeof src === "object") Object.keys(src).forEach(function(k){ o[k] = src[k]; });
+  return o;
+}
 function syncRunning(){ S.running = Object.keys(RUNS).length > 0; }
 function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
@@ -194,7 +201,8 @@ function backupCharCard(pkgId, name){
   try{
     var old = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
     if(!old) return false;
-    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    /* F-P2: char_backups 以角色名为键，load 出来的老数据也转 null 原型 */
+    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
     var pkg = DISTILL_PACKAGE.getPackage(pkgId);
     backups[name] = {card: old, mode: getPkgCharMode(pkg, name), ts: Date.now()};
     DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
@@ -406,10 +414,10 @@ function resumeDistill(pkgId){
     S.pkg.characters = (sess.chars || []).map(function(n){ return {name: n, aliases: [], importance: 5}; });
     DISTILL_PACKAGE.updatePackage(S.pkg);
   }
-  S.selected = {};
+  S.selected = dict(null);
   (sess.chars || []).forEach(function(n){ S.selected[n] = true; });
   /* 续蒸沿用上一轮的档位（会话里有就还原），免得粗蒸的人续蒸时被默默改成精蒸 */
-  S.charModes = (sess.charModes && typeof sess.charModes === "object") ? sess.charModes : {};
+  S.charModes = dict(sess.charModes);
   S.plan = null;
   S.depth = sess.depth || "full";
   onStartDistill();
@@ -431,7 +439,7 @@ function show(){
       window.__PENDING_UPLOAD__ = null;
       S.text = pu.text; S.fileName = pu.title;
       S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
-      S.discovered = []; S.selected = {}; S.charModes = {}; S.pkg = null;
+      S.discovered = []; S.selected = dict(null); S.charModes = dict(null); S.pkg = null;
       var fi = document.getElementById("d_fileinfo");
       if(fi) fi.textContent = pu.title + ".txt · " + S.text.length + " 字 · " + S.chunks.length + " 块（来自书架）";
       var nx = document.getElementById("d_next0"); if(nx) nx.disabled = false;
@@ -624,7 +632,7 @@ function defaultCharMode(c){
 }
 /* 纯函数（同 selectionTop 口径，供 UI 与测试共用）：按默认口径生成全员档位表 */
 function defaultCharModes(discovered){
-  var out = {};
+  var out = dict(null);
   (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
   return out;
 }
@@ -651,7 +659,7 @@ function writeRunModes(pkgId, modes){
   if(!pkgId || !modes) return;
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
   if(!pkg) return;
-  var cur = pkg.distillModes || {};
+  var cur = dict(pkg.distillModes);   /* F-P2: 角色名作键，null 原型字典 */
   var changed = false;
   Object.keys(modes).forEach(function(n){
     if(modes[n] === "full" || modes[n] === "batch"){
@@ -661,7 +669,7 @@ function writeRunModes(pkgId, modes){
   if(changed){ pkg.distillModes = cur; DISTILL_PACKAGE.updatePackage(pkg); }
 }
 function setPkgCharMode(pkgId, name, mode){
-  var m = {}; m[name] = mode;
+  var m = dict(null); m[name] = mode;
   writeRunModes(pkgId, m);
 }
 
@@ -779,7 +787,7 @@ function suggestDemotions(pkg){
 /* 按戏份取前 n 个（S.discovered 已按 importance/count 排序）。
  * 抽成纯函数是为了能脱离 DOM 测：返回新的选中表，不碰 S。 */
 function selectionTop(discovered, n){
-  var out = {};
+  var out = dict(null);
   n = Math.max(0, Math.min(parseInt(n, 10) || 0, (discovered || []).length));
   (discovered || []).forEach(function(c, i){ out[c.name] = i < n; });
   return out;
@@ -788,7 +796,7 @@ function selectionTop(discovered, n){
 /* 按名字/别名指定：命中即选，其余取消。
  * terms 支持简称（"黛玉" 命中 "林黛玉"）和别名（"宝玉" 命中 贾宝玉 的别名 宝玉）。 */
 function selectionMatch(discovered, terms){
-  var out = {};
+  var out = dict(null);
   terms = (terms || []).filter(Boolean);
   (discovered || []).forEach(function(c){
     out[c.name] = terms.some(function(t){
@@ -829,7 +837,7 @@ function defaultPickCount(total, saved, fallback){
 /* 还原这本书上次的选择；一条都对不上（角色表大变）就退回"取前 N 个" */
 function selectionRestore(discovered, savedSel, fallbackN){
   if(!savedSel || typeof savedSel !== "object") return selectionTop(discovered, fallbackN);
-  var out = {}, any = false;
+  var out = dict(null), any = false;
   (discovered || []).forEach(function(c){
     var v = savedSel[c.name] === true;
     out[c.name] = v;
@@ -900,8 +908,8 @@ function maybeRestorePrep(){
     return false;
   }
   S.discovered = p.discovered;
-  S.selected = p.selected || {};
-  S.charModes = (p.charModes && typeof p.charModes === "object") ? p.charModes : {};
+  S.selected = dict(p.selected);
+  S.charModes = dict(p.charModes);
   ensureCharModes();   /* 老落盘无档位字段时按默认口径补齐，不丢已有选择 */
   S.plan = p.plan || null;
   S.depth = p.depth || S.depth || "full";
@@ -1295,18 +1303,18 @@ function pkgListHtml(pkgs, withDate){
     var meta = `${p.charCount} 个角色${withDate ? " · " + new Date(p.created).toLocaleDateString() : ""}${badge}`;
     if(selMode){
       var on = !!(S.pkgSel && S.pkgSel[p.id]);
-      return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${p.id}">
+      return `<div class="card" style="padding:12px" data-dact="togglePkgSel" data-did="${escA(p.id)}">
         <div style="display:flex;gap:10px;align-items:center">
           <span style="font-size:calc(18px * var(--fs));color:${on ? "var(--gold)" : "var(--ink-faint)"}">${on ? "☑" : "☐"}</span>
           <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
           <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
         </div></div>`;
     }
-    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${p.id}">
+    return `<div class="card card--tap" style="padding:12px" data-dact="openPackage" data-did="${escA(p.id)}">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
-        <button class="btn" data-dact="deletePackage" data-did="${p.id}" style="color:#e74c3c">删除</button>
+        <button class="btn" data-dact="deletePackage" data-did="${escA(p.id)}" style="color:#e74c3c">删除</button>
       </div></div>`;
   }).join("");
   return bar + rows;
@@ -1470,8 +1478,8 @@ function onFile(e){
     S.fileName = file.name.replace(/\.txt$/i, "");
     S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
     S.discovered = [];
-    S.selected = {};
-    S.charModes = {};
+    S.selected = dict(null);
+    S.charModes = dict(null);
     S.pkg = null;
     document.getElementById("d_fileinfo").textContent =
       file.name + " · " + S.text.length + " 字 · " + S.chunks.length + " 块";
@@ -1511,7 +1519,7 @@ async function runDiscover(){
     try{ savedSel = JSON.parse(localStorage.getItem(pickKeyFor(S.fileName)) || "null"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     S.selected = selectionRestore(S.discovered,
       savedSel, defaultPickCount(S.discovered.length, savedPickCount(), 12));
-    S.charModes = {};
+    S.charModes = dict(null);
     ensureCharModes();   /* 档位默认按戏份分级，逐人可在选角步改 */
     // 创建剧本包
     S.pkg = DISTILL_PACKAGE.createPackage(S.fileName);
@@ -1529,7 +1537,7 @@ async function onStartDistill(){
     Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
   /* 分级蒸馏：按选角步的逐人档位组装 charModes（没记录的一律 full，
    * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
-  var charModes = {};
+  var charModes = dict(null);
   chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
   if(!chars.length){ rpToast("请至少选一个角色"); return; }
@@ -1920,9 +1928,9 @@ function openPackage(id){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cast = DISTILL_PACKAGE.getCast(id);
-  var castMap = {};
+  var castMap = dict(null);
   (cast.members || []).forEach(function(m){ if(m && m.name) castMap[m.name] = m; });
-  var leadCards = [], supCards = [], seenNames = {};
+  var leadCards = [], supCards = [], seenNames = dict(null);
   cards.forEach(function(c){
     seenNames[c.name] = 1;
     if(pkgCharTier(pkg, c.name) === "supporting") supCards.push(c);
@@ -1981,7 +1989,8 @@ function openPackage(id){
     <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>`;
   var pkgFoot = `<div class="btnrow" style="margin-top:16px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}">📤 导出</button>
+      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}" title="不含事实证据原文（体量小，隐私面也更小）">📤 导出</button>
+      <button class="btn" data-dact="exportPkgFull" data-did="${escA(id)}" title="带上 ledger.facts 的证据原文，体积更大">📤 导出（含证据原文）</button>
       <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
     </div>`;
@@ -2369,7 +2378,7 @@ async function startUpgrade(pkgId, name){
 
   /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
   try{
-    var backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
+    var backups = dict(DISTILL_PACKAGE.getData(pkgId, "char_backups"));
     backups[name] = {card: oldCard, mode: "batch", ts: Date.now()};
     DISTILL_PACKAGE.saveData(pkgId, "char_backups", backups);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2397,7 +2406,7 @@ async function startUpgrade(pkgId, name){
 
   S.pkg = pkg;
   /* 与重蒸同制：注册成 run，与整本蒸馏同包互斥，进度走现行双写 UI */
-  var modes = {}; modes[name] = "full";
+  var modes = dict(null); modes[name] = "full";
   var run = {
     pkgId: pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
     depth: depth, chars: [name], paused: false, aborted: false,
@@ -2517,7 +2526,7 @@ function openCharacter(pkgId, name, stage){
       ${["early","mid","late"].map(function(s){
         var label = s === "early" ? "前期" : s === "mid" ? "中期" : "后期";
         var active = s === stage ? "var(--gold)" : "var(--line)";
-        return `<button class="btn" style="flex:1;border-color:${active}" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
+        return `<button class="btn" style="flex:1;border-color:${active}" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
       }).join("")}
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
@@ -2547,7 +2556,7 @@ function openCharacter(pkgId, name, stage){
         <span style="color:${DISTILL_PROVENANCE.SOURCE_COLOR.ref};margin-left:8px">●</span> 间接旁证 ${provStats.ref || 0}
         <span style="color:${DISTILL_PROVENANCE.SOURCE_COLOR.inference};margin-left:8px">●</span> 合理推断 ${provStats.inference || 0}
       </div>
-      <button class="btn" style="margin-top:8px" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(name)}">查看出处索引</button>
+      <button class="btn" style="margin-top:8px" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(name)}">查看出处索引</button>
     </div>` : ""}
     ${function(){
       var openings = [];
@@ -2564,7 +2573,7 @@ function openCharacter(pkgId, name, stage){
             <div style="margin-top:2px">${esc(o.text.slice(0, 120))}${o.text.length > 120 ? "..." : ""}</div>
           </div>`;
         }).join("")}
-        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${pkgId}" data-dname="${escA(name)}">🔄 重新生成</button>
+        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🔄 重新生成</button>
       </div>`;
     }()}
     <div class="card" style="margin-top:12px">
@@ -2587,11 +2596,11 @@ function openCharacter(pkgId, name, stage){
     </div>
     <div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="requestChange" data-did="${pkgId}" data-dname="${escA(name)}">✏️ 改动</button>
-      <button class="btn" data-dact="polishCard" data-did="${pkgId}" data-dname="${escA(name)}">✨ 去AI腔</button>
-      <button class="btn" data-dact="playground" data-did="${pkgId}" data-dname="${escA(name)}">🎮 试玩</button>
-      <button class="btn" data-dact="dynamicGreeting" data-did="${pkgId}" data-dname="${escA(name)}">✨ 动态开场</button>
-      <button class="btn primary" data-dact="chat" data-did="${pkgId}" data-dname="${escA(name)}">开聊</button>
+      <button class="btn" data-dact="requestChange" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✏️ 改动</button>
+      <button class="btn" data-dact="polishCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 去AI腔</button>
+      <button class="btn" data-dact="playground" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🎮 试玩</button>
+      <button class="btn" data-dact="dynamicGreeting" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 动态开场</button>
+      <button class="btn primary" data-dact="chat" data-did="${escA(pkgId)}" data-dname="${escA(name)}">开聊</button>
     </div>`;
   /* 收纳层级按钮: 重点可降级, 配角可升级 (S5)。单独填充, 避免在模板里做条件分支 */
   try{
@@ -2632,7 +2641,7 @@ function showProvenance(pkgId, name){
   }
   var libStats = (typeof DISTILL_LIBRARY !== "undefined") ? DISTILL_LIBRARY.stats(pkgId) : null;
   v.innerHTML = `<h2 class="sec">📚 资料库 ${name ? "· " + esc(name) : ""}
-    ${name ? `<button class="btn" style="font-size:calc(12px * var(--fs));margin-left:8px" data-dact="autoExtractFacts" data-did="${pkgId}" data-dname="${escA(name)}">⚡ 自动抽取</button>` : ""}</h2>
+    ${name ? `<button class="btn" style="font-size:calc(12px * var(--fs));margin-left:8px" data-dact="autoExtractFacts" data-did="${escA(pkgId)}" data-dname="${escA(name)}">⚡ 自动抽取</button>` : ""}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">
       ${facts.length} 条事实${libStats && libStats.edited ? " · " + libStats.edited + " 条已编辑" : ""}
     </div>
@@ -2648,17 +2657,17 @@ function showProvenance(pkgId, name){
         <div style="font-size:calc(12px * var(--fs))"><b>${esc(f.field)}</b>:
           <span style="color:${color};font-size:calc(11px * var(--fs));margin-left:6px">${label}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}${f.edited ? " · ✏️已编辑" : ""}</span>
           ${name ? `<span style="float:right">
-            <a href="javascript:void(0)" data-dact="editFact" data-did="${pkgId}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
-            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${pkgId}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:#e74c3c;margin-left:8px">删除</a>
+            <a href="javascript:void(0)" data-dact="editFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
+            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:#e74c3c;margin-left:8px">删除</a>
           </span>` : ""}
         </div>
         <div style="font-size:calc(13px * var(--fs));margin-top:4px">${esc(f.value)}</div>
       </div>`;
     }).join("")}
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name || "")}">← 返回</button>
-      ${name ? `<button class="btn" data-dact="addFact" data-did="${pkgId}" data-dname="${escA(name)}">+ 新增事实</button>
-      <button class="btn primary" data-dact="recompileCard" data-did="${pkgId}" data-dname="${escA(name)}">🔄 重新编译角色卡</button>` : ""}
+      <button class="btn" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name || "")}">← 返回</button>
+      ${name ? `<button class="btn" data-dact="addFact" data-did="${escA(pkgId)}" data-dname="${escA(name)}">+ 新增事实</button>
+      <button class="btn primary" data-dact="recompileCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🔄 重新编译角色卡</button>` : ""}
     </div>`;
 }
 
@@ -2672,7 +2681,7 @@ async function requestChange(pkgId, name){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">一句话描述你想怎么改：</div>
       <textarea id="d_change_req" rows="3" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px" placeholder="例如：把她改得更活泼一点，少一点忧郁"></textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="openCharacter" data-did="${pkgId}" data-dname="${escA(name)}">取消</button>
+        <button class="btn" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}">取消</button>
         <button class="btn primary" id="d_change_go">分析影响 →</button>
       </div>
       <div id="d_change_msg" style="font-size:calc(12px * var(--fs));margin-top:8px;color:var(--ink-faint)"></div>
@@ -2709,7 +2718,7 @@ async function auditFix(pkgId, name, idx){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">审计问题：${esc(iss.desc)}</div>
       <div id="d_change_msg" style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">AI 分析中...</div>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="openPackage" data-did="${pkgId}">取消</button>
+        <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">取消</button>
       </div>
     </div>`;
   var msg = document.getElementById("d_change_msg");
@@ -2768,14 +2777,16 @@ function confirmChange(){
 }
 
 // 导出分享
-function exportPkg(pkgId){
+/* F-E5（安全审计 P2）: 默认导出不带 ledger.facts[].quote 的证据原文；
+ * 「导出（含证据原文）」走 opts.includeQuotes=true，文件名也加后缀区分。 */
+function exportPkg(pkgId, opts){
   try{
-    var data = DISTILL_PACKAGE.exportPackage(pkgId);
+    var data = DISTILL_PACKAGE.exportPackage(pkgId, opts || {});
     if(!data){ rpToast("导出失败"); return; }
     var blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "剧本包_" + (data.meta.novel || pkgId) + ".json";
+    a.download = "剧本包_" + (data.meta.novel || pkgId) + ((opts && opts.includeQuotes) ? "_含证据原文" : "") + ".json";
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
   }catch(e){
@@ -3015,9 +3026,9 @@ function tryAdoptRedo(){
   if(!pkg) return false;
   S.pkg = pkg;
   S.discovered = rec.characters || [];
-  S.selected = {};
+  S.selected = dict(null);
   S.discovered.forEach(function(c){ S.selected[c.name] = true; });
-  S.charModes = rec.charModes || {};
+  S.charModes = dict(rec.charModes);
   ensureCharModes();
   try{ localStorage.removeItem(REDO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   S.step = 2;
@@ -3032,23 +3043,26 @@ function redoBannerHtml(){
 }
 
 function importPkg(file){
-  var rd = new FileReader();
-  rd.onload = function(){
+  /* F-D1: 剧本包含全量备份/角色卡，32MB 上限（先看 size 再读，防 OOM） */
+  readFileLimited(file, 32 * 1024 * 1024, "text").then(function(text){
     try{
-      var data = JSON.parse(rd.result);
-      if(!data.meta || !data.meta.novel) throw new Error("格式错误");
+      var data = JSON.parse(text);
+      if(!data || typeof data !== "object" || !data.meta || typeof data.meta !== "object" || !data.meta.novel)
+        throw new Error("格式错误");
+      var novel = String(data.meta.novel).slice(0, 200);
+      /* F-I2: 剧本包是外部文件 —— 角色名单按白名单重建（限长/过滤控制字符与
+       * 路径分隔符/拒 _char_ 与保留名/限 200 人），违规条目跳过并计数，
+       * 不再把导入对象原样塞进 meta。 */
+      var san = DISTILL_PACKAGE.sanitizeImportCharacters(data.meta.characters);
       // 创建新包
-      var pkg = DISTILL_PACKAGE.createPackage(data.meta.novel + "(导入)");
-      // 导入角色
-      (data.meta.characters || []).forEach(function(c){
-        pkg.characters.push(c);
-      });
+      var pkg = DISTILL_PACKAGE.createPackage(novel + "(导入)");
+      pkg.characters = san.characters;
       DISTILL_PACKAGE.updatePackage(pkg);
-      // 导入角色卡
-      Object.keys(data.characters || {}).forEach(function(name){
-        if(data.characters[name]){
-          DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, data.characters[name]);
-        }
+      // 导入角色卡（名字由 saveCharacterCard 再校验一遍，非法名不落盘）
+      var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};
+      Object.keys(cardsIn).forEach(function(name){
+        var card = cardsIn[name];
+        if(card && typeof card === "object") DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, card);
       });
       // 导入数据分区: 以包模块的分区清单为准 (与导出/删除同源), 老包缺失
       // 的键直接跳过 —— 旧版只恢复 relations/plot/worldbook/provenance,
@@ -3058,13 +3072,12 @@ function importPkg(file){
       dataKeys.forEach(function(k){
         if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
       });
-      rpToast("导入成功: " + data.meta.novel);
+      rpToast("导入成功: " + novel + (san.skipped ? "（跳过 " + san.skipped + " 个不合规角色）" : ""));
       show();
     }catch(e){
       rpToast("导入失败: " + e.message);
     }
-  };
-  rd.readAsText(file, "utf-8");
+  }).catch(function(e){ rpToast("导入失败: " + ((e && e.message) || e)); });
 }
 
 // 世界书展示
@@ -3072,7 +3085,7 @@ function showWorldbook(pkgId){
   var wb = DISTILL_PACKAGE.getData(pkgId, "worldbook");
   var v = document.getElementById("view");
   if(!wb || (!(wb.rules || []).length && !(wb.locations || []).length && !(wb.factions || []).length)){
-    v.innerHTML = `<div class="empty">暂无世界书</div><button class="btn" data-dact="openPackage" data-did="${pkgId}">← 返回</button>`;
+    v.innerHTML = `<div class="empty">暂无世界书</div><button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>`;
     return;
   }
   function ruleCard(r){
@@ -3101,7 +3114,7 @@ function showWorldbook(pkgId){
       </div>`;
     }).join("") : ""}
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" data-dact="openPackage" data-did="${pkgId}">← 返回</button>
+      <button class="btn" data-dact="openPackage" data-did="${escA(pkgId)}">← 返回</button>
     </div>`;
 }
 
@@ -3116,8 +3129,8 @@ function editFact(pkgId, charName, factIndex){
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:8px">${esc(f.field)} · ${esc(f.source)}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}</div>
       <textarea id="d_fact_val" rows="4" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px">${esc(f.value)}</textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(charName)}">取消</button>
-        <button class="btn primary" data-dact="saveFact" data-did="${pkgId}" data-dname="${escA(charName)}" data-didx="${factIndex}">保存</button>
+        <button class="btn" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(charName)}">取消</button>
+        <button class="btn primary" data-dact="saveFact" data-did="${escA(pkgId)}" data-dname="${escA(charName)}" data-didx="${factIndex}">保存</button>
       </div>
     </div>`;
 }
@@ -3148,7 +3161,7 @@ function addFact(pkgId, charName){
       <div style="font-size:calc(13px * var(--fs));margin-bottom:8px">内容：</div>
       <textarea id="d_fact_val" rows="4" style="width:100%;font-size:calc(14px * var(--fs));padding:8px;border:1px solid var(--line);border-radius:6px"></textarea>
       <div class="btnrow" style="margin-top:12px">
-        <button class="btn" data-dact="showProvenance" data-did="${pkgId}" data-dname="${escA(charName)}">取消</button>
+        <button class="btn" data-dact="showProvenance" data-did="${escA(pkgId)}" data-dname="${escA(charName)}">取消</button>
         <button class="btn primary" id="d_fact_add_go">添加</button>
       </div>
     </div>`;
@@ -3241,7 +3254,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     }
     cards.forEach(function(c){
       var total = Object.keys(c.sheet || {}).reduce(function(n, k){ return n + (c.sheet[k] || []).length; }, 0);
-      html += `<div class="card card--tap" style="margin-bottom:8px;padding:12px" data-dact="showStyleDetail" data-did="${c.id}">
+      html += `<div class="card card--tap" style="margin-bottom:8px;padding:12px" data-dact="showStyleDetail" data-did="${escA(c.id)}">
         <div style="font-weight:600">${esc(c.name)}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${total} 条风格特征 · ${c.signature_lines.length} 句式</div>
       </div>`;
@@ -3273,8 +3286,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     }
     html += `<div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showStyles()">← 返回</button>
-      <button class="btn" style="color:#e74c3c" data-dact="deleteStyle" data-did="${id}">删除</button>
-      <button class="btn primary" data-dact="useStyle" data-did="${id}">✍️ 用此文风续写</button>
+      <button class="btn" style="color:#e74c3c" data-dact="deleteStyle" data-did="${escA(id)}">删除</button>
+      <button class="btn primary" data-dact="useStyle" data-did="${escA(id)}">✍️ 用此文风续写</button>
     </div>`;
     v.innerHTML = html;
   },
@@ -3362,7 +3375,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
         ${r.ooc === null ? `<div style="font-size:calc(12px * var(--fs));color:#e74c3c;margin-top:4px">${esc(r.reason)}</div>` : ""}
       </div>`;
     });
-    html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
+    html += `<button class="btn" data-dact="openPackage" data-did="${escA(id)}">返回</button>`;
     v.innerHTML = html;
   },
   qaMode: function(on){
@@ -3428,14 +3441,14 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       }
       (r.issues || []).forEach(function(iss, ii){
         html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px">• [${iss.severity}] ${esc(iss.desc)}</div>`;
-        html += `<div style="margin:2px 0 8px"><button class="btn" data-dact="auditFix" data-did="${id}" data-dname="${escA(name)}" data-didx="${ii}">按此修订</button></div>`;
+        html += `<div style="margin:2px 0 8px"><button class="btn" data-dact="auditFix" data-did="${escA(id)}" data-dname="${escA(name)}" data-didx="${ii}">按此修订</button></div>`;
       });
       if((r.pass !== null) && !(r.issues || []).length) html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint)">无问题</div>`;
       html += `</div>`;
     });
-    html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
+    html += `<button class="btn" data-dact="openPackage" data-did="${escA(id)}">返回</button>`;
     v.innerHTML = html;
-  }, auditFix: auditFix, exportPkg: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
+  }, auditFix: auditFix, exportPkg: exportPkg, exportPkgFull: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
 
 /* 点击事件委托（XSS 修复 2026-10-13）：替代全部内联 onclick 字符串模板。
  * 动态值走 data-* 属性（escA 做 HTML 属性转义，含双引号）；dataset 读出即原文，
@@ -3497,6 +3510,7 @@ async function onDelegatedClick(e){
       case "showLedgerReport": api.showLedgerReport(d.did); break;
       case "restoreBackup": api.restoreBackup(d.did, d.dname); break;
       case "exportPkg": api.exportPkg(d.did); break;
+      case "exportPkgFull": api.exportPkg(d.did, {includeQuotes: true}); break;
       case "qaAnswer": api.qaAnswer(d.dqid, d.dv); break;
       case "requestChange": api.requestChange(d.did, d.dname); break;
       case "polishCard": api.polishCard(d.did, d.dname); break;

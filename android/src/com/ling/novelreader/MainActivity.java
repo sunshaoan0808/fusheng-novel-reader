@@ -70,8 +70,29 @@ public class MainActivity extends Activity {
                 try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
             });
         }
+        /* P1 F-B1: 原生请求通道主机白名单，仅放行 OpenCode Go 网关（与 apihdr.js isGo 同口径）。 */
+        private static boolean ndFetchUrlAllowed(String url){
+            try {
+                java.net.URL u = new java.net.URL(url);
+                if(!"https".equals(u.getProtocol())) return false;
+                if(!"opencode.ai".equalsIgnoreCase(u.getHost())) return false;
+                if(u.getPort() != -1 && u.getPort() != 443) return false;
+                if(u.getUserInfo() != null) return false;
+                String p = u.getPath() == null ? "" : u.getPath();
+                return p.equals("/zen/go") || p.startsWith("/zen/go/");
+            } catch (Exception e) { return false; }
+        }
+        private static boolean ndFetchHeaderBlocked(String k){
+            if(k == null) return true;
+            String l = k.trim().toLowerCase(java.util.Locale.ROOT);
+            return l.isEmpty() || l.equals("host") || l.equals("cookie") || l.equals("cookie2")
+                || l.equals("content-length") || l.equals("transfer-encoding") || l.equals("connection")
+                || l.startsWith("proxy-") || l.indexOf('\r') >= 0 || l.indexOf('\n') >= 0;
+        }
         @JavascriptInterface
         public void ndFetchAbort(final String id){
+            if(!pageAllowed()) return;
+            if(id == null) return;
             java.net.HttpURLConnection c = ndFetchConns.remove(id);
             if (c != null) { try { c.disconnect(); } catch (Exception e) {} }
         }
@@ -80,6 +101,12 @@ public class MainActivity extends Activity {
                             final String headersJson, final String body){
             if(!pageAllowed()) return;
             if(id == null || url == null || !url.startsWith("https://")) return;
+            final String m = method == null || method.isEmpty() ? "GET" : method.toUpperCase(java.util.Locale.ROOT);
+            if(!ndFetchUrlAllowed(url) || !(m.equals("GET") || m.equals("POST"))){
+                ndJs("window.__ndFetchError && window.__ndFetchError("
+                    + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote("请求被拒绝") + ")");
+                return;
+            }
             if(body != null && body.length() > 20 * 1024 * 1024){
                 ndJs("window.__ndFetchError && window.__ndFetchError("
                     + org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote("请求体过大") + ")");
@@ -92,14 +119,18 @@ public class MainActivity extends Activity {
                     ndFetchConns.put(id, conn);
                     conn.setConnectTimeout(30000);
                     conn.setReadTimeout(600000);
-                    conn.setRequestMethod(method == null || method.isEmpty() ? "GET" : method);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestMethod(m);
                     conn.setRequestProperty("Accept-Encoding", "identity");
                     if (headersJson != null && !headersJson.isEmpty()){
                         org.json.JSONObject h = new org.json.JSONObject(headersJson);
                         java.util.Iterator<String> it = h.keys();
                         while (it.hasNext()){
                             String k = it.next();
-                            conn.setRequestProperty(k, h.optString(k, ""));
+                            if(ndFetchHeaderBlocked(k)) continue;
+                            String v = h.optString(k, "");
+                            if(v.indexOf('\r') >= 0 || v.indexOf('\n') >= 0) continue;
+                            conn.setRequestProperty(k, v);
                         }
                     }
                     if (body != null && !body.isEmpty()){
@@ -129,9 +160,15 @@ public class MainActivity extends Activity {
                     ndJs("window.__ndFetchDone && window.__ndFetchDone("
                         + org.json.JSONObject.quote(id) + ")");
                 } catch (Exception e) {
+                    /* P2 F-B3: 异常原文可能带内网主机名/证书细节，只回固定错误码分类 */
+                    String code = "network_error";
+                    if(e instanceof java.net.SocketTimeoutException) code = "timeout";
+                    else if(e instanceof java.net.UnknownHostException) code = "dns_error";
+                    else if(e instanceof javax.net.ssl.SSLException) code = "tls_error";
+                    else if(e instanceof java.io.IOException) code = "io_error";
                     ndJs("window.__ndFetchError && window.__ndFetchError("
                         + org.json.JSONObject.quote(id) + ","
-                        + org.json.JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                        + org.json.JSONObject.quote(code) + ")");
                 } finally {
                     ndFetchConns.remove(id);
                     if (conn != null) { try { conn.disconnect(); } catch (Exception e) {} }

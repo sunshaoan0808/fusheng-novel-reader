@@ -5,7 +5,15 @@
  * 会话 id 装机生成一次、存 localStorage 稳定复用（网关只要求有值可路由，
  * 任意稳定字符串即可）。其余端点不加，避免多余的预检头。 */
 (function(){
-  function isGo(base){ return /opencode\.ai\/zen\/go(\/|$|\?)/.test(String(base || "")); }
+  /* F-N1/F-B1: 锚定 scheme/authority/path，与原生 ndFetchUrlAllowed 同口径；
+     不依赖 URL 全局（vm 沙箱/旧 WebView 可能缺失） */
+  function isGo(base){
+    var m = /^([a-z][a-z0-9+.-]*):\/\/([^\/?#]*)(.*)$/i.exec(String(base || ""));
+    if(!m || m[1].toLowerCase() !== "https") return false;
+    var auth = m[2].toLowerCase();
+    if(auth !== "opencode.ai" && auth !== "opencode.ai:443") return false;
+    return /^\/zen\/go(?:[\/?#]|$)/.test(m[3]);
+  }
   function sessionId(){
     try{
       var s = localStorage.getItem("nd_oc_session");

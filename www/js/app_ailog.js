@@ -30,6 +30,21 @@ window.aiLogIssueDel = (id)=>{
   RP_AILOG.delIssue(id);
   showAiLog();
 };
+/* 安全审计 F-L1：导入条目逐条显式启用后才参与纠偏回注 */
+window.aiLogIssueToggleEnable = async (id)=>{
+  const it = RP_AILOG.loadIssues().find(x=>x.id === id);
+  if(!it || it.origin !== "import") return;
+  if(it.enabled !== true){
+    const body = `<div class="kv">启用后，以下纠正指令会注入后续聊天提示词（仍受「纠偏回注」总开关约束）：</div><div class="kv" style="margin-top:6px">${esc(String(it.fix || it.title || ""))}</div>`;
+    if(!(await uiConfirm("启用导入条目", body, "启用注入"))) return;
+    RP_AILOG.setIssueEnabled(id, true);
+    rpToast("已启用该导入条目的注入");
+  }else{
+    RP_AILOG.setIssueEnabled(id, false);
+    rpToast("已停用该导入条目的注入");
+  }
+  showAiLog();
+};
 /* 台账条目跳来源记录（证据链接） */
 window.aiLogIssueSrc = (id)=>{
   const it = RP_AILOG.loadIssues().find(x=>x.id === id);
@@ -41,16 +56,21 @@ window.aiLogIssueSrc = (id)=>{
 window.aiLogImportFile = (input)=>{
   const f = input && input.files && input.files[0];
   if(!f) return;
-  const rd = new FileReader();
-  rd.onload = ()=>{
+  /* F-D1: 先卡大小再读。诊断包含全量记录/分析，16MB 已远超正常包体积 */
+  readFileLimited(f, 16 * 1024 * 1024, "text").then(async (text)=>{
     try{
-      const obj = JSON.parse(String(rd.result || ""));
+      const obj = JSON.parse(String(text || ""));
+      /* 安全审计 F-L1：导入前列出全部 fix 原文让用户确认；导入条目默认不参与纠偏回注 */
+      const iss = (obj && Array.isArray(obj.issues)) ? obj.issues : [];
+      const fixes = iss.map(it=>String((it && (it.fix || it.title)) || "").slice(0, 120)).filter(Boolean);
+      const body = `<div class="kv">将导入台账 ${iss.length} 条。导入条目<b>默认不会注入</b>后续聊天提示词，需逐条手动启用。请核对以下纠正指令原文：</div>`
+        + (fixes.length ? `<ol style="margin:6px 0 0 18px">${fixes.map(s=>`<li>${esc(s)}</li>`).join("")}</ol>` : `<div class="kv">（无纠正指令）</div>`);
+      if(!(await uiConfirm("导入诊断包", body, "确认导入"))){ showAiLog(); return; }
       const r = RP_AILOG.importObj(obj);
       rpToast("已导入：记录 " + r.records + " 条 · 台账 " + r.issues + " 条 · 分析 " + r.analyses + " 份");
     }catch(e){ rpToast("导入失败：" + ((e && e.message) || e)); }
     showAiLog();
-  };
-  rd.readAsText(f);
+  }).catch((e)=>{ rpToast("导入失败：" + ((e && e.message) || e)); showAiLog(); });
   input.value = "";
 };
 
@@ -68,7 +88,7 @@ const __kp = __scrollKeepBegin("ailog");
   subEl.textContent = st.enabled ? ("自动记录中 · " + st.n + " 条") : "自动记录已关";
   const sums = (typeof RP_AILOG !== "undefined") ? RP_AILOG.summaries() : [];
   const diagModel = (typeof RP_AILOG !== "undefined" && RP_AILOG.getDiagModel) ? RP_AILOG.getDiagModel() : "";
-  const injectOn = (typeof RP_AILOG !== "undefined" && RP_AILOG.injectEnabled) ? RP_AILOG.injectEnabled() : true;
+  const injectOn = (typeof RP_AILOG !== "undefined" && RP_AILOG.injectEnabled) ? RP_AILOG.injectEnabled() : false;
   const dirN = (typeof RP_AILOG !== "undefined" && RP_AILOG.directives) ? RP_AILOG.directives().length : 0;
   const analyses = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
   let h = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
@@ -80,6 +100,7 @@ const __kp = __scrollKeepBegin("ailog");
           ? `<div class="kv" style="margin-top:2px;color:var(--gold,#d4a24e)">🩺 新增 ${hint.unseen} 条还没诊断${hint.open ? " · 台账 " + hint.open + " 条未闭环" : ""}${hint.openHigh ? "（高危 " + hint.openHigh + "）" : ""}，建议跑一次 AI 分析</div>` : ""; })()
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" onclick="aiLogAnalyze(this)">AI 分析最近 10 条</button>`
+    + `<div class="kv" style="margin-top:4px">注意：AI 分析会把所选记录的聊天原文再发给当前模型一次。</div>`
     + `<button class="btn ghost" onclick="aiLogExport()">导出诊断包</button>`
     + `<button class="btn ghost" onclick="document.getElementById('ailog_file').click()">导入诊断包</button>`
     + `<input type="file" id="ailog_file" accept=".json,application/json" style="display:none" onchange="aiLogImportFile(this)">`
@@ -101,10 +122,10 @@ const __kp = __scrollKeepBegin("ailog");
     const stLabel = {open: "待修", fixed: "已修待验", verified: "已验证"};
     h += `<h2 class="sec">问题台账（${issues.filter(x=>x.status !== "verified").length} 条未闭环）</h2>`
       + issues.slice().reverse().map(x=>`<div class="card">`
-        + `<div class="kv"><b>${x.status === "verified" ? "✅" : (x.status === "fixed" ? "🔧" : "🔴")} ${esc(x.title)}</b> <span style="opacity:.65">${esc(stLabel[x.status] || x.status)} · ${esc(x.severity || "")} · ${esc(aiLogTime(x.ts))}</span></div>`
+        + `<div class="kv"><b>${x.status === "verified" ? "✅" : (x.status === "fixed" ? "🔧" : "🔴")} ${esc(x.title)}</b> <span style="opacity:.65">${esc(stLabel[x.status] || x.status)} · ${esc(x.severity || "")} · ${esc(aiLogTime(x.ts))}${x.origin === "import" ? (x.enabled === true ? " · 导入·已启用注入" : " · 导入·未注入") : ""}</span></div>`
         + (x.evidence ? `<div class="kv" style="opacity:.75">证据：${esc(x.evidence)}</div>` : "")
         + (x.lastVerdict ? `<div class="kv" style="opacity:.75">上次复查：${x.lastVerdict === "gone" ? "已消失（自动闭环）" : "仍存在"} · ${esc(aiLogTime(x.lastVerdictTs || x.ts))}</div>` : "")
-        + `<div class="btnrow" style="margin-top:6px">${x.status !== "verified" ? `<button class="btn ghost" onclick="aiLogIssueNext('${jq(x.id)}')">${x.status === "open" ? "标为已修待验" : "标为已验证"}</button>` : ""}${(x.srcIds && x.srcIds.length) ? `<button class="btn ghost" onclick="aiLogIssueSrc('${jq(x.id)}')">来源记录</button>` : ""}<button class="btn ghost" onclick="aiLogIssueDel('${jq(x.id)}')">删除</button></div></div>`).join("");
+        + `<div class="btnrow" style="margin-top:6px">${x.status !== "verified" ? `<button class="btn ghost" onclick="aiLogIssueNext('${jq(x.id)}')">${x.status === "open" ? "标为已修待验" : "标为已验证"}</button>` : ""}${(x.srcIds && x.srcIds.length) ? `<button class="btn ghost" onclick="aiLogIssueSrc('${jq(x.id)}')">来源记录</button>` : ""}${x.origin === "import" ? `<button class="btn ghost" onclick="aiLogIssueToggleEnable('${jq(x.id)}')">${x.enabled === true ? "停用注入" : "启用注入"}</button>` : ""}<button class="btn ghost" onclick="aiLogIssueDel('${jq(x.id)}')">删除</button></div></div>`).join("");
   }
   const shown = sums.filter(s=> __aiLogFilter === "all" ? true : (__aiLogFilter === "distill" ? s.tag === "distill" : s.tag !== "distill"));
   const chip = (f, label)=>`<button class="btn ${__aiLogFilter === f ? "" : "ghost"}" style="padding:2px 12px" onclick="aiLogSetFilter('${jq(f)}')">${label}</button>`;
@@ -181,11 +202,12 @@ window.aiLogSetModel = (v)=>{
 };
 window.aiLogExport = async ()=>{
   if(!(await uiConfirm("导出诊断包", "诊断包包含你的全部聊天原文、提示词与思考记录，等于完整聊天记录。只发给可信的人（比如你自己的 Muse）做迭代诊断，不要公开分享。", "导出"))) return;
+  const full = await uiConfirm("选择导出方式", "「完整导出」含聊天原文；取消则做「脱敏导出」：只保留结构、模型、耗时与字数，正文全部替换为占位（分析结论也不带）。记录超过 7 天会自动清理。", "完整导出");
   try{
-    const obj = RP_AILOG.exportObj();
+    const obj = RP_AILOG.exportObj({ redact: !full });
     const d = new Date();
     downloadJson("fusheng-ailog-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + ".json", obj);
-    rpToast("诊断包已导出（含全部记录与分析）");
+    rpToast(full ? "诊断包已导出（含全部记录与分析）" : "诊断包已脱敏导出（不含正文）");
   }catch(e){ rpToast("导出失败：" + (e.message || e)); }
 };
 window.aiLogClear = async ()=>{

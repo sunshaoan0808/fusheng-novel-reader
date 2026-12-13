@@ -588,7 +588,13 @@ function importST(d){
     var pos = mapStPosition(firstVal(e.position, ext.position));
     var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
-    for(var k in ext) mergedExt[k] = ext[k];
+    /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
+     * 赋值时改掉目标对象原型(读缺失字段拿到伪造值); constructor/prototype 同理
+     * 属于不该从卡片带到本地对象的键。只拷自有键并跳过这三个保留名。 */
+    Object.keys(ext).forEach(function(k){
+      if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+      mergedExt[k] = ext[k];
+    });
     /* use_regex=true 但 key 不是 /re/flags 写法时, 本机仍按字面匹配(限制, 已注明) */
     if(e.use_regex !== undefined) mergedExt.use_regex = e.use_regex;
     /* NLe 的 matchWholeWords 缺省为 false (PLe 为 true), 此处忠实还原 */

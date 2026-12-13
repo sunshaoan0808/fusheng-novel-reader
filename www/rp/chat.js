@@ -536,7 +536,12 @@ function userLore(runId, name){
        * 以「有 title/trigger_keywords 而无 name/key」判定老式形状并记录
        * _legacyPriority, 原名在场会击穿判定, 高带 priority 就记不上。 */
       var out = {};
-      for(var k in e){ if(k !== "name" && k !== "key" && k !== "keys") out[k] = e[k]; }
+      /* 用户自建/导入的世界书条目也是不可信 JSON：跳过 __proto__/constructor/prototype（F-P1） */
+      Object.keys(e).forEach(function(k){
+        if(k === "name" || k === "key" || k === "keys") return;
+        if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+        out[k] = e[k];
+      });
       out.title = e.title != null ? e.title : (e.name || "");
       var kw = e.trigger_keywords || e.keys || e.key || [];
       out.trigger_keywords = Array.isArray(kw) ? kw.slice() : [kw];
@@ -638,7 +643,26 @@ function applyRegex(text, rules, depth){
   /* v37 安全: r.find 来自导入的 ST 正则脚本(不可信)。JS 正则无超时, 灾难性回溯
    * (如 (a+)+$ 对长回复)会卡死 UI 线程, 故执行前做静态检查 + 文本截断。
    * 检查逻辑内联在本函数内(测试按函数名抽取执行, 不能依赖外部辅助符号)。 */
-  var RX_MAXLEN = 20000;          /* 单次替换的输入上限 */
+  var RX_MAXLEN = 20000;          /* 单次替换的输入上限(超长按块处理) */
+  var RX_SLOW_MS = 150;           /* F-R1: 单条规则单次执行超过此值即熔断, 之后永久跳过 */
+  var LS = null;
+  try{ LS = (typeof localStorage !== "undefined") ? localStorage : null; }catch(e){ LS = null; }
+  /* F-R1 退路: 设置里「停用全部正则脚本」开关, 开 = 全部跳过、原文返回 */
+  try{ if(LS && LS.getItem("nd_regex_off") === "1") return text; }catch(e){ /* 读失败按未停用, 静态检查仍兜底 */ }
+  var slow = null;
+  function slowList(){
+    if(slow) return slow;
+    try{ slow = JSON.parse((LS && LS.getItem("nd_regex_slow")) || "[]") || []; }catch(e){ slow = []; }
+    if(!Array.isArray(slow)) slow = [];
+    return slow;
+  }
+  function markSlow(p){
+    var l = slowList();
+    if(l.indexOf(p) >= 0) return;
+    l.push(p);
+    if(l.length > 50) l.shift();
+    try{ if(LS) LS.setItem("nd_regex_slow", JSON.stringify(l)); }catch(e){ /* 落盘失败仅本次生效 */ }
+  }
   /* v37 安全: r.find 来自导入的 ST 正则脚本(不可信)。JS 正则无超时, 灾难性回溯
    * (如 (a+)+$ 或 40 个 a? 加 $)会卡死 UI 线程, 故执行前做静态检查 + 文本截断。
    * 检查逻辑内联在本函数内(测试按函数名抽取执行, 不能依赖外部辅助符号)。
@@ -857,8 +881,12 @@ function applyRegex(text, rules, depth){
       if(r.minDepth != null && depth < r.minDepth) return;
       if(r.maxDepth != null && depth > r.maxDepth) return;
       if(unsafePattern(r.find)) return;   /* ReDoS 形态直接不执行 */
+      if(slowList().indexOf(String(r.find)) >= 0) return;   /* 曾超时被熔断 */
+      var t0 = Date.now();
       try{ out = out.replace(new RegExp(r.find, r.flags || "g"), r.replace == null ? "" : r.replace); }
       catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 非法正则跳过 */ }
+      /* JS 正则无法中断: 这一次冻住已无法挽回, 但熔断后不会每条回复都冻一次 */
+      if(Date.now() - t0 > RX_SLOW_MS){ markSlow(String(r.find)); console.warn('[fusheng] 正则规则执行过慢已熔断:', r.find); }
     });
     return out;
   }

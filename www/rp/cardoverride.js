@@ -64,12 +64,23 @@ function apply(runId, card){
   var f = fieldsFor(runId, card.name);
   if(!f) return card;
   var out = {};
-  for(var k in card) out[k] = card[k];
+  /* 安全审计 F-P1: 卡体/字段来自导入卡(不可信)，__proto__/constructor/prototype
+   * 不得随拷贝带入本地对象（否则读缺失字段会拿到伪造值）。只拷自有键。 */
+  Object.keys(card).forEach(function(k){
+    if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+    out[k] = card[k];
+  });
   var nf = {};
   var src = card.fields || {};
-  for(var k2 in src) nf[k2] = src[k2];
+  Object.keys(src).forEach(function(k2){
+    if(k2 === "__proto__" || k2 === "constructor" || k2 === "prototype") return;
+    nf[k2] = src[k2];
+  });
   var fov = {};
-  for(var k3 in f){ nf[k3] = f[k3]; fov[k3] = f[k3]; }
+  Object.keys(f).forEach(function(k3){
+    if(k3 === "__proto__" || k3 === "constructor" || k3 === "prototype") return;
+    nf[k3] = f[k3]; fov[k3] = f[k3];
+  });
   out.fields = nf;
   out.fieldOverrides = fov;
   return out;

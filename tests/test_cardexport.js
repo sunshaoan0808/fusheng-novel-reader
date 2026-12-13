@@ -141,11 +141,29 @@ const cs2 = {name: "薛宝钗", fields: {},
 const bcs2 = X.buildTavernCard(cs2);
 t("app extensions win over raw",
   bcs2.data.extensions.soul.soul_md === "new-md");
-t("raw extensions preserved as fallback",
-  bcs2.data.extensions.legacy_flag === 1);
+/* F-E3（安全审计 P2）: raw.extensions 不再原样透传——只收 ST 标准键 + soul，
+ * 任意自定义键（可能是原作者的追踪参数/注入载荷）在导出时丢弃。*/
+t("raw extensions 非白名单键导出时丢弃（F-E3）",
+  bcs2.data.extensions.legacy_flag === undefined);
+t("raw extensions 的 ST 标准键仍保留",
+  X.buildTavernCard({name: "标", fields: {}, raw: {extensions: {talkativeness: 55, fav: true}}}).data.extensions.talkativeness === 55);
 // 无 soul 时 extensions 仍为空对象, 不炸
 const cs3 = {name: "无魂", fields: {}};
 t("no-soul card safe", typeof X.buildTavernCard(cs3).data.extensions === "object");
+
+// --- 安全 P1 F-E2: 默认剥离 Soul 私有记忆/轨迹与 llm ---
+const cm = {name: "秘", fields: {},
+  extensions: {soul: {soul_md: "m", memory: {long_term: {facts: ["私密"]}}, trajectory: [1]},
+    llm: {apiKey: "sk-x"}}};
+const bm = X.buildTavernCard(cm);
+t("F-E2 memory stripped by default", !bm.data.extensions.soul.memory);
+t("F-E2 trajectory stripped by default", !bm.data.extensions.soul.trajectory);
+t("F-E2 llm stripped", !bm.data.extensions.llm);
+t("F-E2 soul_md kept", bm.data.extensions.soul.soul_md === "m");
+t("F-E2 source not mutated", !!cm.extensions.soul.memory && !!cm.extensions.llm);
+const bm2 = X.buildTavernCard(cm, {includeSoulMemory: true});
+t("F-E2 opt-in keeps memory", !!bm2.data.extensions.soul.memory && !!bm2.data.extensions.soul.trajectory);
+t("F-E2 opt-in still strips llm", !bm2.data.extensions.llm);
 
 console.log(`\ncardexport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

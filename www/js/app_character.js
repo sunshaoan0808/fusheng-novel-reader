@@ -689,8 +689,10 @@ window.acceptCardEvo = (idx)=>{
   if(s && s.field){
     // 写入卡片 (localStorage 自定义卡或运行时)
     try{
-      var ck = "nd_cardfield_" + runId + "_" + name + "_" + s.field;
-      localStorage.setItem(ck, s.newVal);
+      /* P2 F-C1: LLM 建议的 field 不许决定任意存储子键——白名单形态 + 值限长 */
+      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))) throw new Error("bad field");
+      var ck = "nd_cardfield_" + encodeURIComponent(runId) + "_" + encodeURIComponent(name) + "_" + s.field;
+      localStorage.setItem(ck, String(s.newVal == null ? "" : s.newVal).slice(0, 4000));
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   showCardEvo();

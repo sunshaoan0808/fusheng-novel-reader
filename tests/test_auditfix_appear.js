@@ -12,6 +12,6 @@ t("setThemeUI 局部刷新", prefs.includes('getElementById("themecardsbox")'));
 t("setFontUI 局部刷新", prefs.includes('getElementById("fontcardsbox")'));
 t("setFontScale 局部刷新", prefs.includes('getElementById("fontscalebox")'));
 t("模型面板不自动聚焦", !core.includes('getElementById("mp_manual"); if(i && i.focus) i.focus(); }, 80)'));
-t("壁纸预览 image 用自身 url", core.includes('twp.kind === "image" && twp.url ? `url("${twp.url}") center/cover`'));
+t("壁纸预览 image 用自身 url", core.includes('wallCoverCss(twp.url)'));
 console.log(`\nappear: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

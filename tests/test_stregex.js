@@ -73,9 +73,20 @@ ctx.__rule1 = rule1; ctx.__rule2 = rule2;
 const sample = '剧情正文……\n<small>接下来你会？\n1️⃣ 追上去问清楚\n2️⃣ 假装没看见\n3️⃣ 躲进茶馆\n4️⃣ 大声喊住他\ntips:"每个选项都会改变好感度"\n</small>\n尾声。';
 const hist = '旧消息 <small>1️⃣ a 2️⃣ b 3️⃣ c 4️⃣ d tips:"x"</small> 结束';
 ctx.__sample = sample; ctx.__hist = hist;
+/* 合并定版 (astra 复审): rxUnsafe 放行惰性通配, ny1 正常替换必须生效;
+   慢输入残余风险靠 RX_SLOW_MS 熔断+停用开关, 不靠误杀真实卡。 */
+t("ny1 导入仍保留规则对象", !!rule1 && typeof rule1.find === "string");
 const out1 = run(`applyRegex(__sample, [__rule1])`);
 t("ny1 真实替换生效", out1.indexOf("<small>") < 0 && out1.indexOf("glass-card") >= 0);
 t("ny1 正文保留", out1.indexOf("剧情正文") >= 0 && out1.indexOf("尾声") >= 0);
+/* 熔断名单: 已标慢的规则直接跳过、原文不变 */
+ls.setItem("nd_regex_slow", JSON.stringify([rule1.find]));
+t("ny1 标慢后跳过(原文不变)", run(`applyRegex(__sample, [__rule1])`) === sample);
+ls.removeItem("nd_regex_slow");
+/* 停用开关: nd_regex_off=1 全部跳过 */
+ls.setItem("nd_regex_off", "1");
+t("停用开关开启原文返回", run(`applyRegex(__sample, [__rule1])`) === sample);
+ls.removeItem("nd_regex_off");
 
 // ---- 6) depth 过滤: ny2 minDepth=2, 新回复 depth=0 不执行, depth=2 执行 ----
 t("ny2 depth=0 跳过", run(`applyRegex(__hist, [__rule2])`).indexOf("<small>") >= 0);

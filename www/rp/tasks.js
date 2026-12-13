@@ -9,18 +9,22 @@
  */
 const RP_TASKS = (function(){
 "use strict";
-var defKey = function(r, n){ return "nd_atasks_" + r + "_" + n; };
-var stateKey = function(r, n, id){ return "nd_ataskstate_" + r + "_" + n + "_" + id; };
+/* P2 F-T1: runId/name/id 编码后拼键，防 "_" 混淆串键；读时回退旧键兼容存量 */
+var enc = function(x){ return encodeURIComponent(String(x == null ? "" : x)); };
+var defKey = function(r, n){ return "nd_atasks_" + enc(r) + "_" + enc(n); };
+var stateKey = function(r, n, id){ return "nd_ataskstate_" + enc(r) + "_" + enc(n) + "_" + enc(id); };
+var oldDefKey = function(r, n){ return "nd_atasks_" + r + "_" + n; };
+var oldStateKey = function(r, n, id){ return "nd_ataskstate_" + r + "_" + n + "_" + id; };
 
 function getDefs(runId, name){
-  try { return JSON.parse(localStorage.getItem(defKey(runId, name))) || []; }
+  try { var raw = localStorage.getItem(defKey(runId, name)); if(raw == null) raw = localStorage.getItem(oldDefKey(runId, name)); return JSON.parse(raw) || []; }
   catch(e){ return []; }
 }
 function saveDefs(runId, name, defs){
   try { localStorage.setItem(defKey(runId, name), JSON.stringify(defs)); } catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getState(runId, name, id){
-  try { return JSON.parse(localStorage.getItem(stateKey(runId, name, id))) || null; }
+  try { var raw = localStorage.getItem(stateKey(runId, name, id)); if(raw == null) raw = localStorage.getItem(oldStateKey(runId, name, id)); return JSON.parse(raw) || null; }
   catch(e){ return null; }
 }
 function saveState(runId, name, id, st){

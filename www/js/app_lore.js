@@ -253,6 +253,7 @@ const arr = name ? getRegexUI(runId, name) : [];
 view.innerHTML = `<button class="back" onclick="regexGoBack()">${icon("back")} 返回</button>
 ${regexCharSel(runId, name)}
 <div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="importStRegex()">${icon("download")} 导入 ST 脚本</button><button class="btn ghost" onclick="exportStRegex()">导出 ST 脚本</button><button class="btn" onclick="regexForm('${jq(runId)}','${jq(name)}')">${icon("plus")} 新增规则</button></div>
+<div class="field"><label><input type="checkbox" id="rx_off_all" style="width:auto" ${(()=>{try{return localStorage.getItem("nd_regex_off")==="1"?"checked":"";}catch(e){return "";}})()} onchange="regexOffToggle(this.checked)"> 停用全部正则脚本（回复卡顿时用，立即生效）</label></div>
 <div class="hint">AI 回复发出前按顺序执行：查找（正则）→ 替换为。如把"好的"替换成"好"，或统一口头禅。非法正则会被跳过。</div>
 ${arr.map((r,i)=>`
 <div class="card">${r.name?`<div class="kv" style="color:var(--gold)">${esc(r.name)}${r.flags&&r.flags!=="g"?` <span style="color:var(--ink-faint)">/${esc(r.flags)}</span>`:""}</div>`:""}<div class="name" style="font-size:calc(13px * var(--fs))">${esc(r.find||"")} <span style="color:var(--ink-faint)">→</span> ${esc(String(r.replace||"")).slice(0,60)}</div>
@@ -265,6 +266,7 @@ ${arr.map((r,i)=>`
 __scrollKeepEnd(__kp);
 };
 window.regexGoBack = ()=>{ showChat(); };
+window.regexOffToggle = (on)=>{ try{ localStorage.setItem("nd_regex_off", on?"1":"0"); }catch(e){ rpToast("保存失败"); return; } rpToast(on?"已停用全部正则脚本":"已恢复正则脚本"); };
 window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); a[i].enabled = a[i].enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 window.regexDel = async (runId, name, i)=>{ if(!(await uiConfirm("删除规则", "删除这条规则？", "删除"))) return; const a=getRegexUI(runId,name); a.splice(i,1); saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 let RX_CTX = {runId:null, name:null};

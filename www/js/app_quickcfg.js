@@ -164,8 +164,13 @@ function quickCfgRestoreDraft(){
 }
 /* 设置页顶部的入口卡：和对话页弹层同一套字段与落盘路径，不另做一套配置。 */
 function quickCfgSetCardHTML(){
+  /* P2 F-K2: Key 加密状态明示，不再静默回退明文 */
+  var sec = (typeof RP_SECURE !== "undefined" && RP_SECURE.status) ? RP_SECURE.status() : {enabled:false, reason:"no-bridge"};
+  var secLine = sec.enabled ? "Key 已加密保存（Android Keystore）"
+    : "Key 未加密保存（明文 localStorage，原因：" + sec.reason + "）";
   return `<div class="setcard qcfg-setcard" id="qcfg_setcard">`
     + `<h3>快速配置</h3>`
+    + `<div class="kv" id="qcfg_secure_status">${secLine}</div>`
     + `<div class="kv">只填接口地址、模型和 Key 三项。保存后回到刚才的对话，不会丢掉正在打的那句话。</div>`
     + `<button type="button" class="btn" onclick="quickCfgOpen({from:'settings'})">打开快速配置</button></div>`;
 }

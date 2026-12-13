@@ -364,7 +364,13 @@ function markKeyLore(wb){
   if(!Array.isArray(wb)) return wb;
   return wb.map(function(e){
     if(e && e.constant == null && LORE_KEY_CATS.indexOf(String(e.category || "")) >= 0){
-      var c = {}; for(var k in e) c[k] = e[k]; c.constant = true; return c;
+      var c = {};
+      /* F-P1: 世界书条目可能来自导入卡，保留名不拷 */
+      Object.keys(e).forEach(function(k){
+        if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+        c[k] = e[k];
+      });
+      c.constant = true; return c;
     }
     return e;
   });
