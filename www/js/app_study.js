@@ -1604,7 +1604,13 @@ function showStudyReview(){
 window.showStudyReview = showStudyReview;
 window.studyReviewFlip = ()=>{
   if(!__studyReviewUI.cards.length || __studyReviewUI.done) return;
-  if(__studyReviewUI.answered) return; /* 客观作过答就不再折叠，保持结论与反馈可见 */
+  if(__studyReviewUI.answered || __studyReviewUI.answerBusy) return; /* 作答中冻结翻面 */
+  const card = __studyReviewUI.cards[__studyReviewUI.index];
+  if(!__studyReviewUI.flipped && card && typeof ND_STUDY !== "undefined" && ND_STUDY.markReviewRevealed){
+    /* P1-06 首次显示背面即落「已看」标记，翻回/重进仍只算自评。 */
+    try{ ND_STUDY.markReviewRevealed(card.lessonId, card.reviewId || card.id, Date.now()); }catch(e){ /* 标记失败不挡翻面 */ }
+    card.seenConclusion = true;
+  }
   __studyReviewUI.flipped = !__studyReviewUI.flipped;
   renderStudyReview();
 };
@@ -1630,7 +1636,9 @@ window.studyReviewSubmit = async ()=>{
   ui.answerBusy = true;
   renderStudyReview();
   let r = null;
-  try{ r = await ND_STUDY.answerReviewCard(card.lessonId, card.reviewId || card.id, text, Date.now(), {}); }
+  if(!ui.answerAttemptId) ui.answerAttemptId = "reviewui:" + (card.reviewId || card.id) + ":" + Date.now().toString(36);
+  try{ r = await ND_STUDY.answerReviewCard(card.lessonId, card.reviewId || card.id, text, Date.now(),
+    { attemptId: ui.answerAttemptId, seenConclusion: !!card.seenConclusion }); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); r = null; }
   ui.answerBusy = false;
   if(!r || !r.ok){
@@ -1639,6 +1647,7 @@ window.studyReviewSubmit = async ()=>{
     return;
   }
   ui.answered = true;
+  ui.answerAttemptId = "";
   ui.flipped = true;
   ui.answerResult = r;
   ui.stats.answered += 1;

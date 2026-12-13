@@ -1210,7 +1210,11 @@ function finishReviewChat(lessonId, token, now, round, group, ctx, L){
       kpId: ctx.kp.id, kpTitle: ctx.kp.title,
       question: String(round.question || ctx.migration),
       tutorName: (msgs[0] && msgs[0].speaker) || "导师",
-      askedAt: now, awaiting: true, source: round.source
+      askedAt: now, awaiting: true, source: round.source,
+      seenConclusion: round.messages.some(function(m){
+        var st = { id: "review", expect: { type: "open" }, explain: ctx.conclusion || "" };
+        return revealsConclusion(m.text, st, "ask");
+      })
     }
   };
   var wp = save(s);
@@ -1497,7 +1501,10 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
       stepId: "review", phase: "review", question: String(thread.question || "").slice(0, 300),
       answer: String(text || ""), verdict: verdict, mode: "review", evidenceType: "review",
       attemptId: attemptId, requestId: attemptId,
-      judgeSource: judgeSource, independent: correct, pendingJudge: verdict === "unjudged", ts: now,
+      judgeSource: judgeSource,
+      /* P1-06 独立性按出题快照：缺失快照的旧线程不凭 correct 推定独立。 */
+      independent: thread.seenConclusion === false,
+      pendingJudge: verdict === "unjudged", ts: now,
       judgements: [{ verdict: verdict, judgeSource: judgeSource, at: now }]
     });
     /* 三入口统一 scheduler：答对进一级、部分保持、答错重置；未判不动卡。 */
@@ -5407,6 +5414,8 @@ function applyReviewSchedule(card, signal, now, opts){
   else if(["correct", "partial", "wrong"].indexOf(sig) >= 0) card.lastResult = sig;
   if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
   card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
+  delete card.revealedAt;
+  delete card.revealedReviewCount;
   return card;
 }
 function ensureReviewCard(s, L, kp, now){
@@ -5474,6 +5483,33 @@ function kpQuestion(kp){
   var step = kp && kp.steps && kp.steps[0];
   return (step && step.question) || (kp ? kp.title : "");
 }
+/* P1-06 题面与规则一致：有确定性首步时题面/规则/证据都取该步；
+ * 自定义开放题走同一开放题提示。 */
+function reviewTaskOf(kp){
+  var step = kp && (kp.steps || [])[0];
+  var rule = (step && step.expect) || { type: "open" };
+  if(step && (rule.type === "number" || rule.type === "keywords"))
+    return { step: step, rule: rule, question: String(step.question || kp.title || ""), deterministic: true };
+  return { step: step || null, rule: rule, question: kpQuestion(kp), deterministic: false };
+}
+function reviewSeenConclusion(card){
+  return !!(card && card.revealedAt &&
+    (parseInt(card.revealedReviewCount, 10) || 0) === (parseInt(card.reviewCount, 10) || 0));
+}
+function markReviewRevealed(lessonId, reviewId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId);
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  var card = (s.reviews || []).filter(function(r){ return r && r.id === reviewId && r.status === "pending"; })[0];
+  if(!card) return { ok: false, error: "复习卡不存在或已完成。" };
+  if(!reviewSeenConclusion(card)){
+    card.revealedAt = now;
+    card.revealedReviewCount = parseInt(card.reviewCount, 10) || 0;
+  }
+  var w = save(s);
+  return { ok: true, seenConclusion: true, durableSaved: w.durableSaved,
+    error: w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。" };
+}
 function buildReviewCard(L, s, r){
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === r.kpId) kp = k; });
@@ -5498,7 +5534,8 @@ function buildReviewCard(L, s, r){
     kpId: r.kpId,
     kpTitle: kp.title,
     tutorName: String(tutorPersonaFor(L).name || "吴用"),
-    question: kpQuestion(kp),
+    question: reviewTaskOf(kp).question,
+    seenConclusion: reviewSeenConclusion(r),
     conclusion: kpConclusion(L, kp),
     quote: String(kp.quote || ""),
     quoteSource: String(kp.quoteSource || L.title),
@@ -5588,7 +5625,21 @@ function reviewCardFeedback(verdict, llmFeedback){
   if(verdict === "wrong") return fb || "✘ 这次没接住。翻面看结论，明天再来一次。";
   return "判分暂时不可用。你的原话已保存为待验证，这次不动排期、不升级掌握。";
 }
+var reviewCardInFlight = {};
 function answerReviewCard(lessonId, reviewId, text, now, opts){
+  opts = opts || {};
+  if(opts.attemptId){
+    var flightKey = String(lessonId) + "|" + String(reviewId) + "|" + String(opts.attemptId);
+    if(reviewCardInFlight[flightKey]) return reviewCardInFlight[flightKey];
+    var flight = answerReviewCardInner(lessonId, reviewId, text, now, opts);
+    reviewCardInFlight[flightKey] = flight;
+    var clear = function(){ if(reviewCardInFlight[flightKey] === flight) delete reviewCardInFlight[flightKey]; };
+    flight.then(clear, clear);
+    return flight;
+  }
+  return answerReviewCardInner(lessonId, reviewId, text, now, opts);
+}
+function answerReviewCardInner(lessonId, reviewId, text, now, opts){
   now = now == null ? Date.now() : now;
   opts = opts || {};
   var answer = String(text == null ? "" : text).trim();
@@ -5622,11 +5673,14 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
   if(!kp) return Promise.resolve({ ok: false, error: "复习卡对应的知识点已经不存在。" });
-  var step = (kp.steps || [])[0];
+  var task = reviewTaskOf(kp);
+  var step = task.step;
   if(!step) return Promise.resolve({ ok: false, error: "复习卡对应的步骤已经不存在。" });
   if(!attemptId) attemptId = "reviewcard:" + String(card.id) + ":" + now.toString(36) + Math.random().toString(36).slice(2, 6);
-  var rule = step.expect || { type: "open" };
-  var deterministic = !!(rule && (rule.type === "number" || rule.type === "keywords"));
+  var rule = task.rule;
+  var deterministic = task.deterministic;
+  var seenConclusion = !!(opts.seenConclusion || reviewSeenConclusion(card));
+  var roundDue = due, roundCount = parseInt(card.reviewCount, 10) || 0;
   var verdict = "unjudged", judgeSource = "none", judgeFeedback = "", hint = "";
   if(deterministic){
     /* 确定性规则无模型也能判；规则判定不依赖 LLM。 */
@@ -5643,7 +5697,7 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
     if(!cfg || !cfg.model){
       judging = Promise.resolve(null);
     } else {
-      judging = callLLM(cfg, [{ role: "user", content: buildReviewCardJudgePrompt(L, kp, step, card, answer) }],
+      judging = callLLM(cfg, [{ role: "user", content: buildReviewCardJudgePrompt(L, kp, step, { question: task.question }, answer) }],
         { maxTokens: 260, temperature: 0.3, tag: "study-review-card-judge", purpose: "studyJudge",
           scopeId: s.lessonRunId, lessonRunId: s.lessonRunId, attemptId: attemptId, now: now })
         .then(function(raw){ return parseVerdict(raw); })
@@ -5666,17 +5720,21 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
     var cur = readSession(L.id) || s;
     var liveCard = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0] || null;
     if(!liveCard) return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
+    /* P1-06 轮次校验：判分期间别处已自评/排期，旧回包不得再次推进。 */
+    if((parseInt(liveCard.due, 10) || 0) !== roundDue ||
+       (parseInt(liveCard.reviewCount, 10) || 0) !== roundCount)
+      return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
     var ev = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: kp.id, kpVersion: parseInt(cur.kpVersion, 10) || 0,
       stepId: "review", phase: "review",
-      question: String(card.question || kpQuestion(kp)).slice(0, 300),
+      question: String(task.question).slice(0, 300),
       answer: answer, verdict: verdict, mode: "review", evidenceType: "review",
       attemptId: attemptId, requestId: attemptId,
       judgeSource: judgeSource,
       hintLevel: 0, wasExplained: false,
       /* 未翻面看结论 = 真检索；翻面后作答（seenConclusion）不算独立。 */
-      independent: !opts.seenConclusion,
+      independent: !seenConclusion,
       pendingJudge: verdict === "unjudged",
       ts: now,
       judgements: [judgementOf(verdict, judgeSource, judgeSource === "llm", false, judgeFeedback, hint, now, attemptId, "")]
@@ -7009,6 +7067,8 @@ return {
   dueReviewCards: dueReviewCards,
   gradeReview: gradeReview,
   answerReviewCard: answerReviewCard,
+  markReviewRevealed: markReviewRevealed,
+  reviewTaskOf: reviewTaskOf,
   masteredCount: masteredCount,
   unfinishedLesson: unfinishedLesson,
   diaryDraft: diaryDraft,
