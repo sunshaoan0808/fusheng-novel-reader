@@ -1135,7 +1135,8 @@ padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .storow span:last-child{white-space:nowrap; margin-left:12px; flex-shrink:0;}
 .storow:last-of-type{border-bottom:0;}
 /* 长文案行（如保留策略）：右侧值允许折行，不许以 nowrap 把整页撑出横向溢出 */
-.storow-wrap{gap:0 12px;}
+.storow-wrap{gap:0 12px; align-items:flex-start;}
+.storow-wrap span:first-child{white-space:nowrap; flex:none;}
 .storow-wrap span:last-child{white-space:normal; text-align:right; margin-left:12px; flex-shrink:1; min-width:0; overflow-wrap:anywhere;}
 .ctxnum{white-space:nowrap; color:var(--ink-faint);}
 .ctxmem.hot{color:var(--hot);}
