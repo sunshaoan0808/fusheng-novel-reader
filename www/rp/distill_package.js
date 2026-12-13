@@ -297,7 +297,27 @@ function wipeOutputs(id){
 }
 
 // 导出为 JSON (分享/完整备份)
-function exportPackage(id){
+/* F-E5（安全审计 P2 观察）: ledger.facts[].quote 是蒸馏时摘的原文证据，导出备份
+ * 默认不带——它让包体量随书稿膨胀，也是原文的二次扩散（体量/版权面）。
+ * 需要完整证据链时传 {includeQuotes:true}。返回被剥掉的条数，便于调用方回报。 */
+function stripLedgerQuotes(ledger){
+  if(!ledger || typeof ledger !== "object") return 0;
+  var facts = ledger.facts;
+  if(!facts || typeof facts !== "object") return 0;
+  var n = 0;
+  Object.keys(facts).forEach(function(ch){
+    var arr = facts[ch];
+    if(!Array.isArray(arr)) return;
+    arr.forEach(function(f){
+      if(f && typeof f === "object" && Object.prototype.hasOwnProperty.call(f, "quote")){
+        delete f.quote; n++;
+      }
+    });
+  });
+  return n;
+}
+
+function exportPackage(id, opts){
   var pkg = getPackage(id);
   if(!pkg) return null;
   /* 审计 #12: 只导 relations/plot/worldbook 会漏掉 provenance/audits/probes/
@@ -309,6 +329,8 @@ function exportPackage(id){
     characters: {}
   };
   DATA_KEYS.forEach(function(k){ out[k] = getData(id, k); });
+  /* F-E5: 默认不带证据原文（getData 已解析出新对象，删字段不影响包内存储） */
+  if(!(opts && opts.includeQuotes === true)) stripLedgerQuotes(out.ledger);
   /* F-P2: 角色名作对象键，用 null 原型字典兜住 __proto__/constructor 这类名字 */
   out.characters = Object.create(null);
   pkg.characters.forEach(function(c){
@@ -337,6 +359,7 @@ return {
   deletePackage: deletePackage,
   wipeOutputs: wipeOutputs,
   exportPackage: exportPackage,
+  stripLedgerQuotes: stripLedgerQuotes,
   DATA_KEYS: DATA_KEYS,
   safeCharName: safeCharName,
   charKeyName: charKeyName,

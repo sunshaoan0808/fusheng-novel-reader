@@ -100,6 +100,21 @@ function fmtStageStats(max){
   }).join(" · ");
 }
 
+/* F-H1（安全审计 P2）: 上游错误响应体此前原样拼进 Error.message —— 这段文本会走
+ * onProgress 上屏、写进 probes.results[].reason 随剧本包导出。401/403 的响应体常回显
+ * 掩码后的 Key 前缀、账户/组织信息，故这两种状态只留 hint、不附响应体；其余状态附体前
+ * 先脱敏：①sk-/Bearer 开头的凭据串打码；②把当前配置里的 Key 原文字面替换打码。
+ * 短 Key（<8 字符）不做字面替换——它会把整段正常文字拆碎。
+ * 本函数导出给单测与其它模块（纯函数，不发网络请求）。 */
+var MASK_MIN_KEY = 8;
+function maskSecrets(s, key){
+  var out = String(s == null ? "" : s);
+  out = out.replace(/(sk-|Bearer\s+)[A-Za-z0-9_\-\*\.]{4,}/g, "$1***");
+  var k = (key == null ? "" : String(key));
+  if(k.length >= MASK_MIN_KEY) out = out.split(k).join("***");
+  return out;
+}
+
 /* 错误分流: 4xx（除 429）是参数/鉴权问题, 重试 3 次只是让用户多等 6 秒;
  * 5xx、429、网络中断、超时才算可重试。 */
 function mkHttpError(status, bodyText){
@@ -109,9 +124,14 @@ function mkHttpError(status, bodyText){
     : status === 429 ? " 请求过于频繁"
     : "";
   var msg = "HTTP " + status + hint;
-  if(bodyText){
+  /* F-H1: 401/403 一律不附响应体 */
+  if(bodyText && status !== 401 && status !== 403){
     var snip = String(bodyText).replace(/\s+/g, " ").trim().slice(0, 180);
-    if(snip) msg += ": " + snip;
+    if(snip){
+      var ck = "";
+      try{ ck = (cfg() || {}).key || ""; }catch(_){ ck = ""; }
+      msg += ": " + maskSecrets(snip, ck);
+    }
   }
   var e = new Error(msg);
   e.status = status;
@@ -253,5 +273,6 @@ async function chat(messages, opts){
   }
 }
 
-return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats};
+return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats,
+  mkHttpError: mkHttpError, maskSecrets: maskSecrets};
 })();

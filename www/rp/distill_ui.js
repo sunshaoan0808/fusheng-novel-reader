@@ -1989,7 +1989,8 @@ function openPackage(id){
     <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>`;
   var pkgFoot = `<div class="btnrow" style="margin-top:16px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}">📤 导出</button>
+      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}" title="不含事实证据原文（体量小，隐私面也更小）">📤 导出</button>
+      <button class="btn" data-dact="exportPkgFull" data-did="${escA(id)}" title="带上 ledger.facts 的证据原文，体积更大">📤 导出（含证据原文）</button>
       <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
     </div>`;
@@ -2776,14 +2777,16 @@ function confirmChange(){
 }
 
 // 导出分享
-function exportPkg(pkgId){
+/* F-E5（安全审计 P2）: 默认导出不带 ledger.facts[].quote 的证据原文；
+ * 「导出（含证据原文）」走 opts.includeQuotes=true，文件名也加后缀区分。 */
+function exportPkg(pkgId, opts){
   try{
-    var data = DISTILL_PACKAGE.exportPackage(pkgId);
+    var data = DISTILL_PACKAGE.exportPackage(pkgId, opts || {});
     if(!data){ rpToast("导出失败"); return; }
     var blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "剧本包_" + (data.meta.novel || pkgId) + ".json";
+    a.download = "剧本包_" + (data.meta.novel || pkgId) + ((opts && opts.includeQuotes) ? "_含证据原文" : "") + ".json";
     a.click();
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
   }catch(e){
@@ -3445,7 +3448,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     });
     html += `<button class="btn" data-dact="openPackage" data-did="${id}">返回</button>`;
     v.innerHTML = html;
-  }, auditFix: auditFix, exportPkg: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
+  }, auditFix: auditFix, exportPkg: exportPkg, exportPkgFull: exportPkg, deletePackage: deletePackageFlow, redoPackage: redoPackageFlow, regenOpenings: regenOpenings};
 
 /* 点击事件委托（XSS 修复 2026-10-13）：替代全部内联 onclick 字符串模板。
  * 动态值走 data-* 属性（escA 做 HTML 属性转义，含双引号）；dataset 读出即原文，
@@ -3507,6 +3510,7 @@ async function onDelegatedClick(e){
       case "showLedgerReport": api.showLedgerReport(d.did); break;
       case "restoreBackup": api.restoreBackup(d.did, d.dname); break;
       case "exportPkg": api.exportPkg(d.did); break;
+      case "exportPkgFull": api.exportPkg(d.did, {includeQuotes: true}); break;
       case "qaAnswer": api.qaAnswer(d.dqid, d.dv); break;
       case "requestChange": api.requestChange(d.did, d.dname); break;
       case "polishCard": api.polishCard(d.did, d.dname); break;

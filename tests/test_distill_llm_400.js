@@ -65,7 +65,12 @@ const errResp = (status, body) => ({ ok: false, status,
     const sb = makeSb(async () => { n++; return errResp(401, '{"error":{"message":"invalid api key"}}'); });
     let err = null;
     try { await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }]); } catch (e) { err = e; }
-    t("C 401 冒泡且带原因", !!err && err.message.includes("invalid api key"));
+    t("C 401 冒泡", !!err && !!err.status && err.status === 401);
+    /* F-H1（安全审计 P2）: 401/403 的响应体常回显掩码 Key 前缀/账户/组织信息，
+     * 只在 hint 里给结论，不附上游响应体。*/
+    t("C 401 不附上游响应体（F-H1）",
+      !!err && err.message.indexOf("invalid api key") < 0 && err.message.indexOf("HTTP 401") >= 0
+      && err.message.indexOf("未授权") >= 0);
     t("C 401 只请求一次", n === 1);
   }
   /* D: 分阶段计数 (审计 #17): calls/requests/retries 按 stage 归槽 */

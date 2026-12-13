@@ -141,8 +141,12 @@ const cs2 = {name: "薛宝钗", fields: {},
 const bcs2 = X.buildTavernCard(cs2);
 t("app extensions win over raw",
   bcs2.data.extensions.soul.soul_md === "new-md");
-t("raw extensions preserved as fallback",
-  bcs2.data.extensions.legacy_flag === 1);
+/* F-E3（安全审计 P2）: raw.extensions 不再原样透传——只收 ST 标准键 + soul，
+ * 任意自定义键（可能是原作者的追踪参数/注入载荷）在导出时丢弃。*/
+t("raw extensions 非白名单键导出时丢弃（F-E3）",
+  bcs2.data.extensions.legacy_flag === undefined);
+t("raw extensions 的 ST 标准键仍保留",
+  X.buildTavernCard({name: "标", fields: {}, raw: {extensions: {talkativeness: 55, fav: true}}}).data.extensions.talkativeness === 55);
 // 无 soul 时 extensions 仍为空对象, 不炸
 const cs3 = {name: "无魂", fields: {}};
 t("no-soul card safe", typeof X.buildTavernCard(cs3).data.extensions === "object");

@@ -187,7 +187,11 @@ async function expectReject(f, re){
     !Object.prototype.hasOwnProperty.call(outExt, "prototype"));
   t("F-P1 导出扩展无伪造原型",
     Object.getPrototypeOf(outExt) === vm.runInContext("Object.prototype", ce));
-  t("F-P1 导出扩展正常字段保留", outExt.safe === 2);
+  /* F-E3（安全审计 P2 第三批）: extensions 改键白名单后，非 ST 标准键（如 safe）
+   * 导出时丢弃；标准键照旧保留——本条随白名单口径更新。 */
+  t("F-E3 导出扩展非白名单键丢弃", outExt.safe === undefined);
+  t("F-E3 导出扩展 ST 标准键保留",
+    EX.buildTavernCard({name:"卡", fields:{}, raw:{extensions:{talkativeness: 42}}}).data.extensions.talkativeness === 42);
   t("F-P1 导出仍默认剥离 Soul 记忆", !(outExt.soul && outExt.soul.memory));
 
   /* 3) 角色卡覆盖层浅拷贝（字段来自导入卡） */

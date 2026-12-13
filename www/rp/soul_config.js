@@ -722,6 +722,17 @@ function sanitizeSoulImport(d){
   return out;
 }
 
+/* F-E4（安全审计 P2）: a.download 用的是角色名原文（可来自导入卡）。WebView / 原生
+ * 下载层会把它当路径处理，`/`、`\`、`..` 能跳出目录，控制字符与 `:` `*` 还会截断或
+ * 弄坏文件名。白名单口径与 cardexport.js 导出 PNG 一致：只留中英文、数字、下划线和
+ * 连字符，其余一律换成 `_`；空名回退 soul。 */
+function safeSoulFileName(name){
+  var s = String(name == null ? "" : name)
+    .replace(/[^\u4e00-\u9fa5a-zA-Z0-9_-]/g, "_")
+    .slice(0, 80);
+  return (s || "soul") + "_soul.json";
+}
+
 function exportSoulUI(runId, name){
   var card = null;
   try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -729,13 +740,14 @@ function exportSoulUI(runId, name){
   var soul = null;
   try{ soul = RP_SOUL.getSoul(card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!soul){ say("这个角色还没有 Soul 包"); return; }
+  var fname = safeSoulFileName(name);
   var blob = new Blob([JSON.stringify(soul, null, 2)], {type: "application/json"});
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = name + "_soul.json";
+  a.download = fname;
   a.click();
   setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
-  say("已导出 " + name + "_soul.json");
+  say("已导出 " + fname);
 }
 
 function importSoulUI(runId, name){
