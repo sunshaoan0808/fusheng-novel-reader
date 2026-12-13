@@ -397,7 +397,7 @@ html[data-msgstyle="glass"] body.chatmode .bubble,
 html[data-msgstyle="glass"] .bubble.segd .seg-dlg{
   background:color-mix(in srgb, var(--card) 52%, transparent);
   border:1px solid color-mix(in srgb, var(--gold) 24%, transparent);
-  box-shadow:0 4px 16px rgba(0,0,0,.14);
+  box-shadow:var(--shadow-s);
   -webkit-backdrop-filter:var(--mat-regular); backdrop-filter:var(--mat-regular); }
 html[data-msgstyle="glass"] body.chatmode .msg.me .bubble{
   background:var(--gold-a16); border-color:var(--gold-a30);
@@ -424,7 +424,7 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
  * 刚落图的一张走 1.8s 显影（雾→清），把等图变成仪式。相纸用暖米色，
  * 与墨金同温；CG 卡的金字落进相纸下沿改深字，像手写在相纸上。 */
 .polaroid{ background:#f3ecdc; padding:7px 7px 9px; border-radius:4px;
-  box-shadow:0 4px 14px rgba(0,0,0,.35); transform:rotate(-.6deg); }
+  box-shadow:var(--shadow-s); transform:rotate(-.6deg); }
 .polaroid .sct-img{ border:none !important; border-radius:2px !important; margin-top:0 !important; }
 .cgtpl.polaroid{ border-color:rgba(0,0,0,.08); }
 .cgtpl.polaroid .cgt-k{ color:#6b5836; text-align:center; margin-top:7px; }
@@ -595,7 +595,7 @@ body.chatmode .chatbar .cbsend{ min-height:40px; padding:8px 22px; }
   border-radius:50%;
   background:var(--red);
   vertical-align:middle;
-  box-shadow:0 0 0 2px rgba(208,120,100,.18);
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--red) 18%, transparent);
 }
 .seg-instant{
   margin-top:8px;

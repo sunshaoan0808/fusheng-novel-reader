@@ -66,7 +66,7 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("质感层含噪点 SVG", css.indexOf("feTurbulence") >= 0);
   t("质感层含墨晕渐变", /\.chatbg::after[^}]*radial-gradient\(90% 34%/.test(css));
   /* 乙: 气泡纵深 + 印章点 */
-  t("AI 气泡改渐变+暖影", /\.bubble\{[^}]*linear-gradient\(180deg[^}]*box-shadow:0 4px 14px/.test(css));
+  t("AI 气泡改渐变+暖影", /\.bubble\{[^}]*linear-gradient\(180deg[^}]*box-shadow:(0 4px 14px|var\(--shadow-s\))/.test(css));
   t("AI 气泡行高 26", /\.bubble\{[^}]*line-height:26px/.test(css));
   t("用户气泡斜向金渐变", /\.msg\.me \.bubble\{[^}]*linear-gradient\(135deg/.test(css));
   t("名牌渲染印章点", appUi.indexOf('class="seal"') >= 0);

@@ -399,8 +399,8 @@ body{
   /* 美化乙(2026-11-23): 纵深 —— 自上而下的微渐变 + 暖影 + 顶部一条受光高光,
      底色仍走 --ink 暖叠色家族(P2-7 口径不变), 行高 24→26 长读更松。 */
   background:linear-gradient(180deg, var(--fill-grad-top), var(--fill-grad-bot));
-  border:1px solid var(--fill-2); border-radius:14px;
-  box-shadow:0 4px 14px rgba(0,0,0,.28), inset 0 1px 0 rgba(242,221,171,.05);
+  border:1px solid var(--fill-2); border-radius:var(--r-card);
+  box-shadow:var(--shadow-s), inset 0 1px 0 color-mix(in srgb, var(--gold-soft) 5%, transparent);
   padding:10px 16px; font-size:calc(16px * var(--fs)); line-height:26px; word-break:break-word;
   transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
@@ -2274,7 +2274,7 @@ html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[
   background:color-mix(in srgb, var(--card) 90%, transparent); color:var(--gold);
   border:1px solid color-mix(in srgb, var(--gold) 40%, transparent);
   backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
-  box-shadow:0 2px 10px rgba(0,0,0,.45), inset 0 0 0 1px rgba(242,221,171,.04);
+  box-shadow:var(--shadow-s), inset 0 0 0 1px color-mix(in srgb, var(--gold-soft) 4%, transparent);
 }
 #asst_fab:active{ background:var(--gold-a16); }
 /* 有底部操作条的页面，悬浮球再往上让一格 */

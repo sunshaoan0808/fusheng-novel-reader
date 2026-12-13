@@ -152,7 +152,8 @@ src.indexOf("showWho") >= 0 && src.indexOf('showWho?whoHTML:""') >= 0
 /* S1/S2 于 2026-11-23 按用户拍板的「美化乙·气泡纵深」改版: 行高 24→26、圆角 12→14、
  * 无阴影 → 暖影+微渐变。旧钉版(扁平无影)是上一轮设计裁定, 已被预览对照取代。 */
 ok("S1 字号行高: 16px 基准/26px 行高", /font-size:calc\(16px \* var\(--fs\)\); line-height:26px/.test(css));
-ok("S2 圆角14px 带暖影", /\.bubble\{[^}]*border-radius:14px/.test(css) && /\.bubble\{[^}]*box-shadow:0 4px 14px/.test(css));
+/* 2026-12-13 apple-ui 令牌化: 圆角走 --r-card(=14px), 暖影走 --shadow-s; 字面值与令牌均认 */
+ok("S2 圆角14px 带暖影", /\.bubble\{[^}]*border-radius:(14px|var\(--r-card\))/.test(css) && /\.bubble\{[^}]*box-shadow:(0 4px 14px|var\(--shadow-s\))/.test(css) && /--r-card:14px/.test(css));
 ok("S3 内边距 10px 16px", css.indexOf("padding:10px 16px") >= 0);
 /* P2-7: AI 气泡由冷白 rgba(255,255,255,.05) 改为暖墨 rgba(236,228,211,.05)
    (浓度不变, 色相归暖灰家族); 用户侧金色 .13 不变 */
