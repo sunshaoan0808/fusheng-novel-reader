@@ -437,7 +437,10 @@ body{
 }
 .chatbar button:active{transform:var(--press-sm);}
 .chatbar button:disabled{opacity:.5;}
-.empty{text-align:center; color:var(--ink-faint); font-size:calc(13px * var(--fs)); padding:40px 20px; line-height:2;}
+/* 空状态（apple-ui 收拢：原 4 处定义合一，字阶/间距走 token） */
+.empty{text-align:center; color:var(--ink-faint); font-size:calc(var(--fz-subhead) * var(--fs)); padding:var(--sp-7) var(--sp-5); line-height:2;}
+.empty span{display:block; margin-top:var(--sp-1); font-size:calc(var(--fz-footnote) * var(--fs));}
+.empty .big{font-size:calc(44px * var(--fs)); display:block; margin-bottom:var(--sp-2); filter:saturate(.9);}
 /* 美化辛(2026-11-23): 聊天空状态的竖排淡印 —— 「浮生」二字作水印题跋 */
 .empty-seal{display:block; writing-mode:vertical-rl; margin:0 auto 16px;
   font-family:var(--serif); font-size:calc(40px * var(--fs)); font-weight:700;
@@ -451,11 +454,9 @@ body{
 .empty::before{content:"";display:block;width:72px;height:1px;margin:0 auto 14px;
   background:linear-gradient(90deg,transparent,var(--gold-deep),transparent);opacity:.7}
 /* 骨架屏：加载占位 shimmer */
-.skelwrap{display:grid;gap:10px;padding:6px 0}
-.skel{height:66px;border-radius:12px;border:1px solid var(--line-soft);
-  background:linear-gradient(100deg,var(--card) 35%,var(--card2) 50%,var(--card) 65%);
-}
-@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+.skelwrap{display:grid;gap:var(--sp-2);padding:var(--sp-1) 0}
+.skelwrap .skel{height:66px;border:1px solid var(--line-soft);}
+/* .skel 本体与 shimmer 见「骨架屏 shimmer」段；reduced-motion 由总闸 .skel::after 处理 */
 
 /* run 数据懒加载浮层：已有页面时不掀页，底部居中一个小药丸（不拦截点击，
    层级低于遮罩/抽屉/弹窗、高于正文与常驻导航） */
@@ -1391,8 +1392,7 @@ button.charcard-hit:active{transform:none !important;}
   padding:6px 4px; margin:-6px -4px; cursor:pointer; display:flex; gap:8px; align-items:center; min-height:32px;}
 
 /* --- 空状态美化 --- */
-.empty .big{font-size:calc(44px * var(--fs)); display:block; margin-bottom:8px; filter:saturate(.9);}
-.empty{padding:48px 24px;}
+/* .empty 尺寸已收拢至主定义 */
 
 /* --- 气泡精修 --- */
 .bubble{border-radius:16px; box-shadow:var(--shadow-s);}
@@ -1514,7 +1514,7 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 .ctxlore{line-height:1.7;}
 
 /* --- 空状态文案节奏 --- */
-.empty span{display:block; margin-top:6px; font-size:calc(12px * var(--fs));}
+/* .empty span 已收拢至主定义 */
 
 /* --- 发送按钮状态反馈 --- */
 .chatbar button{transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), filter calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
