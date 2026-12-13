@@ -100,7 +100,12 @@ function updateChapterBadge(){
   v.innerHTML = html;
   window.scrollTo(0,0);
 };
-window.plotEditor = ()=>{
+window.plotEditor = async ()=>{
+/* PF-1: char_plots.js 已从首屏 script 挪走，进编辑器前按需拉一次（单飞幂等），
+ * 否则「恢复原著大纲」会拿到空串。 */
+if(typeof window.CHAR_PLOTS === "undefined" && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
+  try{ await RP_LAZY.ensureData("char_plots"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 __backAction = ()=>plotGoBack();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 const label = CHAT.mode==="group" ? ("群聊 · " + (CHAT.members||[]).join("、")) : (CHAT.name||"");

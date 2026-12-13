@@ -330,25 +330,29 @@ jobs.push(document.fonts.load(`700 16px "${f}"`, "永字"));
 await Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1600))]);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* App 启动后空闲时把全部字体组先解码一遍：首个会话的第一次进聊天也赶得上，
- * 不必全靠进场那道门（门只等当前组，真机解码 3MB woff2 可能超过等待上限）。 */
+/* App 启动后空闲时预热「当前字体组」：首个会话的第一次进聊天也赶得上，
+ * 不必全靠进场那道门（门只等当前组，真机解码 3MB woff2 可能超过等待上限）。
+ * PF-2 (2026-12-13): 以前这里遍历 5 套组全部字重，实测 6s 时多拉 6 个 woff2 / 14MB，
+ * 而用户绝大多数只用一组；现在只热当前组，且只热真正会用到的字重：
+ *  - 标题/正文共用的组（serif === sans，如宋体/文楷）：400 + 600 + 700；
+ *  - 标题字体与系统正文混搭的组（默认/毛笔/得意）：serif 只热 600/700（正文走系统字体，400 子集用不上）。
+ * 切组后由 applyFont 落地新字体族，下一次进聊天时 warmFonts() 现拉；本函数幂等可重跑。 */
 function warmFontsBoot(){
 try{
 if(typeof document === "undefined" || !document.fonts || !document.fonts.load) return;
-const fams = [];
-try{
-RP_THEME.FONTSETS.forEach(fd=>{
-[fd.serif, fd.sans].forEach(st=>{
-const ms = String(st || "").match(/"([^"]+)"/g) || [];
-ms.forEach(m=>{ const f = m.replace(/"/g, ""); if(fams.indexOf(f) < 0) fams.push(f); });
+if(typeof RP_THEME === "undefined" || !RP_THEME.fontDef || !RP_THEME.getFont) return;
+const fd = RP_THEME.fontDef(RP_THEME.getFont());
+const pick = st => (String(st || "").match(/"([^"]+)"/g) || []).map(m=>m.replace(/"/g, ""));
+const serifFams = pick(fd.serif);
+const sansFams = pick(fd.sans);
+const fullText = String(fd.serif) === String(fd.sans); /* 全文同族：正文也吃这个字体 */
+const jobs = [];
+serifFams.forEach(f=>{
+  [600, 700].forEach(w=>{ try{ jobs.push(document.fonts.load(w + ` 16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+  if(fullText){ try{ jobs.push(document.fonts.load(`16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 });
-});
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-fams.forEach(f=>{
-try{ document.fonts.load(`16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ document.fonts.load(`600 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ document.fonts.load(`700 16px "${f}"`, "永字"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-});
+if(fullText) sansFams.forEach(f=>{ try{ jobs.push(document.fonts.load(`16px "${f}"`, "永字")); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+return Promise.race([Promise.all(jobs), new Promise(r=>setTimeout(r, 1600))]);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 进聊天前预热本聊天的图片（背景图/角色立绘/消息头像）：实测（限速+CPU节流复现）——
@@ -730,6 +734,12 @@ tabs.classList.add("hidden"); /* 页签收口：从书籍页开聊直达时 #tab
 if(isRealRun(CHAT.runId) && !runReady(CHAT.runId) && typeof RP_LAZY !== "undefined"){
   try{ await RP_LAZY.ensureRun(CHAT.runId); }
   catch(e){ runLoadingFailed(e, function(){ showChat(); }); return; }
+}
+/* PF-1: 伏笔日历/剧情大纲从首屏挪到进聊天时按需拉（记忆抽取与剧情线都要读它们），
+ * 与字体预热并行，不额外串行等待。失败不阻断进聊天。 */
+if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
+  try{ await Promise.all([RP_LAZY.ensureData("foreshadow_cal"), RP_LAZY.ensureData("char_plots")]); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁（与预热壁纸同理） */
 __backAction = ()=>exitChat();

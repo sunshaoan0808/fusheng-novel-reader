@@ -14,10 +14,28 @@
 <link rel="stylesheet" href="study.css">
 <link rel="stylesheet" href="world.css">
 <link rel="stylesheet" href="motion.css">
-<!-- 字体预加载：MB 级 woff2 子集 + font-display:swap，不预热会在进聊天时整页换字重排闪烁。
-     只预载最常用的两套（默认标题思源宋 600、文楷全文 400）的 common 子集，其余靠 warmFonts 进场等。 -->
-<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/NotoSerifSC-600-common.woff2">
-<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/LXGWWenKai-400-common.woff2">
+<!-- 字体预加载（PF-2 2026-12-13）：只预载「当前字体组」真正要用的 common 子集。
+     原先固定预载思源宋 600 + 文楷 400 = 4.95MB，默认组用户白背 3.26MB 用不到的文楷。
+     现在按 nd_fontset_v1 选 1–2 个文件；切组由 applyFont 后重进/刷新生效，其余靠 warmFonts 进场等。 -->
+<script>
+(function(){
+  var MAP = {
+    default: ["NotoSerifSC-600"],
+    songti: ["NotoSerifSC-400", "NotoSerifSC-600"],
+    wenkai: ["LXGWWenKai-400"],
+    maobi: ["MaShanZheng-400"],
+    deyi: ["SmileySans-400"]
+  };
+  var id = "default";
+  try{ id = localStorage.getItem("nd_fontset_v1") || "default"; }catch(e){}
+  (MAP[id] || MAP.default).forEach(function(n){
+    var l = document.createElement("link");
+    l.rel = "preload"; l.as = "font"; l.type = "font/woff2"; l.crossOrigin = "anonymous";
+    l.href = "fonts/" + n + "-common.woff2";
+    document.head.appendChild(l);
+  });
+})();
+</script>
 <script src="rp/motion.js"></script>
 <script src="rp/theme.js"></script>
 <script src="rp/securekey.js"></script>
@@ -64,8 +82,6 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="data/charimg.js"></script>
 <script src="data/avatars.js"></script>
 <script src="data/covers.js"></script>
-<script src="data/char_plots.js"></script>
-<script src="data/foreshadow_cal.js"></script>
 <script src="rp/foreshadow.js"></script>
 <script src="rp/vibecreate.js"></script>
 <script src="rp/novel.js"></script>
