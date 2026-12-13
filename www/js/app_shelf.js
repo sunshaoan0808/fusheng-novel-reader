@@ -654,10 +654,14 @@ function showStoryline(){
   /* file:// 下 fetch 不可用, 用 script 标签动态加载 (export 写 window.__DAG_<run_id>) */
   var gk = "__DAG_" + runId;
   if(window[gk]){ _dagCache[runId] = window[gk]; render(window[gk]); return; }
+  /* 迟到守卫：TAB 不随底栏切页复位，用户点「我的」后回调仍会重放剧情线页。
+   * 导航代次 + 仍在本 tab 双条件；数据照旧入缓存，回到本 tab 直接命中缓存。 */
+  var navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  var stillHere = function(){ return TAB === "storyline" && RUN && RUN.run_id === runId && !(typeof __navStale === "function" && __navStale(navTok)); };
   var s = document.createElement("script");
   s.src = "data/event_dag_" + encodeURIComponent(runId) + ".js";
-  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; if(TAB === "storyline") render(dag); };
-  s.onerror = function(){ if(TAB === "storyline") render(null, true); };
+  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; if(stillHere()) render(dag); };
+  s.onerror = function(){ if(stillHere()) render(null, true); };
   document.head.appendChild(s);
 }
 
@@ -725,11 +729,16 @@ window.travWorldCompleteGen = async (kind, id)=>{
   if(window.__wbGenBusy){ rpToast("正在补完，等一下"); return; }
   const cfg = getCfg();
   if(!cfg.key||!cfg.base||!cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  /* 迟到守卫：模型调用可能数十秒；期间点底栏切页后不许把补完结果页盖到新页上。 */
+  const navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  const anchor = view.querySelector(".btnrow");
   window.__wbGenBusy = true;
   try{
     const card = (kind === "card" && typeof RP_CARDIMPORT !== "undefined") ? RP_CARDIMPORT.findById(id) : null;
     const bible = await RP_TRAVERSE2.genWorldBible(card, cfg, (c,m,t)=>RP_NET.complete(c,m,t));
     window._wbDraft = {kind, id, bg: bible.bg, anchors: bible.anchors};
+    if(typeof __navStale === "function" && __navStale(navTok)) return;
+    if(!anchor || !anchor.isConnected) return;
     travWorldCompleteView();
   }catch(e){ rpToast("补完失败："+e.message); }
   finally{ window.__wbGenBusy = false; }
