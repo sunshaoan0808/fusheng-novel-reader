@@ -67,7 +67,7 @@
 .study-kp.on .study-kp-dot{ background:var(--gold); color:var(--on-gold); }
 .study-kp.warn .study-kp-dot{ background:var(--gold-deep); color:var(--on-gold); }
 .study-kp.ok .study-kp-dot{ background:var(--green); color:var(--on-gold); }
-.study-kp.bad .study-kp-dot{ background:var(--red); color:#1b0d09; }
+.study-kp.bad .study-kp-dot{ background:var(--red); color:var(--on-gold); }
 .study-kp.rev{ border-color:var(--gold-deep); }
 .study-kp.rev .study-kp-dot{ background:transparent; border:2px solid var(--gold); color:var(--gold); }
 
@@ -260,7 +260,8 @@
 .study-shelf-list{ margin:10px 0 14px; }
 .study-shelf-list .study-shelf{ margin:6px 0; }
 .study-courses{ margin:8px 0 12px; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
-.study-courses-h{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
+/* P0-9: 标题行允许换行，操作条整行落到第二行，360px 下标题不再竖排、按钮不再被裁 */
+.study-courses-h{ display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 10px; border-bottom:1px solid var(--line); }
 .study-courses-t{ font-size:calc(12px * var(--fs)); color:var(--gold); }
 .study-course-row{ display:flex; align-items:center; gap:8px; padding:7px 10px; border-bottom:1px solid var(--line); }
 .study-course-row:last-child{ border-bottom:none; }
@@ -457,7 +458,7 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
   background:transparent; border:1px solid var(--line); color:var(--gold);
   font:inherit; font-size:calc(11.5px * var(--fs)); text-align:center;
 }
-.study-courses-acts{ display:flex; gap:6px; flex:none; }
+.study-courses-acts{ display:flex; gap:6px; flex:1 1 100%; justify-content:flex-start; }
 .study-weekly{ margin-top:10px; }
 .study-weekly-h{ font-size:calc(18px * var(--fs)); font-weight:700; color:var(--gold); }
 .study-weekly-range{ font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); margin-top:3px; }
@@ -564,7 +565,7 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 @media (max-width:380px){
   .study-profile-grid{ grid-template-columns:repeat(2, minmax(0,1fr)); }
 }
-.study-courses-acts{ flex-wrap:wrap; justify-content:flex-end; }
+.study-courses-acts{ flex-wrap:wrap; justify-content:flex-start; }
 
 /* ---------- v10：目标模板 / 习惯打卡 / 共读剧情提示 ---------- */
 .study-goal{ margin:10px 0; }

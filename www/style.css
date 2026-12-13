@@ -479,8 +479,8 @@ body.chatmode #app{ background:var(--bg); }
    bars 显隐名单——零布局影响，绝不参与 chatlog 高度与滚动补偿。 */
 .immhint{
   position:fixed; left:50%; bottom:18%; transform:translateX(-50%);
-  z-index:var(--z-sheet); max-width:78vw; text-align:center; pointer-events:none;
-  padding:9px 18px; border-radius:999px; white-space:nowrap;
+  z-index:var(--z-sheet); max-width:min(88vw, 336px); text-align:center; pointer-events:none;
+  padding:9px 16px; border-radius:16px; white-space:normal; word-break:break-word;
   background:color-mix(in srgb, var(--nav-bg) 90%, transparent); border:1px solid color-mix(in srgb, var(--gold) 30%, transparent);
   color:var(--ink); font-size:calc(12.5px * var(--fs)); line-height:1.5;
   box-shadow:var(--shadow);
@@ -720,7 +720,7 @@ body.chatmode .msg.me .bubble{
 body.chatmode .chatbar{
   margin:8px 12px calc(10px + env(safe-area-inset-bottom));
   border-radius:22px;
-  background:var(--barbg-bar, rgba(16,14,11,.72));
+  background:var(--barbg-bar, var(--nav-bg));
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
   border:1px solid rgba(212,162,78,.16);
   padding:8px 8px 8px 16px;
@@ -740,6 +740,11 @@ body.chatmode.bars-light .cb-tool{ color:#2a2013; border-color:rgba(138,106,36,.
 body.chatmode.bars-light .cb-tool .cb-ico{ color:#8a6a24; }
 body.chatmode.bars-light .cb-tool.on{ color:var(--on-gold); }
 body.chatmode.bars-light .cb-tool.on .cb-ico{ color:var(--on-gold); }
+/* P0-1: 浅色主题走渐变壁纸时 clearBarColors() 清掉采样色，底栏落回 --nav-bg 浅纸面；
+ * 此时 bars-light 未触发，暖米字压浅底几乎不可见。JS 在「无采样色 + 浅色主题」时挂
+ * body.bars-themed-light（与采样类 bars-light 区分，不误伤气泡等），这里给深字口径。 */
+html[data-light="1"] body.chatmode.bars-themed-light .cb-tool{ color:var(--ink); border-color:var(--line); background:color-mix(in srgb, var(--card) 72%, transparent); }
+html[data-light="1"] body.chatmode.bars-themed-light .cb-tool .cb-ico{ color:var(--gold); }
 /* 浅色壁纸时三栏文字转深色，保证可读（body.bars-light 由 JS 按背景亮度切换） */
 /* 2026-12-04 配色修订：顶栏已并进主题纸面、世界条已恒为深褐，
  * 这两处不再随壁纸采样明暗翻转文字（旧 bars-light 覆盖已删）；
@@ -1115,13 +1120,14 @@ background:none; border:1px solid var(--line); border-radius:8px; cursor:pointer
 .msgtools button.on{color:var(--gold); border-color:var(--gold-deep); background:rgba(212,162,78,.18);}
 
 /* ===== v22: 旁白按钮 + 发言身份选择 ===== */
-.narrbtn{flex:0 0 auto; padding:9px 10px; border-radius:10px; border:1px solid #4a3d24; background:var(--line-soft); color:#8a7a55; font-size:calc(16px * var(--fs)); cursor:pointer;}
+.narrbtn{flex:0 0 auto; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--line-soft); color:#8a7a55; font-size:calc(16px * var(--fs)); cursor:pointer;}
 .narrbtn.on{background:rgba(212,162,78,.22); border-color:var(--gold-deep); color:var(--gold);}
-#spksel{flex:0 0 auto; max-width:86px; padding:9px 4px; border-radius:10px; border:1px solid #4a3d24; background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
+#spksel{flex:0 0 auto; max-width:86px; padding:9px 4px; border-radius:10px; border:1px solid var(--line); background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
 
 /* ===== Tier3-22: ＠ 点名按钮 + 成员菜单 ===== */
-.atbtn{flex:0 0 auto; padding:9px 11px; border-radius:10px; border:1px solid #4a3d24; background:var(--line-soft); color:var(--gold); font-size:calc(16px * var(--fs)); font-weight:700; cursor:pointer;}
-.atmenu{position:fixed; left:12px; bottom:124px; z-index:var(--z-modal); background:#221d14; border:1px solid #4a3d24; border-radius:12px; padding:6px; min-width:150px; box-shadow:var(--shadow);}
+.atbtn{flex:0 0 auto; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:var(--line-soft); color:var(--gold); font-size:calc(16px * var(--fs)); font-weight:700; cursor:pointer;}
+/* P0-13: 群聊 @ 弹窗原写死 background:#221d14（浅色主题下整块深黑配深字），改走主题 --card。 */
+.atmenu{position:fixed; left:12px; bottom:124px; z-index:var(--z-modal); background:var(--card); border:1px solid var(--line); border-radius:12px; padding:6px; min-width:150px; box-shadow:var(--shadow);}
 .atmenu .athint{font-size:calc(12px * var(--fs)); color:var(--ink-faint); padding:4px 8px;}
 .atmenu button{display:flex; align-items:center; gap:8px; width:100%; text-align:left; background:none; border:none; color:var(--ink); font-size:calc(14px * var(--fs)); padding:7px 8px; border-radius:8px; cursor:pointer;}
 .atmenu button:active{background:rgba(212,162,78,.15);}
@@ -1130,8 +1136,8 @@ background:none; border:1px solid var(--line); border-radius:8px; cursor:pointer
 .grelrow{display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:calc(13px * var(--fs)); padding:6px 2px; border-bottom:1px dashed #3a3226;}
 .grelrow span{flex:1; color:var(--ink);}
 .greladd{display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap;}
-.greladd select{flex:1; min-width:70px; padding:7px 4px; border-radius:8px; border:1px solid #4a3d24; background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
-.greladd input{flex:2; min-width:80px; padding:7px 8px; border-radius:8px; border:1px solid #4a3d24; background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
+.greladd select{flex:1; min-width:70px; padding:7px 4px; border-radius:8px; border:1px solid var(--line); background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
+.greladd input{flex:2; min-width:80px; padding:7px 8px; border-radius:8px; border:1px solid var(--line); background:var(--line-soft); color:var(--ink); font-size:calc(13px * var(--fs));}
 .greladd span{font-size:calc(13px * var(--fs)); color:var(--ink-faint);}
 
 /* ===== Tier3-23: 记忆日记日期分组头 ===== */
@@ -1791,7 +1797,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   box-shadow:var(--shadow-s);border:1px solid var(--line-soft)}
 .bookcover-default img{width:100%;height:100%;object-fit:cover}
 .bookcover-default span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-family:var(--serif);font-size:calc(13px * var(--fs));font-weight:700;color:var(--gold-soft);letter-spacing:.1em;
+  font-family:var(--serif);font-size:calc(13px * var(--fs));font-weight:700;color:#f2ddab;letter-spacing:.1em;
   text-shadow:0 1px 8px rgba(0,0,0,.8);padding:4px;text-align:center}
 /* ===== 角色详情 hero ===== */
 .char-hero{position:relative;text-align:center;padding:0 0 18px;overflow:hidden;}
@@ -1856,7 +1862,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
 .bw-cover-default span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-family:var(--serif);font-size:calc(18px * var(--fs));font-weight:700;color:var(--gold-soft);
+  font-family:var(--serif);font-size:calc(18px * var(--fs));font-weight:700;color:#f2ddab;
   letter-spacing:.12em;text-shadow:0 2px 12px rgba(0,0,0,.85);padding:8px;text-align:center;}
 .bw-info{padding:10px 12px; position:relative;}
 /* 美化戊(2026-11-23): 书架与选角卡成套 —— 信息区顶部同款渐隐金线 */
@@ -2202,8 +2208,10 @@ html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[
 
 #asst_fab{
   width:44px; height:44px; bottom:calc(var(--nav-h) + 14px);
-  background:rgba(29,25,21,.82); color:var(--gold);
-  border:1px solid rgba(212,162,78,.45);
+  /* P0-3: 浅色主题下原 rgba(29,25,21,.82) 是一颗碳黑球，暗金灯泡几乎不可见；
+     改走主题 --card（浅色为纸白、深色为墨底），描边随 --gold。 */
+  background:color-mix(in srgb, var(--card) 90%, transparent); color:var(--gold);
+  border:1px solid color-mix(in srgb, var(--gold) 40%, transparent);
   backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
   box-shadow:0 2px 10px rgba(0,0,0,.45), inset 0 0 0 1px rgba(242,221,171,.04);
 }
@@ -2465,8 +2473,8 @@ body.rd-chrome-off .rd-bar-bot{transform:translateX(-50%) translateY(10px)}
 /* I5: 绝对定位浮层（锚点是既有定位祖先 #view，不新建包含块、不动 #tobottom 的锚）：
  * 出现/消失零布局影响；DOM 仍在聊天 view 内，切页随 view 重建自然消失。 */
 .msgtip{ position:absolute; left:50%; bottom:22%; transform:translateX(-50%);
-  z-index:5; pointer-events:none; max-width:82vw; padding:6px 14px; white-space:nowrap;
-  background:var(--bg2); border:1px solid var(--gold); border-radius:999px;
+  z-index:5; pointer-events:none; max-width:min(88vw, 336px); padding:6px 14px; white-space:normal; word-break:break-word;
+  background:var(--bg2); border:1px solid var(--gold); border-radius:16px;
   color:var(--ink); font-size:calc(12px * var(--fs)); text-align:center;
   box-shadow:0 4px 14px rgba(0,0,0,.35); transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), visibility calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
 body.immersive .msgtip{ opacity:0; visibility:hidden; }
@@ -2490,7 +2498,7 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 .dm-seg span:first-child{ border-radius:999px 0 0 999px; }
 .dm-seg span:last-child{ border-radius:0 999px 999px 0; }
 .dm-seg span::after{ content:""; position:absolute; left:0; right:0; top:50%; height:44px; transform:translateY(-50%); }
-.dm-seg span.on{ background:var(--gold); color:#1a1408; font-weight:600; }
+.dm-seg span.on{ background:var(--gold); color:var(--on-gold); font-weight:600; }
 /* 粗蒸小标：弱金描边小字，只标粗蒸（精蒸不标，不吵） */
 .dm-badge{ display:inline-block; vertical-align:2px; margin-left:6px; padding:0 6px;
   border:1px solid var(--gold); border-radius:999px; color:var(--gold);

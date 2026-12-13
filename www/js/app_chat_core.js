@@ -437,6 +437,7 @@ st.setProperty("--barbg-solid", "rgba(" + r + "," + g + "," + b + ",.94)");
 /* 浅色背景时三栏文字转深色（body.bars-light），否则浅色字看不清 */
 const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
 document.body.classList.toggle("bars-light", lum > 0.6);
+document.body.classList.remove("bars-themed-light"); /* 已有采样色，交回 bars-light 判断 */
 }catch(e){ clearBarColors(); }
 }
 function clearBarColors(){
@@ -444,6 +445,10 @@ try{
 const st = document.body.style;
 st.removeProperty("--barbg-head"); st.removeProperty("--barbg-bar"); st.removeProperty("--barbg-solid");
 document.body.classList.remove("bars-light");
+/* P0-1: 无采样色（渐变壁纸/图失败）时底栏落回 --nav-bg；浅色主题下挂 bars-themed-light，
+ * 让 .cb-tool 转深字（暖米字压浅纸面不可见）。深色主题不挂，保持亮字。 */
+const __light = document.documentElement.getAttribute("data-light") === "1";
+document.body.classList.toggle("bars-themed-light", __light);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.setChatBg = (url)=>{
@@ -726,6 +731,7 @@ ${avatarHTML(CHAT.runId, CHAT.name)}
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
 <div class="chatwrap">
+${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没配大模型接口。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
 <div id="chatlog"></div>
@@ -770,8 +776,7 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <button class="ditem" onclick="toggleDrawer(false);promptDiag()">${icon("chart")} Prompt 诊断</button>`)}
 <h3>设置</h3>
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
-</div>
-${!cfg.key?`<div class="hint" style="margin:10px 14px">还没配大模型接口。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}`;
+</div>`;
 try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */

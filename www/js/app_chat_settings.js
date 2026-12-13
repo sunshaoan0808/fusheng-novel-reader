@@ -890,7 +890,7 @@ if(!LAST_SYSTEM){ rpToast("先发一句话，引擎组装好人设 prompt 后这
 __backAction = ()=>showChat();
 titleEl.textContent = "人设 prompt 预览"; subEl.textContent = CHAT.name||"";
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
-<pre style="white-space:pre-wrap;font-size:calc(13px * var(--fs));background:#fff;border:1px solid #e5e0d8;border-radius:10px;padding:12px">${esc(LAST_SYSTEM)}</pre>`;
+<pre style="white-space:pre-wrap;font-size:calc(13px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:10px;padding:12px">${esc(LAST_SYSTEM)}</pre>`;
 window.scrollTo(0,0);
 };
 
