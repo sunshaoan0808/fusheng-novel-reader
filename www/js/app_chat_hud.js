@@ -249,33 +249,121 @@ if(idx===lastAI) regenMsg();
 };
 /* ============ 沉浸式剧情选项卡 (Ny 式 <small> N 选项, 原生实现; v21 支持 2-6 个) ============ */
 function parseOptCard(text){
-  var m = String(text||"").match(/<small>([\s\S]*?)<\/small>/i);
+  var str = String(text || "");
+  /* 兼容 <small class=...> 与模型截断时缺 </small> 的情况 */
+  var m = str.match(/<small\b[^>]*>([\s\S]*?)(?:<\/small>|$)/i);
   if(!m) return null;
-  var body = m[1];
-  var parts = body.split(/[1-6]\uFE0F\u20E3/);
-  if(parts.length < 3) return null;
+  var full = m[0];
+  var raw = m[1];
+  /* tips 行归卡片，不参与选项切分（支持 tips: "…" / 提示：…） */
   var tips = "";
-  var tm = body.match(/tips:\s*"([\s\S]*?)"/i);
-  if(tm) tips = tm[1].trim();
-  var opts = parts.slice(1).map(function(x){
-    return x.replace(/tips:\s*"[\s\S]*?"/i,"").trim();
+  var tm = raw.match(/(?:^|\n)\s*(?:tips|提示)\s*[:：]\s*["“]?([^\n]*?)["”]?\s*(?=\n|$)/i);
+  if(tm) tips = String(tm[1] || "").trim();
+  var body = tm ? raw.replace(tm[0], "\n") : raw;
+  /* <br> 当换行；全角数字归一；去掉零宽字符 */
+  body = body.replace(/<br\s*\/?>/gi, "\n")
+    .replace(/[\uFF11-\uFF16]/g, function(ch){ return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); })
+    .replace(/[\u200B-\u200D\uFEFF]/g, "");
+  var opts = [], intro = "";
+  /* 1) keycap 数字 1️⃣ / 1⃣（FE0F 可缺） */
+  var kp = body.split(/[1-6][\uFE0F\u200D]?\u20E3/);
+  if(kp.length >= 3){
+    intro = kp[0];
+    opts = kp.slice(1);
+  }else{
+    /* 2) 圈号 ①…⑥ */
+    var cp = body.split(/[①-⑥]/);
+    if(cp.length >= 3){
+      intro = cp[0];
+      opts = cp.slice(1);
+    }else{
+      var lines = body.split("\n");
+      var cnMap = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+      var numRe = /^\s*(?:(\d{1,2})\s*[.、．)）:：]|([一二三四五六七八九十])\s*[、.．)）:：])\s*(\S[\s\S]*)$/;
+      /* 3) 每行一个编号（1. / 1、 / 一、） */
+      var items = [], nums = [], first = -1;
+      for(var i = 0; i < lines.length; i++){
+        var mm = lines[i].match(numRe);
+        if(!mm) continue;
+        var n = mm[1] ? parseInt(mm[1], 10) : cnMap[mm[2]];
+        var txt = String(mm[3] || "").trim();
+        if(!n || !txt) continue;
+        if(first < 0) first = i;
+        items.push(txt); nums.push(n);
+      }
+      var contiguous = items.length >= 2 && items.length <= 6
+        && nums.every(function(x, k){ return x === k + 1; });
+      if(contiguous){
+        intro = lines.slice(0, first).join("\n");
+        opts = items;
+      }else{
+        /* 4) 项目符号 - / * / • / · */
+        var bItems = [], bFirst = -1;
+        for(var j = 0; j < lines.length; j++){
+          var bm = lines[j].match(/^\s*(?:[-*•·]|—)\s+(\S[\s\S]*)$/);
+          if(!bm) continue;
+          if(bFirst < 0) bFirst = j;
+          bItems.push(bm[1]);
+        }
+        if(bItems.length >= 2 && bItems.length <= 6){
+          intro = lines.slice(0, bFirst).join("\n");
+          opts = bItems;
+        }else{
+          /* 5) 单行内联编号：请选择：1. 甲 2. 乙 */
+          var inlineBody = body.replace(/([：:])\s*(?=[1-6]\s*[.、．)）:：])/g, "$1 ");
+          var parts = inlineBody.split(/\s+(?=[1-6]\s*[.、．)）:：]\s*)/);
+          var iItems = [], iIntro = "";
+          for(var p2 = 0; p2 < parts.length; p2++){
+            var im = parts[p2].match(/^([1-6])\s*[.、．)）:：]\s*([\s\S]*)$/);
+            if(im){
+              var inum = parseInt(im[1], 10);
+              if(inum !== iItems.length + 1){ iItems = []; break; }
+              iItems.push(String(im[2] || "").trim());
+            }else if(!iItems.length){
+              iIntro = (iIntro ? iIntro + " " : "") + String(parts[p2] || "").trim();
+            }
+          }
+          if(iItems.length >= 2 && iItems.length <= 6){
+            intro = iIntro;
+            opts = iItems;
+          }
+        }
+      }
+    }
+  }
+  if(opts.length < 2) return null;
+  opts = opts.slice(0, 6).map(function(x){
+    return String(x)
+      .replace(/\*\*/g, "")
+      .replace(/^\s*[-*•·—]\s+/, "")
+      .replace(/\s*\n\s*/g, " ")
+      .trim();
   }).filter(function(x){ return !!x; });
   if(opts.length < 2) return null;
-  return {intro: parts[0].trim(), options: opts, tips: tips, full: m[0]};
+  intro = String(intro || "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+  return {intro: intro, options: opts, tips: tips, full: full};
 }
 /* SUOT 选项块（2026-12-06 天琴座等 ST 预设的尾部选项协议）：正文末尾
  * <SUOT> 1. … 2. … </SUOT>，与 <small> 选项卡同构，解析成同一形状
- * {intro, options, tips, full} 复用 optCardHTML 与 pickOption 全链路。 */
+ * {intro, options, tips, full} 复用 optCardHTML 与 pickOption 全链路。
+ * 2026-12-13: 同 parseOptCard 一样兼容 1、/ 一、/ ** 加粗 / 缺闭合标签。 */
 function parseSuotCard(text){
-  var m = String(text || "").match(/<SUOT>([\s\S]*?)<\/SUOT>/i);
+  var m = String(text || "").match(/<SUOT\b[^>]*>([\s\S]*?)(?:<\/SUOT>|$)/i);
   if(!m) return null;
-  var opts = [];
+  var cnMap = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10};
+  var re = /^\s*(?:(\d{1,2})\s*[.、．)）:：]|([一二三四五六七八九十])\s*[、.．)）:：])\s*(\S[\s\S]*)$/;
+  var items = [], nums = [];
   m[1].split("\n").forEach(function(ln){
-    var mm = String(ln).trim().match(/^\d{1,2}\s*[.、．)）:：]\s*(.+)$/);
-    if(mm && mm[1].trim().length >= 2) opts.push(mm[1].trim());
+    var mm = String(ln).trim().match(re);
+    if(!mm) return;
+    var n = mm[1] ? parseInt(mm[1], 10) : cnMap[mm[2]];
+    var txt = String(mm[3] || "").replace(/\*\*/g, "").trim();
+    if(!n || txt.length < 2) return;
+    items.push(txt); nums.push(n);
   });
-  if(opts.length < 2) return null;
-  return {intro: "", options: opts, tips: "", full: m[0]};
+  if(items.length < 2 || items.length > 6) return null;
+  for(var q = 0; q < nums.length; q++) if(nums[q] !== q + 1) return null;
+  return {intro: "", options: items, tips: "", full: m[0]};
 }
 /* 普通编号列表兜底（2026-12-12）：模型没按 <small>/<SUOT> 输出，只在正文末尾
  * 给了「1. … 2. …」或「一、… 二、…」编号列表。与 small/SUOT 同形状返回，
@@ -331,6 +419,15 @@ function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
+/* 换一批的结果回灌：只替换同一条消息里的选项块，正文原样保留。
+ * 解析失败/新块为空时原样返回，调用方据此按失败处理。 */
+function optShuffleApplyContent(content, newFull){
+  var block = String(newFull || "").trim();
+  if(!block) return content;
+  var oc = parseAnyOptCard(content);
+  var body = oc ? String(content || "").replace(oc.full, "").trim() : String(content || "").trim();
+  return body ? body + "\n\n" + block : block;
+}
 function optCardHTML(card, active, idx){
   var nums = ["壹","贰","叁","肆","伍","陆"];
   var btns = card.options.map(function(o, i){
@@ -338,9 +435,72 @@ function optCardHTML(card, active, idx){
       ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></button>`
       : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></div>`;
   }).join("");
+  /* 换一批只在「当前决策点」的活动卡片上出现（历史卡片点了也接不上剧情）。
+   * 生成中按钮保持禁用：重渲染时也按同一个锁状态画，防止连点。 */
+  var busy = !!(typeof __optShuffleBusy !== "undefined" && __optShuffleBusy && __optShuffleBusy.idx === idx);
+  var shuffle = active
+    ? `<div class="optshuffle"><button class="opt-shuffle"${busy ? " disabled" : ""} onclick="event.stopPropagation();shuffleOpts(${jq(idx)},this)">${busy ? "换一批中…" : "\uD83C\uDFB2 换一批"}</button></div>`
+    : "";
   return `<div class="optcard">`
     + (card.intro ? `<div class="optintro">${esc(card.intro)}</div>` : "")
     + btns
     + (card.tips ? `<div class="opttips">\uD83D\uDCA1 ${esc(card.tips)}</div>` : "")
+    + shuffle
     + `</div>`;
 }
+/* 换一批（2026-12-13）：点一次重新生成一批选项。不是一次新的剧情回合：
+ * 不调用 sendChatText、不推进剧情节点、不新增历史消息，只把同一条 AI 消息里的
+ * 旧选项块换成新块。生成中全程锁住（按钮禁用 + __optShuffleBusy），失败恢复可重试。 */
+let __optShuffleBusy = null;
+window.shuffleOpts = async function(idx, btn){
+  if(__optShuffleBusy) return;
+  var k = "";
+  try{ k = chatHistKey(); }catch(e){ return; }
+  var h = null;
+  try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，无法换一批"); return; }
+  var m = h[idx];
+  if(!m || m.role !== "assistant") return;
+  var oc = parseAnyOptCard(m.content);
+  if(!oc) return;
+  var cfg = {};
+  try{ cfg = getCfg() || {}; }catch(e){ cfg = {}; }
+  if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  var rcfg = {};
+  try{ rcfg = getRpCfg() || {}; }catch(e){ rcfg = {}; }
+  var mid = m.mid || m.id || "";
+  var count = Math.min(6, Math.max(2, oc.options.length));
+  var body = String(m.content || "").replace(oc.full, "").trim();
+  __optShuffleBusy = {key: k, mid: mid, idx: idx};
+  if(btn){ btn.disabled = true; btn.textContent = "换一批中…"; }
+  try{
+    if(typeof RP_NET === "undefined" || !RP_NET.complete) throw new Error("RP_NET missing");
+    var r = await RP_NET.complete(cfg,
+      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options),
+      Math.max(0.7, Number(rcfg.temperature) || 0.9), null, {maxTokens: 400, tag: "optshuffle"});
+    var nc = parseAnyOptCard(r);
+    if(!nc) throw new Error("no option card");
+    var h2 = getHist(k);
+    var mm = null;
+    for(var i = h2.length - 1; i >= 0; i--){
+      var row = h2[i];
+      if(!row) continue;
+      if(mid ? (row.mid === mid || row.id === mid) : i === idx){ mm = row; break; }
+    }
+    if(!mm) throw new Error("message gone");
+    mm.content = optShuffleApplyContent(mm.content, nc.full);
+    saveHist(k, h2);
+    /* 先释放锁再重绘：否则新卡片会按“生成中”画成禁用按钮，等 finally 清锁时
+     * 那张新 DOM 已经错过重绘，按钮会永久停在「换一批中…」。 */
+    __optShuffleBusy = null;
+    /* 内容长度可能恰好不变，清掉渲染签名强制重绘 */
+    try{ __chatRenderSig = null; }catch(e){ /* 非页面环境 */ }
+    if(typeof chatHistKey === "function" && chatHistKey() === k) renderChat(true);
+  }catch(e){
+    rpToast("换一批失败，再点一次重试");
+  }finally{
+    __optShuffleBusy = null;
+    try{
+      if(btn && btn.isConnected !== false){ btn.disabled = false; btn.textContent = "\uD83C\uDFB2 换一批"; }
+    }catch(e){ /* 按钮已被重渲染替换 */ }
+  }
+};

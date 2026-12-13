@@ -804,6 +804,22 @@ function optSupplementMessages(reply, count, mood){
     {role: "user", content: "下面是已经写完的一段剧情：\n\n" + tail + "\n\n" + instr + "\n只输出选项块本身。"}
   ];
 }
+/* 换一批（2026-12-13）：重新生成一批选项，不是新回合。带上旧选项明确要求不重复；
+ * 【换一批】标记同时便于诊断日志区分普通补生成与用户主动换批。 */
+function optShuffleMessages(reply, count, mood, prevOptions){
+  var n = Math.min(6, Math.max(2, parseInt(count, 10) || 4));
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood)
+    : "在末尾用 <small> 输出 2-6 个行动选项。";
+  var tail = String(reply || "");
+  if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
+  var prev = (prevOptions || []).map(function(x){ return "- " + String(x); }).join("\n");
+  return [
+    {role: "system", content: "你只输出剧情选项块，不续写正文，不解释。"},
+    {role: "user", content: "下面是已经写完的一段剧情：\n\n" + tail + "\n\n"
+      + (prev ? "上一批选项（换一批，不要与它们重复）：\n" + prev + "\n\n" : "")
+      + "【换一批】请重新构思另一批内容不同的选项。\n" + instr + "\n只输出选项块本身。"}
+  ];
+}
 async function supplementOptCards(k, mid, replyText, count, mood){
   try{
     if(!mid || !replyText) return;
