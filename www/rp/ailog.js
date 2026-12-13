@@ -12,6 +12,13 @@ var KEY = "nd_ailog_v1", AKEY = "nd_ailog_analysis_v1", ONKEY = "nd_ailog_on";
 /* 分环配额（2026-11-27 审计修复）：聊天类与蒸馏类各占各的环——早期共用
  * 一个环时，一轮蒸馏几十次调用会把聊天记录全部冲走，诊断时证据已没。 */
 var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_CHARS = 1200000;
+/* F-L2（安全审计 P1）：记录 TTL——按落盘时间 at（旧记录无 at 回退 ts）超 7 天即清，
+ * 写入时与导出时顺带 prune；条数上限仍由上面的分环配额兜底。 */
+var TTL_MS = 7 * 24 * 3600 * 1000;
+function pruneTTL(list){
+  var cut = Date.now() - TTL_MS;
+  return list.filter(function(x){ return (x.at || x.ts || 0) > cut; });
+}
 /* 版本戳：每条记录盖上构建版本+commit，修完打包后新旧记录可分辨。
  * build-info.json 在 www 根，懒抓一次；抓不到（开发环境）就留空。 */
 var BV = "";
@@ -63,6 +70,7 @@ function ingest(rec){
     var e = {
       id: "L" + Date.now().toString(36) + (seq++),
       ts: rec.ts || Date.now(),
+      at: Date.now(),
       ms: rec.ms || 0,
       model: rec.model || "",
       bv: BV || "",
@@ -78,7 +86,7 @@ function ingest(rec){
       thinking: rec.thinking || split.thinking || "",
       reply: split.reply
     };
-    var list = load();
+    var list = pruneTTL(load());
     list.push(e);
     /* 先按类淘汰各自超额的（最旧优先），再按总字数淘汰最旧 */
     var evictClass = function(cls, max){
@@ -123,9 +131,27 @@ function stats(){
     maxN: MAX_N, maxChat: MAX_CHAT, maxDistill: MAX_DISTILL,
     maxChars: MAX_CHARS, enabled: enabled(), bv: BV };
 }
-function exportObj(){
+/* F-L2：脱敏导出——去掉对话正文类字段（messages[].content/thinking/reply/error），
+ * 只留结构元数据与字数，供分享排查而不外泄聊天原文。 */
+function redactRecord(e){
+  var r = {};
+  Object.keys(e).forEach(function(k){ r[k] = e[k]; });
+  r.messages = (e.messages || []).map(function(m){
+    return { role: m.role || "", content: "[已脱敏 " + String(m.content || "").length + " 字]" };
+  });
+  r.thinking = e.thinking ? "[已脱敏 " + e.thinking.length + " 字]" : "";
+  r.reply = "[已脱敏 " + (e.reply || "").length + " 字]";
+  r.error = e.error ? "[已脱敏]" : "";
+  r.redacted = true;
+  return r;
+}
+function exportObj(opts){
+  var redact = !!(opts && opts.redact);
+  var recs = pruneTTL(load());
   return { app: "fusheng", kind: "ai-diag-log", exportedAt: new Date().toISOString(),
-    build: BV || "", records: load(), analyses: loadAnalyses(), issues: loadIssues() };
+    build: BV || "", redacted: redact,
+    records: redact ? recs.map(redactRecord) : recs,
+    analyses: redact ? [] : loadAnalyses(), issues: loadIssues() };
 }
 
 /* 导入诊断包（2026-11-27 补全）：管线 trace 转出的包、或另一台设备/旧包

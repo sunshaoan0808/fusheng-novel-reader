@@ -202,11 +202,12 @@ window.aiLogSetModel = (v)=>{
 };
 window.aiLogExport = async ()=>{
   if(!(await uiConfirm("导出诊断包", "诊断包包含你的全部聊天原文、提示词与思考记录，等于完整聊天记录。只发给可信的人（比如你自己的 Muse）做迭代诊断，不要公开分享。", "导出"))) return;
+  const full = await uiConfirm("选择导出方式", "「完整导出」含聊天原文；取消则做「脱敏导出」：只保留结构、模型、耗时与字数，正文全部替换为占位（分析结论也不带）。记录超过 7 天会自动清理。", "完整导出");
   try{
-    const obj = RP_AILOG.exportObj();
+    const obj = RP_AILOG.exportObj({ redact: !full });
     const d = new Date();
     downloadJson("fusheng-ailog-" + d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + ".json", obj);
-    rpToast("诊断包已导出（含全部记录与分析）");
+    rpToast(full ? "诊断包已导出（含全部记录与分析）" : "诊断包已脱敏导出（不含正文）");
   }catch(e){ rpToast("导出失败：" + (e.message || e)); }
 };
 window.aiLogClear = async ()=>{
