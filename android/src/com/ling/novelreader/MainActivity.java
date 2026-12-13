@@ -91,6 +91,8 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface
         public void ndFetchAbort(final String id){
+            if(!pageAllowed()) return;
+            if(id == null) return;
             java.net.HttpURLConnection c = ndFetchConns.remove(id);
             if (c != null) { try { c.disconnect(); } catch (Exception e) {} }
         }
