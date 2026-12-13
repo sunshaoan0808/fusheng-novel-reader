@@ -767,3 +767,44 @@ body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
 .study-paused-t{ font-size:calc(13px * var(--fs)); font-weight:600; color:var(--gold); }
 .study-mastery{ display:flex; flex-direction:column; gap:6px; }
 .study-mastery .kvline b{ font-weight:600; }
+
+/* P0-11：320px + 字号 1.3 的补缺。只修真实溢出点，不重做 v17 布局。 */
+.study-done-acts .btn,
+.study-import-acts .btn,
+.study-acts .btn,
+.study-answer .btn,
+.study-live .study-answer .btn{ min-width:0; overflow-wrap:anywhere; }
+.study-tools-s{ min-width:0; }
+.study-kpmin-x{ overflow:hidden; text-overflow:ellipsis; }
+.study-kpbar{ min-width:0; }
+.study-live .study-answer{ max-width:100%; }
+.study-live .study-answer textarea{ max-width:100%; }
+.study-live-chat{ max-width:100%; }
+.study-bubble,
+.study-feedback,
+.study-hint,
+.study-paused,
+.study-done,
+.study-usage{ overflow-wrap:anywhere; }
+/* 问题优先：图示永远在问题气泡之后；窄屏给图示留出可点高度，不挤压输入区。 */
+@media (max-width:340px){
+  .study-live .study-q{ font-size:calc(15px * var(--fs)); }
+  .study-live .study-answer .btn{ flex-basis:72px; min-width:72px; }
+  .study-live .study-avatar{ width:34px; height:34px; font-size:14px; }
+  .study-tools-toggle{ min-height:44px; }
+  .study-kpmin{ flex-basis:100%; }
+  .study-kpalways{ margin-left:auto; }
+}
+
+/* P0-11：软键盘把视口压矮时，先收起非必需 chrome，保证当前问题与输入都在屏内。
+ * 键盘收起后视口恢复，这些元素自动回来，不写任何残留状态。 */
+@media (max-height:640px){
+  body.studymode .study-toolsbar{ display:none; }
+  body.studymode .study-kpbar{ display:none; }
+  body.studymode .study-head{ margin-bottom:0; }
+  body.studymode .study-head .study-meta{ display:none; }
+  body.studymode #view > .back{ min-height:36px; margin-bottom:0; }
+  .study-live .study-answer textarea{ min-height:56px; }
+  .study-live .study-acts .btn{ min-height:38px; }
+  .study-live .study-foot{ display:none; }
+}

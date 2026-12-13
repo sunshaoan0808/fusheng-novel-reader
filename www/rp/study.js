@@ -72,6 +72,23 @@ var ACTIVE_GAP_CAP = 5 * 60 * 1000;       /* 单次无操作间隔最多计入 5
 var LLM_TIMEOUT_MS = 30000;               /* 课堂判分默认 30 秒 */
 var EXTRACT_TIMEOUT_MS = 60000;           /* 抽取默认 60 秒 */
 
+/* P0-10：主动提醒账本。同一自然日最多一条可行动同修消息；
+ * 只有聊天历史真正落盘后才 ack，模型沉默/失败/写盘失败都不消耗当天额度。 */
+var REMINDER_KEY = "nd_study_reminders";
+var REMINDER_KEEP = 24;
+var REMINDER_CHANNEL = "heartbeat";
+
+/* P0-11：用途/预算/用量。P0 只冻结 study 内部接口，默认仍回退 chat；
+ * llm_roles 的正式注册留到 P1。 */
+var USAGE_KEY = "nd_study_usage";
+var PRICE_KEY = "nd_study_price";
+var BUDGET = {
+  judgePerRun: 8,        /* 每课次判分（含变式题）最多 8 次 */
+  totalPerRun: 12,       /* 每课次全部远程请求最多 12 次 */
+  extractPerChapter: 2   /* 每章抽取含重试最多 2 次 */
+};
+var STUDY_PURPOSES = ["studyTeach", "studyJudge", "studyExtract"];
+
 /* 教材导入守卫：单次文本、单章块、课程库总量、课程数。超限一律明确报错。 */
 var CHUNK_MAX = 4000;                     /* 单块上限（字符） */
 var EXTRACT_MAX = 8;                      /* 单次抽取成课的知识点上限（与 prompt 的 1~8 对齐） */
@@ -807,10 +824,10 @@ function queueDiary(lessonId, completedAt, opts){
     if(s.diary && s.diary.status === "written") return clone(s.diary);
     if(!opts.force && !lessonDurable(lessonId)) return null;
     var cfg = null;
-    try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+    try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
     if(cfg && cfg.model){
       var prompt = buildDiaryPrompt(s);
-      return callLLM(cfg, [{ role: "user", content: prompt }], { maxTokens: 700, temperature: 0.5, tag: "study-diary" })
+      return callLLM(cfg, [{ role: "user", content: prompt }], { maxTokens: 700, temperature: 0.5, tag: "study-diary", purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId })
         .then(function(raw){
           var text = cleanDiaryText(raw);
           if(text && !diaryQuoteIncluded(text, s)) text = "";
@@ -1135,10 +1152,10 @@ function parseReviewRound(raw, speakers, ctx){
 }
 function reviewRoundOf(s, L, ctx, speakers){
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve(reviewTemplateRound(ctx, speakers, false));
   return callLLM(cfg, [{ role: "user", content: buildReviewPrompt(s, L, ctx, speakers) }],
-    { maxTokens: 700, temperature: 0.7, tag: "study-review-chat" }).then(function(raw){
+    { maxTokens: 700, temperature: 0.7, tag: "study-review-chat", purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
     return parseReviewRound(raw, speakers, ctx) || reviewTemplateRound(ctx, speakers, true);
   }).catch(function(){
     return reviewTemplateRound(ctx, speakers, true);
@@ -1516,11 +1533,11 @@ function reviewAnswer(lessonId, text, now){
   s.reviewChat.thread.answer = text.slice(0, 500);
   save(s);
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   var judging = Promise.resolve(null);
   if(cfg && cfg.model){
     judging = callLLM(cfg, [{ role: "user", content: buildReviewJudgePrompt(s, L, thread, text) }],
-      { maxTokens: 260, temperature: 0.3, tag: "study-review-judge" })
+      { maxTokens: 260, temperature: 0.3, tag: "study-review-judge", purpose:"studyJudge", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId })
       .then(function(raw){ return parseVerdict(raw); })
       .catch(function(){ return null; });
   }
@@ -2144,11 +2161,11 @@ function critiqueGoal(s, opts){
   var tpl = critiqueTemplate(s, opts.now);
   if(!tpl) return Promise.resolve({ verdict: "", feedback: "", source: "none" });
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model || opts.mode === "script")
     return Promise.resolve({ verdict: tpl.verdict, feedback: tpl.feedback, source: "template" });
   return callLLM(cfg, [{ role: "user", content: buildCritiquePrompt(s) }],
-    { maxTokens: 220, temperature: 0.4, tag: "study-critique" }).then(function(raw){
+    { maxTokens: 220, temperature: 0.4, tag: "study-critique", purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
     var j = parseVerdict(raw);
     if(!j || !j.feedback) return { verdict: tpl.verdict, feedback: tpl.feedback, source: "template", fallback: true };
     return { verdict: j.verdict, feedback: j.feedback, source: "llm", model: cfg.model };
@@ -2163,7 +2180,7 @@ function queueCritique(lessonId, completedAt){
     var L = lessonOf(s);
     if(L.goalType !== "creative" || !s.afterCard.critique) return null;
     var cfg = null;
-    try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+    try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
     if(!cfg || !cfg.model) return null;
     return critiqueGoal(s, { now: completedAt }).then(function(r){
       if(!r || !r.feedback) return null;
@@ -2757,6 +2774,208 @@ function readChatCfg(){
   return null;
 }
 
+/* P0-11：用途解析。P0 不把 studyTeach/studyJudge/studyExtract 注册进
+ * llm_roles（P1 再连同设置 UI 一起做），未指派时回退 chat，行为不变。 */
+function resolvePurposeCfg(purpose){
+  purpose = String(purpose || "chat");
+  if(purpose !== "chat"){
+    try{
+      if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
+        var r = LLM_ROLES.resolve(purpose);
+        if(r && r.base && r.key){
+          return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || "", source:"role", purpose:purpose};
+        }
+      }
+    }catch(e){ /* 用途未注册按回退处理 */ }
+  }
+  var c = readChatCfg();
+  if(c) c.purpose = purpose;
+  return c;
+}
+
+/* ----- 用量账本：scope 是 lessonRunId（抽取另用 course+section） ----- */
+function readUsageLedger(){
+  var out = {version:1, scopes:{}, log:[], updatedAt:0};
+  try{
+    var raw = rawGetKey(USAGE_KEY);
+    if(raw){
+      var o = JSON.parse(raw);
+      if(o && typeof o === "object"){
+        out.scopes = (o.scopes && typeof o.scopes === "object") ? o.scopes : {};
+        out.log = Array.isArray(o.log) ? o.log : [];
+        out.updatedAt = parseInt(o.updatedAt, 10) || 0;
+      }
+    }
+  }catch(e){ /* 坏账本按空处理，不阻断课堂 */ }
+  return out;
+}
+function writeUsageLedger(l){
+  l.updatedAt = Date.now();
+  l.log = (l.log || []).slice(-40);
+  return writeKey(USAGE_KEY, JSON.stringify(l));
+}
+function usageScopeOf(scope){ return String(scope == null || scope === "" ? "adhoc" : scope); }
+function scopeUsageOf(l, scope){
+  var k = usageScopeOf(scope);
+  var s = l.scopes[k];
+  if(!s || typeof s !== "object"){
+    s = {judge:0, total:0, extract:0, requests:0, tokensIn:0, tokensOut:0, tokensKnown:0, updatedAt:0};
+    l.scopes[k] = s;
+  }
+  ["judge", "total", "extract", "requests", "tokensIn", "tokensOut", "tokensKnown"].forEach(function(k2){
+    s[k2] = Math.max(0, parseInt(s[k2], 10) || 0);
+  });
+  return s;
+}
+function budgetLimitsOf(kind){
+  if(kind === "judge") return {judge:BUDGET.judgePerRun, total:BUDGET.totalPerRun};
+  if(kind === "extract") return {extract:BUDGET.extractPerChapter};
+  return {total:BUDGET.totalPerRun};
+}
+/* 请求发出前先扣额度：失败/超时也计数（服务端可能已经收费）。 */
+function spendStudyBudget(kind, scope, now, opts){
+  opts = opts || {};
+  var l = readUsageLedger();
+  var s = scopeUsageOf(l, scope);
+  var lim = budgetLimitsOf(kind);
+  var reason = "";
+  if(lim.judge != null && s.judge >= lim.judge) reason = "judge";
+  else if(lim.extract != null && s.extract >= lim.extract) reason = "extract";
+  else if(lim.total != null && s.total >= lim.total) reason = "total";
+  if(reason){
+    return {ok:false, reason:reason, kind:kind, scope:usageScopeOf(scope),
+      used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim};
+  }
+  if(lim.judge != null) s.judge++;
+  if(lim.extract != null) s.extract++;
+  if(lim.total != null) s.total++;
+  s.updatedAt = now == null ? Date.now() : now;
+  var w = writeUsageLedger(l);
+  return {
+    ok: true, kind:kind, scope:usageScopeOf(scope), durableSaved:!!w.durableSaved,
+    used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim,
+    purpose:opts.purpose || ""
+  };
+}
+function tokenPairOf(u){
+  if(!u || typeof u !== "object") return null;
+  var i = u.prompt_tokens != null ? u.prompt_tokens
+    : (u.input_tokens != null ? u.input_tokens : (u.tokens_in != null ? u.tokens_in : null));
+  var o = u.completion_tokens != null ? u.completion_tokens
+    : (u.output_tokens != null ? u.output_tokens : (u.tokens_out != null ? u.tokens_out : null));
+  if(i == null && o == null) return null;
+  return {in:Math.max(0, parseInt(i, 10) || 0), out:Math.max(0, parseInt(o, 10) || 0)};
+}
+/* 记录每次远程请求。有 usage 才写实值；没有就明确 usageKnown=false。 */
+function noteStudyUsage(opts, cfg, usage, ok, err, ms){
+  opts = opts || {};
+  cfg = cfg || {};
+  var l = readUsageLedger();
+  var scope = usageScopeOf(opts.scopeId || opts.lessonRunId || "");
+  var s = scopeUsageOf(l, scope);
+  var pair = tokenPairOf(usage);
+  var rec = {
+    at: Date.now(),
+    purpose: String(opts.purpose || "chat"),
+    tag: String(opts.tag || ""),
+    scope: scope,
+    requestId: String(opts.requestId || ""),
+    attemptId: String(opts.attemptId || ""),
+    lessonRunId: String(opts.lessonRunId || ""),
+    provider: String(cfg.provider || ""),
+    model: String(cfg.model || ""),
+    ok: !!ok,
+    ms: Math.max(0, parseInt(ms, 10) || 0),
+    retry: Math.max(0, parseInt(opts.retry, 10) || 0),
+    usageKnown: !!pair,
+    error: err ? String((err && err.message) || err).slice(0, 120) : ""
+  };
+  if(pair){ rec.tokensIn = pair.in; rec.tokensOut = pair.out; }
+  l.log.push(rec);
+  s.requests++;
+  if(pair){
+    s.tokensIn += pair.in;
+    s.tokensOut += pair.out;
+    s.tokensKnown++;
+  }
+  s.updatedAt = rec.at;
+  writeUsageLedger(l);
+  return rec;
+}
+function normalizePrice(price){
+  if(!price || typeof price !== "object") return null;
+  var inP = price.in != null ? price.in : (price.input != null ? price.input : price.prompt);
+  var outP = price.out != null ? price.out : (price.output != null ? price.output : price.completion);
+  inP = Number(inP); outP = Number(outP);
+  if(!isFinite(inP) && !isFinite(outP)) return null;
+  if(!isFinite(inP)) inP = 0;
+  if(!isFinite(outP)) outP = 0;
+  if(inP < 0 || outP < 0) return null;
+  return {in:inP, out:outP, unit:"1M"};
+}
+function readStudyPricing(){
+  try{ return normalizePrice(JSON.parse(rawGetKey(PRICE_KEY) || "null")); }
+  catch(e){ return null; }
+}
+function setStudyPricing(price){
+  var p = normalizePrice(price);
+  if(!p) return {ok:false, error:"单价必须是非负数字（每百万 token）。"};
+  var w = writeKey(PRICE_KEY, JSON.stringify(p));
+  return {ok:w.ok, durableSaved:w.durableSaved, price:p, error:w.error || null};
+}
+/* 有 usage 且有单价才算得出费用；缺任一都返回 known=false，不猜余额。 */
+function costOfUsage(rec, price){
+  if(!rec || !rec.usageKnown || rec.tokensIn == null || rec.tokensOut == null)
+    return {known:false, reason:"no-usage", cost:null};
+  var p = normalizePrice(price);
+  if(!p) return {known:false, reason:"no-price", cost:null};
+  var cost = (Number(rec.tokensIn) || 0) / 1e6 * p.in + (Number(rec.tokensOut) || 0) / 1e6 * p.out;
+  return {known:true, reason:"", cost:Math.round(cost * 1e6) / 1e6, currency:"CNY",
+    tokensIn:Number(rec.tokensIn) || 0, tokensOut:Number(rec.tokensOut) || 0};
+}
+function usageSummary(scope, opts){
+  opts = opts || {};
+  var l = readUsageLedger();
+  var key = usageScopeOf(scope);
+  var s = l.scopes[key] || {};
+  var recs = l.log.filter(function(r){ return r && r.scope === key; });
+  var by = {}, tokensIn = 0, tokensOut = 0, allKnown = recs.length > 0;
+  recs.forEach(function(r){
+    by[r.purpose] = (by[r.purpose] || 0) + 1;
+    if(r.usageKnown){ tokensIn += r.tokensIn || 0; tokensOut += r.tokensOut || 0; }
+    else allKnown = false;
+  });
+  var price = opts.price || readStudyPricing();
+  var cost = allKnown
+    ? costOfUsage({usageKnown:true, tokensIn:tokensIn, tokensOut:tokensOut}, price)
+    : {known:false, reason: recs.length ? "no-usage" : "no-requests", cost:null};
+  return {
+    scope: key,
+    requests: recs.length || Math.max(0, parseInt(s.requests, 10) || 0),
+    judge: Math.max(0, parseInt(s.judge, 10) || 0),
+    total: Math.max(0, parseInt(s.total, 10) || 0),
+    extract: Math.max(0, parseInt(s.extract, 10) || 0),
+    tokensIn: tokensIn,
+    tokensOut: tokensOut,
+    usageKnown: allKnown,
+    byPurpose: by,
+    cost: cost,
+    budget: {judge:BUDGET.judgePerRun, total:BUDGET.totalPerRun, extract:BUDGET.extractPerChapter}
+  };
+}
+function usageLine(summary){
+  if(!summary || !summary.requests) return "本次课堂没有远程请求（规则或脚本完成）。";
+  var s = "本次远程请求 " + summary.requests + " 次（判分 " + summary.judge;
+  var teach = (summary.byPurpose && summary.byPurpose.studyTeach) || 0;
+  if(teach) s += " · 主讲 " + teach;
+  s += "）";
+  if(summary.cost && summary.cost.known)
+    s += "，估算费用 " + summary.cost.cost.toFixed(4) + " 元（按配置单价估算）";
+  else
+    s += "，费用未知（" + (summary.usageKnown ? "未配置单价" : "模型未返回用量") + "）";
+  return s + "。";
+}
+
 /* 页面展示用：只给模型名/来源，绝不返回 base/key。 */
 function llmStatus(){
   var c = readChatCfg();
@@ -2783,7 +3002,8 @@ function defaultLLM(cfg, messages, opts){
     var m = d && d.choices && d.choices[0] && d.choices[0].message;
     var t = m && (m.content != null ? m.content : m.reasoning_content);
     if(!t) throw new Error("empty reply");
-    return String(t);
+    /* 用量有就带回来；没有 usage 的兼容端点仍是纯文本，费用显示未知。 */
+    return {text:String(t), usage:(d && d.usage) || null};
   });
 }
 
@@ -2811,10 +3031,26 @@ function withTimeout(promise, ms, label){
 function callLLM(cfg, messages, opts){
   opts = opts || {};
   var f = llmTransport || defaultLLM;
+  var started = Date.now();
   var p;
   try{ p = Promise.resolve(f(cfg, messages, opts)); }
-  catch(e){ return Promise.reject(e); }
-  return withTimeout(p, opts.timeoutMs || LLM_TIMEOUT_MS, opts.tag || "study");
+  catch(e){
+    noteStudyUsage(opts, cfg, null, false, e, 0);
+    return Promise.reject(e);
+  }
+  return withTimeout(p, opts.timeoutMs || LLM_TIMEOUT_MS, opts.tag || "study").then(function(v){
+    /* 兼容两条传输：RP_NET 返回纯文本；直连 fetch 返回 {text,usage}。 */
+    var text = v, usage = null;
+    if(v && typeof v === "object"){
+      text = v.text == null ? "" : String(v.text);
+      usage = v.usage || null;
+    }
+    noteStudyUsage(opts, cfg, usage, true, null, Date.now() - started);
+    return text;
+  }, function(e){
+    noteStudyUsage(opts, cfg, null, false, e, Date.now() - started);
+    throw e;
+  });
 }
 
 /* 已设小助手人设（nd_classics_persona）的快照；没有就返回 null。 */
@@ -3357,13 +3593,16 @@ function sparringLine(s, now, opts){
   var g = crewOf(s);
   if(!s || !g || !g.sparring) return Promise.resolve({ text: "", source: "none" });
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve({ text: "", source: "unconfigured" });
   if(opts.mode === "script") return Promise.resolve({ text: "", source: "none" });
   var prompt = buildSparringPrompt(s, opts);
   if(!prompt) return Promise.resolve({ text: "", source: "none" });
+  var spend = spendStudyBudget("sparring", s.lessonRunId, now, {purpose:"studyTeach"});
+  if(!spend.ok) return Promise.resolve({ text: "", source: "budget", budget: spend, role: g.sparring.role, name: g.sparring.name });
   return callLLM(cfg, [{ role: "user", content: prompt }],
-    { maxTokens: opts.maxTokens || 180, temperature: 0.7, tag: "study-sparring" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 180, temperature: 0.7, tag: "study-sparring",
+      purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
     var text = cleanSparringText(raw);
     if(!text) return { text: "", source: "fallback", role: g.sparring.role, name: g.sparring.name };
     if(sparringReveals(text, s)) return { text: "", source: "suppressed", role: g.sparring.role, name: g.sparring.name };
@@ -3452,7 +3691,9 @@ function buildExamJudgePrompt(s, answerText){
 function judgeExamWithLLM(s, text, cfg, opts){
   opts = opts || {};
   return callLLM(cfg, [{ role: "user", content: buildExamJudgePrompt(s, text) }],
-    { maxTokens: 260, temperature: 0.3, tag: "study-exam-judge", timeoutMs: opts.timeoutMs || LLM_TIMEOUT_MS }).then(function(raw){
+    { maxTokens: 260, temperature: 0.3, tag: "study-exam-judge", timeoutMs: opts.timeoutMs || LLM_TIMEOUT_MS,
+      purpose:opts.purpose || "studyJudge", scopeId:opts.scopeId, lessonRunId:opts.lessonRunId,
+      requestId:opts.requestId, attemptId:opts.attemptId, retry:opts.retry }).then(function(raw){
     var j = parseVerdict(raw);
     return j ? { verdict: j.verdict, feedback: j.feedback, hint: j.hint, model: cfg.model } : null;
   }).catch(function(e){ return { error: e, timeout: !!(e && e.timeout) }; });
@@ -3461,7 +3702,9 @@ function judgeExamWithLLM(s, text, cfg, opts){
 function judgeWithLLM(s, text, cfg, opts){
   opts = opts || {};
   return callLLM(cfg, [{role: "user", content: buildJudgePrompt(s, text)}],
-    { maxTokens: 260, temperature: 0.3, tag: "study-judge", timeoutMs: opts.timeoutMs || LLM_TIMEOUT_MS }).then(function(raw){
+    { maxTokens: 260, temperature: 0.3, tag: "study-judge", timeoutMs: opts.timeoutMs || LLM_TIMEOUT_MS,
+      purpose:opts.purpose || "studyJudge", scopeId:opts.scopeId, lessonRunId:opts.lessonRunId,
+      requestId:opts.requestId, attemptId:opts.attemptId, retry:opts.retry }).then(function(raw){
     var j = parseVerdict(raw);
     return j ? {verdict:j.verdict, feedback:j.feedback, hint:j.hint, model:cfg.model} : null;
   }).catch(function(e){ return { error: e, timeout: !!(e && e.timeout) }; });
@@ -3540,7 +3783,7 @@ function extractKnowledge(courseId, sectionId, opts){
   var course = courseById(courseId);
   if(!course) return Promise.resolve({ ok: false, error: "课程不存在。" });
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyExtract"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model)
     return Promise.resolve({ ok: false, unconfigured: true,
       error: "未配置 chat 用途的 LLM，无法抽取知识点。请先在设置里给 chat 选择模型。" });
@@ -3561,12 +3804,16 @@ function runExtraction(course, sections, sectionId, opts, cfg){
   if(!targets.length) return { ok: false, error: "没有找到要抽取的章节。" };
 
   var all = [], dropped = { total: 0, kept: 0, quote: 0, fields: 0, malformed: 0, duplicate: 0, limit: 0 };
-  var failed = 0, model = cfg.model;
+  var failed = 0, budgetSkipped = 0, model = cfg.model;
   var chain = Promise.resolve();
   targets.forEach(function(sec){
     chain = chain.then(function(){
+      /* 每章（课程+章节）抽取额度独立；重试也计入，用尽不静默换模型。 */
+      var spend = spendStudyBudget("extract", "extract:" + course.id + ":" + sec.id, Date.now(), {purpose:"studyExtract"});
+      if(!spend.ok){ budgetSkipped++; return; }
       return callLLM(cfg, [{ role: "user", content: buildExtractPrompt(course.title, sec.text) }],
-        { maxTokens: opts.maxTokens || 3000, temperature: 0.2, tag: "study-extract", timeoutMs: EXTRACT_TIMEOUT_MS }).then(function(raw){
+        { maxTokens: opts.maxTokens || 3000, temperature: 0.2, tag: "study-extract", timeoutMs: EXTRACT_TIMEOUT_MS,
+          purpose:"studyExtract", scopeId:"extract:" + course.id + ":" + sec.id }).then(function(raw){
         var arr = parseKnowledge(raw);
         if(!arr){ failed++; return; }
         var v = validateKnowledge(arr, sec.text);
@@ -3593,12 +3840,15 @@ function runExtraction(course, sections, sectionId, opts, cfg){
     dropped.kept = out.length;
     dropped.removed = Math.max(0, dropped.total - out.length);
     if(!out.length){
-      var why = failed
-        ? "LLM 调用失败（" + failed + " 个章节），没有生成课程。请检查网络/模型后重试。"
-        : "LLM 返回了 " + dropped.total + " 项，但引文逐字校验或字段校验后没有可用知识点（模型可能改写了原文）。未生成假课，请重试或换章节。";
-      return { ok: false, items: [], dropped: dropped, failed: failed, model: model, error: why };
+      var why = budgetSkipped && !failed
+        ? "本章抽取额度已用完（每章最多 " + BUDGET.extractPerChapter + " 次，含重试）。可以换章节或稍后再试，不会自动换更贵的模型。"
+        : failed
+          ? "LLM 调用失败（" + failed + " 个章节），没有生成课程。请检查网络/模型后重试。"
+          : "LLM 返回了 " + dropped.total + " 项，但引文逐字校验或字段校验后没有可用知识点（模型可能改写了原文）。未生成假课，请重试或换章节。";
+      return { ok: false, items: [], dropped: dropped, failed: failed, budgetSkipped: budgetSkipped,
+        budgetExhausted: !!budgetSkipped && !failed && !out.length, model: model, error: why };
     }
-    return { ok: true, items: out, dropped: dropped, failed: failed, model: model };
+    return { ok: true, items: out, dropped: dropped, failed: failed, budgetSkipped: budgetSkipped, model: model };
   });
 }
 
@@ -4157,11 +4407,15 @@ function beginExam(s, now, opts){
   opts = opts || {};
   var tpl = templateVariant(s);
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model || opts.mode === "script")
     return Promise.resolve(setExam(s, { question: tpl.question, expect: tpl.expect, source: "template" }, now));
+  var spend = spendStudyBudget("exam", s.lessonRunId, now, {purpose:"studyTeach"});
+  if(!spend.ok)
+    return Promise.resolve(setExam(s, { question: tpl.question, expect: tpl.expect, source: "template", fallback: true }, now));
   return callLLM(cfg, [{ role: "user", content: buildExaminerPrompt(s) }],
-    { maxTokens: opts.maxTokens || 220, temperature: 0.6, tag: "study-exam" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 220, temperature: 0.6, tag: "study-exam",
+      purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
     var q = cleanExamQuestion(raw);
     if(!q) return setExam(s, { question: tpl.question, expect: tpl.expect, source: "template", fallback: true }, now);
     /* LLM 题没有确定性规则，判分交给考官 LLM；规则兜底时按开放题明确拒绝。 */
@@ -4176,10 +4430,20 @@ function answerExam(s, text, now){
   var rule = (exam && exam.expect) || { type: "open" };
   var j = judge(rule, text);
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyJudge"); }catch(e){ cfg = null; }
   var llmTried = !!(cfg && cfg.model);
   if(llmTried){
-    return judgeExamWithLLM(s, text, cfg, { timeoutMs: LLM_TIMEOUT_MS }).then(function(lj){
+    var spend = spendStudyBudget("judge", s.lessonRunId, now, {purpose:"studyJudge"});
+    if(!spend.ok){
+      return Promise.resolve(finishExam(now, s, text, j, false, false, "", "")).then(function(out){
+        out.budgetExhausted = true;
+        out.budget = spend;
+        return out;
+      });
+    }
+    return judgeExamWithLLM(s, text, cfg, {
+      timeoutMs: LLM_TIMEOUT_MS, purpose:"studyJudge", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId
+    }).then(function(lj){
       if(!lj || lj.error) return finishExam(now, s, text, j, true, true, "", "");
       return finishExam(now, s, text, j, true, false, lj.verdict, lj.feedback);
     });
@@ -4480,18 +4744,37 @@ function answerInner(text, now, ctx){
   }
 
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyJudge"); }catch(e){ cfg = null; }
   var llmTried = !!(cfg && cfg.model);
   if(llmTried){
-    return judgeWithLLM(s, text, cfg, { timeoutMs: ctx.timeoutMs }).then(function(lj){
+    /* P0-11 成本闸：先扣本课次额度，再发请求。额度用尽转入待判/规则，
+     * 不静默换更贵模型，也不把用户答案丢掉。 */
+    var spend = spendStudyBudget("judge", ctx.lessonRunId, now, {
+      purpose:"studyJudge", requestId:ctx.requestId, attemptId:ctx.attemptId
+    });
+    if(!spend.ok){
+      return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", "", "", ctx, {
+        budgetExhausted:true, openNoModel: !!(rule && rule.type === "open")
+      })).then(function(out){
+        out.budgetExhausted = true;
+        out.budget = spend;
+        return out;
+      });
+    }
+    return judgeWithLLM(s, text, cfg, {
+      timeoutMs: ctx.timeoutMs, purpose:"studyJudge", scopeId:ctx.lessonRunId,
+      requestId:ctx.requestId, attemptId:ctx.attemptId
+    }).then(function(lj){
       if(lj && lj.timeout)
-        return finishAnswer(now, s, step, text, phase, j, true, true, "", "", "", ctx, { timedOut: true });
+        return finishAnswer(now, s, step, text, phase, j, true, true, "", "", "", ctx, { timedOut: true, budgetExhausted: false });
       if(!lj || lj.error)
-        return finishAnswer(now, s, step, text, phase, j, true, true, "", "", "", ctx, { failed: true });
-      return finishAnswer(now, s, step, text, phase, j, true, false, lj.verdict, lj.feedback, lj.hint, ctx, {});
+        return finishAnswer(now, s, step, text, phase, j, true, true, "", "", "", ctx, { failed: true, budgetExhausted: false });
+      return finishAnswer(now, s, step, text, phase, j, true, false, lj.verdict, lj.feedback, lj.hint, ctx, { budgetExhausted: false });
     });
   }
-  return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", "", "", ctx, { openNoModel: !!(rule && rule.type === "open") }));
+  return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", "", "", ctx, {
+    openNoModel: !!(rule && rule.type === "open"), budgetExhausted:false
+  }));
 }
 
 function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVerdict, llmFeedback, llmHint, ctx, meta){
@@ -4616,7 +4899,10 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
     feedback = timedOut
       ? "判分超时。你的原话已经保存为待验证，可以稍后重试；这次不判错、不推进。"
       : "判分暂时不可用。你的原话已经保存为待验证，可以稍后重试；这次不判错、不推进。";
-    if(meta.openNoModel) feedback = "这道开放题需要模型判分；你的原话已保存，配好模型后可重试。";
+    if(meta.budgetExhausted)
+      feedback = "本次课次的判分额度已用完。你的原话已保存为待验证；下次课次再判，这次不判错、不推进。";
+    else if(meta.openNoModel)
+      feedback = "这道开放题需要模型判分；你的原话已保存，配好模型后可重试。";
   } else {
     if(phase === "ask") ks.attempts++;
     ks.state = "stuck";
@@ -4750,9 +5036,13 @@ function tutorLine(s, now, opts){
     }
     if(opts.mode !== "llm" || s.completedAt || s.phase === "done") return {text: script, source: "script"};
     var cfg = null;
-    try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+    try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
     if(!cfg || !cfg.model) return {text: script, source: "script", reason: "unconfigured"};
-    return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}]).then(function(raw){
+    /* 总请求额度用尽：收回脚本台词，不静默换模型。 */
+    var spend = spendStudyBudget("teach", s.lessonRunId, now, {purpose:"studyTeach"});
+    if(!spend.ok) return {text: script, source: "script", reason: "budget", budget: spend};
+    return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}],
+      {purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId, tag:"study-tutor"}).then(function(raw){
       var text = cleanTutorText(raw);
       if(!text) return {text: script, source: "script", fallback: true};
       return {text: text, source: "llm", model: cfg.model};
@@ -5487,16 +5777,201 @@ function dueSummary(now){
     hasData: due > 0 || !!unfinished || streak > 0 || today || !!habit
   };
 }
-/* 心跳提醒复习的日期守卫：同一自然日只注入一次到期复习提醒。 */
-function remindedToday(now){
+/* ---------- P0-10：提醒账本（同一自然日最多一条可行动同修消息） ----------
+ * queued（只决策/模型已出文案）→ persisted（聊天历史写盘成功）→ acked（确认）。
+ * 模型沉默、调用失败、历史写失败都不进入 delivered；重启时以历史里的
+ * hbReminderId 回读补 ack，避免「消息已存、ack 未存」被重发。 */
+function readReminderLedger(){
+  var out = {version:1, items:{}, order:[]};
   try{
+    var raw = rawGetKey(REMINDER_KEY);
+    if(raw){
+      var o = JSON.parse(raw);
+      if(o && typeof o === "object"){
+        out.items = (o.items && typeof o.items === "object") ? o.items : {};
+        out.order = Array.isArray(o.order) ? o.order : [];
+      }
+    }
+  }catch(e){ out = {version:1, items:{}, order:[]}; }
+  return out;
+}
+function writeReminderLedger(l){
+  l.version = 1;
+  l.order = Array.isArray(l.order) ? l.order : [];
+  var seen = {}, keep = [];
+  l.order.forEach(function(id){ if(l.items[id] && !seen[id]){ seen[id] = 1; keep.push(id); } });
+  Object.keys(l.items).forEach(function(id){ if(!seen[id]) keep.push(id); });
+  keep.sort(function(a, b){ return (parseInt(l.items[b] && l.items[b].at, 10) || 0) - (parseInt(l.items[a] && l.items[a].at, 10) || 0); });
+  keep = keep.slice(0, REMINDER_KEEP);
+  var items = {};
+  keep.forEach(function(id){ items[id] = l.items[id]; });
+  l.items = items;
+  l.order = keep;
+  return writeKey(REMINDER_KEY, JSON.stringify(l));
+}
+function reminderIdFor(dayKey, taskId, channel){
+  return "rm-" + revisionOf([dayKey, channel || REMINDER_CHANNEL, taskId].join("|"));
+}
+function reminderDeliveredOn(l, dayKey){
+  var hit = null;
+  Object.keys(l.items).forEach(function(id){
+    var e = l.items[id];
+    if(!e || e.dayKey !== dayKey) return;
+    if(e.status === "acked" || e.status === "persisted") hit = e;
+  });
+  return hit;
+}
+function reminderTextOf(task, slice){
+  if(!task) return "";
+  var name = task.tutor && task.tutor.name ? String(task.tutor.name) : "";
+  if(task.kind === "review"){
+    var due = Math.max(1, parseInt(slice && slice.reviewsDue, 10) || 1);
+    return "【到期复习】" + (name ? name + "记着的那张卡" : "那张卡") + "今天到期"
+      + (due > 1 ? "（今天共 " + due + " 张，先答这一张）" : "") + "，约 1 分钟。";
+  }
+  if(task.kind === "lesson"){
+    var done = Math.max(0, parseInt(task.done, 10) || 0);
+    var total = Math.max(0, parseInt(task.total, 10) || 0);
+    return "【未完课程】「" + String(task.title || "未命名课程") + "」"
+      + (done === 0 ? "还没答第一问" : "进行到第 " + done + "/" + total + " 步") + "，接着这一问。";
+  }
+  if(task.kind === "habit"){
+    var st = Math.max(0, parseInt(task.streak, 10) || 0);
+    return "【习惯打卡】「" + String(task.title || "习惯目标") + "」今天还没打卡"
+      + (st > 0 ? "，之前已连续 " + st + " 天" : "") + "。";
+  }
+  return "【今日同修】「" + String(task.title || "今日一步") + "」，接着上次这一小步。";
+}
+/* 读历史补 ack：重启/写盘成功后不必重发同一条。返回补记条数。 */
+function reconcileReminders(history, now){
+  now = now == null ? Date.now() : now;
+  var l = readReminderLedger(), n = 0;
+  (Array.isArray(history) ? history : []).forEach(function(m){
+    if(!m || m.unsaved) return;
+    var id = m.hbReminderId || m.hbMessageId;
+    if(!id) return;
+    var e = l.items[id];
+    if(!e) return;
+    if(m.hbMessageId) e.messageId = String(m.hbMessageId);
+    if(e.status !== "acked"){ e.status = "acked"; e.ackedAt = parseInt(m.ts, 10) || now; n++; }
+  });
+  if(n) writeReminderLedger(l);
+  return n;
+}
+/* 今日动作候选：读共享切片，选一条可行动任务并绑定导师。
+ * deferred 课程/复习不进入 planned（延期即撤销候选）；同日已 delivered 直接跳过。 */
+function reminderCandidate(opts){
+  opts = opts || {};
+  var now = opts.now == null ? Date.now() : opts.now;
+  var dayKey = studyDayKey(now);
+  var channel = String(opts.channel || REMINDER_CHANNEL);
+  if(opts.history) reconcileReminders(opts.history, now);
+  var l = readReminderLedger();
+  var delivered = reminderDeliveredOn(l, dayKey);
+  /* 兼容旧版本的 nd_study_reminded 同日守卫：升级当天也不多发一条。 */
+  if(!delivered){
+    try{
+      if(String(rawGetKey(REMIND_KEY) || "") === dayKey)
+        return {ok:false, skipped:"daily", dayKey:dayKey, legacy:true};
+    }catch(e){ /* 旧守卫读取失败按未提醒处理 */ }
+  }
+  if(delivered){
+    return {ok:false, skipped:"daily", dayKey:dayKey, delivered:clone(delivered)};
+  }
+  var slice = getTodaySlice({now:now, minuteBudget:opts.minuteBudget, reviewBudget:opts.reviewBudget});
+  var planned = slice.planned || [];
+  var task = null;
+  if(opts.taskId){
+    for(var i = 0; i < planned.length; i++) if(planned[i].taskId === opts.taskId){ task = planned[i]; break; }
+  }
+  var roleName = opts.roleName == null ? "" : String(opts.roleName).trim();
+  if(!task && !roleName) task = planned[0] || null;
+  if(!task && roleName){
+    for(var j = 0; j < planned.length; j++){
+      var tn = planned[j].tutor && planned[j].tutor.name ? String(planned[j].tutor.name).trim() : "";
+      if(tn === roleName){ task = planned[j]; break; }
+    }
+  }
+  /* 撤销已不在当前计划里、或 revision 已变（延期/缩范围/完成）的候选。 */
+  var current = {};
+  planned.forEach(function(t){ current[t.taskId] = t.revision; });
+  var invalidated = 0;
+  Object.keys(l.items).forEach(function(id){
+    var e = l.items[id];
+    if(!e || e.dayKey !== dayKey || e.status !== "queued") return;
+    if(!current[e.taskId] || current[e.taskId] !== e.revision){
+      e.status = "invalidated"; e.invalidatedAt = now; invalidated++;
+    }
+  });
+  if(invalidated) writeReminderLedger(l);
+  if(!task){
+    return {ok:false, skipped: roleName ? "tutor-mismatch" : "empty", dayKey:dayKey,
+      slice:{reviewsDue:slice.reviewsDue, total:slice.total, backlog:slice.backlog}};
+  }
+  var id = reminderIdFor(dayKey, task.taskId, channel);
+  var e2 = l.items[id];
+  if(!e2 || e2.status === "invalidated" || e2.status === "failed"){
+    e2 = {
+      id: id, taskId: task.taskId, kind: task.kind, title: String(task.title || ""),
+      tutor: {name: task.tutor && task.tutor.name ? String(task.tutor.name) : "",
+        key: task.tutor && task.tutor.key ? String(task.tutor.key) : ""},
+      target: task.target || null, revision: task.revision, dayKey: dayKey, channel: channel,
+      status: "queued", at: now, messageId: "msg-" + id
+    };
+    l.items[id] = e2;
+    l.order.push(id);
+    writeReminderLedger(l);
+  }
+  return {
+    ok: true, reminderId: id, messageId: e2.messageId || ("msg-" + id),
+    taskId: task.taskId, kind: task.kind, task: clone(task), tutor: clone(task.tutor || {}),
+    dayKey: dayKey, revision: task.revision, channel: channel,
+    text: reminderTextOf(task, slice), slice: {
+      reviewsDue: slice.reviewsDue, reviewsPlanned: slice.reviewsPlanned,
+      total: slice.total, backlog: slice.backlog, revision: slice.revision
+    }
+  };
+}
+/* 聊天历史写盘成功后调用；ack 失败时账本仍是 queued，重启由 reconcile 回读补齐。 */
+function ackReminder(reminderId, opts){
+  opts = opts || {};
+  var id = String(reminderId || "");
+  if(!id) return {ok:false, durableSaved:false, error:"缺少 reminderId。"};
+  var now = opts.now == null ? Date.now() : opts.now;
+  var l = readReminderLedger();
+  var e = l.items[id];
+  if(!e){
+    e = l.items[id] = {id:id, dayKey:opts.dayKey || studyDayKey(now), channel:opts.channel || REMINDER_CHANNEL,
+      taskId:String(opts.taskId || ""), status:"queued", at:now, messageId:String(opts.messageId || "")};
+    l.order.push(id);
+  }
+  if(opts.messageId) e.messageId = String(opts.messageId);
+  if(opts.tutor) e.tutor = opts.tutor;
+  e.status = "acked";
+  e.ackedAt = now;
+  var w = writeReminderLedger(l);
+  /* 兼容旧接口：REMIND_KEY 继续写当日日期，旧页面/旧测试可读。 */
+  var legacy = null;
+  try{ legacy = writeKey(REMIND_KEY, studyDayKey(now)); }catch(e2){ legacy = null; }
+  return {ok:!!w.ok, durableSaved:!!(w.durableSaved && (!legacy || legacy.durableSaved)),
+    reminderId:id, status:"acked", error:w.error || (legacy && legacy.error) || null};
+}
+function reminderById(reminderId){
+  var l = readReminderLedger();
+  return l.items[String(reminderId || "")] ? clone(l.items[String(reminderId || "")]) : null;
+}
+function remindedToday(now){
+  var dayKey = studyDayKey(now);
+  try{
+    var l = readReminderLedger();
+    if(reminderDeliveredOn(l, dayKey)) return true;
     var v = rawGetKey(REMIND_KEY);
-    return !!v && String(v) === studyDayKey(now);
+    return !!v && String(v) === dayKey;
   }catch(e){ return false; }
 }
 function markReminded(now){
-  try{ return rawSetKey(REMIND_KEY, studyDayKey(now)); }
-  catch(e){ return false; }
+  now = now == null ? Date.now() : now;
+  return ackReminder("rm-legacy-" + studyDayKey(now), {now:now}).ok;
 }
 
 /* ---------- v5：学习周报 ----------
@@ -5646,10 +6121,10 @@ function weeklyNote(rep, opts){
   var tpl = weeklyTemplate(rep);
   if(!rep.hasData) return Promise.resolve({ text: tpl, source: "template", empty: true });
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
   return callLLM(cfg, [{ role: "user", content: buildWeeklyPrompt(rep) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly", purpose:"studyTeach" }).then(function(raw){
     var text = cleanWeeklyText(raw);
     if(!text) return { text: tpl, source: "template", fallback: true };
     return { text: text, source: "llm", model: cfg.model };
@@ -5910,10 +6385,10 @@ function profileNote(p, opts){
       return Promise.resolve({ text: cached.text, source: cached.source || "cache", cached: true });
   }
   var cfg = null;
-  try{ cfg = readChatCfg(); }catch(e){ cfg = null; }
+  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
   return callLLM(cfg, [{ role: "user", content: buildProfilePrompt(p) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile", purpose:"studyTeach" }).then(function(raw){
     var text = cleanProfileText(raw);
     if(!text) return { text: tpl, source: "template", fallback: true };
     writeProfileNote(p, text, "llm");
@@ -6196,6 +6671,22 @@ return {
   studyStreak: studyStreak,
   remindedToday: remindedToday,
   markReminded: markReminded,
+  REMINDER_KEY: REMINDER_KEY,
+  reminderCandidate: reminderCandidate,
+  reminderTextOf: reminderTextOf,
+  reconcileReminders: reconcileReminders,
+  ackReminder: ackReminder,
+  reminderById: reminderById,
+  USAGE_KEY: USAGE_KEY,
+  BUDGET: BUDGET,
+  STUDY_PURPOSES: STUDY_PURPOSES,
+  resolvePurposeCfg: resolvePurposeCfg,
+  spendStudyBudget: spendStudyBudget,
+  usageSummary: usageSummary,
+  usageLine: usageLine,
+  costOfUsage: costOfUsage,
+  setStudyPricing: setStudyPricing,
+  readStudyPricing: readStudyPricing,
   dueReviewCards: dueReviewCards,
   gradeReview: gradeReview,
   masteredCount: masteredCount,

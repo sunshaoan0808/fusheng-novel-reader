@@ -1398,6 +1398,11 @@ function studyDoneHTML(s){
     else if(rc.status === "pending-save" || rc.status === "failed") h += `<div class="hint">这次收尾还没有落盘或投递成功；保存恢复后会在同修页重试，不会重复写第二份。</div>`;
     else if(rc.status === "off") h += `<div class="hint">「课后群聊复盘」已关，这次只留课后卡与日记。</div>`;
   }
+  /* P0-11：用量如实展示。有 usage 且配置了单价才显示估算费用，否则明说未知。 */
+  try{
+    if(typeof ND_STUDY.usageSummary === "function" && typeof ND_STUDY.usageLine === "function")
+      h += `<div class="hint study-usage">${esc(ND_STUDY.usageLine(ND_STUDY.usageSummary(s.lessonRunId)))}</div>`;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   h += `<div class="study-done-acts"><button class="btn ghost" type="button" onclick="setNav('product')">回到书架</button>`
     + (remainCount ? `<button class="btn" type="button" onclick="studyContinueRemaining()">继续剩余 ${remainCount} 个知识点</button>` : "")
     + `<button class="btn" type="button" onclick="studyRestart()">重学一遍</button></div>`
@@ -2031,6 +2036,32 @@ function studySetLayout(on){
     if(cl && typeof cl.toggle === "function") cl.toggle("studymode", !!on);
   }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
 }
+/* P0-11：软键盘/视口变矮时，当前问题气泡和底部输入都要留在可见区。
+ * 输入栏由 CSS 常驻底栏之上；这里只把对话区滚到当前问题，不让键盘把问题顶出屏。 */
+function studySyncViewport(){
+  try{
+    if(typeof document === "undefined" || !document.body) return;
+    if(!document.body.classList.contains("studymode")) return;
+    const chat = document.getElementById("studyChat");
+    if(!chat) return;
+    const q = chat.querySelector(".study-q");
+    if(q){
+      const cb = chat.getBoundingClientRect(), qb = q.getBoundingClientRect();
+      if(qb.top < cb.top || qb.bottom > cb.bottom){
+        chat.scrollTop = Math.max(0, chat.scrollTop + (qb.top - cb.top) - 8);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.__studyViewportSync = studySyncViewport;
+if(typeof window !== "undefined" && typeof window.addEventListener === "function"){
+  window.addEventListener("resize", studySyncViewport);
+  try{
+    if(window.visualViewport && typeof window.visualViewport.addEventListener === "function")
+      window.visualViewport.addEventListener("resize", studySyncViewport);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
 window.studyToggleTools = ()=>{
   __studyUI.toolsOpen = !__studyUI.toolsOpen;
   renderStudy();
@@ -2050,6 +2081,8 @@ function studyToolsHTML(L, s){
     + `<span class="study-tools-caret" aria-hidden="true">${open ? "▴" : "▾"}</span></button></div>`;
   h += `<div class="study-tools${open ? " is-open" : ""}"${open ? "" : " hidden"}>`;
   h += studyCoursesHTML();
+  /* P0-11：本次范围是课前/设置内容，收进折叠工具栏，别把课堂首屏顶掉。 */
+  h += studyRunScopeHTML(s, L);
   if(__studyUI.goalOpen) h += studyGoalPanelHTML();
   if(!__studyUI.importing && L) h += studyTutorPanelHTML(L);
   if(!__studyUI.importing){
@@ -2172,7 +2205,6 @@ function renderStudy(){
     + `<div class="study-meta">导师 ${esc(tutorName)}${ready ? " · 第 " + Math.min(s.kpIndex + 1, scopeKps.length) + "/" + scopeKps.length + " 课点 · " + pg.done + "/" + pg.total + " 步" : " · 教材课程"}`
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
   html += studyToolsHTML(L, s);
-  html += studyRunScopeHTML(s, L);
   if(!__studyUI.importing){
     studyEnsurePackageLeads();
     studyPrefetchTutorRun();

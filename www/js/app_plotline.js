@@ -103,19 +103,40 @@ window.ambientOnOpen = async function(){
     const mat = (typeof hbHeartbeatMaterial === "function")
       ? hbHeartbeatMaterial(k, CHAT.runId, CHAT.name)
       : { promises: [], continuation: "", scene: "" };
-    const r = await RP_HB.runCheck({ charName: CHAT.name, hist: getHist(k) || [],
+    const r = await RP_HB.runCheck({ charName: CHAT.name, roleName: CHAT.name, hist: getHist(k) || [],
       model: model, dice: true, material: mat, sceneText: mat.scene,
       complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
     if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
+    const rid = String(r.reminderId || "");
     const h = getHist(k) || [];
+    /* 已存但上次 ack 失败：只补 ack，不重发。 */
+    if(rid && h.some(m => m && !m.unsaved && (m.hbReminderId === rid || m.hbMessageId === rid))){
+      try{ if(typeof ND_STUDY !== "undefined" && ND_STUDY && ND_STUDY.ackReminder)
+        ND_STUDY.ackReminder(rid, { messageId: r.messageId || rid, now: Date.now(), taskId: r.taskId, tutor: r.tutor }); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return;
+    }
     const msg = { role: "assistant", content: String(r.message).slice(0, 300), proactive: true,
       hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0, ts: Date.now() };
+    if(rid){ msg.hbReminderId = rid; msg.hbMessageId = String(r.messageId || ("msg-" + rid)); }
+    if(r.taskId) msg.hbTaskId = String(r.taskId);
+    if(r.tutor) msg.hbTutor = r.tutor;
     /* v6：注入过同修摘要的主动消息带可达入口（到期闪卡 / 未完课程）；
      * v10：习惯目标待打卡也复用同一入口字段。渲染层只读这个字段。 */
-    if(r.study && (r.study.due > 0 || (r.study.unfinished && r.study.unfinished.id)
+    if(r.study && ((parseInt(r.study.due, 10) || 0) > 0 || (r.study.unfinished && r.study.unfinished.id)
       || (r.study.habit && r.study.habit.id))) msg.studyEntry = r.study;
     h.push(msg);
-    saveHist(k, h);
+    const saved = saveHist(k, h);
+    /* P0-10：历史写盘成功才算送达；失败标 unsaved、不 markSent、不 ack。 */
+    if(saved && saved.durableSaved === false){
+      msg.unsaved = true;
+      return;
+    }
+    if(rid){
+      try{ if(typeof ND_STUDY !== "undefined" && ND_STUDY && ND_STUDY.ackReminder)
+        ND_STUDY.ackReminder(rid, { messageId: msg.hbMessageId, now: Date.now(), taskId: r.taskId, tutor: r.tutor }); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
     RP_AMBIENT.markSent(charKey, Date.now());
     if(chatHistKey() === k) renderChat(true);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

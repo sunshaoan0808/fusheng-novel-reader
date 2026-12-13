@@ -212,10 +212,14 @@ const saveHist = (k,h)=>{
       getHist.__cache = {raw: s, data: keptArr};
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* P0-3: localStorage 写入失败（配额满）必须让用户知道，不能静默，更不能抛到上层打断流程 */
+  /* P0-3: localStorage 写入失败（配额满）必须让用户知道，不能静默，更不能抛到上层打断流程。
+   * P0-10: 同时返回 durableSaved，主动消息只有确认落盘后才 ack 提醒账本。 */
+  let durableSaved = false, saveErr = null;
   try{
     localStorage.setItem(k, s);
+    durableSaved = true;
   }catch(e){
+    saveErr = e;
     rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
   }
   /* P1-10: 超上限截断不再静默丢。固定文案 + rpToastOnce 节流，长聊天不刷屏；
@@ -235,7 +239,8 @@ const saveHist = (k,h)=>{
       RP_STORE.syncBig(k, s);
     }
   } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return {kept: kept, dropped: dropped, max: MAX_KEEP};
+  return {kept: kept, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
+    durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : ""};
 };
 
 let CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};

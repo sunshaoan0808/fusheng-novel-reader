@@ -168,3 +168,30 @@
 - P0-01 不实现 lessonRun 全量字段、不拆 `study.js`、不改 `www/rp/llm_roles.js`。
 - `classic_tutor/1` 只在 `tutorRef` 预留 `kind/cardId/subject/sourceLabel`；人物卡生产与四项验收属 P1。
 - 本文的 `durableSaved/revision/conflict` 先由 P0-02 落地，`migrationId/manifest/archive` 由 P0-03 落地。
+
+## 9. 主动提醒与成本闸（P0-10/P0-11）
+
+### 9.1 提醒账本（`nd_study_reminders`）
+
+- 存储：`{version:1, items:{<reminderId>:{...}}, order:[...]}`，最多保留 24 条，按 `at` 新→旧。
+- 状态：`queued`（已决策/可能已出文案）→ `acked`（聊天历史确认落盘）；计划已变时 `queued` 条目转 `invalidated`；失败可转 `failed`。`persisted` 为 P1 细分预留，P0 由历史回读直接补 `acked`。
+- `reminderId` 稳定由 `dayKey + channel + taskId` 派生；同一提醒重试复用同一 id，不产生第二条。
+- 同日总量：一个本地自然日内 `acked` 至多一条，跨导师/跨课程合计；显示截断仍按 `getTodaySlice` 最多三条，积压数保留。
+- 候选：`reminderCandidate({now,channel,history,roleName,minuteBudget,reviewBudget})` 只读 `getTodaySlice().planned`；deferred 任务不进入候选，已入账但计划 revision 变化时旧候选失效。
+- 导师：候选取任务自身的 `task.tutor`；调用方传 `roleName` 时只匹配本课导师，不把别人的课塞进当前会话。
+- 确认：`ackReminder(reminderId,{messageId,now,taskId,tutor})` 只在聊天历史 `durableSaved` 后调用；`reconcileReminders(history,now)` 在启动/下次决策时按消息的 `hbReminderId` 补 ack。
+- `runCheck` 只返回 `{reminderId,messageId,taskId,tutor,study}`，**不得**在模型成功后直接 markReminded；`need=false`、调用失败、解析失败、历史写失败都不消耗当天额度。
+- 安静时段/提醒关闭：`studyInjection` 返回 `skipped:"quiet"|"off"`，不请求同修文案；普通剧情骰子保持原 `rollDice` 行为。
+- 兼容：旧 `nd_study_reminded` 仍读；`markReminded/remindedToday` 适配到账本，旧页面不报错。
+
+### 9.2 用途、预算与用量（`nd_study_usage` / `nd_study_price`）
+
+- 用途：`studyTeach|studyJudge|studyExtract`。P0 不注册进 `llm_roles`；`resolvePurposeCfg` 先尝试 `LLM_ROLES.resolve(purpose)`，未指派回退 `chat`。P1 注册用途时必须同时改 `ROLES/ROLE_NAMES`、设置 UI 与迁移测试。
+- 预算（每课次；抽取按 `courseId+sectionId` 单列）：
+  - 判分（含变式题）：8 次/课次；
+  - 全部远程请求：12 次/课次；
+  - 抽取：2 次/章（含重试）。
+- 先扣额度再发请求；超时/失败也计数。额度耗尽：开放题判分转 `unjudged`（原答保留、不推进），主讲/陪练/考官回退脚本或模板，抽取返回 `budgetExhausted` 且不发请求；不静默换更贵模型。
+- 用量：每次请求记录 `purpose/requestId/attemptId/lessonRunId/provider/model/tokensIn/tokensOut/usageKnown/ms/error/retry`，日志最多 40 条；无 usage 必须 `usageKnown=false`。
+- 费用：仅当每条请求都有 usage 且配置了单价（`nd_study_price={in,out}`，每百万 token）才计算；缺任一返回 `{known:false, reason:"no-usage"|"no-price"}`。`usageLine` 有费用写“估算”，无 usage 写“模型未返回用量”，不展示余额。
+- 一次提交只发一次判分：`judgeLocks` 与 `attemptId` 继续生效；用量账本不改变重试幂等。
