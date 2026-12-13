@@ -123,6 +123,11 @@
   --hero-ink:#f2ddab; --warn:#c9973f; --hot:#c25b4a; --danger:#d66; --scrim-hero:rgba(18,16,13,.55);
   /* 压图固定深底（主题无关）：封面角标 / 沉浸细输入条。浅色主题也必须保持深底+浅字，勿换成 --mat-*-bg */
   --scrim-chip:rgba(10,8,5,.38); --scrim-pill:rgba(16,14,11,.46); --scrim-pill-strong:rgba(16,14,11,.82);
+  /* 封面角标小字专用深底（2026-12-13 对比度）：.charcover .tag 的 12px 字要压在
+     封面图任意位置上，--scrim-chip(.38)/--scrim-pill(.46) 对浅图/浅色主题合成后只有
+     2.2/2.8，#f5ecd8 不够；本档 .66 对纯白最差合成底 5.9:1（算式见 tests/test_contrast.js），
+     又比 --scrim-pill-strong(.82) 轻，小芯片不显死黑。 */
+  --scrim-chip-strong:rgba(10,8,5,.66);
   --grad-gold:linear-gradient(180deg,#e0b45e,#c9973f); --on-grad-gold:#1c1407;
   --red:#d07864; --green:#8fb573; --warn:#e0a84a; /* warn 兜底：主题脚本加载前 var(--warn) 不落空 */
   /* 主题无关固定令牌（第二轮清零）：浅色栏墨色 / 危险描边 / 头图暖字 / 浅色我方气泡墨 */
@@ -1262,10 +1267,14 @@ button.charcard-hit:active{transform:none !important;}
   border-radius:var(--r-card); margin-bottom:12px; border:1px solid var(--fill-2);
   /* 美化己(2026-11-23): 装裱 —— 10px 留白作裱边 + 内描金线, 像挂轴上墙 */
   padding:10px; box-shadow:inset 0 0 0 1px var(--gold-a30), var(--shadow-s);}
+/* 无图兜底的大字（44px 衬线）原为裸浅字压在 var(--card2) 上：浅色主题 card2 近白，
+ * 合成后仅约 1.1:1。改成墨渍式深罩：径向渐变无透明端、最低档 .64，字始终落在 >=.64
+ * 的深底上（纯白底最差 5.6:1），中心更浓作水墨浓淡，深色主题只是加深一档不显脏。 */
 .charcover .big{font-family:var(--serif); font-size:calc(44px * var(--fs)); color:rgba(255,248,235,.92);
-  text-shadow:0 2px 12px rgba(0,0,0,.5);}
+  text-shadow:0 2px 12px rgba(0,0,0,.5); padding:2px 16px; border-radius:999px;
+  background:radial-gradient(closest-side, rgba(10,8,4,.78), rgba(10,8,4,.64));}
 .charcover .tag{position:absolute; top:8px; left:8px; font-size:calc(12px * var(--fs)); color:#f5ecd8;
-  background:var(--scrim-chip); border:1px solid rgba(242,221,171,.25);
+  background:var(--scrim-chip-strong); border:1px solid rgba(242,221,171,.25);
   border-radius:999px; padding:2px 10px; backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
   max-width:calc(100% - 16px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .charbody{padding:10px 10px 10px; position:relative;}
@@ -1277,12 +1286,18 @@ button.charcard-hit:active{transform:none !important;}
 /* 图主导重排（2026-11-03）：名字与统计压在封面底部渐变上 */
 .covermeta{position:absolute; left:0; right:0; bottom:0; z-index:1; pointer-events:none;
   padding:38px 10px 8px;
-  background:linear-gradient(180deg, rgba(10,8,4,0) 0%, rgba(10,8,4,.34) 38%, rgba(10,8,4,.62) 68%, rgba(10,8,4,.92) 100%);}
+  /* 中段加密（2026-12-13）：人名 18px 落在 38%~70% 之间，旧值 .34/.62 在纯白合成底上
+   * 只有 2.1/5.4，名字压到渐变起始处就掉到 2.1。抬到 .60@38% / .84@68% 后，人名
+   * 全程最差（.60 合成纯白）5.0:1，底部仍收到 .92 与本来的黑边衔接。 */
+  background:linear-gradient(180deg, rgba(10,8,4,0) 0%, rgba(10,8,4,.60) 38%, rgba(10,8,4,.84) 68%, rgba(10,8,4,.92) 100%);}
 .covermeta .n{font-size:calc(18px * var(--fs)); font-weight:700; font-family:var(--serif);
   letter-spacing:.05em; text-wrap:balance;
   color:#fff6e3; line-height:1.25; text-shadow:0 1px 8px rgba(0,0,0,.65);}
-/* 游玩统计行：开局次数·平均轮数（单行，金色，压在封面渐变上） */
-.covermeta .statline{font-size:calc(11px * var(--fs)); color:var(--gold-soft); margin-top:2px; line-height:1.4;
+/* 游玩统计行：开局次数·平均轮数（单行，金色，压在封面渐变上）。
+ * 色用主题无关的 --hero-ink 而非 --gold-soft：浅色主题的 gold-soft 是深金 #7c5c14，
+ * 压在 .84 的深渐变上只有约 3.0:1；--hero-ink(#f2ddab) 对 .68 合成纯白 5.8:1，
+ * 保住暖金观感（它本就是「头图深遮罩上的亮字」用途的令牌）。 */
+.covermeta .statline{font-size:calc(11px * var(--fs)); color:var(--hero-ink); margin-top:2px; line-height:1.4;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 6px rgba(0,0,0,.6);}
 /* 美化批(2026-12-03): 立绘家族化 —— 人物卡封面与各处角色头像的素材来源杂
  * (线描/彩绘/场景图同页并存, 亮度色温各行其是), CSS 层统一拉进黑金家族:
@@ -1925,9 +1940,14 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
+/* 书名压在图正中：原先无任何底罩，图缺失/图偏浅时 --hero-ink 直接对 --card2
+ * （浅色主题近白）只有 1.13:1。加中心浓、边缘淡的径向深罩：中间 .80 / 58% 处 .70 /
+ * 边缘 .34，文字区（居中 3 行以内）恒在 >=.70 档，对纯白最差 5.8:1；
+ * 边缘留 .34 让默认水墨书封的纹理仍透出来，不拍成一整块黑板。 */
 .bw-cover-default span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-family:var(--serif);font-size:calc(18px * var(--fs));font-weight:700;color:var(--hero-ink);
-  letter-spacing:.12em;text-shadow:0 2px 12px rgba(0,0,0,.85);padding:8px;text-align:center;}
+  letter-spacing:.12em;text-shadow:0 2px 12px rgba(0,0,0,.85);padding:8px;text-align:center;
+  background:radial-gradient(ellipse at 50% 50%, rgba(10,8,4,.80) 0%, rgba(10,8,4,.70) 58%, rgba(10,8,4,.34) 100%);}
 .bw-info{padding:10px 12px; position:relative;}
 /* 美化戊(2026-11-23): 书架与选角卡成套 —— 信息区顶部同款渐隐金线 */
 .bw-info::before{content:""; position:absolute; top:0; left:12px; width:34px; height:2px;

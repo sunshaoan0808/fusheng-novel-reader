@@ -134,5 +134,96 @@ t("resume-s 浅色主题换光晕", ui42.indexOf('html[data-theme="tianqing"] .r
 t("resume-s 浓档+浅色是强光晕不是黑影", ui42.indexOf('html[data-tshadow="strong"][data-theme="tianqing"] .resume-s') >= 0);
 t("wirechip 深色主题浅字版", css.indexOf('html[data-theme="moye"] .wirechip.favor') >= 0 && css.indexOf('html[data-theme="jiangxia"] .wirechip.cg') >= 0);
 
+/* (4) 封面对比度（2026-12-13）：.charcover .big / .tag、.covermeta .n / .statline、
+ * .bw-cover-default span 都把浅色字压在**图片**或 --card2 上。图片可能是纯白，浅色主题
+ * 的 --card2 也近白，所以一律按**纯白底**算最差合成比（比任何真实照片都严），要求 >= 4.5。
+ * 锁的是「声明里的 alpha 合成出来的实际比值」：把任一处底罩调淡/换回弱令牌，比值立刻
+ * 掉线变红，而不是放宽断言。文字落在渐变的哪一段也一并锁死（名字在 38%~70% 段、
+ * 统计行在 68% 以下）。 */
+{
+  const rule = re => { const m = css.match(re); return m ? m[1] : ""; };
+  /* 调用点可能已带 -- 前缀（如正则捕获的 "--hero-ink"），统一剥掉再拼一个，避免 ---name */
+  const tok = name => { name = String(name || "").replace(/^--/, "");
+    const m = css.match(new RegExp("--" + name + "\\s*:\\s*([^;]+);")); return m ? m[1].trim() : ""; };
+  const rgb = h => { const n = parseInt(String(h).slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const hex = a => "#" + a.map(v => Math.round(v).toString(16).padStart(2, "0")).join("");
+  const over = (fg, a, bg) => hex(fg.map((v, i) => v * a + bg[i] * (1 - a)));
+  const WHITE = [255, 255, 255];
+  /* "rgba(...) 38%" → {a, pos}；pos 缺省记 null。只认 background 声明里的渐变档：
+   * text-shadow 的 rgba(0,0,0,.5) 也是 rgba()，混进来会把「最低档」错算成 .50。 */
+  const stopsOf = decl => {
+    const bg = /background\s*:\s*([^;]+)/.exec(String(decl))?.[1] || "";
+    return [...bg.matchAll(/rgba\(([^)]+)\)\s*([\d.]+%)?/g)].map(m => {
+      const p = m[1].split(",").map(Number);
+      return { a: p.length > 3 ? p[3] : 1, pos: m[2] ? parseFloat(m[2]) : null };
+    });
+  };
+  /* 浅字（可带自身 alpha）× 深罩 alpha × 纯白底 → 实际合成比 */
+  const worst = (fgRgba, a) => {
+    const fg = { rgb: fgRgba.rgb, a: fgRgba.a === undefined ? 1 : fgRgba.a };
+    const bg = over(rgb("#0a0804"), a, WHITE);          /* 深罩压纯白 */
+    const fg2 = over(fg.rgb, fg.a, rgb(bg));             /* 再让半透明字色与底混合 */
+    return ratio(fg2, bg);
+  };
+  const lowest = (stops, band) => {
+    const pick = stops.filter(s => !band || s.pos === null || s.pos >= band.from && s.pos <= band.to);
+    return pick.reduce((m, s) => Math.min(m, s.a), 99);
+  };
+  /* 同时接受 #rgb/#rrggbb（令牌与 .tag/.n 的字色都是 hex）与 rgba() */
+  const parseColor = s => {
+    const m = /rgba?\(([^)]+)\)/.exec(s || "");
+    if(m){ const p = m[1].split(",").map(Number);
+      return { rgb: p.slice(0, 3), a: p.length > 3 ? p[3] : 1 }; }
+    const h = /#([0-9a-fA-F]{3,8})\b/.exec(s || "")?.[1];
+    if(!h) return null;
+    const full = h.length <= 4 ? h.slice(0, 3).split("").map(c => c + c).join("") : h.slice(0, 6);
+    return { rgb: rgb("#" + full), a: 1 }; };
+
+  /* 4.1 .charcover .big —— 44px 衬线浅字，原裸压在 --card2（浅色 ~1.1） */
+  const bigRule = rule(/\.charcover \.big\{([\s\S]*?)\}/);
+  const bigStops = stopsOf(bigRule);
+  const bigFg = parseColor(/\.charcover \.big\{[\s\S]*?color:(rgba?\([^)]+\))/.exec(css)?.[1]);
+  const bigA = lowest(bigStops);
+  const bigRatio = bigFg ? worst(bigFg, bigA) : 0;
+  t("封面 .big 有深罩且无透明端", /radial-gradient/.test(bigRule) && bigStops.length >= 2 && bigA >= 0.55);
+  t(`封面 .big 浅字×罩>=4.5 (罩 .${String(Math.round(bigA * 100))} → ${bigRatio.toFixed(2)})`, bigRatio >= 4.5);
+
+  /* 4.2 .charcover .tag —— 12px 小字芯片，走 --scrim-chip-strong */
+  const tagRule = rule(/\.charcover \.tag\{([\s\S]*?)\}/);
+  const tagTok = /background:var\((--scrim-[\w-]+)\)/.exec(tagRule)?.[1];
+  const tagA = parseColor(tok(tagTok || "").replace("rgba", "rgba"))?.a || 0;
+  const tagFg = parseColor(/#f5ecd8/.exec(tagRule)?.[0]);
+  const tagRatio = tagFg ? worst(tagFg, tagA) : 0;
+  t("角标 .tag 用加深芯片底 --scrim-chip-strong", tagTok === "--scrim-chip-strong");
+  t(`角标 .tag 小字×罩>=4.5 (${tagTok} ${tagA} → ${tagRatio.toFixed(2)})`, tagRatio >= 4.5);
+
+  /* 4.3 .covermeta 渐变：人名 .n 落在 38%~70% 段 */
+  const metaRule = rule(/\.covermeta\{([\s\S]*?)\}/);
+  const metaStops = stopsOf(metaRule);
+  const nameA = lowest(metaStops, { from: 38, to: 100 });
+  const nameFg = parseColor(/#fff6e3/.exec(css.slice(css.indexOf(".covermeta .n")))?.[0]);
+  const nameRatio = nameFg ? worst(nameFg, nameA) : 0;
+  t("封面 .covermeta 渐变四档齐全", /linear-gradient/.test(metaRule) && metaStops.length === 4);
+  t(`人名 .n × 中段最差 >=4.5 (.${String(Math.round(nameA * 100))} → ${nameRatio.toFixed(2)})`, nameRatio >= 4.5);
+
+  /* 4.4 .statline 落在 68% 以下那段，必须是主题无关的亮金 --hero-ink */
+  const statDecl = rule(/\.covermeta \.statline\{([\s\S]*?)\}/);
+  const statA = lowest(metaStops, { from: 68, to: 100 });
+  const statFg = parseColor(tok("hero-ink"));
+  const statRatio = statFg ? worst(statFg, statA) : 0;
+  t("统计行用 --hero-ink（浅色主题别用深金 gold-soft）", /color:var\(--hero-ink\)/.test(statDecl));
+  t(`统计行 × 底部段 >=4.5 (.${String(Math.round(statA * 100))} → ${statRatio.toFixed(2)})`, statRatio >= 4.5);
+
+  /* 4.5 .bw-cover-default span —— 书名压书封，居中 3 行以内恒在 >=58% 档 */
+  const bwRule = rule(/\.bw-cover-default span\{([\s\S]*?)\}/);
+  const bwStops = stopsOf(bwRule);
+  const bwA = lowest(bwStops, { from: 0, to: 58 });
+  const bwFg = parseColor(/color:var\((--[\w-]+)\)/.exec(bwRule)?.[1] ? tok(/color:var\((--[\w-]+)\)/.exec(bwRule)[1]) : "");
+  const bwRatio = bwFg ? worst(bwFg, bwA) : 0;
+  t("书名默认封面有深罩、文字区最淡档 >=.70", /radial-gradient/.test(bwRule) && bwStops.length >= 2 && bwA >= 0.7);
+  t(`书名 × 文字区罩 >=4.5 (.${String(Math.round(bwA * 100))} → ${bwRatio.toFixed(2)})`, bwRatio >= 4.5);
+  t("书名深罩边缘仍透图（最外档 <=.40，不拍成黑板）", Math.min(...bwStops.map(s => s.a)) <= 0.4);
+}
+
 console.log(`test_contrast: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
