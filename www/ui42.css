@@ -263,9 +263,12 @@ body:not(.chatmode) #asst_fab{ display:none; }
 /* ===== 7. 动效：墨晕转场 / 消息浮现 / 按压微缩（prefers-reduced-motion 下全部关闭） ===== */
 @media (prefers-reduced-motion:no-preference){
   /* 页面转场：淡入 + 微放大（原 translateY 版换掉）；常驻 CTA 有自己的 transform，不参与 */
-  #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
+  #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-sheet); }
+  /* 聊天页内含 position:fixed 的 .chatbar：transform 会让它改成相对动画元素定位、破坏沉浸显隐补偿，故只做透明度 */
+  body.chatmode #view > .page-enter:not(.drawer):not(.scrim){ animation-name:inkfade; }
   #view > .ctadock{ animation:none; }
   @keyframes inkin{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
+  @keyframes inkfade{ from{ opacity:0; } to{ opacity:1; } }
   /* 新消息浮现：气泡/分排块依次淡入上浮 */
   #chatlog .msg.msg-new{ animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
   /* 按压微缩：全局 button:active 已使用 press-sm，这里补过渡与非 button 的可点块 */
