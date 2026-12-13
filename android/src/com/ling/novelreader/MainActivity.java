@@ -166,6 +166,161 @@ public class MainActivity extends Activity {
             }
         }
 
+        /* ============ v43 (M3): 剧本包分享（分块写入 → content:// → ACTION_SEND） ============
+         * 为什么分块：包上限 20MB，而单次桥调用上限 ND_SINGLE_OP_MAX = 5MB（见上）。
+         * JS 侧（www/js/fspk_share.js）按 3MB 明文分块，base64 约 4MB 字符，稳在闸内。
+         * 流程：fspkPackBegin(fileName,total) → fspkPackWrite(token,b64)* → fspkPackEnd(token)
+         *       → fspkPackShare(fileName)（ACTION_SEND + application/zip + 读权限）。
+         * 落盘：cacheDir/shared/.pack-<token>.part，End 时核对累计字节后 rename 为正式名；
+         * 半截包永远进不了分享目录（rename 是原子的，失败则删 tmp）。
+         * 文件名清洗（与 JS 侧同规则，纵深防御）：只允许 [A-Za-z0-9._-]；含 / \\ 或 ".." 直接拒。 */
+        private static final long FSPK_MAX_BYTES = 20L * 1024 * 1024;
+        private final java.util.HashMap<String, PackSink> fspkPacks = new java.util.HashMap<>();
+        private final class PackSink {
+            String name; File tmp; File dst; long total; long written; FileOutputStream os;
+        }
+        private File fspkSharedDir(){
+            File d = new File(getCacheDir(), "shared");
+            d.mkdirs();
+            return d;
+        }
+        /** 剧本包文件名清洗。返回 null = 拒绝（不尝试修补路径分隔符/..，避免歧义）。 */
+        private String fspkSafeName(String name){
+            if (name == null || name.isEmpty()) return null;
+            if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0) return null;
+            String s = name.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (s.isEmpty() || s.equals(".") || s.equals("..")) return null;
+            String low = s.toLowerCase();
+            if (!low.endsWith(".fusheng.zip")) {
+                if (low.endsWith(".fusheng")) s = s.substring(0, s.length() - ".fusheng".length());
+                else if (low.endsWith(".zip")) s = s.substring(0, s.length() - ".zip".length());
+                s = s + ".fusheng.zip";
+            }
+            if (s.length() > 120) return null;
+            return s;
+        }
+        @JavascriptInterface
+        public String fspkPackBegin(final String fileName, final long totalBytes) {
+            if (!pageAllowed()) return null;
+            if (totalBytes <= 0 || totalBytes > FSPK_MAX_BYTES) return null;
+            final String safe = fspkSafeName(fileName);
+            if (safe == null) return null;
+            synchronized (fspkPacks) {
+                /* 同时只允许一个包在写：避免并发半截包堆积 */
+                if (!fspkPacks.isEmpty()) return null;
+                try {
+                    String token = java.util.UUID.randomUUID().toString();
+                    PackSink s = new PackSink();
+                    s.name = safe;
+                    s.total = totalBytes;
+                    s.tmp = new File(fspkSharedDir(), ".pack-" + token + ".part");
+                    s.dst = new File(fspkSharedDir(), safe);
+                    s.os = new FileOutputStream(s.tmp);
+                    fspkPacks.put(token, s);
+                    return token;
+                } catch (Exception e) {
+                    android.util.Log.e("novelreader", "fspkPackBegin failed", e);
+                    return null;
+                }
+            }
+        }
+        @JavascriptInterface
+        public boolean fspkPackWrite(final String token, final String chunkBase64) {
+            if (!pageAllowed() || token == null || chunkBase64 == null) return false;
+            /* 先做字符数预检（base64 膨胀 4/3），再做解码长度预检 */
+            if ((long) chunkBase64.length() > ND_SINGLE_OP_MAX * 4 / 3) return false;
+            PackSink s;
+            synchronized (fspkPacks) { s = fspkPacks.get(token); }
+            if (s == null) return false;
+            try {
+                byte[] data = Base64.decode(chunkBase64, Base64.DEFAULT);
+                if ((long) data.length > ND_SINGLE_OP_MAX) return false;
+                if (s.written + data.length > s.total) return false;
+                s.os.write(data);
+                s.written += data.length;
+                return true;
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "fspkPackWrite failed", e);
+                fspkPackAbort(token);
+                return false;
+            }
+        }
+        @JavascriptInterface
+        public void fspkPackAbort(final String token) {
+            if (!pageAllowed() || token == null) return;
+            PackSink s;
+            synchronized (fspkPacks) { s = fspkPacks.remove(token); }
+            if (s == null) return;
+            try { if (s.os != null) s.os.close(); } catch (Exception e) { /* ignore */ }
+            try { if (s.tmp != null) s.tmp.delete(); } catch (Exception e) { /* ignore */ }
+        }
+        @JavascriptInterface
+        public boolean fspkPackEnd(final String token) {
+            if (!pageAllowed() || token == null) return false;
+            PackSink s;
+            synchronized (fspkPacks) { s = fspkPacks.remove(token); }
+            if (s == null) return false;
+            boolean ok = false;
+            try {
+                s.os.getFD().sync();
+                s.os.close();
+                if (s.written == s.total && s.tmp.length() == s.total) {
+                    if (s.dst.exists()) s.dst.delete();
+                    ok = s.tmp.renameTo(s.dst);
+                }
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "fspkPackEnd failed", e);
+            }
+            if (!ok) { try { s.tmp.delete(); } catch (Exception e) { /* ignore */ } }
+            return ok;
+        }
+        @JavascriptInterface
+        public void fspkPackShare(final String fileName) {
+            if (!pageAllowed()) return;
+            final String safe = fspkSafeName(fileName);
+            if (safe == null) return;
+            final File f = new File(fspkSharedDir(), safe);
+            if (!f.exists() || f.length() <= 0 || f.length() > FSPK_MAX_BYTES) return;
+            final Uri uri = Uri.parse("content://com.ling.novelreader.shared/" + safe);
+            runOnUiThread(() -> {
+                try {
+                    Intent it = new Intent(Intent.ACTION_SEND);
+                    it.setType("application/zip");
+                    it.putExtra(Intent.EXTRA_STREAM, uri);
+                    /* ClipData 保证 chooser 里的目标也拿到读权限（小米/华为实测需要） */
+                    it.setClipData(android.content.ClipData.newRawUri("fusheng-pack", uri));
+                    it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(it, "分享剧本包"));
+                } catch (Exception e) {
+                    android.util.Log.e("novelreader", "fspkPackShare failed", e);
+                }
+            });
+        }
+        /** 旧版单次入口（M2 预留契约）：小包（≤5MB）一步写完并分享；大包必须走分块。 */
+        @JavascriptInterface
+        public void sharePackFile(final String fileName, final String base64Pack) {
+            if (!pageAllowed()) return;
+            if (base64Pack == null || (long) base64Pack.length() > ND_SINGLE_OP_MAX * 4 / 3) return;
+            final String safe = fspkSafeName(fileName);
+            if (safe == null) return;
+            try {
+                byte[] data = Base64.decode(base64Pack, Base64.DEFAULT);
+                if (data.length <= 0 || data.length > FSPK_MAX_BYTES) return;
+                File dir = fspkSharedDir();
+                File tmp = new File(dir, ".pack-" + java.util.UUID.randomUUID().toString() + ".part");
+                FileOutputStream os = new FileOutputStream(tmp);
+                os.write(data);
+                os.getFD().sync();
+                os.close();
+                File dst = new File(dir, safe);
+                if (dst.exists()) dst.delete();
+                if (!tmp.renameTo(dst)) { tmp.delete(); return; }
+                fspkPackShare(safe);
+            } catch (Exception e) {
+                android.util.Log.e("novelreader", "sharePackFile failed", e);
+            }
+        }
+
         /** JS 桥: 大文件本地存储（2GB 配额）。localStorage 只有 5MB 硬上限且改不了，
          *  IndexedDB 配额由系统按磁盘余量算、保证不了；App 私有目录只受磁盘空间限制，
          *  在此自设 2GB 上限。文件名白名单过滤，防路径穿越。所有方法同步返回，

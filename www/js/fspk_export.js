@@ -384,22 +384,35 @@ function browserDownload(fileName, bytes, doc){
   return true;
 }
 /* 桥约定（M3 实现）：sharePackFile(fileName: string, base64: string) → void | Promise
+ * 分块入口见 fspk_share.js：fspkPackBegin/fspkPackWrite/fspkPackEnd/fspkPackShare（大包必须走它）。
  * 返回 {via:"bridge"|"download"|"none"}；桥调用抛错时退回下载兜底。 */
+function shareModule(){
+  if(typeof window !== "undefined" && window.FSPK_SHARE) return window.FSPK_SHARE;
+  if(typeof require === "function"){
+    try{ return require("./fspk_share.js"); }catch(e){ return null; }
+  }
+  return null;
+}
 function deliverPack(result, opts){
   opts = opts || {};
   var bridge = opts.bridge || findShareBridge();
+  if(!bridge) return Promise.resolve({via: browserDownload(result.fileName, result.bytes, opts.document) ? "download" : "none"});
+  var S = shareModule();
   var p;
-  if(bridge){
-    try{
-      p = Promise.resolve(bridge.sharePackFile(result.fileName, bytesToBase64(result.bytes)));
-    }catch(e){ p = Promise.reject(e); }
-    p = p.then(function(){ return {via: "bridge"}; }, function(e){
-      if(opts.onBridgeError){ try{ opts.onBridgeError(e); }catch(ignore){} }
-      return {via: browserDownload(result.fileName, result.bytes, opts.document) ? "download" : "none", bridgeError: String(e && e.message || e)};
-    });
-    return p;
-  }
-  return Promise.resolve({via: browserDownload(result.fileName, result.bytes, opts.document) ? "download" : "none"});
+  try{
+    if(S && typeof S.deliver === "function"){
+      p = Promise.resolve(S.deliver(bridge, result.fileName, result.bytes, opts));
+    } else {
+      p = Promise.resolve(bridge.sharePackFile(result.fileName, bytesToBase64(result.bytes)))
+        .then(function(){ return {via: "bridge"}; });
+    }
+  }catch(e){ p = Promise.reject(e); }
+  return p.then(function(r){
+    return {via: (r && r.via) || "bridge", chunks: r && r.chunks};
+  }, function(e){
+    if(opts.onBridgeError){ try{ opts.onBridgeError(e); }catch(ignore){} }
+    return {via: browserDownload(result.fileName, result.bytes, opts.document) ? "download" : "none", bridgeError: String(e && e.message || e)};
+  });
 }
 
 /* 书库「分享」按钮的端到端流程 */
