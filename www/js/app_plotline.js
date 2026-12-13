@@ -734,7 +734,7 @@ if(!live){
 const log0 = $("#chatlog");
 if(document.getElementById("typing")) document.getElementById("typing").remove();
 if(log0) log0.insertAdjacentHTML("beforeend",
-`<div class="msg"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌 */
+`<div class="msg"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌；分排样式从首个 token 起就生效 */
 live = document.getElementById("live");
 __liveText = "";
 }
@@ -749,7 +749,11 @@ const el = document.getElementById("live");
 const lg = $("#chatlog");
 if(!el || !lg) return;
 const follow = chatNearBottom();
-el.textContent = __liveText;
+/* 流式正文每帧走「markdown + 旁白/对白分排」的增量格式化：已到达的前缀立即
+ * 成段成型，不再用 textContent 裸文本等生成完再统一渲染。每帧只格式化当前
+ * 前缀（rAF 合帧后调用），token 再多也只是一条随长度增长的字符串。 */
+const liveHTML = md(__liveText);
+el.innerHTML = (typeof chatSegHTML === "function") ? chatSegHTML(liveHTML) : liveHTML;
 if(follow){ markProgScroll(); lg.scrollTop = lg.scrollHeight; }
 };
 if(typeof requestAnimationFrame === "function"){ __liveRaf = requestAnimationFrame(flush); }

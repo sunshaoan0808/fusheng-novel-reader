@@ -209,9 +209,10 @@ els["chatlog"] = log;
 run("__liveGen = __curGen; __liveKey = chatHistKey();");
 run("streamToken('你')"); capturedFrame(0);
 t("streamToken: 上滑看历史不拽回", log.scrollTop === 100);
-t("streamToken: token照常追加", els["live"].textContent === "你");
+t("streamToken: token 即时格式化呈现", /seg-nar/.test(els["live"].innerHTML) && els["live"].innerHTML.includes("你"));
 log.scrollTop = 2900; // 回到底部附近
-run("streamToken('好')"); capturedFrame(16);
+run("streamToken('「好」**粗**')"); capturedFrame(16);
+t("streamToken: 对白/旁白分排与 markdown 随流式成型", /seg-dlg/.test(els["live"].innerHTML) && /<b>粗<\/b>/.test(els["live"].innerHTML) && !/\*\*/.test(els["live"].textContent));
 t("streamToken: 在底部继续跟随", log.scrollTop === 3000);
 })();
 

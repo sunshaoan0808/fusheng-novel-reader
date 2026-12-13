@@ -377,6 +377,10 @@ const ws = document.getElementById("wsbar");
    不再 toggles，只弹本条工具条）。二态切换，无跟手进度，无闪烁。 */
 const bars = [head, sim, ctx, ws, scen].filter(Boolean);
 let barsVisible = true;
+/* 沉浸态细输入条的回归口径（2026-12-14）：滑动时让路，但只有「滑到底 + 停稳」
+ * 才放回。停稳防抖 400ms，离底阈值 48px；中途停住（看历史）保持隐藏，
+ * 不再像旧版那样最后一次 scroll 后 650ms 无条件弹回。 */
+const STRIP_RETURN_MS = 400, STRIP_BOTTOM_PX = 48;
 /* 首次沉浸提示（nd_immhint，本机计数最多 2 次，满 2 次后永不再扰）：
  * 用户第一次把栏滑没时，居中靠下浮一条小胶囊交代唤回方法，约 2.6s 自消。
  * fixed 悬浮 + pointer-events:none + 不进 bars 显隐名单 —— 零布局影响，
@@ -432,6 +436,11 @@ function setBars(v){
   if(bar) bar.style.display = barsVisible ? "" : "none";
   if(document.body && document.body.classList)
     document.body.classList.toggle("immersive", !barsVisible);
+  if(!barsVisible && chatNearBottom(STRIP_BOTTOM_PX)){
+    /* 进沉浸且本来就在底部：细条直接可用（别把上一次滑动留下的 .away 带进来） */
+    const _strip = document.getElementById("immstrip");
+    if(_strip) _strip.classList.remove("away");
+  }
   if(barsVisible && document.body && document.body.classList) document.body.classList.remove("bars-scrolling");
   const logEl = log || document.getElementById("chatlog");
   if(logEl){
@@ -654,7 +663,20 @@ log.addEventListener("click", (e)=>{
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
 let lastST = log.scrollTop;
-let __awayT = 0, __tbRaf = 0;
+let __awayT = 0, __stripT = 0, __tbRaf = 0;
+/* 细条放回：滚动停稳 400ms（scroll 事件防抖）后再看离底距离。
+ * lastScrollEvtAt 复核防「旧的定时器在到达底部后才到点」——它只代表某次旧滚动，
+ * 不能替底部这次滚动做决定（真机/迟发事件都可能出现这种错位）。
+ * 中途停住（不在底部附近）就保持隐藏，不安排任何无条件回归。 */
+function __stripSettle(){
+  __stripT = 0;
+  if(barsVisible) return; /* 完整输入栏在用，细条本来就不显示 */
+  if(Date.now() - lastScrollEvtAt < STRIP_RETURN_MS - 20) return; /* 停在旧滚动上：让最新一次滚动的定时器决定 */
+  const strip = document.getElementById("immstrip");
+  if(!strip) return;
+  if(!chatNearBottom(STRIP_BOTTOM_PX)) return;
+  strip.classList.remove("away");
+}
 log.addEventListener("scroll", ()=>{
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
@@ -670,7 +692,7 @@ log.addEventListener("scroll", ()=>{
   }
   /* 滑动让路(2026-11-23 用户实报): 沉浸态常驻的细输入条与小助手灯泡, 滚动中也得藏。
    * 灯泡的 .away 样式早就写好了, 却从来没人给它加这个类 —— 样式在、接线无, 灯泡纹丝不动;
-   * 细条同理补 .away。停稳 650ms 后一并放回。
+   * 细条同理补 .away。灯泡停稳 650ms 后放回；细条另走「到底 + 停稳」口径，见 __stripSettle。
    * 大改2: 同时给 body 挂 bars-scrolling —— 滚动期间顶/底栏毛玻璃降级为半透明纸面,
    * 减少 blur 在 28s 呼吸背景上的逐帧重采样。 */
   const bodyCls = document.body && document.body.classList;
@@ -683,9 +705,10 @@ log.addEventListener("scroll", ()=>{
     clearTimeout(__awayT);
     __awayT = setTimeout(()=>{
       if(fab) fab.classList.remove("away");
-      if(strip) strip.classList.remove("away");
       if(bodyCls) bodyCls.remove("bars-scrolling");
     }, 650);
+    clearTimeout(__stripT);
+    __stripT = setTimeout(__stripSettle, STRIP_RETURN_MS);
   }
   lastST = st;
   /* 大改1: 回到底部按钮的几何读取（scrollHeight/clientHeight）合并到 rAF，
