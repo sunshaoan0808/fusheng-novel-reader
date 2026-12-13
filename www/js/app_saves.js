@@ -24,6 +24,58 @@ catch(e){ return []; }
 const BRANCH_KEY = "nd_branchsrc";
 const getBranchSrc = ()=>{ try{ return JSON.parse(localStorage.getItem(BRANCH_KEY)) || {}; }catch(e){ return {}; } };
 const setBranchSrc = (chatKey, saveId)=>{ const m = getBranchSrc(); m[chatKey] = saveId; try{ localStorage.setItem(BRANCH_KEY, JSON.stringify(m)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+/* Q2: 存档快照口径。穿越会话的记忆键是 ("trav", travId)，且时间线还包括
+ * RP_PLOTRUN 蓝图状态与穿越世界状态；只备份单聊记忆会让读档把早期历史配上后期时间线。 */
+function saveMemCtx(){
+  if(CHAT.mode === "single") return {runId: CHAT.runId, name: CHAT.name};
+  if(CHAT.mode === "traverse" && CHAT.travId) return {runId: "trav", name: CHAT.travId};
+  return null;
+}
+function cloneSnap(v){
+  try{ return v == null ? v : JSON.parse(JSON.stringify(v)); }catch(e){ return v; }
+}
+function currentMemSnap(){
+  const c = saveMemCtx();
+  if(!c || typeof RP_MEM === "undefined" || !RP_MEM.get) return null;
+  try{ return cloneSnap(RP_MEM.get(c.runId, c.name)); }catch(e){ return null; }
+}
+function currentTravSnap(){
+  if(CHAT.mode !== "traverse" || !CHAT.travId) return null;
+  const out = {plotrunId: null, plotrun: null, ws: null};
+  try{
+    const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
+    out.plotrunId = (t && t.plotrunId) || null;
+    if(out.plotrunId && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.load)
+      out.plotrun = cloneSnap(RP_PLOTRUN.load(out.plotrunId));
+    if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.getState)
+      out.ws = cloneSnap(RP_TRAVERSE.getState(CHAT.travId));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+function restoreSaveMemory(s){
+  if(!s) return;
+  const c = saveMemCtx();
+  if(!c || typeof RP_MEM === "undefined") return;
+  try{
+    if(s.mem) RP_MEM.save(c.runId, c.name, cloneSnap(s.mem));
+    else if(CHAT.mode === "traverse" && RP_MEM.clear) RP_MEM.clear(c.runId, c.name);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function restoreSaveTrav(s){
+  if(!s || CHAT.mode !== "traverse" || !CHAT.travId) return;
+  try{
+    const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
+    const prId = (t && t.plotrunId) || (s.trav && s.trav.plotrunId) || null;
+    if(typeof RP_PLOTRUN !== "undefined" && prId){
+      if(s.trav && s.trav.plotrun && s.trav.plotrun.id) RP_PLOTRUN.save(cloneSnap(s.trav.plotrun));
+      else if(RP_PLOTRUN.reset) RP_PLOTRUN.reset(prId); /* 老存档无蓝图快照: 清掉后期进度，绝不用未来节点配早期历史 */
+    }
+    if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState){
+      if(s.trav && s.trav.ws) RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(s.trav.ws));
+      else if(RP_TRAVERSE.defaultState) RP_TRAVERSE.saveState(CHAT.travId, RP_TRAVERSE.defaultState());
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 存档树: parentId 指向存在的存档才算父子, 否则按根节点平铺(兼容旧存档) */
 function saveTree(){
 const ss = getSaves();
@@ -341,7 +393,8 @@ try{ _svHist = getHist(k); }catch(e){ rpToast("聊天记录读取失败，存档
 const slot = {id: id, name: (name||"").trim() || ("存档"+(ss.length+1)), ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* P1-5: 记录分支来源 */
 history: _svHist,
-mem: (CHAT.mode==="single" && carry) ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
+mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap(),
+trav: currentTravSnap(),
 plot: getPlot()};
 ss.push(slot);
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
@@ -366,7 +419,8 @@ const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hou
 ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: current,
-mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
+mem: currentMemSnap(),
+trav: currentTravSnap(),
 plot: getPlot()});
 const sk = savesKey(), raw = JSON.stringify(ss);
 savesStoreSet(sk, raw);
@@ -378,7 +432,8 @@ backedUp = true;
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
 if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
 saveHist(k, s.history || []);
-if(CHAT.mode==="single" && s.mem) RP_MEM.save(CHAT.runId, CHAT.name, s.mem);
+restoreSaveMemory(s);
+restoreSaveTrav(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
 setBranchSrc(k, s.id); /* P1-5: 加载后, 后续存档从这里分叉 */

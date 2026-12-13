@@ -176,11 +176,11 @@ const ev0 = evSt.event3[0];
 t("event3 结构化字段落盘", ev0.location === "大观园" && ev0.participants === "宝玉、黛玉" && ev0.agreements === "明日再聚"
   && ev0.type === "聚会" && ev0.status === "已结束" && ev0.emotionalTone === "欢快"
   && ev0.attitudeToUser === "亲近" && ev0.relationshipImpact === "升温");
-/* 演化合并: 新值填空位, 不覆盖已有 */
+/* 演化合并: 新事件明确给出的字段覆盖旧值(事件已换地点), 未给出的字段保留 */
 const evSt2 = RP_MEM.parseState3(JSON.stringify({drop: false,
   event: [{topic: "中秋夜宴续", t_anchor: "今晚", state: "又添新话", location: "潇湘馆"}], profile: [], facts: [], record: []}), evSt);
 const evM = evSt2.event3.find(e=>e.topic === "中秋夜宴");
-t("合并只填空位", evM && evM.location === "大观园" && evM.merged === 2);
+t("合并更新明确字段", evM && evM.location === "潇湘馆" && evM.agreements === "明日再聚" && evM.merged === 2);
 /* 老数据缺字段容错 */
 const oldEv = {migrated3: true, profile3: [], record3: [],
   event3: [{id: 1, topic: "旧事", t_anchor: "昨天", state: "旧态"}]};

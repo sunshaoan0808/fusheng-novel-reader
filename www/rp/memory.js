@@ -135,10 +135,13 @@ function pickStructFields(src, fields, maxLen){
   });
   return r;
 }
-/* 合并结构化字段: 新值只填旧值的空位, 不覆盖已有 */
+/* 合并结构化字段: 事件演化时新值覆盖旧值; 新事件没提到的字段保留旧值。
+ * (旧行为只填空位, 已兑现/已取消的 status/agreements 永远停在旧状态) */
 function mergeStructFields(dst, src, fields){
   if(!src) return;
-  (fields || []).forEach(function(k){ if(!dst[k] && src[k]) dst[k] = src[k]; });
+  (fields || []).forEach(function(k){
+    if(src[k] != null && String(src[k]).trim()) dst[k] = src[k];
+  });
 }
 /* profile3 条目是否为 Facts (自动/手动事实), 区别于稳定事实 */
 function isFactEntry(p){ return !!(p && p.fact); }
@@ -222,6 +225,27 @@ for(i = 0; i < ta.length - 1; i++) ba[ta.substr(i, 2)] = 1;
 var tb = String(topicB || ""), hit = 0;
 for(i = 0; i < tb.length - 1; i++) if(ba[tb.substr(i, 2)]) hit++;
 return hit >= 3;
+}
+/* 参与者集合归一: "凌清寒、苏清婉" 与 "苏清婉, 凌清寒" 视为同一组。 */
+function peopleSet(s){
+var seen = {}, out = [];
+String(s || "").split(/[、,，;；\/\s]+/).forEach(function(n){
+n = String(n || "").trim();
+if(n && !seen[n]){ seen[n] = 1; out.push(n); }
+});
+out.sort();
+return out;
+}
+/* 事件身份: topic 相似之外, 双方都写了 participants 时必须同一组人。
+ * 只是共享"北桥交付钥匙"这类场景串不足以判同事件 (Q5 串记忆)。 */
+function eventSame(a, ev){
+var topic = (ev && typeof ev === "object") ? ev.topic : ev;
+if(!eventSimilar(a, topic)) return false;
+var pa = peopleSet(a && a.participants), pb = peopleSet(ev && ev.participants);
+if(!pa.length || !pb.length) return true; /* 缺字段时退回 topic 判定, 老数据不误拆 */
+if(pa.length !== pb.length) return false;
+for(var i = 0; i < pa.length; i++) if(pa[i] !== pb[i]) return false;
+return true;
 }
 /* LeanMem Controlled Writing: 分流输出 profile/event/record; 低信息量周期直接 drop。 */
 function buildAnalysisPrompt3(name, cardHint, st, newMsgs){
@@ -340,8 +364,11 @@ var kind = normKind(ev.kind); /* #14 分型标签 */
 var sf = pickStructFields(ev, EVENT_STRUCT_FIELDS, 80);
 if(!topic && !state) return;
 var m = null, mVoid = false;
-for(var i = 0; i < e3.length; i++){ if(!eventSimilar(e3[i], topic)) continue;
-if(e3Void[e3[i].id]) mVoid = true; else if(!m) m = e3[i]; }
+/* APEX: 版本链里同一逻辑 id 有多个版本, 必须从最新版视图匹配;
+ * 否则同批第二、三次演化都从最早版本合并, 中间阶段永远丢失 (Q6)。 */
+var e3view = apexW ? RP_APEX.latestOf(e3) : e3;
+for(var i = 0; i < e3view.length; i++){ if(!eventSame(e3view[i], {topic: topic, participants: sf && sf.participants})) continue;
+if(e3Void[e3view[i].id]) mVoid = true; else if(!m) m = e3view[i]; }
 if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也不收 */
 if(m){
 var ns = ((m.state ? m.state + "；" : "") + state).slice(0, 200);
@@ -613,6 +640,37 @@ var approx = Math.max(1, Math.floor(maxTokens / 1.6));
 return s.slice(0, approx) + "…";
 }
 
+/* ---- Q8: 事件查询相关性 (零 LLM) ----
+ * 预算只装得下一部分事件时, 明确追问的早期事件必须能压过"最近但无关"的记录。
+ * 仅做中文 bigram + 英文词匹配; 查询里的时间/疑问套话不进权重, 避免所有事件同分。 */
+var QUERY_STOP_BIGRAMS = (function(){
+var list = ["之前","以前","那次","那天","当时","后来","然后","记得","时候","时间",
+"发生","什么","怎么","哪里","哪个","是否","已经","现在","上次","昨天","前天","经过","事情","告诉","知道"];
+var o = {};
+list.forEach(function(x){ o[x] = 1; });
+return o;
+})();
+function queryBigrams(q){
+var s = String(q || ""), seen = {}, out = [];
+for(var i = 0; i < s.length - 1; i++){
+var bg = s.substr(i, 2);
+if(/\s/.test(bg) || QUERY_STOP_BIGRAMS[bg] || seen[bg]) continue;
+seen[bg] = 1; out.push(bg);
+}
+return out;
+}
+function eventText(e){
+e = e || {};
+return [e.topic, e.t_anchor, e.state, e.location, e.participants, e.agreements,
+e.type, e.status, e.emotionalTone, e.attitudeToUser, e.relationshipImpact]
+.map(function(x){ return String(x == null ? "" : x); }).join(" ");
+}
+function eventRelevance(e, bigrams){
+var t = eventText(e), n = 0;
+for(var i = 0; i < bigrams.length; i++) if(t.indexOf(bigrams[i]) >= 0) n++;
+return n;
+}
+
 /* P0-1: 三池记忆预算渲染 (RisuAI 三池思想)。
  * 分池: important = 铁律+置顶+心境 (永不整段丢弃, 超预算按优先级 铁律>置顶新→旧>心境 截断);
  *       recent = 未置顶短期 (新→旧, 按条丢弃); similar = 长远印象 (占位, 超预算截断/整段丢弃)。
@@ -746,7 +804,18 @@ if(moodSec) pushSec("important", moodSec, 1);
 var recLines = [], recLeft = bRec;
 if(lean && E3.length){
 pools.recent.store = "event库";
-var evSrc = E3.slice().reverse(); // 新→旧
+var evSrc = E3.slice(); // 默认新→旧; 有命中查询词的事件时相关优先
+var qbs = queryBigrams(opts.query), relHit = false;
+if(qbs.length){
+var scored = E3.map(function(e, idx){ return {e: e, idx: idx, score: eventRelevance(e, qbs)}; });
+var rel = scored.filter(function(x){ return x.score > 0; })
+.sort(function(a, b){ return (b.score - a.score) || (b.idx - a.idx); });
+var restEv = scored.filter(function(x){ return x.score <= 0; })
+.sort(function(a, b){ return b.idx - a.idx; });
+evSrc = rel.map(function(x){ return x.e; });
+if(evSrc.length) relHit = true;
+evSrc = evSrc.concat(restEv.map(function(x){ return x.e; }));
+}else evSrc.reverse();
 for(var rei = 0; rei < evSrc.length; rei++){
 var evx = evSrc[rei];
 var et = "- " + (evx.t_anchor ? evx.t_anchor + " " : "") + String(evx.topic || "") +
@@ -756,7 +825,7 @@ if(en <= recLeft){ recLines.push(et); recLeft -= en;
 pools.recent.tokens += en; pools.recent.items++; }
 else pools.recent.dropped++;
 }
-if(recLines.length) pushSec("recent", "【事件】(新→旧)\n" + recLines.join("\n"), recLines.length);
+if(recLines.length) pushSec("recent", (relHit ? "【事件】(相关优先)\n" : "【事件】(新→旧)\n") + recLines.join("\n"), recLines.length);
 }else{
 for(var ri = 0; ri < rest.length; ri++){
 var rt = fmtItem(rest[ri]);
@@ -928,6 +997,52 @@ return String(text == null ? "" : text).split("\n").filter(function(ln){
 return !/^\s*【NPC[^】]*】/.test(ln);
 }).join("\n");
 }
+/* 分析输入上限 (字)。水位只推进到真正装进请求且完整读到的最后一条消息:
+ * 旧实现先按条截 300 字、再整段截 8000 字, 却把水位提交到全文末尾,
+ * 尾部承诺/伏笔从此永久跳过 (Q3)。 */
+var ANALYSIS_INPUT_MAX = 8000;
+function msgIdOf(m){ return m && (m.mid || m.id) ? (m.mid || m.id) : null; }
+function findMsgIdx(history, id){
+if(!id) return -1;
+for(var i = 0; i < history.length; i++) if(msgIdOf(history[i]) === id) return i;
+return -1;
+}
+/* 水位消息被删/被裁剪后, 不能拿旧数组索引直接当位置 (会让新分支首条漏掉, Q4)。
+ * 优先用 record 库的原文指针定位上次真正读到的位置; 都找不到时保守从 0 重读,
+ * 宁可重复整理一轮, 也不漏事实。 */
+function watermarkFallbackIdx(st, history){
+var recs = ((st && st.record3) || []).filter(function(r){ return r && !r.legacy; });
+if(recs.length && typeof RP_APEX !== "undefined" && RP_APEX.on()) recs = RP_APEX.latestOf(recs);
+var i, at;
+for(i = recs.length - 1; i >= 0; i--){
+at = findMsgIdx(history, recs[i].msg_to);
+if(at >= 0) return at + 1;
+}
+for(i = recs.length - 1; i >= 0; i--){
+at = findMsgIdx(history, recs[i].msg_from);
+if(at >= 0) return at;
+}
+return 0;
+}
+function analysisLine(m, name){
+var content = stripNpcSegments(String(m && m.content == null ? "" : m.content));
+return (m && m.role === "user" ? "我" : ((m && m.speaker) || name)) + ": " + content;
+}
+/* 逐条完整装入, 直到下一个整条会超上限; 返回实际读完的最后一条下标。 */
+function buildAnalysisInput(history, idx, name){
+var lines = [], used = 0, last = -1;
+for(var i = idx; i < history.length; i++){
+var line = analysisLine(history[i], name), sep = lines.length ? 1 : 0;
+if(used + line.length + sep > ANALYSIS_INPUT_MAX){
+/* 单条就超上限: 只能截断这一条, 但仍记为已读, 否则永远卡在同一轮。 */
+if(!lines.length){ lines.push(line.slice(0, ANALYSIS_INPUT_MAX)); last = i; }
+break;
+}
+lines.push(line); used += line.length + sep; last = i;
+}
+return {text: lines.join("\n"), lastIncluded: last};
+}
+
 async function maybeAnalyzeOnce(runId, name, history, cfg, callChat, cardHint, force){
 if(collectPaused() && !force) return {analyzed: false, paused: true};
 var st = get(runId, name);
@@ -939,40 +1054,24 @@ var _ae2 = RP_APEX.ensure(st); st = _ae2.st; if(_ae2.changed) save(runId, name, 
 var upId = (st && st.up_to_msg_id) || null;
 var idx = 0;
 if(upId){
-idx = -1;
-for(var f = 0; f < history.length; f++){
-var fmid = history[f] && (history[f].mid || history[f].id);
-if(fmid === upId){ idx = f + 1; break; }
-}
-if(idx < 0) idx = Math.min((st && st.up_to) || 0, history.length); // 水位消息被删: 回退旧索引水位
+idx = findMsgIdx(history, upId);
+if(idx >= 0) idx += 1;
+else idx = watermarkFallbackIdx(st, history); // 水位消息被删: 按 record 指针/保守重读定位
 } else {
 idx = Math.min((st && st.up_to) || 0, history.length); // 老状态一次性迁移
 }
 if(history.length - idx < cycle()) return {analyzed: false};
-/* P1-7: 8000 字上限下从后往前保留「最新」内容，而不是 slice(0,8000) 留最旧。
- * 只按整条消息切窗，避免把一条消息截半；keepFrom 记录窗口首条消息的偏移，
- * 用于把 record 指针与水位对齐到实际送进 prompt 的消息范围。 */
-var _lines = [];
-for(var mi = idx; mi < history.length; mi++){
-var _m = history[mi];
-_lines.push((_m.role === "user"? "我": (_m.speaker || name)) + ": " +
-stripNpcSegments(String(_m.content)).slice(0, 300));
-}
-var MEM_ANALYZE_MAX = 8000, _keepFrom = Math.max(0, _lines.length - 1), _used = 0;
-for(var li = _lines.length - 1; li >= 0; li--){
-var _add = _lines[li].length + (li < _lines.length - 1 ? 1 : 0);
-if(_used + _add > MEM_ANALYZE_MAX && li < _lines.length - 1) break;
-_used += _add;
-_keepFrom = li;
-}
-var newMsgs = _lines.slice(_keepFrom).join("\n");
+var input = buildAnalysisInput(history, idx, name);
+var lastIncluded = input.lastIncluded;
+if(lastIncluded < 0) return {analyzed: false};
+var newMsgs = input.text;
 if(!newMsgs.trim()) return {analyzed: false};
 var sumCfg = {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
-/* LeanMem: record 指针 = 本周期实际送入 prompt 的 msg_id 区间 */
+/* LeanMem: record 指针 = 本次真正送入分析的消息区间 (不是全文) */
 var msgRange = null;
 if(lean && history.length){
-var _f = history[idx + _keepFrom], _l = history[history.length - 1];
-msgRange = {from: (_f && (_f.mid || _f.id)) || null, to: (_l && (_l.mid || _l.id)) || null};
+var _f = history[idx], _l = history[lastIncluded];
+msgRange = {from: msgIdOf(_f), to: msgIdOf(_l)};
 }
 var raw = "";
 setMemStatus(runId, name, "running"); /* #19 记忆快照状态机: 开始生成 */
@@ -984,9 +1083,9 @@ raw = await callChat(sumCfg, [
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
 var next = lean ? parseState3(raw, st, msgRange) : parseState(raw, st);
 if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
-var lastM = history[history.length - 1];
-next.up_to = history.length;
-next.up_to_msg_id = (lastM && (lastM.mid || lastM.id)) || upId || null;
+/* 水位只到实际读完的最后一条; 剩余消息下次周期继续, 不会漏读也不会谎报已读。 */
+next.up_to = lastIncluded + 1;
+next.up_to_msg_id = msgIdOf(history[lastIncluded]) || upId || null;
 if(!save(runId, name, next)){
 setMemStatus(runId, name, "fail");
 return {analyzed: false, saveFailed: true};
