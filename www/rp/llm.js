@@ -748,6 +748,58 @@ function saveBinding(chatId, val){
   else return false;
   return persist(next);
 }
+/* 删除连接（W5 §4.2② 需要；UI 只调本 API，不碰存储）。引用方一律回退“跟随对话”：
+ * 用途 roles[role]=null、聊天绑定删除、profiles 条目保留但 conn=null + dangling（§4.4 不清档）。
+ * 返回 {ok, id, reverted:[用途], chats:[chatId]} 供 UI 列出回退目标。 */
+function removeConn(id){
+  var s = v2State();
+  if(!s || !str(id) || !connOf(s, id)) return false;
+  var next = deep(s), reverted = [], chats = [];
+  next.conns = arrOf(next.conns).filter(function(c){ return c && c.id !== str(id); });
+  V2_ROLES.forEach(function(role){
+    var v = next.roles[role];
+    if(isObj(v) && v.conn === str(id)){ next.roles[role] = null; reverted.push(role); }
+  });
+  var bc = objOf(objOf(next.bindings).chat);
+  Object.keys(bc).forEach(function(key){
+    var b = bc[key];
+    if(isObj(b) && b.conn === str(id)){ delete bc[key]; chats.push(key); }
+  });
+  if(isObj(next.bindings.soulDefault) && next.bindings.soulDefault.conn === str(id)) next.bindings.soulDefault = null;
+  Object.keys(objOf(next.profiles)).forEach(function(n){
+    var p = next.profiles[n];
+    if(isObj(p) && p.conn === str(id)){ p.conn = null; p.dangling = true; }
+  });
+  if(!persist(next)) return false;
+  return {ok:true, id:str(id), reverted:reverted, chats:chats};
+}
+/* 拉取连接模型列表（W5 §4.2①/②）：Key 只发往该连接自己的 base（R-SEC-1），
+ * 成功后经 saveConn 落 v2（不直接写旧键；镜像由 persist 投影）。 */
+function fetchModels(id){
+  var s = v2State(), c = s && connOf(s, id);
+  if(getMode() !== "on") return Promise.reject(new Error("新版设置未启用"));
+  if(!c) return Promise.reject(new Error("连接不存在"));
+  if(!str(c.base) || !str(c.key)) return Promise.reject(new Error("先填好接口地址与 Key"));
+  var root = typeof window !== "undefined" ? window : {};
+  var hdr = typeof root.__apiHdr === "function" ? root.__apiHdr(str(c.base)) : {};
+  var f = typeof root.__apiFetch === "function" ? root.__apiFetch : (typeof fetch === "function" ? fetch : null);
+  if(typeof f !== "function") return Promise.reject(new Error("当前环境不支持拉取模型"));
+  return f(str(c.base).replace(/\/$/, "") + "/models",
+    {headers: Object.assign({"Authorization": "Bearer " + str(c.key)}, hdr || {})})
+    .then(function(resp){
+      if(!resp || !resp.ok){
+        return resp && resp.text ? resp.text().then(function(b){ throw new Error("HTTP " + resp.status + (b ? ": " + String(b).replace(/\s+/g, " ").slice(0, 140) : "")); }, function(){ throw new Error("HTTP " + (resp && resp.status)); }) : null;
+      }
+      return resp.json ? resp.json() : null;
+    })
+    .then(function(d){
+      if(d == null) throw new Error("接口无返回");
+      var models = arrOf(d && d.data).map(function(m){ return m && m.id; }).filter(Boolean);
+      if(!models.length) throw new Error("接口未返回模型列表");
+      if(!saveConn({id:str(id), name:c.name, base:c.base, models:models})) throw new Error("保存模型列表失败");
+      return models;
+    });
+}
 /* 启动一致性校验（只读）：I1 / 悬空引用 / Key 读不出 / 镜像重投影漂移 / 11 用途新旧链差异。
  * 返回的条目只有 {kind, role}，不含 Key/base；环形缓冲最多 20 条（§3.5）。 */
 function checkV2(v2, sn){
@@ -871,6 +923,7 @@ return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:
     migrateV2:migrateV2, snapshot:snapshot, boot:boot, restoreBackup:restoreBackup, mig:migState,
     setMode:setMode, modeInfo:modeInfo, backupInfo:backupInfo, mirrorSig:mirrorSig,
     saveChat:saveChat, saveRole:saveRole, saveConn:saveConn, saveParams:saveParams, saveBinding:saveBinding,
+    removeConn:removeConn, fetchModels:fetchModels,
     projection:projection, mirror:mirrorRead, check:checkNow, checkV2:checkV2,
     alerts:alertList, shadow:shadowSummary, ALERT_MAX:V2_ALERT_MAX,
     BAK_KEY:V2_BAK_KEY, BAK_LAST_KEY:V2_BAK_LAST_KEY, MIG_KEY:V2_MIG_KEY}};

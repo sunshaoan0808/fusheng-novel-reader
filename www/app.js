@@ -182,6 +182,7 @@ const aiLogHintTxt = (aiLogHint && (aiLogHint.unseen >= 8 || aiLogHint.openHigh 
  * 可用性以 getCfg() 为准：它已把「chat 用途指派」合并进 base/key，
  * 所以这里只判 c.key（旧表单有 Key 或 chat 用途已指派，任一成立即视为可用）。 */
 const hasKey = !!(c && c.key);
+/* llm-v2 W5：mode=on 走新版「模型」节（rp/llm_ui.js），legacy/shadow 保持旧三卡 */ const v2on = !!((typeof LLM !== "undefined") && LLM.v2 && LLM.v2.mode() === "on");
 const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 + `<div class="setcard" id="api_cfg_card">`
 + (hasKey ? "" : `<div class="keyneed">⚠️ 先配这里才能聊天</div>`)
@@ -231,9 +232,9 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <input id="c_voice" placeholder="alloy" value="${esc(c.ttsVoice||"")}"></div>
 <div class="btnrow"><button class="btn" id="btn_save_cfg" data-label="保存" onclick="saveCfgUI()">保存</button></div>
 </div>`;
-var __qcfgCard = (typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "";
+var __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
-+ (hasKey ? "" : apiSecHTML)
++ (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard()
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",15)} 命名主题</h3>
@@ -260,8 +261,8 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>` + `<h2 class="sec setsec">安全</h2>
 <div class="setcard"><h3>${icon("check",15)} 应用锁</h3>
 <div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
-<div id="pinset" style="margin-top:8px"></div></div>` + (hasKey ? apiSecHTML : "")
-+ `<div class="setcard" id="llm_roles_box"></div>` + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") + (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : "") +`<h2 class="sec setsec">RP 引擎</h2>
+<div id="pinset" style="margin-top:8px"></div></div>` + (v2on ? "" : (hasKey ? apiSecHTML : ""))
++ (v2on ? "" : `<div class="setcard" id="llm_roles_box"></div>`) + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : "")) +`<h2 class="sec setsec">RP 引擎</h2>
 <div class="setcard"><h3>基础</h3>
 <div class="field"><label>${icon("user",15)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>
@@ -393,7 +394,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 (function(){
 const rc = getRpCfg();
 document.getElementById("r_ctx").value = rc.maxContext;
-if(typeof LLM_ROLES_UI!=="undefined"){ const lb=document.getElementById("llm_roles_box"); if(lb) LLM_ROLES_UI.mount(lb); }
+if(v2on && typeof LLM_UI!=="undefined"){ const vb=document.getElementById("llm_v2_box"); if(vb) LLM_UI.mount(vb); } else if(typeof LLM_ROLES_UI!=="undefined"){ const lb=document.getElementById("llm_roles_box"); if(lb) LLM_ROLES_UI.mount(lb); }
 document.getElementById("r_resp").value = rc.respTokens;
 document.getElementById("r_summ").value = rc.summaryModel||"";
 document.getElementById("r_temp").value = rc.temperature;
@@ -476,7 +477,7 @@ renderHbLog();
 renderPinSettings();
 try{ if(typeof renderModelTags === "function") renderModelTags(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* Tier2 #18 */
 const c = getCfg();
-if(c.base && c.key){ fetchModels(true); }
+if(c.base && c.key && document.getElementById("c_base")){ fetchModels(true); } /* W5：mode=on 无旧主表单，跳过自动拉取 */
 else {
 try{
 const cached = JSON.parse(localStorage.getItem("nd_models")||"[]");
@@ -492,7 +493,7 @@ settingsBindDirty();
  * 否则滚动位置会被随后的插入顶偏。 */
 if(focus === "api"){
 const focusApiCard = ()=>{
-const card = document.getElementById("api_cfg_card");
+const card = document.getElementById("api_cfg_card") || document.getElementById("llm_v2_box");
 if(!card) return;
 try{ card.classList.add("keyfocus"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(card.scrollIntoView) card.scrollIntoView({block:"start"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
