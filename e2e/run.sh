@@ -17,4 +17,7 @@ E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/cast-collect.mjs
 S2=$?
 E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/animation.mjs
 S3=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ]
+# 配角调度默认开：导演点名 -> 群聊配角真实出场 + 蒸馏简要注入
+E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/npccast-default.mjs
+S4=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ]

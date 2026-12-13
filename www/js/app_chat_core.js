@@ -36,7 +36,7 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   memCycle:10, memPoolRatio:"50/30/20",
   memWindowN:60, /* Tier2 #12 新聊天记忆窗口, 默认 60 条 */
   ppaMode:"key", ppaModel:"",
-  director:true, directorTier:"sentinel", directorStyle:"slowburn", directorEvery:5, directorStale:8, directorModel:"", npcCast:false}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
+  director:true, directorTier:"sentinel", directorStyle:"slowburn", directorEvery:5, directorStale:8, directorModel:"", npcCast:true}, (function(){ try{ return JSON.parse(localStorage.getItem(RPCFG_KEY)||"{}") || {}; }catch(e){ return {}; } })());
 const saveRpCfg = (c)=>{ try{ localStorage.setItem(RPCFG_KEY, JSON.stringify(c)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，RP 设置未保存" : "RP 设置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 /* 2026-11-23 一次性迁移: respTokens 旧默认 512 → 2000。
  * getRpCfg 是「默认值 ← 存量配置」合并, 存量用户在设置里存过整份配置,
@@ -86,6 +86,23 @@ function migrateRpCfgOptCardsOnce(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 migrateRpCfgOptCardsOnce();
+/* 2026-12-13 一次性迁移: npcCast 旧默认 false → true（配角调度改默认开）。
+ * getRpCfg 同样是「默认值 ← 存量配置」合并, 老用户在设置里存过整份配置,
+ * 存下来的 false 会一直盖住新默认。存储里无法回溯区分「从没碰过开关」与
+ * 「主动关掉」, 所以：
+ *   - 没有 _migNpcCastOn 标记的存量 false 一律翻成 true（迁移一次）；
+ *   - 迁移后用户仍可在设置页关掉; 保存会写回 false + 标记, 之后永不再翻。
+ * 标记放在配置对象内部, 与 _migResp2000/_migCtx32k 同口径; 无存量不落盘。 */
+function migrateRpCfgNpcCastOnce(){
+  try{
+    const raw = JSON.parse(localStorage.getItem(RPCFG_KEY) || "null");
+    if(!raw || raw._migNpcCastOn) return;
+    if(raw.npcCast === false) raw.npcCast = true;
+    raw._migNpcCastOn = 1;
+    localStorage.setItem(RPCFG_KEY, JSON.stringify(raw));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+migrateRpCfgNpcCastOnce();
 /* v37: 解析当前绑定的 ST 预设对象(未绑定返回 null); 传给 prompt 构建做预设组装 */
 /* v43 (2026-12-06): 按聊天绑定。返回当前会话的 chatId（与 nd_temp_/nd_maxtok_
  * 同口径；群聊用成员名拼 key），不在聊天上下文时返回 null（只走全局）。 */

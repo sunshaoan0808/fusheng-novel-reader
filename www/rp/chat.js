@@ -1779,7 +1779,7 @@ async function sendGroup(runId, members, speakers, text, opts){
       RP_WORLDSIM.onUserMessage(groupKey(runId, members), {novel: run.novel});
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 导演系统：群聊每轮只跑一次导演（不是每位发言人一次），指令分发给各发言人 */
-  /* 配角调度 (S6): 开关 npcCast 默认关 —— 关着时整条 NPC 链路（名单/点名/注入）
+  /* 配角调度 (S6): 开关 npcCast 默认开 —— 关着时整条 NPC 链路（名单/点名/注入）
    * 都不启动，导演 prompt 也不带名单，行为与旧版一致。
    * 开时：可调度名单 = 非 thin、非群成员的 cast 成员，且 bonds 为空或挂在
    * 本群在场重点角色上；最多 10 个，控 token。 */

@@ -49,6 +49,7 @@ console.log("case: legacy user A (old defaults)");
     out.respTokens = cfg.respTokens; out.maxContext = cfg.maxContext; out.temperature = cfg.temperature;
     const raw = JSON.parse(localStorage.getItem("nd_rp_cfg_v1"));
     out.migMarks = !!raw._migResp2000 && !!raw._migCtx32k;
+    out.npcCast = cfg.npcCast; out.npcMark = !!raw._migNpcCastOn;
     out.providers = LLM_ROLES.getProviders().length;
     const roles = LLM_ROLES.getRoles();
     out.roleChat = roles.chat && roles.chat.model;
@@ -66,6 +67,8 @@ console.log("case: legacy user A (old defaults)");
   t("maxContext 8192 → 32768", r.maxContext === 32768, r);
   t("用户自设 temperature 0.7 不被动", r.temperature === 0.7, r);
   t("迁移标记落盘", r.migMarks, r);
+  t("老配置没有 npcCast 键：配角调度默认开", r.npcCast === true, r);
+  t("npcCast 迁移标记落盘", r.npcMark, r);
   t("厂家表自动迁移 ≥1", r.providers >= 1, r);
   t("对话指派 = 旧主模型", r.roleChat === "old-model", r);
   t("蒸馏指派 = 仅覆盖的模型名（共用主接口）", r.roleDistill === "deepseek/deepseek-v4.1-flash", r);
@@ -113,6 +116,56 @@ console.log("case: corrupted history");
   await page.waitForTimeout(600);
   const alive = await page.evaluate(() => !!document.querySelector("#chatlog") && document.body.textContent.length > 50);
   t("坏数据下 App 仍可用", alive, {});
+  t("无未捕获异常", errors.length === 0, errors);
+  await ctx.close();
+}
+
+/* 用例 D：npcCast 旧默认 false → true；迁移后用户主动关掉保持关 */
+console.log("case: npcCast default-on migration");
+{
+  const { ctx, page, errors } = await boot(browser, {
+    nd_onboarded: "1",
+    nd_rp_cfg_v1: JSON.stringify({ npcCast: false, respTokens: 2000, maxContext: 32768 }),
+  });
+  const r = await page.evaluate(() => {
+    const cfg = getRpCfg();
+    const raw = JSON.parse(localStorage.getItem("nd_rp_cfg_v1"));
+    return { npcCast: cfg.npcCast, mark: raw._migNpcCastOn };
+  });
+  t("存量 false 无标记：迁移为开", r.npcCast === true, r);
+  t("一次性迁移标记落盘", r.mark === 1, r);
+  t("无未捕获异常", errors.length === 0, errors);
+  await ctx.close();
+}
+{
+  const { ctx, page, errors } = await boot(browser, {
+    nd_onboarded: "1",
+    nd_rp_cfg_v1: JSON.stringify({ npcCast: false, _migNpcCastOn: 1 }),
+  });
+  const v = await page.evaluate(() => getRpCfg().npcCast);
+  t("迁移后用户关掉：false 保持（设置页开关仍可关）", v === false, v);
+  t("无未捕获异常", errors.length === 0, errors);
+  await ctx.close();
+}
+/* 新装用户：设置页默认勾上，首次保存关掉也要落标记，重载后不得被迁移翻回 */
+{
+  const { ctx, page, errors } = await boot(browser, { nd_onboarded: "1" });
+  await page.evaluate(() => setNav("settings"));
+  await page.waitForFunction(() => !!document.getElementById("r_dir_npccast"), null, { timeout: 15000 });
+  const checked = await page.evaluate(() => document.getElementById("r_dir_npccast").checked);
+  t("新装设置页默认勾上配角调度", checked === true, checked);
+  await page.evaluate(() => { document.getElementById("r_dir_npccast").checked = false; saveRpCfgUI(); });
+  const saved = await page.evaluate(() => ({
+    on: getRpCfg().npcCast,
+    raw: JSON.parse(localStorage.getItem("nd_rp_cfg_v1") || "{}"),
+  }));
+  t("设置页关掉立即落盘 false", saved.on === false && saved.raw.npcCast === false, saved);
+  t("首次保存补写迁移标记", saved.raw._migNpcCastOn === 1, saved.raw);
+  await page.reload();
+  await page.waitForFunction(() => typeof getRpCfg === "function", null, { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const after = await page.evaluate(() => getRpCfg().npcCast);
+  t("重载后保持关：设置页开关仍可关", after === false, after);
   t("无未捕获异常", errors.length === 0, errors);
   await ctx.close();
 }

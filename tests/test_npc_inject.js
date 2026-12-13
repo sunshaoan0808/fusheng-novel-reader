@@ -1,6 +1,6 @@
 /* S6 群聊配角点名 + NPC 注入接线回归（2026-12-12）。
  * 负例先红：改动前 group.js 无 findMentionedNpc；chat.js 无 _npcList/npcSpeaker；
- * memory.js 不剥 NPC 段；getRpCfg 无 npcCast。 */
+ * memory.js 不剥 NPC 段；getRpCfg 的 npcCast 现默认开。 */
 const fs = require("fs"), vm = require("vm");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
@@ -46,9 +46,11 @@ t("thin 配角不进调度", /m\.evidence === "thin"\) return false/.test(chat))
 t("NPC 链路受 npcCast 开关控制", /var castSched = cfg\.npcCast \?/.test(chat));
 t("群成员不重复进配角名单", /members\.indexOf\(m\.name\) >= 0\) return false/.test(chat));
 
-/* ---- 配置默认关 ---- */
+/* ---- 配置默认开 + UI 发送链路透传 ---- */
 const core = fs.readFileSync(WWW + "/js/app_chat_core.js", "utf8");
-t("getRpCfg 有 npcCast 且默认 false", /npcCast:false/.test(core));
+t("getRpCfg 有 npcCast 且默认 true", /npcCast:true/.test(core));
+const plot = fs.readFileSync(WWW + "/js/app_plotline.js", "utf8");
+t("发送 opts 把 npcCast 透传给 sendGroup", /npcCast: rcfg\.npcCast/.test(plot));
 
 console.log(`npc_inject: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
