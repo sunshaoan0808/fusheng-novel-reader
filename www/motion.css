@@ -27,7 +27,7 @@ html[data-motion="still"] *:active{transform:none !important;}
 .msgtools{transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);}
 
 .penwait-ink i{position:relative;}
-.penwait-ink i::after{content:"";position:absolute;inset:0;box-shadow:0 0 6px rgba(212,162,78,.45);border-radius:inherit;opacity:.5;}
+.penwait-ink i::after{content:"";position:absolute;inset:0;box-shadow:0 0 6px var(--gold-a50);border-radius:inherit;opacity:.5;}
 html[data-motion="still"] .polaroid.developing::after{display:none;}
 
 html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmode{animation:cardin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter) both;}

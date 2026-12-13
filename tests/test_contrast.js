@@ -20,7 +20,7 @@ function lum(hex){
 }
 function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05); }
 {
-  const TEXT = ["--ink", "--ink-dim", "--ink-faint", "--gold", "--gold-soft", "--gold-deep", "--red", "--green"];
+  const TEXT = ["--ink", "--ink-dim", "--ink-faint", "--gold", "--gold-soft", "--gold-deep", "--red", "--green", "--warn"];
   const BGS = ["--bg", "--bg2", "--card", "--card2"];
   const re = /\{id:"(\w+)", name:"[^"]+",(?: light:true,)? wp:\{[^}]*\}, desc:"[^"]*",\s*vars:\{(.*?)\}\}/gs;
   let m, themes = 0, worst = 99, worstDesc = "";

@@ -499,7 +499,7 @@ function stepDots(){
       /* 圆圈/字号比 style.css 的 .ds-dot/.ds-label 略放大（内联覆盖，不动样式表）；
        * 当前步再加一圈光晕 + 标签加粗，更醒目 */
       var dotStyle = "width:34px;height:34px;font-size:calc(14px * var(--fs))" +
-        (i === S.step ? ";box-shadow:0 0 0 3px rgba(212,162,78,.28)" : "");
+        (i === S.step ? ";box-shadow:0 0 0 3px var(--gold-a30)" : "");
       var labStyle = "font-size:calc(12px * var(--fs))" + (i === S.step ? ";font-weight:700" : "");
       return `<div class="dstep ${st}"><div class="ds-dot" style="${dotStyle}">${i < S.step ? "✓" : (i+1)}</div><div class="ds-label" style="${labStyle}">${l}</div></div>` +
         (i < labels.length - 1 ? `<div class="ds-line ${i < S.step ? "done" : ""}" style="margin-top:17px"></div>` : "");

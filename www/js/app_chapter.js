@@ -79,7 +79,7 @@ function updateChapterBadge(){
     secs.map(function(s, i){
       var active = i === cur;
       return `<div class="card card--tap${active?"":""}" onclick="setChapterIdx(${jq(i)});chapterPicker()"
-        style="cursor:pointer;${active?"border-color:var(--gold-deep);background:rgba(212,162,78,.08)":""}">
+        style="cursor:pointer;${active?"border-color:var(--gold-deep);background:var(--gold-a08)":""}">
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:calc(12px * var(--fs));color:var(--gold);white-space:nowrap">第${i+1}章</span>
           <span style="font-size:calc(14px * var(--fs));flex:1">${esc(s.title||("章节"+(i+1)))}</span>

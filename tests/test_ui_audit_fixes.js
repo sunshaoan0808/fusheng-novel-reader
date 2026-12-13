@@ -97,10 +97,10 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("书架信息区金线", /\.bw-info::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
   t("run 横幅无淡入+底色占位", /\.runbanner\{[^}]*background:var\(--card2\)/.test(css) && !/\.runbanner img\{[^}]*animation:/.test(css));
   /* 己 装裱 + 墨点 */
-  t("大图装裱留白+金线", /\.charhero\{[^}]*padding:10px[^}]*inset 0 0 0 1px rgba\(212,162,78/.test(css));
+  t("大图装裱留白+金线", /\.charhero\{[^}]*padding:10px[^}]*inset 0 0 0 1px (rgba\(212,162,78|var\(--gold-a\d+\))/.test(css));
   t("时间线墨点", /\.tl-item:before\{[^}]*radial-gradient\(circle at 35% 32%/.test(css));
   /* 庚 玻璃补完 */
-  t("顶栏金线", /#topbar\{[^}]*border-bottom:1px solid rgba\(212,162,78,\.18\)/.test(css));
+  t("顶栏金线", /#topbar\{[^}]*border-bottom:1px solid (rgba\(212,162,78,\.18\)|var\(--gold-a16\))/.test(css));
   t("聊天顶栏毛玻璃", /body\.chatmode \.chathead\{[^}]*backdrop-filter:(blur\(\d+px\)|var\(--mat-chrome\))/.test(css) && /--mat-chrome:blur\(\d+px\)/.test(css));
   t("底栏 blur 带饱和", /#mainnav\{[^}]*backdrop-filter:(blur\(\d+px\) saturate|var\(--mat-chrome\))/.test(css) && /--mat-chrome:blur\(\d+px\) saturate/.test(css));
   /* 辛 空状态题跋 */

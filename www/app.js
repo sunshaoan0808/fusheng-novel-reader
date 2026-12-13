@@ -2244,7 +2244,7 @@ window.travEventPick = (i)=>{
   /* 高亮选中 */
   document.querySelectorAll("#travEventList .kvline").forEach((el,idx)=>{
     el.style.borderColor = idx===i ? "var(--gold-deep)" : "var(--line-soft)";
-    el.style.background = idx===i ? "rgba(212,162,78,.08)" : "";
+    el.style.background = idx===i ? "var(--gold-a08)" : "";
   });
   rpToast("已选事件");
 };
