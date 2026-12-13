@@ -331,9 +331,10 @@ t("群聊回复判分：答对记证据并推进复习卡，线程只接一条�
   assert.equal(ev[0].kpId, "kp1");
   assert.equal(ev[0].verdict, "correct");
   const card = s.reviews.filter(x => x.kpId === "kp1")[0];
-  assert.equal(card.lastGrade, "remember", "复习卡状态推进");
-  assert.equal(card.interval, 2);
-  assert.equal(card.due, NOW + 10 + 2 * DAY);
+  assert.equal(card.lastResult, "correct", "客观结果单独记录");
+  assert.equal(card.lastGrade, undefined, "客观结果不冒充自评");
+  assert.equal(card.interval, 3, "客观正确走统一阶梯 1→3");
+  assert.equal(card.due, env.E.reviewDueAt(NOW + 10, 3));
   assert.equal(env.E.reviewThreadForGroup(RUN, [TUTOR, "林冲"]), null, "答完线程关闭");
   const r2 = await env.E.reviewAnswer("doe-interaction", "再说一句", NOW + 11);
   assert.equal(r2.handled, false, "关闭后同修不接管普通群聊");
@@ -354,8 +355,10 @@ t("群聊回复判分：答错只记证据不改复习卡；无 LLM 明确未判
   const s = wrong.E.load();
   assert.equal(s.evidence.filter(e => e.mode === "review").length, 1);
   const card = s.reviews.filter(x => x.kpId === "kp1")[0];
-  assert.equal(card.interval, 1, "答错不推进复习卡");
+  assert.equal(card.interval, 1, "答错重置为 1 天");
+  assert.equal(card.lastResult, "wrong", "客观答错单独记录");
   assert.equal(card.lastGrade, undefined);
+  assert.equal(card.due, wrong.E.reviewDueAt(NOW + 10, 1), "答错也有下次排期");
   assert(r.reply.content.includes("没接住"));
 
   const base2 = loadEngine({ role: false });
@@ -402,13 +405,14 @@ t("开关关：默认开，关掉后不往群聊发，落 off 状态", async () 
   assert.equal(env.E.reviewChatOn(), true);
 });
 
-t("无群聊降级：不报错不发消息，课后卡仍在", async () => {
+t("无群聊降级：不报错不发消息，落到导师本地课后卡", async () => {
   const env = loadEngine({ role: false });
   seedWorld(env.store);
   seedCompleted(env.E, NOW);
   const r = await env.E.reviewAfterClass("doe-interaction", NOW);
   assert.equal(r.skipped, "no-group");
-  assert.equal(env.E.reviewChatOf("doe-interaction").status, "no-group");
+  assert.equal(env.E.reviewChatOf("doe-interaction").status, "inbox");
+  assert.equal(env.E.afterInboxFor("doe-interaction").length, 1, "无群也留一条本地导师留言");
   const s = env.E.load();
   assert(s.afterCard && s.afterCard.conclusion, "课后卡照旧生成");
 });

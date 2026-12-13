@@ -122,7 +122,7 @@ t("开放题：LLM 失败返回 unjudged，不置 stuck、不推进，提示重�
   const r = await E.answer("我自己的理解", 10001);
   assert.equal(r.verdict, "unjudged");
   assert.equal(r.ok, false);
-  assert(r.feedback.includes("LLM 判分失败"), r.feedback);
+  assert(r.feedback.includes("待验证") || r.feedback.includes("判分暂时不可用"), r.feedback);
   const after = E.load();
   assert.equal(after.stepIndex, before.stepIndex, "不推进");
   assert.notEqual(after.kps.kp1.state, "stuck", "LLM 故障不能把开放题判成卡住");

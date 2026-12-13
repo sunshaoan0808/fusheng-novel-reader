@@ -102,7 +102,9 @@ function seedProfile(E, now){
     { kpId: "kp1", stepId: "kp1s1", question: "q", answer: "x", verdict: "partial", mode: "self", ts: hourAt(now, 10) },
     { kpId: "kp1", stepId: "kp1s2", question: "q", answer: "x", verdict: "wrong", mode: "self", ts: hourAt(now, 14) },
     { kpId: "kp2", stepId: "kp2s1", question: "q", answer: "y", verdict: "wrong", mode: "self", ts: hourAt(now, 20) },
-    { kpId: "kp2", stepId: "kp2s2", question: "q", answer: "ok", verdict: "correct", mode: "self", ts: hourAt(now, 11) }
+    { kpId: "kp2", stepId: "kp2s2", question: "q", answer: "ok", verdict: "correct", mode: "self", ts: hourAt(now, 11) },
+    { kpId: "kp1", stepId: "kp1s1", question: "q", answer: "独立答对", verdict: "correct", mode: "self", independent: true, hintLevel: 0, wasExplained: false, ts: now - 2 * DAY },
+    { kpId: "kp1", stepId: "review", question: "q", answer: "隔日复习", verdict: "correct", mode: "review", independent: true, ts: now - DAY }
   ];
   s.updatedAt = now;
   E.save(s);
@@ -154,7 +156,7 @@ t("画像聚合：总知识点/已掌握/待复习/提示层级/卡住点/闪卡
   assert.equal(p.activity.streak, 3);
   assert.equal(p.activity.peakLabel, "上午");
   assert.equal(p.activity.slots.morning, 4, "9/10/11 点作答 + 9 点复习");
-  assert.equal(p.activity.slots.afternoon, 2);
+  assert.equal(p.activity.slots.afternoon, 4, "下午作答 + 两条掌握夹具证据");
   assert.equal(p.activity.slots.evening, 3);
 
   assert.equal(p.recentCourses.length, 1);

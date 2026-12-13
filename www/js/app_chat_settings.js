@@ -1135,23 +1135,52 @@ function hbHeartbeatMaterial(key, runId, name){
   return {promises: [], continuation: "", scene: ""};
 }
 /* 主动消息投递：写回它被检查的那段会话（target.key），不跟当前 CHAT 走。
- * 当前不在那段会话时只落盘，不抢渲；60 秒内同一句不重复落。 */
+ * 当前不在那段会话时只落盘，不抢渲；60 秒内同一句不重复落。
+ * P0-10：带 hbReminderId 写入；只有 saveHist 确认 durableSaved 后才 ack
+ * 提醒账本，历史写失败不算送达。同 reminderId 已在历史里时只补 ack。 */
 function hbDeliver(target, r){
   try{
     if(!target || !target.key || !r || !r.ok || !r.need || !r.message) return false;
     var h = getHistSafe(target.key);
     if(!Array.isArray(h)) h = [];
     var text = String(r.message).slice(0, 300);
+    var rid = String(r.reminderId || "");
+    /* 已存但上次 ack 失败的场景：消息里有 hbReminderId，补 ack 后直接返回，不重发。 */
+    if(rid){
+      var already = h.filter(function(m){ return m && !m.unsaved && (m.hbReminderId === rid || m.hbMessageId === rid); })[0];
+      if(already){
+        try{
+          if(typeof ND_STUDY !== "undefined" && ND_STUDY && typeof ND_STUDY.ackReminder === "function")
+            ND_STUDY.ackReminder(rid, {messageId:already.hbMessageId || r.messageId, now:Date.now(), taskId:r.taskId, tutor:r.tutor});
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        return true;
+      }
+    }
     var last = h[h.length - 1];
     if(last && last.role === "assistant" && last.proactive
       && String(last.content || "") === text && Date.now() - (parseInt(last.ts, 10) || 0) < 60000) return false;
     var msg = {role: "assistant", content: text, proactive: true, ts: Date.now(),
       hbType: r.type || "", hbDie: parseInt(r.die, 10) || 0};
+    if(rid){ msg.hbReminderId = rid; msg.hbMessageId = String(r.messageId || ("msg-" + rid)); }
+    if(r.taskId) msg.hbTaskId = String(r.taskId);
+    if(r.tutor) msg.hbTutor = r.tutor;
     if(r.study && ((parseInt(r.study.due, 10) || 0) > 0
       || (r.study.unfinished && r.study.unfinished.id)
       || (r.study.habit && r.study.habit.id))) msg.studyEntry = r.study;
     h.push(msg);
-    saveHist(target.key, h);
+    var saved = saveHist(target.key, h);
+    var durable = !saved || saved.durableSaved !== false;
+    if(!durable){
+      /* 历史没落盘：标记 unsaved（内存里可继续看，但不算送达、不补 ack）。 */
+      msg.unsaved = true;
+      return false;
+    }
+    if(rid){
+      try{
+        if(typeof ND_STUDY !== "undefined" && ND_STUDY && typeof ND_STUDY.ackReminder === "function")
+          ND_STUDY.ackReminder(rid, {messageId:msg.hbMessageId, now:Date.now(), taskId:r.taskId, tutor:r.tutor});
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
     if(typeof chatHistKey === "function" && chatHistKey() === target.key && typeof renderChat === "function")
       renderChat(true);
     return true;
@@ -1213,7 +1242,7 @@ const model = hbCheapModel() || cfg.model;
 if(!(await uiConfirm("掷一次骰子", "先掷 d10：1-3 这次不打扰；掷中才用「" + esc(model||"默认模型") + "」生成一条主动消息并放回「" + esc(target.name) + "」的聊天里。", "掷骰子"))) return;
 try{
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
-const r = await RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
+const r = await RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});
 try{ renderHbLog(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1243,7 +1272,7 @@ const target = hbTargetChat();
 if(!target || !target.key) return;
 const model = hbCheapModel() || cfg.model;
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
-RP_HB.runCheck({charName: target.name, hist: getHistSafe(target.key), model: model,
+RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
 complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)})
 .then(r=>{

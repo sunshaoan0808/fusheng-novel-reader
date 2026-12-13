@@ -180,14 +180,79 @@ function studyBriefText(summary, alreadyReminded){
   return parts.join("\n") + "\n【节奏】" + extra.join("；") + "。";
 }
 
-/* 计算本次 heartbeat 是否/如何注入同修摘要（纯决策 + 到期复习日期守卫）。
- * 返回 {text, summary, due, unfinished, alreadyReminded, marked}；text 为空表示不注入。 */
-function studyInjection(now){
+/* 计算本次 heartbeat 是否/如何注入同修摘要。
+ * P0-10：不再各自聚合，改读 ND_STUDY.reminderCandidate（内部 getTodaySlice），
+ * 选一条可行动任务并绑定 reminderId/taskId/导师；同日总量去重在账本里。
+ * opts = {history, roleName, quiet, minuteBudget, reviewBudget}
+ * 返回 {text, reminderId, messageId, taskId, tutor, due, unfinished, habit, marked}；
+ * text 为空表示不注入。决策阶段不 ack，需等聊天历史真正写盘后调 ND_STUDY.ackReminder。 */
+function studyInjection(now, opts){
   now = now == null ? Date.now() : now;
+  opts = opts || {};
   var cfg = getCfg();
   if(cfg.studyRemind === false) return { text: "", skipped: "off" };
-  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueSummary !== "function")
-    return { text: "", skipped: "no-engine" };
+  /* 提醒总开关/安静时段：不请求同修文案；普通剧情心跳仍由调用方决定。 */
+  try{
+    if(typeof RP_AMBIENT !== "undefined" && RP_AMBIENT){
+      if(typeof RP_AMBIENT.enabled === "function" && !RP_AMBIENT.enabled())
+        return { text: "", skipped: "off" };
+    }
+  }catch(e){ /* 门控模块异常时继续走同修决策 */ }
+  var quiet = opts.quiet;
+  if(quiet == null){
+    try{
+      if(typeof RP_AMBIENT !== "undefined" && RP_AMBIENT && typeof RP_AMBIENT.isQuiet === "function")
+        quiet = !!RP_AMBIENT.isQuiet(now);
+    }catch(e){ quiet = false; }
+  }
+  if(quiet) return { text: "", skipped: "quiet" };
+  if(typeof ND_STUDY === "undefined") return { text: "", skipped: "no-engine" };
+
+  if(typeof ND_STUDY.reminderCandidate === "function"){
+    var cand = null;
+    try{
+      cand = ND_STUDY.reminderCandidate({
+        now: now, channel: "heartbeat", history: opts.history,
+        roleName: opts.roleName, minuteBudget: opts.minuteBudget, reviewBudget: opts.reviewBudget
+      });
+    }catch(e){ return { text: "", skipped: "error" }; }
+    if(!cand || !cand.ok)
+      return { text: "", skipped: (cand && cand.skipped) || "empty", candidate: cand || null };
+    var task = cand.task || {};
+    var study = {
+      due: task.kind === "review" ? Math.max(1, parseInt(cand.slice && cand.slice.reviewsDue, 10) || 1) : 0,
+      unfinished: task.kind === "lesson" ? {
+        id: (task.target && task.target.courseId) || "", title: task.title || "",
+        step: Math.max(0, parseInt(task.done, 10) || 0), total: Math.max(0, parseInt(task.total, 10) || 0),
+        pct: Math.max(0, parseInt(task.pct, 10) || 0)
+      } : null,
+      habit: task.kind === "habit" ? {
+        id: (task.target && task.target.courseId) || "", title: task.title || "",
+        streak: Math.max(0, parseInt(task.streak, 10) || 0)
+      } : null,
+      taskId: cand.taskId, tutor: cand.tutor, reminderId: cand.reminderId,
+      messageId: cand.messageId, dueLocalDate: cand.dayKey
+    };
+    return {
+      text: cand.text,
+      summary: null,
+      reminderId: cand.reminderId,
+      messageId: cand.messageId,
+      taskId: cand.taskId,
+      tutor: cand.tutor,
+      task: cand.task,
+      due: study.due,
+      unfinished: study.unfinished,
+      habit: study.habit,
+      alreadyReminded: false,
+      marked: false,
+      pendingDue: 0,
+      study: study
+    };
+  }
+
+  /* 兼容旧引擎（没有账本）：沿用 dueSummary 的只读摘要，仍不在此处消耗守卫。 */
+  if(typeof ND_STUDY.dueSummary !== "function") return { text: "", skipped: "no-engine" };
   var summary = null;
   try{ summary = ND_STUDY.dueSummary(now); }
   catch(e){ return { text: "", skipped: "error" }; }
@@ -202,8 +267,6 @@ function studyInjection(now){
   var text = studyBriefText(summary, already);
   if(!text) return { text: "", summary: summary, alreadyReminded: already, skipped: "already-reminded" };
   var injectedDue = (due > 0 && !already) ? due : 0;
-  /* 这里只决策、不消耗守卫：runCheck 在模型成功投递（need=true 且有 message）后才落盘，
-   * 否则 LLM 失败/角色选择沉默会把当天的到期复习提醒吃掉。 */
   return {
     text: text,
     summary: summary,
@@ -263,7 +326,13 @@ async function runCheck(opts){
   if(typeof opts.studyText === "string"){
     studyText = opts.studyText;
   } else if(wantStudy && opts.study !== false){
-    studyInfo = studyInjection(opts.now == null ? Date.now() : opts.now);
+    studyInfo = studyInjection(opts.now == null ? Date.now() : opts.now, {
+      history: opts.hist,
+      roleName: opts.roleName,
+      quiet: opts.quiet,
+      minuteBudget: opts.minuteBudget,
+      reviewBudget: opts.reviewBudget
+    });
     studyText = studyInfo.text || "";
     if(!studyText) studyInfo = null;
   }
@@ -287,14 +356,13 @@ async function runCheck(opts){
   }
   var r = parseResult(raw);
   if(!r) return {ok: false, error: "模型输出解析失败", die: dice ? dice.die : 0, type: type};
-  /* 只有真正会投递的消息才消耗「到期复习」当日守卫。 */
   var delivered = !!(r.need && r.message);
-  if(delivered && studyInfo && studyInfo.pendingDue > 0
-    && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.markReminded === "function"){
-    try{ ND_STUDY.markReminded(opts.now == null ? Date.now() : opts.now); }catch(e){ /* ignore */ }
-  }
+  /* P0-10：这里不再 ack/写日期守卫。runCheck 只返回候选消息与 reminderId；
+   * 实际消费方把消息写进聊天历史并确认落盘后，才调 ND_STUDY.ackReminder。
+   * 模型失败、角色沉默、历史写失败都不会吃掉当天额度。 */
   var entry = {ts: Date.now(), need: r.need, message: r.message, items: items.slice(),
-    die: dice ? dice.die : 0, type: type || "", send: delivered};
+    die: dice ? dice.die : 0, type: type || "", send: delivered,
+    reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : ""};
   var c2 = getCfg();
   c2.log = (c2.log || []).concat([entry]).slice(-10);
   c2.lastCheck = Date.now();
@@ -307,11 +375,22 @@ async function runCheck(opts){
     send: delivered,
     die: dice ? dice.die : 0,
     type: type || "",
-    study: studyInfo ? {
+    reminderId: studyInfo && studyInfo.reminderId ? studyInfo.reminderId : "",
+    messageId: studyInfo && studyInfo.messageId ? studyInfo.messageId : "",
+    taskId: studyInfo && studyInfo.taskId ? studyInfo.taskId : "",
+    tutor: studyInfo && studyInfo.tutor ? studyInfo.tutor : null,
+    study: studyInfo && studyInfo.study ? {
+      due: (studyInfo.study && studyInfo.study.due) || 0,
+      unfinished: (studyInfo.study && studyInfo.study.unfinished) || null,
+      habit: (studyInfo.study && studyInfo.study.habit) || null,
+      taskId: (studyInfo.study && studyInfo.study.taskId) || "",
+      tutor: (studyInfo.study && studyInfo.study.tutor) || null,
+      reminderId: (studyInfo.study && studyInfo.study.reminderId) || ""
+    } : (studyInfo ? {
       due: studyInfo.due || 0,
       unfinished: studyInfo.unfinished || null,
       habit: studyInfo.habit || null,
-    } : null,
+    } : null),
   };
 }
 

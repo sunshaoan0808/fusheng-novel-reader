@@ -190,6 +190,67 @@ const submitted = await page.evaluate(() => ({
 }));
 t("Ctrl+Enter 触发提交（草稿清空或出现判定反馈）", submitted.shared || submitted.feedback.length > 0 || submitted.attempts !== attemptsBefore);
 
+/* 8) P0-11：320px + 字号 1.3 无横向溢出，问题与输入仍可用 */
+await page.setViewportSize({ width: 320, height: 800 });
+await page.evaluate(() => document.documentElement.style.setProperty("--fs", "1.3"));
+await page.waitForTimeout(300);
+const narrow = await page.evaluate(() => {
+  const q = document.querySelector(".study-q");
+  const ta = document.getElementById("studyInput");
+  const nav = document.getElementById("mainnav");
+  const tb = ta ? ta.getBoundingClientRect() : null;
+  return {
+    docW: document.documentElement.scrollWidth, vw: innerWidth,
+    qfs: q ? parseFloat(getComputedStyle(q).fontSize) : 0,
+    qText: q ? q.textContent : "",
+    taW: tb ? tb.width : 0,
+    taBottom: tb ? tb.bottom : 0,
+    navTop: nav ? nav.getBoundingClientRect().top : innerHeight
+  };
+});
+t("320px 字号 1.3 无横向溢出", narrow.docW <= narrow.vw + 1);
+t("320px 问题字号仍 ≥15px", narrow.qfs >= 15);
+t("320px 问题正文未被截断", narrow.qText.includes("变化量是多少"));
+t("320px 输入栏有可用宽度且不压底栏", narrow.taW >= 120 && narrow.taBottom <= narrow.navTop + 1);
+
+/* 9) 软键盘近似：视口高度压到 520，问题与输入仍在可见区 */
+await page.setViewportSize({ width: 360, height: 520 });
+await page.evaluate(() => { if (window.__studyViewportSync) window.__studyViewportSync(); });
+await page.waitForTimeout(250);
+const keyboard = await page.evaluate(() => {
+  const chat = document.getElementById("studyChat");
+  const q = document.querySelector(".study-q");
+  const ta = document.getElementById("studyInput");
+  const nav = document.getElementById("mainnav");
+  const cb = chat ? chat.getBoundingClientRect() : null;
+  const qb = q ? q.getBoundingClientRect() : null;
+  const tb = ta ? ta.getBoundingClientRect() : null;
+  return {
+    qVisible: !!(cb && qb && qb.bottom > cb.top && qb.top < cb.bottom),
+    taVisible: !!(tb && tb.top >= 0 && tb.bottom <= (nav ? nav.getBoundingClientRect().top : innerHeight) + 1),
+    docH: document.documentElement.scrollHeight, vh: innerHeight
+  };
+});
+t("视口变矮后当前问题仍在对话区可见", keyboard.qVisible);
+t("视口变矮后输入栏仍在底栏之上", keyboard.taVisible);
+t("视口变矮不产生整页纵向滚动", keyboard.docH <= keyboard.vh + 1);
+
+/* 10) 离开课堂无残态：studymode 清除；再进入仍回到课堂 */
+await page.evaluate(() => setNav("product"));
+await page.waitForTimeout(250);
+const left = await page.evaluate(() => ({
+  studymode: document.body.classList.contains("studymode"),
+  immersive: document.body.classList.contains("immersive")
+}));
+t("离开课堂清除 studymode/immersive", left.studymode === false && left.immersive === false);
+await page.evaluate(() => showStudy());
+await page.waitForTimeout(300);
+const backIn = await page.evaluate(() => ({
+  studymode: document.body.classList.contains("studymode"),
+  hasChat: !!document.getElementById("studyChat")
+}));
+t("再进入课堂恢复整屏布局", backIn.studymode && backIn.hasChat);
+
 t("无页面脚本异常", errors.length === 0);
 
 await browser.close();
