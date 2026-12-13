@@ -2004,10 +2004,22 @@ async function sendTraverse(travId, text, opts){
   var cardHint = "穿越世界";
   await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
-  var memPrompt = RP_MEM.renderPrompt(RP_MEM.get("trav", travId));
 
   var budget = opts.budget || {};
   if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
+  /* Q1: 穿越整理写的是 LeanMem 三库(profile3/event3/record3), 旧 renderPrompt 只读
+   * short/long, 整理成功也召回不到人名/事件。与单聊同源走三池预算渲染;
+   * 只有 renderBudgeted 不存在(老测试上下文)时才退回旧渲染。 */
+  var memPrompt = "";
+  try{
+    memPrompt = RP_MEM.renderBudgeted
+      ? RP_MEM.renderBudgeted("trav", travId, budget.memBudget || 1000,
+          {cardId: null, query: text}).text
+      : RP_MEM.renderPrompt(RP_MEM.get("trav", travId));
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    memPrompt = RP_MEM.renderPrompt(RP_MEM.get("trav", travId));
+  }
   /* S 级补全: 穿越同样走 ST 预设组装 (设置页绑定的预设) */
   try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* S-6 按卡温度: 魂穿卡片世界时用卡片温度 */
