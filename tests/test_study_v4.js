@@ -207,25 +207,25 @@ t("三档自评：记得翻倍封顶 60、模糊 +1、忘了重置 1 天且知�
 
   let r = E.gradeReview(id, rid, "remember", now);
   assert.equal(r.ok, true);
-  assert.equal(r.interval, 2, "1 天翻倍为 2");
-  assert.equal(r.due, now + 2 * DAY);
+  assert.equal(r.interval, 3, "记得 1→3，走统一阶梯");
+  assert.equal(r.due, E.reviewDueAt(now, 3));
   assert.equal(r.state, "derived");
 
   let s = E.load();
   s.reviews[0].interval = 40; s.reviews[0].due = now;
   E.save(s);
   r = E.gradeReview(id, rid, "remember", now);
-  assert.equal(r.interval, 60, "翻倍撞上限取 60");
+  assert.equal(r.interval, 40, "阶梯外旧间隔只保留，不擅自缩短");
   s = E.load(); s.reviews[0].interval = 60; s.reviews[0].due = now; E.save(s);
   r = E.gradeReview(id, rid, "remember", now);
   assert.equal(r.interval, 60, "60 天封顶不再涨");
 
   s = E.load(); s.reviews[0].interval = 1; s.reviews[0].due = now; E.save(s);
   r = E.gradeReview(id, rid, "fuzzy", now);
-  assert.equal(r.interval, 2, "模糊 +1 天");
+  assert.equal(r.interval, 1, "模糊保持原间隔");
   s = E.load(); s.reviews[0].interval = 59; s.reviews[0].due = now; E.save(s);
   r = E.gradeReview(id, rid, "fuzzy", now);
-  assert.equal(r.interval, 60, "模糊也封顶 60");
+  assert.equal(r.interval, 59, "模糊不推进");
 
   s = E.load(); s.reviews[0].interval = 10; s.reviews[0].due = now; s.kps.kp1.state = "derived";
   s.evidence = [
@@ -236,7 +236,7 @@ t("三档自评：记得翻倍封顶 60、模糊 +1、忘了重置 1 天且知�
   assert.equal(E.masteredCount(), 1, "课堂独立 + 隔日复习达标才计入掌握");
   r = E.gradeReview(id, rid, "forgot", now);
   assert.equal(r.interval, 1, "忘了重置 1 天");
-  assert.equal(r.due, now + DAY);
+  assert.equal(r.due, E.reviewDueAt(now, 1));
   assert.equal(r.state, "derived", "自评只改排期，不改课堂状态");
   assert.equal(E.masteredCount(), 1, "自评不抹掉已成立掌握证据");
   s = E.load();
@@ -406,7 +406,7 @@ t("空状态与闪卡页：无到期空态、翻面前不泄露结论、三档�
   ["本轮复习完成", "共 1 张", "记得 1", "模糊 0", "忘了 0", "再复习一轮"]
     .forEach(s => assert(done.includes(s), "小结缺：" + s));
   assert.equal(E.dueReviewCards(Date.now()).length, 0);
-  assert.equal(E.load().reviews[0].interval, 2, "记得后间隔翻倍");
+  assert.equal(E.load().reviews[0].interval, 3, "记得后走统一阶梯 1→3");
 });
 
 t("页面接线：聚合/闪卡入口挂 window，所有动态文本走 esc，样式已就位", async () => {

@@ -369,6 +369,27 @@ html[data-motion="still"] .study-shelf:active{ transform:none; }
   display:flex; flex-wrap:wrap; gap:4px 14px; margin:8px 0 2px;
   font-size:calc(11.5px * var(--fs)); color:var(--ink-dim);
 }
+.study-today-why{ margin:-2px 0 4px; font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); overflow-wrap:anywhere; }
+.study-today-acts{ display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 8px; }
+.study-today-act{
+  padding:6px 9px; border-radius:9px; border:1px solid var(--line);
+  background:transparent; color:var(--ink-dim); font:inherit; font-size:calc(11.5px * var(--fs)); cursor:pointer;
+}
+.study-today-act:active{ transform:var(--press-sm); }
+.study-today-more{
+  width:100%; margin:2px 0 6px; padding:7px 9px; border-radius:10px;
+  border:1px dashed var(--line); background:transparent; color:var(--ink-faint);
+  font:inherit; font-size:calc(11.5px * var(--fs)); cursor:pointer;
+}
+.study-outcomes{ display:grid; gap:8px; }
+.study-outcome-h{ font-size:calc(12px * var(--fs)); color:var(--gold); margin-bottom:2px; }
+.study-inbox{
+  margin:6px 0; padding:9px 11px; border-radius:11px;
+  border:1px solid var(--line); background:var(--bg2);
+}
+.study-inbox summary{ cursor:pointer; font-size:calc(12.5px * var(--fs)); color:var(--ink); }
+.study-inbox-t{ margin-top:7px; font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); overflow-wrap:anywhere; }
+.study-inbox-q{ margin-top:5px; font-size:calc(12px * var(--fs)); color:var(--ink-faint); overflow-wrap:anywhere; }
 .study-today .study-shelf-list{ margin-top:6px; }
 .study-today .study-shelf{ margin:6px 0; }
 .study-review-bar{

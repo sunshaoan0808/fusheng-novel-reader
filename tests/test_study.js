@@ -210,13 +210,13 @@ t("课后卡 + 复习队列：1/3/7 天到期推进", async () => {
   assert(card.nextPromise.includes("下次"));
   const revs = E.reviews(s);
   assert.equal(revs.length, 3, "3 个 KP 各一张复习卡");
-  assert(revs.every(r => r.due === s.completedAt + 86400000));
+  assert(revs.every(r => r.due === E.reviewDueAt(s.completedAt, 1)), "1 天按本地日界到期");
   assert.equal(E.reviewCount(now, s), 0, "1 天后才到期");
   assert.equal(E.dueReviews(now + 86400000 + 1, s).length, 3);
   const first = revs[0];
   const next = E.markReviewDone(first.id, now + 86400000 + 1);
   assert.equal(next.interval, 3);
-  assert.equal(next.due, now + 86400000 + 1 + 3 * 86400000);
+  assert.equal(next.due, E.reviewDueAt(now + 86400000 + 1, 3));
   assert.equal(E.reviewCount(now + 86400000 + 1, E.load()), 2);
   const third = E.markReviewDone(first.id, now + 86400000 + 1);
   assert.equal(third.interval, 7);

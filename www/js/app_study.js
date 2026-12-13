@@ -429,56 +429,161 @@ function studyShelfCardHTML(){
   try{ list = ND_STUDY.lessons(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!list.length) return "";
   const tutor = studyTutorName();
-  let today = null;
+  let today = null, slice = null;
   try{ if(typeof ND_STUDY.todayStudy === "function") today = ND_STUDY.todayStudy(); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof ND_STUDY.getTodaySlice === "function") slice = ND_STUDY.getTodaySlice({ now: Date.now() }); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const refreshShelf = ()=>{
+    if(typeof showRuns === "function") showRuns();
+    else if(typeof renderStudy === "function") renderStudy();
+  };
+  window.__studyRefreshShelf = refreshShelf;
+
   let h = `<div class="study-today" aria-label="今日同修聚合">`
     + `<div class="study-today-h"><span class="study-today-t">今日同修</span>`
-    + `<span class="study-today-by">${esc(tutor)}</span></div>`;
-  if(today){
-    if(today.due > 0){
-      h += `<button type="button" class="study-today-due" onclick="showStudyReview()" aria-label="到期复习 ${today.due} 张，进入复习闪卡">`
-        + `<span class="study-today-n">到期复习 ${today.due} 张</span><span class="study-today-go" aria-hidden="true">进闪卡 ›</span></button>`;
-    } else if(!today.unfinished){
-      h += `<div class="study-today-ok">今日无待复习，去开新课</div>`;
-    } else {
-      h += `<div class="study-today-ok">今日无待复习</div>`;
+    + `<span class="study-today-by">${esc(slice && slice.shown.length ? (slice.shown[0].tutor && slice.shown[0].tutor.name || tutor) : tutor)}</span></div>`;
+
+  if(slice){
+    const shown = Array.isArray(slice.shown) ? slice.shown : [];
+    let reviewRendered = false;
+    if(!shown.length){
+      h += `<div class="study-today-ok">${slice.reviewsRemaining > 0 ? "今天的复习先到这儿，余下的留到下一轮" : "今日无待复习，去开新课"}</div>`;
     }
-    if(today.unfinished){
-      const uf = today.unfinished;
-      h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(uf.id)}')">`
-        + `<span class="study-today-c">继续：${esc(uf.title)} 第 ${uf.done}/${uf.total} 步</span>`
-        + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+    shown.forEach(t => {
+      if(!t || !t.target) return;
+      if(t.kind === "review"){
+        const label = reviewRendered ? `复习：${esc(t.title || t.lessonTitle || "")}` : `到期复习 ${slice.reviewsDue} 张`;
+        reviewRendered = true;
+        h += `<button type="button" class="study-today-due" onclick="showStudyReview()" aria-label="${label}，进入复习闪卡">`
+          + `<span class="study-today-n">${label}</span><span class="study-today-go" aria-hidden="true">进闪卡 ›</span></button>`;
+        return;
+      }
+      if(t.kind === "lesson"){
+        const done = Number(t.done) || 0, total = Number(t.total) || 0;
+        h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(t.target.courseId)}')">`
+          + `<span class="study-today-c">继续：${esc(t.title)} 第 ${done}/${total} 步</span>`
+          + `<span class="study-today-go" aria-hidden="true">›</span></button>`
+          + `<div class="study-today-why">${esc(t.reason)} · ${esc((t.tutor && t.tutor.name) || tutor)}</div>`
+          + `<div class="study-today-acts">`
+          + `<button type="button" class="study-today-act" onclick="studyDeferTask('${jq(t.target.courseId)}')">顺延一天</button>`
+          + `<button type="button" class="study-today-act" onclick="studyShrinkTask('${jq(t.target.courseId)}')">只学一点</button>`
+          + `<button type="button" class="study-today-act" onclick="studyReopenTask('${jq(t.target.courseId)}')">归档重开</button></div>`;
+        return;
+      }
+      if(t.kind === "habit"){
+        h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(t.target.courseId)}')">`
+          + `<span class="study-today-c">习惯：${esc(t.title)} 连续 ${Number(t.streak) || 0} 天 · 今日未打卡</span>`
+          + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+      }
+    });
+    if(slice.total > shown.length){
+      h += `<button type="button" class="study-today-more" onclick="studyCoursesFocus()">还有 ${slice.total - shown.length} 项待办 · 查看全部 ›</button>`;
     }
-    h += `<div class="study-today-stats"><span>本周学习 ${today.weekDays} 天</span>`
-      + `<span>已掌握 ${today.mastered} 个知识点</span></div>`;
-    const goals = today.goals || {};
+    h += `<div class="study-today-stats"><span>本周学习 ${today ? today.weekDays : 0} 天</span>`
+      + `<span>已掌握 ${today ? today.mastered : 0} 个知识点</span></div>`;
+    const goals = (today && today.goals) || {};
     if(goals.total){
       h += `<div class="study-today-stats"><span>目标 ${goals.total} 个</span>`
         + `<span>创作 ${goals.creative || 0}</span><span>备课 ${goals.prep || 0}</span><span>习惯 ${goals.habit || 0}</span></div>`;
     }
-    if(today.habit && today.habit.id){
-      h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(today.habit.id)}')">`
-        + `<span class="study-today-c">习惯：${esc(today.habit.title)} 连续 ${today.habit.streak || 0} 天 · 今日未打卡</span>`
-        + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
-    }
     h += `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`
       + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyProfile()">我的画像 ›</button>`;
+  } else {
+    /* 旧引擎兜底：没有 getTodaySlice 时沿用聚合字段。 */
+    if(today){
+      if(today.due > 0){
+        h += `<button type="button" class="study-today-due" onclick="showStudyReview()" aria-label="到期复习 ${today.due} 张，进入复习闪卡">`
+          + `<span class="study-today-n">到期复习 ${today.due} 张</span><span class="study-today-go" aria-hidden="true">进闪卡 ›</span></button>`;
+      } else if(!today.unfinished){
+        h += `<div class="study-today-ok">今日无待复习，去开新课</div>`;
+      } else {
+        h += `<div class="study-today-ok">今日无待复习</div>`;
+      }
+      if(today.unfinished){
+        const uf = today.unfinished;
+        h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(uf.id)}')">`
+          + `<span class="study-today-c">继续：${esc(uf.title)} 第 ${uf.done}/${uf.total} 步</span>`
+          + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+      }
+      h += `<div class="study-today-stats"><span>本周学习 ${today.weekDays} 天</span>`
+        + `<span>已掌握 ${today.mastered} 个知识点</span></div>`;
+      const goals = today.goals || {};
+      if(goals.total){
+        h += `<div class="study-today-stats"><span>目标 ${goals.total} 个</span>`
+          + `<span>创作 ${goals.creative || 0}</span><span>备课 ${goals.prep || 0}</span><span>习惯 ${goals.habit || 0}</span></div>`;
+      }
+      if(today.habit && today.habit.id){
+        h += `<button type="button" class="study-today-cont" onclick="studyOpenLesson('${jq(today.habit.id)}')">`
+          + `<span class="study-today-c">习惯：${esc(today.habit.title)} 连续 ${today.habit.streak || 0} 天 · 今日未打卡</span>`
+          + `<span class="study-today-go" aria-hidden="true">›</span></button>`;
+      }
+      h += `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyWeekly()">学习周报 ›</button>`
+        + `<button type="button" class="study-weekly-open" onclick="event.stopPropagation();showStudyProfile()">我的画像 ›</button>`;
+    }
   }
   h += studyShelfPlotHintHTML(list);
   h += `<div class="study-shelf-list">` + list.map(c => {
     const line = studyCourseLine(c);
     const goalLabel = studyGoalLabel(c.goalType);
+    const teacher = c.tutorName || tutor;
     return `<button type="button" class="study-shelf" onclick="studyOpenLesson('${jq(c.id)}')" aria-label="今日同修：${esc(c.title)}，${esc(line)}">`
       + `<span class="study-shelf-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
       + `<span class="study-shelf-txt"><span class="study-shelf-k">今日同修${goalLabel ? " · " + esc(goalLabel) : (c.builtin ? " · 内置" : " · 导入")}</span>`
-      + `<span class="study-shelf-n">${esc(tutor)}陪你推「${esc(c.title)}」</span>`
+      + `<span class="study-shelf-n">${esc(teacher)}陪你推「${esc(c.title)}」</span>`
       + `<span class="study-shelf-s">${esc(line)}</span>`
       + `<span class="study-shelf-bar" role="progressbar" aria-label="${esc(c.title)} 同修进度" aria-valuenow="${c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${c.pct}%"></i></span>`
       + `</span><span class="study-shelf-go" aria-hidden="true">›</span></button>`;
   }).join("") + `</div></div>`;
   return h;
 }
+window.studyDeferTask = (id)=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.deferLesson !== "function") return;
+  let r = null;
+  try{ r = ND_STUDY.deferLesson(String(id || ""), 1, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok){ studyNotice((r && r.error) || "顺延失败，请重试。"); return; }
+  studyNotice("已顺延到明天；链接仍会回到这一问。");
+  if(window.__studyRefreshShelf) window.__studyRefreshShelf();
+};
+window.studyShrinkTask = (id)=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.shrinkLessonScope !== "function") return;
+  const L = ND_STUDY.lessonById(String(id || ""));
+  const s = ND_STUDY.readSession(String(id || ""));
+  if(!L || !s){ studyNotice("找不到这门课的进度。"); return; }
+  const rem = ND_STUDY.remainingKpsOf(s);
+  const first = rem[0] || (L.kps && L.kps[0]);
+  if(!first){ studyNotice("没有可缩小的知识点。"); return; }
+  let r = null;
+  try{ r = ND_STUDY.shrinkLessonScope(L.id, [first.id], Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok){ studyNotice((r && r.error) || "缩范围失败，请先结束本次作答再试。"); return; }
+  studyNotice("本次只学「" + first.title + "」；其余知识点和证据都保留。");
+  if(window.__studyRefreshShelf) window.__studyRefreshShelf();
+};
+window.studyReopenTask = (id)=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.reopenLesson !== "function") return;
+  let r = null;
+  try{ r = ND_STUDY.reopenLesson(String(id || ""), Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r){ studyNotice("重开失败，请重试。"); return; }
+  studyNotice("旧课次已归档，证据仍可在学习数据里追溯；现在从新课次开始。");
+  if(window.__studyRefreshShelf) window.__studyRefreshShelf();
+};
+window.studyRetrySettlement = async (id)=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.retrySettlement !== "function") return;
+  let r = null;
+  try{ r = await ND_STUDY.retrySettlement(String(id || ""), Date.now()); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!r || !r.ok) studyNotice("收尾重试未完成；本机存储恢复后再试，不会重复写第二份。");
+  else studyNotice("收尾已重试：同一事件不会重复写日记或消息。");
+  if(typeof showStudy === "function") showStudy();
+  else if(window.__studyRefreshShelf) window.__studyRefreshShelf();
+  else if(typeof renderStudy === "function") renderStudy();
+};
+window.studyCoursesFocus = ()=>{
+  if(typeof studyCoursesHTML !== "function") return;
+  const el = typeof document !== "undefined" ? document.querySelector(".study-courses") : null;
+  if(el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  else if(typeof studyNotice === "function") studyNotice("全部待办在课程目录里；点课程即可继续。");
+};
 
 function studyKpHTML(s){
   const L = ND_STUDY.currentLesson();
@@ -632,6 +737,10 @@ function studyCoursesHTML(){
       + `<span class="study-course-title">${esc(c.title)}</span>`
       + `<span class="study-course-meta">${c.builtin ? "内置课 · " : (studyGoalLabel(c.goalType) ? "目标 · " + esc(studyGoalLabel(c.goalType)) + " · " : (c.sourceType === "original" ? "原著课 · " : "导入课 · "))}${esc(studyCourseLine(c))}</span>`
       + `<span class="study-course-bar"><i style="width:${c.pct}%"></i></span></button>`;
+    let sp = null;
+    try{ if(typeof ND_STUDY.settlementPending === "function") sp = ND_STUDY.settlementPending(c.id); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(sp && sp.pending) h += `<button class="study-course-del" type="button" aria-label="重试收尾 ${esc(c.title)}" onclick="studyRetrySettlement('${jq(c.id)}')">重试收尾</button>`;
     if(!c.builtin) h += `<button class="study-course-del" type="button" aria-label="删除课程 ${esc(c.title)}" onclick="studyDeleteCourse('${jq(c.id)}')">删除</button>`;
     h += `</div>`;
   });
@@ -1211,6 +1320,11 @@ function studyDoneHTML(s){
   const next = ND_STUDY.nextReview(Date.now(), s);
   const partial = !!(card.scopeComplete && !card.fullCourseComplete);
   const kps = Array.isArray(card.kps) ? card.kps : [];
+  const outcomes = (card && card.outcomes) || null;
+  let inbox = [];
+  try{ if(typeof ND_STUDY.afterInboxFor === "function") inbox = ND_STUDY.afterInboxFor(s.lessonId) || []; }
+  catch(e){ inbox = []; }
+  const inboxCard = inbox.filter(x => card.eventId && x.eventId === card.eventId)[0] || inbox[0] || null;
   let remainCount = 0;
   try{ remainCount = partial && typeof ND_STUDY.remainingKpsOf === "function" ? ND_STUDY.remainingKpsOf(s).length : 0; }catch(e){ remainCount = 0; }
   let h = `<div class="study-done card">`
@@ -1223,6 +1337,21 @@ function studyDoneHTML(s){
         + kps.filter(k => k.inScope || k.mastery !== "new").map(k => `<div class="kvline">`
           + `<b>${esc(k.title)}</b> · ${esc(k.masteryLabel || k.mastery || "")}</div>`).join("")
         + `</div><div class="hint">课堂独立通过不等于已掌握；还要一次隔日独立复习正确。自评只调整下次排期，不升级掌握。</div>`
+      : "")
+    + (outcomes
+      ? (() => {
+        const group = (label, list) => {
+          if(!Array.isArray(list) || !list.length) return "";
+          return `<div class="study-outcome"><div class="study-outcome-h">${label}</div>`
+            + list.map(x => `<div class="kvline" data-evidence-id="${esc(x.evidenceId || "")}">${esc(x.title || x.kpId || "")}`
+              + (x.answer ? ` · 你说「${esc(x.answer)}」` : "") + `</div>`).join("") + `</div>`;
+        };
+        const body = group("自己推出来", outcomes.selfDerived)
+          + group("听了讲解，待验证", outcomes.taught)
+          + group("未解决", outcomes.unresolved)
+          + group("待判（不算错）", outcomes.pending);
+        return body ? `<h2 class="sec">本次成果</h2><div class="study-outcomes">${body}</div>` : "";
+      })()
       : "")
     + `<h2 class="sec">卡住点</h2><div class="study-stuck">`
     + card.stuckPoints.map(x => `<div class="kvline">${esc(x)}</div>`).join("")
@@ -1250,13 +1379,23 @@ function studyDoneHTML(s){
   } else {
     h += `<div class="hint">暂无复习卡。</div>`;
   }
+  /* P0-09：无群聊落到导师本地课后卡，可展开看原话；与日记/群聊共用 eventId。 */
+  if(inboxCard){
+    h += `<h2 class="sec">导师课后留言</h2><details class="study-inbox" data-event-id="${esc(inboxCard.eventId || "")}">`
+      + `<summary>${esc(inboxCard.tutorName || "导师")}给你留了一张课后卡 · 展开看原话</summary>`
+      + `<div class="study-inbox-t">${esc(inboxCard.text || "")}</div>`
+      + (inboxCard.quote ? `<div class="study-inbox-q">你说过：「${esc(inboxCard.quote)}」</div>` : "")
+      + `</details>`;
+  }
   /* v13：课后复盘的去向如实显示（已发群聊 / 无群聊 / 开关关 / 正在发）。 */
   const rc = s.reviewChat || null;
   if(rc){
     if(rc.status === "posted") h += `<div class="hint">课后复盘已发到这本书的群聊，去群里接${esc((rc.thread && rc.thread.tutorName) || "导师")}那一问。</div>`;
     else if(rc.status === "answered") h += `<div class="hint">课后复盘已经在群聊里接过一轮，复习卡状态已更新。</div>`;
     else if(rc.status === "pending") h += `<div class="hint">课后复盘正在发到群聊…</div>`;
+    else if(rc.status === "inbox") h += `<div class="hint">这本书还没有群聊，复盘追问已留在上面的导师课后卡与日记里；建个群后下次下课会发过去。</div>`;
     else if(rc.status === "no-group") h += `<div class="hint">这本书还没有群聊，复盘追问先留在课后卡与日记里；建个群后下次下课会发过去。</div>`;
+    else if(rc.status === "pending-save" || rc.status === "failed") h += `<div class="hint">这次收尾还没有落盘或投递成功；保存恢复后会在同修页重试，不会重复写第二份。</div>`;
     else if(rc.status === "off") h += `<div class="hint">「课后群聊复盘」已关，这次只留课后卡与日记。</div>`;
   }
   h += `<div class="study-done-acts"><button class="btn ghost" type="button" onclick="setNav('product')">回到书架</button>`
@@ -1389,7 +1528,8 @@ function renderStudyReview(){
   if(ui.done){
     h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
       + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
-      + `<div class="hint">记得的卡间隔翻倍（上限 60 天）；模糊的再多一天；忘了的重置为 1 天后。自评只调整下次排期，不单独升级掌握。</div>`
+      + `<div class="hint">答对/记得进下一级（1/3/7/21 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
+      + (ui.remainingDue ? `<div class="hint">本轮按 ${ui.cards.length} 张预算排；还有 ${ui.remainingDue} 张到期卡留到下一轮，不伪造清零。</div>` : "")
       + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyReviewAgain()">再复习一轮</button>`
       + `<button class="btn" type="button" onclick="setNav('product')">返回书架</button></div></div>`;
   } else if(!ui.cards.length){
@@ -1400,20 +1540,26 @@ function renderStudyReview(){
   }
   view.innerHTML = h;
 }
+function studyReviewTakeCards(){
+  let due = [];
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(Date.now()) || []; }
+  catch(e){ due = []; }
+  const budget = (typeof ND_STUDY !== "undefined" && ND_STUDY.REVIEW_DAILY_BUDGET) || 5;
+  return { cards: due.slice(0, budget), remaining: Math.max(0, due.length - budget) };
+}
 function showStudyReview(){
   try{ __backAction = ()=>setNav("product"); }catch(e){ /* 分段/测试环境无全局 back */ }
   try{ if(typeof document !== "undefined" && document.body) document.body.classList.remove("chatmode", "immersive"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   titleEl.textContent = "复习闪卡";
   subEl.textContent = studyTutorName() + " · 到期复习";
   if(window.__scrollKeepReset) window.__scrollKeepReset();
-  let cards = [];
-  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") cards = ND_STUDY.dueReviewCards(Date.now()); }
-  catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  __studyReviewUI.cards = cards;
+  const picked = studyReviewTakeCards();
+  __studyReviewUI.cards = picked.cards;
+  __studyReviewUI.remainingDue = picked.remaining;
   __studyReviewUI.index = 0;
   __studyReviewUI.flipped = false;
   __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
-  __studyReviewUI.total = cards.length;
+  __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
   __studyReviewUI.mount = (__studyReviewUI.mount || 0) + 1;
@@ -1447,13 +1593,13 @@ window.studyReviewGrade = (grade)=>{
   renderStudyReview();
 };
 window.studyReviewAgain = ()=>{
-  __studyReviewUI.cards = [];
-  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") __studyReviewUI.cards = ND_STUDY.dueReviewCards(Date.now()); }
-  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const picked = studyReviewTakeCards();
+  __studyReviewUI.cards = picked.cards;
+  __studyReviewUI.remainingDue = picked.remaining;
   __studyReviewUI.index = 0;
   __studyReviewUI.flipped = false;
   __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
-  __studyReviewUI.total = __studyReviewUI.cards.length;
+  __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
   renderStudyReview();
