@@ -106,7 +106,7 @@ assert.strictEqual(r.clean, "普通回复");
 });
 t("prompt注入含三要素", ()=>{
 const p = W.renderPrompt("c11", {novel:"红楼梦"});
-assert.ok(p.indexOf("") === 0);
+assert.strictEqual(p.indexOf("时间："), 1, "prompt 以换行+时间开头");
 assert.ok(/时间：/.test(p) && /天气：/.test(p) && /地点：/.test(p));
 assert.ok(p.indexOf("⟦天气=雨⟧") > 0); // AI 调整约定
 });

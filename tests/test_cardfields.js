@@ -24,7 +24,7 @@ first_mes: "hi", mes_example: "", alternate_greetings: ["开场1", "", "开场2"
 extensions: {example_dialogue: "<START>\n{{user}}: 你好\n{{char}}: 姑娘好"}};
 const norm = vm.runInContext("RP_CARDIMPORT.normalizeTavern(" + JSON.stringify(raw) + ")", ctx);
 t("归一化保留altGreetings", norm.altGreetings.length === 2 && norm.altGreetings[0] === "开场1");
-t("归一化过滤空开场", norm.altGreetings.indexOf("") < 0);
+t("归一化过滤空开场", norm.altGreetings.every(x => x !== ""));
 t("归一化保留exampleDialogue", norm.exampleDialogue.indexOf("姑娘好") >= 0);
 const norm2 = vm.runInContext("RP_CARDIMPORT.normalizeTavern({name:'x'})", ctx);
 t("缺字段时给空默认", Array.isArray(norm2.altGreetings) && norm2.exampleDialogue === "");
