@@ -142,6 +142,9 @@
   /* 世界条（simbar）专用色（2026-12-04 配色修订）：条身恒为深褐、字恒为暖米，
      不再借主题 --ink/--muted——浅色主题下曾出现深字压近黑条、几乎不可见。
      条底原写死 #14110d 近黑，与亮纸正文硬拼；现提一档为深褐，浅色主题另行加深衔接。 */
+  /* 语义色（第三轮清零，apple-ui）：拖拽把手 / 存储告急 / 时间线转折点 / OOC / 提示金 / 我方气泡墨 / 礼物负面 */
+  --handle:#3a332a; --warn-hot:#e07a5f; --warn-hot-deep:#a33f2e; --tp:#d4695e; --ooc:#e0a33e;
+  --hint-gold:#e8c06a; --me-ink:#f4ead2; --bad:#c96f5a;
   --simbar-bg:#2b2119; --simbar-ink:#f0e5cb; --simbar-dim:#c9b78f; --simbar-gold:#e9c979;
   /* 字阶（Apple HIG 映射，2026-12-13 apple-ui）：零碎字号收拢到这 9 档，统一乘 --fs。
      9.5/10→caption2  10.5/11/11.5→caption  12/12.5→footnote  13/13.5→subhead
@@ -418,7 +421,7 @@ body{
 .bubble h1,.bubble h2,.bubble h3{font-size:calc(17px * var(--fs)); line-height:26px; margin:.5em 0 .3em; color:var(--gold-soft); font-weight:700;}
 .bubble h1:first-child,.bubble h2:first-child,.bubble h3:first-child{margin-top:0;}
 .bubble blockquote{margin:.4em 0; padding:2px 0 2px 10px; border-left:2px solid var(--gold-a50); color:var(--ink-dim); font-style:italic;}
-.msg.me .bubble{background:linear-gradient(135deg, var(--gold-a16), var(--gold-a12)); border-color:var(--gold-a30); color:#f4ead2;}
+.msg.me .bubble{background:linear-gradient(135deg, var(--gold-a16), var(--gold-a12)); border-color:var(--gold-a30); color:var(--me-ink);}
 .typing{align-self:flex-start; padding:8px 4px; display:flex; gap:4px; align-items:center;
   font-size:calc(12px * var(--fs)); color:var(--ink-faint);}
 .typing i{width:6px; height:6px; border-radius:50%; background:var(--gold); opacity:.4;
@@ -1072,7 +1075,7 @@ padding:6px 8px calc(14px + env(safe-area-inset-bottom));
 transform:translateY(110%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); max-height:70vh; overflow-y:auto;}
 .msgsheet.on{transform:none;}
 /* P0-15：把手从纯装饰改成可点区（28px 高的命中区），点它等价于取消 */
-.mshandle{width:56px; height:4px; border-radius:var(--r-hair); background:#3a332a;
+.mshandle{width:56px; height:4px; border-radius:var(--r-hair); background:var(--handle);
   margin:0 auto; position:relative; cursor:pointer;}
 .mshandle::before{content:""; position:absolute; left:50%; top:50%;
   transform:translate(-50%,-50%); width:100%; height:28px;}
@@ -1094,7 +1097,7 @@ opacity:0; pointer-events:none; transition:opacity calc(var(--dur-ui) * var(--an
 .obcard{width:min(340px, 92vw); background:var(--bg2); border:1px solid var(--line);
 border-radius:var(--r-xl); padding:28px 24px 20px; text-align:center;}
 .obdots{display:flex; gap:8px; justify-content:center; margin-bottom:16px;}
-.obdots span{width:24px; height:4px; border-radius:var(--r-hair); background:#3a332a;}
+.obdots span{width:24px; height:4px; border-radius:var(--r-hair); background:var(--handle);}
 .obdots span.on{background:var(--gold);}
 .obcard h2{font-family:var(--serif); font-size:calc(18px * var(--fs)); color:var(--gold-soft); margin:0 0 12px;}
 .obcard p{font-size:calc(14px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin:0 0 20px;}
@@ -1104,9 +1107,9 @@ border-radius:var(--r-xl); padding:28px 24px 20px; text-align:center;}
 /* P0-5 存储用量 */
 .storbar{height:10px; border-radius:var(--r-track-m); background:rgba(125,105,60,.14); background:color-mix(in srgb, var(--ink) 9%, transparent); box-shadow:inset 0 0 0 1px rgba(125,105,60,.22); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent); overflow:hidden; margin:10px 0 6px;}
 .storbar-fg{width:100%;transform-origin:left;transform:scaleX(0);height:100%; border-radius:var(--r-track-m); background:linear-gradient(90deg,#b98a3e,#e8c477); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);}
-.storbar-fg.warn{background:linear-gradient(90deg,#a33f2e,#e07a5f);}
+.storbar-fg.warn{background:linear-gradient(90deg,var(--warn-hot-deep),var(--warn-hot));}
 .stornum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-bottom:8px;}
-.stornum.warn{color:#e07a5f; font-weight:bold;}
+.stornum.warn{color:var(--warn-hot); font-weight:bold;}
 .storow{display:flex; justify-content:space-between; font-size:calc(13px * var(--fs)); color:var(--ink-dim);
 padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .storow span:last-child{white-space:nowrap; margin-left:12px; flex-shrink:0;}
@@ -1655,7 +1658,7 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmo
 .linkbtn{background:none;border:none;color:var(--gold);font-size:calc(12px * var(--fs));padding:2px 6px;cursor:pointer;position:relative}
 .linkbtn.danger{color:var(--danger)}
 .charcard.sel{outline:2px solid var(--gold);border-radius:var(--r-m)}
-.ooc{color:#e0a33e;font-weight:600}
+.ooc{color:var(--ooc);font-weight:600}
 /* ---- 世界模拟三件套（2026-09-30）：时间/天气/地理 HUD ---- */
 .simbar{display:flex;align-items:center;gap:8px;font-size:calc(12px * var(--fs));color:var(--simbar-dim);
   /* 条身恒深褐（--simbar-bg），不再用壁纸采样色 --barbg-solid：采样色随图乱变、
@@ -1747,7 +1750,7 @@ min-width:44px;min-height:44px;justify-content:center}
    （左右靠 min-width:44px），手指够得着，版面零变化。 */
 .aifillbtn{display:inline-block;position:relative;margin-left:6px;padding:1px 9px;
 font-size:calc(11px * var(--fs));line-height:1.7;min-width:44px;
-color:#e8c06a;background:rgba(232,192,106,.08);border:1px solid rgba(232,192,106,.35);
+color:var(--hint-gold);background:color-mix(in srgb,var(--hint-gold) 8%,transparent);border:1px solid color-mix(in srgb,var(--hint-gold) 35%,transparent);
 border-radius:var(--r-pill);cursor:pointer;vertical-align:1px;white-space:nowrap}
 .aifillbtn::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
 .aifillbtn:disabled{opacity:.5;cursor:wait}
@@ -1776,10 +1779,10 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .tl-item{position:relative; padding:7px 0;}
 .tl-dot{position:absolute; left:-22px; top:11px; width:16px; text-align:center;
   font-size:calc(11px * var(--fs)); color:var(--gold-soft);}
-.tl-item.tp .tl-dot{color:#d4695e; font-size:calc(13px * var(--fs));}
+.tl-item.tp .tl-dot{color:var(--tp); font-size:calc(13px * var(--fs));}
 .tl-body{background:var(--card); border:1px solid var(--line);
   border-radius:var(--r-s); padding:8px 10px;}
-.tl-item.tp .tl-body{border-color:#d4695e55;}
+.tl-item.tp .tl-body{border-color:color-mix(in srgb,var(--tp) 33%,transparent);}
 .tl-text{font-size:calc(13.5px * var(--fs)); color:var(--ink); line-height:1.65;}
 .tl-meta{font-size:calc(11.5px * var(--fs)); color:var(--ink-faint); margin-top:4px;}
 
@@ -2436,7 +2439,7 @@ html[data-motion="vivid"] .chatbg .bglayer{animation-name:chatbreathe2;animation
 .giftsheet .gs-item{display:flex;justify-content:space-between;align-items:center;width:100%;padding:11px 10px;margin:4px 0;background:transparent;border:1px solid var(--line);border-radius:var(--r-m);color:var(--ink);font-size:calc(14px * var(--fs));cursor:pointer}
 .giftsheet .gs-kind{font-size:calc(12px * var(--fs));opacity:.75}
 .giftsheet .gs-kind.good{color:var(--gold);opacity:1}
-.giftsheet .gs-kind.bad{color:#c96f5a;opacity:1}
+.giftsheet .gs-kind.bad{color:var(--bad);opacity:1}
 .giftsheet .gs-cancel{width:100%;padding:11px;margin-top:8px;background:transparent;border:none;color:var(--ink);opacity:.7;font-size:calc(14px * var(--fs));cursor:pointer}
 
 /* 入戏横幅（2026-11-25 ScenePlay）：模拟条下方一条金边场景横幅 */
@@ -2579,9 +2582,12 @@ html[data-light="1"]{
   --mat-edge:rgba(120,95,40,.22);
   --fill-1:rgba(60,45,20,.04); --fill-2:rgba(60,45,20,.08); --fill-3:rgba(60,45,20,.12);
   --fill-sunken:rgba(60,45,20,.06);
+  --fill-grad-top:rgba(60,45,20,.06); --fill-grad-bot:rgba(60,45,20,.035); --fill-track:rgba(60,45,20,.14);
   --diff-add:#3f8a4a; --diff-add-ink:#2f7a3a; --diff-del:#b04a44; --diff-del-ink:#9a3a34;
   --diff-add-line:rgba(63,138,74,.45); --diff-add-bg:rgba(63,138,74,.08);
   --diff-del-line:rgba(176,74,68,.45); --diff-del-bg:rgba(176,74,68,.08);
   --shadow-l:0 18px 50px rgba(60,45,20,.22); --shadow-sheet:0 -12px 40px rgba(60,45,20,.18);
   --backdrop-solid:rgba(244,238,224,.96);
+  --handle:#cbbfa4; --warn-hot:#b5533a; --warn-hot-deep:#8f3424; --tp:#a8453a; --ooc:#8a5a12;
+  --hint-gold:#7c5c14; --me-ink:#2f2a21; --bad:#a8453a;
 }
