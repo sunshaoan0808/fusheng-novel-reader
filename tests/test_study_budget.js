@@ -180,6 +180,39 @@ t("usageLine：有 usage+单价显示估算；无 usage 明说模型未返回用
   assert(line2.includes("模型未返回用量"), line2);
 });
 
+t("P1-01 成本闸收口：总量满额后创作点评 0 发、回退模板，拒发不记 usage", async () => {
+  const { E } = loadEngine();
+  const c = E.createGoal({ type: "creative", title: "台风", goal: "写一首短诗" });
+  E.setLesson(c.course.id); E.start(1000);
+  const s = E.load();
+  s.evidence = [{ kpId: "creative1", answer: "第一段的具体场景", verdict: "correct", mode: "self", ts: 1000 }];
+  E.save(s);
+  const runId = E.load().lessonRunId;
+  for(let i = 0; i < 12; i++) assert(E.spendStudyBudget("teach", runId, 1000 + i).ok);
+  let calls = 0;
+  E.setLLM(() => { calls++; return Promise.resolve(verdict("partial")); });
+  const r = await E.critiqueGoal(E.load());
+  assert.equal(calls, 0, "满额后点评不得发请求");
+  assert.equal(r.source, "template");
+  assert.equal(E.usageSummary(runId).requests, 0, "拒发不写请求 usage");
+});
+
+t("P1-01 周报/画像/闪卡桶：scope 限额各 1/1/8，judge 满额生成仍可发", () => {
+  const { E } = loadEngine();
+  assert(E.spendStudyBudget("weekly", "weekly:2026-12-07", 1000).ok);
+  assert.equal(E.spendStudyBudget("weekly", "weekly:2026-12-07", 1001).ok, false, "周报同周第二次拒");
+  assert(E.spendStudyBudget("weekly", "weekly:2026-12-14", 1002).ok, "次周恢复");
+  assert(E.spendStudyBudget("profile", "profile:2026-12-13", 1000).ok);
+  assert.equal(E.spendStudyBudget("profile", "profile:2026-12-13", 1001).ok, false);
+  for(let i = 0; i < 8; i++) assert(E.spendStudyBudget("judge", "review:2026-12-13", 1000 + i).ok);
+  assert.equal(E.spendStudyBudget("judge", "review:2026-12-13", 2000).ok, false, "闪卡第 9 次拒");
+  assert(E.spendStudyBudget("judge", "review:2026-12-14", 2001).ok, "次日恢复");
+  for(let i = 0; i < 8; i++) E.spendStudyBudget("judge", "run-x", 1000 + i);
+  assert.equal(E.spendStudyBudget("judge", "run-x", 2000).ok, false);
+  assert(E.spendStudyBudget("teach", "run-x", 2001).ok, "judge=8/total=8 时生成仍可发");
+});
+
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); pass++; console.log("ok -", name); }
