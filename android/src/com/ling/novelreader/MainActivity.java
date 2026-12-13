@@ -40,6 +40,8 @@ public class MainActivity extends Activity {
     /** 2026-12-13 B3: 备份 SAF 导出/导入请求码 + 暂存待写字节 */
     private static final int REQ_BACKUP_EXPORT = 1003;
     private static final int REQ_BACKUP_IMPORT = 1004;
+    /** SAF 导入上限：整包（zip 内含贴图等 blobs）可到 64MB；导出/落盘仍受 JsBridge.ND_BACKUP_MAX 约束 */
+    private static final long ND_BACKUP_IMPORT_MAX = 64L * 1024 * 1024;
     /** SAF 导出回调前暂存的数据；onActivityResult 消费后立刻清空 */
     private volatile byte[] pendingSafExportBytes = null;
     private volatile String pendingSafExportName = null;
@@ -955,7 +957,9 @@ public class MainActivity extends Activity {
                 return;
             }
             try {
-                byte[] raw = ndReadUri(uri, 8L * 1024 * 1024);
+                /* 2026-12-13 B3b: 导入上限 8MB -> 64MB（整包备份含 blobs 时 8MB 不够；
+                 * 与 ND_BACKUP_MAX 的 8MB 不同：那是单次 JS<->原生 base64 传递的安全阀） */
+                byte[] raw = ndReadUri(uri, ND_BACKUP_IMPORT_MAX);
                 String nm = null;
                 try {
                     android.database.Cursor c = getContentResolver().query(uri, null, null, null, null);
