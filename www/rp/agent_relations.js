@@ -130,6 +130,7 @@ function setEnabled(on){
 
 return {
   getDyn: getDyn,
+  setDyn: setDyn, /* P1-9: 回溯时恢复动态关系快照 */
   merged: merged,
   detectChanges: detectChanges,
   setLock: setLock,

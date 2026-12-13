@@ -105,9 +105,10 @@ const t = (name, fn) => {
   try{ fn(); pass++; }
   catch(e){ fail++; console.log("FAIL:", name, "-", e.message); }
 };
-const build = (ctx, preset, extra) => {
+const build = (ctx, preset, extra, budgetPreset) => {
   ctx.__card = CARD; ctx.__ctx = Object.assign({}, CTX, extra || {}); ctx.__p = preset;
-  return vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, {maxContext:32768, stPreset:__p})", ctx);
+  ctx.__bp = budgetPreset || "classic";
+  return vm.runInContext("RP_PROMPT.buildMessages(__card, __ctx, {maxContext:32768, stPreset:__p, preset:__bp})", ctx);
 };
 const allText = b => b.messages.map(m => m.content).join("\n");
 const count = (s, sub) => s.split(sub).length - 1;
@@ -237,21 +238,25 @@ t("关蓝图后功能段与叙事硬边界仍在", () => {
   ["lore", "relations", "examples", "background", "appearance", "speech",
     "memory", "arc", "tags", "flair"].forEach(k =>
     vm.runInContext("RP_PROMPT.setBlueprintSeg(" + JSON.stringify(k) + ", false)", ctx));
+  /* P1-5 后：叙事者只在 narr 预设注入；功能段/铁律/篇幅在 classic 预设下验证 */
   const b = build(ctx, FULL);
   const all = allText(b);
   assert(all.includes("你是林远"), "身份段被误关");
   assert(all.includes("【核心人设】"), "核心人设被误关");
   assert(all.includes("冷静寡言"), "核心字段被误关");
   assert(all.includes("【人生阶段】"), "阶段段被误关");
-  assert(all.includes("【叙事者模式】"), "叙事者指令被误关");
-  assert(all.includes("6. 主角铁律"), "主角铁律被误关");
-  assert(all.includes("7. 旁白人称"), "旁白人称被误关");
+  assert(!all.includes("【叙事者模式】"), "classic 预算下 ST 不应注入叙事者");
   const last = b.messages[b.messages.length - 1];
   assert(last && last.role === "system", "末尾不是 system 压尾");
   assert(last.content.includes("【玩家行动铁律】"), "末尾缺玩家行动铁律");
   assert(last.content.includes("绝不描写玩家的任何身体动作"), "末尾缺具体禁令");
   assert(last.content.includes("人称：第二人称"), "末尾缺人称约定");
   assert(last.content.includes("【篇幅】"), "末尾缺篇幅下限");
+  const bn = build(ctx, FULL, {}, "narr");
+  const allN = allText(bn);
+  assert(allN.includes("【叙事者模式】"), "narr 预设叙事者指令被误关");
+  assert(allN.includes("6. 主角铁律"), "主角铁律被误关");
+  assert(allN.includes("7. 旁白人称"), "旁白人称被误关");
 });
 t("蓝图恢复后 ST 路径重新注入", () => {
   const ctx = mkCtx();

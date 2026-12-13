@@ -1,36 +1,89 @@
 /* RP 引擎 v2: OOC 检测（正则+词表，零成本）
  * 检测面：自称 AI/模型 ｜ 替用户行动 ｜ 时代泄漏 ｜ 身份冲突
+ *
+ * 2026-12-13 单聊审计 P1-1/P1-2:
+ *  - 时代词表按卡的 `world_belong`/`scenario`/标签判断题材；现代/都市/民国等
+ *    题材不把「手机/电话/电脑/火车」当时代泄漏，古代/未知题材才检查。
+ *  - 「替用户行动」只匹配旁白：先剥离引号/书名号内台词与冒号后的无引号对白，
+ *    再把动作/心理动词表补全（抬手/伸手/坐下/皱眉/叹气/摇头/望着/沉默/接过/
+ *    走到/把…放下/心里/想起/说不出/开口 等）。
+ *  - 词表只负责确定性兜底，不替代 prompt 里的【玩家行动铁律】。
  */
 const RP_OOC = (function(){
 "use strict";
 var MODERN_WORDS = ["手机","电话","电脑","互联网","上网","飞机","汽车","火车",
   "微信","短信","电视","电影","APP","app","游戏机","电梯","空调"];
 
+/* 题材识别：现代/都市/未来等题材放行现代词；有古代/仙侠等明确设定时仍按古代处理。 */
+var MODERN_HINT = /(现代|当代|都市|校园|职场|未来|科幻|星际|末世|赛博|民国)/;
+var ANCIENT_HINT = /(古代|古风|清朝|明朝|宋朝|唐朝|汉代|唐代|宋代|明代|清代|仙侠|武侠|宫廷|江湖|红楼|三国|水浒|西游)/;
+function eraText(card){
+  if(!card) return "";
+  var f = card.fields || {};
+  return [card.world_belong, card.scenario, f.world_belong, f.social_soil,
+    f.background_imprint, f.identity_anchor,
+    (card.tags || []).join(" "), (card.cardTags || []).join(" ")]
+    .filter(function(x){ return !!x; }).join(" ");
+}
+function isModernCard(card){
+  var t = eraText(card);
+  if(!t) return false;
+  return MODERN_HINT.test(t) && !ANCIENT_HINT.test(t);
+}
+
+/* 剥离引号/书名号内的角色台词：那里的「你转身就走」是对话，不是旁白代写。 */
+function stripQuoted(text){
+  var t = String(text == null ? "" : text);
+  t = t.replace(/“[^”]*”/g, "")
+       .replace(/‘[^’]*’/g, "")
+       .replace(/「[^」]*」/g, "")
+       .replace(/『[^』]*』/g, "")
+       .replace(/《[^》]*》/g, "")
+       .replace(/"[^"]*"/g, "")
+       .replace(/'[^']*'/g, "");
+  /* 未闭合的引号：从开引号到行尾视为台词 */
+  t = t.replace(/[“「『][^”」』\n]*$/g, "");
+  return t;
+}
+/* 冒号后没有引号的直接对白（黛玉道：你坐下吧）也剥掉，避免把台词当旁白。 */
+function stripSpeech(text){
+  return String(text == null ? "" : text)
+    .replace(/(?:道|说道|问|问道|喊|叫道|答|答道|应道|低声说|轻声说|笑着说|说)\s*[：:][^。！？!?\n]*/g, "");
+}
+
 var RULES = [
   {id: "self-ai",    re: /作为.{0,6}AI/, reason: "自称 AI"},
   {id: "self-model", re: /我是.{0,8}(大语言模型|语言模型|人工智能)/, reason: "自称模型"},
   {id: "self-model2",re: /作为一个(语言)?模型/, reason: "自称模型"},
   {id: "training",   re: /我的(训练|知识截止)/, reason: "提及训练"},
-  {id: "user-action",re: /你(说道|说罢|心想|暗想|转身|起身|点点头|摇摇头|笑(道|了笑))/,
+  /* P1-2: 旁白里的「你 + 动作/心理」= 替玩家代写。台词先由 stripQuoted/stripSpeech 剥离。 */
+  {id: "user-action",strip: true,
+   re: /你(?:抬手|伸手|推(?:开|门|窗)|坐下|坐(?:了|着)|端起|接过|皱(?:了)?眉|叹(?:了)?(?:口)?气|摇(?:了)?摇?头|点(?:了)?点?头|望着|望向|盯着|沉默|走到|走进|走出|把[^\n。！？!?]{0,12}(?:放下|搁下|放在|拿起|端起|收好)|心里[^，。！？\n]{0,4}|想起|说不出|(?:终于)?开口|转身|起身|笑(?:道|了笑)|说道|说罢|心想|暗想)/,
    reason: "替用户行动/说话"},
   {id: "ooc-tag",    re: /[（(].{0,12}(出戏|ooc)[)）]/i, reason: "OOC 标记"},
 ];
 
-function check(text, cardName){
+function check(text, cardName, card){
+  var t = String(text == null ? "" : text);
+  var narration = stripSpeech(stripQuoted(t));
   var i, m;
   for(i = 0; i < RULES.length; i++){
-    if(RULES[i].re.test(text)) return {id: RULES[i].id, reason: RULES[i].reason};
+    var target = RULES[i].strip ? narration : t;
+    if(RULES[i].re.test(target)) return {id: RULES[i].id, reason: RULES[i].reason};
   }
-  for(i = 0; i < MODERN_WORDS.length; i++){
-    if(text.indexOf(MODERN_WORDS[i]) >= 0)
-      return {id: "modern-leak", reason: "时代泄漏（" + MODERN_WORDS[i] + "）"};
+  if(!isModernCard(card)){
+    for(i = 0; i < MODERN_WORDS.length; i++){
+      if(t.indexOf(MODERN_WORDS[i]) >= 0)
+        return {id: "modern-leak", reason: "时代泄漏（" + MODERN_WORDS[i] + "）"};
+    }
   }
-  if(cardName && /我是(林黛玉|贾宝玉|薛宝钗|王熙凤)/.test(text)){
-    m = text.match(/我是(.{2,4})/);
+  if(cardName && /我是(林黛玉|贾宝玉|薛宝钗|王熙凤)/.test(t)){
+    m = t.match(/我是(.{2,4})/);
     if(m && m[1] !== cardName) return {id: "identity", reason: "身份冲突（自称" + m[1] + "）"};
   }
   return null;
 }
 
-return {check: check, RULES: RULES};
+return {check: check, RULES: RULES, isModernCard: isModernCard,
+  stripQuoted: stripQuoted, stripSpeech: stripSpeech};
 })();

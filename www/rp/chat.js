@@ -599,6 +599,37 @@ function withSoftTimeout(promise, ms, label){
                  function(e){ if(done) return; done = true; clearTimeout(timer); reject(e); });
   });
 }
+/* P1-8: 发送前置调用（记忆/APEX/自定义任务/时序检索）统一软超时 + 可取消。
+ * 外部 signal（本轮停止）优先；没有外部 signal 时建本地控制器，超时后 abort，
+ * 避免摘要/小模型挂起把一轮发送拖到默认 300s 网络截止。 */
+function softPrep(ms, label, signal, fn){
+  var ac = null, sig = signal;
+  if(typeof AbortController === "function"){
+    ac = new AbortController();
+    if(!signal){
+      sig = ac.signal;
+    }else if(typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"){
+      /* 外部停止 + 本地软超时合并成一个可取消信号 */
+      try{ sig = AbortSignal.any([signal, ac.signal]); }catch(_e){ sig = signal; }
+    }else if(signal.aborted){
+      try{ ac.abort(); }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); }
+    }else if(typeof signal.addEventListener === "function"){
+      signal.addEventListener("abort", function(){
+        try{ ac.abort(); }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); }
+      }, {once: true});
+    }
+  }
+  var p;
+  try{ p = fn(sig); }
+  catch(e){ return Promise.reject(e); }
+  return withSoftTimeout(p, ms, label).catch(function(e){
+    if(ac){ try{ ac.abort(); }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); } }
+    throw e;
+  });
+}
+function chatWithSignal(c, ms, t, sig){
+  return RP_NET.complete(c, ms, t, null, sig ? {signal: sig} : null);
+}
 function getRegex(runId, name){
   try{ return JSON.parse(localStorage.getItem("nd_regex_" + runId + "_" + name)) || []; }
   catch(e){ return []; }
@@ -1204,14 +1235,25 @@ async function send(runId, name, text, opts){
   // 三层记忆（心境/短期30条/长远印象），周期分析，失败不打断
   var cardHint = (((card.fields || {}).core_traits || "") + " " +
                   ((card.fields || {}).speech_style || "")).trim();
-  await RP_MEM.maybeAnalyze(runId, name, h, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
+  try{
+    await softPrep(30000, "记忆分析", opts.signal, function(sig){
+      return RP_MEM.maybeAnalyze(runId, name, h, cfg,
+        function(c, ms, t){ return chatWithSignal(c, ms, t, sig); }, cardHint);
+    });
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    try{ if(RP_MEM.setMemStatus) RP_MEM.setMemStatus(runId, name, "fail"); }catch(_e){ console.warn('[fusheng]', _e && _e.message || _e); }
+  }
   /* P0-1: 三池预算渲染由 prompt.js 完成; 这里只准备退化路径文本 */
   var memPrompt = RP_MEM.renderBudgeted ? ""
     : RP_MEM.renderPrompt(RP_MEM.get(runId, name));
   // 自定义分析任务（周期/关键词触发，失败不打断）
-  await RP_TASKS.maybeRun(runId, name, h, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
+  try{
+    await softPrep(30000, "分析任务", opts.signal, function(sig){
+      return RP_TASKS.maybeRun(runId, name, h, cfg,
+        function(c, ms, t){ return chatWithSignal(c, ms, t, sig); }, cardHint);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var memTasks = RP_TASKS.renderPrompt(runId, name, text);
 
   var budget = opts.budget || {};
@@ -1228,9 +1270,19 @@ async function send(runId, name, text, opts){
         hint: wsHint, cardBrief: cardBriefOf(card),
         cardNarrative: (typeof RP_WORLDLINE !== "undefined" && RP_WORLDLINE.narrativeBrief) ? RP_WORLDLINE.narrativeBrief(card) : ""}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var temporal = await temporalFor(wsId, card, run.novel, h);
-  var apex = await apexFor(runId, name, card, text, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); });
+  var temporal = null;
+  try{
+    temporal = await softPrep(20000, "时序检索", opts.signal, function(){
+      return temporalFor(wsId, card, run.novel, h);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var apex = null;
+  try{
+    apex = await softPrep(30000, "APEX", opts.signal, function(sig){
+      return apexFor(runId, name, card, text, cfg,
+        function(c, ms, t){ return chatWithSignal(c, ms, t, sig); });
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var arcText = arcTextFor(runId, name, card); // PPA 对齐依据复用, 避免重复计算
   /* 方向二：画像动态检索（零 LLM，失败不打断；命中明细见 window.__lastPortrait） */
   var portEnrich = {text:"", hits:[], banned:[]};
@@ -1380,7 +1432,7 @@ async function send(runId, name, text, opts){
 
   // OOC 检测：命中则把规则名告诉模型，重试一次；失败原文标 OOC 存档
   if(opts.oocOn !== false){
-    var hit = RP_OOC.check(reply, name);
+    var hit = RP_OOC.check(reply, name, card); /* P1-1/P1-2: 按卡题材与旁白判定 */
     if(hit){
       try {
         var retry = await RP_NET.complete(cfg, b.messages.concat([
@@ -1388,7 +1440,7 @@ async function send(runId, name, text, opts){
           {role: "user", content: "（刚才那句" + hit.reason +
             "，出戏了。请以" + name + "的身份重说一遍，不要跳出角色。）"},
         ]), opts.temperature);
-        if(!RP_OOC.check(retry, name)){ reply = retry; }
+        if(!RP_OOC.check(retry, name, card)){ reply = retry; }
         else {
           h.push(newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply));
           reply = "（" + name + "沉默了一下，没有接话）";
@@ -1572,9 +1624,19 @@ async function regenerate(runId, name, opts){
     if(h[u].role === "user"){ lastUserText = h[u].content || ""; break; }
   }
   var wsIdRe = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
-  var temporalRe = await temporalFor(wsIdRe, card, run.novel, h.slice(0, upto));
-  var apexRe = await apexFor(runId, name, card, lastUserText, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); });
+  var temporalRe = null;
+  try{
+    temporalRe = await softPrep(20000, "时序检索", opts.signal, function(){
+      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto));
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var apexRe = null;
+  try{
+    apexRe = await softPrep(30000, "APEX", opts.signal, function(sig){
+      return apexFor(runId, name, card, lastUserText, cfg,
+        function(c, ms, t){ return chatWithSignal(c, ms, t, sig); });
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var arcTextRe = arcTextFor(runId, name, card);
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
@@ -1629,7 +1691,7 @@ async function regenerate(runId, name, opts){
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!RP_OOC.check(reply, name)){
+  if(!RP_OOC.check(reply, name, card)){
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
