@@ -64,7 +64,7 @@ t("大改1 CSS: immstrip 保持挂载，只切 opacity + translateY(8px)",
 t("大改1 CSS: 沉浸 #chatlog 用 --imm-pad-* 补偿，未落地时保持基态",
   /body\.chatmode\.immersive #chatlog\{[\s\S]*?--imm-pad-top/.test(css) &&
   /body\.chatmode\.immersive #chatlog:not\(\.imm-padded\)\{[\s\S]*?--imm-pad-top/.test(css) &&
-  /padding-bottom:calc\(16px \+ env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,0px\)\)/.test(css));
+  /padding-bottom:calc\(28px \+ env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,0px\)\)/.test(css));
 t("大改1: motion.js 暴露 motionDuration 供按真实时长兜底", /global\.motionDuration = duration/.test(motion));
 
 /* ---------------- 大改1: 行为（stub DOM） ---------------- */
