@@ -289,7 +289,7 @@ body{
 .card .meta{font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-top:4px; overflow-wrap:anywhere;}
 .card .sum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:8px;
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
-.badge{display:inline-block; font-size:calc(11px * var(--fs)); color:var(--gold-soft); border:1px solid var(--gold-deep);
+.badge{display:inline-block; font-size:calc(11px * var(--fs)); font-weight:600; color:var(--gold-soft); border:1px solid var(--gold-deep);
   border-radius:var(--r-badge); padding:1px 8px; margin-left:6px; vertical-align:2px; background:var(--gold-a08);}
 .row{display:flex; align-items:center; gap:10px;}
 .avatar{
@@ -399,7 +399,7 @@ body{
    我方消息行占满整行，列内右对齐，气泡宽度只由正文决定。 */
 .msg.me:not(.narr){align-self:stretch;}
 .msg.me .who{text-align:right;}
-.msg .who{font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-bottom:3px; letter-spacing:.05em;
+.msg .who{font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-bottom:3px; letter-spacing:.05em;
   min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
 .msg .ts{font-size:calc(10px * var(--fs)); color:var(--ink-faint); margin-top:3px;}
 .bubble{
@@ -1320,7 +1320,7 @@ button.charcard-hit:active{transform:none !important;}
   filter:sepia(.28) saturate(.82) contrast(1.03) brightness(.96);
 }
 /* 卡片详情落地页（P0） */
-.tagchip{display:inline-block; font-size:calc(11px * var(--fs)); color:var(--gold-soft); border:1px solid var(--gold-deep);
+.tagchip{display:inline-block; font-size:calc(11px * var(--fs)); font-weight:600; color:var(--gold-soft); border:1px solid var(--gold-deep);
   border-radius:var(--r-badge); padding:2px 10px; margin:0 6px 6px 0; background:var(--gold-a08);}
 .specgrid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:2px 0 4px;}
 .spec{background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); padding:10px 4px; text-align:center;}
@@ -1956,7 +1956,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bw-info::before{content:""; position:absolute; top:0; left:12px; width:34px; height:2px;
   border-radius:var(--r-hair); background:linear-gradient(90deg, var(--gold), transparent);}
 .bw-name{font-family:var(--serif);font-size:calc(15px * var(--fs));font-weight:600;color:var(--ink);letter-spacing:.04em;}
-.bw-meta{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px;}
+.bw-meta{font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:3px;}
 /* 书名改名入口（2026-12-12）：小胶囊按钮，不抢书封主角；点按只触发改名，不打开书 */
 .bw-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
 .bw-ren{padding:6px 11px;font-family:inherit;font-size:calc(12px * var(--fs));color:var(--ink-dim);
@@ -2280,7 +2280,7 @@ html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[
 #mainnav button{
   display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
   position:relative; padding:4px 4px 2px; min-height:46px; min-width:48px;
-  font-size:calc(11px * var(--fs)); letter-spacing:.06em; transition:color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+  font-size:calc(12px * var(--fs)); letter-spacing:.06em; transition:color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
 #mainnav .nav-ico{ display:inline-flex; line-height:0; opacity:.75; transition:opacity calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); }
 #mainnav button.active{ background:none; color:var(--gold-soft); }
