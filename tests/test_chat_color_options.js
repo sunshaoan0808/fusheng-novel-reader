@@ -41,9 +41,9 @@ t("aimark 走主题色", /\.aimark\{[^}]*color:var\(--ink-dim\)/.test(css));
 /* 4) emoji 撤除 */
 t("icons 有 moon/flame/coffee", ['"moon":', '"flame":', '"coffee":'].every(v => icons.includes(v)));
 t("情景预设无 emoji 图标", !/icon:"(🌙|🕯|☕|🌧)/.test(chapter) && chapter.includes('icon:"moon"') && chapter.includes('icon:"ws_rain"'));
-t("情景 chips 渲染走 icon()", chapter.includes("${icon(s.icon,13)}"));
-t("POV 无 emoji", !/icon:"(👤|🎭)/.test(chapter) && chapter.includes("${icon(p.icon,13)}"));
-t("发言身份无 emoji", !plotline.includes("🗣️") && plotline.includes('icon("volume",15)'));
+t("情景 chips 渲染走 icon()", chapter.includes("${icon(s.icon,14)}"));
+t("POV 无 emoji", !/icon:"(👤|🎭)/.test(chapter) && chapter.includes("${icon(p.icon,14)}"));
+t("发言身份无 emoji", !plotline.includes("🗣️") && plotline.includes('icon("volume",16)'));
 
 /* 5) cb-tool */
 t("cb-tool 面板内暖米字", css.includes("body.chatmode .cb-tool{ color:#f0e5cb;"));

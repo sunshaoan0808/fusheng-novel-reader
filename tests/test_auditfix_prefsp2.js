@@ -9,7 +9,7 @@ const css = fs.readFileSync(WWW + "/style.css", "utf8");
 const icons = fs.readFileSync(WWW + "/icons.js", "utf8");
 t("成就 toast 错层", prefs.includes("achv-toast achv-toast--achv") && css.includes(".achv-toast--achv{ bottom:152px; }"));
 t("删主题热区放大", prefs.includes('padding:8px 10px;margin:-6px -4px'));
-t("锁图标已加且标题在用", icons.includes('"lock":') && prefs.includes('icon("lock",18)} 应用已锁定'));
+t("锁图标已加且标题在用", icons.includes('"lock":') && prefs.includes('icon("lock",20)} 应用已锁定'));
 t("标点全角", !prefs.includes("只能清除全部数据, 没有找回途径"));
 console.log(`\nprefsp2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

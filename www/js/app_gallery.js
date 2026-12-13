@@ -36,7 +36,7 @@ function showGallery(){
   if(d.cgs.length){
     html += `<div class="cggrid">` + d.cgs.map(c =>
       `<div class="cgtile" onclick="galleryZoom(${jq(c.id)})">`
-      + (c.img ? `<img src="${esc(c.img)}" alt="">` : `<div class="cgph">${icon("image", 26)}</div>`)
+      + (c.img ? `<img src="${esc(c.img)}" alt="">` : `<div class="cgph">${icon("image", 24)}</div>`)
       + `<div class="cgname">${esc(c.title)}</div></div>`).join("") + `</div>`
       + `<div class="hint">剧情推进时 AI 定格的名场面会自动解锁到这里；点一张看大图。</div>`;
   } else {

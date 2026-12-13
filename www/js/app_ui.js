@@ -64,7 +64,7 @@ function avatarHTML(runId, name, cls){
 }
 /* AI 消息名牌：头像 + 名字（单聊/群聊/穿越都显示；穿越的「世界」用卷轴图标） */
 function chatWhoHTML(name){
-  if(CHAT.mode === "traverse") return `<div class="who whoav"><span class="mav mav-ic" aria-hidden="true">${icon("scroll", 13)}</span><span class="mname">${esc(name)}</span></div>`;
+  if(CHAT.mode === "traverse") return `<div class="who whoav"><span class="mav mav-ic" aria-hidden="true">${icon("scroll", 14)}</span><span class="mname">${esc(name)}</span></div>`;
   const rid = CHAT.runId;
   return `<div class="who whoav">${chatAvatarHTML(rid, name)}<span class="seal" aria-hidden="true"></span><span class="mname">${esc(name)}</span></div>`;
 }
@@ -82,7 +82,7 @@ function penWaitName(){
 }
 function penWaitHTML(name){
   return `<div class="msg penwait" id="typing" role="status" aria-live="polite"><div class="msgcol">`
-    + `<div class="who whoav penwait-row">${CHAT.mode === "traverse" ? `<span class="mav mav-ic" aria-hidden="true">${icon("scroll", 13)}</span>` : chatAvatarHTML(CHAT.runId, name)}`
+    + `<div class="who whoav penwait-row">${CHAT.mode === "traverse" ? `<span class="mav mav-ic" aria-hidden="true">${icon("scroll", 14)}</span>` : chatAvatarHTML(CHAT.runId, name)}`
     + `<span class="penwait-t">${esc(name)}正在提笔…</span>`
     + `<span class="penwait-ink" aria-hidden="true"><i></i><i></i><i></i></span></div></div></div>`;
 }
@@ -391,7 +391,7 @@ function charHeroHTML(runId, nm, card, run){
     ? `<div class="chx-img${p.light ? " light" : ""}${p.own ? " own" : ""}" style="background-image:url(&quot;${esc(p.url)}&quot;)" role="img" aria-label="${esc(nm)}的画像"></div>`
     : `<div class="chx-img chx-noimg" aria-hidden="true"></div>`;
   return `<section class="chx" aria-label="${esc(nm)}">${img}<div class="chx-fade" aria-hidden="true"></div>`
-    + `<button class="chx-back" onclick="detailBack()" aria-label="返回">${icon("back", 18)}</button>`
+    + `<button class="chx-back" onclick="detailBack()" aria-label="返回">${icon("back", 20)}</button>`
     + `<div class="chx-acts">`
     + `<button class="chx-act${st && st.fav ? " on" : ""}" onclick="toggleFavUI()" aria-pressed="${st && st.fav ? "true" : "false"}">${icon("star", 14)} ${st && st.fav ? "已收藏" : "收藏"}</button>`
     + `<button class="chx-act${st && st.like ? " on" : ""}" onclick="toggleLikeUI()" aria-pressed="${st && st.like ? "true" : "false"}">${icon("thumb-up", 14)} ${st && st.like ? "已点赞" : "点赞"}</button>`
@@ -521,7 +521,7 @@ function shelfTopHTML(){
         return `<span class="recent-wrap${pn ? " pinned" : ""}"><button class="recent" onclick="startChat('${jq(x.runId)}','${jq(x.name)}')">`
         + chatAvatarHTML(x.runId, x.name, "lg")
         + `<span class="recent-n">${esc(x.name)}</span><span class="recent-b">${esc(shelfNovelOf(x.runId))}</span></button>`
-        + `<button class="recent-pin${pn ? " on" : ""}" onclick="toggleChatPin('${jq(x.runId)}','${jq(x.name)}')" title="${pn ? "取消置顶" : "置顶会话"}" aria-label="${pn ? "取消置顶" : "置顶会话"}">${icon("pin", 11)}</button></span>`; }).join("")
+        + `<button class="recent-pin${pn ? " on" : ""}" onclick="toggleChatPin('${jq(x.runId)}','${jq(x.name)}')" title="${pn ? "取消置顶" : "置顶会话"}" aria-label="${pn ? "取消置顶" : "置顶会话"}">${icon("pin", 12)}</button></span>`; }).join("")
       + `</div>`;
   }
   if(!last && !recent.length){
@@ -544,10 +544,10 @@ function showCreateHub(){
   ];
   view.innerHTML = `<div class="hubgrid">` + tiles.map(t =>
     `<button class="hubtile" onclick="setNav('${jq(t.nav)}')"><span class="hub-seal" aria-hidden="true">${t.seal}</span>`
-    + `<span class="hub-ic" aria-hidden="true">${icon(t.ic, 22)}</span>`
+    + `<span class="hub-ic" aria-hidden="true">${icon(t.ic, 24)}</span>`
     + `<span class="hub-n">${t.name}</span><span class="hub-d">${t.desc}</span><span class="hub-go" aria-hidden="true">›</span></button>`).join("")
     + `</div>`
-    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("lightbulb", 18)}</span>`
+    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("lightbulb", 20)}</span>`
     + `<span><span class="hub-n">浮生小助手</span><span class="hub-d">不知道从哪下手？问它功能怎么用，或让它帮你建角色、写世界书</span></span></button>`;
 }
 /* 我的：原「设置」整页 + 顶部一块本机游玩统计（数据只读 nd_playstats_v1，纯本地） */

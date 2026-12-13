@@ -182,7 +182,7 @@ window.simEditor = ()=>{
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const chOpts = Array.from({length:120},(_,i)=>`<option value="${i+1}" ${i+1===storyCh?"selected":""}>第${i+1}回</option>`).join("");
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
-  <div class="card"><h3>${icon("clock",15)} 时间</h3>
+  <div class="card"><h3>${icon("clock",16)} 时间</h3>
     <div class="kv" style="font-size:calc(17px * var(--fs));margin-bottom:8px">${esc(RP_WORLDSIM.fmtTime(st))}</div>
     <div class="btnrow">
       <button class="btn ghost" style="white-space:nowrap" onclick="wsAdjustTime(30)">+30分钟</button>
@@ -190,11 +190,11 @@ window.simEditor = ()=>{
       <button class="btn ghost" style="white-space:nowrap" onclick="wsAdjustTime(1440)">+1天</button>
       <button class="btn ghost" style="white-space:nowrap" onclick="wsAdjustTime(-60)">-1小时</button>
     </div></div>
-  <div class="card"><h3>${icon("ws_cloud",15)} 天气</h3>
+  <div class="card"><h3>${icon("ws_cloud",16)} 天气</h3>
     <div class="field"><label>当前：${esc(RP_WORLDSIM.weatherName(st.wx))}（${esc(RP_WORLDSIM.seasonName(st.m))}季）</label>
     <div class="modelrow"><select id="ws_wxsel">${wxOpts}</select>
     <button class="btn" onclick="wsSetWeather()">设为此天气</button></div></div></div>
-  <div class="card"><h3>${icon("pin",15)} 地点 · 当前：${esc(p.name)}</h3>
+  <div class="card"><h3>${icon("pin",16)} 地点 · 当前：${esc(p.name)}</h3>
     ${placeRows}
     <div class="field" style="margin-top:8px"><label>新增地点</label>
     <div class="modelrow"><input id="ws_newplace" placeholder="地点名，如：潇湘馆">

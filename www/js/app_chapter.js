@@ -157,7 +157,7 @@ if(!el) return;
 const ae = document.activeElement;
 if(ae && ae.id === "scenetext" && el.contains(ae)) return;
 el.innerHTML = `<div class="scenrow" data-xfade>` + SCENARIOS.map(s=>
-`<button class="scenchip ${CHAT.scenario===s.id?"on":""}" onclick="toggleScenario('${jq(s.id)}')">${icon(s.icon,13)}${s.name}</button>`).join("")
+`<button class="scenchip ${CHAT.scenario===s.id?"on":""}" onclick="toggleScenario('${jq(s.id)}')">${icon(s.icon,14)}${s.name}</button>`).join("")
 + (CHAT.scenario ? `<button class="scenchip off" onclick="toggleScenario('')">✕</button>` : "")
 + `</div>`
 + `<label class="scenlabel" for="scenetext">场景设定（可选，帮 AI 对齐画面）</label>`
@@ -214,9 +214,9 @@ try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player"
 }
 function povChipsHTML(){
 const pov = CHAT.pov || "player", person = CHAT.person || "second";
-return `<div class="povsec"><div class="povlabel">${icon("eye",15)} 视角 · 故事围绕谁展开</div><div class="povrow">`
-+ POVS.map(p=>`<button class="povchip ${pov===p.id?"on":""}" title="${p.desc}" onclick="setPov('${jq(p.id)}')">${icon(p.icon,13)}${p.name}</button>`).join("")
-+ `</div><div class="povlabel">${icon("user",15)} 人称 · AI 怎么称呼你和 TA</div><div class="povrow">`
+return `<div class="povsec"><div class="povlabel">${icon("eye",16)} 视角 · 故事围绕谁展开</div><div class="povrow">`
++ POVS.map(p=>`<button class="povchip ${pov===p.id?"on":""}" title="${p.desc}" onclick="setPov('${jq(p.id)}')">${icon(p.icon,14)}${p.name}</button>`).join("")
++ `</div><div class="povlabel">${icon("user",16)} 人称 · AI 怎么称呼你和 TA</div><div class="povrow">`
 + PERSONS.map(p=>`<button class="povchip ${person===p.id?"on":""}" onclick="setPerson('${jq(p.id)}')">${p.icon}·${p.name}</button>`).join("")
 + `</div></div>`;
 }

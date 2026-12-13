@@ -322,7 +322,7 @@ function cardLandingHTML(runId, nm, card, run){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 9. CTA（P1-19：原先顶部、底部各渲染一次巨型胶囊，把近 1/4 屏高吃掉，
      而这一页真正能做的动作只有一个。收成 sticky 底部单条，随滚动常驻。） */
-  h += `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${typeof icon === "function" ? icon("chat",18) : ""} 开始对话</button></div>`;
+  h += `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${typeof icon === "function" ? icon("chat",20) : ""} 开始对话</button></div>`;
   return h;
 }
 /* ============ B7 卡片档案聚合页 ============
@@ -580,7 +580,7 @@ return `<div class="card"><div class="kv">${esc(who)}</div><div style="font-size
 + `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${icon("chat")} 和${esc(nm)}开聊</button><button class="btn ghost" onclick="soulAnchors('${jq(runId)}','${jq(nm)}')">${icon("user")} 魂穿成${esc(nm)}</button></div>`;
 }
 /* v42：页首大立绘（含返回、收藏/点赞）；非资料页也补一条常驻「开始对话」 */
-const _dock = DETAIL.tab === "info" ? "" : `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${icon("chat",18)} 开始对话</button></div>`;
+const _dock = DETAIL.tab === "info" ? "" : `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${icon("chat",20)} 开始对话</button></div>`;
 view.innerHTML = charHeroHTML(runId, nm, card, run) + `
 <div class="dtabs" role="tablist" aria-label="角色资料分区">` + tabs.map(t=>`<button class="dtab${DETAIL.tab===t[0]?" on":""}" role="tab" aria-selected="${DETAIL.tab===t[0]?"true":"false"}" onclick="charTab('${jq(t[0])}')">${t[1]}</button>`).join("") + `</div>
 ${body}${_dock}<div style="height:40px"></div>`;
