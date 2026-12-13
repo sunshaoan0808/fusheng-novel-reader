@@ -4,6 +4,9 @@
  *   构建默认 LLM_V2_DEFAULT="legacy"：未经用户覆盖时 resolve 一律走 resolveLegacy，线上行为零变化。
  *   W3：mode=on 时 save*() 单次写 v2 后同步投影镜像（nd_api_cfg_v1 永久镜像）；启动一致性校验；
  *   nd_llm_v2_mig.alerts 为 20 条环形缓冲。默认 mode 仍 legacy，零行为变化。
+ *   W4：mode 三态切换（legacy/shadow/on，用户覆盖 > 构建默认；by=auto 换版本重评估）、
+ *   §3.3 降级检测与回流重迁（镜像签名不一致才回流，迁移后未同步不误判）、§3.4 恢复迁移前备份。
+ *   设置页高级折叠区最小 UI 在 rp/llm_adv.js，只调 LLM.v2 API，不直接读写存储。
  *   v2 的 Key 由 securekey.js PROTECTED["nd_llm_v2"] 加密落盘。 */
 var LLM = (function(){
 "use strict";
@@ -194,7 +197,7 @@ function verifyI1(s, resolver){
   return {ok:!violations.length, checked:checked, violations:violations};
 }
 /* ---------------- W2：旧键 → v2 迁移（§2） ---------------- */
-var V2_BAK_KEY = "nd_llm_v2_bak", V2_MIG_KEY = "nd_llm_v2_mig";
+var V2_BAK_KEY = "nd_llm_v2_bak", V2_MIG_KEY = "nd_llm_v2_mig", V2_BAK_LAST_KEY = "nd_llm_v2_bak_last";
 var LEGACY_KEYS = ["nd_api_cfg_v1", "nd_llm_providers_v1", "nd_llm_roles_v1", "nd_api_profiles", "nd_distill_llm",
   "nd_models", "nd_rp_cfg_v1", "nd_hb_cfg", "nd_ailog_model"];
 var SOUL_PREFIX = "nd_soul_profile_", SEC_MARK = "__nd_sec";
@@ -441,14 +444,39 @@ function migrateV2(sn){
 function connById(cs, id){ for(var i = 0; i < cs.length; i++) if(cs[i] && cs[i].id === id) return cs[i]; return null; }
 function uniq(a){ var o = [], seen = {}; a.forEach(function(x){ if(!seen[x]){ seen[x] = 1; o.push(x); } }); return o; }
 
-/* 模式：用户覆盖(by=user) > 构建默认；by=auto 只允许降级到 legacy（W4 完善重新评估） */
+/* 模式：用户覆盖(by=user) > 构建默认；by=auto 是系统回退，只允许 legacy，
+ * 但换版本（构建默认已变）时重新评估一次，不让一次自动回退永久钉死。 */
 function getMode(){
   var m = read(V2_MODE_KEY, null);
   if(isObj(m) && V2_MODES.indexOf(m.mode) >= 0){
     if(m.by === "user") return m.mode;
-    if(m.by === "auto" && m.mode === "legacy") return "legacy";
+    if(m.by === "auto" && m.mode === "legacy"){
+      if(m.def == null || m.def === LLM_V2_DEFAULT) return "legacy";
+      return LLM_V2_DEFAULT;
+    }
   }
   return LLM_V2_DEFAULT;
+}
+/* 写模式覆盖：by=user 用户亲手切换；by=auto 系统回退（记录当时的构建默认 def 供重评估）。 */
+function setMode(mode, opts){
+  opts = opts || {};
+  if(V2_MODES.indexOf(mode) < 0) return {ok:false, err:"bad-mode"};
+  var by = opts.by === "auto" ? "auto" : "user";
+  var now = typeof opts.now === "number" ? opts.now : Date.now();
+  var rec = {mode:mode, by:by, at:now};
+  if(by === "auto") rec.def = LLM_V2_DEFAULT;
+  if(!lsPut(V2_MODE_KEY, JSON.stringify(rec))) return {ok:false, err:"write"};
+  return {ok:true, mode:mode, by:by, at:now};
+}
+/* 高级区读取用：当前生效模式 + 构建默认 + 原始覆盖记录（不暴露任何 Key/base） */
+function modeInfo(){
+  var rec = read(V2_MODE_KEY, null);
+  return {mode:getMode(), build:LLM_V2_DEFAULT,
+    record:isObj(rec) ? {mode:str(rec.mode), by:str(rec.by), at:typeof rec.at === "number" ? rec.at : 0} : null};
+}
+function backupInfo(){
+  var b = read(V2_BAK_KEY, null);
+  return isObj(b) ? {at:typeof b.at === "number" ? b.at : 0, n:isObj(b.keys) ? Object.keys(b.keys).length : 0} : null;
 }
 /* 只有 mode=on 且 v2 结构有效（含 schema 不高于本版本）才返回；否则 null ⇒ legacy，本版本绝不改写 */
 function v2State(){
@@ -508,7 +536,11 @@ function boot(opts){
     saveMig(mig);
     return {ok:true, mode:"shadow", step:"shadow", diffs:sd.length};
   }
-  if(done){ runCheck(mig, now, existing, snap); return {ok:true, mode:"on", step:"done", skipped:true}; }
+  if(done){
+    var rf = reflowCheck(existing, snap, mig, now); /* §3.3 降级检测/回流重迁 */
+    if(rf) return rf;
+    runCheck(mig, now, existing, snap); return {ok:true, mode:"on", step:"done", skipped:true};
+  }
   if((mig.tries || 0) >= 3) return {ok:false, mode:"on", step:"stopped", tries:mig.tries}; /* R7：连续 3 次失败停自动迁移 */
   if(!hasAnySource(snap.snap)){
     mig.step = "empty"; mig.at = now; mig.srcHash = snap.hash; saveMig(mig);
@@ -552,6 +584,7 @@ function boot(opts){
   }
   mig.step = "done"; mig.at = now; mig.srcHash = snap.hash; mig.tries = 0; mig.diffs = 0;
   mig.conflicts = conflicts; mig.alerts = [];
+  mig.mirrorSig = mirrorSig(); /* 迁移完成时的镜像签名；之后只由 save* 的镜像写入更新 */
   ringAppend(mig, arrOf(back.migratedFrom.alerts), now); /* 迁移告警入环（含 at） */
   if(mig.alerts.length) mig.okBoots = 0;
   saveMig(mig);
@@ -644,6 +677,7 @@ function persist(v2){
   v2.updatedAt = Date.now();
   if(!lsPut(V2_KEY, JSON.stringify(v2))) return false;
   writeMirror(v2);
+  var mig = migState(); mig.mirrorSig = mirrorSig(); saveMig(mig); /* §3.3 降级检测基线 */
   return true;
 }
 function saveChat(val){
@@ -759,16 +793,64 @@ function checkNow(opts){
   var now = typeof opts.now === "number" ? opts.now : Date.now();
   return runCheck(migState(), now, s, {snap:snapshot().snap});
 }
+/* §3.3 降级检测：镜像重投影签名。只在内存里算哈希，不落 Key/base。 */
+function mirrorSig(){ return fnv1a(canon(mirrorRead())); }
+/* §3.3 回流重迁：v2 已完成但镜像与其投影不一致，且镜像在最近一次 v2 写入之后又被改过
+ * （签名变了）⇒ 判定「旧版本/旧代码路径改过设置」。写 bak_last → 以当前旧键重跑
+ * migrateV2 → verify → 替换 v2（rev+1），downgradeSeen=true、okBoots 归零。
+ * 迁移后首次 save 之前镜像本来就与投影不同（跟随化等声明差异），签名未变 ⇒ 不误判。 */
+function reflowCheck(existing, snap, mig, now){
+  if(!mirrorDiffs(existing).length) return null;
+  if(typeof mig.mirrorSig !== "string"){ /* W4 之前完成迁移的老装：只补基线，不在本次启动改 v2 */
+    mig.mirrorSig = mirrorSig(); saveMig(mig); return null;
+  }
+  if(mig.mirrorSig === mirrorSig()) return null;
+  if(isObj(snap.snap.__broken) && Object.keys(snap.snap.__broken).length) return null; /* Key 读不出，不裁降级 */
+  var v2 = migrateV2(snap.snap);
+  v2.rev = (typeof existing.rev === "number" ? existing.rev : 0) + 1;
+  v2.updatedAt = now; v2.migratedFrom.at = now; v2.migratedFrom.appVer = str((existing.migratedFrom || {}).appVer);
+  var vb = validate(v2), conflicts = arrOf(v2.migratedFrom.conflicts);
+  var diffs = vb.ok ? diffList(v2, ctxPairs(snap.snap), {chatConflict:conflicts.some(function(c){ return c.rule === "R1"; })}) : [{why:"invalid"}];
+  if(!vb.ok || diffs.length || !verifyI1(v2).ok){
+    mig.reflowErr = !vb.ok ? "invalid" : (diffs.length ? "diff" : "i1");
+    saveMig(mig);
+    return {ok:false, mode:"on", step:"reflow-verify", diffs:diffs.length, err:mig.reflowErr};
+  }
+  var keys = {};
+  arrOf(snap.present).forEach(function(k){ if(snap.raw[k] != null) keys[k] = snap.raw[k]; });
+  if(!rawWrite(V2_BAK_LAST_KEY, JSON.stringify({schema:1, at:now, srcHash:snap.hash, prevRev:existing.rev, keys:keys}))){
+    mig.reflowErr = "bak-write"; saveMig(mig);
+    return {ok:false, mode:"on", step:"reflow-backup", err:"bak-write"};
+  }
+  if(!lsPut(V2_KEY, JSON.stringify(v2))){
+    mig.reflowErr = "v2-write"; saveMig(mig);
+    return {ok:false, mode:"on", step:"reflow-write", err:"v2-write"};
+  }
+  mig.step = "done"; mig.at = now; mig.srcHash = snap.hash; mig.tries = 0; mig.diffs = 0;
+  mig.mirrorSig = mirrorSig();
+  mig.downgradeSeen = true; mig.okBoots = 0;
+  mig.reflow = {at:now, rev:v2.rev, srcHash:snap.hash};
+  mig.reflowErr = null;
+  ringAppend(mig, [{kind:"reflow", role:"chat"}], now);
+  saveMig(mig);
+  return {ok:true, mode:"on", step:"reflow", rev:v2.rev};
+}
 function shadowSummary(){ var m = migState(); return isObj(m.shadow) ? m.shadow : null; }
 function alertList(){ return arrOf(migState().alerts); }
-/* §3.4 “恢复迁移前备份”：bak.keys 原串逐个 rawSet 写回（保住密文，不让 securekey 重新 strip），删除 v2 */
-function restoreBackup(){
+/* §3.4 “恢复迁移前备份”：bak.keys 原串逐个 rawSet 写回（保住密文，不让 securekey 重新 strip），删除 v2，
+ * 并把模式钉成 {legacy, by:user}（二次确认在 UI 层）。二次确认文案写明会丢失迁移后的改动。 */
+function restoreBackup(opts){
+  opts = opts || {};
   var bak = read(V2_BAK_KEY, null);
   if(!isObj(bak) || !isObj(bak.keys)) return {ok:false, err:"no-backup"};
   var ks = Object.keys(bak.keys), n = 0;
   ks.forEach(function(k){ if(rawWrite(k, bak.keys[k])) n++; });
   try{ localStorage.removeItem(V2_KEY); }catch(e){}
-  var mig = migState(); mig.step = "restored"; mig.at = Date.now(); saveMig(mig);
+  setMode("legacy", {by:"user", now:opts.now});
+  var mig = migState();
+  mig.step = "restored"; mig.at = typeof opts.now === "number" ? opts.now : Date.now();
+  mig.mirrorSig = null; mig.reflow = null; mig.reflowErr = null; mig.downgradeSeen = false; mig.okBoots = 0;
+  saveMig(mig);
   return {ok:n === ks.length, restored:n, total:ks.length};
 }
 
@@ -787,10 +869,11 @@ return {resolve:resolve, resolveLegacy:resolveLegacy, syncChat:syncChat, config:
     empty:emptyV2, normBase:normBase, validate:validate, normCtx:normCtx, resolve:resolveV2,
     checkI1:checkI1, verifyI1:verifyI1, mode:getMode, state:v2State,
     migrateV2:migrateV2, snapshot:snapshot, boot:boot, restoreBackup:restoreBackup, mig:migState,
+    setMode:setMode, modeInfo:modeInfo, backupInfo:backupInfo, mirrorSig:mirrorSig,
     saveChat:saveChat, saveRole:saveRole, saveConn:saveConn, saveParams:saveParams, saveBinding:saveBinding,
     projection:projection, mirror:mirrorRead, check:checkNow, checkV2:checkV2,
     alerts:alertList, shadow:shadowSummary, ALERT_MAX:V2_ALERT_MAX,
-    BAK_KEY:V2_BAK_KEY, MIG_KEY:V2_MIG_KEY}};
+    BAK_KEY:V2_BAK_KEY, BAK_LAST_KEY:V2_BAK_LAST_KEY, MIG_KEY:V2_MIG_KEY}};
 })();
 function llmNeedCfg(role){
   var names={chat:"对话",distill:"小说整理",assist:"小助手",tts:"朗读",image:"配图",summary:"记忆摘要",director:"导演",ppa:"剧情推进",heartbeat:"心跳",diag:"诊断"};

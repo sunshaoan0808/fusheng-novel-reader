@@ -261,7 +261,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="setcard"><h3>${icon("check",15)} 应用锁</h3>
 <div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
 <div id="pinset" style="margin-top:8px"></div></div>` + (hasKey ? apiSecHTML : "")
-+ `<div class="setcard" id="llm_roles_box"></div>` + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") +`<h2 class="sec setsec">RP 引擎</h2>
++ `<div class="setcard" id="llm_roles_box"></div>` + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") + (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : "") +`<h2 class="sec setsec">RP 引擎</h2>
 <div class="setcard"><h3>基础</h3>
 <div class="field"><label>${icon("user",15)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>

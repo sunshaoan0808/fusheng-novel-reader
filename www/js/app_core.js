@@ -216,6 +216,8 @@ view.innerHTML = `<div class="empty">数据未生成<br><span style="font-size:c
 return;
 }
 INDEX = D.index;
+/* llm-v2 W4：启动时按模式跑迁移/影子比对/降级回流（默认 legacy ⇒ 直接 skip，零行为变化） */
+try{ if(typeof LLM!=="undefined" && LLM.v2) LLM.v2.boot(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v11：默认落点是世界层首页（现在/世界/书架）。开关关掉或模块缺失时回旧书架。 */
 if(typeof showHomeRoute === "function") showHomeRoute(); else showRuns();
 /* data.js 拆包：空闲时预取第一个 run，最常见的「点第一本书」路径零等待 */
