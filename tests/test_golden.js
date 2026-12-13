@@ -152,7 +152,7 @@ t("样式无紫色硬编码", !/(6c4dff|7c5cff|b14dff|a78bfa)/i.test(css));
 t("开场页跟随主题", css.indexOf(".gopening") >= 0 && /\.gopening[\s\S]{0,400}?var\(--bg\)/.test(css));
 
 /* ---- 顶栏底栏与中间统一 ---- */
-t("顶栏材质半透明", /#topbar[\s\S]{0,300}?background:\s*color-mix\(in srgb,var\(--topbar-bg\) 90%,transparent\)/.test(css));
+t("顶栏主题底罩", /#topbar[\s\S]{0,300}?background:\s*color-mix\(in srgb,var\(--topbar-bg\) 90%,transparent\)/.test(css));
 t("底栏走主题变量", /#mainnav[\s\S]{0,400}?background:\s*var\(--nav-bg\)/.test(css));
 t("聊天顶栏走主题变量", /\.chathead[\s\S]{0,400}?background:\s*var\(--nav-bg\)/.test(css));
 t("聊天底栏走主题变量", /\.chatbar\{[^}]*background:\s*var\(--nav-bg\)/.test(css));
