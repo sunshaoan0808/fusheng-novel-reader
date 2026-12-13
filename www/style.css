@@ -278,7 +278,7 @@ body{
    整卡缩放反而让用户以为卡片别处也能点。 */
 .card, .setcard{
   background:linear-gradient(180deg,var(--card2),var(--card));
-  border:1px solid var(--line); border-radius:var(--r); padding:18px; margin-bottom:14px;
+  border:1px solid var(--line); border-radius:var(--r-xl); padding:20px; margin-bottom:16px;
   box-shadow:var(--shadow);
 }
 .card--tap{cursor:pointer;}
@@ -343,14 +343,14 @@ body{
 .sbtn{flex:none; width:44px; height:44px; border-radius:var(--r-xs); border:1px solid var(--line);
   background:var(--line); color:var(--ink); font-size:calc(15px * var(--fs)); line-height:1; cursor:pointer; padding:0;}
 .sbtn:active{background:var(--gold-a30);}
-.spgrp{font-size:calc(13px * var(--fs)); color:var(--gold-soft); margin:18px 0 8px; font-weight:700;}
+.spgrp{font-size:calc(13px * var(--fs)); color:var(--gold-soft); margin:24px 0 10px; font-weight:700;}
 
 /* 表单 */
 .field{margin:14px 0;}
-.field label{display:block; font-size:calc(12px * var(--fs)); color:var(--ink-faint); letter-spacing:.08em; margin-bottom:7px;}
+.field label{display:block; font-size:calc(13px * var(--fs)); color:var(--ink-dim); letter-spacing:.08em; margin-bottom:7px;}
 .field input, .field select, .field textarea{
   width:100%; background:var(--bg); border:1px solid var(--line); color:var(--ink);
-  border-radius:var(--r-s); padding:12px 14px; font-size:calc(16px * var(--fs)); outline:none;
+  border-radius:var(--r-s); padding:14px; min-height:52px; font-size:calc(16px * var(--fs)); outline:none;
   transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), box-shadow calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
 }
 .field input:focus, .field select:focus, .field textarea:focus{
