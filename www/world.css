@@ -10,7 +10,7 @@
      改走主题 --card2 掺 --line，浅色为浅纸、深色仍为墨底。 */
   background:color-mix(in srgb, var(--card2) 85%, var(--line)); border:1px solid var(--line-soft);
   border-radius:999px; position:relative; z-index:var(--z-sticky);
-  -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin);
 }
 .wh-seg-b{
   flex:1 1 0; border:0; background:none; color:var(--ink-dim);

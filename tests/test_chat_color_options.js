@@ -47,7 +47,7 @@ t("发言身份无 emoji", !plotline.includes("🗣️") && plotline.includes('i
 
 /* 5) cb-tool */
 t("cb-tool 面板内暖米字", css.includes("body.chatmode .cb-tool{ color:#f0e5cb;"));
-t("cb-tool bars-light 反转", css.includes("body.chatmode.bars-light .cb-tool{ color:#2a2013;"));
+t("cb-tool bars-light 反转", css.includes("body.chatmode.bars-light .cb-tool{ color:#2a2013;") || (css.includes("body.chatmode.bars-light .cb-tool{ color:var(--bar-ink-light);") && /--bar-ink-light:#2a2013;/.test(css)));
 t("cb-tool on 态守卫", css.includes("body.chatmode .cb-tool.on{ color:var(--on-gold); }"));
 
 /* 6) 旁白 */

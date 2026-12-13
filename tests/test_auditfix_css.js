@@ -16,7 +16,7 @@ t("foldtxt mask 按行距", css.includes("calc(1.75em * 5),transparent calc(1.75
 t("#tobottom bottom 走 --chatbar-h", css.includes("bottom:calc(var(--chatbar-h, 116px) + 12px)"));
 t("ensureToBottom 写 --chatbar-h", picker.includes('setProperty("--chatbar-h"'));
 t("ctxwarn 走主题混色", css.includes(".ctxwarn{font-size:calc(12px * var(--fs));color:color-mix(in srgb, var(--gold) 75%, var(--ink))"));
-t("memstatus 三态走主题混色", css.includes(".memstatus.fail{color:color-mix(in srgb,#d66 75%,var(--ink))"));
+t("memstatus 三态走主题混色", css.includes(".memstatus.fail{color:color-mix(in srgb,var(--danger) 75%,var(--ink))"));
 t("golden-hero 遮罩随 --bg", css.includes("color-mix(in srgb,var(--bg) 58%,transparent)"));
 t("pushcard 字号跟 --fs", css.includes(".pushcard .pt{font-size:calc(16px * var(--fs))") && css.includes(".stageava{display:inline-flex;align-items:center;justify-content:center;width:calc(20px * var(--fs))"));
 t("热区: vhead/linkbtn 伪元素 44px", css.includes(".vhead button::after, .linkbtn::after") && css.includes("height:44px; transform:translate(-50%,-50%)"));
