@@ -11,6 +11,7 @@ import { chromium, devices } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkStat, report } from "./perf-budget.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -18,11 +19,6 @@ const BASE = process.env.E2E_BASE || "http://127.0.0.1:8901/index.html";
 const GATE = process.argv.includes("--gate");
 const jsonIdx = process.argv.indexOf("--json");
 const OUT = jsonIdx > 0 ? process.argv[jsonIdx + 1] : "";
-
-function budget() {
-  const p = path.join(ROOT, "tools", "perf_budget.json");
-  try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch (e) { return null; }
-}
 
 const browser = await chromium.launch();
 async function boot() {
@@ -113,18 +109,5 @@ console.log("  top: " + stat.top.map(([n, b]) => `${n} ${(b / 1024).toFixed(0)}K
 if (OUT) { fs.writeFileSync(OUT, JSON.stringify(stat, null, 2)); console.log("  written: " + OUT); }
 
 if (GATE) {
-  const b = budget();
-  if (!b) { console.log("  GATE FAIL: tools/perf_budget.json 缺失"); process.exit(1); }
-  const checks = [];
-  const chk = (name, val, lim) => checks.push({ name, val, lim, ok: val <= lim });
-  chk("资源数", stat.median.n, b.resources);
-  chk("JS 字节", stat.median.js, b.jsBytes);
-  chk("woff2 字节", stat.median.woff2, b.woff2Bytes);
-  chk("woff2 个数", stat.median.woff2n, b.woff2Count);
-  chk("TTI ms", stat.median.tti, b.ttiMs);
-  if (b.totalBytes) chk("总字节", stat.median.total, b.totalBytes);
-  let bad = 0;
-  for (const c of checks) { if (!c.ok) bad++; console.log(`  ${c.ok ? "ok" : "GATE FAIL"}: ${c.name}=${c.val} ≤ ${c.lim}`); }
-  console.log(`  门禁: ${checks.length - bad}/${checks.length} 项通过`);
-  process.exit(bad ? 1 : 0);
+  process.exit(report(checkStat(stat)) ? 1 : 0);
 }
