@@ -177,10 +177,17 @@ function renderPreviewHTML(result, opts){
 
 /* 当前预览的解析结果（按钮委托读它） */
 var _current = null;
-/* 缺省导入回调（M7 预留接口）：M7 接入提交/冲突前，明确告知不落盘 */
+/* 缺省导入回调：M7/M8 已接入 → 交给 FSPK_BOOK.importParsed（staging→提交→冲突→书库）；
+ * 模块未加载（老页面/裁剪包）时退回「只解析不落盘」的明确提示。 */
 function defaultImportHandler(result){
+  try{
+    if(typeof window !== "undefined" && window.FSPK_BOOK && typeof window.FSPK_BOOK.importParsed === "function"){
+      window.FSPK_BOOK.importParsed(result, {});
+      return;
+    }
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] import handler failed", e && e.message || e); }
   var msg = "已解析《" + ctlFree(result && result.manifest && result.manifest.title || "") +
-    "》，导入提交（落盘与冲突处理）将在下一阶段（M7）接入；当前没有写入任何文件。";
+    "》，导入提交模块（fspk_book.js）未加载；当前没有写入任何文件。";
   if(typeof uiMessage === "function"){
     try{ uiMessage("导入尚未接入", msg); return; }catch(e){ /* 回落 toast */ }
   }

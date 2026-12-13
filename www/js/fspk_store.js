@@ -320,10 +320,22 @@ function loadPack(id, idx){
 }
 
 /* ── 快照 / 回滚 ── */
-function snapshotState(){
+function snapshotState(extraIds){
   var b = backend();
+  /* 已知键显式列出：浏览器 back 端的 keys() 枚举不到 IDB 内的小包 blob，
+   * 只靠枚举会在回滚时漏删/漏恢复。extraIds 是本次提交的目标 id。 */
+  var known = {};
   return b.keys().then(function(keys){
-    var rel = keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; });
+    keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; })
+      .forEach(function(k){ known[k] = 1; });
+    return readIndex();
+  }).then(function(index){
+    index.forEach(function(r){ if(r && r.id){ known[packKey(r.id)] = 1; known[stagingKey(r.id)] = 1; } });
+    (extraIds || []).forEach(function(id){ known[packKey(id)] = 1; known[stagingKey(id)] = 1; });
+    return stagingIds();
+  }).then(function(ids){
+    ids.forEach(function(id){ known[stagingKey(id)] = 1; known[packKey(id)] = 1; });
+    var rel = Object.keys(known);
     var snap = { pack: {}, index: null, stagingIds: null };
     return rel.reduce(function(p, k){
       return p.then(function(){ return b.get(k); }).then(function(v){ if(v != null) snap.pack[k] = v; });
@@ -394,7 +406,7 @@ async function commitPack(parsed, opts){
   var runId = makeRunId(id);
   var record = recordOf(parsed, id, runId, opts);
   var blob = packBlob(parsed, id, runId);
-  var snap = await snapshotState();
+  var snap = await snapshotState([id]);
   var old = findRecord(index, id);
   var metaTouched = false;
   try{
@@ -458,9 +470,22 @@ async function deletePack(id, opts){
       if(k.indexOf(prefixes[j]) === 0){ await b.remove(k); break; }
     }
     if(k.indexOf(PACK_ROOT + ".bak/" + id + "@") === 0) await b.remove(k);
-    if(k === packKey(id)) await b.remove(k);
   }
+  /* 包 blob 可能落在 IDB（不可枚举）：无论 keys() 有没有，都显式删一次 */
+  await b.remove(packKey(id));
   await b.remove(stagingKey(id));
+  /* 该包的角色会话键也显式删：nd_saves_/nd_mem2_ 等会被 RP_STORE 真搬家到 IDB，
+   * keys() 枚举不到，只靠前缀清扫会漏（e2e 实测：删包后存档还在）。 */
+  var names = Array.isArray(rec.characters) ? rec.characters : [];
+  for(var n = 0; n < names.length; n++){
+    var nm = String(names[n]);
+    var chatK = "nd_chat_" + rec.run_id + "_" + nm;
+    await b.remove(chatK);
+    await b.remove("nd_saves_" + chatK);
+    await b.remove("nd_mem2_" + rec.run_id + "_" + nm);
+    await b.remove("nd_scene_" + chatK);
+    await b.remove("nd_wallpaper_" + chatK);
+  }
   await markStaging(id, false);
   var next = index.filter(function(r){ return !r || r.id !== id; });
   await writeIndex(next);

@@ -173,7 +173,12 @@ var API = {
   importBarHTML: importBarHTML, installImportDelegation: installImportDelegation,
   handlePendingPack: handlePendingPack, installPendingHook: installPendingHook
 };
-if(typeof window !== "undefined") window.FSPK_ENTRY = API;
+if(typeof window !== "undefined"){
+  window.FSPK_ENTRY = API;
+  /* app_shelf.js 用裸名 fspkImportBarHTML() 拼书架入口条（M5 接线曾漏这一步，
+   * M8 e2e 发现：入口条一直没渲染，文件选择入口实际不可见）。 */
+  window.fspkImportBarHTML = importBarHTML;
+}
 if(typeof module !== "undefined" && module.exports) module.exports = API;
 /* 浏览器侧自动接线（index.html 里本文件在 app.js 之后加载） */
 if(typeof document !== "undefined"){

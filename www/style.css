@@ -2547,3 +2547,5 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 .fspk-actions .btn{flex:1}
 .fspk-importbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 4px}
 .fspk-importhint{font-size:calc(12px * var(--fs));color:var(--ink-faint)}
+/* M8 剧本包书库卡片：删除按钮用弱红色，和「改名」同一排（.bw-ops 已 flex-wrap） */
+.bw-del{color:#c0392b;border-color:#c0392b}
