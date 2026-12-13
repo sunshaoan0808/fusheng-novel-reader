@@ -225,10 +225,12 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
 .hubassist .hub-n{ font-size:calc(15px * var(--fs)); }
 .mehead{ margin:0 0 14px; padding:14px 14px 10px; border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow); }
 .me-t{ font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--gold-soft); letter-spacing:.12em; }
-.megrid{ display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:10px; }
-.mecell{ display:flex; flex-direction:column; align-items:center; padding:8px 2px; border-radius:var(--r-s); background:var(--bg2); }
+.megrid{ display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:6px; margin-top:10px; }
+.mecell{ display:flex; flex-direction:column; align-items:center; min-width:0; padding:8px 2px; border-radius:var(--r-s); background:var(--bg2); }
 .mecell b{ font-family:var(--serif); font-size:calc(18px * var(--fs)); color:var(--ink); font-weight:700; }
-.mecell span{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); white-space:nowrap; }
+/* 特大字号下「约用量（估算）」6 字 nowrap 会顶出 4 栏网格（360px 屏溢出 7px），
+   标签允许折两行，数字仍单行。 */
+.mecell span{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); white-space:normal; text-align:center; line-height:1.25; overflow-wrap:anywhere; }
 .me-fav{ margin-top:10px; } .me-fav .recentrow{ margin:4px -14px 0; }
 .me-note{ margin-top:8px; }
 
