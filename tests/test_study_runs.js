@@ -41,7 +41,7 @@ t("短课次：只选 1 个 KP，走完只结束本次 run，不伪造整章完�
   assert.equal(E.progress().total, 2, "本次范围只有 kp1 的两步");
   let r = await E.answer("-4", 1001);
   assert.equal(r.ok, true);
-  r = await E.answer("B", 1002);
+  r = await E.answer("依赖 B 的取值", 1002);
   assert.equal(r.ok, true);
   const s = E.load();
   assert(s.runCompletedAt > 0, "本次 run 应结束");
@@ -56,7 +56,7 @@ t("短课次结束后可继续整章剩余点：新 run 只选剩余 KP，走完
   const { E } = loadEngine();
   E.start(1000, "doe-interaction", { selectedKpIds: ["kp1"] });
   await E.answer("-4", 1001);
-  await E.answer("B", 1002);
+  await E.answer("依赖 B 的取值", 1002);
   const old = E.load();
   assert(old.runCompletedAt && !old.completedAt);
   const un = E.unfinishedLesson();

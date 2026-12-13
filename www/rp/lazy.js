@@ -22,6 +22,8 @@ var GROUPS = {
    * fspk 剧本包导入/分享/封存；assistant 小助手引擎+命令表（openAssistant 先拉组）；
    * backup 备份与恢复（含自动备份，开关开时 idle 预热）。 */
   studyui: [
+    "data/classic_tutors/index.js",
+    "rp/classic_tutors.js",
     "rp/study.js",
     "rp/epub.js",
     "rp/study_visual.js",

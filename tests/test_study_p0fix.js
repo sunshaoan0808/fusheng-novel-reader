@@ -446,6 +446,62 @@ t("P0-A 复习页转义：结论里的 HTML 进 innerHTML 前被 esc", () => {
   assert(!html.includes("<img src=x"), "不许未转义 HTML 进 innerHTML");
 });
 
+t("P1-06 看过结论再翻回：markReviewRevealed 落盘，seenConclusion=false 不能覆盖", async () => {
+  const { E } = loadEngine();
+  const day1 = new Date(2026, 11, 10, 10).getTime();
+  E.startLesson("doe-interaction", day1);
+  const s = await finishKp1(E, day1);
+  const card = reviewCardOf(s, "kp1");
+  const day2 = day1 + DAY;
+  assert.equal(typeof E.markReviewRevealed, "function");
+  const mk = E.markReviewRevealed("doe-interaction", card.id, day2 + 500);
+  assert.equal(mk.ok, true, mk.error);
+  const shown = E.dueReviewCards(day2 + 600).filter(c => c.id === card.id)[0];
+  assert.equal(shown.seenConclusion, true, "重进页面仍标记已看");
+  const r = await E.answerReviewCard("doe-interaction", card.id, "-4", day2 + 1000, { seenConclusion: false });
+  assert.equal(r.ok, true, r.error);
+  const ev = E.load().evidence.filter(e => e.mode === "review")[0];
+  assert.equal(ev.independent, false, "翻回后作答不算独立");
+  assert.notEqual(r.mastery, "mastered");
+});
+
+t("P1-06 并发同 attempt 只发一次、只写一条证据、只排期一次", async () => {
+  const { E } = loadEngine();
+  const id = openReviewCourse(E, "并发复习", "两个变量互相影响时，效果要看条件。");
+  const d1 = new Date(2026, 11, 10, 10).getTime();
+  E.startLesson(id, d1);
+  const s0 = E.load();
+  s0.reviews = [{ id: "rev_conc_1", kpId: "kp1", kpTitle: "并发复习点", interval: 1,
+    due: d1 + 1000, status: "pending", createdAt: d1, reviewCount: 0 }];
+  E.save(s0);
+  let calls = 0;
+  E.setLLM(() => { calls++; return new Promise(res => setTimeout(() => res(verdictJSON("correct")), 5)); });
+  const [a, b] = await Promise.all([
+    E.answerReviewCard(id, "rev_conc_1", "我的理解", d1 + 2000, { attemptId: "att-conc" }),
+    E.answerReviewCard(id, "rev_conc_1", "我的理解", d1 + 2000, { attemptId: "att-conc" })
+  ]);
+  assert.equal(calls, 1, "同 attempt 并发只发一次");
+  assert.equal(a.ok && b.ok, true);
+  const s1 = E.load();
+  assert.equal(s1.evidence.filter(e => e.mode === "review").length, 1);
+  assert.equal(reviewCardOf(s1, "kp1").reviewCount, 1, "只排期一次");
+});
+
+t("P1-06 题面与规则一致：确定性首步题面优先于 KP 自定义题", async () => {
+  const { E } = loadEngine();
+  const day1 = new Date(2026, 11, 10, 10).getTime();
+  E.startLesson("doe-interaction", day1);
+  const s = await finishKp1(E, day1);
+  const card = reviewCardOf(s, "kp1");
+  const shown = E.dueReviewCards(day1 + DAY + 1000).filter(c => c.id === card.id)[0];
+  assert(shown.question.includes("变化量是多少"), shown.question);
+  const r = await E.answerReviewCard("doe-interaction", card.id, "-4", day1 + DAY + 2000);
+  const ev = E.load().evidence.filter(e => e.mode === "review")[0];
+  assert.equal(ev.question, shown.question, "证据题面与展示一致");
+  assert.equal(r.verdict, "correct");
+});
+
+
 (async () => {
   let n = 0;
   for(const [name, fn] of tests){

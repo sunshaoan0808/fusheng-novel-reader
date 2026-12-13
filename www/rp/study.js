@@ -58,7 +58,7 @@ var HABIT_MISSED_LIMIT = 90;
 /* v4 复习自评三档：记得 / 模糊 / 忘了。P0-07 起三档与客观判定统一走固定阶梯。 */
 var REVIEW_GRADES = ["remember", "fuzzy", "forgot"];
 var REVIEW_MAX_DAYS = 60;
-var REVIEW_LADDER = [1, 3, 7, 21];        /* 固定阶梯：答对/记得进一级，模糊保持，答错重置 */
+var REVIEW_LADDER = [1, 3, 7, 16, 35];    /* P1-07 固定阶梯：答对/记得进一级，模糊保持，答错重置；旧档 21 懒迁移进 35 */
 var REVIEW_DAILY_BUDGET = 5;              /* 全部课程共享的每轮复习预算 */
 var TODAY_DISPLAY_MAX = 3;                /* 今日切片最多展示三条，积压数仍完整 */
 var DEFAULT_MINUTE_BUDGET = 20;
@@ -85,7 +85,10 @@ var PRICE_KEY = "nd_study_price";
 var BUDGET = {
   judgePerRun: 8,        /* 每课次判分（含变式题）最多 8 次 */
   totalPerRun: 12,       /* 每课次全部远程请求最多 12 次 */
-  extractPerChapter: 2   /* 每章抽取含重试最多 2 次 */
+  extractPerChapter: 2,  /* 每章抽取含重试最多 2 次 */
+  reviewJudgePerDay: 8,  /* P1-01 跨课闪卡开放题每日判分桶 */
+  weeklyPerWeek: 1,      /* P1-01 周报每报告周 1 次 */
+  profilePerDay: 1       /* P1-01 画像每日 1 次 */
 };
 var STUDY_PURPOSES = ["studyTeach", "studyJudge", "studyExtract"];
 
@@ -142,8 +145,8 @@ var LESSON = {
           id: "kp1s2",
           visual: "interaction",
           focus: "bh_ah",
-          question: "再看 B 高：A 从低到高是 8→9，变化 +1。−4 和 +1 方向不同——A 的效果依赖哪个因素的取值？直接说它依赖谁。",
-          expect: { type: "keywords", all: ["b"], negatives: ["无关", "不依赖"] },
+          question: "再看 B 高：A 从低到高是 8→9，变化 +1。−4 和 +1 方向不同——用一句话说明 A 的效果与哪个因素有关。",
+          expect: { type: "keywords", all: ["b"], relation: "b", negatives: ["无关", "不依赖", "不取决于", "并不是随", "并非随"] },
           hints: [
             "两次 A 的效果：−4 与 +1。",
             "同样升一档 A，结果一个往下、一个往上。说明它跟谁的取值有关？",
@@ -152,7 +155,7 @@ var LESSON = {
           explain: "A 的效果随 B 变，叫 A×B 交互。主效应是平均来看 A 的影响；交互是「看 B 的脸色」的那部分。",
           verify: {
             question: "用一句话说：什么叫交互？",
-            expect: { type: "keywords", any: ["依赖", "取决于", "随", "不一样", "条件"] }
+            expect: { type: "keywords", any: ["依赖", "取决于", "随", "不一样", "条件"], negatives: ["不依赖", "不取决于", "并不是随", "并非随", "没有交互", "无关"] }
           }
         }
       ]
@@ -1207,7 +1210,11 @@ function finishReviewChat(lessonId, token, now, round, group, ctx, L){
       kpId: ctx.kp.id, kpTitle: ctx.kp.title,
       question: String(round.question || ctx.migration),
       tutorName: (msgs[0] && msgs[0].speaker) || "导师",
-      askedAt: now, awaiting: true, source: round.source
+      askedAt: now, awaiting: true, source: round.source,
+      seenConclusion: round.messages.some(function(m){
+        var st = { id: "review", expect: { type: "open" }, explain: ctx.conclusion || "" };
+        return revealsConclusion(m.text, st, "ask");
+      })
     }
   };
   var wp = save(s);
@@ -1488,20 +1495,26 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   var attemptId = "review:" + String(thread.roundId || "");
   if(tc.status !== "answered"){
     var kpForVer = (L.kps || []).filter(function(k){ return k.id === thread.kpId; })[0] || null;
-    cur.evidence.push({
+    var groupEv = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: thread.kpId, kpVersion: cur.kpVersion || 0,
       stepId: "review", phase: "review", question: String(thread.question || "").slice(0, 300),
       answer: String(text || ""), verdict: verdict, mode: "review", evidenceType: "review",
       attemptId: attemptId, requestId: attemptId,
-      judgeSource: judgeSource, independent: correct, pendingJudge: verdict === "unjudged", ts: now,
+      judgeSource: judgeSource,
+      /* P1-06 独立性按出题快照：缺失快照的旧线程不凭 correct 推定独立。 */
+      independent: thread.seenConclusion === false,
+      pendingJudge: verdict === "unjudged", ts: now,
       judgements: [{ verdict: verdict, judgeSource: judgeSource, at: now }]
-    });
+    };
+    cur.evidence.push(groupEv);
     /* 三入口统一 scheduler：答对进一级、部分保持、答错重置；未判不动卡。 */
     if(verdict !== "unjudged"){
       var card = (cur.reviews || []).filter(function(r){ return r.kpId === thread.kpId && r.status === "pending"; })[0]
         || ensureReviewCard(cur, L, kpForVer, now);
-      if(card) applyReviewSchedule(card, verdict, now, { attemptId: attemptId });
+      if(card && card.status === "pending") applyReviewSchedule(card, verdict, now,
+        { attemptId: attemptId,
+          graduate: { evidence: groupEv, mastery: masteryStateOf(cur, L, thread.kpId, now) } });
     }
     /* 客观结果只入证据与排期；掌握等级由 masteryStateOf 统一查询。 */
   }
@@ -2277,6 +2290,8 @@ function newSession(now, lessonId, opts){
     crew: null,               /* v7：编组（陪练/考官/记录员，主讲运行时取现有导师） */
     exam: null,               /* v7：当前考官变式题 */
     exams: [],                /* v7：变式题作答记录（不参与知识点状态） */
+    deferredSteps: [],        /* P1-04 无模型/待判时挂起的开放题步 */
+    passedStepIds: [],        /* P1-04 已正常通过的步（补答推进时跳过） */
     checkins: []              /* v10：习惯目标的打卡日期（YYYY-MM-DD，去重升序） */
   };
 }
@@ -2302,6 +2317,8 @@ function normalize(s, lesson){
     if(STATES.indexOf(x.state) < 0) x.state = "new";
   });
   s.evidence = Array.isArray(s.evidence) ? s.evidence : [];
+  s.deferredSteps = Array.isArray(s.deferredSteps) ? s.deferredSteps.filter(function(d){ return d && d.kpId && d.stepId; }) : [];
+  s.passedStepIds = Array.isArray(s.passedStepIds) ? s.passedStepIds : [];
   s.reviews = Array.isArray(s.reviews) ? s.reviews : [];
   /* v19：短课范围 / 课次状态 / 持久对话与援助历史；旧进度按整课兼容。 */
   s.selectedKpIds = normalizeScope(lesson, s.selectedKpIds);
@@ -2837,7 +2854,11 @@ function scopeUsageOf(l, scope){
   });
   return s;
 }
-function budgetLimitsOf(kind){
+function budgetLimitsOf(kind, scope){
+  var sc = String(scope || "");
+  if(sc.indexOf("review:") === 0) return {judge:BUDGET.reviewJudgePerDay, total:BUDGET.reviewJudgePerDay};
+  if(sc.indexOf("weekly:") === 0 || kind === "weekly") return {total:BUDGET.weeklyPerWeek};
+  if(sc.indexOf("profile:") === 0 || kind === "profile") return {total:BUDGET.profilePerDay};
   if(kind === "judge") return {judge:BUDGET.judgePerRun, total:BUDGET.totalPerRun};
   if(kind === "extract") return {extract:BUDGET.extractPerChapter};
   return {total:BUDGET.totalPerRun};
@@ -2847,7 +2868,7 @@ function spendStudyBudget(kind, scope, now, opts){
   opts = opts || {};
   var l = readUsageLedger();
   var s = scopeUsageOf(l, scope);
-  var lim = budgetLimitsOf(kind);
+  var lim = budgetLimitsOf(kind, scope);
   var reason = "";
   if(lim.judge != null && s.judge >= lim.judge) reason = "judge";
   else if(lim.extract != null && s.extract >= lim.extract) reason = "extract";
@@ -2861,6 +2882,11 @@ function spendStudyBudget(kind, scope, now, opts){
   if(lim.total != null) s.total++;
   s.updatedAt = now == null ? Date.now() : now;
   var w = writeUsageLedger(l);
+  if(!w.ok){
+    return {ok:false, reason:"persist", kind:kind, scope:usageScopeOf(scope),
+      used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim,
+      error:w.error || "用量账本写入失败"};
+  }
   return {
     ok: true, kind:kind, scope:usageScopeOf(scope), durableSaved:!!w.durableSaved,
     used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim,
@@ -2970,7 +2996,7 @@ function usageSummary(scope, opts){
     usageKnown: allKnown,
     byPurpose: by,
     cost: cost,
-    budget: {judge:BUDGET.judgePerRun, total:BUDGET.totalPerRun, extract:BUDGET.extractPerChapter}
+    budget: budgetLimitsOf("", key)
   };
 }
 function usageLine(summary){
@@ -3038,8 +3064,42 @@ function withTimeout(promise, ms, label){
   });
 }
 
+/* P1-01：成本闸收口 callLLM。固定 tag 表解析 kind/scope，缺 tag 或缺合法
+ * scope 拒发；确认将发才扣一次，已发失败/超时照扣，拒发不记 usage。 */
+var STUDY_TAG_KIND = {
+  "study-diary":"teach", "study-review-chat":"teach", "study-critique":"teach",
+  "study-sparring":"teach", "study-exam":"teach", "study-tutor":"teach",
+  "study-review-judge":"judge", "study-exam-judge":"judge", "study-judge":"judge",
+  "study-review-card-judge":"judge", "study-extract":"extract",
+  "study-weekly":"weekly", "study-profile":"profile"
+};
+function budgetGateOf(opts){
+  var kind = STUDY_TAG_KIND[String(opts.tag || "")];
+  if(!kind) return {ok:false, reason:"tag", kind:"", scope:"", used:{}, limits:{}};
+  var now = opts.now == null ? Date.now() : opts.now;
+  var scope = "";
+  if(opts.tag === "study-review-card-judge") scope = "review:" + studyDayKey(now);
+  else if(opts.tag === "study-weekly")
+    scope = String(opts.scopeId || "").indexOf("weekly:") === 0 ? opts.scopeId
+      : "weekly:" + studyDayKey(weekStartTs(now));
+  else if(opts.tag === "study-profile")
+    scope = String(opts.scopeId || "").indexOf("profile:") === 0 ? opts.scopeId
+      : "profile:" + studyDayKey(now);
+  else scope = String(opts.scopeId || opts.lessonRunId || "");
+  if(!scope) return {ok:false, reason:"scope", kind:kind, scope:"", used:{}, limits:budgetLimitsOf(kind, "")};
+  var spend = spendStudyBudget(kind, scope, now, {purpose:opts.purpose || ""});
+  if(spend.ok) opts.scopeId = scope;
+  return spend;
+}
 function callLLM(cfg, messages, opts){
   opts = opts || {};
+  var gate = budgetGateOf(opts);
+  if(!gate.ok){
+    var be = new Error("study budget exhausted: " + gate.reason);
+    be.budgetExhausted = true;
+    be.budget = gate;
+    return Promise.reject(be);
+  }
   var f = llmTransport || defaultLLM;
   var started = Date.now();
   var p;
@@ -3157,10 +3217,34 @@ function tutorOptions(){
       });
     }
   }catch(e){ /* 收藏层异常时只用其余来源 */ }
+  /* P1-05 经典导师卡：id=historical:<cardId>，与小说 pkgId|name 分开。 */
+  try{
+    if(typeof ND_CLASSIC_TUTORS !== "undefined" && ND_CLASSIC_TUTORS &&
+       typeof ND_CLASSIC_TUTORS.list === "function"){
+      (ND_CLASSIC_TUTORS.list() || []).forEach(function(c){
+        if(!c || !c.id || !c.name) return;
+        out.push({
+          kind: "historical", cardId: String(c.id), name: String(c.name).slice(0, 40),
+          subject: String(c.subject || ""), sourceLabel: String(c.sourceLabel || "经典导师 · 教学模拟"),
+          pkgId: "", novel: "", id: "historical:" + c.id,
+          citationAvailable: !!c.citationAvailable, quoteCount: c.quoteCount || 0
+        });
+      });
+    }
+  }catch(e){ /* 导师卡目录不可用时不影响其余候选 */ }
   return out;
 }
 /* 只认候选表里的身份；不在候选里的旧引用自然失效，落回默认导师。 */
 function resolveTutor(v){
+  var histId = "";
+  if(typeof v === "string" && v.indexOf("historical:") === 0) histId = v.slice("historical:".length);
+  else if(v && typeof v === "object" && (v.kind === "historical" || v.cardId)) histId = String(v.cardId || "");
+  if(histId){
+    var hlist = tutorOptions();
+    for(var hi = 0; hi < hlist.length; hi++)
+      if(hlist[hi].kind === "historical" && hlist[hi].cardId === histId) return hlist[hi];
+    return null; /* 目录不可用/卡不存在：不落回同名小说角色 */
+  }
   var id = crewIdentityOf(v);
   if(!id || !id.name) return null;
   var list = tutorOptions();
@@ -3201,7 +3285,16 @@ function candidatePersona(key, ent){
  * 其余课程直接写回课程库的 tutorRef/tutor，不动任何进度。 */
 function normalizeTutorRef(r){
   if(!r || !r.name) return null;
-  return { pkgId: String(r.pkgId || ""), name: String(r.name).slice(0, 40), novel: String(r.novel || "") };
+  var historical = r.kind === "historical" || !!r.cardId;
+  return {
+    kind: historical ? "historical" : "novel",
+    cardId: historical ? String(r.cardId || "") : "",
+    name: String(r.name).slice(0, 40),
+    subject: String(r.subject || ""),
+    sourceLabel: String(r.sourceLabel || (historical ? "经典导师 · 教学模拟" : "")),
+    pkgId: historical ? "" : String(r.pkgId || ""),
+    novel: historical ? "" : String(r.novel || "")
+  };
 }
 function readTutorOverrides(){
   try{
@@ -3224,7 +3317,9 @@ function courseTutorRef(L){
 }
 function courseTutorId(L){
   var ref = courseTutorRef(L);
-  return ref ? (String(ref.pkgId || "") + "|" + ref.name) : "";
+  if(!ref) return "";
+  return ref.kind === "historical" ? ("historical:" + ref.cardId)
+    : (String(ref.pkgId || "") + "|" + ref.name);
 }
 /* 不带显式讲师时该课本来的默认人设：共读课按书，其余按小助手人设 → 吴用。 */
 function defaultTutorPersona(L){
@@ -3247,6 +3342,16 @@ function tutorPersonaFor(L){
   var ref = courseTutorRef(L);
   if(ref){
     var ent = resolveTutor(ref);
+    if(ent && ent.kind === "historical"){
+      var card = null;
+      try{ card = ND_CLASSIC_TUTORS.load(ent.cardId); }catch(e){ card = null; }
+      if(card) return {
+        key: "tutor", role: CREW_ROLES.tutor, name: card.name, pkgId: "", novel: "",
+        kind: "historical", cardId: ent.cardId, subject: ent.subject,
+        sourceLabel: ent.sourceLabel, citationAvailable: ent.citationAvailable,
+        text: ND_CLASSIC_TUTORS.personaText(card), source: "historical"
+      };
+    }
     if(ent) return candidatePersona("tutor", ent);
   }
   return defaultTutorPersona(L);
@@ -3279,11 +3384,11 @@ function setCourseTutor(lessonId, tutor){
     var w = writeCourses(list);
     if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
     var next = lessonById(L.id) || L;
-    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
       persona: tutorPersonaFor(next) };
   }
   var cur = lessonById(L.id) || L;
-  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
     persona: tutorPersonaFor(cur) };
 }
 
@@ -3398,6 +3503,10 @@ function clearCrew(now){ return setCrew({}, now); }
 
 function personaPrompt(p, roleLabel){
   var role = roleLabel || "同修导师";
+  if(p.source === "historical")
+    return "你以经典导师「" + p.name + "」的教学模拟身份担任" + role + "（" +
+      (p.subject || "") + "）。\n" + p.text +
+      "\n判分只按课程 rubric，不得改题、改独立性或绕开确定性规则。";
   if(p.source === "classic")
     return "你现在以《" + (p.novel || "未知") + "》中「" + p.name + "」的身份与口吻担任" + role + "。\n人设资料：\n" + p.text;
   return "你是" + role + "「" + p.name + "」：沉稳、善用问题引导，不卖弄，不替学生思考。";
@@ -3536,8 +3645,18 @@ function parseSpeech(raw){
   if(!narration || !text) return { narration: "", text: t };
   return { narration: narration, text: text };
 }
-function cleanTutorText(raw){
+function cleanTutorText(raw, persona){
   var t = String(raw == null ? "" : raw).trim();
+  /* P1-05 第三层：历史导师台词出现引用标记时只认本卡 quoteId；
+   * 未知 id 或模型自填引文正文一律拒绝（返回空串走脚本兜底）。 */
+  if(persona && persona.source === "historical" && /quoteId|引文[:：]/.test(t)){
+    var m = /quoteId\s*[:=]\s*([a-z0-9-]+)/i.exec(t);
+    var q = null;
+    try{ q = m && ND_CLASSIC_TUTORS.quote(persona.cardId, m[1]); }catch(e){ q = null; }
+    if(!q) return "";
+    t = t.replace(/quoteId\s*[:=]\s*[a-z0-9-]+/i,
+      "「" + q.text + "」（" + q.source_id + "，" + q.locator + "）");
+  }
   t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
   t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
   if(!t || t === "(空回复)") return "";
@@ -3655,8 +3774,6 @@ function sparringLine(s, now, opts){
   if(opts.mode === "script") return Promise.resolve({ text: "", source: "none" });
   var prompt = buildSparringPrompt(s, opts);
   if(!prompt) return Promise.resolve({ text: "", source: "none" });
-  var spend = spendStudyBudget("sparring", s.lessonRunId, now, {purpose:"studyTeach"});
-  if(!spend.ok) return Promise.resolve({ text: "", source: "budget", budget: spend, role: g.sparring.role, name: g.sparring.name });
   return callLLM(cfg, [{ role: "user", content: prompt }],
     { maxTokens: opts.maxTokens || 180, temperature: 0.7, tag: "study-sparring",
       purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
@@ -3664,7 +3781,9 @@ function sparringLine(s, now, opts){
     if(!text) return { text: "", source: "fallback", role: g.sparring.role, name: g.sparring.name };
     if(sparringReveals(text, s)) return { text: "", source: "suppressed", role: g.sparring.role, name: g.sparring.name };
     return { text: text, source: "llm", model: cfg.model, role: g.sparring.role, name: g.sparring.name };
-  }).catch(function(){
+  }).catch(function(e){
+    if(e && e.budgetExhausted)
+      return { text: "", source: "budget", budget: e.budget, role: g.sparring.role, name: g.sparring.name };
     return { text: "", source: "fallback", role: g.sparring.role, name: g.sparring.name };
   });
 }
@@ -3866,8 +3985,6 @@ function runExtraction(course, sections, sectionId, opts, cfg){
   targets.forEach(function(sec){
     chain = chain.then(function(){
       /* 每章（课程+章节）抽取额度独立；重试也计入，用尽不静默换模型。 */
-      var spend = spendStudyBudget("extract", "extract:" + course.id + ":" + sec.id, Date.now(), {purpose:"studyExtract"});
-      if(!spend.ok){ budgetSkipped++; return; }
       return callLLM(cfg, [{ role: "user", content: buildExtractPrompt(course.title, sec.text) }],
         { maxTokens: opts.maxTokens || 3000, temperature: 0.2, tag: "study-extract", timeoutMs: EXTRACT_TIMEOUT_MS,
           purpose:"studyExtract", scopeId:"extract:" + course.id + ":" + sec.id }).then(function(raw){
@@ -3879,7 +3996,10 @@ function runExtraction(course, sections, sectionId, opts, cfg){
           k.sourceTitle = sec.title;
           all.push(k);
         });
-      }).catch(function(){ failed++; });
+      }).catch(function(e){
+        if(e && e.budgetExhausted) budgetSkipped++;
+        else failed++;
+      });
     });
   });
   return chain.then(function(){
@@ -4008,8 +4128,7 @@ function normalizeText(t){
 }
 /* 判分/陪练兜底都要看句子里所有数字：只取首个会把「10 到 6，变化 -4」读成 10。 */
 function numbersIn(t){
-  var m = normalizeText(t).match(/-?\d+(?:\.\d+)?/g) || [];
-  return m.map(function(x){ return parseFloat(x); });
+  return numberTokens(t).map(function(x){ return x.value; });
 }
 /* 确定性规则（数值/关键词/产出）不允许被 LLM 单方面升级：
  * 只有规则与 LLM 都判 correct 才通过；LLM 可降级，不可把规则失败改成通过。
@@ -4049,57 +4168,139 @@ function keywordRule(opts){ opts = opts || {}; opts.type = "keywords"; return op
 
 /* 数字不是“出现过就对”：先去掉被否定的干扰值，再看最后给出的结论是否命中。
  * 这样「10 到 6，变化 -4」通过，而「-4 不对，应该是 1」「答案 5，实际是 3」不放行。 */
+function cnNumberValue(str){
+  var digits = {"零":0,"一":1,"二":2,"两":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+  var units = {"十":10,"百":100,"千":1000};
+  var parts = String(str).split("点");
+  var intPart = parts[0], total = 0, cur = null, seen = false;
+  for(var i = 0; i < intPart.length; i++){
+    var ch = intPart[i];
+    if(digits[ch] != null){ cur = digits[ch]; seen = true; }
+    else if(units[ch]){
+      total += (cur == null ? 1 : cur) * units[ch];
+      cur = null; seen = true;
+    } else return null;
+  }
+  if(cur != null) total += cur;
+  if(!seen && !parts[1]) return null;
+  var v = total;
+  if(parts[1]){
+    var frac = "";
+    for(var j = 0; j < parts[1].length; j++){
+      if(digits[parts[1][j]] == null) return null;
+      frac += digits[parts[1][j]];
+    }
+    v = parseFloat(total + "." + frac);
+  }
+  return v;
+}
 function numberTokens(t){
-  /* 保留空格/标点：判分需要分句，不能先做 normalizeText 的全标点压缩。 */
+  /* 保留空格/标点与小数点：判分需要分句和位置，不能先做 normalizeText 压缩。
+   * P1-03：记录位置/符号/否定/过程数/结果候选；中文数词与方向词同口径。 */
   var text = String(t == null ? "" : t)
     .replace(/[−–—]/g, "-")
+    .replace(/＋/g, "+").replace(/－/g, "-")
     .replace(/[０-９]/g, function(ch){ return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); })
     .toLowerCase();
-  var re = /-?\d+(?:\.\d+)?/g;
-  var out = [], m;
-  while((m = re.exec(text))){
-    var before = text.slice(Math.max(0, m.index - 8), m.index);
-    var after = text.slice(m.index + m[0].length, m.index + m[0].length + 8);
-    var negated = /(不是|并非|没有|不等于|而非|并不|非)[\s：:]*$/.test(before)
-      || /^(不对|错了|有误|不正确)/.test(after);
-    /* 算式/过程里的数字不是结论：从 10 到 6、6-10、即……都不参与“相反结论”判断。
-     * 正负号本身不等于算式：只有运算符前同一分句里已有数字，才按算式处理。 */
-    var opBefore = /[+\-−×x*\/÷]\s*$/.exec(before);
-    var arithmeticBefore = false;
-    if(opBefore){
-      var opPos = m.index - before.length + opBefore.index;
-      var clauseCut = Math.max(
-        text.lastIndexOf("，", opPos), text.lastIndexOf("。", opPos),
-        text.lastIndexOf("；", opPos), text.lastIndexOf(";", opPos),
-        text.lastIndexOf("：", opPos), text.lastIndexOf(":", opPos));
-      arithmeticBefore = /\d/.test(text.slice(clauseCut + 1, opPos));
-    }
-    var explanatory = /(从|到|即|因为|计算|算式|过程|由)[\s：:]*$/.test(before)
-      || /^[\s：:，,]*[到变]/.test(after)
-      || arithmeticBefore
-      || /^[\s]*[+\-−×x*\/÷]\s*\d/.test(after);
-    out.push({ value: parseFloat(m[0]), index: m.index, raw: m[0], negated: negated, explanatory: explanatory });
+  var out = [];
+  function clauseStart(idx){
+    return Math.max(text.lastIndexOf("，", idx), text.lastIndexOf("。", idx),
+      text.lastIndexOf("；", idx), text.lastIndexOf(";", idx),
+      text.lastIndexOf("：", idx), text.lastIndexOf(":", idx),
+      text.lastIndexOf(",", idx), text.lastIndexOf("\n", idx));
   }
+  function classify(value, index, raw, explicitSign){
+    var before = text.slice(Math.max(0, index - 10), index);
+    var after = text.slice(index + raw.length, index + raw.length + 10);
+    var negated = /(不是|并非|没有|不等于|而非|并不|非|可能不是)[\s：:是为]*$/.test(before)
+      || /^(不对|错了|有误|不正确)/.test(after);
+    var cs = clauseStart(index - 1);
+    var clauseBefore = text.slice(cs + 1, index);
+    /* 过程数：等号左边、算式操作数、从…到…、即/因为引出的演算。 */
+    var explanatory = false;
+    if(/^\s*[+\-×x*\/÷=]/.test(after) && !/^\s*=/.test(after) === false) explanatory = true;
+    if(/^\s*=/.test(after)) explanatory = true;
+    if(/^\s*[+\-×x*\/÷]\s*[\d零一二两三四五六七八九十]/.test(after)) explanatory = true;
+    if(/(即|因为|算式|过程|计算|由)[\s：:]*$/.test(before)) explanatory = true;
+    if(/从[\s]*$/.test(before)) explanatory = true;
+    if(/到[\s]*$/.test(before) && /[\d从]/.test(clauseBefore) &&
+       !/(下降|减少|降低|上升|增加|升高)了?\s*到\s*$/.test(before)) explanatory = true;
+    if(/^\s*[到变]/.test(after)) explanatory = true;
+    if(/^[到变]/.test(after) && /从[\s]*$/.test(before)) explanatory = true;
+    /* 二元运算符后的操作数（6-10 的 10）：符号前同分句已有数字。 */
+    if(explicitSign && /[\d零一二两三四五六七八九十百千）)]\s*$/.test(text.slice(Math.max(0, index - 3), index))) explanatory = true;
+    if(/[-+×x*\/÷]\s*$/.test(before) && /\d/.test(clauseBefore)) explanatory = true;
+    /* 方向词只修饰紧随幅度；「下降到4」是终值不取负。 */
+    var dir = 0, conflict = false, v = value;
+    var dm = /(下降|减少|降低|少了|掉了|上升|增加|升高|多了)(了)?\s*(到)?\s*$/.exec(before);
+    if(dm && !dm[3]){
+      dir = /下降|减少|降低|少了|掉了/.test(dm[1]) ? -1 : 1;
+      if(explicitSign){
+        if((dir < 0 && value > 0) || (dir > 0 && value < 0)) conflict = true;
+      } else v = dir * Math.abs(value);
+    }
+    if(/(^|[^a-z0-9])负\s*$/.test(before) && !explicitSign) v = -Math.abs(v);
+    if(/(^|[^a-z0-9])正\s*$/.test(before) && !explicitSign) v = Math.abs(v);
+    out.push({ value: v, index: index, raw: raw, negated: negated,
+      explanatory: explanatory, conflict: conflict });
+  }
+  var re = /[+-]?\d+(?:\.\d+)?/g, m;
+  while((m = re.exec(text))){
+    classify(parseFloat(m[0]), m.index, m[0], /^[+-]/.test(m[0]));
+  }
+  var cre = /[零一二两三四五六七八九十百千]+(?:点[零一二两三四五六七八九]+)?/g;
+  while((m = cre.exec(text))){
+    var raw = m[0];
+    var before = text.slice(Math.max(0, m.index - 8), m.index);
+    var after = text.slice(m.index + raw.length, m.index + raw.length + 6);
+    if(/^[样般些直定起下次分]/.test(after)) continue;      /* 不一样/一般/十分 不是数值 */
+    if(raw === "一" && /^个/.test(after) && !/(负|正|是|为|变化|下降|减少|上升|增加|等于|到|：|:|=)/.test(before)) continue;
+    var ctxOk = /(负|正|是|为|变化|下降|减少|降低|少了|上升|增加|升高|多了|到|等于|答案|结果|：|:|=|从)\s*$/.test(before)
+      || /^(个单位|个|。|，|；|;|）|\)|$)/.test(after)
+      || /[十百千点]/.test(raw)
+      || text.trim() === raw;
+    if(!ctxOk) continue;
+    var v = cnNumberValue(raw);
+    if(v == null) continue;
+    classify(v, m.index, raw, false);
+  }
+  out.sort(function(a, b){ return a.index - b.index; });
   return out;
+}
+function negatedRelationPhrase(text){
+  var t = String(text || "").replace(/不一样/g, "");
+  return /(不依赖|不取决于|并不是随|并非随|并非取决于|并非依赖|并不是取决于|不随|没有依赖|与[^，。；]{0,8}无关|跟[^，。；]{0,8}无关)/.test(t);
+}
+function relationJudgeOk(expect, answer){
+  var letter = String(expect.relation || "").toLowerCase();
+  if(!letter) return false;
+  var raw = String(answer == null ? "" : answer);
+  if(negatedRelationPhrase(raw)) return false;
+  var clauses = raw.split(/[，。；、,.!?！？;:：\n]+/);
+  var letterRe = new RegExp("(^|[^a-zA-Z0-9_])" + letter + "(?![a-zA-Z0-9_])", "i");
+  for(var i = 0; i < clauses.length; i++){
+    var c = clauses[i];
+    if(!letterRe.test(c)) continue;
+    if(/(依赖|取决于|有关|随|跟|与|受|看)/.test(c) &&
+       /(依赖|取决于|有关|随[^，。]{0,6}变|受[^，。]{0,6}影响)/.test(c)) return true;
+  }
+  return false;
 }
 function judge(expect, answer){
   expect = expect || {};
   var text = normalizeText(answer);
   if(expect.type === "number"){
     var tokens = numberTokens(answer);
-    var asserted = tokens.filter(function(x){ return !x.negated; });
+    var results = tokens.filter(function(x){ return !x.negated && !x.explanatory; });
     var vals = Array.isArray(expect.values) ? expect.values : [expect.value];
     var tol = expect.tolerance == null ? 0.1 : Math.abs(expect.tolerance);
     function hitValue(x){ return vals.some(function(v){ return Math.abs(Number(x) - Number(v)) <= tol; }); }
-    var hits = asserted.filter(function(x){ return hitValue(x.value); });
-    var lastHit = null, lastHitIndex = -1;
-    hits.forEach(function(h){ if(h.index > lastHitIndex){ lastHit = h; lastHitIndex = h.index; } });
-    var laterConflict = asserted.some(function(x){ return x.index > lastHitIndex && !x.explanatory && !hitValue(x.value); });
-    var ok = !!lastHit && !laterConflict;
-    var n = asserted.length ? asserted[asserted.length - 1].value : null;
+    /* P1-03：至少一个肯定结果，且全部结果候选（并列「或/也可能」两端）都在容差内。 */
+    var ok = results.length > 0 && results.every(function(x){ return !x.conflict && hitValue(x.value); });
+    var n = results.length ? results[results.length - 1].value : null;
     return {
-      ok: ok, kind: "number", got: lastHit ? lastHit.value : n, expected: vals.join(" / "),
-      reason: ok ? "数值命中" : (lastHit ? "后面又给了相反结论" : (n == null ? "没读到数字" : "数值不符"))
+      ok: ok, kind: "number", got: n, expected: vals.join(" / "),
+      reason: ok ? "数值命中" : (n == null ? "没读到数字" : "数值不符或给了并列/相反结论")
     };
   }
   if(expect.type === "keywords"){
@@ -4109,12 +4310,13 @@ function judge(expect, answer){
     var any = Array.isArray(expect.any) ? expect.any : null;
     var miss = [];
     var ok2;
-    if(negHit) ok2 = false;
+    if(negHit || negatedRelationPhrase(answer)) ok2 = false;
+    else if(expect.relation) ok2 = relationJudgeOk(expect, answer);
     else if(all) { ok2 = all.every(function(k){ var hit = text.indexOf(normalizeText(k)) >= 0; if(!hit) miss.push(k); return hit; }); }
     else { var list = any || []; ok2 = list.some(function(k){ return text.indexOf(normalizeText(k)) >= 0; }); }
     return { ok: !!ok2, kind: "keywords",
       expected: (all || any || []).join(" / "),
-      reason: negHit ? "出现了否定/相反说法" : (ok2 ? "关键词命中" : "关键词未命中") };
+      reason: (negHit || negatedRelationPhrase(answer)) ? "出现了否定/相反说法" : (ok2 ? "关键词命中" : "关键词未命中") };
   }
   if(expect.type === "open"){
     /* 导入课的开放题：只由 LLM 按引文/结论判分，没有 LLM 时明确拒绝，不假装判对。 */
@@ -4274,6 +4476,8 @@ function kpStateOf(s, kpId, now){
 function ensureSessionCollections(s){
   if(!Array.isArray(s.messages)) s.messages = [];
   if(!Array.isArray(s.aids)) s.aids = [];
+  if(!Array.isArray(s.deferredSteps)) s.deferredSteps = [];
+  if(!Array.isArray(s.passedStepIds)) s.passedStepIds = [];
 }
 function pushMessage(s, m){
   ensureSessionCollections(s);
@@ -4364,6 +4568,8 @@ function record(s, step, answerText, verdict, mode, now, extra){
 
 function complete(s, now, opts){
   opts = opts || {};
+  ensureSessionCollections(s);
+  if(s.deferredSteps.length) return; /* P1-04 仍欠判：禁止结算/日记/群复盘 */
   if(s.completedAt) return; /* 同一次完成只结算一次（复习卡与日记都不重复） */
   if(s.runCompletedAt && !s.completedAt) return;
   var L = lessonOf(s);
@@ -4409,35 +4615,156 @@ function complete(s, now, opts){
   if(L.goalType === "creative") queueCritique(L.id, now);
 }
 
+/* P1-04 纯游标移动：只动 kpIndex/stepIndex/phase，不写 derived/建卡/complete。
+ * advance（过关）与 deferStudyStep（换点）共用；跳过已通过且未挂起的步。 */
+function moveCursor(s){
+  var kps = runKpsOf(s);
+  ensureSessionCollections(s);
+  var guard = 0;
+  while(guard++ < 200){
+    var kp = kps[s.kpIndex];
+    if(!kp) return null;
+    if(s.stepIndex + 1 < kp.steps.length){
+      s.stepIndex++;
+    } else if(s.kpIndex + 1 < kps.length){
+      s.kpIndex++;
+      s.stepIndex = 0;
+    } else return null;
+    s.phase = "ask";
+    var cur = currentStep(s);
+    var deferred = s.deferredSteps.some(function(d){ return d.stepId === cur.id; });
+    if(s.passedStepIds.indexOf(cur.id) < 0 || deferred) return cur;
+  }
+  return null;
+}
 function advance(s, now){
   var L = lessonOf(s);
   var kps = runKpsOf(s);
   var kp = currentKp(s);
   var ks = s.kps[kp.id];
+  ensureSessionCollections(s);
   try{ noteActivity(s.lessonId, 1, now); }catch(e){ /* 活动统计失败不影响判分 */ }
-  if(s.stepIndex + 1 < kp.steps.length){
-    s.stepIndex++;
-    s.phase = "ask";
-    ks.hints = 0; /* 提示层级按步计：换步必须归零，不能把上一问的层级带进下一问。 */
-    if(ks.state !== "derived" && ks.state !== "hinted") ks.state = "asking";
-    s.lastExplain = null;
-    return { kpDone: false, lessonDone: false };
+  var lastStep = s.stepIndex + 1 >= kp.steps.length;
+  var kpDeferred = s.deferredSteps.some(function(d){ return d.kpId === kp.id; });
+  if(lastStep && !kpDeferred){
+    ks.state = ks.explained ? "hinted" : "derived";
+    /* P0-07：单个 KP 走完就入复习队列，不等整章 complete；重复推进不重复建卡。 */
+    ensureReviewCard(s, L, kp, now);
   }
-  ks.state = ks.explained ? "hinted" : "derived";
-  /* P0-07：单个 KP 走完就入复习队列，不等整章 complete；重复推进不重复建卡。 */
-  ensureReviewCard(s, L, kp, now);
-  var next = s.kpIndex + 1;
-  if(next < kps.length){
-    s.kpIndex = next;
-    s.stepIndex = 0;
-    s.phase = "ask";
-    s.kps[kps[next].id].state = "asking";
-    s.kps[kps[next].id].hints = 0;
+  var movedTo = moveCursor(s);
+  if(movedTo){
+    var nks = s.kps[currentKp(s).id];
+    if(nks){ nks.hints = 0; if(nks.state !== "derived" && nks.state !== "hinted") nks.state = "asking"; }
     s.lastExplain = null;
-    return { kpDone: true, lessonDone: false };
+    return { kpDone: lastStep, lessonDone: false };
+  }
+  if(s.deferredSteps.length){
+    /* 全部走过但仍欠判：已浏览待判，暂停保存，不结算。 */
+    s.phase = "done";
+    s.pausedAt = now;
+    s.runStatus = "paused";
+    s.pausePoint = { kpId: kp.id, stepId: currentStep(s).id, kpIndex: s.kpIndex,
+      stepIndex: s.stepIndex, phase: "done", prompt: "已浏览，待判 " + s.deferredSteps.length };
+    return { kpDone: true, lessonDone: false, browsed: true };
   }
   complete(s, now);
   return { kpDone: true, lessonDone: true };
+}
+/* P1-04 换点：仅开放题（ask/verify），跳过不产生正确证据、不清原答、不计掌握。 */
+function deferStudyStep(lessonId, now, opts){
+  now = now == null ? Date.now() : now;
+  opts = opts || {};
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  if(runDone(s)) return { ok: false, error: "本次课已经结束。" };
+  if(s.phase === "done") return { ok: false, error: "已浏览完，请从待补列表回某一问。" };
+  if(s.phase === "exam" || s.exam) return { ok: false, error: "考官变式题不能换点。" };
+  if(judgeLocks[attemptKeyOf(s)]) return { ok: false, error: "判分进行中，等结果回来再换点。" };
+  var L = lessonOf(s);
+  var kp = currentKp(s), step = currentStep(s);
+  if(!kp || !step) return { ok: false, error: "当前没有可换的题。" };
+  if(opts.kpId && opts.kpId !== kp.id) return { ok: false, error: "页面已不在这一问，请刷新后再换点。" };
+  if(opts.stepId && opts.stepId !== step.id) return { ok: false, error: "页面已不在这一问，请刷新后再换点。" };
+  var rule = (s.phase === "verify" && step.verify) ? step.verify.expect : step.expect;
+  if(!rule || rule.type !== "open") return { ok: false, error: "只有开放题可以先换下一问；这道题有确定答案。" };
+  var latest = null;
+  (s.evidence || []).forEach(function(e){
+    if(e && e.stepId === step.id && e.kpId === kp.id) latest = e;
+  });
+  var exists = s.deferredSteps.some(function(d){ return d.kpId === kp.id && d.stepId === step.id; });
+  if(!exists){
+    s.deferredSteps.push({
+      kpId: kp.id, kpTitle: kp.title, stepId: step.id,
+      kpIndex: s.kpIndex, stepIndex: s.stepIndex,
+      phase: s.phase === "verify" ? "verify" : "ask",
+      lessonRunId: s.lessonRunId, kpVersion: parseInt(L.kpVersion, 10) || 0,
+      attemptId: latest ? String(latest.attemptId || "") : "", at: now
+    });
+  }
+  var movedTo = moveCursor(s);
+  var browsed = false;
+  if(!movedTo){
+    browsed = true;
+    s.phase = "done";
+    s.pausedAt = now;
+    s.runStatus = "paused";
+    s.pausePoint = { kpId: kp.id, stepId: step.id, kpIndex: s.kpIndex, stepIndex: s.stepIndex,
+      phase: "done", prompt: "已浏览，待判 " + s.deferredSteps.length };
+  } else {
+    s.lastExplain = null;
+    var nks = s.kps[currentKp(s).id];
+    if(nks && nks.state !== "derived" && nks.state !== "hinted") nks.state = "asking";
+  }
+  var w = save(s);
+  return { ok: true, browsed: browsed, deferred: clone(s.deferredSteps),
+    deferredCount: s.deferredSteps.length, state: s, durableSaved: w.durableSaved,
+    prompt: browsed ? "已浏览，待判 " + s.deferredSteps.length : currentPrompt(s),
+    feedback: browsed
+      ? "已浏览，待判 " + s.deferredSteps.length + "。配好模型后从待补列表回某一问补答；原答都留着。"
+      : "先换下一问。这一问已进待补列表，原答保留，不算通过。" };
+}
+function resumeDeferredStep(lessonId, kpId, stepId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  var d = s.deferredSteps.filter(function(x){
+    return (!kpId || x.kpId === kpId) && (!stepId || x.stepId === stepId);
+  })[0];
+  if(!d) return { ok: false, error: "待补列表里没有这一问。" };
+  if(d.lessonRunId && d.lessonRunId !== s.lessonRunId)
+    return { ok: false, error: "这一问属于上一次课次，不能在当前课次补答。" };
+  var kps = runKpsOf(s);
+  var ki = -1;
+  kps.forEach(function(k, i){ if(k.id === d.kpId) ki = i; });
+  if(ki < 0) return { ok: false, error: "这一问不在本次课次范围内。" };
+  var si = -1;
+  (kps[ki].steps || []).forEach(function(st, i){ if(st.id === d.stepId) si = i; });
+  if(si < 0) return { ok: false, error: "这一问的步骤已经不存在。" };
+  s.kpIndex = ki;
+  s.stepIndex = si;
+  s.phase = d.phase === "verify" ? "verify" : "ask";
+  s.pausedAt = 0;
+  s.pausePoint = null;
+  if(!runDone(s)) s.runStatus = "active";
+  s.activeSince = now;
+  var w = save(s);
+  return { ok: true, state: s, durableSaved: w.durableSaved, prompt: currentPrompt(s),
+    deferred: clone(s.deferredSteps) };
+}
+function returnToAsk(lessonId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  if(s.phase === "verify"){
+    s.phase = "ask";
+    var w = save(s);
+    return { ok: true, state: s, durableSaved: w.durableSaved, prompt: currentPrompt(s) };
+  }
+  if(s.deferredSteps.length) return resumeDeferredStep(lessonId, null, null, now);
+  return { ok: false, error: "当前已经在原问。" };
 }
 
 /* ---------- v7：考官变式题状态 ---------- */
@@ -4466,9 +4793,6 @@ function beginExam(s, now, opts){
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model || opts.mode === "script")
     return Promise.resolve(setExam(s, { question: tpl.question, expect: tpl.expect, source: "template" }, now));
-  var spend = spendStudyBudget("exam", s.lessonRunId, now, {purpose:"studyTeach"});
-  if(!spend.ok)
-    return Promise.resolve(setExam(s, { question: tpl.question, expect: tpl.expect, source: "template", fallback: true }, now));
   return callLLM(cfg, [{ role: "user", content: buildExaminerPrompt(s) }],
     { maxTokens: opts.maxTokens || 220, temperature: 0.6, tag: "study-exam",
       purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId }).then(function(raw){
@@ -4489,17 +4813,16 @@ function answerExam(s, text, now){
   try{ cfg = resolvePurposeCfg("studyJudge"); }catch(e){ cfg = null; }
   var llmTried = !!(cfg && cfg.model);
   if(llmTried){
-    var spend = spendStudyBudget("judge", s.lessonRunId, now, {purpose:"studyJudge"});
-    if(!spend.ok){
-      return Promise.resolve(finishExam(now, s, text, j, false, false, "", "")).then(function(out){
-        out.budgetExhausted = true;
-        out.budget = spend;
-        return out;
-      });
-    }
     return judgeExamWithLLM(s, text, cfg, {
       timeoutMs: LLM_TIMEOUT_MS, purpose:"studyJudge", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId
     }).then(function(lj){
+      if(lj && lj.error && lj.error.budgetExhausted){
+        return Promise.resolve(finishExam(now, s, text, j, false, false, "", "")).then(function(out){
+          out.budgetExhausted = true;
+          out.budget = lj.error.budget;
+          return out;
+        });
+      }
       if(!lj || lj.error) return finishExam(now, s, text, j, true, true, "", "");
       return finishExam(now, s, text, j, true, false, lj.verdict, lj.feedback);
     });
@@ -4803,24 +5126,20 @@ function answerInner(text, now, ctx){
   try{ cfg = resolvePurposeCfg("studyJudge"); }catch(e){ cfg = null; }
   var llmTried = !!(cfg && cfg.model);
   if(llmTried){
-    /* P0-11 成本闸：先扣本课次额度，再发请求。额度用尽转入待判/规则，
-     * 不静默换更贵模型，也不把用户答案丢掉。 */
-    var spend = spendStudyBudget("judge", ctx.lessonRunId, now, {
-      purpose:"studyJudge", requestId:ctx.requestId, attemptId:ctx.attemptId
-    });
-    if(!spend.ok){
-      return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", "", "", ctx, {
-        budgetExhausted:true, openNoModel: !!(rule && rule.type === "open")
-      })).then(function(out){
-        out.budgetExhausted = true;
-        out.budget = spend;
-        return out;
-      });
-    }
+    /* P1-01 成本闸在 callLLM 内按 tag 扣；拒发转待判/规则，不丢原答。 */
     return judgeWithLLM(s, text, cfg, {
       timeoutMs: ctx.timeoutMs, purpose:"studyJudge", scopeId:ctx.lessonRunId,
       requestId:ctx.requestId, attemptId:ctx.attemptId
     }).then(function(lj){
+      if(lj && lj.error && lj.error.budgetExhausted){
+        return Promise.resolve(finishAnswer(now, s, step, text, phase, j, false, false, "", "", "", ctx, {
+          budgetExhausted:true, openNoModel: !!(rule && rule.type === "open")
+        })).then(function(out){
+          out.budgetExhausted = true;
+          out.budget = lj.error.budget;
+          return out;
+        });
+      }
       if(lj && lj.timeout)
         return finishAnswer(now, s, step, text, phase, j, true, true, "", "", "", ctx, { timedOut: true, budgetExhausted: false });
       if(!lj || lj.error)
@@ -4925,6 +5244,9 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
   var moved = null;
   var timedOut = !!meta.timedOut;
   if(verdict === "correct"){
+    ensureSessionCollections(s);
+    if(s.passedStepIds.indexOf(step.id) < 0) s.passedStepIds.push(step.id);
+    s.deferredSteps = s.deferredSteps.filter(function(d){ return d.stepId !== step.id; });
     if(phase === "ask") ks.attempts++;
     if(phase === "verify"){ ks.verified = true; ks.state = "hinted"; }
     else if(ks.state !== "derived") ks.state = ks.explained ? "hinted" : "asking";
@@ -5102,15 +5424,15 @@ function tutorLine(s, now, opts){
     var cfg = null;
     try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
     if(!cfg || !cfg.model) return {text: script, source: "script", reason: "unconfigured"};
-    /* 总请求额度用尽：收回脚本台词，不静默换模型。 */
-    var spend = spendStudyBudget("teach", s.lessonRunId, now, {purpose:"studyTeach"});
-    if(!spend.ok) return {text: script, source: "script", reason: "budget", budget: spend};
     return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}],
       {purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId, tag:"study-tutor"}).then(function(raw){
-      var text = cleanTutorText(raw);
+      var text = cleanTutorText(raw, tutorPersonaFor(lessonOf(s)));
       if(!text) return {text: script, source: "script", fallback: true};
       return {text: text, source: "llm", model: cfg.model};
-    }).catch(function(){ return {text: script, source: "script", fallback: true}; });
+    }).catch(function(e){
+      if(e && e.budgetExhausted) return {text: script, source: "script", reason: "budget", budget: e.budget};
+      return {text: script, source: "script", fallback: true};
+    });
   });
 }
 
@@ -5271,10 +5593,39 @@ function nextReviewInterval(interval, signal){
   /* 旧数据里可能有 40/60 这类阶梯外间隔：只保留，不擅自缩短。 */
   return Math.min(REVIEW_MAX_DAYS, Math.max(REVIEW_LADDER[REVIEW_LADDER.length - 1], cur));
 }
+/* P1-02 毕业判定：原卡 pending 且已到期、原 interval 已达阶梯末档、
+ * 当次真实 review 证据同 KP/版本、独立 correct、写入后已 mastered。
+ * 自评/仅 correct 标记/看过结论/未到期都不能毕业（调用方不传 graduate）。 */
+function canGraduate(before, ev, mastery, now){
+  if(!before || before.status !== "pending") return false;
+  if(!((parseInt(before.due, 10) || 0) <= now)) return false;
+  if((parseInt(before.interval, 10) || 0) < REVIEW_LADDER[REVIEW_LADDER.length - 1]) return false;
+  if(!ev || ev.verdict !== "correct" || ev.independent !== true) return false;
+  if(ev.kpId !== before.kpId) return false;
+  if(before.kpVersion != null && ev.kpVersion != null &&
+     parseInt(before.kpVersion, 10) !== parseInt(ev.kpVersion, 10)) return false;
+  return mastery === "mastered";
+}
 function applyReviewSchedule(card, signal, now, opts){
   opts = opts || {};
   if(!card) return null;
+  if(card.status === "graduated" || card.status === "done") return card;
   if(opts.attemptId && card.lastAttemptId === String(opts.attemptId)) return card;
+  var before = clone(card);
+  if(opts.graduate && canGraduate(before, opts.graduate.evidence, opts.graduate.mastery, now)){
+    card.status = "graduated";
+    card.graduatedAt = now;
+    card.graduationEvidenceId = String(opts.graduate.evidence.id || "");
+    card.due = null;
+    card.lastReviewAt = now;
+    card.lastSignal = String(signal || "");
+    card.lastResult = "correct";
+    if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
+    card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
+    delete card.revealedAt;
+    delete card.revealedReviewCount;
+    return card;
+  }
   var sig = String(signal || "");
   var interval = nextReviewInterval(card.interval, sig);
   card.interval = interval;
@@ -5286,16 +5637,23 @@ function applyReviewSchedule(card, signal, now, opts){
   else if(["correct", "partial", "wrong"].indexOf(sig) >= 0) card.lastResult = sig;
   if(opts.attemptId) card.lastAttemptId = String(opts.attemptId);
   card.reviewCount = (parseInt(card.reviewCount, 10) || 0) + 1;
+  delete card.revealedAt;
+  delete card.revealedReviewCount;
   return card;
 }
 function ensureReviewCard(s, L, kp, now){
   if(!s || !L || !kp) return null;
-  var have = (s.reviews || []).filter(function(r){ return r && r.kpId === kp.id; })[0];
-  if(have) return have;
+  var ver = parseInt(s.kpVersion, 10) || 0;
+  var have = (s.reviews || []).filter(function(r){ return r && r.kpId === kp.id; });
+  var pend = have.filter(function(r){ return r.status === "pending"; })[0];
+  if(pend) return pend;
+  var grad = have.filter(function(r){ return r.status === "graduated"; })[0];
+  if(grad && (grad.kpVersion == null || parseInt(grad.kpVersion, 10) === ver)) return grad;
   var card = {
-    id: "rev_" + L.id + "_" + kp.id + "_1",
+    id: "rev_" + L.id + "_" + kp.id + "_" + (have.length + 1),
     kpId: kp.id,
     kpTitle: kp.title,
+    kpVersion: ver,
     interval: 1,
     due: reviewDueAt(now, 1),
     status: "pending",
@@ -5303,6 +5661,22 @@ function ensureReviewCard(s, L, kp, now){
   };
   s.reviews.push(card);
   return card;
+}
+function reactivateReview(lessonId, reviewId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId);
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  var card = (s.reviews || []).filter(function(r){ return r && r.id === reviewId; })[0];
+  if(!card || card.status !== "graduated") return { ok: false, error: "只有已毕业的复习卡可以重新练习。" };
+  if(card.kpVersion != null && parseInt(card.kpVersion, 10) !== (parseInt(s.kpVersion, 10) || 0))
+    return { ok: false, error: "这张卡属于旧版本，请按新版本重新学习。" };
+  card.status = "pending";
+  card.interval = 1;
+  card.due = now;
+  delete card.revealedAt;
+  delete card.revealedReviewCount;
+  var w = save(s);
+  return { ok: true, card: clone(card), durableSaved: w.durableSaved };
 }
 function findReviewOwner(reviewId){
   var active = readActiveId();
@@ -5353,6 +5727,33 @@ function kpQuestion(kp){
   var step = kp && kp.steps && kp.steps[0];
   return (step && step.question) || (kp ? kp.title : "");
 }
+/* P1-06 题面与规则一致：有确定性首步时题面/规则/证据都取该步；
+ * 自定义开放题走同一开放题提示。 */
+function reviewTaskOf(kp){
+  var step = kp && (kp.steps || [])[0];
+  var rule = (step && step.expect) || { type: "open" };
+  if(step && (rule.type === "number" || rule.type === "keywords"))
+    return { step: step, rule: rule, question: String(step.question || kp.title || ""), deterministic: true };
+  return { step: step || null, rule: rule, question: kpQuestion(kp), deterministic: false };
+}
+function reviewSeenConclusion(card){
+  return !!(card && card.revealedAt &&
+    (parseInt(card.revealedReviewCount, 10) || 0) === (parseInt(card.reviewCount, 10) || 0));
+}
+function markReviewRevealed(lessonId, reviewId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId);
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  var card = (s.reviews || []).filter(function(r){ return r && r.id === reviewId && r.status === "pending"; })[0];
+  if(!card) return { ok: false, error: "复习卡不存在或已完成。" };
+  if(!reviewSeenConclusion(card)){
+    card.revealedAt = now;
+    card.revealedReviewCount = parseInt(card.reviewCount, 10) || 0;
+  }
+  var w = save(s);
+  return { ok: true, seenConclusion: true, durableSaved: w.durableSaved,
+    error: w.durableSaved ? null : "已看标记只在本次会话有效：本机存储不可用或已满。" };
+}
 function buildReviewCard(L, s, r){
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === r.kpId) kp = k; });
@@ -5377,7 +5778,8 @@ function buildReviewCard(L, s, r){
     kpId: r.kpId,
     kpTitle: kp.title,
     tutorName: String(tutorPersonaFor(L).name || "吴用"),
-    question: kpQuestion(kp),
+    question: reviewTaskOf(kp).question,
+    seenConclusion: reviewSeenConclusion(r),
     conclusion: kpConclusion(L, kp),
     quote: String(kp.quote || ""),
     quoteSource: String(kp.quoteSource || L.title),
@@ -5467,7 +5869,21 @@ function reviewCardFeedback(verdict, llmFeedback){
   if(verdict === "wrong") return fb || "✘ 这次没接住。翻面看结论，明天再来一次。";
   return "判分暂时不可用。你的原话已保存为待验证，这次不动排期、不升级掌握。";
 }
+var reviewCardInFlight = {};
 function answerReviewCard(lessonId, reviewId, text, now, opts){
+  opts = opts || {};
+  if(opts.attemptId){
+    var flightKey = String(lessonId) + "|" + String(reviewId) + "|" + String(opts.attemptId);
+    if(reviewCardInFlight[flightKey]) return reviewCardInFlight[flightKey];
+    var flight = answerReviewCardInner(lessonId, reviewId, text, now, opts);
+    reviewCardInFlight[flightKey] = flight;
+    var clear = function(){ if(reviewCardInFlight[flightKey] === flight) delete reviewCardInFlight[flightKey]; };
+    flight.then(clear, clear);
+    return flight;
+  }
+  return answerReviewCardInner(lessonId, reviewId, text, now, opts);
+}
+function answerReviewCardInner(lessonId, reviewId, text, now, opts){
   now = now == null ? Date.now() : now;
   opts = opts || {};
   var answer = String(text == null ? "" : text).trim();
@@ -5501,11 +5917,14 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
   if(!kp) return Promise.resolve({ ok: false, error: "复习卡对应的知识点已经不存在。" });
-  var step = (kp.steps || [])[0];
+  var task = reviewTaskOf(kp);
+  var step = task.step;
   if(!step) return Promise.resolve({ ok: false, error: "复习卡对应的步骤已经不存在。" });
   if(!attemptId) attemptId = "reviewcard:" + String(card.id) + ":" + now.toString(36) + Math.random().toString(36).slice(2, 6);
-  var rule = step.expect || { type: "open" };
-  var deterministic = !!(rule && (rule.type === "number" || rule.type === "keywords"));
+  var rule = task.rule;
+  var deterministic = task.deterministic;
+  var seenConclusion = !!(opts.seenConclusion || reviewSeenConclusion(card));
+  var roundDue = due, roundCount = parseInt(card.reviewCount, 10) || 0;
   var verdict = "unjudged", judgeSource = "none", judgeFeedback = "", hint = "";
   if(deterministic){
     /* 确定性规则无模型也能判；规则判定不依赖 LLM。 */
@@ -5522,9 +5941,9 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
     if(!cfg || !cfg.model){
       judging = Promise.resolve(null);
     } else {
-      judging = callLLM(cfg, [{ role: "user", content: buildReviewCardJudgePrompt(L, kp, step, card, answer) }],
+      judging = callLLM(cfg, [{ role: "user", content: buildReviewCardJudgePrompt(L, kp, step, { question: task.question }, answer) }],
         { maxTokens: 260, temperature: 0.3, tag: "study-review-card-judge", purpose: "studyJudge",
-          scopeId: s.lessonRunId, lessonRunId: s.lessonRunId, attemptId: attemptId })
+          scopeId: s.lessonRunId, lessonRunId: s.lessonRunId, attemptId: attemptId, now: now })
         .then(function(raw){ return parseVerdict(raw); })
         .catch(function(){ return null; });
     }
@@ -5545,29 +5964,37 @@ function answerReviewCard(lessonId, reviewId, text, now, opts){
     var cur = readSession(L.id) || s;
     var liveCard = (cur.reviews || []).filter(function(r){ return r && r.id === card.id && r.status === "pending"; })[0] || null;
     if(!liveCard) return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
+    /* P1-06 轮次校验：判分期间别处已自评/排期，旧回包不得再次推进。 */
+    if((parseInt(liveCard.due, 10) || 0) !== roundDue ||
+       (parseInt(liveCard.reviewCount, 10) || 0) !== roundCount)
+      return { ok: false, stale: true, error: "复习卡已被其他窗口更新，这次作答没有写入。" };
     var ev = {
       id: "ev" + now.toString(36) + Math.floor(Math.random() * 1e5).toString(36),
       kpId: kp.id, kpVersion: parseInt(cur.kpVersion, 10) || 0,
       stepId: "review", phase: "review",
-      question: String(card.question || kpQuestion(kp)).slice(0, 300),
+      question: String(task.question).slice(0, 300),
       answer: answer, verdict: verdict, mode: "review", evidenceType: "review",
       attemptId: attemptId, requestId: attemptId,
       judgeSource: judgeSource,
       hintLevel: 0, wasExplained: false,
       /* 未翻面看结论 = 真检索；翻面后作答（seenConclusion）不算独立。 */
-      independent: !opts.seenConclusion,
+      independent: !seenConclusion,
       pendingJudge: verdict === "unjudged",
       ts: now,
       judgements: [judgementOf(verdict, judgeSource, judgeSource === "llm", false, judgeFeedback, hint, now, attemptId, "")]
     };
     cur.evidence.push(ev);
-    if(verdict !== "unjudged") applyReviewSchedule(liveCard, verdict, now, { attemptId: attemptId });
+    var masteryNow = masteryStateOf(cur, L, kp.id, now);
+    if(verdict !== "unjudged") applyReviewSchedule(liveCard, verdict, now,
+      { attemptId: attemptId, graduate: { evidence: ev, mastery: masteryNow } });
     cur.lastReviewAt = now;
     var w = save(cur);
     return {
       ok: true, verdict: verdict, correct: verdict === "correct",
-      feedback: reviewCardFeedback(verdict, judgeFeedback),
-      mastery: masteryStateOf(cur, L, kp.id, now),
+      graduated: liveCard.status === "graduated",
+      feedback: reviewCardFeedback(verdict, judgeFeedback) +
+        (liveCard.status === "graduated" ? " 这张卡已毕业，不再进入到期队列；想练可重新练习。" : ""),
+      mastery: masteryNow,
       card: clone(liveCard), durableSaved: w.durableSaved,
       evidenceId: ev.id, attemptId: attemptId
     };
@@ -6319,7 +6746,7 @@ function weeklyNote(rep, opts){
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
   return callLLM(cfg, [{ role: "user", content: buildWeeklyPrompt(rep) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly", purpose:"studyTeach" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly", purpose:"studyTeach", now: opts.now, scopeId: "weekly:" + studyDayKey(rep.since || weekStartTs(opts.now)) }).then(function(raw){
     var text = cleanWeeklyText(raw);
     if(!text) return { text: tpl, source: "template", fallback: true };
     return { text: text, source: "llm", model: cfg.model };
@@ -6583,7 +7010,7 @@ function profileNote(p, opts){
   try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
   return callLLM(cfg, [{ role: "user", content: buildProfilePrompt(p) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile", purpose:"studyTeach" }).then(function(raw){
+    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile", purpose:"studyTeach", now: opts.now, scopeId: "profile:" + studyDayKey(opts.now) }).then(function(raw){
     var text = cleanProfileText(raw);
     if(!text) return { text: tpl, source: "template", fallback: true };
     writeProfileNote(p, text, "llm");
@@ -6767,6 +7194,8 @@ return {
   classicOptions: classicOptions,
   tutorOptions: tutorOptions,
   resolveTutor: resolveTutor,
+  normalizeTutorRef: normalizeTutorRef,
+  courseTutorRef: courseTutorRef,
   courseTutorRef: courseTutorRef,
   courseTutorId: courseTutorId,
   setCourseTutor: setCourseTutor,
@@ -6789,6 +7218,8 @@ return {
   diaryAuthor: diaryAuthor,
   diarySignedBody: diarySignedBody,
   judge: judge,
+  numbersIn: numbersIn,
+  numberTokens: numberTokens,
   numberRule: numberRule,
   keywordRule: keywordRule,
   newSession: newSession,
@@ -6886,6 +7317,13 @@ return {
   dueReviewCards: dueReviewCards,
   gradeReview: gradeReview,
   answerReviewCard: answerReviewCard,
+  markReviewRevealed: markReviewRevealed,
+  canGraduate: canGraduate,
+  reactivateReview: reactivateReview,
+  deferStudyStep: deferStudyStep,
+  resumeDeferredStep: resumeDeferredStep,
+  returnToAsk: returnToAsk,
+  reviewTaskOf: reviewTaskOf,
   masteredCount: masteredCount,
   unfinishedLesson: unfinishedLesson,
   diaryDraft: diaryDraft,

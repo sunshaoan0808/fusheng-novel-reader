@@ -97,7 +97,7 @@
 
 **作答先存（P0-05）**：`answer` 在发模型前写入完整原答与 `pendingJudge`；无模型开放题也保存为待判。锁按 `lessonId|lessonRunId` 隔离，A 课判分不挡 B 课；`attemptId` 相同则重试只更新同一条证据。迟到结果必须同时匹配 `lessonRunId`、`kpVersion` 与当前 step，否则只记在原课次/标记 stale，不推进当前课堂。超时释放锁并保留待判。
 
-**掌握（P0-06）**：`masteryStateOf` 只认证据——一次课堂独立 correct（未提示/未讲解）加一次不同本地日的独立复习 correct 才是 `mastered`；仅有课堂证据是 `classroom`，旧 `derived` 无证据是 `historical`。自评只改排期，不升级掌握；`unjudged` 不进错题密度、课后卡卡住点或掌握。
+**掌握（P0-06）**：`masteryStateOf` 只认证据——一次课堂独立 correct（未提示/未讲解）加一次不同本地日的独立复习 correct 才是 `mastered`；仅有课堂证据是 `classroom`，旧 `derived` 无证据是 `historical`。复习间隔统一 1/3/7/16/35 天（P1-07，`REVIEW_LADDER` 唯一运行时常量，页面说明由其生成）；旧档 21 天到期后正确进 35、模糊保持 21、忘记回 1，旧 40/60 保留原值，读档不改 due/interval；35 天档到期后独立答对且已掌握才毕业（P1-02）。自评只改排期，不升级掌握；`unjudged` 不进错题密度、课后卡卡住点或掌握。
 
 未落盘或 `unjudged` 的记录不得生成永久关系事件；`unjudged` 不进入错题密度与掌握升级。
 
@@ -195,3 +195,18 @@
 - 用量：每次请求记录 `purpose/requestId/attemptId/lessonRunId/provider/model/tokensIn/tokensOut/usageKnown/ms/error/retry`，日志最多 40 条；无 usage 必须 `usageKnown=false`。
 - 费用：仅当每条请求都有 usage 且配置了单价（`nd_study_price={in,out}`，每百万 token）才计算；缺任一返回 `{known:false, reason:"no-usage"|"no-price"}`。`usageLine` 有费用写“估算”，无 usage 写“模型未返回用量”，不展示余额。
 - 一次提交只发一次判分：`judgeLocks` 与 `attemptId` 继续生效；用量账本不改变重试幂等。
+
+
+## 8. 经典导师卡（P1-05）
+
+随包数据由 `tools/sync_classic_tutors.py --src <唯一源> --region CN` 生成
+`www/data/classic_tutors/index.js`（12 卡、CN 地区许可下 270 条引文），
+`www/rp/classic_tutors.js` 在 `rp/study.js` 前加载，离线 `file://` 无需 fetch。
+引文三层过滤：生成时（verified/display/eligible_for_retrieval 三布尔 true +
+正文/source/locator + 地区许可显式清单）、读取时（load 复验、quote 只查本卡）、
+提示词/展示时（只用教学视图；引用只认本卡 quoteId，应用拼逐字正文与出处，
+未知 id/自填引文拒绝）。费曼/门捷列夫/图灵零引文，仍可作教学角色，
+ledger 断链标「概念索引，不作引文证据」。tutorRef 七字段
+`{kind,cardId,name,subject,sourceLabel,pkgId,novel}`，历史卡 id 为
+`historical:<cardId>`，与小说 `pkgId|name` 分开；目录不可用时保留存档引用，
+不误选同名小说角色。卡为草案（draft），公开版开放前需内容验收。

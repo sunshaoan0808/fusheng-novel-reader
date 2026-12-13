@@ -27,6 +27,8 @@ function correctRule(rule){
   if(!rule) return "";
   if(rule.type === "number") return String((rule.values || [rule.value])[0]);
   if(rule.type === "keywords"){
+    if(rule.relation) return "依赖 " + rule.relation + " 的取值";
+    if(rule.relation) return "依赖 " + rule.relation + " 的取值";
     if(rule.all && rule.all.length) return rule.all[0];
     if(rule.any && rule.any.length) return rule.any[0];
   }

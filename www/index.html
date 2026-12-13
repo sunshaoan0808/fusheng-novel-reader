@@ -119,7 +119,8 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="rp/bagquest.js"></script>
 <script src="rp/worlddocs.js"></script>
 <!-- PF-6：rp/study.js 同修引擎随 studyui 组懒加载（有学习数据时 idle 预热） -->
-<!-- PF-6：epub/study_visual/app_study 同修 UI 已移出首屏，点同修入口时 RP_LAZY.ensureGroup("studyui") 按需加载（入口桩在 rp/lazy.js）；引擎 rp/study.js 留首屏 -->
+<!-- PF-6：epub/study_visual/app_study 同修 UI 已移出首屏，点同修入口时 RP_LAZY.ensureGroup("studyui") 按需加载（入口桩在 rp/lazy.js） -->
+<!-- P1-05：经典导师卡 data/classic_tutors/index.js + rp/classic_tutors.js 已并入 studyui 组（在 rp/study.js 前，随组懒加载） -->
 <script src="rp/soul_orch.js"></script>
 <script src="rp/soul_config.js"></script>
 <script src="rp/soul_gen.js"></script>

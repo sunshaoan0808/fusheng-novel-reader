@@ -295,7 +295,7 @@ t("导师寄语：未配置/失败/空回复回退模板；成功写缓存，清
   const env = loadEngine({ fetch: ok });
   seedProfile(env.E, NOW);
   const p = env.E.learnerProfile(NOW);
-  const r1 = await env.E.profileNote(p);
+  const r1 = await env.E.profileNote(p, { now: NOW });
   assert.equal(r1.source, "llm");
   assert.equal(r1.text, "你在上午学得最稳，下一步把卡点换个情境再说一遍。");
   const r2 = await env.E.profileNote(p);
@@ -311,9 +311,12 @@ t("导师寄语：未配置/失败/空回复回退模板；成功写缓存，清
   assert.equal(env.store.getItem(env.E.PROFILE_NOTE_KEY), null, "只删寄语缓存");
   assert(env.E.load().kps.kp1.state, "课程进度仍在");
   assert.equal(env.E.learnerProfile(NOW).totalKps, 3, "统计实时派生，清缓存后不变");
-  const r3 = await env.E.profileNote(p);
-  assert.equal(r3.source, "llm");
-  assert.equal(ok.calls.length, 2, "清缓存后重新生成");
+  const r3 = await env.E.profileNote(p, { now: NOW });
+  assert.equal(r3.source, "template", "P1-01 画像每日 1 次：同日清缓存重生成走模板");
+  assert.equal(ok.calls.length, 1, "同日第二次不发请求");
+  const r4 = await env.E.profileNote(p, { now: NOW + 86400000, refresh: true });
+  assert.equal(r4.source, "llm", "次日恢复生成");
+  assert.equal(ok.calls.length, 2);
 });
 
 t("画像页：空状态/有数据上屏/转义/入口接线", async () => {

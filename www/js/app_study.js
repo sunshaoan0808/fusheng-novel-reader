@@ -180,8 +180,18 @@ function studyTutorOptions(){
 }
 function studyTutorOptionHTML(cur, opts){
   return (opts || studyTutorOptions()).map(e =>
-    `<option value="${esc(e.id)}"${esc(e.id === cur ? " selected" : "")}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}${e.persona ? esc("（小助手）") : ""}</option>`
+    `<option value="${esc(e.id)}"${esc(e.id === cur ? " selected" : "")}>${esc(e.name)}${e.kind === "historical"
+      ? " · " + esc(e.subject || "") + " · " + esc(e.sourceLabel || "经典导师 · 教学模拟") + (e.citationAvailable ? "" : "（无可核引文）")
+      : (e.novel ? "《" + esc(e.novel) + "》" : "") + (e.persona ? esc("（小助手）") : "")}</option>`
   ).join("");
+}
+/* P1-05 引文展示：只取 ND_CLASSIC_TUTORS.quote() 返回值并转义，保留原文换行。 */
+function studyTutorCitationHTML(cardId, quoteId){
+  let q = null;
+  try{ q = ND_CLASSIC_TUTORS.quote(cardId, quoteId); }catch(e){ q = null; }
+  if(!q) return "";
+  return `<div class="study-quote"><div class="study-quote-b">「${esc(q.text)}」</div>`
+    + `<div class="study-quote-t">${esc(q.source_id)} · ${esc(q.locator)}${q.attribution ? " · " + esc(q.attribution) : ""}</div></div>`;
 }
 /* 课程页/教材导入页共用的讲师选择条；默认项始终保留「跟随默认」。 */
 function studyTutorPanelHTML(L){
@@ -198,7 +208,7 @@ function studyTutorPanelHTML(L){
     + `<option value=""${esc(cur ? "" : " selected")}>跟随默认（${esc(def)}）</option>`
     + studyTutorOptionHTML(cur, opts)
     + `</select>`
-    + `<div class="hint">当前主讲：${esc(studyTutorName())}。换讲师后，后续提问、判分和课后日记都会改用这位角色的口吻。</div>`
+    + `<div class="hint">当前主讲：${esc(studyTutorName())}。换讲师后，后续提问和课后日记改用这位导师的口吻；判分只按课程标准，不因导师改变。经典导师为教学模拟。</div>`
     + (__studyUI.tutorMsg ? `<div class="study-msg${__studyUI.tutorMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.tutorMsg)}</div>` : "")
     + `</div>`;
 }
@@ -1378,7 +1388,10 @@ function studyDoneHTML(s){
     + `<h2 class="sec">复习卡（${revs.length}）</h2>`;
   if(revs.length){
     h += revs.map(r => `<div class="study-rev"><span class="study-rev-k">${esc(r.kpTitle || r.kpId)}</span>`
-      + `<span class="study-rev-v">第 ${r.interval} 天 · ${esc(r.status === "done" ? "已完成" : studyFmtDate(r.due))}</span></div>`).join("");
+      + (r.status === "graduated"
+        ? `<span class="study-rev-v">已毕业</span><button type="button" class="btn ghost" onclick="studyReactivateReview('${jq(s.lessonId)}','${jq(r.id)}')">重新练习</button>`
+        : `<span class="study-rev-v">第 ${r.interval} 天 · ${esc(r.status === "done" ? "已完成" : studyFmtDate(r.due))}</span>`)
+      + `</div>`).join("");
     if(next) h += `<div class="hint">最近一张：${esc(studyFmtDate(next.due))} 到期。到期后在书架进复习闪卡；「记得 / 模糊 / 忘了」只调整下次排期，不单独升级掌握。</div>`;
   } else {
     h += `<div class="hint">暂无复习卡。</div>`;
@@ -1560,7 +1573,7 @@ function renderStudyReview(){
     h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
       + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
       + (ui.stats.answered ? `<div class="hint">客观作答 ${ui.stats.answered} 张（答对 ${ui.stats.correct} 张）</div>` : "")
-      + `<div class="hint">答对/记得进下一级（1/3/7/21 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
+      + `<div class="hint">答对/记得进下一级（${(ND_STUDY.REVIEW_LADDER || [1, 3, 7, 16, 35]).join("/")} 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
       + (ui.remainingDue ? `<div class="hint">本轮按 ${ui.cards.length} 张预算排；还有 ${ui.remainingDue} 张到期卡留到下一轮，不伪造清零。</div>` : "")
       + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyReviewAgain()">再复习一轮</button>`
       + `<button class="btn" type="button" onclick="setNav('product')">返回书架</button></div></div>`;
@@ -1604,7 +1617,13 @@ function showStudyReview(){
 window.showStudyReview = showStudyReview;
 window.studyReviewFlip = ()=>{
   if(!__studyReviewUI.cards.length || __studyReviewUI.done) return;
-  if(__studyReviewUI.answered) return; /* 客观作过答就不再折叠，保持结论与反馈可见 */
+  if(__studyReviewUI.answered || __studyReviewUI.answerBusy) return; /* 作答中冻结翻面 */
+  const card = __studyReviewUI.cards[__studyReviewUI.index];
+  if(!__studyReviewUI.flipped && card && typeof ND_STUDY !== "undefined" && ND_STUDY.markReviewRevealed){
+    /* P1-06 首次显示背面即落「已看」标记，翻回/重进仍只算自评。 */
+    try{ ND_STUDY.markReviewRevealed(card.lessonId, card.reviewId || card.id, Date.now()); }catch(e){ /* 标记失败不挡翻面 */ }
+    card.seenConclusion = true;
+  }
   __studyReviewUI.flipped = !__studyReviewUI.flipped;
   renderStudyReview();
 };
@@ -1630,7 +1649,9 @@ window.studyReviewSubmit = async ()=>{
   ui.answerBusy = true;
   renderStudyReview();
   let r = null;
-  try{ r = await ND_STUDY.answerReviewCard(card.lessonId, card.reviewId || card.id, text, Date.now(), {}); }
+  if(!ui.answerAttemptId) ui.answerAttemptId = "reviewui:" + (card.reviewId || card.id) + ":" + Date.now().toString(36);
+  try{ r = await ND_STUDY.answerReviewCard(card.lessonId, card.reviewId || card.id, text, Date.now(),
+    { attemptId: ui.answerAttemptId, seenConclusion: !!card.seenConclusion }); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); r = null; }
   ui.answerBusy = false;
   if(!r || !r.ok){
@@ -1639,6 +1660,7 @@ window.studyReviewSubmit = async ()=>{
     return;
   }
   ui.answered = true;
+  ui.answerAttemptId = "";
   ui.flipped = true;
   ui.answerResult = r;
   ui.stats.answered += 1;
@@ -1658,6 +1680,10 @@ window.studyReviewNext = ()=>{
   ui.error = "";
   if(ui.index >= ui.cards.length) ui.done = true;
   renderStudyReview();
+};
+window.studyReactivateReview = (lessonId, reviewId)=>{
+  try{ ND_STUDY.reactivateReview(lessonId, reviewId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  renderStudy();
 };
 window.studyReviewGrade = (grade)=>{
   const ui = __studyReviewUI;
@@ -2444,8 +2470,15 @@ function renderStudy(){
   /* 验证阶段也可以求助：按钮必须与 hint()/explain() 的实际能力一致。 */
   html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${busy || exam ? " disabled" : ""}>提示</button>`
     + `<button class="btn ghost" type="button" onclick="studyExplain()"${busy || exam ? " disabled" : ""}>直接讲</button>`
+    + (exam ? "" : `<button class="btn ghost" type="button" onclick="studyDefer()"${busy ? " disabled" : ""}>先换下一问</button>`)
+    + (phaseVerify ? `<button class="btn ghost" type="button" onclick="studyReturnAsk()"${busy ? " disabled" : ""}>回原问</button>` : "")
     + (L.goalType === "habit" ? "" : `<button class="btn ghost" type="button" onclick="studyTakeBreak()"${busy ? " disabled" : ""}>下课</button>`)
     + `</div>`;
+  if(Array.isArray(s.deferredSteps) && s.deferredSteps.length){
+    html += `<div class="study-deferred"><div class="hint">待补 ${s.deferredSteps.length} 问（原答已保留，配好模型后回某一问补答）</div>`
+      + s.deferredSteps.map(d => `<button type="button" class="btn ghost" onclick="studyResumeDeferred('${jq(d.kpId)}','${jq(d.stepId)}')">回「${esc(d.kpTitle || d.kpId)}」</button>`).join("")
+      + `</div>`;
+  }
   html += `<div class="study-foot">${exam ? "考官变式题 · " + esc(exam.kpTitle) : "第 " + (s.kpIndex + 1) + "/" + scopeKps.length + " 课点 · 当前状态：" + esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
     + `${!exam && ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
     + `${phaseVerify ? " · 讲解后验证（可求助）" : ""}</div>`;
@@ -2649,6 +2682,33 @@ window.studySubmit = async ()=>{
       if(__studyUI.mount === reviewMount && !studyBusyHere(cur) && cur && (cur.completedAt || cur.runCompletedAt)) renderStudy();
     }).catch(()=>{});
   }
+};
+window.studyDefer = ()=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.deferStudyStep) return;
+  const s = ND_STUDY.load();
+  if(studyBusyHere(s)) return;
+  let r = null;
+  try{ r = ND_STUDY.deferStudyStep(s.lessonId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? r.feedback : (r.error || "这一问不能换点。");
+  __studyUI.hint = "";
+  studyDraftClear(ND_STUDY.load());
+  renderStudy();
+};
+window.studyReturnAsk = ()=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.returnToAsk) return;
+  const s = ND_STUDY.load();
+  let r = null;
+  try{ r = ND_STUDY.returnToAsk(s.lessonId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? "已回原问，刚才的讲解和提示都留着。" : (r.error || "");
+  renderStudy();
+};
+window.studyResumeDeferred = (kpId, stepId)=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.resumeDeferredStep) return;
+  const s = ND_STUDY.load();
+  let r = null;
+  try{ r = ND_STUDY.resumeDeferredStep(s.lessonId, kpId, stepId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? "已回到待补的这一问，确认后再提交补答。" : (r.error || "");
+  renderStudy();
 };
 window.studyHint = ()=>{
   if(typeof ND_STUDY === "undefined") return;

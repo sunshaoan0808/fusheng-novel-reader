@@ -49,6 +49,7 @@ function correctRule(rule){
   if(!rule) return "";
   if(rule.type === "number") return String((rule.values || [rule.value])[0]);
   if(rule.type === "keywords"){
+    if(rule.relation) return "依赖 " + rule.relation + " 的取值";
     if(rule.all && rule.all.length) return rule.all[0];
     if(rule.any && rule.any.length) return rule.any[0];
   }
@@ -76,16 +77,22 @@ function expectedDue(now, days){
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 
-t("复习排期：1/3/7/21 固定阶梯，到期按本地日界而不是裸加 24 小时", () => {
+t("复习排期：1/3/7/16/35 固定阶梯（P1-07），到期按本地日界而不是裸加 24 小时", () => {
   const { E } = loadEngine({ role: false });
   const now = new Date(2026, 2, 7, 12, 30).getTime();
   assert.equal(E.reviewDueAt(now, 1), expectedDue(now, 1), "本地次日零点");
   assert.equal(E.reviewDueAt(now, 3) - E.reviewDueAt(now, 1), 2 * DAY, "三个日历日之间仍是 2×24h");
-  assert.deepEqual(E.REVIEW_LADDER, [1, 3, 7, 21]);
+  assert.deepEqual(E.REVIEW_LADDER, [1, 3, 7, 16, 35]);
   assert.equal(E.nextReviewInterval(1, "correct"), 3);
   assert.equal(E.nextReviewInterval(3, "correct"), 7);
-  assert.equal(E.nextReviewInterval(7, "correct"), 21);
-  assert.equal(E.nextReviewInterval(21, "correct"), 21);
+  assert.equal(E.nextReviewInterval(7, "correct"), 16);
+  assert.equal(E.nextReviewInterval(16, "correct"), 35);
+  assert.equal(E.nextReviewInterval(35, "correct"), 35, "末档不再延长");
+  assert.equal(E.nextReviewInterval(21, "correct"), 35, "旧档 21 懒迁移进 35，不直接毕业");
+  assert.equal(E.nextReviewInterval(21, "fuzzy"), 21, "旧档 21 模糊保持");
+  assert.equal(E.nextReviewInterval(21, "forgot"), 1);
+  assert.equal(E.nextReviewInterval(40, "correct"), 40, "旧档 40 保留");
+  assert.equal(E.nextReviewInterval(60, "correct"), 60, "旧档 60 保留（上限）");
   assert.equal(E.nextReviewInterval(7, "partial"), 7, "部分成立保持短间隔，不推进");
   assert.equal(E.nextReviewInterval(7, "wrong"), 1, "答错重置 1 天");
 });
@@ -220,6 +227,65 @@ t("部分/错误都有排期；未判不动卡；自评不改课堂状态", () =
   assert.equal(r2.interval, 7);
   assert.equal(r2.state, "derived", "自评不把课堂状态改成掌握");
 });
+
+async function seedKp1Card(E, day1, interval){
+  E.startLesson("doe-interaction", day1);
+  let r = await E.answer("-4", day1 + 2);
+  assert.equal(r.ok, true);
+  r = await E.answer("依赖 B 的取值", day1 + 3);
+  assert.equal(r.ok, true);
+  const s = E.load();
+  const card = s.reviews.filter(x => x.kpId === "kp1")[0];
+  card.interval = interval;
+  card.due = day1 + DAY;
+  E.save(s);
+  return card;
+}
+
+t("P1-02 毕业：35 天到期独立答对且已掌握才毕业，查询排除，可重新练习", async () => {
+  const { E } = loadEngine();
+  const day1 = new Date(2026, 10, 1, 10).getTime();
+  const card = await seedKp1Card(E, day1, 35);
+  const day2 = day1 + DAY + 1000;
+  const r = await E.answerReviewCard("doe-interaction", card.id, "-4", day2, { attemptId: "att-grad" });
+  assert.equal(r.ok, true, r.error);
+  assert.equal(r.mastery, "mastered");
+  assert.equal(r.card.status, "graduated", "35 档独立答对+已掌握应毕业");
+  assert.equal(r.card.due, null);
+  assert(r.card.graduatedAt >= day2);
+  assert.equal(r.card.graduationEvidenceId, r.evidenceId);
+  assert.equal(E.dueReviewCards(day2 + DAY * 40).filter(c => c.id === card.id).length, 0);
+  const dup = await E.answerReviewCard("doe-interaction", card.id, "-4", day2 + 1000, { attemptId: "att-grad" });
+  assert.equal(dup.duplicate, true, "重复提交不复活");
+  assert.equal(E.load().reviews.filter(x => x.id === card.id)[0].status, "graduated");
+  const re = E.reactivateReview("doe-interaction", card.id, day2 + 2000);
+  assert.equal(re.ok, true, re.error);
+  assert.equal(re.card.status, "pending");
+  assert.equal(re.card.interval, 1);
+  assert(re.card.due <= day2 + 2000, "立即可练");
+  assert.equal(E.load().reviews.filter(x => x.id === card.id).length, 1, "复用原 id 只有一张");
+});
+
+t("P1-02 不毕业：16→35 当次、自评 remember、看过结论都不毕业", async () => {
+  const day1 = new Date(2026, 10, 1, 10).getTime();
+  const a = loadEngine();
+  const cardA = await seedKp1Card(a.E, day1, 16);
+  const ra = await a.E.answerReviewCard("doe-interaction", cardA.id, "-4", day1 + DAY + 1000);
+  assert.equal(ra.card.status, "pending");
+  assert.equal(ra.card.interval, 35, "16 正确进 35 不毕业");
+
+  const b = loadEngine();
+  const cardB = await seedKp1Card(b.E, day1, 35);
+  const gb = b.E.gradeReview("doe-interaction", cardB.id, "remember", day1 + DAY + 1000);
+  assert.equal(gb.card.status, "pending", "自评只改排期不毕业");
+  assert.equal(gb.card.interval, 35);
+
+  const c = loadEngine();
+  const cardC = await seedKp1Card(c.E, day1, 35);
+  const rc = await c.E.answerReviewCard("doe-interaction", cardC.id, "-4", day1 + DAY + 1000, { seenConclusion: true });
+  assert.equal(rc.card.status, "pending", "非独立不毕业");
+});
+
 
 (async () => {
   let n = 0;
