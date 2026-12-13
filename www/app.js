@@ -1128,11 +1128,11 @@ btn.disabled = false; cancel.style.display = "none"; QG_ABORT = null;
 let VIBE_STATE = {desc: "", attempt: 0, card: null, busy: false};
 const VIBE_PHASES = ["正在生成角色…", "正在构思性格…", "正在写开场白…", "正在润色卡片…"];
 function vibePreviewHTML(card){
-return `<div class="card" style="background:#fffdf7"><div class="name" style="font-size:calc(16px * var(--fs))">🎭 ${esc(card.name || "未命名")}</div>
+return `<div class="card" style="background:var(--card2)"><div class="name" style="font-size:calc(16px * var(--fs))">🎭 ${esc(card.name || "未命名")}</div>
 <div class="kv">性格</div><div style="font-size:calc(13px * var(--fs));margin-bottom:6px">${esc(card.personality || "—")}</div>
 <div class="kv">背景</div><div style="font-size:calc(13px * var(--fs));margin-bottom:6px">${esc(card.background || "—")}</div>
 <div class="kv">开场白</div><div class="bub" style="font-size:calc(13px * var(--fs));margin-bottom:6px">${esc(card.greeting || "—")}</div>
-<div class="kv">示例对话</div><div style="font-size:calc(12px * var(--fs));white-space:pre-wrap;color:#555">${esc(card.exampleDialogue || "—")}</div>
+<div class="kv">示例对话</div><div style="font-size:calc(12px * var(--fs));white-space:pre-wrap;color:var(--ink-dim)">${esc(card.exampleDialogue || "—")}</div>
 <div class="btnrow" style="margin-top:10px">
 <button class="btn ghost" onclick="vibeGen(true)">🎲 换一批</button>
 <button class="btn ghost" onclick="vibeToManual()">✏️ 手动微调</button>

@@ -124,34 +124,36 @@ body.chatmode.bars-light .bubble.segd .seg-nar{ color:#3e2f16; text-shadow:0 1px
 /* 头图顶满：角色页收起通用顶栏（名字已在头图里），头图从状态栏下开始 */
 body:has(.chx) #topbar{ display:none; }
 .chx{ position:relative; margin:-14px -14px 10px; height:calc(380px + env(safe-area-inset-top)); overflow:hidden; background:var(--bg2); }
-.chx-img{ position:absolute; inset:0; background-size:cover; background-position:center 22%; background-repeat:no-repeat; }
-/* 白底线描/木刻：做旧成宣纸色，不在深色界面上留一块刺眼的白 */
-.chx-img.light{ filter:sepia(.45) brightness(.78) contrast(1.05); background-position:center 46%; }
+/* P0-10: 竖版立绘裁切原点从 center 22% 提到 center 6%，人像面部与头饰落进安全区，不再"斩首" */
+.chx-img{ position:absolute; inset:0; background-size:cover; background-position:center 6%; background-repeat:no-repeat; }
+/* 白底线描/木刻：做旧成宣纸色，不在深色界面上留一块刺眼的白。P0-10：裁切原点同 base 提到 6%，
+   这批立绘（含被归入 light 的红楼/水浒全身像）人头都在画面上部，46% 会把脸切出画外。 */
+.chx-img.light{ filter:sepia(.45) brightness(.78) contrast(1.05); background-position:center 6%; }
 .chx-img.chx-noimg{ background-image:url("bg/splash.jpg"); opacity:.55; }
 .chx-fade{ position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(180deg, rgba(18,16,13,.55) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,
     rgba(18,16,13,.72) 66%, var(--bg) 100%); }
 .chx-back{ position:absolute; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; padding:0; cursor:pointer;
-  background:rgba(18,16,13,.55); color:var(--gold-soft); border:1px solid rgba(212,162,78,.3);
+  background:rgba(18,16,13,.55); color:#f2ddab; border:1px solid rgba(212,162,78,.3);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
 .chx-acts{ position:absolute; top:calc(12px + env(safe-area-inset-top)); right:12px; z-index:var(--z-float); display:flex; gap:8px; }
 .chx-act{ display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 12px; border-radius:999px; cursor:pointer;
-  font-size:calc(12px * var(--fs)); color:var(--ink); background:rgba(18,16,13,.55); border:1px solid rgba(236,228,211,.22);
+  font-size:calc(12px * var(--fs)); color:#f6eedc; background:rgba(18,16,13,.55); border:1px solid rgba(236,228,211,.22);
   -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
-.chx-act.on{ color:var(--gold-soft); border-color:rgba(212,162,78,.6); }
+.chx-act.on{ color:#f2ddab; border-color:rgba(212,162,78,.6); }
 .chx-txt{ position:absolute; left:18px; right:18px; bottom:14px; z-index:var(--z-base); }
-.chx-name{ font-family:var(--serif); font-size:calc(30px * var(--fs)); font-weight:700; letter-spacing:.14em; color:var(--gold-soft);
+.chx-name{ font-family:var(--serif); font-size:calc(30px * var(--fs)); font-weight:700; letter-spacing:.14em; color:#f2ddab;
   text-shadow:0 2px 12px rgba(0,0,0,.7); line-height:1.2;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.chx-novel{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); letter-spacing:.1em; margin-top:2px; }
+.chx-novel{ font-size:calc(12px * var(--fs)); color:#e8dcc2; letter-spacing:.1em; margin-top:2px; }
 .chx-quote{ margin-top:8px; font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
-  font-size:calc(15px * var(--fs)); line-height:1.55; color:var(--ink); text-shadow:0 1px 8px rgba(0,0,0,.8);
+  font-size:calc(15px * var(--fs)); line-height:1.55; color:#f6eedc; text-shadow:0 1px 8px rgba(0,0,0,.8);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.chx-quote.plain{ color:var(--ink-dim); font-size:calc(13px * var(--fs)); white-space:normal;
+.chx-quote.plain{ color:#e8dcc2; font-size:calc(13px * var(--fs)); white-space:normal;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .chx-tags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-.chx-tag{ font-size:calc(12px * var(--fs)); color:var(--gold-soft); padding:2px 10px; border-radius:999px;
+.chx-tag{ font-size:calc(12px * var(--fs)); color:#f2ddab; padding:2px 10px; border-radius:999px;
   border:1px solid rgba(212,162,78,.38); background:rgba(18,16,13,.45); }
 .char-badges{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
 .card.statfold > summary .kv{ margin:0 0 0 8px; font-family:inherit; }
@@ -466,7 +468,7 @@ html[data-light="1"] body.chatmode.immersive .immstrip .immstrip-go{ color:var(-
  * 带参直达时给该段临时加 .keyfocus 高亮，2.6s 后由 JS 摘除。 */
 .keyneed{ display:inline-flex; align-items:center; gap:6px; margin:0 0 10px;
   padding:3px 10px; border-radius:999px; font-size:calc(12px * var(--fs)); font-weight:700;
-  color:#1a1206; background:var(--gold); }
+  color:var(--on-gold); background:var(--gold); }
 #api_cfg_card{ scroll-margin-top:70px; } /* 直达滚动时别被 sticky 顶栏压住标题 */
 .setcard.keyfocus{ box-shadow:0 0 0 2px var(--gold), 0 0 18px rgba(212,162,78,.5);
   animation:keyfocusPulse 1.1s ease 2; }
