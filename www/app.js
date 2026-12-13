@@ -243,7 +243,10 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="kv">角色的话怎么呈现：无框最沉浸（文字直接落在场景上），毛玻璃半透明融进壁纸，气泡区分最分明。</div>
 <div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>` + `\n<div class="setcard"><h3>${icon("clapperboard",16)} 动效</h3>
 <div class="kv">整体动效风格与速度，纯本地，切换即时生效。</div>
-<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
+<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("repeat",16)} 手势</h3>
+<div class="kv">主页面内容区左右滑动，切到相邻底栏页（书架 · 聊天 · 创作 · 我的）。拖动时页面跟手位移，松手按距离或速度判定。</div>
+<div class="field"><label><input id="r_navswipe" type="checkbox" style="width:auto"> 左右滑动切换底栏页面</label></div>
+<div class="hint">聊天会话、阅读器与书籍/设置等子页内不生效；页内横滑列表照常滑动。关闭后只保留点按底栏切换。</div></div>` + `\n<div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>` + `<h2 class="sec setsec">游玩</h2>` + checkinCardHTML() + `
 <div class="setcard"><h3>${icon("check",16)} 成就</h3>
@@ -401,6 +404,8 @@ document.getElementById("r_ooc").checked = !!rc.ooc;
 document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
 document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
 document.getElementById("r_typewriter").checked = rc.typewriter!==false;
+/* 左右滑切换底栏：即时生效、不参与「保存」脏标（只写 nd_nav_swipe_v1，默认开） */
+try{ if(typeof NAVSWIPE !== "undefined") NAVSWIPE.bindSettingsCheckbox(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.getElementById("r_ws_on").checked = rc.worldsim!==false;
 document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
 document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;

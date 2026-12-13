@@ -201,8 +201,13 @@ if(window.RP_DIAG){
   if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt);
   if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n });
 }
+/* 左右滑切换（app_navswipe）：位移与入场由手势层负责，跳过路由退场影像与 page-enter，
+ * 否则同一帧两套动画抢 #view（影像叠在旧页上、page-enter 又在子节点上重播）。 */
+const __swipeSwap = !!(opt && opt.navSwipe);
+/* 普通点按/路由换页会让在飞的滑动手势作废，避免 170ms 后手势层再 setNav 一次盖掉用户点选的页。 */
+if(!__swipeSwap && typeof NAVSWIPE !== "undefined" && NAVSWIPE.cancel) NAVSWIPE.cancel();
 /* 大改3: 真实换页前留一张旧页只读影像；同页刷新不生成（不重播） */
-if(previousNav !== n) __pageGhost(previousNav, n);
+if(previousNav !== n && !__swipeSwap) __pageGhost(previousNav, n);
 if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "function") window.twFinish();
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
@@ -238,7 +243,7 @@ else if(n==="distill"){
     });
   }
 }
-if(previousNav !== n){ Array.from(view.children || []).forEach(el=>el.classList.add("page-enter")); }
+if(previousNav !== n && !__swipeSwap){ Array.from(view.children || []).forEach(el=>el.classList.add("page-enter")); }
 }
 mainnav.querySelectorAll("button").forEach(b=>
 b.addEventListener("click", ()=>{ setNav(b.dataset.nav); }));
