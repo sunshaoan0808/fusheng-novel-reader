@@ -507,7 +507,7 @@ const base = $("#c_base").value.trim();
  * 避免任何同源脚本/开发者工具直接读到明文口令。 */
 const typed = $("#c_key").value.trim();
 const prev = getCfg();
-const key = typed || (prev.key || "");
+const key = (typeof RP_KEYBIND !== "undefined") ? RP_KEYBIND.resolveKey(prev, base, typed) : (typed || (prev.key || ""));
 const m = $("#c_model").value.trim() || $("#c_model_sel").value.trim();
 const issues = [];
 if(!base) issues.push({id:"c_base", msg:"请填写 API 地址。"});
@@ -533,7 +533,7 @@ if(!_httpWarned && typed && typed !== prev.key && /^[a-z]+:\/\//i.test(base) && 
 /* 请求超时：表单以秒计，存储与 chat.js 消费口径是毫秒；留空/0/非法 = 0，chat.js 侧 || 300000 回退默认 */
 const _tsec = $("#c_timeout") ? parseInt($("#c_timeout").value, 10) : NaN;
 const typedImg = $("#c_imgkey") ? $("#c_imgkey").value.trim() : "";
-if(!saveCfg({base:base, key:key, model:m,
+if(!saveCfg({base:base, key:key, keyBase:key ? base : "", model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
 ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",

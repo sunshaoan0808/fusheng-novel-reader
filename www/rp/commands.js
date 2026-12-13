@@ -140,6 +140,16 @@ function cmdSetConfig(args){
     if(key === "timeoutMs" && nv === null) return "timeoutMs 必须是数字（毫秒）。";
     var old = raw[key];
     raw[key] = nv;
+    var keyNote = "";
+    /* T-3: 改 base 时旧 Key 不得跟着发往新地址；改 key 时记录 Key 归属地址 */
+    if(key === "base"){
+      var kb = (typeof RP_KEYBIND !== "undefined") ? RP_KEYBIND.resolveKey(raw, nv, "") : (raw.key || "");
+      if(raw.key && !kb) keyNote = "；旧地址的 Key 已清空，请重新设置 key";
+      raw.key = kb;
+      raw.keyBase = kb ? nv : "";
+    }else if(key === "key"){
+      raw.keyBase = nv ? raw.base : "";
+    }
     if(typeof saveCfg !== "function") return "saveCfg 不可用，配置没写回。";
     saveCfg(raw);
     var shownOld = (key === "key" || key === "imgKey") ? maskKey(old) : valOf(old);
@@ -149,7 +159,7 @@ function cmdSetConfig(args){
       if((key === "base" || key === "key") && typeof LLM_ROLES !== "undefined" && LLM_ROLES.resolve && LLM_ROLES.resolve("chat"))
         note = "（注意：chat 用途已指派厂家，实际聊天仍走指派；要改实际端点请改 role 或先解除指派）";
     }catch(e){ note = ""; }
-    return "已写入 nd_api_cfg_v1." + key + "：" + shownOld + " → " + shownNew + note + "。";
+    return "已写入 nd_api_cfg_v1." + key + "：" + shownOld + " → " + shownNew + note + keyNote + "。";
   }
 
   if(scope === "rp"){
