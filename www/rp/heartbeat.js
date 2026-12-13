@@ -349,7 +349,7 @@ async function runCheck(opts){
     : renderPrompt(items, historyTextOf(opts.hist), opts.charName, studyText);
   var raw = "";
   try{
-    raw = await opts.complete({model: opts.model || ""},
+    raw = await opts.complete(typeof LLM !== "undefined" ? LLM.resolve("heartbeat") : {model: opts.model || ""},
       [{role: "user", content: prompt}], 0.5);
   }catch(e){
     return {ok: false, error: String((e && e.message) || e), die: dice ? dice.die : 0, type: type};

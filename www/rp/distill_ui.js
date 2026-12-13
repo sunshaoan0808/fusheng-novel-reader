@@ -1057,16 +1057,16 @@ function renderConfig(){
    * 指派厂家+模型, 这里只展示当前生效配置, 不再在此填 Key/选模型。 */
   var llmBlock;
   if(llmCfg.key){
-    var keySrc = llmCfg._fromRole ? "设置 · 模型厂家指派" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
+    var keySrc = llmCfg._fromRole ? "设置 · 模型用途分配" : (llmCfg._fromMain ? "设置页已配置" : "蒸馏独立配置");
     llmBlock = `<div class="field">
       <label>生成模型 <span style="font-size:calc(11px * var(--fs));color:var(--gold)">✓ ${keySrc}</span></label>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">模型: ${esc(llmCfg.model || "(未指定)")} · Key: 已配置</div>
-      <div class="hint">换厂家或模型：去「我的 · 设置 → 模型厂家 · 用途分配」里改「蒸馏」一项。</div>
+      <div class="hint">换连接或模型：去「我的 · 设置 → 模型连接 · 模型用途」里改「蒸馏」一项。</div>
     </div>`;
   }else{
     llmBlock = `<div class="field">
       <label>生成模型未配置</label>
-      <div class="hint">还没有可用的蒸馏配置：去「我的 · 设置 → 模型厂家」添加厂家，并把一个模型指派给「蒸馏」用途，再回来开始。</div>
+      <div class="hint">还没有可用的蒸馏配置：去「我的 · 设置」添加连接，并把一个模型分配给「蒸馏」用途，再回来开始。</div>
     </div>`;
   }
   return `<div class="card">
@@ -1141,7 +1141,7 @@ function renderPlan(){
 function saveLlmChoice(){
   var c = DISTILL_LLM.cfg();
   if(!c.key || !c.baseUrl){
-    rpToast("未配置可用的蒸馏模型，请先去「我的 · 设置 → 模型厂家」添加厂家并指派「蒸馏」用途");
+    llmNeedCfg("distill");
     return false;
   }
   var depthSel = document.getElementById("d_depth");
@@ -2243,7 +2243,7 @@ async function startRedo(){
     return;
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return; }
   var marked = [];
   document.querySelectorAll("[data-redofield]").forEach(function(cb){
     if(cb.checked) marked.push(cb.getAttribute("data-redofield"));
@@ -2373,7 +2373,7 @@ async function startUpgrade(pkgId, name){
     return;
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return; }
   if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸"))) return;
 
   /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
@@ -2913,7 +2913,7 @@ async function upgradeCharFlow(pkgId, name){
     return;
   }
   var lc = DISTILL_LLM.cfg();
-  if(!lc.key || !lc.baseUrl){ rpToast("未配置可用的蒸馏模型，请先去设置页指派「蒸馏」用途"); return; }
+  if(!lc.key || !lc.baseUrl){ llmNeedCfg("distill"); return; }
   /* 粗蒸卡：走既有单人精蒸补蒸入口（startUpgrade 自带确认/进度 UI，跑完才返回） */
   await startUpgrade(pkgId, name);
   var after = DISTILL_PACKAGE.getPackage(pkgId) || pkg;

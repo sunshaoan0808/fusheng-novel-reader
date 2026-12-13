@@ -383,7 +383,7 @@ try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
 if(!m || m.role!=="assistant" || m.content.indexOf("⚠️")===0) return;
 const cfg = getCfg();
-if(!cfg.key){ rpToast("还没配大模型接口"); return; }
+if(!cfg.key){ llmNeedCfg("chat"); return; }
 const el = document.getElementById("smsg-"+idx);
 const bub = el ? el.querySelector(".bubble") : null;
 if(bub) bub.innerHTML = `<span style="color:var(--ink-faint);font-size:calc(13px * var(--fs))">改写中…</span>`;
@@ -776,7 +776,7 @@ if(!cfg.key || !cfg.base || !cfg.model){
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return;
     }
-    rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return;
+    llmNeedCfg("chat"); return;
   }
 }
 const k = chatHistKey();
@@ -877,7 +877,7 @@ if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.r
 }
 if(!cfg.key ||!cfg.base ||!cfg.model){
   if(typeof quickCfgOpen === "function"){ quickCfgOpen({ from: "chat" }); return false; }
-  rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return false;
+  llmNeedCfg("chat"); return false;
 }
 const rcfg = getRpCfg();
 const k = chatHistKey();

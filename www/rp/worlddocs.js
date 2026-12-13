@@ -357,20 +357,7 @@ function promptFor(input){
 }
 
 /* ---------- 女娲：LLM 方案（只预览，不落盘） ---------- */
-function readChatCfg(){
-  try{
-    if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
-      var r = LLM_ROLES.resolve("chat");
-      if(r && r.base && r.key) return { base: r.base, key: r.key, model: r.model || "", provider: r.provider || "", source: "role" };
-    }
-  }catch(e){ /* 配置层异常按未配置处理 */ }
-  try{
-    var raw = lsGet(CFG_KEY);
-    var c = raw ? JSON.parse(raw) : null;
-    if(c && c.base && c.key) return { base: c.base, key: c.key, model: c.model || "", provider: "", source: "legacy" };
-  }catch(e){ /* 旧配置损坏同样按未配置处理 */ }
-  return null;
-}
+function readChatCfg(){ return typeof LLM !== "undefined" ? LLM.resolve("chat") : null; }
 function llmStatus(){
   var c = readChatCfg();
   if(!c || !c.model) return { ready: false, model: "", source: c ? c.source : "" };

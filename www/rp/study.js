@@ -2768,17 +2768,19 @@ function setLLM(fn){ llmTransport = (typeof fn === "function") ? fn : null; }
  * 未指派时回退旧键 nd_api_cfg_v1；无 base/key/model 视为未配置。 */
 function readChatCfg(){
   try{
-    if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
-      var r = LLM_ROLES.resolve("chat");
-      if(r && r.base && r.key) return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || "", source:"role"};
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
+      var r = LLM.resolve("chat");
+      if(r && r.base && r.key) return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || r.connName || "", source:r.source || "legacy"};
+      return null;
     }
-  }catch(e){ /* 配置层异常按未配置处理，不影响规则判定 */ }
-  try{
-    var raw = null;
-    if(typeof localStorage !== "undefined" && localStorage && typeof localStorage.getItem === "function") raw = localStorage.getItem(CFG_KEY);
+    if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
+      var r2 = LLM_ROLES.resolve("chat");
+      if(r2 && r2.base && r2.key) return {base:r2.base, key:r2.key, model:r2.model || "", provider:r2.provider || "", source:"role"};
+    }
+    var raw = (typeof localStorage !== "undefined" && localStorage) ? localStorage.getItem(CFG_KEY) : null;
     var c = raw ? JSON.parse(raw) : null;
     if(c && c.base && c.key) return {base:c.base, key:c.key, model:c.model || "", provider:"", source:"legacy"};
-  }catch(e){ /* 旧配置损坏同样按未配置处理 */ }
+  }catch(e){ /* 配置层异常按未配置处理 */ }
   return null;
 }
 
@@ -3841,7 +3843,7 @@ function extractKnowledge(courseId, sectionId, opts){
   try{ cfg = resolvePurposeCfg("studyExtract"); }catch(e){ cfg = null; }
   if(!cfg || !cfg.model)
     return Promise.resolve({ ok: false, unconfigured: true,
-      error: "未配置 chat 用途的 LLM，无法抽取知识点。请先在设置里给 chat 选择模型。" });
+      error: "还没设置对话模型，无法抽取知识点。请到「我的 · 设置」补好。" });
   return sourceSections(course).then(function(src){
     var sections = src ? src.sections : course.sections;
     if(!sections.length) return { ok: false, error: course.origin ? "原著章节没有可抽取的正文。" : "这门课没有可抽取的教材正文。" };

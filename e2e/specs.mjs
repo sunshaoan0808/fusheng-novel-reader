@@ -196,6 +196,61 @@ console.log("case: chapter picker back to chat");
   await ctx.close();
 }
 
+/* llm-v2 W5 设置页「模型」节冒烟（shift/on 两种模式）：
+ * on → 只渲染新版节（①②③⑤），旧主表单/旧用途卡不出现；快速配置保存 → 刷新 → resolve 生效；
+ * shadow → 仍走旧渲染（回滚分支零代码）。 */
+console.log("case: llm-v2 settings model section");
+{
+  const ctx = await browser.newContext({ ...devices["Pixel 7"], viewport: { width: 360, height: 800 } });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("pageerror", e => errs.push(e.message));
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("nd_onboarded", "1");
+      if (localStorage.getItem("nd_llm_v2_mode")) return; /* 刷新后保留保存结果，不重灌夹具 */
+      localStorage.setItem("nd_llm_v2_mode", JSON.stringify({ mode: "on", by: "user" }));
+      localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://e2e.test/v1", key: "sk-e2e-fake", model: "m-before" }));
+      localStorage.setItem("nd_llm_providers_v1", JSON.stringify([{ id: "p1", name: "E2E", base: "https://e2e.test/v1", key: "sk-e2e-fake", models: ["m-before"] }]));
+      localStorage.setItem("nd_llm_roles_v1", JSON.stringify({ chat: { pid: "p1", model: "m-before" } }));
+    } catch (e) {}
+  });
+  await page.goto(BASE);
+  await page.waitForFunction(() => typeof NAV !== "undefined" && document.getElementById("view") && document.getElementById("view").innerHTML.length > 100, null, { timeout: 15000 });
+  await page.evaluate(() => setNav("settings", "api"));
+  await page.waitForSelector("#llm_v2_box", { timeout: 10000 });
+  const st = await page.evaluate(() => ({
+    v2: !!document.getElementById("llm_v2_box"), oldForm: !!document.getElementById("api_cfg_card"),
+    oldRoles: !!document.getElementById("llm_roles_box"), quick: !!document.getElementById("lm_quick_base"),
+    roles: !!document.getElementById("lm_roles"), adv: !!document.getElementById("llm_adv_box"),
+    mode: LLM.v2.mode(), keyInDom: document.documentElement.innerHTML.indexOf("sk-e2e-fake") >= 0,
+  }));
+  t("on：只渲染新版「模型」节，旧三卡不渲染", st.v2 && !st.oldForm && !st.oldRoles, st);
+  t("on：①②③⑤ 都在（快速配置/连接/用途/高级）", st.quick && st.roles && st.adv, st);
+  t("设置页 DOM 不回显 Key", !st.keyInDom, st);
+  await page.locator("#lm_quick_model").fill("m-after");
+  await page.locator("#lm_quick_key").fill("sk-e2e-fake");
+  await page.locator("#llm_v2_quickcard button", { hasText: "保存" }).first().tap();
+  await page.waitForTimeout(400);
+  const saved = await page.evaluate(() => ({ model: LLM.resolve("chat").model, v2: LLM.v2.state().roles.chat.model }));
+  t("on：快速配置保存写进 v2 且 resolve 生效", saved.model === "m-after" && saved.v2 === "m-after", saved);
+  await page.reload();
+  await page.waitForFunction(() => typeof NAV !== "undefined" && document.getElementById("view") && document.getElementById("view").innerHTML.length > 100, null, { timeout: 15000 });
+  await page.evaluate(() => setNav("settings", "api"));
+  /* 用 waitForFunction 而非 waitForSelector：设置页 DOM 由 showMe 二次 prepend，Chrome 下 waitForSelector
+   * 偶发一直判不可见（元素在、boundingBox 有、checkVisibility true），已实测排除产品问题。 */
+  await page.waitForFunction(() => { const b = document.getElementById("llm_v2_box"); return !!(b && b.textContent && b.textContent.length > 20); }, null, { timeout: 10000 });
+  const after = await page.evaluate(() => { const b = document.getElementById("llm_v2_box"); return { txt: b ? b.textContent : "", model: LLM.resolve("chat").model }; });
+  t("on：刷新后状态条与 resolve 仍是新模型", after.model === "m-after" && after.txt.indexOf("m-after") >= 0, after);
+  await page.evaluate(() => LLM_ADV.act("shadow"));
+  await page.waitForTimeout(400);
+  const sh = await page.evaluate(() => ({ mode: LLM.v2.mode(), v2: !!document.getElementById("llm_v2_box"),
+    oldForm: !!document.getElementById("api_cfg_card"), oldRoles: !!document.getElementById("llm_roles_box") }));
+  t("shadow：整页回旧渲染（回滚分支零代码）", sh.mode === "shadow" && !sh.v2 && sh.oldForm && sh.oldRoles, sh);
+  t("设置页切换过程无未捕获异常", errs.length === 0, errs);
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`e2e: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

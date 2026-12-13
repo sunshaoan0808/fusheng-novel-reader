@@ -31,6 +31,7 @@ function mkCtx(over){
   };
   Object.assign(ctx, over || {});
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8").split("function llmNeedCfg")[1] ? "function llmNeedCfg" + fs.readFileSync(WWW + "/rp/llm.js", "utf8").split("function llmNeedCfg")[1] : "", ctx);
   /* 2026-11-23: 人设走真实 persona.js(RP_PERSONA) —— 旧测试直接种裸键
    * nd_persona, 与已改版的存储脱节, 等于和 bug 共谋把错误行为钉成绿。 */
   vm.runInContext(fs.readFileSync(WWW + "/rp/persona.js", "utf8"), ctx);
@@ -88,7 +89,7 @@ const btnEl = {innerHTML: "✨AI", disabled: false};
 ctx._els["f1"] = mkEl("input", "", "");
 await ctx.RP_AIFILL.fill(btnEl, "f1", "字段", "说明", "");
 t("无 key 时不调模型", called === 0);
-t("无 key 时 toast 提示配接口", ctx._toasts.join("").indexOf("大模型接口") >= 0);
+t("无 key 时 toast 提示配接口", ctx._toasts.join("").indexOf("还没设置小助手模型") >= 0);
 t("无 key 时按钮恢复", btnEl.disabled === false && btnEl.innerHTML === "✨AI");
 
 /* ---------- 4) fill()：成功填入 ---------- */

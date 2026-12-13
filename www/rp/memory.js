@@ -1066,7 +1066,7 @@ var lastIncluded = input.lastIncluded;
 if(lastIncluded < 0) return {analyzed: false};
 var newMsgs = input.text;
 if(!newMsgs.trim()) return {analyzed: false};
-var sumCfg = {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
+var sumCfg = typeof LLM !== "undefined" ? LLM.resolve("summary") : {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
 /* LeanMem: record 指针 = 本次真正送入分析的消息区间 (不是全文) */
 var msgRange = null;
 if(lean && history.length){

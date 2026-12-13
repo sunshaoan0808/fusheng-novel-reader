@@ -20,7 +20,12 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
    * 生图覆盖 imgBase/imgKey/imgModel 并切到 api 来源; TTS 只记 ttsBase/ttsKey,
    * 由 app_tts 在调用时拼路由 (不污染聊天 base/key)。 */
   try{
-    if(typeof LLM_ROLES!=="undefined"){
+    if(typeof LLM!=="undefined"){
+      Object.assign(c, LLM.resolve("chat"));
+      const im=LLM.resolve("image"), tt=LLM.resolve("tts");
+      if(c.imgSrc === "api" || (typeof LLM_ROLES !== "undefined" && LLM_ROLES.getRoles().image)){ c.imgBase=im.base; c.imgKey=im.key; c.imgModel=im.model; c.imgSrc="api"; }
+      c.ttsBase=tt.base; c.ttsKey=tt.key; if(c.ttsModel || (typeof LLM_ROLES !== "undefined" && LLM_ROLES.getRoles().tts)) c.ttsModel=tt.model;
+    }else if(typeof LLM_ROLES!=="undefined"){
       const ch=LLM_ROLES.resolve("chat");
       if(ch){ c.base=ch.base; c.key=ch.key; if(ch.model) c.model=ch.model; }
       const im=LLM_ROLES.resolve("image");
@@ -31,7 +36,7 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return c; };
 /* U7: 写失败要回传给调用方（返回 true/false），不能吞掉后让上层报成功 */
-const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
+const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); if(typeof LLM!=="undefined" && !LLM.syncChat(c)) throw new Error("sync failed"); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryModel:"",
   temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
@@ -802,7 +807,7 @@ ${avatarHTML(CHAT.runId, CHAT.name)}
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
 <div class="chatwrap">
-${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没配大模型接口。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
+${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没设置对话模型。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
 <div id="chatlog" aria-label="聊天记录"></div>
@@ -1028,7 +1033,7 @@ return '<button class="msitem mpitem' + (m === st.model ? " on" : "") + '" oncli
 + (m === st.model ? '<span class="mpcur">当前</span>' : '')
 + '</button>';
 }).join("");
-var srcTxt = st.source === "role" ? ('指派厂家：' + (st.provider || "未命名")) : "沿用旧接口配置";
+var srcTxt = st.source === "role" ? ('设置页指定连接：' + (st.provider || "未命名")) : "沿用旧接口配置";
 return '<div class="mshandle" role="separator" aria-hidden="true"></div>'
 + '<div class="msprev">当前模型：' + E(st.model || "未设置") + ' · ' + E(srcTxt) + '</div>'
 + (rows || '<div class="hint" style="padding:10px 14px">还没有已保存的模型列表，直接在下方输入模型名。</div>')

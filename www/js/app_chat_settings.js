@@ -467,9 +467,9 @@ function asstHooks(think){
   var stopped = false;
   __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
-  function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; cc.model = m; return cc; }
-  function primaryOf(c){ return (c && c.asstModel) || (c && c.model) || ""; }
-  function backupOf(c){ return (c && c.asstBackup) || ""; }
+  function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
+  function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
+  function backupOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assistBackup").model; return (c && c.asstBackup) || ""; }
   function note(c, stalled){ try{ asstSay(stalled ? "主模型长时间无响应，已切换到备用模型（" + backupOf(c) + "）继续。" : "主模型响应异常，已切换到备用模型（" + backupOf(c) + "）继续。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* 卡死看门狗（2026-12-03 晚，评估 Q2 定性后加）：RP_NET 自带 300 秒超时，
    * 主模型沉默卡死时用户要干等 300 秒才轮得到备用。每次调用单独配一个
@@ -518,7 +518,8 @@ function asstHooks(think){
   function emptyText(r){ return !String(r == null ? "" : r).trim(); }
   function callChat(c, ms, t){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
-    function once(m){ return attempt(function(sg){ return RP_NET.complete(withModel(c, m), ms, t, null, sg); }); }
+    if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
+    function once(m){ if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down ? "assistBackup" : "assist")); return attempt(function(sg){ return RP_NET.complete(withModel(c, m), ms, t, null, sg); }); }
     function noEmpty(r){ if(emptyText(r)) throw new Error(EMPTY_MSG); return r; }
     return once(use).then(function(r){
       if(!emptyText(r)) return r;
@@ -534,6 +535,7 @@ function asstHooks(think){
    * 已经吐字再断，交给引擎回退非流式，不在这里重发免得重复。 */
   function callChatStream(c, ms, t, onChunk){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
+    if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
     var got = false, gotN = 0;
     var wrap = function(ch){ got = true; gotN++; onChunk(ch); };
     return attempt(function(sg){
@@ -565,6 +567,7 @@ function asstHooks(think){
   }
   function callChatEx(c, ms, t, tools){
     var b = backupOf(c), use = (down && b) ? b : primaryOf(c);
+    if(typeof LLM !== "undefined") c=Object.assign({},c,LLM.resolve(down && b ? "assistBackup" : "assist"));
     return attempt(function(sg){ return RP_NET.completeTools(withModel(c, use), ms, t, tools, sg); }).then(function(r){
       if(isEmpty(r)){
         if(b && !down && !stopped){
@@ -1241,7 +1244,7 @@ HB_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 3200);
 window.hbCheckOnce = async ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const cfg = (typeof getCfg==="function") ? getCfg() : {};
-if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined"){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined"){ llmNeedCfg("chat"); return; }
 const target = hbTargetChat();
 if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几句再掷骰子。"); return; }
 const model = hbCheapModel() || cfg.model;
@@ -1250,7 +1253,7 @@ try{
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 const r = await RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
-complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)});
+complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)});
 try{ renderHbLog(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!r.ok){ rpToast("掷骰失败：" + (r.error||"未知错误")); return; }
 if(!r.send){
@@ -1280,7 +1283,7 @@ const model = hbCheapModel() || cfg.model;
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
-complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, {model:(c2&&c2.model)||model}), ms, t)})
+complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)})
 .then(r=>{
 if(!r || !r.ok || !r.send) return;
 const ok = hbDeliver(target, r);

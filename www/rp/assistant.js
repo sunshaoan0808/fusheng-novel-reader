@@ -20,7 +20,7 @@ var KB = [
   {q: ["角色卡", "card", "更新建议"], a: "抽屉菜单 → 「角色卡更新建议」：AI 审计角色持久变化，每条都要你点接受才生效。"},
   {q: ["穿越", "traverse", "魂穿"], a: "「创作 · 穿越」可以魂穿进小说世界：一键魂穿开局会带你选书、选人、选第一幕开场，直入原著线。"},
   {q: ["备份", "backup", "导出"], a: "包页有备份/导出功能，剧本包可导出为 JSON。换手机时导入即可恢复。"},
-  {q: ["设置", "api", "key", "模型"], a: "「我的 · 设置」里填 API 地址、Key、模型；厂家与用途分配也在设置页「连接」区。"},
+  {q: ["设置", "api", "key", "模型"], a: "「我的 · 设置」里填 API 地址、Key、模型；其他功能的模型连接也在设置页「模型连接 · 模型用途」区。"},
 ];
 function searchKB(text){
   text = (text || "").toLowerCase();
@@ -1953,7 +1953,7 @@ async function chat(text, cfg, callChat, ctx, hooks){
   if(!cfg || !cfg.key){
     var kb = searchKB(text);
     convo.push({role: "user", content: text});
-    var ans = kb || "先去「我的 · 设置」配好大模型，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
+    var ans = kb || "还没设置对话模型，去「我的 · 设置」补好，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
     convo.push({role: "assistant", content: ans});
     saveConvo();
     return {text: ans, fromKB: !!kb};

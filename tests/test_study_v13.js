@@ -58,6 +58,7 @@ function loadEngine(o){
   if(o.fetch) ctx.fetch = o.fetch;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
   for(const f of ["rp/study.js", "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: ctx.ND_STUDY, V: ctx.ND_STUDY_SVG, store, ctx };
@@ -74,6 +75,7 @@ function loadPage(E, V, store, HB){
     RP_HB: HB || { getCfg: () => ({}), saveCfg(){} } };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/escutil.js", "utf8"), ctx, { filename: "rp/escutil.js" });
   vm.runInContext(fs.readFileSync(WWW + "/js/app_study.js", "utf8"), ctx, { filename: "js/app_study.js" });
   return ctx;

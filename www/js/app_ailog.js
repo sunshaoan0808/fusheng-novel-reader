@@ -107,8 +107,8 @@ const __kp = __scrollKeepBegin("ailog");
     + `<button class="btn ghost" onclick="toggleAiLog()">${st.enabled ? "暂停记录" : "开启记录"}</button>`
     + `<button class="btn ghost" onclick="toggleAilogInject()">${injectOn ? "纠偏回注：开" : "纠偏回注：关"}</button>`
     + `<button class="btn danger" onclick="aiLogClear()">清空</button></div>`
-    + `<div class="field" style="margin-top:10px"><label>审核模型（交叉审核：用另一个模型审，避开自诊盲区；留空 = 当前聊天模型）</label>`
-    + `<input id="ailog_model" placeholder="填模型名，如 deepseek-chat" value="${esc(diagModel)}" onchange="aiLogSetModel(this.value)"></div>`
+    + `<div class="field" hidden style="margin-top:10px"><label>审核模型（交叉审核：用另一个模型审，避开自诊盲区；留空 = 当前聊天模型）</label>`
+    + `<input hidden id="ailog_model" placeholder="填模型名，如 deepseek-chat" value="${esc(diagModel)}" onchange="aiLogSetModel(this.value)"></div>`
     + `<div class="kv" style="margin-top:6px">纠偏回注：台账里未闭环的问题会生成纠正指令，自动注入后续聊天的提示词末尾；下一次诊断复查判定问题已消失后，自动停止注入。当前生效 ${dirN} 条。</div>`
     + `<div id="ailog_result"></div></div>`;
   if(analyses.length){
@@ -183,9 +183,9 @@ window.aiLogAnalyze = async (btn)=>{
   if(btn) btn.disabled = true;
   try{
     const cfg = getCfg();
-    if(!cfg.base || !cfg.model) throw new Error("先在设置里配好 API 地址与模型");
+    if(!cfg.base || !cfg.model) throw new Error(llmNeedCfg("diag"));
     const dm = (typeof RP_AILOG !== "undefined" && RP_AILOG.getDiagModel) ? RP_AILOG.getDiagModel() : "";
-    const effCfg = dm ? Object.assign({}, cfg, {model: dm}) : cfg;
+    const effCfg = typeof LLM !== "undefined" ? LLM.resolve("diag") : (dm ? Object.assign({}, cfg, {model: dm}) : cfg);
     const text = await RP_AILOG.analyze((c, ms, t)=>RP_NET.complete(c, ms, t), effCfg, 10, selIds.length ? selIds : null);
     const lr = (typeof RP_AILOG !== "undefined" && RP_AILOG.getLastReview) ? RP_AILOG.getLastReview() : null;
     const lrTxt = (lr && lr.missing) ? " 注意：本次审核未给出结构化复查结论，台账没有自动推进，请到台账里手动核对。"
