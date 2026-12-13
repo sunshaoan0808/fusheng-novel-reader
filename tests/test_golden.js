@@ -152,7 +152,7 @@ t("样式无紫色硬编码", !/(6c4dff|7c5cff|b14dff|a78bfa)/i.test(css));
 t("开场页跟随主题", css.indexOf(".gopening") >= 0 && /\.gopening[\s\S]{0,400}?var\(--bg\)/.test(css));
 
 /* ---- 顶栏底栏与中间统一 ---- */
-t("顶栏透明", /#topbar[\s\S]{0,300}?background:\s*transparent/.test(css));
+t("顶栏主题底罩", /#topbar[\s\S]{0,300}?background:\s*color-mix\(in srgb,var\(--topbar-bg\) 90%,transparent\)/.test(css));
 t("底栏走主题变量", /#mainnav[\s\S]{0,400}?background:\s*var\(--nav-bg\)/.test(css));
 t("聊天顶栏走主题变量", /\.chathead[\s\S]{0,400}?background:\s*var\(--nav-bg\)/.test(css));
 t("聊天底栏走主题变量", /\.chatbar\{[^}]*background:\s*var\(--nav-bg\)/.test(css));
@@ -178,7 +178,7 @@ vm.runInContext("setTab('outline')", ctx);
 t("切换tab横幅不重复", (viewHTML().match(/class="runbanner"/g) || []).length === 1);
 vm.runInContext("RUN = {run_id:'r2', novel:'三国演义', n_chunks:100, profiles:[]}; setTab('chars')", ctx);
 t("无封面的书不展示横幅", viewHTML().indexOf('class="runbanner"') < 0);
-t("横幅CSS存在", /\.runbanner[\s\S]{0,200}?border-radius:14px/.test(css));
+t("横幅CSS存在", /\.runbanner[\s\S]{0,200}?border-radius:var\(--r-xl\)/.test(css));
 
 /* ---- 十项美化回归 ---- */
 t("tagline按标点截断", vm.runInContext("tagline({md:'- core_identity: 依附女婿家过活的积年老寡妇，为人精明能干极会见风使舵，乡间贫农门户出身却惯会察言观色，平生最得意的是攀上了贾府这门贵亲'})", ctx) === "依附女婿家过活的积年老寡妇，为人精明能干极会见风使舵，乡间贫农门户出身却惯会察言观色，");
