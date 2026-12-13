@@ -298,7 +298,7 @@ window.upShelfFile = (inp)=>{
 };
 window.upShelfKeep = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
-  RP_ORIG.putUpload(p.title, p.text).then(()=>{ window.__UP_PICK__ = null; showRuns(); })
+  RP_ORIG.putUpload(p.title, p.text).then(__navGuard(()=>{ window.__UP_PICK__ = null; showRuns(); }))
     .catch((e)=>rpToast("保存失败：" + (e.message || e)));
 };
 window.upShelfDistill = ()=>{
@@ -309,14 +309,15 @@ window.upShelfDistill = ()=>{
   setNav("distill");
 };
 window.upCardDistill = (id)=>{
-  RP_ORIG.ensure(id).then((data)=>{
+  RP_ORIG.ensure(id).then(__navGuard((data)=>{
     if(!data) return;
     const text = data.chapters.map(c=>(c.t || "") + "\n" + (c.x || "")).join("\n\n");
     window.__PENDING_UPLOAD__ = {title: data.title, text: text};
     setNav("distill");
-  }).catch((e)=>rpToast("读取失败：" + (e.message || e)));
+  })).catch((e)=>rpToast("读取失败：" + (e.message || e)));
 };
 window.upCardDel = async (id, title)=>{
   if(!(await uiConfirm("删除原文", "删除《" + esc(title) + "》的原文？蒸馏包不受影响。", "删除"))) return;
-  RP_ORIG.removeUpload(id).then(()=>showRuns());
+  const __navTok = (typeof __navToken === "function") ? __navToken() : 0;
+  RP_ORIG.removeUpload(id).then(()=>{ if(typeof __navStale === "function" && __navStale(__navTok)) return; showRuns(); });
 };

@@ -171,7 +171,9 @@ t("大改2 CSS: 系统 reduce 下聊天栏毛玻璃直接降级",
 t("大改3: 退场影像是只读快照（aria-hidden + inert + 摘 id）",
   /g\.setAttribute\("aria-hidden", "true"\)/.test(core) && /g\.inert = true/.test(core) &&
   /querySelectorAll\("\[id\]"\)\.forEach\(n=>n\.removeAttribute\("id"\)\)/.test(core));
-t("大改3: 影像 pointer-events:none，不接管点击", /pointer-events:none;z-index:35/.test(core));
+t("大改3: 影像 pointer-events:none，且层级低于常驻底栏（不盖住导航）",
+  /pointer-events:none;z-index:calc\(var\(--z-nav\) - 1\)/.test(core));
+t("大改3: 只认影像自身 transitionend，克隆子树冒泡不提前移除", /if\(e\.target === g\) done\(\)/.test(core));
 t("大改3: 用 cloneNode 复制，不用 innerHTML（不新增 XSS 面）",
   /cloneNode\(true\)/.test(core) && core.slice(core.indexOf("function __pageGhost"), core.indexOf("window.__pageGhost = __pageGhost")).indexOf("innerHTML") < 0);
 t("大改3: 聊天页两个方向都不做影像（chatbg/内部滚动交回 inkin）",

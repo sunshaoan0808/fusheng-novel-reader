@@ -239,6 +239,8 @@ body{
   flex:1 0 auto; border:0; background:none; color:var(--ink-faint);
   font-size:calc(12px * var(--fs)); padding:8px 4px 6px;
   border-radius:var(--r-m); letter-spacing:.08em; cursor:pointer; white-space:nowrap;
+  /* 真机 WebView 的底栏点按：去掉双击缩放等待窗，tap 直达 click（v135 复报排查项）。 */
+  touch-action:manipulation;
 }
 #mainnav button.active{color:var(--gold-soft); background:var(--gold-a12);}
 #mainnav button:active{transform:var(--press-sm);}

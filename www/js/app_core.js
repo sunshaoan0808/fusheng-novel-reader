@@ -18,6 +18,13 @@ let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
 let __navSeq = 0;
 function __navToken(){ return __navSeq; }
 function __navStale(tok){ return tok !== __navSeq; }
+/* 把异步回调钉在发起时的导航代次：晚到的渲染/重放若已切过页则整段丢弃。
+ * 书页 tab 懒加载只查 TAB 不够——TAB 不随 setNav 复位，用户点底栏走后
+ * 「更多 / 世界 / 剧情线」的迟到回调仍会重放旧页，把新页盖掉（v135 真机复报）。 */
+function __navGuard(fn){
+  const tok = __navSeq;
+  return function(){ if(tok !== __navSeq) return; return fn.apply(this, arguments); };
+}
 
 /* ---------- 系统返回键 ---------- */
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
@@ -126,7 +133,7 @@ function __pageGhost(from, to){
     try{ g.inert = true; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     g.style.cssText = "position:fixed;left:" + rect.left + "px;top:" + rect.top +
       "px;width:" + rect.width + "px;height:" + rect.height +
-      "px;overflow:hidden;pointer-events:none;z-index:35;background:var(--bg);";
+      "px;overflow:hidden;pointer-events:none;z-index:calc(var(--z-nav) - 1);background:var(--bg);";
     const inner = document.createElement("div");
     /* #view 的内边距（14px 左右）不属于子节点，裸 div 承接子节点会整体上移
      * 一个 padding —— 实测 14px 错位。把 view 的计算内边距复制到影像内层，
@@ -166,7 +173,9 @@ function __pageGhost(from, to){
       if(__pageGhostEl === g) __pageGhostEl = null;
       try{ g.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     };
-    g.addEventListener("transitionend", done, { once: true });
+    /* transitionend 会从克隆子树里冒泡（页内进度条/开关自带过渡），不能让它提前
+     * 结束退场影像；只认影像自身那一条过渡，另有 240ms 兜底定时器。 */
+    g.addEventListener("transitionend", (e)=>{ if(e.target === g) done(); });
     __pageGhostTimer = setTimeout(done, 240);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

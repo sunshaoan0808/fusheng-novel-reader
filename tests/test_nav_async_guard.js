@@ -17,6 +17,9 @@ const rundata = read("js/app_rundata.js");
 const chatcore = read("js/app_chat_core.js");
 const group = read("js/app_group.js");
 const app = read("app.js");
+const study = read("js/app_study.js");
+const reader = read("js/app_reader.js");
+const msgmenu = read("js/app_msgmenu.js");
 
 /* ---------- 1. 源码契约 ---------- */
 t("导航代次状态存在", /let __navSeq = 0;/.test(core) && /function __navToken\(\)/.test(core) && /function __navStale\(tok\)/.test(core));
@@ -28,6 +31,19 @@ t("showChat 在 await 后校验代次", /async function showChat\(\)\{[\s\S]{0,4
   && /if\(__navGone\(\)\)\{ try\{ if\(NAV !== "chat"\) document\.body\.classList\.remove\("chatmode"\)/.test(chatcore));
 t("showGroupChat 在 await 后校验代次", /async function showGroupChat\([\s\S]{0,400}__navToken[\s\S]{0,900}if\(__navGone\(\)\) return;/.test(group));
 t("showTraverseChat 在 await 后校验代次", /async function showTraverseChat\([\s\S]{0,600}__navToken[\s\S]{0,1200}if\(__navGone\(\)\) return;/.test(app));
+/* v135 第二根因：同修子页（共读/周报/画像/复习）与用户异步动作（上传/蒸馏/壁纸）
+ * 也会在底栏切页后整页重画或强跳路由，必须一并接导航代次。 */
+t("study: 各子页入口都记录导航代次", ["showStudyReview", "showStudyCoRead", "showStudyWeekly", "showStudyProfile", "showStudy"]
+  .every(fn => new RegExp("function " + fn + "\\([^)]*\\)\\{\\s*studyNavBegin\\(\\);").test(study)));
+t("study: 各 render 先问导航代次", ["renderStudy", "renderStudyReview", "renderStudyCoRead", "renderStudyWeekly", "renderStudyProfile"]
+  .every(fn => new RegExp("function " + fn + "\\(\\)\\{[\\s\\S]{0,180}?if\\(studyNavGone\\(\\)\\) return;").test(study)));
+t("study: 异步续接同时校验 mount 与导航代次", (study.match(/ui\.mount !== mount[^;]*studyNavGone\(\)/g) || []).length >= 8);
+t("reader: 上传保存/蒸馏迟到回调接导航闸", /putUpload\([^)]*\)\.then\(__navGuard\(/.test(reader)
+  && /RP_ORIG\.ensure\(id\)\.then\(__navGuard\(/.test(reader)
+  && /removeUpload\(id\)\.then\(\(\)=>\{ if\(typeof __navStale === "function" && __navStale\(__navTok\)\) return; showRuns\(\); \}\)/.test(reader));
+t("msgmenu: chatWith 蒸馏模块迟到不再强跳聊天", /ensureGroup\("distill"\)\.then\(__navGuard\(function\(\)\{ chatWith\(runId, name\); \}\)\)/.test(msgmenu));
+t("chatcore: 壁纸保存/恢复迟到回调接导航闸", /S\.save\(url\)\.then\(__navGuard\(/.test(chatcore)
+  && /clearWallpaperUI = async[\s\S]{0,240}__navStale\(__navTok\)/.test(chatcore));
 
 /* ---------- 2. 守卫行为：加载中切页 → 旧 replay 作废 ---------- */
 function mkCtx(seq) {

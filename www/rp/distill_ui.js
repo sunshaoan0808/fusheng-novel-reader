@@ -533,6 +533,9 @@ function stepHint(){
 }
 
 function render(){
+  /* 蒸完/续蒸的回调可能远晚于用户点底栏切页；不在蒸馏路由时绝不许重画 #view。
+   * 进度本身仍写库，回到蒸馏页由 show() 重新渲染。 */
+  if(typeof NAV !== "undefined" && NAV !== "distill") return;
   var v = document.getElementById("view");
   var banner = "";
   try{

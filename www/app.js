@@ -1658,7 +1658,7 @@ function plotlinePickBook(){
 function plotlinePickStage(runId){
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一幕";
   view.innerHTML = skeletonHTML(4);
-  loadWorldcard(runId).then(()=>{
+  loadWorldcard(runId).then(__navGuard(()=>{
     if(typeof _wcFailed !== "undefined" && _wcFailed[runId]){ view.innerHTML = wcFailHTML("plotlinePickStage", runId, true); return; }
     const stages = (typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.listStages(runId) : [];
     view.innerHTML = `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>`
@@ -1678,7 +1678,7 @@ function plotlinePickStage(runId){
       }
     });
     window.scrollTo(0,0);
-  });
+  }));
 }
 /* 选幕卡「详情/收起」：只展开本卡梗概全文，不进幕（按钮已 stopPropagation） */
 function plotlineStageToggle(btn){
@@ -1816,7 +1816,7 @@ window.goldenOpening = ()=>{
   titleEl.innerHTML = "✨ 一键魂穿开局"; subEl.textContent = "第 3 步 · 选开场";
   view.innerHTML = skeletonHTML(3);
   window.scrollTo(0,0);
-  loadWorldcard(g.runId).then(()=>{
+  loadWorldcard(g.runId).then(__navGuard(()=>{
     if(typeof _wcFailed !== "undefined" && _wcFailed[g.runId]){ view.innerHTML = wcFailHTML("goldenOpening", null, false); return; }
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
     let ops = [];
@@ -1852,7 +1852,7 @@ window.goldenOpening = ()=>{
       <button class="go-enter" onclick="goldenStart()">进入原著线 →</button>
     </div>`;
     window.scrollTo(0,0);
-  });
+  }));
 };
 window.goldenSetOpening = (oi)=>{
   const g = window._golden; if(!g) return; g.openingIdx = oi;
@@ -1860,7 +1860,7 @@ window.goldenSetOpening = (oi)=>{
 };
 window.goldenStart = ()=>{
   const g = window._golden; if(!g || !g.runId) return;
-  loadWorldcard(g.runId).then(()=>{
+  loadWorldcard(g.runId).then(__navGuard(()=>{
     try{ const c = getRpCfg(); c.directorStyle = g.style || c.directorStyle; saveRpCfg(c); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     let st = null;
     try{
@@ -1881,7 +1881,7 @@ window.goldenStart = ()=>{
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     CHAT = {mode:"traverse", travId:sess.id};
     setNav("chat");
-  });
+  }));
 };
 window.travResume = (id)=>{
   const t = RP_TRAVERSE.get(id); if(!t){ rpToast("会话已删除"); showTraverse(); return; }
