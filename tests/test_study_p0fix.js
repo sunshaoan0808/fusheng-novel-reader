@@ -162,18 +162,20 @@ t("P0-B 本步用过提示，即使第 1 步独立也不算独立", async () => 
 });
 
 /* ================= P0-C LLM 出闸 ================= */
-t("P0-C LLM hint 泄漏正确数值：hint 与 judgements 都不含 -4", async () => {
-  const f = mockFetch(() => reply(verdictJSON("wrong", "再想想符号。", "答案是 -4。")));
+t("P0-C LLM hint 泄漏正确数值：hint 与 judgements 都不含结论原文", async () => {
+  const f = mockFetch(() => reply(verdictJSON("partial", "已经接近了。", "答案是 -4。")));
   const { E } = loadEngine({ fetch: f });
   E.start(3000);
-  const r = await E.answer("我猜是 10", 3001);
-  assert.equal(r.verdict, "wrong");
+  /* 学生答对但模型降级为 partial：judgeSource=llm，正是 hint/feedback 会透传的路径。 */
+  const r = await E.answer("-4", 3001);
+  assert.equal(r.verdict, "partial");
+  assert.equal(r.judgeSource, "llm");
   assert.equal(r.hint, "", "泄漏数值的 hint 必须清空");
-  assert.equal(r.feedback, "再想想符号。", "正常反馈保留");
+  assert.equal(r.feedback, "已经接近了。", "正常反馈保留");
   const s = E.load();
   const ev = s.evidence[0];
   assert.equal(ev.judgements[0].hint, "", "证据留痕里的 hint 也要清空");
-  assert(!JSON.stringify(ev).includes("-4"), "证据账本不许留下泄漏原文");
+  assert(!JSON.stringify(ev.judgements).includes("答案是"), "证据账本不许留下泄漏原文");
 });
 
 t("P0-C LLM feedback 抄讲解长句：降级通用文案，不留原文", async () => {
@@ -183,8 +185,9 @@ t("P0-C LLM feedback 抄讲解长句：降级通用文案，不留原文", async
   E.start(3100);
   explain = E.currentStep(E.load()).explain;
   assert(explain && explain.length > 10, "内置课应有脚本讲解");
-  const r = await E.answer("我猜是 10", 3101);
+  const r = await E.answer("-4", 3101);
   assert.equal(r.verdict, "wrong");
+  assert.equal(r.judgeSource, "llm");
   assert(!r.feedback.includes("10→6"), "不得把讲解原句透传：" + r.feedback);
   assert(r.feedback.includes("先别急"), "应降级为通用缺口文案：" + r.feedback);
   const ev = E.load().evidence[0];
@@ -208,8 +211,9 @@ t("P0-C 正常思路 hint 原样保留；correct 时 feedback 含结论不误杀
   const f = mockFetch(() => reply(verdictJSON("wrong", "符号再核一遍。", "先想一想变化量的正负。")));
   const { E } = loadEngine({ fetch: f });
   E.start(3300);
-  let r = await E.answer("我猜是 10", 3301);
+  let r = await E.answer("-4", 3301);
   assert.equal(r.verdict, "wrong");
+  assert.equal(r.judgeSource, "llm");
   assert.equal(r.hint, "先想一想变化量的正负。", "思路型 hint 不受影响");
   assert.equal(r.feedback, "符号再核一遍。");
 
@@ -218,7 +222,7 @@ t("P0-C 正常思路 hint 原样保留；correct 时 feedback 含结论不误杀
   env2.E.start(3400);
   r = await env2.E.answer("-4", 3401);
   assert.equal(r.verdict, "correct");
-  assert(r.feedback.includes("-4"), "学生已答对时结论不算泄漏：" + r.feedback);
+  assert(r.feedback.includes("−4"), "学生已答对时结论不算泄漏：" + r.feedback);
 });
 
 t("P0-C revealsConclusion 导出：数值/关键词/开放长句/直给句式", async () => {

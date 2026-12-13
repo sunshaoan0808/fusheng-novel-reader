@@ -1476,6 +1476,14 @@ function finishReviewAnswer(L, thread, text, j, cfg, now){
   var verdict = (j && j.verdict) || "unjudged";
   var judgeSource = (j && j.verdict) ? "llm" : ((cfg && cfg.model) ? "rule" : "none");
   var correct = verdict === "correct";
+  /* P0-C：群聊复盘的 LLM feedback 同样过闸，用 kp 结论构造检测对象。 */
+  if(!correct && j && j.feedback){
+    var gateKp = (L.kps || []).filter(function(k){ return k.id === thread.kpId; })[0] || null;
+    if(gateKp){
+      var gateStep = { id: "review", expect: { type: "open" }, explain: kpConclusion(L, gateKp) };
+      if(revealsConclusion(j.feedback, gateStep, "ask")) j = { verdict: j.verdict, feedback: "", hint: "" };
+    }
+  }
   var tc = cur.reviewChat.thread;
   var attemptId = "review:" + String(thread.roundId || "");
   if(tc.status !== "answered"){
@@ -3567,24 +3575,71 @@ function cleanSparringText(raw){
 function sparringReveals(text, s){
   var step = currentStep(s);
   if(!step) return false;
-  var rule = (s.phase === "verify" && step.verify) ? step.verify.expect : step.expect;
-  if(!rule) return false;
-  if(rule.type === "number"){
-    var nums = numbersIn(text);
-    var vals = Array.isArray(rule.values) ? rule.values : [rule.value];
-    var tol = rule.tolerance == null ? 0.1 : Math.abs(rule.tolerance);
-    return nums.some(function(n){ return vals.some(function(v){ return Math.abs(n - Number(v)) <= tol; }); });
+  return revealsConclusion(text, step, s.phase === "verify" ? "verify" : "ask");
+}
+/* P0-C：通用结论泄漏检测（判分 hint/feedback 与陪练台词共用）。
+ * 命中 = 把标准结论说破：数值题命中容差内数值；关键词题 all/any 命中
+ * （negatives 豁免语义与旧 sparringReveals 一致）；开放题与脚本讲解存在长逐字重叠；
+ * 出现「答案是/正确答案」类直给句式。 */
+function commonSubstringLen(a, b){
+  a = String(a || ""); b = String(b || "");
+  if(!a || !b) return 0;
+  var best = 0, prev = [], k;
+  for(k = 0; k <= b.length; k++) prev[k] = 0;
+  for(var i = 1; i <= a.length; i++){
+    var cur = [0];
+    for(k = 1; k <= b.length; k++){
+      if(a.charAt(i - 1) === b.charAt(k - 1)){
+        cur[k] = prev[k - 1] + 1;
+        if(cur[k] > best) best = cur[k];
+      } else cur[k] = 0;
+    }
+    prev = cur;
   }
-  if(rule.type === "keywords"){
-    var t = normalizeText(text);
-    var negs = Array.isArray(rule.negatives) ? rule.negatives : [];
-    if(negs.some(function(k){ return t.indexOf(normalizeText(k)) >= 0; })) return false;
-    var all = Array.isArray(rule.all) ? rule.all : null;
-    var any = Array.isArray(rule.any) ? rule.any : null;
-    if(all && all.length) return all.every(function(k){ return t.indexOf(normalizeText(k)) >= 0; });
-    if(any && any.length) return any.some(function(k){ return t.indexOf(normalizeText(k)) >= 0; });
+  return best;
+}
+function longVerbatimOverlap(text, conclusion){
+  var t = normalizeText(text);
+  var c = normalizeText(conclusion);
+  if(!t || !c) return false;
+  if(commonSubstringLen(t, c) >= 14) return true;
+  /* 结论分句（>=10 字）被整句抄进 hint/feedback 也算说破。 */
+  var clauses = String(conclusion || "").split(/[，。；、,.!?！？;:：\n]+/);
+  for(var i = 0; i < clauses.length; i++){
+    var cl = normalizeText(clauses[i]);
+    if(cl.length >= 10 && t.indexOf(cl) >= 0) return true;
   }
   return false;
+}
+function revealsConclusion(text, step, phase){
+  var raw = String(text == null ? "" : text);
+  if(!raw.trim()) return false;
+  /* 直给句式：学生还没答对时，模型不该把「答案是/正确答案」塞给学生。
+   * 「结论是什么」这类追问不算说破，用后置排除词避开。 */
+  if(/最终答案|正确答案|标准答案/.test(raw)) return true;
+  if(/(答案|结论|结果)\s*(?:是|为|就是)\s*(?!什么|谁|哪|否|怎么|如何|多少|什么样)/.test(raw)) return true;
+  if(!step) return false;
+  var ph = phase === "verify" ? "verify" : "ask";
+  var rule = (ph === "verify" && step.verify) ? step.verify.expect : step.expect;
+  if(!rule && step.verify) rule = step.verify.expect;
+  if(rule && rule.type === "number"){
+    var nums = numbersIn(raw);
+    var vals = Array.isArray(rule.values) ? rule.values : [rule.value];
+    var tol = rule.tolerance == null ? 0.1 : Math.abs(rule.tolerance);
+    if(nums.some(function(n){ return vals.some(function(v){ return Math.abs(n - Number(v)) <= tol; }); })) return true;
+  }
+  if(rule && rule.type === "keywords"){
+    var t = normalizeText(raw);
+    var negs = Array.isArray(rule.negatives) ? rule.negatives : [];
+    if(negs.some(function(x){ return t.indexOf(normalizeText(x)) >= 0; })) return false;
+    var all = Array.isArray(rule.all) ? rule.all : null;
+    var any = Array.isArray(rule.any) ? rule.any : null;
+    if(all && all.length && all.every(function(x){ return t.indexOf(normalizeText(x)) >= 0; })) return true;
+    if(any && any.length && any.some(function(x){ return t.indexOf(normalizeText(x)) >= 0; })) return true;
+  }
+  /* 开放题/关键词题的脚本讲解就是本步标准结论：长逐字重叠即说破。 */
+  var explain = step.explain || (ph === "verify" && step.verify && step.verify.explain) || "";
+  return !!(explain && longVerbatimOverlap(raw, explain));
 }
 /* LLM 生成；未配置/失败/空回复一律返回空串，页面静默跳过，不阻塞判分。 */
 function sparringLine(s, now, opts){
@@ -4812,6 +4867,14 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
   var injection = hasInjection(text);
   var verdict = combineVerdict(rule, j, llmVerdict, { injection: injection });
   var judgeSource = verdictSource(rule, j, llmVerdict, { injection: injection });
+  /* P0-C：判分链出闸——模型不得把标准结论塞进 hint/feedback。
+   * 命中即清空：hint 不展示，feedback 回落 attemptFeedback 的通用缺口文案；
+   * 清空发生在 judgementOf 之前，返回值/页面/证据留痕三处都不留泄漏原文。
+   * 学生已答对（correct）时不拦：场景是复盘，不是泄题。 */
+  if(verdict !== "correct"){
+    if(llmHint && revealsConclusion(llmHint, step, phase)) llmHint = "";
+    if(llmFeedback && revealsConclusion(llmFeedback, step, phase)) llmFeedback = "";
+  }
   var hintLevel, explained, independent;
   if(ctx && ev){
     /* 独立性以“提交那一刻”的援助状态为准：待判期间再点提示，不能反过来污染已保存的作答。 */
@@ -6585,6 +6648,7 @@ return {
   buildSparringPrompt: buildSparringPrompt,
   sparringLine: sparringLine,
   sparringReveals: sparringReveals,
+  revealsConclusion: revealsConclusion,
   templateVariant: templateVariant,
   buildExaminerPrompt: buildExaminerPrompt,
   buildExamJudgePrompt: buildExamJudgePrompt,
