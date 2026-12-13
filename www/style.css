@@ -159,7 +159,7 @@
   --mat-edge:rgba(201,169,97,.16);
   /* 组件叠色（fill，apple-ui）：卡内分组底/输入底的半透明层，按强度三档 */
   --fill-1:rgba(236,228,211,.05); --fill-2:rgba(236,228,211,.10); --fill-3:rgba(236,228,211,.15);
-  --fill-sunken:rgba(0,0,0,.16);
+  --fill-sunken:rgba(0,0,0,.16); --fill-sunken-2:rgba(0,0,0,.22); --shadow-inset-input:inset 0 2px 6px rgba(0,0,0,.4);
   /* 遮罩（overlay）：弹层/sheet 背后的压暗，主题无关 */
   --overlay:rgba(0,0,0,.55); --overlay-strong:rgba(0,0,0,.72);
   /* diff 语义色（世界版本对比）：增绿删红 */
@@ -368,7 +368,7 @@ body{
 
 /* 聊天 */
 .chatwrap{display:flex; flex-direction:column; height:calc(100vh - 300px); min-height:380px;
-  background:rgba(0,0,0,.22); border:1px solid var(--line-soft); border-radius:var(--r); overflow:hidden;}
+  background:var(--fill-sunken-2); border:1px solid var(--line-soft); border-radius:var(--r); overflow:hidden;}
 #chatlog{flex:1; overflow-y:auto; padding:14px 12px; display:flex; flex-direction:column; gap:12px;}
 /* 沉浸式显隐过渡期间禁用浏览器滚动锚定：过渡中 chatlog 高度变化时，
    浏览器会自动调整 scrollTop"保持视图稳定"，会和 setHidden 的逐帧补偿
@@ -1409,9 +1409,9 @@ button.charcard-hit:active{transform:none !important;}
 
 /* --- 输入栏精修 --- */
 .chatbar{border-top:1px solid var(--line); background:var(--nav-bg);}
-.chatbar input{padding:12px 18px; box-shadow:inset 0 2px 6px rgba(0,0,0,.4); min-width:0;}
+.chatbar input{padding:12px 18px; box-shadow:var(--shadow-inset-input); min-width:0;}
 .chatbar button{flex:none; white-space:nowrap; padding:12px 22px;}
-.chatbar input:focus{border-color:var(--gold-deep); box-shadow:inset 0 2px 6px rgba(0,0,0,.4), 0 0 0 3px var(--gold-a12);}
+.chatbar input:focus{border-color:var(--gold-deep); box-shadow:var(--shadow-inset-input), 0 0 0 3px var(--gold-a12);}
 .chatbar .narrbtn{border-radius:var(--r-full); width:44px; height:44px; padding:0; font-size:calc(18px * var(--fs));
   display:inline-flex; align-items:center; justify-content:center; line-height:1;}
 #spksel{border-radius:var(--r-full); height:44px;}
@@ -1761,7 +1761,7 @@ font-size:calc(14px * var(--fs));line-height:1;border-radius:var(--r-m);min-widt
 body.chatmode.immersive #scenbar{ min-height:0; }
 .scenrow{ display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; }
 .scenrow::-webkit-scrollbar{ display:none; }
-.scenetext{ width:100%; box-sizing:border-box; min-height:40px; background:rgba(0,0,0,.22);
+.scenetext{ width:100%; box-sizing:border-box; min-height:40px; background:var(--fill-sunken-2);
   border:1px solid var(--line); color:var(--ink-dim); border-radius:var(--r-full);
   padding:5px 12px; font-size:calc(12px * var(--fs)); outline:none; }
 .scenetext::placeholder{ color:var(--ink-dim); opacity:1; } /* 2026-12-04 淡字提深：原 opacity .65 让占位字在纸面上几乎看不清 */
@@ -1982,7 +1982,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_input button{ padding:10px 16px; border-radius:var(--r-pill); border:none; background:var(--gold); color:var(--on-gold); font-size:calc(14px * var(--fs)); }
 .asst_head{
   padding:12px 16px; font-weight:600; font-size:calc(15px * var(--fs));
-  border-bottom:1px solid var(--line,rgba(236,228,211,.1));
+  border-bottom:1px solid var(--line);
   display:flex; justify-content:space-between; align-items:center;
 }
 .asst_msgs{ flex:1; overflow-y:auto; padding:12px; }
@@ -2010,7 +2010,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_plan_row{ font-size:calc(12px * var(--fs)); padding:2px 0; color:var(--muted); }
 .asst_plan_row.st_done{ color:var(--gold); }
 .asst_plan_row.st_doing{ color:var(--ink); }
-.asst_msg.ai{ background:var(--card,rgba(236,228,211,.08)); }
+.asst_msg.ai{ background:var(--card); }
 .asst_msg.user{ white-space:pre-wrap; }
 .asst_msg.ai{ line-height:1.65; }
 .amd-p{ margin:0 0 8px; }
@@ -2025,14 +2025,14 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_chips{ padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; }
 .asst_chip{
   padding:6px 12px; border-radius:var(--r); font-size:calc(13px * var(--fs));
-  background:var(--card,rgba(236,228,211,.08));
-  border:1px solid var(--line,rgba(236,228,211,.15)); cursor:pointer;
+  background:var(--card);
+  border:1px solid var(--line); cursor:pointer;
 }
-.asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line,rgba(236,228,211,.1)); }
+.asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line); }
 /* 小助手沉浸式: chrome 高度收起动画(JS 实测高度驱动, 见 app_chat_settings.js asstImm) */
 #asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
   transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
-.asst_input input{ flex:1; padding:10px 12px; border-radius:var(--r-pill); border:1px solid var(--line,rgba(236,228,211,.15)); background:var(--card,rgba(236,228,211,.06)); color:inherit; font-size:calc(14px * var(--fs)); }
+.asst_input input{ flex:1; padding:10px 12px; border-radius:var(--r-pill); border:1px solid var(--line); background:var(--card); color:inherit; font-size:calc(14px * var(--fs)); }
 
 /* ===== P0-22 自绘文件上传区（蒸馏页）=====
    真 <input type=file> 视觉上藏起来（不是 display:none —— 仍能被 label 触发、
