@@ -285,7 +285,7 @@ body{
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
 /* <details class="card"> 的真实目标是 <summary>，不是整张卡 */
 .card summary{cursor:pointer;}
-.card .t{font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--ink); font-weight:600;}
+.card .t{font-family:var(--serif); font-size:calc(17px * var(--fs)); color:var(--ink); font-weight:600;}
 .card .meta{font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-top:4px; overflow-wrap:anywhere;}
 .card .sum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:8px;
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
@@ -1323,7 +1323,7 @@ button.charcard-hit:active{transform:none !important;}
 .tagchip{display:inline-block; font-size:calc(12px * var(--fs)); font-weight:600; color:var(--gold-soft); border:1px solid var(--gold-deep);
   border-radius:var(--r-badge); padding:5px 12px; margin:0 6px 6px 0; background:var(--gold-a08);}
 .specgrid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:2px 0 4px;}
-.spec{background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); padding:10px 4px; text-align:center;}
+.spec{background:var(--card); border:1px solid var(--line); border-radius:var(--r-m); padding:12px 4px; text-align:center;}
 .spec .v{font-size:calc(14px * var(--fs)); font-weight:700; color:var(--gold-soft);}
 .spec .k{font-size:calc(11px * var(--fs)); color:var(--ink-faint); margin-top:3px;}
 /* P0-16：交互态已统一到 .card--tap（见文件头 .card 定义），此处不再重复。 */
@@ -1936,7 +1936,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border:1px solid var(--line);margin-bottom:12px;opacity:.9;}
 /* ===== 书架封面墙 ===== */
 .bookwall{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:8px 2px;}
-.bw-card{position:relative;border-radius:var(--r);overflow:hidden;background:var(--card);
+.bw-card{position:relative;border-radius:var(--r-xl);overflow:hidden;background:var(--card);
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .bw-card:active{transform:var(--press-lg);border-color:var(--gold-deep);}
@@ -1963,8 +1963,8 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   background:none;border:1px solid var(--line);border-radius:var(--r-full);cursor:pointer;min-height:44px; display:inline-flex; align-items:center;}
 .bw-ren:active{color:var(--gold);border-color:var(--gold-deep);}
 /* ===== run 详情页封面横幅 ===== */
-.runbanner{position:relative;height:138px;border-radius:14px;overflow:hidden;background:var(--card2);
-  margin-bottom:12px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}
+.runbanner{position:relative;height:152px;border-radius:var(--r-xl);overflow:hidden;background:var(--card2);
+  margin-bottom:16px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}
 .runbanner img{width:100%;height:100%;object-fit:cover;object-position:center 32%;display:block}
 .runbanner::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(0,0,0,.06) 0%,transparent 34%,transparent 62%,rgba(0,0,0,.42) 100%)}
