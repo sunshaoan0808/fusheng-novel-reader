@@ -76,16 +76,22 @@ function expectedDue(now, days){
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
 
-t("复习排期：1/3/7/21 固定阶梯，到期按本地日界而不是裸加 24 小时", () => {
+t("复习排期：1/3/7/16/35 固定阶梯（P1-07），到期按本地日界而不是裸加 24 小时", () => {
   const { E } = loadEngine({ role: false });
   const now = new Date(2026, 2, 7, 12, 30).getTime();
   assert.equal(E.reviewDueAt(now, 1), expectedDue(now, 1), "本地次日零点");
   assert.equal(E.reviewDueAt(now, 3) - E.reviewDueAt(now, 1), 2 * DAY, "三个日历日之间仍是 2×24h");
-  assert.deepEqual(E.REVIEW_LADDER, [1, 3, 7, 21]);
+  assert.deepEqual(E.REVIEW_LADDER, [1, 3, 7, 16, 35]);
   assert.equal(E.nextReviewInterval(1, "correct"), 3);
   assert.equal(E.nextReviewInterval(3, "correct"), 7);
-  assert.equal(E.nextReviewInterval(7, "correct"), 21);
-  assert.equal(E.nextReviewInterval(21, "correct"), 21);
+  assert.equal(E.nextReviewInterval(7, "correct"), 16);
+  assert.equal(E.nextReviewInterval(16, "correct"), 35);
+  assert.equal(E.nextReviewInterval(35, "correct"), 35, "末档不再延长");
+  assert.equal(E.nextReviewInterval(21, "correct"), 35, "旧档 21 懒迁移进 35，不直接毕业");
+  assert.equal(E.nextReviewInterval(21, "fuzzy"), 21, "旧档 21 模糊保持");
+  assert.equal(E.nextReviewInterval(21, "forgot"), 1);
+  assert.equal(E.nextReviewInterval(40, "correct"), 40, "旧档 40 保留");
+  assert.equal(E.nextReviewInterval(60, "correct"), 60, "旧档 60 保留（上限）");
   assert.equal(E.nextReviewInterval(7, "partial"), 7, "部分成立保持短间隔，不推进");
   assert.equal(E.nextReviewInterval(7, "wrong"), 1, "答错重置 1 天");
 });

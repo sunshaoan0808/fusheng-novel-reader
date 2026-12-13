@@ -58,7 +58,7 @@ var HABIT_MISSED_LIMIT = 90;
 /* v4 复习自评三档：记得 / 模糊 / 忘了。P0-07 起三档与客观判定统一走固定阶梯。 */
 var REVIEW_GRADES = ["remember", "fuzzy", "forgot"];
 var REVIEW_MAX_DAYS = 60;
-var REVIEW_LADDER = [1, 3, 7, 21];        /* 固定阶梯：答对/记得进一级，模糊保持，答错重置 */
+var REVIEW_LADDER = [1, 3, 7, 16, 35];    /* P1-07 固定阶梯：答对/记得进一级，模糊保持，答错重置；旧档 21 懒迁移进 35 */
 var REVIEW_DAILY_BUDGET = 5;              /* 全部课程共享的每轮复习预算 */
 var TODAY_DISPLAY_MAX = 3;                /* 今日切片最多展示三条，积压数仍完整 */
 var DEFAULT_MINUTE_BUDGET = 20;

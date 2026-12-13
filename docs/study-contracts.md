@@ -97,7 +97,7 @@
 
 **作答先存（P0-05）**：`answer` 在发模型前写入完整原答与 `pendingJudge`；无模型开放题也保存为待判。锁按 `lessonId|lessonRunId` 隔离，A 课判分不挡 B 课；`attemptId` 相同则重试只更新同一条证据。迟到结果必须同时匹配 `lessonRunId`、`kpVersion` 与当前 step，否则只记在原课次/标记 stale，不推进当前课堂。超时释放锁并保留待判。
 
-**掌握（P0-06）**：`masteryStateOf` 只认证据——一次课堂独立 correct（未提示/未讲解）加一次不同本地日的独立复习 correct 才是 `mastered`；仅有课堂证据是 `classroom`，旧 `derived` 无证据是 `historical`。自评只改排期，不升级掌握；`unjudged` 不进错题密度、课后卡卡住点或掌握。
+**掌握（P0-06）**：`masteryStateOf` 只认证据——一次课堂独立 correct（未提示/未讲解）加一次不同本地日的独立复习 correct 才是 `mastered`；仅有课堂证据是 `classroom`，旧 `derived` 无证据是 `historical`。复习间隔统一 1/3/7/16/35 天（P1-07，`REVIEW_LADDER` 唯一运行时常量，页面说明由其生成）；旧档 21 天到期后正确进 35、模糊保持 21、忘记回 1，旧 40/60 保留原值，读档不改 due/interval；35 天档到期后独立答对且已掌握才毕业（P1-02）。自评只改排期，不升级掌握；`unjudged` 不进错题密度、课后卡卡住点或掌握。
 
 未落盘或 `unjudged` 的记录不得生成永久关系事件；`unjudged` 不进入错题密度与掌握升级。
 

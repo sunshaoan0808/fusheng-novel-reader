@@ -1560,7 +1560,7 @@ function renderStudyReview(){
     h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
       + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
       + (ui.stats.answered ? `<div class="hint">客观作答 ${ui.stats.answered} 张（答对 ${ui.stats.correct} 张）</div>` : "")
-      + `<div class="hint">答对/记得进下一级（1/3/7/21 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
+      + `<div class="hint">答对/记得进下一级（${(ND_STUDY.REVIEW_LADDER || [1, 3, 7, 16, 35]).join("/")} 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
       + (ui.remainingDue ? `<div class="hint">本轮按 ${ui.cards.length} 张预算排；还有 ${ui.remainingDue} 张到期卡留到下一轮，不伪造清零。</div>` : "")
       + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyReviewAgain()">再复习一轮</button>`
       + `<button class="btn" type="button" onclick="setNav('product')">返回书架</button></div></div>`;
