@@ -73,7 +73,8 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("印章点样式在 ui42", /\.whoav \.seal\{[^}]*#c0392b/.test(ui42));
   /* 丙: 选角卡 */
   t("封面渐变压到 .92", css.indexOf("rgba(10,8,4,.92) 100%") >= 0);
-  t("来源徽标毛玻璃胶囊", /\.charcover \.tag\{[^}]*border-radius:999px[^}]*blur\(8px\)/.test(css));
+  /* 2026-12-13 材质令牌化：允许写死 blur 或 --mat-thin 令牌，并验令牌定义 */
+  t("来源徽标毛玻璃胶囊", /\.charcover \.tag\{[^}]*border-radius:999px[^}]*backdrop-filter:(blur\(\d+px\)|var\(--mat-thin\))/.test(css) && /--mat-thin:blur\(\d+px\)/.test(css));
   t("卡身金线 ::before", /\.charbody::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
   t("卡名带字距", /\.covermeta \.n\{[^}]*letter-spacing:\.05em/.test(css));
   /* 丁: 细节包 */
@@ -100,8 +101,8 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("时间线墨点", /\.tl-item:before\{[^}]*radial-gradient\(circle at 35% 32%/.test(css));
   /* 庚 玻璃补完 */
   t("顶栏金线", /#topbar\{[^}]*border-bottom:1px solid rgba\(212,162,78,\.18\)/.test(css));
-  t("聊天顶栏毛玻璃", /body\.chatmode \.chathead\{[^}]*backdrop-filter:blur\(14px\)/.test(css));
-  t("底栏 blur 带饱和", /#mainnav\{[^}]*backdrop-filter:blur\(16px\) saturate/.test(css));
+  t("聊天顶栏毛玻璃", /body\.chatmode \.chathead\{[^}]*backdrop-filter:(blur\(\d+px\)|var\(--mat-chrome\))/.test(css) && /--mat-chrome:blur\(\d+px\)/.test(css));
+  t("底栏 blur 带饱和", /#mainnav\{[^}]*backdrop-filter:(blur\(\d+px\) saturate|var\(--mat-chrome\))/.test(css) && /--mat-chrome:blur\(\d+px\) saturate/.test(css));
   /* 辛 空状态题跋 */
   t("聊天空状态有竖排淡印", prefs.indexOf('class="empty-seal"') >= 0);
   t("淡印样式竖排", /\.empty-seal\{[^}]*writing-mode:vertical-rl/.test(css));

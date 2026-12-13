@@ -3,6 +3,9 @@
  --dur-breath:28s; --dur-cursor:.9s; --dur-wait:1.3s; --dur-shimmer:1.4s;
  --ease-enter:cubic-bezier(0.22,1,0.36,1); --ease-exit:cubic-bezier(0.4,0,1,1);
  --ease-std:cubic-bezier(0.4,0,0.2,1); --ease-breath:cubic-bezier(0.45,0.05,0.55,0.95);
+ --ease-sheet:cubic-bezier(.32,.72,0,1); --ease-press:cubic-bezier(.3,.7,.4,1.4);
+ /* 材质三档（Apple HIG 材质层级对应）：thin=浮层/小按钮 regular=操作条 chrome=常驻导航 */
+ --mat-thin:blur(10px) saturate(1.1); --mat-regular:blur(14px) saturate(1.15); --mat-chrome:blur(16px) saturate(1.25);
  --press-sm:scale(0.95); --press-lg:scale(0.98);
  --dur-hint:2.6s;
 }
@@ -155,7 +158,7 @@ body{
 #topbar{
   position:sticky; top:0; z-index:var(--z-nav); padding:calc(14px + env(safe-area-inset-top)) 18px 12px;
   background:transparent;
-  backdrop-filter:blur(18px) saturate(1.25); -webkit-backdrop-filter:blur(18px) saturate(1.25);
+  backdrop-filter:var(--mat-chrome); -webkit-backdrop-filter:var(--mat-chrome);
   /* 美化庚(2026-11-23): 顶栏底边换发丝金线(顶/底栏本就有 blur, 这里补金线与饱和) */
   border-bottom:1px solid rgba(212,162,78,.18);
 }
@@ -166,7 +169,7 @@ body{
 /* 底部导航 */
 #mainnav{
   position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
-  display:flex; background:var(--nav-bg); backdrop-filter:blur(16px) saturate(1.25); -webkit-backdrop-filter:blur(16px) saturate(1.25);
+  display:flex; background:var(--nav-bg); backdrop-filter:var(--mat-chrome); -webkit-backdrop-filter:var(--mat-chrome);
   border-top:1px solid var(--line-soft); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); z-index:var(--z-nav);
   /* P0-28：字号档位放大后（--fs 1.3），6 个标签的内容宽度会超过 348px。
      标签不折行、不压缩，放不下时整条横滑 —— 折行会把底栏撑成 75px 两行 */
@@ -462,7 +465,7 @@ body.chatmode #app{ background:var(--bg); }
   /* P1-5：index.html 声明了 viewport-fit=cover，刘海屏/P 屏上顶部没有安全区，
      顶栏会被状态栏压住（底部已有 7 处 env() 覆盖，唯独顶部零覆盖）。 */
   padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
-  background:var(--nav-bg); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  background:var(--nav-bg); backdrop-filter:var(--mat-regular); -webkit-backdrop-filter:var(--mat-regular);
   border-bottom:1px solid var(--line-soft);
   /* 沉浸式显隐：大改1(2026-12-12) 改为「视觉叠层移动 + 文档流同步补偿」：
      栏位仍 display 切换（既有契约），但 display 走 allow-discrete 过渡，180ms
@@ -665,7 +668,7 @@ html[data-theme="qiuxiang"] .chatbg::after{ opacity:.38; }
 body.chatmode .chathead{
   background:color-mix(in srgb, var(--bg) 88%, transparent);
   border-bottom:1px solid color-mix(in srgb, var(--gold-deep) 50%, transparent);
-  backdrop-filter:blur(14px) saturate(1.25); -webkit-backdrop-filter:blur(14px) saturate(1.25);
+  backdrop-filter:var(--mat-chrome); -webkit-backdrop-filter:var(--mat-chrome);
 }
 /* 沉浸式（上滑看历史时）：场景条收起、顶部压暗罩减弱、顶部死区收窄，
    顶部不再留一块黑色死区 */
@@ -721,7 +724,7 @@ body.chatmode .chatbar{
   margin:8px 12px calc(10px + env(safe-area-inset-bottom));
   border-radius:22px;
   background:var(--barbg-bar, var(--nav-bg));
-  backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  backdrop-filter:var(--mat-regular); -webkit-backdrop-filter:var(--mat-regular);
   border:1px solid rgba(212,162,78,.16);
   padding:8px 8px 8px 16px;
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
@@ -908,7 +911,7 @@ mark{ background:rgba(212,162,78,.45); color:inherit; border-radius:2px; padding
 .actionbar{
   position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
   display:flex; gap:10px; padding:12px 16px calc(12px + env(safe-area-inset-bottom));
-  background:var(--nav-bg); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  background:var(--nav-bg); backdrop-filter:var(--mat-regular); -webkit-backdrop-filter:var(--mat-regular);
   border-top:1px solid var(--line-soft); z-index:var(--z-nav);
 }
 .wb-cat{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); letter-spacing:.12em; margin:16px 0 6px; }
@@ -1208,7 +1211,7 @@ button.charcard-hit:active{transform:none !important;}
   text-shadow:0 2px 12px rgba(0,0,0,.5);}
 .charcover .tag{position:absolute; top:8px; left:8px; font-size:calc(12px * var(--fs)); color:#f5ecd8;
   background:rgba(10,8,5,.38); border:1px solid rgba(242,221,171,.25);
-  border-radius:999px; padding:2px 10px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  border-radius:999px; padding:2px 10px; backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
   max-width:calc(100% - 16px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .charbody{padding:10px 10px 10px; position:relative;}
 /* 美化丙(2026-11-23): 卡身顶部一道渐隐金线, 把封面与文字段落缝起来 */
@@ -1447,7 +1450,7 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
   border:1px solid color-mix(in srgb, var(--gold) 35%, transparent); background:color-mix(in srgb, var(--nav-bg) 90%, transparent); color:var(--gold-soft);
   font-size:calc(18px * var(--fs)); line-height:1; z-index:var(--z-sheet); cursor:pointer; opacity:0; pointer-events:none;
   transform:translateY(8px); transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
-  backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
   display:flex; align-items:center; justify-content:center; padding:0;
 }
 #tobottom.show{opacity:1; pointer-events:auto; transform:none;}
@@ -2032,7 +2035,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   position:sticky; bottom:0; z-index:auto;
   margin:22px -14px calc(-72px - var(--nav-h)); /* 吃掉 #view 的 padding-bottom(var(--nav-h)+72px); --nav-h 已含 safe-area 不再叠 env */
   padding:10px 14px calc(10px + env(safe-area-inset-bottom));
-  background:var(--nav-bg); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  background:var(--nav-bg); backdrop-filter:var(--mat-regular); -webkit-backdrop-filter:var(--mat-regular);
   border-top:1px solid var(--line-soft);
 }
 .ctadock .btn.landcta{ margin:0; }
@@ -2219,7 +2222,7 @@ html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[
      改走主题 --card（浅色为纸白、深色为墨底），描边随 --gold。 */
   background:color-mix(in srgb, var(--card) 90%, transparent); color:var(--gold);
   border:1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
   box-shadow:0 2px 10px rgba(0,0,0,.45), inset 0 0 0 1px rgba(242,221,171,.04);
 }
 #asst_fab:active{ background:rgba(212,162,78,.16); }
@@ -2273,7 +2276,7 @@ body.chatmode.immersive .immstrip{
   display:flex; align-items:center; gap:8px;
   position:fixed; left:12px; right:72px; bottom:calc(14px + env(safe-area-inset-bottom));
   z-index:var(--z-nav); height:44px; padding:0 8px 0 16px; border-radius:20px;
-  background:rgba(16,14,11,.46); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  background:rgba(16,14,11,.46); backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
   /* 药丸本身恒为深色半透明, 文字不能跟主题的 --ink-dim 走: 浅色主题下
      ink-dim 是深字, 压在深药丸上几乎看不见(2026-11-23 对比度排查)。固定浅字。 */
   border:1px solid rgba(212,162,78,.18); color:#ddd5bf;
@@ -2427,7 +2430,7 @@ body.readermode #view{padding:0}
 /* 浮动条：与 #mainnav 同款毛玻璃 + 主题变量，宽度随 #app 的 640 上限居中 */
 .rd-bar{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:640px;z-index:var(--z-sheet);
   display:flex;align-items:center;gap:4px;background:var(--nav-bg);
-  backdrop-filter:blur(16px) saturate(1.25);-webkit-backdrop-filter:blur(16px) saturate(1.25);
+  backdrop-filter:var(--mat-chrome);-webkit-backdrop-filter:var(--mat-chrome);
   transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter)}
 .rd-bar-top{top:0;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;border-bottom:1px solid var(--line-soft)}
 .rd-bar-bot{bottom:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line-soft)}
