@@ -29,10 +29,15 @@ function buildTavernCard(c, opts){
   try{
     /* Soul Phase1 契约: 应用内 card.extensions 优先, 导入残留 c.raw.extensions 兜底
      * (2026-10-09 修: 之前只读 c.raw.extensions, 自建卡的 extensions.soul
-     *  在 PNG 导出中被静默丢掉; 优先级与 RP_SOUL.getSoul 一致) */
-    ext = Object.assign({},
-      ((c && c.raw && c.raw.extensions) || {}),
-      ((c && c.extensions) || {}));
+     *  在 PNG 导出中被静默丢掉; 优先级与 RP_SOUL.getSoul 一致)
+     * 安全审计 F-P1: 不用 Object.assign 盲拷——导入 JSON 的 __proto__/constructor/
+     * prototype 键会改掉 ext 原型或原样带进导出卡。只拷自有键并跳过保留名。 */
+    [((c && c.raw && c.raw.extensions) || {}), ((c && c.extensions) || {})].forEach(function(src){
+      Object.keys(src).forEach(function(k){
+        if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+        ext[k] = src[k];
+      });
+    });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 安全 P1 F-E2: 深拷贝后默认剥离 Soul 私有记忆/轨迹与 llm 配置(P2 F-E3 llm 部分),
    * 仅 opts.includeSoulMemory === true(用户显式勾选)才保留记忆; llm 恒剥离。

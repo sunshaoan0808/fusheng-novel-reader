@@ -692,10 +692,10 @@ window.importStPromptPreset = (input)=>{
 const f = input.files && input.files[0];
 input.value = "";
 if(!f || typeof RP_PRESET === "undefined") return;
-const rd = new FileReader();
-rd.onload = ()=>{
+/* F-D1: 先卡大小再读，5MB 足够涵盖带大量条目/正则的 ST 预设 */
+readFileLimited(f, 5 * 1024 * 1024, "text").then((text)=>{
 const fname = (f.name || "").replace(/\.json$/i, "");
-const r = RP_PRESET.parseFile(rd.result, fname);
+const r = RP_PRESET.parseFile(text, fname);
 if(!r.ok){
 rpToast(r.err==="noprompts" ? "这不是 ST 预设文件（缺少 prompts 数组）。" :
       r.err==="empty" ? "预设里没有可用的条目。" : "JSON 解析失败。");
@@ -710,8 +710,7 @@ rpToast("已导入预设「" + r.preset.name + "」：" + all.length + " 条（"
   mk + " 个定位标记。" +
   (r.preset.params.temperature != null ? "采样温度 " + r.preset.params.temperature + " 将在保存设置时应用。" : "") +
   "可在「管理条目」里逐条开关。");
-};
-rd.readAsText(f);
+}).catch((e)=>{ rpToast("导入失败：" + ((e && e.message) || e)); });
 };
 window.delStPromptPreset = async ()=>{
 const sel = document.getElementById("r_stpreset");

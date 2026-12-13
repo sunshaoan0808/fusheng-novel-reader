@@ -536,7 +536,12 @@ function userLore(runId, name){
        * 以「有 title/trigger_keywords 而无 name/key」判定老式形状并记录
        * _legacyPriority, 原名在场会击穿判定, 高带 priority 就记不上。 */
       var out = {};
-      for(var k in e){ if(k !== "name" && k !== "key" && k !== "keys") out[k] = e[k]; }
+      /* 用户自建/导入的世界书条目也是不可信 JSON：跳过 __proto__/constructor/prototype（F-P1） */
+      Object.keys(e).forEach(function(k){
+        if(k === "name" || k === "key" || k === "keys") return;
+        if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+        out[k] = e[k];
+      });
       out.title = e.title != null ? e.title : (e.name || "");
       var kw = e.trigger_keywords || e.keys || e.key || [];
       out.trigger_keywords = Array.isArray(kw) ? kw.slice() : [kw];

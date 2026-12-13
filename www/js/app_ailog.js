@@ -56,10 +56,10 @@ window.aiLogIssueSrc = (id)=>{
 window.aiLogImportFile = (input)=>{
   const f = input && input.files && input.files[0];
   if(!f) return;
-  const rd = new FileReader();
-  rd.onload = async ()=>{
+  /* F-D1: 先卡大小再读。诊断包含全量记录/分析，16MB 已远超正常包体积 */
+  readFileLimited(f, 16 * 1024 * 1024, "text").then(async (text)=>{
     try{
-      const obj = JSON.parse(String(rd.result || ""));
+      const obj = JSON.parse(String(text || ""));
       /* 安全审计 F-L1：导入前列出全部 fix 原文让用户确认；导入条目默认不参与纠偏回注 */
       const iss = (obj && Array.isArray(obj.issues)) ? obj.issues : [];
       const fixes = iss.map(it=>String((it && (it.fix || it.title)) || "").slice(0, 120)).filter(Boolean);
@@ -70,8 +70,7 @@ window.aiLogImportFile = (input)=>{
       rpToast("已导入：记录 " + r.records + " 条 · 台账 " + r.issues + " 条 · 分析 " + r.analyses + " 份");
     }catch(e){ rpToast("导入失败：" + ((e && e.message) || e)); }
     showAiLog();
-  };
-  rd.readAsText(f);
+  }).catch((e)=>{ rpToast("导入失败：" + ((e && e.message) || e)); showAiLog(); });
   input.value = "";
 };
 

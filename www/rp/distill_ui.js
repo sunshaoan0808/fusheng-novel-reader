@@ -3032,10 +3032,10 @@ function redoBannerHtml(){
 }
 
 function importPkg(file){
-  var rd = new FileReader();
-  rd.onload = function(){
+  /* F-D1: 剧本包含全量备份/角色卡，32MB 上限（先看 size 再读，防 OOM） */
+  readFileLimited(file, 32 * 1024 * 1024, "text").then(function(text){
     try{
-      var data = JSON.parse(rd.result);
+      var data = JSON.parse(text);
       if(!data.meta || !data.meta.novel) throw new Error("格式错误");
       // 创建新包
       var pkg = DISTILL_PACKAGE.createPackage(data.meta.novel + "(导入)");
@@ -3063,8 +3063,7 @@ function importPkg(file){
     }catch(e){
       rpToast("导入失败: " + e.message);
     }
-  };
-  rd.readAsText(file, "utf-8");
+  }).catch(function(e){ rpToast("导入失败: " + ((e && e.message) || e)); });
 }
 
 // 世界书展示

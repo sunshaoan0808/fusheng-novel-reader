@@ -646,10 +646,10 @@ const inp = document.createElement("input");
 inp.type = "file"; inp.accept = ".json,application/json";
 inp.onchange = ()=>{
 const f = inp.files[0]; if(!f) return;
-const rd = new FileReader();
-rd.onload = ()=>{
+/* F-D1: 人设 JSON 只需要几十 KB，2MB 上限留足余量 */
+readFileLimited(f, 2 * 1024 * 1024, "text").then((text)=>{
 try{
-const arr = RP_PERSONA.stPersonaParse(JSON.parse(rd.result));
+const arr = RP_PERSONA.stPersonaParse(JSON.parse(text));
 const p0 = arr[0];
 document.getElementById("p_name").value = p0.name;
 document.getElementById("p_called").value = p0.called;
@@ -658,8 +658,7 @@ document.getElementById("p_extra").value = p0.extra;
 tokCount(["p_name","p_called","p_desc","p_extra"], "p_tok");
 rpToast(arr.length > 1 ? `共 ${arr.length} 个人设，已填入「${p0.name}」，点保存生效` : `已填入人设「${p0.name}」，点保存生效`);
 }catch(e){ rpToast("解析失败: " + e.message); }
-};
-rd.readAsText(f);
+}).catch((e)=>{ rpToast("导入失败: " + ((e && e.message) || e)); });
 };
 inp.click();
 };

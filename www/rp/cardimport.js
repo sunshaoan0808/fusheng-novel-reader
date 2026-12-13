@@ -386,18 +386,29 @@ function update(card){
 
 /* 文件 -> 归一化卡片（不入库，供预览确认） */
 async function fromFile(file){
-  /* v37 安全: 导入文件大小预检，防止超大文件直接 OOM（原生桥的单次上限管不到这里） */
-  var MAX_FILE = 64 * 1024 * 1024;
-  if(file && typeof file.size === "number" && file.size > MAX_FILE){
-    throw new Error("文件过大（超过 64MB），请确认导入的是角色卡而不是整本小说/图包");
+  /* v37 安全: 导入文件大小预检，防止超大文件直接 OOM（原生桥的单次上限管不到这里）。
+   * F-I1: 原 64MB 对 WebView 偏宽 —— PNG 卡要做 tEXt/base64 解码 + JSON.parse，
+   * 低端机容易渲染进程崩溃。按类型分开卡：JSON 卡 ≤5MB，PNG 卡 ≤20MB，
+   * PNG 里解出的 chara 文本再单独卡 ≤2MB（防伪装成卡片的整本小说/图包）。 */
+  var MAX_JSON = 5 * 1024 * 1024;
+  var MAX_PNG = 20 * 1024 * 1024;
+  var MAX_CHARA = 2 * 1024 * 1024;
+  var name = (file && file.name || "").toLowerCase();
+  var isPng = name.slice(-4) === ".png";
+  var cap = isPng ? MAX_PNG : MAX_JSON;
+  if(file && typeof file.size === "number" && file.size > cap){
+    throw new Error("文件过大（上限 " + (isPng ? "PNG 卡 20MB" : "JSON 卡 5MB")
+      + "），请确认导入的是角色卡而不是整本小说/图包");
   }
   var buf = await file.arrayBuffer();
-  var name = (file.name || "").toLowerCase();
   var jsonText;
-  if(name.slice(-4) === ".png"){
+  if(isPng){
     jsonText = extractChara(buf);
   } else {
     jsonText = new TextDecoder().decode(new Uint8Array(buf));
+  }
+  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
+    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
   }
   return normalizeTavern(parseCardJson(jsonText));
 }

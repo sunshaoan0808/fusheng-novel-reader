@@ -120,20 +120,29 @@ function normalizeAll(entries){
  *   1) 长度上限 200 (正常触发词远小于此)
  *   2) 拒绝"被量词修饰的分组再被量词修饰"这一 ReDoS 主形态: (x+)+ / (x*)* / (x|y)+ ...
  *   3) 拒绝嵌套量词 (x{1,999}{1,999} 之类)
+ * v38 (安全审计 F-R2): 上面的单层 [^()]* 启发式有嵌套括号盲区 (如 ((a+))+$ 能绕过)。
+ * 优先用 rp/saferegex.js 的按嵌套深度解析检查(与 chat.js F-R1 同源), 旧启发式只在
+ * 单文件加载(测试/加载顺序异常)时兜底 —— 深度检查是旧规则的超集, 正常应用不会走到兜底。
  * 检查通过也不代表绝对安全, 执行侧仍有文本截断兜底 (见 keyMatches)。 */
 var SAFE_RX_MAX_LEN = 200;
 var _rxSafeCache = (typeof Map !== "undefined") ? new Map() : null;
+function legacySafeRegexCheck(p){
+  /* 分组内含量词, 分组本身又被 + * { 修饰 => 回溯爆炸 (如 (a+)+ / (\\s+)*) */
+  if(/\((?:\\.|[^()])*[+*](?:\\.|[^()])*\)\s*[+*{]/.test(p)) return false;
+  /* 含重叠分支的分组再被量词修饰 => 同样爆炸 (如 (a|aa)+) */
+  if(/\((?:\\.|[^()])*\|(?:\\.|[^()])*\)\s*[+*{]/.test(p)) return false;
+  /* 连续两个贪婪量词(如 a{1,2}{3,}); 注意放行惰性量词 +? / *? / ?? */
+  if(/[+*}]\s*[+*{]/.test(p)) return false;
+  return true;
+}
 function safeRegexCheck(pattern){
   var p = String(pattern == null ? "" : pattern);
   if(!p || p.length > SAFE_RX_MAX_LEN) return false;
   if(_rxSafeCache && _rxSafeCache.has(p)) return _rxSafeCache.get(p);
-  var ok = true;
-  /* 分组内含量词, 分组本身又被 + * { 修饰 => 回溯爆炸 (如 (a+)+ / (\\s+)*) */
-  if(/\((?:\\.|[^()])*[+*](?:\\.|[^()])*\)\s*[+*{]/.test(p)) ok = false;
-  /* 含重叠分支的分组再被量词修饰 => 同样爆炸 (如 (a|aa)+) */
-  if(ok && /\((?:\\.|[^()])*\|(?:\\.|[^()])*\)\s*[+*{]/.test(p)) ok = false;
-  /* 连续两个贪婪量词(如 a{1,2}{3,}); 注意放行惰性量词 +? / *? / ?? */
-  if(ok && /[+*}]\s*[+*{]/.test(p)) ok = false;
+  var ok = (typeof RP_SAFERE !== "undefined" && RP_SAFERE &&
+            typeof RP_SAFERE.unsafe === "function")
+    ? !RP_SAFERE.unsafe(p)          /* F-R2: 深度解析（含 X*X* 与嵌套括号） */
+    : legacySafeRegexCheck(p);      /* 兜底：未加载 saferegex.js 的单文件场景 */
   if(_rxSafeCache){
     if(_rxSafeCache.size > 500) _rxSafeCache.clear();
     _rxSafeCache.set(p, ok);
@@ -395,7 +404,13 @@ function importST(d){
     var pos = mapStPosition(firstVal(e.position, ext.position));
     var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
-    for(var k in ext) mergedExt[k] = ext[k];
+    /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
+     * 赋值时改掉目标对象原型(读缺失字段拿到伪造值); constructor/prototype 同理
+     * 属于不该从卡片带到本地对象的键。只拷自有键并跳过这三个保留名。 */
+    Object.keys(ext).forEach(function(k){
+      if(k === "__proto__" || k === "constructor" || k === "prototype") return;
+      mergedExt[k] = ext[k];
+    });
     /* use_regex=true 但 key 不是 /re/flags 写法时, 本机仍按字面匹配(限制, 已注明) */
     if(e.use_regex !== undefined) mergedExt.use_regex = e.use_regex;
     /* NLe 的 matchWholeWords 缺省为 false (PLe 为 true), 此处忠实还原 */

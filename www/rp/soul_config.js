@@ -561,10 +561,10 @@ function importSoulUI(runId, name){
   inp.onchange = function(){
     var f = inp.files[0];
     if(!f) return;
-    var rd = new FileReader();
-    rd.onload = function(){
+    /* F-D1: Soul 包是 JSON，2MB 上限（先卡 size 再读） */
+    readFileLimited(f, 2 * 1024 * 1024, "text").then(function(text){
       try{
-        var d = JSON.parse(rd.result);
+        var d = JSON.parse(text);
         if(!d.persona && !d.soul_md){ show("导入失败", "这个文件不是 Soul 包。导出文件里应当有 persona 或 soul_md 字段。"); return; }
         card.extensions = card.extensions || {};
         card.extensions.soul = d;
@@ -572,8 +572,7 @@ function importSoulUI(runId, name){
         say("Soul 包已导入");
         if(typeof renderDetail === "function") renderDetail();
       }catch(e){ show("解析失败", escHtml(String(e.message || e))); }
-    };
-    rd.readAsText(f);
+    }).catch(function(e){ show("导入失败", escHtml(String((e && e.message) || e))); });
   };
   inp.click();
 }
