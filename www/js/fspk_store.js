@@ -1,0 +1,565 @@
+/* fspk_store.js — 剧本包落盘 / 索引 / 事务与冲突（剧本包传播 MVP · M7）
+ * 依据：opus-scriptpack-share-20261213.md §4.4 冲突表 / §4.5 失败回滚 / §6.1.3 兼容
+ * 双环境：浏览器挂 window.FSPK_STORE；Node 下 module.exports（测试注入内存后端）。
+ *
+ * 存储抽象（不新造一套：浏览器走 RP_STORE，Node 测试走内存后端）：
+ *   nd_packs_index                包索引（小 JSON 数组，localStorage 同步可读）
+ *   nd_packs_staging_ids          进行中的 staging id 清单（崩溃恢复用，小数组）
+ *   packs/<id>/pack               单个包的 JSON blob（manifest + base64 文件）
+ *   packs/.staging/<id>/pack      暂存区（提交成功/回滚后删除）
+ *   packs/.bak/<id>@<ver>/pack    更新前旧包备份（成功后保留一份，下次启动清理）
+ *
+ * 为什么单键 blob 而不是逐文件键：现有 RP_STORE 只有 get/set/remove，没有目录枚举；
+ * 单键 blob 让「改名提交」只剩一次键替换、回滚只需恢复快照，逐字节一致最容易保证
+ * （报告 §4.5 的目录语义用键前缀表达，见上）。图片/JSON 一律 base64 进 blob。
+ *
+ * 事务：staging 写全 → （更新时）备份 old → 提交 final → 更新索引。
+ * 任一步失败：按导入前快照恢复 packs/* 与 nd_packs_index（含 meta），逐字节一致。
+ * 故障注入：opts.failAt = 4|5|6（4=staging 写后、5=final 提交后、6=索引写后）。
+ */
+(function(){
+"use strict";
+
+var M = (typeof window !== "undefined" && window.FSPK_MANIFEST) ? window.FSPK_MANIFEST
+  : ((typeof require === "function") ? require("./fspk_manifest.js") : null);
+if(!M) throw new Error("fspk_store.js 需先加载 fspk_manifest.js");
+
+var INDEX_KEY = "nd_packs_index";
+var STAGING_IDS_KEY = "nd_packs_staging_ids";
+var PACK_ROOT = "packs/";
+var FINAL_SUFFIX = "/pack";
+var STORE_FORMAT = "fspk-store-v1";
+
+function err(code, msg, detail){ var e = new Error(msg || code); e.code = code; if(detail) e.detail = detail; return e; }
+function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
+function clone(v){ return v == null ? v : JSON.parse(JSON.stringify(v)); }
+
+/* ── base64（浏览器/Node 双环境；blob 里的文件统一 base64） ── */
+function bytesToB64(bytes){
+  if(typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
+  var s = "", CH = 0x8000;
+  for(var i = 0; i < bytes.length; i += CH)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(s);
+}
+function b64ToBytes(b64){
+  if(typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(String(b64), "base64"));
+  var s = String(b64).replace(/[^A-Za-z0-9+/=]/g, "");
+  var bin = atob(s), out = new Uint8Array(bin.length);
+  for(var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/* ── 存储后端 ──
+ * 接口：get(key)→Promise<string|null> / set(key,val)→Promise / remove(key)→Promise /
+ *       keys()→Promise<string[]> / getSync(key)→string|null（仅小键）
+ * 浏览器默认后端：索引/标记走 localStorage（同步可读），包 blob 走 RP_STORE（>256KB
+ * 自动进原生文件层），拿不到 RP_STORE 时退回 localStorage。 */
+function memoryBackend(initial){
+  var map = {};
+  if(initial) Object.keys(initial).forEach(function(k){ map[k] = String(initial[k]); });
+  return {
+    __memory: true,
+    get: function(k){ k = String(k); return Promise.resolve(Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null); },
+    set: function(k, v){ map[String(k)] = String(v); return Promise.resolve(); },
+    remove: function(k){ delete map[String(k)]; return Promise.resolve(); },
+    keys: function(){ return Promise.resolve(Object.keys(map)); },
+    getSync: function(k){ k = String(k); return Object.prototype.hasOwnProperty.call(map, k) ? map[k] : null; },
+    snapshot: function(){ return clone(map); }
+  };
+}
+
+function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function lsSet(k, v){ try{ localStorage.setItem(k, String(v)); return true; }catch(e){ return false; } }
+function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function lsKeys(){
+  try{
+    var out = [];
+    for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i); if(k != null) out.push(String(k)); }
+    return out;
+  }catch(e){ return []; }
+}
+function rpStore(){
+  try{ if(typeof RP_STORE !== "undefined" && RP_STORE) return RP_STORE; }catch(e){ /* 未加载 */ }
+  return null;
+}
+function fileLayerKeys(){
+  try{
+    if(typeof NDFILE !== "undefined" && NDFILE && typeof NDFILE.listKeys === "function")
+      return NDFILE.listKeys().map(String);
+  }catch(e){ /* 无桥 */ }
+  return [];
+}
+function browserBackend(){
+  return {
+    get: function(k){
+      k = String(k);
+      if(k === INDEX_KEY || k === STAGING_IDS_KEY) return Promise.resolve(lsGet(k));
+      var s = rpStore();
+      if(s && typeof s.getItemAsync === "function")
+        return s.getItemAsync(k).then(function(v){ return v == null ? null : String(v); }, function(){ return lsGet(k); });
+      return Promise.resolve(lsGet(k));
+    },
+    set: function(k, v){
+      k = String(k); v = String(v);
+      if(k === INDEX_KEY || k === STAGING_IDS_KEY) return Promise.resolve(lsSet(k, v));
+      var s = rpStore();
+      if(s && typeof s.setItemAsync === "function")
+        return s.setItemAsync(k, v).then(function(){}, function(){ if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败"); });
+      if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败");
+      return Promise.resolve();
+    },
+    remove: function(k){
+      k = String(k);
+      if(k === INDEX_KEY || k === STAGING_IDS_KEY){ lsDel(k); return Promise.resolve(); }
+      var s = rpStore();
+      if(s && typeof s.removeItemAsync === "function") return s.removeItemAsync(k).then(function(){}, function(){ lsDel(k); });
+      lsDel(k); return Promise.resolve();
+    },
+    /* 能枚举到的键：localStorage + 原生文件层（IDB 内的小键不可枚举，崩溃恢复靠
+     * nd_packs_staging_ids 标记 + 索引里已知的包 id 兜底）。 */
+    keys: function(){
+      var seen = {}, out = [];
+      lsKeys().concat(fileLayerKeys()).forEach(function(k){ if(!seen[k]){ seen[k] = 1; out.push(k); } });
+      return Promise.resolve(out);
+    },
+    getSync: function(k){ return lsGet(k); }
+  };
+}
+
+var _backend = null;
+function backend(){
+  if(_backend) return _backend;
+  if(typeof localStorage !== "undefined" && typeof RP_STORE !== "undefined") _backend = browserBackend();
+  else if(typeof localStorage !== "undefined") _backend = browserBackend();
+  else _backend = memoryBackend();
+  return _backend;
+}
+function setBackend(b){ _backend = b || null; return backend(); }
+
+function packKey(id){ return PACK_ROOT + id + FINAL_SUFFIX; }
+function stagingKey(id){ return PACK_ROOT + ".staging/" + id + FINAL_SUFFIX; }
+function bakKey(id, ver){ return PACK_ROOT + ".bak/" + id + "@" + String(ver) + FINAL_SUFFIX; }
+
+/* ── 索引 ── */
+function parseIndex(raw){
+  if(!raw) return [];
+  try{
+    var arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter(isObj) : [];
+  }catch(e){ return []; }
+}
+function readIndexSync(){ return parseIndex(backend().getSync ? backend().getSync(INDEX_KEY) : null); }
+function readIndex(){ return backend().get(INDEX_KEY).then(parseIndex); }
+function writeIndex(arr){
+  var s = JSON.stringify(arr || []);
+  return backend().set(INDEX_KEY, s).then(function(){ return arr; });
+}
+function findRecord(index, id){ for(var i = 0; i < index.length; i++) if(index[i] && index[i].id === id) return index[i]; return null; }
+
+/* ── semver 比较（不引第三方；预发布按 semver 规则：无预发布 > 有预发布） ── */
+function parseSemver(v){
+  var m = String(v || "").match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/);
+  if(!m) return null;
+  return { major: +m[1], minor: +m[2], patch: +m[3], pre: m[4] || "" };
+}
+function cmpPre(a, b){
+  if(!a && !b) return 0;
+  if(!a) return 1;
+  if(!b) return -1;
+  var x = a.split("."), y = b.split(".");
+  for(var i = 0; i < Math.max(x.length, y.length); i++){
+    var p = x[i], q = y[i];
+    if(p === undefined) return -1;
+    if(q === undefined) return 1;
+    var pn = /^\d+$/.test(p), qn = /^\d+$/.test(q);
+    if(pn && qn){ if(+p !== +q) return +p < +q ? -1 : 1; }
+    else if(pn) return -1;
+    else if(qn) return 1;
+    else if(p !== q) return p < q ? -1 : 1;
+  }
+  return 0;
+}
+function cmpSemver(a, b){
+  var x = parseSemver(a), y = parseSemver(b);
+  if(!x || !y) return String(a) < String(b) ? -1 : (String(a) > String(b) ? 1 : 0);
+  if(x.major !== y.major) return x.major < y.major ? -1 : 1;
+  if(x.minor !== y.minor) return x.minor < y.minor ? -1 : 1;
+  if(x.patch !== y.patch) return x.patch < y.patch ? -1 : 1;
+  return cmpPre(x.pre, y.pre);
+}
+
+/* ── id / run_id 派生 ── */
+function fnv(str){
+  var h = 0x811c9dc5;
+  for(var i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = (h * 0x01000193) >>> 0; }
+  return ("0000000" + h.toString(16)).slice(-8);
+}
+/* packRunId 用包 id 派生，带 fspk_ 前缀 + 短哈希，绝不会与内置 5 本 run_id 撞 */
+function makeRunId(id){
+  var base = String(id).toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "pack";
+  return "fspk_" + base + "_" + fnv(String(id));
+}
+/* 副本 id：报告写 ~2，但 ~ 不在 id 白名单，故用 -copy2（任务口径允许并注明） */
+function copyId(base, index){
+  var n = 2, id = String(base);
+  while(n < 1000){
+    var suffix = "-copy" + n;
+    var head = id;
+    var max = 64 - suffix.length;
+    if(head.length > max) head = head.slice(0, max);
+    var cand = head + suffix;
+    if(M.isValidId(cand) && !findRecord(index, cand)) return cand;
+    n++;
+  }
+  throw err("E_COPY_ID", "无法为冲突包生成合法副本 id");
+}
+
+/* 显示名冒充官方：与内置书同名，且标题/作者名带「官方 / 浮生出品」等字样 */
+var BUILTIN_NOVELS = ["红楼梦", "水浒传", "清安录", "九梦", "明日重制"];
+var OFFICIAL_RE = /(官方|浮生出品|出品方|正版)/;
+function builtinNovelsFrom(env){
+  try{
+    if(env && Array.isArray(env.index)) return env.index.map(function(r){ return r && r.novel; }).filter(Boolean);
+  }catch(e){ /* fallthrough */ }
+  return BUILTIN_NOVELS;
+}
+function isOfficialImpersonation(manifest, env){
+  var m = manifest || {};
+  var novels = builtinNovelsFrom(env);
+  var sameNovel = novels.indexOf(String(m.novel || "")) >= 0;
+  if(!sameNovel) return false;
+  var text = String(m.title || "") + " " + String((m.author && m.author.name) || "");
+  return OFFICIAL_RE.test(text);
+}
+
+/* ── 冲突判定（§4.4） ── */
+function resolveConflict(parsed, index, opts){
+  opts = opts || {};
+  var m = parsed.manifest;
+  var existing = findRecord(index, m.id);
+  var res = {action: "add", id: m.id, existing: existing || null, warning: null};
+  if(M.isReservedId(m.id)){
+    res.action = opts.copyConfirmed ? "copy" : "copy-need-confirm";
+    res.id = copyId(m.id, index);
+    res.reason = "reserved_id";
+    res.warning = "id 与内置书相同，不能覆盖，只能另存副本";
+    return res;
+  }
+  if(!existing) return res;
+  var cmp = cmpSemver(m.version, existing.version);
+  if(cmp > 0){ res.action = "update"; return res; }
+  if(cmp === 0){
+    if(m.pack_sha256 === existing.pack_sha256){ res.action = "already"; return res; }
+    res.action = opts.copyConfirmed ? "copy" : "copy-need-confirm";
+    res.id = copyId(m.id, index);
+    res.reason = "same_version_diff_hash";
+    res.warning = "同版本但内容哈希不同（内容被改动过），只能另存副本";
+    return res;
+  }
+  /* 低版本 */
+  if(opts.allowDowngrade){ res.action = "update"; res.downgrade = true; return res; }
+  res.action = "blocked";
+  res.code = "E_DOWNGRADE";
+  res.canDowngrade = true;
+  res.warning = "本机已有更高版本 v" + existing.version + "，默认拒绝降级；如确需降级可手动选择（降级前自动备份）";
+  return res;
+}
+
+/* ── blob 组装/读取 ── */
+function packBlob(parsed, id, runId){
+  var files = {};
+  parsed.files.forEach(function(bytes, pathName){ files[pathName] = bytesToB64(bytes); });
+  return JSON.stringify({
+    format: STORE_FORMAT, id: id, run_id: runId,
+    manifest: parsed.manifest, files: files,
+    saved_at: new Date().toISOString()
+  });
+}
+function recordOf(parsed, id, runId, opts){
+  opts = opts || {};
+  var m = parsed.manifest;
+  return {
+    id: id, run_id: runId,
+    version: m.version, pack_sha256: m.pack_sha256,
+    title: m.title, novel: m.novel,
+    author: (m.author && m.author.name) || "",
+    characters: Array.isArray(m.characters) ? m.characters.slice() : [],
+    n_characters: m.n_characters,
+    rating: m.rating, spoiler_policy: m.spoiler_policy,
+    summary: m.summary || "",
+    created_at: m.created_at,
+    imported_at: opts.now || new Date().toISOString(),
+    status: "ok",
+    unofficial: true,
+    official_claim: !!isOfficialImpersonation(m, opts.env),
+    manifest: m
+  };
+}
+function parseBlob(raw){
+  if(!raw) return null;
+  var o;
+  try{ o = JSON.parse(raw); }catch(e){ return null; }
+  if(!isObj(o) || o.format !== STORE_FORMAT || !isObj(o.manifest)) return null;
+  var files = new Map();
+  Object.keys(o.files || {}).forEach(function(p){ files.set(p, b64ToBytes(o.files[p])); });
+  return {manifest: o.manifest, files: files, id: o.id, runId: o.run_id, saved_at: o.saved_at};
+}
+function loadPack(id, idx){
+  var rec = null;
+  var pIdx = idx ? Promise.resolve(idx) : readIndex();
+  return pIdx.then(function(index){
+    rec = findRecord(index, id);
+    return backend().get(packKey(id));
+  }).then(function(raw){
+    var pack = parseBlob(raw);
+    if(!pack) return null;
+    pack.record = rec;
+    return pack;
+  });
+}
+
+/* ── 快照 / 回滚 ── */
+function snapshotState(extraIds){
+  var b = backend();
+  /* 已知键显式列出：浏览器 back 端的 keys() 枚举不到 IDB 内的小包 blob，
+   * 只靠枚举会在回滚时漏删/漏恢复。extraIds 是本次提交的目标 id。 */
+  var known = {};
+  return b.keys().then(function(keys){
+    keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; })
+      .forEach(function(k){ known[k] = 1; });
+    return readIndex();
+  }).then(function(index){
+    index.forEach(function(r){ if(r && r.id){ known[packKey(r.id)] = 1; known[stagingKey(r.id)] = 1; } });
+    (extraIds || []).forEach(function(id){ known[packKey(id)] = 1; known[stagingKey(id)] = 1; });
+    return stagingIds();
+  }).then(function(ids){
+    ids.forEach(function(id){ known[stagingKey(id)] = 1; known[packKey(id)] = 1; });
+    var rel = Object.keys(known);
+    var snap = { pack: {}, index: null, stagingIds: null };
+    return rel.reduce(function(p, k){
+      return p.then(function(){ return b.get(k); }).then(function(v){ if(v != null) snap.pack[k] = v; });
+    }, Promise.resolve()).then(function(){
+      return b.get(INDEX_KEY);
+    }).then(function(v){ snap.index = v; return b.get(STAGING_IDS_KEY); })
+      .then(function(v){ snap.stagingIds = v; return snap; });
+  });
+}
+function restoreState(snap){
+  var b = backend();
+  return b.keys().then(function(keys){
+    var rel = keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; });
+    return rel.reduce(function(p, k){
+      return p.then(function(){
+        if(!Object.prototype.hasOwnProperty.call(snap.pack, k)) return b.remove(k);
+      });
+    }, Promise.resolve());
+  }).then(function(){
+    return Object.keys(snap.pack).reduce(function(p, k){
+      return p.then(function(){ return b.set(k, snap.pack[k]); });
+    }, Promise.resolve());
+  }).then(function(){
+    return snap.index == null ? b.remove(INDEX_KEY) : b.set(INDEX_KEY, snap.index);
+  }).then(function(){
+    return snap.stagingIds == null ? b.remove(STAGING_IDS_KEY) : b.set(STAGING_IDS_KEY, snap.stagingIds);
+  });
+}
+function stagingIds(){
+  return backend().get(STAGING_IDS_KEY).then(function(raw){
+    try{ var a = JSON.parse(raw || "[]"); return Array.isArray(a) ? a.filter(function(x){ return typeof x === "string"; }) : []; }
+    catch(e){ return []; }
+  });
+}
+function setStagingIds(arr){
+  return backend().set(STAGING_IDS_KEY, JSON.stringify(arr || []));
+}
+function markStaging(id, on){
+  return stagingIds().then(function(a){
+    var i = a.indexOf(id);
+    if(on && i < 0) a.push(id);
+    if(!on && i >= 0) a.splice(i, 1);
+    return setStagingIds(a);
+  });
+}
+
+/* ── 提交 ──
+ * commitPack(parsed, opts) → Promise<{
+ *   action:"add"|"update"|"copy"|"already"|"blocked"|"copy-need-confirm",
+ *   id, runId, record, existing?, reason?, warning?, canDowngrade?
+ * }>
+ * opts: {allowDowngrade, copyConfirmed, failAt(4|5|6), env:{index}, now}
+ * 需要确认的动作（降级/副本）在确认前不写任何键。 */
+async function commitPack(parsed, opts){
+  opts = opts || {};
+  if(!parsed || !isObj(parsed.manifest)) throw err("E_NO_MANIFEST", "缺少解析结果");
+  if(!(parsed.files instanceof Map)) throw err("E_NO_FILES", "解析结果缺少 files");
+  var index = await readIndex();
+  var plan = resolveConflict(parsed, index, {
+    allowDowngrade: opts.allowDowngrade,
+    copyConfirmed: opts.copyConfirmed,
+    env: opts.env
+  });
+  if(plan.action === "blocked" || plan.action === "copy-need-confirm" || plan.action === "already")
+    return plan;
+
+  var id = plan.id;
+  var runId = makeRunId(id);
+  var record = recordOf(parsed, id, runId, opts);
+  var blob = packBlob(parsed, id, runId);
+  var snap = await snapshotState([id]);
+  var old = findRecord(index, id);
+  var metaTouched = false;
+  try{
+    await markStaging(id, true); metaTouched = true;
+    await backend().set(stagingKey(id), blob);
+    if(opts.failAt === 4) throw err("E_INJECT_4", "故障注入：staging 写入后失败");
+
+    /* 更新/降级：先备份旧 blob（成功后保留，启动清理） */
+    if(old){
+      var oldRaw = await backend().get(packKey(id));
+      if(oldRaw != null) await backend().set(bakKey(id, old.version), oldRaw);
+    }
+    await backend().set(packKey(id), blob);
+    if(opts.failAt === 5) throw err("E_INJECT_5", "故障注入：提交 final 后失败");
+
+    await backend().remove(stagingKey(id));
+    await markStaging(id, false); metaTouched = false;
+
+    var next = index.filter(function(r){ return !r || r.id !== id; });
+    next.push(record);
+    next.sort(function(a, b){ return String(a.id) < String(b.id) ? -1 : 1; });
+    await writeIndex(next);
+    if(opts.failAt === 6) throw err("E_INJECT_6", "故障注入：索引写入后失败");
+    return { action: plan.action, id: id, runId: runId, record: record,
+             existing: plan.existing || null, warning: plan.warning || null,
+             downgrade: !!plan.downgrade };
+  }catch(e){
+    try{
+      await restoreState(snap);
+      if(metaTouched) await markStaging(id, false);
+    }catch(e2){
+      e.rollbackError = String(e2 && e2.message || e2);
+    }
+    throw e;
+  }
+}
+
+/* ── 删除包（索引 + blob + 该包存档/聊天命名空间） ── */
+var savePrefixesFor = function(runId){
+  return [
+    "nd_chat_" + runId + "_",
+    "nd_group_" + runId + "_",
+    "nd_saves_nd_chat_" + runId + "_",
+    "nd_saves_nd_group_" + runId + "_",
+    "nd_mem2_" + runId + "_",
+    "nd_scene_nd_chat_" + runId + "_",
+    "nd_wallpaper_nd_chat_" + runId + "_"
+  ];
+};
+async function deletePack(id, opts){
+  opts = opts || {};
+  var index = await readIndex();
+  var rec = findRecord(index, id);
+  if(!rec) return { ok: false, reason: "not_found" };
+  var b = backend();
+  var keys = await b.keys();
+  var prefixes = savePrefixesFor(rec.run_id);
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    for(var j = 0; j < prefixes.length; j++){
+      if(k.indexOf(prefixes[j]) === 0){ await b.remove(k); break; }
+    }
+    if(k.indexOf(PACK_ROOT + ".bak/" + id + "@") === 0) await b.remove(k);
+  }
+  /* 包 blob 可能落在 IDB（不可枚举）：无论 keys() 有没有，都显式删一次 */
+  await b.remove(packKey(id));
+  await b.remove(stagingKey(id));
+  /* 该包的角色会话键也显式删：nd_saves_/nd_mem2_ 等会被 RP_STORE 真搬家到 IDB，
+   * keys() 枚举不到，只靠前缀清扫会漏（e2e 实测：删包后存档还在）。 */
+  var names = Array.isArray(rec.characters) ? rec.characters : [];
+  for(var n = 0; n < names.length; n++){
+    var nm = String(names[n]);
+    var chatK = "nd_chat_" + rec.run_id + "_" + nm;
+    await b.remove(chatK);
+    await b.remove("nd_saves_" + chatK);
+    await b.remove("nd_mem2_" + rec.run_id + "_" + nm);
+    await b.remove("nd_scene_" + chatK);
+    await b.remove("nd_wallpaper_" + chatK);
+  }
+  await markStaging(id, false);
+  var next = index.filter(function(r){ return !r || r.id !== id; });
+  await writeIndex(next);
+  return { ok: true, record: rec };
+}
+
+/* ── 启动清理（§4.5）──
+ * 1) 残留 .staging 删除（staging id 清单 + 可枚举键双路；索引里已知 id 也清一次）
+ * 2) 上次成功保留的 .bak 清掉（报告：下次启动再清理）
+ * 3) 索引指向的包不存在 → 标 status:"corrupt"（可移除，不自动删用户记录） */
+async function cleanupStartup(){
+  var b = backend();
+  var removedStaging = 0, removedBak = 0, marked = 0;
+  var ids = await stagingIds();
+  var index = await readIndex();
+  index.forEach(function(r){ if(r && r.id && ids.indexOf(r.id) < 0) ids.push(r.id); });
+  for(var i = 0; i < ids.length; i++){
+    var sk = stagingKey(ids[i]);
+    var v = await b.get(sk);
+    if(v != null){ await b.remove(sk); removedStaging++; }
+  }
+  await setStagingIds([]);
+  var keys = await b.keys();
+  for(var k = 0; k < keys.length; k++){
+    var key = keys[k];
+    if(key.indexOf(PACK_ROOT + ".staging/") === 0){ await b.remove(key); removedStaging++; }
+    else if(key.indexOf(PACK_ROOT + ".bak/") === 0){ await b.remove(key); removedBak++; }
+  }
+  var changed = false;
+  for(var n = 0; n < index.length; n++){
+    var rec = index[n];
+    if(!rec || !rec.id) continue;
+    var raw = await b.get(packKey(rec.id));
+    var ok = !!parseBlob(raw);
+    if(!ok && rec.status !== "corrupt"){ rec.status = "corrupt"; changed = true; marked++; }
+    else if(ok && rec.status === "corrupt"){ rec.status = "ok"; changed = true; }
+  }
+  if(changed) await writeIndex(index);
+  return { removedStaging: removedStaging, removedBak: removedBak, markedCorrupt: marked, index: index };
+}
+
+var API = {
+  INDEX_KEY: INDEX_KEY, STAGING_IDS_KEY: STAGING_IDS_KEY, PACK_ROOT: PACK_ROOT,
+  STORE_FORMAT: STORE_FORMAT,
+  memoryBackend: memoryBackend, browserBackend: browserBackend,
+  backend: backend, setBackend: setBackend,
+  packKey: packKey, stagingKey: stagingKey, bakKey: bakKey,
+  bytesToB64: bytesToB64, b64ToBytes: b64ToBytes,
+  parseIndex: parseIndex, readIndexSync: readIndexSync, readIndex: readIndex,
+  writeIndex: writeIndex, findRecord: findRecord,
+  cmpSemver: cmpSemver, makeRunId: makeRunId, copyId: copyId,
+  isOfficialImpersonation: isOfficialImpersonation, resolveConflict: resolveConflict,
+  recordOf: recordOf, packBlob: packBlob, parseBlob: parseBlob, loadPack: loadPack,
+  savePrefixesFor: savePrefixesFor,
+  snapshotState: snapshotState, restoreState: restoreState,
+  commitPack: commitPack, deletePack: deletePack, cleanupStartup: cleanupStartup
+};
+if(typeof window !== "undefined") window.FSPK_STORE = API;
+if(typeof module !== "undefined" && module.exports) module.exports = API;
+
+/* 启动清理（§4.5）：残留 .staging 删掉、上次 .bak 清掉、索引指向不存在的包标损坏。
+ * 最小侵入：本文件在 app.js 之后加载，DOMContentLoaded 时跑一次；失败只记日志不阻断启动。
+ * 清理完再通知书库层（M8 的 FSPK_BOOK.boot 会读索引并把导入书接进 INDEX）。 */
+if(typeof window !== "undefined" && typeof document !== "undefined"){
+  var __fspkStartupDone = false;
+  var __fspkStartup = function(){
+    if(__fspkStartupDone) return;
+    __fspkStartupDone = true;
+    API.cleanupStartup().then(function(){
+      try{ if(window.FSPK_BOOK && typeof window.FSPK_BOOK.boot === "function") window.FSPK_BOOK.boot(); }
+      catch(e){ console.warn("[fspk] book boot failed", e && e.message || e); }
+    }).catch(function(e){ console.warn("[fspk] startup cleanup failed", e && e.message || e); });
+  };
+  if(document.readyState === "complete" || document.readyState === "interactive") setTimeout(__fspkStartup, 0);
+  else document.addEventListener("DOMContentLoaded", __fspkStartup);
+}
+})();

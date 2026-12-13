@@ -23,11 +23,14 @@ public class SharedFileProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        /* v37: 只有文件真实存在且是 PNG 才声明 image/png，避免误导消费方 */
+        /* v43: 只有文件真实存在时才声明类型；剧本包(.fusheng.zip)声明 application/zip，
+         * 其余二进制统一 application/octet-stream（v37 的「不误导消费方」原则不变）。 */
         File f = fileFor(uri);
         if (f == null || !f.exists()) return null;
-        return f.getName().toLowerCase().endsWith(".png")
-                ? "image/png" : "application/octet-stream";
+        String lower = f.getName().toLowerCase();
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".zip")) return "application/zip";
+        return "application/octet-stream";
     }
 
     private File fileFor(Uri uri) {

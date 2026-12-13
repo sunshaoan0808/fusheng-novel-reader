@@ -33,25 +33,40 @@ try{ _av = (typeof RP_ORIG !== "undefined") ? RP_ORIG.availFor(r.run_id, r.novel
 const _coread = (_av && typeof studyCoreadEntryHTML === "function") ? studyCoreadEntryHTML(_av) : "";
 /* 改名只影响显示：封面索引仍按数据里的原名取，展示统一走 bookDisplayName。 */
 const _disp = bookDisplayName(r.run_id, r.novel);
-const cover = (window.BOOKCOVER||{})[r.novel];
+/* 剧本包（M8）：封面优先取包内图（blob URL，不用小说名做键，同名书不串）；徽标与删除按钮只对导入书出现。 */
+const _fspk = !!r.fspk;
+const _fspkCover = _fspk && window.FSPK_BOOK && window.FSPK_BOOK.coverFor ? window.FSPK_BOOK.coverFor(r.run_id) : null;
+const cover = _fspkCover || (window.BOOKCOVER||{})[r.novel];
+const _fspkBadge = _fspk
+  ? ` · <span class="badge">${r.fspk_corrupt ? "损坏" : "导入"}</span>`
+  : "";
+const _fspkDel = _fspk && window.FSPK_BOOK
+  ? `<button type="button" class="bw-ren bw-del" data-fspk-del="${esc(r.pack_id || "")}" title="删除剧本包及其聊天/存档">删除</button>`
+  : "";
 const coverHtml = cover
   ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
   : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(_disp)}</span></div>`;
 const _ops = `<div class="bw-ops">`
   + `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameAsk('${jq(r.run_id)}','${jq(r.novel)}')">改名</button>`
   + (bookNameIsCustom(r.run_id) ? `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameResetAsk('${jq(r.run_id)}','${jq(r.novel)}')">恢复原名</button>` : "")
+  /* 剧本包分享（M2）：只挂 data-*，点击走 fspk_export.js 的捕获阶段委托（不拼 onclick）。 */
+  + `<button type="button" class="bw-ren" data-fspk-share="${esc(r.run_id)}" title="导出为剧本包（.fusheng.zip）">分享</button>`
+  + _fspkDel
   + `</div>`;
 return `
-<div class="bw-card" onclick="openRun('${jq(r.run_id)}')">
+<div class="bw-card"${_fspk ? ` data-fspk-book="${esc(r.run_id)}"` : ""} onclick="openRun('${jq(r.run_id)}')">
 ${coverHtml}
 <div class="bw-info">
 <div class="bw-name">${esc(_disp)}</div>
-<div class="bw-meta">${r.characters.length} 角色${r.has_plot?" · 剧情":""}${r.has_worldcard?" · 世界卡":""}</div>
+<div class="bw-meta">${r.characters.length} 角色${r.has_plot?" · 剧情":""}${r.has_worldcard?" · 世界卡":""}${_fspkBadge}${_fspk && r.unofficial ? ` · 未验证作者` : ""}</div>
 ${_coread}
 ${_pg?`<div class="bw-prog" role="progressbar" aria-label="已结识 ${_pg.met}/${_pg.total} 人" aria-valuenow="${_pg.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${_pg.pct}%"></i></div><div class="bw-progt">已结识 ${_pg.met}/${_pg.total} 人</div>`:""}
 ${_ops}
 </div>
-</div>`;}).join("") + `</div>` + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
+</div>`;}).join("") + `</div>`
+  /* 剧本包导入（M5）：入口条由 fspk_entry.js 提供；与上传区并列，只挂 data-*，不拼 onclick。 */
+  + (typeof fspkImportBarHTML === "function" ? fspkImportBarHTML() : "")
+  + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
 }
 
 /* ================= 书名显示名（改名只改显示名，不动 id / runId / 数据键） =================

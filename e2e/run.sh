@@ -26,4 +26,7 @@ S5=$?
 # 底栏四栏路由 + 慢加载切页：逐项断言到达正确页面, 晚到渲染不许串页
 E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/bottom-nav.mjs
 S6=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ]
+# 剧本包（M7/M8）：导入 -> 书库 -> 进聊 -> 存档 -> 删包；恶意样本 XSS 零执行
+E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/fspk-pack.mjs
+S7=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ] && [ "$S7" -eq 0 ]

@@ -1,0 +1,275 @@
+/* fspk_preview.js — 剧本包导入预览卡（剧本包传播 MVP · M6）
+ * 依据：opus-scriptpack-share-20261213.md §4.3 预览卡 / §5.3 防剧透 / §5.4 角色终局态 / §6.2.1 XSS
+ * 双环境：浏览器挂 window.FSPK_PREVIEW；Node 下 module.exports（渲染串单测直接 require）。
+ *
+ * XSS 铁律（本文件所有插值都必须过 esc）：
+ *   1) 包里的一切字符串（书名/原著/作者/简介/角色名/身份标签/警告详情）一律 esc 后入 DOM；
+ *   2) 禁止把包字段拼进 onclick——按钮只挂 data-fspk-act，点击走 document 委托；
+ *   3) 封面图只接受 parsePack 已校验过的 png/jpeg/webp 字节，转 blob: URL 后入 src（再过 esc）；
+ *   4) 只读 early 身份标签：角色墙只从 cards[].fields.core_identity / faction_position 取
+ *      第一个短句（≤24 字），arc_end / timeline_stage / late 等终局态字段**根本不读**，
+ *      测试断言这些字符串在渲染结果里零出现。
+ */
+(function(){
+"use strict";
+
+var M = (typeof window !== "undefined" && window.FSPK_MANIFEST) ? window.FSPK_MANIFEST
+  : ((typeof require === "function") ? require("./fspk_manifest.js") : null);
+if(!M) throw new Error("fspk_preview.js 需先加载 fspk_manifest.js");
+
+/* 统一走全局 escH（escutil.js 唯一出口）；Node 测试环境没有全局时本地兜底。
+ * 这一行带 typeof escH 守卫，是 xss_guard「私复制转义」扫描的豁免形态（浏览器里恒走全局）。 */
+var esc = (typeof escH === "function") ? escH : function(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+};
+
+var COVER_CANDIDATES = ["cover.webp", "cover.png", "cover.jpg", "cover.jpeg"];
+var COVER_MIME = { webp: "image/webp", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
+var MAX_WALL = 24;
+var RISK_LABEL = {
+  author_unverified: false,   /* false = 跳过：顶部固定徽标已展示，风险行不重复 */
+  mature: "分级 mature（作者自报，未验证）",
+  app_outdated: "部分功能需要更新版浮生",
+  reserved_id: "id 与内置书相同，导入时只能另存副本",
+  unknown_enum: "含无法识别的枚举值（已按最严处理）",
+  missing_json: "包内缺少必要 JSON（老包兼容，功能可能不完整）",
+  proto_key: "已丢弃可疑字段键（__proto__ 等）"
+  /* 其余 code（external_urls / instruction_text / long_field / size_declared_mismatch…）
+   * 没有固定文案，直接用 warnings[].detail（已由 parsePack 清洗，这里再过一次 ctlFree）。 */
+};
+var CTL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
+function cut(s, max){ var a = Array.from(String(s)); return a.length > max ? a.slice(0, max).join("") : String(s); }
+function ctlFree(s){ return String(s == null ? "" : s).replace(CTL_RE, ""); }
+function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
+function fmtBytes(n){
+  n = Number(n) || 0;
+  if(n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+  if(n >= 1024) return (n / 1024).toFixed(0) + " KB";
+  return n + " B";
+}
+
+var RATING_LABEL = { all: "全年龄", teen: "青少年", mature: "成人（17+）" };
+var POLICY_LABEL = { open: "明文（未封存）", sealed: "含封存幕（L1 混淆，非保密）" };
+
+/* early 身份标签：只从身份式字段取第一个短句，绝不碰终局态字段 */
+var EARLY_KEYS = ["core_identity", "faction_position", "world_belong"];
+function earlyLabel(card){
+  if(!isObj(card) || !isObj(card.fields)) return "";
+  for(var i = 0; i < EARLY_KEYS.length; i++){
+    var v = card.fields[EARLY_KEYS[i]];
+    if(typeof v === "string" && v.trim()){
+      var first = v.split(/[，,。；;\n]/)[0].trim();
+      if(first) return cut(ctlFree(first), 24);
+    }
+  }
+  return "";
+}
+
+/* 角色墙：名字来自 manifest.characters（已校验），标签只取 early 字段 */
+function characterWall(result){
+  var chars = (result && result.manifest && Array.isArray(result.manifest.characters)) ? result.manifest.characters : [];
+  var cards = (result && result.data && Array.isArray(result.data.cards)) ? result.data.cards : [];
+  var byName = {};
+  cards.forEach(function(c){ if(isObj(c) && typeof c.name === "string") byName[c.name] = c; });
+  var shown = chars.slice(0, MAX_WALL).map(function(name){
+    return { name: name, label: earlyLabel(byName[name]) };
+  });
+  return { items: shown, more: Math.max(0, chars.length - shown.length) };
+}
+
+/* 风险提示行：来自 parsePack warnings（只提示不阻断） */
+function riskLines(result){
+  var out = [];
+  var seen = {};
+  ((result && result.warnings) || []).forEach(function(w){
+    if(!w || !w.code || seen[w.code]) return;
+    var label = RISK_LABEL[w.code];
+    if(label === false) return;
+    if(label === undefined) label = ctlFree(w.detail || "");
+    if(!label) return;
+    seen[w.code] = 1;
+    out.push(label);
+  });
+  return out;
+}
+
+function coverOf(result){
+  var files = (result && result.files) || null;
+  if(!files || typeof files.has !== "function") return null;
+  for(var i = 0; i < COVER_CANDIDATES.length; i++){
+    var p = COVER_CANDIDATES[i];
+    if(files.has(p)){
+      var ext = p.split(".").pop();
+      return { path: p, bytes: files.get(p), mime: COVER_MIME[ext] || "application/octet-stream" };
+    }
+  }
+  return null;
+}
+
+/* 纯函数：返回预览卡 HTML 串（所有动态值已转义）。opts: {coverUrl} */
+function renderPreviewHTML(result, opts){
+  opts = opts || {};
+  if(!result || !isObj(result.manifest)) throw new Error("renderPreviewHTML 需要 parsePack 结果");
+  var m = result.manifest;
+  var stats = result.stats || {};
+  var title = ctlFree(m.title || m.novel || "未命名剧本包");
+  var novel = ctlFree(m.novel || "");
+  var author = (isObj(m.author) && ctlFree(m.author.name || "")) || "未署名";
+  var summary = ctlFree(m.summary || "");
+  var rating = RATING_LABEL[m.rating] || RATING_LABEL.mature;
+  var ratingCls = m.rating === "mature" ? "fspk-badge-mature" : "fspk-badge-plain";
+  var policy = POLICY_LABEL[m.spoiler_policy] || POLICY_LABEL.sealed;
+  var wall = characterWall(result);
+  var risks = riskLines(result);
+
+  var coverHtml = opts.coverUrl
+    ? `<img class="fspk-cover-img" src="${esc(opts.coverUrl)}" alt="${esc(title)}封面">`
+    : `<div class="fspk-cover-ph"><span>无封面</span></div>`;
+  var chipsHtml = wall.items.map(function(c){
+    return `<span class="fspk-chip" title="${esc(c.label || "身份未标注")}"><b>${esc(c.name)}</b>`
+      + (c.label ? `<i>${esc(c.label)}</i>` : "")
+      + `</span>`;
+  }).join("");
+  if(wall.more > 0) chipsHtml += `<span class="fspk-chip fspk-chip-more">+${esc(String(wall.more))} 位</span>`;
+  if(!wall.items.length) chipsHtml = `<div class="fspk-empty">没有角色信息</div>`;
+  var riskHtml = risks.map(function(line){
+    return `<li>${esc(line)}</li>`;
+  }).join("");
+  if(!riskHtml) riskHtml = `<li>未发现明显风险项（作者仍未验证）</li>`;
+
+  return `<div class="fspk-preview">
+  <div class="fspk-top">
+    <div class="fspk-cover">${coverHtml}</div>
+    <div class="fspk-head">
+      <div class="fspk-title">${esc(title)}</div>
+      <div class="fspk-novel">原著：${esc(novel || "未标注")}</div>
+      <div class="fspk-author">作者：${esc(author)}
+        <span class="fspk-badge fspk-badge-warn" title="名字只是作者自报，MVP 无签名">未验证作者</span></div>
+      <div class="fspk-badges">
+        <span class="fspk-badge ${esc(ratingCls)}">分级：${esc(rating)}</span>
+        <span class="fspk-badge fspk-badge-plain">防剧透：${esc(policy)}</span>
+        <span class="fspk-badge fspk-badge-plain">v${esc(m.version || "?")}</span>
+        <span class="fspk-badge fspk-badge-plain">${esc(fmtBytes(stats.packBytes))}</span>
+      </div>
+      ${summary ? `<div class="fspk-summary">${esc(summary)}</div>` : ""}
+    </div>
+  </div>
+  <div class="fspk-section">
+    <div class="fspk-sect">角色（只显示前期身份标签）</div>
+    <div class="fspk-wall">${chipsHtml}</div>
+  </div>
+  <div class="fspk-section">
+    <div class="fspk-sect">风险提示</div>
+    <ul class="fspk-risks">${riskHtml}</ul>
+  </div>
+  <div class="fspk-note">防剧透≠保密：剧本包在本机以明文存放，会解包的人能看到后续剧情；
+    ${esc(policy)} 只能防误扫和手滑，不防逆向。作者未验证——包里的一切内容都按陌生人发来的网页对待。</div>
+  <div class="fspk-actions">
+    <button type="button" class="btn" data-fspk-act="import">导入</button>
+    <button type="button" class="btn ghost" data-fspk-act="cancel">取消</button>
+  </div>
+  <div style="height:76px"></div>
+</div>`;
+}
+
+/* 当前预览的解析结果（按钮委托读它） */
+var _current = null;
+/* 缺省导入回调：M7/M8 已接入 → 交给 FSPK_BOOK.importParsed（staging→提交→冲突→书库）；
+ * 模块未加载（老页面/裁剪包）时退回「只解析不落盘」的明确提示。 */
+function defaultImportHandler(result){
+  try{
+    if(typeof window !== "undefined" && window.FSPK_BOOK && typeof window.FSPK_BOOK.importParsed === "function"){
+      window.FSPK_BOOK.importParsed(result, {});
+      return;
+    }
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] import handler failed", e && e.message || e); }
+  var msg = "已解析《" + ctlFree(result && result.manifest && result.manifest.title || "") +
+    "》，导入提交模块（fspk_book.js）未加载；当前没有写入任何文件。";
+  if(typeof uiMessage === "function"){
+    try{ uiMessage("导入尚未接入", msg); return; }catch(e){ /* 回落 toast */ }
+  }
+  if(typeof toast === "function") toast(msg);
+}
+function defaultCancelHandler(){
+  if(typeof showRuns === "function"){ showRuns(); return; }
+  if(typeof window !== "undefined" && typeof window.showRuns === "function") window.showRuns();
+}
+
+/* 按钮委托：只读 data-fspk-act，不拼 onclick。handlers: {onImport(result, meta), onCancel(result)} */
+function installPreviewDelegation(doc, handlers){
+  doc = doc || (typeof document !== "undefined" ? document : null);
+  if(!doc) return false;
+  handlers = handlers || {};
+  var payload = handlers.payload || { result: _current, meta: {} };
+  function fire(e){
+    var el = e && e.target;
+    while(el && el !== doc){
+      var act = el.getAttribute ? el.getAttribute("data-fspk-act") : null;
+      if(act){
+        if(e.preventDefault) e.preventDefault();
+        if(e.stopPropagation) e.stopPropagation();
+        var result = payload.result || _current;
+        if(act === "import"){
+          if(typeof handlers.onImport === "function") handlers.onImport(result, payload.meta || {});
+          else defaultImportHandler(result);
+        } else if(act === "cancel"){
+          if(typeof handlers.onCancel === "function") handlers.onCancel(result);
+          else defaultCancelHandler();
+        }
+        return;
+      }
+      el = el.parentNode;
+    }
+  }
+  if(doc.__fspkPreviewHandler) doc.removeEventListener("click", doc.__fspkPreviewHandler, true);
+  doc.__fspkPreviewHandler = fire;
+  doc.addEventListener("click", fire, true);
+  return true;
+}
+
+/* 浏览器入口：渲染到 #view（与 showRuns 同一容器约定），封面转 blob URL */
+function showFspkPreview(result, meta){
+  meta = meta || {};
+  _current = result;
+  var cover = coverOf(result);
+  var url = null;
+  if(cover && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL){
+    try{ url = URL.createObjectURL(new Blob([cover.bytes], { type: cover.mime })); }catch(e){ url = null; }
+  }
+  try{
+    if(typeof window !== "undefined" && window.__fspkCoverUrl && URL && URL.revokeObjectURL)
+      URL.revokeObjectURL(window.__fspkCoverUrl);
+  }catch(e){ /* ignore */ }
+  if(typeof window !== "undefined") window.__fspkCoverUrl = url;
+  var html = renderPreviewHTML(result, { coverUrl: url });
+  try{
+    if(typeof document !== "undefined"){
+      var view = document.getElementById("view");
+      if(view) view.innerHTML = html;
+      if(typeof titleEl !== "undefined" && titleEl) titleEl.textContent = "剧本包预览";
+      if(typeof subEl !== "undefined" && subEl) subEl.textContent = String(result.manifest.novel || "");
+      __backAction = (typeof showRuns === "function") ? showRuns : null;
+      window.scrollTo(0, 0);
+    }
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] preview render failed", e); }
+  try{ installPreviewDelegation(document, { payload: { result: result, meta: meta } }); }catch(e){ /* ignore */ }
+  return result;
+}
+
+var API = {
+  RATING_LABEL: RATING_LABEL, POLICY_LABEL: POLICY_LABEL, MAX_WALL: MAX_WALL,
+  earlyLabel: earlyLabel, characterWall: characterWall, riskLines: riskLines, coverOf: coverOf,
+  renderPreviewHTML: renderPreviewHTML, showFspkPreview: showFspkPreview,
+  installPreviewDelegation: installPreviewDelegation,
+  defaultImportHandler: defaultImportHandler, defaultCancelHandler: defaultCancelHandler,
+  current: function(){ return _current; }
+};
+if(typeof window !== "undefined"){
+  window.FSPK_PREVIEW = API;
+  window.showFspkPreview = showFspkPreview;   /* M5 的 importBytes 按全局名调用 */
+}
+if(typeof module !== "undefined" && module.exports) module.exports = API;
+})();

@@ -2717,3 +2717,37 @@ html[data-light="1"]{
      --hot #c25b4a 4.13，均低于 4.5。浅色覆盖到"四底含 .06 沉底"最差 4.60 / 4.77，深色主题不动。 */
   --danger-soft:#a24237; --hot:#a03f34;
 }
+/* ===== 剧本包预览卡（M6 · fspk_preview.js） =====
+ * 只做展示；包字段一律由 JS 转义后入 DOM。mature 分级用醒目红色，防误点。 */
+.fspk-preview{margin:8px 0 0;padding:0 2px}
+.fspk-top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.fspk-cover{flex:0 0 96px;width:96px}
+.fspk-cover-img{width:96px;height:128px;object-fit:cover;border-radius:10px;display:block;border:1px solid var(--line)}
+.fspk-cover-ph{width:96px;height:128px;border-radius:10px;border:1px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink-faint);font-size:calc(12px * var(--fs));background:var(--line)}
+.fspk-head{flex:1 1 200px;min-width:0}
+.fspk-title{font-size:calc(19px * var(--fs));font-weight:600;line-height:1.3;word-break:break-word}
+.fspk-novel{font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px;word-break:break-word}
+.fspk-author{font-size:calc(13px * var(--fs));margin-top:6px;word-break:break-word}
+.fspk-badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.fspk-badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:calc(11px * var(--fs));background:var(--line);color:var(--ink)}
+.fspk-badge-warn{background:#f0ad4e;color:#2b1c00}
+.fspk-badge-mature{background:var(--danger);color:#fff;font-weight:600}
+.fspk-badge-plain{background:var(--line)}
+.fspk-summary{margin-top:10px;font-size:calc(13px * var(--fs));line-height:1.55;color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.fspk-section{margin-top:14px}
+.fspk-sect{font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:6px}
+.fspk-wall{display:flex;flex-wrap:wrap;gap:6px}
+.fspk-chip{display:inline-flex;flex-direction:column;align-items:flex-start;gap:1px;max-width:100%;padding:5px 10px;border-radius:10px;background:var(--line);font-size:calc(13px * var(--fs))}
+.fspk-chip b{font-weight:600;word-break:break-word}
+.fspk-chip i{font-style:normal;color:var(--ink-faint);font-size:calc(11px * var(--fs));word-break:break-word}
+.fspk-chip-more{justify-content:center;color:var(--ink-faint)}
+.fspk-empty{color:var(--ink-faint);font-size:calc(13px * var(--fs))}
+.fspk-risks{margin:0;padding-left:18px;font-size:calc(13px * var(--fs));line-height:1.6;color:var(--ink)}
+.fspk-risks li{word-break:break-word}
+.fspk-note{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--line);font-size:calc(12px * var(--fs));line-height:1.55;color:var(--ink-faint)}
+.fspk-actions{display:flex;gap:10px;margin-top:14px}
+.fspk-actions .btn{flex:1}
+.fspk-importbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 4px}
+.fspk-importhint{font-size:calc(12px * var(--fs));color:var(--ink-faint)}
+/* M8 剧本包书库卡片：删除按钮用弱红色，和「改名」同一排（.bw-ops 已 flex-wrap） */
+.bw-del{color:var(--danger);border-color:var(--danger)}

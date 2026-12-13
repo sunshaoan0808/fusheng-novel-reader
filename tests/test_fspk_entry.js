@@ -1,0 +1,173 @@
+/* M5 剧本包 Android 入口回归（剧本包传播 MVP）
+ * 覆盖：拉取式 pending 包分块拼装（info → chunk* → clear）、长度/超限/错误码处理、
+ *       文件入口 importFile/importBytes 走 M4 parsePack、书库入口条（data-* 无 onclick）、
+ *       Android 侧静态断言：VIEW/SEND intent-filter、mimeType、pathPattern、singleTop、
+ *       onNewIntent/冷启动读取、fspkPendingInfo/Chunk/Clear、20MB 限额、脚本加载顺序。
+ * 零依赖：不装 Android SDK，Java/XML 只做源码级断言（真机验收项见阶段报告）。 */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const M = require("../www/js/fspk_manifest.js");
+const E = require("../www/js/fspk_export.js");
+const ENTRY = require("../www/js/fspk_entry.js");
+
+let pass = 0, fail = 0;
+const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
+const eq = (n, a, b) => t(n + " (got " + JSON.stringify(a) + ")", JSON.stringify(a) === JSON.stringify(b));
+const ROOT = path.resolve(__dirname, "..");
+const read = p => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+const b64 = u8 => Buffer.from(u8).toString("base64");
+
+/* ── 1. pending 拉取：info → chunk* → clear ── */
+function fakeBridge(parts, info, opts){
+  opts = opts || {};
+  const calls = { chunk: [], clear: 0 };
+  return {
+    calls,
+    bridge: {
+      fspkPendingInfo: () => (typeof info === "function" ? info() : (info === "" ? "" : JSON.stringify(info))),
+      fspkPendingChunk: seq => {
+        calls.chunk.push(seq);
+        if (opts.override) return opts.override(seq, parts);
+        return seq < parts.length ? b64(parts[seq]) : null;
+      },
+      fspkPendingClear: () => { calls.clear++; }
+    }
+  };
+}
+
+(async () => {
+  const total = 768 * 1024 * 2 + 12345;
+  const payload = new Uint8Array(total);
+  for (let i = 0; i < total; i++) payload[i] = (i * 17 + 3) & 0xFF;
+  const parts = [
+    payload.subarray(0, 768 * 1024),
+    payload.subarray(768 * 1024, 768 * 1024 * 2),
+    payload.subarray(768 * 1024 * 2)
+  ];
+  const f1 = fakeBridge(parts, { name: "ava.qinganlu.fusheng.zip", size: total });
+  const got = await ENTRY.pullPendingPack(f1.bridge);
+  eq("pending 文件名", got.name, "ava.qinganlu.fusheng.zip");
+  eq("pending 字节数", got.bytes.length, total);
+  t("pending 拼回内容一致", Buffer.compare(Buffer.from(got.bytes), Buffer.from(payload)) === 0);
+  eq("按顺序拉块，末尾多探一次取 null", f1.calls.chunk, [0, 1, 2, 3]);
+  eq("拉完清理一次", f1.calls.clear, 1);
+
+  /* 无待导入包 */
+  const f2 = fakeBridge([], "");
+  eq("没有 pending 返回 null", await ENTRY.pullPendingPack(f2.bridge), null);
+  eq("无 pending 不调 chunk", f2.calls.chunk.length, 0);
+  eq("无 pending 不调 clear", f2.calls.clear, 0);
+
+  /* 无桥 → null（浏览器环境） */
+  eq("无桥返回 null", await ENTRY.pullPendingPack(null), null);
+  eq("桥缺 fspkPendingInfo → null", await ENTRY.pullPendingPack({}), null);
+
+  /* 分块长度与声明不符 → 拒 + 清理 */
+  const f3 = fakeBridge([payload.subarray(0, 100)], { name: "x", size: 1000 });
+  let e3 = null;
+  try { await ENTRY.pullPendingPack(f3.bridge); } catch (e) { e3 = e; }
+  t("长度不符被拒", !!e3 && e3.code === "E_PENDING_SIZE");
+  eq("长度不符仍清理", f3.calls.clear, 1);
+
+  /* 单块累计超过声明 → 节流拒 */
+  const f4 = fakeBridge([payload.subarray(0, 500), payload.subarray(500, 2000)], { name: "x", size: 1000 });
+  let e4 = null;
+  try { await ENTRY.pullPendingPack(f4.bridge); } catch (e) { e4 = e; }
+  t("累计超过声明被拒", !!e4 && e4.code === "E_PENDING_SIZE");
+
+  /* 原生报 too_large → 中文提示 + 清理 */
+  const f5 = fakeBridge([], { error: "too_large" });
+  let e5 = null;
+  try { await ENTRY.pullPendingPack(f5.bridge); } catch (e) { e5 = e; }
+  t("too_large 报错", !!e5 && /20MB/.test(e5.message));
+  eq("too_large 清理暂存", f5.calls.clear, 1);
+
+  /* 声明大小超 20MB → 拒 */
+  const f6 = fakeBridge([], { name: "x", size: M.LIMITS.PACK_BYTES + 1 });
+  let e6 = null;
+  try { await ENTRY.pullPendingPack(f6.bridge); } catch (e) { e6 = e; }
+  t("声明超 20MB 被拒", !!e6 && e6.code === "E_PENDING_SIZE");
+
+  /* chunk 抛错 → 清理 */
+  const f7 = fakeBridge(parts, { name: "x", size: total }, { override: () => { throw new Error("桥坏了"); } });
+  let e7 = null;
+  try { await ENTRY.pullPendingPack(f7.bridge); } catch (e) { e7 = e; }
+  t("分块抛错被拒", !!e7 && e7.code === "E_PENDING_CHUNK");
+  eq("分块抛错仍清理", f7.calls.clear, 1);
+
+  /* ── 2. 文件入口 → parsePack（复用 M2 导出包） ── */
+  const book = {
+    run: { run_id: "qinganlu", novel: "清安录", characters: ["凌安"], openings: {}, foreshadowing: [] },
+    cards: [{ name: "凌安", fields: { core_identity: "修仙者" } }],
+    worldcard: null, plot: {}, images: []
+  };
+  const pack = await E.buildPack(book, { authorName: "ava", now: "2026-12-13T00:00:00Z" });
+  const res = await ENTRY.importBytes(pack.bytes, { fileName: pack.fileName });
+  eq("importBytes→manifest.title", res.manifest.title, pack.manifest.title);
+  eq("importBytes 记录来源文件名", res.fileName, pack.fileName);
+  eq("importBytes files Map 完整", res.files.size, pack.manifest.files.length);
+
+  const fakeFile = { name: pack.fileName, size: pack.bytes.length,
+                     arrayBuffer: () => Promise.resolve(pack.bytes.buffer.slice(pack.bytes.byteOffset, pack.bytes.byteOffset + pack.bytes.byteLength)) };
+  const res2 = await ENTRY.importFile(fakeFile);
+  eq("importFile→manifest.id", res2.manifest.id, pack.manifest.id);
+
+  let e8 = null;
+  try { await ENTRY.importFile({ name: "big.zip", size: M.LIMITS.PACK_BYTES + 1, arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)) }); }
+  catch (e) { e8 = e; }
+  t("超大文件在读取前被拒", !!e8 && e8.code === "E_PACK_TOO_LARGE");
+
+  let e9 = null;
+  try { await ENTRY.importBytes(new TextEncoder().encode("not a pack"), {}); } catch (e) { e9 = e; }
+  t("非包字节被 parsePack 拒", !!e9 && e9.code === "E_NOT_FSPK");
+
+  /* ── 3. 书库入口条：data-* + 无 onclick ── */
+  const bar = ENTRY.importBarHTML();
+  t("入口条含按钮文案", bar.indexOf("导入剧本包") > 0);
+  t("按钮只挂 data-fspk-import=pick", /data-fspk-import="pick"/.test(bar));
+  t("隐藏 file input 限定后缀", /<input type="file" id="fspk_file" accept="\.fusheng,\.fusheng\.zip,\.zip"/.test(bar));
+  t("入口条不拼 onclick", bar.indexOf("onclick") < 0);
+  const entrySrc = read("www/js/fspk_entry.js");
+  t("entry 模块无 onclick 属性拼接", entrySrc.indexOf("onclick=") < 0);
+  t("file input 走委托（change 监听 id=fspk_file）",
+    /addEventListener\("change"/.test(entrySrc) && /el\.id !== "fspk_file"/.test(entrySrc));
+
+  /* ── 4. Android 静态断言（M5） ── */
+  const manifest = read("android/AndroidManifest.xml");
+  const java = read("android/src/com/ling/novelreader/MainActivity.java");
+  const html = read("www/index.html");
+  const shelf = read("www/js/app_shelf.js");
+
+  t("Manifest: VIEW intent-filter", /android.intent.action.VIEW/.test(manifest));
+  t("Manifest: SEND intent-filter", /android.intent.action.SEND/.test(manifest));
+  t("Manifest: application/zip", /android:mimeType="application\/zip"/.test(manifest));
+  t("Manifest: application/octet-stream", /android:mimeType="application\/octet-stream"/.test(manifest));
+  t("Manifest: pathPattern .fush·eng（双反斜杠转义）", /android:pathPattern="\.\*\\\\\.fusheng\.\*"/.test(manifest));
+  t("Manifest: content/file scheme", /android:scheme="content"/.test(manifest) && /android:scheme="file"/.test(manifest));
+  t("Manifest: singleTop（复用实例走 onNewIntent）", /android:launchMode="singleTop"/.test(manifest));
+  t("Manifest: 启动器 filter 保留", /android.intent.category.LAUNCHER/.test(manifest));
+
+  t("Java: onNewIntent 处理热启动", /protected void onNewIntent\(Intent intent\)/.test(java));
+  t("Java: 冷启动读取 getIntent()", /handleIncomingIntent\(getIntent\(\)\)/.test(java));
+  t("Java: onPageFinished 通知 JS", /public void onPageFinished\(/.test(java) && /notifyFspkPending\(\)/.test(java));
+  t("Java: VIEW 与 SEND 都取 data/EXTRA_STREAM", /Intent.ACTION_SEND.equals\(action\)/.test(java)
+    && /getParcelableExtra\(Intent.EXTRA_STREAM\)/.test(java));
+  t("Java: content:// 用 ContentResolver 读", /getContentResolver\(\)\.openInputStream\(uri\)/.test(java));
+  t("Java: 导入上限 20MB", /FSPK_IMPORT_MAX = 20L \* 1024 \* 1024/.test(java));
+  t("Java: 超限拒绝（too_large）", /fspkPendingError = "too_large"/.test(java));
+  t("Java: 读文件失败/空包有错误码", /"read_failed"/.test(java) && /"empty"/.test(java));
+  t("Java: 拉取式 info/chunk/clear", /public String fspkPendingInfo\(/.test(java)
+    && /public String fspkPendingChunk\(/.test(java) && /public void fspkPendingClear\(/.test(java));
+  t("Java: 显示名清洗（防路径字符）", /name\.replaceAll\("\[\^\\\\w\.\\\\-\]", "_"\)/.test(java));
+  t("Java: 只收 content/file scheme", /"content"\.equals\(scheme\) \|\| "file"\.equals\(scheme\)/.test(java));
+
+  t("index.html: fspk_import 在 fspk_entry 之前", html.indexOf("js/fspk_import.js") > 0
+    && html.indexOf("js/fspk_import.js") < html.indexOf("js/fspk_entry.js"));
+  t("app_shelf 拼接导入入口条", /fspkImportBarHTML/.test(shelf));
+  t("app_shelf 未新增 onclick 拼接包字段", !/onclick=[^>]*fspkImportBarHTML/.test(shelf));
+
+  console.log("\n" + pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
