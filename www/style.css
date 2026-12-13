@@ -205,6 +205,13 @@
 }
 *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
 html,body{height:100%;}
+/* 2026-12-14 底栏触摸越界（真机 v137）：
+   任何页内元素横向溢出都会把布局视口撑宽（390/495px），移动端随即进入
+   shrink-to-fit + 横向可平移状态：position:fixed 的底栏被排到视觉视口之外，
+   而命中测试仍按布局坐标算 —— 长按拖动时整条底栏"滑走"，点按落到页内按钮。
+   这里既修具体溢出源（下方 .storow-wrap / .megrid），也在根上禁止文档横滑。 */
+html{overflow-x:hidden;} /* 旧 WebView 无 clip：hidden 兜底 */
+@supports (overflow-x: clip){ html{overflow-x:clip;} }
 body{
   margin:0; background:var(--bg); color:var(--ink);
   font-family:var(--sans);
@@ -223,16 +230,21 @@ body{
 }
 #title{font-family:var(--serif); font-size:calc(21px * var(--fs)); letter-spacing:.14em; color:var(--gold-soft); font-weight:700;}
 #sub{display:block; font-size:calc(12px * var(--fs)); color:var(--ink-dim); letter-spacing:.06em; margin-top:2px;}
-#view{flex:1; padding:14px 14px calc(76px + env(safe-area-inset-bottom));}
+/* 隔离层叠上下文：页内 transform / z-index 动画子元素不得盖住底栏命中区 */
+#view{flex:1; position:relative; z-index:0; padding:14px 14px calc(76px + env(safe-area-inset-bottom));}
 
 /* 底部导航 */
 #mainnav{
-  position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
+  /* 居中原先靠 left:50% + translateX(-50%)：fixed + transform 在移动端
+     视口平移/缩放时命中矩形与实际绘制会错位（真机 v137）。改成左右贴边 +
+     margin 居中，不再对常驻导航施加 transform。 */
+  position:fixed; bottom:0; left:0; right:0; margin:0 auto; width:100%; max-width:640px;
   display:flex; background:var(--nav-bg); backdrop-filter:var(--mat-chrome); -webkit-backdrop-filter:var(--mat-chrome);
   border-top:1px solid var(--line-soft); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); z-index:var(--z-nav);
-  /* P0-28：字号档位放大后（--fs 1.3），6 个标签的内容宽度会超过 348px。
-     标签不折行、不压缩，放不下时整条横滑 —— 折行会把底栏撑成 75px 两行 */
-  overflow-x:auto; scrollbar-width:none;
+  /* 底栏是常驻点击面，不是滚动面：禁止从底栏发起的横滑/缩放/文字选择，
+     避免长按「我的」把页面或底栏自己拖走。 */
+  overflow-x:hidden; scrollbar-width:none;
+  touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
 }
 #mainnav::-webkit-scrollbar{display:none;}
 #mainnav button{
@@ -1122,6 +1134,9 @@ border-radius:var(--r-xl); padding:28px 24px 20px; text-align:center;}
 padding:6px 0; border-bottom:1px solid var(--line-soft);}
 .storow span:last-child{white-space:nowrap; margin-left:12px; flex-shrink:0;}
 .storow:last-of-type{border-bottom:0;}
+/* 长文案行（如保留策略）：右侧值允许折行，不许以 nowrap 把整页撑出横向溢出 */
+.storow-wrap{gap:0 12px;}
+.storow-wrap span:last-child{white-space:normal; text-align:right; margin-left:12px; flex-shrink:1; min-width:0; overflow-wrap:anywhere;}
 .ctxnum{white-space:nowrap; color:var(--ink-faint);}
 .ctxmem.hot{color:var(--hot);}
 .ctxlore{margin-top:4px; color:var(--gold-soft); font-size:calc(12px * var(--fs));

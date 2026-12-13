@@ -1096,7 +1096,7 @@ function storageHealthRows(){
 let limRow = "";
 try{
 if(typeof RP_LIMITS !== "undefined"){
-limRow = `<div class="storow"><span>保留策略</span><span>平行存档 ≤ ${RP_LIMITS.savesMax()} 份 · 记忆备份 ≤ ${RP_LIMITS.soulBakMax()} 份（超出自动清理最旧）</span></div>`;
+limRow = `<div class="storow storow-wrap"><span>保留策略</span><span>平行存档 ≤ ${RP_LIMITS.savesMax()} 份 · 记忆备份 ≤ ${RP_LIMITS.soulBakMax()} 份（超出自动清理最旧）</span></div>`;
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let healthRow = "";
