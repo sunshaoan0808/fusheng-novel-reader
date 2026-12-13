@@ -20,6 +20,17 @@ function getSaves(){
 try{ const s = JSON.parse(savesStoreGet(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
 catch(e){ return []; }
 }
+/* B7: 平行存档保留上限。所有写点先过这里：超上限裁掉最旧的几份并明确提示，
+ * 不再无限增长（审计 §4.1：nd_saves_ 是纯增量、无任何清理入口的键族）。
+ * keepId 传入刚写的档 id（当前分支源由 setBranchSrc 另行保护）。 */
+function savesPrune(ss, keepId){
+try{
+if(typeof RP_LIMITS === "undefined") return 0;
+const r = RP_LIMITS.pruneSaves(ss, null, keepId == null ? [] : [keepId]);
+if(r.pruned) rpToast("存档已达上限 " + r.pruned + " 份已清理，保留最新 " + RP_LIMITS.savesMax() + " 份");
+return r.pruned;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); return 0; }
+}
 /* ============ P1-5: 平行存档故事树: 分支来源(按聊天维度记) ============ */
 const BRANCH_KEY = "nd_branchsrc";
 const getBranchSrc = ()=>{ try{ return JSON.parse(localStorage.getItem(BRANCH_KEY)) || {}; }catch(e){ return {}; } };
@@ -353,6 +364,7 @@ history: _bkHist,
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
 plot: getPlot()};
 ss.push(slot);
+if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("自动备份失败", "请先手动新建存档。"); return; }
 let memSnap = null;
@@ -397,6 +409,7 @@ mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap
 trav: currentTravSnap(),
 plot: getPlot()};
 ss.push(slot);
+if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 setBranchSrc(k, id); /* 新存档成为当前分支位置, 下次存档继续从这里分叉 */
@@ -422,6 +435,7 @@ history: current,
 mem: currentMemSnap(),
 trav: currentTravSnap(),
 plot: getPlot()});
+if(typeof savesPrune === "function") savesPrune(ss, snapshotId); /* B7 上限裁剪 */
 const sk = savesKey(), raw = JSON.stringify(ss);
 savesStoreSet(sk, raw);
 /* savesStoreSet 内部会记录存储异常；读回不一致同样视为快照失败，绝不继续覆盖。 */
@@ -570,6 +584,7 @@ history: tail,
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
 plot: getPlot()};
 ss.push(slot);
+if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 const stateR = restoreStateForRewind(h, idx);
