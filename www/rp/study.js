@@ -2290,6 +2290,8 @@ function newSession(now, lessonId, opts){
     crew: null,               /* v7：编组（陪练/考官/记录员，主讲运行时取现有导师） */
     exam: null,               /* v7：当前考官变式题 */
     exams: [],                /* v7：变式题作答记录（不参与知识点状态） */
+    deferredSteps: [],        /* P1-04 无模型/待判时挂起的开放题步 */
+    passedStepIds: [],        /* P1-04 已正常通过的步（补答推进时跳过） */
     checkins: []              /* v10：习惯目标的打卡日期（YYYY-MM-DD，去重升序） */
   };
 }
@@ -2315,6 +2317,8 @@ function normalize(s, lesson){
     if(STATES.indexOf(x.state) < 0) x.state = "new";
   });
   s.evidence = Array.isArray(s.evidence) ? s.evidence : [];
+  s.deferredSteps = Array.isArray(s.deferredSteps) ? s.deferredSteps.filter(function(d){ return d && d.kpId && d.stepId; }) : [];
+  s.passedStepIds = Array.isArray(s.passedStepIds) ? s.passedStepIds : [];
   s.reviews = Array.isArray(s.reviews) ? s.reviews : [];
   /* v19：短课范围 / 课次状态 / 持久对话与援助历史；旧进度按整课兼容。 */
   s.selectedKpIds = normalizeScope(lesson, s.selectedKpIds);
@@ -4413,6 +4417,8 @@ function kpStateOf(s, kpId, now){
 function ensureSessionCollections(s){
   if(!Array.isArray(s.messages)) s.messages = [];
   if(!Array.isArray(s.aids)) s.aids = [];
+  if(!Array.isArray(s.deferredSteps)) s.deferredSteps = [];
+  if(!Array.isArray(s.passedStepIds)) s.passedStepIds = [];
 }
 function pushMessage(s, m){
   ensureSessionCollections(s);
@@ -4503,6 +4509,8 @@ function record(s, step, answerText, verdict, mode, now, extra){
 
 function complete(s, now, opts){
   opts = opts || {};
+  ensureSessionCollections(s);
+  if(s.deferredSteps.length) return; /* P1-04 仍欠判：禁止结算/日记/群复盘 */
   if(s.completedAt) return; /* 同一次完成只结算一次（复习卡与日记都不重复） */
   if(s.runCompletedAt && !s.completedAt) return;
   var L = lessonOf(s);
@@ -4548,35 +4556,156 @@ function complete(s, now, opts){
   if(L.goalType === "creative") queueCritique(L.id, now);
 }
 
+/* P1-04 纯游标移动：只动 kpIndex/stepIndex/phase，不写 derived/建卡/complete。
+ * advance（过关）与 deferStudyStep（换点）共用；跳过已通过且未挂起的步。 */
+function moveCursor(s){
+  var kps = runKpsOf(s);
+  ensureSessionCollections(s);
+  var guard = 0;
+  while(guard++ < 200){
+    var kp = kps[s.kpIndex];
+    if(!kp) return null;
+    if(s.stepIndex + 1 < kp.steps.length){
+      s.stepIndex++;
+    } else if(s.kpIndex + 1 < kps.length){
+      s.kpIndex++;
+      s.stepIndex = 0;
+    } else return null;
+    s.phase = "ask";
+    var cur = currentStep(s);
+    var deferred = s.deferredSteps.some(function(d){ return d.stepId === cur.id; });
+    if(s.passedStepIds.indexOf(cur.id) < 0 || deferred) return cur;
+  }
+  return null;
+}
 function advance(s, now){
   var L = lessonOf(s);
   var kps = runKpsOf(s);
   var kp = currentKp(s);
   var ks = s.kps[kp.id];
+  ensureSessionCollections(s);
   try{ noteActivity(s.lessonId, 1, now); }catch(e){ /* 活动统计失败不影响判分 */ }
-  if(s.stepIndex + 1 < kp.steps.length){
-    s.stepIndex++;
-    s.phase = "ask";
-    ks.hints = 0; /* 提示层级按步计：换步必须归零，不能把上一问的层级带进下一问。 */
-    if(ks.state !== "derived" && ks.state !== "hinted") ks.state = "asking";
-    s.lastExplain = null;
-    return { kpDone: false, lessonDone: false };
+  var lastStep = s.stepIndex + 1 >= kp.steps.length;
+  var kpDeferred = s.deferredSteps.some(function(d){ return d.kpId === kp.id; });
+  if(lastStep && !kpDeferred){
+    ks.state = ks.explained ? "hinted" : "derived";
+    /* P0-07：单个 KP 走完就入复习队列，不等整章 complete；重复推进不重复建卡。 */
+    ensureReviewCard(s, L, kp, now);
   }
-  ks.state = ks.explained ? "hinted" : "derived";
-  /* P0-07：单个 KP 走完就入复习队列，不等整章 complete；重复推进不重复建卡。 */
-  ensureReviewCard(s, L, kp, now);
-  var next = s.kpIndex + 1;
-  if(next < kps.length){
-    s.kpIndex = next;
-    s.stepIndex = 0;
-    s.phase = "ask";
-    s.kps[kps[next].id].state = "asking";
-    s.kps[kps[next].id].hints = 0;
+  var movedTo = moveCursor(s);
+  if(movedTo){
+    var nks = s.kps[currentKp(s).id];
+    if(nks){ nks.hints = 0; if(nks.state !== "derived" && nks.state !== "hinted") nks.state = "asking"; }
     s.lastExplain = null;
-    return { kpDone: true, lessonDone: false };
+    return { kpDone: lastStep, lessonDone: false };
+  }
+  if(s.deferredSteps.length){
+    /* 全部走过但仍欠判：已浏览待判，暂停保存，不结算。 */
+    s.phase = "done";
+    s.pausedAt = now;
+    s.runStatus = "paused";
+    s.pausePoint = { kpId: kp.id, stepId: currentStep(s).id, kpIndex: s.kpIndex,
+      stepIndex: s.stepIndex, phase: "done", prompt: "已浏览，待判 " + s.deferredSteps.length };
+    return { kpDone: true, lessonDone: false, browsed: true };
   }
   complete(s, now);
   return { kpDone: true, lessonDone: true };
+}
+/* P1-04 换点：仅开放题（ask/verify），跳过不产生正确证据、不清原答、不计掌握。 */
+function deferStudyStep(lessonId, now, opts){
+  now = now == null ? Date.now() : now;
+  opts = opts || {};
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  if(runDone(s)) return { ok: false, error: "本次课已经结束。" };
+  if(s.phase === "done") return { ok: false, error: "已浏览完，请从待补列表回某一问。" };
+  if(s.phase === "exam" || s.exam) return { ok: false, error: "考官变式题不能换点。" };
+  if(judgeLocks[attemptKeyOf(s)]) return { ok: false, error: "判分进行中，等结果回来再换点。" };
+  var L = lessonOf(s);
+  var kp = currentKp(s), step = currentStep(s);
+  if(!kp || !step) return { ok: false, error: "当前没有可换的题。" };
+  if(opts.kpId && opts.kpId !== kp.id) return { ok: false, error: "页面已不在这一问，请刷新后再换点。" };
+  if(opts.stepId && opts.stepId !== step.id) return { ok: false, error: "页面已不在这一问，请刷新后再换点。" };
+  var rule = (s.phase === "verify" && step.verify) ? step.verify.expect : step.expect;
+  if(!rule || rule.type !== "open") return { ok: false, error: "只有开放题可以先换下一问；这道题有确定答案。" };
+  var latest = null;
+  (s.evidence || []).forEach(function(e){
+    if(e && e.stepId === step.id && e.kpId === kp.id) latest = e;
+  });
+  var exists = s.deferredSteps.some(function(d){ return d.kpId === kp.id && d.stepId === step.id; });
+  if(!exists){
+    s.deferredSteps.push({
+      kpId: kp.id, kpTitle: kp.title, stepId: step.id,
+      kpIndex: s.kpIndex, stepIndex: s.stepIndex,
+      phase: s.phase === "verify" ? "verify" : "ask",
+      lessonRunId: s.lessonRunId, kpVersion: parseInt(L.kpVersion, 10) || 0,
+      attemptId: latest ? String(latest.attemptId || "") : "", at: now
+    });
+  }
+  var movedTo = moveCursor(s);
+  var browsed = false;
+  if(!movedTo){
+    browsed = true;
+    s.phase = "done";
+    s.pausedAt = now;
+    s.runStatus = "paused";
+    s.pausePoint = { kpId: kp.id, stepId: step.id, kpIndex: s.kpIndex, stepIndex: s.stepIndex,
+      phase: "done", prompt: "已浏览，待判 " + s.deferredSteps.length };
+  } else {
+    s.lastExplain = null;
+    var nks = s.kps[currentKp(s).id];
+    if(nks && nks.state !== "derived" && nks.state !== "hinted") nks.state = "asking";
+  }
+  var w = save(s);
+  return { ok: true, browsed: browsed, deferred: clone(s.deferredSteps),
+    deferredCount: s.deferredSteps.length, state: s, durableSaved: w.durableSaved,
+    prompt: browsed ? "已浏览，待判 " + s.deferredSteps.length : currentPrompt(s),
+    feedback: browsed
+      ? "已浏览，待判 " + s.deferredSteps.length + "。配好模型后从待补列表回某一问补答；原答都留着。"
+      : "先换下一问。这一问已进待补列表，原答保留，不算通过。" };
+}
+function resumeDeferredStep(lessonId, kpId, stepId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  var d = s.deferredSteps.filter(function(x){
+    return (!kpId || x.kpId === kpId) && (!stepId || x.stepId === stepId);
+  })[0];
+  if(!d) return { ok: false, error: "待补列表里没有这一问。" };
+  if(d.lessonRunId && d.lessonRunId !== s.lessonRunId)
+    return { ok: false, error: "这一问属于上一次课次，不能在当前课次补答。" };
+  var kps = runKpsOf(s);
+  var ki = -1;
+  kps.forEach(function(k, i){ if(k.id === d.kpId) ki = i; });
+  if(ki < 0) return { ok: false, error: "这一问不在本次课次范围内。" };
+  var si = -1;
+  (kps[ki].steps || []).forEach(function(st, i){ if(st.id === d.stepId) si = i; });
+  if(si < 0) return { ok: false, error: "这一问的步骤已经不存在。" };
+  s.kpIndex = ki;
+  s.stepIndex = si;
+  s.phase = d.phase === "verify" ? "verify" : "ask";
+  s.pausedAt = 0;
+  s.pausePoint = null;
+  if(!runDone(s)) s.runStatus = "active";
+  s.activeSince = now;
+  var w = save(s);
+  return { ok: true, state: s, durableSaved: w.durableSaved, prompt: currentPrompt(s),
+    deferred: clone(s.deferredSteps) };
+}
+function returnToAsk(lessonId, now){
+  now = now == null ? Date.now() : now;
+  var s = readSession(lessonId || readActiveId());
+  if(!s) return { ok: false, error: "课程进度不存在。" };
+  ensureSessionCollections(s);
+  if(s.phase === "verify"){
+    s.phase = "ask";
+    var w = save(s);
+    return { ok: true, state: s, durableSaved: w.durableSaved, prompt: currentPrompt(s) };
+  }
+  if(s.deferredSteps.length) return resumeDeferredStep(lessonId, null, null, now);
+  return { ok: false, error: "当前已经在原问。" };
 }
 
 /* ---------- v7：考官变式题状态 ---------- */
@@ -5056,6 +5185,9 @@ function finishAnswer(now, s, step, text, phase, j, llmTried, llmFallback, llmVe
   var moved = null;
   var timedOut = !!meta.timedOut;
   if(verdict === "correct"){
+    ensureSessionCollections(s);
+    if(s.passedStepIds.indexOf(step.id) < 0) s.passedStepIds.push(step.id);
+    s.deferredSteps = s.deferredSteps.filter(function(d){ return d.stepId !== step.id; });
     if(phase === "ask") ks.attempts++;
     if(phase === "verify"){ ks.verified = true; ks.state = "hinted"; }
     else if(ks.state !== "derived") ks.state = ks.explained ? "hinted" : "asking";
@@ -7127,6 +7259,9 @@ return {
   markReviewRevealed: markReviewRevealed,
   canGraduate: canGraduate,
   reactivateReview: reactivateReview,
+  deferStudyStep: deferStudyStep,
+  resumeDeferredStep: resumeDeferredStep,
+  returnToAsk: returnToAsk,
   reviewTaskOf: reviewTaskOf,
   masteredCount: masteredCount,
   unfinishedLesson: unfinishedLesson,

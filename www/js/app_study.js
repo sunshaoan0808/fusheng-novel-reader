@@ -2460,8 +2460,15 @@ function renderStudy(){
   /* 验证阶段也可以求助：按钮必须与 hint()/explain() 的实际能力一致。 */
   html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${busy || exam ? " disabled" : ""}>提示</button>`
     + `<button class="btn ghost" type="button" onclick="studyExplain()"${busy || exam ? " disabled" : ""}>直接讲</button>`
+    + (exam ? "" : `<button class="btn ghost" type="button" onclick="studyDefer()"${busy ? " disabled" : ""}>先换下一问</button>`)
+    + (phaseVerify ? `<button class="btn ghost" type="button" onclick="studyReturnAsk()"${busy ? " disabled" : ""}>回原问</button>` : "")
     + (L.goalType === "habit" ? "" : `<button class="btn ghost" type="button" onclick="studyTakeBreak()"${busy ? " disabled" : ""}>下课</button>`)
     + `</div>`;
+  if(Array.isArray(s.deferredSteps) && s.deferredSteps.length){
+    html += `<div class="study-deferred"><div class="hint">待补 ${s.deferredSteps.length} 问（原答已保留，配好模型后回某一问补答）</div>`
+      + s.deferredSteps.map(d => `<button type="button" class="btn ghost" onclick="studyResumeDeferred('${jq(d.kpId)}','${jq(d.stepId)}')">回「${esc(d.kpTitle || d.kpId)}」</button>`).join("")
+      + `</div>`;
+  }
   html += `<div class="study-foot">${exam ? "考官变式题 · " + esc(exam.kpTitle) : "第 " + (s.kpIndex + 1) + "/" + scopeKps.length + " 课点 · 当前状态：" + esc(ND_STUDY.STATE_LABELS[ND_STUDY.kpStateOf(s, kp.id, Date.now())] || "")}`
     + `${!exam && ks.attempts ? " · 已作答 " + ks.attempts + " 次" : ""}`
     + `${phaseVerify ? " · 讲解后验证（可求助）" : ""}</div>`;
@@ -2665,6 +2672,33 @@ window.studySubmit = async ()=>{
       if(__studyUI.mount === reviewMount && !studyBusyHere(cur) && cur && (cur.completedAt || cur.runCompletedAt)) renderStudy();
     }).catch(()=>{});
   }
+};
+window.studyDefer = ()=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.deferStudyStep) return;
+  const s = ND_STUDY.load();
+  if(studyBusyHere(s)) return;
+  let r = null;
+  try{ r = ND_STUDY.deferStudyStep(s.lessonId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? r.feedback : (r.error || "这一问不能换点。");
+  __studyUI.hint = "";
+  studyDraftClear(ND_STUDY.load());
+  renderStudy();
+};
+window.studyReturnAsk = ()=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.returnToAsk) return;
+  const s = ND_STUDY.load();
+  let r = null;
+  try{ r = ND_STUDY.returnToAsk(s.lessonId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? "已回原问，刚才的讲解和提示都留着。" : (r.error || "");
+  renderStudy();
+};
+window.studyResumeDeferred = (kpId, stepId)=>{
+  if(typeof ND_STUDY === "undefined" || !ND_STUDY.resumeDeferredStep) return;
+  const s = ND_STUDY.load();
+  let r = null;
+  try{ r = ND_STUDY.resumeDeferredStep(s.lessonId, kpId, stepId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  __studyUI.feedback = r.ok ? "已回到待补的这一问，确认后再提交补答。" : (r.error || "");
+  renderStudy();
 };
 window.studyHint = ()=>{
   if(typeof ND_STUDY === "undefined") return;
