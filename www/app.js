@@ -236,40 +236,40 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 + (hasKey ? "" : apiSecHTML)
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard()
 + `<h2 class="sec setsec">外观</h2>` + `
-<div class="setcard"><h3>${icon("palette",15)} 命名主题</h3>
+<div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
 <div class="kv">八套中式意象色板（夜间 3 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
 <div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>` + `
-<div class="setcard"><h3>${icon("type",15)} 字号</h3>
+<div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
-<div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 字体</h3>
+<div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",16)} 字体</h3>
 <div class="kv">内置开源字体（霞鹜文楷 / 思源宋体 / 马善政毛笔 / 得意黑），随包分发，离线可用。</div>
-<div id="fontcardsbox">${fontCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",15)} 文字阴影</h3>
+<div id="fontcardsbox">${fontCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",16)} 文字阴影</h3>
 <div class="kv">聊天正文、旁白与压图标题的文字阴影浓淡。设为「关」时聊天正文与气泡的阴影全部失效；壁纸花哨时调浓更看得清。</div>
-<div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("chat",15)} 对话样式</h3>
+<div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("chat",16)} 对话样式</h3>
 <div class="kv">角色的话怎么呈现：无框最沉浸（文字直接落在场景上），毛玻璃半透明融进壁纸，气泡区分最分明。</div>
-<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>` + `\n<div class="setcard"><h3>${icon("clapperboard",15)} 动效</h3>
+<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>` + `\n<div class="setcard"><h3>${icon("clapperboard",16)} 动效</h3>
 <div class="kv">整体动效风格与速度，纯本地，切换即时生效。</div>
-<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("image",15)} 全局壁纸</h3>
+<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>` + `<h2 class="sec setsec">游玩</h2>` + checkinCardHTML() + `
-<div class="setcard"><h3>${icon("check",15)} 成就</h3>
+<div class="setcard"><h3>${icon("check",16)} 成就</h3>
 <div class="kv">${typeof RP_ACHV!=="undefined" ? `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : ""}</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button></div></div>` + `<h2 class="sec setsec">AI 诊断</h2>
-<div class="setcard"><h3>${icon("chat",15)} 诊断日志（自主诊断飞轮）</h3>
+<div class="setcard"><h3>${icon("chat",16)} 诊断日志（自主诊断飞轮）</h3>
 <div class="kv">自动记录每一次 AI 调用的完整提示词、思考与答复（当前 ${aiLogN} 条，状态：${aiLogLabel}），可一键让 AI 分析问题、导出诊断包离线迭代。只存本机。${aiLogHintTxt}</div>
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>` + `<h2 class="sec setsec">安全</h2>
-<div class="setcard"><h3>${icon("check",15)} 应用锁</h3>
+<div class="setcard"><h3>${icon("check",16)} 应用锁</h3>
 <div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
 <div id="pinset" style="margin-top:8px"></div></div>` + (hasKey ? apiSecHTML : "")
 + `<div class="setcard" id="llm_roles_box"></div>` + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") +`<h2 class="sec setsec">RP 引擎</h2>
 <div class="setcard"><h3>基础</h3>
-<div class="field"><label>${icon("user",15)} 我的人设（全局）</label>
+<div class="field"><label>${icon("user",16)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>
 <div class="hint" id="persona_sum"></div></div>
 <div class="field"><label>Prompt 预设（人设分段组装顺序）</label>
 <select id="r_preset">${Object.keys(RP_PROMPT.PRESETS).map(k=>
 `<option value="${k}" ${getRpCfg().preset===k?"selected":""}>${RP_PROMPT.PRESETS[k].name} - ${RP_PROMPT.PRESETS[k].desc}</option>`).join("")}</select></div>
-<div class="field"><label>${icon("books",15)} 酒馆预设（ST 预设导入，控制整套 prompt 的组装顺序与指令）</label>
+<div class="field"><label>${icon("books",16)} 酒馆预设（ST 预设导入，控制整套 prompt 的组装顺序与指令）</label>
 <select id="r_stpreset"></select>
 <div class="hint">导入 SillyTavern 导出的预设 JSON（如 MoM 类预设）。启用后，聊天 prompt 按预设的条目顺序组装；留空则用上面的经典组装。</div>
 <div class="btnrow"><button class="btn ghost" onclick="document.getElementById('stpreset_file').click()">导入完整 ST 预设</button>
@@ -327,7 +327,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="hint">旧消息会逐渐从记忆中褪色，但你置顶 / 存入事件簿的记忆会一直保留。</div>
 <div class="hint">为什么TA会忘记东西？因为 AI 记忆有最大对话容量的限制，最近没提到的内容会出现失忆。为此你可以：置顶重要消息（长按消息）、填写本聊摘要、把关键事件设为永久记忆——这样即便近期未在对话中提到，TA 也会记住它们啦。</div>
 </div>
-<div class="setcard"><h3>${icon("clock",15)} 世界模拟 · 时间 / 天气 / 地理</h3>
+<div class="setcard"><h3>${icon("clock",16)} 世界模拟 · 时间 / 天气 / 地理</h3>
 <div class="field"><label><input id="r_ws_on" type="checkbox" style="width:auto"> 启用世界模拟（每会话独立时钟，随聊天自动流逝）</label></div>
 <div class="field"><label>时间推进：每 N 轮用户消息</label>
 <input id="r_ws_permsg" type="number" min="1" max="20" step="1" value=""></div>
@@ -341,7 +341,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="btnrow"><button class="btn" id="btn_save_rp_ws" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div>
 </div>
 
-<div class="setcard"><h3>${icon("clapperboard",15)} 导演系统 · 剧情节奏</h3>
+<div class="setcard"><h3>${icon("clapperboard",16)} 导演系统 · 剧情节奏</h3>
 <div class="field"><label><input id="r_dir_on" type="checkbox" style="width:auto"> 启用导演系统（幕后规划剧情节奏、抛事件，AI 扮演不受影响）</label></div>
 <div class="field"><label><input id="r_dir_npccast" type="checkbox" style="width:auto"> 配角调度（默认开；开=导演可点名剧本群像配角出场；关=不点名，配角不会临时登场）</label></div>
 <div class="field"><label><input id="r_dir_mode" type="checkbox" style="width:auto" ${(typeof RP_PLOTRUN!=="undefined" && RP_PLOTRUN.directorMode()==="free")?"checked":""} onchange="toggleDirectorModeRp(this)"> 导演档（走原著线）：开 = 自由档（节点间隙可原创小事件）/ 关 = 原著档（只走蓝图）</label>
@@ -362,7 +362,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 </div>
 
 <h2 class="sec setsec">通知</h2>
-<div class="setcard"><h3>${icon("bell",15)} 通知 · 角色召回</h3>
+<div class="setcard"><h3>${icon("bell",16)} 通知 · 角色召回</h3>
 <div class="field"><label><input id="r_notify_on" type="checkbox" style="width:auto"> 角色召回通知（App 从后台回到前台、且距上次聊天超过 N 小时，发一条本地通知）</label></div>
 <div class="field"><label>超过 N 小时未聊天则召回</label>
 <input id="r_notify_hours" type="number" min="1" max="168" step="1" value=""></div>
@@ -372,7 +372,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="btnrow"><button class="btn" id="btn_save_notify" data-label="保存通知设置" onclick="saveNotifyUI()">保存通知设置</button></div>
 </div>
 
-<div class="setcard"><h3>${icon("clock",15)} 角色主动消息 · 日常心跳</h3>
+<div class="setcard"><h3>${icon("clock",16)} 角色主动消息 · 日常心跳</h3>
 <div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 让角色偶尔主动找你说话（骰子决定发不发、发什么）</label></div>
 <div class="field"><label>大概隔多久掷一次骰子</label>
 <select id="r_hb_freq"></select></div>
@@ -1537,7 +1537,7 @@ __backAction = null;
   ${hintTimeline}
   <div class="travmodes travmodes-noseal">${modes.map(m=>`
     <div class="travmode${m.ok?"":" locked"}" ${m.ok?`onclick="travMode('${jq(m.id)}')"`:""}>
-      <div class="tm-icon">${icon(m.ic,26)}</div>
+      <div class="tm-icon">${icon(m.ic,24)}</div>
       <div class="tm-body"><div class="tm-name">${m.name}</div>
       <div class="tm-desc">${m.desc}</div></div>
       ${m.ok?`<div class="tm-go">›</div>`:`<div class="tm-desc">即将到来</div>`}
@@ -2243,7 +2243,7 @@ window.travEventPick = (i)=>{
   /* 高亮选中 */
   document.querySelectorAll("#travEventList .kvline").forEach((el,idx)=>{
     el.style.borderColor = idx===i ? "var(--gold-deep)" : "var(--line-soft)";
-    el.style.background = idx===i ? "rgba(212,162,78,.08)" : "";
+    el.style.background = idx===i ? "var(--gold-a08)" : "";
   });
   rpToast("已选事件");
 };
@@ -2477,7 +2477,7 @@ async function showTraverseChat(cfg){
   </div>
   <div class="scrim" id="scrim" onclick="toggleDrawer(false)"></div>
   <div class="drawer" id="drawer">
-  <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);travWsEditor()"><span class="dtile-ic" aria-hidden="true">${icon("scroll",22)}</span><span class="dtile-lb">世界状态</span></button><button class="dtile" onclick="toggleDrawer(false);travIdentityView()"><span class="dtile-ic" aria-hidden="true">${icon("user",22)}</span><span class="dtile-lb">我的身份</span></button><button class="dtile" onclick="toggleDrawer(false);travPartyView()"><span class="dtile-ic" aria-hidden="true">${icon("users",22)}</span><span class="dtile-lb">队伍</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",22)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",22)}</span><span class="dtile-lb">聊天壁纸</span></button></div>
+  <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);travWsEditor()"><span class="dtile-ic" aria-hidden="true">${icon("scroll",20)}</span><span class="dtile-lb">世界状态</span></button><button class="dtile" onclick="toggleDrawer(false);travIdentityView()"><span class="dtile-ic" aria-hidden="true">${icon("user",20)}</span><span class="dtile-lb">我的身份</span></button><button class="dtile" onclick="toggleDrawer(false);travPartyView()"><span class="dtile-ic" aria-hidden="true">${icon("users",20)}</span><span class="dtile-lb">队伍</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button></div>
   <h3>穿越</h3>
   <div id="chat_model_slot"></div>
   <button class="ditem" onclick="toggleDrawer(false);travRegexEditor()">${icon("type")} 正则替换</button>
@@ -2558,7 +2558,7 @@ function renderWsBar(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(st.items && st.items.length) parts.push("🎒"+st.items.length);
   if(st.flags && st.flags.ooc>0) parts.push(`<span class="ooc">出戏${st.flags.ooc}</span>`);
-  bar.innerHTML = `${icon("scroll",13)} <span class="wsline">${parts.join(" · ")||"世界状态"}</span>`
+  bar.innerHTML = `${icon("scroll",14)} <span class="wsline">${parts.join(" · ")||"世界状态"}</span>`
     + `<span style="float:right;opacity:.6">查看 ›</span>`;
 }
 window.travWsEditor = ()=>{
@@ -2577,7 +2577,7 @@ window.travWsEditor = ()=>{
   <div class="field"><label>剧情进度${RP_AIFILL.btn("wsProg","剧情进度","一句话概括当前剧情进展到哪了",_wsCtx)}</label><input id="wsProg" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px" value="${esc(st.progress||"")}"></div>
   <div class="btnrow" style="margin-top:8px"><button class="btn" onclick="travWsSave()">保存</button></div>
   </div>
-  <div class="card"><h3>${icon("clock",15)} 世界模拟</h3>
+  <div class="card"><h3>${icon("clock",16)} 世界模拟</h3>
   <div class="btnrow"><button class="btn ghost" onclick="simEditor()">调整时间 / 天气 / 地点</button></div>
   <div class="hint">每会话独立时钟，随聊天自动流逝；天气按季节流转；地点切换消耗移动时间。三者会注入 prompt，AI 叙述自动呼应。</div>
   </div>

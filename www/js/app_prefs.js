@@ -264,7 +264,7 @@ if(d == null) return `<div class="calcell pad"></div>`;
 const cls = "calcell" + (signed[d] ? " signed" : "") + (off === 0 && d === now.getDate() ? " today" : "");
 return `<div class="${cls}">${d}</div>`;
 }).join("") + `</div>`;
-return `<div class="setcard"><h3>${icon("calendar",15)} 每日签到</h3>`
+return `<div class="setcard"><h3>${icon("calendar",16)} 每日签到</h3>`
 + `<div class="kv">连续签到 <b style="color:var(--gold)">${st}</b> 天 · 累计 ${tot} 天${done ? " · 今日已签到" : ""}</div>`
 + `<div class="btnrow" style="margin-top:8px"><button class="btn"${done ? " disabled" : ""} onclick="checkinUI()">${done ? "今日已签到 ✓" : "签到"}</button></div>`
 + cal + `<div class="hint">纯本地纪念，无货币无奖励。</div></div>`;
@@ -301,7 +301,7 @@ let digits = "";
 const dots = ()=> [0,1,2,3].map(i=>`<span class="pdot${i<digits.length?" on":""}"></span>`).join("");
 const render = ()=>{
 ov.innerHTML = `<div class="pin-box">
-<div class="pin-title">${icon("lock",18)} 应用已锁定</div>
+<div class="pin-title">${icon("lock",20)} 应用已锁定</div>
 <div class="pin-dots">${dots()}</div>
 <div class="pin-pad">${[1,2,3,4,5,6,7,8,9,"",0,"del"].map(k=>
 k==="" ? `<span></span>`
@@ -756,7 +756,7 @@ log.innerHTML = h.map((m, idx)=>{
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
 /* 推剧情触发注记：居中显示，不占气泡 */
 if(m.pushNote){
-  return __sep + `<div class="pushnote">${icon("clapperboard",13)} 剧情推进</div>`;
+  return __sep + `<div class="pushnote">${icon("clapperboard",14)} 剧情推进</div>`;
 }
 /* 幕转场分隔卡：第 N 幕 + 前情提要，居中呈现，不占气泡 */
 if(m.stageDiv){
@@ -811,11 +811,11 @@ whoHTML = whoHTML.replace(/<\/div>\s*$/, proTag + "</div>");
 }
 let extra = "";
 const rateBtns = m.role==="assistant"
-? `<button class="${m.rating===1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},1)" aria-label="赞" aria-pressed="${m.rating===1?"true":"false"}">${icon("thumb-up",15)}</button>`
-+ `<button class="${m.rating===-1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},-1)" aria-label="踩" aria-pressed="${m.rating===-1?"true":"false"}">${icon("thumb-down",15)}</button>` : "";
+? `<button class="${m.rating===1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},1)" aria-label="赞" aria-pressed="${m.rating===1?"true":"false"}">${icon("thumb-up",16)}</button>`
++ `<button class="${m.rating===-1?"on":""}" onclick="event.stopPropagation();rateMsg(${jq(idx)},-1)" aria-label="踩" aria-pressed="${m.rating===-1?"true":"false"}">${icon("thumb-down",16)}</button>` : "";
 /* S-4 召回指示器：本条 AI 回复注入了记忆/世界书时，气泡工具条出现 🧠 角标 */
 const memBtn = (m.role==="assistant" && ((m.memHits&&m.memHits.length)||(m.loreHits&&m.loreHits.length)))
-? `<button onclick="event.stopPropagation();toggleMemHits(${jq(idx)})" title="这次想起了什么" aria-label="这次想起了什么">${icon("brain",15)}</button>` : "";
+? `<button onclick="event.stopPropagation();toggleMemHits(${jq(idx)})" title="这次想起了什么" aria-label="这次想起了什么">${icon("brain",16)}</button>` : "";
 /* 🧠 命中透明度：第一次出现时解释一次含义 */
 if(memBtn){ try{
   if(!localStorage.getItem("nd_memhit_tip")){

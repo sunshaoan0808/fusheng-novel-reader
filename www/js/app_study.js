@@ -1260,7 +1260,7 @@ function studyGoalDoneHTML(s, L, card){
   if(L.goalType === "creative" && card && card.critique){
     const c = card.critique;
     const label = c.verdict === "correct" ? "完成" : (c.verdict === "partial" ? "待打磨" : "未成稿");
-    h += `<h2 class="sec">考官点评</h2><div class="study-critique ${c.verdict === "correct" ? "ok" : ""}">`
+    h += `<h2 class="sec">考官点评</h2><div class="study-critique ${c.verdict === "correct" ? "ok" : ""}" role="status">`
       + `<div class="study-critique-t">考官 · ${esc(label)}${c.source === "llm" ? "" : "（模板点评）"}</div>`
       + `<div class="study-critique-b">${esc(c.feedback || "")}</div></div>`;
   }
@@ -2292,7 +2292,7 @@ function renderStudy(){
   const pg = ready ? ND_STUDY.progress(s) : { done: 0, total: 0 };
   const scopeKps = ready && typeof ND_STUDY.runKpsOf === "function" ? ND_STUDY.runKpsOf(s) : ((L && L.kps) || []);
   let html = `<button class="back" onclick="setNav('product')">${icon("back")} 返回书架</button>`;
-  html += `<div class="study-head"><div class="study-title">${esc(L ? L.title : "今日同修")}</div>`
+  html += `<div class="study-head"><h1 class="study-title">${esc(L ? L.title : "今日同修")}</h1>`
     + `<div class="study-meta">导师 ${esc(tutorName)}${ready ? " · 第 " + Math.min(s.kpIndex + 1, scopeKps.length) + "/" + scopeKps.length + " 课点 · " + pg.done + "/" + pg.total + " 步" : " · 教材课程"}`
     + `${st.ready ? " · 模型 " + esc(st.model) : ""}</div></div>`;
   html += studyToolsHTML(L, s);

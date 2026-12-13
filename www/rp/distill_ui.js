@@ -507,7 +507,7 @@ function stepDots(){
       /* 圆圈/字号比 style.css 的 .ds-dot/.ds-label 略放大（内联覆盖，不动样式表）；
        * 当前步再加一圈光晕 + 标签加粗，更醒目 */
       var dotStyle = "width:34px;height:34px;font-size:calc(14px * var(--fs))" +
-        (i === S.step ? ";box-shadow:0 0 0 3px rgba(212,162,78,.28)" : "");
+        (i === S.step ? ";box-shadow:0 0 0 3px var(--gold-a30)" : "");
       var labStyle = "font-size:calc(12px * var(--fs))" + (i === S.step ? ";font-weight:700" : "");
       return `<div class="dstep ${st}"><div class="ds-dot" style="${dotStyle}">${i < S.step ? "✓" : (i+1)}</div><div class="ds-label" style="${labStyle}">${l}</div></div>` +
         (i < labels.length - 1 ? `<div class="ds-line ${i < S.step ? "done" : ""}" style="margin-top:17px"></div>` : "");
@@ -982,7 +982,7 @@ function renderDiscover(){
   }
   var warnHtml = "";
   if(S.discovered.warnings && S.discovered.warnings.length){
-    warnHtml = `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e;background:rgba(240,173,78,.1);border:1px solid #f0ad4e;border-radius:6px;padding:8px;margin-bottom:12px">⚠️ ${S.discovered.warnings.map(esc).join("<br>")}</div>`;
+    warnHtml = `<div style="font-size:calc(12px * var(--fs));color:var(--warn);background:rgba(240,173,78,.1);border:1px solid var(--warn);border-radius:6px;padding:8px;margin-bottom:12px">⚠️ ${S.discovered.warnings.map(esc).join("<br>")}</div>`;
   }
   var total = S.discovered.length;
   var picked = selCount();
@@ -1229,7 +1229,7 @@ function renderDistill(){
       `<button class="btn primary" id="d_resume" style="flex:1">▶ 继续</button>` :
       `<button class="btn" id="d_pause" style="flex:1">⏸ 暂停</button>`;
     // 3600 次调用按 15s/次是 15 小时；只有"暂停"没有"中止"，误点一次就只能杀进程
-    abortBtn = `<button class="btn" id="d_abort" style="flex:1;color:#e74c3c">■ 中止</button>`;
+    abortBtn = `<button class="btn" id="d_abort" style="flex:1;color:var(--danger)">■ 中止</button>`;
   }
   return `<div class="card">
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">《${esc(run.fileName || run.novel || "")}》</div>
@@ -1291,8 +1291,8 @@ function pkgListHtml(pkgs, withDate){
   var bar = `<div class="btnrow" style="margin:8px 0">` +
     (selMode
       ? `<button class="btn" data-dact="pkgSelAll">全选</button>` +
-        `<button class="btn" data-dact="pkgDelSel" style="color:#e74c3c">删除所选 (${selN})</button>` +
-        `<button class="btn" data-dact="pkgDelAll" style="color:#e74c3c">删除全部</button>` +
+        `<button class="btn" data-dact="pkgDelSel" style="color:var(--danger)">删除所选 (${selN})</button>` +
+        `<button class="btn" data-dact="pkgDelAll" style="color:var(--danger)">删除全部</button>` +
         `<button class="btn primary" data-dact="pkgSelMode">完成</button>`
       : `<button class="btn" data-dact="backToUpload">＋ 蒸馏新书</button>` +
         `<button class="btn" data-dact="pkgSelMode">管理</button>`) +
@@ -1314,7 +1314,7 @@ function pkgListHtml(pkgs, withDate){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <div><div style="font-weight:600">${esc(pkgDisplayName(p.id, p.novel))}</div>
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">${meta}</div></div>
-        <button class="btn" data-dact="deletePackage" data-did="${escA(p.id)}" style="color:#e74c3c">删除</button>
+        <button class="btn" data-dact="deletePackage" data-did="${escA(p.id)}" style="color:var(--danger)">删除</button>
       </div></div>`;
   }).join("");
   return bar + rows;
@@ -1352,7 +1352,7 @@ function classicsShelfHtml(){
 function renderPackages(){
   var pkgs = DISTILL_PACKAGE.listPackages();
   if(!pkgs.length) return classicsShelfHtml() + `<div class="empty">还没有剧本包</div>`;
-  var citeWarn = S.citationWarnings ? `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e;margin:8px 0">⚠️ ${esc(S.citationWarnings)}</div>` : "";
+  var citeWarn = S.citationWarnings ? `<div style="font-size:calc(12px * var(--fs));color:var(--warn);margin:8px 0">⚠️ ${esc(S.citationWarnings)}</div>` : "";
   return classicsShelfHtml() + `<h2 class="sec">剧本包 (${pkgs.length})</h2>` + citeWarn + pkgListHtml(pkgs, false);
 }
 
@@ -1903,7 +1903,7 @@ function openPackage(id){
   }catch(e){
     // 不再静默: 渲染挂了也要让用户看见, 否则质量门等于不存在
     qualityHtml = '<div class="card" style="margin-bottom:12px">' +
-      '<div style="font-size:calc(12px * var(--fs));color:#e74c3c">质量门渲染失败: ' +
+      '<div style="font-size:calc(12px * var(--fs));color:var(--danger)">质量门渲染失败: ' +
       esc((e && e.message) || String(e)) + '</div></div>';
   }
   if(sessHint) qualityHtml = sessHint + qualityHtml;
@@ -1911,8 +1911,8 @@ function openPackage(id){
     var _snap = DISTILL_PACKAGE.getData(id, "ledger");
     var _efs2 = extractFailSummary(_snap && _snap.audit);
     if(_efs2){
-      qualityHtml += '<div class="card" style="margin-bottom:12px;border:1px solid #f0ad4e">'
-        + '<div style="font-size:calc(13px * var(--fs));font-weight:600;color:#f0ad4e">⚠️ 上次蒸馏有 ' + _efs2.skipped + ' 个块抽取失败被跳过</div>'
+      qualityHtml += '<div class="card" style="margin-bottom:12px;border:1px solid var(--warn)">'
+        + '<div style="font-size:calc(13px * var(--fs));font-weight:600;color:var(--warn)">⚠️ 上次蒸馏有 ' + _efs2.skipped + ' 个块抽取失败被跳过</div>'
         + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
         + esc(_efs2.reasons.join("；"))
         + '<br>这些块没有落断点 —— 回蒸馏页重新上传同一本书续蒸，会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div></div>';
@@ -2034,14 +2034,14 @@ function showLedgerReport(pkgId){
   var counts = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
     ${kvCell("抽取事实", st.extracted || snap.factCount || 0)}
     ${kvCell("入账事实", st.booked || 0, "var(--gold)")}
-    ${kvCell("拒收", rejected.length, rejected.length ? "#e74c3c" : "var(--ink)")}
+    ${kvCell("拒收", rejected.length, rejected.length ? "var(--danger)" : "var(--ink)")}
     ${kvCell("裁判调用", st.judgeCalls || 0)}
-    ${kvCell("裁判未核", st.judgeUnverified || 0, st.judgeUnverified ? "#f0ad4e" : "var(--ink)")}
-    ${kvCell("未核排除合成", st.unverifiedExcluded || 0, st.unverifiedExcluded ? "#f0ad4e" : "var(--ink)")}
-    ${kvCell("跳块", st.skippedChunks || 0, st.skippedChunks ? "#f0ad4e" : "var(--ink)")}
+    ${kvCell("裁判未核", st.judgeUnverified || 0, st.judgeUnverified ? "var(--warn)" : "var(--ink)")}
+    ${kvCell("未核排除合成", st.unverifiedExcluded || 0, st.unverifiedExcluded ? "var(--warn)" : "var(--ink)")}
+    ${kvCell("跳块", st.skippedChunks || 0, st.skippedChunks ? "var(--warn)" : "var(--ink)")}
     ${kvCell("补抽", st.topupCalls || 0)}
     ${kvCell("冲突标记", st.conflicts || 0)}
-    ${kvCell("串名清空", stripped.length, stripped.length ? "#e74c3c" : "var(--ink)")}
+    ${kvCell("串名清空", stripped.length, stripped.length ? "var(--danger)" : "var(--ink)")}
   </div>`;
 
   var rejectedSec = "";
@@ -2055,7 +2055,7 @@ function showLedgerReport(pkgId){
       <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">${esc(kindLine)}</div>
       ${rc.items.map(function(r){
         return `<div style="font-size:calc(12px * var(--fs));padding:5px 0;border-bottom:1px solid var(--line)">
-          <span style="color:#e74c3c">[${esc(r.kind)}]</span>
+          <span style="color:var(--danger)">[${esc(r.kind)}]</span>
           <b>${esc(r.charId || "?")}</b> · ${esc(r.type || "")}
           ${r.chunkId ? " · " + esc(r.chunkId) : ""}
           <div style="color:var(--ink-dim);margin-top:2px">${esc(r.statement || "")}</div>
@@ -2095,11 +2095,11 @@ function showLedgerReport(pkgId){
   if(stripped.length || unverified.length){
     crossSec = `<div class="card" style="margin-top:12px">
       <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:6px">🎭 串名处置</div>
-      ${stripped.length ? `<div style="font-size:calc(12px * var(--fs));margin-bottom:4px;color:#e74c3c">已清空 ${stripped.length} 个字段：</div>` : ""}
+      ${stripped.length ? `<div style="font-size:calc(12px * var(--fs));margin-bottom:4px;color:var(--danger)">已清空 ${stripped.length} 个字段：</div>` : ""}
       ${stripped.map(function(s){
         return `<div style="font-size:calc(12px * var(--fs));padding:2px 0">• <b>${esc(s.character)}</b> · ${esc(s.field)}${(s.others && s.others.length) ? "（文中出现：" + esc(s.others.join("、")) + "）" : ""}</div>`;
       }).join("")}
-      ${unverified.length ? `<div style="font-size:calc(12px * var(--fs));margin:8px 0 4px;color:#f0ad4e">未核实 ${unverified.length} 个字段（裁判失败/未判，已原样保留）：</div>` : ""}
+      ${unverified.length ? `<div style="font-size:calc(12px * var(--fs));margin:8px 0 4px;color:var(--warn)">未核实 ${unverified.length} 个字段（裁判失败/未判，已原样保留）：</div>` : ""}
       ${unverified.map(function(s){
         return `<div style="font-size:calc(12px * var(--fs));padding:2px 0">• <b>${esc(s.character)}</b> · ${esc(s.field)}${s.error ? "（" + esc(s.error) + "）" : ""}</div>`;
       }).join("")}
@@ -2658,7 +2658,7 @@ function showProvenance(pkgId, name){
           <span style="color:${color};font-size:calc(11px * var(--fs));margin-left:6px">${label}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}${f.edited ? " · ✏️已编辑" : ""}</span>
           ${name ? `<span style="float:right">
             <a href="javascript:void(0)" data-dact="editFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
-            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:#e74c3c;margin-left:8px">删除</a>
+            <a href="javascript:void(0)" data-dact="deleteFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--danger);margin-left:8px">删除</a>
           </span>` : ""}
         </div>
         <div style="font-size:calc(13px * var(--fs));margin-top:4px">${esc(f.value)}</div>
@@ -2753,7 +2753,7 @@ function showChangeImpacts(){
           <span style="color:var(--ink-faint)">原:</span> ${esc(im.old_value.slice(0, 200))}${im.old_value.length > 200 ? "..." : ""}
         </div>
         <div style="font-size:calc(12px * var(--fs));background:rgba(240,173,78,.1);border-radius:4px;padding:6px;max-height:80px;overflow-y:auto">
-          <span style="color:#f0ad4e">新:</span> ${esc(im.new_value.slice(0, 200))}${im.new_value.length > 200 ? "..." : ""}
+          <span style="color:var(--warn)">新:</span> ${esc(im.new_value.slice(0, 200))}${im.new_value.length > 200 ? "..." : ""}
         </div>
       </div>`;
     }).join("")}
@@ -3095,7 +3095,7 @@ function showWorldbook(pkgId){
       ${r.cost ? `<div style="font-size:calc(12px * var(--fs));margin-top:4px"><b>代价:</b> ${esc(r.cost)}</div>` : ""}
       ${r.limit ? `<div style="font-size:calc(12px * var(--fs))"><b>限制:</b> ${esc(r.limit)}</div>` : ""}
       ${r.exception ? `<div style="font-size:calc(12px * var(--fs))"><b>例外:</b> ${esc(r.exception)}</div>` : ""}
-      ${r.conflict_hook ? `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e"><b>⚔️ 冲突钩子:</b> ${esc(r.conflict_hook)}</div>` : ""}
+      ${r.conflict_hook ? `<div style="font-size:calc(12px * var(--fs));color:var(--warn)"><b>⚔️ 冲突钩子:</b> ${esc(r.conflict_hook)}</div>` : ""}
     </div>`;
   }
   v.innerHTML = `<h2 class="sec">📖 世界书</h2>
@@ -3286,7 +3286,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
     }
     html += `<div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showStyles()">← 返回</button>
-      <button class="btn" style="color:#e74c3c" data-dact="deleteStyle" data-did="${escA(id)}">删除</button>
+      <button class="btn" style="color:var(--danger)" data-dact="deleteStyle" data-did="${escA(id)}">删除</button>
       <button class="btn primary" data-dact="useStyle" data-did="${escA(id)}">✍️ 用此文风续写</button>
     </div>`;
     v.innerHTML = html;
@@ -3371,8 +3371,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       html += `<div class="card" style="margin-bottom:8px">
         <div style="font-size:calc(13px * var(--fs));font-weight:600">${icon} Q${i+1}: ${esc(r.question)}</div>
         <div style="font-size:calc(13px * var(--fs));margin-top:4px">答：${esc(r.answer.slice(0, 100))}</div>
-        ${r.ooc ? `<div style="font-size:calc(12px * var(--fs));color:#f0ad4e;margin-top:4px">OOC: ${esc(r.reason)}</div>` : ""}
-        ${r.ooc === null ? `<div style="font-size:calc(12px * var(--fs));color:#e74c3c;margin-top:4px">${esc(r.reason)}</div>` : ""}
+        ${r.ooc ? `<div style="font-size:calc(12px * var(--fs));color:var(--warn);margin-top:4px">OOC: ${esc(r.reason)}</div>` : ""}
+        ${r.ooc === null ? `<div style="font-size:calc(12px * var(--fs));color:var(--danger);margin-top:4px">${esc(r.reason)}</div>` : ""}
       </div>`;
     });
     html += `<button class="btn" data-dact="openPackage" data-did="${escA(id)}">返回</button>`;
@@ -3437,7 +3437,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
       var badge = r.pass === null ? "⚪" : (r.pass ? "✅" : "⚠️");
       html += `<div class="card" style="margin-bottom:8px"><div style="font-weight:600">${badge} ${esc(name)}</div>`;
       if(r.status && r.status !== "ok"){
-        html += `<div style="font-size:calc(13px * var(--fs));color:#e74c3c;margin-top:4px">未完成：${esc(r.error || r.status)}</div>`;
+        html += `<div style="font-size:calc(13px * var(--fs));color:var(--danger);margin-top:4px">未完成：${esc(r.error || r.status)}</div>`;
       }
       (r.issues || []).forEach(function(iss, ii){
         html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px">• [${iss.severity}] ${esc(iss.desc)}</div>`;

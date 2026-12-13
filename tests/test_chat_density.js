@@ -52,7 +52,9 @@ ok("simbar 仍在显隐名单(现查收编)", src.includes('"simbar", "sw_chead"
 const head = ruleBody("body.chatmode .chathead");
 ok("chathead 上下内边距收紧到 4px", /padding\s*:\s*calc\(4px\s*\+\s*env\(safe-area-inset-top\)\)\s+12px\s+4px/.test(head));
 ok("顶栏标题行高收紧", /line-height\s*:\s*1\.15/.test(ruleBody("body.chatmode .chathead .cname")));
-ok("顶栏菜单钮小一号 36px", /width\s*:\s*36px/.test(ruleBody("body.chatmode .chathead .menubtn")));
+const menubtn = ruleBody("body.chatmode .chathead .menubtn");
+ok("顶栏菜单钮 44px 命中区（无障碍下限）", /width\s*:\s*44px/.test(menubtn) && /height\s*:\s*44px/.test(menubtn));
+ok("顶栏菜单钮不再被压到 36px", !/width\s*:\s*36px/.test(menubtn));
 
 /* ---- ④-3 日期分隔 margin 减半（6→3） ---- */
 const day = ruleBody("body.chatmode .daysep");
@@ -67,15 +69,19 @@ ok("cb-tools 右侧渐隐提示", /--fade-r\s*:\s*22px/.test(tools));
 ok("cb-tools 隐藏滚动条", css.includes("body.chatmode .chatbar .cb-tools::-webkit-scrollbar{ display:none; }"));
 const tool = ruleBody("body.chatmode .chatbar .cb-tool");
 ok("cb-tool flex:none(防撑破)", /flex\s*:\s*none/.test(tool));
-ok("cb-tool 高 36px", /min-height\s*:\s*36px/.test(tool) && /height\s*:\s*36px/.test(tool));
+ok("cb-tool 高 44px 命中区", /min-height\s*:\s*44px/.test(tool) && /height\s*:\s*44px/.test(tool));
+ok("cb-tool 不再被压到 36px", !/height\s*:\s*36px/.test(tool));
 ok("cb-tool 字号 13px", /font-size\s*:\s*calc\(13px\s*\*\s*var\(--fs\)\)/.test(tool));
 
 /* ---- ⑥-6 面板内边距与输入行收紧，输入框不低于 40px ---- */
 const bar = ruleBody("body.chatmode .chatbar");
 ok("chatbar 内边距收紧", /padding\s*:\s*6px\s+6px\s+6px\s+14px/.test(bar));
 const input = ruleBody("body.chatmode .chatbar .cb-inputrow input");
-ok("输入框 min-height 40px", /min-height\s*:\s*40px/.test(input));
-ok("发送钮同步 40px", /min-height\s*:\s*40px/.test(ruleBody("body.chatmode .chatbar .cbsend")));
+ok("输入框 min-height 44px", /min-height\s*:\s*44px/.test(input));
+ok("输入框不再被压到 40px", !/min-height\s*:\s*40px/.test(input));
+const cbsend = ruleBody("body.chatmode .chatbar .cbsend");
+ok("发送钮同步 44px", /min-height\s*:\s*44px/.test(cbsend));
+ok("发送钮不再被压到 40px", !/min-height\s*:\s*40px/.test(cbsend));
 
 /* ---- ⑥-5 红线：重生排在掷骰之前，首屏前四个 = 推剧情/旁白/帮我说/重生 ---- */
 function takeBlock(s, mark){

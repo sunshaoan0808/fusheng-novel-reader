@@ -41,7 +41,7 @@ function stageEndHTML(s){
   }else{
     nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">这本书的原著线到此结束，可以自由聊聊，或回选幕重走一幕。</div></div>`;
   }
-  return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",15)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
+  return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",16)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
     + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
     + (ev ? `<div class="stageend-sec">关键事件</div><ul class="stageend-list">${ev}</ul>` : "")
     + (ch ? `<div class="stageend-sec">你的选择</div>${ch}` : "")
@@ -453,7 +453,7 @@ const ph = CHAT.mode==="group" ? "在群里说点什么…"
 : CHAT.mode==="traverse" ? `以${esc(travPlayerName())}的身份行动…`
 : `和${esc(CHAT.name||"TA")}说点什么`;
 const spk = CHAT.mode==="group"
-? `<label class="cb-tool"><span class="cb-ico">${icon("volume",15)}</span><select id="spksel" onchange="setAsSpeaker(this.value)" title="发言身份"><option value="">我</option>`
+? `<label class="cb-tool"><span class="cb-ico">${icon("volume",16)}</span><select id="spksel" onchange="setAsSpeaker(this.value)" title="发言身份"><option value="">我</option>`
 + CHAT.members.map(n=>`<option value="${esc(n)}"${CHAT.asSpeaker===n?" selected":""}>${esc(n)}</option>`).join("") + `</select></label>` : "";
 /* Tier3-22: 群聊输入区点头像 @ 指定角色（@ 后本轮点名该角色先回） */
 const atb = CHAT.mode==="group"
@@ -464,13 +464,13 @@ const atb = CHAT.mode==="group"
  * 钮随行一起消失。文案与消息工具条的「↩ 重选」区分：这里只重生这条回复。 */
 const regenB = `<button id="regenbtn" class="cb-tool" onclick="regenFromBar()" title="重新生成这条回复" aria-label="重新生成这条回复"${regenEntryAvailable() ? "" : " disabled aria-disabled=\"true\""}><span class="cb-ico">↻</span><span class="cb-tx">重生</span></button>`;
 return `<div class="cb-tools" data-xfade>`
-+ `<button id="pushbtn" class="cb-tool${CHAT.pushStory?" on":""}" onclick="togglePushStory(event)" title="推剧情：基于当前剧情生成新的发展"><span class="cb-ico">${icon("clapperboard",15)}</span><span class="cb-tx">推剧情</span></button>`
-+ `<button id="narrbtn" class="cb-tool${CHAT.narrMode?" on":""}" onclick="toggleNarr()" title="旁白模式：发送场景/动作描写"><span class="cb-ico">${icon("scroll",15)}</span><span class="cb-tx">旁白</span></button>`
++ `<button id="pushbtn" class="cb-tool${CHAT.pushStory?" on":""}" onclick="togglePushStory(event)" title="推剧情：基于当前剧情生成新的发展"><span class="cb-ico">${icon("clapperboard",16)}</span><span class="cb-tx">推剧情</span></button>`
++ `<button id="narrbtn" class="cb-tool${CHAT.narrMode?" on":""}" onclick="toggleNarr()" title="旁白模式：发送场景/动作描写"><span class="cb-ico">${icon("scroll",16)}</span><span class="cb-tx">旁白</span></button>`
 + `${atb}${spk}`
-+ `<button class="cb-tool" onclick="RP_AIFILL.fillChat(this)" title="AI 帮我说一句（只填入，不发送）"><span class="cb-ico">${icon("sparkles",15)}</span><span class="cb-tx">帮我说</span></button>`
++ `<button class="cb-tool" onclick="RP_AIFILL.fillChat(this)" title="AI 帮我说一句（只填入，不发送）"><span class="cb-ico">${icon("sparkles",16)}</span><span class="cb-tx">帮我说</span></button>`
 + regenB
-+ `<button class="cb-tool" onclick="wireDiceRoll()" title="掷骰：掷一个 1-100 填入输入框。跟行动一起发=按点数+好感修正判定这件事的成败；只发骰签=赌当前局面的运气（成功则局面朝你有利松动）"><span class="cb-ico">${icon("dice",15)}</span><span class="cb-tx">掷骰</span></button>`
-+ ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button class="cb-tool" onclick="openGiftSheet(event)" title="送礼：按 TA 的喜好挑一份礼物，好感随之变化，TA 会在回复里作出反应"><span class="cb-ico">${icon("gift",15)}</span><span class="cb-tx">送礼</span></button>`)
++ `<button class="cb-tool" onclick="wireDiceRoll()" title="掷骰：掷一个 1-100 填入输入框。跟行动一起发=按点数+好感修正判定这件事的成败；只发骰签=赌当前局面的运气（成功则局面朝你有利松动）"><span class="cb-ico">${icon("dice",16)}</span><span class="cb-tx">掷骰</span></button>`
++ ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button class="cb-tool" onclick="openGiftSheet(event)" title="送礼：按 TA 的喜好挑一份礼物，好感随之变化，TA 会在回复里作出反应"><span class="cb-ico">${icon("gift",16)}</span><span class="cb-tx">送礼</span></button>`)
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button id="spbtn" class="cb-tool${(typeof RP_SCENEPLAY!=="undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name))?" on":""}" onclick="toggleScenePlay(event)" title="入戏（ScenePlay）：场景横幅 + 每轮推进选项 + 关键场景自动配图，一次打包开启"><span class="cb-ico">🎬</span><span class="cb-tx">入戏</span></button>`)
 + `</div>`
 + `<div class="cb-inputrow"><input id="chat_in" placeholder="${CHAT.narrMode?"写场景/动作/心理描写…":ph}" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)sendChat()">`

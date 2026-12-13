@@ -4,7 +4,7 @@
 /* ---------- 书架「今日同修」卡 ---------- */
 .study-shelf{
   width:100%; display:flex; align-items:center; gap:10px; text-align:left;
-  margin:10px 0 14px; padding:12px; border-radius:14px; cursor:pointer;
+  margin:10px 0 14px; padding:16px; border-radius:18px; cursor:pointer;
   background:linear-gradient(135deg, var(--card2), var(--card));
   border:1px solid var(--line); color:var(--ink); font:inherit;
 }
@@ -15,8 +15,8 @@
   background:linear-gradient(135deg, var(--gold-soft), var(--gold));
 }
 .study-shelf-txt{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
-.study-shelf-k{ font-size:calc(11px * var(--fs)); color:var(--gold); letter-spacing:.08em; }
-.study-shelf-n{ font-size:calc(14px * var(--fs)); font-weight:600; overflow-wrap:anywhere; }
+.study-shelf-k{ font-size:calc(12px * var(--fs)); color:var(--gold); letter-spacing:.08em; }
+.study-shelf-n{ font-size:calc(15px * var(--fs)); font-weight:600; overflow-wrap:anywhere; }
 .study-shelf-s{ font-size:calc(11.5px * var(--fs)); color:var(--ink-dim); overflow-wrap:anywhere; }
 .study-shelf-bar{
   display:block; width:100%; height:3px; margin-top:4px; border-radius:2px;
@@ -26,15 +26,15 @@
 .study-shelf-go{ flex:none; color:var(--ink-faint); font-size:20px; }
 
 /* ---------- 同修页 ---------- */
-.study-head{ margin:4px 0 10px; }
-.study-title{ font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.02em; }
+.study-head{ margin:8px 0 14px; }
+.study-title{ margin:0; font-size:calc(22px * var(--fs)); font-weight:700; letter-spacing:.02em; line-height:1.25; }
 .study-meta{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:2px; }
 .study-mode{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .study-mode .study-tgs{ margin-top:0; }
-.study-model{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); overflow-wrap:anywhere; }
+.study-model{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); overflow-wrap:anywhere; }
 .study-tg:disabled{ opacity:.45; cursor:not-allowed; }
 .study-loading{
-  margin:10px 0; padding:7px 10px; border-radius:9px;
+  margin:10px 0; padding:12px 14px; border-radius:12px;
   background:var(--bg2); color:var(--ink-dim);
   font-size:calc(12px * var(--fs)); border-left:3px solid var(--gold);
 }
@@ -141,8 +141,7 @@
 .study-tg{
   appearance:none; border:1px solid var(--line); background:var(--bg2);
   color:var(--ink-dim); border-radius:999px; padding:5px 11px;
-  font-size:calc(11.5px * var(--fs)); font-family:inherit; cursor:pointer;
-}
+  font-size:calc(11.5px * var(--fs)); font-family:inherit; cursor:pointer; min-height:44px; display:inline-flex; align-items:center;}
 .study-tg.on{ border-color:var(--gold); color:var(--gold); background:var(--card2); }
 
 /* svg 配色 */
@@ -150,7 +149,7 @@
 .sv-axis{ stroke:var(--line); stroke-width:1.2; }
 .sv-note{ fill:var(--gold); font-size:11.5px; font-weight:600; }
 .sv-axlbl{ fill:var(--ink-faint); font-size:10.5px; text-anchor:middle; }
-.sv-ser{ fill:var(--ink-dim); font-size:10px; }
+.sv-ser{ fill:var(--ink-dim); font-size:11px; }
 .sv-line{
   fill:none; stroke-width:2.8; stroke-linecap:round;
   stroke-dasharray:260; stroke-dashoffset:260;
@@ -170,13 +169,13 @@
 .sv-val{ fill:var(--ink); font-size:11px; font-weight:600; pointer-events:none; }
 .sv-forecast{ fill:none; stroke:var(--ink-faint); stroke-width:1.6; stroke-dasharray:5 4; }
 .sv-preddot{ fill:var(--bg2); stroke:var(--ink-faint); stroke-width:1.6; }
-.sv-pred{ fill:var(--ink-faint); font-size:10px; text-anchor:middle; }
+.sv-pred{ fill:var(--ink-faint); font-size:11px; text-anchor:middle; }
 .sv-bracket{ stroke:var(--red); stroke-width:1.8; fill:none; }
 .sv-gap{ fill:var(--red); font-size:12px; font-weight:700; }
 .sv-leg{ stroke-width:2.4; stroke-linecap:round; }
 .sv-leg-bl{ stroke:var(--gold); }
 .sv-leg-bh{ stroke:var(--green); }
-.sv-legtxt{ fill:var(--ink-dim); font-size:10px; }
+.sv-legtxt{ fill:var(--ink-dim); font-size:11px; }
 
 .sv-colhdr{ fill:var(--ink-dim); font-size:10.5px; text-anchor:middle; }
 .sv-colhdr.is-lost{ fill:var(--ink-faint); }
@@ -185,8 +184,8 @@
 .sv-cell.is-lost{ fill:var(--line); fill-opacity:.8; stroke:var(--line-soft); stroke-opacity:1; }
 .sv-dof-bracket{ fill:none; stroke:var(--gold); stroke-width:1.6; }
 .sv-dof-bracket-t{ fill:var(--gold); font-size:11px; text-anchor:middle; font-weight:600; }
-.sv-lost{ fill:var(--ink-faint); font-size:10px; text-anchor:middle; }
-.sv-dofnote{ fill:var(--ink-dim); font-size:10px; }
+.sv-lost{ fill:var(--ink-faint); font-size:11px; text-anchor:middle; }
+.sv-dofnote{ fill:var(--ink-dim); font-size:11px; }
 
 /* 导师气泡 */
 .study-tutor{ display:flex; gap:9px; align-items:flex-start; margin:12px 0; }
@@ -234,7 +233,7 @@
 .study-acts .btn{ flex:1 1 0; min-width:0; }
 .btn[disabled]{ opacity:.45; }
 .study-foot{
-  margin-top:14px; font-size:calc(11px * var(--fs)); color:var(--ink-faint);
+  margin-top:14px; font-size:calc(12px * var(--fs)); color:var(--ink-faint);
   overflow-wrap:anywhere;
 }
 
@@ -310,7 +309,7 @@
 .sv-map-dot{ fill:var(--line); }
 .sv-map-idx{ fill:var(--ink-dim); font-size:10.5px; text-anchor:middle; font-weight:600; }
 .sv-map-title{ fill:var(--ink); font-size:11.5px; }
-.sv-map-state{ fill:var(--ink-faint); font-size:10px; text-anchor:end; }
+.sv-map-state{ fill:var(--ink-faint); font-size:11px; text-anchor:end; }
 .sv-map-edge{ stroke:var(--line); stroke-width:1.4; }
 .sv-map-arrow{ fill:var(--line); }
 .sv-map-asking .sv-map-dot{ fill:var(--gold); }
@@ -453,10 +452,9 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 /* ---------- v5：书架「共读」入口 ---------- */
 .bw-coread{
   display:inline-flex; align-items:center; gap:4px; margin-top:6px;
-  padding:5px 9px; border-radius:9px; cursor:pointer;
+  padding:6px 12px; border-radius:9px; cursor:pointer;
   background:var(--card2); border:1px solid var(--line); color:var(--gold);
-  font:inherit; font-size:calc(11.5px * var(--fs));
-}
+  font:inherit; font-size:calc(12px * var(--fs)); min-height:44px;}
 .bw-coread:active{ transform:var(--press-sm); }
 
 /* ---------- v5：原著共读页 ---------- */
@@ -689,7 +687,7 @@ body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
 .study-kpmin-cells{ flex:0 1 auto; min-width:0; overflow:hidden; }
 .study-kpmin-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .study-kpmin-x{ flex:none; margin-left:0; }
-.study-kpalways{ flex:0 0 auto; min-width:44px; min-height:32px; padding:0 10px; font-size:calc(11px * var(--fs)); }
+.study-kpalways{ flex:0 0 auto; min-width:44px; min-height:44px; padding:0 10px; font-size:calc(11px * var(--fs)); }
 
 /* 课点卡：横向滚动 */
 .study-kps{

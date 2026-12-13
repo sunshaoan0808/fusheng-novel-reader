@@ -7,6 +7,7 @@ android/out/
 android/app/
 build/
 node_modules/
+node_modules
 __pycache__/
 *.pyc
 .DS_Store

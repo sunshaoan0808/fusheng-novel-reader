@@ -26,7 +26,7 @@ body.chatmode.immersive .chatbg .bgchar.inv.on{ opacity:.6; }
 .mav{ position:relative; flex:none; width:22px; height:22px; border-radius:50%; overflow:hidden;
   display:inline-flex; align-items:center; justify-content:center;
   font-family:var(--serif); font-size:calc(11px * var(--fs)); line-height:1; color:var(--on-gold); font-weight:700;
-  background:linear-gradient(135deg,var(--gold-soft),var(--gold)); box-shadow:0 0 0 1px rgba(212,162,78,.45); }
+  background:linear-gradient(135deg,var(--gold-soft),var(--gold)); box-shadow:0 0 0 1px var(--gold-a50); }
 .mav img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
 .mav.mav-ic{ background:rgba(34,30,25,.8); color:var(--gold); }
 /* 美化乙(2026-11-23): 名牌上的朱砂印章点 */
@@ -47,7 +47,7 @@ body.chatmode.immersive .chatbg .bgchar.inv.on{ opacity:.6; }
  * 与壁纸打架、且浅色主题的深色字压在深棕底上根本看不清（用户截图实报）。 */
 .bubble.segd .seg-dlg{
   background:var(--nav-bg); color:var(--ink);
-  border:1px solid rgba(212,162,78,.34); border-radius:14px;
+  border:1px solid var(--gold-a30); border-radius:14px;
   padding:9px 15px; box-shadow:var(--shadow-s);
 }
 .bubble.segd .seg-dlg:first-child{ border-top-left-radius:5px; }
@@ -88,7 +88,7 @@ body.tw-active .chatbg .bglayer{ animation-play-state:paused; }
 .bubble.segd .seg p{ margin:.35em 0; } .bubble.segd .seg p:first-child{ margin-top:0; } .bubble.segd .seg p:last-child{ margin-bottom:0; }
 /* OOC 存档小标签（2026-11-23）：从正文摘出的标记贴在气泡顶，小字药丸，不抢正文 */
 .bubble .ooc-tag{ display:inline-block; font-size:calc(11px * var(--fs)); line-height:1.6;
-  color:var(--ink-dim); border:1px solid rgba(212,162,78,.4); border-radius:999px;
+  color:var(--ink-dim); border:1px solid var(--gold-a50); border-radius:999px;
   padding:1px 9px; margin-bottom:6px; }
 /* 场景模板卡（2026-11-23 用户拍板：固定模板、AI 只填字）：气泡下方挂一张
  * 版式固定的小卡——地点标题行 + 时段/天气/在场 + 大事记，正文永不裸露协议。 */
@@ -131,30 +131,30 @@ body:has(.chx) #topbar{ display:none; }
 .chx-img.light{ filter:sepia(.45) brightness(.78) contrast(1.05); background-position:center 6%; }
 .chx-img.chx-noimg{ background-image:url("bg/splash.jpg"); opacity:.55; }
 .chx-fade{ position:absolute; inset:0; pointer-events:none;
-  background:linear-gradient(180deg, rgba(18,16,13,.55) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,
+  background:linear-gradient(180deg, var(--scrim-hero) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,
     rgba(18,16,13,.72) 66%, var(--bg) 100%); }
 .chx-back{ position:absolute; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; padding:0; cursor:pointer;
-  background:rgba(18,16,13,.55); color:#f2ddab; border:1px solid rgba(212,162,78,.3);
-  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+  background:var(--scrim-hero); color:var(--hero-ink); border:1px solid var(--gold-a30);
+  -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
 .chx-acts{ position:absolute; top:calc(12px + env(safe-area-inset-top)); right:12px; z-index:var(--z-float); display:flex; gap:8px; }
 .chx-act{ display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 12px; border-radius:999px; cursor:pointer;
-  font-size:calc(12px * var(--fs)); color:#f6eedc; background:rgba(18,16,13,.55); border:1px solid rgba(236,228,211,.22);
-  -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
-.chx-act.on{ color:#f2ddab; border-color:rgba(212,162,78,.6); }
+  font-size:calc(12px * var(--fs)); color:var(--hero-ink-2); background:var(--scrim-hero); border:1px solid var(--hero-edge);
+  -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
+.chx-act.on{ color:var(--hero-ink); border-color:var(--gold-a50); }
 .chx-txt{ position:absolute; left:18px; right:18px; bottom:14px; z-index:var(--z-base); }
-.chx-name{ font-family:var(--serif); font-size:calc(30px * var(--fs)); font-weight:700; letter-spacing:.14em; color:#f2ddab;
+.chx-name{ font-family:var(--serif); font-size:calc(32px * var(--fs)); font-weight:700; letter-spacing:.14em; color:var(--hero-ink);
   text-shadow:0 2px 12px rgba(0,0,0,.7); line-height:1.2;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.chx-novel{ font-size:calc(12px * var(--fs)); color:#e8dcc2; letter-spacing:.1em; margin-top:2px; }
+.chx-novel{ font-size:calc(12px * var(--fs)); color:var(--hero-ink-dim); letter-spacing:.1em; margin-top:2px; }
 .chx-quote{ margin-top:8px; font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
-  font-size:calc(15px * var(--fs)); line-height:1.55; color:#f6eedc; text-shadow:0 1px 8px rgba(0,0,0,.8);
+  font-size:calc(15px * var(--fs)); line-height:1.55; color:var(--hero-ink-2); text-shadow:0 1px 8px rgba(0,0,0,.8);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.chx-quote.plain{ color:#e8dcc2; font-size:calc(13px * var(--fs)); white-space:normal;
+.chx-quote.plain{ color:var(--hero-ink-dim); font-size:calc(13px * var(--fs)); white-space:normal;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .chx-tags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
-.chx-tag{ font-size:calc(12px * var(--fs)); color:#f2ddab; padding:2px 10px; border-radius:999px;
-  border:1px solid rgba(212,162,78,.38); background:rgba(18,16,13,.45); }
+.chx-tag{ font-size:calc(12px * var(--fs)); color:var(--hero-ink); padding:6px 12px; border-radius:999px;
+  border:1px solid var(--gold-a30); background:rgba(18,16,13,.45); }
 .char-badges{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
 .card.statfold > summary .kv{ margin:0 0 0 8px; font-family:inherit; }
 .card.statfold .stat-line{ text-align:left; }
@@ -167,7 +167,7 @@ body:has(.ctadock) #asst_fab{ bottom:calc(var(--nav-h) + 86px); }
 /* ===== 3. 书架：继续上次 / 最近聊过 / 结识进度 / 空态 ===== */
 .resume{ position:relative; display:flex; align-items:center; gap:12px; width:100%; min-height:96px; margin:2px 0 6px;
   padding:14px 14px 14px 16px; text-align:left; cursor:pointer; overflow:hidden; color:var(--ink);
-  border-radius:var(--r); border:1px solid rgba(212,162,78,.38); box-shadow:var(--shadow);
+  border-radius:var(--r); border:1px solid var(--gold-a30); box-shadow:var(--shadow);
   /* 立绘背景撤掉后，原右端那层 rgba(29,25,21,.6) 压暗（本来是为垫图）在浅色主题上会成一块脏印，
      改成 card2→card 同色系收尾；金描边/阴影/圆角不变，不引新色（2026-12-08 wb-fix-05）。 */
   background:linear-gradient(100deg, var(--card2) 0%, var(--card) 55%, var(--card) 100%); }
@@ -182,14 +182,14 @@ body:has(.ctadock) #asst_fab{ bottom:calc(var(--nav-h) + 86px); }
   text-shadow:0 1px 6px rgba(0,0,0,.8); }
 .resume-go{ position:relative; z-index:var(--z-base); flex:none; display:inline-flex; align-items:center; gap:4px;
   font-size:calc(13px * var(--fs)); color:var(--gold-soft); padding:6px 12px; border-radius:999px;
-  border:1px solid rgba(212,162,78,.5); background:rgba(18,16,13,.55); }
+  border:1px solid var(--gold-a50); background:var(--scrim-hero); }
 .shelf-sec{ margin-top:16px; }
 .recentrow{ display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 -14px; padding:2px 14px 4px; }
 .recentrow::-webkit-scrollbar{ display:none; }
 .recent{ flex:none; width:68px; display:flex; flex-direction:column; align-items:center; gap:4px; padding:6px 0; cursor:pointer;
   background:none; border:0; color:var(--ink); border-radius:var(--r-s); }
 .mav.lg{ width:50px; height:50px; font-size:calc(20px * var(--fs)); color:var(--gold-soft);
-  background:radial-gradient(circle at 35% 30%, #2e2820 0%, var(--card) 70%); box-shadow:0 0 0 1px rgba(212,162,78,.55), var(--shadow-s); }
+  background:radial-gradient(circle at 35% 30%, #2e2820 0%, var(--card) 70%); box-shadow:0 0 0 1px var(--gold-a50), var(--shadow-s); }
 .recent-n{ font-size:calc(12px * var(--fs)); max-width:64px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .recent-b{ font-size:calc(11px * var(--fs)); color:var(--ink-faint); max-width:64px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:-3px; }
 .bw-prog{ height:3px; border-radius:2px; background:var(--line); margin-top:8px; overflow:hidden; }
@@ -211,16 +211,16 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
 .hubtile{ position:relative; display:grid; grid-template-columns:48px 1fr 16px; grid-template-rows:auto auto; column-gap:12px;
   align-items:center; text-align:left; width:100%; padding:18px 16px; min-height:104px; overflow:hidden; cursor:pointer; color:var(--ink);
   border-radius:var(--r); border:1px solid var(--line); box-shadow:var(--shadow);
-  background:radial-gradient(120% 140% at 100% 0%, rgba(212,162,78,.10) 0%, rgba(212,162,78,0) 45%), var(--card); }
+  background:radial-gradient(120% 140% at 100% 0%, var(--gold-a12) 0%, transparent 45%), var(--card); }
 .hub-seal{ position:absolute; right:-16px; bottom:-34px; font-family:var(--serif); font-size:calc(96px * var(--fs)); font-weight:700;
-  color:rgba(212,162,78,.07); line-height:1; pointer-events:none; }
+  color:var(--gold-a08); line-height:1; pointer-events:none; }
 .hub-ic{ grid-row:1 / span 2; width:48px; height:48px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
-  color:var(--gold); border:1px solid rgba(212,162,78,.4); background:rgba(212,162,78,.06); }
+  color:var(--gold); border:1px solid var(--gold-a50); background:var(--gold-a05); }
 .hub-n{ display:block; font-family:var(--serif); font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.14em; color:var(--gold-soft); }
 .hub-d{ display:block; grid-column:2; font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:2px; line-height:1.5; }
 .hub-go{ grid-row:1 / span 2; grid-column:3; color:var(--ink-faint); font-size:calc(20px * var(--fs)); }
 .hubassist{ display:flex; align-items:center; gap:12px; width:100%; margin-top:16px; padding:12px 14px; text-align:left; cursor:pointer;
-  border-radius:var(--r-s); border:1px dashed rgba(212,162,78,.35); background:transparent; color:var(--ink); }
+  border-radius:var(--r-s); border:1px dashed var(--gold-a30); background:transparent; color:var(--ink); }
 .hubassist .hub-ic{ width:36px; height:36px; flex:none; }
 .hubassist .hub-n{ font-size:calc(15px * var(--fs)); }
 .mehead{ margin:0 0 14px; padding:14px 14px 10px; border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow); }
@@ -237,15 +237,15 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
 .drawer .dtile{ display:flex; align-items:center; gap:8px; min-height:58px; padding:8px 8px; text-align:left;
   cursor:pointer; color:var(--ink); border-radius:var(--r-s); background:var(--card); border:1px solid var(--line); }
 .drawer .dtile-ic{ flex:none; width:34px; height:34px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
-  color:var(--gold); background:rgba(212,162,78,.08); border:1px solid rgba(212,162,78,.28); }
+  color:var(--gold); background:var(--gold-a08); border:1px solid var(--gold-a30); }
 .drawer .dtile-lb{ font-size:calc(13px * var(--fs)); color:var(--ink); line-height:1.3; min-width:0; }
-.drawer .dtile:active{ background:rgba(212,162,78,.10); }
+.drawer .dtile:active{ background:var(--gold-a12); }
 
 /* ===== 5.1 聊天内快速切换模型（抽屉入口 + 底部选择层） ===== */
 #chat_model_name{ color:var(--gold-soft); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 .msgsheet .msitem.mpitem{ justify-content:space-between; gap:10px; }
 .msgsheet .msitem.mpitem .mpname{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
-.msgsheet .msitem.mpitem.on{ background:rgba(212,162,78,.12); color:var(--gold-soft); }
+.msgsheet .msitem.mpitem.on{ background:var(--gold-a12); color:var(--gold-soft); }
 .msgsheet .msitem.mpitem .mpcur{ flex:none; font-size:calc(11px * var(--fs)); color:var(--gold);
   border:1px solid var(--line-soft); border-radius:999px; padding:1px 8px; }
 .msgsheet .mpmanual{ padding:10px 14px 4px; border-top:1px solid var(--line-soft); margin-top:6px; }
@@ -256,16 +256,19 @@ body:not(.chatmode) #asst_fab{ display:none; }
 #topbar{ position:sticky; }
 #tbasst{ position:absolute; right:12px; top:calc(50% - 22px); width:44px; height:44px; padding:0; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
-  color:var(--gold); background:transparent; border:1px solid rgba(212,162,78,.32); }
-#tbasst:active{ background:rgba(212,162,78,.12); }
+  color:var(--gold); background:transparent; border:1px solid var(--gold-a30); }
+#tbasst:active{ background:var(--gold-a12); }
 #title, #sub{ padding-right:56px; }
 
 /* ===== 7. 动效：墨晕转场 / 消息浮现 / 按压微缩（prefers-reduced-motion 下全部关闭） ===== */
 @media (prefers-reduced-motion:no-preference){
   /* 页面转场：淡入 + 微放大（原 translateY 版换掉）；常驻 CTA 有自己的 transform，不参与 */
-  #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
+  #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-sheet); }
+  /* 聊天页内含 position:fixed 的 .chatbar：transform 会让它改成相对动画元素定位、破坏沉浸显隐补偿，故只做透明度 */
+  body.chatmode #view > .page-enter:not(.drawer):not(.scrim){ animation-name:inkfade; }
   #view > .ctadock{ animation:none; }
   @keyframes inkin{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
+  @keyframes inkfade{ from{ opacity:0; } to{ opacity:1; } }
   /* 新消息浮现：气泡/分排块依次淡入上浮 */
   #chatlog .msg.msg-new{ animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
   /* 按压微缩：全局 button:active 已使用 press-sm，这里补过渡与非 button 的可点块 */
@@ -281,21 +284,21 @@ body:not(.chatmode) #asst_fab{ display:none; }
 /* ===== 8. 金色只给每屏唯一的主操作 =====
    实心金：聊天「发送/停止」、角色页「开始对话」、书架「续聊」、新手引导的下一步。
    其余 .btn 默认改成金描边（次要操作），选中态 chips 改成金边淡底，不再是一屏多块实心金。 */
-.btn{ background:rgba(212,162,78,.07); color:var(--gold-soft); border:1px solid rgba(212,162,78,.5);
+.btn{ background:var(--gold-a08); color:var(--gold-soft); border:1px solid var(--gold-a50);
   box-shadow:none; font-weight:600; }
-.btn:active{ background:rgba(212,162,78,.16); }
+.btn:active{ background:var(--gold-a16); }
 .btn.primary, .btn.landcta, .obcard .btnrow .btn:last-child{
-  background:linear-gradient(180deg,#e0b45e,#c9973f); color:#1c1407; border:1px solid var(--gold-deep);
+  background:var(--grad-gold); color:var(--on-grad-gold); border:1px solid var(--gold-deep);
   box-shadow:var(--shadow-s); font-weight:700; }
 .resume-go{ background:var(--gold); color:var(--on-gold); border-color:var(--gold-deep); font-weight:700; }
 /* 聊天工具行：.chatbar button（实心金）把 .cb-tool 盖住了，推剧情/旁白/帮我说/掷骰一排四块金——还原成次要样式 */
 .chatbar .cb-tool{ padding:8px 14px; font-size:calc(13px * var(--fs)); font-weight:400;
-  background:rgba(236,228,211,.05); color:var(--ink); border:1px solid var(--line-soft); }
+  background:var(--fill-1); color:var(--ink); border:1px solid var(--line-soft); }
 .chatbar .cb-tool .cb-ico{ color:var(--gold); }
-.chatbar .cb-tool.on, .cb-tool.on{ background:rgba(212,162,78,.16); color:var(--gold-soft); border-color:var(--gold); font-weight:600; }
+.chatbar .cb-tool.on, .cb-tool.on{ background:var(--gold-a16); color:var(--gold-soft); border-color:var(--gold); font-weight:600; }
 /* 选中态 chips：金边淡底 */
-.povchip.on, .pickchip.on{ background:rgba(212,162,78,.16); color:var(--gold-soft); border-color:var(--gold); }
-body.chatmode.bars-light .chatbar .cb-tool{ color:#2a2013; background:rgba(255,255,255,.4); border-color:rgba(138,106,36,.35); }
+.povchip.on, .pickchip.on{ background:var(--gold-a16); color:var(--gold-soft); border-color:var(--gold); }
+body.chatmode.bars-light .chatbar .cb-tool{ color:var(--bar-ink-light); background:rgba(255,255,255,.4); border-color:rgba(138,106,36,.35); }
 /* 输入行常驻「↻ 重生」：最后一条不是 AI 回复时置灰（2026-12-08）。
    不用 display:none —— 隐藏会让整行按钮跳位，用户下次又找不到入口。 */
 .chatbar .cb-tool:disabled{ opacity:.38; cursor:default; }
@@ -308,7 +311,7 @@ body.chatmode.bars-light .chatbar .cb-tool{ color:#2a2013; background:rgba(255,2
 :root{ --read:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","Source Han Serif CN","STSong","SimSun","STKaiti",serif; }
 body:not([data-font="song"]):not([data-font="kai"]) #chatlog .bubble,
 body:not([data-font="song"]):not([data-font="kai"]) .chx-quote{ font-family:var(--read); }
-#chatlog .bubble{ font-size:calc(16px * var(--fs)); line-height:calc(25px * var(--fs)); letter-spacing:.02em; }
+#chatlog .bubble{ font-size:calc(16px * var(--fs)); line-height:calc(27px * var(--fs)); letter-spacing:.02em; }
 #chatlog .bubble.segd .seg-nar{ font-size:calc(15px * var(--fs)); line-height:calc(24px * var(--fs)); }
 /* 元信息：名牌 12、工具条 12、上下文条 11（装饰性计数） —— 与正文 16 至少差两档 */
 #chatlog .msgtools button{ font-size:calc(12px * var(--fs)); }
@@ -316,7 +319,7 @@ body:not([data-font="song"]):not([data-font="kai"]) .chx-quote{ font-family:var(
 
 /* ===== 10. 等待态：「X正在提笔…」——头像 + 金色墨点（reduced-motion 下静止） ===== */
 .msg.penwait .penwait-row{ margin-bottom:0; padding:7px 12px 7px 7px; border-radius:999px;
-  background:rgba(18,16,13,.55); border:1px solid rgba(212,162,78,.22); width:max-content; max-width:100%; }
+  background:var(--scrim-hero); border:1px solid var(--gold-a16); width:max-content; max-width:100%; }
 .penwait-t{ font-family:var(--serif); font-size:calc(13px * var(--fs)); color:var(--gold-soft); letter-spacing:.08em;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 .penwait-ink{ display:inline-flex; align-items:flex-end; gap:4px; height:12px; margin-left:2px; flex:none; }
@@ -397,11 +400,11 @@ html[data-msgstyle="glass"] body.chatmode .bubble,
 html[data-msgstyle="glass"] .bubble.segd .seg-dlg{
   background:color-mix(in srgb, var(--card) 52%, transparent);
   border:1px solid color-mix(in srgb, var(--gold) 24%, transparent);
-  box-shadow:0 4px 16px rgba(0,0,0,.14);
-  -webkit-backdrop-filter:blur(14px) saturate(1.25); backdrop-filter:blur(14px) saturate(1.25); }
+  box-shadow:var(--shadow-s);
+  -webkit-backdrop-filter:var(--mat-regular); backdrop-filter:var(--mat-regular); }
 html[data-msgstyle="glass"] body.chatmode .msg.me .bubble{
-  background:rgba(212,162,78,.20); border-color:rgba(212,162,78,.30);
-  -webkit-backdrop-filter:blur(14px) saturate(1.25); backdrop-filter:blur(14px) saturate(1.25); }
+  background:var(--gold-a16); border-color:var(--gold-a30);
+  -webkit-backdrop-filter:var(--mat-regular); backdrop-filter:var(--mat-regular); }
 html[data-msgstyle="glass"] .msg.typing .bubble,
 html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
   -webkit-backdrop-filter:none; backdrop-filter:none; }
@@ -409,12 +412,12 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
 /* 会话置顶（2026-11-25）：最近聊过头像瓦的角标针 */
 .recent-wrap{ position:relative; flex:none; display:inline-flex; }
 .recent-pin{ position:absolute; top:-1px; right:1px; width:20px; height:20px; border-radius:50%;
-  border:1px solid var(--border,#3a352f); background:var(--card,#1c1917); color:var(--ink,#e8e2d5);
+  border:1px solid var(--line); background:var(--card); color:var(--ink);
   display:flex; align-items:center; justify-content:center; padding:0; cursor:pointer; opacity:.55; }
 /* 触控目标 44px：视觉仍是 20px 小针，::after 透明外扩 12px 补足命中区（20+24=44） */
 .recent-pin::after{ content:""; position:absolute; inset:-12px; border-radius:50%; }
-.recent-pin.on{ opacity:1; color:var(--gold,#d4a24e); border-color:var(--gold,#d4a24e); }
-.recent-wrap.pinned .recent-n{ color:var(--gold,#d4a24e); }
+.recent-pin.on{ opacity:1; color:var(--gold); border-color:var(--gold); }
+.recent-wrap.pinned .recent-n{ color:var(--gold); }
 
 /* 心迹好感进度条（2026-11-25）：与 .bw-prog 同语言，略粗以便档案页扫读 */
 .favbar{ height:5px; border-radius:3px; background:var(--line); margin:2px 0 8px; overflow:hidden; }
@@ -424,7 +427,7 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
  * 刚落图的一张走 1.8s 显影（雾→清），把等图变成仪式。相纸用暖米色，
  * 与墨金同温；CG 卡的金字落进相纸下沿改深字，像手写在相纸上。 */
 .polaroid{ background:#f3ecdc; padding:7px 7px 9px; border-radius:4px;
-  box-shadow:0 4px 14px rgba(0,0,0,.35); transform:rotate(-.6deg); }
+  box-shadow:var(--shadow-s); transform:rotate(-.6deg); }
 .polaroid .sct-img{ border:none !important; border-radius:2px !important; margin-top:0 !important; }
 .cgtpl.polaroid{ border-color:rgba(0,0,0,.08); }
 .cgtpl.polaroid .cgt-k{ color:#6b5836; text-align:center; margin-top:7px; }
@@ -444,8 +447,8 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
 /* 浅色主题对比度（2026-11-28 真浏览器审计）：用户气泡与沉浸细条的文字是按
  * 深色底写死的固定浅字，浅主题下对比度仅约 1.0/2.4，几乎看不见。
  * data-light 由 RP_THEME.apply 按主题明暗落位。 */
-html[data-light="1"] .msg.me .bubble{ color:#33270f; background:linear-gradient(135deg, rgba(212,162,78,.34), rgba(212,162,78,.20)); border-color:rgba(138,106,36,.38); }
-html[data-light="1"] body.chatmode.immersive .immstrip{ background:rgba(250,246,235,.88); color:#3a3226; border-color:rgba(120,95,40,.28); }
+html[data-light="1"] .msg.me .bubble{ color:var(--on-gold-light); background:linear-gradient(135deg, var(--gold-a30), var(--gold-a16)); border-color:rgba(138,106,36,.38); }
+html[data-light="1"] body.chatmode.immersive .immstrip{ background:rgba(250,246,235,.88); color:var(--bar-ink-light-2); border-color:rgba(120,95,40,.28); }
 html[data-light="1"] body.chatmode.immersive .immstrip .immstrip-go{ color:var(--gold-deep); opacity:1; }
 
 /* ===== 设置页：新用户配 Key 直达（UI-③ 2026-12-08） =====
@@ -456,7 +459,7 @@ html[data-light="1"] body.chatmode.immersive .immstrip .immstrip-go{ color:var(-
   color:var(--on-gold); background:var(--gold); }
 #api_cfg_card{ scroll-margin-top:70px; } /* 直达滚动时别被 sticky 顶栏压住标题 */
 .setcard.keyfocus{position:relative;}
-.setcard.keyfocus::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 0 2px var(--gold),0 0 18px rgba(212,162,78,.5);animation:keyfocusPulse calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std) 2;}
+.setcard.keyfocus::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 0 0 2px var(--gold),0 0 18px var(--gold-a50);animation:keyfocusPulse calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std) 2;}
 @keyframes keyfocusPulse{0%,100%{opacity:.25;}50%{opacity:1;}}
 @media (prefers-reduced-motion: reduce){
   .setcard.keyfocus{ animation:none; } }
@@ -475,8 +478,8 @@ body.chatmode .chathead .cname{ line-height:1.15; }
 body.chatmode .chathead .cname small{ line-height:1.15; }
 body.chatmode .chathead .cstat{ margin-top:0; line-height:1.2; }
 body.chatmode .chathead .avatar{ width:34px; height:34px; font-size:calc(15px * var(--fs)); }
-body.chatmode .chathead .backbtn{ min-width:40px; min-height:36px; padding:2px 6px; }
-body.chatmode .chathead .menubtn{ width:36px; height:36px; font-size:calc(17px * var(--fs)); }
+body.chatmode .chathead .backbtn{ min-width:44px; min-height:44px; padding:2px 6px; }
+body.chatmode .chathead .menubtn{ width:44px; height:44px; font-size:calc(17px * var(--fs)); }
 
 /* --- ④-3 日期分隔上下 margin 减半（6→3） --- */
 body.chatmode .daysep{ margin:3px 8px 0; line-height:1.4; }
@@ -495,8 +498,8 @@ body.chatmode #scenbar.scenbar{
   padding:2px 12px;
   /* 与顶栏同一张纸：去掉独立深条，改用 chathead 的 --bg 混色 + 毛玻璃 */
   background:color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter:blur(14px) saturate(1.25);
-  backdrop-filter:blur(14px) saturate(1.25);
+  -webkit-backdrop-filter:var(--mat-chrome);
+  backdrop-filter:var(--mat-chrome);
   border:0;
   box-shadow:none;
   font-size:calc(12px * var(--fs));
@@ -506,13 +509,13 @@ body.chatmode #scenbar.scenbar{
 }
 body.chatmode #scenbar.scenbar::-webkit-scrollbar{ display:none; }
 body.chatmode #scenbar .scenrow{ flex:0 0 auto; gap:6px; overflow:visible; }
-body.chatmode #scenbar .scenchip{ min-height:30px; padding:2px 10px; font-size:calc(12px * var(--fs)); }
+body.chatmode #scenbar .scenchip{ min-height:44px; padding:2px 10px; font-size:calc(12px * var(--fs)); }
 body.chatmode #scenbar .scenlabel{
   position:absolute; width:1px; height:1px; margin:-1px; padding:0;
   overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;
 }
 body.chatmode #scenbar .scenetext{
-  flex:0 0 128px; width:128px; min-height:30px; height:30px;
+  flex:0 0 128px; width:128px; min-height:44px; height:44px;
   padding:2px 10px; font-size:calc(12px * var(--fs));
 }
 
@@ -520,8 +523,8 @@ body.chatmode #scenbar .scenetext{
 body.chatmode #simbar.simbar{
   /* 与顶栏同一张纸：去掉恒深褐独立条，跟随 chathead 的 --bg 混色 */
   background:color-mix(in srgb, var(--bg) 88%, transparent);
-  -webkit-backdrop-filter:blur(14px) saturate(1.25);
-  backdrop-filter:blur(14px) saturate(1.25);
+  -webkit-backdrop-filter:var(--mat-chrome);
+  backdrop-filter:var(--mat-chrome);
   border-bottom:0;
   padding:2px 12px;
   min-height:0;
@@ -537,14 +540,15 @@ body.chatmode #simbar .simgo{ color:var(--ink-faint); }
 body.chatmode #simbar .dirchip{ color:var(--gold-deep); }
 body.chatmode #simbar .dirchip .ic{ color:var(--gold-deep); }
 body.chatmode #simbar .simchip.simact{
-  background:rgba(212,162,78,.12);
-  border-color:rgba(212,162,78,.38);
+  background:var(--gold-a12);
+  border-color:var(--gold-a30);
 }
 
 /* --- ⑥-5/6/7 底部面板：动作钮单行横滑 + 面板/输入行收紧 ---
  * .cb-tools 是横滑容器：min-width:0 允许在 .chatbar 的 flex 列里收缩；
  * .cb-tool 是 flex:none，按钮按内容宽排列，绝不把面板撑破（.msgtools 事故同型）。
- * --fade-r 复用 style.css 的 [data-xfade] 两端渐隐机制，给右侧一个「还能滑」的提示。 */
+ * --fade-r 复用 style.css 的 [data-xfade] 两端渐隐机制，给右侧一个「还能滑」的提示。
+ * 密度收紧不许压触控目标：可点元素一律 ≥44×44 CSS px（无障碍下限），只收内边距与字号。 */
 body.chatmode .chatbar{
   margin:6px 10px calc(8px + env(safe-area-inset-bottom));
   padding:6px 6px 6px 14px;
@@ -555,7 +559,7 @@ body.chatmode .chatbar .cb-tools{
   display:flex;
   flex-wrap:nowrap;
   align-items:center;
-  gap:5px;
+  gap:4px;
   min-width:0;
   max-width:100%;
   padding:0;
@@ -568,22 +572,22 @@ body.chatmode .chatbar .cb-tools{
 body.chatmode .chatbar .cb-tools::-webkit-scrollbar{ display:none; }
 body.chatmode .chatbar .cb-tool{
   flex:none;
-  min-height:36px;
-  height:36px;
-  padding:0 10px;
+  min-height:44px;
+  height:44px;
+  padding:0 8px;
   gap:4px;
   font-size:calc(13px * var(--fs));
 }
 body.chatmode .chatbar .cb-tool .cb-ico{ font-size:calc(14px * var(--fs)); }
 body.chatmode .chatbar .cb-inputrow{ min-width:0; }
-body.chatmode .chatbar .cb-inputrow input{ min-height:40px; padding:8px 16px; }
-body.chatmode .chatbar .cbsend{ min-height:40px; padding:8px 22px; }
+body.chatmode .chatbar .cb-inputrow input{ min-height:44px; padding:8px 16px; }
+body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
 
 /* ===== UI-⑦ 设置页保存语义统一（2026-12-08） =====
  * 按钮存的段落：有未保存改动时，按钮变色 + 左侧圆点 + 文案「保存（有改动）」。
  * 即时存的段落：段尾 .seg-instant 小字「改完即生效」。 */
 .btn.dirty{
-  background:rgba(212,162,78,.18);
+  background:var(--gold-a16);
   border-color:var(--gold);
   color:var(--gold-soft);
 }
@@ -595,7 +599,7 @@ body.chatmode .chatbar .cbsend{ min-height:40px; padding:8px 22px; }
   border-radius:50%;
   background:var(--red);
   vertical-align:middle;
-  box-shadow:0 0 0 2px rgba(208,120,100,.18);
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--red) 18%, transparent);
 }
 .seg-instant{
   margin-top:8px;

@@ -89,7 +89,7 @@ const memStatusHtmlFull = memStatusHtml + memPauseHtml;
 const evCard = (m)=>{
 const id = m.id;
 return `<div class="tl-item${m.pin?" gold":""}"><div class="card alb-event${m.pin?" pinned":""}">`
-+ `<div class="alb-time">${esc(m.time||"往事")}${m.pin ? ' <span class="badge warn">' + icon("pin",13) + ' 置顶</span>' : ""}</div>`
++ `<div class="alb-time">${esc(m.time||"往事")}${m.pin ? ' <span class="badge warn">' + icon("pin",12) + ' 置顶</span>' : ""}</div>`
 + `<div class="alb-fact">${esc(m.fact||"")}</div>`
 + (m.view?`<div class="alb-view">此刻看法：${esc(m.view)}</div>`:"")
 + `<div class="btnrow" style="margin-top:8px">`
@@ -122,7 +122,7 @@ return parts.length ? `<div class="alb-sub">${esc(parts.join("；"))}</div>` : "
 const factsHtml = (()=>{
 if(!(st && st.migrated3)) return "";
 const gf = RP_MEM.getFacts(st), fz = RP_MEM.factsChars(st), fmax = RP_MEM.FACTS_MAX_CHARS;
-const factRow = (f)=>`<div class="alb-fact">· ${f.pin?`<span class="badge warn">${icon("pin",11)} 置顶</span> `:""}<span class="badge">${esc(f.cat||"其他")}</span> ${esc(f.text||"")}`
+const factRow = (f)=>`<div class="alb-fact">· ${f.pin?`<span class="badge warn">${icon("pin",12)} 置顶</span> `:""}<span class="badge">${esc(f.cat||"其他")}</span> ${esc(f.text||"")}`
 + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="toggleFactPin(${jq(f.id)})">${f.pin?"取消置顶":"置顶"}</button><button class="btn ghost" onclick="factForm(${jq(f.id)})">编辑</button><button class="btn danger" onclick="factDel(${jq(f.id)})">删除</button></div></div>`;
 const edu = `<div class="facts-edu">角色会留意聊天中的细节——外貌、怪癖、关系等，自动记成事实并随时间更新；你也可以随时编辑或补充。`
 + `<details><summary>原文说明 (C.AI)</summary>`
@@ -159,7 +159,7 @@ const ev3Card = (e)=>{
 const kind = RP_MEM.kindLabel(e);
 return `<div class="alb-fact">· ${esc((e.t_anchor?e.t_anchor+" ":"")+(e.topic||""))}${e.state?" —— "+esc(e.state):""}${evStruct(e)}`
 + ` <span class="badge">${kind}</span>`
-+ (e.perm?` <span class="badge warn">${icon("pin",11)} 永久</span>`:"")
++ (e.perm?` <span class="badge warn">${icon("pin",12)} 永久</span>`:"")
 + `${(e.merged||0)>1?` <span class="badge">合并×${e.merged}</span>`:""}${(e.v||1)>1?` <span class="badge">v${e.v}</span>`:""}`
 + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" onclick="toggleEventPerm(${jq(e.id)})">${e.perm?"取消永久":"设为永久"}</button><button class="btn ghost" onclick="storeForm('event3',${jq(e.id)})">编辑</button><button class="btn danger" onclick="storeDel('event3',${jq(e.id)})">删除</button></div></div>`
 + apexHist(st.event3,e.id,x=>(x.t_anchor?x.t_anchor+" ":"")+(x.topic||"")+(x.state?" —— "+x.state:""));
@@ -168,7 +168,7 @@ view.innerHTML = `<button class="back" onclick="albumBack()">${icon("back")} 返
 ${muBar}
 ${memStatusHtmlFull}
 
-<div class="alb-stats">${icon("brain",14)} ${short.length} 条记忆 · ${icon("pin",13)} ${pinned.length} 条置顶 · ${icon("thumb-up",13)} ${up} ${icon("thumb-down",13)} ${dn}</div>`
+<div class="alb-stats">${icon("brain",14)} ${short.length} 条记忆 · ${icon("pin",14)} ${pinned.length} 条置顶 · ${icon("thumb-up",14)} ${up} ${icon("thumb-down",14)} ${dn}</div>`
 + ((st && st.migrated3) ? (()=>{ const ms = RP_MEM.memStats(ALBUM.runId, ALBUM.name);
   const pinF = RP_MEM.getFacts(st).auto.concat(RP_MEM.getFacts(st).manual).filter(f=>f.pin).length;
   const permE = E3alb.filter(e=>e && e.perm).length;

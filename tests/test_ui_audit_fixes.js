@@ -66,14 +66,17 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("质感层含噪点 SVG", css.indexOf("feTurbulence") >= 0);
   t("质感层含墨晕渐变", /\.chatbg::after[^}]*radial-gradient\(90% 34%/.test(css));
   /* 乙: 气泡纵深 + 印章点 */
-  t("AI 气泡改渐变+暖影", /\.bubble\{[^}]*linear-gradient\(180deg[^}]*box-shadow:0 4px 14px/.test(css));
+  t("AI 气泡改渐变+暖影", /\.bubble\{[^}]*linear-gradient\(180deg[^}]*box-shadow:(0 4px 14px|var\(--shadow-s\))/.test(css));
   t("AI 气泡行高 26", /\.bubble\{[^}]*line-height:26px/.test(css));
   t("用户气泡斜向金渐变", /\.msg\.me \.bubble\{[^}]*linear-gradient\(135deg/.test(css));
   t("名牌渲染印章点", appUi.indexOf('class="seal"') >= 0);
   t("印章点样式在 ui42", /\.whoav \.seal\{[^}]*#c0392b/.test(ui42));
   /* 丙: 选角卡 */
   t("封面渐变压到 .92", css.indexOf("rgba(10,8,4,.92) 100%") >= 0);
-  t("来源徽标毛玻璃胶囊", /\.charcover \.tag\{[^}]*border-radius:999px[^}]*blur\(8px\)/.test(css));
+  /* 2026-12-13 材质令牌化：走 --mat-thin 令牌并锁令牌定义值（P2-A3 收紧：
+   * 原先"写死任意 blur 也认 + 令牌任意 px 也认"，改档位/改 px 都测不出来） */
+  t("来源徽标毛玻璃胶囊", /\.charcover \.tag\{[^}]*border-radius:999px[^}]*backdrop-filter:var\(--mat-thin\)/.test(css)
+    && css.indexOf("--mat-thin:blur(10px) saturate(1.1)") >= 0);
   t("卡身金线 ::before", /\.charbody::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
   t("卡名带字距", /\.covermeta \.n\{[^}]*letter-spacing:\.05em/.test(css));
   /* 丁: 细节包 */
@@ -96,12 +99,18 @@ t("a11y 优先用 title 作标签", a11y.indexOf('getAttribute("title")') >= 0);
   t("书架信息区金线", /\.bw-info::before\{[^}]*linear-gradient\(90deg, var\(--gold\)/.test(css));
   t("run 横幅无淡入+底色占位", /\.runbanner\{[^}]*background:var\(--card2\)/.test(css) && !/\.runbanner img\{[^}]*animation:/.test(css));
   /* 己 装裱 + 墨点 */
-  t("大图装裱留白+金线", /\.charhero\{[^}]*padding:10px[^}]*inset 0 0 0 1px rgba\(212,162,78/.test(css));
+  /* P2-A3 收紧：装裱内描金线实际用 --gold-a30，锁到具体档位 + 令牌定义值 */
+  t("大图装裱留白+金线", /\.charhero\{[^}]*padding:10px[^}]*inset 0 0 0 1px var\(--gold-a30\)/.test(css)
+    && css.indexOf("--gold-a30:color-mix(in srgb, var(--gold) 30%, transparent)") >= 0
+    && css.indexOf("--gold-a30:rgba(212,162,78,.30)") >= 0);
   t("时间线墨点", /\.tl-item:before\{[^}]*radial-gradient\(circle at 35% 32%/.test(css));
   /* 庚 玻璃补完 */
-  t("顶栏金线", /#topbar\{[^}]*border-bottom:1px solid rgba\(212,162,78,\.18\)/.test(css));
-  t("聊天顶栏毛玻璃", /body\.chatmode \.chathead\{[^}]*backdrop-filter:blur\(14px\)/.test(css));
-  t("底栏 blur 带饱和", /#mainnav\{[^}]*backdrop-filter:blur\(16px\) saturate/.test(css));
+  t("顶栏金线", /#topbar\{[^}]*border-bottom:1px solid (rgba\(212,162,78,\.18\)|var\(--gold-a16\))/.test(css));
+  /* P2-A3 收紧：两处都走 --mat-chrome，且 blur 与饱和值锁死（16px / 1.25） */
+  t("聊天顶栏毛玻璃", /body\.chatmode \.chathead\{[^}]*backdrop-filter:var\(--mat-chrome\)/.test(css)
+    && css.indexOf("--mat-chrome:blur(16px) saturate(1.25)") >= 0);
+  t("底栏 blur 带饱和", /#mainnav\{[^}]*backdrop-filter:var\(--mat-chrome\)/.test(css)
+    && css.indexOf("--mat-chrome:blur(16px) saturate(1.25)") >= 0);
   /* 辛 空状态题跋 */
   t("聊天空状态有竖排淡印", prefs.indexOf('class="empty-seal"') >= 0);
   t("淡印样式竖排", /\.empty-seal\{[^}]*writing-mode:vertical-rl/.test(css));

@@ -60,7 +60,7 @@ function checkNeeded(){
 function renderBanner(){
   var needed = checkNeeded();
   if(!needed.length) return "";
-  return `<div style="font-size:calc(13px * var(--fs));color:#f0ad4e;background:rgba(240,173,78,.1);border:1px solid #f0ad4e;border-radius:8px;padding:10px;margin-bottom:12px">
+  return `<div style="font-size:calc(13px * var(--fs));color:var(--warn);background:rgba(240,173,78,.1);border:1px solid var(--warn);border-radius:8px;padding:10px;margin-bottom:12px">
     💾 以下剧本包超过 ${getDays()} 天未备份：
     ${needed.map(function(n){ return `<div>· ${esc(n.novel)} (${n.daysAgo} 天前)</div>`; }).join("")}
     <div style="margin-top:8px">
