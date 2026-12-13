@@ -27,7 +27,7 @@
 
 /* ---------- 同修页 ---------- */
 .study-head{ margin:4px 0 10px; }
-.study-title{ font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.02em; }
+.study-title{ margin:0; font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.02em; line-height:1.25; }
 .study-meta{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:2px; }
 .study-mode{ display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .study-mode .study-tgs{ margin-top:0; }

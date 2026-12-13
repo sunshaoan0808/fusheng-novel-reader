@@ -245,7 +245,7 @@ function worldNowHTML(){
       + `<span class="wh-todo-d">今天还没打卡，断签不惩罚</span></span>`
       + `<span class="wh-todo-go" aria-hidden="true">去打卡 ›</span></button>`;
   }
-  return `<div class="wh-now"><div class="wh-now-h"><span class="wh-now-t">现在 · 未完待续</span>`
+  return `<div class="wh-now"><div class="wh-now-h"><h2 class="wh-now-t">现在 · 未完待续</h2>`
     + `<span class="wh-now-s">${d.courses ? d.courses + " 门课在手" : "一眼知道下一步"}</span></div>`
     + `<div class="wh-todos">${rows}</div>`
     + `<div class="wh-now-foot"><button type="button" class="wh-link" onclick="showStudy()">今日同修 ›</button>`

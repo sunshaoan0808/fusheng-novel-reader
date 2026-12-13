@@ -767,7 +767,7 @@ ${avatarHTML(CHAT.runId, CHAT.name)}
 ${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没配大模型接口。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
-<div id="chatlog"></div>
+<div id="chatlog" aria-label="聊天记录"></div>
 <div id="scenbar" class="scenbar"></div>
 <div class="chatbar">${chatbarInner(STREAMING)}</div>
 </div>

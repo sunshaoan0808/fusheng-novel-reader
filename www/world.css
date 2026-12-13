@@ -27,7 +27,8 @@
 
 /* ---------- 现在 ---------- */
 .wh-now-h{ display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:2px 0 10px; }
-.wh-now-t{ font-family:var(--serif); color:var(--gold-soft); font-size:calc(15px * var(--fs)); letter-spacing:.1em; font-weight:600; }
+/* 语义改 h2 后必须清掉 UA 默认 margin，并保持 flex 内的行内观感（baseline 对齐不变） */
+.wh-now-t{ display:inline; margin:0; font-family:var(--serif); color:var(--gold-soft); font-size:calc(15px * var(--fs)); letter-spacing:.1em; font-weight:600; }
 .wh-now-s{ font-size:calc(11.5px * var(--fs)); color:var(--ink-faint); }
 .wh-todos{ display:flex; flex-direction:column; gap:8px; }
 .wh-todo{
