@@ -53,7 +53,10 @@ ${_coread}
 ${_pg?`<div class="bw-prog" role="progressbar" aria-label="已结识 ${_pg.met}/${_pg.total} 人" aria-valuenow="${_pg.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${_pg.pct}%"></i></div><div class="bw-progt">已结识 ${_pg.met}/${_pg.total} 人</div>`:""}
 ${_ops}
 </div>
-</div>`;}).join("") + `</div>` + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
+</div>`;}).join("") + `</div>`
+  /* 剧本包导入（M5）：入口条由 fspk_entry.js 提供；与上传区并列，只挂 data-*，不拼 onclick。 */
+  + (typeof fspkImportBarHTML === "function" ? fspkImportBarHTML() : "")
+  + (typeof uploadShelfHTML === "function" ? uploadShelfHTML() : "");
 }
 
 /* ================= 书名显示名（改名只改显示名，不动 id / runId / 数据键） =================

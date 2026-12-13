@@ -9,13 +9,39 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
         android:allowBackup="false">
+        <!-- launchMode=singleTop（M5）：从微信/文件管理器「用浮生打开」时，App 若已在栈顶
+             复用现有实例走 onNewIntent，不重建 Activity（否则 WebView 重载、聊天状态丢失）。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- M5 剧本包入口①：按 MIME 收。微信/QQ 把 .zip 附件报成 application/zip 或
+                 application/octet-stream；两者都收，真正的判定在 JS 魔数嗅探（不看后缀）。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <!-- M5 剧本包入口②：按后缀收（部分文件管理器/下载器只按路径匹配）。
+                 ⚠ pathPattern 转义坑：Android 的 PatternMatcher 是 simple glob，
+                 属性值里写 ".*\\.fusheng.*"（两个反斜杠）。XML 不处理反斜杠，若只写一个
+                 反斜杠，在 glob 里会把 "." 转义成字面点号、后续匹配语义也会变；官方文档
+                 示例也是双反斜杠写法。改这里前先在真机上用 .fusheng.zip 验证一遍。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.fusheng.*" />
             </intent-filter>
         </activity>
         <provider
