@@ -21,7 +21,7 @@ var SOULBAK_PREFIX = "nd_soulmem_bak_";
 var KEY_FIELD = /^(key|apiKey|api_key|imgKey|ttsKey|asrKey|secret)$/;
 /* 次序即优先级：先匹配更具体的域；raw 永远最后 */
 var DOMAINS = [
-  { id: "chats", label: "聊天历史（单聊/群聊/穿越）", prefixes: ["nd_chat_", "nd_group_", "nd_travchat_", "nd_travws_", "nd_trav_", "nd_identity_", "nd_lastchat_idx"] },
+  { id: "chats", label: "聊天历史（单聊/群聊/穿越）", prefixes: ["nd_chat_", "nd_chatarc_", "nd_group_", "nd_travchat_", "nd_travws_", "nd_trav_", "nd_identity_", "nd_lastchat_idx"] },
   { id: "saves", label: "平行存档与分支", prefixes: ["nd_saves_", "nd_branchsrc", "nd_statejournal_"] },
   { id: "memories", label: "长期记忆", prefixes: ["nd_mem2_"] },
   { id: "cards", label: "角色卡（自创/导入/写卡草稿）", prefixes: ["nd_custom_chars", "nd_imported_cards", "nd_cw_"], stripSoul: true },
