@@ -173,7 +173,7 @@ if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "functio
 NAV = n;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
-document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
+document.body.classList.remove("chatmode","immersive","studymode"); /* P2-1: 切页同时清 immersive, 不留残；v17 同修课堂整屏态一并复位 */
 try{ document.body.classList.remove("bars-scrolling"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大改1: 离开聊天页停位置采样器（app_picker 后加载，调用时已可用） */
 try{ if(previousNav === "chat" && n !== "chat" && typeof window.__barSamplerStop === "function") window.__barSamplerStop(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
