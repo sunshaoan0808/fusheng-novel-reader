@@ -639,20 +639,211 @@ function applyRegex(text, rules, depth){
    * (如 (a+)+$ 对长回复)会卡死 UI 线程, 故执行前做静态检查 + 文本截断。
    * 检查逻辑内联在本函数内(测试按函数名抽取执行, 不能依赖外部辅助符号)。 */
   var RX_MAXLEN = 20000;          /* 单次替换的输入上限 */
-  /* 注意: 本函数被测试按大括号配对抽取执行, 函数体内不能出现字面大括号,
-     所以量词花括号用 fromCharCode 拼 */
-  var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
-  var reGroupQuant = new RegExp("\\([^()]*[+*][^()]*\\)\\s*[+*" + LB + "]");
-  var reAltQuant = new RegExp("\\([^()]*\\|[^()]*\\)\\s*[+*" + LB + "]");
-  var reDoubleQuant = new RegExp("[+*" + RB + "]\\s*[+*" + LB + "]");
-  function unsafePattern(p){
+  /* v37 安全: r.find 来自导入的 ST 正则脚本(不可信)。JS 正则无超时, 灾难性回溯
+   * (如 (a+)+$ 或 40 个 a? 加 $)会卡死 UI 线程, 故执行前做静态检查 + 文本截断。
+   * 检查逻辑内联在本函数内(测试按函数名抽取执行, 不能依赖外部辅助符号)。
+   * 2026-12-13 审计 P0: 旧三条正则漏掉无分组/无分支的连续可选原子重复, 现换成
+   * 下面 rxUnsafe() 小解析器; rp/lorebook.js 内有逐字同源的副本, 两处必须同步改。
+   * 注意: 本函数被测试按大括号配对抽取执行, 函数体内的花括号必须成对,
+     所以量词花括号用 fromCharCode 拼(落单的左/右花括号会破坏抽取配对) */
+    function rxUnsafe(p){
     p = String(p == null ? "" : p);
     if(!p || p.length > 200) return true;
-    if(reGroupQuant.test(p)) return true;   /* (a+)+ 型 */
-    if(reAltQuant.test(p)) return true;     /* (a|aa)+ 型 */
-    if(reDoubleQuant.test(p)) return true;  /* 连续量词 */
+    var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
+    var PROBE = "09azAZ_ -.!\t\r\n中文「」，。";
+    var mc = {};
+    function mkre(src){
+      if(Object.prototype.hasOwnProperty.call(mc, src)) return mc[src];
+      var r = null;
+      try{ r = new RegExp("^(?:" + src + ")$"); }catch(e){ r = null; }
+      return (mc[src] = r);
+    }
+    function ov(a, b){
+      if(a === "." || b === ".") return true;
+      var A = mkre(a), B = mkre(b);
+      if(!A || !B) return true;
+      for(var k = 0; k < PROBE.length; k++){
+        var ch = PROBE.charAt(k);
+        if(A.test(ch) && B.test(ch)) return true;
+      }
+      return false;
+    }
+    function splitAlts(s){
+      var out = [], st = 0, depth = 0, i = 0, cls = false;
+      for(; i < s.length; i++){
+        var c = s.charAt(i);
+        if(c === "\\"){ i++; continue; }
+        if(cls){ if(c === "]") cls = false; continue; }
+        if(c === "["){ cls = true; continue; }
+        if(c === "("){ depth++; continue; }
+        if(c === ")"){ depth--; continue; }
+        if(c === "|" && depth === 0){ out.push(s.slice(st, i)); st = i + 1; }
+      }
+      out.push(s.slice(st));
+      return out;
+    }
+    function matchParen(s, i){
+      var d = 0, cls = false;
+      for(; i < s.length; i++){
+        var c = s.charAt(i);
+        if(c === "\\"){ i++; continue; }
+        if(cls){ if(c === "]") cls = false; continue; }
+        if(c === "["){ cls = true; continue; }
+        if(c === "(") d++;
+        else if(c === ")"){ d--; if(!d) return i; }
+      }
+      return -1;
+    }
+    function lit(c){
+      return "^$.*+?()[]|\\".indexOf(c) >= 0 ? "\\" + c : c;
+    }
+    function readQ(s, i){
+      var c = s.charAt(i);
+      if(c === "*") return {min: 0, max: Infinity, len: 1, lazy: false};
+      if(c === "+") return {min: 1, max: Infinity, len: 1, lazy: false};
+      if(c === "?") return {min: 0, max: 1, len: 1, lazy: false};
+      if(c === LB){
+        var e = s.indexOf(RB, i);
+        if(e < 0) return null;
+        var m = /^(\d+)(,(\d*))?$/.exec(s.slice(i + 1, e));
+        if(!m) return null;
+        return {min: +m[1], max: m[2] ? (m[3] === "" ? Infinity : +m[3]) : +m[1], len: e - i + 1, lazy: false};
+      }
+      return null;
+    }
+    function wild(a){ return a === "." || a === "[\\s\\S]" || a === "[\\w\\W]" || a === "[\\d\\D]"; }
+    function lax(atom, q){ return !!(q && q.lazy && wild(atom)); }
+    function feed(st, atom, q){
+      if(q && q.max <= 1 && q.min === 0){
+        if(st.optAtom !== null && ov(st.optAtom, atom)) st.opt++;
+        else { st.opt = 1; st.optAtom = atom; }
+        return st.opt < 6;
+      }
+      st.opt = 0; st.optAtom = null;
+      if(q && q.max > 8){
+        if(st.prev !== null && ov(st.prev, atom)){
+          if(st.adj){
+            /* 相邻无界量词：两段都能吃掉同一批字符 => 回溯爆炸。唯一放行的是
+             * ST 极常见的"惰性通配"写法 \s*([\s\S]*?)\s*（至少一侧是惰性通配）。 */
+            if(!(lax(st.prev, st.prevQ) || lax(atom, q))) return false;
+          } else {
+            st.chain++;
+            if(st.chain >= 2) return false;
+          }
+        } else st.chain = 0;
+        st.prev = atom; st.prevQ = q; st.adj = true;
+        return true;
+      }
+      if(st.prev !== null){
+        if(ov(st.prev, atom)) st.adj = false;
+        else { st.prev = null; st.prevQ = null; st.chain = 0; st.adj = false; }
+      }
+      return true;
+    }
+    function parseAlt(s, st){
+      var i = 0, first = null, hasQ = false, maxQ = 0;
+      while(i < s.length){
+        var c = s.charAt(i), atom = null, zero = false, q = null;
+        if(c === "("){
+          var close = matchParen(s, i);
+          if(close < 0) return null;
+          var j = i + 1, look = false;
+          if(s.charAt(j) === "?"){
+            var c2 = s.charAt(j + 1);
+            if(c2 === ":") j += 2;
+            else if(c2 === "=" || c2 === "!"){ look = true; j += 2; }
+            else if(c2 === "<"){
+              var c3 = s.charAt(j + 2);
+              if(c3 === "=" || c3 === "!"){ look = true; j += 3; }
+              else {
+                var gt = s.indexOf(">", j);
+                if(gt < 0 || gt > close) return null;
+                look = true; j = gt + 1;
+              }
+            } else return null;
+          }
+          var inner = s.slice(j, close);
+          var info = parseSeq(inner);
+          if(!info) return null;
+          if(info.hasQ){ hasQ = true; if(info.maxQ > maxQ) maxQ = info.maxQ; }
+          var atomSrc = (info.alt || info.first === null) ? "." : info.first;
+          var gq = readQ(s, close + 1);
+          i = close + 1;
+          if(gq){
+            i += gq.len;
+            if(s.charAt(i) === "?"){ gq.lazy = true; i++; if(readQ(s, i)) return null; }
+            else if(readQ(s, i)) return null;
+          }
+          if(gq && gq.max > 1 && !look){
+            if(info.hasQ && (gq.max > 8 || info.maxQ > 8)) return null;
+            if(info.alt && gq.max > 8) return null;
+          }
+          if(gq){ hasQ = true; if(gq.max > maxQ) maxQ = gq.max; }
+          if(look || info.first === null) continue;
+          if(gq){ if(!feed(st, atomSrc, gq)) return null; }
+          else if(!info.alt){
+            var sub = parseAlt(inner, st);
+            if(!sub) return null;
+          } else {
+            if(!feed(st, atomSrc, null)) return null;
+          }
+          if(first === null) first = atomSrc;
+          continue;
+        }
+        if(c === ")" || c === "|") return null;
+        if(c === "\\"){
+          var d = s.charAt(i + 1);
+          if(!d) return null;
+          if(d === "b" || d === "B"){ zero = true; i += 2; }
+          else if("dDwWsS".indexOf(d) >= 0){ atom = "\\" + d; i += 2; }
+          else if(d >= "1" && d <= "9"){ atom = "."; i += 2; while(/[0-9]/.test(s.charAt(i))) i++; }
+          else if(d === "k"){ atom = "."; var e1 = s.indexOf(">", i); i = e1 < 0 ? i + 2 : e1 + 1; }
+          else if(d === "p" || d === "P"){ atom = "."; var e2 = s.indexOf(RB, i); i = e2 < 0 ? i + 2 : e2 + 1; }
+          else if(d === "u"){ atom = s.slice(i, i + 6); i += 6; }
+          else if(d === "x"){ atom = s.slice(i, i + 4); i += 4; }
+          else if(d === "c"){ atom = s.slice(i, i + 3); i += 3; }
+          else { atom = "\\" + d; i += 2; }
+        } else if(c === "["){
+          var j2 = i + 1;
+          if(s.charAt(j2) === "^") j2++;
+          while(j2 < s.length && s.charAt(j2) !== "]"){
+            j2 += (s.charAt(j2) === "\\") ? 2 : 1;
+          }
+          if(j2 >= s.length) return null;
+          atom = s.slice(i, j2 + 1); i = j2 + 1;
+        } else if(c === "."){ atom = "."; i++; }
+        else if(c === "^" || c === "$"){ zero = true; i++; }
+        else { atom = lit(c); i++; }
+        var q2 = readQ(s, i);
+        if(q2){
+          i += q2.len;
+          if(s.charAt(i) === "?"){ q2.lazy = true; i++; }
+          if(readQ(s, i)) return null;
+          hasQ = true; if(q2.max > maxQ) maxQ = q2.max;
+          if(!zero && !feed(st, atom, q2)) return null;
+        } else if(!zero){
+          if(!feed(st, atom, null)) return null;
+        }
+        if(!zero && first === null) first = atom;
+      }
+      return {first: first, hasQ: hasQ, maxQ: maxQ};
+    }
+    function parseSeq(seq){
+      var alts = splitAlts(seq), alt = alts.length > 1, first = null, hasQ = false, maxQ = 0;
+      for(var k = 0; k < alts.length; k++){
+        var st = {prev: null, prevQ: null, adj: false, chain: 0, opt: 0, optAtom: null};
+        var r = parseAlt(alts[k], st);
+        if(!r) return null;
+        if(first === null && r.first !== null && r.first !== undefined) first = r.first;
+        if(r.hasQ) hasQ = true;
+        if(r.maxQ > maxQ) maxQ = r.maxQ;
+      }
+      return {first: first, alt: alt, hasQ: hasQ, maxQ: maxQ};
+    }
+    if(!parseSeq(p)) return true;
     return false;
   }
+  function unsafePattern(p){ return rxUnsafe(p); }
   if(!text || !rules || !rules.length) return text;
   /* ST 语义(engine.js): markdownOnly 只在 markdown 显示路径执行(本机气泡即 markdown
    * 渲染, 视为显示路径); 纯 promptOnly(只在 prompt 构建时执行)本机无此路径, 跳过;

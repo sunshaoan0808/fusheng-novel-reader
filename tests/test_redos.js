@@ -94,5 +94,92 @@ const okOut = vm.runInContext(
   `applyRegex("hello 世界", [{find: "世界", replace: "world"}], 0)`, c2);
 t("applyRegex 正常替换仍工作", okOut === "hello world");
 
+
+
+/* ===== 2026-12-13 审计 P0（T-1）：静态闸对"无分组/无分支"形态的绕过 =====
+ * 旧闸三条正则要求分组/分支/相邻量词，`/`+`a?`×40+`$/` 全数放行，4000 字输入实测 12s
+ * 不返回（~/workspace/your_files/opus-test-audit-20261213.md §6.1）。
+ * 用例守住三点：①恶意形态在两条路径都被拒且不挂死测试进程；
+ * ②lorebook 与 chat 两处闸实现不漂移；③正常 ST 形态不被误杀。 */
+const { execFileSync } = require("child_process");
+
+const EVIL = [
+  ["a?×40", "a?".repeat(40) + "$"],
+  [".?×40", "?".repeat(40).split("").join(".") + "$"],
+  ["[a-z]?×20", "[a-z]?".repeat(20) + "$"],
+  ["a{0,1}×10", "a{0,1}".repeat(10) + "$"],
+  ["(a?){40}", "(a?){40}$"],
+  ["(?:a?){40}", "(?:a?){40}$"],
+  ["(a+)+", "(a+)+$"],
+  ["((a+))+", "((a+))+$"],
+  ["(a|aa)+", "(a|aa)+$"],
+  ["a*a*a*", "a*a*a*$"],
+  ["\\d+\\d+", "\\d+\\d+$"],
+  [".*a.*b.*", ".*a.*b.*$"],
+  ["a{1,9}{1,9}", "a{1,9}{1,9}b"],
+];
+/* 正常 ST 形态：仓库里没有内嵌 ST 卡正则样本（data 世界书键全是纯文本），
+ * 这里取自仓库自身正则字面量与常见 ST 正则脚本形态；逐条须能命中。 */
+const NORMAL = [
+  ["\\*\\*(.+?)\\*\\*", "**加粗**"],
+  ["【[^】]*?】", "【林黛玉】"],
+  ["(A|B|C)", "B"],
+  ["\\d{4}-\\d{2}-\\d{2}", "2026-12-13"],
+  ["林.{0,4}玉", "林黛玉"],
+  ["<a[^>]*>(.*?)</a>", "<a href=x>y</a>"],
+  ["(?:http|https)://[^\\s]+", "https://x"],
+  ["\\[.*?\\]", "[引用]"],
+  ["(foo|bar)", "bar"],
+  ["\\bword\\b", "a word b"],
+  ["colou?r", "color"],
+  ["^(?:- )?\\*?", "- item"],
+];
+const probeAsset = require("path").join(__dirname, "fixtures", "redos_probe.js");
+let probeOut = null, probeErr = "";
+try{
+  probeOut = JSON.parse(execFileSync(process.execPath, [probeAsset, WWW], {
+    timeout: 8000, stdio: ["ignore", "pipe", "pipe"],
+    env: Object.assign({}, process.env, {REDOS_CASES: JSON.stringify({evil: EVIL, normal: NORMAL})}),
+  }).toString());
+}catch(e){ probeErr = String((e && e.message) || e); }
+t("恶意形态：两条路径子进程 8s 内返回（旧闸会 timeout 被杀）", !!probeOut, probeErr.slice(0, 200));
+t("恶意形态：lorebook 全部拒绝", !!probeOut && probeOut.bad.filter(x => x.indexOf("lorebook 放行") === 0).length === 0,
+  probeOut ? probeOut.bad.join("; ") : "");
+t("恶意形态：applyRegex 全部拒绝", !!probeOut && probeOut.bad.filter(x => x.indexOf("applyRegex 未拒绝") === 0).length === 0,
+  probeOut ? probeOut.bad.join("; ") : "");
+t("正常形态：0 条误杀（两条路径）", !!probeOut && probeOut.bad.filter(x => x.indexOf("正常形态被误杀") === 0).length === 0,
+  probeOut ? probeOut.bad.join("; ") : "");
+if(probeOut){
+  const worst = Math.max.apply(null, Object.values(probeOut.lore).concat(Object.values(probeOut.chat)));
+  t("恶意形态：单条最慢耗时 < 1000ms（实测 " + worst + "ms）", worst < 1000);
+}
+
+/* 两处闸实现不漂移：源码逐字一致（忽略缩进/空白） */
+function grabFn(src, name){
+  const at = src.indexOf("function " + name + "(p){");
+  if(at < 0) throw new Error("not found: " + name);
+  let d = 0;
+  for(let k = src.indexOf("{", at); k < src.length; k++){
+    if(src[k] === "{") d++;
+    else if(src[k] === "}"){ d--; if(!d) return src.slice(at, k + 1); }
+  }
+  throw new Error("unbalanced: " + name);
+}
+const normWs = s => s.replace(/\s+/g, " ").trim();
+const loreGate = grabFn(fs.readFileSync(WWW + "/rp/lorebook.js", "utf8"), "rxUnsafe");
+const chatGate = grabFn(fs.readFileSync(WWW + "/rp/chat.js", "utf8"), "rxUnsafe");
+t("两处 ReDoS 闸源码一致（防只修一处）", normWs(loreGate) === normWs(chatGate));
+
+/* 仓库内真实 ST 正则样本（tests/fixtures/regex-ny-*.json，Ny 选项脚本）：不得被误杀。
+ * 这类 \s*([\s\S]*?)\s* 的惰性通配是 ST 社区极常见写法，闸必须放行。 */
+function fixtureRegex(file){
+  const o = JSON.parse(fs.readFileSync("tests/fixtures/" + file, "utf8"));
+  const m = /^\/([\s\S]*)\/([a-z]*)$/.exec(o.findRegex);
+  return m ? m[1] : o.findRegex;
+}
+const nySample = '剧情正文……\n<small>接下来你会？\n1️⃣ 追上去问清楚\n2️⃣ 假装没看见\n3️⃣ 躲进茶馆\n4️⃣ 大声喊住他\ntips:"每个选项都会改变好感度"\n</small>\n尾声。';
+t("真实 ST 样本 ny-options 未被误杀", run(`RP_LOREBOOK.keyMatches(${JSON.stringify("/" + fixtureRegex("regex-ny-options.json") + "/i")}, ${JSON.stringify(nySample)}, {})`) === true);
+t("真实 ST 样本 ny-cleanup 未被误杀", run(`RP_LOREBOOK.keyMatches(${JSON.stringify("/" + fixtureRegex("regex-ny-cleanup.json") + "/i")}, '旧消息 <small>1️⃣ a</small> 结束', {})`) === true);
+
 console.log(`redos: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
