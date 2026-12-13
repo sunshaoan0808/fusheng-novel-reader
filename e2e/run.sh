@@ -87,4 +87,7 @@ S7=$?
 # PF-4 首屏性能门禁：阈值 tools/perf_budget.json，超阈值非零退出
 node e2e/firstscreen.mjs --gate
 S8=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ] && [ "$S7" -eq 0 ] && [ "$S8" -eq 0 ]
+# 真机两连（file://）：时序检索日历 script 加载/失败降级 + 聊天立绘反相
+bash e2e/run-chatbugs.sh "$WWW_DIR"
+S9=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ] && [ "$S7" -eq 0 ] && [ "$S8" -eq 0 ] && [ "$S9" -eq 0 ]

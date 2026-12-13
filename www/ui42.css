@@ -14,11 +14,7 @@
 .chatbg .bgchar.on{ opacity:.34; }
 /* 有立绘时山水退后一步（压暗），人物才站得出来 */
 .chatbg.has-por .bglayer{ opacity:.5; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
-/* 白底线描/木刻：反相后只留墨线，滤色叠加让黑底消失，再染一点金 */
-.chatbg .bgchar.inv{ filter:invert(1) sepia(.7) saturate(.9) brightness(1.05) contrast(1.15); mix-blend-mode:screen; }
-.chatbg .bgchar.inv.on{ opacity:.52; }
 body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
-body.chatmode.immersive .chatbg .bgchar.inv.on{ opacity:.6; }
 
 /* 名牌：小头像 + 名字 */
 .msg .who.whoav{ display:flex; align-items:center; gap:6px; margin:0 0 5px 2px; color:var(--gold-soft);
@@ -126,9 +122,6 @@ body:has(.chx) #topbar{ display:none; }
 .chx{ position:relative; margin:-14px -14px 10px; height:calc(380px + env(safe-area-inset-top)); overflow:hidden; background:var(--bg2); }
 /* P0-10: 竖版立绘裁切原点从 center 22% 提到 center 6%，人像面部与头饰落进安全区，不再"斩首" */
 .chx-img{ position:absolute; inset:0; background-size:cover; background-position:center 6%; background-repeat:no-repeat; }
-/* 白底线描/木刻：做旧成宣纸色，不在深色界面上留一块刺眼的白。P0-10：裁切原点同 base 提到 6%，
-   这批立绘（含被归入 light 的红楼/水浒全身像）人头都在画面上部，46% 会把脸切出画外。 */
-.chx-img.light{ filter:sepia(.45) brightness(.78) contrast(1.05); background-position:center 6%; }
 .chx-img.chx-noimg{ background-image:url("bg/splash.jpg"); opacity:.55; }
 .chx-fade{ position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(180deg, var(--scrim-hero) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,

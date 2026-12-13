@@ -132,3 +132,8 @@ bash e2e/run-parallel.sh
 真实 Chromium 手机触摸覆盖新首页书架、曾打开内置书的旧书架：按钮命中、弹窗预填、
 空名拒绝、取消、保存后仍显示书架新名、id 不变、刷新持久化与恢复原名。
 旧书架夹具通过真实点按打开书籍，再用阅读器等返回路径的 `showRuns()` 回到书架。
+
+真机聊天两连回归：`bash e2e/run-chatbugs.sh [www目录]`（已并入 `e2e/run.sh`）。
+直接以 `file://` 打开 `www/index.html`（真机 WebView 的现场：fetch 不支持 file: 协议），
+覆盖 ① 时序检索日历经 `<script>` 懒加载、往事块真的进 prompt、失败时静默降级不弹提示/不重试；
+② 聊天背景立绘与角色页立绘按原画显示（无 inv/light 反相或做旧滤镜）。

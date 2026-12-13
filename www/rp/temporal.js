@@ -3,7 +3,11 @@
 * 以【往事】块注入，并明确告知 AI 不得提及 S 之后的事。无日历/非红楼/关闭时静默跳过。 */
 var RP_TEMPORAL = (function(){
 "use strict";
-var CAL_URL = "data/event_calendar.json";
+/* 日历用 <script> 懒加载（file:// 真机 WebView 里 fetch 不支持 file: 协议，原先 fetch
+ * data/event_calendar.json 恒失败——往事注入整段不可用；该文件是 app 里现成的同一份
+ * 红楼事件日历，穿越事件选择器 loadEventCal 也用它）。 */
+var CAL_SCRIPT = "data/event_calendar_honglou_full.js";
+var CAL_GLOBAL = "__EVENTCAL_honglou_full";
 var NOVEL = "红楼梦";
 var TOP_N = 5;
 
@@ -54,22 +58,48 @@ if(typeof getRpCfg === "function"){ var c = getRpCfg(); return c.temporal!== fal
 return true;
 }
 
-var _cal = null, _loading = null, _failNotified = false;
-function calendarFor(novel){
-if(novel!== NOVEL) return Promise.resolve(null);
+/* 事件字段双形态：内置完整日历（summary/subject/characters/chapter）与测试/旧紧凑
+ * 日历（s/sub/c/ch）。统一在读取处兼容，避免为一套字段名复制 3000 条事件。 */
+function evCh(ev){ return (ev.chapter != null) ? ev.chapter : ev.ch; }
+function evSummary(ev){ return (ev.summary != null) ? ev.summary : ev.s; }
+function evSub(ev){ return (ev.subject != null) ? ev.subject : ev.sub; }
+function evChars(ev){ return ev.characters || ev.c || []; }
+
+var _cal = null, _loading = null, _failed = false;
+/* 失败只降级 + 一次 console.warn（不弹用户提示、不每次发消息重试）：
+ * 往事注入是增强项，日历缺失不该变成聊天里的错误刷屏。 */
+function loadCalendar(){
 if(_cal) return Promise.resolve(_cal);
+if(_failed) return Promise.resolve(null);
 if(_loading) return _loading;
-_loading = fetch(CAL_URL).then(function(r){ if(!r.ok) throw new Error("http"); return r.json();})
-.then(function(j){ _cal = j; return _cal;})
-.catch(function(){ _loading = null;
-/* P2-5: fetch 失败不再永远静默——一次性提示（固定文案防刷屏），时序检索自动降级为不可用 */
-if(!_failNotified){ _failNotified = true;
-  try{ if(typeof rpToast === "function") rpToast("事件日历加载失败，时序检索（往事注入）本次不可用"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-return null;});
+if(typeof document === "undefined" || !document.createElement) return Promise.resolve(null);
+_loading = new Promise(function(resolve){
+var cal = null;
+try{ cal = (typeof window !== "undefined") ? window[CAL_GLOBAL] : null; }catch(e){ cal = null; }
+if(cal && cal.events){ resolve(cal.events); return; }
+var s = document.createElement("script");
+s.src = CAL_SCRIPT;
+s.onload = function(){
+  var d = null;
+  try{ d = window[CAL_GLOBAL]; }catch(e){ d = null; }
+  resolve(d && d.events ? d.events : null);
+};
+s.onerror = function(){ resolve(null); };
+(document.head || document.documentElement).appendChild(s);
+}).then(function(events){
+_loading = null;
+if(events && events.length){ _cal = events; return _cal; }
+if(!_failed){ _failed = true; console.warn("[fusheng] 事件日历不可用，往事注入本次降级"); }
+return null;
+});
 return _loading;
 }
-/* 测试/诊断用：直接注入日历数据，绕过 fetch */
-function _setCalendarForTest(arr){ _cal = arr;}
+function calendarFor(novel){
+if(novel!== NOVEL) return Promise.resolve(null);
+return loadCalendar();
+}
+/* 测试/诊断用：直接注入日历数据，绕过加载 */
+function _setCalendarForTest(arr){ _cal = arr; _failed = false; _loading = null; }
 
 /* 关键词打分：字符 bigram 重叠 + 人名加权；纯 JS，单机零依赖 */
 function bigrams(s){
@@ -80,10 +110,11 @@ return m;
 }
 function scoreEvent(ev, textBi, text){
 var s = 0, i, c;
-var ebi = bigrams((ev.s || "") + (ev.sub || ""));
+var sub = evSub(ev);
+var ebi = bigrams((evSummary(ev) || "") + (sub || ""));
 for(var b in ebi){ if(textBi[b]) s += Math.min(ebi[b], textBi[b]);}
-if(ev.sub && text.indexOf(ev.sub) >= 0) s += 6;
-var chars = ev.c || [];
+if(sub && text.indexOf(sub) >= 0) s += 6;
+var chars = evChars(ev);
 for(i = 0; i < chars.length && i < 5; i++){ c = chars[i]; if(c && text.indexOf(c) >= 0) s += 4;}
 return s;
 }
@@ -105,7 +136,7 @@ var textBi = bigrams(text);
 var scored = [], future = 0, i, ev;
 for(i = 0; i < cal.length; i++){
 ev = cal[i];
-if(ev.ch > S){ future++; continue;}
+if(evCh(ev) > S){ future++; continue;}
 var sc = scoreEvent(ev, textBi, text);
 if(sc > 0) scored.push({ev: ev, sc: sc});
 }
@@ -116,7 +147,7 @@ var head = "【往事】（以下为" + name + "在" + fmtChapter(S) + "及之�
 + fmtChapter(S) + "之后发生的事角色一概不知，叙述中绝不得提及、暗示或预告）";
 if(!top.length) return {chapter: S, manual: st.manual, text: "", items: 0, future: future};
 var lines = top.map(function(x){
-return "（第" + x.ev.ch + "回）" + String(x.ev.s).slice(0, 72);
+return "（第" + evCh(x.ev) + "回）" + String(evSummary(x.ev)).slice(0, 72);
 });
 return {chapter: S, manual: st.manual, text: head + "\n" + lines.join("\n"), items: top.length, future: future};
 }
@@ -126,7 +157,7 @@ function persons(){
   var out = [], seen = {};
   try{
     (_cal || []).forEach(function(ev){
-      (ev.c || []).forEach(function(c){
+      (evChars(ev)).forEach(function(c){
         c = String(c || "");
         if(c && !seen[c]){ seen[c] = 1; out.push(c); }
       });
