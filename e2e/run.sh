@@ -87,4 +87,7 @@ S7=$?
 # PF-4 首屏性能门禁：阈值 tools/perf_budget.json，超阈值非零退出
 node e2e/firstscreen.mjs --gate
 S8=$?
-[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ] && [ "$S7" -eq 0 ] && [ "$S8" -eq 0 ]
+# 导航/触摸诊断日志：设置页开关默认关；开启后记录触摸/导航/守卫/底栏长按，可查看复制导出
+E2E_BASE="http://127.0.0.1:$PORT/index.html" node e2e/diag-log.mjs
+S9=$?
+[ "$S1" -eq 0 ] && [ "$S2" -eq 0 ] && [ "$S3" -eq 0 ] && [ "$S4" -eq 0 ] && [ "$S5" -eq 0 ] && [ "$S6" -eq 0 ] && [ "$S7" -eq 0 ] && [ "$S8" -eq 0 ] && [ "$S9" -eq 0 ]

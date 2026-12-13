@@ -251,7 +251,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button></div></div>` + `<h2 class="sec setsec">AI 诊断</h2>
 <div class="setcard"><h3>${icon("chat",16)} 诊断日志（自主诊断飞轮）</h3>
 <div class="kv">自动记录每一次 AI 调用的完整提示词、思考与答复（当前 ${aiLogN} 条，状态：${aiLogLabel}），可一键让 AI 分析问题、导出诊断包离线迭代。只存本机。${aiLogHintTxt}</div>
-<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>` + `<h2 class="sec setsec">安全</h2>
+<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>` + (typeof diagSettingsCardHTML === "function" ? diagSettingsCardHTML() : "") + `<h2 class="sec setsec">安全</h2>
 <div class="setcard"><h3>${icon("check",16)} 应用锁</h3>
 <div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
 <div id="pinset" style="margin-top:8px"></div></div>` + (v2on ? "" : (hasKey ? apiSecHTML : ""))

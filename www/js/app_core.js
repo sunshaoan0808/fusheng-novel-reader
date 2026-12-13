@@ -17,13 +17,25 @@ let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
  * 只判「setNav 之后是否又切过页」，不判 NAV 值，因此同页重刷与页内子页不受影响。 */
 let __navSeq = 0;
 function __navToken(){ return __navSeq; }
-function __navStale(tok){ return tok !== __navSeq; }
+function __navStale(tok){
+  const stale = tok !== __navSeq;
+  /* 诊断日志（默认关）：记录每一次过期守卫命中，便于复盘底栏串页。 */
+  if(stale && window.RP_DIAG && window.RP_DIAG.stale) window.RP_DIAG.stale(tok, __navSeq);
+  return stale;
+}
 /* 把异步回调钉在发起时的导航代次：晚到的渲染/重放若已切过页则整段丢弃。
  * 书页 tab 懒加载只查 TAB 不够——TAB 不随 setNav 复位，用户点底栏走后
  * 「更多 / 世界 / 剧情线」的迟到回调仍会重放旧页，把新页盖掉（v135 真机复报）。 */
 function __navGuard(fn){
   const tok = __navSeq;
-  return function(){ if(tok !== __navSeq) return; return fn.apply(this, arguments); };
+  return function(){
+    if(tok !== __navSeq){
+      /* 诊断日志（默认关）：记录被守卫丢弃的迟到异步回调。 */
+      if(window.RP_DIAG && window.RP_DIAG.guardDrop) window.RP_DIAG.guardDrop(tok, __navSeq, fn && fn.name);
+      return;
+    }
+    return fn.apply(this, arguments);
+  };
 }
 
 /* ---------- 系统返回键 ---------- */
@@ -184,6 +196,11 @@ window.__pageGhostCancel = __pageGhostCancel;
 function setNav(n, opt){
 __navSeq++;  /* 让所有在飞的异步渲染在下一段 await 后自行作废 */
 const previousNav = NAV;
+/* 诊断日志（默认关）：记录路由调用与页面所有权代次变更，不改导航行为。 */
+if(window.RP_DIAG){
+  if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt);
+  if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n });
+}
 /* 大改3: 真实换页前留一张旧页只读影像；同页刷新不生成（不重播） */
 if(previousNav !== n) __pageGhost(previousNav, n);
 if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "function") window.twFinish();
