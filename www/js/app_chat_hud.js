@@ -464,7 +464,7 @@ window.shuffleOpts = async function(idx, btn){
   if(!oc) return;
   var cfg = {};
   try{ cfg = getCfg() || {}; }catch(e){ cfg = {}; }
-  if(!cfg.key || !cfg.base || !cfg.model){ rpToast("先去「我的 · 设置」配好 API 地址/Key/模型"); return; }
+  if(!cfg.key || !cfg.base || !cfg.model){ llmNeedCfg("chat"); return; }
   var rcfg = {};
   try{ rcfg = getRpCfg() || {}; }catch(e){ rcfg = {}; }
   var mid = m.mid || m.id || "";
