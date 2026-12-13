@@ -214,6 +214,9 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",28); documen
 <script src="rp/adjudicate.js"></script>
 <script src="rp/wiring.js"></script>
 <script src="rp/relation_archive.js"></script>
+<!-- PF-5b 归档窗口纯逻辑：只定义函数、调用时才读 nd_chatarc_，与 app_chat_core.js 无载入期依赖；
+     放 rp/* 段末（js/app_chat_core.js 之前）保持逻辑模块先于 UI 分段。 -->
+<script src="rp/chatarc.js"></script>
 <script src="js/app_core.js"></script>
 <script src="js/app_shelf.js"></script>
 <script src="js/app_rundata.js"></script>
