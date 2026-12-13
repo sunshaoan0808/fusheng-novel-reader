@@ -409,7 +409,6 @@ t("P0-A 复习页：未翻面有客观作答框与提交入口；答过不再出
   assert(html.includes('onclick="studyReviewSubmit()"'), "应有提交入口");
   assert(html.includes("先自己答一句"), "应有产品文案");
   assert(!/onclick="[^"]*JSON\.stringify/.test(html), "onclick 不许用 JSON.stringify 死写法");
-  assert(html.includes("studyReviewGrade('remember')"), "翻面前仍可翻面走自评（翻面后才出现）");
 
   page.studyReviewFlip();
   html = page.view.innerHTML;

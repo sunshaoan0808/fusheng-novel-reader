@@ -99,7 +99,11 @@ var __studyReviewUI = {
   cards: [],
   index: 0,
   flipped: false,
-  stats: { remember: 0, fuzzy: 0, forgot: 0 },
+  stats: { remember: 0, fuzzy: 0, forgot: 0, answered: 0, correct: 0 },
+  answered: false,
+  answerBusy: false,
+  answerDraft: "",
+  answerResult: null,
   total: 0,
   done: false,
   error: "",
@@ -1513,11 +1517,33 @@ function studyReviewCardHTML(c, ui){
     h += `</div>`;
   }
   h += `</div>`;
+  if(ui.answered){
+    const rr = ui.answerResult || {};
+    const lb = studyReviewVerdictLabel(rr.verdict) || (rr.verdict === "unjudged" ? "待判" : "");
+    h += `<div class="study-review-result">`
+      + `<div class="study-review-l">本次客观作答</div>`
+      + `<div class="study-review-rf">${esc(rr.feedback || "")}</div>`
+      + (lb ? `<div class="study-review-rl">${esc(lb)}</div>` : "")
+      + `</div>`;
+  } else if(!ui.flipped){
+    const draft = ui.answerDraft || "";
+    h += `<div class="study-review-answer">`
+      + `<label class="study-review-l" for="studyReviewAnswerInput">先自己答一句</label>`
+      + `<textarea id="studyReviewAnswerInput" class="study-review-in" rows="2" placeholder="不看结论，先用自己的话答一遍（留空可直接翻面自评）">${esc(draft)}</textarea>`
+      + `<div class="study-review-acts"><button type="button" class="btn" onclick="studyReviewSubmit()">提交答案</button></div>`
+      + `<div class="hint">客观判分：答对且与课堂隔日，才计入掌握；自评只调排期，不升级掌握。</div>`
+      + `</div>`;
+  }
+  if(ui.answered && ui.answerBusy) h += `<div class="study-loading" role="status">判定中…</div>`;
   if(ui.flipped){
-    h += `<div class="study-review-acts" role="group" aria-label="复习自评，调整下次间隔">`
-      + `<button type="button" class="btn study-grade ok" onclick="studyReviewGrade('remember')"><b>记得</b><span>间隔翻倍</span></button>`
-      + `<button type="button" class="btn ghost study-grade" onclick="studyReviewGrade('fuzzy')"><b>模糊</b><span>再多一天</span></button>`
-      + `<button type="button" class="btn danger study-grade" onclick="studyReviewGrade('forgot')"><b>忘了</b><span>重置 1 天</span></button></div>`;
+    if(ui.answered){
+      h += `<div class="study-review-acts"><button type="button" class="btn" onclick="studyReviewNext()">下一张</button></div>`;
+    } else {
+      h += `<div class="study-review-acts" role="group" aria-label="复习自评，调整下次间隔">`
+        + `<button type="button" class="btn study-grade ok" onclick="studyReviewGrade('remember')"><b>记得</b><span>间隔翻倍</span></button>`
+        + `<button type="button" class="btn ghost study-grade" onclick="studyReviewGrade('fuzzy')"><b>模糊</b><span>再多一天</span></button>`
+        + `<button type="button" class="btn danger study-grade" onclick="studyReviewGrade('forgot')"><b>忘了</b><span>重置 1 天</span></button></div>`;
+    }
   }
   if(ui.error) h += `<div class="study-msg bad" role="status">${esc(ui.error)}</div>`;
   return h;
@@ -1533,6 +1559,7 @@ function renderStudyReview(){
   if(ui.done){
     h += `<div class="study-review card"><div class="study-review-h">本轮复习完成</div>`
       + `<div class="study-review-sum">共 ${ui.total} 张 · 记得 ${ui.stats.remember} · 模糊 ${ui.stats.fuzzy} · 忘了 ${ui.stats.forgot}</div>`
+      + (ui.stats.answered ? `<div class="hint">客观作答 ${ui.stats.answered} 张（答对 ${ui.stats.correct} 张）</div>` : "")
       + `<div class="hint">答对/记得进下一级（1/3/7/21 天）；模糊保持原间隔；答错重置 1 天。自评只调整下次排期，不单独升级掌握。</div>`
       + (ui.remainingDue ? `<div class="hint">本轮按 ${ui.cards.length} 张预算排；还有 ${ui.remainingDue} 张到期卡留到下一轮，不伪造清零。</div>` : "")
       + `<div class="study-import-acts"><button class="btn ghost" type="button" onclick="studyReviewAgain()">再复习一轮</button>`
@@ -1563,7 +1590,11 @@ function showStudyReview(){
   __studyReviewUI.remainingDue = picked.remaining;
   __studyReviewUI.index = 0;
   __studyReviewUI.flipped = false;
-  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
+  __studyReviewUI.answered = false;
+  __studyReviewUI.answerBusy = false;
+  __studyReviewUI.answerDraft = "";
+  __studyReviewUI.answerResult = null;
+  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0, answered: 0, correct: 0 };
   __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
@@ -1573,12 +1604,64 @@ function showStudyReview(){
 window.showStudyReview = showStudyReview;
 window.studyReviewFlip = ()=>{
   if(!__studyReviewUI.cards.length || __studyReviewUI.done) return;
+  if(__studyReviewUI.answered) return; /* 客观作过答就不再折叠，保持结论与反馈可见 */
   __studyReviewUI.flipped = !__studyReviewUI.flipped;
+  renderStudyReview();
+};
+/* P0-A：复习页客观作答。引擎写 mode:"review" 证据；UI 侧只负责传原话与展示。 */
+window.studyReviewSubmit = async ()=>{
+  const ui = __studyReviewUI;
+  if(ui.done || !ui.cards.length || ui.answerBusy) return;
+  const card = ui.cards[ui.index];
+  const el = document.getElementById("studyReviewAnswerInput");
+  const text = el ? String(el.value || "").trim() : "";
+  ui.answerDraft = text;
+  if(!text){
+    ui.error = "先写下你的答案，再提交；不想作答可以直接翻面自评。";
+    renderStudyReview();
+    return;
+  }
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.answerReviewCard !== "function"){
+    ui.error = "同修引擎未加载客观判分，请稍后重试。";
+    renderStudyReview();
+    return;
+  }
+  ui.error = "";
+  ui.answerBusy = true;
+  renderStudyReview();
+  let r = null;
+  try{ r = await ND_STUDY.answerReviewCard(card.lessonId, card.reviewId || card.id, text, Date.now(), {}); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); r = null; }
+  ui.answerBusy = false;
+  if(!r || !r.ok){
+    ui.error = (r && r.error) || "这张复习卡保存失败，请重试。";
+    renderStudyReview();
+    return;
+  }
+  ui.answered = true;
+  ui.flipped = true;
+  ui.answerResult = r;
+  ui.stats.answered += 1;
+  if(r.correct) ui.stats.correct += 1;
+  ui.error = r.durableSaved === false ? "这张卡只在内存中更新：本机存储不可用或已满，刷新后会回到旧排期。" : "";
+  renderStudyReview();
+};
+window.studyReviewNext = ()=>{
+  const ui = __studyReviewUI;
+  if(ui.done) return;
+  ui.index += 1;
+  ui.flipped = false;
+  ui.answered = false;
+  ui.answerBusy = false;
+  ui.answerDraft = "";
+  ui.answerResult = null;
+  ui.error = "";
+  if(ui.index >= ui.cards.length) ui.done = true;
   renderStudyReview();
 };
 window.studyReviewGrade = (grade)=>{
   const ui = __studyReviewUI;
-  if(ui.done || !ui.cards.length) return;
+  if(ui.done || !ui.cards.length || ui.answered) return;
   const g = String(grade || "");
   if(["remember", "fuzzy", "forgot"].indexOf(g) < 0) return;
   const card = ui.cards[ui.index];
@@ -1593,6 +1676,10 @@ window.studyReviewGrade = (grade)=>{
   ui.stats[g] += 1;
   ui.index += 1;
   ui.flipped = false;
+  ui.answered = false;
+  ui.answerBusy = false;
+  ui.answerDraft = "";
+  ui.answerResult = null;
   ui.error = r.durableSaved === false ? "这张卡只在内存中更新：本机存储不可用或已满，刷新后会回到旧排期。" : "";
   if(ui.index >= ui.cards.length) ui.done = true;
   renderStudyReview();
@@ -1603,7 +1690,11 @@ window.studyReviewAgain = ()=>{
   __studyReviewUI.remainingDue = picked.remaining;
   __studyReviewUI.index = 0;
   __studyReviewUI.flipped = false;
-  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0 };
+  __studyReviewUI.answered = false;
+  __studyReviewUI.answerBusy = false;
+  __studyReviewUI.answerDraft = "";
+  __studyReviewUI.answerResult = null;
+  __studyReviewUI.stats = { remember: 0, fuzzy: 0, forgot: 0, answered: 0, correct: 0 };
   __studyReviewUI.total = picked.cards.length;
   __studyReviewUI.done = false;
   __studyReviewUI.error = "";
