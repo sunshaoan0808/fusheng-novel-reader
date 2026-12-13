@@ -122,6 +122,8 @@ function injectPack(pack){
   run.novel = String(rec.novel || pack.manifest.novel || run.novel || "");
   if(!Array.isArray(run.characters)) run.characters = (pack.manifest.characters || []).slice();
   run.fspk = { id: rec.id, version: rec.version, pack_sha256: rec.pack_sha256 };
+  var fs = jsonOf(pack.files, "data/foreshadowing.json");
+  if(Array.isArray(fs)) run.foreshadowing = fs;
   D.runs[runId] = run;
   var cards = jsonOf(pack.files, "data/cards.json");
   D.rp_cards[runId] = Array.isArray(cards) ? cards : [];
@@ -153,8 +155,12 @@ function injectPack(pack){
     else idx.push(entry);
   }
   _loaded[runId] = true;
-  /* M9：封存包在注入后按当前进度补解锁（模块未加载时静默跳过） */
-  try{ if(window.FSPK_SEAL && window.FSPK_SEAL.syncRun) window.FSPK_SEAL.syncRun(runId); }catch(e){ console.warn('[fspk] seal sync failed', e && e.message || e); }
+  /* M9：封存包注册到运行时（只拿密文），再按当前进度补解锁；明文只进内存，不落盘 */
+  try{
+    if(window.FSPK_SEAL && typeof window.FSPK_SEAL.registerPack === "function")
+      window.FSPK_SEAL.registerPack(runId, pack);
+    if(window.FSPK_SEAL && window.FSPK_SEAL.syncRun) window.FSPK_SEAL.syncRun(runId);
+  }catch(e){ console.warn('[fspk] seal sync failed', e && e.message || e); }
   return runId;
 }
 
@@ -312,6 +318,7 @@ async function confirmDelete(packId){
   var res = await S.deletePack(packId);
   if(!res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
   var rid = res.record.run_id;
+  try{ if(window.FSPK_SEAL && window.FSPK_SEAL.unregister) window.FSPK_SEAL.unregister(rid); }catch(e){ /* ignore */ }
   revokePackUrls(rid);
   try{ delete _loaded[rid]; delete _records[rid]; delete _covers[rid]; }catch(e){ /* ignore */ }
   var D = dataRoot();

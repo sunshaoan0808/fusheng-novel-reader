@@ -24,7 +24,10 @@ var M = (typeof window !== "undefined" && window.FSPK_MANIFEST) ? window.FSPK_MA
   : ((typeof require === "function") ? require("./fspk_manifest.js") : null);
 var Z = (typeof window !== "undefined" && window.FSPK_ZIP) ? window.FSPK_ZIP
   : ((typeof require === "function") ? require("./fspk_zip.js") : null);
+var SEAL = (typeof window !== "undefined" && window.FSPK_SEAL) ? window.FSPK_SEAL
+  : ((typeof require === "function") ? require("./fspk_seal.js") : null);
 if(!M || !Z) throw new Error("fspk_export.js 需先加载 fspk_manifest.js / fspk_zip.js");
+if(!SEAL) throw new Error("fspk_export.js 需先加载 fspk_seal.js");
 
 var LIMITS = M.LIMITS;
 
@@ -63,7 +66,7 @@ var WC_ENTRY_KEYS = Object.freeze([
 ]);
 var IMG_MIME = {png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp"};
 
-function err(code, msg){ var e = new Error(msg || code); e.code = code; return e; }
+function err(code, msg, detail){ var e = new Error(msg || code); e.code = code; if(detail) e.detail = detail; return e; }
 function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
 function has(obj, k){ return Object.prototype.hasOwnProperty.call(obj, k); }
 
@@ -258,8 +261,32 @@ async function buildPack(input, opts){
   json["data/run.json"] = buildRunFile(run, input.plot);
   json["data/foreshadowing.json"] = buildForeshadowing(run);
   var wc = buildWorldcard(input.worldcard);
+  /* M9：导演分幕/节点是封存切分依据。WC_KEYS 白名单不含 directorDefinitions（M2 契约），
+   * 只在显式封存导出时单独带上，由 splitForSeal 切成「第 1 幕明文 + 后续幕密文」。 */
+  if(opts.seal && input.worldcard && Array.isArray(input.worldcard.directorDefinitions)){
+    if(!wc) wc = { id: input.worldcard.id || "", name: input.worldcard.name || "", worldBookEntries: [] };
+    wc.directorDefinitions = sanitizeDeep(input.worldcard.directorDefinitions);
+  }
   if(wc) json["data/worldcard.json"] = wc;
   json["data/cards.json"] = buildCards(input.cards);
+
+  /* M9：分幕封存（opts.seal=true 时）。拆分只改包内副本，不动调用方数据。
+   * 数据没有导演分幕（stages<2）时 applied=false，退回明文并按 opts.spoilerPolicy 标注。 */
+  var sealSplit = null;
+  if(opts.seal){
+    sealSplit = SEAL.splitForSeal({
+      run: json["data/run.json"],
+      cards: json["data/cards.json"],
+      worldcard: json["data/worldcard.json"] || null,
+      foreshadowing: json["data/foreshadowing.json"]
+    });
+    if(sealSplit.applied){
+      json["data/run.json"] = sealSplit.run;
+      json["data/cards.json"] = sealSplit.cards;
+      if(sealSplit.worldcard) json["data/worldcard.json"] = sealSplit.worldcard;
+      if(Array.isArray(sealSplit.foreshadowing)) json["data/foreshadowing.json"] = sealSplit.foreshadowing;
+    } else sealSplit = null;
+  }
 
   var entries = [], skipped = [], seenPaths = {};
   function addFile(path, bytes){
@@ -304,9 +331,49 @@ async function buildPack(input, opts){
   }
 
   if(entries.length + 1 > LIMITS.ENTRIES) throw err("E_TOO_MANY", "条目数超过 " + LIMITS.ENTRIES);
-  var files = [];
-  for(var k = 0; k < entries.length; k++){
-    files.push({path: entries[k].path, size: entries[k].data.length, sha256: await M.sha256Hex(entries[k].data)});
+  function hashEntries(){
+    return entries.reduce(function(p, e){
+      return p.then(function(arr){
+        return M.sha256Hex(e.data).then(function(h){ arr.push({path: e.path, size: e.data.length, sha256: h}); return arr; });
+      });
+    }, Promise.resolve([]));
+  }
+  var files = await hashEntries();
+
+  var manifestTitle = (run.novel || runId) + "剧本包";
+  var manifestSummary = opts.summary !== undefined ? opts.summary
+    : ("由浮生导出的《" + (run.novel || runId) + "》剧本包：" +
+       characters.length + " 位角色" + (wc ? " + 世界卡" : "") + "。");
+  var sealInfo = null;
+  if(sealSplit){
+    /* 导出前自检：明文字段命中后续幕的标题/节点标题就阻断，并列出位置 */
+    var hits = SEAL.scanPlaintext({
+      manifest: { title: manifestTitle, novel: String(run.novel || ""), summary: manifestSummary,
+                  author: { name: opts.authorName || "匿名读者" } },
+      run: json["data/run.json"],
+      cards: json["data/cards.json"],
+      worldcard: json["data/worldcard.json"] || null
+    }, sealSplit.terms);
+    if(hits.length){
+      throw err("E_SPOILER", "明文里出现后续剧情词，已阻断导出（" +
+        hits.slice(0, 3).map(function(h){ return h.path + " → 「" + h.term + "」"; }).join("；") +
+        (hits.length > 3 ? " 等 " + hits.length + " 处" : "") + "）", hits);
+    }
+    var sealBase = await M.packSha256(files);   /* 只对明文文件求哈希，避免与密文成环 */
+    var sealedMeta = [];
+    for(var si = 0; si < sealSplit.sealed.length; si++){
+      var act = sealSplit.sealed[si];
+      var plainBytes = new TextEncoder().encode(JSON.stringify(act));
+      var plainSha = await M.sha256Hex(plainBytes);
+      var cipher = await SEAL.encryptAct(sealBase, act.act, plainBytes);
+      var sp = "sealed/act_" + act.act + ".bin";
+      addFile(sp, cipher);
+      sealedMeta.push({ act: act.act, path: sp, sha256: plainSha });
+    }
+    if(entries.length + 1 > LIMITS.ENTRIES) throw err("E_TOO_MANY", "条目数超过 " + LIMITS.ENTRIES + "（含封存幕）");
+    files = await hashEntries();
+    sealInfo = { applied: true, sealBase: sealBase, sealed: sealedMeta, actCount: sealSplit.actCount,
+                 terms: sealSplit.terms };
   }
   var manifest = {
     format: M.FSPK_MAGIC,
@@ -314,19 +381,21 @@ async function buildPack(input, opts){
     min_app_vcode: opts.minAppVcode !== undefined ? opts.minAppVcode : 0,
     id: opts.id || makeId(opts.authorName, runId),
     version: opts.version || "1.0.0",
-    title: (run.novel || runId) + "剧本包",
+    title: manifestTitle,
     novel: String(run.novel || ""),
     author: {name: opts.authorName || "匿名读者"},
-    summary: opts.summary !== undefined ? opts.summary
-      : ("由浮生导出的《" + (run.novel || runId) + "》剧本包：" +
-         characters.length + " 位角色" + (wc ? " + 世界卡" : "") + "。"),
+    summary: manifestSummary,
     n_characters: characters.length,
     characters: characters.slice(0, LIMITS.CHARACTERS),
     rating: M.normalizeRating(opts.rating || "mature"),
-    spoiler_policy: M.normalizeSpoilerPolicy(opts.spoilerPolicy || "open"),
+    spoiler_policy: sealInfo ? "sealed" : M.normalizeSpoilerPolicy(opts.spoilerPolicy || "open"),
     created_at: opts.now || new Date().toISOString(),
     files: files
   };
+  if(sealInfo){
+    manifest.sealed = sealInfo.sealed;
+    manifest.seal_base_sha256 = sealInfo.sealBase;
+  }
   manifest.pack_sha256 = await M.packSha256(files);
   var vr = M.validateManifest(manifest);
   if(!vr.ok) throw err("E_MANIFEST", "导出的 manifest 不合法：" + JSON.stringify(vr.errors));
@@ -334,7 +403,7 @@ async function buildPack(input, opts){
   var zipEntries = [{path: M.MANIFEST_PATH, data: manifestBytes, store: true}].concat(entries);
   var zipBytes = await Z.writeZip(zipEntries);
   return {manifest: manifest, entries: entries, skipped: skipped, bytes: zipBytes,
-          fileName: M.packFileName(manifest.id)};
+          fileName: M.packFileName(manifest.id), seal: sealInfo};
 }
 
 /* ── 运行时数据源（浏览器） ── */
@@ -418,11 +487,13 @@ function deliverPack(result, opts){
 /* 书库「分享」按钮的端到端流程 */
 async function exportRun(runId, opts){
   opts = opts || {};
+  /* MVP 拍板带 M9：书库「分享」默认分幕封存；显式 opts.seal=false 才发明文包 */
+  if(opts.seal === undefined) opts.seal = true;
   var ctx = await loadRunContext(runId);
   var pack = await buildPack(ctx, opts);
   var out = await deliverPack(pack, opts);
   return {manifest: pack.manifest, fileName: pack.fileName, bytes: pack.bytes,
-          skipped: pack.skipped, via: out.via, bridgeError: out.bridgeError};
+          skipped: pack.skipped, via: out.via, bridgeError: out.bridgeError, seal: pack.seal};
 }
 
 /* 分享按钮：data-fspk-share=<run_id>，捕获阶段委托（避免父卡片 onclick=openRun 抢走点击）。

@@ -20,6 +20,8 @@ var M = (typeof window !== "undefined" && window.FSPK_MANIFEST) ? window.FSPK_MA
   : ((typeof require === "function") ? require("./fspk_manifest.js") : null);
 var Z = (typeof window !== "undefined" && window.FSPK_ZIP) ? window.FSPK_ZIP
   : ((typeof require === "function") ? require("./fspk_zip.js") : null);
+var SEAL = (typeof window !== "undefined" && window.FSPK_SEAL) ? window.FSPK_SEAL
+  : ((typeof require === "function") ? require("./fspk_seal.js") : null);
 if(!M || !Z) throw new Error("fspk_import.js 需先加载 fspk_manifest.js / fspk_zip.js");
 
 var LIMITS = M.LIMITS;
@@ -258,6 +260,19 @@ async function parsePack(bytes, opts){
   /* 7. pack_sha256（规范化串见 fspk_manifest.js 文件头） */
   var okPack = await M.verifyPackSha256(manifest);
   if(!okPack) throw FspkImportError("E_PACK_SHA_MISMATCH", "pack_sha256 校验失败（清单被改动或包损坏）");
+
+  /* M9：封存清单校验（act 连续性/路径/明文承诺/文件存在）。封存幕只做白名单核对，
+   * 不解密、不进预览（解密由运行时按幕门控在内存里做）。 */
+  if(SEAL){
+    var sv = SEAL.validateSealedManifest(manifest, files);
+    if(!sv.ok){
+      var serr = sv.errors[0] || { msg: "封存清单不合法" };
+      throw FspkImportError("E_SEALED_MANIFEST", "封存清单不合法：" + serr.msg, sv.errors);
+    }
+    (sv.warnings || []).forEach(function(w){ ctx.warn(w.code, w.msg); });
+    if(manifest.spoiler_policy === "sealed" && Array.isArray(manifest.sealed) && manifest.sealed.length)
+      ctx.warn("sealed_pack", "含 " + manifest.sealed.length + " 个封存幕（L1 混淆，不是保密；解锁前不会进预览/DOM）");
+  }
 
   /* 8. 已知 JSON 解析 + 深度清洗 + 结构闸 */
   var data2 = { run: null, cards: null, worldcard: null, foreshadowing: null };
