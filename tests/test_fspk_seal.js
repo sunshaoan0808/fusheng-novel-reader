@@ -274,7 +274,11 @@ function mkMultiAct(over){
   t("export 写明 seal_base 避免成环", exp.indexOf("seal_base_sha256") >= 0 && exp.indexOf("避免与密文成环") >= 0);
   t("exportRun 默认分幕封存（MVP 拍板）", /opts\.seal === undefined\).*opts\.seal = true/.test(exp));
   const htmlSrc = fs.readFileSync(path.join(__dirname, "../www/index.html"), "utf8");
-  t("index.html 接入 fspk_seal.js", htmlSrc.indexOf("js/fspk_seal.js") > htmlSrc.indexOf('src="js/fspk_zip.js"'));
+  /* PF-6：fspk 整组懒加载，组内序 zip 先于 seal */
+  const lazyS = fs.readFileSync(path.join(__dirname, "../www/rp/lazy.js"), "utf8");
+  t("fspk_seal 在 PF-6 懒加载组（zip 之后，index 不静态引入）",
+    htmlSrc.indexOf('src="js/fspk_seal.js"') === -1
+    && lazyS.indexOf('"js/fspk_seal.js"') > lazyS.indexOf('"js/fspk_zip.js"'));
 
   console.log(`\n${pass} passed / ${fail} failed`);
   process.exit(fail ? 1 : 0);

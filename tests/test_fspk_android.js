@@ -192,8 +192,11 @@ for (let i = 0; i < payload.length; i++) payload[i] = (i * 31 + 7) & 0xFF;
   } else {
     t("无 file_paths.xml 时由 SharedFileProvider 覆盖 cache/shared", /getCacheDir\(\)[\s\S]{0,200}shared/.test(provider));
   }
-  t("index.html 先加载 fspk_share 再 fspk_export",
-    html.indexOf("js/fspk_share.js") > 0 && html.indexOf("js/fspk_share.js") < html.indexOf("js/fspk_export.js"));
+  /* PF-6：fspk 整组懒加载，组内序 share 先于 export */
+  const lazyA = fs.readFileSync(path.join(__dirname, "../www/rp/lazy.js"), "utf8");
+  t("fspk 懒加载组内先 fspk_share 再 fspk_export（index 不静态引入）",
+    html.indexOf('src="js/fspk_share.js"') === -1
+    && lazyA.indexOf('"js/fspk_share.js"') > 0 && lazyA.indexOf('"js/fspk_share.js"') < lazyA.indexOf('"js/fspk_export.js"'));
   t("xss 闸：分享模块不拼 onclick", shareJs.indexOf("onclick") < 0);
   t("分享模块不写死明文凭据", !/(api[_-]?key|secret|password)\s*[:=]\s*["'][A-Za-z0-9]{8,}/i.test(shareJs));
 

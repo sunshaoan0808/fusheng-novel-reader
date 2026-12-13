@@ -15,6 +15,42 @@ var GROUPS = {
   pkg: [
     "rp/distill_package.js"
   ],
+  /* PF-6（2026-12-13）：四组移出首屏静态引入（21 个 script / 约 710KB），
+   * 入口桩见下方 installPf6Stubs；顺序与原 index.html 一致，串行加载。
+   * studyui 含同修引擎+UI（首页今日同修/heartbeat 读 ND_STUDY 均有 typeof 守卫；
+   * 有学习数据的用户 idle 预热并回填首页，无数据的用户首屏零付费）；
+   * fspk 剧本包导入/分享/封存；assistant 小助手引擎+命令表（openAssistant 先拉组）；
+   * backup 备份与恢复（含自动备份，开关开时 idle 预热）。 */
+  studyui: [
+    "rp/study.js",
+    "rp/epub.js",
+    "rp/study_visual.js",
+    "js/app_study.js"
+  ],
+  fspk: [
+    "js/fspk_manifest.js",
+    "js/fspk_zip.js",
+    "js/fspk_store.js",
+    "js/fspk_seal.js",
+    "js/fspk_share.js",
+    "js/fspk_export.js",
+    "js/fspk_import.js",
+    "js/fspk_entry.js",
+    "js/fspk_preview.js",
+    "js/fspk_book.js"
+  ],
+  assistant: [
+    "rp/commands.js",
+    "rp/assistant.js"
+  ],
+  backup: [
+    "rp/backup.js",
+    "rp/backup_pkg.js",
+    "rp/backup_restore.js",
+    "rp/backup_bridge.js",
+    "rp/backup_ui.js",
+    "rp/backup_auto.js"
+  ],
   distill: [
     "rp/distill_llm.js",
     "rp/distill_chunk.js",
@@ -160,6 +196,215 @@ function ensureAllRuns(){
   var idx = (window.__DATA__ && window.__DATA__.index) || [];
   return ensureRuns(idx.map(function(r){ return r && r.run_id; }).filter(Boolean));
 }
+
+
+/* ---------- PF-6 入口桩（studyui / fspk / backup）----------
+ * 三组不再静态引入后，原入口必须在未加载时也存在：
+ *  - 同修：showStudy 等 onclick 裸名 + 书架共读/今日同修卡（app_shelf 守卫 typeof）；
+ *  - 剧本包：书架导入条 + data-fspk-* 委托（分享/删除/打开导入书/导入）+ 原生待导入钩子；
+ *  - 备份：设置页备份卡 + backupUiOpen + RP_BACKUP_AUTO 置脏（聊天/存档写入点守卫 typeof）。
+ * 桩的职责只有一件：ensureGroup 拉起整组，再转交真实现（真文件加载时会覆盖同名全局；
+ * backup_ui 是 if(!window.x) 才挂，故转交时从 RP_BACKUP_UI 取并回填全局）。
+ * 条件预热：已有导入剧本包（nd_packs_index 非空）或自动备份开（nd_backup_cfg.auto）
+ * 时 idle 拉起对应组——这两类用户需要启动期副作用（导入书注入书库/自动备份触发），
+ * 无此数据的用户首屏零付费。 */
+function pf6Report(e){
+  var msg = "模块加载失败：" + (e && e.message || e);
+  try{ if(typeof toast === "function"){ toast(msg); return; } }catch(ignore){}
+  try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(ignore){}
+  if(typeof console !== "undefined") console.warn("[pf6] " + msg);
+}
+function pf6Entry(group, name, pickReal){
+  var stub = function(){
+    var args = arguments;
+    return ensureGroup(group).then(function(){
+      var real = pickReal ? pickReal() : window[name];
+      if(real && real !== stub){
+        if(window[name] === stub) window[name] = real;
+        return real.apply(window, args);
+      }
+      throw new Error(name + " 加载后仍缺失");
+    }).catch(pf6Report);
+  };
+  return stub;
+}
+function pf6Esc(s){
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function installPf6Stubs(){
+  if(typeof window === "undefined") return;
+  /* 同修 UI 入口 */
+  ["showStudy", "showStudyReview", "showStudyCoRead", "showStudyWeekly",
+   "showStudyProfile", "studyOpenLesson"].forEach(function(name){
+    if(typeof window[name] !== "function") window[name] = pf6Entry("studyui", name);
+  });
+  if(typeof window.studyCoreadEntryHTML !== "function"){
+    window.studyCoreadEntryHTML = function(avail){
+      if(!avail || !avail.bookId) return "";
+      var q = (typeof jq === "function") ? jq : function(x){ return String(x).replace(/\\/g, "\\\\").replace(/'/g, "\\'"); };
+      var ic = (typeof icon === "function") ? icon("books") : "";
+      return '<button type="button" class="bw-coread" onclick="event.stopPropagation();showStudyCoRead(\''
+        + q(avail.bookId) + '\',\'' + q(avail.title || "") + '\')">' + ic + " 共读</button>";
+    };
+  }
+  if(typeof window.studyShelfCardHTML !== "function"){
+    window.studyShelfCardHTML = function(){
+      var list = [];
+      try{
+        if(typeof ND_STUDY === "undefined" || !ND_STUDY || typeof ND_STUDY.lessons !== "function") return "";
+        list = ND_STUDY.lessons() || [];
+      }catch(e){ return ""; }
+      if(!list.length) return "";
+      var line = "点开继续今天的课";
+      try{
+        var d = (typeof ND_STUDY.todayStudy === "function") ? ND_STUDY.todayStudy() : null;
+        if(d && d.due > 0) line = "到期复习 " + (parseInt(d.due, 10) || 0) + " 张";
+        else if(d && d.unfinished) line = "有一课停在半页，接着推完";
+        else if(d && d.habit) line = "今日习惯打卡还没做";
+      }catch(e){}
+      return '<div class="study-today" aria-label="今日同修聚合">'
+        + '<div class="study-today-h"><span class="study-today-t">今日同修</span></div>'
+        + '<button type="button" class="study-shelf" onclick="showStudy()" aria-label="今日同修：'
+        + pf6Esc(line) + '"><span class="study-shelf-line">' + pf6Esc(line) + "</span></button></div>";
+    };
+  }
+  /* 剧本包入口条（与 fspk_entry.importBarHTML 同形，委托由下方桩接管） */
+  if(typeof window.fspkImportBarHTML !== "function"){
+    window.fspkImportBarHTML = function(){
+      return '<div class="fspk-importbar">'
+        + '<button type="button" class="btn" data-fspk-import="pick">📥 导入剧本包</button>'
+        + '<span class="fspk-importhint">.fusheng.zip 或 .zip；只读解析，确认前不落盘</span>'
+        + '<input type="file" id="fspk_file" accept=".fusheng,.fusheng.zip,.zip" style="display:none" data-fspk-import="input">'
+        + "</div>";
+    };
+  }
+  /* 原生待导入包钩子：冷启动 onPageFinished / 热启动 intent 都会调；
+   * 真 fspk_entry 加载时覆盖本桩并主动探一次暂存，故桩只需拉起整组。 */
+  if(typeof window.__onFspkPending !== "function"){
+    window.__onFspkPending = function(){
+      ensureGroup("fspk").catch(pf6Report);
+    };
+  }
+  /* 备份卡 + 打开入口 */
+  if(typeof window.backupUiCardHTML !== "function"){
+    window.backupUiCardHTML = function(){
+      if(groupReady("backup") && window.RP_BACKUP_UI && window.RP_BACKUP_UI.backupUiCardHTML)
+        return window.RP_BACKUP_UI.backupUiCardHTML();
+      var line = "尚未备份";
+      try{
+        var h = JSON.parse(localStorage.getItem("nd_backup_health") || "null");
+        if(h && h.lastOkAt) line = "上次成功：" + new Date(h.lastOkAt).toLocaleString();
+      }catch(e){}
+      return '<div class="setcard" id="bku_setcard"><h3>备份与恢复</h3>'
+        + '<div class="kv">把聊天、角色卡、剧本包、设置等本机数据打成一个包，存到 App 私有目录，或导出到你选的文件夹。'
+        + '<span id="bku_health_line">' + pf6Esc(line) + "</span></div>"
+        + '<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="backupUiOpen()">打开备份与恢复</button></div></div>';
+    };
+  }
+  if(typeof window.backupUiOpen !== "function"){
+    window.backupUiOpen = pf6Entry("backup", "backupUiOpen", function(){
+      return window.RP_BACKUP_UI && window.RP_BACKUP_UI.backupUiOpen;
+    });
+  }
+  /* 自动备份置脏桩：聊天/存档写入点只调 markDirty；未加载时也必须落 dirty，
+   * 否则 idle 预热/下次打开备份时以为无新数据。markCritical 仅自动备份开时拉组。 */
+  if(!window.RP_BACKUP_AUTO){
+    window.RP_BACKUP_AUTO = {
+      __pf6Stub: true,
+      markDirty: function(reason){
+        try{
+          var st = {};
+          try{ st = JSON.parse(localStorage.getItem("nd_backup_auto_v1") || "{}") || {}; }catch(e){ st = {}; }
+          st.dirty = true; st.dirtyReason = String(reason || ""); st.dirtyAt = Date.now();
+          localStorage.setItem("nd_backup_auto_v1", JSON.stringify(st));
+        }catch(e){}
+      },
+      markCritical: function(reason, opts){
+        this.markDirty(reason);
+        var auto = false;
+        try{ auto = (JSON.parse(localStorage.getItem("nd_backup_cfg") || "{}") || {}).auto === true; }catch(e){}
+        if(!auto) return Promise.resolve({ ok: false, skipped: "auto-off" });
+        return ensureGroup("backup").then(function(){
+          var real = window.RP_BACKUP_AUTO;
+          if(real && !real.__pf6Stub && typeof real.markCritical === "function")
+            return real.markCritical(reason, opts);
+          return { ok: false, skipped: "no-module" };
+        }).catch(function(e){ return { ok: false, error: String(e && e.message || e) }; });
+      }
+    };
+  }
+  /* data-fspk-* 点击委托桩：未加载时拦截（捕获阶段，先于卡片 onclick），
+   * 拉起整组后重放点击，真委托（fspk_entry/export/book）接管；已加载直接放行。 */
+  if(typeof document !== "undefined" && document && typeof document.addEventListener === "function"
+     && !document.__pf6FspkBound){
+    document.__pf6FspkBound = true;
+    document.addEventListener("click", function(e){
+      if(groupReady("fspk")) return;
+      var el = e.target, hit = null;
+      while(el && el !== document){
+        if(el.getAttribute && (el.getAttribute("data-fspk-import") === "pick"
+            || el.getAttribute("data-fspk-share") !== null
+            || el.getAttribute("data-fspk-del") !== null
+            || el.getAttribute("data-fspk-book") !== null)){ hit = el; break; }
+        el = el.parentNode;
+      }
+      if(!hit) return;
+      /* 导入书卡片内的按钮交给各自委托口径：按钮本身无 data-fspk-* 时不拦截 */
+      if(hit.getAttribute("data-fspk-book") !== null && e.target !== hit
+         && e.target.closest && e.target.closest("button,a,input,label")) return;
+      if(e.preventDefault) e.preventDefault();
+      if(e.stopPropagation) e.stopPropagation();
+      ensureGroup("fspk").then(function(){
+        if(hit && typeof hit.click === "function") hit.click();
+      }).catch(pf6Report);
+    }, true);
+    document.addEventListener("change", function(e){
+      if(groupReady("fspk")) return;
+      var el = e.target;
+      if(!el || el.id !== "fspk_file") return;
+      var file = el.files && el.files[0];
+      if(!file) return;
+      ensureGroup("fspk").then(function(){
+        if(window.FSPK_ENTRY && typeof window.FSPK_ENTRY.importFile === "function")
+          return window.FSPK_ENTRY.importFile(file);
+      }).catch(pf6Report);
+    }, true);
+  }
+  /* 条件预热（idle，不抢首屏）：有导入包 -> fspk（导入书注入书库/封存钩子）；
+   * 自动备份开 -> backup（启动/退后台触发 + 清空前快照钩子）。 */
+  function pf6Warm(){
+    try{
+      var idx = JSON.parse(localStorage.getItem("nd_packs_index") || "null");
+      if(Array.isArray(idx) && idx.length) ensureGroup("fspk").catch(function(){});
+    }catch(e){}
+    try{
+      var cfg = JSON.parse(localStorage.getItem("nd_backup_cfg") || "{}") || {};
+      if(cfg.auto === true) ensureGroup("backup").catch(function(){});
+    }catch(e){}
+    try{
+      /* 有学习数据才预热同修引擎（首页待办/心跳提醒/群聊登记要用 ND_STUDY） */
+      if(localStorage.getItem("nd_study_activity") || localStorage.getItem("nd_study_active")
+         || localStorage.getItem("nd_study_courses")){
+        ensureGroup("studyui").then(function(){
+          try{
+            if(typeof NAV !== "undefined" && NAV === "product" && window.scrollY < 80
+               && typeof showHomeRoute === "function") showHomeRoute();
+          }catch(e){}
+        }).catch(function(){});
+      }
+    }catch(e){}
+  }
+  if(typeof document !== "undefined" && document && typeof document.addEventListener === "function"){
+    var warm = function(){
+      if(typeof requestIdleCallback === "function") requestIdleCallback(pf6Warm, { timeout: 4000 });
+      else setTimeout(pf6Warm, 2500);
+    };
+    if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", warm);
+    else warm();
+  }
+}
+installPf6Stubs();
 
 window.RP_LAZY = { ensureGroup: ensureGroup, groupReady: groupReady, groups: GROUPS,
                    ensureRun: ensureRun, ensureRuns: ensureRuns, ensureAllRuns: ensureAllRuns,

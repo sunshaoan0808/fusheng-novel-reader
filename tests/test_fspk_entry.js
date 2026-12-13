@@ -163,8 +163,12 @@ function fakeBridge(parts, info, opts){
   t("Java: 显示名清洗（防路径字符）", /name\.replaceAll\("\[\^\\\\w\.\\\\-\]", "_"\)/.test(java));
   t("Java: 只收 content/file scheme", /"content"\.equals\(scheme\) \|\| "file"\.equals\(scheme\)/.test(java));
 
-  t("index.html: fspk_import 在 fspk_entry 之前", html.indexOf("js/fspk_import.js") > 0
-    && html.indexOf("js/fspk_import.js") < html.indexOf("js/fspk_entry.js"));
+  /* PF-6：fspk 整组懒加载，组内序 import 先于 entry */
+  const lazyE = fs.readFileSync(path.join(__dirname, "../www/rp/lazy.js"), "utf8");
+  t("fspk 懒加载组内 fspk_import 在 fspk_entry 之前（index 不静态引入）",
+    html.indexOf('src="js/fspk_import.js"') === -1
+    && lazyE.indexOf('"js/fspk_import.js"') > 0
+    && lazyE.indexOf('"js/fspk_import.js"') < lazyE.indexOf('"js/fspk_entry.js"'));
   t("app_shelf 拼接导入入口条", /fspkImportBarHTML/.test(shelf));
   t("app_shelf 未新增 onclick 拼接包字段", !/onclick=[^>]*fspkImportBarHTML/.test(shelf));
 

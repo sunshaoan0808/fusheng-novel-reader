@@ -158,9 +158,12 @@ function mkEvilBook(){
   t("CSS: 角色墙 flex-wrap（防撑破）", /\.fspk-wall\{[^}]*flex-wrap:wrap/.test(css));
   t("CSS: 封面尺寸固定", /\.fspk-cover-img\{[^}]*width:96px/.test(css));
   const html2 = read("www/index.html");
-  t("index.html 加载 fspk_preview.js", html2.indexOf("js/fspk_preview.js") > 0);
+  /* PF-6：fspk 整组懒加载，组内序 entry 先于 preview */
+  const lazyP = read("www/rp/lazy.js");
+  t("fspk_preview 在 PF-6 懒加载组（index 不静态引入）",
+    html2.indexOf('src="js/fspk_preview.js"') === -1 && lazyP.indexOf('"js/fspk_preview.js"') > 0);
   t("预览脚本在 entry 之后（入口运行时按全局名调用）",
-    html2.indexOf("js/fspk_entry.js") < html2.indexOf("js/fspk_preview.js"));
+    lazyP.indexOf('"js/fspk_entry.js"') < lazyP.indexOf('"js/fspk_preview.js"'));
   t("M5 的 showFspkPreview 全局接线在源码中", /window\.showFspkPreview = showFspkPreview/.test(src));
 
   /* ── 8. 合法包（无风险信号）也能渲染 ── */

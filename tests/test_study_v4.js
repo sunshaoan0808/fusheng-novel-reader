@@ -420,7 +420,11 @@ t("页面接线：聚合/闪卡入口挂 window，所有动态文本走 esc，�
   [".study-today", ".study-today-due", ".study-review", ".study-review-q", ".study-review-acts", ".study-grade"]
     .forEach(s => assert(css.includes(s), "样式缺：" + s));
   const idx = fs.readFileSync(WWW + "/index.html", "utf8");
-  assert(idx.indexOf("rp/study.js") > 0 && idx.indexOf("js/app_study.js") > idx.indexOf("rp/study.js"));
+  /* PF-6：引擎+页面在 studyui 懒加载组（组内引擎先于页面） */
+  const lazy4 = fs.readFileSync(WWW + "/rp/lazy.js", "utf8");
+  assert(idx.indexOf('src="rp/study.js"') === -1 && idx.indexOf('src="js/app_study.js"') === -1
+    && lazy4.indexOf('"rp/study.js"') > 0
+    && lazy4.indexOf('"js/app_study.js"') > lazy4.indexOf('"rp/study.js"'));
 });
 
 (async () => {

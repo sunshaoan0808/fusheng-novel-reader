@@ -255,11 +255,14 @@ t("自由度 SVG：两种分配都是 8 格；估 AB 时 C/D 列变灰并标注"
 t("页面接线：index 加载顺序、书架入口、输入转义", async () => {
   const idx = fs.readFileSync(WWW + "/index.html", "utf8");
   assert(idx.includes('href="study.css"'));
-  const iStudy = idx.indexOf("rp/study.js");
-  const iVis = idx.indexOf("rp/study_visual.js");
-  const iPage = idx.indexOf("js/app_study.js");
-  const iApp = idx.indexOf('<script src="app.js">');
-  assert(iStudy > 0 && iVis > iStudy && iPage > iVis && iApp > iPage, "加载顺序：引擎→图示→页面→app.js");
+  /* PF-6：引擎+图示+页面进 studyui 懒加载组（组内序 引擎→epub→图示→页面） */
+  const lazy = fs.readFileSync(WWW + "/rp/lazy.js", "utf8");
+  assert(idx.indexOf('src="rp/study.js"') === -1 && idx.indexOf('src="js/app_study.js"') === -1
+    && lazy.indexOf('"rp/study.js"') > 0
+    && lazy.indexOf('"rp/epub.js"') > lazy.indexOf('"rp/study.js"')
+    && lazy.indexOf('"rp/study_visual.js"') > lazy.indexOf('"rp/epub.js"')
+    && lazy.indexOf('"js/app_study.js"') > lazy.indexOf('"rp/study_visual.js"'),
+    "加载顺序：studyui 组内 引擎→epub→图示→页面");
   const shelf = fs.readFileSync(WWW + "/js/app_shelf.js", "utf8");
   assert(shelf.includes("studyShelfCardHTML()"), "书架入口");
   const page = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
