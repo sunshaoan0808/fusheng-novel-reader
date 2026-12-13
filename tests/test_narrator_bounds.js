@@ -40,7 +40,8 @@ const hist = [{ role: "user", content: "谁让饭这么好吃呢" }];
   t("classic 铁律仍压尾", last.content.indexOf("【玩家行动铁律】") >= 0);
 }
 
-/* 3. ST 预设路径: charPers 带叙事指令，最后一条必须是铁律（原缺席） */
+/* 3. ST 预设路径: 叙事者只在经典预设为 narr 时注入（2026-12-13 P1-5），
+ *    但末尾铁律两条路径都必须有。 */
 {
   sb.RP_PRESET = {
     sysTokens: () => 10,
@@ -50,11 +51,16 @@ const hist = [{ role: "user", content: "谁让饭这么好吃呢" }];
     ].concat(parts.history || [])
   };
   const stP = { name: "stub", prompts: [{ marker: true, role: "system", identifier: "charPers" }] };
-  const r = P.buildMessages(card, { history: hist, novel: "测试书" }, { stPreset: stP });
+  const rc = P.buildMessages(card, { history: hist, novel: "测试书" }, { stPreset: stP });
+  const joinedC = rc.messages.map(m => m.content).join("\n");
+  t("ST + classic 不注入叙事者指令", joinedC.indexOf("【叙事者模式】") < 0);
+  t("ST + classic 铁律仍压尾",
+    rc.messages[rc.messages.length - 1].content.indexOf("【玩家行动铁律】") >= 0);
+  const r = P.buildMessages(card, { history: hist, novel: "测试书" }, { stPreset: stP, preset: "narr" });
   const joined = r.messages.map(m => m.content).join("\n");
   const last = r.messages[r.messages.length - 1];
-  t("ST 路径含叙事者指令", joined.indexOf("【叙事者模式】") >= 0);
-  t("ST 路径叙事指令带硬边界", joined.indexOf("主角铁律（最高优先级）") >= 0);
+  t("ST + narr 含叙事者指令", joined.indexOf("【叙事者模式】") >= 0);
+  t("ST + narr 叙事指令带硬边界", joined.indexOf("主角铁律（最高优先级）") >= 0);
   t("ST 路径铁律压尾（回归：原先缺席）",
     last.role === "system" && last.content.indexOf("【玩家行动铁律】") >= 0);
   t("ST 路径 stats 标记预设名", r.stats.stPreset === "stub");

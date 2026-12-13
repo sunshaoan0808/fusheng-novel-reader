@@ -949,15 +949,29 @@ if(idx < 0) idx = Math.min((st && st.up_to) || 0, history.length); // 水位消�
 idx = Math.min((st && st.up_to) || 0, history.length); // 老状态一次性迁移
 }
 if(history.length - idx < cycle()) return {analyzed: false};
-var newMsgs = history.slice(idx).map(function(m){
-return (m.role === "user"? "我": (m.speaker || name)) + ": " + stripNpcSegments(String(m.content)).slice(0, 300);
-}).join("\n").slice(0, 8000);
+/* P1-7: 8000 字上限下从后往前保留「最新」内容，而不是 slice(0,8000) 留最旧。
+ * 只按整条消息切窗，避免把一条消息截半；keepFrom 记录窗口首条消息的偏移，
+ * 用于把 record 指针与水位对齐到实际送进 prompt 的消息范围。 */
+var _lines = [];
+for(var mi = idx; mi < history.length; mi++){
+var _m = history[mi];
+_lines.push((_m.role === "user"? "我": (_m.speaker || name)) + ": " +
+stripNpcSegments(String(_m.content)).slice(0, 300));
+}
+var MEM_ANALYZE_MAX = 8000, _keepFrom = Math.max(0, _lines.length - 1), _used = 0;
+for(var li = _lines.length - 1; li >= 0; li--){
+var _add = _lines[li].length + (li < _lines.length - 1 ? 1 : 0);
+if(_used + _add > MEM_ANALYZE_MAX && li < _lines.length - 1) break;
+_used += _add;
+_keepFrom = li;
+}
+var newMsgs = _lines.slice(_keepFrom).join("\n");
 if(!newMsgs.trim()) return {analyzed: false};
 var sumCfg = {base: cfg.base, key: cfg.key, model: cfg.summaryModel || cfg.model};
-/* LeanMem: record 指针 = 本周期新消息的 msg_id 区间 */
+/* LeanMem: record 指针 = 本周期实际送入 prompt 的 msg_id 区间 */
 var msgRange = null;
 if(lean && history.length){
-var _f = history[idx], _l = history[history.length - 1];
+var _f = history[idx + _keepFrom], _l = history[history.length - 1];
 msgRange = {from: (_f && (_f.mid || _f.id)) || null, to: (_l && (_l.mid || _l.id)) || null};
 }
 var raw = "";

@@ -932,7 +932,9 @@ hasWorldsim: !!(stats && stats.hasWorldsim), hasDirector: !!(stats && stats.hasD
 memPools: (stats && stats.memPools) || null};
 }
 const DIAG_SEG_LABELS = {identity:"身份", persona:"玩家人设", narrator:"叙事者模式", core:"核心人设",
-memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书"};
+memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书",
+charDesc:"角色描述(ST)", charPers:"叙事者+说话方式(ST)", scenario:"背景(ST)", loreBefore:"世界书(前)", scene:"当前场景",
+ooc:"OOC 纠错", tags:"行为标签", sysprompt:"卡片系统提示", flair:"文风档"};
 const DIAG_POOL_LABELS = {important:"重要池（铁律/置顶/画像库/心境）", recent:"近期池（事件库）", similar:"长远池（记录库/往事）"};
 /* 人设保真行 (Persistent Personas? 方法论落地): 只展示机制状态, 不编造偏离度分数。
  * 铁律/弧光 = 本轮 prompt 是否真实注入了对应段; 末尾纠偏恒为 ✓ (prompt 末位 system 必有);

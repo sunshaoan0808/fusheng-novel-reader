@@ -389,9 +389,15 @@ function lorePlacedText(loreRes, anchor){
 
 function pickRelations(relations, name){
   if(!relations || !relations.length) return "";
-  return relations.filter(function(r){
+  /* P1-6: 动态关系层由 AGENT_RELATIONS.merged 追加在数组末尾，旧 slice(0,5)
+   * 会把它整层截掉。这里动态优先，组内保持原顺序，再取前 5。 */
+  var list = relations.filter(function(r){
     return r.source_character === name || r.target_character === name;
-  }).slice(0, 5).map(function(r){
+  }).map(function(r, i){ return {r: r, i: i}; }).sort(function(a, b){
+    var d = ((b.r && b.r._dynamic) ? 1 : 0) - ((a.r && a.r._dynamic) ? 1 : 0);
+    return d || (a.i - b.i);
+  }).slice(0, 5).map(function(x){ return x.r; });
+  return list.map(function(r){
     var other = r.source_character === name ? r.target_character : r.source_character;
     return "- 与" + other + "：" + (r.relationship_summary || r.type || "");
   }).join("\n");
@@ -404,7 +410,7 @@ function postInstructions(name, pov, person){
   if(pov === "char")
     s += "叙事以" + name + "为中心：深入描写" + name + "的所见所感、内心活动与行动，玩家是" + name + "故事中的互动对象。";
   else
-    s += "叙事以玩家为中心：镜头跟随玩家，描写玩家视角下的所见所闻、所作所为；" + name + "通过对话、神态与行动来回应玩家，不要写大段" + name + "的内心独白喧宾夺主。";
+    s += "叙事以玩家为中心：镜头跟随玩家，描写玩家视角下的所见所闻，以及玩家已经说出口、做出来的事所引发的外部变化；" + name + "通过对话、神态与行动来回应玩家，不要写大段" + name + "的内心独白喧宾夺主。";
   if(person === "first")
     /* 第一人称只作用于台词，叙事旁白仍守硬边界（与叙事者第 7 条一致）：
      * 旧文案要求「以“我”自称进行叙事」直接打开自述式旁白。 */
@@ -421,6 +427,11 @@ function postInstructions(name, pov, person){
     "3. 绝不替玩家做决定、绝不替玩家回答 NPC 的问题——玩家没说出口的话，一个字都不许替他说。违反任何一条即 OOC。";
   return s;
 }
+
+/* 三条反编造约束：经典与 ST 两条组装路径共用同一份文案，避免 ST 静默变松。 */
+var MEM_CONSTRAINT = "(约束：引用记忆时只能用上面列出的内容，不得编造未提及的往事细节。)";
+var REL_CONSTRAINT = "(约束：不得编造上面未列出的人物关系。)";
+var LORE_CONSTRAINT = "(约束：世界书只作为背景参考，不得编造书中未记载的设定细节。)";
 
 /* 叙事者模式: 主叙事(第二人称感官)+平行叙事(第三人称暗线)+角色主动推进剧情。
  * 人称约定写在最前: 旧版第一句"你同时承担..."里的"你"指模型, 第二句"以第二人称(你)描写用户"
@@ -579,7 +590,7 @@ function buildMessages(card, ctx, budget){
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
   else if(memTasks) memSeg = memTasks;
-  add("memory", memSeg ? "【长期记忆】\n" + memSeg + "\n(约束：引用记忆时只能用上面列出的内容，不得编造未提及的往事细节。)" : "");
+  add("memory", memSeg ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "");
   /* P0-3: 人物弧光段 (当前 timeline_stage, 无弧光卡为空) */
   add("arc", ctx.arc ? "【人物弧光】\n" + ctx.arc : "");
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
@@ -593,8 +604,8 @@ function buildMessages(card, ctx, budget){
   add("background", "【背景】\n" + renderFields(card, LAYERS.background) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
-  add("relations", rel ? "【人物关系】\n" + rel + "\n(约束：不得编造上面未列出的人物关系。)" : "");
-  add("lore", loreRes.text ? loreRes.text + "\n(约束：世界书只作为背景参考，不得编造书中未记载的设定细节。)" : "");
+  add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
+  add("lore", loreRes.text ? loreRes.text + "\n" + LORE_CONSTRAINT : "");
 
   /* 蓝图编辑（2026-12-02 #19）：用户关掉的段整段不注入（身份/核心等功能段不在可关名单） */
   var __bp = blueprint();
@@ -641,15 +652,17 @@ function buildMessages(card, ctx, budget){
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
         "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core)) + lorePlacedText(loreRes, "core"),
         __appearText ? "【外貌与举止】\n" + __appearText : "",
-        (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg : "",
+        (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         (!__bpOff("arc") && ctx.arc) ? "【人物弧光】\n" + ctx.arc : "",
         /* 人生阶段段: 经典序里 stage 紧跟 arc(order 15→16), 此前 ST 的 parts
          * 没有 stage 槽位, chat.js 备好的 ctx.stage 被静默丢弃、阶段知识硬过滤
          * 在 ST 预设下不生效。现折进 charDesc 同一相对位置; ctx.stage 自带
          * 【人生阶段】头, 为空时 filter(Boolean) 自动跳过, 不产生空段。 */
         ctx.stage ? ctx.stage : "",
-        (!__bpOff("relations") && rel) ? "【人物关系】\n" + rel : ""].filter(Boolean).join("\n\n"),
-      charPers: [NARRATOR_INSTR,
+        (!__bpOff("relations") && rel) ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : ""].filter(Boolean).join("\n\n"),
+      /* P1-5: 叙事者指令只在经典预设选 narr/含 narrator 槽位时注入；
+       * 其余 ST 预设保留自己的风格与视角，不再被强制切成第二人称叙事者。 */
+      charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
         __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
       scenario: __bpOff("background") ? ""
         : ("【背景】\n" + renderFields(card, LAYERS.background) +
@@ -733,9 +746,9 @@ function buildMessages(card, ctx, budget){
      * 静默丢失。只注入一次，避免 before/after 同时存在时重复。 */
     if(!__bpOff("lore") && loreRes.text){
       if(_stHasMarker(pList, ["worldInfoBefore"])){
-        parts.loreBefore = loreRes.text;
+        parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }else if(_stHasMarker(pList, ["worldInfoAfter"])){
-        parts.lore = loreRes.text;
+        parts.lore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }else{
         var _wbAt = _stMarkerIndex(pList, ["charPersonality"]);
         if(_wbAt < 0) _wbAt = _stMarkerIndex(pList, ["charDescription"]);
@@ -745,7 +758,7 @@ function buildMessages(card, ctx, budget){
           if(_wbAt < 0) _wbAt = pList.length;
         }
         pList.splice(_wbAt, 0, _stSynMarker("世界书(前)", "worldInfoBefore"));
-        parts.loreBefore = loreRes.text;
+        parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
@@ -781,8 +794,29 @@ function buildMessages(card, ctx, budget){
     if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
     post = subMacros(post, name, ctx.personaName);
     if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
+     * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
+     * 无历史时落在铁律之前。 */
+    if(card.depthPrompt && card.depthPrompt.prompt){
+      var _hEnd = messages.length;
+      if(hist.length){
+        var _lh = hist[hist.length - 1];
+        for(var hx = messages.length - 1; hx >= 0; hx--)
+          if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
+      }
+      var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
+      messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
+        content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+    }
     messages.push({role: "system", content: post});
     sysText = messages.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n");
+    /* 2026-12-12 S4: 诊断统计改用 ST 组装的真实数据, 不再沿用经典 perm 循环结果。 */
+    dropped = stDropped.slice();
+    segTokens = {};
+    Object.keys(parts).forEach(function(pk){
+      if(pk === "charName" || pk === "userName") return;
+      if(typeof parts[pk] === "string" && parts[pk]) segTokens[pk] = estTokens(parts[pk]);
+    });
   }else{
   for(var j2 = src.length - 1; j2 >= 0; j2--){
     var m2 = src[j2];
@@ -815,16 +849,18 @@ function buildMessages(card, ctx, budget){
 
   /* 本轮增补指令(掷骰判定等, 调用方按本轮消息生成): 与玩家行动铁律同位压尾,
    * 经典与 ST 两条组装路径都生效; 穿越路径有自己的同名机制, 不走这里。 */
+  var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
   if(ctx.extraPrompt){
     messages.push({role: "system", content: String(ctx.extraPrompt)});
     post += "\n\n" + String(ctx.extraPrompt);
+    _pvTail += "\n\n" + String(ctx.extraPrompt);
   }
 
   /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
    * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
-    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; }
+    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return {
@@ -835,7 +871,7 @@ function buildMessages(card, ctx, budget){
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
-    preview: sysText + "\n\n" + post,
+    preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
   };
 }
 

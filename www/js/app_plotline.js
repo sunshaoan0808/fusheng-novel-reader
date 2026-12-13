@@ -238,6 +238,7 @@ const r = await RP.regenerate(CHAT.runId, rname, {
 cfg: cfg, history: h, temperature: rcfg.temperature,
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
+sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 onToken: streamToken,
@@ -839,6 +840,9 @@ const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝发送（不能拿空历史去覆盖） */
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return false; }
+/* P1-9: 在把新消息并入历史前, 按上一条 AI 消息落状态快照; 回溯时恢复到该节点。 */
+try{ if(CHAT.mode === "single" && typeof captureStateSnapshot === "function") captureStateSnapshot(h); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
 const __sig = streamSignal();

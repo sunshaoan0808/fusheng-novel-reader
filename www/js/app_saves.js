@@ -386,6 +386,91 @@ showChat();
  * parentId 链向当前分支源），当前聊天只保留到 idx。
  * 双上限（抄 Talkie 文案，中文化）：单次最多 20 条；仅支持近 7 天消息。 */
 const REWIND_MAX = 20, REWIND_DAYS = 7;
+/* ===== 回溯状态快照 (2026-12-13 单聊审计 P1-9) =====
+ * 回溯/分支此前只回退聊天历史，记忆、好感、动态关系留在未来，角色会「记得未来」。
+ * 解决：每轮发送前以当前最后一条 AI 消息为锚，记录该节点结算后的
+ * 记忆快照 + 好感 + 动态关系；回溯时恢复到锚点快照，并裁掉之后的记录。
+ * 只保留最近 30 个锚点（回溯单次上限 20 条消息，足够覆盖）；
+ * 写入失败静默（存储配额满不能阻断发送）。 */
+function stateJournalKey(){ return "nd_statejournal_" + chatHistKey(); }
+function stateJournalRead(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(stateJournalKey()) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  }catch(e){ return []; }
+}
+function stateJournalWrite(arr){
+  try{ localStorage.setItem(stateJournalKey(), JSON.stringify(arr)); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function cloneState(v){
+  try{ return v == null ? v : JSON.parse(JSON.stringify(v)); }
+  catch(e){ return null; }
+}
+/* 发送前快照：锚 = 当前最后一条 AI 消息；该消息结算后的状态即下一轮开始时的状态。 */
+function captureStateSnapshot(h){
+  try{
+    if(!CHAT || CHAT.mode !== "single" || !Array.isArray(h) || !h.length) return false;
+    if(typeof RP_MEM === "undefined" || typeof chatHistKey !== "function") return false;
+    let last = null;
+    for(let i = h.length - 1; i >= 0; i--)
+      if(h[i] && h[i].role === "assistant"){ last = h[i]; break; }
+    if(!last) return false;
+    const mid = last.mid || last.id || last.ts;
+    if(mid == null) return false;
+    let mem = null, favor = null, rels = null;
+    try{ mem = cloneState(RP_MEM.get(CHAT.runId, CHAT.name)); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
+        favor = RP_WIRING.favorOf(CHAT.runId, CHAT.name);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.getDyn)
+        rels = cloneState(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    let arr = stateJournalRead().filter(e => e && String(e.mid) !== String(mid));
+    arr.push({mid: String(mid), ts: Date.now(), mem: mem,
+      favor: (typeof favor === "number" ? favor : null), relations: rels});
+    if(arr.length > 30) arr = arr.slice(-30);
+    stateJournalWrite(arr);
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+/* 回溯到 idx：找 idx 及之前最近一条 AI 消息的锚点快照并恢复。 */
+function restoreStateForRewind(h, idx){
+  try{
+    if(!CHAT || CHAT.mode !== "single" || !Array.isArray(h))
+      return {restored: false, reason: "mode"};
+    let j = idx;
+    while(j >= 0 && (!h[j] || h[j].role !== "assistant")) j--;
+    if(j < 0) return {restored: false, reason: "no-anchor"};
+    const anchor = h[j], mid = anchor.mid || anchor.id || anchor.ts;
+    if(mid == null) return {restored: false, reason: "no-id"};
+    const arr = stateJournalRead();
+    let pos = -1;
+    for(let i = arr.length - 1; i >= 0; i--)
+      if(arr[i] && String(arr[i].mid) === String(mid)){ pos = i; break; }
+    if(pos < 0) return {restored: false, reason: "no-snapshot"};
+    const snap = arr[pos];
+    if(Object.prototype.hasOwnProperty.call(snap, "mem")){
+      try{
+        if(snap.mem == null){ if(RP_MEM && RP_MEM.clear) RP_MEM.clear(CHAT.runId, CHAT.name); }
+        else if(RP_MEM && RP_MEM.save) RP_MEM.save(CHAT.runId, CHAT.name, cloneState(snap.mem));
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    if(typeof snap.favor === "number" && typeof RP_WIRING !== "undefined" && RP_WIRING.setFavor){
+      try{ RP_WIRING.setFavor(CHAT.runId, CHAT.name, snap.favor); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    if(Array.isArray(snap.relations) && typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.setDyn){
+      try{ AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneState(snap.relations) || []); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    stateJournalWrite(arr.slice(0, pos + 1));
+    return {restored: true, mid: String(mid)};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return {restored: false, reason: "error"}; }
+}
 function rewindCheck(h, idx){
 const tail = h.length - (idx + 1);
 if(tail > REWIND_MAX) return {ok:false, code:"count", max:REWIND_MAX};
@@ -429,10 +514,14 @@ plot: getPlot()};
 ss.push(slot);
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
+const stateR = restoreStateForRewind(h, idx);
 saveHist(k, h.slice(0, idx + 1));
 setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
-rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。");
+rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。"
+  + (stateR && stateR.restored
+      ? "记忆/好感/关系已回退到该节点。"
+      : "（该节点没有状态快照，记忆/好感/关系未回退）"));
 try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = async (id)=>{
