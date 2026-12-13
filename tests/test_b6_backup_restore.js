@@ -106,7 +106,7 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   const snapSt = mkStorage({});
   const rSnap = await R.restore(snapBytes, { storage: snapSt, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
   t("A13 快照本身可恢复且是恢复前内容", rSnap.ok === true && snapSt.getItem("nd_theme_v1") === "light");
-  t("A14 快照只覆盖受影响域（按角色/单项时）", true);
+  t("A14 快照只含恢复前已有键（不带入源包聊天）", snapSt.getItem("nd_chat_run_a") === null && snapSt.getItem("nd_custom_chars") === null);
 
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });

@@ -838,6 +838,7 @@ if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
   try{ await Promise.all([RP_LAZY.ensureData("foreshadow_cal"), RP_LAZY.ensureData("char_plots")]); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+if(__navGone()) return;
 await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁（与预热壁纸同理） */
 if(__navGone()) return;
 __backAction = ()=>exitChat();

@@ -759,7 +759,7 @@ public class MainActivity extends Activity {
                 return o.toString();
             }catch(Exception e){
                 android.util.Log.e("novelreader", "ndBackupWrite failed", e);
-                return ndErrJson("io", String.valueOf(e.getMessage()));
+                return ndErrJson("io", "io_error");
             }
         }
         @JavascriptInterface
@@ -779,7 +779,7 @@ public class MainActivity extends Activity {
                 return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
             }catch(Exception e){
                 android.util.Log.e("novelreader", "ndBackupRead failed", e);
-                return ndErrJson("io", String.valueOf(e.getMessage()));
+                return ndErrJson("io", "io_error");
             }
         }
         @JavascriptInterface
@@ -800,7 +800,7 @@ public class MainActivity extends Activity {
                 return arr.toString();
             }catch(Exception e){
                 android.util.Log.e("novelreader", "ndBackupList failed", e);
-                return ndErrJson("io", String.valueOf(e.getMessage()));
+                return ndErrJson("io", "io_error");
             }
         }
         @JavascriptInterface
@@ -816,7 +816,7 @@ public class MainActivity extends Activity {
                 o.put("name", f.getName());
                 return o.toString();
             }catch(Exception e){
-                return ndErrJson("io", String.valueOf(e.getMessage()));
+                return ndErrJson("io", "io_error");
             }
         }
         /** SAF 导出（ACTION_CREATE_DOCUMENT）：字节暂存成员，onActivityResult 写入用户所选 Uri */
@@ -847,7 +847,7 @@ public class MainActivity extends Activity {
                 }catch(Exception e){
                     pendingSafExportBytes = null;
                     pendingSafExportName = null;
-                    ndDispatch("nd-backup-export", ndErrJson("no_activity", String.valueOf(e.getMessage())));
+                    ndDispatch("nd-backup-export", ndErrJson("no_activity", "io_error"));
                 }
             }});
         }
@@ -862,7 +862,7 @@ public class MainActivity extends Activity {
                     it.setType("*/*");
                     MainActivity.this.startActivityForResult(it, REQ_BACKUP_IMPORT);
                 }catch(Exception e){
-                    ndDispatch("nd-backup-import", ndErrJson("no_activity", String.valueOf(e.getMessage())));
+                    ndDispatch("nd-backup-import", ndErrJson("no_activity", "io_error"));
                 }
             }});
         }
@@ -1148,7 +1148,7 @@ public class MainActivity extends Activity {
                     android.widget.Toast.makeText(MainActivity.this, "下载失败: " + e.getMessage(),
                             android.widget.Toast.LENGTH_LONG).show();
                 } catch (Exception ig) {}
-                ndDispatch("nd-download", ndErrJson("io", String.valueOf(e.getMessage())));
+                ndDispatch("nd-download", ndErrJson("io", "io_error"));
             }
         });
         // JS 弹窗桥: alert/confirm/prompt 在 WebView 里默认被静默吞掉,
@@ -1279,7 +1279,7 @@ public class MainActivity extends Activity {
                 ndDispatch("nd-backup-export", o.toString());
             } catch (Exception e) {
                 android.util.Log.e("novelreader", "SAF export failed", e);
-                ndDispatch("nd-backup-export", ndErrJson("io", String.valueOf(e.getMessage())));
+                ndDispatch("nd-backup-export", ndErrJson("io", "io_error"));
             }
             return;
         }
@@ -1312,7 +1312,7 @@ public class MainActivity extends Activity {
                 ndDispatch("nd-backup-import", o.toString());
             } catch (Exception e) {
                 android.util.Log.e("novelreader", "SAF import failed", e);
-                ndDispatch("nd-backup-import", ndErrJson("io", String.valueOf(e.getMessage())));
+                ndDispatch("nd-backup-import", ndErrJson("io", "io_error"));
             }
             return;
         }
