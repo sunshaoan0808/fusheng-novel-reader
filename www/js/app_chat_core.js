@@ -239,6 +239,8 @@ const saveHist = (k,h)=>{
       RP_STORE.syncBig(k, s);
     }
   } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */
+  try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
   return {kept: kept, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
     durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : ""};
 };

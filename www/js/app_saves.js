@@ -400,6 +400,9 @@ if(CHAT.mode === "single" && carry === null) return;
 const k = chatHistKey();
 const ss = getSaves();
 const id = Date.now();
+/* B5: 新建平行存档 = 关键操作，置脏：下一次退后台/启动的自动备份会把它带进包。
+   这里只置脏不即时打包，避免每次点存档都把主线程拿去跑 collect+压缩。 */
+try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("save"); }catch(e){ }
 let _svHist = null;
 try{ _svHist = getHist(k); }catch(e){ rpToast("聊天记录读取失败，存档已中止"); return; }
 const slot = {id: id, name: (name||"").trim() || ("存档"+(ss.length+1)), ts: Date.now(),
