@@ -195,3 +195,18 @@
 - 用量：每次请求记录 `purpose/requestId/attemptId/lessonRunId/provider/model/tokensIn/tokensOut/usageKnown/ms/error/retry`，日志最多 40 条；无 usage 必须 `usageKnown=false`。
 - 费用：仅当每条请求都有 usage 且配置了单价（`nd_study_price={in,out}`，每百万 token）才计算；缺任一返回 `{known:false, reason:"no-usage"|"no-price"}`。`usageLine` 有费用写“估算”，无 usage 写“模型未返回用量”，不展示余额。
 - 一次提交只发一次判分：`judgeLocks` 与 `attemptId` 继续生效；用量账本不改变重试幂等。
+
+
+## 8. 经典导师卡（P1-05）
+
+随包数据由 `tools/sync_classic_tutors.py --src <唯一源> --region CN` 生成
+`www/data/classic_tutors/index.js`（12 卡、CN 地区许可下 270 条引文），
+`www/rp/classic_tutors.js` 在 `rp/study.js` 前加载，离线 `file://` 无需 fetch。
+引文三层过滤：生成时（verified/display/eligible_for_retrieval 三布尔 true +
+正文/source/locator + 地区许可显式清单）、读取时（load 复验、quote 只查本卡）、
+提示词/展示时（只用教学视图；引用只认本卡 quoteId，应用拼逐字正文与出处，
+未知 id/自填引文拒绝）。费曼/门捷列夫/图灵零引文，仍可作教学角色，
+ledger 断链标「概念索引，不作引文证据」。tutorRef 七字段
+`{kind,cardId,name,subject,sourceLabel,pkgId,novel}`，历史卡 id 为
+`historical:<cardId>`，与小说 `pkgId|name` 分开；目录不可用时保留存档引用，
+不误选同名小说角色。卡为草案（draft），公开版开放前需内容验收。

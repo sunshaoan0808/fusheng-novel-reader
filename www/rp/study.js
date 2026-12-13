@@ -3217,10 +3217,34 @@ function tutorOptions(){
       });
     }
   }catch(e){ /* 收藏层异常时只用其余来源 */ }
+  /* P1-05 经典导师卡：id=historical:<cardId>，与小说 pkgId|name 分开。 */
+  try{
+    if(typeof ND_CLASSIC_TUTORS !== "undefined" && ND_CLASSIC_TUTORS &&
+       typeof ND_CLASSIC_TUTORS.list === "function"){
+      (ND_CLASSIC_TUTORS.list() || []).forEach(function(c){
+        if(!c || !c.id || !c.name) return;
+        out.push({
+          kind: "historical", cardId: String(c.id), name: String(c.name).slice(0, 40),
+          subject: String(c.subject || ""), sourceLabel: String(c.sourceLabel || "经典导师 · 教学模拟"),
+          pkgId: "", novel: "", id: "historical:" + c.id,
+          citationAvailable: !!c.citationAvailable, quoteCount: c.quoteCount || 0
+        });
+      });
+    }
+  }catch(e){ /* 导师卡目录不可用时不影响其余候选 */ }
   return out;
 }
 /* 只认候选表里的身份；不在候选里的旧引用自然失效，落回默认导师。 */
 function resolveTutor(v){
+  var histId = "";
+  if(typeof v === "string" && v.indexOf("historical:") === 0) histId = v.slice("historical:".length);
+  else if(v && typeof v === "object" && (v.kind === "historical" || v.cardId)) histId = String(v.cardId || "");
+  if(histId){
+    var hlist = tutorOptions();
+    for(var hi = 0; hi < hlist.length; hi++)
+      if(hlist[hi].kind === "historical" && hlist[hi].cardId === histId) return hlist[hi];
+    return null; /* 目录不可用/卡不存在：不落回同名小说角色 */
+  }
   var id = crewIdentityOf(v);
   if(!id || !id.name) return null;
   var list = tutorOptions();
@@ -3261,7 +3285,16 @@ function candidatePersona(key, ent){
  * 其余课程直接写回课程库的 tutorRef/tutor，不动任何进度。 */
 function normalizeTutorRef(r){
   if(!r || !r.name) return null;
-  return { pkgId: String(r.pkgId || ""), name: String(r.name).slice(0, 40), novel: String(r.novel || "") };
+  var historical = r.kind === "historical" || !!r.cardId;
+  return {
+    kind: historical ? "historical" : "novel",
+    cardId: historical ? String(r.cardId || "") : "",
+    name: String(r.name).slice(0, 40),
+    subject: String(r.subject || ""),
+    sourceLabel: String(r.sourceLabel || (historical ? "经典导师 · 教学模拟" : "")),
+    pkgId: historical ? "" : String(r.pkgId || ""),
+    novel: historical ? "" : String(r.novel || "")
+  };
 }
 function readTutorOverrides(){
   try{
@@ -3284,7 +3317,9 @@ function courseTutorRef(L){
 }
 function courseTutorId(L){
   var ref = courseTutorRef(L);
-  return ref ? (String(ref.pkgId || "") + "|" + ref.name) : "";
+  if(!ref) return "";
+  return ref.kind === "historical" ? ("historical:" + ref.cardId)
+    : (String(ref.pkgId || "") + "|" + ref.name);
 }
 /* 不带显式讲师时该课本来的默认人设：共读课按书，其余按小助手人设 → 吴用。 */
 function defaultTutorPersona(L){
@@ -3307,6 +3342,16 @@ function tutorPersonaFor(L){
   var ref = courseTutorRef(L);
   if(ref){
     var ent = resolveTutor(ref);
+    if(ent && ent.kind === "historical"){
+      var card = null;
+      try{ card = ND_CLASSIC_TUTORS.load(ent.cardId); }catch(e){ card = null; }
+      if(card) return {
+        key: "tutor", role: CREW_ROLES.tutor, name: card.name, pkgId: "", novel: "",
+        kind: "historical", cardId: ent.cardId, subject: ent.subject,
+        sourceLabel: ent.sourceLabel, citationAvailable: ent.citationAvailable,
+        text: ND_CLASSIC_TUTORS.personaText(card), source: "historical"
+      };
+    }
     if(ent) return candidatePersona("tutor", ent);
   }
   return defaultTutorPersona(L);
@@ -3339,11 +3384,11 @@ function setCourseTutor(lessonId, tutor){
     var w = writeCourses(list);
     if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
     var next = lessonById(L.id) || L;
-    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
       persona: tutorPersonaFor(next) };
   }
   var cur = lessonById(L.id) || L;
-  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (String(ref.pkgId || "") + "|" + ref.name) : "",
+  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
     persona: tutorPersonaFor(cur) };
 }
 
@@ -3458,6 +3503,10 @@ function clearCrew(now){ return setCrew({}, now); }
 
 function personaPrompt(p, roleLabel){
   var role = roleLabel || "同修导师";
+  if(p.source === "historical")
+    return "你以经典导师「" + p.name + "」的教学模拟身份担任" + role + "（" +
+      (p.subject || "") + "）。\n" + p.text +
+      "\n判分只按课程 rubric，不得改题、改独立性或绕开确定性规则。";
   if(p.source === "classic")
     return "你现在以《" + (p.novel || "未知") + "》中「" + p.name + "」的身份与口吻担任" + role + "。\n人设资料：\n" + p.text;
   return "你是" + role + "「" + p.name + "」：沉稳、善用问题引导，不卖弄，不替学生思考。";
@@ -3596,8 +3645,18 @@ function parseSpeech(raw){
   if(!narration || !text) return { narration: "", text: t };
   return { narration: narration, text: text };
 }
-function cleanTutorText(raw){
+function cleanTutorText(raw, persona){
   var t = String(raw == null ? "" : raw).trim();
+  /* P1-05 第三层：历史导师台词出现引用标记时只认本卡 quoteId；
+   * 未知 id 或模型自填引文正文一律拒绝（返回空串走脚本兜底）。 */
+  if(persona && persona.source === "historical" && /quoteId|引文[:：]/.test(t)){
+    var m = /quoteId\s*[:=]\s*([a-z0-9-]+)/i.exec(t);
+    var q = null;
+    try{ q = m && ND_CLASSIC_TUTORS.quote(persona.cardId, m[1]); }catch(e){ q = null; }
+    if(!q) return "";
+    t = t.replace(/quoteId\s*[:=]\s*[a-z0-9-]+/i,
+      "「" + q.text + "」（" + q.source_id + "，" + q.locator + "）");
+  }
   t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
   t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
   if(!t || t === "(空回复)") return "";
@@ -5367,7 +5426,7 @@ function tutorLine(s, now, opts){
     if(!cfg || !cfg.model) return {text: script, source: "script", reason: "unconfigured"};
     return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}],
       {purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId, tag:"study-tutor"}).then(function(raw){
-      var text = cleanTutorText(raw);
+      var text = cleanTutorText(raw, tutorPersonaFor(lessonOf(s)));
       if(!text) return {text: script, source: "script", fallback: true};
       return {text: text, source: "llm", model: cfg.model};
     }).catch(function(e){
@@ -7135,6 +7194,8 @@ return {
   classicOptions: classicOptions,
   tutorOptions: tutorOptions,
   resolveTutor: resolveTutor,
+  normalizeTutorRef: normalizeTutorRef,
+  courseTutorRef: courseTutorRef,
   courseTutorRef: courseTutorRef,
   courseTutorId: courseTutorId,
   setCourseTutor: setCourseTutor,

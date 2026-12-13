@@ -180,8 +180,18 @@ function studyTutorOptions(){
 }
 function studyTutorOptionHTML(cur, opts){
   return (opts || studyTutorOptions()).map(e =>
-    `<option value="${esc(e.id)}"${esc(e.id === cur ? " selected" : "")}>${esc(e.name)}${e.novel ? "《" + esc(e.novel) + "》" : ""}${e.persona ? esc("（小助手）") : ""}</option>`
+    `<option value="${esc(e.id)}"${esc(e.id === cur ? " selected" : "")}>${esc(e.name)}${e.kind === "historical"
+      ? " · " + esc(e.subject || "") + " · " + esc(e.sourceLabel || "经典导师 · 教学模拟") + (e.citationAvailable ? "" : "（无可核引文）")
+      : (e.novel ? "《" + esc(e.novel) + "》" : "") + (e.persona ? esc("（小助手）") : "")}</option>`
   ).join("");
+}
+/* P1-05 引文展示：只取 ND_CLASSIC_TUTORS.quote() 返回值并转义，保留原文换行。 */
+function studyTutorCitationHTML(cardId, quoteId){
+  let q = null;
+  try{ q = ND_CLASSIC_TUTORS.quote(cardId, quoteId); }catch(e){ q = null; }
+  if(!q) return "";
+  return `<div class="study-quote"><div class="study-quote-b">「${esc(q.text)}」</div>`
+    + `<div class="study-quote-t">${esc(q.source_id)} · ${esc(q.locator)}${q.attribution ? " · " + esc(q.attribution) : ""}</div></div>`;
 }
 /* 课程页/教材导入页共用的讲师选择条；默认项始终保留「跟随默认」。 */
 function studyTutorPanelHTML(L){
@@ -198,7 +208,7 @@ function studyTutorPanelHTML(L){
     + `<option value=""${esc(cur ? "" : " selected")}>跟随默认（${esc(def)}）</option>`
     + studyTutorOptionHTML(cur, opts)
     + `</select>`
-    + `<div class="hint">当前主讲：${esc(studyTutorName())}。换讲师后，后续提问、判分和课后日记都会改用这位角色的口吻。</div>`
+    + `<div class="hint">当前主讲：${esc(studyTutorName())}。换讲师后，后续提问和课后日记改用这位导师的口吻；判分只按课程标准，不因导师改变。经典导师为教学模拟。</div>`
     + (__studyUI.tutorMsg ? `<div class="study-msg${__studyUI.tutorMsgBad ? " bad" : ""}" role="status">${esc(__studyUI.tutorMsg)}</div>` : "")
     + `</div>`;
 }
