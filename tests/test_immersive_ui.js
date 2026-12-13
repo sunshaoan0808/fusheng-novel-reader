@@ -152,12 +152,20 @@ src.indexOf("showWho") >= 0 && src.indexOf('showWho?whoHTML:""') >= 0
 /* S1/S2 于 2026-11-23 按用户拍板的「美化乙·气泡纵深」改版: 行高 24→26、圆角 12→14、
  * 无阴影 → 暖影+微渐变。旧钉版(扁平无影)是上一轮设计裁定, 已被预览对照取代。 */
 ok("S1 字号行高: 16px 基准/26px 行高", /font-size:calc\(16px \* var\(--fs\)\); line-height:26px/.test(css));
-/* 2026-12-13 apple-ui 令牌化: 圆角走 --r-card(=14px), 暖影走 --shadow-s; 字面值与令牌均认 */
-ok("S2 圆角14px 带暖影", /\.bubble\{[^}]*border-radius:(14px|var\(--r-card\))/.test(css) && /\.bubble\{[^}]*box-shadow:(0 4px 14px|var\(--shadow-s\))/.test(css) && /--r-card:14px/.test(css));
+/* 2026-12-13 apple-ui 令牌化: 圆角走 --r-card(=14px), 暖影走 --shadow-s。
+ * P2-A3 收紧: 只认令牌不够，令牌定义值也锁死——改数值（14px→16px / 阴影两档对调）必须变红。 */
+ok("S2 圆角14px 带暖影", /\.bubble\{[^}]*border-radius:var\(--r-card\)/.test(css) && /\.bubble\{[^}]*box-shadow:var\(--shadow-s\)/.test(css)
+  && css.indexOf("--r-card:14px") >= 0 && css.indexOf("--shadow-s:0 2px 10px rgba(10,8,5,.35)") >= 0);
 ok("S3 内边距 10px 16px", css.indexOf("padding:10px 16px") >= 0);
 /* P2-7: AI 气泡由冷白 rgba(255,255,255,.05) 改为暖墨 rgba(236,228,211,.05)
    (浓度不变, 色相归暖灰家族); 用户侧金色 .13 不变 */
-ok("S7/S8 纸感化: AI 暖墨5% / 用户金13%", css.indexOf("rgba(236,228,211,.05)") >= 0 && (css.indexOf("rgba(212,162,78,.13)") >= 0 || css.indexOf("var(--gold-a12)") >= 0));
+/* P2-A3 收紧: 不许"任意 var(--gold-aNN) 即过"，锁 .msg.me .bubble 实际用的两档令牌
+ * 与令牌定义值（12% / 16% 的金）。改令牌百分比或换档位都会变红。 */
+ok("S7/S8 纸感化: AI 暖墨5% / 用户金16%→12%", css.indexOf("rgba(236,228,211,.05)") >= 0
+  && /\.msg\.me \.bubble\{[^}]*linear-gradient\(135deg, var\(--gold-a16\), var\(--gold-a12\)\)/.test(css)
+  && css.indexOf("--gold-a12:color-mix(in srgb, var(--gold) 12%, transparent)") >= 0
+  && css.indexOf("--gold-a16:color-mix(in srgb, var(--gold) 16%, transparent)") >= 0
+  && css.indexOf("--gold-a12:rgba(212,162,78,.12)") >= 0);
 ok("S9 流式渐隐: #live mask（aibox P1 后弱化为只淡最底一行下半）", css.indexOf("#live{") >= 0 && css.indexOf("rgba(0,0,0,.8) 100%)") >= 0 && css.indexOf("mask-image:linear-gradient(to bottom,#000 55%,transparent 100%)") < 0);
 
 /* ---------- L1: 打字机点按快进 ---------- */
