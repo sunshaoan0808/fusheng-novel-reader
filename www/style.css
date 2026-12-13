@@ -1180,7 +1180,7 @@ min-height:44px; min-width:44px; display:inline-flex; align-items:center; justif
 .dtabs::-webkit-scrollbar{display:none;}
 .dtab{flex:1 0 auto; padding:9px 12px; text-align:center; font-size:calc(13.5px * var(--fs)); color:var(--ink-dim);
 white-space:nowrap; scroll-snap-align:start;
-background:none; border:1px solid var(--line); border-radius:var(--r-xs); cursor:pointer;}
+background:none; border:1px solid var(--line); border-radius:var(--r-xs); cursor:pointer; min-height:44px;}
 .dtab.on{color:var(--gold); border-color:var(--gold-deep); background:var(--gold-a08);}
 .kvline{font-size:calc(13.5px * var(--fs)); line-height:1.7; color:var(--ink-dim); overflow-wrap:anywhere;}
 
@@ -1957,8 +1957,8 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .bw-meta{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px;}
 /* 书名改名入口（2026-12-12）：小胶囊按钮，不抢书封主角；点按只触发改名，不打开书 */
 .bw-ops{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
-.bw-ren{padding:3px 11px;font-family:inherit;font-size:calc(12px * var(--fs));color:var(--ink-dim);
-  background:none;border:1px solid var(--line);border-radius:var(--r-full);cursor:pointer;min-height:28px;}
+.bw-ren{padding:6px 11px;font-family:inherit;font-size:calc(12px * var(--fs));color:var(--ink-dim);
+  background:none;border:1px solid var(--line);border-radius:var(--r-full);cursor:pointer;min-height:44px; display:inline-flex; align-items:center;}
 .bw-ren:active{color:var(--gold);border-color:var(--gold-deep);}
 /* ===== run 详情页封面横幅 ===== */
 .runbanner{position:relative;height:138px;border-radius:14px;overflow:hidden;background:var(--card2);

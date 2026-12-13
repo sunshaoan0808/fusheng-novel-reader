@@ -141,8 +141,7 @@
 .study-tg{
   appearance:none; border:1px solid var(--line); background:var(--bg2);
   color:var(--ink-dim); border-radius:999px; padding:5px 11px;
-  font-size:calc(11.5px * var(--fs)); font-family:inherit; cursor:pointer;
-}
+  font-size:calc(11.5px * var(--fs)); font-family:inherit; cursor:pointer; min-height:44px; display:inline-flex; align-items:center;}
 .study-tg.on{ border-color:var(--gold); color:var(--gold); background:var(--card2); }
 
 /* svg 配色 */
@@ -420,10 +419,9 @@ html[data-motion="still"] .study-today-due:active,html[data-motion="still"] .stu
 /* ---------- v5：书架「共读」入口 ---------- */
 .bw-coread{
   display:inline-flex; align-items:center; gap:4px; margin-top:6px;
-  padding:5px 9px; border-radius:9px; cursor:pointer;
+  padding:6px 12px; border-radius:9px; cursor:pointer;
   background:var(--card2); border:1px solid var(--line); color:var(--gold);
-  font:inherit; font-size:calc(11.5px * var(--fs));
-}
+  font:inherit; font-size:calc(12px * var(--fs)); min-height:44px;}
 .bw-coread:active{ transform:var(--press-sm); }
 
 /* ---------- v5：原著共读页 ---------- */
@@ -656,7 +654,7 @@ body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
 .study-kpmin-cells{ flex:0 1 auto; min-width:0; overflow:hidden; }
 .study-kpmin-t{ flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .study-kpmin-x{ flex:none; margin-left:0; }
-.study-kpalways{ flex:0 0 auto; min-width:44px; min-height:32px; padding:0 10px; font-size:calc(11px * var(--fs)); }
+.study-kpalways{ flex:0 0 auto; min-width:44px; min-height:44px; padding:0 10px; font-size:calc(11px * var(--fs)); }
 
 /* 课点卡：横向滚动 */
 .study-kps{
