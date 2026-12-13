@@ -45,5 +45,17 @@ t("呼吸幅度收敛 1.03", css.indexOf("transform:scale(1.03)") >= 0 && css.in
 t("绚烂呼吸幅度收敛 1.05", css.indexOf("transform:scale(1.05)") >= 0 && css.indexOf("scale(1.12)") < 0);
 t("壁纸层不再常驻 will-change", !/\.bglayer\{[^}]*will-change/.test(css));
 
+const motion = fs.readFileSync(WWW + "/motion.css", "utf8");
+/* P2-A1: .drawer.on/.msgsheet.on 的入场缓动 computed 必须是 --ease-sheet。
+   静态级联核对：抽出所有命中这两个选择器且声明 transition-timing-function 的规则，
+   最后一条（同特异度后置即覆盖）必须仍是 var(--ease-sheet)——旧版后置合并规则里
+   带 .scrim/.onboard 把 ease-enter 又写回来，computed 实际是 ease-enter。 */
+{
+  const rules = [...motion.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(m => /\.drawer\.on\b|\.msgsheet\.on\b/.test(m[1]) && /transition-timing-function\s*:/.test(m[2]))
+    .map(m => (m[2].match(/transition-timing-function\s*:\s*([^;}]+)/) || [, ""])[1].trim());
+  t("抽屉/消息面板入场缓动 computed = --ease-sheet", rules.length > 0 && rules[rules.length - 1] === "var(--ease-sheet)");
+  t("抽屉/消息面板入场缓动未被 ease-enter 回写", !rules.slice(rules.indexOf("var(--ease-sheet)") + 1).includes("var(--ease-enter)"));
+}
 console.log(`motion: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
