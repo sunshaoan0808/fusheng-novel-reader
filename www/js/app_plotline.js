@@ -238,6 +238,7 @@ const r = await RP.regenerate(CHAT.runId, rname, {
 cfg: cfg, history: h, temperature: rcfg.temperature,
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
+sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 onToken: streamToken,

@@ -1558,7 +1558,7 @@ async function regenerate(runId, name, opts){
   var h = opts.history || [];
   var last = null;
   for(var i = h.length - 1; i >= 0; i--){
-    if(h[i].role === "assistant" && h[i].content.indexOf("⚠️") !== 0){ last = h[i]; break; }
+    if(h[i].role === "assistant" && String(h[i].content || "").indexOf("⚠️") !== 0){ last = h[i]; break; } /* S6: content 可能为空 */
   }
   if(!last) return {history: h};
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
@@ -1586,6 +1586,8 @@ async function regenerate(runId, name, opts){
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h.slice(0, upto)),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
+    personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(), /* S1: 与 send 对齐 */
+    sceneText: opts.sceneText || "", /* S1: S-7 高权重场景，重生同样生效 */
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
   }, opts.budget || {});

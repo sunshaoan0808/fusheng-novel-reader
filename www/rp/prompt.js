@@ -781,8 +781,29 @@ function buildMessages(card, ctx, budget){
     if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
     post = subMacros(post, name, ctx.personaName);
     if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
+     * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
+     * 无历史时落在铁律之前。 */
+    if(card.depthPrompt && card.depthPrompt.prompt){
+      var _hEnd = messages.length;
+      if(hist.length){
+        var _lh = hist[hist.length - 1];
+        for(var hx = messages.length - 1; hx >= 0; hx--)
+          if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
+      }
+      var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
+      messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
+        content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+    }
     messages.push({role: "system", content: post});
     sysText = messages.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n");
+    /* 2026-12-12 S4: 诊断统计改用 ST 组装的真实数据, 不再沿用经典 perm 循环结果。 */
+    dropped = stDropped.slice();
+    segTokens = {};
+    Object.keys(parts).forEach(function(pk){
+      if(pk === "charName" || pk === "userName") return;
+      if(typeof parts[pk] === "string" && parts[pk]) segTokens[pk] = estTokens(parts[pk]);
+    });
   }else{
   for(var j2 = src.length - 1; j2 >= 0; j2--){
     var m2 = src[j2];
@@ -815,16 +836,18 @@ function buildMessages(card, ctx, budget){
 
   /* 本轮增补指令(掷骰判定等, 调用方按本轮消息生成): 与玩家行动铁律同位压尾,
    * 经典与 ST 两条组装路径都生效; 穿越路径有自己的同名机制, 不走这里。 */
+  var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
   if(ctx.extraPrompt){
     messages.push({role: "system", content: String(ctx.extraPrompt)});
     post += "\n\n" + String(ctx.extraPrompt);
+    _pvTail += "\n\n" + String(ctx.extraPrompt);
   }
 
   /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
    * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
-    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; }
+    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   return {
@@ -835,7 +858,7 @@ function buildMessages(card, ctx, budget){
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
-    preview: sysText + "\n\n" + post,
+    preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
   };
 }
 
