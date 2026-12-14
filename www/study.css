@@ -830,6 +830,16 @@ body.studymode #mainnav{ display:none; }
 body.studymode:not(.readermode):not(.chatmode) #view{
   padding-bottom:calc(8px + env(safe-area-inset-bottom));
 }
+/* 单题复习：与课堂同样收起全局导航，但卡片内容超长时只滚动本页，不裁切答案/出处。 */
+body.studyreviewmode #topbar,
+body.studyreviewmode #mainnav{ display:none; }
+body.studyreviewmode #app{ height:100dvh; overflow:hidden; }
+body.studyreviewmode #view{
+  height:100%; min-height:0; overflow-y:auto; overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;
+  padding-bottom:calc(8px + env(safe-area-inset-bottom));
+}
+body.studyreviewmode #view > .back{ position:sticky; top:0; z-index:2; }
 .study-classbar{
   flex:none; display:flex; align-items:center; gap:8px; margin:0 0 6px;
 }

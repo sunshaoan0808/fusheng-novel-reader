@@ -3,6 +3,7 @@
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
+const NOW = new Date(2026, 2, 7, 12).getTime();
 
 function mkStore(){
   const m = {};
@@ -205,6 +206,33 @@ t("KP 完成即入队：短课走完一个点就有复习卡，结束本次 run 
   s = E.load();
   assert.equal(s.reviews.filter(x => x.id === "keep-me").length, 1, "短课结束不能清掉既有复习卡");
   assert.equal(s.reviews.filter(x => x.kpId === "kp1").length, 1, "同一 KP 不重复建卡");
+});
+
+t("复习队列：跨课程轮转受共享预算限制，指定卡深链优先", () => {
+  const { E } = loadEngine({ role: false });
+  const ids = ["队列甲", "队列乙", "队列丙"].map(title => importedCourse(E, title, null, [
+    { title: "甲点", quote: "原文一句。", conclusion: "结论甲", question: "问甲", hints: ["a", "b", "c"] },
+    { title: "乙点", quote: "原文二句。", conclusion: "结论乙", question: "问乙", hints: ["a", "b", "c"] }
+  ]));
+  ids.forEach((id, i) => seedCompleted(E, id, NOW, {
+    id: "queue-" + i + "-1", kpId: "kp1", due: NOW - 1000
+  }));
+  ids.forEach((id, i) => {
+    const s = E.readSession(id);
+    s.reviews.push({ id: "queue-" + i + "-2", kpId: "kp2", kpTitle: "乙点",
+      interval: 1, due: NOW - 500, status: "pending", createdAt: NOW - DAY });
+    E.save(s);
+  });
+  const queue = E.reviewQueue(NOW);
+  assert.equal(queue.cards.length, 5, "队列服从每日五张预算");
+  assert.equal(queue.remaining, 1, "超预算卡保留为剩余，不报清零");
+  assert.equal(new Set(queue.cards.slice(0, 3).map(c => c.lessonId)).size, 3,
+    "按课程轮转，避免一门课占满前几张");
+  const target = E.reviewQueue(NOW, { reviewId: "queue-2-2" });
+  assert.equal(target.cards[0].id, "queue-2-2", "消息/今日一题深链指定卡排第一");
+  assert.equal(target.cards.length, 5);
+  const courseTarget = E.reviewQueue(NOW, { courseId: ids[2] });
+  assert.equal(courseTarget.cards[0].lessonId, ids[2], "从课程入口进入复习时先做该课程的到期卡");
 });
 
 t("部分/错误都有排期；未判不动卡；自评不改课堂状态", () => {

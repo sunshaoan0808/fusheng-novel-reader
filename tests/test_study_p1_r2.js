@@ -407,6 +407,23 @@ t("FSRS：离线评估给出校准对比；影子不改实际 due；上线入口
   assert(shadow.items[0].fsrsInterval >= 1);
   const cardAfter = E.readSession(cid).reviews[0];
   assert.equal(cardAfter.due, cardBefore.due, "影子计算不得改实际 due");
+  /* FSRS 回放从 history.intervalBefore 起步；改动当前 interval 不得把同一历史再累计一次。 */
+  const seeded = E.readSession(cid);
+  seeded.reviews.push({ id: "shadow-history", kpId: "kp2", kpTitle: "点2", status: "pending",
+    due: NOW - 1, interval: 7, createdAt: NOW - 10 * DAY,
+    history: [
+      { at: NOW - 10 * DAY, signal: "remember", intervalBefore: 1, intervalAfter: 3 },
+      { at: NOW - 6 * DAY, signal: "forgot", intervalBefore: 3, intervalAfter: 1 },
+      { at: NOW - 2 * DAY, signal: "remember", intervalBefore: 1, intervalAfter: 3 }
+    ] });
+  E.save(seeded);
+  const shadowA = E.fsrsShadow(NOW).items.filter(x => x.reviewId === "shadow-history")[0];
+  const mutated = E.readSession(cid);
+  mutated.reviews.filter(x => x.id === "shadow-history")[0].interval = 60;
+  E.save(mutated);
+  const shadowB = E.fsrsShadow(NOW).items.filter(x => x.reviewId === "shadow-history")[0];
+  assert.equal(shadowA.fsrsInterval, shadowB.fsrsInterval,
+    "影子间隔只由历史回放决定，不受当前固定阶梯 interval 重复初始化影响");
   const gate = E.applyFSRS(NOW);
   assert.equal(gate.ok, false);
   assert.equal(gate.reason, "shadow-only");
