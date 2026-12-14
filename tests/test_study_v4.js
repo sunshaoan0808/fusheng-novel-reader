@@ -164,10 +164,14 @@ t("聚合：到期复习 / 未完成课程 / 本周天数 / 已掌握知识点�
 
   const page = loadPage(E, V, store);
   const shelf = page.studyShelfCardHTML();
-  ["到期复习 1 张", "进闪卡", "继续：DOE 交互作用 第 1/8 步", "本周学习 1 天", "已掌握 1 个知识点", "甲课"]
-    .forEach(s => assert(shelf.includes(s), "聚合卡缺：" + s));
-  assert(shelf.includes("showStudyReview"), "到期卡点击进闪卡页");
-  assert(shelf.includes("studyOpenLesson"), "继续入口仍开课");
+  /* P0-r1：书架只留一条精确续学链接；复习优先时直达那一张卡。 */
+  assert.equal((shelf.match(/class="study-shelf-link"/g) || []).length, 1, "书架只有一条主链接");
+  assert(shelf.includes("做今日一题") || shelf.includes("继续："), "首件事有上下文");
+  assert(shelf.includes("studyRouteTaskGo"), "点击直达第一个任务");
+  assert(shelf.includes("还有"), "积压只给文字链接");
+  assert(shelf.includes("openStudy('today')"), "余量进同修今天");
+  assert(!shelf.includes("本周学习"), "统计与周报不再挤书架");
+  assert(!shelf.includes("study-shelf-list"), "不再逐课铺卡");
 });
 
 t("闪卡收集：跨课到期卡带问题/结论/引文/内置课证据，按到期排序", async () => {
@@ -382,11 +386,12 @@ t("空状态与闪卡页：无到期空态、翻面前不泄露结论、三档�
   const { E, V, store } = loadEngine({ role: false });
   const page = loadPage(E, V, store);
   const shelf0 = page.studyShelfCardHTML();
-  ["今日无待复习，去开新课", "本周学习 0 天", "已掌握 0 个知识点"]
-    .forEach(s => assert(shelf0.includes(s), "空聚合卡缺：" + s));
+  /* P0-r1：没有学习数据时书架仍只有一条样课链接，不挂空统计聚合卡。 */
+  assert.equal((shelf0.match(/class="study-shelf-link"/g) || []).length, 1, "书架只有一条链接");
+  assert(!shelf0.includes("本周学习") && !shelf0.includes("已掌握 0"), "不再挂空统计卡");
   page.showStudyReview();
   assert(page.view.innerHTML.includes("暂无到期复习卡"), "无到期卡显示空状态");
-  assert(page.view.innerHTML.includes("返回书架"));
+  assert(page.view.innerHTML.includes("回今天") || page.view.innerHTML.includes("返回书架"));
 
   const now = Date.now();
   const id = importedCourse(E, "<img onerror=alert(1)>甲课", { items: [{
@@ -414,9 +419,12 @@ t("空状态与闪卡页：无到期空态、翻面前不泄露结论、三档�
 
 t("页面接线：聚合/闪卡入口挂 window，所有动态文本走 esc，样式已就位", async () => {
   const src = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
-  ["showStudyReview", "studyReviewFlip", "studyReviewGrade", "ND_STUDY.todayStudy",
-    "esc(c.question)", "esc(c.conclusion)", "esc(c.quote)", "esc(e.answer)", "jq(uf.id)"]
+  ["showStudyReview", "studyReviewFlip", "studyReviewGrade", "studySettleHTML",
+    "esc(c.question)", "esc(c.conclusion)", "esc(c.quote)", "esc(e.answer)", "study-shelf-link"]
     .forEach(s => assert(src.includes(s), "页面缺：" + s));
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  ["getTodaySlice", "studyRouteTaskGo", "studyRouteEnterClassroom"].forEach(s =>
+    assert(router.includes(s), "路由缺：" + s));
   const css = fs.readFileSync(WWW + "/study.css", "utf8");
   [".study-today", ".study-today-due", ".study-review", ".study-review-q", ".study-review-acts", ".study-grade"]
     .forEach(s => assert(css.includes(s), "样式缺：" + s));

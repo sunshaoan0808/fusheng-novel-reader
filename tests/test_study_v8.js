@@ -355,7 +355,10 @@ t("画像页：空状态/有数据上屏/转义/入口接线", async () => {
   assert(!xss.includes("<img src=x"), "不得输出未转义 HTML");
 
   assert(page.studyCoursesHTML().includes("showStudyProfile"), "同修页入口已接");
-  assert(page.studyShelfCardHTML().includes("我的画像"), "书架入口已接");
+  /* P0-r1：画像/周报从书架移到同修「手札」根页。 */
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  assert(router.includes("showStudyProfile") && router.includes("showStudyWeekly"), "手札根页接周报/画像");
+  assert(!page.studyShelfCardHTML().includes("我的画像"), "书架不再挂画像入口");
   const src = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
   ["showStudyProfile", "ND_STUDY.learnerProfile", "ND_STUDY.profileNote", "studyProfileClear"]
     .forEach(x => assert(src.includes(x), "app_study 缺：" + x));

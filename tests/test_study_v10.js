@@ -374,8 +374,10 @@ t("共读剧情提示：课后卡与聚合卡给入口，无剧情线不渲染�
   C.studyGoPlot("testbook");
   assert.deepEqual(calls, ["testbook"], "入口跳剧情选幕");
 
-  const shelf = C.studyShelfCardHTML();
-  assert(shelf.indexOf("剧情可推进到第 2 幕") >= 0, "聚合卡也提示");
+  /* P0-r1：剧情提示从书架挪进同修「今天」，书架只留一条续学链接。 */
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  assert(router.includes("studyShelfPlotHintHTML"), "今天根页接剧情提示");
+  assert(!C.studyShelfCardHTML().includes("剧情可推进"), "书架不再挂剧情提示");
 
   /* 无剧情线：同一本书不挂蓝图，不显示提示。 */
   const eng2 = loadEngine({ role: false });

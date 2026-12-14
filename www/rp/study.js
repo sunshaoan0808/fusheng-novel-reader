@@ -6240,7 +6240,14 @@ function reopenLesson(lessonId, now){
 function masteryStateOf(s, L, kpId, now){
   if(!s || !L || !kpId) return "new";
   var x = (s.kps && s.kps[kpId]) || {};
-  var ev = (s.evidence || []).filter(function(e){ return e && e.kpId === kpId; });
+  var curVer = parseInt(s.kpVersion, 10) || 0;
+  /* P0-r1：只认本课次当前知识点版本的证据；重抽后旧版本的 correct 不参与掌握。
+   * 旧档没有 kpVersion 字段时按 0 兼容，跨版本证据明确拒绝。 */
+  var ev = (s.evidence || []).filter(function(e){
+    if(!e || e.kpId !== kpId) return false;
+    if(e.kpVersion != null && parseInt(e.kpVersion, 10) !== curVer) return false;
+    return true;
+  });
   var classroom = ev.filter(function(e){
     return e.verdict === "correct" && e.mode === "self" && e.independent === true
       && !e.wasExplained && !(parseInt(e.hintLevel, 10) > 0) && e.ts;
@@ -6249,8 +6256,13 @@ function masteryStateOf(s, L, kpId, now){
     return e.verdict === "correct" && e.independent === true
       && (e.mode === "review" || e.evidenceType === "review") && e.ts;
   });
+  /* 隔日独立：复习必须发生在这条课堂证据之后，且本地日期更晚。
+   * 只比日期不够——倒序日期/补录的旧复习不能反向证明掌握。 */
   var mastered = classroom.some(function(c){
-    return reviewed.some(function(r){ return studyDayKey(r.ts) !== studyDayKey(c.ts); });
+    return reviewed.some(function(r){
+      return (parseInt(r.ts, 10) || 0) > (parseInt(c.ts, 10) || 0)
+        && studyDayKey(r.ts) !== studyDayKey(c.ts);
+    });
   });
   if(mastered) return "mastered";
   if(classroom.length) return "classroom";

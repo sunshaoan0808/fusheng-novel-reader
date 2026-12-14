@@ -191,7 +191,7 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   c.eval("worldHomeTab('now')");
   const now = c.view.innerHTML;
   t("现在 = 三分区之一", now.indexOf("现在") >= 0);
-  t("到期复习取 todayStudy().due", now.indexOf("到期复习 2 张") >= 0 && now.indexOf("showStudyReview()") >= 0);
+  t("到期复习取 todayStudy().due", now.indexOf("到期复习 2 张") >= 0 && now.indexOf("openStudy('review')") >= 0);
   t("未完课取 todayStudy().unfinished", now.indexOf("未完课") >= 0 && now.indexOf("第 1/4 步") >= 0 && now.indexOf("studyOpenLesson") >= 0);
   t("剧情下一幕取 plotrun 存档", now.indexOf("继续剧情") >= 0 && now.indexOf("第一幕 进府") >= 0 && now.indexOf("plotlinePickStage('honglou_full')") >= 0);
   t("习惯打卡取 todayStudy().habit", now.indexOf("晨读") >= 0 && now.indexOf("连续 3 天") >= 0);
@@ -202,7 +202,7 @@ function closeOb(c){ return c.els.worldob ? !c.els.worldob.classList.contains("o
   t("世界卡列角色（记录角色在前）", world.indexOf("林黛玉") >= 0 && world.indexOf("贾宝玉") >= 0);
   t("角色头像直达聊天", world.indexOf("chatWith('honglou_full','林黛玉')") >= 0 && world.indexOf("charDetail('honglou_full','林黛玉')") < 0);
   t("房间入口复用现有路径", ["worldRoomGo('honglou_full',0)", "worldRoomGo('honglou_full',1)", "worldRoomGo('honglou_full',2)", "worldRoomGo('honglou_full',3)"].every(s => world.indexOf(s) >= 0));
-  t("房间分发到旧路径", ["worldOpenPlot()", "showStudy()", "worldOpenGroup(runId)", "showWorldDiary()"].every(s => c.eval("worldRoomGo.toString()").indexOf(s) >= 0));
+  t("房间分发到旧路径", ["worldOpenPlot()", "openStudy(\"today\")", "worldOpenGroup(runId)", "showWorldDiary()"].every(s => c.eval("worldRoomGo.toString()").indexOf(s) >= 0));
 
   c.eval("worldHomeTab('shelf')");
   t("书架段直接复用 shelfBodyHTML", c.view.innerHTML.indexOf("REAL_SHELF") >= 0);

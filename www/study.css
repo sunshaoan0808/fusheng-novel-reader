@@ -818,3 +818,208 @@ body.studymode .study-head .study-meta{ font-size:calc(11.5px * var(--fs)); }
   .study-live .study-acts .btn{ min-height:38px; }
   .study-live .study-foot{ display:none; }
 }
+
+/* ==========================================================================
+   P0-r1（2026-12-14）：同修升底栏一级入口；今天/课程/手札根层拆屏，
+   课堂、复习隐藏全局顶底栏，只保留自己的返回。一屏一件事。
+   ========================================================================== */
+
+/* 课堂整屏：全局顶底栏退出，输入区吃满安全区 */
+body.studymode #topbar,
+body.studymode #mainnav{ display:none; }
+body.studymode:not(.readermode):not(.chatmode) #view{
+  padding-bottom:calc(8px + env(safe-area-inset-bottom));
+}
+.study-classbar{
+  flex:none; display:flex; align-items:center; gap:8px; margin:0 0 6px;
+}
+.study-classback{
+  flex:1 1 auto; min-width:0; min-height:44px; display:flex; align-items:center;
+  border:0; background:none; color:var(--ink-dim); font:inherit;
+  font-size:calc(13px * var(--fs)); text-align:left; cursor:pointer;
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.study-classend{
+  flex:none; min-height:44px; padding:0 14px; border-radius:999px;
+  border:1px solid var(--line); background:var(--bg2); color:var(--ink);
+  font:inherit; font-size:calc(12.5px * var(--fs)); cursor:pointer;
+}
+
+/* 根层三页：今天 / 课程 / 手札 */
+.study-route{ display:flex; flex-direction:column; gap:10px; }
+.study-route-tabs{
+  display:flex; gap:6px; padding:2px 0 4px; border-bottom:1px solid var(--line-soft);
+}
+.study-route-tab{
+  flex:1 1 0; min-height:44px; border:0; border-radius:10px; background:none;
+  color:var(--ink-faint); font:inherit; font-size:calc(14px * var(--fs));
+  letter-spacing:.08em; cursor:pointer;
+}
+.study-route-tab.on{ color:var(--gold-soft); background:var(--gold-a12); }
+.study-route-kicker{
+  font-size:calc(12px * var(--fs)); color:var(--gold); letter-spacing:.18em;
+  margin-top:2px;
+}
+.study-route-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.study-route-h1{
+  font-family:var(--serif); font-size:calc(22px * var(--fs)); line-height:1.35;
+  color:var(--ink); margin:2px 0; overflow-wrap:anywhere;
+}
+.study-route-meta{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); }
+.study-route-note{ font-size:calc(12.5px * var(--fs)); line-height:1.65; color:var(--ink-dim); }
+.study-route-skel{ min-height:120px; display:flex; align-items:center; }
+.study-route-error .empty{ line-height:1.8; }
+
+.study-hero{
+  display:flex; flex-direction:column; gap:8px; padding:18px 16px;
+  border-radius:18px; border:1px solid var(--line);
+  background:radial-gradient(120% 140% at 100% 0%, var(--gold-a12) 0%, transparent 45%), var(--card);
+  box-shadow:var(--shadow);
+}
+.study-hero-by{ font-size:calc(12.5px * var(--fs)); color:var(--gold); }
+.study-hero-line{
+  font-family:var(--serif); font-size:calc(19px * var(--fs)); line-height:1.5;
+  color:var(--ink); overflow-wrap:anywhere;
+}
+.study-hero-why{ font-size:calc(12.5px * var(--fs)); line-height:1.6; color:var(--ink-dim); overflow-wrap:anywhere; }
+.study-hero-go{
+  width:100%; min-height:50px; margin-top:2px; font-size:calc(15px * var(--fs));
+}
+.study-hero-alt{ width:100%; min-height:44px; }
+.study-route-more, .study-route-foot{ padding:2px 2px 0; }
+.study-route-link{
+  min-height:44px; padding:4px 2px; border:0; background:none; color:var(--gold-soft);
+  font:inherit; font-size:calc(13px * var(--fs)); text-align:left; cursor:pointer;
+}
+.study-route-link:hover{ text-decoration:underline; }
+.study-route-links{ display:flex; flex-direction:column; gap:2px; margin-top:6px; }
+.study-route-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.study-route-filters{ display:flex; gap:8px; }
+.study-route-chip{
+  min-height:40px; padding:0 14px; border-radius:999px; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink-dim); font:inherit; font-size:calc(12.5px * var(--fs)); cursor:pointer;
+}
+.study-route-chip.on{ border-color:var(--gold); color:var(--gold); }
+
+.study-course-row, .study-journal-row{
+  position:relative; display:flex; flex-direction:column; gap:4px;
+  width:100%; padding:14px 34px 14px 14px; border-radius:14px;
+  border:1px solid var(--line); background:var(--card); color:var(--ink);
+  font:inherit; text-align:left; cursor:pointer;
+}
+.study-course-row:active, .study-journal-row:active{ transform:scale(.995); }
+.study-course-t, .study-journal-t{ font-size:calc(15px * var(--fs)); line-height:1.45; overflow-wrap:anywhere; }
+.study-course-d, .study-journal-d{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); }
+.study-course-bar{
+  display:block; height:3px; margin-top:6px; border-radius:999px; background:var(--bg2); overflow:hidden;
+}
+.study-course-bar i{ display:block; height:100%; background:var(--gold); }
+.study-course-go, .study-journal-go{
+  position:absolute; right:12px; top:50%; transform:translateY(-50%);
+  color:var(--ink-faint); font-size:18px;
+}
+.study-course-prompt{
+  padding:10px 12px; border-radius:10px; background:var(--bg2);
+  font-size:calc(12.5px * var(--fs)); line-height:1.6; color:var(--ink-dim);
+  overflow-wrap:anywhere;
+}
+.study-primary .btn{ width:100%; min-height:50px; }
+
+/* 课程设置 / 管理 */
+.study-set-block{
+  padding:14px; border-radius:14px; border:1px solid var(--line); background:var(--card);
+  display:flex; flex-direction:column; gap:8px;
+}
+.study-set-t{ font-size:calc(13px * var(--fs)); color:var(--gold); font-weight:600; }
+.study-set-row{ display:flex; flex-direction:column; gap:4px; font-size:calc(12px * var(--fs)); color:var(--ink-dim); }
+.study-set-block .study-import-select{ width:100%; min-height:44px; }
+.study-set-block .btn{ min-height:44px; }
+.study-route-settings .study-scope-chips{ margin-top:0; }
+
+/* 任务行（全部待办） */
+.study-task-row{
+  border:1px solid var(--line); border-radius:14px; background:var(--card); overflow:hidden;
+}
+.study-task-main{
+  width:100%; display:flex; flex-direction:column; gap:3px; padding:12px 30px 10px 14px;
+  border:0; background:none; color:var(--ink); font:inherit; text-align:left; position:relative; cursor:pointer;
+}
+.study-task-t{ font-size:calc(14.5px * var(--fs)); line-height:1.45; overflow-wrap:anywhere; }
+.study-task-d{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); }
+.study-task-go{ position:absolute; right:12px; top:14px; color:var(--ink-faint); }
+.study-task-acts{ display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 10px; }
+.study-task-act{
+  min-height:36px; padding:0 10px; border-radius:999px; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink-dim); font:inherit; font-size:calc(12px * var(--fs)); cursor:pointer;
+}
+
+/* 手札：首屏一句原话 + 一个未解点 + 约定，全量证据在 details 里 */
+.study-journal-quote, .study-journal-unresolved, .study-journal-next{
+  padding:14px; border-radius:14px; border:1px solid var(--line); background:var(--card);
+  display:flex; flex-direction:column; gap:6px;
+}
+.study-journal-quote{ border-left:3px solid var(--gold); }
+.study-journal-unresolved{ border-left:3px solid var(--line); }
+.study-journal-q-k{ font-size:calc(11.5px * var(--fs)); letter-spacing:.14em; color:var(--gold); }
+.study-journal-q-b{
+  font-family:var(--serif); font-size:calc(17px * var(--fs)); line-height:1.6; color:var(--ink);
+  overflow-wrap:anywhere;
+}
+.study-journal-q-s, .study-journal-u-b, .study-journal-n-b{
+  font-size:calc(13px * var(--fs)); line-height:1.65; color:var(--ink); overflow-wrap:anywhere;
+}
+.study-journal-q-s{ color:var(--ink-dim); font-size:calc(12px * var(--fs)); }
+.study-journal-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:2px; }
+.study-journal-acts .btn{ min-height:44px; }
+.study-journal-all{
+  padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--card);
+}
+.study-journal-all summary{ cursor:pointer; font-size:calc(13px * var(--fs)); color:var(--gold-soft); min-height:32px; }
+.study-journal-ev{ padding:8px 0; border-top:1px solid var(--line-soft); }
+.study-journal-ev:first-of-type{ margin-top:8px; }
+.study-journal-ev-q{ font-size:calc(12px * var(--fs)); line-height:1.55; color:var(--ink-dim); overflow-wrap:anywhere; }
+.study-journal-ev-a{ font-size:calc(13.5px * var(--fs)); line-height:1.6; color:var(--ink); overflow-wrap:anywhere; }
+.study-journal-ev-v{ font-size:calc(11.5px * var(--fs)); color:var(--gold); }
+.study-journal-stuck{
+  padding:12px 14px; border-radius:14px; border:1px solid var(--line); background:var(--card);
+  display:flex; flex-direction:column; gap:4px;
+}
+
+/* 下课后第一屏 */
+.study-settle{
+  display:flex; flex-direction:column; gap:10px; padding:16px;
+  border-radius:18px; border:1px solid var(--line); background:var(--card);
+}
+.study-settle-k{ font-size:calc(12px * var(--fs)); letter-spacing:.16em; color:var(--gold); }
+.study-settle-acts{ display:flex; flex-direction:column; gap:8px; }
+.study-settle-acts .btn{ min-height:46px; }
+
+/* 课内单层求助菜单 */
+.study-acts-compact .btn{ flex:1 1 auto; min-height:40px; }
+.study-helpmenu{
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(96px, 1fr)); gap:8px;
+  padding:8px; margin-top:6px; border-radius:12px; background:var(--bg2); border:1px solid var(--line);
+}
+.study-helpmenu .btn{ min-height:44px; }
+
+/* 书架一条续学链接 */
+.study-shelf-link-wrap{ display:flex; flex-direction:column; gap:4px; margin:4px 0 10px; }
+.study-shelf-link{
+  width:100%; display:flex; flex-direction:column; gap:2px; padding:12px 32px 12px 14px;
+  border-radius:14px; border:1px solid var(--line); background:var(--card); color:var(--ink);
+  font:inherit; text-align:left; position:relative; cursor:pointer;
+}
+.study-shelf-link-k{ font-size:calc(11.5px * var(--fs)); color:var(--gold); }
+.study-shelf-link-t{ font-size:calc(14.5px * var(--fs)); line-height:1.5; overflow-wrap:anywhere; }
+.study-shelf-link-go{ position:absolute; right:12px; top:50%; transform:translateY(-50%); color:var(--ink-faint); font-size:18px; }
+.study-shelf-link-more{
+  align-self:flex-start; min-height:40px; padding:0 2px; border:0; background:none;
+  color:var(--gold-soft); font:inherit; font-size:calc(12.5px * var(--fs)); cursor:pointer;
+}
+
+/* 底栏五栏：窄屏不许换行或溢出，文字与图标同权 */
+#mainnav button{ min-width:0; }
+@media (max-width:340px){
+  #mainnav button{ font-size:calc(11px * var(--fs)); letter-spacing:.02em; padding:4px 1px 2px; }
+  #mainnav .nav-ico svg{ width:18px; height:18px; }
+}

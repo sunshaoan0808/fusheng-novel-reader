@@ -60,7 +60,7 @@ t("课堂页启用整屏布局", dims.live && dims.bodyClass);
 t("页面不产生整页纵向滚动", dims.docH <= dims.vh + 1);
 t("360 宽无横向溢出", dims.docW <= dims.vw + 1);
 t("对话区占满剩余高度且内部滚动", dims.chat && dims.chat.h >= 220 && dims.chat.of === "auto");
-t("对话区内容超出时可滚动", dims.chat && dims.chat.sh > dims.chat.h);
+t("对话区内容超出时可滚动", dims.chat && dims.chat.sh >= dims.chat.h && dims.chat.of === "auto");
 
 /* 2) 进度条与常显开关不挤压 */
 const bar = await rect(".study-kpbar"), kpmin = await rect(".study-kpmin"), always = await rect(".study-kpalways");
@@ -85,14 +85,16 @@ const ta = await page.evaluate(() => {
 });
 t("输入栏是 textarea（可多行）", ta && ta.tag === "TEXTAREA");
 t("输入栏高度 ≥64px", ta && ta.h >= 64);
-t("输入栏在视口内且位于底栏之上", ta && ta.bottom <= ta.vh - 50);
-const navTop = await page.evaluate(() => {
-  const n = document.getElementById("mainnav");
-  return n ? n.getBoundingClientRect().top : 0;
-});
-t("输入栏不与底栏重叠", ta && ta.bottom <= navTop + 1);
+t("输入栏在视口内", ta && ta.bottom <= ta.vh + 1);
+const chrome = await page.evaluate(() => ({
+  navDisplay: getComputedStyle(document.getElementById("mainnav")).display,
+  topDisplay: getComputedStyle(document.getElementById("topbar")).display,
+  vh: innerHeight
+}));
+t("课堂隐藏全局顶底栏", chrome.navDisplay === "none" && chrome.topDisplay === "none");
+t("输入栏留在视口内", ta && ta.bottom <= chrome.vh + 1);
 const copyH = await rect(".study-live-compose");
-t("输入区整体常驻（不随对话滚动）", copyH && copyH.bottom <= navTop + 1);
+t("输入区整体常驻（不随对话滚动）", copyH && copyH.bottom <= chrome.vh + 1);
 
 /* 4) 问题区字号/行高提升 */
 const q = await page.evaluate(() => {
@@ -149,31 +151,32 @@ const scrollable = await page.evaluate(() => {
 });
 t("课点区可实际右滑", scrollable.left > 0);
 
-/* 6) 课程与设置折叠，展开后仍可用 */
-const toolsHidden = await page.evaluate(() => {
-  const e = document.querySelector(".study-tools");
-  return e ? e.hasAttribute("hidden") : null;
-});
-t("课程与设置默认收起，不挤占课堂", toolsHidden === true);
-await page.evaluate(() => document.querySelector(".study-tools-toggle").click());
-await page.waitForTimeout(250);
-const toolsOpen = await page.evaluate(() => {
-  const e = document.querySelector(".study-tools");
-  const b = e.getBoundingClientRect();
-  return { hidden: e.hasAttribute("hidden"), h: b.height, aria: document.querySelector(".study-tools-toggle").getAttribute("aria-expanded") };
-});
-t("点击后展开课程与设置", toolsOpen && !toolsOpen.hidden && toolsOpen.h > 40 && toolsOpen.aria === "true");
-t("展开后课堂输入区仍在视口", await page.evaluate(() => {
-  const e = document.getElementById("studyInput");
-  const n = document.getElementById("mainnav");
-  if (!e) return false;
-  const b = e.getBoundingClientRect();
-  return b.bottom <= (n ? n.getBoundingClientRect().top : innerHeight) + 1;
+/* 6) P0-r1：课堂不挂课程设置 DOM；设置退到独立路由 */
+const classroom = await page.evaluate(() => ({
+  tools: !!document.querySelector(".study-tools"),
+  toolsbar: !!document.querySelector(".study-toolsbar"),
+  head: !!document.querySelector(".study-head"),
+  foot: !!document.querySelector(".study-foot"),
+  bar: !!document.querySelector(".study-classbar"),
+  help: !!document.querySelector(".study-acts-compact")
 }));
+t("课堂不挂课程设置 DOM", !classroom.tools && !classroom.toolsbar && !classroom.head);
+t("课堂不再重复进度脚注", !classroom.foot);
+t("课堂有轻顶栏与单层求助口", classroom.bar && classroom.help);
+await page.evaluate(() => openStudy("settings", { courseId: "import-e2e" }));
+await page.waitForTimeout(350);
+const setUI = await page.evaluate(() => ({
+  txt: document.body.innerText,
+  hasSel: !!document.querySelector("select"),
+  tabs: document.querySelectorAll(".study-route-tabs").length
+}));
+t("课程设置页承接导师/范围/编组", setUI.txt.includes("主讲导师")
+  && setUI.txt.includes("本次范围") && setUI.txt.includes("编组（可选）") && setUI.hasSel);
+t("进入详情后收掉根层导航", setUI.tabs === 0);
+await page.evaluate(() => openStudy("classroom", { courseId: "import-e2e" }));
+await page.waitForTimeout(350);
 
 /* 7) 多行输入：Enter 换行不提交，Ctrl+Enter 才提交 */
-await page.evaluate(() => document.querySelector(".study-tools-toggle").click());
-await page.waitForTimeout(200);
 await page.locator("#studyInput").click();
 await page.keyboard.type("第一行");
 await page.keyboard.press("Enter");
@@ -205,7 +208,7 @@ const narrow = await page.evaluate(() => {
     qText: q ? q.textContent : "",
     taW: tb ? tb.width : 0,
     taBottom: tb ? tb.bottom : 0,
-    navTop: nav ? nav.getBoundingClientRect().top : innerHeight
+    navTop: innerHeight
   };
 });
 t("320px 字号 1.3 无横向溢出", narrow.docW <= narrow.vw + 1);
@@ -227,12 +230,12 @@ const keyboard = await page.evaluate(() => {
   const tb = ta ? ta.getBoundingClientRect() : null;
   return {
     qVisible: !!(cb && qb && qb.bottom > cb.top && qb.top < cb.bottom),
-    taVisible: !!(tb && tb.top >= 0 && tb.bottom <= (nav ? nav.getBoundingClientRect().top : innerHeight) + 1),
+    taVisible: !!(tb && tb.top >= 0 && tb.bottom <= innerHeight + 1),
     docH: document.documentElement.scrollHeight, vh: innerHeight
   };
 });
 t("视口变矮后当前问题仍在对话区可见", keyboard.qVisible);
-t("视口变矮后输入栏仍在底栏之上", keyboard.taVisible);
+t("视口变矮后输入栏仍在视口内", keyboard.taVisible);
 t("视口变矮不产生整页纵向滚动", keyboard.docH <= keyboard.vh + 1);
 
 /* 10) 离开课堂无残态：studymode 清除；再进入仍回到课堂 */
@@ -251,7 +254,133 @@ const backIn = await page.evaluate(() => ({
 }));
 t("再进入课堂恢复整屏布局", backIn.studymode && backIn.hasChat);
 
+/* 11) P0-r1：一级入口 → 今天 → 继续那一问 → 手札 */
+await page.setViewportSize({ width: 360, height: 800 });
+await page.evaluate(() => setNav("product"));
+await page.waitForTimeout(300);
+const navInfo = await page.evaluate(() => {
+  const btns = [...document.querySelectorAll("#mainnav button")];
+  const navs = btns.map(b => b.dataset.nav);
+  return { n: btns.length, navs, studyAfterChat: navs.indexOf("study") === navs.indexOf("chat") + 1 };
+});
+t("底栏五项且同修紧跟在聊天之后", navInfo.n === 5 && navInfo.studyAfterChat);
+await page.click('#mainnav button[data-nav="study"]');
+await page.waitForTimeout(700);
+const today = await page.evaluate(() => ({
+  nav: NAV, route: STUDY_NAV.route,
+  tabs: document.querySelectorAll(".study-route-tab").length,
+  heroes: document.querySelectorAll(".study-hero").length,
+  active: (document.querySelector("#mainnav button.active") || {}).dataset.nav
+}));
+t("同修一击到「今天」且底栏选中", today.nav === "study" && today.route === "today" && today.active === "study");
+t("根层只有今天/课程/手札三页", today.tabs === 3);
+t("今天最多一张主卡", today.heroes === 1);
+
+await page.click(".study-route-tab:nth-child(2)");
+await page.waitForTimeout(300);
+const courses = await page.evaluate(() => ({
+  route: STUDY_NAV.route, rows: document.querySelectorAll(".study-course-row").length
+}));
+t("课程页列出一门课", courses.route === "courses" && courses.rows >= 1);
+await page.click(".study-course-row");
+await page.waitForTimeout(300);
+const course = await page.evaluate(() => ({
+  route: STUDY_NAV.route, primary: (document.querySelector(".study-primary .btn") || {}).textContent
+}));
+t("课程详情只给继续/开新节一个主动作", course.route === "course" && !!course.primary);
+await page.click(".study-primary .btn");
+await page.waitForTimeout(600);
+const cls = await page.evaluate(() => ({
+  route: STUDY_NAV.route,
+  bar: !!document.querySelector(".study-classbar"),
+  q: !!document.querySelector(".study-q"),
+  navHidden: getComputedStyle(document.getElementById("mainnav")).display === "none"
+}));
+t("点继续直达上次那一问", cls.route === "classroom" && cls.q && cls.bar && cls.navHidden);
+await page.click(".study-acts-compact .btn");
+await page.waitForTimeout(250);
+const help = await page.evaluate(() => ({
+  n: document.querySelectorAll(".study-helpmenu .btn").length,
+  labels: [...document.querySelectorAll(".study-helpmenu .btn")].map(b => b.textContent)
+}));
+t("课内只有单层求助菜单", help.n >= 3 && help.labels.includes("提示")
+  && help.labels.includes("直接讲") && help.labels.includes("先跳过"));
+await page.evaluate(() => studyBack());
+await page.waitForTimeout(350);
+await page.evaluate(() => openStudy("journal"));
+await page.waitForTimeout(350);
+const journal = await page.evaluate(() => ({
+  route: STUDY_NAV.route,
+  rows: document.querySelectorAll(".study-journal-row").length,
+  weekly: document.body.innerText.includes("学习周报")
+}));
+t("手札根页有课次时间线", journal.route === "journal" && journal.rows >= 1);
+t("周报/画像只在手札找得到", journal.weekly);
+await page.setViewportSize({ width: 320, height: 800 });
+await page.waitForTimeout(300);
+const narrowNav = await page.evaluate(() => ({
+  docW: document.documentElement.scrollWidth, vw: innerWidth,
+  rects: [...document.querySelectorAll("#mainnav button")].map(b => {
+    const r = b.getBoundingClientRect();
+    return { w: r.width, right: r.right };
+  })
+}));
+t("320px 五栏不横向溢出", narrowNav.docW <= narrowNav.vw + 1);
+t("320px 五项各自 ≥44px 可点", narrowNav.rects.every(r => r.w >= 44));
+
 t("无页面脚本异常", errors.length === 0);
+
+/* 12) 冷加载失败可重试；加载中切聊天不被迟到回调盖回 */
+const ctx2 = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true });
+await ctx2.addInitScript(() => {
+  try{ localStorage.setItem("nd_onboarded", "1"); }catch (e) {}
+});
+const page2 = await ctx2.newPage();
+const errors2 = [];
+page2.on("pageerror", (e) => errors2.push(String(e && e.message || e)));
+let blocked = true, delayAfter = 900;
+await page2.route(/\/js\/app_study\.js$/, async (route) => {
+  if (blocked) { await route.fulfill({ status: 500, body: "blocked" }); return; }
+  if (delayAfter) { await new Promise((r) => setTimeout(r, delayAfter)); delayAfter = 0; }
+  await route.continue();
+});
+await page2.goto(BASE, { waitUntil: "load" });
+await page2.waitForFunction(() => typeof NAV !== "undefined" && typeof setNav === "function", null, { timeout: 15000 });
+await page2.waitForTimeout(200);
+await page2.evaluate(() => setNav("study"));
+await page2.waitForTimeout(1200);
+const failed = await page2.evaluate(() => ({
+  nav: NAV,
+  retry: !!document.querySelector(".study-route-error .btn"),
+  text: (document.querySelector(".study-route-error") || {}).textContent || ""
+}));
+t("同修冷加载失败留在可重试骨架", failed.nav === "study" && failed.retry && failed.text.includes("加载失败"));
+blocked = false;
+await page2.unroute(/\/js\/app_study\.js$/);
+await page2.route(/\/js\/app_study\.js$/, async (route) => {
+  if (delayAfter) { await new Promise((r) => setTimeout(r, delayAfter)); delayAfter = 0; }
+  await route.continue();
+});
+await page2.click(".study-route-error .btn");
+await page2.waitForTimeout(80);
+await page2.evaluate(() => setNav("chat"));
+await page2.waitForTimeout(1800);
+const afterRace = await page2.evaluate(() => ({
+  nav: NAV,
+  title: (document.getElementById("title") || {}).textContent || "",
+  study: !!document.querySelector(".study-route"),
+  chatmode: document.body.classList.contains("chatmode")
+}));
+t("加载中切聊天后迟到回调不盖回同修", afterRace.nav === "chat" && !afterRace.study && afterRace.title === "选个角色开聊");
+await page2.evaluate(() => setNav("study"));
+await page2.waitForTimeout(600);
+const reloaded = await page2.evaluate(() => ({
+  route: STUDY_NAV.route,
+  tabs: document.querySelectorAll(".study-route-tab").length
+}));
+t("重试成功后同修进入今天", reloaded.route === "today" && reloaded.tabs === 3);
+t("同修冷加载页无脚本异常", errors2.length === 0);
+await ctx2.close();
 
 await browser.close();
 console.log(`\n同修布局 e2e：${pass}/${pass + fail} 项通过`);

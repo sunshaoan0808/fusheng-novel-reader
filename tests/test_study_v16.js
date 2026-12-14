@@ -111,14 +111,19 @@ t("候选放开：各书 lead + 经典收录，去重带书名，配角不进，
   assert.equal(opts.filter(o => o.name === "林栀")[0].novel, "旧梦怪诞", "蒸馏包 lead 带书名");
 });
 
-t("入口齐全：课程页 / 教材导入 / 新建目标都有讲师选择", () => {
+t("入口分离：课堂只留当前问，导师选择在课程设置/导入/目标页", () => {
   const env = loadEngine();
   const page = loadPage(env.E, env.V, env.store);
   page.renderStudy();
   let html = page.view.innerHTML;
-  assert(html.includes('id="studyTutorPick"'), "课程页有主讲导师下拉");
-  assert(html.includes("跟随默认（吴用）"), "默认项显示吴用");
-  assert(html.includes("林冲《水浒传》"), "课程页候选含内置书 lead");
+  assert(!html.includes('id="studyTutorPick"'), "课堂首屏不再挂课程设置");
+  assert(html.includes("study-classbar"), "课堂有自己的轻顶栏");
+  assert(html.includes("求助"), "课内只留一个求助口");
+
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  assert(router.includes("studyRouteSetTutor") && router.includes("主讲导师"), "课程设置页有主讲导师下拉");
+  assert(router.includes("跟随默认（吴用）"), "默认项显示吴用");
+  assert(router.includes("studyTutorOptions") || router.includes("tutorOptions()"), "设置页候选来自引擎");
 
   page.studyImportStart();
   html = page.view.innerHTML;
@@ -196,9 +201,12 @@ t("XSS：候选名/书名/人设标注进下拉统一转义", () => {
   const page = loadPage(env.E, env.V, env.store);
   page.renderStudy();
   const html = page.view.innerHTML;
-  assert(!html.includes("<script>alert(1)</script>"), "候选名不得注入脚本");
-  assert(!html.includes("<img src=x"), "书名不得注入标签");
-  assert(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"), "候选名保留转义文本");
+  assert(!html.includes("<script>alert(1)</script>"), "课堂不注入脚本");
+  assert(!html.includes("<img src=x"), "课堂不注入标签");
+  /* 候选下拉已移到课程设置路由：统一经 studyRouteEsc 转义。 */
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  ["studyRouteEsc(e.id)", "studyRouteEsc(e.name)", "studyRouteEsc(e.novel)"].forEach(x =>
+    assert(router.includes(x), "设置页候选缺转义：" + x));
 });
 
 t("确认框走 uiConfirm，不用原生 window.confirm", () => {

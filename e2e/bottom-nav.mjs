@@ -8,7 +8,7 @@
  *         异步续接只有自己的 ui.mount，切底栏时它不变；读原著脚本（数百 KB）
  *         或等 LLM 寄语回来仍会整页重画，把「我的」盖回共读页。另外路由退场
  *         影像层级高过底栏，每次切页都把底栏整体盖住 240ms（视觉乱跳/无反馈）。
- *   本层用真实 Chromium + Pixel 7 触摸，逐项断言四个底栏到达正确页面；
+ *   本层用真实 Chromium + Pixel 7 触摸，逐项断言五个底栏到达正确页面；
  *   并延迟 run 数据 / 世界卡 / DAG / 伏笔脚本 / 原著脚本 1.2s，模拟真机慢加载。
  *   附命中矩阵：360×800 下 DPR 1/2.625/3.5 与 412×915 逐点断言
  *   elementFromPoint 命中自己的按钮（排除触摸热区错位）；退场影像期间逐栏断言
@@ -32,6 +32,7 @@ const t = (name, cond, extra) => {
 const ROUTES = {
   product: { title: "浮生", text: "书架" },
   chat: { title: "选个角色开聊", text: "全部角色" },
+  study: { title: "同修", text: "今天" },
   create: { title: "创作", text: "蒸馏" },
   me: { title: "我的", text: "我的浮生" },
 };
@@ -122,7 +123,7 @@ try {
   /* A. 静态逐项：页面稳定后逐个点，四个底栏都必须到达自己的页 */
   {
     const { ctx, page, errors } = await newPage(browser, { delayRuns: false });
-    for (const nav of ["product", "chat", "create", "me"]) {
+    for (const nav of ["product", "chat", "study", "create", "me"]) {
       await page.locator(`#mainnav button[data-nav="${nav}"]`).tap();
       await page.waitForTimeout(500);
       assertRoute(await snapshot(page), nav, `稳定-${nav}`);
@@ -133,7 +134,7 @@ try {
 
   /* B. 在飞加载中切页：先点聊天触发 run 数据加载，再立刻点另一栏；
    *    晚到的旧页必须作废，不能把目的地覆盖成聊天选人页。 */
-  for (const nav of ["product", "chat", "create", "me"]) {
+  for (const nav of ["product", "chat", "study", "create", "me"]) {
     const { ctx, page, errors } = await newPage(browser, { delayRuns: true });
     await page.locator('#mainnav button[data-nav="chat"]').tap();
     await page.locator(`#mainnav button[data-nav="${nav}"]`).tap();
@@ -272,8 +273,8 @@ try {
         const hit = el && el.closest && el.closest("button");
         return { nav: b.dataset.nav, hit: hit ? hit.dataset.nav : (el && (el.id || el.className)) || null };
       }));
-    t(`${label}：四个底栏项中心命中自身`, hits.length === 4 && hits.every((h) => h.nav === h.hit), hits);
-    for (const nav of ["product", "chat", "create", "me"]) {
+    t(`${label}：五个底栏项中心命中自身`, hits.length === 5 && hits.every((h) => h.nav === h.hit), hits);
+    for (const nav of ["product", "chat", "study", "create", "me"]) {
       await tapNav(page, nav);
       await page.waitForTimeout(400);
       const st = await snapshot(page);
@@ -357,7 +358,7 @@ try {
     t("退场影像：切页后立即采样确实出现", layer.ghost, layer);
     t("退场影像：不拦截触摸", layer.pe === "none", layer);
     t("退场影像：垫在底栏之下（不盖住常驻导航）", layer.ghost && layer.gz < layer.nz, layer);
-    t("退场影像：可见期间四栏中心命中自身", layer.hits === true, layer);
+    t("退场影像：可见期间五栏中心命中自身", layer.hits === true, layer);
     /* 影像存活期间真实触摸切「聊天」必须生效 */
     await tapNav(page, "chat");
     await page.waitForTimeout(1400);

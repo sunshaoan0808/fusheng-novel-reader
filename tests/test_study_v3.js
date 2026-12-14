@@ -406,10 +406,10 @@ t("页面接线：课程列表/导入表单/抽取预览/删除入口，所有�
   const page = loadPage(E, V, store);
 
   const shelf = page.studyShelfCardHTML();
-  assert(shelf.includes("DOE 交互作用"));
-  assert(shelf.includes("书架教材"));
-  assert(shelf.includes("讲义已导入"), "书架列出导入课各自状态");
-  assert(shelf.includes("studyOpenLesson"));
+  assert.equal((shelf.match(/class="study-shelf-link"/g) || []).length, 1, "书架只有一条续学链接");
+  assert(shelf.includes("DOE 交互作用") || shelf.includes("书架教材"), "链接带上下文课程名");
+  assert(!shelf.includes("study-shelf-list"), "不再在书架逐课铺卡");
+  assert(shelf.includes("openStudy('classroom'") || shelf.includes("studyRouteTaskGo"), "点击直达课堂/第一件事");
 
   E.setLesson(course.id);
   page.renderStudy();

@@ -216,7 +216,7 @@ function worldNowHTML(){
   }
   var rows = "";
   if(d.due > 0){
-    rows += `<button type="button" class="wh-todo" onclick="showStudyReview()">`
+    rows += `<button type="button" class="wh-todo" onclick="openStudy('review')">`
       + `<span class="wh-todo-ic" aria-hidden="true">${worldIcon("clock", 20)}</span>`
       + `<span class="wh-todo-txt"><span class="wh-todo-t">到期复习 ${d.due} 张</span>`
       + `<span class="wh-todo-d">闪卡只问上次没记牢的那几步</span></span>`
@@ -248,7 +248,7 @@ function worldNowHTML(){
   return `<div class="wh-now"><div class="wh-now-h"><h2 class="wh-now-t">现在 · 未完待续</h2>`
     + `<span class="wh-now-s">${d.courses ? d.courses + " 门课在手" : "一眼知道下一步"}</span></div>`
     + `<div class="wh-todos">${rows}</div>`
-    + `<div class="wh-now-foot"><button type="button" class="wh-link" onclick="showStudy()">今日同修 ›</button>`
+    + `<div class="wh-now-foot"><button type="button" class="wh-link" onclick="openStudy('today')">今日同修 ›</button>`
     + `<button type="button" class="wh-link" onclick="worldHomeTab('world')">进世界 ›</button></div></div>`;
 }
 
@@ -404,13 +404,14 @@ function worldWarmWorld(runId){
 function worldRoomGo(runId, i){
   i = parseInt(i, 10) || 0;
   if(i === 0){ worldOpenPlot(); return; }
-  if(i === 1){ if(typeof showStudy === "function") showStudy(); return; }
+  if(i === 1){ if(typeof openStudy === "function") openStudy("today"); return; }
   if(i === 2){ worldOpenGroup(runId); return; }
   showWorldDiary();
 }
 
 /* ---------- 空状态有路：共读 / 新课 / 剧情 ---------- */
 function worldOpenNewCourse(){
+  if(typeof openStudy === "function"){ openStudy("courses"); return; }
   if(typeof showStudy === "function") showStudy();
   try{ if(typeof studyGoalStart === "function") studyGoalStart(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
@@ -432,7 +433,8 @@ function worldOpenCoread(){
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   }
   if(hit && typeof showStudyCoRead === "function"){ showStudyCoRead(hit.bookId, hit.title); return; }
-  if(typeof showStudy === "function") showStudy();
+  if(typeof openStudy === "function") openStudy("courses");
+  else if(typeof showStudy === "function") showStudy();
   try{ if(typeof rpToast === "function") rpToast("还没有可共读的原著：先在书架导入一部作品，或在同修里导入教材。"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
 function worldOpenPlot(){
@@ -491,7 +493,7 @@ function showWorldDiary(){
   if(!entries.length){
     h += `<div class="wh-empty-wide"><div class="wh-ew-t">还没有日记</div>`
       + `<div class="wh-ew-d">去同修上一课，课后会留下第一篇；或者在聊天里推进剧情，大事记会自动收进来。</div>`
-      + `<div class="wh-ew-acts"><button type="button" class="btn" onclick="showStudy()">去同修</button>`
+      + `<div class="wh-ew-acts"><button type="button" class="btn" onclick="openStudy('today')">去同修</button>`
       + `<button type="button" class="btn ghost" onclick="worldHomeTab('shelf')">逛书架</button></div></div>`;
   }else{
     h += `<div class="wh-diary-list">` + entries.map(function(e){
