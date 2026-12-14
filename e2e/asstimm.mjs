@@ -1,12 +1,11 @@
 /* 浮生 · 小助手面板两修 e2e (2026-12-04 真机实报):
  * A 澄清卡长选项超界: ask 选项继承 .btn 的 nowrap, 长文本不换行喷出卡片。
  *   断言: 选项右界不超卡片右界、长选项真的换行变高、卡片不超面板。
- * B 面板沉浸式: 灌长对话后——程序化滚动不收起; 真实 wheel 手势上滑进历史
+ * B 面板沉浸式: 灌长对话后——程序化滚动不收起; 真实触摸手势上滑进历史
  *   收起标题行/chips/输入行且列表变高; 停滑 1.2s 不自恢复; 点按正文恢复;
  *   再收起后滑到底恢复; 生成中滑动不收起 (停止键可达)。
- * 手势说明: 本 headless shell 里 CDP 触摸拖动不产生原生滚动 (barsentry 已实测),
- *   滚动手势用 CDP mouseWheel (产生真实滚动+真实 wheel 事件, 即武装信号);
- *   点按用 touchscreen.tap (真实 touchstart/touchend)。 */
+ * 手势说明: 滚动和点按都走 CDP / Playwright 真触摸链；每次拖动包含
+ *   touchStart → 多次 touchMove → touchEnd，覆盖 WebView 真机的事件时序。 */
 import { chromium } from "playwright";
 
 const BASE = process.env.E2E_BASE || "http://127.0.0.1:8901/index.html";
@@ -96,17 +95,23 @@ ok("B 程序化滚到顶不收起(未武装)", d.imm === false && d.head > 30, d
 await page.evaluate(() => { const b = document.getElementById("asst_msgs"); b.scrollTop = b.scrollHeight; });
 await page.waitForTimeout(300);
 
-/* CDP mouseWheel: 在消息区上滚 (进历史) —— 真实滚动 + wheel 武装 */
+/* 真触摸链：在消息区上滑进入历史，触发真实 touchstart/move/end + 原生滚动 */
 const cdp = await ctx.newCDPSession(page);
-const boxCenter = await page.evaluate(() => {
-  const r = document.getElementById("asst_msgs").getBoundingClientRect();
-  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
-});
-const wheel = async (dy) => {
-  await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: boxCenter.x, y: boxCenter.y, deltaX: 0, deltaY: dy });
+const touchSwipe = async (dy) => {
+  const pt = await page.evaluate(() => {
+    const r = document.getElementById("asst_msgs").getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  });
+  const steps = 8;
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: pt.x, y: pt.y, id: 1 }] });
+  for(let i = 1; i <= steps; i++){
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: pt.x, y: Math.round(pt.y + dy * i / steps), id: 1 }] });
+    await page.waitForTimeout(25);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await page.waitForTimeout(120);
 };
-await wheel(-500); await wheel(-500); await wheel(-500);
+await touchSwipe(500); await touchSwipe(500); await touchSwipe(500);
 await page.waitForTimeout(500);
 d = await dims();
 ok("B 上滑进历史后已武装并收起", d.armed === true && d.imm === true, d);
@@ -135,11 +140,13 @@ d = await dims();
 ok("B 点按正文恢复 chrome", d.imm === false && d.head > 30 && d.input > 30, d);
 
 /* 再收起, 然后滑到底恢复 */
-await wheel(-500); await wheel(-500);
+await page.evaluate(() => { const b = document.getElementById("asst_msgs"); b.scrollTop = b.scrollHeight; });
+await page.waitForTimeout(300);
+await touchSwipe(500); await touchSwipe(500);
 await page.waitForTimeout(400);
 d = await dims();
 ok("B 再次上滑收起", d.imm === true, d);
-await wheel(600); await wheel(600); await wheel(600); await wheel(600);
+await touchSwipe(-600); await touchSwipe(-600); await touchSwipe(-600); await touchSwipe(-600);
 await page.waitForTimeout(600);
 d = await dims();
 ok("B 滑到底恢复 chrome", d.imm === false && d.head > 30, d);
@@ -151,7 +158,7 @@ await page.waitForFunction(() => {
   const b = document.getElementById("asst_stop");
   return b && b.style.display !== "none";
 }, null, { timeout: 5000 });
-await wheel(-500); await wheel(-500); await wheel(-500);
+await touchSwipe(500); await touchSwipe(500); await touchSwipe(500);
 await page.waitForTimeout(400);
 d = await dims();
 ok("B 生成中上滑不收起(停止键可达)", d.imm === false && d.input > 30, d);
