@@ -560,6 +560,13 @@ function studyShelfCardHTML(){
 }
 window.studyDeferTask = (id)=>{
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.deferLesson !== "function") return;
+  /* 本地口味：目录里把整课顺延也是跳过（负信号）。 */
+  try{
+    if(typeof prefRecordSkip === "function"){
+      const L0 = ND_STUDY.lessonById ? ND_STUDY.lessonById(String(id || "")) : null;
+      prefRecordSkip(L0, "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let r = null;
   try{ r = ND_STUDY.deferLesson(String(id || ""), 1, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!r || !r.ok){ studyNotice((r && r.error) || "顺延失败，请重试。"); return; }
@@ -2494,6 +2501,8 @@ function renderStudy(){
   const L = ND_STUDY.currentLesson();
   const ready = !!(L && L.kps && L.kps.length);
   const s = ready ? ND_STUDY.resume() : null;
+  /* 本地口味：同修课题（课程 6 小时内重复渲染由引擎去重）。只写本机偏好。 */
+  if(ready){ try{ if(typeof prefRecordStudy === "function") prefRecordStudy(L); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   if(ready && !s){
     studySetLayout(false);
     view.innerHTML = studyBackBtn("同修")
@@ -2937,6 +2946,15 @@ window.studyDefer = ()=>{
   if(typeof ND_STUDY === "undefined" || !ND_STUDY.deferStudyStep) return;
   const s = ND_STUDY.load();
   if(studyBusyHere(s)) return;
+  /* 本地口味：跳过当前这一问是负信号（只写本机偏好，不参与生成）。 */
+  try{
+    if(typeof prefRecordSkip === "function"){
+      const L0 = ND_STUDY.currentLesson();
+      const kps0 = (s && typeof ND_STUDY.runKpsOf === "function") ? ND_STUDY.runKpsOf(s) : [];
+      const kp0 = kps0[s && s.kpIndex] || null;
+      prefRecordSkip(L0, kp0 && kp0.title);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let r = null;
   try{ r = ND_STUDY.deferStudyStep(s.lessonId, Date.now()); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
   __studyUI.feedback = r.ok ? r.feedback : (r.error || "这一问不能换点。");

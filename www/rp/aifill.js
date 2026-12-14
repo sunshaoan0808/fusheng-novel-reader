@@ -144,6 +144,17 @@ try{ var d = document.getElementById("aicandsheet"); if(d) d.remove(); }catch(e)
 /* 候选面板：复用送礼单 .giftsheet 样式；文本走 textContent，不拼 HTML。 */
 function showCandSheet(doc, el, cands){
 closeCandSheet();
+/* 本地口味：三候选只调整展示顺序，不替用户选；样本不足时保持原顺序。 */
+try{
+if(typeof RP_PREFSIG !== "undefined" && RP_PREFSIG && typeof RP_PREFSIG.rankTexts === "function" && cands.length > 1){
+var _ord = RP_PREFSIG.rankTexts(cands.map(function(x){ return String(x); }));
+if(_ord && _ord.length === cands.length){
+var _sorted = [];
+for(var _i = 0; _i < _ord.length; _i++) _sorted.push(cands[_ord[_i]]);
+cands = _sorted;
+}
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var d = doc.createElement("div");
 d.id = "aicandsheet"; d.className = "giftsheet";
 d.onclick = function(ev){ if(ev.target === d) closeCandSheet(); };

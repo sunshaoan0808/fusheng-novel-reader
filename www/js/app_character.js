@@ -168,6 +168,9 @@ let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
 if(!on){ if(sh) closeAnimated(sh, "on"); if(sc) closeAnimated(sc, "on"); return; }
 const ops = cardOpenings(runId, name);
+/* 本地口味排序：只换展示顺序，onclick 仍传原下标；样本不足时原顺序。 */
+let opOrder = ops.map((_, i)=>i);
+try{ if(typeof prefRankOpeningOrder === "function") opOrder = prefRankOpeningOrder(ops); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!sh){
 sc = document.createElement("div"); sc.id = "openscrim"; sc.className = "scrim msscrim";
 sc.onclick = ()=>openSheet(false);
@@ -185,7 +188,8 @@ const nums = ["一","二","三","四","五","六","七","八"];
    取消降为底部不抢眼的 ghost 小按钮（Esc / 点遮罩 / 点把手也能关，见 __opensheetEsc）。
    .opitem 类名与 pickOpening 点击契约不变（e2e 与单测靠它进聊）。 */
 sh.innerHTML = `<div class="mshandle" role="separator" aria-hidden="true"></div><div class="msprev">选个开场，和 ${esc(name)} 开聊</div>`
-+ ops.map((g, i)=>{
++ opOrder.map((i)=>{
+const g = ops[i];
 const prev = g.text.length > 110 ? g.text.slice(0, 110) + "…" : g.text;
 const lab = g.label || ("开场" + (nums[i] || (i+1)));
 return `<button class="msitem opitem opcard" onclick="pickOpening('${jq(runId)}','${jq(name)}',${jq(i)})"><span class="opn">${esc(lab)}</span><span class="opp">${esc(prev)}</span></button>`;
@@ -197,6 +201,10 @@ openAnimated(sc, "on"); openAnimated(sh, "on");
 setTimeout(()=>{ const c=sh.querySelector(".mscancel"); if(c && sh.classList.contains("on")) c.focus(); }, 60);
 };
 window.pickOpening = (runId, name, idx)=>{
+if(idx >= 0){
+/* 明确挑开场 = 偏好信号；随机开场不记。只写本机偏好，不碰聊天历史/记忆。 */
+try{ if(typeof prefRecordOpening === "function") prefRecordOpening(runId, name, idx, cardOpenings(runId, name)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 openSheet(false);
 if(idx < 0){
 const n = cardOpenings(runId, name).length;

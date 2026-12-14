@@ -182,6 +182,8 @@ window.pickOption = async (idx, oi)=>{
   const m = h[idx]; if(!m || m.role!=="assistant") return;
   const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(m.content) : parseOptCard(m.content);
   if(!oc || !oc.options[oi]) return;
+  /* 本地口味：玩家实际点下的分支是强信号（只写本机偏好，不参与生成）。 */
+  try{ if(typeof prefRecordOption === "function") prefRecordOption(oc.options[oi], CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   pickLock = true;
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，

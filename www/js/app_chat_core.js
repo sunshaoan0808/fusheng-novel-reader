@@ -857,6 +857,8 @@ const f = cs.find(c=>`${c.runId}|${c.name}`===last) || cs[0];
 CHAT = {runId:f.runId, name:f.name};
 }
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
+/* 本地口味：常聊角色（单聊）。30 分钟内重复进聊由引擎去重；只写本机偏好。 */
+try{ if(typeof prefRecordChar === "function") prefRecordChar(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热：导演编排可用原著蓝图，fire-and-forget */
 let memN = 0;
 try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
