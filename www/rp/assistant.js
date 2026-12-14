@@ -57,6 +57,29 @@ function lockOf(ctx){
   if(spoilerUnlocked) return null;
   return (ctx && ctx.spoiler) || null;
 }
+/* ---------- Horon P0 借鉴：统一门禁结果 / 规则审计 / 事件（无 RP_RULES 时降级 no-op） ---------- */
+function _rules(){
+  try{ return (typeof RP_RULES !== "undefined") ? RP_RULES : null; }catch(e){ return null; }
+}
+function _scope(ctx){ return (ctx && (ctx.chatId || ctx.runId || ctx.travId)) || "assistant"; }
+function _gateRes(ruleId, ok, opts){
+  var R = _rules();
+  if(R && typeof R.result === "function") return R.result(ruleId, ok, opts);
+  opts = opts || {};
+  return { ok: !!ok, ruleId: ruleId, status: opts.status || (ok ? "allowed" : "blocked"),
+    reason: opts.reason || "", missing: opts.missing || [], evidence: opts.evidence || {},
+    retry: opts.retry || "", at: Date.now() };
+}
+function _note(ruleId, outcome, detail){
+  var R = _rules();
+  if(R && typeof R.note === "function"){ try{ R.note(ruleId, outcome, detail); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+function _emit(type, payload, ctx){
+  var R = _rules();
+  if(R && typeof R.emit === "function"){ try{ R.emit(type, payload, _scope(ctx)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+var SPOILER_RULES = ["spoiler.chapter-boundary", "spoiler.stage-boundary", "spoiler.outline-lock",
+  "spoiler.foreshadow-boundary", "spoiler.search-boundary"];
 
 /* ================= 只读工具 ================= */
 function tListBooks(args, ctx){
@@ -207,9 +230,17 @@ function tStageDetail(args, ctx){
   }
   var st = stages[idx]; if(!st) return "没有这一幕。";
   var lock = lockOf(ctx);
-  if(lock && idx > lock.stageIdx)
+  if(lock && idx > lock.stageIdx){
+    var _sr = _gateRes("spoiler.stage-boundary", false, {
+      reason: "当前只解锁到第 " + (lock.stageIdx + 1) + " 幕，第 " + (idx + 1) + " 幕内容被防剧透锁挡住",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: r, stageIndex: idx, stageIdx: lock.stageIdx, stageId: st.id, title: st.title },
+      retry: "unlock_spoiler"
+    });
+    _note(_sr.ruleId, "blocked", _sr);
     return "第" + (idx + 1) + "幕 · " + st.title + "（共 " + (st.nodeIds || []).length +
       " 节点）。防剧透：内容先藏着，你说「不怕剧透」我就全讲。";
+  }
   var nodes = (dd.nodes || []).filter(function(n){ return n.stageId === st.id; });
   var lines = ["第" + (idx + 1) + "幕 · " + st.title, "梗概：" + S(st.description, 400)];
   if(st.opening && st.opening.text) lines.push("预生成开场：" + S(st.opening.text, 200));
@@ -269,8 +300,16 @@ function tOutline(args, ctx){
   var run = runOf(r); if(!run) return "没有这本书的数据。";
   var md = run.outline_md || "";
   if(typeof md !== "string" || !md.trim()) return "《" + novelOf(r) + "》没有蒸馏出全书大纲。";
-  if(lockOf(ctx))
+  if(lockOf(ctx)){
+    var _or = _gateRes("spoiler.outline-lock", false, {
+      reason: "全书大纲含结局走向，当前剧情线防剧透锁定中",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: r, stageIdx: lockOf(ctx).stageIdx, chunkMax: lockOf(ctx).chunkMax },
+      retry: "unlock_spoiler"
+    });
+    _note(_or.ruleId, "blocked", _or);
     return "《" + novelOf(r) + "》的大纲涵盖全书（含结局走向），你正在演这本书的剧情线，先藏着防剧透。你说「不怕剧透」我就把大纲讲给你。";
+  }
   var PART = 5500, totalP = Math.max(1, Math.ceil(md.length / PART));
   var part = Math.min(totalP, Math.max(1, parseInt(args.part, 10) || 1));
   var seg = md.slice((part - 1) * PART, part * PART);
@@ -301,7 +340,53 @@ function origGate(ctx, runId, totalCh){
   var run = runOf(runId) || {};
   var ratio = run.n_chunks ? (lock.chunkMax / run.n_chunks) : 0;
   var allowed = run.n_chunks ? Math.ceil(totalCh * Math.min(1, Math.max(0, ratio))) : Math.min(totalCh, lock.chunkMax || 1);
-  return {allowed: Math.max(1, Math.min(totalCh, allowed)), gated: true};
+  return {allowed: Math.max(1, Math.min(totalCh, allowed)), gated: true, chunkMax: lock.chunkMax, stageIdx: lock.stageIdx};
+}
+/* 纯诊断：不写审计、不改状态，回答“某章/当前锁为何被挡、缺什么”。 */
+function explainSpoiler(ctx, query){
+  query = query || {};
+  var lock = lockOf(ctx);
+  if(!lock){
+    return _gateRes("spoiler.chapter-boundary", true, {
+      reason: spoilerUnlocked ? "用户已明确解锁剧透" : "当前没有进行中的剧情线锁",
+      evidence: { locked: false, spoilerUnlocked: !!spoilerUnlocked, query: query },
+      status: "allowed"
+    });
+  }
+  var runId = query.runId || (ctx && ctx.runId) || null;
+  if(query.chapter != null && runId){
+    var run = runOf(runId) || {};
+    var total = parseInt(query.total, 10) || 0;
+    var gate = total ? origGate(ctx, runId, total) : null;
+    var allowed = gate ? gate.allowed : (run.n_chunks ? Math.min(run.n_chunks, lock.chunkMax) : lock.chunkMax);
+    var n = Math.max(1, parseInt(query.chapter, 10) || 1);
+    if(gate && n <= allowed){
+      return _gateRes("spoiler.chapter-boundary", true, {
+        reason: "第 " + n + " 章在已演进度放行范围内",
+        evidence: { runId: runId, chapter: n, allowed: allowed, total: total, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+        status: "allowed"
+      });
+    }
+    if(!gate && n <= allowed){
+      return _gateRes("spoiler.chapter-boundary", true, {
+        reason: "第 " + n + " 章在已演进度放行范围内",
+        evidence: { runId: runId, chapter: n, allowed: allowed, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+        status: "allowed"
+      });
+    }
+    return _gateRes("spoiler.chapter-boundary", false, {
+      reason: "第 " + n + " 章超出已演进度放行的前 " + allowed + " 章",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: runId, chapter: n, allowed: allowed, total: total || null, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+      retry: "unlock_spoiler"
+    });
+  }
+  return _gateRes("spoiler.chapter-boundary", false, {
+    reason: "剧情线防剧透锁定中（当前幕序号 " + lock.stageIdx + "，已演进块 " + lock.chunkMax + "）",
+    missing: ["用户明确说「不怕剧透」解锁"],
+    evidence: { runId: runId, stageIdx: lock.stageIdx, chunkMax: lock.chunkMax },
+    retry: "unlock_spoiler"
+  });
 }
 function origHits(data, kw, allowed, limit){
   var hits = [];
@@ -321,6 +406,8 @@ async function tSearchOriginal(args, ctx){
   var g = await origData(args, ctx);
   if(g.err) return g.err;
   var gate = origGate(ctx, g.runId, g.data.chapters.length);
+  if(gate.gated) _note("spoiler.search-boundary", "hit", { runId: g.runId, keyword: kw,
+    allowed: gate.allowed, total: g.data.chapters.length, stageIdx: gate.stageIdx, chunkMax: gate.chunkMax });
   var hits = origHits(g.data, kw, gate.allowed, 5);
   var head = "《" + (g.data.title || novelOf(g.runId)) + "》原著里搜「" + kw + "」";
   if(gate.gated) head += "（防剧透：只搜已演进度内的前 " + gate.allowed + " 章）";
@@ -333,9 +420,18 @@ async function tReadOriginal(args, ctx){
   var total = g.data.chapters.length;
   var n = Math.min(total, Math.max(1, parseInt(args.chapter, 10) || 1));
   var gate = origGate(ctx, g.runId, total);
-  if(n > gate.allowed)
+  if(n > gate.allowed){
+    var _br = _gateRes("spoiler.chapter-boundary", false, {
+      reason: "第 " + n + " 章被防剧透锁挡住：当前只放行前 " + gate.allowed + " 章",
+      missing: ["用户明确说「不怕剧透」解锁"],
+      evidence: { runId: g.runId, chapter: n, total: total, allowed: gate.allowed,
+        stageIdx: gate.stageIdx, chunkMax: gate.chunkMax },
+      retry: "unlock_spoiler"
+    });
+    _note(_br.ruleId, "blocked", _br);
     return "第 " + n + " 章被防剧透锁挡住：你正在演这本书，目前只放行前 " + gate.allowed +
       " 章的原文。说「不怕剧透」解锁后再读。";
+  }
   var ch = g.data.chapters[n - 1];
   var body = String(ch.x || "");
   return "《" + (g.data.title || novelOf(g.runId)) + "》第 " + n + "/" + total + " 章 " + (ch.t || "") + "：\n" +
@@ -349,6 +445,8 @@ async function tCompareOriginal(args, ctx){
   var g = await origData(args, ctx);
   if(g.err) return g.err;
   var gate = origGate(ctx, g.runId, g.data.chapters.length);
+  if(gate.gated) _note("spoiler.search-boundary", "hit", { runId: g.runId, topic: q,
+    allowed: gate.allowed, total: g.data.chapters.length, stageIdx: gate.stageIdx, chunkMax: gate.chunkMax });
   var hits = origHits(g.data, q, gate.allowed, 3);
   var L = ["【原著里的「" + q + "」】《" + (g.data.title || novelOf(g.runId)) + "》" +
     (gate.gated ? "（防剧透：只取已演进度内前 " + gate.allowed + " 章的命中）" : "")];
@@ -400,6 +498,8 @@ function tForeshadow(args, ctx){
   var head = "伏笔共 " + fs.length + " 条：已回收 " + (counts.resolved || 0) + "、半回收 " +
     (counts.partial || 0) + "、未回收 " + (counts.open || 0) + "。" +
     (hidden ? "（另有 " + hidden + " 条埋在你还没演到的地方，防剧透已隐藏）" : "");
+  if(cmax != null) _note("spoiler.foreshadow-boundary", hidden ? "blocked" : "hit", {
+    runId: r, hidden: hidden, chunkMax: cmax, total: fs.length, keyword: kw });
   return head + (out.length ? "\n" + out.slice(0, 12).join("\n") : "\n没有匹配的伏笔。");
 }
 
@@ -1910,14 +2010,20 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       if(call.bad){ pushResult("system", "工具块 JSON 解析失败，请用 <tool>{\"name\":...,\"args\":{...}}</tool> 格式重发。"); continue; }
       var tool = TOOLS[call.name];
       if(!tool){ pushResult(call.name, "没有这个工具。可用工具见系统提示清单。"); continue; }
+      _emit("tool_call", { name: call.name, args: S(JSON.stringify(call.args || {}), 300) }, ctx);
       if(tool.ask){
         var qa = call.args || {};
         var askBlock = floorAskBlock(qa, ctx, userText, turnRes.length > 0);
-        if(askBlock){ pushResult(call.name, askBlock); continue; }
+        if(askBlock){
+          _note("assistant.ask-floor", "blocked", { question: S(qa.question, 120), reason: askBlock });
+          _emit("tool_result", { name: call.name, ok: false, blocked: true, ruleId: "assistant.ask-floor" }, ctx);
+          pushResult(call.name, askBlock); continue;
+        }
+        _emit("tool_result", { name: call.name, ok: true, ask: true }, ctx);
         pushResult(call.name, "已向用户提问，等用户点选或直接回复后再继续。");
         return {text: pre, ask: {question: String(qa.question || ""), options: arrOf(qa.options).slice(0, 4).map(String), recommend: String(qa.recommend || "")}};
       }
-      if(tool.plan){ handlePlanCall(call, hooks); continue; }
+      if(tool.plan){ handlePlanCall(call, hooks); _emit("tool_result", { name: call.name, ok: true, plan: true }, ctx); continue; }
       if(!tool.ro){
         var vres = toolValidate(call.name, call.args || {});
         if(!vres.ok){
@@ -1929,6 +2035,8 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         var req = READ_REQ[call.name] || tool.readReq || null;
         if(req && !req.some(function(r){ return readDone[r]; })){
           disciplineHit = true;
+          _note("assistant.write-needs-read", "blocked", { tool: call.name, requires: req });
+          _emit("tool_result", { name: call.name, ok: false, blocked: true, ruleId: "assistant.write-needs-read" }, ctx);
           pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
             " 读一下，再重新提出这个操作。");
           continue;
@@ -1938,6 +2046,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         pendingAction = {name: call.name, args: call.args || {},
           summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs,
           perm: pol.perm, confirm: pol.confirm};
+        _emit("tool_result", { name: call.name, ok: true, pending: true }, ctx);
         for(var cj = ci + 1; cj < calls.length; cj++)
           pushResult(calls[cj].name || "tool", "排在这个写操作之后，本轮先停下，等用户确认后再继续。");
         return {text: pre, pending: pendingAction};
@@ -1945,16 +2054,27 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var rkey = call.name + "|" + JSON.stringify(call.args || {});
       if(readCache[rkey] != null){
         if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
+        _emit("tool_result", { name: call.name, ok: true, deduped: true }, ctx);
         pushResult(call.name, "【重复查询】这一条本轮已经查过、结果没有变化，不要再重复调用同一个工具——直接用已查到的结果继续分析或回答。\n（上次结果）\n" + readCache[rkey]);
         continue;
       }
       readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
       var out, vres2 = toolValidate(call.name, call.args || {});
-      if(!vres2.ok) out = "【参数错误】" + vres2.errors.join("；") + "。按 " + (tool.args || "") + " 重发。";
-      else{
-        try{ out = await tool.run(vres2.args, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
-        catch(e){ out = "工具出错：" + (e && e.message || e); }
+      if(!vres2.ok){
+        out = "【参数错误】" + vres2.errors.join("；") + "。按 " + (tool.args || "") + " 重发。";
+        _emit("tool_result", { name: call.name, ok: false, error: S(out, 200) }, ctx);
+      }else{
+        try{
+          out = await tool.run(vres2.args, ctx || {});
+          readCache[rkey] = String(out == null ? "" : out);
+          _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
+        }
+        catch(e){
+          out = "工具出错：" + (e && e.message || e);
+          _note("assistant.tool-error", "error", { tool: call.name, error: String(e && e.message || e) });
+          _emit("tool_result", { name: call.name, ok: false, error: S(String(e && e.message || e), 200) }, ctx);
+        }
       }
       pushResult(call.name, out);
     }
@@ -1993,13 +2113,20 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
 
 async function chat(text, cfg, callChat, ctx, hooks){
   ctx = ctx || {};
-  if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)) spoilerUnlocked = true;
+  _emit("user_message", { text: S(text, 200) }, ctx);
+  if(/剧透/.test(text) && /不怕|全剧透|解锁|直接说|没关系/.test(text)){
+    if(!spoilerUnlocked){
+      SPOILER_RULES.forEach(function(rid){ _note(rid, "bypass", { via: "user_text", text: S(text, 80) }); });
+    }
+    spoilerUnlocked = true;
+  }
   if(!cfg || !cfg.key){
     var kb = searchKB(text);
     convo.push({role: "user", content: text});
     var ans = kb || "还没设置对话模型，去「我的 · 设置」补好，我才能查数据、分析剧情、替你操作。功能用法也可以直接问我。";
     convo.push({role: "assistant", content: ans});
     saveConvo();
+    _emit("model_message", { text: S(ans, 200), fromKB: !!kb }, ctx);
     return {text: ans, fromKB: !!kb};
   }
   turnRes = [];
@@ -2007,6 +2134,8 @@ async function chat(text, cfg, callChat, ctx, hooks){
   convo.push({role: "user", content: text});
   var rr = await runLoop(cfg, callChat, ctx, hooks, text);
   saveConvo();
+  _emit("model_message", { text: S(rr && rr.text, 200), pending: !!(rr && rr.pending),
+    ask: !!(rr && rr.ask), stopped: !!(rr && rr.stopped) }, ctx);
   return rr;
 }
 
@@ -2118,6 +2247,7 @@ return {
   cancelPending: cancelPending,
   hasPending: function(){ return !!pendingAction; },
   isSpoilerUnlocked: function(){ return spoilerUnlocked; },
+  explainSpoiler: explainSpoiler,
   chips: chips,
   undoLast: undoLast,
   undoDepth: undoDepth,
