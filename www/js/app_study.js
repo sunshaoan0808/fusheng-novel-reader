@@ -40,6 +40,14 @@ var __studyUI = {
   /* P0-r1：课堂一次只挂当前问；求助收进单层菜单，课程设置退出课堂 DOM。 */
   compact: false,
   helpOpen: false,
+  /* P1-r2：费曼复述面板；只作练习，不升级掌握。 */
+  teachOpen: false,
+  teachBusy: false,
+  teachDraft: "",
+  teachFocus: "",
+  teachResult: null,
+  teachError: "",
+  teachAttempt: "",
   /* v7：课堂编组与陪练气泡 */
   crewOpen: false,
   crewDraft: { sparring: "", examiner: "", recorder: "" },
@@ -1561,12 +1569,12 @@ function studyReviewCardHTML(c, ui){
     + `<div class="study-review card${ui.flipped ? " flipped" : ""}" onclick="studyReviewFlip()" role="button" tabindex="0" `
     + `onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();studyReviewFlip();}" `
     + `aria-label="${esc(c.lessonTitle)} · ${esc(c.kpTitle)}，点击翻面">`
-    + `<div class="study-review-tag">${esc(c.lessonTitle)} · ${esc(c.kpTitle)}</div>`
+    + `<div class="study-review-tag">${esc(c.lessonTitle)} · ${esc(c.kpTitle)}${c.sourceLabel ? " · " + esc(c.sourceLabel) : ""}</div>`
     + `<div class="study-review-q">${esc(c.question)}</div>`;
   if(!ui.flipped){
     h += `<div class="study-review-flip">点击卡片翻面看标准结论</div>`;
   } else {
-    h += `<div class="study-review-back"><div class="study-review-l">标准结论</div>`
+    h += `<div class="study-review-back"><div class="study-review-l">${c.source === "manual" ? "背面" : "标准结论"}</div>`
       + `<div class="study-review-c">${esc(c.conclusion)}</div>`;
     if(c.quote){
       h += `<div class="study-quote"><div class="study-quote-t">原文引文 · ${esc(c.quoteSource || c.lessonTitle)}</div>`
@@ -1598,12 +1606,17 @@ function studyReviewCardHTML(c, ui){
       + `</div>`;
   } else if(!ui.flipped){
     const draft = ui.answerDraft || "";
-    h += `<div class="study-review-answer">`
-      + `<label class="study-review-l" for="studyReviewAnswerInput">先自己答一句</label>`
-      + `<textarea id="studyReviewAnswerInput" class="study-review-in" rows="2" placeholder="不看结论，先用自己的话答一遍（留空可直接翻面自评）">${esc(draft)}</textarea>`
-      + `<div class="study-review-acts"><button type="button" class="btn" onclick="studyReviewSubmit()">提交答案</button></div>`
-      + `<div class="hint">客观判分：答对且与课堂隔日，才计入掌握；自评只调排期，不升级掌握。</div>`
-      + `</div>`;
+    const selfOnly = c.source === "manual" && !String(c.standard || "").trim();
+    if(selfOnly){
+      h += `<div class="study-review-answer"><div class="hint">手写卡没有标准答案：翻面后按「记得 / 模糊 / 忘了」自评，只调整下次间隔，不升级掌握。</div></div>`;
+    } else {
+      h += `<div class="study-review-answer">`
+        + `<label class="study-review-l" for="studyReviewAnswerInput">先自己答一句</label>`
+        + `<textarea id="studyReviewAnswerInput" class="study-review-in" rows="2" placeholder="不看结论，先用自己的话答一遍（留空可直接翻面自评）">${esc(draft)}</textarea>`
+        + `<div class="study-review-acts"><button type="button" class="btn" onclick="studyReviewSubmit()">提交答案</button></div>`
+        + `<div class="hint">客观判分：答对且与课堂隔日，才计入掌握；自评只调排期，不升级掌握。</div>`
+        + `</div>`;
+    }
   }
   if(ui.answered && ui.answerBusy) h += `<div class="study-loading" role="status">判定中…</div>`;
   if(ui.flipped){
@@ -2310,7 +2323,8 @@ function studyHistoryHTML(s){
       const cls = m.verdict === "correct" ? "ok" : (m.verdict === "unjudged" ? "pending" : "bad");
       h += `<div class="study-history-v ${cls}">${esc(m.text || "")}</div>`;
     } else if(m.role === "aid"){
-      h += `<div class="study-history-aid">${m.aidType === "explain" ? "讲解" : "提示"}：${esc(m.text || "")}</div>`;
+      const aidLabel = m.aidType === "explain" ? "讲解" : (m.aidType === "teachback" ? "复述" : "提示");
+      h += `<div class="study-history-aid">${aidLabel}：${esc(m.text || "")}</div>`;
     }
   });
   return h + `</div>`;
@@ -2370,6 +2384,98 @@ window.studyResumeRun = ()=>{
   __studyUI.feedback = "";
   __studyUI.hint = "";
   __studyUI.focus = true;
+  renderStudy();
+};
+
+/* ---------- P1-r2：费曼复述面板（讲给外行听，只练不改掌握） ---------- */
+function studyTeachbackHTML(s){
+  if(!__studyUI.teachOpen) return "";
+  const kp = s ? ND_STUDY.currentKp(s) : null;
+  const r = __studyUI.teachResult;
+  let h = `<div class="study-teachback card">`
+    + `<div class="study-teachback-h">讲给外行听 · ${esc(kp ? kp.title : "")}</div>`
+    + `<div class="hint">不用术语，两三句话讲清，再举一个例子，最后说一句它什么时候不成立。这里只练复述，不替你升级掌握。</div>`;
+  if(!r){
+    h += `<textarea id="studyTeachInput" class="study-teach-in" rows="3" autocomplete="off" `
+      + `placeholder="用大白话讲一遍…" oninput="window.__studyUI.teachDraft=this.value">${esc(__studyUI.teachDraft || "")}</textarea>`;
+    if(__studyUI.teachError) h += `<div class="study-msg bad" role="status">${esc(__studyUI.teachError)}</div>`;
+    h += `<div class="study-teach-acts"><button class="btn" type="button" onclick="studyTeachbackSubmit()"${__studyUI.teachBusy ? " disabled" : ""}>`
+      + `${__studyUI.teachBusy ? "检查中…" : "检查缺口"}</button>`
+      + `<button class="btn ghost" type="button" onclick="studyTeachbackClose()">收起</button></div>`;
+  } else {
+    h += `<div class="study-feedback" role="status">${esc(r.feedback || "")}</div>`;
+    if(Array.isArray(r.missing) && r.missing.length)
+      h += `<ul class="study-teach-gaps">` + r.missing.map(x => `<li>${esc(x)}</li>`).join("") + `</ul>`;
+    if(r.pendingJudge) h += `<div class="hint">这次记为待验证：原话已保存，可以稍后重试；不判错。</div>`;
+    h += `<div class="study-teach-acts">`
+      + (r.retellPrompt ? `<button class="btn" type="button" onclick="studyTeachbackRetell()">只重讲卡点</button>` : "")
+      + `<button class="btn ghost" type="button" onclick="studyTeachbackReset()">再讲一遍</button>`
+      + `<button class="btn ghost" type="button" onclick="studyTeachbackClose()">收起</button></div>`;
+  }
+  return h + `</div>`;
+}
+window.studyTeachbackOpen = ()=>{
+  __studyUI.teachOpen = true;
+  __studyUI.helpOpen = false;
+  __studyUI.teachResult = null;
+  __studyUI.teachError = "";
+  __studyUI.teachFocus = "";
+  __studyUI.teachAttempt = "";
+  renderStudy();
+};
+window.studyTeachbackClose = ()=>{
+  __studyUI.teachOpen = false;
+  __studyUI.teachBusy = false;
+  __studyUI.teachError = "";
+  renderStudy();
+};
+window.studyTeachbackReset = ()=>{
+  __studyUI.teachResult = null;
+  __studyUI.teachDraft = "";
+  __studyUI.teachFocus = "";
+  __studyUI.teachAttempt = "";
+  __studyUI.teachError = "";
+  renderStudy();
+};
+window.studyTeachbackRetell = ()=>{
+  const r = __studyUI.teachResult;
+  __studyUI.teachFocus = (r && r.missing && r.missing[0]) || "";
+  __studyUI.teachDraft = (r && r.retellPrompt ? r.retellPrompt : "只重讲：") + "\n";
+  __studyUI.teachResult = null;
+  __studyUI.teachAttempt = "";
+  renderStudy();
+};
+window.studyTeachbackSubmit = async ()=>{
+  if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.submitTeachback !== "function") return;
+  const s = ND_STUDY.load();
+  if(!s) return;
+  const el = document.getElementById("studyTeachInput");
+  const text = el ? String(el.value || "").trim() : "";
+  __studyUI.teachDraft = text;
+  if(!text){
+    __studyUI.teachError = "先写下你的讲法，再检查缺口。";
+    renderStudy();
+    return;
+  }
+  if(!__studyUI.teachAttempt)
+    __studyUI.teachAttempt = "teachui:" + (s.lessonRunId || s.lessonId) + ":" + Date.now().toString(36);
+  __studyUI.teachBusy = true;
+  __studyUI.teachError = "";
+  renderStudy();
+  let r = null;
+  try{
+    r = await ND_STUDY.submitTeachback(s.lessonId, text, Date.now(),
+      { attemptId: __studyUI.teachAttempt, focus: __studyUI.teachFocus || "" });
+  }catch(e){ r = null; }
+  __studyUI.teachBusy = false;
+  if(!r || r.error){
+    __studyUI.teachError = (r && r.error) || "复述检查失败，请稍后重试。";
+    renderStudy();
+    return;
+  }
+  __studyUI.teachResult = r;
+  __studyUI.teachAttempt = "";
+  __studyUI.teachDraft = text;
   renderStudy();
 };
 
@@ -2554,6 +2660,8 @@ function renderStudy(){
     html += `<div class="study-loading" role="status">${exam ? "考官正在判分…" : esc(tutorName) + "正在判分…"}</div>`;
   }
   html += studyHintsHTML(s);
+  /* P1-r2：费曼复述面板放在对话流末尾；练习不改知识点状态。 */
+  html += studyTeachbackHTML(s);
   /* P0-r1：待补问退出输入区，收进对话流末尾；原答与补答入口都还在。 */
   if(Array.isArray(s.deferredSteps) && s.deferredSteps.length){
     html += `<details class="study-deferred"><summary>待补 ${s.deferredSteps.length} 问（原答已保留）</summary>`
@@ -2589,6 +2697,7 @@ function renderStudy(){
         + `<button class="btn ghost" type="button" onclick="studyHint()"${busy || exam ? " disabled" : ""}>提示</button>`
         + `<button class="btn ghost" type="button" onclick="studyExample()"${busy || exam ? " disabled" : ""}>换个例子</button>`
         + `<button class="btn ghost" type="button" onclick="studyExplain()"${busy || exam ? " disabled" : ""}>直接讲</button>`
+        + `<button class="btn ghost" type="button" onclick="studyTeachbackOpen()"${busy || exam ? " disabled" : ""}>讲给外行听</button>`
         + (exam ? "" : `<button class="btn ghost" type="button" onclick="studyDefer()"${busy ? " disabled" : ""}>先跳过</button>`)
         + (phaseVerify ? `<button class="btn ghost" type="button" onclick="studyReturnAsk()"${busy ? " disabled" : ""}>回原问</button>` : "")
         + `</div>`;
@@ -2597,6 +2706,7 @@ function renderStudy(){
     /* 验证阶段也可以求助：按钮必须与 hint()/explain() 的实际能力一致。 */
     html += `<div class="study-acts"><button class="btn ghost" type="button" onclick="studyHint()"${busy || exam ? " disabled" : ""}>提示</button>`
       + `<button class="btn ghost" type="button" onclick="studyExplain()"${busy || exam ? " disabled" : ""}>直接讲</button>`
+      + `<button class="btn ghost" type="button" onclick="studyTeachbackOpen()"${busy || exam ? " disabled" : ""}>讲给外行听</button>`
       + (exam ? "" : `<button class="btn ghost" type="button" onclick="studyDefer()"${busy ? " disabled" : ""}>先换下一问</button>`)
       + (phaseVerify ? `<button class="btn ghost" type="button" onclick="studyReturnAsk()"${busy ? " disabled" : ""}>回原问</button>` : "")
       + (L.goalType === "habit" ? "" : `<button class="btn ghost" type="button" onclick="studyTakeBreak()"${busy ? " disabled" : ""}>下课</button>`)
@@ -2676,6 +2786,13 @@ function showStudy(){
   __studyUI.sparringBusy = false;
   __studyUI.compact = true;
   __studyUI.helpOpen = false;
+  __studyUI.teachOpen = false;
+  __studyUI.teachBusy = false;
+  __studyUI.teachDraft = "";
+  __studyUI.teachFocus = "";
+  __studyUI.teachResult = null;
+  __studyUI.teachError = "";
+  __studyUI.teachAttempt = "";
   __studyUI.mount = (__studyUI.mount || 0) + 1;
   renderStudy();
 }

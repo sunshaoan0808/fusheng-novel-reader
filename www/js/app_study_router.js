@@ -21,6 +21,10 @@ var STUDY_DEFAULT_PARENT = {
   journalDetail: "journal",
   weekly: "journal",
   profile: "journal",
+  wrongbook: "journal",
+  wrongRetry: "wrongbook",
+  cards: "journal",
+  plan: "journal",
   goal: "courses",
   review: "today",
   classroom: "today"
@@ -190,6 +194,10 @@ function studyRouteShow(){
   else if(route === "journal") studyRouteJournalHTML();
   else if(route === "goal") studyRouteRenderGoal();
   else if(route === "journalDetail") studyRouteJournalDetail();
+  else if(route === "wrongbook") studyRouteWrongbookHTML();
+  else if(route === "wrongRetry") studyRouteWrongRetryHTML();
+  else if(route === "cards") studyRouteCardsHTML();
+  else if(route === "plan") studyRoutePlanHTML();
   else { STUDY_NAV.route = "today"; studyRouteRenderToday(); }
 }
 window.studyRouteShow = studyRouteShow;
@@ -238,6 +246,8 @@ window.studyRouteTaskMore = studyRouteTaskMore;
 
 function studyRouteRenderToday(){
   var slice = studyRouteSlice();
+  /* P1-r2：进入同修根页只记录到访；间隔 ≥7 天才进入中断恢复，不改任何课程进度。 */
+  try{ ND_STUDY.studyVisit(studyRouteNow()); }catch(e){ /* 计划记录失败不挡今天 */ }
   var primary = (slice && Array.isArray(slice.shown) && slice.shown[0]) || null;
   var hidden = (slice && slice.hidden) || 0;
   var deferred = (slice && Array.isArray(slice.deferred)) ? slice.deferred.length : 0;
@@ -246,6 +256,13 @@ function studyRouteRenderToday(){
   try{ courses = ND_STUDY.lessons() || []; }catch(e){ courses = []; }
   var html = `<div class="study-route study-route-today">` + studyRouteTabsHTML("today");
   html += `<div class="study-route-kicker">今天</div>`;
+  try{
+    var rec = ND_STUDY.recoveryPlan(studyRouteNow());
+    if(rec.interrupted && !rec.accepted){
+      html += `<div class="study-p1-banner">` + studyRouteEsc("离开 " + rec.daysAway + " 天。先用两问找回手感，不补作业。")
+        + ` <button type="button" class="study-route-link" onclick="openStudy('plan')">看恢复路线 ›</button></div>`;
+    }
+  }catch(e){ /* 恢复提示失败不挡今天 */ }
   if(primary){
     var kind = primary.kind || "lesson";
     var line = kind === "review"
@@ -696,7 +713,12 @@ function studyRouteJournalHTML(){
   var rows = studyRouteJournalEntries();
   var html = studyRouteTabsHTML("journal") + `<div class="study-route">`
     + `<div class="study-route-kicker">手札</div>`
-    + `<div class="study-route-note">按课次时间线。点开一次课，先看一句原话和一个未解点，再往下查全量证据。</div>`;
+    + `<div class="study-route-note">按课次时间线。点开一次课，先看一句原话和一个未解点，再往下查全量证据。</div>`
+    + `<div class="study-route-cats" role="group" aria-label="手札分类">`
+    + `<button type="button" class="study-route-cat" onclick="openStudy('wrongbook')">错题本 ›</button>`
+    + `<button type="button" class="study-route-cat" onclick="openStudy('cards')">闪卡与卡组 ›</button>`
+    + `<button type="button" class="study-route-cat" onclick="openStudy('plan')">计划与恢复 ›</button>`
+    + `</div>`;
   html += rows.length ? rows.map(function(r){
     return `<button type="button" class="study-journal-row" onclick="openStudy('journalDetail',{courseId:'${jq(r.lessonId)}'})">`
       + `<span class="study-journal-t">${studyRouteEsc(r.title)}</span>`
@@ -812,3 +834,401 @@ function studyRouteEnterClassroom(){
   if(typeof window.showStudy === "function") window.showStudy();
 }
 window.studyRouteEnterClassroom = studyRouteEnterClassroom;
+
+/* ---------- P1-r2：错题本 / 闪卡卡组 / 计划与恢复 ---------- */
+var __studyP1UI = {
+  msg: "", msgBad: false,
+  retry: null, retryBusy: false, retryError: "", retryResult: null, retryAttempt: "",
+  cardMsg: "", verify: null, fsrs: null
+};
+window.__studyP1UI = __studyP1UI;
+function studyP1Now(){ return studyRouteNow(); }
+function studyP1SetMsg(msg, bad){ __studyP1UI.msg = msg || ""; __studyP1UI.msgBad = !!bad; }
+function studyP1MsgHTML(){
+  return __studyP1UI.msg ? `<div class="study-p1-msg${__studyP1UI.msgBad ? " bad" : ""}" role="status">${studyRouteEsc(__studyP1UI.msg)}</div>` : "";
+}
+function studyP1Date(ts){
+  var n = parseInt(ts, 10) || 0;
+  if(!n) return "—";
+  try{ return studyFmt(n); }catch(e){ return ""; }
+}
+
+function studyRouteWrongbookHTML(){
+  var book = null;
+  try{ book = ND_STUDY.wrongbook(studyP1Now(), { includeResolved: true }); }
+  catch(e){ book = null; }
+  if(!book){
+    studyRouteMount(studyRouteBackHTML("手札") + `<div class="study-route"><div class="empty">错题本读取失败，请稍后重试。</div></div>`);
+    return;
+  }
+  var html = studyRouteBackHTML("手札") + `<div class="study-route study-route-p1">`
+    + `<div class="study-route-kicker">错题本</div>`
+    + `<div class="study-route-note">由作答证据自动入册：待判不算错；同一知识点、同一版本、同一错因只记一条。两次不同日独立换例答对才归档。</div>`
+    + studyP1MsgHTML()
+    + `<div class="study-p1-sum">${book.open} 条待处理 · ${book.resolved} 条已归档</div>`
+    + `<div class="study-p1-chips">`
+    + (book.kinds || []).filter(function(k){ return k.count > 0; }).map(function(k){
+      return `<span class="study-p1-chip static">${studyRouteEsc(k.label)} ${k.count}</span>`;
+    }).join("")
+    + `</div>`;
+  if(!book.entries.length){
+    html += `<div class="empty">还没有错题。<br><span style="font-size:calc(12px * var(--fs))">判错的作答会自动进来；待判和未成立的复述不算。</span></div>`;
+  } else {
+    html += book.entries.map(function(e){
+      var status = e.resolved ? "已归档" : (e.status === "retrying" ? "重练中" : "待重练");
+      return `<div class="study-p1-row">`
+        + `<div class="study-p1-t">${studyRouteEsc(e.kpTitle)} <span class="study-p1-tag">${studyRouteEsc(e.kindLabel)}</span></div>`
+        + `<div class="study-p1-d">${studyRouteEsc(e.lessonTitle)} · 答了 ${e.count} 次 · 最近 ${studyP1Date(e.lastAt)} · ${status}${e.retryDays && e.retryDays.length ? " · 已独立换例 " + e.retryDays.length + " 天" : ""}</div>`
+        + (e.question ? `<div class="study-p1-q">${studyRouteEsc(e.question)}</div>` : "")
+        + (e.answer ? `<div class="study-p1-a">你说：「${studyRouteEsc(e.answer)}」</div>` : "")
+        + `<div class="study-p1-acts">`
+        + `<button type="button" class="btn ghost" onclick="studyP1Retry('${jq(e.id)}')">换例重练</button>`
+        + `<button type="button" class="btn ghost" onclick="studyP1CardFromWrong('${jq(e.id)}')">存进闪卡</button>`
+        + `</div></div>`;
+    }).join("");
+  }
+  html += `</div>`;
+  studyRouteTitle("错题本", book.open ? book.open + " 条待处理" : "已清空");
+  studyRouteMount(html);
+}
+
+function studyRouteWrongRetryHTML(){
+  var t = STUDY_NAV.target || {};
+  var retry = __studyP1UI.retry;
+  var back = studyRouteBackHTML("错题本");
+  if(!retry || String(retry.id) !== String(t.retryId || "")){
+    studyRouteMount(back + `<div class="study-route"><div class="empty">这次重练已过期。<br>`
+      + `<button class="btn ghost" type="button" onclick="openStudy('wrongbook')">回错题本</button></div></div>`);
+    return;
+  }
+  var res = __studyP1UI.retryResult;
+  var html = back + `<div class="study-route study-route-p1">`
+    + `<div class="study-route-kicker">换例重练</div>`
+    + `<div class="study-p1-t">${studyRouteEsc(retry.focus || "同一知识点，换一个例子")}</div>`
+    + `<div class="study-p1-q big">${studyRouteEsc(retry.question)}</div>`;
+  if(!res){
+    html += `<textarea id="studyWrongRetryInput" class="study-p1-in" rows="3" autocomplete="off" placeholder="写下这次的重练答案"></textarea>`;
+    if(__studyP1UI.retryError) html += `<div class="study-p1-msg bad" role="status">${studyRouteEsc(__studyP1UI.retryError)}</div>`;
+    html += `<div class="study-p1-acts"><button type="button" class="btn" onclick="studyP1SubmitRetry()"${__studyP1UI.retryBusy ? " disabled" : ""}>`
+      + `${__studyP1UI.retryBusy ? "判定中…" : "提交重练"}</button>`
+      + `<button type="button" class="btn ghost" onclick="openStudy('wrongbook')">先回去</button></div>`;
+  } else {
+    var ok = res.verdict === "correct";
+    html += `<div class="study-p1-result ${ok ? "ok" : (res.verdict === "unjudged" ? "pending" : "bad")}" role="status">`
+      + `${studyRouteEsc(res.feedback || (ok ? "这次接住了。" : "这次还没接住。"))}</div>`;
+    if(res.resolved) html += `<div class="study-p1-note">这条错题已归档：两个不同本地日独立换例答对。</div>`;
+    else if(ok) html += `<div class="study-p1-note">再隔一天换例答对一次，才会归档。</div>`;
+    if(res.entry && res.entry.retryDays && res.entry.retryDays.length)
+      html += `<div class="study-p1-note">已独立换例：${studyRouteEsc(res.entry.retryDays.join("、"))}</div>`;
+    html += `<div class="study-p1-acts"><button type="button" class="btn ghost" onclick="studyP1Retry('${jq(retry.entryId)}')">再换一个例子</button>`
+      + `<button type="button" class="btn" onclick="openStudy('wrongbook')">回错题本</button></div>`;
+  }
+  html += `</div>`;
+  studyRouteTitle("换例重练", retry.focus || "");
+  studyRouteMount(html);
+}
+
+function studyRouteCardsHTML(){
+  var now = studyP1Now();
+  var activeId = "";
+  try{ activeId = (ND_STUDY.currentLesson() || {}).id || ""; }catch(e){ activeId = ""; }
+  var selected = String((STUDY_NAV.target && STUDY_NAV.target.lessonId) || activeId || "");
+  var ov = null;
+  try{ ov = ND_STUDY.deckOverview(now); }catch(e){ ov = null; }
+  var cards = [];
+  if(selected){
+    try{ cards = ND_STUDY.deckCardsOf(selected, now) || []; }catch(e){ cards = []; }
+  }
+  if(!ov){
+    studyRouteMount(studyRouteBackHTML("手札") + `<div class="study-route"><div class="empty">卡组读取失败，请稍后重试。</div></div>`);
+    return;
+  }
+  var html = studyRouteBackHTML("手札") + `<div class="study-route study-route-p1">`
+    + `<div class="study-route-kicker">闪卡与卡组</div>`
+    + `<div class="study-route-note">三种来源：课堂结论自动成卡、错题一键入卡、手写卡片。抽样检查会暂停题面泄题、版本过旧或重复的卡，先修好再复习。</div>`
+    + studyP1MsgHTML()
+    + `<div class="study-p1-sum">${ov.totalCards} 张卡 · ${ov.due} 张到期</div>`;
+  html += `<div class="study-p1-chips">`
+    + ov.decks.map(function(d){
+      var on = String(d.deckId) === selected;
+      return `<button type="button" class="study-p1-chip${on ? " on" : ""}" onclick="openStudy('cards',{lessonId:'${jq(d.deckId)}'})">`
+        + `${studyRouteEsc(d.title)} · ${d.due} 到期</button>`;
+    }).join("")
+    + `</div>`;
+  if(!ov.decks.length){
+    html += `<div class="empty">还没有闪卡。<br><span style="font-size:calc(12px * var(--fs))">先开一门课；下课后课堂结论会自动成卡，错题也能一键存进来。</span></div>`;
+  } else if(selected){
+    var verify = __studyP1UI.verify && __studyP1UI.verify.deckId === selected ? __studyP1UI.verify : null;
+    html += `<div class="study-p1-acts"><button type="button" class="btn ghost" onclick="studyP1VerifyDeck('${jq(selected)}')">抽样验证这组卡</button>`
+      + `<button type="button" class="btn ghost" onclick="openStudy('review',{courseId:'${jq(selected)}'},'cards')">去复习</button></div>`;
+    if(verify){
+      html += `<div class="study-p1-verify"><div class="study-p1-t">抽样 ${verify.sampled} 张 · 通过 ${verify.okCount} · 暂停 ${verify.bad}</div>`
+        + (verify.items && verify.items.length ? verify.items.map(function(it){
+          return `<div class="study-p1-d">${it.status === "ok" ? "✓" : "!"} ${studyRouteEsc(it.kpTitle)} · ${studyRouteEsc(it.source)}`
+            + (it.reasons && it.reasons.length ? ` · ${studyRouteEsc(it.reasons.join("、"))}` : "") + `</div>`;
+        }).join("") : "")
+        + `<div class="study-p1-note">${studyRouteEsc(verify.note || "")}</div></div>`;
+    }
+    html += `<div class="study-p1-list">`;
+    if(!cards.length){
+      html += `<div class="empty">这组还没有卡。</div>`;
+    } else {
+      html += cards.map(function(c){
+        var status;
+        if(c.suspended) status = "已暂停 · " + ((c.quality && c.quality.reasons || []).join("、") || "待修");
+        else if(c.graduated) status = "已毕业";
+        else if(c.due <= now) status = "到期";
+        else status = "下次 " + studyP1Date(c.due);
+        return `<div class="study-p1-row">`
+          + `<div class="study-p1-t">${studyRouteEsc(c.front || "（空题面）")} <span class="study-p1-tag">${studyRouteEsc(c.sourceLabel)}</span></div>`
+          + `<div class="study-p1-d">${studyRouteEsc(c.kpTitle || "")} · ${studyRouteEsc(status)}</div>`
+          + `<div class="study-p1-acts">`
+          + (c.suspended ? `<button type="button" class="btn ghost" onclick="studyP1RepairCard('${jq(selected)}','${jq(c.id)}')">修复</button>` : "")
+          + `<button type="button" class="btn ghost" onclick="studyP1RemoveCard('${jq(selected)}','${jq(c.id)}')">移出卡组</button>`
+          + `</div></div>`;
+      }).join("");
+    }
+    html += `</div>`;
+    html += `<details class="study-p1-form"><summary>手写一张卡</summary>`
+      + `<input id="studyCardFront" class="study-p1-in" maxlength="300" placeholder="正面：问自己什么？">`
+      + `<textarea id="studyCardBack" class="study-p1-in" rows="2" maxlength="600" placeholder="背面：答案"></textarea>`
+      + `<textarea id="studyCardStandard" class="study-p1-in" rows="2" maxlength="600" placeholder="标准答案（可选；没有就只能翻面自评）"></textarea>`
+      + `<div class="hint">改了背面或标准答案会升内容版本，旧的通过记录不再冒充新标准。</div>`
+      + `<button type="button" class="btn" onclick="studyP1AddCard()">收进卡组</button></details>`;
+  }
+  html += `</div>`;
+  studyRouteTitle("闪卡", selected ? "卡组管理" : "");
+  studyRouteMount(html);
+}
+
+function studyRoutePlanHTML(){
+  var ov = null;
+  try{ ov = ND_STUDY.planOverview(studyP1Now()); }catch(e){ ov = null; }
+  if(!ov){
+    studyRouteMount(studyRouteBackHTML("手札") + `<div class="study-route"><div class="empty">计划读取失败，请稍后重试。</div></div>`);
+    return;
+  }
+  var dev = ov.deviation || {};
+  var prop = ov.proposal;
+  var html = studyRouteBackHTML("手札") + `<div class="study-route study-route-p1">`
+    + `<div class="study-route-kicker">计划与恢复</div>`
+    + `<div class="study-route-note">计划只安排今天先做哪一件事；接受重规划不会改变掌握标准，也不会改复习间隔。</div>`
+    + studyP1MsgHTML()
+    + `<div class="study-p1-sum">${dev.needsReplan ? "有偏差" : "节奏正常"} · 积压 ${dev.backlogMinutes || 0} 分钟 · 日量 ${dev.dailyMinutes || 20} 分钟`
+    + `${dev.behindDays ? " · 落后 " + dev.behindDays + " 天" : ""}</div>`;
+  html += `<div class="study-p1-sec"><div class="study-p1-h">今天的路线</div>`;
+  if(!ov.route.length) html += `<div class="hint">今天没有排期任务。</div>`;
+  else html += ov.route.map(function(t, i){
+    return `<div class="study-p1-row tight"><div class="study-p1-t">${i + 1}. ${studyRouteEsc(t.title || t.taskId)}</div>`
+      + `<div class="study-p1-d">${studyRouteEsc(t.reason || "")}${t.estimatedMinutes ? " · 约 " + t.estimatedMinutes + " 分钟" : ""}</div></div>`;
+  }).join("");
+  html += `</div>`;
+  html += `<div class="study-p1-sec"><div class="study-p1-h">偏差与重规划</div>`;
+  if(!dev.needsReplan){
+    html += `<div class="hint">落后未到 3 天、积压未到两倍日量：不发建议，按原路线走。</div>`;
+  } else if(prop){
+    html += `<div class="study-p1-result pending">${studyRouteEsc(dev.reason)}：建议今天只保留 1 件事，日量收到 ${prop.minuteBudget} 分钟。</div>`;
+    if(prop.deferTaskIds && prop.deferTaskIds.length)
+      html += `<div class="study-p1-note">顺延 ${prop.deferTaskIds.length} 项低优先任务；链接仍可回到原处。</div>`;
+    if(ov.cooldownUntil) html += `<div class="study-p1-note">建议冷却到 ${studyP1Date(ov.cooldownUntil)} 之后；接受不受冷却影响。</div>`;
+    html += `<div class="study-p1-acts"><button type="button" class="btn" onclick="studyP1AcceptPlan('${jq(prop.revision)}')">接受这次重规划</button>`
+      + (ov.plan && ov.plan.revision ? `<button type="button" class="btn ghost" onclick="studyP1ClearPlan()">恢复原路线</button>` : "")
+      + `</div>`;
+  }
+  if(ov.plan && ov.plan.revision && ov.plan.dayKey === dev.dayKey){
+    html += `<div class="study-p1-note">当前已接受计划：今天最多 ${ov.plan.todayLimit} 件 · 日量 ${ov.plan.minuteBudget} 分钟。</div>`;
+  }
+  html += `</div>`;
+  var rec = ov.recovery || {};
+  html += `<div class="study-p1-sec"><div class="study-p1-h">中断恢复</div>`;
+  if(!rec.interrupted){
+    html += `<div class="hint">连续到访没有中断记录；离开 7 天后回来，这里会给两问诊断，不补作业。</div>`;
+  } else {
+    html += `<div class="study-p1-result pending">离开 ${rec.daysAway} 天。可选两问诊断，先找回手感。</div>`;
+    html += (rec.tasks || []).map(function(t, i){
+      return `<div class="study-p1-row tight"><div class="study-p1-t">诊断 ${i + 1} · ${studyRouteEsc(t.title || t.taskId)}</div>`
+        + `<div class="study-p1-d">${studyRouteEsc(t.reason || "")}</div></div>`;
+    }).join("");
+    html += `<div class="study-p1-acts"><button type="button" class="btn" onclick="studyP1RecoveryStart()">从这两问开始</button></div>`;
+  }
+  html += `</div>`;
+  var fs = null;
+  try{ fs = ND_STUDY.fsrsStatus(studyP1Now()); }catch(e){ fs = null; }
+  var evalRes = __studyP1UI.fsrs;
+  html += `<div class="study-p1-sec"><div class="study-p1-h">个性化间隔（先离线评估）</div>`
+    + `<div class="study-p1-d">当前实际间隔：固定 1/3/7/16/35 天；FSRS 只在影子层计算，不改实际 due。</div>`
+    + `<div class="study-p1-acts"><button type="button" class="btn ghost" onclick="studyP1EvaluateFSRS()">离线评估</button>`
+    + `<button type="button" class="btn ghost" onclick="studyP1ToggleFSRS()">${fs && fs.mode === "shadow" ? "关闭影子计算" : "开启影子计算"}</button></div>`;
+  if(evalRes){
+    if(evalRes.insufficient){
+      html += `<div class="study-p1-note">${studyRouteEsc(evalRes.reason || "样本不足。")}</div>`;
+    } else {
+      html += `<div class="study-p1-verify"><div class="study-p1-d">样本 ${evalRes.samples} 次复习 / ${evalRes.cards} 张卡</div>`
+        + `<div class="study-p1-d">FSRS Brier ${evalRes.fsrs.brier.toFixed(3)} · 基线 ${evalRes.baseline.brier.toFixed(3)}</div>`
+        + `<div class="study-p1-d">FSRS LogLoss ${evalRes.fsrs.logLoss.toFixed(3)} · 基线 ${evalRes.baseline.logLoss.toFixed(3)}</div>`
+        + `<div class="study-p1-note">${evalRes.recommend ? "校准误差优于固定阶梯：可先开影子间隔继续观察负担。" : "暂不建议上线：继续积累复习记录，实际 due 保持不变。"}</div></div>`;
+    }
+  }
+  if(fs && fs.shadow){
+    html += `<div class="study-p1-note">影子：${fs.shadow.dueCards} 张到期卡，平均偏差 ${fs.shadow.avgAbsDeltaDays} 天；只读，不改 due。</div>`;
+  }
+  html += `</div></div>`;
+  studyRouteTitle("计划", dev.needsReplan ? "有偏差" : "今天");
+  studyRouteMount(html);
+}
+
+window.studyP1Retry = function(entryId){
+  var r = null;
+  try{ r = ND_STUDY.retryWrongEntry(String(entryId || ""), studyP1Now()); }
+  catch(e){ r = null; }
+  if(!r || !r.ok){
+    studyP1SetMsg((r && r.error) || "这次换例没有创建成功。", true);
+    studyRouteShow();
+    return;
+  }
+  __studyP1UI.retry = r.retry;
+  __studyP1UI.retryResult = null;
+  __studyP1UI.retryError = "";
+  __studyP1UI.retryBusy = false;
+  __studyP1UI.retryAttempt = "";
+  openStudy("wrongRetry", { entryId: String(entryId || ""), retryId: r.retry.id }, "wrongbook");
+};
+window.studyP1SubmitRetry = function(){
+  var retry = __studyP1UI.retry;
+  if(!retry || __studyP1UI.retryBusy) return;
+  var el = document.getElementById("studyWrongRetryInput");
+  var text = el ? String(el.value || "").trim() : "";
+  if(!text){
+    __studyP1UI.retryError = "先写下这次的答案。";
+    studyRouteShow();
+    return;
+  }
+  if(!__studyP1UI.retryAttempt)
+    __studyP1UI.retryAttempt = "wrongui:" + retry.id + ":" + studyP1Now().toString(36);
+  __studyP1UI.retryBusy = true;
+  __studyP1UI.retryError = "";
+  studyRouteShow();
+  Promise.resolve().then(function(){
+    return ND_STUDY.submitWrongRetry(retry.lessonId, retry.id, text, studyP1Now(),
+      { attemptId: __studyP1UI.retryAttempt });
+  }).then(function(res){
+    __studyP1UI.retryBusy = false;
+    if(!res || res.error){
+      __studyP1UI.retryError = (res && res.error) || "提交失败，请稍后重试。";
+      studyRouteShow();
+      return;
+    }
+    __studyP1UI.retryResult = res;
+    __studyP1UI.retryAttempt = "";
+    if(res.resolved){
+      try{ __studyP1UI.retry.resolved = true; }catch(e){ /* ignore */ }
+    }
+    studyRouteShow();
+  }).catch(function(e){
+    __studyP1UI.retryBusy = false;
+    __studyP1UI.retryError = "提交失败：" + String(e && e.message || e);
+    studyRouteShow();
+  });
+};
+window.studyP1CardFromWrong = function(entryId){
+  var r = null;
+  try{ r = ND_STUDY.addMistakeCard(String(entryId || ""), studyP1Now()); }
+  catch(e){ r = null; }
+  if(!r || !r.ok) studyP1SetMsg((r && r.error) || "存卡失败。", true);
+  else studyP1SetMsg(r.duplicate ? "这张错题已经在卡组里。" : "已存进闪卡；在「闪卡与卡组」里能看到。", false);
+  studyRouteShow();
+};
+window.studyP1VerifyDeck = function(deckId){
+  var r = null;
+  try{ r = ND_STUDY.sampleVerify(String(deckId || ""), { ratio: 0.2, now: studyP1Now() }); }
+  catch(e){ r = null; }
+  if(!r || !r.ok){ studyP1SetMsg((r && r.error) || "抽样验证失败。", true); studyRouteShow(); return; }
+  __studyP1UI.verify = r;
+  studyP1SetMsg(r.note || "抽样完成。", !!r.bad);
+  studyRouteShow();
+};
+window.studyP1AddCard = function(){
+  var front = document.getElementById("studyCardFront");
+  var back = document.getElementById("studyCardBack");
+  var standard = document.getElementById("studyCardStandard");
+  var activeId = "";
+  try{ activeId = (ND_STUDY.currentLesson() || {}).id || ""; }catch(e){ activeId = ""; }
+  var selected = String((STUDY_NAV.target && STUDY_NAV.target.lessonId) || activeId || "");
+  var r = null;
+  try{
+    r = ND_STUDY.addManualCard({
+      lessonId: selected,
+      front: front ? front.value : "",
+      back: back ? back.value : "",
+      standard: standard ? standard.value : ""
+    }, studyP1Now());
+  }catch(e){ r = null; }
+  if(!r || !r.ok){ studyP1SetMsg((r && r.error) || "收卡失败。", true); studyRouteShow(); return; }
+  studyP1SetMsg("已收进卡组。", false);
+  studyRouteShow();
+};
+window.studyP1RepairCard = function(lessonId, cardId){
+  var r = null;
+  try{ r = ND_STUDY.repairCard(String(lessonId || ""), String(cardId || ""), studyP1Now()); }
+  catch(e){ r = null; }
+  studyP1SetMsg(r && r.ok ? "已按当前版本修复这张卡。" : ((r && r.error) || "修复失败。"), !(r && r.ok));
+  studyRouteShow();
+};
+window.studyP1RemoveCard = function(lessonId, cardId){
+  var r = null;
+  try{ r = ND_STUDY.removeCard(String(lessonId || ""), String(cardId || ""), studyP1Now()); }
+  catch(e){ r = null; }
+  studyP1SetMsg(r && r.ok ? "已移出卡组。" : ((r && r.error) || "移出失败。"), !(r && r.ok));
+  studyRouteShow();
+};
+window.studyP1AcceptPlan = function(revision){
+  var r = null;
+  try{ r = ND_STUDY.acceptPlan(String(revision || ""), studyP1Now()); }
+  catch(e){ r = null; }
+  if(!r || !r.ok) studyP1SetMsg((r && r.error) || "这次重规划没有写入。", true);
+  else studyP1SetMsg("已接受：今天只保留第一件事，掌握与复习间隔不变。", false);
+  studyRouteShow();
+};
+window.studyP1ClearPlan = function(){
+  var r = null;
+  try{ r = ND_STUDY.clearPlan(studyP1Now()); }
+  catch(e){ r = null; }
+  studyP1SetMsg(r && r.ok ? "已恢复原路线。" : "恢复失败。", !(r && r.ok));
+  studyRouteShow();
+};
+window.studyP1RecoveryStart = function(){
+  var r = null;
+  try{ r = ND_STUDY.acceptRecovery(studyP1Now()); }
+  catch(e){ r = null; }
+  if(!r || !r.ok){ studyP1SetMsg((r && r.error) || "恢复路线没有写入。", true); studyRouteShow(); return; }
+  var t = (r.recovery && r.recovery.tasks && r.recovery.tasks[0]) || null;
+  if(!t || !t.target){ studyP1SetMsg("已记录恢复；今天没有可做的诊断题。", false); studyRouteShow(); return; }
+  if(t.kind === "review") openStudy("review", t.target, "plan");
+  else openStudy("classroom", { courseId: t.target.courseId || "" }, "plan");
+};
+window.studyP1EvaluateFSRS = function(){
+  var r = null;
+  try{ r = ND_STUDY.fsrsEvaluate(); }
+  catch(e){ r = null; }
+  if(!r || !r.ok){ studyP1SetMsg("离线评估失败。", true); studyRouteShow(); return; }
+  __studyP1UI.fsrs = r;
+  studyP1SetMsg(r.insufficient ? (r.reason || "样本不足。") : (r.recommend ? "评估完成：可以先开影子间隔。" : "评估完成：暂不建议上线。"), false);
+  studyRouteShow();
+};
+window.studyP1ToggleFSRS = function(){
+  var st = null;
+  try{ st = ND_STUDY.fsrsStatus(studyP1Now()); }catch(e){ st = null; }
+  var on = !!(st && st.mode === "shadow");
+  if(!on){
+    if(!__studyP1UI.fsrs || !__studyP1UI.fsrs.recommend){
+      studyP1SetMsg("先做离线评估，且达到建议门槛，才能开启影子计算。", true);
+      studyRouteShow();
+      return;
+    }
+  }
+  var r = null;
+  try{ r = ND_STUDY.setFSRSMode(on ? "off" : "shadow", studyP1Now()); }
+  catch(e){ r = null; }
+  studyP1SetMsg(r && r.ok ? (on ? "已关闭影子计算。" : "已开启影子计算；实际 due 不改。") : "设置失败。", !(r && r.ok));
+  studyRouteShow();
+};
