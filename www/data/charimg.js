@@ -55,5 +55,9 @@ window.CHARIMG = {
 "妈，既然世界明天重置……|小敏":"data/charimg/mingri/xiaomin.jpg",
 "妈，既然世界明天重置……|王太太":"data/charimg/mingri/wangtaitai.jpg",
 "妈，既然世界明天重置……|李大":"data/charimg/mingri/lida.jpg",
-"妈，既然世界明天重置……|李二":"data/charimg/mingri/lier.jpg"
+"妈，既然世界明天重置……|李二":"data/charimg/mingri/lier.jpg",
+"宿醉|夏文嘉":"data/charimg/suzui/xiawenjia.jpg",
+"宿醉|母亲":"data/charimg/suzui/mother.jpg",
+"宿醉|父亲":"data/charimg/suzui/father.jpg",
+"宿醉|蒋闵柔":"data/charimg/suzui/jiangminrou.jpg"
 };
