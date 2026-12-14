@@ -158,7 +158,19 @@ function migrateAuxModels(){
   var models={assist:main.asstModel,assistBackup:main.asstBackup,summary:rp.summaryModel,director:rp.directorModel,ppa:rp.ppaModel,heartbeat:parse("nd_hb_cfg",{}).model,diag:lsGet("nd_ailog_model")};
   Object.keys(models).forEach(function(role){ if(!roles[role] && models[role]) setRole(role,pid,models[role]); });
 }
-try{ ensureMigrated(); migrateAuxModels(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 生图默认种子 (2026-12-14 打包带默认): 构建树注入 window.__IMG_SEED__ 时,
+ * 首次启动把种子注册成连接并指派 image 用途 (已有指派不覆盖), 写一次性标记;
+ * 用户之后改掉/删掉不再被覆盖回默认。仓库版种子为 null: 不做事、不写标记,
+ * 这样覆盖安装带种子的包时仍能生效。 */
+function seedImageDefault(){
+  if(lsGet("nd_img_seed_v1")) return;
+  var s = (typeof window !== "undefined" && window.__IMG_SEED__) || null;
+  if(!s || !s.base || !s.key || !s.model) return;
+  var pid = addProvider({name: s.name || "生图默认", base: s.base, key: s.key, models: [s.model]});
+  if(pid && !getRoles().image) setRole("image", pid, s.model);
+  lsSet("nd_img_seed_v1", "1");
+}
+try{ ensureMigrated(); migrateAuxModels(); seedImageDefault(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return {
   ROLES: ROLES, ROLE_NAMES: ROLE_NAMES,
