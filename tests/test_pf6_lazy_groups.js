@@ -22,7 +22,7 @@ const FSPK = ["js/fspk_manifest.js", "js/fspk_zip.js", "js/fspk_store.js", "js/f
   "js/fspk_preview.js", "js/fspk_book.js"];
 const BACKUP = ["rp/backup.js", "rp/backup_pkg.js", "rp/backup_restore.js",
   "rp/backup_bridge.js", "rp/backup_ui.js", "rp/backup_auto.js"];
-const ASSISTANT = ["rp/commands.js", "rp/assistant.js"];
+const ASSISTANT = ["rp/toolreg.js", "rp/commands.js", "rp/tools_ext.js", "rp/assistant.js"];  /* 2026-12-15 统一工具注册表 */
 const LAZY_ALL = [...STUDYUI, ...FSPK, ...BACKUP, ...ASSISTANT];
 
 for (const f of LAZY_ALL) t("index 不静态引入 " + f, !srcs.includes(f));

@@ -235,13 +235,24 @@ function asstToolLine(name, summary){
   d.textContent = "🔧 " + name + (summary && summary !== name ? " · " + summary : "");
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
+/* 确认策略 (2026-12-15 feat/assistant-cli-all)：
+ *   confirm（普通写操作）：改动单点一次「执行」。
+ *   double（危险操作：删除/清空类，不可自动撤销）：第一次点变成「⚠ 再次确认执行」，
+ *   第二次点才真正执行；引擎 execPending 只认带 double 标记的调用，UI 之外的路径一律拒绝。 */
+function asstIsDanger(p){ return !!(p && p.confirm === "double"); }
 function asstConfirmCard(p){
   var box = document.getElementById("asst_msgs"); if(!box) return;
   var d = document.createElement("div");
-  d.className = "asst_confirm";
+  d.className = "asst_confirm" + (asstIsDanger(p) ? " danger" : "");
   var t = document.createElement("div");
   t.className = "asst_confirm_t";
-  t.textContent = "改动单 · " + p.summary;
+  t.textContent = (asstIsDanger(p) ? "⚠ 危险操作 · " : "改动单 · ") + p.summary;
+  if(asstIsDanger(p)){
+    var warn = document.createElement("div");
+    warn.className = "asst_confirm_warn";
+    warn.textContent = "这一步不可自动撤销（删除/清空的数据找不回来）。需要再点一次确认才会执行。";
+    d.appendChild(warn);
+  }
   (p.diffs || []).forEach(function(df){
     var dr = document.createElement("div");
     dr.className = "asst_diff";
@@ -255,8 +266,17 @@ function asstConfirmCard(p){
   var row = document.createElement("div");
   row.className = "asst_confirm_row";
   var ok = document.createElement("button");
-  ok.className = "btn"; ok.textContent = "执行";
-  ok.onclick = function(){ asstExecPending(d); };
+  ok.className = "btn" + (asstIsDanger(p) ? " danger" : ""); ok.textContent = asstIsDanger(p) ? "执行…" : "执行";
+  var doubleOk = false;
+  ok.onclick = function(){
+    if(asstIsDanger(p) && !doubleOk){
+      doubleOk = true;
+      ok.textContent = "⚠ 再次确认执行";
+      ok.classList.add("danger");
+      return;
+    }
+    asstExecPending(d, doubleOk);
+  };
   var no = document.createElement("button");
   no.className = "btn ghost"; no.textContent = "取消";
   no.onclick = function(){ ASSISTANT.cancelPending(); d.remove(); asstSay("已取消，没动它。", false); };
@@ -621,7 +641,7 @@ function asstHooks(think){
  * 再发送/再执行一律忽略并给一句轻提示；结束（成功/失败/停止）后在
  * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。 */
 var __asstBusy = false;
-window.asstExecPending = async (cardEl)=>{
+window.asstExecPending = async (cardEl, doubleOk)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
   __asstBusy = true;
@@ -631,9 +651,10 @@ window.asstExecPending = async (cardEl)=>{
   asstSetStopVisible(true);
   try{
     var hk = asstHooks(think);
-    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk);
+    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk, {double: !!doubleOk});
     if(think) think.remove();
     asstRun(r);
+    if(r && r.pendingKept) asstConfirmCard(ASSISTANT._pending());   /* 没带二次确认：改动单重画，仍需二次确认 */
   }catch(e){
     if(think) think.remove();
     asstSay("执行出错了：" + e.message, false);

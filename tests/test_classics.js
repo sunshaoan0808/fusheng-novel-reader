@@ -53,7 +53,7 @@ const idx = fs.readFileSync("www/index.html", "utf8");
 /* PF-6 后 assistant.js 改懒加载组：classics 仍首屏 eager，assistant 拉组时必在其后 */
 const lazySrc = fs.readFileSync("www/rp/lazy.js", "utf8");
 ok(idx.indexOf('src="rp/classics.js"') > -1 && idx.indexOf('src="rp/assistant.js"') === -1
-   && /assistant:\s*\[\s*"rp\/commands\.js",\s*"rp\/assistant\.js"\s*\]/.test(lazySrc),
+   && /assistant:\s*\[\s*"rp\/toolreg\.js",\s*"rp\/commands\.js",\s*"rp\/tools_ext\.js",\s*"rp\/assistant\.js"\s*\]/.test(lazySrc),
    "classics.js 首屏 eager、assistant.js 在 PF-6 懒加载组（加载序仍 classics 先）");
 const asst = fs.readFileSync("www/rp/assistant.js", "utf8");
 ok(/ND_CLASSICS\.persona\(\)/.test(asst) && /当前人设: 经典收录角色/.test(asst), "assistant buildSystem 注入经典人设");
