@@ -2075,9 +2075,13 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   border:1px solid var(--line); cursor:pointer;
 }
 .asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line); }
-/* 小助手沉浸式: chrome 高度收起动画(JS 实测高度驱动, 见 app_chat_settings.js asstImm) */
+/* 小助手沉浸式: chrome 收起时必须退出 flex 布局，否则透明 chrome 仍占位，
+   消息区不会变高，正文会错位并被截。JS 在切换类后同步修正滚动锚点。 */
 #asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
-  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
+  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete; }
+#asst_win .asst_head.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
+#asst_win .asst_chips.asst-chrome-away, #asst_win .asst_input.asst-chrome-away{
+  display:none; }
 .asst_input input{ flex:1; padding:10px 12px; border-radius:var(--r-pill); border:1px solid var(--line); background:var(--card); color:inherit; font-size:calc(14px * var(--fs)); }
 
 /* ===== P0-22 自绘文件上传区（蒸馏页）=====

@@ -418,11 +418,21 @@ function asstImmEls(){
 function asstImmSet(on){
   var S = __asstImm; if(!S || S.on === on) return;
   var info = asstImmEls(); if(!info || !info.msgs) return;
+  /* chrome 收起会改变消息区的 top。记住当前视口锚点，切换后把 scrollTop
+   * 抵消掉这段 top 位移，避免正文突然上跳/下坠造成截字和大片空白。 */
+  var beforeTop = info.msgs.getBoundingClientRect().top;
+  var beforeST = info.msgs.scrollTop;
   S.on = on;
   info.els.forEach(function(el){
     el.classList.toggle("asst-chrome-away", on);
     el.inert = on;
   });
+  /* display:none 立即回流；读一次布局后才能得到新的消息区 top。 */
+  info.msgs.offsetHeight;
+  var afterTop = info.msgs.getBoundingClientRect().top;
+  var targetST = beforeST + beforeTop - afterTop;
+  if(Math.abs(info.msgs.scrollTop - targetST) > 1) info.msgs.scrollTop = targetST;
+  S.lastST = targetST;
 }
 function asstImmInteractive(t){
   var box = document.getElementById("asst_msgs");
