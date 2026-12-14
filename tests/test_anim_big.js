@@ -205,7 +205,11 @@ t("大改3 CSS: 影像 contain:strict + 子节点不吃指针",
       appendChild(c) { this.children.push(c); c.parentNode = this; return c; },
       remove() { this.removed = true; if (this.parentNode) { const i = this.parentNode.children.indexOf(this); if (i >= 0) this.parentNode.children.splice(i, 1); } },
       addEventListener(type, fn) { this._end = fn; }, removeEventListener() {},
-      querySelectorAll(sel) { if (sel !== "[id]") return []; const out = []; const walk = n => { if (n._idNodes) out.push.apply(out, n._idNodes); (n.children || []).forEach(walk); }; walk(this); return out; },
+      querySelectorAll(sel) {
+        if (sel === "*") { const out = []; const walk = n => { (n.children || []).forEach(c => { out.push(c); walk(c); }); }; walk(this); return out; }
+        if (sel !== "[id]") return [];
+        const out = []; const walk = n => { if (n._idNodes) out.push.apply(out, n._idNodes); (n.children || []).forEach(walk); }; walk(this); return out;
+      },
       cloneNode() { const c = cEl(this.tagName); c._idNodes = this._idNodes; return c; },
       getBoundingClientRect() { return { left: 0, top: 80.5, width: 360, height: 720 }; },
       isConnected: true,
@@ -251,6 +255,15 @@ t("大改3 CSS: 影像 contain:strict + 子节点不吃指针",
   /* 聊天页不生成 */
   vm.runInContext("__pageGhost('chat','me');", g);
   t("大改3 行为: 聊天页不生成影像", body.children.filter(x => x.className === "page-ghost").length === 0);
+  /* 重源页（>160 节点）不生成影像；轻页仍生成 */
+  const heavy = cEl("main");
+  heavy.children = Array.from({ length: 161 }, () => cEl("div"));
+  g.__heavy = heavy;
+  vm.runInContext("view = __heavy; __pageGhost('product','me');", g);
+  t("大改3 行为: >160 节点重源页不生成影像", body.children.filter(x => x.className === "page-ghost").length === 0);
+  vm.runInContext("view = __view; __pageGhost('product','me');", g);
+  t("大改3 行为: ≤160 节点轻页仍生成影像", body.children.filter(x => x.className === "page-ghost").length === 1);
+  if (timerFn) timerFn();
 }
 
 console.log(`anim_big: ${pass} pass, ${fail} fail`);
