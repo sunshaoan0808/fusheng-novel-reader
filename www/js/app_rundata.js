@@ -259,7 +259,7 @@ function showWorldcard(){
   });
 }
 function wcSearch(){
-  const qEl = document.getElementById("wc-q"), box = document.getElementById("wc-res");
+  const qEl = /** @type {HTMLInputElement|null} */ (document.getElementById("wc-q")), box = document.getElementById("wc-res");
   if(!box || !_wcData) return;
   const kw = ((qEl&&qEl.value)||"").trim();
   if(!kw){ box.innerHTML = ""; return; }
@@ -270,7 +270,7 @@ function wcSearch(){
     || `<div class="empty">无匹配<br><button class="btn ghost sm" style="margin-top:8px" onclick="wcClearSearch()">清空搜索</button></div>`;
 }
 window.wcClearSearch = ()=>{
-  const qEl = document.getElementById("wc-q");
+  const qEl = /** @type {HTMLInputElement|null} */ (document.getElementById("wc-q"));
   if(qEl) qEl.value = "";
   wcSearch();
 };
@@ -377,17 +377,17 @@ ${portraitNoAppHint(runId, name)}
 <button class="btn ghost" id="v_save" style="display:none">保存</button>
 </div></div>`;
 document.body.appendChild(ov);
-ov.querySelector("#v_gen").onclick = async ()=>{
-const box = ov.querySelector("#v_img");
+/** @type {HTMLButtonElement} */ (ov.querySelector("#v_gen")).onclick = async ()=>{
+const box = /** @type {HTMLDivElement} */ (ov.querySelector("#v_img"));
 box.innerHTML = `<div class="empty">画画中…（约十几秒）</div>`;
 try{
-const url = await RP_NET.generateImage(cfg, ov.querySelector("#v_prompt").value, cfg.imgModel);
+const url = await RP_NET.generateImage(cfg, /** @type {HTMLInputElement} */ (ov.querySelector("#v_prompt")).value, cfg.imgModel);
 /* v37 安全: 生图返回的 url 来自远端网关(不可信), 未转义直插 src 可被 " 截断属性注入。
  * 只放行 data:image/ 与 https:, 其余拒绝渲染。 */
 const safeUrl = (typeof url === "string" && /^(data:image\/|https:\/\/)/i.test(url)) ? url : "";
 if(!safeUrl){ box.innerHTML = `<div class="empty">失败：图片地址不合法</div>`; return; }
 box.innerHTML = `<img src="${escH(safeUrl)}">`;
-const sv = ov.querySelector("#v_save");
+const sv = /** @type {HTMLButtonElement} */ (ov.querySelector("#v_save"));
 sv.style.display = "";
 sv.onclick = ()=>{
 const a = document.createElement("a");
@@ -479,19 +479,19 @@ document.body.appendChild(ov);
 /* 免费通道出图用英文 prompt（sana 读不懂中文）：先把实际要发的英文填进框里，所见即所发 */
 try{
 if(RP_SCENEIMG.channelOf(getCfg(), getRpCfg()) === "pollinations"){
-const ta = ov.querySelector("#v_prompt");
+const ta = /** @type {HTMLInputElement} */ (ov.querySelector("#v_prompt"));
 RP_SCENEIMG.translatePrompt(getCfg(), prompt0).then((en)=>{
 if(document.body.contains(ov) && en && en !== prompt0) ta.value = en;
 }).catch(()=>{});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let seed = (Date.now() % 100000), lastUrl = "";
-const box = ov.querySelector("#v_img");
-ov.querySelector("#v_gen").onclick = async ()=>{
+const box = /** @type {HTMLDivElement} */ (ov.querySelector("#v_img"));
+/** @type {HTMLButtonElement} */ (ov.querySelector("#v_gen")).onclick = async ()=>{
 box.innerHTML = `<div class="empty">画画中…（十几秒到一分钟）</div>`;
-ov.querySelector("#v_save").style.display = "none";
+/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).style.display = "none";
 try{
-const url = await RP_SCENEIMG.generate(getCfg(), getRpCfg(), ov.querySelector("#v_prompt").value, seed++);
+const url = await RP_SCENEIMG.generate(getCfg(), getRpCfg(), /** @type {HTMLInputElement} */ (ov.querySelector("#v_prompt")).value, seed++);
 /* 远端返回不可信：只放行 data:image/ 与 https:（同立绘口径）；
  * 再等图片真加载出来才给保存——免费通道 503 时 <img> 只会裂图，先验活。 */
 const safeUrl = (typeof url === "string" && /^(data:image\/|https:\/\/)/i.test(url)) ? url : "";
@@ -503,10 +503,10 @@ im.src = safeUrl;
 });
 lastUrl = safeUrl;
 box.innerHTML = `<img src="${escH(safeUrl)}">`;
-ov.querySelector("#v_save").style.display = "";
+/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).style.display = "";
 }catch(e){ box.innerHTML = `<div class="empty">失败：${esc(e.message)}</div>`; }
 };
-ov.querySelector("#v_save").onclick = async ()=>{
+/** @type {HTMLButtonElement} */ (ov.querySelector("#v_save")).onclick = async ()=>{
 if(!lastUrl) return;
 const stored = await window.shrinkImgForStore(lastUrl);
 const h2 = getHistSafe(k);

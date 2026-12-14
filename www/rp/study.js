@@ -7719,6 +7719,12 @@ function buildWrongRetryJudgePrompt(L, kp, retry, answerText){
     '【输出格式】{"verdict":"correct|partial|wrong","feedback":"一句话","hint":""}'
   ].join("\n");
 }
+/** 错题重练提交：规则题当场判，开放题交 LLM 判（不可用则 pendingJudge）；结果写回课次 evidence。
+ * @param {string} lessonId @param {string} retryId @param {string} text 重练答案
+ * @param {number} [now] @param {{ attemptId?: string, seenConclusion?: boolean }} [opts]
+ * @returns {Promise<{ ok: boolean, error?: string, stale?: boolean, duplicate?: boolean, verdict?: string,
+ *   pendingJudge?: boolean, judgeSource?: string, feedback?: string, entry?: any|null, resolved?: boolean,
+ *   evidenceId?: string, durableSaved?: boolean }>} 调用方按 ok/error/stale/resolved 分支，不要依赖其它字段必存在 */
 function submitWrongRetry(lessonId, retryId, text, now, opts){
   now = now || Date.now();
   opts = opts || {};

@@ -8,10 +8,14 @@
     "test": "node tools/run_tests.js",
     "test:verbose": "node tools/run_tests.js -v",
     "acceptance": "node tools/acceptance.js",
-    "lint": "eslint www tests tools"
+    "lint": "eslint www tests tools",
+    "typecheck": "node tools/typecheck.js",
+    "typecheck:update": "node tools/typecheck.js --update",
+    "typecheck:list": "node tools/typecheck.js --list"
   },
   "devDependencies": {
-    "eslint": "^9.0.0"
+    "eslint": "^9.0.0",
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=18"

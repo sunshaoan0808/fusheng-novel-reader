@@ -31,6 +31,8 @@ Node 回归测试（`tests/test_*.js`，零依赖，CI 打包前也会先跑）�
 ```bash
 npm test                       # 等价于：for f in tests/test_*.js; do node "$f"; done
 npm run lint                   # 可选：需先 npm i 装 dev 依赖 eslint
+npm run typecheck              # tsc --noEmit 基线棘轮（需 npm i 装 typescript）：不许新增类型错误；
+                               # 修掉后 `npm run typecheck -- --update` 收紧基线。`npm run typecheck:list [文件名]` 看全部
 ```
 
 ## 打包 APK

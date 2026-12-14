@@ -1,5 +1,5 @@
 /* 内联事件处理器普查（onclick 迁移事件委托的前置分析）
- * 用法：node tools/onclick_census.js            （ stdout 摘要 + 写 JSON 明细）
+ * 用法：node tools/onclick_census.js            （ stdout 摘要 + 写 docs/audit/onclick_census.json）
  *      node tools/onclick_census.js --full      （ 额外打印全部清单）
  *
  * 分类维度：
@@ -14,7 +14,7 @@ const fs = require("fs");
 const path = require("path");
 
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
-const OUT = path.join(__dirname, "..", "onclick_census.json");
+const OUT = path.join(__dirname, "..", "docs", "audit", "onclick_census.json"); // 审查产物归档目录，不落仓库根
 
 function walk(dir, acc) {
   fs.readdirSync(dir, { withFileTypes: true }).forEach(d => {
