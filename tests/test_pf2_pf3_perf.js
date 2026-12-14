@@ -60,7 +60,7 @@ const imgFiles = walk(imgDir);
 const imgBytes = dirBytes(imgDir);
 t(`charimg 总体积 ${(imgBytes / 1048576).toFixed(2)}MB ≤ 10MB`, imgBytes <= 10 * 1048576, imgBytes);
 t("charimg 无 PNG 残留（全 JPEG）", imgFiles.every(f => /\.(jpg|jpeg)$/i.test(f)), imgFiles.filter(f => !/\.(jpg|jpeg)$/i.test(f)));
-t("charimg 张数不变（46）", imgFiles.length === 46, imgFiles.length);
+t("charimg 张数不变（50）", imgFiles.length === 50, imgFiles.length);
 const avatars = walk(path.join(WWW, "data/avatars"));
 t(`avatars 总体积 ${(dirBytes(path.join(WWW, "data/avatars")) / 1048576).toFixed(2)}MB ≤ 1.2MB`, dirBytes(path.join(WWW, "data/avatars")) <= 1.2 * 1048576);
 
@@ -68,7 +68,7 @@ t(`avatars 总体积 ${(dirBytes(path.join(WWW, "data/avatars")) / 1048576).toFi
 const charimgJs = rd("data/charimg.js");
 t("charimg.js 无 .png 引用", !/charimg\/[^"]+\.png/.test(charimgJs));
 const refs = [...charimgJs.matchAll(/"([^"]+\.(?:jpg|jpeg|png))"/g)].map(m => m[1]);
-t("charimg.js 引用共 46 条", refs.length === 46, refs.length);
+t("charimg.js 引用共 50 条", refs.length === 50, refs.length);
 const missing = refs.filter(r => !fs.existsSync(path.join(WWW, r)));
 t("charimg.js 引用文件全部存在", missing.length === 0, missing);
 
