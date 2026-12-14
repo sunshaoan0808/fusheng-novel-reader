@@ -1023,3 +1023,68 @@ body.studymode:not(.readermode):not(.chatmode) #view{
   #mainnav button{ font-size:calc(11px * var(--fs)); letter-spacing:.02em; padding:4px 1px 2px; }
   #mainnav .nav-ico svg{ width:18px; height:18px; }
 }
+
+/* ---------- P1-r2：错题本 / 闪卡卡组 / 计划 / 费曼复述 ---------- */
+.study-route-cats{ display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 4px; }
+.study-route-cat{
+  min-height:44px; padding:0 14px; border-radius:999px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); font:inherit; font-size:calc(13px * var(--fs)); cursor:pointer;
+}
+.study-p1-banner{
+  margin:8px 0; padding:10px 12px; border-radius:12px; border:1px solid var(--line);
+  background:var(--bg2); color:var(--ink-soft); font-size:calc(13px * var(--fs)); line-height:1.5;
+}
+.study-p1-sum{ margin:10px 0 6px; font-size:calc(13px * var(--fs)); color:var(--ink-soft); }
+.study-p1-chips{ display:flex; flex-wrap:wrap; gap:8px; margin:8px 0; }
+.study-p1-chip{
+  min-height:40px; padding:0 12px; border-radius:999px; border:1px solid var(--line);
+  background:var(--card); color:var(--ink); font:inherit; font-size:calc(12.5px * var(--fs)); cursor:pointer;
+}
+.study-p1-chip.on{ border-color:var(--gold); color:var(--gold); }
+.study-p1-chip.static{ cursor:default; color:var(--ink-soft); }
+.study-p1-row{
+  padding:12px 0; border-bottom:1px solid var(--line);
+}
+.study-p1-row.tight{ padding:8px 0; }
+.study-p1-t{ font-size:calc(14px * var(--fs)); line-height:1.5; color:var(--ink); }
+.study-p1-tag{
+  display:inline-block; margin-left:6px; padding:1px 7px; border-radius:999px;
+  border:1px solid var(--line); color:var(--gold-soft); font-size:calc(11px * var(--fs));
+}
+.study-p1-d{ margin-top:3px; font-size:calc(12px * var(--fs)); color:var(--ink-faint); line-height:1.5; }
+.study-p1-q{ margin-top:6px; font-size:calc(13.5px * var(--fs)); line-height:1.55; color:var(--ink); }
+.study-p1-q.big{ margin:10px 0 4px; font-size:calc(15px * var(--fs)); }
+.study-p1-a{ margin-top:4px; font-size:calc(13px * var(--fs)); color:var(--ink-soft); line-height:1.5; }
+.study-p1-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.study-p1-acts .btn{ min-height:44px; }
+.study-p1-msg{ margin:8px 0; padding:10px 12px; border-radius:12px; background:var(--bg2); border:1px solid var(--line); font-size:calc(13px * var(--fs)); }
+.study-p1-msg.bad{ border-color:#8a4b4b; color:#ffb9b9; }
+.study-p1-verify{ margin:8px 0; padding:10px 12px; border-radius:12px; background:var(--bg2); border:1px solid var(--line); }
+.study-p1-note{ margin-top:6px; font-size:calc(12px * var(--fs)); color:var(--ink-faint); line-height:1.5; }
+.study-p1-sec{ margin-top:16px; }
+.study-p1-h{ font-size:calc(14px * var(--fs)); color:var(--gold-soft); margin-bottom:6px; }
+.study-p1-result{ margin:8px 0; padding:10px 12px; border-radius:12px; border:1px solid var(--line); background:var(--bg2); font-size:calc(13px * var(--fs)); line-height:1.5; }
+.study-p1-result.ok{ border-color:#3f6b4a; color:#b8e6c4; }
+.study-p1-result.bad{ border-color:#8a4b4b; color:#ffb9b9; }
+.study-p1-result.pending{ color:var(--ink-soft); }
+.study-p1-in{
+  width:100%; box-sizing:border-box; margin:6px 0; padding:10px 12px; border-radius:12px;
+  border:1px solid var(--line); background:var(--bg2); color:var(--ink); font:inherit;
+  font-size:calc(14px * var(--fs)); line-height:1.5; resize:vertical;
+}
+.study-p1-form{ margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+.study-p1-form summary{ min-height:44px; display:flex; align-items:center; cursor:pointer; color:var(--gold-soft); }
+.study-p1-form .btn{ margin-top:6px; min-height:44px; }
+.study-p1-list{ margin-top:8px; }
+
+/* 费曼复述 */
+.study-teachback{ margin:8px 0; padding:12px; border-radius:14px; border:1px solid var(--line); background:var(--card); }
+.study-teachback-h{ font-size:calc(14px * var(--fs)); color:var(--gold-soft); margin-bottom:6px; }
+.study-teach-in{
+  width:100%; box-sizing:border-box; margin-top:6px; padding:10px 12px; border-radius:12px;
+  border:1px solid var(--line); background:var(--bg2); color:var(--ink); font:inherit;
+  font-size:calc(14px * var(--fs)); line-height:1.5; resize:vertical;
+}
+.study-teach-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.study-teach-acts .btn{ min-height:44px; }
+.study-teach-gaps{ margin:6px 0 0 18px; padding:0; color:var(--ink-soft); font-size:calc(13px * var(--fs)); line-height:1.6; }

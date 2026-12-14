@@ -259,3 +259,63 @@ ledger 断链标「概念索引，不作引文证据」。tutorRef 七字段
 - `masteryStateOf` 只认当前 `kpVersion` 的证据；版本不符的证据不参与掌握。旧档缺版本按 0 兼容。
 - 掌握要求：独立课堂正确（`mode=self`、`independent`、无提示/讲解）之后，发生一次时间更晚、本地日期更晚、同版本的独立复习正确；只比日期不同或补录的旧复习不能反向证明掌握。
 - 今日一题的指定卡排在预算内第一张；重复作答回调复用 attempt，不重复排期。
+
+## 16. P1-r2：复述 / 错题 / 闪卡 / 计划 / FSRS / 学科视角（2026-12-14）
+
+基线 `main` `35ac46a`，施工分支 `feat/tongxiu-r2`。本节只新增可兼容读的字段与查询，不改变 P0 的掌握、复习阶梯、证据账本和存储守卫。所有写入口仍返回 §2 的 `{ok,durableSaved,storageMode,revision,conflict,error}` 同构结果；以下省略重复字段。
+
+### 16.1 费曼复述（teachback）
+
+- 命令：`submitTeachback(lessonId, text, now, {attemptId, focus, kpId, stepId}) → Promise<result>`。
+- 证据：`mode="teachback"`、`evidenceType="teachback"`、`phase="teachback"`、`independent=false`、`wasExplained=true`、`attemptId`、`missingCriteria[]`、`teachbackGap`、`judgements[]`。原答先存，模型失败/超时/无模型为 `verdict="unjudged"`、`pendingJudge=true`，不判错。
+- 掌握：`masteryStateOf` 只认 `mode="self"` 与 `mode="review"`，复述永不升级掌握，也不进入错题本。
+- 缺口：无模型用 `teachbackMissing` 生成可自检缺口；有模型时 `missing` 有值而 `verdict="correct"` 强制降为 `partial`。
+- 幂等：同 `attemptId` 重放返回原证据，不重复写；空复述拒绝。
+- 费用：tag `study-teachback` 计入本次课次的判分桶（`BUDGET.judgePerRun`）。
+
+### 16.2 错题本
+
+- 事实来源：既有 Evidence。`wrongbook(now,{includeResolved})` 只读聚合，不新增错题存储；`pendingJudge/unjudged`、teachback 排除。
+- 分组键：`lessonId|kpId|kpVersion|kind`。同一知识点、同一版本、同一错因只一条；`kind` 取证据冻结的 `misconceptionKind`，旧证据按规则兜底 `classifyMisconception`。
+- 分类：`value`（数值/单位）、`concept`（概念混淆/否定词）、`direction`（方向相反）、`incomplete`（表述不完整/未答到）、`other`。
+- 归档：同一条错题的重练证据（`mode="retry"`、`retryOf=entryId`、`independent=true`、`verdict="correct"`）覆盖 **两个不同本地日** 才 `resolved`；同日重复只记 `retrying`。
+- 换例：`retryWrongEntry(entryId, now)` 创建 `s.wrongRetries[]`，冻结 `{entryId, kpId, kpVersion, stepId, question, expect, kind, focus}`；`submitWrongRetry(lessonId, retryId, text, now, {attemptId, seenConclusion})` 写入 `mode="retry"` 证据。重练不推进课程游标、不改知识点状态。
+- 旧版本：`entry.kpVersion` 与当前 `s.kpVersion` 不同时拒绝换例，提示按新版本重学。
+
+### 16.3 闪卡三来源与抽样验证
+
+- 卡字段增量：`source`（`classroom|mistake|manual`）、`deckId`、`entryId`、`front`、`back`、`standard`、`expect`、`contentVersion`、`quality`、`suspended`、`history[]`。旧卡缺省按 `source="classroom"` 兼容。
+- 课堂来源：`ensureReviewCard` 写 `front`/`back`/`standard`/`contentVersion`；结论或题面变化时原地升内容版本并清除旧质量标记，不改 due。
+- 错题来源：`addMistakeCard(entryId)` 用换例题面与冻结规则建卡；同一错题已有 pending 卡时不重复建。错题卡的 `contentVersion` 按冻结的换例题面计算，抽样不得拿课堂原问把它误判为旧版本；`repairCard` 也按原错题重新生成换例题面。
+- 手写来源：`addManualCard({lessonId, front, back, standard})`；`standard` 为空时 `answerReviewCard` 返回 `selfOnly=true`，只能翻面自评，自评只调排期。
+- 版本：`updateManualCard` 修改正面/背面/标准答案即升 `contentVersion`；改标准答案不会沿用旧的通过记录。
+- 抽样：`sampleVerify(lessonId,{ratio,seed,now})` 按 `seed + cardId` 摘要确定性抽样；检查空题面、缺知识点、版本过旧、正面泄题（含背面实质片段）、同组重复。`bad` 卡写 `quality={status:"bad",reasons}` 并 `suspended=true`，退出 `dueReviewCards`；`repairCard` 自动重算课堂/错题卡，手写卡仍需改题面，否则拒绝解除暂停。
+- 卡组：`deckOverview(now)`、`deckCardsOf(lessonId, now)` 只读聚合；`removeCard` 移出卡组。
+
+### 16.4 动态计划偏差与中断恢复
+
+- 存储：`nd_study_plan_v1` = `{version, revision, minuteBudget, dayKey, todayLimit, deferTaskIds, acceptedAt, lastProposalAt, lastVisit, interruptedAt, daysAway, recovery}`。坏 JSON/缺失按默认计划读取，不抛错。
+- 偏差：`planDeviation(now)` 以未应用计划的 `getTodaySlice({ignorePlan:true})` 计算；落后 ≥3 天或积压 ≥2×日量才 `needsReplan=true`。
+- 建议：`proposePlanChange(now)` 返回纯建议 `{proposal:{revision, action, dayKey, minuteBudget, todayLimit:1, deferTaskIds, ...}}`；同一计划 6 小时冷却内只返回 `cooldown=true`，不重复打扰。
+- 接受：`acceptPlan(revision, now)` 先重算偏差，revision 不一致返回 `conflict=true`，不写盘；接受后今日路线只保留 1 件、低优先任务进入 `deferred`（链接仍回到原处），revision 递增。**不改掌握、证据、复习 due 或课程进度。**
+- 到访/中断：`studyVisit(now)` 只记录 `lastVisit`；两次到访本地日相隔 ≥7 天才写 `interruptedAt/daysAway`，新的 ≥7 天间隔覆盖旧记录。`recoveryPlan(now)` 给最多两问诊断；`acceptRecovery(now)` 只记录接受，不补作业；接受后下一次跨日到访清除中断标记，未接受则保留提示。
+
+### 16.5 FSRS 个性化间隔（P1 只评估与影子）
+
+- 排期历史：`applyReviewSchedule` 在卡上追加 `history[]`（最多 12 条）`{at,signal,intervalBefore,intervalAfter,dueBefore,dueAfter,reviewCount,graduated?}`。历史只用于评估，不参与掌握。
+- 离线评估：`fsrsEvaluate()` 汇总各卡 history，计算 FSRS 与固定阶梯基线（0.9 到期回忆）的 Brier/LogLoss、样本量、复习负担；样本 <4 返回 `insufficient`，≥12 且 Brier 改善 >0.01 才 `recommend=true`。
+- 影子：`fsrsShadow(now)` 用简化 FSRS 状态给到期卡算建议间隔与 `deltaDays`，**不写 due**；`setFSRSMode("off"|"shadow")` 只切影子显示。
+- 上线闸：`applyFSRS()` 在 P1 始终返回 `{ok:false, reason:"shadow-only"}`；实际间隔仍为 `REVIEW_LADDER` 1/3/7/16/35。上线需另立单，先完成真实校准与负担对比。
+
+### 16.6 导师学科视角层
+
+- `subjectLensOf(persona)`：历史卡优先读卡内 `domain.lens` / `domain.primary` / `domain.not_expert_in`；否则按学科分族（自然科学 / 文学 / 人文与史学 / 形式科学 / 通用）给出 `evidenceStandard`、`signatureQuestions`、`transferTasks`。
+- 注入范围：主讲、陪练、考官出题、费曼复述提示词可用 `subjectLensPrompt`；**判分 prompt 不注入学科视角**，并新增「判定标准与导师无关」，避免换导师改判分口径。
+- 卡内无引文（费曼/门捷列夫/图灵）仍可教学；`citationAvailable=false` 时不得生成伪引文，边界仍由卡内 `boundary` 约束。
+
+### 16.7 页面
+
+- 手札根页新增分类入口：错题本 `wrongbook`、闪卡与卡组 `cards`、计划与恢复 `plan`；各自 parent 为 `journal`，换例重练 `wrongRetry` parent 为 `wrongbook`。
+- 今天页进入时调用 `studyVisit`；离开 ≥7 天显示恢复横幅，链接到 `plan`。
+- 课堂求助单层菜单新增「讲给外行听」，面板只练习复述，不替换主答区；复述记录以 `aidType="teachback"` 进课堂历史。
+- 复习页对手写无标准卡隐藏客观作答框，只保留翻面自评；错题/手写来源显示来源标签。
