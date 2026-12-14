@@ -99,5 +99,22 @@
   "has_plot": true,
   "has_worldcard": true,
   "scope": null
+ },
+ {
+  "run_id": "suzui_after",
+  "novel": "宿醉",
+  "characters": [
+   "夏文嘉",
+   "母亲",
+   "父亲",
+   "蒋闵柔"
+  ],
+  "n_chunks": 8,
+  "n_profiles": 4,
+  "n_lead": 4,
+  "n_supporting": 0,
+  "has_plot": true,
+  "has_worldcard": true,
+  "scope": null
  }
 ]
