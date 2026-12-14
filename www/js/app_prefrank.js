@@ -110,7 +110,7 @@ function prefBarsHTML(top){
     return `<div style="display:flex;align-items:center;gap:8px;margin:7px 0">`
       + `<span style="min-width:3.6em;font-size:calc(13px * var(--fs))">${esc(x.tag)}</span>`
       + `<span style="flex:1;height:8px;background:var(--line-soft);border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:${pct}%;background:var(--gold)"></span></span>`
-      + `<span class="dim" style="min-width:2.6em;text-align:right">${x.score.toFixed(1)}</span></div>`;
+      + `<span class="dim" style="min-width:2.6em;text-align:right">${Number(x.score || 0).toFixed(1)}</span></div>`;
   }).join("");
 }
 function prefCountsHTML(counts){
@@ -138,7 +138,7 @@ window.showPrefPanel = ()=>{
   view.innerHTML = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>
 <div class="hint">全部数据只存在这台设备的浏览器里；不写角色记忆、不写聊天记录、不发网络请求、不参与生成。清除后不可恢复，也不影响聊天、记忆和存档。</div>
 <div class="setcard"><h3>推断出的口味</h3>${prefBarsHTML(s.top)}
-<div class="kv" style="margin-top:8px">证据量 ${(s.evidence || 0).toFixed(1)} · ${s.ready ? "已参与排序" : "样本不足，暂不排序"} · 共 ${s.total || 0} 条信号</div></div>
+<div class="kv" style="margin-top:8px">证据量 ${Number(s.evidence || 0).toFixed(1)} · ${s.ready ? "已参与排序" : "样本不足，暂不排序"} · 共 ${Number(s.total || 0)} 条信号</div></div>
 <div class="setcard"><h3>信号来源</h3>${prefCountsHTML(s.counts)}</div>
 <div class="setcard"><h3>最近信号</h3>${prefRecentHTML(s.recent)}</div>
 <div class="setcard"><h3>清除</h3><div class="kv">只清除本机推断出的偏好数据。</div>

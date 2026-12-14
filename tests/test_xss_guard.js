@@ -129,6 +129,9 @@ function tplAt(src, from, opts) {
 /* + modeBadgeHtml()（distill_ui.js，2026-12-03 分级蒸馏时登记）：函数体只按档位
  *   返回两个固定字面量之一（空串或写死的「粗蒸」小标 HTML），不插任何数据，
  *   形参只参与分支判断。可证明安全，同上例。 */
+/* + prefBarsHTML()/prefCountsHTML()/prefRecentHTML()（app_prefrank.js，2026-12-14）
+ *   三个函数只输出固定结构，用户内容经过 esc，数值只来自本地快照并已归一化；
+ *   它们返回的是已组装 HTML。 */
 /* + classicBtnLabel()/classicCharLabel()/assistantBtnLabel()/personaBadgeHtml()
  *   （distill_ui.js，2026-12-06 经典收录时登记）：函数体只按收录/人设状态返回
  *   固定字面量，不插任何数据，形参只参与分支判断。可证明安全，同 modeBadgeHtml 例。 */
@@ -137,7 +140,7 @@ function tplAt(src, from, opts) {
  *   ① 调用形态：escXxx( / jq( / icon( / md( 等已审出口；
  *   ② 函数引用：.map(esc) / .forEach(escH)——真转义函数当值传给 map。
  * 其余（含裸标识符、字段名里带 esc）一律按裸插值计。 */
-const SAFE = /(?:(?:^|[^\w$.])(?:esc[A-Za-z]*|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\s*\(|\.(?:map|forEach)\(\s*(?:esc[A-Za-z]*|jqJ?)\s*\))/;
+const SAFE = /(?:(?:^|[^\w$.])(?:esc[A-Za-z]*|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\s*\(|\.(?:map|forEach)\(\s*(?:esc[A-Za-z]*|jqJ?)\s*\))/;
 
 /* 2026-12-13 T-5：单条豁免登记（file + 表达式原文 + 理由）。只允许"已人工核实为
  * 非用户自由文本"的表达式；真转义请先加 SAFE 白名单，真风险必须改代码。 */
