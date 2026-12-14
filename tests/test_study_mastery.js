@@ -93,6 +93,9 @@ t("讲解后验证失败可求助：hint/explain 不锁死，页面按钮同步�
 
   const page = loadPage(E, store, E);
   page.renderStudy();
+  /* P0-r1：课内只留一个「求助」口；菜单展开后提示/直接讲仍可用且不禁用。 */
+  page.__studyUI.helpOpen = true;
+  page.renderStudy();
   const html = page.view.innerHTML;
   assert(html.includes('onclick="studyHint()"'));
   assert(!/onclick="studyHint\(\)"[^>]*disabled/.test(html), "页面提示按钮不能与引擎能力相反");
@@ -139,6 +142,34 @@ t("掌握底线：一次独立课堂 + 隔日独立复习正确才算掌握；�
   s = E.load();
   assert.equal(s.kps.kp1.state, "derived", "自评不改变课堂状态");
   assert.equal(E.masteryOf(id, "kp1", day2 + 3), "mastered", "自评不伪造或抹掉掌握证据");
+});
+
+t("掌握口径：倒序复习与跨版本证据都不升级为掌握", () => {
+  const { E } = loadEngine();
+  const id = openCourse(E, "乙课");
+  const day = new Date(2026, 11, 12, 10).getTime();
+  E.startLesson(id, day);
+  let s = E.load();
+  s.kpVersion = 2;
+  s.evidence = [
+    { id: "cls", kpId: "kp1", stepId: "kp1s1", answer: "课堂独立", verdict: "correct", mode: "self",
+      independent: true, hintLevel: 0, wasExplained: false, ts: day, kpVersion: 2 },
+    { id: "rev-old", kpId: "kp1", stepId: "review", answer: "补录的旧复习", verdict: "correct", mode: "review",
+      independent: true, ts: day - 2 * DAY, kpVersion: 2 },
+    { id: "rev-other", kpId: "kp1", stepId: "review", answer: "重抽前版本", verdict: "correct", mode: "review",
+      independent: true, ts: day + 2 * DAY, kpVersion: 1 }
+  ];
+  s.reviews = [];
+  E.save(s);
+  assert.equal(E.masteryOf(id, "kp1", day + 3 * DAY), "classroom",
+    "复习早于课堂或跨知识点版本都不能算隔日独立");
+
+  s = E.load();
+  s.evidence.push({ id: "rev-ok", kpId: "kp1", stepId: "review", answer: "隔日独立答对", verdict: "correct",
+    mode: "review", independent: true, ts: day + DAY, kpVersion: 2 });
+  E.save(s);
+  assert.equal(E.masteryOf(id, "kp1", day + DAY + 1), "mastered",
+    "课堂之后、同版本、隔日的独立正确才升级");
 });
 
 t("历史 derived：没有独立/隔日证据只标历史课堂通过，不冒充掌握", () => {

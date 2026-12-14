@@ -2,7 +2,7 @@
  *
  * 覆盖：
  *  A 跟手位移：手指横滑未松手时 #view 的 translateX 跟随；
- *  B–E 四栏相邻切换（书架→聊天→创作→我的，再右滑回创作），顺序与底栏一致；
+ *  B–E 五栏相邻切换（书架→聊天→同修→创作→我的，再右滑回聊天），顺序与底栏一致；
  *  F 松手阈值：慢滑 30px 不切；G 边界：书架右滑不切；
  *  H 纵向滚动：我的长页竖滑照常滚，不切页；
  *  I 页内横滑轨道：最近聊过 recentrow 内横滑只滚轨道，不切页；
@@ -149,12 +149,17 @@ try {
     t("A4: 切页后复位 transform", st.transform === "none" || Math.abs(translateX(st.transform)) < 0.5, st);
   }
 
-  /* ---------- B–E. 四栏顺序 ---------- */
+  /* ---------- B–E. 五栏顺序 ---------- */
   {
     let pt = await safePoint();
     await drag(pt.x, pt.y, -120);
+    await waitNav("study");
+    t("B: 聊天 → 同修（左滑）", (await navState()).nav === "study");
+
+    pt = await safePoint();
+    await drag(pt.x, pt.y, -120);
     await waitNav("create");
-    t("B: 聊天 → 创作（左滑）", (await navState()).nav === "create");
+    t("B2: 同修 → 创作（左滑）", (await navState()).nav === "create");
 
     pt = await safePoint();
     await drag(pt.x, pt.y, -120);
@@ -168,8 +173,13 @@ try {
 
     pt = await safePoint();
     await drag(pt.x, pt.y, 120);
+    await waitNav("study");
+    t("D2: 创作 → 同修（右滑，同底栏顺序）", (await navState()).nav === "study");
+
+    pt = await safePoint();
+    await drag(pt.x, pt.y, 120);
     await waitNav("chat");
-    t("E: 创作 → 聊天（右滑，同底栏顺序）", (await navState()).nav === "chat");
+    t("E: 同修 → 聊天（右滑，同底栏顺序）", (await navState()).nav === "chat");
   }
 
   /* ---------- F. 阈值：慢滑 30px 不切 ---------- */

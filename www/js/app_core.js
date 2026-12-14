@@ -115,7 +115,7 @@ window.__scrollKeepEnd = (ctx)=>{
  * 负责入场（唯一入场动画所有权不变）。快速连点用序号取消上一张影像。
  * 只对 setNav 生效（一级 Tab / 顶栏路由），不对 142 处 view.innerHTML 机械挂钩；
  * 聊天页含内部滚动与大量节点，退场交回既有 chatmode/inkin 路径，不做影像。 */
-const __PAGE_ORDER = { product: 0, chat: 1, create: 2, me: 3, settings: 3 };
+const __PAGE_ORDER = { product: 0, chat: 1, study: 2, create: 3, me: 4, settings: 4 };
 let __pageGhostSeq = 0, __pageGhostEl = null, __pageGhostTimer = 0;
 function __pageGhostCancel(){
   __pageGhostSeq++;
@@ -210,6 +210,8 @@ if(!__swipeSwap && typeof NAVSWIPE !== "undefined" && NAVSWIPE.cancel) NAVSWIPE.
 if(previousNav !== n && !__swipeSwap) __pageGhost(previousNav, n);
 if(previousNav === "chat" && n !== "chat" && typeof window.twFinish === "function") window.twFinish();
 NAV = n;
+/* 离开同修根/深页时清掉它的返回栈；各页的 __backAction 由各自入口重新登记。 */
+if(previousNav === "study" && n !== "study") __backAction = null;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
 document.body.classList.remove("chatmode","immersive","studymode"); /* P2-1: 切页同时清 immersive, 不留残；v17 同修课堂整屏态一并复位 */
@@ -225,6 +227,14 @@ window.scrollTo(0,0);
 if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
 else if(n==="tasks"){ setNav("distill"); }
 else if(n==="chat"){ tabs.classList.add("hidden"); (CHAT.name||CHAT.mode==="traverse"||CHAT.mode==="group") ? showChat() : showChatPicker(); }
+else if(n==="study"){
+  /* P0-r1：同修升为一级入口。路由由 app_study_router.js 负责；引擎整组按需加载，
+   * 加载失败留在骨架页可重试，迟到回调由导航代次丢弃，不会盖回聊天。 */
+  tabs.classList.add("hidden");
+  titleEl.textContent = "同修"; subEl.textContent = "";
+  if(typeof studyRouteShow === "function") studyRouteShow();
+  else if(typeof showStudy === "function") showStudy();
+}
 else if(n==="traverse"){ tabs.classList.add("hidden"); showTraverse(); }
 else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); showMe(opt);}
 else if(n==="create"){ tabs.classList.add("hidden"); showCreateHub();}
@@ -246,7 +256,11 @@ else if(n==="distill"){
 if(previousNav !== n && !__swipeSwap){ Array.from(view.children || []).forEach(el=>el.classList.add("page-enter")); }
 }
 mainnav.querySelectorAll("button").forEach(b=>
-b.addEventListener("click", ()=>{ setNav(b.dataset.nav); }));
+b.addEventListener("click", ()=>{
+  /* 底栏「同修」永远回到根页「今天」，不保留上次课堂/详情路由。 */
+  if(b.dataset.nav === "study" && typeof openStudy === "function"){ openStudy("today"); return; }
+  setNav(b.dataset.nav);
+}));
 
 async function boot(){
 const D = window.__DATA__;

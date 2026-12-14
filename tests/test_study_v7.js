@@ -364,7 +364,7 @@ t("记录员：日记署名记录员并使用其口吻；无记录员仍署名�
   assert(entry2.body.includes("今天，我陪你把"), "v4 主讲模板不变");
 });
 
-t("界面：有编组显示头像/姓名/角色徽标与发言者；无编组保持 v6 气泡", () => {
+t("界面：编组退到课程设置；课堂仍按发言者显示气泡", () => {
   const env = loadEngine();
   const E = env.E;
   E.start(NOW);
@@ -372,8 +372,13 @@ t("界面：有编组显示头像/姓名/角色徽标与发言者；无编组保
   const page = loadPage(E, env.V, env.store);
   page.renderStudy();
   const html = page.view.innerHTML;
-  ["study-crew-bar", "林冲", "鲁智深", "吴用", "陪练", "考官", "记录员", "主讲", "调整编组", "study-role"].forEach(x =>
-    assert(html.includes(x), "编组界面缺：" + x));
+  /* P0-r1：课堂只挂当前问，编组头像/调整入口不再挤占课堂 DOM。 */
+  assert(!html.includes("study-crew-bar"), "编组栏退出课堂 DOM");
+  assert(html.includes("study-classbar"), "课堂有自己的轻顶栏");
+  ["吴用", "主讲"].forEach(x => assert(html.includes(x), "课堂缺：" + x));
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  ["编组（可选）", "studyRouteCrewSave", "陪练", "考官", "记录员"].forEach(x =>
+    assert(router.includes(x), "课程设置缺编组：" + x));
   assert(html.includes("study-speaker"), "有编组时气泡标发言者");
   const cur = E.load();
   page.__studyUI.sparringKey = E.currentStep(cur).id + ":" + cur.phase;
@@ -392,33 +397,24 @@ t("界面：有编组显示头像/姓名/角色徽标与发言者；无编组保
   assert(html2.includes('<div class="study-tutor">'), "v6 主讲气泡原样");
 });
 
-t("界面：编组面板选择/保存写进进度；无收录时保存只落主讲且不报错", () => {
+t("界面：编组退到课程设置；无收录时保存只落主讲且不报错", () => {
   const env = loadEngine();
   const E = env.E;
   E.start(NOW);
-  const page = loadPage(E, env.V, env.store);
-  page.renderStudy();
-  page.studyCrewStart();
-  assert.equal(page.__studyUI.crewOpen, true);
-  assert(page.view.innerHTML.includes("课堂编组"));
-  assert(page.view.innerHTML.includes("林冲"), "经典收录进入下拉");
-  page.studyCrewPick("sparring", CREW.sparring);
-  page.studyCrewPick("examiner", CREW.examiner);
-  page.studyCrewSave();
-  assert.equal(page.__studyUI.crewOpen, false);
+  /* P0-r1：课堂不再挂编组面板；编组入口在课程设置路由。 */
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  ["studyRouteCrewPick", "studyRouteCrewSave", "编组（可选）", "经典收录", "陪练", "考官", "记录员"]
+    .forEach(x => assert(router.includes(x), "课程设置缺编组：" + x));
+  const r1 = E.setCrew({ sparring: CREW.sparring, examiner: CREW.examiner }, NOW);
+  assert(r1.ok);
   const g = E.crewOf(E.load());
-  assert(g && g.sparring && g.examiner, "面板保存写进进度");
-  assert(page.view.innerHTML.includes("编组已保存"));
-  assert(page.view.innerHTML.includes("study-crew-bar"));
+  assert(g && g.sparring && g.examiner, "保存写进进度");
 
   const none = loadEngine({ classics: false });
   none.E.start(NOW);
-  const page2 = loadPage(none.E, none.V, none.store);
-  page2.studyCrewStart();
-  assert(page2.view.innerHTML.includes("经典收录里还没有角色"));
-  page2.studyCrewSave();
-  assert.equal(none.E.crewOf(none.E.load()), null);
-  assert(page2.view.innerHTML.includes("本课只有主讲"), "无收录保存后明确降级");
+  const r2 = none.E.setCrew({ sparring: CREW.sparring }, NOW);
+  assert(r2.ok && !r2.stored, "无收录保存不报错");
+  assert.equal(none.E.crewOf(none.E.load()), null, "无收录只落主讲");
 });
 
 t("界面：编组姓名转义、考官变式题气泡、无收录不出现编组入口", () => {
@@ -430,19 +426,23 @@ t("界面：编组姓名转义、考官变式题气泡、无收录不出现编�
   const page = loadPage(E, env.V, env.store);
   page.renderStudy();
   assert(!page.view.innerHTML.includes("<img"), "编组姓名必须转义");
-  assert(page.view.innerHTML.includes("&lt;img"), "转义后的姓名可见");
+  const router = fs.readFileSync(WWW + "/js/app_study_router.js", "utf8");
+  assert(router.includes("studyRouteEsc(e.name)") && router.includes("studyRouteEsc(e.id)"),
+    "课程设置下拉候选必须转义");
   assert(page.studyCrewEntryHTML().includes("编组"), "有收录时有编组入口");
 
   const s = E.load();
   s.phase = "exam";
   s.exam = { kpId: "kp1", kpTitle: "主效应 vs 交互", question: "变式题：换个问法？", source: "template", fallback: true, askedAt: NOW };
   E.save(s);
+  page.__studyUI.helpOpen = true;
   page.renderStudy();
   const html = page.view.innerHTML;
-  assert(html.includes("考官变式题"), "考官题标注");
+  /* P0-r1：变式题仍单独发问；进度脚注已退出课堂，只留轻顶栏与对话。 */
+  assert(html.includes("study-exam"), "考官气泡");
   assert(html.includes("变式题：换个问法？"));
   assert(html.includes("模板变式题"), "回退提示");
-  assert(html.includes("study-exam"), "考官气泡");
+  assert(!html.includes("study-foot"), "课堂不再重复进度脚注");
   assert(html.includes('disabled'), "变式题阶段禁用提示/直接讲");
 
   const none = loadEngine({ classics: false });

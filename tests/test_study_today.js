@@ -129,7 +129,7 @@ t("缩范围只改本次 selectedKpIds；归档重开保留旧课次证据", asy
   assert.equal(E.readSession(id).completedAt, 0);
 });
 
-t("书架切片：只渲染三项，显示剩余积压与顺延/缩范围/重开入口", () => {
+t("书架只留一条有上下文的续学链接", () => {
   const data = { index: [{ run_id: "run-a", novel: "书甲", characters: ["林冲"] }] };
   const { E, store } = loadEngine({ data });
   E.startLesson("doe-interaction", NOW);
@@ -140,12 +140,11 @@ t("书架切片：只渲染三项，显示剩余积压与顺延/缩范围/重开
   addReviews(E, id, ["kp1", "kp2", "kp3", "kp4"], NOW);
   const page = loadPage(E, store);
   const html = page.studyShelfCardHTML();
-  assert((html.match(/class="study-today-cont"/g) || []).length <= 3, "最多三条主待办");
-  assert(html.includes("还有"), "显示剩余积压入口");
-  assert(html.includes("studyDeferTask"), "顺延由用户选择");
-  assert(html.includes("studyShrinkTask"), "缩范围由用户选择");
-  assert(html.includes("studyReopenTask"), "归档重开由用户选择");
-  assert(html.includes("到期复习 7 张") || html.includes("复习 7"), "积压数真实");
+  assert.equal((html.match(/class="study-shelf-link"/g) || []).length, 1, "书架只有一条主链接");
+  assert(!html.includes("study-shelf-list"), "不再在书架逐课铺卡");
+  assert(html.includes("studyRouteTaskGo"), "点击直达第一件待办");
+  assert(html.includes("还有"), "余量只给文字链接");
+  assert(html.includes("openStudy('today')"), "余量进同修根页");
 });
 
 (async () => {

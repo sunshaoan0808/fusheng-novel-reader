@@ -84,12 +84,14 @@ t("注册 4 个触摸监听（start/move/end/cancel）", listeners.length === 4
 t("touchmove 可 preventDefault（非 passive）", listeners.find((l) => l.type === "touchmove").opt.passive === false);
 
 /* ---------- 底栏顺序 ---------- */
-t("底栏顺序 = 书架 · 聊天 · 创作 · 我的", N.TABS.join(",") === "product,chat,create,me", N.TABS);
+t("底栏顺序 = 书架 · 聊天 · 同修 · 创作 · 我的", N.TABS.join(",") === "product,chat,study,create,me", N.TABS);
 t("右邻：书架→聊天", N.adjacent("product", 1) === "chat");
-t("右邻：聊天→创作", N.adjacent("chat", 1) === "create");
+t("右邻：聊天→同修", N.adjacent("chat", 1) === "study");
+t("右邻：同修→创作", N.adjacent("study", 1) === "create");
 t("右邻：创作→我的", N.adjacent("create", 1) === "me");
 t("右邻边界：我的没有下一栏", N.adjacent("me", 1) === null);
 t("左邻：我的→创作", N.adjacent("me", -1) === "create");
+t("左邻：同修→聊天", N.adjacent("study", -1) === "chat");
 t("左邻：聊天→书架", N.adjacent("chat", -1) === "product");
 t("左邻边界：书架没有上一栏", N.adjacent("product", -1) === null);
 t("子路由不参与：settings", N.adjacent("settings", 1) === null);

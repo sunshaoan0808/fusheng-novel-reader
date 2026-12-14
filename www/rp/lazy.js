@@ -251,24 +251,18 @@ function installPf6Stubs(){
     };
   }
   if(typeof window.studyShelfCardHTML !== "function"){
+    /* P0-r1：书架只留一条续学链接。引擎未加载时也必须直达「今天」，
+     * 不能再让书架自己读 ND_STUDY（那时它还不存在）。 */
     window.studyShelfCardHTML = function(){
-      var list = [];
       try{
-        if(typeof ND_STUDY === "undefined" || !ND_STUDY || typeof ND_STUDY.lessons !== "function") return "";
-        list = ND_STUDY.lessons() || [];
+        if(!localStorage.getItem("nd_study_activity") && !localStorage.getItem("nd_study_active")
+           && !localStorage.getItem("nd_study_courses")) return "";
       }catch(e){ return ""; }
-      if(!list.length) return "";
-      var line = "点开继续今天的课";
-      try{
-        var d = (typeof ND_STUDY.todayStudy === "function") ? ND_STUDY.todayStudy() : null;
-        if(d && d.due > 0) line = "到期复习 " + (parseInt(d.due, 10) || 0) + " 张";
-        else if(d && d.unfinished) line = "有一课停在半页，接着推完";
-        else if(d && d.habit) line = "今日习惯打卡还没做";
-      }catch(e){}
-      return '<div class="study-today" aria-label="今日同修聚合">'
-        + '<div class="study-today-h"><span class="study-today-t">今日同修</span></div>'
-        + '<button type="button" class="study-shelf" onclick="showStudy()" aria-label="今日同修：'
-        + pf6Esc(line) + '"><span class="study-shelf-line">' + pf6Esc(line) + "</span></button></div>";
+      return '<div class="study-shelf-link-wrap">'
+        + '<button type="button" class="study-shelf-link" onclick="openStudy(\'today\')" aria-label="打开同修今天">'
+        + '<span class="study-shelf-link-k">同修</span>'
+        + '<span class="study-shelf-link-t">看今天做什么 · 接着上次那一问</span>'
+        + '<span class="study-shelf-link-go" aria-hidden="true">›</span></button></div>';
     };
   }
   /* 剧本包入口条（与 fspk_entry.importBarHTML 同形，委托由下方桩接管） */
