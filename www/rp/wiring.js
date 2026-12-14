@@ -373,11 +373,22 @@ var RP_WIRING = (function () {
     return Object.keys(card).length ? card : null;
   }
 
+  function _rules() {
+    try { return (typeof RP_RULES !== "undefined") ? RP_RULES : null; } catch (e) { return null; }
+  }
+  function _emitStateCommit(opts, payload) {
+    var R = _rules();
+    if (!R || typeof R.emit !== "function") return;
+    try { R.emit("state_commit", payload, (opts && (opts.chatId || opts.runId)) || "wiring"); }
+    catch (e) { console.warn('[fusheng]', e && e.message || e); }
+  }
+
   function settleReply(rawText, opts) {
     opts = opts || {};
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
+      _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
       return Promise.resolve(p0);
     }
     var ctx = {
@@ -386,8 +397,12 @@ var RP_WIRING = (function () {
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };
     return orchestrator.settle(ctx).then(function (report) {
-      if (!report) { var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText); return p1; }
-      return {
+      if (!report) {
+        var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText);
+        _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
+        return p1;
+      }
+      var result = {
         cleanText: typeof ctx.cleanText === "string" ? ctx.cleanText : rawText,
         report: report,
         favorChanges: ctx.favorChanges || [],
@@ -398,6 +413,10 @@ var RP_WIRING = (function () {
         stageSnapshot: ctx.stageSnapshot || null,
         sceneCard: sceneCardFrom(ctx)
       };
+      _emitStateCommit(opts, { runId: opts.runId || "", committed: true,
+        favorChanges: result.favorChanges.length, notices: result.notices.length,
+        hasScene: !!result.sceneState, hasCheck: !!result.checkResult });
+      return result;
     });
   }
 

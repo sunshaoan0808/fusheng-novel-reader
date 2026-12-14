@@ -4934,13 +4934,148 @@ function answerTargetSession(now, opts){
   }
   return load() || resume(now);
 }
+function _rules(){
+  try{ return (typeof RP_RULES !== "undefined") ? RP_RULES : null; }catch(e){ return null; }
+}
+function _gateRes(ruleId, ok, opts){
+  var R = _rules();
+  if(R && typeof R.result === "function") return R.result(ruleId, ok, opts);
+  opts = opts || {};
+  return { ok: !!ok, ruleId: ruleId, status: opts.status || (ok ? "allowed" : "blocked"),
+    reason: opts.reason || "", missing: opts.missing || [], evidence: opts.evidence || {},
+    retry: opts.retry || "", at: Date.now() };
+}
+function _attachGate(obj, ruleId, ok, opts){
+  var r = _gateRes(ruleId, ok, opts);
+  obj.ruleId = r.ruleId; obj.status = r.status; obj.reason = r.reason;
+  obj.missing = r.missing; obj.evidence = r.evidence; obj.retry = r.retry; obj.at = r.at;
+  return obj;
+}
+function _note(ruleId, outcome, detail){
+  var R = _rules();
+  if(R && typeof R.note === "function"){ try{ R.note(ruleId, outcome, detail); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+function _emit(type, payload, scope){
+  var R = _rules();
+  if(R && typeof R.emit === "function"){ try{ R.emit(type, payload, scope || "study"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
 function staleAttemptResult(ctx, reason){
   var s = ctx && ctx.lessonId ? readSession(ctx.lessonId) : load();
-  return {
+  var obj = {
     ok: false, stale: true, applied: false, verdict: "unjudged", pendingJudge: true,
     state: s, feedback: reason || "这次判定对应的课次已经变化，结果没有写进当前课堂。",
     prompt: s ? currentPrompt(s) : "", evidenceId: ctx && ctx.evidenceId || ""
   };
+  return _attachGate(obj, "study.submit.stale", false, {
+    reason: obj.feedback, missing: ["当前有效的课次与答案证据"], retry: "restart_submit",
+    evidence: { lessonId: ctx && ctx.lessonId || "", lessonRunId: ctx && ctx.lessonRunId || "",
+      evidenceId: ctx && ctx.evidenceId || "" }
+  });
+}
+function _finishSubmit(r, s, text, now, opts){
+  r = r || { ok: false, judgeSource: "none" };
+  var lessonId = (s && s.lessonId) || (r.state && r.state.lessonId) || (opts && opts.courseId) || "";
+  if(!r.ruleId){
+    if(r.ok){
+      _attachGate(r, "study.submit.accept", true, {
+        reason: "答案已受理", evidence: { lessonId: lessonId, lessonRunId: s && s.lessonRunId || "",
+          verdict: r.verdict || "", judgeSource: r.judgeSource || "" }
+      });
+    } else if(r.verdict === "wrong" || r.verdict === "partial"){
+      _attachGate(r, "study.submit.judge", false, {
+        status: "judged", reason: r.feedback || "答案未通过当前判定",
+        missing: ["符合当前知识点的答案"], retry: "retry_answer",
+        evidence: { lessonId: lessonId, verdict: r.verdict, judgeSource: r.judgeSource || "rule",
+          stepId: (s && currentStep(s)) ? currentStep(s).id : "" }
+      });
+    } else if(r.timedOut || r.pendingJudge || r.verdict === "unjudged"){
+      _attachGate(r, "study.submit.judge-unavailable", false, {
+        reason: r.feedback || "模型判分尚未完成",
+        missing: ["模型判分完成"], retry: "retry_later",
+        evidence: { lessonId: lessonId, attemptId: r.attemptId || "", verdict: r.verdict || "unjudged" }
+      });
+    } else {
+      _attachGate(r, "study.submit", false, {
+        reason: r.feedback || "提交未受理", missing: ["满足提交条件"], retry: "check_state",
+        evidence: { lessonId: lessonId }
+      });
+    }
+  }
+  var outcome = (r.status === "blocked") ? "blocked" : "hit";
+  _note(r.ruleId, outcome, { lessonId: lessonId, status: r.status, reason: r.reason,
+    missing: r.missing, retry: r.retry, verdict: r.verdict || "", stale: !!r.stale, busy: !!r.busy });
+  _emit("study_submit", { lessonId: lessonId, ok: !!r.ok, ruleId: r.ruleId, status: r.status,
+    reason: r.reason, missing: r.missing, retry: r.retry, verdict: r.verdict || "",
+    judgeSource: r.judgeSource || "", stale: !!r.stale, busy: !!r.busy,
+    text: String(text == null ? "" : text).slice(0, 120) }, lessonId || "study");
+  return r;
+}
+/* 纯诊断：不开始课次、不写状态、不写审计；回答“这次提交为何不能进行/缺什么”。 */
+function explainSubmit(lessonId, text, now, opts){
+  opts = opts || {};
+  var courseId = opts.courseId || lessonId;
+  if(opts.courseId && !lessonById(opts.courseId)){
+    return _gateRes("study.submit.course-missing", false, {
+      reason: "课程不存在或已经被删除，答案没有写入。",
+      missing: ["存在且未删除的课程"], retry: "pick_course",
+      evidence: { lessonId: String(opts.courseId) }
+    });
+  }
+  var s = courseId ? readSession(courseId) : load();
+  if(!s || !currentStep(s)){
+    return _gateRes("study.submit.no-session", false, {
+      reason: "这门课还没有知识点，请先抽取生成课程。",
+      missing: ["已开始且含知识点的课次"], retry: "start_lesson",
+      evidence: { lessonId: courseId || "" }
+    });
+  }
+  if(opts.lessonRunId && s.lessonRunId !== String(opts.lessonRunId)){
+    return _gateRes("study.submit.stale", false, {
+      reason: "要提交的课次已经不是当前进度，答案没有写入。",
+      missing: ["当前有效的课次"], retry: "restart_submit",
+      evidence: { lessonId: s.lessonId, lessonRunId: String(opts.lessonRunId), currentRunId: s.lessonRunId }
+    });
+  }
+  var key = attemptKeyOf(s);
+  if(judgeLocks[key]){
+    return _gateRes("study.submit.judge-busy", false, {
+      reason: "正在判定上一个答案，请稍等。",
+      missing: ["上一次判分完成"], retry: "wait_judge",
+      evidence: { lessonId: s.lessonId, attemptId: judgeLocks[key].attemptId || "" }
+    });
+  }
+  if(runDone(s)){
+    return _gateRes("study.submit.complete", false, {
+      reason: "这一课已经学完，可以去看课后卡或等复习到期。",
+      missing: ["新一轮课次（本课已学完）"], retry: "after_card_or_review",
+      evidence: { lessonId: s.lessonId, lessonRunId: s.lessonRunId, phase: s.phase }
+    });
+  }
+  if(lessonOf(s).goalType === "habit"){
+    return _gateRes("study.submit.habit", false, {
+      reason: "这是习惯目标：点「今日打卡」记录今天，不用提交答案。",
+      missing: ["今日打卡（习惯目标不走答案提交）"], retry: "habit_checkin",
+      evidence: { lessonId: s.lessonId, goalType: "habit" }
+    });
+  }
+  if(!String(text == null ? "" : text).trim()){
+    var st0 = currentStep(s);
+    return _gateRes("study.submit.empty", false, {
+      reason: "先写下你的答案，再提交。",
+      missing: ["非空答案文本"], retry: "write_answer",
+      evidence: { lessonId: s.lessonId, phase: s.phase, stepId: st0 ? st0.id : "" }
+    });
+  }
+  var evs = s.evidence || [];
+  var last = evs[evs.length - 1] || null;
+  var step = currentStep(s);
+  return _gateRes("study.submit.accept", true, {
+    reason: "可提交", evidence: {
+      lessonId: s.lessonId, lessonRunId: s.lessonRunId, phase: s.phase,
+      kpId: currentKp(s) ? currentKp(s).id : "", stepId: step ? step.id : "",
+      pendingJudge: !!(last && last.pendingJudge), lastVerdict: last ? (last.verdict || "") : ""
+    }
+  });
 }
 function beginAttempt(s, step, text, phase, ctx, now){
   var ev = findAttemptEvidence(s, ctx.attemptId);
@@ -4995,23 +5130,38 @@ function answer(text, now, opts){
   opts = opts || {};
   var s = answerTargetSession(now, opts);
   if(!s){
-    if(opts.courseId)
-      return Promise.resolve({ ok: false, stale: true, applied: false, state: null, judgeSource: "none",
-        feedback: "课程不存在或已经被删除，答案没有写入。" });
-    return Promise.resolve({ ok: false, state: null, judgeSource: "none",
-      feedback: "这门课还没有知识点，请先抽取生成课程。" });
+    if(opts.courseId){
+      var miss = _attachGate({ ok: false, stale: true, applied: false, state: null, judgeSource: "none",
+        feedback: "课程不存在或已经被删除，答案没有写入。" }, "study.submit.course-missing", false, {
+        reason: "课程不存在或已经被删除，答案没有写入。",
+        missing: ["存在且未删除的课程"], retry: "pick_course",
+        evidence: { lessonId: String(opts.courseId) }
+      });
+      return Promise.resolve(_finishSubmit(miss, null, text, now, opts));
+    }
+    var nos = _attachGate({ ok: false, state: null, judgeSource: "none",
+      feedback: "这门课还没有知识点，请先抽取生成课程。" }, "study.submit.no-session", false, {
+      reason: "这门课还没有知识点，请先抽取生成课程。",
+      missing: ["已开始且含知识点的课次"], retry: "start_lesson", evidence: {}
+    });
+    return Promise.resolve(_finishSubmit(nos, null, text, now, opts));
   }
   if(opts.lessonRunId && s.lessonRunId !== String(opts.lessonRunId))
-    return Promise.resolve(staleAttemptResult({ lessonId: s.lessonId, lessonRunId: String(opts.lessonRunId) },
-      "要提交的课次已经不是当前进度，答案没有写入。"));
+    return Promise.resolve(_finishSubmit(staleAttemptResult({ lessonId: s.lessonId, lessonRunId: String(opts.lessonRunId) },
+      "要提交的课次已经不是当前进度，答案没有写入。"), s, text, now, opts));
   var key = attemptKeyOf(s);
   if(judgeLocks[key]){
     var cur = readSession(s.lessonId) || s;
-    return Promise.resolve({
+    var busy = _attachGate({
       ok: false, busy: true, state: cur,
       feedback: "正在判定上一个答案，请稍等。",
       prompt: cur ? currentPrompt(cur) : ""
+    }, "study.submit.judge-busy", false, {
+      reason: "正在判定上一个答案，请稍等。",
+      missing: ["上一次判分完成"], retry: "wait_judge",
+      evidence: { lessonId: s.lessonId, attemptId: judgeLocks[key].attemptId || "" }
     });
+    return Promise.resolve(_finishSubmit(busy, s, text, now, opts));
   }
   var course = lessonById(s.lessonId) || {};
   var attemptId = opts.attemptId || newAttemptId(now);
@@ -5037,7 +5187,7 @@ function answer(text, now, opts){
     return abandonAttempt(ctx, now, e);
   }).then(function(r){
     releaseJudgeLock(key, attemptId);
-    return r;
+    return _finishSubmit(r, readSession(ctx.lessonId) || s, text, now, opts);
   }, function(e){
     releaseJudgeLock(key, attemptId);
     throw e;
@@ -5074,7 +5224,12 @@ function answerInner(text, now, ctx){
   now = now || Date.now();
   var s = ctx ? readSession(ctx.lessonId) : resume(now);
   if(!s || !currentStep(s))
-    return Promise.resolve({ ok: false, state: s, judgeSource: "none", feedback: "这门课还没有知识点，请先抽取生成课程。" });
+    return Promise.resolve(_attachGate({ ok: false, state: s, judgeSource: "none",
+      feedback: "这门课还没有知识点，请先抽取生成课程。" }, "study.submit.no-session", false, {
+      reason: "这门课还没有知识点，请先抽取生成课程。",
+      missing: ["已开始且含知识点的课次"], retry: "start_lesson",
+      evidence: { lessonId: ctx && ctx.lessonId || "" }
+    }));
   if(ctx && s.lessonRunId !== ctx.lessonRunId)
     return Promise.resolve(staleAttemptResult(ctx, "这次作答对应的课次已经变化，答题没有写入。"));
   if(ctx){
@@ -5098,15 +5253,32 @@ function answerInner(text, now, ctx){
     }
   }
   if(runDone(s)){
-    return Promise.resolve({ ok: false, complete: true, state: s, judgeSource: "none", feedback: "这一课已经学完，可以去看课后卡或等复习到期。" });
+    return Promise.resolve(_attachGate({ ok: false, complete: true, state: s, judgeSource: "none",
+      feedback: "这一课已经学完，可以去看课后卡或等复习到期。" }, "study.submit.complete", false, {
+      reason: "这一课已经学完，可以去看课后卡或等复习到期。",
+      missing: ["新一轮课次（本课已学完）"], retry: "after_card_or_review",
+      evidence: { lessonId: s.lessonId, lessonRunId: s.lessonRunId, phase: s.phase }
+    }));
   }
   if(lessonOf(s).goalType === "habit")
-    return Promise.resolve({ ok: false, habit: true, state: s, judgeSource: "none",
-      feedback: "这是习惯目标：点「今日打卡」记录今天，不用提交答案。", prompt: currentPrompt(s) });
+    return Promise.resolve(_attachGate({ ok: false, habit: true, state: s, judgeSource: "none",
+      feedback: "这是习惯目标：点「今日打卡」记录今天，不用提交答案。", prompt: currentPrompt(s) },
+      "study.submit.habit", false, {
+        reason: "这是习惯目标：点「今日打卡」记录今天，不用提交答案。",
+        missing: ["今日打卡（习惯目标不走答案提交）"], retry: "habit_checkin",
+        evidence: { lessonId: s.lessonId, goalType: "habit" }
+      }));
   /* 空答案连 LLM 都不发：否则一句空串也可能被判 correct。 */
-  if(!String(text == null ? "" : text).trim())
-    return Promise.resolve({ ok: false, state: s, verdict: "wrong", judgeSource: "rule",
-      llmTried: false, feedback: "先写下你的答案，再提交。", prompt: currentPrompt(s) });
+  if(!String(text == null ? "" : text).trim()){
+    var _st0 = currentStep(s);
+    return Promise.resolve(_attachGate({ ok: false, state: s, verdict: "wrong", judgeSource: "rule",
+      llmTried: false, feedback: "先写下你的答案，再提交。", prompt: currentPrompt(s) },
+      "study.submit.empty", false, {
+        reason: "先写下你的答案，再提交。",
+        missing: ["非空答案文本"], retry: "write_answer",
+        evidence: { lessonId: s.lessonId, phase: s.phase, stepId: _st0 ? _st0.id : "" }
+      }));
+  }
   if(s.phase === "exam" && s.exam) return answerExam(s, text, now);
   var step = currentStep(s);
   var phase = s.phase === "verify" ? "verify" : "ask";
@@ -8727,6 +8899,7 @@ return {
   totalSteps: totalSteps,
   kpStateOf: kpStateOf,
   answer: answer,
+  explainSubmit: explainSubmit,
   hint: hint,
   explain: explain,
   setTutor: setTutor,

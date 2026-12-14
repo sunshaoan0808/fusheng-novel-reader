@@ -164,24 +164,105 @@ function nodeMatch(node, text){
   for(var i = 0; i < keys.length; i++) if(pool[keys[i]]) return true;
   return false;
 }
-function canAdvance(state, nodeId, text, opts){
-  opts = opts || {};
-  if(!state || !nodeId) return { ok: true, reason: "no-node" };
-  var node = nodeById(state.runId, nodeId);
-  if(!node) return { ok: true, reason: "no-node" };
-  if(node.execution !== "foreground") return { ok: true, reason: "background" };
-  if(opts.fromOption) return { ok: true, reason: "option" };
-  if(nodeMatch(node, text)) return { ok: true, reason: "match" };
-  var waits = state.waitRounds || (state.waitRounds = {});
-  var n = (waits[nodeId] || 0) + 1;
-  if(n >= ADVANCE_MAX_WAIT){
-    delete waits[nodeId];
-    save(state);
-    return { ok: true, reason: "forced", waited: n };
+function _matchedTokens(node, text){
+  if(!node) return [];
+  var tb = _bigrams(text), keys = Object.keys(tb);
+  if(!keys.length) return [];
+  var pool = _bigrams(node.title || "");
+  (node.conditions || []).forEach(function(c){
+    var b = _bigrams(_condText(c));
+    for(var k in b) pool[k] = 1;
+  });
+  if(!Object.keys(pool).length){
+    var ib = _bigrams(node.intent || "");
+    for(var k2 in ib) pool[k2] = 1;
   }
-  waits[nodeId] = n;
-  save(state);
-  return { ok: false, reason: "waiting", waited: n };
+  return keys.filter(function(k){ return !!pool[k]; }).slice(0, 8);
+}
+function _rules(){
+  try{ return (typeof RP_RULES !== "undefined") ? RP_RULES : null; }catch(e){ return null; }
+}
+function _res(ruleId, ok, opts){
+  var R = _rules();
+  if(R && typeof R.result === "function") return R.result(ruleId, ok, opts);
+  opts = opts || {};
+  return { ok: !!ok, ruleId: ruleId, status: opts.status || (ok ? "allowed" : "blocked"),
+    reason: opts.reason || "", missing: opts.missing || [], evidence: opts.evidence || {},
+    retry: opts.retry || "", at: Date.now() };
+}
+/* 与 canAdvance 共用同一条求值路径；apply=false 时纯诊断、不写状态不落盘不审计。 */
+function _advanceEval(state, nodeId, text, opts, apply){
+  opts = opts || {};
+  var ruleId = "plotrun.advance";
+  if(!state || !nodeId)
+    return _res(ruleId, true, { reason: "no-node", status: "allowed",
+      evidence: { nodeId: nodeId || null, runId: state && state.runId || null } });
+  var node = nodeById(state.runId, nodeId);
+  if(!node)
+    return _res(ruleId, true, { reason: "no-node", status: "allowed",
+      evidence: { nodeId: nodeId, runId: state.runId || null, nodeFound: false } });
+  var base = { nodeId: node.id, title: node.title || "", stageId: node.stageId || state.stageId || "",
+    execution: node.execution || "" };
+  if(node.execution !== "foreground")
+    return _res(ruleId, true, { reason: "background", status: "allowed", evidence: base });
+  if(opts.fromOption)
+    return _res(ruleId, true, { reason: "option", status: "allowed",
+      evidence: Object.assign({}, base, { source: "option" }) });
+  var matched = _matchedTokens(node, text);
+  if(matched.length)
+    return _res(ruleId, true, { reason: "match", status: "allowed",
+      evidence: Object.assign({}, base, { source: "match", matched: matched }) });
+  var waits = state.waitRounds;
+  var n = ((waits && waits[nodeId]) || 0) + 1;
+  if(n >= ADVANCE_MAX_WAIT){
+    if(apply){
+      if(state.waitRounds) delete state.waitRounds[nodeId];
+      save(state);
+    }
+    return _res(ruleId, true, { reason: "forced", status: "forced", waited: n,
+      evidence: Object.assign({}, base, {
+        waited: n, maxWait: ADVANCE_MAX_WAIT, deadlockGuard: true, forced: true,
+        nextAction: "达到等待上限，死锁保险强制放行（不代表玩家完成了节点）"
+      }) });
+  }
+  if(apply){
+    if(!state.waitRounds) state.waitRounds = {};
+    state.waitRounds[nodeId] = n;
+    save(state);
+  }
+  var conds = (node.conditions || []).map(function(c){ return _condText(c); }).filter(Boolean);
+  var r = _res(ruleId, false, {
+    reason: "waiting", status: "blocked", waited: n,
+    missing: ["玩家行动与节点标题或触发条件匹配（至少一个 2 字中文片段重叠），或点选剧情选项卡"],
+    retry: "player_action_or_option",
+    evidence: Object.assign({}, base, {
+      waited: n, maxWait: ADVANCE_MAX_WAIT, remaining: ADVANCE_MAX_WAIT - n,
+      matched: [], conditions: conds.slice(0, 6), deadlockGuard: false,
+      nextAction: "继续等待玩家行动；再等 " + (ADVANCE_MAX_WAIT - n) + " 轮未命中将触发死锁保险强制放行"
+    })
+  });
+  if(apply) r.waited = n;
+  return r;
+}
+/* 纯诊断：假设这次推进会发生什么、缺什么（不修改 state、不落盘、不写审计）。 */
+function explainAdvance(state, nodeId, text, opts){
+  return _advanceEval(state, nodeId, text, opts, false);
+}
+function canAdvance(state, nodeId, text, opts){
+  var r = _advanceEval(state, nodeId, text, opts, true);
+  var R = _rules();
+  var isFg = r && r.evidence && r.evidence.execution === "foreground";
+  if(isFg && R){
+    try{
+      var outcome = r.ok ? "hit" : "blocked";
+      R.note(r.ruleId, outcome, { runId: state && state.runId, stageId: state && state.stageId,
+        nodeId: nodeId, reason: r.reason, waited: r.waited || 0 });
+      if(typeof R.emit === "function")
+        R.emit("plot_advance_attempt", { runId: state && state.runId, stageId: state && state.stageId,
+          nodeId: nodeId, result: r }, (state && state.id) || (state && state.runId) || "plotrun");
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return r;
 }
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
@@ -515,7 +596,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
