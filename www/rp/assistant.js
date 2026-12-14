@@ -1392,10 +1392,22 @@ function mergeCommands(){
       n++;
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  importToolReg();
   return n;
 }
+/* 统一工具注册表 (2026-12-15 feat/assistant-cli-all)：toolreg.js 在时，把 TOOLS 收编进
+ * RP_TOOLREG（补 schema/分类/权限/确认策略并写回各工具对象）；不在时维持旧行为。 */
+function importToolReg(){
+  try{
+    if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.importLegacy === "function")
+      RP_TOOLREG.importLegacy(TOOLS);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 mergeCommands();
+importToolReg();
 function toolCatalog(){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.catalog === "function")
+    return RP_TOOLREG.catalog();
   return Object.keys(TOOLS).map(function(n){
     var t = TOOLS[n];
     var tag = t.ro ? "（只读）" : t.plan ? "（计划）" : t.ask ? "（提问）" : "（写操作，要用户确认）";
@@ -1404,6 +1416,10 @@ function toolCatalog(){
 }
 
 function toolSchemas(){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.schemas === "function"){
+    var ss = RP_TOOLREG.schemas();
+    if(ss.length) return ss;
+  }
   return Object.keys(TOOLS).filter(function(n){ return TOOLS[n].run || TOOLS[n].ask || TOOLS[n].plan; })
     .map(function(n){
       var t = TOOLS[n];
@@ -1411,6 +1427,22 @@ function toolSchemas(){
         description: t.desc + " 参数格式: " + t.args,
         parameters: {type: "object", properties: {}, additionalProperties: true}}};
     });
+}
+/* 工具权限/确认策略：优先注册表；旧表工具按 ro/危险名单兜底 */
+function toolPolicy(name){
+  var t = TOOLS[name] || {};
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.policyOf === "function"){
+    var p = RP_TOOLREG.policyOf(name);
+    if(p) return p;
+  }
+  if(t.ro || t.ask || t.plan) return {perm: "read", confirm: "none"};
+  return {perm: "write", confirm: "confirm"};
+}
+/* 参数校验：注册表在时按 schema 归一类型并查必填/枚举；不在时原样放行 */
+function toolValidate(name, args){
+  if(typeof RP_TOOLREG !== "undefined" && RP_TOOLREG && typeof RP_TOOLREG.validate === "function")
+    return RP_TOOLREG.validate(name, args);
+  return {ok: true, args: args || {}};
 }
 
 /* ================= Agent 引擎 ================= */
@@ -1458,7 +1490,8 @@ function buildSystem(ctx){
     "工具结果会以 [工具结果·名] 回给你，你再继续调下一个工具或给最终答复。最终答复不要带工具块。",
     "标「系统预取」的工具结果是系统按用户问题预先查好的（进度/现场/伏笔/大纲），直接使用，不要重复查询同名工具；缺什么再补查。",
     "用户没指明书/角色时，默认用下面快照里的当前上下文；上下文不对再问用户。",
-    "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。",
+    "写操作你只负责提出，系统会弹确认卡给用户；被取消时顺势换方案，不要重复提同一个操作。标「危险操作」的工具（删除/清空类，不可撤销）系统会要求用户二次确认，你照常提出即可，不要替用户决定。",
+    "不确定某功能有没有工具、或忘了参数格式时，先调 tools_list（可带 category）看目录，再调用；不要凭印象编造工具名。",
     "【纪律】写之前先用只读工具看清现状（系统会拦截没读就写的提案）；执行后结果里带「复核」行，复核说未生效就如实告诉用户。",
     "【你能改的】世界书自建条目能增、能改、能删（蒸馏条目是管线数据才改不了）；角色卡字段自创卡直改、原著卡也能改——走本地覆盖层（原著数据不动、立即生效、可撤销），补 ooc_redline 红线就用 edit_card_field。这些都别再说做不到、别让用户去页面手动改。",
     "请求有实质歧义、选错代价大时，先用 ask_user 出一张问题卡（带推荐项）再动手；小事别问。",
@@ -1886,7 +1919,14 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       }
       if(tool.plan){ handlePlanCall(call, hooks); continue; }
       if(!tool.ro){
-        var req = READ_REQ[call.name];
+        var vres = toolValidate(call.name, call.args || {});
+        if(!vres.ok){
+          pushResult(call.name, "【参数错误】" + vres.errors.join("；") + "。按 " + (tool.args || "") + " 重发。");
+          continue;
+        }
+        call.args = vres.args;
+        var pol = toolPolicy(call.name);
+        var req = READ_REQ[call.name] || tool.readReq || null;
         if(req && !req.some(function(r){ return readDone[r]; })){
           disciplineHit = true;
           pushResult(call.name, "【纪律拦截】这个写操作要先看清现状：先调用 " + req.join(" 或 ") +
@@ -1896,7 +1936,8 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         var diffs = [];
         try{ diffs = (PREVIEWS[call.name] ? PREVIEWS[call.name](call.args || {}, ctx || {}) : []) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         pendingAction = {name: call.name, args: call.args || {},
-          summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs};
+          summary: tool.summary ? tool.summary(call.args || {}) : call.name, diffs: diffs,
+          perm: pol.perm, confirm: pol.confirm};
         for(var cj = ci + 1; cj < calls.length; cj++)
           pushResult(calls[cj].name || "tool", "排在这个写操作之后，本轮先停下，等用户确认后再继续。");
         return {text: pre, pending: pendingAction};
@@ -1909,9 +1950,12 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       }
       readDone[call.name] = 1;
       if(hooks && hooks.onTool) hooks.onTool(call.name, tool.summary ? tool.summary(call.args || {}) : call.name);
-      var out;
-      try{ out = await tool.run(call.args || {}, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
-      catch(e){ out = "工具出错：" + (e && e.message || e); }
+      var out, vres2 = toolValidate(call.name, call.args || {});
+      if(!vres2.ok) out = "【参数错误】" + vres2.errors.join("；") + "。按 " + (tool.args || "") + " 重发。";
+      else{
+        try{ out = await tool.run(vres2.args, ctx || {}); readCache[rkey] = String(out == null ? "" : out); }
+        catch(e){ out = "工具出错：" + (e && e.message || e); }
+      }
       pushResult(call.name, out);
     }
     /* 防剧透收束：连撞三回锁就别再试了——锁着的换任何工具都查不到（评估集 Q3
@@ -1966,9 +2010,16 @@ async function chat(text, cfg, callChat, ctx, hooks){
   return rr;
 }
 
-async function execPending(cfg, callChat, ctx, hooks){
+async function execPending(cfg, callChat, ctx, hooks, opts){
   if(!pendingAction) return {text: "没有待执行的操作。"};
-  var p = pendingAction; pendingAction = null;
+  var p = pendingAction;
+  /* 危险操作二次确认 (2026-12-15)：confirm=double 的工具必须由 UI 二次确认后带 opts.double 才执行；
+   * 直接调 execPending 不带标记一律拒绝，pending 保留等用户再确认或取消。 */
+  if(p.confirm === "double" && !(opts && opts.double)){
+    pushResult(p.name, "【系统拦截】「" + p.summary + "」是危险操作（不可自动撤销），需要用户在改动单上二次确认后才会执行。先向用户说明后果，等用户确认。");
+    return {text: "这是危险操作，需要在改动单上再点一次「确认执行」才会真正执行。", pendingKept: 1};
+  }
+  pendingAction = null;
   var tool = TOOLS[p.name], out;
   var snap = null;
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2080,5 +2131,7 @@ return {
   detectCreateIntent: function(){ return null; },
   _tools: TOOLS,
   _mergeCommands: mergeCommands,
+  _policy: toolPolicy,
+  _pending: function(){ return pendingAction; },
 };
 })();

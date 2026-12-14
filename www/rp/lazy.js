@@ -42,7 +42,9 @@ var GROUPS = {
     "js/fspk_book.js"
   ],
   assistant: [
+    "rp/toolreg.js",
     "rp/commands.js",
+    "rp/tools_ext.js",
     "rp/assistant.js"
   ],
   backup: [

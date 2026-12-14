@@ -1593,7 +1593,7 @@ function list(){
    * 命令仍在 REG 里可用 get()/ids() 访问，只是不并入 TOOLS，保持一期 57 个工具。 */
   var noLazy = !(typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureGroup === "function");
   return Object.keys(REG).map(function(k){ return REG[k]; }).filter(function(c){
-    return !(noLazy && (c._distill || c._p3));
+    return !(noLazy && (c._distill || c._p3 || c._ext));
   });
 }
 function get(id){ return REG[id] || null; }

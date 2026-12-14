@@ -2037,6 +2037,9 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_confirm{ margin-bottom:10px; max-width:85%; padding:10px 12px; border:1px solid var(--gold); border-radius:var(--r-s); background:var(--card); }
 .asst_confirm_t{ font-size:calc(13px * var(--fs)); line-height:1.5; margin-bottom:8px; }
 .asst_confirm_row{ display:flex; gap:8px; }
+/* 危险操作改动单 (2026-12-15): 红框 + 后果说明; 第一次点「执行…」变成「再次确认执行」 */
+.asst_confirm.danger{ border-color:var(--red, #c0392b); }
+.asst_confirm_warn{ font-size:calc(12px * var(--fs)); line-height:1.5; color:var(--red, #c0392b); margin:-2px 0 8px; }
 .asst_diff{ font-size:calc(12px * var(--fs)); color:var(--muted); padding:2px 0; }
 .asst_diff_k{ color:var(--gold); margin-right:6px; }
 .asst_diff_from{ text-decoration:line-through; opacity:.75; }

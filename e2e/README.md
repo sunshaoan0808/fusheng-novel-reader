@@ -137,3 +137,9 @@ bash e2e/run-parallel.sh
 直接以 `file://` 打开 `www/index.html`（真机 WebView 的现场：fetch 不支持 file: 协议），
 覆盖 ① 时序检索日历经 `<script>` 懒加载、往事块真的进 prompt、失败时静默降级不弹提示/不重试；
 ② 聊天背景立绘与角色页立绘按原画显示（无 inv/light 反相或做旧滤镜）。
+
+小助手统一工具注册表冒烟：`bash e2e/run-assttools.sh`（2026-12-15 feat/assistant-cli-all）。
+真实 Chromium 打开小助手后核对 RP_TOOLREG 已加载、116 个工具都有 schema/权限/确认策略、
+危险名单 11 条；脚本化模型提出 `clear_chat_history`（危险）→ 红框改动单 → 第一次点只变成
+「再次确认执行」且聊天记录未动 → 第二次点才清空；普通写工具 `set_theme` 仍一次确认即执行；
+模型用 `tools_list` 按域列目录。工具清单见 `docs/assistant-tools.md`。
