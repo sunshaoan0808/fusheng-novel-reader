@@ -94,12 +94,12 @@ document.body.appendChild(sh);
 }
 const isAI = m.role === "assistant";
 const canPin = CHAT.mode === "single";
-const rewritable = isAI && m.content.indexOf("⚠️")!==0 && m.content.indexOf("【OOC")!==0 && m.content.indexOf("（已停止")!==0;
+const rewritable = isAI && String(m.content || "").indexOf("⚠️")!==0 && String(m.content || "").indexOf("【OOC")!==0 && String(m.content || "").indexOf("（已停止")!==0;
 const prev = String(m.content).replace(/<[^>]*>/g, "").slice(0, 40);
 const item = (fn, ic, label, danger)=>
 `<button class="msitem${danger?" danger":""}" onclick="${fn}">${icon(ic,16)} ${label}</button>`;
 const close = "msgSheet(false);";
-sh.innerHTML = `<div class="mshandle"></div><div class="msprev">${esc(prev)}${m.content.length>40?"…":""}</div>`
+sh.innerHTML = `<div class="mshandle"></div><div class="msprev">${esc(prev)}${String(m.content || "").length>40?"…":""}</div>`
 + (canPin ? item(close+`pinChatMsg(${jq(idx)})`, "pin", "Pin 为长期记忆") : "")
 + (isAI ? item(close+`rateMsg(${jq(idx)},1)`, "thumb-up", m.rating===1?"已赞同":"赞同")
 + item(close+`rateMsg(${jq(idx)},-1)`, "thumb-down", m.rating===-1?"已反对":"反对") : "")
@@ -124,8 +124,12 @@ try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx]; if(!m) return;
 achvUnlock("edit_1");
 if(m.role !== "user"){
+revertMessageFavor(m);
 // AI 消息: 只改文本, 不触发重生成; 保留 swipe 变体数组/评分
 m.content = nv;
+m.candidates = Array.isArray(m.candidates) ? m.candidates : [nv];
+m.ci = Math.max(0, Math.min(m.candidates.length - 1, Number(m.ci) || 0));
+m.candidates[m.ci] = nv;
 saveHist(k, h); renderChat();
 return;
 }

@@ -50,6 +50,22 @@ function currentMemSnap(){
   if(!c || typeof RP_MEM === "undefined" || !RP_MEM.get) return null;
   try{ return cloneSnap(RP_MEM.get(c.runId, c.name)); }catch(e){ return null; }
 }
+function currentSingleSnap(){
+if(CHAT.mode !== "single") return null;
+return {favor: typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : null,
+  relations: typeof AGENT_RELATIONS !== "undefined" ? cloneSnap(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name)) : null,
+  world: typeof RP_WORLDSIM !== "undefined" ? cloneSnap(RP_WORLDSIM.get(chatHistKey())) : null,
+  scene: typeof getSceneText === "function" ? getSceneText() : "",
+  stage: typeof RP_STAGE !== "undefined" ? cloneSnap(RP_STAGE.getSel(CHAT.runId, CHAT.name)) : null};
+}
+function restoreSingleSnap(s){
+const v = s.single; if(!v || CHAT.mode !== "single") return;
+if(typeof v.favor === "number" && typeof RP_WIRING !== "undefined") RP_WIRING.setFavor(CHAT.runId, CHAT.name, v.favor);
+if(Array.isArray(v.relations) && typeof AGENT_RELATIONS !== "undefined") AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneSnap(v.relations));
+if(typeof RP_WORLDSIM !== "undefined") RP_WORLDSIM.save(chatHistKey(), cloneSnap(v.world));
+if(typeof setSceneText === "function") setSceneText(v.scene || "");
+if(typeof RP_STAGE !== "undefined") RP_STAGE.setSel(CHAT.runId, CHAT.name, typeof v.stage === "string" ? v.stage : (v.stage && v.stage.stageId || ""));
+}
 function currentTravSnap(){
   if(CHAT.mode !== "traverse" || !CHAT.travId) return null;
   const out = {plotrunId: null, plotrun: null, ws: null};
@@ -363,6 +379,7 @@ const slot = {id: Date.now(), name: "自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: _bkHist,
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
+single: currentSingleSnap(),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
@@ -410,7 +427,7 @@ const slot = {id: id, name: (name||"").trim() || ("存档"+(ss.length+1)), ts: D
 parentId: getBranchSrc()[k] || null, /* P1-5: 记录分支来源 */
 history: _svHist,
 mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap(),
-trav: currentTravSnap(),
+trav: currentTravSnap(), single: currentSingleSnap(),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
@@ -437,7 +454,7 @@ ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: current,
 mem: currentMemSnap(),
-trav: currentTravSnap(),
+trav: currentTravSnap(), single: currentSingleSnap(),
 plot: getPlot()});
 if(typeof savesPrune === "function") savesPrune(ss, snapshotId); /* B7 上限裁剪 */
 const sk = savesKey(), raw = JSON.stringify(ss);
@@ -447,10 +464,12 @@ if(savesStoreGet(sk) !== raw) throw new Error("snapshot write verification faile
 backedUp = true;
 }catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。"); return; }
 }
+const legacyNote = CHAT.mode === "single" && !s.single ? "<br>此旧存档未包含好感、关系与场景快照，这些状态会保留当前值。" : "";
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
-if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
+if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
 saveHist(k, s.history || []);
 restoreSaveMemory(s);
+restoreSingleSnap(s);
 restoreSaveTrav(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
@@ -586,19 +605,21 @@ const slot = {id: id, name: "回溯分支·" + nm, ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* 复用平行存档分支机制：链向当前分支源 */
 history: tail,
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
+single: currentSingleSnap(),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 const stateR = restoreStateForRewind(h, idx);
+if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
 saveHist(k, h.slice(0, idx + 1));
 setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
 rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。"
   + (stateR && stateR.restored
       ? "记忆/好感/关系已回退到该节点。"
-      : "（该节点没有状态快照，记忆/好感/关系未回退）"));
+      : "（该节点没有状态快照，好感已按消息撤销；记忆/关系未回退）"));
 try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = async (id)=>{

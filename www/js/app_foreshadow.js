@@ -413,10 +413,18 @@ window.copyMsg = (idx)=>{
 const h = getHistSafe(chatHistKey());
 copyText(h[idx].content);
 };
+function revertMessageFavor(m){
+if(!m || !m.wire || typeof RP_WIRING === "undefined") return;
+(m.wire.favorChanges || []).forEach(ch => {
+  RP_WIRING.setFavor(CHAT.runId, ch.name, RP_WIRING.favorOf(CHAT.runId, ch.name) - (Number(ch.delta) || 0));
+});
+m.wire.favorChanges = [];
+}
 window.delMsg = (idx)=>{
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+revertMessageFavor(h[idx]);
 h.splice(idx, 1);
 saveHist(k, h); renderChat();
 };

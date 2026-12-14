@@ -391,6 +391,8 @@ e3 = apexW ? RP_APEX.capLogical(pruneEvents(e3, EVENT3_MAX), EVENT3_MAX) /* #10 
 (o.record || []).forEach(function(g){
 g = String(g || "").slice(0, 120);
 if(!g) return;
+var view = apexW ? RP_APEX.latestOf(r3) : r3;
+if(view.some(function(r){ return r && String(r.gist || "").trim() === g.trim(); })) return;
 if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), {gist: g,
 msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null}, true));
 else r3.push({id: nextStoreId(r3), gist: g,

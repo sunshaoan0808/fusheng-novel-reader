@@ -736,8 +736,8 @@ updateSearchBar();
 }
 let lastAI = -1;
 h.forEach((m, i)=>{
-if(m.role==="assistant" && m.content.indexOf("⚠️")!==0
-&& m.content.indexOf("【OOC")!==0 && m.content.indexOf("（已停止")!==0) lastAI = i;
+if(m.role==="assistant" && String(m.content || "").indexOf("⚠️")!==0
+&& String(m.content || "").indexOf("【OOC")!==0 && String(m.content || "").indexOf("（已停止")!==0) lastAI = i;
 });
 /* v37: 命中集合每次渲染只建一次，避免每条消息 indexOf 线性查找 */
 const __hitSet = SEARCH.active ? new Set(SEARCH.hits) : null;

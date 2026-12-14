@@ -73,7 +73,7 @@ vm.createContext(ctx);
 vm.runInContext("var REWIND_MAX = 20, REWIND_DAYS = 7;", ctx);
 for(const f of ["savesKey", "savesStoreGet", "savesStoreSet", "getSaves", "getBranchSrc",
   "setBranchSrc", "rewindCheck", "snapRewindIdx", "stateJournalKey", "stateJournalRead",
-  "stateJournalWrite", "cloneState", "captureStateSnapshot", "restoreStateForRewind"])
+  "stateJournalWrite", "cloneState","cloneSnap","currentSingleSnap", "captureStateSnapshot", "restoreStateForRewind"])
   vm.runInContext(extract(f), ctx);
 vm.runInContext(extract("rewindMsg"), ctx);
 

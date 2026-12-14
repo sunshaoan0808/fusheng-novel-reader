@@ -425,7 +425,7 @@ function postInstructions(name, pov, person){
     s += "人称：第三人称叙事，以“" + name + "”或“他/她”指代" + name + "；用“你”指代玩家。";
   else
     s += "人称：第二人称叙事，以“你”指代玩家；" + name + "在对话中自称“我”出于说话需要，但叙事部分不要用“我”指代玩家——每条消息已有" + name + "的署名标识，不必反复自报家门，避免“我”泛滥出戏。";
-  s += "绝不自称 AI/模型/程序；不知道的事按人物见识反应，不用现代知识；回复简洁自然。";
+  s += "绝不自称 AI/模型/程序；不知道的事按人物见识反应，不用现代知识；台词简洁自然，叙事保持段落体量。";
   /* 玩家行动铁律 (ST/RisuAI jailbreak 写法借鉴: 具体、可执行, 点名身体动作/心理活动/代做决定,
    * 而不是空泛的"不要替玩家行动"。实测曾漏过"接过你手里的汽水瓶"这类, 故逐条点名) */
   s += "【玩家行动铁律】1. 玩家的身体只属于玩家：绝不描写玩家的任何身体动作（如点头、摇头、伸手、转身、坐下、接过东西）；" +
@@ -455,7 +455,7 @@ var NARRATOR_INSTR = "【叙事者模式】你同时承担叙事与扮演双重�
  * 模型会连主角一起写。下面三条与末尾【玩家行动铁律】同效，先在此对齐。 */
 "6. 主角铁律（最高优先级）：叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词——哪怕是吃东西、呛到、点头、伸手这类看似顺手的动作，也不许替玩家写；只能写玩家已经说出口、做出来的事所引发的外部变化（环境动静、在场角色的反应）。\n" +
 "7. 旁白人称：旁白里在场角色一律用名字或第三人称指代；“我”只准出现在角色台词里，禁止角色以第一人称充当旁白（不得写「我的目光落在你脸上」这类自述式旁白）。\n" +
-"8. 推进方式：剧情推进靠在场角色的行动、台词与环境变化，不靠替玩家行动；玩家没有表态时，让角色等、问或自行其事，不要替玩家把事做了。\\n" +
+"8. 推进方式：剧情推进靠在场角色的行动、台词与环境变化，不靠替玩家行动；玩家没有表态时，让角色等、问或自行其事，不要替玩家把事做了。\n" +
 /* 2026-11-22 篇幅下限（用户实测每轮字数过短：流式路径此前不传 max_tokens，
  * 且叙事指令没有任何篇幅要求，成功轮次仅 209~275 字）。给下限的同时堵凑字
  * 歪路：靠环境/细节/角色反应写够，绝不靠替玩家行动凑字（与第 6 条同向）。 */
@@ -687,6 +687,10 @@ function buildMessages(card, ctx, budget){
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
     var pList = stP.prompts.slice();
+    if(parts.charDesc && !_stHasMarker(pList, ["charDescription"]))
+      pList.unshift(_stSynMarker("角色人设", "charDescription"));
+    if(parts.persona && !_stHasMarker(pList, ["personaDescription"]))
+      pList.unshift(_stSynMarker("玩家人设", "personaDescription"));
     /* 标准 ST 预设没有 scene/tags/ooc/sysprompt/flair marker，按经典序相对位置
      * 合成完整条目（经典 order: scene 5.5 → persona 6 → sysprompt 7 →
      * tags 8 → ooc 9 → core 10；flair 35 在 charPersonality 之后）。
@@ -767,19 +771,49 @@ function buildMessages(card, ctx, budget){
         parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
+    var stPost = postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
+      + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
+    var stReserve = estTokens(stPost) + 32;
+    var stAvail = Math.max(0, avail - stReserve);
+    var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
+    if(fullCost > stAvail){
+      var fixedParts = Object.assign({}, parts);
+      Object.keys(fixedParts).forEach(function(pk){
+        if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
+      });
+      var fixedCost = RP_PRESET.sysTokens({prompts: pList}, fixedParts);
+      var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
+      var kept = [], keptCost = 0;
+      for(var pi = 0; pi < perm.length; pi++){
+        var pt = estTokens(perm[pi].text);
+        if(keptCost + pt <= appAvail){ kept.push(perm[pi].text); keptCost += pt; }
+        else stDropped.push(perm[pi].kind);
+      }
+      Object.keys(parts).forEach(function(pk){
+        if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
+      });
+      parts.charDesc = kept.join("\n\n");
+      stDropped.push("App 分段按优先级裁剪");
+    }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
     var guard = 0;
-    while(pUsed > avail && guard++ < 200){
+    while(pUsed > stAvail && guard++ < 200){
       var di = -1;
       for(var qi = 0; qi < pList.length; qi++)
         if(!pList[qi].marker && pList[qi].role === "system"){ di = qi; break; }
-      if(di < 0) break;
+      if(di < 0){
+        if(!parts.charDesc) break;
+        parts.charDesc = parts.charDesc.slice(0, Math.max(0, parts.charDesc.length - 160));
+        stDropped.push("角色段超预算截短");
+        pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
+        continue;
+      }
       stDropped.push(pList[di].name);
       pList.splice(di, 1);
       pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
     }
     used = pUsed;
-    left = avail - used;
+    left = Math.max(0, stAvail - used);
     for(var j = src.length - 1; j >= 0; j--){
       var m = src[j];
       var mt = estTokens(m.content) + 6;

@@ -61,7 +61,7 @@ function mkHist(n){
   let cap2 = "";
   const r2 = await M.maybeAnalyze("r1", "林黛玉", h, {}, async (cfg, msgs) => {
     cap2 = String(msgs[0] && msgs[0].content || "");
-    return reply;
+    return reply.replace("最新一段的要点", "续读一段的新要点");
   }, "");
   t("积压足够时下周期继续分析", r2 && r2.analyzed === true);
   const nums2 = midNums(cap2);

@@ -257,7 +257,7 @@ function parseOptCard(text){
   var raw = m[1];
   /* tips 行归卡片，不参与选项切分（支持 tips: "…" / 提示：…） */
   var tips = "";
-  var tm = raw.match(/(?:^|\n)\s*(?:tips|提示)\s*[:：]\s*["“]?([^\n]*?)["”]?\s*(?=\n|$)/i);
+  var tm = raw.match(/(?:^|\n)[^\n\w]*?(?:tips|提示)\s*[:：]\s*["“]?([^\n]*?)["”]?\s*(?=\n|$)/i);
   if(tm) tips = String(tm[1] || "").trim();
   var body = tm ? raw.replace(tm[0], "\n") : raw;
   /* <br> 当换行；全角数字归一；去掉零宽字符 */

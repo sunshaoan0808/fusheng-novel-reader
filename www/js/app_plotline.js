@@ -256,7 +256,12 @@ const __rsig = streamSignal();
 __liveGen = __rsig.__gen; __liveKey = k;
 try{
 const r = await RP.regenerate(CHAT.runId, rname, {
-cfg: cfg, history: h, temperature: rcfg.temperature,
+cfg: cfg, history: h, temperature: rcfg.temperature, topP: rcfg.topP,
+concise: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise,
+maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
+chapterIdx: getChapterIdx(),
+extraPrompt: diceInstrFor((h.slice().reverse().find(m => m.role === "user") || {}).content || "",
+  typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, rname) : undefined),
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
 sceneText: getSceneText(), /* S1: 重生补传场景 */
@@ -381,7 +386,7 @@ const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx];
-if(!m || m.role!=="assistant" || m.content.indexOf("⚠️")===0) return;
+if(!m || m.role!=="assistant" || String(m.content || "").indexOf("⚠️")===0) return;
 const cfg = getCfg();
 if(!cfg.key){ llmNeedCfg("chat"); return; }
 const el = document.getElementById("smsg-"+idx);

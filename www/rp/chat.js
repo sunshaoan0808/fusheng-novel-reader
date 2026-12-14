@@ -1348,7 +1348,8 @@ function ppaKeyRound(dirText){
   return (typeof RP_PPA !== "undefined") ? RP_PPA.isKeyRound(dirText) : false;
 }
 
-async function greeting(runId, name, cfg, novel){
+async function greeting(runId, name, cfg, novel, opts){
+  opts = opts || {};
   var card = findCard(runId, name);
   /* 卡片原开场白优先: first_mes/greeting 为正统开场, 多开场白作为候选一起随机。
    * 以前导入卡的 first_mes 只塞进 typical_lines(纯数组还被 val 吞掉), 有 key 时又被模型重写,
@@ -1381,7 +1382,11 @@ async function greeting(runId, name, cfg, novel){
   }
   try {
     var b = RP_PROMPT.buildMessages(card || {name: name, fields: {}},
-      {novel: novel, history: [], persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId))}, {maxContext: 4096});
+      {novel: novel, history: [], persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
+       personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
+       worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name),
+       relations: typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, ((window.__DATA__.runs || {})[runId] || {}).relations || [], name) : [],
+       memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, opts.budget || {});
     var t = await RP_NET.complete(cfg, b.messages.concat([
       {role: "user", content: "（开场）和我打个招呼，一句话，符合你的人设和说话方式。"},
     ]), 0.9);
@@ -1739,6 +1744,7 @@ async function send(runId, name, text, opts){
   }catch(e){ ppaR = null; }
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
+  am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
@@ -1833,7 +1839,10 @@ async function regenerate(runId, name, opts){
     if(h[i].role === "assistant" && String(h[i].content || "").indexOf("⚠️") !== 0){ last = h[i]; break; } /* S6: content 可能为空 */
   }
   if(!last) return {history: h};
+  if(typeof last.extraPrompt === "string") opts.extraPrompt = last.extraPrompt;
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+  var synRe = synthRunFor(runId, name);
+  if(synRe) run = synRe;
   var card = cardOrEmpty(runId, name);
   /* S-6 按卡温度: regenerate 同样覆盖 */
   opts.temperature = cardTempOf(card, opts.temperature);
@@ -1881,6 +1890,20 @@ async function regenerate(runId, name, opts){
     b.messages[0].content += "\n\n" + plotRef(opts.plotOutline);
   if(opts.scenario && b.messages.length && b.messages[0].role === "system")
     b.messages[0].content += "\n\n" + opts.scenario;
+  var chRe = buildChapterInstr(run, opts.chapterIdx);
+  var wlRe = "", presentRe = [name], cardsRe = [card];
+  try{
+  if(typeof RP_WORLDSIM !== "undefined"){
+    var worldRe = RP_WORLDSIM.get(wsIdRe);
+    if(worldRe && worldRe.present) presentRe = presentRe.concat(worldRe.present);
+    presentRe.slice(1).forEach(function(pn){ var pc = findCard(runId, pn); if(pc) cardsRe.push(pc); });
+  }
+  if(typeof RP_WORLDLINE !== "undefined") wlRe = RP_WORLDLINE.build(run,
+    {name: name, present: presentRe, cards: cardsRe, chapterIdx: opts.chapterIdx, tier: typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier ? RP_WIRING.favorTier(runId, name) : null});
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  if(b.messages.length && b.messages[0].role === "system")
+    b.messages[0].content += [chRe, wlRe].filter(Boolean).map(function(t){ return "\n\n" + t; }).join("");
+  b.stats.hasChapterLock = !!chRe; b.stats.hasWorldline = !!wlRe;
   b.stats.hasWorldsim = false;  // P0-5: regenerate 不跑世界模拟/导演
   b.stats.hasDirector = false;
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);

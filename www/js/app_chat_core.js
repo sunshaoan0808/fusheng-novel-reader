@@ -176,6 +176,8 @@ const getHist = (k)=>{
     if(!Array.isArray(h)) throw new Error("HIST_PARSE_FAIL");
     C.__cache = {raw: raw, data: h};
   }
+  h = h.filter(m => m && typeof m === "object");
+  for(const m of h) m.content = String(m.content == null ? "" : m.content);
   /* 老消息补 mid（摘要水位 msg_id 制），只新增字段。缓存命中时 mid 已补齐，
    * 不会重复触发 saveHist 全量写回（修掉展示路径误写盘的旧问题）。 */
   let dirty = false;
@@ -988,7 +990,9 @@ function greetRetry(runId, name, cfg0, novel){
   };
   const clear = () => { const el = document.getElementById("greetPending"); if(el) el.remove(); };
   paint(`<span style="opacity:.7">${escH(name)} 正在走来……</span>`);
-  Promise.resolve().then(() => RP.greeting(runId, name, cfgNow, novel)).then(g => {
+  Promise.resolve().then(() => RP.greeting(runId, name, cfgNow, novel, {sceneText: getSceneText(),
+    budget: {maxContext: getRpCfg().maxContext, response: getRpCfg().respTokens,
+      preset: getRpCfg().preset, stPreset: resolveStPreset()}})).then(g => {
     /* P1-4: 写前再确认——await 窗口内用户可能已发消息；读失败则放弃写入 */
     let _h2 = null;
     try{ _h2 = getHist(k); }catch(e){ if(alive()) clear(); return; }
