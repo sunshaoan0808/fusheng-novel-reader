@@ -14,7 +14,12 @@ function mkStore(){
 function loadAll(){
   const store = mkStore();
   const ctx = {
-    console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout(){},
+    console, JSON, Math,
+    Date: class FixedDate extends Date {
+      constructor(...args){ super(...(args.length ? args : [NOW])); }
+      static now(){ return NOW; }
+    },
+    Promise, setTimeout: () => 0, clearTimeout(){},
     localStorage: store, NAV: "study", __backAction: null,
     document: { body: { classList: { add(){}, remove(){}, toggle(){}, contains: () => false } },
       getElementById: () => null, querySelector: () => null },
@@ -33,6 +38,7 @@ function loadAll(){
   ctx.icon = () => "";
   ctx.jq = s => String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   vm.createContext(ctx);
+  vm.runInContext("Date.now = () => " + NOW + ";", ctx);
   ["rp/escutil.js", "rp/study_visual.js", "rp/study.js", "js/app_study.js", "js/app_study_router.js"]
     .forEach(f => vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f }));
   return { ctx, E: vm.runInContext("ND_STUDY", ctx), store };

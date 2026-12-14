@@ -157,7 +157,7 @@ function studyRouteShow(){
     });
     return;
   }
-  try{ document.body.classList.remove("studymode"); }catch(e){ /* ignore */ }
+  try{ document.body.classList.remove("studymode", "studyreviewmode"); }catch(e){ /* ignore */ }
   var route = STUDY_NAV.route;
   if(route === "import"){
     if(window.__studyUI && window.__studyUI.importing && typeof window.showStudy === "function"){ window.showStudy(); return; }

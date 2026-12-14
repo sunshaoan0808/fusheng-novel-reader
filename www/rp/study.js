@@ -5882,6 +5882,81 @@ function dueReviewCards(now){
   });
   return out;
 }
+/* 复习页与今日计划共用同一队列：先按课程轮转，再受每日预算限制。
+ * 目标卡是从消息/今日一题深链进来的指定动作，允许优先插入本轮，但不改变其余卡的轮转顺序。 */
+function reviewQueue(now, opts){
+  now = now == null ? Date.now() : now;
+  opts = opts || {};
+  var budget = Math.max(1, parseInt(opts.budget, 10) || REVIEW_DAILY_BUDGET);
+  var rawDue = dueReviewCards(now), due = [], unique = {};
+  rawDue.forEach(function(card){
+    var key = card.source === "manual" ? (card.lessonId + "|manual|" + card.id)
+      : (card.source === "mistake" ? (card.lessonId + "|mistake|" + (card.retryOf || card.id)) : (card.lessonId + "|" + card.kpId));
+    if(unique[key]) return;
+    unique[key] = true;
+    due.push(card);
+  });
+  var byId = {};
+  due.forEach(function(card){ byId[String(card.id)] = card; });
+  var groups = {};
+  due.forEach(function(card){
+    var group = String(card.lessonId || "");
+    (groups[group] = groups[group] || []).push(card);
+  });
+  Object.keys(groups).forEach(function(group){
+    groups[group].sort(function(a, b){
+      var am = (a.lastResult === "wrong" || a.lastResult === "partial" || a.lastGrade === "forgot") ? 1 : 0;
+      var bm = (b.lastResult === "wrong" || b.lastResult === "partial" || b.lastGrade === "forgot") ? 1 : 0;
+      if(am !== bm) return bm - am;
+      if((a.lastReviewAt || 0) !== (b.lastReviewAt || 0)) return (a.lastReviewAt || 0) - (b.lastReviewAt || 0);
+      return (a.due || 0) - (b.due || 0);
+    });
+  });
+  var groupKeys = Object.keys(groups).sort(function(a, b){
+    var aa = groups[a][0] || {}, bb = groups[b][0] || {};
+    if((aa.lastReviewAt || 0) !== (bb.lastReviewAt || 0)) return (aa.lastReviewAt || 0) - (bb.lastReviewAt || 0);
+    return a < b ? -1 : (a > b ? 1 : 0);
+  });
+  var planned = [], round = 0;
+  while(planned.length < budget){
+    var added = false;
+    for(var i = 0; i < groupKeys.length && planned.length < budget; i++){
+      var next = groups[groupKeys[i]][round];
+      if(next){ planned.push(next); added = true; }
+    }
+    if(!added) break;
+    round++;
+  }
+  var seen = {}, ordered = [];
+  function add(card){
+    if(!card || seen[String(card.id)]) return;
+    seen[String(card.id)] = true;
+    ordered.push(card);
+  }
+  var targetId = opts.reviewId == null ? "" : String(opts.reviewId);
+  var targetCourse = opts.courseId == null ? "" : String(opts.courseId);
+  if(targetId) add(byId[targetId]);
+  else if(targetCourse){
+    for(var ci = 0; ci < due.length; ci++){
+      if(String(due[ci].lessonId) === targetCourse){ add(due[ci]); break; }
+    }
+  }
+  planned.forEach(add);
+  if(targetCourse && !targetId){
+    var courseFirst = ordered.filter(function(card){ return String(card.lessonId) === targetCourse; })[0];
+    if(courseFirst) ordered = [courseFirst].concat(ordered.filter(function(card){ return card !== courseFirst; }));
+  }
+  /* 目标卡可能不在今日计划预算内，深链仍要能完成它；普通入口只使用轮转结果。 */
+  if(targetId && ordered.length === 0) add(byId[targetId]);
+  var cards = ordered.slice(0, budget);
+  return {
+    cards: cards,
+    remaining: Math.max(0, due.length - cards.length),
+    due: due.length,
+    budget: budget,
+    revision: planRevisionOf([studyDayKey(now)].concat(cards.map(function(c){ return c.id; })))
+  };
+}
 /* 三档自评：与客观判定共用固定阶梯；自评只改排期，不升级掌握。 */
 function gradeReview(lessonId, reviewId, grade, now, opts){
   grade = String(grade || "");
@@ -7331,7 +7406,8 @@ function tutorSubjectLens(persona){
     signatureQuestions: questions,
     transferTasks: transfer,
     notExpertIn: (domain && Array.isArray(domain.not_expert_in)) ? domain.not_expert_in.slice(0, 6) : [],
-    citationAvailable: p.citationAvailable !== false && (!card || !card.knowledge_pack || card.knowledge_pack.quotes.length > 0),
+    citationAvailable: p.citationAvailable !== false && (!card || !card.knowledge_pack
+      || !Array.isArray(card.knowledge_pack.quotes) || card.knowledge_pack.quotes.length > 0),
     source: card ? "card" : "subject-template"
   };
 }
@@ -8452,11 +8528,13 @@ function fsrsUpdateStability(stability, difficulty, retrievability, rating){
   return Math.max(0.2, s * (1 + Math.exp(FSRS_W[8]) * (11 - d) * Math.pow(s, -FSRS_W[9]) * (Math.exp(FSRS_W[10] * (1 - r)) - 1) * hard));
 }
 function fsrsStateOfCard(card){
-  var hist = (card && Array.isArray(card.history)) ? card.history : [];
-  var S = Math.max(1, parseInt(card && card.interval, 10) || 1);
+  var hist = (card && Array.isArray(card.history)) ? card.history.filter(Boolean) : [];
+  /* history 已保存 intervalBefore；从当前 interval 开始重放会把同一段历史累计两次，
+   * 让影子模型随时间虚增稳定性。首条缺失时才退回当前卡间隔。 */
+  var S = hist.length ? Math.max(1, Number(hist[0].intervalBefore) || 1)
+    : Math.max(1, parseInt(card && card.interval, 10) || 1);
   var D = 5, lastAt = 0;
   hist.forEach(function(h, i){
-    if(!h) return;
     var at = parseInt(h.at, 10) || 0;
     var elapsed = lastAt && at ? (at - lastAt) / DAY : Math.max(0, Number(h.intervalBefore) || (i ? 1 : 0));
     var r = fsrsRetrievability(elapsed, S);
@@ -8474,12 +8552,12 @@ function collectFSRSSamples(){
     try{ s = peekSession(L.id); }catch(e){ s = null; }
     if(!s) return;
     (s.reviews || []).forEach(function(card){
-      var hist = (card && Array.isArray(card.history)) ? card.history : [];
+      var hist = (card && Array.isArray(card.history)) ? card.history.filter(Boolean) : [];
       if(!hist.length) return;
       cards++;
-      var S = Math.max(1, parseInt(card.interval, 10) || 1), D = 5, lastAt = 0;
+      /* 与 fsrsStateOfCard 同口径：从历史起点重放，不能把当前 interval 再当成初始状态。 */
+      var S = Math.max(1, Number(hist[0].intervalBefore) || 1), D = 5, lastAt = 0;
       hist.forEach(function(h, i){
-        if(!h) return;
         var at = parseInt(h.at, 10) || 0;
         var elapsed = lastAt && at ? (at - lastAt) / DAY : Math.max(0, Number(h.intervalBefore) || (i ? 1 : 0));
         var r = fsrsRetrievability(elapsed, S);
@@ -8753,6 +8831,7 @@ return {
   reviewCount: reviewCount,
   nextReview: nextReview,
   markReviewDone: markReviewDone,
+  reviewQueue: reviewQueue,
   activity: activity,
   noteActivity: noteActivity,
   weekStats: weekStats,

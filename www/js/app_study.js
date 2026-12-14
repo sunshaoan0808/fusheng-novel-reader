@@ -1643,6 +1643,7 @@ function studyReviewCardHTML(c, ui){
 function renderStudyReview(){
   if(studyNavGone()) return;
   studySetLayout(false);
+  studySetReviewLayout(true);
   const ui = __studyReviewUI;
   let h = studyBackBtn("同修");
   if(typeof ND_STUDY === "undefined" || typeof ND_STUDY.dueReviewCards !== "function"){
@@ -1666,14 +1667,18 @@ function renderStudyReview(){
   view.innerHTML = h;
 }
 function studyReviewTakeCards(target){
+  const now = typeof studyRouteNow === "function" ? studyRouteNow() : Date.now();
+  const targetId = target && target.reviewId ? String(target.reviewId) : "";
+  const targetCourse = target && target.courseId ? String(target.courseId) : "";
+  try{
+    if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewQueue === "function")
+      return ND_STUDY.reviewQueue(now, { reviewId: targetId, courseId: targetCourse });
+  }catch(e){ /* 兼容旧引擎，继续使用只读到期卡回退 */ }
   let due = [];
-  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(Date.now()) || []; }
+  try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.dueReviewCards === "function") due = ND_STUDY.dueReviewCards(now) || []; }
   catch(e){ due = []; }
   const budget = (typeof ND_STUDY !== "undefined" && ND_STUDY.REVIEW_DAILY_BUDGET) || 5;
   let picked = due.slice();
-  /* 从今天/消息点进来的「今日一题」：把指定卡排到第一张，预算内优先它。 */
-  let targetId = (target && target.reviewId) ? String(target.reviewId) : "";
-  let targetCourse = (target && target.courseId) ? String(target.courseId) : "";
   if(targetId){
     const i = picked.findIndex(c => c && (String(c.reviewId || c.id) === targetId));
     if(i > 0){ const one = picked.splice(i, 1)[0]; picked.unshift(one); }
@@ -2247,12 +2252,18 @@ function studyProfileClear(){
 window.showStudyProfile = showStudyProfile;
 window.studyProfileClear = studyProfileClear;
 
-/* v17：课堂页整屏布局开关。只在「课堂进行中」打开：body.studymode 让 #view 变成
- * 定高 flex 列，对话区占满剩余高度；课程列表/导入/课后卡等仍走普通整页滚动。 */
+/* v17：课堂/单题复习的整屏布局开关。课堂用 body.studymode，复习用
+ * body.studyreviewmode；两者都隐藏全局顶底栏，普通课程/手札页面仍走整页滚动。 */
 function studySetLayout(on){
   try{
     const cl = (typeof document !== "undefined" && document.body) ? document.body.classList : null;
     if(cl && typeof cl.toggle === "function") cl.toggle("studymode", !!on);
+  }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
+}
+function studySetReviewLayout(on){
+  try{
+    const cl = (typeof document !== "undefined" && document.body) ? document.body.classList : null;
+    if(cl && typeof cl.toggle === "function") cl.toggle("studyreviewmode", !!on);
   }catch(e){ /* 无 DOM / 假环境：布局标记跳过，不影响渲染 */ }
 }
 /* P0-11：软键盘/视口变矮时，当前问题气泡和底部输入都要留在可见区。
