@@ -123,8 +123,9 @@ let threw = false;
 try{ await T.genIdentity("x", "y", {base:"b",key:"k",model:"m"}, async()=>"胡言乱语");}
 catch(e){ threw = true;}
 t("genIdentity坏JSON抛错", threw);
-const op = await T.genOpening(sess, {base:"b", key:"k", model:"m"}, async()=>"开场正文\n<ws>{\"loc\":\"潇湘馆\"}</ws>");
-t("genOpening用AI", op.indexOf("开场正文") >= 0);
+let soulOpeningCalled = false;
+const op = await T.genOpening(sess, {base:"b", key:"k", model:"m"}, async()=>{ soulOpeningCalled=true; return "开场正文\n<ws>{\"loc\":\"潇湘馆\"}</ws>"; });
+t("魂穿开场确定性保护主角主权", !soulOpeningCalled && op.indexOf("林黛玉") >= 0 && op.indexOf("动作、言语、选择与内心完全由你输入决定") >= 0 && !/推门|抱着西瓜/.test(op));
 console.log(`traverse: ${pass} pass, ${fail} fail`);
 process.exit(fail? 1: 0);
 })();
