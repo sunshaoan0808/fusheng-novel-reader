@@ -148,7 +148,7 @@ async function judgeAmbiguous(cands, chunks, onProgress){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是别名裁决器。判断别名指代哪个人物，返回 JSON: {\"canonical\": \"正名\", \"conf\": 0-10}"},
         {role: "user", content: JSON.stringify({alias: alias, candidates: cand.targets, evidence: cand.evidence})}
-      ]);
+      ], {maxTokens: 600});
       var m = r.content.match(/\{[^}]+\}/);
       if(m){
         var d = JSON.parse(m[0]);

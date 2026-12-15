@@ -31,7 +31,12 @@ function dict(src){
   if(src && typeof src === "object") Object.keys(src).forEach(function(k){ o[k] = src[k]; });
   return o;
 }
-function syncRunning(){ S.running = Object.keys(RUNS).length > 0; }
+function syncRunning(){
+  S.running = Object.keys(RUNS).length > 0;
+  /* 手机长任务: 有 run 在跑就向原生要屏幕常亮 (锁屏/息屏≈WebView 定时器节流+断流),
+   * 跑完/中止置回。原生桥不支持 (旧包/桌浏览器) 时静默跳过。 */
+  try{ if(typeof window !== "undefined" && window.Android && typeof window.Android.setKeepScreen === "function") window.Android.setKeepScreen(S.running); }catch(e){}
+}
 function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
 /* P2-11: 收敛到 escutil.js 的 escH()（此前只转 & < >，现统一为全实体转义）；

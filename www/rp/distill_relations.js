@@ -137,7 +137,7 @@ async function enrichOne(e){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: REL_SYS_ONE},
       {role: "user", content: JSON.stringify({a: e.source_character, b: e.target_character, evidence: e._evidence.slice(0, 3)})}
-    ], {stage: "relations"});
+    ], {maxTokens: 1200, stage: "relations"});
     var m = r.content.match(/\{[\s\S]*\}/);
     if(m){
       var d = JSON.parse(m[0]);
