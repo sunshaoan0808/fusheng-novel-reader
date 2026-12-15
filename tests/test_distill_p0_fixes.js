@@ -192,6 +192,25 @@ function makeLlmSb(fetchImpl) {
     t("T8b 两次都失败只跳过该块, 不抛异常", sums2.length === 0 && n === 6);
   }
 
+  /* T9: 世界书实体抽取优先用 checkpoint["wb_ent_"+id] (抽取顺带产出), 不再逐块调 LLM */
+  {
+    const mem = new Map();
+    const localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: k => mem.delete(k), clear: () => mem.clear(), key: () => null, get length() { return mem.size; } };
+    let calls = 0;
+    const sb = { localStorage, console, Date, Math, JSON, RegExp, Object, Array, String, Number,
+      parseInt, parseFloat, setTimeout, clearTimeout, Promise, Map, Set,
+      DISTILL_LLM: { chat: async (msgs) => { calls++; return { content: JSON.stringify({ rules: [], locations: [], factions: [] }) }; } } };
+    const ctx = vm.createContext(sb); sb.window = sb; sb.globalThis = sb;
+    vm.runInContext(fs.readFileSync(WWW + "/rp/distill_worldbook.js", "utf8"), ctx, { filename: "distill_worldbook.js" });
+    const chunks = [{ id: "c1", text: "听雨轩在城南深处。铜钥匙很旧。" }, { id: "c2", text: "苏清禾在渡口丢了铜钥匙。" }];
+    const ck = { "wb_ent_c1": { locations: [{ name: "听雨轩", desc: "茶馆", evidence: "听雨轩在城南深处" }], items: [] },
+                 "wb_ent_c2": { locations: [], items: [{ name: "铜钥匙", desc: "旧钥匙", status: "遗失", evidence: "苏清禾在渡口丢了铜钥匙" }] } };
+    const wb = await sb.DISTILL_WORLDBOOK.extractWorldbookFull([], [], chunks, { checkpoint: ck });
+    t("T9a 有 wb_ent 缓存时不再逐块调 LLM (只调 1 次 worldbook 规则)", calls === 1);
+    t("T9b 缓存实体照样过证据门并进入世界书", (wb.locations || []).length === 1 && wb.locations[0].name === "听雨轩" && (wb.items || []).length === 1);
+  }
+
   console.log(`${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

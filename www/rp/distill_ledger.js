@@ -78,7 +78,8 @@ var EXTRACT_SYSTEM = [
   "你是小说人物事实抽取器。从给定的小说正文片段中, 为本块在场的每个角色抽取原子事实。",
   "",
   "## 输出格式 (严格 JSON 对象, 不要代码块, 不要解释)",
-  "{\"facts\": [{\"char\": \"角色本名\", \"type\": \"事实类型id\", \"statement\": \"一句话事实陈述\", \"quote\": \"逐字证据引文\"}], \"summary\": {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文里的相对时间词, 没有留空\", \"characters\": [\"参与者本名\"], \"location\": \"发生地点, 没有留空\", \"evidence\": \"逐字引文 <=40字\"}], \"turning_points\": [\"...\"], \"hooks\": [\"...\"]}}",
+  "{\"facts\": [{\"char\": \"角色本名\", \"type\": \"事实类型id\", \"statement\": \"一句话事实陈述\", \"quote\": \"逐字证据引文\"}], \"summary\": {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文里的相对时间词, 没有留空\", \"characters\": [\"参与者本名\"], \"location\": \"发生地点, 没有留空\", \"evidence\": \"逐字引文 <=40字\"}], \"turning_points\": [\"...\"], \"hooks\": [\"...\"]}, \"entities\": {\"locations\": [{\"name\": \"地名\", \"aliases\": [\"别称\"], \"desc\": \"环境特征一句话\", \"region\": \"\", \"controller\": \"\", \"access\": \"\", \"evidence\": \"逐字引文\"}], \"items\": [{\"name\": \"物品名\", \"desc\": \"形制描写一句话\", \"owner\": \"\", \"rules\": \"\", \"status\": \"完好/损毁/遗失/被夺/下落不明\", \"evidence\": \"逐字引文\"}]}}",
+  "entities 只收本块出现的有名字的地点、有特殊意义的物品(普通日用品不要), 每条必须带逐字 evidence; 没有就空数组。",
   "facts 规则见下。summary 是该块剧情梗概 (4–16 条事件按发生顺序; 可写不在场人物的事; evidence 必须逐字摘自本块正文; 没有就空数组), 供大纲/冲突/时间线用。",
   "",
   "## 事实类型 (type 只能取下列 id)",
@@ -196,11 +197,13 @@ function extractPayloadDiag(content){
         obj = DISTILL_LLM.parseJsonLoose(s.slice(oa, ob + 1));
     }
     if(obj && Array.isArray(obj.facts)){
-      return {facts: obj.facts, summary: (obj.summary && typeof obj.summary === "object") ? obj.summary : null, why: ""};
+      return {facts: obj.facts,
+        summary: (obj.summary && typeof obj.summary === "object") ? obj.summary : null,
+        entities: (obj.entities && typeof obj.entities === "object") ? obj.entities : null, why: ""};
     }
   }
   var dg = parseFactArrayDiag(s);
-  return {facts: dg.arr, summary: null, why: dg.why};
+  return {facts: dg.arr, summary: null, entities: null, why: dg.why};
 }
 /* 账本抽取顺带产出的块梗概 → 规范化成 summarizeChunks 的结构, 直接写进
  * checkpoint["sum_"+id], 让 summarizeChunks 走缓存分支 (省掉每块一次调用)。 */
@@ -253,6 +256,7 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
   if(!pd.facts) throw new Error("抽取解析失败: " + pd.why);
   /* 非索引属性: 不进 JSON/不入账, 只给本块写 checkpoint["sum_"+id] 用 */
   try{ pd.facts._summary = pd.summary || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ pd.facts._entities = pd.entities || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return pd.facts;
 }
 
@@ -824,6 +828,7 @@ async function distillNovelLedger(chunks, characters, opts){
       done++; continue;
     }
     var chunkSummary = rawFacts._summary || null;
+    var chunkEntities = rawFacts._entities || null;
     if(rawFacts.salvaged) audit.stats.salvagedChunks++;
     audit.stats.extracted += rawFacts.length;
     var seqState = {n: 0};
@@ -860,6 +865,11 @@ async function distillNovelLedger(chunks, characters, opts){
       /* 抽取同一次调用已顺带产出块梗概 → 存进 sum_ 缓存, summarizeChunks 直接复用 */
       var nsm = normLedgerSummary(chunkSummary, chunk);
       if(nsm) checkpoint["sum_" + chunk.id] = {summary: nsm};
+      /* 抽取顺带产出的地点/物品实体 → checkpoint["wb_ent_"+id], 世界书阶段直接复用 */
+      if(chunkEntities) checkpoint["wb_ent_" + chunk.id] = {
+        locations: Array.isArray(chunkEntities.locations) ? chunkEntities.locations : [],
+        items: Array.isArray(chunkEntities.items) ? chunkEntities.items : []
+      };
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     }
     done++;
