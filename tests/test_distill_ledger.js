@@ -668,7 +668,9 @@ function bootLedger(handlers, counter, extraFiles) {
           summary: { events: [
             { event: "林黛玉进贾府", evidence: "林黛玉进贾府那日", characters: ["林黛玉"], location: "贾府" },
             { event: "编造事件", evidence: "这句话原文里没有", characters: ["林黛玉"] }
-          ], turning_points: ["宝玉摔玉"], hooks: ["木石前盟"] }
+          ], turning_points: ["宝玉摔玉"], hooks: ["木石前盟"] },
+          entities: { locations: [{ name: "贾府", aliases: [], desc: "贾家宅邸", evidence: "林黛玉进贾府那日" }],
+                      items: [{ name: "通灵宝玉", desc: "宝玉所佩之玉", owner: "贾宝玉", status: "完好", evidence: "这破石头有什么稀罕" }] }
         });
         return JSON.stringify({ facts: [], summary: { events: [] } });
       }
@@ -683,6 +685,8 @@ function bootLedger(handlers, counter, extraFiles) {
       Array.isArray(sm.turning_points) && Array.isArray(sm.hooks) && sm.hooks[0].setup_chunk === "ch001");
     t("T3 引文验真: 原文有则留, 编造清空", !!sm && sm.events[0].evidence === "林黛玉进贾府那日" && sm.events[1].evidence === "");
     t("T4 facts 仍照常入账", !!cp["ledger|ch001"] && cp["ledger|ch001"].facts.length > 0);
+    var ent = cp["wb_ent_ch001"];
+    t("T5 抽取同调顺带产实体 → wb_ent_ 缓存", !!ent && ent.locations.length === 1 && ent.locations[0].name === "贾府" && ent.items.length === 1);
   }
 
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");

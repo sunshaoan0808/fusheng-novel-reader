@@ -1832,6 +1832,7 @@ async function onStartDistill(){
       // 世界书
       prog("[世界书] 提取世界观...", 88);
       var worldbook = await DISTILL_WORLDBOOK.extractWorldbookFull(summaries, chars, run.chunks, {
+        checkpoint: checkpoint,
         shouldPause: function(){ return run.paused; },
         shouldAbort: function(){ return !!run.aborted; },
         onProgress: function(m){ prog("[世界书] " + m, 88); }
@@ -1969,11 +1970,21 @@ function openPackage(id){
     var _snap = DISTILL_PACKAGE.getData(id, "ledger");
     var _efs2 = extractFailSummary(_snap && _snap.audit);
     if(_efs2){
+      var _failedIds = ((_snap.audit && _snap.audit.rejected) || [])
+        .filter(function(r){ return r.kind === "extract_failed"; })
+        .map(function(r){ return r.chunkId || "?"; });
+      var _sess2 = null; try{ _sess2 = readSession(id); }catch(e){ _sess2 = null; }
+      var _canRetryNow = !!(_sess2 && S.text && S.fileName === _sess2.fileName && S.chunks && S.chunks.length);
       qualityHtml += '<div class="card" style="margin-bottom:12px;border:1px solid var(--warn)">'
         + '<div style="font-size:calc(13px * var(--fs));font-weight:600;color:var(--warn)">⚠️ 上次蒸馏有 ' + _efs2.skipped + ' 个块抽取失败被跳过</div>'
         + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
         + esc(_efs2.reasons.join("；"))
-        + '<br>这些块没有落断点 —— 回蒸馏页重新上传同一本书续蒸，会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div></div>';
+        + (_failedIds.length ? '<br>失败块：' + esc(_failedIds.slice(0, 16).join("、")) + (_failedIds.length > 16 ? " 等" : "") : "")
+        + '<br>这些块没有落断点，续蒸会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div>'
+        + (_canRetryNow
+            ? '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
+            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">要点按钮重试：先在蒸馏页重新上传同一本书（' + esc((_sess2 && _sess2.fileName) || "") + '）。</div>')
+        + '</div>';
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wb = DISTILL_PACKAGE.getData(id, "worldbook");

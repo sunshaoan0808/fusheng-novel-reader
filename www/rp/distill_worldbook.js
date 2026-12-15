@@ -226,6 +226,14 @@ async function extractWorldbookFull(summaries, characters, chunks, opts){
           await new Promise(function(r){ setTimeout(r, 500); });
         var i = nextIdx++;
         if(i >= chunks.length) return;
+        /* 账本抽取同一次调用顺带产出的实体 (checkpoint["wb_ent_"+id]) 优先复用:
+         * 省掉每块一次 LLM; 证据仍过 mergeEntities 的逐字验真。没有才走 LLM。 */
+        var cachedEnt = opts.checkpoint && opts.checkpoint["wb_ent_" + chunks[i].id];
+        if(cachedEnt && (Array.isArray(cachedEnt.locations) || Array.isArray(cachedEnt.items))){
+          perChunk[i] = {chunk_id: chunks[i].id, locations: cachedEnt.locations || [], items: cachedEnt.items || []};
+          doneN++;
+          continue;
+        }
         onProgress("地点/物品抽取 " + (doneN + 1) + "/" + chunks.length);
         try{ perChunk[i] = await extractEntitiesFromChunk(chunks[i], opts); }
         catch(e){ perChunk[i] = {chunk_id: chunks[i].id, locations: [], items: []}; }
