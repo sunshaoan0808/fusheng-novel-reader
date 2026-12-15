@@ -717,7 +717,7 @@ return "「" + bible.name + " · " + title + "」\n" +
   "你正在扮演" + trav.charName + "；动作、言语、选择与内心完全由你输入决定。周围环境与其他人物将根据你的输入展开，旁白只写环境和他人。" +
   "\n<ws>" + JSON.stringify(state) + "</ws>";
 }
-async function genOpening(trav, cfg, callChat){
+async function genOpening(trav, cfg, callChat, opts){
 var bible = buildWorldBible(trav.worldKind, trav.worldId);
 var pls = plotlineStage(trav);
 /* 魂穿开场不经 LLM，也不消费“模型扮演角色卡”的 greeting：避免任何开场把玩家动作
@@ -745,7 +745,27 @@ String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + 
 "然后另起一行输出 <ws>{\"date\":\"…\",\"loc\":\"…\",\"progress\":\"…\"}</ws> 给出初始时间地点。" +
 "只输出开场正文和 ws 块，不要解释。";
 var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
-var t = await callChat(scfg, [{role: "user", content: prompt}], 0.9);
+/* 开场与正聊同一套 prompt 组装：带当前 ST 预设（用户破甲/风格条目）与穿越世界状态/规则。
+ * 未传预算时回退 resolveStPreset()，与 send/sendTraverse 同口径；开场指令放进 history，
+ * 让预设的 chatHistory 槽位定位它，预设尾部条目（jailbreak/prefill）仍排在其后。 */
+var budget = (opts && opts.budget) ? opts.budget : {};
+if(!budget.maxContext && cfg && cfg.maxContext) budget.maxContext = cfg.maxContext;
+if(!budget.response && cfg && (cfg.respTokens || cfg.response)) budget.response = cfg.respTokens || cfg.response;
+try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+var msgs;
+if(typeof RP_PROMPT !== "undefined" && RP_PROMPT){
+var b = buildMessages(trav, {history: [{role: "user", content: prompt}], memory: "", worldbook: []}, budget);
+msgs = b.messages;
+/* 预设没有 chatHistory marker 时 buildMessages 不会展开 history，开场指令兜底补回 */
+var hasInstr = false;
+for(var mi = 0; mi < msgs.length; mi++)
+if(msgs[mi] && msgs[mi].role === "user" && msgs[mi].content === prompt){ hasInstr = true; break; }
+if(!hasInstr) msgs.push({role: "user", content: prompt});
+}else{
+msgs = [{role: "user", content: prompt}];
+}
+var t = await callChat(scfg, msgs, 0.9);
 if(t && t.trim()) return t.trim();
 } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 回退模板 */}
 }

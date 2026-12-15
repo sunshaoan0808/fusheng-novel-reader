@@ -110,7 +110,8 @@ return;
 if(!__gh0.length && !CHAT.hostEnabled){
 const sp = ms[Math.floor(Math.random()*ms.length)];
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
-RP.greeting(CHAT.runId, sp, cfg, run.novel).then(g=>{
+const _grcfg = getRpCfg();
+RP.greeting(CHAT.runId, sp, cfg, run.novel, {budget:{maxContext:_grcfg.maxContext, response:_grcfg.respTokens, preset:_grcfg.preset, stPreset:resolveStPreset()}}).then(g=>{
 let _gh2 = null;
 try{ _gh2 = getHist(k); }catch(e){ return; }
 if(_gh2.length) return;

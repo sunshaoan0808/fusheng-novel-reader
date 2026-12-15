@@ -1350,6 +1350,10 @@ function ppaKeyRound(dirText){
 
 async function greeting(runId, name, cfg, novel, opts){
   opts = opts || {};
+  /* 开场生成同样吃 ST 预设：调用方未传预算时回退当前绑定预设（兜底未带 budget 的调用点） */
+  var budget = opts.budget || {};
+  try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var card = findCard(runId, name);
   /* 卡片原开场白优先: first_mes/greeting 为正统开场, 多开场白作为候选一起随机。
    * 以前导入卡的 first_mes 只塞进 typical_lines(纯数组还被 val 吞掉), 有 key 时又被模型重写,
@@ -1386,7 +1390,7 @@ async function greeting(runId, name, cfg, novel, opts){
        personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
        worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name),
        relations: typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, ((window.__DATA__.runs || {})[runId] || {}).relations || [], name) : [],
-       memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, opts.budget || {});
+       memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, budget);
     var t = await RP_NET.complete(cfg, b.messages.concat([
       {role: "user", content: "（开场）和我打个招呼，一句话，符合你的人设和说话方式。"},
     ]), 0.9);
@@ -1483,6 +1487,8 @@ async function send(runId, name, text, opts){
 
   var budget = opts.budget || {};
   if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
+  /* ST 预设：调用方未传 budget.stPreset 时回退当前绑定预设（与 sendTraverse 同口径） */
+  try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：用户消息推进时间/天气（Living world 思路），prompt 注入三要素 */
   var wsId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
   var wsHint = {novel: run.novel};
@@ -1876,6 +1882,8 @@ async function regenerate(runId, name, opts){
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var arcTextRe = arcTextFor(runId, name, card);
+  var budgetRe = opts.budget || {};
+  try{ if(!budgetRe.stPreset && typeof resolveStPreset === "function") budgetRe.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
@@ -1890,7 +1898,7 @@ async function regenerate(runId, name, opts){
     sceneText: opts.sceneText || "", /* S1: S-7 高权重场景，重生同样生效 */
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
-  }, opts.budget || {});
+  }, budgetRe);
   if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi2 = RP_WIRING.instruction(); if(_wi2) b.messages[0].content += "\n\n" + _wi2; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2002,6 +2010,8 @@ async function sendGroup(runId, members, speakers, text, opts){
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
   var budget = opts.budget || {};
   if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
+  /* ST 预设：调用方未传 budget.stPreset 时回退当前绑定预设（与 sendTraverse 同口径） */
+  try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* Soul 并行模式: per-chat 开关 + 成员有 soul 包时走并行路径 */
   try{
@@ -2309,6 +2319,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
 async function sendGroupHost(runId, members, speaker, text, opts){
   opts = opts || {};
   var cfg = opts.cfg || {}, h = opts.history || [];
+  var budgetHost = opts.budget || {};
+  try{ if(!budgetHost.stPreset && typeof resolveStPreset === "function") budgetHost.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var hk = (typeof groupKey === "function") ? groupKey(runId, members) : (runId + "|" + members.join("_"));
   var eventId = String(opts.eventId || opts.inputMid || ("evt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)));
   var input = newMsg("user", text);
@@ -2337,7 +2349,7 @@ async function sendGroupHost(runId, members, speaker, text, opts){
   var r;
   try{
     r = await genOneSpeaker(runId, (window.__DATA__ && window.__DATA__.runs || {})[runId] || {},
-      members, speaker, text, h, genOpts, opts.budget || {}, cfg);
+      members, speaker, text, h, genOpts, budgetHost, cfg);
   }catch(e){ r = {failed:true, error:e}; }
   if(!r || r.aborted || !RP_GROUP_HOST.isCurrent(hk, op)){
     /* 过期回调不能停止后来启动的新操作；停止只由仍持有当前 op 的调用执行。 */
