@@ -444,6 +444,87 @@ if(m.cgImg){ delete m.cgImg; n--; }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
+/* ===== 场景配图人物锚点/场景上下文（2026-12-15 宿醉配图修复）=====
+ * runId：穿越模式 CHAT.runId 为空，取会话绑定的书本 worldId，否则配图取不到角色卡。
+ * 在场名单：场景卡 present 优先，缺失时从上一张场景卡/当前会话角色/本幕演员补齐。
+ * 外貌锚点：统一走 RP_SCENEIMG.characterAnchor（含性别/年龄/纹身等标志特征，不再 40 字截断）。 */
+function __sceneRunId(){
+try{
+if(typeof CHAT === "undefined" || !CHAT) return "";
+if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined"){
+const t = RP_TRAVERSE.get(CHAT.travId);
+if(t && t.worldKind === "book" && t.worldId) return t.worldId;
+}
+return CHAT.runId || "";
+}catch(e){ return ""; }
+}
+function __scenePresentNames(card, msg, history, idx){
+const names = [];
+const add = (n)=>{ n = String(n == null ? "" : n).trim(); if(n && names.indexOf(n) < 0) names.push(n); };
+if(card && Array.isArray(card.present)) card.present.forEach(add);
+if(!names.length && Array.isArray(history)){
+const at = (typeof idx === "number") ? idx : history.length;
+for(let j = at - 1; j >= 0; j--){
+const sc = history[j] && history[j].scene;
+if(sc && Array.isArray(sc.present) && sc.present.length){ sc.present.forEach(add); break; }
+}
+}
+try{
+if(typeof CHAT !== "undefined" && CHAT){
+if(CHAT.mode === "group" && Array.isArray(CHAT.members)) CHAT.members.forEach(add);
+else if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined"){
+const t = RP_TRAVERSE.get(CHAT.travId);
+if(t){
+if(t.plotrunId && typeof RP_PLOTRUN !== "undefined"){
+const st = RP_PLOTRUN.load(t.plotrunId);
+if(st && st.stageId && typeof RP_PLOTRUN.stageActorsOf === "function"){
+const actors = RP_PLOTRUN.stageActorsOf(st.runId, st.stageId) || [];
+actors.slice(0, 4).forEach(add);
+}
+}
+if(!names.length && t.charName) add(t.charName);
+}
+}
+else if(CHAT.name) add(CHAT.name);
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return names;
+}
+function __sceneAppearance(runId, names){
+const out = {};
+for(const nm of (names || [])){
+try{
+const f = ((typeof portraitCardFor === "function" ? portraitCardFor(runId, nm) : null) || {}).fields || {};
+let anchor = "";
+if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.characterAnchor === "function") anchor = RP_SCENEIMG.characterAnchor(f);
+if(!anchor) anchor = f.appearance_feature || f.visual_identity || f.physical_marks || "";
+if(anchor) out[nm] = anchor;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+return out;
+}
+/* 无新场景标记的回复沿用上一张场景卡的场景（地点/时段/天气/在场），
+ * 让「每幕」自动配图不会因 AI 未重复输出标记而中断；开场白无上一张卡时用在场名单兜底。 */
+function __sceneFallbackFor(history, idx, opts){
+let base = null;
+if(Array.isArray(history)){
+for(let j = idx - 1; j >= 0; j--){
+const s = history[j] && history[j].scene;
+if(!s || typeof s !== "object") continue;
+if(!(s.place || s.period || s.weather || s.weatherName || (Array.isArray(s.present) && s.present.length))) continue;
+base = {place: (s.place && s.place !== "开场") ? s.place : "",
+period: s.period || "", weather: s.weather || "", weatherName: s.weatherName || "",
+present: Array.isArray(s.present) ? s.present.slice() : []};
+break;
+}
+}
+if(!base) base = {present: []};
+const names = __scenePresentNames(base, null, null, 0);
+if(names.length) base.present = names;
+if(!base.place && opts && opts.opening) base.place = "开场";
+if(!base.place && !base.period && !base.weather && !base.weatherName && !base.present.length) return null;
+return base;
+}
 /* 场景卡「配图/重画」浮层：prompt 先行可改（沿用立绘浮层模式），生成后预览、保存才挂卡 */
 window.sceneImgForm = (idx)=>{
 const k = chatHistKey();
@@ -456,15 +537,11 @@ const stl = parseSceneTail(m.content || "");
 if(stl && stl.card) scene = stl.card;
 }
 scene = scene || {};
-const appearance = {};
-try{
-for(const nm of (scene.present || [])){
-const f = ((portraitCardFor(CHAT.runId, nm) || {}).fields) || {};
-const ap = f.appearance_feature || f.visual_identity || "";
-if(ap) appearance[nm] = ap;
-}
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const prompt0 = RP_SCENEIMG.buildPrompt(scene, {appearance, excerpt: m.content || ""});
+const runId = __sceneRunId();
+const names = __scenePresentNames(scene, m, h, idx);
+const appearance = __sceneAppearance(runId, names);
+const promptScene = Object.assign({}, scene, {present: names.length ? names : (scene.present || [])});
+const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || ""});
 const ov = document.createElement("div");
 ov.className = "viewer";
 ov.innerHTML = `<div class="vbox">
@@ -529,6 +606,7 @@ __chatRenderSig = null; renderChat();
  *       → 后台 RP_SCENEIMG.autoSceneImage（内部静默重试）→ 成功压图挂 m.scene.img 落盘重绘；
  *       失败静默移除占位，不弹错。 */
 window.__sceneAutoPending = window.__sceneAutoPending || new Set();
+window.__sceneAutoSeq = window.__sceneAutoSeq || {};
 function __setSceneAutoPending(card, on){
 if(!card || typeof card !== "object") return;
 try{
@@ -551,24 +629,27 @@ const pending = window.__sceneAutoPending;
 if(mid) pending.add(mid);
 __setSceneAutoPending(card, true);
 try{
-const runId = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
-const nm = (msg && msg.speaker) || (typeof CHAT !== "undefined" && CHAT ? CHAT.name : "") || "";
-const appearance = {};
+const runId = __sceneRunId();
+/* 走原著线/穿越会话不经过 chatWith，run 数据（rp_cards）可能还没拉；先补拉再取人物锚点 */
 try{
-for(const n of (card.present || [])){
-const f = ((typeof portraitCardFor === "function" ? portraitCardFor(runId, n) : null) || {}).fields || {};
-const ap = f.appearance_feature || f.visual_identity || "";
-if(ap) appearance[n] = ap;
-}
+if(runId && typeof RP_LAZY !== "undefined" && typeof RP_LAZY.ensureRun === "function"
+&& typeof runReady === "function" && !runReady(runId)) await RP_LAZY.ensureRun(runId);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const names = __scenePresentNames(card, msg, null, 0);
+const appearance = __sceneAppearance(runId, names);
+const promptScene = Object.assign({}, card, {present: names.length ? names : (card.present || [])});
+const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
 const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
 const url = await RP_SCENEIMG.autoSceneImage({
-cfg: cfg, rpCfg: rpCfg, scene: card, appearance: appearance,
+cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: (msg && msg.content) || "",
+seedKey: seedKey,
 retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
 });
+/* 同聊新一次自动配图会顶掉旧的在飞请求：旧请求回来时不再挂图，避免覆盖/叠占位 */
+if(opts._autoToken != null && window.__sceneAutoSeq[k] !== opts._autoToken) return;
 let stored = "";
 if(url){
 if(typeof window.shrinkImgForStore === "function") stored = await window.shrinkImgForStore(url);
@@ -609,6 +690,7 @@ if(typeof RP_SCENEIMG === "undefined" || !history || !history.length) return;
 if(typeof RP_SCENEIMG.shouldAutoScene !== "function") return;
 opts = opts || {};
 const start = Math.max(0, (fromIdx == null) ? history.length - 1 : fromIdx);
+let __runToken = null;
 for(let i = start; i < history.length; i++){
 const m = history[i];
 if(!m || m.role !== "assistant" || m.ghost) continue;
@@ -617,15 +699,28 @@ let scene = (m.scene && typeof m.scene === "object") ? m.scene : null;
 if(!scene && typeof parseSceneTail === "function"){
 try{ const stl = parseSceneTail(m.content || ""); if(stl && stl.card) scene = stl.card; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+const __autoOn = (typeof RP_SCENEIMG.sceneAutoOn === "function") ? RP_SCENEIMG.sceneAutoOn() : true;
+if(!scene && __autoOn) scene = __sceneFallbackFor(history, i, opts);
 if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
 if(!scene) continue;
 if(scene.img || scene.autoTried) continue;
 const mid = __sceneAutoMidOf(m);
 if(mid && window.__sceneAutoPending.has(mid)) continue;
+/* 同聊只保留最新一批自动配图在飞：新触发时摘掉旧占位并让旧请求回来不再落图 */
+if(__runToken == null){
+__runToken = (window.__sceneAutoSeq[k] = (window.__sceneAutoSeq[k] || 0) + 1);
+for(const om of history){
+if(om && om.scene && om.scene.__autoPending){
+__setSceneAutoPending(om.scene, false);
+const omid = __sceneAutoMidOf(om);
+if(omid) window.__sceneAutoPending.delete(omid);
+}
+}
+}
 if(!m.scene) m.scene = scene;
 scene.autoTried = 1;
 try{ saveHist(k, getHistSafe(k)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-__runSceneAutoImg(k, mid, scene, m, opts);
+__runSceneAutoImg(k, mid, scene, m, Object.assign({}, opts, {_autoToken: __runToken}));
 if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
 __chatRenderSig = null;
 renderChat();

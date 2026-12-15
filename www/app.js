@@ -2514,7 +2514,7 @@ async function showTraverseChat(cfg){
       try{ __th2 = getHist(k); }catch(e){ return; } /* 读失败：放弃写入 */
       if(__th2.length) return; /* 用户已发消息：不开场白覆盖 */
       const _divMsg = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg = {role:"assistant", content: parsed.clean || opening, ts:Date.now()};
+      const _openMsg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts:Date.now()};
       saveHist(k, _divMsg ? [_divMsg, _openMsg] : [_openMsg]);
     }catch(e){
       rmTravWait();
@@ -2522,9 +2522,10 @@ async function showTraverseChat(cfg){
       try{ __th3 = getHist(k); }catch(e2){ return; }
       if(__th3.length) return;
       const _divMsg2 = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
-      const _openMsg2 = {role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()};
+      const _openMsg2 = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content: RP_TRAVERSE.offlineOpening(trav), ts:Date.now()};
       saveHist(k, _divMsg2 ? [_divMsg2, _openMsg2] : [_openMsg2]);
     }
+    try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     renderChat(); renderWsBar();
   }
 }

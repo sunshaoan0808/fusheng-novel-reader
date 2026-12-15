@@ -114,7 +114,8 @@ RP.greeting(CHAT.runId, sp, cfg, run.novel).then(g=>{
 let _gh2 = null;
 try{ _gh2 = getHist(k); }catch(e){ return; }
 if(_gh2.length) return;
-saveHist(k, [{role:"assistant", speaker:sp, content:g, ts:Date.now()}]); renderChat();
+saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", speaker:sp, content:g, ts:Date.now()}]); renderChat();
+try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 });
 }
 }

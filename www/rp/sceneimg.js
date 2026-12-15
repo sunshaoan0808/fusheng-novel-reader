@@ -13,6 +13,58 @@ var RP_SCENEIMG = (function(){
 var PERIOD = {dawn: "清晨", morning: "上午", noon: "正午", afternoon: "午后", dusk: "黄昏", night: "夜晚", midnight: "深夜"};
 var WX = {clear: "晴朗", cloudy: "多云", rain: "细雨", snow: "飘雪", fog: "薄雾", storm: "暴雨"};
 
+/* 人物视觉锚点：从角色卡字段提取性别/年龄/外貌标志特征（发色、发型、耳钉、纹身位置等），
+ * 去掉「原文引句」与证据编号，按标志性排序取关键条目，避免场景描述把人物设定冲掉。
+ * 返回空字符串表示卡上无可锚定信息（不编造）。 */
+function characterAnchor(fields){
+fields = fields || {};
+var g = String(fields.gender == null ? "" : fields.gender).trim();
+var gender = "";
+var gm = g.match(/^(男|女)/);
+if(gm) gender = gm[1];
+else if(/女性|女人|女子|女。/.test(g)) gender = "女";
+else if(/男性|男人|男子|男。/.test(g)) gender = "男";
+var ageRaw = String(fields.age_stage == null ? "" : fields.age_stage).trim();
+var age = ageRaw.split(/[。；;「（(—–-]/)[0].trim().slice(0, 24);
+var look = _cleanAppearance(fields.appearance_feature || fields.visual_identity || fields.physical_marks || "");
+if(!look && fields.voice_dressing) look = String(fields.voice_dressing).replace(/[「“][^」”]*[」”]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+var parts = [];
+if(gender) parts.push("性别：" + gender);
+if(age) parts.push("年龄：" + age);
+if(look) parts.push("外貌：" + look);
+return parts.join("；");
+}
+function _cleanAppearance(v){
+var raw = String(v == null ? "" : v);
+if(!raw.trim()) return "";
+raw = raw.replace(/「[^」]*」/g, "").replace(/『[^』]*』/g, "")
+  .replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "");
+var segs = raw.split(/[-•·]/).map(function(x){
+return x.replace(/^[\s:：、，,]+|[\s:：、，,]+$/g, "").replace(/[：:]\s*$/, "").trim();
+}).filter(function(x){ return x.length >= 2; });
+if(!segs.length) return "";
+var scored = segs.map(function(txt, i){
+var sc = 0;
+if(/纹身|刺青|胎记|疤痕|伤/.test(txt)) sc += 6;
+if(/发色|红发|金发|白发|黑发|长发|短发|马尾|发髻|卷发|刘海|染发|染成/.test(txt)) sc += 4;
+if(/耳钉|耳洞|耳环/.test(txt)) sc += 3;
+if(/眼|眉|脸|唇|鼻|肤|肌/.test(txt)) sc += 2;
+if(/裙|衣|裤|鞋|外套|风衣|衬衫|内衣/.test(txt)) sc += 2;
+if(/体格|健壮|瘦弱|高|身材|手茧|手上|脖子|肩/.test(txt)) sc += 2;
+if(i < 2) sc += 1;
+return {txt: txt, i: i, sc: sc};
+});
+scored.sort(function(a, b){ return (b.sc - a.sc) || (a.i - b.i); });
+var picked = [], len = 0;
+for(var k = 0; k < scored.length; k++){
+var it = scored[k];
+if(picked.length && len + it.txt.length > 260) continue;
+picked.push(it); len += it.txt.length;
+if(len >= 240) break;
+}
+picked.sort(function(a, b){ return a.i - b.i; });
+return picked.map(function(x){ return x.txt; }).join("，").slice(0, 280);
+}
 function buildPrompt(scene, opts){
 opts = opts || {};
 scene = scene || {};
@@ -22,15 +74,18 @@ var per = PERIOD[scene.period] || scene.period || "";
 var wx = scene.weatherName || WX[scene.weather] || scene.weather || "";
 var meta = [per, wx].filter(Boolean).join("，");
 if(meta) parts.push(meta);
+if(scene.diary) parts.push("画面：" + String(scene.diary).slice(0, 80));
+else if(opts.excerpt) parts.push("画面：" + String(opts.excerpt).replace(/\s+/g, " ").slice(0, 60));
 if(scene.present && scene.present.length){
 var pres = scene.present.map(function(nm){
 var ap = opts.appearance && opts.appearance[nm];
-return ap ? nm + "（" + String(ap).slice(0, 40) + "）" : nm;
+if(ap && typeof ap === "object") ap = ap.text || ap.anchor || "";
+return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 }).join("、");
+/* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
+parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
 }
-if(scene.diary) parts.push("画面：" + String(scene.diary).slice(0, 80));
-else if(opts.excerpt) parts.push("画面：" + String(opts.excerpt).replace(/\s+/g, " ").slice(0, 60));
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");
 }
@@ -72,7 +127,7 @@ try{
 if(typeof RP_NET !== "undefined" && RP_NET.complete){
 var model = (cfg && (cfg.summaryModel || cfg.model)) || undefined;
 var r = await RP_NET.complete(cfg,
-[{role: "user", content: "Rewrite the following Chinese scene description as one English image-generation prompt. Output ONLY the English prompt, no explanation. Keep place, time of day, weather, characters and their appearance, and the key action.\n\n" + zh}],
+[{role: "user", content: "Rewrite the following Chinese scene description as one English image-generation prompt. Output ONLY the English prompt, no explanation. Keep place, time of day, weather, characters and the key action. Preserve every character's gender, age, hair color and hairstyle, and every tattoo (exact body location and design) exactly as written; do not change or omit them.\n\n" + zh}],
 0.3, model);
 var en = String(r || "").trim().replace(/^["']|["']$/g, "");
 if(en && !_mostlyCjk(en)) out = en;
@@ -143,11 +198,17 @@ st[k] = rec;
 _saveAutoState(st);
 }
 if(!scene || typeof scene !== "object") return false;
+if(opts.force) return true;
 if(cfg.mode === "turns") return ((parseInt(rec.turns, 10) || 0) % cfg.every) === 0;
 return true;
 }catch(e){ return false; }
 }
 
+function hashSeed(str){
+var s = String(str == null ? "" : str), h = 2166136261;
+for(var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+return Math.abs(h >>> 0) % 100000;
+}
 function _sleep(ms){
 return new Promise(function(res){ setTimeout(res, ms); });
 }
@@ -185,7 +246,8 @@ var rpCfg = args.rpCfg || null;
 var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
-var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0) : (Date.now() % 100000);
+var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
+: (args.seedKey ? hashSeed(args.seedKey) : (Date.now() % 100000));
 for(var attempt = 0; attempt <= retries; attempt++){
 try{
 var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
@@ -217,7 +279,7 @@ return await generate(args.cfg, null, prompt, (now % 100000));
 }
 
 return {
-buildPrompt: buildPrompt, channelOf: channelOf,
+buildPrompt: buildPrompt, characterAnchor: characterAnchor, hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
