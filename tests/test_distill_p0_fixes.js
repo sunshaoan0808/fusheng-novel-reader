@@ -48,6 +48,23 @@ function makeLlmSb(fetchImpl) {
       bodies[0].max_tokens === 4000 && bodies[1].max_tokens === 6000 && bodies[2].max_tokens === 9000);
   }
 
+  /* T4: 空正文 + finish=length (推理把预算吃光) → 抬预算重试, 不再报「空正文」白等 */
+  {
+    const bodies = [];
+    let n = 0;
+    const sb = makeLlmSb(async (url, init) => {
+      bodies.push(JSON.parse(init.body));
+      n++;
+      return { ok: true, status: 200, text: async () => "",
+        json: async () => n === 1
+          ? ({ choices: [{ message: { content: "", reasoning_content: "想很久" }, finish_reason: "length" }] })
+          : ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) };
+    });
+    const r = await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }], { maxTokens: 4000 });
+    t("T4a 空正文+length 抬预算后成功", r.content === "ok");
+    t("T4b 两次请求且预算 4000→6000", bodies.length === 2 && bodies[0].max_tokens === 4000 && bodies[1].max_tokens === 6000);
+  }
+
   /* T2: 没设 max_tokens 时截断原样返回 (不无脑重试) */
   {
     let n = 0;

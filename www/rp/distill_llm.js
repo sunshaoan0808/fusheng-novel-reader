@@ -217,11 +217,14 @@ async function chatInner(messages, opts, sink){
         var msg0 = (((d.choices || [])[0] || {}).message || {});
         if(sink){ sink.reasoning = msg0.reasoning_content || msg0.reasoning || ""; sink.finish = ((d.choices || [])[0] || {}).finish_reason || ""; }
         var content = msg0.content || "";
-        if(!content.trim()) throw new Error("空正文");
-        /* 截断检测 (finish_reason=length): 回复被 max_tokens 砍断, 结尾是半截 JSON。
+        var fin = (sink && sink.finish) || "";
+        /* 截断/预算耗尽检测 (finish_reason=length): 回复被 max_tokens 砍断, 结尾是半截 JSON。
          * 旧实现把截断当成功返回 → 上层 parse 失败 → 整块静默跳过 / 重试同长度。
-         * 现在: 还有预算就抬 1.5 倍 (上限 32000) 重试; 没预算 (未设 max_tokens) 原样返回。 */
-        if(sink && sink.finish === "length" && tokCur > 0 && tokCur < 32000 && attempt < 2){
+         * 现在: 还有预算就抬 1.5 倍 (上限 32000) 重试。
+         * 注意必须放在「空正文」判定之前: 推理模型会把 max_tokens 全花在
+         * reasoning_content 上, content 为空且 finish=length —— 旧实现把它报成
+         * 「空正文」并按同样预算重试, 永远救不回来 (实测 3/6 块如此失败)。 */
+        if(fin === "length" && tokCur > 0 && tokCur < 32000 && attempt < 2){
           var nextTok = Math.min(32000, Math.round(tokCur * 1.5));
           if(nextTok > tokCur){
             lastErr = new Error("输出被截断 (finish_reason=length, max_tokens=" + tokCur + ")，放大到 " + nextTok + " 重试");
@@ -230,6 +233,7 @@ async function chatInner(messages, opts, sink){
             throw lastErr;
           }
         }
+        if(!content.trim()) throw new Error("空正文");
         _stats.totalMs += Date.now() - t0;
         return {content: content, model: models[mi]};
       }catch(e){
