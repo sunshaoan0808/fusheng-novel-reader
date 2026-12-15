@@ -263,7 +263,7 @@ var LEGACY_META = {
   /* 单聊 */
   open_chat: {cat: "chat", params: {name: "s", runId: "s?"}},
   chat_send: {cat: "chat", params: {text: "s"}},
-  chat_regen: {cat: "chat", params: {}},
+  chat_regen: {cat: "chat", params: {instruction: "s?"}},
   chat_edit_message: {cat: "chat", params: {index: "n?", which: "e?:last_user|last_ai", text: "s"}},
   chat_delete_message: {cat: "chat", params: {index: "n?", which: "e?:last_user|last_ai"}},
   get_chat_transcript: {cat: "chat", params: {limit: "n?"}},

@@ -1843,8 +1843,12 @@ async function regenerate(runId, name, opts){
   for(var i = h.length - 1; i >= 0; i--){
     if(h[i].role === "assistant" && String(h[i].content || "").indexOf("⚠️") !== 0){ last = h[i]; break; } /* S6: content 可能为空 */
   }
-  if(!last) return {history: h};
+  if(!last) throw new Error("没有可重生的 AI 回复");
   if(typeof last.extraPrompt === "string") opts.extraPrompt = last.extraPrompt;
+  var rewriteInstruction = String(opts.rewriteInstruction || "").trim();
+  var regenPrompt = opts.extraPrompt || "";
+  if(rewriteInstruction) regenPrompt += "\n\n【本轮重新回复要求】\n用户的改写思路：\n" + rewriteInstruction +
+    "\n按此思路重新写最后一条回复，产出有实质变化的新正文；不要照抄旧回复，不要只解释你会怎么改。保持此前剧情事实，不替玩家新增行动。";
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
   var synRe = synthRunFor(runId, name);
   if(synRe) run = synRe;
@@ -1879,7 +1883,7 @@ async function regenerate(runId, name, opts){
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
-    extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    extraPrompt: regenPrompt, /* 旧骰签保留，用户本轮改写思路独立叠加 */
     history: mapHistory(h.slice(0, upto)),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(), /* S1: 与 send 对齐 */
@@ -1930,6 +1934,11 @@ async function regenerate(runId, name, opts){
     }
   }catch(e){ ppaReR = null; }
   if(ppaReR){ try{ RP_PPA.recordAlign(wsIdRe, h.length, ppaReR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  /* 先验生成结果，再结算状态；失败不加候选、不改原消息或好感。 */
+  if(!String(reply || "").trim()) throw new Error("模型没有返回新内容，原回复已保留");
+  if(RP_OOC.check(reply, name, card)) throw new Error("新回复未通过角色一致性检查，原回复已保留");
+  if(String(reply).trim() === String(last.content || "").trim())
+    throw new Error("模型返回的内容与原回复相同，请补充改写思路后重试");
   /* Tier1 接线：重生候选同样结算，先回滚上一候选的好感变更再结算本候选 */
   var wireRe = null;
   try{
@@ -1939,7 +1948,7 @@ async function regenerate(runId, name, opts){
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!RP_OOC.check(reply, name, card)){
+  {
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
