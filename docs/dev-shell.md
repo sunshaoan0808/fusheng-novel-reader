@@ -25,17 +25,20 @@
    node tools/dev-server.js --port 8788          # 默认 root=../www，监听 0.0.0.0
    ```
    生产/公网示例：`https://fusheng.claw.ssan.me`（HK 反代 → 10.7.0.6:8788）
-4. **让壳指向 dev 地址**（二选一，改完重启 App 生效）：
+4. **让壳指向 dev 地址**（二选一，改完重启 App 生效；**什么都不写时默认就是 `https://fusheng.claw.ssan.me/`**）：
    ```bash
-   # 公网/局域网
+   # 默认（无需 adb）：直接打开 debug 包 → 从 https://fusheng.claw.ssan.me/ 加载
+   # 改成别的地址 / 局域网：
    adb shell "mkdir -p /sdcard/Android/data/com.ling.novelreader/files && echo https://fusheng.claw.ssan.me > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
    # 或者 adb 端口反向，无需任何外网
    adb reverse tcp:8788 tcp:8788
    adb shell "echo http://127.0.0.1:8788/ > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   # 回退到 APK 内置资产页：写 off（assets / local 同义）
+   adb shell "echo off > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
    ```
 5. 打开 App：右下角出现 `DEV · live` 小标 → 以后改 `www/**` 保存，页面自动刷新。
 
-切回内置资产：删掉 `dev-url.txt` 再重启 App 即可。
+没有 `dev-url.txt` 时 debug 包默认走公网 dev server；不想让它连远端就往文件里写 `off`。
 
 ## 真机排障
 

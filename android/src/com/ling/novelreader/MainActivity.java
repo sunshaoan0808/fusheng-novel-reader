@@ -1002,21 +1002,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 未配置 dev-url.txt 时 debug 包的默认 dev 地址；写 "off"/"assets" 可回到内置资产页。 */
+    private static final String DEFAULT_DEV_URL = "https://fusheng.claw.ssan.me/";
+
     /** dev 壳：读 /sdcard/Android/data/<pkg>/files/dev-url.txt 的第一行（http/https）。
-     *  只认 debuggable 构建；文件不存在/为空/协议不对 → null（走资产页，行为不变）。 */
+     *  只认 debuggable 构建；文件不存在 → DEFAULT_DEV_URL；写 off/assets/local → 走资产页。 */
     private String readDevUrl(){
         try{
             if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return null;
             java.io.File d = getExternalFilesDir(null);
-            if(d == null) return null;
-            java.io.File f = new java.io.File(d, "dev-url.txt");
-            if(!f.isFile()) return null;
-            java.io.BufferedReader br = new java.io.BufferedReader(
-                new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
-            String line = br.readLine();
-            br.close();
-            if(line == null) return null;
-            line = line.trim();
+            java.io.File f = d == null ? null : new java.io.File(d, "dev-url.txt");
+            String line = null;
+            if(f != null && f.isFile()){
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+                line = br.readLine();
+                br.close();
+                if(line != null) line = line.trim();
+            }
+            if(line == null) return DEFAULT_DEV_URL;
+            if(line.isEmpty() || line.equalsIgnoreCase("off") || line.equalsIgnoreCase("assets") || line.equalsIgnoreCase("local")) return null;
             if(!(line.startsWith("http://") || line.startsWith("https://"))) return null;
             return line;
         }catch(Exception e){
