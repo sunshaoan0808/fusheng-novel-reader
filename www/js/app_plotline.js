@@ -238,15 +238,20 @@ let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
 };
-window.regenMsg = async ()=>{
+window.regenMsg = async (instruction)=>{
+/* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
+instruction = typeof instruction === "string" ? instruction.trim() : "";
+if(CHAT.mode === "traverse"){
+rpToast("穿越聊天请使用消息上的重生入口；小助手定向重写暂不支持此模式"); return false;
+}
 /* P2-2: 与在飞流互斥——流式中重生会并发改同一批消息 */
-if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return; }
+if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return false; }
 const cfg = getCfg();
 const rcfg = getRpCfg();
 const k = chatHistKey();
 /* P0-3: 历史读失败则拒绝重生（不能拿空历史去覆盖） */
 let h = null;
-try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return false; }
 let rname = CHAT.name;
 if(CHAT.mode==="group"){
 for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ rname = h[i].speaker; break; } }
@@ -258,7 +263,7 @@ const __rsig = streamSignal();
 __liveGen = __rsig.__gen; __liveKey = k;
 try{
 const r = await RP.regenerate(CHAT.runId, rname, {
-cfg: cfg, history: h, temperature: rcfg.temperature, topP: rcfg.topP,
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
 concise: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise,
 maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 chapterIdx: getChapterIdx(),
@@ -283,9 +288,11 @@ if(_rIdx >= 0) window.autoSceneImgsAfterSend(k, r.history, _rIdx, {countTurn: fa
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 achvUnlock("swipe_1");
+return true;
 }catch(e){
 /* P0-3: 失败只提示，不拿空历史覆盖 */
 rpToast("重新生成失败：" + (e && e.message ? e.message : e));
+return false;
 }finally{
 STREAM_SPEAKER = null;
 setStreaming(false);

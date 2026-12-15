@@ -246,14 +246,17 @@ function cmdChatSend(args){
       .catch(function(e){ return "发送失败：" + (e && e.message || e); });
   return "已把这条用户消息发进当前聊天：" + cut(text, 60);
 }
-function cmdChatRegen(){
+async function cmdChatRegen(args){
   if(!inChat()) return "当前不在聊天里，没有可重生的回复。";
   if(typeof regenMsg !== "function") return "重生函数 regenMsg 不可用。";
-  var p = regenMsg();
-  if(p && typeof p.then === "function")
-    return p.then(function(){ return "已重生最后一条 AI 回复。"; })
-      .catch(function(e){ return "重生失败：" + (e && e.message || e); });
-  return "已重生最后一条 AI 回复。";
+  var instruction = String((args && args.instruction) || "").trim();
+  try{
+    var ok = await regenMsg(instruction);
+    if(ok === false) return "重生未完成，原回复已保留；请查看聊天提示后重试。";
+    var k = histKeyNow(), h = k && typeof getHist === "function" ? getHist(k) : [];
+    var last = h.slice().reverse().find(function(m){ return m && m.role === "assistant"; });
+    return "已重生最后一条 AI 回复。" + (last ? "\n[新回复]\n" + cut(last.content, 2000) : "");
+  }catch(e){ return "重生失败：" + (e && e.message || e); }
 }
 function resolveMsgIndex(args, h){
   args = args || {};
@@ -981,9 +984,9 @@ var COMMANDS = [
     args: "{text}", run: cmdChatSend,
     summary: function(a){ return "在当前聊天发送：「" + cut(a && a.text, 60) + "」"; }},
   {id: "chat_regen",
-    desc: "重生最后一条 AI 回复，调现有重生函数 regenMsg",
-    args: "{}", run: cmdChatRegen,
-    summary: function(){ return "重生最后一条 AI 回复"; }},
+    desc: "重新生成当前聊天最后一条 AI 回复；用户要求按其思路改写时，必须把具体思路完整放入 instruction（不是发一条新用户消息，也不是只改助手汇报）",
+    args: "{instruction?: 用户要求的改写思路}", run: cmdChatRegen,
+    summary: function(a){ return "重生最后一条 AI 回复" + (a && a.instruction ? "，按思路：「" + cut(a.instruction, 200) + "」" : ""); }},
   {id: "chat_edit_message",
     desc: "编辑一条聊天消息的文本并写回历史。index 从 0 数；或用 which=last_user|last_ai。只改文本，不触发重生成",
     args: "{index? | which: last_user|last_ai, text}", run: cmdChatEdit,
