@@ -1336,3 +1336,12 @@ if(ok && typeof chatHistKey === "function" && chatHistKey() !== target.key)
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
+/* 场景自动配图设置卡（2026-12-15）：设置页 RP 引擎基础段插入，入口由 app.js 调这里拼 HTML；
+ * 初始化/保存字段仍在 app.js 与既有 RP 设置保存流程同口径。 */
+function sceneAutoSettingsHTML(){
+return `<div class="field"><label><input id="r_sceneauto" type="checkbox" style="width:auto"> 场景自动配图（AI 正文落定后自动为场景卡生成配图，生成中显示占位，失败静默重试；来源见上方「生图来源」）</label></div>
+<div class="field"><label>场景自动配图频率</label>
+<select id="r_sceneautomode"><option value="scene">每幕（出现场景卡就配）</option><option value="turns">每 N 轮配一次</option></select></div>
+<div class="field"><label>每 N 轮配一次（频率选「每 N 轮」时生效，1-50）</label>
+<input id="r_sceneautoevery" type="number" min="1" max="50" step="1" value="3"></div>`;
+}

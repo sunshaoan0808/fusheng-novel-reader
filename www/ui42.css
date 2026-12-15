@@ -429,6 +429,13 @@ html[data-msgstyle="glass"] .msg.typing .bubble.segd .seg-dlg{
 .scenetpl .polaroid{ margin-top:8px; }
 .polaroid.sm{ padding:5px 5px 7px; transform:rotate(-.4deg); }
 .polaroid.developing{ position:relative; }
+/* 场景自动配图占位（2026-12-15）：生成中相纸框内呼吸提示，图到即替换；失败静默移除 */
+.polaroid.sct-pending{ min-height:74px; display:flex; align-items:center; justify-content:center;
+  border:1px dashed rgba(107,88,54,.35); box-shadow:none; }
+.polaroid.sct-pending .sct-pending-t{ font-size:calc(11px * var(--fs)); letter-spacing:.12em; color:#6b5836;
+  animation:sctPendingPulse calc(var(--dur-mood) * var(--anim-mult,1)) ease-in-out infinite; }
+@keyframes sctPendingPulse{ 0%,100%{ opacity:.45; } 50%{ opacity:1; } }
+@media (prefers-reduced-motion: reduce){ .polaroid.sct-pending .sct-pending-t{ animation:none; } }
 .polaroid.developing .sct-img{ animation:polaroidDevelop calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-enter) both; }
 .polaroid.developing::after{ content:""; position:absolute; inset:7px 7px 32px;
   background:rgba(243,236,220,.92); border-radius:2px;

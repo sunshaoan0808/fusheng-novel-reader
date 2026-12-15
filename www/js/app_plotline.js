@@ -274,6 +274,14 @@ signal: __rsig,
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 });
 saveHist(k, r.history);
+/* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
+try{
+if(typeof window.autoSceneImgsAfterSend === "function"){
+let _rIdx = -1;
+for(let _i = r.history.length - 1; _i >= 0; _i--){ if(r.history[_i] && r.history[_i].role === "assistant"){ _rIdx = _i; break; } }
+if(_rIdx >= 0) window.autoSceneImgsAfterSend(k, r.history, _rIdx, {countTurn: false});
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 achvUnlock("swipe_1");
 }catch(e){
 /* P0-3: 失败只提示，不拿空历史覆盖 */
@@ -1037,6 +1045,7 @@ const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k)
 const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
+const __preLen = h.length;
 const r = isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
@@ -1051,6 +1060,9 @@ const r = isGroup
   extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 saveHist(k, r.history);
+/* 场景自动配图（2026-12-15）：LLM 正文落定即触发，fire-and-forget，不阻塞阅读与输入 */
+try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }

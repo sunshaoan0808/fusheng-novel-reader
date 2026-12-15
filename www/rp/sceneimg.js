@@ -104,6 +104,104 @@ return !c || c.cgAuto !== false;
 }catch(e){ return true; }
 }
 
+/* 场景配图自动化（2026-12-15）：LLM 正文落定后自动为场景卡生成配图。
+ * 设置页可开关（sceneAuto 默认开）与频率：mode=scene 每幕（每次出现场景卡），
+ * mode=turns 每 N 轮（sceneAutoEvery，按该聊的 AI 回复轮数计数）。 */
+function sceneAutoCfg(){
+try{
+var c = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
+var mode = (c.sceneAutoMode === "turns") ? "turns" : "scene";
+var every = parseInt(c.sceneAutoEvery, 10);
+if(!(every >= 1)) every = 3;
+if(every > 50) every = 50;
+return {on: c.sceneAuto !== false, mode: mode, every: every};
+}catch(e){ return {on: true, mode: "scene", every: 3}; }
+}
+function sceneAutoOn(){ return sceneAutoCfg().on; }
+
+var AUTO_STATE_KEY = "nd_sceneauto_state_v1";
+function _loadAutoState(){
+try{ return JSON.parse(localStorage.getItem(AUTO_STATE_KEY) || "{}") || {}; }
+catch(e){ return {}; }
+}
+function _saveAutoState(m){
+try{ localStorage.setItem(AUTO_STATE_KEY, JSON.stringify(m)); }catch(e){}
+}
+/* 频率闸门：每次 AI 回复落定调用一次（scene 可空，轮数照计）。
+ * 返回 true 表示本轮应自动生图（同时要求 scene 存在）。 */
+function shouldAutoScene(chatKey, scene, opts){
+try{
+var cfg = sceneAutoCfg();
+if(!cfg.on) return false;
+opts = opts || {};
+var st = _loadAutoState();
+var k = String(chatKey || "");
+var rec = st[k] || {turns: 0};
+if(opts.countTurn !== false){
+rec.turns = (parseInt(rec.turns, 10) || 0) + 1;
+st[k] = rec;
+_saveAutoState(st);
+}
+if(!scene || typeof scene !== "object") return false;
+if(cfg.mode === "turns") return ((parseInt(rec.turns, 10) || 0) % cfg.every) === 0;
+return true;
+}catch(e){ return false; }
+}
+
+function _sleep(ms){
+return new Promise(function(res){ setTimeout(res, ms); });
+}
+function _safeImgRef(u){
+return typeof u === "string" && /^(data:image\/|https:\/\/)/i.test(u);
+}
+/* 免费通道返回的是远端 URL，503/限流时 <img> 只会裂图；浏览器里先预加载验活。
+ * 无 Image（单测环境）直接放行。 */
+function _probeImage(url, timeoutMs){
+return new Promise(function(resolve){
+if(typeof Image === "undefined"){ resolve(true); return; }
+var done = false;
+var finish = function(ok){
+if(done) return;
+done = true;
+try{ clearTimeout(timer); }catch(e){}
+resolve(ok);
+};
+var timer = setTimeout(function(){ finish(false); }, timeoutMs || 20000);
+try{
+var im = new Image();
+im.onload = function(){ finish(true); };
+im.onerror = function(){ finish(false); };
+im.src = url;
+}catch(e){ finish(false); }
+});
+}
+/* 自动场景配图：失败静默重试（默认总共 3 次，退避递增），全部失败返回 null 不抛错。
+ * 不阻塞阅读/输入：调用方 fire-and-forget。 */
+async function autoSceneImage(args){
+args = args || {};
+var scene = args.scene || {};
+var cfg = args.cfg || {};
+var rpCfg = args.rpCfg || null;
+var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
+var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
+var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
+var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0) : (Date.now() % 100000);
+for(var attempt = 0; attempt <= retries; attempt++){
+try{
+var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
+if(!_safeImgRef(url)) throw new Error("bad image ref");
+var ok = await _probeImage(url, args.loadTimeout || 20000);
+if(!ok) throw new Error("image load failed");
+return url;
+}catch(e){
+if(attempt < retries && delay){
+try{ await _sleep(delay * (attempt + 1)); }catch(_e){}
+}
+}
+}
+return null;
+}
+
 var lastAutoAt = 0;
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
  * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
@@ -122,6 +220,9 @@ return {
 buildPrompt: buildPrompt, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate,
 translatePrompt: translatePrompt,
-cgAutoOn: cgAutoOn, autoCgImage: autoCgImage
+cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
+sceneAutoCfg: sceneAutoCfg, sceneAutoOn: sceneAutoOn,
+shouldAutoScene: shouldAutoScene, autoSceneImage: autoSceneImage,
+AUTO_STATE_KEY: AUTO_STATE_KEY
 };
 })();
