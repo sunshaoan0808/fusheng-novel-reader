@@ -151,8 +151,8 @@ async function judgeAmbiguous(cands, chunks, onProgress){
       ], {maxTokens: 600});
       var m = r.content.match(/\{[^}]+\}/);
       if(m){
-        var d = JSON.parse(m[0]);
-        if(d.conf >= 8 && d.canonical && (cand.targets || []).indexOf(d.canonical) >= 0) results[alias] = d.canonical; /* P2 F-A1 */
+        var d = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
+        if(d && d.conf >= 8 && d.canonical && (cand.targets || []).indexOf(d.canonical) >= 0) results[alias] = d.canonical; /* P2 F-A1 */
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }

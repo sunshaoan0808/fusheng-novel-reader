@@ -40,7 +40,8 @@ summaries: allText
 ], {maxTokens: 6000, stage: "worldbook"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) throw new Error("格式错误");
-var obj = JSON.parse(m[0]);
+var obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
+if(!obj) throw new Error("格式错误");
 return {
 rules: obj.rules || [],
 locations: obj.locations || [],
@@ -133,7 +134,7 @@ var ENTITY_SYS = "你是小说世界实体抽取器。从这一段原文中抽�
 function parseEntityJson(content){
   var m = String(content || "").match(/\{[\s\S]*\}/);
   if(!m) return null;
-  try{ return JSON.parse(m[0]); }catch(e){ return null; }
+  try{ return DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]); }catch(e){ return null; }
 }
 
 async function extractEntitiesFromChunk(chunk, opts){

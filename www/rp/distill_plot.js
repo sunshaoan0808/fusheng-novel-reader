@@ -76,14 +76,23 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
     }
     onProgress(finished + 1, n, "梗概 " + ch.id);
     try{
-      var r = await DISTILL_LLM.chat([
-        {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
-        {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
-          // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
-          excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
-      ], {maxTokens: 4000, stage: "summary"});
-      var m = r.content.match(/\{[\s\S]*\}/);
-      var obj = m ? JSON.parse(m[0]) : {events: [], turning_points: [], hooks: []};
+      /* 2026-12-15: 解析失败不再整块丢弃。梗概 JSON 被模型笔误打坏 (实测
+       * "location": lien "" 让整块 JSON.parse 失败 → 这块从大纲/冲突/时间线
+       * 全消失)。改为: 宽松解析 + 重试一次, 两次都不行才跳过。 */
+      var obj = null, parseErr = null;
+      for(var pAttempt = 0; pAttempt < 2 && !obj; pAttempt++){
+        var r = await DISTILL_LLM.chat([
+          {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
+          {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
+            // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
+            excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
+        ], {maxTokens: 4000, stage: "summary"});
+        var m = String(r.content || "").match(/\{[\s\S]*\}/);
+        obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m ? m[0] : r.content)
+                                         : (m ? JSON.parse(m[0]) : null);
+        if(!obj) parseErr = new Error("梗概 JSON 解析失败 (拼写错/截断)");
+      }
+      if(!obj) throw parseErr || new Error("梗概 JSON 解析失败");
       var summary = {chunk_id: ch.id, title: ch.title,
                      events: (obj.events || []).map(normEvent).filter(function(e){ return !!e.event; }),
                      turning_points: obj.turning_points || [], hooks: obj.hooks || []};
@@ -142,7 +151,7 @@ async function buildOutline(summaries, opts){
         {role: "user", content: JSON.stringify(batch.map(function(s){ return {chunk_id: s.chunk_id, title: s.title, events: (s.events || []).map(eventText)}; }))}
       ], {maxTokens: 3000, stage: "outline"});
       var m = r.content.match(/\{[\s\S]*\}/);
-      var obj = m ? JSON.parse(m[0]) : {sections: []};
+      var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {sections: []};
       sections = sections.concat(obj.sections || []);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -158,7 +167,7 @@ async function extractConflicts(sections, opts){
       {role: "user", content: JSON.stringify(sections.slice(0, 20))}
     ], {maxTokens: 3000, stage: "conflict"});
     var m = r.content.match(/\{[\s\S]*\}/);
-    var obj = m ? JSON.parse(m[0]) : {conflicts: []};
+    var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {conflicts: []};
     return obj.conflicts || [];
   }catch(e){ return []; }
 }
@@ -186,7 +195,7 @@ async function extractArcs(characters, summaries, opts){
         {role: "user", content: JSON.stringify({character: ch, events: relevant})}
       ], {maxTokens: 2000, stage: "arc"});
       var m = r.content.match(/\{[\s\S]*\}/);
-      arcs[ch] = m ? JSON.parse(m[0]) : {};
+      arcs[ch] = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {};
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return arcs;
