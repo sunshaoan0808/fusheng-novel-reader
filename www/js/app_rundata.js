@@ -522,3 +522,114 @@ if(typeof rpToast === "function") rpToast("配图已挂到场景卡");
 __chatRenderSig = null; renderChat();
 };
 };
+
+/* ===== 场景自动配图（2026-12-15）：LLM 正文落定后自动为场景卡生图 =====
+ * 触发：sendChatText / regenMsg 落盘后调 autoSceneImgsAfterSend（不 await，不阻塞阅读与输入）。
+ * 流程：频率闸门（RP_SCENEIMG.shouldAutoScene）→ 卡上挂内存占位 __autoPending 并重绘
+ *       → 后台 RP_SCENEIMG.autoSceneImage（内部静默重试）→ 成功压图挂 m.scene.img 落盘重绘；
+ *       失败静默移除占位，不弹错。 */
+window.__sceneAutoPending = window.__sceneAutoPending || new Set();
+function __setSceneAutoPending(card, on){
+if(!card || typeof card !== "object") return;
+try{
+if(on){
+Object.defineProperty(card, "__autoPending", {value: true, configurable: true, writable: true, enumerable: false});
+}else{
+try{ delete card.__autoPending; }catch(e){}
+if(card.__autoPending){
+try{ Object.defineProperty(card, "__autoPending", {value: false, configurable: true, writable: true, enumerable: false}); }catch(e){}
+}
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function __sceneAutoMidOf(m){
+return String((m && (m.mid || m.id)) || "");
+}
+async function __runSceneAutoImg(k, mid, card, msg, opts){
+opts = opts || {};
+const pending = window.__sceneAutoPending;
+if(mid) pending.add(mid);
+__setSceneAutoPending(card, true);
+try{
+const runId = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+const nm = (msg && msg.speaker) || (typeof CHAT !== "undefined" && CHAT ? CHAT.name : "") || "";
+const appearance = {};
+try{
+for(const n of (card.present || [])){
+const f = ((typeof portraitCardFor === "function" ? portraitCardFor(runId, n) : null) || {}).fields || {};
+const ap = f.appearance_feature || f.visual_identity || "";
+if(ap) appearance[n] = ap;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const cfg = (typeof getCfg === "function") ? getCfg() : {};
+const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
+const url = await RP_SCENEIMG.autoSceneImage({
+cfg: cfg, rpCfg: rpCfg, scene: card, appearance: appearance,
+excerpt: (msg && msg.content) || "",
+retries: (opts.retries != null) ? opts.retries : 2,
+retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
+});
+let stored = "";
+if(url){
+if(typeof window.shrinkImgForStore === "function") stored = await window.shrinkImgForStore(url);
+else stored = url;
+}
+const h2 = getHistSafe(k);
+let target = null;
+if(mid) target = h2.find(x => x && __sceneAutoMidOf(x) === mid);
+if(target && stored && typeof stored === "string" && /^(data:image\/|https:\/\/)/i.test(stored)){
+if(!target.scene || typeof target.scene !== "object") target.scene = card;
+target.scene.img = stored;
+try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof window.capChatImgs === "function") window.capChatImgs(h2); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+saveHist(k, h2);
+}
+}catch(e){ /* 失败静默：不弹错、不阻塞 */ }
+finally{
+if(mid) pending.delete(mid);
+__setSceneAutoPending(card, false);
+try{
+const h3 = getHistSafe(k);
+const t3 = mid ? h3.find(x => x && __sceneAutoMidOf(x) === mid) : null;
+if(t3 && t3.scene) __setSceneAutoPending(t3.scene, false);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
+__chatRenderSig = null;
+renderChat();
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+}
+/* 发送/重生落盘后调用：扫本次新增的 AI 回复，符合开关与频率的触发自动配图。
+ * fromIdx 缺省只查最后一条；opts.countTurn=false 用于重生（不重复计轮）。 */
+window.autoSceneImgsAfterSend = (k, history, fromIdx, opts)=>{
+try{
+if(typeof RP_SCENEIMG === "undefined" || !history || !history.length) return;
+if(typeof RP_SCENEIMG.shouldAutoScene !== "function") return;
+opts = opts || {};
+const start = Math.max(0, (fromIdx == null) ? history.length - 1 : fromIdx);
+for(let i = start; i < history.length; i++){
+const m = history[i];
+if(!m || m.role !== "assistant" || m.ghost) continue;
+if(m.pushNote || m.stageDiv || m.ending || m.stageEnd || m.fate || m.digest) continue;
+let scene = (m.scene && typeof m.scene === "object") ? m.scene : null;
+if(!scene && typeof parseSceneTail === "function"){
+try{ const stl = parseSceneTail(m.content || ""); if(stl && stl.card) scene = stl.card; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
+if(!scene) continue;
+if(scene.img || scene.autoTried) continue;
+const mid = __sceneAutoMidOf(m);
+if(mid && window.__sceneAutoPending.has(mid)) continue;
+if(!m.scene) m.scene = scene;
+scene.autoTried = 1;
+try{ saveHist(k, getHistSafe(k)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+__runSceneAutoImg(k, mid, scene, m, opts);
+if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
+__chatRenderSig = null;
+renderChat();
+}
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};

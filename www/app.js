@@ -137,7 +137,7 @@ btn.textContent = base;
  * r_dir_mode / modeltag_* 是即时存，故意不列入。 */
 const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
-{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optcards","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_ppa_mode","r_ppa_model"]},
+{btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optcards","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
 {btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
 {btn:"btn_save_notify", fields:["r_notify_on","r_notify_hours","r_notify_tpl"]},
@@ -312,6 +312,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="field"><label><input id="r_leanmem_on" type="checkbox" style="width:auto"> 启用三库记忆（画像 / 事件 / 记录分流，检索按问题类型自适应）</label></div>
 <div class="field"><label><input id="r_apex_on" type="checkbox" style="width:auto"> 启用记忆版本链（APEX-MEM：只追加不覆盖，旧版本可查；检索时消解矛盾记忆）</label></div>
 <div class="field"><label><input id="r_cgauto" type="checkbox" style="width:auto"> CG 定格自动配图（模型标出值得定格的画面时，自动生成一张场景图挂到消息下；来源见上方「生图来源」）</label></div>
+${typeof sceneAutoSettingsHTML==="function"?sceneAutoSettingsHTML():"<div class=\"field\"><label><input id=\"r_sceneauto\" type=\"checkbox\" style=\"width:auto\"> 场景自动配图</label></div><div class=\"field\"><select id=\"r_sceneautomode\"><option value=\"scene\">每幕</option><option value=\"turns\">每 N 轮</option></select></div><div class=\"field\"><input id=\"r_sceneautoevery\" type=\"number\" min=\"1\" max=\"50\" value=\"3\"></div>"}
 <div class="field"><label>二遍对齐 剧情推进（第一遍自由生成，第二遍对照铁律/弧光改写，只修人设与穿帮）</label>
 <select id="r_ppa_mode"><option value="off">关闭</option><option value="key">关键轮触发（默认）</option><option value="always">每轮都跑</option></select></div>
 <div class="field" hidden><label>二遍对齐模型（留空=用摘要模型，再空=用主模型，建议填便宜小模型）</label>
@@ -448,7 +449,7 @@ document.getElementById("r_mempool").value = rc.memPoolRatio||"50/30/20";
 document.getElementById("r_memwin").value = rc.memWindowN||60; /* Tier2 #12 */
 document.getElementById("r_leanmem_on").checked = rc.leanmem!==false;
 document.getElementById("r_apex_on").checked = rc.apex!==false;
-document.getElementById("r_cgauto").checked = rc.cgAuto!==false;
+document.getElementById("r_cgauto").checked = rc.cgAuto!==false; document.getElementById("r_sceneauto").checked = rc.sceneAuto!==false; document.getElementById("r_sceneautomode").value = rc.sceneAutoMode==="turns"?"turns":"scene"; document.getElementById("r_sceneautoevery").value = rc.sceneAutoEvery||3;
 document.getElementById("r_ppa_mode").value = rc.ppaMode||"key";
 document.getElementById("r_ppa_model").value = rc.ppaModel||"";
 (function(){ const gp = RP_PERSONA.getGlobal();
@@ -658,7 +659,7 @@ memPoolRatio:(($("#r_mempool")&&$("#r_mempool").value)||"50/30/20").trim()||"50/
 memWindowN:Math.min(500,Math.max(10,parseInt(($("#r_memwin")&&$("#r_memwin").value)||"60")||60)), /* Tier2 #12 */
 leanmem:$("#r_leanmem_on")?$("#r_leanmem_on").checked:true,
 apex:$("#r_apex_on")?$("#r_apex_on").checked:true,
-cgAuto:$("#r_cgauto")?$("#r_cgauto").checked:true,
+cgAuto:$("#r_cgauto")?$("#r_cgauto").checked:true, sceneAuto:$("#r_sceneauto")?$("#r_sceneauto").checked:true, sceneAutoMode:$("#r_sceneautomode")?$("#r_sceneautomode").value:"scene", sceneAutoEvery:Math.max(1,Math.min(50,parseInt($("#r_sceneautoevery")?$("#r_sceneautoevery").value:"3")||3)),
 ppaMode:$("#r_ppa_mode")?$("#r_ppa_mode").value:"key",
 ppaModel:$("#r_ppa_model")?$("#r_ppa_model").value.trim():"",
 /* 世界模拟三件套 */

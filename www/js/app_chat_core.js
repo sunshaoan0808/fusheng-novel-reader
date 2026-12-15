@@ -41,6 +41,8 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
   apex:true,
+  /* 场景自动配图（2026-12-15）：默认开，每幕（出现场景卡就配）；mode=turns 时每 N 轮配一次 */
+  sceneAuto:true, sceneAutoMode:"scene", sceneAutoEvery:3,
   memCycle:10, memPoolRatio:"50/30/20",
   memWindowN:60, /* Tier2 #12 新聊天记忆窗口, 默认 60 条 */
   ppaMode:"key", ppaModel:"",
