@@ -172,6 +172,8 @@ function showChatPicker(){
 tabs.classList.add("hidden");
 /* allChars() 要全量 run 的角色列表：数据未齐先拉齐再渲染 */
 if(guardAllRuns(function(){ showChatPicker(); })) return;
+/* 页内重渲（选标签 / 换一批）保持滚动位置；首次进入或切页后归零 */
+const __kp = __scrollKeepBegin("picker");
 __backAction = null;
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 titleEl.textContent = "选个角色开聊";
@@ -221,5 +223,5 @@ oncard:`chatWith('${jq(c.runId)}','${jq(c.name)}')`,
 ops:`<button class="go" onclick="event.stopPropagation();chatWith('${jq(c.runId)}','${jq(c.name)}')">开聊</button>`
 +`<button onclick="event.stopPropagation();charDetail('${jq(c.runId)}','${jq(c.name)}','picker')">详情</button>`});
 }).join("") + `</div>` : `<div class="empty">这个标签下还没有角色<br><button class="btn ghost sm" style="margin-top:8px" onclick="pickTag('')">清除筛选</button></div>`);
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
