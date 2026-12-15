@@ -463,6 +463,165 @@ parts.travCast = castText ? "「在场人物」\n「本场人物事实包（核�
 return parts;
 }
 
+/* ================= P1 事实包/边界辅助 ================= */
+function fieldText(v){
+  if(v == null) return "";
+  if(typeof v === "string") return v.replace(/\s+/g, " ").trim();
+  if(Array.isArray(v)) return v.map(fieldText).filter(Boolean).join("；");
+  if(typeof v === "object"){
+    if(Array.isArray(v.items)) return v.items.map(fieldText).filter(Boolean).join("；");
+    if(typeof v.v === "string") return v.v.trim();
+  }
+  return "";
+}
+/* 异世界来源角色卡：优先 RP.findCard，其次 __DATA__.rp_cards，再卡片导入 */
+function srcCard(trav){
+  try{
+    if(!trav) return null;
+    var name = trav.srcName || trav.charName || "";
+    if(trav.srcKind === "char" && trav.srcId){
+      if(typeof RP !== "undefined" && RP.findCard){
+        var c = RP.findCard(trav.srcId, name);
+        if(c) return c;
+      }
+      var cards = ((window.__DATA__ || {}).rp_cards || {})[trav.srcId] || [];
+      for(var i = 0; i < cards.length; i++) if(cards[i] && cards[i].name === name) return cards[i];
+      if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+        var cc = RP_CARDIMPORT.findById(trav.srcId);
+        if(cc) return cc;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+/* 来源角色事实包（IS-1）：身份/能力/记忆/时间点/标志物/关系。
+ * 刻意不取 life_timeline/arc_*（含终局剧透与 chunk id）。 */
+function sourceFactPack(trav){
+  var card = srcCard(trav);
+  if(!card) return "";
+  var f = card.fields || {};
+  var name = card.name || trav.srcName || trav.charName || "";
+  var lines = ["来源角色：" + name + "（原世界人物卡事实包）"];
+  function add(label, key, max){
+    var t = fieldText(f[key]);
+    if(!t) return;
+    if(max && t.length > max) t = t.slice(0, max) + "…";
+    lines.push(label + "：" + t);
+  }
+  add("身份", "core_identity", 160);
+  add("定位", "story_role", 160);
+  add("出身/归属", "faction_position", 120);
+  add("性格", "core_traits", 160);
+  add("能力/特长", "strengths", 160);
+  add("弱项", "weaknesses", 120);
+  add("说话方式", "speech_style", 120);
+  add("原世界记忆与经历", "life_experience", 300);
+  add("原世界时间点", "timeline_stage", 120);
+  if(!fieldText(f.timeline_stage)) add("原世界时间点", "age_stage", 120);
+  add("随身/标志物", "signature_items", 200);
+  add("关键关系", "key_bonds", 200);
+  return lines.join("\n");
+}
+function worldcardFor(worldId){
+  try{
+    if(!worldId) return null;
+    if(typeof getWorldcard === "function"){
+      var w = getWorldcard(worldId);
+      if(w) return w;
+    }
+    if(window && window["__WORLDCARD_" + worldId]) return window["__WORLDCARD_" + worldId];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+/* 目标世界阶段锚（IS-3）：阶段顺序 + 人物阶段/身故表 + 跨阶段硬约束。
+ * 未显式选幕时以第一幕为默认时间锚，防止把早期在世人物与后期事件拼合。 */
+function worldPhaseBlock(trav){
+  if(!trav) return "";
+  var wid = trav.worldId || trav.dstId || "";
+  var wc = worldcardFor(wid);
+  var dd = (wc && wc.directorDefinitions && wc.directorDefinitions[0]) || null;
+  var stages = (dd && dd.stages) || [];
+  var lines = ["「目标世界阶段」"];
+  if(stages.length){
+    lines.push("时间锚：以第一幕《" + (stages[0].title || stages[0].id || "") + "》为默认阶段（玩家未明确指定时代时，所有人物与事件都停在该阶段）；同一段叙事只能处于一个阶段，不得把不同阶段的人物状态与事件拼合。");
+    lines.push("阶段顺序（由早到晚）：" + stages.slice(0, 40).map(function(s, i){ return (i + 1) + "." + (s.title || s.id || ""); }).join("；"));
+    if(stages[0].description) lines.push("第一幕背景：" + String(stages[0].description).slice(0, 180));
+  } else {
+    lines.push("同一段叙事只能处于一个前后一致的阶段；不得把早期人物状态与后期事件并置，不得把不同阶段的人物状态与事件拼合。");
+  }
+  var names = [];
+  if(dd && Array.isArray(dd.characters)) dd.characters.forEach(function(c){ if(c && c.name && names.indexOf(c.name) < 0) names.push(c.name); });
+  var cards = ((window.__DATA__ || {}).rp_cards || {})[wid] || [];
+  var cmap = {}; cards.forEach(function(c){ if(c && c.name) cmap[c.name] = c; });
+  if(!names.length) names = cards.slice(0, 12).map(function(c){ return c && c.name; }).filter(Boolean);
+  var rows = [];
+  names.slice(0, 12).forEach(function(nm){
+    var c = cmap[nm]; if(!c) return;
+    var f = c.fields || {};
+    var stage = fieldText(f.timeline_stage) || fieldText(f.age_stage);
+    if(stage){
+      /* timeline_stage 是人物卡的活跃期注记，不是本幕当前阶段，避免与时间锚冲突 */
+      rows.push("- " + nm + "：人物卡时期注记「" + stage.slice(0, 80) + "」（仅示其活跃期，非本幕当前阶段）");
+    }
+  });
+  if(rows.length){
+    lines.push("人物阶段表（只用于阶段一致性校验，不得据此剧透未发生情节）：");
+    lines = lines.concat(rows);
+  }
+  /* 阶段标题里的「X之死/身故」是最可靠的阶段锚，避免从生平摘句误判他人生死 */
+  var deathAnchors = [];
+  stages.forEach(function(s, i){
+    var title = String((s && s.title) || "");
+    var who = "";
+    for(var j = 0; j < names.length; j++){
+      var nm = names[j];
+      if(nm && (title.indexOf(nm + "之死") >= 0 || title.indexOf(nm + "身故") >= 0)){ who = nm; break; }
+    }
+    if(!who){
+      var m = title.match(/(?:^|[，、：:·\s与和及])([\u4e00-\u9fa5]{2,3})(?:之死|身故)/);
+      if(m) who = m[1];
+    }
+    if(who) deathAnchors.push("- 第" + (i + 1) + "阶段《" + (s.title || s.id || "") + "》：" + who +
+      "在该阶段身故；此后已不在世，不得写成在世/现任头领，不得复活。");
+  });
+  if(deathAnchors.length){
+    lines.push("阶段身故锚点：");
+    lines = lines.concat(deathAnchors);
+  }
+  lines.push("阶段硬约束：已故人物不得复活或继续任职；不得把早期人物身份与后期事件（如排座次、招安等）同时写成当前事实；人物生死/身份随阶段变化，正文必须前后一致。");
+  return lines.join("\n");
+}
+/* 确定性「替玩家行动/说话」检测（供开场/回复兜底；与 RP_OOC 同口径） */
+var PLAYER_ACTION_RE = /你(?:(?:轻轻|慢慢|缓缓|微微|默默|悄然|连忙|急忙|赶紧|顺手|随手|忽然|突然|不禁|忍不住|方才|刚才|刚|正欲|想要|欲|便|就|也|又|却|正|已|早|才|仍|还|先|忙|终于){0,3}|在[^，。！？\n]{0,6})?(?:把[^，。！？\n]{0,10}(?:放下|搁下|放在|拿起|端起|收好|搁|放)|站(?:在|着|立|起)?|坐(?:在|着|下)?|立(?:在|着)?|起身|起来|走(?:到|进|出|向|开|过|去)?|来(?:到)?|去|行至|随|跟着|陪|领|带|抬|伸|推|拉|转|回|点|摇|皱|叹|笑|说|道|问|答|喊|叫|望|看(?!见|清)|听(?!见)|闻(?!到)|摸|拿|放|搁|收|抽|缩|迈|进|退|跪|拜|拱|作揖|掏|取|裹|披|穿|脱|拢|拂|拍|敲|叩|刮|铺|蹲|躺|趴|靠|倚|扶|握|攥|扯|拽|关|合|翻|读|写|吃|喝|咽|咬|尝|睡|醒|睁|闭|脸色|面色|神色|心里|心中|想|觉得|只觉|感到|知道|明白|记得|决定|打算|吩咐|命|目送|打量|端详|察觉|沉默|开口|盯|回答|答应|拒绝|应|撑|提|端|捧|举|递|接|捡|拾|解|系|挥|打|杀|拔|砍|掷|冲|挡|拦|抱|牵|捏|按|压|探|藏|躲|闪|迎|送|追|逃|停|候|等|被)/;
+function hasPlayerAction(text){
+  var t = String(text || "");
+  try{
+    if(typeof RP_OOC !== "undefined" && RP_OOC.check){
+      var h = RP_OOC.check(t, "", null);
+      if(h && h.id === "user-action") return true;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var nar = t.replace(/“[^”]*”/g, "").replace(/‘[^’]*’/g, "").replace(/「[^」]*」/g, "")
+    .replace(/『[^』]*』/g, "").replace(/《[^》]*》/g, "").replace(/"[^"]*"/g, "")
+    .replace(/'[^']*'/g, "").replace(/[“「『][^”」』\n]*$/g, "");
+  return PLAYER_ACTION_RE.test(nar);
+}
+/* 预写分幕开场若以第二人称代写某个原著角色，改成第三人称场景背景 + 旅人处境 */
+function sanitizePlotlineOpening(trav, op, brief){
+  var raw = String((op && op.text) || "");
+  if(!raw) return raw;
+  if(!hasPlayerAction(raw)) return raw;
+  var actor = "";
+  try{
+    if(op && op.actor) actor = String(op.actor);
+    else if(brief && brief.actors && brief.actors.length === 1) actor = brief.actors[0];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var who = actor || "那位书中人";
+  var converted = raw.replace(/你们/g, "他们").replace(/你/g, who);
+  return "【本幕开场（原著既有场景，作为背景）】\n" + converted +
+    "\n【玩家身份】玩家是初入此世的「旅人」，不是上述场景中的" + who +
+    "，也不是书中任何既有角色；玩家可以身处其中旁观、介入或离开。旁白只写环境与他人，绝不替玩家行动、说话或做决定。";
+}
 function identityBlock(trav){
 if(trav.mode === "soul"){
 /* 魂穿: 人设字段由 cardFullSegs 全量注入, 这里只保留身份/守则/处境框架, 不再重复渲染字段 */
@@ -485,12 +644,34 @@ return "「你的身份」你是" + trav.charName + "，玩家本人正在扮演
 "知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色。\n" +
 "「当前处境」" + situation;
 }
+if(trav.mode === "plotline"){
+var plSit = trav.anchorTitle || "故事开端";
+return "「你的身份」你是玩家本人，以「旅人」的身份活在书中世界：\n" +
+"身份：旅人——你是初入此世的玩家本人，不是书中任何既有角色；书中人物各有其名与人生，他们不是“你”，不得把玩家当成或写成任何原著角色。\n" +
+"当前处境：" + plSit + "\n" +
+"守则：你的言行举止必须符合一个旅人的见识与能力；不要带入现代知识。你的动作、言语、选择与内心完全由玩家输入决定。";
+}
+if(trav.mode === "isekai"){
+var srcName = trav.srcName || trav.charName || "原角色";
+var pack = sourceFactPack(trav);
+var phase = worldPhaseBlock(trav);
+var fusionLine = trav.fusion === "reborn"
+  ? "转生：AI 在目标世界为你安排一个合理的新身份（出身、年龄、处境自洽），你保留原世界的性格与记忆；言行举止必须符合新身份的见识与能力。"
+  : "异乡人：你完整保留原来的身份、记忆与能力；目标世界的人视你为来历不明的异人，按该世界的逻辑对你做出真实反应。";
+return "「你的身份」你是玩家本人，正在扮演穿越到异世界的「" + srcName + "」。\n" +
+"融合方式：" + fusionLine + "\n" +
+(pack ? pack + "\n" : "（未找到来源人物卡：以玩家输入与常识为准，不得编造原角色专属记忆或物品）\n") +
+(phase ? phase + "\n" : "") +
+"守则：你的动作、言语、选择与内心完全由玩家输入决定；能力与记忆以来源人物卡为限，不得凭空拥有未列出的物品或能力；不要带入现代知识。";
+}
 var idt = getIdentity(trav.identityId) || {};
 var lines = [];
-[["姓名", idt.name], ["性别", idt.gender], ["年龄", idt.age],
+[["姓名", idt.name], ["性别", idt.gender], ["年龄", idt.age], ["容貌", idt.looks],
 ["出身", idt.origin], ["性格", idt.traits], ["特长", idt.talent]
 ].forEach(function(p){ if(p[1]) lines.push(p[0] + "：" + p[1]);});
 if(idt.modern) lines.unshift("（现代人直穿：带着现代知识与记忆，身体是自己）");
+var idHooks = Array.isArray(idt.hooks) ? idt.hooks : (idt.hooks ? [idt.hooks] : []);
+if(idHooks.length) lines.push("关系钩子：" + idHooks.join("；"));
 if(idt.situation) lines.push("当前处境：" + idt.situation);
 return "「你的身份」你是玩家本人，以以下身份活在书中世界：\n" + lines.join("\n") +
 "\n守则：你的言行举止必须符合这个身份的见识与能力；" +
@@ -528,17 +709,24 @@ function postInstructions(trav){
 var except = trav.mode === "soul"? "（除玩家扮演的" + trav.charName + "之外）": "";
 var s = "「穿越规则」\n" +
 "1. 你是世界引擎：扮演旁白、环境与所有 NPC" + except + "，推动剧情向前走。\n" +
-/* 玩家行动铁律: 与单聊 postInstructions 同款具体禁令 (曾漏过"接过你手里的汽水瓶") */
-"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。" +
+/* 玩家行动铁律: 与单聊 postInstructions 同款具体禁令 + 打算/消费/既成动作边界 */
+"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、抬手、抽回、拱手、摸钱、裹衣、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。玩家只说出打算/意愿时，不得替玩家执行成既成动作、消费、移动或决定；玩家没声明过的购买、吃喝、花费不得写成已发生的财务前提；不写“你便…”“你于是…”“你顺手…”式代演。\n" +
 (trav.mode === "soul" ? "魂穿边界：玩家就是" + trav.charName + "；旁白只写环境和其他人物，绝不复述/代写该角色的动作、心理、决定或台词。\n" : "\n") +
 "3. 世界按原著/卡片设定的逻辑对玩家的身份做出真实反应；NPC 不知道自己是 NPC。\n" +
 "4. 世界状态变化时，在回复末尾另起一行输出 <ws>JSON</ws>，" +
-"形如 <ws>{\"date\":\"康熙年间某月某日\",\"loc\":\"潇湘馆\",\"favor\":{\"贾宝玉\":5},\"addItems\":[\"通灵宝玉\"],\"progress\":\"刚进贾府\"}</ws>；" +
-"无变化则不输出，不要写进正文。favor 写你提议的好感绝对值（0-100），系统会按裁定规则落账：单轮变动有限、关系阶段不会因单轮文本跳变，不要用 favor 宣称关系突变。\n";
+"形如 <ws>{\"date\":\"<承接当前世界状态的日期>\",\"loc\":\"<承接当前地点>\",\"favor\":{\"<人物名>\":5},\"addItems\":[\"<本轮实际获得的物品>\"],\"progress\":\"<一句话进度>\"}</ws>；" +
+"无变化则不输出，不要写进正文。时间、地点、季节、年号一律以「当前世界状态」与本幕时空锚为唯一依据，不得照抄示例里的日期/地点/物品，不得自造另一套时空。favor 写你提议的好感绝对值（0-100），系统会按裁定规则落账：单轮变动有限、关系阶段不会因单轮文本跳变，不要用 favor 宣称关系突变。\n" +
+"5. 库存与资源铁律：绝不凭空给玩家生成银钱、元宝、财物、诗稿、药物、食物、住处等物品或资源；玩家拥有的物品只以「当前世界状态」的随身物品（及身份卡携带物）为限；不得把不属于玩家身份的他人物件/标志物/信物写成玩家所有；只有本轮剧情中明确发生递赠、拾取等事件才可声称获得，并同时写进 <ws> addItems。\n";
 if(trav.oocRemind){
-s += "5. 若玩家的言行明显不符合其身份/时代（如古人谈论手机），在回复末尾另起一行输出「OOC提醒」+一句话轻轻点醒，不要说教；若无则不输出。\n";
+s += "6. 若玩家的言行明显不符合其身份/时代（如古人谈论手机），在回复末尾另起一行输出「OOC提醒」+一句话轻轻点醒，不要说教；若无则不输出。\n";
 }
-s += "6. 回复像小说一样简洁自然，保持剧情张力。";
+s += (trav.oocRemind ? "7." : "6.") + " 回复像小说一样简洁自然，保持剧情张力。";
+if(trav.mode === "plotline"){
+s += "\n【走原著线身份约束】玩家是「旅人」，不是原著中任何既有角色；不得把玩家当成/写成原著角色（如把玩家当成王熙凤等），不得替玩家行动、说话或做决定。";
+}
+if(trav.mode === "isekai"){
+s += "\n【异世界阶段约束】严格遵守「你的身份」中的「目标世界阶段」与来源人物卡：同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把早期人物状态与后期事件（排座次、招安等）并置。";
+}
 return s;
 }
 /* 主入口：返回 {messages, stats, preview}。ctx: {history, memory, worldbook, persona(忽略)} */
@@ -723,17 +911,19 @@ var pls = plotlineStage(trav);
 /* 魂穿开场不经 LLM，也不消费“模型扮演角色卡”的 greeting：避免任何开场把玩家动作
  * 写成既成事实（真实复测曾把开场卡动作复演，并把夏文嘉误叫成“卡尔·艾伦”）。 */
 if(trav.mode === "soul") return soulOpening(trav, bible, pls);
-/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02) */
+/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02)
+ * PL-2: 预写开场若以第二人称代写原著角色，改写成第三人称场景背景 + 旅人处境 */
 if(pls && pls.opening){
 var op = pls.opening;
 var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
-return String(op.text) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
+return sanitizePlotlineOpening(trav, op, pls.brief) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
 }
 if(cfg && cfg.key){
 try {
 var prompt = "你是穿越剧的开场旁白。\n世界：" + bible.name + "\n" +
 String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + "\n" +
 (trav.mode === "soul" ? "【魂穿视角硬边界】玩家就是" + trav.charName + "。只写环境与其他人物，不描写/复述该角色的动作、表情、心理、决定或台词；不得把玩家写成旁观者/来客。\n" : "") +
+"【开场边界】只写环境氛围、他人言行与玩家此刻所处境地（位置与所见所闻）；绝不描写玩家的动作、表情、心理、决定或台词；不得替玩家把打算执行成既成动作或消费（如摸钱、拱手、转身、裹衣、买吃食）；不得凭空给玩家物品、钱财或资源；不得写玩家未声明拥有的东西。\n" +
 "开场锚点：" + (trav.anchorTitle || "故事开端") + "\n" +
 (pls && pls.brief ? ("本幕：《" + pls.brief.title + "》\n本幕梗概：" + String(pls.brief.description).slice(0, 300) + (pls.brief.goal ? "\n本幕目标：" + String(pls.brief.goal).slice(0, 160) : "") + (pls.brief.entry ? "\n进入条件：" + String(pls.brief.entry).slice(0, 120) : "") + "\n本幕第一个事件：" + pls.brief.firstTitle + (pls.brief.firstIntent ? "（" + String(pls.brief.firstIntent).slice(0, 120) + "）" : "") + (pls.brief.actors.length ? "\n开场在场人物：" + pls.brief.actors.join("、") : "") + "\n开场必须落在本幕第一个事件即将发生的当口，不许写出它的结果，不许提及后续事件。\n") : "") +
 /* 卡片世界: 把卡片原开场白给模型做情境参考, 开场更贴原卡 */
@@ -741,12 +931,27 @@ String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + 
 (bible.greeting && trav.mode !== "soul" ? "角色原开场白（仅作情境参考，可化用其氛围与处境，不要照搬原文）：\n" + String(bible.greeting).slice(0, 300) + "\n" : "") +
 (trav.mode === "soul"
   ? "写一段 150 字内的开场：环境氛围 + 其他人物的反应 + 一个钩子；不写玩家的动作与内心，不用第二人称替玩家代演。"
-  : "写一段 150 字内的开场：环境氛围 + 玩家此刻的处境 + 一个钩子。用第二人称“你”。") +
+  : "写一段 150 字内的开场：环境氛围 + 玩家此刻的处境（位置与所见所闻）+ 一个钩子。可用第二人称“你”指代玩家，但只限位置与感官，不写玩家动作、心理、台词或决定。") +
 "然后另起一行输出 <ws>{\"date\":\"…\",\"loc\":\"…\",\"progress\":\"…\"}</ws> 给出初始时间地点。" +
 "只输出开场正文和 ws 块，不要解释。";
 var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
-var t = await callChat(scfg, [{role: "user", content: prompt}], 0.9);
-if(t && t.trim()) return t.trim();
+var msgs = [{role: "user", content: prompt}];
+var t = await callChat(scfg, msgs, 0.9);
+if(t && t.trim()){
+  var cleanOp = parseWsBlock(t).clean || t;
+  if(hasPlayerAction(cleanOp)){
+    try{
+      var retryMsgs = msgs.concat([
+        {role: "assistant", content: t},
+        {role: "user", content: "（刚才的开场替玩家行动/说话/做决定了。请重写：只写环境、他人言行与玩家所处处境；绝不描写玩家动作、表情、心理、决定或台词；不替玩家执行打算或消费；不凭空给玩家物品钱财；仍输出开场正文与 <ws>。）"}
+      ]);
+      var t2 = await callChat(scfg, retryMsgs, 0.9);
+      if(t2 && t2.trim() && !hasPlayerAction(parseWsBlock(t2).clean || t2)) return t2.trim();
+    }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+    return offlineOpening(trav);
+  }
+  return t.trim();
+}
 } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 回退模板 */}
 }
 return offlineOpening(trav);
@@ -771,7 +976,7 @@ String(b.description || "").slice(0, 200) + "\n" +
 "（本幕开场白尚未生成：去「我的 · 设置」设置好模型后重开本幕，或等管线补齐开场数据）";
 }
 return "「" + bible.name + " · " + (trav.anchorTitle || "故事开端") + "」\n" +
-who + "，睁开眼，周围的一切既陌生又真实。" + scen + "\n" +
+who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen + "\n" +
 "（开场由 AI 生成会更精彩：去「我的 · 设置」设置好模型后重开即可）";
 }
 
@@ -787,5 +992,7 @@ identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInst
 buildMessages: buildMessages, identityOneLiner: identityOneLiner,
 travCard: function(trav){ return soulCard(trav); },
 genOpening: genOpening, offlineOpening: offlineOpening,
+sourceFactPack: sourceFactPack, worldPhaseBlock: worldPhaseBlock,
+hasPlayerAction: hasPlayerAction, sanitizePlotlineOpening: sanitizePlotlineOpening,
 };
 })();

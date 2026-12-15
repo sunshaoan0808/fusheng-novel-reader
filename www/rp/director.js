@@ -139,6 +139,7 @@ return who + "：" + c;
 }
 function simLine(chatId, hint){
 try{
+if(hint && typeof hint.simLine === "string" && hint.simLine.trim()) return hint.simLine.trim();
 if(typeof RP_WORLDSIM!== "undefined"){
 var ws = RP_WORLDSIM.get(chatId) || RP_WORLDSIM.ensure(chatId, hint);
 return RP_WORLDSIM.fmtTime(ws) + " / " + RP_WORLDSIM.weatherName(ws.wx) +

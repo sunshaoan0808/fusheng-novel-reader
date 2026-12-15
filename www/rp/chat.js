@@ -2388,9 +2388,19 @@ async function sendTraverse(travId, text, opts){
   if(opts.onPush) opts.onPush();
   if(opts.onUserMsg) opts.onUserMsg();
 
-  /* 世界模拟：穿越会话独立时钟/天气/地点 */
+  /* 世界模拟：穿越会话独立时钟/天气/地点（仅 HUD/标记解析；时空注入以 RP_TRAVERSE 状态为准） */
   var wsIdT = "nd_travchat_" + travId;
   var wsHintT = {novel: trav.worldName || "", worldName: trav.worldName || ""};
+  /* FP-1: 穿越/剧情线的时空唯一来源是 RP_TRAVERSE 世界状态；导演旁路也用它，避免
+   * worldsim 模板（乾隆/大观园）与当前世界状态/本幕时空锚打架 */
+  try{
+    var _travSt0 = RP_TRAVERSE.getState(travId) || {};
+    var _simParts = [];
+    if(_travSt0.date) _simParts.push(_travSt0.date);
+    if(_travSt0.loc) _simParts.push(_travSt0.loc);
+    wsHintT.simLine = _simParts.length ? _simParts.join(" · ")
+      : ((trav.worldName || "异世界") + " · 时空以当前世界状态与剧情设定为准");
+  }catch(e){ wsHintT.simLine = (trav.worldName || "异世界") + " · 时空以当前世界状态与剧情设定为准"; }
   try{ if(typeof RP_WORLDSIM !== "undefined") RP_WORLDSIM.onUserMessage(wsIdT, wsHintT); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 导演系统：穿越会话同样按档位介入 */
   var dirTextT = "";
@@ -2442,14 +2452,10 @@ async function sendTraverse(travId, text, opts){
     b.messages.push({role: "system", content: String(opts.extraPrompt)});
     b.preview += "\n\n" + String(opts.extraPrompt);
   }
-  /* 世界模拟：时间/天气/地点注入 */
-  try{
-    if(typeof RP_WORLDSIM !== "undefined"){
-      var wsTextT = RP_WORLDSIM.renderPrompt(wsIdT, wsHintT);
-      if(wsTextT && b.messages.length && b.messages[0].role === "system")
-        b.messages[0].content += "\n\n" + wsTextT;
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* FP-1: 穿越/剧情线不再注入 worldsim 的模板时空（它写死乾隆/大观园/晴，会与
+   * 「当前世界状态」/本幕时空锚形成互斥三套时空）；时间地点以 buildMessages 的
+   * 「当前世界状态」为唯一来源。 */
+
   /* 导演指令注入 */
   try{
     if(dirTextT && b.messages.length && b.messages[0].role === "system")
@@ -2481,22 +2487,68 @@ async function sendTraverse(travId, text, opts){
 
   var reply = "";
   var ctrl = {aborted: false};
-  try {
+  /* PL-1: 与单聊 send() 同口径——空回复重试一次；再空只留 ghost 提示（不进模型上下文），
+   * 不把 (空回复) 当正文入档，并标记 failed 让剧情节点不推进。 */
+  var gotToken = false;
+  var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
+  async function acquire(){
     if(opts.stream === false){
-      reply = await RP_NET.complete(cfg, b.messages, opts.temperature);
-    } else {
-      reply = await RP_NET.stream(cfg, b.messages,
-        {temperature: opts.temperature, signal: opts.signal,
-         topP: opts.topP, maxTokens: opts.maxTokens}, opts.onToken);
+      return await RP_NET.complete(cfg, b.messages, opts.temperature);
     }
-  } catch(e){
-    if(e && e.name === "AbortError"){ ctrl.aborted = true; }
-    else {
-      h.push(errNotice(errTextFor(e)));
-      return {history: h, aborted: false, stats: b.stats};
+    return await RP_NET.stream(cfg, b.messages,
+      {temperature: opts.temperature, signal: opts.signal,
+       topP: opts.topP, maxTokens: opts.maxTokens}, onTokWrap);
+  }
+  function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
+  var lastErr = null;
+  for(var attempt = 0; attempt < 2; attempt++){
+    if(attempt === 1) await new Promise(function(res){ setTimeout(res, 1200); });
+    gotToken = false;
+    try {
+      reply = await acquire();
+      lastErr = null;
+      if(!isEmptyReply(reply)) break;
+    } catch(e){
+      if(e && e.name === "AbortError"){ ctrl.aborted = true; break; }
+      lastErr = e;
+      if(gotToken) break;
     }
   }
   if(ctrl.aborted) return {history: h, aborted: true, stats: b.stats};
+  if(lastErr){
+    h.push(errNotice(errTextFor(lastErr)));
+    return {history: h, aborted: false, failed: true, stats: b.stats};
+  }
+  if(isEmptyReply(reply)){
+    h.push(errNotice("⚠️ 接口返回了空回复（已自动重试一次）。可以稍后再发，或换个模型试试。"));
+    return {history: h, aborted: false, failed: true, empty: true, stats: b.stats};
+  }
+
+  /* SO-1/BD-3/IS-2: 穿越回复同样做确定性代写检查（RP_OOC user-action）；
+   * 命中则重写一次，重写提示同时禁代写/禁替玩家执行打算消费/禁凭空资源。 */
+  try{
+    var _oocHit = null;
+    var _travCardO = null;
+    try{ _travCardO = (typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(trav) : null; }catch(e){}
+    if(typeof RP_OOC !== "undefined" && RP_OOC.check){
+      var _cleanForOoc = RP_TRAVERSE.parseWsBlock(reply).clean || reply;
+      _oocHit = RP_OOC.check(_cleanForOoc, trav.charName || "", _travCardO);
+    } else if(typeof RP_TRAVERSE.hasPlayerAction === "function" && RP_TRAVERSE.hasPlayerAction(reply)){
+      _oocHit = {id: "user-action", reason: "替玩家行动/说话"};
+    }
+    if(_oocHit && _oocHit.id === "user-action"){
+      try{
+        var _fixMsgs = b.messages.concat([
+          {role: "assistant", content: reply},
+          {role: "user", content: "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）"}
+        ]);
+        var _fixedReply = await RP_NET.complete(cfg, _fixMsgs, opts.temperature);
+        if(_fixedReply && String(_fixedReply).trim() && String(_fixedReply).trim() !== "(空回复)"){
+          reply = _fixedReply;
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   // 解析 <ws> 世界状态块：合并进世界状态，正文里去掉
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
