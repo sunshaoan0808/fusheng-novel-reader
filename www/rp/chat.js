@@ -2095,6 +2095,8 @@ async function sendGroup(runId, members, speakers, text, opts){
 
 /* 群聊单发言人生成（内部）：为 speaker 构建 prompt 并生成一条回复，push 进 h */
 async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg){
+  var regenLast = opts._regenLast || null;
+  var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
   var activeCard = cardOrEmpty(runId, speaker);
   var others = members.filter(function(m){ return m !== speaker; });
   var otherCards = others.map(function(m){ return findCard(runId, m); });
@@ -2102,15 +2104,17 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var spHint = (((activeCard.fields || {}).core_traits || "") + " " +
                   ((activeCard.fields || {}).speech_style || "")).trim();
   /* 主持首版只生成草稿：记忆整理、任务、APEX 和时序检索都可能落盘或触发额外调用，
-   * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。 */
-  if(!opts.hostMode){
+   * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
+   * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
+  if(!opts.hostMode && !regenLast){
     await RP_MEM.maybeAnalyze(runId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
     await RP_TASKS.maybeRun(runId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
-  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, h);
+  var regenHist = regenLast ? h.slice(0, regenUpto) : h;
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist);
   var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard);
@@ -2122,7 +2126,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     arc: arcTextSpk,
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
-    history: mapHistory(h),
+    history: mapHistory(regenHist),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
     sceneText: opts.sceneText || "", /* S-7 高权重场景(群聊同样生效) */
@@ -2228,11 +2232,15 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   } catch(e){
     if(e && e.name === "AbortError"){ ctrl.aborted = true; }
     else {
+      if(regenLast) return {stats: b.stats, failed: true, error: e};
       if(!opts.hostMode) h.push(errNotice(errTextFor(e)));
       return {stats: b.stats, failed: true};
     }
   }
-  if(ctrl.aborted) return {stats: b.stats, aborted: true};
+  if(ctrl.aborted){
+    if(regenLast) return {stats: b.stats, aborted: true, failed: true};
+    return {stats: b.stats, aborted: true};
+  }
 
   if(opts.oocOn !== false){
     var hit = RP_OOC.check(reply, speaker);
@@ -2247,7 +2255,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
         else {
           var am = newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply);
           am.speaker = speaker;
-          if(!opts.hostMode) h.push(am);
+          if(!opts.hostMode && !regenLast) h.push(am);
           reply = "（" + speaker + "沉默了一下，没有接话）";
         }
       } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */ }
@@ -2299,9 +2307,55 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(npcSpoke.length) msg.npcSpeaker = npcSpoke;
   }
   if(opts.draftOnly) return {stats: b.stats, failed: false, aborted: false, draft: msg};
-  h.push(msg);
+  if(regenLast){
+    if(!String(reply || "").trim()) return {stats: b.stats, failed: true, error: new Error("模型没有返回新内容，原回复已保留")};
+    if(String(reply).trim() === String(regenLast.content || "").trim())
+      return {stats: b.stats, failed: true, error: new Error("模型返回的内容与原回复相同，请补充改写思路后重试")};
+    regenLast.candidates = regenLast.candidates || [regenLast.content];
+    regenLast.candidates.push(reply);
+    regenLast.ci = regenLast.candidates.length - 1;
+    regenLast.content = reply;
+    if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
+      regenLast.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
+    if(wireG && wireG.sceneCard) regenLast["scene"] = wireG.sceneCard;
+    regenLast.speaker = speaker;
+    regenLast.ts = Date.now();
+  } else {
+    h.push(msg);
+  }
   if(ppaSpkR){ try{ RP_PPA.recordAlign(wsIdSpk, h.length, ppaSpkR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {stats: b.stats, failed: false, aborted: false};
+}
+
+/* 群聊重生最后一条 AI 回复（默认沿用该条发言人）：不新增用户回合，原地替换并保留旧候选；
+ * 支持 rewriteInstruction 定向改写（与单聊 regenerate 同口径）。 */
+async function regenerateGroup(runId, members, speaker, opts){
+  opts = opts || {};
+  var cfg = opts.cfg || {}, h = opts.history || [];
+  var upto = -1, last = null;
+  for(var i = h.length - 1; i >= 0; i--){
+    if(h[i] && h[i].role === "assistant" && !h[i].ghost && String(h[i].content || "").indexOf("⚠️") !== 0){ last = h[i]; upto = i; break; }
+  }
+  if(!last) throw new Error("没有可重生的 AI 回复");
+  if(!speaker) speaker = last.speaker || (members && members[0]) || "";
+  if(!speaker) throw new Error("找不到要重生的发言人");
+  var lastUserText = "";
+  for(var u = upto - 1; u >= 0; u--){ if(h[u] && h[u].role === "user"){ lastUserText = h[u].content || ""; break; } }
+  var rewriteInstruction = String(opts.rewriteInstruction || "").trim();
+  var baseExtra = (typeof last.extraPrompt === "string") ? last.extraPrompt : (opts.extraPrompt || "");
+  if(rewriteInstruction) baseExtra += "\n\n【本轮重新回复要求】\n用户的改写思路：\n" + rewriteInstruction +
+    "\n按此思路重新写最后一条回复，产出有实质变化的新正文；不要照抄旧回复，不要只解释你会怎么改。保持此前剧情事实，不替玩家新增行动。";
+  var budget = opts.budget || {};
+  if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
+  var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+  var r = await genOneSpeaker(runId, run, members || [], speaker, lastUserText, h,
+    Object.assign({}, opts, {_regenLast: last, _regenUpto: upto, extraPrompt: baseExtra}),
+    budget, cfg);
+  if(r && r.failed){
+    if(r.aborted) throw new Error("已取消");
+    throw (r.error || new Error("重新生成失败"));
+  }
+  return {history: h, aborted: false, stats: r && r.stats};
 }
 
 /* 主持首版：接纳一次用户输入，生成一个指定角色的草稿，校验后一次提交。
@@ -2383,26 +2437,34 @@ async function sendTraverse(travId, text, opts){
   var h = opts.history || [];
   var trav = RP_TRAVERSE.get(travId);
   if(!trav) throw new Error("穿越会话不存在");
+  var regenLast = opts._regenLast || null;
+  var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
 
-  h.push(tagUserMsg(newMsg("user", text), opts));
-  if(opts.onPush) opts.onPush();
-  if(opts.onUserMsg) opts.onUserMsg();
+  if(!regenLast){
+    h.push(tagUserMsg(newMsg("user", text), opts));
+    if(opts.onPush) opts.onPush();
+    if(opts.onUserMsg) opts.onUserMsg();
+  }
 
   /* 世界模拟：穿越会话独立时钟/天气/地点 */
   var wsIdT = "nd_travchat_" + travId;
   var wsHintT = {novel: trav.worldName || "", worldName: trav.worldName || ""};
-  try{ if(typeof RP_WORLDSIM !== "undefined") RP_WORLDSIM.onUserMessage(wsIdT, wsHintT); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!regenLast){
+    try{ if(typeof RP_WORLDSIM !== "undefined") RP_WORLDSIM.onUserMessage(wsIdT, wsHintT); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   /* 导演系统：穿越会话同样按档位介入 */
   var dirTextT = "";
   try{
-    if(typeof RP_DIRECTOR !== "undefined")
+    if(!regenLast && typeof RP_DIRECTOR !== "undefined")
       dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h,
         hint: wsHintT, cardBrief: "穿越：" + (trav.worldName || "") + "·" + (trav.anchorTitle || "")}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var cardHint = "穿越世界";
-  await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
+  if(!regenLast){
+    await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
+      function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
+  }
 
   var budget = opts.budget || {};
   if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
@@ -2428,7 +2490,7 @@ async function sendTraverse(travId, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var worldRunId = trav.worldKind === "book" ? trav.worldId : "";
   var b = RP_TRAVERSE.buildMessages(trav, {
-    history: mapHistory(h),
+    history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: memPrompt,
     // run.worldbook 已由 buildWorldBible 注入, 这里只补用户世界书, 避免重复
     worldbook: userLore(worldRunId),
@@ -2492,11 +2554,15 @@ async function sendTraverse(travId, text, opts){
   } catch(e){
     if(e && e.name === "AbortError"){ ctrl.aborted = true; }
     else {
+      if(regenLast) return {history: h, aborted: false, failed: true, error: e, stats: b.stats};
       h.push(errNotice(errTextFor(e)));
       return {history: h, aborted: false, stats: b.stats};
     }
   }
-  if(ctrl.aborted) return {history: h, aborted: true, stats: b.stats};
+  if(ctrl.aborted){
+    if(regenLast) return {history: h, aborted: true, failed: true, stats: b.stats};
+    return {history: h, aborted: true, stats: b.stats};
+  }
 
   // 解析 <ws> 世界状态块：合并进世界状态，正文里去掉
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
@@ -2580,17 +2646,58 @@ async function sendTraverse(travId, text, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var amT = newMsg("assistant", reply);
-  if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
-    amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
-  if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
-  h.push(amT);
+  if(regenLast){
+    if(!String(reply || "").trim()) return {history: h, aborted: false, failed: true, error: new Error("模型没有返回新内容，原回复已保留"), stats: b.stats};
+    if(String(reply).trim() === String(regenLast.content || "").trim())
+      return {history: h, aborted: false, failed: true, error: new Error("模型返回的内容与原回复相同，请补充改写思路后重试"), stats: b.stats};
+    regenLast.candidates = regenLast.candidates || [regenLast.content];
+    regenLast.candidates.push(reply);
+    regenLast.ci = regenLast.candidates.length - 1;
+    regenLast.content = reply;
+    if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
+      regenLast.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
+    if(wireT && wireT.sceneCard) regenLast["scene"] = wireT.sceneCard;
+    regenLast.ts = Date.now();
+  } else {
+    var amT = newMsg("assistant", reply);
+    if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
+      amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
+    if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
+    h.push(amT);
+  }
   if(ppaTR){ try{ RP_PPA.recordAlign(wsIdT, h.length, ppaTR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {history: h, aborted: false, stats: b.stats,
           worldState: RP_TRAVERSE.getState(travId)};
 }
 
-return {send: send, regenerate: regenerate, swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
+/* 穿越会话重生最后一条 AI 回复：不新增用户回合，原地替换并保留旧候选；
+ * 支持 rewriteInstruction 定向改写（与单聊 regenerate 同口径）。 */
+async function regenerateTraverse(travId, opts){
+  opts = opts || {};
+  var h = opts.history || [];
+  var upto = -1, last = null;
+  for(var i = h.length - 1; i >= 0; i--){
+    if(h[i] && h[i].role === "assistant" && !h[i].ghost && String(h[i].content || "").indexOf("⚠️") !== 0){ last = h[i]; upto = i; break; }
+  }
+  if(!last) throw new Error("没有可重生的 AI 回复");
+  var lastUserText = "";
+  for(var u = upto - 1; u >= 0; u--){ if(h[u] && h[u].role === "user"){ lastUserText = h[u].content || ""; break; } }
+  var rewriteInstruction = String(opts.rewriteInstruction || "").trim();
+  var baseExtra = (typeof last.extraPrompt === "string") ? last.extraPrompt : (opts.extraPrompt || "");
+  if(rewriteInstruction) baseExtra += "\n\n【本轮重新回复要求】\n用户的改写思路：\n" + rewriteInstruction +
+    "\n按此思路重新写最后一条回复，产出有实质变化的新正文；不要照抄旧回复，不要只解释你会怎么改。保持此前剧情事实，不替玩家新增行动。";
+  var r = await sendTraverse(travId, lastUserText, Object.assign({}, opts, {
+    _regenLast: last, _regenUpto: upto, extraPrompt: baseExtra
+  }));
+  if(r && r.failed){
+    if(r.aborted) throw new Error("已取消");
+    throw (r.error || new Error("重新生成失败"));
+  }
+  return r;
+}
+
+return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraverse, regenerateGroup: regenerateGroup,
+        swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
         greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};

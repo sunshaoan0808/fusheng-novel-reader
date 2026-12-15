@@ -229,7 +229,12 @@ function summarySetConfig(a){
 
 /* ================= 聊天消息操作 ================= */
 function inChat(){
-  try{ return !!(typeof CHAT !== "undefined" && CHAT && CHAT.name); }catch(e){ return false; }
+  try{
+    if(typeof CHAT === "undefined" || !CHAT) return false;
+    if(CHAT.mode === "traverse") return !!CHAT.travId;
+    if(CHAT.mode === "group") return !!(CHAT.runId && CHAT.members && CHAT.members.length);
+    return !!CHAT.name;
+  }catch(e){ return false; }
 }
 function histKeyNow(){
   try{ if(typeof chatHistKey === "function") return chatHistKey(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -984,7 +989,7 @@ var COMMANDS = [
     args: "{text}", run: cmdChatSend,
     summary: function(a){ return "在当前聊天发送：「" + cut(a && a.text, 60) + "」"; }},
   {id: "chat_regen",
-    desc: "重新生成当前聊天最后一条 AI 回复；用户要求按其思路改写时，必须把具体思路完整放入 instruction（不是发一条新用户消息，也不是只改助手汇报）",
+    desc: "重新生成当前会话（单聊/群聊/穿越）最后一条 AI 回复；用户要求按其思路改写时，必须把具体思路完整放入 instruction（不是发一条新用户消息，也不是只改助手汇报）",
     args: "{instruction?: 用户要求的改写思路}", run: cmdChatRegen,
     summary: function(a){ return "重生最后一条 AI 回复" + (a && a.instruction ? "，按思路：「" + cut(a.instruction, 200) + "」" : ""); }},
   {id: "chat_edit_message",

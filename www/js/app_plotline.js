@@ -241,9 +241,6 @@ if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这
 window.regenMsg = async (instruction)=>{
 /* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
 instruction = typeof instruction === "string" ? instruction.trim() : "";
-if(CHAT.mode === "traverse"){
-rpToast("穿越聊天请使用消息上的重生入口；小助手定向重写暂不支持此模式"); return false;
-}
 /* P2-2: 与在飞流互斥——流式中重生会并发改同一批消息 */
 if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再重生"); return false; }
 const cfg = getCfg();
@@ -255,14 +252,40 @@ try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return fals
 let rname = CHAT.name;
 if(CHAT.mode==="group"){
 for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ rname = h[i].speaker; break; } }
+if(!rname && CHAT.members && CHAT.members.length) rname = CHAT.members[0];
 STREAM_SPEAKER = rname;
 }
+if(CHAT.mode === "traverse") STREAM_SPEAKER = "世界";
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
 const __rsig = streamSignal();
 __liveGen = __rsig.__gen; __liveKey = k;
 try{
-const r = await RP.regenerate(CHAT.runId, rname, {
+let r;
+if(CHAT.mode === "traverse"){
+if(typeof RP.regenerateTraverse !== "function") throw new Error("穿越重生接口不可用");
+r = await RP.regenerateTraverse(CHAT.travId, {
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+maxTokens: rcfg.respTokens,
+budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
+onToken: streamToken, signal: __rsig,
+onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
+});
+}else if(CHAT.mode === "group" && typeof RP.regenerateGroup === "function"){
+const __regenPlotOutline = activePlotOutline();
+r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
+cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+maxTokens: rcfg.respTokens,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
+sceneText: getSceneText(),
+pov: CHAT.pov || "player", person: CHAT.person || "second",
+budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
+onToken: streamToken, signal: __rsig,
+onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
+});
+}else{
+r = await RP.regenerate(CHAT.runId, rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
 concise: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise,
 maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
@@ -278,6 +301,7 @@ onToken: streamToken,
 signal: __rsig,
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 });
+}
 saveHist(k, r.history);
 /* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
 try{
