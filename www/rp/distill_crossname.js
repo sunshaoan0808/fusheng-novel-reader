@@ -111,7 +111,7 @@ async function judgeCharacter(ch, flagged, aliasIndex, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: JUDGE_SYSTEM},
     {role: "user", content: JSON.stringify(payload, null, 1)}
-  ], {maxTokens: 800, signal: opts.signal, stage: "judge"});
+  ], {maxTokens: 2400, signal: opts.signal, stage: "judge"});
   var m = String((r && r.content) || "").match(/\{[\s\S]*\}/);
   if(!m) throw new Error("裁判结果不是 JSON");
   var obj = JSON.parse(m[0]);
