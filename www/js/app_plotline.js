@@ -961,7 +961,8 @@ if(isGroupHost){
     /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被“未点名”前置校验吞掉。 */
     if(meta.eventId && typeof RP_GROUP_HOST.isAccepted === "function" && RP_GROUP_HOST.isAccepted(k, meta.eventId)){
       const duplicate = await RP.sendGroupHost(CHAT.runId, CHAT.members, null, text,
-        {eventId: meta.eventId, history:h, cfg:cfg});
+        {eventId: meta.eventId, history:h, cfg:cfg,
+         budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()}});
       setStreaming(false);
       return duplicate;
     }

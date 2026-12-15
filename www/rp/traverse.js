@@ -939,6 +939,8 @@ var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
  * 未传预算时回退 resolveStPreset()，与 send/sendTraverse 同口径；开场指令放进 history，
  * 让预设的 chatHistory 槽位定位它，预设尾部条目（jailbreak/prefill）仍排在其后。 */
 var budget = (opts && opts.budget) ? opts.budget : {};
+if(!budget.maxContext && cfg && cfg.maxContext) budget.maxContext = cfg.maxContext;
+if(!budget.response && cfg && (cfg.respTokens || cfg.response)) budget.response = cfg.respTokens || cfg.response;
 try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var msgs;
