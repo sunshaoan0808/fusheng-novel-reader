@@ -2071,6 +2071,18 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .amd-h{ font-weight:700; color:var(--gold); margin:8px 0 4px; }
 .amd-h:first-child{ margin-top:0; }
 .amd-code{ background:rgba(127,127,127,.18); padding:0 4px; border-radius:var(--r-badge); font-size:.92em; }
+.asst_sessions{
+  display:flex; gap:6px; padding:8px 12px; overflow-x:auto; flex:0 0 auto;
+  border-bottom:1px solid var(--line); -webkit-overflow-scrolling:touch;
+}
+.asst_sess{
+  flex:0 0 auto; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:5px 10px; border-radius:var(--r-pill); border:1px solid var(--line);
+  background:var(--card); color:var(--muted); font-size:calc(12px * var(--fs)); cursor:pointer;
+}
+.asst_sess.on{ border-color:var(--gold); color:var(--gold); background:var(--gold-a16); font-weight:600; }
+.asst_sess_new{ border-style:dashed; color:var(--gold); }
+.asst_msg.queued{ opacity:.72; }
 .asst_chips{ padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; }
 .asst_chip{
   padding:6px 12px; border-radius:var(--r); font-size:calc(13px * var(--fs));
@@ -2080,9 +2092,9 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line); }
 /* 小助手沉浸式: chrome 收起时必须退出 flex 布局，否则透明 chrome 仍占位，
    消息区不会变高，正文会错位并被截。JS 在切换类后同步修正滚动锚点。 */
-#asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
+#asst_win .asst_head, #asst_win .asst_sessions, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
   transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
-#asst_win .asst_head.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
+#asst_win .asst_head.asst-chrome-away, #asst_win .asst_sessions.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
 #asst_win .asst_chips.asst-chrome-away, #asst_win .asst_input.asst-chrome-away{
   display:none; }
 .asst_input input{ flex:1; padding:10px 12px; border-radius:var(--r-pill); border:1px solid var(--line); background:var(--card); color:inherit; font-size:calc(14px * var(--fs)); }
