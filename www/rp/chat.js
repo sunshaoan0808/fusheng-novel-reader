@@ -1350,6 +1350,10 @@ function ppaKeyRound(dirText){
 
 async function greeting(runId, name, cfg, novel, opts){
   opts = opts || {};
+  /* 开场生成同样吃 ST 预设：调用方未传预算时回退当前绑定预设（兜底未带 budget 的调用点） */
+  var budget = opts.budget || {};
+  try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var card = findCard(runId, name);
   /* 卡片原开场白优先: first_mes/greeting 为正统开场, 多开场白作为候选一起随机。
    * 以前导入卡的 first_mes 只塞进 typical_lines(纯数组还被 val 吞掉), 有 key 时又被模型重写,
@@ -1386,7 +1390,7 @@ async function greeting(runId, name, cfg, novel, opts){
        personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
        worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name),
        relations: typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, ((window.__DATA__.runs || {})[runId] || {}).relations || [], name) : [],
-       memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, opts.budget || {});
+       memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, budget);
     var t = await RP_NET.complete(cfg, b.messages.concat([
       {role: "user", content: "（开场）和我打个招呼，一句话，符合你的人设和说话方式。"},
     ]), 0.9);
