@@ -29,12 +29,12 @@
    ```bash
    # 默认（无需 adb）：直接打开 debug 包 → 从 https://fusheng.claw.ssan.me/ 加载
    # 改成别的地址 / 局域网：
-   adb shell "mkdir -p /sdcard/Android/data/com.ling.novelreader/files && echo https://fusheng.claw.ssan.me > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   adb shell "mkdir -p /sdcard/Android/data/com.ling.novelreader.dev/files && echo https://fusheng.claw.ssan.me > /sdcard/Android/data/com.ling.novelreader.dev/files/dev-url.txt"
    # 或者 adb 端口反向，无需任何外网
    adb reverse tcp:8788 tcp:8788
-   adb shell "echo http://127.0.0.1:8788/ > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   adb shell "echo http://127.0.0.1:8788/ > /sdcard/Android/data/com.ling.novelreader.dev/files/dev-url.txt"
    # 回退到 APK 内置资产页：写 off（assets / local 同义）
-   adb shell "echo off > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   adb shell "echo off > /sdcard/Android/data/com.ling.novelreader.dev/files/dev-url.txt"
    ```
 5. 打开 App：右下角出现 `DEV · live` 小标 → 以后改 `www/**` 保存，页面自动刷新。
 
@@ -47,6 +47,12 @@ adb logcat -s novelreader:V         # DEV shell: load from … / 原生报错
 # PC Chrome 打开 chrome://inspect → 选中 WebView → Console / Sources 断点
 ```
 `tools/dev-server.js` 也可在 PC 上跑（`--root <repo>/www`），由 `adb reverse` 让手机访问 `http://127.0.0.1:8788/`。
+
+## 独立包名（与主线共存）
+
+- debug 壳的 applicationId 是 `com.ling.novelreader.dev`（label `浮生·dev`，provider authority 也带 `.dev`），**和主线包 `com.ling.novelreader` 可以同时装**，不冲突、不用卸载主线。
+- 因此 dev 壳的 `dev-url.txt` 路径是 `/sdcard/Android/data/com.ling.novelreader.dev/files/dev-url.txt`（没写文件时默认 `https://fusheng.claw.ssan.me/`）。
+- 两个包的数据是独立的（dev 壳自己的 localStorage/IndexedDB）；装好 dev 壳后首次要从旧 app 导一次备份 zip。
 
 ## versionCode
 

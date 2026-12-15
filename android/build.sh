@@ -21,16 +21,37 @@ BT=${BT:-$SDK/build-tools/34.0.0}
 PJ=$SDK/platforms/android-34/android.jar
 OUT=$APP/build
 rm -rf $OUT && mkdir -p $OUT/{compiled,res-out,classes,dex}
-# DEBUG=1: 允许明文 http（dev 壳指向 http://127.0.0.1 之类），只改构建目录里的 manifest 副本
+# DEBUG=1: 打「dev 壳」变体——独立 applicationId（可与主线 release 包并存，不冲突）
+#   * manifest: 包名 com.ling.novelreader.dev、label 浮生·dev、允许明文 http（dev server）
+#   * src: package 声明与 provider authority 同步改到 .dev（无 R.* 引用，纯 sed 即可）
 if [ "$DBG" = "1" ]; then
-  python3 - "$APP/AndroidManifest.xml" <<'PY'
-import sys
-p = sys.argv[1]
+  python3 - "$APP" <<'PY'
+import os, sys
+app = sys.argv[1]
+p = os.path.join(app, "AndroidManifest.xml")
 s = open(p, encoding="utf-8").read()
+if 'package="com.ling.novelreader.dev"' not in s:
+    s = s.replace('package="com.ling.novelreader"', 'package="com.ling.novelreader.dev"', 1)
+    s = s.replace('com.ling.novelreader.shared', 'com.ling.novelreader.dev.shared')
 if "usesCleartextTraffic" not in s:
     s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
-    open(p, "w", encoding="utf-8").write(s)
-    print("debug manifest: usesCleartextTraffic=true")
+s = s.replace('android:label="浮生"', 'android:label="浮生·dev"', 1)
+open(p, "w", encoding="utf-8").write(s)
+src = os.path.join(app, "src")
+n = 0
+for root, _, files in os.walk(src):
+    for f in files:
+        if not f.endswith(".java"):
+            continue
+        fp = os.path.join(root, f)
+        t = open(fp, encoding="utf-8").read()
+        if "com.ling.novelreader.dev" in t and "package com.ling.novelreader.dev" in t:
+            continue
+        if "com.ling.novelreader" in t:
+            t = t.replace("com.ling.novelreader", "com.ling.novelreader.dev")
+            open(fp, "w", encoding="utf-8").write(t)
+            n += 1
+print("debug variant: package=com.ling.novelreader.dev, label=浮生·dev, cleartext=true, java files=%d" % n)
 PY
 fi
 [ -f "$PJ" ] || { echo "FATAL: 找不到 $PJ，请检查 SDK 路径"; exit 1; }
