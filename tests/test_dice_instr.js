@@ -65,7 +65,10 @@ const b2 = P.buildMessages(card, { novel: "测试书", history: hist }, { maxCon
 t("无 extraPrompt 不注入", !b2.messages.some(m => String(m.content).indexOf("掷骰判定") >= 0));
 
 /* (3) 接线钉子 */
-t("chat.js 三处 ctx 透传", (chat.match(/extraPrompt: opts\.extraPrompt \|\| ""/g) || []).length === 3);
+t("chat.js 发送/群聊 ctx 透传", (chat.match(/extraPrompt: opts\.extraPrompt \|\| ""/g) || []).length === 2);
+t("重生保留旧骰签并叠加用户思路后透传", chat.includes('if(typeof last.extraPrompt === "string") opts.extraPrompt = last.extraPrompt;') &&
+  chat.includes('var regenPrompt = opts.extraPrompt || "";') &&
+  chat.includes('if(rewriteInstruction) regenPrompt +=') && chat.includes('extraPrompt: regenPrompt,'));
 t("prompt.js 有压尾注入块", promptSrc.indexOf("if(ctx.extraPrompt)") >= 0);
 t("sendOpts 接线(带好感)", plot.indexOf("extraPrompt: diceInstrFor(text, __diceFavor),") >= 0);
 t("好感只取单聊对象", plot.indexOf('RP_WIRING.favorOf(CHAT.runId, CHAT.name)') >= 0);
