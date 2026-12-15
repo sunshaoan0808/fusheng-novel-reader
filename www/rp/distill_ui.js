@@ -1557,7 +1557,7 @@ async function onStartDistill(){
   var run = {
     pkgId: S.pkg.id, novel: S.pkg.novel || S.fileName, fileName: S.fileName,
     chunks: S.chunks, depth: depth, chars: chars.slice(),
-    paused: false, aborted: false, stageState: "", lastProg: null,
+    paused: false, aborted: false, stageState: "", lastProg: null, tokCommitted: false,
     arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full"
   };
   run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -1607,6 +1607,41 @@ async function onStartDistill(){
       if(stEl) stEl.innerHTML = run.stageState;
     }
   }
+  /* 2026-12-15 token 记账: 本次 = resetStats 后网关 usage 累加; 累计 = 存 localStorage 的
+   * 跨运行总数 (跑完一次提交一次; 正在跑时显示 = 已存 + 本次)。 */
+  var TOK_KEY = "nd_distill_tok_total";
+  function _tokFmt(n){
+    n = Number(n) || 0;
+    if(window.DISTILL_LLM && DISTILL_LLM.fmtTokens) return DISTILL_LLM.fmtTokens(n);
+    return (n >= 1e4) ? (n / 1e4).toFixed(1) + " 万" : String(Math.round(n));
+  }
+  function _tokStored(){
+    try{ var t = JSON.parse(localStorage.getItem(TOK_KEY) || "{}"); return (t.in || 0) + (t.out || 0); }catch(e){ return 0; }
+  }
+  function tokLine(){
+    try{
+      if(!window.DISTILL_LLM || !DISTILL_LLM.getStats) return "";
+      var ts = DISTILL_LLM.getStats();
+      var cur = (ts.tokensIn || 0) + (ts.tokensOut || 0);
+      if(cur <= 0) return "";
+      var tot = _tokStored() + (run.tokCommitted ? 0 : cur);
+      return "本次 " + _tokFmt(cur) + " token · 累计 " + _tokFmt(tot);
+    }catch(e){ return ""; }
+  }
+  function tokCommit(){
+    try{
+      if(!window.DISTILL_LLM || !DISTILL_LLM.getStats) return;
+      var ts = DISTILL_LLM.getStats();
+      var cur = (ts.tokensIn || 0) + (ts.tokensOut || 0);
+      if(cur <= 0) return;
+      var t = JSON.parse(localStorage.getItem(TOK_KEY) || "{}");
+      t.in = (t.in || 0) + (ts.tokensIn || 0); t.out = (t.out || 0) + (ts.tokensOut || 0);
+      t.reasoning = (t.reasoning || 0) + (ts.tokensReasoning || 0);
+      t.cached = (t.cached || 0) + (ts.tokensCached || 0);
+      t.runs = (t.runs || 0) + 1;
+      localStorage.setItem(TOK_KEY, JSON.stringify(t));
+    }catch(e){}
+  }
   function prog(msg, pct){
     /* 审计 #17: 旧文案只报总调用数, 传输重试 (单块最坏 6 次 HTTP) 不可见。
      * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。 */
@@ -1615,7 +1650,8 @@ async function onStartDistill(){
       try{ stat = DISTILL_LLM.fmtStageStats(4); }catch(e){ stat = ""; }
     }
     if(!stat && window.DISTILL_LLM && DISTILL_LLM.fmtStats) stat = DISTILL_LLM.fmtStats();
-    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
+    var tl = tokLine();
+    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct || 0};
     paintProg(run);
   }
 
@@ -1843,6 +1879,7 @@ async function onStartDistill(){
     /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
     var _stageStat = "";
     try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
+    tokCommit(); run.tokCommitted = true;
     prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
       _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
       (_stageStat ? "  [" + _stageStat + "]" : ""), 100);

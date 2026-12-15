@@ -55,34 +55,61 @@ function saveCfg(c){
  * retries(重试次数) / byStage(分阶段 calls/requests/retries/errors), 不改
  * 重试策略本身。stage 由调用方经 opts.stage 传入, 缺省记 "misc"。 */
 var _stats = {calls: 0, errors: 0, totalMs: 0, startTime: 0,
-  requests: 0, retries: 0, byStage: {}};
+  requests: 0, retries: 0, byStage: {},
+  /* 2026-12-15: 网关 usage 累加 (本次运行), reasoning 是输出的子集 */
+  tokensIn: 0, tokensOut: 0, tokensReasoning: 0, tokensCached: 0};
 var STAGE_LABELS = {extract: "抽取", synth: "合成", judge: "裁判", summary: "梗概",
   outline: "大纲", conflict: "冲突", arc: "弧光", worldbook: "世界书",
   openings: "开场白", relations: "关系", profile: "画像", alias: "别名", misc: "其它"};
 function stageSlot(name){
   var k = name || "misc";
   var s = _stats.byStage[k];
-  if(!s) s = _stats.byStage[k] = {calls: 0, requests: 0, retries: 0, errors: 0};
+  if(!s) s = _stats.byStage[k] = {calls: 0, requests: 0, retries: 0, errors: 0,
+    tokensIn: 0, tokensOut: 0, tokensReasoning: 0, tokensCached: 0};
   return s;
+}
+/* 用量记账: 每次 HTTP 响应 (含被截断/空正文而最终失败的尝试) 的 usage 都计入;
+ * 失败尝试同样烧 token, 不记会漏掉重试的真实成本。reasoning 单列 (推理模型占大头)。 */
+function noteUsage(d, stg){
+  var u = d && d.usage;
+  if(!u) return;
+  var pin = u.prompt_tokens || u.input_tokens || 0;
+  var pout = u.completion_tokens || u.output_tokens || 0;
+  var reas = (u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens) || u.reasoning_tokens || 0;
+  var cch = (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) || u.cache_read_input_tokens || 0;
+  _stats.tokensIn += pin; _stats.tokensOut += pout; _stats.tokensReasoning += reas; _stats.tokensCached += cch;
+  if(stg){ stg.tokensIn += pin; stg.tokensOut += pout; stg.tokensReasoning += reas; stg.tokensCached += cch; }
 }
 function getStats(){
   var by = {};
   Object.keys(_stats.byStage).forEach(function(k){
     var s = _stats.byStage[k];
-    by[k] = {calls: s.calls, requests: s.requests, retries: s.retries, errors: s.errors};
+    by[k] = {calls: s.calls, requests: s.requests, retries: s.retries, errors: s.errors,
+      tokensIn: s.tokensIn, tokensOut: s.tokensOut, tokensReasoning: s.tokensReasoning, tokensCached: s.tokensCached};
   });
   return {calls: _stats.calls, errors: _stats.errors, totalMs: _stats.totalMs,
-    requests: _stats.requests, retries: _stats.retries, byStage: by};
+    requests: _stats.requests, retries: _stats.retries, byStage: by,
+    tokensIn: _stats.tokensIn, tokensOut: _stats.tokensOut,
+    tokensReasoning: _stats.tokensReasoning, tokensCached: _stats.tokensCached};
 }
 function resetStats(){
   _stats.calls = 0; _stats.errors = 0; _stats.totalMs = 0; _stats.startTime = 0;
   _stats.requests = 0; _stats.retries = 0; _stats.byStage = {};
+  _stats.tokensIn = 0; _stats.tokensOut = 0; _stats.tokensReasoning = 0; _stats.tokensCached = 0;
+}
+function fmtTokens(n){
+  n = Number(n) || 0;
+  if(n >= 1e8) return (n / 1e8).toFixed(2) + " 亿";
+  if(n >= 1e4) return (n / 1e4).toFixed(1) + " 万";
+  return String(Math.round(n));
 }
 function fmtStats(){
   var s = (_stats.totalMs / 1000).toFixed(0);
   return "调用 " + _stats.calls + " 次" +
     (_stats.requests > _stats.calls ? " (请求 " + _stats.requests + " 次, 重试 " + _stats.retries + ")" : "") +
-    (_stats.errors ? " (失败 " + _stats.errors + ")" : "") + " · 耗时 " + s + "s";
+    (_stats.errors ? " (失败 " + _stats.errors + ")" : "") +
+    (_stats.tokensIn + _stats.tokensOut > 0 ? " · " + fmtTokens(_stats.tokensIn + _stats.tokensOut) + " token" : "") +
+    " · 耗时 " + s + "s";
 }
 /* 分阶段摘要: 「抽取 3/5 · 合成 2/2」= 逻辑调用/实际请求; 有失败再带 ↓N。
  * max 控制最多显示几个阶段 (按请求数降序), 0/缺省显示全部。 */
@@ -221,6 +248,7 @@ async function chatInner(messages, opts, sink){
           throw mkHttpError(r.status, eb);
         }
         var d = await r.json();
+        noteUsage(d, stg);
         var msg0 = (((d.choices || [])[0] || {}).message || {});
         if(sink){ sink.reasoning = msg0.reasoning_content || msg0.reasoning || ""; sink.finish = ((d.choices || [])[0] || {}).finish_reason || ""; }
         var content = msg0.content || "";
@@ -299,6 +327,6 @@ async function chat(messages, opts){
   }
 }
 
-return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats,
+return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats, fmtTokens: fmtTokens,
   mkHttpError: mkHttpError, maskSecrets: maskSecrets};
 })();
