@@ -65,6 +65,30 @@ function makeLlmSb(fetchImpl) {
     t("T4b 两次请求且预算 4000→6000", bodies.length === 2 && bodies[0].max_tokens === 4000 && bodies[1].max_tokens === 6000);
   }
 
+  /* T5: usage 记账 — 每次 HTTP (含截断重试的失败尝试) 都计入, 按 stage 分开; fmtStats 带 token */
+  {
+    let n = 0;
+    const sb = makeLlmSb(async () => {
+      n++;
+      const ok = n === 2;
+      return { ok: true, status: 200, text: async () => "",
+        json: async () => ({
+          choices: [{ message: { content: ok ? "完整" : "半截" }, finish_reason: ok ? "stop" : "length" }],
+          usage: ok
+            ? { prompt_tokens: 120, completion_tokens: 80, completion_tokens_details: { reasoning_tokens: 60 }, prompt_tokens_details: { cached_tokens: 20 } }
+            : { prompt_tokens: 100, completion_tokens: 50, completion_tokens_details: { reasoning_tokens: 40 }, prompt_tokens_details: { cached_tokens: 10 } }
+        }) };
+    });
+    sb.DISTILL_LLM.resetStats();
+    await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }], { maxTokens: 4000, stage: "summary" });
+    const st = sb.DISTILL_LLM.getStats();
+    t("T5a 两次尝试的 usage 都计入 in", st.tokensIn === 220);
+    t("T5b out/reasoning/cached 累加", st.tokensOut === 130 && st.tokensReasoning === 100 && st.tokensCached === 30);
+    t("T5c byStage 也带 token", st.byStage.summary.tokensIn === 220 && st.byStage.summary.tokensOut === 130);
+    t("T5d fmtStats 含 token 字样", /token/.test(sb.DISTILL_LLM.fmtStats()));
+    t("T5e fmtTokens 量级", sb.DISTILL_LLM.fmtTokens(12345) === "1.2 万" && sb.DISTILL_LLM.fmtTokens(950) === "950");
+  }
+
   /* T2: 没设 max_tokens 时截断原样返回 (不无脑重试) */
   {
     let n = 0;
