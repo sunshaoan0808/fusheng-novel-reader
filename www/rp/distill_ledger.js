@@ -95,13 +95,16 @@ var EXTRACT_SYSTEM = [
 
 /* 抽取输出上限 (2026-12-12 审计 #16): 旧实现固定 maxTokens:4000, 一次抽
  * 本块全部在场角色, 人一多输出必被截断, salvage 只能救回闭合元素, 尾部
- * 事实整段丢。按在场人数与块长动态抬, 小块保持原 4000 不变:
- * 每多一人 +800, 超过 4000 字的长块每 1000 字 +300, 封顶 12000。 */
-var EXTRACT_BASE_TOKENS = 4000;
+ * 事实整段丢。按在场人数与块长动态抬, 超过 4000 字的长块每 1000 字 +300。
+ * 2026-12-15: 底数 4000→6000、封顶 12000→16000 —— 推理型模型
+ * (deepseek-v4.1-flash 等) 在抽取块上 reasoning 可吃 3–4k token, 5600 的预算
+ * 一半以上被思考吃掉, 实测 14 块里 3 块 content 为空/finish=length; 抬底数后
+ * 首跑即足, 不需要"截断放大重试"多花 2–3 倍时间。 */
+var EXTRACT_BASE_TOKENS = 6000;
 var EXTRACT_TOKENS_PER_EXTRA_CHAR = 800;
 var EXTRACT_LONG_CHUNK_THRESHOLD = 4000;
 var EXTRACT_TOKENS_PER_EXTRA_1K = 300;
-var EXTRACT_MAX_TOKENS = 12000;
+var EXTRACT_MAX_TOKENS = 16000;
 function extractMaxTokens(presentCount, textLen){
   var n = Math.max(1, parseInt(presentCount, 10) || 1);
   var len = Math.max(0, parseInt(textLen, 10) || 0);
