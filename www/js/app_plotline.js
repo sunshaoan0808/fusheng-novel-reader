@@ -1139,7 +1139,7 @@ try{
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 走原著线：本轮结束后推进剧情节点（幂等；发送失败/中断不推进） */
 try{
-  if(!r.aborted && !r.failed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
+  if(!r.aborted && !r.failed && !__requestFailed && CHAT && CHAT.travId && typeof RP_TRAVERSE!=="undefined"){
     const _ts2 = RP_TRAVERSE.get(CHAT.travId);
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
