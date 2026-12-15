@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 测试 test_llm_v2_w1 T10/T11 需要 git show a7bb975 读取旧提交，
+          # 默认浅克隆（depth=1）拿不到历史提交，必须拉全量历史。
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
