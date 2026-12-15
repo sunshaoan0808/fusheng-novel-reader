@@ -610,6 +610,16 @@ function imgCfg(){
 function showImg(url){
   try{ if(typeof viewImgFull === "function" && /^data:image\/|https:\/\//i.test(url)) viewImgFull(url); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* 生图成功措辞前先验活：Pollinations 只拼 URL 不会告诉我们图片是否真能加载；
+ * 浏览器里用 Image 预加载确认响应可解码，失败不报“已生成”。无 Image 的
+ * 单测环境直接放行（保持纯逻辑桩可用）。 */
+function imgProbe(url){
+  try{
+    if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG && typeof RP_SCENEIMG.probeImage === "function")
+      return Promise.resolve(RP_SCENEIMG.probeImage(url, 30000)).then(function(ok){ return !!ok; }, function(){ return false; });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return Promise.resolve(true);
+}
 reg({id: "image_generate", cat: "image", perm: "write",
   desc: "按提示词生成一张图（走设置里的生图来源：Pollinations 免费或自定义端点；自定义端点会计费）。返回图片地址并弹出查看",
   params: {prompt: "s", seed: "n?"},
@@ -617,7 +627,12 @@ reg({id: "image_generate", cat: "image", perm: "write",
     if(typeof RP_SCENEIMG === "undefined" || typeof RP_SCENEIMG.generate !== "function") return "生图模块不可用。";
     var o = imgCfg();
     return RP_SCENEIMG.generate(o.cfg, o.rp, String(a.prompt || ""), a.seed != null ? +a.seed : undefined)
-      .then(function(url){ showImg(url); return "图已生成：" + cut(url, 200); })
+      .then(function(url){
+        return imgProbe(url).then(function(ok){
+          if(!ok) throw new Error("图片地址无法加载（生图源未返回可用图片）");
+          showImg(url); return "图已生成：" + cut(url, 200);
+        });
+      })
       .catch(function(e){ return "生图失败：" + (e && e.message || e); });
   },
   summary: function(a){ return "生成一张图：「" + cut(a.prompt, 50) + "」"; }});
@@ -637,7 +652,12 @@ reg({id: "image_portrait", cat: "image", perm: "write",
     var prompt = "中国古典小说人物立绘，" + a.name + "，《" + ((runOf(r) || {}).novel || "") + "》中的人物。外貌：" + ap + "。气质服饰：" + (f.voice_dressing || "") + "。工笔国风插画风格，半身像，纯色背景，高质量。";
     var o = imgCfg();
     return RP_SCENEIMG.generate(o.cfg, o.rp, prompt)
-      .then(function(url){ showImg(url); return "「" + a.name + "」的立绘已生成：" + cut(url, 200); })
+      .then(function(url){
+        return imgProbe(url).then(function(ok){
+          if(!ok) throw new Error("图片地址无法加载（生图源未返回可用图片）");
+          showImg(url); return "「" + a.name + "」的立绘已生成：" + cut(url, 200);
+        });
+      })
       .catch(function(e){ return "立绘生成失败：" + (e && e.message || e); });
   },
   summary: function(a){ return "给「" + a.name + "」生成一张立绘"; }});

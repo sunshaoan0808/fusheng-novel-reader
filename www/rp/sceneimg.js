@@ -280,7 +280,7 @@ return await generate(args.cfg, null, prompt, (now % 100000));
 
 return {
 buildPrompt: buildPrompt, characterAnchor: characterAnchor, hashSeed: hashSeed, channelOf: channelOf,
-pollinationsUrl: pollinationsUrl, generate: generate,
+pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
 sceneAutoCfg: sceneAutoCfg, sceneAutoOn: sceneAutoOn,

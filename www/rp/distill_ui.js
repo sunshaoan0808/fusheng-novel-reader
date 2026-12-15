@@ -1543,8 +1543,8 @@ async function onStartDistill(){
   var charModes = dict(null);
   chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
-  if(!chars.length){ rpToast("请至少选一个角色"); return; }
-  if(!S.pkg){ rpToast("剧本包不存在，请重新走一遍发现流程"); return; }
+  if(!chars.length){ rpToast("请至少选一个角色"); return {ok: false, reason: "请至少选一个角色"}; }
+  if(!S.pkg){ rpToast("剧本包不存在，请重新走一遍发现流程"); return {ok: false, reason: "剧本包不存在，请重新走一遍发现流程"}; }
   if(RUNS[S.pkg.id]){ openProgress(S.pkg.id); return; }   // 同一个包已在跑: 去看它, 不重开
 
   /* 开跑即脱钩: 把这一本的全部运行状态装进 run, 注册进 RUNS。
@@ -1856,6 +1856,7 @@ async function onStartDistill(){
       if(S.viewPkgId === run.pkgId && S.step === 4){ S.step = 5; render(); }
       else if(S.step === 0){ render(); }
     }, 1500);
+    return {ok: true, runId: run.pkgId, done: true};
   }catch(e){
     delete RUNS[run.pkgId]; syncRunning();
     saveCkpt(true);   // 中止/出错时把已有进度落盘，下次能续
@@ -1883,6 +1884,7 @@ async function onStartDistill(){
     }else if(S.step === 0){
       render();   // 主页: 这个包的续蒸横幅会接住它 (会话+断点都保留着)
     }
+    return {ok: false, reason: msg};
   }
 }
 
@@ -2364,20 +2366,22 @@ async function startRedo(){
  * 标记改 full；失败/中止时旧卡与标记原样不动。 */
 async function startUpgrade(pkgId, name){
   var pkg = DISTILL_PACKAGE.getPackage(pkgId);
-  if(!pkg){ rpToast("剧本包不存在"); return; }
+  if(!pkg){ rpToast("剧本包不存在"); return {ok: false, reason: "剧本包不存在"}; }
   var oldCard = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
-  if(!oldCard){ rpToast("这个角色还没有卡，先蒸出来再补蒸"); return; }
+  if(!oldCard){ rpToast("这个角色还没有卡，先蒸出来再补蒸"); return {ok: false, reason: "这个角色还没有卡，先蒸出来再补蒸"}; }
   if(getPkgCharMode(pkg, name) !== "batch"){
-    rpToast(name + " 已经是精蒸档了，不用补蒸"); return;
+    rpToast(name + " 已经是精蒸档了，不用补蒸"); return {ok: false, reason: name + " 已经是精蒸档了，不用补蒸"};
   }
-  if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return; }
+  if(RUNS[pkgId]){ rpToast("这个剧本包正在蒸馏中，等它跑完再来补蒸"); return {ok: false, reason: "这个剧本包正在蒸馏中，等它跑完再来补蒸"}; }
   if(!(S.chunks && S.chunks.length && S.fileName === pkg.novel)){
-    rpToast("补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。");
-    return;
+    var needTxt = "补蒸要读原文：先回蒸馏页上传《" + pkg.novel + "》的 .txt（只需上传，不用重新发现角色），再回来开始。";
+    rpToast(needTxt);
+    return {ok: false, reason: needTxt};
   }
   var c = DISTILL_LLM.cfg();
-  if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return; }
-  if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸"))) return;
+  if(!c.key || !c.baseUrl){ llmNeedCfg("distill"); return {ok: false, reason: "缺少蒸馏模型配置，请先在设置里配置"}; }
+  if(!(await uiConfirm("精蒸补蒸", "给 " + esc(name) + " 精蒸补蒸？<br><br>会单独为他走一遍全套精蒸（逐块细读、全字段），耗时和模型调用都比粗蒸多不少。<br>完成后新档案替换现在的粗蒸档，旧档会留底备份，不会丢。", "开始补蒸")))
+    return {ok: false, reason: "用户取消了补蒸确认"};
 
   /* 旧档留底：跑之前先存，跑挂了备份也还在（旧卡本身更不会被动） */
   try{
@@ -2445,14 +2449,14 @@ async function startUpgrade(pkgId, name){
     if(run.aborted){
       rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
       openCharacter(pkgId, name);
-      return;
+      return {ok: false, aborted: true, reason: "补蒸已中止"};
     }
     /* 补蒸在开跑前已显式留底 (见本函数上方), 这里二次落卡跳过备份, 避免把
      * 同一张旧卡重复写一遍或覆盖掉真正的开跑前快照。 */
     if(!entry || !_saveCardFor(pkgId, name, entry, true)){
       uiMessage("补蒸无产出", "补蒸没有产出可用内容（可能被门禁全拦或出场不足），原档未动。");
       openCharacter(pkgId, name);
-      return;
+      return {ok: false, reason: "补蒸没有产出可用内容"};
     }
     saveArbFor(run, name, entry);
     /* 标记改精蒸：以引擎回的 distillModes 为准，没有就按本轮档位记 full */
@@ -2460,10 +2464,13 @@ async function startUpgrade(pkgId, name){
       (profiles.distillModes && profiles.distillModes[name]) || "full");
     openCharacter(pkgId, name);
     if(typeof rpToast === "function") rpToast(name + " 已升级为精蒸（旧档已留底）");
+    return {ok: true, runId: pkgId, name: name};
   }catch(e){
     endRun();
-    rpToast("补蒸出错：" + ((e && e.message) || e) + "（原档未动）");
+    var errMsg = "补蒸出错：" + ((e && e.message) || e) + "（原档未动）";
+    rpToast(errMsg);
     openCharacter(pkgId, name);
+    return {ok: false, reason: errMsg};
   }
 }
 
