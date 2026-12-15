@@ -2538,6 +2538,7 @@ function renderStudy(){
   } else if(compact){
     html += `<div class="study-classbar">`
       + `<button type="button" class="study-classback" onclick="studyLeaveClassroom()" aria-label="返回上一屏">‹ ${esc(L.title || "同修")}</button>`
+      + `<span class="study-classrole">讲解 · 判分</span>`
       + (L.goalType === "habit" ? "" : `<button type="button" class="study-classend" onclick="studyTakeBreak()">下课</button>`)
       + `</div>`;
   } else {
