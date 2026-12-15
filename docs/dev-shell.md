@@ -54,6 +54,13 @@ adb logcat -s novelreader:V         # DEV shell: load from … / 原生报错
 - 因此 dev 壳的 `dev-url.txt` 路径是 `/sdcard/Android/data/com.ling.novelreader.dev/files/dev-url.txt`（没写文件时默认 `https://fusheng.claw.ssan.me/`）。
 - 两个包的数据是独立的（dev 壳自己的 localStorage/IndexedDB）；装好 dev 壳后首次要从旧 app 导一次备份 zip。
 
+
+## 首屏加载（重要）
+
+- `www/index.html` 有 175 个 classic `<script src>`；手机 → HK 单次 RTT ~200ms，逐个串行拉要 30s+，表现就是「页面只剩导航、啥也动不了」。
+- `tools/dev-server.js` 会把**连续**的 script 合并成一个 `/__dev/bundle?f=…` 请求（175 → 3 个请求），并对 js/css/html 做 gzip；nginx 侧开了 upstream keepalive。
+- 实测首屏 ~4s（本机 → 公网）。如果卡住：页面顶部会出现红色错误条（`window.onerror` / 未处理 Promise 拒绝），同时 POST 到 `/__dev/log`，`curl https://fusheng.claw.ssan.me/__dev/logs` 可直接看。
+
 ## versionCode
 
 - debug 壳的 versionCode = `900000 + run_number`，永远高于主线 release 包（`1000 + run_number`），所以能**直接覆盖安装**在主线包上面（`INSTALL_FAILED_VERSION_DOWNGRADE` 不会再出现）。
