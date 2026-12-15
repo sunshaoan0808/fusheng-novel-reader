@@ -19,6 +19,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 
 function arg(name, def) {
   const i = process.argv.indexOf('--' + name);
@@ -74,6 +75,31 @@ const RELOAD_JS = `(function(){
 
 const RELOAD_TAG = '<script src="/__dev/reload.js"></script>';
 
+/* 早注入的诊断脚本（进 </head>）：捕获启动前后的 JS 错误并回传 /__dev/log，
+ * 页面顶部红条直接显示错误，手机没有 adb 也能定位。 */
+const DIAG_TAG = `<script>(function(){
+  function send(o){ try{ o=o||{}; o.u=location.href; o.ua=navigator.userAgent||''; fetch('/__dev/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o),keepalive:true}).catch(function(){}); }catch(e){} }
+  function show(t){ try{ var b=document.getElementById('__dev_err'); if(!b){ b=document.createElement('pre'); b.id='__dev_err'; b.style.cssText='position:fixed;left:0;top:0;right:0;max-height:45%;overflow:auto;z-index:2147483647;margin:0;padding:6px 8px;background:rgba(120,0,0,.92);color:#fff;font:11px/1.35 monospace;white-space:pre-wrap';(document.body||document.documentElement).appendChild(b);} b.textContent += t+'\\n'; }catch(e){} }
+  window.__devLog = send;
+  window.addEventListener('error', function(e){
+    var t = ((e && e.message) || 'error') + ' @' + ((e && e.filename) || '') + ':' + ((e && e.lineno) || '');
+    show('ERR ' + t);
+    send({k:'error', m:t, stack:(e && e.error && e.error.stack) || ''});
+  }, true);
+  window.addEventListener('unhandledrejection', function(e){
+    var r = e && e.reason; var t = 'unhandledrejection: ' + ((r && (r.stack || r.message)) || String(r));
+    show(t); send({k:'reject', m:t});
+  });
+  setTimeout(function(){ send({k:'boot', dev:!!window.__devReload, android:(typeof window.Android), scripts:document.scripts.length, text:(document.body ? document.body.innerText : '').slice(0,120)}); }, 2500);
+  setTimeout(function(){ var n = ((document.body ? document.body.innerText : '') || '').trim().length; if(n < 10){ show('BOOT STALLED: body empty after 6s'); send({k:'stall', n:n}); } }, 6000);
+})();</script>`;
+
+const LOGS = [];
+function pushLog(o) {
+  LOGS.push({ at: Date.now(), ...o });
+  if (LOGS.length > 300) LOGS.shift();
+}
+
 const clients = new Set();
 let pending = null;
 function broadcast() {
@@ -109,20 +135,79 @@ function safeJoin(root, urlPath) {
   return abs;
 }
 
-function serveIndexLike(res, abs) {
+/* gzip 响应（Accept-Encoding 里带 gzip 才压）：公网/移动网下 js 文本能小 3-5 倍 */
+function sendBuf(req, res, buf, type, status) {
+  const ae = String(req.headers['accept-encoding'] || '');
+  const headers = {
+    'Content-Type': type,
+    'Cache-Control': 'no-store, max-age=0',
+  };
+  let body = buf;
+  if (ae.includes('gzip') && buf.length > 512) {
+    body = zlib.gzipSync(buf, { level: 6 });
+    headers['Content-Encoding'] = 'gzip';
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status || 200, headers);
+  res.end(body);
+}
+
+/* 把连续的 <script src="…"></script> 合并成一个 /__dev/bundle 请求：
+ * 手机 → HK 单次 RTT ~200ms，175 个脚本串行加载要 35s+（页面看起来"啥也动不了"）。
+ * 合并后首屏只剩 3 个请求。每个文件前加 ";\n" 防 ASI 拼接坑。 */
+function collapseScriptRuns(html) {
+  return html.replace(/(?:<script src="[^"]+"><\/script>\s*){2,}/g, (m) => {
+    const srcs = [];
+    const re = /<script src="([^"]+)"><\/script>/g;
+    let x;
+    while ((x = re.exec(m))) srcs.push(x[1]);
+    return '<script src="/__dev/bundle?f=' + encodeURIComponent(srcs.join(',')) + '"></script>';
+  });
+}
+
+function serveIndexLike(res, abs, req) {
   let html = fs.readFileSync(abs, 'utf8');
+  html = collapseScriptRuns(html);
+  if (html.includes('</head>')) html = html.replace('</head>', DIAG_TAG + '\n</head>');
   if (html.includes('</body>')) html = html.replace('</body>', RELOAD_TAG + '\n</body>');
   else html += RELOAD_TAG;
-  res.writeHead(200, {
-    'Content-Type': MIME['.html'],
-    'Cache-Control': 'no-store, max-age=0',
-    'Content-Length': Buffer.byteLength(html),
-  });
-  res.end(html);
+  sendBuf(req, res, Buffer.from(html, 'utf8'), MIME['.html'], 200);
 }
 
 const server = http.createServer((req, res) => {
   const url = req.url || '/';
+
+  if (url.startsWith('/__dev/bundle')) {
+    const q = new URL(url, 'http://x').searchParams.get('f') || '';
+    const files = q.split(',').filter(Boolean).slice(0, 400);
+    const bufs = [];
+    for (const f of files) {
+      const abs2 = safeJoin(ROOT, f.startsWith('/') ? f : '/' + f);
+      if (!abs2 || !fs.existsSync(abs2)) { res.writeHead(404); res.end('bundle miss: ' + f); return; }
+      bufs.push(';\n/* ' + f + ' */\n', fs.readFileSync(abs2, 'utf8'));
+    }
+    sendBuf(req, res, Buffer.from(bufs.join(''), 'utf8'), MIME['.js'], 200);
+    return;
+  }
+
+  if (url === '/__dev/log' && req.method === 'POST') {
+    let body = '';
+    req.on('data', c => { body += c; if (body.length > 20000) req.destroy(); });
+    req.on('end', () => {
+      try { pushLog(JSON.parse(body)); } catch (e) { pushLog({ k: 'raw', m: body.slice(0, 500) }); }
+      try { console.log('[dev-log]', body.slice(0, 400)); } catch (e) {}
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
+      res.end();
+    });
+    return;
+  }
+
+  if (url === '/__dev/logs') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(LOGS));
+    return;
+  }
 
   if (url === '/__dev/health') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
@@ -163,18 +248,19 @@ const server = http.createServer((req, res) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found: ' + url); return; }
     if (st.isDirectory()) {
       const idx = path.join(abs, 'index.html');
-      if (fs.existsSync(idx)) return serveIndexLike(res, idx);
+      if (fs.existsSync(idx)) return serveIndexLike(res, idx, req);
       res.writeHead(403); res.end('directory listing disabled'); return;
     }
     const ext = path.extname(abs).toLowerCase();
-    if (ext === '.html' || ext === '.htm') return serveIndexLike(res, abs);
+    if (ext === '.html' || ext === '.htm') return serveIndexLike(res, abs, req);
     const type = MIME[ext] || 'application/octet-stream';
-    res.writeHead(200, {
-      'Content-Type': type,
-      'Cache-Control': 'no-store, max-age=0',
-      'Content-Length': st.size,
-    });
-    if (req.method === 'HEAD') { res.end(); return; }
+    if (req.method === 'HEAD') {
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store, max-age=0', 'Content-Length': st.size });
+      res.end(); return;
+    }
+    const compressible = /\.(js|css|json|svg|txt|md)$/.test(ext);
+    if (compressible) { return sendBuf(req, res, fs.readFileSync(abs), type, 200); }
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store, max-age=0', 'Content-Length': st.size });
     fs.createReadStream(abs).pipe(res);
   });
 });
