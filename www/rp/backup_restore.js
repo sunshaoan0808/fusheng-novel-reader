@@ -25,7 +25,7 @@ var RP_BACKUP_RESTORE = (function(){
 var SNAPSHOT_PREFIX = "pre-restore-";
 var RESTORE_SEP = "__restored_";
 var WRITE_ORDER = ["cards", "packages", "chats", "saves", "memories", "lore", "config", "prefs"];
-var CHATISH = /^nd_(chat|group|travchat|travws|trav)_/;
+var CHATISH = /^nd_(chat|group|hoststate_v1|travchat|travws|trav)_/;
 
 /* ---------- 依赖解析：浏览器全局 / node 注入同名全局均可 ---------- */
 function _global(name){

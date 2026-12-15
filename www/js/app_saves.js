@@ -50,6 +50,14 @@ function currentMemSnap(){
   if(!c || typeof RP_MEM === "undefined" || !RP_MEM.get) return null;
   try{ return cloneSnap(RP_MEM.get(c.runId, c.name)); }catch(e){ return null; }
 }
+function currentGroupHostSnap(){
+  if(CHAT.mode !== "group" || typeof RP_GROUP_HOST === "undefined") return null;
+  try{ return RP_GROUP_HOST.snapshot(chatHistKey(), CHAT.runId, CHAT.members); }catch(e){ return null; }
+}
+function restoreGroupHostSnap(s){
+  if(CHAT.mode !== "group" || typeof RP_GROUP_HOST === "undefined") return;
+  try{ RP_GROUP_HOST.restore(chatHistKey(), s && s.host, getHistSafe(chatHistKey())); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function currentSingleSnap(){
 if(CHAT.mode !== "single") return null;
 return {favor: typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : null,
@@ -379,7 +387,7 @@ const slot = {id: Date.now(), name: "自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: _bkHist,
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
-single: currentSingleSnap(),
+single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
@@ -427,7 +435,7 @@ const slot = {id: id, name: (name||"").trim() || ("存档"+(ss.length+1)), ts: D
 parentId: getBranchSrc()[k] || null, /* P1-5: 记录分支来源 */
 history: _svHist,
 mem: CHAT.mode === "single" ? (carry ? currentMemSnap() : null) : currentMemSnap(),
-trav: currentTravSnap(), single: currentSingleSnap(),
+trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
@@ -454,7 +462,7 @@ ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: current,
 mem: currentMemSnap(),
-trav: currentTravSnap(), single: currentSingleSnap(),
+trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()});
 if(typeof savesPrune === "function") savesPrune(ss, snapshotId); /* B7 上限裁剪 */
 const sk = savesKey(), raw = JSON.stringify(ss);
@@ -471,6 +479,7 @@ saveHist(k, s.history || []);
 restoreSaveMemory(s);
 restoreSingleSnap(s);
 restoreSaveTrav(s);
+if(typeof restoreGroupHostSnap === "function") restoreGroupHostSnap(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
 setBranchSrc(k, s.id); /* P1-5: 加载后, 后续存档从这里分叉 */
@@ -605,7 +614,7 @@ const slot = {id: id, name: "回溯分支·" + nm, ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* 复用平行存档分支机制：链向当前分支源 */
 history: tail,
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
-single: currentSingleSnap(),
+single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
@@ -614,6 +623,9 @@ catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档�
 const stateR = restoreStateForRewind(h, idx);
 if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
 saveHist(k, h.slice(0, idx + 1));
+if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
+  try{ RP_GROUP_HOST.reconcile(k, h.slice(0, idx + 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
 rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。"

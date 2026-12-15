@@ -801,6 +801,7 @@ if(!cfg.key || !cfg.base || !cfg.model){
 const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
+window.__chatSendMeta = {eventId: "input-" + (typeof nextMsgId === "function" ? nextMsgId() : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)))};
 sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
@@ -881,9 +882,13 @@ async function supplementOptCards(k, mid, replyText, count, mood){
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
 }
 window.sendChatText = async (text)=>{
+const cfg = getCfg();
+const meta = window.__chatSendMeta || {};
+window.__chatSendMeta = null;
 text = String(text||"").trim();
 if(!text) return false;
-const cfg = getCfg();
+/* 群聊主持首版：同一在飞操作不接受第二次提交，避免一次输入并发记两次。 */
+if(STREAMING && CHAT.mode === "group" && CHAT.hostEnabled !== false) return false;
 /* v13：群聊处于复盘线程时，先按复盘回答处理；线程不存在就照常走群聊管线。 */
 if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function"){
   let __reviewThread = null;
@@ -916,22 +921,38 @@ const isTrav = CHAT.mode==="traverse";
 if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
   RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
-if(isGroup){
-let lastSp = null;
-for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ lastSp = h[i].speaker; break; } }
-const gkey = CHAT.members.slice().sort().join("_");
-const __mutedMap = RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members);
-if(CHAT.forcedSpeaker){ speakers = [CHAT.forcedSpeaker]; }
-else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
-  const nx = RP_GROUP.nextInList(CHAT.members, lastSp, __mutedMap);
-  speakers = nx ? [nx] : [];
-}else{
-  speakers = RP_GROUP.planSpeakers(text, CHAT.members,
-    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
+const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
+if(isGroupHost){
+  const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
+  const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
+  const nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  if(!nextMember){
+    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被“未点名”前置校验吞掉。 */
+    if(meta.eventId && typeof RP_GROUP_HOST.isAccepted === "function" && RP_GROUP_HOST.isAccepted(k, meta.eventId)){
+      const duplicate = await RP.sendGroupHost(CHAT.runId, CHAT.members, null, text,
+        {eventId: meta.eventId, history:h, cfg:cfg});
+      setStreaming(false);
+      return duplicate;
+    }
+    setStreaming(false); rpToast("请先在群聊抽屉点名一位角色"); return false;
+  }
+  speakers = [nextMember.name];
+  CHAT.forcedSpeaker = null;
+  STREAM_SPEAKER = speakers[0];
 }
-if(!speakers.length && CHAT.members.every(nm => __mutedMap[nm])){ setStreaming(false); rpToast("全员禁言中，先在抽屉里解禁一位"); return false; }
-CHAT.forcedSpeaker = null;
-STREAM_SPEAKER = speakers[0] || null;
+if(isGroup && !isGroupHost){
+  /* 兼容旧入口：没有主持模块时仍走旧单轮选人，但不会影响主持首版。 */
+  let lastSp = null;
+  for(let i=h.length-1;i>=0;i--){ if(h[i].role==="assistant"&&h[i].speaker){ lastSp = h[i].speaker; break; } }
+  const gkey = CHAT.members.slice().sort().join("_");
+  const __mutedMap = RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members);
+  if(CHAT.forcedSpeaker) speakers = [CHAT.forcedSpeaker];
+  else if(RP_GROUP.getOrder(CHAT.runId, gkey)==="list"){
+    const nx = RP_GROUP.nextInList(CHAT.members, lastSp, __mutedMap); speakers = nx ? [nx] : [];
+  }else speakers = RP_GROUP.planSpeakers(text, CHAT.members,
+    RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers: RP_GROUP.MAX_SPEAKERS, muted: __mutedMap});
+  if(!speakers.length){ setStreaming(false); rpToast("没有可发言的角色"); return false; }
+  CHAT.forcedSpeaker = null; STREAM_SPEAKER = speakers[0] || null;
 }
 if(isTrav) STREAM_SPEAKER = "世界";
 showPenWait(); /* v42-10: 发言者已定，刷新等待态名字 */
@@ -1046,7 +1067,9 @@ const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngP
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const __preLen = h.length;
-const r = isGroup
+const r = isGroupHost
+? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8))}))
+: isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
@@ -1059,8 +1082,11 @@ const r = isGroup
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
-saveHist(k, r.history);
-/* 场景自动配图（2026-12-15）：LLM 正文落定即触发，fire-and-forget，不阻塞阅读与输入 */
+/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
+if(!isGroupHost) saveHist(k, r.history);
+/* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
+if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
+/* 场景自动配图：仅在正文成功提交后触发，不阻塞阅读与输入。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
@@ -1210,7 +1236,7 @@ try{
  * 连演额度 5 轮，手动消息刷新额度；离开会话/关开关即停。 */
 try{
   const AG = window.__autoGroup;
-  if(isGroup && AG && AG.on && !r.aborted && !r.failed){
+  if(isGroup && !isGroupHost && AG && AG.on && !r.aborted && !r.failed){
     if(text !== AUTO_GROUP_TEXT) AG.left = 5;
     if(AG.left > 0){
       AG.left--;
@@ -1228,11 +1254,13 @@ try{
 achvUnlock("first_chat");
 try{ hbAfterSend(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* Tier3-25: 心跳轮次计数（仅前台，不阻塞） */
 if(r.aborted){
-/* P0-3: 读失败时只提示、不写回（不能拿空数组覆盖真实历史） */
-let hh = null;
-try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
-if(hh){ hh.push({role:"assistant", content:"（已停止生成）", ts:Date.now()}); saveHist(k, hh); }
-}else if(getRpCfg().ttsAuto){
+/* 主持首版停止只保留已接纳的用户输入；不追加旧任务的停止占位。 */
+if(!isGroupHost){
+  let hh = null;
+  try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
+  if(hh){ hh.push({role:"assistant", content:"（已停止生成）", ts:Date.now()}); saveHist(k, hh); }
+}
+}else if(getRpCfg().ttsAuto && !isGroupHost){
 /* P1-1: 自动朗读 AI 回复。2026-11-24 L0：改走静默版 autoTtsMsg
  * （本地优先/分段排队/支持只念对白/失败不弹窗），无此函数时回落 ttsMsg。 */
 const li = r.history.length-1;
@@ -1243,7 +1271,7 @@ return !__requestFailed;
 /* P0-3: 读失败时只提示、不写回 */
 let hh = null;
 try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
-if(hh){ hh.push({role:"assistant", speaker: (speakers[0]||null), ghost:true, content:(typeof RP!=="undefined" && RP.errText ? RP.errText(e) : `⚠️ 出错了：${e.message}`), ts:Date.now()}); saveHist(k, hh); }
+if(hh && !isGroupHost){ hh.push({role:"assistant", speaker: (speakers[0]||null), ghost:true, content:(typeof RP!=="undefined" && RP.errText ? RP.errText(e) : `⚠️ 出错了：${e.message}`), ts:Date.now()}); saveHist(k, hh); }
 else{ rpToast("发送失败："+e.message); }
 return false;
 }finally{
