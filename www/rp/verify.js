@@ -18,7 +18,56 @@ var RP_VERIFY = (function () {
     [/两情相悦|彼此相爱|相爱/, 3, "相爱"]
   ];
   var FATE_SUCCESS = /答应了|终于成功|如愿以偿|喜结连理|大功告成|顺利达成|终于在一起/;
-  var ACT = "(?:说道|说|道|笑道|走来|走进|推门|站起|开口|问道|答道|喝道|叫道|哭道|叹道|点头|摇头|拉着|望着|看着|迎上来|转身)";
+  var ACT = "(?:说道|说|道|笑道|走来|走进|推门|站起|开口|问道|答道|喝道|叫道|哭道|叹道|点头|摇头|拉着|望着|看着|迎上来|转身|把门|推开|探出|走下|走上|传来|响起|发出|出现在|进了|来到|站在|坐在|正在)";
+  function absentAppearance(text, item){
+    var person = (typeof item === "string") ? {name:item, aliases:[]} : (item || {});
+    var names = [person.name].concat(person.aliases || []).filter(Boolean);
+    return names.some(function(nm){
+      var e = escRe(nm), direct = new RegExp(e + "(?:（[^）]*）)?\\s*" + ACT + "|(?:^|[\\n。！？])" + e + "[:：]|「" + e + "[:：]", "m");
+      var action = new RegExp(e + "[^。！？\\n]{0,8}(?:开口|開口|说|說|道|问|問|答|喊|叫|走进|走進|推门|推門|探出|传来|傳來|响起|響起|把.{0,8}(?:递|遞|拿|放)|出现在|出現在|站在|坐在)");
+      var located = new RegExp(e + "[^。！？\\n]{0,12}(?:在|正站在|正坐在|還在|还在)[^。！？\\n]{0,12}(?:楼上|樓上|书房|書房|门口|門口|房间|房間|客厅|客廳|隔壁|门外|門外|现场|現場|这里|這裡)");
+      var quoted = new RegExp(e + "[^。！？\\n]{0,8}(?:说|道|问|答|喊|叫|开口)[：:]?\\s*[“\"「]");
+      return direct.test(text) || action.test(text) || located.test(text) || quoted.test(text);
+    });
+  }
+
+  var BODY_LOC = ["右肩胛骨","左肩胛骨","肩胛骨","小臂","前臂","手臂","手腕","耳垂","耳朵","脖子","锁骨","后背","腰间","脚踝"];
+  function markerFactsFor(card){
+    var f = (card && card.fields) || {}, name = card && card.name;
+    if(!name) return [];
+    var sources = [f.appearance_feature, f.signature_items, f.physical_marks, f.visual_identity]
+      .filter(Boolean).map(function(x){ return typeof x === "string" ? x : JSON.stringify(x); });
+    var tattooLocs = [];
+    sources.forEach(function(source){
+      String(source).split(/[\n；;。]+/).forEach(function(line){
+        if(!/(?:纹身|刺青|纹(?:了|着|有|卡罗拉|玫瑰|蝴蝶))/.test(line)) return;
+        var candidates = BODY_LOC.filter(function(loc){ return line.indexOf(loc) >= 0; })
+          .sort(function(a,b){ return b.length-a.length; });
+        if(candidates.length && tattooLocs.indexOf(candidates[0]) < 0) tattooLocs.push(candidates[0]);
+      });
+    });
+    return tattooLocs.length === 1 ? [{name:name, marker:"纹身", location:tattooLocs[0]}] : [];
+  }
+  function markerContradictions(text, facts){
+    var out = [], sentences = String(text || "").split(/[。！？\n]+/);
+    (facts || []).forEach(function(f){
+      if(!f || !f.name || !f.location) return;
+      sentences.forEach(function(sentence){
+        if(sentence.indexOf(f.name) < 0 || !/纹身|刺青/.test(sentence)) return;
+        var found = BODY_LOC.filter(function(loc){ return sentence.indexOf(loc) >= 0; });
+        if(!found.length) return;
+        var expectedFamily = /肩/.test(f.location) ? "肩胛" : f.location;
+        var wrong = found.some(function(loc){
+          var family = /肩/.test(loc) ? "肩胛" : loc;
+          return family !== expectedFamily ||
+            (f.location.indexOf("右") >= 0 && loc.indexOf("左") >= 0) ||
+            (f.location.indexOf("左") >= 0 && loc.indexOf("右") >= 0);
+        });
+        if(wrong) out.push({type:"标志物矛盾",severity:"severe",desc:"人物「" + f.name + "」的标志物位置与角色事实冲突：角色卡为" + f.location + "，本轮写成" + found.join("/") + "。请按已知事实修正，不得改写标志物。"});
+      });
+    });
+    return out;
+  }
 
   function escRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 
@@ -36,10 +85,13 @@ var RP_VERIFY = (function () {
         push("剧透", "severe", "正文出现了尚未解锁的后续剧情内容：「" + term + "」——后续剧情对玩家保密，不得提前写出");
     });
     (ctx.unbornNames || []).forEach(function (nm) {
-      if (!nm) return;
-      var re = new RegExp(escRe(nm) + "(?:（[^）]*）)?\\s*" + ACT + "|「" + escRe(nm) + "[:：]|^" + escRe(nm) + "[:：]", "m");
-      if (re.test(t)) push("未登场", "moderate", "尚未登场的角色「" + nm + "」在本轮出场发言或行动——他/她还没有到出场的时候");
+      if (nm && absentAppearance(t, nm)) push("未登场", "moderate", "尚未登场的角色「" + nm + "」在本轮出场发言或行动——他/她还没有到出场的时候");
     });
+    (ctx.absentNames || []).forEach(function (person) {
+      var nm = (typeof person === "string") ? person : person && person.name;
+      if (nm && absentAppearance(t, person)) push("缺席登场", "severe", "本幕禁止登场的人物「" + nm + "」被写成在场、行动或开口；只可被提及/回忆，不得正面登场");
+    });
+    markerContradictions(t, ctx.markerFacts).forEach(function(i){ push(i.type, i.severity, i.desc); });
     if (typeof ctx.stageIndex === "number") {
       FIAT.forEach(function (f) {
         if (f[0].test(t) && ctx.stageIndex < f[1])
@@ -93,7 +145,19 @@ var RP_VERIFY = (function () {
       Object.keys(futureActorIds).forEach(function (a) {
         if (!appeared[a] && id2name[a]) unborn.push(id2name[a]);
       });
-      var ctx = { spoilerTerms: futureTerms, unbornNames: unborn };
+      var stage = RP_PLOTRUN.stageOf ? RP_PLOTRUN.stageOf(st, st.stageId) : null;
+      var absentIds = stage && (stage.absentCharacterIds || stage.absentActorIds) || [];
+      var absentNames = [], markerFacts = [];
+      ddChars.forEach(function(c){
+        if(!c) return;
+        if(absentIds.indexOf(c.id) >= 0)
+          absentNames.push({name:c.name, aliases:Array.isArray(c.aliases) ? c.aliases : []});
+        try{
+          var card = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(st.runId, c.name) : null;
+          markerFacts = markerFacts.concat(markerFactsFor(card));
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      });
+      var ctx = { spoilerTerms: futureTerms, unbornNames: unborn, absentNames: absentNames, markerFacts: markerFacts };
       var cur = RP_PLOTRUN.nodeById(st.runId, st.currentNodeId);
       var actors = cur ? (RP_PLOTRUN.actorsOf(st.runId, cur.id) || []) : [];
       if (actors.length && typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) {
@@ -140,6 +204,7 @@ var RP_VERIFY = (function () {
   }
 
   return { hardCheck: hardCheck, singleContext: singleContext, plotContext: plotContext,
+    markerFactsFor: markerFactsFor,
     addNote: addNote, noteFor: noteFor, summarize: summarize, leaveNote: leaveNote, markRisky: markRisky };
 })();
 

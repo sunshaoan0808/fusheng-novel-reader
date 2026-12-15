@@ -24,6 +24,7 @@ anchorTitle: o.anchorTitle || "",
 entryChapter: (typeof o.entryChapter === "number") ? o.entryChapter : -1, // 时间线：章节索引
 entryPlace: o.entryPlace || "", // 地点
 entryEvent: o.entryEvent || "", // 事件
+openingHint: o.openingHint || "", // 选中的角色卡开场仅作情境参考，不直接种入魂穿历史
 plotrunId: o.plotrunId || null, // 走原著线 / 黄金路径：剧情运行时 id（RP_PLOTRUN）
 oocRemind: o.oocRemind!== false,
 createdAt: Date.now(), updatedAt: Date.now(),
@@ -383,6 +384,12 @@ return out;
 var TRAV_NARRATOR_INSTR = "【叙事者人称约定】叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词；" +
 "旁白里在场角色一律用名字或第三人称指代，“我”只准出现在角色台词里，禁止角色以第一人称充当旁白；" +
 "叙事用第二人称“你”指代玩家。";
+function soulNarratorInstr(trav){
+var cn = (trav && trav.charName) || "魂穿角色";
+return "【魂穿叙事边界·最高优先级】玩家就是" + cn + "，不是旁观者或另一个来客。" +
+"旁白只写环境变化与其他人物的言行/反应；绝不重演、补写或推断玩家（" + cn + "）的动作、表情、心理、决定、感受或台词。" +
+"玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。";
+}
 /* ST 预设 marker 小工具（与 prompt.js 的 _stMarkerIndex/_stHasMarker 同义，
  * 那边是私有的，穿越分支自己留一份，避免跨模块改导出面）。 */
 function stMarkerIndex(list, ids){
@@ -428,7 +435,7 @@ if(sysp) desc += "\n\n" + sysp;
 parts.charDesc = sub(desc);
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
-var pers = [TRAV_NARRATOR_INSTR, P.flairInstr(card.flair),
+var pers = [soulNarratorInstr(trav), P.flairInstr(card.flair),
   tagList.length ? "【行为标签】" + tagList.join("、") : "",
   P.renderFields(card, P.LAYERS.speech) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech) : ""]
   .filter(Boolean).join("\n\n");
@@ -438,9 +445,8 @@ parts.examples = sub(P.buildExamples(card, cn, 600));
 }else{
 parts.charDesc = [bible.bg, identityBlock(trav)].filter(Boolean).join("\n\n");
 parts.scenario = bible.bg;
-/* 肉身/走原著线没有卡片性格段，charPers 只放叙事者人称约定；
- * 若预设缺 charPersonality marker，ST 分支会合成一个兜底槽位。 */
-parts.charPers = TRAV_NARRATOR_INSTR;
+/* 魂穿明确切换叙事焦点：玩家即被附身角色；肉身/路人仍用通用玩家边界。 */
+parts.charPers = trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR;
 }
 parts.lore = (loreRes && loreRes.text) || "";
 /* P0-1: 经典路径由 segs 注入的三段（世界状态 pri 8 / 在场 pri 10 / 记忆 pri 20），
@@ -453,7 +459,7 @@ if(st){
 }
 parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
 var castText = castBriefs(trav);
-parts.travCast = castText ? "「在场人物」\n" + castText : "";
+parts.travCast = castText ? "「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
 return parts;
 }
 
@@ -490,20 +496,30 @@ return "「你的身份」你是玩家本人，以以下身份活在书中世界
 "\n守则：你的言行举止必须符合这个身份的见识与能力；" +
 (idt.modern? "现代知识是你的秘密，谨慎使用，别轻易暴露。": "不要带入现代知识。");
 }
-function castBriefs(trav){
-var out = [];
+function castBriefs(trav, query){
+var out = [], include = null, sceneQuery = String(query || "");
+if(trav.plotrunId && typeof RP_PLOTRUN !== "undefined"){
+try{
+var st = RP_PLOTRUN.load(trav.plotrunId), node = st && RP_PLOTRUN.currentNode(st);
+if(node){
+  include = RP_PLOTRUN.actorsOf(st.runId, node.id) || [];
+  sceneQuery += " " + [node.title, node.intent, (node.conditions || []).map(function(c){return c.description || c;}).join(" ")].join(" ");
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 if(trav.worldKind === "book" && typeof RP!== "undefined" && RP.findCard &&
 typeof RP_GROUP!== "undefined"){
 var cards = (window.__DATA__ && window.__DATA__.rp_cards || {})[trav.worldId] || [];
 cards.forEach(function(c){
 if(trav.mode === "soul" && c.name === trav.charName) return;
-out.push(RP_GROUP.memberBrief(c));
+if(include && include.indexOf(c.name) < 0) return;
+out.push(RP_GROUP.factPackage ? RP_GROUP.factPackage(c, sceneQuery, {maxDetails: 5}) : RP_GROUP.memberBrief(c));
 });
 } else if(trav.worldKind === "card" && typeof RP_CARDIMPORT!== "undefined"){
 var card = RP_CARDIMPORT.findById(trav.worldId);
-if(card &&!(trav.mode === "soul")){
-var t = ((card.fields || {}).core_identity || "");
-out.push(card.name + "：" + String(t).replace(/\s+/g, " ").slice(0, 42));
+if(card && !(trav.mode === "soul")){
+out.push(typeof RP_GROUP !== "undefined" && RP_GROUP.factPackage ? RP_GROUP.factPackage(card, sceneQuery, {maxDetails: 5})
+  : card.name + "：" + String((card.fields || {}).core_identity || "").slice(0, 42));
 }
 }
 return out.slice(0, 8).join("\n");
@@ -513,7 +529,8 @@ var except = trav.mode === "soul"? "（除玩家扮演的" + trav.charName + "�
 var s = "「穿越规则」\n" +
 "1. 你是世界引擎：扮演旁白、环境与所有 NPC" + except + "，推动剧情向前走。\n" +
 /* 玩家行动铁律: 与单聊 postInstructions 同款具体禁令 (曾漏过"接过你手里的汽水瓶") */
-"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。\n" +
+"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。" +
+(trav.mode === "soul" ? "魂穿边界：玩家就是" + trav.charName + "；旁白只写环境和其他人物，绝不复述/代写该角色的动作、心理、决定或台词。\n" : "\n") +
 "3. 世界按原著/卡片设定的逻辑对玩家的身份做出真实反应；NPC 不知道自己是 NPC。\n" +
 "4. 世界状态变化时，在回复末尾另起一行输出 <ws>JSON</ws>，" +
 "形如 <ws>{\"date\":\"康熙年间某月某日\",\"loc\":\"潇湘馆\",\"favor\":{\"贾宝玉\":5},\"addItems\":[\"通灵宝玉\"],\"progress\":\"刚进贾府\"}</ws>；" +
@@ -543,8 +560,9 @@ var segs = []; // {text, pri}
 function add(text, pri){ if(text) segs.push({text: text, pri: pri});}
 add("「世界」" + bible.name + "\n" + bible.bg, 5);
 add(identityBlock(trav), 6);
-var cast = castBriefs(trav);
-add(cast? "「在场人物」\n" + cast: "", 10);
+add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
+var cast = castBriefs(trav, (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join("\n"));
+add(cast? "「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
 add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
 var wb = (bible.loreEntries || []).concat(ctx.worldbook || []);
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
@@ -683,7 +701,7 @@ return (idt.modern? "现代人": "") + (idt.name || "无名氏") +
 (idt.origin? "（" + idt.origin + "）": "");
 }
 function plotlineStage(trav){
-if(trav.mode !== "plotline" || !trav.plotrunId) return null;
+if((trav.mode !== "plotline" && trav.mode !== "soul") || !trav.plotrunId) return null;
 try{
 if(typeof RP_PLOTRUN === "undefined") return null;
 var st = RP_PLOTRUN.load(trav.plotrunId);
@@ -691,10 +709,21 @@ if(!st) return null;
 return { state: st, opening: RP_PLOTRUN.stageOpening(st), brief: RP_PLOTRUN.stageBrief(st) };
 }catch(e){ return null; }
 }
+function soulOpening(trav, bible, pls){
+var title = (pls && pls.brief && pls.brief.title) || trav.anchorTitle || "故事开端";
+var state = {date:"", loc:"", progress:title};
+if(pls && pls.opening){ state.date=pls.opening.date||""; state.loc=pls.opening.loc||""; }
+return "「" + bible.name + " · " + title + "」\n" +
+  "你正在扮演" + trav.charName + "；动作、言语、选择与内心完全由你输入决定。周围环境与其他人物将根据你的输入展开，旁白只写环境和他人。" +
+  "\n<ws>" + JSON.stringify(state) + "</ws>";
+}
 async function genOpening(trav, cfg, callChat){
 var bible = buildWorldBible(trav.worldKind, trav.worldId);
-/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02) */
 var pls = plotlineStage(trav);
+/* 魂穿开场不经 LLM，也不消费“模型扮演角色卡”的 greeting：避免任何开场把玩家动作
+ * 写成既成事实（真实复测曾把开场卡动作复演，并把夏文嘉误叫成“卡尔·艾伦”）。 */
+if(trav.mode === "soul") return soulOpening(trav, bible, pls);
+/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02) */
 if(pls && pls.opening){
 var op = pls.opening;
 var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
@@ -704,11 +733,15 @@ if(cfg && cfg.key){
 try {
 var prompt = "你是穿越剧的开场旁白。\n世界：" + bible.name + "\n" +
 String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + "\n" +
+(trav.mode === "soul" ? "【魂穿视角硬边界】玩家就是" + trav.charName + "。只写环境与其他人物，不描写/复述该角色的动作、表情、心理、决定或台词；不得把玩家写成旁观者/来客。\n" : "") +
 "开场锚点：" + (trav.anchorTitle || "故事开端") + "\n" +
 (pls && pls.brief ? ("本幕：《" + pls.brief.title + "》\n本幕梗概：" + String(pls.brief.description).slice(0, 300) + (pls.brief.goal ? "\n本幕目标：" + String(pls.brief.goal).slice(0, 160) : "") + (pls.brief.entry ? "\n进入条件：" + String(pls.brief.entry).slice(0, 120) : "") + "\n本幕第一个事件：" + pls.brief.firstTitle + (pls.brief.firstIntent ? "（" + String(pls.brief.firstIntent).slice(0, 120) + "）" : "") + (pls.brief.actors.length ? "\n开场在场人物：" + pls.brief.actors.join("、") : "") + "\n开场必须落在本幕第一个事件即将发生的当口，不许写出它的结果，不许提及后续事件。\n") : "") +
 /* 卡片世界: 把卡片原开场白给模型做情境参考, 开场更贴原卡 */
-(bible.greeting ? "角色原开场白（仅作情境参考，可化用其氛围与处境，不要照搬原文）：\n" + String(bible.greeting).slice(0, 300) + "\n" : "") +
-"写一段 150 字内的开场：环境氛围 + 玩家此刻的处境 + 一个钩子。用第二人称“你”。" +
+(trav.openingHint && trav.mode !== "soul" ? "已选开场（仅作情境参考）：\n" + String(trav.openingHint).slice(0, 400) + "\n" : "") +
+(bible.greeting && trav.mode !== "soul" ? "角色原开场白（仅作情境参考，可化用其氛围与处境，不要照搬原文）：\n" + String(bible.greeting).slice(0, 300) + "\n" : "") +
+(trav.mode === "soul"
+  ? "写一段 150 字内的开场：环境氛围 + 其他人物的反应 + 一个钩子；不写玩家的动作与内心，不用第二人称替玩家代演。"
+  : "写一段 150 字内的开场：环境氛围 + 玩家此刻的处境 + 一个钩子。用第二人称“你”。") +
 "然后另起一行输出 <ws>{\"date\":\"…\",\"loc\":\"…\",\"progress\":\"…\"}</ws> 给出初始时间地点。" +
 "只输出开场正文和 ws 块，不要解释。";
 var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
@@ -720,7 +753,8 @@ return offlineOpening(trav);
 }
 function offlineOpening(trav){
 var bible = buildWorldBible(trav.worldKind, trav.worldId);
-var who = trav.mode === "soul"? ("你成了" + trav.charName): ("你以" + identityOneLiner(trav) + "的身份");
+if(trav.mode === "soul") return soulOpening(trav, bible, plotlineStage(trav));
+var who = "你以" + identityOneLiner(trav) + "的身份";
 /* 卡片世界: 离线模板也带上卡片的世界设定, 不再是纯套话 */
 var scen = "";
 if(trav.worldKind === "card"){

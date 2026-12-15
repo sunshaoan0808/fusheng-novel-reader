@@ -102,16 +102,16 @@ t("风格状态", vm.runInContext("window._golden.style", ctx) === "plotdriver")
 await vm.runInContext("goldenOpening()", ctx);
 await new Promise(r => setTimeout(r, 20));
 h = viewHTML();
-t("开场屏有管线开场白", h.indexOf("潇湘馆的竹影") >= 0);
-t("第一幕预生成开场置顶", h.indexOf("预生成第一幕开场") >= 0 && h.indexOf("预生成第一幕开场") < h.indexOf("潇湘馆的竹影"));
+t("开场屏有本幕环境开场", h.indexOf("预生成第一幕开场") >= 0);
+t("第一幕预生成开场置顶", h.indexOf("预生成第一幕开场") >= 0);
 t("第一幕开场带 stage 标记", vm.runInContext("window._golden.ops[0].stage === true", ctx));
-t("开场屏有情境标签", h.indexOf("初见") >= 0);
+t("开场屏不展示角色卡动作开场", h.indexOf("初见") < 0 && h.indexOf("她抬眼看你") < 0);
 t("开场屏有世界锚点", h.indexOf("大观园") >= 0);
 t("开场屏有第一幕", h.indexOf("第一幕") >= 0);
 t("开场屏有进入按钮", h.indexOf("goldenStart()") >= 0);
 t("开场屏沉浸式容器", h.indexOf("gopening") >= 0);
-vm.runInContext("goldenSetOpening(1)", ctx);
-t("开场选择状态", vm.runInContext("window._golden.openingIdx", ctx) === 1);
+vm.runInContext("goldenSetOpening(0)", ctx);
+t("开场选择状态", vm.runInContext("window._golden.openingIdx", ctx) === 0);
 
 /* ---- goldenStart：建会话+种子开场+风格落盘（setNav 打桩） ---- */
 vm.runInContext("var __navTo = null; setNav = function(n){ __navTo = n; };", ctx);
@@ -123,7 +123,7 @@ const trav = vm.runInContext("RP_TRAVERSE.get(CHAT.travId)", ctx);
 t("魂穿会话", trav && trav.mode === "soul" && trav.charName === "贾宝玉");
 t("会话挂载 plotrun", !!(trav && trav.plotrunId && vm.runInContext("RP_PLOTRUN.load('" + trav.plotrunId + "')", ctx)));
 const hist = JSON.parse(ls.getItem("nd_travchat_" + ch.travId) || "[]");
-t("开场白种子进历史", hist.length === 1 && hist[0].content.indexOf("潇湘馆的竹影") >= 0);
+t("魂穿开场不种进历史", hist.length === 0 && trav.openingHint.indexOf("预生成第一幕开场") >= 0);
 
 /* ---- goldenStart 选第一幕预生成开场：不种历史（进聊天由 genOpening 取用） ---- */
 vm.runInContext("window._golden.openingIdx = 0;", ctx);

@@ -1834,12 +1834,12 @@ window.goldenOpening = ()=>{
       anchors = (dd && dd.anchors || []).slice(0, 6);
       const stages = RP_PLOTRUN.listStages(g.runId);
       if(stages.length){ stageTitle = stages[0].title; stageTotal = stages[0].total; }
-      /* 第一幕预生成开场置顶(2026-12-02): 金路直入原著线, 第一幕真正的开场是它;
-         角色卡开场是通用情境(初见/日常/危机/夜话), 与本幕剧情无关, 列后面备选 */
+      /* 魂穿玩家就是角色本人：角色卡 greeting 是“NPC 扮演该卡”的动作剧本，
+         不能作为玩家开局，也不能让模型化用成已发生动作。只保留本幕环境开场。 */
       const st0 = dd && dd.stages && dd.stages[0];
       if(st0 && st0.opening && st0.opening.text)
-        ops = [{label: "第一幕 · " + (st0.title || stageTitle || ""), text: st0.opening.text, stage: true}]
-          .concat(ops.filter(o => o.text !== st0.opening.text));
+        ops = [{label: "第一幕 · " + (st0.title || stageTitle || ""), text: st0.opening.text, stage: true}];
+      else ops = [];
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     g.ops = ops.slice(0, 6);
     const styleName = ((typeof RP_DIRECTOR!=="undefined" && RP_DIRECTOR.STYLES && RP_DIRECTOR.STYLES[g.style]) || {}).name || g.style;
@@ -1880,9 +1880,13 @@ window.goldenStart = ()=>{
       worldName:r.novel||g.runId, charName:charName, anchorTitle:"一键魂穿", plotrunId: st?st.id:null});
     try{
       const op = (g.ops||[])[g.openingIdx||0];
-      /* 选了第一幕预生成开场: 不种历史, 进聊天时 genOpening 原样取用(带世界状态与幕分隔卡);
-         选角色卡开场才按旧路种子进历史 */
-      if(op && op.text && !op.stage) saveHist("nd_travchat_"+sess.id, [{role:"assistant", content:op.text, ts:Date.now()}]);
+      /* 魂穿不把“模型扮演角色卡”的开场白种成历史：它会把玩家已经进门的动作
+         伪造成既成事实，触发连续性重写代写主角。魂穿开场由 traverse.js 的
+         确定性主权开场接管，角色卡动作不进入会话。 */
+      if(op && op.text) {
+        sess.openingHint = op.text;
+        RP_TRAVERSE.save(sess);
+      }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     CHAT = {mode:"traverse", travId:sess.id};
     setNav("chat");
@@ -2697,20 +2701,12 @@ function travExtraPrompt(travId, userText){
     if(trav.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _pst = RP_PLOTRUN.load(trav.plotrunId);
       if(_pst){ const _blk = RP_PLOTRUN.directorBlock(_pst); if(_blk) parts.push(_blk); }
-      /* 三期生活模拟：在场判定——本幕出场过的人里不在当前节点的，注明去向 */
-      if(typeof RP_LIFESIM !== "undefined" && RP_PLOTRUN.allStages && RP_PLOTRUN.charEntries){
-        const _stage = RP_PLOTRUN.allStages(_pst.runId).find(x=>x.id===_pst.stageId);
-        if(_stage){
-          const _id2name = {}; RP_PLOTRUN.charEntries(_pst.runId).forEach(c=>{ _id2name[c.id]=c.name; });
-          const _cast = new Set();
-          (_stage.nodeIds||[]).forEach(nid=>{ const _n = RP_PLOTRUN.nodeById(_pst.runId, nid);
-            ((_n && _n.actorIds) || []).forEach(a=>{ if(_id2name[a]) _cast.add(_id2name[a]); }); });
-          const _present = RP_PLOTRUN.actorsOf(_pst.runId, _pst.currentNodeId) || [];
-          const _lines = RP_LIFESIM.presenceLines([..._cast], _present,
-            RP_LIFESIM.daypartOfWorld("nd_travchat_" + travId),
-            (nm)=>{ try{ const c = RP.findCard(_pst.runId, nm); return (c && c.fields && (c.fields.core_identity || c.fields.identity)) || ""; }catch(e){ return ""; } }, 4);
-          if(_lines.length) parts.push("【在场判定（生活日程）】\n" + _lines.join("\n"));
-        }
+      /* 本幕 absent 硬边界：只被提及/回忆而没有获准正面出场的人，不能被生活日程
+       * 擅自安置到书房/街上；该类“去向”提示曾反向诱导模型把缺席人物送上台。 */
+      if(_pst && RP_PLOTRUN.absenceNames){
+        const _absent = RP_PLOTRUN.absenceNames(_pst.runId, _pst.stageId, _pst.currentNodeId);
+        if(_absent.length) parts.push("【本幕禁止登场硬约束】" + _absent.join("、") +
+          "默认 absent。除非当前节点明确列为相关演员，否则只能在台词/回忆中被提及；不得出现在当前场景，不得开口、行动、制造声音或被安排在楼上/隔壁/门外。提及不等于登场。此规则优先于日程推断与自由发挥。");
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

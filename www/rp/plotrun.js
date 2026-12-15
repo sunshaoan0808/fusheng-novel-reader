@@ -61,12 +61,44 @@ function stageById(runId, stageId){
   return null;
 }
 
+function explicitAbsentIds(stage){
+  return (stage && (stage.absentCharacterIds || stage.absentActorIds || []) || []).slice();
+}
 function actorNames(runId, node){
-  var cmap = {};
+  var cmap = {}, stage = node && stageById(runId, node.stageId), absent = {};
+  explicitAbsentIds(stage).forEach(function(id){ absent[id] = 1; });
   ((directorOf(runId) || {}).characters || []).forEach(function(c){ cmap[c.id] = c.name; });
-  return ((node && node.actorIds) || []).map(function(a){ return cmap[a] || a; });
+  return ((node && node.actorIds) || []).filter(function(a){ return !absent[a]; })
+    .map(function(a){ return cmap[a] || a; });
 }
 function actorsOf(runId, nodeId){ return actorNames(runId, nodeById(runId, nodeId)); }
+function stageActorsOf(runId, stageId){
+  var out = [];
+  stageNodes(runId, stageId).forEach(function(n){
+    actorNames(runId, n).forEach(function(name){ if(out.indexOf(name) < 0) out.push(name); });
+  });
+  return out;
+}
+/* 本幕硬边界：未在本幕任一节点以「演员」身份出现的人物默认 absent。
+ * stage.absentCharacterIds 可进一步声明“全幕只被提及/回忆，不得正面出场”。 */
+function absenceOf(runId, stageId, nodeId){
+  var stage = stageById(runId, stageId), current = nodeById(runId, nodeId);
+  if(!stage) return {allowed: [], absent: []};
+  var seen = {}, allowed = [], absent = [], explicit = {};
+  explicitAbsentIds(stage).forEach(function(id){ explicit[id] = 1; });
+  stageNodes(runId, stageId).forEach(function(n){
+    (n.actorIds || []).forEach(function(id){ if(!explicit[id]) seen[id] = 1; });
+  });
+  (current && current.actorIds || []).forEach(function(id){ if(!explicit[id] && allowed.indexOf(id) < 0) allowed.push(id); });
+  var dd = directorOf(runId), chars = (dd && dd.characters) || [];
+  chars.forEach(function(c){ if(c && c.id && (explicit[c.id] || !seen[c.id])) absent.push(c.id); });
+  return {allowed: allowed, absent: absent};
+}
+function absenceNames(runId, stageId, nodeId){
+  var ids = absenceOf(runId, stageId, nodeId).absent, cmap = {};
+  ((directorOf(runId) || {}).characters || []).forEach(function(c){ cmap[c.id] = c.name; });
+  return ids.map(function(id){ return cmap[id] || id; });
+}
 
 /* ---------- 状态 ---------- */
 function start(runId, stageId){
@@ -360,8 +392,10 @@ function directorBlock(state){
   }else{
     lines.push("本节点为【后台事件】：自然织入叙事，不打断玩家。");
   }
-  var actors = node.actorIds || [];
+  var actors = actorNames(state.runId, node);
   if(actors.length) lines.push("相关演员：" + actors.slice(0, 6).join("、"));
+  var _abs = absenceNames(state.runId, state.stageId, state.currentNodeId);
+  if(_abs.length) lines.push("【本幕禁止登场】" + _abs.join("、") + "。这些人物本幕只可被提及或出现在回忆中，默认 absent；除非当前节点明确列为相关演员，否则不得让其现身、行动、开口、发出声音或通过门窗/楼上等方式制造在场感。" );
   /* 命运骰（一期）：关键节点首次组装导演素材时由系统掷骰并落盘，
      结果作为导演指令注入；重进不重掷。掷骰失败不影响素材其余部分。 */
   try{
@@ -449,7 +483,7 @@ function stageBrief(state){
   var dd = directorOf(state.runId);
   var cmap = {};
   ((dd && dd.characters) || []).forEach(function(c){ cmap[c.id] = c.name; });
-  var actors = first ? (first.actorIds || []).map(function(a){ return cmap[a] || a; }) : [];
+  var actors = first ? actorNames(state.runId, first) : [];
   return { title: s.title || "", description: s.description || "",
     goal: s.goal || "", entry: s.entry || "",
     firstTitle: first ? (first.title || "") : "",
@@ -606,6 +640,7 @@ var api = {
   charNames:function(runId){ return ((directorOf(runId) || {}).characters || []).map(function(c){ return c.name; }); },
   charEntries:function(runId){ return ((directorOf(runId) || {}).characters || []).map(function(c){ return { id:c.id, name:c.name }; }); },
   stageOpening:stageOpening, stageBrief:stageBrief,
+  absenceOf: absenceOf, absenceNames: absenceNames, stageActorsOf: stageActorsOf,
   settlementFor:settlementFor, transitionFor:transitionFor,
   bookEnding:bookEnding, ngPlusFor:ngPlusFor, recordNgPlus:recordNgPlus, ngPlusBlock:ngPlusBlock,
   _cut:cut
