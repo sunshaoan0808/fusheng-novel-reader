@@ -169,7 +169,14 @@ async function chatInner(messages, opts, sink){
   }
   var url = c.baseUrl.replace(/\/$/, "") + "/chat/completions";
   // 60s 对"6000 字正文 + 8 字段输出"在慢模型/慢网下并不宽裕, 默认放宽到 120s
-  var timeoutMs = opts.timeoutMs || 120000;
+  var timeoutMs = parseInt(opts.timeoutMs, 10) || 0;
+  if(!(timeoutMs > 0)){
+    /* 超时跟输出预算走: 推理型模型 (deepseek-v4.1-flash 等) 会把 max_tokens 的
+     * 很大一部分花在 reasoning 上, 6000–16000 预算的单次调用实测能跑 2–8 分钟;
+     * 固定 120s 会把正在跑的请求掐死 (实测 ch010 连掐 3 次 → 整块跳过)。
+     * 按 50ms/token 估 (≈20 tok/s 下限), 不低于 120s。 */
+    timeoutMs = Math.max(120000, tokCur > 0 ? tokCur * 50 : 0);
+  }
   /* 外部中止信号 (蒸馏页「中止」按钮经 run 的 AbortController 传入):
    * 信号一到, 在飞的 fetch 立刻断, 且不许重试——旧实现只能等 120s 超时
    * ×3 次重试耗完才停, 用户点了中止像没点 (2026-11-28 真机实报)。 */
