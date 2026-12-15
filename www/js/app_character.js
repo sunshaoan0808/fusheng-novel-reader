@@ -96,9 +96,79 @@ function cardTags(card){
     out.push(t);
   };
   try{
+    const f = card.fields || {};
+    /* 分类以权威身份字段为准：faction_position / story_role / core_identity 描述的是
+     * 人物实际职务与身份；role_tags 是逐人物自由生成的描述词，常与正文矛盾
+     * （例：水浒传林冲/鲁智深正文写马军/步军头领，role_tags 却写成"梁山头领"，
+     * 导致"步军头领"只数到 2 人）。仅当卡带身份字段时启用，导入/自创卡仍走 role_tags。 */
+    const hasRole = !!(String(f.faction_position == null ? "" : f.faction_position).trim()
+      || String(f.story_role == null ? "" : f.story_role).trim());
+    if(hasRole){
+      const src = [f.faction_position, f.story_role, f.core_identity]
+        .map(x=>String(x == null ? "" : x)).join("\n");
+      const RULES = [
+        [/步军[^。；;\n]{0,12}(?:头领|将领|勇猛头领)|步军头领|步战头领/, "步军头领"],
+        [/马军[^。；;\n]{0,12}(?:头领|将领)|马军头领|马军五虎将|马军八骠骑/, "马军头领"],
+        [/水军[^。；;\n]{0,12}头领|水军头领/, "水军头领"],
+        [/军师/, "军师"],
+        [/第二把交椅/, "第二把交椅"],
+        [/寨主|梁山泊主|聚义之主|梁山之主|第一把交椅/, "梁山泊主"],
+        [/员外/, "员外"],
+        [/圣女/, "圣女"],
+        [/宗主/, "宗主"],
+        [/反派|邪修[^。；;\n]{0,8}(?:首领|决策者)|谷主/, "反派首领"],
+        [/守护者|隐修者|修仙引导者/, "守护者"],
+        [/散修/, "散修"],
+        [/丫鬟/, "丫鬟"],
+        [/才女|诗家/, "才女"],
+        [/公子/, "公子"],
+        [/老封君|女家长|尊长/, "尊长"],
+        [/当家主母|当家太太|当家少奶奶|当家人/, "当家人"],
+        [/穷亲戚|远亲/, "穷亲戚"],
+        [/少年学子|家塾|伴读|情友/, "少年学子"],
+        [/主角|男主/, "主角"],
+        [/母亲/, "母亲"],
+        [/父亲\/丈夫|父亲角色|年轻父亲|家庭中的父亲/, "父亲"],
+        [/邻居/, "邻居"],
+        [/团伙首领|团伙[^。；;\n]{0,8}老大/, "团伙首领"],
+        [/犯罪团伙|团伙成员|犯罪嫌疑人/, "犯罪团伙成员"],
+        [/研究员|博士/, "研究员"],
+        [/店员/, "店员"],
+        [/主播/, "主播"],
+        [/宠物犬|坐骑/, "宠物"],
+        [/异常(?:事件)?管理局/, "异常管理局"],
+        [/前女友/, "前女友"],
+        [/幕后委托人|指使者/, "幕后主使"],
+        [/父亲般的长者|生活导师|长者/, "长者"],
+        [/同伴|玩伴|同校好友|好友/, "同伴"],
+        [/配角|NPC/, "配角"]
+      ];
+      for(let i = 0; i < RULES.length; i++){
+        if(RULES[i][0].test(src)){ push(RULES[i][1]); return out; }
+      }
+    }
     if(card.novel) push(card.novel);
-    const rt = (card.fields && card.fields.role_tags) || "";
-    String(rt).split(/[；;、,，]/).forEach(push);
+    const rt = f.role_tags;
+    let parts = [];
+    if(Array.isArray(rt)) parts = rt;
+    else if(typeof rt === "string"){
+      const s = rt.trim();
+      if(s.charAt(0) === "["){
+        try{
+          const arr = JSON.parse(s.replace(/\s*\[[^\]]*\]\s*$/, ""));
+          if(Array.isArray(arr)) parts = arr;
+        }catch(e){ /* 非 JSON 数组，走分隔符拆分 */ }
+      }
+      if(!parts.length) parts = s.split(/[；;、,，\n]/);
+    } else if(rt) parts = [rt];
+    parts.forEach(t=>{
+      const x = String(t == null ? "" : t)
+        .replace(/^\s*[-•]\s*/, "")
+        .replace(/\[(?:ch|cameo|S)[^\]]*\]/gi, "")
+        .replace(/[。；;，,\s]+$/, "")
+        .trim();
+      push(x);
+    });
     if(card.raw && Array.isArray(card.raw.tags)) card.raw.tags.forEach(push);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
