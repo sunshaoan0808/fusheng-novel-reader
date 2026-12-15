@@ -1088,6 +1088,15 @@ function renderConfig(){
         <option value="full" selected>完整 (画像+关系+剧情+世界书)</option>
       </select>
     </div>
+    <div class="field">
+      <label>思考强度</label>
+      <select id="d_effort" style="width:100%;padding:8px">
+        <option value=""${(localStorage.getItem("nd_distill_effort") || "") === "" ? " selected" : ""}>默认</option>
+        <option value="low"${(localStorage.getItem("nd_distill_effort") || "") === "low" ? " selected" : ""}>低 (更快 · 省 token)</option>
+        <option value="high"${(localStorage.getItem("nd_distill_effort") || "") === "high" ? " selected" : ""}>高 (更慢 · 更细)</option>
+      </select>
+      <div class="hint">推理型模型（如 deepseek-v4.1-flash）默认会“想”很久；调低实测快 3~5 倍、省约 80% 输出 token。不支持的网关会忽略该参数。</div>
+    </div>
     <div class="btnrow">
       <button class="btn" id="d_back2">← 上一步</button>
       <button class="btn primary" id="d_todiscover">开始发现角色 →</button>
@@ -1154,6 +1163,8 @@ function saveLlmChoice(){
   }
   var depthSel = document.getElementById("d_depth");
   if(depthSel) S.depth = depthSel.value;
+  var effSel = document.getElementById("d_effort");
+  if(effSel){ try{ localStorage.setItem("nd_distill_effort", effSel.value || ""); }catch(e){} }
   return true;
 }
 

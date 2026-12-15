@@ -114,7 +114,7 @@ async function judgeCharacter(ch, flagged, aliasIndex, opts){
   ], {maxTokens: 2400, signal: opts.signal, stage: "judge"});
   var m = String((r && r.content) || "").match(/\{[\s\S]*\}/);
   if(!m) throw new Error("裁判结果不是 JSON");
-  var obj = JSON.parse(m[0]);
+  var obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
   if(!obj || typeof obj !== "object") throw new Error("裁判结果不是对象");
   return obj;
 }

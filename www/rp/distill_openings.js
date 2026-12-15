@@ -43,7 +43,8 @@ var r = await DISTILL_LLM.chat([
 ], {maxTokens: 3000, stage: "openings"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) return [];
-var obj = JSON.parse(m[0]);
+var obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
+if(!obj) return [];
 return (obj.openings || []).slice(0, n).map(function(o){
 return {situation: o.situation || "", text: o.text || ""};
 }).filter(function(o){ return o.text;});
@@ -88,7 +89,8 @@ var s = String(r.content || "");
 var a = s.indexOf("{"), b = s.lastIndexOf("}");
 if(a < 0 || b <= a) return null;
 var obj = null;
-try{ obj = JSON.parse(s.slice(a, b + 1)); }catch(e){ return null; }
+obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(s.slice(a, b + 1)) : (function(){ try{ return JSON.parse(s.slice(a, b + 1)); }catch(e){ return null; } })();
+if(!obj) return null;
 var map = obj && obj.openings;
 if(!map || typeof map !== "object") return null;
 var out = {};

@@ -658,6 +658,33 @@ function bootLedger(handlers, counter, extraFiles) {
     t("#10 映射不可枚举 (不污染序列化)", !!e && Object.keys(e).indexOf("_fieldFacts") < 0);
   }
 
+  /* ── T. 抽取同一次调用顺带块梗概 → checkpoint["sum_"+id] (2026-12-15) ── */
+  {
+    const handlers = stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        if (req.chunk_id === "ch001") return JSON.stringify({
+          facts: FACTS_CH1.filter(f => f.char !== "王熙凤"),
+          summary: { events: [
+            { event: "林黛玉进贾府", evidence: "林黛玉进贾府那日", characters: ["林黛玉"], location: "贾府" },
+            { event: "编造事件", evidence: "这句话原文里没有", characters: ["林黛玉"] }
+          ], turning_points: ["宝玉摔玉"], hooks: ["木石前盟"] }
+        });
+        return JSON.stringify({ facts: [], summary: { events: [] } });
+      }
+    });
+    const sb2 = bootLedger(handlers);
+    const cp = {};
+    await sb2.DISTILL_LEDGER.distillNovelLedger([CH1], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    const sm = cp["sum_ch001"] && cp["sum_ch001"].summary;
+    t("T1 抽取同调顺带产出块梗概并落 sum_ 缓存", !!sm && sm.chunk_id === "ch001" &&
+      sm.events.length === 2 && sm.events[0].event === "林黛玉进贾府");
+    t("T2 梗概结构符合 summarizeChunks 口径", !!sm && sm.title === "第一回" &&
+      Array.isArray(sm.turning_points) && Array.isArray(sm.hooks) && sm.hooks[0].setup_chunk === "ch001");
+    t("T3 引文验真: 原文有则留, 编造清空", !!sm && sm.events[0].evidence === "林黛玉进贾府那日" && sm.events[1].evidence === "");
+    t("T4 facts 仍照常入账", !!cp["ledger|ch001"] && cp["ledger|ch001"].facts.length > 0);
+  }
+
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.log("ERROR:", e && e.stack || e); process.exit(1); });

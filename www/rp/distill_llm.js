@@ -9,6 +9,12 @@ function __fetch(url, opts){ return (typeof window !== "undefined" && typeof win
 
 
 
+/* 思考强度 (2026-12-15): 推理型模型可通过 reasoning_effort 压低思考 token。
+ * 实测 deepseek-v4.1-flash: 默认 medium (17s / 961 reasoning tokens) → "low"
+ * (3.7s / 172 tokens), 回答长度不变。由蒸馏配置页的「思考强度」下拉写这个键。 */
+function effortCfg(){
+  try{ return localStorage.getItem("nd_distill_effort") || ""; }catch(e){ return ""; }
+}
 function cfg(){
   if(typeof LLM !== "undefined"){ var r=LLM.resolve("distill"); return Object.assign({},r,{baseUrl:r.base}); }
   /* 多厂家用途分配优先 (2026-11-28): 「蒸馏」被指派时直接用指派的厂家+模型,
@@ -96,6 +102,28 @@ function resetStats(){
   _stats.calls = 0; _stats.errors = 0; _stats.totalMs = 0; _stats.startTime = 0;
   _stats.requests = 0; _stats.retries = 0; _stats.byStage = {};
   _stats.tokensIn = 0; _stats.tokensOut = 0; _stats.tokensReasoning = 0; _stats.tokensCached = 0;
+}
+/* 宽松 JSON 解析 (2026-12-15): 模型输出常带小毛病 —— 代码围栏、弯引号、
+ * 尾逗号、未加引号的裸词值 (实测 ch008 梗概被 `"location": lien ""` 搞断,
+ * 整块 JSON.parse 失败 → 整块罢了)。逐级放宽: 严格 parse → 去围栏/换弯引号/
+ * 尾逗号 → 裸词值补引号 → 都不行返回 null (调用方决定重试/跳过)。
+ * 只在严格解析失败后走修复分支, 合法 JSON 行为完全不变。 */
+function parseJsonLoose(text){
+  var t = String(text == null ? "" : text).trim();
+  if(!t) return null;
+  t = t.replace(/^```[a-zA-Z]*\s*/, "").replace(/```\s*$/, "").trim();
+  try{ return JSON.parse(t); }catch(e){}
+  var s = t.replace(/[\u201C\u201D\u201E\u2033]/g, '"').replace(/[\u2018\u2019\u201A\u2032]/g, "'");
+  s = s.replace(/,\s*([}\]])/g, "$1");
+  try{ return JSON.parse(s); }catch(e){}
+  /* 裸词紧跟一个空串 ( `"location": lien ""` → `"location": "lien"` ) */
+  s = s.replace(/(:\s*)([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff\-]*)\s*""(\s*[,}\]])/g, '$1"$2"$3');
+  /* 裸词值 ( `"location": 客厅` → `"location": "客厅"` ) */
+  s = s.replace(/:\s*([A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff\-]*)(\s*[,}\]])/g, function(m, w, r){
+    return /^(true|false|null)$/.test(w) ? m : ': "' + w + '"' + r;
+  });
+  try{ return JSON.parse(s); }catch(e){}
+  return null;
 }
 function fmtTokens(n){
   n = Number(n) || 0;
@@ -212,6 +240,7 @@ async function chatInner(messages, opts, sink){
     var eA = new Error("已中止"); eA.retryable = false; throw eA;
   }
   var lastErr = null;
+  var _eff = (opts && opts.reasoningEffort != null) ? opts.reasoningEffort : effortCfg();
   /* 本次调用的 max_tokens 预算 (会在截断重试时上调, 见下方 finish_reason=length) */
   var tokCur = parseInt(opts.maxTokens, 10);
   if(!(tokCur > 0)) tokCur = 0;
@@ -236,6 +265,7 @@ async function chatInner(messages, opts, sink){
         var body = {model: models[mi], messages: messages};
         if(!dropTemp) body.temperature = opts.temp || 0.7;
         if(tokCur > 0) body.max_tokens = tokCur;
+        if(_eff) body.reasoning_effort = _eff;
         var r = await __fetch(url, {
           method: "POST",
           headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.baseUrl)),
@@ -327,6 +357,6 @@ async function chat(messages, opts){
   }
 }
 
-return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats, fmtTokens: fmtTokens,
+return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats, fmtTokens: fmtTokens, parseJsonLoose: parseJsonLoose,
   mkHttpError: mkHttpError, maskSecrets: maskSecrets};
 })();

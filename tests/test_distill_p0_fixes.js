@@ -89,6 +89,34 @@ function makeLlmSb(fetchImpl) {
     t("T5e fmtTokens 量级", sb.DISTILL_LLM.fmtTokens(12345) === "1.2 万" && sb.DISTILL_LLM.fmtTokens(950) === "950");
   }
 
+  /* T6: parseJsonLoose — 围栏/弯引号/尾逗号/裸词值修复, 坏到没救返回 null */
+  {
+    const sb0 = makeLlmSb(async () => ({ ok: true, status: 200, text: async () => "", json: async () => ({}) }));
+    const P = sb0.DISTILL_LLM.parseJsonLoose;
+    t("T6a 代码围栏+尾逗号", JSON.stringify(P("```json\n{\"a\":1,}\n```")) === "{\"a\":1}");
+    t("T6b 裸词+空串 (实测 ch008 事故)", JSON.stringify(P('{"location": lien "", "x": "ok"}')) === '{"location":"lien","x":"ok"}');
+    t("T6c 裸词中文值", JSON.stringify(P('{"location": 客厅, "n": 3}')) === '{"location":"客厅","n":3}');
+    t("T6d 弯引号", P('{\u201Ca\u201D: \u201Cb\u201D}') && P('{\u201Ca\u201D: \u201Cb\u201D}').a === "b");
+    t("T6e 没救返回 null", P("完全不是 JSON") === null);
+  }
+
+  /* T7: reasoning_effort 透传 (localStorage nd_distill_effort; opts 可覆盖) */
+  {
+    let bodies = [];
+    const sb = makeLlmSb(async (url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return { ok: true, status: 200, text: async () => "",
+        json: async () => ({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }] }) };
+    });
+    sb.localStorage.setItem("nd_distill_effort", "low");
+    await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }], { maxTokens: 1000 });
+    await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }], { maxTokens: 1000, reasoningEffort: "high" });
+    await sb.DISTILL_LLM.chat([{ role: "user", content: "hi" }], { maxTokens: 1000, reasoningEffort: "" });
+    t("T7a 默认带 nd_distill_effort=low", bodies[0].reasoning_effort === "low");
+    t("T7b opts 覆盖为 high", bodies[1].reasoning_effort === "high");
+    t("T7c 空串不发送该字段", !("reasoning_effort" in bodies[2]));
+  }
+
   /* T2: 没设 max_tokens 时截断原样返回 (不无脑重试) */
   {
     let n = 0;
@@ -134,6 +162,34 @@ function makeLlmSb(fetchImpl) {
     t("T3a 真正并发 (peak>=2 且 <=3)", peak >= 2 && peak <= 3);
     t("T3b 结果保序", sums.map(s => s.chunk_id).join(",") === "c1,c2,c3,c4,c5,c6");
     t("T3c checkpoint 全部写入", Object.keys(ck).filter(k => k.startsWith("sum_")).length === 6);
+  }
+
+  /* T8: 梗概解析失败 (模型拼写错) → 宽松解析救回; 救不回 → 重试一次; 两次都坏 → 跳过该块不抛 */
+  {
+    const mem = new Map();
+    const localStorage = { getItem: k => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: k => mem.delete(k), clear: () => mem.clear(), key: () => null, get length() { return mem.size; } };
+    let n = 0;
+    const sb = { localStorage, console, Date, Math, JSON, RegExp, Object, Array, String, Number,
+      parseInt, parseFloat, setTimeout, clearTimeout, Promise, Map, Set,
+      DISTILL_LLM: {
+        chat: async () => {
+          n++;
+          if (n === 1) return { content: '{"events": [ broken json' };   /* 坏 → 重试 */
+          if (n === 2) return { content: '{"events": [{"event": "重试成功"}]}' };
+          return { content: '{"events": [' };                            /* 之后全坏 (两次都失败 → 跳过) */
+        }
+      } };
+    const ctx = vm.createContext(sb); sb.window = sb; sb.globalThis = sb;
+    vm.runInContext(fs.readFileSync(WWW + "/rp/distill_plot.js", "utf8"), ctx, { filename: "distill_plot.js" });
+    /* 注意: distl_plot 的 chat 调用会读 DISTILL_LLM.parseJsonLoose（此处 stub 没有）→ 它回落到 JSON.parse,
+     * 所以裸词用例由 T6 单独覆盖; 这里只验证「解析失败重试一次」与「两次失败跳过」。 */
+    const c1 = [{ id: "c1", title: "t1", text: "正文一" }];
+    const sums = await sb.DISTILL_PLOT.summarizeChunks(c1, [], {}, { checkpoint: {} });
+    t("T8a 第一次解析失败会重试一次并成功", sums.length === 1 && sums[0].events.length === 1 && n === 2);
+    const c2 = [{ id: "c2", title: "t2", text: "正文二" }, { id: "c3", title: "t3", text: "正文三" }];
+    const sums2 = await sb.DISTILL_PLOT.summarizeChunks(c2, [], {}, { checkpoint: {} });
+    t("T8b 两次都失败只跳过该块, 不抛异常", sums2.length === 0 && n === 6);
   }
 
   console.log(`${pass} passed, ${fail} failed`);
