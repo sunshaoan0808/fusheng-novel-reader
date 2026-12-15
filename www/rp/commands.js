@@ -921,11 +921,20 @@ async function cmdDistillDiscover(args){
 async function cmdDistillStart(){
   if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startDistill !== "function")
     return {err: "蒸馏启动入口 DISTILL_UI.startDistill 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
+  var res = null;
   try{
-    await DISTILL_UI.startDistill();
+    res = await DISTILL_UI.startDistill();
   }catch(e){
     return {err: "启动蒸馏失败：" + ((e && e.message) || e)};
   }
+  /* 入口返回结构化结果时消费它：ok:false 表示本次被界面拒绝/前置不足，
+   * 必须把原因回传给调用方，不能泛化成“已调用入口”。旧入口/桩无返回值时
+   * 保持原回执兼容。 */
+  if(res && res.err) return {err: "蒸馏没有启动：" + String(res.err)};
+  if(res && res.ok === false)
+    return {err: "蒸馏没有启动：" + String(res.reason || "界面入口拒绝了本次启动") + "。"};
+  if(res && res.ok === true && res.running)
+    return "该剧本包已在蒸馏中（" + (res.runId || "") + "），进度用 distill_status 查看。";
   return "已调用蒸馏启动入口（与蒸馏页第 4 步「确认，开始蒸馏」是同一个函数）。进度用 distill_status 查看；" +
     "若界面提示缺少选中角色或剧本包，说明准备流程没走完，请先跑 distill_discover 或回蒸馏页完成前 3 步。";
 }
@@ -961,11 +970,15 @@ async function cmdDistillUpgrade(args){
     return {err: "找不到角色「" + name + "」：它不在剧本包 " + pkg.id + "（《" + (pkg.novel || "未命名") + "》）的名单里。"};
   if(distillPkgMode(pkg, name) !== "batch")
     return {err: "「" + name + "」已经是精蒸档了，不用补蒸（要改内容请用角色页的修订/重蒸）。"};
+  var res = null;
   try{
-    await DISTILL_UI.startUpgrade(pkg.id, name);
+    res = await DISTILL_UI.startUpgrade(pkg.id, name);
   }catch(e){
     return {err: "补蒸失败：" + ((e && e.message) || e)};
   }
+  if(res && res.err) return {err: "补蒸没有启动：" + String(res.err)};
+  if(res && res.ok === false)
+    return {err: "补蒸没有启动：" + String(res.reason || "界面入口拒绝了本次补蒸") + "。"};
   return "已对「" + name + "」调用精蒸补蒸入口（剧本包 " + pkg.id + "，与角色页「⬆ 精蒸补蒸」是同一个函数）。" +
     "注意：补蒸要读原文，若蒸馏页当前没载入《" + (pkg.novel || "该书") + "》的 .txt，界面会提示先上传，不会真的开跑。";
 }

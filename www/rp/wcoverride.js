@@ -171,6 +171,8 @@ function deleteStage(runId, stageId){
   if(ov.addedStages.length === before) return false;
   ov.addedNodes = ov.addedNodes.filter(function(n){ return n.stageId !== stageId; });
   delete ov.editedStages[stageId];
+  /* 删掉的幕若曾被隐藏，把 hiddenStages 里的残留 id 一并清掉，避免脏数据。 */
+  ov.hiddenStages = (ov.hiddenStages || []).filter(function(id){ return id !== stageId; });
   save(runId, ov);
   return true;
 }

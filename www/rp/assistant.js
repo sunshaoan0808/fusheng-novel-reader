@@ -155,7 +155,14 @@ function tSearchWorldbook(args, ctx){
     if(typeof getLore === "function"){
       (getLore(r, args.name || ctx.charName) || []).forEach(function(e, li){
         var t = e.title || e.name || "", c = e.content || "";
-        if(!kw || (t + c).indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
+        var ks = [];
+        ["keys", "key", "trigger_keywords"].forEach(function(k){
+          var v = e && e[k];
+          if(Array.isArray(v)) ks = ks.concat(v);
+          else if(typeof v === "string" && v) ks.push(v);
+        });
+        var hay = t + " " + ks.join(" ") + " " + c;
+        if(!kw || hay.indexOf(kw) >= 0) out.push("[自建#" + (li + 1) + "] " + t + "：" + S(c, 260));
       });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -556,6 +563,46 @@ function resolveStage(ctx, args){
     stages.map(function(s, i){ return (i + 1) + "." + s.title; }).join(" ")};
   return {runId: r, dd: dd, stages: stages, idx: idx, stage: stages[idx]};
 }
+/* 解析自建/原著幕（含隐藏幕与编辑后标题）：删除等写操作必须先固定目标身份。
+ * 先按可见合并列表 resolveStage 走原语义；找不到再按「原始卡 + 自建幕 + 编辑覆盖」
+ * 的完整顺序找（含隐藏），避免隐藏/改名后把“按名字找不到”误当“已删除”。 */
+function resolveStageAny(ctx, args){
+  var rs = resolveStage(ctx, args);
+  if(!rs.err) return rs;
+  var r = rid(ctx, args); if(!r) return rs;
+  if(typeof RP_WCOVERRIDE === "undefined" || args.stage == null) return rs;
+  var ov = RP_WCOVERRIDE.load(r);
+  var raw = null;
+  try{ raw = (typeof window !== "undefined" && window["__WORLDCARD_" + r]) || null; }catch(e){ raw = null; }
+  var dd0 = raw && (raw.directorDefinitions || [])[0];
+  var pool = [];
+  ((dd0 && dd0.stages) || []).forEach(function(s){
+    if(!s) return;
+    var ed = (ov.editedStages || {})[s.id] || {};
+    pool.push({id: s.id, title: ed.title || s.title || "", origTitle: s.title || ""});
+  });
+  (ov.addedStages || []).forEach(function(as){
+    if(!as) return;
+    var ed = (ov.editedStages || {})[as.id] || {};
+    pool.push({id: as.id, title: ed.title || as.title || "", origTitle: as.title || ""});
+  });
+  var want = String(args.stage), hit = null, i;
+  for(i = 0; i < pool.length; i++){
+    if(String(pool[i].id) === want){ hit = pool[i]; break; }
+  }
+  if(!hit) for(i = 0; i < pool.length; i++){
+    if(pool[i].title === want || pool[i].origTitle === want){ hit = pool[i]; break; }
+  }
+  if(!hit && /^\d+$/.test(want)){
+    var n = +want - 1;
+    if(n >= 0 && n < pool.length) hit = pool[n];
+  }
+  if(!hit) for(i = 0; i < pool.length; i++){
+    if((pool[i].title || "").indexOf(want) >= 0 || (pool[i].origTitle || "").indexOf(want) >= 0){ hit = pool[i]; break; }
+  }
+  if(!hit) return rs;
+  return {runId: r, stage: {id: hit.id, title: hit.title}, idx: pool.indexOf(hit), stages: pool, full: true};
+}
 function tListCustom(args, ctx){
   var r = rid(ctx, args); if(!r) return "先告诉我是哪本书。";
   if(typeof RP_WCOVERRIDE === "undefined") return "覆盖层模块不可用。";
@@ -628,10 +675,20 @@ function wEditNode(args, ctx){
   return "节点「" + hit.title + "」已改好（本地覆盖）。";
 }
 function wDeleteStage(args, ctx){
-  var rs = resolveStage(ctx, args); if(rs.err) return rs.err;
-  if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id))
+  var rs = resolveStageAny(ctx, args);
+  if(rs.err){
+    try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
+    return rs.err;
+  }
+  /* 目标身份在执行前固定成 id：改名/隐藏后复核仍按同一 id，不再按标题猜。 */
+  try{ Object.defineProperty(args, "_targetStageId", {value: rs.stage.id, configurable: true}); }catch(e){}
+  if(!RP_WCOVERRIDE.isCustomStage(rs.runId, rs.stage.id)){
+    try{ Object.defineProperty(args, "_stageDeleted", {value: false, configurable: true}); }catch(e){}
     return "这一幕是原著幕，不能删；可以让我把它隐藏（hide_stage）。";
-  RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
+  }
+  var ok = RP_WCOVERRIDE.deleteStage(rs.runId, rs.stage.id);
+  try{ Object.defineProperty(args, "_stageDeleted", {value: !!ok, configurable: true}); }catch(e){}
+  if(!ok) return "删除自建幕「" + rs.stage.title + "」失败：覆盖层里已找不到这一幕。";
   return "自建幕「" + rs.stage.title + "」及其节点已删除。";
 }
 function wHideStage(args, ctx){
@@ -1006,18 +1063,30 @@ function verifyStageId(rid2, want){
   var w = String(want);
   var ov = RP_WCOVERRIDE.load(rid2);
   var pool = [];
+  var edited = ov.editedStages || {};
+  function withEdit(st){
+    var ed = edited[st.id] || {};
+    return {id: st.id, title: ed.title || st.title || "", origTitle: st.title || ""};
+  }
   try{
     var raw = (typeof window !== "undefined" && window["__WORLDCARD_" + rid2]) || null;
     var dd0 = raw && (raw.directorDefinitions || [])[0];
-    ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(s); });
+    ((dd0 && dd0.stages) || []).forEach(function(s){ if(s) pool.push(withEdit(s)); });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   (ov.addedStages || []).forEach(function(as){
+    var st = withEdit(as);
     var at = -1;
     if(as.afterId) for(var i = 0; i < pool.length; i++) if(pool[i].id === as.afterId) at = i;
-    if(at >= 0) pool.splice(at + 1, 0, as); else pool.push(as);
+    if(at >= 0) pool.splice(at + 1, 0, st); else pool.push(st);
   });
   for(var j = 0; j < pool.length; j++){
-    if(String(pool[j].id) === w || String(j + 1) === w || (pool[j].title || "").indexOf(w) >= 0)
+    if(String(pool[j].id) === w) return pool[j].id;
+  }
+  for(j = 0; j < pool.length; j++){
+    if(pool[j].title === w || pool[j].origTitle === w) return pool[j].id;
+  }
+  for(j = 0; j < pool.length; j++){
+    if(String(j + 1) === w || (pool[j].title || "").indexOf(w) >= 0 || (pool[j].origTitle || "").indexOf(w) >= 0)
       return pool[j].id;
   }
   return null;
@@ -1067,15 +1136,14 @@ var VERIFIES = {
   delete_stage: function(a, ctx){
     var ridD = (a && a.runId) || (ctx && ctx.runId);
     if(!ridD || typeof RP_WCOVERRIDE === "undefined") return "⚠ 复核条件不足";
-    var wantD = String(a.stage == null ? "" : a.stage);
+    if(!a || a._stageDeleted !== true) return "⚠ 复核：未确认删除（执行未成功）";
+    var tid = a._targetStageId;
+    if(tid == null) return "⚠ 复核：缺少目标幕身份";
     var ovD = RP_WCOVERRIDE.load(ridD);
-    var inAdded = (ovD.addedStages || []).some(function(s){
-      return String(s.id) === wantD || s.title === a.stage ||
-        (wantD && (s.title || "").indexOf(wantD) >= 0);
-    });
+    var inAdded = (ovD.addedStages || []).some(function(s){ return String(s.id) === String(tid); });
     var inMerged = false;
     try{ inMerged = (RP_WCOVERRIDE.listStages(ridD) || []).some(function(x){
-      return x.title === a.stage || String(x.id) === wantD; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return String(x.id) === String(tid); }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return (inAdded || inMerged) ? "⚠ 这一幕还在列表里" : "已回读确认删除";
   },
   add_node: function(a, ctx){
@@ -1155,9 +1223,14 @@ var VERIFIES = {
  * nd_asst_ 键族已入 RP_STORE 真搬家名单：写入先落 LS 再 syncBig 搬进 IDB 并删副本，
  * 同步读先问 MEM 镜像（warmCache 预热）、未命中回落 LS。无 RP_STORE 时纯 LS。 */
 function asstStoreGet(k){
+  /* localStorage 副本由 asstStoreSet 先写；存在时它不会旧于 RP_STORE 的内存镜像
+   * （真搬家完成后 LS 副本才被删，之后才只能靠 getSync 读 MEM）。优先读 LS，
+   * 避免缓存落后时把已忘掉的记忆又读回来。 */
+  var lv = null;
+  try{ lv = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(lv != null) return lv;
   var s = null;
   try{ if(typeof RP_STORE !== "undefined") s = RP_STORE.getSync(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return s;
 }
 function asstStoreSet(k, v){
@@ -1275,7 +1348,14 @@ SNAPS.forget_memory = SNAPS.remember;
 VERIFIES.remember = function(a){
   return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
 };
-VERIFIES.forget_memory = function(){ return "记忆现有 " + memLoad().length + " 条"; };
+VERIFIES.forget_memory = function(a){
+  var t = String((a && a.text) || "").trim();
+  var m = memLoad();
+  if(a && a._forgetDeleted === 0) return "未删除任何条目（记忆里没有匹配），记忆现有 " + m.length + " 条";
+  var still = !!t && m.some(function(x){ return String(x).indexOf(t) >= 0; });
+  if(still) return "⚠ 记忆里仍有匹配「" + t + "」的条目（现有 " + m.length + " 条）";
+  return "已回读确认忘掉，记忆现有 " + m.length + " 条";
+};
 PREVIEWS.set_plot_plan = function(a, ctx){
   var old = "（无）";
   try{
@@ -1393,9 +1473,14 @@ function wForgetMemory(a){
   var t = String(a.text || "").trim();
   var m = memLoad();
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
-  if(n.length === m.length) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
+  var removed = m.length - n.length;
+  try{ Object.defineProperty(a, "_forgetDeleted", {value: removed, configurable: true}); }catch(e){}
+  if(!removed) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
   memSave(n);
-  return "已忘掉 " + (m.length - n.length) + " 条匹配的记忆，现剩 " + n.length + " 条。";
+  var back = memLoad();
+  if(back.some(function(x){ return String(x).indexOf(t) >= 0; }))
+    return "忘掉失败：写入后读回仍有匹配「" + t + "」的条目（现有 " + back.length + " 条）。";
+  return "已忘掉 " + removed + " 条匹配的记忆，现剩 " + back.length + " 条。";
 }
 
 /* ================= 工具注册表 ================= */
@@ -1754,7 +1839,15 @@ function parseTools(text){
 }
 /* 工具结果投喂上限按工具分级（2026-12-03 第一档②）：统一截 2400 会把大纲这类
  * 长结果喂成残废（产出 6000 字只剩 2400，分析题天然做不深），故长结果工具单独放宽。 */
-var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200 };
+var RESULT_CAPS = { get_outline: 6200, get_chat_transcript: 4200, tools_list: 20000 };
+/* 命令层用 {err: "..."} 表达失败；引擎统一转成可读文本，绝不把对象直接
+ * String() 成 [object Object] 投喂给模型。 */
+function toolOutText(out){
+  if(out == null) return "";
+  if(typeof out === "string") return out;
+  if(typeof out === "object" && out.err != null) return "【失败】" + String(out.err);
+  try{ return JSON.stringify(out); }catch(e){ return String(out); }
+}
 /* 本轮工具结果留痕（二档答复自检的核对材料）；chat/execPending 入口处重置 */
 var turnRes = [];
 /* 硬截断时保住开头的滚动摘要（二档⑥）：摘要被切掉等于白总结 */
@@ -1892,7 +1985,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = await ptool.run({}, ctx || {});
+        var pout = toolOutText(await ptool.run({}, ctx || {}));
         turnRes.push({name: preNames[pi], out: String(pout == null ? "" : pout).slice(0, 1200)});
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
@@ -2066,7 +2159,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         _emit("tool_result", { name: call.name, ok: false, error: S(out, 200) }, ctx);
       }else{
         try{
-          out = await tool.run(vres2.args, ctx || {});
+          out = toolOutText(await tool.run(vres2.args, ctx || {}));
           readCache[rkey] = String(out == null ? "" : out);
           _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
         }
@@ -2154,14 +2247,17 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
-  try{ out = await tool.run(p.args || {}, ctx || {}); }
+  try{ out = await tool.run(p.args || {}, ctx || {}); out = toolOutText(out); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
+  var execFailedNow = /^(【失败】|执行失败)/.test(String(out));
   var undoLabel = null;
-  try{
-    var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
-    if(vf) out = String(out) + "\n（复核：" + vf + "）";
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(snap && !/执行失败/.test(String(out))){
+  if(!execFailedNow){
+    try{
+      var vf = VERIFIES[p.name] ? VERIFIES[p.name](p.args || {}, ctx || {}) : null;
+      if(vf) out = String(out) + "\n（复核：" + vf + "）";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(snap && !execFailedNow && !/执行失败/.test(String(out))){
     var ul = undoLoad();
     ul.push({ts: Date.now(), tool: p.name, label: p.summary, snap: snap});
     undoSave(ul);
@@ -2170,7 +2266,7 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
   turnRes = [];
   pushResult(p.name, out);
-  var execFailed = /执行失败/.test(String(out));
+  var execFailed = /^(【失败】|执行失败)/.test(String(out));
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   /* 两段错误必须分开（2026-12-03 审计）：执行段在上面已经落盘，汇报轮
    * (runLoop) 再抛错若冒泡到宿主的 catch，会被笼统显示成「执行出错了」，
