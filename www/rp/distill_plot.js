@@ -60,27 +60,28 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
   var checkpoint = opts.checkpoint || {};
   var shouldPause = opts.shouldPause || function(){ return false; };
   var shouldAbort = opts.shouldAbort || function(){ return false; };
-  var summaries = [];
-  for(var i = 0; i < chunks.length; i++){
-    while(shouldPause() && !shouldAbort()){
-      onProgress(i, chunks.length, "已暂停…");
-      await new Promise(function(r){ setTimeout(r, 500); });
-    }
-    if(shouldAbort()) break;   // 中止: 已完成的梗概留在 checkpoint 里
+  /* 逐块梗概原先是严格串行 for…await: 224 块的大书光这一阶段就是 224 个 RTT 排队。
+   * 块之间互相独立 (只写自己的 checkpoint["sum_"+id]), 改 3 路并发 + 结果按原块序
+   * 回填; 并发数可用 opts.concurrency 覆盖 (上限 6)。 */
+  var concurrency = Math.max(1, Math.min(parseInt(opts.concurrency, 10) || 3, 6));
+  var n = chunks.length;
+  var results = new Array(n);
+  var finished = 0;
+  async function one(i){
     var ch = chunks[i];
     if(checkpoint["sum_" + ch.id]){
-      if(checkpoint["sum_" + ch.id].summary) summaries.push(checkpoint["sum_" + ch.id].summary);
-      onProgress(i + 1, chunks.length, "梗概 " + ch.id + " (已缓存)");
-      continue;
+      if(checkpoint["sum_" + ch.id].summary) results[i] = checkpoint["sum_" + ch.id].summary;
+      onProgress(finished + 1, n, "梗概 " + ch.id + " (已缓存)");
+      return;
     }
-    onProgress(i + 1, chunks.length, "梗概 " + ch.id);
+    onProgress(finished + 1, n, "梗概 " + ch.id);
     try{
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
         {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
           // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
           excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
-      ], {stage: "summary"});
+      ], {maxTokens: 4000, stage: "summary"});
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = m ? JSON.parse(m[0]) : {events: [], turning_points: [], hooks: []};
       var summary = {chunk_id: ch.id, title: ch.title,
@@ -98,13 +99,32 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
         h.setup_chunk = ch.id;
         return h;
       });
-      summaries.push(summary);
+      results[i] = summary;
       checkpoint["sum_" + ch.id] = {summary: summary};
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     }catch(e){
-      onProgress(i + 1, chunks.length, "梗概 " + ch.id + " 失败: " + e.message);
+      onProgress(finished + 1, n, "梗概 " + ch.id + " 失败: " + e.message);
     }
   }
+  var next = 0;
+  async function worker(){
+    while(!shouldAbort()){
+      while(shouldPause() && !shouldAbort()){
+        onProgress(finished, n, "已暂停…");
+        await new Promise(function(r){ setTimeout(r, 500); });
+      }
+      if(shouldAbort()) return;
+      var i = next++;
+      if(i >= n) return;
+      await one(i);
+      finished++;
+    }
+  }
+  var pool = [];
+  for(var w = 0; w < Math.min(concurrency, n); w++) pool.push(worker());
+  await Promise.all(pool);
+  var summaries = [];
+  for(var j = 0; j < n; j++) if(results[j]) summaries.push(results[j]);
   return summaries;
 }
 
@@ -120,7 +140,7 @@ async function buildOutline(summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是大纲合并器。把多个章节梗概合并为连贯大纲。返回 JSON: {\"sections\": [{\"title\": \"标题\", \"summary\": \"摘要\"}]}"},
         {role: "user", content: JSON.stringify(batch.map(function(s){ return {chunk_id: s.chunk_id, title: s.title, events: (s.events || []).map(eventText)}; }))}
-      ], {stage: "outline"});
+      ], {maxTokens: 3000, stage: "outline"});
       var m = r.content.match(/\{[\s\S]*\}/);
       var obj = m ? JSON.parse(m[0]) : {sections: []};
       sections = sections.concat(obj.sections || []);
@@ -136,7 +156,7 @@ async function extractConflicts(sections, opts){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: "你是冲突分析器。从大纲提取核心冲突。返回 JSON: {\"conflicts\": [{\"type\": \"类型\", \"desc\": \"描述\"}]}"},
       {role: "user", content: JSON.stringify(sections.slice(0, 20))}
-    ], {stage: "conflict"});
+    ], {maxTokens: 3000, stage: "conflict"});
     var m = r.content.match(/\{[\s\S]*\}/);
     var obj = m ? JSON.parse(m[0]) : {conflicts: []};
     return obj.conflicts || [];
@@ -164,7 +184,7 @@ async function extractArcs(characters, summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是人物弧光分析器。根据事件提炼人物成长弧线。返回 JSON: {\"arc_type\": \"类型\", \"arc_start\": \"起点\", \"arc_mid\": \"中点\", \"arc_end\": \"终点\"}"},
         {role: "user", content: JSON.stringify({character: ch, events: relevant})}
-      ], {stage: "arc"});
+      ], {maxTokens: 2000, stage: "arc"});
       var m = r.content.match(/\{[\s\S]*\}/);
       arcs[ch] = m ? JSON.parse(m[0]) : {};
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }

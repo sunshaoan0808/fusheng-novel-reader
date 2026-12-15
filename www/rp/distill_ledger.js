@@ -846,11 +846,12 @@ async function distillNovelLedger(chunks, characters, opts){
     var gateFailures = [], details = [];
     var factCoverage = {fields: 0, mapped: 0, invalidSeq: 0};
     var stages = ["early", "mid", "late"];
-    for(var si = 0; si < stages.length; si++){
-      var st = stages[si];
-      var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
-      if(!stFacts.length) continue;
+    /* 三个阶段互不依赖 (各读自己的 stFacts), 原先串行 = 3 次 synth 排队;
+     * 改并发 (Promise.all)。结果按 stages 顺序回填, 合并优先级 (late>mid>early)
+     * 与原串行逻辑完全一致; gateFailures/details 的收集也保持一致 (含阶段失败). */
+    async function runStage(st, stFacts){
       var quotesText = stFacts.map(function(f){ return f.quote; }).join("\n");
+      var myGF = [];
       var fields = null, firstParsed = null, firstMap = null, firstInvalid = 0;
       var fieldMap = null, fieldInvalid = 0;
       for(var sAttempt = 0; sAttempt < 2 && !fields; sAttempt++){
@@ -872,21 +873,21 @@ async function distillNovelLedger(chunks, characters, opts){
              * 差别: 合成料是事实包, 剥字段不丢块证据, 只丢违规结论) */
             var guard = 0;
             while(vio && guard < 8){
-              gateFailures.push({chunk: "ledger:" + st, kind: vio.kind, field: vio.field});
+              myGF.push({chunk: "ledger:" + st, kind: vio.kind, field: vio.field});
               delete parsed[vio.field];
               vio = C.checkGates(parsed); guard++;
             }
           }
           fields = parsed; fieldMap = sf.map; fieldInvalid = sf.coverage.invalidSeq;
         }catch(e){
-          if(sAttempt === 1) gateFailures.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
+          if(sAttempt === 1) myGF.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
         }
       }
       if(!fields && firstParsed){
         /* 次稿抛错: 回落首稿剥违规字段, 不整段丢弃 (同上口径) */
         var vio2 = C.checkGates(firstParsed), guard2 = 0;
         while(vio2 && guard2 < 8){
-          gateFailures.push({chunk: "ledger:" + st, kind: vio2.kind, field: vio2.field});
+          myGF.push({chunk: "ledger:" + st, kind: vio2.kind, field: vio2.field});
           delete firstParsed[vio2.field];
           vio2 = C.checkGates(firstParsed); guard2++;
         }
@@ -905,15 +906,28 @@ async function distillNovelLedger(chunks, characters, opts){
             fieldMap[k] = firstMap[k];
         });
       }
-      if(fields){
-        stageFields[st] = fields;
-        stageMaps[st] = fieldMap || {};
-        factCoverage.fields += Object.keys(fields).length;
-        factCoverage.mapped += Object.keys(fieldMap || {}).length;
-        factCoverage.invalidSeq += fieldInvalid;
-        details.push({fields: fields, chunkId: "ledger:" + st, md: "", stage: st});
-      }
+      return {st: st, fields: fields, fieldMap: fieldMap, fieldInvalid: fieldInvalid, gateFailures: myGF};
     }
+    var stageResults = await Promise.all(stages.map(function(st){
+      var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
+      if(!stFacts.length) return Promise.resolve(null);
+      return runStage(st, stFacts).catch(function(e){
+        return {st: st, fields: null, fieldMap: null, fieldInvalid: 0,
+          gateFailures: [{chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)}]};
+      });
+    }));
+    stageResults.forEach(function(r){
+      if(!r) return;
+      (r.gateFailures || []).forEach(function(g){ gateFailures.push(g); });
+      if(r.fields){
+        stageFields[r.st] = r.fields;
+        stageMaps[r.st] = r.fieldMap || {};
+        factCoverage.fields += Object.keys(r.fields).length;
+        factCoverage.mapped += Object.keys(r.fieldMap || {}).length;
+        factCoverage.invalidSeq += r.fieldInvalid || 0;
+        details.push({fields: r.fields, chunkId: "ledger:" + r.st, md: "", stage: r.st});
+      }
+    });
     var merged = {};
     stages.forEach(function(st2){ merged[st2] = stageFields[st2]; });
     /* 字段 -> 事实 seq 映射: 取值来源阶段 (late>mid>early) 与该阶段的映射

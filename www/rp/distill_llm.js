@@ -178,6 +178,9 @@ async function chatInner(messages, opts, sink){
     var eA = new Error("已中止"); eA.retryable = false; throw eA;
   }
   var lastErr = null;
+  /* 本次调用的 max_tokens 预算 (会在截断重试时上调, 见下方 finish_reason=length) */
+  var tokCur = parseInt(opts.maxTokens, 10);
+  if(!(tokCur > 0)) tokCur = 0;
   /* v37: 去掉硬编码的第三方 fallback 模型——它会让用户 Key 被发往非预期模型/渠道。 */
   var models = [model];
   var dropTemp = false;
@@ -198,8 +201,7 @@ async function chatInner(messages, opts, sink){
         // 部分网关按 4096 截断，JSON 会断在半途 → 解析失败 → 回退逐人（很慢）。
         var body = {model: models[mi], messages: messages};
         if(!dropTemp) body.temperature = opts.temp || 0.7;
-        var maxTok = parseInt(opts.maxTokens, 10);
-        if(maxTok > 0) body.max_tokens = maxTok;
+        if(tokCur > 0) body.max_tokens = tokCur;
         var r = await __fetch(url, {
           method: "POST",
           headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + c.key}, __hdr(c.baseUrl)),
@@ -216,6 +218,18 @@ async function chatInner(messages, opts, sink){
         if(sink){ sink.reasoning = msg0.reasoning_content || msg0.reasoning || ""; sink.finish = ((d.choices || [])[0] || {}).finish_reason || ""; }
         var content = msg0.content || "";
         if(!content.trim()) throw new Error("空正文");
+        /* 截断检测 (finish_reason=length): 回复被 max_tokens 砍断, 结尾是半截 JSON。
+         * 旧实现把截断当成功返回 → 上层 parse 失败 → 整块静默跳过 / 重试同长度。
+         * 现在: 还有预算就抬 1.5 倍 (上限 32000) 重试; 没预算 (未设 max_tokens) 原样返回。 */
+        if(sink && sink.finish === "length" && tokCur > 0 && tokCur < 32000 && attempt < 2){
+          var nextTok = Math.min(32000, Math.round(tokCur * 1.5));
+          if(nextTok > tokCur){
+            lastErr = new Error("输出被截断 (finish_reason=length, max_tokens=" + tokCur + ")，放大到 " + nextTok + " 重试");
+            lastErr.retryable = true;
+            tokCur = nextTok;
+            throw lastErr;
+          }
+        }
         _stats.totalMs += Date.now() - t0;
         return {content: content, model: models[mi]};
       }catch(e){

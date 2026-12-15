@@ -336,6 +336,14 @@ public class MainActivity extends Activity {
                 }
             }).start();
         }
+        /** 长任务（蒸馏等）期间保持屏幕常亮：锁屏/息屏会让 WebView 定时器被节流、网络断流。 */
+        @JavascriptInterface
+        public void setKeepScreen(final boolean on) {
+            if(!pageAllowed()) return;
+            runOnUiThread(() -> {
+                try { if(web != null) web.setKeepScreenOn(on); } catch (Exception e) {}
+            });
+        }
         @JavascriptInterface
         public void sharePng(final String base64Png, final String fileName) {
             if(!pageAllowed()) return;
