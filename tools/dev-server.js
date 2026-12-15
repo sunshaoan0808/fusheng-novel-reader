@@ -79,9 +79,18 @@ const RELOAD_TAG = '<script src="/__dev/reload.js"></script>';
  * 页面顶部红条直接显示错误，手机没有 adb 也能定位。 */
 const DIAG_TAG = `<script>(function(){
   function send(o){ try{ o=o||{}; o.u=location.href; o.ua=navigator.userAgent||''; fetch('/__dev/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o),keepalive:true}).catch(function(){}); }catch(e){} }
-  function show(t){ try{ var b=document.getElementById('__dev_err'); if(!b){ b=document.createElement('pre'); b.id='__dev_err'; b.style.cssText='position:fixed;left:0;top:0;right:0;max-height:45%;overflow:auto;z-index:2147483647;margin:0;padding:6px 8px;background:rgba(120,0,0,.92);color:#fff;font:11px/1.35 monospace;white-space:pre-wrap';(document.body||document.documentElement).appendChild(b);} b.textContent += t+'\\n'; }catch(e){} }
+  var __seen = {};
+  function show(t){ try{ if(__seen[t]) return; __seen[t]=1; var b=document.getElementById('__dev_err'); if(!b){ b=document.createElement('pre'); b.id='__dev_err'; b.style.cssText='position:fixed;left:0;top:0;right:0;max-height:45%;overflow:auto;z-index:2147483647;margin:0;padding:6px 8px;background:rgba(120,0,0,.92);color:#fff;font:11px/1.35 monospace;white-space:pre-wrap';b.onclick=function(){b.remove();};(document.body||document.documentElement).appendChild(b);} b.textContent += t+'\\n'; }catch(e){} }
   window.__devLog = send;
   window.addEventListener('error', function(e){
+    if (e && e.target && !e.message) {   /* 资源加载失败：<script>/<link>/<img>/<font> 等 */
+      var tg = e.target, u = String(tg.src || tg.href || '');
+      send({k:'res', tag:(tg.tagName || ''), url:u});
+      /* 可选数据文件（某些 run 没有）：宿醉缺 consistency/schemes/appellations，audit/scheme 自己会兜底，不刷红条 */
+      if (/\/data\/(consistency|schemes|appellations)_[^/]*\.js(\?|$)/.test(u)) return;
+      show('RES FAIL ' + (tg.tagName || '?') + ' ' + u);
+      return;
+    }
     var t = ((e && e.message) || 'error') + ' @' + ((e && e.filename) || '') + ':' + ((e && e.lineno) || '');
     show('ERR ' + t);
     send({k:'error', m:t, stack:(e && e.error && e.error.stack) || ''});
