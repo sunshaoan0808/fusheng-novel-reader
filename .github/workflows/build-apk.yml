@@ -108,7 +108,13 @@ jobs:
           DEBUG: ${{ inputs.debug == true && '1' || '0' }}
         run: |
           set -euo pipefail
-          VCODE=$((VCODE_BASE + RUN_NO))
+          if [ "$DEBUG" = "1" ]; then
+            # debug 壳走 9xxxxx 高基数：主线 release 包（1000+run_number）会不断变大，
+            # 用低基数装不上去（INSTALL_FAILED_VERSION_DOWNGRADE）；debug 包永远压在主线之上。
+            VCODE=$((900000 + RUN_NO))
+          else
+            VCODE=$((VCODE_BASE + RUN_NO))
+          fi
           VNAME="1.41.${RUN_NO}"
           echo "DEBUG=$DEBUG VCODE=$VCODE VNAME=$VNAME"
           SDK="$SDK_DIR" APP="$APP" DEBUG="$DEBUG" VCODE="$VCODE" VNAME="$VNAME" bash android/build.sh

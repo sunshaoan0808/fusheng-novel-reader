@@ -48,6 +48,11 @@ adb logcat -s novelreader:V         # DEV shell: load from … / 原生报错
 ```
 `tools/dev-server.js` 也可在 PC 上跑（`--root <repo>/www`），由 `adb reverse` 让手机访问 `http://127.0.0.1:8788/`。
 
+## versionCode
+
+- debug 壳的 versionCode = `900000 + run_number`，永远高于主线 release 包（`1000 + run_number`），所以能**直接覆盖安装**在主线包上面（`INSTALL_FAILED_VERSION_DOWNGRADE` 不会再出现）。
+- 想从 debug 壳切回主线 release 包时，因为 release 的 versionCode 更低，需要先卸载 debug 壳（或等主线包 versionCode 涨过 900000 + run_number —— 不会发生）。
+
 ## 安全边界
 
 - 只有 `android:debuggable=1` 的构建才会读 `dev-url.txt`；release 包 `devBase` 恒为 `null`，行为与改动前完全一致（桥白名单仍只认 `file:///android_asset/`）。
