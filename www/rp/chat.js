@@ -1791,14 +1791,19 @@ async function send(runId, name, text, opts){
         if(wireRes.notices[_ci] && wireRes.notices[_ci].kind === "cg"){ cgN = wireRes.notices[_ci]; break; }
       if(cgN){
         var cgId = String(cgN.text || "").replace(/^解锁新图鉴：/, "");
-        var cgApp = {};
+        var cgApp = {}, cgScene = wireRes.sceneCard;
         try{
           var _cf = (card && card.fields) || {};
-          var _ap = [_cf.appearance_feature, _cf.height, _cf.build].filter(function(x){ return !!x; }).join("；") || _cf.visual_identity || "";
-          if(_ap && wireRes.sceneCard && wireRes.sceneCard.present &&
-             wireRes.sceneCard.present.indexOf(name) >= 0) cgApp[name] = _ap;
+          var _ap = (typeof RP_SCENEIMG.characterAnchor === "function") ? RP_SCENEIMG.characterAnchor(_cf) : "";
+          if(!_ap) _ap = [_cf.appearance_feature, _cf.height, _cf.build].filter(function(x){ return !!x; }).join("；") || _cf.visual_identity || "";
+          if(_ap){
+            cgApp[name] = _ap;
+            var _cp = (cgScene && Array.isArray(cgScene.present)) ? cgScene.present.slice() : [];
+            if(_cp.indexOf(name) < 0) _cp.unshift(name);
+            cgScene = Object.assign({}, cgScene || {}, {present: _cp});
+          }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        RP_SCENEIMG.autoCgImage({cfg: cfg, scene: wireRes.sceneCard, appearance: cgApp,
+        RP_SCENEIMG.autoCgImage({cfg: cfg, scene: cgScene, appearance: cgApp,
           excerpt: reply}).then(function(img){
           if(!img) return;
           try{
