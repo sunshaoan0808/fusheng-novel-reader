@@ -244,25 +244,149 @@ function studyRouteTaskMore(){
 }
 window.studyRouteTaskMore = studyRouteTaskMore;
 
+function studyDashMasteryShort(state){
+  return ({
+    mastered: "已掌握", classroom: "课堂通过", taught: "讲解后", historical: "历史通过",
+    review: "待复习", derived: "已推导", hinted: "已提示", stuck: "卡住", asking: "提问中", "new": "未学"
+  })[state] || "未学";
+}
+function studyDashCollect(now){
+  var out = {
+    now: now, slice: null, lessons: [], plan: null, decks: null, wrong: null,
+    today: null, due: null, current: null,
+    totalKps: 0, mastered: 0, evidence: 0, doneSteps: 0, totalSteps: 0,
+    readyCourses: 0, rawCourses: 0, startedCourses: 0,
+    weekDays: 0, weekSteps: 0, streak: 0, todayStudied: false, hasLearning: false
+  };
+  try{ out.slice = ND_STUDY.getTodaySlice({ now: now }); }catch(e){ out.slice = null; }
+  try{ out.lessons = ND_STUDY.lessons(now) || []; }catch(e){ out.lessons = []; }
+  try{ out.plan = ND_STUDY.planOverview(now); }catch(e){ out.plan = null; }
+  try{ out.decks = ND_STUDY.deckOverview(now); }catch(e){ out.decks = null; }
+  try{ out.wrong = ND_STUDY.wrongbook(now, { includeResolved: true }); }catch(e){ out.wrong = null; }
+  try{ out.today = ND_STUDY.todayStudy(now); }catch(e){ out.today = null; }
+  try{ out.due = ND_STUDY.dueSummary(now); }catch(e){ out.due = null; }
+  out.lessons.forEach(function(c){
+    if(!c) return;
+    if(!c.kps){ out.rawCourses++; return; }
+    var s = null;
+    try{ s = ND_STUDY.readSession(c.id); }catch(e){ s = null; }
+    if(s) out.startedCourses++;
+    /* 本地样课未开始时不混进学习进度分母；导入课与已开课都计入。 */
+    if(!s && c.builtin) return;
+    out.readyCourses++;
+    out.totalKps += Math.max(0, parseInt(c.kps, 10) || 0);
+    out.doneSteps += Math.max(0, parseInt(c.done, 10) || 0);
+    out.totalSteps += Math.max(0, parseInt(c.total, 10) || 0);
+    if(!s) return;
+    out.evidence += Array.isArray(s.evidence) ? s.evidence.length : 0;
+    if(!c.done && !c.due && !c.completed) return;
+    var L = null;
+    try{ L = ND_STUDY.lessonById(c.id); }catch(e){ L = null; }
+    if(!L || !L.kps) return;
+    L.kps.forEach(function(kp){
+      var m = "new";
+      try{ m = ND_STUDY.masteryOf(c.id, kp.id, now) || "new"; }catch(e){ m = "new"; }
+      if(m === "mastered") out.mastered++;
+    });
+  });
+  out.weekDays = out.today ? (parseInt(out.today.weekDays, 10) || 0) : 0;
+  out.weekSteps = out.today ? (parseInt(out.today.weekSteps, 10) || 0) : 0;
+  out.streak = out.due ? (parseInt(out.due.streak, 10) || 0) : 0;
+  out.todayStudied = !!(out.due && out.due.todayStudied);
+  out.current = studyDashPickCurrent(out, now);
+  out.hasLearning = out.startedCourses > 0 || out.evidence > 0 || out.streak > 0
+    || !!(out.slice && out.slice.reviewsDue > 0)
+    || !!(out.decks && out.decks.totalCards > 0)
+    || !!(out.wrong && out.wrong.total > 0);
+  return out;
+}
+function studyDashPickCurrent(out, now){
+  var curId = "";
+  var un = out.due && out.due.unfinished;
+  if(un && un.id) curId = un.id;
+  if(!curId){
+    var cl = null;
+    try{ cl = ND_STUDY.currentLesson(); }catch(e){ cl = null; }
+    if(cl && cl.id && cl.kps && cl.kps.length){
+      var s0 = null;
+      try{ s0 = ND_STUDY.readSession(cl.id); }catch(e){ s0 = null; }
+      if(s0) curId = cl.id;
+    }
+  }
+  if(!curId){
+    for(var i = 0; i < out.lessons.length; i++){
+      var c = out.lessons[i];
+      if(!c || !c.kps) continue;
+      var si = null;
+      try{ si = ND_STUDY.readSession(c.id); }catch(e){ si = null; }
+      if(si){ curId = c.id; break; }
+    }
+  }
+  if(!curId) return null;
+  var L = null, s = null, prog = null;
+  try{
+    L = ND_STUDY.lessonById(curId);
+    s = ND_STUDY.readSession(curId);
+    prog = ND_STUDY.lessonProgress(curId, now);
+  }catch(e){ L = null; }
+  if(!L || !L.kps || !L.kps.length) return null;
+  var kp = null;
+  if(s){ try{ kp = ND_STUDY.currentKp(s); }catch(e){ kp = null; } }
+  if(!kp) kp = L.kps[0];
+  var prompt = "";
+  if(s){ try{ prompt = ND_STUDY.currentPrompt(s) || ""; }catch(e){ prompt = ""; } }
+  if(!prompt && kp && kp.steps && kp.steps[0]) prompt = kp.steps[0].question || "";
+  var done = false;
+  if(s){ try{ done = ND_STUDY.runDone(s); }catch(e){ done = false; } }
+  var mastery = "new";
+  try{ mastery = ND_STUDY.masteryOf(curId, kp.id, now) || "new"; }catch(e){ mastery = "new"; }
+  var kps = (L.kps || []).map(function(k){
+    var st = "new";
+    try{ st = ND_STUDY.masteryOf(curId, k.id, now) || "new"; }catch(e){ st = "new"; }
+    return { id: k.id, title: k.title || k.id, state: st };
+  });
+  return {
+    id: curId, title: L.title || "",
+    tutorName: (prog && prog.tutorName) || "吴用",
+    kps: kps, kp: kp, prompt: prompt,
+    done: (prog && prog.done) || 0,
+    total: (prog && prog.total) || 0,
+    pct: (prog && prog.pct) || 0,
+    completed: done || !!(prog && prog.completed),
+    mastery: mastery
+  };
+}
+function studyDashStat(n, label, sub){
+  return `<div class="study-dash-stat"><div class="study-dash-n">${studyRouteEsc(n)}</div>`
+    + `<div class="study-dash-l">${studyRouteEsc(label)}</div>`
+    + (sub ? `<div class="study-dash-s">${studyRouteEsc(sub)}</div>` : "") + `</div>`;
+}
+
 function studyRouteRenderToday(){
-  var slice = studyRouteSlice();
+  var now = studyRouteNow();
+  var D = studyDashCollect(now);
+  var slice = D.slice;
   /* P1-r2：进入同修根页只记录到访；间隔 ≥7 天才进入中断恢复，不改任何课程进度。 */
-  try{ ND_STUDY.studyVisit(studyRouteNow()); }catch(e){ /* 计划记录失败不挡今天 */ }
+  try{ ND_STUDY.studyVisit(now); }catch(e){ /* 计划记录失败不挡今天 */ }
   var primary = (slice && Array.isArray(slice.shown) && slice.shown[0]) || null;
   var hidden = (slice && slice.hidden) || 0;
   var deferred = (slice && Array.isArray(slice.deferred)) ? slice.deferred.length : 0;
   var remaining = Math.max(hidden, ((slice && slice.total) || 0) - 1);
-  var courses = [];
-  try{ courses = ND_STUDY.lessons() || []; }catch(e){ courses = []; }
+  var courses = D.lessons;
   var html = `<div class="study-route study-route-today">` + studyRouteTabsHTML("today");
   html += `<div class="study-route-kicker">今天</div>`;
   try{
-    var rec = ND_STUDY.recoveryPlan(studyRouteNow());
+    var rec = ND_STUDY.recoveryPlan(now);
     if(rec.interrupted && !rec.accepted){
       html += `<div class="study-p1-banner">` + studyRouteEsc("离开 " + rec.daysAway + " 天。先用两问找回手感，不补作业。")
         + ` <button type="button" class="study-route-link" onclick="openStudy('plan')">看恢复路线 ›</button></div>`;
     }
   }catch(e){ /* 恢复提示失败不挡今天 */ }
+
+  /* 1) 今日任务：仍是一张主卡，余量给文字链接。 */
+  html += `<section class="study-dash-sec study-dash-tasks" aria-label="今日任务">`
+    + `<div class="study-dash-h"><span class="study-dash-title">今日任务</span>`
+    + `<span class="study-dash-meta">${slice ? studyRouteEsc((slice.total || 0) + " 件待办") : "待办读取中"}</span></div>`;
   if(primary){
     var kind = primary.kind || "lesson";
     var line = kind === "review"
@@ -300,6 +424,121 @@ function studyRouteRenderToday(){
       + `<button type="button" class="btn ghost study-hero-alt" onclick="studyRouteNewCourse()">用自己的书</button>`
       + `</div>`;
   }
+  /* 计划真实数据：已接受计划 / 偏差建议 / 节奏正常，只读展示。 */
+  if(D.plan){
+    var p = D.plan.plan || {};
+    var dayKey = "";
+    try{ dayKey = ND_STUDY.studyDayKey(now); }catch(e){ dayKey = ""; }
+    var planLine = "";
+    if(p.revision && p.dayKey === dayKey){
+      planLine = "今日计划：最多 " + (parseInt(p.todayLimit, 10) || 1) + " 件 · 日量 " + (parseInt(p.minuteBudget, 10) || 20) + " 分钟";
+    } else if(D.plan.deviation && D.plan.deviation.needsReplan){
+      planLine = "进度有偏差：" + (D.plan.deviation.reason || "积压偏多") + "，可看今日重规划";
+    } else {
+      var daily = (D.plan.deviation && D.plan.deviation.dailyMinutes) || 20;
+      planLine = "今日计划：日量 " + daily + " 分钟 · 节奏正常";
+    }
+    html += `<div class="study-dash-plan"><span>${studyRouteEsc(planLine)}</span>`
+      + `<button type="button" class="study-dash-link" onclick="openStudy('plan')">计划与恢复 ›</button></div>`;
+  }
+  html += `</section>`;
+
+  /* 2) 学习进度 / 连续天数：活动账本、掌握证据与课程步数。 */
+  html += `<section class="study-dash-sec study-dash-progress" aria-label="学习进度">`
+    + `<div class="study-dash-h"><span class="study-dash-title">学习进度</span>`
+    + `<span class="study-dash-meta">${D.streak > 0 ? studyRouteEsc("连续 " + D.streak + " 天") : "从第一问开始"}</span></div>`;
+  if(!D.hasLearning){
+    html += `<div class="study-dash-empty">还没有学习记录。<br>`
+      + `<span>完成第一问后，这里会记下连续天数、已掌握知识点和本周步数。</span></div>`;
+  } else {
+    var overallPct = D.totalSteps ? Math.round(D.doneSteps * 100 / D.totalSteps) : 0;
+    html += `<div class="study-dash-stats">`
+      + studyDashStat(D.streak + " 天", "连续天数", D.todayStudied ? "今天已学" : (D.streak ? "今天还没学" : "今天开始第一问"))
+      + studyDashStat(D.mastered + "/" + D.totalKps, "已掌握知识点", "课堂独立 + 隔日复习")
+      + studyDashStat(D.weekDays + " 天", "本周学习", D.weekSteps + " 步")
+      + studyDashStat(D.doneSteps + "/" + D.totalSteps, "课程步数", overallPct + "%")
+      + `</div>`
+      + `<div class="study-dash-bar" role="progressbar" aria-label="课程总进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${overallPct}"><i style="width:${overallPct}%"></i></div>`
+      + `<div class="study-dash-sub">累计原答 ${D.evidence} 条 · 已开课 ${D.startedCourses} 门`
+      + (D.rawCourses ? " · 待抽取知识点 " + D.rawCourses + " 门" : "") + `</div>`;
+  }
+  html += `</section>`;
+
+  /* 3) 复习队列：闪卡到期数 + 错题待重练数（真实 deckOverview / wrongbook）。 */
+  var flashDue = D.decks ? (parseInt(D.decks.due, 10) || 0) : ((slice && slice.reviewsDue) || 0);
+  var flashTotal = D.decks ? (parseInt(D.decks.totalCards, 10) || 0) : 0;
+  var wrongOpen = D.wrong ? (parseInt(D.wrong.open, 10) || 0) : 0;
+  var wrongTotal = D.wrong ? (parseInt(D.wrong.total, 10) || 0) : 0;
+  html += `<section class="study-dash-sec study-dash-review" aria-label="复习队列">`
+    + `<div class="study-dash-h"><span class="study-dash-title">复习队列</span>`
+    + `<span class="study-dash-meta">${studyRouteEsc("闪卡 " + flashDue + " 到期 · 错题 " + wrongOpen + " 待重练")}</span></div>`;
+  if(!flashDue && !flashTotal && !wrongOpen && !wrongTotal){
+    html += `<div class="study-dash-empty">复习队列是空的。<br>`
+      + `<span>课堂结论会自动变成闪卡；答错的题会进错题本，到期后出现在这里。</span></div>`
+      + `<div class="study-dash-acts">`
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('cards')">查看闪卡与卡组 ›</button>`
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('wrongbook')">错题本 ›</button>`
+      + `</div>`;
+  } else {
+    html += `<div class="study-dash-queue">`
+      + `<button type="button" class="study-dash-qrow" onclick="openStudy('review')">`
+      + `<span class="study-dash-qt">闪卡复习</span>`
+      + `<span class="study-dash-qn">${flashDue} <small>张到期 / 共 ${flashTotal} 张</small></span>`
+      + `<span class="study-dash-qgo" aria-hidden="true">›</span></button>`
+      + `<button type="button" class="study-dash-qrow" onclick="openStudy('wrongbook')">`
+      + `<span class="study-dash-qt">错题重练</span>`
+      + `<span class="study-dash-qn">${wrongOpen} <small>条待重练 / 共 ${wrongTotal} 条</small></span>`
+      + `<span class="study-dash-qgo" aria-hidden="true">›</span></button>`
+      + `</div>`
+      + `<div class="study-dash-acts">`
+      + (flashDue > 0 ? `<button type="button" class="btn study-dash-act" onclick="openStudy('review')">去复习（${flashDue}）›</button>` : "")
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('cards')">卡组管理 ›</button>`
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('wrongbook')">错题本 ›</button>`
+      + `</div>`;
+  }
+  html += `</section>`;
+
+  /* 4) 课程地图 / 当前课题卡 / 继续学习直达。 */
+  var cur = D.current;
+  html += `<section class="study-dash-sec study-dash-map" aria-label="课程地图">`
+    + `<div class="study-dash-h"><span class="study-dash-title">课程地图</span>`
+    + `<span class="study-dash-meta">${cur ? studyRouteEsc(cur.title) : "当前课题"}</span></div>`;
+  if(cur){
+    html += `<div class="study-dash-course">`
+      + `<div class="study-dash-course-h"><span class="study-dash-course-t">${studyRouteEsc(cur.title)}</span>`
+      + `<span class="study-dash-course-m">${studyRouteEsc(cur.tutorName)} · ${cur.done}/${cur.total} 步</span></div>`
+      + `<div class="study-dash-bar"><i style="width:${Number(cur.pct) || 0}%"></i></div>`
+      + `<div class="study-dash-kps">`
+      + cur.kps.map(function(k){
+        return `<span class="study-dash-kp state-${studyRouteEsc(k.state)}" title="${studyRouteEsc(studyDashMasteryShort(k.state))}">`
+          + `<span class="study-dash-kp-t">${studyRouteEsc(k.title)}</span>`
+          + `<em>${studyRouteEsc(studyDashMasteryShort(k.state))}</em></span>`;
+      }).join("")
+      + `</div></div>`;
+    html += `<div class="study-dash-topic">`
+      + `<div class="study-dash-topic-k">${cur.completed ? "本课已走完 · 当前课题" : "当前课题"}</div>`
+      + `<div class="study-dash-topic-t">${studyRouteEsc((cur.kp && cur.kp.title) || "当前课题")}</div>`
+      + (cur.prompt ? `<div class="study-dash-topic-q">${studyRouteEsc(cur.prompt)}</div>` : "")
+      + `<div class="study-dash-topic-m">${studyRouteEsc(studyDashMasteryShort(cur.mastery))} · 课堂只做讲解与判分，结构、进度和复习都在这一页。</div>`
+      + (cur.completed
+        ? `<button type="button" class="btn ghost study-dash-go" onclick="openStudy('course',{courseId:'${jq(cur.id)}'})">看课程与开新节</button>`
+        : `<button type="button" class="btn study-dash-go" onclick="openStudy('classroom',{courseId:'${jq(cur.id)}'})">继续学习 · 直达这一问</button>`)
+      + `<div class="study-dash-links">`
+      + `<button type="button" class="study-dash-link" onclick="openStudy('course',{courseId:'${jq(cur.id)}'})">课程详情 ›</button>`
+      + `<button type="button" class="study-dash-link" onclick="openStudy('courses')">全部课程${D.lessons.length ? "（" + D.lessons.length + "）" : ""} ›</button>`
+      + `</div></div>`;
+  } else {
+    html += `<div class="study-dash-empty">还没有可继续的课程。<br>`
+      + (D.rawCourses
+        ? `<span>已有 ${D.rawCourses} 门课还没抽取知识点，去课程页完成审校后就能开课。</span>`
+        : `<span>先导入一本自己的书，或从本地样课走完第一问。</span>`)
+      + `</div><div class="study-dash-acts">`
+      + `<button type="button" class="btn study-dash-act" onclick="studyRouteNewCourse()">用自己的书</button>`
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('classroom',{courseId:'doe-interaction'})">从本地样课开始</button>`
+      + `<button type="button" class="btn ghost study-dash-act" onclick="openStudy('courses')">课程列表 ›</button>`
+      + `</div>`;
+  }
+  html += `</section>`;
   /* 剧情/原著提示保留在今天，而不是挤回书架；最多三条，20 门课不铺满首屏。 */
   try{ if(typeof studyShelfPlotHintHTML === "function") html += studyShelfPlotHintHTML(courses.slice(0, 3)); }
   catch(e){ /* 提示失败不挡今天 */ }
