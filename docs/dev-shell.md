@@ -1,0 +1,58 @@
+# dev 壳 + 热加载（改 `www` 不用重打 APK）
+
+## 为什么
+
+`www`（180 个 script）是打进 APK 的 assets 的，以前改一行 JS 也要走 CI 重新打包、下载 artifact、重装 —— 一轮几分钟起步。
+现在给 debug 包加了一个「dev 壳」分支：启动时若 `files/dev-url.txt` 里有一行 http(s) 地址，就从 dev server 加载 `www`，
+改完文件保存后页面自动刷新（SSE），秒级出效果。
+
+## 组成
+
+| 件 | 说明 |
+|---|---|
+| `android/src/.../MainActivity.java` | 仅 `FLAG_DEBUGGABLE` 构建：读 `getExternalFilesDir()/dev-url.txt`，非空则 `loadUrl(devBase)`；`handleNavigation` / 桥白名单 `pageAllowed()` 放行同源 dev 页 |
+| `android/build.sh` | `DEBUG=1` 时给构建目录的 manifest 副本补 `usesCleartextTraffic="true"`（允许 http://127.0.0.1 这类 dev 地址；https 域名不受影响） |
+| `tools/dev-server.js` | 零依赖 node 静态服务：no-store、HTML 注入 `/__dev/reload.js`、`fs.watch` → SSE 推 reload；`/__dev/health` 探活 |
+
+## 一次性步骤
+
+1. **打 debug 包**（只需一次）
+   - GitHub Actions → `Android APK` → Run workflow → 勾 `debug`；产物 `novel-reader-v*-debug.apk`
+   - 或本地：`DEBUG=1 VCODE=2000 VNAME=1.41-dev bash android/build.sh`
+2. **装到手机**（debug 包会开放 WebView 远程调试，别当正式包用）
+3. **起 dev server**（本机或服务器）：
+   ```bash
+   node tools/dev-server.js --port 8788          # 默认 root=../www，监听 0.0.0.0
+   ```
+   生产/公网示例：`https://fusheng.claw.ssan.me`（HK 反代 → 10.7.0.6:8788）
+4. **让壳指向 dev 地址**（二选一，改完重启 App 生效）：
+   ```bash
+   # 公网/局域网
+   adb shell "mkdir -p /sdcard/Android/data/com.ling.novelreader/files && echo https://fusheng.claw.ssan.me > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   # 或者 adb 端口反向，无需任何外网
+   adb reverse tcp:8788 tcp:8788
+   adb shell "echo http://127.0.0.1:8788/ > /sdcard/Android/data/com.ling.novelreader/files/dev-url.txt"
+   ```
+5. 打开 App：右下角出现 `DEV · live` 小标 → 以后改 `www/**` 保存，页面自动刷新。
+
+切回内置资产：删掉 `dev-url.txt` 再重启 App 即可。
+
+## 真机排障
+
+```bash
+adb logcat -s novelreader:V         # DEV shell: load from … / 原生报错
+# PC Chrome 打开 chrome://inspect → 选中 WebView → Console / Sources 断点
+```
+`tools/dev-server.js` 也可在 PC 上跑（`--root <repo>/www`），由 `adb reverse` 让手机访问 `http://127.0.0.1:8788/`。
+
+## 安全边界
+
+- 只有 `android:debuggable=1` 的构建才会读 `dev-url.txt`；release 包 `devBase` 恒为 `null`，行为与改动前完全一致（桥白名单仍只认 `file:///android_asset/`）。
+- debug 包本身就会开 `WebView.setWebContentsDebuggingEnabled(true)`，且允许明文 http；只用于验收/排障。
+- 桥对 dev 源放行只认 `sameOrigin(当前URL, dev-url)`，其它 http(s) 链接仍交给系统浏览器。
+
+## 数据
+
+- dev 页面的 origin 是 `https://fusheng.claw.ssan.me`，和内置资产 `file:///android_asset/` 的 localStorage/IndexedDB 是两份。
+- 第一次把旧数据带过来：旧 App 里 设置 → 备份与恢复 → 立即备份（勾「包含 API Key」等）导出 zip → 在 dev 页面上 从文件恢复 导入；之后 dev 源数据自己持久化在 WebView 里，刷新不丢。
+- 要跨设备搬运数据仍用 备份 zip（导出/恢复）；dev server 本身不做数据同步。

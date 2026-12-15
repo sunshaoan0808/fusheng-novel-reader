@@ -21,6 +21,18 @@ BT=${BT:-$SDK/build-tools/34.0.0}
 PJ=$SDK/platforms/android-34/android.jar
 OUT=$APP/build
 rm -rf $OUT && mkdir -p $OUT/{compiled,res-out,classes,dex}
+# DEBUG=1: 允许明文 http（dev 壳指向 http://127.0.0.1 之类），只改构建目录里的 manifest 副本
+if [ "$DBG" = "1" ]; then
+  python3 - "$APP/AndroidManifest.xml" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+if "usesCleartextTraffic" not in s:
+    s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+    open(p, "w", encoding="utf-8").write(s)
+    print("debug manifest: usesCleartextTraffic=true")
+PY
+fi
 [ -f "$PJ" ] || { echo "FATAL: 找不到 $PJ，请检查 SDK 路径"; exit 1; }
 [ -x "$BT/aapt2" ] || { echo "FATAL: 找不到 $BT/aapt2，请检查 build-tools 34.0.0"; exit 1; }
 
