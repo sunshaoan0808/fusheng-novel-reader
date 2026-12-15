@@ -386,7 +386,7 @@ var TRAV_NARRATOR_INSTR = "【叙事者人称约定】叙事绝不描写玩家�
 "叙事用第二人称“你”指代玩家。";
 function soulNarratorInstr(trav){
 var cn = (trav && trav.charName) || "魂穿角色";
-return "【魂穿叙事边界·最高优先级】玩家就是" + cn + "，不是旁观者或另一个来客。" +
+return TRAV_NARRATOR_INSTR + "\n【魂穿叙事边界·最高优先级】玩家就是" + cn + "，不是旁观者或另一个来客。" +
 "旁白只写环境变化与其他人物的言行/反应；绝不重演、补写或推断玩家（" + cn + "）的动作、表情、心理、决定、感受或台词。" +
 "玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。";
 }
@@ -459,7 +459,7 @@ if(st){
 }
 parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
 var castText = castBriefs(trav);
-parts.travCast = castText ? "「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
+parts.travCast = castText ? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
 return parts;
 }
 
@@ -562,7 +562,7 @@ add("「世界」" + bible.name + "\n" + bible.bg, 5);
 add(identityBlock(trav), 6);
 add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
 var cast = castBriefs(trav, (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join("\n"));
-add(cast? "「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
+add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
 add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
 var wb = (bible.loreEntries || []).concat(ctx.worldbook || []);
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)

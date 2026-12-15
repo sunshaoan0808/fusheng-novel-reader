@@ -3,7 +3,7 @@ const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 // 开场白回归测试: 导入 ST 卡的 first_mes 必须作为开场白出现, 不能被吞掉或被模型重写
 // 覆盖: cardimport 归一化保留 greeting / chat.greeting 优先用卡片原开场白(有无 key 都一样)
 //       prompt val()/itemsOf() 支持纯数组字段(典型台词不再被吞)
-//       traverse 卡片世界圣经带出 greeting, 离线开场带上卡片设定
+//       traverse 卡片世界圣经带出 greeting, 魂穿开场确定性保留玩家主权
 function mkEl(){
   return {innerHTML: "", textContent: "", value: "", checked: false,
     classList: {add(){}, remove(){}, toggle(){}, contains(){ return false;}},
@@ -97,13 +97,16 @@ const run = (ctx, code) => vm.runInContext(code, ctx);
   g = await run(ctx, "RP.greeting('r1','林黛玉',{key:'k',base:'b',model:'m'},'红楼梦')");
   t("蒸馏卡有 key 仍走模型生成", g === "[MODEL]");
 
-  /* 8) 穿越: 卡片世界圣经带出 greeting, 离线开场含卡片设定 */
+  /* 8) 卡片圣经保留 greeting，但魂穿不得消费它或调用模型代写玩家 */
   const cardId = run(ctx, "__c.id");
   const bibleG = run(ctx, "RP_TRAVERSE.buildWorldBible('card'," + JSON.stringify(cardId) + ").greeting");
   t("卡片世界圣经带出 greeting", bibleG === "嗨！我是小红，今天想聊点什么？");
   const trav = run(ctx, "RP_TRAVERSE.newSession({mode:'soul',worldKind:'card',worldId:" + JSON.stringify(cardId) + ",worldName:'测试世界',charName:'小红',anchorTitle:'故事开端',oocRemind:true})");
   const op2 = await vm.runInContext("(async()=>{var tr=RP_TRAVERSE.get('" + trav.id + "');return RP_TRAVERSE.genOpening(tr,{},async()=>'');})()", ctx);
-  t("穿越离线开场含卡片设定", op2.indexOf("活泼少女") >= 0);
+  t("魂穿离线开场保留角色与玩家主权", op2.includes("你正在扮演小红") && op2.includes("完全由你输入决定"));
+  t("魂穿开场不复演卡片 greeting", !op2.includes(tavern.first_mes) && !op2.includes("活泼少女"));
+  const op3 = await vm.runInContext("(async()=>{var tr=RP_TRAVERSE.get('" + trav.id + "');return RP_TRAVERSE.genOpening(tr,{key:'k'},async()=>{throw new Error('魂穿开场不得调用模型');});})()", ctx);
+  t("有 key 魂穿仍确定性开场且不调用模型", op3 === op2);
 
   /* 9) v36 旧卡兼容: 56797f7 之前导入的卡无独立 greeting, 读时从 raw.first_mes 回填 */
   const oldFm = "旧卡开场白。" + "x".repeat(300);
