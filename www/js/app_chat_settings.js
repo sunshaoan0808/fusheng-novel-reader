@@ -423,7 +423,9 @@ function asstSetStopVisible(v){
  * - 恢复只有两条路: 真滑到底, 或点按正文; 停滑绝不自恢复 —— 点按呼出在
  *   决策时刻看最近一次 scroll 事件 (<600ms 视为止滑, 不呼出), 不用触摸快照;
  * - 生成中不收起 (停止键随时可达); 一轮开始若正沉浸先恢复 (asstSetStopVisible);
- * - 收起仅改变 chrome 的 opacity/transform，保留占位，不扩大 msgs 阅读区。 */
+ * - 收起让 chrome 退出 flex 布局（display:none，即时切换），msgs 阅读区扩大；
+ *   切换后同步做滚动锚点补偿，并把程序化滚动与用户滚动区分开，避免补偿触发的
+ *   scroll 事件被当成上滑而反复进出沉浸（2026-12-15 滑到底闪烁修复）。 */
 var __asstImm = null;
 function asstImmEls(){
   var w = document.getElementById("asst_win"); if(!w) return null;
@@ -438,21 +440,38 @@ function asstImmEls(){
 function asstImmSet(on){
   var S = __asstImm; if(!S || S.on === on) return;
   var info = asstImmEls(); if(!info || !info.msgs) return;
-  /* chrome 收起会改变消息区的 top。记住当前视口锚点，切换后把 scrollTop
-   * 抵消掉这段 top 位移，避免正文突然上跳/下坠造成截字和大片空白。 */
+  /* chrome 收起/展开会改变消息区的 top 与可见高度。切换前记下视口锚点，
+   * 切换后同步补偿 scrollTop：收起/展开时保持当前首行在屏幕上的位置不跳；
+   * 从沉浸滑到底恢复 chrome 时则贴底，避免底部正文被新露出的输入区挡住。 */
   var beforeTop = info.msgs.getBoundingClientRect().top;
   var beforeST = info.msgs.scrollTop;
+  var beforeDist = Math.max(0, info.msgs.scrollHeight - info.msgs.clientHeight - beforeST);
   S.on = on;
   info.els.forEach(function(el){
     el.classList.toggle("asst-chrome-away", on);
     el.inert = on;
   });
-  /* display:none 立即回流；读一次布局后才能得到新的消息区 top。 */
+  /* display:none 即时回流（无 display 过渡延迟）；读一次布局后得到新 top。 */
   info.msgs.offsetHeight;
   var afterTop = info.msgs.getBoundingClientRect().top;
-  var targetST = beforeST + beforeTop - afterTop;
-  if(Math.abs(info.msgs.scrollTop - targetST) > 1) info.msgs.scrollTop = targetST;
-  S.lastST = targetST;
+  var maxST = Math.max(0, info.msgs.scrollHeight - info.msgs.clientHeight);
+  var targetST = (!on && beforeDist < 24)
+    ? maxST
+    : beforeST + afterTop - beforeTop;
+  if(targetST < 0) targetST = 0;
+  if(targetST > maxST) targetST = maxST;
+  if(Math.abs(info.msgs.scrollTop - targetST) > 1){
+    /* 标记这次滚动是程序化补偿：紧随其后的 scroll 事件只同步 lastST，
+     * 不计入 upAcc，否则会被误判成用户上滑，立刻再次收起造成闪烁。 */
+    S.progST = targetST;
+    info.msgs.scrollTop = targetST;
+    S.progST = info.msgs.scrollTop;
+    S.lastST = info.msgs.scrollTop;
+  }else{
+    S.progST = null;
+    S.lastST = info.msgs.scrollTop;
+  }
+  S.upAcc = 0;
 }
 function asstImmInteractive(t){
   var box = document.getElementById("asst_msgs");
@@ -469,17 +488,29 @@ function asstImmInteractive(t){
 function asstImmAttach(){
   var box = document.getElementById("asst_msgs"); if(!box) return;
   var S = __asstImm = { on: false, armed: false, lastST: box.scrollTop, lastEvtAt: 0,
-                        upAcc: 0, tX: 0, tY: 0, tAt: 0, tMoved: 0, tST: 0 };
+                        upAcc: 0, tX: 0, tY: 0, tAt: 0, tMoved: 0, tST: 0, progST: null };
   box.addEventListener("scroll", function(){
     var st = box.scrollTop;
     var dist = Math.max(0, box.scrollHeight - box.clientHeight - st);
     S.lastEvtAt = Date.now();
-    if(st < S.lastST) S.upAcc += (S.lastST - st); else if(st > S.lastST) S.upAcc = 0;
+    /* 沉浸切换的锚点补偿会改 scrollTop；对应 scroll 事件只认账 lastST，
+     * 不参与上滑累计/进出沉浸判定。 */
+    if(S.progST !== null){
+      if(Math.abs(st - S.progST) <= 1){
+        S.progST = null;
+        S.lastST = st;
+        return;
+      }
+      S.progST = null;
+    }
+    var prevST = S.lastST;
+    if(st < prevST) S.upAcc += (prevST - st); else if(st > prevST) S.upAcc = 0;
     if(S.armed && !__asstBusy){
       if(!S.on && S.upAcc > 24 && dist > 140) asstImmSet(true);
-      else if(S.on && dist < 24 && st > S.lastST) asstImmSet(false);
+      else if(S.on && dist < 24 && st > prevST) asstImmSet(false);
     }
-    S.lastST = st;
+    /* asstImmSet 内部可能已经写入补偿后的 lastST，别用旧事件的 st 覆盖。 */
+    if(S.progST === null) S.lastST = st;
   }, { passive: true });
   box.addEventListener("wheel", function(){ S.armed = true; }, { passive: true });
   box.addEventListener("touchstart", function(e){

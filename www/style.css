@@ -2081,7 +2081,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 /* 小助手沉浸式: chrome 收起时必须退出 flex 布局，否则透明 chrome 仍占位，
    消息区不会变高，正文会错位并被截。JS 在切换类后同步修正滚动锚点。 */
 #asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
-  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete; }
+  transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
 #asst_win .asst_head.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
 #asst_win .asst_chips.asst-chrome-away, #asst_win .asst_input.asst-chrome-away{
   display:none; }
