@@ -51,6 +51,7 @@ var FILE_MIN_BYTES = 256 * 1024; /* 超过此体积且有原生桥接时走文�
 var BIG_PREFIXES = [
   "nd_chat_",          /* 单聊历史 */
   "nd_group_",         /* 群聊历史 */
+  "nd_hoststate_v1_",  /* 群聊主持状态 */
   "nd_travchat_",      /* 穿越聊天 */
   "nd_trav_",          /* 穿越会话/世界状态 (traverse.js) */
   "nd_travws_",        /* 穿越世界状态 (traverse.js) */

@@ -15,6 +15,8 @@ try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng
 const ms = CHAT.members;
 const k = chatHistKey();
 const gkey = ms.slice().sort().join("_");
+const hostState = (typeof RP_GROUP_HOST !== "undefined") ? RP_GROUP_HOST.ensure(k, CHAT.runId, ms) : null;
+CHAT.hostEnabled = true; CHAT.hostState = hostState;
 /* v13：登记到书包索引，下课后复盘能找到这个群（历史搬去 IDB 后也能找）。 */
 try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, ms); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -29,7 +31,7 @@ ${chatBgHTML()}
 <div class="chathead" id="chathead">
 <button class="backbtn" onclick="exitChat()">‹</button>
 <div class="stack">${stack}</div>
-<div class="cname">群聊 · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
+<div class="cname">群聊 · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="group_host_status" class="aimark">手动控场</span> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
@@ -43,6 +45,9 @@ ${chatBgHTML()}
 <div class="scrim" id="scrim" onclick="toggleDrawer(false)"></div>
 <div class="drawer" id="drawer">
 <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);openSaves()"><span class="dtile-ic" aria-hidden="true">${icon("save",20)}</span><span class="dtile-lb">平行存档</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button><button class="dtile" onclick="toggleDrawer(false);plotEditor()"><span class="dtile-ic" aria-hidden="true">${icon("book-open",20)}</span><span class="dtile-lb">剧情线</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')"><span class="dtile-ic" aria-hidden="true">${icon("books",20)}</span><span class="dtile-lb">世界书</span></button></div>
+<h3>主持控场</h3>
+<div class="hint" style="margin:0 0 6px">首版一次只生成一位角色。点名字安排下一位；停止会取消在飞生成，恢复不会自动发言。</div>
+<div class="btnrow" style="margin-bottom:8px"><button class="btn ghost" onclick="stopGroupHost()">⏹ 停止</button><button class="btn ghost" onclick="resumeGroupHost()">▶ 恢复</button></div>
 <h3>发言顺序</h3>
 <div class="povrow" style="margin-bottom:6px">
 <button class="povchip ${gorder==="natural"?"on":""}" onclick="setGroupOrder('natural')">${icon("dice")} 自然发言</button>
@@ -62,7 +67,8 @@ ${avatarHTML(CHAT.runId, n, "sm")}
 ${povChipsHTML()}
 <h3>聊天</h3>
 <div id="chat_model_slot"></div>
-<button class="ditem" onclick="toggleAutoGroup()">${icon("play")} 自动连演（开了之后每轮自动续演，最多 5 轮）</button>
+<button class="ditem" onclick="stopGroupHost()">${icon("stop")} 停止主持生成</button>
+<button class="ditem" onclick="resumeGroupHost()">${icon("play")} 恢复手动主持（不会自动发言）</button>
 <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 ${chapterEntryHTML(false)}
@@ -82,6 +88,8 @@ mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
 renderScenChips();
 renderChat();
+const _hostStatus = document.getElementById("group_host_status");
+if(_hostStatus && hostState && hostState.scheduler && hostState.scheduler.phase === "PAUSED") _hostStatus.textContent = "已停止";
 renderGRelBox();
 paintChatBg();
 updateChapterBadge();
@@ -99,7 +107,7 @@ const _glog = document.getElementById("chatlog");
 if(_glog) _glog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。请稍后重进，历史数据仍在。</div></div></div>`;
 return;
 }
-if(!__gh0.length){
+if(!__gh0.length && !CHAT.hostEnabled){
 const sp = ms[Math.floor(Math.random()*ms.length)];
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
 RP.greeting(CHAT.runId, sp, cfg, run.novel).then(g=>{
@@ -111,8 +119,16 @@ saveHist(k, [{role:"assistant", speaker:sp, content:g, ts:Date.now()}]); renderC
 }
 }
 window.forceSpeaker = (n)=>{
-CHAT.forcedSpeaker = (CHAT.forcedSpeaker===n) ? null : n;
-toggleDrawer(false); showChat();
+  if(typeof RP_GROUP_HOST !== "undefined"){
+    const same = CHAT.forcedSpeaker === n || (CHAT.hostState && CHAT.hostState.nextSpeaker === "cast:" + n);
+    const r = same ? {ok:true, state:RP_GROUP_HOST.clearNext(chatHistKey())}
+      : RP_GROUP_HOST.setNext(chatHistKey(), CHAT.runId, CHAT.members, n);
+    if(!r.ok){ rpToast("这位角色当前不能发言（可能已禁言或离场）"); return; }
+    CHAT.hostState = r.state;
+    CHAT.forcedSpeaker = same ? null : n;
+  }else CHAT.forcedSpeaker = (CHAT.forcedSpeaker===n) ? null : n;
+  rpToast(CHAT.forcedSpeaker ? ("已点名 " + n + "，下一次只生成 TA") : "已取消点名");
+  toggleDrawer(false); showChat();
 };
 window.setGroupOrder = (v)=>{
 const gk = (CHAT.members||[]).slice().sort().join("_");
@@ -125,12 +141,20 @@ RP_GROUP.setMuted(CHAT.runId, n, on);
 rpToast(on ? ("已禁言 " + n + "（点头像指定可临时让 TA 说）") : ("已解禁 " + n));
 showChat();
 };
-window.toggleAutoGroup = ()=>{
-window.__autoGroup = window.__autoGroup || {on: false, left: 0};
-window.__autoGroup.on = !window.__autoGroup.on;
-window.__autoGroup.left = window.__autoGroup.on ? 5 : 0;
-rpToast(window.__autoGroup.on ? "自动连演已开：发一句话开始，连演最多 5 轮" : "自动连演已关");
-toggleDrawer(false);
+window.toggleAutoGroup = ()=>{ rpToast("首版主持只支持手动控场；请点名一人后发送"); };
+window.stopGroupHost = ()=>{
+  if(typeof RP_GROUP_HOST === "undefined") return;
+  try{ abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  window.__autoGroup = {on:false, left:0};
+  CHAT.hostState = RP_GROUP_HOST.stop(chatHistKey(), "用户停止");
+  rpToast("主持生成已停止；点击恢复后不会自动发言");
+  toggleDrawer(false); showChat();
+};
+window.resumeGroupHost = ()=>{
+  if(typeof RP_GROUP_HOST === "undefined") return;
+  CHAT.hostState = RP_GROUP_HOST.resume(chatHistKey());
+  rpToast("已恢复手动主持，请点名一人后发送");
+  toggleDrawer(false); showChat();
 };
 window.setTalkVal = (n, v)=>{
 RP_GROUP.setTalk(CHAT.runId, n, v);

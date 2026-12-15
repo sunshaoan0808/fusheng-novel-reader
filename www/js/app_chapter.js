@@ -191,6 +191,10 @@ const label = CHAT.mode==="group" ? "这个群聊" : CHAT.name;
 /* Tier2 #16: 星野 "设置·重启对话会清空记忆和关系，从头来过" — 明确告知后果 */
 if(!(await uiConfirm("清空聊天记录", `清空和${esc(label)}的聊天记录？<br>会清空记忆和关系，从头来过。`, "清空"))) return;
 const hk = chatHistKey();
+try{ if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
+  try{ RP_GROUP_HOST.stop(hk, "聊天记录已清空"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 localStorage.removeItem(hk);
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */
 try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }

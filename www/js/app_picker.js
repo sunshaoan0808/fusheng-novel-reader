@@ -170,6 +170,9 @@ window.exitChat = ()=>{
 /* 与 switchChat 同口径：退出前先停在飞的流。否则旧流在后台继续烧 token，
  * 且 STREAMING 残留会让重进任何聊天都看到假「生成中」并锁住输入框。 */
 if(typeof abortStreaming === "function") abortStreaming();
+if(typeof CHAT !== "undefined" && CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
+  try{ RP_GROUP_HOST.stop(chatHistKey(), "离开群聊"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 大改1: 退聊天停位置采样器，别让它退到书架后继续空转 */
 if(typeof stopBarSampler === "function") stopBarSampler();
 SEARCH.active=false; SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; showChatPicker(); };

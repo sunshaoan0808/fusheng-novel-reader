@@ -388,7 +388,7 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   if(looksTruncated(full, finishReason)){
     try{
       var more = await continueOnce(cfg, messages, full, opts.temperature,
-        {topP: opts.topP, maxTokens: opts.maxTokens});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal});
       if(more){
         var stitched = stitchOverlap(full, more);
         var appended = stitched.slice(full.length);
@@ -2087,13 +2087,17 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
 
   var spHint = (((activeCard.fields || {}).core_traits || "") + " " +
                   ((activeCard.fields || {}).speech_style || "")).trim();
-  await RP_MEM.maybeAnalyze(runId, speaker, h, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
-  await RP_TASKS.maybeRun(runId, speaker, h, cfg,
-    function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
+  /* 主持首版只生成草稿：记忆整理、任务、APEX 和时序检索都可能落盘或触发额外调用，
+   * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。 */
+  if(!opts.hostMode){
+    await RP_MEM.maybeAnalyze(runId, speaker, h, cfg,
+      function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
+    await RP_TASKS.maybeRun(runId, speaker, h, cfg,
+      function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
+  }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
-  var temporalSpk = await temporalFor(wsIdSpk, activeCard, run.novel, h);
-  var apexSpk = await apexFor(runId, speaker, activeCard, text, cfg,
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, h);
+  var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard);
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
@@ -2119,7 +2123,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var npcInjected = [];
   try{
     var npcList = opts._npcList || [];
-    if(npcList.length && b.messages.length && b.messages[0].role === "system"){
+    if(!opts.hostMode && npcList.length && b.messages.length && b.messages[0].role === "system"){
       var castAll = castMembersFor(runId);
       var rows = [];
       npcList.forEach(function(it){
@@ -2177,7 +2181,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   /* 世界模拟：群聊与单聊共用同一会话时钟 */
   var wsIdG = null, wsHintG = null;
   try{
-    if(typeof RP_WORLDSIM !== "undefined" && typeof groupKey !== "undefined"){
+    if(!opts.hostMode && typeof RP_WORLDSIM !== "undefined" && typeof groupKey !== "undefined"){
       wsIdG = groupKey(runId, members); wsHintG = {novel: run.novel};
       var wsTextG = RP_WORLDSIM.renderPrompt(wsIdG, wsHintG);
       if(wsTextG && b.messages.length && b.messages[0].role === "system")
@@ -2190,9 +2194,10 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       b.messages[0].content += "\n\n" + opts._dirText;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
+  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
   b.messages[b.messages.length - 1].content = gpost;
-  b.stats.hasWorldsim = !!wsTextG;  // P0-5: Prompt 诊断用
-  b.stats.hasDirector = !!opts._dirText;
+  b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
+  b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
   if(opts.onSystem) opts.onSystem(b.messages[0].content + "\n\n" + gpost, b.stats);
 
   var reply = "";
@@ -2200,7 +2205,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try {
     if(opts.stream === false){
       reply = await RP_NET.complete(cfg, b.messages, opts.temperature, null,
-        {topP: opts.topP, maxTokens: opts.maxTokens});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal});
     } else {
       reply = await RP_NET.stream(cfg, b.messages,
         {temperature: opts.temperature, signal: opts.signal,
@@ -2209,7 +2214,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   } catch(e){
     if(e && e.name === "AbortError"){ ctrl.aborted = true; }
     else {
-      h.push(errNotice(errTextFor(e)));
+      if(!opts.hostMode) h.push(errNotice(errTextFor(e)));
       return {stats: b.stats, failed: true};
     }
   }
@@ -2223,11 +2228,12 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
           {role: "assistant", content: reply},
           {role: "user", content: "（刚才那句" + hit.reason +
             "，出戏了。请以" + speaker + "的身份重说一遍，不要跳出角色。）"},
-        ]), opts.temperature);
+        ]), opts.temperature, null, {signal: opts.signal});
         if(!RP_OOC.check(retry, speaker)){ reply = retry; }
         else {
           var am = newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply);
-          am.speaker = speaker; h.push(am);
+          am.speaker = speaker;
+          if(!opts.hostMode) h.push(am);
           reply = "（" + speaker + "沉默了一下，没有接话）";
         }
       } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */ }
@@ -2238,14 +2244,14 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   /* Tier1 接线：群聊每位发言人独立结算（好感按发言人记账） */
   var wireG = null;
   try{
-    if(typeof RP_WIRING !== "undefined"){
+    if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
       wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 标记 */
   try{
-    if(typeof RP_WORLDSIM !== "undefined" && wsIdG){
+    if(!opts.hostMode && typeof RP_WORLDSIM !== "undefined" && wsIdG){
       var wresG = RP_WORLDSIM.applyReply(wsIdG, reply, wsHintG);
       if(wresG.changed) reply = wresG.clean;
     }
@@ -2253,7 +2259,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   /* PPA 二遍对齐: 群聊每位发言人独立对齐, 关键轮按群聊导演文本判定 */
   var ppaSpkR = null;
   try{
-    if(typeof RP_PPA !== "undefined"){
+    if(!opts.hostMode && typeof RP_PPA !== "undefined"){
       ppaSpkR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(opts._dirText),
         callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m); },
@@ -2278,9 +2284,81 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     });
     if(npcSpoke.length) msg.npcSpeaker = npcSpoke;
   }
+  if(opts.draftOnly) return {stats: b.stats, failed: false, aborted: false, draft: msg};
   h.push(msg);
   if(ppaSpkR){ try{ RP_PPA.recordAlign(wsIdSpk, h.length, ppaSpkR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {stats: b.stats, failed: false, aborted: false};
+}
+
+/* 主持首版：接纳一次用户输入，生成一个指定角色的草稿，校验后一次提交。
+ * 取消、停止、过期或写盘失败都不会提交草稿，也不会运行旧群聊的副作用链。 */
+async function sendGroupHost(runId, members, speaker, text, opts){
+  opts = opts || {};
+  var cfg = opts.cfg || {}, h = opts.history || [];
+  var hk = (typeof groupKey === "function") ? groupKey(runId, members) : (runId + "|" + members.join("_"));
+  var eventId = String(opts.eventId || opts.inputMid || ("evt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)));
+  var input = newMsg("user", text);
+  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input.mid, text:text, source:opts.source || "typed"});
+  if(!accepted.ok) return {history:h, failed:true, code:accepted.code, inputAccepted:false};
+  if(accepted.duplicate) return {history:h, failed:false, duplicate:true, inputAccepted:false};
+  h.push(tagUserMsg(input, opts));
+  var inputSaved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
+  if(inputSaved && inputSaved.durableSaved === false){
+    RP_GROUP_HOST.rollbackInput(hk, eventId);
+    h.pop();
+    if(typeof saveHist === "function") saveHist(hk, h);
+    return {history:h, failed:true, code:"history-save-failed", inputAccepted:false};
+  }
+  if(opts.onPush) opts.onPush();
+  var started = RP_GROUP_HOST.begin(hk, runId, members, speaker, input.mid);
+  if(!started.ok){
+    RP_GROUP_HOST.rollbackInput(hk, eventId);
+    h.pop();
+    if(typeof saveHist === "function") saveHist(hk, h);
+    return {history:h, failed:true, code:started.code, inputAccepted:false};
+  }
+  var op = started.op;
+  var genOpts = Object.assign({}, opts, {hostMode:true, draftOnly:true,
+    _npcList:[], _dirText:"", stream: opts.stream !== false});
+  var r;
+  try{
+    r = await genOneSpeaker(runId, (window.__DATA__ && window.__DATA__.runs || {})[runId] || {},
+      members, speaker, text, h, genOpts, opts.budget || {}, cfg);
+  }catch(e){ r = {failed:true, error:e}; }
+  if(!r || r.aborted || !RP_GROUP_HOST.isCurrent(hk, op)){
+    /* 过期回调不能停止后来启动的新操作；停止只由仍持有当前 op 的调用执行。 */
+    if(RP_GROUP_HOST.isCurrent(hk, op)) RP_GROUP_HOST.stop(hk, r && r.aborted ? "用户停止" : "操作已过期");
+    return {history:h, aborted:true, stale:!r || !r.aborted, failed:false, inputAccepted:true};
+  }
+  if(r.failed || !r.draft || !String(r.draft.content || "").trim()){
+    if(RP_GROUP_HOST.isCurrent(hk, op)) RP_GROUP_HOST.stop(hk, (r && r.error && r.error.message) || "角色生成失败");
+    return {history:h, failed:true, inputAccepted:true, stats:r && r.stats};
+  }
+  var draft = r.draft;
+  draft.speaker = speaker;
+  draft.hostOpId = op.opId;
+  if(!RP_GROUP_HOST.isCurrent(hk, op)){
+    /* 生成完成到提交之间也可能被停止/读档；过期回调不得影响新操作。 */
+    return {history:h, aborted:true, stale:true, failed:false, inputAccepted:true};
+  }
+  h.push(draft);
+  var saved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
+  if(saved && saved.durableSaved === false){
+    h.pop();
+    if(typeof saveHist === "function") saveHist(hk, h);
+    if(RP_GROUP_HOST.isCurrent(hk, op)) RP_GROUP_HOST.stop(hk, "聊天记录保存失败");
+    return {history:h, failed:true, code:"history-save-failed", inputAccepted:true};
+  }
+  var committed = RP_GROUP_HOST.commitOne(hk, op, draft, speaker);
+  if(!committed.ok){
+    h.pop();
+    if(typeof saveHist === "function") saveHist(hk, h);
+    if(RP_GROUP_HOST.isCurrent(hk, op)) RP_GROUP_HOST.stop(hk, "提交版本已变化");
+    return {history:h, aborted:true, stale:true, failed:false, inputAccepted:true};
+  }
+  if(opts.onSpeakerDone) opts.onSpeakerDone(speaker, 0);
+  return {history:h, aborted:false, failed:false, inputAccepted:true, speakers:[speaker], speaker:speaker,
+    stats:r.stats, host:true, state:committed.state};
 }
 
 /* 穿越发送一轮：玩家扮演身份，AI 扮演世界+NPC。
@@ -2499,7 +2577,7 @@ async function sendTraverse(travId, text, opts){
 }
 
 return {send: send, regenerate: regenerate, swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
-        sendTraverse: sendTraverse, errText: errTextFor,
+        sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
         greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};
 })();
