@@ -36,6 +36,46 @@ var THEMES = [
     "--topbar-bg":"#161114","--glow":"#241a20","--nav-bg":"rgba(27,20,24,.92)",
     "--shadow":"0 6px 24px rgba(0,0,0,.5)","--shadow-s":"0 2px 10px rgba(0,0,0,.32)"
    }},
+  {id:"qingming", name:"青冥", wp:{kind:"gradient", id:"qingmingwp"}, desc:"深靛蓝夜空 + 月白银蓝，清冷辽远",
+   vars:{
+    "--bg":"#0c1120","--bg2":"#101728","--card":"#151e33","--card2":"#1b2742",
+    "--line":"#2a3a5c","--line-soft":"#212f4c",
+    "--ink":"#e6ecf7","--ink-dim":"#aebdd6","--ink-faint":"#93a5c2",
+    "--on-gold":"#0d1526","--gold":"#93b8ec","--gold-deep":"#7ea3dd","--gold-soft":"#c9dcf8",
+    "--red":"#e08d7d","--green":"#8fc49a","--warn":"#e3b45e",
+    "--topbar-bg":"#0c1120","--glow":"#16233f","--nav-bg":"rgba(16,23,40,.92)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.5)","--shadow-s":"0 2px 10px rgba(0,0,0,.32)"
+   }},
+  {id:"zhuying", name:"竹影", wp:{kind:"gradient", id:"zhuyingwp"}, desc:"深竹青 + 翠玉，夜林听风",
+   vars:{
+    "--bg":"#0b1410","--bg2":"#0f1b15","--card":"#14231b","--card2":"#1a2d22",
+    "--line":"#2b4636","--line-soft":"#223a2c",
+    "--ink":"#e4f0e6","--ink-dim":"#a9c2ae","--ink-faint":"#8fae97",
+    "--on-gold":"#0c1a12","--gold":"#7fc79b","--gold-deep":"#67b184","--gold-soft":"#bfe6cf",
+    "--red":"#dd8f7c","--green":"#a8cc7a","--warn":"#dfb45c",
+    "--topbar-bg":"#0b1410","--glow":"#16301f","--nav-bg":"rgba(15,27,21,.92)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.5)","--shadow-s":"0 2px 10px rgba(0,0,0,.32)"
+   }},
+  {id:"ziwei", name:"紫微", wp:{kind:"gradient", id:"ziweiwp"}, desc:"深紫夜 + 紫藤星光，神秘华贵",
+   vars:{
+    "--bg":"#130f22","--bg2":"#181331","--card":"#1f193d","--card2":"#28204e",
+    "--line":"#3d3270","--line-soft":"#312861",
+    "--ink":"#ece8fa","--ink-dim":"#bdb2dd","--ink-faint":"#a294c9",
+    "--on-gold":"#170f2e","--gold":"#b39df0","--gold-deep":"#9d84e0","--gold-soft":"#d9ccfa",
+    "--red":"#e08d9d","--green":"#8fc49a","--warn":"#e3b45e",
+    "--topbar-bg":"#130f22","--glow":"#241a4a","--nav-bg":"rgba(24,19,49,.92)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.5)","--shadow-s":"0 2px 10px rgba(0,0,0,.32)"
+   }},
+  {id:"xuanmo", name:"玄墨", wp:{kind:"gradient", id:"xuanmo"}, desc:"纯黑灰 + 银白，无彩极简，OLED 省电",
+   vars:{
+    "--bg":"#0a0a0b","--bg2":"#101012","--card":"#161618","--card2":"#1d1d20",
+    "--line":"#2e2e33","--line-soft":"#242428",
+    "--ink":"#f0f0ee","--ink-dim":"#b8b8b4","--ink-faint":"#9c9c98",
+    "--on-gold":"#141414","--gold":"#d8d8d2","--gold-deep":"#bdbdb6","--gold-soft":"#f4f4f0",
+    "--red":"#d98a7a","--green":"#93b586","--warn":"#d9ab5c",
+    "--topbar-bg":"#0a0a0b","--glow":"#1a1a1c","--nav-bg":"rgba(16,16,18,.92)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
+   }},
   {id:"xuanzhi", name:"宣纸", light:true, wp:{kind:"gradient", id:"paper"}, desc:"日间 · 米纸底 + 墨字，白天读长文不刺眼",
    vars:{
     "--bg":"#f6f1e3","--bg2":"#f0e8d5","--card":"#fffaf0","--card2":"#faf3e2",
@@ -98,6 +138,9 @@ var WP_GRADIENTS = {
   daiqing:   {name:"黛青",   css:"linear-gradient(160deg,#12211f 0%,#16302b 50%,#101c1a 100%)"},
   zhejin:    {name:"赭金",   css:"linear-gradient(160deg,#241b10 0%,#2e2113 50%,#1d150c 100%)"},
   zitan:     {name:"紫檀",   css:"linear-gradient(160deg,#221418 0%,#2c1a22 50%,#1a1114 100%)"},
+  qingmingwp:{name:"青冥夜", css:"linear-gradient(160deg,#0d1428 0%,#16233f 50%,#0a0f1e 100%)"},
+  zhuyingwp: {name:"竹影深", css:"linear-gradient(160deg,#0c1712 0%,#17301f 50%,#0a130e 100%)"},
+  ziweiwp:   {name:"紫微垣", css:"linear-gradient(160deg,#16102b 0%,#261b4d 50%,#110c21 100%)"},
   paper:     {name:"宣纸纹", css:"linear-gradient(160deg,#f7f2e4 0%,#efe6cf 55%,#f3ecd9 100%)"},
   celadon:   {name:"青瓷釉", css:"linear-gradient(160deg,#edf3ec 0%,#dfeadb 55%,#e7efe3 100%)"},
   skyqing:   {name:"天青冻", css:"linear-gradient(160deg,#ecf2f6 0%,#d9e6ee 55%,#e4edf3 100%)"},
