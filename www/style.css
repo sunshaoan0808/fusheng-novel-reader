@@ -1374,6 +1374,8 @@ button.charcard-hit:active{transform:none !important;}
 .themecard .fprev{font-size:calc(19px * var(--fs)); line-height:1.35; margin-bottom:4px; color:var(--ink);}
 .themecard{flex:1 1 28%; border:1px solid var(--line); border-radius:var(--r-s); padding:10px 6px;
   background:var(--card); cursor:pointer; text-align:center;}
+/* 主题卡区固定三列宽：夜间 7 套时末行孤卡不再被 flex 拉满整行（2026-12-16） */
+#themecardsbox .themecard{max-width:calc((100% - 20px) / 3);}
 .themecard.on{border-color:var(--gold-deep); background:var(--gold-a08);}
 .themecard .dots{display:flex; gap:5px; justify-content:center; margin-bottom:6px;}
 .themecard .dot{width:16px; height:16px; border-radius:50%; border:1px solid rgba(0,0,0,.35);}
@@ -1712,6 +1714,11 @@ html[data-theme="qingci"]{ --simbar-bg:#33473a; }
 html[data-theme="tianqing"]{ --simbar-bg:#2f4553; }
 html[data-theme="taoyao"]{ --simbar-bg:#54302a; }
 html[data-theme="qiuxiang"]{ --simbar-bg:#4d4520; }
+/* 2026-12-16 新增夜间皮肤：世界条底色跟随各自色相，不再一律暖褐 */
+html[data-theme="qingming"]{ --simbar-bg:#1a2745; }
+html[data-theme="zhuying"]{ --simbar-bg:#17301f; }
+html[data-theme="ziwei"]{ --simbar-bg:#261b4d; }
+html[data-theme="xuanmo"]{ --simbar-bg:#1c1c1f; }
 .simbar .simchip{flex:none}
 /* 兜底：即使 JS 量高为 0，沉浸式下世界条本身也必须移出视口 */
 body.chatmode.immersive #simbar{ transform:translateY(-105%); }
@@ -2275,15 +2282,17 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .wirechip.cg{color:#5d3a6e;border-color:#a37fc0;background:rgba(163,127,192,.14);}
 /* 兜底 info 款（未来新增 kind）在深色主题也走浅字版, 与 .check 同口径,
  * 避免半透明白底压深壁纸时约 2:1 的低对比静默上线。 */
-html[data-theme="moye"] .wirechip, html[data-theme="songyan"] .wirechip, html[data-theme="jiangxia"] .wirechip{
+html:not([data-light="1"]) .wirechip{
   color:#d8cdb5;border-color:var(--bar-gold-light);background:rgba(255,255,255,.10);}
 /* 深色主题修正(2026-11-23 对比度排查): 上面三款是按浅底定的深字, 深色主题下
- * 结算条直接坐在深色壁纸上, 深字沉底看不清。深色 3 套主题换浅字版。 */
-html[data-theme="moye"] .wirechip.favor, html[data-theme="songyan"] .wirechip.favor, html[data-theme="jiangxia"] .wirechip.favor{
+ * 结算条直接坐在深色壁纸上, 深字沉底看不清。深色主题换浅字版。
+ * 2026-12-16: 选择器由枚举 3 套深色 id 改为 :not([data-light]) 按明暗判定,
+ * 新增夜间皮肤自动覆盖, 不再漏接线。 */
+html:not([data-light="1"]) .wirechip.favor{
   color:#eec27f;border-color:#a97c2e;background:rgba(216,178,90,.16);}
-html[data-theme="moye"] .wirechip.check, html[data-theme="songyan"] .wirechip.check, html[data-theme="jiangxia"] .wirechip.check{
+html:not([data-light="1"]) .wirechip.check{
   color:#a8c8de;border-color:#5f7f95;background:rgba(125,157,181,.16);}
-html[data-theme="moye"] .wirechip.cg, html[data-theme="songyan"] .wirechip.cg, html[data-theme="jiangxia"] .wirechip.cg{
+html:not([data-light="1"]) .wirechip.cg{
   color:#cfa9e8;border-color:#7d5f95;background:rgba(163,127,192,.16);}
 .stagechip{display:inline-flex;align-items:center;gap:5px;flex:none;
   padding:2px 8px 2px 3px;border-radius:var(--r-full);border:1px solid var(--gold-deep);background:rgba(255,255,255,.35);}
@@ -2294,13 +2303,13 @@ html[data-theme="moye"] .wirechip.cg, html[data-theme="songyan"] .wirechip.cg, h
 .stagename{font-size:calc(11px * var(--fs));font-weight:600;}
 .stageexpr{font-size:calc(10px * var(--fs));color:var(--ink-faint);}
 /* 深色主题：阶段芯片跟随世界条恒定深底浅字（旧白底 .35 在深褐条上变中灰，浅字仅约 1.9:1） */
-html[data-theme="moye"] .stagechip, html[data-theme="songyan"] .stagechip, html[data-theme="jiangxia"] .stagechip{
+html:not([data-light="1"]) .stagechip{
   background:rgba(0,0,0,.30);border-color:color-mix(in srgb, var(--simbar-gold) 45%, transparent);color:var(--simbar-ink);}
-html[data-theme="moye"] .stagechip .stagename, html[data-theme="songyan"] .stagechip .stagename, html[data-theme="jiangxia"] .stagechip .stagename{
+html:not([data-light="1"]) .stagechip .stagename{
   color:var(--simbar-ink);}
-html[data-theme="moye"] .stagechip.on, html[data-theme="songyan"] .stagechip.on, html[data-theme="jiangxia"] .stagechip.on{
+html:not([data-light="1"]) .stagechip.on{
   background:rgba(216,178,90,.24);border-color:var(--simbar-gold);}
-html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[data-theme="jiangxia"] .stageexpr{
+html:not([data-light="1"]) .stageexpr{
   color:var(--simbar-dim);}
 
 /* ================= v40 UI 美化一轮 =================
