@@ -1549,7 +1549,7 @@ __backAction = null;
   <div class="hint">看图写卡：选一张没有内嵌卡片数据的图片，AI 识别图中人物并写成角色卡（一图多人会自动拆成多张）。需要 vision 模型。</div>
   <div id="impList" style="margin-top:8px">${importedListHTML()}</div></div>
   <h2 class="sec">最近穿越</h2>
-  <div>${recents.length ? recents.map(travRecentHTML).join("") : `<div class="empty-illust"><img src="bg/empty_state.jpg" alt=""><div>还没有穿越过，从上面选一种模式开始吧</div></div>`}</div>
+  <div>${recents.length ? recents.map(travRecentHTML).join("") : uiEmptyState({title:"还没有穿越记录", reason:"第一次穿越还没开始，选一本书就能进入角色和开场。", primaryLabel:"一键魂穿开局", primaryAction:"goldenPickBook()", secondaryLabel:"导入角色卡", secondaryAction:"travImport()", icon:"穿"})}</div>
   <input type="file" id="travFile" accept=".png,.json" style="display:none" onchange="travImportFile(this)">
   <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
   window.scrollTo(0,0);
@@ -1657,7 +1657,7 @@ function plotlinePickBook(){
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
     + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
       <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`)
+      : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"}))
     + cardSec;
   window.scrollTo(0,0);
 }
@@ -1675,7 +1675,7 @@ function plotlinePickStage(runId){
         <div class="meta">${prog}${s.finished?' · <span class="badge">已走完</span>':(s.resumable?' · <span class="badge">继续</span>':"")}</div>
         ${s.description?`<div class="st pls-syn">${esc(s.description)}</div><button class="pls-more" onclick="event.stopPropagation();plotlineStageToggle(this)">详情</button>`:""}
         ${s.finished?`<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="event.stopPropagation();plotlineRestartStage('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">🔄 重走这一幕</button></div>`:""}</div><div class="tm-go">›</div></div></div>`; }).join("")
-        : `<div class="empty">该书暂无导演分幕数据</div>`);
+        : uiEmptyState({title:"该书暂无导演分幕数据", reason:"这本书的世界卡还没有整理出可推进的剧情幕。", primaryLabel:"返回选书", primaryAction:"plotlinePickBook()", secondaryLabel:"回到穿越", secondaryAction:"showTraverse()", icon:"幕"}));
     /* 梗概没超过两行的卡不给「详情」：展开无东西可看，按钮藏掉 */
     view.querySelectorAll(".pls-syn").forEach(el=>{
       if(el.scrollHeight <= el.clientHeight + 2){
@@ -1782,7 +1782,7 @@ function goldenPickBook(){
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
       <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`);
+      : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
   window._goldenRuns = runs;
   window.scrollTo(0,0);
 }
@@ -2300,7 +2300,7 @@ function bodyPickWorld(){
     <div class="card card--tap" onclick="bodyIdentity('${jq(w.kind)}','${jq(w.id)}')">
       <div class="name">${esc(w.name)}</div><div class="meta">${esc(w.sub)}</div>
       ${w.kind==="card"?`<button class="linkbtn" style="margin-top:4px" onclick="event.stopPropagation();travWorldComplete('${jq(w.kind)}','${jq(w.id)}')">${icon("scroll",12)} AI 补完这个世界</button>`:""}
-    </div>`).join("") : `<div class="empty">还没有可用世界：先导入角色卡，或等蒸馏任务产出</div>`}
+    </div>`).join("") : uiEmptyState({title:"还没有可用世界", reason:"肉身穿越需要一本书或一张角色卡作为进入的世界。", primaryLabel:"导入角色卡", primaryAction:"travImport()", secondaryLabel:"去书架", secondaryAction:"setNav('product')", icon:"界"})}
   <div style="height:40px"></div>`;
   window.scrollTo(0,0);
 }

@@ -635,8 +635,7 @@ function studyRouteRenderCourses(){
     + `<button type="button" class="study-route-chip${filter === "all" ? " on" : ""}" onclick="studyRouteSetFilter('all')">全部</button></div>`
     + `<div class="study-route-acts"><button type="button" class="study-route-link" onclick="openStudy('goal')">更多目标 · 创作 / 备课 / 习惯 ›</button></div>`;
   html += shown.length ? shown.map(studyRouteCourseCardHTML).join("")
-    : `<div class="empty">还没有课程。<br><span style="font-size:calc(12px * var(--fs))">先导入一本自己的书，或从本地样课开始。</span></div>`
-      + `<div class="study-route-acts"><button class="btn" type="button" onclick="openStudy('classroom',{courseId:'doe-interaction'})">从本地样课开始</button></div>`;
+    : uiEmptyState({title:"还没有同修课程", reason:"先导入一本自己的书，或从本地样课开始学习。", primaryLabel:"从本地样课开始", primaryAction:"openStudy('classroom',{courseId:'doe-interaction'})", secondaryLabel:"回到书架", secondaryAction:"setNav('product')", icon:"学"});
   html += `</div>`;
   studyRouteTitle("同修", "课程");
   studyRouteMount(html);

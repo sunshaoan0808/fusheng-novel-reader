@@ -772,6 +772,9 @@ function studyCoursesHTML(){
     if(!c.builtin) h += `<button class="study-course-del" type="button" aria-label="删除课程 ${esc(c.title)}" onclick="studyDeleteCourse('${jq(c.id)}')">删除</button>`;
     h += `</div>`;
   });
+  if(!list.length){
+    h += uiEmptyState({title:"还没有同修课程", reason:"先导入一本自己的书，或从本地样课开始学习。", primaryLabel:"从本地样课开始", primaryAction:"openStudy('classroom',{courseId:'doe-interaction'})", secondaryLabel:"导入教材", secondaryAction:"studyImportStart()", icon:"学"});
+  }
   return h + `</div>`;
 }
 
