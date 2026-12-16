@@ -58,6 +58,9 @@ const t = (name, ok, extra) => ok ? pass++ : (fail++, console.log("FAIL:", name,
   const b=T.buildMessages(s,{history:[],memory:""},{maxContext:8192});
   const all=b.messages.map(x=>x.content).join("\n");
   t("魂穿叙事边界注入", all.includes("玩家就是夏文嘉") && all.includes("旁白只写环境"), all);
+  t("魂穿同一角色(身份段)", all.includes("玩家扮演的是「夏文嘉」") && all.includes("不是旁观者或另一个来客"), all);
+  t("魂穿禁第三方并存", all.includes("不得把夏文嘉写成与「你」并存的另一个角色") && all.includes("与「你」是同一个人"), all);
+  t("魂穿卡片第三人称描述归玩家", all.includes("全都指玩家本人扮演的「夏文嘉」"), all);
 }
 
 console.log("consistency-fix:", pass, "pass,", fail, "fail");

@@ -413,7 +413,8 @@ function soulNarratorInstr(trav){
 var cn = (trav && trav.charName) || "魂穿角色";
 return TRAV_NARRATOR_INSTR + "\n【魂穿叙事边界·最高优先级】玩家就是" + cn + "，不是旁观者或另一个来客。" +
 "旁白只写环境变化与其他人物的言行/反应；绝不重演、补写或推断玩家（" + cn + "）的动作、表情、心理、决定、感受或台词。" +
-"玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。";
+"玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。" +
+" 全文里「" + cn + "」与「你」是同一个人：不得把" + cn + "写成在场的第三方或第二个角色，也不得让任何 NPC 同时面对「你」和「" + cn + "」两个人；叙事称呼玩家统一用「你」（出现名字时也只指同一个玩家本人）。";
 }
 /* ST 预设 marker 小工具（与 prompt.js 的 _stMarkerIndex/_stHasMarker 同义，
  * 那边是私有的，穿越分支自己留一份，避免跨模块改导出面）。 */
@@ -447,7 +448,8 @@ var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
-var desc = ["你是" + cn + "。", bible.bg, core ? "【核心人设】\n" + core : ""]
+var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+  bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
 var ap = P.renderFields(card, P.LAYERS.appearance);
@@ -664,9 +666,9 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0){
 if(trav.entryPlace) entryParts.push("地点：" + trav.entryPlace);
 if(trav.entryEvent) entryParts.push("事件：" + trav.entryEvent);
 if(entryParts.length) situation += "\n【开局设定】" + entryParts.join("；");
-return "「你的身份」你是" + trav.charName + "，玩家本人正在扮演 TA。\n" +
-"守则：你能做的只有" + trav.charName + "能做的，你知道的只有" + trav.charName +
-"知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色。\n" +
+return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」——玩家本人就是 TA，不是旁观者或另一个来客；下文关于" + trav.charName + "的一切人设描述都指玩家本人这一个角色。\n" +
+"守则：玩家能做的只有" + trav.charName + "能做的，能知道的只有" + trav.charName +
+"知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色；不得把" + trav.charName + "写成与「你」并存的另一个角色/第三方。\n" +
 "「当前处境」" + situation;
 }
 if(trav.mode === "plotline"){
@@ -796,6 +798,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
