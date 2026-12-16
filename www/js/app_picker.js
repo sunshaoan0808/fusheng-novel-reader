@@ -359,11 +359,22 @@ b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = 
 b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
-/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节） */
+/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节）
+ * 转场性能：这里在 view.innerHTML 刚落地、消息尚未渲染时同步读 getBoundingClientRect，
+ * 会强制整页样式+布局（手机档 x6 实测 250~360ms，且渲染消息后还要再布局一次）。
+ * 锚点只在滚离底部才显示，推迟到空闲帧量即可，不参与首帧关键路径。 */
+const measureChatbarH = ()=>{
+  try{
+    if(!document || !document.documentElement) return;
+    const cb = document.querySelector(".chatbar");
+    if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 try{
-  const cb = document.querySelector(".chatbar");
-  if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof requestIdleCallback === "function") requestIdleCallback(measureChatbarH, {timeout:400});
+  else if(typeof setTimeout === "function") setTimeout(measureChatbarH, 60);
+  else measureChatbarH();
+}catch(e){ measureChatbarH(); }
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");

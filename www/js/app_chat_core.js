@@ -861,10 +861,26 @@ CHAT = {runId:f.runId, name:f.name};
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
 /* 本地口味：常聊角色（单聊）。30 分钟内重复进聊由引擎去重；只写本机偏好。 */
 try{ if(typeof prefRecordChar === "function") prefRecordChar(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热：导演编排可用原著蓝图，fire-and-forget */
+try{
+  const _wcRun = CHAT.runId;
+  /* 世界卡动态 script 解析在手机档 x6 实测可占 1.5s+ 主线程任务；图片预热同理。
+   * 两者都推迟到首帧绘制后再做，不和进聊首帧抢主线程。 */
+  const __afterFirstPaint = (fn)=>{
+    if(typeof requestAnimationFrame === "function"){
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }));
+    }else if(typeof setTimeout === "function") setTimeout(fn, 60);
+    else fn();
+  };
+  __afterFirstPaint(()=>{ warmChatMedia(); });
+  __afterFirstPaint(()=>{
+    if(!__navGone() && _wcRun && CHAT.runId === _wcRun) loadWorldcard(_wcRun);
+  });
+}catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热：导演编排可用原著蓝图，fire-and-forget */
 let memN = 0;
 try{ const mst = RP_MEM.get(CHAT.runId, CHAT.name); memN = (mst && mst.short ? mst.short.length : 0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免先闪默认图/连环 pop-in */
+/* 壁纸两份 IDB 读并行等；聊天图片预热（解码 275KB 背景+立绘，手机档 x6 实测
+ * 150-200ms 且解码任务会占主线程拖慢首帧）与世界卡脚本预热改到首帧绘制后执行。 */
+await Promise.all([warmWallpaper(), warmGlobalWall()]);
 if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 /* 消息操作发现性：首次进聊天提示一次"点一下消息有更多操作"（只弹一次口径不变；
  * 载体换成 showMsgToolsTip 的页内元素，不再用会跨页残留的通用 toast） */
@@ -938,7 +954,7 @@ try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }cat
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
-renderChat(true); /* 首屏新 #chatlog 必在底部：显式 forceBottom，免 chatNearBottom 同步布局 */
+renderChat(true, {deferScroll:true}); /* 首屏新 #chatlog 必在底部：显式 forceBottom；滚动落到底推迟到首帧前 rAF，避免同步读 scrollHeight 强制整页布局 */
 try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();

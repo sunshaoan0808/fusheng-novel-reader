@@ -628,6 +628,8 @@ try{ document.addEventListener("visibilitychange",()=>{ if(document.hidden && TW
  * 发一条消息的流程会调 renderChat 3+ 次（用户消息入库后 / AI 入库后 / finally），
  * 其中多次传入的是同一份历史；原先每次都 md() 逐条解析 + 整体替换 innerHTML。 */
 let __chatRenderSig = null;
+/* 转场分批上屏代次：新的整页重建自增，旧批次的 idle 回调据此作废。 */
+let __chatBatchGen = 0;
 function chatRenderSig(k, h){
 const parts = [k, CHAT.mode||"", SEARCH.active ? (SEARCH.q||"") : "", (SEARCH.cur|0)];
 for(let i=0;i<h.length;i++){
@@ -721,7 +723,7 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
-function renderChat(forceBottom){
+function renderChat(forceBottom, opts){
 const _k = chatHistKey();
 /* 打字机准入：这个聊天在本会话是否已经被渲染过（即用户正看着它时新消息才配逐字播）。
  * 首次渲染（刚打开这个聊天）一律全文直出——进门重播就是用户实报的「打开就狂闪」。 */
@@ -740,6 +742,7 @@ if(_sig === __chatRenderSig && !(_domFresh && h.length)){
 }
 twStop(); /* 真重建才取消旧帧；签名相同的重复刷新保留正在揭示的全文进度。 */
 __chatRenderSig = _sig;
+const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
@@ -780,7 +783,7 @@ __motionSeenMessages.set(_k, motionSeen);
 let __arcBtn = "";
 try{ if(typeof RP_CHATARC !== "undefined" && RP_CHATARC) __arcBtn = RP_CHATARC.buttonHTML(_k) || ""; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
-log.innerHTML = __arcBtn + h.map((m, idx)=>{
+const __renderOne = (m, idx)=>{
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
 /* 推剧情触发注记：居中显示，不占气泡 */
 if(m.pushNote){
@@ -909,13 +912,71 @@ const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefine
 return __sep + `<div class="msg${newMids.has(m.mid || m.id || String(idx)+"|"+(m.ts||"")) ? " msg-new" : ""}${m.mid && m.mid === __twSettledMid ? " msg-noanim" : ""} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
-}).join("") || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+};
+/* 转场分批上屏（手机档 x6 实测 80 条消息同步构建+布局 ~600ms）：首帧只同步
+ * 渲染最近 30 条，其余历史按 30 条一批走空闲帧 prepend；插旧消息时若原本贴底
+ * 则保持贴底，若在看历史则按新增高度补偿 scrollTop，避免视口跳动。 */
+const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out += __renderOne(h[i], i); return out; };
+const __INITIAL_MSGS = 30, __BATCH_MSGS = 30;
+const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
+log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
+|| `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+if(__firstFrom > 0){
+  const __logRef = log;
+  const __queueBatch = (fn)=>{
+    /* 等首帧画完再补旧消息：requestIdleCallback 可能抢在首帧绘制前触发，
+     * 在 CPU 节流下把剩余批次塞进首帧，等于没分批。双 rAF 确保首帧先落屏。 */
+    if(typeof requestAnimationFrame === "function"){
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
+        else if(typeof setTimeout === "function") setTimeout(fn, 0);
+        else fn();
+      }));
+    }else if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
+    else if(typeof setTimeout === "function") setTimeout(fn, 50);
+    else fn();
+  };
+  const __fillOlder = (end)=>{
+    if(__batchGen !== __chatBatchGen) return;
+    const l = document.getElementById("chatlog");
+    if(!l || l !== __logRef || l.isConnected === false) return;
+    const from = Math.max(0, end - __BATCH_MSGS);
+    const html = __buildRange(from, end);
+    if(!html) return;
+    let prevH = 0, prevTop = 0, prevClient = 0, near = false;
+    try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    try{
+      const delta = l.scrollHeight - prevH;
+      markProgScroll();
+      if(near) l.scrollTop = l.scrollHeight;
+      else if(delta > 0) l.scrollTop = prevTop + delta;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(from > 0) __queueBatch(()=>__fillOlder(from));
+  };
+  __queueBatch(()=>__fillOlder(__firstFrom));
+}
 renderCtxBar();
 /* 输入行常驻「↻ 重生」跟着最后一条消息走（2026-12-08）：删/改消息后 renderChat 不会重建
  * .chatbar（重建会吞输入草稿），只同步那个钮的可用态。 */
 try{ if(typeof refreshRegenEntry === "function") refreshRegenEntry(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(CHAT.mode==="group") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 群聊立绘跟随最近发言者 */
-if(stick){ markProgScroll(); log.scrollTop = log.scrollHeight; }
+if(stick){
+  markProgScroll();
+  if(opts && opts.deferScroll && typeof requestAnimationFrame === "function"){
+    /* 进聊首屏：同步读 scrollHeight 会强制布局刚插入的消息（手机档 x6 实测
+     * 30 条 ~300ms），推迟到首帧 rAF 内滚到底，首帧绘制前落定不影响观感。 */
+    requestAnimationFrame(()=>{
+      try{
+        if(!log || log.isConnected === false) return;
+        markProgScroll();
+        log.scrollTop = log.scrollHeight;
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    });
+  }else{
+    log.scrollTop = log.scrollHeight;
+  }
+}
 renderWsBar();
 renderSimBar();
 try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
