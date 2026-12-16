@@ -2626,11 +2626,19 @@ async function sendTraverse(travId, text, opts){
     } else if(typeof RP_TRAVERSE.hasPlayerAction === "function" && RP_TRAVERSE.hasPlayerAction(reply)){
       _oocHit = {id: "user-action", reason: "替玩家行动/说话"};
     }
-    if(_oocHit && _oocHit.id === "user-action"){
+    /* 2026-12-15 魂穿归属硬守卫 (所有剧本通用): 旁白把玩家扮演的角色写成第三人称
+     * (引号外出现角色本名) → 触发同款重写, 不许"你和角色两个主体"混着写。 */
+    if(!_oocHit && trav.mode === "soul" && typeof RP_TRAVERSE.soulSplitCheck === "function"){
+      _oocHit = RP_TRAVERSE.soulSplitCheck(RP_TRAVERSE.parseWsBlock(reply).clean || reply, trav.charName || "");
+    }
+    if(_oocHit && (_oocHit.id === "user-action" || _oocHit.id === "soul-split")){
       try{
+        var _fixInstr = (_oocHit.id === "soul-split")
+          ? "（刚才那段把玩家扮演的角色写成了第三人称/另一个人。玩家就是「" + (trav.charName || "该角色") + "」，与你叙事里的「你」是同一个人。请重写：旁白称呼玩家一律用「你」，不得把" + (trav.charName || "该角色") + "写成在场的第三方或第二个角色，也不要让 NPC 同时面对「你」和该角色两个人；保留剧情推进，仍按原格式输出正文与 <ws>。）"
+          : "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）";
         var _fixMsgs = b.messages.concat([
           {role: "assistant", content: reply},
-          {role: "user", content: "（刚才那段替玩家行动/说话/做决定了，出戏了。请重写这一段：只写环境与其他人物，绝不描写玩家动作、台词、心理或决定，不替玩家执行打算或消费，不凭空给玩家物品钱财；保留剧情推进，仍按原格式输出正文与 <ws>。）"}
+          {role: "user", content: _fixInstr}
         ]);
         var _fixedReply = await RP_NET.complete(cfg, _fixMsgs, opts.temperature);
         if(_fixedReply && String(_fixedReply).trim() && String(_fixedReply).trim() !== "(空回复)"){
