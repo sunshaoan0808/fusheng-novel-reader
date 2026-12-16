@@ -46,14 +46,14 @@ ${chatBgHTML()}
 <div class="drawer" id="drawer">
 <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);openSaves()"><span class="dtile-ic" aria-hidden="true">${icon("save",20)}</span><span class="dtile-lb">平行存档</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button><button class="dtile" onclick="toggleDrawer(false);plotEditor()"><span class="dtile-ic" aria-hidden="true">${icon("book-open",20)}</span><span class="dtile-lb">剧情线</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')"><span class="dtile-ic" aria-hidden="true">${icon("books",20)}</span><span class="dtile-lb">世界书</span></button></div>
 <h3>主持控场</h3>
-<div class="hint" style="margin:0 0 6px">首版一次只生成一位角色。点名字安排下一位；停止会取消在飞生成，恢复不会自动发言。</div>
+<div class="hint" style="margin:0 0 6px">一次只生成一位角色。点名字指定下一位；不点名时按发言欲自动举手一位（禁言者不举手，@谁谁优先）。停止会取消在飞生成，恢复不会自动续话。</div>
 <div class="btnrow" style="margin-bottom:8px"><button class="btn ghost" onclick="stopGroupHost()">⏹ 停止</button><button class="btn ghost" onclick="resumeGroupHost()">▶ 恢复</button></div>
 <h3>发言顺序</h3>
 <div class="povrow" style="margin-bottom:6px">
 <button class="povchip ${gorder==="natural"?"on":""}" onclick="setGroupOrder('natural')">${icon("dice")} 自然发言</button>
 <button class="povchip ${gorder==="list"?"on":""}" onclick="setGroupOrder('list')">${icon("repeat")} 按序轮流</button>
 </div>
-<div class="hint" style="margin:0 0 4px">自然：被点名者优先，其余按发言欲随机加入，一轮最多 3 人依次发言</div>
+<div class="hint" style="margin:0 0 4px">自然：没点名时按发言欲随机举手一位（文本里 @谁、谁优先）；按序轮流：轮到名单下一位。点名指定的人永远优先于举手。</div>
 <h3>群聊成员 · 点名字定下一个人说</h3>
 ${ms.map(n=>{const tv=RP_GROUP.getTalk(CHAT.runId,n);
 const muted = RP_GROUP.isMuted(CHAT.runId, n);
@@ -143,7 +143,7 @@ RP_GROUP.setMuted(CHAT.runId, n, on);
 rpToast(on ? ("已禁言 " + n + "（点头像指定可临时让 TA 说）") : ("已解禁 " + n));
 showChat();
 };
-window.toggleAutoGroup = ()=>{ rpToast("首版主持只支持手动控场；请点名一人后发送"); };
+window.toggleAutoGroup = ()=>{ rpToast("不点名时角色会自动举手一位；点名字可指定下一位说"); };
 window.stopGroupHost = ()=>{
   if(typeof RP_GROUP_HOST === "undefined") return;
   try{ abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

@@ -956,9 +956,32 @@ const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOS
 if(isGroupHost){
   const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
   const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
-  const nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  let nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  let __volunteer = null;
   if(!nextMember){
-    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被“未点名”前置校验吞掉。 */
+    /* 2026-12-15: 主持模式允许主动举手 —— 抽屉点头名 / 文本 @名字优先;
+     * 没人被点名时, 自然发言按发言欲(禁言不进池, planSpeakers 内部含"被 @ 者优先"),
+     * 按序轮流则取 list 下一位; 全员禁言才提示没有可发言者。 */
+    try{
+      const gkey = CHAT.members.slice().sort().join("_");
+      const mutedMap = (typeof RP_GROUP.mutedMapFor === "function") ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      let lastSp = null;
+      for(let i=h.length-1;i>=0;i--){ if(h[i] && h[i].role==="assistant" && h[i].speaker){ lastSp = h[i].speaker; break; } }
+      let pick = null;
+      if(RP_GROUP.getOrder(CHAT.runId, gkey) === "list"){
+        pick = RP_GROUP.nextInList(CHAT.members, lastSp, mutedMap);
+      }else{
+        const sp = RP_GROUP.planSpeakers(text, CHAT.members, RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers:1, muted:mutedMap});
+        pick = sp && sp[0];
+      }
+      if(pick){
+        nextMember = hs.members.find(m=>m.name === pick || m.actorId === "cast:" + pick);
+        if(nextMember) __volunteer = pick;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!nextMember){
+    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被前置校验吞掉。 */
     if(meta.eventId && typeof RP_GROUP_HOST.isAccepted === "function" && RP_GROUP_HOST.isAccepted(k, meta.eventId)){
       const duplicate = await RP.sendGroupHost(CHAT.runId, CHAT.members, null, text,
         {eventId: meta.eventId, history:h, cfg:cfg,
@@ -966,11 +989,12 @@ if(isGroupHost){
       setStreaming(false);
       return duplicate;
     }
-    setStreaming(false); rpToast("请先在群聊抽屉点名一位角色"); return false;
+    setStreaming(false); rpToast("群里现在没有可发言的角色（可解禁或点名）"); return false;
   }
   speakers = [nextMember.name];
   CHAT.forcedSpeaker = null;
   STREAM_SPEAKER = speakers[0];
+  if(__volunteer) rpToast("没有点名，" + __volunteer + " 举手发言");
 }
 if(isGroup && !isGroupHost){
   /* 兼容旧入口：没有主持模块时仍走旧单轮选人，但不会影响主持首版。 */
