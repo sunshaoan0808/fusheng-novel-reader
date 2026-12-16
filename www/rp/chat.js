@@ -573,8 +573,14 @@ function promptWorldbook(run, runId, card, name, gateCi){
       return [s.title || "", s.summary || "", (s.key_events || []).join(" ")].join(" ");
     }).join(" ");
     out = out.filter(function(e){
-      var kws = (e.trigger_keywords || []).concat([e.title || ""]);
-      return kws.some(function(k){ return k && String(k).trim() && known.indexOf(String(k).trim()) >= 0; });
+      var kws = (e.trigger_keywords || []);
+      var titleHit = e.title && known.indexOf(String(e.title)) >= 0;
+      var hits = 0;
+      for(var i = 0; i < kws.length; i++){
+        var k = String(kws[i] || "").trim();
+        if(k && k.length >= 2 && known.indexOf(k) >= 0) hits++;
+      }
+      return titleHit || hits >= 2;
     });
   }
   return out;
@@ -1592,7 +1598,7 @@ async function send(runId, name, text, opts){
   var portEnrich = {text:"", hits:[], banned:[]};
   var favTier = null;
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
@@ -1618,7 +1624,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wsText = "";
   try{
-    if(typeof RP_WORLDSIM !== "undefined"){
+    if(typeof RP_WORLDSIM !== "undefined" && !(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0)){
       wsText = RP_WORLDSIM.renderPrompt(wsId, wsHint);
       if(wsText && b.messages.length && b.messages[0].role === "system")
         b.messages[0].content += "\n\n" + wsText;
@@ -2293,7 +2299,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(!opts.hostMode && typeof RP_WORLDSIM !== "undefined" && typeof groupKey !== "undefined"){
       wsIdG = groupKey(runId, members); wsHintG = {novel: run.novel};
-      var wsTextG = RP_WORLDSIM.renderPrompt(wsIdG, wsHintG);
+      var wsTextG = (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? "" : RP_WORLDSIM.renderPrompt(wsIdG, wsHintG);
       if(wsTextG && b.messages.length && b.messages[0].role === "system")
         b.messages[0].content += "\n\n" + wsTextG;
     }

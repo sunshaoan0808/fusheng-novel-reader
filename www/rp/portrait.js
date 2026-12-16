@@ -106,7 +106,20 @@ function detect(text, history){
  * 传入（RP_WIRING.favorTier）；不传 gates 时不设门（其余调用方行为不变）。 */
 var GATED_FIELDS = {self_cognition:"inner", inner_conflict:"inner",
   private_self:"deep", disguise_switch:"deep"};
-function enrich(card, text, history, budget, gates){
+function gateByCut(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number" || !/ch\d+/.test(s)) return s;
+  var segs = s.replace(/([；;。])/g, "$1\n").split("\n"), kept = [], seen = false;
+  segs.forEach(function(seg){
+    var ms = seg.match(/ch(\d+)/g);
+    if(!ms){ if(!seen && seg.trim()) kept.push(seg); return; }
+    seen = true;
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(String(x).replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut) kept.push(seg);
+  });
+  return kept.join("").replace(/[；;、\s]+$/g, "").trim();
+}
+function enrich(card, text, history, budget, gates, cut){
   var out = {text:"", hits:[], banned:[]};
   try{
     if(!(budget > 0)) budget = PROMPT_BUDGET;
@@ -131,6 +144,8 @@ function enrich(card, text, history, budget, gates){
         var v = fields[fn];
         if(v == null) continue;
         v = String(v).replace(/\s+/g, " ").trim();
+        if(typeof cut === "number") v = gateByCut(v, cut);   /* 2026-12-16 章节门 */
+        if(!v) continue;
         if(!v) continue;
         var score = 0;
         for(var q=0;q<kw.length;q++) if(v.indexOf(kw[q]) >= 0) score++;
@@ -147,6 +162,7 @@ function enrich(card, text, history, budget, gates){
     var bans = [];
     if(packs.indexOf("conflict") >= 0){
       var rl = fields["ooc_redline"];
+      if(typeof cut === "number" && rl != null) rl = gateByCut(rl, cut);
       if(rl != null){
         var parts = String(rl).split(/[；;]/);
         for(var b=0;b<parts.length;b++){
