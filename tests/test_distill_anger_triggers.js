@@ -15,5 +15,9 @@ t("field_utilization 登记 anger_triggers 消费者", fs.readFileSync("tests/te
 t("distill_plot 导出 buildCharEvents/eventsUpTo", /buildCharEvents: buildCharEvents/.test(rd("rp/distill_plot.js")) && /eventsUpTo: eventsUpTo/.test(rd("rp/distill_plot.js")));
 t("DATA_KEYS 登记 timeline/char_events", /"timeline", "char_events"/.test(rd("rp/distill_package.js")));
 t("distill_ui 保存 char_events", /saveData\(run\.pkgId, "char_events"/.test(rd("rp/distill_ui.js")));
+t("findCard 把 char_events 挂到蒸馏卡 _charEvents", /dcard\._charEvents = ce/.test(rd("rp/chat.js")));
+t("prompt.js 渲染关键事件段", /function keyEventsText/.test(rd("rp/prompt.js")) && /keyEventsText\(card\)/.test(rd("rp/prompt.js")));
+t("worldline 时间线阶段门", /timelineLines\(run, names, stage\)/.test(rd("rp/worldline.js")));
+t("档案页展示关键事件", /关键事件<\/h2>/.test(rd("js/app_character.js")) && /_charEvents/.test(rd("js/app_character.js")));
 console.log(`distill_anger_triggers: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

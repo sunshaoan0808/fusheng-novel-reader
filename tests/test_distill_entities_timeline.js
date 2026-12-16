@@ -88,6 +88,11 @@ t("人物级关键事件按 characters 拆", (ce["林远"] || []).length === 1 &
 t("人物事件带阶段/证据/块号", ce["林远"][0].stage === "early" && ("evidence" in ce["林远"][0]) && ce["林远"][0].chunk_id === "c1");
 t("阶段门 eventsUpTo 只保留早期", PLOT.eventsUpTo(tl, "early").length === 2 && PLOT.eventsUpTo(tl, "early").every(e => e.stage === "early"));
 t("阶段门 eventsUpTo late 全量", PLOT.eventsUpTo(tl, "late").length === tl.length);
+/* ── 2026-12-16 worldline 阶段门 + prompt 关键事件 ── */
+const runS = { timeline: tl, sections: [{}, {}, {}] };
+t("stageFromChapter: idx0 early / idx2 late", WL._stageFromChapter(runS, 0) === "early" && WL._stageFromChapter(runS, 2) === "late");
+t("worldline 阶段门: early 不报后期事件", WL._timelineLines(runS, ["苏清禾"], "early").every(l => l.indexOf("铜钥匙的来历被揭开") < 0));
+t("worldline 阶段门: late 可报后期", WL._timelineLines(runS, ["苏清禾"], "late").some(l => l.indexOf("铜钥匙的来历被揭开") >= 0));
 
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
