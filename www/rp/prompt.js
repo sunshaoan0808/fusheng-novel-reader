@@ -596,7 +596,8 @@ function buildMessages(card, ctx, budget){
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
   else if(memTasks) memSeg = memTasks;
-  add("memory", memSeg ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "");
+  var memoryBlock = memSeg ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "";
+  add("memory", [memoryBlock, ctx.emotionText || ""].filter(Boolean).join("\n\n"));
   /* P0-3: 人物弧光段 (当前 timeline_stage, 无弧光卡为空) */
   add("arc", ctx.arc ? "【人物弧光】\n" + ctx.arc : "");
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由

@@ -1,0 +1,113 @@
+/* 情绪状态机 MVP：独立原创实现，仅借多层状态/轮后分类机制。
+ * 存储：nd_emotion_v1:<chatKey>；nd_emotion_on（缺省开启）。 */
+var RP_EMOTION = (function(){
+"use strict";
+var KEYS = ["平静","愉悦","兴奋","温柔","感激","怀念","忧虑","失落","悲伤","失望","愤怒","戒备","脆弱","羞赧"];
+var GRUDGES = ["愤怒","失望","戒备"];
+var pending = {}, epoch = 0;
+function enabled(){ try{ return localStorage.getItem("nd_emotion_on") !== "0"; }catch(_){ return true; } }
+function setEnabled(on){ epoch++; try{ localStorage.setItem("nd_emotion_on", on ? "1" : "0"); }catch(_){} }
+function clean(layers){
+  if(!Array.isArray(layers)) return [];
+  var out = [];
+  layers.forEach(function(l){
+    if(!l || KEYS.indexOf(l.emotion) < 0 || typeof l.intensity !== "number" || !isFinite(l.intensity)) return;
+    var n = {emotion:l.emotion, intensity:Math.max(0, Math.min(1, l.intensity)), cause:String(l.cause || "").replace(/[\r\n]/g," ").slice(0,120)};
+    var old = out.find(function(x){ return x.emotion === n.emotion; });
+    if(!old) out.push(n); else if(n.intensity >= old.intensity) Object.assign(old, n);
+  });
+  return out;
+}
+function top(layers){ return layers.sort(function(a,b){ return b.intensity - a.intensity; }).slice(0,3); }
+function load(key){
+  try{
+    var s = JSON.parse(localStorage.getItem("nd_emotion_v1:" + key) || "{}");
+    return {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
+  }catch(_){ return {layers:[], updated_at:0, turn:0}; }
+}
+function save(key, s){ try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){} return s; }
+function decay(layers){
+  return top(clean(layers).map(function(l){
+    l.intensity *= 0.85;
+    if(GRUDGES.indexOf(l.emotion) >= 0) l.intensity = Math.max(0.15, l.intensity);
+    return l;
+  }).filter(function(l){ return l.intensity >= 0.15; }));
+}
+function merge(oldLayers, newLayers){
+  var incoming = clean(newLayers);
+  // 固定表中只有「平静」代表明确恢复；表外「释怀」不作隐式别名。
+  var calm = incoming.some(function(l){ return l.emotion === "平静" && l.intensity >= 0.15; });
+  var old = clean(oldLayers).filter(function(l){ return !calm || GRUDGES.indexOf(l.emotion) < 0; });
+  return top(clean(old.concat(incoming)).filter(function(l){ return l.intensity >= 0.15; }));
+}
+function describe(layers){
+  return clean(layers).filter(function(l){ return l.intensity >= 0.15; }).map(function(l){
+    var tier = l.intensity >= 0.7 ? "强烈" : l.intensity >= 0.4 ? "明显" : "淡淡";
+    return l.emotion + "（" + tier + (l.cause ? "，因：" + l.cause : "") + "）";
+  }).join("、");
+}
+function format(layers){
+  var text = describe(layers);
+  return text ? "【当前情绪】" + text + "。语气与行为须与情绪相符，不得若无其事；情绪消退须有剧情理由（道歉/澄清/时间），不得无故恢复亲昵。" : "";
+}
+function inject(key){ return enabled() ? format(load(key).layers) : ""; }
+function prepare(key){
+  if(!enabled()) return "";
+  var s = load(key);
+  s.layers = decay(s.layers); s.turn++; s.updated_at = Date.now(); save(key,s);
+  return format(s.layers);
+}
+function parse(raw){
+  var text = typeof raw === "string" ? raw : raw && raw.content;
+  if(typeof text !== "string") return null;
+  try{
+    var m = text.match(/\{[\s\S]*\}/), obj = JSON.parse(m ? m[0] : text);
+    if(!obj || !Array.isArray(obj.layers)) return null;
+    return clean(obj.layers);
+  }catch(_){ return null; }
+}
+async function classify(key, history, cfg, options){
+  if(!enabled()) return;
+  options = options || {};
+  var snapshot = load(key), generation = epoch, token = {};
+  pending[key] = token;
+  var timer, ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  try{
+    // 与小助手口径一致：整体 resolve assist，不能只换 model 而沿用另一厂家的 key。
+    var c = typeof LLM !== "undefined" ? Object.assign({}, cfg || {}, LLM.resolve("assist"))
+      : Object.assign({}, cfg || {}, {model:(cfg && (cfg.asstModel || cfg.model)) || ""});
+    var recent = (history || []).filter(function(m){ return m && !m.ghost && !m.proactive && (m.role === "user" || m.role === "assistant"); }).slice(-4)
+      .map(function(m){ return {role:m.role, content:String(m.content || "").slice(-4000)}; });
+    var ms = [{role:"system", content:"你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}]}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。"},
+      {role:"user", content:JSON.stringify({recent:recent, current:snapshot})}];
+    var call = options.complete || function(){ return RP_NET.complete(c, ms, 0.1, null, {maxTokens:450, tag:"emotion", signal:ac ? ac.signal : undefined}); };
+    var raw = await Promise.race([Promise.resolve().then(function(){ return call(c,ms); }), new Promise(function(resolve){
+      timer = setTimeout(function(){ resolve(null); if(ac) ac.abort(); }, options.timeoutMs || 12000);
+    })]);
+    var layers = parse(raw);
+    if(layers === null || !enabled() || epoch !== generation || pending[key] !== token) return;
+    var current = load(key);
+    // 下一轮已开始/另一次分类已发起：迟到结果不得覆盖新的轮次。
+    if(current.turn !== snapshot.turn) return;
+    current.layers = merge(current.layers,layers); current.updated_at = Date.now(); save(key,current);
+  }catch(_){} finally{ clearTimeout(timer); if(pending[key] === token) delete pending[key]; }
+}
+function afterReply(key, history, cfg){
+  if(!enabled()) return;
+  // 不 await；网络分类的失败/超时完全静默。
+  void classify(key, history, cfg);
+}
+function settingsHTML(){
+  return '<div class="field"><label><input type="checkbox" style="width:auto" ' + (enabled() ? 'checked ' : '') + 'onchange="RP_EMOTION.setEnabled(this.checked)"> 情绪状态机</label><div class="hint">默认开；每轮后用小助手模型异步识别情绪，下一轮延续语气与芥蒂。关闭不分类、不注入，即时生效。</div></div>';
+}
+function show(){
+  var key = typeof chatHistKey === "function" ? chatHistKey() : "";
+  var s = load(key), text = describe(s.layers) || "尚无情绪记录";
+  var html = text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  if(typeof uiMessage === "function") uiMessage("当前情绪", html);
+  else if(typeof uiMsg === "function") uiMsg("当前情绪", text);
+  else if(typeof uiAlert === "function") uiAlert("当前情绪", text);
+}
+return {KEYS:KEYS, enabled:enabled, setEnabled:setEnabled, load:load, save:save, clean:clean, decay:decay, merge:merge,
+  describe:describe, format:format, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
+})();
