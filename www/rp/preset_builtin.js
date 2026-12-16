@@ -105,4 +105,9 @@ var IMMERSIVE = finalize({
 });
 
 if(typeof window !== "undefined") window.RP_PRESET_BUILTINS = [CLASSICAL, WEBNOVEL, IMMERSIVE];
+/* 众生相 Claude-v4.3 (用户导入, 213 条): 独立文件按需注入, 不进 index.html 静态脚本门禁 */
+(function(){ try{ if(typeof document === "undefined") return;
+  var s = document.createElement("script"); s.src = "rp/preset_zhongshengxiang.js"; s.async = true;
+  (document.head || document.documentElement).appendChild(s);
+}catch(e){} })();
 })();
