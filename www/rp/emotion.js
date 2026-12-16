@@ -92,7 +92,7 @@ function cardBrief(card){
  * 例: 李逵(嗜杀好斗/暴烈莽直/板斧) 愤怒→直接砍; 母亲(温柔) 愤怒→掌掴/推搡, 不抄家伙。 */
 var VIOLENT_HOT = ["嗜杀","好斗","暴烈","暴躁","凶悍","凶狠","狠辣","残忍","蛮横","泼辣","莽直","鲁莽","脾气大","性子烈","易怒","亡命","凶恶","嗜血"];
 var VIOLENT_MILD = ["倔","冲动","硬气","强硬","嘴硬","刚烈","勇猛","烈"];
-var WEAPON_RE = /板斧|朴刀|哨棒|长枪|戒刀|钢叉|禅杖|双刀|腰刀|短刀|大刀|匕首|宝剑|钢刀|枪|斧|剑|鞭/;
+var WEAPON_RE = /板斧|朴刀|哨棒|长枪|戒刀|钢叉|禅杖|双刀|腰刀|短刀|大刀|尖刀|钢刀|匕首|宝剑|刀|枪|斧|剑|鞭/;
 function violenceProfile(card){
   var f = (card && card.fields) || {};
   /* 注: 水浒卡把兵器/怒相放在 anger_style / signature_items / strengths / story_role / arc_start */
@@ -134,6 +134,8 @@ function aggressionGuide(layers, card, grudge){
   }
   if(p.hot >= 0.6 && tier < 3) out += "（此人暴烈好斗, 火了就下手重。）";
   if(g >= 0.5) out += "（仇怨印记：这笔账已记死, 不随情绪衰退；出手不会留手, 手边有兵器就用。）";
+  /* 2026-12-16 死仇 + 被人喊破/告官/断了活路: 允许下死手(原著宋江怒杀阎婆惜那一刀) */
+  if(g >= 0.8 && tier >= 2) out += "【杀意】仇怨印记已达死仇：若对方还要喊人、告官、当众揭破你的生路，可下死手——扼颈、捂口鼻、刀刺、割喉都可写（窒息、失声、见血乃至毙命），不要只掴一掌就松手。";
   try{
     var ang = card && card.fields && card.fields.anger_style;
     if(ang) out += "【角色发怒风格】" + String(ang).replace(/\s+/g, " ").slice(0, 120);
