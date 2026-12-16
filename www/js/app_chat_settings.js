@@ -35,6 +35,7 @@ function openAssistantNow(){
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
+    <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
     <div class="asst_chips" id="asst_chips"></div>
@@ -49,16 +50,50 @@ function openAssistantNow(){
   asstImmAttach();
   renderAsstChips();
   try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
-  try{
-    var _pl = ASSISTANT.getPlan();
-    if(_pl && _pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(_pl);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* 重开面板回放历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
+  /* 重开面板回放当前会话历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
+  asstRenderHistory();
+  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i && w.classList.contains("on")) i.focus(); }, 100);
+};
+/* 旁聊多会话（2026-12-15）：会话栏 + 当前会话历史回放。
+ * 引擎负责会话表与各自落盘（ASSISTANT.listSessions/newSession/switchSession），
+ * 这里只做 UI：切换/新建后清空消息区并按当前会话 displayHistory 重放。 */
+var ASST_GREETING = "你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。";
+function asstRenderSessions(){
+  var box = document.getElementById("asst_sessions"); if(!box) return;
+  if(typeof ASSISTANT === "undefined" || typeof ASSISTANT.listSessions !== "function"){ box.innerHTML = ""; return; }
+  var escT = (typeof escH === "function") ? escH : function(x){ return String(x == null ? "" : x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); };
+  var jqT = (typeof jq === "function") ? jq : function(x){ return String(x == null ? "" : x).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;"); };
+  var list = [];
+  try{ list = ASSISTANT.listSessions() || []; }catch(e){ list = []; }
+  box.innerHTML = list.map(function(s){
+    return '<button class="asst_sess' + (s.active ? ' on' : '') + '" onclick="asstSwitchSession(\'' + jqT(s.id) + '\')" title="' + escT(s.title || "") + '">' + escT(s.title || "新会话") + '</button>';
+  }).join("") + '<button class="asst_sess asst_sess_new" onclick="asstNewSession()" aria-label="新建旁聊会话">＋ 新会话</button>';
+}
+function asstRenderHistory(){
+  var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
+  var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
+  var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
+  __asstQueue = [];
   var dh = [];
   try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
-  else asstSay("你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。", false);
-  setTimeout(function(){ var i = document.getElementById("asst_in"); if(i && w.classList.contains("on")) i.focus(); }, 100);
+  else asstSay(ASST_GREETING, false);
+  try{
+    var pl = ASSISTANT.getPlan();
+    if(pl && pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(pl);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  asstRenderSessions();
+}
+window.asstNewSession = ()=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再新建会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  try{ ASSISTANT.newSession(); }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  asstRenderHistory();
+};
+window.asstSwitchSession = (id)=>{
+  if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再切换会话。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+  var ok = false;
+  try{ ok = ASSISTANT.switchSession(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(ok) asstRenderHistory();
 };
 window.closeAssistant = ()=>{
   __asstImm = null;
@@ -397,10 +432,12 @@ window.asstToggleCtx = ()=>{
 window.asstClearHistory = async ()=>{
   if(!(await uiConfirm("清空助手对话", "清空小助手的全部对话记录？（已执行过的改动和撤销记录不受影响）", "清空"))) return;
   try{ ASSISTANT.clearHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __asstQueue = [];
   var box = document.getElementById("asst_msgs"); if(box) box.innerHTML = "";
   var pc = document.getElementById("asst_plan_card"); if(pc) pc.remove();
   var cp = document.getElementById("asst_ctx"); if(cp){ cp.style.display = "none"; cp.innerHTML = ""; }
   if(typeof rpToast === "function") rpToast("已清空助手对话");
+  asstRenderSessions();
   asstSay("对话已清空，咱们重新开始。想问什么直接说。", false);
 };
 /* 小助手模型主备（2026-12-03 第一档③）：设置页可给助手单独配主模型（asstModel，
@@ -431,6 +468,7 @@ function asstImmEls(){
   var w = document.getElementById("asst_win"); if(!w) return null;
   var els = [];
   var hd = w.querySelector(".asst_head"); if(hd) els.push(hd);
+  var ss = document.getElementById("asst_sessions"); if(ss) els.push(ss);
   var cx = document.getElementById("asst_ctx");
   if(cx && cx.style.display !== "none") els.push(cx);
   var ch = document.getElementById("asst_chips"); if(ch) els.push(ch);
@@ -537,7 +575,20 @@ function asstHooks(think){
   var down = false;  /* 本轮已切备用 */
   var ctrl = (typeof AbortController === "function") ? new AbortController() : null;
   var stopped = false;
-  __asstStopFn = function(){ stopped = true; if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+  var stopFns = [];
+  __asstStopFn = function(){
+    if(stopped) return;
+    stopped = true;
+    if(ctrl) try{ ctrl.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    /* 长任务工具（如蒸馏）靠 onStop 收到停止信号；复制后清空，保证每个回调只触发一次 */
+    var fs = stopFns.slice(); stopFns.length = 0;
+    fs.forEach(function(fn){ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } });
+  };
+  function onStop(fn){
+    if(typeof fn !== "function") return;
+    if(stopped){ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
+    stopFns.push(fn);
+  }
   function sig(){ return ctrl ? {signal: ctrl.signal} : undefined; }
   function withModel(c, m){ var cc = {}; for(var k in c) cc[k] = c[k]; if(typeof LLM !== "undefined") Object.assign(cc,LLM.resolve(down ? "assistBackup" : "assist")); cc.model = m; return cc; }
   function primaryOf(c){ if(typeof LLM !== "undefined") return LLM.resolve("assist").model; return (c && c.asstModel) || (c && c.model) || ""; }
@@ -663,6 +714,7 @@ function asstHooks(think){
     onStep: function(n, cap){ if(think) think.textContent = "正在查证（第 " + n + " 步）…"; },
     onToken: function(txt){ if(think && txt) think.textContent = txt; if(txt){ try{ if(window.asstLogoState) asstLogoState("speak"); }catch(e){} } },
     shouldStop: function(){ return stopped; },
+    onStop: onStop,
     onPlan: asstPlanRender, callChat: callChat,
     callChatStream: (typeof RP_NET !== "undefined" && RP_NET.stream) ? callChatStream : null,
     callChatEx: (typeof RP_NET !== "undefined" && RP_NET.completeTools) ? callChatEx : null};
@@ -670,8 +722,65 @@ function asstHooks(think){
 /* 在飞守卫（2026-12-03 晚）：引擎的 convo/pendingAction 是模块级单例，
  * 两轮并发会互相踩状态、__asstStopFn 也会被后一轮覆盖。一轮没结束时
  * 再发送/再执行一律忽略并给一句轻提示；结束（成功/失败/停止）后在
- * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。 */
+ * finally 里可靠释放。sendAssistant 与 asstExecPending 共用同一把锁。
+ * 2026-12-15：执行中允许继续输入——消息进排队队列（带 queued 气泡），
+ * 本轮结束/停止后按 FIFO 自动发出，不再丢弃也不提示「等它说完再发」。 */
 var __asstBusy = false;
+var __asstQueue = [];
+function asstQueueAdd(text, inp){
+  var el = null;
+  var box = document.getElementById("asst_msgs");
+  if(box){
+    el = document.createElement("div");
+    el.className = "asst_msg user queued";
+    el.textContent = text;
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
+  __asstQueue.push({text: text, el: el});
+  if(inp) inp.value = "";
+}
+function asstDrainQueue(){
+  if(__asstBusy || !__asstQueue.length) return;
+  var item = __asstQueue.shift();
+  if(!item) return;
+  if(item.el && item.el.classList) item.el.classList.remove("queued");
+  asstSendText(item.text, null, item.el).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+}
+async function asstSendText(text, inp, existingEl){
+  if(__asstBusy){ asstQueueAdd(text, inp); return; }
+  __asstBusy = true;
+  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
+  if(inp) inp.value = "";
+  if(existingEl){
+    if(existingEl.classList) existingEl.classList.remove("queued");
+  }else{
+    asstSay(text, true);
+  }
+  var think = asstSay("想一想…", false);
+  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
+  var ctx = asstCtx();
+  try{
+    if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
+      await RP_LAZY.ensureRunFs(ctx.runId);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  asstSetStopVisible(true);
+  try{
+    var hk2 = asstHooks(think);
+    var r = await ASSISTANT.chat(text, cfg, hk2.callChat, ctx, hk2);
+    if(think) think.remove();
+    asstRun(r);
+  }catch(e){
+    if(think) think.remove();
+    asstSay("出错了：" + e.message, false);
+  }finally{
+    __asstBusy = false;
+    asstSetStopVisible(false);
+    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
+    try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    asstDrainQueue();
+  }
+}
 window.asstExecPending = async (cardEl, doubleOk)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
@@ -693,37 +802,15 @@ window.asstExecPending = async (cardEl, doubleOk)=>{
     __asstBusy = false;
     asstSetStopVisible(false);
     try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
+    try{ asstRenderSessions(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    asstDrainQueue();
   }
 };
 window.sendAssistant = async ()=>{
-  if(__asstBusy){ try{ asstSay("上一条还在回复中，等它说完再发。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   var inp = document.getElementById("asst_in"); if(!inp) return;
   var text = inp.value.trim(); if(!text) return;
-  __asstBusy = true;
-  try{ if(window.asstLogoState) asstLogoState("think"); }catch(e){}
-  inp.value = "";
-  asstSay(text, true);
-  var think = asstSay("想一想…", false);
-  var cfg = (typeof getCfg !== "undefined") ? getCfg() : {};
-  var ctx = asstCtx();
-  try{
-    if(ctx.runId && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureRunFs)
-      await RP_LAZY.ensureRunFs(ctx.runId);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  asstSetStopVisible(true);
-  try{
-    var hk2 = asstHooks(think);
-    var r = await ASSISTANT.chat(text, cfg, hk2.callChat, ctx, hk2);
-    if(think) think.remove();
-    asstRun(r);
-  }catch(e){
-    if(think) think.remove();
-    asstSay("出错了：" + e.message, false);
-  }finally{
-    __asstBusy = false;
-    asstSetStopVisible(false);
-    try{ if(window.asstLogoState) asstLogoState("done"); }catch(e){}
-  }
+  if(__asstBusy){ asstQueueAdd(text, inp); return; }
+  return asstSendText(text, inp, null);
 };
 /* ===== 统一聊天设置面板 (2026-10-07, 借鉴 Marinara Chat Settings) =====
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */
@@ -877,6 +964,7 @@ window.showChatSettings = ()=>{
     <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔗 快捷入口</div>
       <div class="btnrow">
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showRelManager()">关系管理</button>
+        ${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="btn" onclick="RP_EMOTION.show()">当前情绪</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
       </div>

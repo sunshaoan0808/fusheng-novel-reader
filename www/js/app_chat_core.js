@@ -916,6 +916,7 @@ ${chapterEntryHTML(true)}
 <h3>AI 助手</h3>
 <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
 <button class="ditem" onclick="toggleDrawer(false);showRelManager()">${icon("users")} 关系管理</button>
+${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="ditem" onclick="toggleDrawer(false);RP_EMOTION.show()">${icon("heart")} 当前情绪</button>`:""}
 <button class="ditem" onclick="toggleDrawer(false);showCardEvo()">${icon("edit")} 角色卡更新建议<span id="cardevo_badge"></span></button>
 <h3>本次聊天设置</h3>
 <div id="chat_model_slot"></div>

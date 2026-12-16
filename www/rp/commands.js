@@ -923,15 +923,41 @@ async function cmdDistillDiscover(args){
 }
 
 /* ================= distill_start / distill_upgrade ================= */
-async function cmdDistillStart(){
+/* 助手停止信号 → 中止本轮新起的蒸馏 run：工具 run 里 await 的是整条蒸馏链，
+ * 只掐助手自己的 LLM AbortController 停不了它；这里把停止事件接到
+ * DISTILL_UI.abortRunning。开跑前记下已有 run，只中止新增的，后台原有
+ * 蒸馏不受影响。宿主没有 onStop（旧调用/单测）时保持原样。 */
+function distillStopWatch(ctx){
+  try{
+    if(!ctx || typeof ctx.onStop !== "function") return;
+    if(typeof DISTILL_UI === "undefined" || !DISTILL_UI) return;
+    var before = (typeof DISTILL_UI.runningIds === "function") ? DISTILL_UI.runningIds() : null;
+    ctx.onStop(function(){
+      try{
+        if(typeof DISTILL_UI.abortRunning !== "function") return;
+        if(before && typeof DISTILL_UI.runningIds === "function"){
+          var now = DISTILL_UI.runningIds() || [];
+          var fresh = now.filter(function(id){ return before.indexOf(id) < 0; });
+          if(fresh.length) DISTILL_UI.abortRunning(fresh);
+          return;
+        }
+        DISTILL_UI.abortRunning();
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function cmdDistillStart(args, ctx){
   if(typeof DISTILL_UI === "undefined" || !DISTILL_UI || typeof DISTILL_UI.startDistill !== "function")
     return {err: "蒸馏启动入口 DISTILL_UI.startDistill 不可用（蒸馏界面模块未加载）。请先打开蒸馏页再试。"};
+  distillStopWatch(ctx);
   var res = null;
   try{
     res = await DISTILL_UI.startDistill();
   }catch(e){
     return {err: "启动蒸馏失败：" + ((e && e.message) || e)};
   }
+  if(ctx && typeof ctx.isStopped === "function" && ctx.isStopped())
+    return "蒸馏已中止（已完成的块已保存，回蒸馏页可从断点续蒸）。";
   /* 入口返回结构化结果时消费它：ok:false 表示本次被界面拒绝/前置不足，
    * 必须把原因回传给调用方，不能泛化成“已调用入口”。旧入口/桩无返回值时
    * 保持原回执兼容。 */
@@ -943,7 +969,7 @@ async function cmdDistillStart(){
   return "已调用蒸馏启动入口（与蒸馏页第 4 步「确认，开始蒸馏」是同一个函数）。进度用 distill_status 查看；" +
     "若界面提示缺少选中角色或剧本包，说明准备流程没走完，请先跑 distill_discover 或回蒸馏页完成前 3 步。";
 }
-async function cmdDistillUpgrade(args){
+async function cmdDistillUpgrade(args, ctx){
   args = args || {};
   var name = String(args.name || "").trim();
   if(!name) return {err: "要给角色名 name。"};
@@ -975,12 +1001,15 @@ async function cmdDistillUpgrade(args){
     return {err: "找不到角色「" + name + "」：它不在剧本包 " + pkg.id + "（《" + (pkg.novel || "未命名") + "》）的名单里。"};
   if(distillPkgMode(pkg, name) !== "batch")
     return {err: "「" + name + "」已经是精蒸档了，不用补蒸（要改内容请用角色页的修订/重蒸）。"};
+  distillStopWatch(ctx);
   var res = null;
   try{
     res = await DISTILL_UI.startUpgrade(pkg.id, name);
   }catch(e){
     return {err: "补蒸失败：" + ((e && e.message) || e)};
   }
+  if(ctx && typeof ctx.isStopped === "function" && ctx.isStopped())
+    return "补蒸已中止（原档未动，仍为粗蒸档；回角色页可重新补蒸）。";
   if(res && res.err) return {err: "补蒸没有启动：" + String(res.err)};
   if(res && res.ok === false)
     return {err: "补蒸没有启动：" + String(res.reason || "界面入口拒绝了本次补蒸") + "。"};

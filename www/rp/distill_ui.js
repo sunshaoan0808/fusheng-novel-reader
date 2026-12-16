@@ -1276,6 +1276,36 @@ async function abortDistill(){
   if(S.viewPkgId === run.pkgId && S.step === 4) render();
 }
 
+/* 助手长任务可中断：命令层（小助手执行 distill_start / distill_upgrade）拿到
+ * 停止信号时调用，不走 uiConfirm 弹窗（用户已在小助手点过「停止」），
+ * 只中止本次新起的 run（ids 可限定范围，避免误伤后台已有蒸馏）。 */
+function abortRunSilent(run){
+  if(!run) return false;
+  run.aborted = true;
+  run.paused = false;
+  if(run.ac){ try{ run.ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  run.lastProg = {text: "正在中止…", pct: run.lastProg ? run.lastProg.pct : 0};
+  try{ paintProg(run); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function runningIds(){ return Object.keys(RUNS); }
+function abortRunning(ids){
+  var list = (ids && ids.length) ? ids.slice() : Object.keys(RUNS);
+  var n = 0;
+  list.forEach(function(id){
+    if(RUNS[id] && abortRunSilent(RUNS[id])) n++;
+  });
+  try{
+    if(n && S.viewPkgId && RUNS[S.viewPkgId] && S.step === 4){
+      render();
+      restoreStages();
+      paintProg(RUNS[S.viewPkgId]);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return n;
+}
+
 function togglePause(){
   var run = viewedRun();
   if(!run) return;
@@ -1732,7 +1762,7 @@ async function onStartDistill(){
       var ar = DISTILL_ALIAS.booknlpCluster(run.chunks, chars, {}, []);
       aliasMap = Object.assign({}, ar.direct);
       if(Object.keys(ar.cands).length){
-        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, run.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); });
+        var judged = await DISTILL_ALIAS.judgeAmbiguous(ar.cands, run.chunks, function(d, t, m){ prog(m, 10 + d / t * 10); }, {shouldAbort: function(){ return !!run.aborted; }, abortSignal: run.ac ? {signal: run.ac.signal} : undefined});
         Object.assign(aliasMap, judged);
       }
       checkpoint.aliasMap = aliasMap;
@@ -1740,6 +1770,7 @@ async function onStartDistill(){
     }
     prog("别名: " + Object.keys(aliasMap).length + " 条", 20);
     setStage("alias", "done");
+    abortGuard();
 
     // 画像
     await waitIfPaused();
@@ -1919,7 +1950,7 @@ async function onStartDistill(){
      * 半截/脏数据不会被误用。 */
     saveSummaryCache();
     var msg;
-    if(e && e.message === "__aborted__"){
+    if(run.aborted || (e && e.message === "__aborted__")){
       msg = "已中止。已完成的块已保存，下次同样的书+角色+深度会从断点继续。";
     }else{
       msg = "出错: " + ((e && e.message) || e);
@@ -2531,6 +2562,11 @@ async function startUpgrade(pkgId, name){
     return {ok: true, runId: pkgId, name: name};
   }catch(e){
     endRun();
+    if(run.aborted || (e && e.message === "__aborted__")){
+      rpToast("补蒸已中止，" + name + " 的原档未动（还是粗蒸档）。");
+      openCharacter(pkgId, name);
+      return {ok: false, aborted: true, reason: "补蒸已中止"};
+    }
     var errMsg = "补蒸出错：" + ((e && e.message) || e) + "（原档未动）";
     rpToast(errMsg);
     openCharacter(pkgId, name);
@@ -3315,6 +3351,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   /* 命令层二期接通（2026-12-08）：蒸馏启动/单人补蒸的真入口。
    * 只加导出指向既有实现（onStartDistill / startUpgrade），不改行为、不改签名。 */
   startDistill: onStartDistill, startUpgrade: startUpgrade,
+  abortRunning: abortRunning, runningIds: runningIds,
   requestChange: requestChange, confirmChange: confirmChange,
   editFact: editFact, saveFact: saveFact, deleteFact: deleteFact, addFact: addFact, recompileCard: recompileCard,
   showWorldbook: showWorldbook,

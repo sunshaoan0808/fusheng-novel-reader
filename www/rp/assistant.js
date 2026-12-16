@@ -1633,18 +1633,105 @@ function toolValidate(name, args){
 /* ================= Agent 引擎 ================= */
 /* 对话持久化（2026-12-03 用户实报「聊完去跑剧情，回来记录没了」）：convo 原先只活在
  * 内存里，页面/WebView 一重载就全丢；且面板重开也不回放。现在落盘 localStorage，
- * 初始化恢复，面板按 displayHistory 回放。 */
+ * 初始化恢复，面板按 displayHistory 回放。
+ * 旁聊多会话（2026-12-15）：会话表存 nd_asst_sessions_v1，各会话对话分别落盘；
+ * 默认会话沿用旧键 nd_asst_convo_v1（旧数据无缝迁移、老测试兼容），新会话用
+ * nd_asst_convo_<id>。切换/新建只换当前 convo，并清空 pendingAction/readDone。 */
 var CONVO_KEY = "nd_asst_convo_v1";
-function loadConvo(){
+var SESSIONS_KEY = "nd_asst_sessions_v1";
+var CONVO_PREFIX = "nd_asst_convo_";
+var DEFAULT_SESSION_ID = "default";
+function convoKeyOf(sid){ return sid === DEFAULT_SESSION_ID ? CONVO_KEY : CONVO_PREFIX + sid; }
+function loadSessions(){
+  var meta = null;
+  try{ meta = JSON.parse(asstStoreGet(SESSIONS_KEY) || "null"); }catch(e){ meta = null; }
+  if(!meta || typeof meta !== "object" || !Array.isArray(meta.list)) meta = {active: DEFAULT_SESSION_ID, list: []};
+  var seen = {};
+  var list = meta.list.filter(function(s){
+    if(!s || typeof s.id !== "string" || !s.id || seen[s.id]) return false;
+    seen[s.id] = 1;
+    return true;
+  }).map(function(s){
+    return {id: s.id, title: String(s.title || ""), ts: s.ts || 0};
+  });
+  if(!seen[DEFAULT_SESSION_ID]){
+    list.unshift({id: DEFAULT_SESSION_ID, title: "", ts: 0});
+    seen[DEFAULT_SESSION_ID] = 1;
+  }
+  if(!meta.active || !seen[meta.active]) meta.active = list[0].id;
+  return {active: meta.active, list: list};
+}
+var sessionsMeta = loadSessions();
+function saveSessions(){ asstStoreSet(SESSIONS_KEY, JSON.stringify(sessionsMeta)); }
+function findSession(id){
+  for(var i = 0; i < sessionsMeta.list.length; i++)
+    if(sessionsMeta.list[i].id === id) return sessionsMeta.list[i];
+  return null;
+}
+function currentSessionId(){ return sessionsMeta.active; }
+function sessionTitleOf(s){
+  if(s && s.title) return s.title;
+  if(s && s.id === DEFAULT_SESSION_ID) return "主会话";
+  return "新会话";
+}
+function loadConvoFor(sid){
   try{
-    var a = JSON.parse(asstStoreGet(CONVO_KEY) || "[]");
+    var a = JSON.parse(asstStoreGet(convoKeyOf(sid)) || "[]");
     if(!Array.isArray(a)) return [];
     return a.filter(function(m){ return m && typeof m.content === "string" &&
       (m.role === "user" || m.role === "assistant"); }).slice(-60);
   }catch(e){ return []; }
 }
+function loadConvo(){ return loadConvoFor(sessionsMeta.active); }
+function deriveSessionTitle(){
+  for(var i = 0; i < convo.length; i++){
+    var m = convo[i], c = String((m && m.content) || "");
+    if(m.role === "user" && c && c.charAt(0) !== "[" && c.charAt(0) !== "【"){
+      var t = c.replace(/\s+/g, " ").trim();
+      if(t) return t.slice(0, 18);
+    }
+  }
+  return "";
+}
+function updateSessionTitle(sid){
+  var s = findSession(sid);
+  if(!s || s.title) return;
+  var t = deriveSessionTitle();
+  if(t) s.title = t;
+}
 function saveConvo(){
-  asstStoreSet(CONVO_KEY, JSON.stringify(convo.slice(-60)));
+  var sid = sessionsMeta.active;
+  asstStoreSet(convoKeyOf(sid), JSON.stringify(convo.slice(-60)));
+  updateSessionTitle(sid);
+  saveSessions();
+}
+function listSessions(){
+  return sessionsMeta.list.map(function(s){
+    return {id: s.id, title: sessionTitleOf(s), active: s.id === sessionsMeta.active, ts: s.ts || 0};
+  });
+}
+function newSession(title){
+  saveConvo();
+  var id = "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  var s = {id: id, title: String(title || "").trim().slice(0, 24), ts: Date.now()};
+  sessionsMeta.list.push(s);
+  sessionsMeta.active = id;
+  convo = [];
+  pendingAction = null;
+  readDone = {};
+  saveSessions();
+  return {id: id, title: sessionTitleOf(s)};
+}
+function switchSession(id){
+  if(!id || id === sessionsMeta.active) return false;
+  if(!findSession(id)) return false;
+  saveConvo();
+  sessionsMeta.active = id;
+  convo = loadConvoFor(id);
+  pendingAction = null;
+  readDone = {};
+  saveSessions();
+  return true;
 }
 /* 给面板回放用：只留真人问句与助手可见文本（工具块剥掉、系统注入跳过） */
 function displayHistory(){
@@ -1975,8 +2062,27 @@ function floorAskBlock(qa, ctx, userText, hasData){
   return "";
 }
 
+/* 工具执行上下文补停止通道：命令层长任务（如 distill_start 的整条蒸馏链）
+ * 需要感知本轮停止信号，只掐助手 LLM 请求停不了正在 await 的工具。这里把
+ * hooks 的停止事件暴露成 ctx.onStop(fn) / ctx.isStopped()，不动原有 ctx 字段。 */
+function bindToolCtx(ctx, hooks){
+  var out = {};
+  for(var k in (ctx || {})) out[k] = ctx[k];
+  out.onStop = function(fn){
+    if(typeof fn !== "function") return;
+    if(hooks && hooks.shouldStop && hooks.shouldStop()){
+      try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return;
+    }
+    if(hooks && typeof hooks.onStop === "function") hooks.onStop(fn);
+  };
+  out.isStopped = function(){ return !!(hooks && hooks.shouldStop && hooks.shouldStop()); };
+  return out;
+}
+
 async function runLoop(cfg, callChat, ctx, hooks, userText){
   var cap = planUnfinished(getPlan()) ? 16 : MAX_STEPS;
+  var tctx = bindToolCtx(ctx, hooks);
   var readCache = {};  /* 本轮只读查询去重（2026-12-03 实跑实证：minimax 一题里同工具重复调 5 遍） */
   var bounced = false, selfBounced = false, streamBroken = false, lockNudged = false, disciplineHit = false, discBounced = false, syntaxBounced = false;
   if(userText && ctx && ctx.runId){
@@ -1985,7 +2091,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
       var ptool = TOOLS[preNames[pi]];
       if(!ptool || !ptool.ro || !ptool.run) continue;
       try{
-        var pout = toolOutText(await ptool.run({}, ctx || {}));
+        var pout = toolOutText(await ptool.run({}, tctx));
         turnRes.push({name: preNames[pi], out: String(pout == null ? "" : pout).slice(0, 1200)});
         readDone[preNames[pi]] = 1;
         readCache[preNames[pi] + "|{}"] = String(pout == null ? "" : pout);
@@ -2159,7 +2265,7 @@ async function runLoop(cfg, callChat, ctx, hooks, userText){
         _emit("tool_result", { name: call.name, ok: false, error: S(out, 200) }, ctx);
       }else{
         try{
-          out = toolOutText(await tool.run(vres2.args, ctx || {}));
+          out = toolOutText(await tool.run(vres2.args, tctx));
           readCache[rkey] = String(out == null ? "" : out);
           _emit("tool_result", { name: call.name, ok: true, out: S(readCache[rkey], 300) }, ctx);
         }
@@ -2247,7 +2353,8 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
   try{ snap = SNAPS[p.name] ? SNAPS[p.name](p.args || {}, ctx || {}) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 命令层里的写命令（chat_send/regen/open_chat/load_save 等）是异步的：
    * execPending 本身 async，这里必须 await，否则拿到的是 Promise 对象。 */
-  try{ out = await tool.run(p.args || {}, ctx || {}); out = toolOutText(out); }
+  var tctx = bindToolCtx(ctx, hooks);
+  try{ out = await tool.run(p.args || {}, tctx); out = toolOutText(out); }
   catch(e){ out = "执行失败：" + (e && e.message || e); }
   var execFailedNow = /^(【失败】|执行失败)/.test(String(out));
   var undoLabel = null;
@@ -2334,7 +2441,11 @@ function getHistory(){ return convo; }
 function clearHistory(){
   convo = []; pendingAction = null;
   readDone = {};  /* 新会话：已查标记一并归零，写前必读的纪律按新会话重新算 */
-  try{ localStorage.removeItem(CONVO_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var sid = sessionsMeta.active;
+  var s = findSession(sid);
+  if(s){ s.title = ""; s.ts = Date.now(); }
+  try{ asstStoreDel(convoKeyOf(sid)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  saveSessions();
 }
 
 return {
@@ -2353,6 +2464,8 @@ return {
   memLoad: memLoad,
   getHistory: getHistory, displayHistory: displayHistory,
   clearHistory: clearHistory,
+  listSessions: listSessions, currentSessionId: currentSessionId,
+  newSession: newSession, switchSession: switchSession,
   searchKB: searchKB,
   detectCreateIntent: function(){ return null; },
   _tools: TOOLS,

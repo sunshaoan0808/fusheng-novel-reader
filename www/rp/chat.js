@@ -1523,7 +1523,7 @@ async function send(runId, name, text, opts){
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
-    memory: memPrompt, memTasks: memTasks,
+    memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
@@ -2524,7 +2524,7 @@ async function sendTraverse(travId, text, opts){
   var worldRunId = trav.worldKind === "book" ? trav.worldId : "";
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
-    memory: memPrompt,
+    memory: [memPrompt, opts.emotionText || ""].filter(Boolean).join("\n\n"),
     // run.worldbook 已由 buildWorldBible 注入, 这里只补用户世界书, 避免重复
     worldbook: userLore(worldRunId),
     /* 人生阶段接线: 章节进度透传给 traverse 组装 (阶段自动切段的进度源)。

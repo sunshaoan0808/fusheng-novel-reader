@@ -136,11 +136,13 @@ function booknlpCluster(chunks, knownNames, table, blocked, log){
   return {direct: direct, cands: cands};
 }
 
-async function judgeAmbiguous(cands, chunks, onProgress){
+async function judgeAmbiguous(cands, chunks, onProgress, opts){
   // LLM 裁决歧义项
+  opts = opts || {};
   var results = {};
   var keys = Object.keys(cands);
   for(var i = 0; i < keys.length; i++){
+    if(opts.shouldAbort && opts.shouldAbort()) throw new Error("__aborted__");
     var alias = keys[i];
     var cand = cands[alias];
     if(onProgress) onProgress(i + 1, keys.length, "裁决别名 " + alias);
@@ -148,13 +150,17 @@ async function judgeAmbiguous(cands, chunks, onProgress){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是别名裁决器。判断别名指代哪个人物，返回 JSON: {\"canonical\": \"正名\", \"conf\": 0-10}"},
         {role: "user", content: JSON.stringify({alias: alias, candidates: cand.targets, evidence: cand.evidence})}
-      ], {maxTokens: 600});
+      ], Object.assign({maxTokens: 600}, opts.abortSignal ? {signal: opts.abortSignal} : {}));
       var m = r.content.match(/\{[^}]+\}/);
       if(m){
         var d = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
         if(d && d.conf >= 8 && d.canonical && (cand.targets || []).indexOf(d.canonical) >= 0) results[alias] = d.canonical; /* P2 F-A1 */
       }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      /* 用户中止不是单条裁决失败，必须冒泡让 onStartDistill 收束 */
+      if((opts.shouldAbort && opts.shouldAbort()) || (e && e.name === "AbortError") || /已中止/.test(String(e && e.message || ""))) throw e;
+      console.warn('[fusheng]', e && e.message || e);
+    }
   }
   return results;
 }

@@ -1,5 +1,5 @@
 /* 2026-11-23 对比度与文字阴影回归:
- * (1) 8 套主题全部文字令牌 vs 四个背景令牌 WCAG 对比度 >= 4.5(用户实报"有的看不清"后立的守卫);
+ * (1) 12 套主题全部文字令牌 vs 四个背景令牌 WCAG 对比度 >= 4.5(用户实报"有的看不清"后立的守卫);
  * (2) RP_TSHADOW 三档模块行为(切片求值): 默认 soft、apply 写 data-tshadow、持久化;
  * (3) 设置页接线 + CSS 覆盖层 + immstrip/wirechip 两处定点修复在位。 */
 const fs = require("fs"), vm = require("vm"), path = require("path");
@@ -33,7 +33,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
       if(r < worst){ worst = r; worstDesc = `${m[1]} ${tk} on ${bg}`; }
     }
   }
-  t("解析到 8 套主题", themes === 8);
+  t("解析到 12 套主题", themes === 12);
   t(`全部文字令牌对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
 }
 
@@ -53,7 +53,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
       if(r < worst){ worst = r; worstDesc = `${m[1]} on-gold on ${fill}`; }
     }
   }
-  t("8 套主题都有 --on-gold", n === 8);
+  t("12 套主题都有 --on-gold", n === 12);
   t(`on-gold 对三种金填充 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
   t("theme apply 落 data-light", themeSrc.indexOf('setAttribute("data-light"') >= 0);
   t("金底规则走 var(--on-gold)", css.indexOf(".scenchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold)") >= 0
@@ -66,7 +66,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
 
 /* (1d) .keyneed 徽标对比度守卫（2026-12-11 补）：未配 Key 段的置顶标记此前色值
  * 未纳入守卫，换令牌/换填色可能悄悄跌破 4.5。这里锁的是 ui42.css 里实际声明的
- * color/background 令牌对 × 8 套主题的合成比值，改任一侧都会变红。 */
+ * color/background 令牌对 × 12 套主题的合成比值，改任一侧都会变红。 */
 {
   const km = /\.keyneed\{([\s\S]*?)\}/.exec(ui42);
   const decl = km ? km[1] : "";
@@ -83,7 +83,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
     const r = ratio(vars[fg], vars[bg]);
     if(r < worst){ worst = r; worstDesc = `${m[1]} ${fg} on ${bg}`; }
   }
-  t("8 套主题均解析到 keyneed 令牌对", n === 8);
+  t("12 套主题均解析到 keyneed 令牌对", n === 12);
   t(`.keyneed 对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
 }
 
@@ -155,7 +155,7 @@ t("strong 浅色旁白是光晕版", ui42.indexOf('html[data-tshadow="strong"][d
 t("immstrip 固定浅字", /body\.chatmode\.immersive \.immstrip\{[^}]*color:#ddd5bf/.test(css));
 t("resume-s 浅色主题换光晕", ui42.indexOf('html[data-theme="tianqing"] .resume-s') >= 0 && /data-theme="qiuxiang"\] \.resume-s\{\s*text-shadow:0 1px 2px rgba\(255,253,245/.test(ui42));
 t("resume-s 浓档+浅色是强光晕不是黑影", ui42.indexOf('html[data-tshadow="strong"][data-theme="tianqing"] .resume-s') >= 0);
-t("wirechip 深色主题浅字版", css.indexOf('html[data-theme="moye"] .wirechip.favor') >= 0 && css.indexOf('html[data-theme="jiangxia"] .wirechip.cg') >= 0);
+t("wirechip 深色主题浅字版(按明暗判定, 新夜间皮肤自动覆盖)", css.indexOf('html:not([data-light="1"]) .wirechip.favor') >= 0 && css.indexOf('html:not([data-light="1"]) .wirechip.cg') >= 0 && css.indexOf('html:not([data-light="1"]) .stagechip') >= 0);
 
 /* (4) 封面对比度（2026-12-13）：.charcover .big / .tag、.covermeta .n / .statline、
  * .bw-cover-default span 都把浅色字压在**图片**或 --card2 上。图片可能是纯白，浅色主题
@@ -278,7 +278,7 @@ t("wirechip 深色主题浅字版", css.indexOf('html[data-theme="moye"] .wirech
     if(rt < wTitle){ wTitle = rt; wdT = m2[1]; }
     if(rs < wSub){ wSub = rs; wdS = m2[1]; }
   }
-  t("顶栏对比度：解析到 8 套主题", n2 === 8);
+  t("顶栏对比度：解析到 12 套主题", n2 === 12);
   t(`#title 对底罩 >= 3 (最差 ${wTitle.toFixed(2)} @ ${wdT})`, wTitle >= 3);
   t(`#sub 对底罩 >= 4.5 (最差 ${wSub.toFixed(2)} @ ${wdS})`, wSub >= 4.5);
 }
