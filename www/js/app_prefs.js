@@ -645,19 +645,33 @@ const __LUNAR_DAYS = ["初一","初二","初三","初四","初五","初六","初
   "十一","十二","十三","十四","十五","十六","十七","十八","十九","二十",
   "廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
 const __SHICHEN = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"];
+/* Intl 农历格式化器首次构造要加载 ICU 数据（手机档 x6 实测 ~100ms），
+ * 原来每条日期分隔都 new 一次；改为模块加载时建好 + 按日期/小时缓存结果，
+ * 转场 renderChat 不再付这笔一次性开销。 */
+let __lunarFmt = null;
+try{ __lunarFmt = new Intl.DateTimeFormat("zh-CN", { calendar:"chinese", month:"long", day:"numeric" }); }catch(e){ __lunarFmt = null; }
+const __daySepCache = new Map();
 function daySepText(ts){
   const d = new Date(ts);
+  const h = d.getHours();
+  const ck = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "|" + h;
+  const cached = __daySepCache.get(ck);
+  if(cached) return cached;
   let datePart = "";
   try{
-    const parts = new Intl.DateTimeFormat("zh-CN", { calendar:"chinese", month:"long", day:"numeric" }).formatToParts(d);
-    let mo = "", dn = 0;
-    parts.forEach(p => { if(p.type === "month") mo = p.value; if(p.type === "day") dn = parseInt(p.value, 10); });
-    if(mo && dn >= 1 && dn <= 30) datePart = mo + __LUNAR_DAYS[dn - 1];
+    if(__lunarFmt){
+      const parts = __lunarFmt.formatToParts(d);
+      let mo = "", dn = 0;
+      parts.forEach(p => { if(p.type === "month") mo = p.value; if(p.type === "day") dn = parseInt(p.value, 10); });
+      if(mo && dn >= 1 && dn <= 30) datePart = mo + __LUNAR_DAYS[dn - 1];
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(!datePart) datePart = (d.getMonth() + 1) + "月" + d.getDate() + "日";
-  const h = d.getHours();
   const sc = __SHICHEN[Math.floor(((h + 1) % 24) / 2)] + "时" + (h % 2 === 1 ? "初" : "正");
-  return datePart + " · " + sc;
+  const out = datePart + " · " + sc;
+  if(__daySepCache.size > 120) __daySepCache.clear();
+  __daySepCache.set(ck, out);
+  return out;
 }
 /* 美化癸: 好感结算数字滚动计数 —— 只动日志里最后一个 .wire-num(即最新一条结算),
  * renderChat 每次重建都会触发, 但只有最后一条会滚, 老 chip 保持静止。 */
@@ -726,7 +740,9 @@ if(_sig === __chatRenderSig && !(_domFresh && h.length)){
 }
 twStop(); /* 真重建才取消旧帧；签名相同的重复刷新保留正在揭示的全文进度。 */
 __chatRenderSig = _sig;
-/* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true */
+/* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
+ * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
+ * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
 const stick = !!forceBottom || chatNearBottom();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中

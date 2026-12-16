@@ -2491,7 +2491,7 @@ async function showTraverseChat(cfg){
   <button class="ditem danger" onclick="toggleDrawer(false);travEnd()">${icon("x")} 结束穿越</button>
   </div>`;
   mountChatModelEntry();
-  attachHeadHide(); renderChat(); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
+  attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
   const k = chatHistKey();
   /* P0-2/P1-4: 读失败≠空历史；await 开场白生成后必须再确认（用户可能已发消息） */
   let __th0 = null;

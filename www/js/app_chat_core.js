@@ -938,7 +938,7 @@ try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }cat
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
-renderChat();
+renderChat(true); /* 首屏新 #chatlog 必在底部：显式 forceBottom，免 chatNearBottom 同步布局 */
 try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();
