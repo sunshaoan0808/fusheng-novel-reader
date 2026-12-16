@@ -1,0 +1,73 @@
+/* ST regex compatibility (feat/st-regex-compat) regression tests. */
+const fs = require("fs"), vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+
+function mkCtx(files) {
+  const store = {};
+  const localStorage = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; }
+  };
+  const ctx = { console, localStorage, setTimeout, clearTimeout };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  for (const f of files) {
+    vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
+  }
+  return { ctx, store };
+}
+
+const run = (ctx, code) => vm.runInContext(code, ctx);
+let pass = 0, fail = 0;
+const t = (n, ok) => { if (ok) pass++; else { fail++; console.log("FAIL:", n); } };
+
+const scripts = [
+  { scriptName: "wrap", findRegex: "^([\\s\\S]*)$", replaceString: "<user_input>\\n$1\\n</user_input>",
+    placement: [1], disabled: false, markdownOnly: false, promptOnly: true,
+    minDepth: null, maxDepth: 1 },
+  { scriptName: "strip_think", findRegex: "/<thinking>[\\s\\S]*?<\\/thinking>\\n?/g", replaceString: "",
+    placement: [2], disabled: false, markdownOnly: true, promptOnly: true,
+    minDepth: null, maxDepth: null },
+  { scriptName: "old_only", findRegex: "/[\\s\\S]*?<摘要>([\\s\\S]*?)<\\/摘要>[\\s\\S]*/gm", replaceString: "$1",
+    placement: [2], disabled: false, markdownOnly: false, promptOnly: true,
+    minDepth: 4, maxDepth: null },
+  { scriptName: "strip_section", findRegex: "/<section>[\\s\\S]*?<\\/section>\\n?/g", replaceString: "",
+    placement: [2], disabled: false, markdownOnly: false, promptOnly: true,
+    minDepth: null, maxDepth: null },
+  { scriptName: "strip_ending", findRegex: "/<片尾>[\\s\\S]*?<\\/片尾>\\n?/g", replaceString: "",
+    placement: [2], disabled: false, markdownOnly: false, promptOnly: true,
+    minDepth: null, maxDepth: null },
+  { scriptName: "card", findRegex: "<x>", replaceString: "",
+    placement: [2], disabled: true, markdownOnly: true, promptOnly: false,
+    minDepth: null, maxDepth: null }
+];
+
+const { ctx } = mkCtx(["rp/preset.js"]);
+const J = JSON.stringify(scripts);
+const msgs = [
+  { role: "user", content: "old question" },
+  { role: "assistant", content: "a<thinking>hidden</thinking><section>scene</section>b<片尾>tail</片尾>c" },
+  { role: "user", content: "new question" }
+];
+const out = run(ctx, "RP_ST_REGEX.applyPrompt(" + JSON.stringify(msgs) + "," + J + ",{})");
+t("prompt: last user wrapped by placement1 promptOnly maxDepth1", out[2].content.indexOf("<user_input>") === 0);
+t("prompt: old assistant untouched by placement1", out[1].content.indexOf("<user_input>") < 0);
+t("prompt: assistant thinking stripped (promptOnly+markdownOnly)", out[1].content.indexOf("<thinking>") < 0);
+t("prompt: assistant section and 片尾 stripped", out[1].content.indexOf("<section>") < 0 && out[1].content.indexOf("<片尾>") < 0);
+t("prompt: old user not wrapped beyond maxDepth", out[0].content === "old question");
+t("prompt: messages length preserved", out.length === msgs.length);
+
+const d1 = run(ctx, "RP_ST_REGEX.applyDisplay(" + JSON.stringify("x<thinking>secret</thinking>y") + ",'assistant'," + J + ",{depth:0})");
+t("display: markdownOnly+promptOnly strips thinking", d1.text === "xy" && d1.blocks.length === 0);
+const d2 = run(ctx, "RP_ST_REGEX.applyDisplay(" + JSON.stringify("x<thinking>secret</thinking>y") + ",'user'," + J + ",{depth:0})");
+t("display: placement2 not applied to user", d2.text.indexOf("<thinking>") >= 0);
+
+const rawPreset = JSON.stringify({ prompts: [{ name: "p", role: "system", content: "hi", enabled: true }], extensions: { regex_scripts: scripts } });
+const parsed = run(ctx, "RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ", 't.json')");
+t("parseFile: keeps regexScripts", parsed.ok && parsed.preset.regexScripts && parsed.preset.regexScripts.length === 6);
+t("parseFile: normalized regex fields", parsed.preset.regexScripts[0].placement[0] === 1 && parsed.preset.regexScripts[1].markdownOnly === true);
+
+console.log("test_st_regex:", pass, "pass,", fail, "fail");
+process.exit(fail ? 1 : 0);

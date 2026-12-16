@@ -191,12 +191,34 @@ function parseFile(json, fallbackName){
   var params = {};
   if(d.temperature != null && isFinite(+d.temperature)) params.temperature = +d.temperature;
   if(d.top_p != null && isFinite(+d.top_p)) params.top_p = +d.top_p;
+  var regexScripts = [];
+  try{
+    var _rs = (d.extensions && d.extensions.regex_scripts) || d.regex_scripts;
+    if(Array.isArray(_rs)){
+      regexScripts = _rs.filter(function(r){ return r && typeof r === "object"; }).map(function(r){
+        return {
+          scriptName: String(r.scriptName || ""),
+          findRegex: String(r.findRegex || ""),
+          replaceString: String(r.replaceString == null ? "" : r.replaceString),
+          trimStrings: Array.isArray(r.trimStrings) ? r.trimStrings : [],
+          placement: Array.isArray(r.placement) ? r.placement : (r.placement == null ? [2] : [r.placement]),
+          disabled: r.disabled === true,
+          markdownOnly: r.markdownOnly === true,
+          promptOnly: r.promptOnly === true,
+          minDepth: (r.minDepth == null ? null : +r.minDepth),
+          maxDepth: (r.maxDepth == null ? null : +r.maxDepth),
+          runOnEdit: r.runOnEdit === true
+        };
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
     id: "st" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: String(d.name || fallbackName || "未命名预设").slice(0, 60),
     at: Date.now(),
     params: params,
-    prompts: prompts
+    prompts: prompts,
+    regexScripts: regexScripts
   };
   return {ok: true, preset: preset};
 }
@@ -452,4 +474,159 @@ window.RP_PRESET = {
   deleteEntry: deleteEntry, normEntry: normEntry,
   LS_KEY: LS_KEY, GLOBALS_KEY: GLOBALS_KEY
 };
+})();
+
+/* ST 正则脚本兼容层（2026-12-16 分支 feat/st-regex-compat）
+ * 兼容 SillyTavern extension.regex_scripts：
+ *  - placement: 1=用户输入, 2=AI 输出
+ *  - promptOnly: 仅作用于发给模型的消息（不改存储）
+ *  - markdownOnly: 仅作用于显示渲染（本模块返回占位 token + HTML blocks）
+ *  - minDepth/maxDepth: 按会话消息 depth（0=最新）过滤；depth 只数 user/assistant 消息
+ *  - findRegex: /pattern/flags 或纯 pattern；replaceString 支持 $1..$n / $& / $$
+ *  - disabled: 跳过
+ * 注：本模块只做兼容层；不执行 ST 的 slash command / world info placement(3/5/6)。
+ */
+(function(){
+"use strict";
+
+function compile(r){
+  var s = String((r && r.findRegex) || "");
+  var flags = "";
+  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+  if(m){ s = m[1]; flags = m[2] || ""; }
+  flags = flags.replace(/[^gimsuy]/g, "");
+  if(flags.indexOf("g") < 0) flags += "g";
+  return new RegExp(s, flags);
+}
+
+function placementOk(r, role){
+  var want = role === "user" ? 1 : role === "assistant" ? 2 : 0;
+  if(!want) return false;
+  var pl = (r && r.placement != null) ? r.placement : [2];
+  if(!Array.isArray(pl)) pl = [pl];
+  for(var i = 0; i < pl.length; i++) if(+pl[i] === want) return true;
+  return false;
+}
+
+function depthOk(r, depth){
+  if(r && r.minDepth != null && depth < (+r.minDepth)) return false;
+  if(r && r.maxDepth != null && depth > (+r.maxDepth)) return false;
+  return true;
+}
+
+function expandRep(rep, args){
+  var a = Array.prototype.slice.call(args);
+  var groups = a.slice(1);
+  /* 去掉 offset / string / groups 尾部参数 */
+  if(groups.length >= 2) groups = groups.slice(0, groups.length - 2);
+  if(groups.length && typeof groups[groups.length - 1] === "object") groups.pop();
+  var whole = a[0];
+  return String(rep == null ? "" : rep).replace(/\$(\$|&|\d{1,2}|<[^>]+>)/g, function(_, k){
+    if(k === "$") return "$";
+    if(k === "&") return whole;
+    if(k.charAt(0) === "<"){ return ""; }
+    var n = parseInt(k, 10);
+    var v = groups[n - 1];
+    return v == null ? "" : v;
+  });
+}
+
+function sanitize(html){
+  return String(html == null ? "" : html)
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+}
+
+function runOne(r, text){
+  var re = compile(r);
+  return text.replace(re, function(){
+    return expandRep(r.replaceString, arguments);
+  });
+}
+
+function convDepths(messages){
+  /* 只数 user/assistant 对话消息；depth=0 是最新一条对话消息 */
+  var conv = [];
+  for(var i = 0; i < messages.length; i++){
+    var m = messages[i];
+    if(m && (m.role === "user" || m.role === "assistant")) conv.push(i);
+  }
+  return conv;
+}
+
+function applyPrompt(messages, scripts, opts){
+  if(!Array.isArray(messages) || !Array.isArray(scripts)) return messages;
+  var list = [];
+  for(var i = 0; i < scripts.length; i++){
+    var r = scripts[i];
+    if(!r || r.disabled) continue;
+    if(r.promptOnly === true) list.push(r);
+  }
+  if(!list.length) return messages;
+  var conv = convDepths(messages);
+  var out = messages.slice();
+  for(var ci = 0; ci < conv.length; ci++){
+    var idx = conv[ci];
+    var m = out[idx];
+    var depth = conv.length - 1 - ci;
+    var text = String(m.content == null ? "" : m.content);
+    var changed = false;
+    for(var j = 0; j < list.length; j++){
+      var r = list[j];
+      if(!placementOk(r, m.role) || !depthOk(r, depth)) continue;
+      try{
+        var t = runOne(r, text);
+        if(t !== text){ text = t; changed = true; }
+      }catch(e){
+        try{ console.warn("[fusheng] st_regex prompt:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
+      }
+    }
+    if(changed) out[idx] = {role: m.role, content: text};
+  }
+  return out;
+}
+
+function applyDisplay(text, role, scripts, opts){
+  var out = {text: String(text == null ? "" : text), blocks: []};
+  if(!Array.isArray(scripts)) return out;
+  var depth = (opts && typeof opts.depth === "number") ? opts.depth : 0;
+  var list = [];
+  for(var i = 0; i < scripts.length; i++){
+    var r = scripts[i];
+    if(!r || r.disabled) continue;
+    if(r.markdownOnly === true) list.push(r);
+  }
+  if(!list.length) return out;
+  var t = out.text;
+  for(var j = 0; j < list.length; j++){
+    var r = list[j];
+    if(!placementOk(r, role) || !depthOk(r, depth)) continue;
+    try{
+      var re = compile(r);
+      var changed = false;
+      t = t.replace(re, function(){
+        var rep = String(expandRep(r.replaceString, arguments) == null ? "" : expandRep(r.replaceString, arguments));
+        if(rep === ""){ changed = true; return ""; }
+        var idx = out.blocks.length;
+        out.blocks.push(sanitize(rep));
+        changed = true;
+        return "@@STREG" + idx + "@@";
+      });
+      if(changed) out.text = t;
+    }catch(e){
+      try{ console.warn("[fusheng] st_regex display:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
+    }
+  }
+  out.text = t;
+  return out;
+}
+
+if(typeof window !== "undefined"){
+  window.RP_ST_REGEX = {
+    applyPrompt: applyPrompt,
+    applyDisplay: applyDisplay,
+    compile: compile,
+    _sanitize: sanitize
+  };
+}
 })();

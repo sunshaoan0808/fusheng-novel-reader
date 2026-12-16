@@ -1017,6 +1017,14 @@ function buildMessages(card, ctx, budget){
     if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本按 placement/role、depth 作用于发出去的 messages
+   * （不改存储；经典路径 stP=null 时跳过） */
+  try{
+    if(stP && stP.regexScripts && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
+      messages = RP_ST_REGEX.applyPrompt(messages, stP.regexScripts, {userName: ctx.personaName, charName: name});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,

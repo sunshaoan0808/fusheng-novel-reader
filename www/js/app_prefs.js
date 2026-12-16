@@ -864,6 +864,16 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 }
 const _st = stripAssistantBody(m, idx, idx===lastAI);
 let body = _st.body;
+/* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本; 命中块以 @@STREGn@@ 占位, md 后回填 HTML */
+let __stDisp = null;
+try{
+  if(typeof RP_ST_REGEX !== "undefined"){
+    const __stP = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
+    if(__stP && __stP.regexScripts) __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stP.regexScripts, {depth: h.length - 1 - idx});
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const __stText = __stDisp ? __stDisp.text : body;
+const __stBlocks = __stDisp ? __stDisp.blocks : null;
 const cardHTML = _st.cardHTML;
 const isHit = !!__hitSet && __hitSet.has(idx);
 const isCur = isHit && SEARCH.hits[SEARCH.cur]===idx;
@@ -874,8 +884,9 @@ const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCard
 const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
-const segOn = chatSegEligible({role: m.role, content: body});
-const _mdh = hlRestore(md(hlSearchRaw(body)));
+const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length);
+const _mdh0 = hlRestore(md(hlSearchRaw(__stText)));
+const _mdh = (__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0;
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML + studyEntryHTML;
