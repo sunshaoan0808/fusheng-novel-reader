@@ -157,31 +157,38 @@ function lifeTimelineAt(text, stage, cut, card){
   var s = String(text == null ? "" : text);
   if(stage === "late" && cut == null) return s;
   s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
-  var re = /ch(\d{1,4})/g, m, maxCh = 0;
-  while((m = re.exec(s))) maxCh = Math.max(maxCh, parseInt(m[1], 10));
-  if(maxCh){
-    var lim = (typeof cut === "number") ? cut
-      : (stage === "early" ? Math.floor(maxCh * 0.33) : Math.floor(maxCh * 0.66));
-    var segs = s.split(/(?=ch\d)/), keep = [];
-    segs.forEach(function(seg, idx){
-      var mm = seg.match(/ch(\d+)/);
-      if(!mm){ if(idx === 0) keep.push(seg); return; }
-      if(parseInt(mm[1], 10) <= lim) keep.push(seg);
-    });
-    return keep.join("").replace(/[；;、\s]+$/g, "").trim();
+  var lim = (typeof cut === "number") ? cut
+    : (stage === "early" ? null : (stage === "mid" ? null : null));
+  var segs = s.replace(/([；;。])/g, "$1\n").split("\n");
+  var maxCh = 0;
+  segs.forEach(function(seg){ var m = seg.match(/ch(\d+)/); if(m) maxCh = Math.max(maxCh, parseInt(m[1], 10)); });
+  if(lim == null && typeof cut !== "number"){
+    lim = stage === "early" ? Math.floor(maxCh * 0.33) : stage === "mid" ? Math.floor(maxCh * 0.66) : maxCh;
   }
-  /* 无 ch 引用: 用人物级关键事件(带 chunk)筛出 <= cutoff 的 */
+  if(maxCh){
+    var kept = [], seenCh = false;
+    segs.forEach(function(seg){
+      var ms = seg.match(/ch(\d+)/g);
+      if(!ms){ if(!seenCh && seg.trim()) kept.push(seg); return; }
+      seenCh = true;
+      var nums = ms.map(function(x){ return parseInt(String(x).replace(/[^0-9]/g, ""), 10); });
+      if(Math.max.apply(null, nums) <= lim) kept.push(seg);
+    });
+    var out = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(out) return out;
+  }
+  /* 无 ch 引用 / 已被切空: 回退到人物级关键事件(带 chunk)里 <= cutoff 的 */
   var evs = card && card._charEvents;
   if(Array.isArray(evs) && evs.length){
     var lim2 = (typeof cut === "number") ? cut : 1;
     var picked = evs.filter(function(e){
       var cn = chunkNumOf(e.chunk_id);
       if(cn) return cn <= lim2;
-      return STAGE_RANK_KE[e.stage] != null && STAGE_RANK_KE[e.stage] <= (STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 0);
+      return false;
     }).map(function(e){ return String(e.event || "").slice(0, 60); });
     return picked.slice(0, 6).join("；");
   }
-  return s;
+  return maxCh ? "" : s;
 }
 function renderFields(card, names, stage, cut){
   var out = [];
