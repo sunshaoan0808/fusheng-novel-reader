@@ -1002,6 +1002,8 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .settings-fold.open .settings-fold-arrow{ transform:rotate(180deg); }
 .settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:grid-template-rows calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
 .settings-fold.open .settings-fold-panel{ grid-template-rows:1fr; }
+.settings-fold-focus-open .settings-fold-panel,
+.settings-fold-focus-open .settings-fold-panel-inner{ transition:none; }
 .settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:padding-top calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
 .settings-fold.open .settings-fold-panel-inner{ padding-top:10px; }
 .settings-fold .setsec{ display:none; }

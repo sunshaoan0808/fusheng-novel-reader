@@ -125,7 +125,11 @@
       : document.getElementById(focus);
     if(!target) return null;
     var group = target.closest(".settings-fold");
-    if(group) settingsFoldSetOpen(group, true, false);
+    if(group){
+      group.classList.add("settings-fold-focus-open");
+      settingsFoldSetOpen(group, true, false);
+      setTimeout(function(){ group.classList.remove("settings-fold-focus-open"); }, 0);
+    }
     return target.closest(".setcard") || target;
   }
 
