@@ -210,6 +210,28 @@ async function main(){
     assert(E.load('a','母亲').layers.some(l=>l.emotion==='失望'));
     const inj=E.prepare('a','母亲'); assert(inj.includes('【母亲当前情绪】'));
   });
+  await test('愤怒行为档: 强度×性格×兵器, 李逵发怒抄板斧/母亲只到掌掴 (2026-12-16)', async ()=>{
+    const ctx = context(), E = ctx.RP_EMOTION;
+    const likui = {name:'李逵',fields:{core_identity:'沂州沂水县百丈村人，绰号黑旋风',core_traits:'嗜杀好斗；认死理；护兄护友；受不得激将',
+      temperament_type:'暴烈莽直，心直口快，认死理',habit_action:'见仇人不打话抢先动手',
+      story_role:'宋江麾下最死忠的步军头领，性如烈火，抡两把板斧冲锋陷阵',
+      anger_style:'不出恶言，直接抡斧；怒极则头缚腰间不分天地乱砍',
+      signature_items:'板斧（双斧）', key_bonds:'宋江——最死忠的兄长'}};
+    const muqin = {name:'母亲',fields:{core_traits:'溺爱纵容；开明温柔大方；俏皮活泼；羞恼易嗔',
+      temperament_type:'成熟优雅中带着少女般的鲜活与俏皮',values:'家庭、亲情'}};
+    assert(E.violenceProfile(likui).hot >= 0.6 && E.violenceProfile(likui).armed === true);
+    assert(E.violenceProfile(muqin).hot <= 0.15 && E.violenceProfile(muqin).armed === false);
+    assert(E.aggressionGuide([], likui) === "");
+    const low = E.aggressionGuide([layer('愤怒',.45)], likui);
+    assert(low.includes('低压') && !low.includes('动手——'));
+    const mid = E.aggressionGuide([layer('愤怒',.62)], muqin);
+    assert(mid.includes('档位=动手') && mid.includes('掌掴') && !mid.includes('抄兵器'));
+    const hi = E.aggressionGuide([layer('愤怒',.85)], likui);
+    assert(hi.includes('档位=爆发') && hi.includes('抄兵器') && hi.includes('板斧') && hi.includes('砍'));
+    assert(hi.includes('直接抡斧'));
+    const calmHigh = E.aggressionGuide([layer('愤怒',.8)], muqin);
+    assert(calmHigh.includes('档位=动手') && !calmHigh.includes('板斧'));
+  });
   console.log(`test_emotion: ${pass} pass, ${fail} fail`); if(fail) process.exitCode=1;
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

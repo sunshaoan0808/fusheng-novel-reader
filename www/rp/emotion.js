@@ -74,6 +74,54 @@ function cardBrief(card){
   });
   return (card.name || "") + (rows.length ? "\n" + rows.join("\n") : "");
 }
+/* 2026-12-16 愤怒行为档: 情绪强度 × 角色性格(暴力倾向) × 有无兵器 →
+ * 决定"只是冷脸/动手/抄家伙"的档位, 避免所有角色同一个反应(母亲扇巴掌 vs 李逵抄板斧)。
+ * 例: 李逵(嗜杀好斗/暴烈莽直/板斧) 愤怒→直接砍; 母亲(温柔) 愤怒→掌掴/推搡, 不抄家伙。 */
+var VIOLENT_HOT = ["嗜杀","好斗","暴烈","暴躁","凶悍","凶狠","狠辣","残忍","蛮横","泼辣","莽直","鲁莽","脾气大","性子烈","易怒","亡命","凶恶","嗜血"];
+var VIOLENT_MILD = ["倔","冲动","硬气","强硬","嘴硬","刚烈","勇猛","烈"];
+var WEAPON_RE = /板斧|朴刀|哨棒|长枪|戒刀|钢叉|禅杖|双刀|腰刀|短刀|大刀|匕首|宝剑|钢刀|枪|斧|剑|鞭/;
+function violenceProfile(card){
+  var f = (card && card.fields) || {};
+  /* 注: 水浒卡把兵器/怒相放在 anger_style / signature_items / strengths / story_role / arc_start */
+  var txt = [card && card.name, f.core_identity, f.core_traits, f.temperament_type, f.story_role,
+             f.anger_style, f.signature_items, f.strengths, f.arc_start, f.habit_action, f.dislike_hate, f.restraint_threshold, f.moral_bottom_line, f.values, f.key_bonds]
+    .filter(Boolean).join(" ");
+  var hot = 0;
+  VIOLENT_HOT.forEach(function(w){ if(txt.indexOf(w) >= 0) hot += 0.2; });
+  VIOLENT_MILD.forEach(function(w){ if(txt.indexOf(w) >= 0) hot += 0.06; });
+  return {hot: Math.min(1, hot), armed: WEAPON_RE.test(txt)};
+}
+function aggressionGuide(layers, card){
+  var anger = 0;
+  clean(layers).forEach(function(l){
+    if(l.emotion === "愤怒") anger = Math.max(anger, l.intensity);
+    else if(l.emotion === "失望" || l.emotion === "戒备") anger = Math.max(anger, l.intensity * 0.65);
+  });
+  if(anger < 0.35) return "";
+  var p = violenceProfile(card);
+  var tier = anger >= 0.78 ? 3 : anger >= 0.55 ? 2 : 1;
+  if(p.hot >= 0.4 && anger >= 0.55) tier = Math.min(3, Math.max(tier, 2));
+  if(p.hot >= 0.6 && anger >= 0.7) tier = 3;
+  if(p.hot <= 0.15 && tier > 2 && anger < 0.85) tier = 2;
+  var nm = (card && card.name) || "该角色";
+  var out = "【愤怒行为档】" + nm + " 愤怒 " + anger.toFixed(2) + " 档位=" + (tier === 1 ? "低压" : tier === 2 ? "动手" : "爆发") +
+    " 性格烈度=" + p.hot.toFixed(1) + (p.armed ? " 佩械=有" : " 佩械=无") + "。";
+  if(tier === 1){
+    out += "行为要求：只到言辞与声势——冷脸、回绝、下逐客令、拍桌摔门；不要动手伤人。";
+  }else if(tier === 2){
+    out += "行为要求：必须动手——掌掴、推搡、揪拽、泼酒、摔打物件；可写玩家挨打后的客观身体后果（泛红、踉跄、疼）；不要出兵器、不见血。";
+  }else if(p.armed && (p.hot >= 0.4 || anger >= 0.85)){
+    out += "行为要求：爆发——可直接抄兵器动手（" + (p.armed ? "照角色卡上的兵器, 如板斧/朴刀/枪/刀" : "") + "）：砍、劈、刺、砸的过程与见血、伤口都可写，不得只骂不动手；玩家生死与后续交给玩家下一句决定。";
+  }else{
+    out += "行为要求：爆发——必须大打出手：拳脚、掌掴、揪打、摔砸，可写玩家受击、见血；不要只冷脸说狠话。";
+  }
+  if(p.hot >= 0.6 && tier < 3) out += "（此人暴烈好斗, 火了就下手重。）";
+  try{
+    var ang = card && card.fields && card.fields.anger_style;
+    if(ang) out += "【角色发怒风格】" + String(ang).replace(/\s+/g, " ").slice(0, 120);
+  }catch(e){}
+  return out;
+}
 function inject(key, subject){ return enabled() ? format(load(key, subject).layers, subject) : ""; }
 function prepare(key, subject){
   if(!enabled()) return "";
@@ -153,5 +201,5 @@ function show(){
   else if(typeof uiAlert === "function") uiAlert("当前情绪", text);
 }
 return {KEYS:KEYS, enabled:enabled, setEnabled:setEnabled, load:load, save:save, clean:clean, decay:decay, merge:merge,
-  describe:describe, format:format, cardBrief:cardBrief, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
+  describe:describe, format:format, cardBrief:cardBrief, violenceProfile:violenceProfile, aggressionGuide:aggressionGuide, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
 })();

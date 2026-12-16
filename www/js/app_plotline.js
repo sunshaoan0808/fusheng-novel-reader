@@ -912,6 +912,18 @@ async function supplementOptCards(k, mid, replyText, count, mood){
     if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
 }
+/* 2026-12-16: 情绪主体对应的角色卡(单聊=CHAT.name; 穿越=该 NPC 的书内卡) */
+function emoSubjectCard(subject){
+  try{
+    if(!subject) return null;
+    if(CHAT.mode === "single") return (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(CHAT.runId, subject) : null;
+    if(CHAT.mode === "traverse"){
+      const tr = RP_TRAVERSE.get(CHAT.travId);
+      return (tr && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(tr.worldId, subject) : null;
+    }
+  }catch(e){}
+  return null;
+}
 /* 2026-12-16 情绪主体(按角色) 选择: 单聊=对话角色; 穿越=最近一条 assistant 回复里
  * 出现次数最多的在场 NPC 名(排除玩家扮演的角色/队友); 结果缓存供无名的轮次延续。
  * 之前误把 travCard(玩家角色) 当主体, 情绪全算到玩家头上, NPC 的愤怒/芥末记不住。 */
@@ -921,7 +933,11 @@ function emoPickSubject(histKey, historyArr){
     if(CHAT.mode !== "traverse") return "";
     const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return "";
     const run = ((window.__DATA__||{}).runs||{})[trav.worldId || ""] || {};
-    let cands = (run.characters || []).filter(function(n){ return n && n !== trav.charName; });
+    /* 2026-12-16: 候选 NPC 用该书的全部角色卡名(水浒 run.characters 只有 10 个主角, 但卡有 105 张;
+       只按 run.characters 会把 项充/李衮 这类在场配角漏掉 → subject 空)。 */
+    const __cards = ((window.__DATA__||{}).rp_cards||{})[trav.worldId || ""] || [];
+    let cands = __cards.map(function(c){ return c && c.name; }).filter(function(n){ return n && n !== trav.charName; });
+    if(!cands.length) cands = (run.characters || []).filter(function(n){ return n && n !== trav.charName; });
     try{
       const __comps = (typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.getCompanions) ? (RP_TRAVERSE2.getCompanions(trav.id) || []) : [];
       if(__comps.length) cands = cands.filter(function(n){ return !__comps.some(function(c){ return c.name === n; }); });
@@ -1164,7 +1180,15 @@ const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngP
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const __emoSubj = (!isGroup && typeof RP_EMOTION !== "undefined") ? emoPickSubject(k, h) : "";
-const __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
+let __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
+/* 2026-12-16 愤怒行为档: 强度×性格×兵器 → 只冷脸/动手/抄家伙(李逵→板斧砍) */
+if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"){
+  try{
+    const __emoLayersNow = RP_EMOTION.load(k, __emoSubj).layers;
+    const __emoG = RP_EMOTION.aggressionGuide(__emoLayersNow, emoSubjectCard(__emoSubj));
+    if(__emoG) __emotionText += "\n" + __emoG;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 sendOpts.emotionText = __emotionText;
 const __preLen = h.length;
 const r = isGroupHost
@@ -1205,13 +1229,7 @@ if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __la
   let __emoOpt = null;
   try{
     const __emoSubjAfter = (typeof emoPickSubject === "function") ? emoPickSubject(k, r.history) : "";
-    let __emoCard = null;
-    if(isTrav && __emoSubjAfter){
-      const __emoTr = RP_TRAVERSE.get(CHAT.travId);
-      __emoCard = (__emoTr && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(__emoTr.worldId, __emoSubjAfter) : null;
-    } else if(!isTrav && CHAT.name && typeof RP !== "undefined" && RP.findCard){
-      __emoCard = RP.findCard(CHAT.runId, CHAT.name);
-    }
+    const __emoCard = (typeof emoSubjectCard === "function") ? emoSubjectCard(__emoSubjAfter) : null;
     const __emoCb = (__emoCard && typeof RP_EMOTION.cardBrief === "function") ? RP_EMOTION.cardBrief(__emoCard) : "";
     __emoOpt = {subject: __emoSubjAfter};
     if(__emoCb) __emoOpt.cardBrief = __emoCb;
