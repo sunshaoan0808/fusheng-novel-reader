@@ -1184,8 +1184,8 @@ let __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION
 /* 2026-12-16 愤怒行为档: 强度×性格×兵器 → 只冷脸/动手/抄家伙(李逵→板斧砍) */
 if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"){
   try{
-    const __emoLayersNow = RP_EMOTION.load(k, __emoSubj).layers;
-    const __emoG = RP_EMOTION.aggressionGuide(__emoLayersNow, emoSubjectCard(__emoSubj));
+    const __emoStNow = RP_EMOTION.load(k, __emoSubj);
+    const __emoG = RP_EMOTION.aggressionGuide(__emoStNow.layers, emoSubjectCard(__emoSubj), __emoStNow.grudge);
     if(__emoG) __emotionText += "\n" + __emoG;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

@@ -232,6 +232,25 @@ async function main(){
     const calmHigh = E.aggressionGuide([layer('愤怒',.8)], muqin);
     assert(calmHigh.includes('档位=动手') && !calmHigh.includes('板斧'));
   });
+  await test('仇怨印记 grudge: 不随衰减, 0.7 破除温和者禁兵器(林冲抄枪) (2026-12-16)', async ()=>{
+    const ctx = context(), E = ctx.RP_EMOTION;
+    const linchong = {name:'林冲', fields:{core_traits:'见仇人当面而强抑发作',
+      temperament_type:'阵上沉稳耐战，遇仇则怒目难平', anger_style:'当场大叫、挺枪直取；退阵后“变色各退”，怒而不发',
+      signature_items:'长枪——本回作「出白长枪」', dislike_hate:'高俅及其所代表的朝廷权奸'}};
+    const noG = E.aggressionGuide([layer('愤怒',.81)], linchong, 0);
+    assert(noG.includes('档位=动手') && !noG.includes('抄兵器'));
+    const withG = E.aggressionGuide([layer('愤怒',.81)], linchong, .9);
+    assert(withG.includes('档位=爆发') && withG.includes('抄兵器') && withG.includes('仇怨印记=0.9'));
+    assert(E.parseGrudge('{"layers":[],"grudge":0.75}') === 0.75);
+    E.save('g1', {layers:[layer('愤怒',.8)], turn:0, grudge:.9}, '林冲');
+    E.prepare('g1', '林冲');
+    assert(E.load('g1','林冲').grudge === 0.9);
+    await E.classify('g2', [], {}, {subject:'林冲', complete:()=> '{"layers":[{"emotion":"愤怒","intensity":0.9,"cause":"揭亡妻之痛"}],"grudge":0.85}'});
+    assert(E.load('g2','林冲').grudge === 0.85);
+    E.save('g3', {layers:[layer('愤怒',.9)], turn:0, grudge:.9}, '林冲');
+    await E.classify('g3', [], {}, {subject:'林冲', complete:()=> '{"layers":[{"emotion":"平静","intensity":0.8,"cause":"误会解除"}]}'});
+    assert(E.load('g3','林冲').grudge === 0.45);
+  });
   console.log(`test_emotion: ${pass} pass, ${fail} fail`); if(fail) process.exitCode=1;
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
