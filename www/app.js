@@ -2337,6 +2337,7 @@ window.bodyIdentity = (kind, id)=>{
   </div>
   <div class="btnrow"><button class="btn" style="flex:1" onclick="bodyStart('${jq(kind)}','${jq(id)}')">开始穿越</button></div>
   <div style="height:40px"></div>`;
+  try{ const _md=document.getElementById("idModern"); if(_md && typeof RP_TRAVERSE2!=="undefined" && RP_TRAVERSE2.identPresetsHTML) _md.closest(".card").insertAdjacentHTML("afterend", RP_TRAVERSE2.identPresetsHTML()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   window.scrollTo(0,0);
 };
 /* 备选名选择 */
