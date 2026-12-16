@@ -9,6 +9,9 @@ var LIST_KEY = "nd_trav_list";
 var WS_PRE = "nd_travws_";
 var IDENT_PRE = "nd_identity_";
 var MODES = {soul: "魂穿", body: "肉身穿越", plotline: "走原著线", isekai: "异世界穿越"};
+/* 能落盘的 4 个正式 mode。party 不是 mode（组团= soul/body 主身份 + 队友, 队友另存
+ * nd_travparty_<id>）; 旧值若以 "party" 出现, newSession 按有没有 charName 归到 soul/body。 */
+var VALID_MODES = ["soul", "body", "plotline", "isekai"];
 /* 会话字段派生（2026-12-15 模式统一）: 各 mode 的「玩家身份 / 徽章」判定收到这里,
  * 别处 (app.js travPlayerName / travRecentHTML / showTraverseChat) 只调它们。
  *   玩家身份: plotline=旅人; soul/isekai/party=charName; body=身份卡名
@@ -29,9 +32,14 @@ return MODES[trav.mode] || "穿越";
 
 /* ================= 会话 ================= */
 function newSession(o){
+o = o || {};
+/* 2026-12-15 模式白名单: mode 只接受 soul|body|plotline|isekai;
+ * 历史/非法值兜底 (party → 按 charName 归 soul/body, 其它 → soul), 不再落脏 mode。 */
+var _m = String(o.mode || "");
+if(VALID_MODES.indexOf(_m) < 0) _m = (_m === "party") ? (o.charName ? "soul" : "body") : "soul";
 var s = {
 id: "t" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
-mode: o.mode, // soul | body
+mode: _m, // soul | body | plotline | isekai
 worldKind: o.worldKind, // book | card
 worldId: o.worldId, // runId | cardId
 worldName: o.worldName || "",
@@ -1019,7 +1027,7 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 }
 
 return {
-MODES: MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
+MODES: MODES, VALID_MODES: VALID_MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,

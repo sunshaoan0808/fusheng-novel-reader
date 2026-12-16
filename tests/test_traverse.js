@@ -142,6 +142,15 @@ t("魂穿开场确定性保护主角主权", !soulOpeningCalled && op.indexOf("�
     return !/mode !== "plotline" && trav.mode !== "soul"/.test(src) && /if\(!trav \|\| !trav\.plotrunId\) return null;/.test(src);
   })());
 }
+/* ── 模式白名单 (2026-12-15): newSession 只落 4 个正式 mode ── */
+{
+  t("VALID_MODES 4 个", T.VALID_MODES.join(",") === "soul,body,plotline,isekai");
+  t("newSession 接受 isekai", T.newSession({mode:"isekai", worldKind:"book", worldId:"r1", charName:"林黛玉"}).mode === "isekai");
+  t("非法 mode 兜底 soul", T.newSession({mode:"bogus", worldKind:"book", worldId:"r1"}).mode === "soul");
+  t("旧值 party + charName → soul", T.newSession({mode:"party", worldKind:"book", worldId:"r1", charName:"林黛玉"}).mode === "soul");
+  t("旧值 party 无 charName → body", T.newSession({mode:"party", worldKind:"book", worldId:"r1"}).mode === "body");
+  t("空 mode 兜底 soul", T.newSession({worldKind:"book", worldId:"r1"}).mode === "soul");
+}
 console.log(`traverse: ${pass} pass, ${fail} fail`);
 process.exit(fail? 1: 0);
 })();
