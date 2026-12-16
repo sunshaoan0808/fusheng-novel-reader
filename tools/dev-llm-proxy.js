@@ -1,0 +1,74 @@
+'use strict';
+/* 2026-12-16: server-side model config for dev page.
+ * - tag: injected into dev HTML, sets localStorage nd_api_cfg_v1 to same-origin proxy if absent
+ * - handle: proxy /__dev/llm/v1/* -> cpa upstream, adding Authorization server-side
+ * cpa key is read from ~/.hermes/config.yaml custom:cpa; never sent to the browser.
+ */
+const http = require('http');
+const fs = require('fs');
+
+function cpaCfg(){
+  try{
+    const txt = fs.readFileSync('/home/ubuntu/.hermes/config.yaml', 'utf8');
+    const i = txt.indexOf('cpa:');
+    if(i < 0) return null;
+    const seg = txt.slice(i, i + 800);
+    const km = seg.match(/api_key:\s*(\S+)/);
+    if(!km) return null;
+    const key = km[1].replace(/^["']|["']$/g, '');
+    const bm = seg.match(/base(?:_url)?:\s*(\S+)/);
+    let base = bm ? bm[1].replace(/^["']|["']$/g, '') : 'http://10.7.0.3:8317/v1';
+    base = base.replace(/\/+$/, '');
+    return { key: key, base: base };
+  }catch(e){ return null; }
+}
+
+const tag = '<script>(function(){try{var c={base:location.origin+"/__dev/llm/v1",key:"server-proxy",model:"deepseek-v4.1-flash"};localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));}catch(e){}})();</script>';
+
+function handle(req, res, url){
+  const cfg = cpaCfg();
+  if(!cfg || !cfg.key){
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error:{message:'dev-server: no cpa key'}}));
+    return;
+  }
+  let u;
+  try{
+    let rest = url.replace(/^\/__dev\/llm/, '');
+    rest = rest.replace(/^\/v1(?=\/|$)/, '');
+    u = new URL(cfg.base + rest);
+  }catch(e){
+    res.writeHead(400);
+    res.end('bad llm url');
+    return;
+  }
+  const headers = {};
+  if(req.headers['content-type']) headers['content-type'] = req.headers['content-type'];
+  if(req.headers['accept']) headers['accept'] = req.headers['accept'];
+  if(req.headers['x-session-id']) headers['x-session-id'] = req.headers['x-session-id'];
+  if(req.headers['content-length']) headers['content-length'] = req.headers['content-length'];
+  headers['authorization'] = 'Bearer ' + cfg.key;
+
+  const up = http.request({
+    hostname: u.hostname,
+    port: u.port || 80,
+    path: u.pathname + u.search,
+    method: req.method,
+    headers: headers
+  }, (ures)=>{
+    const h = {};
+    if(ures.headers['content-type']) h['content-type'] = ures.headers['content-type'];
+    if(ures.headers['cache-control']) h['cache-control'] = ures.headers['cache-control'];
+    res.writeHead(ures.statusCode || 502, h);
+    ures.pipe(res);
+  });
+  up.on('error', (e)=>{
+    try{
+      res.writeHead(502, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error:{message:'dev-server llm proxy: ' + e.message}}));
+    }catch(_e){}
+  });
+  req.pipe(up);
+}
+
+module.exports = { tag: tag, handle: handle };

@@ -20,6 +20,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const devLlm = require('./dev-llm-proxy');
 
 function arg(name, def) {
   const i = process.argv.indexOf('--' + name);
@@ -178,7 +179,7 @@ function collapseScriptRuns(html) {
 function serveIndexLike(res, abs, req) {
   let html = fs.readFileSync(abs, 'utf8');
   html = collapseScriptRuns(html);
-  if (html.includes('</head>')) html = html.replace('</head>', DIAG_TAG + '\n</head>');
+  if (html.includes('</head>')) html = html.replace('</head>', DIAG_TAG + '\n' + devLlm.tag + '\n</head>');
   if (html.includes('</body>')) html = html.replace('</body>', RELOAD_TAG + '\n</body>');
   else html += RELOAD_TAG;
   sendBuf(req, res, Buffer.from(html, 'utf8'), MIME['.html'], 200);
@@ -186,6 +187,8 @@ function serveIndexLike(res, abs, req) {
 
 const server = http.createServer((req, res) => {
   const url = req.url || '/';
+
+  if (url.startsWith('/__dev/llm/')) { devLlm.handle(req, res, url); return; }
 
   if (url.startsWith('/__dev/bundle')) {
     const q = new URL(url, 'http://x').searchParams.get('f') || '';
