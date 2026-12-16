@@ -39,7 +39,7 @@ var HIGH_RISK_FIELDS = [
   "arc_start", "arc_mid", "arc_end", "pre_intro",
   "core_traits", "temperament_type", "big_five", "self_cognition", "private_self",
   "disguise_switch", "shadow_side", "fatal_flaw", "pressure_truth",
-  "emotion_model", "fear_triggers", "stress_response", "anger_style", "joy_style",
+  "emotion_model", "fear_triggers", "stress_response", "anger_style", "joy_style", "anger_triggers",
   "grievance_style", "inner_conflict",
   "thinking_style", "cognitive_limits", "decision_rules", "reward_logic",
   "soul_goal", "hidden_desire", "inner_need", "values", "worldview",

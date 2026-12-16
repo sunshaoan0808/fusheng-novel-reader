@@ -81,6 +81,13 @@ t("物品条目存引文", merged.items[0].evidence.length === 2 && merged.items
 const tlEv = PLOT.buildTimeline([{ chunk_id: "c9", events: [{ event: "某事发生", time_marker: "", characters: [], location: "", evidence: "原文里的一句话" }], turning_points: [], hooks: [] }]);
 t("时间线条目带引文", tlEv.length === 1 && tlEv[0].evidence === "原文里的一句话");
 t("旧字符串事件引文为空", PLOT.buildTimeline(summaries)[0].evidence === "");
+/* ── 2026-12-16 阶段标 + 人物级关键事件 ── */
+t("timeline 条目带阶段标(块序三分)", tl[0].stage === "early" && tl[2].stage === "late");
+const ce = PLOT.buildCharEvents(tl);
+t("人物级关键事件按 characters 拆", (ce["林远"] || []).length === 1 && (ce["苏清禾"] || []).length === 2);
+t("人物事件带阶段/证据/块号", ce["林远"][0].stage === "early" && ("evidence" in ce["林远"][0]) && ce["林远"][0].chunk_id === "c1");
+t("阶段门 eventsUpTo 只保留早期", PLOT.eventsUpTo(tl, "early").length === 2 && PLOT.eventsUpTo(tl, "early").every(e => e.stage === "early"));
+t("阶段门 eventsUpTo late 全量", PLOT.eventsUpTo(tl, "late").length === tl.length);
 
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

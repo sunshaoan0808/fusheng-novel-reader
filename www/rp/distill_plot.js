@@ -30,7 +30,12 @@ function buildTimeline(summaries){
   (summaries || []).forEach(function(s){
     (s.hooks || []).forEach(function(h){ var t = String((h && h.hook) || h || ""); if(t) allHooks.push(t); });
   });
-  (summaries || []).forEach(function(s){
+  var __n = (summaries || []).length;
+  (summaries || []).forEach(function(s, __si){
+    /* 2026-12-16 阶段标: 与 chunkNovel 同一 early/mid/late 口径(块序三分), 供"只喂开局前/当前
+     * 事件、不把未来剧透当触发"的门控用 */
+    var __ratio = __n > 1 ? __si / (__n - 1) : 0;
+    var __stage = s.stage || (__ratio < 0.33 ? "early" : __ratio < 0.66 ? "mid" : "late");
     var tps = (s.turning_points || []).map(function(t){ return String(t || ""); });
     var hooks = allHooks;
     (s.events || []).forEach(function(raw){
@@ -48,12 +53,35 @@ function buildTimeline(summaries){
           if(hooks[i] && (e.event.indexOf(hooks[i]) >= 0 || hooks[i].indexOf(e.event) >= 0)){ type = "hook"; break; }
       out.push({seq: out.length + 1, chunk_id: s.chunk_id, time_marker: e.time_marker,
                 event: e.event, characters: e.characters, location: e.location, type: type,
-                evidence: e.evidence || ""});
+                stage: __stage, evidence: e.evidence || ""});
     });
   });
   return out;
 }
 
+/* 2026-12-16 人物级关键事件: 从全书 timeline 按 characters 过滤, 每人保留按书序的事件序列
+ * {seq, chunk_id, time_marker, event, location, type, stage, evidence}; 供档案页/导演/行为档消费。 */
+function buildCharEvents(timeline){
+  var out = {};
+  (timeline || []).forEach(function(e){
+    var chars = (e && e.characters) || [];
+    chars.forEach(function(raw){
+      var nm = String(raw || "").trim(); if(!nm) return;
+      if(!out[nm]) out[nm] = [];
+      out[nm].push({seq: e.seq, chunk_id: e.chunk_id, time_marker: e.time_marker || "",
+        event: e.event, location: e.location || "", type: e.type || "event",
+        stage: e.stage || "mid", evidence: e.evidence || ""});
+    });
+  });
+  return out;
+}
+/* 阶段门: 只保留 <= 当前阶段(early<mid<late) 的事件, 开局/当前时点之前的事才可当触发/前情 */
+var STAGE_ORDER = {early: 0, mid: 1, late: 2};
+function eventsUpTo(events, stage){
+  var lim = STAGE_ORDER[stage];
+  if(lim == null) lim = 1;
+  return (events || []).filter(function(e){ return (STAGE_ORDER[e && e.stage] != null ? STAGE_ORDER[e.stage] : 1) <= lim; });
+}
 async function summarizeChunks(chunks, characters, aliasMap, opts){
   opts = opts || {};
   var onProgress = opts.onProgress || function(){};
@@ -289,6 +317,8 @@ return {
   extractArcs: extractArcs,
   pairForeshadowing: pairForeshadowing,
   buildTimeline: buildTimeline,
+  buildCharEvents: buildCharEvents,
+  eventsUpTo: eventsUpTo,
   normEvent: normEvent,
   eventText: eventText,
   hydrateSummaryCache: hydrateSummaryCache,
