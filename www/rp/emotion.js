@@ -5,6 +5,9 @@ var RP_EMOTION = (function(){
 var KEYS = ["平静","愉悦","兴奋","温柔","感激","怀念","忧虑","失落","悲伤","失望","愤怒","戒备","脆弱","羞赧"];
 var GRUDGES = ["愤怒","失望","戒备"];
 var pending = {}, epoch = 0;
+/* 2026-12-16 按主体(角色)分开存: 魂穿里情绪要记的是 NPC(母亲), 不是玩家扮演的角色;
+ * 单聊 subject 传 CHAT.name, 状态键是 nd_emotion_v1:<chatKey>|<subject>; 不传=旧键。 */
+function sk(key, subject){ return subject ? (key + "|" + subject) : key; }
 function enabled(){ try{ return localStorage.getItem("nd_emotion_on") !== "0"; }catch(_){ return true; } }
 function setEnabled(on){ epoch++; try{ localStorage.setItem("nd_emotion_on", on ? "1" : "0"); }catch(_){} }
 function clean(layers){
@@ -19,15 +22,15 @@ function clean(layers){
   return out;
 }
 function top(layers){ return layers.sort(function(a,b){ return b.intensity - a.intensity; }).slice(0,3); }
-function load(key){
+function load(key, subject){
   try{
-    var s = JSON.parse(localStorage.getItem("nd_emotion_v1:" + key) || "{}");
+    var s = JSON.parse(localStorage.getItem("nd_emotion_v1:" + sk(key, subject)) || "{}");
     return {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
   }catch(_){ return {layers:[], updated_at:0, turn:0}; }
 }
-function save(key, s){
+function save(key, s, subject){
   s = {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
-  try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){} return s;
+  try{ localStorage.setItem("nd_emotion_v1:" + sk(key, subject), JSON.stringify(s)); }catch(_){} return s;
 }
 function decay(layers){
   return top(clean(layers).map(function(l){
@@ -49,10 +52,10 @@ function describe(layers){
     return l.emotion + "（" + tier + (l.cause ? "，因：" + l.cause : "") + "）";
   }).join("、");
 }
-function format(layers){
+function format(layers, subject){
   var text = describe(layers);
   if(!text) return "";
-  var out = "【当前情绪】" + text + "。语气与行为须与情绪相符，不得若无其事；情绪消退须有剧情理由（道歉/澄清/时间），不得无故恢复亲昵。";
+  var out = "【" + (subject ? subject + "当前情绪" : "当前情绪") + "】" + text + "。语气与行为须与情绪相符，不得若无其事；情绪消退须有剧情理由（道歉/澄清/时间），不得无故恢复亲昵。";
   /* 2026-12-16 负向情绪必须落到行为: 否则模型会把"愤怒"继续写成温柔打圆场 */
   var neg = clean(layers).some(function(l){ return (l.emotion === "愤怒" || l.emotion === "失望" || l.emotion === "戒备") && l.intensity >= 0.15; });
   if(neg) out += "当前有愤怒/失望/戒备：须有明确的不满表示——可冷脸、回绝、下逐客令或转身离开；不得主动圆场、讨好，也不得用温柔语气把话轻轻带过；玩家未道歉/补救前不得自行消气。";
@@ -71,12 +74,12 @@ function cardBrief(card){
   });
   return (card.name || "") + (rows.length ? "\n" + rows.join("\n") : "");
 }
-function inject(key){ return enabled() ? format(load(key).layers) : ""; }
-function prepare(key){
+function inject(key, subject){ return enabled() ? format(load(key, subject).layers, subject) : ""; }
+function prepare(key, subject){
   if(!enabled()) return "";
-  var s = load(key);
-  s.layers = decay(s.layers); s.turn++; s.updated_at = Date.now(); save(key,s);
-  return format(s.layers);
+  var s = load(key, subject);
+  s.layers = decay(s.layers); s.turn++; s.updated_at = Date.now(); save(key, s, subject);
+  return format(s.layers, subject);
 }
 function parse(raw){
   var text = typeof raw === "string" ? raw : raw && raw.content;
@@ -88,10 +91,12 @@ function parse(raw){
   }catch(_){ return null; }
 }
 async function classify(key, history, cfg, options){
-  if(!enabled()) return;
+  if(!enabled()) return false;
   options = options || {};
-  var snapshot = load(key), generation = epoch, token = {};
-  pending[key] = token;
+  var subject = options.subject || "";
+  var pk = sk(key, subject);
+  var snapshot = load(key, subject), generation = epoch, token = {};
+  pending[pk] = token;
   var timer, ac = typeof AbortController !== "undefined" ? new AbortController() : null;
   try{
     // 与小助手口径一致：整体 resolve assist，不能只换 model 而沿用另一厂家的 key。
@@ -100,6 +105,7 @@ async function classify(key, history, cfg, options){
     var recent = (history || []).filter(function(m){ return m && !m.ghost && !m.proactive && (m.role === "user" || m.role === "assistant"); }).slice(-4)
       .map(function(m){ return {role:m.role, content:String(m.content || "").slice(-4000)}; });
     var _emoSys = "你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}]}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。";
+    if(subject) _emoSys += "\n本次只判断「" + subject + "」这一个角色（与玩家互动的 NPC）此刻的情绪与态度；只输出 TA 的情绪，不要把玩家的情绪算进来。";
     if(options.cardBrief) _emoSys += "\n当前角色设定（判断情绪时参照其立场/底线/厌恶/羁绊；玩家若踩到这些底线或厌恶，应给愤怒/戒备/失望等对应情绪，不要因为对方是玩家就写成温柔纵容）：\n" + String(options.cardBrief).slice(0, 700);
     var ms = [{role:"system", content:_emoSys},
       {role:"user", content:JSON.stringify({recent:recent, current:snapshot})}];
@@ -108,24 +114,39 @@ async function classify(key, history, cfg, options){
       timer = setTimeout(function(){ resolve(null); if(ac) ac.abort(); }, options.timeoutMs || 20000);
     })]);
     var layers = parse(raw);
-    if(layers === null || !enabled() || epoch !== generation || pending[key] !== token) return;
-    var current = load(key);
+    if(layers === null || !enabled() || epoch !== generation || pending[pk] !== token) return false;
+    var current = load(key, subject);
     // 下一轮已开始/另一次分类已发起：迟到结果不得覆盖新的轮次。
-    if(current.turn !== snapshot.turn) return;
-    current.layers = merge(current.layers,layers); current.updated_at = Date.now(); save(key,current);
-  }catch(_){} finally{ clearTimeout(timer); if(pending[key] === token) delete pending[key]; }
+    if(current.turn !== snapshot.turn) return false;
+    current.layers = merge(current.layers, layers); current.updated_at = Date.now(); save(key, current, subject);
+    return true;
+  }catch(_){ return false; } finally{ clearTimeout(timer); if(pending[pk] === token) delete pending[pk]; }
 }
+/* 2026-12-16: 延迟 2s 再分类(避开与场景配图请求挤网关) + 失败重试 1 次; 完全异步不阻塞。 */
 function afterReply(key, history, cfg, options){
   if(!enabled()) return;
-  // 不 await；网络分类的失败/超时完全静默。
-  void classify(key, history, cfg, options);
+  options = options || {};
+  var left = (options.retries == null) ? 1 : options.retries;
+  var wait = (options.delayMs == null) ? 2000 : options.delayMs;
+  var retryWait = (options.retryDelayMs == null) ? 2500 : options.retryDelayMs;
+  function attempt(n, ms){
+    setTimeout(function(){
+      if(!enabled()) return;
+      Promise.resolve(classify(key, history, cfg, options)).then(function(ok){
+        if(!ok && n > 0) attempt(n - 1, retryWait);
+      }).catch(function(){ if(n > 0) attempt(n - 1, retryWait); });
+    }, ms);
+  }
+  attempt(left, wait);
 }
 function settingsHTML(){
   return '<div class="field"><label><input type="checkbox" style="width:auto" ' + (enabled() ? 'checked ' : '') + 'onchange="RP_EMOTION.setEnabled(this.checked)"> 情绪状态机</label><div class="hint">默认开；每轮后用小助手模型异步识别情绪，下一轮延续语气与芥蒂。关闭不分类、不注入，即时生效。</div></div>';
 }
 function show(){
   var key = typeof chatHistKey === "function" ? chatHistKey() : "";
-  var s = load(key), text = describe(s.layers) || "尚无情绪记录";
+  var subj = "";
+  try{ subj = localStorage.getItem("nd_emotion_subj_" + key) || ""; }catch(_){}
+  var s = load(key, subj), text = (subj ? subj + " · " : "") + (describe(s.layers) || "尚无情绪记录");
   var html = text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
   if(typeof uiMessage === "function") uiMessage("当前情绪", html);
   else if(typeof uiMsg === "function") uiMsg("当前情绪", text);

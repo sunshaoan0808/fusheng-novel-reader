@@ -154,7 +154,8 @@ async function main(){
   });
   await test('接线守卫：单聊/剧情注入及成功轮后分类，群聊不接',()=>{
     const plot=fs.readFileSync(`${WWW}/js/app_plotline.js`,'utf8');
-    assert(plot.includes('(!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k)'));
+    assert(plot.includes('!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj)'));
+    assert(plot.includes('function emoPickSubject('));
     assert(plot.includes('emotionText: __emotionText'));
     assert(plot.includes('!isGroup && !r.aborted && !r.stale && !__requestFailed'));
     assert(/RP_EMOTION\.afterReply\(k, r\.history, sendOpts\.cfg[,)]/.test(plot));
@@ -194,6 +195,20 @@ async function main(){
       return '{"layers":[{"emotion":"愤怒","intensity":0.8,"cause":"踩到底线"}]}'; }});
     assert(captured && captured[0].content.includes('底线') && captured[0].content.includes('我是你妈'));
     assert(E.load('c').layers[0].emotion==='愤怒');
+  });
+  await test('按主体分开: subject 键/注入标签/分类器只判 NPC (2026-12-16)',async()=>{
+    const ctx=context(), E=ctx.RP_EMOTION;
+    E.save('a',{layers:[layer('愤怒',.8,'母亲被顶撞')],turn:0},'母亲');
+    assert(E.load('a','母亲').layers[0].emotion==='愤怒');
+    assert(E.load('a').layers.length===0);
+    const f=E.format(E.load('a','母亲').layers,'母亲');
+    assert(f.includes('【母亲当前情绪】愤怒（强烈，因：母亲被顶撞）'));
+    let cap=null;
+    await E.classify('a',[],{}, {subject:'母亲', cardBrief:'母亲\nmoral_bottom_line：我是你妈！',
+      complete:(c,ms)=>{cap=ms; return '{"layers":[{"emotion":"失望","intensity":0.5,"cause":"被顶撞"}]}';}});
+    assert(cap && cap[0].content.includes('只判断「母亲」') && cap[0].content.includes('我是你妈'));
+    assert(E.load('a','母亲').layers.some(l=>l.emotion==='失望'));
+    const inj=E.prepare('a','母亲'); assert(inj.includes('【母亲当前情绪】'));
   });
   console.log(`test_emotion: ${pass} pass, ${fail} fail`); if(fail) process.exitCode=1;
 }
