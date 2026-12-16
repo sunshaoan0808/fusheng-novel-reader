@@ -26,7 +26,7 @@ window.rpTip = (function(){
 /* 通用轻提示: 失败/解析失败时 toast 提示, 不中断流程 */
 window.rpToast = (msg, action)=>{
 let el = document.getElementById("rpToast");
-if(!el){ el = document.createElement("div"); el.id = "rpToast"; el.className = "achv-toast"; document.body.appendChild(el); }
+if(!el){ el = document.createElement("div"); el.id = "rpToast"; el.className = "achv-toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
 el.textContent = msg;
 el.style.pointerEvents = action ? "auto" : "none";
 if(action && typeof action.onClick === "function"){ const b=document.createElement("button"); b.type="button"; b.textContent=action.label || "去设置"; b.onclick=action.onClick; el.appendChild(b); }
@@ -37,7 +37,7 @@ RP_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 function achvToast(id){
 const def = RP_ACHV.DEFS.find(d=>d.id===id); if(!def) return;
 let el = document.getElementById("achvToast");
-if(!el){ el = document.createElement("div"); el.id = "achvToast"; el.className = "achv-toast achv-toast--achv"; document.body.appendChild(el); }
+if(!el){ el = document.createElement("div"); el.id = "achvToast"; el.className = "achv-toast achv-toast--achv"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite"); document.body.appendChild(el); }
 el.innerHTML = `${icon("check",14)} 成就解锁: <b>${esc(def.name)}</b><br><span class="dim">${esc(def.desc)}</span>`;
 openAnimated(el, "show");
 if(ACHV_TOAST_TIMER) clearTimeout(ACHV_TOAST_TIMER);

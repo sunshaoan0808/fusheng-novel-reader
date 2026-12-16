@@ -3,10 +3,10 @@
  --dur-breath:28s; --dur-cursor:.9s; --dur-wait:1.3s; --dur-shimmer:1.4s;
  --ease-enter:cubic-bezier(0.22,1,0.36,1); --ease-exit:cubic-bezier(0.4,0,1,1);
  --ease-std:cubic-bezier(0.4,0,0.2,1); --ease-breath:cubic-bezier(0.45,0.05,0.55,0.95);
- --ease-sheet:cubic-bezier(.32,.72,0,1); --ease-press:cubic-bezier(.3,.7,.4,1.4);
+ --ease-sheet:cubic-bezier(.32,.72,0,1); --ease-press:cubic-bezier(.2,.8,.2,1);
  /* 材质三档（Apple HIG 材质层级对应）：thin=浮层/小按钮 regular=操作条 chrome=常驻导航 */
  --mat-thin:blur(10px) saturate(1.1); --mat-regular:blur(14px) saturate(1.15); --mat-chrome:blur(16px) saturate(1.25);
- --press-sm:scale(0.95); --press-lg:scale(0.98);
+ --press-sm:scale(0.98); --press-lg:scale(0.98);
  --dur-hint:2.6s;
  /* 金色半透明六档（跟随主题 --gold，替代写死的 rgba(212,162,78,x)） */
  --gold-a05:color-mix(in srgb, var(--gold) 5%, transparent); --gold-a08:color-mix(in srgb, var(--gold) 8%, transparent);
@@ -881,6 +881,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 textarea:focus-visible, [role="button"]:focus-visible{
   outline:2px solid var(--gold-deep); outline-offset:2px;
 }
+.card--tap:focus-visible, .travmode:focus-visible{
+  outline:2px solid var(--gold); outline-offset:2px;
+}
 
 /* S-4 召回指示器：气泡 🧠 角标展开的"这次想起了"面板 */
 .mmhits{ margin-top:6px; padding:8px 10px; border:1px dashed var(--line); border-radius:var(--r-m);
@@ -1132,7 +1135,8 @@ border-radius:var(--r-xl); padding:28px 24px 20px; text-align:center;}
 .obcard p{font-size:calc(14px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin:0 0 20px;}
 .obcard .btnrow{flex-direction:column; gap:10px;}
 .obcard .btnrow .btn{width:100%;}
-.obskip{background:none; border:0; color:var(--ink-faint); font-size:calc(13px * var(--fs)); margin-top:14px; cursor:pointer;}
+.obskip{background:none; border:0; color:var(--ink-faint); font-size:calc(13px * var(--fs)); margin-top:14px; cursor:pointer;
+  min-width:44px; min-height:44px; padding:8px 12px; touch-action:manipulation;}
 /* P0-5 存储用量 */
 .storbar{height:10px; border-radius:var(--r-track-m); background:rgba(125,105,60,.14); background:color-mix(in srgb, var(--ink) 9%, transparent); box-shadow:inset 0 0 0 1px rgba(125,105,60,.22); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 13%, transparent); overflow:hidden; margin:10px 0 6px;}
 .storbar-fg{width:100%;transform-origin:left;transform:scaleX(0);height:100%; border-radius:var(--r-track-m); background:linear-gradient(90deg,#b98a3e,#e8c477); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);}
@@ -1706,7 +1710,8 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmo
 @media (prefers-reduced-motion:reduce){.twcur{animation:none}}
 
 /* ---- 穿越 P1/P2/P3（2026-09-30） ---- */
-.linkbtn{background:none;border:none;color:var(--gold);font-size:calc(12px * var(--fs));padding:2px 6px;cursor:pointer;position:relative}
+.linkbtn{background:none;border:none;color:var(--gold);font-size:calc(12px * var(--fs));padding:2px 6px;cursor:pointer;position:relative;
+  min-width:44px; min-height:44px; touch-action:manipulation;}
 .linkbtn.danger{color:var(--danger)}
 .charcard.sel{outline:2px solid var(--gold);border-radius:var(--r-m)}
 .ooc{color:var(--ooc);font-weight:600}
