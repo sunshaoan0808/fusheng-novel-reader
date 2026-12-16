@@ -1475,7 +1475,8 @@ function effectiveChapterIdxOf(run, opts){
     var secs = (run && Array.isArray(run.sections)) ? run.sections : [];
     if(!secs.length) return -1;
     var ci = (opts && typeof opts.chapterIdx === "number") ? opts.chapterIdx : -1;
-    if(ci < 0) ci = 0;
+    if(ci === -2) return -1;   /* 显式"全书综合" */
+    if(ci < 0) ci = 0;         /* 默认: 第1章防剧透 */
     if(ci >= secs.length) ci = secs.length - 1;
     return ci;
   }catch(e){ return -1; }

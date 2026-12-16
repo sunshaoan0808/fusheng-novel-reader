@@ -173,7 +173,9 @@ const bundledPlot = ()=>{
       const run = (window.__DATA__.runs||{})[CHAT.runId] || {};
       const secs = run.sections || [];
       if(!secs.length || !text) return text;
-      const ci = Math.max(0, (typeof getChapterIdx === "function" ? getChapterIdx() : -1));
+      const ciRaw = (typeof getChapterIdx === "function" ? getChapterIdx() : -1);
+      if(ciRaw === -2) return text;   /* 全书综合 */
+      const ci = Math.max(0, ciRaw);
       const titles = secs.slice(0, ci + 1).map(s => String((s && s.title) || "").trim()).filter(Boolean);
       const lines = String(text).split("\n");
       return lines.filter((ln, i) => {
