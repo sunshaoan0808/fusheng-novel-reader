@@ -26,6 +26,15 @@ function cpaCfg(){
 const tag = '<script>(function(){try{var c={base:location.origin+"/__dev/llm/v1",key:"server-proxy",model:"deepseek-v4.1-flash"};localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));}catch(e){}})();</script>';
 
 function handle(req, res, url){
+  if(req.method === 'OPTIONS'){
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': '*',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+    });
+    res.end();
+    return;
+  }
   const cfg = cpaCfg();
   if(!cfg || !cfg.key){
     res.writeHead(502, {'Content-Type': 'application/json'});
@@ -59,6 +68,7 @@ function handle(req, res, url){
     const h = {};
     if(ures.headers['content-type']) h['content-type'] = ures.headers['content-type'];
     if(ures.headers['cache-control']) h['cache-control'] = ures.headers['cache-control'];
+    h['Access-Control-Allow-Origin'] = '*';
     res.writeHead(ures.statusCode || 502, h);
     ures.pipe(res);
   });

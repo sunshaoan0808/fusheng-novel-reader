@@ -17,6 +17,10 @@ on:
         description: "可选：指定 versionCode（默认 1000+run_number；手机已装更高版本时用它抬高）"
         type: string
         default: ""
+      suffix:
+        description: "可选：applicationId 后缀（如 try → com.ling.novelreader.try，独立安装包；普通发布留空）"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -111,6 +115,7 @@ jobs:
           RUN_NO: ${{ github.run_number }}
           DEBUG: ${{ inputs.debug == true && '1' || '0' }}
           OVERRIDE_VCODE: ${{ inputs.vcode }}
+          PACKAGE_SUFFIX: ${{ inputs.suffix }}
         run: |
           set -euo pipefail
           if [ -n "${OVERRIDE_VCODE:-}" ]; then
