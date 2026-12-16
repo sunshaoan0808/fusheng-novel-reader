@@ -112,9 +112,22 @@ function foilLines(card, names, name){
 
 /* 全书大事记 (2026-11-28 蒸馏补强三期): run.timeline 结构化事件——
  * 转折点优先, 其次与在场人物相关的事件, 让叙述知道故事走到哪一步。 */
-function timelineLines(run, names){
+var STAGE_RANK = {early: 0, mid: 1, late: 2};
+function stageFromChapter(run, chapterIdx){
+  if(typeof chapterIdx !== "number" || chapterIdx < 0) return "";
+  var secs = (run && run.sections) || [];
+  if(secs.length < 2) return "";
+  var ratio = Math.max(0, Math.min(1, chapterIdx / (secs.length - 1)));
+  return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
+}
+function timelineLines(run, names, stage){
   var tl = (run && run.timeline) || [];
   if(!Array.isArray(tl) || !tl.length) return [];
+  /* 2026-12-16 阶段门: 有章进度/显式 stage 时, 只报 <= 当前阶段的事件(无 stage 的旧数据放行),
+   * 未来转折不再提前泄底 */
+  if(stage && STAGE_RANK[stage] != null){
+    tl = tl.filter(function(e){ return !e || STAGE_RANK[e.stage] == null || STAGE_RANK[e.stage] <= STAGE_RANK[stage]; });
+  }
   var turning = [], related = [];
   tl.forEach(function(e){
     if(!e || !e.event) return;
@@ -165,7 +178,7 @@ function build(run, opts){
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
       conflictLines(run, names),
-      timelineLines(run, names),
+      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx)),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),
@@ -198,5 +211,5 @@ function narrativeBrief(card){
 return {build: build, narrativeBrief: narrativeBrief,
   _foreshadowLines: foreshadowLines, _conflictLines: conflictLines,
   _constraintLines: constraintLines, _foretellLines: foretellLines,
-  _timelineLines: timelineLines, _itemLines: itemLines};
+  _timelineLines: timelineLines, _itemLines: itemLines, _stageFromChapter: stageFromChapter};
 })();

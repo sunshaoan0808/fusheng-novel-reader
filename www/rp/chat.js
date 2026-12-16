@@ -1134,7 +1134,7 @@ function findCard(runId, name){
           var all = DISTILL_PACKAGE.getData(pkgId, "openings") || {};
           openings = all[name] || [];
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        return withCardOv(runId, {
+        var dcard = withCardOv(runId, {
           name: card.name,
           fields: card._distill || {},
           description: card.description || "",
@@ -1145,6 +1145,12 @@ function findCard(runId, name){
           exampleDialogue: "",
           oocCorrections: corrs
         });
+        /* 2026-12-16: 人物级关键事件(含 stage)挂卡上, 供 prompt.js 渲染前情/阶段门消费 */
+        try{
+          var ce = (DISTILL_PACKAGE.getData(pkgId, "char_events") || {})[name];
+          if(Array.isArray(ce) && ce.length) dcard._charEvents = ce;
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        return dcard;
       }
       /* 重点卡查不到 → 查配角层, 返回带 tier:"supporting" 的薄卡 */
       var cm = castCardFor(runId, name, corrs);

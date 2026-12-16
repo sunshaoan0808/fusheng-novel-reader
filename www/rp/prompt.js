@@ -123,6 +123,21 @@ function stagedVal(fields, n, st){
   return "";
 }
 
+/* 2026-12-16 人物级关键事件: 由蒸馏 char_events 挂在 card._charEvents(带 chunk/stage),
+ * 在【背景】段后附"关键事件"列表(标前期/中期/后期, 只作前情参考, 不提前揭底)。 */
+function keyEventsText(card){
+  try{
+    var evs = card && card._charEvents;
+    if(!Array.isArray(evs) || !evs.length) return "";
+    var lab = {early: "前期", mid: "中期", late: "后期"};
+    var rows = evs.slice(0, 8).map(function(e){
+      return "- " + (lab[e.stage] ? "[" + lab[e.stage] + "] " : "") +
+        (e.time_marker ? "[" + String(e.time_marker).slice(0, 10) + "] " : "") +
+        String(e.event || "").slice(0, 60);
+    });
+    return "\n关键事件（来自蒸馏时间线，仅作前情参考，不要提前揭底）：\n" + rows.join("\n");
+  }catch(e){ return ""; }
+}
 function renderFields(card, names){
   var out = [];
   var fields = (card && card.fields) || {};
@@ -610,6 +625,7 @@ function buildMessages(card, ctx, budget){
   add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance));
   add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
   add("background", "【背景】\n" + renderFields(card, LAYERS.background) +
+    keyEventsText(card) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
@@ -674,7 +690,7 @@ function buildMessages(card, ctx, budget){
       charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
         __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
       scenario: __bpOff("background") ? ""
-        : ("【背景】\n" + renderFields(card, LAYERS.background) +
+        : ("【背景】\n" + renderFields(card, LAYERS.background) + keyEventsText(card) +
           (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background")),
       examples: __examplesText,
       /* 世界书槽位在 pList 建好后按预设实际 marker 决定（见下方接线），

@@ -363,6 +363,16 @@ function cardLandingHTML(runId, nm, card, run){
       + txt.split("\n").map(l=>`<div class="kvline">${esc(l)}</div>`).join("") + `</div>` : "";
   }).join("");
   if(arch) h += `<h2 class="sec">档案</h2>` + arch.replace(/<h2 class="sec">[^<]*<\/h2>/g, "");
+  /* 2026-12-16 人物级关键事件(蒸馏 char_events): 档案页只作资料展示; 带阶段标签 */
+  try{
+    const cev = (card && card._charEvents) || [];
+    if(cev.length){
+      const slab = {early: "前期", mid: "中期", late: "后期"};
+      h += `<h2 class="sec">关键事件</h2><div class="card">` + cev.slice(0, 10).map(e =>
+        `<div class="kvline">` + (e.stage && slab[e.stage] ? `<span style="opacity:.65">[${slab[e.stage]}]</span> ` : "")
+        + (e.time_marker ? `[${esc(e.time_marker)}] ` : "") + esc(e.event || "") + `</div>`).join("") + `</div>`;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 8b. 证据与矛盾（2026-11-24 蒸馏全利用四期）：证据元数据此前躺卡里无人看。
      计数渲染成可信度行，出处/矛盾原样展示——画像有多可信，用户自己判断。 */
   const evf = card.fields || {};
