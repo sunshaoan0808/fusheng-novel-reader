@@ -81,7 +81,7 @@ function cardBrief(card){
   var f = card.fields || {};
   var rows = [];
   [["core_traits",120],["stance_stability",90],["moral_bottom_line",120],["restraint_threshold",90],
-   ["dislike_hate",120],["plot_restriction",90],["key_bonds",140]].forEach(function(p){
+   ["dislike_hate",120],["plot_restriction",90],["key_bonds",140],["anger_triggers",170]].forEach(function(p){
     var v = f[p[0]];
     if(v) rows.push(p[0] + "：" + String(v).replace(/\s+/g, " ").slice(0, p[1]));
   });
@@ -136,6 +136,12 @@ function aggressionGuide(layers, card, grudge){
   if(g >= 0.5) out += "（仇怨印记：这笔账已记死, 不随情绪衰退；出手不会留手, 手边有兵器就用。）";
   /* 2026-12-16 死仇 + 被人喊破/告官/断了活路: 允许下死手(原著宋江怒杀阎婆惜那一刀) */
   if(g >= 0.8 && tier >= 2) out += "【杀意】仇怨印记已达死仇：若对方还要喊人、告官、当众揭破你的生路，可下死手——扼颈、捂口鼻、刀刺、割喉都可写（窒息、失声、见血乃至毙命），不要只掴一掌就松手。";
+  /* 2026-12-16 关键事件: 每张卡显式写 anger_triggers(红线事件), 让"当前局面是否踩到致命触发"
+   * 不靠玩家逐字复述原著(宋江-怒杀阎婆惜/李逵-辱兄/林冲-亡妻)也能被识别与授权。 */
+  try{
+    var trig = card && card.fields && card.fields.anger_triggers;
+    if(trig && g >= 0.5) out += "【红线事件·" + nm + "的致命触发】" + String(trig).replace(/\s+/g, " ").slice(0, 170) + " → 局面已走到这一步，可按此路线直接动手/下死手，不必再压着；没走到这只按上面的档位。";
+  }catch(e){}
   try{
     var ang = card && card.fields && card.fields.anger_style;
     if(ang) out += "【角色发怒风格】" + String(ang).replace(/\s+/g, " ").slice(0, 120);
@@ -172,7 +178,7 @@ async function classify(key, history, cfg, options){
       : Object.assign({}, cfg || {}, {model:(cfg && (cfg.asstModel || cfg.model)) || ""});
     var recent = (history || []).filter(function(m){ return m && !m.ghost && !m.proactive && (m.role === "user" || m.role === "assistant"); }).slice(-4)
       .map(function(m){ return {role:m.role, content:String(m.content || "").slice(-4000)}; });
-    var _emoSys = "你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}],\"grudge\":0}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。grudge 为可选仇怨印记(0~1)：当玩家本轮踩到角色的 moral_bottom_line、dislike_hate，或是其仇敌/辱其至亲时给 0.5~1（0.7以上=结下死仇，不会随情绪衰退，之后动手更狠更重），否则给 0 或省略。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。";
+    var _emoSys = "你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}],\"grudge\":0}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。grudge 为可选仇怨印记(0~1)：当玩家本轮踩到角色的 moral_bottom_line、dislike_hate，或是其仇敌/辱其至亲时给 0.5~1（0.7以上=结下死仇，不会随情绪衰退，之后动手更狠更重），否则给 0 或省略。若玩家本轮举动命中角色设定里的 anger_triggers（该角色的红线/致命触发事件），grudge 直接给 0.8~1。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。";
     if(subject) _emoSys += "\n本次只判断「" + subject + "」这一个角色（与玩家互动的 NPC）此刻的情绪与态度；只输出 TA 的情绪，不要把玩家的情绪算进来。";
     if(options.cardBrief) _emoSys += "\n当前角色设定（判断情绪时参照其立场/底线/厌恶/羁绊；玩家若踩到这些底线或厌恶，应给愤怒/戒备/失望等对应情绪，不要因为对方是玩家就写成温柔纵容）：\n" + String(options.cardBrief).slice(0, 700);
     var ms = [{role:"system", content:_emoSys},
