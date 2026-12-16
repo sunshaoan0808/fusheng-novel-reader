@@ -98,6 +98,8 @@ t("instr mood warm", iw.indexOf("温情治愈") >= 0);
 t("instr count clamp high", E(`optCardsInstr(99, "none")`).indexOf("6 个行动选项") >= 0);
 t("instr count clamp low", E(`optCardsInstr(1, "none")`).indexOf("2 个行动选项") >= 0);
 t("instr mood none no extra", E(`optCardsInstr(4, "none")`).indexOf("氛围要求") < 0);
+const i4n = E(`optCardsInstr(4, "none")`);
+t("instr 含对抗/拒绝方向", i4n.indexOf("至少 1 个是直接对抗/拒绝") >= 0 && i4n.indexOf("禁止全部写成顺从") >= 0);
 const oc2 = E(`parseOptCard("<small>选 1️⃣ a 2️⃣ b</small>")`);
 t("parse 2 options", oc2 && oc2.options.length === 2 && oc2.options[1] === "b");
 const oc6 = E(`parseOptCard("<small>选 1️⃣ a 2️⃣ b 3️⃣ c 4️⃣ d 5️⃣ e 6️⃣ f</small>")`);

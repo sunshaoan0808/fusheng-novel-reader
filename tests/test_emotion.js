@@ -157,7 +157,8 @@ async function main(){
     assert(plot.includes('(!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k)'));
     assert(plot.includes('emotionText: __emotionText'));
     assert(plot.includes('!isGroup && !r.aborted && !r.stale && !__requestFailed'));
-    assert(plot.includes('RP_EMOTION.afterReply(k, r.history, sendOpts.cfg)'));
+    assert(/RP_EMOTION\.afterReply\(k, r\.history, sendOpts\.cfg[,)]/.test(plot));
+    assert(plot.includes('RP_EMOTION.cardBrief'));
     assert(fs.readFileSync(`${WWW}/rp/chat.js`,'utf8').includes('emotionText: opts.emotionText || ""'));
     assert(fs.readFileSync(`${WWW}/rp/chat.js`,'utf8').includes('[memPrompt, opts.emotionText || ""]'));
     assert(fs.readFileSync(`${WWW}/index.html`,'utf8').includes('src="rp/emotion.js"'));
@@ -179,6 +180,20 @@ async function main(){
     near(s.layers.find(l=>l.emotion==='愤怒').intensity,.65025);
     near(s.layers.find(l=>l.emotion==='戒备').intensity,.469625);
     console.log('PROBE 第三轮注入:',third); console.log('PROBE 第三轮状态:',JSON.stringify(s));
+  });
+  await test('负向情绪落入行动 + 卡片底线进分类器 (2026-12-16)',async()=>{
+    const ctx=context(), E=ctx.RP_EMOTION;
+    const f=E.format([layer('愤怒',.8,'被踩底线'),layer('戒备',.4)]);
+    assert(f.includes('回绝') && f.includes('下逐客令') && f.includes('不得主动圆场'));
+    const card={name:'母亲',fields:{core_traits:'溺爱',stance_stability:'3/10 摇摆',
+      moral_bottom_line:'我是你妈！你对我不能有那种想法！',dislike_hate:'儿子说脏话',key_bonds:'儿子/情人'}};
+    const b=E.cardBrief(card);
+    assert(b.includes('母亲') && b.includes('moral_bottom_line') && b.includes('我是你妈'));
+    let captured=null;
+    await E.classify('c',[],{}, {cardBrief:b, complete:(cfg,ms)=>{ captured=ms;
+      return '{"layers":[{"emotion":"愤怒","intensity":0.8,"cause":"踩到底线"}]}'; }});
+    assert(captured && captured[0].content.includes('底线') && captured[0].content.includes('我是你妈'));
+    assert(E.load('c').layers[0].emotion==='愤怒');
   });
   console.log(`test_emotion: ${pass} pass, ${fail} fail`); if(fail) process.exitCode=1;
 }
