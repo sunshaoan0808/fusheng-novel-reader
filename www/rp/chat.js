@@ -2223,6 +2223,9 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
   if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
+  if(opts.autoContinue){
+    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
+  }
   b.messages[b.messages.length - 1].content = gpost;
   b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
@@ -2377,24 +2380,31 @@ async function sendGroupHost(runId, members, speaker, text, opts){
   try{ if(!budgetHost.stPreset && typeof resolveStPreset === "function") budgetHost.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var hk = (typeof groupKey === "function") ? groupKey(runId, members) : (runId + "|" + members.join("_"));
   var eventId = String(opts.eventId || opts.inputMid || ("evt-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)));
-  var input = newMsg("user", text);
-  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input.mid, text:text, source:opts.source || "typed"});
+  /* 2026-12-15 自动接话: autoContinue=true 时本轮没有用户消息 —— 仍过幂等门/主持状态机,
+   * 但不往历史里塞 user 气泡 (text 只供 prompt)。 */
+  var auto = !!opts.autoContinue;
+  var input = auto ? null : newMsg("user", text);
+  var accepted = RP_GROUP_HOST.acceptInput(hk, runId, members, {eventId:eventId, mid:input ? input.mid : null, text:text, source:auto ? "auto" : (opts.source || "typed")});
   if(!accepted.ok) return {history:h, failed:true, code:accepted.code, inputAccepted:false};
   if(accepted.duplicate) return {history:h, failed:false, duplicate:true, inputAccepted:false};
-  h.push(tagUserMsg(input, opts));
-  var inputSaved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
-  if(inputSaved && inputSaved.durableSaved === false){
-    RP_GROUP_HOST.rollbackInput(hk, eventId);
-    h.pop();
-    if(typeof saveHist === "function") saveHist(hk, h);
-    return {history:h, failed:true, code:"history-save-failed", inputAccepted:false};
+  if(!auto){
+    h.push(tagUserMsg(input, opts));
+    var inputSaved = typeof saveHist === "function" ? saveHist(hk, h) : {durableSaved:true};
+    if(inputSaved && inputSaved.durableSaved === false){
+      RP_GROUP_HOST.rollbackInput(hk, eventId);
+      h.pop();
+      if(typeof saveHist === "function") saveHist(hk, h);
+      return {history:h, failed:true, code:"history-save-failed", inputAccepted:false};
+    }
   }
   if(opts.onPush) opts.onPush();
-  var started = RP_GROUP_HOST.begin(hk, runId, members, speaker, input.mid);
+  var started = RP_GROUP_HOST.begin(hk, runId, members, speaker, input ? input.mid : null);
   if(!started.ok){
-    RP_GROUP_HOST.rollbackInput(hk, eventId);
-    h.pop();
-    if(typeof saveHist === "function") saveHist(hk, h);
+    if(!auto){
+      RP_GROUP_HOST.rollbackInput(hk, eventId);
+      h.pop();
+      if(typeof saveHist === "function") saveHist(hk, h);
+    }
     return {history:h, failed:true, code:started.code, inputAccepted:false};
   }
   var op = started.op;

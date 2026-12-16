@@ -952,12 +952,21 @@ const isTrav = CHAT.mode==="traverse";
 if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
   RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
+let __hostAutoNext = null;
 const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
 if(isGroupHost){
   const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
   const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
   let nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
   let __volunteer = null;
+  /* 2026-12-15 自动接话: __hostAutoPick 是上一轮"接话"调度塞进来的下一位;
+   * 只认成员表里的人 (stale/禁言由 begin 再守一次)。 */
+  const __autoPick = window.__hostAutoPick || null;
+  if(__autoPick) window.__hostAutoPick = null;
+  if(!nextMember && __autoPick && __autoPick.speaker){
+    nextMember = hs.members.find(m=>m.name === __autoPick.speaker || m.actorId === "cast:" + __autoPick.speaker);
+    if(nextMember) __hostAutoNext = __autoPick;
+  }
   if(!nextMember){
     /* 2026-12-15: 主持模式允许主动举手 —— 抽屉点头名 / 文本 @名字优先;
      * 没人被点名时, 自然发言按发言欲(禁言不进池, planSpeakers 内部含"被 @ 者优先"),
@@ -995,6 +1004,7 @@ if(isGroupHost){
   CHAT.forcedSpeaker = null;
   STREAM_SPEAKER = speakers[0];
   if(__volunteer) rpToast("没有点名，" + __volunteer + " 举手发言");
+  else if(__hostAutoNext) rpToast(__hostAutoNext.speaker + " 接话");
 }
 if(isGroup && !isGroupHost){
   /* 兼容旧入口：没有主持模块时仍走旧单轮选人，但不会影响主持首版。 */
@@ -1124,7 +1134,7 @@ const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngP
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const __preLen = h.length;
 const r = isGroupHost
-? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8))}))
+? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
 : isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
@@ -1304,6 +1314,49 @@ try{
           else if(window.__autoGroup) window.__autoGroup.on = false;
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       }, 900);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 群聊主持·接话 (2026-12-15): 本轮说完后, 别的角色可自愿接上一位的话。
+ * - 每人按自己的发言欲(0-100)掷一次: 中了才算举手; 0 永不举手, 禁言不入池
+ * - 连续接话最多 2 轮 (window.__hostAutoState.left); 用户手动发言重置为 2
+ * - 下一轮用 window.__hostAutoPick 传 {speaker, prev}; sendChatText 走 sendGroupHost(autoContinue)
+ *   不插入用户消息; 停止主持(PAUSED)/切会话/流未结束都会让定时器放弃
+ * - 抽屉开关: localStorage nd_ghandraise_<runId>_<gkey> = "0" 关 */
+try{
+  if(isGroupHost && r && !r.aborted && !r.failed && !r.duplicate){
+    if(!__hostAutoNext) window.__hostAutoState = {left: 2};
+    const HS = window.__hostAutoState || (window.__hostAutoState = {left: 2});
+    const gkeyHR = (CHAT.members||[]).slice().sort().join("_");
+    let HRon = true;
+    try{ HRon = localStorage.getItem("nd_ghandraise_" + CHAT.runId + "_" + gkeyHR) !== "0"; }catch(e2){}
+    const meHR = speakers[0];
+    if(HRon && HS.left > 0 && typeof RP_GROUP !== "undefined"){
+      const mutedHR = RP_GROUP.mutedMapFor ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      const candHR = [];
+      (CHAT.members || []).forEach(function(nm2){
+        if(nm2 === meHR || (mutedHR && mutedHR[nm2])) return;
+        let tv2 = RP_GROUP.getTalk ? RP_GROUP.getTalk(CHAT.runId, nm2) : 50;
+        if(tv2 == null || isNaN(tv2)) tv2 = 50;
+        tv2 = Math.max(0, Math.min(100, tv2));
+        if(Math.random() * 100 < tv2) candHR.push(nm2);
+      });
+      if(candHR.length){
+        HS.left--;
+        const nxtHR = candHR[Math.floor(Math.random() * candHR.length)];
+        const keyHR = k, leftHR = HS.left;
+        setTimeout(function(){
+          try{
+            if(CHAT.mode !== "group" || chatHistKey() !== keyHR || STREAMING) return;
+            if(!window.__hostAutoState || window.__hostAutoState.left !== leftHR) return;
+            let snapHR = null;
+            try{ snapHR = RP_GROUP_HOST.snapshot(keyHR, CHAT.runId, CHAT.members); }catch(e3){}
+            if(snapHR && snapHR.scheduler && snapHR.scheduler.phase === "PAUSED") return;
+            window.__hostAutoPick = {speaker: nxtHR, prev: meHR};
+            window.sendChatText(AUTO_GROUP_TEXT);
+          }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+        }, 1200);
+      }
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
