@@ -84,6 +84,26 @@ ${drawerAdvHTML(`<button class="ditem" onclick="toggleDrawer(false);exportChat()
 <button class="ditem" onclick="exitChatTo('settings')">${icon("settings")} 大模型与 RP 设置</button>
 </div>
 ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没设置对话模型，去「我的 · 设置」补好地址、Key 和模型，聊天才能用。Key 只存在你手机上。</div>`:""}`;
+/* 接话开关 chip (2026-12-15): 直接插到「发言顺序」说明后 (走 DOM, 不给模板加插值) */
+try{
+  const hrHint = Array.from(document.querySelectorAll('#drawer .hint')).find(e => (e.textContent||'').indexOf('自然：没点名时') >= 0);
+  if(hrHint){
+    let hrOn = true;
+    try{ hrOn = localStorage.getItem('nd_ghandraise_' + CHAT.runId + '_' + gkey) !== '0'; }catch(e){}
+    const chip = document.createElement('div');
+    chip.className = 'povrow'; chip.style.margin = '4px 0';
+    const btn = document.createElement('button');
+    btn.className = 'povchip' + (hrOn ? ' on' : '');
+    btn.textContent = '接话：' + (hrOn ? '开' : '关');
+    btn.onclick = function(){ window.toggleGroupHandRaise(); };
+    chip.appendChild(btn);
+    const hint2 = document.createElement('div');
+    hint2.className = 'hint'; hint2.style.margin = '0 0 4px';
+    hint2.textContent = '接话：每个角色按自己的发言欲掷一次，中了就接上一位的话；一轮对话最多自动接 2 次，发言欲 0 永不举手。';
+    hrHint.parentNode.insertBefore(hint2, hrHint.nextSibling);
+    hrHint.parentNode.insertBefore(chip, hrHint.nextSibling);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
 renderScenChips();
@@ -144,6 +164,16 @@ rpToast(on ? ("已禁言 " + n + "（点头像指定可临时让 TA 说）") : (
 showChat();
 };
 window.toggleAutoGroup = ()=>{ rpToast("不点名时角色会自动举手一位；点名字可指定下一位说"); };
+window.toggleGroupHandRaise = ()=>{
+  try{
+    const gk=(CHAT.members||[]).slice().sort().join("_");
+    const kk="nd_ghandraise_"+CHAT.runId+"_"+gk;
+    const on=localStorage.getItem(kk)==="0"; /* 当前关 → 切成开 */
+    localStorage.setItem(kk, on?"1":"0");
+    rpToast(on?"已开启接话：回完后别的角色可能接上一位的话":"已关闭接话");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  toggleDrawer(false); showChat();
+};
 window.stopGroupHost = ()=>{
   if(typeof RP_GROUP_HOST === "undefined") return;
   try{ abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
