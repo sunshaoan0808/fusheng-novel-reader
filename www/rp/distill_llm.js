@@ -223,6 +223,9 @@ async function chatInner(messages, opts, sink){
     throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型，请去设置补 Key");
   }
   var url = c.baseUrl.replace(/\/$/, "") + "/chat/completions";
+  /* 本次调用的 max_tokens 预算 (会在截断重试时上调, 见下方 finish_reason=length) */
+  var tokCur = parseInt(opts.maxTokens, 10);
+  if(!(tokCur > 0)) tokCur = 0;
   // 60s 对"6000 字正文 + 8 字段输出"在慢模型/慢网下并不宽裕, 默认放宽到 120s
   var timeoutMs = parseInt(opts.timeoutMs, 10) || 0;
   if(!(timeoutMs > 0)){
@@ -230,7 +233,7 @@ async function chatInner(messages, opts, sink){
      * 很大一部分花在 reasoning 上, 6000–16000 预算的单次调用实测能跑 2–8 分钟;
      * 固定 120s 会把正在跑的请求掐死 (实测 ch010 连掐 3 次 → 整块跳过)。
      * 按 50ms/token 估 (≈20 tok/s 下限), 不低于 120s。 */
-    timeoutMs = Math.max(120000, tokCur > 0 ? tokCur * 50 : 0);
+    timeoutMs = Math.max(120000, (tokCur || 0) > 0 ? tokCur * 50 : 0);
   }
   /* 外部中止信号 (蒸馏页「中止」按钮经 run 的 AbortController 传入):
    * 信号一到, 在飞的 fetch 立刻断, 且不许重试——旧实现只能等 120s 超时
@@ -241,9 +244,6 @@ async function chatInner(messages, opts, sink){
   }
   var lastErr = null;
   var _eff = (opts && opts.reasoningEffort != null) ? opts.reasoningEffort : effortCfg();
-  /* 本次调用的 max_tokens 预算 (会在截断重试时上调, 见下方 finish_reason=length) */
-  var tokCur = parseInt(opts.maxTokens, 10);
-  if(!(tokCur > 0)) tokCur = 0;
   /* v37: 去掉硬编码的第三方 fallback 模型——它会让用户 Key 被发往非预期模型/渠道。 */
   var models = [model];
   var dropTemp = false;
@@ -321,7 +321,11 @@ async function chatInner(messages, opts, sink){
         if(lastErr && lastErr.retryable === false){ fatal = true; break; }
         if(attempt < 2){
           _stats.retries++; stg.retries++;
-          await new Promise(res=>setTimeout(res, 2000 * (attempt + 1)));
+          /* 429 (如 zen 免费池 "free tier temporarily throttled upstream") 通常要
+           * 几秒~十几秒才恢复: 2s/4s 退避会白烧 3 次然后整块失败。429 改 10s/20s。 */
+          var waitMs = 2000 * (attempt + 1);
+          if(lastErr && lastErr.status === 429) waitMs = 10000 * (attempt + 1);
+          await new Promise(res=>setTimeout(res, waitMs));
         }
       }finally{
         if(timer) clearTimeout(timer);
