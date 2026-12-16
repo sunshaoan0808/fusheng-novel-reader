@@ -1496,12 +1496,7 @@ if(!localStorage.getItem("nd_onboarded")) showOnboard(localStorage.getItem("nd_o
 function travPlayerName(){
   if(CHAT.mode === "traverse"){
     const trav = RP_TRAVERSE.get(CHAT.travId);
-    if(trav){
-      if(trav.mode === "plotline") return "旅人";
-      if(trav.mode === "soul" || trav.mode === "isekai" || trav.mode === "party") return trav.charName || "我";
-      const idt = RP_TRAVERSE.getIdentity(trav.identityId);
-      return (idt && idt.name) || "我";
-    }
+    if(trav) return RP_TRAVERSE.playerNameOf(trav);
   }
   return "我";
 }
@@ -1572,13 +1567,11 @@ function importedListHTML(){
   <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`; }).join("");
 }
 function travRecentHTML(t){
-  /* who 口径与聊天页 travPlayerName 对齐：plotline=旅人；soul/isekai/party=charName（异世界会话
-   * 没有 identityId，原先落到 identity 分支恒显「无名氏」）；body 才走身份卡名。 */
-  const who = t.mode==="plotline" ? "旅人" : (t.mode==="soul" || t.mode==="isekai" || t.mode==="party") ? (t.charName || "我") : ((RP_TRAVERSE.getIdentity(t.identityId)||{}).name || "我");
-  /* badge 口径与聊天页 modeName 对齐：有同行者=组团穿越，isekai=异世界（MODES 表里没有这两个键） */
+  /* who / badge 统一由 RP_TRAVERSE.playerNameOf / modeLabel 派生（2026-12-15 模式统一） */
+  const who = RP_TRAVERSE.playerNameOf(t);
   let _comps = [];
   try{ _comps = (typeof RP_TRAVERSE2!=="undefined") ? RP_TRAVERSE2.getCompanions(t.id) : []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const badge = _comps.length ? "组团穿越" : t.mode==="isekai" ? "异世界" : (RP_TRAVERSE.MODES[t.mode] || (t.mode==="party" ? "组团穿越" : "穿越"));
+  const badge = _comps.length ? "组团穿越" : RP_TRAVERSE.modeLabel(t);
   const d = new Date(t.updatedAt).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
   return `<div class="card card--tap" onclick="travResume('${jq(t.id)}')">
   <div class="row"><div class="avatar">${esc(who[0]||"穿")}</div>
@@ -2457,7 +2450,7 @@ async function showTraverseChat(cfg){
   const trav = RP_TRAVERSE.get(CHAT.travId);
   if(!trav){ setNav("traverse"); return; }
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
-  const modeName = _comps0.length? "组团穿越" : trav.mode==="isekai"? "异世界" : (RP_TRAVERSE.MODES[trav.mode]||"穿越");
+  const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = (trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "";
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
