@@ -780,7 +780,20 @@ async function distillNovelLedger(chunks, characters, opts){
       return {raw: raw, err: err};
     })();
   }
-  var pending = null;
+  /* 预取队列: 最多 EXTRACT_PREFETCH 个在飞 (2026-12-15: 2→3)。 */
+  var EXTRACT_PREFETCH = 3;
+  var jobs = {};
+  function prefetchFrom(start){
+    var nx = start;
+    while(Object.keys(jobs).length < EXTRACT_PREFETCH && nx < chunks.length){
+      if(jobs[nx] || checkpoint["ledger|" + chunks[nx].id]){ nx++; continue; }
+      var nchunk = chunks[nx];
+      var npresent = characters.filter(function(ch){ return countMentions(nchunk.text, ch, aliasIndex, allNames) > 0; });
+      if(!npresent.length){ nx++; continue; }
+      jobs[nx] = {ci: nx, p: extractChunkJob(nchunk, npresent, buildDigest(ledger, npresent))};
+      nx++;
+    }
+  }
   for(var ci = 0; ci < chunks.length; ci++){
     if(aborted) break;
     await waitPause();
@@ -802,19 +815,11 @@ async function distillNovelLedger(chunks, characters, opts){
       continue;
     }
     onProgress(done, total, "账本抽取 " + chunk.id + " (" + present.join("/") + ")");
-    var job = (pending && pending.ci === ci) ? pending : null;
-    pending = null;
+    var job = jobs[ci];
+    delete jobs[ci];
     if(!job) job = {ci: ci, p: extractChunkJob(chunk, present, buildDigest(ledger, present))};
-    /* 预取下一块 (跳过已落盘的块); 必须在 await 本块之前发起才会真正并发 */
-    if(!pending){
-      var nx = ci + 1;
-      while(nx < chunks.length && checkpoint["ledger|" + chunks[nx].id]) nx++;
-      if(nx < chunks.length){
-        var nchunk = chunks[nx];
-        var npresent = characters.filter(function(ch){ return countMentions(nchunk.text, ch, aliasIndex, allNames) > 0; });
-        if(npresent.length) pending = {ci: nx, p: extractChunkJob(nchunk, npresent, buildDigest(ledger, npresent))};
-      }
-    }
+    /* 预取后续块 (跳过已落盘的块); 必须在 await 本块之前发起才会真正并发 */
+    prefetchFrom(ci + 1);
     var got = await job.p;
     var rawFacts = got.raw, extractErr = got.err;
     if(rawFacts === null){
