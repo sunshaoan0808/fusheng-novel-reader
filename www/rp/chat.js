@@ -1289,11 +1289,11 @@ async function apexFor(runId, name, card, query, cfg, callChat){
   }catch(e){ return null; }
 }
 /* 时序感知检索（Chronos 思路）：故事进度 S 之前的事件进 similar 池，防"提前知道剧本" */
-async function temporalFor(storyKey, card, novel, h){
+async function temporalFor(storyKey, card, novel, h, maxChapter){
   try{
     if(typeof RP_TEMPORAL === "undefined") return null;
     var recent = (h || []).slice(-4).map(function(m){ return (m && m.content) || ""; });
-    return await RP_TEMPORAL.retrieveTemporal(storyKey, card, novel, recent, 5);
+    return await RP_TEMPORAL.retrieveTemporal(storyKey, card, novel, recent, 5, (typeof maxChapter === "number" ? maxChapter : null));
   }catch(e){ return null; }
 }
 /* P0-3: 人物弧光 prompt 段 (无弧光卡返回空字符串, 注入层自行跳过)
@@ -1607,7 +1607,7 @@ async function send(runId, name, text, opts){
   var temporal = null;
   try{
     temporal = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsId, card, run.novel, h);
+      return temporalFor(wsId, card, run.novel, h, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apex = null;
@@ -1977,7 +1977,7 @@ async function regenerate(runId, name, opts){
   var temporalRe = null;
   try{
     temporalRe = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto));
+      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apexRe = null;
@@ -2233,7 +2233,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
-  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist);
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
   var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));

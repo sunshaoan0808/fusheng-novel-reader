@@ -124,10 +124,12 @@ return Math.max(1, Math.ceil(String(s || "").length / 1.6));
 }
 
 /* 主入口：返回 {chapter, manual, text(完整【往事】块), items, future}；不可用时返回 null（静默跳过） */
-async function retrieveTemporal(chatId, card, novel, recentTexts, topN){
+async function retrieveTemporal(chatId, card, novel, recentTexts, topN, maxChapter){
 if(!enabled()) return null;
 var st = getS(chatId, card);
 var S = st.chapter;
+/* 2026-12-16 章节门: 默认按第1章(截到章节进度切点), 不取之后的时线事件 */
+if(typeof maxChapter === "number" && maxChapter > 0) S = Math.min(S, maxChapter);
 var cal = await calendarFor(novel);
 if(!cal ||!cal.length) return null;
 var text = (recentTexts || []).join("\n");
@@ -136,7 +138,9 @@ var textBi = bigrams(text);
 var scored = [], future = 0, i, ev;
 for(i = 0; i < cal.length; i++){
 ev = cal[i];
-if(evCh(ev) > S){ future++; continue;}
+var evc = evCh(ev);
+if(typeof maxChapter === "number" && maxChapter > 0 && (evc == null || evc > maxChapter)){ future++; continue;}
+if(evc > S){ future++; continue;}
 var sc = scoreEvent(ev, textBi, text);
 if(sc > 0) scored.push({ev: ev, sc: sc});
 }

@@ -108,16 +108,29 @@ var GATED_FIELDS = {self_cognition:"inner", inner_conflict:"inner",
   private_self:"deep", disguise_switch:"deep"};
 function gateByCut(text, cut){
   var s = String(text == null ? "" : text);
-  if(typeof cut !== "number" || !/ch\d+/.test(s)) return s;
-  var segs = s.replace(/([；;。])/g, "$1\n").split("\n"), kept = [], seen = false;
-  segs.forEach(function(seg){
-    var ms = seg.match(/ch(\d+)/g);
-    if(!ms){ if(!seen && seg.trim()) kept.push(seg); return; }
-    seen = true;
-    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(String(x).replace(/[^0-9]/g, ""), 10)); });
-    if(mx <= cut) kept.push(seg);
+  if(typeof cut !== "number") return s;
+  if(!/ch\d+/.test(s)) return s;
+  var out = [];
+  s.split("\n").forEach(function(line){
+    var ms = line.match(/ch(\d+)/g);
+    if(!ms){ out.push(line); return; }
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut){ out.push(line); return; }
+    /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘])\s*/.test(line)) return;
+    var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
+    var kept = [], seen = false;
+    segs.forEach(function(seg){
+      var m2 = seg.match(/ch(\d+)/g);
+      if(!m2){ if(!seen && seg.trim()) kept.push(seg); return; }
+      seen = true;
+      var mxx = 0; m2.forEach(function(x){ mxx = Math.max(mxx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if(mxx <= cut) kept.push(seg);
+    });
+    var lo = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(lo) out.push(lo);
   });
-  return kept.join("").replace(/[；;、\s]+$/g, "").trim();
+  return out.join("\n").trim();
 }
 function enrich(card, text, history, budget, gates, cut){
   var out = {text:"", hits:[], banned:[]};
