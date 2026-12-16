@@ -101,17 +101,30 @@ ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} �
 /* 设置页搜索：按卡片文本过滤，顺带隐藏空分组标题 */
 window.filterSettings = (q)=>{
   q = (q||"").trim();
-  document.querySelectorAll("#view .setcard").forEach(c=>{
-    c.style.display = (!q || c.textContent.indexOf(q)>=0) ? "" : "none";
+  const groups = document.querySelectorAll("#view .settings-fold");
+  if(!groups.length){
+    document.querySelectorAll("#view .setcard").forEach(c=>{
+      c.style.display = (!q || c.textContent.indexOf(q)>=0) ? "" : "none";
+    });
+    return;
+  }
+  let firstHit = null;
+  groups.forEach(group=>{
+    const cards = group.querySelectorAll(":scope > .settings-fold-panel .setcard");
+    let hit = false;
+    cards.forEach(card=>{
+      const matched = !q || card.textContent.indexOf(q) >= 0;
+      card.style.display = matched ? "" : "none";
+      card.classList.toggle("setting-hit", !!q && matched);
+      if(matched && q){ hit = true; if(!firstHit) firstHit = card; }
+    });
+    group.hidden = !!q && !hit;
+    if(q && hit) settingsFoldSetOpen(group, true, false);
+    if(!q) settingsFoldSetOpen(group, settingsFoldMemory()[group.dataset.fold] === true, false);
   });
-  document.querySelectorAll("#view .setsec").forEach(h=>{
-    let el = h.nextElementSibling, vis = false;
-    while(el && !el.classList.contains("setsec")){
-      if(el.classList.contains("setcard") && el.style.display!=="none"){ vis = true; break; }
-      el = el.nextElementSibling;
-    }
-    h.style.display = vis ? "" : "none";
-  });
+  if(firstHit){
+    setTimeout(()=>{ try{ firstHit.scrollIntoView({block:"nearest"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 0);
+  }
 };
 /* ===== UI-⑦ 设置页保存语义统一 (2026-12-08) =====
  * 按钮存：字段改动 → 对应保存按钮出现脏标记（变色 + 圆点 + 文案「保存（有改动）」），
@@ -321,6 +334,7 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof RP_EPIST
 <div class="hint">每 N 条消息，引擎自动整理一次记忆：三库分流（画像库 / 事件库 / 记录库）+ 当前心境（1 次模型调用），存在本机；关闭三库记忆则回退为三池旧行为。</div>
 <div class="hint">Key 只保存在本机, 聊天时由手机直接请求你填的接口, 不经过任何中转。
 免费/便宜的兼容接口 (如硅基流动、DeepSeek) 都可以直接填。</div>
+</div>
 <div class="setcard"><h3>🧠 记忆说明</h3>
 <div class="hint">旧消息会逐渐从记忆中褪色，但你置顶 / 存入事件簿的记忆会一直保留。</div>
 <div class="hint">为什么TA会忘记东西？因为 AI 记忆有最大对话容量的限制，最近没提到的内容会出现失忆。为此你可以：置顶重要消息（长按消息）、填写本聊摘要、把关键事件设为永久记忆——这样即便近期未在对话中提到，TA 也会记住它们啦。</div>
@@ -386,8 +400,8 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof RP_EPIST
 <h2 class="sec setsec">数据</h2>
 <div class="hint">新内容会随 App 版本更新，覆盖安装新版即可看到。</div>
 <div class="btnrow"><button class="btn ghost" onclick="showOnboard(1)">重新查看新手引导</button>
-<button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>
-</div>`;
+<button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>`;
+settingsFoldMount();
 (function(){
 const rc = getRpCfg();
 document.getElementById("r_ctx").value = rc.maxContext;
