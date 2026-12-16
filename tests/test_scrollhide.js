@@ -18,7 +18,7 @@ __fire(type){ const a = _listeners[type] || []; const ev = {target: el, touches:
 appendChild(){}, remove(){},
 insertAdjacentHTML(pos, html){ /* 测试里按需覆写 */ },
 setAttribute(){}, getAttribute(){ return null;}, removeAttribute(){},
-closest(){ return null;}, scrollTo(){}, focus(){}, click(){},
+closest(){ return null;}, scrollTo(o){ if(o && typeof o.top === "number") el.scrollTop = o.top; }, focus(){}, click(){},
 getBoundingClientRect(){ return {left:0,top:0,right:0,bottom:0,width:0,height:0};}};
 return el;
 }
@@ -207,10 +207,13 @@ insertAdjacentHTML(pos, html){ els["live"] = mkEl(); }});
 els["chatlog"] = log;
 /* P0-4: streamToken 只写"当前在飞轮次+当前会话"的 token；测试先登记一次合法轮次 */
 run("__liveGen = __curGen; __liveKey = chatHistKey();");
+/* P0-1: 生成开始时在底部锁定跟随意图, 之后上滑本轮不再接管 */
+log.scrollTop = 2400; run("streamFollowBegin(document.getElementById('chatlog'))"); log.scrollTop = 100; run("streamFollowObserveScroll(document.getElementById('chatlog'))");
 run("streamToken('你')"); capturedFrame(0);
 t("streamToken: 上滑看历史不拽回", log.scrollTop === 100);
 t("streamToken: token 即时格式化呈现", /seg-nar/.test(els["live"].innerHTML) && els["live"].innerHTML.includes("你"));
 log.scrollTop = 2900; // 回到底部附近
+run("streamFollowResume(document.getElementById('chatlog'))"); // 显式回到底部恢复跟随(P0-1)
 run("streamToken('「好」**粗**')"); capturedFrame(16);
 t("streamToken: 对白/旁白分排与 markdown 随流式成型", /seg-dlg/.test(els["live"].innerHTML) && /<b>粗<\/b>/.test(els["live"].innerHTML) && !/\*\*/.test(els["live"].textContent));
 t("streamToken: 在底部继续跟随", log.scrollTop === 3000);

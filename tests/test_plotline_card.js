@@ -67,6 +67,7 @@ function makeEnv(o){
     },
     titleEl, subEl, view, icon: (n)=> "[" + n + "]",
     jq, esc: escH, RP_CARDIMPORT, RP_TRAVERSE, RP_TRAVERSE2,
+    uiEmptyState: (o)=> "<section class=\"ui-empty-state\">" + escH(o.title || "") + escH(o.reason || "") + "</section>",
     setNav: (n)=> calls.nav.push(n),
     travWorldComplete: (kind, id)=> calls.complete.push([kind, id]),
     document: { body: { classList: { remove: ()=>{} } } },

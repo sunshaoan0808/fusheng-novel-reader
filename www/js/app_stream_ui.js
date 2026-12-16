@@ -138,6 +138,7 @@
     if(!el) return;
     raw = String(raw || "");
     let state = streamStates.get(el);
+    if(!state && typeof document.createTextNode !== "function"){ el.innerHTML = streamFormat(raw); return; }
     if(!state){
       const done = document.createElement("div");
       done.className = "stream-done";
