@@ -67,11 +67,18 @@ var RULES = [
  * 2026-12-15 群聊实测：夏文嘉回「我今儿个有点事想跟你说」被判 user-action，
  * 重试仍误杀 → 整条回复被替换成「（夏文嘉沉默了一下，没有接话）」。 */
 var PREP_YOU = /(?:跟|对|和|与|向|朝|冲|同|给|替|为|帮|告诉|问|逗|哄|约|陪|请|让|叫)你/g;
+/* 2026-12-16 实测(宋江/阎婆惜): 选项块里的"你打完了""信你拿走"被 user-action 误杀 → 整条回复被
+ * 换成 OOC 存档再退回"（XX沉默了一下，没有接话）"。选项是给玩家选的话, 检查前剥掉 <small> 块与编号行。 */
+var OPT_BLOCK = /<small>[\s\S]*?<\/small>/gi;
+var OPT_LINE = /^[ \t]*(?:[1-9]\uFE0F?\u20E3|tips[:：]).*$/gm;
+function stripOptions(s){
+  return String(s == null ? "" : s).replace(OPT_BLOCK, "").replace(OPT_LINE, "");
+}
 function stripPrepYou(s){
   return String(s == null ? "" : s).replace(PREP_YOU, "");
 }
 function check(text, cardName, card){
-  var t = String(text == null ? "" : text);
+  var t = stripOptions(String(text == null ? "" : text));
   var narration = stripPrepYou(stripSpeech(stripQuoted(t)));
   /* 2026-12-16 挨打例外: NPC 动手后玩家被动承受的客观反应(你被扇/你挨了一巴掌/你被推得踉跄),
    * 不算"替用户行动"——是 NPC 动作的后果, 不得因此重写。 */
@@ -94,6 +101,6 @@ function check(text, cardName, card){
   return null;
 }
 
-return {check: check, RULES: RULES, isModernCard: isModernCard, stripPrepYou: stripPrepYou,
+return {check: check, RULES: RULES, isModernCard: isModernCard, stripPrepYou: stripPrepYou, stripOptions: stripOptions,
   stripQuoted: stripQuoted, stripSpeech: stripSpeech};
 })();
