@@ -55,7 +55,7 @@ const cl = vm.runInContext(`charList(RUN.profiles)`, ctx);
 t("人物网格", cl.includes("chargrid") && cl.includes("阿绫") && cl.includes("机灵俏皮"));
 const cl0 = vm.runInContext(`charList([])`, ctx);
 /* icons.js 迁移后 🎭 emoji 换成 icon("masks",44) 内联 SVG, 钉 SVG+文案 */
-t("人物空状态", cl0.includes("empty") && cl0.includes('<svg class="ic" width="44"') && cl0.includes("暂无人物卡"));
+t("人物空状态", cl0.includes("ui-empty-state") && cl0.includes("暂无人物卡") && cl0.includes("去写一张角色卡"));
 
 // 5) charSumFor: profile core_identity
 const sf = vm.runInContext(`charSumFor("r1","阿绫")`, ctx);

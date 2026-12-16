@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 23：原著阅读器 + 书架上传（2026-12-03 新增，非迁移）。
+/* 浮生 · app 分段 24：原著阅读器 + 书架上传（2026-12-03 新增，非迁移）。
  * 书架一期：内置原著（data/original_<runId>.js）与用户上传作品（IndexedDB，
  * 见 rp/original_store.js）统一从这里读；上传可选「只上架阅读」或「蒸馏它」。
  * 阅读进度 nd_read_prog_v1{bookId:{ch,ratio}}、字号 nd_read_fs，都存 localStorage。 */

@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 16：平行存档/故事树、Rewind 回溯、Persona、角色卡 PNG 导出
+/* 浮生 · app 分段 17：平行存档/故事树、Rewind 回溯、Persona、角色卡 PNG 导出
  * v41 从 app.js 原样迁出（原 app.js 第 5054–5513 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
