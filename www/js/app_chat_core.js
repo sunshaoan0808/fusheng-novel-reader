@@ -551,7 +551,13 @@ return;
 const url = r.url;
 const filter = wallFilterCSS(r.opts || {});
 const probe = new Image();
-probe.onload = ()=>{ layer.style.backgroundImage = wallCssUrl(url); layer.style.filter = filter; sampleBarColors(probe); };
+probe.onload = ()=>{
+  layer.style.backgroundImage = wallCssUrl(url); layer.style.filter = filter;
+  /* 壁纸采样会在 CPU x6 下触发 canvas 缩放与 getImageData；让首帧先落屏，且丢弃已切换壁纸的旧回调。 */
+  const sample = ()=>{ try{ if(resolveChatBg().url !== url) return; sampleBarColors(probe); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+  if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(sample));
+  else setTimeout(sample, 60);
+};
 probe.onerror = ()=>{ layer.style.backgroundImage = ""; layer.style.filter = ""; clearBarColors(); };
 probe.src = url;
 try{ paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 山水底图上叠角色立绘（用户壁纸优先） */

@@ -14,19 +14,27 @@ t('showChat 进场加 body.chat-entering', iEnter > 0);
 t('chat-entering 在聊天页 innerHTML 之前加', iEnter > 0 && iView > 0 && iEnter < iView);
 t('chat-entering 定时摘除', /setTimeout\([\s\S]{0,120}classList\.remove\("chat-entering"\)/.test(core));
 
-// 2) CSS：进场窗口关毛玻璃 + 背景动画
+// 2) 壁纸像素采样避开首帧，且丢弃切换壁纸后的过期回调
+const bgOnload = core.slice(core.indexOf('probe.onload ='), core.indexOf('probe.onerror ='));
+const mSample = bgOnload.match(/const\s+(\w+)\s*=\s*\(\)\s*=>\s*\{[\s\S]*?sampleBarColors\(probe\)/);
+const sampleFn = mSample ? mSample[1] : '';
+t('壁纸配色采样延后到首帧后（双 rAF 调度采样函数）', !!sampleFn && new RegExp('requestAnimationFrame\\(\\s*\\(\\)\\s*=>\\s*requestAnimationFrame\\(\\s*' + sampleFn + '\\s*\\)').test(bgOnload));
+t('onload 内不再同步直调 sampleBarColors', !/filter\s*=\s*filter;\s*sampleBarColors\(probe\)/.test(bgOnload));
+t('延后采样前校验壁纸仍匹配（过期回调丢弃）', /resolveChatBg\(\)\.url\s*!==\s*url\s*\)\s*return/.test(bgOnload));
+
+// 3) CSS：进场窗口关毛玻璃 + 背景动画
 t('CSS chat-entering 关 backdrop-filter', /body\.chatmode\.chat-entering \.chathead,[\s\S]*?backdrop-filter:none/.test(css));
 t('CSS chat-entering 停 bglayer/bgchar 动画', /body\.chatmode\.chat-entering \.chatbg \.bglayer,[\s\S]*?animation:none/.test(css));
 t('不引入常驻 will-change 到 bglayer', !/\.bglayer\{[^}]*will-change/.test(css));
 
-// 3) 采样器空日志不读 scrollTop（守卫在读之前）
+// 4) 采样器空日志不读 scrollTop（守卫在读之前）
 const tick = picker.slice(picker.indexOf('function __barSamplerTick'), picker.indexOf('function __barSamplerTick') + 1200);
 const iGuard = tick.indexOf('children.length === 0');
 const iRead = tick.indexOf('l.scrollTop');
 t('采样器空 #chatlog 直接返回', iGuard > 0);
 t('空日志守卫在读 scrollTop 之前', iGuard > 0 && iRead > iGuard);
 
-// 4) 未提交三处改动锁
+// 5) 未提交三处改动锁
 t('首屏同步渲染 12 条', /__INITIAL_MSGS = 12\b/.test(prefs));
 t('关闭态抽屉 content-visibility:hidden', /\.drawer:not\(\.on\)\{\s*content-visibility:hidden/.test(css));
 t('悬浮球隐藏态暂停 logo 动画', /#asst_fab\.away \.asst-logo \*\{\s*animation-play-state:paused/.test(css));
