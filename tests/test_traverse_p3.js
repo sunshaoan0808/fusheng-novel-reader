@@ -105,5 +105,18 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   t("travId隔离", T2.getCompanions("t2").length === 1 && T2.getCompanions("t1").length === 2);
 }
 
+// ---- allowZero (2026-12-15 组团收紧: 0-2 人, 点名必说) ----
+{
+  const {T2} = mkCtx(true);
+  const comps = [{name:"薛宝钗", talk:0},{name:"林黛玉", talk:0},{name:"王熙凤", talk:0}];
+  const zm = T2.planParty("大家好", comps, null, {allowZero:true, maxSpeakers:2});
+  t("allowZero: 全员 talk0 → 0 人 (允许冷场)", zm.length === 0);
+  const mn = T2.planParty("宝钗你怎么看", comps, null, {allowZero:true, maxSpeakers:2});
+  t("allowZero: 点名只出被点名者", mn.length === 1 && mn[0] === "薛宝钗");
+  const four = [{name:"甲",talk:100},{name:"乙",talk:100},{name:"丙",talk:100},{name:"丁",talk:100}];
+  t("allowZero: talk100 封顶 2 人", T2.planParty("大家好", four, null, {allowZero:true, maxSpeakers:2}).length === 2);
+  const ls = T2.planParty("大家好", four, "甲", {allowZero:true, maxSpeakers:2});
+  t("allowZero: 不连庄 (skip 上轮发言人)", ls.length === 2 && ls.indexOf("甲") < 0);
+}
 console.log(`traverse_p3: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

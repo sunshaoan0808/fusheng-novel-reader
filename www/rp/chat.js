@@ -2462,7 +2462,8 @@ async function sendTraverse(travId, text, opts){
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
 
-  if(!regenLast){
+  /* 2026-12-15 组团自动接话: autoContinue 时本轮不插 user 气泡 (text 只供 prompt) */
+  if(!regenLast && !opts.autoContinue){
     h.push(tagUserMsg(newMsg("user", text), opts));
     if(opts.onPush) opts.onPush();
     if(opts.onUserMsg) opts.onUserMsg();
