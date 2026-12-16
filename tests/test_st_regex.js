@@ -83,5 +83,7 @@ t("display: details auto-open", d3.blocks.length === 1 && d3.blocks[0].indexOf("
 t("parseFile: keeps regexScripts", parsed.ok && parsed.preset.regexScripts && parsed.preset.regexScripts.length === 6);
 t("parseFile: normalized regex fields", parsed.preset.regexScripts[0].placement[0] === 1 && parsed.preset.regexScripts[1].markdownOnly === true);
 
+const ov1 = run(ctx, "(function(){ var r=RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ",'t.json'); var p=r.preset; p.regexScripts[0].disabled=false; p.regexScripts[1].disabled=true; RP_PRESET.save(p); RP_PRESET.regexSetDisabled(p.id,0,true); RP_PRESET.regexSetDisabled(p.id,1,false); var g=RP_PRESET.get(p.id); return g.regexScripts[0].disabled===true && g.regexScripts[1].disabled===false; })()");
+t("override: per-preset regex toggle persists", ov1 === true);
 console.log("test_st_regex:", pass, "pass,", fail, "fail");
 process.exit(fail ? 1 : 0);

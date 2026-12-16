@@ -270,7 +270,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <select id="r_stpreset"></select>
 <div class="hint">导入 SillyTavern 导出的预设 JSON（如 MoM 类预设）。启用后，聊天 prompt 按预设的条目顺序组装；留空则用上面的经典组装。</div>
 <div class="btnrow"><button class="btn ghost" onclick="document.getElementById('stpreset_file').click()">导入完整 ST 预设</button>
-<button class="btn ghost" onclick="stPresetEntries()">管理条目</button>
+<button class="btn ghost" onclick="stPresetEntries()">管理条目</button><button class="btn ghost" onclick="stRegexMgr()">正则管理</button>
 <button class="btn ghost" onclick="exportStPreset()">导出所选预设</button>
 <button class="btn ghost" onclick="delStPromptPreset()">删除所选预设</button>
 <input type="file" id="stpreset_file" accept=".json,application/json" style="display:none" onchange="importStPromptPreset(this)"></div></div>

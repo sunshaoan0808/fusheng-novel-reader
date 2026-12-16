@@ -450,3 +450,68 @@ try{ document.execCommand("copy"); done();}catch(e){ rpToast("复制失败, 请�
 document.body.removeChild(ta);
 }
 
+/* ================= 预设 ST 正则管理 ================= */
+window.stRegexMgr = ()=>{
+  if(typeof RP_PRESET === "undefined") return;
+  const sel = document.getElementById("r_stpreset");
+  const id = sel ? sel.value : "";
+  if(!id){ rpToast("请先在下拉框选择一个预设。"); return; }
+  renderStRegexList(id);
+};
+window.stRegexToggle = (pid, i)=>{
+  const p = RP_PRESET.get(pid);
+  if(!p || !p.regexScripts || !p.regexScripts[i]) return;
+  const cur = p.regexScripts[i].disabled === true;
+  RP_PRESET.regexSetDisabled(pid, i, !cur);
+  renderStRegexList(pid);
+};
+window.stRegexReset = async (pid)=>{
+  if(!(await uiConfirm("恢复默认", "清除这个预设的全部正则开关覆盖，恢复预设原始启用状态？", "恢复"))) return;
+  RP_PRESET.regexResetDisabled(pid);
+  renderStRegexList(pid);
+  rpToast("已恢复预设默认正则开关");
+};
+function renderStRegexList(pid){
+  __backAction = ()=>setNav("settings");
+  const p = RP_PRESET.get(pid);
+  if(!p){ setNav("settings"); return; }
+  const list = p.regexScripts || [];
+  let on = 0, md = 0, prompt = 0;
+  list.forEach(function(r){ if(r && !r.disabled) on++; if(r && r.markdownOnly) md++; if(r && r.promptOnly) prompt++; });
+  titleEl.textContent = "预设正则管理";
+  subEl.textContent = (p.name || "") + " · 正则脚本";
+  const nameEsc = esc(p.name || "");
+  let html = '<button class="back" onclick="setNav(\'settings\')">' + icon("back") + ' 返回设置</button>'
+    + '<h2 style="margin:6px 0">' + nameEsc + '</h2>'
+    + '<div class="hint">共 ' + list.length + ' 条 · 启用 ' + on + ' 条（点击右侧逐条开关）。内置预设的开关以本地覆盖保存，不改内置源；markdownOnly 只作用于显示渲染，promptOnly 只作用于发给模型的消息。</div>'
+    + '<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="stRegexReset(' + jq(pid) + ')">恢复预设默认开关</button></div>';
+  if(!list.length) html += '<div class="empty">该预设没有正则脚本</div>';
+  list.forEach(function(r, i){
+    if(!r) return;
+    const name = esc(r.scriptName || ("脚本" + (i + 1)));
+    const st = esc(r.disabled ? "停用" : "启用");
+    const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
+      const s = String(x);
+      return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
+    }).join("/");
+    const pk = esc(pkRaw);
+    const fl = [];
+    if(r.promptOnly) fl.push("promptOnly");
+    if(r.markdownOnly) fl.push("markdownOnly");
+    if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
+    if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
+    const meta = esc(fl.join(" · "));
+    const btn = esc(r.disabled ? "启用" : "停用");
+    html += '<div class="card" style="padding:10px;margin-bottom:8px">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
+      + '<div style="min-width:0">'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + name + '</div>'
+      + '<div class="meta">' + st + ' · 位置 ' + pk + (meta ? ' · ' + meta : '') + '</div>'
+      + '</div>'
+      + '<button class="btn ghost" style="flex:none" onclick="stRegexToggle(' + jq(pid) + ',' + i + ')">' + btn + '</button>'
+      + '</div></div>';
+  });
+  view.innerHTML = html;
+  window.scrollTo(0, 0);
+}
+

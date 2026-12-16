@@ -76,16 +76,50 @@ function _clone(x){
   try{ return JSON.parse(JSON.stringify(x)); }catch(e){ return x; }
 }
 
+/* 2026-12-16: 预设正则开关 overrides — 每预设 localStorage 存 {idx: disabled};
+ * get() 返回前套上, 内置预设只读但正则开关是用户级覆盖(不写回内置源)。 */
+function _reKey(pid){ return "nd_stregex_off_" + String(pid || ""); }
+function _reLoad(pid){
+  try{ var o = JSON.parse(localStorage.getItem(_reKey(pid)) || "{}"); return (o && typeof o === "object") ? o : {}; }
+  catch(e){ return {}; }
+}
+function _reSave(pid, o){
+  try{ localStorage.setItem(_reKey(pid), JSON.stringify(o || {})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function _reApply(pid, p){
+  try{
+    if(p && Array.isArray(p.regexScripts)){
+      var ov = _reLoad(pid);
+      p.regexScripts = p.regexScripts.map(function(r, i){
+        var x = _clone(r);
+        if(Object.prototype.hasOwnProperty.call(ov, String(i))) x.disabled = !!ov[String(i)];
+        return x;
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return p;
+}
+function regexSetDisabled(pid, idx, disabled){
+  if(!pid) return false;
+  var ov = _reLoad(pid);
+  ov[String(idx)] = !!disabled;
+  _reSave(pid, ov);
+  return true;
+}
+function regexResetDisabled(pid){
+  try{ localStorage.removeItem(_reKey(pid)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
 function list(){
-  var b = _builtins().map(_clone);
+  var b = _builtins().map(function(p){ return _reApply(p.id, _clone(p)); });
   return b.concat(_load());
 }
 function get(id){
   if(!id) return null;
   var b = _builtins();
-  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _clone(b[i]);
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _reApply(id, _clone(b[i]));
   var a = _load();
-  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return a[j];
+  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return _reApply(id, _clone(a[j]));
   return null;
 }
 function save(p){
@@ -99,6 +133,7 @@ function save(p){
 function remove(id){
   if(_isBuiltinId(id)) return false; /* 内置预设不可删除 */
   _saveAll(_load().filter(function(p){ return !p || p.id !== id; }));
+  try{ localStorage.removeItem(_reKey(id)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return true;
 }
 
@@ -475,6 +510,7 @@ window.RP_PRESET = {
   newScope: newScope, assemble: assemble, sysTokens: sysTokens,
   addEntry: addEntry, updateEntry: updateEntry, moveEntry: moveEntry,
   deleteEntry: deleteEntry, normEntry: normEntry,
+  regexSetDisabled: regexSetDisabled, regexResetDisabled: regexResetDisabled,
   LS_KEY: LS_KEY, GLOBALS_KEY: GLOBALS_KEY
 };
 })();
