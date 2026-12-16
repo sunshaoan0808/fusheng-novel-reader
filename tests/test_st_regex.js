@@ -39,8 +39,8 @@ const scripts = [
   { scriptName: "strip_ending", findRegex: "/<片尾>[\\s\\S]*?<\\/片尾>\\n?/g", replaceString: "",
     placement: [2], disabled: false, markdownOnly: false, promptOnly: true,
     minDepth: null, maxDepth: null },
-  { scriptName: "card", findRegex: "<x>", replaceString: "",
-    placement: [2], disabled: true, markdownOnly: true, promptOnly: false,
+  { scriptName: "card", findRegex: "<摘要>([\\s\\S]*?)<\\/摘要>", replaceString: '<details class="sum-card-04"><summary>$1</summary>body</details>',
+    placement: [2], disabled: false, markdownOnly: true, promptOnly: false,
     minDepth: null, maxDepth: null }
 ];
 
@@ -66,6 +66,8 @@ t("display: placement2 not applied to user", d2.text.indexOf("<thinking>") >= 0)
 
 const rawPreset = JSON.stringify({ prompts: [{ name: "p", role: "system", content: "hi", enabled: true }], extensions: { regex_scripts: scripts } });
 const parsed = run(ctx, "RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ", 't.json')");
+const d3 = run(ctx, "RP_ST_REGEX.applyDisplay('<摘要>标题</摘要>','assistant'," + J + ",{depth:0})");
+t("display: details auto-open", d3.blocks.length === 1 && d3.blocks[0].indexOf("<details open") === 0);
 t("parseFile: keeps regexScripts", parsed.ok && parsed.preset.regexScripts && parsed.preset.regexScripts.length === 6);
 t("parseFile: normalized regex fields", parsed.preset.regexScripts[0].placement[0] === 1 && parsed.preset.regexScripts[1].markdownOnly === true);
 

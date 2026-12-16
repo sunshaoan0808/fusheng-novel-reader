@@ -537,7 +537,9 @@ function expandRep(rep, args){
 function sanitize(html){
   return String(html == null ? "" : html)
     .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    /* 2026-12-16: ST 面板常默认折叠; 浮生兼容层统一展开(缺 open 的 details 自动补) */
+    .replace(/<details\b(?![^>]*\bopen\b)/gi, "<details open");
 }
 
 function runOne(r, text){
