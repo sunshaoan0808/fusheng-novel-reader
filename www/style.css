@@ -405,7 +405,10 @@ body{
    直接触发 re-hide 闪烁）。只在过渡 350ms 内加这个类，平时不影响
    图片加载等场景的锚定 */
 #chatlog.noanchor{overflow-anchor:none;}
-.msg{max-width:100%; scroll-margin-bottom:24px;}
+.msg{max-width:100%; scroll-margin-bottom:24px;
+  /* 长聊天瘦身（2026-12-16 实测：200 条历史渲染 80 条=2584 节点，进聊天首帧 663ms 手机档）：
+     屏外消息跳过布局/绘制；只锁块高估算不锁宽，气泡 shrink-to-fit 不受影响 */
+  content-visibility:auto; contain-intrinsic-block-size:auto 140px;}
 .msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 @keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
 @media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
@@ -508,7 +511,9 @@ body{
 
 /* 关系 / 大纲 */
 .rel{background:var(--card); border:1px solid var(--line); border-radius:var(--r-s);
-  padding:12px 14px; margin-bottom:10px;}
+  padding:12px 14px; margin-bottom:10px;
+  /* 关系页瘦身（2026-12-16 实测：红楼 1143 节点首帧 597ms 手机档，全站最重） */
+  content-visibility:auto; contain-intrinsic-block-size:auto 180px;}
 .rel .pair{font-size:calc(14px * var(--fs)); font-weight:600; color:var(--gold-soft);}
 .rel .st{font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); margin-top:6px; line-height:1.7;}
 .sec-item{border-left:2px solid var(--gold-deep); padding:2px 0 2px 12px; margin:14px 0;}
@@ -1005,6 +1010,7 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .sec-card{
   background:var(--card); border:1px solid var(--line); border-radius:var(--r-s);
   padding:12px 14px; margin-bottom:8px; display:flex; align-items:center; gap:12px;
+  content-visibility:auto; contain-intrinsic-block-size:auto 64px;
 }
 .sec-num{
   flex:none; width:34px; height:34px; border-radius:var(--r-s); background:var(--gold-a12);
