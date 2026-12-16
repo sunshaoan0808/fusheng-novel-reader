@@ -118,5 +118,14 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
   const ls = T2.planParty("大家好", four, "甲", {allowZero:true, maxSpeakers:2});
   t("allowZero: 不连庄 (skip 上轮发言人)", ls.length === 2 && ls.indexOf("甲") < 0);
 }
+// ---- 肉身预设人设 (男性, 2026-12-15) ----
+{
+  const {T2} = mkCtx(false);
+  const ps = T2.IDENT_PRESETS || [];
+  t("预设 >=5 组", ps.length >= 5);
+  t("预设全为男性", ps.every(p => p.d.gender === "男"));
+  t("预设字段齐全(含携带物/钩子)", ps.every(p => ["name","age","looks","origin","traits","talent","situation"].every(k => !!p.d[k]) && p.d.items && p.d.items.length && p.d.hooks && p.d.hooks.length));
+  t("预设HTML含点击入口", T2.identPresetsHTML().indexOf("RP_TRAVERSE2.applyIdentPreset(") >= 0);
+}
 console.log(`traverse_p3: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
