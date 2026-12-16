@@ -1,5 +1,7 @@
 :root{
- --dur-tap:110ms; --dur-micro:180ms; --dur-ui:260ms; --dur-mood:520ms;
+ --motion-press:90ms; --motion-fade:160ms; --motion-page:200ms; --motion-message:180ms;
+ --motion-sheet-in:240ms; --motion-sheet-out:180ms; --motion-list:180ms;
+ --dur-tap:90ms; --dur-micro:160ms; --dur-ui:260ms; --dur-mood:520ms;
  --dur-breath:28s; --dur-cursor:.9s; --dur-wait:1.3s; --dur-shimmer:1.4s;
  --ease-enter:cubic-bezier(0.22,1,0.36,1); --ease-exit:cubic-bezier(0.4,0,1,1);
  --ease-std:cubic-bezier(0.4,0,0.2,1); --ease-breath:cubic-bezier(0.45,0.05,0.55,0.95);
@@ -137,6 +139,7 @@
      未定义变量在 computed-value 阶段整体失效 —— color:var(--muted) 不是"透明"，
      是整条声明作废，元素退回继承父色。这几个界面（穿越首页说明、世界 HUD、
      确认框正文、Soul 健康度）因此一直在显示正文色而不是次级灰。 */
+  --muted-on-card:var(--ink-dim); --ink-on-accent:var(--on-gold); --ink-on-image:var(--hero-ink);
   --muted:var(--ink-dim);      /* 次要文字：穿越模式说明 / 世界条 / 确认框正文 */
   --danger:var(--red);         /* 错误态：与 --red 同源，红色只用于错误语义 */
   --accent:var(--gold);        /* 强调：等同主色，避免再冒出第二个高饱和色 */
@@ -298,12 +301,13 @@ body{
 /* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
    设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
 .setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
-.card--tap{cursor:pointer;}
+.card{border-radius:var(--r);padding:var(--sp-4);box-shadow:var(--shadow-s);}
+.card--tap{cursor:pointer;border-radius:var(--r-l);box-shadow:var(--shadow);}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
 /* <details class="card"> 的真实目标是 <summary>，不是整张卡 */
 .card summary{cursor:pointer;}
 .card .t{font-family:var(--serif); font-size:calc(17px * var(--fs)); color:var(--ink); font-weight:600;}
-.card .meta{font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-top:4px; overflow-wrap:anywhere;}
+.card .meta{font-size:calc(12px * var(--fs)); color:var(--muted-on-card); margin-top:4px; overflow-wrap:anywhere;}
 .card .sum{font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:8px;
   display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
 .badge{display:inline-block; font-size:calc(11px * var(--fs)); font-weight:600; color:var(--gold-soft); border:1px solid var(--gold-deep);
@@ -915,7 +919,7 @@ textarea:focus-visible, [role="button"]:focus-visible{
 .achv-toast--achv{ bottom:152px; }
 /* P2-44：`.dim` 原来只写在 `.achv-toast` 作用域里，app.js/soul_config.js 十几处
    <span class="dim"> 都不在那个选择器下，等于没生效、退回正文字色。提到全局。 */
-.dim{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); }
+.dim{ font-size:calc(12px * var(--fs)); color:var(--muted-on-card); }
 .card.dimmed{ opacity:.55; }
 
 /* ===== P1-8: 记忆库用量条 ===== */
@@ -1114,7 +1118,7 @@ border-radius:var(--r-xs);}
 /* P0-3 长按消息 action sheet */
 .msscrim{z-index:var(--z-overlay);}
 .msgsheet{position:fixed; left:0; right:0; bottom:0; z-index:var(--z-panel); background:var(--bg2);
-border-top:1px solid var(--line); border-radius:var(--r) 16px 0 0;
+border-top:1px solid var(--line); border-radius:var(--r-xl) var(--r-xl) 0 0;box-shadow:var(--shadow-sheet);
 padding:6px 8px calc(14px + env(safe-area-inset-bottom));
 transform:translateY(110%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); max-height:70vh; overflow-y:auto;}
 .msgsheet.on{transform:none;}
@@ -1342,7 +1346,7 @@ button.charcard-hit:active{transform:none !important;}
  * 色用主题无关的 --hero-ink 而非 --gold-soft：浅色主题的 gold-soft 是深金 #7c5c14，
  * 压在 .84 的深渐变上只有约 3.0:1；--hero-ink(#f2ddab) 对 .68 合成纯白 5.8:1，
  * 保住暖金观感（它本就是「头图深遮罩上的亮字」用途的令牌）。 */
-.covermeta .statline{font-size:calc(11px * var(--fs)); color:var(--hero-ink); margin-top:2px; line-height:1.4;
+.covermeta .statline{font-size:calc(11px * var(--fs)); color:var(--ink-on-image); margin-top:2px; line-height:1.4;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-shadow:0 1px 6px rgba(0,0,0,.6);}
 /* 美化批(2026-12-03): 立绘家族化 —— 人物卡封面与各处角色头像的素材来源杂
  * (线描/彩绘/场景图同页并存, 亮度色温各行其是), CSS 层统一拉进黑金家族:
