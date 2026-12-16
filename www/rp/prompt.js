@@ -125,13 +125,20 @@ function stagedVal(fields, n, st){
 
 /* 2026-12-16 人物级关键事件: 由蒸馏 char_events 挂在 card._charEvents(带 chunk/stage),
  * 在【背景】段后附"关键事件"列表(标前期/中期/后期, 只作前情参考, 不提前揭底)。 */
-function keyEventsText(card, stage){
+function keyEventsText(card, stage, cut){
   try{
     var evs = card && card._charEvents;
     if(!Array.isArray(evs) || !evs.length) return "";
-    /* 2026-12-16 阶段门: 默认只给前期事件; 有章进度时按 current stage 向上放开 */
+    /* 2026-12-16 阶段门: 有精确章节 cut 时按 chunk 号过滤; 否则按 stage 三分(默认只前期) */
     var lim = STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 0;
-    evs = evs.filter(function(e){ return !e || STAGE_RANK_KE[e.stage] == null || STAGE_RANK_KE[e.stage] <= lim; });
+    evs = evs.filter(function(e){
+      if(!e) return false;
+      if(typeof cut === "number"){
+        var cn = chunkNumOf(e.chunk_id);
+        if(cn) return cn <= cut;
+      }
+      return STAGE_RANK_KE[e.stage] == null || STAGE_RANK_KE[e.stage] <= lim;
+    });
     if(!evs.length) return "";
     var lab = {early: "前期", mid: "中期", late: "后期"};
     var rows = evs.slice(0, 8).map(function(e){
@@ -142,26 +149,41 @@ function keyEventsText(card, stage){
     return "\n关键事件（来自蒸馏时间线，仅作前情参考，不要提前揭底）：\n" + rows.join("\n");
   }catch(e){ return ""; }
 }
-/* 2026-12-16 阶段门(生平): 按 life_timeline 文本里的 chNNN 引用切成段, 只保留 <= 当前阶段的段,
- * 并剥掉"含终局剧透"提示语; stage 缺省/late 原样返回(档案页仍看全文)。 */
-var STAGE_RANK_KE = {early: 0, mid: 1, late: 2};
-function lifeTimelineAt(text, stage){
+/* 2026-12-16 阶段门(生平): life_timeline 文本里带 chNNN 引用的按引用切段, 只保留 <= 当前章节
+ * (ctx.keyEventsCut 精确章号, 无章节进度则默认第一章; 旧的 stage 三分作兜底), 并剥"含终局剧透"提示。
+ * 文本没有 ch 引用(如宋江生平)时回退到 card._charEvents 中 <= cutoff 的事件拼条。 */
+function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
+function lifeTimelineAt(text, stage, cut, card){
   var s = String(text == null ? "" : text);
-  if(!stage || STAGE_RANK_KE[stage] == null || stage === "late") return s;
+  if(stage === "late" && cut == null) return s;
   s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
   var re = /ch(\d{1,4})/g, m, maxCh = 0;
   while((m = re.exec(s))) maxCh = Math.max(maxCh, parseInt(m[1], 10));
-  if(!maxCh) return s;
-  var lim = stage === "early" ? Math.floor(maxCh * 0.33) : Math.floor(maxCh * 0.66);
-  var segs = s.split(/(?=ch\d)/), keep = [];
-  segs.forEach(function(seg, idx){
-    var mm = seg.match(/ch(\d+)/);
-    if(!mm){ if(idx === 0) keep.push(seg); return; }
-    if(parseInt(mm[1], 10) <= lim) keep.push(seg);
-  });
-  return keep.join("").replace(/[；;、\s]+$/g, "").trim();
+  if(maxCh){
+    var lim = (typeof cut === "number") ? cut
+      : (stage === "early" ? Math.floor(maxCh * 0.33) : Math.floor(maxCh * 0.66));
+    var segs = s.split(/(?=ch\d)/), keep = [];
+    segs.forEach(function(seg, idx){
+      var mm = seg.match(/ch(\d+)/);
+      if(!mm){ if(idx === 0) keep.push(seg); return; }
+      if(parseInt(mm[1], 10) <= lim) keep.push(seg);
+    });
+    return keep.join("").replace(/[；;、\s]+$/g, "").trim();
+  }
+  /* 无 ch 引用: 用人物级关键事件(带 chunk)筛出 <= cutoff 的 */
+  var evs = card && card._charEvents;
+  if(Array.isArray(evs) && evs.length){
+    var lim2 = (typeof cut === "number") ? cut : 1;
+    var picked = evs.filter(function(e){
+      var cn = chunkNumOf(e.chunk_id);
+      if(cn) return cn <= lim2;
+      return STAGE_RANK_KE[e.stage] != null && STAGE_RANK_KE[e.stage] <= (STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 0);
+    }).map(function(e){ return String(e.event || "").slice(0, 60); });
+    return picked.slice(0, 6).join("；");
+  }
+  return s;
 }
-function renderFields(card, names, stage){
+function renderFields(card, names, stage, cut){
   var out = [];
   var fields = (card && card.fields) || {};
   names.forEach(function(n){
@@ -185,7 +207,7 @@ function renderFields(card, names, stage){
       return;
     }
     var v = val(fields[n]);
-    if(n === "life_timeline" && v) v = lifeTimelineAt(v, stage);
+    if(n === "life_timeline" && v) v = lifeTimelineAt(v, stage, cut, card);
     if(v) out.push("- " + label + "：" + v);
   });
   return out.join("\n");
@@ -572,6 +594,7 @@ function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
   var __keStage = ctx.keyEventsStage || "early";
+  var __keCut = (typeof ctx.keyEventsCut === "number") ? ctx.keyEventsCut : 1;
   var maxCtx = budget.maxContext || 8192;
   var reserve = budget.response || 512;
   var priming = budget.priming || 200;
@@ -649,8 +672,8 @@ function buildMessages(card, ctx, budget){
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
   add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage));
   add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
-  add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage) +
-    keyEventsText(card, __keStage) +
+  add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) +
+    keyEventsText(card, __keStage, __keCut) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
@@ -715,7 +738,7 @@ function buildMessages(card, ctx, budget){
       charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
         __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
       scenario: __bpOff("background") ? ""
-        : ("【背景】\n" + renderFields(card, LAYERS.background, __keStage) + keyEventsText(card, __keStage) +
+        : ("【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) + keyEventsText(card, __keStage, __keCut) +
           (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background")),
       examples: __examplesText,
       /* 世界书槽位在 pList 建好后按预设实际 marker 决定（见下方接线），
