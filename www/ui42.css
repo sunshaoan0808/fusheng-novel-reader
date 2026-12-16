@@ -259,6 +259,8 @@ body:not(.chatmode) #asst_fab{ display:none; }
 @media (prefers-reduced-motion:no-preference){
   /* 页面转场：淡入 + 微放大（原 translateY 版换掉）；常驻 CTA 有自己的 transform，不参与 */
   #view > .page-enter:not(.drawer):not(.scrim){ animation:inkin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-sheet); }
+  /* 长页（我的页 40+ 段）只给前 8 段入场动画：屏外段落动画看不见，却每段占一个合成层拖首帧 */
+  #view > .page-enter:nth-child(n+9){ animation:none; }
   /* 聊天页内含 position:fixed 的 .chatbar：transform 会让它改成相对动画元素定位、破坏沉浸显隐补偿，故只做透明度 */
   body.chatmode #view > .page-enter:not(.drawer):not(.scrim){ animation-name:inkfade; }
   #view > .ctadock{ animation:none; }

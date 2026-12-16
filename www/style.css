@@ -295,6 +295,9 @@ body{
   border:1px solid var(--line); border-radius:var(--r-xl); padding:20px; margin-bottom:16px;
   box-shadow:var(--shadow);
 }
+/* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
+   设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
+.setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
 .card--tap{cursor:pointer;}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
 /* <details class="card"> 的真实目标是 <summary>，不是整张卡 */
