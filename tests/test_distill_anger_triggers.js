@@ -19,6 +19,7 @@ t("findCard 把 char_events 挂到蒸馏卡 _charEvents", /dcard\._charEvents = 
 t("prompt.js 渲染关键事件段", /function keyEventsText/.test(rd("rp/prompt.js")) && /keyEventsText\(card, __keStage, __keCut\)/.test(rd("rp/prompt.js")));
 t("worldline 时间线阶段门", /timelineLines\(run, names, stage, chapterCut\)/.test(rd("rp/worldline.js")));
 t("档案页展示关键事件", /关键事件<\/h2>/.test(rd("js/app_character.js")) && /_charEvents/.test(rd("js/app_character.js")));
+t("章节锁开场白不走全书 openings(走受门控的LLM开场)", /__greetGated/.test(rd("rp/chat.js")));
 t("prompt.js 生平按阶段裁剪", /function lifeTimelineAt/.test(rd("rp/prompt.js")) && /lifeTimelineAt\(v, stage, cut, card\)/.test(rd("rp/prompt.js")));
 t("chat.js 传 keyEventsStage(提取函数上下文安全)", /typeof keyEventsStageOf === "function"/.test(rd("rp/chat.js")));
 t("内置书 run 数据带 timeline+char_events", /"timeline"/.test(rd("data/run_shuihu_full.js")) || rd("data/run_shuihu_full.js").indexOf('timeline') >= 0);

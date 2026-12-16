@@ -56,8 +56,13 @@ function conflictLines(run, names, chapterCut){
     if(typeof chapterCut === "number" && Array.isArray(c.chapters) && c.chapters.length){
       var ok = false;
       for(var k = 0; k < c.chapters.length; k++){
-        var ec = sectionEndCut(run, c.chapters[k]);
-        if(ec && ec <= chapterCut){ ok = true; break; }
+        var chx = c.chapters[k];
+        var cn = chunkNum(chx);
+        if(cn){ if(cn <= chapterCut){ ok = true; break; } }
+        else {
+          var ec = sectionEndCut(run, chx);
+          if(ec && ec <= chapterCut){ ok = true; break; }
+        }
       }
       if(!ok) return;
     }
@@ -222,15 +227,14 @@ function build(run, opts){
     var names = uniqNames(opts.name, opts.present);
     if(!run || !names.length) return "";
     var gates = (opts.tier && opts.tier.gates) || null;
-    var __wlCut = (typeof opts.cut === "number") ? opts.cut
-      : ((typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? cutFromChapter(run, opts.chapterIdx) : null);
+    var __wlCut = (typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx);
     var groups = [
       constraintLines(opts.cards || [], __wlCut),
       foreshadowLines(run, names, __wlCut),
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
       conflictLines(run, names, __wlCut),
-      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "",
+      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early",
         (typeof __wlCut === "number") ? __wlCut : null),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),

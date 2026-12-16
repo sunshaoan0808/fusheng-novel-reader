@@ -1333,7 +1333,7 @@ function chunkNumOf2(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); re
  * 推导阶段 (effectiveSel: 手动 > 自动 > 无); 手动选段行为与三期完全一致 */
 function stageAutoCtx(run, opts){
   try{
-    var ci = opts && typeof opts.chapterIdx === "number" ? opts.chapterIdx : -1;
+    var ci = (typeof effectiveChapterIdxOf === "function") ? effectiveChapterIdxOf(run, opts) : -1;
     if(ci < 0 || !run || !Array.isArray(run.sections) || !run.sections.length) return null;
     return { sections: run.sections, chapterIdx: ci };
   }catch(e){ return null; }
@@ -1407,6 +1407,10 @@ async function greeting(runId, name, cfg, novel, opts){
   try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var card = findCard(runId, name);
+  /* 2026-12-16 章节门: 默认按第1章; 有章节锁时不用全书级开场白(卡片first_mes/管线openings常是
+   * 梁山/结局场景), 改走受同一章节门约束的 LLM 开场生成 */
+  var __greetRun = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+  var __greetGated = (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(__greetRun, opts) >= 0);
   /* 卡片原开场白优先: first_mes/greeting 为正统开场, 多开场白作为候选一起随机。
    * 以前导入卡的 first_mes 只塞进 typical_lines(纯数组还被 val 吞掉), 有 key 时又被模型重写,
    * 导致卡片原开场白永远出不来。 */
@@ -1414,9 +1418,9 @@ async function greeting(runId, name, cfg, novel, opts){
     /* ST 语义: first_mes 是固定开场, alternate_greetings 需用户手动选择才用。
      * 以前从池里随机抽, 每次开场不一样, 用户困惑 (实测确认)。 */
     var g0 = card.greeting && String(card.greeting).trim();
-    if(g0) return g0;
+    if(g0 && !__greetGated) return g0;
     var pool = [];
-    (card.altGreetings || []).forEach(function(g){
+    if(!__greetGated)(card.altGreetings || []).forEach(function(g){
       g = String(g == null ? "" : g).trim();
       if(g && pool.indexOf(g) < 0) pool.push(g);
     });
@@ -1425,7 +1429,7 @@ async function greeting(runId, name, cfg, novel, opts){
   /* 2026-10-07: 管线 openings (蒸馏产物, 按档案生成), 优先于现场 LLM 生成, 省调用且稳定 */
   try{
     var prun = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
-    var pops = (prun.openings || {})[name] || [];
+    var pops = (__greetGated ? [] : ((prun.openings || {})[name] || []));
     if(pops.length){
       var pt = String((pops[0] && pops[0].text) || pops[0] || "").trim();
       if(pt) return pt;
@@ -1437,11 +1441,17 @@ async function greeting(runId, name, cfg, novel, opts){
     return first || ("（" + name + "打量着你，没有说话）");
   }
   try {
+    var __grun = (window.__DATA__.runs || {})[runId] || {};
+    var __gcut = (typeof keyEventsCutOf === "function") ? keyEventsCutOf(__grun, opts) : null;
     var b = RP_PROMPT.buildMessages(card || {name: name, fields: {}},
       {novel: novel, history: [], persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
        personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
-       worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name),
-       relations: typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, ((window.__DATA__.runs || {})[runId] || {}).relations || [], name) : [],
+       worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name,
+         (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(__grun, opts) >= 0) ? effectiveChapterIdxOf(__grun, opts) : null),
+       relations: typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(__grun, __gcut) : (__grun.relations || [])), name) : [],
+       keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(__grun, opts) : ""),
+       keyEventsCut: __gcut,
+       chapterLocked: (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(__grun, opts) >= 0),
        memBudgeted: memCtxFor(runId, name, card, novel, null, "", null)}, budget);
     var t = await RP_NET.complete(cfg, b.messages.concat([
       {role: "user", content: "（开场）和我打个招呼，一句话，符合你的人设和说话方式。"},
@@ -1459,9 +1469,20 @@ function cardTempOf(card, fallback){
 
 /* 章节进度：构建知识截止指令。run.sections 为章节列表，chapterIdx>=0 时生效 */
 /* 2026-12-16 关键事件/生平阶段门: 有章进度按 sections 比例三分, 否则默认 early(防剧透) */
+/* 2026-12-16 默认章节: 未选章节也按第1章防剧透(切片; 无 sections 的自创/导入卡不受影响) */
+function effectiveChapterIdxOf(run, opts){
+  try{
+    var secs = (run && Array.isArray(run.sections)) ? run.sections : [];
+    if(!secs.length) return -1;
+    var ci = (opts && typeof opts.chapterIdx === "number") ? opts.chapterIdx : -1;
+    if(ci < 0) ci = 0;
+    if(ci >= secs.length) ci = secs.length - 1;
+    return ci;
+  }catch(e){ return -1; }
+}
 function keyEventsStageOf(run, opts){
   try{
-    var ci = opts && typeof opts.chapterIdx === "number" ? opts.chapterIdx : -1;
+    var ci = (typeof effectiveChapterIdxOf === "function") ? effectiveChapterIdxOf(run, opts) : -1;
     if(ci >= 0 && run && Array.isArray(run.sections) && run.sections.length > 1){
       var ratio = Math.max(0, Math.min(1, ci / (run.sections.length - 1)));
       return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
@@ -1472,9 +1493,9 @@ function keyEventsStageOf(run, opts){
 /* 2026-12-16 精确章节门: 有 chapterIdx 取该段 chunk_range 的末章号; 未锁定进度默认第1章(防剧透) */
 function keyEventsCutOf(run, opts){
   try{
-    /* 2026-12-16 未锁章 = 全书综合: 不裁(cut=null); 锁章时取该段 chunk_range 末章号 */
-    if(!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0)) return null;
-    var ci = opts.chapterIdx;
+    /* 2026-12-16 默认按第1章裁(未选章节亦然); 无 sections 的自创/导入 run 返回 null 不裁 */
+    var ci = (typeof effectiveChapterIdxOf === "function") ? effectiveChapterIdxOf(run, opts) : -1;
+    if(ci < 0) return null;
     var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
     if(sec){
       var mx = 0;
@@ -1603,13 +1624,13 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
-    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
+    chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
@@ -1626,7 +1647,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wsText = "";
   try{
-    if(typeof RP_WORLDSIM !== "undefined" && !(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0)){
+    if(typeof RP_WORLDSIM !== "undefined" && !(typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0)){
       wsText = RP_WORLDSIM.renderPrompt(wsId, wsHint);
       if(wsText && b.messages.length && b.messages[0].role === "system")
         b.messages[0].content += "\n\n" + wsText;
@@ -1969,14 +1990,14 @@ async function regenerate(runId, name, opts){
   var budgetRe = opts.budget || {};
   try{ if(!budgetRe.stPreset && typeof resolveStPreset === "function") budgetRe.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
-    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
+    chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: regenPrompt, /* 旧骰签保留，用户本轮改写思路独立叠加 */
     history: mapHistory(h.slice(0, upto)),
@@ -2216,14 +2237,14 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
     memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
-    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
+    chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(regenHist),
@@ -2301,7 +2322,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(!opts.hostMode && typeof RP_WORLDSIM !== "undefined" && typeof groupKey !== "undefined"){
       wsIdG = groupKey(runId, members); wsHintG = {novel: run.novel};
-      var wsTextG = (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? "" : RP_WORLDSIM.renderPrompt(wsIdG, wsHintG);
+      var wsTextG = (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? "" : RP_WORLDSIM.renderPrompt(wsIdG, wsHintG);
       if(wsTextG && b.messages.length && b.messages[0].role === "system")
         b.messages[0].content += "\n\n" + wsTextG;
     }
