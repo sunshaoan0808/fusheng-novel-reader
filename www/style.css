@@ -1357,6 +1357,9 @@ button.charcard-hit:active{transform:none !important;}
 .railcard .avatar{width:56px; height:56px; font-size:calc(22px * var(--fs)); margin:0 auto;}
 .railcard .rn{font-size:calc(12px * var(--fs)); margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .railcard .rk{font-size:calc(12px * var(--fs)); color:var(--ink-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+/* 选角页隔离线（2026-12-16 用户要求）：发现轨道区与「全部」分类区之间拉一条渐隐发丝线 */
+.pickdivider{height:1px; margin:8px 2px 4px;
+  background:linear-gradient(90deg, transparent, var(--gold-a30) 18%, var(--line) 50%, var(--gold-a30) 82%, transparent);}
 /* P1 分类 chips */
 .chiprow{display:flex; gap:8px; overflow-x:auto; padding:6px 2px 10px; -webkit-overflow-scrolling:touch;
   scrollbar-width:none;}

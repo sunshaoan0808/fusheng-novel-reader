@@ -99,6 +99,14 @@ t("chips默认选中全部", chips.includes('class="pickchip on"'));
 const chips2 = C("chipsHTML(" + JSON.stringify(counts) + ", '校园', 3)");
 t("chips选中态", (chips2.match(/pickchip on/g) || []).length === 1 && chips2.includes("校园"));
 
+/* 隔离线（2026-12-16 用户要求）：选角页「换一批看看」轨道与「全部」chips 之间 */
+{
+  const iShuffle = APP_SRC.indexOf("换一批看看");
+  const iDivider = APP_SRC.indexOf('class="pickdivider"');
+  const iChips = APP_SRC.indexOf("chipsHTML(counts, active, cs.length)");
+  t("隔离线在换一批与全部chips之间", iShuffle >= 0 && iDivider > iShuffle && iChips > iDivider);
+}
+
 /* 徽章体系一致性：cardBadges 产出的 id 必须在 BADGE_DEFS 里有 label+desc */
 const ids = C("cardBadges('imported',{},{},9999,{s:9})")
   .concat(C("cardBadges('builtin',{},{},10,{s:0})"))
