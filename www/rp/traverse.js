@@ -704,6 +704,25 @@ return "「你的身份」你是玩家本人，以以下身份活在书中世界
 "\n守则：你的言行举止必须符合这个身份的见识与能力；" +
 (idt.modern? "现代知识是你的秘密，谨慎使用，别轻易暴露。": "不要带入现代知识。");
 }
+/* 2026-12-15 魂穿归属守卫 (所有剧本通用): 旁白把玩家充当的角色当成第三人称角色/
+ * 第三方来写 (引号外套外出现角色本名) → 视为「玩家 + 角色」被读成两个人, 触发重写。
+ * 台词(引号内)/选项卡/卡片 html 不算。 */
+function soulSplitCheck(text, charName){
+  if(!charName) return null;
+  var t = String(text || "");
+  t = t.replace(/请选择你的下一步行动[\s\S]*$/i, "").replace(/<small>[\s\S]*$/i, "")
+       .replace(/\n<ws>[\s\S]*$/i, "");
+  var narration = t;
+  try{
+    if(typeof RP_OOC !== "undefined" && RP_OOC.stripQuoted){
+      narration = RP_OOC.stripSpeech ? RP_OOC.stripSpeech(RP_OOC.stripQuoted(t)) : RP_OOC.stripQuoted(t);
+    }else{
+      narration = t.replace(/[“「『《][\s\S]*?[”」』》]/g, "");
+    }
+  }catch(e){}
+  if(narration.indexOf(charName) >= 0) return {id: "soul-split", reason: "旁白把角色写成第三人称（疑似玩家与角色被拆成两人）"};
+  return null;
+}
 function castBriefs(trav, query){
 var out = [], include = null, sceneQuery = String(query || "");
 if(trav.plotrunId && typeof RP_PLOTRUN !== "undefined"){
@@ -1042,6 +1061,6 @@ buildMessages: buildMessages, identityOneLiner: identityOneLiner,
 travCard: function(trav){ return soulCard(trav); },
 genOpening: genOpening, offlineOpening: offlineOpening,
 sourceFactPack: sourceFactPack, worldPhaseBlock: worldPhaseBlock,
-hasPlayerAction: hasPlayerAction, sanitizePlotlineOpening: sanitizePlotlineOpening,
+hasPlayerAction: hasPlayerAction, soulSplitCheck: soulSplitCheck, sanitizePlotlineOpening: sanitizePlotlineOpening,
 };
 })();
