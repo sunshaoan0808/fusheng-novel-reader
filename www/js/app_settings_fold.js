@@ -133,8 +133,36 @@
     return target.closest(".setcard") || target;
   }
 
+  function filterSettings(q){
+    q = (q || "").trim();
+    var groups = document.querySelectorAll("#view .settings-fold");
+    if(!groups.length){
+      document.querySelectorAll("#view .setcard").forEach(function(card){
+        card.style.display = (!q || card.textContent.indexOf(q) >= 0) ? "" : "none";
+      });
+      return;
+    }
+    var firstHit = null;
+    groups.forEach(function(group){
+      var cards = group.querySelectorAll(":scope > .settings-fold-panel .setcard"), hit = false;
+      cards.forEach(function(card){
+        var matched = !q || card.textContent.indexOf(q) >= 0;
+        card.style.display = matched ? "" : "none";
+        card.classList.toggle("setting-hit", !!q && matched);
+        if(matched && q){ hit = true; if(!firstHit) firstHit = card; }
+      });
+      group.hidden = !!q && !hit;
+      if(q && hit) settingsFoldSetOpen(group, true, false);
+      if(!q) settingsFoldSetOpen(group, memory()[group.dataset.fold] === true, false);
+    });
+    if(firstHit) setTimeout(function(){
+      try{ firstHit.scrollIntoView({block:"nearest"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }, 0);
+  }
+
   window.settingsFoldMemory = memory;
   window.settingsFoldSetOpen = settingsFoldSetOpen;
   window.settingsFoldMount = mount;
   window.settingsFoldFocusCard = focusCard;
+  window.settingsFoldFilter = filterSettings;
 })();

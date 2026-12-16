@@ -99,33 +99,7 @@ ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} �
 </div>`;
 };
 /* 设置页搜索：按卡片文本过滤，顺带隐藏空分组标题 */
-window.filterSettings = (q)=>{
-  q = (q||"").trim();
-  const groups = document.querySelectorAll("#view .settings-fold");
-  if(!groups.length){
-    document.querySelectorAll("#view .setcard").forEach(c=>{
-      c.style.display = (!q || c.textContent.indexOf(q)>=0) ? "" : "none";
-    });
-    return;
-  }
-  let firstHit = null;
-  groups.forEach(group=>{
-    const cards = group.querySelectorAll(":scope > .settings-fold-panel .setcard");
-    let hit = false;
-    cards.forEach(card=>{
-      const matched = !q || card.textContent.indexOf(q) >= 0;
-      card.style.display = matched ? "" : "none";
-      card.classList.toggle("setting-hit", !!q && matched);
-      if(matched && q){ hit = true; if(!firstHit) firstHit = card; }
-    });
-    group.hidden = !!q && !hit;
-    if(q && hit) settingsFoldSetOpen(group, true, false);
-    if(!q) settingsFoldSetOpen(group, settingsFoldMemory()[group.dataset.fold] === true, false);
-  });
-  if(firstHit){
-    setTimeout(()=>{ try{ firstHit.scrollIntoView({block:"nearest"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 0);
-  }
-};
+window.filterSettings = (q)=>settingsFoldFilter(q);
 /* ===== UI-⑦ 设置页保存语义统一 (2026-12-08) =====
  * 按钮存：字段改动 → 对应保存按钮出现脏标记（变色 + 圆点 + 文案「保存（有改动）」），
  *         保存成功后清除并统一走 rpToast「已保存」。
