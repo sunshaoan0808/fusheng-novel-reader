@@ -665,7 +665,9 @@ log.addEventListener("click", (e)=>{
 }, true);
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
-let lastST = log.scrollTop;
+/* 进聊天时 #chatlog 刚随 view.innerHTML 新建，scrollTop 必为 0；不要在这里读
+ * log.scrollTop —— 读取会强制整页同步布局（手机档 x6 实测 ~294ms，首帧大头）。 */
+let lastST = 0;
 let __awayT = 0, __stripT = 0, __tbRaf = 0;
 /* 细条放回：滚动停稳 400ms（scroll 事件防抖）后再看离底距离。
  * lastScrollEvtAt 复核防「旧的定时器在到达底部后才到点」——它只代表某次旧滚动，
