@@ -295,6 +295,9 @@ body{
   border:1px solid var(--line); border-radius:var(--r-xl); padding:20px; margin-bottom:16px;
   box-shadow:var(--shadow);
 }
+/* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
+   设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
+.setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
 .card--tap{cursor:pointer;}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
 /* <details class="card"> 的真实目标是 <summary>，不是整张卡 */
@@ -402,7 +405,10 @@ body{
    直接触发 re-hide 闪烁）。只在过渡 350ms 内加这个类，平时不影响
    图片加载等场景的锚定 */
 #chatlog.noanchor{overflow-anchor:none;}
-.msg{max-width:100%; scroll-margin-bottom:24px;}
+.msg{max-width:100%; scroll-margin-bottom:24px;
+  /* 长聊天瘦身（2026-12-16 实测：200 条历史渲染 80 条=2584 节点，进聊天首帧 663ms 手机档）：
+     屏外消息跳过布局/绘制；只锁块高估算不锁宽，气泡 shrink-to-fit 不受影响 */
+  content-visibility:auto; contain-intrinsic-block-size:auto 140px;}
 .msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
 @keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
 @media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
@@ -505,7 +511,9 @@ body{
 
 /* 关系 / 大纲 */
 .rel{background:var(--card); border:1px solid var(--line); border-radius:var(--r-s);
-  padding:12px 14px; margin-bottom:10px;}
+  padding:12px 14px; margin-bottom:10px;
+  /* 关系页瘦身（2026-12-16 实测：红楼 1143 节点首帧 597ms 手机档，全站最重） */
+  content-visibility:auto; contain-intrinsic-block-size:auto 180px;}
 .rel .pair{font-size:calc(14px * var(--fs)); font-weight:600; color:var(--gold-soft);}
 .rel .st{font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); margin-top:6px; line-height:1.7;}
 .sec-item{border-left:2px solid var(--gold-deep); padding:2px 0 2px 12px; margin:14px 0;}
@@ -1002,6 +1010,7 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .sec-card{
   background:var(--card); border:1px solid var(--line); border-radius:var(--r-s);
   padding:12px 14px; margin-bottom:8px; display:flex; align-items:center; gap:12px;
+  content-visibility:auto; contain-intrinsic-block-size:auto 64px;
 }
 .sec-num{
   flex:none; width:34px; height:34px; border-radius:var(--r-s); background:var(--gold-a12);
@@ -1259,6 +1268,8 @@ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow
   border:1px solid var(--line); border-radius:var(--r); overflow:hidden; cursor:pointer;
   background:var(--card); box-shadow:var(--shadow);
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+  /* 选角页瘦身（2026-12-16，同我的页口径）：50 张卡屏外跳过布局/绘制，滚到再渲染 */
+  content-visibility:auto; contain-intrinsic-block-size:auto 420px;
 }
 .charcard:active{transform:var(--press-lg); border-color:var(--gold-deep);}
 /* P1-14：整卡可点却不可聚焦 —— div[onclick] 对键盘和读屏都是死的。
@@ -1357,6 +1368,9 @@ button.charcard-hit:active{transform:none !important;}
 .railcard .avatar{width:56px; height:56px; font-size:calc(22px * var(--fs)); margin:0 auto;}
 .railcard .rn{font-size:calc(12px * var(--fs)); margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .railcard .rk{font-size:calc(12px * var(--fs)); color:var(--ink-faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+/* 选角页隔离线（2026-12-16 用户要求）：发现轨道区与「全部」分类区之间拉一条渐隐发丝线 */
+.pickdivider{height:1px; margin:8px 2px 4px;
+  background:linear-gradient(90deg, transparent, var(--gold-a30) 18%, var(--line) 50%, var(--gold-a30) 82%, transparent);}
 /* P1 分类 chips */
 .chiprow{display:flex; gap:8px; overflow-x:auto; padding:6px 2px 10px; -webkit-overflow-scrolling:touch;
   scrollbar-width:none;}
@@ -1374,6 +1388,8 @@ button.charcard-hit:active{transform:none !important;}
 .themecard .fprev{font-size:calc(19px * var(--fs)); line-height:1.35; margin-bottom:4px; color:var(--ink);}
 .themecard{flex:1 1 28%; border:1px solid var(--line); border-radius:var(--r-s); padding:10px 6px;
   background:var(--card); cursor:pointer; text-align:center;}
+/* 主题卡区固定三列宽：夜间 7 套时末行孤卡不再被 flex 拉满整行（2026-12-16） */
+#themecardsbox .themecard{max-width:calc((100% - 20px) / 3);}
 .themecard.on{border-color:var(--gold-deep); background:var(--gold-a08);}
 .themecard .dots{display:flex; gap:5px; justify-content:center; margin-bottom:6px;}
 .themecard .dot{width:16px; height:16px; border-radius:50%; border:1px solid rgba(0,0,0,.35);}
@@ -1712,6 +1728,11 @@ html[data-theme="qingci"]{ --simbar-bg:#33473a; }
 html[data-theme="tianqing"]{ --simbar-bg:#2f4553; }
 html[data-theme="taoyao"]{ --simbar-bg:#54302a; }
 html[data-theme="qiuxiang"]{ --simbar-bg:#4d4520; }
+/* 2026-12-16 新增夜间皮肤：世界条底色跟随各自色相，不再一律暖褐 */
+html[data-theme="qingming"]{ --simbar-bg:#1a2745; }
+html[data-theme="zhuying"]{ --simbar-bg:#17301f; }
+html[data-theme="ziwei"]{ --simbar-bg:#261b4d; }
+html[data-theme="xuanmo"]{ --simbar-bg:#1c1c1f; }
 .simbar .simchip{flex:none}
 /* 兜底：即使 JS 量高为 0，沉浸式下世界条本身也必须移出视口 */
 body.chatmode.immersive #simbar{ transform:translateY(-105%); }
@@ -2071,6 +2092,18 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .amd-h{ font-weight:700; color:var(--gold); margin:8px 0 4px; }
 .amd-h:first-child{ margin-top:0; }
 .amd-code{ background:rgba(127,127,127,.18); padding:0 4px; border-radius:var(--r-badge); font-size:.92em; }
+.asst_sessions{
+  display:flex; gap:6px; padding:8px 12px; overflow-x:auto; flex:0 0 auto;
+  border-bottom:1px solid var(--line); -webkit-overflow-scrolling:touch;
+}
+.asst_sess{
+  flex:0 0 auto; max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:5px 10px; border-radius:var(--r-pill); border:1px solid var(--line);
+  background:var(--card); color:var(--muted); font-size:calc(12px * var(--fs)); cursor:pointer;
+}
+.asst_sess.on{ border-color:var(--gold); color:var(--gold); background:var(--gold-a16); font-weight:600; }
+.asst_sess_new{ border-style:dashed; color:var(--gold); }
+.asst_msg.queued{ opacity:.72; }
 .asst_chips{ padding:8px 12px; display:flex; gap:8px; flex-wrap:wrap; }
 .asst_chip{
   padding:6px 12px; border-radius:var(--r); font-size:calc(13px * var(--fs));
@@ -2080,9 +2113,9 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .asst_input{ display:flex; padding:10px 12px; gap:8px; border-top:1px solid var(--line); }
 /* 小助手沉浸式: chrome 收起时必须退出 flex 布局，否则透明 chrome 仍占位，
    消息区不会变高，正文会错位并被截。JS 在切换类后同步修正滚动锚点。 */
-#asst_win .asst_head, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
+#asst_win .asst_head, #asst_win .asst_sessions, #asst_win .asst_ctx, #asst_win .asst_chips, #asst_win .asst_input{
   transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std); }
-#asst_win .asst_head.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
+#asst_win .asst_head.asst-chrome-away, #asst_win .asst_sessions.asst-chrome-away, #asst_win .asst_ctx.asst-chrome-away,
 #asst_win .asst_chips.asst-chrome-away, #asst_win .asst_input.asst-chrome-away{
   display:none; }
 .asst_input input{ flex:1; padding:10px 12px; border-radius:var(--r-pill); border:1px solid var(--line); background:var(--card); color:inherit; font-size:calc(14px * var(--fs)); }
@@ -2263,15 +2296,17 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
 .wirechip.cg{color:#5d3a6e;border-color:#a37fc0;background:rgba(163,127,192,.14);}
 /* 兜底 info 款（未来新增 kind）在深色主题也走浅字版, 与 .check 同口径,
  * 避免半透明白底压深壁纸时约 2:1 的低对比静默上线。 */
-html[data-theme="moye"] .wirechip, html[data-theme="songyan"] .wirechip, html[data-theme="jiangxia"] .wirechip{
+html:not([data-light="1"]) .wirechip{
   color:#d8cdb5;border-color:var(--bar-gold-light);background:rgba(255,255,255,.10);}
 /* 深色主题修正(2026-11-23 对比度排查): 上面三款是按浅底定的深字, 深色主题下
- * 结算条直接坐在深色壁纸上, 深字沉底看不清。深色 3 套主题换浅字版。 */
-html[data-theme="moye"] .wirechip.favor, html[data-theme="songyan"] .wirechip.favor, html[data-theme="jiangxia"] .wirechip.favor{
+ * 结算条直接坐在深色壁纸上, 深字沉底看不清。深色主题换浅字版。
+ * 2026-12-16: 选择器由枚举 3 套深色 id 改为 :not([data-light]) 按明暗判定,
+ * 新增夜间皮肤自动覆盖, 不再漏接线。 */
+html:not([data-light="1"]) .wirechip.favor{
   color:#eec27f;border-color:#a97c2e;background:rgba(216,178,90,.16);}
-html[data-theme="moye"] .wirechip.check, html[data-theme="songyan"] .wirechip.check, html[data-theme="jiangxia"] .wirechip.check{
+html:not([data-light="1"]) .wirechip.check{
   color:#a8c8de;border-color:#5f7f95;background:rgba(125,157,181,.16);}
-html[data-theme="moye"] .wirechip.cg, html[data-theme="songyan"] .wirechip.cg, html[data-theme="jiangxia"] .wirechip.cg{
+html:not([data-light="1"]) .wirechip.cg{
   color:#cfa9e8;border-color:#7d5f95;background:rgba(163,127,192,.16);}
 .stagechip{display:inline-flex;align-items:center;gap:5px;flex:none;
   padding:2px 8px 2px 3px;border-radius:var(--r-full);border:1px solid var(--gold-deep);background:rgba(255,255,255,.35);}
@@ -2282,13 +2317,13 @@ html[data-theme="moye"] .wirechip.cg, html[data-theme="songyan"] .wirechip.cg, h
 .stagename{font-size:calc(11px * var(--fs));font-weight:600;}
 .stageexpr{font-size:calc(10px * var(--fs));color:var(--ink-faint);}
 /* 深色主题：阶段芯片跟随世界条恒定深底浅字（旧白底 .35 在深褐条上变中灰，浅字仅约 1.9:1） */
-html[data-theme="moye"] .stagechip, html[data-theme="songyan"] .stagechip, html[data-theme="jiangxia"] .stagechip{
+html:not([data-light="1"]) .stagechip{
   background:rgba(0,0,0,.30);border-color:color-mix(in srgb, var(--simbar-gold) 45%, transparent);color:var(--simbar-ink);}
-html[data-theme="moye"] .stagechip .stagename, html[data-theme="songyan"] .stagechip .stagename, html[data-theme="jiangxia"] .stagechip .stagename{
+html:not([data-light="1"]) .stagechip .stagename{
   color:var(--simbar-ink);}
-html[data-theme="moye"] .stagechip.on, html[data-theme="songyan"] .stagechip.on, html[data-theme="jiangxia"] .stagechip.on{
+html:not([data-light="1"]) .stagechip.on{
   background:rgba(216,178,90,.24);border-color:var(--simbar-gold);}
-html[data-theme="moye"] .stageexpr, html[data-theme="songyan"] .stageexpr, html[data-theme="jiangxia"] .stageexpr{
+html:not([data-light="1"]) .stageexpr{
   color:var(--simbar-dim);}
 
 /* ================= v40 UI 美化一轮 =================

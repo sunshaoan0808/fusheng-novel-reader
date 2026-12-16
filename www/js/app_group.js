@@ -262,6 +262,7 @@ view.innerHTML = keyBanner + dailyStripHTML() + groupEntry +
 + (favs.length ? railHTML("⭐ 我的收藏", favs) : "")
 + albumRailHTML()
 + railHTML(`🎲 换一批看看 <button class="btn ghost sm" style="margin-left:4px" onclick="event.stopPropagation();showChatPicker()">↻</button>`, shuffled)
++ `<div class="pickdivider" aria-hidden="true"></div>`
 + chipsHTML(counts, active, cs.length)
 + `<h2 class="sec">全部角色 · ${list.length}</h2>`
 + (list.length ? `<div class="chargrid">` + list.map(c=>{
