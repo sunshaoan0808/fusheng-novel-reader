@@ -912,6 +912,35 @@ async function supplementOptCards(k, mid, replyText, count, mood){
     if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
 }
+/* 2026-12-16 情绪主体(按角色) 选择: 单聊=对话角色; 穿越=最近一条 assistant 回复里
+ * 出现次数最多的在场 NPC 名(排除玩家扮演的角色/队友); 结果缓存供无名的轮次延续。
+ * 之前误把 travCard(玩家角色) 当主体, 情绪全算到玩家头上, NPC 的愤怒/芥末记不住。 */
+function emoPickSubject(histKey, historyArr){
+  try{
+    if(CHAT.mode === "single") return CHAT.name || "";
+    if(CHAT.mode !== "traverse") return "";
+    const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return "";
+    const run = ((window.__DATA__||{}).runs||{})[trav.worldId || ""] || {};
+    let cands = (run.characters || []).filter(function(n){ return n && n !== trav.charName; });
+    try{
+      const __comps = (typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.getCompanions) ? (RP_TRAVERSE2.getCompanions(trav.id) || []) : [];
+      if(__comps.length) cands = cands.filter(function(n){ return !__comps.some(function(c){ return c.name === n; }); });
+    }catch(e){}
+    let pick = "";
+    const h = historyArr || [];
+    for(let i = h.length - 1; i >= 0 && !pick; i--){
+      if(!(h[i] && h[i].role === "assistant" && h[i].content)) continue;
+      let best = 0;
+      cands.forEach(function(nm){
+        const cnt = String(h[i].content).split(nm).length - 1;
+        if(cnt > best){ best = cnt; pick = nm; }
+      });
+    }
+    if(!pick){ try{ pick = localStorage.getItem("nd_emotion_subj_" + histKey) || ""; }catch(e){} }
+    if(pick){ try{ localStorage.setItem("nd_emotion_subj_" + histKey, pick); }catch(e){} }
+    return pick;
+  }catch(e){ return ""; }
+}
 window.sendChatText = async (text)=>{
 const cfg = getCfg();
 const meta = window.__chatSendMeta || {};
@@ -1134,7 +1163,8 @@ const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k)
 const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
-const __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k) : "";
+const __emoSubj = (!isGroup && typeof RP_EMOTION !== "undefined") ? emoPickSubject(k, h) : "";
+const __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
 sendOpts.emotionText = __emotionText;
 const __preLen = h.length;
 const r = isGroupHost
@@ -1170,14 +1200,21 @@ if(isGroup){
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
 if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined"){
-  /* 2026-12-16: 分类器附上角色卡的立场/底线/厌恶, 让"玩家踩雷"能被判成愤怒/戒备 (原来只看语气) */
+  /* 2026-12-16 主体显式化: 穿越里情绪是 NPC(母亲) 的, 不是玩家扮演者的:
+   * subject 取 r.history 里出现最多的在场 NPC, 卡片也取 NPC 卡; 单聊 subject=对话角色。 */
   let __emoOpt = null;
   try{
+    const __emoSubjAfter = (typeof emoPickSubject === "function") ? emoPickSubject(k, r.history) : "";
     let __emoCard = null;
-    if(isTrav){ const __emoTr = RP_TRAVERSE.get(CHAT.travId); __emoCard = (__emoTr && typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(__emoTr) : null; }
-    else if(CHAT.name && typeof RP !== "undefined" && RP.findCard){ __emoCard = RP.findCard(CHAT.runId, CHAT.name); }
+    if(isTrav && __emoSubjAfter){
+      const __emoTr = RP_TRAVERSE.get(CHAT.travId);
+      __emoCard = (__emoTr && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(__emoTr.worldId, __emoSubjAfter) : null;
+    } else if(!isTrav && CHAT.name && typeof RP !== "undefined" && RP.findCard){
+      __emoCard = RP.findCard(CHAT.runId, CHAT.name);
+    }
     const __emoCb = (__emoCard && typeof RP_EMOTION.cardBrief === "function") ? RP_EMOTION.cardBrief(__emoCard) : "";
-    if(__emoCb) __emoOpt = {cardBrief: __emoCb};
+    __emoOpt = {subject: __emoSubjAfter};
+    if(__emoCb) __emoOpt.cardBrief = __emoCb;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   RP_EMOTION.afterReply(k, r.history, sendOpts.cfg, __emoOpt);
 }
