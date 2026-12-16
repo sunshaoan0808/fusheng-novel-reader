@@ -131,6 +131,7 @@ var STAGE_RANK = {early: 0, mid: 1, late: 2};
 function chunkNum(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function cutFromChapter(run, chapterIdx){
   try{
+    if(chapterIdx === -2) return null;
     var ci = (typeof chapterIdx === "number" && chapterIdx >= 0) ? chapterIdx : 0;
     var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
     if(sec){
@@ -227,15 +228,16 @@ function build(run, opts){
     var names = uniqNames(opts.name, opts.present);
     if(!run || !names.length) return "";
     var gates = (opts.tier && opts.tier.gates) || null;
-    var __wlCut = (typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx);
+    var __wlCut = (opts.chapterIdx === -2) ? null
+      : ((typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx));
+    var __wlStage = (opts.chapterIdx === -2) ? "" : (opts.stage || stageFromChapter(run, opts.chapterIdx) || "early");
     var groups = [
       constraintLines(opts.cards || [], __wlCut),
       foreshadowLines(run, names, __wlCut),
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
       conflictLines(run, names, __wlCut),
-      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early",
-        (typeof __wlCut === "number") ? __wlCut : null),
+      timelineLines(run, names, __wlStage, (typeof __wlCut === "number") ? __wlCut : null),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),
