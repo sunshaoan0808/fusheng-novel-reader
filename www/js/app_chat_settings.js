@@ -965,6 +965,7 @@ window.showChatSettings = ()=>{
       <div class="btnrow">
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showRelManager()">关系管理</button>
         ${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="btn" onclick="RP_EMOTION.show()">当前情绪</button>`:""}
+        ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="btn" onclick="RP_EPISTEMIC.show()">认知图</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
       </div>
