@@ -501,18 +501,19 @@ if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</op
 })();
 /* UI-⑦: 渲染完成后给按钮存段落绑脏标记（字段 input/change → 对应保存按钮） */
 settingsBindDirty();
-/* UI-③ 直达落点：focus === "api" 时滚到 API 配置段并短暂高亮（约 2.6s 自动摘除）。
+/* UI-③ 直达落点：设置分组挂载后，focus 目标所在组自动展开并短暂高亮。
  * 用 setTimeout(0) 是等 showMe 把「我的」统计卡 prepend 到最前后再定位，
- * 否则滚动位置会被随后的插入顶偏。 */
-if(focus === "api"){
-const focusApiCard = ()=>{
-const card = document.getElementById("api_cfg_card") || document.getElementById("llm_v2_box");
+ * 否则滚动位置会被随后的插入顶偏。旧的 focus === "api" 仍由折叠模块解析。 */
+if(focus){
+const focusSettingCard = ()=>{
+const card = (typeof settingsFoldFocusCard === "function") ? settingsFoldFocusCard(focus) :
+  (focus === "api" ? (document.getElementById("api_cfg_card") || document.getElementById("llm_v2_box")) : document.getElementById(focus));
 if(!card) return;
 try{ card.classList.add("keyfocus"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(card.scrollIntoView) card.scrollIntoView({block:"start"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ setTimeout(()=>{ try{ card.classList.remove("keyfocus"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 2600); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
-try{ setTimeout(focusApiCard, 0); }catch(e){ focusApiCard(); }
+try{ setTimeout(focusSettingCard, 0); }catch(e){ focusSettingCard(); }
 }
 }
 window.saveCfgUI = async ()=>{
