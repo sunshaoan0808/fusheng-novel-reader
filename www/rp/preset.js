@@ -574,11 +574,25 @@ function expandRep(rep, args){
  * 未闭合的开标签在消息末尾补闭标签; 同层嵌套里上层漏闭时在闭合处补闭;
  * 所有非 void/非自闭合标签(含 p/span/details/small 等)都入栈配对; 只跳过 void 标签与自闭合
  * (预设用它包小剧场, 未闭合会让 promptOnly 的 section block 删不掉)。 */
+/* 2026-12-16: 预设 :::newspaper / :::unresolved 头卡没有闭合 ::: 时在行尾补;
+ * 只补这两个已知单行头卡(含字段), 其它 ::: 块不动。 */
+function balanceFences(t){
+  return String(t).split("\n").map(function(line){
+    var m = line.match(/^(\s*:::)(newspaper|unresolved)(?=\s)/i);
+    if(m){
+      var cnt = (line.match(/:::/g) || []).length;
+      if(cnt === 1) return line + " :::";
+    }
+    return line;
+  }).join("\n");
+}
 function balanceTags(text){
-  var s = String(text == null ? "" : text);
+  var s = balanceFences(String(text == null ? "" : text));
   if(s.indexOf("<") < 0) return s;
+  var tcut = s.match(/<\s*(\/?)\s*([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)[^<>]*$/);
+  if(tcut) s = s.slice(0, tcut.index);
   var IGN = {area:1,base:1,br:1,col:1,embed:1,hr:1,img:1,input:1,link:1,meta:1,param:1,source:1,track:1,wbr:1};
-  var re = /<(\/?)([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  var re = /<\s*(\/?)\s*([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   var stack = [], inserts = [], m;
   while((m = re.exec(s))){
     var closing = m[1] === "/";
@@ -671,7 +685,7 @@ function applyPrompt(messages, scripts, opts){
 function safeRawHtml(html){
   var s = sanitize(html);
   var allow = {p:1,span:1,details:1,summary:1,section:1,div:1,small:1,b:1,i:1,em:1,strong:1,u:1,br:1,ul:1,ol:1,li:1,h3:1,h4:1};
-  return s.replace(/<(\/?)([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, function(all, slash, tag, attrs){
+  return s.replace(/<\s*(\/?)\s*([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, function(all, slash, tag, attrs){
     tag = tag.toLowerCase();
     if(!allow[tag]) return "";
     if(slash) return "</" + tag + ">";
@@ -699,6 +713,12 @@ function extractRawBlocks(text, out){
   });
 }
 
+function stripLeftoverHTMLTags(t){
+  return String(t).replace(/<\s*(\/?)\s*([A-Za-z][A-Za-z0-9-]*(?::[A-Za-z0-9-]+)?)(?=[\s\/>])[^>]*>/g, function(all, sl, name){
+    return String(name || "").toLowerCase() === "br" ? "\n" : "";
+  });
+}
+
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
   if(!Array.isArray(scripts)) return out;
@@ -711,8 +731,10 @@ function applyDisplay(text, role, scripts, opts){
   }
   var t = out.text;
   if(!list.length){
-    t = t.replace(/<\/?(?:content|摘要|我的续写|片尾)\b[^>]*>/gi, "");
-    out.text = extractRawBlocks(t, out);
+    if(role === "assistant"){
+      t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
+      out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+    }
     return out;
   }
   for(var j = 0; j < list.length; j++){
@@ -734,8 +756,10 @@ function applyDisplay(text, role, scripts, opts){
       try{ console.warn("[fusheng] st_regex display:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
     }
   }
-  t = t.replace(/<\/?(?:content|摘要|我的续写|片尾)\b[^>]*>/gi, "");
-  out.text = extractRawBlocks(t, out);
+  if(role === "assistant"){
+    t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
+    out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+  }
   return out;
 }
 

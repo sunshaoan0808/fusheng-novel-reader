@@ -89,6 +89,14 @@ const dispRaw = run(ctx, "RP_ST_REGEX.applyDisplay('<content>正文没闭</conte
 t("display: content wrapper stripped, html block extracted", dispRaw.text === "正文没闭@@STREG0@@" && dispRaw.blocks.length === 1 && dispRaw.blocks[0].indexOf("<span") >= 0);
 const dispUnclosed = run(ctx, "RP_ST_REGEX.applyDisplay('<content>正文未闭', 'assistant', [], {depth:0})");
 t("display: unclosed content auto-closed then hidden", dispUnclosed.text === "正文未闭");
+const bal6 = run(ctx, "RP_ST_REGEX.balanceTags('<content>正文<摘要')");
+t("balance: truncated trailing tag removed and open closed", bal6 === "<content>正文</content>");
+const dispOrphan = run(ctx, "RP_ST_REGEX.applyDisplay('</span>正文<content>', 'assistant', [], {depth:0})");
+t("display: orphan closing tags stripped", dispOrphan.text === "正文");
+const dispZh = run(ctx, "RP_ST_REGEX.applyDisplay('<摘要>标题 # 人 # 地 # 正文</摘要>', 'assistant', [], {depth:0})");
+t("display: Chinese wrapper tags stripped even without regex", dispZh.text === "标题 # 人 # 地 # 正文");
+const fence = run(ctx, "RP_ST_REGEX.balanceTags(':::newspaper 2024年11月3日|星期日|上午九点二十 / 夏文嘉 # 标题 # 副题 # 地点 ✦ 晴')");
+t("balance: unclosed :::newspaper header closed", fence.slice(-3) === ":::" && fence.split(":::").length === 3);
 const ov1 = run(ctx, "(function(){ var r=RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ",'t.json'); var p=r.preset; p.regexScripts[0].disabled=false; p.regexScripts[1].disabled=true; RP_PRESET.save(p); RP_PRESET.regexSetDisabled(p.id,0,true); RP_PRESET.regexSetDisabled(p.id,1,false); var g=RP_PRESET.get(p.id); return g.regexScripts[0].disabled===true && g.regexScripts[1].disabled===false; })()");
 t("override: per-preset regex toggle persists", ov1 === true);
 console.log("test_st_regex:", pass, "pass,", fail, "fail");
