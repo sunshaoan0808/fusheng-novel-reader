@@ -126,6 +126,22 @@ t("genIdentity坏JSON抛错", threw);
 let soulOpeningCalled = false;
 const op = await T.genOpening(sess, {base:"b", key:"k", model:"m"}, async()=>{ soulOpeningCalled=true; return "开场正文\n<ws>{\"loc\":\"潇湘馆\"}</ws>"; });
 t("魂穿开场确定性保护主角主权", !soulOpeningCalled && op.indexOf("林黛玉") >= 0 && op.indexOf("动作、言语、选择与内心完全由你输入决定") >= 0 && !/推门|抱着西瓜/.test(op));
+/* ── 模式统一 (2026-12-15): 玩家身份/徽章派生 helper ── */
+{
+  t("MODES 含 isekai", T.MODES.isekai === "异世界穿越");
+  t("playerNameOf plotline=旅人", T.playerNameOf({mode:"plotline"}) === "旅人");
+  t("playerNameOf soul=charName", T.playerNameOf({mode:"soul", charName:"林黛玉"}) === "林黛玉");
+  t("playerNameOf isekai/party 同 soul", T.playerNameOf({mode:"isekai", charName:"林黛玉"}) === "林黛玉" && T.playerNameOf({mode:"party", charName:"林黛玉"}) === "林黛玉");
+  const idt = T.saveIdentity({name:"沈书生", modern:false, origin:"江南"});
+  t("playerNameOf body=身份卡名", T.playerNameOf({mode:"body", identityId:idt.id}) === "沈书生");
+  t("playerNameOf 空/无身份兜底", T.playerNameOf(null) === "我" && T.playerNameOf({mode:"body"}) === "我");
+  t("modeLabel: 4 模式 + party + 未知兜底", T.modeLabel({mode:"soul"}) === "魂穿" && T.modeLabel({mode:"isekai"}) === "异世界穿越" && T.modeLabel({mode:"party"}) === "组团穿越" && T.modeLabel({mode:"plotline"}) === "走原著线" && T.modeLabel({mode:"x"}) === "穿越" && T.modeLabel(null) === "穿越");
+  t("plotlineStage 门槛: 仅看 plotrunId (soul+plotrunId 可走, 否面无)", (function(){
+    /* 走 buildMessages 路径太深, 直接验私下逻辑不存在 mode 判断: 源码里不再有那条 &&  */
+    const src = fs.readFileSync(WWW + "/rp/traverse.js", "utf8");
+    return !/mode !== "plotline" && trav.mode !== "soul"/.test(src) && /if\(!trav \|\| !trav\.plotrunId\) return null;/.test(src);
+  })());
+}
 console.log(`traverse: ${pass} pass, ${fail} fail`);
 process.exit(fail? 1: 0);
 })();

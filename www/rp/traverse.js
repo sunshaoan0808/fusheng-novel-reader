@@ -8,7 +8,24 @@ var SES_PRE = "nd_trav_";
 var LIST_KEY = "nd_trav_list";
 var WS_PRE = "nd_travws_";
 var IDENT_PRE = "nd_identity_";
-var MODES = {soul: "魂穿", body: "肉身穿越", plotline: "走原著线"};
+var MODES = {soul: "魂穿", body: "肉身穿越", plotline: "走原著线", isekai: "异世界穿越"};
+/* 会话字段派生（2026-12-15 模式统一）: 各 mode 的「玩家身份 / 徽章」判定收到这里,
+ * 别处 (app.js travPlayerName / travRecentHTML / showTraverseChat) 只调它们。
+ *   玩家身份: plotline=旅人; soul/isekai/party=charName; body=身份卡名
+ *   徽章: 有同行者(RP_TRAVERSE2.getCompanions)=组团穿越, 否则 MODES[mode] (party 兜底)
+ * 旧实现在 4 处各写一份并列 if, isekai/party 常有漏掉的分支 (badge 恒"穿越")。 */
+function playerNameOf(trav){
+if(!trav) return "我";
+if(trav.mode === "plotline") return "旅人";
+if(trav.mode === "soul" || trav.mode === "isekai" || trav.mode === "party") return trav.charName || "我";
+var idt = getIdentity(trav.identityId) || {};
+return idt.name || "我";
+}
+function modeLabel(trav){
+if(!trav) return "穿越";
+if(trav.mode === "party") return "组团穿越";
+return MODES[trav.mode] || "穿越";
+}
 
 /* ================= 会话 ================= */
 function newSession(o){
@@ -889,7 +906,9 @@ return (idt.modern? "现代人": "") + (idt.name || "无名氏") +
 (idt.origin? "（" + idt.origin + "）": "");
 }
 function plotlineStage(trav){
-if((trav.mode !== "plotline" && trav.mode !== "soul") || !trav.plotrunId) return null;
+/* 是否绑定剧情进度只看 plotrunId (mode 不再另判): 一键魂穿(soul+plotrunId) 与
+ * 走原著线(plotline) 都靠它, 其它 mode 不会设这个字段。 */
+if(!trav || !trav.plotrunId) return null;
 try{
 if(typeof RP_PLOTRUN === "undefined") return null;
 var st = RP_PLOTRUN.load(trav.plotrunId);
@@ -1000,7 +1019,7 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 }
 
 return {
-MODES: MODES,
+MODES: MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,
