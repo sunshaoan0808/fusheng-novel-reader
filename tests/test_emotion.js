@@ -245,8 +245,13 @@ async function main(){
     const noLethal = E.aggressionGuide([layer('愤怒',.81)], linchong, .5);
     assert(!noLethal.includes('【杀意】'));
     const songjiang = {name:'宋江', fields:{core_traits:'重名分轻己命', temperament_type:'头面谦温自污',
-      signature_items:'天书；解腕尖刀——常藏腰间，怒杀阎婆惜时所用'}};
+      signature_items:'天书；解腕尖刀——常藏腰间，怒杀阎婆惜时所用',
+      anger_triggers:'被人拿私通梁山的书信或把柄要挟、扬言告官 → 拔解腕尖刀下死手'}};
     assert(E.violenceProfile(songjiang).armed === true);
+    const djGuide = E.aggressionGuide([layer('愤怒',.85)], songjiang, .9);
+    assert(djGuide.includes('【红线事件') && djGuide.includes('扬言告官'));
+    assert(!E.aggressionGuide([layer('愤怒',.85)], songjiang, .2).includes('【红线事件'));
+    assert(E.cardBrief(songjiang).includes('anger_triggers'));
     assert(E.parseGrudge('{"layers":[],"grudge":0.75}') === 0.75);
     E.save('g1', {layers:[layer('愤怒',.8)], turn:0, grudge:.9}, '林冲');
     E.prepare('g1', '林冲');
