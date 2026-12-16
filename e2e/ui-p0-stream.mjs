@@ -105,6 +105,59 @@ t("真实上滑超过8px后本轮永久关闭跟随", report.afterSwipe === fals
 console.log("P0 stream browser metrics:");
 console.log(JSON.stringify(report.metrics, null, 2));
 console.log(`P0 stream browser: ${pass} pass, ${fail} fail`);
+/* 补充真实布局/真实wheel/rAF量测，不能以脱离DOM和伪造scrollHeight替代。 */
+const attached = [];
+for (const size of [500, 2000, 8000]) {
+  await page.evaluate(() => {
+    streamFollowEnd();
+    document.getElementById('ui-stream-probe')?.remove();
+    const log = document.createElement('div'); log.id = 'ui-stream-probe';
+    log.style.cssText = 'position:fixed;inset:100px 10px auto;height:400px;overflow:auto;overflow-anchor:none;z-index:99999;background:var(--card);font-size:16px;line-height:24px';
+    const history = document.createElement('div');history.textContent = '历史山河灯影。'.repeat(600);
+    const bubble = document.createElement('div');bubble.className = 'bubble';bubble.id = 'ui-stream-bubble';
+    log.append(history,bubble);document.body.append(log);log.scrollTop = log.scrollHeight;
+    window.__probeLog = log;window.__probeBefore = log.scrollTop;
+    window.__probeScrolls = 0;log.addEventListener('scroll',()=>{window.__probeScrolls++;streamFollowObserveScroll(log);});
+    streamFollowBegin(log);
+  });
+  await page.mouse.move(180, 280);
+  await page.mouse.wheel(0, -300);
+  await page.waitForTimeout(180);
+  const measurement = await page.evaluate(async size => {
+    const log = window.__probeLog, bubble = document.getElementById('ui-stream-bubble');
+    const top = log.scrollTop, before = window.__probeBefore;
+    const raw = '山河灯影与旧事，'.repeat(Math.ceil(size / 8)).slice(0, size);
+    window.__streamMetrics = {textWrites:0,markdownCalls:0,htmlAppends:0};
+    let worstFrameMs=0, textWritesPerFrameMax=0, scrollDrift=0, frames=0;
+    for(let n=40;n<raw.length+40;n+=40){
+      await new Promise(requestAnimationFrame);
+      const writes=window.__streamMetrics.textWrites,start=performance.now();
+      streamRenderIncremental(bubble,raw.slice(0,n));
+      if(streamFollowCanFollow(log)){streamFollowMarkProgrammatic(log);log.scrollTo({top:log.scrollHeight-log.clientHeight,behavior:'auto'});}
+      /* 强制真实layout，测文本更新与布局成本（不是整机帧率保证）。 */
+      void bubble.offsetHeight;
+      worstFrameMs=Math.max(worstFrameMs,performance.now()-start);
+      textWritesPerFrameMax=Math.max(textWritesPerFrameMax,window.__streamMetrics.textWrites-writes);
+      scrollDrift=Math.max(scrollDrift,Math.abs(log.scrollTop-top));frames++;
+    }
+    const locked=!streamFollowCanFollow(log), writes=window.__streamMetrics.textWrites;
+    streamRenderFinalize(bubble,raw,'');
+    const finalDrift=Math.abs(log.scrollTop-top);
+    streamFollowResume(log);streamFollowMarkProgrammatic(log);log.scrollTo({top:log.scrollHeight-log.clientHeight,behavior:'auto'});
+    const resumed=streamFollowCanFollow(log);const bottomGap=log.scrollHeight-log.clientHeight-log.scrollTop;
+    streamFollowEnd();
+    return {size,frames,textWrites:writes,textWritesPerFrameMax,worstFrameMs:+worstFrameMs.toFixed(2),userMoved:before-top,scrollDrift,finalDrift,locked,resumed,bottomGap};
+  }, size);
+  attached.push(measurement);
+  t(`${size}字真实wheel上滑后不夺回`,measurement.userMoved>8&&measurement.locked&&measurement.scrollDrift<=1&&measurement.finalDrift<=1,JSON.stringify(measurement));
+  t(`${size}字真实rAF每帧至多一次文本写入`,measurement.textWritesPerFrameMax===1&&measurement.textWrites===measurement.frames);
+  t(`${size}字显式回底恢复跟随`,measurement.resumed&&measurement.bottomGap<=1);
+}
+const evidenceDir='/home/hatch/workspace/dispatch/ui-fix-shots';fs.mkdirSync(evidenceDir,{recursive:true});
+fs.writeFileSync(path.join(evidenceDir,'p0-stream-metrics.json'),JSON.stringify({simulated:report.metrics,attached},null,2));
+await page.screenshot({path:path.join(evidenceDir,'P0-真实长回复滚动量测.png')});
+console.log('P0 attached browser metrics:',JSON.stringify(attached,null,2));
+console.log(`P0 stream browser total: ${pass} pass, ${fail} fail`);
 await browser.close();
 server.close();
 process.exit(fail ? 1 : 0);
