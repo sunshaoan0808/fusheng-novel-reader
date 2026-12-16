@@ -18,15 +18,18 @@ console.log("case: settings-fold");
 {
   const {ctx,page}=await pageWithCleanState();
   const state=await page.evaluate(()=>({groups:[...document.querySelectorAll(".settings-fold")].map(g=>({id:g.dataset.fold,open:g.classList.contains("open"),count:Number(g.querySelector(".settings-fold-count")?.textContent)||0})),x:document.documentElement.scrollWidth>innerWidth}));
-  t("首次进入默认所有组折叠",state.groups.length===6&&state.groups.every(g=>!g.open),state.groups);
+  t("首次进入默认展开最常用组(外观)",state.groups.length===6&&state.groups.filter(g=>g.open).length===1&&state.groups[0].open,state.groups);
   t("分组标题带正数条目计数",state.groups.length===6&&state.groups.every(g=>g.count>0),state.groups);
   t("折叠后页面无横向溢出",!state.x,state);
   if(state.groups.length===6){
     const appearance=page.locator('.settings-fold[data-fold="appearance"] .settings-fold-toggle');
     await appearance.tap();
+    await page.waitForFunction(()=>!document.querySelector('.settings-fold[data-fold="appearance"]').classList.contains("open"));
+    const rememberedClosed=await page.evaluate(()=>localStorage.getItem("nd_settings_fold_v1"));
+    await appearance.tap();
     await page.waitForFunction(()=>document.querySelector('.settings-fold[data-fold="appearance"]').classList.contains("open"));
     const remembered=await page.evaluate(()=>localStorage.getItem("nd_settings_fold_v1"));
-    t("手动展开写入 localStorage",JSON.parse(remembered||"{}").appearance===true,remembered);
+    t("手动展开写入 localStorage",JSON.parse(rememberedClosed||"{}").appearance===false&&JSON.parse(remembered||"{}").appearance===true,remembered);
     await page.evaluate(()=>setNav("settings"));
     await page.waitForSelector("#set_q");
     t("再次进入恢复展开状态",await page.locator('.settings-fold[data-fold="appearance"]').evaluate(g=>g.classList.contains("open")));

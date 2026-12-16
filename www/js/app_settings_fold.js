@@ -3,6 +3,7 @@
 (function(){
   "use strict";
   var KEY = "nd_settings_fold_v1";
+  var DEFAULT_OPEN = "appearance"; // 首次进入默认展开最常用组（2026-12-17 用户拍板）
   var GROUPS = [
     { id:"appearance", title:"外观与主题", summary:"主题、字号、字体与动效" },
     { id:"model", title:"模型与接口", summary:"接口、模型与用途分配" },
@@ -19,8 +20,8 @@
   function memory(){
     var out = {};
     try{
-      var raw = JSON.parse(localStorage.getItem(KEY) || "{}");
-      if(raw && typeof raw === "object") GROUPS.forEach(function(g){ if(raw[g.id] === true) out[g.id] = true; });
+      var raw = JSON.parse(localStorage.getItem(KEY) || "null");
+      if(raw && typeof raw === "object") GROUPS.forEach(function(g){ if(typeof raw[g.id] === "boolean") out[g.id] = raw[g.id]; });
     }catch(e){ /* 设置页不能因存储损坏而阻断 */ }
     return out;
   }
@@ -29,10 +30,14 @@
     var out = memory();
     GROUPS.forEach(function(g){
       var el = document.querySelector('.settings-fold[data-fold="' + g.id + '"]');
-      if(el && el.classList.contains("open")) out[g.id] = true;
-      else delete out[g.id];
+      out[g.id] = !!(el && el.classList.contains("open"));
     });
     try{ localStorage.setItem(KEY, JSON.stringify(out)); }catch(e){ /* 无持久化权限时仍可折叠 */ }
+  }
+
+  function rememberedOpen(id){
+    var mem = memory();
+    return (id in mem) ? mem[id] === true : id === DEFAULT_OPEN;
   }
 
   function settingsFoldSetOpen(group, open, remember){
@@ -94,7 +99,7 @@
     nodes.forEach(function(node){ inner.appendChild(node); });
     panel.appendChild(inner);
     group.append(heading, panel);
-    settingsFoldSetOpen(group, memory()[spec.id] === true, false);
+    settingsFoldSetOpen(group, rememberedOpen(spec.id), false);
     return group;
   }
 
@@ -153,7 +158,7 @@
       });
       group.hidden = !!q && !hit;
       if(q && hit) settingsFoldSetOpen(group, true, false);
-      if(!q) settingsFoldSetOpen(group, memory()[group.dataset.fold] === true, false);
+      if(!q) settingsFoldSetOpen(group, rememberedOpen(group.dataset.fold), false);
     });
     if(firstHit) setTimeout(function(){
       try{ firstHit.scrollIntoView({block:"nearest"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
