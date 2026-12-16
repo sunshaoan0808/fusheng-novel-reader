@@ -160,7 +160,7 @@ function gateCut(text, cut){
     var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
     if(mx <= cut){ out.push(line); return; }
     /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
-    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘])\s*/.test(line)) return;
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘]|\[["'“])\s*/.test(line)) return;
     var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
     var kept = [], seen = false;
     segs.forEach(function(seg){
