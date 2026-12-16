@@ -191,6 +191,9 @@ function parseFile(json, fallbackName){
   var params = {};
   if(d.temperature != null && isFinite(+d.temperature)) params.temperature = +d.temperature;
   if(d.top_p != null && isFinite(+d.top_p)) params.top_p = +d.top_p;
+  /* 2026-12-16: ST 预设的上下文/回复 token 上限也带入(选预设时应用，见 saveRpCfgUI) */
+  if(d.openai_max_tokens != null && isFinite(+d.openai_max_tokens)) params.maxTokens = Math.max(128, +d.openai_max_tokens);
+  if(d.openai_max_context != null && isFinite(+d.openai_max_context)) params.maxContext = Math.max(2048, +d.openai_max_context);
   var regexScripts = [];
   try{
     var _rs = (d.extensions && d.extensions.regex_scripts) || d.regex_scripts;

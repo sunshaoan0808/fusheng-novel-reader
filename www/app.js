@@ -643,8 +643,8 @@ if(_oldCfg._migNpcCastOn !== undefined) _mig._migNpcCastOn = _oldCfg._migNpcCast
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 新装无存量时启动迁移不落标记；保存已表达明确意图，补标记防下次启动翻回开。 */
 if(_mig._migNpcCastOn === undefined) _mig._migNpcCastOn = 1;
-saveRpCfg({maxContext:Math.max(2048,parseInt($("#r_ctx").value)||32768),
-respTokens:Math.max(128,parseInt($("#r_resp").value)||512),
+saveRpCfg({maxContext:(((_stParams&&_stParams.maxContext!=null)?Math.max(2048,Math.floor(_stParams.maxContext)):Math.max(2048,parseInt($("#r_ctx").value)||32768))),
+respTokens:(((_stParams&&_stParams.maxTokens!=null)?Math.max(128,Math.floor(_stParams.maxTokens)):Math.max(128,parseInt($("#r_resp").value)||512))),
 summaryModel:$("#r_summ").value.trim(),
 temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_stParams.temperature)):_tempInput,
 topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput,
