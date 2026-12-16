@@ -1858,7 +1858,9 @@ async function onStartDistill(){
       var arcs = await DISTILL_PLOT.extractArcs(chars, summaries, {});
       var pairs = DISTILL_PLOT.pairForeshadowing(summaries, {});
       DISTILL_PACKAGE.saveData(run.pkgId, "plot", {sections: sections, conflicts: conflicts, arcs: arcs, pairs: pairs});
-      DISTILL_PACKAGE.saveData(run.pkgId, "timeline", DISTILL_PLOT.buildTimeline(summaries));
+      var __timeline = DISTILL_PLOT.buildTimeline(summaries);
+      DISTILL_PACKAGE.saveData(run.pkgId, "timeline", __timeline);
+      DISTILL_PACKAGE.saveData(run.pkgId, "char_events", DISTILL_PLOT.buildCharEvents(__timeline));
 
       // 世界书
       prog("[世界书] 提取世界观...", 88);

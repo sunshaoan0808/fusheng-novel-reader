@@ -48,7 +48,8 @@ function _storeDel(key){
 /* 剧本包内的固定数据分区 (saveData 用到的 key)，删除时要逐个点名，
  * 不能只依赖 localStorage 枚举 —— 大包的数据根本不在 localStorage 里。 */
 var DATA_KEYS = ["relations", "plot", "worldbook", "provenance", "audits", "probes",
-  "openings", "unanchored", "change_log", "char_backups", "ledger", "cast"];
+  "openings", "unanchored", "change_log", "char_backups", "ledger", "cast",
+  "timeline", "char_events"];
 
 /* F-I2（安全审计 P2）: 角色名来自导入包/外部文件，既是存储键的一部分，又被当
  * 对象键用。统一做「名字规整」，校验不过返回 ""（调用方跳过该角色）：
