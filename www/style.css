@@ -556,8 +556,7 @@ body.chatmode #app{ background:var(--bg); }
      （--imm-pad-top/bottom，见 app_picker setBars），正文锚点不跳。
      transform/opacity 只做视觉滑动，不参与布局数学。 */
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter);
 }
 
 /* 首次沉浸提示（nd_immhint，最多 2 次）：第一次把栏滑没时，居中靠下浮一条
@@ -813,8 +812,7 @@ body.chatmode .chatbar{
   border:1px solid var(--gold-a16);
   padding:8px 8px 8px 16px;
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter);
 }
 /* 底栏工具按钮（2026-12-04 配色修订）：chatbar 是恒深的胶囊面板（采样深色/写死
  * rgba(16,14,11,.72)），按钮原走主题 --ink——浅色主题下深字压深面板，对比仅约
@@ -1720,8 +1718,7 @@ html:is([data-motion="fluid"],[data-motion="vivid"]) #view > .page-enter .travmo
   background:var(--simbar-bg);border-bottom:1px solid color-mix(in srgb, var(--gold) 30%, transparent);padding:6px 12px;cursor:pointer;line-height:1.6;
   flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none; /* 单行横滑：首屏只占一行 */
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete; /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter); /* 跟随顶栏一起滑入滑出，纯视觉过渡 */
   position:relative;z-index:var(--z-base); /* 浮于 .chatbg 之上：与 chatwrap 同层，否则被背景盖住只剩空白带 */}
 .simbar::-webkit-scrollbar{display:none}
 /* 浅色主题：条底换更深的暖褐，与亮纸拉开层次又同属纸墨色温 */
@@ -2411,8 +2408,7 @@ body.chatmode .actionbar{ bottom:0; padding-bottom:calc(12px + env(safe-area-ins
  * 大改1: display 走 allow-discrete，进场淡入 + 上移 8px，退场反向淡出，不再硬闪。 */
 .immstrip{ display:none; opacity:0; transform:translateY(8px);
   transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),
-             transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit),
-             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+             transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-exit);
 }
 body.chatmode.immersive .immstrip{
   display:flex; align-items:center; gap:8px;
@@ -2425,8 +2421,7 @@ body.chatmode.immersive .immstrip{
   font-size:calc(13.5px * var(--fs)); text-align:left; cursor:text;
   opacity:1; transform:none;
   transition:opacity calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),
-             transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter),
-             display calc(var(--dur-ui) * var(--anim-mult,1)) allow-discrete;
+             transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
 }
 /* 滑动让路: 滚动中细条淡出让开正文, 停稳后由 JS 摘 .away 放回(与灯泡 .away 同步) */
 body.chatmode.immersive .immstrip.away{ opacity:0; pointer-events:none; transform:translateY(8px); }
@@ -2441,9 +2436,8 @@ body.chatmode.bars-light .immstrip{ background:var(--bar-paper-light); color:var
 body.chatmode.bars-light .immstrip .immstrip-go{ color:var(--gold-deep); opacity:1; }
 
 /* ============ 大改1/2（2026-12-12）：沉浸栏视觉叠层 + 滚动毛玻璃降级 ============ */
-/* 栏位统一 transition：display 走 allow-discrete，先淡出/滑出 180ms 再真正塌陷；
-   同一刻 JS 把被移出的流高度补成 #chatlog 的 padding（--imm-pad-*），锚点不跳。
-   这条规则置于各栏基态之后，统一覆盖旧的 transform-only 过渡。 */
+/* P1-1：栏位文档占位由 JS 同步切换；这里仅做视觉 transform/opacity，
+   不让 display 参与过渡，避免 WebView 在离散状态上先跳一帧再补偿。 */
 body.chatmode .chathead,
 body.chatmode #simbar,
 body.chatmode #scenbar,
@@ -2454,8 +2448,7 @@ body.chatmode #chatsearch,
 body.chatmode #sw_chead,
 body.chatmode #sw_quick{
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
-             display calc(var(--dur-micro) * var(--anim-mult,1)) allow-discrete;
+             opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter);
 }
 body.chatmode.immersive .chathead{ opacity:0; transform:translateY(-105%); pointer-events:none; }
 body.chatmode.immersive #simbar{ opacity:0; pointer-events:none; } /* transform 由下方兜底规则给 */
