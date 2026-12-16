@@ -178,7 +178,7 @@ function build(run, opts){
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
       conflictLines(run, names),
-      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx)),
+      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early"),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),

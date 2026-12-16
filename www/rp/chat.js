@@ -1206,6 +1206,12 @@ function findCard(runId, name){
        无覆盖时 out === cd, 与旧行为完全一致。新导出带 tier 时随卡透传。 */
     var out = withCardOv(runId, cd);
     out.oocCorrections = corrs;
+    /* 2026-12-16 内置书人物级关键事件(由 sections.key_events 生成, 存 run.char_events) */
+    try{
+      var __rr = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+      var __ce = __rr.char_events && __rr.char_events[name];
+      if(Array.isArray(__ce) && __ce.length) out._charEvents = __ce;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return out;
   }
   /* 内置书配角: run_data.cast (S2 导出), 无 tier 数据的旧书自然落到 null */
@@ -1413,6 +1419,17 @@ function cardTempOf(card, fallback){
 }
 
 /* 章节进度：构建知识截止指令。run.sections 为章节列表，chapterIdx>=0 时生效 */
+/* 2026-12-16 关键事件/生平阶段门: 有章进度按 sections 比例三分, 否则默认 early(防剧透) */
+function keyEventsStageOf(run, opts){
+  try{
+    var ci = opts && typeof opts.chapterIdx === "number" ? opts.chapterIdx : -1;
+    if(ci >= 0 && run && Array.isArray(run.sections) && run.sections.length > 1){
+      var ratio = Math.max(0, Math.min(1, ci / (run.sections.length - 1)));
+      return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
+    }
+  }catch(e){}
+  return "early";
+}
 function buildChapterInstr(run, chapterIdx){
   try{
     if(typeof chapterIdx !== "number" || chapterIdx < 0) return "";
@@ -1533,6 +1550,7 @@ async function send(runId, name, text, opts){
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
+    keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
@@ -1897,6 +1915,7 @@ async function regenerate(runId, name, opts){
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
+    keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: regenPrompt, /* 旧骰签保留，用户本轮改写思路独立叠加 */
     history: mapHistory(h.slice(0, upto)),
@@ -2141,6 +2160,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
+    keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(regenHist),

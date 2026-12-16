@@ -708,5 +708,379 @@
  "cast": {
   "v": 1,
   "members": []
+ },
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "夏文嘉醉酒回家，向母亲坦白当天与蒋闵柔分手",
+   "characters": [
+    "夏文嘉",
+    "母亲",
+    "蒋闵柔"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "夏文嘉回忆母亲取走并嗅闻他梦遗内裤的青春期往事",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "夏文嘉承认先后交往过六个左右女孩，包括蒋闵柔和祁双双",
+   "characters": [
+    "夏文嘉",
+    "蒋闵柔"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "母亲讲述自己二十岁大三时偷偷与父亲领证生下夏文嘉",
+   "characters": [
+    "夏文嘉",
+    "母亲",
+    "父亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "夏文嘉强吻母亲，被母亲用膝盖顶开",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch005",
+   "time_marker": "",
+   "event": "夏文嘉动手越界，母亲以母子身份拒绝，惊雷导致停电",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch005",
+   "time_marker": "",
+   "event": "夏文嘉谎称蟑螂，趁母亲跳上身时用手指侵犯她",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch005",
+   "time_marker": "",
+   "event": "母亲涂药缓和后，夏文嘉继续越界并强行与母亲发生关系",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch005",
+   "time_marker": "",
+   "event": "母亲质问“我是你妈妈”，夏文嘉以“今晚当我的小女朋友”带过",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch005",
+   "time_marker": "",
+   "event": "灯亮后母亲泪流满面，仍与夏文嘉同床入睡",
+   "characters": [
+    "夏文嘉",
+    "母亲"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "夏文嘉": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉醉酒回家，向母亲坦白当天与蒋闵柔分手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉回忆母亲取走并嗅闻他梦遗内裤的青春期往事",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉承认先后交往过六个左右女孩，包括蒋闵柔和祁双双",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "母亲讲述自己二十岁大三时偷偷与父亲领证生下夏文嘉",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉强吻母亲，被母亲用膝盖顶开",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "夏文嘉动手越界，母亲以母子身份拒绝，惊雷导致停电",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 7,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "夏文嘉谎称蟑螂，趁母亲跳上身时用手指侵犯她",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "母亲涂药缓和后，夏文嘉继续越界并强行与母亲发生关系",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "母亲质问“我是你妈妈”，夏文嘉以“今晚当我的小女朋友”带过",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "灯亮后母亲泪流满面，仍与夏文嘉同床入睡",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "母亲": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉醉酒回家，向母亲坦白当天与蒋闵柔分手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉回忆母亲取走并嗅闻他梦遗内裤的青春期往事",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "母亲讲述自己二十岁大三时偷偷与父亲领证生下夏文嘉",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉强吻母亲，被母亲用膝盖顶开",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "夏文嘉动手越界，母亲以母子身份拒绝，惊雷导致停电",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 7,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "夏文嘉谎称蟑螂，趁母亲跳上身时用手指侵犯她",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "母亲涂药缓和后，夏文嘉继续越界并强行与母亲发生关系",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "母亲质问“我是你妈妈”，夏文嘉以“今晚当我的小女朋友”带过",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch005",
+    "time_marker": "",
+    "event": "灯亮后母亲泪流满面，仍与夏文嘉同床入睡",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "蒋闵柔": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉醉酒回家，向母亲坦白当天与蒋闵柔分手",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "夏文嘉承认先后交往过六个左右女孩，包括蒋闵柔和祁双双",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "父亲": [
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "母亲讲述自己二十岁大三时偷偷与父亲领证生下夏文嘉",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ]
  }
 }
