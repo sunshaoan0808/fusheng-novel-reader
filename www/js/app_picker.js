@@ -213,6 +213,9 @@ function __barSamplerTick(){
        * __barSampledST 清空、100ms 定时器永远转，退到书架/设置后仍在空跑。 */
       __barSampledST = null; stopBarSampler(); return;
     }
+    /* 转场治理（移植自主仓 feat/chat-transition-work）：进场首帧前 #chatlog 为空，
+     * 此时读 scrollTop 会强制整页同步布局（CPU x6 实测 ~300ms）；空日志无可采样，跳过。 */
+    if(l.children && l.children.length === 0) return;
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
     if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }
@@ -359,11 +362,22 @@ b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = 
 b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
-/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节） */
+/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节）
+ * 转场性能：这里在 view.innerHTML 刚落地、消息尚未渲染时同步读 getBoundingClientRect，
+ * 会强制整页样式+布局（手机档 x6 实测 250~360ms，且渲染消息后还要再布局一次）。
+ * 锚点只在滚离底部才显示，推迟到空闲帧量即可，不参与首帧关键路径。 */
+const measureChatbarH = ()=>{
+  try{
+    if(!document || !document.documentElement) return;
+    const cb = document.querySelector(".chatbar");
+    if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 try{
-  const cb = document.querySelector(".chatbar");
-  if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof requestIdleCallback === "function") requestIdleCallback(measureChatbarH, {timeout:400});
+  else if(typeof setTimeout === "function") setTimeout(measureChatbarH, 60);
+  else measureChatbarH();
+}catch(e){ measureChatbarH(); }
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
@@ -665,7 +679,9 @@ log.addEventListener("click", (e)=>{
 }, true);
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
-let lastST = log.scrollTop;
+/* 进聊天时 #chatlog 刚随 view.innerHTML 新建，scrollTop 必为 0；不要在这里读
+ * log.scrollTop —— 读取会强制整页同步布局（手机档 x6 实测 ~294ms，首帧大头）。 */
+let lastST = 0;
 let __awayT = 0, __stripT = 0, __tbRaf = 0;
 /* 细条放回：滚动停稳 400ms（scroll 事件防抖）后再看离底距离。
  * lastScrollEvtAt 复核防「旧的定时器在到达底部后才到点」——它只代表某次旧滚动，

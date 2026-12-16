@@ -87,7 +87,7 @@ ${!cfg.key?`<div class="hint" style="margin:10px 14px">还没设置对话模型�
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
 renderScenChips();
-renderChat();
+renderChat(true); /* 首屏新 #chatlog 必在底部：显式 forceBottom，免同步布局 */
 const _hostStatus = document.getElementById("group_host_status");
 if(_hostStatus && hostState && hostState.scheduler && hostState.scheduler.phase === "PAUSED") _hostStatus.textContent = "已停止";
 renderGRelBox();

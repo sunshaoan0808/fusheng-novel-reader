@@ -171,8 +171,10 @@ function _lsKeys(){
 }
 
 /* ---- IndexedDB 底层（Promise 封装） ---- */
+var _dbPromise = null;
 function _openDb(){
-  return new Promise(function(resolve, reject){
+  if(_dbPromise) return _dbPromise;
+  _dbPromise = new Promise(function(resolve, reject){
     var idb = null;
     try{
       if(typeof indexedDB === "undefined" || !indexedDB) throw new Error("no indexedDB");
@@ -199,6 +201,8 @@ function _openDb(){
     };
     req.onblocked = function(){ reject(new Error("idb blocked")); };
   });
+  _dbPromise.then(null, function(){ _dbPromise = null; });
+  return _dbPromise;
 }
 
 function _tx(mode, fn){
@@ -253,6 +257,12 @@ function idbGet(k){
 }
 function getItemAsync(key){
   var k = String(key);
+  /* 快路径：无文件/IDB 标记且 LS 无值 = 键从未落盘，直接返回 null，
+   * 免掉一次 IndexedDB 打开+事务（手机档 x6 实测每次 ~80-120ms；进聊天前
+   * 两次壁纸预热均走这里）。有 LS 值时也无需问 IDB：copy 模式下 LS 恒为最新。 */
+  if(!hasFileMark(k) && _lsGet(IDX_PREFIX + k) !== "1" && _lsGet(COPY_PREFIX + k) !== "1"){
+    return Promise.resolve(_lsGet(k));
+  }
   if(fileOK() && hasFileMark(k)){
     return NDFILE.getItem(k).then(function(v){
       if(v != null) return v;
