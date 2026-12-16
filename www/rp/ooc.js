@@ -73,6 +73,9 @@ function stripPrepYou(s){
 function check(text, cardName, card){
   var t = String(text == null ? "" : text);
   var narration = stripPrepYou(stripSpeech(stripQuoted(t)));
+  /* 2026-12-16 挨打例外: NPC 动手后玩家被动承受的客观反应(你被扇/你挨了一巴掌/你被推得踉跄),
+   * 不算"替用户行动"——是 NPC 动作的后果, 不得因此重写。 */
+  narration = narration.replace(/你(?:被|挨|遭)[^。！？\n]{0,20}/g, "");
   var i, m;
   for(i = 0; i < RULES.length; i++){
     var target = RULES[i].strip ? narration : t;
