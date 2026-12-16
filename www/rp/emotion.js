@@ -51,7 +51,25 @@ function describe(layers){
 }
 function format(layers){
   var text = describe(layers);
-  return text ? "【当前情绪】" + text + "。语气与行为须与情绪相符，不得若无其事；情绪消退须有剧情理由（道歉/澄清/时间），不得无故恢复亲昵。" : "";
+  if(!text) return "";
+  var out = "【当前情绪】" + text + "。语气与行为须与情绪相符，不得若无其事；情绪消退须有剧情理由（道歉/澄清/时间），不得无故恢复亲昵。";
+  /* 2026-12-16 负向情绪必须落到行为: 否则模型会把"愤怒"继续写成温柔打圆场 */
+  var neg = clean(layers).some(function(l){ return (l.emotion === "愤怒" || l.emotion === "失望" || l.emotion === "戒备") && l.intensity >= 0.15; });
+  if(neg) out += "当前有愤怒/失望/戒备：须有明确的不满表示——可冷脸、回绝、下逐客令或转身离开；不得主动圆场、讨好，也不得用温柔语气把话轻轻带过；玩家未道歉/补救前不得自行消气。";
+  return out;
+}
+/* 角色卡里情绪最相关的字段: 给分类器当“踩雷判据”(立场/底线/逆鳞/厌恶/羁绊), 否则它只会跟着
+ * 上一条回复的温柔语气走, 不会把“玩家踩到底线”判成愤怒/戒备。 */
+function cardBrief(card){
+  if(!card) return "";
+  var f = card.fields || {};
+  var rows = [];
+  [["core_traits",120],["stance_stability",90],["moral_bottom_line",120],["restraint_threshold",90],
+   ["dislike_hate",120],["plot_restriction",90],["key_bonds",140]].forEach(function(p){
+    var v = f[p[0]];
+    if(v) rows.push(p[0] + "：" + String(v).replace(/\s+/g, " ").slice(0, p[1]));
+  });
+  return (card.name || "") + (rows.length ? "\n" + rows.join("\n") : "");
 }
 function inject(key){ return enabled() ? format(load(key).layers) : ""; }
 function prepare(key){
@@ -81,11 +99,13 @@ async function classify(key, history, cfg, options){
       : Object.assign({}, cfg || {}, {model:(cfg && (cfg.asstModel || cfg.model)) || ""});
     var recent = (history || []).filter(function(m){ return m && !m.ghost && !m.proactive && (m.role === "user" || m.role === "assistant"); }).slice(-4)
       .map(function(m){ return {role:m.role, content:String(m.content || "").slice(-4000)}; });
-    var ms = [{role:"system", content:"你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}]}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。"},
+    var _emoSys = "你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}]}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。";
+    if(options.cardBrief) _emoSys += "\n当前角色设定（判断情绪时参照其立场/底线/厌恶/羁绊；玩家若踩到这些底线或厌恶，应给愤怒/戒备/失望等对应情绪，不要因为对方是玩家就写成温柔纵容）：\n" + String(options.cardBrief).slice(0, 700);
+    var ms = [{role:"system", content:_emoSys},
       {role:"user", content:JSON.stringify({recent:recent, current:snapshot})}];
     var call = options.complete || function(){ return RP_NET.complete(c, ms, 0.1, null, {maxTokens:450, _noContinue:true, tag:"emotion", signal:ac ? ac.signal : undefined}); };
     var raw = await Promise.race([Promise.resolve().then(function(){ return call(c,ms); }), new Promise(function(resolve){
-      timer = setTimeout(function(){ resolve(null); if(ac) ac.abort(); }, options.timeoutMs || 12000);
+      timer = setTimeout(function(){ resolve(null); if(ac) ac.abort(); }, options.timeoutMs || 20000);
     })]);
     var layers = parse(raw);
     if(layers === null || !enabled() || epoch !== generation || pending[key] !== token) return;
@@ -95,10 +115,10 @@ async function classify(key, history, cfg, options){
     current.layers = merge(current.layers,layers); current.updated_at = Date.now(); save(key,current);
   }catch(_){} finally{ clearTimeout(timer); if(pending[key] === token) delete pending[key]; }
 }
-function afterReply(key, history, cfg){
+function afterReply(key, history, cfg, options){
   if(!enabled()) return;
   // 不 await；网络分类的失败/超时完全静默。
-  void classify(key, history, cfg);
+  void classify(key, history, cfg, options);
 }
 function settingsHTML(){
   return '<div class="field"><label><input type="checkbox" style="width:auto" ' + (enabled() ? 'checked ' : '') + 'onchange="RP_EMOTION.setEnabled(this.checked)"> 情绪状态机</label><div class="hint">默认开；每轮后用小助手模型异步识别情绪，下一轮延续语气与芥蒂。关闭不分类、不注入，即时生效。</div></div>';
@@ -112,5 +132,5 @@ function show(){
   else if(typeof uiAlert === "function") uiAlert("当前情绪", text);
 }
 return {KEYS:KEYS, enabled:enabled, setEnabled:setEnabled, load:load, save:save, clean:clean, decay:decay, merge:merge,
-  describe:describe, format:format, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
+  describe:describe, format:format, cardBrief:cardBrief, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
 })();

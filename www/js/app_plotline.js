@@ -1169,7 +1169,18 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
-if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined") RP_EMOTION.afterReply(k, r.history, sendOpts.cfg);
+if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined"){
+  /* 2026-12-16: 分类器附上角色卡的立场/底线/厌恶, 让"玩家踩雷"能被判成愤怒/戒备 (原来只看语气) */
+  let __emoOpt = null;
+  try{
+    let __emoCard = null;
+    if(isTrav){ const __emoTr = RP_TRAVERSE.get(CHAT.travId); __emoCard = (__emoTr && typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(__emoTr) : null; }
+    else if(CHAT.name && typeof RP !== "undefined" && RP.findCard){ __emoCard = RP.findCard(CHAT.runId, CHAT.name); }
+    const __emoCb = (__emoCard && typeof RP_EMOTION.cardBrief === "function") ? RP_EMOTION.cardBrief(__emoCard) : "";
+    if(__emoCb) __emoOpt = {cardBrief: __emoCb};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  RP_EMOTION.afterReply(k, r.history, sendOpts.cfg, __emoOpt);
+}
 /* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
 let __decNodeId = "";
 try{
