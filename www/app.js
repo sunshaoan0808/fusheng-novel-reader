@@ -2670,7 +2670,7 @@ function travOocCheck(travId, text){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* ---- P1/P2/P3: 拼穿越 prompt 增补段（ooc + 异世界 + 组团） ---- */
-function travExtraPrompt(travId, userText){
+function travExtraPrompt(travId, userText, autoNext){
   if(typeof RP_TRAVERSE2==="undefined") return "";
   const trav = RP_TRAVERSE.get(travId); if(!trav) return "";
   const parts = [];
@@ -2687,11 +2687,17 @@ function travExtraPrompt(travId, userText){
     }
     const comps = RP_TRAVERSE2.getCompanions(travId);
     if(comps.length){
-      const speakers = RP_TRAVERSE2.planParty(userText, comps, window._travLastSpeaker || null, {});
-      window._travLastSpeaker = speakers[speakers.length - 1] || window._travLastSpeaker || null;
+      /* 2026-12-15 组团收紧: 点名者必说且只说点名者; 没点名按活跃度独立掷骰 0-2 人 (allowZero) */
+      const __auto = (autoNext && autoNext.name) ? autoNext : null;
+      let speakers = __auto
+        ? (comps.some(function(c){ return c.name === __auto.name; }) ? [__auto.name] : [])
+        : RP_TRAVERSE2.planParty(userText, comps, window._travLastSpeaker || null, {allowZero:true, maxSpeakers:2});
+      if(speakers.length) window._travLastSpeaker = speakers[speakers.length - 1];
       parts.push(RP_TRAVERSE2.partyPrompt(trav)
-        + "\n本轮应发言队友：" + (speakers.join("、") || "无")
-        + "（按各自人设自由发言、行动或互相拌嘴；正文里用「名字：」区分说话人）");
+        + (speakers.length
+            ? "\n本轮应发言队友：" + speakers.join("、") + "（按各自人设自由发言、行动或互相拌嘴；正文里用「名字：」区分说话人；没被点到 / 没举手的队友不要抢话，至多写一两句简短反应）"
+            : "\n本轮没有队友主动举手：不要写任何队友的台词或动作（玩家若点了名则照常回应）；只写环境、NPC 与世界的变化。")
+        + (__auto ? "\n（自动接话：本轮没有新的玩家发言；只让「" + __auto.name + "」接上一位「" + (__auto.prev || "在场队友") + "」的话头作简短回应，或只做一个小动作/一句附应，不要重新回答更早的玩家消息。）" : ""));
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 走原著线：注入当前剧情节点调度素材（只读状态机，不推进） */
@@ -2846,7 +2852,7 @@ window.partySetup = ()=>{
   titleEl.innerHTML = icon("chat")+" 组团穿越"; subEl.textContent = "第一步：选择世界";
   const ws = travWorlds();
   view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
-  <div class="hint">2–4 人小队：你 + 最多 3 名队友。AI 按活跃度调度发言，被你点名的队友一定发言。</div>
+  <div class="hint">2–4 人小队：你 + 最多 3 名队友。没点名时各队友按活跃度(0–100)掷骰，每轮至多 2 人（可能没人举手）；被你点名的队友一定发言。</div>
   ${ws.map(w=>`
     <div class="card card--tap" onclick="partyPickMain('${jq(w.kind)}','${jq(w.id)}')">
       <div class="name">${esc(w.name)}</div><div class="meta">${esc(w.sub)}</div>
@@ -2960,7 +2966,7 @@ window.travPartyView = ()=>{
   titleEl.innerHTML = icon("chat")+" 队伍"; subEl.textContent = trav.worldName || "";
   const comps = RP_TRAVERSE2.getCompanions(trav.id);
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
-  <div class="hint">AI 按活跃度（0–100，默认 50）调度队友发言；被你点名的队友一定发言。聊天记录独立保存在这次穿越里。</div>
+  <div class="hint">AI 按活跃度（0–100，默认 50）掷骰发言：没点名时每轮至多 2 人、可能没人举手；被你点名的队友一定发言。回应完还可能有一位队友自动接话（至多 1 次）。聊天记录独立保存在这次穿越里。</div>
   ${comps.map((c,ix)=>`
   <div class="card"><div class="row"><div style="flex:1"><div class="name">${esc(c.name)}</div>
   <div class="meta">活跃度 ${c.talk==null?50:c.talk}</div></div>

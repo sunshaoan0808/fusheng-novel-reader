@@ -72,7 +72,7 @@ t("重生保留旧骰签并叠加用户思路后透传", chat.includes('if(typeo
 t("prompt.js 有压尾注入块", promptSrc.indexOf("if(ctx.extraPrompt)") >= 0);
 t("sendOpts 接线(带好感)", plot.indexOf("extraPrompt: diceInstrFor(text, __diceFavor),") >= 0);
 t("好感只取单聊对象", plot.indexOf('RP_WIRING.favorOf(CHAT.runId, CHAT.name)') >= 0);
-t("穿越路合并骰指令", plot.indexOf("[travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock]") >= 0);
+t("穿越路合并骰指令", plot.indexOf("[travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock]") >= 0);
 
 console.log("test_dice_instr: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

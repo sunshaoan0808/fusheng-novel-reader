@@ -385,6 +385,32 @@ function planParty(userText, companions, lastSpeaker, opts){
   var talkMap = {};
   companions.forEach(function(c){ talkMap[c.name] = (c.talk == null)? 50: c.talk; });
   var maxN = opts.maxSpeakers || 3;
+  /* 2026-12-15 组团调度收紧 (opts.allowZero):
+   *  - 点名 (全名/去姓简称) 的人必须说, 且只让被点名的人说, 不再顺带随机拉别人齐答;
+   *  - 没点名: 各队友按自己的活跃度(0-100)独立掷骰, 总数封顶 maxN, 允许 0 人;
+   *  - 缺省(不带 allowZero) 仍是旧行为 "兜底必出 1 人", 保既有调用/测试兼容。 */
+  if(opts.allowZero){
+    var mentioned = [];
+    if(typeof RP_GROUP !== "undefined" && RP_GROUP && typeof RP_GROUP.findMentioned === "function"){
+      mentioned = RP_GROUP.findMentioned(userText, names);
+    } else if(userText){
+      names.forEach(function(nm){ if(userText.indexOf(nm) >= 0) mentioned.push(nm); });
+      if(!mentioned.length) names.forEach(function(nm){
+        var sh = nm.length > 1 ? nm.slice(1) : nm;
+        if(sh.length >= 2 && userText.indexOf(sh) >= 0 && names.filter(function(x){ return x.indexOf(sh) >= 0; }).length === 1) mentioned.push(nm);
+      });
+    }
+    if(mentioned.length) return mentioned.slice(0, 3);
+    var out = [];
+    for(var pi = 0; pi < names.length && out.length < maxN; pi++){
+      var pn = names[pi];
+      if(pn === lastSpeaker) continue; /* 不连庄 */
+      var tv = talkMap[pn] == null ? 50 : talkMap[pn];
+      tv = Math.max(0, Math.min(100, tv));
+      if(Math.random() * 100 < tv) out.push(pn);
+    }
+    return out;
+  }
   if(typeof RP_GROUP !== "undefined" && RP_GROUP && RP_GROUP.planSpeakers){
     return RP_GROUP.planSpeakers(userText, names, talkMap, lastSpeaker, {maxSpeakers: maxN});
   }

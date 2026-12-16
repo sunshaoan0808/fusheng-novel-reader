@@ -953,6 +953,8 @@ if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
   RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
 let __hostAutoNext = null;
+let __travAutoNext = null;
+if(isTrav && window.__travAutoNext){ __travAutoNext = window.__travAutoNext; window.__travAutoNext = null; }
 const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
 if(isGroupHost){
   const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
@@ -1089,7 +1091,7 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
-if(isTrav) travOocCheck(CHAT.travId, text);
+if(isTrav && !__travAutoNext) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
@@ -1146,7 +1148,8 @@ const r = isGroupHost
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  autoContinue: !!__travAutoNext,
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
@@ -1356,6 +1359,45 @@ try{
             window.sendChatText(AUTO_GROUP_TEXT);
           }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
         }, 1200);
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 组团·队友自动接话 (2026-12-15): 一轮说完后, 某位队友可按活跃度主动接上话 (至多 1 次)。
+ * 跟群聊接话同款: 不插 user 气泡; 用 window.__travAutoNext 传 {name, prev};
+ * 用户下一条消息 / 切会话 / 流未结束都会让旧定时器放弃; 不连庄 (上一轮说过的跳过)。 */
+try{
+  if(isTrav && r && !r.aborted && !r.failed && typeof RP_TRAVERSE2 !== "undefined" && CHAT.mode === "traverse"){
+    const lastMsgT = r.history && r.history[r.history.length - 1];
+    if(!(lastMsgT && lastMsgT.ghost)){
+      const compsT = RP_TRAVERSE2.getCompanions(CHAT.travId) || [];
+      if(compsT.length){
+        if(!__travAutoNext) window.__travAutoState = {left: 1};
+        const HT = window.__travAutoState || (window.__travAutoState = {left: 1});
+        const meT = window._travLastSpeaker || "";
+        if(HT.left > 0){
+          const candT = [];
+          compsT.forEach(function(c){
+            if(c.name === meT) return;
+            let tv = (c.talk == null) ? 50 : c.talk;
+            tv = Math.max(0, Math.min(100, tv));
+            if(Math.random() * 100 < tv) candT.push(c.name);
+          });
+          if(candT.length){
+            const nxtT = candT[Math.floor(Math.random() * candT.length)];
+            const keyT = k, leftT = HT.left - 1;
+            HT.left = leftT;
+            setTimeout(function(){
+              try{
+                if(CHAT.mode !== "traverse" || chatHistKey() !== keyT || STREAMING) return;
+                if(!window.__travAutoState || window.__travAutoState.left !== leftT) return;
+                window.__travAutoNext = {name: nxtT, prev: meT};
+                if(typeof rpToast === "function") rpToast(nxtT + " 接话");
+                window.sendChatText(AUTO_GROUP_TEXT);
+              }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+            }, 1200);
+          }
+        }
       }
     }
   }
