@@ -64,6 +64,18 @@ t("display: markdownOnly+promptOnly strips thinking", d1.text === "xy" && d1.blo
 const d2 = run(ctx, "RP_ST_REGEX.applyDisplay(" + JSON.stringify("x<thinking>secret</thinking>y") + ",'user'," + J + ",{depth:0})");
 t("display: placement2 not applied to user", d2.text.indexOf("<thinking>") >= 0);
 
+
+const bal1 = run(ctx, "RP_ST_REGEX.balanceTags('<content>正文没闭合')");
+t("balance: unclosed custom tag closed at end", bal1 === "<content>正文没闭合</content>");
+const bal2 = run(ctx, "RP_ST_REGEX.balanceTags('<thinking>a<content>b</content>')");
+t("balance: outer unclosed closed after inner", bal2 === "<thinking>a<content>b</content></thinking>");
+const bal3 = run(ctx, "RP_ST_REGEX.balanceTags('<section>foo')");
+t("balance: section tracked like custom tag", bal3 === "<section>foo</section>");
+const bal4 = run(ctx, "RP_ST_REGEX.balanceTags('<div>x</div><br><span>ok</span>')");
+t("balance: normal html left untouched", bal4 === "<div>x</div><br><span>ok</span>");
+const d4 = run(ctx, "RP_ST_REGEX.applyDisplay('<摘要>标题/人物#分类#正文没闭合', 'assistant'," + J + ",{depth:0})");
+t("display: unclosed 摘要 auto-closed then card matched", d4.blocks.length === 1 && d4.blocks[0].indexOf("<details open") === 0);
+
 const rawPreset = JSON.stringify({ prompts: [{ name: "p", role: "system", content: "hi", enabled: true }], extensions: { regex_scripts: scripts } });
 const parsed = run(ctx, "RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ", 't.json')");
 const d3 = run(ctx, "RP_ST_REGEX.applyDisplay('<摘要>标题</摘要>','assistant'," + J + ",{depth:0})");
