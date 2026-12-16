@@ -63,9 +63,16 @@ var RULES = [
   {id: "ooc-tag",    re: /[（(].{0,12}(出戏|ooc)[)）]/i, reason: "OOC 标记"},
 ];
 
+/* 「你」作介词/动词宾语时（跟你说、对你笑、给你递茶）不是被代写的动作主语。
+ * 2026-12-15 群聊实测：夏文嘉回「我今儿个有点事想跟你说」被判 user-action，
+ * 重试仍误杀 → 整条回复被替换成「（夏文嘉沉默了一下，没有接话）」。 */
+var PREP_YOU = /(?:跟|对|和|与|向|朝|冲|同|给|替|为|帮|告诉|问|逗|哄|约|陪|请|让|叫)你/g;
+function stripPrepYou(s){
+  return String(s == null ? "" : s).replace(PREP_YOU, "");
+}
 function check(text, cardName, card){
   var t = String(text == null ? "" : text);
-  var narration = stripSpeech(stripQuoted(t));
+  var narration = stripPrepYou(stripSpeech(stripQuoted(t)));
   var i, m;
   for(i = 0; i < RULES.length; i++){
     var target = RULES[i].strip ? narration : t;
@@ -84,6 +91,6 @@ function check(text, cardName, card){
   return null;
 }
 
-return {check: check, RULES: RULES, isModernCard: isModernCard,
+return {check: check, RULES: RULES, isModernCard: isModernCard, stripPrepYou: stripPrepYou,
   stripQuoted: stripQuoted, stripSpeech: stripSpeech};
 })();
