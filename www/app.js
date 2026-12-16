@@ -231,7 +231,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "")
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
-<div class="kv">八套中式意象色板（夜间 3 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
+<div class="kv">十二套中式意象色板（夜间 7 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
 <div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>` + `
 <div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
