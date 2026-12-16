@@ -25,7 +25,10 @@ function load(key){
     return {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
   }catch(_){ return {layers:[], updated_at:0, turn:0}; }
 }
-function save(key, s){ try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){} return s; }
+function save(key, s){
+  s = {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
+  try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){} return s;
+}
 function decay(layers){
   return top(clean(layers).map(function(l){
     l.intensity *= 0.85;
@@ -80,7 +83,7 @@ async function classify(key, history, cfg, options){
       .map(function(m){ return {role:m.role, content:String(m.content || "").slice(-4000)}; });
     var ms = [{role:"system", content:"你是角色情绪分类器，不续写正文。只返回 JSON {\"layers\":[{\"emotion\":\"情绪键\",\"intensity\":0.5,\"cause\":\"一句话成因\"}]}，最多3层，intensity为0到1。情绪键只能是：" + KEYS.join("/") + "。结合最近两轮与旧状态判断，不凭空恢复亲昵。只有剧情明确道歉/澄清/释怀才输出平静覆盖芥蒂；释怀须映射为平静，不能输出表外键。"},
       {role:"user", content:JSON.stringify({recent:recent, current:snapshot})}];
-    var call = options.complete || function(){ return RP_NET.complete(c, ms, 0.1, null, {maxTokens:450, tag:"emotion", signal:ac ? ac.signal : undefined}); };
+    var call = options.complete || function(){ return RP_NET.complete(c, ms, 0.1, null, {maxTokens:450, _noContinue:true, tag:"emotion", signal:ac ? ac.signal : undefined}); };
     var raw = await Promise.race([Promise.resolve().then(function(){ return call(c,ms); }), new Promise(function(resolve){
       timer = setTimeout(function(){ resolve(null); if(ac) ac.abort(); }, options.timeoutMs || 12000);
     })]);
