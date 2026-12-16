@@ -14,6 +14,7 @@ function clean(entries){
   entries.forEach(function(e){
     if(!e || TAGS.indexOf(e.tag)<0 || !text(e.subject,60).trim() || !text(e.fact,180).trim() || (e.tag === "concealing" && !text(e.target,60).trim())) return;
     var n = {id:text(e.id,80), tag:e.tag, subject:text(e.subject,60), fact:text(e.fact,180), source:text(e.source,120), turn:Math.max(0,Math.floor(Number(e.turn)||0)), retired:e.retired === true, importance:Math.max(0,Math.min(3,Number(e.importance)||0))};
+    if(n.tag === "knows" && /传闻|听说|据说|谣言|道听途说|未经证实/.test(n.source)) n.tag = "suspects";
     if(e.tag === "concealing") n.target = text(e.target,60);
     // 稳定 id 供抽取退役；无 id 的导入条目也可被后续 retire 引用。
     if(!n.id) n.id = "e:" + [n.subject,n.tag,n.fact,n.target||""].join("|");
@@ -38,7 +39,13 @@ function save(key,s){
 }
 function merge(entries, incoming, retire){
   var ids = Array.isArray(retire) ? retire : [];
-  return cap(clean(entries).map(function(e){ if(ids.indexOf(e.id)>=0) e.retired=true; return e; }).concat(clean(incoming)));
+  var out = clean(entries).map(function(e){ if(ids.indexOf(e.id)>=0) e.retired=true; return e; });
+  clean(incoming).forEach(function(e,i){
+    if(out.some(function(x){return !x.retired && x.subject===e.subject && x.tag===e.tag && x.fact===e.fact && (x.target||"")===(e.target||"");})) return;
+    if(out.some(function(x){return x.id===e.id;})) e.id="e:new:"+Date.now().toString(36)+":"+i;
+    e.retired=false; out.push(e);
+  });
+  return cap(out);
 }
 function inject(key, subject){
   if(!enabled() || !subject) return "";
@@ -56,6 +63,7 @@ function parse(raw){
   var v = typeof raw === "string" ? raw : raw && raw.content;
   if(typeof v !== "string") return null;
   try{ var m=v.match(/\{[\s\S]*\}/), o=JSON.parse(m ? m[0] : v);
+    if(!o || typeof o !== "object") return null;
     var r=o.retire || o["[retire]"] || [];
     if(!Array.isArray(o.entries) || !Array.isArray(r) || r.some(function(id){return typeof id!=="string";}) || clean(o.entries).length !== o.entries.length) return null;
     return {entries:clean(o.entries),retire:r};
@@ -72,7 +80,7 @@ async function extract(key,history,cfg,options){
   try{
     var c=typeof LLM!=="undefined" ? Object.assign({},cfg||{},LLM.resolve("assist")) : Object.assign({},cfg||{});
     var ms=[{role:"system",content:'你是角色认知抽取器，不续写。subject必须是认知所属角色（不是事实涉及的人）。只从对话证据抽取五标签 knows/suspects/believes/unaware/concealing，concealing必须带target。传闻、指控、未证实背叛只能suspects，不能knows；believes是明确误信；不得用旁白全知推断角色知道。返回JSON {"entries":[{"tag":"suspects","subject":"角色名","fact":"事实","source":"对话证据","importance":1,"target":"隐瞒对象"}],"retire":["旧条目id"]}。新增非重复条目；矛盾或澄清时按id退役旧条目，不修改无关认知。importance为0到3，重大秘密/背叛为3。'},
-      {role:"user",content:JSON.stringify({recent:all.slice(snapshot.cursor).map(function(m){return {role:m.role,speaker:m.speaker||"",content:String(m.content||"")};}),current:snapshot.entries.filter(function(e){return !e.retired;})})}];
+      {role:"user",content:JSON.stringify({recent:all.slice(snapshot.cursor).map(function(m){return {role:m.role,speaker:m.speaker||"",content:String(m.content||"")};}),current:snapshot.entries.filter(function(e){return !e.retired;}),responder:context().subject,scene:options.scene == null ? snapshot.scene : text(options.scene,500)})}];
     var call=options.complete || function(){return RP_NET.complete(c,ms,0.1,null,{maxTokens:1800,_noContinue:true,tag:"epistemic",signal:ac ? ac.signal : undefined});};
     var raw=await Promise.race([Promise.resolve().then(function(){return call(c,ms);}),new Promise(function(resolve){timer=setTimeout(function(){resolve(null);if(ac) ac.abort();},options.timeoutMs||12000);})]);
     var parsed=parse(raw);
@@ -87,14 +95,16 @@ async function extract(key,history,cfg,options){
 }
 function context(){
   var c=typeof CHAT!=="undefined" ? CHAT : {}, subject=c.name||"", scene="";
+  if(c.mode==="group") return {subject:"",scene:""};
   try{
     scene=JSON.stringify([typeof getSceneText==="function" ? getSceneText() : "",typeof getChapterIdx==="function" ? getChapterIdx() : -1]);
     if(c.mode==="traverse" && typeof RP_TRAVERSE!=="undefined"){
       var trav=RP_TRAVERSE.get(c.travId), state=RP_TRAVERSE.getState(c.travId)||{};
+      subject="";
       scene+=JSON.stringify([state.loc,state.date]);
       if(trav && trav.plotrunId && typeof RP_PLOTRUN!=="undefined"){
         var st=RP_PLOTRUN.load(trav.plotrunId);
-        if(st){scene+=st.currentNodeId;var actors=RP_PLOTRUN.actorsOf(st.runId,st.currentNodeId)||[];if(!subject && actors.length===1 && !(trav.mode==="soul" && actors[0]===trav.charName)) subject=actors[0];}
+        if(st){scene+=st.currentNodeId;var actors=(RP_PLOTRUN.actorsOf(st.runId,st.currentNodeId)||[]).filter(function(n){return !(trav.mode==="soul" && n===trav.charName);});if(actors.length===1) subject=actors[0];}
       }
     }
   }catch(_){}
@@ -107,8 +117,8 @@ function schedule(key,history,cfg,ctx){
   if((s.scene && s.scene!==ctx.scene) || turns-s.turn>=Math.max(1,Number(api.EVERY)||12)) void extract(key,history,cfg,{scene:ctx.scene});
   else if(!s.scene){s.scene=ctx.scene;save(key,s);}
 }
-function prepare(key,history,cfg){var ctx=context();schedule(key,history,cfg,ctx);return inject(key,ctx.subject);}
-function afterReply(key,history,cfg){schedule(key,history,cfg,context());}
+function prepare(key,history,cfg){if(!enabled()) return "";var ctx=context();if(!ctx.scene) return "";schedule(key,history,cfg,ctx);return inject(key,ctx.subject);}
+function afterReply(key,history,cfg){var ctx=context();if(ctx.scene) schedule(key,history,cfg,ctx);}
 function settingsHTML(){return '<div class="field"><label><input type="checkbox" style="width:auto" '+(enabled()?'checked ':'')+'onchange="RP_EPISTEMIC.setEnabled(this.checked)"> 认知图</label><div class="hint">默认开；场景/章节切换或每12轮异步抽取，下一轮约束角色认知。关闭不抽取、不注入。</div></div>';}
 function show(){
   var key=typeof chatHistKey==="function" ? chatHistKey() : "", entries=load(key).entries.filter(function(e){return !e.retired;});

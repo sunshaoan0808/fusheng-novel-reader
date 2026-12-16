@@ -1099,10 +1099,8 @@ const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngP
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
 const __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k) : "";
-const __epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
-sendOpts.emotionText = [__emotionText, __epistemicText].filter(Boolean).join("\n\n");
-const __epistemicScene = typeof RP_EPISTEMIC !== "undefined" ? RP_EPISTEMIC.sceneKey(sendOpts.sceneText, sendOpts.chapterIdx) : "";
-sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, RP_EPISTEMIC.subjectOf(CHAT, h), h, sendOpts.cfg, __epistemicScene) : "";
+sendOpts.emotionText = __emotionText;
+sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
 const __preLen = h.length;
 const r = isGroupHost
 ? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8))}))
@@ -1110,7 +1108,7 @@ const r = isGroupHost
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
-  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText + (__epistemicText ? "\n\n" + __epistemicText : ""), epistemicText: sendOpts.epistemicText,
+  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
   topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
   optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
@@ -1137,7 +1135,6 @@ const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
 if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined") RP_EMOTION.afterReply(k, r.history, sendOpts.cfg);
 if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EPISTEMIC !== "undefined") RP_EPISTEMIC.afterReply(k, r.history, sendOpts.cfg);
-if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EPISTEMIC !== "undefined") RP_EPISTEMIC.afterReply(k, r.history, sendOpts.cfg, __epistemicScene);
 /* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
 let __decNodeId = "";
 try{
