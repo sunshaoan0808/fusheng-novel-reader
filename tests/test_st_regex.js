@@ -83,6 +83,12 @@ t("display: details auto-open", d3.blocks.length === 1 && d3.blocks[0].indexOf("
 t("parseFile: keeps regexScripts", parsed.ok && parsed.preset.regexScripts && parsed.preset.regexScripts.length === 6);
 t("parseFile: normalized regex fields", parsed.preset.regexScripts[0].placement[0] === 1 && parsed.preset.regexScripts[1].markdownOnly === true);
 
+const bal5 = run(ctx, "RP_ST_REGEX.balanceTags('<small>选项A')");
+t("balance: html small auto-closed too", bal5 === "<small>选项A</small>");
+const dispRaw = run(ctx, "RP_ST_REGEX.applyDisplay('<content>正文没闭</content><p><span style=\"color:#999\">尾</span></p>', 'assistant', [], {depth:0})");
+t("display: content wrapper stripped, html block extracted", dispRaw.text === "正文没闭@@STREG0@@" && dispRaw.blocks.length === 1 && dispRaw.blocks[0].indexOf("<span") >= 0);
+const dispUnclosed = run(ctx, "RP_ST_REGEX.applyDisplay('<content>正文未闭', 'assistant', [], {depth:0})");
+t("display: unclosed content auto-closed then hidden", dispUnclosed.text === "正文未闭");
 const ov1 = run(ctx, "(function(){ var r=RP_PRESET.parseFile(" + JSON.stringify(rawPreset) + ",'t.json'); var p=r.preset; p.regexScripts[0].disabled=false; p.regexScripts[1].disabled=true; RP_PRESET.save(p); RP_PRESET.regexSetDisabled(p.id,0,true); RP_PRESET.regexSetDisabled(p.id,1,false); var g=RP_PRESET.get(p.id); return g.regexScripts[0].disabled===true && g.regexScripts[1].disabled===false; })()");
 t("override: per-preset regex toggle persists", ov1 === true);
 console.log("test_st_regex:", pass, "pass,", fail, "fail");

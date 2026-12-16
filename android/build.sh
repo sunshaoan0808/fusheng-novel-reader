@@ -99,7 +99,7 @@ if [ -n "$SUFFIX" ] && [ "$DBG" != "1" ]; then
 import sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-inj = '(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}if(!c.base)c.base="https://fusheng.claw.ssan.me/__dev/llm/v1";if(!c.key)c.key="server-proxy";if(!c.model)c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase="https://fusheng.claw.ssan.me/__dev/img/v1";c.imgKey="server-proxy";c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens)r.respTokens=4000;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();\n'
+inj = '(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}if(!c.base)c.base="https://fusheng.claw.ssan.me/__dev/llm/v1";if(!c.key)c.key="server-proxy";if(!c.model)c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase="https://fusheng.claw.ssan.me/__dev/img/v1";c.imgKey="server-proxy";c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();\n'
 
 if "nd_api_cfg_v1" not in s[:4000]:
     open(p, "w", encoding="utf-8").write(inj + s)

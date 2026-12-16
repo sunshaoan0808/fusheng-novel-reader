@@ -572,14 +572,12 @@ function expandRep(rep, args){
 
 /* 2026-12-16: 预设标签闭合兜底(不清正文): 自定义 XML-like 标签用单向栈配对,
  * 未闭合的开标签在消息末尾补闭标签; 同层嵌套里上层漏闭时在闭合处补闭;
- * 不处理普通 HTML 容器(div/span/p...) 与自闭合/void 标签, 但 section 按自定义标签对待
+ * 所有非 void/非自闭合标签(含 p/span/details/small 等)都入栈配对; 只跳过 void 标签与自闭合
  * (预设用它包小剧场, 未闭合会让 promptOnly 的 section block 删不掉)。 */
 function balanceTags(text){
   var s = String(text == null ? "" : text);
   if(s.indexOf("<") < 0) return s;
-  var IGN = {html:1,head:1,body:1,div:1,span:1,p:1,ul:1,ol:1,li:1,strong:1,em:1,b:1,i:1,u:1,s:1,a:1,
-    h1:1,h2:1,h3:1,h4:1,h5:1,h6:1,br:1,hr:1,img:1,input:1,meta:1,link:1,style:1,script:1,
-    details:1,summary:1,table:1,thead:1,tbody:1,tr:1,td:1,th:1,code:1,pre:1,blockquote:1,small:1};
+  var IGN = {area:1,base:1,br:1,col:1,embed:1,hr:1,img:1,input:1,link:1,meta:1,param:1,source:1,track:1,wbr:1};
   var re = /<(\/?)([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
   var stack = [], inserts = [], m;
   while((m = re.exec(s))){
@@ -667,6 +665,40 @@ function applyPrompt(messages, scripts, opts){
   return out;
 }
 
+/* 2026-12-16: ST 显示兼容 — 模型原生 HTML(如预设 footer 的 <p><span> / section>details)
+ * 在酒馆里按 HTML 渲染; 我们的 md 会转义全部标签导致源码裸奔。这里把配对的已知 HTML 块
+ * 提取成白名单净化后的富文本占位块(占位符随 md 后回填), 并隐藏 ST 包裹标签(不删正文)。 */
+function safeRawHtml(html){
+  var s = sanitize(html);
+  var allow = {p:1,span:1,details:1,summary:1,section:1,div:1,small:1,b:1,i:1,em:1,strong:1,u:1,br:1,ul:1,ol:1,li:1,h3:1,h4:1};
+  return s.replace(/<(\/?)([A-Za-z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, function(all, slash, tag, attrs){
+    tag = tag.toLowerCase();
+    if(!allow[tag]) return "";
+    if(slash) return "</" + tag + ">";
+    attrs = attrs || "";
+    var keep = [];
+    attrs.replace(/([A-Za-z][\w:-]*)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+)))?/g, function(am, name, eq, dq, sq, bare2){
+      name = String(name || "").toLowerCase();
+      var val = dq != null ? dq : (sq != null ? sq : (bare2 != null ? bare2 : ""));
+      if(name === "open"){ keep.push("open"); return ""; }
+      if(name === "role" || name === "aria-hidden" || name === "class" || name === "style"){
+        keep.push(name + '="' + String(val).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '"');
+      }
+      return "";
+    });
+    return "<" + tag + (keep.length ? " " + keep.join(" ") : "") + ">";
+  });
+}
+function extractRawBlocks(text, out){
+  var t = String(text);
+  var re = /<(section|details|p|div|small|span)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  return t.replace(re, function(m){
+    var idx = out.blocks.length;
+    out.blocks.push(safeRawHtml(m));
+    return "@@STREG" + idx + "@@";
+  });
+}
+
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
   if(!Array.isArray(scripts)) return out;
@@ -677,8 +709,12 @@ function applyDisplay(text, role, scripts, opts){
     if(!r || r.disabled) continue;
     if(r.markdownOnly === true) list.push(r);
   }
-  if(!list.length) return out;
   var t = out.text;
+  if(!list.length){
+    t = t.replace(/<\/?(?:content|摘要|我的续写|片尾)\b[^>]*>/gi, "");
+    out.text = extractRawBlocks(t, out);
+    return out;
+  }
   for(var j = 0; j < list.length; j++){
     var r = list[j];
     if(!placementOk(r, role) || !depthOk(r, depth)) continue;
@@ -698,7 +734,8 @@ function applyDisplay(text, role, scripts, opts){
       try{ console.warn("[fusheng] st_regex display:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
     }
   }
-  out.text = t;
+  t = t.replace(/<\/?(?:content|摘要|我的续写|片尾)\b[^>]*>/gi, "");
+  out.text = extractRawBlocks(t, out);
   return out;
 }
 
