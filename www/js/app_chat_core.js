@@ -865,8 +865,7 @@ const f = cs.find(c=>`${c.runId}|${c.name}`===last) || cs[0];
 CHAT = {runId:f.runId, name:f.name};
 }
 const run = ((window.__DATA__||{}).runs||{})[CHAT.runId] || {};
-/* 本地口味：常聊角色（单聊）。30 分钟内重复进聊由引擎去重；只写本机偏好。 */
-try{ if(typeof prefRecordChar === "function") prefRecordChar(CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 非视觉副作用放到首帧后，避免偏好落盘/主动消息门控阻塞进场。 */
 try{
   const _wcRun = CHAT.runId;
   /* 世界卡动态 script 解析在手机档 x6 实测可占 1.5s+ 主线程任务；图片预热同理。
@@ -968,10 +967,21 @@ mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
 renderChat(true, {deferScroll:true}); /* 首屏新 #chatlog 必在底部：显式 forceBottom；滚动落到底推迟到首帧前 rAF，避免同步读 scrollHeight 强制整页布局 */
-try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */
+/* 仅视觉首屏完成后再写偏好与检查主动消息，避免非视觉副作用占首帧主线程。 */
+const __afterChatPaint = (fn)=>{
+  if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(()=>{ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }));
+  else if(typeof setTimeout === "function") setTimeout(fn, 60);
+  else fn();
+};
+const __chatRunAfterPaint = CHAT.runId, __chatNameAfterPaint = CHAT.name;
+__afterChatPaint(()=>{
+  if(__navGone() || NAV !== "chat" || CHAT.runId !== __chatRunAfterPaint || CHAT.name !== __chatNameAfterPaint) return;
+  try{ if(typeof prefRecordChar === "function") prefRecordChar(__chatRunAfterPaint, __chatNameAfterPaint); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+});
 const k = chatKey(CHAT.runId, CHAT.name);
 /* P0-2/P0-3: 读失败≠空历史。读失败时显示错误态并直接返回，绝不写打招呼语覆盖。 */
 let __h0 = null, __h0ok = true;

@@ -39,5 +39,14 @@ t('首屏同步渲染 12 条', /__INITIAL_MSGS = 12\b/.test(prefs));
 t('关闭态抽屉 content-visibility:hidden', /\.drawer:not\(\.on\)\{\s*content-visibility:hidden/.test(css));
 t('悬浮球隐藏态暂停 logo 动画', /#asst_fab\.away \.asst-logo \*\{\s*animation-play-state:paused/.test(css));
 
+// 6) 非视觉副作用在首屏搭建完成后再后置到首帧之后
+const iAfterChatPaint = core.indexOf('const __afterChatPaint');
+const iPref = core.lastIndexOf('prefRecordChar(');
+const iAmbient = core.lastIndexOf('ambientOnOpen()');
+t('常聊偏好记录由聊天首帧后调度', iAfterChatPaint > 0 && iPref > iAfterChatPaint && core.slice(iAfterChatPaint, iPref).indexOf('requestAnimationFrame') >= 0);
+t('主动消息检查由聊天首帧后调度', iAmbient > iAfterChatPaint && core.slice(iAfterChatPaint, iAmbient).indexOf('__afterChatPaint(') >= 0);
+
+t('首帧后副作用在回调内捕获会话身份，切页后丢弃', /const __chatRunAfterPaint = CHAT\.runId, __chatNameAfterPaint = CHAT\.name;[\s\S]{0,260}CHAT\.runId !== __chatRunAfterPaint \|\| CHAT\.name !== __chatNameAfterPaint/.test(core));
+
 console.log('transition_enter: ' + p + ' pass, ' + f + ' fail');
 process.exit(f ? 1 : 0);
