@@ -2221,5 +2221,987 @@
    "canonical_truth": "有人故意拿逆鳞开玩笑时，楚灵均应当场以含蓄但坚定的警告守住底线，事后表现出警惕与反制意图。",
    "prompt_injection_rule": "当话题涉及逆鳞或对楚灵均的试探与冒犯时，楚灵均必须保持警惕与严肃，不得用自贬或玩笑淡化冲突，应表现出坚定底线与事后防范。"
   }
- ]
+ ],
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "凌清寒在寒玉洞中生下凌安",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "凌清寒携子隐居，教凌安语言与步履",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "凌安首次称母亲为“娘亲”，母子关系确立",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "凌清寒带凌安回到凡人故乡镇子",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch006-1",
+   "time_marker": "",
+   "event": "凌清寒降临天玄宗，苏清鸢恭敬称其为宗祖",
+   "characters": [
+    "凌清寒",
+    "苏清鸢"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch006-1",
+   "time_marker": "",
+   "event": "邪修发动困神夺心大阵，苏清婉被奴印控制",
+   "characters": [
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch006-1",
+   "time_marker": "",
+   "event": "凌安通过触碰手背解除奴印控制",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch006-1",
+   "time_marker": "",
+   "event": "苏清婉知晓凌安姓名，首次露出惊讶与喜爱之情",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch007-2",
+   "time_marker": "",
+   "event": "凌清寒亲自照料凌安起居",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch007-2",
+   "time_marker": "",
+   "event": "凌清寒单挑四名邪修，首次展示寒霜诀法术",
+   "characters": [
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 11,
+   "chunk_id": "ch007-2",
+   "time_marker": "",
+   "event": "母子在客栈暂住，躲避邪修追索",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 12,
+   "chunk_id": "ch007-2",
+   "time_marker": "",
+   "event": "凌安开始独自修炼，修为渐长",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 13,
+   "chunk_id": "ch017",
+   "time_marker": "",
+   "event": "凌安身高超过凌清寒",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 14,
+   "chunk_id": "ch017",
+   "time_marker": "",
+   "event": "凌清寒修为重回巅峰，神魂伤痕痊愈",
+   "characters": [
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 15,
+   "chunk_id": "ch017",
+   "time_marker": "",
+   "event": "凌清寒告知修为差距，勉励凌安勤修",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 16,
+   "chunk_id": "ch017",
+   "time_marker": "",
+   "event": "凌安决定收养狐妖白芷，凌清寒默许",
+   "characters": [
+    "凌安",
+    "凌清寒"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 17,
+   "chunk_id": "ch018-1",
+   "time_marker": "",
+   "event": "凌安决定首次独自出远门",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 18,
+   "chunk_id": "ch018-1",
+   "time_marker": "",
+   "event": "苏清婉被委派去青云门镇守",
+   "characters": [
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 19,
+   "chunk_id": "ch018-1",
+   "time_marker": "",
+   "event": "凌安抵达青云门，苏清婉表明身份",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 20,
+   "chunk_id": "ch018-1",
+   "time_marker": "",
+   "event": "苏清婉以玉符逼退墨屠",
+   "characters": [
+    "墨屠",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 21,
+   "chunk_id": "ch018-1",
+   "time_marker": "",
+   "event": "凌安决定前往百草堂，苏清婉同行",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 22,
+   "chunk_id": "ch031",
+   "time_marker": "",
+   "event": "凌安询问苏清婉的伤势与修为",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 23,
+   "chunk_id": "ch031",
+   "time_marker": "",
+   "event": "苏清婉放下圣女矜持，对凌安生出信赖",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 24,
+   "chunk_id": "ch031",
+   "time_marker": "",
+   "event": "两人以道友之礼结伴同行",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 25,
+   "chunk_id": "ch031",
+   "time_marker": "",
+   "event": "凌安察觉苏清婉根基深厚、来历不凡",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 26,
+   "chunk_id": "ch033",
+   "time_marker": "",
+   "event": "飞舟驶入百草堂地界，凌安与苏清婉来到此地",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 27,
+   "chunk_id": "ch033",
+   "time_marker": "",
+   "event": "小白猫意外吃掉丹药，苏清婉以玉髓造化丹赔偿",
+   "characters": [
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 28,
+   "chunk_id": "ch033",
+   "time_marker": "",
+   "event": "白芷因吃下丹药开智，获得人类能听懂的能力",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 29,
+   "chunk_id": "ch033",
+   "time_marker": "",
+   "event": "温长老指出收丹是炼丹的生死关，女修弟子瓶颈松动",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 30,
+   "chunk_id": "ch033",
+   "time_marker": "",
+   "event": "凌安亲手炼丹成功，证明天赋极高",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 31,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "凌安炼制出中等品质丹药",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 32,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "凌安以自身灵力温养药材，炼成精丹",
+   "characters": [
+    "凌安"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 33,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "白芷询问凌安对苏清婉的态度",
+   "characters": [
+    "凌安",
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 34,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "苏清婉整理行装正式辞行",
+   "characters": [
+    "苏清婉"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 35,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "两人在老槐树下告别",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 36,
+   "chunk_id": "ch037",
+   "time_marker": "",
+   "event": "凌安遇见楚灵均，受邀同往碧水阁",
+   "characters": [
+    "凌安",
+    "楚灵均"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "凌安": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒在寒玉洞中生下凌安",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒携子隐居，教凌安语言与步履",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌安首次称母亲为“娘亲”，母子关系确立",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒带凌安回到凡人故乡镇子",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 7,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "凌安通过触碰手背解除奴印控制",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "苏清婉知晓凌安姓名，首次露出惊讶与喜爱之情",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch007-2",
+    "time_marker": "",
+    "event": "凌清寒亲自照料凌安起居",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 12,
+    "chunk_id": "ch007-2",
+    "time_marker": "",
+    "event": "凌安开始独自修炼，修为渐长",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌安身高超过凌清寒",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 15,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌清寒告知修为差距，勉励凌安勤修",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 16,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌安决定收养狐妖白芷，凌清寒默许",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "凌安决定首次独自出远门",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 19,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "凌安抵达青云门，苏清婉表明身份",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 21,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "凌安决定前往百草堂，苏清婉同行",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 22,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "凌安询问苏清婉的伤势与修为",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 23,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "苏清婉放下圣女矜持，对凌安生出信赖",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 25,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "凌安察觉苏清婉根基深厚、来历不凡",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch033",
+    "time_marker": "",
+    "event": "飞舟驶入百草堂地界，凌安与苏清婉来到此地",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 30,
+    "chunk_id": "ch033",
+    "time_marker": "",
+    "event": "凌安亲手炼丹成功，证明天赋极高",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 31,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "凌安炼制出中等品质丹药",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 32,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "凌安以自身灵力温养药材，炼成精丹",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 33,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "白芷询问凌安对苏清婉的态度",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 36,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "凌安遇见楚灵均，受邀同往碧水阁",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "凌清寒": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒在寒玉洞中生下凌安",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒携子隐居，教凌安语言与步履",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "凌清寒带凌安回到凡人故乡镇子",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "凌清寒降临天玄宗，苏清鸢恭敬称其为宗祖",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch007-2",
+    "time_marker": "",
+    "event": "凌清寒亲自照料凌安起居",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch007-2",
+    "time_marker": "",
+    "event": "凌清寒单挑四名邪修，首次展示寒霜诀法术",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌安身高超过凌清寒",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 14,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌清寒修为重回巅峰，神魂伤痕痊愈",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 15,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌清寒告知修为差距，勉励凌安勤修",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 16,
+    "chunk_id": "ch017",
+    "time_marker": "",
+    "event": "凌安决定收养狐妖白芷，凌清寒默许",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "苏清鸢": [
+   {
+    "seq": 5,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "凌清寒降临天玄宗，苏清鸢恭敬称其为宗祖",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "苏清婉": [
+   {
+    "seq": 6,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "邪修发动困神夺心大阵，苏清婉被奴印控制",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch006-1",
+    "time_marker": "",
+    "event": "苏清婉知晓凌安姓名，首次露出惊讶与喜爱之情",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 18,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "苏清婉被委派去青云门镇守",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 19,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "凌安抵达青云门，苏清婉表明身份",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 20,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "苏清婉以玉符逼退墨屠",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 21,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "凌安决定前往百草堂，苏清婉同行",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 22,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "凌安询问苏清婉的伤势与修为",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 23,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "苏清婉放下圣女矜持，对凌安生出信赖",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 25,
+    "chunk_id": "ch031",
+    "time_marker": "",
+    "event": "凌安察觉苏清婉根基深厚、来历不凡",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch033",
+    "time_marker": "",
+    "event": "飞舟驶入百草堂地界，凌安与苏清婉来到此地",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 27,
+    "chunk_id": "ch033",
+    "time_marker": "",
+    "event": "小白猫意外吃掉丹药，苏清婉以玉髓造化丹赔偿",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 33,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "白芷询问凌安对苏清婉的态度",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 34,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "苏清婉整理行装正式辞行",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "墨屠": [
+   {
+    "seq": 20,
+    "chunk_id": "ch018-1",
+    "time_marker": "",
+    "event": "苏清婉以玉符逼退墨屠",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "楚灵均": [
+   {
+    "seq": 36,
+    "chunk_id": "ch037",
+    "time_marker": "",
+    "event": "凌安遇见楚灵均，受邀同往碧水阁",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ]
+ }
 }

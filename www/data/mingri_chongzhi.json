@@ -4097,5 +4097,871 @@
    "canonical_truth": "钟承应严格按档案记载回答，不得编造与角色背景无关的细节",
    "prompt_injection_rule": "当角色被问及具体往事时，钟承必须严格按角色档案记载回答，不得编造细节；若档案中无记载，应回避或诚实说明不记得。"
   }
- ]
+ ],
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "江逾白强推母亲导致时间重置，首次体验循环机制",
+   "characters": [
+    "江逾白"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "拦下陆宇改变去向，意外撞见外卖车事故",
+   "characters": [
+    "陆宇"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "江逾白亲吻顾云澜，表达对母亲的情感",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch004",
+   "time_marker": "",
+   "event": "顾云澜确认江逾白记得循环，情绪激动进行惩罚",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch004",
+   "time_marker": "",
+   "event": "江逾白牺牲挡护，顾云澜自杀送死",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch004",
+   "time_marker": "",
+   "event": "顾云澜重生发现江逾白存活，确认循环规则",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch009",
+   "time_marker": "",
+   "event": "顾云澜阐述循环规则，两人规划逮捕计划",
+   "characters": [
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch009",
+   "time_marker": "",
+   "event": "江逾白成功反击顾云澜，获得主动权",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch009",
+   "time_marker": "",
+   "event": "母子关系的性关系确立，顾云澜接受并主动参与",
+   "characters": [
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch021",
+   "time_marker": "",
+   "event": "江逾白发现顾云澜神秘消失，房间空无一人",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 11,
+   "chunk_id": "ch021",
+   "time_marker": "",
+   "event": "江逾白穿着睡衣闯入环球中心大楼求见顾云澜",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 12,
+   "chunk_id": "ch021",
+   "time_marker": "",
+   "event": "顾云澜亲自出现并揭示江逾白身份",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 13,
+   "chunk_id": "ch021",
+   "time_marker": "",
+   "event": "顾云澜透露循环可能是人为的时空物理研究导致",
+   "characters": [
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 14,
+   "chunk_id": "ch025",
+   "time_marker": "",
+   "event": "江逾白宣布自己是国家神秘事件调查总局特别行动员",
+   "characters": [
+    "江逾白"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 15,
+   "chunk_id": "ch025",
+   "time_marker": "",
+   "event": "江逾白发现并没收手枪，控制局势",
+   "characters": [
+    "江逾白"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 16,
+   "chunk_id": "ch025",
+   "time_marker": "",
+   "event": "王虎指认刺杀者钟承，揭露真正执行者",
+   "characters": [
+    "王虎",
+    "钟承"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 17,
+   "chunk_id": "ch025",
+   "time_marker": "",
+   "event": "顾云澜阻止江逾白处决钟承，关系转折",
+   "characters": [
+    "江逾白",
+    "钟承",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 18,
+   "chunk_id": "ch029",
+   "time_marker": "",
+   "event": "沈博士检测到循环能量衰减，暗示循环可能结束",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 19,
+   "chunk_id": "ch029",
+   "time_marker": "",
+   "event": "江逾白与顾云澜发生激烈亲密行为，权力结构变化",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 20,
+   "chunk_id": "ch029",
+   "time_marker": "",
+   "event": "江逾白威胁王虎，王虎态度转变",
+   "characters": [
+    "江逾白",
+    "王虎"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 21,
+   "chunk_id": "ch029",
+   "time_marker": "",
+   "event": "顾云澜否决轮流躺平的规矩",
+   "characters": [
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 22,
+   "chunk_id": "ch041",
+   "time_marker": "",
+   "event": "江逾白挑衅怀疑卧室凉意，制造桌子动了一下的幻觉",
+   "characters": [
+    "江逾白"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 23,
+   "chunk_id": "ch041",
+   "time_marker": "",
+   "event": "顾云澜误信桌子动了，慌乱抱住江逾白",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 24,
+   "chunk_id": "ch041",
+   "time_marker": "",
+   "event": "顾云澜被江逾白触碰到臀部后情绪失控，发生亲密行为",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 25,
+   "chunk_id": "ch041",
+   "time_marker": "",
+   "event": "顾云澜提议带江逾白去某个地方，江逾白跟随去卧室",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 26,
+   "chunk_id": "ch043",
+   "time_marker": "",
+   "event": "顾云澜阻止江逾白查看信封，按在引擎盖上遮蔽",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 27,
+   "chunk_id": "ch043",
+   "time_marker": "",
+   "event": "母子骑机车冲向十字路口，象征性穿越死亡之地",
+   "characters": [],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 28,
+   "chunk_id": "ch043",
+   "time_marker": "",
+   "event": "钟承现身于江滩大桥，被江逾白炸裂跑车置之不理",
+   "characters": [
+    "江逾白",
+    "钟承"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 29,
+   "chunk_id": "ch043",
+   "time_marker": "",
+   "event": "江逾白试探抚摸顾云澜母亲之手，被反手拍打警告",
+   "characters": [
+    "江逾白",
+    "顾云澜"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "江逾白": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "江逾白强推母亲导致时间重置，首次体验循环机制",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "江逾白亲吻顾云澜，表达对母亲的情感",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "顾云澜确认江逾白记得循环，情绪激动进行惩罚",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "江逾白牺牲挡护，顾云澜自杀送死",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "顾云澜重生发现江逾白存活，确认循环规则",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch009",
+    "time_marker": "",
+    "event": "江逾白成功反击顾云澜，获得主动权",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "江逾白发现顾云澜神秘消失，房间空无一人",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 11,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "江逾白穿着睡衣闯入环球中心大楼求见顾云澜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 12,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "顾云澜亲自出现并揭示江逾白身份",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 14,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "江逾白宣布自己是国家神秘事件调查总局特别行动员",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 15,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "江逾白发现并没收手枪，控制局势",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "顾云澜阻止江逾白处决钟承，关系转折",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 19,
+    "chunk_id": "ch029",
+    "time_marker": "",
+    "event": "江逾白与顾云澜发生激烈亲密行为，权力结构变化",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 20,
+    "chunk_id": "ch029",
+    "time_marker": "",
+    "event": "江逾白威胁王虎，王虎态度转变",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 22,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "江逾白挑衅怀疑卧室凉意，制造桌子动了一下的幻觉",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 23,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜误信桌子动了，慌乱抱住江逾白",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 24,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜被江逾白触碰到臀部后情绪失控，发生亲密行为",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 25,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜提议带江逾白去某个地方，江逾白跟随去卧室",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "顾云澜阻止江逾白查看信封，按在引擎盖上遮蔽",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 28,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "钟承现身于江滩大桥，被江逾白炸裂跑车置之不理",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 29,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "江逾白试探抚摸顾云澜母亲之手，被反手拍打警告",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "陆宇": [
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "拦下陆宇改变去向，意外撞见外卖车事故",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   }
+  ],
+  "顾云澜": [
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "江逾白亲吻顾云澜，表达对母亲的情感",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "顾云澜确认江逾白记得循环，情绪激动进行惩罚",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "江逾白牺牲挡护，顾云澜自杀送死",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch004",
+    "time_marker": "",
+    "event": "顾云澜重生发现江逾白存活，确认循环规则",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 7,
+    "chunk_id": "ch009",
+    "time_marker": "",
+    "event": "顾云澜阐述循环规则，两人规划逮捕计划",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 8,
+    "chunk_id": "ch009",
+    "time_marker": "",
+    "event": "江逾白成功反击顾云澜，获得主动权",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch009",
+    "time_marker": "",
+    "event": "母子关系的性关系确立，顾云澜接受并主动参与",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 10,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "江逾白发现顾云澜神秘消失，房间空无一人",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 11,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "江逾白穿着睡衣闯入环球中心大楼求见顾云澜",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 12,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "顾云澜亲自出现并揭示江逾白身份",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch021",
+    "time_marker": "",
+    "event": "顾云澜透露循环可能是人为的时空物理研究导致",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "顾云澜阻止江逾白处决钟承，关系转折",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 19,
+    "chunk_id": "ch029",
+    "time_marker": "",
+    "event": "江逾白与顾云澜发生激烈亲密行为，权力结构变化",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 21,
+    "chunk_id": "ch029",
+    "time_marker": "",
+    "event": "顾云澜否决轮流躺平的规矩",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 23,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜误信桌子动了，慌乱抱住江逾白",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 24,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜被江逾白触碰到臀部后情绪失控，发生亲密行为",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 25,
+    "chunk_id": "ch041",
+    "time_marker": "",
+    "event": "顾云澜提议带江逾白去某个地方，江逾白跟随去卧室",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 26,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "顾云澜阻止江逾白查看信封，按在引擎盖上遮蔽",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 29,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "江逾白试探抚摸顾云澜母亲之手，被反手拍打警告",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "王虎": [
+   {
+    "seq": 16,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "王虎指认刺杀者钟承，揭露真正执行者",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 20,
+    "chunk_id": "ch029",
+    "time_marker": "",
+    "event": "江逾白威胁王虎，王虎态度转变",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "钟承": [
+   {
+    "seq": 16,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "王虎指认刺杀者钟承，揭露真正执行者",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch025",
+    "time_marker": "",
+    "event": "顾云澜阻止江逾白处决钟承，关系转折",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 28,
+    "chunk_id": "ch043",
+    "time_marker": "",
+    "event": "钟承现身于江滩大桥，被江逾白炸裂跑车置之不理",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ]
+ }
 }

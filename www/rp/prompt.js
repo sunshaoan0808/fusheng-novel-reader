@@ -125,10 +125,14 @@ function stagedVal(fields, n, st){
 
 /* 2026-12-16 人物级关键事件: 由蒸馏 char_events 挂在 card._charEvents(带 chunk/stage),
  * 在【背景】段后附"关键事件"列表(标前期/中期/后期, 只作前情参考, 不提前揭底)。 */
-function keyEventsText(card){
+function keyEventsText(card, stage){
   try{
     var evs = card && card._charEvents;
     if(!Array.isArray(evs) || !evs.length) return "";
+    /* 2026-12-16 阶段门: 默认只给前期事件; 有章进度时按 current stage 向上放开 */
+    var lim = STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 0;
+    evs = evs.filter(function(e){ return !e || STAGE_RANK_KE[e.stage] == null || STAGE_RANK_KE[e.stage] <= lim; });
+    if(!evs.length) return "";
     var lab = {early: "前期", mid: "中期", late: "后期"};
     var rows = evs.slice(0, 8).map(function(e){
       return "- " + (lab[e.stage] ? "[" + lab[e.stage] + "] " : "") +
@@ -138,7 +142,26 @@ function keyEventsText(card){
     return "\n关键事件（来自蒸馏时间线，仅作前情参考，不要提前揭底）：\n" + rows.join("\n");
   }catch(e){ return ""; }
 }
-function renderFields(card, names){
+/* 2026-12-16 阶段门(生平): 按 life_timeline 文本里的 chNNN 引用切成段, 只保留 <= 当前阶段的段,
+ * 并剥掉"含终局剧透"提示语; stage 缺省/late 原样返回(档案页仍看全文)。 */
+var STAGE_RANK_KE = {early: 0, mid: 1, late: 2};
+function lifeTimelineAt(text, stage){
+  var s = String(text == null ? "" : text);
+  if(!stage || STAGE_RANK_KE[stage] == null || stage === "late") return s;
+  s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
+  var re = /ch(\d{1,4})/g, m, maxCh = 0;
+  while((m = re.exec(s))) maxCh = Math.max(maxCh, parseInt(m[1], 10));
+  if(!maxCh) return s;
+  var lim = stage === "early" ? Math.floor(maxCh * 0.33) : Math.floor(maxCh * 0.66);
+  var segs = s.split(/(?=ch\d)/), keep = [];
+  segs.forEach(function(seg, idx){
+    var mm = seg.match(/ch(\d+)/);
+    if(!mm){ if(idx === 0) keep.push(seg); return; }
+    if(parseInt(mm[1], 10) <= lim) keep.push(seg);
+  });
+  return keep.join("").replace(/[；;、\s]+$/g, "").trim();
+}
+function renderFields(card, names, stage){
   var out = [];
   var fields = (card && card.fields) || {};
   names.forEach(function(n){
@@ -162,6 +185,7 @@ function renderFields(card, names){
       return;
     }
     var v = val(fields[n]);
+    if(n === "life_timeline" && v) v = lifeTimelineAt(v, stage);
     if(v) out.push("- " + label + "：" + v);
   });
   return out.join("\n");
@@ -547,6 +571,7 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  var __keStage = ctx.keyEventsStage || "early";
   var maxCtx = budget.maxContext || 8192;
   var reserve = budget.response || 512;
   var priming = budget.priming || 200;
@@ -597,7 +622,7 @@ function buildMessages(card, ctx, budget){
   /* S-5 按卡文风档 */
   add("flair", flairInstr(card.flair));
   add("narrator", NARRATOR_INSTR);
-  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core))
+  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage)
     + lorePlacedText(loreRes, "core"));
   /* P0-1: memory 段走三池预算 (RP_MEM.renderBudgeted); 退化路径用 ctx.memory 纯文本 */
   var memBudget = (budget && budget.memBudget) || 1000;
@@ -619,13 +644,13 @@ function buildMessages(card, ctx, budget){
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
-  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech));
+  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
-  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance));
+  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage));
   add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
-  add("background", "【背景】\n" + renderFields(card, LAYERS.background) +
-    keyEventsText(card) +
+  add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage) +
+    keyEventsText(card, __keStage) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
@@ -657,8 +682,8 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
-    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance);
-    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech);
+    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage);
+    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage);
     var __examplesText = __bpOff("examples") ? ""
       : (buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
     var parts = {
@@ -674,7 +699,7 @@ function buildMessages(card, ctx, budget){
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
-        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core)) + lorePlacedText(loreRes, "core"),
+        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage) + lorePlacedText(loreRes, "core"),
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         ctx.emotionText || "",
@@ -690,7 +715,7 @@ function buildMessages(card, ctx, budget){
       charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
         __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
       scenario: __bpOff("background") ? ""
-        : ("【背景】\n" + renderFields(card, LAYERS.background) + keyEventsText(card) +
+        : ("【背景】\n" + renderFields(card, LAYERS.background, __keStage) + keyEventsText(card, __keStage) +
           (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background")),
       examples: __examplesText,
       /* 世界书槽位在 pList 建好后按预设实际 marker 决定（见下方接线），
