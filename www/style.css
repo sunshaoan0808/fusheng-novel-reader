@@ -1262,6 +1262,8 @@ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow
   border:1px solid var(--line); border-radius:var(--r); overflow:hidden; cursor:pointer;
   background:var(--card); box-shadow:var(--shadow);
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+  /* 选角页瘦身（2026-12-16，同我的页口径）：50 张卡屏外跳过布局/绘制，滚到再渲染 */
+  content-visibility:auto; contain-intrinsic-block-size:auto 420px;
 }
 .charcard:active{transform:var(--press-lg); border-color:var(--gold-deep);}
 /* P1-14：整卡可点却不可聚焦 —— div[onclick] 对键盘和读屏都是死的。
