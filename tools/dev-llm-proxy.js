@@ -23,7 +23,7 @@ function cpaCfg(){
   }catch(e){ return null; }
 }
 
-const tag = '<script>(function(){try{var c={base:location.origin+"/__dev/llm/v1",key:"server-proxy",model:"deepseek-v4.1-flash"};localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));}catch(e){}})();</script>';
+const tag = '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key="server-proxy";c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey="server-proxy";c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens)r.respTokens=4000;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
 
 function handle(req, res, url){
   if(req.method === 'OPTIONS'){
