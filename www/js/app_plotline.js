@@ -167,7 +167,25 @@ const bundledPlotFor = (runId, name)=>{
 const bundledPlot = ()=>{
   const names = CHAT.mode==="group" ? (CHAT.members||[]) : [CHAT.name];
   const parts = [];
-  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(o); }
+  /* 2026-12-16 章节门: 只保留 当前章及之前 section 标题对应的"· 标题：剧情"行(默认第1章) */
+  const cutPlot = (text)=>{
+    try{
+      const run = (window.__DATA__.runs||{})[CHAT.runId] || {};
+      const secs = run.sections || [];
+      if(!secs.length || !text) return text;
+      const ci = Math.max(0, (typeof getChapterIdx === "function" ? getChapterIdx() : -1));
+      const titles = secs.slice(0, ci + 1).map(s => String((s && s.title) || "").trim()).filter(Boolean);
+      const lines = String(text).split("\n");
+      return lines.filter((ln, i) => {
+        if(i < 2) return true;
+        const m = ln.match(/^·\s*([^：:]+)[：:]/);
+        if(!m) return true;
+        const t = m[1].trim();
+        return titles.some(x => x === t || x.indexOf(t) >= 0 || t.indexOf(x) >= 0);
+      }).join("\n");
+    }catch(e){ return text; }
+  };
+  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(cutPlot(o)); }
   return parts.join("\n\n");
 };
 const activePlotOutline = ()=>{

@@ -557,7 +557,7 @@ function userLore(runId, name){
    蒸馏 run 的 run.worldbook → 导入卡自带的 character_book 条目 → 用户自建条目。
    去重按 title+content (同 traverse.js:386 的做法): synthRunFor 给导入卡合成的
    run.worldbook 就是卡自带世界书, 与 card.worldbook 是同一批条目, 不去重会双份进 prompt。 */
-function promptWorldbook(run, runId, card, name){
+function promptWorldbook(run, runId, card, name, gateCi){
   /* 用户自建条目排最前: normalizeAll 在全表无老式条目时不重排、按拼接序
    * 定 priority, 蒸馏/卡条目在场时则由 userLore 的高带 priority 保证优先;
    * 去重同题同文时也保留用户那份 (用户改过的为准)。 */
@@ -567,6 +567,16 @@ function promptWorldbook(run, runId, card, name){
     var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 200);
     if(!seen[k]){ seen[k] = 1; out.push(e); }
   });
+  /* 2026-12-16 章节锁: 只留 trigger_keywords/title 在当前章及之前段落文本里出现过的条目 */
+  if(typeof gateCi === "number" && gateCi >= 0 && run && Array.isArray(run.sections) && run.sections.length){
+    var known = run.sections.slice(0, Math.min(run.sections.length, gateCi + 1)).map(function(s){
+      return [s.title || "", s.summary || "", (s.key_events || []).join(" ")].join(" ");
+    }).join(" ");
+    out = out.filter(function(e){
+      var kws = (e.trigger_keywords || []).concat([e.title || ""]);
+      return kws.some(function(k){ return k && String(k).trim() && known.indexOf(String(k).trim()) >= 0; });
+    });
+  }
   return out;
 }
 /* prompt 的 run 兜底 (B4): 非蒸馏 runId (imported/custom 等) 在 window.__DATA__.runs 里
@@ -1283,13 +1293,35 @@ async function temporalFor(storyKey, card, novel, h){
 /* P0-3: 人物弧光 prompt 段 (无弧光卡返回空字符串, 注入层自行跳过)
  * 2026-09-30 修: 形参顺序与三处调用点 (runId, name, card) 对齐;
  * 之前定义为 (card, runId) 导致 renderArcPrompt 拿到字符串 card, 弧光恒为空。 */
-function arcTextFor(runId, name, card){
+function arcTextFor(runId, name, card, cut){
   try{
-    if(typeof RP_ARC !== "undefined" && RP_ARC.renderArcPrompt)
-      return RP_ARC.renderArcPrompt(card, runId) || "";
+    if(typeof RP_ARC !== "undefined" && RP_ARC.renderArcPrompt){
+      var t = RP_ARC.renderArcPrompt(card, runId) || "";
+      /* 2026-12-16 章节门: 弧光 起/转/合 的 [chNNN] 引文按 cut 裁; 锁章时不给"当前阶段"行(通常指后期) */
+      if(typeof cut === "number" && t){
+        if(typeof RP_PROMPT !== "undefined" && RP_PROMPT.gateByCitations) t = RP_PROMPT.gateByCitations(t, cut);
+        t = t.split("\n").filter(function(l){ return l.indexOf("当前阶段") < 0; }).join("\n").trim();
+        if(t && t.replace(/[合起转\s【】人物弧光·:：—[\]a-zA-Z0-9]/g, "").length < 2) t = "";
+      }
+      return t;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "";
 }
+/* 2026-12-16 关系门: 只保留 valid_chapters 起点 <= cut 的关系(无章节标记的放行) */
+function relationsAt(run, cut){
+  var rels = (run && run.relations) || [];
+  if(typeof cut !== "number" || !Array.isArray(rels)) return rels;
+  return rels.filter(function(r){
+    if(!r) return false;
+    var vc = r.valid_chapters || [];
+    if(!vc.length) return true;
+    var mn = 9999;
+    vc.forEach(function(x){ var n = chunkNumOf2(x); if(n && n < mn) mn = n; });
+    return mn === 9999 || mn <= cut;
+  });
+}
+function chunkNumOf2(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 /* 角色变化三期: 选段时按阶段解析卡 + 阶段段文本; 未选段原样返回(零回归)
  * 走剧本整改三 (2026-12-01): 未手动选段时, 章节进度 (opts.chapterIdx) 自动
  * 推导阶段 (effectiveSel: 手动 > 自动 > 无); 手动选段行为与三期完全一致 */
@@ -1319,7 +1351,8 @@ function stageTextFor(runId, name, card, autoCtx){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 四期目标线（单聊）：深层目标 + 驱动，作为人物暗线注入（无幕门控） */
   try{
-    if(typeof RP_SCHEME !== "undefined"){
+    var __lockedCi = autoCtx && typeof autoCtx.chapterIdx === "number" ? autoCtx.chapterIdx : -1;
+    if(typeof RP_SCHEME !== "undefined" && __lockedCi < 0){
       var sc = RP_SCHEME.forActor(runId, name, null);
       if(sc && sc.goal)
         t += (t ? "\n" : "") + "【人物图谋】" + name + "的深层目标：" + sc.goal
@@ -1554,7 +1587,7 @@ async function send(runId, name, text, opts){
         function(c, ms, t){ return chatWithSignal(c, ms, t, sig); });
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var arcText = arcTextFor(runId, name, card); // PPA 对齐依据复用, 避免重复计算
+  var arcText = arcTextFor(runId, name, card, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); // PPA 对齐依据复用, 避免重复计算
   /* 方向二：画像动态检索（零 LLM，失败不打断；命中明细见 window.__lastPortrait） */
   var portEnrich = {text:"", hits:[], banned:[]};
   var favTier = null;
@@ -1562,12 +1595,13 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
+    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
@@ -1923,17 +1957,18 @@ async function regenerate(runId, name, opts){
         function(c, ms, t){ return chatWithSignal(c, ms, t, sig); });
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var arcTextRe = arcTextFor(runId, name, card);
+  var arcTextRe = arcTextFor(runId, name, card, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var budgetRe = opts.budget || {};
   try{ if(!budgetRe.stPreset && typeof resolveStPreset === "function") budgetRe.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, name) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
+    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: regenPrompt, /* 旧骰签保留，用户本轮改写思路独立叠加 */
     history: mapHistory(h.slice(0, upto)),
@@ -2171,15 +2206,16 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist);
   var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-  var arcTextSpk = arcTextFor(runId, speaker, activeCard);
+  var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, run.relations, speaker) : run.relations),
+    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : null), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
     memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
+    chapterLocked: !!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(regenHist),
