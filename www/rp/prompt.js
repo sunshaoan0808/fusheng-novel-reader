@@ -158,17 +158,27 @@ function gateByCitations(text, cut){
   var s = String(text == null ? "" : text);
   if(typeof cut !== "number") return s;
   if(!/ch\d+/.test(s)) return s;
-  var segs = s.replace(/([；;。])/g, "$1\n").split("\n");
-  var kept = [], seen = false;
-  segs.forEach(function(seg){
-    var ms = seg.match(/ch(\d+)/g);
-    if(!ms){ if(!seen && seg.trim()) kept.push(seg); return; }
-    seen = true;
-    var mx = 0;
-    ms.forEach(function(x){ mx = Math.max(mx, parseInt(String(x).replace(/[^0-9]/g, ""), 10)); });
-    if(mx <= cut) kept.push(seg);
+  var out = [];
+  s.split("\n").forEach(function(line){
+    var ms = line.match(/ch(\d+)/g);
+    if(!ms){ out.push(line); return; }
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut){ out.push(line); return; }
+    /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘])\s*/.test(line)) return;
+    var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
+    var kept = [], seen = false;
+    segs.forEach(function(seg){
+      var m2 = seg.match(/ch(\d+)/g);
+      if(!m2){ if(!seen && seg.trim()) kept.push(seg); return; }
+      seen = true;
+      var mxx = 0; m2.forEach(function(x){ mxx = Math.max(mxx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if(mxx <= cut) kept.push(seg);
+    });
+    var lo = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(lo) out.push(lo);
   });
-  return kept.join("").replace(/[；;、\s]+$/g, "").trim();
+  return out.join("\n").trim();
 }
 function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function lifeTimelineAt(text, stage, cut, card){
@@ -226,10 +236,14 @@ function renderFields(card, names, stage, cut){
        * post==flat, 去重会把(身后)标签吃掉 —— 模型就把临终病容当日常外貌。
        * 生死轴的标签本身就是信息, 永不压成无标签行。 */
       var flat = val(fields[n]);
+      if(flat && n === "life_timeline" && typeof cut === "number") flat = lifeTimelineAt(flat, stage, cut, card);
+      else if(flat) flat = gateByCitations(flat, cut);
       var lifeOnly = staged.length === 1 && (staged[0].stage === "pre" || staged[0].stage === "post");
-      if(!lifeOnly && staged.length === 1 && staged[0].text === flat) { out.push("- " + label + "：" + flat); return; }
+      var st0 = staged.length === 1 ? gateByCitations(staged[0].text, cut) : "";
+      if(!lifeOnly && staged.length === 1 && st0 === flat) { if(flat) out.push("- " + label + "：" + flat); return; }
       staged.forEach(function(s){
-        out.push("- " + label + "（" + STAGE_LABEL[s.stage] + "）：" + s.text);
+        var tx = gateByCitations(s.text, cut);   /* 2026-12-16 阶段变体同样过引文门(外貌后期/他人印象身后) */
+        if(tx) out.push("- " + label + "（" + STAGE_LABEL[s.stage] + "）：" + tx);
       });
       return;
     }
@@ -274,7 +288,7 @@ function exampleLabels(text, name){
  *  2) 轮次顺序原样保留(exampleBlocks 侧修复, 旧解析按说话人分桶会把"角色先开口"的块重排成
  *     "角色在回答自己还没听到的话");
  *  3) 段头给图例, 钉死"用户"=玩家、"角色名"=角色, 免得与正文第二人称"你"抢指代。 */
-function buildExamples(card, name, budgetTokens){
+function buildExamples(card, name, budgetTokens, cut){
   var parts = ["【对话示例】「用户：」是玩家说的话，「" + name + "：」是" + name + "说的话；" +
                "按卡片原文的轮次展示，学语气，不要复读句子。"];
   var used = estTokens(parts[0]);
@@ -291,6 +305,7 @@ function buildExamples(card, name, budgetTokens){
     var turns = (blocks[i] && blocks[i].turns) || [];
     var blk = turns.map(function(t){
       var txt = String((t && t.text) || "").trim();
+      if(cut != null) txt = gateByCitations(txt, cut);   /* 2026-12-16 示例对话同门控 */
       if(!txt) return "";
       return (t.who === "char" ? name : "用户") + "：" + txt.slice(0, t.who === "char" ? 300 : 200);
     }).filter(Boolean).join("\n");
@@ -300,6 +315,7 @@ function buildExamples(card, name, budgetTokens){
     /* 旧卡回退: typical_lines 是孤立台词, 不虚构用户问句 */
     var greet = String((card && card.greeting) || "").trim();
     var lines = itemsOf(card, "typical_lines").filter(function(l){
+      if(cut != null) l = gateByCitations(l, cut);
       return l && l !== greet && l.length <= 400;
     }).slice(0, 3);
     if(lines.length){
@@ -312,6 +328,7 @@ function buildExamples(card, name, budgetTokens){
   /* 卡片自带示例对话: 原文照进(顺序天然正确), 只把说话人标签换成与上文同一套; 与 mes_example
      常是同一段, 同文去重 */
   var extra = String((card && card.exampleDialogue) || "").trim();
+  if(extra && cut != null) extra = gateByCitations(extra, cut);
   if(extra){
     var labeled = exampleLabels(extra, name).slice(0, 800);
     if(labeled && parts.join("\n").indexOf(labeled) < 0){
@@ -701,7 +718,7 @@ function buildMessages(card, ctx, budget){
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
   add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage, __keCut));
-  add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
+  add("examples", buildExamples(card, name, 600, __keCut) + lorePlacedText(loreRes, "examples"));
   add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) +
     keyEventsText(card, __keStage, __keCut) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
@@ -738,7 +755,7 @@ function buildMessages(card, ctx, budget){
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
-      : (buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
+      : (buildExamples(card, name, 600, __keCut) + lorePlacedText(loreRes, "examples"));
     var parts = {
       persona: ctx.persona ? "【玩家人设】\n" + ctx.persona : "",
       /* 2026-12-12 P0: 经典路径的 scene(pri 5.5)/tags(8)/ooc(9) 三段此前
