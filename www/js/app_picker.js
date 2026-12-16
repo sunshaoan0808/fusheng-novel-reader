@@ -213,6 +213,9 @@ function __barSamplerTick(){
        * __barSampledST 清空、100ms 定时器永远转，退到书架/设置后仍在空跑。 */
       __barSampledST = null; stopBarSampler(); return;
     }
+    /* 转场治理（移植自主仓 feat/chat-transition-work）：进场首帧前 #chatlog 为空，
+     * 此时读 scrollTop 会强制整页同步布局（CPU x6 实测 ~300ms）；空日志无可采样，跳过。 */
+    if(l.children && l.children.length === 0) return;
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
     if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }

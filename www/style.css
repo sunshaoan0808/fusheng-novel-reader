@@ -608,6 +608,8 @@ body.chatmode #app{ background:var(--bg); }
   display:flex; flex-direction:column; padding:18px 16px calc(18px + env(safe-area-inset-bottom));
   overflow-y:auto;
 }
+/* 转场性能：关闭态抽屉 ~260 节点仍参与样式/布局；跳过其子树渲染，打开(.on)即恢复，不影响滑入过渡。 */
+.drawer:not(.on){ content-visibility:hidden; }
 .drawer.on{ transform:none; }
 .drawer h3{ font-family:var(--serif); font-size:calc(15px * var(--fs)); color:var(--gold-soft); letter-spacing:.1em; margin:18px 0 8px; }
 .drawer h3:first-child{ margin-top:0; }
@@ -2025,6 +2027,10 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
 }
 #asst_fab.away{ --fab-o:0; --fab-s:.6; --fab-pe:none; }
+/* 转场性能：悬浮球在聊天页/滚动中只是 opacity 隐藏，内部 SVG 无限呼吸动画仍在每帧
+ * 触发样式/绘制；隐藏态暂停动画，避免进聊天首帧被它拖住。 */
+body.chatmode:not(.immersive) #asst_fab .asst-logo *,
+#asst_fab.away .asst-logo *{ animation-play-state:paused; }
 /* P0-2：实测聊天输入栏 113px 高、「发送」键在 y=653..697，悬浮球无论放
    bottom:80 还是 132 都会压住它（也压住 y=596 的「回到底部」）。
    规则：输入栏可见时球让位，输入栏收起（immersive）时球回到底部 ——
@@ -2488,6 +2494,23 @@ body.chatmode.bars-scrolling #scenbar.scenbar{ background:color-mix(in srgb, var
 body.chatmode.bars-scrolling .chatbar{ background:var(--barbg-bar, rgba(16,14,11,.92)); }
 body.chatmode.bars-scrolling .immstrip{ background:var(--scrim-pill-strong); }
 body.chatmode.bars-light.bars-scrolling .immstrip{ background:var(--bar-paper-light-2); }
+/* 转场治理（移植自主仓 feat/chat-transition-work）：进聊天首帧窗口临时降级毛玻璃/背景呼吸
+ * （与滚动降级同款纸面），400ms 后由 JS 摘 chat-entering 恢复。 */
+body.chatmode.chat-entering .chathead,
+body.chatmode.chat-entering #simbar.simbar,
+body.chatmode.chat-entering #scenbar.scenbar,
+body.chatmode.chat-entering .chatbar,
+body.chatmode.chat-entering .immstrip{
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+}
+body.chatmode.chat-entering .chathead,
+body.chatmode.chat-entering #simbar.simbar,
+body.chatmode.chat-entering #scenbar.scenbar{ background:color-mix(in srgb, var(--bg) 94%, transparent); }
+body.chatmode.chat-entering .chatbar{ background:var(--barbg-bar, rgba(16,14,11,.92)); }
+body.chatmode.chat-entering .immstrip{ background:var(--scrim-pill-strong); }
+body.chatmode.bars-light.chat-entering .immstrip{ background:var(--bar-paper-light-2); }
+body.chatmode.chat-entering .chatbg .bglayer,
+body.chatmode.chat-entering .chatbg .bgchar{ animation:none !important; }
 /* 合成层提示：只给滚动中的栏位（动完由 bars-scrolling 摘除）；背景层常驻
    will-change 已被既有回归 test_motion 禁止（长期占层），不在此恢复。 */
 body.chatmode.bars-scrolling .chathead,

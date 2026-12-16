@@ -892,6 +892,13 @@ try{
       try{ (typeof window.rpTip==="function") ? window.rpTip(_tip, 2400) : _tip(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1500);
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 转场治理（移植自主仓 feat/chat-transition-work）：进场窗口临时摘顶/底栏 backdrop-filter
+ * 与背景呼吸动画，400ms 后恢复（避免毛玻璃在呼吸背景上做首帧重采样）。 */
+try{
+  document.body.classList.add("chat-entering");
+  if(window.__chatEnterT) clearTimeout(window.__chatEnterT);
+  window.__chatEnterT = setTimeout(()=>{ try{ document.body.classList.remove("chat-entering"); }catch(e){} }, 400);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 view.innerHTML = `
 ${chatBgHTML()}
 <div class="chathead" id="chathead">

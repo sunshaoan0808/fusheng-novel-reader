@@ -917,7 +917,9 @@ return __sep + `<div class="msg${newMids.has(m.mid || m.id || String(idx)+"|"+(m
  * 渲染最近 30 条，其余历史按 30 条一批走空闲帧 prepend；插旧消息时若原本贴底
  * 则保持贴底，若在看历史则按新增高度补偿 scrollTop，避免视口跳动。 */
 const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out += __renderOne(h[i], i); return out; };
-const __INITIAL_MSGS = 30, __BATCH_MSGS = 30;
+/* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 30 条
+ * 一批走空闲帧 prepend，进一步压低首帧的构建/样式/布局成本。 */
+const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
 const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
