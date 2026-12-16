@@ -152,6 +152,24 @@ function keyEventsText(card, stage, cut){
 /* 2026-12-16 阶段门(生平): life_timeline 文本里带 chNNN 引用的按引用切段, 只保留 <= 当前章节
  * (ctx.keyEventsCut 精确章号, 无章节进度则默认第一章; 旧的 stage 三分作兜底), 并剥"含终局剧透"提示。
  * 文本没有 ch 引用(如宋江生平)时回退到 card._charEvents 中 <= cutoff 的事件拼条。 */
+/* 2026-12-16 通用章节引文门: 文本按 ；/。 切句, 含 [chNNN] 引用的句子只在 max(ch)<=cut 时保留;
+ * 无引用的前导句(如"早年为…")保留; 无任何 ch 引用的文本原样返回(交给字段级门控)。 */
+function gateByCitations(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number") return s;
+  if(!/ch\d+/.test(s)) return s;
+  var segs = s.replace(/([；;。])/g, "$1\n").split("\n");
+  var kept = [], seen = false;
+  segs.forEach(function(seg){
+    var ms = seg.match(/ch(\d+)/g);
+    if(!ms){ if(!seen && seg.trim()) kept.push(seg); return; }
+    seen = true;
+    var mx = 0;
+    ms.forEach(function(x){ mx = Math.max(mx, parseInt(String(x).replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut) kept.push(seg);
+  });
+  return kept.join("").replace(/[；;、\s]+$/g, "").trim();
+}
 function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function lifeTimelineAt(text, stage, cut, card){
   var s = String(text == null ? "" : text);
@@ -215,6 +233,7 @@ function renderFields(card, names, stage, cut){
     }
     var v = val(fields[n]);
     if(n === "life_timeline" && v) v = lifeTimelineAt(v, stage, cut, card);
+    else if(v) v = gateByCitations(v, cut);
     if(v) out.push("- " + label + "：" + v);
   });
   return out.join("\n");
@@ -639,6 +658,8 @@ function buildMessages(card, ctx, budget){
    * card.oocCorrections 由 findCard 从 run.corrections 按人物名过滤挂载。 */
   var oocSeg = "";
   var oocs = (card && card.oocCorrections) || [];
+  /* 2026-12-16 章节锁: OOC 纠错里的 prompt_injection_rule 是全书级(会点名后半生事件) → 锁章时不注入 */
+  if(ctx.chapterLocked) oocs = [];
   if(oocs.length){
     oocSeg = "【OOC 纠错（最高优先级，严格遵守）】\n" + oocs.map(function(c, i){
       return (i + 1) + ". " + String((c && c.prompt_injection_rule) || "").trim();
@@ -652,7 +673,7 @@ function buildMessages(card, ctx, budget){
   /* S-5 按卡文风档 */
   add("flair", flairInstr(card.flair));
   add("narrator", NARRATOR_INSTR);
-  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage)
+  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
     + lorePlacedText(loreRes, "core"));
   /* P0-1: memory 段走三池预算 (RP_MEM.renderBudgeted); 退化路径用 ctx.memory 纯文本 */
   var memBudget = (budget && budget.memBudget) || 1000;
@@ -674,10 +695,10 @@ function buildMessages(card, ctx, budget){
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
-  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage));
+  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
-  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage));
+  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage, __keCut));
   add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
   add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) +
     keyEventsText(card, __keStage, __keCut) +
@@ -712,8 +733,8 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
-    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage);
-    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage);
+    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
+    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
       : (buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
     var parts = {
@@ -729,7 +750,7 @@ function buildMessages(card, ctx, budget){
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
-        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage) + lorePlacedText(loreRes, "core"),
+        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         ctx.emotionText || "",
@@ -990,7 +1011,7 @@ function buildMessages(card, ctx, budget){
 }
 
 return {
-  buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS,
+  buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
   estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,

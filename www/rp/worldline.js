@@ -29,11 +29,12 @@ function hitNames(itemChars, names){
 }
 
 /* 未回收伏笔：status open/partial（resolved 除外），人物命中多者优先，同分保持原序 */
-function foreshadowLines(run, names){
+function foreshadowLines(run, names, chapterCut){
   var fs = (run && run.foreshadowing) || [];
   var cand = [];
   fs.forEach(function(f, i){
     if(!f || f.status === "resolved") return;
+    if(typeof chapterCut === "number" && f.setup_chunk && chunkNum(f.setup_chunk) > chapterCut) return;
     var hit = hitNames(f.characters, names);
     if(hit > 0 && f.hook) cand.push({f: f, hit: hit, i: i});
   });
@@ -47,11 +48,19 @@ function foreshadowLines(run, names){
 }
 
 /* 原著冲突：双方都在场优先，其次单方在场 */
-function conflictLines(run, names){
+function conflictLines(run, names, chapterCut){
   var cs = (run && run.conflicts) || [];
   var cand = [];
   cs.forEach(function(c, i){
     if(!c || !c.title) return;
+    if(typeof chapterCut === "number" && Array.isArray(c.chapters) && c.chapters.length){
+      var ok = false;
+      for(var k = 0; k < c.chapters.length; k++){
+        var ec = sectionEndCut(run, c.chapters[k]);
+        if(ec && ec <= chapterCut){ ok = true; break; }
+      }
+      if(!ok) return;
+    }
     var hit = hitNames(c.parties, names);
     if(hit > 0) cand.push({c: c, hit: hit, i: i});
   });
@@ -62,12 +71,13 @@ function conflictLines(run, names){
 }
 
 /* 世界约束：世界观组三字段，按在场人物卡汇总（各取第一条非空） */
-function constraintLines(cards){
+function constraintLines(cards, chapterCut){
   var defs = [["world_rule_fit", "守则适配"], ["rule_view", "规则观"], ["plot_restriction", "剧情限制"]];
   var out = [];
   defs.forEach(function(d){
     for(var i = 0; i < (cards || []).length; i++){
       var v = ((cards[i] && cards[i].fields) || {})[d[0]];
+      if(v && typeof chapterCut === "number") v = gateCut(v, chapterCut);
       if(v && String(v).trim()){ out.push("· " + d[1] + "：" + cut(v, 56)); break; }
     }
   });
@@ -133,6 +143,31 @@ function stageFromChapter(run, chapterIdx){
   var ratio = Math.max(0, Math.min(1, chapterIdx / (secs.length - 1)));
   return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
 }
+function gateCut(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number" || !/ch\d+/.test(s)) return s;
+  var segs = s.replace(/([；;。])/g, "$1\n").split("\n"), kept = [], seen = false;
+  segs.forEach(function(seg){
+    var ms = seg.match(/ch(\d+)/g);
+    if(!ms){ if(!seen && seg.trim()) kept.push(seg); return; }
+    seen = true;
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(String(x).replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut) kept.push(seg);
+  });
+  return kept.join("").replace(/[；;、\s]+$/g, "").trim();
+}
+function sectionEndCut(run, title){
+  try{
+    var secs = (run && run.sections) || [];
+    for(var i = 0; i < secs.length; i++){
+      if(secs[i] && secs[i].title === title){
+        var mx = 0; (secs[i].chunk_range || []).forEach(function(x){ var n = chunkNum(x); if(n > mx) mx = n; });
+        return mx;
+      }
+    }
+  }catch(e){}
+  return 0;
+}
 function timelineLines(run, names, stage, chapterCut){
   var tl = (run && run.timeline) || [];
   if(!Array.isArray(tl) || !tl.length) return [];
@@ -187,14 +222,15 @@ function build(run, opts){
     var names = uniqNames(opts.name, opts.present);
     if(!run || !names.length) return "";
     var gates = (opts.tier && opts.tier.gates) || null;
+    var __wlCut = (typeof opts.cut === "number") ? opts.cut
+      : ((typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? cutFromChapter(run, opts.chapterIdx) : null);
     var groups = [
-      constraintLines(opts.cards || []),
-      foreshadowLines(run, names),
+      constraintLines(opts.cards || [], __wlCut),
+      foreshadowLines(run, names, __wlCut),
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
-      conflictLines(run, names),
-      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early",
-        (typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx)),
+      conflictLines(run, names, __wlCut),
+      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early", (typeof __wlCut === "number" ? __wlCut : null)),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),
