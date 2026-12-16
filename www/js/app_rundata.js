@@ -34,12 +34,14 @@ function viewHasRealContent(){
  * __runPillSeq 让浮层以最后一次 guard 调用为准：旧请求先回来不撤浮层、
  * 也不弹失败页，新请求自己负责收尾。 */
 var __runPillSeq = 0;
-function runLoadPillShow(text){
+function runLoadPillShow(text, retry){
   var el = document.getElementById("runload_pill");
   if(!el){
     el = document.createElement("div");
     el.id = "runload_pill";
     el.className = "runload-pill";
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
     var spin = document.createElement("span");
     spin.className = "runload-spin";
     spin.setAttribute("aria-hidden", "true");
@@ -47,7 +49,45 @@ function runLoadPillShow(text){
     el.appendChild(document.createElement("span"));
     document.body.appendChild(el);
   }
-  el.lastChild.textContent = text;
+  var label = el.querySelector(".runload-label");
+  if(!label){ label = el.lastChild; label.className = "runload-label"; }
+  label.textContent = text;
+  var button = el.querySelector("button");
+  if(button) button.remove();
+  if(retry){
+    button = document.createElement("button");
+    button.type = "button"; button.className = "btn ghost";
+    button.textContent = "重试"; button.onclick = retry;
+    el.appendChild(button);
+  }
+}
+/* P1-4：先保留稳定外壳；120ms 才展示，8s 给出口。重试/切页使旧请求作废。 */
+function uiLoadBegin(replay, n, hint){
+  var seq = ++__runPillSeq;
+  var navTok = typeof __navToken === "function" ? __navToken() : 0;
+  var active = true;
+  function current(){ return active && seq === __runPillSeq &&
+    !(typeof __navStale === "function" && __navStale(navTok)); }
+  runLoadPillOff();
+  if(!viewHasRealContent()) view.innerHTML = '<div class="ui-load-shell">' + skeletonHTML(n) + '</div>';
+  var show = setTimeout(function(){
+    if(!current()) return;
+    var shell = view.querySelector && view.querySelector(".ui-load-shell");
+    if(shell) shell.classList.add("is-loading");
+    runLoadPillShow(hint || "正在加载…");
+  }, 120);
+  var slow = setTimeout(function(){
+    if(current()) runLoadPillShow("仍在加载…", function(){
+      if(!current()) return;
+      finish(); replay();
+    });
+  }, 8000);
+  function finish(){
+    active = false; clearTimeout(show); clearTimeout(slow);
+    if(seq === __runPillSeq) runLoadPillOff();
+  }
+  finish.current = current;
+  return finish;
 }
 function runLoadPillOff(){
   var el = document.getElementById("runload_pill");
@@ -62,28 +102,13 @@ function guardRun(runId, replay, hint){
    * 数据回来后不许再 replay 旧页（曾把「我的」覆盖成聊天选人页）。 */
   var navTok = (typeof __navToken === "function") ? __navToken() : 0;
   var stale = function(){ return (typeof __navStale === "function") && __navStale(navTok); };
-  if(viewHasRealContent()){
-    var seq = ++__runPillSeq;
-    runLoadPillShow(hint || ("正在加载" + (r ? "《" + r.novel + "》" : "") + "数据…"));
-    RP_LAZY.ensureRun(runId).then(function(){
-      if(seq === __runPillSeq) runLoadPillOff();
-      if(stale()) return;
-      replay();
-    }).catch(function(e){
-      if(seq === __runPillSeq){
-        if(stale()) runLoadPillOff();
-        else runLoadingFailed(e, replay);
-      }
-    });
-    return true;
-  }
-  view.innerHTML = `<div class="empty">${hint || ("正在加载" + (r ? "《" + esc(r.novel) + "》" : "") + "数据…")}</div>`;
+  var loading = uiLoadBegin(replay, 4, hint || ("正在加载" + (r ? "《" + r.novel + "》" : "") + "数据…"));
   RP_LAZY.ensureRun(runId).then(function(){
-    if(stale()) return;
-    replay();
+    if(stale() || !loading.current()){ loading(); return; }
+    loading(); replay();
   }).catch(function(e){
-    if(stale()) return;
-    runLoadingFailed(e, replay);
+    if(stale() || !loading.current()){ loading(); return; }
+    loading(); runLoadingFailed(e, replay);
   });
   return true;
 }
@@ -93,28 +118,13 @@ function guardAllRuns(replay, hint){
   if(idx.every(r=>runReady(r.run_id)) || typeof RP_LAZY === "undefined") return false;
   var navTok = (typeof __navToken === "function") ? __navToken() : 0;
   var stale = function(){ return (typeof __navStale === "function") && __navStale(navTok); };
-  if(viewHasRealContent()){
-    var seq = ++__runPillSeq;
-    runLoadPillShow(hint || "正在加载角色数据…");
-    RP_LAZY.ensureAllRuns().then(function(){
-      if(seq === __runPillSeq) runLoadPillOff();
-      if(stale()) return;
-      replay();
-    }).catch(function(e){
-      if(seq === __runPillSeq){
-        if(stale()) runLoadPillOff();
-        else runLoadingFailed(e, replay);
-      }
-    });
-    return true;
-  }
-  view.innerHTML = `<div class="empty">${hint || "正在加载角色数据…"}</div>`;
+  var loading = uiLoadBegin(replay, 4, hint || "正在加载角色数据…");
   RP_LAZY.ensureAllRuns().then(function(){
-    if(stale()) return;
-    replay();
+    if(stale() || !loading.current()){ loading(); return; }
+    loading(); replay();
   }).catch(function(e){
-    if(stale()) return;
-    runLoadingFailed(e, replay);
+    if(stale() || !loading.current()){ loading(); return; }
+    loading(); runLoadingFailed(e, replay);
   });
   return true;
 }
@@ -193,7 +203,7 @@ function shortAnchorChips(anchors){
 function showWorldcard(){
   const runId = RUN.run_id;
   _wcData = null;
-  view.innerHTML = skeletonHTML(4);
+  var loading = uiLoadBegin(showWorldcard, 4);
   const typeName = {setting:"世界概览",lore:"世界暗线",npcs:"次要人物",factions:"阵营",items:"道具",rules:"世界规则",economy:"经济",culture:"文化"};
   const render = (wc)=>{
     if(!wc || !wc.worldBookEntries){
@@ -251,6 +261,8 @@ function showWorldcard(){
   };
   const navTok = (typeof __navToken === "function") ? __navToken() : 0;
   loadWorldcard(runId).then(function(wc){
+    var current = loading.current(); loading();
+    if(!current) return;
     /* 迟到守卫：TAB 不随底栏切页复位；用户点「我的」后这份世界卡不许再重放。 */
     if(TAB !== "world") return;
     if(typeof __navStale === "function" && __navStale(navTok)) return;

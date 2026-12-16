@@ -1663,8 +1663,8 @@ function plotlinePickBook(){
 }
 function plotlinePickStage(runId){
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一幕";
-  view.innerHTML = skeletonHTML(4);
-  loadWorldcard(runId).then(__navGuard(()=>{
+  const loading = uiLoadBegin(()=>plotlinePickStage(runId), 4);
+  loadWorldcard(runId).then(__navGuard(()=>{ const current = loading.current(); loading(); if(!current) return;
     if(typeof _wcFailed !== "undefined" && _wcFailed[runId]){ view.innerHTML = wcFailHTML("plotlinePickStage", runId, true); return; }
     const stages = (typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.listStages(runId) : [];
     view.innerHTML = `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>`
@@ -1820,9 +1820,9 @@ window.goldenSetStyle = (si)=>{
 window.goldenOpening = ()=>{
   const g = window._golden; if(!g) return;
   titleEl.innerHTML = "✨ 一键魂穿开局"; subEl.textContent = "第 3 步 · 选开场";
-  view.innerHTML = skeletonHTML(3);
+  const loading = uiLoadBegin(window.goldenOpening, 3);
   window.scrollTo(0,0);
-  loadWorldcard(g.runId).then(__navGuard(()=>{
+  loadWorldcard(g.runId).then(__navGuard(()=>{ const current = loading.current(); loading(); if(!current) return;
     if(typeof _wcFailed !== "undefined" && _wcFailed[g.runId]){ view.innerHTML = wcFailHTML("goldenOpening", null, false); return; }
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
     let ops = [];
