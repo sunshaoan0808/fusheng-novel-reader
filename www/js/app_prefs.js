@@ -557,6 +557,7 @@ let __twSeenChats = {};
 let __twSettledMid = "";
 const __motionSeenMessages = new Map();
 function twStop(){ if(TW.timer){ cancelAnimationFrame(TW.timer); TW.timer = null; }
+try{ if(typeof streamFollowEnd === "function") streamFollowEnd(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{
 if(typeof document !== "undefined"){
 document.body.classList.remove("tw-active");
@@ -574,7 +575,9 @@ const frames = (typeof RP_TYPEWRITER!=="undefined") ? RP_TYPEWRITER.progressFram
  * 不再走「动画期纯文本、播完一次性成型」——那条路会让长回复先裸文本再重排。 */
 let fi = 0, lastTime = null, accumulator = 0;
 const originKey = chatHistKey();
-let followIntent = chatNearBottom(), previousTop = log.scrollTop;
+/* P0-1：非网络打字机也使用同一轮跟随锁；开始时只读取一次贴底意图。 */
+if(typeof streamFollowBegin === "function") streamFollowBegin(log);
+let followIntent = typeof streamFollowCanFollow === "function" ? streamFollowCanFollow(log) : chatNearBottom(48);
 TW.idx = idx;
 TW.mid = mid || "";
 /* 首帧立即置空+光标，避免 45ms 后才改造成的全文闪烁 */
@@ -599,10 +602,8 @@ const advance = Math.floor(accumulator / 45);
 if(!advance){ TW.timer = requestAnimationFrame(step); return; }
 accumulator -= advance * 45;
 fi += advance;
-const near = chatNearBottom();
-if(log.scrollTop < previousTop - 1) followIntent = false;
-else if(log.scrollTop > previousTop + 1) followIntent = near;
-const follow = followIntent && near;
+if(typeof streamFollowObserveScroll === "function") streamFollowObserveScroll(log);
+const follow = typeof streamFollowCanFollow === "function" ? streamFollowCanFollow(log) : followIntent;
 const done = fi >= frames.length;
 const el = document.getElementById("smsg-"+idx);
 /* P2-3: idx 漂移（播放中插入/删除消息）——元素没了，或该位置已被别的消息顶替：
@@ -611,12 +612,18 @@ if(!el || (TW.mid && el.dataset && el.dataset.mid !== TW.mid)){ twStop(); __chat
 const bub = el.querySelector(".bubble");
 if(bub){
 const partial = frames[Math.min(fi, frames.length-1)];
-/* 每帧都是格式化后的前缀（markdown + 旁白/对白分排）：格式随揭示即时成型，
- * 不存在「先裸文本、后来才套格式」的中间态。 */
-const _ph = hlRestore(md(hlSearchRaw(partial)));
-bub.innerHTML = (bub.classList.contains("segd") ? chatSegHTML(_ph) : _ph) + (done?cardHTML:`<span class="twcur"></span>`);
+/* P0-2：已闭合段落增量解析，未闭合尾段只更新一个 text node。完成时才做一次完整解析。 */
+if(typeof streamRenderIncremental === "function") streamRenderIncremental(bub, partial);
+else bub.textContent = partial;
+if(done){
+  if(typeof streamRenderFinalize === "function") streamRenderFinalize(bub, bodyText, cardHTML);
+  else bub.innerHTML = hlRestore(md(hlSearchRaw(bodyText))) + cardHTML;
 }
-if(follow){ markProgScroll(); log.scrollTop = log.scrollHeight; }
+}
+if(follow){
+  if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(log); else markProgScroll();
+  if(typeof log.scrollTo === "function") log.scrollTo({top:log.scrollHeight, behavior:"auto"}); else log.scrollTop = log.scrollHeight;
+}
 previousTop = log.scrollTop;
 if(done){ __twSettledMid = TW.mid; twStop(); __chatRenderSig = null; renderChat(); /* M4: 播完重渲染（清签名强制真重建：挂长消息折叠结构等静态外壳；正文格式已在播放期成型，不会重排） */ }
 else TW.timer = requestAnimationFrame(step);

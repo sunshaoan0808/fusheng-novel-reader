@@ -359,7 +359,7 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
 /* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节）
@@ -697,6 +697,7 @@ function __stripSettle(){
   strip.classList.remove("away");
 }
 log.addEventListener("scroll", ()=>{
+  if(typeof streamFollowObserveScroll === "function") streamFollowObserveScroll(log);
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
   /* 事件到了就顺手记账（比下个采样 tick 更早）；闸的有效性只建立在采样上，
