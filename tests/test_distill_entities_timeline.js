@@ -99,7 +99,8 @@ const tlCut = [
 ];
 const runCut = {timeline: tlCut, sections:[{chunk_range:["ch001","ch001"]}]};
 t("worldline 章节门: 第一章不报 ch014 事件", WL._timelineLines(runCut, ["苏清禾"], "early", WL._cutFromChapter(runCut, 0)).every(l => l.indexOf("日后大变") < 0));
-t("worldline 章节门: 默认第一章(不锁定进度)", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[]}).indexOf("日后大变") < 0);
+t("worldline 未锁章=全书综合(不裁)", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[]}).indexOf("日后大变") >= 0);
+t("worldline 锁第1章才裁", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[], chapterIdx:0}).indexOf("日后大变") < 0);
 
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

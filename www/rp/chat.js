@@ -1467,12 +1467,14 @@ function keyEventsStageOf(run, opts){
       return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
     }
   }catch(e){}
-  return "early";
+  return "";
 }
 /* 2026-12-16 精确章节门: 有 chapterIdx 取该段 chunk_range 的末章号; 未锁定进度默认第1章(防剧透) */
 function keyEventsCutOf(run, opts){
   try{
-    var ci = (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : 0;
+    /* 2026-12-16 未锁章 = 全书综合: 不裁(cut=null); 锁章时取该段 chunk_range 末章号 */
+    if(!(opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0)) return null;
+    var ci = opts.chapterIdx;
     var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
     if(sec){
       var mx = 0;
@@ -1483,7 +1485,7 @@ function keyEventsCutOf(run, opts){
       if(mx) return mx;
     }
   }catch(e){}
-  return 1;
+  return null;
 }
 function buildChapterInstr(run, chapterIdx){
   try{

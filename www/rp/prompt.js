@@ -130,7 +130,7 @@ function keyEventsText(card, stage, cut){
     var evs = card && card._charEvents;
     if(!Array.isArray(evs) || !evs.length) return "";
     /* 2026-12-16 阶段门: 有精确章节 cut 时按 chunk 号过滤; 否则按 stage 三分(默认只前期) */
-    var lim = STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 0;
+    var lim = STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 2;
     evs = evs.filter(function(e){
       if(!e) return false;
       if(typeof cut === "number"){
@@ -173,6 +173,8 @@ function gateByCitations(text, cut){
 function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function lifeTimelineAt(text, stage, cut, card){
   var s = String(text == null ? "" : text);
+  /* 2026-12-16 未锁章/无阶段=全书综合, 原样返回 */
+  if(cut == null && !stage) return s;
   if(stage === "late" && cut == null) return s;
   s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
   var lim = (typeof cut === "number") ? cut
@@ -619,8 +621,8 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
-  var __keStage = ctx.keyEventsStage || "early";
-  var __keCut = (typeof ctx.keyEventsCut === "number") ? ctx.keyEventsCut : 1;
+  var __keStage = ctx.keyEventsStage || "";
+  var __keCut = (typeof ctx.keyEventsCut === "number") ? ctx.keyEventsCut : null;
   var maxCtx = budget.maxContext || 8192;
   var reserve = budget.response || 512;
   var priming = budget.priming || 200;
