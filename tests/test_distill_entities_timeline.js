@@ -93,6 +93,13 @@ const runS = { timeline: tl, sections: [{}, {}, {}] };
 t("stageFromChapter: idx0 early / idx2 late", WL._stageFromChapter(runS, 0) === "early" && WL._stageFromChapter(runS, 2) === "late");
 t("worldline 阶段门: early 不报后期事件", WL._timelineLines(runS, ["苏清禾"], "early").every(l => l.indexOf("铜钥匙的来历被揭开") < 0));
 t("worldline 阶段门: late 可报后期", WL._timelineLines(runS, ["苏清禾"], "late").some(l => l.indexOf("铜钥匙的来历被揭开") >= 0));
+const tlCut = [
+  {seq:1, chunk_id:"ch001", event:"早先旧事", characters:["苏清禾"], type:"event", stage:"early", time_marker:"", location:"", evidence:""},
+  {seq:2, chunk_id:"ch014", event:"日后大变", characters:["苏清禾"], type:"event", stage:"early", time_marker:"", location:"", evidence:""}
+];
+const runCut = {timeline: tlCut, sections:[{chunk_range:["ch001","ch001"]}]};
+t("worldline 章节门: 第一章不报 ch014 事件", WL._timelineLines(runCut, ["苏清禾"], "early", WL._cutFromChapter(runCut, 0)).every(l => l.indexOf("日后大变") < 0));
+t("worldline 章节门: 默认第一章(不锁定进度)", WL.build(runCut, {name:"苏清禾", present:["苏清禾"], cards:[]}).indexOf("日后大变") < 0);
 
 console.log("entities_timeline: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

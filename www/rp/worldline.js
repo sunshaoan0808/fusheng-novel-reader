@@ -113,6 +113,19 @@ function foilLines(card, names, name){
 /* 全书大事记 (2026-11-28 蒸馏补强三期): run.timeline 结构化事件——
  * 转折点优先, 其次与在场人物相关的事件, 让叙述知道故事走到哪一步。 */
 var STAGE_RANK = {early: 0, mid: 1, late: 2};
+function chunkNum(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
+function cutFromChapter(run, chapterIdx){
+  try{
+    var ci = (typeof chapterIdx === "number" && chapterIdx >= 0) ? chapterIdx : 0;
+    var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
+    if(sec){
+      var mx = 0;
+      (sec.chunk_range || []).forEach(function(x){ var m = String(x || "").match(/ch(\d+)/); if(m) mx = Math.max(mx, parseInt(m[1], 10)); });
+      if(mx) return mx;
+    }
+  }catch(e){}
+  return null;
+}
 function stageFromChapter(run, chapterIdx){
   if(typeof chapterIdx !== "number" || chapterIdx < 0) return "";
   var secs = (run && run.sections) || [];
@@ -120,12 +133,14 @@ function stageFromChapter(run, chapterIdx){
   var ratio = Math.max(0, Math.min(1, chapterIdx / (secs.length - 1)));
   return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
 }
-function timelineLines(run, names, stage){
+function timelineLines(run, names, stage, chapterCut){
   var tl = (run && run.timeline) || [];
   if(!Array.isArray(tl) || !tl.length) return [];
-  /* 2026-12-16 阶段门: 有章进度/显式 stage 时, 只报 <= 当前阶段的事件(无 stage 的旧数据放行),
+  /* 2026-12-16 阶段门: 有精确章号 cut 时按事件 chunk 号过滤(无 chunk 的放行); 否则按 stage 三分。
    * 未来转折不再提前泄底 */
-  if(stage && STAGE_RANK[stage] != null){
+  if(typeof chapterCut === "number"){
+    tl = tl.filter(function(e){ if(!e) return false; var cn = chunkNum(e.chunk_id); return !cn || cn <= chapterCut; });
+  }else if(stage && STAGE_RANK[stage] != null){
     tl = tl.filter(function(e){ return !e || STAGE_RANK[e.stage] == null || STAGE_RANK[e.stage] <= STAGE_RANK[stage]; });
   }
   var turning = [], related = [];
@@ -178,7 +193,8 @@ function build(run, opts){
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
       conflictLines(run, names),
-      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early"),
+      timelineLines(run, names, opts.stage || stageFromChapter(run, opts.chapterIdx) || "early",
+        (typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx)),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),
@@ -211,5 +227,5 @@ function narrativeBrief(card){
 return {build: build, narrativeBrief: narrativeBrief,
   _foreshadowLines: foreshadowLines, _conflictLines: conflictLines,
   _constraintLines: constraintLines, _foretellLines: foretellLines,
-  _timelineLines: timelineLines, _itemLines: itemLines, _stageFromChapter: stageFromChapter};
+  _timelineLines: timelineLines, _itemLines: itemLines, _stageFromChapter: stageFromChapter, _cutFromChapter: cutFromChapter};
 })();

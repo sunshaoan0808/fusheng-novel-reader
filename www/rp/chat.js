@@ -1430,6 +1430,22 @@ function keyEventsStageOf(run, opts){
   }catch(e){}
   return "early";
 }
+/* 2026-12-16 精确章节门: 有 chapterIdx 取该段 chunk_range 的末章号; 未锁定进度默认第1章(防剧透) */
+function keyEventsCutOf(run, opts){
+  try{
+    var ci = (opts && typeof opts.chapterIdx === "number" && opts.chapterIdx >= 0) ? opts.chapterIdx : 0;
+    var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
+    if(sec){
+      var mx = 0;
+      (sec.chunk_range || []).forEach(function(x){
+        var m = String(x || "").match(/ch(\d+)/);
+        if(m) mx = Math.max(mx, parseInt(m[1], 10));
+      });
+      if(mx) return mx;
+    }
+  }catch(e){}
+  return 1;
+}
 function buildChapterInstr(run, chapterIdx){
   try{
     if(typeof chapterIdx !== "number" || chapterIdx < 0) return "";
@@ -1551,6 +1567,7 @@ async function send(runId, name, text, opts){
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
+    keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(h),
@@ -1916,6 +1933,7 @@ async function regenerate(runId, name, opts){
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
     arc: arcTextRe,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
+    keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: regenPrompt, /* 旧骰签保留，用户本轮改写思路独立叠加 */
     history: mapHistory(h.slice(0, upto)),
@@ -2161,6 +2179,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
+    keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
     history: mapHistory(regenHist),

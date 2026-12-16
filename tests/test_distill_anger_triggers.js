@@ -16,10 +16,10 @@ t("distill_plot 导出 buildCharEvents/eventsUpTo", /buildCharEvents: buildCharE
 t("DATA_KEYS 登记 timeline/char_events", /"timeline", "char_events"/.test(rd("rp/distill_package.js")));
 t("distill_ui 保存 char_events", /saveData\(run\.pkgId, "char_events"/.test(rd("rp/distill_ui.js")));
 t("findCard 把 char_events 挂到蒸馏卡 _charEvents", /dcard\._charEvents = ce/.test(rd("rp/chat.js")));
-t("prompt.js 渲染关键事件段", /function keyEventsText/.test(rd("rp/prompt.js")) && /keyEventsText\(card, __keStage\)/.test(rd("rp/prompt.js")));
-t("worldline 时间线阶段门", /timelineLines\(run, names, stage\)/.test(rd("rp/worldline.js")));
+t("prompt.js 渲染关键事件段", /function keyEventsText/.test(rd("rp/prompt.js")) && /keyEventsText\(card, __keStage, __keCut\)/.test(rd("rp/prompt.js")));
+t("worldline 时间线阶段门", /timelineLines\(run, names, stage, chapterCut\)/.test(rd("rp/worldline.js")));
 t("档案页展示关键事件", /关键事件<\/h2>/.test(rd("js/app_character.js")) && /_charEvents/.test(rd("js/app_character.js")));
-t("prompt.js 生平按阶段裁剪", /function lifeTimelineAt/.test(rd("rp/prompt.js")) && /lifeTimelineAt\(v, stage\)/.test(rd("rp/prompt.js")));
+t("prompt.js 生平按阶段裁剪", /function lifeTimelineAt/.test(rd("rp/prompt.js")) && /lifeTimelineAt\(v, stage, cut, card\)/.test(rd("rp/prompt.js")));
 t("chat.js 传 keyEventsStage(提取函数上下文安全)", /typeof keyEventsStageOf === "function"/.test(rd("rp/chat.js")));
 t("内置书 run 数据带 timeline+char_events", /"timeline"/.test(rd("data/run_shuihu_full.js")) || rd("data/run_shuihu_full.js").indexOf('timeline') >= 0);
 console.log(`distill_anger_triggers: ${pass} pass, ${fail} fail`);
