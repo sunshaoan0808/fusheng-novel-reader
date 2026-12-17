@@ -377,9 +377,9 @@
     return {name: "日常修复线", final: false, note: note, reason: "尚未跨过关键阈值"};
   }
   var ROUTE_PREFIX = "nd_rp_route_v1::";
-  function routeNotice(vars, worldbook, scope){
+  function routeNotice(vars, worldbook, scope, runId){
     try{
-      var an = analyze(vars, worldbook);
+      var an = analyze(vars, worldbook, runId);
       if(!an || !an.route) return null;
       var sig = an.route.name + (an.route.final ? "!" : "");
       var key = ROUTE_PREFIX + String(scope || "");
@@ -391,14 +391,16 @@
     }catch(e){ return null; }
   }
 
-  function analyze(vars, worldbook){
+  function analyze(vars, worldbook, runId){
     var rules = parseVarRules(worldbook);
     var stages = [];
     rules.forEach(function(r){
       var v = getVar(vars, r.path), st = stageOf(r.path, v, rules);
       if(st) stages.push({path: r.path, value: v, stage: st});
     });
-    return {rules: rules, stages: stages, route: inferRoute(vars, rules)};
+    var route = inferRoute(vars, rules);
+    if(!route && runId) route = plotRoute(runId);
+    return {rules: rules, stages: stages, route: route};
   }
 
   function flatVars(vars, prefix, out){
@@ -412,6 +414,62 @@
     });
     return out;
   }
+  /* ---------- 蒸馏剧本打通：好感镜像 + 剧情阶段路线 ---------- */
+  function _isDistillRun(runId){
+    return !!runId && runId !== "imported" && runId !== "custom";
+  }
+  function plotRoute(runId){
+    try{
+      if(!runId || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return null;
+      var list = RP_PLOTRUN.listStages(runId) || [];
+      if(!list.length) return null;
+      var cur = null;
+      for(var i = 0; i < list.length; i++){ if(!list[i].finished){ cur = list[i]; break; } }
+      var ending = false;
+      try{ if(typeof RP_PLOTRUN.bookEnding === "function" && RP_PLOTRUN.bookEnding(runId)) ending = true; }catch(e){}
+      if(!cur) cur = list[list.length - 1];
+      var idx = list.indexOf(cur);
+      return {name: "第" + (idx + 1) + "幕" + (cur.title ? "：" + cur.title : "") + "（" + (cur.done || 0) + "/" + (cur.total || 0) + "）",
+        final: ending, note: "蒸馏剧情线阶段（RP_PLOTRUN）", reason: "当前剧情幕进度"};
+    }catch(e){ return null; }
+  }
+  function bootstrapForRun(runId, card){
+    var out = {角色状态: {}, 世界状态: {}};
+    try{
+      var nm = (card && card.name) || "";
+      if(nm){
+        var f = 0;
+        try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING && typeof RP_WIRING.favorOf === "function") f = Number(RP_WIRING.favorOf(runId, nm)) || 0; }catch(e){}
+        out.角色状态[nm] = {好感: f};
+      }
+      try{
+        if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function"){
+          var list = RP_PLOTRUN.listStages(runId) || [], cur = null;
+          for(var i = 0; i < list.length; i++){ if(!list[i].finished){ cur = list[i]; break; } }
+          if(!cur && list.length) cur = list[list.length - 1];
+          if(cur) out.世界状态.剧情阶段 = {当前幕: cur.title || "", 进度: (cur.done || 0) + "/" + (cur.total || 0)};
+        }
+      }catch(e){}
+    }catch(e){}
+    return out;
+  }
+  function mirrorFavor(scope, changes){
+    if(!scope || !Array.isArray(changes) || !changes.length) return;
+    var v = load(scope);
+    if(!v.角色状态 || typeof v.角色状态 !== "object") v.角色状态 = {};
+    var changed = false;
+    changes.forEach(function(ch){
+      if(!ch || !ch.name) return;
+      if(!v.角色状态[ch.name] || typeof v.角色状态[ch.name] !== "object") v.角色状态[ch.name] = {};
+      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[ch.name].好感)){ v.角色状态[ch.name].好感 = Number(ch.total); changed = true; }
+    });
+    if(changed) save(scope, v);
+  }
+  function _runIdOf(card, ctx){
+    try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.runId) return CHAT.runId; }catch(e){}
+    return (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+  }
+
   function scopeFor(card, ctx){
     try{
       if(typeof CHAT !== "undefined" && CHAT){
@@ -426,7 +484,14 @@
   }
   function ensureForChat(card, ctx){
     var wb = (ctx && ctx.worldbook) || (card && card.worldbook) || [];
-    return ensure(scopeFor(card, ctx), wb);
+    var scope = scopeFor(card, ctx);
+    var v = load(scope);
+    if(v && Object.keys(v).length) return v;
+    var init = initFromWorldbook(wb);
+    var rid = _runIdOf(card, ctx);
+    if((!init || !Object.keys(init).length) && _isDistillRun(rid)) init = bootstrapForRun(rid, card);
+    if(init && Object.keys(init).length){ save(scope, init); return init; }
+    return {};
   }
 
   return {
@@ -435,6 +500,6 @@
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
-    routeNotice: routeNotice
+    routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute
   };
 });

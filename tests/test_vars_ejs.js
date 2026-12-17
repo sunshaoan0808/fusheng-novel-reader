@@ -116,5 +116,26 @@ t("routeNotice: 同路线不重复提示", V.routeNotice(v0, wbr, sc) === null);
 const n1 = V.routeNotice(v2, wbr, sc);
 t("routeNotice: 进入终局路线", !!n1 && n1.text.indexOf("家庭破裂线") >= 0);
 
+/* 蒸馏打通：bootstrap + 好感镜像 + 剧情幕路线 */
+ctx.RP_WIRING = { favorOf: () => 25 };
+ctx.RP_PLOTRUN = {
+  listStages: () => [
+    { id: "s1", title: "初入京城", done: 2, total: 5, finished: true },
+    { id: "s2", title: "大观园", done: 1, total: 4, finished: false }
+  ],
+  bookEnding: () => null
+};
+const boot = V.bootstrapForRun("red", { name: "林黛玉" });
+t("bootstrapForRun: 角色好感 + 当前幕", boot.角色状态.林黛玉.好感 === 25 && boot.世界状态.剧情阶段.当前幕 === "大观园" && boot.世界状态.剧情阶段.进度 === "1/4");
+const sc2 = V.scopeKey("red", "林黛玉");
+V.save(sc2, {});
+V.mirrorFavor(sc2, [{ name: "林黛玉", total: 42 }]);
+t("mirrorFavor: 好感镜像到 stat_data", V.load(sc2).角色状态.林黛玉.好感 === 42);
+const pr = V.analyze(V.load(sc2), [], "red");
+t("plotRoute: 蒸馏无变量时用当前幕做路线", pr.route && pr.route.name.indexOf("第2幕：大观园") >= 0 && pr.route.final === false && pr.route.note.indexOf("RP_PLOTRUN") >= 0);
+const prEnd = V.analyze(V.load(sc2), [], "red");
+ctx.RP_PLOTRUN.bookEnding = () => ({ totalStages: 2 });
+t("plotRoute: 完本后 final=true", V.analyze(V.load(sc2), [], "red").route.final === true);
+
 console.log(`vars_ejs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
