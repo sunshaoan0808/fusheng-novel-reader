@@ -62,7 +62,7 @@ t("大改1 CSS: immstrip 保持挂载，只切 opacity + translateY(8px)",
 t("大改1 CSS: 沉浸 #chatlog 用 --imm-pad-* 补偿，未落地时保持基态",
   /body\.chatmode\.immersive #chatlog\{[\s\S]*?--imm-pad-top/.test(css) &&
   /body\.chatmode\.immersive #chatlog:not\(\.imm-padded\)\{[\s\S]*?--imm-pad-top/.test(css) &&
-  /padding-bottom:calc\(28px \+ env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,0px\)\)/.test(css));
+  /padding-bottom:calc\(env\(safe-area-inset-bottom\) \+ var\(--imm-pad-bottom,var\(--chatbar-fixed-h,116px\)\)\)/.test(css));
 t("大改1: motion.js 暴露 motionDuration 供按真实时长兜底", /global\.motionDuration = duration/.test(motion));
 
 /* ---------------- 大改1: 行为（stub DOM） ---------------- */
@@ -91,7 +91,7 @@ function mkEl() {
 }
 const els = {};
 const ls = (function () { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; }, key: i => Object.keys(m)[i] || null, get length() { return Object.keys(m).length; } }; })();
-let intervalFn = null, cleared = 0;
+let intervalFn = null, cleared = 0, barObserver = null;
 const document = {
   hidden: false, body: mkEl(), activeElement: null,
   getElementById: id => els[id] || (els[id] = mkEl()),
@@ -103,6 +103,8 @@ const document = {
   querySelectorAll: () => [], createElement: () => mkEl(), addEventListener() {},
 };
 const ctx = {
+  getComputedStyle: () => ({paddingBottom:"10px"}),
+  ResizeObserver: class { constructor(cb) { this.cb = cb; barObserver = this; } observe() {} disconnect() {} },
   localStorage: ls, document, console: { log() {}, warn() {}, error() {}, info() {} },
   alert() {}, confirm() { return true; }, prompt() { return null; },
   setTimeout: () => 0, clearTimeout() {},
@@ -130,7 +132,10 @@ log.style = { setProperty(k, v) { vars[k] = v; }, removeProperty(k) { delete var
 els["chathead"] = head; els["simbar"] = sim; els["ctxbar"] = ctxbar; els["scenbar"] = scen;
 els["wsbar"] = ws; els["__chatbar"] = bar; els["chatlog"] = log;
 scen.id = "scenbar"; sim.id = "simbar"; bar.classList.add("chatbar");
+bar.isConnected = true;
 run("attachHeadHide()");
+/* fixed 底栏不在文档流名单里；RO 实测96px而非无RO时116px兜底。 */
+barObserver.cb([{target:bar, borderBoxSize:[{blockSize:96}]}]);
 t("大改1 行为: attach 后采样器启动", run("window.__barSamplerOn") === true && typeof intervalFn === "function");
 run("window.__setHeadHidden(true)");
 /* 顶部 = chathead 48 + simbar 42 = 90；底部 = chatbar 96 + scenbar 30 = 126 */
