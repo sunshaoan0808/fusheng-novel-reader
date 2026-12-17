@@ -1,0 +1,30 @@
+/* P1-7 fixed media contracts: generated markup + CSS guard. */
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const shelf = fs.readFileSync('www/js/app_shelf.js', 'utf8');
+const css = fs.readFileSync('www/style.css', 'utf8');
+const app = fs.readFileSync('www/app.js', 'utf8');
+let pass = 0;
+function t(name, value){ assert.ok(value, name); pass++; }
+const sb = {window:{}, document:{}, tabs:{querySelectorAll:()=>[]}, console, setTimeout, clearTimeout};
+vm.createContext(sb);
+vm.runInContext(shelf.slice(shelf.indexOf('function charCoverCls'), shelf.indexOf('// 角色卡画像')), sb);
+sb.esc = s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const card = sb.charCardHTML({name:'画像"<',img:'https://img.test/a".jpg'});
+t('角色卡尺寸及屏外lazy', /width="360" height="540" loading="lazy"/.test(card));
+t('画像转义', card.includes('画像&quot;&lt;') && card.includes('a&quot;.jpg'));
+t('回退防止循环', card.includes("this.onerror=null;this.src='bg/avatar_default.jpg'"));
+t('banner固定比例', /\.runbanner\{[^}]*aspect-ratio:16\/7/.test(css));
+t('banner不移除占位', !shelf.includes("this.closest('.runbanner').remove()"));
+t('banner首屏优先', /width="1600" height="700" fetchpriority="high"/.test(shelf));
+t('hero容器3/4', /\.charhero-link\{[^}]*aspect-ratio:3\/4/.test(css));
+t('hero固定填充cover', /\.charhero\{[^}]*height:100%; object-fit:cover/.test(css));
+t('hero首屏优先及原图入口', shelf.includes('href="${esc(cimg)}"') && shelf.includes('查看原图') && /width="600" height="800" fetchpriority="high"/.test(shelf));
+t('hero失败不删除', !shelf.includes('onerror="this.remove()"'));
+t('上传容器至少220px', /\.media-upload-preview\{[^}]*min-height:220px;aspect-ratio:16\/10/.test(css));
+t('上传图转义及回退', app.includes('class="media-upload-preview"><img src="${escH(dataUrl)}"') && app.includes('alt="待识别图片" fetchpriority="high" onerror='));
+t('长书单封面尺寸及回退', /class="bookcover gbk"[^>]*width="64" height="86" loading="lazy" onerror="this.onerror=null/.test(app));
+t('静态脚本不涨', [...fs.readFileSync('www/index.html','utf8').matchAll(/<script\b[^>]*\bsrc=/g)].length <= 176);
+t('app行数上限', app.split('\n').length-1 <= 3000);
+console.log(`p1_media: ${pass} pass, 0 fail`);

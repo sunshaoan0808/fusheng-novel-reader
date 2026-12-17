@@ -1763,7 +1763,7 @@ function goldenPickBook(){
     + (runs.length ? runs.map((r,i)=>{
       const cover = (window.BOOKCOVER||{})[r.novel];
       return `<div class="card card--tap" onclick="goldenPickChar(${jq(i)})">
-      <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
+      <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" width="64" height="86" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`:""}<div><div class="name">《${esc(r.novel)}》</div>
       <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
       : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
@@ -2019,7 +2019,7 @@ window.travVisionSetup = (dataUrl)=>{
   const hasVision = tags.indexOf("视觉") >= 0;
   view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
   <div class="card"><div class="kv">待识别图片</div>
-  <img src="${dataUrl}" style="max-width:100%;max-height:220px;border-radius:8px;display:block;margin:8px auto"></div>
+  <div class="media-upload-preview"><img src="${escH(dataUrl)}" alt="待识别图片" fetchpriority="high" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'"></div></div>
   <div class="card"><div class="kv">识别模型</div>
   <div class="field"><label>当前模型：${esc(cfg.model||"（未设置）")} ${tags.map(t=>`<span class="badge">${esc(t)}</span>`).join("")}</label>
   ${hasVision ? `<div class="hint">当前模型已标记视觉能力，可直接识别。</div>`
