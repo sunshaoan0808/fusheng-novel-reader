@@ -137,5 +137,29 @@ t("heartbeat 素材：约定、未完话头、当前场景", () => {
   assert(m.scene.indexOf("潇湘馆") >= 0 && (m.scene.indexOf("night") >= 0 || m.scene.indexOf("夜里") >= 0), "场景线素材");
 });
 
+t("collectRaw：绕开截断返回全量约定/经历/同修，且只读", () => {
+  const { R, M, B, E, store } = load();
+  const event3 = [];
+  for (let i = 0; i < 10; i++) event3.push({ id: i + 1, topic: "事" + i, state: "经过" + i,
+    agreements: "约定" + i, kind: i % 2 ? "事件" : "关系", ts: NOW - i * 1000 });
+  const record3 = [];
+  for (let i = 0; i < 10; i++) record3.push({ id: 100 + i, gist: "记录" + i, ts: NOW - i * 1000 });
+  M.save("run1", "林黛玉", { migrated3: true, short: [], profile3: [], event3, record3 });
+  for (let i = 0; i < 4; i++) B.add("run1", "林黛玉", "玩家", "共同经历", "羁绊" + i);
+  for (let i = 0; i < 8; i++) {
+    const c = E.createGoal({ type: "creative", title: "写灯谜" + i, goal: "写灯谜", tutor: "p1|林黛玉" });
+    assert(c.ok, c.error);
+  }
+  const before = JSON.stringify(store._raw);
+  const raw = R.collectRaw("run1", "林黛玉");
+  assert.equal(JSON.stringify(store._raw), before, "collectRaw 只读");
+  assert.equal(raw.promises.length, 10, "约定全量（collect 只留 6）");
+  assert(raw.experiences.length > 8, "经历全量（collect 只留 8），实得 " + raw.experiences.length);
+  assert.equal(raw.study.courses.length, 8, "同修课全量（collect 只留 6）");
+  assert.equal(raw.counts.promises, 10);
+  assert.equal(raw.counts.studyCourses, 8);
+  assert.equal(R.collect("run1", "林黛玉").promises.length, 6, "collect 仍按原上限截断");
+});
+
 console.log(`relation_archive: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
