@@ -197,6 +197,25 @@ function _rawSourceGet(id){
 function regexSetDisabled(pid, idx, disabled){
   if(!pid) return false;
   var ov = _reLoad(pid);
+  /* 2026-12-17 样式组互斥: 预设里（A选一）..（F选一）同组脚本互斥。启用其中一条时,
+   * 先关掉同组当前启用的其他脚本, 否则靠前的默认样式会先匹配占位, 后面的样式静默不生效。
+   * 只写用户覆盖, 不改预设源数据; 用户显式启用哪条, 哪条生效。 */
+  if(disabled === false){
+    try{
+      var p = get(pid), scripts = (p && p.regexScripts) || [];
+      var g = String((scripts[idx] && scripts[idx].scriptName) || "").match(/^（([A-F])选一）/);
+      if(g){
+        var prefix = "（" + g[1] + "选一）";
+        for(var i = 0; i < scripts.length; i++){
+          if(i === idx) continue;
+          var nm = String((scripts[i] && scripts[i].scriptName) || "");
+          if(nm.indexOf(prefix) === 0 && scripts[i].disabled !== true){
+            ov[String(i)] = true;
+          }
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   ov[String(idx)] = !!disabled;
   _reSave(pid, ov);
   return true;
