@@ -455,7 +455,13 @@ window.stRegexMgr = ()=>{
   if(typeof RP_PRESET === "undefined") return;
   const sel = document.getElementById("r_stpreset");
   const id = sel ? sel.value : "";
-  if(!id){ rpToast("请先在下拉框选择一个预设。"); return; }
+  if(!id){
+    let card = null;
+    try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard) card = RP_CARD_REGEX.currentCard(); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(card){ renderCardRegexOnly(); return; }
+    rpToast("请先在下拉框选择一个预设。"); return;
+  }
   renderStRegexList(id);
 };
 window.stRegexToggle = (pid, i)=>{
@@ -471,6 +477,116 @@ window.stRegexReset = async (pid)=>{
   renderStRegexList(pid);
   rpToast("已恢复预设默认正则开关");
 };
+/* ---- 角色卡局部正则（extensions.regex_scripts）管理 ---- */
+function cardRegexFindCard(cid){
+  try{
+    if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+      const c = RP_CARDIMPORT.findById(cid); if(c) return c;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard){
+      const cur = RP_CARD_REGEX.currentCard();
+      if(cur && String(cur.id || cur.cardId || "") === String(cid || "")) return cur;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function rerenderStRegexMgrPage(){
+  const sel = document.getElementById("r_stpreset");
+  const pid = sel ? sel.value : "";
+  if(pid && typeof RP_PRESET !== "undefined" && RP_PRESET.get && RP_PRESET.get(pid)){
+    renderStRegexList(pid);
+  }else{
+    renderCardRegexOnly();
+  }
+}
+window.cardRegexToggle = (cid, i)=>{
+  if(typeof RP_CARD_REGEX === "undefined") return;
+  const card = cardRegexFindCard(cid);
+  if(!card) return;
+  const list = RP_CARD_REGEX.scriptsForCard(card) || [];
+  const cur = !!(list[i] && list[i].disabled === true);
+  RP_CARD_REGEX.regexSetDisabled(cid, i, !cur);
+  rerenderStRegexMgrPage();
+};
+window.cardRegexReset = async (cid)=>{
+  if(typeof RP_CARD_REGEX === "undefined") return;
+  if(!(await uiConfirm("恢复默认", "清除这张角色卡的全部局部正则开关覆盖，恢复角色卡原始启用状态？", "恢复"))) return;
+  RP_CARD_REGEX.regexResetDisabled(cid);
+  rerenderStRegexMgrPage();
+  rpToast("已恢复角色卡默认正则开关");
+};
+function cardRegexSectionHTML(){
+  let html = '<h2 class="sec">角色卡局部正则</h2>';
+  let card = null;
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentCard) card = RP_CARD_REGEX.currentCard(); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!card){
+    return html + '<div class="hint">当前聊天未绑定导入角色卡；角色卡局部正则只在绑定该卡的聊天中生效。</div>';
+  }
+  const cid = String(card.id || card.cardId || "");
+  const cname = String(card.name || "未命名角色卡");
+  let list = [];
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.scriptsForCard) list = RP_CARD_REGEX.scriptsForCard(card) || []; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let on = 0;
+  list.forEach(function(r){ if(r && !r.disabled) on++; });
+  const off = list.length - on;
+  html += '<div class="card" style="padding:10px;margin-bottom:8px">'
+    + '<div class="name">' + esc(cname) + ' <span class="badge">角色卡局部</span></div>'
+    + '<div class="meta">角色卡 id：' + esc(cid || "（无）") + ' · 共 ' + list.length + ' 条 · 启用 ' + on + ' 条 · 停用 ' + off + ' 条</div>'
+    + '<div class="hint">来源：当前聊天绑定角色卡自带的 regex_scripts。开关以本地覆盖保存，不改原卡；切到其他角色卡/离开聊天后自动失效。</div>'
+    + '<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="cardRegexReset(' + jq(cid) + ')">恢复角色卡默认开关</button></div>'
+    + '</div>';
+  if(!list.length) html += '<div class="empty">这张角色卡没有局部正则脚本</div>';
+  list.forEach(function(r, i){
+    if(!r) return;
+    const rawName = r.scriptName || r.id || ("角色卡脚本" + (i + 1));
+    const rawFind = r.findRegex == null ? "" : String(r.findRegex);
+    const rawRep = r.replaceString == null ? "" : String(r.replaceString);
+    const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
+    const prevRep = rawRep.length > 240 ? rawRep.slice(0, 240) + "…" : rawRep;
+    const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
+      const s = String(x);
+      return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
+    }).join("/");
+    const fl = [];
+    if(r.promptOnly) fl.push("promptOnly");
+    if(r.markdownOnly) fl.push("markdownOnly");
+    if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
+    if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
+    html += '<div class="card cardregex-card" data-card-id="' + esc(cid) + '" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
+      + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
+      + '<details style="flex:1;min-width:0">'
+      + '<summary style="cursor:pointer;list-style:none;min-width:0">'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(rawName) + ' <span class="badge">来源：角色卡局部</span></div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '</summary>'
+      + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
+      + '来源：角色卡局部（' + esc(cname) + ' / ' + esc(cid || "无 id") + '）<br>'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + '<br>'
+      + 'placement：' + esc(pkRaw) + '<br>'
+      + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
+      + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
+      + 'findRegex（前 240 字符）：<br>' + esc(prevFind || "（空）") + '<br>'
+      + 'replaceString（前 240 字符）：<br>' + esc(prevRep || "（空）")
+      + '</div></details>'
+      + '<button class="btn ghost" style="flex:none" onclick="cardRegexToggle(' + jq(cid) + ',' + i + ')">' + esc(r.disabled ? "启用" : "停用") + '</button>'
+      + '</div></div>';
+  });
+  return html;
+}
+function renderCardRegexOnly(){
+  __backAction = ()=>setNav("settings");
+  titleEl.textContent = "预设正则管理";
+  subEl.textContent = "角色卡局部正则";
+  const html = '<button class="back" onclick="setNav(\'settings\')">' + icon("back") + ' 返回设置</button>'
+    + '<h2 style="margin:6px 0">角色卡局部正则</h2>'
+    + cardRegexSectionHTML();
+  view.innerHTML = html;
+  window.scrollTo(0, 0);
+}
 window.stRegexFilter = ()=>{
   const st = window.__stRegFilter || (window.__stRegFilter = {pid:"", q:"", f:"all"});
   const qEl = document.getElementById("streg_q");
@@ -579,6 +695,7 @@ function renderStRegexList(pid){
       + '</div></div>';
   });
   if(list.length) html += '</div><div class="empty" id="streg_empty" style="display:none">没有匹配的正则脚本</div>';
+  html += cardRegexSectionHTML();
   window.__stRegSearch = {pid: pidKey, texts: searchTexts, total: list.length, on: on, off: off};
   view.innerHTML = html;
   const qEl = document.getElementById("streg_q");

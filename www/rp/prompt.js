@@ -1017,11 +1017,18 @@ function buildMessages(card, ctx, budget){
     if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
-  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本按 placement/role、depth 作用于发出去的 messages
-   * （不改存储；经典路径 stP=null 时跳过） */
+  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
+   * placement/role、depth 作用于发出去的 messages（不改存储）。
+   * 预设照旧；卡脚本按当前传入的卡解析（取不到则空），切卡不串用。 */
   try{
-    if(stP && stP.regexScripts && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
-      messages = RP_ST_REGEX.applyPrompt(messages, stP.regexScripts, {userName: ctx.personaName, charName: name});
+    var __stRegexScripts = (stP && stP.regexScripts) ? stP.regexScripts.slice() : [];
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.activeScripts){
+      var __cardRegexScripts = RP_CARD_REGEX.activeScripts(card);
+      if(__cardRegexScripts && __cardRegexScripts.length)
+        __stRegexScripts = __stRegexScripts.concat(__cardRegexScripts);
+    }
+    if(__stRegexScripts.length && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
+      messages = RP_ST_REGEX.applyPrompt(messages, __stRegexScripts, {userName: ctx.personaName, charName: name});
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 

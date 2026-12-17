@@ -773,3 +773,269 @@ if(typeof window !== "undefined"){
   };
 }
 })();
+
+/* ST 角色卡局部正则（card.extensions.regex_scripts）运行期兼容层：
+ *  - 脚本清洗与 cardimport.sanitizeRegexScripts 同口径（上限/字段/非法条目）；
+ *  - 用户级开关单独存 nd_cardregex_off_<cardId>，与预设 nd_stregex_off_<presetId> 隔离；
+ *  - 只按当前聊天绑定的角色卡解析脚本，切换/离开后自然失效，不写历史存储。 */
+(function(){
+"use strict";
+
+var CARD_REGEX_MAX = 100;
+var CR_NAME_MAX = 120, CR_FIND_MAX = 4000, CR_REPL_MAX = 4000;
+var CR_TRIM_MAX = 200, CR_TRIM_LIST_MAX = 50, CR_PLACE_MAX = 10;
+function _cap(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+function _finiteNum(v){
+  if(v == null || v === "") return null;
+  var n = Number(v);
+  return isFinite(n) ? n : null;
+}
+function _validFind(s){
+  try{
+    var pat = s, flags = "";
+    var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+    if(m){ pat = m[1]; flags = m[2] || ""; }
+    flags = flags.replace(/[^gimsuy]/g, "");
+    new RegExp(pat, flags);
+    return true;
+  }catch(e){ return false; }
+}
+function sanitizeScripts(raw){
+  var out = [];
+  try{
+    if(!Array.isArray(raw)) return out;
+    var lim = Math.min(raw.length, CARD_REGEX_MAX);
+    for(var i = 0; i < lim; i++){
+      try{
+        var r = raw[i];
+        if(!r || typeof r !== "object" || Array.isArray(r)) continue;
+        if(typeof r.findRegex !== "string") continue;
+        var findRegex = _cap(r.findRegex, CR_FIND_MAX);
+        if(!findRegex.trim()) continue;
+        if(!_validFind(findRegex)) continue;
+        var trimStrings = [];
+        if(Array.isArray(r.trimStrings)){
+          for(var t = 0; t < r.trimStrings.length && t < CR_TRIM_LIST_MAX; t++){
+            var ts = _cap(r.trimStrings[t], CR_TRIM_MAX);
+            if(ts) trimStrings.push(ts);
+          }
+        }
+        var placement = [];
+        var plSrc = (r.placement == null) ? [2] : (Array.isArray(r.placement) ? r.placement : [r.placement]);
+        for(var p = 0; p < plSrc.length && p < CR_PLACE_MAX; p++){
+          var n = Number(plSrc[p]);
+          if(isFinite(n) && placement.indexOf(n) < 0) placement.push(n);
+        }
+        if(!placement.length) placement = [2];
+        out.push({
+          id: _cap(r.id == null ? "" : r.id, CR_NAME_MAX),
+          scriptName: _cap(r.scriptName == null ? (r.name == null ? "" : r.name) : r.scriptName, CR_NAME_MAX),
+          findRegex: findRegex,
+          replaceString: _cap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX),
+          trimStrings: trimStrings,
+          placement: placement,
+          disabled: r.disabled === true,
+          markdownOnly: r.markdownOnly === true,
+          promptOnly: r.promptOnly === true,
+          minDepth: _finiteNum(r.minDepth),
+          maxDepth: _finiteNum(r.maxDepth),
+          runOnEdit: r.runOnEdit === true
+        });
+      }catch(e){}
+    }
+  }catch(e){}
+  return out;
+}
+
+function _clone(x){
+  try{ return JSON.parse(JSON.stringify(x)); }catch(e){ return x; }
+}
+function _offKey(cardId){ return "nd_cardregex_off_" + String(cardId || ""); }
+function _loadOff(cardId){
+  try{
+    var o = JSON.parse(localStorage.getItem(_offKey(cardId)) || "{}");
+    return (o && typeof o === "object") ? o : {};
+  }catch(e){ return {}; }
+}
+function _saveOff(cardId, o){
+  try{ localStorage.setItem(_offKey(cardId), JSON.stringify(o || {})); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function _applyOverrides(cardId, scripts){
+  try{
+    var ov = _loadOff(cardId);
+    return scripts.map(function(r, i){
+      var x = _clone(r);
+      if(Object.prototype.hasOwnProperty.call(ov, String(i))) x.disabled = !!ov[String(i)];
+      return x;
+    });
+  }catch(e){ return scripts; }
+}
+function regexSetDisabled(cardId, idx, disabled){
+  if(cardId == null || cardId === "") return false;
+  var ov = _loadOff(cardId);
+  ov[String(idx)] = !!disabled;
+  _saveOff(cardId, ov);
+  return true;
+}
+function regexResetDisabled(cardId){
+  try{ localStorage.removeItem(_offKey(cardId)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function _cardIdOf(card){
+  if(typeof card === "string") return card;
+  return String((card && (card.id || card.cardId)) || "");
+}
+function _resolveCardData(card){
+  if(!card) return null;
+  if(typeof card === "string"){
+    try{
+      if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById)
+        return RP_CARDIMPORT.findById(card);
+    }catch(e){}
+    return null;
+  }
+  if(typeof card !== "object") return null;
+  if(card.regexScripts != null) return card;
+  if(card.id && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+    try{
+      var full = RP_CARDIMPORT.findById(card.id);
+      if(full) return full;
+    }catch(e){}
+  }
+  return card;
+}
+/* 卡对象（或导入卡 id）-> 清洗 + 套用用户级覆盖后的脚本数组。 */
+function scriptsForCard(card){
+  try{
+    var c = _resolveCardData(card);
+    if(!c) return [];
+    var raw = c.regexScripts;
+    if(raw == null){
+      var ext = (c.raw && typeof c.raw === "object") ? c.raw.extensions : null;
+      raw = (ext && typeof ext === "object") ? ext.regex_scripts : null;
+    }
+    return _applyOverrides(_cardIdOf(c), sanitizeScripts(raw));
+  }catch(e){ return []; }
+}
+function _enabledOnly(list){
+  return (Array.isArray(list) ? list : []).filter(function(r){ return r && !r.disabled; });
+}
+function cardForTrav(trav){
+  try{
+    if(!trav || typeof trav !== "object") return null;
+    if(trav.worldKind === "card" || (trav.worldKind !== "book" && trav.worldId)){
+      if(trav.worldId && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+        var c = RP_CARDIMPORT.findById(trav.worldId);
+        if(c) return c;
+      }
+    }
+    if(trav.worldKind === "book" && trav.worldId && trav.charName &&
+       typeof RP !== "undefined" && RP.findCard){
+      return RP.findCard(trav.worldId, trav.charName);
+    }
+    if(trav.worldId && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+      var c2 = RP_CARDIMPORT.findById(trav.worldId);
+      if(c2) return c2;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+/* 根据 CHAT 当前绑定解析角色卡；单聊(imported/custom)与穿越(card 世界)均可。 */
+function cardForChat(chat){
+  try{
+    if(!chat || typeof chat !== "object") return null;
+    if(chat.mode === "traverse" && chat.travId){
+      var trav = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get)
+        ? RP_TRAVERSE.get(chat.travId) : null;
+      return cardForTrav(trav);
+    }
+    if(chat.mode === "single" || chat.mode == null || chat.mode === ""){
+      if(!chat.runId || !chat.name) return null;
+      if(chat.runId === "imported" && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find){
+        return RP_CARDIMPORT.find(chat.name);
+      }
+      if(typeof RP !== "undefined" && RP.findCard){
+        var c = RP.findCard(chat.runId, chat.name);
+        if(c){
+          if(c.id && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.findById){
+            try{
+              var imp = RP_CARDIMPORT.findById(c.id);
+              if(imp) return imp;
+            }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+          }
+          return c;
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function currentCard(){
+  try{
+    if(typeof CHAT === "undefined") return null;
+    return cardForChat(CHAT);
+  }catch(e){ return null; }
+}
+/* 当前聊天绑定角色卡的启用局部脚本；未在聊天中/拿不到卡 -> []。 */
+function currentScripts(){
+  try{
+    var c = currentCard();
+    return c ? _enabledOnly(scriptsForCard(c)) : [];
+  }catch(e){ return []; }
+}
+function activeScripts(cardOrOpts, chat){
+  try{
+    var card = null, chatObj = chat || null;
+    if(cardOrOpts && typeof cardOrOpts === "object" && !Array.isArray(cardOrOpts)){
+      var isOpts = Object.prototype.hasOwnProperty.call(cardOrOpts, "card") ||
+        Object.prototype.hasOwnProperty.call(cardOrOpts, "chat") ||
+        Object.prototype.hasOwnProperty.call(cardOrOpts, "trav") ||
+        Object.prototype.hasOwnProperty.call(cardOrOpts, "travId") ||
+        Object.prototype.hasOwnProperty.call(cardOrOpts, "worldId");
+      if(isOpts){
+        if(cardOrOpts.card) card = cardOrOpts.card;
+        if(cardOrOpts.chat) chatObj = cardOrOpts.chat;
+        if(cardOrOpts.trav && !chatObj){
+          var tr = cardOrOpts.trav;
+          return _enabledOnly(scriptsForCard(cardForTrav(tr)));
+        }
+        if(cardOrOpts.travId && !chatObj)
+          chatObj = {mode: "traverse", travId: cardOrOpts.travId};
+        if(cardOrOpts.worldId && !chatObj && !card)
+          return _enabledOnly(scriptsForCard(cardForTrav(cardOrOpts)));
+      }else if(cardOrOpts.worldKind && cardOrOpts.worldId){
+        return _enabledOnly(scriptsForCard(cardForTrav(cardOrOpts)));
+      }else{
+        card = cardOrOpts;
+      }
+    }else if(typeof cardOrOpts === "string"){
+      card = cardOrOpts;
+    }
+    if(!card){
+      if(!chatObj && typeof CHAT !== "undefined") chatObj = CHAT;
+      card = cardForChat(chatObj);
+    }
+    return card ? _enabledOnly(scriptsForCard(card)) : [];
+  }catch(e){ return []; }
+}
+
+if(typeof window !== "undefined"){
+  window.RP_CARD_REGEX = {
+    sanitizeScripts: sanitizeScripts,
+    parseScripts: sanitizeScripts,
+    normalizeScripts: sanitizeScripts,
+    scriptsForCard: scriptsForCard,
+    getScriptsForCard: scriptsForCard,
+    cardForChat: cardForChat,
+    cardForTrav: cardForTrav,
+    currentCard: currentCard,
+    currentScripts: currentScripts,
+    activeScripts: activeScripts,
+    regexSetDisabled: regexSetDisabled,
+    regexResetDisabled: regexResetDisabled,
+    _offKey: _offKey,
+    _loadOff: _loadOff
+  };
+}
+})();
