@@ -300,7 +300,12 @@ body{
 }
 /* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
    设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
-.setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
+/* P1-9: 只跳过独立段落，不跳过页面根或嵌套设置字段。
+   首两组/书卡立即布局；展开组和深链目标需要真实高度，列入测量白名单。 */
+.settings-fold:nth-of-type(n+3), .bookwall > .bw-card:nth-child(n+3){content-visibility:auto;contain-intrinsic-size:auto 180px;}
+.settings-fold:nth-of-type(-n+2), .settings-fold.open, .settings-fold-focus-open,
+.settings-fold .setcard, .mehead{content-visibility:visible;contain-intrinsic-size:none;}
+.sec, .setsec, .secttl, section > h2, .setcard > h3{scroll-margin-top:calc(64px + env(safe-area-inset-top));}
 .card{border-radius:var(--r);padding:var(--sp-4);box-shadow:var(--shadow-s);}
 .card--tap{cursor:pointer;border-radius:var(--r-l);box-shadow:var(--shadow);}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
@@ -1017,11 +1022,11 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .settings-fold-count::after{ content:" 项"; color:var(--ink-faint); }
 .settings-fold-arrow{ grid-column:4; grid-row:1 / span 2; color:var(--gold-soft); font-size:20px; line-height:1; transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); }
 .settings-fold.open .settings-fold-arrow{ transform:rotate(180deg); }
-.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:grid-template-rows calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:none; }
 .settings-fold.open .settings-fold-panel{ grid-template-rows:1fr; }
 .settings-fold-focus-open .settings-fold-panel,
 .settings-fold-focus-open .settings-fold-panel-inner{ transition:none; }
-.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:padding-top calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:none; }
 .settings-fold.open .settings-fold-panel-inner{ padding-top:10px; }
 .settings-fold .setsec{ display:none; }
 .settings-fold .setcard{ margin-bottom:10px; }

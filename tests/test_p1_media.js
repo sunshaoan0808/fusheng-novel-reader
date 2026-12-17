@@ -1,4 +1,4 @@
-/* P1-7 fixed media contracts: generated markup + CSS guard. */
+/* P1-7/P1-9 media and independent-section contracts. */
 const fs = require('fs');
 const vm = require('vm');
 const assert = require('assert');
@@ -27,4 +27,10 @@ t('上传图转义及回退', app.includes('class="media-upload-preview"><img sr
 t('长书单封面尺寸及回退', /class="bookcover gbk"[^>]*width="64" height="86" loading="lazy" onerror="this.onerror=null/.test(app));
 t('静态脚本不涨', [...fs.readFileSync('www/index.html','utf8').matchAll(/<script\b[^>]*\bsrc=/g)].length <= 176);
 t('app行数上限', app.split('\n').length-1 <= 3000);
+t('独立设置段落及书架第三项起延迟180px', /\.settings-fold:nth-of-type\(n\+3\), \.bookwall > \.bw-card:nth-child\(n\+3\)\{content-visibility:auto;contain-intrinsic-size:auto 180px;\}/.test(css));
+t('前两组不延迟', css.includes('.settings-fold:nth-of-type(-n+2)'));
+t('展开深链和嵌套字段测量白名单', /\.settings-fold\.open, \.settings-fold-focus-open,\s*\.settings-fold \.setcard, \.mehead\{content-visibility:visible;contain-intrinsic-size:none;\}/.test(css));
+t('不在所有setcard或页面根上全局启用延迟', !/\.setcard\{content-visibility:auto/.test(css) && !/#view\{[^}]*content-visibility:auto/.test(css));
+t('section标题安全区滚动偏移', /\.sec, \.setsec, \.secttl, section > h2, \.setcard > h3\{scroll-margin-top:calc\(64px \+ env\(safe-area-inset-top\)\);\}/.test(css));
+t('折叠轨道和padding瞬时更新', /\.settings-fold-panel\{[^}]*transition:none;/.test(css) && /\.settings-fold-panel-inner\{[^}]*transition:none;/.test(css));
 console.log(`p1_media: ${pass} pass, 0 fail`);
