@@ -44,8 +44,8 @@ const _fspkDel = _fspk && window.FSPK_BOOK
   ? `<button type="button" class="bw-ren bw-del" data-fspk-del="${esc(r.pack_id || "")}" title="删除剧本包及其聊天/存档">删除</button>`
   : "";
 const coverHtml = cover
-  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" loading="lazy" onerror="this.src='bg/book_cover_default.jpg'">`
-  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt=""><span>${esc(_disp)}</span></div>`;
+  ? `<img class="bw-cover" src="${esc(cover)}" alt="${esc(_disp)}封面" width="300" height="400" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`
+  : `<div class="bw-cover-default"><img src="bg/book_cover_default.jpg" alt="" width="300" height="400" loading="lazy"><span>${esc(_disp)}</span></div>`;
 const _ops = `<div class="bw-ops">`
   + `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameAsk('${jq(r.run_id)}','${jq(r.novel)}')">改名</button>`
   + (bookNameIsCustom(r.run_id) ? `<button type="button" class="bw-ren" onclick="event.stopPropagation();bookRenameResetAsk('${jq(r.run_id)}','${jq(r.novel)}')">恢复原名</button>` : "")
@@ -291,7 +291,7 @@ const cover = (window.BOOKCOVER||{})[RUN.novel];
 if(!cover || !view) return;
 if(view.firstElementChild && view.firstElementChild.classList.contains("runbanner")) return;
 view.insertAdjacentHTML("afterbegin",
-`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(bookDisplayName(RUN.run_id, RUN.novel))}封面" loading="lazy" onerror="this.closest('.runbanner').remove()"></div>`);
+`<div class="runbanner"><img src="${esc(cover)}" alt="${esc(bookDisplayName(RUN.run_id, RUN.novel))}封面" width="1600" height="700" fetchpriority="high" decoding="async" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'"></div>`);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 tabs.querySelectorAll("button").forEach(b=>
@@ -348,7 +348,7 @@ return `<div class="charcard">`
 + (o.oncard?`<button type="button" class="charcard-hit" aria-label="${esc(o.name)}" onclick="${o.oncard}"></button>`:"")
 + `<div class="charcover ${charCoverCls(o.name)}">`
 + (o.tag?`<div class="tag">${esc(o.tag)}</div>`:"")
- + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" width="360" height="540" loading="lazy" decoding="async" onerror="this.src='bg/avatar_default.jpg'">`
+ + (o.img?`<img class="charimg" src="${esc(o.img)}" alt="${esc(o.name)}的画像" width="360" height="540" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'">`
         :`<img class="charimg" src="bg/avatar_default.jpg" alt="" aria-hidden="true" width="360" height="540" loading="lazy" decoding="async">`)
 + `<div class="covermeta"><div class="n">${esc(o.name)}</div>`
 + (o.stat?`<div class="statline">${esc(o.stat)}</div>`:"")
@@ -501,7 +501,7 @@ const p = RUN.profiles.find(x=>x.name===name);
 titleEl.textContent = p.name; subEl.textContent = RUN.novel;
 const cimg = charImg(RUN.novel, p.name);
 view.innerHTML = `<button class="back" onclick="setTab('chars')">${icon("back")} 返回人物</button>
-${cimg?`<img class="charhero" src="${esc(cimg)}" alt="${esc(p.name)}画像" onerror="this.remove()">`:""}
+${cimg?`<a class="charhero-link" href="${esc(cimg)}" target="_blank" rel="noopener noreferrer" aria-label="查看${esc(p.name)}画像原图"><img class="charhero" src="${esc(cimg)}" alt="${esc(p.name)}画像" width="600" height="800" fetchpriority="high" decoding="async" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'"><span>查看原图</span></a>`:""}
 <div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="genPortrait('${jq(RUN.run_id)}','${jq(p.name)}')">${icon("palette")} 生成立绘</button></div>
 <div class="card md">${md(p.md)}</div>
 ${charForetell(p.name)}

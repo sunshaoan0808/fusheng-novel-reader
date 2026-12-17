@@ -21,6 +21,9 @@ console.log("case: settings-fold");
   t("首次进入默认展开最常用组(外观)",state.groups.length===6&&state.groups.filter(g=>g.open).length===1&&state.groups[0].open,state.groups);
   t("分组标题带正数条目计数",state.groups.length===6&&state.groups.every(g=>g.count>0),state.groups);
   t("折叠后页面无横向溢出",!state.x,state);
+  const rendering=await page.evaluate(()=>[...document.querySelectorAll('.settings-fold')].map(g=>({cv:getComputedStyle(g).contentVisibility,cis:getComputedStyle(g).containIntrinsicSize,margin:getComputedStyle(g.querySelector('h2')).scrollMarginTop,panel:getComputedStyle(g.querySelector('.settings-fold-panel')).transitionProperty,inner:getComputedStyle(g.querySelector('.settings-fold-panel-inner')).transitionProperty})));
+  t("首两组立即布局，后四组180px延迟",rendering.length===6&&rendering.slice(0,2).every(g=>g.cv==='visible')&&rendering.slice(2).every(g=>g.cv==='auto'&&g.cis.includes('180px')),rendering);
+  t("折叠无布局过渡，标题留安全区",rendering.every(g=>g.panel==='none'&&g.inner==='none'&&parseFloat(g.margin)>=64),rendering);
   if(state.groups.length===6){
     const appearance=page.locator('.settings-fold[data-fold="appearance"] .settings-fold-toggle');
     await appearance.tap();
@@ -36,6 +39,7 @@ console.log("case: settings-fold");
     await page.locator("#set_q").fill("记忆整理周期");
     const search=await page.evaluate(()=>({open:document.querySelector('.settings-fold[data-fold="story"]').classList.contains("open"),hit:!!document.querySelector(".setting-hit"),display:document.querySelector("#r_memcycle")?.closest(".setcard")?.style.display}));
     t("搜索自动展开命中组并高亮定位",search.open&&search.hit&&search.display!=="none",search);
+    t("搜索展开组和嵌套字段立即真实布局",await page.evaluate(()=>getComputedStyle(document.querySelector('.settings-fold[data-fold="story"]')).contentVisibility==='visible'&&getComputedStyle(document.querySelector('#r_memcycle').closest('.setcard')).contentVisibility==='visible'));
     await page.locator("#set_q").fill("");
     t("清空搜索恢复用户记忆态",await page.locator('.settings-fold[data-fold="appearance"]').evaluate(g=>g.classList.contains("open")));
     await page.evaluate(()=>setNav("settings","r_memcycle"));

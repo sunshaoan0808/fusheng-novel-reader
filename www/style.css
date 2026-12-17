@@ -300,7 +300,12 @@ body{
 }
 /* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
    设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
-.setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
+/* P1-9: 只跳过独立段落，不跳过页面根或嵌套设置字段。
+   首两组/书卡立即布局；展开组和深链目标需要真实高度，列入测量白名单。 */
+.settings-fold:nth-of-type(n+3), .bookwall > .bw-card:nth-child(n+3){content-visibility:auto;contain-intrinsic-size:auto 180px;}
+.settings-fold:nth-of-type(-n+2), .settings-fold.open, .settings-fold-focus-open,
+.settings-fold .setcard, .mehead{content-visibility:visible;contain-intrinsic-size:none;}
+.sec, .setsec, .secttl, section > h2, .setcard > h3{scroll-margin-top:calc(64px + env(safe-area-inset-top));}
 .card{border-radius:var(--r);padding:var(--sp-4);box-shadow:var(--shadow-s);}
 .card--tap{cursor:pointer;border-radius:var(--r-l);box-shadow:var(--shadow);}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
@@ -1017,11 +1022,11 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .settings-fold-count::after{ content:" 项"; color:var(--ink-faint); }
 .settings-fold-arrow{ grid-column:4; grid-row:1 / span 2; color:var(--gold-soft); font-size:20px; line-height:1; transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); }
 .settings-fold.open .settings-fold-arrow{ transform:rotate(180deg); }
-.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:grid-template-rows calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:none; }
 .settings-fold.open .settings-fold-panel{ grid-template-rows:1fr; }
 .settings-fold-focus-open .settings-fold-panel,
 .settings-fold-focus-open .settings-fold-panel-inner{ transition:none; }
-.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:padding-top calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:none; }
 .settings-fold.open .settings-fold-panel-inner{ padding-top:10px; }
 .settings-fold .setsec{ display:none; }
 .settings-fold .setcard{ margin-bottom:10px; }
@@ -1344,9 +1349,11 @@ button.charcard-hit:active{transform:none !important;}
  * 页签来回切时整屏图片反复闪（闪屏定位实锤）。图改为解码即绘，容器都已
  * 预留尺寸（aspect-ratio/定高）并垫 --card2 底色，未到时是体面的色块。 */
 #ctxbar, .statline, .spec .v{ font-variant-numeric:tabular-nums; }
-/* 详情页画像: 完整展示画作, 不裁切 */
-.charhero{display:block; width:100%; max-height:340px; object-fit:contain; background:var(--bg2);
-  border-radius:var(--r-card); margin-bottom:12px; border:1px solid var(--fill-2);
+/* P1-7: 固定裁切展示；链接保留原图查看入口。 */
+.charhero-link{display:block;position:relative;width:100%;aspect-ratio:3/4;padding:0;margin-bottom:12px;overflow:hidden;border:0;border-radius:var(--r-card);background:var(--bg2);cursor:pointer;}
+.charhero-link span{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:var(--r-full);background:var(--card);color:var(--ink);}
+.charhero{display:block; width:100%; height:100%; object-fit:cover; background:var(--bg2);
+  border-radius:var(--r-card); border:1px solid var(--fill-2);
   /* 美化己(2026-11-23): 装裱 —— 10px 留白作裱边 + 内描金线, 像挂轴上墙 */
   padding:10px; box-shadow:inset 0 0 0 1px var(--gold-a30), var(--shadow-s);}
 /* 无图兜底的大字（44px 衬线）原为裸浅字压在 var(--card2) 上：浅色主题 card2 近白，
@@ -1961,6 +1968,9 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .stat{background:var(--bg2);border:1px solid var(--line-soft);border-radius:var(--r-m);padding:8px 6px;text-align:center}
 .stat .v{font-family:var(--serif);font-size:calc(19px * var(--fs));color:var(--gold-soft);font-weight:700;line-height:1.2}
 .stat .k{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px}
+/* P1-7 上传预览：图片失败仍保留220px占位，不推移识别操作。 */
+.media-upload-preview{min-height:220px;aspect-ratio:16/10;position:relative;overflow:hidden;margin:8px auto;border-radius:8px;background:var(--bg2);}
+.media-upload-preview img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:cover;}
 /* ===== 书封面 ===== */
 .bookcover{width:54px;height:72px;object-fit:cover;border-radius:var(--r-cover);flex:none;
   box-shadow:var(--shadow-s);border:1px solid var(--line-soft)}
@@ -2031,7 +2041,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .bw-card:active{transform:var(--press-lg);border-color:var(--gold-deep);}
-.bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
+.bw-cover{width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
 /* 书名压在图正中：原先无任何底罩，图缺失/图偏浅时 --hero-ink 直接对 --card2
@@ -2054,7 +2064,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   background:none;border:1px solid var(--line);border-radius:var(--r-full);cursor:pointer;min-height:44px; display:inline-flex; align-items:center;}
 .bw-ren:active{color:var(--gold);border-color:var(--gold-deep);}
 /* ===== run 详情页封面横幅 ===== */
-.runbanner{position:relative;height:152px;border-radius:var(--r-xl);overflow:hidden;background:var(--card2);
+.runbanner{position:relative;aspect-ratio:16/7;border-radius:var(--r-xl);overflow:hidden;background:var(--card2);
   margin-bottom:16px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}
 .runbanner img{width:100%;height:100%;object-fit:cover;object-position:center 32%;display:block}
 .runbanner::after{content:"";position:absolute;inset:0;pointer-events:none;
