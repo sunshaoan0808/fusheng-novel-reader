@@ -246,6 +246,100 @@ function saveFlowSVG(tree){
   return `<svg width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="img" aria-label="故事树流程图">${edgeSvg}${nodeSvg}</svg>`;
 }
 window.toggleSavesView = ()=>{ __savesView = (__savesView === "flow") ? "list" : "flow"; renderSaves(); };
+/* ============ 世界线对比卡（分片④ 2026-12-14，纯规则零 LLM） ============
+ * 对比某个存档与当前线：分叉点摘要 / 消息条数差 / 好感差 / 关键记忆差异。
+ * wlSnippet 也为回溯分支名提供分叉点摘要。 */
+function wlSnippet(m, n){
+  const max = n || 12;
+  const raw = (m && m.content != null ? String(m.content) : "").replace(/\s+/g, " ").trim();
+  if(!raw) return "";
+  return raw.length > max ? raw.slice(0, max) + "…" : raw;
+}
+function wlWho(m){
+  if(!m) return "";
+  if(m.role === "user") return "你";
+  if(m.role === "assistant") return (typeof CHAT !== "undefined" && CHAT && CHAT.name) || "角色";
+  return m.role || "系统";
+}
+function wlMsgBrief(m){
+  if(!m) return "";
+  return wlWho(m) + "：" + (wlSnippet(m, 24) || "（空）");
+}
+function wlKeyMems(mem){
+  if(!mem || typeof mem !== "object") return [];
+  const out = [];
+  const add = (t)=>{
+    t = (t == null ? "" : String(t)).replace(/\s+/g, " ").trim().slice(0, 60);
+    if(t && out.indexOf(t) < 0) out.push(t);
+  };
+  (Array.isArray(mem.short) ? mem.short : []).forEach((m)=>{ if(m && m.pin) add(m.fact || m.view || ""); });
+  (Array.isArray(mem.profile3) ? mem.profile3 : []).forEach((p)=>{ if(p && (p.pin || p.kind === "fact")) add(p.text || p.fact || ""); });
+  (Array.isArray(mem.event3) ? mem.event3 : []).forEach((e)=>{ if(e && !e.merged && !e.legacy) add(e.topic || ""); });
+  return out;
+}
+function worldlineDiff(s, curHist, curFavor, curMem){
+  const a = (s && Array.isArray(s.history)) ? s.history : [];
+  const b = Array.isArray(curHist) ? curHist : [];
+  const key = (m)=> m ? (String(m.role || "") + "|" + String(m.content == null ? "" : m.content)) : "";
+  let i = 0;
+  while(i < a.length && i < b.length && key(a[i]) === key(b[i])) i++;
+  const diverged = i < a.length && i < b.length;
+  const same = a.length === b.length && i === a.length;
+  const fork = {
+    index: i, diverged: diverged, same: same,
+    saveMsg: diverged ? wlMsgBrief(a[i]) : "",
+    curMsg: diverged ? wlMsgBrief(b[i]) : "",
+    commonLast: i > 0 ? wlMsgBrief(b[i - 1]) : ""
+  };
+  const sFavor = (s && s.single && typeof s.single.favor === "number") ? s.single.favor : null;
+  const cFavor = typeof curFavor === "number" ? curFavor : null;
+  const favorDiff = (sFavor != null && cFavor != null) ? Math.round((cFavor - sFavor) * 10) / 10 : null;
+  const mSave = wlKeyMems(s && s.mem);
+  const mCur = wlKeyMems(curMem);
+  const onlySave = mSave.filter((x)=> mCur.indexOf(x) < 0).slice(0, 3);
+  const onlyCur = mCur.filter((x)=> mSave.indexOf(x) < 0).slice(0, 3);
+  return {
+    fork: fork,
+    count: {save: a.length, cur: b.length, diff: b.length - a.length},
+    favor: {save: sFavor, cur: cFavor, diff: favorDiff},
+    mem: {onlySave: onlySave, onlyCur: onlyCur}
+  };
+}
+function worldlineCardHtml(s, d){
+  const f = d.fork;
+  let forkLine;
+  if(f.same) forkLine = "与当前线完全一致（" + d.count.cur + " 条消息）";
+  else if(f.diverged) forkLine = "第 " + (f.index + 1) + " 条起分叉：存档「" + f.saveMsg + "」／当前线「" + f.curMsg + "」";
+  else if(d.count.save > d.count.cur) forkLine = "未分叉：存档在共同前缀之后多出 " + (d.count.save - f.index) + " 条；共同最后一条：" + (f.commonLast || "（无）");
+  else forkLine = "未分叉：当前线从该存档继续到 " + d.count.cur + " 条；共同最后一条：" + (f.commonLast || "（无）");
+  const cntLine = "消息条数：存档 " + d.count.save + " ／ 当前 " + d.count.cur + "（差 " + (d.count.diff > 0 ? "+" : "") + d.count.diff + "）";
+  const favLine = "好感：存档 " + (d.favor.save == null ? "未知" : d.favor.save) + " ／ 当前 " + (d.favor.cur == null ? "未知" : d.favor.cur)
+    + (d.favor.diff == null ? "" : "（差 " + (d.favor.diff > 0 ? "+" : "") + d.favor.diff + "）");
+  const memLine = (d.mem.onlySave.length || d.mem.onlyCur.length)
+    ? ("关键记忆差异："
+      + (d.mem.onlySave.length ? "<br>· 仅存档有：" + d.mem.onlySave.map(esc).join("；") : "")
+      + (d.mem.onlyCur.length ? "<br>· 仅当前线有：" + d.mem.onlyCur.map(esc).join("；") : ""))
+    : "关键记忆差异：无明显差异";
+  return "<div><b>存档「" + esc(s && s.name || "未命名") + "」</b> 对比当前线</div>"
+    + "<div style=\"margin-top:8px\">分叉点：" + esc(forkLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + esc(cntLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + esc(favLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + memLine + "</div>";
+}
+window.worldlineCompare = (id)=>{
+  const s = getSaves().find((x)=> x.id == id);
+  if(!s) return;
+  let curHist = [];
+  try{ curHist = getHist(chatHistKey()) || []; }catch(e){ curHist = []; }
+  let curFavor = null;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT.mode === "single" && typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
+      curFavor = RP_WIRING.favorOf(CHAT.runId, CHAT.name);
+  }catch(e){ curFavor = null; }
+  const curMem = (typeof currentMemSnap === "function") ? currentMemSnap() : null;
+  const d = worldlineDiff(s, curHist, curFavor, curMem);
+  uiMessage("世界线对比", worldlineCardHtml(s, d));
+};
 function renderSaves(){
 const __kp = __scrollKeepBegin("saves");
 __backAction = ()=>showChat();
@@ -268,6 +362,7 @@ rows += `<div class="snode" style="margin-left:${depth*20}px">`
 + `<div class="save-prev">${prev}</div>`
 + `<div class="btnrow" style="margin-top:8px">`
 + `<button class="btn" onclick="loadSaveSlot(${jq(s.id)})">${icon("download")} 加载</button>`
++ `<button class="btn ghost" onclick="worldlineCompare(${jq(s.id)})">对比当前线</button>`
 + `<button class="btn ghost" onclick="renameSaveSlot(${jq(s.id)})">改名</button>`
 + `<button class="btn danger" onclick="delSaveSlot(${jq(s.id)})">删除</button>`
 + `</div></div></div>`;
