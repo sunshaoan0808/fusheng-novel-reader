@@ -172,6 +172,7 @@ const rpEvilBare = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n�
 t("roleplay 无标题邪恶项补标题", rpEvilBare && rpEvilBare.titles[1] === "邪恶响应" && rpEvilBare.options[1] === "我忽然笑起来。");
 const rpEvilInstr = E2(`optCardsInstr(4, "none", "roleplay")`);
 t("roleplay 指令含邪恶响应且禁类型标题", rpEvilInstr.indexOf("邪恶响应") >= 0 && rpEvilInstr.indexOf("不要带【邪恶响应】") >= 0);
+t("roleplay 指令含世界观硬约束", rpEvilInstr.indexOf("世界观约束(硬性)") >= 0 && rpEvilInstr.indexOf("低武/历史/现实") >= 0 && rpEvilInstr.indexOf("西幻") >= 0 && rpEvilInstr.indexOf("不得用幽灵") >= 0);
 const rpMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay")`);
 t("roleplay 换一批保留协议", rpMsgs[1].content.indexOf("<roleplay_options>") >= 0);
 
