@@ -963,7 +963,7 @@ view.innerHTML = `
 ${defs.map(d=>{const t=RP_TASKS.normDef(d); const st=RP_TASKS.getState(CHAT.runId,nm,t.id);
 return `<div class="card"><div class="row"><div><div class="name">${esc(t.name)}</div>
 <div class="kv">${esc(RP_TASKS.describe(t))}</div>
-<div class="kv">${st?("上次运行: "+new Date(st.updatedAt).toLocaleString()+(st.reason?" · "+st.reason:"")):"尚未运行"}</div></div></div>
+<div class="kv">${st?("上次运行: "+esc(new Date(st.updatedAt).toLocaleString())+(st.reason?" · "+esc(st.reason):"")):"尚未运行"}</div></div></div>
 <div class="btnrow"><button class="btn ghost" onclick="viewAOut('${jq(nm)}','${jq(t.id)}')">查看输出</button>
 <button class="btn ghost" onclick="runATaskNow('${jq(nm)}','${jq(t.id)}')">立即运行</button>
 <button class="btn ghost" onclick="editATask('${jq(nm)}','${jq(t.id)}')">编辑</button>
@@ -1023,7 +1023,7 @@ titleEl.textContent = "任务输出 · " + (t.name||"");
 subEl.textContent = "";
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 view.innerHTML = `<div class="setcard">
-<div class="kv">${st?("更新于 "+new Date(st.updatedAt).toLocaleString()+(st.reason?" · 触发: "+st.reason:"")):"尚未运行"}</div>
+<div class="kv">${st?("更新于 "+esc(new Date(st.updatedAt).toLocaleString())+(st.reason?" · 触发: "+esc(st.reason):"")):"尚未运行"}</div>
 <pre style="white-space:pre-wrap;font-size:calc(13px * var(--fs))">${esc((st&&st.output)||"(空)")}</pre>
 <div class="btnrow"><button class="btn ghost" onclick="showATasks('${jq(name)}')">返回</button></div></div>`;
 };
