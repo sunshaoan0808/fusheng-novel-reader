@@ -417,7 +417,7 @@ SEARCH.active = force!=null ? !!force : !SEARCH.active;
 if(!SEARCH.active){ SEARCH.q=""; SEARCH.hits=[]; SEARCH.cur=-1; }
 renderChatSearch();
 if(SEARCH.active){ const i = document.getElementById("cs_input"); if(i) i.focus(); }
-else renderChat();
+else renderChat(false, {noAnim:true});
 };
 function searchHits(){
 const h = getHistSafe(chatHistKey());
@@ -470,7 +470,7 @@ SEARCH.q = v;
 searchHits();
 SEARCH.cur = SEARCH.hits.length ? 0 : -1;
 if(SEARCH.cur >= 0) ensureHitUnfolded();
-renderChat();
+renderChat(false, {noAnim:true});
 updateSearchBar();
 if(SEARCH.cur>=0) scrollToHit();
 };
@@ -478,7 +478,7 @@ window.chatSearchGo = (dir)=>{
 if(!SEARCH.hits.length) return;
 SEARCH.cur = (SEARCH.cur + dir + SEARCH.hits.length) % SEARCH.hits.length;
 ensureHitUnfolded();
-renderChat();
+renderChat(false, {noAnim:true});
 updateSearchBar();
 scrollToHit();
 };
@@ -731,6 +731,8 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
 function renderChat(forceBottom, opts){
+opts = opts || {};
+const _noAnimRender = !!opts.noAnim || !opts.realtime;
 const _k = chatHistKey();
 /* 打字机准入：这个聊天在本会话是否已经被渲染过（即用户正看着它时新消息才配逐字播）。
  * 首次渲染（刚打开这个聊天）一律全文直出——进门重播就是用户实报的「打开就狂闪」。 */
@@ -779,11 +781,19 @@ const __sepSet = new Set();
   });
 }
 const motionSeen = __motionSeenMessages.get(_k) || new Set();
+/* P1-6：仅实时插入（聊天已打开、DOM 非新建、非历史/恢复/搜索定位的 noAnim 渲染）
+ * 的未见消息参与入场；同批最多 3 条，其余一律 msg-noanim（无 stagger）。 */
 const newMids = new Set();
-h.forEach((m, i)=>{ const id = m.mid || m.id || String(i)+"|"+(m.ts||"");
- if(_chatWasOpen && !_domFresh && !motionSeen.has(id)) newMids.add(id);
- motionSeen.add(id);
-});
+/* 流式外壳已经入场，完成态只替换正文，不再重播位移。 */
+if(opts.streamedMid) motionSeen.add(opts.streamedMid);
+if(!_noAnimRender && _chatWasOpen && !_domFresh){
+  let __animCount = 0;
+  h.forEach((m, i)=>{
+    const id = m.mid || m.id || String(i)+"|"+(m.ts||"");
+    if(!motionSeen.has(id) && __animCount < 3){ newMids.add(id); __animCount++; }
+  });
+}
+h.forEach((m, i)=>{ motionSeen.add(m.mid || m.id || String(i)+"|"+(m.ts||"")); });
 __motionSeenMessages.set(_k, motionSeen);
 /* PF-5b2: 归档入口按钮（有归档才显示；纯静态 HTML + 整数条数，无注入面）。
  * 按钮只开只读面板，归档消息不拼进 h —— 保住 delMsg/搜索对 h 下标的依赖。 */
@@ -791,6 +801,8 @@ let __arcBtn = "";
 try{ if(typeof RP_CHATARC !== "undefined" && RP_CHATARC) __arcBtn = RP_CHATARC.buttonHTML(_k) || ""; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __renderOne = (m, idx)=>{
+const __midKey = m.mid || m.id || String(idx)+"|"+(m.ts||"");
+const __msgCls = (newMids.has(__midKey) && !(m.mid && m.mid === __twSettledMid)) ? " msg-new" : " msg-noanim";
 const __sep = __sepSet.has(idx) ? `<div class="daysep">${esc(daySepText(m.ts))}</div>` : "";
 /* 推剧情触发注记：居中显示，不占气泡 */
 if(m.pushNote){
@@ -824,7 +836,9 @@ if(m.digest){
 if(m.ghost){
   const __gHit = !!__hitSet && __hitSet.has(idx);
   const __gCur = __gHit && SEARCH.hits[SEARCH.cur]===idx;
-  return __sep + `<div class="ghostnote${__gCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" role="alert"`
+  /* P1-6：失败提示按实时消息入场（新 ghost 有轻微落点，历史/恢复渲染 noanim）。 */
+  const __gCls = (newMids.has(__midKey) ? " msg-new" : " msg-noanim") + (__gCur ? " curhit" : "");
+  return __sep + `<div class="ghostnote${__gCls}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" role="alert"`
     + ` style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px auto;max-width:86%;padding:8px 14px;`
     + `border:1px dashed rgba(200,80,60,.55);border-radius:10px;background:rgba(200,80,60,.08);text-align:center">`
     + `<div class="ghostnote-text" style="font-size:calc(13px * var(--fs));color:var(--danger, #c8503c);white-space:pre-wrap;word-break:break-word">${esc(m.content)}</div>`
@@ -927,7 +941,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg${newMids.has(m.mid || m.id || String(idx)+"|"+(m.ts||"")) ? " msg-new" : ""}${m.mid && m.mid === __twSettledMid ? " msg-noanim" : ""} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 };

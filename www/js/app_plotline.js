@@ -374,7 +374,7 @@ const userText = h[uidx].content;
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
-renderChat();
+renderChat(false, {noAnim:true});
 rpToast("重生失败，已恢复重生前的聊天记录");
 };
 saveHist(k, h.slice(0, idx));
@@ -406,7 +406,7 @@ const um = h[uidx];
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
-renderChat();
+renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
 saveHist(k, h.slice(0, uidx));
@@ -812,7 +812,7 @@ if(!live){
 const log0 = $("#chatlog");
 if(document.getElementById("typing")) document.getElementById("typing").remove();
 if(log0) log0.insertAdjacentHTML("beforeend",
-`<div class="msg"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌；分排样式从首个 token 起就生效 */
+`<div class="msg msg-new"><div class="msgcol">${chatWhoHTML(streamWho())}<div class="bubble segd" id="live"></div></div></div>`); /* v42: 流式气泡也带头像名牌；分排样式从首个 token 起就生效；P1-6 流式中间态归实时消息 */
 live = document.getElementById("live");
 __liveText = "";
 }
@@ -881,7 +881,7 @@ const now = Date.now();
 h.push({mid: (typeof nextMsgId==="function" ? nextMsgId() : "m"+now.toString(36)),
   role:"user", content:text, ts:now, mtype:"player"});
 saveHist(k, h);
-renderChat();
+renderChat(false, {realtime:true});
 setStreaming(true);
 let r = null;
 try{ r = await ND_STUDY.reviewAnswer(thread.lessonId, text, now); }
@@ -895,7 +895,7 @@ if(r && r.handled && r.reply){
 }
 saveHist(k, h);
 setStreaming(false);
-renderChat();
+renderChat(false, {realtime:true});
 return true;
 }
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
@@ -1164,11 +1164,11 @@ chapterIdx: getChapterIdx(), /* 章节进度：角色知识截止 */
 userMtype: CHAT.narrMode ? "narr" : (CHAT.asSpeaker ? "npc" : "player"),
 userSpeaker: CHAT.asSpeaker || null,
 pov: CHAT.pov || "player", person: CHAT.person || "second",
-onUserMsg: ()=>{ renderChat(true); },
+onUserMsg: ()=>{ renderChat(true, {realtime:true}); },
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 signal: __sig, onToken: streamToken,
 onSpeaker: (sp)=>{ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ },
-onSpeakerDone: ()=>{ saveHist(k, h); renderChat(); },
+onSpeakerDone: ()=>{ saveHist(k, h); const live = document.getElementById("live"); renderChat(false, {realtime:true, streamedMid:live && h.length ? h[h.length-1].mid : null}); },
 onPush: ()=>{ saveHist(k, h); },
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 /* PPA 二遍对齐: 档位/模型经由 opts.ppa 透传; onAligning 在气泡上提示"对齐中…" */
@@ -1584,7 +1584,7 @@ return false;
 /* P0-3: 收尾必须执行——setStreaming(false) 进 finally，任何异常都不能让输入框永久锁死 */
 STREAM_SPEAKER = null;
 setStreaming(false);
-renderChat();
+renderChat(false, {realtime:true});
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */

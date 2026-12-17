@@ -142,7 +142,7 @@ if(!(await uiConfirm("保存并重生成？", `将删除其后的 ${after} 条�
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
-renderChat();
+renderChat(false, {noAnim:true});
 rpToast("生成失败，已恢复编辑前的聊天记录");
 };
 const um = h[idx];
