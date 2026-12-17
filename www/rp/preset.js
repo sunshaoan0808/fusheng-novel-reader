@@ -932,6 +932,22 @@ function stripLeftoverHTMLTags(t){
   });
 }
 
+/* 2026-12-17 酒馆外链脚本占位: 卡常把界面写成 ```html <body><script>$('body').load(url)</script></body>```。
+ * 我们按安全策略剥 script；若直接 sanitize 会只剩空白代码块。识别这种"仅外部载入"的替换,
+ * 改成可见说明卡片(URL 仅 http/https 可点), 避免开场/状态栏/快速回复位置出现空框。 */
+function _extLoadUrl(rep){
+  var m = String(rep == null ? "" : rep).match(/\$\((?:["']?)body(?:["']?)\)\.load\(\s*["']([^"']+)["']\s*\)/i);
+  if(!m) return "";
+  var rest = String(rep).replace(/```[a-z]*/gi, "").replace(/<\/?body[^>]*>/gi, "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\s+/g, "");
+  return rest ? "" : m[1];
+}
+function _extNoteHTML(url){
+  var safe = /^https?:\/\//i.test(String(url || "")) ? String(url) : "";
+  return '<div class="st-ext-note"><div class="st-ext-k">酒馆扩展页面</div>'
+    + '<div class="st-ext-t">这块内容依赖酒馆外部页面脚本，当前版本不执行外部脚本，已跳过该占位。</div>'
+    + (safe ? '<div class="st-ext-u"><a href="' + _fbEsc(safe) + '" target="_blank" rel="noopener noreferrer">' + _fbEsc(safe) + '</a></div>' : '')
+    + '</div>';
+}
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
   if(!Array.isArray(scripts)){
@@ -961,10 +977,12 @@ function applyDisplay(text, role, scripts, opts){
       var re = compile(r);
       var changed = false;
       t = t.replace(re, function(){
-        var rep = String(expandRep(r.replaceString, arguments) == null ? "" : expandRep(r.replaceString, arguments));
+        var _rep = expandRep(r.replaceString, arguments);
+        var rep = String(_rep == null ? "" : _rep);
         if(rep === ""){ changed = true; return ""; }
         var idx = out.blocks.length;
-        out.blocks.push(sanitize(rep));
+        var ext = _extLoadUrl(rep);
+        out.blocks.push(ext ? _extNoteHTML(ext) : sanitize(rep));
         changed = true;
         return "@@STREG" + idx + "@@";
       });
