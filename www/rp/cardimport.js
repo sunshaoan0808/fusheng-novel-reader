@@ -227,6 +227,102 @@ function sanitizeCardRegexScripts(raw){
 }
 
 /* Tavern 卡 -> 内部卡片 */
+/* 2026-12-17 酒馆卡世界书结构化: 只读卡自带 worldbook, 不调模型、不编造。
+ * 解析 character_list / character_information / supporting_character -> profiles + relations,
+ * 地点/世界观条目 -> places, 故事基调 -> tone。存 card.tavernStructure 供档案页/人物锚点用。 */
+function extractTavernStructure(worldbook){
+  var out = {profiles: [], relations: [], places: [], tone: ""};
+  try{
+    var wb = Array.isArray(worldbook) ? worldbook : [];
+    var pmap = {}, order = [];
+    function addP(name, patch){
+      name = String(name || "").trim();
+      if(!name || name.length > 40) return;
+      var p = pmap[name];
+      if(!p){ p = pmap[name] = {name: name, gender: "", age: "", basic: "", status: "", presence: "", appear: ""}; order.push(name); }
+      Object.keys(patch || {}).forEach(function(k){ if(patch[k] && !p[k]) p[k] = String(patch[k]).trim(); });
+    }
+    wb.forEach(function(e){
+      var title = String((e && (e.title || e.name || e.comment)) || "");
+      var c = String((e && e.content) || "");
+      if(!c.trim()) return;
+      if(/故事基调|story_tone/i.test(title) || /<story_tone>/i.test(c)){
+        var tm = c.match(/核心主题\s*[:：]\s*([^\n]+)/);
+        if(tm) out.tone = tm[1].trim().slice(0, 80);
+      }
+      if(/角色列表|character_list/i.test(title) || /<character_list>/i.test(c)){
+        var lines = c.split(/\r?\n/), cur = "";
+        for(var i = 0; i < lines.length; i++){
+          var ln = lines[i];
+          var m = ln.match(/^\s{2}([^\s].{1,23}?)[：:]\s*$/);
+          if(m){ cur = m[1].trim(); addP(cur, {}); continue; }
+          if(!cur) continue;
+          var f = ln.match(/^\s{4,}(基本信息|当前状况|出场|外貌描写|外貌)[：:]\s*(.+)$/);
+          if(f){
+            var key = f[1] === "基本信息" ? "basic" : f[1] === "当前状况" ? "status" : (f[1] === "出场" ? "presence" : "appear");
+            addP(cur, {}); pmap[cur][key] = pmap[cur][key] || f[2].trim();
+          }
+        }
+      }
+    });
+    wb.forEach(function(e){
+      var c = String((e && e.content) || "");
+      var title = String((e && (e.title || e.name || e.comment)) || "");
+      var m = c.match(/<(character_information|supporting_character)\b[^>]*character\s*=\s*["']([^"']+)["']/i);
+      if(!m && !/<(?:character_information|supporting_character)\b/i.test(c)) return;
+      var name = (m && m[2] || title || "").trim();
+      if(!name) return;
+      var p = {};
+      var gm = c.match(/(?:^|\n)\s*性别\s*[:：]\s*([^\n]+)/); if(gm) p.gender = gm[1].trim().slice(0, 12);
+      var am = c.match(/(?:^|\n)\s*年龄\s*[:：]\s*([^\n]+)/); if(am) p.age = am[1].trim().slice(0, 24);
+      var bm = c.match(/核心身份\s*[:：]([\s\S]*?)(?=\n\s*(?:背景|外貌描写|性格|<\/character_information>|$))/); if(bm) p.basic = bm[1].replace(/\s+/g, " ").trim().slice(0, 260);
+      var lm = c.match(/外貌描写\s*[:：]([\s\S]*?)(?=\n\s*(?:穿着风格|性格|背景|核心身份|<\/character_information>|$))/); if(lm) p.appear = lm[1].replace(/\s+/g, " ").trim().slice(0, 360);
+      addP(name, p);
+    });
+    var names = order.map(function(k){ return pmap[k]; }).filter(function(p){ return p.basic || p.status || p.appear || p.age || p.gender; }).slice(0, 30);
+    out.profiles = names;
+    /* 人物关系: 用已知人物名/短名匹配文本里的「X的Y」「{{user}}...的Y」 */
+    var rel = {}, relOut = [];
+    var known = names.map(function(p){ return p.name; });
+    known.push("{{user}}");
+    function shortName(n){ var parts = String(n).split(/[·.]/); return parts.length > 1 ? parts[0] : ""; }
+    function addRel(a, b, kind){
+      if(!a || !b || a === b || !kind) return;
+      var line = a + "是" + b + "的" + kind;
+      if(!rel[line]){ rel[line] = 1; relOut.push(line); }
+    }
+    names.forEach(function(p){
+      var text = [p.basic, p.status, p.presence, p.appear].filter(Boolean).join("。");
+      known.forEach(function(q){
+        var qs = [q];
+        var sn = shortName(q); if(sn) qs.push(sn);
+        for(var qi = 0; qi < qs.length; qi++){
+          var qq = qs[qi];
+          if(!qq || qq.length < 2) continue;
+          var re = new RegExp(qq.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "的(?:现任|失散\\S{0,4}的|亲生|前|已故)?(妻子|丈夫|母亲|父亲|儿子|女儿|继子|继女|继父|继母|朋友|邻居|同事|学生|老师|导师|室友)", "g");
+          var mm; while((mm = re.exec(text))) addRel(p.name, q, mm[1]);
+        }
+      });
+      var ure = /\{\{user\}\}[^。，；\n]{0,12}(母亲|父亲|妈妈|爸爸|儿子|女儿)/g, um;
+      while((um = ure.exec(text))) addRel(p.name, "{{user}}", um[1]);
+      var ure2 = /的(?:亲生|失散\S{0,4}的)?(母亲|父亲|儿子|女儿)(?:是)?\{\{user\}\}/g, um2;
+      if(ure2.test(text)) addRel(p.name, "{{user}}", "亲属");
+    });
+    out.relations = relOut.slice(0, 40);
+    var places = [];
+    wb.forEach(function(e){
+      var title = String((e && (e.title || e.name || e.comment)) || "").trim();
+      var c = String((e && e.content) || "");
+      if(!title || !c.trim() || /角色列表|character_list|character_information|supporting_character|变量|规则|文风|性癖|系统|快速回复|可选开始|可选结束|故事基调|InitVar|状态栏/.test(title + " " + c.slice(0, 60))) return;
+      if(!/(镇|家宅|医院|社区|风光|大学|地点|日常|细节|节日|概况|公寓|别墅|学校)/.test(title)) return;
+      var brief = c.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 90);
+      places.push({title: title, brief: brief});
+    });
+    out.places = places.slice(0, 12);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+
 function normalizeTavern(d){
   d = d || {};
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
@@ -345,6 +441,7 @@ function normalizeTavern(d){
     bookMeta: bookMeta,
     sysNote: sysNote.join("\n"),
     worldbook: worldbook,
+    tavernStructure: extractTavernStructure(worldbook),
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
@@ -442,6 +539,7 @@ function ensureCompat(card){
     var ext3 = (raw3.extensions && typeof raw3.extensions === "object") ? raw3.extensions : null;
     card.regexScripts = sanitizeCardRegexScripts(ext3 ? ext3.regex_scripts : null);
   }
+  if(card.tavernStructure == null) card.tavernStructure = extractTavernStructure(card.worldbook);
   return card;
 }
 function add(card){
@@ -611,7 +709,7 @@ function fromVisionChar(ch){
 
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
-  normalizeTavern: normalizeTavern, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
+  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
   sanitizeRegexScripts: sanitizeCardRegexScripts,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,

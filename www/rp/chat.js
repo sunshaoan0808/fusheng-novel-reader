@@ -1137,7 +1137,8 @@ function passthroughFields(src){
     depthPrompt: c.depthPrompt || null,
     sysNote: c.sysNote || "",
     groupOnlyGreetings: Array.isArray(c.groupOnlyGreetings) ? c.groupOnlyGreetings : [],
-    worldbook: Array.isArray(c.worldbook) ? c.worldbook : []
+    worldbook: Array.isArray(c.worldbook) ? c.worldbook : [],
+    tavernStructure: c.tavernStructure || null
   };
 }
 
@@ -1292,6 +1293,7 @@ function findCard(runId, name){
            normalizeTavern), 少了这个字段, 用户写在卡里的世界书一个字也进不了 prompt
            (回归见 tests/test_imported_parity_phase1.js) */
         worldbook: pf.worldbook,
+        tavernStructure: pf.tavernStructure,
         scenario: pf.scenario, systemPrompt: pf.systemPrompt,
         postHistoryInstructions: pf.postHistoryInstructions, creatorNotes: pf.creatorNotes,
         characterVersion: pf.characterVersion, creator: pf.creator, bookMeta: pf.bookMeta,
