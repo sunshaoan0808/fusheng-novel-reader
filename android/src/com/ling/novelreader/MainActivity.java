@@ -196,6 +196,15 @@ public class MainActivity extends Activity {
             "(function(){try{if(window.__onFspkPending)window.__onFspkPending();}catch(e){}})()", null);
     }
 
+    private JsBridge asrBridge;
+    private static final int REQ_ASR_PERM = 7401;
+
+    @Override
+    protected void onDestroy() {
+        if (asrBridge != null) asrBridge.releaseAsr();
+        super.onDestroy();
+    }
+
     /** JS 桥: 分享 PNG 角色卡。base64 解码后写 cache/shared, 经 SharedFileProvider
      *  以 content:// URI 调起系统分享面板。文件名做白名单过滤, 防路径穿越。 */
     public class JsBridge {
@@ -217,6 +226,177 @@ public class MainActivity extends Activity {
         /* P1#3: 单次桥调用大小上限（纵深防御）。sharePng/ndFileWrite 在解码/分配前
          * 先做廉价长度预检，避免恶意超大输入直接触发 OOM（2GB 配额检查在分配之后，拦不住）。 */
         private static final long ND_SINGLE_OP_MAX = 5L * 1024 * 1024;
+
+        /* ASR: events are JSON objects, never executable text. All recognizer operations
+         * run on the UI thread. Permission request deliberately requires a second tap. */
+        private android.speech.SpeechRecognizer recognizer;
+        private volatile boolean recording;
+        private volatile Thread recThread;
+        private volatile android.media.AudioRecord recorder;
+        private volatile String recWav = "";
+        private volatile boolean recDiscard;
+        private final Object recLock = new Object();
+        private void asrEvent(String type, String text, int code, String message) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("type", type); o.put("text", text == null ? "" : text);
+                if (message != null) { o.put("code", code); o.put("error", message); }
+                ndJs("if(window.__asrEvent)window.__asrEvent(" + o.toString() + ");");
+            } catch (Exception e) { android.util.Log.e("novelreader", "ASR event", e); }
+        }
+        private boolean audioPermission() {
+            if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) return true;
+            runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_ASR_PERM));
+            asrEvent("error", "", -1, "permission: 请允许麦克风权限后再次点击识别");
+            return false;
+        }
+        @JavascriptInterface
+        public String asrAvailable() {
+            if (!pageAllowed()) return "{\"recognition\":false,\"onDevice\":false}";
+            java.util.concurrent.FutureTask<String> task = new java.util.concurrent.FutureTask<>(() -> {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("recognition", android.speech.SpeechRecognizer.isRecognitionAvailable(MainActivity.this));
+                o.put("onDevice", Build.VERSION.SDK_INT >= 31 &&
+                    android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(MainActivity.this));
+                return o.toString();
+            });
+            runOnUiThread(task);
+            try { return task.get(3, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (Exception e) { return "{\"recognition\":false,\"onDevice\":false}"; }
+        }
+        private void destroyRecognizer() {
+            if (recognizer != null) {
+                android.speech.SpeechRecognizer old = recognizer; recognizer = null;
+                old.cancel(); old.destroy();
+            }
+        }
+        private String speechError(int code) {
+            switch (code) {
+                case 1: return "网络超时";
+                case 2: return "网络错误";
+                case 3: return "录音错误";
+                case 4: return "识别服务错误";
+                case 5: return "识别客户端错误";
+                case 6: return "未听到语音";
+                case 7: return "未识别到匹配语音";
+                case 8: return "识别服务繁忙";
+                case 9: return "permission: 麦克风权限不足";
+                case 10: return "识别请求过多";
+                case 11: return "识别服务断开";
+                case 12: return "不支持此语言";
+                case 13: return "此语言模型不可用";
+                default: return "识别失败（错误码 " + code + "）";
+            }
+        }
+        @JavascriptInterface
+        public void asrStart(final String lang, final boolean preferOffline) {
+            if (!pageAllowed() || !audioPermission()) return;
+            runOnUiThread(() -> {
+                destroyRecognizer();
+                if (recThread != null) { asrEvent("error", "", -2, "录音正在进行"); return; }
+                try {
+                    final android.speech.SpeechRecognizer sr = preferOffline && Build.VERSION.SDK_INT >= 31 &&
+                        android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(MainActivity.this)
+                        ? android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(MainActivity.this)
+                        : android.speech.SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                    recognizer = sr;
+                    sr.setRecognitionListener(new android.speech.RecognitionListener() {
+                        private String text(Bundle b) {
+                            java.util.ArrayList<String> a = b == null ? null : b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION);
+                            return a == null || a.isEmpty() ? "" : a.get(0);
+                        }
+                        private void finish() { if (recognizer == sr) { destroyRecognizer(); asrEvent("end", "", 0, null); } }
+                        public void onReadyForSpeech(Bundle b) { if (recognizer == sr) asrEvent("ready", "", 0, null); }
+                        public void onBeginningOfSpeech() {}
+                        public void onRmsChanged(float rms) { if (recognizer == sr) asrEvent("rms", Float.toString(rms), 0, null); }
+                        public void onBufferReceived(byte[] b) {}
+                        public void onEndOfSpeech() { if (recognizer == sr) asrEvent("processing", "", 0, null); }
+                        public void onError(int code) { if (recognizer == sr) { asrEvent("error", "", code, speechError(code)); finish(); } }
+                        public void onResults(Bundle b) { if (recognizer == sr) { asrEvent("final", text(b), 0, null); finish(); } }
+                        public void onPartialResults(Bundle b) { if (recognizer == sr) asrEvent("partial", text(b), 0, null); }
+                        public void onEvent(int t, Bundle b) {}
+                    });
+                    Intent intent = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, lang == null || lang.isEmpty() ? "zh-CN" : lang);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                    intent.putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline);
+                    sr.startListening(intent);
+                } catch (Exception e) { destroyRecognizer(); asrEvent("error", "", -2, e.toString()); asrEvent("end", "", 0, null); }
+            });
+        }
+        @JavascriptInterface
+        public void asrStop() { if (pageAllowed()) runOnUiThread(() -> { if (recognizer != null) recognizer.stopListening(); }); }
+        @JavascriptInterface
+        public void asrCancel() {
+            if (!pageAllowed()) return;
+            runOnUiThread(() -> { destroyRecognizer(); asrEvent("end", "", 0, null); });
+            recDiscard = true; recStop();
+        }
+        private String wav(byte[] pcm) throws Exception {
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(44 + pcm.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            b.put("RIFF".getBytes("US-ASCII")).putInt(36 + pcm.length).put("WAVEfmt ".getBytes("US-ASCII"));
+            b.putInt(16).putShort((short)1).putShort((short)1).putInt(16000).putInt(32000).putShort((short)2).putShort((short)16);
+            b.put("data".getBytes("US-ASCII")).putInt(pcm.length).put(pcm);
+            return Base64.encodeToString(b.array(), Base64.NO_WRAP);
+        }
+        @JavascriptInterface
+        public void recStart() {
+            if (!pageAllowed() || !audioPermission()) return;
+            synchronized (recLock) {
+                if (recThread != null) { asrEvent("error", "", -2, "录音正在进行"); return; }
+                runOnUiThread(this::destroyRecognizer);
+                recWav = ""; recDiscard = false; recording = true;
+                recThread = new Thread(() -> {
+                    android.media.AudioRecord ar = null;
+                    try {
+                        int size = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                        if (size <= 0) throw new IllegalStateException("16kHz PCM16 不可用");
+                        ar = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, 16000,
+                            android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(size, 4096));
+                        recorder = ar;
+                        if (ar.getState() != android.media.AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("录音初始化失败");
+                        java.io.ByteArrayOutputStream pcm = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[4096]; ar.startRecording();
+                        asrEvent("ready", "", 0, null);
+                        long deadline = android.os.SystemClock.elapsedRealtime() + 60000;
+                        while (recording && android.os.SystemClock.elapsedRealtime() < deadline && pcm.size() < 1920000) {
+                            int n = ar.read(buf, 0, Math.min(buf.length, 1920000 - pcm.size()));
+                            if (n < 0) { if (!recording) break; throw new IllegalStateException("AudioRecord.read: " + n); }
+                            if (n > 0) pcm.write(buf, 0, n);
+                        }
+                        if (!recDiscard) recWav = wav(pcm.toByteArray());
+                    } catch (Exception e) { if (!recDiscard) asrEvent("error", "", -3, e.toString()); }
+                    finally {
+                        recording = false;
+                        if (ar != null) { try { ar.stop(); } catch (Exception e) {} ar.release(); }
+                        recorder = null;
+                        synchronized (recLock) { recThread = null; }
+                        if (!recDiscard && !recWav.isEmpty()) asrEvent("recorded", recWav, 0, null);
+                    }
+                }, "asr-pcm");
+                recThread.start();
+            }
+        }
+        @JavascriptInterface
+        public String recStop() {
+            if (!pageAllowed()) return "";
+            recording = false;
+            android.media.AudioRecord ar = recorder;
+            if (ar != null) { try { ar.stop(); } catch (Exception e) {} }
+            Thread t = recThread;
+            if (t != null && t != Thread.currentThread()) {
+                try { t.join(3000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            return recWav;
+        }
+        private void releaseAsr() {
+            runOnUiThread(this::destroyRecognizer);
+            recDiscard = true; recording = false;
+            android.media.AudioRecord ar = recorder;
+            if (ar != null) { try { ar.stop(); } catch (Exception e) {} }
+        }
 
         /* 原生网络通道（2026-12-06，配合 rp/netfetch.js）：OpenCode Go 网关的
          * 跨域策略不许浏览器带 x-opencode-session 头，WebView fetch 永远发不出
@@ -1161,7 +1341,8 @@ public class MainActivity extends Activity {
                 return null;
             }
         });
-        web.addJavascriptInterface(new JsBridge(), "Android");
+        asrBridge = new JsBridge();
+        web.addJavascriptInterface(asrBridge, "Android");
         /* 2026-12-13 B3: 下载监听。WebView 默认对 blob:/data:/http 下载一律静默丢弃，
          * 这里 data: 能直接落的落到 files/backups/，其余至少 toast + 派发 nd-download 给 JS。 */
         web.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
