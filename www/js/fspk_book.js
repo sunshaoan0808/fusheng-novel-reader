@@ -356,12 +356,12 @@ async function importParsed(result, meta){
     return r;
   }
   if(r.action === "blocked" && r.canDowngrade){
-    var okD = await msgBox("本机已有更高版本", r.warning, "仍然降级安装");
+    var okD = await msgBox("本机已有更高版本", esc(r.warning), "仍然降级安装");
     if(!okD){ notify("已取消导入"); return r; }
     r = await S.commitPack(result, { env: { index: index }, allowDowngrade: true });
   }
   if(r.action === "copy-need-confirm"){
-    var okC = await msgBox("需要另存为副本", r.warning, "另存副本导入");
+    var okC = await msgBox("需要另存为副本", esc(r.warning), "另存副本导入");
     if(!okC){ notify("已取消导入"); return r; }
     r = await S.commitPack(result, { env: { index: index }, copyConfirmed: true });
   }

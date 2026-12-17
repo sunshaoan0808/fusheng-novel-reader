@@ -195,7 +195,7 @@ async function connRemove(id){
   var s = state(), c = connById(s, id);
   var refs = refsOf(s, id);
   var isChat = chatRole(s) && chatRole(s).conn === id;
-  var msg = "删除连接「" + String(c ? c.name : "") + "」？";
+  var msg = "删除连接「" + escHtml(c ? c.name : "") + "」？";
   if(refs.roles.length) msg += "以下用途会回退成「跟随对话」：" + refs.roles.map(function(r){ return ROLE_NAMES[r] || r; }).join("、") + "。";
   if(refs.chats.length) msg += "有 " + refs.chats.length + " 个聊天覆盖会改回默认。";
   if(isChat) msg += "它正是对话主连接，删除后对话会变成未配置，需要重新填地址和 Key！";

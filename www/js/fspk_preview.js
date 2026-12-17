@@ -189,7 +189,7 @@ function defaultImportHandler(result){
   var msg = "已解析《" + ctlFree(result && result.manifest && result.manifest.title || "") +
     "》，导入提交模块（fspk_book.js）未加载；当前没有写入任何文件。";
   if(typeof uiMessage === "function"){
-    try{ uiMessage("导入尚未接入", msg); return; }catch(e){ /* 回落 toast */ }
+    try{ uiMessage("导入尚未接入", esc(msg)); return; }catch(e){ /* 回落 toast */ }
   }
   if(typeof toast === "function") toast(msg);
 }

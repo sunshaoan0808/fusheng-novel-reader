@@ -666,46 +666,65 @@ function scanHtmlSource(src, file, acc) {
   }
 }
 
-const files = scanFiles();
-const records = [];
-for (const f of files) {
-  const src = fs.readFileSync(f, "utf8");
-  const r = rel(f);
-  if (f.endsWith(".html")) scanHtmlSource(src, r, records);
-  else scanJsSource(src, r, 1, records);
-}
-records.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-
-const counts = { A: 0, B: 0, C: 0, D: 0 };
-records.forEach(r => { counts[r.category] = (counts[r.category] || 0) + 1; });
-
-if (process.argv.includes("--json")) {
-  console.log(JSON.stringify({
-    note: "innerHTML 赋值点审计扫描（只读）",
-    files: files.length,
-    total: records.length,
-    counts,
-    records,
-  }, null, 2));
-  process.exit(0);
+/* 扫描入口（可被 tests/test_innerhtml_guard.js require 复用分类结果） */
+function scanAll() {
+  const files = scanFiles();
+  const records = [];
+  for (const f of files) {
+    const src = fs.readFileSync(f, "utf8");
+    const r = rel(f);
+    if (f.endsWith(".html")) scanHtmlSource(src, r, records);
+    else scanJsSource(src, r, 1, records);
+  }
+  records.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+  const counts = { A: 0, B: 0, C: 0, D: 0 };
+  records.forEach(r => { counts[r.category] = (counts[r.category] || 0) + 1; });
+  return { files: files.length, total: records.length, counts, records };
 }
 
-const pct = n => (n ? (n / records.length * 100).toFixed(1) : "0.0") + "%";
-console.log("== innerHTML 赋值点扫描 ==");
-console.log(`扫描文件 ${files.length} 个，赋值点 ${records.length} 个`);
-console.log(`  A 纯静态字面量        ${counts.A} (${pct(counts.A)})`);
-console.log(`  B 已转义/安全出口     ${counts.B} (${pct(counts.B)})`);
-console.log(`  C 裸插值              ${counts.C} (${pct(counts.C)})`);
-console.log(`  D 待人工判（来源不明）${counts.D} (${pct(counts.D)})`);
-console.log("");
-console.log("-- C 类（裸插值）逐条 --");
-records.filter(r => r.category === "C").forEach(r => {
-  console.log(`${r.file}:${r.line} [${r.op}] ${r.exprs.join(" | ") || r.rhs}`);
-});
-if (process.argv.includes("--full")) {
+if (require.main === module) {
+  const result = scanAll();
+  const files = result.files, records = result.records, counts = result.counts;
+
+  if (process.argv.includes("--json")) {
+    console.log(JSON.stringify({
+      note: "innerHTML 赋值点审计扫描（只读）",
+      files: files,
+      total: records.length,
+      counts,
+      records,
+    }, null, 2));
+    process.exit(0);
+  }
+
+  const pct = n => (n ? (n / records.length * 100).toFixed(1) : "0.0") + "%";
+  console.log("== innerHTML 赋值点扫描 ==");
+  console.log(`扫描文件 ${files} 个，赋值点 ${records.length} 个`);
+  console.log(`  A 纯静态字面量        ${counts.A} (${pct(counts.A)})`);
+  console.log(`  B 已转义/安全出口     ${counts.B} (${pct(counts.B)})`);
+  console.log(`  C 裸插值              ${counts.C} (${pct(counts.C)})`);
+  console.log(`  D 待人工判（来源不明）${counts.D} (${pct(counts.D)})`);
   console.log("");
-  console.log("-- D 类（待人工判）逐条 --");
-  records.filter(r => r.category === "D").forEach(r => {
-    console.log(`${r.file}:${r.line} [${r.op}] ${r.rhs}`);
+  console.log("-- C 类（裸插值）逐条 --");
+  records.filter(r => r.category === "C").forEach(r => {
+    console.log(`${r.file}:${r.line} [${r.op}] ${r.exprs.join(" | ") || r.rhs}`);
   });
+  if (process.argv.includes("--full")) {
+    console.log("");
+    console.log("-- D 类（待人工判）逐条 --");
+    records.filter(r => r.category === "D").forEach(r => {
+      console.log(`${r.file}:${r.line} [${r.op}] ${r.rhs}`);
+    });
+  }
 }
+
+module.exports = {
+  scanAll,
+  classifyExpr,
+  classifyRhs,
+  maskCode,
+  extractRhs,
+  scanJsSource,
+  scanHtmlSource,
+  scanFiles,
+};

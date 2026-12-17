@@ -906,7 +906,7 @@ window.studyRouteDelete = async function(){
   try{ L = ND_STUDY.lessonById(id); }catch(e){ L = null; }
   var ok = false;
   try{
-    ok = await uiConfirm("删除课程", "删除「" + ((L && L.title) || id) + "」及其进度、原答证据、复习卡和教材原文？此操作不能恢复。", "删除");
+    ok = await uiConfirm("删除课程", "删除「" + studyRouteEsc((L && L.title) || id) + "」及其进度、原答证据、复习卡和教材原文？此操作不能恢复。", "删除");
   }catch(e){ ok = false; }
   if(!ok) return;
   var r = null;

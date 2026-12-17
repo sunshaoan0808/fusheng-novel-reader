@@ -426,7 +426,12 @@ saveChatOpt(DETAIL.runId, DETAIL.name, o);
 rpToast(sw.checked ? "简洁回复已开启" : "简洁回复已关闭");
 };
 /* Tier2 #9: 带复选框的确认弹窗 (C.AI "Copy facts and Story Memory to new chat" 风格)。
- * 返回 Promise: 勾选状态 true/false, 取消/点遮罩返回 null */
+ * 返回 Promise: 勾选状态 true/false, 取消/点遮罩返回 null
+ *
+ * innerHTML 契约（P2 F-X9，2026-12-17 全仓调用点巡检）：bodyHtml 是 HTML 片段，
+ * 弹窗本体不做二次转义（要支持 <br>/<b> 等排版）。标题/checkLabel/okLabel 由本函数转义；
+ * 调用方必须保证 bodyHtml 内一切用户/导入/LLM 动态文本先过 esc()/escH()/jq()。
+ * 巡检结论：唯一调用点（本文件 newSaveSlot 新建存档）bodyHtml 为静态文案，合规。 */
 window.confirmCheck = (title, bodyHtml, checkLabel, okLabel)=>{
 return new Promise((resolve)=>{
 const ov = document.createElement("div");
@@ -444,7 +449,9 @@ ov.querySelector("#cfcheck_ok").onclick = ()=>done(!!ov.querySelector("#cfcheck_
 });
 };
 
-/* S-11: 双复选框确认框 (开新聊天: 带走记忆 + 同时清除长期记忆) */
+/* S-11: 双复选框确认框 (开新聊天: 带走记忆 + 同时清除长期记忆)
+ * innerHTML 契约同 confirmCheck：bodyHtml 由调用方保证已转义；labels/标题/okLabel 本体转义。
+ * 巡检结论：唯一调用点（本文件 newChatSameRole 开新聊天）动态 CHAT.name 已 esc()，合规。 */
 window.confirmCheck2 = (title, bodyHtml, labels, okLabel)=>{
 return new Promise((resolve)=>{
 const ov = document.createElement("div");
@@ -472,8 +479,14 @@ done(Array.prototype.map.call(boxes, b=>!!b.checked));
  *   uiMessage(title, html)          -> Promise<void>          只读说明（长文自动滚动）
  *   uiConfirm(title, html, okLabel) -> Promise<boolean|null>  取消/遮罩/Esc = null
  *   uiPrompt(title, html, value, o) -> Promise<string|null>   取消 = null（空串是合法输入）
- * bodyHtml 走 HTML（要支持 <br> 与链接）。P2 F-X9 约定：bodyHtml 必须已转义——
- * 任何用户/导入数据插值必须先过 esc()/escH()，静态测试 test_security_p2d 扫描调用点。 */
+ * bodyHtml/footHtml 走 HTML（要支持 <br> 与链接）。P2 F-X9 契约写死：
+ *   - bodyHtml 必须已转义，任何用户/导入/LLM 数据插值先过 esc()/escH()；
+ *   - footHtml 是调用方拼好的按钮 HTML（内含值也必须 esc()）；
+ *   - 弹窗本体保持 HTML 契约，不做二次转义（会破坏调用方排版/按钮）。
+ * 2026-12-17 全仓调用点巡检：uiMessage/uiConfirm/uiPrompt 及直接 cfDialog 调用点逐条核对，
+ * 未转义调用侧已修（fspk_preview 导入提示道具包 title、fspk_book 冲突 warning、
+ * app_study_router 课程名、llm_ui 连接名、distill_macro 宏标签、app_saves 恢复失败 msg）；
+ * 静态测试 test_security_p2d 与同轮巡检兜底。 */
 function cfDialog(title, bodyHtml, footHtml, opts){
   opts = opts || {};
   /* 同一时刻只允许一个弹窗：并发调用（连点两个按钮、脚本批量触发）会把弹窗叠成三层，
@@ -666,7 +679,7 @@ const wlAbort = (msg)=>{
     try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  uiMessage("世界线状态恢复失败", msg + "已回滚到加载前状态，未留下半状态；聊天记录未改动。");
+  uiMessage("世界线状态恢复失败", esc(msg) + "已回滚到加载前状态，未留下半状态；聊天记录未改动。");
 };
 let wlR = {ok: true};
 if(CHAT.mode === "single") wlR = restoreSingleSnap(s);
@@ -964,7 +977,7 @@ __backAction = ()=>showWriter();
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 titleEl.textContent = "角色卡 PNG"; subEl.textContent = c.name;
 view.innerHTML = `<button class="back" onclick="showWriter()">${icon("back")} 返回</button>
-<div class="card" style="text-align:center"><img src="${r.dataUrl}" style="max-width:100%;border-radius:8px" alt="角色卡"></div>
+<div class="card" style="text-align:center"><img src="${esc(r.dataUrl)}" style="max-width:100%;border-radius:8px" alt="角色卡"></div>
 <div class="btnrow"><button class="btn" onclick="copyText(document.getElementById('cardjson').value);rpToast('卡片 JSON 已复制')">复制卡片 JSON</button></div>
 <textarea id="cardjson" style="display:none">${esc(r.json)}</textarea>
 <div class="hint">PNG 内已嵌入 Tavern v2 卡数据，可直接导入 SillyTavern。</div>

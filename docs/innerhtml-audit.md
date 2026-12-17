@@ -8,6 +8,12 @@
 
 ## 1. 总数与分类计数
 
+> 修复后计数（2026-12-17，分支 `fix/innerhtml-high-risk`，基线 `main 5174ed4`，已含 main 合并后新增文件）：
+> 扫描文件 237 个，innerHTML 赋值点 **367** 个（A 48 / B 128 / C 107 / D 84）。
+> 本单修复前 C=111，修完 C=**107**（只降 4：app.js `st.reason`×2、app_saves `r.dataUrl`、distill_ui `data-did` 降到 B；
+> 高危 2 处虽赋值点仍因同模板低危子表达式计 C，但高危子表达式已全部转义/清零，见 §2 状态与 §6）。
+> 下表为审计基线 `main 992d42a` 的原始口径，保留作对照。
+
 - 扫描文件：236 个
 - innerHTML 赋值点：**366** 个
   - A 纯静态字面量：**48**（13.1%）
@@ -58,11 +64,17 @@
 > 分级原则：**高** = 未转义的 LLM/导入文件自由文本进入 HTML/属性，可直接构成注入面；**中** = 未转义的本地持久化字段/属性/通用 HTML 注入函数契约；**低** = 数值、常量、硬编码文案，或内部已转义/已审构建器（扫描器保守计入）。
 
 1. **高｜`www/rp/distill_ui.js:2756`**：`label = DISTILL_PROVENANCE.SOURCE_LABEL[f.source] || f.source` 中未知 `f.source` 回退值未转义直接进 HTML。来源：provenance 数据（LLM 蒸馏产物 / 导入包）。
+   - **状态：已修复（2026-12-17）**——现 `distill_ui.js:2771` 模板改为 `${esc(label)}`，未知 `f.source` 回退文案走 HTML 转义。
 2. **高｜`www/rp/distill_ui.js:2637`**：`[stageData.age, stageData.gender, stageData.height].filter(Boolean).join(" · ")` 未转义；来源：角色卡分阶段字段（LLM 输出 / 导入包）。同模板 `data-pkg="${pkgId}"` 未转义（内部包 id）。
+   - **状态：已修复（2026-12-17）**——现 `distill_ui.js:2655` 人口字段拼接结果过 `esc(...)`；`distill_ui.js:2705` 改为 `data-pkg="${escA(pkgId)}"`。
 3. **中｜`www/app.js:958`、`www/app.js:1022`**：`st.reason` 未转义直接进页面。来源：本地持久化的周期任务状态（tasks.js 正常写入常量 `cycle/keyword/manual`，但 localStorage JSON 可被篡改/旧数据带入）。
+   - **状态：已修复（2026-12-17）**——现 `app.js:966`、`app.js:1026` 的 `st.reason`（及同处日期字符串）均过 `esc(...)`。
 4. **中｜`www/app.js:2025`、`www/js/app_saves.js:962`**：`dataUrl` / `r.dataUrl` 直接拼入 `<img src="...">` 属性未转义。来源：用户选图 FileReader 结果 / 角色卡 PNG 导出 dataURL（正常 base64 字符集，仍缺属性转义）。
+   - **状态：已修复（2026-12-17）**——`app.js:2030` 已由 main `1f9ab02` 修为 `escH(dataUrl)`（复核通过）；`app_saves.js:980` 改为 `esc(r.dataUrl)`。
 5. **中｜`www/js/app_saves.js:434`、`:452`、`:489`**：`confirmCheck/confirmCheck2/cfDialog` 通用弹窗直接把调用方传入的 `bodyHtml/footHtml` 写入 innerHTML；依赖 P2 F-X9「调用方先转义」契约，需后续调用点巡检。
+   - **状态：已修复+契约写死（2026-12-17）**——`app_saves.js:435/455/490` 三个函数头注释写明 HTML 契约与巡检结论；全仓调用点巡检后修掉未转义侧：`fspk_preview.js:192`（导入提示包的 title）、`fspk_book.js:359/364`（冲突 warning）、`app_study_router.js:909`（课程名）、`llm_ui.js:198`（连接名）、`distill_macro.js:43`（宏标签）、`app_saves.js:682`（恢复失败 msg）。
 6. **中｜`www/rp/distill_ui.js:2856`**：`data-did="${p.pkgId}"` 未转义；来源为当前剧本包 id（导入时由 createPackage 新生成）。
+   - **状态：已修复（2026-12-17）**——现 `distill_ui.js:2874` 改为 `data-did="${escA(p.pkgId)}"`。
 
 其余 102 个 C 点均为低风险：数值字段、硬编码文案、或内部已逐字段 `esc`/`jq` 的本地构建器（逐个说明见 §3）。
 
@@ -209,3 +221,10 @@ xss_guard: 14 pass, 0 fail
 - 真实高危仅 2 处，集中在蒸馏角色页 `rp/distill_ui.js`（LLM/导入包字段与 `provenance.source` 回退文案未转义）。
 - 中风险集中在 2 处 dataURL 属性、2 处 localStorage 任务状态 reason、3 处通用弹窗 HTML 契约、1 处内部包 id 属性。
 - 其余 C 类均为低风险构建器/数值/常量；D 类 83 处整条黑盒赋值不在本单逐条展开，建议后续拆分单按文件复核。
+
+## 6. 本单修复落地（2026-12-17，fix/innerhtml-high-risk @ main 5174ed4）
+
+- 修复范围：§2 高 2 处 + 中 8 处全部处理（含 dataUrl app.js 侧由 main `1f9ab02` 已修、本单复核；通用弹窗本体保持 HTML 契约并在函数头写死契约+巡检结论）。
+- 修复后计数：扫描文件 237、赋值点 367，**A 48 / B 128 / C 107 / D 84**；C 由修复前 111 降为 **107**，§2 高危 2 处的高危子表达式计数 **0**。
+- 守卫测试：`tests/test_innerhtml_guard.js`（复用 `tools/scan_innerhtml.js` 导出 `scanAll()`），写死 C 基线 107（只许降不许升）+ 高危计数 0 + 属性/文本转义回归。
+- 回归：`test_innerhtml_guard` 7 pass / 0 fail；`test_xss_guard` 14 pass / 0 fail（P1 裸 242 ≤ 基线 277，P2 noJq 8 = 基线 8）；`test_pf6_lazy_groups` 82 pass / 0 fail；`test_security_p2d` 8 pass / 0 fail。

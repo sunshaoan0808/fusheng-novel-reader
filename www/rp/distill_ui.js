@@ -2652,7 +2652,7 @@ function openCharacter(pkgId, name, stage){
       ${stageData.soul_goal ? `<div class="kvline"><b>追求</b>：${renderAnnotated(stageData.soul_goal)}</div>` : ""}
       ${stageData.background ? `<div class="kvline"><b>背景</b>：${renderAnnotated(stageData.background)}</div>` : ""}
       ${stageData.key_bonds ? `<div class="kvline"><b>关系</b>：${renderAnnotated(stageData.key_bonds)}</div>` : ""}
-      ${(stageData.age || stageData.gender || stageData.height) ? `<div class="kvline"><b>人口</b>：${[stageData.age, stageData.gender, stageData.height].filter(Boolean).join(" · ")}</div>` : ""}
+      ${(stageData.age || stageData.gender || stageData.height) ? `<div class="kvline"><b>人口</b>：${esc([stageData.age, stageData.gender, stageData.height].filter(Boolean).join(" · "))}</div>` : ""}
       ${(stageData.likes || stageData.dislikes) ? `<div class="kvline"><b>好恶</b>：${stageData.likes ? "喜 " + renderAnnotated(stageData.likes) : ""}${stageData.dislikes ? " / 厌 " + renderAnnotated(stageData.dislikes) : ""}</div>` : ""}
       ${(stageData.interests || stageData.fears) ? `<div class="kvline"><b>心理</b>：${stageData.interests ? "趣 " + renderAnnotated(stageData.interests) : ""}${stageData.fears ? " / 惧 " + renderAnnotated(stageData.fears) : ""}</div>` : ""}
       ${/* P2: 外在集群行。新口径(18 字段)的包才有这些键; 旧包没有, 条件渲染自然跳过。
@@ -2702,7 +2702,7 @@ function openCharacter(pkgId, name, stage){
           <div style="font-size:calc(12px * var(--fs));display:flex;justify-content:space-between">
             <span>${labels[axis][0]}</span><span>${labels[axis][1]}</span>
           </div>
-          <input type="range" min="0" max="100" value="${val}" data-axis="${axis}" data-pkg="${pkgId}" data-name="${esc(name)}"
+          <input type="range" min="0" max="100" value="${val}" data-axis="${axis}" data-pkg="${escA(pkgId)}" data-name="${esc(name)}"
             onchange="DISTILL_UI.setAxis(this)" style="width:100%">
         </div>`;
       }).join("")}
@@ -2768,7 +2768,7 @@ function showProvenance(pkgId, name){
       var fidx = factIndex(f);
       return `<div class="card" style="padding:10px;margin-bottom:8px">
         <div style="font-size:calc(12px * var(--fs))"><b>${esc(f.field)}</b>:
-          <span style="color:${color};font-size:calc(11px * var(--fs));margin-left:6px">${label}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}${f.edited ? " · ✏️已编辑" : ""}</span>
+          <span style="color:${color};font-size:calc(11px * var(--fs));margin-left:6px">${esc(label)}${f.chunk_id ? " · " + esc(f.chunk_id) : ""}${f.edited ? " · ✏️已编辑" : ""}</span>
           ${name ? `<span style="float:right">
             <a href="javascript:void(0)" data-dact="editFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--gold)">编辑</a>
             <a href="javascript:void(0)" data-dact="deleteFact" data-did="${escA(pkgId)}" data-dname="${escA(f.character)}" data-didx="${fidx}" style="font-size:calc(11px * var(--fs));color:var(--danger);margin-left:8px">删除</a>
@@ -2871,7 +2871,7 @@ function showChangeImpacts(){
       </div>`;
     }).join("")}
     <div class="btnrow" style="margin-top:12px">
-      <button class="btn" data-dact="openCharacter" data-did="${p.pkgId}" data-dname="${escA(p.name)}">取消</button>
+      <button class="btn" data-dact="openCharacter" data-did="${escA(p.pkgId)}" data-dname="${escA(p.name)}">取消</button>
       <button class="btn primary" onclick="DISTILL_UI.confirmChange()">确认改动</button>
     </div>
     <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:8px">改动将标记为 [inference] 来源</div>`;
