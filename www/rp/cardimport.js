@@ -158,6 +158,74 @@ function upgradeBlocks(blocks){
   });
 }
 
+/* ST 角色卡局部正则(regex_scripts) 清洗: 卡是网上拿来的不可信 JSON。
+ * 只保留 ST 正则所需字段; 字符串/数组/深度有上限; 非法条目直接丢弃, 不抛错。 */
+var CARD_REGEX_MAX = 100;
+var CR_NAME_MAX = 120, CR_FIND_MAX = 4000, CR_REPL_MAX = 4000;
+var CR_TRIM_MAX = 200, CR_TRIM_LIST_MAX = 50, CR_PLACE_MAX = 10;
+function _crCap(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+function _crFiniteNum(v){
+  if(v == null || v === "") return null;
+  var n = Number(v);
+  return isFinite(n) ? n : null;
+}
+function _crValidFind(s){
+  try{
+    var pat = s, flags = "";
+    var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+    if(m){ pat = m[1]; flags = m[2] || ""; }
+    flags = flags.replace(/[^gimsuy]/g, "");
+    new RegExp(pat, flags);
+    return true;
+  }catch(e){ return false; }
+}
+function sanitizeCardRegexScripts(raw){
+  var out = [];
+  try{
+    if(!Array.isArray(raw)) return out;
+    var lim = Math.min(raw.length, CARD_REGEX_MAX);
+    for(var i = 0; i < lim; i++){
+      try{
+        var r = raw[i];
+        if(!r || typeof r !== "object" || Array.isArray(r)) continue;
+        if(typeof r.findRegex !== "string") continue;
+        var findRegex = _crCap(r.findRegex, CR_FIND_MAX);
+        if(!findRegex.trim()) continue;
+        if(!_crValidFind(findRegex)) continue;
+        var trimStrings = [];
+        if(Array.isArray(r.trimStrings)){
+          for(var t = 0; t < r.trimStrings.length && t < CR_TRIM_LIST_MAX; t++){
+            var ts = _crCap(r.trimStrings[t], CR_TRIM_MAX);
+            if(ts) trimStrings.push(ts);
+          }
+        }
+        var placement = [];
+        var plSrc = (r.placement == null) ? [2] : (Array.isArray(r.placement) ? r.placement : [r.placement]);
+        for(var p = 0; p < plSrc.length && p < CR_PLACE_MAX; p++){
+          var n = Number(plSrc[p]);
+          if(isFinite(n) && placement.indexOf(n) < 0) placement.push(n);
+        }
+        if(!placement.length) placement = [2];
+        out.push({
+          id: _crCap(r.id == null ? "" : r.id, CR_NAME_MAX),
+          scriptName: _crCap(r.scriptName == null ? (r.name == null ? "" : r.name) : r.scriptName, CR_NAME_MAX),
+          findRegex: findRegex,
+          replaceString: _crCap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX),
+          trimStrings: trimStrings,
+          placement: placement,
+          disabled: r.disabled === true,
+          markdownOnly: r.markdownOnly === true,
+          promptOnly: r.promptOnly === true,
+          minDepth: _crFiniteNum(r.minDepth),
+          maxDepth: _crFiniteNum(r.maxDepth),
+          runOnEdit: r.runOnEdit === true
+        });
+      }catch(e){ /* 单条坏数据丢弃 */ }
+    }
+  }catch(e){ /* 非数组/异常输入按空处理 */ }
+  return out;
+}
+
 /* Tavern 卡 -> 内部卡片 */
 function normalizeTavern(d){
   d = d || {};
@@ -252,6 +320,7 @@ function normalizeTavern(d){
     .filter(function(g){ return g; }).slice(0, 8) : [];
   var ext = (d.extensions && typeof d.extensions === "object") ? d.extensions : {};
   var exampleDialogue = String(ext.example_dialogue == null ? "" : ext.example_dialogue).trim();
+  var regexScripts = sanitizeCardRegexScripts(ext.regex_scripts);
   return {
     id: "imp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: name,
@@ -276,6 +345,7 @@ function normalizeTavern(d){
     bookMeta: bookMeta,
     sysNote: sysNote.join("\n"),
     worldbook: worldbook,
+    regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
   };
@@ -366,6 +436,11 @@ function ensureCompat(card){
     card.systemPrompt = String(raw2.system_prompt == null ? "" : raw2.system_prompt).trim();
     card.postHistoryInstructions = String(raw2.post_history_instructions == null ? "" : raw2.post_history_instructions).trim();
     card.creatorNotes = String(raw2.creator_notes == null ? "" : raw2.creator_notes).trim();
+  }
+  if(card.regexScripts == null){
+    var raw3 = (card.raw && typeof card.raw === "object") ? card.raw : {};
+    var ext3 = (raw3.extensions && typeof raw3.extensions === "object") ? raw3.extensions : null;
+    card.regexScripts = sanitizeCardRegexScripts(ext3 ? ext3.regex_scripts : null);
   }
   return card;
 }
@@ -537,6 +612,7 @@ function fromVisionChar(ch){
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
   normalizeTavern: normalizeTavern, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
+  sanitizeRegexScripts: sanitizeCardRegexScripts,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,
   gapfillPrompt: gapfillPrompt, parseGapfillJson: parseGapfillJson,

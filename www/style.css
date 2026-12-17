@@ -2908,3 +2908,7 @@ html[data-light="1"]{
 .giftsheet .ltitem .ltfoot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;}
 .giftsheet .ltitem .ltfoot .btn{padding:5px 12px;font-size:calc(13px * var(--fs));}
 .ltbtn .ltic{display:inline-flex;align-items:center;justify-content:center;}
+/* 变量更新块折叠展示（ST 角色卡/预设兼容） */
+details.varblock{margin:8px 0;padding:6px 10px;border:1px solid var(--line,rgba(128,128,128,.28));border-radius:8px;background:transparent}
+details.varblock>summary{cursor:pointer;font-size:calc(12px * var(--fs));color:var(--ink-faint,#888);outline:none}
+details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:calc(12px * var(--fs));line-height:1.5;opacity:.85;font-family:inherit}

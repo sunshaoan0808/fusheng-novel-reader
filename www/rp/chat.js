@@ -523,7 +523,17 @@ var USER_LORE_PRIORITY_BASE = 1000;
 function userLore(runId, name){
   try{
     var arr = RP_SCOPE.readKeyed("nd_lore_", runId, name);
-    return arr.filter(function(e){ return e && e.enabled !== false; }).map(function(e, i){
+    return arr.filter(function(e){
+      if(!e) return false;
+      if(e.enabled !== false) return true;
+      /* 带名称标签的世界书条目由自动启停判定（可能被标签重新启用），
+       * 不带标签的停用条目保持原有过滤行为。 */
+      try{
+        if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.isTagged === "function")
+          return RP_TAGS.isTagged(e.title != null ? e.title : (e.name || ""));
+      }catch(_e){ /* ignore */ }
+      return false;
+    }).map(function(e, i){
       /* 形状归一 (2026-12-04 真 bug): 池里存着三种写法——编辑器 Janitor 形
        * (name/key)、小助手与 LoreKeeper 形 (title/keys)、ST 导入归一形。
        * 旧映射只读 e.title/e.keys, 编辑器条目被映射成 title=undefined、
@@ -563,6 +573,12 @@ function promptWorldbook(run, runId, card, name, gateCi){
    * 去重同题同文时也保留用户那份 (用户改过的为准)。 */
   var visiting = !!(card && card.visitor);
   var all = userLore(runId, name).concat((run.worldbook || []), visiting ? [] : ((card && card.worldbook) || []));
+  /* 名称标签自动启停：当前预设/世界标题的 activeTags 不满足条目名称里的
+   * 【标签】条件时跳过该条目；无标签条目保持原行为，不写回存储。 */
+  try{
+    if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
+      all = RP_TAGS.filterWorldbook(all, {runId: runId, run: run});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var seen = {}, out = [];
   all.forEach(function(e){
     var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 200);
@@ -1030,6 +1046,22 @@ function mapHistory(h){
     if(m.role === "assistant" && m.speaker) c = m.speaker + "：" + c;
     else if(m.role === "user" && m.mtype === "narr") c = "【旁白】" + c;
     else if(m.role === "user" && m.mtype === "npc" && m.speaker) c = "【" + m.speaker + "】" + c;
+    /* 变量更新块兼容（不发送）：出站副本剥离 assistant 里的变量块，存储原内容不动。
+     * 默认开；varBlockHide=false 时原样出站。普通/群聊/穿越都经 mapHistory。 */
+    if(m.role === "assistant" && typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && typeof RP_VARBLOCK.stripBlocks === "function"){
+      var __vbHide = true;
+      try{
+        if(typeof getRpCfg === "function"){
+          var __vbCfg = getRpCfg();
+          if(__vbCfg && __vbCfg.varBlockHide === false) __vbHide = false;
+        }
+      }catch(e){ __vbHide = true; }
+      if(__vbHide){
+        var __vbs = String(c == null ? "" : c);
+        var __vbOut = RP_VARBLOCK.stripBlocks(__vbs);
+        if(__vbOut !== __vbs) c = __vbOut;
+      }
+    }
     return {role: m.role, content: c};
   });
 }

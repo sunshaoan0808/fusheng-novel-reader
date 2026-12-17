@@ -711,6 +711,25 @@ function animateWireNum(log){
     requestAnimationFrame(step);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+function varBlockFoldOn(){
+  try{
+    if(typeof getRpCfg === "function"){
+      const c = getRpCfg();
+      if(c && c.varBlockFold === false) return false;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+/* 变量更新块折叠显示准备（AI 消息）：变量块换成占位 token，details HTML 单独返回，
+ * 等 md / ST 正则（@@STREGn@@）处理完再回填，避免详情 HTML 被转义或 sanitize 拆坏。
+ * 关掉 varBlockFold 时原样返回，不影响既有渲染。 */
+function varBlockPrepare(text, role){
+  const s = String(text == null ? "" : text);
+  if(role !== "assistant" || !varBlockFoldOn() || typeof RP_VARBLOCK === "undefined" || !RP_VARBLOCK.toDisplayTokens)
+    return {text: s, blocks: []};
+  try{ return RP_VARBLOCK.toDisplayTokens(s); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return {text: s, blocks: []}; }
+}
 /* AI 消息正文剥离（常规渲染与打字机共用）：选项卡/Suot 卡 → OOC 存档标记 → 场景协议尾巴。
  * 返回剥净的 body，以及卡片 HTML、OOC 标签、场景卡数据；非 AI 消息原样返回。 */
 function stripAssistantBody(m, idx, isLast){
@@ -904,12 +923,27 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 }
 const _st = stripAssistantBody(m, idx, idx===lastAI);
 let body = _st.body;
-/* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本; 命中块以 @@STREGn@@ 占位, md 后回填 HTML */
+let __vbBlocks = [];
+try{ const __vb = varBlockPrepare(body, m.role); body = __vb.text; __vbBlocks = __vb.blocks || []; }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本 + 当前聊天绑定角色卡的局部正则;
+ * 命中块以 @@STREGn@@ 占位, md 后回填 HTML。切卡/离开聊天由 RP_CARD_REGEX 实时解析, 不缓存。 */
 let __stDisp = null;
 try{
   if(typeof RP_ST_REGEX !== "undefined"){
     const __stP = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
-    if(__stP && __stP.regexScripts) __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stP.regexScripts, {depth: h.length - 1 - idx});
+    let __stScripts = (__stP && __stP.regexScripts)
+      ? ((typeof RP_PRESET !== "undefined" && RP_PRESET.effectiveRegexScripts)
+          ? RP_PRESET.effectiveRegexScripts(__stP) : __stP.regexScripts.slice())
+      : [];
+    __stScripts = __stScripts.filter(r => r && !r.disabled);
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentScripts){
+      const __cardScripts = RP_CARD_REGEX.currentScripts();
+      if(__cardScripts && __cardScripts.length) __stScripts = __stScripts.concat(__cardScripts);
+    }
+    __stScripts = __stScripts.filter(r => r && !r.disabled);
+    if(__stScripts.length)
+      __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __stText = __stDisp ? __stDisp.text : body;
@@ -924,14 +958,15 @@ const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCard
 const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
-const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length);
+const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;
 const _mdh0 = hlRestore(md(hlSearchRaw(__stText)));
-const _mdh = (__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0;
+const _mdh = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0)
+  .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "");
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
-const needFold = body.length > 600;
+const needFold = _st.body.length > 600;
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
@@ -1032,6 +1067,7 @@ TW.key = key;
 const m = h[lastAI];
 /* 与常规渲染同一剥离：<scene>/<diary>、OOC、Suot 协议原文不会在打字期间裸露 */
 const st0 = stripAssistantBody(m, lastAI, true);
+try{ if(varBlockFoldOn() && typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && RP_VARBLOCK.stripBlocks) st0.body = RP_VARBLOCK.stripBlocks(st0.body); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 twStart(lastAI, st0.body, st0.cardHTML, h[lastAI].mid || h[lastAI].id || "");
 }else{
 seen.add(tok);

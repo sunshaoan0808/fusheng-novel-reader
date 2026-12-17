@@ -455,6 +455,10 @@ function bpDiff(a, b){
 
 function loreForKnower(worldbook, knowerName){
   if(!Array.isArray(worldbook) || !worldbook.length) return worldbook;
+  try{
+    if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
+      worldbook = RP_TAGS.filterWorldbook(worldbook);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var nm = String(knowerName || "").trim();
   return worldbook.filter(function(e){
     var ks = (e && Array.isArray(e.knowers)) ? e.knowers : [];
@@ -482,6 +486,27 @@ function markKeyLore(wb){
   });
 }
 function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
+  try{
+    if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.filterWorldbook === "function")
+      worldbook = RP_TAGS.filterWorldbook(worldbook);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 名称标签只用于自动启停；注入 prompt 的条目标题使用去掉标签后的 clean name。 */
+  try{
+    if(Array.isArray(worldbook) && typeof RP_TAGS !== "undefined" && RP_TAGS &&
+       typeof RP_TAGS.cleanName === "function" && typeof RP_TAGS.isTagged === "function"){
+      worldbook = worldbook.map(function(e){
+        if(!e || typeof e !== "object") return e;
+        var t = e.title != null ? String(e.title) : "";
+        var n = e.name != null ? String(e.name) : "";
+        if(!RP_TAGS.isTagged(t) && !RP_TAGS.isTagged(n)) return e;
+        var c = {};
+        Object.keys(e).forEach(function(k){ c[k] = e[k]; });
+        if(t) c.title = RP_TAGS.cleanName(t);
+        if(n) c.name = RP_TAGS.cleanName(n);
+        return c;
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
@@ -638,6 +663,26 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  /* 作品标题中的标签只参与自动启停，不拼进 prompt 内容（使用 clean title）。 */
+  try{
+    if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.cleanName === "function"){
+      var __novelDirty = ctx.novel != null && String(ctx.novel) !== RP_TAGS.cleanName(ctx.novel);
+      var __mbDirty = ctx.memBudgeted && ctx.memBudgeted.novel != null &&
+        String(ctx.memBudgeted.novel) !== RP_TAGS.cleanName(ctx.memBudgeted.novel);
+      if(__novelDirty || __mbDirty){
+        var __ctx2 = {};
+        Object.keys(ctx).forEach(function(k){ __ctx2[k] = ctx[k]; });
+        if(__novelDirty) __ctx2.novel = RP_TAGS.cleanName(ctx.novel);
+        if(__mbDirty){
+          var __mb = {};
+          Object.keys(ctx.memBudgeted).forEach(function(k){ __mb[k] = ctx.memBudgeted[k]; });
+          __mb.novel = RP_TAGS.cleanName(ctx.memBudgeted.novel);
+          __ctx2.memBudgeted = __mb;
+        }
+        ctx = __ctx2;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var __keStage = ctx.keyEventsStage || "";
   var __keCut = (typeof ctx.keyEventsCut === "number") ? ctx.keyEventsCut : null;
   var maxCtx = budget.maxContext || 8192;
@@ -801,6 +846,28 @@ function buildMessages(card, ctx, budget){
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
     var pList = stP.prompts.slice();
+    /* 名称标签自动启停：带标签条件的提示词条目仅 activeTags 命中时启用，
+     * 不命中时跳过；无标签条目保持原 enabled 行为。 */
+    try{
+      var __tagT = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+        (typeof window !== "undefined" && window.RP_TAGS) || null;
+      if(__tagT && typeof __tagT.resolveActiveTags === "function" && typeof __tagT.matchName === "function"){
+        var __tagActive = __tagT.resolveActiveTags();
+        pList = pList.map(function(e){
+          if(!e || typeof e !== "object") return e;
+          var m = __tagT.matchName(e.name, __tagActive);
+          if(m === null) return e;
+          if(!m) return null;
+          if(e.enabled === false){
+            var c = {};
+            Object.keys(e).forEach(function(k){ c[k] = e[k]; });
+            c.enabled = true;
+            return c;
+          }
+          return e;
+        }).filter(Boolean);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(parts.charDesc && !_stHasMarker(pList, ["charDescription"]))
       pList.unshift(_stSynMarker("角色人设", "charDescription"));
     if(parts.persona && !_stHasMarker(pList, ["personaDescription"]))
@@ -1017,11 +1084,54 @@ function buildMessages(card, ctx, budget){
     if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
-  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本按 placement/role、depth 作用于发出去的 messages
-   * （不改存储；经典路径 stP=null 时跳过） */
+  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
+   * placement/role、depth 作用于发出去的 messages（不改存储）。
+   * 预设照旧；卡脚本按当前传入的卡解析（取不到则空），切卡不串用。 */
   try{
-    if(stP && stP.regexScripts && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
-      messages = RP_ST_REGEX.applyPrompt(messages, stP.regexScripts, {userName: ctx.personaName, charName: name});
+    var __stRegexScripts = (stP && stP.regexScripts) ? stP.regexScripts.slice() : [];
+    if(stP && stP.regexScripts){
+      if(typeof RP_PRESET !== "undefined" && RP_PRESET && typeof RP_PRESET.effectiveRegexScripts === "function"){
+        __stRegexScripts = RP_PRESET.effectiveRegexScripts(stP);
+      }else{
+        var __rt = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+          (typeof window !== "undefined" && window.RP_TAGS) || null;
+        if(__rt && typeof __rt.filterRegexScripts === "function")
+          __stRegexScripts = __rt.effectiveRegexScripts(stP.regexScripts, stP.id || "", null);
+      }
+    }
+    __stRegexScripts = __stRegexScripts.filter(function(r){ return r && !r.disabled; });
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.activeScripts){
+      var __cardRegexScripts = RP_CARD_REGEX.activeScripts(card);
+      if(__cardRegexScripts && __cardRegexScripts.length)
+        __stRegexScripts = __stRegexScripts.concat(__cardRegexScripts);
+    }
+    __stRegexScripts = __stRegexScripts.filter(function(r){ return r && !r.disabled; });
+    if(__stRegexScripts.length && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
+      messages = RP_ST_REGEX.applyPrompt(messages, __stRegexScripts, {userName: ctx.personaName, charName: name});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 变量更新块兼容（不发送）：出站 assistant 消息剥离变量块（新建对象，不改入参/历史存储）。
+   * 默认开；设置页关闭 varBlockHide 后保持原样出站。 */
+  try{
+    var __vbHide = true;
+    if(typeof getRpCfg === "function"){
+      var __vbCfg = getRpCfg();
+      if(__vbCfg && __vbCfg.varBlockHide === false) __vbHide = false;
+    }
+    if(__vbHide && typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && typeof RP_VARBLOCK.stripBlocks === "function"){
+      var __vbMsgs = null;
+      for(var __vbi = 0; __vbi < messages.length; __vbi++){
+        var __vbm = messages[__vbi];
+        if(!__vbm || __vbm.role !== "assistant" || __vbm.content == null) continue;
+        var __vbs = String(__vbm.content);
+        var __vbOut = RP_VARBLOCK.stripBlocks(__vbs);
+        if(__vbOut !== __vbs){
+          if(!__vbMsgs) __vbMsgs = messages.slice();
+          __vbMsgs[__vbi] = {role: __vbm.role, content: __vbOut};
+        }
+      }
+      if(__vbMsgs) messages = __vbMsgs;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 

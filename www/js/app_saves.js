@@ -602,7 +602,9 @@ const carry = CHAT.mode === "single" ? await confirmCheck("新建存档",
 if(CHAT.mode === "single" && carry === null) return;
 const k = chatHistKey();
 const ss = getSaves();
-const id = Date.now();
+let id = Date.now();
+/* 同一毫秒内连续建档可能产生相同 id；碰撞时递增，保证存档 id 唯一 */
+while(ss.some(x => x && String(x.id) === String(id))) id++;
 /* B5: 新建平行存档 = 关键操作，置脏：下一次退后台/启动的自动备份会把它带进包。
    这里只置脏不即时打包，避免每次点存档都把主线程拿去跑 collect+压缩。 */
 try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("save"); }catch(e){ }
@@ -817,7 +819,9 @@ const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
 if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
 const ss = getSaves();
-const id = Date.now();
+let id = Date.now();
+/* 同一毫秒内连续回溯/存档可能产生相同 id；碰撞时递增，避免撤销失败分支时误删已有存档 */
+while(ss.some(x => x && String(x.id) === String(id))) id++;
 const nm = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const forkShot = (typeof wlSnippet === "function" ? wlSnippet(h[idx], 12) : "");
 const slot = {id: id, name: "回溯分支·" + (forkShot ? ("「" + forkShot + "」·") : "") + nm, ts: Date.now(),
