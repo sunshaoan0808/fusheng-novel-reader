@@ -890,12 +890,19 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 }
 const _st = stripAssistantBody(m, idx, idx===lastAI);
 let body = _st.body;
-/* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本; 命中块以 @@STREGn@@ 占位, md 后回填 HTML */
+/* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本 + 当前聊天绑定角色卡的局部正则;
+ * 命中块以 @@STREGn@@ 占位, md 后回填 HTML。切卡/离开聊天由 RP_CARD_REGEX 实时解析, 不缓存。 */
 let __stDisp = null;
 try{
   if(typeof RP_ST_REGEX !== "undefined"){
     const __stP = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
-    if(__stP && __stP.regexScripts) __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stP.regexScripts, {depth: h.length - 1 - idx});
+    let __stScripts = (__stP && __stP.regexScripts) ? __stP.regexScripts.slice() : [];
+    if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentScripts){
+      const __cardScripts = RP_CARD_REGEX.currentScripts();
+      if(__cardScripts && __cardScripts.length) __stScripts = __stScripts.concat(__cardScripts);
+    }
+    if(__stScripts.length)
+      __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __stText = __stDisp ? __stDisp.text : body;
