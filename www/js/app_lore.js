@@ -517,6 +517,34 @@ window.cardRegexReset = async (cid)=>{
   rerenderStRegexMgrPage();
   rpToast("已恢复角色卡默认正则开关");
 };
+/* 名称标签展示：去掉标签后的名称用于显示/搜索，标签与自动状态单独用徽标显示。 */
+function regexTagMeta(rawName, overrideMap, i, activeTags){
+  const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+    (typeof window !== "undefined" && window.RP_TAGS) || null;
+  const raw = String(rawName || "");
+  let parsed = {clean: raw, tags: []};
+  try{ if(T && T.parseName) parsed = T.parseName(raw); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let active = activeTags;
+  if(!Array.isArray(active)){
+    active = [];
+    try{ if(T && T.resolveActiveTags) active = T.resolveActiveTags(); }catch(e){ active = []; }
+  }
+  let m = null;
+  try{ if(T && T.matchName) m = T.matchName(raw, active); }catch(e){ m = null; }
+  const hasOverride = !!(overrideMap && Object.prototype.hasOwnProperty.call(overrideMap, String(i)));
+  const autoLabel = hasOverride ? "用户覆盖" : (m === null ? "" : (m ? "自动启用" : "自动停用"));
+  return {raw: raw, clean: parsed.clean || raw, tags: parsed.tags || [],
+    autoState: m === null ? "none" : (m ? "on" : "off"), autoLabel: autoLabel,
+    hasOverride: hasOverride};
+}
+function regexTagBadgesHTML(meta){
+  let s = "";
+  if(meta && meta.tags && meta.tags.length){
+    s += meta.tags.map(function(t){ return ' <span class="badge">🏷 ' + esc(t) + '</span>'; }).join("");
+  }
+  if(meta && meta.autoLabel) s += ' <span class="badge">' + esc(meta.autoLabel) + '</span>';
+  return s;
+}
 function cardRegexSectionHTML(){
   let html = '<h2 class="sec">角色卡局部正则</h2>';
   let card = null;
@@ -530,6 +558,15 @@ function cardRegexSectionHTML(){
   let list = [];
   try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.scriptsForCard) list = RP_CARD_REGEX.scriptsForCard(card) || []; }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let activeTags = [];
+  try{
+    const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+      (typeof window !== "undefined" && window.RP_TAGS) || null;
+    if(T && T.resolveActiveTags) activeTags = T.resolveActiveTags();
+  }catch(e){ activeTags = []; }
+  let ovMap = {};
+  try{ if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX._loadOff) ovMap = RP_CARD_REGEX._loadOff(cid) || {}; }
+  catch(e){ ovMap = {}; }
   let on = 0;
   list.forEach(function(r){ if(r && !r.disabled) on++; });
   const off = list.length - on;
@@ -543,6 +580,7 @@ function cardRegexSectionHTML(){
   list.forEach(function(r, i){
     if(!r) return;
     const rawName = r.scriptName || r.id || ("角色卡脚本" + (i + 1));
+    const tagMeta = regexTagMeta(rawName, ovMap, i, activeTags);
     const rawFind = r.findRegex == null ? "" : String(r.findRegex);
     const rawRep = r.replaceString == null ? "" : String(r.replaceString);
     const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
@@ -556,16 +594,16 @@ function cardRegexSectionHTML(){
     if(r.markdownOnly) fl.push("markdownOnly");
     if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
     if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
-    html += '<div class="card cardregex-card" data-card-id="' + esc(cid) + '" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
+    html += '<div class="card cardregex-card" data-card-id="' + esc(cid) + '" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" data-auto="' + esc(tagMeta.autoState) + '" data-override="' + (tagMeta.hasOverride ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
       + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
       + '<details style="flex:1;min-width:0">'
       + '<summary style="cursor:pointer;list-style:none;min-width:0">'
-      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(rawName) + ' <span class="badge">来源：角色卡局部</span></div>'
-      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(tagMeta.clean) + regexTagBadgesHTML(tagMeta) + ' <span class="badge">来源：角色卡局部</span></div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
       + '</summary>'
       + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
       + '来源：角色卡局部（' + esc(cname) + ' / ' + esc(cid || "无 id") + '）<br>'
-      + '状态：' + esc(r.disabled ? "停用" : "启用") + '<br>'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + '<br>'
       + 'placement：' + esc(pkRaw) + '<br>'
       + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
       + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
@@ -659,14 +697,26 @@ function renderStRegexList(pid){
     + '</div>';
   if(!list.length) html += '<div class="empty">该预设没有正则脚本</div>';
   if(list.length) html += '<div id="streg_list">';
+  let activeTags = [];
+  try{
+    const T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+      (typeof window !== "undefined" && window.RP_TAGS) || null;
+    if(T && T.resolveActiveTags) activeTags = T.resolveActiveTags();
+  }catch(e){ activeTags = []; }
+  let ovMap = {};
+  try{
+    if(typeof RP_PRESET !== "undefined" && RP_PRESET.regexOverrides) ovMap = RP_PRESET.regexOverrides(pid) || {};
+    else ovMap = JSON.parse(localStorage.getItem("nd_stregex_off_" + String(pid || "")) || "{}") || {};
+  }catch(e){ ovMap = {}; }
   list.forEach(function(r, i){
     if(!r) return;
     const rawName = r.scriptName || ("脚本" + (i + 1));
+    const tagMeta = regexTagMeta(rawName, ovMap, i, activeTags);
     const rawFind = r.findRegex == null ? "" : String(r.findRegex);
     const rawRep = r.replaceString == null ? "" : String(r.replaceString);
     const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
     const prevRep = rawRep.length > 240 ? rawRep.slice(0, 240) + "…" : rawRep;
-    searchTexts[i] = (String(rawName) + "\n" + rawFind + "\n" + rawRep).toLowerCase();
+    searchTexts[i] = (String(tagMeta.clean) + "\n" + rawFind + "\n" + rawRep).toLowerCase();
     const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
       const s = String(x);
       return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
@@ -676,15 +726,15 @@ function renderStRegexList(pid){
     if(r.markdownOnly) fl.push("markdownOnly");
     if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
     if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
-    html += '<div class="card streg-card" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
+    html += '<div class="card streg-card" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" data-auto="' + esc(tagMeta.autoState) + '" data-override="' + (tagMeta.hasOverride ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
       + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
       + '<details style="flex:1;min-width:0">'
       + '<summary style="cursor:pointer;list-style:none;min-width:0">'
-      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(rawName) + '</div>'
-      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(tagMeta.clean) + regexTagBadgesHTML(tagMeta) + '</div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
       + '</summary>'
       + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
-      + '状态：' + esc(r.disabled ? "停用" : "启用") + '<br>'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + (tagMeta.autoLabel ? ' · ' + esc(tagMeta.autoLabel) : '') + '<br>'
       + 'placement：' + esc(pkRaw) + '<br>'
       + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
       + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
