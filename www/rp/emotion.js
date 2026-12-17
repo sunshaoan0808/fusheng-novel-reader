@@ -144,8 +144,21 @@ var RP_EPISTEMIC = (function(){
 "use strict";
 var TAGS = ["knows","suspects","believes","unaware","concealing"];
 var LABELS = ["知道","怀疑","误信","不知道","隐瞒"];
+var TAG_COLORS = {
+  knows: "var(--gold)",
+  suspects: "var(--gold-deep)",
+  believes: "#8b5cf6",
+  unaware: "var(--muted)",
+  concealing: "#ef4444"
+};
 var LIMIT = 40, BUDGET = 600, pending = Object.create(null), epoch = 0;
 var api;
+var __graphView = "list"; // "list" | "graph"
+function esc(v){ return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function shortFact(fact, max){
+  var t = String(fact || "").replace(/[\r\n]/g, " ").trim();
+  return t.length > max ? t.slice(0, max) + "…" : t;
+}
 function text(v, n){ return String(v == null ? "" : v).replace(/[\r\n]/g," ").slice(0,n); }
 function enabled(){ try{ return localStorage.getItem("nd_epistemic_on") !== "0"; }catch(_){ return true; } }
 function setEnabled(on){ epoch++; try{ localStorage.setItem("nd_epistemic_on",on ? "1" : "0"); }catch(_){} }
@@ -263,10 +276,129 @@ function afterReply(key,history,cfg){var ctx=context();if(ctx.scene) schedule(ke
 function settingsHTML(){return '<div class="field"><label><input type="checkbox" style="width:auto" '+(enabled()?'checked ':'')+'onchange="RP_EPISTEMIC.setEnabled(this.checked)"> 认知图</label><div class="hint">默认开；场景/章节切换或每12轮异步抽取，下一轮约束角色认知。关闭不抽取、不注入。</div></div>';}
 function show(){
   var key=typeof chatHistKey==="function" ? chatHistKey() : "", entries=load(key).entries.filter(function(e){return !e.retired;});
-  var rows=TAGS.map(function(tag,i){return LABELS[i]+"（"+tag+"）\n"+(entries.filter(function(e){return e.tag===tag;}).map(function(e){return e.subject+"："+e.fact+(e.target?"（对"+e.target+"隐瞒）":"")+" ["+e.source+"]";}).join("\n")||"暂无");}).join("\n\n");
-  var html=rows.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/\n/g,"<br>");
-  if(typeof uiMessage==="function") uiMessage("认知图",html);else if(typeof uiMsg==="function") uiMsg("认知图",rows);
+  var subject=currentSubject();
+  var html=viewBar()+listHTML(entries)+graphHTML(entries,subject);
+  if(typeof uiMessage==="function") uiMessage("认知图",html);else if(typeof uiMsg==="function") uiMsg("认知图",plainText(entries));
 }
-api={TAGS:TAGS,EVERY:12,LIMIT:LIMIT,BUDGET:BUDGET,enabled:enabled,setEnabled:setEnabled,clean:clean,load:load,save:save,merge:merge,inject:inject,parse:parse,extract:extract,prepare:prepare,afterReply:afterReply,context:context,schedule:schedule,settingsHTML:settingsHTML,show:show};
+/* 只读静态图：中心=当前角色，外圈按五标签分簇着色，concealing 红边指向 target。
+ * 纯 SVG，不写回任何状态；节点自带 data-*，点击只把来源显示在 #epiSrc。 */
+function currentSubject(){
+  var c=context();
+  return c.subject || ((typeof CHAT!=="undefined" && CHAT.name) || "当前角色");
+}
+function tabStyle(on){ return on ? ' style="border-color:var(--gold);color:var(--gold)"' : ''; }
+function viewBar(){
+  return '<div style="display:flex;gap:8px;margin:0 0 10px">'
+    + '<button class="btn ghost" id="epiTabList"'+tabStyle(__graphView==="list")+' onclick="RP_EPISTEMIC.switchView(\'list\')">列表</button>'
+    + '<button class="btn ghost" id="epiTabGraph"'+tabStyle(__graphView==="graph")+' onclick="RP_EPISTEMIC.switchView(\'graph\')">关系图</button>'
+    + '</div>';
+}
+function listRows(entries){
+  return TAGS.map(function(tag,i){return LABELS[i]+"（"+tag+"）\n"+(entries.filter(function(e){return e.tag===tag;}).map(function(e){return e.subject+"："+e.fact+(e.target?"（对"+e.target+"隐瞒）":"")+" ["+e.source+"]";}).join("\n")||"暂无");}).join("\n\n");
+}
+function plainText(entries){ return listRows(entries); }
+function listHTML(entries){
+  var rows=plainText(entries);
+  var html=rows.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/\n/g,"<br>");
+  return '<div id="epiList"'+(__graphView==="graph"?' style="display:none"':'')+'>'+html+'</div>';
+}
+function graphHTML(entries,subject){
+  var W=320,H=320,C=160;
+  var mine=(entries||[]).filter(function(e){ return e.subject===subject; });
+  var items=[], byId={};
+  TAGS.forEach(function(tag,i){
+    var arr=mine.filter(function(e){ return e.tag===tag; });
+    var base=-Math.PI/2+i*2*Math.PI/TAGS.length;
+    var spread=arr.length>1 ? Math.min(0.9, 0.16*arr.length) : 0;
+    arr.forEach(function(e,j){
+      var a=base+(arr.length>1 ? -spread/2+spread*j/(arr.length-1) : 0);
+      var r=88+(j%2)*14;
+      var it={e:e,tag:tag,idx:i,angle:a,x:C+Math.cos(a)*r,y:C+Math.sin(a)*r};
+      items.push(it); byId[e.id]=it;
+    });
+  });
+  var targets=[], tmap={};
+  items.forEach(function(it){
+    if(it.tag!=="concealing" || !it.e.target) return;
+    if(it.e.target===subject) return;
+    if(!tmap[it.e.target]){ tmap[it.e.target]={name:it.e.target,angle:it.angle,x:0,y:0}; targets.push(tmap[it.e.target]); }
+  });
+  targets.forEach(function(t){ t.x=C+Math.cos(t.angle)*124; t.y=C+Math.sin(t.angle)*124; });
+  var out='<div id="epiGraph"'+(__graphView==="list"?' style="display:none"':'')+'>'
+    + '<svg viewBox="0 0 320 320" width="100%" role="img" aria-label="认知关系图：中心当前角色，外圈按五标签分簇">'
+    + '<defs><marker id="epiArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ef4444"/></marker></defs>';
+  TAGS.forEach(function(tag,i){
+    var a=-Math.PI/2+i*2*Math.PI/TAGS.length, lx=C+Math.cos(a)*146, ly=C+Math.sin(a)*146;
+    out+='<text x="'+lx.toFixed(1)+'" y="'+ly.toFixed(1)+'" fill="'+tagColor(tag)+'" font-size="10" text-anchor="middle">'+LABELS[i]+'</text>';
+  });
+  items.forEach(function(it){
+    out+='<line x1="'+C+'" y1="'+C+'" x2="'+it.x.toFixed(1)+'" y2="'+it.y.toFixed(1)+'" stroke="var(--line)" stroke-width="0.6" opacity="0.55"/>';
+  });
+  items.forEach(function(it){
+    if(it.tag!=="concealing" || !it.e.target) return;
+    var tx=C,ty=C;
+    if(it.e.target!==subject && tmap[it.e.target]){ tx=tmap[it.e.target].x; ty=tmap[it.e.target].y; }
+    var dx=tx-it.x, dy=ty-it.y, len=Math.sqrt(dx*dx+dy*dy)||1, ux=dx/len, uy=dy/len;
+    var sx=it.x+ux*9, sy=it.y+uy*9, ex=tx-ux*13, ey=ty-uy*13;
+    out+='<line x1="'+sx.toFixed(1)+'" y1="'+sy.toFixed(1)+'" x2="'+ex.toFixed(1)+'" y2="'+ey.toFixed(1)+'" stroke="#ef4444" stroke-width="1.4" marker-end="url(#epiArrow)"/>';
+  });
+  targets.forEach(function(t){
+    out+='<g class="epi-target"><title>'+esc("隐瞒对象："+t.name)+'</title>'
+      + '<circle cx="'+t.x.toFixed(1)+'" cy="'+t.y.toFixed(1)+'" r="10" fill="none" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3 3"/>'
+      + '<text x="'+t.x.toFixed(1)+'" y="'+(t.y+20).toFixed(1)+'" fill="#ef4444" font-size="8" text-anchor="middle">对'+esc(shortFact(t.name,4))+'</text></g>';
+  });
+  items.forEach(function(it){
+    var e=it.e;
+    out+='<g class="epi-node" role="button" tabindex="0" style="cursor:pointer"'
+      + ' data-tag="'+esc(it.tag)+'" data-subject="'+esc(e.subject)+'" data-fact="'+esc(e.fact)+'"'
+      + ' data-source="'+esc(e.source||"")+'" data-target="'+esc(e.target||"")+'"'
+      + ' onclick="RP_EPISTEMIC.nodeSource(this)" onkeydown="if(event.key===&quot;Enter&quot;||event.key===&quot; &quot;){event.preventDefault();RP_EPISTEMIC.nodeSource(this);}">'
+      + '<title>'+esc(LABELS[it.idx]+"："+e.fact+"（来源："+(e.source||"未记录")+"）")+'</title>'
+      + '<circle cx="'+it.x.toFixed(1)+'" cy="'+it.y.toFixed(1)+'" r="14" fill="transparent"/>'
+      + '<circle cx="'+it.x.toFixed(1)+'" cy="'+it.y.toFixed(1)+'" r="8" fill="'+tagColor(it.tag)+'" stroke="var(--card)" stroke-width="2"/>'
+      + '</g>';
+    if(items.length<=16) out+='<text x="'+it.x.toFixed(1)+'" y="'+(it.y+19).toFixed(1)+'" fill="var(--muted)" font-size="7" text-anchor="middle">'+esc(shortFact(e.fact,5))+'</text>';
+  });
+  out+='<circle cx="'+C+'" cy="'+C+'" r="24" fill="var(--gold-soft)" stroke="var(--gold-deep)" stroke-width="1.5"/>'
+    + '<text x="'+C+'" y="'+(C+4)+'" fill="var(--on-gold)" font-size="10" text-anchor="middle">'+esc(shortFact(subject,6))+'</text>'
+    + '<text x="'+C+'" y="'+(C+38)+'" fill="var(--muted)" font-size="8" text-anchor="middle">当前角色</text>';
+  if(!mine.length) out+='<text x="'+C+'" y="'+(H-24)+'" fill="var(--muted)" font-size="9" text-anchor="middle">当前角色暂无认知记录</text>';
+  out+='</svg>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0 8px">'
+    + TAGS.map(function(tag,i){return '<span style="font-size:11px;color:var(--muted)"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+tagColor(tag)+';margin-right:4px"></i>'+LABELS[i]+'</span>';}).join("")
+    + '</div>'
+    + '<div id="epiSrc" style="min-height:36px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink-dim);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere">点击图中节点查看来源</div>'
+    + '</div>';
+  return out;
+}
+function tagColor(tag){ return TAG_COLORS[tag] || "var(--muted)"; }
+function sourceLine(e){
+  e=e||{};
+  var idx=TAGS.indexOf(e.tag), label=idx>=0 ? LABELS[idx] : text(e.tag,20);
+  var out=label+"｜"+text(e.subject,60)+"："+text(e.fact,180);
+  if(e.tag==="concealing" && e.target) out+="（对"+text(e.target,60)+"隐瞒）";
+  return out+"\n来源："+(text(e.source,120)||"未记录");
+}
+function nodeSource(el){
+  var get=function(n){ return el && typeof el.getAttribute==="function" ? (el.getAttribute(n)||"") : ""; };
+  var line=sourceLine({tag:get("data-tag"),subject:get("data-subject"),fact:get("data-fact"),source:get("data-source"),target:get("data-target")});
+  try{ if(typeof document!=="undefined" && document.getElementById){ var box=document.getElementById("epiSrc"); if(box) box.textContent=line; } }catch(_){}
+  return line;
+}
+function switchView(v){
+  if(v!=="list" && v!=="graph") return __graphView;
+  __graphView=v;
+  try{
+    if(typeof document==="undefined" || !document.getElementById) return v;
+    var l=document.getElementById("epiList"), g=document.getElementById("epiGraph");
+    if(l) l.style.display = v==="list" ? "" : "none";
+    if(g) g.style.display = v==="graph" ? "" : "none";
+    var bl=document.getElementById("epiTabList"), bg=document.getElementById("epiTabGraph");
+    if(bl) bl.style.cssText = v==="list" ? "border-color:var(--gold);color:var(--gold)" : "";
+    if(bg) bg.style.cssText = v==="graph" ? "border-color:var(--gold);color:var(--gold)" : "";
+  }catch(_){}
+  return v;
+}
+api={TAGS:TAGS,EVERY:12,LIMIT:LIMIT,BUDGET:BUDGET,TAG_COLORS:TAG_COLORS,enabled:enabled,setEnabled:setEnabled,clean:clean,load:load,save:save,merge:merge,inject:inject,parse:parse,extract:extract,prepare:prepare,afterReply:afterReply,context:context,schedule:schedule,settingsHTML:settingsHTML,show:show,switchView:switchView,nodeSource:nodeSource,sourceLine:sourceLine,graphHTML:graphHTML,listHTML:listHTML};
 return api;
 })();
