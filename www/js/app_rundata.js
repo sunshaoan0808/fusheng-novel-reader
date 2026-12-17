@@ -506,9 +506,15 @@ function __sceneAppearance(runId, names){
 const out = {};
 for(const nm of (names || [])){
 try{
-const f = ((typeof portraitCardFor === "function" ? portraitCardFor(runId, nm) : null) || {}).fields || {};
+/* 导入卡可能只有一张卡(卡名≠角色名), 先按人物名找, 找不到回退当前单聊卡;
+ * 把整张卡传给 characterAnchor, 让它从 worldbook/开场白补外貌锚点。 */
+let card = (typeof portraitCardFor === "function") ? portraitCardFor(runId, nm) : null;
+if(!card && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && typeof portraitCardFor === "function"){
+card = portraitCardFor(runId, CHAT.name);
+}
+const f = (card || {}).fields || {};
 let anchor = "";
-if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.characterAnchor === "function") anchor = RP_SCENEIMG.characterAnchor(f);
+if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.characterAnchor === "function") anchor = RP_SCENEIMG.characterAnchor(card || f, nm);
 if(!anchor) anchor = f.appearance_feature || f.visual_identity || f.physical_marks || "";
 if(anchor) out[nm] = anchor;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -531,8 +537,21 @@ break;
 }
 }
 if(!base) base = {present: []};
+/* 导入酒馆卡没有 <scene> 协议: 从消息里的 :::newspaper 状态栏补地点/时段/天气/在场角色。 */
+let __np = null;
+try{
+if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.parseNewspaperScene === "function" && Array.isArray(history) && history[idx]){
+__np = RP_SCENEIMG.parseNewspaperScene(history[idx].content || "");
+if(__np){
+if((!base.place || base.place === "开场") && __np.place) base.place = __np.place;
+if(!base.period && __np.period) base.period = __np.period;
+if(!base.weatherName && __np.weatherName) base.weatherName = __np.weatherName;
+}
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const names = __scenePresentNames(base, null, null, 0);
 if(names.length) base.present = names;
+if(__np && __np.person && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single") base.present = [__np.person];
 if(!base.place && opts && opts.opening) base.place = "开场";
 if(!base.place && !base.period && !base.weather && !base.weatherName && !base.present.length) return null;
 return base;
