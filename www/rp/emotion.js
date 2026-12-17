@@ -4,6 +4,14 @@ var RP_EMOTION = (function(){
 "use strict";
 var KEYS = ["平静","愉悦","兴奋","温柔","感激","怀念","忧虑","失落","悲伤","失望","愤怒","戒备","脆弱","羞赧"];
 var GRUDGES = ["愤怒","失望","戒备"];
+/* 表情档映射（A 档零素材）：14 键 -> 5 档，顶情绪强度不足 0.4 不换档。 */
+var MOODS = ["neutral","joy","tender","sad","angry"];
+var MOOD_MAP = {"平静":"neutral", "愉悦":"joy", "兴奋":"joy", "感激":"joy",
+  "温柔":"tender", "羞赧":"tender",
+  "悲伤":"sad", "失落":"sad", "失望":"sad", "忧虑":"sad", "怀念":"sad", "脆弱":"sad",
+  "愤怒":"angry", "戒备":"angry"};
+var MOOD_LABEL = {neutral:"平静", joy:"愉悦", tender:"温柔", sad:"低落", angry:"愠怒"};
+var MOOD_MIN = 0.4;
 var pending = {}, epoch = 0;
 function enabled(){ try{ return localStorage.getItem("nd_emotion_on") !== "0"; }catch(_){ return true; } }
 function setEnabled(on){ epoch++; try{ localStorage.setItem("nd_emotion_on", on ? "1" : "0"); }catch(_){} }
@@ -19,6 +27,15 @@ function clean(layers){
   return out;
 }
 function top(layers){ return layers.sort(function(a,b){ return b.intensity - a.intensity; }).slice(0,3); }
+function moodOf(key){
+  var t = load(key).layers[0];
+  if(!t || !(t.intensity >= MOOD_MIN)) return "neutral";
+  return MOOD_MAP[t.emotion] || "neutral";
+}
+function moodLabel(mood){ return MOOD_LABEL[mood] || MOOD_LABEL.neutral; }
+function notify(key){
+  try{ if(typeof window !== "undefined" && typeof window.__onEmotionChange === "function") window.__onEmotionChange(key); }catch(_){}
+}
 function load(key){
   try{
     var s = JSON.parse(localStorage.getItem("nd_emotion_v1:" + key) || "{}");
@@ -27,7 +44,9 @@ function load(key){
 }
 function save(key, s){
   s = {layers:top(clean(s.layers)), updated_at:Number(s.updated_at) || 0, turn:Math.max(0, Math.floor(Number(s.turn) || 0))};
-  try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){} return s;
+  try{ localStorage.setItem("nd_emotion_v1:" + key, JSON.stringify(s)); }catch(_){}
+  notify(key);
+  return s;
 }
 function decay(layers){
   return top(clean(layers).map(function(l){
@@ -111,8 +130,8 @@ function show(){
   else if(typeof uiMsg === "function") uiMsg("当前情绪", text);
   else if(typeof uiAlert === "function") uiAlert("当前情绪", text);
 }
-return {KEYS:KEYS, enabled:enabled, setEnabled:setEnabled, load:load, save:save, clean:clean, decay:decay, merge:merge,
-  describe:describe, format:format, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
+return {KEYS:KEYS, MOODS:MOODS, MOOD_MAP:MOOD_MAP, enabled:enabled, setEnabled:setEnabled, load:load, save:save, clean:clean, decay:decay, merge:merge,
+  moodOf:moodOf, moodLabel:moodLabel, describe:describe, format:format, inject:inject, prepare:prepare, parse:parse, classify:classify, afterReply:afterReply, settingsHTML:settingsHTML, show:show};
 })();
 
 
