@@ -736,7 +736,9 @@ function stripAssistantBody(m, idx, isLast){
 var body = m.content, cardHTML = "", oocTag = null, sceneCard = null;
 if(m.role!=="assistant") return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 var oc = parseOptCard(m.content);
-var ocF = oc || ((typeof parseSuotCard === "function") ? parseSuotCard(m.content) : null) || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(m.content) : null);
+var ocF = oc || ((typeof parseSuotCard === "function") ? parseSuotCard(m.content) : null)
+  || ((typeof parseOptionsCard === "function") ? parseOptionsCard(m.content) : null)
+  || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(m.content) : null);
 /* 2026-12-12 普通编号列表兜底：模型没按 small/SUOT 输出时，末尾 1./2./3. 也能成卡 */
 if(!ocF && typeof parsePlainOptCard === "function") ocF = parsePlainOptCard(m.content);
 if(ocF){ body = m.content.replace(ocF.full, "").trim(); cardHTML = optCardHTML(ocF, isLast, idx); }

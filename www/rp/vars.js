@@ -181,7 +181,7 @@
     if(!p.ops.length) return {changed: false, applied: 0, errors: p.errors, scope: scope};
     var cur = load(scope);
     var r = applyPatch(cur, p.ops);
-    if(r.applied && opts.schema) clampVars(r.doc, opts.schema);
+    if(r.applied && opts.schema){ clampVars(r.doc, opts.schema); coerceEnums(r.doc, opts.schema); }
     if(r.applied) save(scope, r.doc);
     return {changed: r.applied > 0, applied: r.applied, errors: p.errors.concat(r.errors), scope: scope, vars: r.doc};
   }
@@ -334,6 +334,34 @@
           if(isFinite(lo) && n < lo) cur[k] = lo;
           if(isFinite(hi) && n > hi) cur[k] = hi;
         }
+      });
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return doc;
+  }
+
+  function coerceEnums(doc, schema){
+    try{
+      var en = schema && schema.enums;
+      if(!en || !doc) return doc;
+      Object.keys(en).forEach(function(path){
+        var allowed = Array.isArray(en[path]) ? en[path] : [];
+        if(!allowed.length) return;
+        var segs = path.split("."), cur = doc;
+        for(var i = 0; i < segs.length - 1; i++){
+          if(!cur || typeof cur !== "object") return;
+          cur = cur[segs[i]];
+        }
+        if(!cur || typeof cur !== "object") return;
+        var k = segs[segs.length - 1];
+        if(cur[k] == null) return;
+        var sval = String(cur[k]).trim();
+        if(allowed.indexOf(sval) >= 0) return;
+        var hit = "";
+        for(var j = 0; j < allowed.length; j++){
+          var a = String(allowed[j]);
+          if(a && (sval.indexOf(a) >= 0 || a.indexOf(sval) >= 0)){ hit = a; break; }
+        }
+        if(hit) cur[k] = hit;
       });
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     return doc;
@@ -542,6 +570,6 @@
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
-    clampVars: clampVars
+    clampVars: clampVars, coerceEnums: coerceEnums
   };
 });

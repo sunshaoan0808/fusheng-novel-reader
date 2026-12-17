@@ -145,5 +145,12 @@ t("inferRoute: 无 schema 时按规则 0-200 判定为日常修复", V.inferRout
 const clamped = V.clampVars({ 角色状态: { 继父: { 好感度: 150, 怀疑度: -5 } } }, schemaM);
 t("clampVars: 越界值夹到 bounds", clamped.角色状态.继父.好感度 === 100 && clamped.角色状态.继父.怀疑度 === 0);
 
+/* 枚举校验：非法枚举值按包含关系映射回 schema 允许值 */
+const enumSchema = { enums: { "关系状态.母子关系.实际关系": ["普通母子","暧昧","越界","情人"], "关系状态.婚姻状态.性生活频率": ["频繁","正常","减少","几乎没有"] } };
+const ed = V.coerceEnums({ 关系状态: { 母子关系: { 实际关系: "暧昧期" }, 婚姻状态: { 性生活频率: "减少" } } }, enumSchema);
+t("coerceEnums: 暧昧期 -> 暧昧, 合法值不动", ed.关系状态.母子关系.实际关系 === "暧昧" && ed.关系状态.婚姻状态.性生活频率 === "减少");
+const ed2 = V.coerceEnums({ 关系状态: { 婚姻状态: { 性生活频率: "几乎没有" } } }, enumSchema);
+t("coerceEnums: 精确合法值保留", ed2.关系状态.婚姻状态.性生活频率 === "几乎没有");
+
 console.log(`vars_ejs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
