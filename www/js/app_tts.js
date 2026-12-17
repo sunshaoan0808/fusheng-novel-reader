@@ -324,7 +324,7 @@ window.asrCloudTranscribe = async function(blob, cfg){
 
 function asrToast(msg){
   try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof alert === "function") alert(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  console.warn('[fusheng]', msg);
 }
 function asrResultEl(){ try{ return document.getElementById("a_test_result"); }catch(e){ return null; } }
 function asrSetTestResult(txt){ var el = asrResultEl(); if(el) el.textContent = String(txt || ""); }

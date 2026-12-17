@@ -91,7 +91,7 @@ t("rejects non-png", threw);
 // --- 静态: 原生层与 UI 入口 ---
 const java = fs.readFileSync(JDIR+"/com/ling/novelreader/MainActivity.java", "utf8");
 t("JsBridge sharePng", java.indexOf("sharePng") >= 0 && java.indexOf("@JavascriptInterface") >= 0);
-t("addJavascriptInterface", java.indexOf('addJavascriptInterface(new JsBridge(), "Android")') >= 0);
+t("addJavascriptInterface", /addJavascriptInterface\(\w+, "Android"\)/.test(java));
 t("provider file exists", fs.existsSync(JDIR+"/com/ling/novelreader/SharedFileProvider.java"));
 const mf = fs.readFileSync(MF, "utf8");
 t("manifest provider", mf.indexOf("SharedFileProvider") >= 0 && mf.indexOf("com.ling.novelreader.shared") >= 0);
