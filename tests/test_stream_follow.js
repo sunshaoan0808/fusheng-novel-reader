@@ -2,7 +2,8 @@
 const fs = require("fs");
 const path = require("path");
 const root = fs.existsSync("assets/www") ? "assets/www" : "www";
-const follow = fs.readFileSync(path.join(root, "js/app_stream_ui.js"), "utf8");
+/* PF-6：流式阅读层已原样并入相邻的 app_picker.js，断言仍检查同一实现。 */
+const follow = fs.readFileSync(path.join(root, "js/app_picker.js"), "utf8");
 const plot = fs.readFileSync(path.join(root, "js/app_plotline.js"), "utf8");
 const prefs = fs.readFileSync(path.join(root, "js/app_prefs.js"), "utf8");
 let pass = 0, fail = 0;

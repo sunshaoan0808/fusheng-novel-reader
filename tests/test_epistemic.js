@@ -5,7 +5,8 @@ function context(){
  const store=new Map(),c={console,setTimeout,clearTimeout,AbortController,localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))}};
  c.window=c;c.globalThis=c;c.CHAT={mode:'single',name:'林远'};c.getSceneText=()=> '客栈';c.getChapterIdx=()=>1;
  c.__DATA__={runs:{r1:{novel:'测试书',worldbook:[]}},rp_cards:{r1:[]}};vm.createContext(c);
- for(const f of ['epistemic','prompt','preset','traverse']) vm.runInContext(fs.readFileSync(`${WWW}/rp/${f}.js`,'utf8'),c);
+ /* PF-6 步骤1：epistemic.js 已并入 rp/emotion.js（同一分段），加载路径随之改，断言不变。 */
+ for(const f of ['emotion','prompt','preset','traverse']) vm.runInContext(fs.readFileSync(`${WWW}/rp/${f}.js`,'utf8'),c);
  vm.runInContext('globalThis.RP_PROMPT=RP_PROMPT;globalThis.RP_TRAVERSE=RP_TRAVERSE',c);return c;
 }
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -73,7 +74,12 @@ async function main(){
  });
  await test('接线唯一/群聊不接/3000行闸/查看转义',()=>{const c=context(),E=c.RP_EPISTEMIC;
  const plot=fs.readFileSync(`${WWW}/js/app_plotline.js`,'utf8');assert.equal((plot.match(/RP_EPISTEMIC.prepare\(/g)||[]).length,1);assert.equal((plot.match(/RP_EPISTEMIC.afterReply\(/g)||[]).length,1);assert(plot.includes('(!isGroup && typeof RP_EPISTEMIC'));assert(plot.includes('epistemicText: sendOpts.epistemicText'));
- assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/epistemic.js"/g)||[]).length,1);assert(fs.readFileSync(`${WWW}/app.js`,'utf8').split('\n').length<=3000);
+ /* PF-6 步骤1：epistemic.js 并入 emotion.js 后不再单独静态引入——
+   断言改为「宿主 rp/emotion.js 静态在位 + 不再有独立标签 + 该文件仍承载 RP_EPISTEMIC」，
+   功能类断言（接线唯一/3000行闸/查看转义）原样保留。 */
+ assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/emotion.js"/g)||[]).length,1);
+ assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/epistemic.js"/g)||[]).length,0);
+ assert(fs.readFileSync(`${WWW}/rp/emotion.js`,'utf8').includes('var RP_EPISTEMIC = (function(){'));assert(fs.readFileSync(`${WWW}/app.js`,'utf8').split('\n').length<=3000);
  E.save('a',{entries:[entry('knows','<img>')]});c.chatHistKey=()=> 'a';c.uiMessage=(title,html)=>{assert.equal(title,'认知图');assert(html.includes('&lt;img&gt;'));for(const tag of E.TAGS)assert(html.includes(tag));};E.show();
  });
  await test('传闻背叛序列探针：误标knows也降suspects，不先定罪',async()=>{const E=context().RP_EPISTEMIC;
