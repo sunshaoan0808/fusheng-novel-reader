@@ -76,16 +76,50 @@ function _clone(x){
   try{ return JSON.parse(JSON.stringify(x)); }catch(e){ return x; }
 }
 
+/* 2026-12-16: 预设正则开关 overrides — 每预设 localStorage 存 {idx: disabled};
+ * get() 返回前套上, 内置预设只读但正则开关是用户级覆盖(不写回内置源)。 */
+function _reKey(pid){ return "nd_stregex_off_" + String(pid || ""); }
+function _reLoad(pid){
+  try{ var o = JSON.parse(localStorage.getItem(_reKey(pid)) || "{}"); return (o && typeof o === "object") ? o : {}; }
+  catch(e){ return {}; }
+}
+function _reSave(pid, o){
+  try{ localStorage.setItem(_reKey(pid), JSON.stringify(o || {})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function _reApply(pid, p){
+  try{
+    if(p && Array.isArray(p.regexScripts)){
+      var ov = _reLoad(pid);
+      p.regexScripts = p.regexScripts.map(function(r, i){
+        var x = _clone(r);
+        if(Object.prototype.hasOwnProperty.call(ov, String(i))) x.disabled = !!ov[String(i)];
+        return x;
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return p;
+}
+function regexSetDisabled(pid, idx, disabled){
+  if(!pid) return false;
+  var ov = _reLoad(pid);
+  ov[String(idx)] = !!disabled;
+  _reSave(pid, ov);
+  return true;
+}
+function regexResetDisabled(pid){
+  try{ localStorage.removeItem(_reKey(pid)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
 function list(){
-  var b = _builtins().map(_clone);
+  var b = _builtins().map(function(p){ return _reApply(p.id, _clone(p)); });
   return b.concat(_load());
 }
 function get(id){
   if(!id) return null;
   var b = _builtins();
-  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _clone(b[i]);
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _reApply(id, _clone(b[i]));
   var a = _load();
-  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return a[j];
+  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return _reApply(id, _clone(a[j]));
   return null;
 }
 function save(p){
@@ -99,6 +133,7 @@ function save(p){
 function remove(id){
   if(_isBuiltinId(id)) return false; /* 内置预设不可删除 */
   _saveAll(_load().filter(function(p){ return !p || p.id !== id; }));
+  try{ localStorage.removeItem(_reKey(id)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return true;
 }
 
@@ -191,12 +226,37 @@ function parseFile(json, fallbackName){
   var params = {};
   if(d.temperature != null && isFinite(+d.temperature)) params.temperature = +d.temperature;
   if(d.top_p != null && isFinite(+d.top_p)) params.top_p = +d.top_p;
+  /* 2026-12-16: ST 预设的上下文/回复 token 上限也带入(选预设时应用，见 saveRpCfgUI) */
+  if(d.openai_max_tokens != null && isFinite(+d.openai_max_tokens)) params.maxTokens = Math.max(128, +d.openai_max_tokens);
+  if(d.openai_max_context != null && isFinite(+d.openai_max_context)) params.maxContext = Math.max(2048, +d.openai_max_context);
+  var regexScripts = [];
+  try{
+    var _rs = (d.extensions && d.extensions.regex_scripts) || d.regex_scripts;
+    if(Array.isArray(_rs)){
+      regexScripts = _rs.filter(function(r){ return r && typeof r === "object"; }).map(function(r){
+        return {
+          scriptName: String(r.scriptName || ""),
+          findRegex: String(r.findRegex || ""),
+          replaceString: String(r.replaceString == null ? "" : r.replaceString),
+          trimStrings: Array.isArray(r.trimStrings) ? r.trimStrings : [],
+          placement: Array.isArray(r.placement) ? r.placement : (r.placement == null ? [2] : [r.placement]),
+          disabled: r.disabled === true,
+          markdownOnly: r.markdownOnly === true,
+          promptOnly: r.promptOnly === true,
+          minDepth: (r.minDepth == null ? null : +r.minDepth),
+          maxDepth: (r.maxDepth == null ? null : +r.maxDepth),
+          runOnEdit: r.runOnEdit === true
+        };
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
     id: "st" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: String(d.name || fallbackName || "未命名预设").slice(0, 60),
     at: Date.now(),
     params: params,
-    prompts: prompts
+    prompts: prompts,
+    regexScripts: regexScripts
   };
   return {ok: true, preset: preset};
 }
@@ -450,6 +510,266 @@ window.RP_PRESET = {
   newScope: newScope, assemble: assemble, sysTokens: sysTokens,
   addEntry: addEntry, updateEntry: updateEntry, moveEntry: moveEntry,
   deleteEntry: deleteEntry, normEntry: normEntry,
+  regexSetDisabled: regexSetDisabled, regexResetDisabled: regexResetDisabled,
   LS_KEY: LS_KEY, GLOBALS_KEY: GLOBALS_KEY
 };
+})();
+
+/* ST 正则脚本兼容层（2026-12-16 分支 feat/st-regex-compat）
+ * 兼容 SillyTavern extension.regex_scripts：
+ *  - placement: 1=用户输入, 2=AI 输出
+ *  - promptOnly: 仅作用于发给模型的消息（不改存储）
+ *  - markdownOnly: 仅作用于显示渲染（本模块返回占位 token + HTML blocks）
+ *  - minDepth/maxDepth: 按会话消息 depth（0=最新）过滤；depth 只数 user/assistant 消息
+ *  - findRegex: /pattern/flags 或纯 pattern；replaceString 支持 $1..$n / $& / $$
+ *  - disabled: 跳过
+ * 注：本模块只做兼容层；不执行 ST 的 slash command / world info placement(3/5/6)。
+ */
+(function(){
+"use strict";
+
+function compile(r){
+  var s = String((r && r.findRegex) || "");
+  var flags = "";
+  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+  if(m){ s = m[1]; flags = m[2] || ""; }
+  flags = flags.replace(/[^gimsuy]/g, "");
+  if(flags.indexOf("g") < 0) flags += "g";
+  return new RegExp(s, flags);
+}
+
+function placementOk(r, role){
+  var want = role === "user" ? 1 : role === "assistant" ? 2 : 0;
+  if(!want) return false;
+  var pl = (r && r.placement != null) ? r.placement : [2];
+  if(!Array.isArray(pl)) pl = [pl];
+  for(var i = 0; i < pl.length; i++) if(+pl[i] === want) return true;
+  return false;
+}
+
+function depthOk(r, depth){
+  if(r && r.minDepth != null && depth < (+r.minDepth)) return false;
+  if(r && r.maxDepth != null && depth > (+r.maxDepth)) return false;
+  return true;
+}
+
+function expandRep(rep, args){
+  var a = Array.prototype.slice.call(args);
+  var groups = a.slice(1);
+  /* 去掉 offset / string / groups 尾部参数 */
+  if(groups.length >= 2) groups = groups.slice(0, groups.length - 2);
+  if(groups.length && typeof groups[groups.length - 1] === "object") groups.pop();
+  var whole = a[0];
+  return String(rep == null ? "" : rep).replace(/\$(\$|&|\d{1,2}|<[^>]+>)/g, function(_, k){
+    if(k === "$") return "$";
+    if(k === "&") return whole;
+    if(k.charAt(0) === "<"){ return ""; }
+    var n = parseInt(k, 10);
+    var v = groups[n - 1];
+    return v == null ? "" : v;
+  });
+}
+
+/* 2026-12-16: 预设标签闭合兜底(不清正文): 自定义 XML-like 标签用单向栈配对,
+ * 未闭合的开标签在消息末尾补闭标签; 同层嵌套里上层漏闭时在闭合处补闭;
+ * 所有非 void/非自闭合标签(含 p/span/details/small 等)都入栈配对; 只跳过 void 标签与自闭合
+ * (预设用它包小剧场, 未闭合会让 promptOnly 的 section block 删不掉)。 */
+/* 2026-12-16: 预设 :::newspaper / :::unresolved 头卡没有闭合 ::: 时在行尾补;
+ * 只补这两个已知单行头卡(含字段), 其它 ::: 块不动。 */
+function balanceFences(t){
+  return String(t).split("\n").map(function(line){
+    var m = line.match(/^(\s*:::)(newspaper|unresolved)(?=\s)/i);
+    if(m){
+      var cnt = (line.match(/:::/g) || []).length;
+      if(cnt === 1) return line + " :::";
+    }
+    return line;
+  }).join("\n");
+}
+function balanceTags(text){
+  var s = balanceFences(String(text == null ? "" : text));
+  if(s.indexOf("<") < 0) return s;
+  var tcut = s.match(/<\s*(\/?)\s*([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)[^<>]*$/);
+  if(tcut) s = s.slice(0, tcut.index);
+  var IGN = {area:1,base:1,br:1,col:1,embed:1,hr:1,img:1,input:1,link:1,meta:1,param:1,source:1,track:1,wbr:1};
+  var re = /<\s*(\/?)\s*([A-Za-z\u4e00-\u9fff][\w:\-\u4e00-\u9fff]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g;
+  var stack = [], inserts = [], m;
+  while((m = re.exec(s))){
+    var closing = m[1] === "/";
+    var name = m[2].toLowerCase();
+    var attrs = m[3] || "";
+    if(IGN[name]) continue;
+    if(/(?:^|\s)\/\s*$/.test(attrs)) continue;
+    if(!closing){ stack.push(name); continue; }
+    var idx = -1;
+    for(var i = stack.length - 1; i >= 0; i--){ if(stack[i] === name){ idx = i; break; } }
+    if(idx < 0) continue;
+    if(idx < stack.length - 1){
+      var closes = "";
+      for(var k = stack.length - 1; k > idx; k--) closes += "</" + stack[k] + ">";
+      inserts.push({pos: m.index, text: closes});
+    }
+    stack.splice(idx);
+  }
+  var out = s;
+  inserts.sort(function(a, b){ return b.pos - a.pos; });
+  for(var j = 0; j < inserts.length; j++){
+    out = out.slice(0, inserts[j].pos) + inserts[j].text + out.slice(inserts[j].pos);
+  }
+  if(stack.length){
+    for(var q = stack.length - 1; q >= 0; q--) out += "</" + stack[q] + ">";
+  }
+  return out;
+}
+
+function sanitize(html){
+  return String(html == null ? "" : html)
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    /* 2026-12-16: ST 面板常默认折叠; 浮生兼容层统一展开(缺 open 的 details 自动补) */
+    .replace(/<details\b(?![^>]*\bopen\b)/gi, "<details open");
+}
+
+function runOne(r, text){
+  var re = compile(r);
+  return text.replace(re, function(){
+    return expandRep(r.replaceString, arguments);
+  });
+}
+
+function convDepths(messages){
+  /* 只数 user/assistant 对话消息；depth=0 是最新一条对话消息 */
+  var conv = [];
+  for(var i = 0; i < messages.length; i++){
+    var m = messages[i];
+    if(m && (m.role === "user" || m.role === "assistant")) conv.push(i);
+  }
+  return conv;
+}
+
+function applyPrompt(messages, scripts, opts){
+  if(!Array.isArray(messages) || !Array.isArray(scripts)) return messages;
+  var list = [];
+  for(var i = 0; i < scripts.length; i++){
+    var r = scripts[i];
+    if(!r || r.disabled) continue;
+    if(r.promptOnly === true) list.push(r);
+  }
+  if(!list.length) return messages;
+  var conv = convDepths(messages);
+  var out = messages.slice();
+  for(var ci = 0; ci < conv.length; ci++){
+    var idx = conv[ci];
+    var m = out[idx];
+    var depth = conv.length - 1 - ci;
+    var text = balanceTags(String(m.content == null ? "" : m.content));
+    var changed = (text !== String(m.content == null ? "" : m.content));
+    for(var j = 0; j < list.length; j++){
+      var r = list[j];
+      if(!placementOk(r, m.role) || !depthOk(r, depth)) continue;
+      try{
+        var t = runOne(r, text);
+        if(t !== text){ text = t; changed = true; }
+      }catch(e){
+        try{ console.warn("[fusheng] st_regex prompt:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
+      }
+    }
+    if(changed) out[idx] = {role: m.role, content: text};
+  }
+  return out;
+}
+
+/* 2026-12-16: ST 显示兼容 — 模型原生 HTML(如预设 footer 的 <p><span> / section>details)
+ * 在酒馆里按 HTML 渲染; 我们的 md 会转义全部标签导致源码裸奔。这里把配对的已知 HTML 块
+ * 提取成白名单净化后的富文本占位块(占位符随 md 后回填), 并隐藏 ST 包裹标签(不删正文)。 */
+function safeRawHtml(html){
+  var s = sanitize(html);
+  var allow = {p:1,span:1,details:1,summary:1,section:1,div:1,small:1,b:1,i:1,em:1,strong:1,u:1,br:1,ul:1,ol:1,li:1,h3:1,h4:1};
+  return s.replace(/<\s*(\/?)\s*([A-Za-z][A-Za-z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/g, function(all, slash, tag, attrs){
+    tag = tag.toLowerCase();
+    if(!allow[tag]) return "";
+    if(slash) return "</" + tag + ">";
+    attrs = attrs || "";
+    var keep = [];
+    attrs.replace(/([A-Za-z][\w:-]*)(?:\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+)))?/g, function(am, name, eq, dq, sq, bare2){
+      name = String(name || "").toLowerCase();
+      var val = dq != null ? dq : (sq != null ? sq : (bare2 != null ? bare2 : ""));
+      if(name === "open"){ keep.push("open"); return ""; }
+      if(name === "role" || name === "aria-hidden" || name === "class" || name === "style"){
+        keep.push(name + '="' + String(val).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") + '"');
+      }
+      return "";
+    });
+    return "<" + tag + (keep.length ? " " + keep.join(" ") : "") + ">";
+  });
+}
+function extractRawBlocks(text, out){
+  var t = String(text);
+  var re = /<(section|details|p|div|small|span)\b[^>]*>[\s\S]*?<\/\1>/gi;
+  return t.replace(re, function(m){
+    var idx = out.blocks.length;
+    out.blocks.push(safeRawHtml(m));
+    return "@@STREG" + idx + "@@";
+  });
+}
+
+function stripLeftoverHTMLTags(t){
+  return String(t).replace(/<\s*(\/?)\s*([A-Za-z][A-Za-z0-9-]*(?::[A-Za-z0-9-]+)?)(?=[\s\/>])[^>]*>/g, function(all, sl, name){
+    return String(name || "").toLowerCase() === "br" ? "\n" : "";
+  });
+}
+
+function applyDisplay(text, role, scripts, opts){
+  var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
+  if(!Array.isArray(scripts)) return out;
+  var depth = (opts && typeof opts.depth === "number") ? opts.depth : 0;
+  var list = [];
+  for(var i = 0; i < scripts.length; i++){
+    var r = scripts[i];
+    if(!r || r.disabled) continue;
+    if(r.markdownOnly === true) list.push(r);
+  }
+  var t = out.text;
+  if(!list.length){
+    if(role === "assistant"){
+      t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
+      out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+    }
+    return out;
+  }
+  for(var j = 0; j < list.length; j++){
+    var r = list[j];
+    if(!placementOk(r, role) || !depthOk(r, depth)) continue;
+    try{
+      var re = compile(r);
+      var changed = false;
+      t = t.replace(re, function(){
+        var rep = String(expandRep(r.replaceString, arguments) == null ? "" : expandRep(r.replaceString, arguments));
+        if(rep === ""){ changed = true; return ""; }
+        var idx = out.blocks.length;
+        out.blocks.push(sanitize(rep));
+        changed = true;
+        return "@@STREG" + idx + "@@";
+      });
+      if(changed) out.text = t;
+    }catch(e){
+      try{ console.warn("[fusheng] st_regex display:", (r && r.scriptName) || "", e && e.message || e); }catch(_e){}
+    }
+  }
+  if(role === "assistant"){
+    t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
+    out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+  }
+  return out;
+}
+
+if(typeof window !== "undefined"){
+  window.RP_ST_REGEX = {
+    applyPrompt: applyPrompt,
+    applyDisplay: applyDisplay,
+    balanceTags: balanceTags,
+    compile: compile,
+    _sanitize: sanitize
+  };
+}
 })();

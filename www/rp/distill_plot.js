@@ -30,7 +30,12 @@ function buildTimeline(summaries){
   (summaries || []).forEach(function(s){
     (s.hooks || []).forEach(function(h){ var t = String((h && h.hook) || h || ""); if(t) allHooks.push(t); });
   });
-  (summaries || []).forEach(function(s){
+  var __n = (summaries || []).length;
+  (summaries || []).forEach(function(s, __si){
+    /* 2026-12-16 阶段标: 与 chunkNovel 同一 early/mid/late 口径(块序三分), 供"只喂开局前/当前
+     * 事件、不把未来剧透当触发"的门控用 */
+    var __ratio = __n > 1 ? __si / (__n - 1) : 0;
+    var __stage = s.stage || (__ratio < 0.33 ? "early" : __ratio < 0.66 ? "mid" : "late");
     var tps = (s.turning_points || []).map(function(t){ return String(t || ""); });
     var hooks = allHooks;
     (s.events || []).forEach(function(raw){
@@ -48,41 +53,74 @@ function buildTimeline(summaries){
           if(hooks[i] && (e.event.indexOf(hooks[i]) >= 0 || hooks[i].indexOf(e.event) >= 0)){ type = "hook"; break; }
       out.push({seq: out.length + 1, chunk_id: s.chunk_id, time_marker: e.time_marker,
                 event: e.event, characters: e.characters, location: e.location, type: type,
-                evidence: e.evidence || ""});
+                stage: __stage, evidence: e.evidence || ""});
     });
   });
   return out;
 }
 
+/* 2026-12-16 人物级关键事件: 从全书 timeline 按 characters 过滤, 每人保留按书序的事件序列
+ * {seq, chunk_id, time_marker, event, location, type, stage, evidence}; 供档案页/导演/行为档消费。 */
+function buildCharEvents(timeline){
+  var out = {};
+  (timeline || []).forEach(function(e){
+    var chars = (e && e.characters) || [];
+    chars.forEach(function(raw){
+      var nm = String(raw || "").trim(); if(!nm) return;
+      if(!out[nm]) out[nm] = [];
+      out[nm].push({seq: e.seq, chunk_id: e.chunk_id, time_marker: e.time_marker || "",
+        event: e.event, location: e.location || "", type: e.type || "event",
+        stage: e.stage || "mid", evidence: e.evidence || ""});
+    });
+  });
+  return out;
+}
+/* 阶段门: 只保留 <= 当前阶段(early<mid<late) 的事件, 开局/当前时点之前的事才可当触发/前情 */
+var STAGE_ORDER = {early: 0, mid: 1, late: 2};
+function eventsUpTo(events, stage){
+  var lim = STAGE_ORDER[stage];
+  if(lim == null) lim = 1;
+  return (events || []).filter(function(e){ return (STAGE_ORDER[e && e.stage] != null ? STAGE_ORDER[e.stage] : 1) <= lim; });
+}
 async function summarizeChunks(chunks, characters, aliasMap, opts){
   opts = opts || {};
   var onProgress = opts.onProgress || function(){};
   var checkpoint = opts.checkpoint || {};
   var shouldPause = opts.shouldPause || function(){ return false; };
   var shouldAbort = opts.shouldAbort || function(){ return false; };
-  var summaries = [];
-  for(var i = 0; i < chunks.length; i++){
-    while(shouldPause() && !shouldAbort()){
-      onProgress(i, chunks.length, "已暂停…");
-      await new Promise(function(r){ setTimeout(r, 500); });
-    }
-    if(shouldAbort()) break;   // 中止: 已完成的梗概留在 checkpoint 里
+  /* 逐块梗概原先是严格串行 for…await: 224 块的大书光这一阶段就是 224 个 RTT 排队。
+   * 块之间互相独立 (只写自己的 checkpoint["sum_"+id]), 改 3 路并发 + 结果按原块序
+   * 回填; 并发数可用 opts.concurrency 覆盖 (上限 6)。 */
+  var concurrency = Math.max(1, Math.min(parseInt(opts.concurrency, 10) || 3, 6));
+  var n = chunks.length;
+  var results = new Array(n);
+  var finished = 0;
+  async function one(i){
     var ch = chunks[i];
     if(checkpoint["sum_" + ch.id]){
-      if(checkpoint["sum_" + ch.id].summary) summaries.push(checkpoint["sum_" + ch.id].summary);
-      onProgress(i + 1, chunks.length, "梗概 " + ch.id + " (已缓存)");
-      continue;
+      if(checkpoint["sum_" + ch.id].summary) results[i] = checkpoint["sum_" + ch.id].summary;
+      onProgress(finished + 1, n, "梗概 " + ch.id + " (已缓存)");
+      return;
     }
-    onProgress(i + 1, chunks.length, "梗概 " + ch.id);
+    onProgress(finished + 1, n, "梗概 " + ch.id);
     try{
-      var r = await DISTILL_LLM.chat([
-        {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
-        {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
-          // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
-          excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
-      ], {stage: "summary"});
-      var m = r.content.match(/\{[\s\S]*\}/);
-      var obj = m ? JSON.parse(m[0]) : {events: [], turning_points: [], hooks: []};
+      /* 2026-12-15: 解析失败不再整块丢弃。梗概 JSON 被模型笔误打坏 (实测
+       * "location": lien "" 让整块 JSON.parse 失败 → 这块从大纲/冲突/时间线
+       * 全消失)。改为: 宽松解析 + 重试一次, 两次都不行才跳过。 */
+      var obj = null, parseErr = null;
+      for(var pAttempt = 0; pAttempt < 2 && !obj; pAttempt++){
+        var r = await DISTILL_LLM.chat([
+          {role: "system", content: "你是剧情梗概器。从小说片段提取结构化梗概。返回 JSON: {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文中的相对时间词 (如三年后/次日/当夜, 没有留空, 禁止编造具体日期)\", \"characters\": [\"参与者\"], \"location\": \"发生地点 (没有留空)\", \"evidence\": \"一句逐字摘自原文的引文 (不超过40字, 证明事件确实发生; 引文会被程序逐字核验, 对不上原文会被删)\"}], \"turning_points\": [\"转折点\", ...], \"hooks\": [{\"hook\": \"悬念描述\"}]}"},
+          {role: "user", content: JSON.stringify({chunk_id: ch.id, title: ch.title, characters: characters,
+            // 与分块上限一致, 否则每块尾部被截掉 (见 distill_chunk.MAX_CHARS)
+            excerpt: ch.text.slice(0, (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000)})}
+        ], {maxTokens: 4000, stage: "summary"});
+        var m = String(r.content || "").match(/\{[\s\S]*\}/);
+        obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m ? m[0] : r.content)
+                                         : (m ? JSON.parse(m[0]) : null);
+        if(!obj) parseErr = new Error("梗概 JSON 解析失败 (拼写错/截断)");
+      }
+      if(!obj) throw parseErr || new Error("梗概 JSON 解析失败");
       var summary = {chunk_id: ch.id, title: ch.title,
                      events: (obj.events || []).map(normEvent).filter(function(e){ return !!e.event; }),
                      turning_points: obj.turning_points || [], hooks: obj.hooks || []};
@@ -98,13 +136,32 @@ async function summarizeChunks(chunks, characters, aliasMap, opts){
         h.setup_chunk = ch.id;
         return h;
       });
-      summaries.push(summary);
+      results[i] = summary;
       checkpoint["sum_" + ch.id] = {summary: summary};
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     }catch(e){
-      onProgress(i + 1, chunks.length, "梗概 " + ch.id + " 失败: " + e.message);
+      onProgress(finished + 1, n, "梗概 " + ch.id + " 失败: " + e.message);
     }
   }
+  var next = 0;
+  async function worker(){
+    while(!shouldAbort()){
+      while(shouldPause() && !shouldAbort()){
+        onProgress(finished, n, "已暂停…");
+        await new Promise(function(r){ setTimeout(r, 500); });
+      }
+      if(shouldAbort()) return;
+      var i = next++;
+      if(i >= n) return;
+      await one(i);
+      finished++;
+    }
+  }
+  var pool = [];
+  for(var w = 0; w < Math.min(concurrency, n); w++) pool.push(worker());
+  await Promise.all(pool);
+  var summaries = [];
+  for(var j = 0; j < n; j++) if(results[j]) summaries.push(results[j]);
   return summaries;
 }
 
@@ -120,9 +177,9 @@ async function buildOutline(summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是大纲合并器。把多个章节梗概合并为连贯大纲。返回 JSON: {\"sections\": [{\"title\": \"标题\", \"summary\": \"摘要\"}]}"},
         {role: "user", content: JSON.stringify(batch.map(function(s){ return {chunk_id: s.chunk_id, title: s.title, events: (s.events || []).map(eventText)}; }))}
-      ], {stage: "outline"});
+      ], {maxTokens: 3000, stage: "outline"});
       var m = r.content.match(/\{[\s\S]*\}/);
-      var obj = m ? JSON.parse(m[0]) : {sections: []};
+      var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {sections: []};
       sections = sections.concat(obj.sections || []);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -136,9 +193,9 @@ async function extractConflicts(sections, opts){
     var r = await DISTILL_LLM.chat([
       {role: "system", content: "你是冲突分析器。从大纲提取核心冲突。返回 JSON: {\"conflicts\": [{\"type\": \"类型\", \"desc\": \"描述\"}]}"},
       {role: "user", content: JSON.stringify(sections.slice(0, 20))}
-    ], {stage: "conflict"});
+    ], {maxTokens: 3000, stage: "conflict"});
     var m = r.content.match(/\{[\s\S]*\}/);
-    var obj = m ? JSON.parse(m[0]) : {conflicts: []};
+    var obj = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {conflicts: []};
     return obj.conflicts || [];
   }catch(e){ return []; }
 }
@@ -164,9 +221,9 @@ async function extractArcs(characters, summaries, opts){
       var r = await DISTILL_LLM.chat([
         {role: "system", content: "你是人物弧光分析器。根据事件提炼人物成长弧线。返回 JSON: {\"arc_type\": \"类型\", \"arc_start\": \"起点\", \"arc_mid\": \"中点\", \"arc_end\": \"终点\"}"},
         {role: "user", content: JSON.stringify({character: ch, events: relevant})}
-      ], {stage: "arc"});
+      ], {maxTokens: 2000, stage: "arc"});
       var m = r.content.match(/\{[\s\S]*\}/);
-      arcs[ch] = m ? JSON.parse(m[0]) : {};
+      arcs[ch] = (m && DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : (m ? JSON.parse(m[0]) : null)) || {};
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   return arcs;
@@ -260,6 +317,8 @@ return {
   extractArcs: extractArcs,
   pairForeshadowing: pairForeshadowing,
   buildTimeline: buildTimeline,
+  buildCharEvents: buildCharEvents,
+  eventsUpTo: eventsUpTo,
   normEvent: normEvent,
   eventText: eventText,
   hydrateSummaryCache: hydrateSummaryCache,

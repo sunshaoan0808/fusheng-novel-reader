@@ -257,7 +257,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <select id="r_stpreset"></select>
 <div class="hint">导入 SillyTavern 导出的预设 JSON（如 MoM 类预设）。启用后，聊天 prompt 按预设的条目顺序组装；留空则用上面的经典组装。</div>
 <div class="btnrow"><button class="btn ghost" onclick="document.getElementById('stpreset_file').click()">导入完整 ST 预设</button>
-<button class="btn ghost" onclick="stPresetEntries()">管理条目</button>
+<button class="btn ghost" onclick="stPresetEntries()">管理条目</button><button class="btn ghost" onclick="stRegexMgr()">正则管理</button>
 <button class="btn ghost" onclick="exportStPreset()">导出所选预设</button>
 <button class="btn ghost" onclick="delStPromptPreset()">删除所选预设</button>
 <input type="file" id="stpreset_file" accept=".json,application/json" style="display:none" onchange="importStPromptPreset(this)"></div></div>
@@ -285,6 +285,8 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <option value="casual">轻松日常</option>
 <option value="flirty">暧昧拉扯</option>
 </select></div>
+<div class="field"><label>剧情选项风格（切换协议，重开新回复生效）</label><select id="r_optpack"><option value="native">浮生原版（&lt;small&gt; 单层选项）</option><option value="roleplay">酒馆选择框（&lt;roleplay_options&gt; 标题+内容）</option></select></div>
+<div class="field"><label><input id="r_opteviladult" type="checkbox" style="width:auto"> 成人向邪恶选项（仅酒馆选择框生效；默认关）</label></div>
 <div class="field"><label><input id="r_ooc" type="checkbox" style="width:auto"> OOC 自动纠正（跳出角色时重试一次）</label></div>
 <div class="field"><label><input id="r_ttsauto" type="checkbox" style="width:auto"> ${icon("volume",14)} 自动朗读 AI 回复（TTS 语音气泡播放）</label></div>
 <div class="field"><label>自动朗读范围</label>
@@ -388,7 +390,7 @@ try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message ||
 try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.getElementById("r_optcards").checked = !!rc.optCards;
 document.getElementById("r_optcount").value = rc.optCount||4;
-document.getElementById("r_optmood").value = rc.optMood||"none";
+document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native"; document.getElementById("r_opteviladult").checked = !!rc.optEvilAdult;
 document.getElementById("r_ooc").checked = !!rc.ooc;
 document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
 document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
@@ -632,14 +634,14 @@ if(_oldCfg._migNpcCastOn !== undefined) _mig._migNpcCastOn = _oldCfg._migNpcCast
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 新装无存量时启动迁移不落标记；保存已表达明确意图，补标记防下次启动翻回开。 */
 if(_mig._migNpcCastOn === undefined) _mig._migNpcCastOn = 1;
-saveRpCfg({maxContext:Math.max(2048,parseInt($("#r_ctx").value)||32768),
-respTokens:Math.max(128,parseInt($("#r_resp").value)||512),
+saveRpCfg({maxContext:(((_stParams&&_stParams.maxContext!=null)?Math.max(2048,Math.floor(_stParams.maxContext)):Math.max(2048,parseInt($("#r_ctx").value)||32768))),
+respTokens:(((_stParams&&_stParams.maxTokens!=null)?Math.max(128,Math.floor(_stParams.maxTokens)):Math.max(128,parseInt($("#r_resp").value)||512))),
 summaryModel:$("#r_summ").value.trim(),
 temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_stParams.temperature)):_tempInput,
 topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput,
 optCards:$("#r_optcards").checked,
 optCount:Math.min(6,Math.max(2,parseInt($("#r_optcount").value)||4)),
-optMood:$("#r_optmood").value||"none",
+optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").value:"native"), optEvilAdult:$("#r_opteviladult")?$("#r_opteviladult").checked:false,
 ooc:$("#r_ooc").checked, preset:$("#r_preset").value,
 stPreset:_stId,
 ttsAuto:$("#r_ttsauto").checked, ttsMode:$("#r_ttsmode")?$("#r_ttsmode").value:"all", typewriter:$("#r_typewriter").checked,
@@ -1485,12 +1487,7 @@ if(!localStorage.getItem("nd_onboarded")) showOnboard(localStorage.getItem("nd_o
 function travPlayerName(){
   if(CHAT.mode === "traverse"){
     const trav = RP_TRAVERSE.get(CHAT.travId);
-    if(trav){
-      if(trav.mode === "plotline") return "旅人";
-      if(trav.mode === "soul" || trav.mode === "isekai" || trav.mode === "party") return trav.charName || "我";
-      const idt = RP_TRAVERSE.getIdentity(trav.identityId);
-      return (idt && idt.name) || "我";
-    }
+    if(trav) return RP_TRAVERSE.playerNameOf(trav);
   }
   return "我";
 }
@@ -1561,13 +1558,11 @@ function importedListHTML(){
   <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`; }).join("");
 }
 function travRecentHTML(t){
-  /* who 口径与聊天页 travPlayerName 对齐：plotline=旅人；soul/isekai/party=charName（异世界会话
-   * 没有 identityId，原先落到 identity 分支恒显「无名氏」）；body 才走身份卡名。 */
-  const who = t.mode==="plotline" ? "旅人" : (t.mode==="soul" || t.mode==="isekai" || t.mode==="party") ? (t.charName || "我") : ((RP_TRAVERSE.getIdentity(t.identityId)||{}).name || "我");
-  /* badge 口径与聊天页 modeName 对齐：有同行者=组团穿越，isekai=异世界（MODES 表里没有这两个键） */
+  /* who / badge 统一由 RP_TRAVERSE.playerNameOf / modeLabel 派生（2026-12-15 模式统一） */
+  const who = RP_TRAVERSE.playerNameOf(t);
   let _comps = [];
   try{ _comps = (typeof RP_TRAVERSE2!=="undefined") ? RP_TRAVERSE2.getCompanions(t.id) : []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const badge = _comps.length ? "组团穿越" : t.mode==="isekai" ? "异世界" : (RP_TRAVERSE.MODES[t.mode] || (t.mode==="party" ? "组团穿越" : "穿越"));
+  const badge = _comps.length ? "组团穿越" : RP_TRAVERSE.modeLabel(t);
   const d = new Date(t.updatedAt).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
   return `<div class="card card--tap" onclick="travResume('${jq(t.id)}')">
   <div class="row"><div class="avatar">${esc(who[0]||"穿")}</div>
@@ -2333,6 +2328,7 @@ window.bodyIdentity = (kind, id)=>{
   </div>
   <div class="btnrow"><button class="btn" style="flex:1" onclick="bodyStart('${jq(kind)}','${jq(id)}')">开始穿越</button></div>
   <div style="height:40px"></div>`;
+  try{ const _md=document.getElementById("idModern"); if(_md && typeof RP_TRAVERSE2!=="undefined" && RP_TRAVERSE2.identPresetsHTML) _md.closest(".card").insertAdjacentHTML("afterend", RP_TRAVERSE2.identPresetsHTML()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   window.scrollTo(0,0);
 };
 /* 备选名选择 */
@@ -2446,7 +2442,7 @@ async function showTraverseChat(cfg){
   const trav = RP_TRAVERSE.get(CHAT.travId);
   if(!trav){ setNav("traverse"); return; }
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
-  const modeName = _comps0.length? "组团穿越" : trav.mode==="isekai"? "异世界" : (RP_TRAVERSE.MODES[trav.mode]||"穿越");
+  const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
   const _plotHud = (trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "";
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
@@ -2666,7 +2662,7 @@ function travOocCheck(travId, text){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* ---- P1/P2/P3: 拼穿越 prompt 增补段（ooc + 异世界 + 组团） ---- */
-function travExtraPrompt(travId, userText){
+function travExtraPrompt(travId, userText, autoNext){
   if(typeof RP_TRAVERSE2==="undefined") return "";
   const trav = RP_TRAVERSE.get(travId); if(!trav) return "";
   const parts = [];
@@ -2683,11 +2679,17 @@ function travExtraPrompt(travId, userText){
     }
     const comps = RP_TRAVERSE2.getCompanions(travId);
     if(comps.length){
-      const speakers = RP_TRAVERSE2.planParty(userText, comps, window._travLastSpeaker || null, {});
-      window._travLastSpeaker = speakers[speakers.length - 1] || window._travLastSpeaker || null;
+      /* 2026-12-15 组团收紧: 点名者必说且只说点名者; 没点名按活跃度独立掷骰 0-2 人 (allowZero) */
+      const __auto = (autoNext && autoNext.name) ? autoNext : null;
+      let speakers = __auto
+        ? (comps.some(function(c){ return c.name === __auto.name; }) ? [__auto.name] : [])
+        : RP_TRAVERSE2.planParty(userText, comps, window._travLastSpeaker || null, {allowZero:true, maxSpeakers:2});
+      if(speakers.length) window._travLastSpeaker = speakers[speakers.length - 1];
       parts.push(RP_TRAVERSE2.partyPrompt(trav)
-        + "\n本轮应发言队友：" + (speakers.join("、") || "无")
-        + "（按各自人设自由发言、行动或互相拌嘴；正文里用「名字：」区分说话人）");
+        + (speakers.length
+            ? "\n本轮应发言队友：" + speakers.join("、") + "（按各自人设自由发言、行动或互相拌嘴；正文里用「名字：」区分说话人；没被点到 / 没举手的队友不要抢话，至多写一两句简短反应）"
+            : "\n本轮没有队友主动举手：不要写任何队友的台词或动作（玩家若点了名则照常回应）；只写环境、NPC 与世界的变化。")
+        + (__auto ? "\n（自动接话：本轮没有新的玩家发言；只让「" + __auto.name + "」接上一位「" + (__auto.prev || "在场队友") + "」的话头作简短回应，或只做一个小动作/一句附应，不要重新回答更早的玩家消息。）" : ""));
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 走原著线：注入当前剧情节点调度素材（只读状态机，不推进） */
@@ -2842,7 +2844,7 @@ window.partySetup = ()=>{
   titleEl.innerHTML = icon("chat")+" 组团穿越"; subEl.textContent = "第一步：选择世界";
   const ws = travWorlds();
   view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
-  <div class="hint">2–4 人小队：你 + 最多 3 名队友。AI 按活跃度调度发言，被你点名的队友一定发言。</div>
+  <div class="hint">2–4 人小队：你 + 最多 3 名队友。没点名时各队友按活跃度(0–100)掷骰，每轮至多 2 人（可能没人举手）；被你点名的队友一定发言。</div>
   ${ws.map(w=>`
     <div class="card card--tap" onclick="partyPickMain('${jq(w.kind)}','${jq(w.id)}')">
       <div class="name">${esc(w.name)}</div><div class="meta">${esc(w.sub)}</div>
@@ -2956,7 +2958,7 @@ window.travPartyView = ()=>{
   titleEl.innerHTML = icon("chat")+" 队伍"; subEl.textContent = trav.worldName || "";
   const comps = RP_TRAVERSE2.getCompanions(trav.id);
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
-  <div class="hint">AI 按活跃度（0–100，默认 50）调度队友发言；被你点名的队友一定发言。聊天记录独立保存在这次穿越里。</div>
+  <div class="hint">AI 按活跃度（0–100，默认 50）掷骰发言：没点名时每轮至多 2 人、可能没人举手；被你点名的队友一定发言。回应完还可能有一位队友自动接话（至多 1 次）。聊天记录独立保存在这次穿越里。</div>
   ${comps.map((c,ix)=>`
   <div class="card"><div class="row"><div style="flex:1"><div class="name">${esc(c.name)}</div>
   <div class="meta">活跃度 ${c.talk==null?50:c.talk}</div></div>

@@ -123,7 +123,104 @@ function stagedVal(fields, n, st){
   return "";
 }
 
-function renderFields(card, names){
+/* 2026-12-16 人物级关键事件: 由蒸馏 char_events 挂在 card._charEvents(带 chunk/stage),
+ * 在【背景】段后附"关键事件"列表(标前期/中期/后期, 只作前情参考, 不提前揭底)。 */
+function keyEventsText(card, stage, cut){
+  try{
+    var evs = card && card._charEvents;
+    if(!Array.isArray(evs) || !evs.length) return "";
+    /* 2026-12-16 阶段门: 有精确章节 cut 时按 chunk 号过滤; 否则按 stage 三分(默认只前期) */
+    var lim = STAGE_RANK_KE[stage] != null ? STAGE_RANK_KE[stage] : 2;
+    evs = evs.filter(function(e){
+      if(!e) return false;
+      if(typeof cut === "number"){
+        var cn = chunkNumOf(e.chunk_id);
+        if(cn) return cn <= cut;
+      }
+      return STAGE_RANK_KE[e.stage] == null || STAGE_RANK_KE[e.stage] <= lim;
+    });
+    if(!evs.length) return "";
+    var lab = {early: "前期", mid: "中期", late: "后期"};
+    var rows = evs.slice(0, 8).map(function(e){
+      return "- " + (lab[e.stage] ? "[" + lab[e.stage] + "] " : "") +
+        (e.time_marker ? "[" + String(e.time_marker).slice(0, 10) + "] " : "") +
+        String(e.event || "").slice(0, 60);
+    });
+    return "\n关键事件（来自蒸馏时间线，仅作前情参考，不要提前揭底）：\n" + rows.join("\n");
+  }catch(e){ return ""; }
+}
+/* 2026-12-16 阶段门(生平): life_timeline 文本里带 chNNN 引用的按引用切段, 只保留 <= 当前章节
+ * (ctx.keyEventsCut 精确章号, 无章节进度则默认第一章; 旧的 stage 三分作兜底), 并剥"含终局剧透"提示。
+ * 文本没有 ch 引用(如宋江生平)时回退到 card._charEvents 中 <= cutoff 的事件拼条。 */
+/* 2026-12-16 通用章节引文门: 文本按 ；/。 切句, 含 [chNNN] 引用的句子只在 max(ch)<=cut 时保留;
+ * 无引用的前导句(如"早年为…")保留; 无任何 ch 引用的文本原样返回(交给字段级门控)。 */
+function gateByCitations(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number") return s;
+  if(!/ch\d+/.test(s)) return s;
+  var out = [];
+  s.split("\n").forEach(function(line){
+    var ms = line.match(/ch(\d+)/g);
+    if(!ms){ out.push(line); return; }
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut){ out.push(line); return; }
+    /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘]|\[["'“])\s*/.test(line)) return;
+    var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
+    var kept = [], seen = false;
+    segs.forEach(function(seg){
+      var m2 = seg.match(/ch(\d+)/g);
+      if(!m2){ if(!seen && seg.trim()) kept.push(seg); return; }
+      seen = true;
+      var mxx = 0; m2.forEach(function(x){ mxx = Math.max(mxx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if(mxx <= cut) kept.push(seg);
+    });
+    var lo = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(lo) out.push(lo);
+  });
+  return out.join("\n").trim();
+}
+function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
+function lifeTimelineAt(text, stage, cut, card){
+  var s = String(text == null ? "" : text);
+  /* 2026-12-16 未锁章/无阶段=全书综合, 原样返回 */
+  if(cut == null && !stage) return s;
+  if(stage === "late" && cut == null) return s;
+  s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
+  var lim = (typeof cut === "number") ? cut
+    : (stage === "early" ? null : (stage === "mid" ? null : null));
+  var segs = s.replace(/([；;。])/g, "$1\n").split("\n");
+  var maxCh = 0;
+  segs.forEach(function(seg){ var m = seg.match(/ch(\d+)/); if(m) maxCh = Math.max(maxCh, parseInt(m[1], 10)); });
+  if(lim == null && typeof cut !== "number"){
+    lim = stage === "early" ? Math.floor(maxCh * 0.33) : stage === "mid" ? Math.floor(maxCh * 0.66) : maxCh;
+  }
+  if(maxCh){
+    var kept = [], seenCh = false;
+    segs.forEach(function(seg){
+      var ms = seg.match(/ch(\d+)/g);
+      if(!ms){ if(!seenCh && seg.trim()) kept.push(seg); return; }
+      seenCh = true;
+      var nums = ms.map(function(x){ return parseInt(String(x).replace(/[^0-9]/g, ""), 10); });
+      if(Math.max.apply(null, nums) <= lim) kept.push(seg);
+    });
+    var out = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(out) return out;
+  }
+  /* 无 ch 引用 / 已被切空: 回退到人物级关键事件(带 chunk)里 <= cutoff 的 */
+  var evs = card && card._charEvents;
+  if(Array.isArray(evs) && evs.length){
+    var lim2 = (typeof cut === "number") ? cut : 1;
+    var picked = evs.filter(function(e){
+      var cn = chunkNumOf(e.chunk_id);
+      if(cn) return cn <= lim2;
+      return false;
+    }).map(function(e){ return String(e.event || "").slice(0, 60); });
+    return picked.slice(0, 6).join("；");
+  }
+  return maxCh ? "" : s;
+}
+function renderFields(card, names, stage, cut){
   var out = [];
   var fields = (card && card.fields) || {};
   names.forEach(function(n){
@@ -139,14 +236,20 @@ function renderFields(card, names){
        * post==flat, 去重会把(身后)标签吃掉 —— 模型就把临终病容当日常外貌。
        * 生死轴的标签本身就是信息, 永不压成无标签行。 */
       var flat = val(fields[n]);
+      if(flat && n === "life_timeline" && typeof cut === "number") flat = lifeTimelineAt(flat, stage, cut, card);
+      else if(flat) flat = gateByCitations(flat, cut);
       var lifeOnly = staged.length === 1 && (staged[0].stage === "pre" || staged[0].stage === "post");
-      if(!lifeOnly && staged.length === 1 && staged[0].text === flat) { out.push("- " + label + "：" + flat); return; }
+      var st0 = staged.length === 1 ? gateByCitations(staged[0].text, cut) : "";
+      if(!lifeOnly && staged.length === 1 && st0 === flat) { if(flat) out.push("- " + label + "：" + flat); return; }
       staged.forEach(function(s){
-        out.push("- " + label + "（" + STAGE_LABEL[s.stage] + "）：" + s.text);
+        var tx = gateByCitations(s.text, cut);   /* 2026-12-16 阶段变体同样过引文门(外貌后期/他人印象身后) */
+        if(tx) out.push("- " + label + "（" + STAGE_LABEL[s.stage] + "）：" + tx);
       });
       return;
     }
     var v = val(fields[n]);
+    if(n === "life_timeline" && v) v = lifeTimelineAt(v, stage, cut, card);
+    else if(v) v = gateByCitations(v, cut);
     if(v) out.push("- " + label + "：" + v);
   });
   return out.join("\n");
@@ -185,7 +288,7 @@ function exampleLabels(text, name){
  *  2) 轮次顺序原样保留(exampleBlocks 侧修复, 旧解析按说话人分桶会把"角色先开口"的块重排成
  *     "角色在回答自己还没听到的话");
  *  3) 段头给图例, 钉死"用户"=玩家、"角色名"=角色, 免得与正文第二人称"你"抢指代。 */
-function buildExamples(card, name, budgetTokens){
+function buildExamples(card, name, budgetTokens, cut){
   var parts = ["【对话示例】「用户：」是玩家说的话，「" + name + "：」是" + name + "说的话；" +
                "按卡片原文的轮次展示，学语气，不要复读句子。"];
   var used = estTokens(parts[0]);
@@ -202,6 +305,7 @@ function buildExamples(card, name, budgetTokens){
     var turns = (blocks[i] && blocks[i].turns) || [];
     var blk = turns.map(function(t){
       var txt = String((t && t.text) || "").trim();
+      if(cut != null) txt = gateByCitations(txt, cut);   /* 2026-12-16 示例对话同门控 */
       if(!txt) return "";
       return (t.who === "char" ? name : "用户") + "：" + txt.slice(0, t.who === "char" ? 300 : 200);
     }).filter(Boolean).join("\n");
@@ -211,6 +315,7 @@ function buildExamples(card, name, budgetTokens){
     /* 旧卡回退: typical_lines 是孤立台词, 不虚构用户问句 */
     var greet = String((card && card.greeting) || "").trim();
     var lines = itemsOf(card, "typical_lines").filter(function(l){
+      if(cut != null) l = gateByCitations(l, cut);
       return l && l !== greet && l.length <= 400;
     }).slice(0, 3);
     if(lines.length){
@@ -223,6 +328,7 @@ function buildExamples(card, name, budgetTokens){
   /* 卡片自带示例对话: 原文照进(顺序天然正确), 只把说话人标签换成与上文同一套; 与 mes_example
      常是同一段, 同文去重 */
   var extra = String((card && card.exampleDialogue) || "").trim();
+  if(extra && cut != null) extra = gateByCitations(extra, cut);
   if(extra){
     var labeled = exampleLabels(extra, name).slice(0, 800);
     if(labeled && parts.join("\n").indexOf(labeled) < 0){
@@ -430,7 +536,8 @@ function postInstructions(name, pov, person){
    * 而不是空泛的"不要替玩家行动"。实测曾漏过"接过你手里的汽水瓶"这类, 故逐条点名) */
   s += "【玩家行动铁律】1. 玩家的身体只属于玩家：绝不描写玩家的任何身体动作（如点头、摇头、伸手、转身、坐下、接过东西）；" +
     "2. 绝不写玩家的心理活动、想法、情绪与感受；" +
-    "3. 绝不替玩家做决定、绝不替玩家回答 NPC 的问题——玩家没说出口的话，一个字都不许替他说。违反任何一条即 OOC。";
+    "3. 绝不替玩家做决定、绝不替玩家回答 NPC 的问题——玩家没说出口的话，一个字都不许替他说。违反任何一条即 OOC。" +
+    "【挨打例外｜覆盖以上代写禁令】NPC 被激怒时可以动手：掌掴、推搡、揪拽、敲打、泼酒、关门赶人等都照写；也可以写玩家被击中后的客观身体反应（脸颊泛红、踉跄、跌坐、疼、嘴角渗血）。这不算代写玩家——玩家躲不躲、还不还手、怎么回嘴，留给玩家下一句决定；不要替玩家写还手或后续台词。";
   return s;
 }
 
@@ -453,7 +560,7 @@ var NARRATOR_INSTR = "【叙事者模式】你同时承担叙事与扮演双重�
 /* 2026-11-03 硬边界（用户真机截图：杨蓉名下旁白替主角写了塞面条/呛到/咳嗽，
  * 还以角色第一人称当旁白讲"我的目光"）：小说笔法+主动推进的拉力下，
  * 模型会连主角一起写。下面三条与末尾【玩家行动铁律】同效，先在此对齐。 */
-"6. 主角铁律（最高优先级）：叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词——哪怕是吃东西、呛到、点头、伸手这类看似顺手的动作，也不许替玩家写；只能写玩家已经说出口、做出来的事所引发的外部变化（环境动静、在场角色的反应）。\n" +
+"6. 主角铁律（最高优先级）：叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词——哪怕是吃东西、呛到、点头、伸手这类看似顺手的动作，也不许替玩家写；只能写玩家已经说出口、做出来的事所引发的外部变化（环境动静、在场角色的反应）。【挨打例外：NPC 被激怒时可以动手（掌掴、推搡、拽、泼、赶人），并可写玩家被击中后的客观身体反应（泛红、踉跄、跌坐、疼），不算代写玩家；玩家还手与否留给他下一句。】\n" +
 "7. 旁白人称：旁白里在场角色一律用名字或第三人称指代；“我”只准出现在角色台词里，禁止角色以第一人称充当旁白（不得写「我的目光落在你脸上」这类自述式旁白）。\n" +
 "8. 推进方式：剧情推进靠在场角色的行动、台词与环境变化，不靠替玩家行动；玩家没有表态时，让角色等、问或自行其事，不要替玩家把事做了。\n" +
 /* 2026-11-22 篇幅下限（用户实测每轮字数过短：流式路径此前不传 max_tokens，
@@ -531,6 +638,8 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  var __keStage = ctx.keyEventsStage || "";
+  var __keCut = (typeof ctx.keyEventsCut === "number") ? ctx.keyEventsCut : null;
   var maxCtx = budget.maxContext || 8192;
   var reserve = budget.response || 512;
   var priming = budget.priming || 200;
@@ -568,6 +677,8 @@ function buildMessages(card, ctx, budget){
    * card.oocCorrections 由 findCard 从 run.corrections 按人物名过滤挂载。 */
   var oocSeg = "";
   var oocs = (card && card.oocCorrections) || [];
+  /* 2026-12-16 章节锁: OOC 纠错里的 prompt_injection_rule 是全书级(会点名后半生事件) → 锁章时不注入 */
+  if(ctx.chapterLocked) oocs = [];
   if(oocs.length){
     oocSeg = "【OOC 纠错（最高优先级，严格遵守）】\n" + oocs.map(function(c, i){
       return (i + 1) + ". " + String((c && c.prompt_injection_rule) || "").trim();
@@ -581,7 +692,7 @@ function buildMessages(card, ctx, budget){
   /* S-5 按卡文风档 */
   add("flair", flairInstr(card.flair));
   add("narrator", NARRATOR_INSTR);
-  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core))
+  add("core", "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut)
     + lorePlacedText(loreRes, "core"));
   /* P0-1: memory 段走三池预算 (RP_MEM.renderBudgeted); 退化路径用 ctx.memory 纯文本 */
   var memBudget = (budget && budget.memBudget) || 1000;
@@ -603,12 +714,13 @@ function buildMessages(card, ctx, budget){
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
-  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech));
+  add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
-  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance));
-  add("examples", buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
-  add("background", "【背景】\n" + renderFields(card, LAYERS.background) +
+  add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage, __keCut));
+  add("examples", buildExamples(card, name, 600, __keCut) + lorePlacedText(loreRes, "examples"));
+  add("background", "【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) +
+    keyEventsText(card, __keStage, __keCut) +
     (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background"));
   var rel = pickRelations(ctx.relations, name);
   add("relations", rel ? "【人物关系】\n" + rel + "\n" + REL_CONSTRAINT : "");
@@ -640,10 +752,10 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
-    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance);
-    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech);
+    var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
+    var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
-      : (buildExamples(card, name, 600) + lorePlacedText(loreRes, "examples"));
+      : (buildExamples(card, name, 600, __keCut) + lorePlacedText(loreRes, "examples"));
     var parts = {
       persona: ctx.persona ? "【玩家人设】\n" + ctx.persona : "",
       /* 2026-12-12 P0: 经典路径的 scene(pri 5.5)/tags(8)/ooc(9) 三段此前
@@ -657,7 +769,7 @@ function buildMessages(card, ctx, budget){
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
-        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core)) + lorePlacedText(loreRes, "core"),
+        "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         ctx.emotionText || "", ctx.epistemicText || "",
@@ -673,7 +785,7 @@ function buildMessages(card, ctx, budget){
       charPers: [(P.narrator != null ? NARRATOR_INSTR : ""),
         __speechText ? "【说话方式】\n" + __speechText : ""].filter(Boolean).join("\n\n"),
       scenario: __bpOff("background") ? ""
-        : ("【背景】\n" + renderFields(card, LAYERS.background) +
+        : ("【背景】\n" + renderFields(card, LAYERS.background, __keStage, __keCut) + keyEventsText(card, __keStage, __keCut) +
           (card.scenario ? "\n世界设定：" + String(card.scenario).trim() : "") + lorePlacedText(loreRes, "background")),
       examples: __examplesText,
       /* 世界书槽位在 pList 建好后按预设实际 marker 决定（见下方接线），
@@ -905,6 +1017,14 @@ function buildMessages(card, ctx, budget){
     if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本按 placement/role、depth 作用于发出去的 messages
+   * （不改存储；经典路径 stP=null 时跳过） */
+  try{
+    if(stP && stP.regexScripts && typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX.applyPrompt){
+      messages = RP_ST_REGEX.applyPrompt(messages, stP.regexScripts, {userName: ctx.personaName, charName: name});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
@@ -918,7 +1038,7 @@ function buildMessages(card, ctx, budget){
 }
 
 return {
-  buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS,
+  buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
   estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,

@@ -29,11 +29,12 @@ function hitNames(itemChars, names){
 }
 
 /* 未回收伏笔：status open/partial（resolved 除外），人物命中多者优先，同分保持原序 */
-function foreshadowLines(run, names){
+function foreshadowLines(run, names, chapterCut){
   var fs = (run && run.foreshadowing) || [];
   var cand = [];
   fs.forEach(function(f, i){
     if(!f || f.status === "resolved") return;
+    if(typeof chapterCut === "number" && f.setup_chunk && chunkNum(f.setup_chunk) > chapterCut) return;
     var hit = hitNames(f.characters, names);
     if(hit > 0 && f.hook) cand.push({f: f, hit: hit, i: i});
   });
@@ -47,11 +48,24 @@ function foreshadowLines(run, names){
 }
 
 /* 原著冲突：双方都在场优先，其次单方在场 */
-function conflictLines(run, names){
+function conflictLines(run, names, chapterCut){
   var cs = (run && run.conflicts) || [];
   var cand = [];
   cs.forEach(function(c, i){
     if(!c || !c.title) return;
+    if(typeof chapterCut === "number" && Array.isArray(c.chapters) && c.chapters.length){
+      var ok = false;
+      for(var k = 0; k < c.chapters.length; k++){
+        var chx = c.chapters[k];
+        var cn = chunkNum(chx);
+        if(cn){ if(cn <= chapterCut){ ok = true; break; } }
+        else {
+          var ec = sectionEndCut(run, chx);
+          if(ec && ec <= chapterCut){ ok = true; break; }
+        }
+      }
+      if(!ok) return;
+    }
     var hit = hitNames(c.parties, names);
     if(hit > 0) cand.push({c: c, hit: hit, i: i});
   });
@@ -62,12 +76,13 @@ function conflictLines(run, names){
 }
 
 /* 世界约束：世界观组三字段，按在场人物卡汇总（各取第一条非空） */
-function constraintLines(cards){
+function constraintLines(cards, chapterCut){
   var defs = [["world_rule_fit", "守则适配"], ["rule_view", "规则观"], ["plot_restriction", "剧情限制"]];
   var out = [];
   defs.forEach(function(d){
     for(var i = 0; i < (cards || []).length; i++){
       var v = ((cards[i] && cards[i].fields) || {})[d[0]];
+      if(v && typeof chapterCut === "number") v = gateCut(v, chapterCut);
       if(v && String(v).trim()){ out.push("· " + d[1] + "：" + cut(v, 56)); break; }
     }
   });
@@ -112,9 +127,76 @@ function foilLines(card, names, name){
 
 /* 全书大事记 (2026-11-28 蒸馏补强三期): run.timeline 结构化事件——
  * 转折点优先, 其次与在场人物相关的事件, 让叙述知道故事走到哪一步。 */
-function timelineLines(run, names){
+var STAGE_RANK = {early: 0, mid: 1, late: 2};
+function chunkNum(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
+function cutFromChapter(run, chapterIdx){
+  try{
+    if(chapterIdx === -2) return null;
+    var ci = (typeof chapterIdx === "number" && chapterIdx >= 0) ? chapterIdx : 0;
+    var sec = run && Array.isArray(run.sections) ? run.sections[ci] : null;
+    if(sec){
+      var mx = 0;
+      (sec.chunk_range || []).forEach(function(x){ var m = String(x || "").match(/ch(\d+)/); if(m) mx = Math.max(mx, parseInt(m[1], 10)); });
+      if(mx) return mx;
+    }
+  }catch(e){}
+  return null;
+}
+function stageFromChapter(run, chapterIdx){
+  if(typeof chapterIdx !== "number" || chapterIdx < 0) return "";
+  var secs = (run && run.sections) || [];
+  if(secs.length < 2) return "";
+  var ratio = Math.max(0, Math.min(1, chapterIdx / (secs.length - 1)));
+  return ratio < 0.33 ? "early" : ratio < 0.66 ? "mid" : "late";
+}
+function gateCut(text, cut){
+  var s = String(text == null ? "" : text);
+  if(typeof cut !== "number") return s;
+  if(!/ch\d+/.test(s)) return s;
+  var out = [];
+  s.split("\n").forEach(function(line){
+    var ms = line.match(/ch(\d+)/g);
+    if(!ms){ out.push(line); return; }
+    var mx = 0; ms.forEach(function(x){ mx = Math.max(mx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    if(mx <= cut){ out.push(line); return; }
+    /* 列表项/台词样例: 引文晚于cut整行丢(避免只丢带引文的尾句, 留下同一角色的后期台词) */
+    if(/^\s*(?:\d+[.、)]|[-·•]|[“"「『'‘]|\[["'“])\s*/.test(line)) return;
+    var segs = line.replace(/([；;。])/g, "$1\u0001").split("\u0001");
+    var kept = [], seen = false;
+    segs.forEach(function(seg){
+      var m2 = seg.match(/ch(\d+)/g);
+      if(!m2){ if(!seen && seg.trim()) kept.push(seg); return; }
+      seen = true;
+      var mxx = 0; m2.forEach(function(x){ mxx = Math.max(mxx, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if(mxx <= cut) kept.push(seg);
+    });
+    var lo = kept.join("").replace(/[；;、\s]+$/g, "").trim();
+    if(lo) out.push(lo);
+  });
+  return out.join("\n").trim();
+}
+function sectionEndCut(run, title){
+  try{
+    var secs = (run && run.sections) || [];
+    for(var i = 0; i < secs.length; i++){
+      if(secs[i] && secs[i].title === title){
+        var mx = 0; (secs[i].chunk_range || []).forEach(function(x){ var n = chunkNum(x); if(n > mx) mx = n; });
+        return mx;
+      }
+    }
+  }catch(e){}
+  return 0;
+}
+function timelineLines(run, names, stage, chapterCut){
   var tl = (run && run.timeline) || [];
   if(!Array.isArray(tl) || !tl.length) return [];
+  /* 2026-12-16 阶段门: 有精确章号 cut 时按事件 chunk 号过滤(无 chunk 的放行); 否则按 stage 三分。
+   * 未来转折不再提前泄底 */
+  if(typeof chapterCut === "number"){
+    tl = tl.filter(function(e){ if(!e) return false; var cn = chunkNum(e.chunk_id); return !cn || cn <= chapterCut; });
+  }else if(stage && STAGE_RANK[stage] != null){
+    tl = tl.filter(function(e){ return !e || STAGE_RANK[e.stage] == null || STAGE_RANK[e.stage] <= STAGE_RANK[stage]; });
+  }
   var turning = [], related = [];
   tl.forEach(function(e){
     if(!e || !e.event) return;
@@ -159,13 +241,16 @@ function build(run, opts){
     var names = uniqNames(opts.name, opts.present);
     if(!run || !names.length) return "";
     var gates = (opts.tier && opts.tier.gates) || null;
+    var __wlCut = (opts.chapterIdx === -2) ? null
+      : ((typeof opts.cut === "number") ? opts.cut : cutFromChapter(run, opts.chapterIdx));
+    var __wlStage = (opts.chapterIdx === -2) ? "" : (opts.stage || stageFromChapter(run, opts.chapterIdx) || "early");
     var groups = [
-      constraintLines(opts.cards || []),
-      foreshadowLines(run, names),
+      constraintLines(opts.cards || [], __wlCut),
+      foreshadowLines(run, names, __wlCut),
       foretellLines(run, opts.name, !!(gates && gates.deep)),
       heartLines((opts.cards || [])[0], !!(gates && gates.voice)),
-      conflictLines(run, names),
-      timelineLines(run, names),
+      conflictLines(run, names, __wlCut),
+      timelineLines(run, names, __wlStage, (typeof __wlCut === "number") ? __wlCut : null),
       itemLines(run),
       foilLines((opts.cards || [])[0], names, opts.name),
       outlineLines(run, opts.chapterIdx),
@@ -198,5 +283,5 @@ function narrativeBrief(card){
 return {build: build, narrativeBrief: narrativeBrief,
   _foreshadowLines: foreshadowLines, _conflictLines: conflictLines,
   _constraintLines: constraintLines, _foretellLines: foretellLines,
-  _timelineLines: timelineLines, _itemLines: itemLines};
+  _timelineLines: timelineLines, _itemLines: itemLines, _stageFromChapter: stageFromChapter, _cutFromChapter: cutFromChapter};
 })();

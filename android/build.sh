@@ -10,8 +10,10 @@ VNAME=${VNAME:-1.41}
 # DEBUG=1 打「可调试包」：android:debuggable=1 + WebView 远程调试可用，仅用于真机/模拟器验收。
 # 正式包不要带这个开关。
 DBG=${DEBUG:-0}
-if [ "$DBG" = "1" ]; then
-  APKNAME="novel-reader-v${VCODE}-debug.apk"
+SUFFIX=${PACKAGE_SUFFIX:-}
+if [ "$DBG" = "1" ]; then SUFFIX="dev"; fi
+if [ -n "$SUFFIX" ]; then
+  APKNAME="novel-reader-v${VCODE}-${SUFFIX}.apk"
 else
   APKNAME="novel-reader-v${VCODE}.apk"
 fi
@@ -21,6 +23,40 @@ BT=${BT:-$SDK/build-tools/34.0.0}
 PJ=$SDK/platforms/android-34/android.jar
 OUT=$APP/build
 rm -rf $OUT && mkdir -p $OUT/{compiled,res-out,classes,dex}
+# SUFFIX=dev: dev 壳(可远程调试/明文 http/加载在线 dev 页);
+# SUFFIX=try 等: 同包名后缀变体(独立 applicationId, 可与正式包并存, 仍内嵌全量资产离线可用)。
+if [ -n "$SUFFIX" ]; then
+  python3 - "$APP" "$SUFFIX" "$DBG" <<'PY'
+import os, sys
+app, suffix, dbg = sys.argv[1], sys.argv[2], sys.argv[3]
+pkg = "com.ling.novelreader." + suffix
+label = "浮生·dev" if suffix == "dev" else "浮生·体验"
+p = os.path.join(app, "AndroidManifest.xml")
+s = open(p, encoding="utf-8").read()
+if 'package="' + pkg + '"' not in s:
+    s = s.replace('package="com.ling.novelreader"', 'package="' + pkg + '"', 1)
+    s = s.replace('com.ling.novelreader.shared', pkg + '.shared')
+if dbg == "1" and "usesCleartextTraffic" not in s:
+    s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+s = s.replace('android:label="浮生"', 'android:label="' + label + '"', 1)
+open(p, "w", encoding="utf-8").write(s)
+src = os.path.join(app, "src")
+n = 0
+for root, _, files in os.walk(src):
+    for f in files:
+        if not f.endswith(".java"):
+            continue
+        fp = os.path.join(root, f)
+        t = open(fp, encoding="utf-8").read()
+        if "package " + pkg in t:
+            continue
+        if "com.ling.novelreader" in t:
+            t = t.replace("com.ling.novelreader", pkg)
+            open(fp, "w", encoding="utf-8").write(t)
+            n += 1
+print("variant %s: package=%s, label=%s, cleartext=%s, java files=%d" % (suffix, pkg, label, dbg == "1", n))
+PY
+fi
 [ -f "$PJ" ] || { echo "FATAL: 找不到 $PJ，请检查 SDK 路径"; exit 1; }
 [ -x "$BT/aapt2" ] || { echo "FATAL: 找不到 $BT/aapt2，请检查 build-tools 34.0.0"; exit 1; }
 
@@ -57,6 +93,23 @@ with open(os.path.join(www, "data.js"), "w", encoding="utf-8") as f:
     f.write(";")
 print("data.js ok")
 EOF
+
+if [ -n "$SUFFIX" ] && [ "$DBG" != "1" ]; then
+  if [ -z "${DEV_PROXY_TOKEN:-}" ]; then
+    echo "WARN: DEV_PROXY_TOKEN 未设置，beta 包仍注入旧占位 server-proxy（启用鉴权的代理会返回 401）" >&2
+  fi
+  python3 - "$APP/assets/www/app.js" <<'PY'
+import json, os, sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+tok = os.environ.get("DEV_PROXY_TOKEN", "").strip() or "server-proxy"
+tok_js = json.dumps(tok, ensure_ascii=False).replace("</", "<\\/")
+inj = '(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}if(!c.base)c.base="https://fusheng.claw.ssan.me/__dev/llm/v1";c.key=' + tok_js + ';if(!c.model)c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase="https://fusheng.claw.ssan.me/__dev/img/v1";c.imgKey=' + tok_js + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();\n'
+
+if "nd_api_cfg_v1" not in s[:4000]:
+    open(p, "w", encoding="utf-8").write(inj + s)
+PY
+fi
 
 echo "[1/6] aapt2 compile"
 $BT/aapt2 compile --dir $APP/res -o $OUT/compiled.zip

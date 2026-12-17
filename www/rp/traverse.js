@@ -8,13 +8,38 @@ var SES_PRE = "nd_trav_";
 var LIST_KEY = "nd_trav_list";
 var WS_PRE = "nd_travws_";
 var IDENT_PRE = "nd_identity_";
-var MODES = {soul: "魂穿", body: "肉身穿越", plotline: "走原著线"};
+var MODES = {soul: "魂穿", body: "肉身穿越", plotline: "走原著线", isekai: "异世界穿越"};
+/* 能落盘的 4 个正式 mode。party 不是 mode（组团= soul/body 主身份 + 队友, 队友另存
+ * nd_travparty_<id>）; 旧值若以 "party" 出现, newSession 按有没有 charName 归到 soul/body。 */
+var VALID_MODES = ["soul", "body", "plotline", "isekai"];
+/* 会话字段派生（2026-12-15 模式统一）: 各 mode 的「玩家身份 / 徽章」判定收到这里,
+ * 别处 (app.js travPlayerName / travRecentHTML / showTraverseChat) 只调它们。
+ *   玩家身份: plotline=旅人; soul/isekai/party=charName; body=身份卡名
+ *   徽章: 有同行者(RP_TRAVERSE2.getCompanions)=组团穿越, 否则 MODES[mode] (party 兜底)
+ * 旧实现在 4 处各写一份并列 if, isekai/party 常有漏掉的分支 (badge 恒"穿越")。 */
+function playerNameOf(trav){
+if(!trav) return "我";
+if(trav.mode === "plotline") return "旅人";
+if(trav.mode === "soul" || trav.mode === "isekai" || trav.mode === "party") return trav.charName || "我";
+var idt = getIdentity(trav.identityId) || {};
+return idt.name || "我";
+}
+function modeLabel(trav){
+if(!trav) return "穿越";
+if(trav.mode === "party") return "组团穿越";
+return MODES[trav.mode] || "穿越";
+}
 
 /* ================= 会话 ================= */
 function newSession(o){
+o = o || {};
+/* 2026-12-15 模式白名单: mode 只接受 soul|body|plotline|isekai;
+ * 历史/非法值兜底 (party → 按 charName 归 soul/body, 其它 → soul), 不再落脏 mode。 */
+var _m = String(o.mode || "");
+if(VALID_MODES.indexOf(_m) < 0) _m = (_m === "party") ? (o.charName ? "soul" : "body") : "soul";
 var s = {
 id: "t" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
-mode: o.mode, // soul | body
+mode: _m, // soul | body | plotline | isekai
 worldKind: o.worldKind, // book | card
 worldId: o.worldId, // runId | cardId
 worldName: o.worldName || "",
@@ -383,12 +408,14 @@ return out;
  * 不整段搬 NARRATOR_INSTR，避免和第三方 ST 预设的文风/篇幅要求打架。 */
 var TRAV_NARRATOR_INSTR = "【叙事者人称约定】叙事绝不描写玩家本人的身体动作、表情、心理活动、决定与台词；" +
 "旁白里在场角色一律用名字或第三人称指代，“我”只准出现在角色台词里，禁止角色以第一人称充当旁白；" +
-"叙事用第二人称“你”指代玩家。";
+"叙事用第二人称“你”指代玩家。" +
+"【挨打例外】NPC 被激怒时可以动手（掌掴、推搡、揪拽、敲打、泼酒、赶人），并可写玩家被击中后的客观身体反应（脸颊泛红、踉跄、跌坐、疼、嘴角渗血），不算代写玩家；玩家躲不躲、还不还手留给他下一句。";
 function soulNarratorInstr(trav){
 var cn = (trav && trav.charName) || "魂穿角色";
 return TRAV_NARRATOR_INSTR + "\n【魂穿叙事边界·最高优先级】玩家就是" + cn + "，不是旁观者或另一个来客。" +
-"旁白只写环境变化与其他人物的言行/反应；绝不重演、补写或推断玩家（" + cn + "）的动作、表情、心理、决定、感受或台词。" +
-"玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。";
+"旁白只写环境变化与其他人物的言行/反应；绝不重演、补写或推断玩家（" + cn + "）的动作、表情、心理、决定、感受或台词（唯一例外：NPC 对玩家动手，可写其客观身体后果——见【挨打例外】，玩家还手与否交给他下一句）。" +
+"玩家已经在消息里写出的动作只可作为既成事实承接，不要换人称复述；人物台词可用名字标注，说话者的“我”仅限引号内台词。" +
+" 全文里「" + cn + "」与「你」是同一个人：不得把" + cn + "写成在场的第三方或第二个角色，也不得让任何 NPC 同时面对「你」和「" + cn + "」两个人；叙事称呼玩家统一用「你」（出现名字时也只指同一个玩家本人）。";
 }
 /* ST 预设 marker 小工具（与 prompt.js 的 _stMarkerIndex/_stHasMarker 同义，
  * 那边是私有的，穿越分支自己留一份，避免跨模块改导出面）。 */
@@ -422,7 +449,8 @@ var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
-var desc = ["你是" + cn + "。", bible.bg, core ? "【核心人设】\n" + core : ""]
+var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
+  bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
 var ap = P.renderFields(card, P.LAYERS.appearance);
@@ -639,9 +667,9 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0){
 if(trav.entryPlace) entryParts.push("地点：" + trav.entryPlace);
 if(trav.entryEvent) entryParts.push("事件：" + trav.entryEvent);
 if(entryParts.length) situation += "\n【开局设定】" + entryParts.join("；");
-return "「你的身份」你是" + trav.charName + "，玩家本人正在扮演 TA。\n" +
-"守则：你能做的只有" + trav.charName + "能做的，你知道的只有" + trav.charName +
-"知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色。\n" +
+return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」——玩家本人就是 TA，不是旁观者或另一个来客；下文关于" + trav.charName + "的一切人设描述都指玩家本人这一个角色。\n" +
+"守则：玩家能做的只有" + trav.charName + "能做的，能知道的只有" + trav.charName +
+"知道的；言行举止必须符合 TA 的性格、身份与时代，绝不跳出角色；不得把" + trav.charName + "写成与「你」并存的另一个角色/第三方。\n" +
 "「当前处境」" + situation;
 }
 if(trav.mode === "plotline"){
@@ -677,6 +705,25 @@ return "「你的身份」你是玩家本人，以以下身份活在书中世界
 "\n守则：你的言行举止必须符合这个身份的见识与能力；" +
 (idt.modern? "现代知识是你的秘密，谨慎使用，别轻易暴露。": "不要带入现代知识。");
 }
+/* 2026-12-15 魂穿归属守卫 (所有剧本通用): 旁白把玩家充当的角色当成第三人称角色/
+ * 第三方来写 (引号外套外出现角色本名) → 视为「玩家 + 角色」被读成两个人, 触发重写。
+ * 台词(引号内)/选项卡/卡片 html 不算。 */
+function soulSplitCheck(text, charName){
+  if(!charName) return null;
+  var t = String(text || "");
+  t = t.replace(/请选择你的下一步行动[\s\S]*$/i, "").replace(/<small>[\s\S]*$/i, "")
+       .replace(/\n<ws>[\s\S]*$/i, "");
+  var narration = t;
+  try{
+    if(typeof RP_OOC !== "undefined" && RP_OOC.stripQuoted){
+      narration = RP_OOC.stripSpeech ? RP_OOC.stripSpeech(RP_OOC.stripQuoted(t)) : RP_OOC.stripQuoted(t);
+    }else{
+      narration = t.replace(/[“「『《][\s\S]*?[”」』》]/g, "");
+    }
+  }catch(e){}
+  if(narration.indexOf(charName) >= 0) return {id: "soul-split", reason: "旁白把角色写成第三人称（疑似玩家与角色被拆成两人）"};
+  return null;
+}
 function castBriefs(trav, query){
 var out = [], include = null, sceneQuery = String(query || "");
 if(trav.plotrunId && typeof RP_PLOTRUN !== "undefined"){
@@ -710,7 +757,7 @@ var except = trav.mode === "soul"? "（除玩家扮演的" + trav.charName + "�
 var s = "「穿越规则」\n" +
 "1. 你是世界引擎：扮演旁白、环境与所有 NPC" + except + "，推动剧情向前走。\n" +
 /* 玩家行动铁律: 与单聊 postInstructions 同款具体禁令 + 打算/消费/既成动作边界 */
-"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、抬手、抽回、拱手、摸钱、裹衣、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。玩家只说出打算/意愿时，不得替玩家执行成既成动作、消费、移动或决定；玩家没声明过的购买、吃喝、花费不得写成已发生的财务前提；不写“你便…”“你于是…”“你顺手…”式代演。\n" +
+"2. 玩家行动铁律：绝不描写玩家的身体动作（如点头、伸手、转身、抬手、抽回、拱手、摸钱、裹衣、接过东西）；绝不写玩家的心理活动、想法与感受；绝不替玩家做决定、替玩家回答 NPC 的问题——玩家没说的话一个字都不许替他说，违反即 OOC。【挨打例外｜覆盖以上禁令】NPC 被激怒时可以动手（掌掴、推搡、揪拽、敲打、泼酒、关门赶人），并可写玩家被击中后的客观身体反应（脸颊泛红、踉跄、跌坐、疼、嘴角渗血），不算代写玩家；玩家还手与否留给玩家下一句。玩家只说出打算/意愿时，不得替玩家执行成既成动作、消费、移动或决定；玩家没声明过的购买、吃喝、花费不得写成已发生的财务前提；不写“你便…”“你于是…”“你顺手…”式代演。\n" +
 (trav.mode === "soul" ? "魂穿边界：玩家就是" + trav.charName + "；旁白只写环境和其他人物，绝不复述/代写该角色的动作、心理、决定或台词。\n" : "\n") +
 "3. 世界按原著/卡片设定的逻辑对玩家的身份做出真实反应；NPC 不知道自己是 NPC。\n" +
 "4. 世界状态变化时，在回复末尾另起一行输出 <ws>JSON</ws>，" +
@@ -771,6 +818,7 @@ add(stTxt, 8);
  * 之前, 与单聊经典序 stage→speech 的相对位置一致。 */
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
+if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
 cardFullSegs(tcard).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
@@ -889,7 +937,9 @@ return (idt.modern? "现代人": "") + (idt.name || "无名氏") +
 (idt.origin? "（" + idt.origin + "）": "");
 }
 function plotlineStage(trav){
-if((trav.mode !== "plotline" && trav.mode !== "soul") || !trav.plotrunId) return null;
+/* 是否绑定剧情进度只看 plotrunId (mode 不再另判): 一键魂穿(soul+plotrunId) 与
+ * 走原著线(plotline) 都靠它, 其它 mode 不会设这个字段。 */
+if(!trav || !trav.plotrunId) return null;
 try{
 if(typeof RP_PLOTRUN === "undefined") return null;
 var st = RP_PLOTRUN.load(trav.plotrunId);
@@ -1000,7 +1050,7 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 }
 
 return {
-MODES: MODES,
+MODES: MODES, VALID_MODES: VALID_MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
 saveIdentity: saveIdentity, getIdentity: getIdentity, genIdentity: genIdentity,
 worldDisplayName: worldDisplayName, buildWorldBible: buildWorldBible,
@@ -1012,6 +1062,6 @@ buildMessages: buildMessages, identityOneLiner: identityOneLiner,
 travCard: function(trav){ return soulCard(trav); },
 genOpening: genOpening, offlineOpening: offlineOpening,
 sourceFactPack: sourceFactPack, worldPhaseBlock: worldPhaseBlock,
-hasPlayerAction: hasPlayerAction, sanitizePlotlineOpening: sanitizePlotlineOpening,
+hasPlayerAction: hasPlayerAction, soulSplitCheck: soulSplitCheck, sanitizePlotlineOpening: sanitizePlotlineOpening,
 };
 })();

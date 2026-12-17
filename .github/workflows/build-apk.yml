@@ -13,6 +13,14 @@ on:
         description: "打可调试包（开启 WebView 远程调试，仅真机验收用）"
         type: boolean
         default: false
+      vcode:
+        description: "可选：指定 versionCode（默认 1000+run_number；手机已装更高版本时用它抬高）"
+        type: string
+        default: ""
+      suffix:
+        description: "可选：applicationId 后缀（如 try → com.ling.novelreader.try，独立安装包；普通发布留空）"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -106,9 +114,20 @@ jobs:
           VCODE_BASE: "1000"
           RUN_NO: ${{ github.run_number }}
           DEBUG: ${{ inputs.debug == true && '1' || '0' }}
+          OVERRIDE_VCODE: ${{ inputs.vcode }}
+          PACKAGE_SUFFIX: ${{ inputs.suffix }}
+          DEV_PROXY_TOKEN: ${{ secrets.DEV_PROXY_TOKEN }}
         run: |
           set -euo pipefail
-          VCODE=$((VCODE_BASE + RUN_NO))
+          if [ -n "${OVERRIDE_VCODE:-}" ]; then
+            VCODE="$OVERRIDE_VCODE"
+          elif [ "$DEBUG" = "1" ]; then
+            # debug 壳走 9xxxxx 高基数：主线 release 包（1000+run_number）会不断变大，
+            # 用低基数装不上去（INSTALL_FAILED_VERSION_DOWNGRADE）；debug 包永远压在主线之上。
+            VCODE=$((900000 + RUN_NO))
+          else
+            VCODE=$((VCODE_BASE + RUN_NO))
+          fi
           VNAME="1.41.${RUN_NO}"
           echo "DEBUG=$DEBUG VCODE=$VCODE VNAME=$VNAME"
           SDK="$SDK_DIR" APP="$APP" DEBUG="$DEBUG" VCODE="$VCODE" VNAME="$VNAME" bash android/build.sh

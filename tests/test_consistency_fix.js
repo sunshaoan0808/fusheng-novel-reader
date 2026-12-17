@@ -52,12 +52,24 @@ const t = (name, ok, extra) => ok ? pass++ : (fail++, console.log("FAIL:", name,
 {
   const ctx = {console, localStorage:{getItem:()=>null,setItem:()=>{},removeItem:()=>{}}, window:{__DATA__:{runs:{r:{run_id:"r",novel:"测试书",worldbook:[]}},rp_cards:{r:[]}}}, RP:{findCard:()=>({name:"夏文嘉",fields:{core_identity:"青年"}})}, RP_GROUP:{factPackage:()=>""}};
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(WWW + "/rp/ooc.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/prompt.js", "utf8"), ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/traverse.js", "utf8"), ctx);
   const T=vm.runInContext("RP_TRAVERSE", ctx), s=T.newSession({mode:"soul",worldKind:"book",worldId:"r",worldName:"《测试书》",charName:"夏文嘉"});
   const b=T.buildMessages(s,{history:[],memory:""},{maxContext:8192});
   const all=b.messages.map(x=>x.content).join("\n");
   t("魂穿叙事边界注入", all.includes("玩家就是夏文嘉") && all.includes("旁白只写环境"), all);
+  t("魂穿同一角色(身份段)", all.includes("玩家扮演的是「夏文嘉」") && all.includes("不是旁观者或另一个来客"), all);
+  t("魂穿禁第三方并存", all.includes("不得把夏文嘉写成与「你」并存的另一个角色") && all.includes("与「你」是同一个人"), all);
+  t("魂穿卡片第三人称描述归玩家", all.includes("全都指玩家本人扮演的「夏文嘉」"), all);
+  /* 2026-12-15 魂穿归属硬守卫(所有剧本通用): 旁白第三人称写角色名 → 命中重写 */
+  t("双主角守卫: 旁白第三人称命中", !!T.soulSplitCheck("夏文嘉低头看着小臂上的纹身。你站在门边。", "夏文嘉"));
+  t("双主角守卫: 引号内点名不误杀", T.soulSplitCheck("母亲道：「夏文嘉，我不是不让你飞。」", "夏文嘉") === null);
+  t("双主角守卫: 选项卡不误杀", T.soulSplitCheck("母亲看着你。\n<small>请选择你的下一步行动\n1️⃣ 问夏文嘉</small>", "夏文嘉") === null);
+  t("双主角守卫: 正常第二人称不命中", T.soulSplitCheck("母亲看着你，慢慢放下手里的橙子。", "夏文嘉") === null);
+  t("双主角守卫: <ws> 块不误杀", T.soulSplitCheck("雨停了。\n<ws>{\"loc\":\"夏文嘉的房间\"}</ws>", "夏文嘉") === null);
+  const _chatSrc = fs.readFileSync(WWW + "/rp/chat.js", "utf8");
+  t("穿越发送接入 soul-split 重写", _chatSrc.includes("RP_TRAVERSE.soulSplitCheck") && _chatSrc.includes('_oocHit.id === "soul-split"'));
 }
 
 console.log("consistency-fix:", pass, "pass,", fail, "fail");

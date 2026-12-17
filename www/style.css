@@ -1115,6 +1115,9 @@ padding:10px; background:rgba(201,162,39,.06);}
   color:var(--ink); font-size:calc(14.5px * var(--fs)); line-height:1.6; cursor:pointer;
   transition:border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .optbtn .onum{font-family:var(--serif); color:var(--gold); font-size:calc(16px * var(--fs)); font-weight:700; flex:none;}
+.optbtn .optmain{display:flex; flex-direction:column; gap:2px; min-width:0;}
+.optbtn .opttitle{color:var(--gold); font-size:calc(13px * var(--fs)); font-weight:700; line-height:1.35;}
+.optbtn .optbody{line-height:1.55;}
 .optbtn:active{transform:var(--press-sm); border-color:var(--gold); background:color-mix(in srgb, var(--gold) 25%, transparent);}
 .optbtn.off{opacity:.55; cursor:default; border-style:dashed;}
 .opttips{margin-top:8px; font-size:calc(12px * var(--fs)); color:var(--ink-faint);}

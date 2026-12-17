@@ -173,7 +173,27 @@ const bundledPlotFor = (runId, name)=>{
 const bundledPlot = ()=>{
   const names = CHAT.mode==="group" ? (CHAT.members||[]) : [CHAT.name];
   const parts = [];
-  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(o); }
+  /* 2026-12-16 章节门: 只保留 当前章及之前 section 标题对应的"· 标题：剧情"行(默认第1章) */
+  const cutPlot = (text)=>{
+    try{
+      const run = (window.__DATA__.runs||{})[CHAT.runId] || {};
+      const secs = run.sections || [];
+      if(!secs.length || !text) return text;
+      const ciRaw = (typeof getChapterIdx === "function" ? getChapterIdx() : -1);
+      if(ciRaw === -2) return text;   /* 全书综合 */
+      const ci = Math.max(0, ciRaw);
+      const titles = secs.slice(0, ci + 1).map(s => String((s && s.title) || "").trim()).filter(Boolean);
+      const lines = String(text).split("\n");
+      return lines.filter((ln, i) => {
+        if(i < 2) return true;
+        const m = ln.match(/^·\s*([^：:]+)[：:]/);
+        if(!m) return true;
+        const t = m[1].trim();
+        return titles.some(x => x === t || x.indexOf(t) >= 0 || t.indexOf(x) >= 0);
+      }).join("\n");
+    }catch(e){ return text; }
+  };
+  for(const n of names||[]){ const o = bundledPlotFor(CHAT.runId, n); if(o) parts.push(cutPlot(o)); }
   return parts.join("\n\n");
 };
 const activePlotOutline = ()=>{
@@ -207,7 +227,7 @@ function repickInfo(){
     if(!aiReply || aiReply.role!=="assistant") return null;
     if(!userPick || userPick.role!=="user") return null;
     if(!decMsg || decMsg.role!=="assistant") return null;
-    const oc = parseOptCard(decMsg.content); if(!oc) return null;
+    const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(decMsg.content) : parseOptCard(decMsg.content); if(!oc) return null;
     const t = String(userPick.content||"").trim();
     if(!oc.options.some(o=>String(o).trim()===t)) return null;
     return { decIdx: h.length-3 };
@@ -282,7 +302,7 @@ const __regenPlotOutline = activePlotOutline();
 r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: rcfg.respTokens,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
 sceneText: getSceneText(),
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -298,7 +318,7 @@ maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ?
 chapterIdx: getChapterIdx(),
 extraPrompt: diceInstrFor((h.slice().reverse().find(m => m.role === "user") || {}).content || "",
   typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, rname) : undefined),
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
 sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -881,8 +901,8 @@ return true;
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
  * 这里后台补一轮「只要选项块」的轻量生成，成功则把选项块追加到该条 AI 消息并重渲；
  * 失败静默（不弹错、不阻塞正文）。用 mid 定位消息，期间用户继续聊也不会写错条。 */
-function optSupplementMessages(reply, count, mood){
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood)
+function optSupplementMessages(reply, count, mood, pack, evilAdult){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, pack, evilAdult)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -893,9 +913,9 @@ function optSupplementMessages(reply, count, mood){
 }
 /* 换一批（2026-12-13）：重新生成一批选项，不是新回合。带上旧选项明确要求不重复；
  * 【换一批】标记同时便于诊断日志区分普通补生成与用户主动换批。 */
-function optShuffleMessages(reply, count, mood, prevOptions){
+function optShuffleMessages(reply, count, mood, prevOptions, pack, evilAdult){
   var n = Math.min(6, Math.max(2, parseInt(count, 10) || 4));
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood)
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood, pack, evilAdult)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -907,12 +927,12 @@ function optShuffleMessages(reply, count, mood, prevOptions){
       + "【换一批】请重新构思另一批内容不同的选项。\n" + instr + "\n只输出选项块本身。"}
   ];
 }
-async function supplementOptCards(k, mid, replyText, count, mood){
+async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdult){
   try{
     if(!mid || !replyText) return;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
-    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood), 0.7, null,
+    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack, evilAdult), 0.7, null,
       {maxTokens: 320, tag: "optfill"});
     var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!oc) return;
@@ -926,6 +946,90 @@ async function supplementOptCards(k, mid, replyText, count, mood){
     if(typeof saveHist === "function") saveHist(k, h);
     if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
+}
+/* 2026-12-17 roleplay 选项质量兜底：缺失/数量/字数/邪恶标记不合格时,
+ * 只让模型重写或补上选项块一次; 成功则替换/追加并重渲, 失败静默保留原文。 */
+function optRepairMessages(reply, oldFull, issue, count, mood, evilAdult){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, "roleplay", evilAdult)
+    : "在末尾用 <roleplay_options> 输出 4-6 个选项。";
+  var tail = String(reply || "");
+  if(tail.length > 1500) tail = tail.slice(-1500);
+  var why = {missing: "正文缺少选项块", count: "选项数量不是 4-6 个", length: "选项内容合计不在 100-200 字", evil: "没有恰好 1 个以【邪恶】开头的邪恶响应"}[issue] || issue;
+  return [
+    {role: "system", content: "你只输出合规的剧情选项块，不续写正文，不解释。"},
+    {role: "user", content: "下面是已经写完的剧情：\n\n" + tail + "\n\n"
+      + (oldFull ? "上一版选项块不合规：\n" + oldFull + "\n\n原因：" + why + "。请重写并替换它。" : "上一版没有选项块（" + why + "）。请在末尾补上选项块。")
+      + "\n" + instr + "\n只输出选项块本身。"}
+  ];
+}
+async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult){
+  try{
+    if(!mid || !replyText || typeof RP_NET === "undefined" || !RP_NET.complete) return;
+    var cur = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(replyText) : null;
+    var issue = (typeof roleplayOptIssue === "function") ? roleplayOptIssue(cur) : "";
+    if(!issue) return;
+    var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult), 0.7, null,
+      {maxTokens: 1800, tag: "optfix"});
+    var nc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
+    if(!nc || !nc.options || nc.options.length < 2) return;
+    var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
+    var m = null;
+    for(var i = 0; i < h.length; i++) if(h[i] && h[i].mid === mid){ m = h[i]; break; }
+    if(!m || m.role !== "assistant") return;
+    if(cur && cur.full && String(m.content || "").indexOf(cur.full) >= 0){
+      m.content = String(m.content).replace(cur.full, String(nc.full || "").trim());
+    } else {
+      m.content = String(m.content || "").replace(/\s+$/, "") + "\n\n" + String(nc.full || "").trim();
+    }
+    if(typeof saveHist === "function") saveHist(k, h);
+    if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
+  }catch(e){ console.warn('[fusheng] optfix', e && e.message || e); }
+}
+/* 2026-12-16: 情绪主体对应的角色卡(单聊=CHAT.name; 穿越=该 NPC 的书内卡) */
+function emoSubjectCard(subject){
+  try{
+    if(!subject) return null;
+    if(CHAT.mode === "single") return (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(CHAT.runId, subject) : null;
+    if(CHAT.mode === "traverse"){
+      const tr = RP_TRAVERSE.get(CHAT.travId);
+      return (tr && typeof RP !== "undefined" && RP.findCard) ? RP.findCard(tr.worldId, subject) : null;
+    }
+  }catch(e){}
+  return null;
+}
+/* 2026-12-16 情绪主体(按角色) 选择: 单聊=对话角色; 穿越=最近一条 assistant 回复里
+ * 出现次数最多的在场 NPC 名(排除玩家扮演的角色/队友); 结果缓存供无名的轮次延续。
+ * 之前误把 travCard(玩家角色) 当主体, 情绪全算到玩家头上, NPC 的愤怒/芥末记不住。 */
+function emoPickSubject(histKey, historyArr){
+  try{
+    if(CHAT.mode === "single") return CHAT.name || "";
+    if(CHAT.mode !== "traverse") return "";
+    const trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return "";
+    const run = ((window.__DATA__||{}).runs||{})[trav.worldId || ""] || {};
+    /* 2026-12-16: 候选 NPC 用该书的全部角色卡名(水浒 run.characters 只有 10 个主角, 但卡有 105 张;
+       只按 run.characters 会把 项充/李衮 这类在场配角漏掉 → subject 空)。 */
+    const __cards = ((window.__DATA__||{}).rp_cards||{})[trav.worldId || ""] || [];
+    let cands = __cards.map(function(c){ return c && c.name; }).filter(function(n){ return n && n !== trav.charName; });
+    if(!cands.length) cands = (run.characters || []).filter(function(n){ return n && n !== trav.charName; });
+    try{
+      const __comps = (typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.getCompanions) ? (RP_TRAVERSE2.getCompanions(trav.id) || []) : [];
+      if(__comps.length) cands = cands.filter(function(n){ return !__comps.some(function(c){ return c.name === n; }); });
+    }catch(e){}
+    let pick = "";
+    const h = historyArr || [];
+    for(let i = h.length - 1; i >= 0 && !pick; i--){
+      if(!(h[i] && h[i].role === "assistant" && h[i].content)) continue;
+      let best = 0;
+      cands.forEach(function(nm){
+        const cnt = String(h[i].content).split(nm).length - 1;
+        if(cnt > best){ best = cnt; pick = nm; }
+      });
+    }
+    if(!pick){ try{ pick = localStorage.getItem("nd_emotion_subj_" + histKey) || ""; }catch(e){} }
+    if(pick){ try{ localStorage.setItem("nd_emotion_subj_" + histKey, pick); }catch(e){} }
+    return pick;
+  }catch(e){ return ""; }
 }
 window.sendChatText = async (text)=>{
 const cfg = getCfg();
@@ -967,13 +1071,47 @@ const isTrav = CHAT.mode==="traverse";
 if(!isTrav && !isGroup && typeof RP_AMBIENT !== "undefined")
   RP_AMBIENT.markAnswered(CHAT.runId + "|" + CHAT.name); /* 三期：玩家回复 = 主动消息阶梯清零 */
 let speakers = [];
+let __hostAutoNext = null;
+let __travAutoNext = null;
+if(isTrav && window.__travAutoNext){ __travAutoNext = window.__travAutoNext; window.__travAutoNext = null; }
 const isGroupHost = isGroup && CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined";
 if(isGroupHost){
   const hs = RP_GROUP_HOST.ensure(k, CHAT.runId, CHAT.members);
   const nextActor = hs.nextSpeaker || (CHAT.forcedSpeaker ? "cast:" + CHAT.forcedSpeaker : null);
-  const nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  let nextMember = nextActor && hs.members.find(m=>m.actorId === nextActor || m.name === nextActor);
+  let __volunteer = null;
+  /* 2026-12-15 自动接话: __hostAutoPick 是上一轮"接话"调度塞进来的下一位;
+   * 只认成员表里的人 (stale/禁言由 begin 再守一次)。 */
+  const __autoPick = window.__hostAutoPick || null;
+  if(__autoPick) window.__hostAutoPick = null;
+  if(!nextMember && __autoPick && __autoPick.speaker){
+    nextMember = hs.members.find(m=>m.name === __autoPick.speaker || m.actorId === "cast:" + __autoPick.speaker);
+    if(nextMember) __hostAutoNext = __autoPick;
+  }
   if(!nextMember){
-    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被“未点名”前置校验吞掉。 */
+    /* 2026-12-15: 主持模式允许主动举手 —— 抽屉点头名 / 文本 @名字优先;
+     * 没人被点名时, 自然发言按发言欲(禁言不进池, planSpeakers 内部含"被 @ 者优先"),
+     * 按序轮流则取 list 下一位; 全员禁言才提示没有可发言者。 */
+    try{
+      const gkey = CHAT.members.slice().sort().join("_");
+      const mutedMap = (typeof RP_GROUP.mutedMapFor === "function") ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      let lastSp = null;
+      for(let i=h.length-1;i>=0;i--){ if(h[i] && h[i].role==="assistant" && h[i].speaker){ lastSp = h[i].speaker; break; } }
+      let pick = null;
+      if(RP_GROUP.getOrder(CHAT.runId, gkey) === "list"){
+        pick = RP_GROUP.nextInList(CHAT.members, lastSp, mutedMap);
+      }else{
+        const sp = RP_GROUP.planSpeakers(text, CHAT.members, RP_GROUP.talkMapFor(CHAT.runId, CHAT.members), lastSp, {maxSpeakers:1, muted:mutedMap});
+        pick = sp && sp[0];
+      }
+      if(pick){
+        nextMember = hs.members.find(m=>m.name === pick || m.actorId === "cast:" + pick);
+        if(nextMember) __volunteer = pick;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(!nextMember){
+    /* 重试/重复提交同一 eventId 要经过 sendGroupHost 的幂等门，而不是被前置校验吞掉。 */
     if(meta.eventId && typeof RP_GROUP_HOST.isAccepted === "function" && RP_GROUP_HOST.isAccepted(k, meta.eventId)){
       const duplicate = await RP.sendGroupHost(CHAT.runId, CHAT.members, null, text,
         {eventId: meta.eventId, history:h, cfg:cfg,
@@ -981,11 +1119,13 @@ if(isGroupHost){
       setStreaming(false);
       return duplicate;
     }
-    setStreaming(false); rpToast("请先在群聊抽屉点名一位角色"); return false;
+    setStreaming(false); rpToast("群里现在没有可发言的角色（可解禁或点名）"); return false;
   }
   speakers = [nextMember.name];
   CHAT.forcedSpeaker = null;
   STREAM_SPEAKER = speakers[0];
+  if(__volunteer) rpToast("没有点名，" + __volunteer + " 举手发言");
+  else if(__hostAutoNext) rpToast(__hostAutoNext.speaker + " 接话");
 }
 if(isGroup && !isGroupHost){
   /* 兼容旧入口：没有主持模块时仍走旧单轮选人，但不会影响主持首版。 */
@@ -1016,7 +1156,7 @@ history: h,
 temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 concise: conciseOn,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
 extraPrompt: diceInstrFor(text, __diceFavor), /* 掷骰判定指令(带骰签时才有; 行动骰吃好感修正) */
 sceneText: getSceneText(), /* S-7 高权重场景 */
@@ -1070,7 +1210,7 @@ try{
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P1: 出戏值检测（穿越模式下每次玩家发言都算一次） */
-if(isTrav) travOocCheck(CHAT.travId, text);
+if(isTrav && !__travAutoNext) travOocCheck(CHAT.travId, text);
 /* 统计型反 slop: 上一轮统计出的文风提醒（口头禅计数/整句复读），一次性压尾 */
 const __slopNote = (typeof RP_SLOPSTAT !== "undefined") ? RP_SLOPSTAT.noteFor(k) : "";
 if(__slopNote) sendOpts.extraPrompt = [sendOpts.extraPrompt, __slopNote].filter(Boolean).join("\n");
@@ -1113,24 +1253,34 @@ const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k)
 const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
-const __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k) : "";
+const __emoSubj = (!isGroup && typeof RP_EMOTION !== "undefined") ? emoPickSubject(k, h) : "";
+let __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
+/* 2026-12-16 愤怒行为档: 强度×性格×兵器 → 只冷脸/动手/抄家伙(李逵→板斧砍) */
+if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"){
+  try{
+    const __emoStNow = RP_EMOTION.load(k, __emoSubj);
+    const __emoG = RP_EMOTION.aggressionGuide(__emoStNow.layers, emoSubjectCard(__emoSubj), __emoStNow.grudge);
+    if(__emoG) __emotionText += "\n" + __emoG;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 sendOpts.emotionText = __emotionText;
 sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
 const __preLen = h.length;
 const r = isGroupHost
-? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8))}))
+? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
 : isGroup
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
   cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
   topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
-  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood,
+  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood, optPack: sendOpts.optPack, optEvilAdult: !!sendOpts.optEvilAdult,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
-  extraPrompt: [travExtraPrompt(CHAT.travId, text), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
+  autoContinue: !!__travAutoNext,
+  extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
@@ -1148,7 +1298,19 @@ if(isGroup){
  * 统一下传给编辑/重生调用方；普通 sendChat 不读取此返回值，ghost 重试路径不变。 */
 const __lastReply = r && r.history && r.history[r.history.length - 1];
 const __requestFailed = !!(r && r.failed) || !!(__lastReply && __lastReply.ghost);
-if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined") RP_EMOTION.afterReply(k, r.history, sendOpts.cfg);
+if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EMOTION !== "undefined"){
+  /* 2026-12-16 主体显式化: 穿越里情绪是 NPC(母亲) 的, 不是玩家扮演者的:
+   * subject 取 r.history 里出现最多的在场 NPC, 卡片也取 NPC 卡; 单聊 subject=对话角色。 */
+  let __emoOpt = null;
+  try{
+    const __emoSubjAfter = (typeof emoPickSubject === "function") ? emoPickSubject(k, r.history) : "";
+    const __emoCard = (typeof emoSubjectCard === "function") ? emoSubjectCard(__emoSubjAfter) : null;
+    const __emoCb = (__emoCard && typeof RP_EMOTION.cardBrief === "function") ? RP_EMOTION.cardBrief(__emoCard) : "";
+    __emoOpt = {subject: __emoSubjAfter};
+    if(__emoCb) __emoOpt.cardBrief = __emoCb;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  RP_EMOTION.afterReply(k, r.history, sendOpts.cfg, __emoOpt);
+}
 if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EPISTEMIC !== "undefined") RP_EPISTEMIC.afterReply(k, r.history, sendOpts.cfg);
 /* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
 let __decNodeId = "";
@@ -1263,6 +1425,15 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 2026-12-17 roleplay 选项质量兜底：回复落盘后校验，缺失/不合规时后台重写一次 */
+try{
+  if(sendOpts.optCards && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
+    const _laRP = r.history && r.history[r.history.length - 1];
+    if(_laRP && _laRP.role === "assistant" && !_laRP.ghost){
+      repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 前台决策点：节点推进判定之后再查——本轮回复若没带选项块，后台补一轮（失败静默，
  * 不阻塞正文）。只补「生成时那个决策点仍在等待」的轮次：节点已推进说明这条回复是
  * 对玩家选择的收束，选项该等下一轮新节点呈现时再出，避免拿旧节点上下文硬凑。 */
@@ -1272,8 +1443,9 @@ try{
     const _la = r.history && r.history[r.history.length - 1];
     if(_dn1 && _dn1.id === __decNodeId
       && _la && _la.role === "assistant" && !_la.ghost
+      && (sendOpts.optPack || "native") !== "roleplay"
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
-      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none");
+      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1300,6 +1472,88 @@ try{
           else if(window.__autoGroup) window.__autoGroup.on = false;
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       }, 900);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 群聊主持·接话 (2026-12-15): 本轮说完后, 别的角色可自愿接上一位的话。
+ * - 每人按自己的发言欲(0-100)掷一次: 中了才算举手; 0 永不举手, 禁言不入池
+ * - 连续接话最多 2 轮 (window.__hostAutoState.left); 用户手动发言重置为 2
+ * - 下一轮用 window.__hostAutoPick 传 {speaker, prev}; sendChatText 走 sendGroupHost(autoContinue)
+ *   不插入用户消息; 停止主持(PAUSED)/切会话/流未结束都会让定时器放弃
+ * - 抽屉开关: localStorage nd_ghandraise_<runId>_<gkey> = "0" 关 */
+try{
+  if(isGroupHost && r && !r.aborted && !r.failed && !r.duplicate){
+    if(!__hostAutoNext) window.__hostAutoState = {left: 2};
+    const HS = window.__hostAutoState || (window.__hostAutoState = {left: 2});
+    const gkeyHR = (CHAT.members||[]).slice().sort().join("_");
+    let HRon = true;
+    try{ HRon = localStorage.getItem("nd_ghandraise_" + CHAT.runId + "_" + gkeyHR) !== "0"; }catch(e2){}
+    const meHR = speakers[0];
+    if(HRon && HS.left > 0 && typeof RP_GROUP !== "undefined"){
+      const mutedHR = RP_GROUP.mutedMapFor ? RP_GROUP.mutedMapFor(CHAT.runId, CHAT.members) : {};
+      const candHR = [];
+      (CHAT.members || []).forEach(function(nm2){
+        if(nm2 === meHR || (mutedHR && mutedHR[nm2])) return;
+        let tv2 = RP_GROUP.getTalk ? RP_GROUP.getTalk(CHAT.runId, nm2) : 50;
+        if(tv2 == null || isNaN(tv2)) tv2 = 50;
+        tv2 = Math.max(0, Math.min(100, tv2));
+        if(Math.random() * 100 < tv2) candHR.push(nm2);
+      });
+      if(candHR.length){
+        HS.left--;
+        const nxtHR = candHR[Math.floor(Math.random() * candHR.length)];
+        const keyHR = k, leftHR = HS.left;
+        setTimeout(function(){
+          try{
+            if(CHAT.mode !== "group" || chatHistKey() !== keyHR || STREAMING) return;
+            if(!window.__hostAutoState || window.__hostAutoState.left !== leftHR) return;
+            let snapHR = null;
+            try{ snapHR = RP_GROUP_HOST.snapshot(keyHR, CHAT.runId, CHAT.members); }catch(e3){}
+            if(snapHR && snapHR.scheduler && snapHR.scheduler.phase === "PAUSED") return;
+            window.__hostAutoPick = {speaker: nxtHR, prev: meHR};
+            window.sendChatText(AUTO_GROUP_TEXT);
+          }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+        }, 1200);
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 组团·队友自动接话 (2026-12-15): 一轮说完后, 某位队友可按活跃度主动接上话 (至多 1 次)。
+ * 跟群聊接话同款: 不插 user 气泡; 用 window.__travAutoNext 传 {name, prev};
+ * 用户下一条消息 / 切会话 / 流未结束都会让旧定时器放弃; 不连庄 (上一轮说过的跳过)。 */
+try{
+  if(isTrav && r && !r.aborted && !r.failed && typeof RP_TRAVERSE2 !== "undefined" && CHAT.mode === "traverse"){
+    const lastMsgT = r.history && r.history[r.history.length - 1];
+    if(!(lastMsgT && lastMsgT.ghost)){
+      const compsT = RP_TRAVERSE2.getCompanions(CHAT.travId) || [];
+      if(compsT.length){
+        if(!__travAutoNext) window.__travAutoState = {left: 1};
+        const HT = window.__travAutoState || (window.__travAutoState = {left: 1});
+        const meT = window._travLastSpeaker || "";
+        if(HT.left > 0){
+          const candT = [];
+          compsT.forEach(function(c){
+            if(c.name === meT) return;
+            let tv = (c.talk == null) ? 50 : c.talk;
+            tv = Math.max(0, Math.min(100, tv));
+            if(Math.random() * 100 < tv) candT.push(c.name);
+          });
+          if(candT.length){
+            const nxtT = candT[Math.floor(Math.random() * candT.length)];
+            const keyT = k, leftT = HT.left - 1;
+            HT.left = leftT;
+            setTimeout(function(){
+              try{
+                if(CHAT.mode !== "traverse" || chatHistKey() !== keyT || STREAMING) return;
+                if(!window.__travAutoState || window.__travAutoState.left !== leftT) return;
+                window.__travAutoNext = {name: nxtT, prev: meT};
+                if(typeof rpToast === "function") rpToast(nxtT + " 接话");
+                window.sendChatText(AUTO_GROUP_TEXT);
+              }catch(e3){ console.warn('[fusheng]', e3 && e3.message || e3); }
+            }, 1200);
+          }
+        }
+      }
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }

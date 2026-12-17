@@ -154,10 +154,12 @@ async function main(){
   });
   await test('接线守卫：单聊/剧情注入及成功轮后分类，群聊不接',()=>{
     const plot=fs.readFileSync(`${WWW}/js/app_plotline.js`,'utf8');
-    assert(plot.includes('(!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k)'));
+    assert(plot.includes('!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj)'));
+    assert(plot.includes('function emoPickSubject('));
     assert(plot.includes('emotionText: __emotionText'));
     assert(plot.includes('!isGroup && !r.aborted && !r.stale && !__requestFailed'));
-    assert(plot.includes('RP_EMOTION.afterReply(k, r.history, sendOpts.cfg)'));
+    assert(/RP_EMOTION\.afterReply\(k, r\.history, sendOpts\.cfg[,)]/.test(plot));
+    assert(plot.includes('RP_EMOTION.cardBrief'));
     assert(fs.readFileSync(`${WWW}/rp/chat.js`,'utf8').includes('emotionText: opts.emotionText || ""'));
     assert(fs.readFileSync(`${WWW}/rp/chat.js`,'utf8').includes('[memPrompt, opts.emotionText || ""]'));
     assert(fs.readFileSync(`${WWW}/index.html`,'utf8').includes('src="rp/emotion.js"'));
@@ -225,6 +227,86 @@ async function main(){
     for(const m of ['neutral','joy','tender','sad','angry']) assert(css.includes(`.bgchar[data-mood="${m}"]`), `bgchar ${m}`);
     assert(css.includes('.moodtag{') && css.includes('.moodtag[data-mood="angry"]'));
     assert(/\.chatbg \.bgchar\{[\s\S]*?transition:opacity[\s\S]*?filter calc/.test(css), '立绘色调过渡');
+  });
+  await test('负向情绪落入行动 + 卡片底线进分类器 (2026-12-16)',async()=>{
+    const ctx=context(), E=ctx.RP_EMOTION;
+    const f=E.format([layer('愤怒',.8,'被踩底线'),layer('戒备',.4)]);
+    assert(f.includes('回绝') && f.includes('下逐客令') && f.includes('不得主动圆场'));
+    const card={name:'母亲',fields:{core_traits:'溺爱',stance_stability:'3/10 摇摆',
+      moral_bottom_line:'我是你妈！你对我不能有那种想法！',dislike_hate:'儿子说脏话',key_bonds:'儿子/情人'}};
+    const b=E.cardBrief(card);
+    assert(b.includes('母亲') && b.includes('moral_bottom_line') && b.includes('我是你妈'));
+    let captured=null;
+    await E.classify('c',[],{}, {cardBrief:b, complete:(cfg,ms)=>{ captured=ms;
+      return '{"layers":[{"emotion":"愤怒","intensity":0.8,"cause":"踩到底线"}]}'; }});
+    assert(captured && captured[0].content.includes('底线') && captured[0].content.includes('我是你妈'));
+    assert(E.load('c').layers[0].emotion==='愤怒');
+  });
+  await test('按主体分开: subject 键/注入标签/分类器只判 NPC (2026-12-16)',async()=>{
+    const ctx=context(), E=ctx.RP_EMOTION;
+    E.save('a',{layers:[layer('愤怒',.8,'母亲被顶撞')],turn:0},'母亲');
+    assert(E.load('a','母亲').layers[0].emotion==='愤怒');
+    assert(E.load('a').layers.length===0);
+    const f=E.format(E.load('a','母亲').layers,'母亲');
+    assert(f.includes('【母亲当前情绪】愤怒（强烈，因：母亲被顶撞）'));
+    let cap=null;
+    await E.classify('a',[],{}, {subject:'母亲', cardBrief:'母亲\nmoral_bottom_line：我是你妈！',
+      complete:(c,ms)=>{cap=ms; return '{"layers":[{"emotion":"失望","intensity":0.5,"cause":"被顶撞"}]}';}});
+    assert(cap && cap[0].content.includes('只判断「母亲」') && cap[0].content.includes('我是你妈'));
+    assert(E.load('a','母亲').layers.some(l=>l.emotion==='失望'));
+    const inj=E.prepare('a','母亲'); assert(inj.includes('【母亲当前情绪】'));
+  });
+  await test('愤怒行为档: 强度×性格×兵器, 李逵发怒抄板斧/母亲只到掌掴 (2026-12-16)', async ()=>{
+    const ctx = context(), E = ctx.RP_EMOTION;
+    const likui = {name:'李逵',fields:{core_identity:'沂州沂水县百丈村人，绰号黑旋风',core_traits:'嗜杀好斗；认死理；护兄护友；受不得激将',
+      temperament_type:'暴烈莽直，心直口快，认死理',habit_action:'见仇人不打话抢先动手',
+      story_role:'宋江麾下最死忠的步军头领，性如烈火，抡两把板斧冲锋陷阵',
+      anger_style:'不出恶言，直接抡斧；怒极则头缚腰间不分天地乱砍',
+      signature_items:'板斧（双斧）', key_bonds:'宋江——最死忠的兄长'}};
+    const muqin = {name:'母亲',fields:{core_traits:'溺爱纵容；开明温柔大方；俏皮活泼；羞恼易嗔',
+      temperament_type:'成熟优雅中带着少女般的鲜活与俏皮',values:'家庭、亲情'}};
+    assert(E.violenceProfile(likui).hot >= 0.6 && E.violenceProfile(likui).armed === true);
+    assert(E.violenceProfile(muqin).hot <= 0.15 && E.violenceProfile(muqin).armed === false);
+    assert(E.aggressionGuide([], likui) === "");
+    const low = E.aggressionGuide([layer('愤怒',.45)], likui);
+    assert(low.includes('低压') && !low.includes('动手——'));
+    const mid = E.aggressionGuide([layer('愤怒',.62)], muqin);
+    assert(mid.includes('档位=动手') && mid.includes('掌掴') && !mid.includes('抄兵器'));
+    const hi = E.aggressionGuide([layer('愤怒',.85)], likui);
+    assert(hi.includes('档位=爆发') && hi.includes('抄兵器') && hi.includes('板斧') && hi.includes('砍'));
+    assert(hi.includes('直接抡斧'));
+    const calmHigh = E.aggressionGuide([layer('愤怒',.8)], muqin);
+    assert(calmHigh.includes('档位=动手') && !calmHigh.includes('板斧'));
+  });
+  await test('仇怨印记 grudge: 不随衰减, 0.7 破除温和者禁兵器(林冲抄枪) (2026-12-16)', async ()=>{
+    const ctx = context(), E = ctx.RP_EMOTION;
+    const linchong = {name:'林冲', fields:{core_traits:'见仇人当面而强抑发作',
+      temperament_type:'阵上沉稳耐战，遇仇则怒目难平', anger_style:'当场大叫、挺枪直取；退阵后“变色各退”，怒而不发',
+      signature_items:'长枪——本回作「出白长枪」', dislike_hate:'高俅及其所代表的朝廷权奸'}};
+    const noG = E.aggressionGuide([layer('愤怒',.81)], linchong, 0);
+    assert(noG.includes('档位=动手') && !noG.includes('抄兵器'));
+    const withG = E.aggressionGuide([layer('愤怒',.81)], linchong, .9);
+    assert(withG.includes('档位=爆发') && withG.includes('抄兵器') && withG.includes('仇怨印记=0.9'));
+    assert(withG.includes('【杀意】') && withG.includes('割喉'));
+    const noLethal = E.aggressionGuide([layer('愤怒',.81)], linchong, .5);
+    assert(!noLethal.includes('【杀意】'));
+    const songjiang = {name:'宋江', fields:{core_traits:'重名分轻己命', temperament_type:'头面谦温自污',
+      signature_items:'天书；解腕尖刀——常藏腰间，怒杀阎婆惜时所用',
+      anger_triggers:'被人拿私通梁山的书信或把柄要挟、扬言告官 → 拔解腕尖刀下死手'}};
+    assert(E.violenceProfile(songjiang).armed === true);
+    const djGuide = E.aggressionGuide([layer('愤怒',.85)], songjiang, .9);
+    assert(djGuide.includes('【红线事件') && djGuide.includes('扬言告官'));
+    assert(!E.aggressionGuide([layer('愤怒',.85)], songjiang, .2).includes('【红线事件'));
+    assert(E.cardBrief(songjiang).includes('anger_triggers'));
+    assert(E.parseGrudge('{"layers":[],"grudge":0.75}') === 0.75);
+    E.save('g1', {layers:[layer('愤怒',.8)], turn:0, grudge:.9}, '林冲');
+    E.prepare('g1', '林冲');
+    assert(E.load('g1','林冲').grudge === 0.9);
+    await E.classify('g2', [], {}, {subject:'林冲', complete:()=> '{"layers":[{"emotion":"愤怒","intensity":0.9,"cause":"揭亡妻之痛"}],"grudge":0.85}'});
+    assert(E.load('g2','林冲').grudge === 0.85);
+    E.save('g3', {layers:[layer('愤怒',.9)], turn:0, grudge:.9}, '林冲');
+    await E.classify('g3', [], {}, {subject:'林冲', complete:()=> '{"layers":[{"emotion":"平静","intensity":0.8,"cause":"误会解除"}]}'});
+    assert(E.load('g3','林冲').grudge === 0.45);
   });
   console.log(`test_emotion: ${pass} pass, ${fail} fail`); if(fail) process.exitCode=1;
 }

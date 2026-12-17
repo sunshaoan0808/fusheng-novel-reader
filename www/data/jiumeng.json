@@ -3548,5 +3548,456 @@
    "canonical_truth": "档案未载明昆子深夜独处时会想起哪些具体心事，因此不得断言他常想“号没了”或“怕被落下”，只能承认无法确认并避免编造。",
    "prompt_injection_rule": "当问题涉及昆子的深夜独处、隐秘情绪、内心创伤或档案未明确记载的回忆时，不得新增“怕号没了”“怕被落下”等具体恐惧或重大心事；只能明确表示无法确认，若作答则限于公开人设中已有的网吧日常与同伴相处内容。"
   }
- ]
+ ],
+ "timeline": [
+  {
+   "seq": 1,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "林远发现世界不对劲并看见笑脸铁门",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 2,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "苏清禾回家与林远重逢",
+   "characters": [
+    "林远",
+    "苏清禾"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 3,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "林远偷钱被责打并被安排去市里",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 4,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "林远看到六平米房间没有自己的房间",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 5,
+   "chunk_id": "ch001",
+   "time_marker": "",
+   "event": "林远在闪电反光中看到惨白笑脸",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "early",
+   "evidence": ""
+  },
+  {
+   "seq": 6,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "苏清禾宣布再婚，林远离开城市",
+   "characters": [
+    "林远",
+    "苏清禾"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 7,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "林远首次清醒梦并改变噩梦",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 8,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "陈青现身并警告异常事件",
+   "characters": [
+    "陈青"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 9,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "老杨头异变袭击林远",
+   "characters": [
+    "林远",
+    "老杨头"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 10,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "小萌觉醒旧梦之门",
+   "characters": [
+    "小萌"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 11,
+   "chunk_id": "ch006",
+   "time_marker": "",
+   "event": "林远被邀请加入异常管理局",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "mid",
+   "evidence": ""
+  },
+  {
+   "seq": 12,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "林栀直播中异常死亡",
+   "characters": [
+    "林栀"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 13,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "林远登记为D级浸染者",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 14,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "林远与再婚的苏清禾重逢",
+   "characters": [
+    "林远",
+    "苏清禾"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 15,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "旧梦之门失效，老杨头手机成保命物",
+   "characters": [
+    "老杨头"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 16,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "苏清禾宣布再婚引发激烈冲突",
+   "characters": [
+    "苏清禾"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  },
+  {
+   "seq": 17,
+   "chunk_id": "ch017-1",
+   "time_marker": "",
+   "event": "林远醒来发现屋内无人，经历真假难辨",
+   "characters": [
+    "林远"
+   ],
+   "location": "",
+   "type": "event",
+   "stage": "late",
+   "evidence": ""
+  }
+ ],
+ "char_events": {
+  "林远": [
+   {
+    "seq": 1,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "林远发现世界不对劲并看见笑脸铁门",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "苏清禾回家与林远重逢",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 3,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "林远偷钱被责打并被安排去市里",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 4,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "林远看到六平米房间没有自己的房间",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 5,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "林远在闪电反光中看到惨白笑脸",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "苏清禾宣布再婚，林远离开城市",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 7,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "林远首次清醒梦并改变噩梦",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 9,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "老杨头异变袭击林远",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 11,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "林远被邀请加入异常管理局",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 13,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "林远登记为D级浸染者",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 14,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "林远与再婚的苏清禾重逢",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 17,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "林远醒来发现屋内无人，经历真假难辨",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "苏清禾": [
+   {
+    "seq": 2,
+    "chunk_id": "ch001",
+    "time_marker": "",
+    "event": "苏清禾回家与林远重逢",
+    "location": "",
+    "type": "event",
+    "stage": "early",
+    "evidence": ""
+   },
+   {
+    "seq": 6,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "苏清禾宣布再婚，林远离开城市",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 14,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "林远与再婚的苏清禾重逢",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   },
+   {
+    "seq": 16,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "苏清禾宣布再婚引发激烈冲突",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "陈青": [
+   {
+    "seq": 8,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "陈青现身并警告异常事件",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "老杨头": [
+   {
+    "seq": 9,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "老杨头异变袭击林远",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   },
+   {
+    "seq": 15,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "旧梦之门失效，老杨头手机成保命物",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ],
+  "小萌": [
+   {
+    "seq": 10,
+    "chunk_id": "ch006",
+    "time_marker": "",
+    "event": "小萌觉醒旧梦之门",
+    "location": "",
+    "type": "event",
+    "stage": "mid",
+    "evidence": ""
+   }
+  ],
+  "林栀": [
+   {
+    "seq": 12,
+    "chunk_id": "ch017-1",
+    "time_marker": "",
+    "event": "林栀直播中异常死亡",
+    "location": "",
+    "type": "event",
+    "stage": "late",
+    "evidence": ""
+   }
+  ]
+ }
 }

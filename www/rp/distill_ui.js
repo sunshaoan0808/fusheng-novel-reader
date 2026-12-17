@@ -31,7 +31,12 @@ function dict(src){
   if(src && typeof src === "object") Object.keys(src).forEach(function(k){ o[k] = src[k]; });
   return o;
 }
-function syncRunning(){ S.running = Object.keys(RUNS).length > 0; }
+function syncRunning(){
+  S.running = Object.keys(RUNS).length > 0;
+  /* 手机长任务: 有 run 在跑就向原生要屏幕常亮 (锁屏/息屏≈WebView 定时器节流+断流),
+   * 跑完/中止置回。原生桥不支持 (旧包/桌浏览器) 时静默跳过。 */
+  try{ if(typeof window !== "undefined" && window.Android && typeof window.Android.setKeepScreen === "function") window.Android.setKeepScreen(S.running); }catch(e){}
+}
 function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
 /* P2-11: 收敛到 escutil.js 的 escH()（此前只转 & < >，现统一为全实体转义）；
@@ -1083,6 +1088,15 @@ function renderConfig(){
         <option value="full" selected>完整 (画像+关系+剧情+世界书)</option>
       </select>
     </div>
+    <div class="field">
+      <label>思考强度</label>
+      <select id="d_effort" style="width:100%;padding:8px">
+        <option value=""${(localStorage.getItem("nd_distill_effort") || "") === "" ? " selected" : ""}>默认</option>
+        <option value="low"${(localStorage.getItem("nd_distill_effort") || "") === "low" ? " selected" : ""}>低 (更快 · 省 token)</option>
+        <option value="high"${(localStorage.getItem("nd_distill_effort") || "") === "high" ? " selected" : ""}>高 (更慢 · 更细)</option>
+      </select>
+      <div class="hint">推理型模型（如 deepseek-v4.1-flash）默认会“想”很久；调低实测快 3~5 倍、省约 80% 输出 token。不支持的网关会忽略该参数。</div>
+    </div>
     <div class="btnrow">
       <button class="btn" id="d_back2">← 上一步</button>
       <button class="btn primary" id="d_todiscover">开始发现角色 →</button>
@@ -1149,6 +1163,8 @@ function saveLlmChoice(){
   }
   var depthSel = document.getElementById("d_depth");
   if(depthSel) S.depth = depthSel.value;
+  var effSel = document.getElementById("d_effort");
+  if(effSel){ try{ localStorage.setItem("nd_distill_effort", effSel.value || ""); }catch(e){} }
   return true;
 }
 
@@ -1583,7 +1599,7 @@ async function onStartDistill(){
   var run = {
     pkgId: S.pkg.id, novel: S.pkg.novel || S.fileName, fileName: S.fileName,
     chunks: S.chunks, depth: depth, chars: chars.slice(),
-    paused: false, aborted: false, stageState: "", lastProg: null,
+    paused: false, aborted: false, stageState: "", lastProg: null, tokCommitted: false,
     arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full"
   };
   run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
@@ -1633,6 +1649,41 @@ async function onStartDistill(){
       if(stEl) stEl.innerHTML = run.stageState;
     }
   }
+  /* 2026-12-15 token 记账: 本次 = resetStats 后网关 usage 累加; 累计 = 存 localStorage 的
+   * 跨运行总数 (跑完一次提交一次; 正在跑时显示 = 已存 + 本次)。 */
+  var TOK_KEY = "nd_distill_tok_total";
+  function _tokFmt(n){
+    n = Number(n) || 0;
+    if(window.DISTILL_LLM && DISTILL_LLM.fmtTokens) return DISTILL_LLM.fmtTokens(n);
+    return (n >= 1e4) ? (n / 1e4).toFixed(1) + " 万" : String(Math.round(n));
+  }
+  function _tokStored(){
+    try{ var t = JSON.parse(localStorage.getItem(TOK_KEY) || "{}"); return (t.in || 0) + (t.out || 0); }catch(e){ return 0; }
+  }
+  function tokLine(){
+    try{
+      if(!window.DISTILL_LLM || !DISTILL_LLM.getStats) return "";
+      var ts = DISTILL_LLM.getStats();
+      var cur = (ts.tokensIn || 0) + (ts.tokensOut || 0);
+      if(cur <= 0) return "";
+      var tot = _tokStored() + (run.tokCommitted ? 0 : cur);
+      return "本次 " + _tokFmt(cur) + " token · 累计 " + _tokFmt(tot);
+    }catch(e){ return ""; }
+  }
+  function tokCommit(){
+    try{
+      if(!window.DISTILL_LLM || !DISTILL_LLM.getStats) return;
+      var ts = DISTILL_LLM.getStats();
+      var cur = (ts.tokensIn || 0) + (ts.tokensOut || 0);
+      if(cur <= 0) return;
+      var t = JSON.parse(localStorage.getItem(TOK_KEY) || "{}");
+      t.in = (t.in || 0) + (ts.tokensIn || 0); t.out = (t.out || 0) + (ts.tokensOut || 0);
+      t.reasoning = (t.reasoning || 0) + (ts.tokensReasoning || 0);
+      t.cached = (t.cached || 0) + (ts.tokensCached || 0);
+      t.runs = (t.runs || 0) + 1;
+      localStorage.setItem(TOK_KEY, JSON.stringify(t));
+    }catch(e){}
+  }
   function prog(msg, pct){
     /* 审计 #17: 旧文案只报总调用数, 传输重试 (单块最坏 6 次 HTTP) 不可见。
      * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。 */
@@ -1641,7 +1692,8 @@ async function onStartDistill(){
       try{ stat = DISTILL_LLM.fmtStageStats(4); }catch(e){ stat = ""; }
     }
     if(!stat && window.DISTILL_LLM && DISTILL_LLM.fmtStats) stat = DISTILL_LLM.fmtStats();
-    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : ""), pct: pct || 0};
+    var tl = tokLine();
+    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct || 0};
     paintProg(run);
   }
 
@@ -1807,11 +1859,14 @@ async function onStartDistill(){
       var arcs = await DISTILL_PLOT.extractArcs(chars, summaries, {});
       var pairs = DISTILL_PLOT.pairForeshadowing(summaries, {});
       DISTILL_PACKAGE.saveData(run.pkgId, "plot", {sections: sections, conflicts: conflicts, arcs: arcs, pairs: pairs});
-      DISTILL_PACKAGE.saveData(run.pkgId, "timeline", DISTILL_PLOT.buildTimeline(summaries));
+      var __timeline = DISTILL_PLOT.buildTimeline(summaries);
+      DISTILL_PACKAGE.saveData(run.pkgId, "timeline", __timeline);
+      DISTILL_PACKAGE.saveData(run.pkgId, "char_events", DISTILL_PLOT.buildCharEvents(__timeline));
 
       // 世界书
       prog("[世界书] 提取世界观...", 88);
       var worldbook = await DISTILL_WORLDBOOK.extractWorldbookFull(summaries, chars, run.chunks, {
+        checkpoint: checkpoint,
         shouldPause: function(){ return run.paused; },
         shouldAbort: function(){ return !!run.aborted; },
         onProgress: function(m){ prog("[世界书] " + m, 88); }
@@ -1870,6 +1925,7 @@ async function onStartDistill(){
     /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
     var _stageStat = "";
     try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
+    tokCommit(); run.tokCommitted = true;
     prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
       _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
       (_stageStat ? "  [" + _stageStat + "]" : ""), 100);
@@ -1948,11 +2004,21 @@ function openPackage(id){
     var _snap = DISTILL_PACKAGE.getData(id, "ledger");
     var _efs2 = extractFailSummary(_snap && _snap.audit);
     if(_efs2){
+      var _failedIds = ((_snap.audit && _snap.audit.rejected) || [])
+        .filter(function(r){ return r.kind === "extract_failed"; })
+        .map(function(r){ return r.chunkId || "?"; });
+      var _sess2 = null; try{ _sess2 = readSession(id); }catch(e){ _sess2 = null; }
+      var _canRetryNow = !!(_sess2 && S.text && S.fileName === _sess2.fileName && S.chunks && S.chunks.length);
       qualityHtml += '<div class="card" style="margin-bottom:12px;border:1px solid var(--warn)">'
         + '<div style="font-size:calc(13px * var(--fs));font-weight:600;color:var(--warn)">⚠️ 上次蒸馏有 ' + _efs2.skipped + ' 个块抽取失败被跳过</div>'
         + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
         + esc(_efs2.reasons.join("；"))
-        + '<br>这些块没有落断点 —— 回蒸馏页重新上传同一本书续蒸，会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div></div>';
+        + (_failedIds.length ? '<br>失败块：' + esc(_failedIds.slice(0, 16).join("、")) + (_failedIds.length > 16 ? " 等" : "") : "")
+        + '<br>这些块没有落断点，续蒸会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div>'
+        + (_canRetryNow
+            ? '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
+            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">要点按钮重试：先在蒸馏页重新上传同一本书（' + esc((_sess2 && _sess2.fileName) || "") + '）。</div>')
+        + '</div>';
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wb = DISTILL_PACKAGE.getData(id, "worldbook");

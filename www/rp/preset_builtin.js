@@ -19,7 +19,7 @@
 (function(){
 "use strict";
 
-var HARD = "【硬边界（最高优先级）】叙事绝不描写玩家的身体动作、表情、心理活动、决定与台词；玩家的身体与内心只属于玩家。剧情推进靠在场角色的行动、台词与环境变化，绝不靠替玩家行动、替玩家表态来凑戏。";
+var HARD = "【硬边界（最高优先级）】叙事绝不描写玩家的身体动作、表情、心理活动、决定与台词；玩家的身体与内心只属于玩家。剧情推进靠在场角色的行动、台词与环境变化，绝不靠替玩家行动、替玩家表态来凑戏。【挨打例外：NPC 被激怒时可以动手（掌掴、推搡、拽、泼、赶人），并可写玩家被击中后的客观身体反应（泛红、踉跄、跌坐、疼），不算代写玩家；玩家还手与否留给他下一句。】";
 
 function E(name, content, group){
   return {name: name, role: "system", content: content, marker: false, identifier: "",
@@ -105,4 +105,9 @@ var IMMERSIVE = finalize({
 });
 
 if(typeof window !== "undefined") window.RP_PRESET_BUILTINS = [CLASSICAL, WEBNOVEL, IMMERSIVE];
+/* 众生相 Claude-v4.3 (用户导入, 213 条): 独立文件按需注入, 不进 index.html 静态脚本门禁 */
+(function(){ try{ if(typeof document === "undefined") return;
+  var s = document.createElement("script"); s.src = "rp/preset_zhongshengxiang.js"; s.async = true;
+  (document.head || document.documentElement).appendChild(s);
+}catch(e){} })();
 })();

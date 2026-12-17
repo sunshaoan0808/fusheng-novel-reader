@@ -573,13 +573,14 @@ function bootLedger(handlers, counter, extraFiles) {
     const sb = bootLedger(stdHandlers());
     const L = sb.DISTILL_LEDGER;
     const f = L._extractMaxTokens || function(){ return -1; };
-    t("maxTokens: 单人短块保持基线 4000", f(1, 1000) === 4000);
-    t("maxTokens: 每多一人 +800", f(3, 1000) === 4000 + 2 * 800);
-    t("maxTokens: 超 4000 字的长块每满 1000 字 +300", f(1, 6000) === 4000 + 2 * 300);
-    t("maxTokens: 人数与块长叠加", f(3, 5000) === 4000 + 1600 + 300);
-    t("maxTokens: 封顶 12000", f(30, 20000) === 12000);
-    t("maxTokens: 非法入参兜底为基线", f(null, null) === 4000 && f("x", "y") === 4000);
-    t("maxTokens: 导出常量与实现一致", L.EXTRACT_BASE_TOKENS === 4000 && L.EXTRACT_MAX_TOKENS === 12000);
+    /* 2026-12-15: 底数 4000→6000、封顶 12000→16000 (推理型模型 reasoning 吃掉约半预算) */
+    t("maxTokens: 单人短块保持基线 6000", f(1, 1000) === 6000);
+    t("maxTokens: 每多一人 +800", f(3, 1000) === 6000 + 2 * 800);
+    t("maxTokens: 超 4000 字的长块每满 1000 字 +300", f(1, 6000) === 6000 + 2 * 300);
+    t("maxTokens: 人数与块长叠加", f(3, 5000) === 6000 + 1600 + 300);
+    t("maxTokens: 封顶 16000", f(30, 20000) === 16000);
+    t("maxTokens: 非法入参兜底为基线", f(null, null) === 6000 && f("x", "y") === 6000);
+    t("maxTokens: 导出常量与实现一致", L.EXTRACT_BASE_TOKENS === 6000 && L.EXTRACT_MAX_TOKENS === 16000);
   }
 
   /* ── 13. 未核事实不参与合成 (审计 #9) ───────────────────────── */
@@ -655,6 +656,37 @@ function bootLedger(handlers, counter, extraFiles) {
     t("#10 覆盖率落条目", !!e && !!e._fieldFactCoverage &&
       e._fieldFactCoverage.mapped === 2 && e._fieldFactCoverage.fields >= 2);
     t("#10 映射不可枚举 (不污染序列化)", !!e && Object.keys(e).indexOf("_fieldFacts") < 0);
+  }
+
+  /* ── T. 抽取同一次调用顺带块梗概 → checkpoint["sum_"+id] (2026-12-15) ── */
+  {
+    const handlers = stdHandlers({
+      extract: (user) => {
+        const req = JSON.parse(user);
+        if (req.chunk_id === "ch001") return JSON.stringify({
+          facts: FACTS_CH1.filter(f => f.char !== "王熙凤"),
+          summary: { events: [
+            { event: "林黛玉进贾府", evidence: "林黛玉进贾府那日", characters: ["林黛玉"], location: "贾府" },
+            { event: "编造事件", evidence: "这句话原文里没有", characters: ["林黛玉"] }
+          ], turning_points: ["宝玉摔玉"], hooks: ["木石前盟"] },
+          entities: { locations: [{ name: "贾府", aliases: [], desc: "贾家宅邸", evidence: "林黛玉进贾府那日" }],
+                      items: [{ name: "通灵宝玉", desc: "宝玉所佩之玉", owner: "贾宝玉", status: "完好", evidence: "这破石头有什么稀罕" }] }
+        });
+        return JSON.stringify({ facts: [], summary: { events: [] } });
+      }
+    });
+    const sb2 = bootLedger(handlers);
+    const cp = {};
+    await sb2.DISTILL_LEDGER.distillNovelLedger([CH1], CHARS, { aliasMap: ALIAS_MAP, checkpoint: cp });
+    const sm = cp["sum_ch001"] && cp["sum_ch001"].summary;
+    t("T1 抽取同调顺带产出块梗概并落 sum_ 缓存", !!sm && sm.chunk_id === "ch001" &&
+      sm.events.length === 2 && sm.events[0].event === "林黛玉进贾府");
+    t("T2 梗概结构符合 summarizeChunks 口径", !!sm && sm.title === "第一回" &&
+      Array.isArray(sm.turning_points) && Array.isArray(sm.hooks) && sm.hooks[0].setup_chunk === "ch001");
+    t("T3 引文验真: 原文有则留, 编造清空", !!sm && sm.events[0].evidence === "林黛玉进贾府那日" && sm.events[1].evidence === "");
+    t("T4 facts 仍照常入账", !!cp["ledger|ch001"] && cp["ledger|ch001"].facts.length > 0);
+    var ent = cp["wb_ent_ch001"];
+    t("T5 抽取同调顺带产实体 → wb_ent_ 缓存", !!ent && ent.locations.length === 1 && ent.locations[0].name === "贾府" && ent.items.length === 1);
   }
 
   console.log("distill_ledger: " + pass + " pass, " + fail + " fail");

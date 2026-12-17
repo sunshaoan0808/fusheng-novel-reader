@@ -29,7 +29,7 @@ var FACT_TYPES = [
   {id: "speech",     label: "语言表达", fields: ["speech_style", "cadence", "signature_phrases", "typical_lines", "sentence_openers", "connective_tokens", "sentence_endings", "forbidden_fillers", "voice_dressing", "subtext_style"]},
   {id: "behavior",   label: "行为事件", fields: ["habit_action", "action_pattern", "action_style", "carry_style", "pre_intro", "life_timeline"]},
   {id: "relation",   label: "人际关系", fields: ["key_bonds", "foil_pairs", "social_mode", "others_impression", "reputation"]},
-  {id: "emotion",    label: "情感应激", fields: ["emotion_model", "fear_triggers", "stress_response", "anger_style", "joy_style", "grievance_style", "inner_conflict"]},
+  {id: "emotion",    label: "情感应激", fields: ["emotion_model", "fear_triggers", "stress_response", "anger_style", "joy_style", "grievance_style", "anger_triggers", "inner_conflict"]},
   {id: "belief",     label: "信念价值", fields: ["soul_goal", "hidden_desire", "inner_need", "values", "worldview", "belief_anchor", "moral_bottom_line", "moral_position", "restraint_threshold"]},
   {id: "trait",      label: "性格心理", fields: ["core_traits", "temperament_type", "big_five", "self_cognition", "private_self", "disguise_switch", "shadow_side", "fatal_flaw", "pressure_truth"]},
   {id: "mind",       label: "思维决策", fields: ["thinking_style", "cognitive_limits", "decision_rules", "reward_logic"]},
@@ -77,8 +77,10 @@ function normStmt(s){
 var EXTRACT_SYSTEM = [
   "你是小说人物事实抽取器。从给定的小说正文片段中, 为本块在场的每个角色抽取原子事实。",
   "",
-  "## 输出格式 (严格 JSON 数组, 不要代码块, 不要解释)",
-  "[{\"char\": \"角色本名\", \"type\": \"事实类型id\", \"statement\": \"一句话事实陈述\", \"quote\": \"逐字证据引文\"}]",
+  "## 输出格式 (严格 JSON 对象, 不要代码块, 不要解释)",
+  "{\"facts\": [{\"char\": \"角色本名\", \"type\": \"事实类型id\", \"statement\": \"一句话事实陈述\", \"quote\": \"逐字证据引文\"}], \"summary\": {\"events\": [{\"event\": \"一句话事件\", \"time_marker\": \"原文里的相对时间词, 没有留空\", \"characters\": [\"参与者本名\"], \"location\": \"发生地点, 没有留空\", \"evidence\": \"逐字引文 <=40字\"}], \"turning_points\": [\"...\"], \"hooks\": [\"...\"]}, \"entities\": {\"locations\": [{\"name\": \"地名\", \"aliases\": [\"别称\"], \"desc\": \"环境特征一句话\", \"region\": \"\", \"controller\": \"\", \"access\": \"\", \"evidence\": \"逐字引文\"}], \"items\": [{\"name\": \"物品名\", \"desc\": \"形制描写一句话\", \"owner\": \"\", \"rules\": \"\", \"status\": \"完好/损毁/遗失/被夺/下落不明\", \"evidence\": \"逐字引文\"}]}}",
+  "entities 只收本块出现的有名字的地点、有特殊意义的物品(普通日用品不要), 每条必须带逐字 evidence; 没有就空数组。",
+  "facts 规则见下。summary 是该块剧情梗概 (4–16 条事件按发生顺序; 可写不在场人物的事; evidence 必须逐字摘自本块正文; 没有就空数组), 供大纲/冲突/时间线用。",
   "",
   "## 事实类型 (type 只能取下列 id)",
   FACT_TYPES.map(function(t){ return "- " + t.id + " (" + t.label + "): 喂养字段 " + t.fields.join(", "); }).join("\n"),
@@ -90,18 +92,21 @@ var EXTRACT_SYSTEM = [
   "4. 只抽本块正文里有直接依据的事实; 不调用你对原作的记忆, 不补本块之外的情节。",
   "5. 陈述里提到的数值、称谓、物品名必须与引文一致; 引文一般不超过 60 字, 取最能支撑陈述的一句。",
   "6. 已入账索引摘要里已有的事实不要重复输出 (索引只供去重对照, 不是让你续写或改写的旧档案)。",
-  "7. 本块没有某角色的事实就不要给该角色输出条目; 整块无事实输出 []。"
+  "7. 本块没有某角色的事实就不要给该角色输出条目; 整块无事实时 facts 输出 [], summary 仍须给出。"
 ].join("\n");
 
 /* 抽取输出上限 (2026-12-12 审计 #16): 旧实现固定 maxTokens:4000, 一次抽
  * 本块全部在场角色, 人一多输出必被截断, salvage 只能救回闭合元素, 尾部
- * 事实整段丢。按在场人数与块长动态抬, 小块保持原 4000 不变:
- * 每多一人 +800, 超过 4000 字的长块每 1000 字 +300, 封顶 12000。 */
-var EXTRACT_BASE_TOKENS = 4000;
+ * 事实整段丢。按在场人数与块长动态抬, 超过 4000 字的长块每 1000 字 +300。
+ * 2026-12-15: 底数 4000→6000、封顶 12000→16000 —— 推理型模型
+ * (deepseek-v4.1-flash 等) 在抽取块上 reasoning 可吃 3–4k token, 5600 的预算
+ * 一半以上被思考吃掉, 实测 14 块里 3 块 content 为空/finish=length; 抬底数后
+ * 首跑即足, 不需要"截断放大重试"多花 2–3 倍时间。 */
+var EXTRACT_BASE_TOKENS = 6000;
 var EXTRACT_TOKENS_PER_EXTRA_CHAR = 800;
 var EXTRACT_LONG_CHUNK_THRESHOLD = 4000;
 var EXTRACT_TOKENS_PER_EXTRA_1K = 300;
-var EXTRACT_MAX_TOKENS = 12000;
+var EXTRACT_MAX_TOKENS = 16000;
 function extractMaxTokens(presentCount, textLen){
   var n = Math.max(1, parseInt(presentCount, 10) || 1);
   var len = Math.max(0, parseInt(textLen, 10) || 0);
@@ -177,6 +182,56 @@ function salvageFactArray(s, start){
   return out.length ? out : null;
 }
 
+/* 解析抽取回复: 新格式 {facts:[], summary:{}}; 也兼容旧数组格式与
+ * 截断抢救 (parseFactArrayDiag)。summary 为 null 时调用方退回单独梗概调用。 */
+function extractPayloadDiag(content){
+  var s = String(content || "").replace(/```json/gi, "```").replace(/```/g, "").trim();
+  if(!s) return {facts: null, summary: null, why: "模型返回空正文"};
+  var oa = s.indexOf("{");
+  if(oa >= 0){
+    var ob = s.lastIndexOf("}");
+    var obj = null;
+    if(ob > oa){
+      try{ obj = JSON.parse(s.slice(oa, ob + 1)); }catch(e){ obj = null; }
+      if(!obj && typeof DISTILL_LLM !== "undefined" && DISTILL_LLM && DISTILL_LLM.parseJsonLoose)
+        obj = DISTILL_LLM.parseJsonLoose(s.slice(oa, ob + 1));
+    }
+    if(obj && Array.isArray(obj.facts)){
+      return {facts: obj.facts,
+        summary: (obj.summary && typeof obj.summary === "object") ? obj.summary : null,
+        entities: (obj.entities && typeof obj.entities === "object") ? obj.entities : null, why: ""};
+    }
+  }
+  var dg = parseFactArrayDiag(s);
+  return {facts: dg.arr, summary: null, entities: null, why: dg.why};
+}
+/* 账本抽取顺带产出的块梗概 → 规范化成 summarizeChunks 的结构, 直接写进
+ * checkpoint["sum_"+id], 让 summarizeChunks 走缓存分支 (省掉每块一次调用)。 */
+function normLedgerSummary(sm, chunk){
+  if(!sm || typeof sm !== "object") return null;
+  var cap = (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000;
+  var seen = String(chunk.text || "").slice(0, cap).replace(/\s+/g, "");
+  var events = (Array.isArray(sm.events) ? sm.events : []).map(function(e){
+    if(typeof e === "string") e = {event: e};
+    if(!e || typeof e !== "object") return null;
+    return {event: String(e.event || e.text || "").slice(0, 200),
+      time_marker: String(e.time_marker || ""),
+      characters: Array.isArray(e.characters) ? e.characters : (e.characters ? [e.characters] : []),
+      location: String(e.location || ""),
+      evidence: String(e.evidence || "")};
+  }).filter(function(e){ return !!(e && e.event); });
+  if(!events.length) return null;   /* 没事件就不落, 留给 summarizeChunks 兜底 */
+  events.forEach(function(e){ if(e.evidence && seen.indexOf(String(e.evidence).replace(/\s+/g, "")) < 0) e.evidence = ""; });
+  var hooks = (Array.isArray(sm.hooks) ? sm.hooks : []).map(function(h){
+    if(typeof h === "string") return {hook: h, setup_chunk: chunk.id};
+    if(h && typeof h === "object" && h.hook){ h.setup_chunk = h.setup_chunk || chunk.id; return h; }
+    return null;
+  }).filter(Boolean);
+  return {chunk_id: chunk.id, title: chunk.title || "", events: events,
+    turning_points: Array.isArray(sm.turning_points) ? sm.turning_points.slice(0, 16) : [],
+    hooks: hooks.slice(0, 16)};
+}
+
 async function extractFacts(chunk, present, digest, aliasIndex, opts){
   var cap = (typeof DISTILL_CHUNK !== "undefined" && DISTILL_CHUNK.MAX_CHARS) || 6000;
   var excerpt = String(chunk.text || "").slice(0, cap);
@@ -197,9 +252,12 @@ async function extractFacts(chunk, present, digest, aliasIndex, opts){
     {role: "system", content: sys},
     {role: "user", content: JSON.stringify(payload, null, 1)}
   ], {maxTokens: extractMaxTokens(present.length, excerpt.length), signal: opts.signal, stage: "extract"});
-  var dg = parseFactArrayDiag(r && r.content);
-  if(!dg.arr) throw new Error("抽取解析失败: " + dg.why);
-  return dg.arr;
+  var pd = extractPayloadDiag(r && r.content);
+  if(!pd.facts) throw new Error("抽取解析失败: " + pd.why);
+  /* 非索引属性: 不进 JSON/不入账, 只给本块写 checkpoint["sum_"+id] 用 */
+  try{ pd.facts._summary = pd.summary || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ pd.facts._entities = pd.entities || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return pd.facts;
 }
 
 /* 已入账事实索引摘要: 只给类型+陈述摘要供抽取去重对照, 不给引文、不作真相。
@@ -430,6 +488,7 @@ var FIELD_GUIDE = {
   forbidden_behaviors: "据出身/信念类事实归纳其绝不做的行为",
   fear_triggers: "只写事实里明确出现的恐惧触发点; 事实只有积极情绪时留空",
   anger_style: "只写事实里明确出现的发怒方式; 无则留空",
+  anger_triggers: "归纳 1-3 条红线触发事件: 什么举动会让他/她翻脸动手(如被拿把柄要挟/辱及至亲/揭伤心事) → 反应方式与强度; 只写事实里出现过的触发, 无则留空",
   joy_style: "据情感类事实归纳其喜悦的表达方式",
   grievance_style: "据情感类事实归纳其委屈与抱怨方式",
   arc_type: "据状态类事实归纳其弧光类型 (如压抑-觉醒/平弧/堕落)",
@@ -706,7 +765,36 @@ async function distillNovelLedger(chunks, characters, opts){
     return bookedHere;
   }
 
-  /* 阶段一: 逐块抽取 + 入账 (串行, 账本按时序生长, 索引摘要依赖已入账内容) */
+  /* 阶段一: 逐块抽取 + 入账。
+   * 2026-12-15 微并发: 处理第 i 块时提前发起第 i+1 块的抽取 (digest 取发起
+   * 当时的 ledger, 比串行版滞后一块 → 去重提示略损, 换取把 2–5 分钟的抽取
+   * RTT 叠起来, 串行轮次近似减半)。入账(bookFact/验真/裁判)仍按块序逐条做。 */
+  function extractChunkJob(chunk, present, digest){
+    return (async function(){
+      var raw = null, err = null;
+      for(var attempt = 0; attempt < 2 && raw === null; attempt++){
+        try{
+          raw = await extractFacts(chunk, present, digest, aliasIndex, opts);
+          if(raw === null) err = new Error("抽取输出解析失败");
+        }catch(e){ err = e; raw = null; }
+      }
+      return {raw: raw, err: err};
+    })();
+  }
+  /* 预取队列: 最多 EXTRACT_PREFETCH 个在飞 (2026-12-15: 2→3)。 */
+  var EXTRACT_PREFETCH = 3;
+  var jobs = {};
+  function prefetchFrom(start){
+    var nx = start;
+    while(Object.keys(jobs).length < EXTRACT_PREFETCH && nx < chunks.length){
+      if(jobs[nx] || checkpoint["ledger|" + chunks[nx].id]){ nx++; continue; }
+      var nchunk = chunks[nx];
+      var npresent = characters.filter(function(ch){ return countMentions(nchunk.text, ch, aliasIndex, allNames) > 0; });
+      if(!npresent.length){ nx++; continue; }
+      jobs[nx] = {ci: nx, p: extractChunkJob(nchunk, npresent, buildDigest(ledger, npresent))};
+      nx++;
+    }
+  }
   for(var ci = 0; ci < chunks.length; ci++){
     if(aborted) break;
     await waitPause();
@@ -728,13 +816,13 @@ async function distillNovelLedger(chunks, characters, opts){
       continue;
     }
     onProgress(done, total, "账本抽取 " + chunk.id + " (" + present.join("/") + ")");
-    var rawFacts = null, extractErr = null;
-    for(var attempt = 0; attempt < 2 && rawFacts === null; attempt++){
-      try{
-        rawFacts = await extractFacts(chunk, present, buildDigest(ledger, present), aliasIndex, opts);
-        if(rawFacts === null) extractErr = new Error("抽取输出解析失败");
-      }catch(e){ extractErr = e; rawFacts = null; }
-    }
+    var job = jobs[ci];
+    delete jobs[ci];
+    if(!job) job = {ci: ci, p: extractChunkJob(chunk, present, buildDigest(ledger, present))};
+    /* 预取后续块 (跳过已落盘的块); 必须在 await 本块之前发起才会真正并发 */
+    prefetchFrom(ci + 1);
+    var got = await job.p;
+    var rawFacts = got.raw, extractErr = got.err;
     if(rawFacts === null){
       /* 解析/调用两次都失败: 记账本日志跳过该块, 不阻塞全书 */
       audit.stats.skippedChunks++;
@@ -745,6 +833,8 @@ async function distillNovelLedger(chunks, characters, opts){
         String((extractErr && extractErr.message) || extractErr || "解析失败").slice(0, 48) + ", 续蒸会重试)");
       done++; continue;
     }
+    var chunkSummary = rawFacts._summary || null;
+    var chunkEntities = rawFacts._entities || null;
     if(rawFacts.salvaged) audit.stats.salvagedChunks++;
     audit.stats.extracted += rawFacts.length;
     var seqState = {n: 0};
@@ -778,6 +868,14 @@ async function distillNovelLedger(chunks, characters, opts){
      * 会让续跑把该块当已完成, 丢掉未处理的那半块事实) */
     if(!aborted){
       checkpoint[key] = {facts: bookedHere};
+      /* 抽取同一次调用已顺带产出块梗概 → 存进 sum_ 缓存, summarizeChunks 直接复用 */
+      var nsm = normLedgerSummary(chunkSummary, chunk);
+      if(nsm) checkpoint["sum_" + chunk.id] = {summary: nsm};
+      /* 抽取顺带产出的地点/物品实体 → checkpoint["wb_ent_"+id], 世界书阶段直接复用 */
+      if(chunkEntities) checkpoint["wb_ent_" + chunk.id] = {
+        locations: Array.isArray(chunkEntities.locations) ? chunkEntities.locations : [],
+        items: Array.isArray(chunkEntities.items) ? chunkEntities.items : []
+      };
       if(opts.onCheckpoint) opts.onCheckpoint(checkpoint);
     }
     done++;
@@ -846,11 +944,12 @@ async function distillNovelLedger(chunks, characters, opts){
     var gateFailures = [], details = [];
     var factCoverage = {fields: 0, mapped: 0, invalidSeq: 0};
     var stages = ["early", "mid", "late"];
-    for(var si = 0; si < stages.length; si++){
-      var st = stages[si];
-      var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
-      if(!stFacts.length) continue;
+    /* 三个阶段互不依赖 (各读自己的 stFacts), 原先串行 = 3 次 synth 排队;
+     * 改并发 (Promise.all)。结果按 stages 顺序回填, 合并优先级 (late>mid>early)
+     * 与原串行逻辑完全一致; gateFailures/details 的收集也保持一致 (含阶段失败). */
+    async function runStage(st, stFacts){
       var quotesText = stFacts.map(function(f){ return f.quote; }).join("\n");
+      var myGF = [];
       var fields = null, firstParsed = null, firstMap = null, firstInvalid = 0;
       var fieldMap = null, fieldInvalid = 0;
       for(var sAttempt = 0; sAttempt < 2 && !fields; sAttempt++){
@@ -872,21 +971,21 @@ async function distillNovelLedger(chunks, characters, opts){
              * 差别: 合成料是事实包, 剥字段不丢块证据, 只丢违规结论) */
             var guard = 0;
             while(vio && guard < 8){
-              gateFailures.push({chunk: "ledger:" + st, kind: vio.kind, field: vio.field});
+              myGF.push({chunk: "ledger:" + st, kind: vio.kind, field: vio.field});
               delete parsed[vio.field];
               vio = C.checkGates(parsed); guard++;
             }
           }
           fields = parsed; fieldMap = sf.map; fieldInvalid = sf.coverage.invalidSeq;
         }catch(e){
-          if(sAttempt === 1) gateFailures.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
+          if(sAttempt === 1) myGF.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
         }
       }
       if(!fields && firstParsed){
         /* 次稿抛错: 回落首稿剥违规字段, 不整段丢弃 (同上口径) */
         var vio2 = C.checkGates(firstParsed), guard2 = 0;
         while(vio2 && guard2 < 8){
-          gateFailures.push({chunk: "ledger:" + st, kind: vio2.kind, field: vio2.field});
+          myGF.push({chunk: "ledger:" + st, kind: vio2.kind, field: vio2.field});
           delete firstParsed[vio2.field];
           vio2 = C.checkGates(firstParsed); guard2++;
         }
@@ -905,15 +1004,28 @@ async function distillNovelLedger(chunks, characters, opts){
             fieldMap[k] = firstMap[k];
         });
       }
-      if(fields){
-        stageFields[st] = fields;
-        stageMaps[st] = fieldMap || {};
-        factCoverage.fields += Object.keys(fields).length;
-        factCoverage.mapped += Object.keys(fieldMap || {}).length;
-        factCoverage.invalidSeq += fieldInvalid;
-        details.push({fields: fields, chunkId: "ledger:" + st, md: "", stage: st});
-      }
+      return {st: st, fields: fields, fieldMap: fieldMap, fieldInvalid: fieldInvalid, gateFailures: myGF};
     }
+    var stageResults = await Promise.all(stages.map(function(st){
+      var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
+      if(!stFacts.length) return Promise.resolve(null);
+      return runStage(st, stFacts).catch(function(e){
+        return {st: st, fields: null, fieldMap: null, fieldInvalid: 0,
+          gateFailures: [{chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)}]};
+      });
+    }));
+    stageResults.forEach(function(r){
+      if(!r) return;
+      (r.gateFailures || []).forEach(function(g){ gateFailures.push(g); });
+      if(r.fields){
+        stageFields[r.st] = r.fields;
+        stageMaps[r.st] = r.fieldMap || {};
+        factCoverage.fields += Object.keys(r.fields).length;
+        factCoverage.mapped += Object.keys(r.fieldMap || {}).length;
+        factCoverage.invalidSeq += r.fieldInvalid || 0;
+        details.push({fields: r.fields, chunkId: "ledger:" + r.st, md: "", stage: r.st});
+      }
+    });
     var merged = {};
     stages.forEach(function(st2){ merged[st2] = stageFields[st2]; });
     /* 字段 -> 事实 seq 映射: 取值来源阶段 (late>mid>early) 与该阶段的映射

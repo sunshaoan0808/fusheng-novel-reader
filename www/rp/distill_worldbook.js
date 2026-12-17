@@ -37,10 +37,11 @@ var r = await DISTILL_LLM.chat([
 characters: characters,
 summaries: allText
 })}
-], {stage: "worldbook"});
+], {maxTokens: 6000, stage: "worldbook"});
 var m = r.content.match(/\{[\s\S]*\}/);
 if(!m) throw new Error("格式错误");
-var obj = JSON.parse(m[0]);
+var obj = DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]);
+if(!obj) throw new Error("格式错误");
 return {
 rules: obj.rules || [],
 locations: obj.locations || [],
@@ -133,7 +134,7 @@ var ENTITY_SYS = "你是小说世界实体抽取器。从这一段原文中抽�
 function parseEntityJson(content){
   var m = String(content || "").match(/\{[\s\S]*\}/);
   if(!m) return null;
-  try{ return JSON.parse(m[0]); }catch(e){ return null; }
+  try{ return DISTILL_LLM.parseJsonLoose ? DISTILL_LLM.parseJsonLoose(m[0]) : JSON.parse(m[0]); }catch(e){ return null; }
 }
 
 async function extractEntitiesFromChunk(chunk, opts){
@@ -141,7 +142,7 @@ async function extractEntitiesFromChunk(chunk, opts){
   var r = await DISTILL_LLM.chat([
     {role: "system", content: ENTITY_SYS},
     {role: "user", content: JSON.stringify({chunk_id: chunk.id, text: chunk.text})}
-  ], {stage: "worldbook"});
+  ], {maxTokens: 3000, stage: "worldbook"});
   var obj = parseEntityJson(r.content) || {};
   return {chunk_id: chunk.id, locations: obj.locations || [], items: obj.items || []};
 }
@@ -213,15 +214,35 @@ async function extractWorldbookFull(summaries, characters, chunks, opts){
   var base = await extractWorldbook(summaries, characters, opts);
   if(!chunks || !chunks.length) return base;
   try{
-    var perChunk = [];
-    for(var i = 0; i < chunks.length; i++){
-      if(opts.shouldAbort && opts.shouldAbort()) break;
-      while(opts.shouldPause && opts.shouldPause())
-        await new Promise(function(r){ setTimeout(r, 500); });
-      onProgress("地点/物品抽取 " + (i + 1) + "/" + chunks.length);
-      try{ perChunk.push(await extractEntitiesFromChunk(chunks[i], opts)); }
-      catch(e){ perChunk.push({chunk_id: chunks[i].id, locations: [], items: []}); }
+    /* 逐块实体抽取原先严格串行 (224 块 = 224 个 RTT 排队)。
+     * 块间独立, 改 4 路并发 + 按原块序回填; 并发可用 opts.concurrency 覆盖 (上限 6)。 */
+    var perChunk = new Array(chunks.length);
+    var conc = Math.max(1, Math.min(parseInt(opts.concurrency, 10) || 4, 6));
+    var nextIdx = 0, doneN = 0;
+    async function ew(){
+      while(true){
+        if(opts.shouldAbort && opts.shouldAbort()) return;
+        while(opts.shouldPause && opts.shouldPause())
+          await new Promise(function(r){ setTimeout(r, 500); });
+        var i = nextIdx++;
+        if(i >= chunks.length) return;
+        /* 账本抽取同一次调用顺带产出的实体 (checkpoint["wb_ent_"+id]) 优先复用:
+         * 省掉每块一次 LLM; 证据仍过 mergeEntities 的逐字验真。没有才走 LLM。 */
+        var cachedEnt = opts.checkpoint && opts.checkpoint["wb_ent_" + chunks[i].id];
+        if(cachedEnt && (Array.isArray(cachedEnt.locations) || Array.isArray(cachedEnt.items))){
+          perChunk[i] = {chunk_id: chunks[i].id, locations: cachedEnt.locations || [], items: cachedEnt.items || []};
+          doneN++;
+          continue;
+        }
+        onProgress("地点/物品抽取 " + (doneN + 1) + "/" + chunks.length);
+        try{ perChunk[i] = await extractEntitiesFromChunk(chunks[i], opts); }
+        catch(e){ perChunk[i] = {chunk_id: chunks[i].id, locations: [], items: []}; }
+        doneN++;
+      }
     }
+    var wp = [];
+    for(var wi = 0; wi < Math.min(conc, chunks.length); wi++) wp.push(ew());
+    await Promise.all(wp);
     var fullText = chunks.map(function(c){ return c.text || ""; }).join("\n");
     var merged = mergeEntities(perChunk, fullText);
     if(merged.locations.length) base.locations = merged.locations;

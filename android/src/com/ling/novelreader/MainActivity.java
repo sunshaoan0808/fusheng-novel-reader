@@ -33,6 +33,10 @@ public class MainActivity extends Activity {
     private static final int REQ_FILE_CHOOSER = 1001;
     /** P1-6: 当前页面 URL（WebViewClient.onPageStarted 维护），供 JS 桥做来源白名单校验 */
     private volatile String lastPageUrl = null;
+    /** dev 壳（仅 FLAG_DEBUGGABLE 构建）：启动时读 files/dev-url.txt 的一行 http(s) 地址，
+     *  从 dev server 加载 www（改完文件刷新即生效，不用每次重打 APK）。
+     *  release 包 FLAG_DEBUGGABLE=0，devBase 恒为 null，行为与原来完全一致。 */
+    private volatile String devBase = null;
     /** v37: Android 13+ 通知权限被拒时暂存本次通知，授权回调里补发 */
     private String pendingNotifyTitle = null;
     private String pendingNotifyText = null;
@@ -205,7 +209,10 @@ public class MainActivity extends Activity {
             String u = null;
             try { u = MainActivity.this.web != null ? MainActivity.this.web.getUrl() : null; } catch (Exception e) {}
             if (u == null) u = MainActivity.this.lastPageUrl;
-            return u != null && u.startsWith("file:///android_asset/");
+            if (u == null) return false;
+            if (u.startsWith("file:///android_asset/")) return true;
+            /* dev 壳：debug 构建且 dev-url.txt 配了地址时，同源的 dev 页也允许用桥 */
+            return MainActivity.this.devBase != null && sameOrigin(u, MainActivity.this.devBase);
         }
         /* P1#3: 单次桥调用大小上限（纵深防御）。sharePng/ndFileWrite 在解码/分配前
          * 先做廉价长度预检，避免恶意超大输入直接触发 OOM（2GB 配额检查在分配之后，拦不住）。 */
@@ -328,6 +335,14 @@ public class MainActivity extends Activity {
                     if (conn != null) { try { conn.disconnect(); } catch (Exception e) {} }
                 }
             }).start();
+        }
+        /** 长任务（蒸馏等）期间保持屏幕常亮：锁屏/息屏会让 WebView 定时器被节流、网络断流。 */
+        @JavascriptInterface
+        public void setKeepScreen(final boolean on) {
+            if(!pageAllowed()) return;
+            runOnUiThread(() -> {
+                try { if(web != null) web.setKeepScreenOn(on); } catch (Exception e) {}
+            });
         }
         @JavascriptInterface
         public void sharePng(final String base64Png, final String fileName) {
@@ -995,10 +1010,55 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 未配置 dev-url.txt 时 debug 包的默认 dev 地址；写 "off"/"assets" 可回到内置资产页。 */
+    private static final String DEFAULT_DEV_URL = "https://fusheng.claw.ssan.me/";
+
+    /** dev 壳：读 /sdcard/Android/data/<pkg>/files/dev-url.txt 的第一行（http/https）。
+     *  只认 debuggable 构建；文件不存在 → DEFAULT_DEV_URL；写 off/assets/local → 走资产页。 */
+    private String readDevUrl(){
+        try{
+            if((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return null;
+            java.io.File d = getExternalFilesDir(null);
+            java.io.File f = d == null ? null : new java.io.File(d, "dev-url.txt");
+            String line = null;
+            if(f != null && f.isFile()){
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"));
+                line = br.readLine();
+                br.close();
+                if(line != null) line = line.trim();
+            }
+            if(line == null) return DEFAULT_DEV_URL;
+            if(line.isEmpty() || line.equalsIgnoreCase("off") || line.equalsIgnoreCase("assets") || line.equalsIgnoreCase("local")) return null;
+            if(!(line.startsWith("http://") || line.startsWith("https://"))) return null;
+            return line;
+        }catch(Exception e){
+            android.util.Log.e("novelreader", "read dev-url failed", e);
+            return null;
+        }
+    }
+
+    /** 同源判定（scheme + host + port），用于 dev 壳放行自己的页面。 */
+    private static boolean sameOrigin(String a, String b){
+        try{
+            Uri x = Uri.parse(a), y = Uri.parse(b);
+            String sx = x.getScheme(), sy = y.getScheme();
+            String hx = x.getHost(), hy = y.getHost();
+            if(sx == null || sy == null || hx == null || hy == null) return false;
+            if(!sx.equalsIgnoreCase(sy) || !hx.equalsIgnoreCase(hy)) return false;
+            int p1 = x.getPort(), p2 = y.getPort();
+            if(p1 < 0) p1 = sx.equalsIgnoreCase("https") ? 443 : 80;
+            if(p2 < 0) p2 = sy.equalsIgnoreCase("https") ? 443 : 80;
+            return p1 == p2;
+        }catch(Exception e){ return false; }
+    }
+
     /** v37: 导航策略。返回 true 表示拦截（不在 WebView 内加载）。 */
     private boolean handleNavigation(String url){
         if (url == null) return true;
         if (url.startsWith("file:///android_asset/")) return false; /* 站内资产页放行 */
+        /* dev 壳（debug 构建且配了 dev-url.txt）：dev 源自身也留在 WebView 内 */
+        if (devBase != null && sameOrigin(url, devBase)) return false;
         if (url.startsWith("http://") || url.startsWith("https://")
                 || url.startsWith("mailto:") || url.startsWith("tel:")) {
             try {
@@ -1023,6 +1083,8 @@ public class MainActivity extends Activity {
          * 任何第三方 App 都无法通过 adb forward 接管页面执行 JS。 */
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
+            devBase = readDevUrl();
+            if (devBase != null) android.util.Log.i("novelreader", "DEV shell: load from " + devBase);
         }
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -1218,6 +1280,8 @@ public class MainActivity extends Activity {
             web.restoreState(savedInstanceState);
             /* v37: restoreState 不触发 onPageStarted，回填当前 URL 供桥白名单使用 */
             lastPageUrl = web.getUrl();
+        } else if (devBase != null) {
+            web.loadUrl(devBase); /* dev 壳：远端 www（热改，不用重打包） */
         } else {
             web.loadUrl("file:///android_asset/www/index.html");
         }

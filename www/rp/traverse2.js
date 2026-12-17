@@ -337,7 +337,7 @@ function isekaiPrompt(trav, worldDef){
     lines.push("重要约束：目标世界资料尚未接入，不要编造目标世界的具体人物剧情，" +
       "用开放式异世界推进——聚焦玩家当下的处境、遭遇与选择。");
   }
-  lines.push("绝不替玩家说话、行动或做决定；绝不写玩家的心理活动。");
+  lines.push("绝不替玩家说话、行动或做决定；绝不写玩家的心理活动（例外：队友/ NPC 被激怒可以动手，并可写玩家挨打的客观身体后果；还手与否留给玩家）。");
   lines.push("绝不凭空给玩家生成银钱、元宝、财物、诗稿、药物等物品/资源；随身物品只以「当前世界状态」与来源人物卡标志物为限，不得把他人信物/标志物写成玩家所有；若剧情中确实获得物品，须由已发生事件带来并写入 <ws> addItems。");
   lines.push("阶段一致性：严格遵守「你的身份」中的「目标世界阶段」与来源人物卡；同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把不同阶段的人物状态与事件并置（未给出阶段时以目标世界第一幕为默认时间锚）。");
   return lines.join("\n");
@@ -385,6 +385,32 @@ function planParty(userText, companions, lastSpeaker, opts){
   var talkMap = {};
   companions.forEach(function(c){ talkMap[c.name] = (c.talk == null)? 50: c.talk; });
   var maxN = opts.maxSpeakers || 3;
+  /* 2026-12-15 组团调度收紧 (opts.allowZero):
+   *  - 点名 (全名/去姓简称) 的人必须说, 且只让被点名的人说, 不再顺带随机拉别人齐答;
+   *  - 没点名: 各队友按自己的活跃度(0-100)独立掷骰, 总数封顶 maxN, 允许 0 人;
+   *  - 缺省(不带 allowZero) 仍是旧行为 "兜底必出 1 人", 保既有调用/测试兼容。 */
+  if(opts.allowZero){
+    var mentioned = [];
+    if(typeof RP_GROUP !== "undefined" && RP_GROUP && typeof RP_GROUP.findMentioned === "function"){
+      mentioned = RP_GROUP.findMentioned(userText, names);
+    } else if(userText){
+      names.forEach(function(nm){ if(userText.indexOf(nm) >= 0) mentioned.push(nm); });
+      if(!mentioned.length) names.forEach(function(nm){
+        var sh = nm.length > 1 ? nm.slice(1) : nm;
+        if(sh.length >= 2 && userText.indexOf(sh) >= 0 && names.filter(function(x){ return x.indexOf(sh) >= 0; }).length === 1) mentioned.push(nm);
+      });
+    }
+    if(mentioned.length) return mentioned.slice(0, 3);
+    var out = [];
+    for(var pi = 0; pi < names.length && out.length < maxN; pi++){
+      var pn = names[pi];
+      if(pn === lastSpeaker) continue; /* 不连庄 */
+      var tv = talkMap[pn] == null ? 50 : talkMap[pn];
+      tv = Math.max(0, Math.min(100, tv));
+      if(Math.random() * 100 < tv) out.push(pn);
+    }
+    return out;
+  }
   if(typeof RP_GROUP !== "undefined" && RP_GROUP && RP_GROUP.planSpeakers){
     return RP_GROUP.planSpeakers(userText, names, talkMap, lastSpeaker, {maxSpeakers: maxN});
   }
@@ -396,7 +422,7 @@ function partyPrompt(trav){
   return "「组团穿越」\n" +
     "1. 队友是独立角色：按各自人设自主发言、行动，互相拌嘴、互相照应，像真正的同伴。\n" +
     "2. 玩家可以直接点名指挥某位队友（如「宝钗你去看看」），被点名的队友优先响应。\n" +
-    "3. 绝不替玩家说话、行动或做决定；绝不写玩家的心理活动。\n" +
+    "3. 绝不替玩家说话、行动或做决定；绝不写玩家的心理活动（例外：队友/ NPC 被激怒可以动手，并可写玩家挨打的客观身体后果；还手与否留给玩家）。\n" +
     "4. 队友不知道自己是 NPC，对世界的变化按自身逻辑做出真实反应。";
 }
 /* 小队：nd_travparty_<travId>，JSON 数组 [{name, runId, cardId}]，上限 3 个队友 */
@@ -404,6 +430,78 @@ var PARTY_PRE = "nd_travparty_";
 function getCompanions(travId){
   try { return JSON.parse(lsGet(PARTY_PRE + travId)) || []; }
   catch(e){ return []; }
+}
+/* 肉身穿越预设人设（2026-12-15）: 男性, 古风/古代世界通用; 点 chip 填满十项字段 (仍可手改/重随)。
+ * 现代题材的世界请改勾「现代人直穿」。 */
+var IDENT_PRESETS = [
+    {label: "落魄书生 · 沈砚", d: {name: "沈砚", gender: "男", age: "二十二三岁",
+      looks: "清瘦高挑，面色偏白，一袭洗得发白的青布直裰，袖口磨出毛边，眉心有一颗小痣。",
+      origin: "江南寒门，父亲是屡试不第的老秀才，家中只剩半箱残书和三百文钱。",
+      traits: "嘴笨心细，一身读书人的酸气里带着股拗劲；遇事先看再问，不肯轻易低头。",
+      talent: "写得一手端正小楷，记性好，能拆八股破题，也懂些账目与算学。",
+      items: ["青布直裰", "半部残破的《论语》", "松烟墨半锭", "毛笔两支", "三百文铜钱"],
+      situation: "进京赶考途中盘缠耗尽，眼下寄住在城里一间柴房，靠替书铺抄书糊口。",
+      hooks: ["书铺掌柜的女儿总来送饭，眼神有些不一样", "袖中还揣着半封没敢寄出的家书"]}},
+    {label: "市井游医 · 陈拾", d: {name: "陈拾", gender: "男", age: "三十上下",
+      looks: "中等身量，黑瘦精干，腰里常年挂一只磨得发亮的旧药囊，右耳缺了一小块。",
+      origin: "祖传的走街郎中，父亲死在疫年，跟着开棺材铺的舅父认的药。",
+      traits: "嘴贫，见人说人话；看人先看气色，收钱看良心，喝起酒来话就更多。",
+      talent: "认草药、会正骨拔罐、能开方子，也识得几种常见的毒。",
+      items: ["旧药囊", "捣药杵", "艾草半包", "银针一囊", "碎银两小块"],
+      situation: "背着药囊进城讨生活，正愁找不到落脚处，听说这地方缺个大夫。",
+      hooks: ["城南棺材铺的舅父托人捎话，说有桩怪病要他去看看", "城中药铺的掌柜骂他是野郎中"]}},
+    {label: "江湖镖师 · 秦燎", d: {name: "秦燎", gender: "男", age: "二十八九岁",
+      looks: "阔肩宽背，皮肤晒得黑，左眉一道旧疤，手掌全是厚茧，短打裹腿，腰挎一把短刀。",
+      origin: "西北边镇镖局出身，走南闯北，见过血也见过场面。",
+      traits: "寡言，讲义气，脾气上来谁也劝不住；认路、记仇，也记恩。",
+      talent: "会骑马、使单刀，懂些拳脚路数，寻常三两个汉子近不了身；酒量好，熬夜赶路不在话下。",
+      items: ["短刀", "干粮半袋", "旧皮水囊", "镖局腰牌", "五两碎银"],
+      situation: "押镖路上与队伍走散，带着刀和半袋干粮，刚进这地方，人生地不熟。",
+      hooks: ["原本押的那批货丢了，得设法找回来", "镖局对头的人似乎也在这地界"]}},
+    {label: "茶楼跑堂 · 李三添", d: {name: "李三添", gender: "男", age: "十八九岁",
+      looks: "个子不高，瘦而灵活，一脸机灵相，蓝布短褂，肩上搭一条汗巾。",
+      origin: "城中茶楼里长大的孤儿，被老掌柜收留，吃的是百家茶客的剩饭。",
+      traits: "眼观六路，爱听闲话，胆子不大但心热，嘴甜得能把死人说活。",
+      talent: "记性好，客人名号、茶账、各路门道都过耳不忘；会学舌，三教九流的话都能接上两句。",
+      items: ["铜壶", "粗布汗巾", "竹茶筹", "几十文铜钱"],
+      situation: "今日照旧在茶楼里招呼客人，眼睛却留意着哪桌的话头值得听。",
+      hooks: ["哪家老爷、哪位娘子常来，他都门儿清", "欠了后巷王婆子一份人情"]}},
+    {label: "衙门捕快 · 周正", d: {name: "周正", gender: "男", age: "二十四五岁",
+      looks: "身量结实，腰佩铁尺，一身洗得干净的皂衣，眉眼周正，走路带风。",
+      origin: "县城衙门快手，父亲是老吏员，自小在衙门后院长大。",
+      traits: "识规矩也懂变通，嘴上油滑，办起正事不含糊；疑心重，不信空口的话。",
+      talent: "会拿人、验伤、寻迹，认得三教九流，能听懂两句刑名行话，腿脚硬。",
+      items: ["铁尺", "腰牌", "牌票一张", "铜钱一串", "火折子"],
+      situation: "奉命独自来此公干，揣着牌票与一点盘缠，正琢磨该从哪儿问起。",
+      hooks: ["上头交代的是桩不便声张的差事", "衙门里有人看他不顺眼，正等他出错"]}},
+    {label: "老账房 · 孙守拙", d: {name: "孙守拙", gender: "男", age: "四十五六岁",
+      looks: "干瘦，背微驼，一双三角眼精明，灰布长衫洗得发亮，指节上沾着经年的墨迹。",
+      origin: "做了一辈子账房，换过几家乡绅门第，没成家，也没攒下什么。",
+      traits: "谨慎、抠算，话少但句句在点上；对人客气，心里把谁都得记上一笔。",
+      talent: "打得一手好算盘，账目过眼不忘，会写契据、认笔迹，知道不少主家的隐秘。",
+      items: ["乌木算盘", "旧账册", "毛笔与墨盒", "铜钱一串", "老花镜"],
+      situation: "受雇来到此地查一笔旧账，住在一间小客栈里，手边的账册还差一半没核。",
+      hooks: ["旧账里有一笔说不清去向的银子", "主家少爷待他客气得过了头"]}}
+];
+function identPresetsHTML(){
+  return '<div class="hint" style="margin:6px 0 4px">预设人设（男性，古风通用）—— 点一下填满十项字段，之后仍可手改/重随</div>'
+    + '<div class="povrow">' + IDENT_PRESETS.map(function(p, ix){
+        return '<button type="button" class="povchip" onclick="RP_TRAVERSE2.applyIdentPreset(' + ix + ')">' + p.label + '</button>';
+      }).join("") + '</div>';
+}
+function applyIdentPreset(ix){
+  var p = IDENT_PRESETS[ix]; if(!p) return;
+  var d = {};
+  Object.keys(p.d).forEach(function(k){ d[k] = Array.isArray(p.d[k]) ? p.d[k].slice() : p.d[k]; });
+  d.modern = false;
+  window._idtDraft = d;
+  try{
+    if(typeof fillIdtForm === "function") fillIdtForm(d);
+    else if(window.fillIdtForm) window.fillIdtForm(d);
+    var cb = document.getElementById && document.getElementById("idModern"); if(cb) cb.checked = false;
+    var wz = document.getElementById && document.getElementById("idWish"); if(wz) wz.value = p.label;
+    if(typeof rpToast === "function") rpToast("已填入预设：" + p.label + "（可再改）");
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fusheng]", e && e.message || e); }
 }
 function addCompanion(travId, cardRef){
   cardRef = cardRef || {};
@@ -442,6 +540,7 @@ return {
   isekaiSession: isekaiSession, isekaiPrompt: isekaiPrompt,
   /* P3 */
   planParty: planParty, partyPrompt: partyPrompt,
+  IDENT_PRESETS: IDENT_PRESETS, identPresetsHTML: identPresetsHTML, applyIdentPreset: applyIdentPreset,
   addCompanion: addCompanion, removeCompanion: removeCompanion, getCompanions: getCompanions, updateCompanion: updateCompanion,
 };
 })();

@@ -18,7 +18,8 @@ function getChapterIdx(){
 }
 function setChapterIdx(i){
   try{
-    if(i < 0) localStorage.removeItem(chapterKey());
+    /* 2026-12-16: -1=默认(按第1章防剧透, 删键); -2=全书综合(显式存 -2); >=0=锁到该章 */
+    if(i === -1) localStorage.removeItem(chapterKey());
     else localStorage.setItem(chapterKey(), String(i));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   updateChapterBadge();
@@ -33,7 +34,7 @@ function updateChapterBadge(){
   try{
     var idx = getChapterIdx();
     var secs = getSections();
-    var label = idx >= 0 && secs[idx] ? ("第" + (idx+1) + "章") : "";
+    var label = idx === -2 ? "全书" : (idx >= 0 && secs[idx] ? ("第" + (idx+1) + "章") : "");
     ["chapter_badge"].forEach(function(id){
       var el = document.getElementById(id);
       if(el) el.textContent = label;
@@ -41,10 +42,10 @@ function updateChapterBadge(){
     /* 顶栏徽标 */
     var hb = document.getElementById("chapter_hbadge");
     if(hb){
-      if(label && secs[idx]){
+      if(label){
         hb.style.display = "";
         hb.textContent = "📖 " + label;
-        hb.title = secs[idx].title || "";
+        hb.title = (idx >= 0 && secs[idx]) ? (secs[idx].title || "") : "拥有完整原著知识";
       }else hb.style.display = "none";
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -67,12 +68,15 @@ function updateChapterBadge(){
     <h2 class="sec">📖 章节进度</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px;line-height:1.8">
       选择后，角色只知道该章节及之前发生的事，对之后剧情一无所知。<br>
-      选"全部（无限制）"则角色拥有完整原著知识。<br>
+      不选（默认）= 按第 1 章防剧透；选"全书综合（无限制）"则角色拥有完整原著知识。<br>
       有人生阶段数据的角色（如林远），阶段会随章节自动切换；在聊天设置里手动选段可锁定，不再跟随。
     </div>
-    <div class="card" style="padding:6px">
+    <div class="card" style="padding:6px;display:grid;gap:6px">
       <button class="ditem" onclick="setChapterIdx(-1);chapterPicker()" style="width:100%">
-        ${icon("bookmark")} 全部（无限制） ${cur<0?'<span style="margin-left:auto;color:var(--gold)">✓</span>':""}
+        ${icon("bookmark")} 默认（按第 1 章防剧透） ${cur === -1 ? '<span style="margin-left:auto;color:var(--gold)">✓</span>' : ""}
+      </button>
+      <button class="ditem" onclick="setChapterIdx(-2);chapterPicker()" style="width:100%">
+        ${icon("bookmark")} 全书综合（无限制） ${cur === -2 ? '<span style="margin-left:auto;color:var(--gold)">✓</span>' : ""}
       </button>
     </div>
     <div style="display:grid;gap:8px;margin-top:8px">` +

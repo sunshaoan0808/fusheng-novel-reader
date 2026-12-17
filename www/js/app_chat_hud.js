@@ -443,8 +443,57 @@ function parsePlainOptCard(text){
   var full = s.slice(off);
   return {intro: intro, options: items, tips: tips, full: full};
 }
+/* 2026-12-17 酒馆「可点击的选择框」协议:
+ * <roleplay_options> ``` 标题: 内容  ``` </roleplay_options>
+ * 返回 {options:[内容...], titles:[标题...]}；点击仍发送 content，标题仅展示。 */
+function parseRoleplayCard(text){
+  var str = String(text || "");
+  var m = str.match(/<roleplay_options\b[^>]*>([\s\S]*?)(?:<\/roleplay_options>|$)/i);
+  if(!m) return null;
+  var block = String(m[1]);
+  var lines = block.split(/\r?\n/);
+  var opts = [], titles = [], fences = 0, cursor = 0, blockEnd = block.length, evilCount = 0;
+  for(var i = 0; i < lines.length; i++){
+    var rawLine = lines[i], lineStart = cursor;
+    cursor += rawLine.length + 1;
+    var ln = String(rawLine).trim();
+    if(!ln || /^---+$/.test(ln)) continue;
+    if(/^```/.test(ln)){ fences++; if(fences >= 2){ blockEnd = Math.min(cursor, block.length); break; } continue; }
+    /* 未闭合时模型常把 <摘要>/<p> 接在代码块后, 遇到任何标签行立即止步, 不把摘要当选项 */
+    if(/^</.test(ln)){ blockEnd = lineStart; break; }
+    var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
+    if(!mm) continue;
+    var rawTitle = String(mm[1] || "").replace(/\*\*/g, "").trim();
+    if(/^(?:【邪恶】|【邪恶响应】|😈)/.test(rawTitle)) evilCount++;
+    var title = rawTitle.replace(/^(?:【[^】]+】\s*)+/, "").replace(/^😈\s*/, "").replace(/<user>/gi, "我").trim();
+    if(!title) title = "邪恶响应";
+    var content = String(mm[2] || "").replace(/\*\*/g, "").trim()
+      .replace(/^\$\{([\s\S]*)\}$/, "$1")
+      .replace(/^「([\s\S]*)」$/, "$1")
+      .replace(/<user>/gi, "我");
+    if(!title || !content) continue;
+    titles.push(title); opts.push(content);
+    if(opts.length >= 6){ blockEnd = Math.min(cursor, block.length); break; }
+  }
+  if(opts.length < 2) return null;
+  var full = /<\/roleplay_options>/i.test(m[0]) ? m[0]
+    : str.slice(m.index, m.index + (m[0].length - block.length) + blockEnd);
+  return {intro: "", options: opts, titles: titles, tips: "", full: full, evilCount: evilCount};
+}
+/* roleplay 包选项质量门：缺失/数量/字数/邪恶标记任一不合格 → 返回原因码，后台补生成或重写一次。 */
+function roleplayOptIssue(card){
+  if(!card || !card.options || !card.options.length) return "missing";
+  var n = card.options.length;
+  if(n < 4 || n > 6) return "count";
+  var sum = 0;
+  for(var i = 0; i < n; i++) sum += String(card.options[i] || "").length;
+  if(sum < 100 || sum > 200) return "length";
+  if((card.evilCount || 0) !== 1) return "evil";
+  return "";
+}
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
+    || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(text) : null)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
 /* 换一批的结果回灌：只替换同一条消息里的选项块，正文原样保留。
@@ -459,9 +508,11 @@ function optShuffleApplyContent(content, newFull){
 function optCardHTML(card, active, idx){
   var nums = ["壹","贰","叁","肆","伍","陆"];
   var btns = card.options.map(function(o, i){
+    var tt = (card.titles && card.titles[i]) ? `<strong class="opttitle">${esc(card.titles[i])}</strong>` : "";
+    var lab = `<span class="optmain">${tt}<span class="optbody">${esc(o)}</span></span>`;
     return active
-      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></button>`
-      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></div>`;
+      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span>${lab}</button>`
+      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span>${lab}</div>`;
   }).join("");
   /* 换一批只在「当前决策点」的活动卡片上出现（历史卡片点了也接不上剧情）。
    * 生成中按钮保持禁用：重渲染时也按同一个锁状态画，防止连点。 */
@@ -503,7 +554,7 @@ window.shuffleOpts = async function(idx, btn){
   try{
     if(typeof RP_NET === "undefined" || !RP_NET.complete) throw new Error("RP_NET missing");
     var r = await RP_NET.complete(cfg,
-      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options),
+      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options, rcfg.optPack || "native", !!rcfg.optEvilAdult),
       Math.max(0.7, Number(rcfg.temperature) || 0.9), null, {maxTokens: 400, tag: "optshuffle"});
     var nc = parseAnyOptCard(r);
     if(!nc) throw new Error("no option card");
