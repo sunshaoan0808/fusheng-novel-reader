@@ -944,7 +944,7 @@ var OPT_MOODS = {
   casual: "氛围要求: 选项要轻松日常, 可以搞笑、摸鱼。",
   flirty: "氛围要求: 选项要暧昧拉扯, 多给心动和试探的走向。",
 };
-function roleplayOptCardsInstr(count, mood){
+function roleplayOptCardsInstr(count, mood, evilAdult){
   /* 酒馆「可点击的选择框」协议: <roleplay_options> + ``` + 标题: 内容 行。
    * 文本为浮生自写(不复制原资源 prompt), 兼容其协议与 4-6 个选项/总 100-200 字约束;
    * 2026-12-17 世界观硬约束: 低武/历史/现实禁超自然, 东方禁西幻, 邪恶来自人心而非玄幻。 */
@@ -962,12 +962,14 @@ function roleplayOptCardsInstr(count, mood){
     "世界观约束(硬性): 只能使用当前作品已有的设定与力量等级, 不得跨题材引入作品没有的超自然体系; 低武/历史/现实题材不得出现幽灵、法术、超能力、玄幻、系统、魔法、红光、黑气等超自然现象; 东方作品不得出现西幻的恶魔契约、魔法阵、龙、精灵、吸血鬼、克苏鲁等元素; 只有当前作品本身明确存在相应设定时才可使用; " +
     "内容要接续当前剧情并符合角色人设, 动作主语用“我”（玩家）第一人称或其他角色第三人称, 不要写 <user> 占位符; " +
     "选项方向要分散, 可轮换这些叙事手法: 普通推进、跳过场景、冲突升级、意料之外但逻辑成立、另一角色视角、社交媒体/舆论、利用场景物件、突转、暧昧推进; " +
-    "其中必须且只能有 1 个邪恶响应选项(标题不要写类型名): 严格遵守上面的世界观约束, 在作品已有设定内给出荒诞邪恶、黑色幽默的剧情发展, 并与其他选项风格明显不同。低武/历史/现实题材里, 邪恶只能来自人物的恶念与算计(如挑拨离间、栽赃嫁祸、借刀杀人、趁火打劫、落井下石、羞辱、诱使堕落、损人不利己), 不得用幽灵、法术、超能力或玄幻兜底; 修真/仙侠等本身有超自然体系的作品可用本世界术法, 但仍不得引入西幻; 邪恶选项要明显缺德或恶意, 但仍是可执行的剧情动作; " +
+    (evilAdult
+      ? "其中必须且只能有 1 个邪恶响应选项(标题不要写类型名): 严格符合上面的世界观约束; 只有在当前场景已有成年关系或暧昧/成人向语境、且所有出场角色均为成年人时才走成人向: 给出带有情欲张力、占有欲或越界诱惑的邪恶走向(可暗示欲望、试探性的身体接触与逾矩邀请), 保留黑色幽默与人物算计, 不得涉及未成年人或非自愿性暴力; 若当前场景没有成人向语境或角色未成年, 必须回退为普通邪恶响应(人物恶念算计/黑色幽默)。低武/历史/现实题材里不得用幽灵、法术、超能力或玄幻兜底; 修真/仙侠可用本世界术法, 但仍不得引入西幻; 邪恶选项要明显缺德或恶意, 但仍是可执行的剧情动作; "
+      : "其中必须且只能有 1 个邪恶响应选项(标题不要写类型名): 严格遵守上面的世界观约束, 在作品已有设定内给出荒诞邪恶、黑色幽默的剧情发展, 并与其他选项风格明显不同。低武/历史/现实题材里, 邪恶只能来自人物的恶念与算计(如挑拨离间、栽赃嫁祸、借刀杀人、趁火打劫、落井下石、羞辱、诱使堕落、损人不利己), 不得用幽灵、法术、超能力或玄幻兜底; 修真/仙侠等本身有超自然体系的作品可用本世界术法, 但仍不得引入西幻; 邪恶选项要明显缺德或恶意, 但仍是可执行的剧情动作; ") +
     "不要全部写成顺从、讨好、缓和, 玩家踩到对方底线且未补救时不要给立刻原谅的选项; " + moodLine +
     "除 <roleplay_options> 块外不要输出多余包裹。";
 }
-function optCardsInstr(count, mood, pack){
-  if(pack === "roleplay") return roleplayOptCardsInstr(count, mood);
+function optCardsInstr(count, mood, pack, evilAdult){
+  if(pack === "roleplay") return roleplayOptCardsInstr(count, mood, evilAdult);
   count = Math.min(6, Math.max(2, parseInt(count) || 4));
   var lines = OPT_NUM_EMOJI.slice(0, count).map(function(e, i){
     return e + " {选项" + OPT_NUM_CN[i] + "}";
@@ -1727,7 +1729,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   b.stats.hasWorldsim = !!wsText;   // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!dirText;
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   /* Tier1 接线：结构化状态区块指令（RP_WIRING，可在接线层停用） */
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi = RP_WIRING.instruction(); if(_wi) b.messages[0].content += "\n\n" + _wi; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2031,7 +2033,7 @@ async function regenerate(runId, name, opts){
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
   }, budgetRe);
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi2 = RP_WIRING.instruction(); if(_wi2) b.messages[0].content += "\n\n" + _wi2; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -2325,7 +2327,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(_wd) b.messages[0].content += "\n\n" + _wd;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi3 = RP_WIRING.instruction(); if(_wi3) b.messages[0].content += "\n\n" + _wi3; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -2699,7 +2701,7 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 剧情选项卡: 与单聊/群聊一致, 由 RP 设置里的选项开关控制 */
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi4 = RP_WIRING.instruction(); if(_wi4) b.messages[0].content += "\n\n" + _wi4; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }

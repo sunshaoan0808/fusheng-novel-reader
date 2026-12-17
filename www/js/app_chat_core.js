@@ -38,7 +38,7 @@ const getCfg = ()=>{ let c={}; try{ c=JSON.parse(localStorage.getItem(CFG_KEY))|
 /* U7: 写失败要回传给调用方（返回 true/false），不能吞掉后让上层报成功 */
 const saveCfg = (c)=>{ try{ localStorage.setItem(CFG_KEY, JSON.stringify(c)); if(typeof LLM!=="undefined" && !LLM.syncChat(c)) throw new Error("sync failed"); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，API 配置未保存" : "API 配置保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryModel:"",
-  temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", optPack:"native", ttsAuto:false, ttsMode:"all", typewriter:true,
+  temperature:0.9, topP:1, ooc:true, preset:"classic", optCards:true, optCount:4, optMood:"none", optPack:"native", optEvilAdult:false, ttsAuto:false, ttsMode:"all", typewriter:true,
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
   apex:true,
   /* 场景自动配图（2026-12-15）：默认开，每幕（出现场景卡就配）；mode=turns 时每 N 轮配一次 */
