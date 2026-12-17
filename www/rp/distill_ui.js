@@ -3554,7 +3554,7 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
         html += `<div style="font-size:calc(13px * var(--fs));color:var(--danger);margin-top:4px">未完成：${esc(r.error || r.status)}</div>`;
       }
       (r.issues || []).forEach(function(iss, ii){
-        html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px">• [${iss.severity}] ${esc(iss.desc)}</div>`;
+        html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint);margin-top:4px">• [${esc(iss.severity)}] ${esc(iss.desc)}</div>`;
         html += `<div style="margin:2px 0 8px"><button class="btn" data-dact="auditFix" data-did="${escA(id)}" data-dname="${escA(name)}" data-didx="${ii}">按此修订</button></div>`;
       });
       if((r.pass !== null) && !(r.issues || []).length) html += `<div style="font-size:calc(13px * var(--fs));color:var(--ink-faint)">无问题</div>`;
