@@ -310,7 +310,7 @@ window.generateRelationChronicle = function () {
   var fname = "关系编年史_" + relChronFileSafe(name) + "_" + relChronStamp(Date.now()) + ".md";
   try { window.__relChronLast = { fileName: fname, markdown: doc.markdown }; } catch (e) { /* ignore */ }
   relChronDownload(fname, doc.markdown);
-  if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">已生成并开始下载：${esc(fname)}（初遇 ${doc.chapters.chujian} · 升温 ${doc.chapters.shengwen} · 转折 ${doc.chapters.zhuanzhe} · 对白摘引 ${doc.quotes} 条）</div>`;
+  if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">已生成并开始下载：${esc(fname)}（初遇 ${escH(doc.chapters.chujian)} · 升温 ${escH(doc.chapters.shengwen)} · 转折 ${escH(doc.chapters.zhuanzhe)} · 对白摘引 ${escH(doc.quotes)} 条）</div>`;
   if (typeof rpToast === "function") rpToast("编年史已生成");
   return { ok: true, sparse: false, fileName: fname, markdown: doc.markdown };
 };
