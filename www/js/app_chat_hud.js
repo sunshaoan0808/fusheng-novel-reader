@@ -415,8 +415,34 @@ function parsePlainOptCard(text){
   var full = s.slice(off);
   return {intro: intro, options: items, tips: tips, full: full};
 }
+/* 2026-12-17 酒馆「可点击的选择框」协议:
+ * <roleplay_options> ``` 标题: 内容  ``` </roleplay_options>
+ * 返回 {options:[内容...], titles:[标题...]}；点击仍发送 content，标题仅展示。 */
+function parseRoleplayCard(text){
+  var str = String(text || "");
+  var m = str.match(/<roleplay_options\b[^>]*>([\s\S]*?)(?:<\/roleplay_options>|$)/i);
+  if(!m) return null;
+  var lines = String(m[1]).split(/\r?\n/);
+  var opts = [], titles = [];
+  for(var i = 0; i < lines.length; i++){
+    var ln = String(lines[i]).trim();
+    if(!ln || /^```/.test(ln) || /^---+$/.test(ln)) continue;
+    var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
+    if(!mm) continue;
+    var title = String(mm[1] || "").replace(/\*\*/g, "").trim();
+    var content = String(mm[2] || "").replace(/\*\*/g, "").trim()
+      .replace(/^\$\{([\s\S]*)\}$/, "$1")
+      .replace(/^「([\s\S]*)」$/, "$1");
+    if(!title || !content) continue;
+    titles.push(title); opts.push(content);
+    if(opts.length >= 6) break;
+  }
+  if(opts.length < 2) return null;
+  return {intro: "", options: opts, titles: titles, tips: "", full: m[0]};
+}
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
+    || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(text) : null)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
 /* 换一批的结果回灌：只替换同一条消息里的选项块，正文原样保留。
@@ -431,9 +457,11 @@ function optShuffleApplyContent(content, newFull){
 function optCardHTML(card, active, idx){
   var nums = ["壹","贰","叁","肆","伍","陆"];
   var btns = card.options.map(function(o, i){
+    var tt = (card.titles && card.titles[i]) ? `<strong class="opttitle">${esc(card.titles[i])}</strong>` : "";
+    var lab = `<span class="optmain">${tt}<span class="optbody">${esc(o)}</span></span>`;
     return active
-      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></button>`
-      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span><span>${esc(o)}</span></div>`;
+      ? `<button class="optbtn" onclick="event.stopPropagation();pickOption(${jq(idx)},${jq(i)})"><span class="onum">${nums[i]||""}</span>${lab}</button>`
+      : `<div class="optbtn off"><span class="onum">${nums[i]||""}</span>${lab}</div>`;
   }).join("");
   /* 换一批只在「当前决策点」的活动卡片上出现（历史卡片点了也接不上剧情）。
    * 生成中按钮保持禁用：重渲染时也按同一个锁状态画，防止连点。 */
@@ -475,7 +503,7 @@ window.shuffleOpts = async function(idx, btn){
   try{
     if(typeof RP_NET === "undefined" || !RP_NET.complete) throw new Error("RP_NET missing");
     var r = await RP_NET.complete(cfg,
-      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options),
+      optShuffleMessages(body, count, rcfg.optMood || "none", oc.options, rcfg.optPack || "native"),
       Math.max(0.7, Number(rcfg.temperature) || 0.9), null, {maxTokens: 400, tag: "optshuffle"});
     var nc = parseAnyOptCard(r);
     if(!nc) throw new Error("no option card");

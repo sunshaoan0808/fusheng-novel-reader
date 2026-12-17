@@ -33,7 +33,7 @@ const ctx = { console };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/escutil.js", "utf8"), ctx);
 vm.runInContext("var esc = escH;", ctx);
-["parseOptCard", "parseSuotCard", "parsePlainOptCard", "parseAnyOptCard",
+["parseOptCard", "parseSuotCard", "parsePlainOptCard", "parseRoleplayCard", "parseAnyOptCard",
  "optShuffleApplyContent", "optCardHTML"].forEach((n) => {
   const s = extract(appSrc, n);
   vm.runInContext(s, ctx);
@@ -46,6 +46,7 @@ if(em && cnm && mm){
   vm.runInContext("var OPT_NUM_EMOJI = " + em[1] + ";", ctx);
   vm.runInContext("var OPT_NUM_CN = " + cnm[1] + ";", ctx);
   vm.runInContext("var OPT_MOODS = " + mm[1] + ";", ctx);
+  vm.runInContext(extract(chatSrc, "roleplayOptCardsInstr"), ctx);
   vm.runInContext(extract(chatSrc, "optCardsInstr"), ctx);
 }
 vm.runInContext(extract(plotSrc, "optShuffleMessages"), ctx);
@@ -144,6 +145,28 @@ t("换一批请求要求别重复", msgs[1].content.indexOf("旧甲") >= 0 && ms
 t("换一批请求带选项格式", msgs[1].content.indexOf("<small>") >= 0 && msgs[1].content.indexOf("3 个行动选项") >= 0);
 const longMsgs = E(`optShuffleMessages("长".repeat(5000), 4, "none", [])`);
 t("换一批 prompt 截断超长正文", longMsgs[1].content.length < 3000);
+
+/* ---------- 酒馆选择框协议 <roleplay_options> ---------- */
+const E2 = E;
+const rpRaw = "剧情结束。<roleplay_options>\n```\n抓住她手腕: ${伸手扣住她腕子，逼她抬头}\n退到门口: 「我就在这儿听着。」\n```\n</roleplay_options>";
+const rpc = E2(`parseRoleplayCard(${JSON.stringify(rpRaw)})`);
+t("roleplay_options 解析标题+内容", rpc && rpc.options.length === 2 && rpc.titles.length === 2
+  && rpc.titles[0] === "抓住她手腕" && rpc.options[0].indexOf("伸手扣住") === 0
+  && rpc.options[1] === "我就在这儿听着。" && rpc.full.indexOf("<roleplay_options>") >= 0);
+const rpAny = E2(`parseAnyOptCard(${JSON.stringify(rpRaw)})`);
+t("parseAnyOptCard 接住 roleplay_options", rpAny && rpAny.options.length === 2);
+const rpHtml = E2(`optCardHTML(${JSON.stringify(rpc)}, true, 0)`);
+t("roleplay 菜单渲染标题与内容", rpHtml.indexOf("opttitle") >= 0 && rpHtml.indexOf("抓住她手腕") >= 0 && rpHtml.indexOf("optbody") >= 0);
+const rpBad = E2(`parseRoleplayCard("<roleplay_options>只有一行</roleplay_options>")`);
+t("roleplay_options 少于 2 项不成卡", rpBad === null);
+const rpNoClose = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n```\n甲: 动作一\n乙: 动作二")})`);
+t("roleplay_options 缺闭合仍可解析", rpNoClose && rpNoClose.options.length === 2);
+const rpIns = E2(`optCardsInstr(4, "none", "roleplay")`);
+t("roleplay 指令带协议与标题内容格式", rpIns.indexOf("<roleplay_options>") >= 0 && rpIns.indexOf("短标题") >= 0 && rpIns.indexOf("<small>") < 0);
+const natIns = E2(`optCardsInstr(4, "none", "native")`);
+t("native 指令保持原版 small", natIns.indexOf("<small>") >= 0 && natIns.indexOf("<roleplay_options>") < 0);
+const rpMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay")`);
+t("roleplay 换一批保留协议", rpMsgs[1].content.indexOf("<roleplay_options>") >= 0);
 
 console.log(`\noptcards_parse2: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

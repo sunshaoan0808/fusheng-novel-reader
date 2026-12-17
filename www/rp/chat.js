@@ -944,7 +944,27 @@ var OPT_MOODS = {
   casual: "氛围要求: 选项要轻松日常, 可以搞笑、摸鱼。",
   flirty: "氛围要求: 选项要暧昧拉扯, 多给心动和试探的走向。",
 };
-function optCardsInstr(count, mood){
+function roleplayOptCardsInstr(count, mood){
+  /* 酒馆「可点击的选择框」协议: <roleplay_options> + ``` + 标题: 内容 行。
+   * 文本为浮生自写(不复制原资源 prompt), 兼容其协议与 4-6 个选项/总 100-200 字约束。 */
+  var n = parseInt(count) || 4;
+  n = Math.min(6, Math.max(4, n));
+  var moodLine = OPT_MOODS[mood] ? OPT_MOODS[mood] + " " : "";
+  return "【剧情选项·酒馆选择框】每次回复剧情结束后, 在末尾输出如下 <roleplay_options> 块(开头结尾的三个反引号围栏):\n" +
+    "<roleplay_options>\n" +
+    "```\n" +
+    "{短标题}: {动作内容}\n" +
+    "...\n" +
+    "```\n" +
+    "</roleplay_options>\n" +
+    "要求: 给出 " + n + " 个选项(所有选项合计约 100-200 个中文字), 每行一个 \"短标题: 动作内容\"; 标题按内容自拟, 不要直接写类型名, 各选项的标题和内容都必须彼此不同; " +
+    "内容要接续当前剧情并符合角色人设, 动作主语用 <user> 第一人称或其他角色第三人称; " +
+    "选项方向要分散, 可轮换这些叙事手法: 普通推进、跳过场景、冲突升级、意料之外但逻辑成立、另一角色视角、社交媒体/舆论、利用场景物件、突转、暧昧推进; " +
+    "不要全部写成顺从、讨好、缓和, 玩家踩到对方底线且未补救时不要给立刻原谅的选项; " + moodLine +
+    "除 <roleplay_options> 块外不要输出多余包裹。";
+}
+function optCardsInstr(count, mood, pack){
+  if(pack === "roleplay") return roleplayOptCardsInstr(count, mood);
   count = Math.min(6, Math.max(2, parseInt(count) || 4));
   var lines = OPT_NUM_EMOJI.slice(0, count).map(function(e, i){
     return e + " {选项" + OPT_NUM_CN[i] + "}";
@@ -1704,7 +1724,7 @@ async function send(runId, name, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   b.stats.hasWorldsim = !!wsText;   // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!dirText;
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
   /* Tier1 接线：结构化状态区块指令（RP_WIRING，可在接线层停用） */
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi = RP_WIRING.instruction(); if(_wi) b.messages[0].content += "\n\n" + _wi; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2008,7 +2028,7 @@ async function regenerate(runId, name, opts){
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
   }, budgetRe);
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi2 = RP_WIRING.instruction(); if(_wi2) b.messages[0].content += "\n\n" + _wi2; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -2302,7 +2322,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(_wd) b.messages[0].content += "\n\n" + _wd;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi3 = RP_WIRING.instruction(); if(_wi3) b.messages[0].content += "\n\n" + _wi3; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -2676,7 +2696,7 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 剧情选项卡: 与单聊/群聊一致, 由 RP 设置里的选项开关控制 */
-  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood));
+  if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi4 = RP_WIRING.instruction(); if(_wi4) b.messages[0].content += "\n\n" + _wi4; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }

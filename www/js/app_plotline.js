@@ -221,7 +221,7 @@ function repickInfo(){
     if(!aiReply || aiReply.role!=="assistant") return null;
     if(!userPick || userPick.role!=="user") return null;
     if(!decMsg || decMsg.role!=="assistant") return null;
-    const oc = parseOptCard(decMsg.content); if(!oc) return null;
+    const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(decMsg.content) : parseOptCard(decMsg.content); if(!oc) return null;
     const t = String(userPick.content||"").trim();
     if(!oc.options.some(o=>String(o).trim()===t)) return null;
     return { decIdx: h.length-3 };
@@ -296,7 +296,7 @@ const __regenPlotOutline = activePlotOutline();
 r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: rcfg.respTokens,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native",
 plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
 sceneText: getSceneText(),
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -312,7 +312,7 @@ maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ?
 chapterIdx: getChapterIdx(),
 extraPrompt: diceInstrFor((h.slice().reverse().find(m => m.role === "user") || {}).content || "",
   typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, rname) : undefined),
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native",
 plotOutline: activePlotOutline(), scenario: scenarioInstr(),
 sceneText: getSceneText(), /* S1: 重生补传场景 */
 pov: CHAT.pov || "player", person: CHAT.person || "second",
@@ -895,8 +895,8 @@ return true;
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
  * 这里后台补一轮「只要选项块」的轻量生成，成功则把选项块追加到该条 AI 消息并重渲；
  * 失败静默（不弹错、不阻塞正文）。用 mid 定位消息，期间用户继续聊也不会写错条。 */
-function optSupplementMessages(reply, count, mood){
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood)
+function optSupplementMessages(reply, count, mood, pack){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, pack)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -907,9 +907,9 @@ function optSupplementMessages(reply, count, mood){
 }
 /* 换一批（2026-12-13）：重新生成一批选项，不是新回合。带上旧选项明确要求不重复；
  * 【换一批】标记同时便于诊断日志区分普通补生成与用户主动换批。 */
-function optShuffleMessages(reply, count, mood, prevOptions){
+function optShuffleMessages(reply, count, mood, prevOptions, pack){
   var n = Math.min(6, Math.max(2, parseInt(count, 10) || 4));
-  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood)
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(n, mood, pack)
     : "在末尾用 <small> 输出 2-6 个行动选项。";
   var tail = String(reply || "");
   if(tail.length > 1500) tail = tail.slice(-1500); /* 轻量：只带上文末尾 */
@@ -921,12 +921,12 @@ function optShuffleMessages(reply, count, mood, prevOptions){
       + "【换一批】请重新构思另一批内容不同的选项。\n" + instr + "\n只输出选项块本身。"}
   ];
 }
-async function supplementOptCards(k, mid, replyText, count, mood){
+async function supplementOptCards(k, mid, replyText, count, mood, pack){
   try{
     if(!mid || !replyText) return;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
-    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood), 0.7, null,
+    var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack), 0.7, null,
       {maxTokens: 320, tag: "optfill"});
     var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!oc) return;
@@ -1111,7 +1111,7 @@ history: h,
 temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 concise: conciseOn,
-optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood,
+optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native",
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
 extraPrompt: diceInstrFor(text, __diceFavor), /* 掷骰判定指令(带骰签时才有; 行动骰吃好感修正) */
 sceneText: getSceneText(), /* S-7 高权重场景 */
@@ -1229,7 +1229,7 @@ const r = isGroupHost
 ? await RP.sendTraverse(CHAT.travId, text, {
   cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
   topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
-  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood,
+  optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood, optPack: sendOpts.optPack,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,
   userMtype: CHAT.narrMode ? "narr" : "player",
@@ -1390,7 +1390,7 @@ try{
     if(_dn1 && _dn1.id === __decNodeId
       && _la && _la.role === "assistant" && !_la.ghost
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
-      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none");
+      supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none", sendOpts.optPack || "native");
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }

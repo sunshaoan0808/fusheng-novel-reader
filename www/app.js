@@ -285,6 +285,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <option value="casual">轻松日常</option>
 <option value="flirty">暧昧拉扯</option>
 </select></div>
+<div class="field"><label>剧情选项风格（切换协议，重开新回复生效）</label><select id="r_optpack"><option value="native">浮生原版（&lt;small&gt; 单层选项）</option><option value="roleplay">酒馆选择框（&lt;roleplay_options&gt; 标题+内容）</option></select></div>
 <div class="field"><label><input id="r_ooc" type="checkbox" style="width:auto"> OOC 自动纠正（跳出角色时重试一次）</label></div>
 <div class="field"><label><input id="r_ttsauto" type="checkbox" style="width:auto"> ${icon("volume",14)} 自动朗读 AI 回复（TTS 语音气泡播放）</label></div>
 <div class="field"><label>自动朗读范围</label>
@@ -388,7 +389,7 @@ try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message ||
 try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.getElementById("r_optcards").checked = !!rc.optCards;
 document.getElementById("r_optcount").value = rc.optCount||4;
-document.getElementById("r_optmood").value = rc.optMood||"none";
+document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native";
 document.getElementById("r_ooc").checked = !!rc.ooc;
 document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
 document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
@@ -639,7 +640,7 @@ temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_st
 topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput,
 optCards:$("#r_optcards").checked,
 optCount:Math.min(6,Math.max(2,parseInt($("#r_optcount").value)||4)),
-optMood:$("#r_optmood").value||"none",
+optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").value:"native"),
 ooc:$("#r_ooc").checked, preset:$("#r_preset").value,
 stPreset:_stId,
 ttsAuto:$("#r_ttsauto").checked, ttsMode:$("#r_ttsmode")?$("#r_ttsmode").value:"all", typewriter:$("#r_typewriter").checked,
