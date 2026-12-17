@@ -1111,6 +1111,30 @@ function buildMessages(card, ctx, budget){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  /* 变量更新块兼容（不发送）：出站 assistant 消息剥离变量块（新建对象，不改入参/历史存储）。
+   * 默认开；设置页关闭 varBlockHide 后保持原样出站。 */
+  try{
+    var __vbHide = true;
+    if(typeof getRpCfg === "function"){
+      var __vbCfg = getRpCfg();
+      if(__vbCfg && __vbCfg.varBlockHide === false) __vbHide = false;
+    }
+    if(__vbHide && typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && typeof RP_VARBLOCK.stripBlocks === "function"){
+      var __vbMsgs = null;
+      for(var __vbi = 0; __vbi < messages.length; __vbi++){
+        var __vbm = messages[__vbi];
+        if(!__vbm || __vbm.role !== "assistant" || __vbm.content == null) continue;
+        var __vbs = String(__vbm.content);
+        var __vbOut = RP_VARBLOCK.stripBlocks(__vbs);
+        if(__vbOut !== __vbs){
+          if(!__vbMsgs) __vbMsgs = messages.slice();
+          __vbMsgs[__vbi] = {role: __vbm.role, content: __vbOut};
+        }
+      }
+      if(__vbMsgs) messages = __vbMsgs;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,

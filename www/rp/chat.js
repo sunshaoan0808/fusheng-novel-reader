@@ -1046,6 +1046,22 @@ function mapHistory(h){
     if(m.role === "assistant" && m.speaker) c = m.speaker + "：" + c;
     else if(m.role === "user" && m.mtype === "narr") c = "【旁白】" + c;
     else if(m.role === "user" && m.mtype === "npc" && m.speaker) c = "【" + m.speaker + "】" + c;
+    /* 变量更新块兼容（不发送）：出站副本剥离 assistant 里的变量块，存储原内容不动。
+     * 默认开；varBlockHide=false 时原样出站。普通/群聊/穿越都经 mapHistory。 */
+    if(m.role === "assistant" && typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && typeof RP_VARBLOCK.stripBlocks === "function"){
+      var __vbHide = true;
+      try{
+        if(typeof getRpCfg === "function"){
+          var __vbCfg = getRpCfg();
+          if(__vbCfg && __vbCfg.varBlockHide === false) __vbHide = false;
+        }
+      }catch(e){ __vbHide = true; }
+      if(__vbHide){
+        var __vbs = String(c == null ? "" : c);
+        var __vbOut = RP_VARBLOCK.stripBlocks(__vbs);
+        if(__vbOut !== __vbs) c = __vbOut;
+      }
+    }
     return {role: m.role, content: c};
   });
 }
