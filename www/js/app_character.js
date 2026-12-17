@@ -499,6 +499,19 @@ window.openCardArchive = (runId, nm)=>{
     }
   }
 
+  /* 1c. 2026-12-17 酒馆卡变量仓：当前 stat_data（好感/亲密度/怀疑度等） */
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+      const vv = RP_VARS.load(RP_VARS.scopeKey(runId, nm));
+      const vlines = RP_VARS.flatVars ? RP_VARS.flatVars(vv) : [];
+      if(vlines.length){
+        h += `<h2 class="sec">当前变量 · stat_data</h2><div class="card">`
+          + vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
+          + `<div class="hint" style="margin-top:6px">来自卡世界书变量；随 <UpdateVariable> 更新，世界书按阈值切换阶段段落。</div></div>`;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */

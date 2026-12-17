@@ -394,6 +394,13 @@ var RP_WIRING = (function () {
 
   function settleReply(rawText, opts) {
     opts = opts || {};
+    /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
+       失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
+    try {
+      if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+        RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "" });
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
