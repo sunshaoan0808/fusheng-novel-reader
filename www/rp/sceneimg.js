@@ -17,7 +17,7 @@ var WX = {clear: "晴朗", cloudy: "多云", rain: "细雨", snow: "飘雪", fog
  * 去掉「原文引句」与证据编号，按标志性排序取关键条目，避免场景描述把人物设定冲掉。
  * 返回空字符串表示卡上无可锚定信息（不编造）。 */
 function characterAnchor(fieldsOrCard, name){
-var card = (fieldsOrCard && fieldsOrCard.fields) ? fieldsOrCard : null;
+var card = (fieldsOrCard && (fieldsOrCard.fields || fieldsOrCard.worldbook || fieldsOrCard.altGreetings || fieldsOrCard.greeting)) ? fieldsOrCard : null;
 var fields = card ? (card.fields || {}) : (fieldsOrCard || {});
 var g = String(fields.gender == null ? "" : fields.gender).trim();
 if(!g && card) { var gt = _cardEntryText(card, name); var gm0 = gt.match(/性别\s*[:：]\s*(男|女)/); if(gm0) g = gm0[1]; }
@@ -151,7 +151,7 @@ var m = c.match(/外貌描写\s*[:：]([\s\S]*?)(?=\n\s*(?:穿着风格|性格|�
 if(m) out.push(m[1]);
 var m2 = c.match(/穿着风格\s*[:：]([\s\S]*?)(?=\n\s*(?:性格|背景|核心身份|外貌描写|$))/);
 if(m2) out.push(m2[1]);
-if(out.length) return out.join("；").replace(/[ \t]+/g, " ").replace(/\n+/g, "；").replace(/[；;]{2,}/g, "；").trim().slice(0, 360);
+if(out.length) return out.join("；").replace(/[ \t]+/g, " ").replace(/\n+/g, "；").replace(/[；;]{2,}/g, "；").replace(/^[；;\s]+|[；;\s]+$/g, "").trim().slice(0, 360);
 }
 var txt = [card && card.description, card && card.greeting, card && (card.altGreetings || []).join(" ")].filter(Boolean).join("\n");
 if(!txt) return "";
