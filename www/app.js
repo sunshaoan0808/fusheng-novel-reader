@@ -124,6 +124,7 @@ btn.textContent = base;
  * r_dir_mode / modeltag_* 是即时存，故意不列入。 */
 const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
+{btn:"btn_save_asr", fields:["a_engine","a_base","a_key","a_model"]},
 {btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optcards","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
 {btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
@@ -163,6 +164,7 @@ const aiLogHintTxt = (aiLogHint && (aiLogHint.unseen >= 8 || aiLogHint.openHigh 
  * 所以这里只判 c.key（旧表单有 Key 或 chat 用途已指派，任一成立即视为可用）。 */
 const hasKey = !!(c && c.key);
 /* llm-v2 W5：mode=on 走新版「模型」节（rp/llm_ui.js），legacy/shadow 保持旧三卡 */ const v2on = !!((typeof LLM !== "undefined") && LLM.v2 && LLM.v2.mode() === "on");
+const asrSecHTML = (typeof asrSettingsCardHTML === "function") ? asrSettingsCardHTML() : "";
 const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 + `<div class="setcard" id="api_cfg_card">`
 + (hasKey ? "" : `<div class="keyneed">⚠️ 先配这里才能聊天</div>`)
@@ -211,10 +213,11 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <div class="field"><label>TTS 音色</label>
 <input id="c_voice" placeholder="alloy" value="${esc(c.ttsVoice||"")}"></div>
 <div class="btnrow"><button class="btn" id="btn_save_cfg" data-label="保存" onclick="saveCfgUI()">保存</button></div>
-</div>`;
+</div>` + asrSecHTML;
 var __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
 + (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
++ (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "")
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
@@ -477,6 +480,7 @@ if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</op
 })();
 /* UI-⑦: 渲染完成后给按钮存段落绑脏标记（字段 input/change → 对应保存按钮） */
 settingsBindDirty();
+try{ if(typeof asrSettingsInit === "function") asrSettingsInit(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* UI-③ 直达落点：设置分组挂载后，focus 目标所在组自动展开并短暂高亮。
  * 用 setTimeout(0) 是等 showMe 把「我的」统计卡 prepend 到最前后再定位，
  * 否则滚动位置会被随后的插入顶偏。旧的 focus === "api" 仍由折叠模块解析。 */
@@ -528,6 +532,7 @@ if(!saveCfg({base:base, key:key, keyBase:key ? base : "", model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
 ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",
+asrEngine:prev.asrEngine||"", asrBase:prev.asrBase||"", asrKey:prev.asrKey||"", asrModel:prev.asrModel||"",
 asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():"",
 timeoutMs:(isFinite(_tsec) && _tsec > 0) ? _tsec * 1000 : 0})) return;
 $("#c_key").value = "";
