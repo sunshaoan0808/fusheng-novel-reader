@@ -20,15 +20,24 @@ var ANCIENT_HINT = /(古代|古风|清朝|明朝|宋朝|唐朝|汉代|唐代|宋
 function eraText(card){
   if(!card) return "";
   var f = card.fields || {};
+  /* 2026-12-17 实测(十二年的冬夏): 导入卡的现代信息在开场白/备用开场里(机场/飞机/手机),
+   * card.fields 全空 → 被当古代卡, 正文里的“手机”触发时代泄漏误杀。把开场白与备用开场并入题材文本。 */
+  var alts = Array.isArray(card.altGreetings) ? card.altGreetings : [];
   return [card.world_belong, card.scenario, f.world_belong, f.social_soil,
-    f.background_imprint, f.identity_anchor,
+    f.background_imprint, f.identity_anchor, f.background, f.scenario,
+    card.greeting, alts.join(" "), card.creatorNotes,
     (card.tags || []).join(" "), (card.cardTags || []).join(" ")]
     .filter(function(x){ return !!x; }).join(" ");
 }
 function isModernCard(card){
   var t = eraText(card);
   if(!t) return false;
-  return MODERN_HINT.test(t) && !ANCIENT_HINT.test(t);
+  if(ANCIENT_HINT.test(t)) return false;
+  if(MODERN_HINT.test(t)) return true;
+  for(var i = 0; i < MODERN_WORDS.length; i++){
+    if(t.indexOf(MODERN_WORDS[i]) >= 0) return true;
+  }
+  return false;
 }
 
 /* 剥离引号/书名号内的角色台词：那里的「你转身就走」是对话，不是旁白代写。 */
@@ -71,8 +80,11 @@ var PREP_YOU = /(?:跟|对|和|与|向|朝|冲|同|给|替|为|帮|告诉|问|�
  * 换成 OOC 存档再退回"（XX沉默了一下，没有接话）"。选项是给玩家选的话, 检查前剥掉 <small> 块与编号行。 */
 var OPT_BLOCK = /<small>[\s\S]*?<\/small>/gi;
 var OPT_LINE = /^[ \t]*(?:[1-9]\uFE0F?\u20E3|tips[:：]).*$/gm;
+/* 2026-12-17 实测(十二年的冬夏): 摘要里的“目光落在你脸上，等着你开口”被当替用户行动误杀。
+ * 摘要/状态栏是 UI 元数据不是剧情旁白; “等着你开口/等你说话”是 NPC 等待, 不是代写玩家动作。 */
+var SUMMARY_BLOCK = /<摘要>[\s\S]*?<\/摘要>/gi;
 function stripOptions(s){
-  return String(s == null ? "" : s).replace(OPT_BLOCK, "").replace(OPT_LINE, "");
+  return String(s == null ? "" : s).replace(OPT_BLOCK, "").replace(OPT_LINE, "").replace(SUMMARY_BLOCK, "");
 }
 function stripPrepYou(s){
   return String(s == null ? "" : s).replace(PREP_YOU, "");
@@ -83,6 +95,8 @@ function check(text, cardName, card){
   /* 2026-12-16 挨打例外: NPC 动手后玩家被动承受的客观反应(你被扇/你挨了一巴掌/你被推得踉跄),
    * 不算"替用户行动"——是 NPC 动作的后果, 不得因此重写。 */
   narration = narration.replace(/你(?:被|挨|遭)[^。！？\n]{0,20}/g, "");
+  /* NPC 等待玩家开口(等着你开口/等你说话/静待你回答)不是替玩家行动。 */
+  narration = narration.replace(/(?:等着|等|等待|静待|盼着)你/g, "");
   var i, m;
   for(i = 0; i < RULES.length; i++){
     var target = RULES[i].strip ? narration : t;

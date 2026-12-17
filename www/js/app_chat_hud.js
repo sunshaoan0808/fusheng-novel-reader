@@ -555,7 +555,8 @@ window.shuffleOpts = async function(idx, btn){
     if(typeof RP_NET === "undefined" || !RP_NET.complete) throw new Error("RP_NET missing");
     var r = await RP_NET.complete(cfg,
       optShuffleMessages(body, count, rcfg.optMood || "none", oc.options, rcfg.optPack || "native", !!rcfg.optEvilAdult),
-      Math.max(0.7, Number(rcfg.temperature) || 0.9), null, {maxTokens: 400, tag: "optshuffle"});
+      Math.max(0.7, Number(rcfg.temperature) || 0.9), null,
+      {maxTokens: 400, tag: "optshuffle", reasoningEffort: rcfg.reasoningEffort || ""});
     var nc = parseAnyOptCard(r);
     if(!nc) throw new Error("no option card");
     var h2 = getHist(k);

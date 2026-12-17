@@ -274,6 +274,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <input id="r_temp" type="number" min="0" max="1.5" step="0.1" value=""></div>
 <div class="field"><label>Top P（0-1，越小越保守）</label>
 <input id="r_topp" type="number" min="0" max="1" step="0.05" value=""></div>
+<div class="field"><label>思考强度（可选，低=更快、更省思考；默认不发送该参数）</label><select id="r_reasoning"><option value="">默认（不设）</option><option value="low">低（更快）</option><option value="medium">中</option><option value="high">高</option></select></div>
 <div class="hint" id="r_sampling_hint" style="display:none"></div>
 <div class="field"><label><input id="r_optcards" type="checkbox" style="width:auto"> ${icon("dice",14)} 剧情选项卡（AI 在回复末尾输出行动选项，点选项直接继续）</label></div>
 <div class="hint">默认开启。卡片上的「换一批」只重生成选项，不消耗剧情轮次、不进聊天记录；生成中会锁住按钮，失败可再点一次重试。</div>
@@ -389,7 +390,7 @@ if(v2on && typeof LLM_UI!=="undefined"){ const vb=document.getElementById("llm_v
 document.getElementById("r_resp").value = rc.respTokens;
 document.getElementById("r_summ").value = rc.summaryModel||"";
 document.getElementById("r_temp").value = rc.temperature;
-document.getElementById("r_topp").value = rc.topP;
+document.getElementById("r_topp").value = rc.topP; document.getElementById("r_reasoning").value = rc.reasoningEffort || "";
 try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 document.getElementById("r_optcards").checked = !!rc.optCards;
@@ -645,7 +646,7 @@ saveRpCfg({maxContext:(((_stParams&&_stParams.maxContext!=null)?Math.max(2048,Ma
 respTokens:(((_stParams&&_stParams.maxTokens!=null)?Math.max(128,Math.floor(_stParams.maxTokens)):Math.max(128,parseInt($("#r_resp").value)||512))),
 summaryModel:$("#r_summ").value.trim(),
 temperature:(_stParams&&_stParams.temperature!=null)?Math.max(0,Math.min(1.5,_stParams.temperature)):_tempInput,
-topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput,
+topP:(_stParams&&_stParams.top_p!=null)?Math.max(0,Math.min(1,_stParams.top_p)):_topPInput, reasoningEffort:($("#r_reasoning")?$("#r_reasoning").value:""),
 optCards:$("#r_optcards").checked,
 optCount:Math.min(6,Math.max(2,parseInt($("#r_optcount").value)||4)),
 optMood:$("#r_optmood").value||"none", optPack:($("#r_optpack")?$("#r_optpack").value:"native"), optEvilAdult:$("#r_opteviladult")?$("#r_opteviladult").checked:false,

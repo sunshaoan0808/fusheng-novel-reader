@@ -477,6 +477,41 @@ window.openCardArchive = (runId, nm)=>{
            : `<div class="empty">这张卡没有填角色字段<br><span style="font-size:calc(12px * var(--fs))">去卡片编辑器补上，prompt 立刻就能用。</span>
 <br><button class="btn" style="margin-top:10px" onclick="editCard('${jq(runId === "imported" ? "imported" : "custom")}','${jq(card.id || "")}')">去编辑器</button></div>`;
 
+  /* 1b. 2026-12-17 酒馆卡自带世界书结构化解析(只读卡数据, 不调模型) */
+  const ts = (card.tavernStructure && typeof card.tavernStructure === "object") ? card.tavernStructure : null;
+  const tsP = ts && Array.isArray(ts.profiles) ? ts.profiles : [];
+  const tsR = ts && Array.isArray(ts.relations) ? ts.relations : [];
+  if(tsP.length || tsR.length || (ts && ts.tone)){
+    h += `<h2 class="sec">世界书结构化 · 卡自带${tsP.length ? " · " + tsP.length + " 人" : ""}</h2>`;
+    if(ts && ts.tone) h += `<div class="card"><div class="kvline"><b>故事基调</b>：${esc(ts.tone)}</div></div>`;
+    if(tsP.length){
+      h += tsP.map(p=>{
+        const meta = [p.gender, p.age].filter(Boolean).join(" · ");
+        return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">${esc(p.name)}${meta ? ` <span class="meta">${esc(meta)}</span>` : ""}</div>`
+          + (p.basic ? `<div class="kvline">${esc(p.basic)}</div>` : "")
+          + (p.status ? `<div class="kvline" style="opacity:.75">当前：${esc(p.status)}</div>` : "")
+          + (p.presence ? `<div class="kvline" style="opacity:.65">出场：${esc(p.presence)}</div>` : "")
+          + `</div>`;
+      }).join("");
+    }
+    if(tsR.length){
+      h += `<h2 class="sec">人物关系 · 卡自带</h2><div class="card">` + tsR.map(x=>`<div class="kvline">${esc(x)}</div>`).join("") + `</div>`;
+    }
+  }
+
+  /* 1c. 2026-12-17 酒馆卡变量仓：当前 stat_data（好感/亲密度/怀疑度等） */
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
+      const vv = RP_VARS.load(RP_VARS.scopeKey(runId, nm));
+      const vlines = RP_VARS.flatVars ? RP_VARS.flatVars(vv) : [];
+      if(vlines.length){
+        h += `<h2 class="sec">当前变量 · stat_data</h2><div class="card">`
+          + vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
+          + `<div class="hint" style="margin-top:6px">来自卡世界书变量；随 <UpdateVariable> 更新，世界书按阈值切换阶段段落。</div></div>`;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -537,9 +572,10 @@ window.openCardArchive = (runId, nm)=>{
     : `<div class="empty">这张卡没有任何 AI 补完字段<br><span style="font-size:calc(12px * var(--fs))">导入时可点「AI 补完缺失层」，补完的内容会在这里列出。</span></div>`;
 
   /* 8. 蒸馏产物缺席清单: 逐条解释为什么没有 + 怎么补 —— 这是聚合页存在的意义 */
+  const missProd = ARC_PROD.filter(x=>!((tsP.length && x[0].indexOf("人物档案") === 0) || (tsR.length && x[0].indexOf("静态人物关系") === 0)));
   h += `<h2 class="sec">蒸馏产物 · 导入卡天然没有</h2>`
     + `<div class="card"><div class="hint" style="margin:0 0 8px">下面这些是蒸馏管线产物，导入卡不带。列出来是为了说明"为什么这里看不到"，不是占位。</div>`
-    + ARC_PROD.map(x=>`<div class="kvline"><b>${x[0]}</b>：${esc(x[1])}</div>`).join("")
+    + missProd.map(x=>`<div class="kvline"><b>${x[0]}</b>：${esc(x[1])}</div>`).join("")
     + `</div>`;
 
   h += `<div style="height:76px"></div>`;

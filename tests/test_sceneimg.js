@@ -28,10 +28,10 @@ t("buildPrompt: 全字段拼装（地点/时段天气映射/在场外貌/大事�
   assert.ok(p.includes("画面：黛玉葬花"));
   assert.ok(p.includes("不要出现文字"));
 });
-t("buildPrompt: 无 diary 用 excerpt 兜底且截断", () => {
-  const p = S.buildPrompt({ place: "医院走廊" }, { excerpt: "她".repeat(100) });
-  assert.ok(p.includes("画面：" + "她".repeat(60)));
-  assert.ok(!p.includes("她".repeat(61)));
+t("buildPrompt: 无 diary 用 excerpt 兜底且截断(清洗后 160)", () => {
+  const p = S.buildPrompt({ place: "医院走廊" }, { excerpt: "她".repeat(200) });
+  assert.ok(p.includes("画面：" + "她".repeat(160)));
+  assert.ok(!p.includes("她".repeat(161)));
 });
 t("buildPrompt: 空场景只剩骨架不断言", () => {
   const p = S.buildPrompt(null, {});

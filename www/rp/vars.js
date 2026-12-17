@@ -1,0 +1,351 @@
+/* RP_VARS — 酒馆卡自定义变量仓 + JSON Patch + EJS-lite 世界书条件求值（纯函数，无依赖）。
+ * 2026-12-17: 支持 stat_data/角色状态/母亲/亲密度 等多指标（不带模型调用），
+ * 从卡世界书 [InitVar]初始化 读取初值；<UpdateVariable><JSONPatch> 落盘；
+ * 世界书里的 <%_ if (getvar('...') < N) { _%> ... <%_ } _%> 在注入 prompt 前求值。
+ * 存储：localStorage nd_rp_vars_v1::<runId>::<name>（每聊一份；不写历史消息）。 */
+(function(root, factory){
+  var api = factory(root);
+  if(typeof module !== "undefined" && module.exports) module.exports = api;
+  if(root) root.RP_VARS = api;
+})(typeof globalThis !== "undefined" ? globalThis : this, function(root){
+  "use strict";
+  var PREFIX = "nd_rp_vars_v1::";
+
+  function scopeKey(runId, name){
+    return PREFIX + String(runId == null ? "" : runId) + "::" + String(name == null ? "" : name);
+  }
+  function _ls(){
+    try{ return (root && root.localStorage) || null; }catch(e){ return null; }
+  }
+  function load(scope){
+    try{
+      var ls = _ls(); var raw = ls ? ls.getItem(scope) : null;
+      var v = raw ? JSON.parse(raw) : null;
+      return (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+    }catch(e){ return {}; }
+  }
+  function save(scope, vars){
+    try{ var ls = _ls(); if(ls) ls.setItem(scope, JSON.stringify(vars || {})); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  }
+
+  /* ---------- YAML-lite（仅 [InitVar] 的缩进键值） ---------- */
+  function _scalar(v){
+    var s = String(v == null ? "" : v).trim();
+    if(/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+    if(s === "true") return true;
+    if(s === "false") return false;
+    if((s.charAt(0) === "'" && s.charAt(s.length - 1) === "'") || (s.charAt(0) === '"' && s.charAt(s.length - 1) === '"')) s = s.slice(1, -1);
+    return s;
+  }
+  function parseInitYaml(text){
+    var rootObj = {}, lines = String(text == null ? "" : text).split(/\r?\n/);
+    var stack = [{indent: -1, obj: rootObj}];
+    for(var i = 0; i < lines.length; i++){
+      var line = lines[i];
+      if(!line.trim() || /^\s*#/.test(line)) continue;
+      var m = line.match(/^(\s*)([^:：\n]+?)\s*[:：]\s*(.*)$/);
+      if(!m) continue;
+      var indent = m[1].length, key = m[2].trim(), val = m[3].trim();
+      if(!key) continue;
+      while(stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+      var par = stack[stack.length - 1].obj;
+      if(val === ""){
+        var child = {}; par[key] = child; stack.push({indent: indent, obj: child});
+      } else {
+        par[key] = _scalar(val);
+      }
+    }
+    return rootObj;
+  }
+  /* 从卡世界书找初始化条目（标题 [InitVar]/初始化 或正文以 角色状态: 开头） */
+  function initFromWorldbook(worldbook){
+    try{
+      var wb = Array.isArray(worldbook) ? worldbook : [];
+      for(var i = 0; i < wb.length; i++){
+        var e = wb[i] || {};
+        var title = String(e.title || e.name || e.comment || "");
+        var c = String(e.content || "");
+        if(/(^|\[|【)InitVar|初始化/i.test(title) || (/^\s*角色状态\s*[:：]/.test(c) && /:\s*\n/.test(c + "\n"))){
+          var v = parseInitYaml(c);
+          if(v && Object.keys(v).length) return v;
+        }
+      }
+    }catch(e){}
+    return {};
+  }
+  function ensure(scope, worldbook){
+    var v = load(scope);
+    if(!v || !Object.keys(v).length){
+      var init = initFromWorldbook(worldbook);
+      if(init && Object.keys(init).length){ v = init; save(scope, v); }
+    }
+    return v || {};
+  }
+
+  /* ---------- 路径 / JSON Patch ---------- */
+  function _segs(path){
+    return String(path == null ? "" : path).replace(/^\//, "").split("/").filter(function(x){ return x !== ""; })
+      .map(function(x){ return x.replace(/~1/g, "/").replace(/~0/g, "~"); });
+  }
+  function _normSegs(path){
+    var s = _segs(path);
+    if(s[0] === "stat_data") s = s.slice(1);
+    return s;
+  }
+  function getPath(obj, path){
+    var s = String(path == null ? "" : path).split(".").filter(Boolean), cur = obj;
+    for(var i = 0; i < s.length; i++){
+      if(cur == null || typeof cur !== "object") return undefined;
+      cur = cur[s[i]];
+    }
+    return cur;
+  }
+  function getVar(vars, path){
+    var p = String(path == null ? "" : path);
+    var v = getPath(vars, p);
+    if(v === undefined && p.indexOf("stat_data.") === 0) v = getPath(vars, p.slice(10));
+    if(v === undefined && p.indexOf("stat_data.") !== 0) v = getPath(vars, "stat_data." + p);
+    return v;
+  }
+  function _parent(obj, segs, create){
+    var cur = obj;
+    for(var i = 0; i < segs.length - 1; i++){
+      var k = segs[i];
+      if(cur[k] == null || typeof cur[k] !== "object"){
+        if(!create) return null;
+        cur[k] = {};
+      }
+      cur = cur[k];
+    }
+    return cur;
+  }
+  function applyPatch(doc, ops){
+    var result = doc || {}, applied = 0, errors = [];
+    if(!Array.isArray(ops)) return {doc: result, applied: 0, errors: ["not-an-array"]};
+    for(var i = 0; i < ops.length; i++){
+      var op = ops[i] || {}, kind = String(op.op || "").toLowerCase();
+      try{
+        var segs = _normSegs(op.path);
+        if(!segs.length) throw new Error("empty-path");
+        var last = segs[segs.length - 1], par = _parent(result, segs, true);
+        if(kind === "replace" || kind === "add"){
+          if(last === "-" && Array.isArray(par)){ par.push(op.value); }
+          else { par[last] = op.value; }
+          applied++;
+        } else if(kind === "remove"){
+          if(par && last in par){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
+        } else if(kind === "move" || kind === "copy"){
+          var fromSegs = _normSegs(op.from), fp = _parent(result, fromSegs, false);
+          if(!fp) throw new Error("missing-from");
+          var fk = fromSegs[fromSegs.length - 1], val = fp[fk];
+          if(kind === "move" && fp){ if(Array.isArray(fp)) fp.splice(Number(fk), 1); else delete fp[fk]; }
+          if(last === "-" && Array.isArray(par)) par.push(val); else par[last] = val;
+          applied++;
+        } else if(kind === "test"){
+          if(JSON.stringify(_parent(result, segs, false) && _parent(result, segs, false)[last]) !== JSON.stringify(op.value)) throw new Error("test-failed");
+        } else {
+          errors.push("unsupported:" + kind);
+        }
+      }catch(e){ errors.push(e && e.message || String(e)); }
+    }
+    return {doc: result, applied: applied, errors: errors};
+  }
+  function parseUpdatePatch(text){
+    var s = String(text == null ? "" : text), out = [], errors = [];
+    var blocks = s.match(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi) || [];
+    for(var i = 0; i < blocks.length; i++){
+      var b = blocks[i];
+      var jp = b.match(/<JSONPatch\b[^>]*>([\s\S]*?)<\/JSONPatch>/i);
+      if(!jp){
+        var fence = b.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if(fence && /^\s*\[/.test(fence[1])) jp = [null, fence[1]];
+      }
+      if(!jp) continue;
+      var raw = jp[1].trim();
+      try{
+        var arr = JSON.parse(raw);
+        if(Array.isArray(arr)) out = out.concat(arr);
+        else errors.push("not-array");
+      }catch(e){
+        /* 容错：尾逗号 */
+        try{ var arr2 = JSON.parse(raw.replace(/,\s*([}\]])/g, "$1")); if(Array.isArray(arr2)) out = out.concat(arr2); else errors.push("not-array"); }
+        catch(e2){ errors.push("json:" + (e2 && e2.message || e2)); }
+      }
+    }
+    return {ops: out, errors: errors};
+  }
+  function applyReply(text, opts){
+    opts = opts || {};
+    var scope = opts.scope || scopeKey(opts.runId || "", opts.name || "");
+    var p = parseUpdatePatch(text);
+    if(!p.ops.length) return {changed: false, applied: 0, errors: p.errors, scope: scope};
+    var cur = load(scope);
+    var r = applyPatch(cur, p.ops);
+    if(r.applied) save(scope, r.doc);
+    return {changed: r.applied > 0, applied: r.applied, errors: p.errors.concat(r.errors), scope: scope, vars: r.doc};
+  }
+
+  /* ---------- EJS-lite（if/else if/else + getvar 表达式） ---------- */
+  function _tokensExpr(s){
+    var t = [], re = /'([^']*)'|"([^"]*)"|(\d+(?:\.\d+)?)|(===|!==|==|!=|>=|<=|&&|\|\||[<>!()])|([A-Za-z_$][\w$]*)/g, m;
+    while((m = re.exec(String(s || "")))){ t.push(m[1] != null ? {t:"str", v:m[1]} : m[2] != null ? {t:"str", v:m[2]} : m[3] != null ? {t:"num", v:Number(m[3])} : m[4] != null ? {t:"op", v:m[4]} : {t:"id", v:m[5]}); }
+    return t;
+  }
+  function evalExpr(expr, vars){
+    var toks = _tokensExpr(expr), i = 0;
+    function peek(){ return toks[i]; }
+    function eat(v){ if(toks[i] && (v == null || toks[i].v === v)){ return toks[i++]; } return null; }
+    function prim(){
+      var tk = peek();
+      if(!tk) return undefined;
+      if(tk.t === "num" || tk.t === "str"){ i++; return tk.v; }
+      if(tk.t === "op" && tk.v === "("){ i++; var v = orExpr(); eat(")"); return v; }
+      if(tk.t === "id"){
+        i++;
+        if(tk.v === "undefined") return undefined;
+        if(tk.v === "true") return true;
+        if(tk.v === "false") return false;
+        if(tk.v === "null") return null;
+        if(peek() && peek().v === "("){
+          i++;
+          var args = [];
+          if(peek() && peek().v !== ")"){ while(true){ args.push(orExpr()); if(!eat(",")) break; } }
+          eat(")");
+          if(tk.v === "getvar") return getVar(vars, args[0]);
+          if(tk.v === "String") return String(args[0] == null ? "" : args[0]);
+          if(tk.v === "Number") return Number(args[0]);
+          return undefined;
+        }
+        return undefined;
+      }
+      i++; return undefined;
+    }
+    function unary(){ if(peek() && peek().v === "!"){ i++; return !unary(); } return prim(); }
+    function rel(){ var l = unary(), tk = peek(); while(tk && tk.t === "op" && /^(>=|<=|>|<)$/.test(tk.v)){ i++; var r = unary(); l = tk.v === ">" ? l > r : tk.v === "<" ? l < r : tk.v === ">=" ? l >= r : l <= r; tk = peek(); } return l; }
+    function eq(){ var l = rel(), tk = peek(); while(tk && tk.t === "op" && /^(===|!==|==|!=)$/.test(tk.v)){ i++; var r = rel(); var v = tk.v; l = v === "===" || v === "==" ? l === r : l !== r; tk = peek(); } return l; }
+    function andExpr(){ var l = eq(), tk = peek(); while(tk && tk.t === "op" && tk.v === "&&"){ i++; var r = eq(); l = !!l && !!r; tk = peek(); } return l; }
+    function orExpr(){ var l = andExpr(), tk = peek(); while(tk && tk.t === "op" && tk.v === "||"){ i++; var r = andExpr(); l = !!l || !!r; tk = peek(); } return l; }
+    return orExpr();
+  }
+  function _ejsTokens(tpl){
+    var s = String(tpl == null ? "" : tpl), out = [], re = /<%(=?|_?)([\s\S]*?)%>/g, last = 0, m;
+    while((m = re.exec(s))){
+      if(m.index > last) out.push({type:"text", v:s.slice(last, m.index)});
+      out.push({type:"tag", kind:m[1], code:m[2]});
+      last = m.index + m[0].length;
+    }
+    if(last < s.length) out.push({type:"text", v:s.slice(last)});
+    return out;
+  }
+  function _normCode(tk){
+    var c = String(tk.code || "").trim();
+    if(tk.kind === "=") return "=" + c;
+    c = c.replace(/^_+/, "").replace(/_+$/, "").trim();
+    return c;
+  }
+  function renderEjs(tpl, vars){
+    var toks = _ejsTokens(tpl), i = 0;
+    function parse(stopOnBrace){
+      var out = "";
+      while(i < toks.length){
+        var tk = toks[i];
+        if(tk.type === "text"){ out += tk.v; i++; continue; }
+        var code = _normCode(tk);
+        if(code.charAt(0) === "="){
+          var v = evalExpr(code.slice(1), vars || {});
+          i++;
+          out += (v == null ? "" : String(v));
+          continue;
+        }
+        if(/^}/.test(code)){
+          if(stopOnBrace) return {out: out, stop: code};
+          i++; continue;
+        }
+        if(/^if\s*\(/.test(code)){
+          var m = code.match(/^if\s*\((.*)\)\s*\{?\s*$/);
+          var cond = m ? m[1] : "false";
+          i++;
+          var branches = [];
+          while(true){
+            var r = parse(true);
+            branches.push({cond: cond, out: r.out});
+            if(r.stop && /^}\s*else\s+if\s*\(/.test(r.stop)){
+              var mm = r.stop.match(/^}\s*else\s+if\s*\((.*)\)\s*\{?\s*$/);
+              cond = mm ? mm[1] : "false";
+              i++; /* consume stop token */
+              continue;
+            }
+            if(r.stop && /^}\s*else\b/.test(r.stop)){
+              i++;
+              var er = parse(true);
+              branches.push({cond: "true", out: er.out});
+              if(er.stop && /^}/.test(er.stop)) i++;
+              break;
+            }
+            if(r.stop && /^}/.test(r.stop)){ i++; break; }
+            break;
+          }
+          for(var bi = 0; bi < branches.length; bi++){
+            if(evalExpr(branches[bi].cond, vars || {})){ out += branches[bi].out; break; }
+          }
+          continue;
+        }
+        i++;
+      }
+      return {out: out, stop: null};
+    }
+    var res = parse(false).out;
+    /* 去掉未识别的 EJS 标签，避免原文 <% ... %> 进 prompt */
+    return res.replace(/<%.*?%>/g, "").replace(/<%_?|_?%>/g, "");
+  }
+  function renderWorldbook(wb, vars){
+    if(!Array.isArray(wb)) return wb;
+    return wb.map(function(e){
+      if(!e || typeof e !== "object" || typeof e.content !== "string") return e;
+      if(e.content.indexOf("<%") < 0 && e.content.indexOf("format_message_variable") < 0) return e;
+      var c = {};
+      Object.keys(e).forEach(function(k){ c[k] = e[k]; });
+      c.content = renderEjs(e.content, vars || {});
+      /* ST 变量宏：把当前 stat_data 展开进 prompt，模型才知道当前数值 */
+      try{
+        c.content = c.content.replace(/\{\{\s*format_message_variable::stat_data\s*\}\}/g, JSON.stringify(vars || {}, null, 2));
+      }catch(_e){}
+      return c;
+    });
+  }
+  function flatVars(vars, prefix, out){
+    out = out || [];
+    prefix = prefix || "";
+    if(!vars || typeof vars !== "object") return out;
+    Object.keys(vars).forEach(function(k){
+      var v = vars[k], p = prefix ? prefix + "." + k : k;
+      if(v && typeof v === "object") flatVars(v, p, out);
+      else out.push(p + "：" + (v == null ? "" : v));
+    });
+    return out;
+  }
+  function scopeFor(card, ctx){
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members)) return scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse") return scopeKey(CHAT.travId || "", CHAT.name || "");
+        return scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){}
+    var r = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    var n = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) || (card && card.name) || "";
+    return scopeKey(r, n);
+  }
+  function ensureForChat(card, ctx){
+    var wb = (ctx && ctx.worldbook) || (card && card.worldbook) || [];
+    return ensure(scopeFor(card, ctx), wb);
+  }
+
+  return {
+    scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
+    ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
+    applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
+    getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
+    flatVars: flatVars
+  };
+});

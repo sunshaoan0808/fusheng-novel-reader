@@ -197,6 +197,25 @@ function _rawSourceGet(id){
 function regexSetDisabled(pid, idx, disabled){
   if(!pid) return false;
   var ov = _reLoad(pid);
+  /* 2026-12-17 样式组互斥: 预设里（A选一）..（F选一）同组脚本互斥。启用其中一条时,
+   * 先关掉同组当前启用的其他脚本, 否则靠前的默认样式会先匹配占位, 后面的样式静默不生效。
+   * 只写用户覆盖, 不改预设源数据; 用户显式启用哪条, 哪条生效。 */
+  if(disabled === false){
+    try{
+      var p = get(pid), scripts = (p && p.regexScripts) || [];
+      var g = String((scripts[idx] && scripts[idx].scriptName) || "").match(/^（([A-F])选一）/);
+      if(g){
+        var prefix = "（" + g[1] + "选一）";
+        for(var i = 0; i < scripts.length; i++){
+          if(i === idx) continue;
+          var nm = String((scripts[i] && scripts[i].scriptName) || "");
+          if(nm.indexOf(prefix) === 0 && scripts[i].disabled !== true){
+            ov[String(i)] = true;
+          }
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   ov[String(idx)] = !!disabled;
   _reSave(pid, ov);
   return true;
@@ -712,6 +731,74 @@ function balanceFences(t){
     return line;
   }).join("\n");
 }
+/* 2026-12-17 状态栏兜底: 模型偶发把 :::newspaper 的 | ✦ 分隔符写丢或改成多个 #，
+ * 严格正则不命中时原串会裸奔成普通文字。识别到这类行后按宽松规则拆字段,
+ * 输出彩色状态栏卡片(所有文本 HTML 转义), 不修改历史原文。 */
+var NP_CANON_RE = /^\s*:::\s*newspaper\s+[^|｜#\/\n]+\s*[|｜]\s*[^|｜#\/\n]+\s*[|｜]\s*[^#\/\n]+\s*\/\s*[^#\n]+\s*#[^#\n]+#[^#\n]+#[^#✦✧\n]+[✦✧][\s\S]*?:::\s*$/i;
+function _fbEsc(v){
+  return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+function _fbParse(line){
+  var raw = String(line || "").trim();
+  var s = raw.replace(/^\s*:::\s*/,"").replace(/^\s*newspaper\b/i,"").replace(/\s*:::\s*$/,"").trim();
+  if(!s) return null;
+  var slash = s.indexOf("/"); if(slash < 0) slash = s.indexOf("／");
+  if(slash < 0) return null;
+  var left = s.slice(0, slash), right = s.slice(slash + 1);
+  var date = "", week = "", time = "";
+  var dm = left.match(/(?:\d{1,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日?/);
+  if(dm){ date = dm[0].trim(); left = left.replace(dm[0], " "); }
+  var wm = left.match(/(?:星期|周)[一二三四五六日天]/);
+  if(wm){ week = wm[0]; left = left.replace(wm[0], " "); }
+  var tm = left.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+  if(tm){ time = tm[1] + ":" + tm[2]; left = left.replace(tm[0], " "); }
+  var lp = left.split(/[|｜\s]+/).filter(Boolean);
+  if(!date && lp.length) date = lp.shift();
+  if(!week && lp.length) week = lp.shift();
+  if(!time && lp.length) time = lp.shift();
+  var parts = right.split(/[#＃]+/).map(_fbTrim).filter(Boolean);
+  if(parts.length < 2) return null;
+  var role = parts.shift(), title = parts.shift();
+  var rest = parts, last = rest.length ? rest.pop() : "", quote = rest.join("；");
+  var place = last, weather = "";
+  var sm = last.split(/[✦✧]/);
+  if(sm.length >= 2){ place = sm.shift().trim(); weather = sm.join("✦").trim(); }
+  else {
+    var wm2 = last.match(/^(.*?)((?:今|令|转)?(?:晴|阴|雨|雪|云|风|雾|暖|凉|寒|热|湿).*)$/);
+    if(wm2 && wm2[1].trim()){ place = wm2[1].trim(); weather = wm2[2].trim(); }
+  }
+  if(!title || !role) return null;
+  return {date:date, week:week, time:time, role:role, title:title, quote:quote, place:place, weather:weather};
+}
+function _fbHTML(o){
+  return '<div class="np-fb-status">'
+    + '<div class="np-fb-strip"><i></i><i></i><i></i><i></i><i></i><i></i></div>'
+    + '<div class="np-fb-head"><span class="np-fb-date">' + _fbEsc([o.date, o.week].filter(Boolean).join(" · ")) + '</span>'
+    + '<span class="np-fb-time">' + _fbEsc(o.time) + '</span></div>'
+    + '<div class="np-fb-title">' + _fbEsc(o.title) + '</div>'
+    + '<div class="np-fb-role">' + _fbEsc(o.role) + '</div>'
+    + (o.quote ? '<div class="np-fb-quote">“' + _fbEsc(o.quote) + '”</div>' : '')
+    + '<div class="np-fb-foot">' + (o.place ? '<span>' + _fbEsc(o.place) + '</span>' : '')
+    + (o.weather ? '<span>' + _fbEsc(o.weather) + '</span>' : '') + '</div></div>';
+}
+function applyNewspaperFallback(text, out){
+  var s = String(text == null ? "" : text);
+  if(!/newspaper/i.test(s)) return s;
+  var lines = s.split("\n"), changed = false;
+  for(var i = 0; i < lines.length; i++){
+    var ln = lines[i];
+    if(!/^\s*(?:::?\s*)?newspaper\b/i.test(ln)) continue;
+    if(NP_CANON_RE.test(ln)) continue;
+    var o = _fbParse(ln);
+    if(!o) continue;
+    var idx = out.blocks.length;
+    out.blocks.push(_fbHTML(o));
+    lines[i] = "@@STREG" + idx + "@@";
+    changed = true;
+  }
+  return changed ? lines.join("\n") : s;
+}
 function balanceTags(text){
   var s = balanceFences(String(text == null ? "" : text));
   if(s.indexOf("<") < 0) return s;
@@ -845,9 +932,28 @@ function stripLeftoverHTMLTags(t){
   });
 }
 
+/* 2026-12-17 酒馆外链脚本占位: 卡常把界面写成 ```html <body><script>$('body').load(url)</script></body>```。
+ * 我们按安全策略剥 script；若直接 sanitize 会只剩空白代码块。识别这种"仅外部载入"的替换,
+ * 改成可见说明卡片(URL 仅 http/https 可点), 避免开场/状态栏/快速回复位置出现空框。 */
+function _extLoadUrl(rep){
+  var m = String(rep == null ? "" : rep).match(/\$\((?:["']?)body(?:["']?)\)\.load\(\s*["']([^"']+)["']\s*\)/i);
+  if(!m) return "";
+  var rest = String(rep).replace(/```[a-z]*/gi, "").replace(/<\/?body[^>]*>/gi, "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\s+/g, "");
+  return rest ? "" : m[1];
+}
+function _extNoteHTML(url){
+  var safe = /^https?:\/\//i.test(String(url || "")) ? String(url) : "";
+  return '<div class="st-ext-note"><div class="st-ext-k">酒馆扩展页面</div>'
+    + '<div class="st-ext-t">这块内容依赖酒馆外部页面脚本，当前版本不执行外部脚本，已跳过该占位。</div>'
+    + (safe ? '<div class="st-ext-u"><a href="' + _fbEsc(safe) + '" target="_blank" rel="noopener noreferrer">' + _fbEsc(safe) + '</a></div>' : '')
+    + '</div>';
+}
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
-  if(!Array.isArray(scripts)) return out;
+  if(!Array.isArray(scripts)){
+    if(role === "assistant") out.text = applyNewspaperFallback(out.text, out);
+    return out;
+  }
   var depth = (opts && typeof opts.depth === "number") ? opts.depth : 0;
   var list = [];
   for(var i = 0; i < scripts.length; i++){
@@ -860,6 +966,7 @@ function applyDisplay(text, role, scripts, opts){
     if(role === "assistant"){
       t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
       out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+      out.text = applyNewspaperFallback(out.text, out);
     }
     return out;
   }
@@ -870,10 +977,12 @@ function applyDisplay(text, role, scripts, opts){
       var re = compile(r);
       var changed = false;
       t = t.replace(re, function(){
-        var rep = String(expandRep(r.replaceString, arguments) == null ? "" : expandRep(r.replaceString, arguments));
+        var _rep = expandRep(r.replaceString, arguments);
+        var rep = String(_rep == null ? "" : _rep);
         if(rep === ""){ changed = true; return ""; }
         var idx = out.blocks.length;
-        out.blocks.push(sanitize(rep));
+        var ext = _extLoadUrl(rep);
+        out.blocks.push(ext ? _extNoteHTML(ext) : sanitize(rep));
         changed = true;
         return "@@STREG" + idx + "@@";
       });
@@ -885,6 +994,7 @@ function applyDisplay(text, role, scripts, opts){
   if(role === "assistant"){
     t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
     out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+    out.text = applyNewspaperFallback(out.text, out);
   }
   return out;
 }

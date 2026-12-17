@@ -705,7 +705,16 @@ function buildMessages(card, ctx, budget){
   // lore 用独立预算; 传消息数组以支持条目级 depth 扫描窗口; 触发可视化只显示实际注入的条目
   var loreBudget = Math.min(900, Math.floor(avail * preset.loreRatio));
   var histForLore = ctx.history || [];
-  var loreRes = buildLore(loreForKnower(ctx.worldbook, name), histForLore, loreBudget, histForLore.length);
+  /* 2026-12-17 酒馆卡变量/条件世界书: 先确保本聊 stat_data 初值([InitVar]), 再对
+     含 EJS 的条目求值, 只把命中的阶段段落注入 prompt。 */
+  var __wbEval = ctx.worldbook;
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.renderWorldbook === "function"){
+      var __rvars = RP_VARS.ensureForChat(card, ctx);
+      __wbEval = RP_VARS.renderWorldbook(ctx.worldbook || [], __rvars);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
