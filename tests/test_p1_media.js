@@ -15,6 +15,7 @@ const card = sb.charCardHTML({name:'画像"<',img:'https://img.test/a".jpg'});
 t('角色卡尺寸及屏外lazy', /width="360" height="540" loading="lazy"/.test(card));
 t('画像转义', card.includes('画像&quot;&lt;') && card.includes('a&quot;.jpg'));
 t('回退防止循环', card.includes("this.onerror=null;this.src='bg/avatar_default.jpg'"));
+t('响应式书封不被HTML height撑高', /\.bw-cover\{width:100%;height:auto;aspect-ratio:3\/4/.test(css));
 t('banner固定比例', /\.runbanner\{[^}]*aspect-ratio:16\/7/.test(css));
 t('banner不移除占位', !shelf.includes("this.closest('.runbanner').remove()"));
 t('banner首屏优先', /width="1600" height="700" fetchpriority="high"/.test(shelf));

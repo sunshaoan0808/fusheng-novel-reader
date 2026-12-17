@@ -2041,7 +2041,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .bw-card:active{transform:var(--press-lg);border-color:var(--gold-deep);}
-.bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
+.bw-cover{width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
 /* 书名压在图正中：原先无任何底罩，图缺失/图偏浅时 --hero-ink 直接对 --card2
