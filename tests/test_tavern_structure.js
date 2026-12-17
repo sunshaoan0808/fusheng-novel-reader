@@ -57,5 +57,20 @@ const old = { id: "old1", name: "老卡", fields: {}, worldbook: wb };
 const fixed = X._ensureCompat ? X._ensureCompat(old) : old;
 /* 没有导出 ensureCompat 时，直接用 find 的补全路径无法测；这里只断言 normalize 路径 */
 
+/* MVU Zod schema 提取：bounds/enums */
+const th = [["scripts", [{ content: `角色状态: z.object({
+  母亲: z.object({
+    亲密度: z.coerce.number().transform(v => _.clamp(v, 0, 200)),
+    实际关系: z.enum(['普通母子', '暧昧', '越界'])
+  }),
+  继父: z.object({
+    好感度: z.coerce.number().transform(v => _.clamp(v, 0, 100)),
+    怀疑度: z.coerce.number().transform(v => _.clamp(v, 0, 100))
+  })
+})` }]]];
+const vs = X.extractMvuSchema(th);
+t("extractMvuSchema: bounds", vs.bounds["角色状态.继父.好感度"].max === 100 && vs.bounds["角色状态.母亲.亲密度"].max === 200);
+t("extractMvuSchema: enums", JSON.stringify(vs.enums["角色状态.母亲.实际关系"]) === JSON.stringify(["普通母子", "暧昧", "越界"]));
+
 console.log(`tavern_structure: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

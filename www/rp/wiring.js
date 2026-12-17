@@ -397,18 +397,17 @@ var RP_WIRING = (function () {
     /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
        失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
     var __varNotice = null;
+    var __card = null;
+    try {
+      if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
+    } catch (_ec) {}
+    var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "" });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", schema: __varSchema });
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
-          var __wb = null;
-          try {
-            if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") {
-              var __c = RP.findCard(opts.runId || "", opts.name || "");
-              if (__c) __wb = __c.worldbook || null;
-            }
-          } catch (_e) {}
-          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "");
+          var __wb = (__card && __card.worldbook) || null;
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "", __varSchema);
         }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
@@ -442,14 +441,8 @@ var RP_WIRING = (function () {
       try {
         if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
           var __scope2 = RP_VARS.scopeKey(opts.runId || "", opts.name || "");
-          var __wb2 = null;
-          try {
-            if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") {
-              var __c2 = RP.findCard(opts.runId || "", opts.name || "");
-              if (__c2) __wb2 = __c2.worldbook || [];
-            }
-          } catch (_e2) {}
-          if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "");
+          var __wb2 = (__card && __card.worldbook) || null;
+          if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
         }
       } catch (_e3) {}
       var result = {

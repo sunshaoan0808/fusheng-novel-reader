@@ -181,6 +181,7 @@
     if(!p.ops.length) return {changed: false, applied: 0, errors: p.errors, scope: scope};
     var cur = load(scope);
     var r = applyPatch(cur, p.ops);
+    if(r.applied && opts.schema) clampVars(r.doc, opts.schema);
     if(r.applied) save(scope, r.doc);
     return {changed: r.applied > 0, applied: r.applied, errors: p.errors.concat(r.errors), scope: scope, vars: r.doc};
   }
@@ -314,6 +315,30 @@
     });
   }
   /* ---------- 变量规则解析 + 阶段/路线判定（多结局路由的第一层） ---------- */
+  function clampVars(doc, schema){
+    try{
+      var b = schema && schema.bounds;
+      if(!b || !doc) return doc;
+      Object.keys(b).forEach(function(path){
+        var segs = path.split("."), cur = doc;
+        for(var i = 0; i < segs.length - 1; i++){
+          if(!cur || typeof cur !== "object") return;
+          cur = cur[segs[i]];
+        }
+        if(!cur || typeof cur !== "object") return;
+        var k = segs[segs.length - 1];
+        if(cur[k] == null) return;
+        var n = Number(cur[k]);
+        if(isFinite(n)){
+          var lo = Number(b[path].min), hi = Number(b[path].max);
+          if(isFinite(lo) && n < lo) cur[k] = lo;
+          if(isFinite(hi) && n > hi) cur[k] = hi;
+        }
+      });
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return doc;
+  }
+
   function parseVarRules(worldbook){
     var out = [];
     try{
@@ -361,7 +386,21 @@
     }
     return "";
   }
-  function inferRoute(vars, rules){
+  function _maxFor(path, rules, schema){
+    try{
+      if(schema && schema.bounds && schema.bounds[path] && isFinite(Number(schema.bounds[path].max))) return Number(schema.bounds[path].max);
+      var rl = rules || [];
+      for(var i = 0; i < rl.length; i++){
+        if(rl[i].path === path){
+          var m = 0;
+          rl[i].stages.forEach(function(s){ if(isFinite(Number(s.max))) m = Math.max(m, Number(s.max)); });
+          if(m > 0) return m;
+        }
+      }
+    }catch(e){}
+    return 100;
+  }
+  function inferRoute(vars, rules, schema){
     var rl = rules || [];
     var has = function(suffix){ return rl.some(function(r){ return r.path.slice(-suffix.length) === suffix; }); };
     if(!has("母亲.亲密度") || !has("继父.怀疑度")) return null;
@@ -369,17 +408,19 @@
     var favor = Number(getVar(vars, "角色状态.继父.好感度"));
     var susp = Number(getVar(vars, "角色状态.继父.怀疑度"));
     if(!isFinite(close) || !isFinite(favor) || !isFinite(susp)) return null;
+    var mf = _maxFor("角色状态.继父.好感度", rl, schema);
+    var ms = _maxFor("角色状态.继父.怀疑度", rl, schema);
     var note = "按卡世界书变量阶段推断，非作者官方结局";
-    if(susp >= 151 && favor < 60) return {name: "家庭破裂线", final: true, note: note, reason: "继父怀疑 ≥151 且好感 <60"};
-    if(close >= 161 && susp >= 151) return {name: "越界暴露线", final: true, note: note, reason: "亲密度 ≥161 且继父怀疑 ≥151"};
-    if(close >= 121 && favor >= 120 && susp <= 100) return {name: "沉默的特殊家庭", final: true, note: note, reason: "亲密度 ≥121、继父好感 ≥120、怀疑 ≤100"};
-    if(close >= 81 && susp >= 101) return {name: "秘密边缘线", final: false, note: note, reason: "亲密度 ≥81 且继父怀疑 ≥101"};
+    if(susp >= ms * 0.75 && favor < mf * 0.3) return {name: "家庭破裂线", final: true, note: note, reason: "继父怀疑 ≥" + Math.round(ms * 0.75) + " 且好感 <" + Math.round(mf * 0.3)};
+    if(close >= 161 && susp >= ms * 0.75) return {name: "越界暴露线", final: true, note: note, reason: "亲密度 ≥161 且继父怀疑 ≥" + Math.round(ms * 0.75)};
+    if(close >= 121 && favor >= mf * 0.6 && susp <= ms * 0.5) return {name: "沉默的特殊家庭", final: true, note: note, reason: "亲密度 ≥121、继父好感 ≥" + Math.round(mf * 0.6) + "、怀疑 ≤" + Math.round(ms * 0.5)};
+    if(close >= 81 && susp >= ms * 0.5) return {name: "秘密边缘线", final: false, note: note, reason: "亲密度 ≥81 且继父怀疑 ≥" + Math.round(ms * 0.5)};
     return {name: "日常修复线", final: false, note: note, reason: "尚未跨过关键阈值"};
   }
   var ROUTE_PREFIX = "nd_rp_route_v1::";
-  function routeNotice(vars, worldbook, scope, runId){
+  function routeNotice(vars, worldbook, scope, runId, schema){
     try{
-      var an = analyze(vars, worldbook, runId);
+      var an = analyze(vars, worldbook, runId, schema);
       if(!an || !an.route) return null;
       var sig = an.route.name + (an.route.final ? "!" : "");
       var key = ROUTE_PREFIX + String(scope || "");
@@ -391,14 +432,14 @@
     }catch(e){ return null; }
   }
 
-  function analyze(vars, worldbook, runId){
+  function analyze(vars, worldbook, runId, schema){
     var rules = parseVarRules(worldbook);
     var stages = [];
     rules.forEach(function(r){
       var v = getVar(vars, r.path), st = stageOf(r.path, v, rules);
       if(st) stages.push({path: r.path, value: v, stage: st});
     });
-    var route = inferRoute(vars, rules);
+    var route = inferRoute(vars, rules, schema);
     if(!route && runId) route = plotRoute(runId);
     return {rules: rules, stages: stages, route: route};
   }
@@ -500,6 +541,7 @@
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
-    routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute
+    routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
+    clampVars: clampVars
   };
 });

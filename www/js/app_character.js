@@ -506,7 +506,7 @@ window.openCardArchive = (runId, nm)=>{
       const vlines = RP_VARS.flatVars ? RP_VARS.flatVars(vv) : [];
       if(vlines.length){
         let an = null;
-        try{ if(RP_VARS.analyze) an = RP_VARS.analyze(vv, card.worldbook || [], runId); }catch(_e){}
+        try{ if(RP_VARS.analyze) an = RP_VARS.analyze(vv, card.worldbook || [], runId, (card.tavernStructure && card.tavernStructure.varSchema) || null); }catch(_e){}
         h += `<h2 class="sec">当前变量 · stat_data</h2><div class="card">`
           + vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
           + (an && an.stages && an.stages.length

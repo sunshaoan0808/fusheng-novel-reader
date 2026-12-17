@@ -137,5 +137,13 @@ const prEnd = V.analyze(V.load(sc2), [], "red");
 ctx.RP_PLOTRUN.bookEnding = () => ({ totalStages: 2 });
 t("plotRoute: 完本后 final=true", V.analyze(V.load(sc2), [], "red").route.final === true);
 
+/* MVU schema: 规则文字写 0-200、Zod clamp 0-100 时以 schema 为准 */
+const schemaM = { bounds: { "角色状态.继父.好感度": {min:0,max:100}, "角色状态.继父.怀疑度": {min:0,max:100} } };
+const vSchema = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 25, 怀疑度: 80 } } };
+t("inferRoute: 有 schema 时按 0-100 clamp 上限判定(80 >= 75)", V.inferRoute(vSchema, rules, schemaM).name === "家庭破裂线");
+t("inferRoute: 无 schema 时按规则 0-200 判定为日常修复", V.inferRoute(vSchema, rules).name === "日常修复线");
+const clamped = V.clampVars({ 角色状态: { 继父: { 好感度: 150, 怀疑度: -5 } } }, schemaM);
+t("clampVars: 越界值夹到 bounds", clamped.角色状态.继父.好感度 === 100 && clamped.角色状态.继父.怀疑度 === 0);
+
 console.log(`vars_ejs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
