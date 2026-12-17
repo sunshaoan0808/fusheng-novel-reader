@@ -431,7 +431,7 @@ rpToast(sw.checked ? "简洁回复已开启" : "简洁回复已关闭");
  * innerHTML 契约（P2 F-X9，2026-12-17 全仓调用点巡检）：bodyHtml 是 HTML 片段，
  * 弹窗本体不做二次转义（要支持 <br>/<b> 等排版）。标题/checkLabel/okLabel 由本函数转义；
  * 调用方必须保证 bodyHtml 内一切用户/导入/LLM 动态文本先过 esc()/escH()/jq()。
- * 巡检结论：唯一调用点（本文件 :599 新建存档）bodyHtml 为静态文案，合规。 */
+ * 巡检结论：唯一调用点（本文件 newSaveSlot 新建存档）bodyHtml 为静态文案，合规。 */
 window.confirmCheck = (title, bodyHtml, checkLabel, okLabel)=>{
 return new Promise((resolve)=>{
 const ov = document.createElement("div");
@@ -451,7 +451,7 @@ ov.querySelector("#cfcheck_ok").onclick = ()=>done(!!ov.querySelector("#cfcheck_
 
 /* S-11: 双复选框确认框 (开新聊天: 带走记忆 + 同时清除长期记忆)
  * innerHTML 契约同 confirmCheck：bodyHtml 由调用方保证已转义；labels/标题/okLabel 本体转义。
- * 巡检结论：唯一调用点（本文件 :553 开新聊天）动态 CHAT.name 已 esc()，合规。 */
+ * 巡检结论：唯一调用点（本文件 newChatSameRole 开新聊天）动态 CHAT.name 已 esc()，合规。 */
 window.confirmCheck2 = (title, bodyHtml, labels, okLabel)=>{
 return new Promise((resolve)=>{
 const ov = document.createElement("div");
