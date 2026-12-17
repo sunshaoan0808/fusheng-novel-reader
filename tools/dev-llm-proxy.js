@@ -3,9 +3,19 @@
  * - tag: injected into dev HTML, sets localStorage nd_api_cfg_v1 to same-origin proxy if absent
  * - handle: proxy /__dev/llm/v1/* -> cpa upstream, adding Authorization server-side
  * cpa key is read from ~/.hermes/config.yaml custom:cpa; never sent to the browser.
+ * Shared client token is read from dev-auth (env/file); missing token fails closed.
  */
 const http = require('http');
 const fs = require('fs');
+const devAuth = require('./dev-auth');
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
+};
+
+const limiter = devAuth.createRateLimiter({ limit: 60, windowMs: 60000 });
 
 function cpaCfg(){
   try{
@@ -23,22 +33,53 @@ function cpaCfg(){
   }catch(e){ return null; }
 }
 
-const tag = '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key="server-proxy";c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey="server-proxy";c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
+function sendJson(res, status, obj, extra){
+  res.writeHead(status, Object.assign({
+    'Content-Type': 'application/json'
+  }, CORS, extra || {}));
+  res.end(JSON.stringify(obj));
+}
+
+function jsLiteral(s){
+  return JSON.stringify(String(s))
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function buildTag(){
+  const tok = devAuth.token();
+  const key = tok ? jsLiteral(tok) : '""';
+  return '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key=' + key + ';c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey=' + key + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
+}
 
 function handle(req, res, url){
   if(req.method === 'OPTIONS'){
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': '*',
-      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS'
-    });
+    res.writeHead(204, CORS);
     res.end();
+    return;
+  }
+  const auth = devAuth.check(req);
+  if(!auth.ok){
+    sendJson(res, auth.status, {
+      error: {
+        message: auth.status === 503
+          ? 'dev-server: proxy auth not configured'
+          : 'dev-server: unauthorized'
+      }
+    });
+    return;
+  }
+  const rl = limiter(req);
+  if(!rl.ok){
+    sendJson(res, 429, {
+      error: { message: 'dev-server: rate limit exceeded' }
+    }, { 'Retry-After': String(rl.retryAfter) });
     return;
   }
   const cfg = cpaCfg();
   if(!cfg || !cfg.key){
-    res.writeHead(502, {'Content-Type': 'application/json'});
-    res.end(JSON.stringify({error:{message:'dev-server: no cpa key'}}));
+    sendJson(res, 502, {error:{message:'dev-server: no cpa key'}});
     return;
   }
   let u;
@@ -47,7 +88,7 @@ function handle(req, res, url){
     rest = rest.replace(/^\/v1(?=\/|$)/, '');
     u = new URL(cfg.base + rest);
   }catch(e){
-    res.writeHead(400);
+    res.writeHead(400, Object.assign({'Content-Type':'text/plain; charset=utf-8'}, CORS));
     res.end('bad llm url');
     return;
   }
@@ -74,11 +115,15 @@ function handle(req, res, url){
   });
   up.on('error', (e)=>{
     try{
-      res.writeHead(502, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify({error:{message:'dev-server llm proxy: ' + e.message}}));
+      sendJson(res, 502, {error:{message:'dev-server llm proxy: ' + e.message}});
     }catch(_e){}
   });
   req.pipe(up);
 }
 
-module.exports = { tag: tag, handle: handle };
+module.exports = { handle: handle };
+Object.defineProperty(module.exports, 'tag', {
+  enumerable: true,
+  get: function(){ return buildTag(); }
+});
+module.exports._limiter = limiter;

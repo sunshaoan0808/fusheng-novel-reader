@@ -95,11 +95,16 @@ print("data.js ok")
 EOF
 
 if [ -n "$SUFFIX" ] && [ "$DBG" != "1" ]; then
+  if [ -z "${DEV_PROXY_TOKEN:-}" ]; then
+    echo "WARN: DEV_PROXY_TOKEN 未设置，beta 包仍注入旧占位 server-proxy（启用鉴权的代理会返回 401）" >&2
+  fi
   python3 - "$APP/assets/www/app.js" <<'PY'
-import sys
+import json, os, sys
 p = sys.argv[1]
 s = open(p, encoding="utf-8").read()
-inj = '(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}if(!c.base)c.base="https://fusheng.claw.ssan.me/__dev/llm/v1";if(!c.key)c.key="server-proxy";if(!c.model)c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase="https://fusheng.claw.ssan.me/__dev/img/v1";c.imgKey="server-proxy";c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();\n'
+tok = os.environ.get("DEV_PROXY_TOKEN", "").strip() or "server-proxy"
+tok_js = json.dumps(tok, ensure_ascii=False).replace("</", "<\\/")
+inj = '(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}if(!c.base)c.base="https://fusheng.claw.ssan.me/__dev/llm/v1";if(!c.key)c.key=' + tok_js + ';if(!c.model)c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase="https://fusheng.claw.ssan.me/__dev/img/v1";c.imgKey=' + tok_js + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();\n'
 
 if "nd_api_cfg_v1" not in s[:4000]:
     open(p, "w", encoding="utf-8").write(inj + s)
