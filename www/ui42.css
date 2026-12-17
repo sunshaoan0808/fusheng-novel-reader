@@ -286,8 +286,7 @@ body:not(.chatmode) #asst_fab{ display:none; }
   #view > .ctadock{ animation:none; }
   @keyframes inkin{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
   @keyframes inkfade{ from{ opacity:0; } to{ opacity:1; } }
-  /* 新消息浮现：气泡/分排块依次淡入上浮 */
-  #chatlog .msg.msg-new{ animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter); }
+  /* 消息入场动画唯一权威在 style.css（P1-6 去重，此处不再重复定义 .msg.msg-new）。 */
   /* 按压微缩：全局 button:active 已使用 press-sm，这里补过渡与非 button 的可点块 */
   .resume, .recent, .hubtile, .hubassist, .drawer .dtile, .chx-act, .chx-back, .bw-card, [role="button"]{ transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), background-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std); }
   [role="button"]:active{ transform:var(--press-sm); }

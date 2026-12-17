@@ -413,9 +413,15 @@ body{
   /* 长聊天瘦身（2026-12-16 实测：200 条历史渲染 80 条=2584 节点，进聊天首帧 663ms 手机档）：
      屏外消息跳过布局/绘制；只锁块高估算不锁宽，气泡 shrink-to-fit 不受影响 */
   content-visibility:auto; contain-intrinsic-block-size:auto 140px;}
-.msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
-@keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
-@media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
+/* P1-6：消息入场唯一权威（ui42.css 不再重复定义）。
+ * 只有本次用户动作实时插入的新消息挂 .msg-new（JS 同批最多 3 条、无 stagger）；
+ * 历史/切页/恢复/搜索定位一律 .msg-noanim。180ms 用现有 --motion-message 令牌。 */
+.msg.msg-new, .ghostnote.msg-new{animation:msgin calc(var(--motion-message) * var(--anim-mult,1)) var(--ease-enter); /* 无 stagger：animation 简写已把 delay 归 0 */}
+@keyframes msgin{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:none;}}
+@media (prefers-reduced-motion:reduce){.msg.msg-new, .ghostnote.msg-new{animation:none;}}
+/* 进入聊天的历史只做一次 120ms opacity，禁止逐条位移。 */
+#chatlog.entering{animation:chatlogEnter calc(120ms * var(--anim-mult,1)) var(--ease-enter);}
+@keyframes chatlogEnter{from{opacity:0;} to{opacity:1;}}
 .msg.me{align-self:flex-end;}
 /* 2026-12-13 真机旧报：点按我方消息弹工具条时，.msgtools 的固有宽度把
    shrink-to-fit 的 .msg.me 撑宽，气泡随 align-self:flex-end 左移、宽度跳变
@@ -2722,7 +2728,7 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 /* 包详情网格卡内的补蒸小按钮 */
 .dm-upbtn{ margin-top:8px; padding:4px 10px; font-size:calc(11px * var(--fs)); }
 
-.msg.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}
+.msg.msg-noanim, .ghostnote.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}
 
 /* ===== 浮生小助手「月与书页」logo 五态动效 (2026-12-13) =====
  * 内联 SVG 见 icons.js（asst-logo）；状态由 asstLogoState() 写到入口宿主 data-al。

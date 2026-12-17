@@ -856,7 +856,7 @@ rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" 
       : (stateR && stateR.reason === "wl-failed"
           ? "（世界线状态写入失败已回滚，未留下半状态；记忆/关系未回退）"
           : "（该节点没有状态快照，好感已按消息撤销；记忆/关系未回退）")));
-try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ renderChat(false, {noAnim:true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = async (id)=>{
 const ss = getSaves();
