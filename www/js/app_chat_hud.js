@@ -429,10 +429,13 @@ function parseRoleplayCard(text){
     if(!ln || /^```/.test(ln) || /^---+$/.test(ln)) continue;
     var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
     if(!mm) continue;
-    var title = String(mm[1] || "").replace(/\*\*/g, "").trim();
+    var title = String(mm[1] || "").replace(/\*\*/g, "")
+      .replace(/^(?:【[^】]+】\s*)+/, "").replace(/<user>/gi, "我").trim();
+    if(!title) title = "邪恶响应";
     var content = String(mm[2] || "").replace(/\*\*/g, "").trim()
       .replace(/^\$\{([\s\S]*)\}$/, "$1")
-      .replace(/^「([\s\S]*)」$/, "$1");
+      .replace(/^「([\s\S]*)」$/, "$1")
+      .replace(/<user>/gi, "我");
     if(!title || !content) continue;
     titles.push(title); opts.push(content);
     if(opts.length >= 6) break;

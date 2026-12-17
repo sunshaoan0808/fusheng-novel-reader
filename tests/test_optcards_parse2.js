@@ -165,6 +165,13 @@ const rpIns = E2(`optCardsInstr(4, "none", "roleplay")`);
 t("roleplay 指令带协议与标题内容格式", rpIns.indexOf("<roleplay_options>") >= 0 && rpIns.indexOf("短标题") >= 0 && rpIns.indexOf("<small>") < 0);
 const natIns = E2(`optCardsInstr(4, "none", "native")`);
 t("native 指令保持原版 small", natIns.indexOf("<small>") >= 0 && natIns.indexOf("<roleplay_options>") < 0);
+const rpEvil = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n甲: 动作一\n【邪恶响应】恶魔低语: <user>听见低语，伸手去碰那扇门。\n```")})`);
+t("roleplay 邪恶标签前缀剥离 + <user> 归一", rpEvil && rpEvil.titles[1] === "恶魔低语"
+  && rpEvil.options[1] === "我听见低语，伸手去碰那扇门。");
+const rpEvilBare = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n甲: 动作一\n【邪恶响应】: <user>忽然笑起来。")})`);
+t("roleplay 无标题邪恶项补标题", rpEvilBare && rpEvilBare.titles[1] === "邪恶响应" && rpEvilBare.options[1] === "我忽然笑起来。");
+const rpEvilInstr = E2(`optCardsInstr(4, "none", "roleplay")`);
+t("roleplay 指令含邪恶响应且禁类型标题", rpEvilInstr.indexOf("邪恶响应") >= 0 && rpEvilInstr.indexOf("不要带【邪恶响应】") >= 0);
 const rpMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay")`);
 t("roleplay 换一批保留协议", rpMsgs[1].content.indexOf("<roleplay_options>") >= 0);
 
