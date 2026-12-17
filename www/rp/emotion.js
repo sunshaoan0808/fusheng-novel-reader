@@ -154,7 +154,7 @@ var TAG_COLORS = {
 var LIMIT = 40, BUDGET = 600, pending = Object.create(null), epoch = 0;
 var api;
 var __graphView = "list"; // "list" | "graph"
-function esc(v){ return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+var esc = (typeof escH === "function") ? escH : function(v){ return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); };
 function shortFact(fact, max){
   var t = String(fact || "").replace(/[\r\n]/g, " ").trim();
   return t.length > max ? t.slice(0, max) + "…" : t;
