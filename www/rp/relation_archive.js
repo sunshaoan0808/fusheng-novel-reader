@@ -13,6 +13,49 @@ var RP_RELARCHIVE = (function () {
   var COURSE_MAX = 6;
   var SESSION_MAX = 6;
 
+  /* 供编年史用的全量导出：绕开 collect 的 PROMISE_MAX/EXPERIENCE_MAX/COURSE_MAX 截断，
+   * 不做任何 max 切片（分章封顶由调用方按章控制）。只读，不写存储。 */
+  function collectRaw(runId, name) {
+    runId = String(runId || "");
+    name = String(name || "");
+    var promises = [];
+    var experiences = [];
+    var st = null;
+    try { st = (typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function") ? RP_MEM.get(runId, name) : null; }
+    catch (e) { st = null; }
+    _events(st).forEach(function (e) {
+      var ag = e && e.agreements != null ? String(e.agreements).trim() : "";
+      if (ag) promises.push({ text: ag.slice(0, 200), topic: String(e.topic || ""), ts: _ts(e) });
+      var topic = String((e && e.topic) || "").trim();
+      var state = String((e && e.state) || "").trim();
+      var text = topic && state ? (topic + " —— " + state) : (topic || state);
+      if (text) experiences.push({ text: text.slice(0, 200), kind: String((e && e.kind) || "事件"),
+        topic: topic, impact: String((e && e.relationshipImpact) || "").trim(),
+        attitude: String((e && e.attitudeToUser) || "").trim(), tAnchor: String((e && e.t_anchor) || ""), ts: _ts(e) });
+    });
+    _latest(st, "record3").forEach(function (r) {
+      var g = String((r && r.gist) || "").trim();
+      if (g) experiences.push({ text: g.slice(0, 200), kind: "记录", topic: "", impact: "", attitude: "", tAnchor: "", ts: _ts(r) });
+    });
+    try {
+      if (typeof RP_BONDS !== "undefined" && RP_BONDS && typeof RP_BONDS.forChar === "function") {
+        (RP_BONDS.forChar(runId, name) || []).forEach(function (b) {
+          var text = String((b && b.text) || "").trim();
+          if (text) experiences.push({ text: text.slice(0, 200), kind: String((b && b.kind) || "共同经历"),
+            topic: "", impact: "", attitude: "", tAnchor: "", ts: parseInt(b && b.ts, 10) || 0 });
+        });
+      }
+    } catch (e) { }
+    promises = _uniq(promises);
+    experiences = _uniq(experiences);
+    var study = _study(runId, name, true);
+    var favor = _favor(runId, name);
+    return { runId: runId, name: name, favor: favor, promises: promises, experiences: experiences,
+      study: study,
+      counts: { promises: promises.length, experiences: experiences.length,
+        studyCourses: study.courses.length, studySessions: study.sessions.length } };
+  }
+
   function _latest(st, key) {
     var arr = (st && st[key]) || [];
     if (!Array.isArray(arr)) return [];
@@ -38,7 +81,7 @@ var RP_RELARCHIVE = (function () {
       seen[k] = 1;
       out.push(x);
     });
-    return out.slice(0, max || 99);
+    return max == null ? out : out.slice(0, max);
   }
   function _favor(runId, name) {
     try {
@@ -61,7 +104,7 @@ var RP_RELARCHIVE = (function () {
   function _events(st) {
     return _latest(st, "event3");
   }
-  function _study(runId, name) {
+  function _study(runId, name, full) {
     var out = { courses: [], sessions: [], done: 0, total: 0, due: 0, streak: 0, todayStudied: false,
       lastDay: "", diaryCount: 0 };
     if (typeof ND_STUDY === "undefined" || !ND_STUDY || typeof ND_STUDY.lessons !== "function")
@@ -95,13 +138,13 @@ var RP_RELARCHIVE = (function () {
           try { if (ND_STUDY.diaryOf(L.id)) out.diaryCount++; } catch (e) { /* 日记缺失不算错 */ }
         }
       });
-      out.courses = out.courses.slice(0, COURSE_MAX);
+      if (!full) out.courses = out.courses.slice(0, COURSE_MAX);
       /* 课堂编组（陪练/考官/记录员）：只读查询，不新增采集；课程卡不收的
        * 编组参与记录也在这里补上，关系档案才不会漏掉「一起上过课」的痕迹。 */
       try {
         if (typeof ND_STUDY.sessionsFor === "function") {
           var ss = ND_STUDY.sessionsFor(name) || [];
-          out.sessions = ss.slice(0, SESSION_MAX).map(function (x) {
+          out.sessions = (full ? ss : ss.slice(0, SESSION_MAX)).map(function (x) {
             x = x || {};
             var roles = Array.isArray(x.roles) ? x.roles.filter(function (r) { return r && r.role; }).map(function (r) {
               return { key: String(r.key || ""), role: String(r.role) };
@@ -228,6 +271,7 @@ var RP_RELARCHIVE = (function () {
 
   return {
     collect: collect,
+    collectRaw: collectRaw,
     heartbeatMaterials: heartbeatMaterials,
     _sceneOf: _sceneOf
   };
