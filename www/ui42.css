@@ -7,11 +7,18 @@
 .chatbg .bgchar{
   position:absolute; left:0; right:0; top:7%; height:74%;
   background-repeat:no-repeat; background-position:center top; background-size:contain;
-  opacity:0; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std);
+  opacity:0; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std),
+                          filter calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std);
   -webkit-mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
           mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
 }
 .chatbg .bgchar.on{ opacity:.34; }
+/* 情绪变脸 A 档（零素材）：只调色调/光晕/滤镜，不换图；无立绘不生效，靠名牌 moodtag 体现。 */
+.chatbg .bgchar[data-mood="joy"]{ filter:brightness(1.06) saturate(1.12) sepia(.06) drop-shadow(0 0 18px rgba(255,201,112,.34)); }
+.chatbg .bgchar[data-mood="tender"]{ filter:brightness(1.03) saturate(.98) drop-shadow(0 0 16px rgba(255,170,190,.32)); }
+.chatbg .bgchar[data-mood="sad"]{ filter:brightness(.9) saturate(.72) drop-shadow(0 0 14px rgba(116,156,214,.28)); }
+.chatbg .bgchar[data-mood="angry"]{ filter:brightness(.97) saturate(1.16) contrast(1.05) drop-shadow(0 0 20px rgba(214,72,52,.4)); }
+.chatbg .bgchar[data-mood="neutral"]{ filter:none; }
 /* 有立绘时山水退后一步（压暗），人物才站得出来 */
 .chatbg.has-por .bglayer{ opacity:.5; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
 body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
@@ -31,6 +38,19 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
 .msg.me .who.whoav{ justify-content:flex-end; }
 /* 长名字截断：whoav 是 flex，名字段必须 min-width:0 才能在行内收缩出省略号 */
 .msg .who.whoav .mname{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* 情绪变脸 A 档：名牌旁的小情绪标签（聊天页头卡与消息名牌共用）。 */
+.moodtag{ display:inline-flex; align-items:center; flex:none; height:16px; margin-left:6px; padding:0 6px;
+  border:1px solid var(--gold-a30); border-radius:999px; background:rgba(34,30,25,.32);
+  color:var(--gold-soft); font-family:var(--serif); font-size:calc(10px * var(--fs)); font-weight:600;
+  line-height:1; letter-spacing:.08em; vertical-align:middle;
+  transition:color calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std),
+             border-color calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std),
+             background-color calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); }
+.moodtag[data-mood="neutral"]{ color:var(--ink-faint); border-color:var(--line-soft); background:rgba(34,30,25,.2); }
+.moodtag[data-mood="joy"]{ color:#e8b95e; border-color:rgba(232,185,94,.52); background:rgba(232,185,94,.12); }
+.moodtag[data-mood="tender"]{ color:#e2a0ad; border-color:rgba(226,160,173,.5); background:rgba(226,160,173,.12); }
+.moodtag[data-mood="sad"]{ color:#9db8d8; border-color:rgba(157,184,216,.48); background:rgba(157,184,216,.12); }
+.moodtag[data-mood="angry"]{ color:#d8776a; border-color:rgba(216,119,106,.52); background:rgba(216,119,106,.12); }
 
 /* 分排容器：气泡本身退成透明容器，样式落到每个块上 */
 .bubble.segd, body.chatmode .msg .bubble.segd{
