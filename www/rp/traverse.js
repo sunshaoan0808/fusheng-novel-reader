@@ -130,6 +130,9 @@ return "未知世界";
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
 function buildWorldBible(kind, id){
 var name = worldDisplayName(kind, id);
+try{
+if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var bg = "", loreEntries = [], greeting = "";
 if(kind === "book"){
 var run = (window.__DATA__ && window.__DATA__.runs || {})[id] || {};
@@ -148,7 +151,10 @@ bg = name + "的世界。时间、地点、人物关系、社会风俗严格遵�
 "没有原著依据的事，不要编造得违背常识。";
 var wb = run.worldbook || [];
 wb.forEach(function(e){
-if(e && (e.constant || e.enabled!== false)) loreEntries.push(e);
+if(!e) return;
+var tagged = false;
+try{ tagged = !!(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.isTagged && RP_TAGS.isTagged(e.title != null ? e.title : e.name)); }catch(_e){}
+if(tagged || e.constant || e.enabled!== false) loreEntries.push(e);
 });
 } else if(typeof RP_CARDIMPORT!== "undefined"){
 var card = RP_CARDIMPORT.findById(id);
@@ -156,7 +162,12 @@ if(card){
 var f = card.fields || {};
 bg = "世界设定：" + (card.scenario || f.core_identity || "（卡片未写明世界设定）") +
 "\n主角：" + card.name + (f.core_traits? "，" + String(f.core_traits).slice(0, 80): "");
-loreEntries = (card.worldbook || []).filter(function(e){ return e.enabled!== false;});
+loreEntries = (card.worldbook || []).filter(function(e){
+if(!e) return false;
+var tagged = false;
+try{ tagged = !!(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.isTagged && RP_TAGS.isTagged(e.title != null ? e.title : e.name)); }catch(_e){}
+return tagged || e.enabled!== false;
+});
 /* 卡片原开场白: 开场生成时作为情境参考 */
 greeting = card.greeting || "";
 /* ST 宏替换: 卡片 description 常带 {{char}}/{{user}} */
@@ -843,7 +854,8 @@ return post;
 if(stP){
 /* ---- ST 预设组装 ---- */
 var parts = travParts(trav, bible, loreRes, stg, st, ctx);
-var pList = stP.prompts.slice();
+var pList = (typeof RP_PRESET!== "undefined" && RP_PRESET.effectivePrompts)
+  ? RP_PRESET.effectivePrompts(stP) : stP.prompts.slice();
 /* P0-1: 合成 marker 补回三段（与 prompt.js 对 sysprompt/flair 的合成同法）。
  * 标准 ST 预设没有世界状态/长期记忆/在场人物槽位；按经典序 pri 8→10→20
  * 的顺序挂在 charDescription/charPersonality 之后。charPersonality 缺失时

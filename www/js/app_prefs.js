@@ -896,11 +896,16 @@ let __stDisp = null;
 try{
   if(typeof RP_ST_REGEX !== "undefined"){
     const __stP = (typeof resolveStPreset === "function") ? resolveStPreset() : null;
-    let __stScripts = (__stP && __stP.regexScripts) ? __stP.regexScripts.slice() : [];
+    let __stScripts = (__stP && __stP.regexScripts)
+      ? ((typeof RP_PRESET !== "undefined" && RP_PRESET.effectiveRegexScripts)
+          ? RP_PRESET.effectiveRegexScripts(__stP) : __stP.regexScripts.slice())
+      : [];
+    __stScripts = __stScripts.filter(r => r && !r.disabled);
     if(typeof RP_CARD_REGEX !== "undefined" && RP_CARD_REGEX.currentScripts){
       const __cardScripts = RP_CARD_REGEX.currentScripts();
       if(__cardScripts && __cardScripts.length) __stScripts = __stScripts.concat(__cardScripts);
     }
+    __stScripts = __stScripts.filter(r => r && !r.disabled);
     if(__stScripts.length)
       __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }

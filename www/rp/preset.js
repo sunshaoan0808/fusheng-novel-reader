@@ -99,6 +99,101 @@ function _reApply(pid, p){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return p;
 }
+/* 名称标签自动启停（【标签】/【A&B】/【A|B】）:
+ * 仅作用于带标签条件的条目；无标签条目保持原 enabled/disabled；
+ * nd_stregex_off_<pid> 用户覆盖仍优先于自动结果，且自动结果绝不写回存储。 */
+function _tagApi(){
+  try{
+    if(typeof RP_TAGS !== "undefined" && RP_TAGS) return RP_TAGS;
+    if(typeof window !== "undefined" && window.RP_TAGS) return window.RP_TAGS;
+  }catch(e){ /* ignore */ }
+  return null;
+}
+function _activeTagsSafe(){
+  var T = _tagApi();
+  if(!T || T._tagResolving || typeof T.resolveActiveTags !== "function") return null;
+  try{ return T.resolveActiveTags(); }catch(e){ return null; }
+}
+function _applyPresetTagAuto(pid, p){
+  try{
+    if(!p || typeof p !== "object") return p;
+    var T = _tagApi();
+    if(!T || T._tagResolving || typeof T.matchName !== "function") return p;
+    var active = _activeTagsSafe();
+    if(active === null) return p;
+    if(Array.isArray(p.prompts)){
+      p.prompts = p.prompts.map(function(e){
+        if(!e || typeof e !== "object") return e;
+        var m = T.matchName(e.name, active);
+        if(m === null) return e;
+        var x = _clone(e);
+        var base = x.enabled !== false;
+        x.enabled = !!m;
+        try{ Object.defineProperty(x, "__tagBaseEnabled", {value: base, enumerable: false, configurable: true}); }catch(_e){}
+        return x;
+      });
+    }
+    if(Array.isArray(p.regexScripts)){
+      var ov = (pid != null && pid !== "") ? _reLoad(pid) : {};
+      p.regexScripts = p.regexScripts.map(function(r, i){
+        if(!r || typeof r !== "object") return r;
+        var x = _clone(r);
+        if(Object.prototype.hasOwnProperty.call(ov, String(i))){
+          x.disabled = !!ov[String(i)];
+          return x;
+        }
+        var nm = (x.scriptName != null && x.scriptName !== "") ? x.scriptName : x.name;
+        var m = T.matchName(nm, active);
+        if(m !== null){
+          var base = x.disabled === true;
+          x.disabled = !m;
+          try{ Object.defineProperty(x, "__tagBaseDisabled", {value: base, enumerable: false, configurable: true}); }catch(_e2){}
+        }
+        return x;
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return p;
+}
+function _storageCopy(p){
+  var c = _clone(p);
+  try{
+    if(p && Array.isArray(p.prompts) && c && Array.isArray(c.prompts)){
+      for(var i = 0; i < p.prompts.length && i < c.prompts.length; i++){
+        var o = p.prompts[i], d = c.prompts[i];
+        if(o && d && Object.prototype.hasOwnProperty.call(o, "__tagBaseEnabled")) d.enabled = !!o.__tagBaseEnabled;
+      }
+    }
+    if(p && Array.isArray(p.regexScripts) && c && Array.isArray(c.regexScripts)){
+      for(var j = 0; j < p.regexScripts.length && j < c.regexScripts.length; j++){
+        var o2 = p.regexScripts[j], d2 = c.regexScripts[j];
+        if(o2 && d2 && Object.prototype.hasOwnProperty.call(o2, "__tagBaseDisabled")) d2.disabled = !!o2.__tagBaseDisabled;
+      }
+    }
+  }catch(e){ /* ignore */ }
+  return c;
+}
+function _effectivePromptsForAuto(preset){
+  var list = (preset && Array.isArray(preset.prompts)) ? preset.prompts : [];
+  var T = _tagApi();
+  if(!T || T._tagResolving || typeof T.matchName !== "function") return list;
+  var active = _activeTagsSafe();
+  if(active === null) return list;
+  return list.map(function(e){
+    if(!e || typeof e !== "object") return e;
+    var m = T.matchName(e.name, active);
+    if(m === null) return e;
+    var x = _clone(e);
+    x.enabled = !!m;
+    return x;
+  });
+}
+function _rawSourceGet(id){
+  if(!id || _isBuiltinId(id)) return null;
+  var a = _load();
+  for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === id) return _clone(a[i]);
+  return null;
+}
 function regexSetDisabled(pid, idx, disabled){
   if(!pid) return false;
   var ov = _reLoad(pid);
@@ -111,22 +206,30 @@ function regexResetDisabled(pid){
   return true;
 }
 function list(){
-  var b = _builtins().map(function(p){ return _reApply(p.id, _clone(p)); });
-  return b.concat(_load());
+  var b = _builtins().map(function(p){
+    var x = _reApply(p.id, _clone(p));
+    return _applyPresetTagAuto(p.id, x);
+  });
+  var u = _load().map(function(p){
+    var x = _reApply(p.id, _clone(p));
+    return _applyPresetTagAuto(p.id, x);
+  });
+  return b.concat(u);
 }
 function get(id){
   if(!id) return null;
   var b = _builtins();
-  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _reApply(id, _clone(b[i]));
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return _applyPresetTagAuto(id, _reApply(id, _clone(b[i])));
   var a = _load();
-  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return _reApply(id, _clone(a[j]));
+  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return _applyPresetTagAuto(id, _reApply(id, _clone(a[j])));
   return null;
 }
 function save(p){
   if(!p || _isBuiltinId(p.id)) return false; /* 内置预设只读, 拒绝覆盖 */
+  var stored = _storageCopy(p);
   var a = _load(), found = false;
-  for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = p; found = true; break; }
-  if(!found) a.push(p);
+  for(var i = 0; i < a.length; i++) if(a[i] && a[i].id === p.id){ a[i] = stored; found = true; break; }
+  if(!found) a.push(stored);
   _saveAll(a);
   return true;
 }
@@ -387,7 +490,7 @@ function assemble(preset, parts){
              lastUserMessage: _lastUserMessage(parts), scope: scope};
   var chatInj = [];   // 聊天深度注入条目, 按预设顺序稍后处理
   var histStart = -1, histMsgIdx = []; // 历史块起点 + 纯聊天消息在 msgs 中的下标
-  (preset.prompts || []).forEach(function(p){
+  _effectivePromptsForAuto(preset).forEach(function(p){
     if(!p || p.enabled === false) return;
     if(!p.marker && p.injection_position === "chat"){ chatInj.push(p); return; }
     if(p.marker){
@@ -431,7 +534,7 @@ function sysTokens(preset, parts){
   var ctx = {charName: parts.charName, userName: parts.userName,
              lastUserMessage: _lastUserMessage(parts), scope: scope};
   var t = 0;
-  (preset.prompts || []).forEach(function(p){
+  _effectivePromptsForAuto(preset).forEach(function(p){
     if(!p || p.enabled === false) return;
     if(p.marker){
       var key = _markerKey(p);
@@ -470,14 +573,14 @@ function _rePos(p){
 }
 function addEntry(pid, entry){
   if(_isBuiltinId(pid)) return null;
-  var p = get(pid); if(!p) return null;
+  var p = _rawSourceGet(pid); if(!p) return null;
   p.prompts = p.prompts || [];
   p.prompts.push(normEntry(entry, p.prompts.length));
   save(p); return p;
 }
 function updateEntry(pid, i, fields){
   if(_isBuiltinId(pid)) return null;
-  var p = get(pid), e = p && p.prompts[i]; if(!e) return null;
+  var p = _rawSourceGet(pid), e = p && p.prompts[i]; if(!e) return null;
   fields = fields || {};
   if(fields.name != null) e.name = String(fields.name).slice(0, 60) || e.name;
   if(fields.role === "user" || fields.role === "assistant" || fields.role === "system") e.role = fields.role;
@@ -492,7 +595,7 @@ function updateEntry(pid, i, fields){
 }
 function moveEntry(pid, i, delta){
   if(_isBuiltinId(pid)) return null;
-  var p = get(pid); if(!p || !p.prompts) return null;
+  var p = _rawSourceGet(pid); if(!p || !p.prompts) return null;
   var j = i + delta;
   if(j < 0 || j >= p.prompts.length) return p;
   var t = p.prompts[i]; p.prompts[i] = p.prompts[j]; p.prompts[j] = t;
@@ -500,8 +603,28 @@ function moveEntry(pid, i, delta){
 }
 function deleteEntry(pid, i){
   if(_isBuiltinId(pid)) return null;
-  var p = get(pid); if(!p || !p.prompts || !p.prompts[i]) return null;
+  var p = _rawSourceGet(pid); if(!p || !p.prompts || !p.prompts[i]) return null;
   p.prompts.splice(i, 1); _rePos(p); save(p); return p;
+}
+
+function effectiveRegexScripts(preset){
+  try{
+    if(!preset || !Array.isArray(preset.regexScripts)) return [];
+    var p = _clone(preset);
+    p = _reApply(p.id || "", p);
+    p = _applyPresetTagAuto(p.id || "", p);
+    return Array.isArray(p.regexScripts) ? p.regexScripts : [];
+  }catch(e){
+    return (preset && Array.isArray(preset.regexScripts)) ? preset.regexScripts.slice() : [];
+  }
+}
+function effectivePrompts(preset){
+  try{
+    if(!preset || !Array.isArray(preset.prompts)) return [];
+    return _effectivePromptsForAuto(preset);
+  }catch(e){
+    return (preset && Array.isArray(preset.prompts)) ? preset.prompts.slice() : [];
+  }
 }
 
 window.RP_PRESET = {
@@ -511,6 +634,9 @@ window.RP_PRESET = {
   addEntry: addEntry, updateEntry: updateEntry, moveEntry: moveEntry,
   deleteEntry: deleteEntry, normEntry: normEntry,
   regexSetDisabled: regexSetDisabled, regexResetDisabled: regexResetDisabled,
+  regexOverrides: function(pid){ return _reLoad(pid); },
+  effectiveRegexScripts: effectiveRegexScripts,
+  effectivePrompts: effectivePrompts,
   LS_KEY: LS_KEY, GLOBALS_KEY: GLOBALS_KEY
 };
 })();
@@ -864,9 +990,21 @@ function _saveOff(cardId, o){
 function _applyOverrides(cardId, scripts){
   try{
     var ov = _loadOff(cardId);
+    var T = (typeof RP_TAGS !== "undefined" && RP_TAGS) ||
+      (typeof window !== "undefined" && window.RP_TAGS) || null;
+    var active = null;
+    if(T && !T._tagResolving && typeof T.resolveActiveTags === "function"){
+      try{ active = T.resolveActiveTags(); }catch(e){ active = null; }
+    }
     return scripts.map(function(r, i){
       var x = _clone(r);
-      if(Object.prototype.hasOwnProperty.call(ov, String(i))) x.disabled = !!ov[String(i)];
+      if(Object.prototype.hasOwnProperty.call(ov, String(i))){
+        x.disabled = !!ov[String(i)];
+      }else if(T && active && typeof T.matchName === "function"){
+        var nm = (x.scriptName != null && x.scriptName !== "") ? x.scriptName : x.name;
+        var m = T.matchName(nm, active);
+        if(m !== null) x.disabled = !m;
+      }
       return x;
     });
   }catch(e){ return scripts; }
@@ -1039,3 +1177,363 @@ if(typeof window !== "undefined"){
   };
 }
 })();
+
+/* 名称标签自动启停公共层（预设/正则/提示词/世界书共用）。
+ * 语法：名称中的 【A】 / 【A&B】 / 【A|B】；多个 【...】 条件组任一命中即匹配。
+ * 无标签 = 无约束（调用方保持原行为）；解析结果不写回任何源数据或 localStorage。 */
+var RP_TAGS = (function(){
+"use strict";
+
+var TAG_RE = /【([^【】]*)】/g;
+var API = { _tagResolving: false };
+
+function str(v){ return v == null ? "" : String(v); }
+function trim(v){ return str(v).trim(); }
+function uniqPush(arr, seen, v){
+  v = trim(v);
+  if(v && !Object.prototype.hasOwnProperty.call(seen, v)){
+    seen[v] = 1;
+    arr.push(v);
+  }
+}
+function dataRoot(){
+  try{
+    if(typeof window !== "undefined" && window && window.__DATA__) return window.__DATA__;
+  }catch(e){ /* ignore */ }
+  try{
+    if(typeof __DATA__ !== "undefined" && __DATA__) return __DATA__;
+  }catch(e){ /* ignore */ }
+  return null;
+}
+function currentChat(){
+  try{
+    if(typeof CHAT !== "undefined" && CHAT) return CHAT;
+  }catch(e){ /* ignore */ }
+  return null;
+}
+function currentRun(){
+  try{
+    if(typeof RUN !== "undefined" && RUN) return RUN;
+  }catch(e){ /* ignore */ }
+  return null;
+}
+function parseGroup(inner){
+  var raw = trim(inner);
+  if(!raw) return null;
+  var alts = [];
+  raw.split(/[|｜]/).forEach(function(part){
+    var req = [];
+    part.split(/[&＆]/).forEach(function(t){
+      t = trim(t);
+      if(t) req.push(t);
+    });
+    if(req.length) alts.push(req);
+  });
+  if(!alts.length) return null;
+  var tags = [], seen = {};
+  alts.forEach(function(req){
+    req.forEach(function(t){ uniqPush(tags, seen, t); });
+  });
+  return {raw: raw, alts: alts, tags: tags};
+}
+function parseName(name){
+  var raw = str(name);
+  var groups = [], tags = [], seen = {};
+  var clean = raw.replace(TAG_RE, function(m, inner){
+    var g = parseGroup(inner);
+    if(g){
+      groups.push(g);
+      g.tags.forEach(function(t){ uniqPush(tags, seen, t); });
+    }
+    return "";
+  }).replace(/[ \t]{2,}/g, " ").trim();
+  return {raw: raw, clean: clean, groups: groups, tags: tags, hasTags: groups.length > 0};
+}
+function parseTags(name){ return parseName(name).tags; }
+function parseGroups(name){ return parseName(name).groups; }
+function stripTags(name){ return parseName(name).clean; }
+function cleanName(name){ return parseName(name).clean; }
+function isTagged(name){ return parseName(name).groups.length > 0; }
+function toTagSet(activeTags){
+  var set = {};
+  if(activeTags == null) return set;
+  if(typeof activeTags === "string") activeTags = [activeTags];
+  if(Array.isArray(activeTags)){
+    for(var i = 0; i < activeTags.length; i++){
+      var t = trim(activeTags[i]);
+      if(t) set[t] = 1;
+    }
+  }else if(typeof activeTags === "object"){
+    try{
+      if(typeof activeTags.forEach === "function"){
+        activeTags.forEach(function(v){
+          var t = trim(v);
+          if(t) set[t] = 1;
+        });
+      }else{
+        Object.keys(activeTags).forEach(function(k){
+          if(activeTags[k]) set[trim(k)] = 1;
+        });
+      }
+    }catch(e){ /* ignore */ }
+  }else{
+    var one = trim(activeTags);
+    if(one) set[one] = 1;
+  }
+  return set;
+}
+function matchName(name, activeTags){
+  var parsed = parseName(name);
+  if(!parsed.groups.length) return null;
+  var set = toTagSet(activeTags);
+  for(var i = 0; i < parsed.groups.length; i++){
+    var g = parsed.groups[i];
+    for(var j = 0; j < g.alts.length; j++){
+      var req = g.alts[j], ok = true;
+      for(var k = 0; k < req.length; k++){
+        if(!set[req[k]]){ ok = false; break; }
+      }
+      if(ok) return true;
+    }
+  }
+  return false;
+}
+function entryEnabled(name, baseEnabled, optsOrTags){
+  var active = Array.isArray(optsOrTags) ? optsOrTags
+    : (optsOrTags && optsOrTags.activeTags ? optsOrTags.activeTags : resolveActiveTags(optsOrTags));
+  var m = matchName(name, active);
+  return m === null ? (baseEnabled !== false) : m;
+}
+function entryDisabled(name, baseDisabled, optsOrTags){
+  var active = Array.isArray(optsOrTags) ? optsOrTags
+    : (optsOrTags && optsOrTags.activeTags ? optsOrTags.activeTags : resolveActiveTags(optsOrTags));
+  var m = matchName(name, active);
+  return m === null ? !!baseDisabled : !m;
+}
+function _withGuard(fn){
+  var old = API._tagResolving;
+  API._tagResolving = true;
+  try{ return fn(); }
+  finally{ API._tagResolving = old; }
+}
+function _chatIdForPreset(chat){
+  try{
+    if(typeof stPresetChatId === "function") return stPresetChatId();
+  }catch(e){ /* ignore */ }
+  chat = chat || currentChat();
+  if(!chat || typeof chat !== "object") return null;
+  if(chat.mode === "traverse" && chat.travId) return "trav_" + chat.travId;
+  var nm = (chat.mode === "group" && chat.members && chat.members.length)
+    ? chat.members.join(",") : chat.name;
+  if(!chat.runId || !nm) return null;
+  try{
+    if(typeof chatKey === "function") return chatKey(chat.runId, nm);
+  }catch(e){ /* ignore */ }
+  return "nd_chat_" + chat.runId + "_" + nm;
+}
+function _fallbackPresetName(){
+  try{
+    var id = null;
+    var cid = _chatIdForPreset();
+    if(cid){
+      try{ id = localStorage.getItem("nd_stpreset_" + cid) || null; }catch(e){ /* ignore */ }
+    }
+    if(!id){
+      try{
+        if(typeof getRpCfg === "function"){
+          var cfg = getRpCfg();
+          if(cfg && cfg.stPreset) id = cfg.stPreset;
+        }
+      }catch(e){ /* ignore */ }
+    }
+    if(!id){
+      try{
+        var raw = JSON.parse(localStorage.getItem("nd_rp_cfg_v1") || "null");
+        if(raw && raw.stPreset) id = raw.stPreset;
+      }catch(e){ /* ignore */ }
+    }
+    if(!id) return "";
+    var p = _withGuard(function(){
+      if(typeof RP_PRESET !== "undefined" && RP_PRESET && typeof RP_PRESET.get === "function"){
+        return RP_PRESET.get(id);
+      }
+      return null;
+    });
+    return p && p.name ? String(p.name) : "";
+  }catch(e){ return ""; }
+}
+function _presetNameForTags(){
+  if(typeof resolveStPreset === "function"){
+    try{
+      var p = _withGuard(function(){ return resolveStPreset(); });
+      return p && p.name ? String(p.name) : "";
+    }catch(e){ return ""; }
+  }
+  return _fallbackPresetName();
+}
+function _addTitle(out, v){
+  if(v == null) return;
+  v = String(v);
+  if(v.trim()) out.push(v);
+}
+function _runTitles(opts){
+  opts = opts || {};
+  var out = [];
+  if(Array.isArray(opts.titles)) opts.titles.forEach(function(v){ _addTitle(out, v); });
+  if(opts.run || opts.runId){
+    var onlyRun = opts.run || null;
+    var onlyRunId = opts.runId || null;
+    var D0 = dataRoot();
+    if(!onlyRun && onlyRunId && D0 && D0.runs && D0.runs[onlyRunId]) onlyRun = D0.runs[onlyRunId];
+    if(onlyRun && typeof onlyRun === "object"){
+      _addTitle(out, onlyRun.title);
+      _addTitle(out, onlyRun.name);
+      _addTitle(out, onlyRun.novel);
+    }
+    return out;
+  }
+  var chat = opts.chat !== undefined ? opts.chat : currentChat();
+  var trav = opts.trav || null;
+  if(!trav && chat && typeof chat === "object" && chat.mode === "traverse"){
+    if(chat.trav && typeof chat.trav === "object"){
+      trav = chat.trav;
+    }else if(chat.travId){
+      try{
+        if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.get === "function"){
+          trav = RP_TRAVERSE.get(chat.travId);
+        }
+      }catch(e){ /* ignore */ }
+    }
+  }
+  if(trav && typeof trav === "object"){
+    _addTitle(out, trav.worldName);
+    _addTitle(out, trav.worldTitle);
+    if(trav.worldKind === "card" && trav.worldId){
+      try{
+        if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT && typeof RP_CARDIMPORT.findById === "function"){
+          var c = RP_CARDIMPORT.findById(trav.worldId);
+          if(c) _addTitle(out, c.name);
+        }
+      }catch(e){ /* ignore */ }
+    }
+  }
+  var runId = null;
+  if(trav && trav.worldKind === "book" && trav.worldId) runId = trav.worldId;
+  if(!runId && chat && typeof chat === "object"){
+    if(chat.runId) runId = chat.runId;
+    else if(chat.trav && chat.trav.worldId) runId = chat.trav.worldId;
+    else if(chat.travId && trav && trav.worldId) runId = trav.worldId;
+  }
+  if(!runId){
+    try{
+      var cur = currentRun();
+      if(cur && typeof cur === "object") runId = cur.run_id || cur.id || null;
+    }catch(e){ /* ignore */ }
+  }
+  var run = opts.run || null;
+  var D = dataRoot();
+  if(!run && runId && D && D.runs && D.runs[runId]) run = D.runs[runId];
+  if(run && typeof run === "object"){
+    _addTitle(out, run.title);
+    _addTitle(out, run.name);
+    _addTitle(out, run.novel);
+  }
+  return out;
+}
+function resolveActiveTags(opts){
+  opts = opts || {};
+  var names = [];
+  if(opts.presetName != null) _addTitle(names, opts.presetName);
+  else _addTitle(names, _presetNameForTags());
+  _runTitles(opts).forEach(function(v){ _addTitle(names, v); });
+  var active = [], seen = {};
+  names.forEach(function(n){
+    parseName(n).tags.forEach(function(t){ uniqPush(active, seen, t); });
+  });
+  if(Array.isArray(opts.activeTags)) opts.activeTags.forEach(function(t){ uniqPush(active, seen, t); });
+  return active;
+}
+function _optsActiveTags(opts){
+  if(Array.isArray(opts)) return opts;
+  if(opts && Array.isArray(opts.activeTags)) return opts.activeTags;
+  return resolveActiveTags(opts);
+}
+function regexOverrides(pid){
+  try{
+    var o = JSON.parse(localStorage.getItem("nd_stregex_off_" + String(pid || "")) || "{}");
+    return (o && typeof o === "object") ? o : {};
+  }catch(e){ return {}; }
+}
+function effectiveRegexScripts(scripts, pid, opts){
+  var active = _optsActiveTags(opts);
+  var ov = (pid != null && pid !== "") ? regexOverrides(pid) : {};
+  return (Array.isArray(scripts) ? scripts : []).map(function(r, i){
+    if(!r || typeof r !== "object") return r;
+    var x;
+    try{ x = JSON.parse(JSON.stringify(r)); }catch(e){ x = {}; Object.keys(r).forEach(function(k){ x[k] = r[k]; }); }
+    if(Object.prototype.hasOwnProperty.call(ov, String(i))){
+      x.disabled = !!ov[String(i)];
+      return x;
+    }
+    var nm = (x.scriptName != null && x.scriptName !== "") ? x.scriptName : x.name;
+    var m = matchName(nm, active);
+    if(m !== null) x.disabled = !m;
+    return x;
+  });
+}
+function filterRegexScripts(scripts, pid, opts){
+  return effectiveRegexScripts(scripts, pid, opts).filter(function(r){ return r && !r.disabled; });
+}
+function _entryName(e){
+  if(!e || typeof e !== "object") return "";
+  var a = (e.title != null && String(e.title) !== "") ? String(e.title) : "";
+  var b = (e.name != null && String(e.name) !== "") ? String(e.name) : "";
+  if(a && isTagged(a)) return a;
+  if(b && isTagged(b)) return b;
+  return a || b || "";
+}
+function filterWorldbook(entries, opts){
+  if(!Array.isArray(entries)) return entries;
+  var active = _optsActiveTags(opts);
+  return entries.map(function(e){
+    if(!e || typeof e !== "object") return e;
+    var m = matchName(_entryName(e), active);
+    if(m === null) return e;
+    if(!m) return null;
+    var c;
+    try{ c = JSON.parse(JSON.stringify(e)); }catch(_e){ c = {}; Object.keys(e).forEach(function(k){ c[k] = e[k]; }); }
+    c.enabled = true;
+    if(Object.prototype.hasOwnProperty.call(c, "disable")) c.disable = false;
+    return c;
+  }).filter(Boolean);
+}
+function autoState(name, opts){
+  var active = _optsActiveTags(opts);
+  var parsed = parseName(name);
+  var m = matchName(name, active);
+  return {tagged: m !== null, matched: m === true, tags: parsed.tags,
+    clean: parsed.clean, activeTags: active};
+}
+
+API.parse = parseName;
+API.parseName = parseName;
+API.parseTags = parseTags;
+API.parseGroups = parseGroups;
+API.extractTags = parseTags;
+API.stripTags = stripTags;
+API.cleanName = cleanName;
+API.isTagged = isTagged;
+API.matchName = matchName;
+API.matches = matchName;
+API.entryEnabled = entryEnabled;
+API.entryDisabled = entryDisabled;
+API.resolveActiveTags = resolveActiveTags;
+API.activeTags = resolveActiveTags;
+API.regexOverrides = regexOverrides;
+API.effectiveRegexScripts = effectiveRegexScripts;
+API.filterRegexScripts = filterRegexScripts;
+API.filterWorldbook = filterWorldbook;
+API.autoState = autoState;
+return API;
+})();
+if(typeof window !== "undefined") window.RP_TAGS = RP_TAGS;
