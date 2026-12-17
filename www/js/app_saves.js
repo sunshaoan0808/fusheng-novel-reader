@@ -45,6 +45,74 @@ function saveMemCtx(){
 function cloneSnap(v){
   try{ return v == null ? v : JSON.parse(JSON.stringify(v)); }catch(e){ return v; }
 }
+/* ============ 平行世界线状态快照（分片④ 2026-12-14） ============
+ * 情绪/认知图/世界模拟是一档一键（nd_emotion_v1:<k> / nd_epistemic_v1:<k> / nd_worldsim_<k>）；
+ * 羁绊簿 nd_bonds_v1 与生活痕迹 nd_lifesim_v1 是全局总对象，按 runId / chatKey 分槽。
+ * 这些键此前从不进存档与回溯快照 → 读档/回溯后角色还留着另一条线的情绪、认知、
+ * 羁绊与扑空痕迹（平行线「串味」）。只读写本线那一槽，写失败按原文本回滚。
+ * 说明：本分段是经典脚本且测试常按函数名抽取，故不依赖顶层 const，字面量内联。 */
+function wlHas(o, k){ return !!(o && Object.prototype.hasOwnProperty.call(o, k)); }
+function lsTextRaw(key){ try{ return localStorage.getItem(key); }catch(e){ return null; } }
+function lsParseRaw(txt){ try{ return txt == null ? null : JSON.parse(txt); }catch(e){ return null; } }
+function lsWriteRaw(key, txt){
+  try{ if(txt == null) localStorage.removeItem(key); else localStorage.setItem(key, txt); return true; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+function wlSlotRead(key, slot){
+  const obj = lsParseRaw(lsTextRaw(key));
+  if(!obj || typeof obj !== "object" || !Object.prototype.hasOwnProperty.call(obj, slot)) return null;
+  return cloneSnap(obj[slot]);
+}
+/* 当前线五键状态快照；非单聊/穿越返回 null。字段恒在（值可为 null = 该键本无记录，
+ * 恢复时清空本线那一槽，不留另一条线的状态）。v:1 标新口径，老快照没有它（回落保留当前值）。 */
+function currentWorldlineSnap(){
+  try{
+    if(!CHAT || (CHAT.mode !== "single" && CHAT.mode !== "traverse") || typeof chatHistKey !== "function") return null;
+    const k = chatHistKey(), runId = CHAT.runId || "";
+    return {v: 1,
+      emotion: lsParseRaw(lsTextRaw("nd_emotion_v1:" + k)),
+      epistemic: lsParseRaw(lsTextRaw("nd_epistemic_v1:" + k)),
+      worldsim: lsParseRaw(lsTextRaw("nd_worldsim_" + k)),
+      bonds: wlSlotRead("nd_bonds_v1", runId),
+      lifesim: wlSlotRead("nd_lifesim_v1", k)};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+/* 恢复：先按当前存储算好全部目标文本（同时记原文本作回滚底），再逐个写；
+ * 任一写失败 -> 按原文本回滚已写项并返回 {ok:false, key, rolledBack}，绝不留半状态。
+ * 老快照（无 v:1）返回 {ok:true, skipped:"legacy"}，调用方回落保留当前值并提示。 */
+function restoreWorldlineSnap(wl){
+  if(!wl || wl.v !== 1) return {ok: true, skipped: "legacy"};
+  try{
+    if(!CHAT || typeof chatHistKey !== "function") return {ok: true, skipped: "nomode"};
+    const k = chatHistKey(), runId = CHAT.runId || "";
+    const plans = [];
+    const planRaw = (key, val)=>{
+      const before = lsTextRaw(key), after = val == null ? null : JSON.stringify(val);
+      if(before !== after) plans.push({key: key, before: before, after: after});
+    };
+    const planSlot = (key, slot, val)=>{
+      const before = lsTextRaw(key);
+      const obj = lsParseRaw(before);
+      const base = (obj && typeof obj === "object") ? obj : {};
+      if(val == null) delete base[slot]; else base[slot] = cloneSnap(val);
+      /* 本线原本无此槽且快照也为空：保持键不存在，不凭空造空对象 */
+      const after = (before == null && val == null) ? null : JSON.stringify(base);
+      if(before !== after) plans.push({key: key, before: before, after: after});
+    };
+    if(wlHas(wl, "emotion")) planRaw("nd_emotion_v1:" + k, wl.emotion);
+    if(wlHas(wl, "epistemic")) planRaw("nd_epistemic_v1:" + k, wl.epistemic);
+    if(wlHas(wl, "worldsim")) planRaw("nd_worldsim_" + k, wl.worldsim);
+    if(wlHas(wl, "bonds")) planSlot("nd_bonds_v1", runId, wl.bonds);
+    if(wlHas(wl, "lifesim")) planSlot("nd_lifesim_v1", k, wl.lifesim);
+    for(let i = 0; i < plans.length; i++){
+      if(!lsWriteRaw(plans[i].key, plans[i].after)){
+        for(let j = i - 1; j >= 0; j--) lsWriteRaw(plans[j].key, plans[j].before);
+        return {ok: false, key: plans[i].key, rolledBack: i};
+      }
+    }
+    return {ok: true, count: plans.length};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return {ok: false, key: "", rolledBack: 0}; }
+}
 function currentMemSnap(){
   const c = saveMemCtx();
   if(!c || typeof RP_MEM === "undefined" || !RP_MEM.get) return null;
@@ -64,19 +132,28 @@ return {favor: typeof RP_WIRING !== "undefined" ? RP_WIRING.favorOf(CHAT.runId, 
   relations: typeof AGENT_RELATIONS !== "undefined" ? cloneSnap(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name)) : null,
   world: typeof RP_WORLDSIM !== "undefined" ? cloneSnap(RP_WORLDSIM.get(chatHistKey())) : null,
   scene: typeof getSceneText === "function" ? getSceneText() : "",
-  stage: typeof RP_STAGE !== "undefined" ? cloneSnap(RP_STAGE.getSel(CHAT.runId, CHAT.name)) : null};
+  stage: typeof RP_STAGE !== "undefined" ? cloneSnap(RP_STAGE.getSel(CHAT.runId, CHAT.name)) : null,
+  wl: (typeof currentWorldlineSnap === "function" ? currentWorldlineSnap() : null)};
 }
+/* 返回 {ok, wl, skipped}：wl 恢复失败时返回 ok:false 且不写其它字段（调用方中止读档） */
 function restoreSingleSnap(s){
-const v = s.single; if(!v || CHAT.mode !== "single") return;
+const v = s && s.single; if(!v || CHAT.mode !== "single") return {ok: true, skipped: "legacy"};
+let wlr = {ok: true, skipped: "legacy"};
+if(v.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(v.wl);
+if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
 if(typeof v.favor === "number" && typeof RP_WIRING !== "undefined") RP_WIRING.setFavor(CHAT.runId, CHAT.name, v.favor);
 if(Array.isArray(v.relations) && typeof AGENT_RELATIONS !== "undefined") AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneSnap(v.relations));
-if(typeof RP_WORLDSIM !== "undefined") RP_WORLDSIM.save(chatHistKey(), cloneSnap(v.world));
+/* 新快照的 worldsim 已由 wl 原样恢复（含"本无记录"的清空语义），不再二次写，
+ * 避免 v.world==null 时把刚清掉的键写成字符串 "null"。旧快照走原口径。 */
+if(typeof RP_WORLDSIM !== "undefined" && !(v.wl && v.wl.v === 1 && wlr && wlr.ok)) RP_WORLDSIM.save(chatHistKey(), cloneSnap(v.world));
 if(typeof setSceneText === "function") setSceneText(v.scene || "");
 if(typeof RP_STAGE !== "undefined") RP_STAGE.setSel(CHAT.runId, CHAT.name, typeof v.stage === "string" ? v.stage : (v.stage && v.stage.stageId || ""));
+return {ok: true, wl: wlr};
 }
 function currentTravSnap(){
   if(CHAT.mode !== "traverse" || !CHAT.travId) return null;
-  const out = {plotrunId: null, plotrun: null, ws: null};
+  const out = {plotrunId: null, plotrun: null, ws: null,
+    wl: (typeof currentWorldlineSnap === "function" ? currentWorldlineSnap() : null)};
   try{
     const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
     out.plotrunId = (t && t.plotrunId) || null;
@@ -97,7 +174,11 @@ function restoreSaveMemory(s){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function restoreSaveTrav(s){
-  if(!s || CHAT.mode !== "traverse" || !CHAT.travId) return;
+  if(!s || CHAT.mode !== "traverse" || !CHAT.travId) return {ok: true};
+  /* 世界线五键先恢复（失败回滚且不碰蓝图/世界状态，避免半状态） */
+  let wlr = {ok: true, skipped: "legacy"};
+  if(s.trav && s.trav.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(s.trav.wl);
+  if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
   try{
     const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
     const prId = (t && t.plotrunId) || (s.trav && s.trav.plotrunId) || null;
@@ -110,6 +191,7 @@ function restoreSaveTrav(s){
       else if(RP_TRAVERSE.defaultState) RP_TRAVERSE.saveState(CHAT.travId, RP_TRAVERSE.defaultState());
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {ok: true, wl: wlr};
 }
 /* 存档树: parentId 指向存在的存档才算父子, 否则按根节点平铺(兼容旧存档) */
 function saveTree(){
@@ -164,6 +246,100 @@ function saveFlowSVG(tree){
   return `<svg width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" role="img" aria-label="故事树流程图">${edgeSvg}${nodeSvg}</svg>`;
 }
 window.toggleSavesView = ()=>{ __savesView = (__savesView === "flow") ? "list" : "flow"; renderSaves(); };
+/* ============ 世界线对比卡（分片④ 2026-12-14，纯规则零 LLM） ============
+ * 对比某个存档与当前线：分叉点摘要 / 消息条数差 / 好感差 / 关键记忆差异。
+ * wlSnippet 也为回溯分支名提供分叉点摘要。 */
+function wlSnippet(m, n){
+  const max = n || 12;
+  const raw = (m && m.content != null ? String(m.content) : "").replace(/\s+/g, " ").trim();
+  if(!raw) return "";
+  return raw.length > max ? raw.slice(0, max) + "…" : raw;
+}
+function wlWho(m){
+  if(!m) return "";
+  if(m.role === "user") return "你";
+  if(m.role === "assistant") return (typeof CHAT !== "undefined" && CHAT && CHAT.name) || "角色";
+  return m.role || "系统";
+}
+function wlMsgBrief(m){
+  if(!m) return "";
+  return wlWho(m) + "：" + (wlSnippet(m, 24) || "（空）");
+}
+function wlKeyMems(mem){
+  if(!mem || typeof mem !== "object") return [];
+  const out = [];
+  const add = (t)=>{
+    t = (t == null ? "" : String(t)).replace(/\s+/g, " ").trim().slice(0, 60);
+    if(t && out.indexOf(t) < 0) out.push(t);
+  };
+  (Array.isArray(mem.short) ? mem.short : []).forEach((m)=>{ if(m && m.pin) add(m.fact || m.view || ""); });
+  (Array.isArray(mem.profile3) ? mem.profile3 : []).forEach((p)=>{ if(p && (p.pin || p.kind === "fact")) add(p.text || p.fact || ""); });
+  (Array.isArray(mem.event3) ? mem.event3 : []).forEach((e)=>{ if(e && !e.merged && !e.legacy) add(e.topic || ""); });
+  return out;
+}
+function worldlineDiff(s, curHist, curFavor, curMem){
+  const a = (s && Array.isArray(s.history)) ? s.history : [];
+  const b = Array.isArray(curHist) ? curHist : [];
+  const key = (m)=> m ? (String(m.role || "") + "|" + String(m.content == null ? "" : m.content)) : "";
+  let i = 0;
+  while(i < a.length && i < b.length && key(a[i]) === key(b[i])) i++;
+  const diverged = i < a.length && i < b.length;
+  const same = a.length === b.length && i === a.length;
+  const fork = {
+    index: i, diverged: diverged, same: same,
+    saveMsg: diverged ? wlMsgBrief(a[i]) : "",
+    curMsg: diverged ? wlMsgBrief(b[i]) : "",
+    commonLast: i > 0 ? wlMsgBrief(b[i - 1]) : ""
+  };
+  const sFavor = (s && s.single && typeof s.single.favor === "number") ? s.single.favor : null;
+  const cFavor = typeof curFavor === "number" ? curFavor : null;
+  const favorDiff = (sFavor != null && cFavor != null) ? Math.round((cFavor - sFavor) * 10) / 10 : null;
+  const mSave = wlKeyMems(s && s.mem);
+  const mCur = wlKeyMems(curMem);
+  const onlySave = mSave.filter((x)=> mCur.indexOf(x) < 0).slice(0, 3);
+  const onlyCur = mCur.filter((x)=> mSave.indexOf(x) < 0).slice(0, 3);
+  return {
+    fork: fork,
+    count: {save: a.length, cur: b.length, diff: b.length - a.length},
+    favor: {save: sFavor, cur: cFavor, diff: favorDiff},
+    mem: {onlySave: onlySave, onlyCur: onlyCur}
+  };
+}
+function worldlineCardHtml(s, d){
+  const f = d.fork;
+  let forkLine;
+  if(f.same) forkLine = "与当前线完全一致（" + d.count.cur + " 条消息）";
+  else if(f.diverged) forkLine = "第 " + (f.index + 1) + " 条起分叉：存档「" + f.saveMsg + "」／当前线「" + f.curMsg + "」";
+  else if(d.count.save > d.count.cur) forkLine = "未分叉：存档在共同前缀之后多出 " + (d.count.save - f.index) + " 条；共同最后一条：" + (f.commonLast || "（无）");
+  else forkLine = "未分叉：当前线从该存档继续到 " + d.count.cur + " 条；共同最后一条：" + (f.commonLast || "（无）");
+  const cntLine = "消息条数：存档 " + d.count.save + " ／ 当前 " + d.count.cur + "（差 " + (d.count.diff > 0 ? "+" : "") + d.count.diff + "）";
+  const favLine = "好感：存档 " + (d.favor.save == null ? "未知" : d.favor.save) + " ／ 当前 " + (d.favor.cur == null ? "未知" : d.favor.cur)
+    + (d.favor.diff == null ? "" : "（差 " + (d.favor.diff > 0 ? "+" : "") + d.favor.diff + "）");
+  const memLine = (d.mem.onlySave.length || d.mem.onlyCur.length)
+    ? ("关键记忆差异："
+      + (d.mem.onlySave.length ? "<br>· 仅存档有：" + d.mem.onlySave.map(esc).join("；") : "")
+      + (d.mem.onlyCur.length ? "<br>· 仅当前线有：" + d.mem.onlyCur.map(esc).join("；") : ""))
+    : "关键记忆差异：无明显差异";
+  return "<div><b>存档「" + esc(s && s.name || "未命名") + "」</b> 对比当前线</div>"
+    + "<div style=\"margin-top:8px\">分叉点：" + esc(forkLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + esc(cntLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + esc(favLine) + "</div>"
+    + "<div style=\"margin-top:4px\">" + memLine + "</div>";
+}
+window.worldlineCompare = (id)=>{
+  const s = getSaves().find((x)=> x.id == id);
+  if(!s) return;
+  let curHist = [];
+  try{ curHist = getHist(chatHistKey()) || []; }catch(e){ curHist = []; }
+  let curFavor = null;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT.mode === "single" && typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf)
+      curFavor = RP_WIRING.favorOf(CHAT.runId, CHAT.name);
+  }catch(e){ curFavor = null; }
+  const curMem = (typeof currentMemSnap === "function") ? currentMemSnap() : null;
+  const d = worldlineDiff(s, curHist, curFavor, curMem);
+  uiMessage("世界线对比", worldlineCardHtml(s, d));
+};
 function renderSaves(){
 const __kp = __scrollKeepBegin("saves");
 __backAction = ()=>showChat();
@@ -186,6 +362,7 @@ rows += `<div class="snode" style="margin-left:${depth*20}px">`
 + `<div class="save-prev">${prev}</div>`
 + `<div class="btnrow" style="margin-top:8px">`
 + `<button class="btn" onclick="loadSaveSlot(${jq(s.id)})">${icon("download")} 加载</button>`
++ `<button class="btn ghost" onclick="worldlineCompare(${jq(s.id)})">对比当前线</button>`
 + `<button class="btn ghost" onclick="renameSaveSlot(${jq(s.id)})">改名</button>`
 + `<button class="btn danger" onclick="delSaveSlot(${jq(s.id)})">删除</button>`
 + `</div></div></div>`;
@@ -452,11 +629,12 @@ if(!s) return;
 const k = chatHistKey();
 let current = null;
 try{ current = getHist(k); }catch(e){ rpToast("聊天记录读取失败，自动备份已中止"); return; }
-let backedUp = false;
+let backedUp = false, backupId = null;
 if(current && current.length){
 try{
 const ss = getSaves();
 const snapshotId = Date.now();
+backupId = snapshotId;
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
@@ -473,12 +651,34 @@ backedUp = true;
 }catch(e){ uiMessage("自动备份失败", "已中止加载。请先手动新建存档。"); return; }
 }
 const legacyNote = CHAT.mode === "single" && !s.single ? "<br>此旧存档未包含好感、关系与场景快照，这些状态会保留当前值。" : "";
+/* 旧存档无情绪/认知/羁绊/生活痕迹/世界模拟快照：回落保留当前值并明确提示（仿 legacyNote） */
+const legacyWl = (CHAT.mode === "single" && s.single && !s.single.wl)
+  ? "<br>此旧存档未包含情绪、认知图、羁绊与生活痕迹快照，这些状态会保留当前值。"
+  : ((CHAT.mode === "traverse" && s.trav && !s.trav.wl)
+  ? "<br>此旧存档未包含世界线状态快照（情绪/认知图/羁绊/生活痕迹），这些状态会保留当前值。" : "");
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
-if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
+if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
+/* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
+const wlAbort = (msg)=>{
+  if(backupId != null){
+    try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  uiMessage("世界线状态恢复失败", msg + "已回滚到加载前状态，未留下半状态；聊天记录未改动。");
+};
+let wlR = {ok: true};
+if(CHAT.mode === "single") wlR = restoreSingleSnap(s);
+if(wlR && wlR.ok === false){
+  wlAbort("情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），");
+  return;
+}
+if(CHAT.mode === "traverse") wlR = restoreSaveTrav(s);
+if(wlR && wlR.ok === false){
+  wlAbort("穿越世界线状态快照写入失败（可能是存储空间不足），");
+  return;
+}
 saveHist(k, s.history || []);
 restoreSaveMemory(s);
-restoreSingleSnap(s);
-restoreSaveTrav(s);
 if(typeof restoreGroupHostSnap === "function") restoreGroupHostSnap(s);
 try{ savePlot(s.plot === undefined ? null : s.plot); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 LAST_STATS = null;
@@ -522,7 +722,7 @@ function captureStateSnapshot(h){
     if(!last) return false;
     const mid = last.mid || last.id || last.ts;
     if(mid == null) return false;
-    let mem = null, favor = null, rels = null;
+    let mem = null, favor = null, rels = null, wl = null;
     try{ mem = cloneState(RP_MEM.get(CHAT.runId, CHAT.name)); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
@@ -533,8 +733,11 @@ function captureStateSnapshot(h){
       if(typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.getDyn)
         rels = cloneState(AGENT_RELATIONS.getDyn(CHAT.runId, CHAT.name));
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    /* 分片④: 情绪/认知图/世界模拟/羁绊/生活痕迹一并入锚点快照 */
+    try{ if(typeof currentWorldlineSnap === "function") wl = currentWorldlineSnap(); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
     let arr = stateJournalRead().filter(e => e && String(e.mid) !== String(mid));
-    arr.push({mid: String(mid), ts: Date.now(), mem: mem,
+    arr.push({mid: String(mid), ts: Date.now(), mem: mem, wl: wl,
       favor: (typeof favor === "number" ? favor : null), relations: rels});
     if(arr.length > 30) arr = arr.slice(-30);
     stateJournalWrite(arr);
@@ -557,6 +760,12 @@ function restoreStateForRewind(h, idx){
       if(arr[i] && String(arr[i].mid) === String(mid)){ pos = i; break; }
     if(pos < 0) return {restored: false, reason: "no-snapshot"};
     const snap = arr[pos];
+    /* 分片④: 世界线五键先恢复；写失败已自行回滚，不动其它字段 */
+    let wlRes = {ok: true, skipped: "legacy"};
+    if(wlHas(snap, "wl") && snap.wl && typeof restoreWorldlineSnap === "function"){
+      wlRes = restoreWorldlineSnap(snap.wl);
+      if(wlRes && wlRes.ok === false) return {restored: false, reason: "wl-failed"};
+    }
     if(Object.prototype.hasOwnProperty.call(snap, "mem")){
       try{
         if(snap.mem == null){ if(RP_MEM && RP_MEM.clear) RP_MEM.clear(CHAT.runId, CHAT.name); }
@@ -572,7 +781,7 @@ function restoreStateForRewind(h, idx){
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     stateJournalWrite(arr.slice(0, pos + 1));
-    return {restored: true, mid: String(mid)};
+    return {restored: true, mid: String(mid), wl: wlRes};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return {restored: false, reason: "error"}; }
 }
 function rewindCheck(h, idx){
@@ -610,10 +819,12 @@ if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条
 const ss = getSaves();
 const id = Date.now();
 const nm = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
-const slot = {id: id, name: "回溯分支·" + nm, ts: Date.now(),
+const forkShot = (typeof wlSnippet === "function" ? wlSnippet(h[idx], 12) : "");
+const slot = {id: id, name: "回溯分支·" + (forkShot ? ("「" + forkShot + "」·") : "") + nm, ts: Date.now(),
 parentId: getBranchSrc()[k] || null, /* 复用平行存档分支机制：链向当前分支源 */
 history: tail,
 mem: CHAT.mode === "single" ? RP_MEM.get(CHAT.runId, CHAT.name) : null,
+trav: (typeof currentTravSnap === "function" ? currentTravSnap() : null),
 single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()};
 ss.push(slot);
@@ -621,6 +832,13 @@ if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("存档失败", "存储空间不足，试试删除旧存档。"); return; }
 const stateR = restoreStateForRewind(h, idx);
+if(stateR && stateR.reason === "wl-failed"){
+  /* 世界线五键恢复失败已自行回滚：撤销刚落的分支快照，聊天记录/状态/存档均保持原样 */
+  try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== id))); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  uiMessage("世界线状态恢复失败", "情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），已回滚到回溯前状态，未留下半状态；聊天记录与分支存档均未改动。");
+  return;
+}
 if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
 saveHist(k, h.slice(0, idx + 1));
 if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
@@ -630,8 +848,14 @@ setBranchSrc(k, id);
 if(slot.parentId) achvUnlock("branch_1");
 rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" + slot.name + "」，可在「平行存档」里查看或加载。"
   + (stateR && stateR.restored
-      ? "记忆/好感/关系已回退到该节点。"
-      : "（该节点没有状态快照，好感已按消息撤销；记忆/关系未回退）"));
+      ? ("记忆/好感/关系已回退到该节点。"
+        + (stateR.wl && stateR.wl.ok && !stateR.wl.skipped
+            ? "情绪/认知/羁绊/生活痕迹已一并回退。"
+            : (stateR.wl && stateR.wl.skipped === "legacy"
+                ? "（该节点旧快照未含情绪/认知/羁绊/生活痕迹，这些状态保留当前值）" : "")))
+      : (stateR && stateR.reason === "wl-failed"
+          ? "（世界线状态写入失败已回滚，未留下半状态；记忆/关系未回退）"
+          : "（该节点没有状态快照，好感已按消息撤销；记忆/关系未回退）")));
 try{ renderChat(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = async (id)=>{
