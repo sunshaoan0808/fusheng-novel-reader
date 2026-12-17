@@ -300,7 +300,12 @@ body{
 }
 /* 我的页卡顿修复（2026-12-16 实测：898 节点整页一次上屏，手机档首帧 400ms+）：
    设置卡屏外跳过布局/绘制，滚到附近再渲染；auto 记住真实高度防滚动条跳 */
-.setcard{content-visibility:auto; contain-intrinsic-size:auto 300px;}
+/* P1-9: 只跳过独立段落，不跳过页面根或嵌套设置字段。
+   首两组/书卡立即布局；展开组和深链目标需要真实高度，列入测量白名单。 */
+.settings-fold:nth-of-type(n+3), .bookwall > .bw-card:nth-child(n+3){content-visibility:auto;contain-intrinsic-size:auto 180px;}
+.settings-fold:nth-of-type(-n+2), .settings-fold.open, .settings-fold-focus-open,
+.settings-fold .setcard, .mehead{content-visibility:visible;contain-intrinsic-size:none;}
+.sec, .setsec, .secttl, section > h2, .setcard > h3{scroll-margin-top:calc(64px + env(safe-area-inset-top));}
 .card{border-radius:var(--r);padding:var(--sp-4);box-shadow:var(--shadow-s);}
 .card--tap{cursor:pointer;border-radius:var(--r-l);box-shadow:var(--shadow);}
 .card--tap:active{transform:var(--press-lg); border-color:var(--gold-deep); box-shadow:var(--shadow-s);}
@@ -413,9 +418,15 @@ body{
   /* 长聊天瘦身（2026-12-16 实测：200 条历史渲染 80 条=2584 节点，进聊天首帧 663ms 手机档）：
      屏外消息跳过布局/绘制；只锁块高估算不锁宽，气泡 shrink-to-fit 不受影响 */
   content-visibility:auto; contain-intrinsic-block-size:auto 140px;}
-.msg.msg-new{animation:msgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);}
-@keyframes msgin{from{opacity:0; transform:translateY(6px);} to{opacity:1; transform:none;}}
-@media (prefers-reduced-motion:reduce){.msg.msg-new{animation:none;}}
+/* P1-6：消息入场唯一权威（ui42.css 不再重复定义）。
+ * 只有本次用户动作实时插入的新消息挂 .msg-new（JS 同批最多 3 条、无 stagger）；
+ * 历史/切页/恢复/搜索定位一律 .msg-noanim。180ms 用现有 --motion-message 令牌。 */
+.msg.msg-new, .ghostnote.msg-new{animation:msgin calc(var(--motion-message) * var(--anim-mult,1)) var(--ease-enter); /* 无 stagger：animation 简写已把 delay 归 0 */}
+@keyframes msgin{from{opacity:0; transform:translateY(4px);} to{opacity:1; transform:none;}}
+@media (prefers-reduced-motion:reduce){.msg.msg-new, .ghostnote.msg-new{animation:none;}}
+/* 进入聊天的历史只做一次 120ms opacity，禁止逐条位移。 */
+#chatlog.entering{animation:chatlogEnter calc(120ms * var(--anim-mult,1)) var(--ease-enter);}
+@keyframes chatlogEnter{from{opacity:0;} to{opacity:1;}}
 .msg.me{align-self:flex-end;}
 /* 2026-12-13 真机旧报：点按我方消息弹工具条时，.msgtools 的固有宽度把
    shrink-to-fit 的 .msg.me 撑宽，气泡随 align-self:flex-end 左移、宽度跳变
@@ -621,7 +632,7 @@ body.chatmode #app{ background:var(--bg); }
   background:var(--bg2); border-left:1px solid var(--line);
   transform:translateX(102%); transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter);
   display:flex; flex-direction:column; padding:18px 16px calc(18px + env(safe-area-inset-bottom));
-  overflow-y:auto;
+  overflow-y:auto; overscroll-behavior:contain;
 }
 /* 转场性能：关闭态抽屉 ~260 节点仍参与样式/布局；跳过其子树渲染，打开(.on)即恢复，不影响滑入过渡。 */
 .drawer:not(.on){ content-visibility:hidden; }
@@ -653,10 +664,11 @@ body.chatmode .chatwrap{
   position:relative; z-index:var(--z-base);
 }
 body.chatmode .chathead{ flex:none; }
-body.chatmode #chatlog{ min-height:0; }
+body.chatmode #chatlog{ min-height:0; padding-bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom)); }
 #chatlog{ padding:16px 14px calc(28px + env(safe-area-inset-bottom)); }
 .chatbar{
-  position:sticky; bottom:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  position:fixed; left:0; right:0; bottom:0; width:100%; max-width:640px; margin:0 auto;
+  box-sizing:border-box; padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   align-items:center;
 }
 
@@ -821,12 +833,12 @@ body.chatmode .msg.me .bubble{
    背景色跟随聊天壁纸主色（--barbg-bar 由 JS 取色写入）；
    transform .3s 过渡做滑入滑出，布局变化仍由 JS 即时处理+同步补偿 */
 body.chatmode .chatbar{
-  margin:8px 12px calc(10px + env(safe-area-inset-bottom));
+  margin:0 auto;
   border-radius:var(--r-l);
   background:var(--barbg-bar, var(--nav-bg));
   backdrop-filter:var(--mat-regular); -webkit-backdrop-filter:var(--mat-regular);
   border:1px solid var(--gold-a16);
-  padding:8px 8px 8px 16px;
+  padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   transition:transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter),
              opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-enter);
 }
@@ -1017,11 +1029,11 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .settings-fold-count::after{ content:" 项"; color:var(--ink-faint); }
 .settings-fold-arrow{ grid-column:4; grid-row:1 / span 2; color:var(--gold-soft); font-size:20px; line-height:1; transition:transform calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-std); }
 .settings-fold.open .settings-fold-arrow{ transform:rotate(180deg); }
-.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:grid-template-rows calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel{ display:grid; grid-template-rows:0fr; min-height:0; transition:none; }
 .settings-fold.open .settings-fold-panel{ grid-template-rows:1fr; }
 .settings-fold-focus-open .settings-fold-panel,
 .settings-fold-focus-open .settings-fold-panel-inner{ transition:none; }
-.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:padding-top calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
+.settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:none; }
 .settings-fold.open .settings-fold-panel-inner{ padding-top:10px; }
 .settings-fold .setsec{ display:none; }
 .settings-fold .setcard{ margin-bottom:10px; }
@@ -1344,9 +1356,11 @@ button.charcard-hit:active{transform:none !important;}
  * 页签来回切时整屏图片反复闪（闪屏定位实锤）。图改为解码即绘，容器都已
  * 预留尺寸（aspect-ratio/定高）并垫 --card2 底色，未到时是体面的色块。 */
 #ctxbar, .statline, .spec .v{ font-variant-numeric:tabular-nums; }
-/* 详情页画像: 完整展示画作, 不裁切 */
-.charhero{display:block; width:100%; max-height:340px; object-fit:contain; background:var(--bg2);
-  border-radius:var(--r-card); margin-bottom:12px; border:1px solid var(--fill-2);
+/* P1-7: 固定裁切展示；链接保留原图查看入口。 */
+.charhero-link{display:block;position:relative;width:100%;aspect-ratio:3/4;padding:0;margin-bottom:12px;overflow:hidden;border:0;border-radius:var(--r-card);background:var(--bg2);cursor:pointer;}
+.charhero-link span{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:var(--r-full);background:var(--card);color:var(--ink);}
+.charhero{display:block; width:100%; height:100%; object-fit:cover; background:var(--bg2);
+  border-radius:var(--r-card); border:1px solid var(--fill-2);
   /* 美化己(2026-11-23): 装裱 —— 10px 留白作裱边 + 内描金线, 像挂轴上墙 */
   padding:10px; box-shadow:inset 0 0 0 1px var(--gold-a30), var(--shadow-s);}
 /* 无图兜底的大字（44px 衬线）原为裸浅字压在 var(--card2) 上：浅色主题 card2 近白，
@@ -1602,7 +1616,7 @@ button:focus-visible{outline:2px solid var(--gold-deep); outline-offset:2px; bor
 }
 /* M3: 回到底部悬浮按钮（Talkie 式：偏离底部时浮现） */
 #tobottom{
-  position:absolute; right:12px; bottom:calc(var(--chatbar-h, 116px) + 12px); width:44px; height:44px; border-radius:50%;
+  position:absolute; right:12px; bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom) + 12px); width:44px; height:44px; border-radius:50%;
   border:1px solid color-mix(in srgb, var(--gold) 35%, transparent); background:color-mix(in srgb, var(--nav-bg) 90%, transparent); color:var(--gold-soft);
   font-size:calc(18px * var(--fs)); line-height:1; z-index:var(--z-sheet); cursor:pointer; opacity:0; pointer-events:none;
   transform:translateY(8px); transition:opacity calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std), transform calc(var(--dur-micro) * var(--anim-mult,1)) var(--ease-std);
@@ -1961,6 +1975,9 @@ body.chatmode.immersive #scenbar{ min-height:0; }
 .stat{background:var(--bg2);border:1px solid var(--line-soft);border-radius:var(--r-m);padding:8px 6px;text-align:center}
 .stat .v{font-family:var(--serif);font-size:calc(19px * var(--fs));color:var(--gold-soft);font-weight:700;line-height:1.2}
 .stat .k{font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-top:3px}
+/* P1-7 上传预览：图片失败仍保留220px占位，不推移识别操作。 */
+.media-upload-preview{min-height:220px;aspect-ratio:16/10;position:relative;overflow:hidden;margin:8px auto;border-radius:8px;background:var(--bg2);}
+.media-upload-preview img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:cover;}
 /* ===== 书封面 ===== */
 .bookcover{width:54px;height:72px;object-fit:cover;border-radius:var(--r-cover);flex:none;
   box-shadow:var(--shadow-s);border:1px solid var(--line-soft)}
@@ -2031,7 +2048,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;
   transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), border-color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);}
 .bw-card:active{transform:var(--press-lg);border-color:var(--gold-deep);}
-.bw-cover{width:100%;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
+.bw-cover{width:100%;height:auto;aspect-ratio:3/4;object-fit:cover;display:block;background:var(--card2);}
 .bw-cover-default{position:relative;width:100%;aspect-ratio:3/4;overflow:hidden;background:var(--card2);}
 .bw-cover-default img{width:100%;height:100%;object-fit:cover;}
 /* 书名压在图正中：原先无任何底罩，图缺失/图偏浅时 --hero-ink 直接对 --card2
@@ -2054,7 +2071,7 @@ body.chatmode.immersive #scenbar{ min-height:0; }
   background:none;border:1px solid var(--line);border-radius:var(--r-full);cursor:pointer;min-height:44px; display:inline-flex; align-items:center;}
 .bw-ren:active{color:var(--gold);border-color:var(--gold-deep);}
 /* ===== run 详情页封面横幅 ===== */
-.runbanner{position:relative;height:152px;border-radius:var(--r-xl);overflow:hidden;background:var(--card2);
+.runbanner{position:relative;aspect-ratio:16/7;border-radius:var(--r-xl);overflow:hidden;background:var(--card2);
   margin-bottom:16px;border:1px solid var(--line-soft);box-shadow:var(--shadow-s)}
 .runbanner img{width:100%;height:100%;object-fit:cover;object-position:center 32%;display:block}
 .runbanner::after{content:"";position:absolute;inset:0;pointer-events:none;
@@ -2483,7 +2500,7 @@ body.chatmode.immersive .immstrip .immstrip-ph{ flex:1; opacity:.85; white-space
 body.chatmode.immersive .immstrip .immstrip-go{ display:flex; color:var(--gold); opacity:.8; }
 /* 大改1: 沉浸时底部留白由「实测被移出的底栏高度」驱动（setBars 写入
    --imm-pad-bottom），与顶栏 padding 补偿同一口径；细条 44px 由该值覆盖。 */
-body.chatmode.immersive #chatlog{ padding-bottom:calc(28px + env(safe-area-inset-bottom) + var(--imm-pad-bottom,0px)); }
+body.chatmode.immersive #chatlog{ padding-bottom:calc(env(safe-area-inset-bottom) + var(--imm-pad-bottom,var(--chatbar-fixed-h,116px))); }
 /* M1: 细输入条跟随壁纸亮度（bars-light）——深色主题 + 浅色壁纸时反转成浅底深字，
    与 ui42.css 的 html[data-light="1"] 覆盖同口径；置于基态之后同权重生效。 */
 body.chatmode.bars-light .immstrip{ background:var(--bar-paper-light); color:var(--bar-ink-light-2); border-color:var(--bar-line-light-paper); }
@@ -2722,7 +2739,7 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 /* 包详情网格卡内的补蒸小按钮 */
 .dm-upbtn{ margin-top:8px; padding:4px 10px; font-size:calc(11px * var(--fs)); }
 
-.msg.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}
+.msg.msg-noanim, .ghostnote.msg-noanim, #chatlog.entering .msg.msg-noanim{animation:none !important;}
 
 /* ===== 浮生小助手「月与书页」logo 五态动效 (2026-12-13) =====
  * 内联 SVG 见 icons.js（asst-logo）；状态由 asstLogoState() 写到入口宿主 data-al。

@@ -7,7 +7,7 @@ let pass = 0, fail = 0;
 function t(name, ok){ ok ? pass++ : (fail++, console.log("FAIL:", name)); }
 
 const setBars = picker.slice(picker.indexOf("function setBars("), picker.indexOf("/* v41 沉浸态细输入条"));
-t("栏位切换保留同步 display 契约", /el\.style\.display\s*=\s*barsVisible/.test(setBars) && /bar\.style\.display\s*=\s*barsVisible/.test(setBars));
+t("栏位切换保留同步 display 契约", /el\.style\.display\s*=\s*barsVisible/.test(setBars) && /bar\.style\.transform\s*=\s*barsVisible/.test(setBars) && !/bar\.style\.display/.test(setBars));
 t("隐藏前测量流高度", setBars.indexOf("__immPadMeasure(allBars)") < setBars.indexOf("el.style.display = barsVisible"));
 t("隐藏切换使用 no-anchor 同步补偿", /noanchor/.test(picker) && /__immPadApply\(logEl, pad\.top, pad\.bottom\)/.test(setBars));
 t("不再用 transitionend 作为栏位完成条件", !/__immPadSchedule\(|transitionend/.test(setBars));

@@ -6,7 +6,7 @@ function keyframes(css,name){const start=css.indexOf('@keyframes '+name);if(star
 let failed=0;
 function check(name, fn){try{assert(fn(),name);console.log('PASS '+name);}catch(e){failed++;console.log('FAIL '+name);}}
 check('快赢1',()=>!ui.includes('#inkfx') && !read('js/app_ui.js').includes('new MutationObserver') && ui.includes('translateY(4px)') && ui.includes('.page-enter'));
-check('快赢2',()=>!ui.includes('animation:segin') && style.includes('translateY(6px)') && prefs.includes('__motionSeenMessages'));
+check('快赢2',()=>!ui.includes('animation:segin') && style.includes('translateY(4px)') && prefs.includes('__motionSeenMessages'));
 check('快赢3',()=>prefs.includes('__twSettledMid = TW.mid') && style.includes('.msg.msg-noanim') && !ui.includes('animation:segin'));
 check('快赢4',()=>style.includes('pushpop calc(var(--dur-ui)') && !style.includes('cubic-bezier(.2,1.4'));
 check('快赢5',()=>read('index.html').indexOf('motion.css') > read('index.html').indexOf('world.css') && gate.includes('*::after') && gate.includes('animation-delay:0s !important') && gate.includes('prefers-reduced-motion:reduce'));

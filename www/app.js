@@ -124,6 +124,7 @@ btn.textContent = base;
  * r_dir_mode / modeltag_* 是即时存，故意不列入。 */
 const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_cfg", fields:["c_base","c_key","c_model_sel","c_model","c_timeout","c_asst1","c_asst2","c_img","c_imgsrc","c_imgbase","c_imgkey","c_tts","c_voice"]},
+{btn:"btn_save_asr", fields:["a_engine","a_base","a_key","a_model"]},
 {btn:"btn_save_rp_base", fields:["r_preset","r_stpreset","r_ctx","r_resp","r_summ","r_temp","r_topp","r_optcards","r_optcount","r_optmood","r_ooc","r_ttsauto","r_ttsmode","r_typewriter","r_vb_hide","r_vb_fold","r_memcycle","r_mempool","r_memwin","r_leanmem_on","r_apex_on","r_cgauto","r_sceneauto","r_sceneautomode","r_sceneautoevery","r_ppa_mode","r_ppa_model"]},
 {btn:"btn_save_rp_ws", fields:["r_ws_on","r_ws_permsg","r_ws_stepmin","r_ws_wxauto","r_ws_wxevery","r_temporal_on"]},
 {btn:"btn_save_rp_dir", fields:["r_dir_on","r_dir_tier","r_dir_style","r_dir_every","r_dir_stale","r_dir_model","r_dir_npccast"]},
@@ -163,6 +164,7 @@ const aiLogHintTxt = (aiLogHint && (aiLogHint.unseen >= 8 || aiLogHint.openHigh 
  * 所以这里只判 c.key（旧表单有 Key 或 chat 用途已指派，任一成立即视为可用）。 */
 const hasKey = !!(c && c.key);
 /* llm-v2 W5：mode=on 走新版「模型」节（rp/llm_ui.js），legacy/shadow 保持旧三卡 */ const v2on = !!((typeof LLM !== "undefined") && LLM.v2 && LLM.v2.mode() === "on");
+const asrSecHTML = (typeof asrSettingsCardHTML === "function") ? asrSettingsCardHTML() : "";
 const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 + `<div class="setcard" id="api_cfg_card">`
 + (hasKey ? "" : `<div class="keyneed">⚠️ 先配这里才能聊天</div>`)
@@ -211,10 +213,11 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <div class="field"><label>TTS 音色</label>
 <input id="c_voice" placeholder="alloy" value="${esc(c.ttsVoice||"")}"></div>
 <div class="btnrow"><button class="btn" id="btn_save_cfg" data-label="保存" onclick="saveCfgUI()">保存</button></div>
-</div>`;
+</div>` + asrSecHTML;
 var __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
 + (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
++ (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "")
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
@@ -480,6 +483,7 @@ if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</op
 })();
 /* UI-⑦: 渲染完成后给按钮存段落绑脏标记（字段 input/change → 对应保存按钮） */
 settingsBindDirty();
+try{ if(typeof asrSettingsInit === "function") asrSettingsInit(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* UI-③ 直达落点：设置分组挂载后，focus 目标所在组自动展开并短暂高亮。
  * 用 setTimeout(0) 是等 showMe 把「我的」统计卡 prepend 到最前后再定位，
  * 否则滚动位置会被随后的插入顶偏。旧的 focus === "api" 仍由折叠模块解析。 */
@@ -531,6 +535,7 @@ if(!saveCfg({base:base, key:key, keyBase:key ? base : "", model:m,
 imgModel:$("#c_img").value.trim(), imgSrc:$("#c_imgsrc")?$("#c_imgsrc").value:"pollinations",
 imgBase:$("#c_imgbase")?$("#c_imgbase").value.trim():"", imgKey:typedImg || (prev.imgKey || ""),
 ttsModel:$("#c_tts").value.trim(), ttsVoice:$("#c_voice").value.trim()||"alloy",
+asrEngine:prev.asrEngine||"", asrBase:prev.asrBase||"", asrKey:prev.asrKey||"", asrModel:prev.asrModel||"",
 asstModel:$("#c_asst1")?$("#c_asst1").value.trim():"", asstBackup:$("#c_asst2")?$("#c_asst2").value.trim():"",
 timeoutMs:(isFinite(_tsec) && _tsec > 0) ? _tsec * 1000 : 0})) return;
 $("#c_key").value = "";
@@ -959,7 +964,7 @@ view.innerHTML = `
 ${defs.map(d=>{const t=RP_TASKS.normDef(d); const st=RP_TASKS.getState(CHAT.runId,nm,t.id);
 return `<div class="card"><div class="row"><div><div class="name">${esc(t.name)}</div>
 <div class="kv">${esc(RP_TASKS.describe(t))}</div>
-<div class="kv">${st?("上次运行: "+new Date(st.updatedAt).toLocaleString()+(st.reason?" · "+st.reason:"")):"尚未运行"}</div></div></div>
+<div class="kv">${st?("上次运行: "+esc(new Date(st.updatedAt).toLocaleString())+(st.reason?" · "+esc(st.reason):"")):"尚未运行"}</div></div></div>
 <div class="btnrow"><button class="btn ghost" onclick="viewAOut('${jq(nm)}','${jq(t.id)}')">查看输出</button>
 <button class="btn ghost" onclick="runATaskNow('${jq(nm)}','${jq(t.id)}')">立即运行</button>
 <button class="btn ghost" onclick="editATask('${jq(nm)}','${jq(t.id)}')">编辑</button>
@@ -1019,7 +1024,7 @@ titleEl.textContent = "任务输出 · " + (t.name||"");
 subEl.textContent = "";
 document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
 view.innerHTML = `<div class="setcard">
-<div class="kv">${st?("更新于 "+new Date(st.updatedAt).toLocaleString()+(st.reason?" · 触发: "+st.reason:"")):"尚未运行"}</div>
+<div class="kv">${st?("更新于 "+esc(new Date(st.updatedAt).toLocaleString())+(st.reason?" · 触发: "+esc(st.reason):"")):"尚未运行"}</div>
 <pre style="white-space:pre-wrap;font-size:calc(13px * var(--fs))">${esc((st&&st.output)||"(空)")}</pre>
 <div class="btnrow"><button class="btn ghost" onclick="showATasks('${jq(name)}')">返回</button></div></div>`;
 };
@@ -1767,7 +1772,7 @@ function goldenPickBook(){
     + (runs.length ? runs.map((r,i)=>{
       const cover = (window.BOOKCOVER||{})[r.novel];
       return `<div class="card card--tap" onclick="goldenPickChar(${jq(i)})">
-      <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
+      <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" width="64" height="86" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`:""}<div><div class="name">《${esc(r.novel)}》</div>
       <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
       : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
@@ -2023,7 +2028,7 @@ window.travVisionSetup = (dataUrl)=>{
   const hasVision = tags.indexOf("视觉") >= 0;
   view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
   <div class="card"><div class="kv">待识别图片</div>
-  <img src="${dataUrl}" style="max-width:100%;max-height:220px;border-radius:8px;display:block;margin:8px auto"></div>
+  <div class="media-upload-preview"><img src="${escH(dataUrl)}" alt="待识别图片" fetchpriority="high" onerror="this.onerror=null;this.src='bg/avatar_default.jpg'"></div></div>
   <div class="card"><div class="kv">识别模型</div>
   <div class="field"><label>当前模型：${esc(cfg.model||"（未设置）")} ${tags.map(t=>`<span class="badge">${esc(t)}</span>`).join("")}</label>
   ${hasVision ? `<div class="hint">当前模型已标记视觉能力，可直接识别。</div>`

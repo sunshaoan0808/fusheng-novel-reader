@@ -324,22 +324,7 @@ b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = 
 b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
-/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节）
- * 转场性能：这里在 view.innerHTML 刚落地、消息尚未渲染时同步读 getBoundingClientRect，
- * 会强制整页样式+布局（手机档 x6 实测 250~360ms，且渲染消息后还要再布局一次）。
- * 锚点只在滚离底部才显示，推迟到空闲帧量即可，不参与首帧关键路径。 */
-const measureChatbarH = ()=>{
-  try{
-    if(!document || !document.documentElement) return;
-    const cb = document.querySelector(".chatbar");
-    if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-};
-try{
-  if(typeof requestIdleCallback === "function") requestIdleCallback(measureChatbarH, {timeout:400});
-  else if(typeof setTimeout === "function") setTimeout(measureChatbarH, 60);
-  else measureChatbarH();
-}catch(e){ measureChatbarH(); }
+/* P1-8: 回到底部锚点复用 CSS 高度变量；仅 ResizeObserver 量底栏。 */
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
@@ -347,6 +332,31 @@ if(!log) return;
 ensureBarSampler(); /* 四报：位置采样器随聊天装配启动（单例，重复 attach 不叠加） */
 const head = document.getElementById("chathead");
 const bar = document.querySelector(".chatbar");
+/* 观察器只保留当前聊天一个实例，换页 attach 时断开旧实例。
+ * 高度含底部安全区；变量扣除 safe-area，由 CSS 加回一次。 */
+if(window.__chatbarRO){ window.__chatbarRO.disconnect(); window.__chatbarRO = null; }
+let fixedBarH = 116;
+let __fixedPadTop = 0, __fixedPadBottom = 0;
+const fixedBarScope = log.parentElement || log; /* 日志与 #tobottom 共用 chatwrap 的变量。 */
+if(bar && typeof ResizeObserver === "function"){
+  let lastH = -1;
+  const ro = new ResizeObserver(entries=>{
+    if(!bar.isConnected) { ro.disconnect(); return; }
+    const entry = entries.find(e=>e.target === bar); if(!entry) return;
+    const box = entry.borderBoxSize;
+    const fullH = box && (box[0] || box).blockSize || bar.getBoundingClientRect().height;
+    const cs = getComputedStyle(bar);
+    const safe = Math.max(0, (parseFloat(cs.paddingBottom) || 10) - 10);
+    const h = Math.round(Math.max(0, fullH - safe) * 100) / 100;
+    if(!h || h === lastH) return;
+    lastH = fixedBarH = h;
+    __immPadSync(log, ()=>{
+      fixedBarScope.style.setProperty("--chatbar-fixed-h", h + "px");
+      if(window.__barsVisible === false) __immPadApply(log, __fixedPadTop, __fixedPadBottom + h);
+    });
+  });
+  ro.observe(bar); window.__chatbarRO = ro;
+}
 const sim = document.getElementById("simbar");
 const scen = document.getElementById("scenbar");
 const ctx = document.getElementById("ctxbar");
@@ -407,13 +417,15 @@ function setBars(v){
   });
   /* 大改1: 藏栏前先量被移出文档流的栏位（含 margin）。必须在改 display 之前，
    * 否则量到的是 0。量完在真实塌陷的同一帧折算成 chatlog 的 padding 补偿。 */
-  const allBars = bars.concat(bar ? [bar] : []);
+  const allBars = bars;
   const pad = (wasVisible && !barsVisible) ? __immPadMeasure(allBars) : null;
+  if(pad){ __fixedPadTop = pad.top; __fixedPadBottom = pad.bottom; pad.bottom += fixedBarH; }
   /* P1-1：display、沉浸态和日志安全区必须在同一任务同步落地。 */
   const logEl = log || document.getElementById("chatlog");
   __immPadSync(logEl, function(){
     bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
-    if(bar) bar.style.display = barsVisible ? "" : "none";
+    /* fixed 底栏永不 display:none，保持观察器高度与输入草稿；视觉由 immersive transform 移出。 */
+    if(bar){ bar.style.transform = barsVisible ? "" : "translateY(110%)"; bar.style.pointerEvents = barsVisible ? "" : "none"; }
     if(document.body && document.body.classList)
       document.body.classList.toggle("immersive", !barsVisible);
     if(logEl){
@@ -454,15 +466,17 @@ try{
  * 旧版进场即 setBars(false) 全屏沉浸，顶栏（含返回按钮）进场即不在屏上，
  * 恢复只靠点中部/细条/键盘等隐性路径，真机实报「点进剧本后没法返回」。 */
 setBars(true);
-/* 动效预设（灵动/绚烂）：进场窗口内给消息挂级联浮现，1.6s 后摘除——
-   只在进场时播一次，之后发消息/重渲染不重播（CSS 侧按 .entering 命中） */
+/* P1-6: 整个历史容器仅一次 120ms opacity，无逐条级联。 */
 try{
-  log.classList.add("entering");
-  /* 摘除时机随速度档缩放：慢档级联总时长更长，固定 1.6s 会把尾段动画掐断 */
-  let _em = 1;
-  try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const _ew = Math.min(4500, Math.max(900, Math.round(1100 * _em)));
-  setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, _ew);
+  if(!log.dataset.historyEntered){
+    log.dataset.historyEntered = "1";
+    log.classList.add("entering");
+    /* 仅容器淡入；摘除窗口与现有速度档保持一致。 */
+    let _em = 1;
+    try{ if(typeof RP_MOTION !== "undefined") _em = RP_MOTION.speedDef(RP_MOTION.get().speed).mult || 1; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    const _ew = Math.round(120 * _em);
+    setTimeout(()=>{ try{ log.classList.remove("entering"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, _ew);
+  }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 兼容旧测试钩子：__setHeadHidden(true)=隐藏，(false)=显示 */
 window.__setHeadHidden = (hide)=>setBars(!hide);

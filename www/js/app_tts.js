@@ -209,3 +209,453 @@ a.play().catch(()=>{ ttsStop(); ttsPaintStopped(idx); });
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
+
+/* ============ ASR 语音输入（原生识别桥 / 硅基流动云端转写） ============
+ * 配置存 nd_api_cfg_v1：asrBase / asrKey / asrModel / asrEngine(auto|native|cloud)。
+ * 原生桥：Android.asrAvailable() / asrStart(lang, preferOffline) / asrStop() / asrCancel() /
+ *         recStart() / recStop()；事件由原生 evaluateJavascript 回调 window.__asrEvent(obj)。
+ * 本文件不新增 script，不碰静态 chatbar 结构：麦克风由 JS 动态注入 .cb-inputrow。 */
+const ASR_DEFAULTS = { base: "https://api.siliconflow.cn/v1", model: "FunAudioLLM/SenseVoiceSmall", engine: "auto" };
+const ASR_EMOTION_TAGS = { NEUTRAL:1, HAPPY:1, SAD:1, ANGRY:1, FEARFUL:1, DISGUSTED:1, SURPRISED:1, OTHER:1 };
+const ASR_STATE = { mode: "idle", engine: "", baseText: "", target: null, wavHandled: false, waitTimer: 0 };
+window.__asrLastEmotion = "";
+
+window.asrCfg = function(cfg){
+  var c = cfg || {};
+  if(!cfg && typeof getCfg === "function"){ try{ c = getCfg() || {}; }catch(e){ c = {}; } }
+  var eng = (c.asrEngine === "native" || c.asrEngine === "cloud" || c.asrEngine === "auto") ? c.asrEngine : ASR_DEFAULTS.engine;
+  var base = String(c.asrBase == null ? "" : c.asrBase).trim() || ASR_DEFAULTS.base;
+  var key = String(c.asrKey == null ? "" : c.asrKey).trim();
+  var model = String(c.asrModel == null ? "" : c.asrModel).trim() || ASR_DEFAULTS.model;
+  return { engine: eng, base: base, key: key, model: model };
+};
+
+window.asrStripTags = function(raw){
+  var tags = [];
+  var text = String(raw == null ? "" : raw).replace(/<\|([^|>]*)\|>/g, function(_m, name){
+    tags.push(String(name || "").trim().toUpperCase());
+    return "";
+  }).trim();
+  var emotion = "";
+  for(var i = 0; i < tags.length; i++){
+    if(ASR_EMOTION_TAGS[tags[i]]){ emotion = tags[i]; break; }
+  }
+  window.__asrLastEmotion = emotion;
+  return { text: text, emotion: emotion };
+};
+
+window.asrResolveEngine = function(probe, cfg){
+  var c = window.asrCfg(cfg);
+  var nativeOk = !!(probe && probe.recognition);
+  var cloudOk = !!c.key;
+  if(c.engine === "native") return nativeOk ? "native" : "none";
+  if(c.engine === "cloud") return cloudOk ? "cloud" : "none";
+  if(nativeOk) return "native";
+  if(cloudOk) return "cloud";
+  return "none";
+};
+
+window.asrProbeSentence = function(probe){
+  if(probe && probe.recognition && probe.onDevice) return "可用：原生系统识别与离线识别均就绪";
+  if(probe && probe.recognition) return "可用：原生系统识别就绪（离线识别不可用，走系统在线识别）";
+  return "不可用：当前环境没有原生语音识别（桌面浏览器或系统未装识别服务）";
+};
+
+window.asrNoEngineHint = function(probe, cfg){
+  var c = window.asrCfg(cfg);
+  var nativeOff = !(probe && probe.recognition);
+  if(c.engine === "native") return "当前环境无原生识别（recognition=false）；请在「我的→设置→语音识别」切到云端并填写硅基流动 API Key。";
+  if(c.engine === "cloud") return "云端识别缺少硅基流动 API Key；请在「我的→设置→语音识别」填写 Key。";
+  if(nativeOff && !c.key) return "当前环境无原生识别（recognition=false），且未配置硅基流动 API Key；请在「我的→设置→语音识别」填写 Key，或换到支持语音识别的手机 App 使用。";
+  if(nativeOff) return "当前环境无原生识别；请在「我的→设置→语音识别」检查云端配置。";
+  return "语音识别不可用；请检查「我的→设置→语音识别」。";
+};
+
+window.asrProbe = function(){
+  var recognition = false, onDevice = false, hasBridge = false;
+  try{
+    var A = (typeof Android !== "undefined") ? Android : (typeof window !== "undefined" ? window.Android : null);
+    if(A && typeof A.asrAvailable === "function"){
+      hasBridge = true;
+      var raw = A.asrAvailable();
+      var o = raw;
+      if(typeof raw === "string"){ try{ o = JSON.parse(raw); }catch(e){ o = null; } }
+      if(o && typeof o === "object"){
+        recognition = !!o.recognition;
+        onDevice = !!o.onDevice;
+      }
+    }
+  }catch(e){ recognition = false; onDevice = false; }
+  return Promise.resolve({ recognition: recognition, onDevice: onDevice, bridge: hasBridge });
+};
+
+window.asrB64ToBlob = function(b64, type){
+  var s = String(b64 == null ? "" : b64);
+  var bin = (typeof atob === "function") ? atob(s) : "";
+  var arr = new Uint8Array(bin.length);
+  for(var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: type || "audio/wav" });
+};
+
+window.asrCloudTranscribe = async function(blob, cfg){
+  var c = window.asrCfg(cfg);
+  if(!c.key) throw new Error("缺少硅基流动 API Key");
+  var base = c.base.replace(/\/+$/, "");
+  var fd = new FormData();
+  fd.append("file", blob, "asr.wav");
+  fd.append("model", c.model);
+  var f = (typeof fetch === "function") ? fetch : (typeof window !== "undefined" ? window.fetch : null);
+  if(typeof f !== "function") throw new Error("当前环境不支持网络请求");
+  var r = await f(base + "/audio/transcriptions", {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + c.key },
+    body: fd
+  });
+  var raw = await r.text();
+  if(!r.ok){
+    var tail = String(raw || "").slice(-300);
+    throw new Error("HTTP " + r.status + (tail ? "：" + tail : ""));
+  }
+  var data = null;
+  try{ data = JSON.parse(raw); }catch(e){ throw new Error("云端返回非 JSON：" + String(raw || "").slice(-200)); }
+  if(!data || typeof data.text !== "string") throw new Error("云端返回缺少 text 字段：" + String(raw || "").slice(-200));
+  return data.text;
+};
+
+function asrToast(msg){
+  try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  console.warn('[fusheng]', msg);
+}
+function asrResultEl(){ try{ return document.getElementById("a_test_result"); }catch(e){ return null; } }
+function asrSetTestResult(txt){ var el = asrResultEl(); if(el) el.textContent = String(txt || ""); }
+
+function asrPaintBtn(btn){
+  if(!btn) return;
+  try{
+    btn.style.width = "44px"; btn.style.height = "44px"; btn.style.minWidth = "44px";
+    btn.style.padding = "0"; btn.style.borderRadius = "50%"; btn.style.flex = "none";
+    btn.style.display = "inline-flex"; btn.style.alignItems = "center"; btn.style.justifyContent = "center";
+    btn.style.fontSize = "20px"; btn.style.lineHeight = "1";
+    btn.setAttribute("data-asr-state", ASR_STATE.mode);
+    if(ASR_STATE.mode === "listening"){
+      btn.textContent = "⏹";
+      btn.title = "正在聆听，点击停止";
+      btn.setAttribute("aria-label", "正在聆听，点击停止");
+      btn.style.background = "#c94a4a"; btn.style.color = "#fff"; btn.style.borderColor = "#c94a4a";
+    }else if(ASR_STATE.mode === "transcribing"){
+      btn.textContent = "…";
+      btn.title = "转写中…";
+      btn.setAttribute("aria-label", "转写中");
+      btn.style.background = "var(--gold)"; btn.style.color = "var(--on-gold)"; btn.style.borderColor = "var(--gold)";
+    }else{
+      btn.textContent = "🎤";
+      btn.title = "语音输入";
+      btn.setAttribute("aria-label", "开始语音输入");
+      btn.style.background = ""; btn.style.color = ""; btn.style.borderColor = "";
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
+function asrSetMode(mode){
+  ASR_STATE.mode = (mode === "listening" || mode === "transcribing") ? mode : "idle";
+  try{ var b = document.getElementById("asrbtn"); if(b) asrPaintBtn(b); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.asrState = function(){ return ASR_STATE.mode; };
+
+function asrClearWaitTimer(){
+  if(ASR_STATE.waitTimer){ try{ clearTimeout(ASR_STATE.waitTimer); }catch(e){} ASR_STATE.waitTimer = 0; }
+}
+
+function asrAppendToTarget(text){
+  var t = ASR_STATE.target;
+  if(!t) return;
+  if(typeof t === "string"){ asrSetTestResult("识别结果：" + text); return; }
+  try{
+    t.value = (ASR_STATE.baseText || "") + text;
+    if(t.dispatchEvent && typeof Event === "function") t.dispatchEvent(new Event("input", { bubbles: true }));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
+window.asrHandleWav = async function(b64){
+  if(ASR_STATE.wavHandled) return;
+  if(!b64 || !String(b64)) return;
+  ASR_STATE.wavHandled = true;
+  asrClearWaitTimer();
+  asrSetMode("transcribing");
+  var target = ASR_STATE.target;
+  try{
+    var blob = window.asrB64ToBlob(String(b64), "audio/wav");
+    var rawText = await window.asrCloudTranscribe(blob);
+    var parsed = window.asrStripTags(rawText);
+    ASR_STATE.target = target;
+    asrAppendToTarget(parsed.text);
+    ASR_STATE.target = null;
+    asrSetMode("idle");
+  }catch(e){
+    ASR_STATE.target = null;
+    asrSetMode("idle");
+    var msg = (e && e.message) ? e.message : String(e);
+    if(target === "settings-test") asrSetTestResult("云端转写失败：" + msg);
+    asrToast("云端转写失败：" + msg);
+  }
+};
+
+window.__asrEvent = function(raw){
+  var ev = raw;
+  if(typeof ev === "string"){ try{ ev = JSON.parse(ev); }catch(e){ return; } }
+  if(!ev || !ev.type) return;
+  var type = String(ev.type);
+  var text = ev.text == null ? "" : String(ev.text);
+  if(type === "partial"){
+    if(ASR_STATE.mode !== "listening") return;
+    if(ASR_STATE.engine === "native"){
+      var parsedP = window.asrStripTags(text);
+      if(typeof ASR_STATE.target === "string") asrSetTestResult("识别中：" + parsedP.text);
+      else asrAppendToTarget(parsedP.text);
+    }
+    return;
+  }
+  if(type === "final"){
+    if(ASR_STATE.engine === "native" && ASR_STATE.target){
+      var parsedF = window.asrStripTags(text);
+      if(ASR_STATE.mode === "listening" || ASR_STATE.target) asrAppendToTarget(parsedF.text);
+      ASR_STATE.target = null;
+      asrSetMode("idle");
+    }
+    return;
+  }
+  if(type === "error"){
+    asrClearWaitTimer();
+    var code = (ev.code == null) ? null : ev.code;
+    var emsg = String(ev.error == null ? "" : ev.error);
+    var human;
+    if(emsg.indexOf("permission:") === 0) human = "需要麦克风权限：" + emsg.slice("permission:".length).trim();
+    else human = "语音识别失败：" + (emsg || "未知错误") + (code != null && emsg.indexOf("错误码") < 0 ? "（错误码 " + code + "）" : "");
+    if(ASR_STATE.target === "settings-test") asrSetTestResult(human);
+    ASR_STATE.target = null;
+    ASR_STATE.wavHandled = false;
+    asrSetMode("idle");
+    asrToast(human);
+    return;
+  }
+  if(type === "end"){
+    if(ASR_STATE.mode !== "idle" && ASR_STATE.engine === "native"){
+      ASR_STATE.target = null;
+      asrSetMode("idle");
+    }
+    return;
+  }
+  if(type === "recorded"){
+    if(ASR_STATE.engine === "cloud" && ASR_STATE.target && ASR_STATE.mode !== "idle"){ window.asrHandleWav(text); }
+    return;
+  }
+  if(type === "processing"){
+    if(ASR_STATE.mode !== "idle"){
+      if(typeof ASR_STATE.target === "string") asrSetTestResult("识别中…");
+      asrSetMode("transcribing");
+    }
+    return;
+  }
+};
+
+window.asrMountMic = function(){
+  try{
+    if(typeof document === "undefined" || !document.querySelector) return;
+    var row = document.querySelector(".chatbar .cb-inputrow");
+    if(!row) return;
+    var inp = document.getElementById ? document.getElementById("chat_in") : null;
+    var old = document.getElementById ? document.getElementById("asrbtn") : null;
+    if(!inp || inp.disabled){ if(old && old.parentNode && old.remove) old.remove(); return; }
+    if(old) { if(old.parentNode === row || !old.parentNode) { asrPaintBtn(old); return; } }
+    var btn = document.createElement("button");
+    btn.id = "asrbtn";
+    btn.type = "button";
+    btn.className = "cb-tool asrbtn";
+    btn.onclick = function(ev){
+      if(ev && ev.stopPropagation) ev.stopPropagation();
+      if(ev && ev.preventDefault) ev.preventDefault();
+      window.asrMicClick();
+    };
+    asrPaintBtn(btn);
+    var send = row.querySelector ? row.querySelector(".cbsend") : null;
+    if(send && row.insertBefore) row.insertBefore(btn, send);
+    else if(row.appendChild) row.appendChild(btn);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+
+window.asrMicClick = async function(){
+  var inp = null;
+  try{ inp = document.getElementById("chat_in"); }catch(e){ inp = null; }
+  if(ASR_STATE.mode === "listening"){
+    var A = (typeof Android !== "undefined") ? Android : (typeof window !== "undefined" ? window.Android : null);
+    if(ASR_STATE.engine === "native"){
+      asrSetMode("transcribing");
+      try{ if(A && typeof A.asrStop === "function") A.asrStop(); }catch(e){ ASR_STATE.target = null; asrSetMode("idle"); asrToast("停止识别失败：" + (e && e.message || e)); }
+      return;
+    }
+    if(ASR_STATE.engine === "cloud"){
+      asrSetMode("transcribing");
+      var b64 = "";
+      try{ if(A && typeof A.recStop === "function") b64 = A.recStop(); }catch(e){ asrSetMode("idle"); asrToast("停止录音失败：" + (e && e.message || e)); return; }
+      if(b64 && String(b64).length > 16){ await window.asrHandleWav(String(b64)); }
+      else {
+        asrClearWaitTimer();
+        ASR_STATE.waitTimer = setTimeout(function(){
+          ASR_STATE.waitTimer = 0;
+          if(ASR_STATE.mode === "transcribing" && !ASR_STATE.wavHandled){
+            ASR_STATE.target = null;
+            asrSetMode("idle");
+            asrToast("录音未返回数据，请重试");
+          }
+        }, 3000);
+      }
+      return;
+    }
+    return;
+  }
+  if(ASR_STATE.mode === "transcribing"){ asrToast("正在转写，请稍候…"); return; }
+  if(!inp || inp.disabled){ asrToast("当前输入框不可用（生成中）"); return; }
+  var probe = await window.asrProbe();
+  var pick = window.asrResolveEngine(probe);
+  if(pick === "none"){ asrToast(window.asrNoEngineHint(probe)); return; }
+  var A2 = (typeof Android !== "undefined") ? Android : (typeof window !== "undefined" ? window.Android : null);
+  ASR_STATE.engine = pick;
+  ASR_STATE.baseText = String(inp.value || "");
+  ASR_STATE.target = inp;
+  ASR_STATE.wavHandled = false;
+  asrClearWaitTimer();
+  if(pick === "native"){
+    if(!A2 || typeof A2.asrStart !== "function"){
+      ASR_STATE.target = null;
+      asrToast("当前环境无原生识别桥");
+      return;
+    }
+    asrSetMode("listening");
+    try{ A2.asrStart("zh-CN", !!probe.onDevice); }
+    catch(e){ ASR_STATE.target = null; asrSetMode("idle"); asrToast("启动原生识别失败：" + (e && e.message || e)); }
+    return;
+  }
+  if(!A2 || typeof A2.recStart !== "function"){
+    ASR_STATE.target = null;
+    asrToast("当前环境没有原生录音桥，云端识别需在 App 内使用");
+    return;
+  }
+  asrSetMode("listening");
+  try{ A2.recStart(); }
+  catch(e){ ASR_STATE.target = null; asrSetMode("idle"); asrToast("启动录音失败：" + (e && e.message || e)); }
+};
+
+window.asrTestNative = async function(){
+  var probe = await window.asrProbe();
+  var line = "recognition=" + String(probe.recognition) + " · onDevice=" + String(probe.onDevice) + " — " + window.asrProbeSentence(probe);
+  asrSetTestResult(line);
+  var A = (typeof Android !== "undefined") ? Android : (typeof window !== "undefined" ? window.Android : null);
+  if(!A || typeof A.asrStart !== "function" || !probe.recognition){ asrToast("当前环境无原生识别（recognition=" + String(probe.recognition) + "）"); return; }
+  if(ASR_STATE.mode === "transcribing"){ asrToast("正在转写，请稍候…"); return; }
+  if(ASR_STATE.mode === "listening"){
+    if(ASR_STATE.engine !== "native"){ asrToast("请先停止聊天栏中的云端录音"); return; }
+    asrSetMode("transcribing");
+    try{ A.asrStop(); }catch(e){ ASR_STATE.target = null; asrSetMode("idle"); asrToast("停止识别失败：" + (e && e.message || e)); }
+    return;
+  }
+  ASR_STATE.engine = "native";
+  ASR_STATE.baseText = "";
+  ASR_STATE.target = "settings-test";
+  ASR_STATE.wavHandled = false;
+  asrSetMode("listening");
+  asrSetTestResult("正在聆听…（再点一次测试识别可停止）");
+  try{ A.asrStart("zh-CN", !!probe.onDevice); }
+  catch(e){ ASR_STATE.target = null; asrSetMode("idle"); asrSetTestResult("启动识别失败：" + (e && e.message || e)); asrToast("启动原生识别失败：" + (e && e.message || e)); }
+};
+
+function asrReadRawCfg(){
+  try{ return JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}") || {}; }catch(e){ return {}; }
+}
+
+window.asrSettingsCardHTML = function(){
+  return '<div class="setcard" id="asr_cfg_card">'
+    + '<h3>🎙 语音识别（ASR）</h3>'
+    + '<div class="kv">说话转文字填进输入栏。自动：原生系统识别可用时走原生；否则有硅基流动 Key 走云端。Key 只存本机。</div>'
+    + '<div class="field"><label>识别引擎</label><select id="a_engine">'
+    + '<option value="auto">自动（优先原生，其次云端）</option>'
+    + '<option value="native">原生系统识别（设备自带）</option>'
+    + '<option value="cloud">云端 · 硅基流动（SenseVoice）</option>'
+    + '</select></div>'
+    + '<div class="field"><label>云端音频接口地址（base）</label><input id="a_base" placeholder="https://api.siliconflow.cn/v1" value=""></div>'
+    + '<div class="field"><label>硅基流动 API Key（可空；免费额度）</label><input id="a_key" type="password" placeholder="sk-…（填写后启用云端识别）" value=""></div>'
+    + '<div class="field"><label>云端转写模型</label><input id="a_model" placeholder="FunAudioLLM/SenseVoiceSmall" value=""></div>'
+    + '<div class="field"><label>原生识别可用性探针</label><div class="hint" id="a_probe">检测中…</div></div>'
+    + '<div class="field"><label>测试识别</label><div class="btnrow"><button class="btn ghost" id="asr_test_btn" type="button" onclick="asrTestNative()">测试识别（真机探针）</button></div>'
+    + '<div class="hint" id="a_test_result">点一下测试：有原生识别时会开始聆听并把结果写在这里。</div></div>'
+    + '<div class="btnrow"><button class="btn" id="btn_save_asr" data-label="保存语音识别设置" type="button" onclick="asrSaveSettings()">保存语音识别设置</button></div>'
+    + '</div>';
+};
+
+window.asrSettingsInit = function(){
+  try{
+    var raw = asrReadRawCfg();
+    var c = window.asrCfg(raw);
+    var eng = document.getElementById("a_engine"); if(eng) eng.value = c.engine;
+    var base = document.getElementById("a_base"); if(base){ base.value = raw.asrBase || ""; base.placeholder = ASR_DEFAULTS.base; }
+    var key = document.getElementById("a_key"); if(key){ key.value = ""; key.placeholder = raw.asrKey ? "已保存（留空 = 不修改）" : "sk-…（填写后启用云端识别）"; }
+    var model = document.getElementById("a_model"); if(model){ model.value = raw.asrModel || ""; model.placeholder = ASR_DEFAULTS.model; }
+    var pr = document.getElementById("a_probe"); if(pr) pr.textContent = "检测中…";
+    asrSetTestResult("点一下测试：有原生识别时会开始聆听并把结果写在这里。");
+    window.asrProbe().then(function(p){
+      var el = document.getElementById("a_probe");
+      if(el) el.textContent = "recognition=" + String(p.recognition) + " · onDevice=" + String(p.onDevice) + " — " + window.asrProbeSentence(p);
+    }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+
+window.asrSaveSettings = function(){
+  try{
+    var raw = asrReadRawCfg();
+    var prev = {};
+    try{ if(typeof getCfg === "function") prev = getCfg() || {}; }catch(e){ prev = {}; }
+    var engEl = document.getElementById("a_engine");
+    var baseEl = document.getElementById("a_base");
+    var keyEl = document.getElementById("a_key");
+    var modelEl = document.getElementById("a_model");
+    var eng = (engEl && (engEl.value === "native" || engEl.value === "cloud" || engEl.value === "auto")) ? engEl.value : "auto";
+    var base = baseEl ? String(baseEl.value || "").trim() : "";
+    if(base && !/^https?:\/\/[^\s/?#]+(?:[/?#]\S*)?$/i.test(base)){ asrToast("语音识别 base 地址需是完整的 http:// 或 https:// URL"); return false; }
+    var typed = keyEl ? String(keyEl.value || "").trim() : "";
+    var key = typed || String(raw.asrKey || prev.asrKey || "");
+    var model = modelEl ? String(modelEl.value || "").trim() : "";
+    raw.asrEngine = eng; raw.asrBase = base; raw.asrKey = key; raw.asrModel = model;
+    try{ localStorage.setItem("nd_api_cfg_v1", JSON.stringify(raw)); }
+    catch(e){ asrToast((typeof isQuotaErr === "function" && isQuotaErr(e)) ? "存储空间已满，语音识别设置未保存" : "语音识别设置保存失败"); return false; }
+    if(keyEl){ keyEl.value = ""; keyEl.placeholder = key ? "已保存（留空 = 不修改）" : "sk-…（填写后启用云端识别）"; }
+    if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_asr");
+    if(typeof settingsToast === "function") settingsToast("已保存"); else asrToast("已保存");
+    return true;
+  }catch(e){ asrToast("保存失败：" + (e && e.message || e)); return false; }
+};
+
+(function(){
+  function startAsrObserver(){
+    try{ window.asrMountMic(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(typeof MutationObserver !== "function" || typeof document === "undefined" || !document.body) return;
+    if(window.__asrMO) return;
+    try{
+      window.__asrMO = new MutationObserver(function(muts){
+        for(var i = 0; i < muts.length; i++){
+          var added = muts[i].addedNodes || [];
+          for(var j = 0; j < added.length; j++){
+            var n = added[j];
+            if(!n || n.nodeType !== 1) continue;
+            if((n.classList && (n.classList.contains("cb-inputrow") || n.classList.contains("chatbar"))) || (n.querySelector && n.querySelector(".cb-inputrow"))){ window.asrMountMic(); return; }
+          }
+        }
+      });
+      window.__asrMO.observe(document.body, { childList: true, subtree: true });
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(typeof document === "undefined") return;
+  if(document.readyState === "loading" && document.addEventListener){
+    document.addEventListener("DOMContentLoaded", startAsrObserver);
+  }else{
+    startAsrObserver();
+  }
+})();

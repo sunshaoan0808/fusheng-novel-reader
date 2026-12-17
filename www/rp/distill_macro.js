@@ -3,6 +3,8 @@
 */
 var DISTILL_MACRO = (function(){
 "use strict";
+/* 统一走全局 escH（escutil.js）；独立加载（测试 vm）无 escH 时回退同款实现 */
+var esc = (typeof escH === "function") ? escH : function(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); };
 
 // 获取可用的宏
 function getMacros(pkgId){
@@ -38,7 +40,7 @@ var macros = getMacros(pkgId);
 if(!macros.length){ rpToast("没有可用宏"); return;}
 
 // 简单用 prompt 选 (移动端可用)
-var list = macros.map(function(m, i){ return (i + 1) + ". " + m.label;}).join("\n");
+var list = macros.map(function(m, i){ return (i + 1) + ". " + esc(m.label);}).join("\n");
 var sel = await uiPrompt("选择宏插入", list.replace(/\n/g, "<br>"), "1");
 if(!sel) return;
 var idx = parseInt(sel) - 1;
