@@ -573,8 +573,8 @@ body.chatmode #simbar .simchip.simact{
  * --fade-r 复用 style.css 的 [data-xfade] 两端渐隐机制，给右侧一个「还能滑」的提示。
  * 密度收紧不许压触控目标：可点元素一律 ≥44×44 CSS px（无障碍下限），只收内边距与字号。 */
 body.chatmode .chatbar{
-  margin:6px 10px calc(8px + env(safe-area-inset-bottom));
-  padding:6px 6px 6px 14px;
+  margin:0 auto;
+  padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   gap:6px;
   min-width:0;
 }
