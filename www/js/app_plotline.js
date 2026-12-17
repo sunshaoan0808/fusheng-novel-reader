@@ -292,6 +292,7 @@ if(CHAT.mode === "traverse"){
 if(typeof RP.regenerateTraverse !== "function") throw new Error("穿越重生接口不可用");
 r = await RP.regenerateTraverse(CHAT.travId, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
 maxTokens: rcfg.respTokens,
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 onToken: streamToken, signal: __rsig,
@@ -301,6 +302,7 @@ onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.
 const __regenPlotOutline = activePlotOutline();
 r = await RP.regenerateGroup(CHAT.runId, CHAT.members || [], rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
 maxTokens: rcfg.respTokens,
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: __regenPlotOutline, scenario: scenarioInstr(),
@@ -313,6 +315,7 @@ onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.
 }else{
 r = await RP.regenerate(CHAT.runId, rname, {
 cfg: cfg, history: h, rewriteInstruction: instruction, temperature: rcfg.temperature, topP: rcfg.topP,
+reasoningEffort: rcfg.reasoningEffort || "",
 concise: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise,
 maxTokens: CHAT.mode === "single" && getChatOpt(CHAT.runId, CHAT.name).concise ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
 chapterIdx: getChapterIdx(),
@@ -932,8 +935,9 @@ async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdul
     if(!mid || !replyText) return;
     if(typeof RP_NET === "undefined" || !RP_NET.complete) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
     var r = await RP_NET.complete(cfg, optSupplementMessages(replyText, count, mood, pack, evilAdult), 0.7, null,
-      {maxTokens: 320, tag: "optfill"});
+      {maxTokens: 320, tag: "optfill", reasoningEffort: rcfg.reasoningEffort || ""});
     var oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!oc) return;
     var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
@@ -969,8 +973,9 @@ async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult)
     var issue = (typeof roleplayOptIssue === "function") ? roleplayOptIssue(cur) : "";
     if(!issue) return;
     var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var rcfg = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {};
     var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult), 0.7, null,
-      {maxTokens: 1800, tag: "optfix"});
+      {maxTokens: 1800, tag: "optfix", reasoningEffort: rcfg.reasoningEffort || ""});
     var nc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
     if(!nc || !nc.options || nc.options.length < 2) return;
     var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
@@ -1155,6 +1160,7 @@ cfg: Object.assign({}, cfg, {maxContext: rcfg.maxContext, summaryModel: rcfg.sum
 history: h,
 temperature: rcfg.temperature, topP: rcfg.topP,
 maxTokens: conciseOn ? Math.min(rcfg.respTokens, 300) : rcfg.respTokens,
+reasoningEffort: rcfg.reasoningEffort || "",
 concise: conciseOn,
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
@@ -1273,7 +1279,7 @@ const r = isGroupHost
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
   cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
-  topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
+  topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, reasoningEffort: sendOpts.reasoningEffort || "", budget: sendOpts.budget,
   optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood, optPack: sendOpts.optPack, optEvilAdult: !!sendOpts.optEvilAdult,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
   onUserMsg: sendOpts.onUserMsg, onSystem: sendOpts.onSystem,

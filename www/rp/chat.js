@@ -18,6 +18,14 @@ function httpErr(status){
   e.status = status;
   return e;
 }
+function __reEffort(o, cfg){
+  var v = (o && o.reasoningEffort != null) ? o.reasoningEffort
+    : (cfg && cfg.reasoningEffort != null) ? cfg.reasoningEffort : null;
+  if(v == null){
+    try{ if(typeof getRpCfg === "function") v = (getRpCfg() || {}).reasoningEffort; }catch(e){ v = ""; }
+  }
+  return v == null ? "" : String(v).trim();
+}
 
 var adapters = {
   openai: {
@@ -33,17 +41,20 @@ var adapters = {
     },
     buildRequest: function(cfg, messages, opts){
       var base = cfg.base.replace(/\/+$/, "");
+      var re = __reEffort(opts, cfg);
+      var body = {
+        model: cfg.model, messages: messages,
+        temperature: opts.temperature != null ? opts.temperature : 0.9,
+        top_p: opts.topP != null ? opts.topP : undefined,
+        max_tokens: opts.maxTokens || undefined,
+        stream: !!opts.stream,
+      };
+      if(re) body.reasoning_effort = re;
       return {
         url: base + "/chat/completions",
         headers: Object.assign({"Content-Type": "application/json",
                   "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
-        body: {
-          model: cfg.model, messages: messages,
-          temperature: opts.temperature != null ? opts.temperature : 0.9,
-          top_p: opts.topP != null ? opts.topP : undefined,
-          max_tokens: opts.maxTokens || undefined,
-          stream: !!opts.stream,
-        },
+        body: body,
       };
     },
   },
@@ -198,13 +209,15 @@ var CONTINUE_PROMPT = "你的上一条回复被截断了, 请从截断处继续�
 async function continueOnce(cfg, messages, partial, temperature, extra){
   var ex = extra || {};
   var ts = __mkTimeout(cfg, ex);
+  var re = __reEffort(ex, cfg);
   var ms = messages.concat([
     {role: "assistant", content: partial},
     {role: "user", content: CONTINUE_PROMPT},
   ]);
   var q = adapterFor().buildRequest(
     {base: cfg.base, key: cfg.key, model: cfg.model}, ms,
-    {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024});
+    {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024,
+     reasoningEffort: re});
   var r;
   try{
     r = await __fetch(q.url, {method: "POST", headers: q.headers,
@@ -234,8 +247,9 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   var c = {base: cfg.base, key: cfg.key, model: modelOverride || cfg.model};
   var ex = extra || {};
   var ts = __mkTimeout(cfg, ex);
+  var re = __reEffort(ex, cfg);
   var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false,
-    topP: ex.topP, maxTokens: ex.maxTokens});
+    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re});
   var r;
   try{
     r = await __fetch(q.url, {method: "POST", headers: q.headers,
@@ -261,7 +275,7 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   if(rawText && !ex._noContinue && looksTruncated(text, ch && ch.finish_reason)){
     try{
       var more = await continueOnce(c, messages, text, temperature,
-        {topP: ex.topP, maxTokens: ex.maxTokens, signal: ts.signal});
+        {topP: ex.topP, maxTokens: ex.maxTokens, signal: ts.signal, reasoningEffort: re});
       if(more) text = stitchOverlap(text, more);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); /* 续写失败就用原文 */}
   }
@@ -274,6 +288,7 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
 async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, extra, sink){
   var c = {base: cfg.base, key: cfg.key, model: modelOverride || cfg.model};
   var ex = extra || {};
+  var re = __reEffort(ex, cfg);
   var base = (c.base || "").replace(/\/+$/, "");
   var body = {
     model: c.model,
@@ -284,6 +299,7 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
     temperature: ex.temperature != null ? ex.temperature : 0.7,
     max_tokens: ex.maxTokens || 4000,
   };
+  if(re) body.reasoning_effort = re;
   var ts = __mkTimeout(cfg, ex);
   var r;
   try{
@@ -306,7 +322,7 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
     try{
       var more = await continueOnce(c,
         [{role: "user", content: prompt + "\n(附图略, 上文是对该图的角色卡 JSON)"}],
-        text, 0.7, {maxTokens: 4000});
+        text, 0.7, {maxTokens: 4000, reasoningEffort: re});
       if(more) text = stitchOverlap(text, more);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
@@ -345,12 +361,13 @@ async function tts(cfg, text, model, voice){
 }
 async function streamInner(cfg, messages, opts, onToken, sink){
   opts = opts || {};
+  var re = __reEffort(opts, cfg);
   /* 2026-11-22: 此前 buildRequest 只传 temperature, max_tokens/top_p 被丢弃,
    * 流式聊天(默认路径)的「回复长度」设置形同虚设, 长度全凭网关默认。
    * 实测成功轮次仅 209~275 字。现透传 opts 的 topP/maxTokens。 */
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
-     topP: opts.topP, maxTokens: opts.maxTokens});
+     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
   var r = await __fetch(q.url, {method: "POST", headers: q.headers,
     body: JSON.stringify(q.body), signal: opts.signal});
   if(!r.ok) throw httpErr(r.status);
@@ -388,7 +405,7 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   if(looksTruncated(full, finishReason)){
     try{
       var more = await continueOnce(cfg, messages, full, opts.temperature,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: re});
       if(more){
         var stitched = stitchOverlap(full, more);
         var appended = stitched.slice(full.length);
@@ -467,7 +484,8 @@ async function visionComplete(cfg, imageDataUrl, prompt, modelOverride, extra){
 async function completeTools(cfg, messages, temperature, tools, extra){
   try{
     var c = {base: cfg.base, key: cfg.key, model: cfg.model};
-    var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false});
+    var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false,
+      reasoningEffort: __reEffort(extra, cfg)});
     if(!q.body || !Array.isArray(q.body.messages) || !tools || !tools.length) throw new Error("adapter-no-tools");
     q.body.tools = tools;
     q.body.tool_choice = "auto";
@@ -1811,11 +1829,11 @@ async function send(runId, name, text, opts){
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
-        {topP: opts.topP, maxTokens: opts.maxTokens});
+        {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
     }
     return await RP_NET.stream(cfg, b.messages,
       {temperature: opts.temperature, signal: opts.signal,
-       topP: opts.topP, maxTokens: opts.maxTokens}, onTokWrap);
+       topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
   }
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
@@ -1851,7 +1869,7 @@ async function send(runId, name, text, opts){
           {role: "assistant", content: reply},
           {role: "user", content: "（刚才那句" + hit.reason +
             "，出戏了。请以" + name + "的身份重说一遍，不要跳出角色。）"},
-        ]), opts.temperature);
+        ]), opts.temperature, null, {reasoningEffort: opts.reasoningEffort});
         if(!RP_OOC.check(retry, name, card)){ reply = retry; }
         else {
           h.push(newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply));
@@ -1928,7 +1946,7 @@ async function send(runId, name, text, opts){
     if(typeof RP_PPA !== "undefined"){
       ppaR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(dirText),
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: name, draft: reply,
         basis: ppaBasisFor(runId, name, card, wsId, arcText),
         onAligning: opts.onAligning
@@ -2117,14 +2135,14 @@ async function regenerate(runId, name, opts){
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);
   var reply = await RP_NET.stream(cfg, b.messages,
     {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
-     topP: opts.topP, maxTokens: opts.maxTokens}, opts.onToken);
+     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
   /* PPA 二遍对齐: regenerate 同样走对齐 (无导演轮, 只看关键词/档位) */
   var ppaReR = null;
   try{
     if(typeof RP_PPA !== "undefined"){
       ppaReR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: lastUserText, keyRound: false,
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: name, draft: reply,
         basis: ppaBasisFor(runId, name, card, wsIdRe, arcTextRe),
         onAligning: opts.onAligning
@@ -2211,7 +2229,7 @@ async function sendGroup(runId, members, speakers, text, opts){
       if(RP_SOUL_ORCH.shouldUseSoulMode(runId, members, _sChatId)){
         var sr = await RP_SOUL_ORCH.sendGroupSoul(runId, members, text, {
           cfg: cfg, history: h, temperature: opts.temperature,
-          maxTokens: opts.maxTokens, chatId: _sChatId,
+          maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort, chatId: _sChatId,
           scene: opts.scene || "", contextToken: opts.contextToken,
           signal: opts.signal, /* P1-2: soul 并行可取消 */
           onSpeaker: opts.onSpeaker, selectMode: opts.soulSelectMode
@@ -2433,11 +2451,11 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try {
     if(opts.stream === false){
       reply = await RP_NET.complete(cfg, b.messages, opts.temperature, null,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
     } else {
       reply = await RP_NET.stream(cfg, b.messages,
         {temperature: opts.temperature, signal: opts.signal,
-         topP: opts.topP, maxTokens: opts.maxTokens}, opts.onToken);
+         topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
     }
   } catch(e){
     if(e && e.name === "AbortError"){ ctrl.aborted = true; }
@@ -2460,7 +2478,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
           {role: "assistant", content: reply},
           {role: "user", content: "（刚才那句" + hit.reason +
             "，出戏了。请以" + speaker + "的身份重说一遍，不要跳出角色。）"},
-        ]), opts.temperature, null, {signal: opts.signal});
+        ]), opts.temperature, null, {signal: opts.signal, reasoningEffort: opts.reasoningEffort});
         if(!RP_OOC.check(retry, speaker)){ reply = retry; }
         else {
           var am = newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply);
@@ -2494,7 +2512,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(!opts.hostMode && typeof RP_PPA !== "undefined"){
       ppaSpkR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(opts._dirText),
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: speaker, draft: reply,
         basis: ppaBasisFor(runId, speaker, activeCard, wsIdSpk, arcTextSpk),
         onAligning: opts.onAligning
@@ -2775,11 +2793,12 @@ async function sendTraverse(travId, text, opts){
   var onTokWrap = opts.onToken ? function(t){ gotToken = true; opts.onToken(t); } : undefined;
   async function acquire(){
     if(opts.stream === false){
-      return await RP_NET.complete(cfg, b.messages, opts.temperature);
+      return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
+        {reasoningEffort: opts.reasoningEffort});
     }
     return await RP_NET.stream(cfg, b.messages,
       {temperature: opts.temperature, signal: opts.signal,
-       topP: opts.topP, maxTokens: opts.maxTokens}, onTokWrap);
+       topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, onTokWrap);
   }
   function isEmptyReply(r){ return !r || !String(r).trim() || String(r).trim() === "(空回复)"; }
   var lastErr = null;
@@ -2837,7 +2856,8 @@ async function sendTraverse(travId, text, opts){
           {role: "assistant", content: reply},
           {role: "user", content: _fixInstr}
         ]);
-        var _fixedReply = await RP_NET.complete(cfg, _fixMsgs, opts.temperature);
+        var _fixedReply = await RP_NET.complete(cfg, _fixMsgs, opts.temperature, null,
+          {reasoningEffort: opts.reasoningEffort});
         if(_fixedReply && String(_fixedReply).trim() && String(_fixedReply).trim() !== "(空回复)"){
           reply = _fixedReply;
         }
@@ -2880,7 +2900,7 @@ async function sendTraverse(travId, text, opts){
     if(typeof RP_PPA !== "undefined"){
       ppaTR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(dirTextT),
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: trav.anchorTitle || trav.worldName || "世界", draft: reply,
         basis: ppaBasisFor("trav", travId, null, wsIdT, ""),
         onAligning: opts.onAligning
