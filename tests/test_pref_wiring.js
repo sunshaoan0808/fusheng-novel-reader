@@ -19,7 +19,7 @@ t("index.html 先加载 rp/prefsignal.js，再加载 js/app_prefrank.js，最后
   idx('src="rp/prefsignal.js"') > 0 &&
   idx('src="js/app_prefrank.js"') > idx('src="rp/prefsignal.js"') &&
   idx('src="app.js"') > idx('src="js/app_prefrank.js"'));
-t("app_prefrank.js 有分段头编号 31", /^\/\* 浮生 · app 分段 31：/.test(ui));
+t("app_prefrank.js 有分段头编号 33", /^\/\* 浮生 · app 分段 33：/.test(ui));
 t("INDEX.md 列出 app_prefrank.js", read("js/INDEX.md").indexOf("`js/app_prefrank.js`") >= 0);
 
 /* 五类信号 */
@@ -31,7 +31,7 @@ t("开场选择：openSheet 调用排序且仍传原下标",
 t("开场选择：pickOpening 记录明确选择", character.indexOf("prefRecordOpening(runId, name, idx") >= 0);
 t("开场选择：随机开场仍走 -1，不被排序改写",
   character.indexOf("pickOpening('${jq(runId)}','${jq(name)}',-1)") >= 0);
-t("常聊角色：showChat 记录单聊角色", read("js/app_chat_core.js").indexOf("prefRecordChar(CHAT.runId, CHAT.name)") >= 0);
+t("常聊角色：showChat 记录单聊角色", read("js/app_chat_core.js").indexOf("prefRecordChar(__chatRunAfterPaint, __chatNameAfterPaint)") >= 0);
 t("剧情分支：pickOption 记录实际点下的选项", read("js/app_plotline.js").indexOf("prefRecordOption(oc.options[oi]") >= 0);
 const study = read("js/app_study.js");
 t("同修课题：renderStudy 记录课程", study.indexOf("prefRecordStudy(L)") >= 0);

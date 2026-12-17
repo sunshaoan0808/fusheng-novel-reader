@@ -213,6 +213,9 @@ function __barSamplerTick(){
        * __barSampledST 清空、100ms 定时器永远转，退到书架/设置后仍在空跑。 */
       __barSampledST = null; stopBarSampler(); return;
     }
+    /* 转场治理（移植自主仓 feat/chat-transition-work）：进场首帧前 #chatlog 为空，
+     * 此时读 scrollTop 会强制整页同步布局（CPU x6 实测 ~300ms）；空日志无可采样，跳过。 */
+    if(l.children && l.children.length === 0) return;
     const st = l.scrollTop;
     if(__barSampledST === null){ __barSampledST = st; return; }
     if(st !== __barSampledST){ __barSampledST = st; barLastMoveAt = Date.now(); }
@@ -296,57 +299,19 @@ function __immPadClear(log){
     if(log.classList && log.classList.remove) log.classList.remove("imm-padded");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-/* 补偿必须与「display 真正塌陷」同帧落地，否则会露出一帧正文上跳（实测 73px）。
- * allow-discrete 下 display 在过渡结束的那一帧才变 none，transitionend 正好在
- * 该帧样式计算之后、绘制之前派发——在回调里写 padding，这一帧就带着补偿绘制。
- * 只用定时器（旧写法 fadeMs+40）会晚 2–3 帧，正文跳一下再被拉回，肉眼可见。
- * 定时器保留为兜底：transitionend 因故不投递时按理论时长+80ms 落地，宁可晚
- * 一点也不能永远不补偿。 */
-let __immPadEnds = [];
-function __immPadUnhook(){
-  const arr = __immPadEnds; __immPadEnds = [];
-  arr.forEach(function(it){
-    try{ it[0].removeEventListener("transitionend", it[1]); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  });
-}
-function __immPadSchedule(log, top, bottom, delay, isHidden, els){
-  __immPadCancel();
-  let done = false;
-  const fire = function(){
-    if(done) return; done = true;
-    __immPadUnhook();
-    clearTimeout(__immPadTimer); __immPadTimer = 0;
-    if(!isHidden || isHidden()) __immPadApply(log, top, bottom);
-  };
-  (els || []).forEach(function(el){
-    if(!el || typeof el.addEventListener !== "function") return;
-    const fn = function(e){ if(e && e.propertyName === "display") fire(); };
-    try{ el.addEventListener("transitionend", fn); __immPadEnds.push([el, fn]); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  });
-  __immPadTimer = setTimeout(fire, Math.max(0, delay || 0) + 80);
-}
-function __immPadCancel(){ __immPadUnhook(); clearTimeout(__immPadTimer); __immPadTimer = 0; }
-function __discreteBars(){
+/* display、沉浸态和日志安全区在同一任务落地，避免正文先跳后补偿。 */
+function __immPadSync(log, update){
+  if(!log || typeof update !== "function") return;
+  const cls = log.classList;
+  const hadNoAnchor = !!(cls && cls.contains && cls.contains("noanchor"));
   try{
-    if(!window.CSS || !window.CSS.supports || !window.CSS.supports("transition-behavior", "allow-discrete")) return false;
-    if(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-    if(document.documentElement && document.documentElement.getAttribute && document.documentElement.getAttribute("data-motion") === "still") return false;
-    return true;
-  }catch(e){ return false; }
-}
-function __barFadeMs(els){
-  let ms = 0;
-  try{
-    if(typeof window.motionDuration !== "function") return 0;
-    (els || []).forEach(el=>{
-      if(!el || (el.style && el.style.display === "none")) return;
-      const d = window.motionDuration(el) || 0;
-      if(d > ms) ms = d;
-    });
-  }catch(e){ /* 量不到就按 0（立即补偿） */ }
-  return ms;
+    if(cls && cls.add) cls.add("noanchor");
+    update();
+    /* 强制一次布局，让 display 与 padding 在本任务内成为同一个快照。 */
+    void log.offsetHeight;
+  }finally{
+    if(!hadNoAnchor && cls && cls.remove) cls.remove("noanchor");
+  }
 }
 window.__immPad = {measure:__immPadMeasure, apply:__immPadApply, clear:__immPadClear, flowHeight:__flowHeight, slot:__barSlot};
 /* M3: 回到底部悬浮按钮（Talkie chat_page_with_bg_v2: 44x44dp, 右12/下20） */
@@ -356,14 +321,25 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
-/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节） */
+/* #tobottom 的 bottom 锚点: 实测 chatbar 高度写入 --chatbar-h（aibox P1, 两层底栏后写死 84px 脱节）
+ * 转场性能：这里在 view.innerHTML 刚落地、消息尚未渲染时同步读 getBoundingClientRect，
+ * 会强制整页样式+布局（手机档 x6 实测 250~360ms，且渲染消息后还要再布局一次）。
+ * 锚点只在滚离底部才显示，推迟到空闲帧量即可，不参与首帧关键路径。 */
+const measureChatbarH = ()=>{
+  try{
+    if(!document || !document.documentElement) return;
+    const cb = document.querySelector(".chatbar");
+    if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 try{
-  const cb = document.querySelector(".chatbar");
-  if(cb){ const hh = Math.round(cb.getBoundingClientRect().height); if(hh > 0) document.documentElement.style.setProperty("--chatbar-h", hh + "px"); }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof requestIdleCallback === "function") requestIdleCallback(measureChatbarH, {timeout:400});
+  else if(typeof setTimeout === "function") setTimeout(measureChatbarH, 60);
+  else measureChatbarH();
+}catch(e){ measureChatbarH(); }
 }
 function attachHeadHide(){
 const log = document.getElementById("chatlog");
@@ -433,32 +409,24 @@ function setBars(v){
    * 否则量到的是 0。量完在真实塌陷的同一帧折算成 chatlog 的 padding 补偿。 */
   const allBars = bars.concat(bar ? [bar] : []);
   const pad = (wasVisible && !barsVisible) ? __immPadMeasure(allBars) : null;
-  /* 过渡时长必须在改 display 之前量：改完 display:none 后 __barFadeMs 会跳过它们。 */
-  const fadeMs = pad ? __barFadeMs(allBars) : 0;
-  bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
-  if(bar) bar.style.display = barsVisible ? "" : "none";
-  if(document.body && document.body.classList)
-    document.body.classList.toggle("immersive", !barsVisible);
+  /* P1-1：display、沉浸态和日志安全区必须在同一任务同步落地。 */
+  const logEl = log || document.getElementById("chatlog");
+  __immPadSync(logEl, function(){
+    bars.forEach(el=>{ el.style.display = barsVisible ? "" : "none"; });
+    if(bar) bar.style.display = barsVisible ? "" : "none";
+    if(document.body && document.body.classList)
+      document.body.classList.toggle("immersive", !barsVisible);
+    if(logEl){
+      if(pad) __immPadApply(logEl, pad.top, pad.bottom);
+      else if(barsVisible) __immPadClear(logEl);
+    }
+  });
   if(!barsVisible && chatNearBottom(STRIP_BOTTOM_PX)){
     /* 进沉浸且本来就在底部：细条直接可用（别把上一次滑动留下的 .away 带进来） */
     const _strip = document.getElementById("immstrip");
     if(_strip) _strip.classList.remove("away");
   }
   if(barsVisible && document.body && document.body.classList) document.body.classList.remove("bars-scrolling");
-  const logEl = log || document.getElementById("chatlog");
-  if(logEl){
-    if(pad){
-      if(__discreteBars() && fadeMs > 0){
-        /* display 走 allow-discrete：过渡结束那一帧才塌陷，padding 同帧落地 */
-        __immPadSchedule(logEl, pad.top, pad.bottom, fadeMs, ()=>!barsVisible, allBars);
-      }else{
-        __immPadApply(logEl, pad.top, pad.bottom);
-      }
-    }else if(barsVisible){
-      __immPadCancel();
-      __immPadClear(logEl);
-    }
-  }
   /* 对外发布显隐态：P0-1 的键盘恢复要跨会话读它 */
   window.__barsVisible = barsVisible;
   try{ if(window.__immState) window.__immState.visible = barsVisible; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -665,7 +633,9 @@ log.addEventListener("click", (e)=>{
 }, true);
 /* 滑动隐藏：栏显示时一旦滚动就藏（P2-1: 程序化滚动在抑制窗口内不触发隐藏；
  * 进场宽限未解除时一律不藏，见上方 barsArmed） */
-let lastST = log.scrollTop;
+/* 进聊天时 #chatlog 刚随 view.innerHTML 新建，scrollTop 必为 0；不要在这里读
+ * log.scrollTop —— 读取会强制整页同步布局（手机档 x6 实测 ~294ms，首帧大头）。 */
+let lastST = 0;
 let __awayT = 0, __stripT = 0, __tbRaf = 0;
 /* 细条放回：滚动停稳 400ms（scroll 事件防抖）后再看离底距离。
  * lastScrollEvtAt 复核防「旧的定时器在到达底部后才到点」——它只代表某次旧滚动，
@@ -681,6 +651,7 @@ function __stripSettle(){
   strip.classList.remove("away");
 }
 log.addEventListener("scroll", ()=>{
+  if(typeof streamFollowObserveScroll === "function") streamFollowObserveScroll(log);
   const st = log.scrollTop;
   lastScrollEvtAt = Date.now();
   /* 事件到了就顺手记账（比下个采样 tick 更早）；闸的有效性只建立在采样上，

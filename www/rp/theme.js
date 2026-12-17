@@ -127,6 +127,13 @@ var THEMES = [
     "--shadow":"0 6px 24px rgba(110,105,55,.16)","--shadow-s":"0 2px 10px rgba(110,105,55,.12)"
    }},
 ];
+/* P1-5：每套皮肤从自身既有色板派生语义值，不添加主题外颜色。
+ * 压图背景恒为深scrim，因此亮字沿用现有hero-ink，不随日间墨字翻转。 */
+THEMES.forEach(function(d){
+  d.vars["--muted-on-card"] = d.vars["--ink-dim"];
+  d.vars["--ink-on-accent"] = d.vars["--on-gold"];
+  d.vars["--ink-on-image"] = "var(--hero-ink)";
+});
 /* ============ 主题壁纸（2026-10-25 用户拍板：壁纸跟随主题） ============
  * 每套主题带自己的壁纸 wp：auto=不介入（卡背景/默认山水图照旧）、gradient=渐变、image=内置图。
  * 用户上传的图不再默认压过一切：它只是「自定义」背景来源，选用后才生效（见 getBgMode）。
@@ -251,6 +258,9 @@ function apply(id, keepBg){
   if(__bd && __bd.light) root.setAttribute("data-light", "1"); else if(typeof root.removeAttribute === "function") root.removeAttribute("data-light");
   var vars = d.vars, k;
   for(k in vars){ if(Object.prototype.hasOwnProperty.call(vars, k)) root.style.setProperty(k, vars[k]); }
+  root.style.setProperty("--muted-on-card", vars["--ink-dim"]);
+  root.style.setProperty("--ink-on-accent", vars["--on-gold"]);
+  root.style.setProperty("--ink-on-image", "var(--hero-ink)");
   /* 原生部件跟随主题: color-scheme 让滚动条/表单控件按明暗渲染,
    * theme-color 让系统顶栏与页面底色一致; 明暗按 --bg 亮度判定。 */
   try{

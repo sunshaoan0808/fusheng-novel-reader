@@ -708,7 +708,7 @@ function buildMessages(card, ctx, budget){
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
   else if(memTasks) memSeg = memTasks;
   var memoryBlock = memSeg ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "";
-  add("memory", [memoryBlock, ctx.emotionText || ""].filter(Boolean).join("\n\n"));
+  add("memory", [memoryBlock, ctx.emotionText || "", ctx.epistemicText || ""].filter(Boolean).join("\n\n"));
   /* P0-3: 人物弧光段 (当前 timeline_stage, 无弧光卡为空) */
   add("arc", ctx.arc ? "【人物弧光】\n" + ctx.arc : "");
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
@@ -772,7 +772,7 @@ function buildMessages(card, ctx, budget){
         "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
-        ctx.emotionText || "",
+        ctx.emotionText || "", ctx.epistemicText || "",
         (!__bpOff("arc") && ctx.arc) ? "【人物弧光】\n" + ctx.arc : "",
         /* 人生阶段段: 经典序里 stage 紧跟 arc(order 15→16), 此前 ST 的 parts
          * 没有 stage 槽位, chat.js 备好的 ctx.stage 被静默丢弃、阶段知识硬过滤

@@ -99,20 +99,7 @@ ${su.groups.map(g=>`<div class="storow"><span>${g.label}</span><span>${g.keys} �
 </div>`;
 };
 /* 设置页搜索：按卡片文本过滤，顺带隐藏空分组标题 */
-window.filterSettings = (q)=>{
-  q = (q||"").trim();
-  document.querySelectorAll("#view .setcard").forEach(c=>{
-    c.style.display = (!q || c.textContent.indexOf(q)>=0) ? "" : "none";
-  });
-  document.querySelectorAll("#view .setsec").forEach(h=>{
-    let el = h.nextElementSibling, vis = false;
-    while(el && !el.classList.contains("setsec")){
-      if(el.classList.contains("setcard") && el.style.display!=="none"){ vis = true; break; }
-      el = el.nextElementSibling;
-    }
-    h.style.display = vis ? "" : "none";
-  });
-};
+window.filterSettings = (q)=>settingsFoldFilter(q);
 /* ===== UI-⑦ 设置页保存语义统一 (2026-12-08) =====
  * 按钮存：字段改动 → 对应保存按钮出现脏标记（变色 + 圆点 + 文案「保存（有改动）」），
  *         保存成功后清除并统一走 rpToast「已保存」。
@@ -231,7 +218,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 + `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "")
 + `<h2 class="sec setsec">外观</h2>` + `
 <div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
-<div class="kv">八套中式意象色板（夜间 3 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
+<div class="kv">十二套中式意象色板（夜间 7 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
 <div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>` + `
 <div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
@@ -312,7 +299,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="field"><label><input id="r_leanmem_on" type="checkbox" style="width:auto"> 启用三库记忆（画像 / 事件 / 记录分流，检索按问题类型自适应）</label></div>
 <div class="field"><label><input id="r_apex_on" type="checkbox" style="width:auto"> 启用记忆版本链（APEX-MEM：只追加不覆盖，旧版本可查；检索时消解矛盾记忆）</label></div>
 <div class="field"><label><input id="r_cgauto" type="checkbox" style="width:auto"> CG 定格自动配图（模型标出值得定格的画面时，自动生成一张场景图挂到消息下；来源见上方「生图来源」）</label></div>
-${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof sceneAutoSettingsHTML==="function"?sceneAutoSettingsHTML():"<div class=\"field\"><label><input id=\"r_sceneauto\" type=\"checkbox\" style=\"width:auto\"> 场景自动配图</label></div><div class=\"field\"><select id=\"r_sceneautomode\"><option value=\"scene\">每幕</option><option value=\"turns\">每 N 轮</option></select></div><div class=\"field\"><input id=\"r_sceneautoevery\" type=\"number\" min=\"1\" max=\"50\" value=\"3\"></div>"}
+${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof RP_EPISTEMIC!=="undefined"?RP_EPISTEMIC.settingsHTML():""}${typeof sceneAutoSettingsHTML==="function"?sceneAutoSettingsHTML():"<div class=\"field\"><label><input id=\"r_sceneauto\" type=\"checkbox\" style=\"width:auto\"> 场景自动配图</label></div><div class=\"field\"><select id=\"r_sceneautomode\"><option value=\"scene\">每幕</option><option value=\"turns\">每 N 轮</option></select></div><div class=\"field\"><input id=\"r_sceneautoevery\" type=\"number\" min=\"1\" max=\"50\" value=\"3\"></div>"}
 <div class="field"><label>二遍对齐 剧情推进（第一遍自由生成，第二遍对照铁律/弧光改写，只修人设与穿帮）</label>
 <select id="r_ppa_mode"><option value="off">关闭</option><option value="key">关键轮触发（默认）</option><option value="always">每轮都跑</option></select></div>
 <div class="field" hidden><label>二遍对齐模型（留空=用摘要模型，再空=用主模型，建议填便宜小模型）</label>
@@ -321,6 +308,7 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof sceneAut
 <div class="hint">每 N 条消息，引擎自动整理一次记忆：三库分流（画像库 / 事件库 / 记录库）+ 当前心境（1 次模型调用），存在本机；关闭三库记忆则回退为三池旧行为。</div>
 <div class="hint">Key 只保存在本机, 聊天时由手机直接请求你填的接口, 不经过任何中转。
 免费/便宜的兼容接口 (如硅基流动、DeepSeek) 都可以直接填。</div>
+</div>
 <div class="setcard"><h3>🧠 记忆说明</h3>
 <div class="hint">旧消息会逐渐从记忆中褪色，但你置顶 / 存入事件簿的记忆会一直保留。</div>
 <div class="hint">为什么TA会忘记东西？因为 AI 记忆有最大对话容量的限制，最近没提到的内容会出现失忆。为此你可以：置顶重要消息（长按消息）、填写本聊摘要、把关键事件设为永久记忆——这样即便近期未在对话中提到，TA 也会记住它们啦。</div>
@@ -386,8 +374,8 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof sceneAut
 <h2 class="sec setsec">数据</h2>
 <div class="hint">新内容会随 App 版本更新，覆盖安装新版即可看到。</div>
 <div class="btnrow"><button class="btn ghost" onclick="showOnboard(1)">重新查看新手引导</button>
-<button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>
-</div>`;
+<button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>`;
+settingsFoldMount();
 (function(){
 const rc = getRpCfg();
 document.getElementById("r_ctx").value = rc.maxContext;
@@ -487,18 +475,19 @@ if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</op
 })();
 /* UI-⑦: 渲染完成后给按钮存段落绑脏标记（字段 input/change → 对应保存按钮） */
 settingsBindDirty();
-/* UI-③ 直达落点：focus === "api" 时滚到 API 配置段并短暂高亮（约 2.6s 自动摘除）。
+/* UI-③ 直达落点：设置分组挂载后，focus 目标所在组自动展开并短暂高亮。
  * 用 setTimeout(0) 是等 showMe 把「我的」统计卡 prepend 到最前后再定位，
- * 否则滚动位置会被随后的插入顶偏。 */
-if(focus === "api"){
-const focusApiCard = ()=>{
-const card = document.getElementById("api_cfg_card") || document.getElementById("llm_v2_box");
+ * 否则滚动位置会被随后的插入顶偏。旧的 focus === "api" 仍由折叠模块解析。 */
+if(focus){
+const focusSettingCard = ()=>{
+const card = (typeof settingsFoldFocusCard === "function") ? settingsFoldFocusCard(focus) :
+  (focus === "api" ? (document.getElementById("api_cfg_card") || document.getElementById("llm_v2_box")) : document.getElementById(focus));
 if(!card) return;
 try{ card.classList.add("keyfocus"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(card.scrollIntoView) card.scrollIntoView({block:"start"}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ setTimeout(()=>{ try{ card.classList.remove("keyfocus"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 2600); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
-try{ setTimeout(focusApiCard, 0); }catch(e){ focusApiCard(); }
+try{ setTimeout(focusSettingCard, 0); }catch(e){ focusSettingCard(); }
 }
 }
 window.saveCfgUI = async ()=>{
@@ -1544,7 +1533,7 @@ __backAction = null;
   <div class="hint">看图写卡：选一张没有内嵌卡片数据的图片，AI 识别图中人物并写成角色卡（一图多人会自动拆成多张）。需要 vision 模型。</div>
   <div id="impList" style="margin-top:8px">${importedListHTML()}</div></div>
   <h2 class="sec">最近穿越</h2>
-  <div>${recents.length ? recents.map(travRecentHTML).join("") : `<div class="empty-illust"><img src="bg/empty_state.jpg" alt=""><div>还没有穿越过，从上面选一种模式开始吧</div></div>`}</div>
+  <div>${recents.length ? recents.map(travRecentHTML).join("") : uiEmptyState({title:"还没有穿越记录", reason:"第一次穿越还没开始，选一本书就能进入角色和开场。", primaryLabel:"一键魂穿开局", primaryAction:"goldenPickBook()", secondaryLabel:"导入角色卡", secondaryAction:"travImport()", icon:"穿"})}</div>
   <input type="file" id="travFile" accept=".png,.json" style="display:none" onchange="travImportFile(this)">
   <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
   window.scrollTo(0,0);
@@ -1650,14 +1639,14 @@ function plotlinePickBook(){
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
     + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
       <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`)
+      : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"}))
     + cardSec;
   window.scrollTo(0,0);
 }
 function plotlinePickStage(runId){
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一幕";
-  view.innerHTML = skeletonHTML(4);
-  loadWorldcard(runId).then(__navGuard(()=>{
+  const loading = uiLoadBegin(()=>plotlinePickStage(runId), 4);
+  loadWorldcard(runId).then(__navGuard(()=>{ const current = loading.current(); loading(); if(!current) return;
     if(typeof _wcFailed !== "undefined" && _wcFailed[runId]){ view.innerHTML = wcFailHTML("plotlinePickStage", runId, true); return; }
     const stages = (typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.listStages(runId) : [];
     view.innerHTML = `<button class="back" onclick="plotlinePickBook()">‹ 返回选书</button>`
@@ -1668,7 +1657,7 @@ function plotlinePickStage(runId){
         <div class="meta">${prog}${s.finished?' · <span class="badge">已走完</span>':(s.resumable?' · <span class="badge">继续</span>':"")}</div>
         ${s.description?`<div class="st pls-syn">${esc(s.description)}</div><button class="pls-more" onclick="event.stopPropagation();plotlineStageToggle(this)">详情</button>`:""}
         ${s.finished?`<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="event.stopPropagation();plotlineRestartStage('${jq(runId)}','${jq(s.id)}','${jq(s.plotrunId||"")}')">🔄 重走这一幕</button></div>`:""}</div><div class="tm-go">›</div></div></div>`; }).join("")
-        : `<div class="empty">该书暂无导演分幕数据</div>`);
+        : uiEmptyState({title:"该书暂无导演分幕数据", reason:"这本书的世界卡还没有整理出可推进的剧情幕。", primaryLabel:"返回选书", primaryAction:"plotlinePickBook()", secondaryLabel:"回到穿越", secondaryAction:"showTraverse()", icon:"幕"}));
     /* 梗概没超过两行的卡不给「详情」：展开无东西可看，按钮藏掉 */
     view.querySelectorAll(".pls-syn").forEach(el=>{
       if(el.scrollHeight <= el.clientHeight + 2){
@@ -1775,7 +1764,7 @@ function goldenPickBook(){
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" loading="lazy" onerror="this.remove()">`:""}<div><div class="name">《${esc(r.novel)}》</div>
       <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
-      : `<div class="empty">暂无带世界卡的书<br><span style="font-size:calc(12px * var(--fs))">这本书蒸馏出世界观后会自动出现</span></div>`);
+      : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
   window._goldenRuns = runs;
   window.scrollTo(0,0);
 }
@@ -1813,9 +1802,9 @@ window.goldenSetStyle = (si)=>{
 window.goldenOpening = ()=>{
   const g = window._golden; if(!g) return;
   titleEl.innerHTML = "✨ 一键魂穿开局"; subEl.textContent = "第 3 步 · 选开场";
-  view.innerHTML = skeletonHTML(3);
+  const loading = uiLoadBegin(window.goldenOpening, 3);
   window.scrollTo(0,0);
-  loadWorldcard(g.runId).then(__navGuard(()=>{
+  loadWorldcard(g.runId).then(__navGuard(()=>{ const current = loading.current(); loading(); if(!current) return;
     if(typeof _wcFailed !== "undefined" && _wcFailed[g.runId]){ view.innerHTML = wcFailHTML("goldenOpening", null, false); return; }
     const charName = g.charIdx >= 0 ? g.chars[g.charIdx] : "";
     let ops = [];
@@ -2293,7 +2282,7 @@ function bodyPickWorld(){
     <div class="card card--tap" onclick="bodyIdentity('${jq(w.kind)}','${jq(w.id)}')">
       <div class="name">${esc(w.name)}</div><div class="meta">${esc(w.sub)}</div>
       ${w.kind==="card"?`<button class="linkbtn" style="margin-top:4px" onclick="event.stopPropagation();travWorldComplete('${jq(w.kind)}','${jq(w.id)}')">${icon("scroll",12)} AI 补完这个世界</button>`:""}
-    </div>`).join("") : `<div class="empty">还没有可用世界：先导入角色卡，或等蒸馏任务产出</div>`}
+    </div>`).join("") : uiEmptyState({title:"还没有可用世界", reason:"肉身穿越需要一本书或一张角色卡作为进入的世界。", primaryLabel:"导入角色卡", primaryAction:"travImport()", secondaryLabel:"去书架", secondaryAction:"setNav('product')", icon:"界"})}
   <div style="height:40px"></div>`;
   window.scrollTo(0,0);
 }
@@ -2485,7 +2474,7 @@ async function showTraverseChat(cfg){
   <button class="ditem danger" onclick="toggleDrawer(false);travEnd()">${icon("x")} 结束穿越</button>
   </div>`;
   mountChatModelEntry();
-  attachHeadHide(); renderChat(); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
+  attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
   const k = chatHistKey();
   /* P0-2/P1-4: 读失败≠空历史；await 开场白生成后必须再确认（用户可能已发消息） */
   let __th0 = null;

@@ -110,7 +110,7 @@ t("无纠错不注入", sys2.indexOf("OOC 纠错") < 0);
 /* ---- 5. 世界卡 tab ---- */
 /* P2-11: app.js 的 esc 已收敛为 escutil.js 的 escH 别名，harness 直接加载 escutil 并起本地别名 */
 run(ctx, fs.readFileSync(WWW + "/rp/escutil.js", "utf8") + "\nvar esc = escH;");
-run(ctx, pickFn("skeletonHTML")); /* showWorldcard 先渲染骨架屏 */
+run(ctx, pickFn("skeletonHTML") + "\n" + pickFn("viewHasRealContent") + "\n" + pickFn("uiLoadBegin") + "\n" + pickFn("runLoadPillOff") + "\nvar __runPillSeq = 0;"); /* 同步占位与等待生命周期 */
 run(ctx, pickFn("humanizeGap")); /* 渲染缺口声明 */
 run(ctx, pickFn("cleanConflictText") + "\n" + pickFn("shortAnchorChips")); /* 核心冲突渲染层清洗 */
 run(ctx, pickFn("prependRunBanner")); /* render 开头插入 run banner */

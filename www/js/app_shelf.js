@@ -464,7 +464,7 @@ loadPov();
 setNav("chat");
 };
 function charList(ps){
-if(!ps.length) return `<div class="empty"><span class="big">${icon("masks",44)}</span>暂无人物卡</div>`;
+if(!ps.length) return uiEmptyState({title:"暂无人物卡", reason:"这本书还没有可开聊的人物档案。", primaryLabel:"去写一张角色卡", primaryAction:"setNav('writer')", secondaryLabel:"回到书架", secondaryAction:"setNav('product')", icon:"人"});
 return `<div class="chargrid">` + ps.map(p=>{let _st2="";
 try{
 if(typeof RP_STATS !== "undefined"){

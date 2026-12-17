@@ -1114,7 +1114,7 @@ body.studyreviewmode #view > .back{ position:sticky; top:0; z-index:2; }
   font-size:calc(12px * var(--fs)); color:var(--ink-dim); line-height:1.5;
 }
 .study-dash-link{
-  min-height:36px; padding:2px; border:0; background:none; color:var(--gold-soft);
+  min-height:44px; padding:2px; border:0; background:none; color:var(--gold-soft); display:inline-flex; align-items:center;
   font:inherit; font-size:calc(12.5px * var(--fs)); cursor:pointer; text-align:left;
 }
 .study-dash-empty{

@@ -234,7 +234,7 @@ t("wirechip 深色主题浅字版(按明暗判定, 新夜间皮肤自动覆盖)"
   const statA = lowest(metaStops, { from: 68, to: 100 });
   const statFg = parseColor(tok("hero-ink"));
   const statRatio = statFg ? worst(statFg, statA) : 0;
-  t("统计行用 --hero-ink（浅色主题别用深金 gold-soft）", /color:var\(--hero-ink\)/.test(statDecl));
+  t("统计行用语义压图亮字（别用深金）", /color:var\(--ink-on-image\)/.test(statDecl) && /--ink-on-image:var\(--hero-ink\)/.test(css) && themeSrc.includes('d.vars["--ink-on-image"] = "var(--hero-ink)"'));
   t(`统计行 × 底部段 >=4.5 (.${String(Math.round(statA * 100))} → ${statRatio.toFixed(2)})`, statRatio >= 4.5);
 
   /* 4.5 .bw-cover-default span —— 书名压书封，居中 3 行以内恒在 >=58% 档 */

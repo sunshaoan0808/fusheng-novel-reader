@@ -132,8 +132,8 @@
 .wob-card{
   width:100%; max-width:440px; max-height:86vh; overflow:auto; -webkit-overflow-scrolling:touch;
   background:linear-gradient(180deg,var(--card2),var(--card));
-  border:1px solid var(--gold-deep); border-radius:calc(var(--r) + 4px);
-  box-shadow:var(--shadow-l); padding:22px 20px 18px;
+  border:1px solid var(--gold-deep); border-radius:var(--r-xl);
+  box-shadow:var(--shadow-sheet); padding:var(--sp-4);
 }
 .wob-dots{ display:flex; gap:6px; justify-content:center; margin-bottom:16px; }
 .wob-dots span{ width:22px; height:3px; border-radius:2px; background:var(--line); }
@@ -294,7 +294,7 @@
 .qcfg-card{
   position:relative; width:100%; max-width:520px; max-height:88vh; overflow:auto;
   background:var(--bg2); border:1px solid var(--line); border-bottom:0;
-  border-radius:20px 20px 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom));
+  border-radius:var(--r-xl) var(--r-xl) 0 0; padding:20px 18px calc(18px + env(safe-area-inset-bottom));
   box-shadow:var(--shadow-sheet);
   animation:qcfgin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter) both;
 }
@@ -325,5 +325,5 @@
 .qcfg-setcard .btn{ margin-top:8px; }
 @media (min-width:640px){
   .qcfg{ align-items:center; }
-  .qcfg-card{ border-radius:18px; border-bottom:1px solid var(--line); padding-bottom:18px; max-width:460px; }
+  .qcfg-card{ border-radius:var(--r-xl); border-bottom:1px solid var(--line); padding-bottom:18px; max-width:460px; }
 }

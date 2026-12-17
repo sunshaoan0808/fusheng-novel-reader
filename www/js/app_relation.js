@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 27：关系档案（角色页 Tab + 经典收录架入口）
+/* 浮生 · app 分段 28：关系档案（角色页 Tab + 经典收录架入口）
  * 2026-12-12 新增（非迁移）：只读展示已有关系记忆（好感/约定/共同经历/学习记录），
  * 不新增采集、不写存储。数据聚合在 rp/relation_archive.js。 */
 let REL_ARCHIVE = { runId: null, name: null, back: null };
@@ -77,11 +77,11 @@ function relStudyCard(a) {
 }
 function renderRelationArchiveBody(runId, name) {
   if (typeof RP_RELARCHIVE === "undefined" || !RP_RELARCHIVE || typeof RP_RELARCHIVE.collect !== "function")
-    return `<div class="empty">关系档案模块未加载</div>`;
+    return uiEmptyState({kind:"error", title:"关系档案暂时不可用", reason:"关系档案模块没有加载完成，请返回来源页面后再试。", primaryLabel:"重试", primaryAction:"openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)", secondaryLabel:"返回", secondaryAction:"relationArchiveBack()", icon:"!"});
   var a = null;
   try { a = RP_RELARCHIVE.collect(runId, name); }
-  catch (e) { console.warn('[fusheng]', e && e.message || e); return `<div class="empty">关系档案读取失败，请稍后再看。</div>`; }
-  if (!a) return `<div class="empty">还没有关系档案。</div>`;
+  catch (e) { console.warn('[fusheng]', e && e.message || e); return uiEmptyState({kind:"error", title:"关系档案读取失败", reason:"本次读取没有完成，已有聊天和同修数据不会被改动。", primaryLabel:"重试", primaryAction:"openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)", secondaryLabel:"返回", secondaryAction:"relationArchiveBack()", icon:"!"}); }
+  if (!a) return uiEmptyState({title:"还没有关系档案", reason:"这段关系还没有留下可整理的聊天、约定或同修记录。", primaryLabel:"去聊天", primaryAction:"relationArchiveBack()", secondaryLabel:"回到书架", secondaryAction:"setNav('product')", icon:"记"});
   var n = a.counts || {};
   return `<h2 class="sec">${icon("users", 14)} 关系档案 · ${esc(name || a.name || "")}</h2>`
     + `<div class="hint" style="margin:2px 0 10px">这叠档案只从已有的记忆、羁绊、好感与同修记录里整理，不新采集；相处越久，卡片越厚。</div>`

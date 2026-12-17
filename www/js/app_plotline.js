@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 13：剧情线（发送/重生成/改写、剧情大纲）
+/* 浮生 · app 分段 14：剧情线（发送/重生成/改写、剧情大纲）
  * v41 从 app.js 原样迁出（原 app.js 第 3823–4336 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
@@ -771,6 +771,12 @@ if(inp && !inp.disabled) inp.value = d.text;
 function setStreaming(on){
 if(on) __captureBarDraft();
 STREAMING = !!on;
+/* P0-1：生成开始只锁定一次跟随意图；本轮结束后销毁，避免沿用上一轮状态。 */
+try{
+  const log = document.getElementById("chatlog");
+  if(on){ if(typeof streamFollowBegin === "function") streamFollowBegin(log); }
+  else if(typeof streamFollowEnd === "function") streamFollowEnd();
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const bar = document.querySelector(".chatbar");
 if(!bar) return;
 bar.innerHTML = chatbarInner(STREAMING);
@@ -814,13 +820,16 @@ if(document.hidden || __curGen !== streamGen || chatHistKey() !== streamKey || d
 const el = document.getElementById("live");
 const lg = $("#chatlog");
 if(!el || !lg) return;
-const follow = chatNearBottom();
-/* 流式正文每帧走「markdown + 旁白/对白分排」的增量格式化：已到达的前缀立即
- * 成段成型，不再用 textContent 裸文本等生成完再统一渲染。每帧只格式化当前
- * 前缀（rAF 合帧后调用），token 再多也只是一条随长度增长的字符串。 */
-const liveHTML = md(__liveText);
-el.innerHTML = (typeof chatSegHTML === "function") ? chatSegHTML(liveHTML) : liveHTML;
-if(follow){ markProgScroll(); lg.scrollTop = lg.scrollHeight; }
+const follow = typeof streamFollowCanFollow === "function" ? streamFollowCanFollow(lg) : chatNearBottom(48);
+/* P0-2：完成段落增量落地，尾段保持单一 text node；本帧只更新一次流式 DOM。 */
+if(typeof streamRenderIncremental === "function") streamRenderIncremental(el, __liveText);
+else {
+  el.textContent = __liveText;
+}
+if(follow){
+  if(typeof streamFollowMarkProgrammatic === "function") streamFollowMarkProgrammatic(lg); else markProgScroll();
+  if(typeof lg.scrollTo === "function") lg.scrollTo({top:lg.scrollHeight, behavior:"auto"}); else lg.scrollTop = lg.scrollHeight;
+}
 };
 if(typeof requestAnimationFrame === "function"){ __liveRaf = requestAnimationFrame(flush); }
 else flush();
@@ -1210,6 +1219,7 @@ if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 sendOpts.emotionText = __emotionText;
+sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
 const __preLen = h.length;
 const r = isGroupHost
 ? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
@@ -1217,7 +1227,7 @@ const r = isGroupHost
 ? await RP.sendGroup(CHAT.runId, CHAT.members, speakers, text, sendOpts)
 : isTrav
 ? await RP.sendTraverse(CHAT.travId, text, {
-  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText,
+  cfg: sendOpts.cfg, history: h, temperature: sendOpts.temperature, emotionText: __emotionText, epistemicText: sendOpts.epistemicText,
   topP: sendOpts.topP, maxTokens: sendOpts.maxTokens, budget: sendOpts.budget,
   optCards: sendOpts.optCards, optCount: sendOpts.optCount, optMood: sendOpts.optMood,
   signal: sendOpts.signal, onToken: sendOpts.onToken, onPush: sendOpts.onPush,
@@ -1256,6 +1266,7 @@ if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __la
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   RP_EMOTION.afterReply(k, r.history, sendOpts.cfg, __emoOpt);
 }
+if(!isGroup && !r.aborted && !r.stale && !__requestFailed && __lastReply && __lastReply.role === "assistant" && typeof RP_EPISTEMIC !== "undefined") RP_EPISTEMIC.afterReply(k, r.history, sendOpts.cfg);
 /* 本轮生成时所在的前台决策点：推进后再比对，节点没变才补选项（见下方） */
 let __decNodeId = "";
 try{

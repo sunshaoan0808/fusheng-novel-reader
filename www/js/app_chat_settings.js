@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 18：浮生小助手、统一聊天设置面板、Prompt 诊断、角色召回通知、heartbeat
+/* 浮生 · app 分段 19：浮生小助手、统一聊天设置面板、Prompt 诊断、角色召回通知、heartbeat
  * v41 从 app.js 原样迁出（原 app.js 第 6134–6645 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
@@ -965,6 +965,7 @@ window.showChatSettings = ()=>{
       <div class="btnrow">
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showRelManager()">关系管理</button>
         ${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="btn" onclick="RP_EMOTION.show()">当前情绪</button>`:""}
+        ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="btn" onclick="RP_EPISTEMIC.show()">认知图</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
       </div>
