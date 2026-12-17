@@ -313,6 +313,94 @@
       return c;
     });
   }
+  /* ---------- 变量规则解析 + 阶段/路线判定（多结局路由的第一层） ---------- */
+  function parseVarRules(worldbook){
+    var out = [];
+    try{
+      var wb = Array.isArray(worldbook) ? worldbook : [];
+      var entry = null;
+      for(var i = 0; i < wb.length; i++){
+        var e = wb[i] || {}, t = String(e.title || e.name || e.comment || ""), c = String(e.content || "");
+        if(/变量(?:更新)?规则/.test(t) || c.indexOf("<变量更新规则>") >= 0){ entry = c; break; }
+      }
+      if(!entry) return out;
+      entry = entry.replace(/<\/?变量更新规则>/g, "").trim();
+      var root = parseInitYaml(entry);
+      if(root.变量更新规则) root = root.变量更新规则;
+      function walk(node, path){
+        if(!node || typeof node !== "object" || Array.isArray(node)) return;
+        if(node.category && typeof node.category === "object" && !Array.isArray(node.category)){
+          var stages = [];
+          Object.keys(node.category).forEach(function(k){
+            var label = String(node.category[k] || "").split(/[，,。]/)[0].trim();
+            var m = String(k).match(/(\d+(?:\.\d+)?)\s*[~～\-]\s*(\d+(?:\.\d+)?)/);
+            if(m) stages.push({min:Number(m[1]), max:Number(m[2]), label:label});
+            else if(/^>=?|^大于/.test(String(k).trim())){ var n=Number(String(k).replace(/[^\d.]/g,"")); if(isFinite(n)) stages.push({min:n, max:1e12, label:label}); }
+            else if(/^<=?|^小于/.test(String(k).trim())){ var n2=Number(String(k).replace(/[^\d.]/g,"")); if(isFinite(n2)) stages.push({min:-1e12, max:n2, label:label}); }
+          });
+          if(stages.length) out.push({path: path, stages: stages});
+          return;
+        }
+        Object.keys(node).forEach(function(k){ walk(node[k], path ? path + "." + k : k); });
+      }
+      walk(root, "");
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return out;
+  }
+  function stageOf(path, value, rules){
+    var rl = rules || [];
+    for(var i = 0; i < rl.length; i++){
+      if(rl[i].path === path || rl[i].path.slice(-path.length - 1) === "." + path){
+        var v = Number(value);
+        if(!isFinite(v)) return "";
+        for(var j = 0; j < rl[i].stages.length; j++){
+          var s = rl[i].stages[j];
+          if(v >= s.min && v <= s.max) return s.label;
+        }
+      }
+    }
+    return "";
+  }
+  function inferRoute(vars, rules){
+    var rl = rules || [];
+    var has = function(suffix){ return rl.some(function(r){ return r.path.slice(-suffix.length) === suffix; }); };
+    if(!has("母亲.亲密度") || !has("继父.怀疑度")) return null;
+    var close = Number(getVar(vars, "角色状态.母亲.亲密度"));
+    var favor = Number(getVar(vars, "角色状态.继父.好感度"));
+    var susp = Number(getVar(vars, "角色状态.继父.怀疑度"));
+    if(!isFinite(close) || !isFinite(favor) || !isFinite(susp)) return null;
+    var note = "按卡世界书变量阶段推断，非作者官方结局";
+    if(susp >= 151 && favor < 60) return {name: "家庭破裂线", final: true, note: note, reason: "继父怀疑 ≥151 且好感 <60"};
+    if(close >= 161 && susp >= 151) return {name: "越界暴露线", final: true, note: note, reason: "亲密度 ≥161 且继父怀疑 ≥151"};
+    if(close >= 121 && favor >= 120 && susp <= 100) return {name: "沉默的特殊家庭", final: true, note: note, reason: "亲密度 ≥121、继父好感 ≥120、怀疑 ≤100"};
+    if(close >= 81 && susp >= 101) return {name: "秘密边缘线", final: false, note: note, reason: "亲密度 ≥81 且继父怀疑 ≥101"};
+    return {name: "日常修复线", final: false, note: note, reason: "尚未跨过关键阈值"};
+  }
+  var ROUTE_PREFIX = "nd_rp_route_v1::";
+  function routeNotice(vars, worldbook, scope){
+    try{
+      var an = analyze(vars, worldbook);
+      if(!an || !an.route) return null;
+      var sig = an.route.name + (an.route.final ? "!" : "");
+      var key = ROUTE_PREFIX + String(scope || "");
+      var ls = _ls();
+      var last = ls ? (ls.getItem(key) || "") : "";
+      if(sig === last) return null;
+      if(ls) ls.setItem(key, sig);
+      return {kind: "ending", text: (an.route.final ? "结局路线：" : "结局走向：") + an.route.name, route: an.route};
+    }catch(e){ return null; }
+  }
+
+  function analyze(vars, worldbook){
+    var rules = parseVarRules(worldbook);
+    var stages = [];
+    rules.forEach(function(r){
+      var v = getVar(vars, r.path), st = stageOf(r.path, v, rules);
+      if(st) stages.push({path: r.path, value: v, stage: st});
+    });
+    return {rules: rules, stages: stages, route: inferRoute(vars, rules)};
+  }
+
   function flatVars(vars, prefix, out){
     out = out || [];
     prefix = prefix || "";
@@ -346,6 +434,7 @@
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
-    flatVars: flatVars
+    flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
+    routeNotice: routeNotice
   };
 });

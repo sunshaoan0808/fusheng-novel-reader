@@ -67,5 +67,54 @@ t("renderWorldbook: 只留命中分支且无 EJS 残留", evald[0].content === "
 const wbMacro = V.renderWorldbook([{title:"变量指令", content:"{{format_message_variable::stat_data}}"}], {角色状态:{母亲:{亲密度:85}}});
 t("renderWorldbook: 展开 format_message_variable 宏", wbMacro[0].content.indexOf('"亲密度": 85') >= 0 && wbMacro[0].content.indexOf("format_message_variable") < 0);
 
+/* 变量规则 + 阶段 + 结局路线推断 */
+const ruleText = `变量更新规则:
+  角色状态:
+    母亲:
+      亲密度:
+        type: number
+        category:
+          0~39: 疏离期，保持距离
+          40~80: 补偿期，过度关心
+          81~120: 动摇期，自我欺骗
+          121~160: 越界期，发生越界
+          161~200: 沉沦期，接受关系
+    继父:
+      好感度:
+        type: number
+        category:
+          0~59: 礼貌期
+          60~119: 接纳期
+          120~169: 亲近期
+          170~200: 信赖期
+      怀疑度:
+        type: number
+        category:
+          0~50: 信任期
+          51~100: 困惑期
+          101~150: 动摇期
+          151~180: 转移期
+          181~200: 平行期`;
+const rules = V.parseVarRules([{ title: "变量更新规则", content: ruleText }]);
+t("parseVarRules: 解析 3 个变量区间", rules.length === 3 && V.stageOf("角色状态.母亲.亲密度", 85, rules) === "动摇期"
+  && V.stageOf("角色状态.继父.怀疑度", 160, rules) === "转移期" && V.stageOf("角色状态.继父.好感度", 200, rules) === "信赖期");
+const v0 = { 角色状态: { 母亲: { 亲密度: 5 }, 继父: { 好感度: 10, 怀疑度: 0 } } };
+t("inferRoute: 初始 → 日常修复线", V.inferRoute(v0, rules).name === "日常修复线" && V.inferRoute(v0, rules).final === false);
+const v1 = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 130, 怀疑度: 70 } } };
+t("inferRoute: 高亲密+高好感+低怀疑 → 特殊家庭", V.inferRoute(v1, rules).name === "沉默的特殊家庭" && V.inferRoute(v1, rules).final === true);
+const v2 = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 40, 怀疑度: 160 } } };
+t("inferRoute: 高怀疑+低好感 → 家庭破裂线", V.inferRoute(v2, rules).name === "家庭破裂线" && V.inferRoute(v2, rules).final === true);
+const an = V.analyze(v1, [{ title: "变量更新规则", content: ruleText }]);
+t("analyze: 返回 stages 与 route", an.stages.length === 3 && an.route && an.route.name === "沉默的特殊家庭");
+
+/* routeNotice: 路线变化才提示一次 */
+const wbr = [{ title: "变量更新规则", content: ruleText }];
+const sc = V.scopeKey("imported", "route_test");
+const n0 = V.routeNotice(v0, wbr, sc);
+t("routeNotice: 初始路线提示一次", !!n0 && n0.kind === "ending" && n0.text.indexOf("日常修复线") >= 0);
+t("routeNotice: 同路线不重复提示", V.routeNotice(v0, wbr, sc) === null);
+const n1 = V.routeNotice(v2, wbr, sc);
+t("routeNotice: 进入终局路线", !!n1 && n1.text.indexOf("家庭破裂线") >= 0);
+
 console.log(`vars_ejs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

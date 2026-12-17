@@ -396,16 +396,31 @@ var RP_WIRING = (function () {
     opts = opts || {};
     /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
        失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
+    var __varNotice = null;
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "" });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "" });
+        if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
+          var __wb = null;
+          try {
+            if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") {
+              var __c = RP.findCard(opts.runId || "", opts.name || "");
+              if (__c) __wb = __c.worldbook || null;
+            }
+          } catch (_e) {}
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope);
+        }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    function __withVar(p) {
+      if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      return p;
+    }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
       _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-      return Promise.resolve(p0);
+      return Promise.resolve(__withVar(p0));
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
@@ -416,7 +431,7 @@ var RP_WIRING = (function () {
       if (!report) {
         var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText);
         _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-        return p1;
+        return __withVar(p1);
       }
       var result = {
         cleanText: typeof ctx.cleanText === "string" ? ctx.cleanText : rawText,
@@ -432,7 +447,7 @@ var RP_WIRING = (function () {
       _emitStateCommit(opts, { runId: opts.runId || "", committed: true,
         favorChanges: result.favorChanges.length, notices: result.notices.length,
         hasScene: !!result.sceneState, hasCheck: !!result.checkResult });
-      return result;
+      return __withVar(result);
     });
   }
 
