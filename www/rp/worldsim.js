@@ -244,7 +244,8 @@ return st;
  * 解析与剥离都认两对（可混写），否则标记原样漏进正文。 */
 var MARK_RE = /[⟦〚]([^⟧〛]*)[⟧〛]/g;
 function parseMarkers(text){
-var out = {timeAdd: 0, weather: null, weatherName: null, place: null, present: null};
+var out = {timeAdd: 0, weather: null, weatherName: null, place: null, present: null,
+repDelta: 0, repSet: null, rumor: null};
 var m;
 MARK_RE.lastIndex = 0;
 while((m = MARK_RE.exec(text))){
@@ -257,6 +258,10 @@ var tw = s.match(/^天气\s*=\s*(.+)$/); if(tw){ out.weatherName = tw[1].trim();
  * 不把 HTML 片段留给下游任何输出口。 */
 var tp = s.match(/^地点\s*=\s*(.+)$/); if(tp){ var pn = tp[1].replace(/[<>＜＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 40); if(pn) out.place = pn; continue;}
 var tz = s.match(/^在场\s*=\s*(.+)$/); if(tz){ out.present = tz[1].split(/[,，、]/).map(function(x){ return x.trim(); }).filter(Boolean); continue;}
+/* ⑦ 声望/传闻标记：声望+1/-1 累加，声望=N 转目标值，传闻=一句话（剔尖括号限长） */
+var tr = s.match(/^声望\s*([+-])\s*(\d+)$/); if(tr){ out.repDelta += (tr[1] === "-" ? -1 : 1) * parseInt(tr[2], 10); continue;}
+var tre = s.match(/^声望\s*=\s*(-?\d+)$/); if(tre){ out.repSet = parseInt(tre[1], 10); continue;}
+var tru = s.match(/^传闻\s*=\s*(.+)$/); if(tru){ var rn = tru[1].replace(/[<>＜＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 40); if(rn) out.rumor = rn; continue;}
 }
 return out;
 }
@@ -340,5 +345,157 @@ curPlace: curPlace, findPlace: findPlace, moveTo: moveTo, addPlace: addPlace,
 onUserMessage: onUserMessage, parseMarkers: parseMarkers, applyReply: applyReply,
 renderPrompt: renderPrompt, briefHTML: briefHTML,
 setWeather: setWeather, adjustTime: adjustTime, setDateTime: setDateTime,
+};
+})();
+
+/* ---------- 声望/传闻小账本（⑦ 世界如何看你） ----------
+ * 仿世界模拟四件套：每聊天键 localStorage 小 JSON（nd_reputation_<chatId>），
+ * AI 标记 ⟦声望+1⟧ / ⟦声望-1⟧ / ⟦声望=N⟧ / ⟦传闻=xxx⟧ 由 RP_WORLDSIM.parseMarkers 解析、
+ * MARK_RE 从正文剥离；briefing 注入一行摘要；HUD chip 挂世界状态条。
+ * 只做单聊天账本（档位 + 最近 3 条传闻），不做全 NPC 网络传播；传闻文案优先于数值。 */
+var RP_REPUTATION = (function(){
+"use strict";
+var KEY_PREFIX = "nd_reputation_";
+var REP_MIN = 0, REP_MAX = 100, REP_CAP = 3;
+var RUMORS_MAX = 3, RUMOR_LEN = 40;
+var FAVOR_BIG = 5;
+var TIERS = [
+{min: 0, name: "无名之辈"},
+{min: 20, name: "略有耳闻"},
+{min: 40, name: "小有名气"},
+{min: 60, name: "声名远扬"},
+{min: 80, name: "名动一方"},
+];
+
+function gcfg(){
+var d = {reputation: true, repCap: REP_CAP, repFavorBig: FAVOR_BIG};
+try{ if(typeof getRpCfg !== "undefined"){ var c = getRpCfg() || {}; for(var k in d){ if(c[k] !== undefined) d[k] = c[k]; } } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return d;
+}
+function enabled(){ return !!gcfg().reputation; }
+function keyOf(chatId){ return KEY_PREFIX + chatId; }
+function lsGet(k){ try{ var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; }catch(e){ return null; } }
+function lsSet(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function blank(){ return {v: 1, rep: 0, rumors: []}; }
+function get(chatId){ var st = lsGet(keyOf(chatId)); return (st && st.v === 1) ? st : null; }
+function save(chatId, st){ lsSet(keyOf(chatId), st); }
+function ensure(chatId){ var st = get(chatId); if(st && st.v === 1) return st; st = blank(); save(chatId, st); return st; }
+function clampRep(v){ v = Math.round(Number(v) || 0); return Math.max(REP_MIN, Math.min(REP_MAX, v)); }
+function tierOf(v){
+v = clampRep(v);
+var i = 0;
+for(var k = 0; k < TIERS.length; k++) if(v >= TIERS[k].min) i = k;
+return {index: i, name: TIERS[i].name, floor: TIERS[i].min, next: i < TIERS.length - 1 ? TIERS[i + 1].min : 100};
+}
+function tierName(v){ return tierOf(v).name; }
+function cleanRumor(text){
+return String(text == null ? "" : text).replace(/[<>＜＞]/g, "").replace(/\s+/g, " ").trim().slice(0, RUMOR_LEN);
+}
+function latestRumor(st){ return (st && st.rumors && st.rumors.length) ? st.rumors[st.rumors.length - 1].text : ""; }
+function addRumor(chatId, text, src){
+text = cleanRumor(text);
+if(!text) return false;
+var st = ensure(chatId);
+var list = st.rumors || (st.rumors = []);
+if(list.length && list[list.length - 1].text === text) return false;
+list.push({text: text, src: src || "", ts: Date.now()});
+if(list.length > RUMORS_MAX) list.splice(0, list.length - RUMORS_MAX);
+save(chatId, st);
+return true;
+}
+/* 增量限幅（仿 wiring/adjudicate 口径）：单轮 |Δ| ≤ repCap(3)，总计钳 0–100；manual 手动调整不设单轮上限 */
+function applyDelta(chatId, delta, opts){
+opts = opts || {};
+var d = Math.round(Number(delta) || 0);
+var st0 = ensure(chatId);
+if(!isFinite(d) || !d) return {delta: 0, value: st0.rep, tier: tierName(st0.rep)};
+var cap = opts.manual ? REP_MAX : Math.max(1, Number(gcfg().repCap) || REP_CAP);
+if(d > cap) d = cap;
+if(d < -cap) d = -cap;
+var before = st0.rep;
+var after = clampRep(before + d);
+st0.rep = after;
+save(chatId, st0);
+return {delta: after - before, value: after, tier: tierName(after)};
+}
+function stripRepMarkers(text){
+return String(text || "").replace(/[⟦〚]\s*(?:声望\s*(?:[+-]\s*\d+|=\s*-?\d+)|传闻\s*=[^⟧〛]*)[⟧〛]/g, "");
+}
+function parse(text){
+var WS = (typeof RP_WORLDSIM !== "undefined") ? RP_WORLDSIM : null;
+if(WS && typeof WS.parseMarkers === "function"){
+try{ return WS.parseMarkers(text) || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 独立兜底（worldsim 不可用时不至于哑火） */
+var out = {repDelta: 0, repSet: null, rumor: null};
+var re = /[⟦〚]([^⟧〛]*)[⟧〛]/g, m;
+while((m = re.exec(String(text || "")))){
+var s = m[1].trim();
+var tr = s.match(/^声望\s*([+-])\s*(\d+)$/); if(tr){ out.repDelta += (tr[1] === "-" ? -1 : 1) * parseInt(tr[2], 10); continue; }
+var tre = s.match(/^声望\s*=\s*(-?\d+)$/); if(tre){ out.repSet = parseInt(tre[1], 10); continue; }
+var tru = s.match(/^传闻\s*=\s*(.+)$/); if(tru){ var rn = tru[1].replace(/[<>＜＞]/g, "").replace(/\s+/g, " ").trim().slice(0, RUMOR_LEN); if(rn) out.rumor = rn; continue; }
+}
+return out;
+}
+/* AI 回复落地：解析声望/传闻标记并落账，剥离这两类标记（其它标记留给 worldsim.applyReply） */
+function applyReply(chatId, text, hint){
+if(!enabled()) return {clean: text, changed: false, delta: 0, rumor: ""};
+if(typeof text !== "string" || !text) return {clean: text, changed: false, delta: 0, rumor: ""};
+var mk = parse(text);
+var delta = 0, changed = false, tier = "", applied = 0;
+if(mk.repSet != null){ var cur = get(chatId) || blank(); delta = mk.repSet - cur.rep; }
+if(mk.repDelta) delta += mk.repDelta;
+if(delta){ var r = applyDelta(chatId, delta, {}); applied = r.delta; tier = r.tier; if(applied) changed = true; }
+if(mk.rumor){ if(addRumor(chatId, mk.rumor, "ai")) changed = true; }
+var clean = stripRepMarkers(text).replace(/[ \t]+\n/g, "\n").trim();
+if(clean !== text) changed = true;
+return {clean: clean, changed: changed, delta: applied, rumor: mk.rumor || "", tier: tier};
+}
+/* 与 chat.js 的 chatKey 同口径（Node/测试环境无 chatKey 时回落 runId|name） */
+function chatKeyOf(runId, name){
+try{ if(typeof chatKey === "function") return chatKey(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return (runId || "") + "|" + (name || "");
+}
+/* 好感大幅变动（|Δ| ≥ repFavorBig，默认 5）同步成传闻 */
+function syncFavorRumor(chatId, charName, delta, total){
+if(!enabled()) return false;
+var big = Math.max(1, Number(gcfg().repFavorBig) || FAVOR_BIG);
+delta = Math.round(Number(delta) || 0);
+if(!delta || Math.abs(delta) < big) return false;
+var nm = cleanRumor(charName).slice(0, 12) || "某人";
+var text = delta > 0
+? ("你与" + nm + "亲近起来，坊间渐渐有了议论")
+: ("你与" + nm + "生了嫌隙，流言悄悄传开");
+return addRumor(chatId, text, "favor");
+}
+/* briefing 一行摘要（不带裸数值：传闻文案优先于数值） */
+function renderPrompt(chatId, hint){
+if(!enabled()) return "";
+var st = get(chatId) || blank();
+var t = tierName(st.rep);
+var rum = (st.rumors || []).slice().reverse().map(function(r){ return "「" + r.text + "」"; }).join("");
+return "\n声望：" + t + (rum ? "（坊间传闻：" + rum + "）" : "（尚无传闻）")
++ "。要求：你的叙述可自然体现众人对你的风评；如本轮行为足以改变名声，可用 ⟦声望+1⟧ / ⟦声望-1⟧ 或 ⟦传闻=<一句坊间传闻>⟧ 标记（系统解析，不显示给用户，单轮增减有限）。";
+}
+/* HUD chip：挂进世界状态条（simbar），点开入口 repEditor */
+var esc = (typeof escH === "function") ? escH : function(s){ return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); };
+function briefHTML(chatId, hint){
+if(!enabled()) return "";
+var st = get(chatId) || blank();
+var ic = (typeof icon !== "undefined") ? icon : function(){ return ""; };
+var latest = latestRumor(st);
+return '<span class="simchip simact" title="声望与传闻：点开查看或微调" onclick="event.stopPropagation();repEditor()">'
++ ic("star", 12) + " " + esc(tierName(st.rep))
++ (latest ? " · " + esc(latest) : "")
++ "</span>";
+}
+
+return {
+TIERS: TIERS, REP_CAP: REP_CAP, RUMORS_MAX: RUMORS_MAX, FAVOR_BIG: FAVOR_BIG,
+enabled: enabled, keyOf: keyOf, get: get, save: save, ensure: ensure,
+clampRep: clampRep, tierOf: tierOf, tierName: tierName, cleanRumor: cleanRumor,
+addRumor: addRumor, applyDelta: applyDelta, applyReply: applyReply, parse: parse, stripRepMarkers: stripRepMarkers,
+chatKeyOf: chatKeyOf, syncFavorRumor: syncFavorRumor,
+renderPrompt: renderPrompt, briefHTML: briefHTML,
 };
 })();
