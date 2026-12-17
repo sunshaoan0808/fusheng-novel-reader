@@ -1548,6 +1548,14 @@ async function send(runId, name, text, opts){
         b.messages[0].content += "\n\n" + wsText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* ⑦ 世界如何看你：声望/传闻一行摘要注入（briefing；传闻文案优先于数值） */
+  try{
+    if(typeof RP_REPUTATION !== "undefined"){
+      var repText = RP_REPUTATION.renderPrompt(wsId, wsHint);
+      if(repText && b.messages.length && b.messages[0].role === "system")
+        b.messages[0].content += repText;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 2026-11-24 蒸馏全利用三期: 暗线与世界约束（未回收伏笔/原著冲突/
      世界观组/判词/当前段大纲/对照关系），此前只在书架页展示。 */
   var wlText = "";
@@ -1724,6 +1732,13 @@ async function send(runId, name, text, opts){
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
+  try{
+    if(typeof RP_REPUTATION !== "undefined"){
+      var rres = RP_REPUTATION.applyReply(wsId, reply, wsHint);
+      if(rres.changed && rres.clean !== reply) reply = rres.clean;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 的 ⟦时间/天气/地点⟧ 标记并从正文剥离 */

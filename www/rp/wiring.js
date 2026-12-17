@@ -219,6 +219,15 @@ var RP_WIRING = (function () {
         }
       });
       if (ctx.favorChanges.length) persistFavor(key);
+      /* ⑦ 好感大幅变动（|Δ|≥5）同步成坊间传闻（只记最近 3 条，文案优先） */
+      var _rep = (typeof globalThis !== "undefined" && globalThis.RP_REPUTATION) || null;
+      if (_rep && typeof _rep.syncFavorRumor === "function" && ctx.favorChanges.length) {
+        var _repKey = _rep.chatKeyOf(ctx.runId || "", ctx.name || "");
+        ctx.favorChanges.forEach(function (ch) {
+          try { _rep.syncFavorRumor(_repKey, ch.name, ch.delta, ch.total); }
+          catch (e) { console.warn('[fusheng]', e && e.message || e); }
+        });
+      }
       return ctx.favorChanges.length;
     });
 
