@@ -2877,3 +2877,14 @@ html[data-light="1"]{
 .fspk-importhint{font-size:calc(12px * var(--fs));color:var(--ink-faint)}
 /* M8 剧本包书库卡片：删除按钮用弱红色，和「改名」同一排（.bw-ops 已 flex-wrap） */
 .bw-del{color:var(--danger);border-color:var(--danger)}
+
+/* 来信信箱（2026-12-17 施工单①）：顶栏信封入口 + 未读角标 + 列表条目 */
+.ltbtn{position:relative;}
+.ltbtn .ltbadge{position:absolute;top:4px;right:4px;min-width:15px;height:15px;padding:0 3px;border-radius:999px;background:var(--red,#c0392b);color:#fff;font-size:10px;line-height:15px;text-align:center;display:none;align-items:center;justify-content:center;font-weight:600;}
+.giftsheet .ltitem{display:block;text-align:left;cursor:default;}
+.giftsheet .ltitem.unread{border-color:var(--gold);}
+.giftsheet .ltitem .lthead{font-size:calc(12px * var(--fs));color:var(--gold-soft);margin-bottom:4px;}
+.giftsheet .ltitem .lttext{font-size:calc(14px * var(--fs));line-height:1.5;color:var(--ink);white-space:pre-wrap;word-break:break-word;}
+.giftsheet .ltitem .ltfoot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;}
+.giftsheet .ltitem .ltfoot .btn{padding:5px 12px;font-size:calc(13px * var(--fs));}
+.ltbtn .ltic{display:inline-flex;align-items:center;justify-content:center;}

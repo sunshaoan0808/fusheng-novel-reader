@@ -971,6 +971,7 @@ renderChat(true, {deferScroll:true}); /* 首屏新 #chatlog 必在底部：显�
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */
+try{ if(typeof RP_LETTERS !== "undefined" && RP_LETTERS.mountHead) RP_LETTERS.mountHead(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 来信信箱：单聊顶栏信封入口+未读数 */
 /* 仅视觉首屏完成后再写偏好与检查主动消息，避免非视觉副作用占首帧主线程。 */
 const __afterChatPaint = (fn)=>{
   if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(()=>{ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }));
