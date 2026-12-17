@@ -47,8 +47,13 @@ function jsLiteral(s){
     .replace(/\u2029/g, '\\u2029');
 }
 
-function buildTag(){
-  const tok = devAuth.token();
+function buildTag(req){
+  /* 公开 dev 页不注入 token：否则任何人打开 dev 页都能拿到共享 key。
+   * 本机/内网直连（无 X-Forwarded-For）仍注入，方便本地验收；公网经 openresty
+   * 会带真实 XFF，按非内网处理，页面仍可用但模型/生图代理会 401。 */
+  var ip = req ? devAuth.clientIp(req) : '';
+  var local = !req || ip === '127.0.0.1' || ip === '::1' || ip.indexOf('10.7.') === 0;
+  const tok = local ? devAuth.token() : '';
   const key = tok ? jsLiteral(tok) : '""';
   return '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key=' + key + ';c.model="deepseek-v4.1-flash";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey=' + key + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
 }
@@ -121,7 +126,7 @@ function handle(req, res, url){
   req.pipe(up);
 }
 
-module.exports = { handle: handle };
+module.exports = { handle: handle, tagFor: function(req){ return buildTag(req); } };
 Object.defineProperty(module.exports, 'tag', {
   enumerable: true,
   get: function(){ return buildTag(); }

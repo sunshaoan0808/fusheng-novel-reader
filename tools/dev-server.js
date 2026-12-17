@@ -180,7 +180,7 @@ function collapseScriptRuns(html) {
 function serveIndexLike(res, abs, req) {
   let html = fs.readFileSync(abs, 'utf8');
   html = collapseScriptRuns(html);
-  if (html.includes('</head>')) html = html.replace('</head>', DIAG_TAG + '\n' + devLlm.tag + '\n</head>');
+  if (html.includes('</head>')) html = html.replace('</head>', DIAG_TAG + '\n' + devLlm.tagFor(req) + '\n</head>');
   if (html.includes('</body>')) html = html.replace('</body>', RELOAD_TAG + '\n</body>');
   else html += RELOAD_TAG;
   sendBuf(req, res, Buffer.from(html, 'utf8'), MIME['.html'], 200);

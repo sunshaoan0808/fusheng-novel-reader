@@ -166,9 +166,13 @@ try {
   const openTag = devLlm.tag;
   t('tag injects token into key and imgKey',
     openTag.includes('c.key="' + envTok + '"') && openTag.includes('c.imgKey="' + envTok + '"'));
+  const publicTag = devLlm.tagFor({ method: 'GET', headers: { 'x-forwarded-for': '8.8.8.8' }, socket: { remoteAddress: '10.7.0.3' } });
+  t('public dev HTML does not embed token (XFF external)', !publicTag.includes(envTok) && publicTag.includes('c.key=""'));
+  const localTag = devLlm.tagFor({ method: 'GET', headers: {}, socket: { remoteAddress: '127.0.0.1' } });
+  t('local dev HTML still embeds token', localTag.includes('c.key="' + envTok + '"'));
   setEnvToken(undefined);
   setEnvFile(missingFile);
-  const closedTag = devLlm.tag;
+  const closedTag = devLlm.tag;  
   t('tag injects empty token when auth closed (no server-proxy)',
     closedTag.includes('c.key=""') && closedTag.includes('c.imgKey=""') && !closedTag.includes('server-proxy'));
 
