@@ -706,6 +706,8 @@ let __runToken = null;
 for(let i = start; i < history.length; i++){
 const m = history[i];
 if(!m || m.role !== "assistant" || m.ghost) continue;
+/* OOC 存档是原文备份(重试仍误杀时保留), 不为它再花钱生图; 只给替换后的可见消息配图。 */
+if(String(m.content || "").indexOf("【OOC") === 0) continue;
 if(m.pushNote || m.stageDiv || m.ending || m.stageEnd || m.fate || m.digest) continue;
 let scene = (m.scene && typeof m.scene === "object") ? m.scene : null;
 if(!scene && typeof parseSceneTail === "function"){

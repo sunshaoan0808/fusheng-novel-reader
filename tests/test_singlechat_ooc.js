@@ -77,5 +77,14 @@ t("摘要块里的你动作不算替用户行动",
 t("NPC 等待「等着你开口」不误杀", O.check("她望着你，等着你开口。", "十二年的冬夏") === null);
 t("正文真代写仍命中（摘要忽略不放宽正文）", (O.check("你开口回答了她。", "十二年的冬夏") || {}).id === "user-action");
 
+/* ---------- 2026-12-17 导入现代卡：现代信息在开场白/备用开场里，fields 为空 ---------- */
+const tavernModern = {name: "十二年的冬夏", fields: {}, greeting: "【主页】",
+  altGreetings: ["九月初的首都机场，空调冷气与人群的体温混杂……他掏出手机看了一眼航班。"]};
+t("导入现代卡(现代词在开场白): 手机不判时代泄漏",
+  O.check("他掏出手机看了一眼屏幕，又把它塞回口袋。", "十二年的冬夏", tavernModern) === null);
+const tavernAncient = {name: "林黛玉", fields: {}, greeting: "古代大观园里",
+  altGreetings: ["潇湘馆内，黛玉拿起手机。"]};
+t("带古代线索的卡仍判时代泄漏", (O.check("黛玉掏出手机", "林黛玉", tavernAncient) || {}).id === "modern-leak");
+
 console.log(`\nsinglechat_ooc: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

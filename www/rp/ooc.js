@@ -20,15 +20,24 @@ var ANCIENT_HINT = /(古代|古风|清朝|明朝|宋朝|唐朝|汉代|唐代|宋
 function eraText(card){
   if(!card) return "";
   var f = card.fields || {};
+  /* 2026-12-17 实测(十二年的冬夏): 导入卡的现代信息在开场白/备用开场里(机场/飞机/手机),
+   * card.fields 全空 → 被当古代卡, 正文里的“手机”触发时代泄漏误杀。把开场白与备用开场并入题材文本。 */
+  var alts = Array.isArray(card.altGreetings) ? card.altGreetings : [];
   return [card.world_belong, card.scenario, f.world_belong, f.social_soil,
-    f.background_imprint, f.identity_anchor,
+    f.background_imprint, f.identity_anchor, f.background, f.scenario,
+    card.greeting, alts.join(" "), card.creatorNotes,
     (card.tags || []).join(" "), (card.cardTags || []).join(" ")]
     .filter(function(x){ return !!x; }).join(" ");
 }
 function isModernCard(card){
   var t = eraText(card);
   if(!t) return false;
-  return MODERN_HINT.test(t) && !ANCIENT_HINT.test(t);
+  if(ANCIENT_HINT.test(t)) return false;
+  if(MODERN_HINT.test(t)) return true;
+  for(var i = 0; i < MODERN_WORDS.length; i++){
+    if(t.indexOf(MODERN_WORDS[i]) >= 0) return true;
+  }
+  return false;
 }
 
 /* 剥离引号/书名号内的角色台词：那里的「你转身就走」是对话，不是旁白代写。 */
