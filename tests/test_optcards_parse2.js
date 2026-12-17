@@ -179,6 +179,8 @@ t("roleplay 默认不开成人向", rpIns.indexOf("情欲张力") < 0);
 const rpAdultMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay", true)`);
 t("roleplay 成人向换一批保留开关", rpAdultMsgs[1].content.indexOf("情欲张力") >= 0);
 
+const rpUnclosedSummary = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n```\n甲: 动作一\n乙: 动作二\n```\n\n<摘要> 写一段摘要 </摘要>\n\n<p><span style=\"display:block\">尾巴</span></p>")})`);
+t("roleplay 未闭合时在代码围栏/摘要处止步, 不吞摘要", rpUnclosedSummary && rpUnclosedSummary.options.length === 2 && rpUnclosedSummary.options[1] === "动作二" && rpUnclosedSummary.full.indexOf("<摘要>") < 0);
 const rpMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay")`);
 t("roleplay 换一批保留协议", rpMsgs[1].content.indexOf("<roleplay_options>") >= 0);
 

@@ -422,11 +422,17 @@ function parseRoleplayCard(text){
   var str = String(text || "");
   var m = str.match(/<roleplay_options\b[^>]*>([\s\S]*?)(?:<\/roleplay_options>|$)/i);
   if(!m) return null;
-  var lines = String(m[1]).split(/\r?\n/);
-  var opts = [], titles = [];
+  var block = String(m[1]);
+  var lines = block.split(/\r?\n/);
+  var opts = [], titles = [], fences = 0, cursor = 0, blockEnd = block.length;
   for(var i = 0; i < lines.length; i++){
-    var ln = String(lines[i]).trim();
-    if(!ln || /^```/.test(ln) || /^---+$/.test(ln)) continue;
+    var rawLine = lines[i], lineStart = cursor;
+    cursor += rawLine.length + 1;
+    var ln = String(rawLine).trim();
+    if(!ln || /^---+$/.test(ln)) continue;
+    if(/^```/.test(ln)){ fences++; if(fences >= 2){ blockEnd = Math.min(cursor, block.length); break; } continue; }
+    /* 未闭合时模型常把 <摘要>/<p> 接在代码块后, 遇到任何标签行立即止步, 不把摘要当选项 */
+    if(/^</.test(ln)){ blockEnd = lineStart; break; }
     var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
     if(!mm) continue;
     var title = String(mm[1] || "").replace(/\*\*/g, "")
@@ -438,10 +444,12 @@ function parseRoleplayCard(text){
       .replace(/<user>/gi, "我");
     if(!title || !content) continue;
     titles.push(title); opts.push(content);
-    if(opts.length >= 6) break;
+    if(opts.length >= 6){ blockEnd = Math.min(cursor, block.length); break; }
   }
   if(opts.length < 2) return null;
-  return {intro: "", options: opts, titles: titles, tips: "", full: m[0]};
+  var full = /<\/roleplay_options>/i.test(m[0]) ? m[0]
+    : str.slice(m.index, m.index + (m[0].length - block.length) + blockEnd);
+  return {intro: "", options: opts, titles: titles, tips: "", full: full};
 }
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
