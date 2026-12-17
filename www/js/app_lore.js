@@ -471,6 +471,39 @@ window.stRegexReset = async (pid)=>{
   renderStRegexList(pid);
   rpToast("已恢复预设默认正则开关");
 };
+window.stRegexFilter = ()=>{
+  const st = window.__stRegFilter || (window.__stRegFilter = {pid:"", q:"", f:"all"});
+  const qEl = document.getElementById("streg_q");
+  const fEl = document.getElementById("streg_filter");
+  if(qEl) st.q = qEl.value || "";
+  if(fEl) st.f = fEl.value || "all";
+  if(st.f !== "on" && st.f !== "off") st.f = "all";
+  const q = String(st.q || "").trim().toLowerCase();
+  const meta = (window.__stRegSearch && window.__stRegSearch.pid === st.pid) ? window.__stRegSearch : null;
+  const texts = meta ? meta.texts : [];
+  const box = document.getElementById("streg_list");
+  const cards = box ? box.querySelectorAll(".streg-card") : [];
+  let shown = 0;
+  for(let c = 0; c < cards.length; c++){
+    const card = cards[c];
+    const si = parseInt(card.getAttribute("data-si"), 10);
+    const text = String(texts[si] || "").toLowerCase();
+    const disabled = card.getAttribute("data-disabled") === "1";
+    const matchQ = !q || text.indexOf(q) >= 0;
+    const matchF = st.f === "all" || (st.f === "on" ? !disabled : disabled);
+    const ok = matchQ && matchF;
+    card.style.display = ok ? "" : "none";
+    if(ok) shown++;
+  }
+  const emptyEl = document.getElementById("streg_empty");
+  if(emptyEl) emptyEl.style.display = shown ? "none" : "";
+  const statsEl = document.getElementById("streg_stats");
+  if(statsEl && meta){
+    const active = !!q || st.f !== "all";
+    statsEl.textContent = "共 " + meta.total + " 条 · 启用 " + meta.on + " 条 · 停用 " + meta.off + " 条"
+      + (active ? " · 匹配 " + shown + " 条" : "");
+  }
+};
 function renderStRegexList(pid){
   __backAction = ()=>setNav("settings");
   const p = RP_PRESET.get(pid);
@@ -478,40 +511,80 @@ function renderStRegexList(pid){
   const list = p.regexScripts || [];
   let on = 0, md = 0, prompt = 0;
   list.forEach(function(r){ if(r && !r.disabled) on++; if(r && r.markdownOnly) md++; if(r && r.promptOnly) prompt++; });
+  const off = list.length - on;
   titleEl.textContent = "预设正则管理";
   subEl.textContent = (p.name || "") + " · 正则脚本";
   const nameEsc = esc(p.name || "");
+  const pidKey = String(pid);
+  const prev = window.__stRegFilter || {};
+  let fq = prev.pid === pidKey ? (prev.q || "") : "";
+  let ff = prev.pid === pidKey ? (prev.f || "all") : "all";
+  if(prev.pid === pidKey){
+    const qEl = document.getElementById("streg_q");
+    const fEl = document.getElementById("streg_filter");
+    if(qEl) fq = qEl.value || "";
+    if(fEl) ff = fEl.value || "all";
+  }
+  if(ff !== "on" && ff !== "off") ff = "all";
+  window.__stRegFilter = {pid: pidKey, q: fq, f: ff};
+  const searchTexts = [];
   let html = '<button class="back" onclick="setNav(\'settings\')">' + icon("back") + ' 返回设置</button>'
     + '<h2 style="margin:6px 0">' + nameEsc + '</h2>'
-    + '<div class="hint">共 ' + list.length + ' 条 · 启用 ' + on + ' 条（点击右侧逐条开关）。内置预设的开关以本地覆盖保存，不改内置源；markdownOnly 只作用于显示渲染，promptOnly 只作用于发给模型的消息。</div>'
-    + '<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="stRegexReset(' + jq(pid) + ')">恢复预设默认开关</button></div>';
+    + '<div class="hint" id="streg_stats">共 ' + list.length + ' 条 · 启用 ' + on + ' 条 · 停用 ' + off + ' 条</div>'
+    + '<div class="hint">点击右侧逐条开关；点击名称展开正则详情。内置预设的开关以本地覆盖保存，不改内置源；markdownOnly 只作用于显示渲染，promptOnly 只作用于发给模型的消息。</div>'
+    + '<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="stRegexReset(' + jq(pid) + ')">恢复预设默认开关</button></div>'
+    + '<div class="btnrow" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;align-items:center">'
+    + '<input id="streg_q" type="search" placeholder="搜索名称 / findRegex / replaceString" value="' + esc(fq) + '" style="flex:1;min-width:160px;padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit">'
+    + '<select id="streg_filter" style="padding:8px 10px;border-radius:8px;border:1px solid var(--line,#444);background:transparent;color:inherit">'
+    + '<option value="all"' + (ff === "all" ? ' selected' : '') + '>全部</option>'
+    + '<option value="on"' + (ff === "on" ? ' selected' : '') + '>仅启用</option>'
+    + '<option value="off"' + (ff === "off" ? ' selected' : '') + '>仅停用</option>'
+    + '</select>'
+    + '</div>';
   if(!list.length) html += '<div class="empty">该预设没有正则脚本</div>';
+  if(list.length) html += '<div id="streg_list">';
   list.forEach(function(r, i){
     if(!r) return;
-    const name = esc(r.scriptName || ("脚本" + (i + 1)));
-    const st = esc(r.disabled ? "停用" : "启用");
+    const rawName = r.scriptName || ("脚本" + (i + 1));
+    const rawFind = r.findRegex == null ? "" : String(r.findRegex);
+    const rawRep = r.replaceString == null ? "" : String(r.replaceString);
+    const prevFind = rawFind.length > 240 ? rawFind.slice(0, 240) + "…" : rawFind;
+    const prevRep = rawRep.length > 240 ? rawRep.slice(0, 240) + "…" : rawRep;
+    searchTexts[i] = (String(rawName) + "\n" + rawFind + "\n" + rawRep).toLowerCase();
     const pkRaw = (Array.isArray(r.placement) ? r.placement : [2]).map(function(x){
       const s = String(x);
       return s === "1" ? "用户输入" : (s === "2" ? "AI输出" : s);
     }).join("/");
-    const pk = esc(pkRaw);
     const fl = [];
     if(r.promptOnly) fl.push("promptOnly");
     if(r.markdownOnly) fl.push("markdownOnly");
     if(r.minDepth != null) fl.push("depth≥" + r.minDepth);
     if(r.maxDepth != null) fl.push("depth≤" + r.maxDepth);
-    const meta = esc(fl.join(" · "));
-    const btn = esc(r.disabled ? "启用" : "停用");
-    html += '<div class="card" style="padding:10px;margin-bottom:8px">'
+    html += '<div class="card streg-card" data-si="' + i + '" data-disabled="' + (r.disabled ? "1" : "0") + '" style="padding:10px;margin-bottom:8px">'
       + '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between">'
-      + '<div style="min-width:0">'
-      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + name + '</div>'
-      + '<div class="meta">' + st + ' · 位置 ' + pk + (meta ? ' · ' + meta : '') + '</div>'
-      + '</div>'
-      + '<button class="btn ghost" style="flex:none" onclick="stRegexToggle(' + jq(pid) + ',' + i + ')">' + btn + '</button>'
+      + '<details style="flex:1;min-width:0">'
+      + '<summary style="cursor:pointer;list-style:none;min-width:0">'
+      + '<div style="font-size:calc(13px * var(--fs));color:var(--gold);word-break:break-all">' + esc(rawName) + '</div>'
+      + '<div class="meta">' + esc(r.disabled ? "停用" : "启用") + ' · 位置 ' + esc(pkRaw) + (fl.length ? ' · ' + esc(fl.join(" · ")) : '') + ' · 展开/收起</div>'
+      + '</summary>'
+      + '<div class="meta" style="margin-top:8px;line-height:1.6;white-space:pre-wrap;word-break:break-all">'
+      + '状态：' + esc(r.disabled ? "停用" : "启用") + '<br>'
+      + 'placement：' + esc(pkRaw) + '<br>'
+      + 'minDepth / maxDepth：' + esc(r.minDepth == null ? "不限" : String(r.minDepth)) + ' / ' + esc(r.maxDepth == null ? "不限" : String(r.maxDepth)) + '<br>'
+      + 'promptOnly / markdownOnly：' + esc((r.promptOnly ? "是" : "否") + " / " + (r.markdownOnly ? "是" : "否")) + '<br>'
+      + 'findRegex（前 240 字符）：<br>' + esc(prevFind || "（空）") + '<br>'
+      + 'replaceString（前 240 字符）：<br>' + esc(prevRep || "（空）")
+      + '</div></details>'
+      + '<button class="btn ghost" style="flex:none" onclick="stRegexToggle(' + jq(pid) + ',' + i + ')">' + esc(r.disabled ? "启用" : "停用") + '</button>'
       + '</div></div>';
   });
+  if(list.length) html += '</div><div class="empty" id="streg_empty" style="display:none">没有匹配的正则脚本</div>';
+  window.__stRegSearch = {pid: pidKey, texts: searchTexts, total: list.length, on: on, off: off};
   view.innerHTML = html;
+  const qEl = document.getElementById("streg_q");
+  const fEl = document.getElementById("streg_filter");
+  if(qEl && qEl.addEventListener) qEl.addEventListener("input", window.stRegexFilter);
+  if(fEl && fEl.addEventListener) fEl.addEventListener("change", window.stRegexFilter);
+  window.stRegexFilter();
   window.scrollTo(0, 0);
 }
-
