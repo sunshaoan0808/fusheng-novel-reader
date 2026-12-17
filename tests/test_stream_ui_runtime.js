@@ -3,7 +3,8 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
-const src = fs.readFileSync(path.join(__dirname, "../www/js/app_stream_ui.js"), "utf8");
+/* PF-6：实现并入 app_picker.js；直接执行合并文件中的同一 IIFE。 */
+const src = fs.readFileSync(path.join(__dirname, "../www/js/app_picker.js"), "utf8");
 let pass = 0, fail = 0;
 function t(name, ok){ if(ok) pass++; else { fail++; console.log("FAIL:", name); } }
 

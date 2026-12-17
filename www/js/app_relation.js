@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 28：关系档案（角色页 Tab + 经典收录架入口）
+/* 浮生 · app 分段 27：关系档案（角色页 Tab + 经典收录架入口）
  * 2026-12-12 新增（非迁移）：只读展示已有关系记忆（好感/约定/共同经历/学习记录），
  * 不新增采集、不写存储。数据聚合在 rp/relation_archive.js。 */
 let REL_ARCHIVE = { runId: null, name: null, back: null };
@@ -75,6 +75,246 @@ function relStudyCard(a) {
       : `<div class="empty">你们还没有一起上过同修课。去书架「今日同修」开一门，这里会跟着长。</div>`)
     + `</div>`;
 }
+/* ── 关系编年史（2026-12-17）：从全量只读档案 + 已有聊天对白拼 Markdown ──
+ * 不调 LLM、不新采集、不写存储；分章各自封顶（REL_CHRON_CAP），数据稀疏给空态。 */
+var REL_CHRON_CAP = 8;
+var REL_CHRON_QUOTE_MAX = 6;
+var REL_CHRON_TURN_RE = /(误会|争吵|冲突|决裂|离别|告别|重逢|背叛|拒绝|告白|道歉|受伤|危机|转折|反目|誓言)/;
+var REL_CHRON_KEY_RE = /[？?…]|喜欢|讨厌|答应|等你|别忘|回头|下次|再见|永远|不要|对不起|谢谢|誓言|约定/;
+function relChronSafe(v) {
+  /* Markdown 纯文本：换行压成空格，不做 HTML 实体转义（编年史只进 .md 下载，不拼 HTML）。 */
+  return String(v == null ? "" : v).replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function relChronTime(ts) {
+  var t = parseInt(ts, 10) || 0;
+  if (!t) return "";
+  try {
+    var d = new Date(t);
+    var p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  } catch (e) { return ""; }
+}
+function relChronDay(ts) {
+  var s = relChronTime(ts);
+  return s ? s.split(" ")[0] : "";
+}
+function relChronFavorName(value) {
+  var v = relNum(value, 100);
+  var floors = [0, 20, 40, 60, 80];
+  var names = ["疏远", "平淡", "友善", "亲近", "倾心"];
+  var i = 0;
+  for (var k = 0; k < floors.length; k++) if (v >= floors[k]) i = k;
+  return { value: v, name: names[i] };
+}
+function relChronQuotes(hist, name) {
+  var list = Array.isArray(hist) ? hist : [];
+  var out = [];
+  list.forEach(function (m) {
+    if (!m || !m.content) return;
+    if (m.role !== "user" && m.role !== "assistant") return;
+    var text = relChronSafe(m.content).replace(/\s+/g, " ");
+    if (!text || text.length < 4) return;
+    if (text.length > 90) text = text.slice(0, 88) + "…";
+    var who = m.role === "user" ? "我" : String(name || m.speaker || "对方");
+    out.push({ who: who, text: text, ts: parseInt(m.ts, 10) || 0, key: REL_CHRON_KEY_RE.test(text) });
+  });
+  var picked = out.filter(function (x) { return x.key; });
+  if (!picked.length) picked = out.slice(-REL_CHRON_QUOTE_MAX);
+  picked.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+  return picked.slice(-REL_CHRON_QUOTE_MAX);
+}
+function relChronFileSafe(s) {
+  return String(s == null ? "" : s).replace(/[\\\/:*?"<>|\r\n\t]/g, "").trim().slice(0, 40) || "角色";
+}
+function relChronStamp(ts) {
+  var d = new Date(ts || Date.now());
+  var p = function (n) { return (n < 10 ? "0" : "") + n; };
+  return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+}
+function relChronDownload(fileName, text) {
+  try {
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL
+        && typeof document !== "undefined" && document && typeof document.createElement === "function" && document.body) {
+      var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) { /* ignore */ } try { a.remove(); } catch (e) { /* ignore */ } }, 800);
+      return true;
+    }
+  } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+  try {
+    if (typeof downloadRaw === "function") { downloadRaw(fileName, text, "text/markdown;charset=utf-8"); return true; }
+  } catch (e) { console.warn('[fusheng]', e && e.message || e); }
+  try { if (typeof copyText === "function") copyText(text); } catch (e) { /* ignore */ }
+  return false;
+}
+function buildRelationChronicle(raw, hist, opts) {
+  raw = raw || {};
+  opts = opts || {};
+  var name = String(raw.name || opts.name || "");
+  var now = opts.now || Date.now();
+  var fav = raw.favor || null;
+  var favNow = fav ? { value: relNum(fav.value, 100),
+    name: relChronSafe(fav.levelName || relChronFavorName(fav.value).name) } : null;
+  var items = [];
+  (raw.promises || []).forEach(function (p) {
+    var t = relChronSafe(p && p.text);
+    if (!t) return;
+    var topic = relChronSafe((p && p.topic) || "");
+    items.push({ kind: "约定", text: topic ? (topic + "：" + t) : t, impact: "",
+      ts: parseInt(p && p.ts, 10) || 0, turn: false });
+  });
+  (raw.experiences || []).forEach(function (e) {
+    var t = relChronSafe(e && e.text);
+    if (!t) return;
+    var kind = relChronSafe((e && e.kind) || "事件");
+    var impact = relChronSafe((e && e.impact) || "");
+    var turn = kind === "关系" || !!impact || REL_CHRON_TURN_RE.test(t);
+    items.push({ kind: kind, text: t, impact: impact, ts: parseInt(e && e.ts, 10) || 0, turn: turn });
+  });
+  items.sort(function (a, b) {
+    var ta = a.ts || 0, tb = b.ts || 0;
+    if (ta && tb) return ta - tb;
+    if (ta) return -1;
+    if (tb) return 1;
+    return 0;
+  });
+  var ch1 = [], ch2 = [], ch3 = [];
+  var rest = [];
+  items.forEach(function (x) {
+    if (/初见|初遇/.test(x.kind)) { x.ch = 1; ch1.push(x); return; }
+    if (x.turn) { x.ch = 3; ch3.push(x); return; }
+    rest.push(x);
+  });
+  if (!ch1.length && rest.length) { rest[0].ch = 1; ch1.push(rest.shift()); }
+  rest.forEach(function (x) { x.ch = 2; ch2.push(x); });
+  if (!ch2.length && ch1.length > 1) { var moved = ch1.pop(); moved.ch = 2; ch2.push(moved); }
+  var quotes = relChronQuotes(hist, name);
+  var study = raw.study || {};
+  var studyText = "";
+  if (study.courses && study.courses.length) {
+    var parts = ["同修 " + study.courses.length + " 门", "已走 " + relNum(study.done, 9999) + "/" + relNum(study.total, 9999) + " 步"];
+    if (study.due) parts.push("待复习 " + relNum(study.due, 999) + " 张");
+    if (study.lastDay) parts.push("最近一起学习 " + relChronSafe(study.lastDay));
+    studyText = parts.join(" · ");
+  }
+  var changes = items.filter(function (x) { return x.turn; });
+  var rawCount = (raw.promises || []).length + (raw.experiences || []).length
+    + ((study.courses && study.courses.length) || 0) + ((study.sessions && study.sessions.length) || 0);
+  var sparse = rawCount === 0 && quotes.length === 0;
+  var lines = [];
+  lines.push("# 关系编年史 · " + relChronSafe(name || "未命名角色"));
+  lines.push("");
+  lines.push("> 生成于 " + relChronTime(now) + " · 本地只读拼接（已有记忆、羁绊簿、好感与同修记录 + 已有聊天对白），不调用 LLM，不新增采集。");
+  lines.push("");
+  if (favNow) lines.push("- 好感：" + favNow.name + "（" + favNow.value + "/100）");
+  lines.push("- 约定 " + ((raw.promises || []).length) + " 条 · 共同经历 " + ((raw.experiences || []).length) + " 条 · 同修课 " + ((study.courses && study.courses.length) || 0) + " 门");
+  lines.push("");
+  lines.push("## 好感档位变更点");
+  lines.push("");
+  if (favNow) lines.push("- 当下档位：" + favNow.name + "（" + favNow.value + "/100）");
+  if (changes.length) {
+    changes.slice(0, 5).forEach(function (x) {
+      var day = relChronDay(x.ts);
+      lines.push("- " + (day ? day + " · " : "") + "【" + x.kind + "】" + x.text + (x.impact ? "（关系影响：" + x.impact + "）" : ""));
+    });
+    if (changes.length > 5) lines.push("- （另有 " + (changes.length - 5) + " 条关系变化记录未展开）");
+  } else {
+    lines.push("- 还没有记录到明确的关系变化点（记忆里的关系类事件会出现在这里）。");
+  }
+  lines.push("");
+  function chapterBlock(title, list) {
+    var out = ["## " + title, ""];
+    if (!list.length) out.push("（这一段还没有被记下来的事。）");
+    else {
+      var shown = list.slice(0, REL_CHRON_CAP);
+      shown.forEach(function (x) {
+        var day = relChronDay(x.ts);
+        out.push("- " + (day ? day + " · " : "") + "【" + x.kind + "】" + x.text + (x.impact ? "（关系影响：" + x.impact + "）" : ""));
+      });
+      if (list.length > shown.length) out.push("", "（另有 " + (list.length - shown.length) + " 条，为免流水账已省略。）");
+    }
+    out.push("");
+    return out;
+  }
+  [].push.apply(lines, chapterBlock("一、初遇", ch1));
+  [].push.apply(lines, chapterBlock("二、升温", ch2));
+  [].push.apply(lines, chapterBlock("三、转折", ch3));
+  lines.push("## 四、当下");
+  lines.push("");
+  if (favNow) lines.push("- 当前好感：" + favNow.name + "（" + favNow.value + "/100）");
+  var recentPromises = (raw.promises || []).slice().sort(function (a, b) { return (parseInt(b && b.ts, 10) || 0) - (parseInt(a && a.ts, 10) || 0); }).slice(0, 3);
+  if (recentPromises.length) {
+    lines.push("- 仍记在档里的约定：");
+    recentPromises.forEach(function (p) {
+      var t = relChronSafe(p && p.text);
+      if (t) lines.push("  - 「" + t + "」");
+    });
+  }
+  var recentExp = (raw.experiences || []).slice().sort(function (a, b) { return (parseInt(b && b.ts, 10) || 0) - (parseInt(a && a.ts, 10) || 0); }).slice(0, 3);
+  if (recentExp.length) {
+    lines.push("- 最近被记下的事：");
+    recentExp.forEach(function (e) {
+      var t = relChronSafe(e && e.text);
+      var day = relChronDay(e && e.ts);
+      if (t) lines.push("  - " + (day ? day + " · " : "") + "【" + relChronSafe(e.kind || "经历") + "】" + t);
+    });
+  }
+  if (studyText) lines.push("- 同修：" + studyText);
+  if (!favNow && !recentPromises.length && !recentExp.length && !studyText) lines.push("（当下还没有可写的状态。）");
+  lines.push("");
+  lines.push("## 关键对白摘引");
+  lines.push("");
+  if (quotes.length) {
+    quotes.forEach(function (q) {
+      var when = relChronTime(q.ts);
+      lines.push("- " + q.who + "：「" + q.text + "」" + (when ? "（" + when + "）" : ""));
+    });
+  } else {
+    lines.push("（聊天记录里还没有可摘引的关键对白。）");
+  }
+  lines.push("");
+  if (sparse) {
+    lines.push("> 这段关系目前的记忆、约定、同修和对白都还太少，编年史只有骨架，先去聊几句再回来生成。");
+    lines.push("");
+  }
+  return { markdown: lines.join("\n"), sparse: sparse, quotes: quotes.length,
+    chapters: { chujian: ch1.length, shengwen: ch2.length, zhuanzhe: ch3.length } };
+}
+window.buildRelationChronicle = buildRelationChronicle;
+window.generateRelationChronicle = function () {
+  var runId = REL_ARCHIVE.runId, name = REL_ARCHIVE.name;
+  var raw = {};
+  try {
+    if (typeof RP_RELARCHIVE !== "undefined" && RP_RELARCHIVE && typeof RP_RELARCHIVE.collectRaw === "function")
+      raw = RP_RELARCHIVE.collectRaw(runId, name);
+  } catch (e) { console.warn('[fusheng]', e && e.message || e); raw = {}; }
+  var hist = [];
+  try {
+    if (typeof getHistSafe === "function") hist = getHistSafe("nd_chat_" + String(runId || "") + "_" + String(name || ""));
+  } catch (e) { hist = []; }
+  var doc = buildRelationChronicle(raw, hist, { name: name });
+  var slot = (typeof document !== "undefined" && document && typeof document.getElementById === "function")
+    ? document.getElementById("rel-chron-slot") : null;
+  if (doc.sparse) {
+    var empty = (typeof uiEmptyState === "function")
+      ? uiEmptyState({title: "编年史还写不出来", reason: "这段关系目前的记忆、约定、同修和对白都还太少，先去聊几句、约几件事，再回来生成。", primaryLabel: "去聊天", primaryAction: "relationArchiveBack()", secondaryLabel: "回到书架", secondaryAction: "setNav('product')", icon: "记"})
+      : '<div class="empty">这段关系目前的记忆、约定、同修和对白都还太少，先去聊几句再回来生成。</div>';
+    if (slot) slot.innerHTML = empty;
+    if (typeof rpToast === "function") rpToast("关系还太薄，编年史暂时写不出来");
+    return { ok: false, sparse: true, markdown: "" };
+  }
+  var fname = "关系编年史_" + relChronFileSafe(name) + "_" + relChronStamp(Date.now()) + ".md";
+  try { window.__relChronLast = { fileName: fname, markdown: doc.markdown }; } catch (e) { /* ignore */ }
+  relChronDownload(fname, doc.markdown);
+  if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">已生成并开始下载：${esc(fname)}（初遇 ${escH(doc.chapters.chujian)} · 升温 ${escH(doc.chapters.shengwen)} · 转折 ${escH(doc.chapters.zhuanzhe)} · 对白摘引 ${escH(doc.quotes)} 条）</div>`;
+  if (typeof rpToast === "function") rpToast("编年史已生成");
+  return { ok: true, sparse: false, fileName: fname, markdown: doc.markdown };
+};
+
 function renderRelationArchiveBody(runId, name) {
   if (typeof RP_RELARCHIVE === "undefined" || !RP_RELARCHIVE || typeof RP_RELARCHIVE.collect !== "function")
     return uiEmptyState({kind:"error", title:"关系档案暂时不可用", reason:"关系档案模块没有加载完成，请返回来源页面后再试。", primaryLabel:"重试", primaryAction:"openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)", secondaryLabel:"返回", secondaryAction:"relationArchiveBack()", icon:"!"});
@@ -85,6 +325,8 @@ function renderRelationArchiveBody(runId, name) {
   var n = a.counts || {};
   return `<h2 class="sec">${icon("users", 14)} 关系档案 · ${esc(name || a.name || "")}</h2>`
     + `<div class="hint" style="margin:2px 0 10px">这叠档案只从已有的记忆、羁绊、好感与同修记录里整理，不新采集；相处越久，卡片越厚。</div>`
+    + `<div class="btnrow" style="margin:2px 0 10px"><button class="btn" onclick="generateRelationChronicle()">${icon("download", 14)} 生成编年史</button></div>`
+    + `<div id="rel-chron-slot"></div>`
     + `<div class="specgrid" style="grid-template-columns:repeat(3,1fr)">`
     + `<div class="spec"><div class="v">${relNum(n.promises, 999)}</div><div class="k">约定</div></div>`
     + `<div class="spec"><div class="v">${relNum(n.experiences, 999)}</div><div class="k">共同经历</div></div>`
@@ -127,3 +369,42 @@ window.openRelationArchive = function (runId, name, back) {
     + renderRelationArchiveBody(runId, name);
   try { window.scrollTo(0, 0); } catch (e) { console.warn('[fusheng]', e && e.message || e); }
 };
+
+/* ---- 统一空态/失败态出口（P1-3；原 js/app_empty_states.js，PF-6 步骤2 并入本分段） ----
+ * 只负责展示结构；动作仍调用各页面已有入口，不新增数据或导航状态。 */
+function uiEmptyState(opts){
+  opts = opts || {};
+  var kind = opts.kind || "empty";
+  var title = opts.title || "这里还没有内容";
+  var reason = opts.reason || "当前没有可显示的数据。";
+  var primaryLabel = opts.primaryLabel || "去看看";
+  var primaryAction = opts.primaryAction || "setNav('product')";
+  var secondaryLabel = opts.secondaryLabel || "返回";
+  var secondaryAction = opts.secondaryAction || "history.back()";
+  var iconText = opts.icon || (kind === "error" ? "!" : "·");
+  return `<section class="ui-empty-state ui-empty-state-${esc(kind)}" role="status">`
+    + `<div class="ui-empty-icon" aria-hidden="true">${esc(iconText)}</div>`
+    + `<h2 class="ui-empty-title">${esc(title)}</h2>`
+    + `<p class="ui-empty-reason">${esc(reason)}</p>`
+    + `<div class="ui-empty-actions">`
+    + `<button type="button" class="btn" data-empty-action="${esc(primaryAction)}" onclick="uiEmptyAction(this)">${esc(primaryLabel)}</button>`
+    + `<button type="button" class="btn ghost" data-empty-action="${esc(secondaryAction)}" onclick="uiEmptyAction(this)">${esc(secondaryLabel)}</button>`
+    + `</div></section>`;
+}
+/* 只派发固定已有入口；data属性仅为键，不执行自由JS，不放宽XSS门禁。 */
+function uiEmptyAction(button){
+  switch(button.getAttribute("data-empty-action")){
+    case "setNav('product')": return setNav("product");
+    case "setNav('writer')": return setNav("writer");
+    case "setNav('create')": return setNav("create");
+    case "goldenPickBook()": return goldenPickBook();
+    case "travImport()": return travImport();
+    case "plotlinePickBook()": return plotlinePickBook();
+    case "showTraverse()": return showTraverse();
+    case "studyImportStart()": return studyImportStart();
+    case "openStudy('classroom',{courseId:'doe-interaction'})": return openStudy("classroom", {courseId:"doe-interaction"});
+    case "relationArchiveBack()": return relationArchiveBack();
+    case "openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)": return openRelationArchive(REL_ARCHIVE.runId, REL_ARCHIVE.name, REL_ARCHIVE.back);
+    case "history.back()": return history.back();
+  }
+}

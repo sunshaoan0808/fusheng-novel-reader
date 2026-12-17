@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 14：剧情线（发送/重生成/改写、剧情大纲）
+/* 浮生 · app 分段 13：剧情线（发送/重生成/改写、剧情大纲）
  * v41 从 app.js 原样迁出（原 app.js 第 3823–4336 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
@@ -94,6 +94,12 @@ window.ambientOnOpen = async function(){
     }
     /* 主动消息（门控：关系/阶梯/每日上限/静默时段） */
     const favor = (typeof RP_WIRING !== "undefined" && RP_WIRING.favorOf) ? RP_WIRING.favorOf(CHAT.runId, CHAT.name) : 0;
+    /* 离线生活 + 来信信箱（纯规则零 LLM）：门控同 RP_AMBIENT，缺席够档就往信箱落 1-3 条便笺 */
+    try{
+      if(typeof RP_LETTERS !== "undefined" && RP_LETTERS.onOpen){
+        RP_LETTERS.onOpen(k, CHAT.runId, CHAT.name, now, favor, absence);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const el = RP_AMBIENT.eligibility(k, charKey, now, favor, absence);
     if(!el.ok || typeof RP_HB === "undefined" || typeof RP_NET === "undefined") return;
     const cfg = (typeof getCfg === "function") ? getCfg() : {};

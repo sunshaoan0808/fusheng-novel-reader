@@ -182,6 +182,52 @@ async function main(){
     near(s.layers.find(l=>l.emotion==='戒备').intensity,.469625);
     console.log('PROBE 第三轮注入:',third); console.log('PROBE 第三轮状态:',JSON.stringify(s));
   });
+  await test('moodOf 顶情绪映射5档且强度>=0.4才换档，全14键覆盖',()=>{
+    const E=context().RP_EMOTION;
+    assert.deepStrictEqual(plain(E.MOODS),['neutral','joy','tender','sad','angry']);
+    assert.deepStrictEqual(Object.keys(E.MOOD_MAP).sort(), plain(E.KEYS).sort());
+    const exp={平静:'neutral',愉悦:'joy',兴奋:'joy',感激:'joy',温柔:'tender',羞赧:'tender',
+      悲伤:'sad',失落:'sad',失望:'sad',忧虑:'sad',怀念:'sad',脆弱:'sad',愤怒:'angry',戒备:'angry'};
+    for(const [emo,mood] of Object.entries(exp)){
+      E.save('m',{layers:[layer(emo,.8)]}); assert.equal(E.moodOf('m'),mood,emo);
+    }
+    E.save('m',{layers:[layer('愤怒',.399),layer('温柔',.9)]}); assert.equal(E.moodOf('m'),'tender');
+    E.save('m',{layers:[layer('愤怒',.399)]}); assert.equal(E.moodOf('m'),'neutral');
+    E.save('m',{layers:[layer('愤怒',.4)]}); assert.equal(E.moodOf('m'),'angry');
+    E.save('m',{layers:[layer('愤怒',.39),layer('温柔',.38)]}); assert.equal(E.moodOf('m'),'neutral');
+    assert.equal(E.moodOf('missing'),'neutral');
+    assert.deepStrictEqual(plain(E.MOODS.map(m=>E.moodLabel(m))),['平静','愉悦','温柔','低落','愠怒']);
+    assert.equal(E.moodLabel('unknown'),'平静');
+  });
+  await test('分类/衰减落盘后通知重绘钩子；失败/超时迟到不误触',async()=>{
+    const ctx=context(), E=ctx.RP_EMOTION, seen=[];
+    ctx.__onEmotionChange=k=>seen.push(k);
+    E.save('a',{layers:[layer('平静',.8)],turn:0}); seen.length=0;
+    E.prepare('a'); assert.deepStrictEqual(seen,['a']);
+    await E.classify('a',[],{}, {complete:()=>'{"layers":[{"emotion":"愤怒","intensity":0.8}]}'});
+    assert.deepStrictEqual(seen,['a','a']); assert.equal(E.moodOf('a'),'angry');
+    seen.length=0;
+    await E.classify('a',[],{}, {complete:()=> '坏JSON'}); assert.equal(seen.length,0);
+    const d=deferred(); await E.classify('a',[],{}, {complete:()=>d.promise,timeoutMs:5});
+    d.resolve('{"layers":[{"emotion":"平静","intensity":1}]}'); await Promise.resolve();
+    assert.equal(seen.length,0); assert.equal(E.moodOf('a'),'angry');
+  });
+  await test('变脸 A 档接线：立绘 data-mood、名牌 moodtag、CSS 五档与异步钩子',()=>{
+    const ui=fs.readFileSync(`${WWW}/js/app_ui.js`,'utf8');
+    assert(ui.includes('function chatMoodNow'));
+    assert(ui.includes('RP_EMOTION.moodOf'));
+    assert(ui.includes('el.dataset.mood = mood'));
+    assert(ui.includes('data-mood="${esc(mood)}"') || ui.includes('class="moodtag" data-mood='));
+    assert(ui.includes('window.__onEmotionChange'));
+    assert(ui.includes('function refreshChatMood'));
+    assert(ui.indexOf('el.dataset.mood = mood') < ui.indexOf('if(el.dataset.url === url) return;'), '同URL也要更新情绪档');
+    const core=fs.readFileSync(`${WWW}/js/app_chat_core.js`,'utf8');
+    assert(core.includes('chatMoodTagHTML()'));
+    const css=fs.readFileSync(`${WWW}/ui42.css`,'utf8');
+    for(const m of ['neutral','joy','tender','sad','angry']) assert(css.includes(`.bgchar[data-mood="${m}"]`), `bgchar ${m}`);
+    assert(css.includes('.moodtag{') && css.includes('.moodtag[data-mood="angry"]'));
+    assert(/\.chatbg \.bgchar\{[\s\S]*?transition:opacity[\s\S]*?filter calc/.test(css), '立绘色调过渡');
+  });
   await test('负向情绪落入行动 + 卡片底线进分类器 (2026-12-16)',async()=>{
     const ctx=context(), E=ctx.RP_EMOTION;
     const f=E.format([layer('愤怒',.8,'被踩底线'),layer('戒备',.4)]);

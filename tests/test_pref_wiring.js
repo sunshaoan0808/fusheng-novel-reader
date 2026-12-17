@@ -19,7 +19,7 @@ t("index.html 先加载 rp/prefsignal.js，再加载 js/app_prefrank.js，最后
   idx('src="rp/prefsignal.js"') > 0 &&
   idx('src="js/app_prefrank.js"') > idx('src="rp/prefsignal.js"') &&
   idx('src="app.js"') > idx('src="js/app_prefrank.js"'));
-t("app_prefrank.js 有分段头编号 33", /^\/\* 浮生 · app 分段 33：/.test(ui));
+t("app_prefrank.js 有分段头编号 31", /^\/\* 浮生 · app 分段 31：/.test(ui));
 t("INDEX.md 列出 app_prefrank.js", read("js/INDEX.md").indexOf("`js/app_prefrank.js`") >= 0);
 
 /* 五类信号 */

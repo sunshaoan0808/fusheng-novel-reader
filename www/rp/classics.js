@@ -105,7 +105,52 @@ function buildPersonaText(pkgId, name){
   return personaTextFromCard(card);
 }
 
+/* 串门绑定只存来源身份，不复制角色卡或世界数据。成员名始终带来源，
+ * 同名主角不会被覆盖；持久绑定让重进群聊/读档后仍按原包取卡。 */
+var VISIT_KEY = "nd_crossbook_v1";
+function visitBindings(){
+  try{ return JSON.parse(localStorage.getItem(VISIT_KEY) || "{}") || {}; }catch(e){ return {}; }
+}
+function visitorFor(runId, member){
+  var m = visitBindings();
+  return Object.prototype.hasOwnProperty.call(m, runId) && m[runId] &&
+    Object.prototype.hasOwnProperty.call(m[runId], member) ? m[runId][member] : null;
+}
+function bindVisitor(pkgId, name, runId, hosts){
+  if(!isClassic(pkgId, name)) throw new Error("请先在经典收录架收录这位角色");
+  var pkg = DISTILL_PACKAGE.getPackage(pkgId);
+  if(!pkg || !DISTILL_PACKAGE.getCharacterCard(pkgId, name)) throw new Error("访客卡已失效，请先重新蒸馏");
+  if(!runId || runId === "distill_" + pkgId) throw new Error("请选择另一本书");
+  if(!Array.isArray(hosts) || hosts.length < 1 || hosts.length > 2 || new Set(hosts).size !== hosts.length)
+    throw new Error("请选择目标书的 1–2 位主角");
+  var m = visitBindings(), rows = Object.prototype.hasOwnProperty.call(m, runId) ? m[runId] : {};
+  m = Object.assign(Object.create(null), m);
+  rows = Object.assign(Object.create(null), rows);
+  var base = name + "（来自《" + (pkg.novel || "原书") + "》）", alias = base, i = 1;
+  while(hosts.indexOf(alias) >= 0 || (Object.prototype.hasOwnProperty.call(rows, alias) &&
+    (rows[alias].pkgId !== pkgId || rows[alias].name !== name))) alias = base + "·" + (++i);
+  rows[alias] = {pkgId:pkgId, name:name, novel:pkg.novel || "", worldRunId:runId};
+  m[runId] = rows;
+  localStorage.setItem(VISIT_KEY, JSON.stringify(m)); /* 写失败不建群，避免不可恢复的成员 */
+  return {member:alias, members:[alias].concat(hosts), worldRunId:runId};
+}
+/* 白名单：只注入实际存在的人格证据。世界书/场景/系统提示/原著剧情不得穿过世界门禁。 */
+function visitorCard(runId, member, source){
+  var rec = visitorFor(runId, member);
+  if(!rec) return null;
+  var fields = {}, src = (source && source.fields) || {};
+  PERSONA_KEYS.forEach(function(pair){
+    if(src[pair[0]] != null) fields[pair[0]] = src[pair[0]];
+  });
+  return {name:member, originName:rec.name, originPkgId:rec.pkgId, novel:rec.novel,
+    worldRunId:runId, fields:fields, description:(source && source.description) || "",
+    personality:(source && source.personality) || "", worldbook:[], scenario:"", greeting:"",
+    altGreetings:[], exampleDialogue:"", oocCorrections:[], visitor:true,
+    thin:!source || (!Object.keys(fields).length && !source.description && !source.personality)};
+}
+
 return {
+  visitorFor:visitorFor, bindVisitor:bindVisitor, visitorCard:visitorCard,
   isClassic: isClassic, toggle: toggle, list: list, removePackage: removePackage,
   tierOf: tierOf, canCollect: canCollect,
   persona: persona, setPersona: setPersona, clearPersona: clearPersona,

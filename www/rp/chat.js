@@ -561,7 +561,8 @@ function promptWorldbook(run, runId, card, name, gateCi){
   /* 用户自建条目排最前: normalizeAll 在全表无老式条目时不重排、按拼接序
    * 定 priority, 蒸馏/卡条目在场时则由 userLore 的高带 priority 保证优先;
    * 去重同题同文时也保留用户那份 (用户改过的为准)。 */
-  var all = userLore(runId, name).concat((run.worldbook || []), (card && card.worldbook) || []);
+  var visiting = !!(card && card.visitor);
+  var all = userLore(runId, name).concat((run.worldbook || []), visiting ? [] : ((card && card.worldbook) || []));
   var seen = {}, out = [];
   all.forEach(function(e){
     var k = (e && (e.title || "") + "￨" + (e.content || e.rules || "")).slice(0, 200);
@@ -1164,6 +1165,14 @@ function castMembersFor(runId){
 }
 
 function findCard(runId, name){
+  /* 带来源的访客别名只查原包，不许按目标书同名角色回落。 */
+  if(typeof ND_CLASSICS !== "undefined"){
+    var visit = ND_CLASSICS.visitorFor(runId, name);
+    if(visit){
+      var source = findCard("distill_" + visit.pkgId, visit.name);
+      return ND_CLASSICS.visitorCard(runId, name, source);
+    }
+  }
   var corrs = oocCorrectionsFor(runId, name);
   // 蒸馏包: runId 为 "distill_<pkgId>"
   if(runId && runId.indexOf("distill_") === 0 && typeof DISTILL_PACKAGE !== "undefined"){
@@ -1178,7 +1187,7 @@ function findCard(runId, name){
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var dcard = withCardOv(runId, {
           name: card.name,
-          fields: card._distill || {},
+          fields: card._distill || card.fields || {},
           description: card.description || "",
           personality: card.personality || "",
           greeting: (openings[0] && openings[0].text) || card.first_mes || "",
@@ -1680,6 +1689,14 @@ async function send(runId, name, text, opts){
         b.messages[0].content += "\n\n" + wsText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* ⑦ 世界如何看你：声望/传闻一行摘要注入（briefing；传闻文案优先于数值） */
+  try{
+    if(typeof RP_REPUTATION !== "undefined"){
+      var repText = RP_REPUTATION.renderPrompt(wsId, wsHint);
+      if(repText && b.messages.length && b.messages[0].role === "system")
+        b.messages[0].content += repText;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 2026-11-24 蒸馏全利用三期: 暗线与世界约束（未回收伏笔/原著冲突/
      世界观组/判词/当前段大纲/对照关系），此前只在书架页展示。 */
   var wlText = "";
@@ -1856,6 +1873,13 @@ async function send(runId, name, text, opts){
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
+  try{
+    if(typeof RP_REPUTATION !== "undefined"){
+      var rres = RP_REPUTATION.applyReply(wsId, reply, wsHint);
+      if(rres.changed && rres.clean !== reply) reply = rres.clean;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 的 ⟦时间/天气/地点⟧ 标记并从正文剥离 */
@@ -2263,6 +2287,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
+  var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
@@ -2281,6 +2306,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
   }, budget);
+  if(isVisitGroup && b.messages.length && b.messages[0].role === "system")
+    b.messages[0].content += "\n\n【串门·世界门禁】当前世界仅为《" + (run.novel || "目标书") + "》。带来源书名的是访客；保留其身份与性格，但原书世界规则、地理、势力、剧情和关系不自动成为本世界事实。访客不预知目标书剧情，不得把两书同名人物认作同一人；缺失的访客卡字段不编造。";
   // 注入"在场人物"简介, 替换 post-history 为群聊版
   var briefs = otherCards.map(function(c){ return RP_GROUP.memberBrief(c); }).join("\n");
   if(briefs) b.messages[0].content += "\n\n【在场人物】\n" + briefs;

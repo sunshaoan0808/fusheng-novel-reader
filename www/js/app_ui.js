@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 20：v42 界面层——聊天「人」的呈现（立绘背景、头像名牌、旁白/对白分排）、AI 提笔等待态
+/* 浮生 · app 分段 19：v42 界面层——聊天「人」的呈现（立绘背景、头像名牌、旁白/对白分排）、AI 提笔等待态
  * v42 新增（非迁移）。只提供渲染辅助函数，由 renderChat / twStart / paintChatBg 等在运行期调用；
  * 本文件载入期不调用任何其它分段里的东西（见 js/INDEX.md 加载规则）。 */
 
@@ -52,11 +52,45 @@ function avatarHTML(runId, name, cls){
   if(url) return `<div class="avatar ${cls || ""}"><img src="${esc(url)}" alt="" width="32" height="32" loading="lazy" decoding="async" onerror="this.remove()">${ch}</div>`;
   return `<div class="avatar ${cls || ""}">${ch}</div>`;
 }
+/* 情绪变脸 A 档：读当前聊天的情绪档（neutral/joy/tender/sad/angry）。群聊/穿越不分类、不显示。 */
+function chatMoodNow(){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode === "traverse" || CHAT.mode === "group") return "neutral";
+    if(typeof RP_EMOTION === "undefined" || typeof RP_EMOTION.moodOf !== "function") return "neutral";
+    const key = typeof chatHistKey === "function" ? chatHistKey() : "";
+    return RP_EMOTION.moodOf(key) || "neutral";
+  }catch(e){ return "neutral"; }
+}
+/* 名牌旁的小情绪标签：单聊可见；无立绘角色也有标签（优雅回落）。 */
+function chatMoodTagHTML(){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode === "traverse" || CHAT.mode === "group") return "";
+    const mood = chatMoodNow();
+    const label = (typeof RP_EMOTION !== "undefined" && typeof RP_EMOTION.moodLabel === "function") ? RP_EMOTION.moodLabel(mood) : mood;
+    return `<span class="moodtag" data-mood="${esc(mood)}">${esc(label)}</span>`;
+  }catch(e){ return ""; }
+}
+/* 情绪异步分类完成后的轻量重绘：更新已有标签 + 立绘 data-mood（不重建整页，防闪）。 */
+function refreshChatMood(){
+  const mood = chatMoodNow();
+  const label = (typeof RP_EMOTION !== "undefined" && typeof RP_EMOTION.moodLabel === "function") ? RP_EMOTION.moodLabel(mood) : mood;
+  try{
+    const tags = (typeof document !== "undefined" && document.querySelectorAll) ? document.querySelectorAll(".moodtag") : [];
+    for(const t of tags){ t.dataset.mood = mood; t.textContent = label; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof paintChatPortrait === "function") paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* AI 消息名牌：头像 + 名字（单聊/群聊/穿越都显示；穿越的「世界」用卷轴图标） */
 function chatWhoHTML(name){
   if(CHAT.mode === "traverse") return `<div class="who whoav"><span class="mav mav-ic" aria-hidden="true">${icon("scroll", 14)}</span><span class="mname">${esc(name)}</span></div>`;
   const rid = CHAT.runId;
-  return `<div class="who whoav">${chatAvatarHTML(rid, name)}<span class="seal" aria-hidden="true"></span><span class="mname">${esc(name)}</span></div>`;
+  return `<div class="who whoav">${chatAvatarHTML(rid, name)}<span class="seal" aria-hidden="true"></span><span class="mname">${esc(name)}</span>${chatMoodTagHTML()}</div>`;
+}
+if(typeof window !== "undefined"){
+  window.__onEmotionChange = function(key){
+    try{ if(typeof chatHistKey === "function" && key && key !== chatHistKey()) return; }catch(e){}
+    refreshChatMood();
+  };
 }
 
 /* ---------- v42-10 等待态：「X正在提笔…」 ----------
@@ -118,6 +152,9 @@ function paintChatPortrait(){
   const who = userWall ? null : chatPortraitWho();
   const p = who ? charPortrait(CHAT.runId, who) : null;
   const url = p ? p.url : "";
+  /* 情绪档挂 data-mood：即使立绘 URL 不变也要更新（异步分类后会再调一次）。无图角色也挂，靠名牌标签体现。 */
+  const mood = who ? chatMoodNow() : "neutral";
+  if(el.dataset.mood !== mood) el.dataset.mood = mood;
   if(el.dataset.url === url) return;
   el.dataset.url = url;
   const bg = el.parentNode;

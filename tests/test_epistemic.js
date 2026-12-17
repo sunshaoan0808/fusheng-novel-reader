@@ -5,7 +5,8 @@ function context(){
  const store=new Map(),c={console,setTimeout,clearTimeout,AbortController,localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))}};
  c.window=c;c.globalThis=c;c.CHAT={mode:'single',name:'林远'};c.getSceneText=()=> '客栈';c.getChapterIdx=()=>1;
  c.__DATA__={runs:{r1:{novel:'测试书',worldbook:[]}},rp_cards:{r1:[]}};vm.createContext(c);
- for(const f of ['epistemic','prompt','preset','traverse']) vm.runInContext(fs.readFileSync(`${WWW}/rp/${f}.js`,'utf8'),c);
+ /* PF-6 步骤1：epistemic.js 已并入 rp/emotion.js（同一分段），加载路径随之改，断言不变。 */
+ for(const f of ['emotion','prompt','preset','traverse']) vm.runInContext(fs.readFileSync(`${WWW}/rp/${f}.js`,'utf8'),c);
  vm.runInContext('globalThis.RP_PROMPT=RP_PROMPT;globalThis.RP_TRAVERSE=RP_TRAVERSE',c);return c;
 }
 const plain=v=>JSON.parse(JSON.stringify(v));
@@ -73,13 +74,42 @@ async function main(){
  });
  await test('接线唯一/群聊不接/3000行闸/查看转义',()=>{const c=context(),E=c.RP_EPISTEMIC;
  const plot=fs.readFileSync(`${WWW}/js/app_plotline.js`,'utf8');assert.equal((plot.match(/RP_EPISTEMIC.prepare\(/g)||[]).length,1);assert.equal((plot.match(/RP_EPISTEMIC.afterReply\(/g)||[]).length,1);assert(plot.includes('(!isGroup && typeof RP_EPISTEMIC'));assert(plot.includes('epistemicText: sendOpts.epistemicText'));
- assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/epistemic.js"/g)||[]).length,1);assert(fs.readFileSync(`${WWW}/app.js`,'utf8').split('\n').length<=3000);
+ /* PF-6 步骤1：epistemic.js 并入 emotion.js 后不再单独静态引入——
+   断言改为「宿主 rp/emotion.js 静态在位 + 不再有独立标签 + 该文件仍承载 RP_EPISTEMIC」，
+   功能类断言（接线唯一/3000行闸/查看转义）原样保留。 */
+ assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/emotion.js"/g)||[]).length,1);
+ assert.equal((fs.readFileSync(`${WWW}/index.html`,'utf8').match(/src="rp\/epistemic.js"/g)||[]).length,0);
+ assert(fs.readFileSync(`${WWW}/rp/emotion.js`,'utf8').includes('var RP_EPISTEMIC = (function(){'));assert(fs.readFileSync(`${WWW}/app.js`,'utf8').split('\n').length<=3000);
  E.save('a',{entries:[entry('knows','<img>')]});c.chatHistKey=()=> 'a';c.uiMessage=(title,html)=>{assert.equal(title,'认知图');assert(html.includes('&lt;img&gt;'));for(const tag of E.TAGS)assert(html.includes(tag));};E.show();
  });
  await test('传闻背叛序列探针：误标knows也降suspects，不先定罪',async()=>{const E=context().RP_EPISTEMIC;
  const history=[{role:'user',content:'听说赵明把你的秘密卖给仇家，但只是传闻。'},{role:'assistant',content:'我尚未见到证据，先查清楚。'},{role:'user',content:'酒客也这么说，没有人亲眼见到。'},{role:'assistant',content:'不能因传闻定罪。'}];
  await E.extract('rumor',history,{}, {complete:()=>result([entry('knows','赵明可能背叛',{source:'酒客传闻，未经证实'})])});
  const t=E.inject('rumor','林远');assert(t.includes('suspects'));assert(!t.includes('knows'));assert(t.includes('怀疑≠定罪'));console.log('PROBE 传闻背叛注入:',t);
+ });
+ await test('关系图双视图/中心当前角色/五标签分簇/concealing红边/点击来源',()=>{const c=context(),E=c.RP_EPISTEMIC;
+ E.save('a',{entries:[entry('knows','知道秘密',{source:'<b>亲历</b>'}),
+  entry('concealing','藏了信',{target:'赵明',source:'夜谈<b>'})]});
+ c.chatHistKey=()=> 'a';let html='';c.uiMessage=(title,h)=>{assert.equal(title,'认知图');html=h;};E.show();
+ assert(html.includes('<svg')&&html.includes('id="epiList"')&&html.includes('id="epiGraph"'));
+ assert(html.includes('>列表</button>')&&html.includes('>关系图</button>'));
+ assert(html.includes("switchView('list')")&&html.includes("switchView('graph')"));
+ assert(html.includes('>林远</text>'));
+ for(const t of E.TAGS)assert(html.includes(t));
+ assert(html.includes('#ef4444')&&html.includes('marker-end="url(#epiArrow)"'));
+ assert(html.includes('data-fact="藏了信"')&&html.includes('data-target="赵明"'));
+ assert(html.includes('data-source="&lt;b&gt;亲历&lt;/b&gt;"'));assert(!html.includes('<b>亲历</b>'));
+ assert(html.includes('对赵明'));
+ const els={epiList:{style:{}},epiGraph:{style:{}},epiTabList:{style:{}},epiTabGraph:{style:{}},epiSrc:{textContent:''}};
+ c.document={getElementById:id=>els[id]||null};
+ assert.equal(E.switchView('graph'),'graph');assert.equal(els.epiList.style.display,'none');assert.equal(els.epiGraph.style.display,'');
+ assert.equal(E.switchView('list'),'list');assert.equal(els.epiList.style.display,'');assert.equal(els.epiGraph.style.display,'none');
+ const attrs={'data-tag':'concealing','data-subject':'林远','data-fact':'藏了信','data-source':'夜谈<b>','data-target':'赵明'};
+ const line=E.nodeSource({getAttribute:k=>attrs[k]||''});
+ assert(line.includes('隐瞒')&&line.includes('对赵明')&&line.includes('来源：夜谈<b>'));
+ assert.equal(els.epiSrc.textContent,line);
+ E.save('b',{entries:[entry('knows','他人',{subject:'别人'})]});c.chatHistKey=()=> 'b';
+ let h2='';c.uiMessage=(t,h)=>{h2=h;};E.show();assert(h2.includes('当前角色暂无认知记录'));
  });
  console.log(`test_epistemic: ${pass} pass, ${fail} fail`);if(fail)process.exitCode=1;
 }main().catch(e=>{console.error(e);process.exitCode=1;});

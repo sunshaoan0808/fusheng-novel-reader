@@ -26,10 +26,12 @@ function extract(src, name){
 }
 const store = {};
 let denySaveWrites = false;
+let failOnKey = null; /* 分片④: 精确注入某个键写失败，验读档失败回滚 */
 const localStorage = {
   getItem: (k)=> (k in store ? store[k] : null),
   setItem: (k, v)=>{
     if(denySaveWrites && k.indexOf("nd_saves_") === 0) throw new Error("storage denied");
+    if(failOnKey && k === failOnKey) throw new Error("quota");
     store[k] = String(v);
   },
   removeItem: (k)=>{ delete store[k]; },
@@ -45,6 +47,7 @@ const ctx = {
   getHist: (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [],
   saveHist: (k, h)=>{ histDB[k] = JSON.parse(JSON.stringify(h)); },
   RP_MEM: {get: ()=>"MEMSTATE", save: ()=>{}},
+  RP_WIRING: {favorOf: ()=>0, setFavor: ()=>{}},
   getPlot: ()=>null,
   savePlot: (p)=>{ savedPlot = p; },
   prompt: (msg, def)=>{ promptCalls.push([msg, def]); return "测试存档"; },
@@ -63,11 +66,14 @@ const ctx = {
 };
 vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
+  "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
+  "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
   "savesKey","savesStoreGet","savesStoreSet","getSaves","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
 vm.runInContext("window.newSaveSlot = newSaveSlot; window.loadSaveSlot = loadSaveSlot; window.delSaveSlot = delSaveSlot; window.renameSaveSlot = renameSaveSlot;", ctx);
+vm.runInContext(extract(src, "worldlineCompare"), ctx);
 const E = (code)=>vm.runInContext(code, ctx);
 
 let pass = 0, fail = 0;
@@ -174,6 +180,112 @@ confirmHook = null;
 ctx.getHist = readHist;
 t("snapshot read failure aborts before confirmation", !confirmOnReadFailure);
 t("snapshot read failure uses toast", toasts.some(x=>x.indexOf("聊天记录读取失败") >= 0 && x.indexOf("自动备份已中止") >= 0));
+
+/* ===== 分片④: 平行世界线状态随存档恢复 + 旧档回落提示 + 写失败回滚 ===== */
+const K = "nd_chat_r1_阿绫";
+const EK = "nd_emotion_v1:" + K, PK = "nd_epistemic_v1:" + K, WK = "nd_worldsim_" + K;
+const setWl = (emo, epi, ws, bond, life)=>{
+  store[EK] = JSON.stringify(emo);
+  store[PK] = JSON.stringify(epi);
+  store[WK] = JSON.stringify(ws);
+  store["nd_bonds_v1"] = JSON.stringify({r1: bond, other: [{a:"X",b:"Y"}]});
+  store["nd_lifesim_v1"] = JSON.stringify({[K]: life, other: {traces:{z:1}}});
+};
+const readWl = ()=>({
+  emo: JSON.parse(store[EK] || "null"), epi: JSON.parse(store[PK] || "null"),
+  ws: JSON.parse(store[WK] || "null"), bonds: JSON.parse(store["nd_bonds_v1"] || "null"),
+  life: JSON.parse(store["nd_lifesim_v1"] || "null")
+});
+
+E(`saveHist("${K}", [{role:"user",content:"存档线消息"}])`);
+setWl({mood:"旧情绪"}, {entries:[{fact:"旧认知"}]}, {day:1}, [{text:"旧羁绊"}], {traces:{阿绫:{text:"旧扑空"}}});
+ctx.uiPrompt = async ()=>"含世界线存档";
+await E("newSaveSlot()");
+const wlSlot = E("getSaves()").find(x=>x.name === "含世界线存档");
+t("新存档含五键世界线快照(v:1)", !!(wlSlot && wlSlot.single && wlSlot.single.wl
+  && wlSlot.single.wl.v === 1 && wlSlot.single.wl.emotion.mood === "旧情绪"
+  && wlSlot.single.wl.epistemic.entries[0].fact === "旧认知"
+  && wlSlot.single.wl.worldsim.day === 1
+  && wlSlot.single.wl.bonds[0].text === "旧羁绊"
+  && wlSlot.single.wl.lifesim.traces["阿绫"].text === "旧扑空"));
+
+/* 当前线推进到未来：读档应把五键一并拉回存档点，且保留他线槽 */
+setWl({mood:"未来情绪"}, {entries:[{fact:"未来认知"}]}, {day:9}, [{text:"未来羁绊"}], {traces:{阿绫:{text:"未来扑空"}}});
+E(`saveHist("${K}", [{role:"user",content:"当前未来消息"}])`);
+confirmHook = ()=>true;
+await E(`loadSaveSlot(${wlSlot.id})`);
+confirmHook = null;
+let cur = readWl();
+t("读档恢复情绪/认知/世界模拟", cur.emo.mood === "旧情绪" && cur.epi.entries[0].fact === "旧认知" && cur.ws.day === 1);
+t("读档恢复羁绊/生活痕迹本线槽并保留他线",
+  cur.bonds.r1[0].text === "旧羁绊" && cur.bonds.other[0].a === "X"
+  && cur.life[K].traces["阿绫"].text === "旧扑空" && cur.life.other.traces.z === 1);
+t("读档恢复历史", E(`getHist("${K}")`)[0].content === "存档线消息");
+
+/* 旧存档无 single.wl：保留当前五键，确认文案仿 legacyNote 明确提示 */
+const savesNow = E("getSaves()");
+savesNow.push({id: 777777, name: "旧世界线存档", ts: 777777, parentId: null,
+  history: [{role:"user",content:"旧档消息"}],
+  single: {favor: 5, relations: [], world: null, scene: "", stage: null}, plot: null});
+store["nd_saves_" + K] = JSON.stringify(savesNow);
+setWl({mood:"当前线情绪"}, {entries:[{fact:"当前认知"}]}, {day:5}, [{text:"当前羁绊"}], {traces:{阿绫:{text:"当前扑空"}}});
+confirmText = "";
+confirmHook = (msg)=>{ confirmText = msg; return true; };
+await E("loadSaveSlot(777777)");
+confirmHook = null;
+cur = readWl();
+t("旧存档缺wl保留当前五键", cur.emo.mood === "当前线情绪" && cur.ws.day === 5
+  && cur.bonds.r1[0].text === "当前羁绊" && cur.life[K].traces["阿绫"].text === "当前扑空");
+t("旧存档确认文案提示保留当前值", confirmText.indexOf("旧存档未包含情绪") >= 0 && confirmText.indexOf("保留当前值") >= 0);
+
+/* 五键写入中途失败：全部回滚、历史未动、撤销自动备份、明确提示不留半状态 */
+const savesNow2 = E("getSaves()");
+savesNow2.push({id: 888888, name: "带世界线存档", ts: 888888, parentId: null,
+  history: [{role:"user",content:"不应加载"}],
+  single: {favor: 9, relations: [], world: null, scene: "", stage: null,
+    wl: {v:1, emotion:{mood:"旧情绪"}, epistemic:{entries:[{fact:"旧认知"}]},
+      worldsim:{day:1}, bonds:[{text:"旧羁绊"}], lifesim:{traces:{阿绫:{text:"旧扑空"}}}}}, plot: null});
+store["nd_saves_" + K] = JSON.stringify(savesNow2);
+const savesBeforeFail = JSON.stringify(E("getSaves()"));
+const histBeforeFail = JSON.stringify(E(`getHist("${K}")`));
+alerts.length = 0;
+failOnKey = "nd_bonds_v1";
+confirmHook = ()=>true;
+await E("loadSaveSlot(888888)");
+confirmHook = null;
+failOnKey = null;
+cur = readWl();
+t("读档wl写失败五键回滚到当前值", cur.emo.mood === "当前线情绪" && cur.epi.entries[0].fact === "当前认知"
+  && cur.ws.day === 5 && cur.bonds.r1[0].text === "当前羁绊" && cur.life[K].traces["阿绫"].text === "当前扑空");
+t("读档wl写失败历史未动", JSON.stringify(E(`getHist("${K}")`)) === histBeforeFail);
+t("读档wl写失败撤销本次自动备份", JSON.stringify(E("getSaves()")) === savesBeforeFail);
+t("读档wl写失败明确提示已回滚不留半状态",
+  alerts.some(x=>x.indexOf("世界线状态恢复失败") >= 0 && x.indexOf("已回滚") >= 0 && x.indexOf("未留下半状态") >= 0));
+
+/* 世界线对比卡（纯规则）：分叉点/消息条数差/好感差/关键记忆差异 */
+ctx.__s = {id: 999999, name: "对比样本", history: [
+  {role:"user",content:"共同第一条"},{role:"assistant",content:"旧分支回答"}],
+  single: {favor: 30}, mem: {short: [{pin:true, fact:"旧约定"}]}};
+ctx.__curH = [{role:"user",content:"共同第一条"},{role:"assistant",content:"当前分支回答"},{role:"user",content:"多出来一条"}];
+ctx.__curMem = {short: [{pin:true, fact:"新约定"}]};
+const d = E("worldlineDiff(__s, __curH, 60, __curMem)");
+t("对比卡分叉点摘要", d.fork.diverged && d.fork.index === 1
+  && d.fork.saveMsg.indexOf("旧分支回答") >= 0 && d.fork.curMsg.indexOf("当前分支回答") >= 0);
+t("对比卡消息条数差", d.count.save === 2 && d.count.cur === 3 && d.count.diff === 1);
+t("对比卡好感差", d.favor.save === 30 && d.favor.cur === 60 && d.favor.diff === 30);
+t("对比卡关键记忆差异", d.mem.onlySave.indexOf("旧约定") >= 0 && d.mem.onlyCur.indexOf("新约定") >= 0);
+const cardHtml = E("worldlineCardHtml(__s, worldlineDiff(__s, __curH, 60, __curMem))");
+t("对比卡渲染包含四项", ["分叉点", "消息条数", "好感", "关键记忆差异"].every(x=>cardHtml.indexOf(x) >= 0));
+t("存档列表有对比当前线入口", /onclick="worldlineCompare\(/.test(src) && /对比当前线/.test(src));
+alerts.length = 0;
+const cmpSaves = E("getSaves()");
+cmpSaves.push({id: 999999, name: "对比样本", ts: 1, parentId: null, history: ctx.__s.history,
+  single: ctx.__s.single, mem: ctx.__s.mem, plot: null});
+store["nd_saves_" + K] = JSON.stringify(cmpSaves);
+ctx.getHist = ()=>ctx.__curH;
+await E("worldlineCompare(999999)");
+ctx.getHist = (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [];
+t("worldlineCompare 打开对比卡", alerts.some(x=>x.indexOf("世界线对比") >= 0 && x.indexOf("分叉点") >= 0));
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

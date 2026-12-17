@@ -1,4 +1,4 @@
-/* 浮生 · app 分段 13：上下文用量条、世界模拟 HUD/编辑器、消息评分、剧情选项卡
+/* 浮生 · app 分段 12：上下文用量条、世界模拟 HUD/编辑器、消息评分、剧情选项卡
  * v41 从 app.js 原样迁出（原 app.js 第 3590–3822 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
@@ -107,7 +107,10 @@ function renderSimBar(){
   /* Tier1 接线：立绘舞台 chips（在场角色+当前表情，随世界模拟条一起沉浸显隐） */
   var stageChip = "";
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.stageHTML) stageChip = RP_WIRING.stageHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + `<span class="simgo">›</span>`;
+  /* ⑦ 世界如何看你：声望/传闻 chip（挂现有世界状态条，点开 repEditor） */
+  var repChip = "";
+  try{ if(typeof RP_REPUTATION!=="undefined" && RP_REPUTATION.briefHTML) repChip = RP_REPUTATION.briefHTML(simChatKey(), simHint()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + repChip + `<span class="simgo">›</span>`;
 }
 /* 入戏横幅（2026-11-25 ScenePlay 打包）：开启时在模拟条下方挂一条
  * 场景横幅（当前场景 brief + 模式说明）。迟创建元素自管显隐：
@@ -225,6 +228,31 @@ window.wsAddPlace = ()=>{
   const el = document.getElementById("ws_newplace");
   const name = (el.value||"").trim(); if(!name) return;
   RP_WORLDSIM.addPlace(simChatKey(), name, "", "", simHint()); simEditor();
+};
+/* ============ ⑦ 世界如何看你（声望/传闻面板，世界状态条噪声 chip 入口） ============ */
+window.repEditor = ()=>{
+  if(typeof RP_REPUTATION==="undefined"){ rpToast("声望模块未加载"); return; }
+  const key = simChatKey();
+  const st = RP_REPUTATION.ensure(key);
+  const tier = RP_REPUTATION.tierOf(st.rep);
+  __backAction = ()=>showChat();
+  document.body.classList.remove("chatmode","immersive"); /* 与 simEditor 同口径：切页清 immersive 不留残 */
+  titleEl.innerHTML = icon("star") + " 名声与传闻"; subEl.textContent = "";
+  view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>
+  <div class="card"><h3>${icon("star",16)} 世界如何看你</h3>
+    <div class="kv" style="font-size:calc(17px * var(--fs));margin-bottom:8px">当前档位：${esc(tier.name)}</div>
+    <div class="btnrow">
+      <button class="btn ghost" style="white-space:nowrap" onclick="repAdjust(1)">+1 名声</button>
+      <button class="btn ghost" style="white-space:nowrap" onclick="repAdjust(-1)">-1 名声</button>
+    </div>
+    <div class="hint">底账数值不外显：给 AI 的摘要优先展示档位与最近传闻文案。AI 也可在回复中用 ⟦声望+1⟧ / ⟦传闻=一句话⟧ 标记调整（单轮限幅）。</div></div>
+  <div class="card"><h3>最近传闻（最多 3 条）</h3>
+    ${(st.rumors||[]).slice().reverse().map(function(r){ return '<div class="kvline">「' + esc(r.text) + '」</div>'; }).join("") || '<div class="meta">尚无传闻。好感大幅变动或 AI 标记会在这里留下坊间流言。</div>'}
+  </div>`;
+};
+window.repAdjust = (d)=>{
+  try{ RP_REPUTATION.applyDelta(simChatKey(), parseInt(d,10) || 0, {manual:true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  repEditor();
 };
 /* ============ 单条消息评分 (对标 Talkie RatingFeedback, 本地存档) ============ */
 window.rateMsg = (idx, v)=>{

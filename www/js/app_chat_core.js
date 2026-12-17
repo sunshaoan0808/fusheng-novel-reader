@@ -544,7 +544,7 @@ layer.style.filter = wallFilterCSS(r.opts || {});
 clearBarColors();
 /* 渐变背景不叠立绘：清掉上一张图背景留下的立绘层，免得切过来还挂着 */
 try{ const cel = document.getElementById("chatbgchar");
-if(cel){ cel.dataset.url = ""; cel.style.backgroundImage = ""; cel.classList.remove("on");
+if(cel){ cel.dataset.url = ""; cel.dataset.mood = "neutral"; cel.style.backgroundImage = ""; cel.classList.remove("on");
 const bg = cel.parentNode; if(bg && bg.classList) bg.classList.remove("has-por"); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return;
 }
@@ -909,7 +909,7 @@ ${chatBgHTML()}
 <div class="chathead" id="chathead">
 <button class="backbtn" onclick="exitChat()">‹</button>
 ${avatarHTML(CHAT.runId, CHAT.name)}
-<div class="chead-main"><div class="cname">${esc(CHAT.name)}<span class="aimark">AI</span></div>
+<div class="chead-main"><div class="cname">${esc(CHAT.name)}<span class="aimark">AI</span>${typeof chatMoodTagHTML==="function"?chatMoodTagHTML():""}</div>
 <div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",16)} ${memN}条记忆</span>›</button></div></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
@@ -971,6 +971,7 @@ renderChat(true, {deferScroll:true}); /* 首屏新 #chatlog 必在底部：显�
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */
+try{ if(typeof RP_LETTERS !== "undefined" && RP_LETTERS.mountHead) RP_LETTERS.mountHead(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 来信信箱：单聊顶栏信封入口+未读数 */
 /* 仅视觉首屏完成后再写偏好与检查主动消息，避免非视觉副作用占首帧主线程。 */
 const __afterChatPaint = (fn)=>{
   if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(()=>{ try{ fn(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }));
