@@ -116,6 +116,7 @@ jobs:
           DEBUG: ${{ inputs.debug == true && '1' || '0' }}
           OVERRIDE_VCODE: ${{ inputs.vcode }}
           PACKAGE_SUFFIX: ${{ inputs.suffix }}
+          DEV_PROXY_TOKEN: ${{ secrets.DEV_PROXY_TOKEN }}
         run: |
           set -euo pipefail
           if [ -n "${OVERRIDE_VCODE:-}" ]; then
