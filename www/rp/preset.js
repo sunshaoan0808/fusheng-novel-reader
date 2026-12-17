@@ -712,6 +712,74 @@ function balanceFences(t){
     return line;
   }).join("\n");
 }
+/* 2026-12-17 状态栏兜底: 模型偶发把 :::newspaper 的 | ✦ 分隔符写丢或改成多个 #，
+ * 严格正则不命中时原串会裸奔成普通文字。识别到这类行后按宽松规则拆字段,
+ * 输出彩色状态栏卡片(所有文本 HTML 转义), 不修改历史原文。 */
+var NP_CANON_RE = /^\s*:::\s*newspaper\s+[^|｜#\/\n]+\s*[|｜]\s*[^|｜#\/\n]+\s*[|｜]\s*[^#\/\n]+\s*\/\s*[^#\n]+\s*#[^#\n]+#[^#\n]+#[^#✦✧\n]+[✦✧][\s\S]*?:::\s*$/i;
+function _fbEsc(v){
+  return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+function _fbTrim(v){ return String(v == null ? "" : v).replace(/^[\s:：]+|[\s:：]+$/g,"").trim(); }
+function _fbParse(line){
+  var raw = String(line || "").trim();
+  var s = raw.replace(/^\s*:::\s*/,"").replace(/^\s*newspaper\b/i,"").replace(/\s*:::\s*$/,"").trim();
+  if(!s) return null;
+  var slash = s.indexOf("/"); if(slash < 0) slash = s.indexOf("／");
+  if(slash < 0) return null;
+  var left = s.slice(0, slash), right = s.slice(slash + 1);
+  var date = "", week = "", time = "";
+  var dm = left.match(/(?:\d{1,4}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日?/);
+  if(dm){ date = dm[0].trim(); left = left.replace(dm[0], " "); }
+  var wm = left.match(/(?:星期|周)[一二三四五六日天]/);
+  if(wm){ week = wm[0]; left = left.replace(wm[0], " "); }
+  var tm = left.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+  if(tm){ time = tm[1] + ":" + tm[2]; left = left.replace(tm[0], " "); }
+  var lp = left.split(/[|｜\s]+/).filter(Boolean);
+  if(!date && lp.length) date = lp.shift();
+  if(!week && lp.length) week = lp.shift();
+  if(!time && lp.length) time = lp.shift();
+  var parts = right.split(/[#＃]+/).map(_fbTrim).filter(Boolean);
+  if(parts.length < 2) return null;
+  var role = parts.shift(), title = parts.shift();
+  var rest = parts, last = rest.length ? rest.pop() : "", quote = rest.join("；");
+  var place = last, weather = "";
+  var sm = last.split(/[✦✧]/);
+  if(sm.length >= 2){ place = sm.shift().trim(); weather = sm.join("✦").trim(); }
+  else {
+    var wm2 = last.match(/^(.*?)((?:今|令|转)?(?:晴|阴|雨|雪|云|风|雾|暖|凉|寒|热|湿).*)$/);
+    if(wm2 && wm2[1].trim()){ place = wm2[1].trim(); weather = wm2[2].trim(); }
+  }
+  if(!title || !role) return null;
+  return {date:date, week:week, time:time, role:role, title:title, quote:quote, place:place, weather:weather};
+}
+function _fbHTML(o){
+  return '<div class="np-fb-status">'
+    + '<div class="np-fb-strip"><i></i><i></i><i></i><i></i><i></i><i></i></div>'
+    + '<div class="np-fb-head"><span class="np-fb-date">' + _fbEsc([o.date, o.week].filter(Boolean).join(" · ")) + '</span>'
+    + '<span class="np-fb-time">' + _fbEsc(o.time) + '</span></div>'
+    + '<div class="np-fb-title">' + _fbEsc(o.title) + '</div>'
+    + '<div class="np-fb-role">' + _fbEsc(o.role) + '</div>'
+    + (o.quote ? '<div class="np-fb-quote">“' + _fbEsc(o.quote) + '”</div>' : '')
+    + '<div class="np-fb-foot">' + (o.place ? '<span>' + _fbEsc(o.place) + '</span>' : '')
+    + (o.weather ? '<span>' + _fbEsc(o.weather) + '</span>' : '') + '</div></div>';
+}
+function applyNewspaperFallback(text, out){
+  var s = String(text == null ? "" : text);
+  if(!/newspaper/i.test(s)) return s;
+  var lines = s.split("\n"), changed = false;
+  for(var i = 0; i < lines.length; i++){
+    var ln = lines[i];
+    if(!/^\s*(?:::?\s*)?newspaper\b/i.test(ln)) continue;
+    if(NP_CANON_RE.test(ln)) continue;
+    var o = _fbParse(ln);
+    if(!o) continue;
+    var idx = out.blocks.length;
+    out.blocks.push(_fbHTML(o));
+    lines[i] = "@@STREG" + idx + "@@";
+    changed = true;
+  }
+  return changed ? lines.join("\n") : s;
+}
 function balanceTags(text){
   var s = balanceFences(String(text == null ? "" : text));
   if(s.indexOf("<") < 0) return s;
@@ -847,7 +915,10 @@ function stripLeftoverHTMLTags(t){
 
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
-  if(!Array.isArray(scripts)) return out;
+  if(!Array.isArray(scripts)){
+    if(role === "assistant") out.text = applyNewspaperFallback(out.text, out);
+    return out;
+  }
   var depth = (opts && typeof opts.depth === "number") ? opts.depth : 0;
   var list = [];
   for(var i = 0; i < scripts.length; i++){
@@ -860,6 +931,7 @@ function applyDisplay(text, role, scripts, opts){
     if(role === "assistant"){
       t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
       out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+      out.text = applyNewspaperFallback(out.text, out);
     }
     return out;
   }
@@ -885,6 +957,7 @@ function applyDisplay(text, role, scripts, opts){
   if(role === "assistant"){
     t = t.replace(/<\s*\/?\s*(?:content|摘要|我的续写|片尾)(?=[\s\/>])[^>]*>/gi, "");
     out.text = stripLeftoverHTMLTags(extractRawBlocks(t, out));
+    out.text = applyNewspaperFallback(out.text, out);
   }
   return out;
 }
