@@ -33,7 +33,7 @@ const ctx = { console };
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/escutil.js", "utf8"), ctx);
 vm.runInContext("var esc = escH;", ctx);
-["parseOptCard", "parseSuotCard", "parsePlainOptCard", "parseRoleplayCard", "parseAnyOptCard",
+["parseOptCard", "parseSuotCard", "parsePlainOptCard", "parseRoleplayCard", "roleplayOptIssue", "parseAnyOptCard",
  "optShuffleApplyContent", "optCardHTML"].forEach((n) => {
   const s = extract(appSrc, n);
   vm.runInContext(s, ctx);
@@ -50,6 +50,7 @@ if(em && cnm && mm){
   vm.runInContext(extract(chatSrc, "optCardsInstr"), ctx);
 }
 vm.runInContext(extract(plotSrc, "optShuffleMessages"), ctx);
+vm.runInContext(extract(plotSrc, "optRepairMessages"), ctx);
 
 const E = (code) => vm.runInContext(code, ctx);
 const P = (s) => E(`parseOptCard(${JSON.stringify(s)})`);
@@ -181,6 +182,19 @@ t("roleplay 成人向换一批保留开关", rpAdultMsgs[1].content.indexOf("情
 
 const rpUnclosedSummary = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n```\n甲: 动作一\n乙: 动作二\n```\n\n<摘要> 写一段摘要 </摘要>\n\n<p><span style=\"display:block\">尾巴</span></p>")})`);
 t("roleplay 未闭合时在代码围栏/摘要处止步, 不吞摘要", rpUnclosedSummary && rpUnclosedSummary.options.length === 2 && rpUnclosedSummary.options[1] === "动作二" && rpUnclosedSummary.full.indexOf("<摘要>") < 0);
+const rpEvilMark = E2(`parseRoleplayCard(${JSON.stringify("<roleplay_options>\n```\n栽赃张叔: 我沉下脸把包里的东西塞到他手里。\n甲: 我端起碗喝了一口。\n乙: 我转身出门。\n丙: 我问夏文嘉昨晚的事。\n【邪恶】栽赃: 我故意说东西是张叔拿的。\n```\n</roleplay_options>")})`);
+t("roleplay 邪恶标记计数并剥离标题前缀", rpEvilMark && rpEvilMark.evilCount === 1 && rpEvilMark.titles[4] === "栽赃");
+const rpIssueOk = E2(`roleplayOptIssue({options: ["一".repeat(30), "二".repeat(30), "三".repeat(30), "四".repeat(30)], evilCount: 1})`);
+const rpIssueCount = E2(`roleplayOptIssue({options: ["一".repeat(30), "二".repeat(30), "三".repeat(30)], evilCount: 1})`);
+const rpIssueLen = E2(`roleplayOptIssue({options: ["一".repeat(10), "二".repeat(10), "三".repeat(10), "四".repeat(10)], evilCount: 1})`);
+const rpIssueEvil = E2(`roleplayOptIssue({options: ["一".repeat(30), "二".repeat(30), "三".repeat(30), "四".repeat(30)], evilCount: 0})`);
+t("roleplay 质量门缺失/数量/字数/邪恶可判定", E2(`roleplayOptIssue(null)`) === "missing" && rpIssueOk === "" && rpIssueCount === "count" && rpIssueLen === "length" && rpIssueEvil === "evil");
+const rpRepairMsgs = E2(`optRepairMessages("正文。", "旧选项块", "evil", 4, "none", false)`);
+t("roleplay 修复消息含原因与重写指令", rpRepairMsgs[1].content.indexOf("上一版选项块不合规") >= 0 && rpRepairMsgs[1].content.indexOf("没有恰好 1 个") >= 0 && rpRepairMsgs[1].content.indexOf("【邪恶】") >= 0 && rpRepairMsgs[1].content.indexOf("只输出选项块本身") >= 0);
+const rpRepairMissing = E2(`optRepairMessages("正文。", "", "missing", 4, "none", false)`);
+t("roleplay 修复消息缺块走补上分支", rpRepairMissing[1].content.indexOf("上一版没有选项块") >= 0 && rpRepairMissing[1].content.indexOf("补上") >= 0);
+const rpMarkInstr = E2(`optCardsInstr(4, "none", "roleplay")`);
+t("roleplay 指令要求邪恶标题标记", rpMarkInstr.indexOf("【邪恶】") >= 0 && rpMarkInstr.indexOf("邪恶响应") >= 0);
 const rpMsgs = E2(`optShuffleMessages("正文。", 4, "none", [], "roleplay")`);
 t("roleplay 换一批保留协议", rpMsgs[1].content.indexOf("<roleplay_options>") >= 0);
 

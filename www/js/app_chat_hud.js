@@ -424,7 +424,7 @@ function parseRoleplayCard(text){
   if(!m) return null;
   var block = String(m[1]);
   var lines = block.split(/\r?\n/);
-  var opts = [], titles = [], fences = 0, cursor = 0, blockEnd = block.length;
+  var opts = [], titles = [], fences = 0, cursor = 0, blockEnd = block.length, evilCount = 0;
   for(var i = 0; i < lines.length; i++){
     var rawLine = lines[i], lineStart = cursor;
     cursor += rawLine.length + 1;
@@ -435,8 +435,9 @@ function parseRoleplayCard(text){
     if(/^</.test(ln)){ blockEnd = lineStart; break; }
     var mm = ln.match(/^(.+?)[:：]\s*(.+)$/);
     if(!mm) continue;
-    var title = String(mm[1] || "").replace(/\*\*/g, "")
-      .replace(/^(?:【[^】]+】\s*)+/, "").replace(/<user>/gi, "我").trim();
+    var rawTitle = String(mm[1] || "").replace(/\*\*/g, "").trim();
+    if(/^(?:【邪恶】|【邪恶响应】|😈)/.test(rawTitle)) evilCount++;
+    var title = rawTitle.replace(/^(?:【[^】]+】\s*)+/, "").replace(/^😈\s*/, "").replace(/<user>/gi, "我").trim();
     if(!title) title = "邪恶响应";
     var content = String(mm[2] || "").replace(/\*\*/g, "").trim()
       .replace(/^\$\{([\s\S]*)\}$/, "$1")
@@ -449,7 +450,18 @@ function parseRoleplayCard(text){
   if(opts.length < 2) return null;
   var full = /<\/roleplay_options>/i.test(m[0]) ? m[0]
     : str.slice(m.index, m.index + (m[0].length - block.length) + blockEnd);
-  return {intro: "", options: opts, titles: titles, tips: "", full: full};
+  return {intro: "", options: opts, titles: titles, tips: "", full: full, evilCount: evilCount};
+}
+/* roleplay 包选项质量门：缺失/数量/字数/邪恶标记任一不合格 → 返回原因码，后台补生成或重写一次。 */
+function roleplayOptIssue(card){
+  if(!card || !card.options || !card.options.length) return "missing";
+  var n = card.options.length;
+  if(n < 4 || n > 6) return "count";
+  var sum = 0;
+  for(var i = 0; i < n; i++) sum += String(card.options[i] || "").length;
+  if(sum < 100 || sum > 200) return "length";
+  if((card.evilCount || 0) !== 1) return "evil";
+  return "";
 }
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)

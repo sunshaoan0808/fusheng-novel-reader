@@ -941,6 +941,45 @@ async function supplementOptCards(k, mid, replyText, count, mood, pack, evilAdul
     if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
   }catch(e){ /* 静默：补生成失败不影响正文 */ }
 }
+/* 2026-12-17 roleplay 选项质量兜底：缺失/数量/字数/邪恶标记不合格时,
+ * 只让模型重写或补上选项块一次; 成功则替换/追加并重渲, 失败静默保留原文。 */
+function optRepairMessages(reply, oldFull, issue, count, mood, evilAdult){
+  var instr = (typeof optCardsInstr === "function") ? optCardsInstr(count, mood, "roleplay", evilAdult)
+    : "在末尾用 <roleplay_options> 输出 4-6 个选项。";
+  var tail = String(reply || "");
+  if(tail.length > 1500) tail = tail.slice(-1500);
+  var why = {missing: "正文缺少选项块", count: "选项数量不是 4-6 个", length: "选项内容合计不在 100-200 字", evil: "没有恰好 1 个以【邪恶】开头的邪恶响应"}[issue] || issue;
+  return [
+    {role: "system", content: "你只输出合规的剧情选项块，不续写正文，不解释。"},
+    {role: "user", content: "下面是已经写完的剧情：\n\n" + tail + "\n\n"
+      + (oldFull ? "上一版选项块不合规：\n" + oldFull + "\n\n原因：" + why + "。请重写并替换它。" : "上一版没有选项块（" + why + "）。请在末尾补上选项块。")
+      + "\n" + instr + "\n只输出选项块本身。"}
+  ];
+}
+async function repairRoleplayOptCards(k, mid, replyText, count, mood, evilAdult){
+  try{
+    if(!mid || !replyText || typeof RP_NET === "undefined" || !RP_NET.complete) return;
+    var cur = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(replyText) : null;
+    var issue = (typeof roleplayOptIssue === "function") ? roleplayOptIssue(cur) : "";
+    if(!issue) return;
+    var cfg = (typeof getCfg === "function") ? getCfg() : {};
+    var r = await RP_NET.complete(cfg, optRepairMessages(replyText, cur ? cur.full : "", issue, count, mood, evilAdult), 0.7, null,
+      {maxTokens: 1800, tag: "optfix"});
+    var nc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(r) : null;
+    if(!nc || !nc.options || nc.options.length < 2) return;
+    var h = (typeof getHistSafe === "function") ? getHistSafe(k) : [];
+    var m = null;
+    for(var i = 0; i < h.length; i++) if(h[i] && h[i].mid === mid){ m = h[i]; break; }
+    if(!m || m.role !== "assistant") return;
+    if(cur && cur.full && String(m.content || "").indexOf(cur.full) >= 0){
+      m.content = String(m.content).replace(cur.full, String(nc.full || "").trim());
+    } else {
+      m.content = String(m.content || "").replace(/\s+$/, "") + "\n\n" + String(nc.full || "").trim();
+    }
+    if(typeof saveHist === "function") saveHist(k, h);
+    if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function") renderChat();
+  }catch(e){ console.warn('[fusheng] optfix', e && e.message || e); }
+}
 /* 2026-12-16: 情绪主体对应的角色卡(单聊=CHAT.name; 穿越=该 NPC 的书内卡) */
 function emoSubjectCard(subject){
   try{
@@ -1380,6 +1419,15 @@ try{
     }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 2026-12-17 roleplay 选项质量兜底：回复落盘后校验，缺失/不合规时后台重写一次 */
+try{
+  if(sendOpts.optCards && sendOpts.optPack === "roleplay" && r && !r.aborted && !r.failed){
+    const _laRP = r.history && r.history[r.history.length - 1];
+    if(_laRP && _laRP.role === "assistant" && !_laRP.ghost){
+      repairRoleplayOptCards(k, _laRP.mid, _laRP.content, sendOpts.optCount, sendOpts.optMood || "none", !!sendOpts.optEvilAdult);
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 前台决策点：节点推进判定之后再查——本轮回复若没带选项块，后台补一轮（失败静默，
  * 不阻塞正文）。只补「生成时那个决策点仍在等待」的轮次：节点已推进说明这条回复是
  * 对玩家选择的收束，选项该等下一轮新节点呈现时再出，避免拿旧节点上下文硬凑。 */
@@ -1389,6 +1437,7 @@ try{
     const _la = r.history && r.history[r.history.length - 1];
     if(_dn1 && _dn1.id === __decNodeId
       && _la && _la.role === "assistant" && !_la.ghost
+      && (sendOpts.optPack || "native") !== "roleplay"
       && !(typeof parseAnyOptCard === "function" && parseAnyOptCard(_la.content))){
       supplementOptCards(k, _la.mid, _la.content, 3, sendOpts.optMood || "none", sendOpts.optPack || "native", !!sendOpts.optEvilAdult);
     }
