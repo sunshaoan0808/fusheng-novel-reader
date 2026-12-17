@@ -10,6 +10,21 @@ const __navGone = ()=> (typeof __navStale === "function") && __navStale(__navAt)
 /* 群成员可能跨 run：开群前确保全量 run 数据就绪（失败有兜底，不阻断） */
 try{ await RP_LAZY.ensureAllRuns(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__navGone()) return;
+  var visitingGroup = typeof ND_CLASSICS !== "undefined" && (CHAT.members || []).some(function(n){ return !!ND_CLASSICS.visitorFor(CHAT.runId, n); });
+  if(visitingGroup){
+    CHAT.worldRunId = CHAT.runId;
+    try{ await RP_LAZY.ensureGroup("distill"); }catch(e){ rpToast("串门角色加载失败，请重试"); return; }
+    if(__navGone()) return;
+  }
+  /* 蒸馏目标 run 是合成数据，重进页面时从目标包重建，不读取访客包世界。 */
+  if(visitingGroup && CHAT.runId.indexOf("distill_") === 0){
+    var pkgId = CHAT.runId.slice(8), pkg = DISTILL_PACKAGE.getPackage(pkgId);
+    if(!pkg){ rpToast("目标书已失效，请从收录架重新选择"); return; }
+    var wb = DISTILL_PACKAGE.getData(pkgId, "worldbook") || [];
+    var lore = Array.isArray(wb) ? wb : (typeof DISTILL_WORLDBOOK !== "undefined" ? DISTILL_WORLDBOOK.toLorebook(wb) : []);
+    window.__DATA__.runs[CHAT.runId] = {run_id:CHAT.runId, novel:pkg.novel, profiles:pkg.characters || [], worldbook:lore,
+      relations:DISTILL_PACKAGE.getData(pkgId, "relations") || []};
+  }
 __backAction = ()=>exitChat();
 try{ if(CHAT.runId) loadWorldcard(CHAT.runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 世界卡预热，fire-and-forget */
 const ms = CHAT.members;
@@ -31,7 +46,7 @@ ${chatBgHTML()}
 <div class="chathead" id="chathead">
 <button class="backbtn" onclick="exitChat()">‹</button>
 <div class="stack">${stack}</div>
-<div class="cname">群聊 · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="group_host_status" class="aimark">手动控场</span> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
+<div class="cname">${esc(visitingGroup ? "串门群聊" : "群聊")} · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="group_host_status" class="aimark">手动控场</span> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>

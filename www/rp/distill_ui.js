@@ -1378,6 +1378,7 @@ function classicsShelfHtml(){
     return `<div class="card card--tap" style="padding:12px" data-dact="openCharacter" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}">
       <div style="font-weight:600">⭐ ${esc(r.name)}${personaBadgeHtml(isP)}</div>
       <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">《${esc(pkgDisplayName(r.pkgId, r.novel))}》 · 经典收录</div>
+      <button class="btn ghost" data-dact="crossBook" data-did="${escA(r.pkgId)}" data-dname="${escA(r.name)}" style="margin-top:6px">送TA串门</button>
       <button class="btn ghost" data-dact="relationArchive" data-did="${esc(r.pkgId)}" data-dname="${esc(r.name)}" style="margin-top:6px;font-size:calc(12px * var(--fs))">关系档案</button></div>`;
   }).join("");
   return `<h2 class="sec">⭐ 经典收录 (${list.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">${rows}</div>`;
@@ -3508,6 +3509,57 @@ function failNotice(act, err){
   try{ if(typeof rpToast === "function") rpToast("操作失败（" + act + "）：" + msg); else alert("操作失败（" + act + "）：" + msg); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 
+/* 串门选择页复用蒸馏委托，不新增静态脚本/内联动态 JS。 */
+var crossPick = null;
+async function crossBookFlow(pkgId, name, targetId){
+  if(!ND_CLASSICS.isClassic(pkgId, name)) throw new Error("收录角色已失效");
+  var token = typeof __navToken === "function" ? __navToken() : null;
+  if(typeof RP_LAZY !== "undefined") await RP_LAZY.ensureAllRuns();
+  if(token !== null && typeof __navStale === "function" && __navStale(token)) return;
+  var targets = ((window.__DATA__ || {}).index || []).map(function(r){ return {id:r.run_id, novel:r.novel}; });
+  DISTILL_PACKAGE.listPackages().forEach(function(p){ targets.push({id:"distill_" + p.id, novel:p.novel}); });
+  targets = targets.filter(function(r){ return r.id !== "distill_" + pkgId; });
+  var v = document.getElementById("view");
+  if(typeof tabs !== "undefined") tabs.classList.add("hidden");
+  if(typeof __backAction !== "undefined") __backAction = window.distillBackToPackages;
+  if(!targetId){
+    crossPick = null;
+    v.innerHTML = `<h2 class="sec">送${esc(name)}串门 · 选目标书</h2><div class="hint">仅群聊：1 位访客 + 目标书 1–2 位主角。世界规则、世界书与场景只取目标书。</div>` + targets.map(function(r){
+      return `<button class="btn" data-dact="crossTarget" data-did="${escA(pkgId)}" data-dname="${escA(name)}" data-dtarget="${escA(r.id)}">《${esc(r.novel)}》</button>`;
+    }).join("") + (targets.length ? "" : `<div class="empty">还没有其它书，请先导入或蒸馏一本。</div>`) + `<button class="btn ghost" data-dact="crossBack">返回收录架</button>`;
+    return;
+  }
+  var target = targets.find(function(r){ return r.id === targetId; });
+  if(!target) throw new Error("目标书已失效");
+  var run = ((window.__DATA__ || {}).runs || {})[targetId];
+  var pool;
+  if(targetId.indexOf("distill_") === 0){
+    var p = DISTILL_PACKAGE.getPackage(targetId.slice(8));
+    pool = (p.characters || []).filter(function(c){ return c.tier !== "supporting" && !!DISTILL_PACKAGE.getCharacterCard(p.id, c.name); });
+    var wb = DISTILL_PACKAGE.getData(p.id, "worldbook") || [];
+    run = {run_id:targetId, novel:p.novel, profiles:pool,
+      worldbook:Array.isArray(wb) ? wb : DISTILL_WORLDBOOK.toLorebook(wb),
+      relations:DISTILL_PACKAGE.getData(p.id, "relations") || []};
+    window.__DATA__.runs[targetId] = run;
+  }else pool = ((run || {}).profiles || []).filter(function(c){
+    return c && c.tier !== "supporting" && !!RP.findCard(targetId, c.name);
+  });
+  pool = pool.filter(function(c, i, a){ return c && c.name && a.findIndex(function(x){ return x.name === c.name; }) === i; });
+  crossPick = {pkgId:pkgId, name:name, targetId:targetId, pool:pool.map(function(c){ return c.name; })};
+  v.innerHTML = `<h2 class="sec">送${esc(name)}到《${esc(target.novel)}》</h2><div class="hint">选 1–2 位目标书主角。访客保留人格、不携带原书世界书；字段不全时按现有证据扮演。</div><div id="cross_hosts">` + pool.map(function(c){
+    return `<label class="pickcard"><input type="checkbox" value="${escA(c.name)}"><span>${esc(c.name)}</span></label>`;
+  }).join("") + `</div>${pool.length ? '<button class="btn" data-dact="crossStart">开始串门群聊</button>' : '<div class="empty">这本书还没有可组队的主角卡。</div>'}<button class="btn ghost" data-dact="crossBook" data-did="${escA(pkgId)}" data-dname="${escA(name)}">重选目标书</button>`;
+}
+function crossBookStart(){
+  if(!crossPick) throw new Error("选择已失效，请重新选目标书");
+  var hosts = Array.from(document.querySelectorAll("#cross_hosts input:checked")).map(function(i){ return i.value; });
+  if(hosts.some(function(n){ return crossPick.pool.indexOf(n) < 0 || !RP.findCard(crossPick.targetId, n); })) throw new Error("目标成员已失效");
+  var visit = ND_CLASSICS.bindVisitor(crossPick.pkgId, crossPick.name, crossPick.targetId, hosts);
+  CHAT = {mode:"group", runId:visit.worldRunId, worldRunId:visit.worldRunId,
+    name:null, members:visit.members, forcedSpeaker:null, hostEnabled:true, hostState:null};
+  loadPov(); setNav("chat");
+}
+
 async function onDelegatedClick(e){
   var el = null;
   try{ el = (e.target && e.target.closest) ? e.target.closest("[data-dact]") : null; }
@@ -3516,6 +3568,10 @@ async function onDelegatedClick(e){
   var d = el.dataset || {}, act = d.dact, idx = parseInt(d.didx, 10);
   try{
     switch(act){
+      case "crossBook": await crossBookFlow(d.did, d.dname); break;
+      case "crossTarget": await crossBookFlow(d.did, d.dname, d.dtarget); break;
+      case "crossStart": crossBookStart(); break;
+      case "crossBack": window.distillBackToPackages(); break;
       case "openPackage": api.openPackage(d.did); break;
       case "renamePackage": renamePackageFlow(d.did); break;
       case "deletePackage": api.deletePackage(d.did); break;
