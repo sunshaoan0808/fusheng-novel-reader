@@ -15,7 +15,7 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/theme.js", "utf8"), ctx);
   const T = (s)=>vm.runInContext(s, ctx);
-  t("主题14套(夜间9+日间5)", T("RP_THEME.THEMES.length") === 14 && T("RP_THEME.THEMES.filter(x=>!x.light).length") === 9);
+  t("主题15套(夜间10+日间5)", T("RP_THEME.THEMES.length") === 15 && T("RP_THEME.THEMES.filter(x=>!x.light).length") === 10);
   t("日间5套", T("RP_THEME.THEMES.filter(x=>x.light).length") === 5);
   t("默认墨夜", T("RP_THEME.get()") === "moye");
   t("切换松烟写变量", T("RP_THEME.apply('songyan')") === "songyan" && rootStyle["--bg"] === "#0e1418");

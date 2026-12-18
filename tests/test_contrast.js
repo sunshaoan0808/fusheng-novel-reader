@@ -33,7 +33,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
       if(r < worst){ worst = r; worstDesc = `${m[1]} ${tk} on ${bg}`; }
     }
   }
-  t("解析到 14 套主题", themes === 14);
+  t("解析到 15 套主题", themes === 15);
   t(`全部文字令牌对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
 }
 
@@ -53,7 +53,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
       if(r < worst){ worst = r; worstDesc = `${m[1]} on-gold on ${fill}`; }
     }
   }
-  t("14 套主题都有 --on-gold", n === 14);
+  t("15 套主题都有 --on-gold", n === 15);
   t(`on-gold 对三种金填充 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
   t("theme apply 落 data-light", themeSrc.indexOf('setAttribute("data-light"') >= 0);
   t("金底规则走 var(--on-gold)", css.indexOf(".scenchip.on{background:var(--gold); border-color:var(--gold); color:var(--on-gold)") >= 0
@@ -83,7 +83,7 @@ function ratio(a, b){ const la = lum(a), lb = lum(b); return (Math.max(la, lb) +
     const r = ratio(vars[fg], vars[bg]);
     if(r < worst){ worst = r; worstDesc = `${m[1]} ${fg} on ${bg}`; }
   }
-  t("14 套主题均解析到 keyneed 令牌对", n === 14);
+  t("15 套主题均解析到 keyneed 令牌对", n === 15);
   t(`.keyneed 对比度 >= 4.5 (最差 ${worst.toFixed(2)} @ ${worstDesc})`, worst >= 4.5);
 }
 
@@ -278,7 +278,7 @@ t("wirechip 深色主题浅字版(按明暗判定, 新夜间皮肤自动覆盖)"
     if(rt < wTitle){ wTitle = rt; wdT = m2[1]; }
     if(rs < wSub){ wSub = rs; wdS = m2[1]; }
   }
-  t("顶栏对比度：解析到 14 套主题", n2 === 14);
+  t("顶栏对比度：解析到 15 套主题", n2 === 15);
   t(`#title 对底罩 >= 3 (最差 ${wTitle.toFixed(2)} @ ${wdT})`, wTitle >= 3);
   t(`#sub 对底罩 >= 4.5 (最差 ${wSub.toFixed(2)} @ ${wdS})`, wSub >= 4.5);
 }

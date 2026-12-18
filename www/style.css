@@ -1803,6 +1803,7 @@ html[data-theme="ziwei"]{ --simbar-bg:#261b4d; }
 html[data-theme="xuanmo"]{ --simbar-bg:#1c1c1f; }
 html[data-theme="nixiao"]{ --simbar-bg:#0f172b; }
 html[data-theme="xiuchen"]{ --simbar-bg:#241c15; }
+html[data-theme="tieqiong"]{ --simbar-bg:#172230; }
 .simbar .simchip{flex:none}
 /* 兜底：即使 JS 量高为 0，沉浸式下世界条本身也必须移出视口 */
 body.chatmode.immersive #simbar{ transform:translateY(-105%); }

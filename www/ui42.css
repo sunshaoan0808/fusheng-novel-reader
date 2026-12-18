@@ -878,3 +878,33 @@ html[data-theme="xiuchen"] .btn.ghost{
   border-color:color-mix(in srgb, var(--green) 42%, var(--line));
 }
 html[data-theme="xiuchen"] .chatbg::after{ opacity:.62; }
+
+/* ===== 主题专属质感：铁穹（机甲风 · 硬朗切角 + 警示斜纹细条） ===== */
+html[data-theme="tieqiong"]{ --r:4px; --r-s:4px; }
+html[data-theme="tieqiong"] #topbar{
+  border-bottom:1px solid rgba(235,145,56,.42);
+  background-image:repeating-linear-gradient(-45deg, rgba(235,145,56,.26) 0 6px, rgba(245,203,92,.06) 6px 12px);
+  background-size:100% 3px; background-position:bottom left; background-repeat:no-repeat;
+}
+html[data-theme="tieqiong"] #mainnav{
+  border-top:2px solid rgba(235,145,56,.32);
+}
+html[data-theme="tieqiong"] .card,
+html[data-theme="tieqiong"] .setcard{
+  border-color:#324356;
+  border-top:2px solid color-mix(in srgb, var(--gold) 55%, var(--line));
+  box-shadow:inset 3px 0 0 rgba(245,203,92,.24), var(--shadow-s);
+}
+html[data-theme="tieqiong"] .themecard,
+html[data-theme="tieqiong"] .btn:not(.ghost),
+html[data-theme="tieqiong"] .resume-go{
+  border-radius:0;
+  clip-path:polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+html[data-theme="tieqiong"] .themecard.on{
+  border-color:#eb9138;
+  box-shadow:inset 0 2px 0 rgba(245,203,92,.65);
+}
+html[data-theme="tieqiong"] .simbar{
+  border-bottom:2px solid rgba(245,203,92,.36);
+}

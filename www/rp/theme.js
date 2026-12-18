@@ -96,6 +96,16 @@ var THEMES = [
     "--topbar-bg":"#13100d","--glow":"#261d14","--nav-bg":"rgba(25,21,17,.93)",
     "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
    }},
+  {id:"tieqiong", name:"铁穹", wp:{kind:"gradient", id:"tieqiongwp"}, desc:"重装机甲 · 冷灰蓝钢板 + 警示橙黄，硬朗工业舱感",
+   vars:{
+    "--bg":"#0d1218","--bg2":"#121922","--card":"#18212c","--card2":"#1f2b38",
+    "--line":"#324356","--line-soft":"#273545",
+    "--ink":"#e7eef5","--ink-dim":"#aec0d2","--ink-faint":"#96a9bd",
+    "--on-gold":"#141008","--gold":"#eb9138","--gold-deep":"#db832b","--gold-soft":"#f5cb5c",
+    "--red":"#ea776d","--green":"#75c799","--warn":"#f2c94c",
+    "--topbar-bg":"#0d1218","--glow":"#1b2938","--nav-bg":"rgba(18,25,34,.93)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
+   }},
   {id:"xuanzhi", name:"宣纸", light:true, wp:{kind:"gradient", id:"paper"}, desc:"日间 · 米纸底 + 墨字，白天读长文不刺眼",
    vars:{
     "--bg":"#f6f1e3","--bg2":"#f0e8d5","--card":"#fffaf0","--card2":"#faf3e2",
@@ -170,6 +180,7 @@ var WP_GRADIENTS = {
   ziweiwp:   {name:"紫微垣", css:"linear-gradient(160deg,#16102b 0%,#261b4d 50%,#110c21 100%)"},
   nixiaowp:  {name:"霓宵雨", css:"linear-gradient(155deg,#070b16 0%,#121530 48%,#1e1028 100%)"},
   xiuchenwp: {name:"锈尘荒", css:"linear-gradient(160deg,#16110d 0%,#261d15 48%,#1b1f18 100%)"},
+  tieqiongwp:{name:"铁穹舱", css:"linear-gradient(155deg,#0d131a 0%,#192431 50%,#101822 100%)"},
   paper:     {name:"宣纸纹", css:"linear-gradient(160deg,#f7f2e4 0%,#efe6cf 55%,#f3ecd9 100%)"},
   celadon:   {name:"青瓷釉", css:"linear-gradient(160deg,#edf3ec 0%,#dfeadb 55%,#e7efe3 100%)"},
   skyqing:   {name:"天青冻", css:"linear-gradient(160deg,#ecf2f6 0%,#d9e6ee 55%,#e4edf3 100%)"},
