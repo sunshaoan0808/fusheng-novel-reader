@@ -3,6 +3,7 @@
  * 加载态防重入 / 台词失败回退 / 配置不外泄 / 页面接线。
  * fetch 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -40,7 +41,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), ctx, store };
 }
 

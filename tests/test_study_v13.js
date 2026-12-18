@@ -3,6 +3,7 @@
  * LLM 失败/漏引原话的模板回退、群聊里接追问的轻量判分（证据+复习卡）、
  * 开关关不发、无群聊降级、消息入口与页面接线。LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES, readStudyAll } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const ROLE = { base: "https://llm.test/v1", key: "sk-test-secret", model: "mock-chat", provider: "MockProv" };
@@ -59,7 +60,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: ctx.ND_STUDY, V: ctx.ND_STUDY_SVG, store, ctx };
 }
@@ -461,7 +462,7 @@ t("消息入口与页面接线：入口转义、开关默认开、下课按钮�
   const study = fs.readFileSync(WWW + "/js/app_study.js", "utf8");
   ["studyToggleReviewChat", "studyTakeBreak", "课后群聊复盘"].forEach(x =>
     assert(study.includes(x), "app_study 缺：" + x));
-  const engine = fs.readFileSync(WWW + "/rp/study.js", "utf8");
+  const engine = readStudyAll(WWW);
   ["queueReviewChat", "reviewChatOn", "reviewThreadForGroup", "reviewAnswer", "study-review-chat"].forEach(x =>
     assert(engine.includes(x), "study 引擎缺：" + x));
   assert(engine.includes("if(L.goalType !== \"habit\") queueReviewChat(L.id, now);"), "完成流程排队发复盘");

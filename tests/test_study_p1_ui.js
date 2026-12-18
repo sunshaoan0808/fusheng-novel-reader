@@ -1,6 +1,7 @@
 /* P1-r2 页面冒烟：手札三分类（错题本 / 闪卡 / 计划）、换例重练页、
  * 抽样与 FSRS 区块、课堂费曼复述面板。只验证路由、渲染与处理器可达。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 14, 10).getTime();
 const DAY = 86400000;
@@ -39,7 +40,7 @@ function loadAll(){
   ctx.jq = s => String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   vm.createContext(ctx);
   vm.runInContext("Date.now = () => " + NOW + ";", ctx);
-  ["rp/escutil.js", "rp/study_visual.js", "rp/study.js", "js/app_study.js", "js/app_study_router.js"]
+  ["rp/escutil.js", "rp/study_visual.js", ...STUDY_FILES, "js/app_study.js", "js/app_study_router.js"]
     .forEach(f => vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f }));
   return { ctx, E: vm.runInContext("ND_STUDY", ctx), store };
 }

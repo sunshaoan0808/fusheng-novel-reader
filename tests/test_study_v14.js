@@ -4,6 +4,7 @@
  * 精力格默认收起/展开/常显持久化、DOE 两张 SVG 不受影响；
  * 旁白标记解析与无标记原样回退。LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const ROLE = { base: "https://llm.test/v1", key: "sk-test-secret", model: "mock-chat", provider: "MockProv" };
 
@@ -35,7 +36,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: ctx.ND_STUDY, V: ctx.ND_STUDY_SVG, store, ctx };
 }

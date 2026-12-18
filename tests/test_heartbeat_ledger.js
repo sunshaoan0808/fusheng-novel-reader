@@ -4,6 +4,7 @@
  * 覆盖：跨导师同日总量去重 / need=false 与失败不吃额度 / 历史写失败不 ack /
  * 消息已存 ack 失败重启不重发 / 延期撤销候选 / 安静与关闭 / 导师绑定 / 旧骰子回归。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 13, 12).getTime();
@@ -37,7 +38,7 @@ function load(opts) {
   }
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  const files = ["rp/study.js", "rp/heartbeat.js"];
+  const files = [...STUDY_FILES, "rp/heartbeat.js"];
   if (opts.withHbDeliver) files.push("js/app_chat_settings.js");
   for (const f of files) vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: ctx.ND_STUDY, HB: ctx.RP_HB, ctx, store };

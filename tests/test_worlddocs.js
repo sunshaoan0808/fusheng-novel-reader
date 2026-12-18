@@ -3,6 +3,7 @@
  * 版本历史保留 5 版与回滚生成新版本 / 字数上限 / 有则注入无则不污染 /
  * 手编确认（取消不改）/ 页面接线。LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert"), path = require("path");
+const { STUDY_FILES, loadStudyFiles, readStudyAll } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
@@ -40,7 +41,7 @@ function loadStudy(store, docs, INDEX){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(read("rp/llm.js"), ctx);
-  vm.runInContext(read("rp/study.js"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return ctx;
 }
 function esc(s){
@@ -306,7 +307,7 @@ const planJSON = (content, summary) => JSON.stringify({
     const worldsrc = read("js/app_world.js");
     t("世界页有文档入口", worldsrc.indexOf("worldDocsOpen()") >= 0 && worldsrc.indexOf(">文档<") >= 0);
     t("世界页有自定义入口", worldsrc.indexOf("worldNuwaOpen()") >= 0 && worldsrc.indexOf(">自定义<") >= 0);
-    const study = read("rp/study.js");
+    const study = readStudyAll(WWW);
     t("导师主讲 prompt 接入设定", study.indexOf("worldSettingPrompt(lessonOf(s))") >= 0);
     const html = read("index.html");
     t("加载世界设定引擎", html.indexOf('src="rp/worlddocs.js"') >= 0);

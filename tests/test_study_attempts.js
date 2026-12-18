@@ -1,6 +1,7 @@
 /* P0-05 回归：作答先存 / 无模型待判 / 超时释放锁 / 同 attempt 重试 / A-B 隔离。
  * 先红后绿：实现前应因 attemptId / pendingJudge / 超时 / 按 run 锁缺失失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const ROLE = { base: "https://llm.test/v1", key: "sk-test", model: "mock-chat", provider: "Mock" };
 
@@ -25,7 +26,7 @@ function loadEngine(o){
   if(o.role !== false) ctx.LLM_ROLES = { resolve: role => (role === "chat" ? ROLE : null) };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage, ctx };
 }
 function openCourse(E, title, quote){

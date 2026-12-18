@@ -3,6 +3,7 @@
  * 同时覆盖：暂停不冒充整章完成、重启回到同一问与原答、复习入队、
  * 无模型开放题保留原答待判、重学换 runId 不覆盖旧证据。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 13, 10).getTime();
@@ -27,7 +28,7 @@ function loadEngine(opts) {
     : null };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   if (opts.heartbeat) {
     ctx.RP_AMBIENT = { enabled: () => true, isQuiet: () => false };
     vm.runInContext(fs.readFileSync(WWW + "/rp/heartbeat.js", "utf8"), ctx, { filename: "rp/heartbeat.js" });

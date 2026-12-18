@@ -1,6 +1,7 @@
 /* P0-r1（2026-12-14）：同修一级入口 / 今天-课程-手札拆屏 / 返回栈 / 点继续直达那一问。
  * 只测路由与页面契约；引擎判定与排期仍由 test_study_*.js 覆盖。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 14, 10).getTime();
 
@@ -32,7 +33,7 @@ function loadAll(){
   ctx.icon = () => "";
   ctx.jq = s => String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
   vm.createContext(ctx);
-  ["rp/escutil.js", "rp/study_visual.js", "rp/study.js", "js/app_study.js", "js/app_study_router.js"]
+  ["rp/escutil.js", "rp/study_visual.js", ...STUDY_FILES, "js/app_study.js", "js/app_study_router.js"]
     .forEach(f => vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f }));
   return { ctx, E: vm.runInContext("ND_STUDY", ctx), store };
 }

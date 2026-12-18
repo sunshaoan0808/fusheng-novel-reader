@@ -1,6 +1,7 @@
 /* P0-04 回归：短课次范围 / 首问续课 / 持久对话 / 暂停恢复 / 未落盘边界。
  * 先红后绿：实现前应因 selectedKpIds / pause / messages / runCompletedAt 缺失失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -15,7 +16,7 @@ function loadEngine(o){
   if(o.store !== null) ctx.localStorage = o.store || mkStore();
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage };
 }
 function loadPage(E, store, V){

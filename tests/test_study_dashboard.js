@@ -2,6 +2,7 @@
  * 覆盖：四个结构模块（今日任务 / 学习进度与连续天数 / 复习队列 / 课程地图与当前课题卡）、
  * 继续学习直达、真实账本/闪卡/错题/计划数据、空状态引导、对话框只在课堂做讲解判分通道。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 14, 10).getTime();
 
@@ -37,7 +38,7 @@ function loadAll(){
     constructor(...args){ super(...(args.length ? args : [NOW])); }
     static now(){ return NOW; }
   };
-  ["rp/escutil.js", "rp/study_visual.js", "rp/study.js", "js/app_study.js", "js/app_study_router.js"]
+  ["rp/escutil.js", "rp/study_visual.js", ...STUDY_FILES, "js/app_study.js", "js/app_study_router.js"]
     .forEach(f => vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f }));
   return { ctx, E: vm.runInContext("ND_STUDY", ctx), store };
 }

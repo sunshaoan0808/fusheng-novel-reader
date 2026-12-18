@@ -4,6 +4,7 @@
  *      陪练/考官/记录员角色与课程标题/日期、排序、坏输入降级、
  *      档案聚合 counts.studySessions/hasAny、UI 渲染与 XSS 转义。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 12, 20).getTime();
 
@@ -26,7 +27,7 @@ function loadAll(store) {
     localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", "rp/study.js", "rp/relation_archive.js"]) {
+  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", ...STUDY_FILES, "rp/relation_archive.js"]) {
     let src = fs.readFileSync(WWW + "/" + f, "utf8");
     if (f === "rp/memory.js") src += "\n;globalThis.RP_MEM = RP_MEM;";
     vm.runInContext(src, ctx, { filename: f });

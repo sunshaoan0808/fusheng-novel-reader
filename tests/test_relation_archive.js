@@ -3,6 +3,7 @@
  * 只读（collect 不写 localStorage）、heartbeat 素材（约定/未完话头/场景线）。
  * 修前红：rp/relation_archive.js 不存在。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const NOW = new Date(2026, 11, 12, 20).getTime();
 
@@ -24,7 +25,7 @@ function load() {
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout() {}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", "rp/study.js", "rp/relation_archive.js"]) {
+  for (const f of ["rp/escutil.js", "rp/memory.js", "rp/apex.js", "rp/bonds.js", ...STUDY_FILES, "rp/relation_archive.js"]) {
     let src = fs.readFileSync(WWW + "/" + f, "utf8");
     if (f === "rp/memory.js") src += "\n;globalThis.RP_MEM = RP_MEM;";
     vm.runInContext(src, ctx, { filename: f });
