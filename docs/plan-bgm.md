@@ -111,3 +111,4 @@ HK VPS 10.7.0.3  openresty → music-gateway (Docker/Node 22, 127.0.0.1:8795)
 - 未做：P2 兜底 CC0 曲库、MediaSession、扫码登录真机验证、锁屏后台播放
 - P2 自适应（2026-12-18）：`RP_BGM_AUTO` 隐藏块 `<!-- <fsbgm-data>{"title","artist"}</fsbgm-data> -->`；prompt 增 `bgm_auto` 段（默认自动配乐开）；wiring 剥离并返回 bgmChoice；chat 派发 `fs:bgm-choice`；app 搜索匹配→自动入队播放；手动操作加 chat 级 manual lock 并可在面板恢复自动；自动播放被拦时迷你条显示角色选曲可点击播；未找到不切歌不打断
 - 验收：`test_bgm_auto` 71 pass、`test_bgm_auto_wire` 64 pass、`npm test` 493/493；HEAD `4e37101`
+- 实测修正（2026-12-18）：原曲常 VIP/无版权（`playable:false`）或搜索无原唱；`resolveSelection` 增加 `probeFn` 逐个探测 `/song` 可播性并回退 `title 钢琴/纯音乐` 同名翻奏；模型漏隐藏块时 `dispatchBgmChoice` 发 `fallback:true`，App 仅在当前无曲目时按正文氛围 `resolveMood` 搜可播曲目（不每轮换歌）；`test_bgm_auto` 84、`test_bgm_auto_wire` 66、npm 493/493
