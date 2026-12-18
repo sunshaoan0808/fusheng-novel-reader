@@ -48,6 +48,10 @@ const savesSrc = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_sa
 t("app.js st.reason 不再裸插值", !/["' ]\s*\+\s*st\.reason\b/.test(appSrc) && (appSrc.match(/esc\(st\.reason\)/g) || []).length === 2);
 t("app_saves r.dataUrl 进 src 已转义", /<img src="\$\{esc\(r\.dataUrl\)\}"/.test(savesSrc));
 t("app.js vision dataUrl 进 src 已转义（main 已修，防回归）", /<img src="\$\{escH\(dataUrl\)\}"/.test(appSrc));
+/* D 类复核唯一真实注入面（2026-12-17）：审计 issue 的 severity 来自 LLM/导入包，
+ * 必须经 esc() 或白名单归一化；裸 ${iss.severity} 回归即红。 */
+t("distill_ui.js 审计 issue severity 已转义（禁止裸插值）",
+  /\$\{esc\(iss\.severity\)\}/.test(distillSrc) && !/\$\{(?!esc\()iss\.severity\}/.test(distillSrc));
 
 console.log(`innerhtml_guard: ${pass} pass, ${fail} fail (C=${scan.counts.C}, 基线=${C_BASELINE}, 高危=0)`);
 process.exit(fail ? 1 : 0);
