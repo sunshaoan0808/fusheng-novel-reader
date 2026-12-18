@@ -35,6 +35,7 @@ function openAssistantNow(){
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
@@ -101,6 +102,13 @@ window.closeAssistant = ()=>{
   var w = document.getElementById("asst_win"); if(w) unmountModal(w);
   var s = document.getElementById("asst_scrim"); if(s) unmountModal(s);
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
+};
+/* 小助手内直达段评配置：先关助手，再走现有档案页定位（无聊天时退回 imported） */
+window.asstOpenPComments = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "imported";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
 try{

@@ -2761,6 +2761,9 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
 .asst_brand{ display:inline-flex; align-items:center; gap:6px; }
 .asst_brand_logo{ display:inline-flex; width:20px; height:20px; flex:none; }
 .asst_brand_logo .asst-logo{ width:20px; height:20px; }
+.asst_tools{ display:flex; gap:8px; flex-wrap:wrap; padding:8px 12px 0; }
+.asst_tool{ border:1px solid var(--line, rgba(128,128,128,.35)); background:transparent; color:inherit; border-radius:999px; padding:6px 12px; font-size:calc(13px * var(--fs)); cursor:pointer; }
+.asst_tool:active{ opacity:.7; }
 .asst_head{ flex-wrap:wrap; row-gap:6px; }
 .asst_head > span:last-child{ white-space:nowrap; }
 .asst-logo .al-halo{ transform-box:fill-box; transform-origin:center; opacity:.45; }
