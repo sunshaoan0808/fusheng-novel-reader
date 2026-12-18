@@ -1370,7 +1370,7 @@ function buildMessages(card, ctx, budget){
       var __pcCfg = __PC.loadCfg();
       if(__pcCfg && __pcCfg.enabled === true){
         var __pcPrompt = String(__PC.buildPrompt() || "").trim();
-        if(__pcPrompt) __pcommentsText = __pcPrompt;
+        if(__pcPrompt) __pcommentsText = __pcPrompt + "\n【强制】正文最后一字之后必须立即输出 <!-- <rppc-data>{\"items\":[...]}</rppc-data> -->；不得省略，不得只写文字评论。";
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

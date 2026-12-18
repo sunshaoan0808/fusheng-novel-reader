@@ -131,8 +131,8 @@
     var cfg = loadCfg();
     var range = DENSITY[cfg.density] || DENSITY.normal;
     return [
-      "【段评附加（仅本轮）】",
-      "在正文全部结束之后另起一行，附加恰好一个隐藏数据块，格式：",
+      "【段评附加（仅本轮，必须执行）】",
+      "硬性输出格式：正文全部写完后，必须另起一行输出恰好一个隐藏数据块；漏输出视为本轮不合格。格式：",
       "<!-- <rppc-data>{\"items\":[...]}</rppc-data> -->",
       "items 每项 schema：{\"quote\":\"12~40字原文锚点\",\"occurrence\":1,\"heat\":0-100,\"comments\":[{\"name\":\"读者昵称\",\"text\":\"评论\",\"likes\":0,\"downvotes\":0,\"replies\":[{\"name\":\"读者昵称\",\"text\":\"回复\",\"likes\":0}]}]}。",
       "规则：",

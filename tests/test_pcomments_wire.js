@@ -123,10 +123,11 @@ t("prompt 开启后追加独立 system 段、压尾、含 buildPrompt、记 segT
   const b = buildPrompt(ctx, cloneCtx(P_CTX));
   const last = b.messages[b.messages.length - 1];
   assert.strictEqual(last.role, "system");
-  assert.ok(last.content.includes("【段评附加（仅本轮）】"));
+  assert.ok(last.content.includes("【段评附加（仅本轮，必须执行）】"));
   assert.ok(last.content.includes("<!-- <rppc-data>"));
+  assert.ok(last.content.includes("【强制】"));
   assert.ok(last.content.length <= 900);
-  assert.strictEqual(last.content, ctx.RP_PCOMMENTS.buildPrompt());
+  assert.ok(last.content.includes(ctx.RP_PCOMMENTS.buildPrompt()));
   assert.ok(b.preview.endsWith("\n\n" + last.content));
   assert.ok(b.stats.segTokens.pcomments > 0);
 });

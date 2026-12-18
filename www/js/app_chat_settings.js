@@ -35,7 +35,7 @@ function openAssistantNow(){
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
-    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button></div>
     <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
@@ -111,6 +111,21 @@ window.asstOpenPComments = ()=>{
   var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
   try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
+};
+/* 小助手直达小剧场：打开当前聊角色档案页并滚到「小剧场 · 棱」面板。 */
+window.asstOpenTheater = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "imported";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+    setTimeout(function(){
+      try{
+        var el = document.getElementById("theaterPanel");
+        if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"});
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }, 180);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
 try{

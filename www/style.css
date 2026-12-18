@@ -3305,3 +3305,6 @@ body.pc-theme-auto .pc-mark{ color:#c95578; }
 @media (prefers-reduced-motion: reduce){
   .pc-mark,.pc-panel .pc-sheet{ transition:none; animation:none; }
 }
+
+/* 2026-12-18 语音输入（ASR）暂时搁置：入口按钮与设置卡隐藏，代码保留待恢复；见 docs/plan-seven-days.md */
+.asrbtn, #asr_cfg_card{ display:none !important; }
