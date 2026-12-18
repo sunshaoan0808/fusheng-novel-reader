@@ -185,6 +185,7 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
 parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+parts.push("人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；所有成年人物保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长");
 }
 var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
 if(typeof RP_IMGLOOK !== "undefined"){

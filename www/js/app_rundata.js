@@ -371,7 +371,15 @@ const c = portraitCardFor(runId, name);
 const f = (c&&c.fields)||{};
 const novel = ((window.__DATA__||{}).runs||{})[runId];
 const nv = (novel&&novel.novel)||((c&&c.novel)||"");
-return `中国古典小说人物立绘，${name}，《${nv}》中的人物。外貌：${f.appearance_feature||f.visual_identity||""}。气质服饰：${f.voice_dressing||""}。工笔国风插画风格，半身像，纯色背景，高质量。`;
+/* 按作品气质选画风：红楼/古风/仙侠等用工笔国风；现代题材不再硬套「中国古典小说/工笔国风」，
+ * 否则现代人物会被画成古装小人、比例走样。 */
+const styleSrc = String(nv||"") + " " + String((novel&&novel.tags)||"") + " " + String(f.tags||"") + " " + String(f.world_type||"");
+const isClassic = /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(styleSrc);
+const styleTail = isClassic
+  ? "工笔国风插画风格，半身像，纯色背景，高质量。"
+  : "现代写实人物立绘，自然光影，半身像，纯色背景，高质量。";
+const ratioLine = "人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长。";
+return `${isClassic ? "中国古典小说人物立绘" : "人物立绘"}，${name}，《${nv}》中的人物。外貌：${f.appearance_feature||f.visual_identity||""}。气质服饰：${f.voice_dressing||""}。${ratioLine}${styleTail}`;
 }
 window.genPortrait = (runId, name)=>{
 const cfg = getCfg();
