@@ -53,17 +53,33 @@
 }
 .wh-link:active{ opacity:.7; }
 
-/* ---------- 空状态宽卡（现在/书架/日记/选角共用） ---------- */
+/* ---------- 空状态宽卡（现在/书架/日记/选角共用，Top10 #10 收口实线精装卡+主次双列栅格） ---------- */
 .wh-empty-wide{
-  border:1px dashed var(--line); border-radius:var(--r-xl);
-  background:radial-gradient(120% 90% at 50% 0%, var(--gold-a08), transparent 60%), var(--card);
-  padding:24px 20px; margin:6px 0 12px;
+  border:1px solid var(--line); border-radius:var(--r);
+  background:radial-gradient(120% 85% at 50% 0%, var(--gold-a08), transparent 62%),
+             linear-gradient(180deg, var(--card2), var(--card));
+  box-shadow:var(--shadow-s);
+  padding:26px 20px 22px; margin:12px 0 12px;
 }
-.wh-ew-k{ font-size:calc(11px * var(--fs)); color:var(--gold); letter-spacing:.16em; margin-bottom:6px; }
+.wh-ew-ic{
+  width:36px; height:36px; border-radius:10px;
+  display:inline-flex; align-items:center; justify-content:center;
+  background:var(--gold-a08); border:1px solid var(--gold-a30);
+  color:var(--gold); margin-bottom:12px;
+}
+.wh-ew-ic .ic{ vertical-align:0; }
+.wh-ew-k{ font-size:calc(12px * var(--fs)); color:var(--gold); letter-spacing:.16em; margin-bottom:6px; }
 .wh-ew-t{ font-family:var(--serif); font-size:calc(20px * var(--fs)); color:var(--ink); font-weight:600; letter-spacing:.06em; }
 .wh-ew-d{ font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin-top:8px; }
-.wh-ew-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
-.wh-ew-acts .btn{ flex:1 1 128px; }
+.wh-ew-acts{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:18px; }
+.wh-ew-acts .btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; padding:0 14px;
+}
+/* 唯一主入口（非 ghost）独占首行宽按钮，下方两个次入口双列对称 */
+.wh-ew-acts .btn:first-child:not(.ghost){ grid-column:1 / -1; }
+.wh-ew-acts .btn.ghost .ic{ color:var(--ink-dim); vertical-align:0; }
+.wh-ew-acts .btn:not(.ghost) .ic{ vertical-align:0; }
 
 /* ---------- 世界卡与角色 ---------- */
 .wh-worldcard{
@@ -118,8 +134,16 @@
 .wh-diary-title{ font-family:var(--serif); font-size:calc(15px * var(--fs)); color:var(--ink); margin-top:6px; }
 .wh-diary-body{ font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); line-height:1.8; margin-top:6px; white-space:pre-wrap; overflow-wrap:anywhere; }
 
-/* ---------- 设置里的首页开关 ---------- */
+/* ---------- 设置里的首页开关（Top10 #10: 去卡套卡双投影、去 h3 竖条撞图标、开关收精致至 44x24+透明44px命中区） ---------- */
+.wh-sethome{ margin:10px 0 0; padding:12px 12px 10px; box-shadow:none; background:var(--bg2); border-color:var(--line-soft); }
 .wh-sethome .row{ display:flex; align-items:center; gap:14px; }
+.wh-sethome h3::before{ display:none; }
+.wh-sethome h3{ gap:6px; }
+.wh-sethome h3 .ic{ color:var(--gold); vertical-align:0; }
+.wh-sethome .pswitch{ width:44px; height:24px; }
+.wh-sethome .pswitch::before{ content:""; position:absolute; inset:-10px -4px; border-radius:var(--r-full); }
+.wh-sethome .pswitch::after{ top:2px; left:2px; width:18px; height:18px; }
+.wh-sethome .pswitch.on::after{ transform:translateX(20px); }
 
 /* ---------- 首启仪式 ---------- */
 .worldob{

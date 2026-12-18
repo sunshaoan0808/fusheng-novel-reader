@@ -270,7 +270,12 @@ function check(pkgId){
 }
 
 var LEVEL_ICON = {pass: "✅", warn: "⚠️", fail: "❌"};
-var LEVEL_COLOR = {pass: "var(--gold)", warn: "var(--warn)", fail: "var(--danger)"};
+var LEVEL_COLOR = {pass: "var(--green)", warn: "var(--warn)", fail: "var(--red)"};
+var LEVEL_SVG = {
+  pass: '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
+  warn: '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+  fail: '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>'
+};
 
 /* 与其它模块一致: 优先用全局 escH, 独立加载(测试 vm)时回退同款实现。
  * 直接调 esc 在没有 app.js 的环境里会 ReferenceError，整个质量门渲染就废了。 */
@@ -281,11 +286,15 @@ var escQ = (typeof escH === "function") ? escH : function(s){
 };
 
 function renderReport(q){
+  var col = LEVEL_COLOR[q.level] || "var(--gold)";
+  var ic = LEVEL_SVG[q.level] || "";
   return `<div class="card" style="margin-bottom:12px">
-    <div style="font-weight:600;margin-bottom:8px">质量门 <span style="color:${LEVEL_COLOR[q.level]}">${LEVEL_ICON[q.level]} ${q.score}分</span></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:600;margin-bottom:8px"><span>质量门</span><span style="display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:var(--r-full);font-size:calc(12px * var(--fs));color:${col};background:color-mix(in srgb, ${col} 12%, transparent);border:1px solid color-mix(in srgb, ${col} 35%, transparent)">${ic} ${q.score}分</span></div>
     ${q.checks.map(function(c){
-      return `<div style="font-size:calc(12px * var(--fs));padding:3px 0">
-        <span style="color:${LEVEL_COLOR[c.level]}">${LEVEL_ICON[c.level]}</span> ${escQ(c.msg)}</div>`;
+      var cCol = LEVEL_COLOR[c.level] || "var(--ink-dim)";
+      var cIc = LEVEL_SVG[c.level] || "";
+      return `<div style="display:flex;align-items:flex-start;gap:6px;font-size:calc(12px * var(--fs));padding:3px 0;line-height:1.5">
+        <span style="color:${cCol};flex:none;margin-top:2px">${cIc}</span><span>${escQ(c.msg)}</span></div>`;
     }).join("")}
   </div>`;
 }

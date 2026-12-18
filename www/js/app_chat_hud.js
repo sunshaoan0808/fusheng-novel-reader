@@ -85,6 +85,7 @@ function renderSimBar(){
   if(!bar){
     bar = document.createElement("div");
     bar.id = "simbar"; bar.className = "simbar";
+    bar.setAttribute("data-xfade", "");
     bar.title = "世界模拟：点我调整时间/天气/地点";
     bar.addEventListener("click", ()=>simEditor());
     head.parentNode.insertBefore(bar, head.nextSibling);

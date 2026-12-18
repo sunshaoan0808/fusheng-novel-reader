@@ -234,8 +234,8 @@ function dailyStripHTML(){
     const st = hasCk ? RP_CHECKIN.streak() : 0;
     const ac = hasAc ? `${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : "";
     return `<div class="dailystrip">`
-      + (hasCk ? `<button class="ds${done?" done":""}" onclick="checkinQuick()">${done?"📅 今日已签到 ✓":"📅 签到"+(st?` · 连${st}天`:"")}</button>` : "")
-      + (hasAc ? `<button class="ds" onclick="showAchv('picker')">🏆 成就 ${ac} ›</button>` : "")
+      + (hasCk ? `<button class="ds${done?" done":""}" onclick="checkinQuick()">${icon("calendar",14)} ${done?"今日已签到 ✓":"签到"+(st?` · 连${st}天`:"")}</button>` : "")
+      + (hasAc ? `<button class="ds" onclick="showAchv('picker')">${icon("star",14)} 成就 ${ac} ›</button>` : "")
       + `</div>`;
   }catch(e){ return ""; }
 }
