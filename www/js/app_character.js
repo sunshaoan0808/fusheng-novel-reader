@@ -1124,7 +1124,8 @@ function rulesPlansScopeFor(scope){
   return s;
 }
 function rulesCharacterKeyForScope(scope){
-  /* 与 prompt 的 _rulesCharacterKey 同口径：去掉 nd_rp_rules_v1:: 前缀即 runId::name */
+  /* 与 prompt 的 _rulesCharacterKey 同口径：去掉 nd_rp_rules_v1:: 前缀即 runId::name
+   * （即 prompt 传给 resolveRules 的 characterKey）。 */
   const s = String(scope == null ? "" : scope);
   const prefix = "nd_rp_rules_v1::";
   return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
