@@ -45,16 +45,17 @@ function fire(el, type, ev) {
   (el._listeners[type] || []).forEach((fn) => fn(ev));
 }
 
-function boot(initialLS) {
+function boot(initialLS, noMainnav) {
   const ls = new Map(Object.entries(initialLS || {}));
   const docEl = makeEl("html");
-  const mainnav = makeEl("nav", {});
-  const els = { mainnav };
+  const mainnav = noMainnav ? null : makeEl("nav", {});
+  const els = mainnav ? { mainnav } : {};
+  const docListeners = {};
   const document = {
     readyState: "complete",
     documentElement: docEl,
     body: makeEl("body"),
-    addEventListener: () => {},
+    addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); },
     getElementById: (id) => els[id] || null,
     elementFromPoint: (x, y) => docEl._hit || docEl,
     createElement: () => makeEl("div"),
@@ -90,7 +91,8 @@ function boot(initialLS) {
   ctx.rpToast = (m) => ctx.toasts.push(m);
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(WWW, "js", "app_diag.js"), "utf8"), ctx, { filename: "js/app_diag.js" });
-  return { ctx, D: ctx.RP_DIAG, mainnav, els, ls };
+  return { ctx, D: ctx.RP_DIAG, mainnav, els, ls, docListeners, docEl,
+    fireDoc: (type, ev) => (docListeners[type] || []).forEach((fn) => fn(ev)) };
 }
 
 /* ---------- 基线验证：缓冲 / 开关 / 持久化 ---------- */
@@ -143,6 +145,66 @@ function boot(initialLS) {
     D.owner("l", 1, { get bad() { throw new Error("extra getter"); } });
   } catch (e) { threw2 = e; }
   t("D16 owner 对 extra 可抛属性自保", threw2 === null, threw2 && threw2.message);
+}
+
+/* ---------- 触摸取证准确性 ---------- */
+{
+  const { D, fireDoc } = boot();
+  D.setEnabled(true);
+  const t1 = touch(100, 500, 1), t2 = touch(300, 60, 2);
+  const target = makeEl("button", { "data-nav": "book" });
+  fireDoc("touchstart", { touches: [t1, t2], changedTouches: [t2], target });
+  const last = D.events()[D.events().length - 1];
+  t("R17 多指 touchstart 记录新手指(changedTouches)而非 touches[0]", last.type === "touchstart" && last.x === 300 && last.y === 60, last && [last.x, last.y]);
+}
+{
+  const { D, mainnav } = boot();
+  D.setEnabled(true);
+  const f1 = touch(50, 720, 1);
+  fire(mainnav, "touchstart", { touches: [f1], changedTouches: [f1], target: mainnav });
+  D.setEnabled(false);
+  fire(mainnav, "touchend", { touches: [], changedTouches: [f1] }); // 抬起发生在关闭期间, hold 残留
+  D.setEnabled(true);
+  const f2 = touch(300, 730, 2);
+  fire(mainnav, "touchmove", { touches: [f2], changedTouches: [f2] });
+  fire(mainnav, "touchend", { touches: [], changedTouches: [f2] });
+  const holds = D.events().filter((e) => e.type === "navhold");
+  t("R18 关闭期间未完成的旧 hold 不串入重开后的记录(无混指假 navhold)", holds.length === 0, holds[0] && { x0: holds[0].x0, x1: holds[0].x1 });
+}
+
+/* ---------- 导出可用性 ---------- */
+{
+  const { D } = boot();
+  D.setEnabled(true);
+  D.record("click", { x: 1, y: 2, target: "a", hit: "b", detail: 2, nav: "chat" });
+  const ln = D.text().split("\n").find((l) => / click\s/.test(l));
+  t("R19 导出 click 行含 detail(记了就不得在导出里消失)", !!ln && /detail=2/.test(ln), ln);
+}
+{
+  const { D, fireDoc } = boot();
+  D.setEnabled(true);
+  const el = makeEl("button", { "data-nav": "x".repeat(200) });
+  fireDoc("touchstart", { touches: [touch(5, 5, 9)], changedTouches: [touch(5, 5, 9)], target: el });
+  const last = D.events()[D.events().length - 1];
+  t("R20 单条尺寸有界：desc 长属性值截断并带省略号", typeof last.target === "string" && last.target.length <= 130 && /\u2026$/.test(last.target), last.target && last.target.length);
+}
+
+/* ---------- mainnav 晚到补绑 ---------- */
+{
+  const { D, els } = boot(null, true);
+  D.setEnabled(true);
+  const nav = makeEl("nav", {});
+  els.mainnav = nav;      // 底栏在模块加载后才出现/重建
+  D.setEnabled(false);
+  D.setEnabled(true);     // 重开应补扫并绑定底栏
+  const f = touch(40, 720, 1);
+  const btn = makeEl("button", { "data-nav": "world" }); btn.parentNode = nav;
+  fire(nav, "touchstart", { touches: [f], changedTouches: [f], target: btn });
+  const f2 = touch(80, 730, 1);
+  fire(nav, "touchmove", { touches: [f2], changedTouches: [f2] });
+  fire(nav, "touchend", { touches: [], changedTouches: [f2] });
+  const holds = D.events().filter((e) => e.type === "navhold");
+  t("R21 加载时 #mainnav 不存在, 重开后补绑(长按取证不静默失明)", holds.length === 1, holds.length);
 }
 
 console.log(`\n[test_diag] pass=${pass} fail=${fail}`);
