@@ -345,6 +345,16 @@ ctx.__playOk = true;
   vm.runInContext("ttsStop()", ctx);
 }
 
+/* P6 ttsChunkText 边界：纯空白不出空段、超长段不切坏代理对 */
+t("P6 纯空白文本不分段", vm.runInContext('ttsChunkText([32,32,10,9,32].map(c=>String.fromCharCode(c)).join(""), 160).length', ctx) === 0);
+t("P6 空文本不分段", vm.runInContext('ttsChunkText("", 160).length', ctx) === 0);
+t("P6 超长emoji段不切坏代理对", (()=>{
+  const src = "😀".repeat(20);
+  const cs = vm.runInContext('ttsChunkText("' + "😀".repeat(20) + '", 5)', ctx);
+  return cs.join("") === src
+    && cs.every(c => c.length > 0 && c.length <= 6 && !/[\uD800-\uDBFF]$/.test(c) && !/^[\uDC00-\uDFFF]/.test(c));
+})());
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();

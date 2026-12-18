@@ -32,10 +32,15 @@ const parts = String(text || "").split(/(?<=[。！？；…])\s*/);
 const out = [];
 let cur = "";
 for(const p of parts){
-if(!p) continue;
+if(!p || !p.trim()) continue;
 if(cur && (cur + p).length > max){ out.push(cur); cur = p; }
 else cur += p;
-while(cur.length > max){ out.push(cur.slice(0, max)); cur = cur.slice(max); }
+while(cur.length > max){
+let cut = max;
+const _hi = cur.charCodeAt(cut - 1);
+if(_hi >= 0xD800 && _hi <= 0xDBFF){ cut = cut > 1 ? cut - 1 : Math.min(2, cur.length); }
+out.push(cur.slice(0, cut)); cur = cur.slice(cut);
+}
 }
 if(cur) out.push(cur);
 return out;
