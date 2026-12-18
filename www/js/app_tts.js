@@ -141,9 +141,11 @@ function ttsStop(){
 AUTOQ.gen++;
 if(TTS_PLAY){
 const _stopIdx = TTS_PLAY.idx;
+const _revokeUrl = TTS_PLAY.revokeUrl;
 if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 if(TTS_PLAY.audio){ const _a = TTS_PLAY.audio; try{_a.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ _a.onended = null; _a.ontimeupdate = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 TTS_PLAY = null;
+if(_revokeUrl){ try{ URL.revokeObjectURL(_revokeUrl); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 try{ ttsPaintStopped(_stopIdx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(window._localTtsOn && ("speechSynthesis" in window)){ try{speechSynthesis.cancel();}catch(e){ console.warn('[fusheng]', e && e.message || e); } window._localTtsOn = false; }
@@ -214,7 +216,7 @@ const gen2 = AUTOQ.gen; /* P1: 同 ttsMsg 的代际守卫，旧请求不得覆�
 RP_NET.tts(rc2, text.slice(0, 800), cfg.ttsModel, cfg.ttsVoice || "alloy").then((url)=>{
 if(AUTOQ.gen !== gen2) return;
 const a = new Audio(url);
-TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDur: estDur, prog: 0};
+TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDur: estDur, prog: 0, revokeUrl: url};
 a.onended = ()=>{ if(!TTS_PLAY || TTS_PLAY.audio !== a) return; const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); };
 a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.audio === a && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();

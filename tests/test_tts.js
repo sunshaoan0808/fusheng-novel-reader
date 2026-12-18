@@ -355,6 +355,28 @@ t("P6 超长emoji段不切坏代理对", (()=>{
     && cs.every(c => c.length > 0 && c.length <= 6 && !/[\uD800-\uDBFF]$/.test(c) && !/^[\uDC00-\uDFFF]/.test(c));
 })());
 
+/* P7 自动远端 blob URL 不缓存，停止/播完必须 revoke，避免长聊天泄漏 */
+seedCacheEmpty();
+ctx.__playOk = true;
+ctx.__revoked.length = 0;
+vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
+{
+  stubTts(()=> Promise.resolve("blob:auto-stop"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  t("P7 setup 自动远端起播", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(3)", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  t("P7 自动远端停止后revoke blob URL", ctx.__revoked.indexOf("blob:auto-stop") >= 0);
+  stubTts(()=> Promise.resolve("blob:auto-end"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  const lastAudio = ctx.__audios[ctx.__audios.length - 1];
+  if(lastAudio && lastAudio.onended) lastAudio.onended();
+  t("P7 自动远端播完后revoke blob URL", ctx.__revoked.indexOf("blob:auto-end") >= 0);
+  vm.runInContext("ttsStop()", ctx);
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();
