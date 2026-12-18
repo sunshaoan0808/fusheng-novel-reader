@@ -18,15 +18,15 @@ t("index 加载 rp/selfcheck.js", scripts.includes("rp/selfcheck.js"));
 t("rp/selfcheck.js 紧跟 rp/calendar.js",
   scripts.includes("rp/calendar.js")
   && scripts.indexOf("rp/selfcheck.js") === scripts.indexOf("rp/calendar.js") + 1);
-t("index 静态脚本数 <= 183", scripts.length <= 183);
+t("index 静态脚本数 <= 185（+rp/blobstore.js / +rp/imgstore.js）", scripts.length <= 185);
 const p1 = fs.readFileSync("tests/test_p1_media.js", "utf8");
 const pf6 = fs.readFileSync("tests/test_pf6_lazy_groups.js", "utf8");
 const calTest = fs.readFileSync("tests/test_calendar_wire.js", "utf8");
-t("test_p1_media 脚本上限 182→183 且注明 +rp/selfcheck.js / +rp/lines.js",
-  p1.includes("<= 183") && p1.includes("+rp/selfcheck.js") && p1.includes("+rp/lines.js"));
-t("test_pf6_lazy_groups 脚本上限 182→183 且注明 +rp/selfcheck.js / +rp/lines.js",
-  pf6.includes("<= 183") && pf6.includes("+rp/selfcheck.js") && pf6.includes("+rp/lines.js"));
-t("test_calendar_wire 脚本上限同步 183", calTest.includes("<= 183"));
+t("test_p1_media 脚本上限同步 185 且注明 +rp/blobstore.js / +rp/imgstore.js",
+  p1.includes("<= 185") && p1.includes("+rp/selfcheck.js") && p1.includes("+rp/lines.js") && p1.includes("+rp/blobstore.js") && p1.includes("+rp/imgstore.js"));
+t("test_pf6_lazy_groups 脚本上限同步 185 且注明 +rp/blobstore.js / +rp/imgstore.js",
+  pf6.includes("<= 185") && pf6.includes("+rp/selfcheck.js") && pf6.includes("+rp/lines.js") && pf6.includes("+rp/blobstore.js") && pf6.includes("+rp/imgstore.js"));
+t("test_calendar_wire 脚本上限同步 185", calTest.includes("<= 185"));
 
 function mkCtx(files){
   const store = new Map();

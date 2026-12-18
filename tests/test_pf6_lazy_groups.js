@@ -33,8 +33,9 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。
  * 2026-12-18 新增 rp/calendar.js（轴历法），同步到 181。
  * 2026-12-18 新增 +rp/selfcheck.js（写作前自检），同步到 182。
- * 2026-12-18 新增 +rp/lines.js（事件线生命周期），同步到 183。 */
-t("静态 script 数 <= 183（资源数门禁 192 的静态口径）", srcs.length <= 183);
+ * 2026-12-18 新增 +rp/lines.js（事件线生命周期），同步到 183。
+ * 2026-12-18 场景/定格图迁移：新增 +rp/blobstore.js +rp/imgstore.js，同步到 185。 */
+t("静态 script 数 <= 185（资源数门禁 194 的静态口径）", srcs.length <= 185);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */
