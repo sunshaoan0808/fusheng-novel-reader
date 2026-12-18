@@ -77,7 +77,7 @@ t("chat 派发内部事件 fs:bgm-choice", /window\.dispatchEvent\(new CustomEve
 t("chat 派发事件带 window/CustomEvent 守卫与 try/catch", /typeof window !== "undefined"[\s\S]{0,200}typeof CustomEvent === "function"[\s\S]{0,300}catch\(e\)/.test(chat));
 t("chat 4 个 settleReply 点均调用 dispatchBgmChoice（>=4 次）",
   (chat.match(/dispatchBgmChoice\(/g) || []).length >= 5);
-t("chat 事件 detail 含 scope/title/artist", /detail:\s*\{scope:\s*scope,\s*title:\s*ch\.title,\s*artist:\s*ch\.artist\}/.test(chat));
+t("chat 事件 detail 含 scope/title/artist", /detail\s*=\s*\{scope:\s*scope,\s*title:\s*ch\.title,\s*artist:\s*ch\.artist\}/.test(chat));
 t("chat 选曲写入消息元数据 .bgm（send/regen/group/traverse 均覆盖，>=6 处）",
   (chat.match(/\.bgm\s*=\s*__bgmMeta/g) || []).length >= 6);
 t("chat bgmChoice 只取 title/artist，不拼正文",
@@ -112,7 +112,7 @@ t("app_bgm lockManual 写手动锁并刷新，不递归 userTouch",
   })());
 t("app_bgm 监听了 fs:bgm-choice 内部事件", /window\.addEventListener\("fs:bgm-choice"/.test(appBgm));
 t("app_bgm 自适应处理调用 resolveSelection / shouldSwitch / addTrack / saveState / playAt",
-  ["resolveSelection({title: title, artist: artist}, {})", "A.shouldSwitch(prev, track", "B.addTrack(", "B.saveState(st)", "B.playAt(idx)"].every(x => appBgm.includes(x)));
+  ["probeFn", "A.resolveSelection(", "A.shouldSwitch(prev, track", "B.addTrack(", "B.saveState(st)", "B.playAt(idx)"].every(x => appBgm.includes(x)));
 t("app_bgm 搜索前与 await 后都复查自动开关/手动锁",
   (appBgm.match(/A\.loadAutoCfg\(\)/g) || []).length >= 3 &&
   (appBgm.match(/A\.isLocked\(scope\)/g) || []).length >= 2);
@@ -141,5 +141,7 @@ t("app_bgm 仍使用 esc() 且无内联 onclick / alert", /esc\(/.test(appBgm) &
 t("app_bgm 手动播放/搜索仍保留 userTouch 调用点", (appBgm.match(/userTouch\(\)/g) || []).length >= 8);
 t("style.css 含自适应 checkbox 与迷你条待播样式", style.includes(".bgm-auto-chk") && style.includes(".bgm-mini-auto"));
 
-console.log(`bgm_auto_wire: ${pass} pass, ${fail} fail`);
+  t("chat 派发 fallback 兜底信号", /bgmPromptForScope\(scope\)/.test(chat) && /fallback: true/.test(chat));
+  t("app_bgm 调用 resolveMood 兜底", appBgm.includes("A.resolveMood(") && appBgm.includes("fallbackText"));
+  console.log(`bgm_auto_wire: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

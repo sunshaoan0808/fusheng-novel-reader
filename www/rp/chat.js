@@ -1351,17 +1351,21 @@ function bgmChoiceOf(wireRes){
   }catch(e){}
   return null;
 }
-function dispatchBgmChoice(runId, name, wireRes, scopeOverride){
+function dispatchBgmChoice(runId, name, wireRes, scopeOverride, fallbackText){
   try{
     var ch = bgmChoiceOf(wireRes);
-    if(!ch) return;
     var scope = scopeOverride || bgmScopeKey(runId, name);
     if(!scope) return;
+    var detail = null;
+    if(ch){
+      detail = {scope: scope, title: ch.title, artist: ch.artist};
+    } else if(fallbackText && bgmPromptForScope(scope)){
+      /* 模型漏输出隐藏块时的兜底信号：仅当当前没有播放时，App 才按正文氛围搜可播曲目。 */
+      detail = {scope: scope, fallback: true, text: String(fallbackText).slice(0, 2000)};
+    } else return;
     if(typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
        typeof CustomEvent === "function"){
-      window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
-        detail: {scope: scope, title: ch.title, artist: ch.artist}
-      }));
+      window.dispatchEvent(new CustomEvent("fs:bgm-choice", { detail: detail }));
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -2228,7 +2232,7 @@ async function send(runId, name, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
-    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRes);
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRes, null, reply);
     else if(wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title &&
       typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"){
@@ -2519,7 +2523,7 @@ async function regenerate(runId, name, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
-    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRe);
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRe, null, reply);
     else if(wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title &&
       typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"){
@@ -2892,7 +2896,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     var __bgmNameG = (Array.isArray(members) && members.length) ? members.join(",") : speaker;
-    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, __bgmNameG, wireG);
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, __bgmNameG, wireG, null, reply);
     else if(wireG && wireG.bgmChoice && wireG.bgmChoice.title &&
       typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"){
@@ -3315,7 +3319,7 @@ async function sendTraverse(travId, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof dispatchBgmChoice === "function")
-      dispatchBgmChoice("trav:" + travId, trav.anchorTitle || trav.worldName || "世界", wireT, "trav_" + travId);
+      dispatchBgmChoice("trav:" + travId, trav.anchorTitle || trav.worldName || "世界", wireT, "trav_" + travId, reply);
     else if(wireT && wireT.bgmChoice && wireT.bgmChoice.title &&
       typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"){

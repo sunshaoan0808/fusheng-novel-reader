@@ -148,7 +148,7 @@
       + "只写真实歌曲的原名与原唱歌手，不要编造歌名或歌手，不要写任何链接或 URL。"
       + curLine
       + "选曲只作为隐藏数据，不要把歌名、歌手或数据块写进正文/对白，也不要在正文提及本指令。"
-      + "若确实没有合适音乐，title 留空。先按原有格式把正文与所有标签正常闭合，再在回复最后附加恰好一个："
+      + "若确实没有合适音乐，title 留空，但无论如何都必须在回复最后输出数据块，不能省略。先按原有格式把正文与所有标签正常闭合，再在回复最后附加恰好一个："
       + "<!-- <fsbgm-data>{\"title\":\"\",\"artist\":\"\"}</fsbgm-data> -->";
     if(text.length > PROMPT_MAX){
       /* 保底：只压缩当前曲目行，不截断末尾格式要求。 */
@@ -156,7 +156,7 @@
         + "只写真实歌曲的原名与原唱歌手，不要编造歌名或歌手，不要写任何链接或 URL。"
         + "当前没有正在播放的曲目。"
         + "选曲只作为隐藏数据，不要把歌名、歌手或数据块写进正文/对白，也不要在正文提及本指令。"
-        + "若确实没有合适音乐，title 留空。先按原有格式把正文与所有标签正常闭合，再在回复最后附加恰好一个："
+        + "若确实没有合适音乐，title 留空，但无论如何都必须在回复最后输出数据块，不能省略。先按原有格式把正文与所有标签正常闭合，再在回复最后附加恰好一个："
         + "<!-- <fsbgm-data>{\"title\":\"\",\"artist\":\"\"}</fsbgm-data> -->";
       return base.length > PROMPT_MAX ? base.slice(0, PROMPT_MAX) : base;
     }
@@ -370,6 +370,49 @@
     if(typeof e === "string") return e;
     return _str(e.message || e.error || e.reason || e);
   }
+  /* 宽松候选（仅在启用可播性探测/曲名回退时使用）：精确同名优先，其次标题包含关系。
+   * 排序：精确 title+artist > 精确 title > 宽松 title（短标题/钢琴纯音乐等版本优先）。 */
+  function _rankedCandidates(items, selection){
+    if(!Array.isArray(items) || !selection) return [];
+    var selTitle = normalizeKey(selection.title);
+    if(!selTitle) return [];
+    var selArtist = _str(selection.artist).trim();
+    var selKey = normalizeKey(selArtist);
+    var out = [];
+    for(var i = 0; i < items.length; i++){
+      var it = items[i];
+      if(!it || typeof it !== "object") continue;
+      var rawTitle = it.title != null ? it.title : it.name;
+      var t = normalizeKey(rawTitle);
+      if(!t) continue;
+      var exact = (t === selTitle);
+      if(!exact){
+        /* 只在标题至少 2 字时做包含匹配，避免单字命中无关歌曲；排除明显无关的整句标题 */
+        if(selTitle.length < 2) continue;
+        if(t.indexOf(selTitle) < 0 && selTitle.indexOf(t) < 0) continue;
+        if(t.length > selTitle.length * 3 + 12) continue;
+      }
+      var rank = 0;
+      if(exact){
+        if(!selKey) rank = 1;
+        else rank = _artistRank(_artistOf(it), selArtist, selKey);
+        if(rank > 0) rank += 10; /* 精确标题优先于宽松 */
+      } else {
+        /* 宽松：标题更短（更接近翻奏/钢琴版）优先，带钢琴/纯音乐/伴奏关键词优先 */
+        rank = 1;
+        if(/钢琴|纯音乐|伴奏|instrumental|piano/i.test(_str(rawTitle))) rank += 2;
+        if(selKey && _artistRank(_artistOf(it), selArtist, selKey) > 0) rank += 1;
+      }
+      out.push({track:it, exact:exact, rank:rank, order:i});
+    }
+    out.sort(function(a, b){
+      if(b.exact !== a.exact) return a.exact ? -1 : 1;
+      if(b.rank !== a.rank) return b.rank - a.rank;
+      return a.order - b.order;
+    });
+    return out;
+  }
+
   async function resolveSelection(selection, opts){
     opts = opts || {};
     var title = selection && typeof selection.title === "string"
@@ -381,10 +424,19 @@
       return {error:"not-found"};
     var searchFn = _searchFnOf(opts);
     if(!searchFn) return {error:"search-failed", message:"搜索接口不可用"};
+    var probeFn = (typeof opts.probeFn === "function") ? opts.probeFn : null;
     var queries = [];
     if(artist) queries.push((title + " " + artist).trim());
     queries.push(title);
+    if(opts.allowFallback !== false){
+      /* 原曲常因版权/VIP 不可播：用钢琴/纯音乐翻奏兜底；无 probe 时保持旧行为不扩展 */
+      if(probeFn){
+        queries.push((title + " 钢琴").trim());
+        queries.push((title + " 纯音乐").trim());
+      }
+    }
     var seen = {}, tried = [];
+    var maxProbe = 6;
     for(var i = 0; i < queries.length; i++){
       var q = queries[i];
       if(!q || seen[q]) continue;
@@ -396,10 +448,55 @@
       }catch(e){
         return {error:"search-failed", message:_errMsg(e) || "搜索失败"};
       }
-      var track = matchSelection(_extractItems(raw), {title:title, artist:artist});
-      if(track) return {track:track, query:q, tried:tried};
+      var items = _extractItems(raw);
+      if(!probeFn){
+        var strict = matchSelection(items, {title:title, artist:artist});
+        if(strict) return {track:strict, query:q, tried:tried};
+        continue;
+      }
+      var cands = _rankedCandidates(items, {title:title, artist:artist});
+      for(var j = 0; j < cands.length && j < maxProbe; j++){
+        var c = cands[j];
+        var playable = false;
+        try{ playable = !!(await probeFn(c.track)); }catch(e){ playable = false; }
+        if(playable) return {track:c.track, query:q, tried:tried, fallback:!c.exact || (artist && _artistRank(_artistOf(c.track), artist, normalizeKey(artist)) === 0)};
+      }
     }
-    return {error:"not-found"};
+    return {error:"not-found", tried:tried};
+  }
+
+  /* 场景/正文 → 兜底搜索词（模型漏输出隐藏块、或还没有任何音乐时使用；不是每轮都切歌）。 */
+  function inferMoodQuery(text){
+    var s = _str(text);
+    if(/(雨|下雨|细雨|雨夜|雨声)/i.test(s)) return "雨夜 钢琴 纯音乐";
+    if(/(早餐|清晨|早晨|豆浆|油条|阳光|天亮|晨光)/i.test(s)) return "清晨 轻音乐 吉他";
+    if(/(照片|回忆|从前|过去|旧事|小时候|泛黄)/i.test(s)) return "回忆 钢琴 纯音乐";
+    if(/(紧张|危险|追|逃|血|刀|枪|警报)/i.test(s)) return "悬疑 氛围 配乐";
+    if(/(哭|难过|低落|沉下|孤独|委屈|悲伤)/i.test(s)) return "治愈 钢琴 纯音乐";
+    if(/(夜晚|深夜|月光|路灯|星空|天台)/i.test(s)) return "夜晚 钢琴 纯音乐";
+    if(/(喜|笑|开心|轻松|甜|温暖|日光)/i.test(s)) return "温馨 轻音乐 吉他";
+    return "轻音乐 纯音乐 舒缓";
+  }
+
+  async function resolveMood(text, opts){
+    opts = opts || {};
+    var q = opts.query ? _str(opts.query) : inferMoodQuery(text);
+    var searchFn = _searchFnOf(opts);
+    if(!searchFn) return {error:"search-failed", message:"搜索接口不可用"};
+    var probeFn = (typeof opts.probeFn === "function") ? opts.probeFn : null;
+    var raw;
+    try{ raw = await searchFn(q, "song", {limit:20}); }
+    catch(e){ return {error:"search-failed", message:_errMsg(e) || "搜索失败"}; }
+    var items = _extractItems(raw);
+    if(!probeFn) return items.length ? {track:items[0], query:q, mode:"mood"} : {error:"not-found", query:q};
+    for(var i = 0; i < items.length && i < 8; i++){
+      var it = items[i];
+      if(!it || typeof it !== "object") continue;
+      var ok = false;
+      try{ ok = !!(await probeFn(it)); }catch(e){ ok = false; }
+      if(ok) return {track:it, query:q, mode:"mood"};
+    }
+    return {error:"not-found", query:q};
   }
 
   return {
@@ -425,6 +522,8 @@
     isLocked: isLocked,
     shouldSwitch: shouldSwitch,
     matchSelection: matchSelection,
-    resolveSelection: resolveSelection
+    resolveSelection: resolveSelection,
+    inferMoodQuery: inferMoodQuery,
+    resolveMood: resolveMood
   };
 });

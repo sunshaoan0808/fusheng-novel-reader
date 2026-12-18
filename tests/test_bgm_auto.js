@@ -230,7 +230,8 @@ const track = (id, title, artist) => ({id: id, title: title, artist: artist || "
     const r = await A.resolveSelection({title: "没有这首歌", artist: "某人"}, {
       searchFn: async () => []
     });
-    eq("resolveSelection 未命中返回 {error:not-found}", r, {error: "not-found"});
+    t("resolveSelection 未命中返回 error=not-found", r && r.error === "not-found");
+    t("resolveSelection 未命中记录 tried", Array.isArray(r.tried) && r.tried.length >= 2);
   }
   {
     let threw = false, r = null;
@@ -263,9 +264,64 @@ const track = (id, title, artist) => ({id: id, title: title, artist: artist || "
     if(oldBgm === undefined) delete globalThis.RP_BGM; else globalThis.RP_BGM = oldBgm;
   }
 
+  /* 可播性探测 + 钢琴回退：原曲/VIP 都不可播时选可播翻奏 */
+  {
+    const queried = [];
+    const fakeSearch = async (q, type, opts) => {
+      queried.push(q);
+      if(q === "平凡的一天 毛不易") return [track("vip1", "平凡的一天", "毛不易")];
+      if(q === "平凡的一天") return [track("vip1", "平凡的一天", "毛不易")];
+      if(q === "平凡的一天 钢琴") return [track("p1", "平凡的一天 钢琴版", "昼夜")];
+      return [];
+    };
+    const r = await A.resolveSelection({title: "平凡的一天", artist: "毛不易"}, {
+      searchFn: fakeSearch,
+      probeFn: async (tr) => tr.id === "p1"
+    });
+    t("probe 拒绝不可播原曲后回退钢琴版", r.track && r.track.id === "p1" && r.query === "平凡的一天 钢琴");
+    t("probe 回退标记 fallback", r.fallback === true);
+    t("probe 查询顺序", queried.join("|") === "平凡的一天 毛不易|平凡的一天|平凡的一天 钢琴");
+  }
+  {
+    const r = await A.resolveSelection({title: "下雨天", artist: "南拳妈妈"}, {
+      searchFn: async (q) => q.indexOf("钢琴") >= 0 ? [track("c1", "【钢琴】下雨天", "昼夜")] : [],
+      probeFn: async () => true
+    });
+    t("probe 宽松候选可匹配 piano 标题", r.track && r.track.id === "c1" && r.fallback === true);
+  }
+  {
+    const r = await A.resolveSelection({title: "无版权歌", artist: "某人"}, {
+      searchFn: async () => [track("x", "无版权歌", "某人")],
+      probeFn: async () => false
+    });
+    t("probe 全不可播返回 not-found", r.error === "not-found");
+  }
+  {
+    const r = await A.resolveSelection({title: "普通歌", artist: "某人"}, {
+      searchFn: async () => [track("ok", "普通歌", "某人")],
+      probeFn: async () => true
+    });
+    t("probe 精确可播直接返回 primary", r.track && r.track.id === "ok" && r.fallback === false);
+  }
+
+  /* 氛围兜底（模型漏隐藏块时） */
+  {
+    t("inferMoodQuery 雨夜", A.inferMoodQuery("雨点敲着玻璃，小萌抱膝坐在窗边") === "雨夜 钢琴 纯音乐");
+    t("inferMoodQuery 清晨早餐", A.inferMoodQuery("清晨巷口的早餐摊，豆浆热气腾腾") === "清晨 轻音乐 吉他");
+    t("inferMoodQuery 旧照片", A.inferMoodQuery("她翻到一张泛黄的照片") === "回忆 钢琴 纯音乐");
+    t("inferMoodQuery 兜底", A.inferMoodQuery("他们只是安静地坐着") .length > 0);
+    const r = await A.resolveMood("雨夜窗边", {
+      searchFn: async (q) => [track("m1", "雨夜钢琴", "p"), track("m2", "雨夜纯音乐", "q")],
+      probeFn: async (tr) => tr.id === "m2"
+    });
+    t("resolveMood 选可播候选", r.track && r.track.id === "m2" && r.mode === "mood");
+    const r2 = await A.resolveMood("雨夜", {searchFn: async () => [], probeFn: async () => true});
+    t("resolveMood 空结果 not-found", r2.error === "not-found");
+  }
+
   /* ================= 9. 导出完整性 ================= */
   const need = ["buildPrompt", "promptFor", "parseBlock", "stripBlock", "normalizeKey", "matchSelection",
-    "loadAutoCfg", "saveAutoCfg", "setEnabled", "isLocked", "lock", "unlock", "shouldSwitch", "resolveSelection"];
+    "loadAutoCfg", "saveAutoCfg", "setEnabled", "isLocked", "lock", "unlock", "shouldSwitch", "resolveSelection", "inferMoodQuery", "resolveMood"];
   t("导出全部 API", need.every(k => typeof A[k] === "function"));
   t("index.html 加载 rp/bgm_auto.js",
     fs.readFileSync(path.join(__dirname, "..", "www", "index.html"), "utf8").includes('<script src="rp/bgm_auto.js"></script>'));

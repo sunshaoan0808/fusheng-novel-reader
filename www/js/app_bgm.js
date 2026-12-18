@@ -195,8 +195,10 @@
   }
   async function handleBgmChoice(detail){
     var title = detail && detail.title != null ? String(detail.title).trim() : "";
-    if(!title) return;
     var artist = detail && detail.artist != null ? String(detail.artist).trim() : "";
+    var fallbackText = detail && detail.fallback ? String(detail.text == null ? "" : detail.text) : "";
+    var isFallback = !title && !!fallbackText;
+    if(!title && !isFallback) return;
     var scope = detail && detail.scope != null ? String(detail.scope) : "";
     if(!scope) scope = currentChatScope();
     var A = getAuto();
@@ -207,14 +209,38 @@
       if(cfg0 && cfg0.enabled === false) return;
       if(scope && typeof A.isLocked === "function" && A.isLocked(scope)) return;
     }catch(e){ return; }
+    var probeFn = null;
+    if(typeof B.song === "function"){
+      probeFn = async function(tr){
+        try{
+          var sres = await B.song(tr && tr.id);
+          return !!(sres && sres.playable);
+        }catch(e){ return false; }
+      };
+    }
+    /* 模型漏隐藏块时的氛围兜底：只在当前没有任何曲目时启用，不反复替换现有歌曲。 */
+    if(isFallback){
+      try{
+        var cur0 = (typeof B.currentTrack === "function") ? B.currentTrack(B.loadState()) : null;
+        if(cur0 && cur0.title) return;
+      }catch(e){ return; }
+    }
     var res = null;
     try{
-      if(typeof A.resolveSelection !== "function") return;
-      res = await A.resolveSelection({title: title, artist: artist}, {});
+      if(isFallback){
+        if(typeof A.resolveMood !== "function") return;
+        res = await A.resolveMood(fallbackText, {probeFn: probeFn});
+      } else {
+        if(typeof A.resolveSelection !== "function") return;
+        /* 原曲常因版权/VIP 无地址：逐个探测 /song 可播性，再回退到同名钢琴/纯音乐翻奏；
+         * 找不到任何可播版本时保持当前播放，不切歌。 */
+        res = await A.resolveSelection({title: title, artist: artist}, {probeFn: probeFn});
+      }
     }catch(e){
       res = {error: "search-failed", message: _err(e)};
     }
     if(!res || !res.track){
+      if(isFallback) return;
       var miss = "未找到角色选曲：" + title;
       ui.autoMsg = miss;
       setNotice(miss);
