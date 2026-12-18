@@ -2606,7 +2606,79 @@ function gmScopeFor(card, runId, nm, kind){
 }
 function eventsScopeFor(card, runId, nm){ return gmScopeFor(card, runId, nm, "events"); }
 function darklinesScopeFor(card, runId, nm){ return gmScopeFor(card, runId, nm, "darklines"); }
-function gmEventsPoolHTML(state){
+function gmEventsEnsureState(scope){
+  if(typeof RP_EVENTS === "undefined" || !RP_EVENTS) return null;
+  let state = null;
+  try{ state = RP_EVENTS.load(scope); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); state = null; }
+  if(!state) return null;
+  /* 池列表为空时补回模块默认池（不破坏 DEFAULT_POOLS，保留 active/history/usedOnce/cooldowns） */
+  if(!Array.isArray(state.pools) || !state.pools.length){
+    let base = null;
+    try{
+      if(typeof RP_EVENTS.resetState === "function") base = RP_EVENTS.resetState();
+      else if(Array.isArray(RP_EVENTS.DEFAULT_POOLS)){
+        base = {version: 1, pools: JSON.parse(JSON.stringify(RP_EVENTS.DEFAULT_POOLS)),
+          active: null, history: [], usedOnce: [], cooldowns: {}, updatedAt: ""};
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); base = null; }
+    if(base && Array.isArray(base.pools) && base.pools.length){
+      const next = Object.assign({}, state, {
+        pools: base.pools,
+        active: (state.active != null ? state.active : base.active),
+        history: Array.isArray(state.history) ? state.history : base.history,
+        usedOnce: Array.isArray(state.usedOnce) ? state.usedOnce : base.usedOnce,
+        cooldowns: (state.cooldowns && typeof state.cooldowns === "object") ? state.cooldowns : base.cooldowns,
+        updatedAt: state.updatedAt || base.updatedAt || ""
+      });
+      try{ state = RP_EVENTS.save(scope, next) || next; }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); state = next; }
+    }
+  }
+  return state;
+}
+function gmEventsPoolById(state, id){
+  const pools = (state && Array.isArray(state.pools)) ? state.pools : [];
+  const target = String(id == null ? "" : id);
+  if(!target) return null;
+  for(let i = 0; i < pools.length; i++){
+    if(pools[i] && String(pools[i].id || "") === target) return pools[i];
+  }
+  return null;
+}
+function gmClampPoolWeight(v){
+  if(v == null || String(v).trim() === "") return 1;
+  let n = Number(v);
+  if(!isFinite(n)) return 1;
+  if(n < 0.1) n = 0.1;
+  if(n > 100) n = 100;
+  return n;
+}
+function gmPoolEventListHTML(pool, selectedId){
+  const pid = String((pool && pool.id) || "");
+  const evs = (pool && Array.isArray(pool.events)) ? pool.events : [];
+  const open = pid === String(selectedId == null ? "" : selectedId) ? " open" : "";
+  const rows = evs.length ? evs.map(ev=>{
+    const evId = String((ev && ev.id) || "");
+    const tags = (ev && Array.isArray(ev.tags)) ? ev.tags : [];
+    const once = !!(ev && ev.once);
+    const cd = (ev && ev.cooldown != null) ? ev.cooldown : 0;
+    const weight = (ev && ev.weight != null) ? ev.weight : 1;
+    return `<div class="card gm-event-row">`
+      + `<div class="kvline"><b>${esc((ev && ev.title) || "未命名事件")}</b>`
+      + ` <span class="meta">${esc(once ? "一次性" : "可重复")}`
+      + ` · 冷却 ${esc(String(cd))} 轮 · 权重 ${esc(String(weight))}</span></div>`
+      + `<div class="kvline gm-event-text">${esc((ev && ev.text) || "")}</div>`
+      + (tags.length ? `<div class="meta">标签：${esc(tags.join("、"))}</div>` : "")
+      + `<div class="btnrow" style="margin-top:6px">`
+      + `<button class="btn ghost" type="button" data-gm-event-act="delete" data-pool-id="${esc(pid)}" data-event-id="${esc(evId)}">删除</button>`
+      + `</div></div>`;
+  }).join("") : `<div class="hint">该池暂无事件</div>`;
+  return `<details class="gm-pool-events" data-gm-pool-events="${esc(pid)}"${open}>`
+    + `<summary>事件列表（${esc(String(evs.length))} 条）</summary>`
+    + `<div class="gm-event-list">${rows}</div></details>`;
+}
+function gmEventsPoolHTML(state, selectedId){
   if(typeof RP_EVENTS === "undefined" || !RP_EVENTS ||
      typeof RP_EVENTS.poolStats !== "function")
     return `<div class="empty">事件模块未加载</div>`;
@@ -2614,13 +2686,35 @@ function gmEventsPoolHTML(state){
   try{ rows = RP_EVENTS.poolStats(state) || []; }
   catch(e){ console.warn('[fusheng]', e && e.message || e); rows = []; }
   if(!rows.length) return `<div class="hint">事件池为空</div>`;
-  return `<div class="gm-pool-list">` + rows.map(p=>
-    `<div class="kvline gm-pool-row">`
-    + `<b>${esc((p && p.name) || "")}</b>`
-    + ` <span class="kv">启用事件 ${esc(String((p && p.enabledEventCount != null) ? p.enabledEventCount : 0))}</span>`
-    + ` <span class="kv">权重 ${esc(String((p && p.weight != null) ? p.weight : ""))}</span>`
-    + ` <span class="kv">${esc((p && p.enabled !== false) ? "启用" : "停用")}</span>`
-    + `</div>`).join("") + `</div>`;
+  const sel = String(selectedId == null ? "" : selectedId);
+  return `<div class="gm-pool-list">` + rows.map(p=>{
+    const pid = String((p && p.id) || "");
+    const raw = gmEventsPoolById(state, pid);
+    const enabled = !(p && p.enabled === false);
+    const name = (p && p.name) || pid;
+    const count = (p && p.enabledEventCount != null) ? p.enabledEventCount : 0;
+    const total = (p && p.totalEvents != null) ? p.totalEvents
+      : ((raw && Array.isArray(raw.events)) ? raw.events.length : 0);
+    const weight = (p && p.weight != null) ? p.weight : 1;
+    return `<div class="kvline gm-pool-row" data-gm-pool="${esc(pid)}">`
+      + `<label class="gm-pool-label"><input type="checkbox" data-gm-pool-toggle="1" data-pool-id="${esc(pid)}"${enabled ? " checked" : ""}> <b>${esc(name)}</b></label>`
+      + ` <span class="kv">启用事件 ${esc(String(count))}/${esc(String(total))}</span>`
+      + ` <label class="kv gm-pool-weight-wrap">权重 <input class="gm-pool-weight" type="number" min="0.1" max="100" step="0.1" value="${esc(String(weight))}" data-gm-pool-weight="1" data-pool-id="${esc(pid)}"></label>`
+      + ` <span class="kv">${esc(enabled ? "启用" : "停用")}</span>`
+      + gmPoolEventListHTML(raw || {id: pid, events: []}, sel)
+      + `</div>`;
+  }).join("") + `</div>`;
+}
+function gmEventsPoolSelectHTML(state, selectedId){
+  const pools = (state && Array.isArray(state.pools)) ? state.pools : [];
+  if(!pools.length) return `<option value="">（暂无事件池）</option>`;
+  const sel = String(selectedId == null ? "" : selectedId);
+  return pools.map(p=>{
+    const id = String((p && p.id) || "");
+    if(!id) return "";
+    const name = (p && p.name) || id;
+    return `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(name)}${p && p.enabled === false ? "（停用）" : ""}</option>`;
+  }).join("");
 }
 function gmActiveEventHTML(active){
   if(!active) return `<div class="hint">当前无抽中事件（无事件）。</div>`;
@@ -2639,13 +2733,20 @@ function gmEventsPanelMsg(msg){
 function gmEventsPanelRefresh(runId, nm, card, scope){
   if(typeof RP_EVENTS === "undefined" || !RP_EVENTS) return null;
   const sc = scope || eventsScopeFor(card, runId, nm);
-  let state = null;
-  try{ state = RP_EVENTS.load(sc); }
-  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const state = gmEventsEnsureState(sc);
+  const selEl = document.getElementById("gmEventPoolSelect");
+  const poolIds = (state && Array.isArray(state.pools))
+    ? state.pools.map(p=> String((p && p.id) || "")).filter(Boolean) : [];
+  let selectedPool = selEl ? String(selEl.value || "") : "";
+  if(!selectedPool || poolIds.indexOf(selectedPool) < 0) selectedPool = poolIds[0] || "";
   const metaEl = document.getElementById("gmEventMeta");
   if(metaEl) metaEl.textContent = "事件池抽签与落地四档 · 按聊本地保存";
   const statsEl = document.getElementById("gmPoolStats");
-  if(statsEl) statsEl.innerHTML = gmEventsPoolHTML(state);
+  if(statsEl) statsEl.innerHTML = gmEventsPoolHTML(state, selectedPool);
+  if(selEl){
+    selEl.innerHTML = gmEventsPoolSelectHTML(state, selectedPool);
+    try{ selEl.value = selectedPool; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   let active = null;
   try{ active = (typeof RP_EVENTS.activeEvent === "function") ? RP_EVENTS.activeEvent(state) : (state && state.active) || null; }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2670,6 +2771,40 @@ function gmEventsPanelBind(runId, nm, card){
   gmEventsPanelRefresh(runId, nm, card, scope);
   const panel = document.getElementById("gmEventPanel");
   if(!panel || !panel.addEventListener) return;
+  panel.addEventListener("change", (ev)=>{
+    const target = ev && ev.target;
+    if(!target || typeof target.closest !== "function") return;
+    const sel = target.closest("#gmEventPoolSelect");
+    const toggle = target.closest("[data-gm-pool-toggle]");
+    const weightInput = target.closest("[data-gm-pool-weight]");
+    if(!sel && !toggle && !weightInput) return;
+    if(typeof RP_EVENTS === "undefined" || !RP_EVENTS){ gmEventsPanelMsg("事件模块未加载"); return; }
+    if(sel){
+      gmEventsPanelRefresh(runId, nm, card, scope);
+      return;
+    }
+    let state = gmEventsEnsureState(scope);
+    if(!state){ gmEventsPanelMsg("读取事件状态失败"); return; }
+    const pid = String((toggle || weightInput).getAttribute("data-pool-id") || "");
+    const pool = gmEventsPoolById(state, pid);
+    if(!pool){ gmEventsPanelMsg("找不到对应事件池"); return; }
+    let note = "";
+    if(toggle){
+      pool.enabled = !!target.checked;
+      note = pool.enabled
+        ? "已启用事件池《" + String(pool.name || pid) + "》"
+        : "已停用事件池《" + String(pool.name || pid) + "》（停用池不参与抽签）";
+    }else{
+      const clamped = gmClampPoolWeight(weightInput.value);
+      pool.weight = clamped;
+      try{ weightInput.value = String(clamped); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      note = "已更新事件池《" + String(pool.name || pid) + "》权重为 " + String(clamped);
+    }
+    try{ RP_EVENTS.save(scope, state); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); gmEventsPanelMsg("保存事件池失败"); return; }
+    gmEventsPanelRefresh(runId, nm, card, scope);
+    gmEventsPanelMsg(note);
+  });
   panel.addEventListener("click", (ev)=>{
     const target = ev && ev.target;
     const btn = (target && typeof target.closest === "function")
@@ -2677,9 +2812,91 @@ function gmEventsPanelBind(runId, nm, card){
     if(!btn || btn.disabled) return;
     if(typeof RP_EVENTS === "undefined" || !RP_EVENTS){ gmEventsPanelMsg("事件模块未加载"); return; }
     const act = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-gm-event-act") || "") : "");
-    let state = null;
-    try{ state = RP_EVENTS.load(scope); }
-    catch(e){ gmEventsPanelMsg("读取事件状态失败"); return; }
+    if(act === "add"){
+      const val = id => { const el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
+      const title = val("gmEvTitle");
+      const text = val("gmEvText");
+      if(!title){ gmEventsPanelMsg("请填写事件标题"); return; }
+      if(!text){ gmEventsPanelMsg("请填写事件正文/描述"); return; }
+      const poolEl = document.getElementById("gmEventPoolSelect");
+      const poolId = poolEl ? String(poolEl.value || "") : "";
+      if(!poolId){ gmEventsPanelMsg("请选择要添加事件的事件池"); return; }
+      let state = gmEventsEnsureState(scope);
+      if(!state){ gmEventsPanelMsg("读取事件状态失败"); return; }
+      const pool = gmEventsPoolById(state, poolId);
+      if(!pool){ gmEventsPanelMsg("找不到所选事件池"); return; }
+      if(!Array.isArray(pool.events)) pool.events = [];
+      /* 允许重复标题；事件 id 生成带时间戳的唯一值（同一毫秒内用序号避让） */
+      let evId = "e_custom_" + Date.now() + "_1";
+      try{
+        const base = "e_custom_" + Date.now();
+        const used = {};
+        const pools = Array.isArray(state.pools) ? state.pools : [];
+        pools.forEach(pp=>{
+          if(pp && Array.isArray(pp.events)) pp.events.forEach(ee=>{
+            if(ee && ee.id) used[String(ee.id)] = true;
+          });
+        });
+        let n = 1;
+        while(used[base + "_" + n]) n++;
+        evId = base + "_" + n;
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      const rawWeight = val("gmEvWeight");
+      const rawCooldown = val("gmEvCooldown");
+      const onceEl = document.getElementById("gmEvOnce");
+      const rawEvent = {
+        id: evId,
+        title: title,
+        text: text,
+        tags: val("gmEvTags"),
+        weight: rawWeight === "" ? 1 : rawWeight,
+        cooldown: rawCooldown === "" ? 0 : rawCooldown,
+        once: !!(onceEl && onceEl.checked)
+      };
+      let eventObj = rawEvent;
+      try{
+        if(typeof RP_EVENTS.normalizeEvent === "function")
+          eventObj = RP_EVENTS.normalizeEvent(rawEvent);
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); eventObj = rawEvent; }
+      if(!eventObj || typeof eventObj !== "object") eventObj = rawEvent;
+      eventObj.id = evId;
+      pool.events.push(eventObj);
+      try{ state = RP_EVENTS.save(scope, state) || state; }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); gmEventsPanelMsg("保存事件失败"); return; }
+      ["gmEvTitle", "gmEvText", "gmEvTags"].forEach(id=>{
+        const el = document.getElementById(id);
+        if(el) el.value = "";
+      });
+      const wEl = document.getElementById("gmEvWeight"); if(wEl) wEl.value = "1";
+      const cEl = document.getElementById("gmEvCooldown"); if(cEl) cEl.value = "0";
+      if(onceEl) onceEl.checked = false;
+      gmEventsPanelRefresh(runId, nm, card, scope);
+      gmEventsPanelMsg("已添加事件《" + String(eventObj.title || title) + "》到池《"
+        + String(pool.name || poolId) + "》");
+      return;
+    }
+    if(act === "delete"){
+      const poolId = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-pool-id") || "") : "");
+      const eventId = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-event-id") || "") : "");
+      if(!poolId || !eventId){ gmEventsPanelMsg("缺少事件定位信息"); return; }
+      let state = gmEventsEnsureState(scope);
+      if(!state){ gmEventsPanelMsg("读取事件状态失败"); return; }
+      const pool = gmEventsPoolById(state, poolId);
+      if(!pool || !Array.isArray(pool.events)){ gmEventsPanelMsg("找不到对应事件池"); return; }
+      const idx = pool.events.findIndex(e=> e && String(e.id || "") === eventId);
+      if(idx < 0){ gmEventsPanelMsg("找不到要删除的事件"); return; }
+      const removed = pool.events[idx];
+      /* 仅从池 events 移除；不修改 active/history 中对旧事件的引用，历史记录保持原样。 */
+      pool.events.splice(idx, 1);
+      try{ state = RP_EVENTS.save(scope, state) || state; }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); gmEventsPanelMsg("保存事件失败"); return; }
+      gmEventsPanelRefresh(runId, nm, card, scope);
+      gmEventsPanelMsg("已从池中删除事件《" + String((removed && removed.title) || eventId)
+        + "》（仅移除池条目，历史与当前事件引用不变）");
+      return;
+    }
+    let state = gmEventsEnsureState(scope);
+    if(!state){ gmEventsPanelMsg("读取事件状态失败"); return; }
     if(act === "draw"){
       const draw = RP_EVENTS.drawEvent(state);
       if(!draw){
@@ -2720,6 +2937,13 @@ function gmEventsPanelBind(runId, nm, card){
   });
 }
 function gmDarkPoolItemHTML(it){
+  const stages = (typeof RP_DARKLINES !== "undefined" && RP_DARKLINES
+    && Array.isArray(RP_DARKLINES.STAGES)) ? RP_DARKLINES.STAGES : [];
+  const curStage = String((it && it.stage) || (stages[0] || ""));
+  const stageOpts = stages.map(s=>{
+    const sv = String(s || "");
+    return `<option value="${esc(sv)}"${sv === curStage ? " selected" : ""}>${esc(sv)}</option>`;
+  }).join("");
   return `<div class="card dark-item" data-dark-item="${esc(it.name || "")}">`
     + `<div class="name">${esc(it.name || "")} <span class="meta">${esc(it.stage || "")}</span></div>`
     + `<div class="kvline"><b>线头</b>：${esc(it.thread || "（未填）")}</div>`
@@ -2729,8 +2953,26 @@ function gmDarkPoolItemHTML(it){
     + `<div class="kvline">${esc(it.truth || "")}</div></details>`
     + `<div class="btnrow" style="margin-top:6px">`
     + `<button class="btn ghost" type="button" data-dark-act="advance" data-dark-name="${esc(it.name || "")}">推进一档</button>`
+    + `<button class="btn ghost" type="button" data-dark-act="edit" data-dark-name="${esc(it.name || "")}">编辑</button>`
     + `<button class="btn ghost" type="button" data-dark-act="remove" data-dark-name="${esc(it.name || "")}">删除</button>`
-    + `</div></div>`;
+    + `</div>`
+    + `<div class="dark-edit" data-dark-edit-form="${esc(it.name || "")}" hidden>`
+    + `<div class="field"><label>名称（≤6 字）</label>`
+    + `<input type="text" maxlength="6" data-dark-field="name" value="${esc(it.name || "")}" autocomplete="off"></div>`
+    + `<div class="field"><label>阶段</label>`
+    + `<select data-dark-field="stage">${stageOpts}</select></div>`
+    + `<div class="field"><label>表象 surface（玩家可见线索）</label>`
+    + `<textarea rows="2" data-dark-field="surface">${esc(it.surface || "")}</textarea></div>`
+    + `<div class="field"><label>线头 thread（可选）</label>`
+    + `<input type="text" data-dark-field="thread" value="${esc(it.thread || "")}" autocomplete="off"></div>`
+    + `<div class="field"><label>引爆 trigger（可选）</label>`
+    + `<input type="text" data-dark-field="trigger" value="${esc(it.trigger || "")}" autocomplete="off"></div>`
+    + `<div class="field"><label>真相 truth（仅 GM 可见）</label>`
+    + `<textarea rows="2" data-dark-field="truth">${esc(it.truth || "")}</textarea></div>`
+    + `<div class="btnrow" style="margin-top:6px">`
+    + `<button class="btn" type="button" data-dark-act="save" data-dark-name="${esc(it.name || "")}">保存修改</button>`
+    + `<button class="btn ghost" type="button" data-dark-act="cancel" data-dark-name="${esc(it.name || "")}">取消</button>`
+    + `</div></div></div>`;
 }
 function gmDarkListHTML(state){
   if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES)
@@ -2756,6 +2998,22 @@ function gmDarklinesErrText(code){
   if(code === "missing-surface") return "请填写表象 surface（玩家可见线索）";
   if(code === "duplicate") return "已存在同名暗线，请换一个名称";
   return "添加失败：" + String(code || "未知错误");
+}
+function gmDarklinesUpdateErrText(code){
+  if(code === "duplicate") return "已存在同名暗线，请换一个名称";
+  if(code === "not-found") return "找不到原暗线（可能已被删除），请刷新后重试";
+  if(code === "missing-name") return "请填写暗线名称（≤6 字）";
+  if(code === "missing-truth") return "请填写真相（仅 GM 可见）";
+  if(code === "missing-surface") return "请填写表象 surface（玩家可见线索）";
+  if(code === "invalid-stage") return "阶段不在允许范围（潜伏/留痕/裂缝/临界）";
+  return "编辑失败：" + String(code || "未知错误");
+}
+function gmDarklinesValidateText(code){
+  if(code === "name") return "请填写暗线名称（≤6 字），超长请缩短";
+  if(code === "stage") return "阶段不在允许范围（潜伏/留痕/裂缝/临界）";
+  if(code === "truth") return "请填写真相（仅 GM 可见）";
+  if(code === "surface") return "请填写表象 surface（玩家可见线索）";
+  return "编辑失败：" + String(code || "未知错误");
 }
 function gmDarklinesPanelRefresh(runId, nm, card, scope){
   if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES) return null;
@@ -2827,7 +3085,64 @@ function gmDarklinesPanelBind(runId, nm, card){
       if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES) return;
       const act = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-dark-act") || "") : "");
       const itemName = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-dark-name") || "") : "");
-      if(!itemName || (act !== "advance" && act !== "remove")) return;
+      if(!itemName) return;
+      const cardEl = (typeof btn.closest === "function") ? btn.closest(".dark-item") : null;
+      const fieldEl = key => (cardEl && typeof cardEl.querySelector === "function")
+        ? cardEl.querySelector('[data-dark-field="' + key + '"]') : null;
+      const fieldVal = key => { const el = fieldEl(key); return el ? String(el.value || "").trim() : ""; };
+      if(act === "edit" || act === "cancel"){
+        const form = (cardEl && typeof cardEl.querySelector === "function")
+          ? cardEl.querySelector("[data-dark-edit-form]") : null;
+        if(form) form.hidden = (act === "edit") ? !form.hidden : true;
+        if(act === "edit") gmDarklinesPanelMsg("正在编辑暗线《" + itemName + "》");
+        else gmDarklinesPanelMsg("已取消编辑");
+        return;
+      }
+      if(act === "save"){
+        let state = null;
+        try{ state = RP_DARKLINES.load(scope); }
+        catch(e){ gmDarklinesPanelMsg("读取暗线状态失败"); return; }
+        const newName = fieldVal("name");
+        if(!newName){ gmDarklinesPanelMsg("请填写暗线名称（≤6 字）"); return; }
+        const nameMax = (Number(RP_DARKLINES.NAME_MAX) > 0) ? Number(RP_DARKLINES.NAME_MAX) : 6;
+        const nameLen = (typeof Array.from === "function")
+          ? Array.from(newName).length : newName.split("").length;
+        if(nameLen > nameMax){
+          gmDarklinesPanelMsg("暗线名称最多 " + String(nameMax) + " 字，请缩短后再保存");
+          return;
+        }
+        const patch = {
+          name: newName,
+          stage: fieldVal("stage"),
+          surface: fieldVal("surface"),
+          thread: fieldVal("thread"),
+          trigger: fieldVal("trigger"),
+          truth: fieldVal("truth")
+        };
+        let check = null;
+        try{
+          if(typeof RP_DARKLINES.validateItem === "function")
+            check = RP_DARKLINES.validateItem(patch);
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); check = null; }
+        if(check && check.ok === false && Array.isArray(check.errors) && check.errors.length){
+          gmDarklinesPanelMsg(gmDarklinesValidateText(check.errors[0]));
+          return;
+        }
+        let res = null;
+        try{ res = RP_DARKLINES.updateItem(state, itemName, patch); }
+        catch(e){ gmDarklinesPanelMsg("编辑失败：" + String((e && e.message) || e || "未知错误")); return; }
+        if(!res || res.error){
+          gmDarklinesPanelMsg(gmDarklinesUpdateErrText(res && res.error));
+          return;
+        }
+        const next = res.state || state;
+        try{ RP_DARKLINES.save(scope, next); }
+        catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        gmDarklinesPanelRefresh(runId, nm, card, scope);
+        gmDarklinesPanelMsg("已更新暗线《" + String((res.item && res.item.name) || newName) + "》");
+        return;
+      }
+      if(act !== "advance" && act !== "remove") return;
       let state = null;
       try{ state = RP_DARKLINES.load(scope); }
       catch(e){ gmDarklinesPanelMsg("读取暗线状态失败"); return; }
@@ -3119,12 +3434,32 @@ window.openCardArchive = (runId, nm)=>{
   let gmEventInit = null;
   try{
     if(typeof RP_EVENTS !== "undefined" && RP_EVENTS)
-      gmEventInit = RP_EVENTS.load(eventsScopeFor(card, runId, nm));
+      gmEventInit = gmEventsEnsureState(eventsScopeFor(card, runId, nm));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const gmEventPoolId0 = (gmEventInit && Array.isArray(gmEventInit.pools)
+    && gmEventInit.pools[0]) ? String(gmEventInit.pools[0].id || "") : "";
   h += `<h2 class="sec">GM 调度台</h2><div class="card" id="gmEventPanel">`
     + `<div class="meta" id="gmEventMeta">事件池抽签与落地四档 · 按聊本地保存</div>`
     + `<div class="hint">事件池抽签后锁定当前事件；只有当前抽中事件才注入 prompt（含调度摘要与落地指引），不写聊天历史、不调模型。落地四档：无事件 / 落地中 / 已落地 / 受阻未落。</div>`
-    + `<div id="gmPoolStats">${gmEventsPoolHTML(gmEventInit)}</div>`
+    + `<div id="gmPoolStats">${gmEventsPoolHTML(gmEventInit, gmEventPoolId0)}</div>`
+    + `<div class="meta" style="margin-top:10px">事件编辑（增 / 删）</div>`
+    + `<div class="hint">事件池可勾选启用/停用（停用池不参与抽签）、调整权重（0.1~100）；可从下面选择事件池并添加自定义事件。事件 ID 自动生成唯一值，允许同名事件（以 ID 区分）；删除仅从池中移除，不改写 active/history。</div>`
+    + `<div class="field"><label>选择事件池</label>`
+    + `<select id="gmEventPoolSelect">${gmEventsPoolSelectHTML(gmEventInit, gmEventPoolId0)}</select></div>`
+    + `<div class="field"><label>标题</label>`
+    + `<input id="gmEvTitle" type="text" maxlength="60" placeholder="例：雨夜来客" autocomplete="off"></div>`
+    + `<div class="field"><label>正文 / 描述</label>`
+    + `<textarea id="gmEvText" rows="2" placeholder="事件的种子描述…"></textarea></div>`
+    + `<div class="field"><label>权重（0.1~100，默认 1）</label>`
+    + `<input id="gmEvWeight" type="number" min="0.1" max="100" step="0.1" value="1"></div>`
+    + `<div class="field"><label>冷却（轮，默认 0）</label>`
+    + `<input id="gmEvCooldown" type="number" min="0" step="1" value="0"></div>`
+    + `<div class="field"><label><input id="gmEvOnce" type="checkbox"> 一次性（once）</label></div>`
+    + `<div class="field"><label>标签 tags（逗号分隔，可空）</label>`
+    + `<input id="gmEvTags" type="text" placeholder="例：日常, 悬念" autocomplete="off"></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="gmEventAdd" type="button" data-gm-event-act="add">添加事件</button>`
+    + `</div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="gmDrawLock" type="button" data-gm-event-act="draw">抽签并锁定</button>`
     + `</div>`
