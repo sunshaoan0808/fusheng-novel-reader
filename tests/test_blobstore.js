@@ -137,6 +137,16 @@ eq(rebuildStore.get('a').data, 'aaa', 'orphan snapshot readable');
 rebuildStore.rebuildIndex();
 eq(rebuildStore.list().map(function (m) { return m.id; }).sort(), ['a', 'b'], 'rebuildIndex from listKeys');
 
+// rebuild without listKeys uses ids seen by this store instance
+var noListRebuildAdapter = makeAdapter({ noListKeys: true });
+var noListRebuildStore = api.createStore('nolist-rebuild', noListRebuildAdapter);
+noListRebuildStore.put('a', 'aaa', { kind: 'text' });
+noListRebuildAdapter.removeItem('nd_rp_blob_index_v1::nolist-rebuild');
+eq(noListRebuildStore.list().length, 0, 'no-listKeys index missing list empty');
+eq(noListRebuildStore.get('a').data, 'aaa', 'no-listKeys orphan snapshot readable');
+noListRebuildStore.rebuildIndex();
+eq(noListRebuildStore.list().map(function (m) { return m.id; }), ['a'], 'rebuildIndex without listKeys');
+
 // --- export / import ---
 var exported = rebuildStore.exportIndex();
 eq(exported.version, 1, 'exportIndex version');

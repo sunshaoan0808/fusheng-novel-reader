@@ -202,6 +202,7 @@
     storeOptions = storeOptions && typeof storeOptions === 'object' ? storeOptions : {};
     var idxKey = makeIndexKey(ns);
     var lastTimestamp = 0;
+    var knownIds = Object.create(null);
 
     function nextTimestamp() {
       var t = Date.now();
@@ -326,6 +327,10 @@
       var options = opts && typeof opts === 'object' ? opts : {};
       var maxBytes = options.maxBytes;
       if (maxBytes === undefined && header.maxBytes !== undefined) maxBytes = header.maxBytes;
+      if (maxBytes === undefined && header.opts && typeof header.opts === 'object' &&
+          header.opts.maxBytes !== undefined) {
+        maxBytes = header.opts.maxBytes;
+      }
       if (maxBytes === undefined && storeOptions.maxBytes !== undefined) maxBytes = storeOptions.maxBytes;
       if (typeof maxBytes !== 'number' || !isFinite(maxBytes) || maxBytes < 0) {
         maxBytes = DEFAULT_MAX_BYTES;
@@ -375,6 +380,7 @@
       if (!safeSet(makeKey(ns, id), JSON.stringify(record))) {
         return { ok: false, error: 'storage-error' };
       }
+      knownIds[id] = true;
       var replaced = false;
       var nextItems = [];
       for (var j = 0; j < index.items.length; j++) {
@@ -392,7 +398,9 @@
 
     function get(id) {
       if (!validId(id)) return null;
-      return readSnapshot(id);
+      var snapshot = readSnapshot(id);
+      if (snapshot) knownIds[id] = true;
+      return snapshot;
     }
 
     function remove(id) {
@@ -406,6 +414,7 @@
       }
       var hadSnapshot = safeGet(makeKey(ns, id)) !== null;
       safeRemove(makeKey(ns, id));
+      delete knownIds[id];
       if (!writeIndex(nextItems)) return { ok: false, error: 'storage-error' };
       return { ok: true, removed: removed || hadSnapshot };
     }
@@ -491,6 +500,12 @@
             }
           }
         }
+        if (!found.length) {
+          // Adapter has no usable key listing; use ids this store instance has seen.
+          for (var known in knownIds) {
+            if (knownIds[known]) found.push(makeKey(ns, known));
+          }
+        }
       }
       var items = [];
       for (var k = 0; k < found.length; k++) {
@@ -543,6 +558,7 @@
           }
         }
       }
+      knownIds = Object.create(null);
       return { ok: true };
     }
 
