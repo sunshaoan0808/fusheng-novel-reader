@@ -413,10 +413,18 @@ document.body.appendChild(a); a.click(); a.remove();
 
 /* ===== 场景配图（2026-11-24 双通道 MVP）：大图查看 / 落盘压缩 / 每聊限量 / 手动配图浮层 ===== */
 window.viewImgFull = (src)=>{
-if(typeof src !== "string" || !/^(data:image\/|https:\/\/)/i.test(src)) return;
+if(typeof src !== "string") return;
+/* 新旧图统一入口：ref 先解析为 data URL（取不到返回空串），旧 data/https 原样放行。 */
+let resolved = src;
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function"){
+resolved = RP_IMGSTORE.resolve(src);
+}
+}catch(e){ resolved = src; }
+if(typeof resolved !== "string" || !/^(data:image\/|https:\/\/)/i.test(resolved)) return;
 const ov = document.createElement("div");
 ov.className = "viewer";
-ov.innerHTML = `<div class="vbox"><div class="vhead"><span>图片</span><button onclick="this.closest('.viewer').remove()">✕</button></div><div class="vimg"><img src="${escH(src)}"></div></div>`;
+ov.innerHTML = `<div class="vbox"><div class="vhead"><span>图片</span><button onclick="this.closest('.viewer').remove()">✕</button></div><div class="vimg"><img src="${escH(resolved)}"></div></div>`;
 ov.addEventListener("click", (e)=>{ if(e.target === ov) ov.remove(); });
 document.body.appendChild(ov);
 };
@@ -451,8 +459,16 @@ for(const m of h){ if(!m) continue; if(m.scene && m.scene.img) n++; if(m.cgImg) 
 for(const m of h){
 if(n <= 30) break;
 if(!m) continue;
-if(m.scene && m.scene.img){ delete m.scene.img; n--; if(n <= 30) break; }
-if(m.cgImg){ delete m.cgImg; n--; }
+/* 摘图时若值为 blobstore ref，尽量同步删掉对应 blob（能取到 meta 才删），避免孤儿；
+ * 删除失败/无 RP_IMGSTORE 不阻断摘图，消息字段仍按原逻辑删除。 */
+const dropImgRef = (v)=>{
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.remove === "function"
+&& typeof RP_IMGSTORE.isRef === "function" && RP_IMGSTORE.isRef(v)) RP_IMGSTORE.remove(v);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+if(m.scene && m.scene.img){ dropImgRef(m.scene.img); delete m.scene.img; n--; if(n <= 30) break; }
+if(m.cgImg){ dropImgRef(m.cgImg); delete m.cgImg; n--; }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
@@ -617,12 +633,19 @@ ov.querySelector("#v_save").style.display = "";
 ov.querySelector("#v_save").onclick = async ()=>{
 if(!lastUrl) return;
 const stored = await window.shrinkImgForStore(lastUrl);
+const storedRef = (()=>{
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
+return RP_IMGSTORE.store(stored, {kind: "image", name: (scene && scene.place) ? String(scene.place) : "scene"});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return stored;
+})();
 const h2 = getHistSafe(k);
 const m2 = h2[idx];
 if(!m2){ ov.remove(); return; }
 if(!m2.scene) m2.scene = scene;
-m2.scene.img = stored;
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+m2.scene.img = storedRef;
+try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
 saveHist(k, h2);
 ov.remove();
@@ -690,9 +713,14 @@ const h2 = getHistSafe(k);
 let target = null;
 if(mid) target = h2.find(x => x && __sceneAutoMidOf(x) === mid);
 if(target && stored && typeof stored === "string" && /^(data:image\/|https:\/\/)/i.test(stored)){
+let storedRef = stored;
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
+storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: (target.scene && target.scene.place) ? String(target.scene.place) : "scene"});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!target.scene || typeof target.scene !== "object") target.scene = card;
-target.scene.img = stored;
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+target.scene.img = storedRef;
+try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof window.capChatImgs === "function") window.capChatImgs(h2); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 saveHist(k, h2);
 }

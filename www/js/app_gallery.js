@@ -9,7 +9,14 @@ function galleryData(){
   try{ unlocked = (JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let art = {};
   try{ art = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const cgs = unlocked.map(id => ({ id: String(id), title: String(id), img: art[id] || "" }));
+  const resolveArt = (src)=>{
+    if(typeof src !== "string" || !src) return "";
+    try{
+      if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") return RP_IMGSTORE.resolve(src) || "";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return src;
+  };
+  const cgs = unlocked.map(id => ({ id: String(id), title: String(id), img: resolveArt(art[id] || "") }));
   let diary = [];
   try{ diary = (JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   diary = diary.slice().reverse();

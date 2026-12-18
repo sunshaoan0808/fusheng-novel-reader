@@ -192,6 +192,15 @@ const getHist = (k)=>{
       dirty = true;
     }
   }
+  /* 旧 history 迁移：仅在读取入口把 scene.img/cgImg 的旧 data:image 转 blobstore ref
+   * （只换图字段、不动其它字段；单张失败保留原 data URL）。成功则沿用 dirty 写回；
+   * 不放在备份/同步路径里，避免改写备份快照或打断同步。 */
+  if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.migrateHistory === "function"){
+    try{
+      const __mig = RP_IMGSTORE.migrateHistory(h);
+      if(__mig && __mig.changed) dirty = true;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   if(dirty) saveHist(k, h);
   return h.slice();
 };

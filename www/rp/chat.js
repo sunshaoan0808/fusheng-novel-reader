@@ -2027,9 +2027,22 @@ async function send(runId, name, text, opts){
         RP_SCENEIMG.autoCgImage({cfg: cfg, scene: cgScene, appearance: cgApp,
           excerpt: reply}).then(function(img){
           if(!img) return;
+          var cgPayload = img;
+          try{
+            if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE){
+              /* 若生成层给的是 ref 先还原；界面层无压缩函数时直接入 blobstore，
+               * 有 shrinkImgForStore 时仍交给界面层压缩后再 store。 */
+              if(typeof RP_IMGSTORE.isRef === "function" && RP_IMGSTORE.isRef(cgPayload)
+                && typeof RP_IMGSTORE.resolve === "function")
+                cgPayload = RP_IMGSTORE.resolve(cgPayload) || cgPayload;
+              if((typeof window === "undefined" || typeof window.shrinkImgForStore !== "function")
+                && typeof RP_IMGSTORE.store === "function")
+                cgPayload = RP_IMGSTORE.store(cgPayload, {kind: "image", name: "cg-" + (cgId || "")});
+            }
+          }catch(e){ console.warn('[fusheng]', e && e.message || e); }
           try{
             window.dispatchEvent(new CustomEvent("rp-cgimg", {detail: {
-              runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId}}));
+              runId: runId, name: name, mid: am.mid || am.id || "", img: cgPayload, cgId: cgId}}));
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
       }

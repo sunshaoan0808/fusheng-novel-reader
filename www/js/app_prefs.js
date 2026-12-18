@@ -514,14 +514,19 @@ const h = getHistSafe(key);
 const m = h.find(x=>x && String(x.mid||x.id||"") === String(d.mid||""));
 if(!m) return;
 const put = (stored)=>{
-m.cgImg = stored; if(d.cgId) m.cgId = d.cgId;
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let storedRef = stored;
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
+storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: d.cgId ? ("cg-" + String(d.cgId)) : "cg"});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+m.cgImg = storedRef; if(d.cgId) m.cgId = d.cgId;
+try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
 try{
 const map = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
-map[d.cgId] = stored;
+map[d.cgId] = storedRef;
 const keys = Object.keys(map);
 while(keys.length > 30){ delete map[keys.shift()]; }
 localStorage.setItem("nd_cg_art_v1", JSON.stringify(map));
@@ -957,7 +962,10 @@ const oocTag = _st.oocTag;
 const sceneCard = _st.sceneCard;
 const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx}) : "";
 /* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后 */
-const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
+const cgRaw = (m.role==="assistant" && typeof m.cgImg === "string") ? m.cgImg : "";
+let cgResolved = cgRaw;
+try{ if(cgRaw && typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") cgResolved = RP_IMGSTORE.resolve(cgRaw); }catch(e){ cgResolved = cgRaw; }
+const cgSafe = (cgResolved && /^(data:image\/|https:\/\/)/i.test(cgResolved)) ? cgResolved : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;

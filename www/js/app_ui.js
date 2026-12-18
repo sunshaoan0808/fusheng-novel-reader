@@ -358,7 +358,10 @@ function sceneCardHTML(card, opts) {
   if (card.diary)
     h += `<div class="sct-diary"><span class="sct-dk">大事记</span>${esc(card.diary)}</div>`;
   /* 场景配图（2026-11-24）：有图贴图、无图给配图入口（idx 由 renderChat 传入） */
-  const safeImg = (typeof card.img === "string" && /^(data:image\/|https:\/\/)/i.test(card.img)) ? card.img : "";
+  const rawImg = (typeof card.img === "string") ? card.img : "";
+  let resolvedImg = rawImg;
+  try{ if(rawImg && typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") resolvedImg = RP_IMGSTORE.resolve(rawImg); }catch(e){ resolvedImg = rawImg; }
+  const safeImg = (resolvedImg && /^(data:image\/|https:\/\/)/i.test(resolvedImg)) ? resolvedImg : "";
   /* 场景自动配图（2026-12-15）：生成中显示占位；标记 __autoPending 是内存态非枚举属性，
    * 落盘 JSON 不携带，刷新后不会卡在占位。 */
   const autoPending = !safeImg && !!card.__autoPending;
