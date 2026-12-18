@@ -141,6 +141,25 @@ await tick();
 t("A1 fail 状态记在发起时的角色(林黛玉)", E2(`RP_MEM.getMemStatus("r1","林黛玉").state`) === "fail");
 t("A2 fail 状态不殃及当时打开的角色(贾宝玉)", E2(`RP_MEM.getMemStatus("r2","贾宝玉").state`) !== "fail");
 
+/* ---- B(P2): 重试完成后不得劫持页面 ---- */
+/* B1: 用户已返回聊天页 */
+E2(`window.__D={}`);
+E2(openAlbum1);
+E2(`retryMemAnalyze()`);
+E2(`albumBack()`);
+E2(`__D.res({analyzed:true})`);
+await tick();
+t("B1 离开事件簿后完成不劫持回事件簿(标题仍为聊天)", TITLE().indexOf("记忆事件簿") < 0);
+/* B2: 用户正在编辑表单，重渲会把表单冲掉（输入丢失） */
+E2(`window.__D={}`);
+E2(openAlbum1);
+E2(`retryMemAnalyze()`);
+E2(`memEditForm(1)`);
+t("B2前置: 编辑表单已渲染", VIEW().indexOf("me_fact") >= 0);
+E2(`__D.res({analyzed:true})`);
+await tick();
+t("B2 重试完成不冲掉编辑表单", VIEW().indexOf("me_fact") >= 0);
+
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{

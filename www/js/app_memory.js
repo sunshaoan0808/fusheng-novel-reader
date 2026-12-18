@@ -10,6 +10,10 @@ window.albumKindFilter = (k)=>{ ALBUM_KIND = k || ""; renderAlbum(); };
    进编辑表单前存的列表位置，返回时由 renderAlbum 恢复一次（消费即清零） */
 let __albShownKey = "";
 let __albScrollPos = 0;
+/* P2 修复(polish/memory-qwen): 本模块当前在屏页令牌(album|k / novel3|k / form)，
+ * 长 await(retryMemAnalyze/小说生成)完成后只在令牌仍是发起时页面才重渲，
+ * 不再把用户劫持回事件簿/工坊、不冲掉正在编辑的表单。 */
+let __memPage = "";
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
 __albShownKey = ""; __albScrollPos = 0;
@@ -17,7 +21,7 @@ if(window.__scrollKeepReset) window.__scrollKeepReset();
 renderAlbum();
 };
 function albumBack(){
-__albShownKey = ""; __albScrollPos = 0;
+__albShownKey = ""; __albScrollPos = 0; __memPage = "";
 if(ALBUM.back) ALBUM.back();
 else showChat();
 }
@@ -194,6 +198,7 @@ ${memStatusHtmlFull}
 + `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="memoryNovel()">${icon("book-open")} 转成小说</button><button class="btn ghost" onclick="showNovel3()">${icon("scroll")} 分章小说 · 可改写</button></div>
 <div style="height:40px"></div>`;
 __albShownKey = __albKey;
+__memPage = "album|" + __albKey;
 if(__keepTop > 0){ window.scrollTo(0, __keepTop); view.scrollTop = __keepTop; }
 else window.scrollTo(0, 0);
 }
@@ -231,6 +236,7 @@ view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} �
 <div class="field"><label>事实${RP_AIFILL.btn("me_fact","关于"+nm+"的记忆事实","一句话，如：她在雨夜把伞给了你","角色"+nm+"；记忆原文：\\n"+(m.fact||""))}</label><textarea id="me_fact" rows="3" placeholder="这条记忆记录的事实">${esc(m.fact||"")}</textarea></div>
 <div class="field"><label>此刻看法（可选）</label><input id="me_view" value="${esc(m.view||"")}" placeholder="她/你现在怎么看这件事"></div>
 <div class="btnrow"><button class="btn" onclick="memEditSave(${jq(id)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.memEditSave = (id)=>{
@@ -282,7 +288,8 @@ function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint, true);
  * 发起者的真实状态反而丢失 */
 try{ RP_MEM.setMemStatus(runId, nm, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
-renderAlbum();
+/* P2 修复: 只在发起重试的事件簿仍在屏时才重渲，不劫持用户 */
+if(__memPage === "album|" + runId + "|" + nm) renderAlbum();
 };
 window.memCopyCard = (id)=>{
 const st = RP_MEM.get(ALBUM.runId, ALBUM.name);
@@ -309,6 +316,7 @@ view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} �
 <div class="field"><label>事实内容${RP_AIFILL.btn("f_text","关于"+nm+"的事实","一句话事实，如：她左眉有一颗小痣；可从最近聊天里提炼","角色"+nm+"；最近对话：\n"+RP_AIFILL._recentChatCtx(8,"nd_chat_"+runId+"_"+nm))}</label><input id="f_text" value="${esc(f?(f.text||""):"")}" placeholder="如：她左眉有一颗小痣"></div>
 <div class="hint">事实总字数上限 ${RP_MEM.FACTS_MAX_CHARS} 字，当前 ${RP_MEM.factsChars(st)} 字。</div>
 <div class="btnrow"><button class="btn" onclick="factSave(${jq(fid==null?"null":fid)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.factSave = (fid)=>{
@@ -353,6 +361,7 @@ else
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 <div class="card">${fields}
 <div class="btnrow"><button class="btn" onclick="storeSave('${store}',${jq(id)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.storeSave = (store, id)=>{
@@ -413,6 +422,7 @@ ${st && st.long ? `<div class="nov-ch"><div class="nov-chh">尾声</div><div cla
 <div class="btnrow"><button class="btn" onclick="novelPolish()">${icon("edit")} AI 按此风格润色成篇</button></div>
 <div class="hint">润色会把当前页面文字发给已配置的大模型，按所选风格重写一遍。</div></div>
 <div style="height:40px"></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 /* P2: AI 按风格模板润色记忆小说（风格写入 prompt） */
@@ -596,6 +606,7 @@ paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join("") + `</div>`;
 }).join("") + `</div>
 <div class="btnrow" style="margin-top:12px"><button class="btn ghost" onclick="novelExportTxt()">${icon("download")} 导出 TXT</button></div>
 <div style="height:40px"></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 /* 第三步: 导出 TXT (纯文本, EPUB 不做) */
