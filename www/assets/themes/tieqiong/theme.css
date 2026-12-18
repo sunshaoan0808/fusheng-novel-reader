@@ -1,2 +1,131 @@
-/* 主题包 · 铁穹 —— 纹理+组件形态+Logo字效（M2 落内容）
- * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。 */
+/* 主题包 · 铁穹 —— 纹理层 + 组件形态 + 包级令牌（M2）
+ * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。
+ * 全部规则作用域限 html[data-pack="tieqiong"]，摘包即失效。
+ * 红线：碳纤纹理走两组斜向渐变；警示纹走 repeating-linear-gradient；不用大面积 blur。 */
+
+/* ---------- 包级令牌：按钮渐变转警示橙黄 ---------- */
+html[data-pack="tieqiong"]{
+  --grad-gold:linear-gradient(180deg,#f0af42,#dd8628);
+  --on-grad-gold:#171004;
+  --r-card:6px; --r-xl:8px;
+}
+
+/* ---------- 全局纹理层：碳纤斜纹（两组反向细纹叠出织纹） ---------- */
+html[data-pack="tieqiong"] body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:var(--z-overlay);
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,.025) 0 2px, transparent 2px 4px),
+    repeating-linear-gradient(-45deg, rgba(0,0,0,.16) 0 2px, transparent 2px 4px);
+}
+/* 聊天壁纸上的纹理：织纹加重 + 冷色暗角（机库顶光感） */
+html[data-pack="tieqiong"] .chatbg::after{
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 2px, transparent 2px 4px),
+    radial-gradient(130% 90% at 50% 30%, transparent 48%, rgba(4,8,14,.55) 100%);
+}
+
+/* ---------- 卡片：切角钢板 + 顶缘警示纹 ---------- */
+html[data-pack="tieqiong"] .card,
+html[data-pack="tieqiong"] .setcard{
+  position:relative;
+  border:1px solid #3a4d63;
+  clip-path:polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+}
+html[data-pack="tieqiong"] .card::before,
+html[data-pack="tieqiong"] .setcard::before{
+  content:""; position:absolute; top:0; left:0; right:0; height:3px; pointer-events:none;
+  background:repeating-linear-gradient(-45deg, rgba(242,201,92,.45) 0 9px, transparent 9px 18px);
+  opacity:.4;
+}
+html[data-pack="tieqiong"] .themecard.on{
+  border-color:var(--gold); background:rgba(235,145,56,.1);
+}
+
+/* ---------- 按钮：单角切削 + 警示橙 ---------- */
+html[data-pack="tieqiong"] .btn{
+  border-radius:var(--r-card);
+  clip-path:polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+  border:0; color:var(--on-grad-gold);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28), inset 0 -2px 0 rgba(0,0,0,.22);
+}
+html[data-pack="tieqiong"] .btn.ghost{
+  background:rgba(255,255,255,.05); color:var(--ink-dim);
+  border:1px solid #3a4d63;
+  box-shadow:none;
+}
+html[data-pack="tieqiong"] .btn.danger{
+  background:transparent; color:var(--red);
+  border:1px solid rgba(234,119,109,.5);
+  box-shadow:none;
+}
+
+/* ---------- 气泡：舱壁面板（左缘警示条）；我方消息右缘 ---------- */
+html[data-pack="tieqiong"] .bubble{
+  background:linear-gradient(180deg, rgba(26,37,50,.9), rgba(19,27,38,.93));
+  border:1px solid rgba(100,130,165,.3); border-radius:var(--r-card);
+  border-left:3px solid rgba(235,145,56,.65);
+  box-shadow:0 2px 8px rgba(0,0,0,.4);
+}
+html[data-pack="tieqiong"] .bubble blockquote{border-left:2px solid rgba(242,201,92,.55);}
+html[data-pack="tieqiong"] .bubble code{background:rgba(235,145,56,.12);}
+html[data-pack="tieqiong"] .msg.me .bubble{
+  background:linear-gradient(135deg, rgba(235,145,56,.16), rgba(117,199,153,.08));
+  border-color:rgba(235,145,56,.4); border-left:1px solid rgba(235,145,56,.4);
+  border-right:3px solid rgba(235,145,56,.65);
+}
+
+/* ---------- 底栏：顶部警示纹细条 ---------- */
+html[data-pack="tieqiong"] .chatbar{
+  background:
+    repeating-linear-gradient(-45deg, rgba(242,201,92,.12) 0 10px, rgba(242,201,92,.04) 10px 20px) no-repeat top/100% 5px,
+    linear-gradient(180deg, rgba(15,21,29,.94), rgba(18,25,34,.97));
+  border-top:2px solid #324356;
+}
+html[data-pack="tieqiong"] .chatbar input{
+  background:rgba(10,15,22,.85); border:1px solid #3a4d63; border-radius:var(--r-card);
+}
+html[data-pack="tieqiong"] .chatbar input:focus{border-color:var(--gold);}
+html[data-pack="tieqiong"] #mainnav{
+  border-top:2px solid #324356;
+  background-image:repeating-linear-gradient(-45deg, rgba(242,201,92,.1) 0 10px, rgba(242,201,92,.03) 10px 20px);
+  background-size:100% 4px; background-repeat:no-repeat; background-position:top;
+}
+html[data-pack="tieqiong"] #mainnav button.active{
+  color:var(--gold-soft); background:rgba(235,145,56,.12);
+}
+
+/* ---------- 顶栏：底部警示纹发丝条 ---------- */
+html[data-pack="tieqiong"] #topbar,
+html[data-pack="tieqiong"] .chathead{
+  border-bottom:2px solid #324356;
+  background-image:repeating-linear-gradient(-45deg, rgba(242,201,92,.14) 0 10px, rgba(242,201,92,.04) 10px 20px);
+  background-size:100% 4px; background-repeat:no-repeat; background-position:bottom;
+}
+
+/* ---------- 分隔线：警示渐隐线 ---------- */
+html[data-pack="tieqiong"] .daysep::before,
+html[data-pack="tieqiong"] .daysep::after{
+  background:linear-gradient(90deg, transparent, rgba(242,201,92,.4), transparent);
+}
+html[data-pack="tieqiong"] .empty::before{
+  background:repeating-linear-gradient(90deg, rgba(242,201,92,.5) 0 8px, transparent 8px 16px);
+}
+
+/* ---------- 空态：切角指示牌 ---------- */
+html[data-pack="tieqiong"] .ui-empty-icon{
+  border:1px solid rgba(242,201,92,.45); color:var(--warn);
+  border-radius:var(--r-card);
+  clip-path:polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+}
+html[data-pack="tieqiong"] .empty-seal{color:rgba(242,201,92,.16);}
+html[data-pack="tieqiong"] .avatar{box-shadow:0 0 0 2px #324356, 0 0 8px rgba(235,145,56,.25);}
+
+/* ---------- 首页壁纸：机库贴顶铺满视口高，冷蓝 scrim 压暗保文字 ---------- */
+html[data-pack="tieqiong"] #app{
+  background:
+    linear-gradient(180deg, rgba(13,18,24,.64) 0%, rgba(13,18,24,.52) 34%, rgba(13,18,24,.9) 100%),
+    var(--pack-wall) center top/auto 100vh no-repeat,
+    radial-gradient(120% 40% at 50% 0%, var(--glow) 0%, var(--bg) 60%);
+}

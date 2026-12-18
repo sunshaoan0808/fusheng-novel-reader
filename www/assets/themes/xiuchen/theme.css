@@ -1,2 +1,133 @@
-/* 主题包 · 锈尘 —— 纹理+组件形态+Logo字效（M2 落内容）
- * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。 */
+/* 主题包 · 锈尘 —— 纹理层 + 组件形态 + 包级令牌（M2）
+ * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。
+ * 全部规则作用域限 html[data-pack="xiuchen"]，摘包即失效。
+ * 红线：锈斑噪点走小径向渐变点阵；铆钉/粗描边零图片；不用大面积 blur。 */
+
+/* ---------- 包级令牌：按钮渐变转锈橙，圆角收方出粗粝感 ---------- */
+html[data-pack="xiuchen"]{
+  --grad-gold:linear-gradient(180deg,#cd8248,#a86438);
+  --on-grad-gold:#1f1105;
+  --r-card:5px; --r-xl:7px;
+}
+
+/* ---------- 全局纹理层：锈斑噪点点阵（双层错位 tile 防规则感） ---------- */
+html[data-pack="xiuchen"] body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:var(--z-overlay);
+  background:
+    radial-gradient(1.5px 1.5px at 11px 17px, rgba(217,141,87,.12), transparent 60%),
+    radial-gradient(1px 1px at 31px 7px, rgba(120,84,52,.14), transparent 60%),
+    radial-gradient(1.2px 1.2px at 23px 33px, rgba(224,121,106,.09), transparent 60%),
+    radial-gradient(1px 1px at 43px 27px, rgba(240,190,150,.07), transparent 60%);
+  background-size:52px 52px, 52px 52px, 52px 52px, 52px 52px;
+}
+/* 聊天壁纸上的纹理：噪点加重 + 暖色暗角（废土滤镜） */
+html[data-pack="xiuchen"] .chatbg::after{
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:
+    radial-gradient(1.5px 1.5px at 13px 23px, rgba(217,141,87,.16), transparent 60%),
+    radial-gradient(1px 1px at 37px 11px, rgba(224,121,106,.12), transparent 60%),
+    radial-gradient(130% 90% at 50% 40%, transparent 50%, rgba(24,14,6,.55) 100%);
+  background-size:46px 46px, 46px 46px, 100% 100%;
+}
+
+/* ---------- 卡片：厚板 + 粗描边 + 四角铆钉 ---------- */
+html[data-pack="xiuchen"] .card,
+html[data-pack="xiuchen"] .setcard{
+  position:relative;
+  border:2px solid #40342a;
+  box-shadow:inset 0 1px 0 rgba(240,190,150,.1), 0 3px 10px rgba(0,0,0,.45);
+}
+html[data-pack="xiuchen"] .card::before,
+html[data-pack="xiuchen"] .setcard::before{
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:
+    radial-gradient(2.5px 2.5px at 7px 7px, rgba(240,190,150,.32), rgba(0,0,0,.5) 55%, transparent 60%),
+    radial-gradient(2.5px 2.5px at calc(100% - 7px) 7px, rgba(240,190,150,.32), rgba(0,0,0,.5) 55%, transparent 60%),
+    radial-gradient(2.5px 2.5px at 7px calc(100% - 7px), rgba(240,190,150,.32), rgba(0,0,0,.5) 55%, transparent 60%),
+    radial-gradient(2.5px 2.5px at calc(100% - 7px) calc(100% - 7px), rgba(240,190,150,.32), rgba(0,0,0,.5) 55%, transparent 60%);
+  background-repeat:no-repeat;
+}
+html[data-pack="xiuchen"] .themecard.on{
+  border-color:#c77d48; background:rgba(217,141,87,.1);
+  box-shadow:inset 0 1px 0 rgba(240,190,150,.14);
+}
+
+/* ---------- 按钮：方角厚板 + 下压阴影 ---------- */
+html[data-pack="xiuchen"] .btn{
+  border-radius:var(--r-card);
+  background:linear-gradient(180deg,#33271c,#241b13);
+  border:2px solid #4d3e2e; color:var(--gold-soft);
+  box-shadow:0 2px 0 rgba(0,0,0,.5), inset 0 1px 0 rgba(240,190,150,.16);
+}
+html[data-pack="xiuchen"] .btn:active{transform:translateY(1px);}
+html[data-pack="xiuchen"] .btn.ghost{
+  background:transparent; color:var(--ink-dim); border:2px dashed #4d3e2e;
+  box-shadow:none;
+}
+html[data-pack="xiuchen"] .btn.danger{
+  background:transparent; color:var(--red); border:2px solid rgba(224,121,106,.5);
+  box-shadow:none;
+}
+
+/* ---------- 气泡：旧铁皮剪报 ---------- */
+html[data-pack="xiuchen"] .bubble{
+  background:linear-gradient(180deg, rgba(38,30,23,.92), rgba(28,22,17,.94));
+  border:1px solid rgba(189,178,158,.26); border-radius:var(--r-card);
+  box-shadow:0 2px 8px rgba(0,0,0,.4);
+}
+html[data-pack="xiuchen"] .bubble blockquote{border-left:2px solid rgba(217,141,87,.55);}
+html[data-pack="xiuchen"] .bubble code{background:rgba(217,141,87,.12);}
+html[data-pack="xiuchen"] .msg.me .bubble{
+  background:linear-gradient(135deg, rgba(217,141,87,.17), rgba(150,178,122,.1));
+  border-color:rgba(217,141,87,.45);
+}
+
+/* ---------- 底栏：装甲板（双缘线） ---------- */
+html[data-pack="xiuchen"] .chatbar{
+  background:linear-gradient(180deg, rgba(22,17,13,.94), rgba(26,21,16,.97));
+  border-top:2px solid #40342a;
+  box-shadow:inset 0 1px 0 rgba(240,190,150,.1);
+}
+html[data-pack="xiuchen"] .chatbar input{
+  background:rgba(15,12,9,.85); border:2px solid #3a2f24; border-radius:var(--r-card);
+}
+html[data-pack="xiuchen"] .chatbar input:focus{border-color:#c77d48;}
+html[data-pack="xiuchen"] #mainnav{
+  border-top:2px solid #40342a;
+  box-shadow:inset 0 1px 0 rgba(240,190,150,.1);
+}
+html[data-pack="xiuchen"] #mainnav button.active{
+  color:var(--gold-soft); background:rgba(217,141,87,.1);
+}
+
+/* ---------- 顶栏：厚板下缘 ---------- */
+html[data-pack="xiuchen"] #topbar,
+html[data-pack="xiuchen"] .chathead{
+  border-bottom:2px solid #40342a;
+  box-shadow:0 1px 0 rgba(0,0,0,.4);
+}
+
+/* ---------- 分隔线：缝合虚线 ---------- */
+html[data-pack="xiuchen"] .daysep::before,
+html[data-pack="xiuchen"] .daysep::after{
+  background:repeating-linear-gradient(90deg, rgba(189,178,158,.4) 0 6px, transparent 6px 12px);
+}
+html[data-pack="xiuchen"] .empty::before{
+  background:repeating-linear-gradient(90deg, rgba(199,125,72,.7) 0 6px, transparent 6px 12px);
+}
+
+/* ---------- 空态：模板喷印 ---------- */
+html[data-pack="xiuchen"] .ui-empty-icon{
+  border:2px solid #4d3e2e; color:var(--gold-soft);
+  border-radius:var(--r-card);
+}
+html[data-pack="xiuchen"] .empty-seal{color:rgba(217,141,87,.18);}
+html[data-pack="xiuchen"] .avatar{box-shadow:0 0 0 2px #4d3e2e, 0 2px 6px rgba(0,0,0,.4);}
+
+/* ---------- 首页壁纸：废土荒原贴顶铺满视口高，暖褐 scrim 压暗保文字 ---------- */
+html[data-pack="xiuchen"] #app{
+  background:
+    linear-gradient(180deg, rgba(19,16,13,.6) 0%, rgba(19,16,13,.48) 34%, rgba(19,16,13,.88) 100%),
+    var(--pack-wall) center top/auto 100vh no-repeat,
+    radial-gradient(120% 40% at 50% 0%, var(--glow) 0%, var(--bg) 60%);
+}

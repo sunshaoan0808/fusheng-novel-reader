@@ -1,2 +1,129 @@
-/* 主题包 · 素昼 —— 纹理+组件形态+Logo字效（M2 落内容）
- * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。 */
+/* 主题包 · 素昼 —— 纹理层 + 组件形态 + 包级令牌（M2）
+ * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。
+ * 全部规则作用域限 html[data-pack="suzhou"]，摘包即失效。
+ * 红线：细网格走 repeating-linear-gradient；大圆角玻璃用半透明渐变+内高光，不用卡片级 backdrop-filter。 */
+
+/* ---------- 包级令牌：克制钴蓝 + 大圆角 ---------- */
+html[data-pack="suzhou"]{
+  --grad-gold:linear-gradient(180deg,#3a70d8,#2b5bc0);
+  --on-grad-gold:#ffffff;
+  --r-card:20px; --r-xl:24px;
+}
+
+/* ---------- 全局纹理层：18px 细网格 + 顶部柔光 ---------- */
+html[data-pack="suzhou"] body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:var(--z-overlay);
+  background:
+    repeating-linear-gradient(0deg, rgba(15,23,42,.028) 0 1px, transparent 1px 18px),
+    repeating-linear-gradient(90deg, rgba(15,23,42,.028) 0 1px, transparent 1px 18px),
+    radial-gradient(640px 360px at 50% -10%, rgba(255,255,255,.5), transparent 70%);
+}
+/* 聊天壁纸上的纹理：细网格 + 轻压暗角（保浅色壁纸上长文可读） */
+html[data-pack="suzhou"] .chatbg::after{
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, rgba(15,23,42,.03) 0 1px, transparent 1px 18px),
+    radial-gradient(130% 90% at 50% 38%, transparent 54%, rgba(15,23,42,.2) 100%);
+}
+
+/* ---------- 首页壁纸：竖版专属图贴顶铺满视口高，浅色 scrim 保文字 ---------- */
+html[data-pack="suzhou"] #app{
+  background:
+    linear-gradient(180deg, rgba(245,246,248,.72) 0%, rgba(245,246,248,.58) 34%, rgba(245,246,248,.9) 100%),
+    var(--pack-wall) center top/auto 100vh no-repeat,
+    radial-gradient(120% 40% at 50% 0%, var(--glow) 0%, var(--bg) 60%);
+}
+
+/* ---------- 卡片：大圆角玻璃白卡 + 内高光 + 柔和投影（无卡片级 blur） ---------- */
+html[data-pack="suzhou"] .card,
+html[data-pack="suzhou"] .setcard{
+  position:relative;
+  border:1px solid rgba(15,23,42,.08);
+  border-radius:var(--r-xl);
+  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(255,255,255,.82));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 6px 22px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.04);
+}
+html[data-pack="suzhou"] .themecard{
+  border-radius:var(--r-card);
+  background:linear-gradient(180deg, rgba(255,255,255,.88), rgba(248,250,252,.84));
+  border-color:rgba(15,23,42,.08);
+}
+html[data-pack="suzhou"] .themecard.on{
+  border-color:rgba(43,91,192,.55);
+  background:rgba(43,91,192,.06);
+  box-shadow:0 4px 16px rgba(43,91,192,.14), inset 0 1px 0 rgba(255,255,255,.9);
+}
+
+/* ---------- 按钮：圆角胶囊 + 钴蓝渐变，ghost 玻璃白 ---------- */
+html[data-pack="suzhou"] .btn{
+  border-radius:14px;
+  border:1px solid rgba(43,91,192,.28);
+  box-shadow:0 2px 8px rgba(43,91,192,.14), inset 0 1px 0 rgba(255,255,255,.32);
+}
+html[data-pack="suzhou"] .btn.ghost{
+  background:rgba(255,255,255,.72); color:var(--ink-dim);
+  border:1px solid rgba(15,23,42,.12); box-shadow:0 1px 3px rgba(15,23,42,.05);
+}
+html[data-pack="suzhou"] .btn.danger{
+  background:rgba(255,255,255,.72); color:var(--red);
+  border:1px solid rgba(184,55,55,.35); box-shadow:none;
+}
+
+/* ---------- 气泡：大圆角玻璃白卡；我方消息淡蓝 ---------- */
+html[data-pack="suzhou"] .bubble{
+  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(252,253,255,.84));
+  border:1px solid rgba(15,23,42,.07); border-radius:18px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.85), 0 2px 10px rgba(15,23,42,.06);
+}
+html[data-pack="suzhou"] .bubble blockquote{border-left:2px solid rgba(43,91,192,.45);}
+html[data-pack="suzhou"] .bubble code{background:rgba(43,91,192,.08);}
+html[data-pack="suzhou"] .msg.me .bubble{
+  background:linear-gradient(135deg, rgba(43,91,192,.12), rgba(43,112,216,.07));
+  border-color:rgba(43,91,192,.28);
+}
+
+/* ---------- 底栏：白玻璃 + 发丝线 + 胶囊输入框 ---------- */
+html[data-pack="suzhou"] .chatbar{
+  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.96));
+  border-top:1px solid rgba(15,23,42,.07);
+  box-shadow:0 -2px 12px rgba(15,23,42,.04);
+}
+html[data-pack="suzhou"] .chatbar input{
+  background:rgba(241,244,249,.9); border:1px solid rgba(15,23,42,.1); border-radius:18px;
+}
+html[data-pack="suzhou"] .chatbar input:focus{
+  border-color:rgba(43,91,192,.55); box-shadow:0 0 0 3px rgba(43,91,192,.1);
+}
+html[data-pack="suzhou"] #mainnav{
+  border-top:1px solid rgba(15,23,42,.07);
+  box-shadow:0 -2px 12px rgba(15,23,42,.04);
+}
+html[data-pack="suzhou"] #mainnav button.active{
+  color:var(--gold); background:rgba(43,91,192,.09);
+}
+
+/* ---------- 顶栏：发丝线 + 极简留白 ---------- */
+html[data-pack="suzhou"] #topbar,
+html[data-pack="suzhou"] .chathead{
+  border-bottom:1px solid rgba(15,23,42,.07);
+  box-shadow:0 1px 0 rgba(255,255,255,.6);
+}
+
+/* ---------- 分隔线：细点渐隐线 ---------- */
+html[data-pack="suzhou"] .daysep::before,
+html[data-pack="suzhou"] .daysep::after{
+  background:linear-gradient(90deg, transparent, rgba(15,23,42,.18), transparent);
+}
+html[data-pack="suzhou"] .empty::before{
+  background:linear-gradient(90deg, transparent, rgba(43,91,192,.35), transparent);
+}
+
+/* ---------- 空态：大圆角玻璃白卡圆标 ---------- */
+html[data-pack="suzhou"] .ui-empty-icon{
+  border:1px solid rgba(15,23,42,.08); color:var(--gold);
+  border-radius:var(--r-card);
+  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.82));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 4px 14px rgba(15,23,42,.06);
+}
+html[data-pack="suzhou"] .empty-seal{color:rgba(43,91,192,.12);}
+html[data-pack="suzhou"] .avatar{box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 2px 8px rgba(15,23,42,.12);}

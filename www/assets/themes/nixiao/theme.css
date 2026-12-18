@@ -1,2 +1,131 @@
-/* 主题包 · 霓宵 —— 纹理+组件形态+Logo字效（M2 落内容）
- * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。 */
+/* 主题包 · 霓宵 —— 纹理层 + 组件形态 + 包级令牌（M2）
+ * 由 rp/theme.js applyPack 懒加载（<link id="themepackCss">，只挂当前主题段），pf6 静态口径不涨。
+ * 全部规则作用域限 html[data-pack="nixiao"]，摘包即失效。
+ * 红线：纹理全走 CSS 渐变；辉光只给标题/按钮/图标等小面积；不用大面积 blur/backdrop-filter。 */
+
+/* ---------- 包级令牌：按钮渐变随包色板，圆角收窄出电子感 ---------- */
+html[data-pack="nixiao"]{
+  --grad-gold:linear-gradient(180deg,#31c8cf,#21909f);
+  --on-grad-gold:#04141a;
+  --r-card:8px; --r-xl:10px;
+}
+
+/* ---------- 全局纹理层：扫描线 + 双角霓虹余晖（fixed 一层，滚动不重绘） ---------- */
+html[data-pack="nixiao"] body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:var(--z-overlay);
+  background:
+    repeating-linear-gradient(0deg, rgba(2,8,18,.13) 0 1px, transparent 1px 3px),
+    radial-gradient(620px 420px at 10% -6%, rgba(56,220,227,.08), transparent 70%),
+    radial-gradient(520px 400px at 92% 106%, rgba(255,107,157,.07), transparent 70%);
+}
+/* 聊天壁纸上的纹理：扫描线加重 + 四角压暗（罩在 .chatbg::before 之上、正文之下） */
+html[data-pack="nixiao"] .chatbg::after{
+  content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:
+    repeating-linear-gradient(0deg, rgba(2,8,18,.16) 0 1px, transparent 1px 3px),
+    radial-gradient(130% 90% at 50% 40%, transparent 52%, rgba(2,6,14,.5) 100%);
+}
+
+/* ---------- 卡片：霓虹细描边 + 内辉光 + 四角刻线 ---------- */
+html[data-pack="nixiao"] .card,
+html[data-pack="nixiao"] .setcard{
+  position:relative;
+  border:1px solid rgba(56,220,227,.26);
+  box-shadow:0 0 14px rgba(56,220,227,.08), inset 0 0 22px rgba(8,18,36,.6);
+}
+html[data-pack="nixiao"] .card::before,
+html[data-pack="nixiao"] .setcard::before{
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; opacity:.55;
+  background:
+    linear-gradient(var(--gold),var(--gold)) left 0 top 0/12px 1px,
+    linear-gradient(var(--gold),var(--gold)) left 0 top 0/1px 12px,
+    linear-gradient(var(--gold),var(--gold)) right 0 bottom 0/12px 1px,
+    linear-gradient(var(--gold),var(--gold)) right 0 bottom 0/1px 12px;
+  background-repeat:no-repeat;
+}
+html[data-pack="nixiao"] .themecard.on{
+  border-color:rgba(56,220,227,.6);
+  box-shadow:0 0 12px rgba(56,220,227,.2);
+  background:rgba(56,220,227,.07);
+}
+
+/* ---------- 按钮：棱角 + 霓虹描边 ---------- */
+html[data-pack="nixiao"] .btn{
+  border-radius:var(--r-card);
+  background:linear-gradient(180deg, rgba(56,220,227,.2), rgba(56,220,227,.08));
+  border:1px solid rgba(56,220,227,.55); color:var(--gold-soft);
+  box-shadow:0 0 10px rgba(56,220,227,.16), inset 0 0 8px rgba(56,220,227,.08);
+  text-shadow:0 0 6px rgba(56,220,227,.45);
+}
+html[data-pack="nixiao"] .btn.ghost{
+  background:transparent; color:var(--ink-dim); border:1px solid rgba(56,220,227,.28);
+  box-shadow:none; text-shadow:none;
+}
+html[data-pack="nixiao"] .btn.danger{
+  background:transparent; color:var(--red); border:1px solid rgba(255,107,157,.45);
+  box-shadow:none; text-shadow:none;
+}
+
+/* ---------- 气泡：夜色玻璃 + 青色细描边；我方消息品红 ---------- */
+html[data-pack="nixiao"] .bubble{
+  background:linear-gradient(180deg, rgba(20,30,54,.88), rgba(13,20,38,.9));
+  border:1px solid rgba(86,150,200,.28); border-radius:var(--r-card);
+  box-shadow:0 2px 10px rgba(0,0,0,.42);
+}
+html[data-pack="nixiao"] .bubble blockquote{border-left:2px solid rgba(56,220,227,.5);}
+html[data-pack="nixiao"] .bubble code{background:rgba(56,220,227,.1);}
+html[data-pack="nixiao"] .msg.me .bubble{
+  background:linear-gradient(135deg, rgba(255,107,157,.17), rgba(56,220,227,.1));
+  border-color:rgba(255,107,157,.42);
+}
+
+/* ---------- 底栏：霓虹顶缘发丝线 ---------- */
+html[data-pack="nixiao"] .chatbar{
+  background:linear-gradient(180deg, rgba(7,11,20,.93), rgba(9,14,26,.97));
+  border-top:1px solid rgba(56,220,227,.3);
+  box-shadow:0 -1px 0 rgba(56,220,227,.12);
+}
+html[data-pack="nixiao"] .chatbar input{
+  background:rgba(6,10,19,.85); border:1px solid rgba(56,220,227,.26);
+}
+html[data-pack="nixiao"] .chatbar input:focus{
+  border-color:rgba(56,220,227,.65); box-shadow:0 0 8px rgba(56,220,227,.18);
+}
+html[data-pack="nixiao"] #mainnav{border-top:1px solid rgba(56,220,227,.24);}
+html[data-pack="nixiao"] #mainnav button.active{
+  color:var(--gold-soft); background:rgba(56,220,227,.09);
+  text-shadow:0 0 8px rgba(56,220,227,.4);
+}
+
+/* ---------- 顶栏：发丝线 + 标题霓虹（Logo 字效主体在 style.css data-logo） ---------- */
+html[data-pack="nixiao"] #topbar,
+html[data-pack="nixiao"] .chathead{
+  border-bottom:1px solid rgba(56,220,227,.22);
+  box-shadow:0 1px 0 rgba(56,220,227,.08);
+}
+
+/* ---------- 分隔线：霓虹渐隐线 ---------- */
+html[data-pack="nixiao"] .daysep::before,
+html[data-pack="nixiao"] .daysep::after{
+  background:linear-gradient(90deg, transparent, rgba(56,220,227,.45), transparent);
+}
+html[data-pack="nixiao"] .empty::before{
+  background:linear-gradient(90deg, transparent, rgba(56,220,227,.6), transparent);
+}
+
+/* ---------- 空态：霓虹括号圈 ---------- */
+html[data-pack="nixiao"] .ui-empty-icon{
+  border:1px solid rgba(56,220,227,.45); color:var(--gold-soft);
+  border-radius:var(--r-card);
+  box-shadow:0 0 12px rgba(56,220,227,.15), inset 0 0 10px rgba(56,220,227,.1);
+}
+html[data-pack="nixiao"] .empty-seal{color:rgba(56,220,227,.16);}
+html[data-pack="nixiao"] .avatar{box-shadow:0 0 8px rgba(56,220,227,.3);}
+
+/* ---------- 首页壁纸：雨夜霓虹街贴顶铺满视口高，深色 scrim 压暗保文字 ---------- */
+html[data-pack="nixiao"] #app{
+  background:
+    linear-gradient(180deg, rgba(7,11,20,.62) 0%, rgba(7,11,20,.5) 34%, rgba(7,11,20,.88) 100%),
+    var(--pack-wall) center top/auto 100vh no-repeat,
+    radial-gradient(120% 40% at 50% 0%, var(--glow) 0%, var(--bg) 60%);
+}
