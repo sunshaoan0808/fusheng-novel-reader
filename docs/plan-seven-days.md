@@ -134,4 +134,9 @@ API：
 7. 图片存储迁移
 8. 线生命周期、间、小剧场
 
-已完成（截至 2026-12-18）：1-4 已落地；规则库/自检仅入计划，尚未派单。
+已完成（截至 2026-12-18）：
+- 1-4：RP_OUTLINE（模块+prompt+档案页+AI 生成候选）、RP_LEDGER（模块+prompt+档案页）、RP_CALENDAR（模块+prompt+档案页）
+- 5：RP_RULES（模块+prompt 三段注入+档案页规则/资料方案/角色绑定/快捷指令+发送时 once 消费）
+- 6：RP_SELFCHECK（模块+默认 off+inline 模式 prompt 注入/响应剥离/档案页设置；separate 与上一轮复盘留作后续）
+- 7：RP_BLOBSTORE + RP_IMGSTORE（索引/快照底座，场景图/定格图存 ref、旧 dataURL 兼容与读取迁移）
+- 8：RP_LINES（模块+prompt+档案页）；「间」式局外聊天与「棱」小剧场未开工，留待下一阶段
