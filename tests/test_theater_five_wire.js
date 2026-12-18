@@ -244,8 +244,8 @@ t("不写聊天历史/主线/直接 localStorage（方向 cfg 走既有 theatreC
   !/\b(?:saveHist|getHist|setHist)\s*\(/.test(combo)
   && !/\blocalStorage\.setItem\(/.test(combo)
   && !/\b(?:setLore|saveLore|RP_LOREBOOK\.save)\b/.test(combo));
-t("未新增脚本/未改 index 脚本数（仍 196）",
-  [...index.matchAll(/<script\s+src="([^"]+)"/g)].length === 196
+t("未新增脚本/未改 index 脚本数（仍 198）",
+  [...index.matchAll(/<script\s+src="([^"]+)"/g)].length === 198
   && !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("theater.js 仍为纯函数模块（无 DOM/网络/定时器，不写历史）",
   !/\b(?:document|window\.fetch|XMLHttpRequest|setTimeout|setInterval)\b/.test(theaterJs)

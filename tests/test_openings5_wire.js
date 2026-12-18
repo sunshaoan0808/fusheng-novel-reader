@@ -61,8 +61,8 @@ const archiveEntryBlock = sliceFromTo(ac, "h += `<div class=\"btnrow op5-entry-r
 t("定位到开场工作室代码块与各分支", !!op5Block && !!cardOpeningsFn && !!studioFn && !!genFn);
 
 /* ---------- 1. index / 模块 ---------- */
-t("index 加载 rp/openings5.js 且静态脚本数同步 196",
-  scripts.includes("rp/openings5.js") && scripts.length === 196, "当前 " + scripts.length);
+t("index 加载 rp/openings5.js 且静态脚本数同步 198",
+  scripts.includes("rp/openings5.js") && scripts.length === 198, "当前 " + scripts.length);
 t("rp/openings5.js 位于 imglook 之后、bgm 之前",
   scripts.indexOf("rp/openings5.js") === scripts.indexOf("rp/imglook.js") + 1
   && scripts.indexOf("rp/bgm.js") === scripts.indexOf("rp/openings5.js") + 1);
@@ -273,18 +273,18 @@ t("不写聊天历史/主线/直接 localStorage",
 const p1Src = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6Src = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
 const gmFinishSrc = fs.readFileSync(path.join(ROOT, "tests", "test_gm_finish.js"), "utf8");
-t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 196 并注明 +rp/openings5.js",
-  p1Src.includes("<= 196") && p1Src.includes("+rp/openings5.js")
-  && pf6Src.includes("<= 196") && pf6Src.includes("+rp/openings5.js"));
-t("其它脚本数测试同步 196（gm_finish 等）",
-  gmFinishSrc.includes("196") && !gmFinishSrc.includes("=== 195"));
+t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 198 并注明 +rp/openings5.js",
+  p1Src.includes("<= 198") && p1Src.includes("+rp/openings5.js")
+  && pf6Src.includes("<= 198") && pf6Src.includes("+rp/openings5.js"));
+t("其它脚本数测试同步 198（gm_finish 等）",
+  gmFinishSrc.includes("198") && !gmFinishSrc.includes("=== 195"));
 
 const testsToRun = [
   ["test_card_openings.js", /38 pass, 0 fail/],
   ["test_cardlanding.js", /28 pass, 0 fail/],
   ["test_discover.js", /22 pass, 0 fail/],
   ["test_pipeline_link.js", /18 passed, 0 failed/],
-  ["test_app_split.js", /44 pass, 0 fail/],
+  ["test_app_split.js", /45 pass, 0 fail/],
   ["test_p1_media.js", /22 pass, 0 fail/],
   ["test_pf6_lazy_groups.js", /82 pass, 0 fail/],
   ["test_globals_export.js", /7 pass, 0 fail/],

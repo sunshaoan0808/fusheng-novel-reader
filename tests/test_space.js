@@ -273,12 +273,12 @@ t("index 加载 rp/space.js 且在 rp/lines.js、rp/imgstore.js 之后",
   scripts.includes("rp/space.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/lines.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/imgstore.js"));
-t("index 静态脚本数 <= 196", scripts.length <= 196);
+t("index 静态脚本数 <= 198", scripts.length <= 198);
 const p1 = fs.readFileSync(path.join(__dirname, "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(__dirname, "test_pf6_lazy_groups.js"), "utf8");
-t("脚本数门禁同步 196 并注明 +rp/space.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js",
-  p1.includes("<= 196") && p1.includes("+rp/space.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 196") && pf6.includes("+rp/space.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
+t("脚本数门禁同步 198 并注明 +rp/space.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js",
+  p1.includes("<= 198") && p1.includes("+rp/space.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 198") && pf6.includes("+rp/space.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js"));
 
 const ac = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_character.js"), "utf8");
 const panelStart = ac.indexOf("/* ============ 间 · 局外聊天");

@@ -1935,6 +1935,54 @@ function selfcheckPanelBind(){
     });
   }
 }
+/* ============ 段评配置（RP_PCOMMENTS，默认关闭；读写 localStorage，保存后重渲染标记） ============ */
+function pcommentsPanelBind(){
+  if(typeof document === "undefined") return;
+  const pc = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS : null;
+  const fallback = {enabled: false, density: "normal", theme: "jj", markSize: "md"};
+  let cfg = fallback;
+  try{ if(pc && typeof pc.loadCfg === "function") cfg = pc.loadCfg() || fallback; }catch(e){ cfg = fallback; }
+  const en = document.getElementById("pcommentsEnabled");
+  const den = document.getElementById("pcommentsDensity");
+  const th = document.getElementById("pcommentsTheme");
+  const ms = document.getElementById("pcommentsMarkSize");
+  if(en) en.checked = cfg.enabled === true;
+  if(den) den.value = cfg.density;
+  if(th) th.value = cfg.theme;
+  if(ms) ms.value = cfg.markSize;
+  const msg = function(t){
+    const el = document.getElementById("pcommentsMsg");
+    if(el) el.textContent = String(t || "");
+  };
+  const collect = function(){
+    return {
+      enabled: !!(en && en.checked),
+      density: den ? den.value : "normal",
+      theme: th ? th.value : "jj",
+      markSize: ms ? ms.value : "md"
+    };
+  };
+  const save = function(){
+    let next = collect();
+    try{
+      if(pc && typeof pc.saveCfg === "function") next = pc.saveCfg(next) || next;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof RP_PCOMMENTS_UI !== "undefined" && RP_PCOMMENTS_UI &&
+         typeof RP_PCOMMENTS_UI.refreshAll === "function")
+        RP_PCOMMENTS_UI.refreshAll();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    msg(next && next.enabled ? "已保存段评设置（下一次生成/重新渲染生效）" :
+      "已保存段评设置：已关闭（下一次生成/重新渲染生效）");
+  };
+  const btn = document.getElementById("pcommentsSave");
+  if(btn && btn.addEventListener) btn.addEventListener("click", save);
+  const fields = [en, den, th, ms];
+  for(let i = 0; i < fields.length; i++){
+    const el = fields[i];
+    if(el && el.addEventListener) el.addEventListener("change", save);
+  }
+}
 /* ============ 事件线 · 线（RP_LINES 事件线生命周期：解析/推进/固定/淡出，不调用 LLM） ============ */
 function linesScopeFor(card, runId, nm){
   const cname = (card && card.name) || nm || "";
@@ -4076,6 +4124,34 @@ window.openCardArchive = (runId, nm)=>{
     + `<div class="meta" style="margin-top:10px">最近一次解析</div>`
     + `<div id="selfcheckLast"></div></div>`;
 
+  /* 1h-2. 2026-12-19 段评：默认关闭；开启后同次正文附带隐藏段评，解析剥离后按消息保存，不进正文/导出，不增加 API 调用 */
+  h += `<h2 class="sec">💬 段评</h2><div class="card" id="pcommentsPanel">`
+    + `<div class="field"><label><input type="checkbox" id="pcommentsEnabled"> 开启段评（默认关闭）</label></div>`
+    + `<div class="field"><label>段评密度</label><select id="pcommentsDensity" autocomplete="off">`
+    + `<option value="sparse">稀疏（2–4 段）</option>`
+    + `<option value="normal" selected>标准（3–6 段）</option>`
+    + `<option value="dense">密集（5–8 段）</option>`
+    + `</select></div>`
+    + `<div class="field"><label>主题</label><select id="pcommentsTheme" autocomplete="off">`
+    + `<option value="jj" selected>晋江</option>`
+    + `<option value="auto">跟随主题</option>`
+    + `<option value="blue">海盐蓝</option>`
+    + `<option value="pink">樱粉</option>`
+    + `<option value="green">竹青</option>`
+    + `<option value="day">日间</option>`
+    + `<option value="night">夜间</option>`
+    + `<option value="glass">玻璃</option>`
+    + `</select></div>`
+    + `<div class="field"><label>标记大小</label><select id="pcommentsMarkSize" autocomplete="off">`
+    + `<option value="sm">小</option>`
+    + `<option value="md" selected>中</option>`
+    + `<option value="lg">大</option>`
+    + `</select></div>`
+    + `<div class="hint">开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="pcommentsSave" type="button">保存段评设置</button>`
+    + `</div><div class="hint" id="pcommentsMsg"></div></div>`;
+
   /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
   let linesInit = null;
   try{
@@ -4287,6 +4363,7 @@ window.openCardArchive = (runId, nm)=>{
   calendarPanelBind(runId, nm, card);
   rulesPanelBind(runId, nm, card);
   selfcheckPanelBind();
+  pcommentsPanelBind();
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
   theaterPanelBind(runId, nm, card);

@@ -3143,3 +3143,132 @@ body.has-bgm-mini #tobottom{ bottom:calc(var(--chatbar-fixed-h,116px) + env(safe
 .op5-refine{ margin-top:6px; }
 .op5-local-item .meta{ word-break:break-word; line-height:1.5; }
 .op5-entry-row{ margin-top:8px; }
+
+/* ===== 段评 RP_PCOMMENTS（晋江段评式段落评论）：marker + 面板 + 主题/大小 =====
+ * 全部独立 .pc-* 命名；默认关闭时不产生 DOM，不影响现有布局。 */
+.pc-mark{
+  display:inline-flex; align-items:center; justify-content:center;
+  margin-left:4px; padding:0 3px; border:0; border-radius:6px;
+  background:transparent; color:#c95578; font:inherit; font-weight:600;
+  line-height:1.25; vertical-align:baseline; cursor:pointer;
+  opacity:.82; -webkit-tap-highlight-color:transparent;
+}
+.pc-mark:hover,.pc-mark:active{ opacity:1; text-decoration:underline; }
+.pc-mark:focus-visible{ outline:2px solid currentColor; outline-offset:1px; opacity:1; }
+body.pc-size-sm .pc-mark{ font-size:calc(10px * var(--fs)); }
+body.pc-size-md .pc-mark{ font-size:calc(12px * var(--fs)); }
+body.pc-size-lg .pc-mark{ font-size:calc(14px * var(--fs)); }
+body.pc-theme-jj .pc-mark{ color:#c95578; }
+body.pc-theme-blue .pc-mark{ color:#356f9e; }
+body.pc-theme-pink .pc-mark{ color:#d4658e; }
+body.pc-theme-green .pc-mark{ color:#3d8061; }
+body.pc-theme-day .pc-mark{ color:#7a5a20; }
+body.pc-theme-night .pc-mark{ color:#b8a6e8; }
+body.pc-theme-glass .pc-mark{ color:#4b7e9c; }
+body.pc-theme-auto .pc-mark{ color:#c95578; }
+@media (prefers-color-scheme: dark){
+  body.pc-theme-auto .pc-mark{ color:#b8a6e8; }
+}
+
+.pc-panel{
+  position:fixed; inset:0; z-index:calc(var(--z-modal) + 20);
+  display:flex; align-items:center; justify-content:center;
+  padding:16px; background:rgba(8,7,5,.72); color:#2f2529;
+}
+.pc-panel .pc-scrim{ position:absolute; inset:0; background:transparent; }
+.pc-panel .pc-sheet{
+  position:relative; z-index:1; width:100%; max-width:440px; max-height:84vh;
+  overflow:auto; -webkit-overflow-scrolling:touch; box-sizing:border-box;
+  padding:14px; border-radius:14px; border:1px solid #efd4dd;
+  background:#fff8fa; color:#382a2f; box-shadow:0 12px 40px rgba(0,0,0,.28);
+  font-size:calc(13px * var(--fs)); line-height:1.6;
+}
+.pc-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.pc-title{ font-weight:700; font-size:calc(15px * var(--fs)); color:#b24162; }
+.pc-close{
+  background:none; border:0; color:#7d6870; font-size:calc(18px * var(--fs));
+  line-height:1; padding:4px 8px; min-width:40px; min-height:40px; cursor:pointer;
+  position:relative;
+}
+.pc-quote{
+  margin:0 0 4px; padding:8px 10px; border-left:3px solid #d87b95;
+  border-radius:6px; background:#fdeef2; color:#5b3d47;
+  white-space:pre-wrap; word-break:break-word; font-size:calc(12.5px * var(--fs));
+}
+.pc-heat{ font-size:calc(11.5px * var(--fs)); color:#b06d82; margin:0 0 10px; }
+.pc-comments{ display:flex; flex-direction:column; gap:10px; }
+.pc-comment{ border:1px solid #f1dbe2; border-radius:10px; padding:8px 10px; background:#fff; }
+.pc-chead{ display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; margin-bottom:4px; }
+.pc-author{ font-weight:600; color:#a24764; font-size:calc(12.5px * var(--fs)); }
+.pc-like,.pc-down{ font-size:calc(11.5px * var(--fs)); color:#8b747c; white-space:nowrap; }
+.pc-text{ white-space:pre-wrap; word-break:break-word; color:#392c31; }
+.pc-reply-fold{ margin-top:8px; border-top:1px dashed #f0d8e0; padding-top:6px; }
+.pc-reply-sum{ cursor:pointer; font-size:calc(11.5px * var(--fs)); color:#a8677d; outline:none; }
+.pc-replies{ display:flex; flex-direction:column; gap:6px; margin-top:6px; padding-left:10px; border-left:2px solid #f4e2e8; }
+.pc-reply{ display:flex; flex-direction:column; gap:2px; font-size:calc(12.5px * var(--fs)); }
+.pc-reply .pc-author{ font-size:calc(12px * var(--fs)); color:#8f5770; }
+.pc-reply .pc-text{ color:#4a3a40; }
+
+/* 主题：面板重新着色；auto 跟随系统明暗。 */
+.pc-panel.pc-theme-jj .pc-sheet{ background:#fff8fa; border-color:#efd4dd; color:#382a2f; }
+.pc-panel.pc-theme-jj .pc-title{ color:#b24162; }
+.pc-panel.pc-theme-jj .pc-quote{ border-left-color:#d87b95; background:#fdeef2; }
+.pc-panel.pc-theme-blue .pc-sheet{ background:#f3f8fc; border-color:#cde0ef; color:#23323d; }
+.pc-panel.pc-theme-blue .pc-title{ color:#2c6290; }
+.pc-panel.pc-theme-blue .pc-quote{ border-left-color:#5b96c4; background:#e7f1fa; color:#2c4152; }
+.pc-panel.pc-theme-blue .pc-author{ color:#2c6290; }
+.pc-panel.pc-theme-blue .pc-comment{ background:#fbfdff; border-color:#d7e6f3; }
+.pc-panel.pc-theme-pink .pc-sheet{ background:#fff5f9; border-color:#f4cfe0; color:#402b35; }
+.pc-panel.pc-theme-pink .pc-title{ color:#c24d80; }
+.pc-panel.pc-theme-pink .pc-quote{ border-left-color:#e58cb2; background:#fde9f3; color:#5a3448; }
+.pc-panel.pc-theme-pink .pc-author{ color:#b54878; }
+.pc-panel.pc-theme-pink .pc-comment{ background:#fffafd; border-color:#f5d8e5; }
+.pc-panel.pc-theme-green .pc-sheet{ background:#f4faf6; border-color:#cfe6d8; color:#263a2f; }
+.pc-panel.pc-theme-green .pc-title{ color:#2f7355; }
+.pc-panel.pc-theme-green .pc-quote{ border-left-color:#62a985; background:#e7f5ec; color:#2d4738; }
+.pc-panel.pc-theme-green .pc-author{ color:#2f7355; }
+.pc-panel.pc-theme-green .pc-comment{ background:#fbfefc; border-color:#d8ebdf; }
+.pc-panel.pc-theme-day .pc-sheet{ background:#fffdf7; border-color:#e8dcc2; color:#3a3427; }
+.pc-panel.pc-theme-day .pc-title{ color:#856224; }
+.pc-panel.pc-theme-day .pc-quote{ border-left-color:#c9a45a; background:#f8f1df; color:#4d432e; }
+.pc-panel.pc-theme-day .pc-author{ color:#856224; }
+.pc-panel.pc-theme-day .pc-comment{ background:#fffef9; border-color:#ece2cc; }
+.pc-panel.pc-theme-night .pc-sheet{ background:#1c1a26; border-color:#3a3550; color:#e6e1f2; }
+.pc-panel.pc-theme-night .pc-title{ color:#c7b8f2; }
+.pc-panel.pc-theme-night .pc-quote{ border-left-color:#8e7bc4; background:#272338; color:#dcd4ef; }
+.pc-panel.pc-theme-night .pc-heat{ color:#a99cc9; }
+.pc-panel.pc-theme-night .pc-comment{ background:#242132; border-color:#3b3650; }
+.pc-panel.pc-theme-night .pc-author{ color:#c7b8f2; }
+.pc-panel.pc-theme-night .pc-text{ color:#e6e1f2; }
+.pc-panel.pc-theme-night .pc-like,.pc-panel.pc-theme-night .pc-down{ color:#a99cc9; }
+.pc-panel.pc-theme-night .pc-close{ color:#bdb3d8; }
+.pc-panel.pc-theme-night .pc-reply-fold{ border-top-color:#3b3650; }
+.pc-panel.pc-theme-night .pc-replies{ border-left-color:#3b3650; }
+.pc-panel.pc-theme-night .pc-reply .pc-text{ color:#d8d1ea; }
+.pc-panel.pc-theme-glass .pc-sheet{ background:rgba(245,251,255,.88); border-color:rgba(160,200,222,.65); color:#263a46; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+.pc-panel.pc-theme-glass .pc-title{ color:#356f8f; }
+.pc-panel.pc-theme-glass .pc-quote{ border-left-color:#7fb3cd; background:rgba(225,242,251,.8); color:#2e4a5b; }
+.pc-panel.pc-theme-glass .pc-comment{ background:rgba(255,255,255,.65); border-color:rgba(175,211,230,.65); }
+.pc-panel.pc-theme-auto .pc-sheet{ background:#fff8fa; border-color:#efd4dd; color:#382a2f; }
+.pc-panel.pc-theme-auto .pc-title{ color:#b24162; }
+@media (prefers-color-scheme: dark){
+  .pc-panel.pc-theme-auto .pc-sheet{ background:#1c1a26; border-color:#3a3550; color:#e6e1f2; }
+  .pc-panel.pc-theme-auto .pc-title{ color:#c7b8f2; }
+  .pc-panel.pc-theme-auto .pc-quote{ border-left-color:#8e7bc4; background:#272338; color:#dcd4ef; }
+  .pc-panel.pc-theme-auto .pc-comment{ background:#242132; border-color:#3b3650; }
+  .pc-panel.pc-theme-auto .pc-author{ color:#c7b8f2; }
+  .pc-panel.pc-theme-auto .pc-text{ color:#e6e1f2; }
+  .pc-panel.pc-theme-auto .pc-like,.pc-panel.pc-theme-auto .pc-down{ color:#a99cc9; }
+  .pc-panel.pc-theme-auto .pc-close{ color:#bdb3d8; }
+  .pc-panel.pc-theme-auto .pc-reply-fold{ border-top-color:#3b3650; }
+  .pc-panel.pc-theme-auto .pc-replies{ border-left-color:#3b3650; }
+  .pc-panel.pc-theme-auto .pc-reply .pc-text{ color:#d8d1ea; }
+}
+@media (max-width:520px){
+  .pc-panel{ align-items:flex-end; padding:10px 8px calc(10px + env(safe-area-inset-bottom)); }
+  .pc-panel .pc-sheet{ max-width:100%; max-height:80vh; border-radius:14px 14px 12px 12px; padding:12px; }
+  .pc-mark{ margin-left:3px; padding:0 2px; }
+}
+@media (prefers-reduced-motion: reduce){
+  .pc-mark,.pc-panel .pc-sheet{ transition:none; animation:none; }
+}

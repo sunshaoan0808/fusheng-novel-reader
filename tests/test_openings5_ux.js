@@ -243,7 +243,7 @@ const regression = [
   ["test_openings5.js", /openings5:\s*61 pass, 0 fail/],
   ["test_openings5_wire.js", /openings5_wire:\s*43 pass, 0 fail/],
   ["test_card_openings.js", /38 pass, 0 fail/],
-  ["test_app_split.js", /app_split:\s*44 pass, 0 fail/]
+  ["test_app_split.js", /app_split:\s*45 pass, 0 fail/]
 ];
 for (const [file, re] of regression) {
   const r = runTest(file);

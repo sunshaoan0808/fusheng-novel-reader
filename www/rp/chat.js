@@ -1351,6 +1351,28 @@ function bgmChoiceOf(wireRes){
   }catch(e){}
   return null;
 }
+/* RP_PCOMMENTS 段评隐藏块提取：仅在配置 enabled 时解析/剥离。
+ * 返回 {text,data,enabled}；关闭/未找到/坏块时 text 原样、data=null，不阻断不抛。
+ * 该 helper 在部分只抽取单个函数的 VM 回归里不存在，调用点带 typeof 守卫 + 内联兜底。 */
+function pcommentsExtract(raw){
+  var out = {text: raw, data: null, enabled: false};
+  try{
+    var PC = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+    if(!PC || typeof PC.loadCfg !== "function" || typeof PC.parse !== "function" || typeof PC.strip !== "function")
+      return out;
+    var cfg = PC.loadCfg();
+    if(!cfg || cfg.enabled !== true) return out;
+    out.enabled = true;
+    if(typeof raw !== "string") return out;
+    var parsed = PC.parse(raw);
+    if(!parsed || !parsed.found || !parsed.data) return out;
+    var stripped = PC.strip(raw);
+    if(stripped && stripped.changed) out.text = stripped.text;
+    if(Array.isArray(parsed.data.items) && parsed.data.items.length) out.data = parsed.data;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
 function dispatchBgmChoice(runId, name, wireRes, scopeOverride, fallbackText){
   try{
     var ch = bgmChoiceOf(wireRes);
@@ -2271,12 +2293,37 @@ async function send(runId, name, text, opts){
       if(ppaR) reply = ppaR.text;
     }
   }catch(e){ ppaR = null; }
+  /* RP_PCOMMENTS 段评：仅在开启时解析并剥离隐藏块，评论存消息元数据 am.pcomments；
+   * 关闭零变化；解析失败/未闭合不剥离、不写评论、不阻断。 */
+  var __pcRes = null;
+  try{
+    if(typeof pcommentsExtract === "function"){
+      __pcRes = pcommentsExtract(reply);
+    }else{
+      var __PCP = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+        ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+      if(__PCP && typeof __PCP.loadCfg === "function" && typeof __PCP.parse === "function" && typeof __PCP.strip === "function"){
+        var __pcCfg = __PCP.loadCfg();
+        if(__pcCfg && __pcCfg.enabled === true){
+          __pcRes = {text: reply, data: null, enabled: true};
+          var __pcP = __PCP.parse(reply);
+          if(__pcP && __pcP.found && __pcP.data){
+            var __pcS = __PCP.strip(reply);
+            if(__pcS && __pcS.changed) __pcRes.text = __pcS.text;
+            if(__pcP.data.items && __pcP.data.items.length) __pcRes.data = __pcP.data;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
+  if(__pcRes && __pcRes.data) am.pcomments = __pcRes.data;
   var __bgmMeta = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRes) :
     ((wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title) ? {title: String(wireRes.bgmChoice.title), artist: String(wireRes.bgmChoice.artist || "")} : null);
   if(__bgmMeta) am.bgm = __bgmMeta;
@@ -2508,6 +2555,29 @@ async function regenerate(runId, name, opts){
     }
   }catch(e){ ppaReR = null; }
   if(ppaReR){ try{ RP_PPA.recordAlign(wsIdRe, h.length, ppaReR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  /* RP_PCOMMENTS 段评：开启时解析/剥离隐藏块；关闭零变化，坏块不阻断。 */
+  var __pcRes = null;
+  try{
+    if(typeof pcommentsExtract === "function"){
+      __pcRes = pcommentsExtract(reply);
+    }else{
+      var __PCP = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+        ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+      if(__PCP && typeof __PCP.loadCfg === "function" && typeof __PCP.parse === "function" && typeof __PCP.strip === "function"){
+        var __pcCfg = __PCP.loadCfg();
+        if(__pcCfg && __pcCfg.enabled === true){
+          __pcRes = {text: reply, data: null, enabled: true};
+          var __pcP = __PCP.parse(reply);
+          if(__pcP && __pcP.found && __pcP.data){
+            var __pcS = __PCP.strip(reply);
+            if(__pcS && __pcS.changed) __pcRes.text = __pcS.text;
+            if(__pcP.data.items && __pcP.data.items.length) __pcRes.data = __pcP.data;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   /* 先验生成结果，再结算状态；失败不加候选、不改原消息或好感。 */
   if(!String(reply || "").trim()) throw new Error("模型没有返回新内容，原回复已保留");
   if(RP_OOC.check(reply, name, card)) throw new Error("新回复未通过角色一致性检查，原回复已保留");
@@ -2538,6 +2608,8 @@ async function regenerate(runId, name, opts){
     last.candidates.push(reply);
     last.ci = last.candidates.length - 1;
     last.content = reply;
+    if(__pcRes && __pcRes.data) last.pcomments = __pcRes.data;
+    else if(__pcRes && __pcRes.enabled){ try{ delete last.pcomments; }catch(e){} }
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
     if(wireRe && wireRe.sceneCard) last.scene = wireRe.sceneCard;
     var __bgmMetaRe = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRe) :
@@ -2927,10 +2999,34 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(ppaSpkR) reply = ppaSpkR.text;
     }
   }catch(e){ ppaSpkR = null; }
+  /* RP_PCOMMENTS 段评：群聊/群聊重生同样在落盘前解析/剥离，评论存消息元数据；关闭零变化。 */
+  var __pcRes = null;
+  try{
+    if(typeof pcommentsExtract === "function"){
+      __pcRes = pcommentsExtract(reply);
+    }else{
+      var __PCP = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+        ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+      if(__PCP && typeof __PCP.loadCfg === "function" && typeof __PCP.parse === "function" && typeof __PCP.strip === "function"){
+        var __pcCfg = __PCP.loadCfg();
+        if(__pcCfg && __pcCfg.enabled === true){
+          __pcRes = {text: reply, data: null, enabled: true};
+          var __pcP = __PCP.parse(reply);
+          if(__pcP && __pcP.found && __pcP.data){
+            var __pcS = __PCP.strip(reply);
+            if(__pcS && __pcS.changed) __pcRes.text = __pcS.text;
+            if(__pcP.data.items && __pcP.data.items.length) __pcRes.data = __pcP.data;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   var msg = newMsg("assistant", reply);
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
+  if(__pcRes && __pcRes.data) msg.pcomments = __pcRes.data;
   var __bgmMetaG = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireG) :
     ((wireG && wireG.bgmChoice && wireG.bgmChoice.title) ? {title: String(wireG.bgmChoice.title), artist: String(wireG.bgmChoice.artist || "")} : null);
   if(__bgmMetaG) msg.bgm = __bgmMetaG;
@@ -2953,6 +3049,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     regenLast.candidates.push(reply);
     regenLast.ci = regenLast.candidates.length - 1;
     regenLast.content = reply;
+    if(__pcRes && __pcRes.data) regenLast.pcomments = __pcRes.data;
+    else if(__pcRes && __pcRes.enabled){ try{ delete regenLast.pcomments; }catch(e){} }
     if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
       regenLast.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
     if(wireG && wireG.sceneCard) regenLast["scene"] = wireG.sceneCard;
@@ -3388,6 +3486,29 @@ async function sendTraverse(travId, text, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* RP_PCOMMENTS 段评：穿越/穿越重生同样在落盘前解析/剥离，评论存消息元数据；关闭零变化。 */
+  var __pcRes = null;
+  try{
+    if(typeof pcommentsExtract === "function"){
+      __pcRes = pcommentsExtract(reply);
+    }else{
+      var __PCP = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+        ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+      if(__PCP && typeof __PCP.loadCfg === "function" && typeof __PCP.parse === "function" && typeof __PCP.strip === "function"){
+        var __pcCfg = __PCP.loadCfg();
+        if(__pcCfg && __pcCfg.enabled === true){
+          __pcRes = {text: reply, data: null, enabled: true};
+          var __pcP = __PCP.parse(reply);
+          if(__pcP && __pcP.found && __pcP.data){
+            var __pcS = __PCP.strip(reply);
+            if(__pcS && __pcS.changed) __pcRes.text = __pcS.text;
+            if(__pcP.data.items && __pcP.data.items.length) __pcRes.data = __pcP.data;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__pcRes && typeof __pcRes.text === "string") reply = __pcRes.text;
   if(regenLast){
     if(!String(reply || "").trim()) return {history: h, aborted: false, failed: true, error: new Error("模型没有返回新内容，原回复已保留"), stats: b.stats};
     if(String(reply).trim() === String(regenLast.content || "").trim())
@@ -3396,6 +3517,8 @@ async function sendTraverse(travId, text, opts){
     regenLast.candidates.push(reply);
     regenLast.ci = regenLast.candidates.length - 1;
     regenLast.content = reply;
+    if(__pcRes && __pcRes.data) regenLast.pcomments = __pcRes.data;
+    else if(__pcRes && __pcRes.enabled){ try{ delete regenLast.pcomments; }catch(e){} }
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       regenLast.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) regenLast["scene"] = wireT.sceneCard;
@@ -3408,6 +3531,7 @@ async function sendTraverse(travId, text, opts){
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
+    if(__pcRes && __pcRes.data) amT.pcomments = __pcRes.data;
     var __bgmMetaT2 = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireT) :
       ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
     if(__bgmMetaT2) amT.bgm = __bgmMetaT2;

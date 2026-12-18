@@ -55,5 +55,6 @@
 | 31 | `js/app_prefrank.js` | — | 2026-12-14 新增（非迁移）：本地口味偏好（开场/常聊角色/剧情分支/同修课题/跳过五类信号；只给开场选项与代笔候选排序，不替选；设置页查看/清除；引擎 `rp/prefsignal.js`，纯本地不参与生成）；2026-12-17 并入原分段 32 设置页六组折叠（默认展开外观、状态记忆、搜索/深链自动展开） |
 | 32 | `js/app_bgm.js` | — | 2026-12-19 新增（非迁移）：背景音乐面板（播放控制/搜索/歌单解析/发现/我的/扫码登录/队列/网关设置）+ 聊天迷你条 + 档案/聊天设置/全局设置入口；不写聊天历史、无内联 onclick、全程 esc/textContent |
 | 33 | `js/app_theater_face.js` | — | 2026-12-19 新增（非迁移，分段 33）：小剧场「交互面」自有 DOM 渲染器（text/tabs/reveal/choice，textContent 渲染，状态经 RP_THEATER_FACE 持久化；无内联 onclick、不执行远程/内联脚本） |
+| 34 | `js/app_pcomments.js` | — | 2026-12-19 新增（非迁移）：晋江段评式段落评论渲染（marker + 面板 + 主题/标记大小 class；只用 createElement/textContent，无 innerHTML 评论内容、无内联 onclick、不写聊天历史；引擎 `rp/pcomments.js`） |
 | — | `app.js` | 2706 | 设置（存储用量、API/模型、外观、数据管理）、分析任务、写卡助手、卡片编辑器、新手引导、启动、穿越 P0–P3 |
 | — | `js/a11y.js` | 115 | 通用无障碍补丁（在 app.js 之后加载） |
