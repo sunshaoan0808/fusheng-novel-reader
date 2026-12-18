@@ -569,28 +569,33 @@ if(inp) inp.focus();
 window.novelRewriteDo = async (i)=>{
 const cfg = getCfg();
 if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
-const novel = RP_NOVEL.getNovel(novelChatId());
+/* P5/P6 修复(polish/memory-qwen): await 前捕获存书键与页令牌。旧代码三坑:
+ * ①成功分支重新 getNovel() 拿到的是 await 前存的陈旧快照(writing/无正文)，
+ * 把 rewriteChapter 原地改好的对象丢弃——不切书正文也永远存不上;
+ * ②await 后用活键, 切书时正文落他书, `|| novel` 还在没书的他书键下凭空造书;
+ * ③失败分支用活键回滚, 把他书的 writing 章节翻成 done。 */
+const cid = novelChatId(), tok = "novel3|" + NOV.runId + "|" + NOV.name;
+const novel = RP_NOVEL.getNovel(cid);
 if(!novel || !novel.chapters[i]){ rpToast("章节不存在"); return; }
 const inp = document.getElementById("nrw_in_" + i);
 const instruction = inp ? inp.value.trim() : "";
 novel.chapters[i].status = RP_NOVEL.ST_WRITING;
-RP_NOVEL.saveNovel(novelChatId(), novel);
+RP_NOVEL.saveNovel(cid, novel);
 renderNovel3();
 try{
 await RP_NOVEL.rewriteChapter(novel, i, instruction, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-const nv2 = RP_NOVEL.getNovel(novelChatId()) || novel;
-RP_NOVEL.saveNovel(novelChatId(), nv2);
+RP_NOVEL.saveNovel(cid, novel);
 rpToast(`第 ${i + 1} 章正文已生成`);
 }catch(e){
-const nv3 = RP_NOVEL.getNovel(novelChatId());
+const nv3 = RP_NOVEL.getNovel(cid);
 if(nv3 && nv3.chapters[i] && nv3.chapters[i].status === RP_NOVEL.ST_WRITING){
 nv3.chapters[i].status = nv3.chapters[i].content ? RP_NOVEL.ST_DONE : RP_NOVEL.ST_PLANNED;
-RP_NOVEL.saveNovel(novelChatId(), nv3);
+RP_NOVEL.saveNovel(cid, nv3);
 }
-rpToast("本章生成失败, 请重试");
+rpToast("本章生成失败, 请重试"); console.warn('[fusheng] novelRewrite:', e && e.message || e);
 }
-renderNovel3();
+if(__memPage === tok) renderNovel3();
 };
 /* 第三步: 阅读 */
 window.novelRead = ()=>{

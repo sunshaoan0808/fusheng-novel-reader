@@ -190,6 +190,50 @@ E2(`__D2.res([{title:"再章",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED
 await tick();
 t("C3 完成后不劫持回小说工坊(标题仍为事件簿)", TITLE().indexOf("记忆事件簿") >= 0);
 
+/* ---- D(P5/P6): novelRewriteDo 成功丢正文/串书/失败翻他书状态 ---- */
+E2(`RP_MEM.save("r5","妙玉",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`saveHist("nd_chat_r5_妙玉",[{role:"user",content:"聊"}])`);
+E2(`RP_NOVEL.saveNovel("nd_chat_r5_妙玉",{title:"玉记",charName:"妙玉",chapters:[{title:"一",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}]})`);
+E2(`window.__D3={}; RP_NOVEL.rewriteChapter=function(novel,i){ return new Promise(function(res,rej){ __D3.res=function(){ novel.chapters[i].status=RP_NOVEL.ST_DONE; novel.chapters[i].content="正文"; res(); }; __D3.rej=rej; }); }`);
+E2(`openAlbum("r5","妙玉", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelRewriteDo(0)`);
+/* D1: 不切书也要能把 rewriteChapter 原地改好的对象存回(旧代码重新解析 await 前的陈旧快照再存回 → 正文永远丢失、状态卡 writing) */
+E2(`__D3.res()`);
+await tick();
+t("D1 改写成功正文落盘",
+E2(`((RP_NOVEL.getNovel("nd_chat_r5_妙玉")||{}).chapters[0]||{}).content`) === "正文");
+t("D2 改写成功状态落 done",
+E2(`((RP_NOVEL.getNovel("nd_chat_r5_妙玉")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_DONE`));
+/* D3/D4: 等待期间切到没有小说的另一书键 → 不得凭空造出他书小说 */
+E2(`RP_MEM.save("r6","巧姐",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`saveHist("nd_chat_r6_巧姐",[{role:"user",content:"聊"}])`);
+E2(`RP_NOVEL.saveNovel("nd_chat_r7_迎春",{title:"七",charName:"迎春",chapters:[{title:"改",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}]})`);
+E2(`window.__D3={}`);
+E2(`openAlbum("r7","迎春", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelRewriteDo(0)`);
+E2(`NOV={runId:"r6",name:"巧姐"}`); /* 改写等待期间切书 */
+E2(`__D3.res()`);
+await tick();
+t("D3 切书后正文仍存回发起书",
+E2(`((RP_NOVEL.getNovel("nd_chat_r7_迎春")||{}).chapters[0]||{}).content`) === "正文");
+t("D4 不在他书键下凭空造书", E2(`RP_NOVEL.getNovel("nd_chat_r6_巧姐")`) === null);
+/* D5: 失败回滚只碰发起书，不得翻他书章节状态 */
+E2(`RP_NOVEL.saveNovel("nd_chat_r7_迎春",{title:"七",charName:"迎春",chapters:[{title:"改",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}]})`); /* 重种: 无正文, 失败应回 planned */
+E2(`RP_NOVEL.saveNovel("nd_chat_r8_惜春",{title:"八",charName:"惜春",chapters:[{title:"写",overview:"o",content:"abc",status:RP_NOVEL.ST_WRITING}]})`);
+E2(`RP_MEM.save("r8","惜春",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`window.__D3={}`);
+E2(`openAlbum("r7","迎春", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelRewriteDo(0)`);
+E2(`NOV={runId:"r8",name:"惜春"}`);
+E2(`__D3.rej(new Error("net"))`);
+await tick();
+t("D5 失败回滚只碰发起书(迎春章回 planned)",
+E2(`((RP_NOVEL.getNovel("nd_chat_r7_迎春")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_PLANNED`));
+t("D6 失败回滚不动他书(惜春仍 writing)",
+E2(`((RP_NOVEL.getNovel("nd_chat_r8_惜春")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_WRITING`));
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{
