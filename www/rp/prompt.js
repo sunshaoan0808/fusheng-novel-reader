@@ -408,7 +408,9 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
  * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
 /* ---------- Prompt 蓝图（#19）：可关段名单 + 开关存储 + 版本快照/diff ---------- */
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar"];
+/* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
+ * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -601,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -748,6 +750,66 @@ function _calendarScopeFor(card, ctx){
   }catch(e){ return ""; }
 }
 
+/* 写作规则库与变量仓/事件账本/历法同 scope 口径：
+ * 优先把 RP_VARS.scopeFor 的 vars 前缀换成 rules 前缀；否则按 CHAT.runId/name
+ * 或 ctx/card 生成 RP_RULES.scopeKey(runId, name)。 */
+function _rulesScopeFor(card, ctx){
+  try{
+    if(typeof RP_RULES === "undefined" || !RP_RULES ||
+       typeof RP_RULES.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_RULES.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_RULES.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_RULES.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_RULES.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+/* RP_RULES.scopeKey(runId,name) = "nd_rp_rules_v1::<runId>::<name>"，
+ * 去掉前缀即 resolveRules 的 characterKey = "<runId>::<name>"，与档案页一致。 */
+function _rulesCharacterKey(scope){
+  var s = String(scope || "");
+  var prefix = "nd_rp_rules_v1::";
+  return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
+}
+/* 规则组文本拼接：直接用 RP_RULES.renderRuleText(rule)，标题原样保留。 */
+function _rulesJoinText(list){
+  if(!Array.isArray(list) || !list.length) return "";
+  var out = [];
+  for(var i = 0; i < list.length; i++){
+    var it = list[i];
+    if(!it) continue;
+    var rule = it.rule || it;
+    try{
+      if(typeof RP_RULES !== "undefined" && RP_RULES &&
+         typeof RP_RULES.renderRuleText === "function"){
+        var txt = String(RP_RULES.renderRuleText(rule) || "");
+        if(txt) out.push(txt);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return out.join("\n\n");
+}
+
 /* 主入口: 返回 {messages, stats, preview} */
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
@@ -839,10 +901,45 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 写作规则注入（RP_RULES 写作规则库）：按当前 chat scope 读取总库/方案解析，
+   * resolveRules 使用 characterKey = runId::name（与档案页 rulesScopeFor 一致）。
+   * 回落策略（明确不合并）：先查当前 scope；当前 scope 解析出可注入规则就只用它，
+   * 仅当当前 scope 解析为空时才回落到 global（仅配 global 的旧数据照常生效，
+   * 当前 scope 的方案也能整体覆盖总库，不被 global 常驻规则穿透）。 */
+  var __rulesBeforeText = "", __rulesPromptText = "", __rulesChatText = "";
+  try{
+    if(typeof RP_RULES !== "undefined" && RP_RULES &&
+       typeof RP_RULES.load === "function" &&
+       typeof RP_RULES.resolveRules === "function" &&
+       typeof RP_RULES.groupForInjection === "function" &&
+       typeof RP_RULES.scopeKey === "function"){
+      var __rscope = _rulesScopeFor(card, ctx);
+      var __rck = _rulesCharacterKey(__rscope);
+      var __rulesPick = function(sc){
+        if(!sc) return [];
+        var st = RP_RULES.load(sc);
+        var plans = (typeof RP_RULES.loadPlans === "function") ? RP_RULES.loadPlans(sc) : [];
+        var res = RP_RULES.resolveRules(st, plans, __rck);
+        return (res && Array.isArray(res.rules)) ? res.rules : [];
+      };
+      var __rrules = __rulesPick(__rscope);
+      if(!__rrules.length && __rscope && __rscope !== "global" &&
+         __rscope !== "nd_rp_rules_v1::global"){
+        __rrules = __rulesPick("global");
+      }
+      if(__rrules.length){
+        var __rgrp = RP_RULES.groupForInjection(__rrules);
+        __rulesBeforeText = _rulesJoinText(__rgrp.before);
+        __rulesPromptText = _rulesJoinText(__rgrp.prompt);
+        __rulesChatText = _rulesJoinText(__rgrp.chat);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
+  add("rules_before", __rulesBeforeText);
   add("calendar", __calendarText);
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
@@ -867,6 +964,7 @@ function buildMessages(card, ctx, budget){
   }
   add("ooc", oocSeg);
   add("sysprompt", sysPromptSeg);
+  add("rules_prompt", __rulesPromptText);
   /* S-9 行为标签 (对标 PolyBuzz #tsundere): 轻量行为调参, 比写整段 prompt 门槛低 */
   var tagList = (card.tags || []).map(function(t){ return String(t == null ? "" : t).trim(); }).filter(Boolean).slice(0, 12);
   add("tags", tagList.length ? "【行为标签】" + tagList.join("、") : "");
@@ -1012,6 +1110,15 @@ function buildMessages(card, ctx, budget){
       pList.unshift(_stSynMarker("角色人设", "charDescription"));
     if(parts.persona && !_stHasMarker(pList, ["personaDescription"]))
       pList.unshift(_stSynMarker("玩家人设", "personaDescription"));
+    /* 写作规则 before 组：ST 预设没有对应 marker，按经典序优先级 3.5（最前）
+     * 在 charDescription 前插一条普通 system 条目；蓝图关闭/无规则时不插。 */
+    if(__rulesBeforeText && !__bpOff("rules_before")){
+      var _rbAt = _stMarkerIndex(pList, ["charDescription"]);
+      if(_rbAt < 0) _rbAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_rbAt < 0) _rbAt = 0;
+      pList.splice(_rbAt, 0, {name: "写作规则·前置", role: "system", content: __rulesBeforeText,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
     /* 标准 ST 预设没有 scene/tags/ooc/sysprompt/flair marker，按经典序相对位置
      * 合成完整条目（经典 order: scene 5.5 → persona 6 → sysprompt 7 →
      * tags 8 → ooc 9 → core 10；flair 35 在 charPersonality 之后）。
@@ -1116,6 +1223,20 @@ function buildMessages(card, ctx, budget){
         _fAt = _exAt >= 0 ? _exAt : pList.length;
       }
       pList.splice(_fAt, 0, _stSynMarker("文风档", "flair"));
+    }
+    /* 写作规则 prompt 组：经典序优先级 7.5（persona 后、sysprompt 附近），
+     * 放在已合成的 sysprompt/tags/ooc 之后定位到 sysprompt 之后（无 sysprompt 则
+     * persona 之后），即 sysprompt 7 → rules_prompt 7.5 → tags 8 → ooc 9；
+     * 蓝图关闭/无规则时不插，不改变现有条目顺序。 */
+    if(__rulesPromptText && !__bpOff("rules_prompt")){
+      var _rprAt = _stMarkerIndex(pList, ["sysprompt"]);
+      if(_rprAt >= 0) _rprAt += 1;
+      else {
+        var _rprP = _stMarkerIndex(pList, ["personaDescription"]);
+        _rprAt = _rprP >= 0 ? _rprP + 1 : pList.length;
+      }
+      pList.splice(_rprAt, 0, {name: "写作规则·提示", role: "system", content: __rulesPromptText,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     /* 2026-12-12 P0: worldInfoBefore 此前恒为空串（marker 在预设里但永远
      * 注入不到东西）。世界书默认段优先落 before 槽；预设只有 after 时回落
@@ -1321,6 +1442,16 @@ function buildMessages(card, ctx, budget){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  /* 写作规则 chat 组：按约定不塞进 systemParts，而是在最终 messages 末尾追加
+   * 一条 {role:"system", content}（depth 0）。经典与 ST 两条分支共用此出口，
+   * 蓝图关闭 rules_chat 或无规则时不追加，零变化。 */
+  var __rulesChatAppended = false;
+  if(__rulesChatText && !(__bp && __bp.rules_chat === false)){
+    messages.push({role: "system", content: __rulesChatText});
+    __rulesChatAppended = true;
+    try{ segTokens.rules_chat = estTokens(__rulesChatText); }catch(e){}
+  }
+
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
@@ -1329,7 +1460,8 @@ function buildMessages(card, ctx, budget){
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
-    preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
+    preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
+      (__rulesChatAppended ? "\n\n" + __rulesChatText : ""),
   };
 }
 
@@ -1339,6 +1471,7 @@ return {
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
+  _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
