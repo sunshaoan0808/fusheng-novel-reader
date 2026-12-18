@@ -10,14 +10,21 @@ window.albumKindFilter = (k)=>{ ALBUM_KIND = k || ""; renderAlbum(); };
    进编辑表单前存的列表位置，返回时由 renderAlbum 恢复一次（消费即清零） */
 let __albShownKey = "";
 let __albScrollPos = 0;
+/* P2 修复(polish/memory-qwen): 本模块当前在屏页令牌(album|k / novel3|k / form)，
+ * 长 await(retryMemAnalyze/小说生成)完成后只在令牌仍是发起时页面才重渲，
+ * 不再把用户劫持回事件簿/工坊、不冲掉正在编辑的表单。 */
+let __memPage = "";
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
+/* P10 修复(polish/memory-qwen): 上一册的事件分型筛选(ALBUM_KIND)曾泄漏到新角色,
+ * 新册事件被隐性过滤成「暂无」; 开册时重置为「全部」。 */
+ALBUM_KIND = "";
 __albShownKey = ""; __albScrollPos = 0;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 renderAlbum();
 };
 function albumBack(){
-__albShownKey = ""; __albScrollPos = 0;
+__albShownKey = ""; __albScrollPos = 0; __memPage = "";
 if(ALBUM.back) ALBUM.back();
 else showChat();
 }
@@ -194,6 +201,7 @@ ${memStatusHtmlFull}
 + `<div class="btnrow" style="margin-top:12px"><button class="btn" onclick="memoryNovel()">${icon("book-open")} 转成小说</button><button class="btn ghost" onclick="showNovel3()">${icon("scroll")} 分章小说 · 可改写</button></div>
 <div style="height:40px"></div>`;
 __albShownKey = __albKey;
+__memPage = "album|" + __albKey;
 if(__keepTop > 0){ window.scrollTo(0, __keepTop); view.scrollTop = __keepTop; }
 else window.scrollTo(0, 0);
 }
@@ -231,6 +239,7 @@ view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} �
 <div class="field"><label>事实${RP_AIFILL.btn("me_fact","关于"+nm+"的记忆事实","一句话，如：她在雨夜把伞给了你","角色"+nm+"；记忆原文：\\n"+(m.fact||""))}</label><textarea id="me_fact" rows="3" placeholder="这条记忆记录的事实">${esc(m.fact||"")}</textarea></div>
 <div class="field"><label>此刻看法（可选）</label><input id="me_view" value="${esc(m.view||"")}" placeholder="她/你现在怎么看这件事"></div>
 <div class="btnrow"><button class="btn" onclick="memEditSave(${jq(id)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.memEditSave = (id)=>{
@@ -277,9 +286,13 @@ const hint = (((card.fields||{}).core_traits||"") + " " + ((card.fields||{}).spe
 await RP_MEM.maybeAnalyze(runId, nm, h, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint, true);
 }catch(e){
-try{ RP_MEM.setMemStatus(ALBUM.runId, ALBUM.name, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+/* P1 修复(polish/memory-qwen): 失败状态记回发起时的角色。原来用完成时刻的
+ * ALBUM 活变量，重试期间换开另一角色会把"分析失败"贴到别人头上，
+ * 发起者的真实状态反而丢失 */
+try{ RP_MEM.setMemStatus(runId, nm, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
-renderAlbum();
+/* P2 修复: 只在发起重试的事件簿仍在屏时才重渲，不劫持用户 */
+if(__memPage === "album|" + runId + "|" + nm) renderAlbum();
 };
 window.memCopyCard = (id)=>{
 const st = RP_MEM.get(ALBUM.runId, ALBUM.name);
@@ -306,6 +319,7 @@ view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} �
 <div class="field"><label>事实内容${RP_AIFILL.btn("f_text","关于"+nm+"的事实","一句话事实，如：她左眉有一颗小痣；可从最近聊天里提炼","角色"+nm+"；最近对话：\n"+RP_AIFILL._recentChatCtx(8,"nd_chat_"+runId+"_"+nm))}</label><input id="f_text" value="${esc(f?(f.text||""):"")}" placeholder="如：她左眉有一颗小痣"></div>
 <div class="hint">事实总字数上限 ${RP_MEM.FACTS_MAX_CHARS} 字，当前 ${RP_MEM.factsChars(st)} 字。</div>
 <div class="btnrow"><button class="btn" onclick="factSave(${jq(fid==null?"null":fid)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.factSave = (fid)=>{
@@ -350,6 +364,7 @@ else
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 <div class="card">${fields}
 <div class="btnrow"><button class="btn" onclick="storeSave('${store}',${jq(id)})">保存</button></div></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 window.storeSave = (store, id)=>{
@@ -410,6 +425,7 @@ ${st && st.long ? `<div class="nov-ch"><div class="nov-chh">尾声</div><div cla
 <div class="btnrow"><button class="btn" onclick="novelPolish()">${icon("edit")} AI 按此风格润色成篇</button></div>
 <div class="hint">润色会把当前页面文字发给已配置的大模型，按所选风格重写一遍。</div></div>
 <div style="height:40px"></div>`;
+__memPage = "memnovel|" + runId + "|" + nm; /* P8: 专属令牌(原泛化 "form"), 供 novelPolish 完成时判定发起页仍在屏 */
 window.scrollTo(0,0);
 };
 /* P2: AI 按风格模板润色记忆小说（风格写入 prompt） */
@@ -419,12 +435,21 @@ if(await uiConfirm("重新规划", "重新规划会清空现有章节，继续�
 window.novelDelConfirm = async ()=>{
 if(await uiConfirm("删除小说", "删除这本小说？", "删除")){ RP_NOVEL.delNovel(novelChatId()); renderNovel3(); }
 };
+/* P7 修复(polish/memory-qwen): 无在途守卫——润色期间「润色」按钮仍在(.novel 外)，
+ * 再点会把「AI 正在润色…」占位文本当素材发出去，原稿素材永久丢失+双请求竞态 */
+let __npBusy = false;
 window.novelPolish = async ()=>{
+if(__npBusy){ rpToast("正在润色中，请稍候"); return; }
 const el = document.querySelector(".novel");
 if(!el || !el.innerText.trim()){ rpToast("没有可润色的内容"); return; }
 const cfg = getCfg();
 if(!cfg.base || !cfg.key){ llmNeedCfg("summary"); return; }
 if(!(await uiConfirm("全文润色", "把全文发给大模型按所选风格润色一遍？", "润色"))) return;
+if(__npBusy){ rpToast("正在润色中，请稍候"); return; }
+__npBusy = true;
+/* P8 修复(polish/memory-qwen): 捕获发起页令牌; 失败/空结果分支的 memoryNovel()
+ * 只在令牌仍匹配(用户没离开)时才重渲, 不再把已返回聊天的用户劫持回小说页 */
+const tok = __memPage;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
 const material = el.innerText || "";
@@ -437,9 +462,10 @@ if(out && out.trim()){
 const paras = out.trim().split(/\n{2,}|\n/).filter(s=>s.trim());
 el.innerHTML = paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join("");
 }else{
-rpToast("润色失败，保留原文"); memoryNovel();
+rpToast("润色失败，保留原文"); if(__memPage === tok) memoryNovel();
 }
-}catch(e){ rpToast("润色失败："+e.message); memoryNovel(); }
+}catch(e){ rpToast("润色失败："+e.message); if(__memPage === tok) memoryNovel();
+}finally{ __npBusy = false; }
 };
 window.exportNovel = ()=>{
 const el = document.querySelector(".novel");
@@ -520,6 +546,7 @@ ${ch.status === RP_NOVEL.ST_DONE ? `<button class="btn ghost" onclick="novelRead
 }
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 ${body}<div style="height:40px"></div>`;
+__memPage = "novel3|" + NOV.runId + "|" + NOV.name;
 __scrollKeepEnd(__kp);
 }
 /* 第一步: 生成章节列表 */
@@ -530,13 +557,17 @@ if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
 const mat = novelMaterial();
 if(!mat.trim()){ rpToast("没有足够的聊天记录或记忆可写"); return; }
 rpToast("正在规划章节…");
+/* P3/P4 修复(polish/memory-qwen): await 前捕获发起时的存书键/角色名/页令牌。
+ * 旧代码 await 后用活键 novelChatId()/活 NOV：用户切书后 A 书的规划会写进
+ * B 书键(覆盖 B 的既有小说)，完成后还无条件 renderNovel3() 劫持页面 */
+const cid = novelChatId(), who = NOV.name, tok = "novel3|" + NOV.runId + "|" + NOV.name;
 try{
-const chapters = await RP_NOVEL.planChapters(mat, NOV.name, cfg,
+const chapters = await RP_NOVEL.planChapters(mat, who, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-RP_NOVEL.saveNovel(novelChatId(), RP_NOVEL.newNovelDoc(NOV.name, chapters));
+RP_NOVEL.saveNovel(cid, RP_NOVEL.newNovelDoc(who, chapters));
 rpToast(`已生成 ${chapters.length} 章`);
-renderNovel3();
-}catch(e){ rpToast("章节规划失败, 请重试"); }
+if(__memPage === tok) renderNovel3();
+}catch(e){ rpToast("章节规划失败, 请重试"); console.warn('[fusheng] novelPlan:', e && e.message || e); }
 };
 /* 第二步: 单章改写 (章节名+概要+一句话指令 -> 重生成正文) */
 window.novelRewriteUI = (i)=>{
@@ -551,28 +582,38 @@ if(inp) inp.focus();
 window.novelRewriteDo = async (i)=>{
 const cfg = getCfg();
 if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
-const novel = RP_NOVEL.getNovel(novelChatId());
+/* P5/P6 修复(polish/memory-qwen): await 前捕获存书键与页令牌。旧代码三坑:
+ * ①成功分支重新 getNovel() 拿到的是 await 前存的陈旧快照(writing/无正文)，
+ * 把 rewriteChapter 原地改好的对象丢弃——不切书正文也永远存不上;
+ * ②await 后用活键, 切书时正文落他书, `|| novel` 还在没书的他书键下凭空造书;
+ * ③失败分支用活键回滚, 把他书的 writing 章节翻成 done。 */
+const cid = novelChatId(), tok = "novel3|" + NOV.runId + "|" + NOV.name;
+const novel = RP_NOVEL.getNovel(cid);
 if(!novel || !novel.chapters[i]){ rpToast("章节不存在"); return; }
 const inp = document.getElementById("nrw_in_" + i);
 const instruction = inp ? inp.value.trim() : "";
 novel.chapters[i].status = RP_NOVEL.ST_WRITING;
-RP_NOVEL.saveNovel(novelChatId(), novel);
+RP_NOVEL.saveNovel(cid, novel);
 renderNovel3();
 try{
 await RP_NOVEL.rewriteChapter(novel, i, instruction, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-const nv2 = RP_NOVEL.getNovel(novelChatId()) || novel;
-RP_NOVEL.saveNovel(novelChatId(), nv2);
+/* P9 修复(polish/memory-qwen): getNovel 每次从存储解析独立副本, 两章并发改写各持整本快照;
+ * 整本 saveNovel 会把后完成者眼里的陈旧其他章写回去, 抹掉先完成章节的正文(lost update)。
+ * 落盘前重取最新文档、只合并第 i 章(与失败回滚同模式); 取不到(被删)才退回整本直存 */
+const cur3 = RP_NOVEL.getNovel(cid);
+if(cur3 && Array.isArray(cur3.chapters) && cur3.chapters[i]) cur3.chapters[i] = novel.chapters[i];
+RP_NOVEL.saveNovel(cid, cur3 || novel);
 rpToast(`第 ${i + 1} 章正文已生成`);
 }catch(e){
-const nv3 = RP_NOVEL.getNovel(novelChatId());
+const nv3 = RP_NOVEL.getNovel(cid);
 if(nv3 && nv3.chapters[i] && nv3.chapters[i].status === RP_NOVEL.ST_WRITING){
 nv3.chapters[i].status = nv3.chapters[i].content ? RP_NOVEL.ST_DONE : RP_NOVEL.ST_PLANNED;
-RP_NOVEL.saveNovel(novelChatId(), nv3);
+RP_NOVEL.saveNovel(cid, nv3);
 }
-rpToast("本章生成失败, 请重试");
+rpToast("本章生成失败, 请重试"); console.warn('[fusheng] novelRewrite:', e && e.message || e);
 }
-renderNovel3();
+if(__memPage === tok) renderNovel3();
 };
 /* 第三步: 阅读 */
 window.novelRead = ()=>{
@@ -593,6 +634,7 @@ paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join("") + `</div>`;
 }).join("") + `</div>
 <div class="btnrow" style="margin-top:12px"><button class="btn ghost" onclick="novelExportTxt()">${icon("download")} 导出 TXT</button></div>
 <div style="height:40px"></div>`;
+__memPage = "form";
 window.scrollTo(0,0);
 };
 /* 第三步: 导出 TXT (纯文本, EPUB 不做) */
