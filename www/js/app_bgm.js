@@ -32,7 +32,8 @@
     miniTimer: 0,
     lastSig: "",
     autoPending: null,
-    autoMsg: ""
+    autoMsg: "",
+    waitDom: false
   };
 
   function getBgm(){
@@ -1272,6 +1273,7 @@
     ui.open = true;
     root.classList.add("on");
     root.setAttribute("aria-hidden", "false");
+    syncMiniBar();
     renderSearchType();
     renderSearch();
     renderPlaylist();
@@ -1293,6 +1295,7 @@
       root.classList.remove("on");
       root.setAttribute("aria-hidden", "true");
     }
+    syncMiniBar();
   }
   function toggleBgmPanel(){
     if(ui.open) closeBgmPanel();
@@ -1303,8 +1306,6 @@
   function ensureMiniBar(){
     var mini = _id(MINI_ID);
     if(mini) return mini;
-    var bar = document.querySelector ? document.querySelector(".chatbar") : null;
-    if(!bar || !bar.parentNode) return null;
     mini = _el("div", "bgm-mini");
     mini.id = MINI_ID;
     mini.innerHTML =
@@ -1332,13 +1333,36 @@
         return;
       }
     });
-    bar.parentNode.insertBefore(mini, bar);
+    /* 聊天页仍插在 .chatbar 前保持原 DOM 顺序；其它页面（无 .chatbar）挂 body。
+     * 外观统一由 .bgm-mini 的 position:fixed 浮层承担，跨页不复用也不依赖 chatbar。 */
+    var bar = document.querySelector ? document.querySelector(".chatbar") : null;
+    if(bar && bar.parentNode){
+      bar.parentNode.insertBefore(mini, bar);
+    } else if(document.body){
+      document.body.appendChild(mini);
+    } else {
+      return null;
+    }
     return mini;
   }
   function syncMiniBar(){
     var B = getBgm();
     if(!B){
+      var oldMini = _id(MINI_ID);
+      if(oldMini) oldMini.classList.add("hidden");
       try{ document.body.classList.remove("has-bgm-mini"); }catch(e){}
+      return;
+    }
+    if(typeof document === "undefined" || !document || !document.body){
+      if(!ui.waitDom){
+        ui.waitDom = true;
+        try{
+          document.addEventListener("DOMContentLoaded", function(){
+            ui.waitDom = false;
+            try{ syncMiniBar(); }catch(e){}
+          }, {once: true});
+        }catch(e){ ui.waitDom = false; }
+      }
       return;
     }
     var mini = ensureMiniBar();
@@ -1348,7 +1372,7 @@
     }
     var st = B.loadState();
     var tr = B.currentTrack(st);
-    if(!tr){
+    if(!tr || ui.open){
       mini.classList.add("hidden");
       try{ document.body.classList.remove("has-bgm-mini"); }catch(e){}
       return;
