@@ -99,8 +99,11 @@ return html;
 let __skCurrent = "";
 window.__scrollKeepReset = ()=>{ __skCurrent = ""; };
 window.__scrollKeepBegin = (key)=>{
+  /* 首次进入/换页无需读几何：旧页 DOM 可能刚被路由改样式，scrollTop 会
+   * 强制布局。只有确实同页重刷才取当前滚动位置。 */
+  if(__skCurrent !== key) return {key, top:0};
   const live = Math.max(window.scrollY || 0, (typeof view !== "undefined" && view && view.scrollTop) || 0);
-  return {key, top: (__skCurrent === key) ? live : 0};
+  return {key, top:live};
 };
 window.__scrollKeepEnd = (ctx)=>{
   if(!ctx) return;

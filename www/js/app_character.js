@@ -715,10 +715,18 @@ const _dock = DETAIL.tab === "info" ? "" : `<div class="ctadock"><button class="
 view.innerHTML = charHeroHTML(runId, nm, card, run) + `
 <div class="dtabs" data-xfade role="tablist" aria-label="角色资料分区">` + tabs.map(t=>`<button class="dtab${DETAIL.tab===t[0]?" on":""}" role="tab" aria-selected="${DETAIL.tab===t[0]?"true":"false"}" onclick="charTab('${jq(t[0])}')">${t[1]}</button>`).join("") + `</div>
 ${body}${_dock}<div style="height:40px"></div>`;
-/* v41: tab 条可横滑，当前 tab 滚进可视区（只动 tab 条自身，不动页面） */
-try{ const _on = view.querySelector(".dtab.on"), _bar = view.querySelector(".dtabs");
-  if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16);
-  if(_bar && typeof bindEdgeFade === "function") bindEdgeFade(_bar, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 几何读推迟到 DOM 落屏后；同页重刷/快速返回只允许最新详情节点执行。 */
+const _detailBar = view.querySelector(".dtabs");
+const _detailGeometry = ()=>{
+  if(!_detailBar || _detailBar.isConnected === false || view.querySelector(".dtabs") !== _detailBar) return;
+  try{
+    const _on = _detailBar.querySelector(".dtab.on");
+    if(_on && _detailBar.scrollWidth > _detailBar.clientWidth) _detailBar.scrollLeft = Math.max(0, _on.offsetLeft - _detailBar.offsetLeft - 16);
+    if(typeof bindEdgeFade === "function") bindEdgeFade(_detailBar, true);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(_detailGeometry));
+else _detailGeometry();
 __scrollKeepEnd(__kp);
 }
 /* ============ P0-3 人物弧光展示区 ============ */
