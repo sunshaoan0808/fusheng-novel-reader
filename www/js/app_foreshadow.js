@@ -290,6 +290,8 @@ STCHAT_PENDING = {parsed: parsed, entries: entries, file: f.name};
 stChatConfirm();
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
+/* F6: 只挂 onload 不挂 onerror——文件被移走/权限问题时读失败静默无反馈，按钮点了像失灵 */
+rd.onerror = ()=>{ rpToast("文件读取失败"); };
 rd.readAsText(f);
 };
 inp.click();
@@ -379,6 +381,8 @@ if(!r.ok){ rpToast("解析失败: " + r.message); return; }
 GOUHUA_PENDING = {pkg: r.pkg, file: f.name};
 gouhuaConfirm();
 };
+/* F6: 同 importStChat——FileReader 读失败必须有可感知反馈 */
+rd.onerror = ()=>{ rpToast("文件读取失败"); };
 rd.readAsText(f);
 };
 inp.click();

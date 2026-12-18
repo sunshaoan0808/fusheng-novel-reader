@@ -330,7 +330,11 @@ async function main(){
     window.__inpEl = null;
     var _ce2 = document.createElement.bind(document);
     document.createElement = function(tag){ var e = _ce2(tag);
-      if(tag === 'input'){ e.files = [{ name: 't.jsonl' }]; window.__inpEl = e; } return e; };`);
+      /* 沙箱修复: 真浏览器 inp.click() 选完文件会触发 onchange; mkEl.click 空转导致
+       * onchange 从不执行, __FR 恒 null, F6 断言没红成而直接崩。这里让 click 同步投递 onchange。 */
+      if(tag === 'input'){ e.files = [{ name: 't.jsonl' }];
+        e.click = function(){ if(typeof e.onchange === 'function') e.onchange(); };
+        window.__inpEl = e; } return e; };`);
   vmEval(c, "importStChat();");
   t("F6 ST 导入给 FileReader 挂了 onerror", vmEval(c, "typeof window.__FR.onerror") === "function");
   vmEval(c, "window.__FR.onerror && window.__FR.onerror();");
