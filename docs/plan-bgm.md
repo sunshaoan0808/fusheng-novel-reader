@@ -112,3 +112,4 @@ HK VPS 10.7.0.3  openresty → music-gateway (Docker/Node 22, 127.0.0.1:8795)
 - P2 自适应（2026-12-18）：`RP_BGM_AUTO` 隐藏块 `<!-- <fsbgm-data>{"title","artist"}</fsbgm-data> -->`；prompt 增 `bgm_auto` 段（默认自动配乐开）；wiring 剥离并返回 bgmChoice；chat 派发 `fs:bgm-choice`；app 搜索匹配→自动入队播放；手动操作加 chat 级 manual lock 并可在面板恢复自动；自动播放被拦时迷你条显示角色选曲可点击播；未找到不切歌不打断
 - 验收：`test_bgm_auto` 71 pass、`test_bgm_auto_wire` 64 pass、`npm test` 493/493；HEAD `4e37101`
 - 实测修正（2026-12-18）：原曲常 VIP/无版权（`playable:false`）或搜索无原唱；`resolveSelection` 增加 `probeFn` 逐个探测 `/song` 可播性并回退 `title 钢琴/纯音乐` 同名翻奏；模型漏隐藏块时 `dispatchBgmChoice` 发 `fallback:true`，App 仅在当前无曲目时按正文氛围 `resolveMood` 搜可播曲目（不每轮换歌）；`test_bgm_auto` 84、`test_bgm_auto_wire` 66、npm 493/493
+- 其他场景（2026-12-18）：小剧场生成/采用后按正文触发 `fs:bgm-choice`（无曲目才播、不抢已有/手动锁）；阅读页与原著共读按章节摘要在无曲目时自动配乐（同章去重）；迷你条改为全局固定（任意页面可见，面板打开时隐藏）；验收 `test_bgm_theater` 33、`test_bgm_reader` 41、`test_bgm_minibar` 40、npm 500/500
