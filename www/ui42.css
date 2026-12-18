@@ -287,6 +287,17 @@ body:not(.chatmode) #asst_fab{ display:none; }
 .btn.primary, .btn.landcta, .obcard .btnrow .btn:last-child{
   background:var(--grad-gold); color:var(--on-grad-gold); border:1px solid var(--gold-deep);
   box-shadow:var(--shadow-s); font-weight:700; }
+/* Top10 #3: 解除 .btn .ic 全局浅金反色劫持，实心金主按钮图文同色，次按钮 ghost 图标收敛为墨灰，.btn.landcta 回归 999px 胶囊 */
+.btn.primary .ic,
+.btn.landcta .ic,
+.obcard .btnrow .btn:last-child .ic{ color:currentColor; vertical-align:0; }
+.btn.ghost .ic{ color:var(--ink-dim); vertical-align:0; }
+.btn.landcta{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  width:100%; min-height:48px; padding:0 20px;
+  border-radius:var(--r-full);
+  border:1px solid color-mix(in srgb, var(--gold-soft) 28%, var(--gold-deep));
+}
 .resume-go{ background:var(--gold); color:var(--on-gold); border-color:var(--gold-deep); font-weight:700; }
 /* 聊天工具行：.chatbar button（实心金）把 .cb-tool 盖住了，推剧情/旁白/帮我说/掷骰一排四块金——还原成次要样式 */
 .chatbar .cb-tool{ padding:8px 14px; font-size:calc(13px * var(--fs)); font-weight:400;
@@ -647,3 +658,39 @@ body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
 .dailystrip .ds .ic{ color:var(--gold); vertical-align:0; }
 .apibanner > span:first-child{ display:inline-flex; align-items:center; gap:6px; min-width:0; }
 .apibanner .ic{ color:var(--gold); vertical-align:0; flex:none; }
+
+/* ===== Top10 #4: 全局定制 range 滑块（替换原生蓝轨/蓝点，深浅主题统一鎏金体系） ===== */
+input[type="range"]{
+  -webkit-appearance:none; appearance:none;
+  width:100%; min-height:44px; margin:0; padding:0;
+  background:transparent; accent-color:var(--gold); cursor:pointer;
+}
+input[type="range"]:focus{ outline:none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb{
+  box-shadow:0 0 0 3px var(--gold-a30), var(--shadow-s);
+}
+input[type="range"]::-webkit-slider-runnable-track{
+  height:6px; border-radius:var(--r-full);
+  border:1px solid var(--line-soft);
+  background:linear-gradient(90deg, var(--gold) 0%, var(--gold) var(--range-pct, 0%), var(--line) var(--range-pct, 0%), var(--line) 100%);
+}
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none;
+  width:20px; height:20px; margin-top:-8px; border-radius:50%;
+  background:var(--grad-gold); border:2px solid var(--card);
+  box-shadow:0 0 0 1px var(--gold-deep), var(--shadow-s);
+  transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+}
+input[type="range"]:active::-webkit-slider-thumb{ transform:scale(1.1); }
+input[type="range"]::-moz-range-track{
+  height:6px; border-radius:var(--r-full);
+  border:1px solid var(--line-soft); background:var(--line);
+}
+input[type="range"]::-moz-range-progress{
+  height:6px; border-radius:var(--r-full); background:var(--gold);
+}
+input[type="range"]::-moz-range-thumb{
+  width:20px; height:20px; border-radius:50%;
+  background:var(--grad-gold); border:2px solid var(--card);
+  box-shadow:0 0 0 1px var(--gold-deep), var(--shadow-s);
+}

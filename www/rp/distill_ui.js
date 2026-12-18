@@ -2636,7 +2636,7 @@ function openCharacter(pkgId, name, stage){
             <span>${labels[axis][0]}</span><span>${labels[axis][1]}</span>
           </div>
           <input type="range" min="0" max="100" value="${val}" data-axis="${axis}" data-pkg="${pkgId}" data-name="${esc(name)}"
-            onchange="DISTILL_UI.setAxis(this)" style="width:100%">
+            oninput="this.style.setProperty('--range-pct',this.value+'%')" onchange="DISTILL_UI.setAxis(this)" style="width:100%;--range-pct:${val}%">
         </div>`;
       }).join("")}
     </div>
