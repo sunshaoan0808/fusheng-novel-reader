@@ -858,7 +858,8 @@ function _quickScopeFor(card, ctx){
     return RP_RULES.scopeKey(rid, nm);
   }catch(e){ return ""; }
 }
-function _quickCharacterKey(scope){
+function _quickCharacterKey(scope, ctx){
+  if(scope && typeof scope === "object") return _rulesCharacterKey(_quickScopeFor(scope, ctx));
   var s = String(scope || "");
   var prefix = "nd_rp_rules_v1::";
   return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
