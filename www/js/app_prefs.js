@@ -648,7 +648,8 @@ for(let i=0;i<h.length;i++){
 const m = h[i] || {};
 parts.push(m.mid||m.id||i, (m.content||"").length, m.rating||0,
 (m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
-(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"");
+(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
+(m.pcomments && m.pcomments.items ? m.pcomments.items.length : 0));
 }
 return parts.join("|");
 }
@@ -755,6 +756,32 @@ var stl = parseSceneTail(body);
 if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
+}
+/* RP_PCOMMENTS 段评 marker 挂载：只处理带 m.pcomments 的消息；没有评论数据或
+ * 模块/配置关闭时不会调用 decorate，DOM 零变化。marker 全部由 RP_PCOMMENTS_UI
+ * 用 createElement/textContent 插入，不经过 innerHTML。 */
+function renderPcommentsDecorations(){
+try{
+  if(typeof RP_PCOMMENTS_UI === "undefined" || !RP_PCOMMENTS_UI || typeof RP_PCOMMENTS_UI.decorate !== "function") return;
+  if(typeof document === "undefined" || !document) return;
+  const log = document.getElementById("chatlog");
+  if(!log) return;
+  let h = null;
+  try{ if(typeof getHistSafe === "function" && typeof chatHistKey === "function") h = getHistSafe(chatHistKey()); }catch(e){ h = null; }
+  if(!h || !h.length) return;
+  let els = [];
+  try{ els = log.querySelectorAll("[data-pc-idx]"); }catch(e){ els = []; }
+  for(let i = 0; i < els.length; i++){
+    const el = els[i];
+    if(!el) continue;
+    let idx = -1;
+    try{ idx = parseInt(el.getAttribute("data-pc-idx"), 10); }catch(e){ idx = -1; }
+    if(!(idx >= 0) || !h[idx]) continue;
+    const m = h[idx];
+    if(!m.pcomments || !Array.isArray(m.pcomments.items) || !m.pcomments.items.length) continue;
+    RP_PCOMMENTS_UI.decorate(el, m);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function renderChat(forceBottom, opts){
 opts = opts || {};
@@ -986,7 +1013,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" data-pc-idx="${jq(idx)}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 };
@@ -1025,6 +1052,7 @@ if(__firstFrom > 0){
     let prevH = 0, prevTop = 0, prevClient = 0, near = false;
     try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    try{ renderPcommentsDecorations(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();
@@ -1060,6 +1088,9 @@ renderWsBar();
 renderSimBar();
 try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 animateWireNum(log);
+/* 段评 marker：仅当消息带 m.pcomments 且配置开启时，由 RP_PCOMMENTS_UI.decorate 在
+ * 气泡内按原文锚点插入小标记；关闭/无数据时 decorate 不遍历、DOM 零变化。 */
+try{ renderPcommentsDecorations(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P2 打字机：只对"本会话内新到达的最新一条 AI 消息"做逐字动画；
  * 打开已有聊天时现存消息一律先登记为已见、直接全文呈现（修冷启动重播狂闪） */
 try{

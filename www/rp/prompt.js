@@ -1359,6 +1359,21 @@ function buildMessages(card, ctx, budget){
   /* 背景音乐自适应选曲（RP_BGM_AUTO.promptFor 由 chat.js 传入 ctx.bgmAuto）：
    * 自动关闭/手动接管/无内容时为空串，不产生段，零 token 变化。 */
   var __bgmAutoText = (ctx && ctx.bgmAuto != null) ? String(ctx.bgmAuto).trim() : "";
+  /* 段评附加（RP_PCOMMENTS）：默认关闭；仅当模块存在且 loadCfg().enabled===true 时
+   * 取 buildPrompt() 作为独立 system 段压尾注入。关闭/模块缺失/读配置异常都为空串，
+   * 不产生段、不改变旧 prompt 的任何字节。 */
+  var __pcommentsText = "";
+  try{
+    var __PC = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+    if(__PC && typeof __PC.loadCfg === "function" && typeof __PC.buildPrompt === "function"){
+      var __pcCfg = __PC.loadCfg();
+      if(__pcCfg && __pcCfg.enabled === true){
+        var __pcPrompt = String(__PC.buildPrompt() || "").trim();
+        if(__pcPrompt) __pcommentsText = __pcPrompt;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
@@ -1963,6 +1978,14 @@ function buildMessages(card, ctx, budget){
     __rulesChatAppended = true;
     try{ segTokens.rules_chat = estTokens(__rulesChatText); }catch(e){}
   }
+  /* 段评附加：独立 system 段放在正文/输出格式等全部指令之后（压尾），不污染旧段。
+   * 默认关闭时 __pcommentsText 为空串，不追加消息、不改预览。 */
+  var __pcommentsAppended = false;
+  if(__pcommentsText){
+    messages.push({role: "system", content: __pcommentsText});
+    __pcommentsAppended = true;
+    try{ segTokens.pcomments = estTokens(__pcommentsText); }catch(e){}
+  }
 
   return {
     messages: messages,
@@ -1973,7 +1996,8 @@ function buildMessages(card, ctx, budget){
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
-      (__rulesChatAppended ? "\n\n" + __rulesChatText : ""),
+      (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
+      (__pcommentsAppended ? "\n\n" + __pcommentsText : ""),
   };
 }
 
