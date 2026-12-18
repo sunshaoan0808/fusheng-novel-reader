@@ -13,7 +13,12 @@ function chapterKey(){
 function getChapterIdx(){
   try{
     var v = localStorage.getItem(chapterKey());
-    return v === null ? -1 : parseInt(v);
+    if(v === null) return -1;
+    /* C1(chapter-polish 2026-12-18): 坏值(空串/"abc"/旧版残留)parseInt 出 NaN 会传染下游——
+       cutPlot Math.max(0,NaN)=NaN → secs.slice(0,NaN)=[] → 原著大纲被滤光;
+       聊天设置渲染"第NaN章"。非数字一律归 -1(默认章),对外语义不变 */
+    var n = parseInt(v, 10);
+    return isNaN(n) ? -1 : n;
   }catch(e){ return -1; }
 }
 function setChapterIdx(i){
@@ -141,7 +146,11 @@ savePlot(pg); plotEditor();
 };
 window.plotClearOutline = async ()=>{
 if(!(await uiConfirm("清空大纲", "清空当前剧情大纲？", "清空"))) return;
-savePlot({outline:"", updatedAt: Date.now()}); plotEditor();
+/* C2(chapter-polish): 合并写回,与 plotSave/plotRestore 同款。
+   原整对象覆盖会把存档恢复(app_saves)灌入的 plot 其它字段一并抹掉 */
+const pg = getPlot()||{};
+pg.outline = ""; pg.updatedAt = Date.now();
+savePlot(pg); plotEditor();
 };
 /* ============ 情景预设 (对标星野: 哄睡/专属时光; 点选后成为本轮+后续的情景模式) ============ */
 const SCENARIOS = [
@@ -199,7 +208,9 @@ try{ if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ conso
 if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
   try{ RP_GROUP_HOST.stop(hk, "聊天记录已清空"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-localStorage.removeItem(hk);
+/* C3(chapter-polish): removeItem 在隐私模式/禁用存储下会抛;原裸调用把整条清理链炸断
+   （确认框已答应"清空",RP_MEM 和 IDB 却没清）。与下面 RP_STORE 删除同款容错 */
+try{ localStorage.removeItem(hk); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */
 try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode==="single") RP_MEM.clear(CHAT.runId, CHAT.name);
