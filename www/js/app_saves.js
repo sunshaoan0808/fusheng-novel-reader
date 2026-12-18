@@ -910,9 +910,15 @@ const s = ss.find(x=>x.id==id);
 if(!s) return;
 const name = await uiPrompt("重命名存档", "存档名称", s.name||"");
 if(name === null) return;
-s.name = (name||"").trim() || s.name;
+/* 打磨#4: 弹窗挂起期间列表可被并发写者改动(退后台自动备份落盘/其它入口删除)。
+ * 旧代码把 await 前的陈旧列表整体回写:新增档被盖掉、已删档被复活。
+ * 确认后重读列表按 id 定位再写;目标已不存在则明确提示,不写盘。 */
+const ss2 = getSaves();
+const s2 = ss2.find(x=>x.id==id);
+if(!s2){ rpToastOnce("存档已不存在，改名未保存"); renderSaves(); return; }
+s2.name = (name||"").trim() || s2.name;
 /* P2-14: 存档重命名写失败必须让用户知道，否则以为改了其实没改 */
-try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
+try{ savesStoreSet(savesKey(), JSON.stringify(ss2)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档名未保存" : "存档名保存失败"); return; }
 renderSaves();
 };

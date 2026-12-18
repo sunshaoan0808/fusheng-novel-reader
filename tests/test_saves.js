@@ -411,6 +411,30 @@ t("#3 新档 parentId 指向仍存在的档", !!nslot && g4.some(x=>String(x.id)
 __bmax = 999;
 delete ctx.RP_LIMITS;
 
+/* ===== 打磨#4: renameSaveSlot 拿列表在弹窗之前,确认后用陈旧列表整体回写 =====
+ * 弹窗挂起期间并发写者(退后台自动备份/其它入口)新增或删除的档,会被旧列表
+ * 盖回:新增档消失,已删档复活。修法:确认后重读列表按 id 定位再写。 */
+store["nd_saves_" + K] = JSON.stringify([{id:45001, name:"待改名", ts:45001, parentId:null, history:[{role:"user",content:"m"}], mem:null, plot:null}]);
+ctx.uiPrompt = async ()=>{
+  const cur = JSON.parse(store["nd_saves_"+K]);
+  cur.push({id:45002, name:"弹窗期间写入的档", ts:45002, parentId:null, history:[], mem:null, plot:null});
+  store["nd_saves_"+K] = JSON.stringify(cur);
+  return "改好了";
+};
+await E("renameSaveSlot(45001)");
+let g5 = JSON.parse(store["nd_saves_"+K]);
+t("#4 改名不得盖掉弹窗期间新增的档(旧:陈旧列表回写吞掉)", g5.some(x=>String(x.id)==="45002"));
+t("#4 改名本身生效", (g5.find(x=>String(x.id)==="45001")||{}).name === "改好了");
+/* 目标在弹窗期间被删:旧代码会把已删档连同新名字复活 */
+store["nd_saves_" + K] = JSON.stringify([{id:46001, name:"无关档", ts:46001, parentId:null, history:[], mem:null, plot:null}]);
+ctx.uiPrompt = async ()=>{ store["nd_saves_"+K] = "[]"; return "复活尝试"; };
+toasts.length = 0;
+await E("renameSaveSlot(46001)");
+g5 = JSON.parse(store["nd_saves_"+K]);
+t("#4 目标已被并发删除时不复活旧档", g5.length === 0);
+t("#4 目标已删有提示", toasts.some(x=>x.indexOf("存档已不存在") >= 0));
+ctx.uiPrompt = async ()=>"测试存档";
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }
