@@ -612,6 +612,99 @@ var rulesApi = (function () {
     return out;
   }
 
+  /* ---------- 内置规则包（纯数据，冻结不可变；导入时生成新 id） ---------- */
+  function _deepFreeze(obj) {
+    if (!obj || typeof obj !== "object" || Object.isFrozen(obj)) return obj;
+    Object.keys(obj).forEach(function (k) { _deepFreeze(obj[k]); });
+    return Object.freeze(obj);
+  }
+  function _makeBuiltinRule(name, type, content) {
+    var r = createRule(name, type);
+    r.content = str(content);
+    r.enabled = true;
+    r.autoQuestion = renderAutoQuestion(r);
+    return normalizeRule(r);
+  }
+  var BUILTIN_RULE_PACKS = _deepFreeze({
+    "gm-narrative": {
+      id: "gm-narrative",
+      name: "GM 叙事协议",
+      description: "反超游双层认知、NPC 自主边界、晚进早出切景、事件落地/不注销、暗线蓄水与细节规范。",
+      rules: [
+        _makeBuiltinRule("GM·反超游双层认知", "restriction",
+          "严格区分知识与视角：GM/玩家掌握的设定不等于角色已知；每个 NPC/PC 只能依据自己亲历、听闻或接触过的信息行动与判断，不得读取未接触的设定、他人内心或场外信息。角色可因立场与认知偏差误判，但不得全知。"),
+        _makeBuiltinRule("GM·NPC 自主边界", "restriction",
+          "NPC 不是围绕 PC 运转的功能位：除非关系、利益或当下情境给出合理动机，否则可沉默、拒绝、回避、离开或继续做自己的事。让 NPC 保留自己的日程、立场与底线，不因 PC 出现就无条件配合或交代全部信息。"),
+        _makeBuiltinRule("GM·叙事节奏晚进早出", "style",
+          "切景遵循 Enter Late, Leave Early：进入场景从冲突或变化已开始的时刻切入，结束在情绪/信息落点后立刻收束。每轮先判断是同一场景的增量推进，还是可以切到下一景；只在重要关系与脆弱瞬间放慢笔速，日常过渡用一两句带过。"),
+        _makeBuiltinRule("GM·事件不注销", "restriction",
+          "正文发生过的事必须留在角色记忆与关系账上：可被提起、追问、误解或记岔，但不能无理由否认、抹除或当没发生。允许因立场、情绪与时间产生记忆偏差，但偏差要有来源；重大承诺、伤害与秘密不得凭空重置。"),
+        _makeBuiltinRule("GM·事件落地", "other",
+          "每次推进先比较事件种子与当前剧情的差值，再决定直落、变形或铺垫：能自然发生就直接落地，条件不合就变形或先埋因，不硬塞也不无意义拖延。每轮明确事件状态四档之一：无事件 / 落地中 / 已落地 / 受阻未落，并据状态安排后续。"),
+        _makeBuiltinRule("GM·暗线蓄水", "style",
+          "在册暗线最多保留 3 条，每条标注四档之一：潜伏 / 留痕 / 裂缝 / 临界。平时静默蓄水，只在场景出现合适契机时留下可回味的线头；不提前揭开真相、不借旁白解释谜底，让线索随人物行动与细节自然显影。"),
+        _makeBuiltinRule("GM·细节与生活常识", "style",
+          "关系高点处放慢，写充分的表情、动作与潜台词。作息、餐点与日常细节服从世界设定；无明确设定时按所处时段常识处理，非饭点改零嘴、茶酒或夜宵，不强行摆正餐。细节服务于氛围与人物，不为堆砌而堆砌。"),
+        _makeBuiltinRule("GM·用户核心需求留白", "restriction",
+          "尊重玩家已表达的边界、偏好与设定，也尊重玩家尚未表态的选择：不替玩家或 PC 做出关键决定、不代写内心结论、不推进只属于玩家的关系节点。需要玩家抉择时停在可回应的位置，给选项或留白，等玩家表态后再继续。")
+      ]
+    }
+  });
+  function listBuiltinPacks() {
+    return Object.keys(BUILTIN_RULE_PACKS).map(function (id) { return BUILTIN_RULE_PACKS[id]; });
+  }
+  function getBuiltinPack(id) {
+    var key = str(id);
+    return Object.prototype.hasOwnProperty.call(BUILTIN_RULE_PACKS, key)
+      ? BUILTIN_RULE_PACKS[key] : null;
+  }
+  function _ruleFromBuiltin(packRule) {
+    var r = createRule(packRule.name, packRule.type, {
+      groupId: packRule.groupId,
+      content: packRule.content,
+      enabled: true,
+      position: packRule.position,
+      depth: packRule.depth,
+      role: packRule.role,
+      addToCheck: packRule.addToCheck
+    });
+    r.autoQuestion = renderAutoQuestion(r);
+    return normalizeRule(r);
+  }
+  function importBuiltinPack(state, packId) {
+    var base = normalizeState(state);
+    var pack = getBuiltinPack(packId);
+    var added = [], skipped = [];
+    if (!pack) return { state: base, added: added, skipped: skipped };
+    var existingNames = {};
+    base.rules.forEach(function (r) {
+      if (r && r.name) existingNames[r.name] = true;
+    });
+    var nextRules = base.rules.slice();
+    pack.rules.forEach(function (pr) {
+      var name = str(pr && pr.name);
+      if (!name) return;
+      if (existingNames[name]) {
+        skipped.push(name);
+        return;
+      }
+      var nr = _ruleFromBuiltin(pr);
+      existingNames[name] = true;
+      nextRules.push(nr);
+      added.push(name);
+    });
+    var nextState = normalizeState({
+      version: base.version,
+      rules: nextRules,
+      groups: base.groups,
+      quickInstructions: base.quickInstructions,
+      pendingInstructionIds: base.pendingInstructionIds,
+      persistentInstructionIds: base.persistentInstructionIds,
+      updatedAt: base.updatedAt
+    });
+    return { state: nextState, added: added, skipped: skipped };
+  }
+
   /* ---------- 状态 ---------- */
   function normalizeState(state) {
     var src = isObj(state) ? state : {};
@@ -990,7 +1083,11 @@ var rulesApi = (function () {
     setInstructionMode: setInstructionMode,
     consumeOnceInstructions: consumeOnceInstructions,
     exportRules: exportRules,
-    importRules: importRules
+    importRules: importRules,
+    BUILTIN_RULE_PACKS: BUILTIN_RULE_PACKS,
+    listBuiltinPacks: listBuiltinPacks,
+    getBuiltinPack: getBuiltinPack,
+    importBuiltinPack: importBuiltinPack
   };
 })();
 
