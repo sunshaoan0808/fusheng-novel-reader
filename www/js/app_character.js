@@ -451,6 +451,107 @@ function loreRowsHTML(arr){
 </div></div>${n.content?`<div class="kvline">${esc(String(n.content).slice(0,220))}${String(n.content).length>220?"…":""}</div>`:""}</div>`;
   }).join("");
 }
+/* ============ 剧情大纲 · 面（手动导入/推进，不调用 LLM） ============ */
+function outlineScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  /* 档案页可能停在别的聊天上：只有当前 CHAT 与本卡一致时才走 scopeFor 的 CHAT 口径，
+   * 否则按本卡 runId/name 生成，保证与聊天时 prompt 注入的 scope 同 key。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch){
+      if(typeof RP_OUTLINE !== "undefined" && RP_OUTLINE && typeof RP_OUTLINE.scopeFor === "function")
+        return RP_OUTLINE.scopeFor(card || {name: cname}, {runId: rid, name: cname});
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function")
+        return RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_OUTLINE !== "undefined" && RP_OUTLINE && typeof RP_OUTLINE.scopeKey === "function")
+      return RP_OUTLINE.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_outline_v1::" + String(rid) + "::" + String(cname);
+}
+function outlineMetaHTML(o){
+  const beats = (o && Array.isArray(o.beats)) ? o.beats : [];
+  if(!beats.length) return "当前节点 0 / 共 0 节点";
+  let cur = 1;
+  try{ cur = (typeof RP_OUTLINE !== "undefined" && RP_OUTLINE && RP_OUTLINE.clampCursor)
+    ? RP_OUTLINE.clampCursor(o.cursor, beats.length) : 1; }catch(e){ cur = 1; }
+  return "当前节点 " + cur + " / 共 " + beats.length + " 节点";
+}
+function outlineListHTML(o){
+  if(typeof RP_OUTLINE === "undefined" || !RP_OUTLINE)
+    return `<div class="empty">大纲模块未加载</div>`;
+  const beats = (o && Array.isArray(o.beats)) ? o.beats : [];
+  if(!beats.length)
+    return `<div class="empty">还没有手动导入的大纲<br><span style="font-size:calc(12px * var(--fs))">粘贴 &lt;outline_widget&gt; 或 Beat/Scene 文本后点「解析并应用」。注入 prompt 的只有当前节点与下一节点。</span></div>`;
+  let cur = 1;
+  try{ cur = RP_OUTLINE.clampCursor(o.cursor, beats.length); }catch(e){ cur = 1; }
+  return `<div class="outline-list">` + beats.map((b,i)=>{
+    const on = (i + 1 === cur);
+    const meta = [b && b.time, b && b.type].filter(Boolean).map(x=>String(x)).join(" · ");
+    return `<div class="card outline-beat${on ? " on" : ""}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${on ? '<span class="badge warn">当前</span> ' : ""}${esc((b && b.title) || "未命名")}</div>`
+      + (meta ? `<div class="meta">${esc(meta)}</div>` : "")
+      + (b && b.line ? `<div class="meta">所属线：${esc(b.line)}</div>` : "")
+      + (b && b.outcome ? `<div class="kvline"><b>结果</b>：${esc(b.outcome)}</div>` : "")
+      + (b && b.scene ? `<div class="kvline"><b>Scene</b>：${esc(b.scene)}</div>` : "")
+      + `</div>`;
+  }).join("") + `</div>`;
+}
+function outlinePanelMsg(msg){
+  const el = document.getElementById("outlineMsg");
+  if(el) el.textContent = msg || "";
+}
+function outlinePanelRefresh(runId, nm, card, scope){
+  if(typeof RP_OUTLINE === "undefined" || !RP_OUTLINE) return null;
+  const sc = scope || outlineScopeFor(card, runId, nm);
+  const o = RP_OUTLINE.load(sc);
+  const metaEl = document.getElementById("outlineMeta");
+  const listEl = document.getElementById("outlineList");
+  if(metaEl) metaEl.innerHTML = outlineMetaHTML(o);
+  if(listEl) listEl.innerHTML = outlineListHTML(o);
+  return o;
+}
+function outlinePanelBind(runId, nm, card){
+  if(typeof RP_OUTLINE === "undefined" || !RP_OUTLINE) return;
+  const scope = outlineScopeFor(card, runId, nm);
+  const applyBtn = document.getElementById("outlineApply");
+  const backBtn = document.getElementById("outlineBack");
+  const advBtn = document.getElementById("outlineAdvance");
+  if(applyBtn) applyBtn.onclick = ()=>{
+    const ta = document.getElementById("outlineRaw");
+    const saved = RP_OUTLINE.applyDraft(scope, ta ? ta.value : "");
+    if(!saved){
+      outlinePanelMsg("解析失败：未找到 Beat 节点（需含 Beat: 时间|标题|类型|所属线|结果 与 Scene: 行）");
+      return;
+    }
+    outlinePanelRefresh(runId, nm, card, scope);
+    outlinePanelMsg("已应用 " + saved.beats.length + " 个节点");
+  };
+  if(advBtn) advBtn.onclick = ()=>{
+    const cur = RP_OUTLINE.advance(scope);
+    if(cur == null){ outlinePanelMsg("还没有可推进的大纲，请先解析并应用"); return; }
+    outlinePanelRefresh(runId, nm, card, scope);
+    outlinePanelMsg("已推进到第 " + cur + " 节点");
+  };
+  if(backBtn) backBtn.onclick = ()=>{
+    const o = RP_OUTLINE.load(scope);
+    const cursor = (o && o.cursor) ? o.cursor : 1;
+    const cur = RP_OUTLINE.relocate(scope, cursor - 1);
+    if(cur == null){ outlinePanelMsg("还没有可回退的大纲，请先解析并应用"); return; }
+    outlinePanelRefresh(runId, nm, card, scope);
+    outlinePanelMsg("已回到第 " + cur + " 节点");
+  };
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -518,6 +619,26 @@ window.openCardArchive = (runId, nm)=>{
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 1d. 2026-12-17 剧情大纲 · 面：手动粘贴/推进，不调模型；只注入当前与下一节点 */
+  let outlineInit = null, outlineRaw = "";
+  try{
+    if(typeof RP_OUTLINE !== "undefined" && RP_OUTLINE){
+      outlineInit = RP_OUTLINE.load(outlineScopeFor(card, runId, nm));
+      if(outlineInit && typeof RP_OUTLINE.serializeOutline === "function")
+        outlineRaw = RP_OUTLINE.serializeOutline(outlineInit.beats);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">剧情大纲 · 面</h2><div class="card" id="outlinePanel">`
+    + `<div class="meta" id="outlineMeta">${esc(outlineMetaHTML(outlineInit))}</div>`
+    + `<div id="outlineList">${outlineListHTML(outlineInit)}</div>`
+    + `<div class="field" style="margin-top:8px"><label>粘贴 &lt;outline_widget&gt;…&lt;/outline_widget&gt; 或 Beat/Scene 文本</label>`
+    + `<textarea id="outlineRaw" rows="5" placeholder="Beat: 时间|标题|类型|所属线|结果&#10;Scene: 场景…&#10;Subtext: …&#10;Think: …">${esc(outlineRaw)}</textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="outlineApply" type="button">解析并应用</button>`
+    + `<button class="btn ghost" id="outlineBack" type="button">回到上一节点</button>`
+    + `<button class="btn ghost" id="outlineAdvance" type="button">推进节点</button>`
+    + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。</div></div>`;
 
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
@@ -587,6 +708,7 @@ window.openCardArchive = (runId, nm)=>{
 
   h += `<div style="height:76px"></div>`;
   view.innerHTML = h;
+  outlinePanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
