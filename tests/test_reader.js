@@ -1,0 +1,343 @@
+/* app_reader.js（原著阅读器/书架上传）行为回归（polish/reader-qwen, 2026-12-18）。
+ * 覆盖：P1 迟到 ensure 回调劫持视图；P2 程序化落点孤儿滚动；P3 坏进度数据空白页；
+ *       P4 上传读取失败静默；P5 目录页滚动覆写正文进度；外加既有防御行为钉桩。
+ * 手法：vm 沙盒装载 www/js/app_reader.js，DOM/FileReader/localStorage/timer/rAF 全桩。 */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm"), assert = require("assert");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+let pass = 0, fail = 0;
+const tests = [];
+function t(name, fn) { tests.push([name, fn]); }
+
+function defer() {
+  const d = {};
+  d.promise = new Promise((res, rej) => { d.resolve = res; d.reject = rej; });
+  return d;
+}
+
+/* ---------- 沙盒环境 ---------- */
+function mkEnv() {
+  const env = {
+    now: 100000,
+    toasts: [], scrollCalls: [], scrollLis: [], listClicks: new Map(),
+    __scrollHeight: 4000,
+  };
+  const timers = new Map(); let tid = 1;
+  let scrollPos = 0;
+  const rafQ = [];
+
+  function mkClassList() {
+    const s = new Set();
+    return { add: c => s.add(c), remove: c => s.delete(c), contains: c => s.has(c) };
+  }
+  function mkEl() {
+    return { style: {}, classList: mkClassList(), textContent: "", innerHTML: "",
+      disabled: false, onclick: null, addEventListener(ev, cb) { (this._lis = this._lis || []).push([ev, cb]); } };
+  }
+  const view = mkEl(), titleEl = mkEl(), subEl = mkEl(), body = mkEl();
+  view.querySelectorAll = sel => {
+    const html = String(view.innerHTML);
+    if (sel === ".rd-prev" || sel === ".rd-next")
+      return (html.match(new RegExp(sel.slice(1), "g")) || []).map(() => mkEl());
+    if (sel === ".rd-chitem") {
+      return [...html.matchAll(/data-i="(\d+)"/g)].map(m => {
+        const i = +m[1];
+        return { getAttribute: a => (a === "data-i" ? String(i) : null),
+          addEventListener: (ev, cb) => { if (ev === "click") env.listClicks.set(i, cb); } };
+      });
+    }
+    return [];
+  };
+  const idEls = {};
+  const fonts = { ready: defer().promise }; /* 不 resolve → 走 500ms 兜底路径,时序可控 */
+  const document = {
+    body,
+    documentElement: { get scrollHeight() { return env.__scrollHeight; } },
+    getElementById: id => {
+      if (!new RegExp('id="' + id + '"').test(String(view.innerHTML))) return null;
+      return idEls[id] || (idEls[id] = mkEl());
+    },
+    fonts,
+  };
+  const lsData = {};
+  const localStorage = {
+    getItem: k => (k in lsData ? lsData[k] : null),
+    setItem: (k, v) => { lsData[k] = String(v); },
+    removeItem: k => { delete lsData[k]; },
+  };
+  env.ls = lsData;
+  env.setLs = (k, v) => { lsData[k] = typeof v === "string" ? v : JSON.stringify(v); };
+
+  const windowObj = null; /* 浏览器里 window===globalThis: 下面 ctx.window=ctx, 否则模块的 window.rdGo=… 对裸引用不可见(假阴性) */
+  const esc = s => String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const jq = s => String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;")
+    .replace(/\n/g, "\\n").replace(/\r/g, "\\r");
+
+  /* FileReader 桩：env.readFile(ok) 手动驱动最后一次 readAsArrayBuffer 的成败 */
+  function FR() { this.onload = null; this.onerror = null; this.result = null; FR.last = this; }
+  FR.prototype.readAsArrayBuffer = function () {};
+  env.readFile = ok => {
+    const rd = FR.last;
+    assert(rd, "没有 FileReader 实例");
+    if (!ok) { if (rd.onerror) rd.onerror({}); return; }
+    rd.result = { __text: "第一章\n正文A\n正文B" };
+    rd.onload();
+  };
+  function TextDecoderStub(enc) {
+    if (TextDecoderStub.__dead) throw new Error("codec missing: " + enc);
+    this.enc = enc;
+  }
+  TextDecoderStub.prototype.decode = function (buf) {
+    if (this.enc === "utf-8" && TextDecoderStub.__badUtf8) throw new Error("bad utf8");
+    return buf.__text;
+  };
+  env.__TextDecoder = TextDecoderStub;
+
+  const RP_ORIG = {
+    ensure: id => { const d = defer(); RP_ORIG.calls.push({ id, d }); return d.promise; },
+    calls: [],
+    registry: () => RP_ORIG.__registry || [],
+    splitChapters: () => [{ t: "第一章", x: "正文A" }],
+    putUpload: () => { RP_ORIG.__puts = (RP_ORIG.__puts || 0) + 1; return Promise.resolve(); },
+    removeUpload: () => Promise.resolve(),
+  };
+  env.RP_ORIG = RP_ORIG;
+
+  env.fireScroll = () => env.scrollLis.forEach(f => f());
+  env.setScroll = y => { scrollPos = y; };
+  Object.defineProperty(env, "scrollPos", { get: () => scrollPos, enumerable: true });
+
+  const ctx = {
+    console, JSON, Math, Number, String, Object, Array, RegExp, Error, Promise,
+    parseInt, isNaN, encodeURIComponent, decodeURIComponent,
+    setTimeout: (fn, ms) => { const id = tid++; timers.set(id, { fn, at: env.now + (ms || 0) }); return id; },
+    clearTimeout: id => { timers.delete(id); },
+    requestAnimationFrame: cb => { rafQ.push(cb); return rafQ.length; },
+    addEventListener: (ev, fn) => { if (ev === "scroll") env.scrollLis.push(fn); },
+    localStorage, document,
+    innerHeight: 800,
+    scrollTo: (x, y) => { scrollPos = y; env.scrollCalls.push(y); },
+    Date: { now: () => env.now },
+    TextDecoder: TextDecoderStub, FileReader: FR,
+    RP_ORIG, esc, jq, icon: () => "□",
+    view, titleEl, subEl,
+    showRuns: () => { view.innerHTML = "RUNS PAGE"; },
+    openRun: () => { view.innerHTML = "RUN PAGE"; },
+    setNav: () => { view.innerHTML = "NAV"; },
+    showStudyCoRead: () => {},
+    rpToast: msg => env.toasts.push(String(msg)),
+    uiConfirm: async () => true,
+    __navGuard: fn => fn,
+    __navToken: () => 0,
+    __navStale: () => false,
+    get scrollY() { return scrollPos; },
+  };
+  ctx.window = ctx; /* 与浏览器同构: 全局对象即 window */
+  ctx.scrollTo = (x, y) => { scrollPos = y; env.scrollCalls.push(y); };
+  /* 定时器推进：跑完所有到期项(含链式新增)；rAF 手动 flush(可嵌套,最多 3 轮) */
+  env.flush = ms => {
+    const target = env.now + ms;
+    for (;;) {
+      let next = null;
+      for (const [id, it] of timers) if (it.at <= target && (!next || it.at < next[1].at)) next = [id, it];
+      if (!next) break;
+      timers.delete(next[0]);
+      env.now = Math.max(env.now, next[1].at);
+      next[1].fn();
+    }
+    env.now = target;
+  };
+  env.flushRaf = () => { for (let r = 0; r < 3; r++) { const q = rafQ.splice(0); q.forEach(f => f()); if (!rafQ.length) break; } };
+  env.tick = () => new Promise(res => setImmediate(res));
+
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(WWW, "js", "app_reader.js"), "utf8"), ctx);
+  env.api = vm.runInContext(
+    "({ get RD(){ return RD; }, get active(){ return __rdActive; }, " +
+    "openReader: window.openReader, rdExit: window.rdExit, rdGo: window.rdGo, " +
+    "rdChapterList: window.rdChapterList, upShelfFile: window.upShelfFile, upShelfKeep: window.upShelfKeep, " +
+    "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
+  env.view = view;
+  return env;
+}
+
+const chapters = n => ({ title: "书名", chapters: Array.from({ length: n }, (_, i) => ({ t: "第" + (i + 1) + "章", x: "内容" + i + "\n第二行" })) });
+
+/* ===== P1 迟到 ensure 回调不得劫持已退出的页面 ===== */
+t("P1a 退出后迟到的成功回调不重写视图", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => { env.view.innerHTML = "RUNS PAGE"; });
+  env.api.rdExit();
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  assert.equal(String(env.view.innerHTML), "RUNS PAGE",
+    "退出后迟到回调把阅读器 DOM 写进了当前页: " + String(env.view.innerHTML).slice(0, 60));
+});
+t("P1b 退出后迟到的失败回调不写错误页", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => { env.view.innerHTML = "RUNS PAGE"; });
+  env.api.rdExit();
+  env.RP_ORIG.calls[0].d.reject(new Error("network down"));
+  await env.tick(); await env.tick();
+  assert(!String(env.view.innerHTML).includes("原著打开失败"),
+    "退出后迟到的 catch 把错误页盖到了当前页面");
+});
+t("P1c 正常流程(未退出)仍渲染", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  assert(String(env.view.innerHTML).includes("rd_body"), "正常打开必须渲染正文");
+});
+
+/* ===== P2 落点等待期间退出 → 不得再程序化滚动 ===== */
+t("P2 退出后排队的 rdLand 不再滚动新页", async () => {
+  const env = mkEnv();
+  env.setLs("nd_read_prog_v1", { bk1: { ch: 1, ratio: 0.5 } });
+  env.api.openReader("bk1", () => { env.view.innerHTML = "RUNS PAGE"; });
+  env.RP_ORIG.calls[0].d.resolve(chapters(3)); /* fonts.ready 桩不 resolve → 走 500ms 兜底 */
+  await env.tick(); await env.tick();
+  env.flush(500);            /* 兜底触发 start() → 双 rAF 已排队 */
+  env.api.rdExit();          /* 落点前退出 */
+  const n = env.scrollCalls.length;
+  env.flushRaf();            /* 旧代码: rAF 回调在新页执行 scrollTo */
+  env.flush(400);            /* 旧代码: 350ms 再校正 */
+  assert.equal(env.scrollCalls.length, n, "退出后仍有程序化滚动: " + JSON.stringify(env.scrollCalls.slice(n)));
+  assert.equal(env.scrollPos, 0, "新页被孤儿落点滚走了");
+});
+
+/* ===== P3 持久化坏进度不得把阅读器变死页 ===== */
+t("P3a ch 为负数的坏进度回退到第 0 章", async () => {
+  const env = mkEnv();
+  env.setLs("nd_read_prog_v1", { bk1: { ch: -5, ratio: 0.3 } });
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  assert.equal(env.api.RD.ch, 0, "坏 ch 未清洗: " + env.api.RD.ch);
+  assert(String(env.view.innerHTML).includes("rd_body"), "阅读器停在加载死页(旧代码 ch=-1 早退)");
+});
+t("P3b ch 为字符串/ratio 为 null 的坏进度回退且不产生 NaN 滚动", async () => {
+  const env = mkEnv();
+  env.setLs("nd_read_prog_v1", { bk1: { ch: "2", ratio: null } });
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  assert.equal(env.api.RD.ch, 0, "非整数 ch 未清洗: " + JSON.stringify(env.api.RD.ch));
+  assert(String(env.view.innerHTML).includes("rd_body"));
+  assert(env.scrollCalls.every(Number.isFinite), "NaN 落点漏进 scrollTo: " + JSON.stringify(env.scrollCalls));
+});
+
+/* ===== P4 上传读取失败必须有反馈, 不得静默 ===== */
+t("P4a FileReader onerror 有提示", async () => {
+  const env = mkEnv();
+  env.api.upShelfFile({ files: [{ name: "甲.txt" }], value: "" });
+  env.readFile(false); /* 旧代码根本没挂 onerror → 零反馈 */
+  assert.equal(env.toasts.length, 1, "读取失败零反馈");
+  assert(env.toasts[0].includes("读取"), "提示文案应说明读取失败: " + env.toasts[0]);
+});
+t("P4b 解码炸了(环境缺 codec)也有提示且不冒泡", async () => {
+  const env = mkEnv();
+  env.api.upShelfFile({ files: [{ name: "乙.txt" }], value: "" });
+  env.__TextDecoder.__dead = true; /* utf-8 与 gb18030 构造都抛 */
+  let threw = null;
+  try { env.readFile(true); } catch (e) { threw = e; } /* 旧代码: onload 内异常冒泡 */
+  assert(!threw, "onload 异常冒泡(旧代码行为): " + (threw && threw.message));
+  assert.equal(env.toasts.length, 1, "解码失败应给提示");
+});
+t("P4c 非 UTF-8 正常回退 gb18030 且不弹错", async () => {
+  const env = mkEnv();
+  env.api.upShelfFile({ files: [{ name: "丙.txt" }], value: "" });
+  env.__TextDecoder.__badUtf8 = true;
+  env.readFile(true);
+  assert.equal(env.toasts.length, 0, "回退成功不该报错");
+  assert(String(env.view.innerHTML).includes("识别到"), "回退后应正常进入处理页");
+});
+
+/* ===== P5 目录页(正文不在屏)退出不得覆写正文进度 ===== */
+t("P5 进目录→滚目录→退出, 存的仍是进目录前的正文位置", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  env.setScroll(0);            /* 正文章首 */
+  env.api.rdChapterList();     /* 进目录(此时已落盘 ratio=0) */
+  env.setScroll(3000);         /* 用户滚目录 */
+  env.view.innerHTML = "LIST"; /* 目录页不在屏标记(无 rd_body) */
+  env.api.rdExit();            /* 旧代码: 拿目录 scrollY 覆写正文进度 */
+  const prog = JSON.parse(env.ls.nd_read_prog_v1 || "{}").bk1 || {};
+  assert(prog.ratio === undefined || prog.ratio <= 0.01,
+    "目录滚动被存成正文进度: ratio=" + prog.ratio);
+});
+
+/* ===== 既有防御行为钉桩(应一直绿) ===== */
+t("R1 进度 JSON 坏掉不炸, 从第 0 章打开", async () => {
+  const env = mkEnv();
+  env.setLs("nd_read_prog_v1", "{not json");
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  assert.equal(env.api.RD.ch, 0);
+  assert(String(env.view.innerHTML).includes("rd_body"));
+});
+t("R2 字号钳位: 坏值/越界都回 14..22", async () => {
+  const env = mkEnv();
+  env.setLs("nd_read_fs", "abc");
+  env.api.rdSetFs(100);
+  assert.equal(env.ls.nd_read_fs, "22");
+  env.api.rdSetFs(-100);
+  assert.equal(env.ls.nd_read_fs, "14");
+});
+t("R3 阅读器未激活时滚动监听不写进度", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  env.api.rdExit();
+  delete env.ls.nd_read_prog_v1;
+  env.setScroll(1000);
+  env.fireScroll();
+  env.flush(500); /* 防抖 400ms 到期 */
+  assert.equal(env.ls.nd_read_prog_v1, undefined, "退出后滚动仍覆写了进度");
+});
+t("R4 rdGo 越界拒绝, 目录点选可跳章", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  env.api.rdGo(99);
+  assert.equal(env.api.RD.ch, 0, "越界跳章未拦截");
+  env.api.rdChapterList();
+  assert(env.listClicks.has(2), "目录条目未绑定点击");
+  env.listClicks.get(2)();
+  assert.equal(env.api.RD.ch, 2);
+  assert(String(env.view.innerHTML).includes("rd_body"), "点目录跳章后应回正文");
+});
+t("R5 书架卡标题做 HTML/JS 双上下文转义", async () => {
+  const env = mkEnv();
+  env.RP_ORIG.__registry = [{ id: "up_1", title: "<b>&'\"x", chapters: 3, chars: 1500 }];
+  const html = env.api.uploadShelfHTML();
+  assert(html.includes("&lt;b&gt;"), "展示位未走 esc");
+  assert(html.includes("\\'") && html.includes("&quot;"), "onclick 内标题未走 jq");
+});
+t("R6 只上架阅读: 保存成功后回书架", async () => {
+  const env = mkEnv();
+  env.api.upShelfFile({ files: [{ name: "丁.txt" }], value: "" });
+  env.readFile(true);
+  env.api.upShelfKeep();
+  await env.tick(); await env.tick();
+  assert.equal(env.RP_ORIG.__puts, 1);
+  assert.equal(String(env.view.innerHTML), "RUNS PAGE", "保存成功后应回到书架");
+});
+
+(async () => {
+  for (const [name, fn] of tests) {
+    try { await fn(); pass++; console.log("ok  " + name); }
+    catch (e) { fail++; console.log("FAIL " + name + " :: " + ((e && e.message) || String(e))); }
+  }
+  console.log(`\ntest_reader: ${pass} pass, ${fail} fail`);
+  process.exit(fail ? 1 : 0);
+})();
