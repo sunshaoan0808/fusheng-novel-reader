@@ -263,7 +263,7 @@ async function main(){
     var _app = document.body.appendChild.bind(document.body);
     document.body.appendChild = function(el){ if(el.tagName === undefined) window.__appended.push(el); return el; };
     window.__toastsF4 = []; rpToast = function(m){ window.__toastsF4.push(String(m)); };
-    copyText = function(){ window.__copiedF4 = true; };
+    navigator.clipboard = { writeText: function(t){ window.__copiedF4 = t; return Promise.resolve(); } };
     downloadTxt('t.txt', 'hello'); downloadRaw('t.jsonl', 'x', 'application/jsonl');`);
   await new Promise(r=>setTimeout(r, 0)); /* 让清理排队的微任务/timer 落地 */
   t("F4 click 抛错仍 revoke blob URL", vmEval(c, "window.__revoked.length") >= 2,
@@ -273,6 +273,23 @@ async function main(){
   t("F4 click 抛错回落到复制+提示不静默", vmEval(c, "!!window.__copiedF4") === true &&
       vmEval(c, "window.__toastsF4.join('|')").indexOf("已复制") >= 0,
       vmEval(c, "window.__toastsF4.join('|')"));
+
+  /* ---------- 9. F3 copyMsg 陈旧索引崩溃 (2026-12 打磨) ----------
+   * 现象: 菜单渲染后历史变短(并发导入/80 条截断), copyMsg(idx) 对 h[idx]=undefined
+   *       取 .content → 未捕获 TypeError, 剪贴板无内容也无任何反馈。
+   * 修后: 越界中止+提示, 合法复制不变。 */
+  vmEval(c, `localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    window.__copiedF3 = null;
+    navigator.clipboard = { writeText: function(t){ window.__copiedF3 = t; return Promise.resolve(); } };
+    window.__toastsF3 = []; rpToast = function(m){ window.__toastsF3.push(String(m)); };`);
+  let f3Threw = "";
+  try{ vmEval(c, "copyMsg(99);"); }catch(e){ f3Threw = String(e && e.message || e); }
+  t("F3 copyMsg 越界不崩溃", f3Threw === "", f3Threw);
+  t("F3 copyMsg 越界有可感知提示", vmEval(c, "window.__toastsF3.join('|')").indexOf("消息已变化") >= 0,
+      vmEval(c, "window.__toastsF3.join('|')"));
+  vmEval(c, "copyMsg(0);");
+  await new Promise(r=>setTimeout(r, 0));
+  t("F3 合法复制行为不变", vmEval(c, "window.__copiedF3") === "甲", String(vmEval(c, "window.__copiedF3")));
 
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;

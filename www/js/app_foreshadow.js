@@ -431,7 +431,11 @@ document.body.removeChild(ta);
 }
 window.copyMsg = (idx)=>{
 const h = getHistSafe(chatHistKey());
-copyText(h[idx].content);
+/* F3: 菜单渲染后历史可能已变(并发导入/80 条截断), h[idx] 为空时旧代码直接
+ * 对 undefined 取 .content → 未捕获 TypeError, 无反馈。修后中止+提示。 */
+const m = (idx >= 0 && idx < h.length) ? h[idx] : null;
+if(!m){ rpToast("消息已变化，请重新打开菜单"); return; }
+copyText(String(m.content == null ? "" : m.content));
 };
 function revertMessageFavor(m){
 if(!m || !m.wire || typeof RP_WIRING === "undefined") return;
