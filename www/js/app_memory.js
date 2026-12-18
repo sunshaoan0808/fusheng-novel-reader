@@ -533,6 +533,7 @@ ${ch.status === RP_NOVEL.ST_DONE ? `<button class="btn ghost" onclick="novelRead
 }
 view.innerHTML = `<button class="back" onclick="renderAlbum()">${icon("back")} 返回事件簿</button>
 ${body}<div style="height:40px"></div>`;
+__memPage = "novel3|" + NOV.runId + "|" + NOV.name;
 __scrollKeepEnd(__kp);
 }
 /* 第一步: 生成章节列表 */
@@ -543,13 +544,17 @@ if(!cfg.key || !cfg.base){ llmNeedCfg("summary"); return; }
 const mat = novelMaterial();
 if(!mat.trim()){ rpToast("没有足够的聊天记录或记忆可写"); return; }
 rpToast("正在规划章节…");
+/* P3/P4 修复(polish/memory-qwen): await 前捕获发起时的存书键/角色名/页令牌。
+ * 旧代码 await 后用活键 novelChatId()/活 NOV：用户切书后 A 书的规划会写进
+ * B 书键(覆盖 B 的既有小说)，完成后还无条件 renderNovel3() 劫持页面 */
+const cid = novelChatId(), who = NOV.name, tok = "novel3|" + NOV.runId + "|" + NOV.name;
 try{
-const chapters = await RP_NOVEL.planChapters(mat, NOV.name, cfg,
+const chapters = await RP_NOVEL.planChapters(mat, who, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-RP_NOVEL.saveNovel(novelChatId(), RP_NOVEL.newNovelDoc(NOV.name, chapters));
+RP_NOVEL.saveNovel(cid, RP_NOVEL.newNovelDoc(who, chapters));
 rpToast(`已生成 ${chapters.length} 章`);
-renderNovel3();
-}catch(e){ rpToast("章节规划失败, 请重试"); }
+if(__memPage === tok) renderNovel3();
+}catch(e){ rpToast("章节规划失败, 请重试"); console.warn('[fusheng] novelPlan:', e && e.message || e); }
 };
 /* 第二步: 单章改写 (章节名+概要+一句话指令 -> 重生成正文) */
 window.novelRewriteUI = (i)=>{

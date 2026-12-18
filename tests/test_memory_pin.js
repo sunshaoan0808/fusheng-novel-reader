@@ -160,6 +160,36 @@ E2(`__D.res({analyzed:true})`);
 await tick();
 t("B2 重试完成不冲掉编辑表单", VIEW().indexOf("me_fact") >= 0);
 
+/* ---- C(P3/P4): novelPlan 长 await 后用活键存书 → 串书覆盖 + 劫持 ---- */
+E2(`CHAT.runId="zzz"; CHAT.name="zzz"; CHAT.mode="single";`); /* 强制 novelChatId 走 NOV 兜底键 */
+E2(`localStorage.setItem("nd_api_cfg_v1", JSON.stringify({base:"b",key:"k",model:"m"}))`);
+E2(`RP_MEM.save("r3","史湘云",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`saveHist("nd_chat_r3_史湘云",[{role:"user",content:"聊"}])`);
+E2(`RP_NOVEL.saveNovel("nd_chat_r4_薛宝钗",{title:"旧作",charName:"薛宝钗",chapters:[{title:"守",overview:"o",content:"KEEPME",status:RP_NOVEL.ST_DONE}]})`);
+E2(`window.__D2={}; RP_NOVEL.planChapters=function(){ return new Promise(function(res,rej){ __D2.res=res; __D2.rej=rej; }); }`);
+E2(openAlbum1); /* ALBUM 挂上 r1, 下面手工改 ALBUM 到 r3 */
+E2(`openAlbum("r3","史湘云", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelPlan()`);
+t("C0 前置: planChapters 挂起", E2(`typeof __D2.res`) === "function");
+E2(`NOV={runId:"r4",name:"薛宝钗"}`); /* 规划等待期间用户切到另一角色的工坊 */
+E2(`__D2.res([{title:"新章",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}])`);
+await tick();
+t("C1 他角色小说不被串写覆盖",
+E2(`(RP_NOVEL.getNovel("nd_chat_r4_薛宝钗")||{}).title`) === "旧作" &&
+E2(`((RP_NOVEL.getNovel("nd_chat_r4_薛宝钗")||{}).chapters[0]||{}).content`) === "KEEPME");
+t("C2 规划结果存回发起时的键",
+E2(`(((RP_NOVEL.getNovel("nd_chat_r3_史湘云")||{}).chapters||[])[0]||{}).title`) === "新章");
+/* C3: 用户已离开小说页(返回事件簿)，完成时不得劫持回工坊 */
+E2(`window.__D2={}`);
+E2(`openAlbum("r3","史湘云", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelPlan()`);
+E2(`renderAlbum()`); /* 用户返回事件簿 */
+E2(`__D2.res([{title:"再章",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}])`);
+await tick();
+t("C3 完成后不劫持回小说工坊(标题仍为事件簿)", TITLE().indexOf("记忆事件簿") >= 0);
+
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{
