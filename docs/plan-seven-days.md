@@ -165,7 +165,7 @@ API：
   - 验收：纯解析/锚定/剥离/数量范围/XSS 测试；默认关
 - P1 候选：小手机语音/转账/心声气泡（聊天 UI 彩蛋；不引入音乐服务/网易云）
 - 明确不做：悬浮面板 7.8 音乐中心（需 Termux 服务端/网易云登录，不适合 APK）、远程脚本、直接搬 ST DOM/CSS
-- 状态：待派单（先确认是否做 P0）
+- 状态：**已派单并合入**（2026-12-18）：`RP_PCOMMENTS` 隐藏块 `<rppc-data>`、解析/剥离/锚点/段评面板/主题配置，默认关；`npm test` 507/507；HEAD `1626042`
 
 ## 第五批：背景音乐（BGM）
 - 结论：本地方案不现实（无曲库），改为 **自建在线音乐网关（HK 10.7.0.3） + App RP_BGM 播放器**
@@ -187,3 +187,9 @@ API：
 - `buildFiveMessages/parseFive/validFive/buildRefineMessages/parseRefined/refineCandidate`：一次调用 5 开场，方向/自定义/不选，独立校验保留原篇号，单篇细化不自动保存
 - 本地自创开场 `nd_rp_openings5_v1::<runId>::<name>`（上限12，采用后 `cardOpenings` 合并显示，可直接开聊）；卡片落地页/档案页入口「✨ 五幕开场」
 - 实测 dev 模型 5/5 合格（214–251 字/篇）；验收 `test_openings5` 61、`test_openings5_wire` 43、npm 504/504；HEAD `d2738aa`
+
+## 第九批：RP_PCOMMENTS 段评（Rainday P0）
+- 同次正文回复附隐藏块 `<!-- <rppc-data>{...}</rppc-data> -->`；不增加 API 调用，解析后剥离、正文不落块；按消息存 `pcomments` 元数据
+- `RP_PCOMMENTS`：配置默认关、密度 2–4/3–6/5–8、主题、标记大小；`buildPrompt/parse/strip/anchor/normalizeCfg`；防剧透提示与 quote 原文锚定
+- `RP_PCOMMENTS_UI`：消息段落末尾 💬N 标记（DOM textContent 插入，无 innerHTML）、面板主评/👍👎/楼中楼、主题；档案页「💬 段评」配置面板
+- 实测 dev 模型 5 条段评、quote 全部命中原文、剥离后正文 517 字；验收 `test_pcomments` 47、`test_pcomments_wire` 38、npm 507/507
