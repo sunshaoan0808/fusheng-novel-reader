@@ -3,6 +3,7 @@
  * 用法: node tests/test_horon_rules.js */
 "use strict";
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 let pass = 0, fail = 0;
 function ok(name, cond, detail){
@@ -245,7 +246,7 @@ function loadRules(store){
     ctx.window = ctx; ctx.globalThis = ctx;
     vm.createContext(ctx);
     vm.runInContext(fs.readFileSync(WWW + "/rp/rules.js", "utf8"), ctx, { filename: "rp/rules.js" });
-    vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+    loadStudyFiles(ctx, WWW);
     const E = vm.runInContext("ND_STUDY", ctx), R = ctx.RP_RULES;
     const lessonId = "doe-interaction";
     const NOW = new Date(2026, 2, 7, 12).getTime();

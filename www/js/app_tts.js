@@ -61,10 +61,15 @@ const parts = String(text || "").split(/(?<=[。！？；…])\s*/);
 const out = [];
 let cur = "";
 for(const p of parts){
-if(!p) continue;
+if(!p || !p.trim()) continue;
 if(cur && (cur + p).length > max){ out.push(cur); cur = p; }
 else cur += p;
-while(cur.length > max){ out.push(cur.slice(0, max)); cur = cur.slice(max); }
+while(cur.length > max){
+let cut = max;
+const _hi = cur.charCodeAt(cut - 1);
+if(_hi >= 0xD800 && _hi <= 0xDBFF){ cut = cut > 1 ? cut - 1 : Math.min(2, cur.length); }
+out.push(cur.slice(0, cut)); cur = cur.slice(cut);
+}
 }
 if(cur) out.push(cur);
 return out;
@@ -111,6 +116,9 @@ window.ttsMsg = async (idx)=>{
 const k = window.ttsKey(idx);
 if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); return; }
 ttsStop();
+/* P1: 代际快照——任何 ttsStop/新播放都会 ++AUTOQ.gen，网络等待期间状态一变，
+ * 本请求回来只能作废，不得覆盖新播放态/双声道起播。 */
+const gen = AUTOQ.gen;
 const h = getHistSafe(chatHistKey());
 const m = h[idx]; if(!m || m.role!=="assistant") return;
 const cfg = getCfg();
@@ -133,15 +141,17 @@ try{
 }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
 ttsCache[k] = url;
 }
+if(AUTOQ.gen !== gen) return; /* 等待期间被停止/切条目：结果已入缓存，但不起播 */
 const a = new Audio(url);
 TTS_PLAY = {key:k, idx:idx, audio:a, local:false, startTs:Date.now(), estDur:estDur, prog:0};
 ttsBgmHoldStart();
-a.onended = ()=>{ const i = TTS_PLAY?TTS_PLAY.idx:idx; ttsStop(); ttsPaintStopped(i); };
-a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k && a.duration) { TTS_PLAY.prog = a.currentTime/a.duration; ttsPaint(); } };
+a.onended = ()=>{ if(!TTS_PLAY || TTS_PLAY.audio !== a) return; const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); };
+a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.audio === a && TTS_PLAY.key===k && a.duration) { TTS_PLAY.prog = a.currentTime/a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 await a.play();
-}catch(e){ TTS_PLAY = null; ttsBgmHoldRelease(); rpToast("TTS 失败：" + e.message); }
+if(AUTOQ.gen !== gen){ try{ a.pause(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } if(!TTS_PLAY) ttsBgmHoldRelease(); return; } /* play 承诺等待期被停：补一刀，不留野声 */
+}catch(e){ if(AUTOQ.gen !== gen){ if(!TTS_PLAY) ttsBgmHoldRelease(); return; } ttsStop(); ttsPaintStopped(idx); rpToast("TTS 失败：" + (e && e.message || e)); }
 return;
 }
 /* 无远端 TTS 配置: 用手机自带免费语音兜底（对标猫箱端侧语音参考） */
@@ -152,18 +162,22 @@ u.lang = "zh-CN";
 window._localTtsOn = true;
 TTS_PLAY = {key:k, idx:idx, audio:null, local:true, startTs:Date.now(), estDur:estDur, prog:0};
 ttsBgmHoldStart();
-u.onend = u.onerror = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); } };
+u.onend = u.onerror = ()=>{ if(AUTOQ.gen !== gen) return; if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); } };
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 speechSynthesis.speak(u);
-}catch(e){ TTS_PLAY = null; window._localTtsOn = false; ttsBgmHoldRelease(); rpToast("本地语音失败：" + e.message); }
+}catch(e){ if(AUTOQ.gen !== gen){ if(!TTS_PLAY) ttsBgmHoldRelease(); return; } ttsStop(); ttsPaintStopped(idx); rpToast("本地语音失败：" + (e && e.message || e)); }
 };
 function ttsStop(){
 AUTOQ.gen++;
 if(TTS_PLAY){
+const _stopIdx = TTS_PLAY.idx;
+const _revokeUrl = TTS_PLAY.revokeUrl;
 if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-if(TTS_PLAY.audio){ try{TTS_PLAY.audio.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+if(TTS_PLAY.audio){ const _a = TTS_PLAY.audio; try{_a.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ _a.onended = null; _a.ontimeupdate = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 TTS_PLAY = null;
+if(_revokeUrl){ try{ URL.revokeObjectURL(_revokeUrl); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+try{ ttsPaintStopped(_stopIdx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(window._localTtsOn && ("speechSynthesis" in window)){ try{speechSynthesis.cancel();}catch(e){ console.warn('[fusheng]', e && e.message || e); } window._localTtsOn = false; }
 ttsBgmHoldRelease();
@@ -231,14 +245,16 @@ return;
 const cfg = getCfg();
 const rc2 = ttsRouteCfg(cfg);
 if(rc2.key && rc2.base && cfg.ttsModel){
+const gen2 = AUTOQ.gen; /* P1: 同 ttsMsg 的代际守卫，旧请求不得覆盖新播放态 */
 RP_NET.tts(rc2, text.slice(0, 800), cfg.ttsModel, cfg.ttsVoice || "alloy").then((url)=>{
+if(AUTOQ.gen !== gen2) return;
 const a = new Audio(url);
-TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDur: estDur, prog: 0};
+TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDur: estDur, prog: 0, revokeUrl: url};
 ttsBgmHoldStart();
-a.onended = ()=>{ const i = idx; ttsStop(); ttsPaintStopped(i); };
-a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
+a.onended = ()=>{ if(!TTS_PLAY || TTS_PLAY.audio !== a) return; const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); };
+a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.audio === a && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();
-a.play().catch(()=>{ ttsStop(); ttsPaintStopped(idx); });
+a.play().catch(()=>{ if(AUTOQ.gen !== gen2 || !TTS_PLAY || TTS_PLAY.audio !== a) return; ttsStop(); ttsPaintStopped(idx); });
 }).catch(()=>{ ttsBgmHoldRelease(); });
 }
 }catch(e){ ttsBgmHoldRelease(); console.warn('[fusheng]', e && e.message || e); }

@@ -3,6 +3,7 @@
  * 覆盖：骰面映射、类型回退、掷空不调模型且清零轮次、typed prompt 注入素材/场景、
  * 旧行为（不传 dice）保持不变。修前红：没有 rollDice/chooseType/renderTypedPrompt。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore() {
@@ -21,7 +22,7 @@ function load() {
   const ctx = { console, JSON, Math, Date, Promise, setTimeout: () => 0, clearTimeout() {}, localStorage: store };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const f of ["rp/study.js", "rp/heartbeat.js"])
+  for (const f of [...STUDY_FILES, "rp/heartbeat.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { store, ctx, HB: ctx.RP_HB };
 }

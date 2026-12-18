@@ -235,6 +235,40 @@ function list(){
   });
   return b.concat(u);
 }
+/* 轻量元信息列表（仅返回 id/name/builtin 与启用条目计数，避免对 584KB 内置预设做整包深拷贝）。 */
+function _metaOf(p, T, active){
+  var prompts = (p && Array.isArray(p.prompts)) ? p.prompts : [];
+  var n = prompts.length, on = 0;
+  for(var i = 0; i < n; i++){
+    var e = prompts[i];
+    if(!e) continue;
+    var en = e.enabled !== false;
+    if(T && active !== null && typeof T.matchName === "function"){
+      var m = T.matchName(e.name, active);
+      if(m !== null) en = !!m;
+    }
+    if(en) on++;
+  }
+  return { id: p.id, name: p.name, builtin: !!p.builtin, promptCount: n, enabledCount: on };
+}
+function listMeta(){
+  var T = _tagApi();
+  var active = (T && !T._tagResolving && typeof T.matchName === "function") ? _activeTagsSafe() : null;
+  var out = [];
+  var b = _builtins();
+  for(var i = 0; i < b.length; i++) if(b[i]) out.push(_metaOf(b[i], T, active));
+  var u = _load();
+  for(var j = 0; j < u.length; j++) if(u[j]) out.push(_metaOf(u[j], T, active));
+  return out;
+}
+function getParams(id){
+  if(!id) return null;
+  var b = _builtins();
+  for(var i = 0; i < b.length; i++) if(b[i] && b[i].id === id) return b[i].params ? _clone(b[i].params) : null;
+  var a = _load();
+  for(var j = 0; j < a.length; j++) if(a[j] && a[j].id === id) return a[j].params ? _clone(a[j].params) : null;
+  return null;
+}
 function get(id){
   if(!id) return null;
   var b = _builtins();
@@ -647,7 +681,7 @@ function effectivePrompts(preset){
 }
 
 window.RP_PRESET = {
-  list: list, get: get, save: save, remove: remove,
+  list: list, listMeta: listMeta, get: get, getParams: getParams, save: save, remove: remove,
   parseFile: parseFile, expandMacros: expandMacros, evalMacros: evalMacros,
   newScope: newScope, assemble: assemble, sysTokens: sysTokens,
   addEntry: addEntry, updateEntry: updateEntry, moveEntry: moveEntry,

@@ -227,6 +227,36 @@ public class MainActivity extends Activity {
          * 先做廉价长度预检，避免恶意超大输入直接触发 OOM（2GB 配额检查在分配之后，拦不住）。 */
         private static final long ND_SINGLE_OP_MAX = 5L * 1024 * 1024;
 
+        /* P0 路径白名单：桥接文件名参数统一校验（拒绝空字节/绝对路径/.. 穿越），
+         * 并在指定应用私有目录内做 canonical path 前缀校验；null = 拒绝。
+         * 现有桥只写/读以下私有目录：cacheDir/shared、filesDir/ndblob、filesDir/backups。 */
+        private boolean ndPathArgOk(String name) {
+            if (name == null || name.isEmpty()) return false;
+            if (name.indexOf('\0') >= 0) return false;
+            if (name.startsWith("/") || name.startsWith("\\")) return false;
+            if (name.length() >= 2 && name.charAt(1) == ':'
+                    && ((name.charAt(0) >= 'A' && name.charAt(0) <= 'Z')
+                        || (name.charAt(0) >= 'a' && name.charAt(0) <= 'z'))) return false;
+            String[] segs = name.split("[/\\]");
+            for (String seg : segs) {
+                if (seg.equals("..")) return false;
+            }
+            return true;
+        }
+        private File ndResolveInDir(File baseDir, String name) {
+            if (baseDir == null || !ndPathArgOk(name)) return null;
+            if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0) return null;
+            try {
+                File base = baseDir.getCanonicalFile();
+                File f = new File(base, name).getCanonicalFile();
+                String prefix = base.getPath() + File.separator;
+                if (!f.getPath().startsWith(prefix)) return null;
+                return f;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
         /* ASR: events are JSON objects, never executable text. All recognizer operations
          * run on the UI thread. Permission request deliberately requires a second tap. */
         private android.speech.SpeechRecognizer recognizer;
@@ -529,6 +559,10 @@ public class MainActivity extends Activity {
             if(!pageAllowed()) return;
             /* base64 约膨胀 4/3，5MB 上限对应输入约 6.6M 字符 */
             if(base64Png == null || (long)base64Png.length() > ND_SINGLE_OP_MAX * 4 / 3) return;
+            if (fileName != null && !ndPathArgOk(fileName)) {
+                android.util.Log.e("novelreader", "sharePng rejected bad fileName");
+                return;
+            }
             try {
                 byte[] data = Base64.decode(base64Png, Base64.DEFAULT);
                 File dir = new File(getCacheDir(), "shared");
@@ -537,7 +571,11 @@ public class MainActivity extends Activity {
                         : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
                 if (safe.isEmpty()) safe = "card.png";
                 if (!safe.toLowerCase().endsWith(".png")) safe += ".png";
-                File f = new File(dir, safe);
+                File f = ndResolveInDir(dir, safe);
+                if (f == null) {
+                    android.util.Log.e("novelreader", "sharePng rejected path outside cache/shared");
+                    return;
+                }
                 FileOutputStream os = new FileOutputStream(f);
                 os.write(data);
                 os.close();
@@ -573,6 +611,7 @@ public class MainActivity extends Activity {
         /** 剧本包文件名清洗。返回 null = 拒绝（不尝试修补路径分隔符/..，避免歧义）。 */
         private String fspkSafeName(String name){
             if (name == null || name.isEmpty()) return null;
+            if (!ndPathArgOk(name)) return null;
             if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 || name.indexOf("..") >= 0) return null;
             String s = name.replaceAll("[^A-Za-z0-9._-]", "_");
             if (s.isEmpty() || s.equals(".") || s.equals("..")) return null;
@@ -599,8 +638,9 @@ public class MainActivity extends Activity {
                     PackSink s = new PackSink();
                     s.name = safe;
                     s.total = totalBytes;
-                    s.tmp = new File(fspkSharedDir(), ".pack-" + token + ".part");
-                    s.dst = new File(fspkSharedDir(), safe);
+                    s.tmp = ndResolveInDir(fspkSharedDir(), ".pack-" + token + ".part");
+                    s.dst = ndResolveInDir(fspkSharedDir(), safe);
+                    if (s.tmp == null || s.dst == null) return null;
                     s.os = new FileOutputStream(s.tmp);
                     fspkPacks.put(token, s);
                     return token;
@@ -664,9 +704,15 @@ public class MainActivity extends Activity {
         public void fspkPackShare(final String fileName) {
             if (!pageAllowed()) return;
             final String safe = fspkSafeName(fileName);
-            if (safe == null) return;
-            final File f = new File(fspkSharedDir(), safe);
-            if (!f.exists() || f.length() <= 0 || f.length() > FSPK_MAX_BYTES) return;
+            if (safe == null) {
+                android.util.Log.w("novelreader", "fspkPackShare rejected bad fileName");
+                return;
+            }
+            final File f = ndResolveInDir(fspkSharedDir(), safe);
+            if (f == null || !f.exists() || f.length() <= 0 || f.length() > FSPK_MAX_BYTES) {
+                android.util.Log.w("novelreader", "fspkPackShare rejected path/file");
+                return;
+            }
             final Uri uri = Uri.parse("content://com.ling.novelreader.shared/" + safe);
             runOnUiThread(() -> {
                 try {
@@ -688,17 +734,24 @@ public class MainActivity extends Activity {
             if (!pageAllowed()) return;
             if (base64Pack == null || (long) base64Pack.length() > ND_SINGLE_OP_MAX * 4 / 3) return;
             final String safe = fspkSafeName(fileName);
-            if (safe == null) return;
+            if (safe == null) {
+                android.util.Log.w("novelreader", "sharePackFile rejected bad fileName");
+                return;
+            }
             try {
                 byte[] data = Base64.decode(base64Pack, Base64.DEFAULT);
                 if (data.length <= 0 || data.length > FSPK_MAX_BYTES) return;
                 File dir = fspkSharedDir();
-                File tmp = new File(dir, ".pack-" + java.util.UUID.randomUUID().toString() + ".part");
+                File tmp = ndResolveInDir(dir, ".pack-" + java.util.UUID.randomUUID().toString() + ".part");
+                File dst = ndResolveInDir(dir, safe);
+                if (tmp == null || dst == null) {
+                    android.util.Log.w("novelreader", "sharePackFile rejected path outside cache/shared");
+                    return;
+                }
                 FileOutputStream os = new FileOutputStream(tmp);
                 os.write(data);
                 os.getFD().sync();
                 os.close();
-                File dst = new File(dir, safe);
                 if (dst.exists()) dst.delete();
                 if (!tmp.renameTo(dst)) { tmp.delete(); return; }
                 fspkPackShare(safe);
@@ -789,13 +842,16 @@ public class MainActivity extends Activity {
                 return Integer.toHexString(name == null ? 0 : name.hashCode());
             }
         }
-        /* 按新名找文件，找不到则试老名；命中老名时原地迁移为新名，之后只走新名 */
+        /* 按新名找文件，找不到则试老名；命中老名时原地迁移为新名，之后只走新名。
+         * P0: 原始参数先拒空字节/绝对路径/.. 穿越；落盘名由 ndSafeName 清洗后再做 canonical 校验。 */
         private File ndResolveFile(String name){
+            if(!ndPathArgOk(name)) return null;
             File dir = ndBlobDir();
-            File f = new File(dir, ndSafeName(name));
+            File f = ndResolveInDir(dir, ndSafeName(name));
+            if(f == null) return null;
             if(f.exists()) return f;
-            File legacy = new File(dir, ndSafeNameLegacy(name));
-            if(legacy.exists()){
+            File legacy = ndResolveInDir(dir, ndSafeNameLegacy(name));
+            if(legacy != null && legacy.exists()){
                 try{ legacy.renameTo(f); }catch(Exception e){ return legacy; }
                 return f.exists() ? f : legacy;
             }
@@ -808,8 +864,10 @@ public class MainActivity extends Activity {
              * 避免 getBytes() 直接分配超大数组；2GB 总配额检查保留在后。 */
             if(text != null && (long)text.length() * 4 > ND_SINGLE_OP_MAX) return "err:too_large";
             try{
+                if(!ndPathArgOk(name)) return "err:bad_name";
                 File dir = ndBlobDir();
                 File f = ndResolveFile(name); /* 命中老名时先迁移为新名 */
+                if(f == null) return "err:bad_name";
                 byte[] data = text == null ? new byte[0]
                         : text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 long total = 0;
@@ -838,6 +896,7 @@ public class MainActivity extends Activity {
             if(!pageAllowed()) return ND_IO_ERROR;
             try{
                 File f = ndResolveFile(name);
+                if(f == null){ android.util.Log.w("novelreader", "ndFileRead rejected bad name"); return ND_IO_ERROR; }
                 if(!f.exists()) return null;
                 FileInputStream is = new FileInputStream(f);
                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
@@ -856,11 +915,13 @@ public class MainActivity extends Activity {
         public boolean ndFileDelete(final String name){
             if(!pageAllowed()) return false;
             try{
+                if(!ndPathArgOk(name)) return false;
                 File f = ndResolveFile(name);
+                if(f == null) return false;
                 boolean ok = !f.exists() || f.delete();
                 /* 保险：老名残留也清掉 */
-                File legacy = new File(ndBlobDir(), ndSafeNameLegacy(name));
-                if(legacy.exists() && !legacy.getAbsolutePath().equals(f.getAbsolutePath()))
+                File legacy = ndResolveInDir(ndBlobDir(), ndSafeNameLegacy(name));
+                if(legacy != null && legacy.exists() && !legacy.getAbsolutePath().equals(f.getAbsolutePath()))
                     ok = legacy.delete() && ok;
                 return ok;
             }catch(Exception e){ return false; }
@@ -870,7 +931,7 @@ public class MainActivity extends Activity {
             if(!pageAllowed()) return -1;
             try{
                 File f = ndResolveFile(name);
-                return f.exists() ? f.length() : -1;
+                return (f != null && f.exists()) ? f.length() : -1;
             }catch(Exception e){ return -1; }
         }
         /* v36: 一键清空整个文件区。wipeAll 不再依赖 localStorage 标记反推，
@@ -922,13 +983,14 @@ public class MainActivity extends Activity {
         }
         /** 文件名白名单: [A-Za-z0-9._-]，禁 .. 与斜杠，首字符须字母数字 */
         private File ndBackupFile(String name){
-            if(name == null) return null;
+            if(name == null || name.indexOf('\0') >= 0) return null;
+            if(!ndPathArgOk(name.trim())) return null;
             String s = name.trim();
             if(s.isEmpty() || s.length() > 128) return null;
             if(s.contains("..") || s.contains("/") || s.contains("\\")) return null;
             if(!s.matches("[A-Za-z0-9._-]+")) return null;
             if(!Character.isLetterOrDigit(s.charAt(0))) return null;
-            return new File(ndBackupDir(), s);
+            return ndResolveInDir(ndBackupDir(), s);
         }
         private static final long ND_BACKUP_MAX = 8L * 1024 * 1024;
         @JavascriptInterface
@@ -940,7 +1002,8 @@ public class MainActivity extends Activity {
             if((long)base64.length() > ND_BACKUP_MAX * 4 / 3) return ndErrJson("too_large", "内容过大");
             try{
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
-                File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
+                File tmp = ndResolveInDir(ndBackupDir(), f.getName() + ".tmp");
+                if(tmp == null) return ndErrJson("bad_name", "文件名不合法");
                 FileOutputStream os = new FileOutputStream(tmp);
                 os.write(data);
                 os.getFD().sync();

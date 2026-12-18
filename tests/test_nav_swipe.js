@@ -171,5 +171,146 @@ t("只认字符串 0 为关闭，其它值（如 1/空）均开启", N.enabled()
 ls.set("nd_nav_swipe_v1", "true");
 t("历史/异常值不误关", N.enabled() === true);
 
-console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+/* ---------- 手势链路：直接驱动 document 级 touch 监听（监听表已在顶部收集） ---------- */
+const navCalls = [];
+ctx.setNav = function(n){ navCalls.push(n); ctx.NAV = n; viewEl.childNodes = { length: (viewEl.childNodes.length || 0) + 1 }; };
+const vEvents = [];
+viewEl.addEventListener = (type, fn) => vEvents.push({ type, fn });
+viewEl.removeEventListener = (type, fn) => { const i = vEvents.findIndex((v) => v.type === type && v.fn === fn); if (i >= 0) vEvents.splice(i, 1); };
+viewEl.isConnected = true;
+viewEl.childNodes = { length: 0 };
+function fireDoc(type, ev){ listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev)); }
+function touchEvt(x, y, opts){
+  return Object.assign({
+    touches: [{ clientX: x, clientY: y }], target: node(), cancelable: true, prevented: false,
+    preventDefault(){ this.prevented = true; },
+  }, opts || {});
+}
+function endEvt(remaining){ return { touches: remaining || [], changedTouches: [] }; }
+const tick = () => new Promise((r) => setTimeout(r, 0));
+async function settle(n){ for (let i = 0; i < (n || 8); i++) await tick(); }
+function resetGesture(){
+  N.reset();
+  navCalls.length = 0; vEvents.length = 0;
+  viewEl.style = {}; viewEl.childNodes = { length: 0 };
+  body.classList = classList();
+  rootState();
+}
+
+(async function gestureChain(){
+  /* 验证锁 1：跟手-切页全链路 + 监听/样式归零（旧代码应过，防后续改动破坏） */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  const mvA = touchEvt(180, 402);
+  fireDoc("touchmove", mvA);
+  t("链路:横滑主导后锁定", !!(N.state() && N.state().locked === true), N.state());
+  t("链路:锁定时 preventDefault 拦原生滚动", mvA.prevented === true);
+  t("链路:锁定时 body 挂 nav-swiping", body.classList.contains("nav-swiping") === true);
+  fireDoc("touchend", endEvt([]));
+  t("链路:动画中不收新手势(animating 闸)", N.state() === null);
+  fireDoc("touchstart", touchEvt(300, 400));
+  t("链路:动画中 touchstart 不接管", N.state() === null);
+  await settle(8);
+  t("链路:setNav(chat) 被调且只调一次", navCalls.join(",") === "chat", navCalls);
+  t("链路:transform/transition 复位", viewEl.style.transform === "" && viewEl.style.transition === "", viewEl.style);
+  t("链路:无 transitionend 监听残留", vEvents.length === 0, vEvents.map((e) => e.type));
+  t("链路:nav-swiping 类摘除", body.classList.contains("nav-swiping") === false);
+
+  /* 验证锁 2：斜向/纵向主导放行 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(300, 400));
+  fireDoc("touchmove", touchEvt(290, 430));
+  t("链路:斜纵向手势放行不锁定", N.state() === null, N.state());
+  await settle(3);
+
+  /* F1 修复：多指场景——指A已锁定横滑，指B按下后指A抬起（touchend 时尚有手指按住），
+   * 这不是手势结束，不得切页；旧代码 onTouchEnd 不接 event，直接 commit → 本断言红。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  fireDoc("touchmove", touchEvt(180, 402));
+  t("F1前提:已锁定", !!(N.state() && N.state().locked === true), N.state());
+  fireDoc("touchstart", { touches: [{ clientX: 260, clientY: 300 }, { clientX: 180, clientY: 402 }], target: node(), cancelable: true, preventDefault(){} });
+  fireDoc("touchend", endEvt([{ clientX: 260, clientY: 300 }]));
+  await settle(8);
+  t("F1:仍有手指按住时 touchend 不切页", navCalls.length === 0, navCalls);
+  t("F1:中断后手势作废且位移归零", N.state() === null && (viewEl.style.transform === "" || viewEl.style.transform === "translate3d(0,0,0)"), { s: N.state(), tr: viewEl.style.transform });
+  t("F1:中断后可重新起手(animating 已释放)", (() => { fireDoc("touchstart", touchEvt(320, 400)); const ok = !!N.state(); fireDoc("touchcancel", {}); return ok === true && N.state() === null; })());
+
+  /* F2 修复：已锁定手势进行中再来一次 touchstart（WebView 丢 touchend 后重新起手），
+   * 旧代码直接覆盖 G，旧手势已 applyMove 的 transform 无人复位 → 永久残留。断言旧码红。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(300, 400));
+  fireDoc("touchmove", touchEvt(200, 401));
+  t("F2前提:已锁定且位移已施加", viewEl.style.transform === "translate3d(-100px,0,0)", viewEl.style.transform);
+  fireDoc("touchstart", touchEvt(320, 500));
+  t("F2:新手势接管后旧位移被复位", viewEl.style.transform === "translate3d(0,0,0)" || viewEl.style.transform === "", viewEl.style.transform);
+  t("F2:回弹期间不收新手势(防竞态,含本指)", N.state() === null, N.state());
+  await settle(8);
+  t("F2:收尾后无残留且不切页", viewEl.style.transform === "" && navCalls.length === 0, viewEl.style);
+  fireDoc("touchstart", touchEvt(320, 500));
+  t("F2:回弹结束后重新可滑", !!(N.state() && N.state().locked === false), N.state());
+  fireDoc("touchcancel", {});
+
+  /* F3 修复：锁定后、松手前的一瞬异步切页/开子页（点了行内链接、弹层路由）。
+   * onTouchMove 有 isRootPage 复查而 onTouchEnd 没有 → 旧码 commit 会把用户
+   * 刚进入的子页顶掉。断言旧码红。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  fireDoc("touchmove", touchEvt(180, 402));
+  t("F3前提:已锁定且位移已施加", !!(N.state() && N.state().locked === true) && viewEl.style.transform === "translate3d(-140px,0,0)", { s: N.state(), tr: viewEl.style.transform });
+  rootState({ nav: "product", back: () => {} }); /* 松手前子页返回动作出现=已进子页 */
+  fireDoc("touchend", endEvt([]));
+  await settle(8);
+  t("F3:松手瞬间已非根页则不切页", navCalls.length === 0, navCalls);
+  t("F3:松手后位移复位无残留", viewEl.style.transform === "" && vEvents.length === 0, { tr: viewEl.style.transform, ev: vEvents.map((e) => e.type) });
+  rootState();
+  fireDoc("touchstart", touchEvt(320, 400));
+  t("F3:复位后可重新起手", !!(N.state() && N.state().locked === false), N.state());
+  fireDoc("touchcancel", {});
+
+  /* F4 修复：samples 只在 touchmove 推进（模块 :298），快速位移后按住 1s 再松手，
+   * 旧码 velocity 仍报旧高速 → decide 判 fast 误切页（用户已犹豫反悔）。用假时钟取证。 */
+  resetGesture();
+  const realPerf = ctx.performance;
+  let ft = 1000;
+  ctx.performance = { now: () => ft };
+  fireDoc("touchstart", touchEvt(300, 400));
+  ft = 1050;
+  fireDoc("touchmove", touchEvt(270, 400)); /* dx=-30 / 50ms → vx=-0.6，够 fast 的料 */
+  t("F4前提:已锁定且位移30px(未达距离阈值)", !!(N.state() && N.state().locked === true && N.state().dx === -30), N.state());
+  ft = 2000; /* 按住 950ms */
+  fireDoc("touchend", endEvt([]));
+  await settle(8);
+  t("F4:快速位移后按住再松手 → 不切页", navCalls.length === 0, navCalls);
+  t("F4:按住松手后位移复位", viewEl.style.transform === "", viewEl.style.transform);
+  /* 反例防过修：快速轻扫立刻松手仍须切页 */
+  resetGesture();
+  ft = 3000;
+  fireDoc("touchstart", touchEvt(320, 400));
+  ft = 3040;
+  fireDoc("touchmove", touchEvt(260, 400)); /* dx=-60 / 40ms → vx=-1.5 */
+  ft = 3050;
+  fireDoc("touchend", endEvt([]));
+  await settle(8);
+  t("F4:快速轻扫立即松手仍切页", navCalls.join(",") === "chat", navCalls);
+  ctx.performance = realPerf;
+
+  /* V1 验证锁（非修复）：动画在飞时外部切页 —— app_core.js:211 契约规定
+   * 非 navSwipe 的 setNav 会调 NAVSWIPE.cancel()，epoch 必须让在飞滑动作废。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  fireDoc("touchmove", touchEvt(180, 402));
+  fireDoc("touchend", endEvt([]));
+  t("V1前提:进入滑出动画(未换页)", navCalls.length === 0 && viewEl.style.transform.indexOf("translate3d(-") === 0, { nav: navCalls, tr: viewEl.style.transform });
+  N.cancel(); /* 模拟外部 setNav 顶过来的 cancel */
+  await settle(8);
+  t("V1:cancel 后旧滑动不再补刀换页", navCalls.length === 0, navCalls);
+  t("V1:cancel 后样式与监听干净", viewEl.style.transform === "" && viewEl.style.transition === "" && vEvents.length === 0, viewEl.style);
+  fireDoc("touchstart", touchEvt(320, 400));
+  t("V1:cancel 后新手势可接管(animating 已释放)", !!(N.state() && N.state().locked === false), N.state());
+  fireDoc("touchcancel", {});
+
+  console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
+  process.exit(fail ? 1 : 0);
+})();
+

@@ -36,11 +36,21 @@ function charAvatarUrl(runId, name){
 /* 小头像：卡自带图优先，其次内置方形头像（data/avatars），都没有才回落印章式首字。
    （内置整幅插画不直接裁小图：人在画里只占一角，24px 只剩一团线，所以另备头像图。） */
 function chatAvatarHTML(runId, name, cls){
-  const p = name ? charPortrait(runId, name) : null;
   const ch = esc(String(name || "?")[0]);
+  if(!name) return `<span class="mav ${cls || ""}" aria-hidden="true">${ch}</span>`;
+  let card = null;
+  try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const own = card && (card.img || card.avatar);
   /* PF-3: 有固有尺寸（22×22，CSS 同值）才不抖动；lazy 让不可见消息的头像先不下载 */
-  if(p && p.own) return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(p.url)}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`;
-  const av = name ? charAvatarUrl(runId, name) : "";
+  if(own){ const url = String(own); return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(url)}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`; }
+  let novel = (card && card.novel) || "";
+  try{
+    if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
+    if(!novel){ const c = (allChars() || []).find(x => x.name === name && (!runId || x.runId === runId)) ||
+                          (allChars() || []).find(x => x.name === name); if(c) novel = c.novel; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const m = window.CHARAVATAR || {};
+  const av = m[(novel || "") + "|" + name] || "";
   if(av) return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(av)}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`;
   return `<span class="mav ${cls || ""}" aria-hidden="true">${ch}</span>`;
 }
@@ -582,7 +592,7 @@ function showCreateHub(){
     + `<span class="hub-ic" aria-hidden="true">${icon(t.ic, 24)}</span>`
     + `<span class="hub-n">${t.name}</span><span class="hub-d">${t.desc}</span><span class="hub-go" aria-hidden="true">›</span></button>`).join("")
     + `</div>`
-    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("asst-logo", 18)}</span>`
+    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("asst-logo", 28)}</span>`
     + `<span><span class="hub-n">浮生小助手</span><span class="hub-d">不知道从哪下手？问它功能怎么用，或让它帮你建角色、写世界书</span></span></button>`;
 }
 /* 我的：原「设置」整页 + 顶部一块本机游玩统计（数据只读 nd_playstats_v1，纯本地） */
@@ -599,7 +609,7 @@ function meStatsHTML(){
     + `<div class="mecell"><b>${met}</b><span>结识角色</span></div>`
     + `<div class="mecell"><b>${s}</b><span>开局次数</span></div>`
     + `<div class="mecell"><b>${t}</b><span>对话轮数</span></div>`
-    + `<div class="mecell"><b>${F(tok)}</b><span>约用量（估算）</span></div>`
+    + `<div class="mecell"><b>${F(tok)}</b><span>估算用量</span></div>`
     + `</div>`
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")

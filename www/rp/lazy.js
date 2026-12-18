@@ -25,6 +25,11 @@ var GROUPS = {
     "data/classic_tutors/index.js",
     "rp/classic_tutors.js",
     "rp/study.js",
+    "rp/study_llm.js",
+    "rp/study_persona.js",
+    "rp/study_settle.js",
+    "rp/study_judge.js",
+    "rp/study_review.js",
     "rp/epub.js",
     "rp/study_visual.js",
     "js/app_study.js"

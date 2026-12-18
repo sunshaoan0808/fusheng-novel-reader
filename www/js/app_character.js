@@ -5476,12 +5476,13 @@ return `<div class="card"><div class="kv">${esc(who)}</div><div style="font-size
 /* v42：页首大立绘（含返回、收藏/点赞）；非资料页也补一条常驻「开始对话」 */
 const _dock = DETAIL.tab === "info" ? "" : `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${icon("chat",20)} 开始对话</button></div>`;
 view.innerHTML = charHeroHTML(runId, nm, card, run) + `
-<div class="dtabs" role="tablist" aria-label="角色资料分区">` + tabs.map(t=>`<button class="dtab${DETAIL.tab===t[0]?" on":""}" role="tab" aria-selected="${DETAIL.tab===t[0]?"true":"false"}" onclick="charTab('${jq(t[0])}')">${t[1]}</button>`).join("") + `</div>
+<div class="dtabs" data-xfade role="tablist" aria-label="角色资料分区">` + tabs.map(t=>`<button class="dtab${DETAIL.tab===t[0]?" on":""}" role="tab" aria-selected="${DETAIL.tab===t[0]?"true":"false"}" onclick="charTab('${jq(t[0])}')">${t[1]}</button>`).join("") + `</div>
 ${body}${_dock}<div style="height:40px"></div>`;
 try{ openings5BindEntry(runId, nm, card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v41: tab 条可横滑，当前 tab 滚进可视区（只动 tab 条自身，不动页面） */
 try{ const _on = view.querySelector(".dtab.on"), _bar = view.querySelector(".dtabs");
-  if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16);
+  if(_bar && typeof bindEdgeFade === "function") bindEdgeFade(_bar, true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 __scrollKeepEnd(__kp);
 }
 /* ============ P0-3 人物弧光展示区 ============ */

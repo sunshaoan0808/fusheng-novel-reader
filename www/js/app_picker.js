@@ -8,17 +8,23 @@ function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.rand
 function albumRailHTML(){
 let albums = [];
 try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-let h = `<h2 class="sec">💿 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
+const fileIn = `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
+if(!albums.length){
+return `<div class="album-compact"><span class="album-compact-t">${icon("books",14)} 我的专辑</span>`
++ `<span class="album-compact-acts"><button type="button" class="btn ghost sm" onclick="albumCreate()">＋新建</button>`
++ `<button type="button" class="btn ghost sm" onclick="document.getElementById('albumFile').click()">导入</button></span></div>` + fileIn;
+}
+let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
 + `<button class="btn ghost sm" style="margin-left:4px" onclick="document.getElementById('albumFile').click()">导入</button></h2>`;
-h += `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
-h += `<div class="rail">`;
+h += fileIn;
+h += `<div class="rail" data-xfade>`;
 h += albums.map(a=>{
-const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : "💿";
+const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 + `<div class="avatar">${cover}</div><div class="rn">${esc(a.name)}</div>`
 + `<div class="rk">${a.cards.length} 张</div></div>`;
 }).join("");
-h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk"> </div></div>`;
+h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk">&nbsp;</div></div>`;
 return h + `</div>`;
 }
 window.albumCreate = async ()=>{
@@ -34,7 +40,7 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
-titleEl.textContent = "💿 " + alb.name;
+titleEl.textContent = alb.name;
 subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
 let grid = "";
 if(alb.cards.length){
@@ -137,7 +143,7 @@ return {c:c, last:(st && st.last) || 0, s:(st && st.s) || 0}; })
 }
 /* 横滑轨道 */
 function railHTML(title, cs){
-return `<h2 class="sec">${title}</h2><div class="rail">` + cs.map(c=>{
+return `<h2 class="sec">${title}</h2><div class="rail" data-xfade>` + cs.map(c=>{
 return `<div class="railcard" onclick="chatWith('${jq(c.runId)}','${jq(c.name)}')">`
 + avatarHTML(c.runId, c.name)
 + `<div class="rn">${esc(c.name)}</div>`
@@ -158,7 +164,7 @@ cs.forEach(c=>{ charTagsOf(c.runId, c.name).forEach(t=>{ m[t] = (m[t] || 0) + 1;
 return Object.keys(m).map(k=>({tag:k, n:m[k]})).sort((a,b)=>b.n - a.n).slice(0, 12);
 }
 function chipsHTML(counts, active, total){
-let h = `<div class="chiprow"><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
+let h = `<div class="chiprow" data-xfade><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
 counts.forEach(x=>{
 h += `<button class="pickchip${active === x.tag ? " on" : ""}" onclick="pickTag('${jq(x.tag)}')">${esc(x.tag)} <span class="n">${x.n}</span></button>`;
 });

@@ -204,7 +204,7 @@ function worldNowHTML(){
       ? `<button type="button" class="btn" onclick="chatWith('${jq(w0.runId)}','${jq(w0.char)}')">${worldIcon("chat")} 和 ${__worldEsc(w0.char)} 说句话</button>`
       : "";
     return `<div class="wh-now empty-state">`
-      + `<div class="wh-empty-wide"><div class="wh-ew-k">现在</div>`
+      + `<div class="wh-empty-wide"><div class="wh-ew-ic" aria-hidden="true">${worldIcon("book-open", 18)}</div>`
       + `<div class="wh-ew-t">手头没有未完的事</div>`
       + `<div class="wh-ew-d">这不是死胡同：和住进来的书中人说句话，或者开一课、翻原著共读、进书里看看剧情走到哪。数据都只在本机，随时可以回来。</div>`
       + `<div class="wh-ew-acts">`
@@ -356,7 +356,7 @@ function showWorldHome(){
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   var w = worldCurrent();
   try{ titleEl.textContent = w.runId ? worldName(w) : "浮生"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  try{ subEl.textContent = "现在 · 世界 · 书架"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  try{ subEl.textContent = "书中岁月 · 本机私藏"; }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   view.innerHTML = worldHomeHTML();
   try{ window.scrollTo(0, 0); }catch(e){ /* 无窗口环境（单测） */ }
   /* 2026-12-13 PF-1: 世界卡（2.26MB）只在「世界」分区才拉；默认落点是「现在」，

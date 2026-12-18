@@ -114,6 +114,269 @@ await vm.runInContext("autoTtsMsg(1)", ctx);
 t("自动朗读无通道时静默", alerts.length === alertsBefore);
 t("自动朗读无通道时不进播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
 vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false,ttsMode:'all'}))", ctx);
+
+/* ======== 打磨轮回归（P1 竞态：网络等待期停止/切条目后旧请求不得诈尸起播） ======== */
+const flush = ()=> new Promise(r=>setTimeout(r,0));
+/* 真环境同款定时器注册表：能断言 interval 是否泄漏 */
+const __ivs = new Set(); let __ivSeq = 0;
+ctx.setInterval = (fn)=>{ const it = {id: ++__ivSeq, fn}; __ivs.add(it); return it.id; };
+ctx.clearInterval = (id)=>{ for(const it of __ivs){ if(it.id===id){ __ivs.delete(it); return; } } };
+ctx.__revoked = [];
+ctx.URL = {revokeObjectURL(u){ ctx.__revoked.push(u); }};
+ctx.__audios = []; ctx.__playOk = true;
+vm.runInContext(`Audio = function(url){ this.src=url; this.__paused=false;
+  this.play=()=> __playOk ? Promise.resolve() : Promise.reject(new Error("play blocked"));
+  this.pause=()=>{ this.__paused=true; };
+  __audios.push(this); }`, ctx);
+ctx.__ttsCalls = [];
+vm.runInContext("RP_NET.tts = (cfg,text,model,voice)=>{ __ttsCalls.push({text,model,voice}); return __ttsStub(cfg,text,model,voice); }", ctx);
+function stubTts(fn){ ctx.__ttsStub = fn; ctx.__ttsCalls = []; }
+function seedCacheEmpty(){ vm.runInContext("for(const kk in ttsCache) delete ttsCache[kk]", ctx); ctx.__audios.length = 0; vm.runInContext("ttsStop()", ctx); }
+const CFG_REMOTE = {base:"https://t.test/v1", key:"sk-1", ttsModel:"tts-x", ttsVoice:"nova"};
+store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
+store[HKEY] = JSON.stringify([
+  {role:"user", content:"hi", ts:1},
+  {role:"assistant", content:"姑娘好，今日天气不错。", ts:2},
+  {role:"assistant", content:"第二条回复。", ts:3},
+  {role:"assistant", content:"第三条回复。", ts:4},
+]);
+
+/* P1a 手动远端：网络等待期点停止 → 旧请求回来不得起播（但结果仍入缓存） */
+seedCacheEmpty();
+{
+  let rA; stubTts(()=> new Promise(r=>{ rA = r; }));
+  const prA = vm.runInContext("ttsMsg(1)", ctx);
+  await flush();
+  vm.runInContext("ttsStop()", ctx);
+  rA("blob:late");
+  await prA;
+  t("P1a 远端请求期间停止后不诈尸播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P1a 过期结果不创建Audio", ctx.__audios.length === 0);
+  t("P1a 过期结果仍入缓存可复用", vm.runInContext("ttsCache[ttsKey(1)]", ctx) === "blob:late");
+}
+
+/* P1b 手动远端：两条并发请求，先到先播，后到时旧音频必须被接管，不得双声道 */
+seedCacheEmpty();
+{
+  let r1, r2, n = 0;
+  stubTts(()=> new Promise(r=>{ (n++ === 0) ? (r1 = r) : (r2 = r); }));
+  const p1 = vm.runInContext("ttsMsg(1)", ctx);
+  await flush();
+  const p2 = vm.runInContext("ttsMsg(2)", ctx);
+  await flush();
+  r1("blob:one"); await flush();
+  r2("blob:two"); await flush();
+  await p1; await p2;
+  const active = ctx.__audios.filter(a=>!a.__paused).length;
+  t("P1b 并发请求不起双声道(活跃Audio≤1)", active <= 1);
+  t("P1b 当前播放是后点的条目", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+}
+
+/* P1c 自动朗读远端：同族代际守卫 + 正常路径/ttsVoice 透传 */
+seedCacheEmpty();
+vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
+{
+  let rA; stubTts(()=> new Promise(r=>{ rA = r; }));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush();
+  vm.runInContext("ttsStop()", ctx);
+  rA("blob:auto"); await flush();
+  t("P1c 自动远端停止后不诈尸", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P1c 自动远端过期不建Audio", ctx.__audios.length === 0);
+  /* 清掉旧代码的诈尸播放态，再验正常路径 */
+  vm.runInContext("ttsStop()", ctx); await flush();
+  /* 正常路径：不被停止时应进播放态，且音色设置透传 */
+  let rB; stubTts(()=> new Promise(r=>{ rB = r; }));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush();
+  rB("blob:auto2"); await flush();
+  t("P1c 自动远端未停止时正常起播", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(3)", ctx) === true);
+  t("P1c ttsVoice 设置透传", ctx.__ttsCalls.length > 0 && ctx.__ttsCalls[ctx.__ttsCalls.length-1].voice === "nova");
+  vm.runInContext("ttsStop()", ctx);
+}
+vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+
+/* P2a 手动远端：旧请求失败时不得清掉已开始的新播放态/弹旧错 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  let rejA; stubTts(()=> new Promise((_, rej)=>{ rejA = rej; }));
+  const pA = vm.runInContext("ttsMsg(1)", ctx);
+  await flush();
+  vm.runInContext('ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const pB = vm.runInContext("ttsMsg(2)", ctx);
+  await flush(); await pB;
+  t("P2a setup 新播放已开始", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  const alertsN = alerts.length;
+  rejA(new Error("net down")); await pA; await flush();
+  t("P2a 旧请求失败不清掉新播放态", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  t("P2a 旧请求失败不弹旧错误", alerts.length === alertsN);
+  vm.runInContext("ttsStop()", ctx);
+}
+
+/* P2b 自动远端：旧 play() 拒绝不得掐掉已开始的新播放 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  const savedAudio = ctx.Audio;
+  ctx.__playHandles = [];
+  vm.runInContext(`Audio = function(url){ this.src=url; this.__paused=false;
+    this.play=()=> new Promise((res,rej)=>{ __playHandles.push({audio:this,res,rej}); });
+    this.pause=()=>{ this.__paused=true; }; __audios.push(this); }`, ctx);
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
+  stubTts(()=> Promise.resolve("blob:auto-stale"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  t("P2b setup 自动播放等待中", ctx.__playHandles.length === 1 && vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(3)", ctx) === true);
+  vm.runInContext('ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const pB = vm.runInContext("ttsMsg(2)", ctx);
+  await flush();
+  t("P2b setup 新播放已接管", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  ctx.__playHandles[0].rej(new Error("play aborted")); await flush(); await flush();
+  t("P2b 旧 play 拒绝不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  if(ctx.__playHandles[1]) ctx.__playHandles[1].res();
+  await pB; await flush();
+  vm.runInContext("ttsStop()", ctx);
+  ctx.Audio = savedAudio;
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+}
+
+/* P3 失败路径资源泄漏 + 气泡状态复位 */
+function mkPaintEl(){
+  const cls = new Set();
+  return {innerHTML:"", textContent:"", style:{},
+    classList:{add(c){cls.add(c);}, remove(c){cls.delete(c);}, contains(c){return cls.has(c);}, toggle(){}}};
+}
+function seedBubbleDom(idx){
+  const b = mkPaintEl(), ic = mkPaintEl(), fg = mkPaintEl();
+  els["vb-" + idx] = b; els["vbico-" + idx] = ic; els["vbfg-" + idx] = fg;
+  return {b, ic, fg};
+}
+const ICON_PLAY = vm.runInContext("icon('play',14)", ctx);
+
+/* P3a 远端 play() 拒绝：清 interval、气泡复位、仍提示错误 */
+seedCacheEmpty();
+ctx.__playOk = false;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:reject"', ctx);
+  const d = seedBubbleDom(1);
+  const alertsN = alerts.length;
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P3a play拒绝后interval不泄漏", __ivs.size === 0);
+  t("P3a play拒绝后不残留播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P3a play拒绝后气泡复位", !d.b.classList.contains("playing") && d.ic.innerHTML === ICON_PLAY);
+  t("P3a play拒绝仍有错误提示", alerts.length > alertsN);
+  __ivs.clear();
+  ctx.__playOk = true;
+}
+
+/* P3b 本地 speak 同步抛错：清 interval、气泡复位、仍提示错误 */
+seedCacheEmpty();
+store["nd_api_cfg_v1"] = JSON.stringify({});
+{
+  ctx.SpeechSynthesisUtterance = function(text){ this.text = text; };
+  ctx.speechSynthesis = { getVoices(){ return []; }, speak(){ throw new Error("no voice"); }, cancel(){} };
+  const d = seedBubbleDom(1);
+  const alertsN = alerts.length;
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P3b 本地speak抛错后interval不泄漏", __ivs.size === 0);
+  t("P3b 本地speak抛错后不残留播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P3b 本地speak抛错后气泡复位", !d.b.classList.contains("playing") && d.ic.innerHTML === ICON_PLAY);
+  t("P3b 本地speak抛错仍有错误提示", alerts.length > alertsN);
+  __ivs.clear();
+  delete ctx.speechSynthesis; delete ctx.SpeechSynthesisUtterance;
+  store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
+}
+
+/* P4 切换条目/停止时旧气泡必须复位，不得残留 playing */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:one"; ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const d1 = seedBubbleDom(1), d2 = seedBubbleDom(2);
+  const p1 = vm.runInContext("ttsMsg(1)", ctx); await flush(); await p1;
+  t("P4 setup 第一条气泡在播放态", d1.b.classList.contains("playing"));
+  const p2 = vm.runInContext("ttsMsg(2)", ctx); await flush(); await p2;
+  t("P4 切条后当前播放为第二条", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  t("P4 旧气泡移出playing类", !d1.b.classList.contains("playing"));
+  t("P4 旧气泡图标/进度复位", d1.ic.innerHTML === ICON_PLAY && d1.fg.style.transform === "scaleX(0)");
+  t("P4 新气泡在播放态", d2.b.classList.contains("playing"));
+  vm.runInContext("ttsStop()", ctx);
+  t("P4 直接ttsStop也复位当前气泡", !d2.b.classList.contains("playing") && d2.ic.innerHTML === ICON_PLAY);
+}
+
+/* P5a 本地旧 utterance 迟到 onend/onerror 不得掐掉重播的新实例 */
+seedCacheEmpty();
+store["nd_api_cfg_v1"] = JSON.stringify({});
+{
+  ctx.__utters = [];
+  ctx.SpeechSynthesisUtterance = function(text){ this.text = text; ctx.__utters.push(this); };
+  ctx.speechSynthesis = { getVoices(){ return []; }, speak(u){ ctx.__lastSpoken = u; }, cancel(){} };
+  await vm.runInContext("ttsMsg(1)", ctx);
+  const oldU = ctx.__utters[0];
+  t("P5a setup 本地首播有utterance", !!oldU && vm.runInContext("TTS_PLAY && TTS_PLAY.local", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P5a setup 重播进行中", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  if(oldU.onend) oldU.onend();
+  t("P5a 旧utterance迟到onend不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  if(oldU.onerror) oldU.onerror();
+  t("P5a 旧utterance迟到onerror不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  delete ctx.speechSynthesis; delete ctx.SpeechSynthesisUtterance;
+  store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
+}
+
+/* P5b 远端旧 Audio 迟到 onended 不得掐新播放，且 ttsStop 摘除事件处理器 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:one"; ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const p1 = vm.runInContext("ttsMsg(1)", ctx); await flush(); await p1;
+  const a1 = ctx.__audios[0];
+  const oldEnded = a1.onended, oldTick = a1.ontimeupdate;
+  const p2 = vm.runInContext("ttsMsg(2)", ctx); await flush(); await p2;
+  const a2 = ctx.__audios[1];
+  t("P5b setup 新音频主导播放", vm.runInContext("TTS_PLAY && TTS_PLAY.audio===__audios[1]", ctx) === true);
+  if(oldEnded) oldEnded();
+  t("P5b 旧音频迟到onended不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.audio===__audios[1]", ctx) === true && a2.__paused === false);
+  t("P5b ttsStop摘除旧音频事件处理器", a1.onended === null && a1.ontimeupdate === null);
+  vm.runInContext("ttsStop()", ctx);
+}
+
+/* P6 ttsChunkText 边界：纯空白不出空段、超长段不切坏代理对 */
+t("P6 纯空白文本不分段", vm.runInContext('ttsChunkText([32,32,10,9,32].map(c=>String.fromCharCode(c)).join(""), 160).length', ctx) === 0);
+t("P6 空文本不分段", vm.runInContext('ttsChunkText("", 160).length', ctx) === 0);
+t("P6 超长emoji段不切坏代理对", (()=>{
+  const src = "😀".repeat(20);
+  const cs = vm.runInContext('ttsChunkText("' + "😀".repeat(20) + '", 5)', ctx);
+  return cs.join("") === src
+    && cs.every(c => c.length > 0 && c.length <= 6 && !/[\uD800-\uDBFF]$/.test(c) && !/^[\uDC00-\uDFFF]/.test(c));
+})());
+
+/* P7 自动远端 blob URL 不缓存，停止/播完必须 revoke，避免长聊天泄漏 */
+seedCacheEmpty();
+ctx.__playOk = true;
+ctx.__revoked.length = 0;
+vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
+{
+  stubTts(()=> Promise.resolve("blob:auto-stop"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  t("P7 setup 自动远端起播", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(3)", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  t("P7 自动远端停止后revoke blob URL", ctx.__revoked.indexOf("blob:auto-stop") >= 0);
+  stubTts(()=> Promise.resolve("blob:auto-end"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  const lastAudio = ctx.__audios[ctx.__audios.length - 1];
+  if(lastAudio && lastAudio.onended) lastAudio.onended();
+  t("P7 自动远端播完后revoke blob URL", ctx.__revoked.indexOf("blob:auto-end") >= 0);
+  vm.runInContext("ttsStop()", ctx);
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();

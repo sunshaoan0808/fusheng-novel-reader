@@ -2,6 +2,7 @@
  * 状态机 / 数值与关键词判定 / 提示阶梯 / 直接讲后反问 / 证据入账 /
  * 复习卡 1-3-7 天 / SVG 两线与差距标注 / 自由度 8 格两种分配 / 页面接线。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -16,7 +17,7 @@ function loadEngine(storage){
   if(storage) ctx.localStorage = storage;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return {
     E: vm.runInContext("ND_STUDY", ctx),

@@ -76,6 +76,36 @@ var THEMES = [
     "--topbar-bg":"#0a0a0b","--glow":"#1a1a1c","--nav-bg":"rgba(16,16,18,.92)",
     "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
    }},
+  {id:"nixiao", name:"霓宵", wp:{kind:"gradient", id:"nixiaowp"}, desc:"赛博夜城 · 深黑蓝底 + 霓虹青品红，冷冽电子夜色",
+   vars:{
+    "--bg":"#070b14","--bg2":"#0b101d","--card":"#101728","--card2":"#162038",
+    "--line":"#243456","--line-soft":"#1c2944",
+    "--ink":"#e6f4ff","--ink-dim":"#a2c0d9","--ink-faint":"#88a7c2",
+    "--on-gold":"#06131a","--gold":"#38dce3","--gold-deep":"#28b7c4","--gold-soft":"#9ef4f8",
+    "--red":"#ff6b9d","--green":"#58dfa8","--warn":"#f0c44d",
+    "--topbar-bg":"#070b14","--glow":"#1c1232","--nav-bg":"rgba(11,16,29,.92)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.38)"
+   }},
+  {id:"xiuchen", name:"锈尘", wp:{kind:"gradient", id:"xiuchenwp"}, desc:"废土荒原 · 焦褐沙尘 + 锈橙军绿，粗粝末世质感",
+   vars:{
+    "--bg":"#13100d","--bg2":"#191511","--card":"#211b16","--card2":"#29221b",
+    "--line":"#3e3328","--line-soft":"#31281f",
+    "--ink":"#ebe2d3","--ink-dim":"#bdb29e","--ink-faint":"#a89d89",
+    "--on-gold":"#1c1209","--gold":"#d98d57","--gold-deep":"#c77d48","--gold-soft":"#f0be96",
+    "--red":"#e0796a","--green":"#96b27a","--warn":"#dfb352",
+    "--topbar-bg":"#13100d","--glow":"#261d14","--nav-bg":"rgba(25,21,17,.93)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
+   }},
+  {id:"tieqiong", name:"铁穹", wp:{kind:"gradient", id:"tieqiongwp"}, desc:"重装机甲 · 冷灰蓝钢板 + 警示橙黄，硬朗工业舱感",
+   vars:{
+    "--bg":"#0d1218","--bg2":"#121922","--card":"#18212c","--card2":"#1f2b38",
+    "--line":"#324356","--line-soft":"#273545",
+    "--ink":"#e7eef5","--ink-dim":"#aec0d2","--ink-faint":"#96a9bd",
+    "--on-gold":"#141008","--gold":"#eb9138","--gold-deep":"#db832b","--gold-soft":"#f5cb5c",
+    "--red":"#ea776d","--green":"#75c799","--warn":"#f2c94c",
+    "--topbar-bg":"#0d1218","--glow":"#1b2938","--nav-bg":"rgba(18,25,34,.93)",
+    "--shadow":"0 6px 24px rgba(0,0,0,.55)","--shadow-s":"0 2px 10px rgba(0,0,0,.36)"
+   }},
   {id:"xuanzhi", name:"宣纸", light:true, wp:{kind:"gradient", id:"paper"}, desc:"日间 · 米纸底 + 墨字，白天读长文不刺眼",
    vars:{
     "--bg":"#f6f1e3","--bg2":"#f0e8d5","--card":"#fffaf0","--card2":"#faf3e2",
@@ -126,6 +156,16 @@ var THEMES = [
     "--topbar-bg":"#f3f0da","--glow":"#fdfbe8","--nav-bg":"rgba(249,247,233,.94)",
     "--shadow":"0 6px 24px rgba(110,105,55,.16)","--shadow-s":"0 2px 10px rgba(110,105,55,.12)"
    }},
+  {id:"suzhou", name:"素昼", light:true, wp:{kind:"gradient", id:"suzhouwp"}, desc:"现代极简 · 中性灰白底 + 克制钴蓝，通透轻盈 App 感",
+   vars:{
+    "--bg":"#f5f6f8","--bg2":"#eceef2","--card":"#ffffff","--card2":"#f0f2f5",
+    "--line":"#dce0e8","--line-soft":"#e6e9ef",
+    "--ink":"#1c212b","--ink-dim":"#505a6a","--ink-faint":"#596373",
+    "--on-gold":"#ffffff","--gold":"#2b5bc0","--gold-deep":"#234da6","--gold-soft":"#1d4291",
+    "--red":"#b83737","--green":"#2c7046","--warn":"#8c5708",
+    "--topbar-bg":"#f5f6f8","--glow":"#ffffff","--nav-bg":"rgba(255,255,255,.94)",
+    "--shadow":"0 8px 28px rgba(15,23,42,.08)","--shadow-s":"0 2px 10px rgba(15,23,42,.06)"
+   }},
 ];
 /* P1-5：每套皮肤从自身既有色板派生语义值，不添加主题外颜色。
  * 压图背景恒为深scrim，因此亮字沿用现有hero-ink，不随日间墨字翻转。 */
@@ -148,11 +188,15 @@ var WP_GRADIENTS = {
   qingmingwp:{name:"青冥夜", css:"linear-gradient(160deg,#0d1428 0%,#16233f 50%,#0a0f1e 100%)"},
   zhuyingwp: {name:"竹影深", css:"linear-gradient(160deg,#0c1712 0%,#17301f 50%,#0a130e 100%)"},
   ziweiwp:   {name:"紫微垣", css:"linear-gradient(160deg,#16102b 0%,#261b4d 50%,#110c21 100%)"},
+  nixiaowp:  {name:"霓宵雨", css:"linear-gradient(155deg,#070b16 0%,#121530 48%,#1e1028 100%)"},
+  xiuchenwp: {name:"锈尘荒", css:"linear-gradient(160deg,#16110d 0%,#261d15 48%,#1b1f18 100%)"},
+  tieqiongwp:{name:"铁穹舱", css:"linear-gradient(155deg,#0d131a 0%,#192431 50%,#101822 100%)"},
   paper:     {name:"宣纸纹", css:"linear-gradient(160deg,#f7f2e4 0%,#efe6cf 55%,#f3ecd9 100%)"},
   celadon:   {name:"青瓷釉", css:"linear-gradient(160deg,#edf3ec 0%,#dfeadb 55%,#e7efe3 100%)"},
   skyqing:   {name:"天青冻", css:"linear-gradient(160deg,#ecf2f6 0%,#d9e6ee 55%,#e4edf3 100%)"},
   taohong:   {name:"桃红雾", css:"linear-gradient(160deg,#fbf1ec 0%,#f6ded2 55%,#f9e9e1 100%)"},
-  qiuxiangwp:{name:"秋香雾", css:"linear-gradient(160deg,#f5f2dc 0%,#eae4ba 55%,#f1edd2 100%)"}
+  qiuxiangwp:{name:"秋香雾", css:"linear-gradient(160deg,#f5f2dc 0%,#eae4ba 55%,#f1edd2 100%)"},
+  suzhouwp:  {name:"素昼灰", css:"linear-gradient(160deg,#f7f8fa 0%,#eceff4 55%,#f3f5f8 100%)"}
 };
 function wallpaperLabel(spec){
   if(!spec || spec.kind === "auto") return "跟随角色卡";

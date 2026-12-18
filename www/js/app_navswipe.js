@@ -258,6 +258,15 @@ function clearGesture(){
 
 function onTouchStart(e){
   if(animating || !enabled()) return;
+  /* 上一个手势还没等到 touchend/cancel（WebView 丢事件、系统弹层抽走手指等）：
+   * 直接覆盖 G 会把已施加的 transform 留成孤儿，#view 永久带位移。
+   * 保守做法：作废旧手势并回弹，回弹期间不接管新指，抬起重滑即恢复正常。 */
+  if(G){
+    var wasLocked = G.locked;
+    clearGesture();
+    if(wasLocked) snapBack();
+    return;
+  }
   if(!e.touches || e.touches.length !== 1) return;
   var v = getView();
   var t = e.target;
@@ -314,25 +323,39 @@ function onTouchMove(e){
   G.move = move;
 }
 
-function velocity(g){
+function velocity(g, endT){
   if(!g.samples || g.samples.length < 2) return 0;
   var first = g.samples[0], last = g.samples[g.samples.length - 1];
+  /* 采样只在 touchmove 追加：末次移动后按住停顿再松手，旧高速不算轻扫。 */
+  var tEnd = typeof endT === "number" ? endT : g.t;
+  if(tEnd - last.t > 120) return 0;
   var dt = last.t - first.t;
   if(dt <= 0) return 0;
   return (last.x - first.x) / dt;
 }
 
-function onTouchEnd(){
+function onTouchEnd(e){
   if(!G) return;
+  /* 多指场景：本次 touchend 发生时若还有手指按住（changed 只是其中一指），
+   * 这不是横滑手势的结束，作废当前手势并回位，避免误触发切页。
+   * 剩余手指若继续滑，需抬起重新起手（保守让位，不跟第二指）。 */
+  if(e && e.touches && e.touches.length > 0){
+    var wasLocked = G.locked;
+    clearGesture();
+    if(wasLocked) snapBack();
+    return;
+  }
   var g = G;
   G = null;
   try{ if(doc.body && doc.body.classList) doc.body.classList.remove("nav-swiping"); }catch(e){ /* 无 body */ }
   if(!g.locked) return;
   var v = getView();
   if(!v){ animating = false; return; }
+  /* 锁定后、松手前可能已异步切页/进子页（行内链接、弹层路由）：不能再补刀切页。 */
+  if(!isRootPage()){ snapBack(); return; }
   var dx = g.x - g.x0;
   var width = v.clientWidth || root.innerWidth || 360;
-  var dir = decide(dx, velocity(g), width);
+  var dir = decide(dx, velocity(g, now()), width);
   var target = dir ? adjacent(getNav(), dir) : null;
   if(target) commit(g, dir, target, width);
   else snapBack();

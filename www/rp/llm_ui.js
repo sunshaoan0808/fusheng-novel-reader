@@ -85,7 +85,7 @@ function quickHTML(s){
     + '<div class="field"><label>接口地址</label><input id="lm_quick_base" type="url" inputmode="url" autocomplete="off" placeholder="https://…/v1" value="' + escHtml(c ? c.base : "") + '"></div>'
     + '<div class="field"><label>API Key</label><input id="lm_quick_key" type="password" autocomplete="off" value="" placeholder="' + (hasKey ? '已保存（留空 = 不修改）' : "sk-…") + '"></div>'
     + '<div class="field"><label>对话模型</label><input id="lm_quick_model" placeholder="比如 gpt-4o-mini" value="' + escHtml(cr ? cr.model : "") + '"></div>'
-    + '<div class="btnrow"><button class="btn" onclick="LLM_UI.quickSave()">保存</button>'
+    + '<div class="btnrow"><button class="btn primary" onclick="LLM_UI.quickSave()">保存</button>'
     + '<button class="btn ghost" onclick="LLM_UI.quickFetch()">拉取模型</button></div>'
     + '<div class="hint" id="lm_quick_err" role="alert"></div>';
 }

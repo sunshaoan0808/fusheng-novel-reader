@@ -12,7 +12,7 @@
   -webkit-mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
           mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
 }
-.chatbg .bgchar.on{ opacity:.34; }
+.chatbg .bgchar.on{ opacity:.24; }
 /* 情绪变脸 A 档（零素材）：只调色调/光晕/滤镜，不换图；无立绘不生效，靠名牌 moodtag 体现。 */
 .chatbg .bgchar[data-mood="joy"]{ filter:brightness(1.06) saturate(1.12) sepia(.06) drop-shadow(0 0 18px rgba(255,201,112,.34)); }
 .chatbg .bgchar[data-mood="tender"]{ filter:brightness(1.03) saturate(.98) drop-shadow(0 0 16px rgba(255,170,190,.32)); }
@@ -21,7 +21,7 @@
 .chatbg .bgchar[data-mood="neutral"]{ filter:none; }
 /* 有立绘时山水退后一步（压暗），人物才站得出来 */
 .chatbg.has-por .bglayer{ opacity:.5; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
-body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
+body.chatmode.immersive .chatbg .bgchar.on{ opacity:.34; }
 
 /* 名牌：小头像 + 名字 */
 .msg .who.whoav{ display:flex; align-items:center; gap:6px; margin:0 0 5px 2px; color:var(--gold-soft);
@@ -32,9 +32,11 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
   background:linear-gradient(135deg,var(--gold-soft),var(--gold)); box-shadow:0 0 0 1px var(--gold-a50); }
 .mav img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
 .mav.mav-ic{ background:rgba(34,30,25,.8); color:var(--gold); }
-/* 美化乙(2026-11-23): 名牌上的朱砂印章点 */
+/* 美化乙(2026-11-23): 名牌上的朱砂印章点（保留基线规则；Top10 #7 在下方用更高特异性收口为淡金印记） */
 .whoav .seal{ width:8px; height:8px; border-radius:2px; flex:none;
   background:linear-gradient(135deg,#c0392b,#a93226); box-shadow:0 1px 4px rgba(0,0,0,.5); }
+.msg .who.whoav .seal{ width:5px; height:5px; border-radius:1.5px;
+  background:var(--gold); opacity:.65; box-shadow:none; }
 .msg.me .who.whoav{ justify-content:flex-end; }
 /* 长名字截断：whoav 是 flex，名字段必须 min-width:0 才能在行内收缩出省略号 */
 .msg .who.whoav .mname{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -74,6 +76,7 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
   /* 旁白提神（2026-12-04 配色修订）：原 --ink-dim 暖灰与纯黑加粗对白落差过大、
    * 长段读着发飘；改走 --ink 80% 混色，仍弱于对白一档但不再发灰。阴影纪律不动。 */
   color:color-mix(in srgb, var(--ink) 80%, transparent); padding:1px 6px 1px 12px;
+  margin-left:11px;
   border-left:2px solid rgba(179,168,143,.22);
   font-family:"LXGW WenKai","Noto Serif SC",serif; letter-spacing:.02em;
   font-size:calc(15px * var(--fs)); line-height:24px;
@@ -84,6 +87,7 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
  * 和气泡里黑白分明的对白一比格外突兀(今日换文楷后笔画更细, 对比差被放大)。
  * 浅色 5 套主题下: 字色改 --ink 的 76%(仍弱于对白但不再发灰), 阴影换浅色光晕,
  * 左侧墨线加深到能在浅底上站住。自定义浅色壁纸+深色主题的组合 CSS 感知不到亮度, 不在此列。 */
+html[data-theme="suzhou"] .bubble.segd .seg-nar,
 html[data-theme="xuanzhi"] .bubble.segd .seg-nar,
 html[data-theme="qingci"] .bubble.segd .seg-nar,
 html[data-theme="tianqing"] .bubble.segd .seg-nar,
@@ -146,9 +150,9 @@ body:has(.chx) #topbar{ display:none; }
 .chx-fade{ position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(180deg, var(--scrim-hero) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,
     rgba(18,16,13,.72) 66%, var(--bg) 100%); }
-.chx-back{ position:absolute; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
+.chx-back{ position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; padding:0; cursor:pointer;
-  background:var(--scrim-hero); color:var(--hero-ink); border:1px solid var(--gold-a30);
+  background:var(--scrim-hero); color:var(--hero-ink); border:1px solid var(--hero-edge);
   -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
 .chx-acts{ position:absolute; top:calc(12px + env(safe-area-inset-top)); right:12px; z-index:var(--z-float); display:flex; gap:8px; }
 .chx-act{ display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 12px; border-radius:999px; cursor:pointer;
@@ -162,20 +166,63 @@ body:has(.chx) #topbar{ display:none; }
 .chx-novel{ font-size:calc(12px * var(--fs)); color:var(--hero-ink-dim); letter-spacing:.1em; margin-top:2px; }
 .chx-quote{ margin-top:8px; font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
   font-size:calc(15px * var(--fs)); line-height:1.55; color:var(--hero-ink-2); text-shadow:0 1px 8px rgba(0,0,0,.8);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  text-indent:-0.45em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chx-quote.plain{ color:var(--hero-ink-dim); font-size:calc(13px * var(--fs)); white-space:normal;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .chx-tags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .chx-tag{ font-size:calc(12px * var(--fs)); color:var(--hero-ink); padding:6px 12px; border-radius:999px;
   border:1px solid var(--gold-a30); background:rgba(18,16,13,.45); }
-.char-badges{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+/* Top10 #5: 宣纸等浅色主题角色头图消除黑→米白脏雾带，改为暗托底+圆角卡收口；同时收敛宣纸卡片右上茶渍光晕 */
+html[data-light="1"] .chx{
+  border-radius:0 0 22px 22px;
+  box-shadow:0 8px 24px rgba(122,100,52,.14);
+}
+html[data-light="1"] .chx-fade{
+  background:linear-gradient(180deg,
+    rgba(18,16,13,.48) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 40%,
+    rgba(18,16,13,.66) 68%, rgba(18,16,13,.88) 100%);
+}
+html[data-light="1"] .chx-tag{
+  background:rgba(20,17,13,.56);
+  border-color:rgba(242,221,171,.34);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+html[data-light="1"] .hubtile{
+  background:linear-gradient(180deg, var(--card), var(--card2));
+}
+/* Top10 #9: 角色页一级导航 Tab 胶囊化、二级属性徽章降阶为 26px 轻胶囊微标（透明伪元素保 44px 触控） */
+.dtabs .dtab{ border-radius:var(--r-full); padding:8px 14px; font-weight:500; }
+.dtabs .dtab.on{ font-weight:700; background:var(--gold-a12); border-color:var(--gold); color:var(--gold-soft); }
+.char-badges{ display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 14px; }
+.char-badges .tagchip{
+  position:relative; min-width:0; min-height:0; height:26px;
+  margin:0; padding:0 10px; border-radius:var(--r-full);
+  font-size:calc(12px * var(--fs)); font-weight:500;
+  color:var(--ink-dim); background:var(--gold-a05);
+  border:1px solid var(--line-soft);
+}
+.char-badges .tagchip::after{ content:""; position:absolute; inset:-9px -4px; border-radius:var(--r-full); }
 .card.statfold > summary .kv{ margin:0 0 0 8px; font-family:inherit; }
 .card.statfold .stat-line{ text-align:left; }
-/* 「开始对话」常驻：钉在底栏之上（原 sticky 版被底栏压住一截），页面底部让出同等高度 */
-.ctadock{ position:fixed; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
-  bottom:var(--nav-h); margin:0; z-index:var(--z-nav); padding:8px 16px 10px; }
-body:has(.ctadock) #view{ padding-bottom:calc(var(--nav-h) + 86px); }
+/* 「开始对话」常驻：钉在底栏之上，顶部羽化+底部实底消除底层文字透字与双顶线，去 fixed+transform 偏移（Top10 #6） */
+.ctadock{
+  position:fixed; left:0; right:0; margin:0 auto; transform:none;
+  width:100%; max-width:640px; bottom:var(--nav-h); z-index:var(--z-nav);
+  padding:16px 16px 10px; border-top:0;
+  backdrop-filter:none; -webkit-backdrop-filter:none;
+  background:linear-gradient(180deg,
+    color-mix(in srgb, var(--bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 96%, transparent) 34%,
+    var(--bg) 100%);
+}
+body:has(.ctadock) #view{ padding-bottom:calc(var(--nav-h) + 92px); }
 body:has(.ctadock) #asst_fab{ bottom:calc(var(--nav-h) + 86px); }
+/* Top10 #6: 底栏背板提高遮罩不透明度与模糊并扩充滚动区底留白，消除我的/长页底栏透字 */
+#mainnav{
+  background:color-mix(in srgb, var(--bg) 95%, transparent);
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+}
+#view{ padding-bottom:calc(var(--nav-h) + 84px); }
 
 /* ===== 3. 书架：继续上次 / 最近聊过 / 结识进度 / 空态 ===== */
 .resume{ position:relative; display:flex; align-items:center; gap:12px; width:100%; min-height:96px; margin:2px 0 6px;
@@ -225,16 +272,16 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
   align-items:center; text-align:left; width:100%; padding:18px 16px; min-height:104px; overflow:hidden; cursor:pointer; color:var(--ink);
   border-radius:var(--r); border:1px solid var(--line); box-shadow:var(--shadow);
   background:radial-gradient(120% 140% at 100% 0%, var(--gold-a12) 0%, transparent 45%), var(--card); }
-.hub-seal{ position:absolute; right:-16px; bottom:-34px; font-family:var(--serif); font-size:calc(96px * var(--fs)); font-weight:700;
-  color:var(--gold-a08); line-height:1; pointer-events:none; }
+.hub-seal{ position:absolute; right:10px; bottom:-24px; font-family:var(--serif); font-size:calc(88px * var(--fs)); font-weight:700;
+  color:var(--gold-a05); line-height:1; pointer-events:none; }
 .hub-ic{ grid-row:1 / span 2; width:48px; height:48px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
   color:var(--gold); border:1px solid var(--gold-a50); background:var(--gold-a05); }
 .hub-n{ display:block; font-family:var(--serif); font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.14em; color:var(--gold-soft); }
 .hub-d{ display:block; grid-column:2; font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:2px; line-height:1.5; }
-.hub-go{ grid-row:1 / span 2; grid-column:3; color:var(--ink-faint); font-size:calc(20px * var(--fs)); }
-.hubassist{ display:flex; align-items:center; gap:12px; width:100%; margin-top:16px; padding:12px 14px; text-align:left; cursor:pointer;
-  border-radius:var(--r-s); border:1px dashed var(--gold-a30); background:transparent; color:var(--ink); }
-.hubassist .hub-ic{ width:36px; height:36px; flex:none; }
+.hub-go{ grid-row:1 / span 2; grid-column:3; position:relative; z-index:var(--z-base); color:var(--ink-faint); font-size:calc(20px * var(--fs)); }
+.hubassist{ display:flex; align-items:center; gap:12px; width:100%; margin-top:14px; padding:14px 16px; text-align:left; cursor:pointer;
+  border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow-s); color:var(--ink); }
+.hubassist .hub-ic{ width:40px; height:40px; flex:none; border-color:var(--line); background:var(--card2); }
 .hubassist .hub-n{ font-size:calc(15px * var(--fs)); }
 .mehead{ margin:0 0 14px; padding:14px 14px 10px; border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow); }
 .me-t{ font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--gold-soft); letter-spacing:.12em; }
@@ -271,8 +318,14 @@ body:not(.chatmode) #asst_fab{ display:none; }
 #topbar{ position:sticky; }
 #tbasst{ position:absolute; right:12px; top:calc(50% - 22px); width:44px; height:44px; padding:0; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
-  color:var(--gold); background:transparent; border:1px solid var(--gold-a30); }
+  color:var(--gold); background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow-s); }
 #tbasst:active{ background:var(--gold-a12); }
+/* Top10 #7: 去顶栏小助手冗余内金环，并在浅色主题统一柔化所有小助手徽标圆盘（#tbasst / .hubassist / #asst_fab） */
+#tbasst .asst-logo circle[stroke="#d4a24e"],
+.hubassist .asst-logo circle[stroke="#d4a24e"]{ stroke-opacity:0; }
+html[data-light="1"] .asst-logo .al-disc{ fill:var(--card2); }
+html[data-light="1"] .asst-logo .al-pages path[stroke="#1a1510"]{ stroke:var(--card2); opacity:.9; }
+html[data-light="1"] .asst-logo .al-pages .al-page{ stroke:var(--gold-deep); }
 #title, #sub{ padding-right:56px; }
 
 /* ===== 7. 动效：墨晕转场 / 消息浮现 / 按压微缩（prefers-reduced-motion 下全部关闭） ===== */
@@ -306,6 +359,17 @@ body:not(.chatmode) #asst_fab{ display:none; }
 .btn.primary, .btn.landcta, .obcard .btnrow .btn:last-child{
   background:var(--grad-gold); color:var(--on-grad-gold); border:1px solid var(--gold-deep);
   box-shadow:var(--shadow-s); font-weight:700; }
+/* Top10 #3: 解除 .btn .ic 全局浅金反色劫持，实心金主按钮图文同色，次按钮 ghost 图标收敛为墨灰，.btn.landcta 回归 999px 胶囊 */
+.btn.primary .ic,
+.btn.landcta .ic,
+.obcard .btnrow .btn:last-child .ic{ color:currentColor; vertical-align:0; }
+.btn.ghost .ic{ color:var(--ink-dim); vertical-align:0; }
+.btn.landcta{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  width:100%; min-height:48px; padding:0 20px;
+  border-radius:var(--r-full);
+  border:1px solid color-mix(in srgb, var(--gold-soft) 28%, var(--gold-deep));
+}
 .resume-go{ background:var(--gold); color:var(--on-gold); border-color:var(--gold-deep); font-weight:700; }
 /* 聊天工具行：.chatbar button（实心金）把 .cb-tool 盖住了，推剧情/旁白/帮我说/掷骰一排四块金——还原成次要样式 */
 .chatbar .cb-tool{ padding:8px 14px; font-size:calc(13px * var(--fs)); font-weight:400;
@@ -370,6 +434,7 @@ html[data-tshadow="off"] body.chatmode .bubble,
 html[data-tshadow="off"] #title{ text-shadow:none !important; }
 html[data-tshadow="strong"] .bubble.segd .seg-nar{
   text-shadow:0 1px 4px rgba(0,0,0,.92), 0 0 3px rgba(0,0,0,.75); }
+html[data-tshadow="strong"][data-theme="suzhou"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="xuanzhi"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="qingci"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="tianqing"] .bubble.segd .seg-nar,
@@ -384,12 +449,14 @@ html[data-tshadow="strong"] .resume-s{ text-shadow:0 1px 8px rgba(0,0,0,.95); }
 /* 浅色主题修正(2026-11-23 用户截图实报): .resume-s 的黑影是按深色卡面定的,
  * 浅色主题下「继续上次」卡面是浅的, 黑影糊成一团脏印(与旁白同病)。
  * 浅色 5 套换浅色光晕; 浓档+浅色同理给强光晕, 不许黑影回来。 */
+html[data-theme="suzhou"] .resume-s,
 html[data-theme="xuanzhi"] .resume-s,
 html[data-theme="qingci"] .resume-s,
 html[data-theme="tianqing"] .resume-s,
 html[data-theme="taoyao"] .resume-s,
 html[data-theme="qiuxiang"] .resume-s{
   text-shadow:0 1px 2px rgba(255,253,245,.9), 0 0 6px rgba(255,253,245,.5); }
+html[data-tshadow="strong"][data-theme="suzhou"] .resume-s,
 html[data-tshadow="strong"][data-theme="xuanzhi"] .resume-s,
 html[data-tshadow="strong"][data-theme="qingci"] .resume-s,
 html[data-tshadow="strong"][data-theme="tianqing"] .resume-s,
@@ -407,7 +474,7 @@ html[data-msgstyle="frameless"] body.chatmode .bubble{
   background:transparent; border-color:transparent; box-shadow:none; }
 html[data-msgstyle="frameless"] .bubble.segd .seg-dlg{
   background:transparent; border-color:transparent; box-shadow:none;
-  border-radius:0; padding:2px 6px 2px 12px;
+  border-radius:0; padding:2px 6px 2px 12px; margin-left:11px;
   /* 无框加强区分(2026-11-23 用户实报「叙事和对话不分了」后拍板): 框可以不要,
    * 分界不能没 —— 对白补一道金左线, 与旁白的淡墨线+文楷成对: 金线=在说话,
    * 墨线=在叙述, 扫一眼就分得开, 仍是无框的连续文本流。 */
@@ -501,8 +568,21 @@ body.chatmode .chathead .cname{ line-height:1.15; }
 body.chatmode .chathead .cname small{ line-height:1.15; }
 body.chatmode .chathead .cstat{ margin-top:0; line-height:1.2; }
 body.chatmode .chathead .avatar{ width:34px; height:34px; font-size:calc(15px * var(--fs)); }
-body.chatmode .chathead .backbtn{ min-width:44px; min-height:44px; padding:2px 6px; }
-body.chatmode .chathead .menubtn{ width:44px; height:44px; font-size:calc(17px * var(--fs)); }
+body.chatmode .chathead .backbtn{
+  position:relative; min-width:44px; min-height:44px; width:44px; height:44px; padding:4px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border-radius:50%; background:var(--gold-a05); background-clip:content-box;
+}
+body.chatmode .chathead .menubtn{
+  position:relative; width:44px; height:44px; padding:4px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border:0; background-clip:content-box;
+  font-size:calc(16px * var(--fs));
+}
+body.chatmode .chathead .menubtn::before{
+  content:""; position:absolute; inset:4px; border-radius:50%;
+  border:1px solid var(--line); pointer-events:none;
+}
 
 /* --- ④-3 日期分隔上下 margin 减半（6→3） --- */
 body.chatmode .daysep{ margin:3px 8px 0; line-height:1.4; }
@@ -606,6 +686,15 @@ body.chatmode .chatbar .cb-inputrow{ min-width:0; }
 body.chatmode .chatbar .cb-inputrow input{ min-height:44px; padding:8px 16px; }
 body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
 
+/* Top10 #9: #chatlog 底部羽化防切头头像，横滑条 #simbar 溢出时平滑滚动 */
+body.chatmode #chatlog{
+  padding-bottom:18px;
+  -webkit-mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+          mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+body.chatmode #simbar.simbar{ overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+body.chatmode #simbar.simbar::-webkit-scrollbar{ display:none; }
+
 /* ===== UI-⑦ 设置页保存语义统一（2026-12-08） =====
  * 按钮存的段落：有未保存改动时，按钮变色 + 左侧圆点 + 文案「保存（有改动）」。
  * 即时存的段落：段尾 .seg-instant 小字「改完即生效」。 */
@@ -632,3 +721,220 @@ body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
   letter-spacing:.04em;
   opacity:.85;
 }
+
+/* ===== Top10 #1: .btn.sm 与聊天未配模型提示条分栏 ===== */
+.hint.hint-cta{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  border:1px solid var(--gold-a30); border-radius:var(--r-s);
+  padding:10px 12px; background:color-mix(in srgb, var(--card) 78%, transparent);
+  line-height:1.55;
+}
+.hint.hint-cta .hint-txt{ flex:1; min-width:0; }
+.btn.sm{
+  position:relative; flex:none; display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  padding:5px 12px; font-size:calc(12px * var(--fs)); line-height:1.4;
+  border-radius:var(--r-full);
+  background:var(--gold-a12); border:1px solid var(--gold-a50); color:var(--gold-soft);
+}
+/* 视觉紧凑 ~28px，透明伪元素维持 44px 触控热区 */
+.btn.sm::after{ content:""; position:absolute; inset:-8px -4px; border-radius:var(--r-full); }
+
+/* ===== Top10 #2: 选角页紧凑专辑栏与线性图标对齐 ===== */
+.album-compact{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:6px 0; margin:6px 0 2px; border-bottom:1px solid var(--line-soft);
+}
+.album-compact-t{
+  display:inline-flex; align-items:center; gap:6px;
+  font-family:var(--serif); font-size:calc(14px * var(--fs)); color:var(--gold-soft); letter-spacing:.08em;
+}
+.album-compact-t .ic{ color:var(--gold); vertical-align:0; }
+.album-compact-acts{ display:inline-flex; align-items:center; gap:8px; }
+.sec .ic{ color:var(--gold); vertical-align:-2px; margin-right:4px; }
+.dailystrip .ds{ display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.dailystrip .ds .ic{ color:var(--gold); vertical-align:0; }
+.apibanner > span:first-child{ display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.apibanner .ic{ color:var(--gold); vertical-align:0; flex:none; }
+
+/* ===== Top10 #4: 全局定制 range 滑块（替换原生蓝轨/蓝点，深浅主题统一鎏金体系） ===== */
+input[type="range"]{
+  -webkit-appearance:none; appearance:none;
+  width:100%; min-height:44px; margin:0; padding:0;
+  background:transparent; accent-color:var(--gold); cursor:pointer;
+}
+input[type="range"]:focus{ outline:none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb{
+  box-shadow:0 0 0 3px var(--gold-a30), var(--shadow-s);
+}
+input[type="range"]::-webkit-slider-runnable-track{
+  height:6px; border-radius:var(--r-full);
+  border:1px solid var(--line-soft);
+  background:linear-gradient(90deg, var(--gold) 0%, var(--gold) var(--range-pct, 0%), var(--line) var(--range-pct, 0%), var(--line) 100%);
+}
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none; appearance:none;
+  width:20px; height:20px; margin-top:-8px; border-radius:50%;
+  background:var(--grad-gold); border:2px solid var(--card);
+  box-shadow:0 0 0 1px var(--gold-deep), var(--shadow-s);
+  transition:transform calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+}
+input[type="range"]:active::-webkit-slider-thumb{ transform:scale(1.1); }
+input[type="range"]::-moz-range-track{
+  height:6px; border-radius:var(--r-full);
+  border:1px solid var(--line-soft); background:var(--line);
+}
+input[type="range"]::-moz-range-progress{
+  height:6px; border-radius:var(--r-full); background:var(--gold);
+}
+input[type="range"]::-moz-range-thumb{
+  width:20px; height:20px; border-radius:50%;
+  background:var(--grad-gold); border:2px solid var(--card);
+  box-shadow:0 0 0 1px var(--gold-deep), var(--shadow-s);
+}
+
+/* ===== Top10 #10: 04 剧本包双列等宽操作栅格 + 05 阶段分段控制器 + 标题收口 ===== */
+.sec.dpkg-h1{
+  font-size:calc(22px * var(--fs)); border-bottom:0; padding-bottom:2px; margin:8px 0 6px;
+}
+.dpkg-acts{
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 14px;
+}
+.dpkg-acts .btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  width:100%; min-height:44px; padding:8px 10px; margin:0;
+  border-radius:var(--r-s); font-size:calc(13px * var(--fs));
+}
+.dpkg-acts .btn .ic{ vertical-align:0; }
+.dpkg-seg{
+  display:flex; gap:4px; padding:4px; margin:6px 0 8px;
+  background:color-mix(in srgb, var(--card2) 85%, var(--line));
+  border:1px solid var(--line-soft); border-radius:var(--r-full);
+}
+.dpkg-seg-b{
+  flex:1 1 0; min-height:44px; border:0; border-radius:var(--r-full);
+  background:none; color:var(--ink-dim); font:inherit;
+  font-size:calc(13px * var(--fs)); letter-spacing:.08em; cursor:pointer;
+  transition:background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+}
+.dpkg-seg-b.on{
+  color:var(--on-gold); font-weight:700;
+  background:linear-gradient(135deg, var(--gold-soft), var(--gold));
+  box-shadow:0 2px 10px var(--gold-a16);
+}
+
+/* ===== 主题专属质感：霓宵（赛博朋克 · 青/品红微辉光 + 扫描线边） ===== */
+html[data-theme="nixiao"]{ --r:10px; --r-s:8px; }
+html[data-theme="nixiao"] #topbar{
+  border-bottom:1px solid rgba(56,220,227,.38);
+  box-shadow:0 1px 12px rgba(56,220,227,.14), 0 1px 0 rgba(255,107,157,.22);
+}
+html[data-theme="nixiao"] #title{ text-shadow:0 0 10px rgba(56,220,227,.32); }
+html[data-theme="nixiao"] #mainnav{
+  border-top:1px solid rgba(56,220,227,.30);
+  box-shadow:0 -2px 14px rgba(255,107,157,.12);
+}
+html[data-theme="nixiao"] .card,
+html[data-theme="nixiao"] .setcard,
+html[data-theme="nixiao"] .themecard{
+  border-color:rgba(56,220,227,.24);
+  box-shadow:inset 0 1px 0 rgba(56,220,227,.22), inset 0 -1px 0 rgba(255,107,157,.14), var(--shadow-s);
+}
+html[data-theme="nixiao"] .themecard.on,
+html[data-theme="nixiao"] .scenchip.on{
+  border-color:#38dce3;
+  box-shadow:0 0 10px rgba(56,220,227,.28), inset 0 0 8px rgba(255,107,157,.14);
+}
+html[data-theme="nixiao"] .btn:not(.ghost){
+  box-shadow:0 0 10px rgba(56,220,227,.24);
+}
+html[data-theme="nixiao"] .chatbg::after{
+  background:
+    repeating-linear-gradient(180deg, rgba(56,220,227,.03) 0 1px, transparent 1px 4px),
+    radial-gradient(80% 34% at 15% 0%, rgba(56,220,227,.14) 0%, transparent 56%),
+    radial-gradient(70% 30% at 88% 12%, rgba(255,107,157,.13) 0%, transparent 60%);
+}
+
+/* ===== 主题专属质感：锈尘（废土风 · 粗粝实边 + 褪色军绿内衬） ===== */
+html[data-theme="xiuchen"]{ --r:8px; --r-s:6px; }
+html[data-theme="xiuchen"] #topbar{
+  border-bottom:2px dashed rgba(217,141,87,.36);
+}
+html[data-theme="xiuchen"] #mainnav{
+  border-top:2px dashed rgba(150,178,122,.28);
+}
+html[data-theme="xiuchen"] .card,
+html[data-theme="xiuchen"] .setcard{
+  border:2px solid var(--line);
+  border-left:3px solid var(--gold-deep);
+  box-shadow:inset 0 0 0 1px rgba(150,178,122,.12), var(--shadow-s);
+}
+html[data-theme="xiuchen"] .themecard{
+  border-width:2px;
+  box-shadow:inset 0 0 0 1px rgba(150,178,122,.10);
+}
+html[data-theme="xiuchen"] .themecard.on,
+html[data-theme="xiuchen"] .scenchip.on{
+  border-color:var(--gold);
+  box-shadow:inset 0 0 0 1px rgba(217,141,87,.35);
+}
+html[data-theme="xiuchen"] .btn.ghost{
+  border-width:2px;
+  border-color:color-mix(in srgb, var(--green) 42%, var(--line));
+}
+html[data-theme="xiuchen"] .chatbg::after{ opacity:.62; }
+
+/* ===== 主题专属质感：铁穹（机甲风 · 硬朗切角 + 警示斜纹细条） ===== */
+html[data-theme="tieqiong"]{ --r:4px; --r-s:4px; }
+html[data-theme="tieqiong"] #topbar{
+  border-bottom:1px solid rgba(235,145,56,.42);
+  background-image:repeating-linear-gradient(-45deg, rgba(235,145,56,.26) 0 6px, rgba(245,203,92,.06) 6px 12px);
+  background-size:100% 3px; background-position:bottom left; background-repeat:no-repeat;
+}
+html[data-theme="tieqiong"] #mainnav{
+  border-top:2px solid rgba(235,145,56,.32);
+}
+html[data-theme="tieqiong"] .card,
+html[data-theme="tieqiong"] .setcard{
+  border-color:#324356;
+  border-top:2px solid color-mix(in srgb, var(--gold) 55%, var(--line));
+  box-shadow:inset 3px 0 0 rgba(245,203,92,.24), var(--shadow-s);
+}
+html[data-theme="tieqiong"] .themecard,
+html[data-theme="tieqiong"] .btn:not(.ghost),
+html[data-theme="tieqiong"] .resume-go{
+  border-radius:0;
+  clip-path:polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+html[data-theme="tieqiong"] .themecard.on{
+  border-color:#eb9138;
+  box-shadow:inset 0 2px 0 rgba(245,203,92,.65);
+}
+html[data-theme="tieqiong"] .simbar{
+  border-bottom:2px solid rgba(245,203,92,.36);
+}
+
+/* ===== 主题专属质感：素昼（现代风 · 大圆角 + 轻柔阴影 + 纯白毛玻璃） ===== */
+html[data-theme="suzhou"]{
+  --r:20px; --r-s:14px;
+  --mat-thin-bg:rgba(255,255,255,.76); --mat-regular-bg:rgba(255,255,255,.86); --mat-thick-bg:rgba(255,255,255,.95);
+  --mat-edge:rgba(15,23,42,.08);
+  --shadow-l:0 16px 40px rgba(15,23,42,.10); --shadow-sheet:0 -10px 32px rgba(15,23,42,.08);
+}
+html[data-theme="suzhou"] #topbar{
+  border-bottom:1px solid rgba(15,23,42,.07);
+}
+html[data-theme="suzhou"] #mainnav{
+  border-top:1px solid rgba(15,23,42,.07);
+  box-shadow:0 -4px 18px rgba(15,23,42,.04);
+}
+html[data-theme="suzhou"] .card,
+html[data-theme="suzhou"] .setcard,
+html[data-theme="suzhou"] .themecard{
+  border-color:rgba(15,23,42,.07);
+  box-shadow:0 2px 12px rgba(15,23,42,.05), 0 1px 2px rgba(15,23,42,.03);
+}
+html[data-theme="suzhou"] .themecard.on{
+  border-color:var(--gold);
+  box-shadow:0 4px 14px rgba(43,91,192,.14);
+}
+html[data-theme="suzhou"] .chatbg::after{ opacity:.22; }

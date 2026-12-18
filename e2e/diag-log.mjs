@@ -68,6 +68,10 @@ try {
 
   await page.evaluate(() => setNav("settings"));
   await page.waitForTimeout(250);
+  const advFold = page.locator('.settings-fold[data-fold="advanced"]');
+  if ((await advFold.count()) === 1 && !(await advFold.evaluate((el) => el.classList.contains("open")))) {
+    await advFold.locator(".settings-fold-toggle").click();
+  }
   const toggle = page.locator("#diag_log_toggle");
   t("设置页出现诊断日志开关", (await toggle.count()) === 1);
   t("设置页开关默认未勾选", !(await toggle.isChecked()));

@@ -185,20 +185,51 @@ window.setSegDefaultUI = (id)=>{
 try{ localStorage.setItem("nd_seg_default_v1", id === "dlg" ? "dlg" : "nar"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshSegDefaultBox();
 };
-/* 字体组切换（内置开源字体，rp/theme.js RP_FONT；预览用该组标题字体渲染） */
+/* 字体组切换（内置开源字体，rp/theme.js RP_FONT；非当前字体预览在进入视口附近再触发 @font-face 加载，避免首屏解码 10MB+ WOFF2） */
+function observeFontPreviews(root){
+try{
+const host = root || document.getElementById("fontcardsbox");
+if(!host || !host.querySelectorAll) return;
+const nodes = host.querySelectorAll(".fprev[data-font-family]");
+if(!nodes.length) return;
+const reveal = (el)=>{
+  const ff = el.getAttribute("data-font-family");
+  if(ff){ el.style.fontFamily = ff; el.removeAttribute("data-font-family"); }
+};
+if(typeof IntersectionObserver === "function"){
+  const io = new IntersectionObserver((entries)=>{
+    for(let i = 0; i < entries.length; i++){
+      if(entries[i].isIntersecting){
+        reveal(entries[i].target);
+        io.unobserve(entries[i].target);
+      }
+    }
+  }, { rootMargin: "120px 0px" });
+  for(let i = 0; i < nodes.length; i++) io.observe(nodes[i]);
+}else{
+  for(let i = 0; i < nodes.length; i++) reveal(nodes[i]);
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.observeFontPreviews = observeFontPreviews;
 window.setFontUI = (id)=>{
 try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const box = document.getElementById("fontcardsbox");
-if(box) box.innerHTML = fontCardsHTML(); else showSettings();
+if(box){ box.innerHTML = fontCardsHTML(); observeFontPreviews(box); } else showSettings();
 };
 function fontCardsHTML(){
 try{
 if(typeof RP_FONT === "undefined") return "";
 const cur = RP_FONT.get();
-return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>`
+return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>{
+const ff = f.serif.replace(/"/g,"'");
+const eager = (cur === f.id || f.id === "default");
+const fAttr = eager ? `style="font-family:${ff}"` : `data-font-family="${esc(ff)}"`;
+return `
 <div class="themecard${cur===f.id?" on":""}" onclick="setFontUI('${jq(f.id)}')">
-<div class="fprev" style="font-family:${f.serif.replace(/"/g,"'")}">浮生夜话</div>
-<div class="tname">${esc(f.name)}</div><div class="tdesc">${esc(f.desc)}</div></div>`).join("") + `</div>`;
+<div class="fprev" ${fAttr}>浮生夜话</div>
+<div class="tname">${esc(f.name)}</div><div class="tdesc">${esc(f.desc)}</div></div>`;
+}).join("") + `</div>`;
 }catch(e){ return ""; }
 }
 /* ============ 字号缩放（P0-28：--fs 文本倍率） ============
@@ -234,8 +265,8 @@ function dailyStripHTML(){
     const st = hasCk ? RP_CHECKIN.streak() : 0;
     const ac = hasAc ? `${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : "";
     return `<div class="dailystrip">`
-      + (hasCk ? `<button class="ds${done?" done":""}" onclick="checkinQuick()">${done?"📅 今日已签到 ✓":"📅 签到"+(st?` · 连${st}天`:"")}</button>` : "")
-      + (hasAc ? `<button class="ds" onclick="showAchv('picker')">🏆 成就 ${ac} ›</button>` : "")
+      + (hasCk ? `<button class="ds${done?" done":""}" onclick="checkinQuick()">${icon("calendar",14)} ${done?"今日已签到 ✓":"签到"+(st?` · 连${st}天`:"")}</button>` : "")
+      + (hasAc ? `<button class="ds" onclick="showAchv('picker')">${icon("star",14)} 成就 ${ac} ›</button>` : "")
       + `</div>`;
   }catch(e){ return ""; }
 }
@@ -1142,7 +1173,13 @@ const sel = document.getElementById("r_stpreset");
 const t = document.getElementById("r_temp"), tp = document.getElementById("r_topp"), hint = document.getElementById("r_sampling_hint");
 if(!t || !tp) return;
 let pp = null;
-try{ const p0 = (sel && sel.value && typeof RP_PRESET !== "undefined") ? RP_PRESET.get(sel.value) : null; pp = p0 ? p0.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(sel && sel.value && typeof RP_PRESET !== "undefined"){
+    pp = (typeof RP_PRESET.getParams === "function")
+      ? RP_PRESET.getParams(sel.value)
+      : (function(){ const p0 = RP_PRESET.get(sel.value); return p0 ? p0.params : null; })();
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const has = !!(pp && (pp.temperature != null || pp.top_p != null));
 if(has){
   /* P1-1: 首次上锁前把用户原值记在元素上（设置页重建元素即自然清空）；
@@ -1199,8 +1236,10 @@ const sel = document.getElementById("r_stpreset");
 if(!sel || typeof RP_PRESET === "undefined") return;
 const cur = getRpCfg().stPreset || "";
 let html = `<option value="">不使用（经典组装）</option>`;
-RP_PRESET.list().forEach(p=>{
-const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
+const items = (typeof RP_PRESET.listMeta === "function") ? RP_PRESET.listMeta() : RP_PRESET.list();
+items.forEach(p=>{
+const n = (typeof p.promptCount === "number") ? p.promptCount : (p.prompts||[]).length;
+const on = (typeof p.enabledCount === "number") ? p.enabledCount : (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
 html += `<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
 });
 sel.innerHTML = html;
@@ -1301,4 +1340,68 @@ return `<div class="seg-instant">改完即生效</div>`;
 function settingsToast(msg){
 try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ alert(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 懒渲染各折叠组初始化函数（自 app.js 下沉，守 3000 行闸） */
+window.storeCleanup = async ()=>{
+  if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ rpToast("当前环境不支持"); return; }
+  if(!(await uiConfirm("释放空间", "把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。", "清理"))) return;
+  try{
+    const r = await RP_STORE.cleanupCopied();
+    rpToast(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
+  }catch(e){ rpToast("清理失败："+e.message); }
+  showSettings();
+};
+function settingsInitAppearTail(){
+  try{ if(typeof NAVSWIPE !== "undefined") NAVSWIPE.bindSettingsCheckbox(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof observeFontPreviews === "function") observeFontPreviews(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function settingsInitModel(v2on){
+  if(v2on && typeof LLM_UI!=="undefined"){ const vb=document.getElementById("llm_v2_box"); if(vb) LLM_UI.mount(vb); }
+  else if(typeof LLM_ROLES_UI!=="undefined"){ const lb=document.getElementById("llm_roles_box"); if(lb) LLM_ROLES_UI.mount(lb); }
+  try{ if(typeof renderModelTags === "function") renderModelTags(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const cfgNow = getCfg();
+  if(cfgNow.base && cfgNow.key && document.getElementById("c_base")){ fetchModels(true); }
+  else {
+    try{
+      const cached = JSON.parse(localStorage.getItem("nd_models")||"[]");
+      const sel = document.getElementById("c_model_sel");
+      if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</option>").join("");
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  try{ if(typeof asrSettingsInit === "function") asrSettingsInit(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  settingsBindDirty(["btn_save_cfg","btn_save_asr"]);
+}
+function settingsModelGroupHTML(v2on, buildApiSecHTML){
+  const qcfg = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
+  return qcfg + (v2on ? `<div id="llm_v2_box"></div>` + (typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "") : buildApiSecHTML() + `<div class="setcard" id="llm_roles_box"></div>`)
+    + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "")
+    + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""));
+}
+function settingsInitDaily(){
+  const nc = getNotifyCfg();
+  document.getElementById("r_notify_on").checked = !!nc.on;
+  document.getElementById("r_notify_hours").value = nc.hours||6;
+  document.getElementById("r_notify_tpl").value = nc.template||"";
+  if(typeof RP_HB!=="undefined"){
+    const hb = RP_HB.getCfg();
+    document.getElementById("r_hb_on").checked = !!hb.enabled;
+    document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
+      `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
+    document.getElementById("r_hb_model").value = hb.model||"";
+    document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
+    renderHbLog();
+  }
+  settingsBindDirty(["btn_save_notify","btn_save_hb"]);
+}
+function settingsInitData(){
+  try{
+    const line = document.getElementById("idbline");
+    if(line && typeof RP_STORE!=="undefined"){
+      const r = RP_STORE.idbBytes();
+      if(r && r.then) r.then(b=>{ if(b!=null) line.children[1].textContent = fmtBytes(b); else line.children[1].textContent = "未启用"; }).catch(()=>{});
+      else line.children[1].textContent = "未启用";
+    }
+    const cl = document.getElementById("idbcopied");
+    if(cl && typeof RP_STORE!=="undefined" && RP_STORE.copiedCount){ cl.children[1].textContent = RP_STORE.copiedCount() + " 个大文件"; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }

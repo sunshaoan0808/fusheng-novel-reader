@@ -921,16 +921,16 @@ ${chatBgHTML()}
 <button class="backbtn" onclick="exitChat()">‹</button>
 ${avatarHTML(CHAT.runId, CHAT.name)}
 <div class="chead-main"><div class="cname">${esc(CHAT.name)}<span class="aimark">AI</span>${typeof chatMoodTagHTML==="function"?chatMoodTagHTML():""}</div>
-<div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",16)} ${memN}条记忆</span>›</button></div></div>
+<div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",13)} ${memN}条记忆</span>›</button></div></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
 <div class="chatwrap">
-${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没设置对话模型。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
+${!cfg.key?`<div class="hint hint-cta" style="margin:8px 12px 0"><span class="hint-txt">还没设置对话模型，配完接着聊，Key 只存在你手机上。</span><button type="button" class="btn ghost sm" onclick="quickCfgOpen({from:'chat'})">就地配置</button></div>`:""}
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
 <div id="chatlog" aria-label="聊天记录"></div>
-<div id="scenbar" class="scenbar"></div>
+<div id="scenbar" class="scenbar" data-xfade></div>
 <div class="chatbar">${chatbarInner(STREAMING)}</div>
 </div>
 <div class="scrim" id="scrim" onclick="toggleDrawer(false)"></div>
@@ -978,7 +978,9 @@ try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }cat
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
+try{ const _sb = document.getElementById("scenbar"); if(_sb && typeof bindEdgeFade === "function") bindEdgeFade(_sb, false); }catch(e){}
 renderChat(true, {deferScroll:true}); /* 首屏新 #chatlog 必在底部：显式 forceBottom；滚动落到底推迟到首帧前 rAF，避免同步读 scrollHeight 强制整页布局 */
+try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();
 updateChapterBadge();
 applySoulWarm(); /* 浮生暖系: soul 卡时注入角色头卡 + 快捷 chips */

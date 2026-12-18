@@ -1,5 +1,6 @@
 /* P1-05：经典导师卡加载/选师/引文三层过滤。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 function loadAll(withCards){
   const m = {};
@@ -13,7 +14,7 @@ function loadAll(withCards){
     vm.runInContext(fs.readFileSync(WWW + "/data/classic_tutors/index.js", "utf8"), ctx);
     vm.runInContext(fs.readFileSync(WWW + "/rp/classic_tutors.js", "utf8"), ctx);
   }
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx),
            T: withCards === false ? null : vm.runInContext("ND_CLASSIC_TUTORS", ctx), store, ctx };
 }

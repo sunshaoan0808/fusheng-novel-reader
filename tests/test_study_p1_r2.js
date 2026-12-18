@@ -1,6 +1,7 @@
 /* P1-r2（2026-12-14）：费曼复述 / 错题本 / 闪卡三来源与抽样验证 /
  * 动态计划偏差重规划与中断恢复 / FSRS 离线评估与影子间隔 / 导师学科视角层。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const NOW = new Date(2026, 11, 14, 10).getTime();
@@ -23,7 +24,7 @@ function loadEngine(o){
     vm.runInContext(fs.readFileSync(WWW + "/data/classic_tutors/index.js", "utf8"), ctx);
     vm.runInContext(fs.readFileSync(WWW + "/rp/classic_tutors.js", "utf8"), ctx);
   }
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), ctx, store: ctx.localStorage };
 }
 function reply(obj){

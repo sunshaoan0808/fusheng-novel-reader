@@ -6,6 +6,7 @@
  *       不选时默认吴用，人设走角色卡并进判分 prompt。
  * 无 LLM 调用。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -52,7 +53,7 @@ function loadEngine(o){
   vm.runInContext(fs.readFileSync(WWW + "/rp/classics.js", "utf8"), ctx, { filename: "rp/classics.js" });
   if(o.data !== false) ctx.__DATA__ = JSON.parse(JSON.stringify(DATA));
   if(o.pkg !== false) ctx.DISTILL_PACKAGE = PKG;
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   vm.runInContext(fs.readFileSync(WWW + "/rp/study_visual.js", "utf8"), ctx, { filename: "rp/study_visual.js" });
   return { E: ctx.ND_STUDY, V: ctx.ND_STUDY_SVG, store, ctx };
 }

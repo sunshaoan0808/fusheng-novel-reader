@@ -286,7 +286,7 @@ const testsToRun = [
   ["test_pipeline_link.js", /18 passed, 0 failed/],
   ["test_app_split.js", /45 pass, 0 fail/],
   ["test_p1_media.js", /22 pass, 0 fail/],
-  ["test_pf6_lazy_groups.js", /82 pass, 0 fail/],
+  ["test_pf6_lazy_groups.js", /92 pass, 0 fail/],
   ["test_globals_export.js", /7 pass, 0 fail/],
   ["test_theater.js", /theater: 71 pass, 0 fail/]
 ];
@@ -297,7 +297,7 @@ for (const [file, re] of testsToRun) {
 t("test_xss_guard 基线不增长", (() => {
   const r = runTest("test_xss_guard.js");
   return r.ok && /xss_guard:\s*\d+\s+pass,\s*0\s+fail/.test(r.out)
-    && /裸 242，基线 277/.test(r.out);
+    && /裸 243，基线 277/.test(r.out);
 })(), (() => runTest("test_xss_guard.js").out.slice(-200))());
 t("旧 theater 五幕仍独立通过（test_theater_five）", (() => {
   const r = runTest("test_theater_five.js");
