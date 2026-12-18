@@ -408,7 +408,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
  * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
 /* ---------- Prompt 蓝图（#19）：可关段名单 + 开关存储 + 版本快照/diff ---------- */
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -601,16 +601,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -715,6 +715,38 @@ function _ledgerToday(ctx){
   var pad = function(n){ return n < 10 ? "0" + n : String(n); };
   return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
 }
+/* 历法与事件账本/变量仓同 scope 口径：优先把 RP_VARS.scopeFor 的 vars 前缀换成 calendar 前缀。 */
+function _calendarScopeFor(card, ctx){
+  try{
+    if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR ||
+       typeof RP_CALENDAR.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_CALENDAR.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_CALENDAR.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_CALENDAR.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_CALENDAR.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_CALENDAR.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
 
 /* 主入口: 返回 {messages, stats, preview} */
 function buildMessages(card, ctx, budget){
@@ -793,10 +825,25 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 历法注入：按当前 chat scope 读取状态，仅有日期锚时注入当前日期与临近 7 天节日。 */
+  var __calendarText = "";
+  try{
+    if(typeof RP_CALENDAR !== "undefined" && RP_CALENDAR &&
+       typeof RP_CALENDAR.load === "function" && typeof RP_CALENDAR.injectionText === "function"){
+      var __cscope = _calendarScopeFor(card, ctx);
+      if(__cscope){
+        var __cstate = RP_CALENDAR.load(__cscope);
+        if(__cstate && __cstate.anchor){
+          __calendarText = RP_CALENDAR.injectionText(__cstate.calendar, __cstate.anchor, __cstate.almanacs, 7);
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
+  add("calendar", __calendarText);
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
   var sceneSeg = String(ctx.sceneText || "").trim().slice(0, 160);
@@ -902,6 +949,7 @@ function buildMessages(card, ctx, budget){
       tags: (!__bpOff("tags") && tagList.length) ? "【行为标签】" + tagList.join("、") : "",
       outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
       ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
+      calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
@@ -1003,6 +1051,21 @@ function buildMessages(card, ctx, budget){
         }
       }
       pList.splice(_ldAt, 0, {name: "事件账本", role: "system", content: parts.ledger,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    /* 历法 · 轴是 App 侧分段：与 outline/ledger 同法在 ST 预设里插一条 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭或无日期锚时不插，行为不变。 */
+    if(parts.calendar){
+      var _calAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_calAt < 0){
+        var _calSc = _stMarkerIndex(pList, ["scene"]);
+        if(_calSc >= 0) _calAt = _calSc + 1;
+        else {
+          var _calCd = _stMarkerIndex(pList, ["charDescription"]);
+          _calAt = _calCd >= 0 ? _calCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_calAt, 0, {name: "历法 · 轴", role: "system", content: parts.calendar,
         marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
