@@ -2929,3 +2929,10 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .st-ext-note .st-ext-t{opacity:.85}
 .st-ext-note .st-ext-u{margin-top:5px;opacity:.7;font-size:calc(11px * var(--fs))}
 .st-ext-note a{color:var(--gold,#e6b450);text-decoration:underline;text-underline-offset:2px}
+
+/* 2026-12-17 剧情大纲 · 面（卡片档案页手动导入/推进） */
+.outline-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.outline-beat{padding:10px 12px}
+.outline-beat.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.outline-beat .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.outline-beat .kvline{margin-top:4px}

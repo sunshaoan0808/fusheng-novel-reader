@@ -180,8 +180,8 @@
         return scopeKey(CHAT.runId || "imported", CHAT.name || "");
       }
     }catch(e2){}
-    var rid = (ctx && ctx.runId) || "";
-    var nm = (ctx && ctx.name) || (card && card.name) || "";
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) || (card && card.name) || "";
     return scopeKey(rid, nm);
   }
   function isDistillRun(runId){
@@ -192,8 +192,10 @@
       var scope = scopeFor(card, ctx);
       var rid = "";
       try{ if(typeof CHAT !== "undefined" && CHAT) rid = CHAT.runId || ""; }catch(e){}
-      if(!rid) rid = (ctx && ctx.runId) || "";
-      if(isDistillRun(rid) && typeof root !== "undefined" && root.RP_PLOTRUN) return "";
+      if(!rid) rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+      /* 蒸馏 run（非 imported/custom）不注入面大纲；此前仅在 RP_PLOTRUN 加载时拦截，
+       * 纯 Node/无剧情运行模块时蒸馏 run 会误注入。 */
+      if(isDistillRun(rid)) return "";
       var o = load(scope); if(!o || !o.beats.length) return "";
       return buildInjection(project(o.beats, o.cursor));
     }catch(e){ return ""; }

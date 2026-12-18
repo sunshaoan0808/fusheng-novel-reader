@@ -408,7 +408,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
  * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
 /* ---------- Prompt 蓝图（#19）：可关段名单 + 开关存储 + 版本快照/diff ---------- */
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -601,16 +601,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -714,6 +714,14 @@ function buildMessages(card, ctx, budget){
       __wbEval = RP_VARS.renderWorldbook(ctx.worldbook || [], __rvars);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 面大纲注入（导入卡/自创卡手动维护；蒸馏 run 由模块内拦截）：
+   * 只取当前节点 + 下一节点/收束提示，无大纲时为空串，不产生段。 */
+  var __outlineText = "";
+  try{
+    if(typeof RP_OUTLINE !== "undefined" && RP_OUTLINE && typeof RP_OUTLINE.injectionForChat === "function"){
+      __outlineText = String(RP_OUTLINE.injectionForChat(card, ctx) || "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
@@ -722,6 +730,7 @@ function buildMessages(card, ctx, budget){
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
   var sceneSeg = String(ctx.sceneText || "").trim().slice(0, 160);
   add("scene", sceneSeg ? "【当前场景（高权重）】\n" + sceneSeg : "");
+  if(__outlineText) add("outline", __outlineText);
   add("persona", ctx.persona ? "【玩家人设】\n" + ctx.persona : "");
   /* P0 卡兼容: 卡片 system_prompt / creator_notes 进 system (以前被静默丢弃) */
   var sysPromptSeg = "";
@@ -819,6 +828,7 @@ function buildMessages(card, ctx, budget){
       scene: sceneSeg ? "【当前场景（高权重）】\n" + sceneSeg : "",
       ooc: oocSeg,
       tags: (!__bpOff("tags") && tagList.length) ? "【行为标签】" + tagList.join("、") : "",
+      outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
@@ -890,6 +900,22 @@ function buildMessages(card, ctx, budget){
       var _scAt = _stMarkerIndex(pList, ["personaDescription"]);
       if(_scAt < 0) _scAt = _stMarkerIndex(pList, ["charDescription"]);
       pList.splice(_scAt >= 0 ? _scAt : 0, 0, _stSynMarker("当前场景", "scene"));
+    }
+    /* 面大纲是 App 侧分段，标准 ST 预设没有对应 marker；MARKER_PARTS 未登记
+     * 该键，因此按经典序插一条普通 system 条目（scene 之后、persona 之前），
+     * 蓝图关闭时不插。无大纲时不产生条目，行为不变。 */
+    if(parts.outline){
+      var _olAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_olAt < 0){
+        var _olSc = _stMarkerIndex(pList, ["scene"]);
+        if(_olSc >= 0) _olAt = _olSc + 1;
+        else {
+          var _olCd = _stMarkerIndex(pList, ["charDescription"]);
+          _olAt = _olCd >= 0 ? _olCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_olAt, 0, {name: "剧情大纲", role: "system", content: parts.outline,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
       var _sAt = _stMarkerIndex(pList, ["personaDescription"]);
