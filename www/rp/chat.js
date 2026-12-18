@@ -1688,6 +1688,29 @@ function selfcheckWriteLast(last){
       localStorage.setItem("nd_rp_selfcheck_last_v1", JSON.stringify(last));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+function selfcheckReadLast(){
+  try{
+    if(typeof localStorage === "undefined") return null;
+    var raw = localStorage.getItem("nd_rp_selfcheck_last_v1");
+    if(!raw) return null;
+    var v = JSON.parse(raw);
+    return (v && typeof v === "object" && !Array.isArray(v)) ? v : null;
+  }catch(e){ return null; }
+}
+/* 上一轮 assistant 正文：兼容 mapHistory 与 raw message（content/text）。
+ * h 由调用方传入且不含本轮；只取最后一条 assistant，空则跳过复盘。 */
+function selfcheckPrevAssistantText(h){
+  if(!Array.isArray(h)) return "";
+  for(var i = h.length - 1; i >= 0; i--){
+    var m = h[i];
+    if(!m || typeof m !== "object" || m.role !== "assistant") continue;
+    var c = m.content;
+    if((c === undefined || c === null || String(c).trim() === "") &&
+       m.text !== undefined && m.text !== null) c = m.text;
+    return String(c == null ? "" : c).trim();
+  }
+  return "";
+}
 async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
   opts = opts || {};
   function fail(err){
@@ -1724,6 +1747,49 @@ async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
       return fail("missing-assist-cfg");
     }
     var scCtx = selfcheckSeparateContext(card, h, text);
+    /* 上一轮复盘（默认关闭）：仅 cfg.review===true 且上一轮 assistant 正文与
+     * 上一轮自检答案都存在时构造 reviewRequest；一次独立调用先复盘后自检。
+     * 读取 last 发生在本轮写入之前，天然是上一轮。 */
+    var reviewSent = false;
+    if(cfg.review === true &&
+       typeof RP_SELFCHECK.buildReviewRequest === "function"){
+      var prevOutput = selfcheckPrevAssistantText(h);
+      var prevLast = selfcheckReadLast();
+      if(prevOutput && prevLast && prevLast.ok === true &&
+         Array.isArray(prevLast.items) && prevLast.items.length){
+        var reviewRequest = "";
+        try{
+          reviewRequest = RP_SELFCHECK.buildReviewRequest(
+            prevLast.items, prevOutput, {contentOnly: !!(cfg.reviewContentOnly)});
+        }catch(e){ reviewRequest = ""; }
+        reviewRequest = String(reviewRequest || "").trim();
+        if(reviewRequest){
+          reviewSent = true;
+          scCtx.reviewRequest = reviewRequest;
+          /* 用户勾选「加入下一轮修复方向」的上一轮复盘 issue → repairDirectives */
+          var directives = [];
+          var prevIssues = (prevLast.previousReview && Array.isArray(prevLast.previousReview.issues))
+            ? prevLast.previousReview.issues : [];
+          for(var ri = 0; ri < prevIssues.length; ri++){
+            var iss = prevIssues[ri];
+            if(!iss || iss.selected !== true) continue;
+            var dtxt = String(iss.suggestion || iss.description || "").trim();
+            if(dtxt) directives.push(dtxt);
+          }
+          if(directives.length){
+            try{
+              if(typeof RP_SELFCHECK.formatRepairDirectives === "function")
+                directives = RP_SELFCHECK.formatRepairDirectives(directives);
+              else
+                directives = directives.filter(function(v, idx, arr){
+                  return v && arr.indexOf(v) === idx;
+                }).slice(0, 5);
+            }catch(e){ directives = []; }
+            if(directives && directives.length) scCtx.repairDirectives = directives;
+          }
+        }
+      }
+    }
     var msgs = RP_SELFCHECK.buildSeparateMessages(qs, scCtx);
     if(!msgs || !msgs.length) return fail("empty-messages");
     var resp = "";
@@ -1747,7 +1813,36 @@ async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
     try{ inj = String(RP_PROMPT.buildSeparateInjection(items) || ""); }
     catch(e){ return fail((e && e.message) || "injection-error"); }
     if(!inj) return fail("empty-injection");
+    var previousReview = null;
+    if(reviewSent){
+      /* 无复盘块按无问题（ok/[]）处理；复盘解析失败也绝不丢弃本轮自检 items。 */
+      previousReview = {status: "ok", issues: []};
+      try{
+        var parsedReview = (typeof RP_SELFCHECK.parseReviewBlock === "function")
+          ? RP_SELFCHECK.parseReviewBlock(resp) : null;
+        if(parsedReview){
+          var rissues = Array.isArray(parsedReview.issues) ? parsedReview.issues.slice(0, 3) : [];
+          var reviewIssues = [];
+          for(var rj = 0; rj < rissues.length; rj++){
+            var rit = rissues[rj];
+            if(!rit || typeof rit !== "object") continue;
+            reviewIssues.push({
+              id: "r" + (reviewIssues.length + 1),
+              type: String(rit.type || "other"),
+              description: String(rit.description || ""),
+              evidence: String(rit.evidence || ""),
+              suggestion: String(rit.suggestion || ""),
+              selected: false
+            });
+          }
+          var rstatus = parsedReview.status === "warning" || reviewIssues.length > 0
+            ? "warning" : "ok";
+          previousReview = {status: rstatus, issues: reviewIssues};
+        }
+      }catch(e){ previousReview = {status: "ok", issues: []}; }
+    }
     var last = {ok: true, mode: "separate", items: items, at: Date.now()};
+    if(reviewSent) last.previousReview = previousReview;
     selfcheckWriteLast(last);
     return {text: inj, last: last};
   }catch(e){

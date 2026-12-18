@@ -442,29 +442,96 @@
     return {status: status, issues: issues};
   }
 
+  /* 修复方向整理：去重 / trim / 过滤空 / 最多 5 条。
+   * 接受字符串数组，兼容 {suggestion, description} 形态；不修改输入。 */
+  function formatRepairDirectives(input){
+    if(!Array.isArray(input)) return [];
+    var out = [];
+    var seen = {};
+    for(var i = 0; i < input.length && out.length < 5; i++){
+      var v = input[i];
+      var text = "";
+      if(typeof v === "string") text = v;
+      else if(v && typeof v === "object")
+        text = _str(v.suggestion !== undefined && v.suggestion !== null && _str(v.suggestion).trim() !== ""
+          ? v.suggestion : v.description);
+      text = _str(text).trim();
+      if(!text) continue;
+      if(seen[text]) continue;
+      seen[text] = true;
+      out.push(text);
+    }
+    return out;
+  }
+
   /* ---------- 独立调用消息（仅构造，不发送） ---------- */
   function buildSeparateMessages(questions, context){
     var qs = _questionList(questions);
     var ctxText;
+    var reviewReq = "";
+    var directives = [];
     if(context === undefined || context === null) ctxText = "";
     else if(typeof context === "string") ctxText = context;
     else {
-      try{ ctxText = JSON.stringify(context, null, 2); }
-      catch(e){ ctxText = _str(context); }
+      var baseCtx = context;
+      if(typeof context === "object" && !Array.isArray(context)){
+        reviewReq = _str(context.reviewRequest).trim();
+        directives = formatRepairDirectives(context.repairDirectives);
+        if(reviewReq || directives.length){
+          baseCtx = {};
+          for(var ck in context){
+            if(Object.prototype.hasOwnProperty.call(context, ck) &&
+               ck !== "reviewRequest" && ck !== "repairDirectives")
+              baseCtx[ck] = context[ck];
+          }
+          if(!Object.keys(baseCtx).length) baseCtx = "";
+        }
+      }
+      if(typeof baseCtx === "string") ctxText = baseCtx;
+      else {
+        try{ ctxText = JSON.stringify(baseCtx, null, 2); }
+        catch(e){ ctxText = _str(baseCtx); }
+      }
     }
-    var system = [
-      "你是写作前自检助手，只检查与回答，不续写剧情。",
-      "请严格按以下格式输出自检结果：先输出完整闭合的 <rp_check> 块，每个 <item id=\"题号\"> 内包含 <answer>，题目要求依据时再包含 <evidence>；每题 1-3 句、自包含，不改题号，不输出正文或额外解释。",
-      CHECK_OPEN,
-      _templateItems(qs.list),
-      CHECK_CLOSE
-    ].join("\n");
+    var systemLines = ["你是写作前自检助手，只检查与回答，不续写剧情。"];
+    if(reviewReq){
+      systemLines.push("本次请求包含上一轮复盘与本次自检两步，必须一次输出两个完整闭合的块：先完整输出 <rp_previous_review>...</rp_previous_review>，再输出 <rp_check>...</rp_check>；顺序不可颠倒，不得省略任一块，不输出正文或额外解释。");
+      systemLines.push("上一轮复盘严格模板（status 只能为 ok 或 warning；最多 3 条 issue；无明确文本依据或只属风格偏好时 status=ok 且不要写 issue；有问题时每条 issue 必须包含 type、description、evidence、suggestion 四个字段，evidence 引用上一轮正文明确字句）：");
+      systemLines.push("<rp_previous_review><status>ok|warning</status>");
+      systemLines.push("<issue><type>问题类型</type><description>具体问题</description><evidence>正文依据</evidence><suggestion>修改建议</suggestion></issue>");
+      systemLines.push("</rp_previous_review>");
+      systemLines.push("本次自检严格模板（必须紧接在 <rp_previous_review> 块之后输出完整闭合的 <rp_check> 块）：");
+    } else {
+      systemLines.push("请严格按以下格式输出自检结果：先输出完整闭合的 <rp_check> 块，每个 <item id=\"题号\"> 内包含 <answer>，题目要求依据时再包含 <evidence>；每题 1-3 句、自包含，不改题号，不输出正文或额外解释。");
+    }
+    systemLines.push(CHECK_OPEN);
+    systemLines.push(_templateItems(qs.list));
+    systemLines.push(CHECK_CLOSE);
+    if(reviewReq){
+      systemLines.push("每个 <item id=\"题号\"> 内包含 <answer>，题目要求依据时再包含 <evidence>；每题 1-3 句、自包含，不改题号。");
+    }
+    var system = systemLines.join("\n");
     var userLines = [];
     userLines.push("上下文：");
     userLines.push(ctxText || "（未提供额外上下文）");
     userLines.push("");
+    if(reviewReq){
+      userLines.push("上一轮复盘请求：");
+      userLines.push(reviewReq);
+      userLines.push("");
+    }
+    if(directives.length){
+      userLines.push("上一轮用户确认的修复方向（共 " + directives.length + " 条，请在本轮自检答案与写作中落实，但不得生硬重置剧情或推翻既有设定；若某条与本轮情境无关可忽略）：");
+      for(var di = 0; di < directives.length; di++)
+        userLines.push((di + 1) + ". " + directives[di]);
+      userLines.push("");
+    }
     userLines.push("请逐题自检：");
     userLines.push(qs.lines.length ? qs.lines.join("\n") : "（无题目，输出空的自检块）");
+    if(reviewReq){
+      userLines.push("");
+      userLines.push("输出顺序：先完整输出 <rp_previous_review> 复盘块，再输出 <rp_check> 自检块。");
+    }
     return [
       {role: "system", content: system},
       {role: "user", content: userLines.join("\n")}
@@ -484,6 +551,7 @@
     buildInlinePrompt: buildInlinePrompt,
     buildReviewRequest: buildReviewRequest,
     parseReviewBlock: parseReviewBlock,
+    formatRepairDirectives: formatRepairDirectives,
     buildSeparateMessages: buildSeparateMessages
   };
 });
