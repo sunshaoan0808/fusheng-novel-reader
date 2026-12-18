@@ -20,7 +20,7 @@ window.toggleLikeUI = ()=>{ try{ RP_STATS.toggleLike(DETAIL.runId, DETAIL.name);
 function cardOpenings(runId, name){
   let card = null;
   try{ card = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const out = [];
+  let out = [];
   const push = (t, label)=>{
     t = String(t == null ? "" : t).trim();
     if(t && !out.some(o=>o.text === t)) out.push({text: t, label: String(label || "")});
@@ -38,7 +38,17 @@ function cardOpenings(runId, name){
       push(p && (p.text || p), p && p.situation);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return out.slice(0, 12);
+  /* 2026-12-19 五幕开场：本地自创开场追加在卡片/管线开场之后，不改已有顺序与内容 */
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       typeof RP_OPENINGS5.mergeOpenings === "function"){
+      var scope = (typeof RP_OPENINGS5.scopeKey === "function")
+        ? RP_OPENINGS5.scopeKey(runId, name)
+        : ("nd_rp_openings5_v1::" + String(runId) + "::" + String(name));
+      out = RP_OPENINGS5.mergeOpenings(out, RP_OPENINGS5.load(scope));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out.slice(0, 16);
 }
 function cardSettingChars(card){
   let n = 0;
@@ -341,6 +351,8 @@ function cardLandingHTML(runId, nm, card, run){
   } else {
     h += `<div class="hint hint-tight">这张卡没有固定开场白，开聊后 AI 会根据人设现场生成开场。</div>`;
   }
+  /* 5b. 五幕开场工作室入口（无需新路由，事件由 openings5BindEntry 绑定） */
+  h += `<div class="btnrow op5-entry-row" style="margin-top:8px"><button class="btn ghost op5-entry" type="button" data-op5-open="1">✨ 五幕开场</button></div>`;
   /* 6. 玩法说明（由本地数据自动生成，不编造）。P1-19：说明性文字默认折起来，
      详情页首屏要留给「这人是谁 / 怎么开聊」，不是三段使用手册。 */
   h += `<details class="card"><summary class="t">玩法说明</summary>`
@@ -4226,6 +4238,7 @@ window.openCardArchive = (runId, nm)=>{
       + `<div class="kv">${g && g.label ? esc(g.label) : "开场"+(["一","二","三","四","五","六","七","八"][i]||(i+1))}</div>`
       + `<div class="opn-text">${esc(prev)}</div><div class="opn-go">用这个开场开聊 ›</div></div>`;
   }).join("") : `<div class="empty">这张卡没有固定开场白<br><span style="font-size:calc(12px * var(--fs))">开聊后 AI 会根据人设现场生成。</span></div>`;
+  h += `<div class="btnrow op5-entry-row" style="margin-top:8px"><button class="btn ghost op5-entry" type="button" data-op5-open="1">✨ 五幕开场</button></div>`;
 
   /* 4. ST 一等字段 */
   const st = [["scenario","场景设定"],["systemPrompt","系统提示词"],
@@ -4268,6 +4281,7 @@ window.openCardArchive = (runId, nm)=>{
 
   h += `<div style="height:76px"></div>`;
   view.innerHTML = h;
+  openings5BindEntry(runId, nm, card);
   outlinePanelBind(runId, nm, card);
   ledgerPanelBind(runId, nm, card);
   calendarPanelBind(runId, nm, card);
@@ -4278,7 +4292,561 @@ window.openCardArchive = (runId, nm)=>{
   theaterPanelBind(runId, nm, card);
   gmEventsPanelBind(runId, nm, card);
   gmDarklinesPanelBind(runId, nm, card);
-  window.scrollTo(0,0);
+window.scrollTo(0,0);
+};
+
+/* ============ 角色卡「五幕开场」生成工作室（RP_OPENINGS5：一次五篇 + 方向 + 独立校验 + 单篇细化 + 采用入本地开场列表） ============ */
+const OPENINGS5_CFG_KEY = "nd_rp_openings5_cfg_v1";
+function openings5Store(){
+  try{
+    if(typeof localStorage !== "undefined" && localStorage) return localStorage;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function openings5NormDir(v){
+  const s = String(v == null ? "" : v).trim().slice(0, 120);
+  if(!s) return "";
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       Array.isArray(RP_OPENINGS5.DIRECTIONS)){
+      for(let i = 0; i < RP_OPENINGS5.DIRECTIONS.length; i++){
+        const d = RP_OPENINGS5.DIRECTIONS[i];
+        if(d && (String(d.id) === s || String(d.label) === s))
+          return String(d.label) === s ? String(d.id) : s;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return s;
+}
+function openings5DirIsBuiltin(v){
+  const s = String(v == null ? "" : v);
+  if(!s) return false;
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       Array.isArray(RP_OPENINGS5.DIRECTIONS)){
+      for(let i = 0; i < RP_OPENINGS5.DIRECTIONS.length; i++){
+        const d = RP_OPENINGS5.DIRECTIONS[i];
+        if(d && (String(d.id) === s || String(d.label) === s)) return true;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
+function openings5CfgLoad(){
+  let direction = "";
+  let custom = "";
+  try{
+    const ls = openings5Store();
+    const raw = (ls && typeof ls.getItem === "function") ? ls.getItem(OPENINGS5_CFG_KEY) : null;
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed && typeof parsed === "object" && !Array.isArray(parsed)){
+        if(typeof parsed.direction === "string")
+          direction = parsed.direction.trim().slice(0, 120);
+        if(typeof parsed.custom === "string")
+          custom = parsed.custom.trim().slice(0, 120);
+      }
+    }
+  }catch(e){ direction = ""; custom = ""; }
+  return {direction: openings5NormDir(direction), custom: custom};
+}
+function openings5CfgSave(cfg){
+  const prev = openings5CfgLoad();
+  const hasDir = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "direction"));
+  const hasCustom = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "custom"));
+  const direction = hasDir ? openings5NormDir(cfg.direction) : prev.direction;
+  const custom = hasCustom
+    ? String(cfg.custom == null ? "" : cfg.custom).trim().slice(0, 120)
+    : prev.custom;
+  try{
+    const ls = openings5Store();
+    if(ls && typeof ls.setItem === "function")
+      ls.setItem(OPENINGS5_CFG_KEY, JSON.stringify({direction: direction, custom: custom}));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {direction: direction, custom: custom};
+}
+function openings5Context(card){
+  const c = (card && typeof card === "object") ? card : {};
+  const lines = [];
+  try{
+    const name = String(c.name || "").trim();
+    if(name) lines.push("角色：" + name);
+    const fields = (c.fields && typeof c.fields === "object") ? c.fields : {};
+    const keys = Object.keys(fields);
+    for(let i = 0; i < keys.length; i++){
+      const k = keys[i];
+      const v = fields[k];
+      let val = "";
+      if(typeof v === "string") val = v.trim();
+      else if(Array.isArray(v)){
+        const arr = [];
+        for(let j = 0; j < v.length; j++){
+          if(typeof v[j] === "string" && v[j].trim()) arr.push(v[j].trim());
+        }
+        val = arr.join("；");
+      }
+      if(val) lines.push(k + "：" + val);
+    }
+    const wb = Array.isArray(c.worldbook) ? c.worldbook : [];
+    for(let wi = 0; wi < wb.length && wi < 12; wi++){
+      const e = wb[wi];
+      if(!e || typeof e !== "object") continue;
+      const t = String(e.title || e.name || e.comment || "").trim();
+      const content = String(e.content || e.rules || e.text || "").trim();
+      if(!t && !content) continue;
+      lines.push("世界书·" + (t || "条目") + "：" + content);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const txt = lines.join("\n");
+  return txt.length > 3000 ? (txt.slice(0, 2999) + "…") : txt;
+}
+function openings5DirChipsHTML(current){
+  let list = [];
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       Array.isArray(RP_OPENINGS5.DIRECTIONS))
+      list = RP_OPENINGS5.DIRECTIONS;
+  }catch(e){ list = []; }
+  const cur = String(current == null ? "" : current);
+  return list.map(d=>{
+    const id = String((d && d.id) || "");
+    const label = String((d && d.label) || "");
+    const on = !!cur && (cur === id || cur === label);
+    const cls = on ? "btn ghost op5-dir-chip on" : "btn ghost op5-dir-chip";
+    const pressed = on ? "true" : "false";
+    return `<button type="button" class="${esc(cls)}" data-op5-dir="${esc(id)}" aria-pressed="${esc(pressed)}">${esc(label)}</button>`;
+  }).join("");
+}
+function openings5CandsHTML(cards, opts){
+  const list = Array.isArray(cards) ? cards : [];
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const busyIdx = Number(o.busyIdx || 0);
+  const notes = (o.notes && typeof o.notes === "object") ? o.notes : {};
+  if(!list.length) return "";
+  let out = `<div class="meta">五幕候选：共 ${esc(String(list.length))} 篇 · 合格项才可「采用」，未采用不会保存</div>`;
+  out += list.map(c=>{
+    const idx = Number(c && c.idx);
+    const valid = !!(c && c.valid === true);
+    const text = String((c && c.text) || "");
+    const title = String((c && c.title) || "");
+    const error = String((c && c.error) || "未通过校验");
+    const badge = valid ? "" : `<div class="hint warn op5-invalid">第 ${esc(String(idx))} 篇校验未通过：${esc(error)}</div>`;
+    const adoptBtn = valid
+      ? `<button class="btn" type="button" data-op5-act="adopt" data-op5-idx="${esc(String(idx))}">采用</button>`
+      : `<button class="btn ghost" type="button" disabled>不可采用</button>`;
+    const note = String(notes[idx] || "");
+    const busy = busyIdx === idx;
+    const busyLabel = busy ? "细化中…" : "细化这篇";
+    const refineBox = text.trim()
+      ? `<div class="op5-refine">`
+        + `<div class="field"><label>细化要求（可选，只改第 ${esc(String(idx))} 篇，保留核心事件/关系/视角/格式）</label>`
+        + `<input type="text" class="op5-refine-input" data-op5-note="${esc(String(idx))}" maxlength="300" value="${esc(note)}" placeholder="例：更克制一点，不添加新的事件" autocomplete="off"></div>`
+        + `<div class="btnrow" style="margin-top:6px">`
+        + `<button class="btn ghost" type="button" data-op5-act="refine-go" data-op5-idx="${esc(String(idx))}"${busy ? ' disabled' : ''}>${esc(busyLabel)}</button>`
+        + `</div></div>`
+      : "";
+    return `<details class="card op5-card" open>`
+      + `<summary class="op5-sum">第 ${esc(String(idx))} 篇 · ${esc(title || "未命名")}${valid ? "" : ' · <span class="op5-bad">校验未通过</span>'}</summary>`
+      + badge
+      + `<div class="kvline op5-text">${esc(text)}</div>`
+      + `<div class="btnrow" style="margin-top:6px">`
+      + adoptBtn
+      + `</div>`
+      + refineBox
+      + `</details>`;
+  }).join("");
+  return out;
+}
+function openings5LocalHTML(state){
+  let st = null;
+  try{ st = (typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5) ? RP_OPENINGS5.normalizeState(state) : null; }
+  catch(e){ st = null; }
+  const list = (st && Array.isArray(st.items)) ? st.items : [];
+  if(!list.length)
+    return `<div class="empty">还没有本地自创开场<br><span style="font-size:calc(12px * var(--fs))">在上方生成五幕并「采用」后会出现在这里，也会进入卡片开场列表/开场选择器。</span></div>`;
+  return list.map(it=>{
+    const title = String((it && it.title) || "未命名开场");
+    const label = String((it && it.label) || "自创开场");
+    const text = String((it && it.text) || "");
+    const prev = text.length > 70 ? text.slice(0, 70) + "…" : text;
+    return `<div class="card op5-local-item">`
+      + `<div class="name">${esc(title)} <span class="meta">${esc(label)}</span></div>`
+      + `<div class="meta">${esc(prev)}</div>`
+      + `<div class="btnrow" style="margin-top:6px">`
+      + `<button class="btn ghost" type="button" data-op5-act="delete" data-op5-id="${esc(String(it && it.id != null ? it.id : ""))}">删除</button>`
+      + `</div></div>`;
+  }).join("");
+}
+function openings5BindEntry(runId, nm, card){
+  try{
+    const root = (typeof view !== "undefined" && view) ? view : null;
+    if(!root || typeof root.querySelectorAll !== "function") return;
+    const btns = root.querySelectorAll("[data-op5-open]");
+    for(let i = 0; i < btns.length; i++){
+      const b = btns[i];
+      if(!b || b.__op5Bound) continue;
+      b.__op5Bound = true;
+      b.addEventListener("click", ()=>{ openOpenings5Studio(runId, nm, card); });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function openings5ResolveCfg(){
+  try{
+    if(typeof theaterResolveCfg === "function"){
+      const c = theaterResolveCfg();
+      if(c) return c;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+window.openOpenings5Studio = (runId, name, card)=>{
+  if(typeof document === "undefined" || !document || !document.body){
+    return;
+  }
+  if(typeof RP_OPENINGS5 === "undefined" || !RP_OPENINGS5){
+    try{ if(typeof uiMessage === "function") uiMessage("五幕开场模块未加载", "请刷新页面后重试"); }catch(e){}
+    return;
+  }
+  try{
+    const old = document.getElementById("op5Modal");
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+  }catch(e){}
+  const scope = RP_OPENINGS5.scopeKey(runId, name);
+  let cardObj = card;
+  if(!cardObj){
+    try{ cardObj = (typeof RP !== "undefined" && RP.findCard) ? RP.findCard(runId, name) : null; }
+    catch(e){ cardObj = null; }
+  }
+  if(!cardObj) cardObj = {name: name || ""};
+  const cfg0 = openings5CfgLoad();
+  let direction = openings5NormDir(cfg0.direction);
+  let custom = cfg0.custom || "";
+  if(custom && !direction && openings5DirIsBuiltin(custom)) direction = openings5NormDir(custom);
+  const ctxText = openings5Context(cardObj);
+  let fiveCards = [];
+  let refineNotes = {};
+  let genAt = "";
+  let busy = false;
+  let refiningIdx = 0;
+  const overlay = document.createElement("div");
+  overlay.id = "op5Modal";
+  overlay.className = "viewer op5-viewer";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "五幕开场");
+  overlay.innerHTML = `<div class="vbox op5-box">`
+    + `<div class="vhead op5-head"><span>✨ 五幕开场 · ${esc(name)}</span>`
+    + `<button type="button" class="op5-close" aria-label="关闭五幕开场">×</button></div>`
+    + `<div class="hint">一次生成 5 个不同切入的开场白，每篇独立校验、坏篇不影响其余；采用后保存为本地自创开场，出现在角色卡开场列表/开场选择器里，不写聊天历史。</div>`
+    + `<div class="field op5-dir-block"><label>方向（可选，点选或再点取消）</label>`
+    + `<div class="op5-dir-chips" id="op5DirChips"></div>`
+    + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" type="button" id="op5DirNone">不选方向</button></div>`
+    + `<div class="field" style="margin-top:6px"><label>自定义方向（可选，≤120字）</label>`
+    + `<input id="op5DirCustom" type="text" maxlength="120" value="${esc(custom)}" placeholder="例：雨夜重逢，克制一点" autocomplete="off"></div>`
+    + `</div>`
+    + `<div class="field"><label>补充要求（可选，≤400字）</label>`
+    + `<input id="op5Extra" type="text" maxlength="400" placeholder="例：不要替玩家设定身份，保留状态栏" autocomplete="off"></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" type="button" id="op5Gen">生成五幕</button>`
+    + `<button class="btn ghost" type="button" id="op5Close">关闭</button>`
+    + `</div>`
+    + `<div class="hint" id="op5Msg"></div>`
+    + `<div id="op5CandList"></div>`
+    + `<h2 class="sec">本地自创开场</h2>`
+    + `<div id="op5LocalList"></div>`
+    + `</div>`;
+  document.body.appendChild(overlay);
+  const genBtn = overlay.querySelector("#op5Gen");
+  const closeBtn = overlay.querySelector("#op5Close");
+  const closeX = overlay.querySelector(".op5-close");
+  const dirChips = overlay.querySelector("#op5DirChips");
+  const dirNone = overlay.querySelector("#op5DirNone");
+  const dirCustom = overlay.querySelector("#op5DirCustom");
+  const extraInput = overlay.querySelector("#op5Extra");
+  const candEl = overlay.querySelector("#op5CandList");
+  const localEl = overlay.querySelector("#op5LocalList");
+  const msgEl = overlay.querySelector("#op5Msg");
+  const op5Msg = (msg)=>{
+    if(msgEl) msgEl.textContent = String(msg == null ? "" : msg);
+  };
+  const renderChips = ()=>{
+    if(dirChips) dirChips.innerHTML = openings5DirChipsHTML(direction);
+    if(dirNone) dirNone.disabled = !direction && !custom;
+  };
+  const renderFive = ()=>{
+    if(candEl)
+      candEl.innerHTML = openings5CandsHTML(fiveCards, {
+        notes: refineNotes,
+        busyIdx: busy ? refiningIdx : 0
+      });
+  };
+  const refreshLocal = ()=>{
+    let st = null;
+    try{ st = RP_OPENINGS5.load(scope); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); st = null; }
+    if(localEl) localEl.innerHTML = openings5LocalHTML(st);
+  };
+  const close = ()=>{
+    try{
+      if(overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      else if(typeof overlay.remove === "function") overlay.remove();
+    }catch(e){}
+    try{
+      if(typeof document.removeEventListener === "function")
+        document.removeEventListener("keydown", onKey);
+    }catch(e){}
+  };
+  const onKey = (ev)=>{
+    if(ev && ev.key === "Escape") close();
+  };
+  if(closeBtn) closeBtn.addEventListener("click", close);
+  if(closeX) closeX.addEventListener("click", close);
+  overlay.addEventListener("click", (ev)=>{ if(ev && ev.target === overlay) close(); });
+  try{
+    if(typeof document.addEventListener === "function") document.addEventListener("keydown", onKey);
+  }catch(e){}
+  const applyDirection = (v)=>{
+    direction = openings5NormDir(v);
+    openings5CfgSave({direction: direction});
+    renderChips();
+  };
+  if(dirChips){
+    dirChips.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const chip = (target && typeof target.closest === "function")
+        ? target.closest("[data-op5-dir]") : null;
+      if(!chip || typeof chip.getAttribute !== "function") return;
+      const id = String(chip.getAttribute("data-op5-dir") || "");
+      if(!id) return;
+      const label = String(chip.textContent || "").trim();
+      const same = !!direction && (direction === id || direction === label);
+      custom = "";
+      if(dirCustom) dirCustom.value = "";
+      openings5CfgSave({direction: same ? "" : id, custom: ""});
+      direction = openings5NormDir(same ? "" : id);
+      renderChips();
+    });
+  }
+  if(dirNone) dirNone.addEventListener("click", ()=>{
+    direction = "";
+    custom = "";
+    if(dirCustom) dirCustom.value = "";
+    openings5CfgSave({direction: "", custom: ""});
+    renderChips();
+  });
+  if(dirCustom){
+    dirCustom.addEventListener("input", ()=>{
+      custom = String(dirCustom.value || "").trim().slice(0, 120);
+      openings5CfgSave({custom: custom});
+      if(custom){
+        direction = "";
+        openings5CfgSave({direction: ""});
+      }
+      renderChips();
+    });
+    dirCustom.addEventListener("change", ()=>{
+      custom = String(dirCustom.value || "").trim().slice(0, 120);
+      dirCustom.value = custom;
+      openings5CfgSave({custom: custom});
+    });
+  }
+  renderChips();
+  refreshLocal();
+  if(genBtn){
+    genBtn.addEventListener("click", async ()=>{
+      if(busy) return;
+      if(typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+        op5Msg("五幕开场生成失败：模型网络模块未加载");
+        return;
+      }
+      const cfg = openings5ResolveCfg();
+      if(!cfg || !cfg.base || !cfg.key || !cfg.model){
+        try{ if(typeof llmNeedCfg === "function") llmNeedCfg("assist"); }catch(e){}
+        op5Msg("还没设置小助手模型，请去设置补地址、Key 和模型");
+        return;
+      }
+      const extra = extraInput ? String(extraInput.value || "").trim().slice(0, 400) : "";
+      const dirValue = custom.trim() ? custom.trim() : direction;
+      let msgs = null;
+      try{
+        msgs = RP_OPENINGS5.buildFiveMessages(cardObj, ctxText, {
+          direction: dirValue,
+          extra: extra
+        });
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); msgs = null; }
+      if(!msgs || !msgs.length){ op5Msg("生成失败：无法构建五幕提示"); return; }
+      busy = true;
+      refiningIdx = 0;
+      if(genBtn){ genBtn.disabled = true; genBtn.textContent = "生成中…"; }
+      op5Msg("正在一次生成五幕…");
+      try{
+        const reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:3000});
+        const cards = RP_OPENINGS5.parseFive(reply);
+        fiveCards = cards;
+        refineNotes = {};
+        genAt = new Date().toISOString();
+        const okCount = RP_OPENINGS5.validFive(cards).length;
+        renderFive();
+        if(!okCount){
+          let firstErr = "模型返回为空";
+          for(let fi = 0; fi < cards.length; fi++){
+            const cardItem = cards[fi];
+            if(cardItem && !cardItem.valid && cardItem.error){ firstErr = cardItem.error; break; }
+          }
+          op5Msg("五幕开场生成失败：" + firstErr);
+          return;
+        }
+        op5Msg("已生成 " + okCount + "/5 篇合格开场：点「采用」保存该篇，或「细化这篇」单独细化；未采用不会保存");
+      }catch(e){
+        op5Msg("五幕开场生成失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        busy = false;
+        refiningIdx = 0;
+        if(genBtn){ genBtn.disabled = false; genBtn.textContent = "生成五幕"; }
+        renderFive();
+      }
+    });
+  }
+  if(candEl){
+    candEl.addEventListener("click", async (ev)=>{
+      const target = ev && ev.target;
+      const adoptBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-op5-act="adopt"]') : null;
+      if(!adoptBtn) return;
+      if(busy) return;
+      if(typeof adoptBtn.getAttribute !== "function") return;
+      const idx = parseInt(String(adoptBtn.getAttribute("data-op5-idx") || ""), 10);
+      let picked = null;
+      try{
+        const okList = RP_OPENINGS5.validFive(fiveCards);
+        for(let i = 0; i < okList.length; i++){
+          const c = okList[i];
+          if(c && Number(c.idx) === idx && c.valid === true && String(c.text || "").trim()){
+            picked = c;
+            break;
+          }
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); picked = null; }
+      if(!picked || !String(picked.text || "").trim()){
+        op5Msg("采用失败：该篇未通过校验或候选已失效，请重新生成");
+        return;
+      }
+      try{
+        const at = genAt || new Date().toISOString();
+        const next = RP_OPENINGS5.addItem(RP_OPENINGS5.load(scope), {
+          title: picked.title || "",
+          label: picked.title || "自创开场",
+          text: String(picked.text || "").trim(),
+          at: at
+        });
+        RP_OPENINGS5.save(scope, next);
+      }catch(e){
+        op5Msg("采用失败：" + ((e && e.message) || e || "未知错误"));
+        return;
+      }
+      refreshLocal();
+      try{
+        if(typeof DETAIL !== "undefined" && DETAIL &&
+           String(DETAIL.runId) === String(runId) && String(DETAIL.name) === String(name) &&
+           typeof renderDetail === "function"){
+          renderDetail();
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      op5Msg("已采用并保存为本地自创开场（出现在卡片开场列表/开场选择器里）");
+    });
+    candEl.addEventListener("click", async (ev)=>{
+      const target = ev && ev.target;
+      const refineBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-op5-act="refine-go"]') : null;
+      if(!refineBtn) return;
+      if(busy) return;
+      if(typeof RP_OPENINGS5 === "undefined" || !RP_OPENINGS5 ||
+         typeof RP_OPENINGS5.buildRefineMessages !== "function" ||
+         typeof RP_OPENINGS5.parseRefined !== "function" ||
+         typeof RP_OPENINGS5.refineCandidate !== "function") return;
+      if(typeof refineBtn.getAttribute !== "function") return;
+      const idx = parseInt(String(refineBtn.getAttribute("data-op5-idx") || ""), 10);
+      let targetCard = null;
+      for(let i = 0; i < fiveCards.length; i++){
+        const c = fiveCards[i];
+        if(c && Number(c.idx) === idx && String(c.text || "").trim()){
+          targetCard = c;
+          break;
+        }
+      }
+      if(!targetCard){
+        op5Msg("细化失败：该篇没有可细化的正文");
+        return;
+      }
+      const note = String(refineNotes[idx] || "").trim();
+      let refineMsgs = null;
+      try{ refineMsgs = RP_OPENINGS5.buildRefineMessages(targetCard.text, note); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); refineMsgs = null; }
+      if(!refineMsgs || !refineMsgs.length){
+        op5Msg("细化失败：该篇没有可细化的正文");
+        return;
+      }
+      if(typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+        op5Msg("细化失败：模型网络模块未加载");
+        return;
+      }
+      const cfg = openings5ResolveCfg();
+      if(!cfg || !cfg.base || !cfg.key || !cfg.model){
+        try{ if(typeof llmNeedCfg === "function") llmNeedCfg("assist"); }catch(e){}
+        op5Msg("还没设置小助手模型，请去设置补地址、Key 和模型");
+        return;
+      }
+      busy = true;
+      refiningIdx = idx;
+      if(genBtn){ genBtn.disabled = true; genBtn.textContent = "细化中…"; }
+      renderFive();
+      op5Msg("正在细化第 " + idx + " 篇…");
+      try{
+        const replyRefine = await RP_NET.complete(cfg, refineMsgs, 0.8, null, {maxTokens:1500});
+        const cleaned = RP_OPENINGS5.parseRefined(replyRefine);
+        fiveCards = RP_OPENINGS5.refineCandidate(fiveCards, idx, cleaned);
+        delete refineNotes[idx];
+        renderFive();
+        op5Msg("已细化第 " + idx + " 篇（未自动保存，点「采用」保存）");
+      }catch(e){
+        op5Msg("细化失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        busy = false;
+        refiningIdx = 0;
+        if(genBtn){ genBtn.disabled = false; genBtn.textContent = "生成五幕"; }
+        renderFive();
+      }
+    });
+    candEl.addEventListener("input", (ev)=>{
+      const target = ev && ev.target;
+      const noteInput = (target && typeof target.closest === "function")
+        ? target.closest("[data-op5-note]") : null;
+      if(!noteInput || typeof noteInput.getAttribute !== "function") return;
+      const idx = parseInt(String(noteInput.getAttribute("data-op5-note") || ""), 10);
+      if(!idx) return;
+      refineNotes[idx] = String(noteInput.value || "");
+    });
+  }
+  if(localEl){
+    localEl.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const delBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-op5-act="delete"]') : null;
+      if(!delBtn || typeof delBtn.getAttribute !== "function") return;
+      const id = String(delBtn.getAttribute("data-op5-id") || "");
+      if(!id) return;
+      try{
+        const next = RP_OPENINGS5.removeItem(RP_OPENINGS5.load(scope), id);
+        RP_OPENINGS5.save(scope, next);
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      refreshLocal();
+      op5Msg("已删除本地自创开场");
+    });
+  }
+  const firstBtn = overlay.querySelector("#op5Gen");
+  if(firstBtn && typeof firstBtn.focus === "function"){
+    try{ firstBtn.focus(); }catch(e){}
+  }
 };
 
 /* 取卡片全量对象（RP.findCard 对导入/自创卡会裁剪字段，只读视图/导出用全量） */
@@ -4406,6 +4974,7 @@ const _dock = DETAIL.tab === "info" ? "" : `<div class="ctadock"><button class="
 view.innerHTML = charHeroHTML(runId, nm, card, run) + `
 <div class="dtabs" role="tablist" aria-label="角色资料分区">` + tabs.map(t=>`<button class="dtab${DETAIL.tab===t[0]?" on":""}" role="tab" aria-selected="${DETAIL.tab===t[0]?"true":"false"}" onclick="charTab('${jq(t[0])}')">${t[1]}</button>`).join("") + `</div>
 ${body}${_dock}<div style="height:40px"></div>`;
+try{ openings5BindEntry(runId, nm, card); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* v41: tab 条可横滑，当前 tab 滚进可视区（只动 tab 条自身，不动页面） */
 try{ const _on = view.querySelector(".dtab.on"), _bar = view.querySelector(".dtabs");
   if(_on && _bar && _bar.scrollWidth > _bar.clientWidth) _bar.scrollLeft = Math.max(0, _on.offsetLeft - _bar.offsetLeft - 16); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

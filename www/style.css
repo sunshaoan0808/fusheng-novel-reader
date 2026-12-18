@@ -3124,3 +3124,21 @@ body.has-bgm-mini #tobottom{ bottom:calc(var(--chatbar-fixed-h,116px) + env(safe
 .tface-empty{ color:var(--ink-dim); font-size:calc(13px * var(--fs)); padding:8px 0; }
 .tface-tag{ font-size:calc(11px * var(--fs)); color:var(--gold-soft); border:1px solid var(--gold-a16); border-radius:var(--r-badge); padding:0 4px; }
 .tface-opt{ display:flex; align-items:center; gap:6px; }
+
+/* ===== 角色卡五幕开场工作室（RP_OPENINGS5，2026-12-19） ===== */
+.op5-viewer{ z-index:calc(var(--z-modal) + 5); }
+.op5-box{ max-width:560px; max-height:92vh; overflow:auto; }
+.op5-head{ gap:10px; }
+.op5-head span{ flex:1; min-width:0; word-break:break-word; }
+.op5-close{ min-width:36px; min-height:36px; }
+.op5-dir-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+.op5-dir-chip{ border:1px solid var(--line); border-radius:var(--r-full); padding:4px 10px; font-size:calc(12px * var(--fs)); color:var(--ink-dim); background:var(--card2); }
+.op5-dir-chip.on{ border-color:var(--gold-deep); color:var(--gold-soft); background:var(--gold-a12); }
+.op5-card{ margin-top:8px; }
+.op5-sum{ cursor:pointer; font-size:calc(13px * var(--fs)); color:var(--gold-soft); }
+.op5-text{ white-space:pre-wrap; word-break:break-word; line-height:1.7; }
+.op5-bad{ color:var(--red); font-size:calc(11px * var(--fs)); }
+.op5-invalid{ margin:4px 0 6px; }
+.op5-refine{ margin-top:6px; }
+.op5-local-item .meta{ word-break:break-word; line-height:1.5; }
+.op5-entry-row{ margin-top:8px; }
