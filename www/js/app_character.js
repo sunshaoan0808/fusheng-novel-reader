@@ -3182,7 +3182,8 @@ window.openCardArchive = (runId, nm)=>{
     return;
   }
   const f = card.fields || {};
-  let h = `<button class="back" onclick="archiveBack()">${icon("back")} 返回</button>`;
+  let h = `<button class="back" onclick="archiveBack()">${icon("back")} 返回</button>`
+    + `<div class="btnrow"><button class="btn ghost" onclick="openBgmPanel()">🎵 背景音乐</button></div>`;
 
   /* 1. 设定正文: 复用 RP_PROMPT.renderFields + LAYERS(与落地页「档案」同一套渲染器) */
   const groups = [["identity","身份"],["core","内核"],["speech","说话方式"],["appearance","外貌与举止"],["background","背景"]];

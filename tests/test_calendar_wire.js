@@ -12,7 +12,7 @@ t("index 加载 rp/calendar.js", scripts.includes("rp/calendar.js"));
 t("rp/calendar.js 紧跟 rp/ledger.js",
   scripts.includes("rp/ledger.js")
   && scripts.indexOf("rp/calendar.js") === scripts.indexOf("rp/ledger.js") + 1);
-t("index 静态脚本数 <= 190（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js）", scripts.length <= 190);
+t("index 静态脚本数 <= 192（同步 +rp/selfcheck.js / +rp/lines.js / +rp/blobstore.js / +rp/imgstore.js / +rp/space.js / +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm.js +js/app_bgm.js）", scripts.length <= 192);
 
 function mkCtx(withVars){
   const store = new Map();

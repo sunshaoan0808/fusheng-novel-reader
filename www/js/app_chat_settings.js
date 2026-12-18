@@ -968,6 +968,7 @@ window.showChatSettings = ()=>{
         ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="btn" onclick="RP_EPISTEMIC.show()">认知图</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
+        <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="openBgmPanel()">🎵 背景音乐</button>
       </div>
     </div>
 
