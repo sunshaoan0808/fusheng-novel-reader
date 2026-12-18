@@ -8,12 +8,6 @@
      禁远程脚本 / object / iframe / worker。connect-src 放宽到 https:/http:，因为 API 地址由用户自配（含局域网 http 模型）。 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' data: blob: https: http:; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'">
 <title>浮生</title>
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="rp/soul_warm.css">
-<link rel="stylesheet" href="ui42.css">
-<link rel="stylesheet" href="study.css">
-<link rel="stylesheet" href="world.css">
-<link rel="stylesheet" href="motion.css">
 <!-- 字体预加载（PF-2 2026-12-13）：只预载「当前字体组」真正要用的 common 子集。
      原先固定预载思源宋 600 + 文楷 400 = 4.95MB，默认组用户白背 3.26MB 用不到的文楷。
      现在按 nd_fontset_v1 选 1–2 个文件；切组由 applyFont 后重进/刷新生效，其余靠 warmFonts 进场等。 -->
@@ -38,13 +32,6 @@
 </script>
 <script src="rp/motion.js"></script>
 <script src="rp/theme.js"></script>
-<script src="rp/securekey.js"></script>
-<script src="rp/escutil.js"></script>
-<script src="rp/varblock.js"></script>
-<script src="rp/vars.js"></script>
-<script src="rp/fileio.js"></script>
-<script src="rp/lazy.js"></script>
-<script src="rp/original_store.js"></script>
 <script>
 try{ RP_THEME.init(); }catch(e){}
 /* P0-28：字号倍率在样式解析前就得落到根元素上（app.js 里的 applyFontScale 兜底重放）。
@@ -52,6 +39,13 @@ try{ RP_THEME.init(); }catch(e){}
 try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
       document.documentElement.style.setProperty("--fs", String([0.9,1,1.15,1.3].indexOf(_fsv)>=0?_fsv:1) /* 档位与 app_prefs FONT_SCALES 同步（2026-12-04 补小档） */); }catch(e){}
 </script>
+<!-- Appearance runs before blocking CSS; data prerequisites follow the real navigation DOM. -->
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="rp/soul_warm.css">
+<link rel="stylesheet" href="ui42.css">
+<link rel="stylesheet" href="study.css">
+<link rel="stylesheet" href="world.css">
+<link rel="stylesheet" href="motion.css">
 </head>
 <body>
 <div id="app">
@@ -73,6 +67,13 @@ try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
     <button data-nav="me" data-ico="user">我的</button>
   </nav>
 </div>
+<script src="rp/securekey.js"></script>
+<script src="rp/escutil.js"></script>
+<script src="rp/varblock.js"></script>
+<script src="rp/vars.js"></script>
+<script src="rp/fileio.js"></script>
+<script src="rp/lazy.js"></script>
+<script src="rp/original_store.js"></script>
 <script src="icons.js"></script>
 <script>/* v40 UI：底栏图标 + 文字（图标由 data-ico 指定，复用 icons.js）。
  * 提前到 data.js 之前执行（aibox P1）: 原先排在几个大数据文件之后, 冷启动首屏先出
