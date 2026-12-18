@@ -435,6 +435,35 @@ t("#4 目标已被并发删除时不复活旧档", g5.length === 0);
 t("#4 目标已删有提示", toasts.some(x=>x.indexOf("存档已不存在") >= 0));
 ctx.uiPrompt = async ()=>"测试存档";
 
+/* ===== 打磨#6: restoreSaveTrav 吞写失败仍报成功→半状态读档 =====
+ * 旧代码 try 包住蓝图+世界状态两步写,saveState 抛错被吞、返回 ok:true,
+ * loadSaveSlot 继续覆盖聊天记录:蓝图已回退而世界状态留在未来,用户被告知成功。 */
+const prWrites = [], wsWrites = [];
+let wsFail = false;
+ctx.RP_PLOTRUN = {
+  load: (id)=>({id: id, node: "未来节点"}),
+  save: (p)=>{ prWrites.push(JSON.stringify(p)); },
+  reset: ()=>{ prWrites.push("RESET"); },
+};
+ctx.RP_TRAVERSE = {
+  get: ()=>({plotrunId: "pr1"}),
+  getState: ()=>({day: 9, inv: "未来背包"}),
+  saveState: (id, st)=>{ if(wsFail) throw new Error("quota"); wsWrites.push(JSON.stringify(st)); },
+  defaultState: ()=>({day: 1}),
+};
+const travModeSave = {trav: {plotrunId: "pr1", plotrun: {id: "pr1", node: "存档节点"}, ws: {day: 2}}};
+const CHAT0 = {mode: ctx.CHAT.mode, runId: ctx.CHAT.runId, name: ctx.CHAT.name};
+ctx.CHAT.mode = "traverse"; ctx.CHAT.travId = "t1";
+prWrites.length = 0; wsWrites.length = 0; wsFail = false;
+let r6 = E("restoreSaveTrav(" + JSON.stringify(travModeSave) + ")");
+t("#6 两步都成功时 ok:true 且各写一次", r6.ok === true && prWrites.length === 1 && wsWrites.length === 1);
+prWrites.length = 0; wsWrites.length = 0; wsFail = true;
+r6 = E("restoreSaveTrav(" + JSON.stringify(travModeSave) + ")");
+t("#6 世界状态写失败必须报 ok:false(旧:吞错报成功)", r6.ok === false);
+t("#6 已写的蓝图必须按原值回滚", prWrites.length === 2 && JSON.parse(prWrites[1]).node === "未来节点");
+ctx.CHAT.mode = CHAT0.mode; ctx.CHAT.travId = undefined;
+delete ctx.RP_PLOTRUN; delete ctx.RP_TRAVERSE;
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }

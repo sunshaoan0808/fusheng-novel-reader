@@ -207,18 +207,39 @@ function restoreSaveTrav(s){
   let wlr = {ok: true, skipped: "legacy"};
   if(s.trav && s.trav.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(s.trav.wl);
   if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
+  /* 打磨#6: 旧版 try 包住两步写、saveState 抛错被吞仍返回 ok:true →
+   * loadSaveSlot 照常覆盖聊天记录,蓝图已回退而世界状态留在未来(半状态假成功)。
+   * 现在分步取原值底,任一步失败→回滚已写步骤并报 ok:false(调用方中止读档)。 */
+  let prId = null, prBefore = null, prHasBefore = false, prWritten = false, wsWritten = false;
+  let wsBefore = null, wsHasBefore = false;
   try{
     const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
-    const prId = (t && t.plotrunId) || (s.trav && s.trav.plotrunId) || null;
+    prId = (t && t.plotrunId) || (s.trav && s.trav.plotrunId) || null;
     if(typeof RP_PLOTRUN !== "undefined" && prId){
+      if(RP_PLOTRUN.load){ prBefore = cloneSnap(RP_PLOTRUN.load(prId)); prHasBefore = true; }
       if(s.trav && s.trav.plotrun && s.trav.plotrun.id) RP_PLOTRUN.save(cloneSnap(s.trav.plotrun));
       else if(RP_PLOTRUN.reset) RP_PLOTRUN.reset(prId); /* 老存档无蓝图快照: 清掉后期进度，绝不用未来节点配早期历史 */
+      prWritten = true;
     }
     if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState){
+      if(RP_TRAVERSE.getState){ wsBefore = cloneSnap(RP_TRAVERSE.getState(CHAT.travId)); wsHasBefore = true; }
       if(s.trav && s.trav.ws) RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(s.trav.ws));
       else if(RP_TRAVERSE.defaultState) RP_TRAVERSE.saveState(CHAT.travId, RP_TRAVERSE.defaultState());
+      wsWritten = true;
     }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    /* 逆序回滚已落盘的步骤;回滚自身再失败只记日志,如实报 ok:false */
+    try{
+      if(wsWritten && wsHasBefore && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState)
+        RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(wsBefore));
+      if(prWritten && prId && typeof RP_PLOTRUN !== "undefined"){
+        if(prHasBefore && prBefore && prBefore.id) RP_PLOTRUN.save(cloneSnap(prBefore));
+        else if(RP_PLOTRUN.reset) RP_PLOTRUN.reset(prId);
+      }
+    }catch(e2){ console.warn('[fusheng] restoreSaveTrav rollback failed', e2 && e2.message || e2); }
+    return {ok: false, err: e && e.message || String(e)};
+  }
   return {ok: true, wl: wlr};
 }
 /* 存档树: parentId 指向存在的存档才算父子, 否则按根节点平铺(兼容旧存档) */
