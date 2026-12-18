@@ -1,5 +1,4 @@
 /* Compare actual first-screen chrome and ready home against an exact baseline. */
-import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 process.env.PLAYWRIGHT_BROWSERS_PATH ||= process.env.HOME + '/workspace/pw-browsers';
@@ -14,6 +13,7 @@ async function serve(dir) {
     proc.stdout.on('data', d => { const m = /port (\d+)/.exec(String(d)); if (m) resolve('http://127.0.0.1:' + m[1] + '/index.html'); });
   });
 }
+const { chromium } = await import('playwright');
 const browser = await chromium.launch();
 try {
   const urls = [await serve(baseline), await serve('www')];
@@ -35,7 +35,7 @@ try {
       await page.evaluate(() => document.fonts.ready);
       const snapshot = () => page.evaluate(() => {
         const props = ['display', 'position', 'height', 'width', 'padding', 'margin', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'color', 'backgroundColor', 'borderRadius', 'gap', 'alignItems'];
-        return [...document.querySelectorAll('html,body,#app,#topbar,#topbar *,#mainnav,#mainnav *')].map(e => {
+        return [...document.querySelectorAll('html,body,#app,#topbar,#topbar *,#mainnav,#mainnav *,#view,#view *')].map(e => {
           const s = getComputedStyle(e), r = e.getBoundingClientRect();
           return { tag: e.tagName, id: e.id, rect: [r.x, r.y, r.width, r.height], style: Object.fromEntries(props.map(p => [p, s[p]])) };
         });
@@ -43,11 +43,11 @@ try {
       const chrome = await snapshot(); release();
       await page.waitForFunction(() => document.getElementById('view').children.length > 0);
       await page.evaluate(() => document.fonts.ready);
-      results.push({ chrome, home: await page.locator('#view').textContent(), nodes: await page.locator('#view *').count() });
+      results.push({ chrome, home: await page.locator('#view').textContent(), nodes: await page.locator('#view *').count(), readyGeometry: await snapshot() });
       assert.deepEqual(errors, []); await ctx.close();
     }
     assert.deepEqual(results[1], results[0], theme + ' ' + scale + ' baseline/final visual chrome and genuine home');
     console.log('PASS baseline/final', theme, scale);
   }
 } finally { await browser.close(); servers.forEach(p => p.kill()); }
-console.log('perf-fcp e2e: 6 baseline/final geometry/style/content cases passed');
+console.log('perf-fcp e2e: 6 baseline/final first-paint and ready-home geometry/style/content cases passed');
