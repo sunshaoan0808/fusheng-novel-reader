@@ -214,6 +214,28 @@ t("buildMessages 纯函数不改 opts",
     T.buildMessages("需求", "资料", opts);
     return JSON.stringify(opts) === before;
   })());
+t("buildMessages opts.variant 追加候选差异化短句且不改 opts",
+  (() => {
+    const opts = {style: "短句", variant: 2};
+    const before = JSON.stringify(opts);
+    const m = T.buildMessages("需求", "资料", opts);
+    return m[0].content.includes("换一种展开方式，避免与其它候选雷同")
+      && JSON.stringify(opts) === before;
+  })());
+t("buildMessages 无 variant 时保持单候选旧输出不变",
+  (() => {
+    const a = T.buildMessages("需求", "资料", {style: "短句"});
+    const b = T.buildMessages("需求", "资料", {style: "短句", variant: 0});
+    return a[0].content === b[0].content
+      && !a[0].content.includes("候选差异化");
+  })());
+t("buildMessages variant 为 false/空串不追加",
+  (() => {
+    const base = T.buildMessages("需求", "", {}).toString();
+    const f = T.buildMessages("需求", "", {variant: false});
+    const e = T.buildMessages("需求", "", {variant: ""});
+    return base === f.toString() && !e[0].content.includes("候选差异化");
+  })());
 
 /* ---------- 4. makePiece / addPiece / removePiece / normalizeState ---------- */
 const piece = T.makePiece({title: "  自定义  ", prompt: "  需求文本  ", content: "  正文内容  ", at: "t1"});
@@ -286,6 +308,93 @@ t("normalizeState 超过 60 条截尾保留最新",
       Array.from({length: 65}, (_, i) => ({id: "T" + (i + 1), prompt: "p" + i, content: "c" + i, at: "t" + i}))});
     return st.items.length === 60 && st.items[0].id === "T6"
       && st.items[59].id === "T65";
+  })());
+
+/* ---------- 4b. 候选纯函数 ---------- */
+t("导出 CANDIDATE_COUNT 含 1/2/3 与候选函数",
+  Array.isArray(T.CANDIDATE_COUNT)
+  && T.CANDIDATE_COUNT.join(",") === "1,2,3"
+  && typeof T.normalizeCandidateCount === "function"
+  && typeof T.makeCandidates === "function"
+  && typeof T.pickCandidate === "function");
+t("normalizeCandidateCount 默认 1",
+  T.normalizeCandidateCount(undefined) === 1
+  && T.normalizeCandidateCount(null) === 1
+  && T.normalizeCandidateCount("") === 1
+  && T.normalizeCandidateCount("abc") === 1
+  && T.normalizeCandidateCount(NaN) === 1);
+t("normalizeCandidateCount clamp 1..3",
+  T.normalizeCandidateCount(0) === 1
+  && T.normalizeCandidateCount(-9) === 1
+  && T.normalizeCandidateCount(1) === 1
+  && T.normalizeCandidateCount(2) === 2
+  && T.normalizeCandidateCount(3) === 3
+  && T.normalizeCandidateCount(9) === 3);
+t("normalizeCandidateCount 解析字符串与小数",
+  T.normalizeCandidateCount("2") === 2
+  && T.normalizeCandidateCount("3") === 3
+  && T.normalizeCandidateCount(" 2 ") === 2
+  && T.normalizeCandidateCount(2.9) === 2);
+const rawCands = [
+  {title: "甲", content: "  第一版正文  "},
+  "  第二版正文  ",
+  {title: "坏", content: "", error: "超时"},
+  {title: "空", content: "   "},
+  {content: "(空回复)"},
+  {content: "被否", ok: false}
+];
+const rawCandsSnapshot = JSON.stringify(rawCands);
+const cands = T.makeCandidates(rawCands, "  雨夜重逢的需求  ", "2026-12-18T01:02:03.000Z");
+t("makeCandidates 过滤空/失败/ok:false 且接受字符串",
+  cands.length === 2
+  && cands[0].content === "第一版正文"
+  && cands[1].content === "第二版正文");
+t("makeCandidates 输出 idx/title/content/ok/error 与默认标题",
+  cands[0].idx === 1 && cands[1].idx === 2
+  && cands[0].title === "甲"
+  && cands[1].title === "雨夜重逢的需求"
+  && cands.every(c => c.ok === true && c.error === ""));
+t("makeCandidates 带 prompt 与 at 且不含落盘 id 字段",
+  cands.every(c => c.prompt === "雨夜重逢的需求" && c.at === "2026-12-18T01:02:03.000Z")
+  && cands.every(c => !Object.prototype.hasOwnProperty.call(c, "id")));
+t("makeCandidates 全失败或空输入返回 []",
+  T.makeCandidates([], "需求", "t").length === 0
+  && T.makeCandidates([null, "", {error: "x"}, {content: "  "}], "需求", "t").length === 0
+  && T.makeCandidates(null, "需求", "t").length === 0);
+t("makeCandidates 不改入参 results",
+  JSON.stringify(rawCands) === rawCandsSnapshot);
+t("pickCandidate 按 idx 返回 title/prompt/content",
+  (() => {
+    const picked = T.pickCandidate(cands, 2);
+    return !!picked
+      && picked.title === "雨夜重逢的需求"
+      && picked.prompt === "雨夜重逢的需求"
+      && picked.content === "第二版正文"
+      && Object.keys(picked).sort().join(",") === "content,prompt,title";
+  })());
+t("pickCandidate 不改输入候选数组",
+  (() => {
+    const before = JSON.stringify(cands);
+    T.pickCandidate(cands, 1);
+    return JSON.stringify(cands) === before;
+  })());
+t("pickCandidate 越界/非法/失败候选返回 null",
+  T.pickCandidate(cands, 99) === null
+  && T.pickCandidate(cands, null) === null
+  && T.pickCandidate(cands, "x") === null
+  && T.pickCandidate(null, 1) === null
+  && T.pickCandidate([{idx: 1, content: "x", ok: false}], 1) === null);
+t("makeCandidates + pickCandidate 供 addPiece 只落选中一版",
+  (() => {
+    const picked = T.pickCandidate(cands, 1);
+    const st = T.addPiece(T.emptyState(), {
+      title: picked.title, prompt: picked.prompt, content: picked.content,
+      at: cands[0].at
+    });
+    return st.items.length === 1
+      && st.items[0].title === "甲"
+      && st.items[0].content === "第一版正文"
+      && st.items[0].at === "2026-12-18T01:02:03.000Z";
   })());
 
 /* ---------- 5. 静态接线与脚本数 ---------- */
@@ -375,6 +484,47 @@ t("面板不写 saveHist/getHist/localStorage/主线存储",
   && !/setLore|saveLore|RP_LOREBOOK\.save/.test(panelBlock + archiveBlock));
 t("清空小剧场有 window.confirm 二次确认",
   /window\.confirm\(/.test(panelBlock) && panelBlock.includes("清空"));
+t("面板有候选数 select（1/2/3）与标签订阅保存",
+  archiveBlock.includes('id="theaterCandCount"')
+  && archiveBlock.includes('<option value="1" selected>1</option>')
+  && archiveBlock.includes('<option value="2">2</option>')
+  && archiveBlock.includes('<option value="3">3</option>')
+  && archiveBlock.includes("候选数")
+  && panelBlock.includes("nd_rp_theater_cfg_v1")
+  && panelBlock.includes("theaterCandCfgLoad")
+  && panelBlock.includes("theaterCandCfgSave")
+  && panelBlock.includes('addEventListener("change"')
+  && panelBlock.includes("normalizeCandidateCount"));
+t("面板多候选生成/loading/失败原因/换一版",
+  panelBlock.includes("生成候选 ")
+  && panelBlock.includes('labels.join("/")')
+  && panelBlock.includes("RP_THEATER.makeCandidates(")
+  && panelBlock.includes("模型返回为空")
+  && panelBlock.includes("换一版")
+  && archiveBlock.includes('id="theaterReroll"')
+  && archiveBlock.includes('data-theater-act="reroll"')
+  && panelBlock.includes('send(true)'));
+t("面板候选卡片/采用按钮走 esc 并调用 pickCandidate+addPiece",
+  archiveBlock.includes('id="theaterCandList"')
+  && panelBlock.includes("采用这版")
+  && panelBlock.includes('data-theater-act="adopt"')
+  && panelBlock.includes("RP_THEATER.pickCandidate(")
+  && panelBlock.includes("RP_THEATER.addPiece(")
+  && panelBlock.includes("theaterPanelRefresh(runId, nm, card, scope);")
+  && (() => {
+    const a = panelBlock.indexOf("function theaterCandListHTML");
+    const b = panelBlock.indexOf("function theaterPanelMsg", a);
+    const fn = a >= 0 && b > a ? panelBlock.slice(a, b) : "";
+    return fn.includes("esc(String(c.idx))")
+      && fn.includes("esc(c.title || \"\")")
+      && fn.includes("esc(content)")
+      && fn.includes("esc(f.error || \"未知错误\")");
+  })());
+t("面板不写聊天历史/主线且无新内联事件",
+  !/\b(?:saveHist|getHist|setHist)\s*\(/.test(panelBlock + archiveBlock)
+  && !/localStorage\.setItem\(/.test(panelBlock + archiveBlock)
+  && !/\bon(?:click|change|input|mouseover|blur|focus|keyup)\s*=\s*["']/.test(panelBlock + archiveBlock)
+  && panelBlock.includes('addEventListener("click"'));
 
 if (prevLS === undefined) delete globalThis.localStorage;
 else globalThis.localStorage = prevLS;

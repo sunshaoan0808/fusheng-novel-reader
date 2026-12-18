@@ -179,9 +179,7 @@
     var style = (opts && typeof opts === "object")
       ? _truncate(_trim(opts.style), MAX_STYLE) : "";
     if(style) system += "\n\n【风格要求】\n" + style;
-    var hasVariant = !!(opts && typeof opts === "object"
-      && opts.variant !== undefined && opts.variant !== null
-      && opts.variant !== "" && opts.variant !== false);
+    var hasVariant = !!(opts && typeof opts === "object" && opts.variant);
     if(hasVariant) system += "\n\n【候选差异化】\n" + VARIANT_HINT;
     return [
       {role: "system", content: system},
