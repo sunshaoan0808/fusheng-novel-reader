@@ -137,7 +137,7 @@ API：
 已完成（截至 2026-12-18）：
 - 1-4：RP_OUTLINE（模块+prompt+档案页+AI 生成候选）、RP_LEDGER（模块+prompt+档案页）、RP_CALENDAR（模块+prompt+档案页）
 - 5：RP_RULES（模块+prompt 三段注入+档案页规则/资料方案/角色绑定/快捷指令+发送时 once 消费）
-- 6：RP_SELFCHECK（模块+默认 off+inline 模式+separate 独立调用模式 prompt 注入/答案注入/档案页设置；上一轮复盘仍未接，留作可选后续）
+- 6：RP_SELFCHECK（模块+默认 off+inline 模式+separate 独立调用模式 prompt 注入/答案注入/档案页设置；上一轮复盘已接 separate：一次调用先复盘后自检、issues 勾选为下一轮修复方向）
 - 7：RP_BLOBSTORE + RP_IMGSTORE（索引/快照底座，场景图/定格图存 ref、旧 dataURL 兼容与读取迁移）
 - 8：RP_LINES（模块+prompt+档案页）、RP_SPACE「间」只读局外聊天、RP_THEATER「棱」独立小剧场（均已在档案页开放）
 
@@ -147,3 +147,22 @@ API：
 - RP_DARKLINES：最多 3 条暗线、四档状态、按名回执、truth 默认隐藏
 - prompt 增 `event_track` / `darklines` 段，档案页增 GM 调度台与暗线池面板（池启停/事件增删/暗线编辑）
 - 最终状态：主线 `999d571`；功能分支 `feat/st-regex-compat`（含全部功能，未合 `main`）；beta v950034
+
+## 第三批参考（兔子镜小剧场 · 仅生图思路）
+许可证：兔子镜为有限个人使用许可证，禁止搬运/改写/提取代码与提示词；只按产品思路独立实现，未复制源码。
+- RP_IMGLOOK：人物条件特征门控（眼镜/兽耳/尾巴/角/翅膀/獠牙/异瞳，always/conditional/触发词；场景未写到不画）、双人身高关系（只写方向不编差距、避免高马尾/高跟鞋/工资误判、只对在场双方生效）、按聊天+人物「以后不画」排除与恢复
+- 场景生图接线：手动浮层与自动配图 buildPrompt 追加特征/身高约束；浮层「生图特征（以后不画）」chips；用户改过的提示词存 `scene.imgPrompt` 重开/再画保留
+- 验收：`test_imglook` 133 pass、`test_imgwire` 48 pass、`npm test` 489/489；HEAD `db82787`
+
+## 第四批参考（Rainday 段评/悬浮面板，候选）
+来源：Rainday1.5.json（晋江段评 1.5，ST 脚本，220KB）、Rainday_7.8_.zip（悬浮面板 7.8，3.7MB + 音乐服务安装脚本）；仅参考机制，不复制源码/提示词、不运行 shell。
+- **P0 候选：RP_PCOMMENTS 晋江段评式段落评论**
+  - 同次正文响应附加隐藏 JSON 数据块（`<rdpc-data>` 风格，可另定浮生格式），不增加额外 API
+  - 字段：quote（12–40 字锚点）/occurrence/heat/comments[{name,text,likes,downvotes,replies[]}]
+  - 解析后从显示正文剥离，段落旁标记，点开面板看主评/楼中楼；按消息存储，不写历史正文
+  - 提示词机制（自己重写）：只允许「读到该自然段末尾」的读者认知（防剧透）；读者口吻与接龙；数量范围（段评 3–6、每处主评 2–5、楼中楼 2–7 可调）；可选表情包
+  - 配置：开关、密度、主题（晋江/自动/蓝/粉/绿/日/夜/玻璃/自定义）、标记大小、面板缩放位置
+  - 验收：纯解析/锚定/剥离/数量范围/XSS 测试；默认关
+- P1 候选：小手机语音/转账/心声气泡（聊天 UI 彩蛋；不引入音乐服务/网易云）
+- 明确不做：悬浮面板 7.8 音乐中心（需 Termux 服务端/网易云登录，不适合 APK）、远程脚本、直接搬 ST DOM/CSS
+- 状态：待派单（先确认是否做 P0）
