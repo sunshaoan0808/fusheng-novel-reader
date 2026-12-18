@@ -701,6 +701,7 @@ body.chatmode #chatlog{ min-height:0; padding-bottom:calc(var(--chatbar-fixed-h,
  * 压到天青等浅色壁纸上就成了上下两条黑灰遮挡带 —— 罩是固定层, 文字滚动时
  * 从带子底下过, 遮挡感最强。浅色 5 套主题换浅色托底: 给顶栏/输入栏托底的
  * 目的不变, 极性反过来(米白罩, 强度同步收一档)。 */
+html[data-theme="suzhou"] .chatbg .bgshade,
 html[data-theme="xuanzhi"] .chatbg .bgshade,
 html[data-theme="qingci"] .chatbg .bgshade,
 html[data-theme="tianqing"] .chatbg .bgshade,
@@ -732,6 +733,7 @@ body[data-dimstate="sheet"] .chatbg .bglayer{ filter:brightness(.65) saturate(.8
 }
 /* 浅色主题反向(与上方 .bgshade 浅色修正同口径的 5 套): 罩改米白托底,
  * 不在浅色底上压出黑带 */
+html[data-theme="suzhou"] .chatbg::before,
 html[data-theme="xuanzhi"] .chatbg::before,
 html[data-theme="qingci"] .chatbg::before,
 html[data-theme="tianqing"] .chatbg::before,
@@ -750,6 +752,7 @@ body.chatmode.bars-light .bubble{
   text-shadow:0 1px 3px rgba(255,253,245,.75), 0 0 12px rgba(255,253,245,.5);
 }
 /* 浅色主题下气泡实底是浅色, 深色晕不匹配: 随主题换米白晕（aibox P1, 与 bars-light 同值） */
+html[data-theme="suzhou"] body.chatmode .bubble,
 html[data-theme="xuanzhi"] body.chatmode .bubble,
 html[data-theme="qingci"] body.chatmode .bubble,
 html[data-theme="tianqing"] body.chatmode .bubble,
@@ -769,7 +772,7 @@ html[data-theme="qiuxiang"] body.chatmode .bubble{
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.45 0 0 0 0 0.35 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 /* 浅色主题下质感层收一档, 免得压字 */
-html[data-theme="xuanzhi"] .chatbg::after, html[data-theme="qingci"] .chatbg::after,
+html[data-theme="suzhou"] .chatbg::after, html[data-theme="xuanzhi"] .chatbg::after, html[data-theme="qingci"] .chatbg::after,
 html[data-theme="tianqing"] .chatbg::after, html[data-theme="taoyao"] .chatbg::after,
 html[data-theme="qiuxiang"] .chatbg::after{ opacity:.38; }
 /* 顶栏并进纸面（2026-12-04 用户点评后拍板）：旧版底色是壁纸采样色/写死深色
@@ -795,6 +798,7 @@ body.chatmode.immersive .chatbg .bgshade{
     rgba(6,5,4,0) 62%, rgba(6,5,4,.30) 84%, rgba(6,5,4,.72) 100%);
 }
 /* 浅色主题的沉浸遮罩（aibox P1）：权重须压过上面的深色沉浸规则，极性随浅色托底、强度收一档 */
+html[data-theme="suzhou"] body.chatmode.immersive .chatbg .bgshade,
 html[data-theme="xuanzhi"] body.chatmode.immersive .chatbg .bgshade,
 html[data-theme="qingci"] body.chatmode.immersive .chatbg .bgshade,
 html[data-theme="tianqing"] body.chatmode.immersive .chatbg .bgshade,
@@ -1796,11 +1800,15 @@ html[data-theme="qingci"]{ --simbar-bg:#33473a; }
 html[data-theme="tianqing"]{ --simbar-bg:#2f4553; }
 html[data-theme="taoyao"]{ --simbar-bg:#54302a; }
 html[data-theme="qiuxiang"]{ --simbar-bg:#4d4520; }
+html[data-theme="suzhou"]{ --simbar-bg:#2b3445; }
 /* 2026-12-16 新增夜间皮肤：世界条底色跟随各自色相，不再一律暖褐 */
 html[data-theme="qingming"]{ --simbar-bg:#1a2745; }
 html[data-theme="zhuying"]{ --simbar-bg:#17301f; }
 html[data-theme="ziwei"]{ --simbar-bg:#261b4d; }
 html[data-theme="xuanmo"]{ --simbar-bg:#1c1c1f; }
+html[data-theme="nixiao"]{ --simbar-bg:#0f172b; }
+html[data-theme="xiuchen"]{ --simbar-bg:#241c15; }
+html[data-theme="tieqiong"]{ --simbar-bg:#172230; }
 .simbar .simchip{flex:none}
 /* 兜底：即使 JS 量高为 0，沉浸式下世界条本身也必须移出视口 */
 body.chatmode.immersive #simbar{ transform:translateY(-105%); }
