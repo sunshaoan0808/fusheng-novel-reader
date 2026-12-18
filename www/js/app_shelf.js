@@ -318,7 +318,8 @@ function bindEdgeFade(el, snap){
 window.bindEdgeFade = bindEdgeFade;
 window.refreshEdgeFades = (root)=>{
   (root||document).querySelectorAll("[data-xfade]").forEach(el=>{
-    if(el.__edgeFadeUpdate) el.__edgeFadeUpdate();
+    if(!el.__edgeFadeBound) bindEdgeFade(el, false);
+    else if(el.__edgeFadeUpdate) el.__edgeFadeUpdate();
   });
 };
 bindEdgeFade(tabs, true);   /* #tabs：6 个标签在 360px 下放不下，"更多"被硬切 */

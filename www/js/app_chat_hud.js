@@ -85,6 +85,7 @@ function renderSimBar(){
   if(!bar){
     bar = document.createElement("div");
     bar.id = "simbar"; bar.className = "simbar";
+    bar.setAttribute("data-xfade", "");
     bar.title = "世界模拟：点我调整时间/天气/地点";
     bar.addEventListener("click", ()=>simEditor());
     head.parentNode.insertBefore(bar, head.nextSibling);
@@ -108,6 +109,7 @@ function renderSimBar(){
   var stageChip = "";
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.stageHTML) stageChip = RP_WIRING.stageHTML(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   bar.innerHTML = RP_WORLDSIM.briefHTML(simChatKey(), simHint()) + dirChip + portChip + stageChip + `<span class="simgo">›</span>`;
+  try{ if(typeof bindEdgeFade === "function") bindEdgeFade(bar, false); if(bar.__edgeFadeUpdate) bar.__edgeFadeUpdate(); }catch(e){}
 }
 /* 入戏横幅（2026-11-25 ScenePlay 打包）：开启时在模拟条下方挂一条
  * 场景横幅（当前场景 brief + 模式说明）。迟创建元素自管显隐：

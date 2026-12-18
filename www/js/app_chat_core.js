@@ -891,7 +891,7 @@ ${!cfg.key?`<div class="hint hint-cta" style="margin:8px 12px 0"><span class="hi
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
 <div id="chatlog" aria-label="聊天记录"></div>
-<div id="scenbar" class="scenbar"></div>
+<div id="scenbar" class="scenbar" data-xfade></div>
 <div class="chatbar">${chatbarInner(STREAMING)}</div>
 </div>
 <div class="scrim" id="scrim" onclick="toggleDrawer(false)"></div>
@@ -938,6 +938,7 @@ try{ if(typeof quickCfgRestoreDraft === "function") quickCfgRestoreDraft(); }cat
 mountChatModelEntry();
 attachHeadHide(); /* 先定栏位显隐再渲染：栏位后藏会改变日志可视高度、把已吸底的滚动钳走一截（进场跳一下） */
 renderScenChips();
+try{ const _sb = document.getElementById("scenbar"); if(_sb && typeof bindEdgeFade === "function") bindEdgeFade(_sb, false); }catch(e){}
 renderChat();
 try{ if(typeof ambientOnOpen === "function") ambientOnOpen(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 三期：离线摘要 + NPC 主动消息门控检查 */
 paintChatBg();

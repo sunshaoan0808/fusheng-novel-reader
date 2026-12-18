@@ -17,7 +17,7 @@ return `<div class="album-compact"><span class="album-compact-t">${icon("books",
 let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
 + `<button class="btn ghost sm" style="margin-left:4px" onclick="document.getElementById('albumFile').click()">导入</button></h2>`;
 h += fileIn;
-h += `<div class="rail">`;
+h += `<div class="rail" data-xfade>`;
 h += albums.map(a=>{
 const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
@@ -143,7 +143,7 @@ return {c:c, last:(st && st.last) || 0, s:(st && st.s) || 0}; })
 }
 /* 横滑轨道 */
 function railHTML(title, cs){
-return `<h2 class="sec">${title}</h2><div class="rail">` + cs.map(c=>{
+return `<h2 class="sec">${title}</h2><div class="rail" data-xfade>` + cs.map(c=>{
 return `<div class="railcard" onclick="chatWith('${jq(c.runId)}','${jq(c.name)}')">`
 + avatarHTML(c.runId, c.name)
 + `<div class="rn">${esc(c.name)}</div>`
@@ -164,7 +164,7 @@ cs.forEach(c=>{ charTagsOf(c.runId, c.name).forEach(t=>{ m[t] = (m[t] || 0) + 1;
 return Object.keys(m).map(k=>({tag:k, n:m[k]})).sort((a,b)=>b.n - a.n).slice(0, 12);
 }
 function chipsHTML(counts, active, total){
-let h = `<div class="chiprow"><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
+let h = `<div class="chiprow" data-xfade><button class="pickchip${!active ? " on" : ""}" onclick="pickTag('')">全部 ${total}</button>`;
 counts.forEach(x=>{
 h += `<button class="pickchip${active === x.tag ? " on" : ""}" onclick="pickTag('${jq(x.tag)}')">${esc(x.tag)} <span class="n">${x.n}</span></button>`;
 });

@@ -167,7 +167,18 @@ html[data-light="1"] .chx-tag{
 html[data-light="1"] .hubtile{
   background:linear-gradient(180deg, var(--card), var(--card2));
 }
-.char-badges{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
+/* Top10 #9: 角色页一级导航 Tab 胶囊化、二级属性徽章降阶为 26px 轻胶囊微标（透明伪元素保 44px 触控） */
+.dtabs .dtab{ border-radius:var(--r-full); padding:8px 14px; font-weight:500; }
+.dtabs .dtab.on{ font-weight:700; background:var(--gold-a12); border-color:var(--gold); color:var(--gold-soft); }
+.char-badges{ display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 14px; }
+.char-badges .tagchip{
+  position:relative; min-width:0; min-height:0; height:26px;
+  margin:0; padding:0 10px; border-radius:var(--r-full);
+  font-size:calc(12px * var(--fs)); font-weight:500;
+  color:var(--ink-dim); background:var(--gold-a05);
+  border:1px solid var(--line-soft);
+}
+.char-badges .tagchip::after{ content:""; position:absolute; inset:-9px -4px; border-radius:var(--r-full); }
 .card.statfold > summary .kv{ margin:0 0 0 8px; font-family:inherit; }
 .card.statfold .stat-line{ text-align:left; }
 /* 「开始对话」常驻：钉在底栏之上，顶部羽化+底部实底消除底层文字透字与双顶线，去 fixed+transform 偏移（Top10 #6） */
@@ -649,6 +660,15 @@ body.chatmode .chatbar .cb-tool .cb-ico{ font-size:calc(14px * var(--fs)); }
 body.chatmode .chatbar .cb-inputrow{ min-width:0; }
 body.chatmode .chatbar .cb-inputrow input{ min-height:44px; padding:8px 16px; }
 body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
+
+/* Top10 #9: #chatlog 底部羽化防切头头像，横滑条 #simbar 溢出时平滑滚动 */
+body.chatmode #chatlog{
+  padding-bottom:18px;
+  -webkit-mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+          mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
+}
+body.chatmode #simbar.simbar{ overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+body.chatmode #simbar.simbar::-webkit-scrollbar{ display:none; }
 
 /* ===== UI-⑦ 设置页保存语义统一（2026-12-08） =====
  * 按钮存的段落：有未保存改动时，按钮变色 + 左侧圆点 + 文案「保存（有改动）」。

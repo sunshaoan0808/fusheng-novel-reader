@@ -250,5 +250,6 @@ oncard:`chatWith('${jq(c.runId)}','${jq(c.name)}')`,
 ops:`<button class="go" onclick="event.stopPropagation();chatWith('${jq(c.runId)}','${jq(c.name)}')">开聊</button>`
 +`<button onclick="event.stopPropagation();charDetail('${jq(c.runId)}','${jq(c.name)}','picker')">详情</button>`});
 }).join("") + `</div>` : `<div class="empty">这个标签下还没有角色<br><button class="btn ghost sm" style="margin-top:8px" onclick="pickTag('')">清除筛选</button></div>`);
+try{ if(typeof refreshEdgeFades === "function") refreshEdgeFades(view); }catch(e){}
 try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
