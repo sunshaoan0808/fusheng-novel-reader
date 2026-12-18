@@ -47,7 +47,11 @@ try{
 const raw = savesStoreGet(savesKey());
 if(raw == null || raw === "") return false;
 try{ if(Array.isArray(JSON.parse(raw))) return false; }catch(e){}
-try{ const ls = localStorage.getItem(savesKey()); if(ls != null && Array.isArray(JSON.parse(ls))) return false; }catch(e){}
+try{ const ls = localStorage.getItem(savesKey());
+    /* 打磨#10: LS 无条目/空串 = 还没有数据,不是「读不了」——新写入会以干净
+     * 列表覆盖镜像残坏值,不构成覆写风险;拦死反而让首档永远建不了(自锁死)。 */
+    if(ls == null || ls === "") return false;
+    if(Array.isArray(JSON.parse(ls))) return false; }catch(e){}
 return true;
 }catch(e){ return false; }
 }

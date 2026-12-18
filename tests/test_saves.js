@@ -523,6 +523,37 @@ t("#8 双层皆坏时删除中止并明确提示(旧:静默写[]毁现场)",
   store["nd_saves_"+K] === "{\"LS也坏\"" && toasts.some(x=>x.indexOf("损坏") >= 0 || x.indexOf("读取异常") >= 0));
 delete ctx.RP_STORE;
 
+/* ===== 打磨#10: LS 本无数据 + 镜像残坏值 → savesListBroken 误判,首档永远建不了的自锁死 =====
+ * 场景:首次建档时 LS 写失败(quota)但 RP_STORE.cacheSet 已落幻影坏值;或 LS 条目被
+ * 其它途径清理而镜像未过期。此时 LS 无任何可丢数据(键不存在/空串),列表是「还没建」
+ * 而不是「读不了」——旧 #8 闸把这种情况也拒写,用户永远无法新建第一条存档,
+ * 提示又指向「清理存储空间」的死胡同(现场根本没数据可护)。 */
+const brokenMirror10 = { getSync: (k)=> k === "nd_saves_"+K ? "{\"镜像残坏\"" : null,
+  cacheSet: ()=>{}, syncBig: ()=>{} };
+ctx.RP_STORE = brokenMirror10;
+delete store["nd_saves_"+K];
+toasts.length = 0;
+await E("newSaveSlot()");
+t("#10 LS无数据+镜像坏值时仍可建首档(旧:闸误判永远拒写)",
+  Array.isArray(JSON.parse(store["nd_saves_"+K] || "null")) &&
+  JSON.parse(store["nd_saves_"+K]).length === 1 &&
+  !toasts.some(x=>x.indexOf("读取异常") >= 0));
+/* LS 空串同样视为无数据 */
+delete store["nd_saves_"+K];
+store["nd_saves_"+K] = "";
+toasts.length = 0;
+await E("delSaveSlot(99999)"); /* 旧:拒写+异常提示;新:空列表无目标,确认后回写空不阻断 */
+t("#10 LS空串不触发损坏闸", !toasts.some(x=>x.indexOf("读取异常") >= 0));
+/* 负护栏:LS 有真数据(有效列表)时闸绝不误伤(#8 口径不回归) */
+store["nd_saves_"+K] = JSON.stringify([{id:49001,name:"有效",ts:49001,parentId:null,history:[],mem:null,plot:null}]);
+toasts.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(49001)");
+confirmHook = null;
+t("#10 LS有效+镜像坏:回退后正常删(闸不误伤)",
+  JSON.parse(store["nd_saves_"+K]).length === 0 && !toasts.some(x=>x.indexOf("读取异常") >= 0));
+delete ctx.RP_STORE;
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }
