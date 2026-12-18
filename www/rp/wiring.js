@@ -396,16 +396,30 @@ var RP_WIRING = (function () {
     opts = opts || {};
     /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
        失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
+    var __varNotice = null;
+    var __card = null;
+    try {
+      if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
+    } catch (_ec) {}
+    var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "" });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", schema: __varSchema });
+        if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
+          var __wb = (__card && __card.worldbook) || null;
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "", __varSchema);
+        }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    function __withVar(p) {
+      if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      return p;
+    }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
       _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-      return Promise.resolve(p0);
+      return Promise.resolve(__withVar(p0));
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
@@ -416,8 +430,21 @@ var RP_WIRING = (function () {
       if (!report) {
         var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText);
         _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-        return p1;
+        return __withVar(p1);
       }
+      try {
+        if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
+          RP_VARS.mirrorFavor(RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
+        }
+      } catch (_e) {}
+      /* 蒸馏/无 UpdateVariable 的回复也检查一次路线：plotRoute 由当前剧情幕变化触发。 */
+      try {
+        if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
+          var __scope2 = RP_VARS.scopeKey(opts.runId || "", opts.name || "");
+          var __wb2 = (__card && __card.worldbook) || null;
+          if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
+        }
+      } catch (_e3) {}
       var result = {
         cleanText: typeof ctx.cleanText === "string" ? ctx.cleanText : rawText,
         report: report,
@@ -432,7 +459,7 @@ var RP_WIRING = (function () {
       _emitStateCommit(opts, { runId: opts.runId || "", committed: true,
         favorChanges: result.favorChanges.length, notices: result.notices.length,
         hasScene: !!result.sceneState, hasCheck: !!result.checkResult });
-      return result;
+      return __withVar(result);
     });
   }
 

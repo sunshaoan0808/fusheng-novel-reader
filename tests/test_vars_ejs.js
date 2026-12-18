@@ -67,5 +67,90 @@ t("renderWorldbook: 只留命中分支且无 EJS 残留", evald[0].content === "
 const wbMacro = V.renderWorldbook([{title:"变量指令", content:"{{format_message_variable::stat_data}}"}], {角色状态:{母亲:{亲密度:85}}});
 t("renderWorldbook: 展开 format_message_variable 宏", wbMacro[0].content.indexOf('"亲密度": 85') >= 0 && wbMacro[0].content.indexOf("format_message_variable") < 0);
 
+/* 变量规则 + 阶段 + 结局路线推断 */
+const ruleText = `变量更新规则:
+  角色状态:
+    母亲:
+      亲密度:
+        type: number
+        category:
+          0~39: 疏离期，保持距离
+          40~80: 补偿期，过度关心
+          81~120: 动摇期，自我欺骗
+          121~160: 越界期，发生越界
+          161~200: 沉沦期，接受关系
+    继父:
+      好感度:
+        type: number
+        category:
+          0~59: 礼貌期
+          60~119: 接纳期
+          120~169: 亲近期
+          170~200: 信赖期
+      怀疑度:
+        type: number
+        category:
+          0~50: 信任期
+          51~100: 困惑期
+          101~150: 动摇期
+          151~180: 转移期
+          181~200: 平行期`;
+const rules = V.parseVarRules([{ title: "变量更新规则", content: ruleText }]);
+t("parseVarRules: 解析 3 个变量区间", rules.length === 3 && V.stageOf("角色状态.母亲.亲密度", 85, rules) === "动摇期"
+  && V.stageOf("角色状态.继父.怀疑度", 160, rules) === "转移期" && V.stageOf("角色状态.继父.好感度", 200, rules) === "信赖期");
+const v0 = { 角色状态: { 母亲: { 亲密度: 5 }, 继父: { 好感度: 10, 怀疑度: 0 } } };
+t("inferRoute: 初始 → 日常修复线", V.inferRoute(v0, rules).name === "日常修复线" && V.inferRoute(v0, rules).final === false);
+const v1 = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 130, 怀疑度: 70 } } };
+t("inferRoute: 高亲密+高好感+低怀疑 → 特殊家庭", V.inferRoute(v1, rules).name === "沉默的特殊家庭" && V.inferRoute(v1, rules).final === true);
+const v2 = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 40, 怀疑度: 160 } } };
+t("inferRoute: 高怀疑+低好感 → 家庭破裂线", V.inferRoute(v2, rules).name === "家庭破裂线" && V.inferRoute(v2, rules).final === true);
+const an = V.analyze(v1, [{ title: "变量更新规则", content: ruleText }]);
+t("analyze: 返回 stages 与 route", an.stages.length === 3 && an.route && an.route.name === "沉默的特殊家庭");
+
+/* routeNotice: 路线变化才提示一次 */
+const wbr = [{ title: "变量更新规则", content: ruleText }];
+const sc = V.scopeKey("imported", "route_test");
+const n0 = V.routeNotice(v0, wbr, sc);
+t("routeNotice: 初始路线提示一次", !!n0 && n0.kind === "ending" && n0.text.indexOf("日常修复线") >= 0);
+t("routeNotice: 同路线不重复提示", V.routeNotice(v0, wbr, sc) === null);
+const n1 = V.routeNotice(v2, wbr, sc);
+t("routeNotice: 进入终局路线", !!n1 && n1.text.indexOf("家庭破裂线") >= 0);
+
+/* 蒸馏打通：bootstrap + 好感镜像 + 剧情幕路线 */
+ctx.RP_WIRING = { favorOf: () => 25 };
+ctx.RP_PLOTRUN = {
+  listStages: () => [
+    { id: "s1", title: "初入京城", done: 2, total: 5, finished: true },
+    { id: "s2", title: "大观园", done: 1, total: 4, finished: false }
+  ],
+  bookEnding: () => null
+};
+const boot = V.bootstrapForRun("red", { name: "林黛玉" });
+t("bootstrapForRun: 角色好感 + 当前幕", boot.角色状态.林黛玉.好感 === 25 && boot.世界状态.剧情阶段.当前幕 === "大观园" && boot.世界状态.剧情阶段.进度 === "1/4");
+const sc2 = V.scopeKey("red", "林黛玉");
+V.save(sc2, {});
+V.mirrorFavor(sc2, [{ name: "林黛玉", total: 42 }]);
+t("mirrorFavor: 好感镜像到 stat_data", V.load(sc2).角色状态.林黛玉.好感 === 42);
+const pr = V.analyze(V.load(sc2), [], "red");
+t("plotRoute: 蒸馏无变量时用当前幕做路线", pr.route && pr.route.name.indexOf("第2幕：大观园") >= 0 && pr.route.final === false && pr.route.note.indexOf("RP_PLOTRUN") >= 0);
+const prEnd = V.analyze(V.load(sc2), [], "red");
+ctx.RP_PLOTRUN.bookEnding = () => ({ totalStages: 2 });
+t("plotRoute: 完本后 final=true", V.analyze(V.load(sc2), [], "red").route.final === true);
+
+/* MVU schema: 规则文字写 0-200、Zod clamp 0-100 时以 schema 为准 */
+const schemaM = { bounds: { "角色状态.继父.好感度": {min:0,max:100}, "角色状态.继父.怀疑度": {min:0,max:100} } };
+const vSchema = { 角色状态: { 母亲: { 亲密度: 130 }, 继父: { 好感度: 25, 怀疑度: 80 } } };
+t("inferRoute: 有 schema 时按 0-100 clamp 上限判定(80 >= 75)", V.inferRoute(vSchema, rules, schemaM).name === "家庭破裂线");
+t("inferRoute: 无 schema 时按规则 0-200 判定为日常修复", V.inferRoute(vSchema, rules).name === "日常修复线");
+const clamped = V.clampVars({ 角色状态: { 继父: { 好感度: 150, 怀疑度: -5 } } }, schemaM);
+t("clampVars: 越界值夹到 bounds", clamped.角色状态.继父.好感度 === 100 && clamped.角色状态.继父.怀疑度 === 0);
+
+/* 枚举校验：非法枚举值按包含关系映射回 schema 允许值 */
+const enumSchema = { enums: { "关系状态.母子关系.实际关系": ["普通母子","暧昧","越界","情人"], "关系状态.婚姻状态.性生活频率": ["频繁","正常","减少","几乎没有"] } };
+const ed = V.coerceEnums({ 关系状态: { 母子关系: { 实际关系: "暧昧期" }, 婚姻状态: { 性生活频率: "减少" } } }, enumSchema);
+t("coerceEnums: 暧昧期 -> 暧昧, 合法值不动", ed.关系状态.母子关系.实际关系 === "暧昧" && ed.关系状态.婚姻状态.性生活频率 === "减少");
+const ed2 = V.coerceEnums({ 关系状态: { 婚姻状态: { 性生活频率: "几乎没有" } } }, enumSchema);
+t("coerceEnums: 精确合法值保留", ed2.关系状态.婚姻状态.性生活频率 === "几乎没有");
+
 console.log(`vars_ejs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

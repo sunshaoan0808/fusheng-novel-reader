@@ -505,8 +505,15 @@ window.openCardArchive = (runId, nm)=>{
       const vv = RP_VARS.load(RP_VARS.scopeKey(runId, nm));
       const vlines = RP_VARS.flatVars ? RP_VARS.flatVars(vv) : [];
       if(vlines.length){
+        let an = null;
+        try{ if(RP_VARS.analyze) an = RP_VARS.analyze(vv, card.worldbook || [], runId, (card.tavernStructure && card.tavernStructure.varSchema) || null); }catch(_e){}
         h += `<h2 class="sec">当前变量 · stat_data</h2><div class="card">`
           + vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
+          + (an && an.stages && an.stages.length
+            ? `<div class="kvline" style="margin-top:8px"><b>阶段</b>：` + an.stages.map(x=>esc(x.path.split(".").pop()) + " " + esc(x.value) + " · " + esc(x.stage)).join("　") + `</div>` : "")
+          + (an && an.route
+            ? `<div class="kvline" style="margin-top:6px"><b>结局路线</b>：${esc(an.route.name)}${an.route.final ? "（终局判定）" : "（走向中）"} <span class="meta">${esc(an.route.reason)}</span></div>`
+              + `<div class="hint" style="margin-top:4px">${esc(an.route.note)}</div>` : "")
           + `<div class="hint" style="margin-top:6px">来自卡世界书变量；随 <UpdateVariable> 更新，世界书按阈值切换阶段段落。</div></div>`;
       }
     }

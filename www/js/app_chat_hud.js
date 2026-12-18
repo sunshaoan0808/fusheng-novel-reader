@@ -480,6 +480,33 @@ function parseRoleplayCard(text){
     : str.slice(m.index, m.index + (m[0].length - block.length) + blockEnd);
   return {intro: "", options: opts, titles: titles, tips: "", full: full, evilCount: evilCount};
 }
+/* 酒馆卡原生快速回复：<options>选项1|选项2|...</options>（可带一行引导语）。
+ * 2026-12-17 十二年的冬夏「快速回复」条目要求这种协议；未识别时会被卡正则替换成
+ * 外部 H5 占位。这里解析成统一 optcard（最多 8 项，自动去编号/引号包装）。 */
+function parseOptionsCard(text){
+  var str = String(text || "");
+  var m = str.match(/<options\b[^>]*>([\s\S]*?)(?:<\/options>|$)/i);
+  if(!m) return null;
+  var block = String(m[1]).replace(/```/g, "").replace(/<br\s*\/?>/gi, "\n");
+  var lines = block.split(/\r?\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+  var intro = "";
+  if(lines.length > 1 && !/[|｜]/.test(lines[0]) && lines.slice(1).some(function(l){ return /[|｜]/.test(l); })){
+    intro = lines.shift();
+  }
+  var opts = [];
+  lines.forEach(function(ln){
+    ln.split(/[|｜]/).forEach(function(part){
+      var p = String(part || "").replace(/^\s*(?:\d+\s*[.、)）]|[①-⑧]|[-*•]\s*)\s*/, "")
+        .replace(/^\*\*(.*)\*\*$/, "$1").replace(/^「([\s\S]*)」$/, "$1").trim();
+      if(p) opts.push(p);
+    });
+  });
+  opts = opts.slice(0, 8);
+  if(opts.length < 2) return null;
+  var full = /<\/options>/i.test(m[0]) ? m[0] : str.slice(m.index, m.index + m[0].length);
+  return {intro: intro, options: opts, titles: [], tips: "", full: full, evilCount: 0};
+}
+
 /* roleplay 包选项质量门：缺失/数量/字数/邪恶标记任一不合格 → 返回原因码，后台补生成或重写一次。 */
 function roleplayOptIssue(card){
   if(!card || !card.options || !card.options.length) return "missing";
@@ -493,6 +520,7 @@ function roleplayOptIssue(card){
 }
 function parseAnyOptCard(text){
   return parseOptCard(text) || parseSuotCard(text)
+    || ((typeof parseOptionsCard === "function") ? parseOptionsCard(text) : null)
     || ((typeof parseRoleplayCard === "function") ? parseRoleplayCard(text) : null)
     || ((typeof parsePlainOptCard === "function") ? parsePlainOptCard(text) : null);
 }
@@ -506,7 +534,7 @@ function optShuffleApplyContent(content, newFull){
   return body ? body + "\n\n" + block : block;
 }
 function optCardHTML(card, active, idx){
-  var nums = ["壹","贰","叁","肆","伍","陆"];
+  var nums = ["壹","贰","叁","肆","伍","陆","柒","捌"];
   var btns = card.options.map(function(o, i){
     var tt = (card.titles && card.titles[i]) ? `<strong class="opttitle">${esc(card.titles[i])}</strong>` : "";
     var lab = `<span class="optmain">${tt}<span class="optbody">${esc(o)}</span></span>`;

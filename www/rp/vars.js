@@ -181,6 +181,7 @@
     if(!p.ops.length) return {changed: false, applied: 0, errors: p.errors, scope: scope};
     var cur = load(scope);
     var r = applyPatch(cur, p.ops);
+    if(r.applied && opts.schema){ clampVars(r.doc, opts.schema); coerceEnums(r.doc, opts.schema); }
     if(r.applied) save(scope, r.doc);
     return {changed: r.applied > 0, applied: r.applied, errors: p.errors.concat(r.errors), scope: scope, vars: r.doc};
   }
@@ -313,6 +314,164 @@
       return c;
     });
   }
+  /* ---------- 变量规则解析 + 阶段/路线判定（多结局路由的第一层） ---------- */
+  function clampVars(doc, schema){
+    try{
+      var b = schema && schema.bounds;
+      if(!b || !doc) return doc;
+      Object.keys(b).forEach(function(path){
+        var segs = path.split("."), cur = doc;
+        for(var i = 0; i < segs.length - 1; i++){
+          if(!cur || typeof cur !== "object") return;
+          cur = cur[segs[i]];
+        }
+        if(!cur || typeof cur !== "object") return;
+        var k = segs[segs.length - 1];
+        if(cur[k] == null) return;
+        var n = Number(cur[k]);
+        if(isFinite(n)){
+          var lo = Number(b[path].min), hi = Number(b[path].max);
+          if(isFinite(lo) && n < lo) cur[k] = lo;
+          if(isFinite(hi) && n > hi) cur[k] = hi;
+        }
+      });
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return doc;
+  }
+
+  function coerceEnums(doc, schema){
+    try{
+      var en = schema && schema.enums;
+      if(!en || !doc) return doc;
+      Object.keys(en).forEach(function(path){
+        var allowed = Array.isArray(en[path]) ? en[path] : [];
+        if(!allowed.length) return;
+        var segs = path.split("."), cur = doc;
+        for(var i = 0; i < segs.length - 1; i++){
+          if(!cur || typeof cur !== "object") return;
+          cur = cur[segs[i]];
+        }
+        if(!cur || typeof cur !== "object") return;
+        var k = segs[segs.length - 1];
+        if(cur[k] == null) return;
+        var sval = String(cur[k]).trim();
+        if(allowed.indexOf(sval) >= 0) return;
+        var hit = "";
+        for(var j = 0; j < allowed.length; j++){
+          var a = String(allowed[j]);
+          if(a && (sval.indexOf(a) >= 0 || a.indexOf(sval) >= 0)){ hit = a; break; }
+        }
+        if(hit) cur[k] = hit;
+      });
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return doc;
+  }
+
+  function parseVarRules(worldbook){
+    var out = [];
+    try{
+      var wb = Array.isArray(worldbook) ? worldbook : [];
+      var entry = null;
+      for(var i = 0; i < wb.length; i++){
+        var e = wb[i] || {}, t = String(e.title || e.name || e.comment || ""), c = String(e.content || "");
+        if(/变量(?:更新)?规则/.test(t) || c.indexOf("<变量更新规则>") >= 0){ entry = c; break; }
+      }
+      if(!entry) return out;
+      entry = entry.replace(/<\/?变量更新规则>/g, "").trim();
+      var root = parseInitYaml(entry);
+      if(root.变量更新规则) root = root.变量更新规则;
+      function walk(node, path){
+        if(!node || typeof node !== "object" || Array.isArray(node)) return;
+        if(node.category && typeof node.category === "object" && !Array.isArray(node.category)){
+          var stages = [];
+          Object.keys(node.category).forEach(function(k){
+            var label = String(node.category[k] || "").split(/[，,。]/)[0].trim();
+            var m = String(k).match(/(\d+(?:\.\d+)?)\s*[~～\-]\s*(\d+(?:\.\d+)?)/);
+            if(m) stages.push({min:Number(m[1]), max:Number(m[2]), label:label});
+            else if(/^>=?|^大于/.test(String(k).trim())){ var n=Number(String(k).replace(/[^\d.]/g,"")); if(isFinite(n)) stages.push({min:n, max:1e12, label:label}); }
+            else if(/^<=?|^小于/.test(String(k).trim())){ var n2=Number(String(k).replace(/[^\d.]/g,"")); if(isFinite(n2)) stages.push({min:-1e12, max:n2, label:label}); }
+          });
+          if(stages.length) out.push({path: path, stages: stages});
+          return;
+        }
+        Object.keys(node).forEach(function(k){ walk(node[k], path ? path + "." + k : k); });
+      }
+      walk(root, "");
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    return out;
+  }
+  function stageOf(path, value, rules){
+    var rl = rules || [];
+    for(var i = 0; i < rl.length; i++){
+      if(rl[i].path === path || rl[i].path.slice(-path.length - 1) === "." + path){
+        var v = Number(value);
+        if(!isFinite(v)) return "";
+        for(var j = 0; j < rl[i].stages.length; j++){
+          var s = rl[i].stages[j];
+          if(v >= s.min && v <= s.max) return s.label;
+        }
+      }
+    }
+    return "";
+  }
+  function _maxFor(path, rules, schema){
+    try{
+      if(schema && schema.bounds && schema.bounds[path] && isFinite(Number(schema.bounds[path].max))) return Number(schema.bounds[path].max);
+      var rl = rules || [];
+      for(var i = 0; i < rl.length; i++){
+        if(rl[i].path === path){
+          var m = 0;
+          rl[i].stages.forEach(function(s){ if(isFinite(Number(s.max))) m = Math.max(m, Number(s.max)); });
+          if(m > 0) return m;
+        }
+      }
+    }catch(e){}
+    return 100;
+  }
+  function inferRoute(vars, rules, schema){
+    var rl = rules || [];
+    var has = function(suffix){ return rl.some(function(r){ return r.path.slice(-suffix.length) === suffix; }); };
+    if(!has("母亲.亲密度") || !has("继父.怀疑度")) return null;
+    var close = Number(getVar(vars, "角色状态.母亲.亲密度"));
+    var favor = Number(getVar(vars, "角色状态.继父.好感度"));
+    var susp = Number(getVar(vars, "角色状态.继父.怀疑度"));
+    if(!isFinite(close) || !isFinite(favor) || !isFinite(susp)) return null;
+    var mf = _maxFor("角色状态.继父.好感度", rl, schema);
+    var ms = _maxFor("角色状态.继父.怀疑度", rl, schema);
+    var note = "按卡世界书变量阶段推断，非作者官方结局";
+    if(susp >= ms * 0.75 && favor < mf * 0.3) return {name: "家庭破裂线", final: true, note: note, reason: "继父怀疑 ≥" + Math.round(ms * 0.75) + " 且好感 <" + Math.round(mf * 0.3)};
+    if(close >= 161 && susp >= ms * 0.75) return {name: "越界暴露线", final: true, note: note, reason: "亲密度 ≥161 且继父怀疑 ≥" + Math.round(ms * 0.75)};
+    if(close >= 121 && favor >= mf * 0.6 && susp <= ms * 0.5) return {name: "沉默的特殊家庭", final: true, note: note, reason: "亲密度 ≥121、继父好感 ≥" + Math.round(mf * 0.6) + "、怀疑 ≤" + Math.round(ms * 0.5)};
+    if(close >= 81 && susp >= ms * 0.5) return {name: "秘密边缘线", final: false, note: note, reason: "亲密度 ≥81 且继父怀疑 ≥" + Math.round(ms * 0.5)};
+    return {name: "日常修复线", final: false, note: note, reason: "尚未跨过关键阈值"};
+  }
+  var ROUTE_PREFIX = "nd_rp_route_v1::";
+  function routeNotice(vars, worldbook, scope, runId, schema){
+    try{
+      var an = analyze(vars, worldbook, runId, schema);
+      if(!an || !an.route) return null;
+      var sig = an.route.name + (an.route.final ? "!" : "");
+      var key = ROUTE_PREFIX + String(scope || "");
+      var ls = _ls();
+      var last = ls ? (ls.getItem(key) || "") : "";
+      if(sig === last) return null;
+      if(ls) ls.setItem(key, sig);
+      return {kind: "ending", text: (an.route.final ? "结局路线：" : "结局走向：") + an.route.name, route: an.route};
+    }catch(e){ return null; }
+  }
+
+  function analyze(vars, worldbook, runId, schema){
+    var rules = parseVarRules(worldbook);
+    var stages = [];
+    rules.forEach(function(r){
+      var v = getVar(vars, r.path), st = stageOf(r.path, v, rules);
+      if(st) stages.push({path: r.path, value: v, stage: st});
+    });
+    var route = inferRoute(vars, rules, schema);
+    if(!route && runId) route = plotRoute(runId);
+    return {rules: rules, stages: stages, route: route};
+  }
+
   function flatVars(vars, prefix, out){
     out = out || [];
     prefix = prefix || "";
@@ -324,6 +483,62 @@
     });
     return out;
   }
+  /* ---------- 蒸馏剧本打通：好感镜像 + 剧情阶段路线 ---------- */
+  function _isDistillRun(runId){
+    return !!runId && runId !== "imported" && runId !== "custom";
+  }
+  function plotRoute(runId){
+    try{
+      if(!runId || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return null;
+      var list = RP_PLOTRUN.listStages(runId) || [];
+      if(!list.length) return null;
+      var cur = null;
+      for(var i = 0; i < list.length; i++){ if(!list[i].finished){ cur = list[i]; break; } }
+      var ending = false;
+      try{ if(typeof RP_PLOTRUN.bookEnding === "function" && RP_PLOTRUN.bookEnding(runId)) ending = true; }catch(e){}
+      if(!cur) cur = list[list.length - 1];
+      var idx = list.indexOf(cur);
+      return {name: "第" + (idx + 1) + "幕" + (cur.title ? "：" + cur.title : "") + "（" + (cur.done || 0) + "/" + (cur.total || 0) + "）",
+        final: ending, note: "蒸馏剧情线阶段（RP_PLOTRUN）", reason: "当前剧情幕进度"};
+    }catch(e){ return null; }
+  }
+  function bootstrapForRun(runId, card){
+    var out = {角色状态: {}, 世界状态: {}};
+    try{
+      var nm = (card && card.name) || "";
+      if(nm){
+        var f = 0;
+        try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING && typeof RP_WIRING.favorOf === "function") f = Number(RP_WIRING.favorOf(runId, nm)) || 0; }catch(e){}
+        out.角色状态[nm] = {好感: f};
+      }
+      try{
+        if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function"){
+          var list = RP_PLOTRUN.listStages(runId) || [], cur = null;
+          for(var i = 0; i < list.length; i++){ if(!list[i].finished){ cur = list[i]; break; } }
+          if(!cur && list.length) cur = list[list.length - 1];
+          if(cur) out.世界状态.剧情阶段 = {当前幕: cur.title || "", 进度: (cur.done || 0) + "/" + (cur.total || 0)};
+        }
+      }catch(e){}
+    }catch(e){}
+    return out;
+  }
+  function mirrorFavor(scope, changes){
+    if(!scope || !Array.isArray(changes) || !changes.length) return;
+    var v = load(scope);
+    if(!v.角色状态 || typeof v.角色状态 !== "object") v.角色状态 = {};
+    var changed = false;
+    changes.forEach(function(ch){
+      if(!ch || !ch.name) return;
+      if(!v.角色状态[ch.name] || typeof v.角色状态[ch.name] !== "object") v.角色状态[ch.name] = {};
+      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[ch.name].好感)){ v.角色状态[ch.name].好感 = Number(ch.total); changed = true; }
+    });
+    if(changed) save(scope, v);
+  }
+  function _runIdOf(card, ctx){
+    try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.runId) return CHAT.runId; }catch(e){}
+    return (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+  }
+
   function scopeFor(card, ctx){
     try{
       if(typeof CHAT !== "undefined" && CHAT){
@@ -338,7 +553,14 @@
   }
   function ensureForChat(card, ctx){
     var wb = (ctx && ctx.worldbook) || (card && card.worldbook) || [];
-    return ensure(scopeFor(card, ctx), wb);
+    var scope = scopeFor(card, ctx);
+    var v = load(scope);
+    if(v && Object.keys(v).length) return v;
+    var init = initFromWorldbook(wb);
+    var rid = _runIdOf(card, ctx);
+    if((!init || !Object.keys(init).length) && _isDistillRun(rid)) init = bootstrapForRun(rid, card);
+    if(init && Object.keys(init).length){ save(scope, init); return init; }
+    return {};
   }
 
   return {
@@ -346,6 +568,8 @@
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
-    flatVars: flatVars
+    flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
+    routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
+    clampVars: clampVars, coerceEnums: coerceEnums
   };
 });

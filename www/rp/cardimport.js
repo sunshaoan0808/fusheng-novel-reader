@@ -230,6 +230,45 @@ function sanitizeCardRegexScripts(raw){
 /* 2026-12-17 酒馆卡世界书结构化: 只读卡自带 worldbook, 不调模型、不编造。
  * 解析 character_list / character_information / supporting_character -> profiles + relations,
  * 地点/世界观条目 -> places, 故事基调 -> tone。存 card.tavernStructure 供档案页/人物锚点用。 */
+/* 2026-12-17 MVU Zod schema: tavern_helper 脚本里的 clamp 范围与 enum 校验。
+ * 只提取数值 bounds 与 enum 名, 不执行远程脚本; 用来修正"变量规则写 0-200
+ * 但 schema 实际 clamp 到 0-100"的作者不一致, 并限制模型写入越界值。 */
+function extractMvuSchema(tavernHelper){
+  var out = {bounds: {}, enums: {}};
+  try{
+    var scripts = [];
+    if(Array.isArray(tavernHelper)){
+      for(var i = 0; i < tavernHelper.length; i++){
+        var it = tavernHelper[i];
+        if(Array.isArray(it) && it[0] === "scripts" && Array.isArray(it[1])) { scripts = it[1]; break; }
+      }
+    } else if(tavernHelper && Array.isArray(tavernHelper.scripts)) scripts = tavernHelper.scripts;
+    var content = scripts.map(function(s){ return String((s && s.content) || ""); }).join("\n");
+    if(!/registerMvuSchema|z\.object/i.test(content)) return out;
+    var path = [], lines = content.split(/\r?\n/);
+    for(var li = 0; li < lines.length; li++){
+      var ln = lines[li];
+      var mObj = ln.match(/^\s*([A-Za-z_\u4e00-\u9fa5][\w\u4e00-\u9fa5]*)\s*:\s*z\.object\(\s*\{/);
+      if(mObj){ path.push(mObj[1]); continue; }
+      var mClamp = ln.match(/^\s*([A-Za-z_\u4e00-\u9fa5][\w\u4e00-\u9fa5]*)\s*:\s*z\.coerce\.number\(\)[\s\S]*?clamp\(v,\s*(-?\d+),\s*(-?\d+)\)/);
+      if(mClamp){
+        var p1 = path.concat([mClamp[1]]).join(".");
+        out.bounds[p1] = {min: Number(mClamp[2]), max: Number(mClamp[3])};
+        continue;
+      }
+      var mEnum = ln.match(/^\s*([A-Za-z_\u4e00-\u9fa5][\w\u4e00-\u9fa5]*)\s*:\s*z\.enum\(\[([^\]]+)\]\)/);
+      if(mEnum){
+        var vals = [], vr = /['"]([^'"]+)['"]/g, vm;
+        while((vm = vr.exec(mEnum[2]))) vals.push(vm[1]);
+        out.enums[path.concat([mEnum[1]]).join(".")] = vals;
+        continue;
+      }
+      if(/^\s*\}\)\s*,?\s*$/.test(ln) && path.length) path.pop();
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+
 function extractTavernStructure(worldbook){
   var out = {profiles: [], relations: [], places: [], tone: ""};
   try{
@@ -441,7 +480,11 @@ function normalizeTavern(d){
     bookMeta: bookMeta,
     sysNote: sysNote.join("\n"),
     worldbook: worldbook,
-    tavernStructure: extractTavernStructure(worldbook),
+    tavernStructure: (function(){
+      var ts = extractTavernStructure(worldbook);
+      try{ var th = ext && ext.tavern_helper; if(th){ var vs = extractMvuSchema(th); if(vs && ((vs.bounds && Object.keys(vs.bounds).length) || (vs.enums && Object.keys(vs.enums).length))) ts.varSchema = vs; } }catch(_e){}
+      return ts;
+    })(),
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
@@ -709,7 +752,7 @@ function fromVisionChar(ch){
 
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
-  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
+  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
   sanitizeRegexScripts: sanitizeCardRegexScripts,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,
