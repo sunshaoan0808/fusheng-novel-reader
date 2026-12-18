@@ -104,8 +104,9 @@ function mkEnv() {
     calls: [],
     registry: () => RP_ORIG.__registry || [],
     splitChapters: () => [{ t: "第一章", x: "正文A" }],
-    putUpload: () => { RP_ORIG.__puts = (RP_ORIG.__puts || 0) + 1; return Promise.resolve(); },
-    removeUpload: () => Promise.resolve(),
+    putUpload: () => { RP_ORIG.__puts = (RP_ORIG.__puts || 0) + 1;
+      return RP_ORIG.__putFail ? Promise.reject(new Error("storage full")) : Promise.resolve(); },
+    removeUpload: () => RP_ORIG.__delFail ? Promise.reject(new Error("busy")) : Promise.resolve(),
   };
   env.RP_ORIG = RP_ORIG;
 
@@ -162,6 +163,7 @@ function mkEnv() {
     "({ get RD(){ return RD; }, get active(){ return __rdActive; }, " +
     "openReader: window.openReader, rdExit: window.rdExit, rdGo: window.rdGo, " +
     "rdChapterList: window.rdChapterList, upShelfFile: window.upShelfFile, upShelfKeep: window.upShelfKeep, " +
+    "upShelfDistill: window.upShelfDistill, upCardDel: window.upCardDel, " +
     "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
   env.view = view;
   return env;
@@ -368,6 +370,29 @@ t("R8 setItem 抛 QuotaExceeded 时阅读流程不崩", async () => {
   } catch (e) { threw = e; }
   assert(!threw, "配额异常冒泡打断阅读: " + (threw && threw.message));
   assert(env.__quotaHits >= 1, "测试桩未命中保存路径");
+});
+
+/* ===== R9 蒸馏它: 原文保存失败不得无声吞掉 ===== */
+t("R9 putUpload 失败时蒸馏路径也有提示且不影响转场", async () => {
+  const env = mkEnv();
+  env.RP_ORIG.__putFail = true;
+  env.api.upShelfFile({ files: [{ name: "戊.txt" }], value: "" });
+  env.readFile(true);
+  env.api.upShelfDistill();
+  await env.tick(); await env.tick();
+  assert.equal(String(env.view.innerHTML), "NAV", "仍应转入蒸馏页(行为不变)");
+  assert(env.toasts.some(s => s.includes("保存失败") || s.includes("原文")),
+    "原文落盘失败零反馈(旧代码 catch(()=>{})): " + JSON.stringify(env.toasts));
+});
+
+/* ===== R10 删除原文失败必须有提示,不得静默 ===== */
+t("R10 removeUpload 失败时 toast 反馈", async () => {
+  const env = mkEnv();
+  env.RP_ORIG.__delFail = true;
+  env.api.upCardDel("up_9", "某书");
+  await env.tick(); await env.tick(); await env.tick();
+  assert(env.toasts.some(s => s.includes("删除") || s.includes("失败")),
+    "删除失败零反馈(旧代码无 catch): " + JSON.stringify(env.toasts));
 });
 
 (async () => {
