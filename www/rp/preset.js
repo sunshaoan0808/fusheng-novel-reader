@@ -982,6 +982,42 @@ function _extNoteHTML(url){
     + (safe ? '<div class="st-ext-u"><a href="' + _fbEsc(safe) + '" target="_blank" rel="noopener noreferrer">' + _fbEsc(safe) + '</a></div>' : '')
     + '</div>';
 }
+/* 2026-12-18 脚本驱动 HTML 面板（如 ST 状态栏里的音乐播放器）：
+ * 预设正则替换常是整页 HTML，界面/播放逻辑全在内联或外链 <script> 里（React+Babel+Music.js）。
+ * 安全策略下 script/on* 必须剥掉；直接 sanitize 会只剩空 #root + ```html 围栏 + 全局 <style>
+ * （样式还会漏进整个 App），用户既看不到面板也没法播。识别这种"剥完无可见静态内容"的脚本壳，
+ * 改渲染说明占位（只列外部脚本域名，均经转义），绝不执行任何脚本。 */
+function _extScriptHosts(rep){
+  var hosts = [];
+  String(rep == null ? "" : rep).replace(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi, function(_all, u){
+    var m = String(u || "").match(/^https?:\/\/([^\/?#]+)/i);
+    if(m && m[1] && hosts.indexOf(m[1]) < 0) hosts.push(m[1]);
+    return "";
+  });
+  return hosts;
+}
+function _scriptOnlyHtml(rep){
+  var raw = String(rep == null ? "" : rep);
+  if(!/<script\b/i.test(raw)) return null;
+  var s = sanitize(raw)
+    .replace(/```[a-z]*/gi, "")
+    .replace(/<!DOCTYPE[^>]*>/gi, "")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, "")
+    .replace(/<title\b[\s\S]*?<\/title>/gi, "")
+    .replace(/<\/?(?:html|head|body|meta|link)\b[^>]*>/gi, "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, "")
+    .replace(/\s+/g, "");
+  if(s) return null;
+  return { hosts: _extScriptHosts(raw) };
+}
+function _extScriptNoteHTML(info){
+  var hosts = (info && info.hosts) || [];
+  return '<div class="st-ext-note"><div class="st-ext-k">酒馆脚本面板</div>'
+    + '<div class="st-ext-t">这块内容由预设脚本绘制（播放器/交互按钮等），当前版本不执行外部或内联脚本，已跳过该面板；可在「预设正则管理」里关闭对应脚本。</div>'
+    + (hosts.length ? '<div class="st-ext-u">外部脚本：' + _fbEsc(hosts.join("、")) + '</div>' : '')
+    + '</div>';
+}
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
   if(!Array.isArray(scripts)){
