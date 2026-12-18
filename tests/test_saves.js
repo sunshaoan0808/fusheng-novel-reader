@@ -68,7 +68,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","nextSaveId","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -355,6 +355,61 @@ t("#2 加载内容正确", E(`getHist("${K}")`)[0].content === "加载我");
 await E("delSaveSlot(42001)");
 t("#2 按 id 删除不误伤同序列其它存档", E("getSaves()").length === 2 && E("getSaves()").every(x=>String(x.id)!=="42001"));
 E("var __now2 = 1000000; Date.now = ()=>__now2 += 1000;");
+
+/* ===== 打磨#3: B7 裁剪不得误删被加载的档/当前分支源 =====
+ * 旧代码 savesPrune 只保护 keepId(新档),注释声称"当前分支源由 setBranchSrc
+ * 另行保护"却从未实现:读档时备份 push 后裁最旧,被加载的档(常是最旧一条)
+ * 直接从故事树消失;新建存档同理把正踩的分支源裁掉→新档 parentId 悬空。 */
+let __bmax = 999;
+const _pts = (x)=> (x && typeof x.ts === "number" && isFinite(x.ts)) ? x.ts : 0;
+ctx.RP_LIMITS = {
+  savesMax: ()=>__bmax,
+  /* 镜像 www/rp/limits.js pruneSaves 同口径:按(ts,id)从旧到新删,keepIds 豁免 */
+  pruneSaves: (arr, max, keepIds)=>{
+    const out = {pruned:0, removed:[], kept:arr.length};
+    const cap = (typeof max === "number" && max > 0) ? Math.floor(max) : __bmax;
+    if(arr.length <= cap) return out;
+    const keep = new Set((keepIds||[]).filter(x=>x!=null).map(String));
+    const order = arr.map((x,i)=>i).sort((a,b)=>(_pts(arr[a])-_pts(arr[b]))
+      || ((Number(arr[a] && arr[a].id)||0)-(Number(arr[b] && arr[b].id)||0)));
+    let total = arr.length; const drop = [];
+    for(const i of order){ if(total <= cap) break; const it = arr[i];
+      if(!it || keep.has(String(it.id))) continue; drop.push(i); total--; }
+    drop.sort((a,b)=>b-a).forEach(i=>{ out.removed.push(arr[i].id); arr.splice(i,1); });
+    out.pruned = out.removed.length; out.kept = arr.length;
+    return out;
+  }
+};
+__bmax = 3;
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 43001, name: "最旧要被加载", ts: 43001, parentId: null, history: [{role:"user",content:"加载我别消失"}], mem: null, plot: null},
+  {id: 43002, name: "中档", ts: 43002, parentId: null, history: [{role:"user",content:"b"}], mem: null, plot: null},
+  {id: 43003, name: "当前分支源", ts: 43003, parentId: null, history: [{role:"user",content:"c"}], mem: null, plot: null}
+]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 43003});
+E(`saveHist("${K}", [{role:"user",content:"当前进度要备份"}])`);
+confirmHook = ()=>true;
+await E("loadSaveSlot(43001)");
+confirmHook = null;
+const g3 = E("getSaves()");
+t("#3 被加载档不被备份裁剪误删(旧:最旧档直接消失)", g3.some(x=>String(x.id)==="43001"));
+t("#3 读档后分支源不悬空(目标档仍在列表)", String(E(`getBranchSrc()["${K}"]`))==="43001" && g3.some(x=>String(x.id)==="43001"));
+t("#3 裁剪仍守上限", g3.length <= 3);
+/* 分支源保护:满上限新建时,当前分支源(最旧档)不得被裁,新档 parentId 不悬空 */
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 44001, name: "分支源最旧档", ts: 44001, parentId: null, history: [{role:"user",content:"p"}], mem: null, plot: null},
+  {id: 44002, name: "中档", ts: 44002, parentId: null, history: [{role:"user",content:"q"}], mem: null, plot: null},
+  {id: 44003, name: "最新档", ts: 44003, parentId: null, history: [{role:"user",content:"r"}], mem: null, plot: null}
+]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 44001});
+ctx.uiPrompt = async ()=>"满上限新建";
+await E("newSaveSlot()");
+const g4 = E("getSaves()");
+t("#3 新建存档时当前分支源不被裁(旧:只保新档)", g4.some(x=>String(x.id)==="44001"));
+const nslot = g4[g4.length-1];
+t("#3 新档 parentId 指向仍存在的档", !!nslot && g4.some(x=>String(x.id)===String(nslot.parentId)));
+__bmax = 999;
+delete ctx.RP_LIMITS;
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

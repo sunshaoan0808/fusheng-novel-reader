@@ -36,11 +36,25 @@ return id;
 }
 /* B7: 平行存档保留上限。所有写点先过这里：超上限裁掉最旧的几份并明确提示，
  * 不再无限增长（审计 §4.1：nd_saves_ 是纯增量、无任何清理入口的键族）。
- * keepId 传入刚写的档 id（当前分支源由 setBranchSrc 另行保护）。 */
+ * keepId 传入刚写的档 id。打磨#3: 注释声称"当前分支源由 setBranchSrc 另行保护"，
+ * 实际从未实现——分支源恰为最旧档时会在别的写点被裁掉(新档 parentId 悬空、
+ * 玩家正踩的时间线从树里消失)。现在统一保护: keepId + 当前分支源 +
+ * __pruneKeepExtra(loadSaveSlot 把"即将成为分支源的被加载档"塞进名单)。
+ * 调用点文本 savesPrune(ss, slot.id|snapshotId) 保持不变(test_b7 静态守卫)。 */
+var __pruneKeepExtra = [];
 function savesPrune(ss, keepId){
 try{
 if(typeof RP_LIMITS === "undefined") return 0;
-const r = RP_LIMITS.pruneSaves(ss, null, keepId == null ? [] : [keepId]);
+const keep = keepId == null ? [] : [keepId];
+const has = (id)=> keep.some(x => String(x) === String(id));
+try{
+const bsrc = (typeof getBranchSrc === "function" && typeof chatHistKey === "function")
+  ? getBranchSrc()[chatHistKey()] : null;
+if(bsrc != null && !has(bsrc)) keep.push(bsrc);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof __pruneKeepExtra !== "undefined" && Array.isArray(__pruneKeepExtra))
+  __pruneKeepExtra.forEach(id=>{ if(id != null && !has(id)) keep.push(id); });
+const r = RP_LIMITS.pruneSaves(ss, null, keep);
 if(r.pruned) rpToast("存档已达上限 " + r.pruned + " 份已清理，保留最新 " + RP_LIMITS.savesMax() + " 份");
 return r.pruned;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return 0; }
@@ -670,7 +684,11 @@ history: current,
 mem: currentMemSnap(),
 trav: currentTravSnap(), single: currentSingleSnap(), host: (typeof currentGroupHostSnap === "function" ? currentGroupHostSnap() : null),
 plot: getPlot()});
-if(typeof savesPrune === "function") savesPrune(ss, snapshotId); /* B7 上限裁剪 */
+/* 打磨#3: 被加载档马上要成为分支源(setBranchSrc),但此刻分支源还是旧值——
+ * 若它是列表里最旧档,备份裁剪会把它误删(用户刚加载的档从故事树消失)。 */
+__pruneKeepExtra = [s.id];
+try{ if(typeof savesPrune === "function") savesPrune(ss, snapshotId); } /* B7 上限裁剪 */
+finally{ __pruneKeepExtra = []; }
 const sk = savesKey(), raw = JSON.stringify(ss);
 savesStoreSet(sk, raw);
 /* savesStoreSet 内部会记录存储异常；读回不一致同样视为快照失败，绝不继续覆盖。 */
