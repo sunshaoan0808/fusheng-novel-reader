@@ -2,6 +2,7 @@
  * 忘掉后知识点回退 / 课后日记（防重复 + LLM 回退模板）/ 每日活动与周统计 / 空状态与页面转义。
  * LLM 全部 mock，不触真实端点。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { STUDY_FILES } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 const DAY = 86400000;
@@ -37,7 +38,7 @@ function loadEngine(o){
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(WWW + "/rp/llm.js", "utf8"), ctx);
-  for(const f of ["rp/study.js", "rp/study_visual.js"])
+  for(const f of [...STUDY_FILES, "rp/study_visual.js"])
     vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
   return { E: vm.runInContext("ND_STUDY", ctx), V: vm.runInContext("ND_STUDY_SVG", ctx), store, ctx };
 }

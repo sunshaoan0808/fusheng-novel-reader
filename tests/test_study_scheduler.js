@@ -1,6 +1,7 @@
 /* P0-07 回归：三入口统一复习排期 / 本地日界 / 自评与客观分离 / 短课不清旧卡。
  * 先红后绿：实现前应因缺少 scheduler / reviewDueAt / ensureReviewCard 失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 const DAY = 86400000;
 const NOW = new Date(2026, 2, 7, 12).getTime();
@@ -28,7 +29,7 @@ function loadEngine(o){
   if(o.fetch) ctx.fetch = o.fetch;
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage };
 }
 function importedCourse(E, title, tutor, items){

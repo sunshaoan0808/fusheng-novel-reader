@@ -1,6 +1,7 @@
 /* P0-09 回归：收尾事实先落盘、三类成果引用 evidenceId、同一事件只一篇日记/一条消息、
  * 无群落到导师本地课后卡、pending 可重启重试。先红后绿。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(){
@@ -16,7 +17,7 @@ function loadEngine(o){
   ctx.localStorage = o.store || mkStore();
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage };
 }
 function loadPage(E, store){

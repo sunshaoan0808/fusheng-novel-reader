@@ -12,6 +12,7 @@
  * Node/无 localStorage 环境自动降级为内存。 */
 var ND_STUDY = (function(){
 "use strict";
+var studyExt = {};
 
 var KEY = "nd_study_v1";                 /* v1 旧键：只用于 DOE 兼容读取 */
 var KEY_PREFIX = "nd_study_v2:";         /* 每课独立进度 */
@@ -6752,738 +6753,45 @@ function dueSummary(now){
     hasData: due > 0 || !!unfinished || streak > 0 || today || !!habit
   };
 }
-/* ---------- P0-10：提醒账本（同一自然日最多一条可行动同修消息） ----------
- * queued（只决策/模型已出文案）→ persisted（聊天历史写盘成功）→ acked（确认）。
- * 模型沉默、调用失败、历史写失败都不进入 delivered；重启时以历史里的
- * hbReminderId 回读补 ack，避免「消息已存、ack 未存」被重发。 */
-function readReminderLedger(){
-  var out = {version:1, items:{}, order:[]};
-  try{
-    var raw = rawGetKey(REMINDER_KEY);
-    if(raw){
-      var o = JSON.parse(raw);
-      if(o && typeof o === "object"){
-        out.items = (o.items && typeof o.items === "object") ? o.items : {};
-        out.order = Array.isArray(o.order) ? o.order : [];
-      }
-    }
-  }catch(e){ out = {version:1, items:{}, order:[]}; }
-  return out;
-}
-function writeReminderLedger(l){
-  l.version = 1;
-  l.order = Array.isArray(l.order) ? l.order : [];
-  var seen = {}, keep = [];
-  l.order.forEach(function(id){ if(l.items[id] && !seen[id]){ seen[id] = 1; keep.push(id); } });
-  Object.keys(l.items).forEach(function(id){ if(!seen[id]) keep.push(id); });
-  keep.sort(function(a, b){ return (parseInt(l.items[b] && l.items[b].at, 10) || 0) - (parseInt(l.items[a] && l.items[a].at, 10) || 0); });
-  keep = keep.slice(0, REMINDER_KEEP);
-  var items = {};
-  keep.forEach(function(id){ items[id] = l.items[id]; });
-  l.items = items;
-  l.order = keep;
-  return writeKey(REMINDER_KEY, JSON.stringify(l));
-}
-function reminderIdFor(dayKey, taskId, channel){
-  return "rm-" + revisionOf([dayKey, channel || REMINDER_CHANNEL, taskId].join("|"));
-}
-function reminderDeliveredOn(l, dayKey){
-  var hit = null;
-  Object.keys(l.items).forEach(function(id){
-    var e = l.items[id];
-    if(!e || e.dayKey !== dayKey) return;
-    if(e.status === "acked" || e.status === "persisted") hit = e;
-  });
-  return hit;
-}
-function reminderTextOf(task, slice){
-  if(!task) return "";
-  var name = task.tutor && task.tutor.name ? String(task.tutor.name) : "";
-  if(task.kind === "review"){
-    var due = Math.max(1, parseInt(slice && slice.reviewsDue, 10) || 1);
-    return "【到期复习】" + (name ? name + "记着的那张卡" : "那张卡") + "今天到期"
-      + (due > 1 ? "（今天共 " + due + " 张，先答这一张）" : "") + "，约 1 分钟。";
-  }
-  if(task.kind === "lesson"){
-    var done = Math.max(0, parseInt(task.done, 10) || 0);
-    var total = Math.max(0, parseInt(task.total, 10) || 0);
-    return "【未完课程】「" + String(task.title || "未命名课程") + "」"
-      + (done === 0 ? "还没答第一问" : "进行到第 " + done + "/" + total + " 步") + "，接着这一问。";
-  }
-  if(task.kind === "habit"){
-    var st = Math.max(0, parseInt(task.streak, 10) || 0);
-    return "【习惯打卡】「" + String(task.title || "习惯目标") + "」今天还没打卡"
-      + (st > 0 ? "，之前已连续 " + st + " 天" : "") + "。";
-  }
-  return "【今日同修】「" + String(task.title || "今日一步") + "」，接着上次这一小步。";
-}
-/* 读历史补 ack：重启/写盘成功后不必重发同一条。返回补记条数。 */
-function reconcileReminders(history, now){
-  now = now == null ? Date.now() : now;
-  var l = readReminderLedger(), n = 0;
-  (Array.isArray(history) ? history : []).forEach(function(m){
-    if(!m || m.unsaved) return;
-    var id = m.hbReminderId || m.hbMessageId;
-    if(!id) return;
-    var e = l.items[id];
-    if(!e) return;
-    if(m.hbMessageId) e.messageId = String(m.hbMessageId);
-    if(e.status !== "acked"){ e.status = "acked"; e.ackedAt = parseInt(m.ts, 10) || now; n++; }
-  });
-  if(n) writeReminderLedger(l);
-  return n;
-}
-/* 今日动作候选：读共享切片，选一条可行动任务并绑定导师。
- * deferred 课程/复习不进入 planned（延期即撤销候选）；同日已 delivered 直接跳过。 */
-function reminderCandidate(opts){
-  opts = opts || {};
-  var now = opts.now == null ? Date.now() : opts.now;
-  var dayKey = studyDayKey(now);
-  var channel = String(opts.channel || REMINDER_CHANNEL);
-  if(opts.history) reconcileReminders(opts.history, now);
-  var l = readReminderLedger();
-  var delivered = reminderDeliveredOn(l, dayKey);
-  /* 兼容旧版本的 nd_study_reminded 同日守卫：升级当天也不多发一条。 */
-  if(!delivered){
-    try{
-      if(String(rawGetKey(REMIND_KEY) || "") === dayKey)
-        return {ok:false, skipped:"daily", dayKey:dayKey, legacy:true};
-    }catch(e){ /* 旧守卫读取失败按未提醒处理 */ }
-  }
-  if(delivered){
-    return {ok:false, skipped:"daily", dayKey:dayKey, delivered:clone(delivered)};
-  }
-  var slice = getTodaySlice({now:now, minuteBudget:opts.minuteBudget, reviewBudget:opts.reviewBudget});
-  var planned = slice.planned || [];
-  var task = null;
-  if(opts.taskId){
-    for(var i = 0; i < planned.length; i++) if(planned[i].taskId === opts.taskId){ task = planned[i]; break; }
-  }
-  var roleName = opts.roleName == null ? "" : String(opts.roleName).trim();
-  if(!task && !roleName) task = planned[0] || null;
-  if(!task && roleName){
-    for(var j = 0; j < planned.length; j++){
-      var tn = planned[j].tutor && planned[j].tutor.name ? String(planned[j].tutor.name).trim() : "";
-      if(tn === roleName){ task = planned[j]; break; }
-    }
-  }
-  /* 撤销已不在当前计划里、或 revision 已变（延期/缩范围/完成）的候选。 */
-  var current = {};
-  planned.forEach(function(t){ current[t.taskId] = t.revision; });
-  var invalidated = 0;
-  Object.keys(l.items).forEach(function(id){
-    var e = l.items[id];
-    if(!e || e.dayKey !== dayKey || e.status !== "queued") return;
-    if(!current[e.taskId] || current[e.taskId] !== e.revision){
-      e.status = "invalidated"; e.invalidatedAt = now; invalidated++;
-    }
-  });
-  if(invalidated) writeReminderLedger(l);
-  if(!task){
-    return {ok:false, skipped: roleName ? "tutor-mismatch" : "empty", dayKey:dayKey,
-      slice:{reviewsDue:slice.reviewsDue, total:slice.total, backlog:slice.backlog}};
-  }
-  var id = reminderIdFor(dayKey, task.taskId, channel);
-  var e2 = l.items[id];
-  if(!e2 || e2.status === "invalidated" || e2.status === "failed"){
-    e2 = {
-      id: id, taskId: task.taskId, kind: task.kind, title: String(task.title || ""),
-      tutor: {name: task.tutor && task.tutor.name ? String(task.tutor.name) : "",
-        key: task.tutor && task.tutor.key ? String(task.tutor.key) : ""},
-      target: task.target || null, revision: task.revision, dayKey: dayKey, channel: channel,
-      status: "queued", at: now, messageId: "msg-" + id
-    };
-    l.items[id] = e2;
-    l.order.push(id);
-    writeReminderLedger(l);
-  }
-  return {
-    ok: true, reminderId: id, messageId: e2.messageId || ("msg-" + id),
-    taskId: task.taskId, kind: task.kind, task: clone(task), tutor: clone(task.tutor || {}),
-    dayKey: dayKey, revision: task.revision, channel: channel,
-    text: reminderTextOf(task, slice), slice: {
-      reviewsDue: slice.reviewsDue, reviewsPlanned: slice.reviewsPlanned,
-      total: slice.total, backlog: slice.backlog, revision: slice.revision
-    }
-  };
-}
-/* 聊天历史写盘成功后调用；ack 失败时账本仍是 queued，重启由 reconcile 回读补齐。 */
-function ackReminder(reminderId, opts){
-  opts = opts || {};
-  var id = String(reminderId || "");
-  if(!id) return {ok:false, durableSaved:false, error:"缺少 reminderId。"};
-  var now = opts.now == null ? Date.now() : opts.now;
-  var l = readReminderLedger();
-  var e = l.items[id];
-  if(!e){
-    e = l.items[id] = {id:id, dayKey:opts.dayKey || studyDayKey(now), channel:opts.channel || REMINDER_CHANNEL,
-      taskId:String(opts.taskId || ""), status:"queued", at:now, messageId:String(opts.messageId || "")};
-    l.order.push(id);
-  }
-  if(opts.messageId) e.messageId = String(opts.messageId);
-  if(opts.tutor) e.tutor = opts.tutor;
-  e.status = "acked";
-  e.ackedAt = now;
-  var w = writeReminderLedger(l);
-  /* 兼容旧接口：REMIND_KEY 继续写当日日期，旧页面/旧测试可读。 */
-  var legacy = null;
-  try{ legacy = writeKey(REMIND_KEY, studyDayKey(now)); }catch(e2){ legacy = null; }
-  return {ok:!!w.ok, durableSaved:!!(w.durableSaved && (!legacy || legacy.durableSaved)),
-    reminderId:id, status:"acked", error:w.error || (legacy && legacy.error) || null};
-}
-function reminderById(reminderId){
-  var l = readReminderLedger();
-  return l.items[String(reminderId || "")] ? clone(l.items[String(reminderId || "")]) : null;
-}
-function remindedToday(now){
-  var dayKey = studyDayKey(now);
-  try{
-    var l = readReminderLedger();
-    if(reminderDeliveredOn(l, dayKey)) return true;
-    var v = rawGetKey(REMIND_KEY);
-    return !!v && String(v) === dayKey;
-  }catch(e){ return false; }
-}
-function markReminded(now){
-  now = now == null ? Date.now() : now;
-  return ackReminder("rm-legacy-" + studyDayKey(now), {now:now}).ok;
-}
-
-/* ---------- v5：学习周报 ----------
- * 周口径与 v4 一致（本地周一 00:00 起，到当前时刻）。所有数字只从
- * nd_study_activity 与各课进度/复习记录聚合；没有记录就返回 hasData=false。 */
-function weeklyReport(now){
-  now = now == null ? Date.now() : now;
-  var since = weekStartTs(now);
-  var week = weekStats(now);
-  var completed = [], stuckMap = {}, grades = { remember: 0, fuzzy: 0, forgot: 0 };
-  var reviewed = 0, mastered = 0, review = 0, pendingReviews = 0;
-  var goalTypes = { study: 0, creative: 0, prep: 0, habit: 0 };
-  var habitCheckins = 0;
-  lessonList().forEach(function(L){
-    if(!L.kps || !L.kps.length) return;
-    var s = readSession(L.id);
-    if(!s) return;
-    var at = parseInt(s.completedAt, 10) || 0;
-    if(at >= since && at <= now){
-      completed.push({ id: L.id, title: L.title, builtin: !!L.builtin, completedAt: at, goalType: L.goalType || "study" });
-      goalTypes[L.goalType || "study"] = (goalTypes[L.goalType || "study"] || 0) + 1;
-    }
-    (s.evidence || []).forEach(function(e){
-      if(!e || e.mode !== "checkin") return;
-      var ts = parseInt(e.ts, 10) || 0;
-      if(ts >= since && ts <= now) habitCheckins++;
-    });
-    L.kps.forEach(function(kp){
-      /* 以当前状态为准：到期待复习的优先归入「待复习」，两栏不重复计数。
-       * 掌握只认课堂独立 + 隔日独立复习证据，不再把 derived 布尔当掌握。 */
-      var st = kpStateOf(s, kp.id, now);
-      if(masteryStateOf(s, L, kp.id, now) === "mastered") mastered++;
-      if(st === "review") review++;
-    });
-    (s.reviews || []).forEach(function(r){
-      if(!r) return;
-      if(r.status === "pending") pendingReviews++;
-      var rt = parseInt(r.lastReviewAt, 10) || 0;
-      /* 按「卡」计数：v1 markReviewDone 不写三档评分也要计入本周复习过。 */
-      if(rt >= since && rt <= now){
-        reviewed++;
-        if(REVIEW_GRADES.indexOf(r.lastGrade) >= 0) grades[r.lastGrade]++;
-      }
-    });
-    (s.evidence || []).forEach(function(e){
-      if(!e || e.verdict === "correct" || e.verdict === "unjudged" || e.pendingJudge) return;
-      var ts = parseInt(e.ts, 10) || 0;
-      if(!(ts >= since && ts <= now)) return;
-      var key = L.id + "|" + e.kpId;
-      if(!stuckMap[key]) stuckMap[key] = {
-        key: key, lessonId: L.id, lessonTitle: L.title, kpId: e.kpId, title: "", count: 0
-      };
-      stuckMap[key].count++;
-    });
-  });
-  var stuck = Object.keys(stuckMap).map(function(k){
-    var it = stuckMap[k];
-    var L = lessonById(it.lessonId);
-    var kp = null;
-    if(L) (L.kps || []).forEach(function(x){ if(x.id === it.kpId) kp = x; });
-    it.title = kp ? kp.title : it.kpId;
-    return it;
-  }).sort(function(a, b){
-    if(a.count !== b.count) return b.count - a.count;
-    if(a.lessonTitle !== b.lessonTitle) return a.lessonTitle < b.lessonTitle ? -1 : 1;
-    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
-  }).slice(0, 5);
-  /* 本周口径只看本周发生过的事；mastered/review 是累计当前态，
-   * 不能把「历史学过」当成「本周有数据」，否则空周会触发 LLM 寄语。 */
-  var hasData = week.days > 0 || week.steps > 0 || completed.length > 0
-    || reviewed > 0 || stuck.length > 0 || habitCheckins > 0;
-  return {
-    now: now,
-    since: since,
-    until: now,
-    days: week.days,
-    steps: week.steps,
-    completed: completed,
-    goalTypes: goalTypes,
-    habitCheckins: habitCheckins,
-    mastered: mastered,
-    review: review,
-    pendingReviews: pendingReviews,
-    flashcards: { total: reviewed, remember: grades.remember, fuzzy: grades.fuzzy, forgot: grades.forgot },
-    stuck: stuck,
-    hasData: hasData
-  };
-}
-function weeklyTemplate(rep){
-  if(!rep || !rep.hasData)
-    return "本周还没有同修记录。选一本原著共读一章，或者继续手上的课，下周我在这儿等你。";
-  var parts = [];
-  parts.push("本周你同修了 " + rep.days + " 天，完成 " + rep.completed.length + " 门课");
-  parts.push("累计掌握 " + rep.mastered + " 个知识点，" + rep.review + " 个待复习");
-  var f = rep.flashcards || {};
-  parts.push("复习闪卡 " + (f.total || 0) + " 张（记得 " + (f.remember || 0)
-    + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）");
-  var gt = rep.goalTypes || {};
-  var goalDone = (gt.creative || 0) + (gt.prep || 0) + (gt.habit || 0);
-  if(goalDone || rep.habitCheckins)
-    parts.push("目标完成 " + goalDone + " 个（创作 " + (gt.creative || 0) + " / 备课 " + (gt.prep || 0)
-      + " / 习惯 " + (gt.habit || 0) + "），习惯打卡 " + (rep.habitCheckins || 0) + " 天");
-  if(rep.stuck && rep.stuck.length){
-    parts.push("最常卡住的是「" + rep.stuck.slice(0, 2).map(function(x){ return x.title; }).join("」「") + "」");
-    parts.push("下周先把这几处捋顺，再开新章。");
-  } else {
-    parts.push("这周没有记下卡点，保持这个节奏。");
-  }
-  return parts.join("；").replace(/；([^；]*)$/, "。$1");
-}
-function buildWeeklyPrompt(rep){
-  rep = rep || weeklyReport();
-  var p = tutorPersona();
-  var f = rep.flashcards || {};
-  return [
-    personaPrompt(p),
-    "下面是学生本周的同修数据。请以导师本人的口吻写一段学习周报寄语。",
-    "【要求】",
-    "1. 只输出 80-140 字寄语正文：不要标题、Markdown、代码围栏、JSON 或括号动作。",
-    "2. 只能使用下面给出的数字与课程/知识点名；不得编造未发生的学习、课程或对话。",
-    "3. 语气具体、鼓励但不夸张；卡住点多时给一个可执行的小建议。",
-    "【学习天数】" + rep.days,
-    "【完成课程】" + (rep.completed.length ? rep.completed.map(function(c){ return c.title; }).join("、") : "（无）"),
-    "【累计掌握知识点】" + rep.mastered + " 个；【待复习】" + rep.review + " 个",
-    "【复习闪卡】" + (f.total || 0) + " 张（记得 " + (f.remember || 0) + " / 模糊 " + (f.fuzzy || 0) + " / 忘了 " + (f.forgot || 0) + "）",
-    "【目标与习惯】完成 创作 " + ((rep.goalTypes && rep.goalTypes.creative) || 0)
-      + " / 备课 " + ((rep.goalTypes && rep.goalTypes.prep) || 0)
-      + " / 习惯 " + ((rep.goalTypes && rep.goalTypes.habit) || 0)
-      + "；习惯打卡 " + (rep.habitCheckins || 0) + " 天",
-    "【卡住点 Top】" + (rep.stuck && rep.stuck.length
-      ? rep.stuck.map(function(x){ return x.title + "（" + x.count + " 次）"; }).join("、")
-      : "（无）"),
-    "现在只输出寄语正文。"
-  ].join("\n");
-}
-function cleanWeeklyText(raw){
-  var t = String(raw == null ? "" : raw).trim();
-  t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
-  t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
-  if(!t || t === "(空回复)") return "";
-  return t.length > 400 ? t.slice(0, 400) + "…" : t;
-}
-/* LLM 失败/未配置/空数据一律回退模板；空数据时连请求都不发，避免编造。 */
-function weeklyNote(rep, opts){
-  rep = rep || weeklyReport();
-  opts = opts || {};
-  var tpl = weeklyTemplate(rep);
-  if(!rep.hasData) return Promise.resolve({ text: tpl, source: "template", empty: true });
-  var cfg = null;
-  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
-  if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
-  return callLLM(cfg, [{ role: "user", content: buildWeeklyPrompt(rep) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-weekly", purpose:"studyTeach", now: opts.now, scopeId: "weekly:" + studyDayKey(rep.since || weekStartTs(opts.now)) }).then(function(raw){
-    var text = cleanWeeklyText(raw);
-    if(!text) return { text: tpl, source: "template", fallback: true };
-    return { text: text, source: "llm", model: cfg.model };
-  }).catch(function(){
-    return { text: tpl, source: "template", fallback: true };
-  });
-}
-
-/* ---------- v8：学习者画像 ----------
- * 只聚合已开始课程的真实进度、作答证据、闪卡自评与每日活动。
- * 明确不读 evidence.answer：画像、导师 prompt 与寄语里都不会出现学生原话。
- * 少于 3 个知识点时标记 enough=false，signals 为空且不注入 prompt。 */
-function ratioPct(n, d){ return d ? Math.round((Number(n) || 0) * 100 / d) : 0; }
-function round1(n){ return Math.round((Number(n) || 0) * 10) / 10; }
-function round3(n){ return Math.round((Number(n) || 0) * 1000) / 1000; }
-function profileSlotOf(ts){
-  var t = parseInt(ts, 10) || 0;
-  if(t <= 0) return "";
-  var h = new Date(t).getHours();
-  if(h < 6) return "dawn";
-  if(h < 12) return "morning";
-  if(h < 18) return "afternoon";
-  return "evening";
-}
-function learnerSignals(p){
-  if(!p || !p.enough) return [];
-  var out = [];
-  var derivePct = ratioPct(p.selfDerived, p.totalKps);
-  if(p.selfDeriveRate >= 0.6) out.push("自己推导率 " + derivePct + "%（偏高）：少给提示，多追问一句「为什么」。");
-  else if(p.selfDeriveRate < 0.3) out.push("自己推导率 " + derivePct + "%（偏低）：提示要分层，先扶一步再放手。");
-  if(p.avgHintLevel >= 1.5) out.push("平均提示层级 " + p.avgHintLevel + " 级（偏高）：先让学生自己说，再逐级补提示。");
-  if(p.flashcards.forgettingRate >= 0.3) out.push("闪卡遗忘率 " + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%（偏高）：多安排回顾式提问，先问上次的结论。");
-  if(p.stuck.length) out.push("常卡在「" + p.stuck[0].title + "」：优先用生活化类比或换情境切入。");
-  return out;
-}
-function profileStatsLines(p){
-  if(!p || !p.enough) return [];
-  return [
-    "【总知识点】" + p.totalKps + "；【已掌握】" + p.mastered + "；【待复习】" + p.due,
-    "【平均提示层级】" + p.avgHintLevel + " 级；【自己推导率】" + ratioPct(p.selfDerived, p.totalKps) + "%（" + p.selfDerived + "/" + p.totalKps + "）",
-    "【卡住点 Top】" + (p.stuck.length
-      ? p.stuck.map(function(x){ return x.title + "（" + x.count + " 次）"; }).join("、")
-      : "（无）"),
-    "【闪卡】" + p.flashcards.total + " 张（记得 " + p.flashcards.remember + " / 模糊 " + p.flashcards.fuzzy + " / 忘了 " + p.flashcards.forgot + "）；【遗忘率】" + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%",
-    "【学习节奏】活跃 " + p.activity.activeDays + " 天；连续 " + p.activity.streak + " 天"
-      + (p.activity.peakLabel ? "；常在" + p.activity.peakLabel : ""),
-    "【最近课程】" + (p.recentCourses.length
-      ? p.recentCourses.map(function(c){ return c.title + "（" + c.pct + "%）"; }).join("、")
-      : "（无）")
-  ];
-}
-function learnerPromptBlock(p){
-  p = p || learnerProfile();
-  if(!p || !p.enough) return "";
-  var lines = ["【学习者画像（只由真实学习统计生成，不得据此编造经历或引用原话）】"]
-    .concat(profileStatsLines(p));
-  if(p.signals && p.signals.length) lines.push("【教学调整】" + p.signals.join(" "));
-  return lines.join("\n");
-}
-function learnerProfile(now){
-  now = now == null ? Date.now() : now;
-  var totalKps = 0, mastered = 0, due = 0, totalHints = 0, selfDerived = 0;
-  var graded = 0, grades = { remember: 0, fuzzy: 0, forgot: 0 };
-  var stuckMap = {};
-  var slots = { dawn: 0, morning: 0, afternoon: 0, evening: 0 };
-  var slotTotal = 0, recent = [];
-  var acts = activity();
-  var activeDays = 0;
-  Object.keys(acts.days || {}).forEach(function(k){ if(dayHasStudy(acts, k)) activeDays++; });
-  function addSlot(ts){
-    var key = profileSlotOf(ts);
-    if(!key) return;
-    slots[key]++;
-    slotTotal++;
-  }
-  (lessonList() || []).forEach(function(L){
-    if(!L || !L.kps || !L.kps.length) return;
-    var s = readSession(L.id);
-    if(!s) return;
-    L.kps.forEach(function(kp){
-      totalKps++;
-      var x = (s.kps && s.kps[kp.id]) || {};
-      totalHints += Math.max(0, parseInt(x.hints, 10) || 0);
-      if(x.state === "derived" && !x.explained) selfDerived++;
-      var st = kpStateOf(s, kp.id, now);
-      if(masteryStateOf(s, L, kp.id, now) === "mastered") mastered++;
-      else if(st === "review") due++;
-    });
-    (s.evidence || []).forEach(function(e){
-      if(!e) return;
-      addSlot(e.ts);
-      if(e.verdict === "correct" || e.verdict === "unjudged" || e.pendingJudge || e.mode === "exam") return;
-      var key = L.id + "|" + e.kpId;
-      if(!stuckMap[key]) stuckMap[key] = {
-        lessonId: L.id, lessonTitle: L.title, kpId: e.kpId || "", title: "", count: 0
-      };
-      stuckMap[key].count++;
-    });
-    (s.reviews || []).forEach(function(r){
-      if(!r) return;
-      var g = String(r.lastGrade || "");
-      if(REVIEW_GRADES.indexOf(g) < 0) return;
-      graded++;
-      grades[g]++;
-      addSlot(r.lastReviewAt);
-    });
-    addSlot(s.completedAt);
-    var pg = progress(s);
-    recent.push({
-      id: L.id, title: L.title, builtin: !!L.builtin,
-      done: pg.done, total: pg.total, pct: pg.pct,
-      completed: !!s.completedAt,
-      due: reviewCount(now, s),
-      updatedAt: parseInt(s.updatedAt, 10) || 0
-    });
-  });
-  var stuck = Object.keys(stuckMap).map(function(k){
-    var it = stuckMap[k];
-    var L = lessonById(it.lessonId);
-    var kp = null;
-    if(L) (L.kps || []).forEach(function(x){ if(x.id === it.kpId) kp = x; });
-    it.title = kp ? kp.title : (it.kpId || "知识点");
-    return it;
-  }).sort(function(a, b){
-    if(a.count !== b.count) return b.count - a.count;
-    if(a.lessonTitle !== b.lessonTitle) return a.lessonTitle < b.lessonTitle ? -1 : 1;
-    return a.title < b.title ? -1 : (a.title > b.title ? 1 : 0);
-  }).slice(0, PROFILE_STUCK_LIMIT);
-  recent.sort(function(a, b){ return b.updatedAt - a.updatedAt; });
-  recent = recent.slice(0, PROFILE_RECENT_LIMIT);
-  var peak = "", peakCount = 0;
-  TIME_SLOTS.forEach(function(k){ if(slots[k] > peakCount){ peak = k; peakCount = slots[k]; } });
-  var streak = 0;
-  try{ streak = studyStreak(now, acts); }catch(e){ streak = 0; }
-  var out = {
-    version: 1,
-    at: now,
-    enough: totalKps >= PROFILE_MIN_KPS,
-    minKps: PROFILE_MIN_KPS,
-    sampleKps: totalKps,
-    totalKps: totalKps,
-    mastered: mastered,
-    due: due,
-    totalHints: totalHints,
-    avgHintLevel: totalKps ? round1(totalHints / totalKps) : 0,
-    selfDerived: selfDerived,
-    selfDeriveRate: totalKps ? round3(selfDerived / totalKps) : 0,
-    stuck: stuck,
-    flashcards: {
-      total: graded,
-      remember: grades.remember,
-      fuzzy: grades.fuzzy,
-      forgot: grades.forgot,
-      forgettingRate: graded ? round3(grades.forgot / graded) : 0
-    },
-    activity: {
-      activeDays: activeDays,
-      streak: streak,
-      slots: slots,
-      labels: TIME_SLOT_LABELS,
-      total: slotTotal,
-      peak: peak,
-      peakLabel: peak ? TIME_SLOT_LABELS[peak] : ""
-    },
-    recentCourses: recent,
-    signals: [],
-    summary: ""
-  };
-  if(!out.enough){
-    out.reason = "样本不足：已记录 " + totalKps + " 个知识点，至少需要 " + PROFILE_MIN_KPS + " 个才能形成画像。";
-    return out;
-  }
-  out.signals = learnerSignals(out);
-  out.summary = profileTemplate(out);
-  return out;
-}
-function profileTemplate(p){
-  p = p || learnerProfile();
-  if(!p || !p.enough){
-    return "样本还不足：目前只记录到 " + ((p && p.sampleKps) || 0)
-      + " 个知识点，至少 " + PROFILE_MIN_KPS + " 个才能看清你的学习方式。先把一门课走完，我再慢慢看出来。";
-  }
-  var parts = [
-    "你已经记录到 " + p.totalKps + " 个知识点，自己推出 " + p.selfDerived + " 个（" + ratioPct(p.selfDerived, p.totalKps) + "%），平均用了 " + p.avgHintLevel + " 级提示",
-    "已掌握 " + p.mastered + " 个，待复习 " + p.due + " 个",
-    "闪卡自评 " + p.flashcards.total + " 张（记得 " + p.flashcards.remember + " / 模糊 " + p.flashcards.fuzzy + " / 忘了 " + p.flashcards.forgot + "），遗忘率 " + ratioPct(p.flashcards.forgot, p.flashcards.total) + "%"
-  ];
-  if(p.stuck.length) parts.push("最常卡在「" + p.stuck[0].title + "」");
-  if(p.activity.peakLabel) parts.push("你多在" + p.activity.peakLabel + "学习");
-  parts.push(p.signals && p.signals.length ? "下一步：" + p.signals[0] : "保持这个节奏");
-  var text = parts.join("；");
-  return /[。！？]$/.test(text) ? text : text + "。";
-}
-function profileSignature(p){
-  var st = {};
-  try{ st = llmStatus(); }catch(e){ st = {}; }
-  return [
-    p.enough ? 1 : 0, p.totalKps, p.mastered, p.due, p.selfDerived,
-    p.avgHintLevel, p.flashcards.total, p.flashcards.remember, p.flashcards.fuzzy, p.flashcards.forgot,
-    p.activity.activeDays, p.activity.peak,
-    p.stuck.map(function(x){ return x.lessonId + ":" + x.kpId + ":" + x.count; }).join(","),
-    st.model || "", st.provider || ""
-  ].join("|");
-}
-function readProfileNote(){
-  var raw = null;
-  try{ raw = rawGetKey(PROFILE_NOTE_KEY); }catch(e){ return null; }
-  if(!raw) return null;
-  try{
-    var v = JSON.parse(raw);
-    if(!v || typeof v !== "object" || !v.text || !v.signature) return null;
-    return v;
-  }catch(e){ return null; }
-}
-function writeProfileNote(p, text, source){
-  var rec = {
-    version: 1,
-    signature: profileSignature(p),
-    text: String(text || "").slice(0, 800),
-    source: source || "template",
-    at: Date.now()
-  };
-  try{ rawSetKey(PROFILE_NOTE_KEY, JSON.stringify(rec)); }catch(e){ /* 缓存失败不影响正文 */ }
-  return rec;
-}
-function cleanProfileText(raw){
-  var t = String(raw == null ? "" : raw).trim();
-  t = t.replace(/^```[a-z]*\s*/i, "").replace(/```\s*$/i, "").trim();
-  t = t.replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
-  if(!t || t === "(空回复)") return "";
-  return t.length > 400 ? t.slice(0, 400) + "…" : t;
-}
-function buildProfilePrompt(p){
-  p = p || learnerProfile();
-  if(!p || !p.enough) return "";
-  var lines = [
-    personaPrompt(tutorPersona()),
-    "下面是学生跨课程的学习画像统计（全部由代码从真实学习记录聚合）。请以导师本人的口吻写一段寄语。",
-    "【要求】",
-    "1. 只输出 80-140 字寄语正文：不要标题、Markdown、代码围栏、JSON 或括号动作。",
-    "2. 只能转述下面给出的统计与建议；不得编造未发生的学习、课程、对话或学生原话。",
-    "3. 不要猜测学生的身份、性格或经历；只谈学习方式。",
-    "4. 若提到卡点，只使用下面列出的知识点名。"
-  ].concat(profileStatsLines(p));
-  if(p.signals && p.signals.length) lines.push("【教学建议】" + p.signals.join(" "));
-  lines.push("现在只输出寄语正文。");
-  return lines.join("\n");
-}
-function profileNote(p, opts){
-  p = p || learnerProfile();
-  opts = opts || {};
-  var tpl = profileTemplate(p);
-  if(!p || !p.enough) return Promise.resolve({ text: tpl, source: "template", insufficient: true, empty: true });
-  var sig = profileSignature(p);
-  if(!opts.refresh){
-    var cached = readProfileNote();
-    if(cached && cached.signature === sig && cached.text)
-      return Promise.resolve({ text: cached.text, source: cached.source || "cache", cached: true });
-  }
-  var cfg = null;
-  try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
-  if(!cfg || !cfg.model) return Promise.resolve({ text: tpl, source: "template", reason: "unconfigured" });
-  return callLLM(cfg, [{ role: "user", content: buildProfilePrompt(p) }],
-    { maxTokens: opts.maxTokens || 500, temperature: 0.5, tag: "study-profile", purpose:"studyTeach", now: opts.now, scopeId: "profile:" + studyDayKey(opts.now) }).then(function(raw){
-    var text = cleanProfileText(raw);
-    if(!text) return { text: tpl, source: "template", fallback: true };
-    writeProfileNote(p, text, "llm");
-    return { text: text, source: "llm", model: cfg.model };
-  }).catch(function(){
-    return { text: tpl, source: "template", fallback: true };
-  });
-}
-/* 画像统计是实时派生值，没有独立副本可清；这里只清导师寄语缓存（不动课程进度）。 */
-function clearProfile(){
-  var had = false;
-  try{ had = rawGetKey(PROFILE_NOTE_KEY) != null; }catch(e){ had = false; }
-  if(had) rawDelKey(PROFILE_NOTE_KEY);
-  return {
-    ok: true,
-    cleared: had ? [PROFILE_NOTE_KEY] : [],
-    note: "画像统计由课程进度、作答证据与闪卡记录实时汇总，无法单独清空；这里只清除导师寄语缓存，课程进度不受影响。"
-  };
-}
-
-/* ---------- v10：共读章 → 剧情幕提示（只读蓝图与剧情进度，绝不推进/改写存档） ----------
- * 章-幕映射从现有导演蓝图的节点 sourceRefs（ch001…）推导：某幕的章节号取本幕节点引用的最小值。
- * 蓝图未加载/没有 sourceRefs/推不出章节时一律返回 null（页面不显示提示）。 */
-function plotBlueprintOf(runId){
-  var wc = null;
-  try{ if(typeof getWorldcard === "function") wc = getWorldcard(runId); }catch(e){ wc = null; }
-  if(!wc && typeof window !== "undefined")
-    wc = window["__WORLDCARD_" + runId] || null;
-  var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
-  if(!dd || !Array.isArray(dd.stages) || !dd.stages.length) return null;
-  return dd;
-}
-function chapterNoOfRef(ref){
-  var m = String(ref == null ? "" : ref).match(/ch0*(\d+)/i);
-  if(!m) return 0;
-  var n = parseInt(m[1], 10);
-  return n > 0 ? n : 0;
-}
-function plotStageMap(dd){
-  var byStage = {};
-  (Array.isArray(dd.nodes) ? dd.nodes : []).forEach(function(n){
-    if(!n || !n.stageId) return;
-    var refs = Array.isArray(n.sourceRefs) ? n.sourceRefs : [];
-    refs.forEach(function(r){
-      var ch = chapterNoOfRef(r);
-      if(!ch) return;
-      var s = byStage[n.stageId] || (byStage[n.stageId] = { minCh: 0, maxCh: 0, mapped: 0 });
-      s.mapped++;
-      if(!s.minCh || ch < s.minCh) s.minCh = ch;
-      if(ch > s.maxCh) s.maxCh = ch;
-    });
-  });
-  return dd.stages.map(function(st, i){
-    var s = byStage[st && st.id] || null;
-    return {
-      index: i,
-      id: st && st.id ? st.id : "",
-      title: String((st && st.title) || "").slice(0, 80),
-      mapped: !!(s && s.mapped),
-      minCh: s ? s.minCh : 0,
-      maxCh: s ? s.maxCh : 0
-    };
-  });
-}
-function plotStatesOf(runId){
-  var out = [];
-  try{
-    if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allStates === "function"){
-      out = RP_PLOTRUN.allStates() || [];
-    } else if(store()){
-      var st = store();
-      for(var i = 0; i < st.length; i++){
-        var k = null;
-        try{ k = st.key(i); }catch(e){ k = null; }
-        if(!k || k.indexOf("nd_plotrun_") !== 0) continue;
-        try{ var v = JSON.parse(st.getItem(k)); if(v && v.v === 1) out.push(v); }catch(e){ /* 坏存档跳过 */ }
-      }
-    }
-  }catch(e){ out = []; }
-  return out.filter(function(st){ return st && st.runId === runId; });
-}
-function plotChapterHint(bookId, chapterIndex, now){
-  var runId = String(bookId || "").trim();
-  var chIdx = parseInt(chapterIndex, 10);
-  if(!runId || !(chIdx >= 0)) return null;
-  var dd = plotBlueprintOf(runId);
-  if(!dd) return null;
-  var map = plotStageMap(dd);
-  var chapterNo = chIdx + 1;
-  var target = -1;
-  map.forEach(function(st){
-    if(st.mapped && st.minCh && st.minCh <= chapterNo && st.index > target) target = st.index;
-  });
-  if(target < 0) return null;
-  var reached = -1;
-  var states = plotStatesOf(runId);
-  states.forEach(function(st){
-    for(var i = 0; i < map.length; i++){
-      if(map[i].id === st.stageId && i > reached) reached = i;
-    }
-  });
-  if(target <= reached) return null;
-  var hit = map[target];
-  return {
-    runId: runId,
-    stageId: hit.id,
-    stageIndex: target,
-    stageNo: target + 1,
-    stageTitle: hit.title,
-    chapterIndex: chIdx,
-    chapterNo: chapterNo,
-    reachedStageNo: reached >= 0 ? reached + 1 : 0,
-    text: "剧情可推进到第 " + (target + 1) + " 幕" + (hit.title ? "《" + hit.title + "》" : ""),
-    at: now == null ? Date.now() : now
-  };
-}
-function plotHintForLesson(L, now){
-  if(!L || !L.origin || !L.origin.bookId) return null;
-  return plotChapterHint(L.origin.bookId, L.origin.chapterIndex, now);
-}
+/* 提醒账本 / 周报 / 画像 / 剧情提示已拆至 rp/study_settle.js（Step 1）；此处保留薄委托。 */
+function readReminderLedger(){ return studyExt.readReminderLedger.apply(this, arguments); }
+function writeReminderLedger(){ return studyExt.writeReminderLedger.apply(this, arguments); }
+function reminderIdFor(){ return studyExt.reminderIdFor.apply(this, arguments); }
+function reminderDeliveredOn(){ return studyExt.reminderDeliveredOn.apply(this, arguments); }
+function reminderTextOf(){ return studyExt.reminderTextOf.apply(this, arguments); }
+function reconcileReminders(){ return studyExt.reconcileReminders.apply(this, arguments); }
+function reminderCandidate(){ return studyExt.reminderCandidate.apply(this, arguments); }
+function ackReminder(){ return studyExt.ackReminder.apply(this, arguments); }
+function reminderById(){ return studyExt.reminderById.apply(this, arguments); }
+function remindedToday(){ return studyExt.remindedToday.apply(this, arguments); }
+function markReminded(){ return studyExt.markReminded.apply(this, arguments); }
+function weeklyReport(){ return studyExt.weeklyReport.apply(this, arguments); }
+function weeklyTemplate(){ return studyExt.weeklyTemplate.apply(this, arguments); }
+function buildWeeklyPrompt(){ return studyExt.buildWeeklyPrompt.apply(this, arguments); }
+function cleanWeeklyText(){ return studyExt.cleanWeeklyText.apply(this, arguments); }
+function weeklyNote(){ return studyExt.weeklyNote.apply(this, arguments); }
+function ratioPct(){ return studyExt.ratioPct.apply(this, arguments); }
+function round1(){ return studyExt.round1.apply(this, arguments); }
+function round3(){ return studyExt.round3.apply(this, arguments); }
+function profileSlotOf(){ return studyExt.profileSlotOf.apply(this, arguments); }
+function learnerSignals(){ return studyExt.learnerSignals.apply(this, arguments); }
+function profileStatsLines(){ return studyExt.profileStatsLines.apply(this, arguments); }
+function learnerPromptBlock(){ return studyExt.learnerPromptBlock.apply(this, arguments); }
+function learnerProfile(){ return studyExt.learnerProfile.apply(this, arguments); }
+function profileTemplate(){ return studyExt.profileTemplate.apply(this, arguments); }
+function profileSignature(){ return studyExt.profileSignature.apply(this, arguments); }
+function readProfileNote(){ return studyExt.readProfileNote.apply(this, arguments); }
+function writeProfileNote(){ return studyExt.writeProfileNote.apply(this, arguments); }
+function cleanProfileText(){ return studyExt.cleanProfileText.apply(this, arguments); }
+function buildProfilePrompt(){ return studyExt.buildProfilePrompt.apply(this, arguments); }
+function profileNote(){ return studyExt.profileNote.apply(this, arguments); }
+function clearProfile(){ return studyExt.clearProfile.apply(this, arguments); }
+function plotBlueprintOf(){ return studyExt.plotBlueprintOf.apply(this, arguments); }
+function chapterNoOfRef(){ return studyExt.chapterNoOfRef.apply(this, arguments); }
+function plotStageMap(){ return studyExt.plotStageMap.apply(this, arguments); }
+function plotStatesOf(){ return studyExt.plotStatesOf.apply(this, arguments); }
+function plotChapterHint(){ return studyExt.plotChapterHint.apply(this, arguments); }
+function plotHintForLesson(){ return studyExt.plotHintForLesson.apply(this, arguments); }
 
 /* =====================================================================
  * P1-r2（2026-12-14）：费曼复述 / 错题本 / 闪卡三来源与抽样验证 /
@@ -8047,331 +7355,23 @@ function submitWrongRetry(lessonId, retryId, text, now, opts){
   });
 }
 
-/* ---------- 闪卡：三来源 / 版本 / 抽样验证 ---------- */
-function cardContentVersion(kpVersion, conclusion, question){
-  return "c" + (parseInt(kpVersion, 10) || 0) + "-" + revisionOf(String(conclusion || "") + "|" + String(question || "")).slice(0, 8);
-}
-function manualCardVersion(front, back, standard){
-  return "m" + revisionOf(String(front || "") + "|" + String(back || "") + "|" + String(standard || "")).slice(0, 8);
-}
-function cardFrontOf(L, card){
-  if(card && String(card.front || "").trim()) return String(card.front);
-  var kp = null;
-  if(L && card){
-    (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-  }
-  if(!kp) return "";
-  return reviewTaskOf(kp).question;
-}
-function cardBackOf(L, card){
-  if(card && String(card.back || "").trim()) return String(card.back);
-  var kp = null;
-  if(L && card){
-    (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-  }
-  return kp ? kpConclusion(L, kp) : "";
-}
-function cardStandardOf(L, card, step){
-  if(card && String(card.standard || "").trim()) return String(card.standard);
-  var kp = null;
-  if(L && card){
-    (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-  }
-  if(!kp) return "";
-  var st = step || (kp.steps || [])[0];
-  return standardConclusion(st, "ask");
-}
-function cardCurrentVersionOf(L, card, s){
-  if(!L || !card || !s || !card.kpId) return "";
-  var kp = null;
-  (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-  if(!kp) return "";
-  /* 错题卡的题面是建卡时冻结的换例题，版本必须按它算，不能拿课堂原问冒充。 */
-  var q = ((card.source || "classroom") === "mistake" && String(card.front || "").trim())
-    ? String(card.front) : reviewTaskOf(kp).question;
-  return cardContentVersion(s.kpVersion, kpConclusion(L, kp), q);
-}
-function deckCardsOf(lessonId, now){
-  now = now || Date.now();
-  var L = lessonById(String(lessonId || ""));
-  if(!L) return [];
-  var s = null;
-  try{ s = peekSession(L.id); }catch(e){ s = null; }
-  if(!s) return [];
-  return (s.reviews || []).filter(Boolean).map(function(c){
-    var kp = null;
-    (L.kps || []).forEach(function(k){ if(k.id === c.kpId) kp = k; });
-    return {
-      id: c.id, lessonId: L.id, kpId: c.kpId || "", kpTitle: kp ? kp.title : (c.kpTitle || c.front || "手写卡"),
-      source: c.source || "classroom", sourceLabel: CARD_SOURCES[c.source] || CARD_SOURCES.classroom,
-      front: cardFrontOf(L, c), back: cardBackOf(L, c), standard: String(c.standard || ""),
-      contentVersion: String(c.contentVersion || ""), currentVersion: cardCurrentVersionOf(L, c, s),
-      interval: parseInt(c.interval, 10) || 1, due: parseInt(c.due, 10) || 0, status: String(c.status || "pending"),
-      suspended: !!c.suspended, quality: c.quality || null, reviewCount: parseInt(c.reviewCount, 10) || 0,
-      graduated: c.status === "graduated"
-    };
-  });
-}
-function deckOverview(now){
-  now = now || Date.now();
-  var decks = [];
-  (lessonList() || []).forEach(function(L){
-    if(!L || !L.id) return;
-    var s = null;
-    try{ s = peekSession(L.id); }catch(e){ s = null; }
-    var cards = (s && Array.isArray(s.reviews)) ? s.reviews : [];
-    if(!cards.length) return;
-    var counts = { classroom: 0, mistake: 0, manual: 0 };
-    var due = 0, suspended = 0, graduated = 0;
-    cards.forEach(function(c){
-      var src = c.source || "classroom";
-      counts[src] = (counts[src] || 0) + 1;
-      if(c.status === "graduated"){ graduated++; return; }
-      if(c.suspended) suspended++;
-      else if(c.status === "pending" && (parseInt(c.due, 10) || 0) <= now) due++;
-    });
-    decks.push({
-      deckId: L.id, title: L.title || "", tutorName: String(tutorPersonaFor(L).name || "吴用"),
-      cards: cards.length, classroom: counts.classroom, mistake: counts.mistake, manual: counts.manual,
-      due: due, suspended: suspended, graduated: graduated
-    });
-  });
-  decks.sort(function(a, b){ return (b.due - a.due) || (b.cards - a.cards); });
-  return { decks: decks, totalCards: decks.reduce(function(n, d){ return n + d.cards; }, 0),
-    due: decks.reduce(function(n, d){ return n + d.due; }, 0) };
-}
-function addMistakeCard(entryId, now){
-  now = now || Date.now();
-  var entry = wrongEntryById(entryId, now);
-  if(!entry) return { ok: false, error: "错题记录不存在或已经归档。" };
-  var L = lessonById(entry.lessonId);
-  var s = L ? readSession(entry.lessonId) : null;
-  if(!L || !s) return { ok: false, error: "错题所属课程已经不存在。" };
-  var kp = null;
-  (L.kps || []).forEach(function(k){ if(k.id === entry.kpId) kp = k; });
-  if(!kp) return { ok: false, error: "这个知识点已经不存在。" };
-  if(entry.kpVersion != null && (parseInt(s.kpVersion, 10) || 0) !== parseInt(entry.kpVersion, 10))
-    return { ok: false, error: "这道错题属于旧版本，请按新版本重新学习。" };
-  var dup = (s.reviews || []).filter(function(r){
-    return r && r.source === "mistake" && r.entryId === entry.id && r.status === "pending";
-  })[0];
-  if(dup) return { ok: true, duplicate: true, card: clone(dup), durableSaved: true };
-  var v = variantQuestionFor(L, kp, entry);
-  var step = findStepById(L, v.stepId) || (kp.steps || [])[0];
-  var card = {
-    id: "card-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6),
-    kpId: entry.kpId, kpTitle: kp.title, kpVersion: parseInt(s.kpVersion, 10) || 0,
-    deckId: L.id, source: "mistake", entryId: entry.id, kind: entry.kind,
-    front: v.question, back: kpConclusion(L, kp), standard: standardConclusion(step, "ask"),
-    expect: v.expect, contentVersion: cardContentVersion(s.kpVersion, kpConclusion(L, kp), v.question),
-    interval: 1, due: now, status: "pending", createdAt: now, reviewCount: 0
-  };
-  s.reviews.push(card);
-  var w = save(s);
-  return { ok: w.ok, card: clone(card), entry: entry, durableSaved: w.durableSaved, error: w.error || null };
-}
-function addManualCard(input, now){
-  now = now || Date.now();
-  input = input || {};
-  var lessonId = String(input.lessonId || readActiveId());
-  var L = lessonById(lessonId);
-  var s = L ? readSession(lessonId) : null;
-  if(!L || !s) return { ok: false, error: "先开一门课，手写卡会收进这门课的卡组。" };
-  var front = String(input.front == null ? "" : input.front).trim();
-  var back = String(input.back == null ? "" : input.back).trim();
-  var standard = String(input.standard == null ? "" : input.standard).trim();
-  if(!front) return { ok: false, error: "写一句卡片正面（问题）。" };
-  if(!back) return { ok: false, error: "写一句卡片背面（答案）。" };
-  if(front.length > 300 || back.length > 600 || standard.length > 600)
-    return { ok: false, error: "卡片太长：正面 300 字、背面 600 字以内。" };
-  var card = {
-    id: "card-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 6),
-    kpId: String(input.kpId || ""), kpTitle: String(input.title || front).slice(0, 60),
-    kpVersion: parseInt(s.kpVersion, 10) || 0, deckId: L.id, source: "manual",
-    front: front, back: back, standard: standard,
-    contentVersion: manualCardVersion(front, back, standard),
-    interval: 1, due: input.due == null ? now : Math.max(now, parseInt(input.due, 10) || now),
-    status: "pending", createdAt: now, reviewCount: 0
-  };
-  s.reviews.push(card);
-  var w = save(s);
-  return { ok: w.ok, card: clone(card), durableSaved: w.durableSaved, error: w.error || null };
-}
-function cardHasDuplicate(L, s, card){
-  if(!L || !s || !card) return false;
-  var front = cardFrontOf(L, card).trim().replace(/\\s+/g, "").toLowerCase();
-  if(!front) return false;
-  return (s.reviews || []).some(function(other){
-    if(!other || other.id === card.id || other.status !== "pending") return false;
-    var otherFront = cardFrontOf(L, other).trim().replace(/\\s+/g, "").toLowerCase();
-    return !!otherFront && otherFront === front;
-  });
-}
-function updateManualCard(lessonId, cardId, patch, now){
-  now = now || Date.now();
-  patch = patch || {};
-  var id = String(lessonId || "");
-  var L = lessonById(id);
-  var s = L ? readSession(id) : null;
-  if(!s) return { ok: false, error: "课程进度不存在。" };
-  var index = -1;
-  (s.reviews || []).forEach(function(r, i){ if(r && r.id === cardId) index = i; });
-  if(index < 0) return { ok: false, error: "卡片不存在。" };
-  var card = s.reviews[index];
-  if((card.source || "classroom") !== "manual") return { ok: false, error: "只有手写卡可以在这里改；课堂卡会随知识点版本更新。" };
-  var next = clone(card), changed = false;
-  if(patch.front != null){ next.front = String(patch.front).trim().slice(0, 300); changed = changed || next.front !== card.front; }
-  if(patch.back != null){ next.back = String(patch.back).trim().slice(0, 600); changed = changed || next.back !== card.back; }
-  if(patch.standard != null){ next.standard = String(patch.standard).trim().slice(0, 600); changed = changed || next.standard !== card.standard; }
-  if(next.back === "") return { ok: false, error: "背面不能为空。" };
-  if(next.front === "") return { ok: false, error: "正面不能为空。" };
-  if(!changed) return { ok: true, duplicate: true, card: clone(card), durableSaved: true };
-  /* 内容版本与旧通过记录分开；排期保留，但旧内容的历史不用于新版本 FSRS。 */
-  var oldVersion = String(card.contentVersion || "");
-  (next.history || []).forEach(function(h){ if(h && !h.contentVersion) h.contentVersion = oldVersion; });
-  next.contentVersion = manualCardVersion(next.front, next.back, next.standard);
-  delete next.lastResult;
-  delete next.lastAttemptId;
-  next.updatedAt = now;
-  var reasons = cardQualityOf(L, next, s).filter(function(r){ return r !== "self-grade-only"; });
-  if(cardHasDuplicate(L, s, next)) reasons.push("duplicate");
-  if(reasons.length){
-    next.quality = { status: "bad", at: now, reasons: reasons };
-    next.suspended = true;
-  }else{
-    delete next.quality;
-    next.suspended = false;
-  }
-  s.reviews[index] = next;
-  var w = save(s);
-  return { ok: w.ok, card: clone(next), durableSaved: w.durableSaved, error: w.error || null,
-    qualityWarning: reasons.length ? "修改已保存，但仍暂停：" + reasons.join("、") : "" };
-}
-function removeCard(lessonId, cardId, now){
-  now = now || Date.now();
-  var s = readSession(String(lessonId || ""));
-  if(!s) return { ok: false, error: "课程进度不存在。" };
-  var before = (s.reviews || []).length;
-  s.reviews = (s.reviews || []).filter(function(r){ return !(r && r.id === cardId); });
-  if(s.reviews.length === before) return { ok: false, error: "卡片不存在。" };
-  var w = save(s);
-  return { ok: w.ok, durableSaved: w.durableSaved, error: w.error || null };
-}
-function cardQualityOf(L, card, s){
-  var reasons = [];
-  var front = cardFrontOf(L, card).trim();
-  var back = cardBackOf(L, card).trim();
-  if(!front) reasons.push("empty-front");
-  if(!back) reasons.push("empty-back");
-  var source = card.source || "classroom";
-  if(source !== "manual" && card.kpId){
-    var kp = null;
-    (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-    if(!kp) reasons.push("missing-kp");
-    else{
-      var curVer = cardCurrentVersionOf(L, card, s);
-      if(card.contentVersion && curVer && card.contentVersion !== curVer) reasons.push("stale");
-    }
-  }
-  if(source === "manual" && !String(card.standard || "").trim() && !reasons.length) reasons.push("self-grade-only");
-  /* 正面包含背面的一段实质文字 = 泄题。 */
-  var b = back.replace(/[\s，。；、,.!?！？：:；;（）()「」“”"']/g, "");
-  var f = front.replace(/[\s，。；、,.!?！？：:；;（）()「」“”"']/g, "");
-  if(b.length >= 5 && f.indexOf(b.slice(0, Math.min(14, b.length))) >= 0) reasons.push("leak");
-  if(source === "manual" && !String(card.back || "").trim()) reasons.push("empty-back");
-  return reasons;
-}
-function sampleVerify(lessonId, opts){
-  opts = opts || {};
-  var now = opts.now == null ? Date.now() : opts.now;
-  var L = lessonById(String(lessonId || ""));
-  var s = L ? readSession(L.id) : null;
-  if(!L || !s) return { ok: false, error: "课程进度不存在。" };
-  var cards = (s.reviews || []).filter(function(c){ return c && c.status === "pending"; });
-  if(!cards.length) return { ok: true, deckId: L.id, sampled: 0, okCount: 0, bad: 0, items: [], durableSaved: true };
-  var ratio = Math.max(0.05, Math.min(1, opts.ratio == null ? 0.2 : Number(opts.ratio)));
-  var seed = String(opts.seed || studyDayKey(now));
-  var ordered = cards.slice().sort(function(a, b){
-    var ka = revisionOf(seed + "|" + a.id), kb = revisionOf(seed + "|" + b.id);
-    return ka < kb ? -1 : (ka > kb ? 1 : 0);
-  });
-  var take = Math.max(1, Math.min(cards.length, Math.ceil(cards.length * ratio)));
-  var sample = ordered.slice(0, take);
-  var seenFront = {};
-  cards.forEach(function(c){
-    var f = cardFrontOf(L, c).trim();
-    if(!f) return;
-    var key = f.replace(/\s+/g, "").toLowerCase();
-    if(!seenFront[key]) seenFront[key] = [];
-    seenFront[key].push(c.id);
-  });
-  var items = [];
-  var bad = 0;
-  sample.forEach(function(card){
-    var reasons = cardQualityOf(L, card, s);
-    var f = cardFrontOf(L, card).trim().replace(/\s+/g, "").toLowerCase();
-    if(f && seenFront[f] && seenFront[f].length > 1) reasons.push("duplicate");
-    var status = reasons.some(function(r){ return r !== "self-grade-only"; }) ? "bad" : "ok";
-    card.quality = { status: status, at: now, reasons: reasons.slice() };
-    card.suspended = status === "bad";
-    if(status === "bad") bad++;
-    items.push({
-      cardId: card.id, kpTitle: card.kpTitle || cardFrontOf(L, card).slice(0, 40),
-      source: card.source || "classroom", status: status, reasons: reasons.slice()
-    });
-  });
-  var w = save(s);
-  return {
-    ok: true, deckId: L.id, sampled: sample.length, okCount: sample.length - bad, bad: bad,
-    items: items, at: now, durableSaved: w.durableSaved,
-    note: bad ? "有 " + bad + " 张卡被暂停：先修好题面或版本再回到复习队列。" : "抽样检查通过。"
-  };
-}
-function repairCard(lessonId, cardId, now){
-  now = now || Date.now();
-  var L = lessonById(String(lessonId || ""));
-  var s = L ? readSession(L.id) : null;
-  if(!L || !s) return { ok: false, error: "课程进度不存在。" };
-  var card = (s.reviews || []).filter(function(r){ return r && r.id === cardId; })[0];
-  if(!card) return { ok: false, error: "卡片不存在。" };
-  var src = card.source || "classroom";
-  if(src !== "manual" && card.kpId){
-    var kp = null;
-    (L.kps || []).forEach(function(k){ if(k.id === card.kpId) kp = k; });
-    if(kp){
-      var frontQ = reviewTaskOf(kp).question;
-      if(src === "mistake" && card.entryId){
-        /* 错题卡按原错题重新生成换例题面，不退回课堂原问。 */
-        var entry = null;
-        try{ entry = wrongEntryById(card.entryId, now); }catch(e){ entry = null; }
-        if(entry && entry.kpId === card.kpId){
-          var v = variantQuestionFor(L, kp, entry);
-          frontQ = v.question;
-          card.expect = v.expect;
-        }
-      }
-      card.front = frontQ;
-      card.back = kpConclusion(L, kp);
-      card.standard = standardConclusion((kp.steps || [])[0], "ask");
-      card.contentVersion = cardContentVersion(s.kpVersion, card.back, frontQ);
-    }
-  }
-  /* 自动重算后仍不合格（例如手写卡正面仍泄题）就不解除暂停。 */
-  var reasons = cardQualityOf(L, card, s).filter(function(r){ return r !== "self-grade-only"; });
-  if(reasons.length){
-    card.quality = { status: "bad", at: now, reasons: reasons.slice() };
-    card.suspended = true;
-    card.updatedAt = now;
-    var badSave = save(s);
-    return { ok: false, card: clone(card), durableSaved: badSave.durableSaved,
-      error: "这张卡仍需修改：" + reasons.join("、") + "；手写卡请改题面或背面后再试。" };
-  }
-  delete card.quality;
-  card.suspended = false;
-  card.updatedAt = now;
-  var w = save(s);
-  return { ok: w.ok, card: clone(card), durableSaved: w.durableSaved, error: w.error || null };
-}
+/* 闪卡管理与 FSRS 已拆至 rp/study_review.js（Step 1）；此处保留薄委托。 */
+function cardContentVersion(){ return studyExt.cardContentVersion.apply(this, arguments); }
+function manualCardVersion(){ return studyExt.manualCardVersion.apply(this, arguments); }
+function cardFrontOf(){ return studyExt.cardFrontOf.apply(this, arguments); }
+function cardBackOf(){ return studyExt.cardBackOf.apply(this, arguments); }
+function cardStandardOf(){ return studyExt.cardStandardOf.apply(this, arguments); }
+function cardCurrentVersionOf(){ return studyExt.cardCurrentVersionOf.apply(this, arguments); }
+function deckCardsOf(){ return studyExt.deckCardsOf.apply(this, arguments); }
+function deckOverview(){ return studyExt.deckOverview.apply(this, arguments); }
+function addMistakeCard(){ return studyExt.addMistakeCard.apply(this, arguments); }
+function addManualCard(){ return studyExt.addManualCard.apply(this, arguments); }
+function cardHasDuplicate(){ return studyExt.cardHasDuplicate.apply(this, arguments); }
+function updateManualCard(){ return studyExt.updateManualCard.apply(this, arguments); }
+function removeCard(){ return studyExt.removeCard.apply(this, arguments); }
+function cardQualityOf(){ return studyExt.cardQualityOf.apply(this, arguments); }
+function sampleVerify(){ return studyExt.sampleVerify.apply(this, arguments); }
+function repairCard(){ return studyExt.repairCard.apply(this, arguments); }
 function answerManualCard(L, s, card, answer, attemptId, now, opts){
   if(!String(card.standard || "").trim())
     return Promise.resolve({ ok: false, selfOnly: true,
@@ -8666,193 +7666,83 @@ function planOverview(now){
 }
 
 /* ---------- FSRS：离线评估 + 影子间隔（P1 不改实际 due） ---------- */
-var FSRS_W = [0.4, 0.6, 2.4, 5.8, 4.93, 0.94, 0.86, 0.01, 1.49, 0.14, 0.94, 2.18, 0.05, 0.34, 1.26, 0.29, 2.61];
 var FSRS_TARGET_RETENTION = 0.9;
-function fsrsRetrievability(elapsedDays, stability){
-  var s = Number(stability);
-  if(!(s > 0)) return 0;
-  var t = Math.max(0, Number(elapsedDays) || 0);
-  return Math.pow(1 + (19 / 81) * (t / s), -0.5);
-}
-function fsrsIntervalFor(stability, retention){
-  var r = Math.max(0.5, Math.min(0.99, retention || FSRS_TARGET_RETENTION));
-  var s = Math.max(1, Number(stability) || 1);
-  return Math.max(1, Math.round(s * (Math.pow(r, -2) - 1) * 81 / 19));
-}
-function fsrsRatingOf(signal){
-  var sig = String(signal || "");
-  if(sig === "remember" || sig === "correct") return 3;
-  if(sig === "fuzzy" || sig === "partial") return 2;
-  return 1;
-}
-function fsrsUpdateDifficulty(d, rating){
-  var next = d + (3 - rating) * 0.8;
-  next = next * 0.9 + 5 * 0.1; /* 向中值回归，避免单次评价把难度钉死 */
-  return Math.max(1, Math.min(10, next));
-}
-function fsrsUpdateStability(stability, difficulty, retrievability, rating){
-  var s = Math.max(0.1, Number(stability) || 0.1);
-  var d = Math.max(1, Math.min(10, Number(difficulty) || 5));
-  var r = Math.max(0.01, Math.min(0.99, Number(retrievability) || 0.9));
-  if(rating <= 1)
-    return Math.max(0.2, FSRS_W[11] * Math.pow(d, -FSRS_W[12]) * (Math.pow(s + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - r)));
-  var hard = rating === 2 ? FSRS_W[15] : 1;
-  return Math.max(0.2, s * (1 + Math.exp(FSRS_W[8]) * (11 - d) * Math.pow(s, -FSRS_W[9]) * (Math.exp(FSRS_W[10] * (1 - r)) - 1) * hard));
-}
-function fsrsStateOfCard(card){
-  var hist = (card && Array.isArray(card.history)) ? card.history.filter(Boolean) : [];
-  /* history 已保存 intervalBefore；从当前 interval 开始重放会把同一段历史累计两次，
-   * 让影子模型随时间虚增稳定性。首条缺失时才退回当前卡间隔。 */
-  var S = hist.length ? Math.max(1, Number(hist[0].intervalBefore) || 1)
-    : Math.max(1, parseInt(card && card.interval, 10) || 1);
-  var D = 5, lastAt = 0;
-  hist.forEach(function(h, i){
-    var at = parseInt(h.at, 10) || 0;
-    var elapsed = lastAt && at ? (at - lastAt) / DAY : Math.max(0, Number(h.intervalBefore) || (i ? 1 : 0));
-    var r = fsrsRetrievability(elapsed, S);
-    var rating = fsrsRatingOf(h.signal);
-    S = fsrsUpdateStability(S, D, r, rating);
-    D = fsrsUpdateDifficulty(D, rating);
-    if(at) lastAt = at;
-  });
-  return { stability: Math.max(0.2, S), difficulty: D };
-}
-function collectFSRSSamples(){
-  var samples = [], cards = 0, events = 0, intervals = [];
-  (lessonList() || []).forEach(function(L){
-    var s = null;
-    try{ s = peekSession(L.id); }catch(e){ s = null; }
-    if(!s) return;
-    (s.reviews || []).forEach(function(card){
-      var hist = (card && Array.isArray(card.history)) ? card.history.filter(Boolean) : [];
-      if(!hist.length) return;
-      cards++;
-      /* 与 fsrsStateOfCard 同口径：从历史起点重放，不能把当前 interval 再当成初始状态。 */
-      var S = Math.max(1, Number(hist[0].intervalBefore) || 1), D = 5, lastAt = 0;
-      hist.forEach(function(h, i){
-        var at = parseInt(h.at, 10) || 0;
-        var elapsed = lastAt && at ? (at - lastAt) / DAY : Math.max(0, Number(h.intervalBefore) || (i ? 1 : 0));
-        var r = fsrsRetrievability(elapsed, S);
-        var rating = fsrsRatingOf(h.signal);
-        var y = rating === 3 ? 1 : (rating === 2 ? 0.5 : 0);
-        if(i > 0 && elapsed >= 0.25) samples.push({ r: r, y: y, elapsed: elapsed, interval: Math.max(1, Number(h.intervalBefore) || 1) });
-        S = fsrsUpdateStability(S, D, r, rating);
-        D = fsrsUpdateDifficulty(D, rating);
-        if(at) lastAt = at;
-        events++;
-        intervals.push(parseInt(h.intervalAfter, 10) || 0);
-      });
-    });
-  });
-  return { samples: samples, cards: cards, events: events, intervals: intervals.filter(Boolean) };
-}
-function brierScore(samples, predict){
-  if(!samples.length) return null;
-  var n = 0;
-  samples.forEach(function(x){ var p = Math.max(0.01, Math.min(0.99, predict(x))); n += (p - x.y) * (p - x.y); });
-  return n / samples.length;
-}
-function logLossScore(samples, predict){
-  if(!samples.length) return null;
-  var n = 0;
-  samples.forEach(function(x){
-    var p = Math.max(0.01, Math.min(0.99, predict(x)));
-    n += -(x.y * Math.log(p) + (1 - x.y) * Math.log(1 - p));
-  });
-  return n / samples.length;
-}
-function meanOf(arr){
-  if(!arr || !arr.length) return 0;
-  return arr.reduce(function(n, x){ return n + (Number(x) || 0); }, 0) / arr.length;
-}
-function fsrsEvaluate(opts){
-  opts = opts || {};
-  var ds = collectFSRSSamples();
-  var samples = ds.samples;
-  if(samples.length < 4)
-    return { ok: true, insufficient: true, samples: samples.length, cards: ds.cards,
-      reason: "复习样本不足（至少 4 次到期复习），先积累真实复习记录。" };
-  var fsrs = {
-    brier: brierScore(samples, function(x){ return x.r; }),
-    logLoss: logLossScore(samples, function(x){ return x.r; })
-  };
-  var baseline = {
-    brier: brierScore(samples, function(){ return FSRS_TARGET_RETENTION; }),
-    logLoss: logLossScore(samples, function(){ return FSRS_TARGET_RETENTION; })
-  };
-  var improvement = baseline.brier - fsrs.brier;
-  var fsrsDays = meanOf(ds.intervals);
-  var recommend = samples.length >= 12 && improvement > 0.01 && fsrs.logLoss < baseline.logLoss;
-  return {
-    ok: true, insufficient: false, samples: samples.length, cards: ds.cards, events: ds.events,
-    fsrs: fsrs, baseline: baseline, improvement: improvement,
-    burden: { fsrsDays: fsrsDays, reviews: samples.length },
-    recommend: recommend,
-    verdict: recommend ? "fsrs-better" : (improvement > 0 ? "inconclusive" : "baseline-better")
-  };
-}
-function readFSRS(){
-  try{
-    var raw = rawGetKey(FSRS_KEY);
-    if(!raw) return { mode: "off", updatedAt: 0 };
-    var v = JSON.parse(raw);
-    return { mode: v && v.mode === "shadow" ? "shadow" : "off", updatedAt: parseInt(v && v.updatedAt, 10) || 0 };
-  }catch(e){ return { mode: "off", updatedAt: 0 }; }
-}
-function setFSRSMode(mode, now){
-  var m = mode === "shadow" ? "shadow" : "off";
-  var w = writeKey(FSRS_KEY, JSON.stringify({ mode: m, updatedAt: now == null ? Date.now() : now }));
-  return { ok: w.ok, mode: m, durableSaved: w.durableSaved, error: w.error || null };
-}
-function fsrsShadow(now){
-  now = now || Date.now();
-  var items = [], absDelta = 0, n = 0;
-  (lessonList() || []).forEach(function(L){
-    var s = null;
-    try{ s = peekSession(L.id); }catch(e){ s = null; }
-    if(!s) return;
-    (s.reviews || []).forEach(function(card){
-      if(!card || card.status !== "pending" || card.suspended) return;
-      if(parseInt(card.due, 10) > now) return;
-      var st = fsrsStateOfCard(card);
-      var fInterval = fsrsIntervalFor(st.stability, FSRS_TARGET_RETENTION);
-      var last = parseInt(card.lastReviewAt, 10) || parseInt(card.createdAt, 10) || now;
-      var fDue = reviewDueAt(last, fInterval);
-      var delta = Math.round((fDue - (parseInt(card.due, 10) || now)) / DAY);
-      absDelta += Math.abs(delta);
-      n++;
-      items.push({
-        lessonId: L.id, reviewId: card.id, kpId: card.kpId || "",
-        stability: Math.round(st.stability * 100) / 100,
-        interval: parseInt(card.interval, 10) || 1, fsrsInterval: fInterval,
-        due: parseInt(card.due, 10) || 0, fsrsDue: fDue, deltaDays: delta
-      });
-    });
-  });
-  items.sort(function(a, b){ return Math.abs(b.deltaDays) - Math.abs(a.deltaDays); });
-  return {
-    mode: readFSRS().mode, targetRetention: FSRS_TARGET_RETENTION,
-    dueCards: n, items: items.slice(0, 20),
-    avgAbsDeltaDays: n ? Math.round(absDelta / n * 10) / 10 : 0,
-    note: "影子建议不改实际 due；先比较校准误差与复习负担，再决定是否上线。"
-  };
-}
-function fsrsStatus(now){
-  var mode = readFSRS();
-  return {
-    mode: mode.mode, targetRetention: FSRS_TARGET_RETENTION,
-    shadow: mode.mode === "shadow" ? fsrsShadow(now) : null,
-    maxHistory: 12
-  };
-}
-function applyFSRS(){
-  return {
-    ok: false, reason: "shadow-only", applied: false,
-    message: "P1 只做离线评估与影子计算：不修改实际 due。评估通过并由用户显式开启后才允许上线。"
-  };
-}
+function fsrsRetrievability(){ return studyExt.fsrsRetrievability.apply(this, arguments); }
+function fsrsIntervalFor(){ return studyExt.fsrsIntervalFor.apply(this, arguments); }
+function fsrsRatingOf(){ return studyExt.fsrsRatingOf.apply(this, arguments); }
+function fsrsUpdateDifficulty(){ return studyExt.fsrsUpdateDifficulty.apply(this, arguments); }
+function fsrsUpdateStability(){ return studyExt.fsrsUpdateStability.apply(this, arguments); }
+function fsrsStateOfCard(){ return studyExt.fsrsStateOfCard.apply(this, arguments); }
+function collectFSRSSamples(){ return studyExt.collectFSRSSamples.apply(this, arguments); }
+function brierScore(){ return studyExt.brierScore.apply(this, arguments); }
+function logLossScore(){ return studyExt.logLossScore.apply(this, arguments); }
+function meanOf(){ return studyExt.meanOf.apply(this, arguments); }
+function fsrsEvaluate(){ return studyExt.fsrsEvaluate.apply(this, arguments); }
+function readFSRS(){ return studyExt.readFSRS.apply(this, arguments); }
+function setFSRSMode(){ return studyExt.setFSRSMode.apply(this, arguments); }
+function fsrsShadow(){ return studyExt.fsrsShadow.apply(this, arguments); }
+function fsrsStatus(){ return studyExt.fsrsStatus.apply(this, arguments); }
+function applyFSRS(){ return studyExt.applyFSRS.apply(this, arguments); }
 
-return {
+var studyInternal = {
+  ext: studyExt,
+  CARD_SOURCES: CARD_SOURCES,
+  DAY: DAY,
+  FSRS_KEY: FSRS_KEY,
+  FSRS_TARGET_RETENTION: FSRS_TARGET_RETENTION,
+  PROFILE_MIN_KPS: PROFILE_MIN_KPS,
+  PROFILE_NOTE_KEY: PROFILE_NOTE_KEY,
+  PROFILE_RECENT_LIMIT: PROFILE_RECENT_LIMIT,
+  PROFILE_STUCK_LIMIT: PROFILE_STUCK_LIMIT,
+  REMINDER_CHANNEL: REMINDER_CHANNEL,
+  REMINDER_KEEP: REMINDER_KEEP,
+  REMINDER_KEY: REMINDER_KEY,
+  REMIND_KEY: REMIND_KEY,
+  REVIEW_GRADES: REVIEW_GRADES,
+  TIME_SLOTS: TIME_SLOTS,
+  TIME_SLOT_LABELS: TIME_SLOT_LABELS,
+  activity: activity,
+  answer: answer,
+  callLLM: callLLM,
+  clone: clone,
+  dayHasStudy: dayHasStudy,
+  findStepById: findStepById,
+  getTodaySlice: getTodaySlice,
+  kpConclusion: kpConclusion,
+  kpStateOf: kpStateOf,
+  lessonById: lessonById,
+  lessonList: lessonList,
+  llmStatus: llmStatus,
+  markReviewDone: markReviewDone,
+  masteryStateOf: masteryStateOf,
+  peekSession: peekSession,
+  personaPrompt: personaPrompt,
+  progress: progress,
+  rawDelKey: rawDelKey,
+  rawGetKey: rawGetKey,
+  rawSetKey: rawSetKey,
+  readActiveId: readActiveId,
+  readSession: readSession,
+  resolvePurposeCfg: resolvePurposeCfg,
+  reviewCount: reviewCount,
+  reviewDueAt: reviewDueAt,
+  reviewTaskOf: reviewTaskOf,
+  reviews: reviews,
+  revisionOf: revisionOf,
+  save: save,
+  standardConclusion: standardConclusion,
+  store: store,
+  studyDayKey: studyDayKey,
+  studyStreak: studyStreak,
+  tutorPersona: tutorPersona,
+  tutorPersonaFor: tutorPersonaFor,
+  variantQuestionFor: variantQuestionFor,
+  weekStartTs: weekStartTs,
+  weekStats: weekStats,
+  writeKey: writeKey,
+  wrongEntryById: wrongEntryById,
+};
+var studyApi = {
   KEY: KEY,
   KEY_PREFIX: KEY_PREFIX,
   COURSES_KEY: COURSES_KEY,
@@ -9137,6 +8027,8 @@ return {
   fsrsIntervalFor: fsrsIntervalFor,
   _setStorage: _setStorage
 };
+Object.defineProperty(studyApi, "_internal", { value: studyInternal, enumerable: false });
+return studyApi;
 })();
 
 if(typeof module !== "undefined" && module.exports) module.exports = ND_STUDY;

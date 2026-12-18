@@ -1,6 +1,7 @@
 /* P0-02 回归：落盘确认 / 容量保护 / 删除确认 / revision 冲突 / 导出。
  * 先红后绿：本文件在实现前应因缺少 storageStatus/writeKey/exportData 等契约失败。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
+const { loadStudyFiles } = require("./study_files");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
 function mkStore(limit){
@@ -28,7 +29,7 @@ function loadEngine(o){
   if(o.store !== null) ctx.localStorage = o.store || mkStore(o.limit);
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(WWW + "/rp/study.js", "utf8"), ctx, { filename: "rp/study.js" });
+  loadStudyFiles(ctx, WWW);
   return { E: vm.runInContext("ND_STUDY", ctx), store: ctx.localStorage };
 }
 function loadPage(E, store){
