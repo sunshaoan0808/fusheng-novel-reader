@@ -81,11 +81,6 @@ try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
   b.innerHTML = '<span class="nav-ico" aria-hidden="true">' + icon(b.dataset.ico, 20) + '</span><span class="nav-lb">' + b.textContent + '</span>';
 }); }catch(e){}
 try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); document.getElementById("tbasst").setAttribute("data-al","idle"); }catch(e){}</script>
-<!-- PF-6: rp/llm_roles.js is bundled before the on-demand rp/study.js engine;
-     epub / study_visual / app_study and classic tutors remain in studyui.
-     backup* remains in backup; commands/assistant remains in assistant.
-     theme.js is loaded in head once; epistemic is part of emotion.
-     PF-5b: chatarc stays before app_chat_core, with no load-time archive reads. -->
 <!-- STARTUP-SOURCES
 <script src="data.js"></script>
 <script src="data/originals_index.js"></script>
@@ -231,6 +226,10 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 
 <script src="rp/chatarc.js"></script>
 END-STARTUP-SOURCES -->
+<!-- PF-6: rp/study.js / epub / study_visual / app_study and classic tutors remain in studyui.
+     backup* remains in backup; commands/assistant remains in assistant.
+     theme.js is loaded in head once; epistemic is part of emotion.
+     PF-5b: chatarc stays before app_chat_core, with no load-time archive reads. -->
 <script src="startup.js"></script>
 <script src="js/app_core.js"></script>
 <script src="js/app_shelf.js"></script>
