@@ -57,6 +57,7 @@ function mkEnv() {
       if (!new RegExp('id="' + id + '"').test(String(view.innerHTML))) return null;
       return idEls[id] || (idEls[id] = mkEl());
     },
+    addEventListener: () => {}, /* 真浏览器 document 有;桩缺了会让 rdBindTap 抛,伪装成模块 bug */
     fonts,
   };
   const lsData = {};
@@ -66,6 +67,7 @@ function mkEnv() {
     removeItem: k => { delete lsData[k]; },
   };
   env.ls = lsData;
+  env.localStorage = localStorage;
   env.setLs = (k, v) => { lsData[k] = typeof v === "string" ? v : JSON.stringify(v); };
 
   const windowObj = null; /* 浏览器里 window===globalThis: 下面 ctx.window=ctx, 否则模块的 window.rdGo=… 对裸引用不可见(假阴性) */
@@ -331,6 +333,37 @@ t("R6 只上架阅读: 保存成功后回书架", async () => {
   await env.tick(); await env.tick();
   assert.equal(env.RP_ORIG.__puts, 1);
   assert.equal(String(env.view.innerHTML), "RUNS PAGE", "保存成功后应回到书架");
+});
+
+/* ===== R7 进度存储被写成非对象 JSON 时不得静默丢进度 ===== */
+t("R7 nd_read_prog_v1 是数字标量时,新进度仍能写回", async () => {
+  const env = mkEnv();
+  env.ls.nd_read_prog_v1 = "5"; /* 合法 JSON 但不是对象: sloppy 下给数字挂属性会静默失败 */
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  env.api.rdGo(1);
+  const prog = JSON.parse(env.ls.nd_read_prog_v1);
+  assert(prog && typeof prog === "object", "进度表仍是标量: " + env.ls.nd_read_prog_v1);
+  assert(prog.bk1 && prog.bk1.ch === 1, "切章进度未持久化: " + env.ls.nd_read_prog_v1);
+});
+
+/* ===== R8 localStorage 配额炸(写抛异常)不得冒泡打断阅读 ===== */
+t("R8 setItem 抛 QuotaExceeded 时阅读流程不崩", async () => {
+  const env = mkEnv();
+  env.localStorage.setItem = (k, v) => {
+    if (k === "nd_read_prog_v1") { env.__quotaHits = (env.__quotaHits || 0) + 1; throw new Error("QuotaExceeded"); }
+  };
+  let threw = null;
+  try {
+    env.api.openReader("bk1", () => {});
+    env.RP_ORIG.calls[0].d.resolve(chapters(3));
+    await env.tick(); await env.tick();
+    env.api.rdGo(1);       /* rdGo 内 rdSaveProg → setItem 抛 */
+    env.setScroll(800); env.fireScroll(); env.flush(500); /* 防抖保存也抛 */
+  } catch (e) { threw = e; }
+  assert(!threw, "配额异常冒泡打断阅读: " + (threw && threw.message));
+  assert(env.__quotaHits >= 1, "测试桩未命中保存路径");
 });
 
 (async () => {
