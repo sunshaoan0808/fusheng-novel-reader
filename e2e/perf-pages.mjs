@@ -102,7 +102,7 @@ function seedHeavyData() {
     for (let j = 0; j < 24; j++) {
       msgs.push({ mid: `m_${i}_${j}`, role: j % 2 ? "assistant" : "user", content: chunk.slice(0, 220), ts: 1700000000000 + j * 60000 });
     }
-    localStorage.setItem(`nd_chat_honglou_full_${names[i]}`, JSON.stringify(msgs));
+    if (names[i] !== "林黛玉") localStorage.setItem(`nd_chat_honglou_full_${names[i]}`, JSON.stringify(msgs));
     localStorage.setItem(`nd_mem2_honglou_full_${names[i]}`, JSON.stringify({ facts: [chunk.slice(0, 160)], mood: "平静" }));
   }
   const stats = {};
@@ -206,7 +206,11 @@ try {
     });
 
     // 底栏五页切换
-    record("nav_chat_picker", await measureAction(page, "nav_chat_picker", () => { setNav("chat"); }));
+    record("nav_chat_picker", await measureAction(page, "nav_chat_picker", async () => {
+      setNav("chat");
+      await RP_LAZY.ensureAllRuns();
+      showChatPicker();
+    }));
     record("nav_study_first", await measureAction(page, "nav_study_first", async () => {
       setNav("study");
       await new Promise((r) => setTimeout(r, 350));
@@ -230,8 +234,13 @@ try {
     record("chat_240_open", await measureAction(page, "chat_240_open", async () => {
       if (typeof startChat === "function") startChat("honglou_full", "林黛玉");
       else { CHAT = { runId: "honglou_full", name: "林黛玉" }; setNav("chat"); }
-      await new Promise((r) => setTimeout(r, 250));
-      return { msgCount: document.querySelectorAll("#chatlog .msg").length };
+      await new Promise((r) => {
+        const check = () => document.querySelector("#chatlog .msg") ? r() : setTimeout(check, 20);
+        check();
+      });
+      const count = getHist(chatHistKey()).length;
+      if (count !== 240) throw new Error(`heavy history expected 240, got ${count}`);
+      return { historyCount: count, msgCount: document.querySelectorAll("#chatlog .msg").length };
     }));
 
     // 长历史滚动帧率与 longtask
@@ -267,6 +276,8 @@ try {
     // 聊天流式输出期间主线程占用（模拟 40 个 token 块）
     record("chat_stream_40tok", await measureAction(page, "chat_stream_40tok", async () => {
       const tok = "林妹妹且住，这雨丝里带着海棠花信，我再替你添一炉银霜炭。";
+      __liveGen = __curGen; __liveKey = chatHistKey();
+      setStreaming(true);
       const t0 = performance.now();
       const frameCost = [];
       for (let i = 0; i < 40; i++) {
@@ -277,7 +288,11 @@ try {
       }
       const totalMs = performance.now() - t0;
       const metrics = window.__streamMetrics || null;
+      const liveChars = document.getElementById("live")?.textContent.length || 0;
+      if (!liveChars) throw new Error("stream fixture produced no live output");
+      setStreaming(false);
       return {
+        liveChars,
         totalMs,
         avgFrameMs: frameCost.reduce((a, b) => a + b, 0) / Math.max(1, frameCost.length),
         maxFrameMs: Math.max(...frameCost),
