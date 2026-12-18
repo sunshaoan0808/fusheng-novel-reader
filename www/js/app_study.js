@@ -1944,6 +1944,32 @@ window.studyCoReadPick = (index)=>{
     const label = ND_STUDY.originLabel(r.course.origin);
     ui.msg = `已读取${label}：${r.chapter.chars} 字，按 v3 分块口径拆成 ${r.chapter.chunks} 块（每块 ≤ ${ND_STUDY.CHUNK_MAX} 字）。正在抽取知识点…`;
     renderStudyCoRead();
+    try{
+      if(typeof readerAutoBgm === "function"){
+        const autoKey = "study:" + String(ui.bookId || "") + ":" + String(idx);
+        const autoBase = [ui.bookTitle || "", (r.chapter && r.chapter.title) || ""].filter(Boolean).join("\n");
+        let autoBody = "";
+        try{
+          const book = (typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.getCached === "function")
+            ? RP_ORIG.getCached(ui.bookId) : null;
+          const ach = book && book.chapters && book.chapters[idx];
+          if(ach) autoBody = String(ach.x || "");
+        }catch(e){ autoBody = ""; }
+        if(autoBody){
+          readerAutoBgm(autoBase + "\n" + autoBody.slice(0, 800), autoKey);
+        } else if(typeof RP_ORIG !== "undefined" && RP_ORIG && typeof RP_ORIG.ensure === "function"){
+          const autoMount = ui.mount;
+          RP_ORIG.ensure(ui.bookId).then(function(book2){
+            if(ui.mount !== autoMount || (typeof studyNavGone === "function" && studyNavGone())) return;
+            const ach2 = book2 && book2.chapters && book2.chapters[idx];
+            if(!ach2) return;
+            readerAutoBgm(autoBase + "\n" + String(ach2.x || "").slice(0, 800), autoKey);
+          }).catch(function(){});
+        } else {
+          readerAutoBgm(autoBase, autoKey);
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     return ND_STUDY.extractKnowledge(courseId, "all");
   }).then(r => {
     if(ui.mount !== mount || !r || studyNavGone()) return;
