@@ -1337,6 +1337,43 @@ function newMsg(role, content){
           candidates: role === "assistant" ? [content] : undefined, ci: 0};
 }
 
+/* 背景音乐自适应选曲：prompt 注入、选曲事件派发与消息元数据（不写正文/不进 prompt/记忆）。 */
+function bgmScopeKey(runId, name){
+  try{
+    if(typeof chatKey === "function") return String(chatKey(runId || "", name || "") || "");
+  }catch(e){}
+  return "";
+}
+function bgmChoiceOf(wireRes){
+  try{
+    var ch = wireRes && wireRes.bgmChoice;
+    if(ch && ch.title) return {title: String(ch.title), artist: String(ch.artist || "")};
+  }catch(e){}
+  return null;
+}
+function dispatchBgmChoice(runId, name, wireRes, scopeOverride){
+  try{
+    var ch = bgmChoiceOf(wireRes);
+    if(!ch) return;
+    var scope = scopeOverride || bgmScopeKey(runId, name);
+    if(!scope) return;
+    if(typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+       typeof CustomEvent === "function"){
+      window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: scope, title: ch.title, artist: ch.artist}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function bgmPromptForScope(scope){
+  try{
+    if(typeof RP_BGM_AUTO === "undefined" || !RP_BGM_AUTO || typeof RP_BGM_AUTO.promptFor !== "function")
+      return "";
+    if(!scope) return "";
+    return String(RP_BGM_AUTO.promptFor(scope) || "");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
+}
+
 /* 报错文案按状态码分工(2026-11-23): 此前所有错误只有一句「检查地址/Key/模型/网络」,
  * 限流和网关故障也这么说, 用户无从判断该等还是该改设置。状态优先读 httpErr 挂的
  * .status, 老路径错误兜底从文案里解析; 原始信息保留在末尾备查。 */
@@ -1963,6 +2000,14 @@ async function send(runId, name, text, opts){
       {cfg: cfg, signal: opts.signal}, runId, name);
     if(__scSepRes && __scSepRes.text) __scSelfcheckText = __scSepRes.text;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 背景音乐自适应选曲提示：默认开启；关闭/手动接管/模块缺失时为空串，零 token 变化。 */
+  var __bgmAutoText = "";
+  try{
+    if(typeof RP_BGM_AUTO !== "undefined" && RP_BGM_AUTO && typeof RP_BGM_AUTO.promptFor === "function"){
+      var __bgmScope = (typeof chatKey === "function") ? chatKey(runId, name) : (runId + "|" + name);
+      __bgmAutoText = String(RP_BGM_AUTO.promptFor(__bgmScope) || "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
@@ -1981,6 +2026,7 @@ async function send(runId, name, text, opts){
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
     quickOnceTexts: __quickOnceTexts,
     selfcheckText: __scSelfcheckText,
+    bgmAuto: __bgmAutoText,
   }, budget);
   /* 画像动态检索段落后置拼入（不改 prompt.js） */
   try{
@@ -2181,6 +2227,17 @@ async function send(runId, name, text, opts){
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRes);
+    else if(wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFb = (typeof chatKey === "function") ? String(chatKey(runId, name) || "") : "";
+      if(__bgmScFb) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFb, title: String(wireRes.bgmChoice.title), artist: String(wireRes.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
   try{
     if(typeof RP_REPUTATION !== "undefined"){
@@ -2216,6 +2273,9 @@ async function send(runId, name, text, opts){
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
+  var __bgmMeta = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRes) :
+    ((wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title) ? {title: String(wireRes.bgmChoice.title), artist: String(wireRes.bgmChoice.artist || "")} : null);
+  if(__bgmMeta) am.bgm = __bgmMeta;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
   if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
   h.push(am);
@@ -2372,6 +2432,14 @@ async function regenerate(runId, name, opts){
       {cfg: cfg, signal: opts.signal}, runId, name);
     if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 背景音乐自适应选曲提示（regenerate 与 send 同口径，关/锁时为空串）。 */
+  var __bgmAutoTextRe = "";
+  try{
+    if(typeof RP_BGM_AUTO !== "undefined" && RP_BGM_AUTO && typeof RP_BGM_AUTO.promptFor === "function"){
+      var __bgmScopeRe = (typeof chatKey === "function") ? chatKey(runId, name) : (runId + "|" + name);
+      __bgmAutoTextRe = String(RP_BGM_AUTO.promptFor(__bgmScopeRe) || "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
@@ -2391,6 +2459,7 @@ async function regenerate(runId, name, opts){
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
     quickOnceTexts: __quickOnceTexts,
     selfcheckText: __scSelfcheckTextRe,
+    bgmAuto: __bgmAutoTextRe,
   }, budgetRe);
   if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
@@ -2449,6 +2518,17 @@ async function regenerate(runId, name, opts){
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRe);
+    else if(wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFbRe = (typeof chatKey === "function") ? String(chatKey(runId, name) || "") : "";
+      if(__bgmScFbRe) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFbRe, title: String(wireRe.bgmChoice.title), artist: String(wireRe.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   {
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
@@ -2456,6 +2536,9 @@ async function regenerate(runId, name, opts){
     last.content = reply;
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
     if(wireRe && wireRe.sceneCard) last.scene = wireRe.sceneCard;
+    var __bgmMetaRe = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRe) :
+      ((wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title) ? {title: String(wireRe.bgmChoice.title), artist: String(wireRe.bgmChoice.artist || "")} : null);
+    if(__bgmMetaRe) last.bgm = __bgmMetaRe;
     last.ts = Date.now();
     /* 游玩统计：重抽只记 token，不记轮数（纯本地，RP_STATS） */
     try{
@@ -2634,6 +2717,16 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
+  /* 群聊背景音乐选曲提示：scope 与 App 当前群聊 key（成员 join）一致，拿不到则跳过。 */
+  var __bgmAutoTextSpk = "";
+  try{
+    if(typeof RP_BGM_AUTO !== "undefined" && RP_BGM_AUTO && typeof RP_BGM_AUTO.promptFor === "function"){
+      var __bgmNameSpk = (Array.isArray(members) && members.length) ? members.join(",") : speaker;
+      var __bgmScopeSpk = (typeof bgmScopeKey === "function") ? bgmScopeKey(runId, __bgmNameSpk)
+        : ((typeof chatKey === "function") ? String(chatKey(runId, __bgmNameSpk) || "") : "");
+      if(__bgmScopeSpk) __bgmAutoTextSpk = String(RP_BGM_AUTO.promptFor(__bgmScopeSpk) || "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
@@ -2652,6 +2745,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
     quickOnceTexts: (opts && Array.isArray(opts._quickOnceTexts)) ? opts._quickOnceTexts : [],
+    bgmAuto: __bgmAutoTextSpk,
   }, budget);
   if(isVisitGroup && b.messages.length && b.messages[0].role === "system")
     b.messages[0].content += "\n\n【串门·世界门禁】当前世界仅为《" + (run.novel || "目标书") + "》。带来源书名的是访客；保留其身份与性格，但原书世界规则、地理、势力、剧情和关系不自动成为本世界事实。访客不预知目标书剧情，不得把两书同名人物认作同一人；缺失的访客卡字段不编造。";
@@ -2796,6 +2890,18 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    var __bgmNameG = (Array.isArray(members) && members.length) ? members.join(",") : speaker;
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, __bgmNameG, wireG);
+    else if(wireG && wireG.bgmChoice && wireG.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFbG = (typeof chatKey === "function") ? String(chatKey(runId, __bgmNameG) || "") : "";
+      if(__bgmScFbG) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFbG, title: String(wireG.bgmChoice.title), artist: String(wireG.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 标记 */
   try{
     if(!opts.hostMode && typeof RP_WORLDSIM !== "undefined" && wsIdG){
@@ -2821,6 +2927,9 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
+  var __bgmMetaG = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireG) :
+    ((wireG && wireG.bgmChoice && wireG.bgmChoice.title) ? {title: String(wireG.bgmChoice.title), artist: String(wireG.bgmChoice.artist || "")} : null);
+  if(__bgmMetaG) msg.bgm = __bgmMetaG;
   msg.speaker = speaker;
   /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
    * 【NPC 名】引语才记, 只注入没开口的不标。 */
@@ -2843,6 +2952,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
       regenLast.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
     if(wireG && wireG.sceneCard) regenLast["scene"] = wireG.sceneCard;
+    if(__bgmMetaG) regenLast.bgm = __bgmMetaG;
     regenLast.speaker = speaker;
     regenLast.ts = Date.now();
   } else {
@@ -3203,6 +3313,17 @@ async function sendTraverse(travId, text, opts){
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function")
+      dispatchBgmChoice("trav:" + travId, trav.anchorTitle || trav.worldName || "世界", wireT, "trav_" + travId);
+    else if(wireT && wireT.bgmChoice && wireT.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: "trav_" + travId, title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 的 ⟦时间/天气/地点⟧ 标记并从正文剥离 */
   try{
     if(typeof RP_WORLDSIM !== "undefined"){
@@ -3274,12 +3395,18 @@ async function sendTraverse(travId, text, opts){
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       regenLast.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) regenLast["scene"] = wireT.sceneCard;
+    var __bgmMetaT = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireT) :
+      ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
+    if(__bgmMetaT) regenLast.bgm = __bgmMetaT;
     regenLast.ts = Date.now();
   } else {
     var amT = newMsg("assistant", reply);
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
+    var __bgmMetaT2 = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireT) :
+      ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
+    if(__bgmMetaT2) amT.bgm = __bgmMetaT2;
     h.push(amT);
   }
   if(ppaTR){ try{ RP_PPA.recordAlign(wsIdT, h.length, ppaTR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }

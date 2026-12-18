@@ -23,16 +23,16 @@ t("index 加载 rp/imglook.js", scripts.includes("rp/imglook.js"));
 t("rp/imglook.js 紧跟 rp/darklines.js",
   scripts.includes("rp/darklines.js")
   && scripts.indexOf("rp/imglook.js") === scripts.indexOf("rp/darklines.js") + 1);
-t("index 静态脚本数 <= 192", scriptTagCount <= 192, "当前 " + scriptTagCount);
-t("index 静态脚本数恰为 192（本单新增 imglook）", scriptTagCount === 192, "当前 " + scriptTagCount);
+t("index 静态脚本数 <= 193", scriptTagCount <= 193, "当前 " + scriptTagCount);
+t("index 静态脚本数恰为 193（本单新增 imglook）", scriptTagCount === 193, "当前 " + scriptTagCount);
 
 const p1Src = R("tests/test_p1_media.js");
 const pf6Src = R("tests/test_pf6_lazy_groups.js");
 const calSrc = R("tests/test_calendar_wire.js");
-t("脚本数门禁同步 192 且注明 +rp/imglook.js",
-  p1Src.includes("<= 192") && p1Src.includes("+rp/imglook.js")
-  && pf6Src.includes("<= 192") && pf6Src.includes("+rp/imglook.js")
-  && calSrc.includes("<= 192") && calSrc.includes("+rp/imglook.js"));
+t("脚本数门禁同步 193 且注明 +rp/imglook.js / +rp/bgm_auto.js",
+  p1Src.includes("<= 193") && p1Src.includes("+rp/imglook.js")
+  && pf6Src.includes("<= 193") && pf6Src.includes("+rp/imglook.js")
+  && calSrc.includes("<= 193") && calSrc.includes("+rp/imglook.js"));
 
 /* ---------- 2. sceneimg.js：buildPrompt 特征门控 / 排除 / 身高 ---------- */
 function loadSceneimg(withLook, extra) {

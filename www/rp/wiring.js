@@ -462,6 +462,51 @@ var RP_WIRING = (function () {
       var __scRes = cleanSelfcheckReply(rawText);
       if (__scRes && __scRes.changed) rawText = __scRes.text;
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    /* 背景音乐自适应选曲隐藏块：只剥离完整闭合的 <fsbgm-data>…</fsbgm-data>，
+     * 不写聊天正文、不把块落历史；选曲作为返回值 bgmChoice 交给 chat.js 派发事件。
+     * 模块/函数缺失或回复里没有块时零变化。 */
+    var __bgmChanged = false;
+    var __bgmChoice = null;
+    try {
+      var __BA = null;
+      try {
+        __BA = (typeof globalThis !== "undefined" && globalThis.RP_BGM_AUTO) ||
+          (typeof RP_BGM_AUTO !== "undefined" ? RP_BGM_AUTO : null);
+      } catch (_ba) { __BA = null; }
+      if (__BA && typeof __BA.stripBlock === "function" && typeof rawText === "string") {
+        var __bgmRaw = rawText;
+        var __bgmStripped = __BA.stripBlock(__bgmRaw);
+        if (__bgmStripped && __bgmStripped.changed) {
+          __bgmChanged = true;
+          rawText = __bgmStripped.text;
+          if (typeof __BA.parseBlock === "function") {
+            var __bgmParsed = __BA.parseBlock(__bgmRaw);
+            var __bgmSel = __bgmParsed && __bgmParsed.selection;
+            if (__bgmSel && __bgmSel.title) {
+              __bgmChoice = {
+                title: String(__bgmSel.title),
+                artist: String(__bgmSel.artist || "")
+              };
+              var __bgmScope = "";
+              try {
+                var __ck = (typeof chatKey === "function") ? chatKey : null;
+                if (__ck) __bgmScope = String(__ck(opts.runId || "", opts.name || "") || "");
+                else __bgmScope = String(opts.runId || "") + "|" + String(opts.name || "");
+              } catch (_bs) {
+                __bgmScope = String(opts.runId || "") + "|" + String(opts.name || "");
+              }
+              if (__bgmScope) {
+                saveJSON("nd_rp_bgm_choice_v1::" + __bgmScope, {
+                  title: __bgmChoice.title,
+                  artist: __bgmChoice.artist,
+                  at: Date.now()
+                });
+              }
+            }
+          }
+        }
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
        失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
     var __varNotice = null;
@@ -483,11 +528,18 @@ var RP_WIRING = (function () {
       if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
       return p;
     }
+    function __withBgm(p) {
+      if (p) {
+        p.bgmChanged = !!__bgmChanged;
+        p.bgmChoice = __bgmChoice;
+      }
+      return p;
+    }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
       var p0 = passthrough(rawText);
       p0.sceneCard = markersCard(rawText);
       _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-      return Promise.resolve(__withVar(p0));
+      return Promise.resolve(__withBgm(__withVar(p0)));
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
@@ -498,7 +550,7 @@ var RP_WIRING = (function () {
       if (!report) {
         var p1 = passthrough(rawText); p1.sceneCard = markersCard(rawText);
         _emitStateCommit(opts, { runId: opts.runId || "", committed: false, favorChanges: 0, notices: 0 });
-        return __withVar(p1);
+        return __withBgm(__withVar(p1));
       }
       try {
         if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
@@ -527,7 +579,7 @@ var RP_WIRING = (function () {
       _emitStateCommit(opts, { runId: opts.runId || "", committed: true,
         favorChanges: result.favorChanges.length, notices: result.notices.length,
         hasScene: !!result.sceneState, hasCheck: !!result.checkResult });
-      return __withVar(result);
+      return __withBgm(__withVar(result));
     });
   }
 

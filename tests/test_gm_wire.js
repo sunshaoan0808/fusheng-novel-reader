@@ -22,7 +22,7 @@ t("脚本顺序 rp/theater.js < rp/events.js < rp/darklines.js",
   scripts.indexOf("rp/theater.js") >= 0
   && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater.js") + 1
   && scripts.indexOf("rp/darklines.js") === scripts.indexOf("rp/events.js") + 1);
-t("index 静态脚本数 <= 192", scripts.length <= 192);
+t("index 静态脚本数 <= 193", scripts.length <= 193);
 
 const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
@@ -31,12 +31,12 @@ const linesWire = fs.readFileSync(path.join(ROOT, "tests", "test_lines_wire.js")
 const selfcheckWire = fs.readFileSync(path.join(ROOT, "tests", "test_selfcheck_wire.js"), "utf8");
 const spaceTest = fs.readFileSync(path.join(ROOT, "tests", "test_space.js"), "utf8");
 const theaterTest = fs.readFileSync(path.join(ROOT, "tests", "test_theater.js"), "utf8");
-t("脚本数门禁同步 192 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js",
-  p1.includes("<= 192") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 192") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 192") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
-  && linesWire.includes("<= 192") && selfcheckWire.includes("<= 192")
-  && spaceTest.includes("<= 192") && theaterTest.includes("<= 192"));
+t("脚本数门禁同步 193 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js",
+  p1.includes("<= 193") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 193") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 193") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
+  && linesWire.includes("<= 193") && selfcheckWire.includes("<= 193")
+  && spaceTest.includes("<= 193") && theaterTest.includes("<= 193"));
 
 function mkCtx(withVars){
   const store = new Map();

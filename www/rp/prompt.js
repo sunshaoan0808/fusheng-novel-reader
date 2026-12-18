@@ -410,7 +410,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "event_track", "darklines", "quick", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "event_track", "darklines", "quick", "selfcheck", "bgm_auto", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -603,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, bgm_auto: 41, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40, bgm_auto: 41},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, bgm_auto: 41, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, bgm_auto: 41, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -1356,12 +1356,16 @@ function buildMessages(card, ctx, budget){
       __selfcheckText = (ctx && ctx.selfcheckText != null) ? String(ctx.selfcheckText).trim() : "";
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 背景音乐自适应选曲（RP_BGM_AUTO.promptFor 由 chat.js 传入 ctx.bgmAuto）：
+   * 自动关闭/手动接管/无内容时为空串，不产生段，零 token 变化。 */
+  var __bgmAutoText = (ctx && ctx.bgmAuto != null) ? String(ctx.bgmAuto).trim() : "";
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
   add("quick", __quickText);
   add("selfcheck", __selfcheckText);
+  add("bgm_auto", __bgmAutoText);
   add("rules_before", __rulesBeforeText);
   add("calendar", __calendarText);
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
@@ -1479,6 +1483,7 @@ function buildMessages(card, ctx, budget){
       calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
       quick: (!__bpOff("quick") && __quickText) ? __quickText : "",
       selfcheck: (!__bpOff("selfcheck") && __selfcheckText) ? __selfcheckText : "",
+      bgm_auto: (!__bpOff("bgm_auto") && __bgmAutoText) ? __bgmAutoText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
@@ -1607,6 +1612,21 @@ function buildMessages(card, ctx, budget){
         }
       }
       pList.splice(_ldAt, 0, {name: "事件账本", role: "system", content: parts.ledger,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    /* 背景音乐选曲是 App 侧分段：与 outline/ledger 同法在 ST 预设里插一条 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭/自动配乐关或手动接管时无内容不插。 */
+    if(parts.bgm_auto){
+      var _bgAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_bgAt < 0){
+        var _bgSc = _stMarkerIndex(pList, ["scene"]);
+        if(_bgSc >= 0) _bgAt = _bgSc + 1;
+        else {
+          var _bgCd = _stMarkerIndex(pList, ["charDescription"]);
+          _bgAt = _bgCd >= 0 ? _bgCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_bgAt, 0, {name: "背景音乐选曲", role: "system", content: parts.bgm_auto,
         marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     /* 历法 · 轴是 App 侧分段：与 outline/ledger 同法在 ST 预设里插一条 system 条目，

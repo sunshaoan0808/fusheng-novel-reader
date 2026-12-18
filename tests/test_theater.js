@@ -294,14 +294,14 @@ const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 t("index 加载 rp/theater.js 且在 rp/space.js 之后",
   scripts.includes("rp/theater.js")
   && scripts.indexOf("rp/theater.js") > scripts.indexOf("rp/space.js"));
-t("index 静态脚本数 <= 192", scripts.length <= 192);
+t("index 静态脚本数 <= 193", scripts.length <= 193);
 const p1 = fs.readFileSync(path.join(__dirname, "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(__dirname, "test_pf6_lazy_groups.js"), "utf8");
 const cal = fs.readFileSync(path.join(__dirname, "test_calendar_wire.js"), "utf8");
-t("脚本数门禁同步 192 并注明 +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js",
-  p1.includes("<= 192") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 192") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 192") && cal.includes("+rp/theater.js") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js"));
+t("脚本数门禁同步 193 并注明 +rp/theater.js / +rp/events.js +rp/darklines.js / +rp/imglook.js / +rp/bgm_auto.js",
+  p1.includes("<= 193") && p1.includes("+rp/theater.js") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 193") && pf6.includes("+rp/theater.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 193") && cal.includes("+rp/theater.js") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js"));
 t("index 不引入远程脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(html));
 
