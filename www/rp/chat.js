@@ -3311,6 +3311,23 @@ async function sendTraverse(travId, text, opts){
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
     try{ var _wi4 = RP_WIRING.instruction(); if(_wi4) b.messages[0].content += "\n\n" + _wi4; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
+  /* RP_PCOMMENTS 段评：穿越/走剧本也必须在请求末尾带强制输出指令，否则模型不会产出隐藏块。关闭时零变化。 */
+  try{
+    var __PCPT = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS) || null);
+    if(__PCPT && typeof __PCPT.loadCfg === "function" && typeof __PCPT.buildPrompt === "function"){
+      var __pcCfgT = __PCPT.loadCfg();
+      if(__pcCfgT && __pcCfgT.enabled === true){
+        var __pcTextT = String(__PCPT.buildPrompt() || "").trim();
+        if(__pcTextT){
+          __pcTextT += "\n【强制】正文最后一字之后必须立即输出 <!-- <rppc-data>{\"items\":[...]}</rppc-data> -->；不得省略，不得只写文字评论。";
+          b.messages.push({role: "system", content: __pcTextT});
+          if(typeof b.preview === "string") b.preview += "\n\n" + __pcTextT;
+          try{ if(b.stats && typeof estTokens === "function") b.stats.segTokens = Object.assign({}, b.stats.segTokens || {}, {pcomments: estTokens(__pcTextT)}); }catch(e){}
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);
 
   var reply = "";
