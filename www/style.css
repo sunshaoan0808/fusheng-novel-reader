@@ -1488,6 +1488,14 @@ button.charcard-hit:active{transform:none !important;}
 [data-asst-avatar] .hubassist .hub-ic .asst-logo{display:none;}
 [data-asst-avatar] .hubassist .hub-ic::after{content:""; display:block; width:28px; height:28px; border-radius:50%;
   background:var(--asst-avatar) center/cover no-repeat; box-shadow:0 0 0 1px var(--line);}
+/* 设置页「小助手跟随主题」开关卡 */
+.asstfollow{display:flex; align-items:center; gap:10px; margin:4px 0 8px;}
+.asstfollow .asstav{width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none;
+  box-shadow:0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.18);}
+.asstfollow-t{font-size:calc(12px * var(--fs)); color:var(--ink-dim); line-height:1.5;}
+.asstfollow-sw{display:flex; align-items:center; gap:8px; font-size:calc(13px * var(--fs));
+  color:var(--ink); cursor:pointer;}
+.asstfollow-sw input{width:auto; accent-color:var(--gold);}
 /* Logo 字效随主题包换装（六件套之⑤，零图片）：data-logo 由 rp/theme.js applyPack 写到 <html>，
  * 只动顶栏/抽屉标题文字的样式层，不碰布局；非包主题不带 data-logo 即回落默认。 */
 #title, .drawer h3, .asst_brand{min-width:0;}

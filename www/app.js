@@ -213,6 +213,9 @@ return `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 const buildAppearHead = ()=>`<div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
 <div class="kv">十二套中式意象色板（夜间 7 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
 <div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>
+<div class="setcard" id="asstthemecard"><h3>${icon("user",16)} 小助手换装</h3>
+<div class="kv">四套主题包（霓宵/锈尘/铁穹/素昼）预置了各自的小助手形象、名字与口吻；切换主题时自动换装。你自设的经典收录角色人设优先，不会被覆盖。</div>
+<div id="asstfollowbox">${(typeof asstFollowHTML === "function") ? asstFollowHTML() : ""}</div></div>
 <div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
 <div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>`;
