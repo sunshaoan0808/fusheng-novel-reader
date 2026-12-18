@@ -316,6 +316,9 @@ window.generateRelationChronicle = function () {
 };
 
 function renderRelationArchiveBody(runId, name) {
+  /* 详情 Tab 直渲不经 openRelationArchive：同步当前角色，防编年史生成到陈角色身上；
+   * back 保留 openRelationArchive 设置的值不冲掉。 */
+  if (runId) REL_ARCHIVE = { runId: runId, name: name, back: REL_ARCHIVE.back };
   if (typeof RP_RELARCHIVE === "undefined" || !RP_RELARCHIVE || typeof RP_RELARCHIVE.collect !== "function")
     return uiEmptyState({kind:"error", title:"关系档案暂时不可用", reason:"关系档案模块没有加载完成，请返回来源页面后再试。", primaryLabel:"重试", primaryAction:"openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)", secondaryLabel:"返回", secondaryAction:"relationArchiveBack()", icon:"!"});
   var a = null;
