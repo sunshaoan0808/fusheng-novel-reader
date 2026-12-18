@@ -91,7 +91,7 @@ function worldDocsRender(){
   if(!cur && docs.length) cur = docs[0];
   if(!cur) return;
   var id = cur.id;
-  __wd.tab = id; /* 回退展示时同步状态机，草稿/保存目标与实际展示一致 */
+  __wd.tab = id; /* 回退展示时同步状态机，草稿归属与实际展示一致 */
   var text = worldDocsText(id);
   var versions = [];
   try{ versions = ND_WORLDDOCS.history(__wd.bookId, id); }catch(e){ versions = []; }
