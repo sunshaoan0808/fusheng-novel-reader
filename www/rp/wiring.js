@@ -392,8 +392,74 @@ var RP_WIRING = (function () {
     catch (e) { console.warn('[fusheng]', e && e.message || e); }
   }
 
+  /* ---------- RP_SELFCHECK 写作前自检（默认关闭） ----------
+   * inline 模式：从最终回复剥离完整闭合的 <rp_check> 块并记录最近解析到
+   * nd_rp_selfcheck_last_v1；未闭合/格式错误/无标签一律保留正文原样，只记失败状态。
+   * off/缺失/配置损坏时不调用解析、不写 last，行为与接入前完全一致。 */
+  function selfcheckModeInline() {
+    try {
+      if (typeof RP_PROMPT !== "undefined" && RP_PROMPT &&
+          typeof RP_PROMPT.loadSelfcheckCfg === "function") {
+        var c = RP_PROMPT.loadSelfcheckCfg();
+        return !!(c && c.mode === "inline");
+      }
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    try {
+      if (typeof localStorage === "undefined") return false;
+      var raw = localStorage.getItem("nd_rp_selfcheck_cfg_v1");
+      if (!raw) return false;
+      var cfg = JSON.parse(raw);
+      return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) &&
+        cfg.mode === "inline" && cfg.preset && typeof cfg.preset === "object" &&
+        !Array.isArray(cfg.preset) && Array.isArray(cfg.preset.questions));
+    } catch (e) { return false; }
+  }
+  function cleanSelfcheckReply(rawText) {
+    if (typeof rawText !== "string" || !selfcheckModeInline())
+      return { text: rawText, changed: false };
+    var SC = null;
+    try {
+      SC = (typeof globalThis !== "undefined" && globalThis.RP_SELFCHECK) ||
+        (typeof RP_SELFCHECK !== "undefined" ? RP_SELFCHECK : null);
+    } catch (e) { SC = null; }
+    if (!SC || typeof SC.parseCheckBlock !== "function" ||
+        typeof SC.stripCheckBlock !== "function")
+      return { text: rawText, changed: false };
+    var at = Date.now();
+    var last = null;
+    var out = rawText;
+    try {
+      var stripped = SC.stripCheckBlock(rawText);
+      var parsed = SC.parseCheckBlock(rawText);
+      var perrs = (parsed && Array.isArray(parsed.errors)) ? parsed.errors : [];
+      var ok = !!(stripped && stripped.error === "" && stripped.removed > 0 &&
+        parsed && perrs.length === 0);
+      if (ok) {
+        out = stripped.text;
+        last = { ok: true, items: Array.isArray(parsed.items) ? parsed.items : [], at: at };
+      } else {
+        var err = (stripped && stripped.error) ||
+          (perrs.length ? perrs.join(";") : (parsed ? "parse-failed" : "missing-rp-check"));
+        last = { ok: false, error: String(err), items: [], at: at };
+      }
+    } catch (e) {
+      last = { ok: false, error: String((e && e.message) || "selfcheck-error"), items: [], at: at };
+    }
+    try {
+      if (typeof localStorage !== "undefined")
+        localStorage.setItem("nd_rp_selfcheck_last_v1", JSON.stringify(last));
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
+    return { text: out, changed: out !== rawText, last: last };
+  }
+
   function settleReply(rawText, opts) {
     opts = opts || {};
+    /* 可选写作前自检：只在 inline 模式剥离；关闭模式零变化。剥离后正文继续走
+     * 原有区块/标签/变量/OOC 等逻辑，返回值 cleanText 与落盘历史都不含 <rp_check>。 */
+    try {
+      var __scRes = cleanSelfcheckReply(rawText);
+      if (__scRes && __scRes.changed) rawText = __scRes.text;
+    } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     /* 2026-12-17 酒馆卡变量: <UpdateVariable><JSONPatch> 落盘（独立于结构化状态开关，
        失败静默不打断回复；不含 UpdateVariable 时开销只是一次 regex 未命中）。 */
     var __varNotice = null;
@@ -478,6 +544,8 @@ var RP_WIRING = (function () {
 
   return {
     settleReply: settleReply,
+    cleanSelfcheckReply: cleanSelfcheckReply,
+    selfcheckModeInline: selfcheckModeInline,
     instruction: instruction,
     isEnabled: isEnabled,
     setEnabled: setEnabled,

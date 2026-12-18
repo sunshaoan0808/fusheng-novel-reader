@@ -410,7 +410,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -603,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -810,6 +810,98 @@ function _rulesJoinText(list){
   return out.join("\n\n");
 }
 
+/* ---------- RP_SELFCHECK 可选写作前自检：默认关闭（mode="off"） ----------
+ * 配置键 nd_rp_selfcheck_cfg_v1：{mode:"off"|"inline", preset:{...}, updatedAt:""}。
+ * 缺失/损坏一律回落默认关闭 + 默认通用六题；off 时 prompt 与响应清理都不产生变化。 */
+var SELFCHECK_CFG_KEY = "nd_rp_selfcheck_cfg_v1";
+var SELFCHECK_LAST_KEY = "nd_rp_selfcheck_last_v1";
+function _selfcheckDefaultPreset(){
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.defaultGeneralPreset === "function")
+      return RP_SELFCHECK.defaultGeneralPreset();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {name: "默认通用自检", kind: "general", enabled: true, questions: []};
+}
+function normalizeCfg(raw){
+  if(typeof raw === "string"){
+    try{ raw = JSON.parse(raw); }catch(e){ raw = null; }
+  }
+  if(!raw || typeof raw !== "object" || Array.isArray(raw))
+    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
+  if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
+     !Array.isArray(raw.preset.questions))
+    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
+  var mode = raw.mode === "inline" ? "inline" : "off";
+  var preset = _selfcheckDefaultPreset();
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.normalizePreset === "function")
+      preset = RP_SELFCHECK.normalizePreset(raw.preset);
+    else
+      preset = raw.preset;
+  }catch(e){ return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""}; }
+  return {mode: mode, preset: preset,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
+}
+function loadSelfcheckCfg(){
+  try{
+    if(typeof localStorage === "undefined") return normalizeCfg(null);
+    var raw = localStorage.getItem(SELFCHECK_CFG_KEY);
+    if(!raw) return normalizeCfg(null);
+    return normalizeCfg(raw);
+  }catch(e){ return normalizeCfg(null); }
+}
+function saveSelfcheckCfg(cfg){
+  var out = normalizeCfg(cfg);
+  if(!out.updatedAt){
+    try{ out.updatedAt = new Date().toISOString(); }catch(e){ out.updatedAt = ""; }
+  }
+  try{
+    if(typeof localStorage !== "undefined")
+      localStorage.setItem(SELFCHECK_CFG_KEY, JSON.stringify(out));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+/* 与写作规则同口径：characterKey = runId::name（scope 去掉 nd_rp_rules_v1:: 前缀）。 */
+function _selfcheckCharacterKey(card, ctx){
+  try{
+    var key = _rulesCharacterKey(_rulesScopeFor(card, ctx));
+    if(key) return key;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+        return "group::" + CHAT.members.slice().sort().join("+");
+      if(CHAT.mode === "traverse")
+        return (CHAT.travId || "") + "::" + (CHAT.name || "");
+      if(CHAT.runId || CHAT.name)
+        return (CHAT.runId || "imported") + "::" + (CHAT.name || "");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "imported";
+  var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) || (card && card.name) || "";
+  return rid + "::" + nm;
+}
+function _selfcheckTextFor(card, ctx){
+  try{
+    if(typeof RP_SELFCHECK === "undefined" || !RP_SELFCHECK ||
+       typeof RP_SELFCHECK.resolveQuestions !== "function" ||
+       typeof RP_SELFCHECK.buildInlinePrompt !== "function") return "";
+    var cfg = loadSelfcheckCfg();
+    if(!cfg || cfg.mode !== "inline") return "";
+    var qs = RP_SELFCHECK.resolveQuestions([cfg.preset], _selfcheckCharacterKey(card, ctx));
+    if(!qs || !qs.length) return "";
+    var txt = String(RP_SELFCHECK.buildInlinePrompt(qs) || "");
+    if(txt){
+      /* buildInlinePrompt 已要求先闭合既有 thinking、块在正文前；这里再明确不需要为
+       * 自检新增内部推理，避免模型额外编造 thinking 区块拖慢/干扰正文。 */
+      txt += "\n（说明：不要求新增内部推理；若已有 thinking 区块请先闭合，再在正文之前输出完整闭合的 <rp_check> 块。）";
+    }
+    return txt;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
+}
+
 /* 主入口: 返回 {messages, stats, preview} */
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
@@ -935,10 +1027,13 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 写作前自检（默认关闭）：仅 cfg.mode==="inline" 且有启用题目时生成 selfcheck 段。 */
+  var __selfcheckText = _selfcheckTextFor(card, ctx);
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
+  add("selfcheck", __selfcheckText);
   add("rules_before", __rulesBeforeText);
   add("calendar", __calendarText);
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
@@ -1048,6 +1143,7 @@ function buildMessages(card, ctx, budget){
       outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
       ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
       calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
+      selfcheck: (!__bpOff("selfcheck") && __selfcheckText) ? __selfcheckText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
@@ -1110,6 +1206,15 @@ function buildMessages(card, ctx, budget){
       pList.unshift(_stSynMarker("角色人设", "charDescription"));
     if(parts.persona && !_stHasMarker(pList, ["personaDescription"]))
       pList.unshift(_stSynMarker("玩家人设", "personaDescription"));
+    /* 写作自检：经典序优先级 3.2（最前），ST 路径同样插普通 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭/无题/off 时不插。 */
+    if(parts.selfcheck){
+      var _selfAt = _stMarkerIndex(pList, ["charDescription"]);
+      if(_selfAt < 0) _selfAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_selfAt < 0) _selfAt = 0;
+      pList.splice(_selfAt, 0, {name: "写作自检", role: "system", content: parts.selfcheck,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
     /* 写作规则 before 组：ST 预设没有对应 marker，按经典序优先级 3.5（最前）
      * 在 charDescription 前插一条普通 system 条目；蓝图关闭/无规则时不插。 */
     if(__rulesBeforeText && !__bpOff("rules_before")){
@@ -1472,6 +1577,10 @@ return {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
+  normalizeCfg: normalizeCfg, normalizeSelfcheckCfg: normalizeCfg,
+  loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
+  SELFCHECK_CFG_KEY: SELFCHECK_CFG_KEY, SELFCHECK_LAST_KEY: SELFCHECK_LAST_KEY,
+  _selfcheckCharacterKey: _selfcheckCharacterKey, _selfcheckTextFor: _selfcheckTextFor,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
