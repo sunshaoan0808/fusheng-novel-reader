@@ -164,6 +164,7 @@ function mkEnv() {
     "openReader: window.openReader, rdExit: window.rdExit, rdGo: window.rdGo, " +
     "rdChapterList: window.rdChapterList, upShelfFile: window.upShelfFile, upShelfKeep: window.upShelfKeep, " +
     "upShelfDistill: window.upShelfDistill, upCardDel: window.upCardDel, " +
+    "rdBackToText: window.rdBackToText, " +
     "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
   env.view = view;
   return env;
@@ -393,6 +394,46 @@ t("R10 removeUpload 失败时 toast 反馈", async () => {
   await env.tick(); await env.tick(); await env.tick();
   assert(env.toasts.some(s => s.includes("删除") || s.includes("失败")),
     "删除失败零反馈(旧代码无 catch): " + JSON.stringify(env.toasts));
+});
+
+/* ===== K 空/坏 chapters 的书不得把阅读器变死页 (openReader) ===== */
+t("K1 ensure 返回空 chapters 时给空态而非死加载页", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve({ title: "空书", chapters: [] }); /* 空白 txt 上传后 splitChapters 的真实产物 */
+  await env.tick(); await env.tick();
+  assert(!String(env.view.innerHTML).includes("正在打开"),
+    "视图永久停在加载死页(旧代码 rdRenderChapter 早退): " + String(env.view.innerHTML).slice(0, 40));
+  assert(String(env.view.innerHTML).includes("没有可读的原著"), "应走空态分支给返回按钮");
+});
+t("K2 chapters 非数组(坏 IDB 记录)同样给空态而非误导性报错", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve({ title: "旧记录" }); /* 无 chapters 字段 */
+  await env.tick(); await env.tick();
+  assert(!String(env.view.innerHTML).includes("原著打开失败"),
+    "旧代码 TypeError 掉 catch,报'打开失败'误导(数据其实在,只是坏)");
+  assert(String(env.view.innerHTML).includes("没有可读的原著"), "应走空态分支");
+});
+
+/* ===== L 从目录回正文: 持久化坏 ratio 不得原样透传 rdLand ===== */
+t("L 目录返回时坏/越界 ratio 被钳位,不产生 NaN 或越界落点", async () => {
+  const env = mkEnv();
+  env.api.openReader("bk1", () => {});
+  env.RP_ORIG.calls[0].d.resolve(chapters(3));
+  await env.tick(); await env.tick();
+  env.setScroll(0);
+  env.api.rdChapterList();
+  env.view.innerHTML = "LIST";                            /* 目录页不在屏(无 rd_body) */
+  env.setLs("nd_read_prog_v1", { bk1: { ch: 0, ratio: "9z" } }); /* 篡改/旧版写坏的进度 */
+  env.api.rdBackToText();
+  env.flush(600); env.flushRaf();
+  assert(env.scrollCalls.every(Number.isFinite), "NaN 落点漏进 scrollTo: " + JSON.stringify(env.scrollCalls));
+  env.setLs("nd_read_prog_v1", { bk1: { ch: 0, ratio: -3 } });
+  env.api.rdBackToText();
+  env.flush(600); env.flushRaf();
+  assert(env.scrollCalls.every(y => y >= 0 && y <= 3200),
+    "越界 ratio 未钳位: " + JSON.stringify(env.scrollCalls));
 });
 
 (async () => {
