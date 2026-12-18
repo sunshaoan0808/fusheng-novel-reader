@@ -1240,6 +1240,32 @@ function rulesMetaHTML(st, gst){
   return "当前 scope " + curList.length + " 条（启用 " + curOn + "） · global "
     + globList.length + " 条（启用 " + globOn + "）";
 }
+function rulesBuiltinPacksHTML(scope){
+  /* 内置规则包小区：按钮「导入 GM 叙事协议」等文案由 package.name 生成。 */
+  if(typeof RP_RULES === "undefined" || !RP_RULES)
+    return `<div class="empty">写作规则模块未加载</div>`;
+  let packs = [];
+  try{
+    if(typeof RP_RULES.listBuiltinPacks === "function")
+      packs = RP_RULES.listBuiltinPacks() || [];
+  }catch(e){ packs = []; console.warn('[fusheng]', e && e.message || e); }
+  const list = Array.isArray(packs) ? packs : [];
+  if(!list.length) return `<div class="empty">没有可导入的内置规则包</div>`;
+  return list.map(p=>{
+    if(!p || typeof p !== "object") return "";
+    const pid = String(p.id || "");
+    if(!pid) return "";
+    const pname = String(p.name || pid);
+    const prules = Array.isArray(p.rules) ? p.rules : [];
+    const desc = String(p.description || "");
+    return `<div class="card rules-pack-item" data-rule-pack-card="1" data-pack-id="${esc(pid)}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(pname)} <span class="badge">规则数 ${esc(String(prules.length))}</span></div>`
+      + (desc ? `<div class="meta">${esc(desc)}</div>` : "")
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn" type="button" data-rules-pack-act="import" data-pack-id="${esc(pid)}" data-scope="${esc(scope)}">${esc("导入 " + pname)}</button>`
+      + `</div></div>`;
+  }).join("");
+}
 function rulesListHTML(st, scope, label){
   if(typeof RP_RULES === "undefined" || !RP_RULES)
     return `<div class="empty">写作规则模块未加载</div>`;
@@ -1305,6 +1331,8 @@ function rulesPanelRefresh(runId, nm, card, scope){
     const globalEl = document.getElementById("rulesGlobalList");
     const hintEl = document.getElementById("rulesGlobalHint");
     if(metaEl) metaEl.textContent = rulesMetaHTML(st, gst);
+    const packEl = document.getElementById("rulesPackList");
+    if(packEl) packEl.innerHTML = rulesBuiltinPacksHTML(sc);
     if(listEl) listEl.innerHTML = rulesListHTML(st, sc, "当前 scope");
     if(globalEl) globalEl.innerHTML = isGlobal ? "" : rulesListHTML(gst, "global", "global");
     if(hintEl){
@@ -1335,6 +1363,34 @@ function rulesFieldValue(cardEl, name){
   if(!el) return null;
   if(name === "enabled") return !!el.checked;
   return el.value;
+}
+function rulesHandlePackClick(ev, currentScope, runId, nm, card){
+  const btn = (ev && ev.target && typeof ev.target.closest === "function")
+    ? ev.target.closest("button[data-rules-pack-act]") : null;
+  if(!btn) return;
+  const act = String(btn.getAttribute("data-rules-pack-act") || "");
+  const packId = String(btn.getAttribute("data-pack-id") || "");
+  const sc = String(btn.getAttribute("data-scope") || currentScope || "");
+  if(act !== "import" || !packId || !sc) return;
+  try{
+    if(typeof RP_RULES.importBuiltinPack !== "function"){
+      rulesPanelMsg("当前不支持导入内置规则包");
+      return;
+    }
+    const st = RP_RULES.load(sc);
+    const res = RP_RULES.importBuiltinPack(st, packId);
+    if(!res || !res.state){ rulesPanelMsg("导入内置规则包失败"); return; }
+    const next = res.state;
+    try{ next.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(sc, next);
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    const added = Array.isArray(res.added) ? res.added.length : 0;
+    const skipped = Array.isArray(res.skipped) ? res.skipped.length : 0;
+    rulesPanelMsg("已导入 " + added + " 条，跳过 " + skipped + " 条");
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("导入内置规则包失败：" + (e && e.message || e));
+  }
 }
 function rulesHandleListClick(ev, currentScope, runId, nm, card){
   const btn = (ev && ev.target && typeof ev.target.closest === "function")
@@ -1604,6 +1660,8 @@ function rulesPanelBind(runId, nm, card){
     rulesPanelRefresh(runId, nm, card, scope);
     rulesPanelMsg("已添加规则：" + rule.name);
   });
+  const packEl = document.getElementById("rulesPackList");
+  if(packEl) packEl.addEventListener("click", ev=>rulesHandlePackClick(ev, scope, runId, nm, card));
   const listEl = document.getElementById("rulesList");
   if(listEl) listEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
   const globalEl = document.getElementById("rulesGlobalList");
@@ -2648,6 +2706,9 @@ window.openCardArchive = (runId, nm)=>{
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   h += `<h2 class="sec">写作规则</h2><div class="card" id="rulesPanel">`
     + `<div class="meta" id="rulesMeta">${esc(rulesMetaHTML(rulesInit, rulesGlobalInit))}</div>`
+    + `<div class="rules-subhead">内置规则包</div>`
+    + `<div class="hint">导入到当前 scope；已存在同名规则会自动跳过，不覆盖原规则。</div>`
+    + `<div id="rulesPackList"></div>`
     + `<div id="rulesList"></div>`
     + `<div class="hint" id="rulesGlobalHint">当前 scope 没有可用规则时，prompt 会回落读取 global 规则（不合并）。</div>`
     + `<div id="rulesGlobalList"></div>`
