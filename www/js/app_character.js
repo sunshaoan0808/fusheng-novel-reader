@@ -1958,6 +1958,7 @@ function pcommentsPanelBind(){
   let cfg = fallback;
   try{ if(pc && typeof pc.loadCfg === "function") cfg = pc.loadCfg() || fallback; }catch(e){ cfg = fallback; }
   const en = document.getElementById("pcommentsEnabled");
+  const swState = document.getElementById("pcommentsSwitchState");
   const den = document.getElementById("pcommentsDensity");
   const th = document.getElementById("pcommentsTheme");
   const ms = document.getElementById("pcommentsMarkSize");
@@ -1965,6 +1966,16 @@ function pcommentsPanelBind(){
   if(den) den.value = cfg.density;
   if(th) th.value = cfg.theme;
   if(ms) ms.value = cfg.markSize;
+  const syncSwitch = function(){
+    if(!swState) return;
+    try{
+      const on = !!(en && en.checked);
+      swState.textContent = on ? "已开启" : "已关闭";
+      if(swState.classList) swState.classList.toggle("on", on);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  if(en && en.addEventListener) en.addEventListener("change", syncSwitch);
+  syncSwitch();
   const msg = function(t){
     const el = document.getElementById("pcommentsMsg");
     if(el) el.textContent = String(t || "");
@@ -4214,7 +4225,7 @@ window.openCardArchive = (runId, nm)=>{
 
   /* 1h-2. 2026-12-19 段评：默认关闭；开启后同次正文附带隐藏段评，解析剥离后按消息保存，不进正文/导出，不增加 API 调用 */
   h += `<h2 class="sec">💬 段评</h2><div class="card" id="pcommentsPanel">`
-    + `<div class="field"><label><input type="checkbox" id="pcommentsEnabled"> 开启段评（默认关闭）</label></div>`
+    + `<div class="field"><label class="pc-switch" for="pcommentsEnabled"><input type="checkbox" id="pcommentsEnabled"><span class="pc-switch-track" aria-hidden="true"><span class="pc-switch-knob"></span></span><span class="pc-switch-text"><strong>段评开关</strong><span id="pcommentsSwitchState">已关闭</span></span></label></div>`
     + `<div class="field"><label>段评密度</label><select id="pcommentsDensity" autocomplete="off">`
     + `<option value="sparse">稀疏（2–4 段）</option>`
     + `<option value="normal" selected>标准（3–6 段）</option>`
@@ -4235,7 +4246,7 @@ window.openCardArchive = (runId, nm)=>{
     + `<option value="md" selected>中</option>`
     + `<option value="lg">大</option>`
     + `</select></div>`
-    + `<div class="hint">开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
+    + `<div class="hint">默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="pcommentsSave" type="button">保存段评设置</button>`
     + `</div><div class="hint" id="pcommentsMsg"></div></div>`;

@@ -3174,6 +3174,19 @@ body.pc-theme-auto .pc-mark{ color:#c95578; }
   body.pc-theme-auto .pc-mark{ color:#b8a6e8; }
 }
 
+/* 段评开关（真开关外观，避免默认 checkbox 看起来不像开关） */
+.field label.pc-switch{ position:relative; display:flex; align-items:center; gap:10px; min-height:44px; margin:0; cursor:pointer; }
+.field label.pc-switch > input[type=checkbox]{ position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none; }
+.pc-switch-track{ position:relative; flex:none; width:48px; height:28px; border-radius:999px; background:rgba(128,128,128,.28); border:1px solid var(--line); transition:background calc(var(--dur-micro) * var(--anim-mult)) ease, border-color calc(var(--dur-micro) * var(--anim-mult)) ease; }
+.pc-switch-knob{ position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.3); transition:transform calc(var(--dur-micro) * var(--anim-mult)) ease; }
+.pc-switch input:checked + .pc-switch-track{ background:var(--gold-deep); border-color:var(--gold-deep); }
+.pc-switch input:checked + .pc-switch-track .pc-switch-knob{ transform:translateX(20px); }
+.pc-switch input:focus-visible + .pc-switch-track{ outline:2px solid var(--gold); outline-offset:2px; }
+.pc-switch-text{ display:flex; flex-direction:column; gap:1px; line-height:1.3; font-size:calc(13px * var(--fs)); color:var(--ink); }
+.pc-switch-text strong{ font-weight:600; }
+.pc-switch-text #pcommentsSwitchState{ font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
+.pc-switch-text #pcommentsSwitchState.on{ color:var(--gold-soft); }
+
 .pc-panel{
   position:fixed; inset:0; z-index:calc(var(--z-modal) + 20);
   display:flex; align-items:center; justify-content:center;
