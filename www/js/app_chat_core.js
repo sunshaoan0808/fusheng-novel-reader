@@ -882,7 +882,7 @@ ${chatBgHTML()}
 <button class="backbtn" onclick="exitChat()">‹</button>
 ${avatarHTML(CHAT.runId, CHAT.name)}
 <div class="chead-main"><div class="cname">${esc(CHAT.name)}<span class="aimark">AI</span></div>
-<div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",16)} ${memN}条记忆</span>›</button></div></div>
+<div class="cstat">${run.novel?`<span>${esc(chatBookName(CHAT.runId, run.novel))}</span>`:""}<span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span><button onclick="toggleDrawer(false);openAlbum('${jq(CHAT.runId)}','${jq(CHAT.name)}')"><span class="mement">${icon("brain",13)} ${memN}条记忆</span>›</button></div></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>

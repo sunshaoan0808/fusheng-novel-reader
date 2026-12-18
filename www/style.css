@@ -1439,12 +1439,13 @@ button.charcard-hit:active{transform:none !important;}
 /* 借鉴清单 Tier3 #23: 日记时间线卡片的操作按钮紧凑化 (btnrow flex:1 等分会把三按钮压窄导致换行撑高) */
 .tl-item .btnrow .btn{flex:1 1 auto; padding:8px 6px; font-size:calc(13px * var(--fs)); white-space:nowrap;}
 
-/* --- Talkie 式聊天顶栏: 状态行 + 记忆入口 --- */
-.chathead .cstat{font-size:calc(11px * var(--fs)); color:var(--ink-dim); margin-top:1px;
+/* --- Talkie 式聊天顶栏: 状态行 + 记忆入口（Top10 #7：字号提至 12px 下限，脑图标与 › 成组对齐） --- */
+.chathead .cstat{font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:1px;
   display:flex; gap:8px; align-items:center;}
-.chathead .cstat .mement{color:var(--gold-soft);}
-.chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(11px * var(--fs));
-  padding:6px 4px; margin:-6px -4px; cursor:pointer; display:inline-flex; gap:8px; align-items:center; min-height:44px;}
+.chathead .cstat .mement{color:var(--gold-soft); display:inline-flex; align-items:center; gap:3px;}
+.chathead .cstat .mement .ic{vertical-align:0;}
+.chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(12px * var(--fs));
+  padding:6px 4px; margin:-6px -4px; cursor:pointer; display:inline-flex; gap:3px; align-items:center; min-height:44px;}
 
 /* --- 空状态美化 --- */
 /* .empty 尺寸已收拢至主定义 */
@@ -2345,9 +2346,9 @@ html:not([data-light="1"]) .stageexpr{
 #mainnav button.active{ background:none; color:var(--gold-soft); }
 #mainnav button.active .nav-ico{ opacity:1; color:var(--gold); transform:translateY(-1px); }
 #mainnav button.active::before{
-  content:""; position:absolute; top:-6px; left:50%; transform:translateX(-50%);
-  width:22px; height:2px; border-radius:var(--r-hair); background:var(--gold);
-  box-shadow:0 0 8px var(--gold-a50);
+  content:""; position:absolute; top:-5px; left:50%; transform:translateX(-50%);
+  width:20px; height:2.5px; border-radius:0 0 3px 3px; background:var(--gold);
+  box-shadow:0 2px 6px var(--gold-a30);
 }
 
 #view{ padding-bottom:calc(var(--nav-h) + 72px); }

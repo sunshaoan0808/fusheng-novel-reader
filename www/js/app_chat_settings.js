@@ -928,7 +928,7 @@ window.showChatSettings = ()=>{
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🎚️ 生成参数（本次聊天）</div>
+    <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">${icon("settings", 14)} 生成参数（本次聊天）</div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
         <span style="font-size:calc(13px * var(--fs))">温度</span>
         <input id="cs_temp" type="number" step="0.1" min="0" max="2" value="${esc(tp)}" placeholder="默认"

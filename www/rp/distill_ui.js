@@ -2011,23 +2011,24 @@ function openPackage(id){
   var supSection = supCards.length
     ? `<h2 class="sec">剧本群像 (${supCards.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${supCards.map(supCardHtml).join("")}</div>`
     : "";
+  var _ic = function(name){ return (typeof icon === "function") ? icon(name, 14) + " " : ""; };
   var pkgBody = `<h2 class="sec">${esc(pkgDisplayName(id, pkg.novel))}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">剧本包 · ${cards.length} 个角色${wbCount ? " · " + wbCount + " 条世界书" : ""}</div>
     ${qualityHtml}
     ${memHtml}
-    <button class="btn" style="margin-bottom:12px" data-dact="renamePackage" data-did="${escA(id)}">✏️ 改名</button>
-    ${wbCount ? `<button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showWorldbook" data-did="${escA(id)}">📖 世界书 (${wbCount})</button>` : ""}
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${escA(id)}">🔍 审计员</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${escA(id)}">🎭 人格探针</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${escA(id)}">🧾 蒸馏审计</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="organize" data-did="${escA(id)}">🧹 整理角色</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="redoPackage" data-did="${escA(id)}">🔁 重新蒸馏</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">✒️ 文风库</button>`;
+    <button class="btn" style="margin-bottom:12px" data-dact="renamePackage" data-did="${escA(id)}">${_ic("edit")}改名</button>
+    ${wbCount ? `<button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showWorldbook" data-did="${escA(id)}">${_ic("book-open")}世界书 (${wbCount})</button>` : ""}
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${escA(id)}">${_ic("search")}审计员</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${escA(id)}">${_ic("masks")}人格探针</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${escA(id)}">${_ic("scroll")}蒸馏审计</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="organize" data-did="${escA(id)}">${_ic("users")}整理角色</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="redoPackage" data-did="${escA(id)}">${_ic("repeat")}重新蒸馏</button>
+    <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">${_ic("type")}文风库</button>`;
   var pkgFoot = `<div class="btnrow" style="margin-top:16px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}" title="不含事实证据原文（体量小，隐私面也更小）">📤 导出</button>
-      <button class="btn" data-dact="exportPkgFull" data-did="${escA(id)}" title="带上 ledger.facts 的证据原文，体积更大">📤 导出（含证据原文）</button>
-      <button class="btn" onclick="document.getElementById('d_import_pkg').click()">📥 导入</button>
+      <button class="btn" data-dact="exportPkg" data-did="${escA(id)}" title="不含事实证据原文（体量小，隐私面也更小）">${_ic("upload")}导出</button>
+      <button class="btn" data-dact="exportPkgFull" data-did="${escA(id)}" title="带上 ledger.facts 的证据原文，体积更大">${_ic("upload")}导出（含证据原文）</button>
+      <button class="btn" onclick="document.getElementById('d_import_pkg').click()">${_ic("download")}导入</button>
       <input type="file" id="d_import_pkg" accept=".json" style="display:none">
     </div>`;
   v.innerHTML = pkgBody + leadSection + supSection + pkgFoot;
@@ -2612,18 +2613,18 @@ function openCharacter(pkgId, name, stage){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       if(!openings.length) return "";
       return `<div class="card" style="margin-top:12px">
-        <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:8px">💬 开场白 (${openings.length})</div>
+        <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:8px">${typeof icon==="function"?icon("chat",14)+" ":""}开场白 (${openings.length})</div>
         ${openings.map(function(o, i){
           return `<div style="font-size:calc(12px * var(--fs));padding:6px 0;border-bottom:1px solid var(--line)">
             <div style="color:var(--gold);font-size:calc(11px * var(--fs))">${esc(o.situation || ("开场" + (i+1)))}</div>
             <div style="margin-top:2px">${esc(o.text.slice(0, 120))}${o.text.length > 120 ? "..." : ""}</div>
           </div>`;
         }).join("")}
-        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🔄 重新生成</button>
+        <button class="btn" style="margin-top:8px" data-dact="regenOpenings" data-did="${escA(pkgId)}" data-dname="${escA(name)}">${typeof icon==="function"?icon("repeat",14)+" ":""}重新生成</button>
       </div>`;
     }()}
     <div class="card" style="margin-top:12px">
-      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:8px">🎚️ 性格微调 (Tavo)</div>
+      <div style="font-size:calc(13px * var(--fs));font-weight:600;margin-bottom:8px">${typeof icon==="function"?icon("settings",14)+" ":""}性格微调 (Tavo)</div>
       ${["rigor", "breadth", "style"].map(function(axis){
         var labels = {rigor: ["严谨", "想象"], breadth: ["单一", "多面"], style: ["固定", "多变"]};
         var val = 50;
@@ -2642,10 +2643,10 @@ function openCharacter(pkgId, name, stage){
     </div>
     <div class="btnrow" style="margin-top:12px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
-      <button class="btn" data-dact="requestChange" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✏️ 改动</button>
-      <button class="btn" data-dact="polishCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 去AI腔</button>
-      <button class="btn" data-dact="playground" data-did="${escA(pkgId)}" data-dname="${escA(name)}">🎮 试玩</button>
-      <button class="btn" data-dact="dynamicGreeting" data-did="${escA(pkgId)}" data-dname="${escA(name)}">✨ 动态开场</button>
+      <button class="btn" data-dact="requestChange" data-did="${escA(pkgId)}" data-dname="${escA(name)}">${typeof icon==="function"?icon("edit",14)+" ":""}改动</button>
+      <button class="btn" data-dact="polishCard" data-did="${escA(pkgId)}" data-dname="${escA(name)}">${typeof icon==="function"?icon("sparkles",14)+" ":""}去AI腔</button>
+      <button class="btn" data-dact="playground" data-did="${escA(pkgId)}" data-dname="${escA(name)}">${typeof icon==="function"?icon("play",14)+" ":""}试玩</button>
+      <button class="btn" data-dact="dynamicGreeting" data-did="${escA(pkgId)}" data-dname="${escA(name)}">${typeof icon==="function"?icon("sparkles",14)+" ":""}动态开场</button>
       <button class="btn primary" data-dact="chat" data-did="${escA(pkgId)}" data-dname="${escA(name)}">开聊</button>
     </div>`;
   /* 收纳层级按钮: 重点可降级, 配角可升级 (S5)。单独填充, 避免在模板里做条件分支 */

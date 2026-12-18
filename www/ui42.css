@@ -25,9 +25,9 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
   background:linear-gradient(135deg,var(--gold-soft),var(--gold)); box-shadow:0 0 0 1px var(--gold-a50); }
 .mav img{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 20%; }
 .mav.mav-ic{ background:rgba(34,30,25,.8); color:var(--gold); }
-/* 美化乙(2026-11-23): 名牌上的朱砂印章点 */
-.whoav .seal{ width:8px; height:8px; border-radius:2px; flex:none;
-  background:linear-gradient(135deg,#c0392b,#a93226); box-shadow:0 1px 4px rgba(0,0,0,.5); }
+/* Top10 #7: 弱化朱砂红点为淡金印记，守一屏一主色并去宣纸黑影 */
+.whoav .seal{ width:5px; height:5px; border-radius:1.5px; flex:none;
+  background:var(--gold); opacity:.65; box-shadow:none; }
 .msg.me .who.whoav{ justify-content:flex-end; }
 /* 长名字截断：whoav 是 flex，名字段必须 min-width:0 才能在行内收缩出省略号 */
 .msg .who.whoav .mname{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -52,8 +52,9 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
  * 字距微张, 一眼分出「叙述」与「说话」。 */
 .bubble.segd .seg-nar{
   /* 旁白提神（2026-12-04 配色修订）：原 --ink-dim 暖灰与纯黑加粗对白落差过大、
-   * 长段读着发飘；改走 --ink 80% 混色，仍弱于对白一档但不再发灰。阴影纪律不动。 */
-  color:color-mix(in srgb, var(--ink) 80%, transparent); padding:1px 6px 1px 12px;
+   * 长段读着发飘；改走 --ink 80% 混色，仍弱于对白一档但不再发灰。阴影纪律不动。
+   * Top10 #7：左墨线对齐 22px 头像中心轴（margin-left:11px） */
+  color:color-mix(in srgb, var(--ink) 80%, transparent); margin-left:11px; padding:1px 6px 1px 13px;
   border-left:2px solid rgba(179,168,143,.22);
   font-family:"LXGW WenKai","Noto Serif SC",serif; letter-spacing:.02em;
   font-size:calc(15px * var(--fs)); line-height:24px;
@@ -126,9 +127,9 @@ body:has(.chx) #topbar{ display:none; }
 .chx-fade{ position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(180deg, var(--scrim-hero) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 38%,
     rgba(18,16,13,.72) 66%, var(--bg) 100%); }
-.chx-back{ position:absolute; top:calc(10px + env(safe-area-inset-top)); left:10px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
+.chx-back{ position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; z-index:var(--z-float); width:44px; height:44px; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; padding:0; cursor:pointer;
-  background:var(--scrim-hero); color:var(--hero-ink); border:1px solid var(--gold-a30);
+  background:var(--scrim-hero); color:var(--hero-ink); border:1px solid var(--hero-edge);
   -webkit-backdrop-filter:var(--mat-thin); backdrop-filter:var(--mat-thin); }
 .chx-acts{ position:absolute; top:calc(12px + env(safe-area-inset-top)); right:12px; z-index:var(--z-float); display:flex; gap:8px; }
 .chx-act{ display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:0 12px; border-radius:999px; cursor:pointer;
@@ -142,7 +143,7 @@ body:has(.chx) #topbar{ display:none; }
 .chx-novel{ font-size:calc(12px * var(--fs)); color:var(--hero-ink-dim); letter-spacing:.1em; margin-top:2px; }
 .chx-quote{ margin-top:8px; font-family:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
   font-size:calc(15px * var(--fs)); line-height:1.55; color:var(--hero-ink-2); text-shadow:0 1px 8px rgba(0,0,0,.8);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  text-indent:-0.45em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .chx-quote.plain{ color:var(--hero-ink-dim); font-size:calc(13px * var(--fs)); white-space:normal;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
 .chx-tags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
@@ -283,8 +284,14 @@ body:not(.chatmode) #asst_fab{ display:none; }
 #topbar{ position:sticky; }
 #tbasst{ position:absolute; right:12px; top:calc(50% - 22px); width:44px; height:44px; padding:0; border-radius:50%;
   display:inline-flex; align-items:center; justify-content:center; cursor:pointer;
-  color:var(--gold); background:transparent; border:1px solid var(--gold-a30); }
+  color:var(--gold); background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow-s); }
 #tbasst:active{ background:var(--gold-a12); }
+/* Top10 #7: 去顶栏小助手冗余内金环，并在浅色主题统一柔化所有小助手徽标圆盘（#tbasst / .hubassist / #asst_fab） */
+#tbasst .asst-logo circle[stroke="#d4a24e"],
+.hubassist .asst-logo circle[stroke="#d4a24e"]{ stroke-opacity:0; }
+html[data-light="1"] .asst-logo .al-disc{ fill:var(--card2); }
+html[data-light="1"] .asst-logo .al-pages path[stroke="#1a1510"]{ stroke:var(--card2); opacity:.9; }
+html[data-light="1"] .asst-logo .al-pages .al-page{ stroke:var(--gold-deep); }
 #title, #sub{ padding-right:56px; }
 
 /* ===== 7. 动效：墨晕转场 / 消息浮现 / 按压微缩（prefers-reduced-motion 下全部关闭） ===== */
@@ -431,7 +438,7 @@ html[data-msgstyle="frameless"] body.chatmode .bubble{
   background:transparent; border-color:transparent; box-shadow:none; }
 html[data-msgstyle="frameless"] .bubble.segd .seg-dlg{
   background:transparent; border-color:transparent; box-shadow:none;
-  border-radius:0; padding:2px 6px 2px 12px;
+  border-radius:0; margin-left:11px; padding:2px 6px 2px 13px;
   /* 无框加强区分(2026-11-23 用户实报「叙事和对话不分了」后拍板): 框可以不要,
    * 分界不能没 —— 对白补一道金左线, 与旁白的淡墨线+文楷成对: 金线=在说话,
    * 墨线=在叙述, 扫一眼就分得开, 仍是无框的连续文本流。 */
@@ -525,8 +532,21 @@ body.chatmode .chathead .cname{ line-height:1.15; }
 body.chatmode .chathead .cname small{ line-height:1.15; }
 body.chatmode .chathead .cstat{ margin-top:0; line-height:1.2; }
 body.chatmode .chathead .avatar{ width:34px; height:34px; font-size:calc(15px * var(--fs)); }
-body.chatmode .chathead .backbtn{ min-width:44px; min-height:44px; padding:2px 6px; }
-body.chatmode .chathead .menubtn{ width:44px; height:44px; font-size:calc(17px * var(--fs)); }
+body.chatmode .chathead .backbtn{
+  position:relative; min-width:44px; min-height:44px; width:44px; height:44px; padding:4px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border-radius:50%; background:var(--gold-a05); background-clip:content-box;
+}
+body.chatmode .chathead .menubtn{
+  position:relative; width:44px; height:44px; padding:4px;
+  display:inline-flex; align-items:center; justify-content:center;
+  border:0; background-clip:content-box;
+  font-size:calc(16px * var(--fs));
+}
+body.chatmode .chathead .menubtn::before{
+  content:""; position:absolute; inset:4px; border-radius:50%;
+  border:1px solid var(--line); pointer-events:none;
+}
 
 /* --- ④-3 日期分隔上下 margin 减半（6→3） --- */
 body.chatmode .daysep{ margin:3px 8px 0; line-height:1.4; }
