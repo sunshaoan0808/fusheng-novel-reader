@@ -38,6 +38,30 @@
     if(max === 1) return "…";
     return "…" + s.slice(s.length - (max - 1));
   }
+  function _faceApi(){
+    try{
+      if(typeof RP_THEATER_FACE !== "undefined" && RP_THEATER_FACE) return RP_THEATER_FACE;
+      if(typeof globalThis !== "undefined" && globalThis && globalThis.RP_THEATER_FACE)
+        return globalThis.RP_THEATER_FACE;
+      if(root && root.RP_THEATER_FACE) return root.RP_THEATER_FACE;
+    }catch(e){}
+    return null;
+  }
+  function _normFace(face){
+    var api = _faceApi();
+    if(!api || !face || typeof face !== "object" || Array.isArray(face)) return null;
+    try{
+      if(typeof api.validateFace === "function"){
+        var v = api.validateFace(face);
+        if(!v || !v.ok) return null;
+      }
+      if(typeof api.normalizeFace !== "function") return null;
+      var out = api.normalizeFace(face);
+      if(!out || typeof out !== "object") return null;
+      if(JSON.stringify(out).length > 12000) return null;
+      return out;
+    }catch(e){ return null; }
+  }
 
   /* ---------- 存储 ---------- */
   function scopeKey(runId, name){
@@ -61,13 +85,16 @@
       var content = _trim(m.content);
       if(!title && !prompt && !content) continue;
       if(!title) title = prompt.slice(0, TITLE_FROM_PROMPT);
-      items.push({
+      var itemOut = {
         id: _trim(m.id),
         title: title,
         prompt: prompt,
         content: content,
         at: _trim(m.at)
-      });
+      };
+      var itemFace = _normFace(m.face);
+      if(itemFace) itemOut.face = itemFace;
+      items.push(itemOut);
     }
     if(items.length > MAX_PIECES) items = items.slice(items.length - MAX_PIECES);
     var max = 0;
@@ -181,6 +208,13 @@
     if(style) system += "\n\n【风格要求】\n" + style;
     var hasVariant = !!(opts && typeof opts === "object" && opts.variant);
     if(hasVariant) system += "\n\n【候选差异化】\n" + VARIANT_HINT;
+    if(opts && typeof opts === "object" && opts.face && typeof RP_THEATER_FACE !== "undefined"){
+      var faceApi = _faceApi();
+      if(faceApi && typeof faceApi.buildFacePrompt === "function"){
+        var facePrompt = _trim(faceApi.buildFacePrompt());
+        if(facePrompt) system += "\n\n【交互面（实验）】\n" + facePrompt;
+      }
+    }
     return [
       {role: "system", content: system},
       {role: "user", content: input}
@@ -214,7 +248,7 @@
       var prompt = _trim(raw.prompt) || fallbackPrompt;
       var title = _trim(raw.title);
       if(!title) title = prompt.slice(0, TITLE_FROM_PROMPT);
-      out.push({
+      var cand = {
         idx: out.length + 1,
         title: title,
         prompt: prompt,
@@ -222,7 +256,10 @@
         at: _trim(raw.at) || fallbackAt,
         ok: true,
         error: ""
-      });
+      };
+      var candFace = _normFace(raw.face);
+      if(candFace) cand.face = candFace;
+      out.push(cand);
     }
     return out;
   }
@@ -245,11 +282,14 @@
     if(hit.ok === false || _trim(hit.error)) return null;
     var content = _trim(hit.content);
     if(!content) return null;
-    return {
+    var picked = {
       title: _trim(hit.title),
       prompt: _trim(hit.prompt),
       content: content
     };
+    var pickedFace = _normFace(hit.face);
+    if(pickedFace) picked.face = pickedFace;
+    return picked;
   }
 
   /* ---------- 小剧场条目 ---------- */
@@ -263,13 +303,16 @@
     if(!at){
       try{ at = new Date().toISOString(); }catch(e){ at = ""; }
     }
-    return {
+    var out = {
       id: _trim(src.id),
       title: title,
       prompt: prompt,
       content: content,
       at: at
     };
+    var face = _normFace(src.face);
+    if(face) out.face = face;
+    return out;
   }
   function addPiece(state, piece){
     var st = normalizeState(state);

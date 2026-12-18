@@ -18,11 +18,12 @@ const html = fs.readFileSync(path.join(ROOT, "www", "index.html"), "utf8");
 const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 t("index 加载 rp/events.js", scripts.includes("rp/events.js"));
 t("index 加载 rp/darklines.js", scripts.includes("rp/darklines.js"));
-t("脚本顺序 rp/theater.js < rp/events.js < rp/darklines.js",
+t("脚本顺序 rp/theater.js < rp/theater_face.js < rp/events.js < rp/darklines.js",
   scripts.indexOf("rp/theater.js") >= 0
-  && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater.js") + 1
+  && scripts.indexOf("rp/theater_face.js") === scripts.indexOf("rp/theater.js") + 1
+  && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater_face.js") + 1
   && scripts.indexOf("rp/darklines.js") === scripts.indexOf("rp/events.js") + 1);
-t("index 静态脚本数 <= 193", scripts.length <= 193);
+t("index 静态脚本数 <= 195", scripts.length <= 195);
 
 const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
@@ -31,12 +32,12 @@ const linesWire = fs.readFileSync(path.join(ROOT, "tests", "test_lines_wire.js")
 const selfcheckWire = fs.readFileSync(path.join(ROOT, "tests", "test_selfcheck_wire.js"), "utf8");
 const spaceTest = fs.readFileSync(path.join(ROOT, "tests", "test_space.js"), "utf8");
 const theaterTest = fs.readFileSync(path.join(ROOT, "tests", "test_theater.js"), "utf8");
-t("脚本数门禁同步 193 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js",
-  p1.includes("<= 193") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 193") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 193") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
-  && linesWire.includes("<= 193") && selfcheckWire.includes("<= 193")
-  && spaceTest.includes("<= 193") && theaterTest.includes("<= 193"));
+t("脚本数门禁同步 195 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js",
+  p1.includes("<= 195") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 195") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 195") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
+  && linesWire.includes("<= 195") && selfcheckWire.includes("<= 195")
+  && spaceTest.includes("<= 195") && theaterTest.includes("<= 195"));
 
 function mkCtx(withVars){
   const store = new Map();
