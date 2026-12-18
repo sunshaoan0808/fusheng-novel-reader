@@ -22,7 +22,7 @@ t("脚本顺序 rp/theater.js < rp/events.js < rp/darklines.js",
   scripts.indexOf("rp/theater.js") >= 0
   && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater.js") + 1
   && scripts.indexOf("rp/darklines.js") === scripts.indexOf("rp/events.js") + 1);
-t("index 静态脚本数 <= 189", scripts.length <= 189);
+t("index 静态脚本数 <= 190", scripts.length <= 190);
 
 const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
@@ -31,12 +31,12 @@ const linesWire = fs.readFileSync(path.join(ROOT, "tests", "test_lines_wire.js")
 const selfcheckWire = fs.readFileSync(path.join(ROOT, "tests", "test_selfcheck_wire.js"), "utf8");
 const spaceTest = fs.readFileSync(path.join(ROOT, "tests", "test_space.js"), "utf8");
 const theaterTest = fs.readFileSync(path.join(ROOT, "tests", "test_theater.js"), "utf8");
-t("脚本数门禁同步 189 并注明 +rp/events.js +rp/darklines.js",
-  p1.includes("<= 189") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js")
-  && pf6.includes("<= 189") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js")
-  && cal.includes("<= 189") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js")
-  && linesWire.includes("<= 189") && selfcheckWire.includes("<= 189")
-  && spaceTest.includes("<= 189") && theaterTest.includes("<= 189"));
+t("脚本数门禁同步 190 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js",
+  p1.includes("<= 190") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 190") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 190") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
+  && linesWire.includes("<= 190") && selfcheckWire.includes("<= 190")
+  && spaceTest.includes("<= 190") && theaterTest.includes("<= 190"));
 
 function mkCtx(withVars){
   const store = new Map();

@@ -175,6 +175,7 @@ else if(opts.excerpt){
 var ex = cleanExcerpt(opts.excerpt);
 if(ex) parts.push("画面：" + ex.slice(0, 160));
 }
+var names = (scene.present||[]).slice();
 if(scene.present && scene.present.length){
 var pres = scene.present.map(function(nm){
 var ap = opts.appearance && opts.appearance[nm];
@@ -184,6 +185,11 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
 parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+}
+var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
+if(typeof RP_IMGLOOK !== "undefined"){
+var exLook = (typeof RP_IMGLOOK.promptConstraint==="function") ? RP_IMGLOOK.promptConstraint(names, opts.appearance||{}, sceneText, opts.exclusions||{}) : "";
+if(exLook) parts.push(exLook);
 }
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");
@@ -342,7 +348,7 @@ args = args || {};
 var scene = args.scene || {};
 var cfg = args.cfg || {};
 var rpCfg = args.rpCfg || null;
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
+var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
@@ -372,7 +378,7 @@ args = args || {};
 var now = Date.now();
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt});
+var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions});
 return await generate(args.cfg, null, prompt, (now % 100000));
 }catch(e){ return null; }
 }

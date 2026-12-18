@@ -1113,6 +1113,17 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
   width:100%; min-height:84px; background:var(--bg); border:1px solid var(--line);
   color:var(--ink-dim); border-radius:var(--r-s); padding:10px; font-size:calc(12.5px * var(--fs)); margin-bottom:10px;
 }
+.scene-look{ margin:0 0 10px; border:1px solid var(--line); border-radius:var(--r-s); padding:8px 10px; background:var(--bg); }
+.scene-look>summary{ cursor:pointer; font-size:calc(12.5px * var(--fs)); color:var(--ink-dim); line-height:1.5; }
+.scene-look-body{ margin-top:8px; display:flex; flex-direction:column; gap:8px; }
+.scene-look-person{ display:flex; flex-direction:column; gap:4px; }
+.scene-look-name{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); }
+.scene-look-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+.scene-look-chip{ display:inline-flex; align-items:center; gap:4px; padding:4px 8px; border:1px solid var(--line); border-radius:var(--r-full); font-size:calc(12px * var(--fs)); color:var(--ink-dim); cursor:pointer; }
+.scene-look-chip input{ width:14px; height:14px; accent-color:var(--gold); }
+.scene-look-chip.on{ border-color:var(--gold-deep); color:var(--gold); }
+.scene-look-empty,.scene-look-hint{ font-size:calc(12px * var(--fs)); color:var(--ink-faint); line-height:1.5; }
+.scene-look-hint:empty{ display:none; }
 .vimg{ display:flex; justify-content:center; margin-bottom:10px; }
 .vimg img{ max-width:100%; max-height:52vh; border-radius:var(--r-m); border:1px solid var(--line); }
 

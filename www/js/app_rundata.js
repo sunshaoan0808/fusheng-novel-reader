@@ -572,6 +572,51 @@ if(!base.place && opts && opts.opening) base.place = "开场";
 if(!base.place && !base.period && !base.weather && !base.weatherName && !base.present.length) return null;
 return base;
 }
+/* 生图特征「以后不画」UI helper：聊天键、排除状态、按人排除映射、特征 chip HTML。
+ * 纯 UI 拼装，不内联事件：checkbox 只带 data-name/data-trait，由统一 change 委托处理。 */
+function __sceneChatKey(){
+try{ return (typeof chatHistKey === "function") ? String(chatHistKey() || "") : ""; }catch(e){ return ""; }
+}
+function __sceneExclState(){
+try{
+if(typeof RP_IMGLOOK !== "undefined" && RP_IMGLOOK && typeof RP_IMGLOOK.loadExcl === "function") return RP_IMGLOOK.loadExcl(__sceneChatKey());
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return {version: 1, byName: {}, updatedAt: ""};
+}
+function __sceneExclMap(names, state){
+const out = {};
+try{
+if(typeof RP_IMGLOOK === "undefined" || !RP_IMGLOOK || typeof RP_IMGLOOK.excludedFor !== "function") return out;
+for(const nm of (names || [])){
+const arr = RP_IMGLOOK.excludedFor(state, nm);
+if(Array.isArray(arr) && arr.length) out[nm] = arr.slice();
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return out;
+}
+function __sceneLookChipsHTML(names, appearance, state){
+try{
+if(typeof RP_IMGLOOK === "undefined" || !RP_IMGLOOK || typeof RP_IMGLOOK.parseTraits !== "function") return "";
+const app = (appearance && typeof appearance === "object") ? appearance : {};
+const rows = [];
+for(const rawName of (names || [])){
+const nm = String(rawName == null ? "" : rawName);
+const traits = RP_IMGLOOK.parseTraits(app[nm] == null ? "" : String(app[nm]));
+if(!traits.length) continue;
+const excl = (typeof RP_IMGLOOK.excludedFor === "function") ? RP_IMGLOOK.excludedFor(state, nm) : [];
+const chips = traits.map((tr)=>{
+const on = Array.isArray(excl) && excl.indexOf(tr.id) >= 0;
+const attrs = `data-name="${esc(nm)}" data-trait="${esc(tr.id)}"`;
+return on
+? `<label class="scene-look-chip on"><input type="checkbox" ${attrs} checked><span>${esc(tr.name || tr.id)}</span></label>`
+: `<label class="scene-look-chip"><input type="checkbox" ${attrs}><span>${esc(tr.name || tr.id)}</span></label>`;
+}).join("");
+rows.push(`<div class="scene-look-person"><div class="scene-look-name">${esc(nm)}</div><div class="scene-look-chips">${chips}</div></div>`);
+}
+if(!rows.length) return `<div class="scene-look-empty">在场人物暂无可排除特征</div>`;
+return rows.join("");
+}catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
+}
 /* 场景卡「配图/重画」浮层：prompt 先行可改（沿用立绘浮层模式），生成后预览、保存才挂卡 */
 window.sceneImgForm = (idx)=>{
 const k = chatHistKey();
@@ -588,24 +633,62 @@ const runId = __sceneRunId();
 const names = __scenePresentNames(scene, m, h, idx);
 const appearance = __sceneAppearance(runId, names);
 const promptScene = Object.assign({}, scene, {present: names.length ? names : (scene.present || [])});
-const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || ""});
+const exKey = __sceneChatKey() || k;
+let exclState = __sceneExclState();
+let exclusions = __sceneExclMap(names, exclState);
+const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions});
+const savedPrompt = (typeof scene.imgPrompt === "string" && scene.imgPrompt.trim()) ? scene.imgPrompt : "";
+const initialPrompt = savedPrompt || prompt0;
 const ov = document.createElement("div");
 ov.className = "viewer";
 ov.innerHTML = `<div class="vbox">
 <div class="vhead"><span>场景配图${scene.place ? " · " + esc(scene.place) : ""}</span><button onclick="this.closest('.viewer').remove()">✕</button></div>
-<textarea id="v_prompt">${esc(prompt0)}</textarea>
+<textarea id="v_prompt">${esc(initialPrompt)}</textarea>
+<details class="scene-look" id="v_look_box"><summary>生图特征（以后不画）</summary><div id="v_look" class="scene-look-body"></div><div id="v_look_hint" class="scene-look-hint"></div></details>
 <div class="vimg" id="v_img"><div class="empty">点「生成」开始画（免费通道繁忙时可能要多试一次）</div></div>
 <div class="btnrow">
 <button class="btn" id="v_gen">生成</button>
 <button class="btn ghost" id="v_save" style="display:none">挂到场景卡</button>
 </div></div>`;
 document.body.appendChild(ov);
+const ta = ov.querySelector("#v_prompt");
+const lookBody = ov.querySelector("#v_look");
+const lookHint = ov.querySelector("#v_look_hint");
+let lastAutoPrompt = savedPrompt ? null : prompt0;
+if(lookBody){
+lookBody.innerHTML = __sceneLookChipsHTML(names, appearance, exclState);
+lookBody.addEventListener("change", (ev)=>{
+const cb = ev.target && ev.target.closest ? ev.target.closest('input[type="checkbox"][data-name][data-trait]') : null;
+if(!cb) return;
+const nm = cb.getAttribute("data-name") || "";
+const traitId = cb.getAttribute("data-trait") || "";
+try{
+if(typeof RP_IMGLOOK === "undefined" || !RP_IMGLOOK) return;
+let state = RP_IMGLOOK.loadExcl(exKey);
+state = RP_IMGLOOK.toggleExcluded(state, nm, traitId);
+state = RP_IMGLOOK.saveExcl(exKey, state);
+exclState = state;
+exclusions = __sceneExclMap(names, exclState);
+const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions});
+if(ta.value === lastAutoPrompt){
+ta.value = nextPrompt;
+lastAutoPrompt = nextPrompt;
+if(lookHint) lookHint.textContent = "";
+}else if(lookHint){
+lookHint.textContent = "提示词已手动修改，本次不覆盖；新的「以后不画」设置将在下次重算/重开浮层时生效";
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+});
+}
 /* 免费通道出图用英文 prompt（sana 读不懂中文）：先把实际要发的英文填进框里，所见即所发 */
 try{
 if(RP_SCENEIMG.channelOf(getCfg(), getRpCfg()) === "pollinations"){
-const ta = ov.querySelector("#v_prompt");
-RP_SCENEIMG.translatePrompt(getCfg(), prompt0).then((en)=>{
-if(document.body.contains(ov) && en && en !== prompt0) ta.value = en;
+const trBase = ta.value;
+RP_SCENEIMG.translatePrompt(getCfg(), trBase).then((en)=>{
+if(document.body.contains(ov) && en && en !== trBase && ta.value === trBase){
+ta.value = en;
+if(lastAutoPrompt === trBase) lastAutoPrompt = en;
+}
 }).catch(()=>{});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -615,7 +698,7 @@ ov.querySelector("#v_gen").onclick = async ()=>{
 box.innerHTML = `<div class="empty">画画中…（十几秒到一分钟）</div>`;
 ov.querySelector("#v_save").style.display = "none";
 try{
-const url = await RP_SCENEIMG.generate(getCfg(), getRpCfg(), ov.querySelector("#v_prompt").value, seed++);
+const url = await RP_SCENEIMG.generate(getCfg(), getRpCfg(), ta.value, seed++);
 /* 远端返回不可信：只放行 data:image/ 与 https:（同立绘口径）；
  * 再等图片真加载出来才给保存——免费通道 503 时 <img> 只会裂图，先验活。 */
 const safeUrl = (typeof url === "string" && /^(data:image\/|https:\/\/)/i.test(url)) ? url : "";
@@ -645,6 +728,7 @@ const m2 = h2[idx];
 if(!m2){ ov.remove(); return; }
 if(!m2.scene) m2.scene = scene;
 m2.scene.img = storedRef;
+m2.scene.imgPrompt = ta.value;
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
 saveHist(k, h2);
@@ -692,12 +776,14 @@ if(runId && typeof RP_LAZY !== "undefined" && typeof RP_LAZY.ensureRun === "func
 const names = __scenePresentNames(card, msg, null, 0);
 const appearance = __sceneAppearance(runId, names);
 const promptScene = Object.assign({}, card, {present: names.length ? names : (card.present || [])});
+const exclusions = __sceneExclMap(names, __sceneExclState());
 const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
 const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
 const url = await RP_SCENEIMG.autoSceneImage({
 cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: (msg && msg.content) || "",
+ exclusions: exclusions,
 seedKey: seedKey,
 retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
