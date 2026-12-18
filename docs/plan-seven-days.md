@@ -1,7 +1,10 @@
-# 构画（ST-SevenDaysCal）可借鉴能力落地计划
+# 构画 + 墨提斯之镜可借鉴能力落地计划
 
-参考仓库：`atonal519/ST-SevenDaysCal`（构画 v4.2.12，无 LICENSE，仅参考设计，不复制代码）。
-目标：把「面/刻度/轴」等成熟机制按浮生自己的存储与 UI 结构落地；不引入远程 JS，不改 release 行为。
+参考仓库：
+- `atonal519/ST-SevenDaysCal`（构画 v4.2.12，无 LICENSE，仅参考设计，不复制代码）
+- `chenxyeah/SillyTavern-Self-Check`（墨提斯之镜 v0.4.21，MIT，可参考但按浮生风格重写）
+
+目标：把「面/刻度/轴/写作规则与自检」等成熟机制按浮生自己的存储与 UI 结构落地；不引入远程 JS，不改 release 行为。
 
 ## 第二轮挖掘结论
 
@@ -28,7 +31,8 @@
 - 不执行卡/插件里的远程 JS；`tavern_helper` 只静态解析。
 - 不复制构画代码（无 LICENSE）。
 - 不用面大纲替代蒸馏剧本的 `worldcard.directorDefinitions / RP_PLOTRUN`。
-- 不默认每轮额外调用一次 LLM judge。
+- 不默认每轮额外调用一次 LLM judge / 独立自检 API。
+- 不默认把自检块写进正文或聊天历史。
 
 ## 分期
 
@@ -78,6 +82,42 @@ API：
 - 阶段不是升级命令；只在正文有证据时推进
 - 历史版本与回退
 
+### P0-C 写作规则库（`RP_RULES`，来自 Self-Check 参考资料库）
+优先级：高（比自检清单更高；直接改善文风、限制与边界一致性）
+
+数据模型（每份规则）：
+```json
+{"id":"ref1","name":"克制文风","groupId":"g1","type":"style|restriction|other","content":"...","enabled":true,
+ "scope":"global|card","characterKey":"","position":"before|prompt|chat","depth":0,"role":"system",
+ "addToCheck":false,"autoQuestion":"是否遵照【{{name}}】..."}
+```
+- 三类默认注入：
+  - `style` 文风 → `prompt` / system / depth 0（主提示词系统段）
+  - `restriction` 限制 → `chat` / system / depth 0（聊天尾部系统注入，最强）
+  - `other` 其他 → `before` / system / depth 0（系统段前面）
+- `autoQuestion` 模板：文风/限制/其他各一套；`{{name}}` 替换规则名
+- 分组只做显示与整理，不参与注入顺序；`position/depth/role` 可手动改
+- **资料方案**：多份规则组合，绑定角色卡/卡种；优先级 `角色绑定 > 默认方案 > 总库配置`；空方案不回退总库
+- 快捷指令：`{id,name,content}`；三态 `off / once / always`；`once` 在生成开始后消耗，不写聊天记录
+- 存储：`nd_rp_rules_v1` + `nd_rp_rules_plans_v1` + 快捷指令状态；全局/角色绑定
+- prompt 接入：按 `position` 映射到浮生现有分段（`before` 系统前；`prompt` core/sysprompt 附近；`chat` 独立 system 消息放末尾 depth 0）；`blueprint` 可整体关闭
+- UI：档案页/设置页「写作规则」面板：列表、启用、分组、方案、卡绑定、快速指令；导出/导入格式独立
+- 验收：`tests/test_rules.js`：默认三类字段/模板、方案优先级、once 消耗、prompt 注入顺序、XSS 转义；`npm test`
+
+### P1-C 可选写作前自检（默认关）
+优先级：中（默认关，不拖慢正常聊天；不默认双 API）
+- 问题模型：`{id,text,type:'open'|'boolean',length:'brief|standard|detailed',requireEvidence,enabled}`
+- 预设：通用预设 + 角色专属预设；按角色/卡绑定自动切换；可叠加
+- 默认 6 题（开放问答+依据）：固定格式完整性、角色信息边界/上帝视角、情绪强度与占有欲、关系阶段与亲密行为、角色一致性但不僵化、真实人类表达
+- 三档模式：
+  1. `off`（默认）
+  2. `inline` 单 API：正文前输出 `<rp_check>`，本轮解析后从消息剥离，不回写历史/不显示；自检失败保留正文但提示
+  3. `separate` 独立调用：使用现有 LLM role/独立配置，答案以 YAML/摘要注入主 prompt（`强规范` 可选）
+- 鲁棒性：只在标签完整闭合时剥离；保留 thinking/reasoning 区、状态栏、代码块；不猜测边界；解析失败不动正文
+- 上一轮复盘（可选）：只取上一轮 `<content>` 正文与自检答案，最多 3 条 issue（type/description/evidence/suggestion），用户勾选才作为下一轮修复方向；无有效正文则跳过
+- 明确不做：默认每轮独立模型调用、默认强制自检输出、把自检结果写进聊天正文/历史
+- 验收：`tests/test_selfcheck.js`：标签剥离、闭合/未闭合、thinking/代码块保护、题目解析、复盘 issue 解析、关闭时零变化
+
 ### P2 存储/坐标与间
 - 图片移出 localStorage：索引 + 单条快照/IndexedDB；保留迁移
 - 「间」式局外聊天：只读查询/讨论不发卡；候选卡点击应用；先做只读版
@@ -89,5 +129,9 @@ API：
 2. 接入 prompt 注入 + 档案页 UI + 生成入口
 3. `RP_LEDGER` 纯函数 + 测试 + UI
 4. 日期锚/历法
-5. 图片存储迁移
-6. 线生命周期、间、小剧场
+5. `RP_RULES` 规则库 + 方案/绑定 + prompt 注入
+6. 可选自检（默认 off，inline 优先）
+7. 图片存储迁移
+8. 线生命周期、间、小剧场
+
+已完成（截至 2026-12-18）：1-4 已落地；规则库/自检仅入计划，尚未派单。
