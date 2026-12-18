@@ -182,3 +182,8 @@ API：
 - 候选数新增 5（五幕一次生成）：`buildFiveMessages/parseFive/validFive` 一次调用出 5 篇；内置方向+自定义+不选方向；每篇独立校验（缺篇/过短/重复/超长保留原篇号，单篇坏不丢其余）
 - 单篇细化：`buildRefineMessages/parseRefined/refineCandidate` 只改选中一篇、不自动保存；采用才写入小剧场
 - 实测 dev 模型 5/5 合格（约 68–98 字/篇）；验收 `test_theater_five` 59、`test_theater_five_wire` 39、npm 502/502；HEAD `df1c0f1`
+
+## 第八批：角色卡五幕开场（RP_OPENINGS5）
+- `buildFiveMessages/parseFive/validFive/buildRefineMessages/parseRefined/refineCandidate`：一次调用 5 开场，方向/自定义/不选，独立校验保留原篇号，单篇细化不自动保存
+- 本地自创开场 `nd_rp_openings5_v1::<runId>::<name>`（上限12，采用后 `cardOpenings` 合并显示，可直接开聊）；卡片落地页/档案页入口「✨ 五幕开场」
+- 实测 dev 模型 5/5 合格（214–251 字/篇）；验收 `test_openings5` 61、`test_openings5_wire` 43、npm 504/504；HEAD `d2738aa`
