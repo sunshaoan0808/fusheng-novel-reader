@@ -3187,6 +3187,17 @@ body.pc-theme-auto .pc-mark{ color:#c95578; }
 .pc-switch-text #pcommentsSwitchState{ font-size:calc(11px * var(--fs)); color:var(--ink-dim); }
 .pc-switch-text #pcommentsSwitchState.on{ color:var(--gold-soft); }
 
+/* 段评独立设置弹层（小助手直达，不依赖档案页/角色卡） */
+.pcs-overlay{ position:fixed; inset:0; z-index:calc(var(--z-modal) + 25); display:flex; align-items:center; justify-content:center; padding:10px; }
+.pcs-scrim{ position:absolute; inset:0; background:var(--overlay); z-index:0; }
+.pcs-sheet{ position:relative; z-index:1; width:min(540px,96vw); max-height:88vh; display:flex; flex-direction:column;
+  background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:var(--r-xl); box-shadow:var(--shadow); overflow:hidden; }
+.pcs-top{ display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line-soft); background:var(--nav-bg); }
+.pcs-top strong{ font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--ink); }
+.pcs-x{ background:none; border:0; color:var(--ink-dim); font-size:calc(18px * var(--fs)); min-width:44px; min-height:44px; cursor:pointer; }
+.pcs-body{ overflow-y:auto; -webkit-overflow-scrolling:touch; padding:10px 12px calc(16px + env(safe-area-inset-bottom)); }
+.pcs-body .sec{ margin-top:0; }
+
 .pc-panel{
   position:fixed; inset:0; z-index:calc(var(--z-modal) + 20);
   display:flex; align-items:center; justify-content:center;

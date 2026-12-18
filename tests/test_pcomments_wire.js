@@ -670,8 +670,10 @@ t("app_character pcommentsPanelBind 读写配置、无内联事件属性、保�
   assert.ok(!/innerHTML/.test(fnSrc));
   assert.ok(charSrc.includes("pcommentsPanelBind();"));
   const openIdx = charSrc.indexOf("window.openCardArchive");
-  const bindIdx = charSrc.indexOf("pcommentsPanelBind();");
+  const bindIdx = charSrc.lastIndexOf("pcommentsPanelBind();");
   assert.ok(openIdx >= 0 && bindIdx > openIdx);
+  assert.ok(charSrc.includes("h += pcommentsPanelHTML();"));
+  assert.ok(charSrc.includes("body.appendChild(pcommentsPanelDom());"));
 });
 t("app_character pcommentsPanelBind VM：默认关闭回填、保存落盘并刷新", () => {
   const fnSrc = extractBetween(charSrc, "function pcommentsPanelBind(){", "/* ============ 事件线");

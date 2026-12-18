@@ -1937,17 +1937,104 @@ function selfcheckPanelBind(){
 }
 /* ============ 段评配置（RP_PCOMMENTS，默认关闭；读写 localStorage，保存后重渲染标记） ============ */
 /* 聊天抽屉直达：打开档案页并滚动到「💬 段评」配置卡；找不到面板时留在档案页不报错。 */
+/* 段评设置卡片 HTML：档案页与独立设置弹层共用同一份，避免两处 UI 分叉。 */
+function pcommentsPanelHTML(){
+  return `<h2 class="sec">💬 段评</h2><div class="card" id="pcommentsPanel">`
+    + `<div class="field"><label class="pc-switch" for="pcommentsEnabled"><input type="checkbox" id="pcommentsEnabled"><span class="pc-switch-track" aria-hidden="true"><span class="pc-switch-knob"></span></span><span class="pc-switch-text"><strong>段评开关</strong><span id="pcommentsSwitchState">已关闭</span></span></label></div>`
+    + `<div class="field"><label>段评密度</label><select id="pcommentsDensity" autocomplete="off">`
+    + `<option value="sparse">稀疏（2–4 段）</option>`
+    + `<option value="normal" selected>标准（3–6 段）</option>`
+    + `<option value="dense">密集（5–8 段）</option>`
+    + `</select></div>`
+    + `<div class="field"><label>主题</label><select id="pcommentsTheme" autocomplete="off">`
+    + `<option value="jj" selected>晋江</option>`
+    + `<option value="auto">跟随主题</option>`
+    + `<option value="blue">海盐蓝</option>`
+    + `<option value="pink">樱粉</option>`
+    + `<option value="green">竹青</option>`
+    + `<option value="day">日间</option>`
+    + `<option value="night">夜间</option>`
+    + `<option value="glass">玻璃</option>`
+    + `</select></div>`
+    + `<div class="field"><label>标记大小</label><select id="pcommentsMarkSize" autocomplete="off">`
+    + `<option value="sm">小</option>`
+    + `<option value="md" selected>中</option>`
+    + `<option value="lg">大</option>`
+    + `</select></div>`
+    + `<div class="hint">默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="pcommentsSave" type="button">保存段评设置</button>`
+    + `</div><div class="hint" id="pcommentsMsg"></div></div>`;
+}
+/* 独立弹层里用 DOM API 构建同一张设置卡（不拼 innerHTML，XSS 守卫基线不增长）。 */
+function pcommentsPanelDom(){
+  const mk = (tag, cls, text)=>{
+    const el = document.createElement(tag);
+    if(cls) el.className = cls;
+    if(text != null) el.textContent = String(text);
+    return el;
+  };
+  const card = mk("div", "card"); card.id = "pcommentsPanel";
+  const f1 = mk("div", "field");
+  const sw = mk("label", "pc-switch"); sw.setAttribute("for", "pcommentsEnabled");
+  const cb = mk("input"); cb.type = "checkbox"; cb.id = "pcommentsEnabled";
+  const track = mk("span", "pc-switch-track"); track.setAttribute("aria-hidden", "true");
+  track.appendChild(mk("span", "pc-switch-knob"));
+  const txt = mk("span", "pc-switch-text");
+  txt.appendChild(mk("strong", null, "段评开关"));
+  const st = mk("span", null, "已关闭"); st.id = "pcommentsSwitchState"; txt.appendChild(st);
+  sw.appendChild(cb); sw.appendChild(track); sw.appendChild(txt); f1.appendChild(sw); card.appendChild(f1);
+  const addSelect = (labelText, id, opts)=>{
+    const f = mk("div", "field"); f.appendChild(mk("label", null, labelText));
+    const sel = mk("select"); sel.id = id; sel.setAttribute("autocomplete", "off");
+    opts.forEach(pair=>{
+      const o = mk("option", null, pair[1]); o.value = pair[0];
+      if(pair[2]) o.selected = true;
+      sel.appendChild(o);
+    });
+    f.appendChild(sel); card.appendChild(f);
+  };
+  addSelect("段评密度", "pcommentsDensity", [["sparse","稀疏（2–4 段）"],["normal","标准（3–6 段）",true],["dense","密集（5–8 段）"]]);
+  addSelect("主题", "pcommentsTheme", [["jj","晋江",true],["auto","跟随主题"],["blue","海盐蓝"],["pink","樱粉"],["green","竹青"],["day","日间"],["night","夜间"],["glass","玻璃"]]);
+  addSelect("标记大小", "pcommentsMarkSize", [["sm","小"],["md","中",true],["lg","大"]]);
+  card.appendChild(mk("div", "hint", "默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。"));
+  const row = mk("div", "btnrow"); row.style.marginTop = "8px";
+  const save = mk("button", "btn", "保存段评设置"); save.type = "button"; save.id = "pcommentsSave";
+  row.appendChild(save); card.appendChild(row);
+  const msg = mk("div", "hint"); msg.id = "pcommentsMsg"; card.appendChild(msg);
+  return card;
+}
+/* 聊天抽屉/小助手直达段评设置：不依赖当前是否在聊天里、也不依赖角色卡。
+ * 若档案页已渲染则滚到卡片；否则弹独立设置层，保证任何页面都能看到开关。 */
 window.openPCommentsQuick = (runId, name)=>{
   try{
-    if(typeof charDetail === "function") charDetail(runId, name);
-    setTimeout(()=>{
-      try{
-        const el = document.getElementById("pcommentsPanel");
-        if(el && el.scrollIntoView){
-          el.scrollIntoView({behavior:"smooth", block:"center"});
-        }
-      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    }, 160);
+    const existing = document.getElementById("pcommentsPanel");
+    if(existing){
+      if(existing.scrollIntoView) existing.scrollIntoView({behavior:"smooth", block:"center"});
+      return;
+    }
+    const old = document.getElementById("pcsOverlay");
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+    const ov = document.createElement("div");
+    ov.id = "pcsOverlay";
+    ov.className = "pcs-overlay";
+    const scrim = document.createElement("div"); scrim.className = "pcs-scrim"; scrim.id = "pcsScrim";
+    const sheet = document.createElement("div"); sheet.className = "pcs-sheet";
+    sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true"); sheet.setAttribute("aria-label", "段评设置");
+    const top = document.createElement("div"); top.className = "pcs-top";
+    const tt = document.createElement("strong"); tt.textContent = "💬 段评设置";
+    const xBtn = document.createElement("button"); xBtn.type = "button"; xBtn.className = "pcs-x"; xBtn.id = "pcsClose"; xBtn.setAttribute("aria-label", "关闭"); xBtn.textContent = "✕";
+    top.appendChild(tt); top.appendChild(xBtn);
+    const body = document.createElement("div"); body.className = "pcs-body";
+    const sec = document.createElement("h2"); sec.className = "sec"; sec.textContent = "💬 段评";
+    body.appendChild(sec); body.appendChild(pcommentsPanelDom());
+    sheet.appendChild(top); sheet.appendChild(body);
+    ov.appendChild(scrim); ov.appendChild(sheet);
+    document.body.appendChild(ov);
+    const close = ()=>{ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+    xBtn.addEventListener("click", close);
+    scrim.addEventListener("click", close);
+    if(typeof pcommentsPanelBind === "function") pcommentsPanelBind();
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 
@@ -4224,32 +4311,7 @@ window.openCardArchive = (runId, nm)=>{
     + `<div id="selfcheckLast"></div></div>`;
 
   /* 1h-2. 2026-12-19 段评：默认关闭；开启后同次正文附带隐藏段评，解析剥离后按消息保存，不进正文/导出，不增加 API 调用 */
-  h += `<h2 class="sec">💬 段评</h2><div class="card" id="pcommentsPanel">`
-    + `<div class="field"><label class="pc-switch" for="pcommentsEnabled"><input type="checkbox" id="pcommentsEnabled"><span class="pc-switch-track" aria-hidden="true"><span class="pc-switch-knob"></span></span><span class="pc-switch-text"><strong>段评开关</strong><span id="pcommentsSwitchState">已关闭</span></span></label></div>`
-    + `<div class="field"><label>段评密度</label><select id="pcommentsDensity" autocomplete="off">`
-    + `<option value="sparse">稀疏（2–4 段）</option>`
-    + `<option value="normal" selected>标准（3–6 段）</option>`
-    + `<option value="dense">密集（5–8 段）</option>`
-    + `</select></div>`
-    + `<div class="field"><label>主题</label><select id="pcommentsTheme" autocomplete="off">`
-    + `<option value="jj" selected>晋江</option>`
-    + `<option value="auto">跟随主题</option>`
-    + `<option value="blue">海盐蓝</option>`
-    + `<option value="pink">樱粉</option>`
-    + `<option value="green">竹青</option>`
-    + `<option value="day">日间</option>`
-    + `<option value="night">夜间</option>`
-    + `<option value="glass">玻璃</option>`
-    + `</select></div>`
-    + `<div class="field"><label>标记大小</label><select id="pcommentsMarkSize" autocomplete="off">`
-    + `<option value="sm">小</option>`
-    + `<option value="md" selected>中</option>`
-    + `<option value="lg">大</option>`
-    + `</select></div>`
-    + `<div class="hint">默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
-    + `<div class="btnrow" style="margin-top:8px">`
-    + `<button class="btn" id="pcommentsSave" type="button">保存段评设置</button>`
-    + `</div><div class="hint" id="pcommentsMsg"></div></div>`;
+  h += pcommentsPanelHTML();
 
   /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
   let linesInit = null;
