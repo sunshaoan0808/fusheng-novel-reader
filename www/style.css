@@ -698,8 +698,8 @@ body[data-dimstate="sheet"] .chatbg .bglayer{ filter:brightness(.65) saturate(.8
 .chatbg::before{
   content:""; position:absolute; inset:0; z-index:1; pointer-events:none;
   background:linear-gradient(180deg,
-    rgba(7,5,3,.30) 0%, rgba(7,5,3,.40) 26%, rgba(7,5,3,.45) 52%,
-    rgba(7,5,3,.40) 78%, rgba(7,5,3,.32) 100%);
+    rgba(7,5,3,.32) 0%, rgba(7,5,3,.44) 26%, rgba(7,5,3,.50) 52%,
+    rgba(7,5,3,.44) 78%, rgba(7,5,3,.34) 100%);
 }
 /* 浅色主题反向(与上方 .bgshade 浅色修正同口径的 5 套): 罩改米白托底,
  * 不在浅色底上压出黑带 */

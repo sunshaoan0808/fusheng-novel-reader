@@ -11,10 +11,10 @@
   -webkit-mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
           mask-image:radial-gradient(62% 58% at 50% 42%, #000 30%, transparent 78%);
 }
-.chatbg .bgchar.on{ opacity:.34; }
+.chatbg .bgchar.on{ opacity:.24; }
 /* 有立绘时山水退后一步（压暗），人物才站得出来 */
 .chatbg.has-por .bglayer{ opacity:.5; transition:opacity calc(var(--dur-mood) * var(--anim-mult,1)) var(--ease-std); }
-body.chatmode.immersive .chatbg .bgchar.on{ opacity:.42; }
+body.chatmode.immersive .chatbg .bgchar.on{ opacity:.34; }
 
 /* 名牌：小头像 + 名字 */
 .msg .who.whoav{ display:flex; align-items:center; gap:6px; margin:0 0 5px 2px; color:var(--gold-soft);
@@ -249,16 +249,16 @@ body.nav-sub:not(.chatmode) #tbback{ display:inline-block; }
   align-items:center; text-align:left; width:100%; padding:18px 16px; min-height:104px; overflow:hidden; cursor:pointer; color:var(--ink);
   border-radius:var(--r); border:1px solid var(--line); box-shadow:var(--shadow);
   background:radial-gradient(120% 140% at 100% 0%, var(--gold-a12) 0%, transparent 45%), var(--card); }
-.hub-seal{ position:absolute; right:-16px; bottom:-34px; font-family:var(--serif); font-size:calc(96px * var(--fs)); font-weight:700;
-  color:var(--gold-a08); line-height:1; pointer-events:none; }
+.hub-seal{ position:absolute; right:10px; bottom:-24px; font-family:var(--serif); font-size:calc(88px * var(--fs)); font-weight:700;
+  color:var(--gold-a05); line-height:1; pointer-events:none; }
 .hub-ic{ grid-row:1 / span 2; width:48px; height:48px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center;
   color:var(--gold); border:1px solid var(--gold-a50); background:var(--gold-a05); }
 .hub-n{ display:block; font-family:var(--serif); font-size:calc(19px * var(--fs)); font-weight:700; letter-spacing:.14em; color:var(--gold-soft); }
 .hub-d{ display:block; grid-column:2; font-size:calc(13px * var(--fs)); color:var(--ink-dim); margin-top:2px; line-height:1.5; }
-.hub-go{ grid-row:1 / span 2; grid-column:3; color:var(--ink-faint); font-size:calc(20px * var(--fs)); }
-.hubassist{ display:flex; align-items:center; gap:12px; width:100%; margin-top:16px; padding:12px 14px; text-align:left; cursor:pointer;
-  border-radius:var(--r-s); border:1px dashed var(--gold-a30); background:transparent; color:var(--ink); }
-.hubassist .hub-ic{ width:36px; height:36px; flex:none; }
+.hub-go{ grid-row:1 / span 2; grid-column:3; position:relative; z-index:var(--z-base); color:var(--ink-faint); font-size:calc(20px * var(--fs)); }
+.hubassist{ display:flex; align-items:center; gap:12px; width:100%; margin-top:14px; padding:14px 16px; text-align:left; cursor:pointer;
+  border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow-s); color:var(--ink); }
+.hubassist .hub-ic{ width:40px; height:40px; flex:none; border-color:var(--line); background:var(--card2); }
 .hubassist .hub-n{ font-size:calc(15px * var(--fs)); }
 .mehead{ margin:0 0 14px; padding:14px 14px 10px; border-radius:var(--r); border:1px solid var(--line); background:var(--card); box-shadow:var(--shadow); }
 .me-t{ font-family:var(--serif); font-size:calc(16px * var(--fs)); color:var(--gold-soft); letter-spacing:.12em; }
@@ -765,4 +765,34 @@ input[type="range"]::-moz-range-thumb{
   width:20px; height:20px; border-radius:50%;
   background:var(--grad-gold); border:2px solid var(--card);
   box-shadow:0 0 0 1px var(--gold-deep), var(--shadow-s);
+}
+
+/* ===== Top10 #10: 04 剧本包双列等宽操作栅格 + 05 阶段分段控制器 + 标题收口 ===== */
+.sec.dpkg-h1{
+  font-size:calc(22px * var(--fs)); border-bottom:0; padding-bottom:2px; margin:8px 0 6px;
+}
+.dpkg-acts{
+  display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 14px;
+}
+.dpkg-acts .btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  width:100%; min-height:44px; padding:8px 10px; margin:0;
+  border-radius:var(--r-s); font-size:calc(13px * var(--fs));
+}
+.dpkg-acts .btn .ic{ vertical-align:0; }
+.dpkg-seg{
+  display:flex; gap:4px; padding:4px; margin:6px 0 8px;
+  background:color-mix(in srgb, var(--card2) 85%, var(--line));
+  border:1px solid var(--line-soft); border-radius:var(--r-full);
+}
+.dpkg-seg-b{
+  flex:1 1 0; min-height:44px; border:0; border-radius:var(--r-full);
+  background:none; color:var(--ink-dim); font:inherit;
+  font-size:calc(13px * var(--fs)); letter-spacing:.08em; cursor:pointer;
+  transition:background calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std), color calc(var(--dur-tap) * var(--anim-mult,1)) var(--ease-std);
+}
+.dpkg-seg-b.on{
+  color:var(--on-gold); font-weight:700;
+  background:linear-gradient(135deg, var(--gold-soft), var(--gold));
+  box-shadow:0 2px 10px var(--gold-a16);
 }

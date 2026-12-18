@@ -374,7 +374,6 @@ function studyRouteRenderToday(){
   var remaining = Math.max(hidden, ((slice && slice.total) || 0) - 1);
   var courses = D.lessons;
   var html = `<div class="study-route study-route-today">` + studyRouteTabsHTML("today");
-  html += `<div class="study-route-kicker">今天</div>`;
   try{
     var rec = ND_STUDY.recoveryPlan(now);
     if(rec.interrupted && !rec.accepted){

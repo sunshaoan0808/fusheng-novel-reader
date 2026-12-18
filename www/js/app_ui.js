@@ -542,7 +542,7 @@ function showCreateHub(){
     + `<span class="hub-ic" aria-hidden="true">${icon(t.ic, 24)}</span>`
     + `<span class="hub-n">${t.name}</span><span class="hub-d">${t.desc}</span><span class="hub-go" aria-hidden="true">›</span></button>`).join("")
     + `</div>`
-    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("asst-logo", 18)}</span>`
+    + `<button class="hubassist" onclick="openAssistant()"><span class="hub-ic" aria-hidden="true">${icon("asst-logo", 28)}</span>`
     + `<span><span class="hub-n">浮生小助手</span><span class="hub-d">不知道从哪下手？问它功能怎么用，或让它帮你建角色、写世界书</span></span></button>`;
 }
 /* 我的：原「设置」整页 + 顶部一块本机游玩统计（数据只读 nd_playstats_v1，纯本地） */
@@ -559,7 +559,7 @@ function meStatsHTML(){
     + `<div class="mecell"><b>${met}</b><span>结识角色</span></div>`
     + `<div class="mecell"><b>${s}</b><span>开局次数</span></div>`
     + `<div class="mecell"><b>${t}</b><span>对话轮数</span></div>`
-    + `<div class="mecell"><b>${F(tok)}</b><span>约用量（估算）</span></div>`
+    + `<div class="mecell"><b>${F(tok)}</b><span>估算用量</span></div>`
     + `</div>`
     + (fav.length ? `<div class="me-fav"><span class="kv">收藏</span><div class="recentrow" data-xfade>` + fav.map(x =>
         `<button class="recent" onclick="charDetail('${jq(x.runId)}','${jq(x.name)}')">${chatAvatarHTML(x.runId, x.name, "lg")}<span class="recent-n">${esc(x.name)}</span></button>`).join("") + `</div></div>` : "")

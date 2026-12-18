@@ -2012,18 +2012,20 @@ function openPackage(id){
     ? `<h2 class="sec">剧本群像 (${supCards.length})</h2><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${supCards.map(supCardHtml).join("")}</div>`
     : "";
   var _ic = function(name){ return (typeof icon === "function") ? icon(name, 14) + " " : ""; };
-  var pkgBody = `<h2 class="sec">${esc(pkgDisplayName(id, pkg.novel))}</h2>
+  var pkgBody = `<h2 class="sec dpkg-h1">${esc(pkgDisplayName(id, pkg.novel))}</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">剧本包 · ${cards.length} 个角色${wbCount ? " · " + wbCount + " 条世界书" : ""}</div>
     ${qualityHtml}
     ${memHtml}
-    <button class="btn" style="margin-bottom:12px" data-dact="renamePackage" data-did="${escA(id)}">${_ic("edit")}改名</button>
-    ${wbCount ? `<button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showWorldbook" data-did="${escA(id)}">${_ic("book-open")}世界书 (${wbCount})</button>` : ""}
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runAudit" data-did="${escA(id)}">${_ic("search")}审计员</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="runProbes" data-did="${escA(id)}">${_ic("masks")}人格探针</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="showLedgerReport" data-did="${escA(id)}">${_ic("scroll")}蒸馏审计</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="organize" data-did="${escA(id)}">${_ic("users")}整理角色</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" data-dact="redoPackage" data-did="${escA(id)}">${_ic("repeat")}重新蒸馏</button>
-    <button class="btn" style="margin-bottom:12px;margin-left:8px" onclick="DISTILL_UI.showStyles()">${_ic("type")}文风库</button>`;
+    <div class="dpkg-acts">
+      <button class="btn" data-dact="renamePackage" data-did="${escA(id)}">${_ic("edit")}改名</button>
+      ${wbCount ? `<button class="btn" data-dact="showWorldbook" data-did="${escA(id)}">${_ic("book-open")}世界书 (${wbCount})</button>` : ""}
+      <button class="btn" data-dact="runAudit" data-did="${escA(id)}">${_ic("search")}审计员</button>
+      <button class="btn" data-dact="runProbes" data-did="${escA(id)}">${_ic("masks")}人格探针</button>
+      <button class="btn" data-dact="showLedgerReport" data-did="${escA(id)}">${_ic("scroll")}蒸馏审计</button>
+      <button class="btn" data-dact="organize" data-did="${escA(id)}">${_ic("users")}整理角色</button>
+      <button class="btn" data-dact="redoPackage" data-did="${escA(id)}">${_ic("repeat")}重新蒸馏</button>
+      <button class="btn" onclick="DISTILL_UI.showStyles()">${_ic("type")}文风库</button>
+    </div>`;
   var pkgFoot = `<div class="btnrow" style="margin-top:16px">
       <button class="btn" onclick="DISTILL_UI.showHome()">← 返回</button>
       <button class="btn" data-dact="exportPkg" data-did="${escA(id)}" title="不含事实证据原文（体量小，隐私面也更小）">${_ic("upload")}导出</button>
@@ -2568,15 +2570,15 @@ function openCharacter(pkgId, name, stage){
   var _backups = DISTILL_PACKAGE.getData(pkgId, "char_backups") || {};
   var hasBackup = !!(_backups[name] && _backups[name].card);
 
-  v.innerHTML = `<h2 class="sec">${esc(name)}${modeBadgeHtml(charPkg, name, true)}</h2>
-    <div style="display:flex;gap:8px;margin-bottom:12px">
+  v.innerHTML = `<h2 class="sec dpkg-h1">${esc(name)}${modeBadgeHtml(charPkg, name, true)}</h2>
+    <div class="dpkg-seg" role="tablist" aria-label="角色成长阶段">
       ${["early","mid","late"].map(function(s){
         var label = s === "early" ? "前期" : s === "mid" ? "中期" : "后期";
-        var active = s === stage ? "var(--gold)" : "var(--line)";
-        return `<button class="btn" style="flex:1;border-color:${active}" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
+        var on = s === stage;
+        return `<button type="button" class="dpkg-seg-b${on ? " on" : ""}" role="tab" aria-selected="${on ? "true" : "false"}" data-dact="openCharacter" data-did="${escA(pkgId)}" data-dname="${escA(name)}" data-dstage="${s}">${label}</button>`;
       }).join("")}
     </div>
-    <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
+    <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:8px">当前查看: ${stage === "early" ? "前期 (防剧透)" : stage === "mid" ? "中期" : "后期 (全量)"}</div>
     <div class="btnrow" style="margin-bottom:10px">${(isSupChar && !isClassicChar) ? `<button class="btn" disabled title="配角不能收录，先升为重点">☆ 经典收录（先升重点）</button>` : `<button class="btn" data-dact="toggleClassic" data-dfrom="char" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${classicCharLabel(pkgId, name)}</button>`}${(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.isClassic(pkgId, name)) ? `<button class="btn" data-dact="setAssistant" data-did="${esc(pkgId)}" data-dname="${escA(name)}">${assistantBtnLabel(pkgId, name)}</button>` : ""}<button class="btn" data-dact="openRedo" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↻ 重蒸这个角色（可按字段 + 写理由）</button>${isBatchChar ? `<button class="btn" data-dact="upgradeChar" data-did="${esc(pkgId)}" data-dname="${escA(name)}">⬆ 精蒸补蒸（升级为全套精蒸）</button>` : ""}${hasBackup ? `<button class="btn" data-dact="restoreBackup" data-did="${esc(pkgId)}" data-dname="${escA(name)}">↩ 恢复上一版</button>` : ""}<span id="d_tier_btn"></span></div>
     <div class="card">
       ${stageData.core_identity ? `<div class="kvline"><b>身份</b>：${renderAnnotated(stageData.core_identity)}</div>` : ""}
