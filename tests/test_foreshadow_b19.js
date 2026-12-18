@@ -54,7 +54,12 @@ function mkCtx(files){
     addEventListener(){}, removeEventListener(){}};
   const ctx = {localStorage: ls, document: doc, console, __store: store,
     alert(){}, confirm(){ return true; }, prompt(){ return null; },
-    setTimeout: () => 0, clearTimeout(){}, clearInterval(){}, setInterval: () => 0,
+    /* 2026-12 打磨修复: 原先 setTimeout 只回 id 从不执行回调, showChat(group) 里
+     * warmChatMedia/warmFonts 的 Promise.race(…, setTimeout(race 兜底)) 永不 settle,
+     * main() 卡在 gBtn 上 await → 事件循环抽干 → 进程带 exit 0 静默退出,
+     * 第 4 节起的所有断言一条没跑(假绿)。回调延到微任务执行, 与浏览器语义近似。 */
+    setTimeout: (fn, ms) => { if(typeof fn === "function") Promise.resolve().then(fn); return 0; },
+    clearTimeout(){}, clearInterval(){}, setInterval: () => 0,
     fetch: () => Promise.reject(new Error("no net")),
     requestAnimationFrame: () => 0, scrollTo(){}, devicePixelRatio: 2,
     Image: function(){ this.src = ""; }, Blob: function(){},
@@ -207,4 +212,10 @@ async function main(){
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
-main().then(ok=>{ if(!ok) process.exit(1); });
+/* 完成哨兵: main 若因 await 悬挂没跑到底, 即使断言全绿也必须红 ——
+ * 防的就是这次抓到的"进程空退 0、汇总行都没打"的假绿。 */
+let __b19Finished = false;
+main().then(ok=>{ __b19Finished = true; if(!ok) process.exit(1); });
+process.on("exit", ()=>{
+  if(!__b19Finished){ console.log("FAIL: B19 main() 未跑完(await 悬挂/断言空转), 结果不可信"); process.exitCode = 1; }
+});
