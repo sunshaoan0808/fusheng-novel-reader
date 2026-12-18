@@ -342,10 +342,14 @@ t("R7 nd_read_prog_v1 是数字标量时,新进度仍能写回", async () => {
   env.api.openReader("bk1", () => {});
   env.RP_ORIG.calls[0].d.resolve(chapters(3));
   await env.tick(); await env.tick();
-  env.api.rdGo(1);
+  env.api.rdGo(1);       /* 切到第 1 章 */
+  env.setScroll(1600);   /* 章内半页 (4000-800 → 0.5) */
+  env.fireScroll();
+  env.flush(500);        /* 防抖保存 */
   const prog = JSON.parse(env.ls.nd_read_prog_v1);
   assert(prog && typeof prog === "object", "进度表仍是标量: " + env.ls.nd_read_prog_v1);
-  assert(prog.bk1 && prog.bk1.ch === 1, "切章进度未持久化: " + env.ls.nd_read_prog_v1);
+  assert(prog.bk1 && prog.bk1.ch === 1 && Math.abs(prog.bk1.ratio - 0.5) < 0.01,
+    "第1章半页位置未持久化: " + env.ls.nd_read_prog_v1);
 });
 
 /* ===== R8 localStorage 配额炸(写抛异常)不得冒泡打断阅读 ===== */
