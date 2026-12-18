@@ -13,7 +13,13 @@ if(s == null){ try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fushe
 return s;
 }
 function savesStoreSet(k, v){
-try{ localStorage.setItem(k, v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 打磨#1: localStorage 写失败必须抛出给调用方。旧版内部 catch 吞错，导致:
+ *  - newSaveSlot/rename/del/rewind 外层 P2-14 quota 分支成死代码（静默假成功）;
+ *  - app_character.chatWithOpening 依赖本函数抛错来「备份失败=中止重开」, 被吞后直接清史。
+ * 失败时不得碰 RP_STORE 镜像（否则 savesStoreGet 读到幻影新值, 读回校验形同虚设）;
+ * LS 已写成功而镜像失败只警告, 不算写失败。 */
+try{ localStorage.setItem(k, v); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); throw e; }
 try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getSaves(){

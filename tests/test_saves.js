@@ -287,6 +287,54 @@ await E("worldlineCompare(999999)");
 ctx.getHist = (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [];
 t("worldlineCompare 打开对比卡", alerts.some(x=>x.indexOf("世界线对比") >= 0 && x.indexOf("分叉点") >= 0));
 
+/* ===== 打磨#1: savesStoreSet 吞写错 → P2-14 失败提示全是死代码 =====
+ * 旧代码: localStorage.setItem 抛错被 savesStoreSet 内部 catch 吞掉,
+ * rename/del/newSaveSlot 外层的 quota 分支永远走不到, 用户以为存了其实没存;
+ * app_character.chatWithOpening 还依赖它抛错来"备份失败=中止", 被吞后直接清史。 */
+ctx.isQuotaErr = (e)=> !!(e && /quota|denied/.test(String((e && e.message) || e)));
+ctx.rpToastOnce = (msg)=>toasts.push("[once]" + msg);
+E(`saveHist("${K}", [{role:"user",content:"写失败样本"}])`);
+store["nd_saves_" + K] = JSON.stringify([{id: 41001, name: "写失败样本", ts: 41001, parentId: null,
+  history: [{role:"user",content:"x"}], mem: null, plot: null}]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 41001});
+toasts.length = 0; alerts.length = 0;
+const bsBefore = store["nd_branchsrc"];
+denySaveWrites = true;
+ctx.uiPrompt = async ()=>"写失败新建";
+await E("newSaveSlot()");
+t("#1 新建存档写失败必须 uiMessage 提示", alerts.some(x=>x.indexOf("存档失败") >= 0));
+t("#1 新建存档写失败不更新分支源", (store["nd_branchsrc"] || "") === bsBefore);
+denySaveWrites = false;
+/* 重开 rename/del 的失败提示: 恢复一条存档并再次禁写 */
+store["nd_saves_" + K] = JSON.stringify([{id: 41002, name: "改名目标", ts: 41002, parentId: null,
+  history: [{role:"user",content:"y"}], mem: null, plot: null}]);
+toasts.length = 0;
+denySaveWrites = true;
+ctx.uiPrompt = async ()=>"改名应失败";
+await E("renameSaveSlot(41002)");
+t("#1 改名写失败必须提示(旧: 静默假成功)", toasts.some(x=>x.indexOf("存档名未保存") >= 0 || x.indexOf("存档名保存失败") >= 0));
+alerts.length = 0; toasts.length = 0;
+await E("delSaveSlot(41002)");
+t("#1 删除写失败必须提示(旧: 静默假成功)", toasts.some(x=>x.indexOf("存档未删除") >= 0 || x.indexOf("存档删除失败") >= 0));
+t("#1 删除写失败后存档仍在", (JSON.parse(store["nd_saves_" + K] || "[]")).some(x=>x.id === 41002));
+denySaveWrites = false;
+/* 恢复正常后 rename 成功且不弹错 */
+toasts.length = 0; alerts.length = 0;
+await E("renameSaveSlot(41002)");
+t("#1 写通后改名成功且不误报", (JSON.parse(store["nd_saves_" + K])).find(x=>x.id === 41002).name === "改名应失败" && alerts.length === 0 && !toasts.some(x=>x.indexOf("未保存") >= 0));
+
+/* 语义约定: LS 写失败必须抛出, 且不得把未落盘的值写进 RP_STORE 镜像缓存
+ * (否则 savesStoreGet 读到幻影新值, 读回校验形同虚设) */
+t("#1 LS写失败招出且不污染镜像缓存", (function(){
+  let threw = false, cacheTouched = false;
+  ctx.RP_STORE = { getSync: ()=>null, cacheSet: ()=>{ cacheTouched = true; }, syncBig: ()=>{ cacheTouched = true; } };
+  denySaveWrites = true;
+  try{ E('savesStoreSet("nd_saves_mirror_test", "v")'); }catch(e){ threw = true; }
+  denySaveWrites = false;
+  delete ctx.RP_STORE;
+  return threw && !cacheTouched;
+})());
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }
