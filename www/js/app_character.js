@@ -1786,6 +1786,212 @@ function selfcheckPanelBind(){
   const saveBtn = document.getElementById("selfcheckSave");
   if(saveBtn) saveBtn.addEventListener("click", saveFromForm);
 }
+/* ============ 事件线 · 线（RP_LINES 事件线生命周期：解析/推进/固定/淡出，不调用 LLM） ============ */
+function linesScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  /* 与 outline/ledger/calendar/rules 同风格：当前 CHAT 与本卡一致时走 RP_VARS.scopeFor
+   * 再把 vars 前缀换成 lines 前缀；否则按本卡 runId/name 生成，保证与 prompt 同 key。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_LINES !== "undefined" && RP_LINES &&
+           typeof RP_LINES.scopeKey === "function")
+          return RP_LINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LINES !== "undefined" && RP_LINES &&
+       typeof RP_LINES.scopeKey === "function")
+      return RP_LINES.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_lines_v1::" + String(rid) + "::" + String(cname);
+}
+function linesSortedActive(ledger){
+  if(typeof RP_LINES === "undefined" || !RP_LINES) return [];
+  try{
+    if(typeof RP_LINES.sortedForInjection === "function")
+      return RP_LINES.sortedForInjection(ledger, {limit: 1000}) || [];
+    if(typeof RP_LINES.activeLines === "function")
+      return RP_LINES.activeLines(ledger) || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return [];
+}
+function linesAgencyLabel(agency){
+  if(agency === "player") return "player（玩家选择）";
+  if(agency === "world") return "world（世界推进）";
+  return String(agency || "");
+}
+function linesMetaHTML(ledger){
+  if(typeof RP_LINES === "undefined" || !RP_LINES) return "事件线模块未加载";
+  const active = linesSortedActive(ledger);
+  if(!active.length) return "进行中 0 条";
+  let pinned = 0;
+  try{
+    if(typeof RP_LINES.pinnedLines === "function")
+      pinned = (RP_LINES.pinnedLines(ledger) || []).length;
+  }catch(e){ pinned = 0; }
+  return "进行中 " + active.length + " 条" + (pinned ? " · 固定 " + pinned + " 条" : "");
+}
+function linesListHTML(ledger){
+  if(typeof RP_LINES === "undefined" || !RP_LINES)
+    return `<div class="empty">事件线模块未加载</div>`;
+  const active = linesSortedActive(ledger);
+  if(!active.length)
+    return `<div class="empty">还没有进行中的事件线<br><span style="font-size:calc(12px * var(--fs))">粘贴 &lt;line_widget&gt; 文本后点「解析并应用」。注入 prompt 的只有进行中的线；固定线不会被收束清理。</span></div>`;
+  return active.map(it=>{
+    const id = String((it && it.id) || "");
+    const name = String((it && it.name) || "");
+    const stage = String((it && it.stage) || "");
+    const agency = String((it && it.agency) || "");
+    const stall = !!(it && it.stall === true);
+    const restore = String((it && it.restore) || "");
+    const pin = !!(it && it.pin === true);
+    const desc = String((it && it.desc) || "");
+    const next = String((it && it.next) || "");
+    const terminal = (typeof RP_LINES.isTerminal === "function")
+      ? !!RP_LINES.isTerminal(stage) : false;
+    return `<div class="card lines-item" data-line-card="1" data-id="${esc(id)}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(name || "未命名事件线")} <span class="badge">${esc(stage)}</span> <span class="badge">${esc(agency)}</span>`
+      + (pin ? ` <span class="badge">固定线</span>` : "")
+      + (stall ? ` <span class="badge warn">stall</span>` : "")
+      + `</div>`
+      + `<div class="meta">stage：${esc(stage)} · agency：${esc(linesAgencyLabel(agency))} · stall：${esc(stall ? "true" : "false")}${stall && restore ? " · 恢复条件：" + esc(restore) : ""} · 固定：${esc(pin ? "已固定" : "未固定")}</div>`
+      + `<div class="kvline"><b>desc</b>：${esc(desc || "（无）")}</div>`
+      + `<div class="kvline"><b>next</b>：${esc(next || "（无）")}</div>`
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn ghost" type="button" data-lines-act="advance" data-id="${esc(id)}"${terminal ? " disabled" : ""}>推进阶段</button>`
+      + `<button class="btn ghost" type="button" data-lines-act="pin" data-id="${esc(id)}">${esc(pin ? "取消固定" : "固定")}</button>`
+      + `<button class="btn ghost" type="button" data-lines-act="fade" data-id="${esc(id)}">淡出</button>`
+      + `</div></div>`;
+  }).join("");
+}
+function linesPanelMsg(msg){
+  const el = document.getElementById("linesMsg");
+  if(el) el.textContent = msg || "";
+}
+function linesPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_LINES === "undefined" || !RP_LINES) return null;
+  const sc = scope || linesScopeFor(card, runId, nm);
+  const ledger = RP_LINES.load(sc);
+  const metaEl = document.getElementById("linesMeta");
+  const listEl = document.getElementById("linesList");
+  if(metaEl) metaEl.textContent = linesMetaHTML(ledger);
+  if(listEl) listEl.innerHTML = linesListHTML(ledger);
+  return ledger;
+}
+function linesReplaceItem(ledger, nextItem){
+  const src = (ledger && typeof ledger === "object")
+    ? ledger : {version: 1, items: [], updatedAt: ""};
+  const nextId = String((nextItem && nextItem.id) || "");
+  const items = (Array.isArray(src.items) ? src.items : []).map(it=>{
+    if(it && String((it && it.id) || "") === nextId) return Object.assign({}, nextItem);
+    return it;
+  });
+  return Object.assign({}, src, {version: 1, items: items,
+    updatedAt: (nextItem && nextItem.updatedAt) || String(src.updatedAt || "")});
+}
+function linesPanelBind(runId, nm, card){
+  if(typeof RP_LINES === "undefined" || !RP_LINES) return;
+  const scope = linesScopeFor(card, runId, nm);
+  linesPanelRefresh(runId, nm, card, scope);
+  const applyBtn = document.getElementById("linesApply");
+  if(applyBtn) applyBtn.addEventListener("click", ()=>{
+    const ta = document.getElementById("linesRaw");
+    const raw = ta ? String(ta.value || "") : "";
+    let parsed = {items: [], rejected: []};
+    try{ parsed = RP_LINES.parseLineWidget(raw) || parsed; }
+    catch(e){ parsed = {items: [], rejected: []}; }
+    const items = (parsed && Array.isArray(parsed.items)) ? parsed.items : [];
+    const rejected = (parsed && Array.isArray(parsed.rejected)) ? parsed.rejected : [];
+    if(!items.length){
+      const reasons = rejected.slice(0, 3).map(r=>String((r && r.reason) || "")).filter(Boolean);
+      linesPanelMsg(rejected.length
+        ? ("解析失败：忽略 " + rejected.length + " 条" + (reasons.length ? "（" + reasons.join("、") + "）" : ""))
+        : "解析失败：未找到 Line: 行（需为 名称|阶段|当章|agency|stall|pin）");
+      return;
+    }
+    const ledger = RP_LINES.load(scope);
+    const next = RP_LINES.applyLines(ledger, items);
+    RP_LINES.save(scope, next);
+    if(ta) ta.value = "";
+    linesPanelRefresh(runId, nm, card, scope);
+    let msg = "已应用 " + items.length + " 条";
+    if(rejected.length){
+      const reasons = rejected.slice(0, 3).map(r=>String((r && r.reason) || "")).filter(Boolean);
+      msg += "；忽略 " + rejected.length + " 条" + (reasons.length ? "（" + reasons.join("、") + "）" : "");
+    }
+    linesPanelMsg(msg);
+  });
+  const listEl = document.getElementById("linesList");
+  if(listEl) listEl.addEventListener("click", (ev)=>{
+    const btn = (ev && ev.target && typeof ev.target.closest === "function")
+      ? ev.target.closest("button[data-lines-act]") : null;
+    if(!btn) return;
+    const id = String(btn.getAttribute("data-id") || "");
+    const act = String(btn.getAttribute("data-lines-act") || "");
+    if(!id || !act) return;
+    const ledger = RP_LINES.load(scope);
+    const list = (ledger && Array.isArray(ledger.items)) ? ledger.items : [];
+    const idx = list.findIndex(it=>it && String((it && it.id) || "") === id);
+    if(idx < 0){ linesPanelMsg("事件线不存在：" + id); return; }
+    const item = list[idx];
+    if(act === "advance"){
+      let ok = true;
+      try{
+        if(typeof window !== "undefined" && typeof window.confirm === "function")
+          ok = window.confirm("推进阶段仅在正文有证据时才应使用。确认把「" + String((item && item.name) || id) + "」推进到下一阶段？");
+      }catch(e){ ok = true; }
+      if(!ok) return;
+      const advanced = RP_LINES.advanceStage(item,{evidence:"用户确认"});
+      if(!advanced || advanced === item || String(advanced.stage || "") === String(item.stage || "")){
+        linesPanelMsg("已是终态或无法继续推进：" + String((item && item.name) || id));
+        return;
+      }
+      const next = linesReplaceItem(ledger, advanced);
+      RP_LINES.save(scope, next);
+      linesPanelRefresh(runId, nm, card, scope);
+      linesPanelMsg("已推进阶段：" + String(advanced.name || id) + " → " + String(advanced.stage || ""));
+      return;
+    }
+    if(act === "pin"){
+      const pinned = !(item && item.pin === true);
+      const nextItem = Object.assign({}, item, {pin: pinned});
+      const next = linesReplaceItem(ledger, nextItem);
+      RP_LINES.save(scope, next);
+      linesPanelRefresh(runId, nm, card, scope);
+      linesPanelMsg((pinned ? "已固定线：" : "已取消固定：") + String((item && item.name) || id));
+      return;
+    }
+    if(act === "fade"){
+      if(typeof RP_LINES.isTerminal === "function" &&
+         RP_LINES.isTerminal(String((item && item.stage) || ""))){
+        linesPanelMsg("该线已是终态：" + String((item && item.name) || id));
+        return;
+      }
+      const fadedInput = Object.assign({}, item, {stage: "淡出"});
+      const next = (typeof RP_LINES.applyLines === "function")
+        ? RP_LINES.applyLines(ledger, [fadedInput])
+        : linesReplaceItem(ledger, Object.assign({}, item, {stage: "淡出"}));
+      RP_LINES.save(scope, next);
+      linesPanelRefresh(runId, nm, card, scope);
+      linesPanelMsg("已淡出事件线：" + String((item && item.name) || id));
+    }
+  });
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -1989,6 +2195,22 @@ window.openCardArchive = (runId, nm)=>{
     + `<div class="meta" style="margin-top:10px">最近一次解析</div>`
     + `<div id="selfcheckLast"></div></div>`;
 
+  /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
+  let linesInit = null;
+  try{
+    if(typeof RP_LINES !== "undefined" && RP_LINES){
+      linesInit = RP_LINES.load(linesScopeFor(card, runId, nm));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">事件线 · 线</h2><div class="card" id="linesPanel">`
+    + `<div class="meta" id="linesMeta">${esc(linesMetaHTML(linesInit))}</div>`
+    + `<div id="linesList">` + linesListHTML(linesInit) + `</div>`
+    + `<div class="field" style="margin-top:8px"><label>粘贴 &lt;line_widget&gt;…&lt;/line_widget&gt; 文本</label>`
+    + `<textarea id="linesRaw" rows="5" placeholder="&lt;line_widget&gt;&#10;Line: 雨夜来信|起线|第一章|player|false|false&#10;Desc: 主角收到一封信&#10;Next: 等主角拆信&#10;&lt;/line_widget&gt;"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="linesApply" type="button">解析并应用</button>`
+    + `</div><div class="hint" id="linesMsg">进行中的事件线会注入 prompt（约 600 字摘要）；固定线标记为 pin；推进阶段仅在正文有证据时使用，淡出后不再注入。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -2062,6 +2284,7 @@ window.openCardArchive = (runId, nm)=>{
   calendarPanelBind(runId, nm, card);
   rulesPanelBind(runId, nm, card);
   selfcheckPanelBind();
+  linesPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 

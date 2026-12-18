@@ -18,15 +18,15 @@ t("index 加载 rp/selfcheck.js", scripts.includes("rp/selfcheck.js"));
 t("rp/selfcheck.js 紧跟 rp/calendar.js",
   scripts.includes("rp/calendar.js")
   && scripts.indexOf("rp/selfcheck.js") === scripts.indexOf("rp/calendar.js") + 1);
-t("index 静态脚本数 <= 182", scripts.length <= 182);
+t("index 静态脚本数 <= 183", scripts.length <= 183);
 const p1 = fs.readFileSync("tests/test_p1_media.js", "utf8");
 const pf6 = fs.readFileSync("tests/test_pf6_lazy_groups.js", "utf8");
 const calTest = fs.readFileSync("tests/test_calendar_wire.js", "utf8");
-t("test_p1_media 脚本上限 181→182 且注明 +rp/selfcheck.js",
-  p1.includes("<= 182") && p1.includes("+rp/selfcheck.js"));
-t("test_pf6_lazy_groups 脚本上限 181→182 且注明 +rp/selfcheck.js",
-  pf6.includes("<= 182") && pf6.includes("+rp/selfcheck.js"));
-t("test_calendar_wire 脚本上限同步 182", calTest.includes("<= 182"));
+t("test_p1_media 脚本上限 182→183 且注明 +rp/selfcheck.js / +rp/lines.js",
+  p1.includes("<= 183") && p1.includes("+rp/selfcheck.js") && p1.includes("+rp/lines.js"));
+t("test_pf6_lazy_groups 脚本上限 182→183 且注明 +rp/selfcheck.js / +rp/lines.js",
+  pf6.includes("<= 183") && pf6.includes("+rp/selfcheck.js") && pf6.includes("+rp/lines.js"));
+t("test_calendar_wire 脚本上限同步 183", calTest.includes("<= 183"));
 
 function mkCtx(files){
   const store = new Map();

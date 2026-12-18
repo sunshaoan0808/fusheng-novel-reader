@@ -410,7 +410,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -603,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -782,6 +782,39 @@ function _rulesScopeFor(card, ctx){
     var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
       (card && card.name) || "";
     return RP_RULES.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+/* 事件线与变量仓/账本/历法同 scope 口径：优先把 RP_VARS.scopeFor 的 vars 前缀
+ * 换成 lines 前缀；否则按 CHAT.runId/name 或 ctx/card 生成 RP_LINES.scopeKey(runId, name)。 */
+function _linesScopeFor(card, ctx){
+  try{
+    if(typeof RP_LINES === "undefined" || !RP_LINES ||
+       typeof RP_LINES.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_LINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_LINES.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_LINES.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_LINES.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_LINES.scopeKey(rid, nm);
   }catch(e){ return ""; }
 }
 /* RP_RULES.scopeKey(runId,name) = "nd_rp_rules_v1::<runId>::<name>"，
@@ -979,6 +1012,26 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 事件线注入：按当前 chat scope 读取事件线账本，无进行中线条时为空串、不产生段。
+   * 排序用 sortedForInjection，摘要用 summarize(ledger, 600)，超过 600 字由模块截断。 */
+  var __linesText = "";
+  try{
+    if(typeof RP_LINES !== "undefined" && RP_LINES &&
+       typeof RP_LINES.load === "function" && typeof RP_LINES.summarize === "function"){
+      var __lnscope = _linesScopeFor(card, ctx);
+      if(__lnscope){
+        var __lnledger = RP_LINES.load(__lnscope);
+        var __lnrows = (typeof RP_LINES.sortedForInjection === "function")
+          ? (RP_LINES.sortedForInjection(__lnledger) || []) : [];
+        if(__lnrows.length){
+          var __lnsummary = RP_LINES.summarize(__lnledger, 600);
+          if(__lnsummary){
+            __linesText = "【事件线（进行中的剧情线，仅供连续性参考，不要逐条复述）】\n" + __lnsummary;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 历法注入：按当前 chat scope 读取状态，仅有日期锚时注入当前日期与临近 7 天节日。 */
   var __calendarText = "";
   try{
@@ -1088,6 +1141,7 @@ function buildMessages(card, ctx, budget){
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
+  add("lines", __linesText);
   add("ledger", __ledgerText);
   add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
@@ -1142,6 +1196,7 @@ function buildMessages(card, ctx, budget){
       tags: (!__bpOff("tags") && tagList.length) ? "【行为标签】" + tagList.join("、") : "",
       outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
       ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
+      lines: (!__bpOff("lines") && __linesText) ? __linesText : "",
       calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
       selfcheck: (!__bpOff("selfcheck") && __selfcheckText) ? __selfcheckText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
@@ -1278,6 +1333,21 @@ function buildMessages(card, ctx, budget){
         }
       }
       pList.splice(_calAt, 0, {name: "历法 · 轴", role: "system", content: parts.calendar,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    /* 事件线是 App 侧分段：与 outline/ledger 同法在 ST 预设里插一条 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭或无 active 线条时不插，行为不变。 */
+    if(parts.lines){
+      var _lnAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_lnAt < 0){
+        var _lnSc = _stMarkerIndex(pList, ["scene"]);
+        if(_lnSc >= 0) _lnAt = _lnSc + 1;
+        else {
+          var _lnCd = _stMarkerIndex(pList, ["charDescription"]);
+          _lnAt = _lnCd >= 0 ? _lnCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_lnAt, 0, {name: "事件线", role: "system", content: parts.lines,
         marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
@@ -1577,6 +1647,7 @@ return {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
+  _linesScopeFor: _linesScopeFor,
   normalizeCfg: normalizeCfg, normalizeSelfcheckCfg: normalizeCfg,
   loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
   SELFCHECK_CFG_KEY: SELFCHECK_CFG_KEY, SELFCHECK_LAST_KEY: SELFCHECK_LAST_KEY,
