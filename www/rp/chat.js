@@ -1711,6 +1711,12 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 快捷指令 once：确认即将构建本轮请求时消费当前 scope 的 pending，文本随 ctx 注入 prompt。 */
+  var __quickOnceTexts = [];
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
+      __quickOnceTexts = RP_PROMPT.consumeQuickOnce(card, {runId: runId, name: name}) || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
@@ -1727,6 +1733,7 @@ async function send(runId, name, text, opts){
     sceneText: opts.sceneText || "", /* S-7 高权重场景 */
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
+    quickOnceTexts: __quickOnceTexts,
   }, budget);
   /* 画像动态检索段落后置拼入（不改 prompt.js） */
   try{
@@ -2092,6 +2099,12 @@ async function regenerate(runId, name, opts){
   var arcTextRe = arcTextFor(runId, name, card, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var budgetRe = opts.budget || {};
   try{ if(!budgetRe.stPreset && typeof resolveStPreset === "function") budgetRe.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 快捷指令 once：regenerate 同样真实发请求，发送前消费一次当前 scope pending。 */
+  var __quickOnceTexts = [];
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
+      __quickOnceTexts = RP_PROMPT.consumeQuickOnce(card, {runId: runId, name: name}) || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
@@ -2109,6 +2122,7 @@ async function regenerate(runId, name, opts){
     sceneText: opts.sceneText || "", /* S1: S-7 高权重场景，重生同样生效 */
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
+    quickOnceTexts: __quickOnceTexts,
   }, budgetRe);
   if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){
@@ -2297,11 +2311,23 @@ async function sendGroup(runId, members, speakers, text, opts){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var doneSpeakers = [], lastStats = null, aborted = false, failed = false;
+  /* 快捷指令 once：群聊一轮只消费一次（多发言人共用同一批 once 文本），
+   * 放在 Soul 分支之后、真实构建发言请求之前，避免没有实际请求时提前清 pending。 */
+  var __groupQuickOnce = [];
+  if(speakers.length){
+    try{
+      if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
+        __groupQuickOnce = RP_PROMPT.consumeQuickOnce(
+          cardOrEmpty(runId, speakers[0] || ""),
+          {runId: runId, name: speakers[0] || ""}) || [];
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
 
   for(var si = 0; si < speakers.length && !aborted && !failed; si++){
     var speaker = speakers[si];
     if(opts.onSpeaker) opts.onSpeaker(speaker, si);
-    var speakOpts = (si === 0 && npcList.length) ? Object.assign({}, opts, {_npcList: npcList}) : opts;
+    var speakOpts = Object.assign({}, opts, {_quickOnceTexts: __groupQuickOnce});
+    if(si === 0 && npcList.length) speakOpts._npcList = npcList;
     var r = await genOneSpeaker(runId, run, members, speaker, text, h, speakOpts, budget, cfg);
     lastStats = r.stats || lastStats;
     if(r.aborted){ aborted = true; break; }
@@ -2357,6 +2383,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     sceneText: opts.sceneText || "", /* S-7 高权重场景(群聊同样生效) */
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
+    quickOnceTexts: (opts && Array.isArray(opts._quickOnceTexts)) ? opts._quickOnceTexts : [],
   }, budget);
   if(isVisitGroup && b.messages.length && b.messages[0].role === "system")
     b.messages[0].content += "\n\n【串门·世界门禁】当前世界仅为《" + (run.novel || "目标书") + "》。带来源书名的是访客；保留其身份与性格，但原书世界规则、地理、势力、剧情和关系不自动成为本世界事实。访客不预知目标书剧情，不得把两书同名人物认作同一人；缺失的访客卡字段不编造。";
@@ -2578,8 +2605,16 @@ async function regenerateGroup(runId, members, speaker, opts){
   var budget = opts.budget || {};
   if(!budget.maxContext && cfg.maxContext) budget.maxContext = cfg.maxContext;
   var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
+  /* 快捷指令 once：群聊重生真实发请求前消费一次当前 scope pending。 */
+  var __regenQuickOnce = [];
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
+      __regenQuickOnce = RP_PROMPT.consumeQuickOnce(
+        cardOrEmpty(runId, speaker), {runId: runId, name: speaker}) || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var r = await genOneSpeaker(runId, run, members || [], speaker, lastUserText, h,
-    Object.assign({}, opts, {_regenLast: last, _regenUpto: upto, extraPrompt: baseExtra}),
+    Object.assign({}, opts, {_regenLast: last, _regenUpto: upto, extraPrompt: baseExtra,
+      _quickOnceTexts: __regenQuickOnce}),
     budget, cfg);
   if(r && r.failed){
     if(r.aborted) throw new Error("已取消");
@@ -2625,8 +2660,16 @@ async function sendGroupHost(runId, members, speaker, text, opts){
     return {history:h, failed:true, code:started.code, inputAccepted:false};
   }
   var op = started.op;
+  /* 快捷指令 once：主持首版校验通过、即将生成草稿请求时消费当前 scope pending。 */
+  var __hostQuickOnce = [];
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
+      __hostQuickOnce = RP_PROMPT.consumeQuickOnce(
+        cardOrEmpty(runId, speaker), {runId: runId, name: speaker}) || [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var genOpts = Object.assign({}, opts, {hostMode:true, draftOnly:true,
-    _npcList:[], _dirText:"", stream: opts.stream !== false});
+    _npcList:[], _dirText:"", stream: opts.stream !== false,
+    _quickOnceTexts: __hostQuickOnce});
   var r;
   try{
     r = await genOneSpeaker(runId, (window.__DATA__ && window.__DATA__.runs || {})[runId] || {},
@@ -2739,6 +2782,9 @@ async function sendTraverse(travId, text, opts){
     opts.temperature = cardTempOf(__tc, opts.temperature);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var worldRunId = trav.worldKind === "book" ? trav.worldId : "";
+  /* 快捷指令 once 未接入 traverse：此路径走 RP_TRAVERSE.buildMessages 独立上下文，
+   * 不接受 prompt.js 的 quickOnceTexts/quick 段，强行注入会破坏穿越预设与 scope
+   * 口径，故保持原样（单聊 send / 群聊 sendGroup / sendGroupHost 已接入）。 */
   var b = RP_TRAVERSE.buildMessages(trav, {
     history: mapHistory(regenLast ? h.slice(0, regenUpto) : h),
     memory: [memPrompt, opts.emotionText || ""].concat(opts.epistemicText || "").filter(Boolean).join("\n\n"),
