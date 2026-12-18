@@ -256,6 +256,27 @@ t("E2 不把「AI 正在润色」占位文本当素材发送", E2(`__NP.every(fu
 E2(`__NRES("润色后甲段")`); await tick();
 E2(`novelPolish()`); await tick();
 t("E3 完成后可再次发起润色(busy 已清除)", E2(`__NP.length`)===2);
+
+/* ---- F(P8): novelPolish 完成/失败时无条件 memoryNovel() 把已离开的用户劫持回小说页 ---- */
+E2(`__NRES("")`); await tick(); /* 收掉 E3 的在途请求(empty → 重渲当前页, busy 清除) */
+E2(`window.__NP=[]`);
+E2(`memoryNovel()`);
+E2(`document.querySelector(".novel").innerHTML="<div>原文丙</div>"`);
+E2(`novelPolish()`); await tick();
+E2(`albumBack()`); /* 用户在润色等待期间返回聊天页 */
+E2(`__NREJ(new Error("net"))`); await tick();
+t("F1 失败时用户已离开→不劫持回记忆小说页", TITLE().indexOf("记忆小说")<0);
+E2(`memoryNovel()`);
+E2(`document.querySelector(".novel").innerHTML="<div>原文丁</div>"`);
+E2(`novelPolish()`); await tick();
+E2(`albumBack()`);
+E2(`__NRES("")`); await tick(); /* 空结果分支 */
+t("F2 空结果分支同样不劫持", TITLE().indexOf("记忆小说")<0);
+E2(`memoryNovel()`);
+E2(`document.querySelector(".novel").innerHTML="<div>原文戊</div>"`);
+E2(`novelPolish()`); await tick();
+E2(`__NREJ(new Error("net2"))`); await tick();
+t("F3 仍在记忆小说页时失败照常恢复原页(防过度收敛)", TITLE().indexOf("记忆小说")>=0);
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{

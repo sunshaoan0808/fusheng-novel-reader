@@ -422,7 +422,7 @@ ${st && st.long ? `<div class="nov-ch"><div class="nov-chh">尾声</div><div cla
 <div class="btnrow"><button class="btn" onclick="novelPolish()">${icon("edit")} AI 按此风格润色成篇</button></div>
 <div class="hint">润色会把当前页面文字发给已配置的大模型，按所选风格重写一遍。</div></div>
 <div style="height:40px"></div>`;
-__memPage = "form";
+__memPage = "memnovel|" + runId + "|" + nm; /* P8: 专属令牌(原泛化 "form"), 供 novelPolish 完成时判定发起页仍在屏 */
 window.scrollTo(0,0);
 };
 /* P2: AI 按风格模板润色记忆小说（风格写入 prompt） */
@@ -444,6 +444,9 @@ if(!cfg.base || !cfg.key){ llmNeedCfg("summary"); return; }
 if(!(await uiConfirm("全文润色", "把全文发给大模型按所选风格润色一遍？", "润色"))) return;
 if(__npBusy){ rpToast("正在润色中，请稍候"); return; }
 __npBusy = true;
+/* P8 修复(polish/memory-qwen): 捕获发起页令牌; 失败/空结果分支的 memoryNovel()
+ * 只在令牌仍匹配(用户没离开)时才重渲, 不再把已返回聊天的用户劫持回小说页 */
+const tok = __memPage;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
 const material = el.innerText || "";
@@ -456,9 +459,9 @@ if(out && out.trim()){
 const paras = out.trim().split(/\n{2,}|\n/).filter(s=>s.trim());
 el.innerHTML = paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join("");
 }else{
-rpToast("润色失败，保留原文"); memoryNovel();
+rpToast("润色失败，保留原文"); if(__memPage === tok) memoryNovel();
 }
-}catch(e){ rpToast("润色失败："+e.message); memoryNovel();
+}catch(e){ rpToast("润色失败："+e.message); if(__memPage === tok) memoryNovel();
 }finally{ __npBusy = false; }
 };
 window.exportNovel = ()=>{
