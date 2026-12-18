@@ -168,6 +168,51 @@ function mkctx(){
       t("C3c 抛错后仍清内存并渲染", memCleared === 1 && rendered === 1 && storeDel === 1);
     }
 
+    /* ---------- C4: plotSave 写失败不得离开编辑页(草稿随页面销毁=数据丢失) ---------- */
+    {
+      const c4 = mkctx();
+      let store4 = {}, backs = 0, quota = false;
+      c4.$ = (id)=> id === "#p_outline" ? {value:"  新写的大纲  "} : null;
+      c4.getPlot = ()=>{ try{ return JSON.parse(store4["nd_plot_r1_黛玉"]) || null; }catch(e){ return null; } };
+      /* 复刻真 savePlot(app_plotline.js:10)的吞错语义: 只 toast 不 rethrow、无返回值 */
+      c4.savePlot = (p)=>{ try{ if(quota) throw new Error("QuotaExceeded"); store4["nd_plot_r1_黛玉"] = JSON.stringify(p); }catch(e){ /* 真 savePlot 只 toast 吞错 */ } };
+      c4.plotGoBack = ()=>{ backs++; };
+      vm.runInContext(extract("plotSave").replace(/^plotSave/, "window.plotSave"), c4);
+      quota = true;
+      let b0 = backs;
+      c4.E("plotSave()");
+      t("C4a 配额满写入失败: 留在编辑页, 不销毁草稿", backs === b0 && !("nd_plot_r1_黛玉" in store4));
+      quota = false;
+      b0 = backs;
+      c4.E("plotSave()");
+      t("C4b 写成功: 正常离页(回归网)", backs === b0 + 1 && c4.getPlot().outline === "新写的大纲");
+      // 清空为空串也要能正常保存离页, 不得被回读校验误拦
+      c4.$ = (id)=> ({value:"   "});
+      b0 = backs;
+      c4.E("plotSave()");
+      t("C4c 清空为空串保存成功仍离页", backs === b0 + 1 && c4.getPlot().outline === "");
+    }
+
+    /* ---------- C6: loadPov 坏字段不得透传 ---------- */
+    {
+      const c6 = mkctx();
+      for(const f of ["POVS","PERSONS","povStoreKey","loadPov"]) vm.runInContext(extract(f), c6);
+      c6.store["nd_pov_r1_黛玉"] = JSON.stringify({pov:"bogus", person:"weird"});
+      c6.E("loadPov()");
+      t("C6a 非法 pov/person 归默认(白名单)", c6.CHAT.pov === "player" && c6.CHAT.person === "second");
+      c6.store["nd_pov_r1_黛玉"] = JSON.stringify({pov:"char", person:"first"});
+      c6.E("loadPov()");
+      t("C6b 合法值原样保留(回归网)", c6.CHAT.pov === "char" && c6.CHAT.person === "first");
+      c6.store["nd_pov_r1_黛玉"] = "{bad json";
+      let threw6 = false;
+      try{ c6.E("loadPov()"); }catch(e){ threw6 = true; }
+      t("C6c 坏 JSON 不炸且归默认", !threw6 && c6.CHAT.pov === "player" && c6.CHAT.person === "second");
+      delete c6.store["nd_pov_r1_黛玉"];
+      c6.CHAT.pov = "char"; c6.CHAT.person = "third";
+      c6.E("loadPov()");
+      t("C6d 缺键回落默认(与旧语义一致)", c6.CHAT.pov === "player" && c6.CHAT.person === "second");
+    }
+
     console.log(`\n${pass} pass, ${fail} fail`);
     process.exit(fail ? 1 : 0);
   })();
