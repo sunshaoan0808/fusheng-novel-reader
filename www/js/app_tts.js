@@ -110,8 +110,8 @@ ttsCache[k] = url;
 if(AUTOQ.gen !== gen) return; /* 等待期间被停止/切条目：结果已入缓存，但不起播 */
 const a = new Audio(url);
 TTS_PLAY = {key:k, idx:idx, audio:a, local:false, startTs:Date.now(), estDur:estDur, prog:0};
-a.onended = ()=>{ const i = TTS_PLAY?TTS_PLAY.idx:idx; ttsStop(); ttsPaintStopped(i); };
-a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k && a.duration) { TTS_PLAY.prog = a.currentTime/a.duration; ttsPaint(); } };
+a.onended = ()=>{ if(!TTS_PLAY || TTS_PLAY.audio !== a) return; const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); };
+a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.audio === a && TTS_PLAY.key===k && a.duration) { TTS_PLAY.prog = a.currentTime/a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 await a.play();
@@ -126,7 +126,7 @@ const u = new SpeechSynthesisUtterance(text);
 u.lang = "zh-CN";
 window._localTtsOn = true;
 TTS_PLAY = {key:k, idx:idx, audio:null, local:true, startTs:Date.now(), estDur:estDur, prog:0};
-u.onend = u.onerror = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); } };
+u.onend = u.onerror = ()=>{ if(AUTOQ.gen !== gen) return; if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); } };
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 speechSynthesis.speak(u);
@@ -137,7 +137,7 @@ AUTOQ.gen++;
 if(TTS_PLAY){
 const _stopIdx = TTS_PLAY.idx;
 if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-if(TTS_PLAY.audio){ try{TTS_PLAY.audio.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+if(TTS_PLAY.audio){ const _a = TTS_PLAY.audio; try{_a.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ _a.onended = null; _a.ontimeupdate = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 TTS_PLAY = null;
 try{ ttsPaintStopped(_stopIdx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -210,8 +210,8 @@ RP_NET.tts(rc2, text.slice(0, 800), cfg.ttsModel, cfg.ttsVoice || "alloy").then(
 if(AUTOQ.gen !== gen2) return;
 const a = new Audio(url);
 TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDur: estDur, prog: 0};
-a.onended = ()=>{ const i = idx; ttsStop(); ttsPaintStopped(i); };
-a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
+a.onended = ()=>{ if(!TTS_PLAY || TTS_PLAY.audio !== a) return; const i = TTS_PLAY.idx; ttsStop(); ttsPaintStopped(i); };
+a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.audio === a && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();
 a.play().catch(()=>{ if(AUTOQ.gen !== gen2 || !TTS_PLAY || TTS_PLAY.audio !== a) return; ttsStop(); ttsPaintStopped(idx); });
 }).catch(()=>{});

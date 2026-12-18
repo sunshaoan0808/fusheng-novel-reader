@@ -306,6 +306,45 @@ ctx.__playOk = true;
   t("P4 直接ttsStop也复位当前气泡", !d2.b.classList.contains("playing") && d2.ic.innerHTML === ICON_PLAY);
 }
 
+/* P5a 本地旧 utterance 迟到 onend/onerror 不得掐掉重播的新实例 */
+seedCacheEmpty();
+store["nd_api_cfg_v1"] = JSON.stringify({});
+{
+  ctx.__utters = [];
+  ctx.SpeechSynthesisUtterance = function(text){ this.text = text; ctx.__utters.push(this); };
+  ctx.speechSynthesis = { getVoices(){ return []; }, speak(u){ ctx.__lastSpoken = u; }, cancel(){} };
+  await vm.runInContext("ttsMsg(1)", ctx);
+  const oldU = ctx.__utters[0];
+  t("P5a setup 本地首播有utterance", !!oldU && vm.runInContext("TTS_PLAY && TTS_PLAY.local", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P5a setup 重播进行中", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  if(oldU.onend) oldU.onend();
+  t("P5a 旧utterance迟到onend不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  if(oldU.onerror) oldU.onerror();
+  t("P5a 旧utterance迟到onerror不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(1)", ctx) === true);
+  vm.runInContext("ttsStop()", ctx);
+  delete ctx.speechSynthesis; delete ctx.SpeechSynthesisUtterance;
+  store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
+}
+
+/* P5b 远端旧 Audio 迟到 onended 不得掐新播放，且 ttsStop 摘除事件处理器 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:one"; ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const p1 = vm.runInContext("ttsMsg(1)", ctx); await flush(); await p1;
+  const a1 = ctx.__audios[0];
+  const oldEnded = a1.onended, oldTick = a1.ontimeupdate;
+  const p2 = vm.runInContext("ttsMsg(2)", ctx); await flush(); await p2;
+  const a2 = ctx.__audios[1];
+  t("P5b setup 新音频主导播放", vm.runInContext("TTS_PLAY && TTS_PLAY.audio===__audios[1]", ctx) === true);
+  if(oldEnded) oldEnded();
+  t("P5b 旧音频迟到onended不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.audio===__audios[1]", ctx) === true && a2.__paused === false);
+  t("P5b ttsStop摘除旧音频事件处理器", a1.onended === null && a1.ontimeupdate === null);
+  vm.runInContext("ttsStop()", ctx);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();
