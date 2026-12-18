@@ -376,10 +376,14 @@ inp.onchange = ()=>{
 const f = inp.files[0]; if(!f) return;
 const rd = new FileReader();
 rd.onload = ()=>{
+/* F8: 旧代码裸调 parsePortable——解析函数抛错或返回非对象时是未捕获异常,
+ * 选完文件像没反应。对齐同入口 importStChat: try/catch + 空返回兼容, 失败必有提示。 */
+try{
 const r = RP_GOUHUA.parsePortable(rd.result);
-if(!r.ok){ rpToast("解析失败: " + r.message); return; }
+if(!r || !r.ok){ rpToast("解析失败: " + ((r && r.message) || "文件格式不符")); return; }
 GOUHUA_PENDING = {pkg: r.pkg, file: f.name};
 gouhuaConfirm();
+}catch(e){ rpToast("解析失败: " + (e && e.message || e)); }
 };
 /* F6: 同 importStChat——FileReader 读失败必须有可感知反馈 */
 rd.onerror = ()=>{ rpToast("文件读取失败"); };

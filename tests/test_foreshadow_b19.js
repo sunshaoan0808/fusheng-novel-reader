@@ -384,6 +384,25 @@ async function main(){
       vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()") === 1,
       f7Toasts2 + " | loreN=" + vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()"));
 
+  /* ---------- 13. F8 importGouhua 的 onload 裸调 parsePortable 无 try/catch ----------
+   * 现象: 构画解析函数抛错(或返回非对象)时是未捕获异常/静默死掉, 选完文件像没反应;
+   *       同入口的 importStChat onload 有 try/catch, 构画没有。
+   * 修后: 抛错/空返回都弹「解析失败」。 */
+  vmEval(c, `window.__toastsF8 = []; rpToast = function(m){ window.__toastsF8.push(String(m)); };
+    RP_GOUHUA = { parsePortable: function(){ throw new Error("boom"); },
+      summarize: function(){ return []; }, toLoreEntries: function(){ return []; }, toChatEntries: function(){ return []; } };
+    window.__FR = null; importGouhua();`);
+  const f8err = vmEval(c, "(function(){ try{ window.__FR.onload(); return null; }catch(e){ return String(e && e.message); } })()");
+  t("F8 parsePortable 抛错不再裸抛未捕获", f8err === null, f8err);
+  t("F8 parsePortable 抛错有「解析失败」反馈",
+      vmEval(c, "window.__toastsF8.join('|')").indexOf("解析失败") >= 0,
+      vmEval(c, "window.__toastsF8.join('|')"));
+  vmEval(c, `window.__toastsF8 = []; RP_GOUHUA.parsePortable = function(){ return null; }; window.__FR = null; importGouhua();`);
+  const f8err2 = vmEval(c, "(function(){ try{ window.__FR.onload(); return null; }catch(e){ return String(e && e.message); } })()");
+  t("F8 parsePortable 空返回不裸抛且有反馈", f8err2 === null &&
+      vmEval(c, "window.__toastsF8.join('|')").indexOf("解析失败") >= 0,
+      f8err2 + " | " + vmEval(c, "window.__toastsF8.join('|')"));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
