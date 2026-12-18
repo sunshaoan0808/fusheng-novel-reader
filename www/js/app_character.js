@@ -1118,6 +1118,119 @@ function rulesSummary(text){
   if(!t) return "（无内容）";
   return t.length > 60 ? t.slice(0, 60) + "…" : t;
 }
+function rulesPlansScopeFor(scope){
+  const s = String(scope == null ? "" : scope);
+  if(s === "global" || s === "nd_rp_rules_v1::global") return "global";
+  return s;
+}
+function rulesCharacterKeyForScope(scope){
+  /* 与 prompt 的 _rulesCharacterKey 同口径：去掉 nd_rp_rules_v1:: 前缀即 runId::name
+   * （即 prompt 传给 resolveRules 的 characterKey）。 */
+  const s = String(scope == null ? "" : scope);
+  const prefix = "nd_rp_rules_v1::";
+  return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
+}
+function rulesInstructionModeLabel(mode){
+  if(mode === "always") return "常开";
+  if(mode === "once") return "临时一轮";
+  return "关闭";
+}
+function rulesAvailablePlanRules(st, gst){
+  const out = [], seen = {};
+  const addList = (list, label)=>{
+    (Array.isArray(list) ? list : []).forEach(r=>{
+      if(!r || typeof r !== "object") return;
+      const rid = String(r.id || "");
+      if(!rid || seen[rid]) return;
+      seen[rid] = true;
+      out.push({
+        id: rid,
+        name: String(r.name || "未命名规则"),
+        type: String(r.type || "other"),
+        enabled: !!r.enabled,
+        scopeLabel: label
+      });
+    });
+  };
+  addList(st && st.rules, "当前 scope");
+  addList(gst && gst.rules, "global");
+  return out;
+}
+function rulesPlanRuleChoicesHTML(available){
+  const list = Array.isArray(available) ? available : [];
+  if(!list.length)
+    return `<div class="hint">当前 scope 与 global 还没有规则；请先在上方添加规则，再选择加入方案。</div>`;
+  return list.map(r=>{
+    const rid = String(r.id || "");
+    const rname = String(r.name || "未命名规则");
+    const rtype = String(r.type || "other");
+    const rscope = String(r.scopeLabel || "");
+    const ren = !!r.enabled;
+    return `<label class="rules-plan-rule"><input type="checkbox" data-rule-plan-rule="1" value="${esc(rid)}">`
+      + `<span>${esc(rname)} <span class="badge">${esc(rulesTypeLabel(rtype))}</span> <span class="badge">${esc(ren ? "已启用" : "已停用")}</span> <span class="dim">${esc(rscope)}</span></span></label>`;
+  }).join("");
+}
+function rulesPlansHTML(plans, scope, charKey){
+  if(typeof RP_RULES === "undefined" || !RP_RULES)
+    return `<div class="empty">写作规则模块未加载</div>`;
+  const list = Array.isArray(plans) ? plans : [];
+  if(!list.length)
+    return `<div class="empty">当前 scope 还没有资料方案；新建方案后可按角色绑定或设为默认。</div>`;
+  return list.map(p=>{
+    if(!p || typeof p !== "object") return "";
+    const pid = String(p.id || "");
+    const pname = String(p.name || "");
+    const ruleIds = Array.isArray(p.ruleIds) ? p.ruleIds : [];
+    const isDefault = !!p.enabledByDefault;
+    const bound = Array.isArray(p.boundCharacterKeys) ? p.boundCharacterKeys.map(x=>String(x)) : [];
+    const isBound = !!charKey && bound.indexOf(charKey) >= 0;
+    const boundText = bound.length ? bound.join("、") : "（未绑定角色）";
+    return `<div class="card rules-plan-item" data-rule-plan-card="1" data-id="${esc(pid)}" data-scope="${esc(scope)}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(pname || "未命名方案")} <span class="badge">${esc(isDefault ? "默认" : "非默认")}</span> <span class="badge">${esc(isBound ? "已绑定当前角色" : "未绑定当前角色")}</span></div>`
+      + `<div class="meta">规则数：${esc(String(ruleIds.length))} · 当前角色键：${esc(charKey || "（无）")}</div>`
+      + `<div class="kvline"><b>绑定角色</b>：${esc(boundText)}</div>`
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn ghost" type="button" data-rules-plan-act="default" data-id="${esc(pid)}" data-scope="${esc(scope)}">${esc(isDefault ? "取消默认" : "设为默认")}</button>`
+      + `<button class="btn ghost" type="button" data-rules-plan-act="bind" data-id="${esc(pid)}" data-scope="${esc(scope)}">${esc(isBound ? "解除绑定当前角色" : "绑定当前角色")}</button>`
+      + `<button class="btn ghost" type="button" data-rules-plan-act="delete" data-id="${esc(pid)}" data-scope="${esc(scope)}" data-label="${esc(pname || pid)}">删除方案</button>`
+      + `</div></div>`;
+  }).join("");
+}
+function rulesQuickHTML(st, scope){
+  if(typeof RP_RULES === "undefined" || !RP_RULES)
+    return `<div class="empty">写作规则模块未加载</div>`;
+  const list = (st && Array.isArray(st.quickInstructions)) ? st.quickInstructions : [];
+  if(!list.length)
+    return `<div class="empty">当前 scope 还没有快捷指令</div>`;
+  const pendingIds = (st && Array.isArray(st.pendingInstructionIds)) ? st.pendingInstructionIds : [];
+  return list.map(q=>{
+    if(!q || typeof q !== "object") return "";
+    const qid = String(q.id || "");
+    const qname = String(q.name || "");
+    const qcontent = String(q.content || "");
+    let mode = "off";
+    try{ mode = String(RP_RULES.instructionMode(st, qid) || "off"); }
+    catch(e){ mode = pendingIds.indexOf(qid) >= 0 ? "once" : "off"; }
+    if(["off", "once", "always"].indexOf(mode) < 0) mode = "off";
+    const modeLabel = rulesInstructionModeLabel(mode);
+    const pending = mode === "once";
+    /* 临时一轮在下一轮生成开始后被消费（pendingInstructionIds）；本面板只展示状态，
+     * 不写聊天记录、不改变发送/消费逻辑。 */
+    return `<div class="card rules-quick-item" data-rule-quick-card="1" data-id="${esc(qid)}" data-scope="${esc(scope)}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(qname || "未命名指令")} <span class="badge">${esc(modeLabel)}</span>`
+      + (pending ? ` <span class="badge">待下一轮消费</span>` : "")
+      + `</div>`
+      + `<div class="kvline"><b>内容</b>：${esc(qcontent || "（无内容）")}</div>`
+      + `<div class="field"><label>模式</label><select data-rule-quick-field="mode" data-id="${esc(qid)}" data-scope="${esc(scope)}">`
+      + `<option value="off"${esc(mode === "off" ? " selected" : "")}>关闭</option>`
+      + `<option value="once"${esc(mode === "once" ? " selected" : "")}>临时一轮</option>`
+      + `<option value="always"${esc(mode === "always" ? " selected" : "")}>常开</option>`
+      + `</select></div>`
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn ghost" type="button" data-rules-quick-act="delete" data-id="${esc(qid)}" data-scope="${esc(scope)}" data-label="${esc(qname || qid)}">删除指令</button>`
+      + `</div></div>`;
+  }).join("");
+}
 function rulesMetaHTML(st, gst){
   if(typeof RP_RULES === "undefined" || !RP_RULES) return "写作规则模块未加载";
   const curList = (st && Array.isArray(st.rules)) ? st.rules : [];
@@ -1182,22 +1295,39 @@ function rulesPanelMsg(msg){
 }
 function rulesPanelRefresh(runId, nm, card, scope){
   if(typeof RP_RULES === "undefined" || !RP_RULES) return null;
-  const sc = scope || rulesScopeFor(card, runId, nm);
-  const st = RP_RULES.load(sc);
-  const isGlobal = String(sc) === "global" || String(sc) === "nd_rp_rules_v1::global";
-  const gst = isGlobal ? st : RP_RULES.load("global");
-  const metaEl = document.getElementById("rulesMeta");
-  const listEl = document.getElementById("rulesList");
-  const globalEl = document.getElementById("rulesGlobalList");
-  const hintEl = document.getElementById("rulesGlobalHint");
-  if(metaEl) metaEl.textContent = rulesMetaHTML(st, gst);
-  if(listEl) listEl.innerHTML = rulesListHTML(st, sc, "当前 scope");
-  if(globalEl) globalEl.innerHTML = isGlobal ? "" : rulesListHTML(gst, "global", "global");
-  if(hintEl){
-    hintEl.textContent = isGlobal ? "当前就是 global scope。"
-      : "当前 scope 没有可用规则时，prompt 会回落读取 global 规则（不合并）。";
+  try{
+    const sc = scope || rulesScopeFor(card, runId, nm);
+    const st = RP_RULES.load(sc);
+    const isGlobal = String(sc) === "global" || String(sc) === "nd_rp_rules_v1::global";
+    const gst = isGlobal ? st : RP_RULES.load("global");
+    const metaEl = document.getElementById("rulesMeta");
+    const listEl = document.getElementById("rulesList");
+    const globalEl = document.getElementById("rulesGlobalList");
+    const hintEl = document.getElementById("rulesGlobalHint");
+    if(metaEl) metaEl.textContent = rulesMetaHTML(st, gst);
+    if(listEl) listEl.innerHTML = rulesListHTML(st, sc, "当前 scope");
+    if(globalEl) globalEl.innerHTML = isGlobal ? "" : rulesListHTML(gst, "global", "global");
+    if(hintEl){
+      hintEl.textContent = isGlobal ? "当前就是 global scope。"
+        : "当前 scope 没有可用规则时，prompt 会回落读取 global 规则（不合并）。";
+    }
+    const planScope = rulesPlansScopeFor(sc);
+    const charKey = rulesCharacterKeyForScope(sc);
+    let plans = [];
+    try{
+      if(typeof RP_RULES.loadPlans === "function") plans = RP_RULES.loadPlans(planScope) || [];
+    }catch(e){ plans = []; console.warn('[fusheng]', e && e.message || e); }
+    const plansEl = document.getElementById("rulesPlansList");
+    const planRulesEl = document.getElementById("rulesPlanRules");
+    const quickEl = document.getElementById("rulesQuickList");
+    if(plansEl) plansEl.innerHTML = rulesPlansHTML(plans, planScope, charKey);
+    if(planRulesEl) planRulesEl.innerHTML = rulesPlanRuleChoicesHTML(rulesAvailablePlanRules(st, gst));
+    if(quickEl) quickEl.innerHTML = rulesQuickHTML(st, sc);
+    return st;
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    return null;
   }
-  return st;
 }
 function rulesFieldValue(cardEl, name){
   if(!cardEl || typeof cardEl.querySelector !== "function") return null;
@@ -1264,6 +1394,174 @@ function rulesHandleListClick(ev, currentScope, runId, nm, card){
     rulesPanelMsg("已保存规则：" + list[idx].name);
   }
 }
+function rulesHandlePlanClick(ev, currentScope, runId, nm, card){
+  const btn = (ev && ev.target && typeof ev.target.closest === "function")
+    ? ev.target.closest("button[data-rules-plan-act]") : null;
+  if(!btn) return;
+  const id = String(btn.getAttribute("data-id") || "");
+  const act = String(btn.getAttribute("data-rules-plan-act") || "");
+  const sc = String(btn.getAttribute("data-scope") || currentScope || "");
+  if(!id || !sc || !act) return;
+  try{
+    const planScope = rulesPlansScopeFor(sc);
+    const plans = (RP_RULES.loadPlans(planScope) || []).slice();
+    const idx = plans.findIndex(x=>x && String(x.id || "") === id);
+    if(idx < 0){ rulesPanelMsg("资料方案不存在或已删除：" + id); return; }
+    const old = plans[idx];
+    const oldName = String(old.name || id);
+    if(act === "default"){
+      const next = RP_RULES.normalizePlan(Object.assign({}, old, {enabledByDefault: !old.enabledByDefault}));
+      plans[idx] = next;
+      RP_RULES.savePlans(planScope, plans);
+      rulesPanelRefresh(runId, nm, card, currentScope);
+      rulesPanelMsg((next.enabledByDefault ? "已设为默认方案：" : "已取消默认方案：") + String(next.name || id));
+      return;
+    }
+    if(act === "bind"){
+      const key = rulesCharacterKeyForScope(sc);
+      if(!key){ rulesPanelMsg("无法确定当前角色键，未绑定"); return; }
+      const bound = Array.isArray(old.boundCharacterKeys) ? old.boundCharacterKeys.map(x=>String(x)) : [];
+      const has = bound.indexOf(key) >= 0;
+      const nextBound = has ? bound.filter(x=>x !== key) : bound.concat([key]);
+      const next = RP_RULES.normalizePlan(Object.assign({}, old, {boundCharacterKeys: nextBound}));
+      plans[idx] = next;
+      RP_RULES.savePlans(planScope, plans);
+      rulesPanelRefresh(runId, nm, card, currentScope);
+      rulesPanelMsg((has ? "已解除绑定当前角色：" : "已绑定当前角色：") + String(next.name || id));
+      return;
+    }
+    if(act === "delete"){
+      if(btn.getAttribute("data-armed") !== "1"){
+        btn.setAttribute("data-armed", "1");
+        btn.textContent = "再点一次确认删除";
+        rulesPanelMsg("再次点击删除按钮确认删除资料方案：" + oldName);
+        return;
+      }
+      plans.splice(idx, 1);
+      RP_RULES.savePlans(planScope, plans);
+      rulesPanelRefresh(runId, nm, card, currentScope);
+      rulesPanelMsg("已删除资料方案：" + oldName);
+    }
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("操作资料方案失败：" + (e && e.message || e));
+  }
+}
+function rulesAddPlan(scope, runId, nm, card){
+  const nameEl = document.getElementById("rulesPlanName");
+  const defEl = document.getElementById("rulesPlanDefault");
+  const rulesEl = document.getElementById("rulesPlanRules");
+  const pname = nameEl ? String(nameEl.value || "").trim() : "";
+  if(!pname){ rulesPanelMsg("请填写资料方案名称"); return; }
+  const selected = [];
+  try{
+    if(rulesEl && typeof rulesEl.querySelectorAll === "function"){
+      Array.prototype.forEach.call(rulesEl.querySelectorAll('input[data-rule-plan-rule="1"]'), cb=>{
+        if(cb && cb.checked){
+          const rid = String(cb.value || "");
+          if(rid) selected.push(rid);
+        }
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    const planScope = rulesPlansScopeFor(scope);
+    let plan = RP_RULES.createPlan(pname, {
+      ruleIds: selected,
+      enabledByDefault: !!(defEl && defEl.checked)
+    });
+    plan = RP_RULES.normalizePlan(plan);
+    const plans = (RP_RULES.loadPlans(planScope) || []).slice();
+    plans.push(plan);
+    RP_RULES.savePlans(planScope, plans);
+    if(nameEl) nameEl.value = "";
+    if(defEl) defEl.checked = false;
+    if(rulesEl && typeof rulesEl.querySelectorAll === "function"){
+      Array.prototype.forEach.call(rulesEl.querySelectorAll('input[data-rule-plan-rule="1"]'), cb=>{
+        if(cb) cb.checked = false;
+      });
+    }
+    rulesPanelRefresh(runId, nm, card, scope);
+    rulesPanelMsg("已创建资料方案：" + String(plan.name || pname));
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("创建资料方案失败：" + (e && e.message || e));
+  }
+}
+function rulesHandleQuickChange(ev, currentScope, runId, nm, card){
+  const sel = (ev && ev.target && typeof ev.target.closest === "function")
+    ? ev.target.closest('select[data-rule-quick-field="mode"]') : null;
+  if(!sel) return;
+  const id = String(sel.getAttribute("data-id") || "");
+  const sc = String(sel.getAttribute("data-scope") || currentScope || "");
+  const mode = String(sel.value || "off");
+  if(!id || !sc) return;
+  try{
+    const st = RP_RULES.load(sc);
+    const next = RP_RULES.setInstructionMode(st, id, mode);
+    try{ next.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(sc, next);
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    const q = (Array.isArray(next.quickInstructions) ? next.quickInstructions : [])
+      .find(x=>x && String(x.id || "") === id);
+    const curMode = RP_RULES.instructionMode(next, id);
+    rulesPanelMsg("已更新快捷指令模式：" + String((q && q.name) || id) + " → " + rulesInstructionModeLabel(curMode));
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("更新快捷指令模式失败：" + (e && e.message || e));
+  }
+}
+function rulesHandleQuickClick(ev, currentScope, runId, nm, card){
+  const btn = (ev && ev.target && typeof ev.target.closest === "function")
+    ? ev.target.closest("button[data-rules-quick-act]") : null;
+  if(!btn) return;
+  const id = String(btn.getAttribute("data-id") || "");
+  const act = String(btn.getAttribute("data-rules-quick-act") || "");
+  const sc = String(btn.getAttribute("data-scope") || currentScope || "");
+  if(!id || !sc || act !== "delete") return;
+  try{
+    const st = RP_RULES.load(sc);
+    const list = Array.isArray(st.quickInstructions) ? st.quickInstructions.slice() : [];
+    const idx = list.findIndex(x=>x && String(x.id || "") === id);
+    if(idx < 0){ rulesPanelMsg("快捷指令不存在或已删除：" + id); return; }
+    const oldName = String(list[idx].name || id);
+    st.quickInstructions = list.filter(x=>!(x && String(x.id || "") === id));
+    st.pendingInstructionIds = (Array.isArray(st.pendingInstructionIds) ? st.pendingInstructionIds : [])
+      .filter(x=>String(x) !== id);
+    st.persistentInstructionIds = (Array.isArray(st.persistentInstructionIds) ? st.persistentInstructionIds : [])
+      .filter(x=>String(x) !== id);
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(sc, st);
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    rulesPanelMsg("已删除快捷指令：" + oldName);
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("删除快捷指令失败：" + (e && e.message || e));
+  }
+}
+function rulesAddQuickInstruction(scope, runId, nm, card){
+  const nameEl = document.getElementById("rulesQuickName");
+  const contentEl = document.getElementById("rulesQuickContent");
+  const qname = nameEl ? String(nameEl.value || "").trim() : "";
+  const qcontent = contentEl ? String(contentEl.value || "") : "";
+  if(!qname || !qcontent.trim()){ rulesPanelMsg("快捷指令名称和内容不能为空"); return; }
+  try{
+    const norm = RP_RULES.normalizeState({quickInstructions: [{name: qname, content: qcontent}]});
+    const q = norm.quickInstructions[0];
+    const st = RP_RULES.load(scope);
+    st.quickInstructions = Array.isArray(st.quickInstructions) ? st.quickInstructions.slice() : [];
+    st.quickInstructions.push(q);
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(scope, st);
+    if(nameEl) nameEl.value = "";
+    if(contentEl) contentEl.value = "";
+    rulesPanelRefresh(runId, nm, card, scope);
+    rulesPanelMsg("已添加快捷指令：" + String(q.name || qname));
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    rulesPanelMsg("添加快捷指令失败：" + (e && e.message || e));
+  }
+}
 function rulesPanelBind(runId, nm, card){
   if(typeof RP_RULES === "undefined" || !RP_RULES) return;
   const scope = rulesScopeFor(card, runId, nm);
@@ -1310,6 +1608,17 @@ function rulesPanelBind(runId, nm, card){
   if(listEl) listEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
   const globalEl = document.getElementById("rulesGlobalList");
   if(globalEl) globalEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
+  const plansEl = document.getElementById("rulesPlansList");
+  if(plansEl) plansEl.addEventListener("click", ev=>rulesHandlePlanClick(ev, scope, runId, nm, card));
+  const planAddBtn = document.getElementById("rulesPlanAdd");
+  if(planAddBtn) planAddBtn.addEventListener("click", ()=>rulesAddPlan(scope, runId, nm, card));
+  const quickEl = document.getElementById("rulesQuickList");
+  if(quickEl){
+    quickEl.addEventListener("click", ev=>rulesHandleQuickClick(ev, scope, runId, nm, card));
+    quickEl.addEventListener("change", ev=>rulesHandleQuickChange(ev, scope, runId, nm, card));
+  }
+  const quickAddBtn = document.getElementById("rulesQuickAdd");
+  if(quickAddBtn) quickAddBtn.addEventListener("click", ()=>rulesAddQuickInstruction(scope, runId, nm, card));
 }
 /* ============ 写作自检（RP_SELFCHECK 可选写作前自检：默认关闭，先 inline 单 API 内联） ============ */
 function selfcheckDefaultPreset(){
@@ -1642,7 +1951,28 @@ window.openCardArchive = (runId, nm)=>{
     + `<div class="field"><label><input id="rulesNewEnabled" type="checkbox" checked> 启用</label></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="rulesAdd" type="button">添加规则</button>`
-    + `</div><div class="hint" id="rulesMsg">规则纯本地保存；修改后即时写入当前 scope，prompt 立即生效。空名称或空内容不会保存。</div></div>`;
+    + `</div>`
+    + `<div class="rules-subhead">资料方案</div>`
+    + `<div class="hint">资料方案解析优先级：角色绑定 &gt; 默认方案 &gt; 总库规则（RP_RULES.resolveRules）；命中空方案（或全部规则停用）不回退总库。绑定键为当前角色键 runId::name，与 prompt 同一 characterKey；方案按当前 scope 保存。</div>`
+    + `<div id="rulesPlansList"></div>`
+    + `<div class="field" style="margin-top:8px"><label>新建方案 · 名称</label>`
+    + `<input id="rulesPlanName" type="text" maxlength="80" placeholder="例：阿茶专用资料" autocomplete="off"></div>`
+    + `<div class="field"><label>包含规则（当前 scope + global 汇总，按 id 去重）</label>`
+    + `<div id="rulesPlanRules" class="rules-plan-rules"></div></div>`
+    + `<div class="field"><label><input id="rulesPlanDefault" type="checkbox"> 设为默认方案</label></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="rulesPlanAdd" type="button">新建方案</button>`
+    + `</div>`
+    + `<div class="rules-subhead">快捷指令</div>`
+    + `<div class="hint">快捷指令模式：关闭 / 临时一轮 / 常开。临时一轮（once）在下一轮生成开始后被消耗（pendingInstructionIds）；本面板只管理，不写聊天记录，也不改发送消费逻辑。</div>`
+    + `<div id="rulesQuickList"></div>`
+    + `<div class="field" style="margin-top:8px"><label>新增快捷指令 · 名称</label>`
+    + `<input id="rulesQuickName" type="text" maxlength="80" placeholder="例：少写点心理描写" autocomplete="off"></div>`
+    + `<div class="field"><label>内容</label><textarea id="rulesQuickContent" rows="2" placeholder="写清这一轮要追加的指令…"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="rulesQuickAdd" type="button">添加快捷指令</button>`
+    + `</div>`
+    + `<div class="hint" id="rulesMsg">规则与方案纯本地保存；修改后即时写入当前 scope，prompt 立即生效。空名称或空内容不会保存。</div></div>`;
 
   /* 1h. 2026-12-18 写作自检：默认关闭；inline 模式在回复正文前输出 &lt;rp_check&gt; 并剥离记录 */
   h += `<h2 class="sec">写作自检</h2><div class="card" id="selfcheckPanel">`
