@@ -43,7 +43,9 @@ const who = m.role === "user" ? "我" : (CHAT.name || "TA");
 const st = RP_MEM.get(CHAT.runId, CHAT.name) || {};
 st.short = st.short || [];
 let nid = 1;
-st.short.forEach(x=>{ if(x.id >= nid) nid = x.id + 1; });
+/* M8: 短条目可能带 LLM 原样写入的字符串 id (memory.js:963), 直接 x.id+1 会变字符串拼接("9"+1="91");
+ * 另一份旧数据里可能混入 null/非对象条目, x.id 会抛 TypeError */
+st.short.forEach(x=>{ const idn = Number(x && x.id); if(Number.isFinite(idn) && idn >= nid) nid = idn + 1; });
 st.short.push({id: nid, time: "手动置顶", ts: Date.now(),
 fact: (who + "：" + String(m.content).replace(/<[^>]*>/g, "").slice(0, 120)),
 view: "", pin: true});

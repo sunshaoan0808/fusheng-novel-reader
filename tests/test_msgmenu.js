@@ -163,6 +163,16 @@ t("M4 配额失败有明确提示", m4Toasts.length >= 1);
 t("M4 配额失败不解锁成就", (ctx.__achvLog || []).indexOf("pin_1") < 0);
 t("M4 配额失败不触发nudge", (ctx.__nudgeLog || []).length === 0);
 
+// ---- M8: 坏条目不崩 + 字符串 id 数值化递增 (parseState3 保留 LLM 输出 id, www/rp/memory.js:963)
+store["nd_mem2_r1_林黛玉"] = JSON.stringify({short: [{id: "9", fact: "旧", pin: true}]});
+vm.runInContext("pinChatMsg(1)", ctx);
+let m8mem = JSON.parse(store["nd_mem2_r1_林黛玉"]);
+t("M8 字符串id新 Pin 数值化递增", m8mem.short[1].id === 10);
+store["nd_mem2_r1_林黛玉"] = JSON.stringify({short: [null, "x", {id: 2, fact: "ok", pin: true}]});
+let m8threw = false;
+try{ vm.runInContext("pinChatMsg(1)", ctx); }catch(e){ m8threw = true; }
+t("M8 坏短条目(null/字符串)不崩", !m8threw);
+
 // ---- renderChat 模板带长按绑定 ----
 const src = __appSource(WWW);
 t("模板有oncontextmenu", src.indexOf("oncontextmenu=\"event.preventDefault();msgMenu(${jq(idx)})") >= 0); /* P0-1: 已改 jq() 转义 */
