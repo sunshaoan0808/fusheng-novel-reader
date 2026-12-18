@@ -948,6 +948,7 @@ ${povChipsHTML()}
 <h3>聊天</h3>
 <button class="ditem" onclick="toggleDrawer(false);personaEditor('${jq(CHAT.runId)}','chat')">${icon("masks")} 我的人设（本次覆盖）</button>
 <button class="ditem" onclick="toggleDrawer(false);charDetail('${jq(CHAT.runId)}','${jq(CHAT.name)}')">${icon("user")} 角色详情</button>
+<button class="ditem" onclick="toggleDrawer(false);openBgmPanel()">🎵 背景音乐（按剧情选曲）</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 <button class="ditem" onclick="toggleDrawer(false);plotEditor()">${icon("book-open")} 剧情线</button>
 ${chapterEntryHTML(true)}
