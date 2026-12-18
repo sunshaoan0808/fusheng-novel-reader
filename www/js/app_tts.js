@@ -116,7 +116,7 @@ ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 await a.play();
 if(AUTOQ.gen !== gen){ try{ a.pause(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return; } /* play 承诺等待期被停：补一刀，不留野声 */
-}catch(e){ TTS_PLAY = null; rpToast("TTS 失败：" + e.message); }
+}catch(e){ if(AUTOQ.gen !== gen) return; TTS_PLAY = null; rpToast("TTS 失败：" + (e && e.message || e)); }
 return;
 }
 /* 无远端 TTS 配置: 用手机自带免费语音兜底（对标猫箱端侧语音参考） */
@@ -211,7 +211,7 @@ TTS_PLAY = {key: k, idx: idx, audio: a, local: false, startTs: Date.now(), estDu
 a.onended = ()=>{ const i = idx; ttsStop(); ttsPaintStopped(i); };
 a.ontimeupdate = ()=>{ if(TTS_PLAY && TTS_PLAY.key === k && a.duration){ TTS_PLAY.prog = a.currentTime / a.duration; ttsPaint(); } };
 ttsPaint(); ttsTickStart();
-a.play().catch(()=>{ ttsStop(); ttsPaintStopped(idx); });
+a.play().catch(()=>{ if(AUTOQ.gen !== gen2 || !TTS_PLAY || TTS_PLAY.audio !== a) return; ttsStop(); ttsPaintStopped(idx); });
 }).catch(()=>{});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }

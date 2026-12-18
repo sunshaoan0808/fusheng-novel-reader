@@ -197,6 +197,51 @@ vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
 }
 vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
 
+/* P2a 手动远端：旧请求失败时不得清掉已开始的新播放态/弹旧错 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  let rejA; stubTts(()=> new Promise((_, rej)=>{ rejA = rej; }));
+  const pA = vm.runInContext("ttsMsg(1)", ctx);
+  await flush();
+  vm.runInContext('ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const pB = vm.runInContext("ttsMsg(2)", ctx);
+  await flush(); await pB;
+  t("P2a setup 新播放已开始", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  const alertsN = alerts.length;
+  rejA(new Error("net down")); await pA; await flush();
+  t("P2a 旧请求失败不清掉新播放态", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  t("P2a 旧请求失败不弹旧错误", alerts.length === alertsN);
+  vm.runInContext("ttsStop()", ctx);
+}
+
+/* P2b 自动远端：旧 play() 拒绝不得掐掉已开始的新播放 */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  const savedAudio = ctx.Audio;
+  ctx.__playHandles = [];
+  vm.runInContext(`Audio = function(url){ this.src=url; this.__paused=false;
+    this.play=()=> new Promise((res,rej)=>{ __playHandles.push({audio:this,res,rej}); });
+    this.pause=()=>{ this.__paused=true; }; __audios.push(this); }`, ctx);
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:true}))", ctx);
+  stubTts(()=> Promise.resolve("blob:auto-stale"));
+  vm.runInContext("autoTtsMsg(3)", ctx);
+  await flush(); await flush();
+  t("P2b setup 自动播放等待中", ctx.__playHandles.length === 1 && vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(3)", ctx) === true);
+  vm.runInContext('ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const pB = vm.runInContext("ttsMsg(2)", ctx);
+  await flush();
+  t("P2b setup 新播放已接管", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  ctx.__playHandles[0].rej(new Error("play aborted")); await flush(); await flush();
+  t("P2b 旧 play 拒绝不掐新播放", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  if(ctx.__playHandles[1]) ctx.__playHandles[1].res();
+  await pB; await flush();
+  vm.runInContext("ttsStop()", ctx);
+  ctx.Audio = savedAudio;
+  vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();
