@@ -552,6 +552,189 @@ function outlinePanelBind(runId, nm, card){
     outlinePanelMsg("已回到第 " + cur + " 节点");
   };
 }
+/* ============ 事件账本 · 刻度（手动捕获/了结/滚周期，不调用 LLM） ============ */
+function ledgerScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_LEDGER !== "undefined" && RP_LEDGER &&
+           typeof RP_LEDGER.scopeKey === "function")
+          return RP_LEDGER.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LEDGER !== "undefined" && RP_LEDGER &&
+       typeof RP_LEDGER.scopeKey === "function")
+      return RP_LEDGER.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_ledger_v1::" + String(rid) + "::" + String(cname);
+}
+function ledgerToday(){
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      const t = CHAT.storyDate || (CHAT.temporal && CHAT.temporal.date) || CHAT.date;
+      if(t != null){
+        const s = String(t).trim();
+        if(s){
+          if(typeof RP_LEDGER !== "undefined" && RP_LEDGER &&
+             typeof RP_LEDGER.parseDate === "function"){
+            const p = RP_LEDGER.parseDate(s);
+            if(p) return p;
+          }
+          const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+          if(m){
+            const mo = +m[2], dd = +m[3];
+            return m[1] + "-" + (mo < 10 ? "0" + mo : mo) + "-" + (dd < 10 ? "0" + dd : dd);
+          }
+          return s;
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const d = new Date();
+  const pad = n => n < 10 ? "0" + n : String(n);
+  return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
+}
+function ledgerSortedActive(ledger){
+  if(typeof RP_LEDGER === "undefined" || !RP_LEDGER ||
+     typeof RP_LEDGER.activeItems !== "function") return [];
+  return RP_LEDGER.activeItems(ledger).slice().sort((a, b)=>{
+    const da = a && a.到期锚 ? String(a.到期锚) : "";
+    const db = b && b.到期锚 ? String(b.到期锚) : "";
+    if(da && db && da !== db) return da < db ? -1 : 1;
+    if(da && !db) return -1;
+    if(!da && db) return 1;
+    const ta = String((a && (a.updatedAt || a.createdAt)) || "");
+    const tb = String((b && (b.updatedAt || b.createdAt)) || "");
+    if(ta === tb) return 0;
+    return ta < tb ? 1 : -1;
+  });
+}
+function ledgerMetaHTML(ledger, today){
+  if(typeof RP_LEDGER === "undefined" || !RP_LEDGER) return "事件账本模块未加载";
+  const active = ledgerSortedActive(ledger);
+  if(!active.length) return "进行中 0 条";
+  let due = 0;
+  try{
+    const day = String(today || "");
+    active.forEach(it=>{
+      if(it && it.到期锚 && typeof RP_LEDGER.parseDate === "function" &&
+         typeof RP_LEDGER.diffDays === "function"){
+        if(RP_LEDGER.parseDate(it.到期锚) && day &&
+           RP_LEDGER.diffDays(day, it.到期锚) >= 0) due++;
+      }
+    });
+  }catch(e){ due = 0; }
+  return "进行中 " + active.length + " 条" + (due ? " · 已到期 " + due + " 条" : "");
+}
+function ledgerListHTML(ledger, today){
+  if(typeof RP_LEDGER === "undefined" || !RP_LEDGER)
+    return `<div class="empty">事件账本模块未加载</div>`;
+  const active = ledgerSortedActive(ledger);
+  if(!active.length)
+    return `<div class="empty">还没有进行中的事件<br><span style="font-size:calc(12px * var(--fs))">粘贴「事由|类型|牵扯|标签|现状」捕获行后点「解析并加入」。注入 prompt 的只有进行中的条目。</span></div>`;
+  return active.map(it=>{
+    const id = String((it && it.id) || "");
+    const type = String((it && it.类型) || "");
+    const cause = String((it && it.事由) || "");
+    const status = String((it && it.现状) || "");
+    const due = String((it && it.到期锚) || "");
+    const age = (typeof RP_LEDGER.ageDays === "function") ? RP_LEDGER.ageDays(it, today) : 0;
+    return `<div class="card">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(id)} <span class="badge">${esc(type)}</span></div>`
+      + `<div class="kvline"><b>事由</b>：${esc(cause)}</div>`
+      + `<div class="kvline"><b>现状</b>：${esc(status)}</div>`
+      + `<div class="meta">到期锚：${esc(due || "无")} · 已过 ${esc(String(age))} 天</div>`
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn ghost" type="button" data-ledger-act="close" data-id="${esc(id)}">了结</button>`
+      + `<button class="btn ghost" type="button" data-ledger-act="roll" data-id="${esc(id)}">滚周期</button>`
+      + `</div></div>`;
+  }).join("");
+}
+function ledgerPanelMsg(msg){
+  const el = document.getElementById("ledgerMsg");
+  if(el) el.textContent = msg || "";
+}
+function ledgerPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_LEDGER === "undefined" || !RP_LEDGER) return null;
+  const sc = scope || ledgerScopeFor(card, runId, nm);
+  const led = RP_LEDGER.load(sc);
+  const today = ledgerToday();
+  const metaEl = document.getElementById("ledgerMeta");
+  const listEl = document.getElementById("ledgerList");
+  if(metaEl) metaEl.textContent = ledgerMetaHTML(led, today);
+  if(listEl) listEl.innerHTML = ledgerListHTML(led, today);
+  return led;
+}
+function ledgerPanelBind(runId, nm, card){
+  if(typeof RP_LEDGER === "undefined" || !RP_LEDGER) return;
+  const scope = ledgerScopeFor(card, runId, nm);
+  const applyBtn = document.getElementById("ledgerApply");
+  if(applyBtn) applyBtn.addEventListener("click", ()=>{
+    const ta = document.getElementById("ledgerRaw");
+    const raw = ta ? ta.value : "";
+    let records = [];
+    try{ records = RP_LEDGER.parseCapture(raw); }catch(e){ records = []; }
+    if(!records || !records.length){
+      ledgerPanelMsg("解析失败：需为 事由|类型|牵扯|标签|现状 五栏，类型限 持续状态/约定待办/周期");
+      return;
+    }
+    const today = ledgerToday();
+    const led = RP_LEDGER.load(scope);
+    const before = ((led && Array.isArray(led.items)) ? led.items.length : 0);
+    const next = RP_LEDGER.applyCapture(led, records, {today: today});
+    RP_LEDGER.save(scope, next);
+    if(ta) ta.value = "";
+    ledgerPanelRefresh(runId, nm, card, scope);
+    const added = (((next && Array.isArray(next.items)) ? next.items.length : 0) - before);
+    ledgerPanelMsg(added > 0 ? "已加入 " + added + " 条" : "解析成功，但条目已存在或未新增");
+  });
+  const listEl = document.getElementById("ledgerList");
+  if(listEl) listEl.addEventListener("click", (ev)=>{
+    const btn = (ev && ev.target && typeof ev.target.closest === "function")
+      ? ev.target.closest("button[data-ledger-act]") : null;
+    if(!btn) return;
+    const id = String(btn.getAttribute("data-id") || "");
+    const act = String(btn.getAttribute("data-ledger-act") || "");
+    if(!id) return;
+    const today = ledgerToday();
+    const led = RP_LEDGER.load(scope);
+    const active = RP_LEDGER.activeItems(led) || [];
+    const item = active.find(x=>String((x && x.id) || "") === id);
+    if(!item){ ledgerPanelMsg("条目不存在或已了结：" + id); return; }
+    if(act === "roll"){
+      const hasCycle = item.周期长度 != null && Number(item.周期长度) > 0;
+      const hasAnchor = !!item.到期锚 && typeof RP_LEDGER.parseDate === "function" &&
+        !!RP_LEDGER.parseDate(item.到期锚);
+      if(!hasCycle || !hasAnchor){
+        ledgerPanelMsg("滚周期需要条目带周期长度与到期锚");
+        return;
+      }
+    }
+    const action = act === "close" ? "了结" : (act === "roll" ? "滚周期" : "");
+    if(!action) return;
+    const next = RP_LEDGER.applyJudge(led, {status: "ok",
+      changes: [{id: id, 现状: String(item.现状 || ""), 动作: action}]}, today);
+    RP_LEDGER.save(scope, next);
+    ledgerPanelRefresh(runId, nm, card, scope);
+    ledgerPanelMsg(action === "了结" ? ("已了结 " + id) : ("已滚周期 " + id));
+  });
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -640,6 +823,23 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn ghost" id="outlineAdvance" type="button">推进节点</button>`
     + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。</div></div>`;
 
+  /* 1e. 2026-12-18 事件账本 · 刻度：手动捕获/了结/滚周期，不调模型 */
+  let ledgerInit = null, ledgerTodayStr = "";
+  try{
+    if(typeof RP_LEDGER !== "undefined" && RP_LEDGER){
+      ledgerTodayStr = ledgerToday();
+      ledgerInit = RP_LEDGER.load(ledgerScopeFor(card, runId, nm));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">事件账本 · 刻度</h2><div class="card" id="ledgerPanel">`
+    + `<div class="meta" id="ledgerMeta">${esc(ledgerMetaHTML(ledgerInit, ledgerTodayStr))}</div>`
+    + `<div id="ledgerList">` + ledgerListHTML(ledgerInit, ledgerTodayStr) + `</div>`
+    + `<div class="field" style="margin-top:8px"><label>粘贴捕获行（事由|类型|牵扯|标签|现状）</label>`
+    + `<textarea id="ledgerRaw" rows="4" placeholder="事由|类型|牵扯|标签|现状&#10;例：茶馆欠账|约定待办|阿茶|账目|三日内结清"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="ledgerApply" type="button">解析并加入</button>`
+    + `</div><div class="hint" id="ledgerMsg">仅进行中的条目注入 prompt；蒸馏 run 无事件时为空。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -709,6 +909,7 @@ window.openCardArchive = (runId, nm)=>{
   h += `<div style="height:76px"></div>`;
   view.innerHTML = h;
   outlinePanelBind(runId, nm, card);
+  ledgerPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
