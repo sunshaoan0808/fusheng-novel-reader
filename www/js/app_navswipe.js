@@ -322,8 +322,17 @@ function velocity(g){
   return (last.x - first.x) / dt;
 }
 
-function onTouchEnd(){
+function onTouchEnd(e){
   if(!G) return;
+  /* 多指场景：本次 touchend 发生时若还有手指按住（changed 只是其中一指），
+   * 这不是横滑手势的结束，作废当前手势并回位，避免误触发切页。
+   * 剩余手指若继续滑，需抬起重新起手（保守让位，不跟第二指）。 */
+  if(e && e.touches && e.touches.length > 0){
+    var wasLocked = G.locked;
+    clearGesture();
+    if(wasLocked) snapBack();
+    return;
+  }
   var g = G;
   G = null;
   try{ if(doc.body && doc.body.classList) doc.body.classList.remove("nav-swiping"); }catch(e){ /* 无 body */ }

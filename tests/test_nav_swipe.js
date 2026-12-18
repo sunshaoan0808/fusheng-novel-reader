@@ -223,6 +223,19 @@ function resetGesture(){
   t("链路:斜纵向手势放行不锁定", N.state() === null, N.state());
   await settle(3);
 
+  /* F1 修复：多指场景——指A已锁定横滑，指B按下后指A抬起（touchend 时尚有手指按住），
+   * 这不是手势结束，不得切页；旧代码 onTouchEnd 不接 event，直接 commit → 本断言红。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  fireDoc("touchmove", touchEvt(180, 402));
+  t("F1前提:已锁定", !!(N.state() && N.state().locked === true), N.state());
+  fireDoc("touchstart", { touches: [{ clientX: 260, clientY: 300 }, { clientX: 180, clientY: 402 }], target: node(), cancelable: true, preventDefault(){} });
+  fireDoc("touchend", endEvt([{ clientX: 260, clientY: 300 }]));
+  await settle(8);
+  t("F1:仍有手指按住时 touchend 不切页", navCalls.length === 0, navCalls);
+  t("F1:中断后手势作废且位移归零", N.state() === null && (viewEl.style.transform === "" || viewEl.style.transform === "translate3d(0,0,0)"), { s: N.state(), tr: viewEl.style.transform });
+  t("F1:中断后可重新起手(animating 已释放)", (() => { fireDoc("touchstart", touchEvt(320, 400)); const ok = !!N.state(); fireDoc("touchcancel", {}); return ok === true && N.state() === null; })());
+
   console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })();
