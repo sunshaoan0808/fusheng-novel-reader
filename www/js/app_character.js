@@ -451,7 +451,60 @@ function loreRowsHTML(arr){
 </div></div>${n.content?`<div class="kvline">${esc(String(n.content).slice(0,220))}${String(n.content).length>220?"…":""}</div>`:""}</div>`;
   }).join("");
 }
-/* ============ 剧情大纲 · 面（手动导入/推进，不调用 LLM） ============ */
+/* ============ 剧情大纲 · 面（手动导入/推进 + AI 生成候选；候选不落盘） ============ */
+const OUTLINE_GEN_RECENT_N = 8;
+const OUTLINE_GEN_RECENT_MAX = 2000;
+let OUTLINE_GENERATING = false;
+let OUTLINE_CANDIDATE = false;
+/* 只有导入卡/自创卡允许生成面大纲；蒸馏 run（runId 既非 imported 也非 custom）禁用。 */
+function outlineGenAllowed(runId){
+  return runId === "imported" || runId === "custom";
+}
+function outlineGenToast(msg){
+  try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ outlinePanelMsg(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function outlineGenCfg(){
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function")
+      return LLM.resolve("assist") || {};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.config === "function")
+      return RP_LLM.config() || {};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof getCfg === "function") return getCfg() || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {};
+}
+/* 当前卡聊天的最近正文：优先沿用 RP_AIFILL._recentChatCtx（读现有聊天历史 helper），
+ * 失败再回落 getHistSafe / localStorage。取最近 8 条并截到约 2000 字，不写任何存储。 */
+function outlineRecentText(runId, nm){
+  const key = "nd_chat_" + String(runId == null ? "" : runId) + "_" + String(nm == null ? "" : nm);
+  try{
+    if(typeof RP_AIFILL !== "undefined" && RP_AIFILL && typeof RP_AIFILL._recentChatCtx === "function"){
+      const t = RP_AIFILL._recentChatCtx(OUTLINE_GEN_RECENT_N, key);
+      if(t) return String(t).slice(-OUTLINE_GEN_RECENT_MAX);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    let h = null;
+    if(typeof getHistSafe === "function") h = getHistSafe(key);
+    else if(typeof getHist === "function") h = getHist(key);
+    else if(typeof localStorage !== "undefined" && localStorage){
+      const raw = localStorage.getItem(key);
+      h = raw ? JSON.parse(raw) : [];
+    }
+    if(!Array.isArray(h)) return "";
+    const lines = h.filter(m => m && typeof m === "object" && String(m.content == null ? "" : m.content).trim())
+      .slice(-OUTLINE_GEN_RECENT_N)
+      .map(m => {
+        const who = m.role === "user" ? "我" : (m.name || nm || "TA");
+        return who + "：" + String(m.content == null ? "" : m.content).slice(0, 300);
+      });
+    return lines.join("\n").slice(-OUTLINE_GEN_RECENT_MAX);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
 function outlineScopeFor(card, runId, nm){
   const cname = (card && card.name) || nm || "";
   const rid = runId == null ? "imported" : runId;
@@ -527,6 +580,8 @@ function outlinePanelBind(runId, nm, card){
   const applyBtn = document.getElementById("outlineApply");
   const backBtn = document.getElementById("outlineBack");
   const advBtn = document.getElementById("outlineAdvance");
+  const genBtn = document.getElementById("outlineGen");
+  OUTLINE_CANDIDATE = false;
   if(applyBtn) applyBtn.onclick = ()=>{
     const ta = document.getElementById("outlineRaw");
     const saved = RP_OUTLINE.applyDraft(scope, ta ? ta.value : "");
@@ -534,9 +589,32 @@ function outlinePanelBind(runId, nm, card){
       outlinePanelMsg("解析失败：未找到 Beat 节点（需含 Beat: 时间|标题|类型|所属线|结果 与 Scene: 行）");
       return;
     }
+    OUTLINE_CANDIDATE = false;
+    try{ if(ta && ta.removeAttribute) ta.removeAttribute("data-candidate"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     outlinePanelRefresh(runId, nm, card, scope);
     outlinePanelMsg("已应用 " + saved.beats.length + " 个节点");
   };
+  if(genBtn){
+    const allowed = outlineGenAllowed(runId);
+    if(!allowed){
+      genBtn.disabled = true;
+      genBtn.onclick = null;
+      genBtn.title = "仅导入卡/自创卡可生成；蒸馏 run 不生成面大纲";
+    }else{
+      genBtn.disabled = false;
+      genBtn.title = "读取最近聊天生成候选大纲；先填入文本框，点「解析并应用」才保存";
+      genBtn.onclick = ()=>{
+        try{
+          const p = outlineGenerate(runId, nm, card);
+          if(p && typeof p.catch === "function")
+            p.catch(e => { outlinePanelMsg("生成失败：" + ((e && e.message) || e)); outlineGenToast("AI 生成大纲失败"); });
+        }catch(e){
+          outlinePanelMsg("生成失败：" + ((e && e.message) || e));
+          outlineGenToast("AI 生成大纲失败");
+        }
+      };
+    }
+  }
   if(advBtn) advBtn.onclick = ()=>{
     const cur = RP_OUTLINE.advance(scope);
     if(cur == null){ outlinePanelMsg("还没有可推进的大纲，请先解析并应用"); return; }
@@ -551,6 +629,83 @@ function outlinePanelBind(runId, nm, card){
     outlinePanelRefresh(runId, nm, card, scope);
     outlinePanelMsg("已回到第 " + cur + " 节点");
   };
+}
+/* AI 生成大纲：读取最近正文 → buildCreationPrompt → RP_NET.complete → parseOutline，
+ * 只把规范化候选填进 textarea（.value）并标「候选（未应用）」，绝不调用 applyDraft / 写存储；
+ * 用户点 #outlineApply 才走 applyDraft 落盘。 */
+async function outlineGenerate(runId, nm, card){
+  if(!outlineGenAllowed(runId)){
+    outlinePanelMsg("蒸馏 run 不支持生成面大纲（仅导入卡/自创卡可用）");
+    return false;
+  }
+  if(OUTLINE_GENERATING) return false;
+  const btn = document.getElementById("outlineGen");
+  const ta = document.getElementById("outlineRaw");
+  if(!btn || !ta) return false;
+  const cfg = outlineGenCfg();
+  if(!cfg.key || !cfg.base || !cfg.model){
+    try{
+      if(typeof llmNeedCfg === "function") llmNeedCfg("assist");
+      else outlineGenToast("还没设置小助手模型，请去设置补地址、Key 和模型");
+    }catch(e){ outlineGenToast("还没设置小助手模型，请去设置补地址、Key 和模型"); }
+    outlinePanelMsg("还没设置小助手模型，请去设置补地址、Key 和模型");
+    return false;
+  }
+  if(typeof RP_OUTLINE === "undefined" || !RP_OUTLINE
+     || typeof RP_OUTLINE.buildCreationPrompt !== "function"
+     || typeof RP_OUTLINE.parseOutline !== "function"
+     || typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+    outlinePanelMsg("生成失败：大纲或模型模块未加载");
+    outlineGenToast("AI 生成大纲失败：模块未加载");
+    return false;
+  }
+  const oldText = btn.textContent || "AI 生成大纲";
+  OUTLINE_GENERATING = true;
+  btn.disabled = true;
+  btn.textContent = "生成中…";
+  outlinePanelMsg("正在生成大纲候选…");
+  try{
+    const recent = outlineRecentText(runId, nm);
+    const prompt = RP_OUTLINE.buildCreationPrompt(card || {}, recent);
+    const messages = [{role: "user", content: prompt}];
+    const resp = await RP_NET.complete(
+      {base: cfg.base, key: cfg.key, model: cfg.model},
+      messages,
+      0.8, null, {maxTokens: 1600, tag: "outline_gen"});
+    const respText = String(resp == null ? "" : resp).trim();
+    if(!respText || respText === "(空回复)"){
+      outlinePanelMsg("生成失败：模型返回为空，请稍后重试");
+      outlineGenToast("AI 生成大纲失败：模型返回为空");
+      return false;
+    }
+    const beats = RP_OUTLINE.parseOutline(resp);
+    if(!beats || !beats.length){
+      outlinePanelMsg("生成失败：解析失败，模型未返回有效 Beat/Scene 节点");
+      outlineGenToast("AI 生成大纲失败：解析失败");
+      return false;
+    }
+    let normalized = "";
+    try{
+      if(typeof RP_OUTLINE.serializeOutline === "function")
+        normalized = RP_OUTLINE.serializeOutline(beats);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(!normalized) normalized = respText;
+    ta.value = normalized;
+    try{ if(ta.setAttribute) ta.setAttribute("data-candidate", "1"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    OUTLINE_CANDIDATE = true;
+    outlinePanelMsg("候选（未应用）：已生成 " + beats.length + " 个节点，检查修改后点「解析并应用」才会保存");
+    outlineGenToast("大纲候选已生成（未保存），点「解析并应用」才会写入");
+    return true;
+  }catch(e){
+    const msg = (e && e.message) ? String(e.message) : "未知错误";
+    outlinePanelMsg("生成失败：" + msg);
+    outlineGenToast("AI 生成大纲失败：" + msg);
+    return false;
+  }finally{
+    OUTLINE_GENERATING = false;
+    btn.disabled = !outlineGenAllowed(runId);
+    btn.textContent = oldText;
+  }
 }
 /* ============ 事件账本 · 刻度（手动捕获/了结/滚周期，不调用 LLM） ============ */
 function ledgerScopeFor(card, runId, nm){
@@ -997,9 +1152,10 @@ window.openCardArchive = (runId, nm)=>{
     + `<textarea id="outlineRaw" rows="5" placeholder="Beat: 时间|标题|类型|所属线|结果&#10;Scene: 场景…&#10;Subtext: …&#10;Think: …">${esc(outlineRaw)}</textarea></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="outlineApply" type="button">解析并应用</button>`
+    + `<button class="btn ghost" id="outlineGen" type="button"` + (outlineGenAllowed(runId) ? "" : " disabled") + ` title="` + (outlineGenAllowed(runId) ? "读取最近聊天生成候选大纲；先填入文本框，点「解析并应用」才保存" : "仅导入卡/自创卡可生成；蒸馏 run 不生成面大纲") + `">AI 生成大纲</button>`
     + `<button class="btn ghost" id="outlineBack" type="button">回到上一节点</button>`
     + `<button class="btn ghost" id="outlineAdvance" type="button">推进节点</button>`
-    + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。</div></div>`;
+    + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。AI 生成大纲仅导入卡/自创卡可用，候选先展示不保存。</div></div>`;
 
   /* 1e. 2026-12-18 事件账本 · 刻度：手动捕获/了结/滚周期，不调模型 */
   let ledgerInit = null, ledgerTodayStr = "";
