@@ -464,6 +464,35 @@ t("#6 已写的蓝图必须按原值回滚", prWrites.length === 2 && JSON.parse
 ctx.CHAT.mode = CHAT0.mode; ctx.CHAT.travId = undefined;
 delete ctx.RP_PLOTRUN; delete ctx.RP_TRAVERSE;
 
+/* ===== 打磨#7: 取消加载仍遗留「读档前自动备份」幽灵存档 =====
+ * 历史非空时备份先于确认弹窗写入(防确认期间进程被杀丢进度,既有测试
+ * snapshot written before confirmation 锁死该顺序)。但旧代码点「取消」直接
+ * return——备份永久留在列表:每取消一次多一条幽灵档,占 B7 上限把真实旧档
+ * 挤掉(数据丢失)、故事树被污染。修法:取消时撤销本次备份(best effort)。 */
+store["nd_saves_"+K] = JSON.stringify([
+  {id:47001,name:"真档A",ts:47001,parentId:null,history:[{role:"user",content:"a"}],mem:null,plot:null},
+  {id:47002,name:"真档B",ts:47002,parentId:null,history:[{role:"user",content:"b"}],mem:null,plot:null}]);
+store["nd_branchsrc"] = JSON.stringify({[K]:47002});
+E(`saveHist("${K}", [{role:"user",content:"当前进度"}])`);
+const histBefore7 = JSON.stringify(E(`getHist("${K}")`));
+confirmHook = ()=>false; /* 用户在加载确认点取消 */
+await E("loadSaveSlot(47001)");
+confirmHook = null;
+const g7 = E("getSaves()");
+t("#7 取消加载不留自动备份幽灵档(旧:多出一条)", g7.length === 2 && !g7.some(x=>String(x.name).indexOf("读档前自动备份") === 0));
+t("#7 取消加载聊天记录不动", JSON.stringify(E(`getHist("${K}")`)) === histBefore7);
+t("#7 取消加载分支源不改指向", String(E(`getBranchSrc()["${K}"]`)) === "47002");
+/* 护栏:确认加载时备份仍然保留(#2/#3 口径不回归) */
+store["nd_saves_"+K] = JSON.stringify([
+  {id:47101,name:"目标档",ts:47101,parentId:null,history:[{role:"user",content:"加载我"}],mem:null,plot:null},
+  {id:47102,name:"别的档",ts:47102,parentId:null,history:[{role:"user",content:"b"}],mem:null,plot:null}]);
+E(`saveHist("${K}", [{role:"user",content:"要备份的进度"}])`);
+confirmHook = ()=>true;
+await E("loadSaveSlot(47101)");
+confirmHook = null;
+const g7b = E("getSaves()");
+t("#7 确认加载仍保留自动备份(防矫枉过正)", g7b.length === 3 && !!g7b.find(x=>String(x.name).indexOf("读档前自动备份") === 0));
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }

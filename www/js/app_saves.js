@@ -724,7 +724,15 @@ const legacyWl = (CHAT.mode === "single" && s.single && !s.single.wl)
   : ((CHAT.mode === "traverse" && s.trav && !s.trav.wl)
   ? "<br>此旧存档未包含世界线状态快照（情绪/认知图/羁绊/生活痕迹），这些状态会保留当前值。" : "");
 const backupNote = backedUp ? "\n当前进度已自动备份，可在平行存档中恢复。" : "";
-if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${backupNote.replace(/\n/g, "<br>")}`, "加载"))) return;
+if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊天记录会被替换。${legacyNote}${legacyWl}${backupNote.replace(/\n/g, "<br>")}`, "加载"))){
+  /* 打磨#7: 取消即未发生加载,刚才写入的「读档前自动备份」是幽灵档——
+   * 留在列表会占 B7 上限挤掉真实旧档、污染故事树。取消时撤销(best effort)。 */
+  if(backupId != null){
+    try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return;
+}
 /* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
 const wlAbort = (msg)=>{
   if(backupId != null){
@@ -884,7 +892,10 @@ const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
 if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
 const ss = getSaves();
-const id = nextSaveId(ss); /* 打磨#2: 回溯分支档 id 防碰撞（口径不变） */
+/* 跨测试兼容: 外部 harness 按名单抽取函数,未必带 nextSaveId(如
+ * test_singlechat_rewind_state.js 的清单);缺函数时内联同口径递增防碰撞。 */
+const id = (typeof nextSaveId === "function") ? nextSaveId(ss)
+  : (function(){ let i = Date.now(); while(ss.some(x=>x && String(x.id)===String(i))) i++; return i; })();
 const nm = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const forkShot = (typeof wlSnippet === "function" ? wlSnippet(h[idx], 12) : "");
 const slot = {id: id, name: "回溯分支·" + (forkShot ? ("「" + forkShot + "」·") : "") + nm, ts: Date.now(),
