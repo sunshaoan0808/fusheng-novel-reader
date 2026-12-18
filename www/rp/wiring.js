@@ -409,7 +409,9 @@ var RP_WIRING = (function () {
       var raw = localStorage.getItem("nd_rp_selfcheck_cfg_v1");
       if (!raw) return false;
       var cfg = JSON.parse(raw);
-      return !!(cfg && typeof cfg === "object" && cfg.mode === "inline");
+      return !!(cfg && typeof cfg === "object" && !Array.isArray(cfg) &&
+        cfg.mode === "inline" && cfg.preset && typeof cfg.preset === "object" &&
+        !Array.isArray(cfg.preset) && Array.isArray(cfg.preset.questions));
     } catch (e) { return false; }
   }
   function cleanSelfcheckReply(rawText) {

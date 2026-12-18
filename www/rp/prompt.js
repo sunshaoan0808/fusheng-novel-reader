@@ -829,18 +829,18 @@ function normalizeCfg(raw){
   }
   if(!raw || typeof raw !== "object" || Array.isArray(raw))
     return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
+  if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
+     !Array.isArray(raw.preset.questions))
+    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
   var mode = raw.mode === "inline" ? "inline" : "off";
   var preset = _selfcheckDefaultPreset();
-  if(raw.preset && typeof raw.preset === "object" && !Array.isArray(raw.preset) &&
-     Array.isArray(raw.preset.questions)){
-    try{
-      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
-         typeof RP_SELFCHECK.normalizePreset === "function")
-        preset = RP_SELFCHECK.normalizePreset(raw.preset);
-      else
-        preset = raw.preset;
-    }catch(e){ preset = _selfcheckDefaultPreset(); }
-  }
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.normalizePreset === "function")
+      preset = RP_SELFCHECK.normalizePreset(raw.preset);
+    else
+      preset = raw.preset;
+  }catch(e){ return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""}; }
   return {mode: mode, preset: preset,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
 }

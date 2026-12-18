@@ -1326,18 +1326,18 @@ function selfcheckNormalizeCfg(raw){
   }
   if(!raw || typeof raw !== "object" || Array.isArray(raw))
     return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
+  if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
+     !Array.isArray(raw.preset.questions))
+    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
   const mode = raw.mode === "inline" ? "inline" : "off";
   let preset = selfcheckDefaultPreset();
-  if(raw.preset && typeof raw.preset === "object" && !Array.isArray(raw.preset) &&
-     Array.isArray(raw.preset.questions)){
-    try{
-      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
-         typeof RP_SELFCHECK.normalizePreset === "function")
-        preset = RP_SELFCHECK.normalizePreset(raw.preset);
-      else
-        preset = raw.preset;
-    }catch(e){ preset = selfcheckDefaultPreset(); }
-  }
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.normalizePreset === "function")
+      preset = RP_SELFCHECK.normalizePreset(raw.preset);
+    else
+      preset = raw.preset;
+  }catch(e){ return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""}; }
   return {mode: mode, preset: preset,
     updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
 }
