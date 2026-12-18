@@ -3137,6 +3137,7 @@ body.has-bgm-mini #tobottom{ bottom:calc(var(--chatbar-fixed-h,116px) + env(safe
 .op5-card{ margin-top:8px; }
 .op5-sum{ cursor:pointer; font-size:calc(13px * var(--fs)); color:var(--gold-soft); }
 .op5-text{ white-space:pre-wrap; word-break:break-word; line-height:1.7; }
+.op5-edit-text{ width:100%; box-sizing:border-box; min-height:120px; margin-top:6px; padding:8px 10px; border:1px solid var(--line); border-radius:var(--r-s); background:var(--card2); color:var(--ink); font:inherit; line-height:1.7; white-space:pre-wrap; word-break:break-word; resize:vertical; }
 .op5-bad{ color:var(--red); font-size:calc(11px * var(--fs)); }
 .op5-invalid{ margin:4px 0 6px; }
 .op5-refine{ margin-top:6px; }

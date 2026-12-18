@@ -4422,6 +4422,8 @@ function openings5CandsHTML(cards, opts){
   const o = (opts && typeof opts === "object") ? opts : {};
   const busyIdx = Number(o.busyIdx || 0);
   const notes = (o.notes && typeof o.notes === "object") ? o.notes : {};
+  const editingIdx = Number(o.editingIdx || 0);
+  const editingDraft = String(o.editingDraft == null ? "" : o.editingDraft);
   if(!list.length) return "";
   let out = `<div class="meta">五幕候选：共 ${esc(String(list.length))} 篇 · 合格项才可「采用」，未采用不会保存</div>`;
   out += list.map(c=>{
@@ -4431,9 +4433,21 @@ function openings5CandsHTML(cards, opts){
     const title = String((c && c.title) || "");
     const error = String((c && c.error) || "未通过校验");
     const badge = valid ? "" : `<div class="hint warn op5-invalid">第 ${esc(String(idx))} 篇校验未通过：${esc(error)}</div>`;
+    const editing = valid && editingIdx === idx;
+    const bodyHTML = editing
+      ? `<textarea class="op5-edit-text" data-op5-edit-text="${esc(String(idx))}" maxlength="4000" rows="6">${esc(editingDraft)}</textarea>`
+        + `<div class="btnrow" style="margin-top:6px">`
+        + `<button class="btn" type="button" data-op5-act="edit-save" data-op5-idx="${esc(String(idx))}">保存修改</button>`
+        + `<button class="btn ghost" type="button" data-op5-act="edit-cancel" data-op5-idx="${esc(String(idx))}">取消</button>`
+        + `</div>`
+      : `<div class="kvline op5-text">${esc(text)}</div>`;
     const adoptBtn = valid
       ? `<button class="btn" type="button" data-op5-act="adopt" data-op5-idx="${esc(String(idx))}">采用</button>`
+        + `<button class="btn ghost" type="button" data-op5-act="adopt-chat" data-op5-idx="${esc(String(idx))}">采用并开聊</button>`
       : `<button class="btn ghost" type="button" disabled>不可采用</button>`;
+    const editBtn = valid && !editing
+      ? `<button class="btn ghost" type="button" data-op5-act="edit" data-op5-idx="${esc(String(idx))}">编辑</button>`
+      : "";
     const note = String(notes[idx] || "");
     const busy = busyIdx === idx;
     const busyLabel = busy ? "细化中…" : "细化这篇";
@@ -4448,9 +4462,10 @@ function openings5CandsHTML(cards, opts){
     return `<details class="card op5-card" open>`
       + `<summary class="op5-sum">第 ${esc(String(idx))} 篇 · ${esc(title || "未命名")}${valid ? "" : ' · <span class="op5-bad">校验未通过</span>'}</summary>`
       + badge
-      + `<div class="kvline op5-text">${esc(text)}</div>`
+      + bodyHTML
       + `<div class="btnrow" style="margin-top:6px">`
       + adoptBtn
+      + editBtn
       + `</div>`
       + refineBox
       + `</details>`;
@@ -4528,6 +4543,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
   let genAt = "";
   let busy = false;
   let refiningIdx = 0;
+  let editingIdx = 0;
+  let editingDraft = "";
   const overlay = document.createElement("div");
   overlay.id = "op5Modal";
   overlay.className = "viewer op5-viewer";
@@ -4577,7 +4594,9 @@ window.openOpenings5Studio = (runId, name, card)=>{
     if(candEl)
       candEl.innerHTML = openings5CandsHTML(fiveCards, {
         notes: refineNotes,
-        busyIdx: busy ? refiningIdx : 0
+        busyIdx: busy ? refiningIdx : 0,
+        editingIdx: editingIdx,
+        editingDraft: editingDraft
       });
   };
   const refreshLocal = ()=>{
@@ -4585,6 +4604,45 @@ window.openOpenings5Studio = (runId, name, card)=>{
     try{ st = RP_OPENINGS5.load(scope); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); st = null; }
     if(localEl) localEl.innerHTML = openings5LocalHTML(st);
+  };
+  const readEditValue = (idx)=>{
+    try{
+      if(candEl && typeof candEl.querySelector === "function"){
+        const ta = candEl.querySelector('[data-op5-edit-text="' + String(idx) + '"]');
+        if(ta && typeof ta.value === "string") return String(ta.value).slice(0, 4000);
+      }
+    }catch(e){}
+    return String(editingDraft == null ? "" : editingDraft).slice(0, 4000);
+  };
+  const setCandidateText = (idx, value)=>{
+    const nextText = String(value == null ? "" : value).slice(0, 4000);
+    let updated = null;
+    const nextCards = [];
+    for(let ci = 0; ci < fiveCards.length; ci++){
+      const c = fiveCards[ci];
+      if(c && Number(c.idx) === Number(idx) && c.valid === true){
+        const copy = {};
+        for(const ck in c){
+          if(Object.prototype.hasOwnProperty.call(c, ck)) copy[ck] = c[ck];
+        }
+        copy.text = nextText;
+        nextCards.push(copy);
+        updated = copy;
+      }else{
+        nextCards.push(c);
+      }
+    }
+    if(updated) fiveCards = nextCards;
+    return updated;
+  };
+  const applyEditDraft = (idx)=>{
+    if(editingIdx !== idx) return true;
+    const value = readEditValue(idx);
+    if(!String(value).trim()) return false;
+    if(!setCandidateText(idx, value)) return false;
+    editingIdx = 0;
+    editingDraft = "";
+    return true;
   };
   const close = ()=>{
     try{
@@ -4684,6 +4742,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
         const cards = RP_OPENINGS5.parseFive(reply);
         fiveCards = cards;
         refineNotes = {};
+        editingIdx = 0;
+        editingDraft = "";
         genAt = new Date().toISOString();
         const okCount = RP_OPENINGS5.validFive(cards).length;
         renderFive();
@@ -4708,6 +4768,143 @@ window.openOpenings5Studio = (runId, name, card)=>{
     });
   }
   if(candEl){
+    candEl.addEventListener("click", (ev)=>{
+      try{
+        const target = ev && ev.target;
+        const editBtn = (target && typeof target.closest === "function")
+          ? target.closest('[data-op5-act="edit"], [data-op5-act="edit-save"], [data-op5-act="edit-cancel"]') : null;
+        if(!editBtn || typeof editBtn.getAttribute !== "function") return;
+        if(busy) return;
+        const act = String(editBtn.getAttribute("data-op5-act") || "");
+        const idx = parseInt(String(editBtn.getAttribute("data-op5-idx") || ""), 10);
+        if(!idx) return;
+        if(act === "edit"){
+          let targetCard = null;
+          for(let ei = 0; ei < fiveCards.length; ei++){
+            const c = fiveCards[ei];
+            if(c && Number(c.idx) === idx){ targetCard = c; break; }
+          }
+          if(!targetCard || targetCard.valid !== true || !String(targetCard.text || "").trim()){
+            op5Msg("无法编辑：该篇未通过校验或候选已失效");
+            return;
+          }
+          editingIdx = idx;
+          editingDraft = String(targetCard.text || "").slice(0, 4000);
+          renderFive();
+          try{
+            const ta = (candEl && typeof candEl.querySelector === "function")
+              ? candEl.querySelector('[data-op5-edit-text="' + String(idx) + '"]') : null;
+            if(ta && typeof ta.focus === "function") ta.focus();
+          }catch(e){}
+          op5Msg("正在编辑第 " + idx + " 篇：保存后只改当前候选，采用时才写入本地开场");
+          return;
+        }
+        if(act === "edit-save"){
+          if(editingIdx !== idx) return;
+          if(!applyEditDraft(idx)){ op5Msg("保存修改失败：正文不能为空"); return; }
+          renderFive();
+          op5Msg("已保存修改（仅当前候选，尚未写入本地开场；点「采用」或「采用并开聊」才会保存）");
+          return;
+        }
+        if(act === "edit-cancel"){
+          editingIdx = 0;
+          editingDraft = "";
+          renderFive();
+          op5Msg("已取消修改");
+        }
+      }catch(e){
+        console.warn('[fusheng]', e && e.message || e);
+        op5Msg("编辑失败：" + ((e && e.message) || e || "未知错误"));
+      }
+    });
+    candEl.addEventListener("click", async (ev)=>{
+      const target = ev && ev.target;
+      const adoptChatBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-op5-act="adopt-chat"]') : null;
+      if(!adoptChatBtn || typeof adoptChatBtn.getAttribute !== "function") return;
+      if(busy) return;
+      const idx = parseInt(String(adoptChatBtn.getAttribute("data-op5-idx") || ""), 10);
+      try{
+        const wasEditing = editingIdx === idx;
+        if(!applyEditDraft(idx)){
+          op5Msg("采用并开聊失败：正文不能为空，请先保存或取消修改");
+          return;
+        }
+        if(wasEditing) renderFive();
+        let picked = null;
+        try{
+          const okList = RP_OPENINGS5.validFive(fiveCards);
+          for(let i = 0; i < okList.length; i++){
+            const c = okList[i];
+            if(c && Number(c.idx) === idx && c.valid === true && String(c.text || "").trim()){
+              picked = c;
+              break;
+            }
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); picked = null; }
+        if(!picked || !String(picked.text || "").trim()){
+          op5Msg("采用并开聊失败：该篇未通过校验或候选已失效，请重新生成");
+          return;
+        }
+        const savedText = String(picked.text || "").trim();
+        try{
+          const at = genAt || new Date().toISOString();
+          const next = RP_OPENINGS5.addItem(RP_OPENINGS5.load(scope), {
+            title: picked.title || "",
+            label: picked.title || "自创开场",
+            text: savedText,
+            at: at
+          });
+          RP_OPENINGS5.save(scope, next);
+        }catch(e){
+          op5Msg("采用并开聊失败：" + ((e && e.message) || e || "未知错误"));
+          return;
+        }
+        refreshLocal();
+        op5Msg("已采用并保存为本地自创开场，正在打开聊天…");
+        try{
+          if(typeof DETAIL !== "undefined" && DETAIL &&
+             String(DETAIL.runId) === String(runId) && String(DETAIL.name) === String(name) &&
+             typeof renderDetail === "function"){
+            renderDetail();
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        let openIdx = -1;
+        try{
+          if(typeof cardOpenings === "function"){
+            const list = cardOpenings(runId, name);
+            for(let oi = 0; oi < list.length; oi++){
+              const it = list[oi];
+              const itText = (it && typeof it === "object")
+                ? String(it.text == null ? "" : it.text).trim()
+                : String(it == null ? "" : it).trim();
+              if(itText === savedText){ openIdx = oi; break; }
+            }
+          }
+        }catch(e){
+          console.warn('[fusheng]', e && e.message || e);
+          openIdx = -1;
+        }
+        if(openIdx < 0){
+          op5Msg("已保存，请从开场列表打开");
+          return;
+        }
+        close();
+        try{
+          if(typeof chatWithOpening === "function"){
+            await chatWithOpening(runId, name, openIdx);
+          }else{
+            try{ if(typeof uiMessage === "function") uiMessage("已保存", "无法自动打开聊天，请从开场列表打开。"); }catch(e){}
+          }
+        }catch(e){
+          console.warn('[fusheng]', e && e.message || e);
+          try{ if(typeof uiMessage === "function") uiMessage("已保存", "自动打开聊天失败，请从开场列表打开。"); }catch(e2){}
+        }
+      }catch(e){
+        console.warn('[fusheng]', e && e.message || e);
+        op5Msg("采用并开聊失败：" + ((e && e.message) || e || "未知错误"));
+      }
+    });
     candEl.addEventListener("click", async (ev)=>{
       const target = ev && ev.target;
       const adoptBtn = (target && typeof target.closest === "function")
@@ -4716,6 +4913,13 @@ window.openOpenings5Studio = (runId, name, card)=>{
       if(busy) return;
       if(typeof adoptBtn.getAttribute !== "function") return;
       const idx = parseInt(String(adoptBtn.getAttribute("data-op5-idx") || ""), 10);
+      if(editingIdx === idx){
+        if(!applyEditDraft(idx)){
+          op5Msg("采用失败：正文不能为空，请先保存或取消修改");
+          return;
+        }
+        renderFive();
+      }
       let picked = null;
       try{
         const okList = RP_OPENINGS5.validFive(fiveCards);
@@ -4766,6 +4970,13 @@ window.openOpenings5Studio = (runId, name, card)=>{
          typeof RP_OPENINGS5.refineCandidate !== "function") return;
       if(typeof refineBtn.getAttribute !== "function") return;
       const idx = parseInt(String(refineBtn.getAttribute("data-op5-idx") || ""), 10);
+      if(editingIdx === idx){
+        if(!applyEditDraft(idx)){
+          op5Msg("细化失败：正文不能为空，请先保存或取消修改");
+          return;
+        }
+        renderFive();
+      }
       let targetCard = null;
       for(let i = 0; i < fiveCards.length; i++){
         const c = fiveCards[i];
@@ -4819,6 +5030,12 @@ window.openOpenings5Studio = (runId, name, card)=>{
     });
     candEl.addEventListener("input", (ev)=>{
       const target = ev && ev.target;
+      const editArea = (target && typeof target.closest === "function")
+        ? target.closest("[data-op5-edit-text]") : null;
+      if(editArea && typeof editArea.value === "string"){
+        editingDraft = String(editArea.value).slice(0, 4000);
+        return;
+      }
       const noteInput = (target && typeof target.closest === "function")
         ? target.closest("[data-op5-note]") : null;
       if(!noteInput || typeof noteInput.getAttribute !== "function") return;
