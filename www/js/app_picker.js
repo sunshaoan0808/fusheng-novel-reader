@@ -8,17 +8,23 @@ function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.rand
 function albumRailHTML(){
 let albums = [];
 try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-let h = `<h2 class="sec">💿 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
+const fileIn = `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
+if(!albums.length){
+return `<div class="album-compact"><span class="album-compact-t">${icon("books",14)} 我的专辑</span>`
++ `<span class="album-compact-acts"><button type="button" class="btn ghost sm" onclick="albumCreate()">＋新建</button>`
++ `<button type="button" class="btn ghost sm" onclick="document.getElementById('albumFile').click()">导入</button></span></div>` + fileIn;
+}
+let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn ghost sm" style="margin-left:4px" onclick="albumCreate()">＋新建</button>`
 + `<button class="btn ghost sm" style="margin-left:4px" onclick="document.getElementById('albumFile').click()">导入</button></h2>`;
-h += `<input type="file" id="albumFile" accept=".json" style="display:none" onchange="albumImportFile(this)">`;
+h += fileIn;
 h += `<div class="rail">`;
 h += albums.map(a=>{
-const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : "💿";
+const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 + `<div class="avatar">${cover}</div><div class="rn">${esc(a.name)}</div>`
 + `<div class="rk">${a.cards.length} 张</div></div>`;
 }).join("");
-h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk"> </div></div>`;
+h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk">&nbsp;</div></div>`;
 return h + `</div>`;
 }
 window.albumCreate = async ()=>{
@@ -34,7 +40,7 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
-titleEl.textContent = "💿 " + alb.name;
+titleEl.textContent = alb.name;
 subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
 let grid = "";
 if(alb.cards.length){

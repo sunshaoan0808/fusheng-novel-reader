@@ -613,3 +613,37 @@ body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
   letter-spacing:.04em;
   opacity:.85;
 }
+
+/* ===== Top10 #1: .btn.sm 与聊天未配模型提示条分栏 ===== */
+.hint.hint-cta{
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  border:1px solid var(--gold-a30); border-radius:var(--r-s);
+  padding:10px 12px; background:color-mix(in srgb, var(--card) 78%, transparent);
+  line-height:1.55;
+}
+.hint.hint-cta .hint-txt{ flex:1; min-width:0; }
+.btn.sm{
+  position:relative; flex:none; display:inline-flex; align-items:center; justify-content:center; gap:4px;
+  padding:5px 12px; font-size:calc(12px * var(--fs)); line-height:1.4;
+  border-radius:var(--r-full);
+  background:var(--gold-a12); border:1px solid var(--gold-a50); color:var(--gold-soft);
+}
+/* 视觉紧凑 ~28px，透明伪元素维持 44px 触控热区 */
+.btn.sm::after{ content:""; position:absolute; inset:-8px -4px; border-radius:var(--r-full); }
+
+/* ===== Top10 #2: 选角页紧凑专辑栏与线性图标对齐 ===== */
+.album-compact{
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding:6px 0; margin:6px 0 2px; border-bottom:1px solid var(--line-soft);
+}
+.album-compact-t{
+  display:inline-flex; align-items:center; gap:6px;
+  font-family:var(--serif); font-size:calc(14px * var(--fs)); color:var(--gold-soft); letter-spacing:.08em;
+}
+.album-compact-t .ic{ color:var(--gold); vertical-align:0; }
+.album-compact-acts{ display:inline-flex; align-items:center; gap:8px; }
+.sec .ic{ color:var(--gold); vertical-align:-2px; margin-right:4px; }
+.dailystrip .ds{ display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.dailystrip .ds .ic{ color:var(--gold); vertical-align:0; }
+.apibanner > span:first-child{ display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.apibanner .ic{ color:var(--gold); vertical-align:0; flex:none; }

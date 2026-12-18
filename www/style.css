@@ -1411,7 +1411,7 @@ button.charcard-hit:active{transform:none !important;}
 /* 触控目标 ≥44px：原来 padding:6px 0 + 12px 字，盒高约 28px。
    ops 是一行 flex:1 的按钮，min-width 生效后仍可能挤到卡片宽度上限，补 flex-wrap 兜底。 */
 .charbody .ops{display:flex; gap:6px; margin-top:8px; position:relative; z-index:var(--z-float); flex-wrap:wrap;}
-.charbody .ops button{flex:1; font-size:calc(12px * var(--fs)); padding:6px 0; border-radius:var(--r-xs);
+.charbody .ops button{flex:1; font-size:calc(12px * var(--fs)); padding:6px 0; border-radius:var(--r-full);
   border:1px solid var(--line); background:var(--gold-a08); color:var(--ink-dim); cursor:pointer;
   min-width:44px; min-height:44px;}
 .charbody .ops button.go{background:var(--grad-gold); color:var(--on-grad-gold);

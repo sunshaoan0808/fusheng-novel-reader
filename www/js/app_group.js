@@ -207,7 +207,7 @@ subEl.textContent = "";
 const cs = allChars();
 /* 未配 API Key 时的瘦横幅（跳过新手引导的用户在这里被接住） */
 let keyBanner = "";
-try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings','api')"><span>⚠️ 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(!(getCfg().key)) keyBanner = `<div class="apibanner" onclick="setNav('settings','api')"><span>${icon("settings",15)} 还没配置 API Key，配好才能开始聊天</span><span class="ab-go">去设置 ›</span></div>`; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!cs.length){
 view.innerHTML = `<div class="empty"><span class="big">${icon("masks",44)}</span>还没有角色<br><span style="font-size:calc(12px * var(--fs))">去「创作 · 写卡」创建你的第一个角色</span><br><button class="btn" style="margin-top:10px" onclick="setNav('writer')">去写卡</button></div>`;
 return;
@@ -226,12 +226,12 @@ const list = active ? cs.filter(c=>charTagsOf(c.runId, c.name).indexOf(active) >
 const _impCnt = (allChars() || []).filter(c => c.runId === "imported").length;
 const groupEntry = _impCnt >= 2
   ? `<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="importedGroupPicker()">${icon("users")} 与其它导入卡组队 · ${_impCnt} 张</button></div>`
-  : `<div class="hint hint-tight" style="margin:0 0 10px">导入卡还不满 2 张，暂时组不了群（导入 1 张就能开）。</div>`;
+  : "";
 view.innerHTML = keyBanner + dailyStripHTML() + groupEntry +
-(recent.length ? railHTML("🕘 最近玩过", recent) : "")
-+ (favs.length ? railHTML("⭐ 我的收藏", favs) : "")
+(recent.length ? railHTML(`${icon("clock",15)} 最近玩过`, recent) : "")
++ (favs.length ? railHTML(`${icon("star",15)} 我的收藏`, favs) : "")
 + albumRailHTML()
-+ railHTML(`🎲 换一批看看 <button class="btn ghost sm" style="margin-left:4px" onclick="event.stopPropagation();showChatPicker()">↻</button>`, shuffled)
++ railHTML(`${icon("dice",15)} 换一批看看 <button class="btn ghost sm" style="margin-left:4px" onclick="event.stopPropagation();showChatPicker()">↻</button>`, shuffled)
 + `<div class="pickdivider" aria-hidden="true"></div>`
 + chipsHTML(counts, active, cs.length)
 + `<h2 class="sec">全部角色 · ${list.length}</h2>`

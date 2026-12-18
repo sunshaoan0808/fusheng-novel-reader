@@ -887,7 +887,7 @@ ${avatarHTML(CHAT.runId, CHAT.name)}
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
 <div class="chatwrap">
-${!cfg.key?`<div class="hint" style="margin:8px 12px 0">还没设置对话模型。<button type="button" class="btn ghost sm" style="margin-left:6px" onclick="quickCfgOpen({from:'chat'})">就地配置</button> 配完接着聊，Key 只存在你手机上。</div>`:""}
+${!cfg.key?`<div class="hint hint-cta" style="margin:8px 12px 0"><span class="hint-txt">还没设置对话模型，配完接着聊，Key 只存在你手机上。</span><button type="button" class="btn ghost sm" onclick="quickCfgOpen({from:'chat'})">就地配置</button></div>`:""}
 <div id="ctxbar"></div>
 <div id="chatsearch"></div>
 <div id="chatlog" aria-label="聊天记录"></div>
