@@ -5,17 +5,21 @@
 /* ---------- 角色画像 ---------- */
 /* 角色的画像：卡自带 img/avatar（导入卡、写卡）优先，否则查内置 CHARIMG。
    own=卡自带（多为头像式构图，可直接裁成小头像）。 */
-function charPortrait(runId, name){
+function _charCardAndNovel(runId, name){
   let card = null;
   try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const own = card && (card.img || card.avatar);
-  if(own) return {url: String(own), own: true};
   let novel = (card && card.novel) || "";
   try{
     if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
     if(!novel){ const c = (allChars() || []).find(x => x.name === name && (!runId || x.runId === runId)) ||
                           (allChars() || []).find(x => x.name === name); if(c) novel = c.novel; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {card, novel};
+}
+function charPortrait(runId, name){
+  const {card, novel} = _charCardAndNovel(runId, name);
+  const own = card && (card.img || card.avatar);
+  if(own) return {url: String(own), own: true};
   let url = "";
   try{ url = charImg(novel, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return url ? {url: url, own: false} : null;
@@ -24,23 +28,21 @@ function charPortrait(runId, name){
 function charAvatarUrl(runId, name){
   try{
     const m = window.CHARAVATAR || {};
-    let card = null;
-    try{ if(typeof RP !== "undefined" && RP.findCard) card = RP.findCard(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    let novel = (card && card.novel) || "";
-    if(!novel){ const r = (INDEX || []).find(x => x.run_id === runId); if(r) novel = r.novel; }
-    if(!novel){ const c = (allChars() || []).find(x => x.name === name && (!runId || x.runId === runId)) ||
-                          (allChars() || []).find(x => x.name === name); if(c) novel = c.novel; }
+    const {novel} = _charCardAndNovel(runId, name);
     return m[(novel || "") + "|" + (name || "")] || "";
   }catch(e){ return ""; }
 }
 /* 小头像：卡自带图优先，其次内置方形头像（data/avatars），都没有才回落印章式首字。
    （内置整幅插画不直接裁小图：人在画里只占一角，24px 只剩一团线，所以另备头像图。） */
 function chatAvatarHTML(runId, name, cls){
-  const p = name ? charPortrait(runId, name) : null;
   const ch = esc(String(name || "?")[0]);
+  if(!name) return `<span class="mav ${cls || ""}" aria-hidden="true">${ch}</span>`;
+  const {card, novel} = _charCardAndNovel(runId, name);
+  const own = card && (card.img || card.avatar);
   /* PF-3: 有固有尺寸（22×22，CSS 同值）才不抖动；lazy 让不可见消息的头像先不下载 */
-  if(p && p.own) return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(p.url)}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`;
-  const av = name ? charAvatarUrl(runId, name) : "";
+  if(own) return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(String(own))}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`;
+  const m = window.CHARAVATAR || {};
+  const av = m[(novel || "") + "|" + name] || "";
   if(av) return `<span class="mav ${cls || ""}" aria-hidden="true"><img src="${esc(av)}" alt="" width="22" height="22" loading="lazy" decoding="async" onerror="this.remove()">${ch}</span>`;
   return `<span class="mav ${cls || ""}" aria-hidden="true">${ch}</span>`;
 }

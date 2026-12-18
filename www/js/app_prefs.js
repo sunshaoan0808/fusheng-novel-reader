@@ -185,20 +185,51 @@ window.setSegDefaultUI = (id)=>{
 try{ localStorage.setItem("nd_seg_default_v1", id === "dlg" ? "dlg" : "nar"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 refreshSegDefaultBox();
 };
-/* 字体组切换（内置开源字体，rp/theme.js RP_FONT；预览用该组标题字体渲染） */
+/* 字体组切换（内置开源字体，rp/theme.js RP_FONT；非当前字体预览在进入视口附近再触发 @font-face 加载，避免首屏解码 10MB+ WOFF2） */
+function observeFontPreviews(root){
+try{
+const host = root || document.getElementById("fontcardsbox");
+if(!host || !host.querySelectorAll) return;
+const nodes = host.querySelectorAll(".fprev[data-font-family]");
+if(!nodes.length) return;
+const reveal = (el)=>{
+  const ff = el.getAttribute("data-font-family");
+  if(ff){ el.style.fontFamily = ff; el.removeAttribute("data-font-family"); }
+};
+if(typeof IntersectionObserver === "function"){
+  const io = new IntersectionObserver((entries)=>{
+    for(let i = 0; i < entries.length; i++){
+      if(entries[i].isIntersecting){
+        reveal(entries[i].target);
+        io.unobserve(entries[i].target);
+      }
+    }
+  }, { rootMargin: "120px 0px" });
+  for(let i = 0; i < nodes.length; i++) io.observe(nodes[i]);
+}else{
+  for(let i = 0; i < nodes.length; i++) reveal(nodes[i]);
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.observeFontPreviews = observeFontPreviews;
 window.setFontUI = (id)=>{
 try{ if(typeof RP_FONT !== "undefined") RP_FONT.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const box = document.getElementById("fontcardsbox");
-if(box) box.innerHTML = fontCardsHTML(); else showSettings();
+if(box){ box.innerHTML = fontCardsHTML(); observeFontPreviews(box); } else showSettings();
 };
 function fontCardsHTML(){
 try{
 if(typeof RP_FONT === "undefined") return "";
 const cur = RP_FONT.get();
-return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>`
+return `<div class="themerow" style="margin-top:8px">` + RP_FONT.SETS.map(f=>{
+const ff = f.serif.replace(/"/g,"'");
+const eager = (cur === f.id || f.id === "default");
+const fAttr = eager ? `style="font-family:${ff}"` : `data-font-family="${esc(ff)}"`;
+return `
 <div class="themecard${cur===f.id?" on":""}" onclick="setFontUI('${jq(f.id)}')">
-<div class="fprev" style="font-family:${f.serif.replace(/"/g,"'")}">浮生夜话</div>
-<div class="tname">${esc(f.name)}</div><div class="tdesc">${esc(f.desc)}</div></div>`).join("") + `</div>`;
+<div class="fprev" ${fAttr}>浮生夜话</div>
+<div class="tname">${esc(f.name)}</div><div class="tdesc">${esc(f.desc)}</div></div>`;
+}).join("") + `</div>`;
 }catch(e){ return ""; }
 }
 /* ============ 字号缩放（P0-28：--fs 文本倍率） ============
