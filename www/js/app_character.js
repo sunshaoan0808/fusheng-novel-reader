@@ -2828,11 +2828,8 @@ function theaterPanelBind(runId, nm, card){
     const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
     if(count === 5){
       /* 五幕一次生成（RP_THEATER.FIVE_COUNT = 5）：单次调用产出 5 篇，逐篇校验但不因单篇坏丢全部；
-       * 五幕模式不解析 fsstage-data（face 开关只对旧单候选/多候选生效）。 */
-      const msgsFive = RP_THEATER.buildFiveMessages(text, contextText, {
-        style: style,
-        direction: theaterDirection
-      });
+       * 五幕模式不解析交互面数据（交互面开关只对旧单候选/多候选生效）。 */
+      const msgsFive = RP_THEATER.buildFiveMessages(text, contextText, {style: style, direction: theaterDirection});
       if(!msgsFive || !msgsFive.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
       if(isReroll){
         theaterFive = [];
@@ -3052,7 +3049,6 @@ function theaterPanelBind(runId, nm, card){
           theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
           return;
         }
-        theaterAutoBgm(theaterScopeFor(card, runId, nm), picked.content);
         theaterCandPrompt = "";
         theaterCandAt = "";
         theaterFive = [];
@@ -3075,68 +3071,6 @@ function theaterPanelBind(runId, nm, card){
         if(!idx || !theaterFive.length) return;
         theaterRefineOpen = (theaterRefineOpen === idx) ? 0 : idx;
         renderFive(theaterFive);
-        return;
-      }
-      const refineGoBtn = (target && typeof target.closest === "function")
-        ? target.closest('[data-theater-act="refine-go"]') : null;
-      if(refineGoBtn){
-        if(THEATER_SENDING) return;
-        if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
-           typeof RP_THEATER.buildRefineMessages !== "function" ||
-           typeof RP_THEATER.parseRefined !== "function" ||
-           typeof RP_THEATER.refineCandidate !== "function") return;
-        if(typeof refineGoBtn.getAttribute !== "function") return;
-        const idx = parseInt(String(refineGoBtn.getAttribute("data-theater-idx") || ""), 10);
-        let targetCard = null;
-        for(let i = 0; i < theaterFive.length; i++){
-          const c = theaterFive[i];
-          if(c && Number(c.idx) === idx && String(c.content || "").trim()){
-            targetCard = c;
-            break;
-          }
-        }
-        if(!targetCard){
-          theaterPanelMsg("细化失败：该篇没有可细化的正文");
-          return;
-        }
-        const note = String(theaterRefineNotes[idx] || "").trim();
-        let refineMsgs = null;
-        try{ refineMsgs = RP_THEATER.buildRefineMessages(targetCard.content, note); }
-        catch(e){ console.warn('[fusheng]', e && e.message || e); refineMsgs = null; }
-        if(!refineMsgs || !refineMsgs.length){
-          theaterPanelMsg("细化失败：该篇没有可细化的正文");
-          return;
-        }
-        THEATER_SENDING = true;
-        theaterRefineBusy = idx;
-        if(sendBtn){
-          sendBtn.disabled = true;
-          sendBtn.textContent = "细化中…";
-        }
-        if(rerollBtn) rerollBtn.disabled = true;
-        if(candSel) candSel.disabled = true;
-        renderFive(theaterFive);
-        theaterPanelMsg("正在细化第 " + idx + " 篇…");
-        try{
-          const replyRefine = await RP_NET.complete(cfg, refineMsgs, 0.8, null, {maxTokens:1500});
-          const cleaned = RP_THEATER.parseRefined(replyRefine);
-          theaterFive = RP_THEATER.refineCandidate(theaterFive, idx, cleaned);
-          delete theaterRefineNotes[idx];
-          theaterRefineOpen = 0;
-          renderFive(theaterFive);
-          theaterPanelMsg("已细化第 " + idx + " 篇（未自动保存，点「采用这版」保存）");
-        }catch(e){
-          theaterPanelMsg("细化失败：" + ((e && e.message) || e || "未知错误"));
-        }finally{
-          THEATER_SENDING = false;
-          theaterRefineBusy = 0;
-          if(sendBtn){
-            sendBtn.disabled = false;
-            sendBtn.textContent = "生成小剧场";
-          }
-          if(candSel) candSel.disabled = false;
-          renderFive(theaterFive);
-        }
         return;
       }
       const btn = (target && typeof target.closest === "function")
@@ -3176,6 +3110,70 @@ function theaterPanelBind(runId, nm, card){
       if(styleEl) styleEl.value = "";
       theaterPanelRefresh(runId, nm, card, scope);
       theaterPanelMsg("已采用并保存在本聊的小剧场列表（独立番外，不写入主线）");
+    });
+    candEl.addEventListener("click", async (ev)=>{
+      const target = ev && ev.target;
+      const refineGoBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="refine-go"]') : null;
+      if(!refineGoBtn) return;
+      if(THEATER_SENDING) return;
+      if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
+         typeof RP_THEATER.buildRefineMessages !== "function" ||
+         typeof RP_THEATER.parseRefined !== "function" ||
+         typeof RP_THEATER.refineCandidate !== "function") return;
+      if(typeof refineGoBtn.getAttribute !== "function") return;
+      const idx = parseInt(String(refineGoBtn.getAttribute("data-theater-idx") || ""), 10);
+      let targetCard = null;
+      for(let i = 0; i < theaterFive.length; i++){
+        const c = theaterFive[i];
+        if(c && Number(c.idx) === idx && String(c.content || "").trim()){
+          targetCard = c;
+          break;
+        }
+      }
+      if(!targetCard){
+        theaterPanelMsg("细化失败：该篇没有可细化的正文");
+        return;
+      }
+      const note = String(theaterRefineNotes[idx] || "").trim();
+      let refineMsgs = null;
+      try{ refineMsgs = RP_THEATER.buildRefineMessages(targetCard.content, note); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); refineMsgs = null; }
+      if(!refineMsgs || !refineMsgs.length){
+        theaterPanelMsg("细化失败：该篇没有可细化的正文");
+        return;
+      }
+      THEATER_SENDING = true;
+      theaterRefineBusy = idx;
+      if(sendBtn){
+        sendBtn.disabled = true;
+        sendBtn.textContent = "细化中…";
+      }
+      if(rerollBtn) rerollBtn.disabled = true;
+      if(candSel) candSel.disabled = true;
+      renderFive(theaterFive);
+      theaterPanelMsg("正在细化第 " + idx + " 篇…");
+      try{
+        const replyRefine = await RP_NET.complete(cfg, refineMsgs, 0.8, null, {maxTokens:1500});
+        const cleaned = RP_THEATER.parseRefined(replyRefine);
+        theaterFive = RP_THEATER.refineCandidate(theaterFive, idx, cleaned);
+        delete theaterRefineNotes[idx];
+        theaterRefineOpen = 0;
+        renderFive(theaterFive);
+        theaterPanelMsg("已细化第 " + idx + " 篇（未自动保存，点「采用这版」保存）");
+      }catch(e){
+        theaterPanelMsg("细化失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        THEATER_SENDING = false;
+        theaterRefineBusy = 0;
+        if(sendBtn){
+          sendBtn.disabled = false;
+          sendBtn.textContent = "生成小剧场";
+        }
+        if(candSel) candSel.disabled = false;
+        renderFive(theaterFive);
+      }
+      return;
     });
     candEl.addEventListener("input", (ev)=>{
       const target = ev && ev.target;

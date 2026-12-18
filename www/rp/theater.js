@@ -236,12 +236,22 @@
 
   /* ---------- 五幕一次生成：纯函数 ---------- */
   function _directionText(direction){
+    if(direction && typeof direction === "object"){
+      var oid = _trim(direction.id), olabel = _trim(direction.label), ohint = _trim(direction.hint);
+      for(var oi = 0; oi < DIRECTIONS.length; oi++){
+        var od = DIRECTIONS[oi];
+        if((oid && oid === od.id) || (olabel && olabel === od.label))
+          return od.label + "（" + od.id + "）：" + od.hint;
+      }
+      if(ohint) return (olabel || oid || "自定义") + "：" + _truncate(ohint, 160);
+      direction = olabel || oid || "";
+    }
     var raw = _trim(direction);
     if(!raw) return "";
     for(var i = 0; i < DIRECTIONS.length; i++){
       var d = DIRECTIONS[i];
       if(raw === d.id || raw === d.label)
-        return d.label + "：" + d.hint;
+        return d.label + "（" + d.id + "）：" + d.hint;
     }
     return _truncate(raw, 200);
   }
@@ -351,7 +361,7 @@
           continue;
         }
         if(Object.prototype.hasOwnProperty.call(seen, norm)){
-          item.error = "与第 " + seen[norm] + " 篇内容重复";
+          item.error = "与第 " + seen[norm] + " 篇内容重复（duplicate）";
           out.push(item);
           continue;
         }
@@ -421,7 +431,7 @@
       }
       for(var i = 0; i < 4; i++){
         var before = s;
-        s = s.replace(/^(?:好的[，,。！!\s]*)?(?:以下是|下面是)[^\n：:]{0,30}[：:]\s*/, "");
+        s = s.replace(/^(?:好的[，,。！!\s]*)?(?:以下是|下面是|这是)[^\n：:]{0,30}[：:]\s*/, "");
         s = s.replace(/^(?:细化后的正文|细化正文|细化结果|正文|输出)[：:]\s*/, "");
         s = _trim(s);
         if(s === before) break;
