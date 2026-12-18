@@ -409,16 +409,25 @@ window.doGouhuaImport = ()=>{
 const p = GOUHUA_PENDING; if(!p) return;
 const loreEntries = RP_GOUHUA.toLoreEntries(p.pkg);
 const chatEntries = RP_GOUHUA.toChatEntries(p.pkg);
-if(loreEntries.length && CHAT.runId){
-const a = getLore(CHAT.runId);
-loreEntries.forEach(e=>a.push(e));
-saveLore(CHAT.runId, a);
-}
+/* F7: 与 F5 同型——旧代码不看 saveHist 落盘结果, 配额满写入失败仍报「已导入」
+ * 并清 pending(断掉重试); 且先写世界书后写聊天, 失败重试会把世界书条目重复
+ * 追加。修后: 先写聊天, 失败即中止(世界书零写入、pending 保留供清理后重试),
+ * 成功后再写世界书。saveLore 自吞错误只弹自己的 toast, 失败信号本模块拿不到,
+ * 属跨模块契约不在本项扩面。 */
 if(chatEntries.length){
 const k = chatHistKey();
 let _gh = null;
 try{ _gh = getHist(k); }catch(e){ rpToast("聊天记录读取失败，导入已中止"); return; }
-saveHist(k, _gh.concat(chatEntries));
+const ghs = saveHist(k, _gh.concat(chatEntries));
+if(ghs && ghs.ok === false){
+  rpToast("导入未能保存：聊天记录写入失败（存储空间可能已满），可清理后重试");
+  return;
+}
+}
+if(loreEntries.length && CHAT.runId){
+const a = getLore(CHAT.runId);
+loreEntries.forEach(e=>a.push(e));
+saveLore(CHAT.runId, a);
 }
 GOUHUA_PENDING = null;
 rpToast(`已导入构画数据：世界书 ${loreEntries.length} 条，聊天 ${chatEntries.length} 条`);

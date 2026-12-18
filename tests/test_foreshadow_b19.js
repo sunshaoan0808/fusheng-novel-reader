@@ -348,6 +348,42 @@ async function main(){
   t("F6 构画导入读失败有反馈", vmEval(c, "window.__toastsF6.join('|')").indexOf("文件读取失败") >= 0,
       vmEval(c, "window.__toastsF6.join('|')"));
 
+  /* ---------- 12. F7 doGouhuaImport 不看 saveHist 落盘结果 (2026-12 打磨) ----------
+   * 现象: 与 F5 同型——聊天写入失败(配额满)时仍 toast「已导入构画数据」并清
+   *       GOUHUA_PENDING(断掉重试); 且旧代码先写世界书再写聊天, 失败重试会
+   *       把世界书条目重复追加一遍。
+   * 修后: 先写聊天, 失败即中止(报失败/保留 pending/世界书零写入), 成功后再写世界书。 */
+  vmEval(c, `CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';
+    localStorage.setItem(chatHistKey(), JSON.stringify([]));
+    RP_GOUHUA = { parsePortable: function(){ return { ok: true, pkg: { version: 1 } }; },
+      summarize: function(){ return []; },
+      toLoreEntries: function(){ return [{keys:['构画线'],content:'线条目',enabled:true}]; },
+      toChatEntries: function(){ return [{role:'user',content:'构画间话',ts:1769500000000}]; } };
+    GOUHUA_PENDING = {pkg:{version:1}, file:'g.json'};
+    window.__toastsF7 = []; rpToast = function(m){ window.__toastsF7.push(String(m)); };`);
+  const loreKeysBefore = vmEval(c, "Object.keys(window.__store).filter(function(k){return k.indexOf('nd_lore_')===0;}).sort().join(',')");
+  vmEval(c, `(function(){ var _ls = localStorage; localStorage = {
+      getItem: function(k){ return _ls.getItem(k); },
+      setItem: function(k, v){ if(k === chatHistKey()){ var e = new Error("quota"); e.code = 22; throw e; } _ls.setItem(k, v); },
+      removeItem: function(k){ _ls.removeItem(k); },
+      key: function(i){ return _ls.key(i); } }; })();`);
+  vmEval(c, "doGouhuaImport();");
+  const f7Toasts = vmEval(c, "window.__toastsF7.join('|')");
+  t("F7 聊天落盘失败不谎报「已导入」", f7Toasts.indexOf("已导入") < 0, f7Toasts);
+  t("F7 落盘失败有明确失败提示", f7Toasts.indexOf("导入未能保存") >= 0, f7Toasts);
+  t("F7 失败后保留待导入数据可重试", vmEval(c, "!!GOUHUA_PENDING") === true);
+  t("F7 落盘失败时世界书零写入(重试不双写)",
+      vmEval(c, "Object.keys(window.__store).filter(function(k){return k.indexOf('nd_lore_')===0;}).sort().join(',')") === loreKeysBefore);
+  vmEval(c, "localStorage = window.__origLS; window.__toastsF7 = [];");
+  vmEval(c, "doGouhuaImport();");
+  const f7Toasts2 = vmEval(c, "window.__toastsF7.join('|')");
+  t("F7 恢复可写后重试成功(聊天1条+世界书1条不翻倍+报数)",
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 1 &&
+      vmEval(c, "!!GOUHUA_PENDING") === false &&
+      f7Toasts2.indexOf("已导入构画数据：世界书 1 条，聊天 1 条") >= 0 &&
+      vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()") === 1,
+      f7Toasts2 + " | loreN=" + vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()"));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
