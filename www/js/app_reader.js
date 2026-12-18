@@ -5,6 +5,55 @@
 let RD = {bookId: null, title: "", data: null, ch: 0, back: null};
 let __rdScrollBound = false;
 let __rdActive = false; /* 阅读器打开中才允许滚动保存进度；退出后其它页面滚动不得覆写 */
+let __rdAutoBgmLastKey = "";
+
+/* 阅读/原著共读自动配乐（仅无曲目时）：清理书名/章名/正文，截取前 800 字，不把全本塞进事件。 */
+function readerAutoBgmText(raw){
+  let s = String(raw == null ? "" : raw);
+  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ");
+  s = s.replace(/<script\b[^>]*>[\s\S]*$/gi, " ");
+  s = s.replace(/<\/(?:script|style)\s*>/gi, " ");
+  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  return s.slice(0, 800);
+}
+function readerAutoBgmFingerprint(s){
+  let h = 5381;
+  for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + ":" + s.length;
+}
+function readerAutoBgm(text, chapterKey){
+  try{
+    if(typeof RP_BGM_AUTO === "undefined" || !RP_BGM_AUTO) return false;
+    if(typeof RP_BGM === "undefined" || !RP_BGM) return false;
+    if(!(typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+         typeof CustomEvent === "function")) return false;
+    let cfg = null;
+    if(typeof RP_BGM_AUTO.loadAutoCfg === "function"){
+      cfg = RP_BGM_AUTO.loadAutoCfg();
+      if(cfg && cfg.enabled === false) return false;
+    }
+    if(typeof RP_BGM.loadState === "function" && typeof RP_BGM.currentTrack === "function"){
+      const cur = RP_BGM.currentTrack(RP_BGM.loadState());
+      if(cur && (cur.id || cur.title)) return false;
+    }
+    if(typeof RP_BGM_AUTO.isLocked === "function" && RP_BGM_AUTO.isLocked("reader_auto")) return false;
+    const clean = readerAutoBgmText(text);
+    if(!clean) return false;
+    const key = String(chapterKey == null ? "" : chapterKey) + "|" + readerAutoBgmFingerprint(clean);
+    if(key === __rdAutoBgmLastKey) return false;
+    window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+      detail: {scope: "reader_auto", fallback: true, text: clean}
+    }));
+    __rdAutoBgmLastKey = key;
+    return true;
+  }catch(e){
+    try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){}
+    return false;
+  }
+}
+window.readerAutoBgm = readerAutoBgm;
 
 /* 编码自适应解码：先按 UTF-8 严格解码，失败回退 GB18030（覆盖 GBK）。
  * 写死 utf-8 读 GBK 文件必乱码，且乱码后分章正则命中不了、整本退化成硬切块。 */
@@ -211,6 +260,10 @@ function rdRenderChapter(ratio){
   else { __rdLandSeq++; window.scrollTo(0, 0); }
   rdChromeSync();
   rdChromeShow();
+  try{
+    const autoText = (RD.title || "") + "\n" + (ch.t || "") + "\n" + String(ch.x || "").slice(0, 800);
+    readerAutoBgm(autoText, "reader:" + String(RD.bookId || "") + ":" + String(RD.ch));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.rdGo = (i)=>{
   if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;
