@@ -45,17 +45,21 @@ function fire(el, type, ev) {
   (el._listeners[type] || []).forEach((fn) => fn(ev));
 }
 
-function boot(initialLS, noMainnav) {
+function boot(initialLS, noMainnav, failAdd) {
   const ls = new Map(Object.entries(initialLS || {}));
   const docEl = makeEl("html");
   const mainnav = noMainnav ? null : makeEl("nav", {});
   const els = mainnav ? { mainnav } : {};
-  const docListeners = {};
+  const docListeners = {}, boundCalls = [];
   const document = {
     readyState: "complete",
     documentElement: docEl,
     body: makeEl("body"),
-    addEventListener: (type, fn) => { (docListeners[type] = docListeners[type] || []).push(fn); },
+    addEventListener: (type, fn, opt) => {
+      if(failAdd && failAdd(type, opt)) throw new Error("addEvent failed");
+      boundCalls.push(type);
+      (docListeners[type] = docListeners[type] || []).push(fn);
+    },
     getElementById: (id) => els[id] || null,
     elementFromPoint: (x, y) => docEl._hit || docEl,
     createElement: () => makeEl("div"),
@@ -91,7 +95,7 @@ function boot(initialLS, noMainnav) {
   ctx.rpToast = (m) => ctx.toasts.push(m);
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(WWW, "js", "app_diag.js"), "utf8"), ctx, { filename: "js/app_diag.js" });
-  return { ctx, D: ctx.RP_DIAG, mainnav, els, ls, docListeners, docEl,
+  return { ctx, D: ctx.RP_DIAG, mainnav, els, ls, docListeners, docEl, boundCalls,
     fireDoc: (type, ev) => (docListeners[type] || []).forEach((fn) => fn(ev)) };
 }
 
@@ -223,6 +227,47 @@ function boot(initialLS, noMainnav) {
   const nTs = (mainnav._listeners.touchstart || []).length;
   const nTe = (mainnav._listeners.touchend || []).length;
   t("R23 重复开关不在同一底栏上叠加监听(无长按重复记录源)", nTs === 1 && nTe === 1, { nTs, nTe });
+}
+
+/* ---------- 导出字段缺失/touchcancel/循环 opt/绑定回退 打磨 ---------- */
+{
+  const { D, fireDoc } = boot();
+  D.setEnabled(true);
+  fireDoc("click", { clientX: 100, clientY: 200, pageX: 100, pageY: 260, detail: 1, target: makeEl("button", {}) });
+  const ln = D.text().split("\n").find((l) => / click\s/.test(l));
+  t("R24 click 导出含真实 page 坐标(pageX,pageY)", !!ln && /page=\(100,260\)/.test(ln), ln);
+  D.record("click", { x: 1, y: 2, target: "a", hit: "b", detail: 2, nav: "chat" });
+  const ln2 = D.text().split("\n").filter((l) => / click\s/.test(l)).pop();
+  t("R25 click 缺 page 字段时导出不出现 page=(undefined,undefined)", !!ln2 && !/undefined/.test(ln2), ln2);
+}
+{
+  const { D, mainnav } = boot();
+  D.setEnabled(true);
+  const f1 = touch(10, 720, 1);
+  fire(mainnav, "touchstart", { touches: [f1], changedTouches: [f1], target: mainnav });
+  fire(mainnav, "touchcancel", { touches: [], changedTouches: [f1] });
+  const ln = D.text().split("\n").find((l) => / navhold\s/.test(l));
+  t("R26 touchcancel 的 navhold 导出含 cancelled 且不泄漏 undefined 字段", !!ln && /cancelled/.test(ln) && !/undefined/.test(ln), ln);
+}
+{
+  const { D } = boot();
+  D.setEnabled(true);
+  const cyclic = {}; cyclic.self = cyclic;
+  D.nav("chat", "world", 7, cyclic);
+  let threw = null;
+  try { D.text(); } catch(e) { threw = e; }
+  const ln = D.text().split("\n").find((l) => / nav\s/.test(l));
+  t("R27 nav 的 opt 循环引用不拖垮整行导出(from/to 仍在)", threw === null && !!ln && /chat → world/.test(ln) && !/格式化失败/.test(ln), [threw && threw.message, ln]);
+}
+{
+  let failed = false;
+  const { D, boundCalls } = boot(null, true, (type, opt) => {
+    if(type === "touchend" && opt !== true && !failed){ failed = true; return true; }
+    return false;
+  });
+  D.setEnabled(true);
+  const cnt = (ty) => boundCalls.filter((x) => x === ty).length;
+  t("R28 监听 options 抛错回退时每个文档事件仍恰好绑定 1 次(不重复叠加)", cnt("touchstart") === 1 && cnt("touchend") === 1 && cnt("click") === 1, boundCalls);
 }
 
 console.log(`\n[test_diag] pass=${pass} fail=${fail}`);
