@@ -323,9 +323,12 @@ function onTouchMove(e){
   G.move = move;
 }
 
-function velocity(g){
+function velocity(g, endT){
   if(!g.samples || g.samples.length < 2) return 0;
   var first = g.samples[0], last = g.samples[g.samples.length - 1];
+  /* 采样只在 touchmove 追加：末次移动后按住停顿再松手，旧高速不算轻扫。 */
+  var tEnd = typeof endT === "number" ? endT : g.t;
+  if(tEnd - last.t > 120) return 0;
   var dt = last.t - first.t;
   if(dt <= 0) return 0;
   return (last.x - first.x) / dt;
@@ -352,7 +355,7 @@ function onTouchEnd(e){
   if(!isRootPage()){ snapBack(); return; }
   var dx = g.x - g.x0;
   var width = v.clientWidth || root.innerWidth || 360;
-  var dir = decide(dx, velocity(g), width);
+  var dir = decide(dx, velocity(g, now()), width);
   var target = dir ? adjacent(getNav(), dir) : null;
   if(target) commit(g, dir, target, width);
   else snapBack();
