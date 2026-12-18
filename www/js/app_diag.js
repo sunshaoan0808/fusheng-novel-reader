@@ -47,6 +47,8 @@ function desc(el){
       var ov = owner.getAttribute(isNav ? "data-nav" : "data-tab") || "";
       if(ov) s += "^[" + (isNav ? "data-nav" : "data-tab") + "=" + ov + "]";
     }
+    /* 单条尺寸封顶：意外超长（长 class / 长 data 值）截断并留省略号标记。 */
+    if(s.length > 96) s = s.slice(0, 96) + "\u2026";
     return s;
   }catch(e){ return "?"; }
 }
@@ -54,28 +56,35 @@ function hitAt(x, y){
   try{ return (typeof document.elementFromPoint === "function") ? desc(document.elementFromPoint(x, y)) : ""; }catch(e){ return "?"; }
 }
 
-/* 环形缓冲：超出上限从头丢弃；dropped 只用于状态展示。 */
+/* 环形缓冲：超出上限从头丢弃；dropped 只用于状态展示。
+ * 整体 try 包裹：调用方（app_core setNav / 守卫）裸调无 try，诊断自己抛错不得拖垮导航。 */
 function record(type, data){
   if(!enabled) return null;
-  var ev = {}, k;
-  if(data) for(k in data) if(Object.prototype.hasOwnProperty.call(data, k)) ev[k] = data[k];
-  ev.i = ++seq;
-  ev.t = Date.now();
-  ev.type = type;
-  if(ev.nav === undefined) ev.nav = navNow();
-  buf.push(ev);
-  if(buf.length > MAX){
-    dropped += buf.length - MAX;
-    buf.splice(0, buf.length - MAX);
+  try{
+    var ev = {}, k;
+    if(data) for(k in data) if(Object.prototype.hasOwnProperty.call(data, k)) ev[k] = data[k];
+    ev.i = ++seq;
+    ev.t = Date.now();
+    ev.type = type;
+    if(ev.nav === undefined) ev.nav = navNow();
+    buf.push(ev);
+    if(buf.length > MAX){
+      dropped += buf.length - MAX;
+      buf.splice(0, buf.length - MAX);
+    }
+    return ev;
+  }catch(e){
+    console.warn('[fusheng] diag record failed:', e && e.message || e);
+    return null;
   }
-  return ev;
 }
 
-function touchPoint(e, ending){
+function touchPoint(e){
   try{
-    var list = null;
-    if(ending) list = (e.changedTouches && e.changedTouches.length) ? e.changedTouches : e.touches;
-    else list = (e.touches && e.touches.length) ? e.touches : e.changedTouches;
+    /* 主角是本次事件的 changedTouches：多指场景下 touches[0] 可能是另一根旧手指，
+     * 会把别人的坐标记进这条取证里（双指串页现场曾因此失真）。changedTouches 缺失才退回 touches。 */
+    var list = (e.changedTouches && e.changedTouches.length) ? e.changedTouches
+      : (e.touches && e.touches.length) ? e.touches : null;
     var t = list && list[0];
     if(!t) return null;
     return { x: t.clientX, y: t.clientY, pageX: t.pageX, pageY: t.pageY, id: t.identifier };
@@ -83,14 +92,14 @@ function touchPoint(e, ending){
 }
 function onTouchStart(e){
   if(!enabled) return;
-  var p = touchPoint(e, false);
+  var p = touchPoint(e);
   if(!p) return;
   record("touchstart", { x: r1(p.x), y: r1(p.y), pageX: r1(p.pageX), pageY: r1(p.pageY), id: p.id,
     target: desc(e.target), hit: hitAt(p.x, p.y) });
 }
 function onTouchEnd(e){
   if(!enabled) return;
-  var p = touchPoint(e, true);
+  var p = touchPoint(e);
   if(!p) return;
   record("touchend", { x: r1(p.x), y: r1(p.y), pageX: r1(p.pageX), pageY: r1(p.pageY), id: p.id,
     target: desc(e.target), hit: hitAt(p.x, p.y) });
@@ -103,7 +112,7 @@ function onClick(e){
 }
 
 /* ---------- 底栏长按 / 位移 ---------- */
-var hold = null;
+var hold = null, navBound = null;
 function navEl(){ try{ return (typeof mainnav !== "undefined" && mainnav) ? mainnav : document.getElementById("mainnav"); }catch(e){ return null; } }
 function rectOf(el){
   try{ var r = el.getBoundingClientRect(); return { x: r1(r.left), y: r1(r.top), w: r1(r.width), h: r1(r.height) }; }catch(e){ return null; }
@@ -113,10 +122,12 @@ function navBtnOf(el){
 }
 function bindNavHold(){
   var n = navEl();
-  if(!n || !n.addEventListener) return;
+  /* navBound 去重：重复开关不重复绑定；#mainnav 晚到/重建时由 setEnabled 重扫补绑。 */
+  if(!n || !n.addEventListener || n === navBound) return;
+  navBound = n;
   n.addEventListener("touchstart", function(e){
     if(!enabled) return;
-    var p = touchPoint(e, false);
+    var p = touchPoint(e);
     if(!p) return;
     hold = { t0: Date.now(), x0: p.x, y0: p.y, x1: p.x, y1: p.y, maxD: 0,
       nav0: navNow(), btn: navBtnOf(e.target), target: desc(e.target), rect: rectOf(n),
@@ -124,7 +135,7 @@ function bindNavHold(){
   }, { capture: true, passive: true });
   n.addEventListener("touchmove", function(e){
     if(!enabled || !hold) return;
-    var p = touchPoint(e, false);
+    var p = touchPoint(e);
     if(!p) return;
     hold.x1 = p.x; hold.y1 = p.y;
     var dx = p.x - hold.x0, dy = p.y - hold.y0;
@@ -134,7 +145,7 @@ function bindNavHold(){
   n.addEventListener("touchend", function(e){
     if(!enabled || !hold) return;
     var h = hold; hold = null;
-    var p = touchPoint(e, true) || { x: h.x1, y: h.y1 };
+    var p = touchPoint(e) || { x: h.x1, y: h.y1 };
     var ms = Date.now() - h.t0;
     var dx = p.x - h.x0, dy = p.y - h.y0;
     var maxD = Math.max(h.maxD, Math.sqrt(dx * dx + dy * dy));
@@ -209,7 +220,7 @@ function line(e){
     if(e.type === "stale") return s + "过期守卫 tok=" + e.tok + " 现=" + e.now;
     if(e.type === "touchstart" || e.type === "touchend" || e.type === "click"){
       return s + "(" + e.x + "," + e.y + ")  target=" + (e.target || "") + "  hit=" + (e.hit || "") +
-        (e.type === "click" ? "" : "  id=" + e.id) + "  nav=" + (e.nav == null ? "?" : e.nav);
+        (e.type === "click" ? (e.detail != null ? "  detail=" + e.detail : "") : "  id=" + e.id) + "  nav=" + (e.nav == null ? "?" : e.nav);
     }
     if(e.type === "navhold"){
       return s + "底栏=" + (e.btn || "") + "  " + e.ms + "ms  Δ=(" + e.dx + "," + e.dy + ") maxD=" + e.maxD +
@@ -244,10 +255,16 @@ function setEnabled(on){
   if(on === enabled) return enabled;
   if(on){
     enabled = true; persist();
+    /* 底栏可能在模块加载后才出现（或重建后丢了监听）：开启时重扫补绑，navBound 保证幂等。 */
+    try{ bindNavHold(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     record("meta", { msg: "诊断日志开启（上限 " + MAX + " 条）" });
   }else{
     record("meta", { msg: "诊断日志关闭" });
-    enabled = false; persist();
+    enabled = false;
+    /* 丢弃未完成的长按会话：关闭期间的 touchend 会提前 return，不清则残留脏 hold，
+     * 重开后被另一根手指的 move/end 接上，记出混指假 navhold。 */
+    hold = null;
+    persist();
   }
   return enabled;
 }
@@ -314,7 +331,8 @@ window.RP_DIAG = {
   nav: function(from, to, token, opt){ record("nav", { from: from, to: to, token: token, opt: opt === undefined ? null : opt }); },
   owner: function(label, token, extra){
     var d = {}, k;
-    if(extra) for(k in extra) if(Object.prototype.hasOwnProperty.call(extra, k)) d[k] = extra[k];
+    /* extra 可能携带抛错 getter：拷贝失败降级为空对象，不向外抛。 */
+    if(extra) try{ for(k in extra) if(Object.prototype.hasOwnProperty.call(extra, k)) d[k] = extra[k]; }catch(e){ d = {}; console.warn('[fusheng] diag owner extra failed:', e && e.message || e); }
     d.label = label; d.token = token;
     record("owner", d);
   },
