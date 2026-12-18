@@ -735,6 +735,184 @@ function ledgerPanelBind(runId, nm, card){
     ledgerPanelMsg(action === "了结" ? ("已了结 " + id) : ("已滚周期 " + id));
   });
 }
+/* ============ 历法 · 轴（手动设锚/推进/解析历法与节日，不调用 LLM） ============ */
+function calendarScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_CALENDAR !== "undefined" && RP_CALENDAR &&
+           typeof RP_CALENDAR.scopeKey === "function")
+          return RP_CALENDAR.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_CALENDAR !== "undefined" && RP_CALENDAR &&
+       typeof RP_CALENDAR.scopeKey === "function")
+      return RP_CALENDAR.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_calendar_v1::" + String(rid) + "::" + String(cname);
+}
+const CAL_WEEKDAYS = ["日","一","二","三","四","五","六"];
+function calPad2(n){ n = Number(n) || 0; return n < 10 ? "0" + n : String(n); }
+function calYMD(d){
+  if(!d || typeof d !== "object") return "";
+  const y = Number(d.year) || 0, m = Number(d.month) || 0, dd = Number(d.day) || 0;
+  const ys = y >= 1000 ? String(y) : ("0000" + String(y)).slice(-4);
+  return ys + "-" + calPad2(m) + "-" + calPad2(dd);
+}
+function calendarWeekdayText(d){
+  try{
+    if(typeof RP_CALENDAR !== "undefined" && RP_CALENDAR &&
+       typeof RP_CALENDAR.weekday === "function"){
+      const w = RP_CALENDAR.weekday(d);
+      if(w >= 0 && w < 7) return "星期" + CAL_WEEKDAYS[w];
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
+function calendarMetaHTML(state){
+  if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR) return "历法模块未加载";
+  const cal = (state && state.calendar) || RP_CALENDAR.defaultCalendar();
+  const months = Array.isArray(cal.months) ? cal.months : [];
+  const total = months.reduce((s, m)=>s + (Number(m && m.days) || 0), 0);
+  return "纪年：" + String(cal.era || "无") + " · 月数 " + months.length + " · 总天数 " + total;
+}
+function calendarAnchorText(state){
+  if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR) return "历法模块未加载";
+  const a = state && state.anchor;
+  if(!a) return "尚未设置日期锚（未设锚时不注入 prompt）";
+  const wd = calendarWeekdayText(a);
+  return "当前日期锚：" + calYMD(a) + (wd ? " · " + wd : "");
+}
+function calendarUpcomingHTML(state){
+  if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR)
+    return `<div class="empty">历法模块未加载</div>`;
+  const anchor = state && state.anchor;
+  if(!anchor)
+    return `<div class="empty">设置日期锚后显示未来 7 天内的节日与纪念日</div>`;
+  const cal = state && state.calendar ? state.calendar : RP_CALENDAR.defaultCalendar();
+  const almanacs = (state && Array.isArray(state.almanacs)) ? state.almanacs : [];
+  let up = [];
+  try{ up = RP_CALENDAR.upcomingAlmanacs(cal, almanacs, anchor, 7); }catch(e){ up = []; }
+  if(!up || !up.length)
+    return `<div class="empty">未来 7 天没有节日或纪念日</div>`;
+  return up.map(it=>{
+    const name = String((it && it.name) || "未命名");
+    const type = String((it && it.type) || "");
+    const days = Number(it && it.days) || 0;
+    const when = days === 0 ? "今天" : "还有 " + days + " 天";
+    const disp = String((it && it.displayDate) || "");
+    const note = String((it && it.note) || "");
+    return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">${esc(name)} <span class="badge">${esc(type)}</span></div>`
+      + `<div class="meta">${esc(when)}${disp ? " · " + esc(disp) : ""}</div>`
+      + (note ? `<div class="kvline">${esc(note)}</div>` : "") + `</div>`;
+  }).join("");
+}
+function calendarPanelMsg(msg){
+  const el = document.getElementById("calendarMsg");
+  if(el) el.textContent = msg || "";
+}
+function calendarPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR) return null;
+  const sc = scope || calendarScopeFor(card, runId, nm);
+  const st = RP_CALENDAR.load(sc);
+  const metaEl = document.getElementById("calendarMeta");
+  const anchorEl = document.getElementById("calendarAnchor");
+  const upEl = document.getElementById("calendarUpcoming");
+  if(metaEl) metaEl.textContent = calendarMetaHTML(st);
+  if(anchorEl) anchorEl.textContent = calendarAnchorText(st);
+  if(upEl) upEl.innerHTML = calendarUpcomingHTML(st);
+  return st;
+}
+function calendarPanelBind(runId, nm, card){
+  if(typeof RP_CALENDAR === "undefined" || !RP_CALENDAR) return;
+  const scope = calendarScopeFor(card, runId, nm);
+  calendarPanelRefresh(runId, nm, card, scope);
+  const setBtn = document.getElementById("calendarSetAnchor");
+  const prevBtn = document.getElementById("calendarPrev");
+  const nextBtn = document.getElementById("calendarNext");
+  const applyBtn = document.getElementById("calendarApply");
+  if(setBtn) setBtn.addEventListener("click", ()=>{
+    const input = document.getElementById("calendarDate");
+    const raw = input ? String(input.value || "").trim() : "";
+    if(!raw){ calendarPanelMsg("请输入日期（YYYY-MM-DD）"); return; }
+    let date = null;
+    try{ date = RP_CALENDAR.parseDateString(RP_CALENDAR.load(scope).calendar, raw); }catch(e){ date = null; }
+    if(!date){
+      calendarPanelMsg("日期非法：请输入符合当前历法的 YYYY-MM-DD");
+      return;
+    }
+    RP_CALENDAR.setAnchor(scope, date);
+    calendarPanelRefresh(runId, nm, card, scope);
+    calendarPanelMsg("已设置日期锚：" + calYMD(date));
+  });
+  if(prevBtn) prevBtn.addEventListener("click", ()=>{
+    const next = RP_CALENDAR.advanceAnchor(scope, -1);
+    if(!next){ calendarPanelMsg("尚未设置日期锚，无法回退"); return; }
+    calendarPanelRefresh(runId, nm, card, scope);
+    calendarPanelMsg("已回退到 " + calYMD(next));
+  });
+  if(nextBtn) nextBtn.addEventListener("click", ()=>{
+    const next = RP_CALENDAR.advanceAnchor(scope, 1);
+    if(!next){ calendarPanelMsg("尚未设置日期锚，无法推进"); return; }
+    calendarPanelRefresh(runId, nm, card, scope);
+    calendarPanelMsg("已推进到 " + calYMD(next));
+  });
+  if(applyBtn) applyBtn.addEventListener("click", ()=>{
+    const ta = document.getElementById("calendarRaw");
+    const raw = ta ? ta.value : "";
+    let parsed = null;
+    try{ parsed = RP_CALENDAR.parseCalendarResponse(raw); }catch(e){ parsed = null; }
+    if(!parsed){
+      calendarPanelMsg("解析失败：需粘贴 <era_widget> 或 <almanac_widget>");
+      return;
+    }
+    const st = RP_CALENDAR.load(scope);
+    let msg = "";
+    if(parsed.calendar){
+      st.calendar = parsed.calendar;
+      msg = "已应用历法：" + String(parsed.calendar.era || "未命名纪年");
+    }
+    if(parsed.almanacs && Array.isArray(parsed.almanacs)){
+      const list = Array.isArray(st.almanacs) ? st.almanacs.slice() : [];
+      let added = 0, updated = 0;
+      parsed.almanacs.forEach(it=>{
+        if(!it) return;
+        /* 去重：同 name + type + month + day 视为同一条；已存在则整条更新（含 days/displayDate/note），
+         * 不存在则追加。 */
+        const idx = list.findIndex(x=>x && String(x.name || "") === String(it.name || "") &&
+          String(x.type || "") === String(it.type || "") &&
+          Number(x.month) === Number(it.month) && Number(x.day) === Number(it.day));
+        if(idx >= 0){ list[idx] = it; updated++; }
+        else { list.push(it); added++; }
+      });
+      st.almanacs = list;
+      const amsg = parsed.almanacs.length
+        ? ("；节日 " + parsed.almanacs.length + " 条（新增 " + added + "，更新 " + updated + "）")
+        : "；未解析到合法节日条目" + (parsed.almanacs.invalid ? "（非法 " + parsed.almanacs.invalid + " 条）" : "");
+      msg += amsg;
+    }
+    RP_CALENDAR.save(scope, st);
+    if(ta) ta.value = "";
+    calendarPanelRefresh(runId, nm, card, scope);
+    calendarPanelMsg(msg || "已应用");
+  });
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -840,6 +1018,30 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn" id="ledgerApply" type="button">解析并加入</button>`
     + `</div><div class="hint" id="ledgerMsg">仅进行中的条目注入 prompt；蒸馏 run 无事件时为空。</div></div>`;
 
+  /* 1f. 2026-12-18 历法 · 轴：手动设日期锚/推进/解析历法与节日，不调模型 */
+  let calendarInit = null;
+  try{
+    if(typeof RP_CALENDAR !== "undefined" && RP_CALENDAR){
+      calendarInit = RP_CALENDAR.load(calendarScopeFor(card, runId, nm));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">历法 · 轴</h2><div class="card" id="calendarPanel">`
+    + `<div class="meta" id="calendarMeta">${esc(calendarMetaHTML(calendarInit))}</div>`
+    + `<div class="meta" id="calendarAnchor">${esc(calendarAnchorText(calendarInit))}</div>`
+    + `<div id="calendarUpcoming" style="margin-top:8px"></div>`
+    + `<div class="field" style="margin-top:8px"><label>日期（YYYY-MM-DD）</label>`
+    + `<input id="calendarDate" type="text" inputmode="numeric" placeholder="例：2025-12-30" autocomplete="off"></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="calendarSetAnchor" type="button">设置日期</button>`
+    + `<button class="btn ghost" id="calendarPrev" type="button">日期 -1</button>`
+    + `<button class="btn ghost" id="calendarNext" type="button">日期 +1</button>`
+    + `</div>`
+    + `<div class="field" style="margin-top:8px"><label>粘贴 &lt;era_widget&gt; 或 &lt;almanac_widget&gt;</label>`
+    + `<textarea id="calendarRaw" rows="5" placeholder="&lt;era_widget&gt;&#10;Era: 大燕&#10;Style: classical&#10;Month: 正月|31&#10;&lt;/era_widget&gt;&#10;或 &lt;almanac_widget&gt;&#10;Item: 元旦|festival|1|1|0|1月1日|新年&#10;&lt;/almanac_widget&gt;"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="calendarApply" type="button">解析并应用</button>`
+    + `</div><div class="hint" id="calendarMsg">有日期锚时才注入 prompt（含当前日期与未来 7 天节日）；未设锚不注入。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -910,6 +1112,7 @@ window.openCardArchive = (runId, nm)=>{
   view.innerHTML = h;
   outlinePanelBind(runId, nm, card);
   ledgerPanelBind(runId, nm, card);
+  calendarPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
