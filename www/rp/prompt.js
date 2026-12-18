@@ -982,11 +982,15 @@ function normalizeCfg(raw){
     try{ raw = JSON.parse(raw); }catch(e){ raw = null; }
   }
   if(!raw || typeof raw !== "object" || Array.isArray(raw))
-    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
+    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: "",
+      review: false, reviewContentOnly: false};
   if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
      !Array.isArray(raw.preset.questions))
-    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
+    return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: "",
+      review: false, reviewContentOnly: false};
   var mode = (raw.mode === "inline" || raw.mode === "separate") ? raw.mode : "off";
+  var review = raw.review === true;
+  var reviewContentOnly = raw.reviewContentOnly === true;
   var preset = _selfcheckDefaultPreset();
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -994,9 +998,11 @@ function normalizeCfg(raw){
       preset = RP_SELFCHECK.normalizePreset(raw.preset);
     else
       preset = raw.preset;
-  }catch(e){ return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""}; }
+  }catch(e){ return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: "",
+    review: false, reviewContentOnly: false}; }
   return {mode: mode, preset: preset,
-    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+    review: review, reviewContentOnly: reviewContentOnly};
 }
 function loadSelfcheckCfg(){
   try{

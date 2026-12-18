@@ -2953,6 +2953,8 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .selfcheck-item{padding:12px;margin-top:8px}
 .selfcheck-item .field{margin:8px 0}
 .selfcheck-item textarea{width:100%;box-sizing:border-box}
+.selfcheck-review-item{margin-top:6px;padding:10px 12px}
+.selfcheck-review-item .field{margin:8px 0 0}
 /* 2026-12-18 卡片档案页 · 事件线面板 */
 .lines-item{padding:12px;margin-top:8px}
 .lines-item .btnrow{margin:8px 0 0}

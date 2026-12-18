@@ -1634,11 +1634,15 @@ function selfcheckNormalizeCfg(raw){
     try{ raw = JSON.parse(raw); }catch(e){ raw = null; }
   }
   if(!raw || typeof raw !== "object" || Array.isArray(raw))
-    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
+    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
+      review: false, reviewContentOnly: false};
   if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
      !Array.isArray(raw.preset.questions))
-    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
+    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
+      review: false, reviewContentOnly: false};
   const mode = (raw.mode === "inline" || raw.mode === "separate") ? raw.mode : "off";
+  const review = raw.review === true;
+  const reviewContentOnly = raw.reviewContentOnly === true;
   let preset = selfcheckDefaultPreset();
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -1646,9 +1650,11 @@ function selfcheckNormalizeCfg(raw){
       preset = RP_SELFCHECK.normalizePreset(raw.preset);
     else
       preset = raw.preset;
-  }catch(e){ return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""}; }
+  }catch(e){ return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: "",
+    review: false, reviewContentOnly: false}; }
   return {mode: mode, preset: preset,
-    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+    review: review, reviewContentOnly: reviewContentOnly};
 }
 function selfcheckLoadCfg(){
   try{
@@ -1702,17 +1708,20 @@ function selfcheckLastHTML(last){
   try{ if(Number(last.at)) when = new Date(Number(last.at)).toLocaleString("zh-CN"); }catch(e){}
   const modeLabel = last.mode === "separate" ? "独立调用" : (last.mode === "inline" ? "内联" : "");
   const modeSuffix = modeLabel ? " · " + modeLabel : "";
+  const reviewHTML = selfcheckReviewHTML(last);
   if(!last.ok){
     const tail = last.mode === "separate"
       ? "独立调用失败不会阻断正文；本次未注入自检结论，正文照常生成。"
       : "正文已原样保留，不会裁切或丢失。";
     return `<div class="meta">最近一次解析失败${esc(modeSuffix)}${when ? " · " + esc(when) : ""}</div>`
-      + `<div class="hint warn">错误：${esc(String(last.error || "未知"))}。${esc(tail)}</div>`;
+      + `<div class="hint warn">错误：${esc(String(last.error || "未知"))}。${esc(tail)}</div>`
+      + reviewHTML;
   }
   const items = Array.isArray(last.items) ? last.items : [];
   if(!items.length)
     return `<div class="meta">最近一次自检成功${esc(modeSuffix)}${when ? " · " + esc(when) : ""}</div>`
-      + `<div class="empty">自检块已从正文剥离（无题目条目）</div>`;
+      + `<div class="empty">自检块已从正文剥离（无题目条目）</div>`
+      + reviewHTML;
   return `<div class="meta">最近一次自检成功${esc(modeSuffix)}${when ? " · " + esc(when) : ""} · ${esc(String(items.length))} 题</div>`
     + items.map(it=>{
       const id = String((it && it.id) || "");
@@ -1721,16 +1730,49 @@ function selfcheckLastHTML(last){
       return `<div class="kvline"><b>${esc(id || "—")}</b>：${esc(answer)}`
         + (evidence ? `<div class="hint" style="margin:2px 0 0">依据：${esc(evidence)}</div>` : "")
         + `</div>`;
-    }).join("");
+    }).join("") + reviewHTML;
+}
+/* 上一轮复盘列表：status + 最多 3 条说明 + 每条 issue 的勾选（加入下一轮修复方向）。
+ * 所有字段都经 esc；勾选只改 last.previousReview.issues[i].selected。 */
+function selfcheckReviewHTML(last){
+  const pr = (last && last.previousReview && typeof last.previousReview === "object")
+    ? last.previousReview : null;
+  if(!pr) return "";
+  const issues = Array.isArray(pr.issues) ? pr.issues : [];
+  if(!issues.length) return "";
+  const status = pr.status === "warning" ? "warning" : "ok";
+  const head = `<div class="meta" style="margin-top:10px">上一轮复盘 · 状态：${esc(status)} · 最多 3 条</div>`;
+  return head + issues.map((it, i)=>{
+    const id = String((it && it.id) || ("r" + (i + 1)));
+    const type = String((it && it.type) || "other");
+    const desc = String((it && it.description) || "");
+    const evidence = String((it && it.evidence) || "");
+    const suggestion = String((it && it.suggestion) || "");
+    const selected = !!(it && it.selected === true);
+    return `<div class="card selfcheck-item selfcheck-review-item" data-selfcheck-review-id="${esc(id)}" data-selfcheck-review-idx="${esc(String(i))}">`
+      + `<div class="name" style="font-size:calc(13px * var(--fs))">${esc(id)} · ${esc(type)}</div>`
+      + `<div class="kvline" style="margin-top:4px"><b>问题</b>：${esc(desc)}</div>`
+      + (evidence ? `<div class="hint" style="margin:2px 0 0">依据：${esc(evidence)}</div>` : "")
+      + (suggestion ? `<div class="kvline" style="margin-top:4px"><b>建议</b>：${esc(suggestion)}</div>` : "")
+      + `<div class="field"><label><input type="checkbox" data-selfcheck-review-check="${esc(id)}" data-selfcheck-review-idx="${esc(String(i))}"${esc(selected ? " checked" : "")}> 加入下一轮修复方向</label></div>`
+      + `</div>`;
+  }).join("");
 }
 function selfcheckPanelRefresh(){
   const cfg = selfcheckLoadCfg();
   const modeEl = document.getElementById("selfcheckMode");
   if(modeEl) modeEl.value = (cfg.mode === "inline" || cfg.mode === "separate") ? cfg.mode : "off";
+  const reviewEl = document.getElementById("selfcheckReview");
+  if(reviewEl) reviewEl.checked = cfg.review === true;
+  const reviewContentOnlyEl = document.getElementById("selfcheckReviewContentOnly");
+  if(reviewContentOnlyEl){
+    reviewContentOnlyEl.checked = cfg.reviewContentOnly === true;
+    reviewContentOnlyEl.disabled = !(cfg.review === true);
+  }
   const metaEl = document.getElementById("selfcheckMeta");
   if(metaEl){
     const n = (cfg.preset && Array.isArray(cfg.preset.questions)) ? cfg.preset.questions.length : 0;
-    metaEl.textContent = "当前模式：" + selfcheckModeText(cfg.mode) + " · 题目 " + n + " 条";
+    metaEl.textContent = "当前模式：" + selfcheckModeText(cfg.mode) + " · 题目 " + n + " 条 · 上一轮复盘：" + (cfg.review === true ? "开启" : "关闭");
   }
   const listEl = document.getElementById("selfcheckList");
   if(listEl) listEl.innerHTML = selfcheckQuestionsHTML(cfg.preset);
@@ -1778,7 +1820,12 @@ function selfcheckCollectCfg(){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let updatedAt = "";
   try{ updatedAt = new Date().toISOString(); }catch(e){}
-  return selfcheckNormalizeCfg({mode: mode, preset: preset, updatedAt: updatedAt});
+  const reviewEl = document.getElementById("selfcheckReview");
+  const review = !!(reviewEl && reviewEl.checked === true);
+  const reviewContentOnlyEl = document.getElementById("selfcheckReviewContentOnly");
+  const reviewContentOnly = review && !!(reviewContentOnlyEl && reviewContentOnlyEl.checked === true);
+  return selfcheckNormalizeCfg({mode: mode, preset: preset, updatedAt: updatedAt,
+    review: review, reviewContentOnly: reviewContentOnly});
 }
 function selfcheckPanelBind(){
   if(typeof document === "undefined") return;
@@ -1791,8 +1838,32 @@ function selfcheckPanelBind(){
   };
   const modeEl = document.getElementById("selfcheckMode");
   if(modeEl) modeEl.addEventListener("change", saveFromForm);
+  const reviewEl = document.getElementById("selfcheckReview");
+  if(reviewEl) reviewEl.addEventListener("change", saveFromForm);
+  const reviewContentOnlyEl = document.getElementById("selfcheckReviewContentOnly");
+  if(reviewContentOnlyEl) reviewContentOnlyEl.addEventListener("change", saveFromForm);
   const saveBtn = document.getElementById("selfcheckSave");
   if(saveBtn) saveBtn.addEventListener("click", saveFromForm);
+  /* 上一轮复盘 issue 勾选：委托 change，读改写 last，只改 selected，保留 items/status/at。 */
+  const lastEl = document.getElementById("selfcheckLast");
+  if(lastEl && typeof lastEl.addEventListener === "function"){
+    lastEl.addEventListener("change", ev=>{
+      const target = ev && ev.target;
+      if(!target || typeof target.getAttribute !== "function") return;
+      const idxStr = target.getAttribute("data-selfcheck-review-idx");
+      if(idxStr === null || idxStr === "") return;
+      const idx = Number(idxStr);
+      const last = selfcheckLoadLast();
+      if(!last || !last.previousReview || !Array.isArray(last.previousReview.issues)) return;
+      if(!isFinite(idx) || idx < 0 || idx >= last.previousReview.issues.length) return;
+      const issue = last.previousReview.issues[idx];
+      if(!issue || typeof issue !== "object") return;
+      issue.selected = !!target.checked;
+      try{ localStorage.setItem("nd_rp_selfcheck_last_v1", JSON.stringify(last)); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      selfcheckPanelMsg(issue.selected ? "已加入下一轮修复方向" : "已移出下一轮修复方向");
+    });
+  }
 }
 /* ============ 事件线 · 线（RP_LINES 事件线生命周期：解析/推进/固定/淡出，不调用 LLM） ============ */
 function linesScopeFor(card, runId, nm){
@@ -2633,7 +2704,9 @@ window.openCardArchive = (runId, nm)=>{
     + `<option value="inline">单 API 内联</option>`
     + `<option value="separate">独立调用（小助手模型）</option>`
     + `</select></div>`
-    + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。独立调用模式会在主请求前先用小助手模型完成自检，把解析出的结论/依据注入主 prompt 的高优先级自检段，不把 &lt;rp_check&gt; 原文发进主上下文；独立调用失败、空响应或无配置只记录最近一次错误，不阻断正文生成，也不改写历史消息。</div>`
+    + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。独立调用模式会在主请求前先用小助手模型完成自检，把解析出的结论/依据注入主 prompt 的高优先级自检段，不把 &lt;rp_check&gt; 原文发进主上下文；独立调用失败、空响应或无配置只记录最近一次错误，不阻断正文生成，也不改写历史消息。上一轮复盘默认关闭，仅独立调用（separate）模式生效：开启后在同一次独立调用中先输出 &lt;rp_previous_review&gt; 再输出 &lt;rp_check&gt;，复盘最多 3 条，不写聊天历史、不改正文，复盘失败不阻断自检与正文；可在下方最近一次记录中逐条勾选作为下一轮修复方向。</div>`
+    + `<div class="field"><label><input type="checkbox" id="selfcheckReview"> 开启上一轮复盘（仅独立调用模式生效）</label></div>`
+    + `<div class="field"><label><input type="checkbox" id="selfcheckReviewContentOnly"> 复盘只读 &lt;content&gt; 正文（默认关闭；仅复盘开启时可操作）</label></div>`
     + `<div id="selfcheckList"></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="selfcheckSave" type="button">保存自检设置</button>`
