@@ -249,6 +249,31 @@ async function main(){
   t("F2 合法删除行为不变", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).map(function(m){return m.content;}).join(',')") === "乙",
       vmEval(c, "localStorage.getItem(chatHistKey())"));
 
+  /* ---------- 8. F4 下载失败时的 blob URL / <a> 泄漏 (2026-12 打磨) ----------
+   * 现象: downloadTxt/downloadRaw 里 revoke+remove 的 setTimeout 排在 a.click() 之后,
+   *       WebView 拦截下载使 click() 抛异常时清理永不执行, blob URL 与挂体 <a> 双泄漏。
+   * 修后: click 抛错也必 revoke + 摘除临时节点。 */
+  vmEval(c, `window.__revoked = []; window.__appended = []; window.__removed = [];
+    URL = { createObjectURL: function(b){ return 'blob:fake-' + window.__revoked.length; },
+            revokeObjectURL: function(u){ window.__revoked.push(u); } };
+    var _mkEl = document.createElement.bind(document);
+    document.createElement = function(tag){ var el = _mkEl(tag);
+      if(tag === 'a'){ el.remove = function(){ window.__removed.push(el.href); };
+        el.click = function(){ throw new Error('download blocked'); }; } return el; };
+    var _app = document.body.appendChild.bind(document.body);
+    document.body.appendChild = function(el){ if(el.tagName === undefined) window.__appended.push(el); return el; };
+    window.__toastsF4 = []; rpToast = function(m){ window.__toastsF4.push(String(m)); };
+    copyText = function(){ window.__copiedF4 = true; };
+    downloadTxt('t.txt', 'hello'); downloadRaw('t.jsonl', 'x', 'application/jsonl');`);
+  await new Promise(r=>setTimeout(r, 0)); /* 让清理排队的微任务/timer 落地 */
+  t("F4 click 抛错仍 revoke blob URL", vmEval(c, "window.__revoked.length") >= 2,
+      JSON.stringify(vmEval(c, "window.__revoked")));
+  t("F4 click 抛错仍摘除临时 <a>", vmEval(c, "window.__removed.length") >= 2,
+      JSON.stringify(vmEval(c, "window.__removed")));
+  t("F4 click 抛错回落到复制+提示不静默", vmEval(c, "!!window.__copiedF4") === true &&
+      vmEval(c, "window.__toastsF4.join('|')").indexOf("已复制") >= 0,
+      vmEval(c, "window.__toastsF4.join('|')"));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }

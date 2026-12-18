@@ -111,15 +111,22 @@ ${body}<div style="height:40px"></div>`;
 window.scrollTo(0,0);
 };
 /* 聊天记录导出 TXT (纯文本: 时间 + 说话人 + 内容; EPUB 不做, TXT 保底) */
+/* F4: 下载清理(revoke+摘除临时<a>)必须进 finally——旧写法排在 a.click() 之后,
+ * WebView 拦截下载抛错时 blob URL 与挂体节点双泄漏。 */
 function downloadTxt(name, text){
+let url = null, a = null;
 try{
 const blob = new Blob(["\ufeff" + text], {type: "text/plain;charset=utf-8"});
-const a = document.createElement("a");
-a.href = URL.createObjectURL(blob);
+a = document.createElement("a");
+url = URL.createObjectURL(blob);
+a.href = url;
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
+finally{
+if(url != null){ const u = url, node = a;
+setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ node.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 800); }
+}
 }
 /* JSON 下载 (ST 制品导出用, 无 BOM) */
 function downloadJson(name, obj){
@@ -127,14 +134,20 @@ downloadRaw(name, JSON.stringify(obj, null, 2), "application/json;charset=utf-8"
 }
 /* 原始文本下载 (无 BOM, JSONL 等用) */
 function downloadRaw(name, text, mime){
+/* F4: 同 downloadTxt——清理进 finally, click 抛错也不泄 blob URL/临时节点 */
+let url = null, a = null;
 try{
 const blob = new Blob([text], {type: mime || "text/plain;charset=utf-8"});
-const a = document.createElement("a");
-a.href = URL.createObjectURL(blob);
+a = document.createElement("a");
+url = URL.createObjectURL(blob);
+a.href = url;
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
+finally{
+if(url != null){ const u = url, node = a;
+setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ node.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 800); }
+}
 }
 window.exportChatTxt = ()=>{
 const h = getHistSafe(chatHistKey());
