@@ -406,6 +406,34 @@ function parseFile(json, fallbackName){
       });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 2026-12-18: ST 预设仍可能带 tavern_helper 扩展脚本（如 MoM 的「蛾摩拉-音乐播放器」）。
+   * 本应用没有酒馆助手脚本运行沙箱，parseFile 只导入 prompts/regexScripts；这里统计被忽略的
+   * 脚本数量与名称回传给导入入口，导入 toast 明示，避免用户以为悬浮播放器等脚本已生效。 */
+  var ignoredExtScripts = 0, ignoredExtNames = [];
+  try{
+    var _th = d.extensions && d.extensions.tavern_helper;
+    var _ths = [];
+    if(Array.isArray(_th)){
+      if(_th.length && _th[0] === "scripts" && Array.isArray(_th[1])) _ths = _th[1];
+      else _th.forEach(function(g){
+        if(!g) return;
+        if(Array.isArray(g.scripts)) _ths = _ths.concat(g.scripts);
+        else if(g !== "scripts") _ths.push(g);
+      });
+    } else if(_th && Array.isArray(_th.scripts)){
+      _th.scripts.forEach(function(g){
+        if(!g) return;
+        if(Array.isArray(g.scripts)) _ths = _ths.concat(g.scripts);
+        else _ths.push(g);
+      });
+    }
+    _ths.forEach(function(sc){
+      if(!sc || typeof sc !== "object") return;
+      ignoredExtScripts++;
+      var nm = String(sc.name || "").trim();
+      if(nm && ignoredExtNames.length < 5 && ignoredExtNames.indexOf(nm) < 0) ignoredExtNames.push(nm);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
     id: "st" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: String(d.name || fallbackName || "未命名预设").slice(0, 60),
@@ -414,7 +442,7 @@ function parseFile(json, fallbackName){
     prompts: prompts,
     regexScripts: regexScripts
   };
-  return {ok: true, preset: preset};
+  return {ok: true, preset: preset, ignoredExtScripts: ignoredExtScripts, ignoredExtNames: ignoredExtNames};
 }
 
 /* 新变量作用域(单次组装内有效) */
@@ -1052,7 +1080,8 @@ function applyDisplay(text, role, scripts, opts){
         if(rep === ""){ changed = true; return ""; }
         var idx = out.blocks.length;
         var ext = _extLoadUrl(rep);
-        out.blocks.push(ext ? _extNoteHTML(ext) : sanitize(rep));
+        var shell = ext ? null : _scriptOnlyHtml(rep);
+        out.blocks.push(ext ? _extNoteHTML(ext) : (shell ? _extScriptNoteHTML(shell) : sanitize(rep)));
         changed = true;
         return "@@STREG" + idx + "@@";
       });

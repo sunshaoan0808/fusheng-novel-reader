@@ -69,6 +69,7 @@ t("presetexport.js in index.html", html.indexOf("rp/presetexport.js") >= 0);
 const asrc = __appSource(WWW);
 t("导出所选预设 button", asrc.indexOf("exportStPreset()") >= 0);
 t("window.exportStPreset", asrc.indexOf("window.exportStPreset") >= 0);
+t("导入 toast 提示未执行的酒馆助手脚本", asrc.indexOf("ignoredExtScripts") >= 0 && asrc.indexOf("未导入") >= 0);
 t("downloadJson helper", asrc.indexOf("function downloadJson") >= 0);
 
 console.log(`\nstpreset_export: ${pass} pass, ${fail} fail`);

@@ -134,6 +134,7 @@ t("MoM 宏零泄漏", !leaks);
 t("MoM 变量求值(小说类别=BL)", momAll.indexOf("BL") >= 0);
 t("MoM history展开", momMsgs.some(m=>m.content === "你好"));
 t("MoM 有system消息", momMsgs.some(m=>m.role === "system" && m.content.length > 50));
+t("MoM 识别未执行的酒馆助手脚本(7个含音乐播放器)", mom.ignoredExtScripts === 7 && Array.isArray(mom.ignoredExtNames) && mom.ignoredExtNames.indexOf("蛾摩拉-音乐播放器") >= 0);
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
