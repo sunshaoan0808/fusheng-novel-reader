@@ -1068,6 +1068,249 @@ function calendarPanelBind(runId, nm, card){
     calendarPanelMsg(msg || "已应用");
   });
 }
+/* ============ 写作规则（RP_RULES 写作规则库：手动新增/编辑/启停/删除，不调模型） ============ */
+function rulesScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  /* 与 outline/ledger/calendar 同风格：当前 CHAT 与本卡一致时走 RP_VARS.scopeFor
+   * 再把 vars 前缀换成 rules 前缀；否则按本卡 runId/name 生成，保证与 prompt 同 key。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_RULES !== "undefined" && RP_RULES &&
+           typeof RP_RULES.scopeKey === "function")
+          return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_RULES !== "undefined" && RP_RULES &&
+       typeof RP_RULES.scopeKey === "function")
+      return RP_RULES.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_rules_v1::" + String(rid) + "::" + String(cname);
+}
+function rulesTypeLabel(type){
+  if(type === "style") return "文风";
+  if(type === "restriction") return "限制";
+  return "其他";
+}
+function rulesPositionLabel(pos){
+  if(pos === "before") return "before（前置）";
+  if(pos === "prompt") return "prompt（系统提示）";
+  if(pos === "chat") return "chat（对话末尾）";
+  return String(pos || "");
+}
+function rulesSummary(text){
+  const t = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
+  if(!t) return "（无内容）";
+  return t.length > 60 ? t.slice(0, 60) + "…" : t;
+}
+function rulesMetaHTML(st, gst){
+  if(typeof RP_RULES === "undefined" || !RP_RULES) return "写作规则模块未加载";
+  const curList = (st && Array.isArray(st.rules)) ? st.rules : [];
+  const globList = (gst && Array.isArray(gst.rules)) ? gst.rules : [];
+  const curOn = curList.filter(r=>r && r.enabled).length;
+  const globOn = globList.filter(r=>r && r.enabled).length;
+  return "当前 scope " + curList.length + " 条（启用 " + curOn + "） · global "
+    + globList.length + " 条（启用 " + globOn + "）";
+}
+function rulesListHTML(st, scope, label){
+  if(typeof RP_RULES === "undefined" || !RP_RULES)
+    return `<div class="empty">写作规则模块未加载</div>`;
+  const list = (st && Array.isArray(st.rules)) ? st.rules : [];
+  if(!list.length)
+    return `<div class="empty">${esc(label || "当前 scope")} 还没有写作规则</div>`;
+  return list.map(r=>{
+    const id = String((r && r.id) || "");
+    const name = String((r && r.name) || "");
+    const type = String((r && r.type) || "other");
+    const content = String((r && r.content) || "");
+    const pos = String((r && r.position) || "before");
+    const role = String((r && r.role) || "system");
+    const enabled = !!(r && r.enabled);
+    const depth = Number((r && r.depth) || 0);
+    let aq = "";
+    try{ aq = (typeof RP_RULES.renderAutoQuestion === "function") ? String(RP_RULES.renderAutoQuestion(r) || "") : ""; }
+    catch(e){ aq = ""; }
+    return `<div class="card rules-item" data-rule-card="1" data-id="${esc(id)}" data-scope="${esc(scope)}">`
+      + `<div class="name" style="font-size:calc(14px * var(--fs))">${esc(name || "未命名规则")} <span class="badge">${esc(rulesTypeLabel(type))}</span> <span class="badge">${esc(enabled ? "已启用" : "已停用")}</span></div>`
+      + `<div class="meta">注入位置：${esc(rulesPositionLabel(pos))} · 角色：${esc(role)} · depth：${esc(String(depth))}</div>`
+      + `<div class="kvline"><b>摘要</b>：${esc(rulesSummary(content))}</div>`
+      + `<div class="field"><label>名称</label><input type="text" maxlength="80" data-rule-field="name" value="${esc(name)}"></div>`
+      + `<div class="field"><label>类型</label><select data-rule-field="type">`
+      + `<option value="style"${esc(type === "style" ? " selected" : "")}>文风（style）</option>`
+      + `<option value="restriction"${esc(type === "restriction" ? " selected" : "")}>限制（restriction）</option>`
+      + `<option value="other"${esc(type === "other" ? " selected" : "")}>其他（other）</option>`
+      + `</select></div>`
+      + `<div class="field"><label>内容</label><textarea rows="3" data-rule-field="content">${esc(content)}</textarea></div>`
+      + `<div class="field"><label>插入位置</label><select data-rule-field="position">`
+      + `<option value="before"${esc(pos === "before" ? " selected" : "")}>before（前置）</option>`
+      + `<option value="prompt"${esc(pos === "prompt" ? " selected" : "")}>prompt（系统提示）</option>`
+      + `<option value="chat"${esc(pos === "chat" ? " selected" : "")}>chat（对话末尾）</option>`
+      + `</select></div>`
+      + `<div class="field"><label>角色</label><select data-rule-field="role">`
+      + `<option value="system"${esc(role === "system" ? " selected" : "")}>system</option>`
+      + `<option value="user"${esc(role === "user" ? " selected" : "")}>user</option>`
+      + `<option value="assistant"${esc(role === "assistant" ? " selected" : "")}>assistant</option>`
+      + `</select></div>`
+      + `<div class="field"><label>depth</label><input type="number" min="0" max="999" step="1" data-rule-field="depth" value="${esc(String(depth))}"></div>`
+      + `<div class="field"><label><input type="checkbox" data-rule-field="enabled"${esc(enabled ? " checked" : "")}> 启用</label></div>`
+      + (aq ? `<div class="hint">自检问题（只读）：${esc(aq)}</div>` : "")
+      + `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn" type="button" data-rules-act="save" data-id="${esc(id)}" data-scope="${esc(scope)}">保存修改</button>`
+      + `<button class="btn ghost" type="button" data-rules-act="toggle" data-id="${esc(id)}" data-scope="${esc(scope)}">${esc(enabled ? "停用" : "启用")}</button>`
+      + `<button class="btn ghost" type="button" data-rules-act="delete" data-id="${esc(id)}" data-scope="${esc(scope)}">删除</button>`
+      + `</div></div>`;
+  }).join("");
+}
+function rulesPanelMsg(msg){
+  const el = document.getElementById("rulesMsg");
+  if(el) el.textContent = msg || "";
+}
+function rulesPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_RULES === "undefined" || !RP_RULES) return null;
+  const sc = scope || rulesScopeFor(card, runId, nm);
+  const st = RP_RULES.load(sc);
+  const isGlobal = String(sc) === "global" || String(sc) === "nd_rp_rules_v1::global";
+  const gst = isGlobal ? st : RP_RULES.load("global");
+  const metaEl = document.getElementById("rulesMeta");
+  const listEl = document.getElementById("rulesList");
+  const globalEl = document.getElementById("rulesGlobalList");
+  const hintEl = document.getElementById("rulesGlobalHint");
+  if(metaEl) metaEl.textContent = rulesMetaHTML(st, gst);
+  if(listEl) listEl.innerHTML = rulesListHTML(st, sc, "当前 scope");
+  if(globalEl) globalEl.innerHTML = isGlobal ? "" : rulesListHTML(gst, "global", "global");
+  if(hintEl){
+    hintEl.textContent = isGlobal ? "当前就是 global scope。"
+      : "当前 scope 没有可用规则时，prompt 会回落读取 global 规则（不合并）。";
+  }
+  return st;
+}
+function rulesFieldValue(cardEl, name){
+  if(!cardEl || typeof cardEl.querySelector !== "function") return null;
+  const el = cardEl.querySelector('[data-rule-field="' + name + '"]');
+  if(!el) return null;
+  if(name === "enabled") return !!el.checked;
+  return el.value;
+}
+function rulesHandleListClick(ev, currentScope, runId, nm, card){
+  const btn = (ev && ev.target && typeof ev.target.closest === "function")
+    ? ev.target.closest("button[data-rules-act]") : null;
+  if(!btn) return;
+  const id = String(btn.getAttribute("data-id") || "");
+  const act = String(btn.getAttribute("data-rules-act") || "");
+  const sc = String(btn.getAttribute("data-scope") || currentScope || "");
+  if(!id || !sc || !act) return;
+  const st = RP_RULES.load(sc);
+  const list = (st && Array.isArray(st.rules)) ? st.rules.slice() : [];
+  const idx = list.findIndex(x=>x && String(x.id || "") === id);
+  if(idx < 0){ rulesPanelMsg("规则不存在或已删除：" + id); return; }
+  if(act === "toggle"){
+    const old = list[idx];
+    list[idx] = RP_RULES.normalizeRule(Object.assign({}, old, {enabled: !old.enabled}));
+    st.rules = list;
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    const saved = RP_RULES.save(sc, st);
+    const cur = (saved && saved.rules) ? saved.rules.find(x=>x && x.id === id) : null;
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    rulesPanelMsg((cur && cur.enabled ? "已启用规则：" : "已停用规则：") + ((cur && cur.name) || id));
+    return;
+  }
+  if(act === "delete"){
+    const oldName = String((list[idx] && list[idx].name) || id);
+    st.rules = list.filter(x=>!(x && String(x.id || "") === id));
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(sc, st);
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    rulesPanelMsg("已删除规则：" + oldName);
+    return;
+  }
+  if(act === "save"){
+    const cardEl = (typeof btn.closest === "function") ? btn.closest("[data-rule-card]") : null;
+    const nameV = rulesFieldValue(cardEl, "name");
+    const contentV = rulesFieldValue(cardEl, "content");
+    if(nameV == null || !String(nameV).trim() || contentV == null || !String(contentV).trim()){
+      rulesPanelMsg("规则名称和内容不能为空");
+      return;
+    }
+    const old = list[idx];
+    const next = Object.assign({}, old, {
+      name: String(nameV).trim(),
+      type: String(rulesFieldValue(cardEl, "type") || old.type || "other"),
+      content: String(contentV),
+      position: String(rulesFieldValue(cardEl, "position") || old.position || "before"),
+      role: String(rulesFieldValue(cardEl, "role") || old.role || "system"),
+      depth: Number(rulesFieldValue(cardEl, "depth")),
+      enabled: rulesFieldValue(cardEl, "enabled") === true
+    });
+    list[idx] = RP_RULES.normalizeRule(next);
+    st.rules = list;
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(sc, st);
+    rulesPanelRefresh(runId, nm, card, currentScope);
+    rulesPanelMsg("已保存规则：" + list[idx].name);
+  }
+}
+function rulesPanelBind(runId, nm, card){
+  if(typeof RP_RULES === "undefined" || !RP_RULES) return;
+  const scope = rulesScopeFor(card, runId, nm);
+  rulesPanelRefresh(runId, nm, card, scope);
+  const typeSel = document.getElementById("rulesNewType");
+  const posSel = document.getElementById("rulesNewPosition");
+  if(typeSel && posSel) typeSel.addEventListener("change", ()=>{
+    try{
+      const d = RP_RULES.ruleDefaults(typeSel.value);
+      if(d && d.position) posSel.value = d.position;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  });
+  const addBtn = document.getElementById("rulesAdd");
+  if(addBtn) addBtn.addEventListener("click", ()=>{
+    const nameEl = document.getElementById("rulesNewName");
+    const typeEl = document.getElementById("rulesNewType");
+    const contentEl = document.getElementById("rulesNewContent");
+    const positionEl = document.getElementById("rulesNewPosition");
+    const roleEl = document.getElementById("rulesNewRole");
+    const depthEl = document.getElementById("rulesNewDepth");
+    const enabledEl = document.getElementById("rulesNewEnabled");
+    const name = nameEl ? String(nameEl.value || "").trim() : "";
+    const content = contentEl ? String(contentEl.value || "") : "";
+    if(!name || !content.trim()){ rulesPanelMsg("请填写规则名称和内容"); return; }
+    const type = typeEl ? String(typeEl.value || "style") : "style";
+    let rule = RP_RULES.createRule(name, type);
+    rule.content = content;
+    rule.position = positionEl ? String(positionEl.value || rule.position) : rule.position;
+    rule.role = roleEl ? String(roleEl.value || rule.role) : rule.role;
+    rule.depth = depthEl ? Number(depthEl.value) : rule.depth;
+    rule.enabled = enabledEl ? !!enabledEl.checked : true;
+    rule = RP_RULES.normalizeRule(rule);
+    const st = RP_RULES.load(scope);
+    st.rules = Array.isArray(st.rules) ? st.rules.slice() : [];
+    st.rules.push(rule);
+    try{ st.updatedAt = new Date().toISOString(); }catch(e){}
+    RP_RULES.save(scope, st);
+    if(nameEl) nameEl.value = "";
+    if(contentEl) contentEl.value = "";
+    rulesPanelRefresh(runId, nm, card, scope);
+    rulesPanelMsg("已添加规则：" + rule.name);
+  });
+  const listEl = document.getElementById("rulesList");
+  if(listEl) listEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
+  const globalEl = document.getElementById("rulesGlobalList");
+  if(globalEl) globalEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -1198,6 +1441,43 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn" id="calendarApply" type="button">解析并应用</button>`
     + `</div><div class="hint" id="calendarMsg">有日期锚时才注入 prompt（含当前日期与未来 7 天节日）；未设锚不注入。</div></div>`;
 
+  /* 1g. 2026-12-18 写作规则：纯本地新增/编辑/启停/删除，不调模型；scope 与 prompt 同口径 */
+  let rulesInit = null, rulesGlobalInit = null;
+  try{
+    if(typeof RP_RULES !== "undefined" && RP_RULES){
+      rulesInit = RP_RULES.load(rulesScopeFor(card, runId, nm));
+      rulesGlobalInit = RP_RULES.load("global");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">写作规则</h2><div class="card" id="rulesPanel">`
+    + `<div class="meta" id="rulesMeta">${esc(rulesMetaHTML(rulesInit, rulesGlobalInit))}</div>`
+    + `<div id="rulesList"></div>`
+    + `<div class="hint" id="rulesGlobalHint">当前 scope 没有可用规则时，prompt 会回落读取 global 规则（不合并）。</div>`
+    + `<div id="rulesGlobalList"></div>`
+    + `<div class="field" style="margin-top:8px"><label>新建规则 · 名称</label>`
+    + `<input id="rulesNewName" type="text" maxlength="80" placeholder="例：克制短句" autocomplete="off"></div>`
+    + `<div class="field"><label>类型</label><select id="rulesNewType">`
+    + `<option value="style">文风（style，默认 prompt）</option>`
+    + `<option value="restriction">限制（restriction，默认 chat）</option>`
+    + `<option value="other">其他（other，默认 before）</option>`
+    + `</select></div>`
+    + `<div class="field"><label>内容</label><textarea id="rulesNewContent" rows="3" placeholder="写清具体写作要求…"></textarea></div>`
+    + `<div class="field"><label>插入位置</label><select id="rulesNewPosition">`
+    + `<option value="before">before（前置）</option>`
+    + `<option value="prompt" selected>prompt（系统提示）</option>`
+    + `<option value="chat">chat（对话末尾）</option>`
+    + `</select></div>`
+    + `<div class="field"><label>角色</label><select id="rulesNewRole">`
+    + `<option value="system" selected>system</option>`
+    + `<option value="user">user</option>`
+    + `<option value="assistant">assistant</option>`
+    + `</select></div>`
+    + `<div class="field"><label>depth</label><input id="rulesNewDepth" type="number" min="0" max="999" step="1" value="0"></div>`
+    + `<div class="field"><label><input id="rulesNewEnabled" type="checkbox" checked> 启用</label></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="rulesAdd" type="button">添加规则</button>`
+    + `</div><div class="hint" id="rulesMsg">规则纯本地保存；修改后即时写入当前 scope，prompt 立即生效。空名称或空内容不会保存。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -1269,6 +1549,7 @@ window.openCardArchive = (runId, nm)=>{
   outlinePanelBind(runId, nm, card);
   ledgerPanelBind(runId, nm, card);
   calendarPanelBind(runId, nm, card);
+  rulesPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 

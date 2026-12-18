@@ -2936,3 +2936,8 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .outline-beat.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
 .outline-beat .name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .outline-beat .kvline{margin-top:4px}
+/* 2026-12-18 卡片档案页 · 写作规则面板 */
+.rules-item{padding:12px;margin-top:8px}
+.rules-item .field{margin:8px 0}
+.rules-item .btnrow{margin:8px 0 0}
+.rules-item .btnrow .btn{flex:1 1 auto}
