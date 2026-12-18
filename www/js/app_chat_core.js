@@ -370,7 +370,8 @@ let WALL_MEM = {}; /* k -> {url, dim(0-70), blur(0-12)} */
  * 篡改写入 `x") ... url(...)` 这种值，既不能在 <img src> 里闭合属性，也不能在 CSS url("…")
  * 里闭合引号/右括号。非法值一律当空处理（回退默认图），不做「清理后照用」。 */
 const WALL_DATA_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const WALL_BUILTIN_RE = /^bg\/[A-Za-z0-9._-]+$/;
+/* 内置图含 bg/ 单层图 + 主题包壁纸 assets/themes/<id>/<file>（禁 .. 目录穿越） */
+const WALL_BUILTIN_RE = /^(?:bg\/[A-Za-z0-9._-]+|assets\/themes\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)$/;
 const WALL_HTTPS_RE = /^https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+$/;
 function safeWallUrl(u){
 if(u == null) return "";
@@ -502,8 +503,11 @@ if(own && own.wpTheme){
 /* 单聊钉住某套主题的壁纸：与全局当前主题无关；选墨夜（auto）= 跳过来源层直接卡图/默认图 */
 let tspec = null;
 try{ if(typeof RP_THEME !== "undefined") tspec = RP_THEME.def(own.wpTheme).wp; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let tpack = null;
+try{ if(typeof RP_THEME !== "undefined" && RP_THEME.THEME_PACKS) tpack = RP_THEME.THEME_PACKS[own.wpTheme] || null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(tpack && tpack.wall) return {type:"img", url:tpack.wall, opts:own, themePack:true};
 if(tspec && tspec.kind === "gradient") return {type:"gradient", id:tspec.id, opts:own};
-if(tspec && tspec.kind === "image" && tspec.url) return {type:"img", url:tspec.url, opts:own};
+if(tspec && tspec.kind === "image" && tspec.url) return {type:"img", url:tspec.url, opts:own, themePack:!!tspec.pack};
 if(tspec) skipSource = true;
 }
 let spec = null;
@@ -517,7 +521,7 @@ spec = null; /* 自定义图已删除：回落当前主题壁纸 */
 if(!spec){ try{ const t = RP_THEME.def(RP_THEME.get()); spec = t.custom ? {kind:"auto"} : (t.wp || {kind:"auto"}); }catch(e){ spec = {kind:"auto"}; } }
 }
 if(spec && spec.kind === "gradient") return {type:"gradient", id:spec.id};
-if(spec && spec.kind === "image" && spec.url) return {type:"img", url:spec.url, opts:null};
+if(spec && spec.kind === "image" && spec.url) return {type:"img", url:spec.url, opts:null, themePack:!!spec.pack};
 }
 try{
 if(CHAT.mode === "traverse" && typeof RP_TRAVERSE !== "undefined"){
@@ -555,14 +559,19 @@ const filter = wallFilterCSS(r.opts || {});
 const probe = new Image();
 probe.onload = ()=>{
   layer.style.backgroundImage = wallCssUrl(url); layer.style.filter = filter;
-  /* 壁纸采样会在 CPU x6 下触发 canvas 缩放与 getImageData；让首帧先落屏，且丢弃已切换壁纸的旧回调。 */
-  const sample = ()=>{ try{ if(resolveChatBg().url !== url) return; sampleBarColors(probe); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
-  if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(sample));
-  else setTimeout(sample, 60);
+  if(r.themePack){
+    /* 主题包壁纸：三栏跟随主题色板（不采样篡改明暗极性），也不叠角色立绘 */
+    clearBarColors();
+  }else{
+    /* 壁纸采样会在 CPU x6 下触发 canvas 缩放与 getImageData；让首帧先落屏，且丢弃已切换壁纸的旧回调。 */
+    const sample = ()=>{ try{ if(resolveChatBg().url !== url) return; sampleBarColors(probe); }catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+    if(typeof requestAnimationFrame === "function") requestAnimationFrame(()=>requestAnimationFrame(sample));
+    else setTimeout(sample, 60);
+  }
 };
 probe.onerror = ()=>{ layer.style.backgroundImage = ""; layer.style.filter = ""; clearBarColors(); };
 probe.src = url;
-try{ paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* v42: 山水底图上叠角色立绘（用户壁纸优先） */
+if(!r.themePack){ try{ paintChatPortrait(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } /* v42: 山水底图上叠角色立绘（主题包壁纸不叠） */
 }
 /* 三栏跟随背景色：从聊天背景图采样平均色，写成 CSS 变量给顶栏/世界条/底栏用。
    用户上传纯色壁纸换"背景色"时，三栏同步变色，不再是写死的深色。
@@ -944,7 +953,7 @@ ${povChipsHTML()}
 ${chapterEntryHTML(true)}
 <button class="ditem" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')">${icon("bookmark")} 世界书管理</button>
 <h3>AI 助手</h3>
-<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
+<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} ${(typeof asstCurName === "function") ? esc(asstCurName()) : "浮生小助手"}</button>
 <button class="ditem" onclick="toggleDrawer(false);showRelManager()">${icon("users")} 关系管理</button>
 ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="ditem" onclick="toggleDrawer(false);RP_EPISTEMIC.show()">${icon("heart")} 认知图</button>`:""}
 ${CHAT.mode!=="group" && typeof RP_EMOTION!=="undefined"?`<button class="ditem" onclick="toggleDrawer(false);RP_EMOTION.show()">${icon("heart")} 当前情绪</button>`:""}

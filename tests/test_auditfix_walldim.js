@@ -6,7 +6,7 @@ let pass = 0, fail = 0;
 const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 const core = fs.readFileSync(WWW + "/js/app_chat_core.js", "utf8");
 t("解析层渐变带 opts", core.includes('return {type:"gradient", id:tspec.id, opts:own};'));
-t("解析层图片带 opts", core.includes('return {type:"img", url:tspec.url, opts:own};'));
+t("解析层图片带 opts", core.includes('return {type:"img", url:tspec.url, opts:own, themePack:!!tspec.pack};'));
 t("渐变绘制吃 filter", core.includes('layer.style.filter = wallFilterCSS(r.opts || {});'));
 t("编辑器主题壁纸也出滑杆", core.includes('${(cur || (o && o.wpTheme)) ? `<div class="field"><label>暗度'));
 t("主题壁纸预览挂 id 与 filter", core.includes('<div id="wall_preview" style="height:180px;border-radius:8px;background:${sw};filter:${wallFilterCSS(o)};'));

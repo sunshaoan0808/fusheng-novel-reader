@@ -275,13 +275,21 @@ function removeCustom(id){
  * - <link id="themepackCss"> 只挂当前主题段、动态注入（pf6 静态 script 门禁不涨）；
  * - 壁纸走 effectiveWp()（bgMode=custom 时用户自定义图优先，包壁纸不覆盖用户图）；
  * - data-logo 驱动 Logo 字效（CSS 文字特效 + 小助手 SVG 换色，零图片）；
- * - wall/avatar 字段只在资产真实入包后登记（生图失败用 CSS 渐变占位，不许指向不存在的文件）。 */
+ * - wall/avatar 字段只在资产真实入包后登记（M3 已入包：wall.webp/avatar.webp/wall-thumb.webp）。 */
 var PACK_DIR = "assets/themes/";
 var THEME_PACKS = {
-  nixiao:   { logo:"nixiao",   css:PACK_DIR + "nixiao/theme.css" },
-  xiuchen:  { logo:"xiuchen",  css:PACK_DIR + "xiuchen/theme.css" },
-  tieqiong: { logo:"tieqiong", css:PACK_DIR + "tieqiong/theme.css" },
-  suzhou:   { logo:"suzhou",   css:PACK_DIR + "suzhou/theme.css" }
+  nixiao:   { logo:"nixiao",   css:PACK_DIR + "nixiao/theme.css",
+              wall:PACK_DIR + "nixiao/wall.webp", thumb:PACK_DIR + "nixiao/wall-thumb.webp",
+              avatar:PACK_DIR + "nixiao/avatar.webp" },
+  xiuchen:  { logo:"xiuchen",  css:PACK_DIR + "xiuchen/theme.css",
+              wall:PACK_DIR + "xiuchen/wall.webp", thumb:PACK_DIR + "xiuchen/wall-thumb.webp",
+              avatar:PACK_DIR + "xiuchen/avatar.webp" },
+  tieqiong: { logo:"tieqiong", css:PACK_DIR + "tieqiong/theme.css",
+              wall:PACK_DIR + "tieqiong/wall.webp", thumb:PACK_DIR + "tieqiong/wall-thumb.webp",
+              avatar:PACK_DIR + "tieqiong/avatar.webp" },
+  suzhou:   { logo:"suzhou",   css:PACK_DIR + "suzhou/theme.css",
+              wall:PACK_DIR + "suzhou/wall.webp", thumb:PACK_DIR + "suzhou/wall-thumb.webp",
+              avatar:PACK_DIR + "suzhou/avatar.webp" }
 };
 function packOf(id){
   var d = def(id == null ? get() : id);
@@ -358,7 +366,7 @@ function effectiveWp(){
   if(d.custom) return d.wp || {kind:"auto"};
   if(getBgMode() === "custom") return {kind:"upload"};
   var p = THEME_PACKS[d.id];
-  if(p && p.wall) return {kind:"image", url:p.wall};
+  if(p && p.wall) return {kind:"image", url:p.wall, pack:true};
   return d.wp || {kind:"auto"};
 }
 function apply(id, keepBg){
@@ -387,7 +395,8 @@ function apply(id, keepBg){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.setItem(KEY, id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(d.custom){ if(d.font){ try{ applyFont(d.font); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } }
-  else if(!keepBg) setBgMode("theme"); /* 用户主动切内置主题 = 壁纸跟随主题；init 回放不重置来源 */
+  /* 2026-12-18 主题包：切主题不覆盖用户已选的「自定义壁纸」来源（bgMode=custom 保持），
+   * 只有用户在全局壁纸编辑器里显式点「跟随主题」才切回 theme。 */
   return id;
 }
 /* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
