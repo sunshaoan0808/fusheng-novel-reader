@@ -1103,7 +1103,13 @@ const sel = document.getElementById("r_stpreset");
 const t = document.getElementById("r_temp"), tp = document.getElementById("r_topp"), hint = document.getElementById("r_sampling_hint");
 if(!t || !tp) return;
 let pp = null;
-try{ const p0 = (sel && sel.value && typeof RP_PRESET !== "undefined") ? RP_PRESET.get(sel.value) : null; pp = p0 ? p0.params : null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(sel && sel.value && typeof RP_PRESET !== "undefined"){
+    pp = (typeof RP_PRESET.getParams === "function")
+      ? RP_PRESET.getParams(sel.value)
+      : (function(){ const p0 = RP_PRESET.get(sel.value); return p0 ? p0.params : null; })();
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const has = !!(pp && (pp.temperature != null || pp.top_p != null));
 if(has){
   /* P1-1: 首次上锁前把用户原值记在元素上（设置页重建元素即自然清空）；
@@ -1160,8 +1166,10 @@ const sel = document.getElementById("r_stpreset");
 if(!sel || typeof RP_PRESET === "undefined") return;
 const cur = getRpCfg().stPreset || "";
 let html = `<option value="">不使用（经典组装）</option>`;
-RP_PRESET.list().forEach(p=>{
-const n = (p.prompts||[]).length, on = (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
+const items = (typeof RP_PRESET.listMeta === "function") ? RP_PRESET.listMeta() : RP_PRESET.list();
+items.forEach(p=>{
+const n = (typeof p.promptCount === "number") ? p.promptCount : (p.prompts||[]).length;
+const on = (typeof p.enabledCount === "number") ? p.enabledCount : (p.prompts||[]).filter(e=>e && e.enabled!==false).length;
 html += `<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.name)}${p.builtin?"（内置）":""}（${on}/${n} 启用）</option>`;
 });
 sel.innerHTML = html;
