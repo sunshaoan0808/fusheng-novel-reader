@@ -140,3 +140,10 @@ API：
 - 6：RP_SELFCHECK（模块+默认 off+inline 模式+separate 独立调用模式 prompt 注入/答案注入/档案页设置；上一轮复盘仍未接，留作可选后续）
 - 7：RP_BLOBSTORE + RP_IMGSTORE（索引/快照底座，场景图/定格图存 ref、旧 dataURL 兼容与读取迁移）
 - 8：RP_LINES（模块+prompt+档案页）、RP_SPACE「间」只读局外聊天、RP_THEATER「棱」独立小剧场（均已在档案页开放）
+
+## 第二批参考（GM 调度/叙事协议）
+- RP_RULES 增加内置 `gm-narrative` 规则包与档案页导入
+- RP_EVENTS：事件池/权重抽签/once/冷却/落地四档/余韵结算
+- RP_DARKLINES：最多 3 条暗线、四档状态、按名回执、truth 默认隐藏
+- prompt 增 `event_track` / `darklines` 段，档案页增 GM 调度台与暗线池面板（池启停/事件增删/暗线编辑）
+- 最终状态：主线 `999d571`；功能分支 `feat/st-regex-compat`（含全部功能，未合 `main`）；beta v950034
