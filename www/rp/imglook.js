@@ -10,7 +10,7 @@
     { id: "glasses", name: "眼镜", aliases: ["眼镜", "镜片", "戴镜"] },
     { id: "animal_ears", name: "兽耳", aliases: ["兽耳", "狐耳", "猫耳", "兔耳", "狼耳", "狗耳", "耳尖"] },
     { id: "tail", name: "尾巴", aliases: ["尾巴", "狐尾", "猫尾", "尾尖"] },
-    { id: "horns", name: "角", aliases: ["犄角", "兽角", "龙角"] },
+    { id: "horns", name: "角", aliases: ["犄角", "兽角", "龙角", "角"] },
     { id: "wings", name: "翅膀", aliases: ["翅膀", "羽翼", "翼"] },
     { id: "fangs", name: "獠牙", aliases: ["獠牙", "尖牙", "虎牙"] },
     { id: "heterochromia", name: "异瞳", aliases: ["异瞳", "异色瞳", "一蓝一金", "双色瞳"] }
@@ -20,7 +20,7 @@
   var TRAIT_NAMES = TRAITS.map(function (t) { return t.name; });
 
   var ALWAYS_RE = /一直|总是|始终|老是|从不摘|天生|本来就|常年/;
-  var COND_RE = /才|时|平时不|偶尔|有时|工作时|看书时|出门时|战斗时|情绪激动|生气|高兴|害羞|紧张|变身|化形|夜里|白天|收着|藏着|不常|很少/;
+  var COND_RE = /才|时|平时不|偶尔|有时|工作时|看书时|出门时|战斗时|情绪激动|生气|高兴|害羞|紧张|变身|化形|夜里|白天|收着|藏着|收起|不常|很少/;
 
   var KNOWN_TRIGGERS = [
     "情绪激动", "看书", "工作", "变身", "化形", "战斗", "出门", "生气",
@@ -47,8 +47,8 @@
   }
 
   function isNegatedAt(text, idx) {
-    var pre = text.slice(Math.max(0, idx - 5), idx);
-    return /(?:不戴|没戴|未戴|不带|不配|不架|没有|并无|不是|并非|不具|不常?不|无|没|非|别)(?:着|再)?$/.test(pre);
+    var pre = text.slice(Math.max(0, idx - 8), idx);
+    return /(?:没有戴|不戴|没戴|未戴|不带|不配|不架|没有|并无|不是|并非|不具|无|没|非|别)(?:着|再|过)?$/.test(pre);
   }
 
   function hasPositiveAlias(clause, alias) {
@@ -99,6 +99,7 @@
   function cleanTrigger(raw) {
     var s = String(raw || "").trim();
     s = s.replace(/^(?:在|每当|一到|只有|只要|等到|每逢|到|当)/, "");
+    s = s.replace(/^(?:她们|他们|它们|她|他|它|我|你)/, "");
     s = s.replace(/(?:的时候|时|之后|后|才)$/, "");
     s = s.trim();
     if (!s || STOP_TRIGGERS[s]) return "";
@@ -112,6 +113,7 @@
       w = KNOWN_TRIGGERS[i];
       if (clause.indexOf(w) >= 0) pushUnique(out, w);
     }
+    if (out.length) return out;
     var scrubbed = clause.replace(/平时|有时|暂时|此时|当时|随时|按时|定时|同时|及时|临时/g, "");
     var re = /([\u4e00-\u9fa5]{1,6}?)(?:的时候|之后|时|后|才)/g;
     var m;
