@@ -242,11 +242,16 @@ window.prefClearUI = async ()=>{
     return out;
   }
 
-  function save(){
+  function save(group){
+    /* 只落盘用户真实操作过的那一组；搜索命中/深链 focusCard 的临时展开
+     * 不得被顺带写成用户记忆（其余组沿用已存值）。无参兜底保留全量旧语义。 */
     var out = memory();
-    GROUPS.forEach(function(g){
-      var el = document.querySelector('.settings-fold[data-fold="' + g.id + '"]');
-      out[g.id] = !!(el && el.classList.contains("open"));
+    var targets = group ? [group] : GROUPS.map(function(g){
+      return document.querySelector('.settings-fold[data-fold="' + g.id + '"]');
+    });
+    targets.forEach(function(el){
+      if(!el || !el.dataset || !groupSpecById(el.dataset.fold)) return;
+      out[el.dataset.fold] = !!el.classList.contains("open");
     });
     try{ localStorage.setItem(KEY, JSON.stringify(out)); }catch(e){ /* 无持久化权限时仍可折叠 */ }
   }
@@ -336,7 +341,7 @@ window.prefClearUI = async ()=>{
     var panel = group.querySelector(".settings-fold-panel");
     if(button) button.setAttribute("aria-expanded", open ? "true" : "false");
     if(panel) panel.setAttribute("aria-hidden", open ? "false" : "true");
-    if(remember !== false) save();
+    if(remember !== false) save(group);
   }
 
   function makeShell(spec, countNum){
