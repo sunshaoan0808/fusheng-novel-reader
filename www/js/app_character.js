@@ -2425,7 +2425,9 @@ function theaterNormalizeCandCount(v){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const n = Number(v);
   if(!isFinite(n)) return 1;
-  return Math.max(1, Math.min(3, Math.floor(n)));
+  const f = Math.floor(n);
+  if(f === 5) return 5;
+  return Math.max(1, Math.min(3, f));
 }
 function theaterCandCfgStore(){
   try{
@@ -2436,6 +2438,7 @@ function theaterCandCfgStore(){
 function theaterCandCfgLoad(){
   let n = 1;
   let face = false;
+  let direction = "";
   try{
     const ls = theaterCandCfgStore();
     const raw = (ls && typeof ls.getItem === "function") ? ls.getItem(THEATER_CFG_KEY) : null;
@@ -2444,24 +2447,32 @@ function theaterCandCfgLoad(){
       if(parsed && typeof parsed === "object" && !Array.isArray(parsed)){
         n = theaterNormalizeCandCount(parsed.candidates);
         face = parsed.face === true;
+        if(typeof parsed.direction === "string")
+          direction = parsed.direction.trim().slice(0, 200);
       }
     }
   }catch(e){ n = 1; }
-  return {candidates: n, face: face};
+  /* 旧返回形态：return {candidates: n, face: face} */
+  return {candidates: n, face: face, direction: direction};
 }
 function theaterCandCfgSave(cfg){
   const prev = theaterCandCfgLoad();
   const hasCand = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "candidates"));
   const hasFace = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "face"));
+  const hasDir = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "direction"));
   const n = theaterNormalizeCandCount(hasCand ? cfg.candidates : prev.candidates);
   const face = hasFace ? (cfg.face === true) : !!prev.face;
+  const direction = hasDir
+    ? String(cfg.direction == null ? "" : cfg.direction).trim().slice(0, 200)
+    : String(prev.direction || "");
   try{
     const ls = theaterCandCfgStore();
     if(ls && typeof ls.setItem === "function")
-      ls.setItem(THEATER_CFG_KEY, JSON.stringify({candidates: n, face: face}));
+      ls.setItem(THEATER_CFG_KEY, JSON.stringify({candidates: n, face: face, direction: direction}));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* 兼容旧版仅含候选数的形态：return {candidates: n} / JSON.stringify({candidates: n})；现与 face 合并保存 */
-  return {candidates: n, face: face};
+  /* 兼容旧版仅含候选数的形态：return {candidates: n} / JSON.stringify({candidates: n})；
+   * 旧版 face 合并：return {candidates: n, face: face} / JSON.stringify({candidates: n, face: face})；现与 direction 合并保存 */
+  return {candidates: n, face: face, direction: direction};
 }
 function theaterCandListHTML(cands, fails){
   const list = Array.isArray(cands) ? cands : [];
@@ -2506,6 +2517,72 @@ function theaterParseFaceReply(raw){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return {content: content, face: face};
+}
+function theaterDirChipsHTML(current){
+  let list = [];
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       Array.isArray(RP_THEATER.DIRECTIONS))
+      list = RP_THEATER.DIRECTIONS;
+  }catch(e){ list = []; }
+  const cur = String(current == null ? "" : current);
+  return list.map(d=>{
+    const id = String((d && d.id) || "");
+    const label = String((d && d.label) || "");
+    const on = !!cur && (cur === id || cur === label);
+    const cls = on ? "btn ghost theater-dir-chip on" : "btn ghost theater-dir-chip";
+    const pressed = on ? "true" : "false";
+    return `<button type="button" class="${esc(cls)}" data-theater-dir="${esc(id)}" aria-pressed="${esc(pressed)}">${esc(label)}</button>`;
+  }).join("");
+}
+function theaterFiveListHTML(cards, opts){
+  const list = Array.isArray(cards) ? cards : [];
+  const o = (opts && typeof opts === "object") ? opts : {};
+  const openIdx = Number(o.openIdx || 0);
+  const busyIdx = Number(o.busyIdx || 0);
+  const notes = (o.notes && typeof o.notes === "object") ? o.notes : {};
+  if(!list.length) return "";
+  let out = `<div class="meta">五幕候选：共 ${esc(String(list.length))} 篇 · 合格项才可「采用这版」，未采用不会保存</div>`;
+  out += list.map(c=>{
+    const idx = Number(c && c.idx);
+    const valid = !!(c && c.valid === true);
+    const content = String((c && c.content) || "");
+    const title = String((c && c.title) || "");
+    const error = String((c && c.error) || "未通过校验");
+    const badge = valid ? "" : `<div class="hint warn theater-cand-fail">第 ${esc(String(idx))} 篇校验未通过：${esc(error)}</div>`;
+    const adoptBtn = valid
+      ? `<button class="btn" type="button" data-theater-act="adopt-five" data-theater-idx="${esc(String(idx))}">采用这版</button>`
+      : `<button class="btn ghost" type="button" disabled>不可采用</button>`;
+    const canRefine = !!content.trim();
+    const refineOpen = openIdx === idx && canRefine;
+    const busy = busyIdx === idx;
+    const openAttr = refineOpen ? "" : " hidden";
+    const busyAttr = busy ? ' disabled' : '';
+    const busyLabel = busy ? "细化中…" : "开始细化";
+    const note = String(notes[idx] || "");
+    const refineBtn = canRefine
+      ? `<button class="btn ghost" type="button" data-theater-act="refine-open" data-theater-idx="${esc(String(idx))}">细化这篇</button>`
+      : "";
+    const refineBox = refineOpen
+      ? `<div class="theater-refine-box" data-theater-refine-box="${esc(String(idx))}"${esc(openAttr)}>`
+        + `<div class="field"><label>细化要求（可选，只改第 ${esc(String(idx))} 篇，保留核心事件/关系/视角）</label>`
+        + `<input type="text" class="theater-refine-input" data-theater-refine-note="${esc(String(idx))}" maxlength="300" value="${esc(note)}" placeholder="例：更克制一点，不添加新的事件" autocomplete="off"></div>`
+        + `<div class="btnrow" style="margin-top:6px">`
+        + `<button class="btn" type="button" data-theater-act="refine-go" data-theater-idx="${esc(String(idx))}"${esc(busyAttr)}>${esc(busyLabel)}</button>`
+        + `</div></div>`
+      : "";
+    return `<details class="card theater-cand theater-five-card" open>`
+      + `<summary class="theater-sum">第 ${esc(String(idx))} 篇 · ${esc(title || "未命名")}${valid ? "" : ' · <span class="theater-cand-bad">校验未通过</span>'}</summary>`
+      + badge
+      + `<div class="kvline space-text theater-text">${esc(content)}</div>`
+      + `<div class="btnrow" style="margin-top:6px">`
+      + adoptBtn
+      + refineBtn
+      + `</div>`
+      + refineBox
+      + `</details>`;
+  }).join("");
+  return out;
 }
 function theaterPanelMsg(msg){
   const el = document.getElementById("theaterMsg");
@@ -2604,19 +2681,88 @@ function theaterPanelBind(runId, nm, card){
   const candEl = document.getElementById("theaterCandList");
   const candSel = document.getElementById("theaterCandCount");
   const faceOpt = document.getElementById("theaterFaceOpt");
+  const dirBlock = document.getElementById("theaterDirBlock");
+  const dirChips = document.getElementById("theaterDirChips");
+  const dirNone = document.getElementById("theaterDirNone");
+  const dirCustom = document.getElementById("theaterDirCustom");
   let theaterCands = [];
+  let theaterFive = [];
   let theaterCandPrompt = "";
   let theaterCandAt = "";
+  let theaterRefineOpen = 0;
+  let theaterRefineBusy = 0;
+  let theaterRefineNotes = {};
+  function theaterNormalizeDirValue(v){
+    const s = String(v == null ? "" : v).trim().slice(0, 200);
+    if(!s) return "";
+    try{
+      if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+         Array.isArray(RP_THEATER.DIRECTIONS)){
+        for(let i = 0; i < RP_THEATER.DIRECTIONS.length; i++){
+          const d = RP_THEATER.DIRECTIONS[i];
+          if(d && (String(d.id) === s || String(d.label) === s))
+            return String(d.label) === s ? String(d.id) : s;
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return s;
+  }
+  function theaterDirIsBuiltin(v){
+    const s = String(v == null ? "" : v);
+    if(!s) return false;
+    try{
+      if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+         Array.isArray(RP_THEATER.DIRECTIONS)){
+        for(let i = 0; i < RP_THEATER.DIRECTIONS.length; i++){
+          const d = RP_THEATER.DIRECTIONS[i];
+          if(d && (String(d.id) === s || String(d.label) === s)) return true;
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return false;
+  }
+  let theaterDirection = theaterNormalizeDirValue(theaterCandCfgLoad().direction);
   const renderCands = (cands, fails)=>{
     theaterCands = Array.isArray(cands) ? cands : [];
+    theaterFive = [];
     if(candEl) candEl.innerHTML = theaterCandListHTML(theaterCands, fails || []);
     if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterCands.length;
+  };
+  const renderFive = (cards)=>{
+    theaterCands = [];
+    theaterFive = Array.isArray(cards) ? cards : [];
+    if(candEl)
+      candEl.innerHTML = theaterFiveListHTML(theaterFive, {
+        openIdx: theaterRefineOpen,
+        notes: theaterRefineNotes,
+        busyIdx: THEATER_SENDING ? theaterRefineBusy : 0
+      });
+    if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterFive.length;
+  };
+  const syncDirUI = (updateCustom)=>{
+    const isFive = theaterNormalizeCandCount(candSel ? candSel.value : 1) === 5;
+    if(dirBlock){
+      dirBlock.hidden = !isFive;
+      if(dirBlock.classList) dirBlock.classList.toggle("on", isFive);
+    }
+    if(dirChips) dirChips.innerHTML = theaterDirChipsHTML(theaterDirection);
+    if(dirNone) dirNone.disabled = !theaterDirection;
+    if(updateCustom && dirCustom)
+      dirCustom.value = theaterDirIsBuiltin(theaterDirection) ? "" : String(theaterDirection || "");
+    if(rerollBtn && !THEATER_SENDING)
+      rerollBtn.textContent = isFive ? "换一批" : "换一版";
+  };
+  const applyDirection = (v)=>{
+    theaterDirection = theaterNormalizeDirValue(v);
+    theaterCandCfgSave({direction: theaterDirection});
+    syncDirUI(true);
   };
   if(candSel){
     candSel.value = String(theaterCandCfgLoad().candidates);
     candSel.addEventListener("change", ()=>{
       const saved = theaterCandCfgSave({candidates: candSel.value});
       candSel.value = String(saved.candidates);
+      syncDirUI(true);
     });
   }
   if(faceOpt){
@@ -2624,6 +2770,35 @@ function theaterPanelBind(runId, nm, card){
     faceOpt.addEventListener("change", ()=>{
       const saved = theaterCandCfgSave({face: !!faceOpt.checked});
       faceOpt.checked = !!saved.face;
+    });
+  }
+  syncDirUI(true);
+  if(dirChips){
+    dirChips.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const chip = (target && typeof target.closest === "function")
+        ? target.closest("[data-theater-dir]") : null;
+      if(!chip || typeof chip.getAttribute !== "function") return;
+      const id = String(chip.getAttribute("data-theater-dir") || "");
+      if(!id) return;
+      const label = String(chip.textContent || "").trim();
+      const same = !!theaterDirection && (theaterDirection === id || theaterDirection === label);
+      applyDirection(same ? "" : id);
+    });
+  }
+  if(dirNone) dirNone.addEventListener("click", ()=>{ applyDirection(""); });
+  if(dirCustom){
+    dirCustom.addEventListener("input", ()=>{
+      const v = String(dirCustom.value || "").trim().slice(0, 200);
+      theaterDirection = v;
+      theaterCandCfgSave({direction: v});
+      if(dirChips) dirChips.innerHTML = theaterDirChipsHTML(theaterDirection);
+      if(dirNone) dirNone.disabled = !v;
+    });
+    dirCustom.addEventListener("change", ()=>{
+      const v = String(dirCustom.value || "").trim().slice(0, 120);
+      dirCustom.value = v;
+      applyDirection(v);
     });
   }
   const send = async (isReroll)=>{
@@ -2651,6 +2826,62 @@ function theaterPanelBind(runId, nm, card){
     try{ contextText = RP_THEATER.buildContext(card || {}, recent); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
     const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
+    if(count === 5){
+      /* 五幕一次生成（RP_THEATER.FIVE_COUNT = 5）：单次调用产出 5 篇，逐篇校验但不因单篇坏丢全部；
+       * 五幕模式不解析 fsstage-data（face 开关只对旧单候选/多候选生效）。 */
+      const msgsFive = RP_THEATER.buildFiveMessages(text, contextText, {
+        style: style,
+        direction: theaterDirection
+      });
+      if(!msgsFive || !msgsFive.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
+      if(isReroll){
+        theaterFive = [];
+        if(candEl) candEl.innerHTML = "";
+        if(rerollBtn) rerollBtn.disabled = true;
+      }
+      theaterRefineOpen = 0;
+      theaterRefineBusy = 0;
+      theaterRefineNotes = {};
+      THEATER_SENDING = true;
+      if(sendBtn){
+        sendBtn.disabled = true;
+        sendBtn.textContent = "生成中…";
+      }
+      if(rerollBtn) rerollBtn.disabled = true;
+      if(candSel) candSel.disabled = true;
+      theaterPanelMsg("正在一次生成五幕…");
+      try{
+        const replyFive = await RP_NET.complete(cfg, msgsFive, 0.8, null, {maxTokens:3000});
+        const fiveCards = RP_THEATER.parseFive(replyFive);
+        const okCount = RP_THEATER.validFive(fiveCards).length;
+        const at = new Date().toISOString();
+        theaterCandPrompt = text;
+        theaterCandAt = at;
+        renderFive(fiveCards);
+        if(!okCount){
+          let firstErr = "模型返回为空";
+          for(let fi = 0; fi < fiveCards.length; fi++){
+            const card = fiveCards[fi];
+            if(card && !card.valid && card.error){ firstErr = card.error; break; }
+          }
+          theaterPanelMsg("小剧场生成失败：" + firstErr);
+          return;
+        }
+        theaterPanelMsg("已生成 " + okCount + "/5 篇合格候选：点「采用这版」只保存该篇，或「细化这篇」单独细化；点「换一批」重新生成 5 篇（未采用不会保存）");
+      }catch(e){
+        theaterPanelMsg("小剧场生成失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        THEATER_SENDING = false;
+        theaterRefineBusy = 0;
+        if(sendBtn){
+          sendBtn.disabled = false;
+          sendBtn.textContent = oldLabel;
+        }
+        if(candSel) candSel.disabled = false;
+        renderFive(theaterFive);
+      }
+      return;
+    }
     if(count <= 1){
       const msgs = faceOn
         ? RP_THEATER.buildMessages(text, contextText, {style: style, face: true})
@@ -2782,8 +3013,132 @@ function theaterPanelBind(runId, nm, card){
   if(sendBtn) sendBtn.addEventListener("click", ()=>{ send(false); });
   if(rerollBtn) rerollBtn.addEventListener("click", ()=>{ send(true); });
   if(candEl && candEl.addEventListener){
-    candEl.addEventListener("click", (ev)=>{
+    candEl.addEventListener("click", async (ev)=>{
       const target = ev && ev.target;
+      const adoptFiveBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="adopt-five"]') : null;
+      if(adoptFiveBtn){
+        if(THEATER_SENDING) return;
+        if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
+           typeof RP_THEATER.validFive !== "function" ||
+           typeof RP_THEATER.addPiece !== "function") return;
+        if(typeof adoptFiveBtn.getAttribute !== "function") return;
+        const idx = parseInt(String(adoptFiveBtn.getAttribute("data-theater-idx") || ""), 10);
+        let picked = null;
+        try{
+          const okList = RP_THEATER.validFive(theaterFive);
+          for(let i = 0; i < okList.length; i++){
+            const c = okList[i];
+            if(c && Number(c.idx) === idx && c.valid === true && String(c.content || "").trim()){
+              picked = c;
+              break;
+            }
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); picked = null; }
+        if(!picked || !String(picked.content || "").trim()){
+          theaterPanelMsg("采用失败：该篇未通过校验或候选已失效，请重新生成");
+          return;
+        }
+        try{
+          const at = theaterCandAt || new Date().toISOString();
+          const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {
+            title: picked.title || "",
+            prompt: theaterCandPrompt || "",
+            content: String(picked.content || "").trim(),
+            at: at
+          });
+          RP_THEATER.save(scope, next);
+        }catch(e){
+          theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
+          return;
+        }
+        theaterAutoBgm(theaterScopeFor(card, runId, nm), picked.content);
+        theaterCandPrompt = "";
+        theaterCandAt = "";
+        theaterFive = [];
+        theaterRefineOpen = 0;
+        theaterRefineNotes = {};
+        renderFive([]);
+        if(candEl) candEl.innerHTML = "";
+        if(inputEl) inputEl.value = "";
+        if(styleEl) styleEl.value = "";
+        theaterPanelRefresh(runId, nm, card, scope);
+        theaterPanelMsg("已采用并保存在本聊的小剧场列表（独立番外，不写入主线）");
+        return;
+      }
+      const refineOpenBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="refine-open"]') : null;
+      if(refineOpenBtn){
+        if(THEATER_SENDING) return;
+        if(typeof refineOpenBtn.getAttribute !== "function") return;
+        const idx = parseInt(String(refineOpenBtn.getAttribute("data-theater-idx") || ""), 10);
+        if(!idx || !theaterFive.length) return;
+        theaterRefineOpen = (theaterRefineOpen === idx) ? 0 : idx;
+        renderFive(theaterFive);
+        return;
+      }
+      const refineGoBtn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="refine-go"]') : null;
+      if(refineGoBtn){
+        if(THEATER_SENDING) return;
+        if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
+           typeof RP_THEATER.buildRefineMessages !== "function" ||
+           typeof RP_THEATER.parseRefined !== "function" ||
+           typeof RP_THEATER.refineCandidate !== "function") return;
+        if(typeof refineGoBtn.getAttribute !== "function") return;
+        const idx = parseInt(String(refineGoBtn.getAttribute("data-theater-idx") || ""), 10);
+        let targetCard = null;
+        for(let i = 0; i < theaterFive.length; i++){
+          const c = theaterFive[i];
+          if(c && Number(c.idx) === idx && String(c.content || "").trim()){
+            targetCard = c;
+            break;
+          }
+        }
+        if(!targetCard){
+          theaterPanelMsg("细化失败：该篇没有可细化的正文");
+          return;
+        }
+        const note = String(theaterRefineNotes[idx] || "").trim();
+        let refineMsgs = null;
+        try{ refineMsgs = RP_THEATER.buildRefineMessages(targetCard.content, note); }
+        catch(e){ console.warn('[fusheng]', e && e.message || e); refineMsgs = null; }
+        if(!refineMsgs || !refineMsgs.length){
+          theaterPanelMsg("细化失败：该篇没有可细化的正文");
+          return;
+        }
+        THEATER_SENDING = true;
+        theaterRefineBusy = idx;
+        if(sendBtn){
+          sendBtn.disabled = true;
+          sendBtn.textContent = "细化中…";
+        }
+        if(rerollBtn) rerollBtn.disabled = true;
+        if(candSel) candSel.disabled = true;
+        renderFive(theaterFive);
+        theaterPanelMsg("正在细化第 " + idx + " 篇…");
+        try{
+          const replyRefine = await RP_NET.complete(cfg, refineMsgs, 0.8, null, {maxTokens:1500});
+          const cleaned = RP_THEATER.parseRefined(replyRefine);
+          theaterFive = RP_THEATER.refineCandidate(theaterFive, idx, cleaned);
+          delete theaterRefineNotes[idx];
+          theaterRefineOpen = 0;
+          renderFive(theaterFive);
+          theaterPanelMsg("已细化第 " + idx + " 篇（未自动保存，点「采用这版」保存）");
+        }catch(e){
+          theaterPanelMsg("细化失败：" + ((e && e.message) || e || "未知错误"));
+        }finally{
+          THEATER_SENDING = false;
+          theaterRefineBusy = 0;
+          if(sendBtn){
+            sendBtn.disabled = false;
+            sendBtn.textContent = "生成小剧场";
+          }
+          if(candSel) candSel.disabled = false;
+          renderFive(theaterFive);
+        }
+        return;
+      }
       const btn = (target && typeof target.closest === "function")
         ? target.closest('[data-theater-act="adopt"]') : null;
       if(!btn || THEATER_SENDING) return;
@@ -2821,6 +3176,15 @@ function theaterPanelBind(runId, nm, card){
       if(styleEl) styleEl.value = "";
       theaterPanelRefresh(runId, nm, card, scope);
       theaterPanelMsg("已采用并保存在本聊的小剧场列表（独立番外，不写入主线）");
+    });
+    candEl.addEventListener("input", (ev)=>{
+      const target = ev && ev.target;
+      const noteInput = (target && typeof target.closest === "function")
+        ? target.closest("[data-theater-refine-note]") : null;
+      if(!noteInput || typeof noteInput.getAttribute !== "function") return;
+      const idx = parseInt(String(noteInput.getAttribute("data-theater-refine-note") || ""), 10);
+      if(!idx) return;
+      theaterRefineNotes[idx] = String(noteInput.value || "");
     });
   }
   if(listEl && listEl.addEventListener){
@@ -3751,8 +4115,14 @@ window.openCardArchive = (runId, nm)=>{
     + `<input id="theaterStyle" type="text" maxlength="200" placeholder="例：克制、湿润、短句，少量心理描写" autocomplete="off"></div>`
     + `<div class="field"><label>候选数</label>`
     + `<select id="theaterCandCount" data-theater-act="cand-count" autocomplete="off">`
-    + `<option value="1" selected>1</option><option value="2">2</option><option value="3">3</option>`
+    + `<option value="1" selected>1</option><option value="2">2</option><option value="3">3</option><option value="5">5（五幕一次生成）</option>`
     + `</select></div>`
+    + `<div class="field theater-dir-block" id="theaterDirBlock" hidden><label>剧情方向（可选，最多选 1 个）</label>`
+    + `<div class="theater-dir-chips" id="theaterDirChips">` + theaterDirChipsHTML("") + `</div>`
+    + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" id="theaterDirNone" type="button" data-theater-dir="">不选方向</button></div>`
+    + `<div class="field" style="margin-top:6px"><label>自定义方向（可选，≤120字）</label>`
+    + `<input id="theaterDirCustom" type="text" maxlength="120" placeholder="例：雨夜重逢，克制一点" autocomplete="off"></div>`
+    + `<div class="hint">方向只影响本次生成提示，不写入聊天历史；内置方向可点选/取消，最多 1 个。</div></div>`
     + `<div class="field"><label class="tface-opt"><input id="theaterFaceOpt" type="checkbox" data-theater-act="face-opt"> 交互面（实验）</label></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="theaterSend" type="button" data-theater-act="send">生成小剧场</button>`

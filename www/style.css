@@ -2979,6 +2979,13 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .theater-text{white-space:pre-wrap;margin-top:6px}
 .theater-cand{padding:12px;margin-top:8px}
 .theater-cand-fail{margin-top:6px}
+.theater-dir-block[hidden]{display:none}
+.theater-dir-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.theater-dir-chip.on{outline:2px solid var(--accent, #7aa2f7);outline-offset:1px}
+.theater-five-card .theater-cand-bad{color:var(--warn, #d08c60);font-size:calc(12px * var(--fs))}
+.theater-refine-box{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,.25)}
+.theater-refine-box[hidden]{display:none}
+.theater-refine-input{width:100%;box-sizing:border-box}
 /* 2026-12-18 卡片档案页 · GM 调度台 / 暗线池面板 */
 .gm-pool-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .gm-pool-label{display:flex;align-items:center;gap:6px}

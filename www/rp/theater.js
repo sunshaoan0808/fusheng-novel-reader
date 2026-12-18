@@ -20,6 +20,19 @@
   var TITLE_FROM_PROMPT = 20;
   var CANDIDATE_COUNT = [1, 2, 3];
   var VARIANT_HINT = "换一种展开方式，避免与其它候选雷同。";
+  var FIVE_COUNT = 5;
+  var FIVE_MIN_CHARS = 60;
+  var FIVE_MAX_CHARS = 4000;
+  var MAX_REFINE_NOTE = 500;
+  /* 内置剧情方向：只给短标签与一句短提示，不写长提示词。 */
+  var DIRECTIONS = [
+    {id: "daily", label: "日常", hint: "生活流片段，在日常细节里推进关系与情绪。"},
+    {id: "mystery", label: "悬疑", hint: "埋下疑点或线索，结尾留一点未解的余味。"},
+    {id: "sweet", label: "甜向", hint: "温柔亲近，侧重陪伴、心动与暖意。"},
+    {id: "angst", label: "虐向", hint: "克制或带遗憾的张力，情绪更重一些。"},
+    {id: "twist", label: "反转", hint: "先给出顺理成章的误会，再翻转认知。"},
+    {id: "free", label: "自由", hint: "不限定题材走向，按当下灵感自由发挥。"}
+  ];
 
   function _str(v){ return v == null ? "" : String(v); }
   function _trim(v){ return _str(v).trim(); }
@@ -221,12 +234,236 @@
     ];
   }
 
+  /* ---------- 五幕一次生成：纯函数 ---------- */
+  function _directionText(direction){
+    var raw = _trim(direction);
+    if(!raw) return "";
+    for(var i = 0; i < DIRECTIONS.length; i++){
+      var d = DIRECTIONS[i];
+      if(raw === d.id || raw === d.label)
+        return d.label + "：" + d.hint;
+    }
+    return _truncate(raw, 200);
+  }
+  function buildFiveMessages(userInput, contextText, opts){
+    var input = _trim(userInput);
+    if(!input) return [];
+    var system = _systemPrompt();
+    var ctx = _contextText(contextText);
+    if(ctx) system += "\n\n【当前设定与上下文】\n" + ctx;
+    var style = (opts && typeof opts === "object")
+      ? _truncate(_trim(opts.style), MAX_STYLE) : "";
+    if(style) system += "\n\n【风格要求】\n" + style;
+    var dir = (opts && typeof opts === "object") ? _directionText(opts.direction) : "";
+    if(dir) system += "\n\n【剧情方向】\n" + dir;
+    system += "\n\n【五幕一次生成】\n"
+      + "请一次性给出恰好 5 篇互不重复的小剧场，按 === 篇1 === 到 === 篇5 === 的固定分篇标记输出，不要漏篇或改编号。"
+      + "每篇 120~220 字，分别采用不同的切入、走向与张力，不要雷同。"
+      + "每篇第一行写「标题：短标题」，其后是正文；正文格式沿用：用动作、感官和对话呈现，不要复述设定原文。"
+      + "只输出这 5 篇，不输出解释、提纲、自检、分析或代码围栏。"
+      + "不要固定在 {{user}} 身份，也不要默认 {{user}} 的性别或立场，按设定与需求自然选择视角。";
+    return [
+      {role: "system", content: system},
+      {role: "user", content: input}
+    ];
+  }
+  function _stripFenceText(s){
+    var t = _str(s);
+    t = t.replace(/```[a-zA-Z0-9_-]*[ \t]*\r?\n?/g, "").replace(/```/g, "");
+    return t;
+  }
+  function _charLen(s){
+    try{
+      if(typeof Array.from === "function") return Array.from(_str(s)).length;
+    }catch(e){}
+    return _str(s).length;
+  }
+  function _extractTitle(chunk){
+    var text = _stripFenceText(chunk).replace(/^\s+|\s+$/g, "");
+    var title = "";
+    var lines = text.split(/\r?\n/);
+    var first = -1;
+    for(var i = 0; i < lines.length; i++){
+      if(_trim(lines[i])){ first = i; break; }
+    }
+    if(first >= 0){
+      var line = _trim(lines[first]);
+      var m = line.match(/^标题\s*[：:]\s*(.+)$/);
+      if(m){
+        title = _trim(m[1]).slice(0, 40);
+        lines.splice(first, 1);
+      }else{
+        var bm = line.match(/^《([^》]{1,40})》$/);
+        if(bm){
+          title = _trim(bm[1]);
+          lines.splice(first, 1);
+        }else{
+          var hm = line.match(/^#{1,3}\s+(.+)$/);
+          if(hm){
+            title = _trim(hm[1]).slice(0, 40);
+            lines.splice(first, 1);
+          }
+        }
+      }
+    }
+    return {title: title, body: lines.join("\n").replace(/^\s+|\s+$/g, "")};
+  }
+  function parseFive(raw){
+    var out = [];
+    var map = {};
+    try{
+      var src = _str(raw);
+      var re = /={2,}[ \t]*篇[ \t]*([1-5])[ \t]*={2,}/g;
+      var m = null;
+      var last = null;
+      while((m = re.exec(src))){
+        if(last){
+          var prevIdx = last.idx;
+          if(!Object.prototype.hasOwnProperty.call(map, prevIdx))
+            map[prevIdx] = src.slice(last.end, m.index);
+        }
+        last = {idx: parseInt(m[1], 10), end: re.lastIndex};
+      }
+      if(last && !Object.prototype.hasOwnProperty.call(map, last.idx))
+        map[last.idx] = src.slice(last.end);
+      var seen = {};
+      for(var i = 1; i <= FIVE_COUNT; i++){
+        var item = {idx: i, title: "", content: "", valid: false, error: ""};
+        if(!Object.prototype.hasOwnProperty.call(map, i)){
+          item.error = "缺少第 " + i + " 篇";
+          out.push(item);
+          continue;
+        }
+        var ex = _extractTitle(map[i]);
+        var body = ex.body;
+        item.title = ex.title;
+        if(!body){
+          item.error = "内容为空";
+          out.push(item);
+          continue;
+        }
+        item.content = body;
+        var norm = body.replace(/\s+/g, "");
+        if(!norm){
+          item.content = "";
+          item.error = "内容为空";
+          out.push(item);
+          continue;
+        }
+        if(Object.prototype.hasOwnProperty.call(seen, norm)){
+          item.error = "与第 " + seen[norm] + " 篇内容重复";
+          out.push(item);
+          continue;
+        }
+        seen[norm] = i;
+        if(_charLen(body) < FIVE_MIN_CHARS){
+          item.error = "正文过短（少于 " + FIVE_MIN_CHARS + " 字）";
+          out.push(item);
+          continue;
+        }
+        if(_charLen(body) > FIVE_MAX_CHARS){
+          body = _truncate(body, FIVE_MAX_CHARS);
+          item.content = body;
+        }
+        if(!item.title)
+          item.title = body.replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "").slice(0, TITLE_FROM_PROMPT);
+        item.valid = true;
+        item.error = "";
+        out.push(item);
+      }
+      return out;
+    }catch(e){
+      out = [];
+      for(var j = 1; j <= FIVE_COUNT; j++)
+        out.push({idx: j, title: "", content: "", valid: false, error: "解析失败"});
+      return out;
+    }
+  }
+  function validFive(candidates){
+    if(!Array.isArray(candidates)) return [];
+    var out = [];
+    for(var i = 0; i < candidates.length; i++){
+      var c = candidates[i];
+      if(c && typeof c === "object" && c.valid === true) out.push(c);
+    }
+    return out;
+  }
+  function buildRefineMessages(text, note){
+    var src = _trim(text);
+    if(!src) return [];
+    var ask = _truncate(_trim(note), MAX_REFINE_NOTE);
+    var system = "这是独立小剧场 / if 线 / 番外的单篇细化：只细化给定的这一篇，"
+      + "保留核心事件、人物关系、视角、人称与正文格式，不改写成另一篇；"
+      + "不添加新的主线事实，不写聊天历史，不改动其它候选；"
+      + "只输出细化后的正文，不加解释、提纲、自检、分析、标题或代码围栏。";
+    if(ask){
+      var prefix = "\n\n【细化要求】\n";
+      var room = MAX_REFINE_NOTE - _charLen(system) - _charLen(prefix);
+      if(room > 0) system += prefix + _truncate(ask, room);
+    }
+    return [
+      {role: "system", content: system},
+      {role: "user", content: src}
+    ];
+  }
+  function parseRefined(raw){
+    var original = _str(raw);
+    if(!_trim(original)) return _trim(original);
+    var s = _trim(original);
+    try{
+      var fence = s.match(/```[a-zA-Z0-9_-]*[ \t]*\r?\n?([\s\S]*?)```/);
+      if(fence && _trim(fence[1])){
+        s = _trim(fence[1]);
+      }else{
+        s = s.replace(/^```[a-zA-Z0-9_-]*[ \t]*\r?\n?/, "")
+          .replace(/\r?\n?```$/, "");
+        s = s.replace(/^[ \t]*```[^\n]*$/gm, "").trim();
+      }
+      for(var i = 0; i < 4; i++){
+        var before = s;
+        s = s.replace(/^(?:好的[，,。！!\s]*)?(?:以下是|下面是)[^\n：:]{0,30}[：:]\s*/, "");
+        s = s.replace(/^(?:细化后的正文|细化正文|细化结果|正文|输出)[：:]\s*/, "");
+        s = _trim(s);
+        if(s === before) break;
+      }
+      if(!s) return original;
+      return s;
+    }catch(e){
+      return original;
+    }
+  }
+  function refineCandidate(candidates, idx, raw){
+    var list = Array.isArray(candidates) ? candidates : [];
+    var target = Number(idx);
+    var body = _trim(raw);
+    var out = [];
+    for(var i = 0; i < list.length; i++){
+      var c = list[i];
+      if(!c || typeof c !== "object" || Array.isArray(c)){
+        out.push(c);
+        continue;
+      }
+      var copy = {};
+      for(var k in c){
+        if(Object.prototype.hasOwnProperty.call(c, k)) copy[k] = c[k];
+      }
+      if(isFinite(target) && Number(c.idx) === target && body){
+        copy.content = body;
+        copy.valid = true;
+        copy.error = "";
+      }
+      out.push(copy);
+    }
+    return out;
+  }
+
   /* ---------- 候选 ---------- */
   function normalizeCandidateCount(v){
     var n = Number(v);
     if(!isFinite(n)) return 1;
     n = Math.floor(n);
     if(n < 1) n = 1;
+    if(n === FIVE_COUNT) return FIVE_COUNT;
     if(n > 3) n = 3;
     return n;
   }
@@ -358,6 +595,11 @@
     MAX_EXTRA: MAX_EXTRA,
     TITLE_FROM_PROMPT: TITLE_FROM_PROMPT,
     CANDIDATE_COUNT: CANDIDATE_COUNT,
+    FIVE_COUNT: FIVE_COUNT,
+    FIVE_MIN_CHARS: FIVE_MIN_CHARS,
+    FIVE_MAX_CHARS: FIVE_MAX_CHARS,
+    MAX_REFINE_NOTE: MAX_REFINE_NOTE,
+    DIRECTIONS: DIRECTIONS,
     scopeKey: scopeKey,
     emptyState: emptyState,
     normalizeState: normalizeState,
@@ -366,6 +608,12 @@
     clear: clear,
     buildContext: buildContext,
     buildMessages: buildMessages,
+    buildFiveMessages: buildFiveMessages,
+    parseFive: parseFive,
+    validFive: validFive,
+    buildRefineMessages: buildRefineMessages,
+    parseRefined: parseRefined,
+    refineCandidate: refineCandidate,
     normalizeCandidateCount: normalizeCandidateCount,
     makeCandidates: makeCandidates,
     pickCandidate: pickCandidate,
