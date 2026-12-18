@@ -219,7 +219,7 @@ function line(e){
     if(e.type === "guard") return s + "丢弃迟到回调 tok=" + e.tok + " 现=" + e.now + "  fn=" + (e.fn || "anonymous");
     if(e.type === "stale") return s + "过期守卫 tok=" + e.tok + " 现=" + e.now;
     if(e.type === "touchstart" || e.type === "touchend" || e.type === "click"){
-      return s + "(" + e.x + "," + e.y + ")  target=" + (e.target || "") + "  hit=" + (e.hit || "") +
+      return s + "(" + e.x + "," + e.y + ") page=(" + e.pageX + "," + e.pageY + ")  target=" + (e.target || "") + "  hit=" + (e.hit || "") +
         (e.type === "click" ? (e.detail != null ? "  detail=" + e.detail : "") : "  id=" + e.id) + "  nav=" + (e.nav == null ? "?" : e.nav);
     }
     if(e.type === "navhold"){

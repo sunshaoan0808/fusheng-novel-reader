@@ -212,7 +212,7 @@ function boot(initialLS, noMainnav) {
   const { D, fireDoc } = boot();
   D.setEnabled(true);
   fireDoc("touchstart", { touches: [touch(100, 500, 1)], changedTouches: [touch(100, 500, 1)], target: makeEl("div", {}) });
-  const ln = D.text().split("\n").find((l) => / touchstart/.test(l));
+  const ln = D.text().split("\n").find((l) => /^#\d+ \d{2}:\d{2}:\d{2}\.\d{3} touchstart/.test(l));
   t("R22 导出 touch 行含 page 坐标(记了就不得在导出里消失)", !!ln && /page=\(100,520\)/.test(ln), ln);
 }
 {
