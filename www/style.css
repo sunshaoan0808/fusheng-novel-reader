@@ -2851,6 +2851,7 @@ body.immersive .msgtip{ opacity:0; visibility:hidden; }
     animation:none !important;
   }
   .asst-logo .al-arc{ stroke-dashoffset:0; }
+}
 /* ============ 材质令牌·浅色主题覆盖（apple-ui-polish） ============
    日间主题（宣纸/青瓷/天青/桃夭/秋香）统一用米纸色半透明材质，
    blur 档位不变；各主题 --nav-bg 仍由 theme.js 下发，此处只管通用材质层。 */
