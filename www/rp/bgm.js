@@ -72,7 +72,7 @@
       var ls = _ls();
       var raw = ls ? ls.getItem(CFG_KEY) : null;
       if(!raw) return defaultCfg();
-      var v = JSON.parse(raw);
+      var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
       return normalizeCfg(v);
     }catch(e){ return defaultCfg(); }
   }
@@ -182,7 +182,7 @@
       var ls = _ls();
       var raw = ls ? ls.getItem(STATE_KEY) : null;
       if(!raw) return emptyState();
-      var v = JSON.parse(raw);
+      var v = (typeof raw === "string") ? JSON.parse(raw) : raw;
       return normalizeState(v);
     }catch(e){ return emptyState(); }
   }
@@ -776,6 +776,8 @@
         }catch(e2){
           errMsg = _errMsg(e2) || errMsg;
         }
+      } else if(sd && sd.reason){
+        errMsg = _str(sd.reason) || errMsg;
       }
     }
     /* 2) 仍失败：跳过下一首（最多一次重试，队列全部失败则停） */
@@ -1050,8 +1052,10 @@
     saveState: saveState,
     clearState: clearState,
     addTrack: addTrack,
+    addToQueue: addTrack,
     addTracks: addTracks,
     removeTrack: removeTrack,
+    removeFromQueue: removeTrack,
     clearQueue: clearQueue,
     setMode: setMode,
     setVolume: setVolume,
@@ -1069,11 +1073,14 @@
     account: account,
     loginQr: loginQr,
     loginCheck: loginCheck,
+    qrLogin: loginQr,
+    checkLogin: loginCheck,
     logout: logout,
     ensureAudio: ensureAudio,
     _setAudio: _setAudio,
     _resetAudio: _resetAudio,
     playAt: playAt,
+    playTrack: playAt,
     playQueue: playQueue,
     toggle: toggle,
     pause: pause,

@@ -242,7 +242,7 @@
   function fillCfgInputs(){
     var B = getBgm();
     if(!B) return;
-    var cfg = B.loadCfg();
+    var cfg = RP_BGM.loadCfg();
     var base = _id("bgmBase"), token = _id("bgmToken");
     if(base) base.value = cfg.base || "";
     if(token) token.value = cfg.token || "";
@@ -856,7 +856,7 @@
     if(act === "logout"){ doLogout(); return; }
     if(act === "save-cfg"){
       var baseEl = _id("bgmBase"), tokenEl = _id("bgmToken");
-      var saved = B.saveCfg({
+      var saved = RP_BGM.saveCfg({
         base: baseEl ? baseEl.value : "",
         token: tokenEl ? tokenEl.value : ""
       });
@@ -1159,8 +1159,8 @@
   }catch(e){}
   try{
     var B0 = getBgm();
-    if(B0 && typeof B0.onStateChange === "function"){
-      B0.onStateChange(function(info){
+    if(B0 && typeof RP_BGM.onStateChange === "function"){
+      RP_BGM.onStateChange(function(info){
         var sig = (info && info.playing ? "1" : "0") + ":" + (info ? info.index : -1) + ":" + (info && info.needsGesture ? "1" : "0");
         if(sig !== ui.lastSig){
           ui.lastSig = sig;
