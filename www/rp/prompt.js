@@ -963,8 +963,10 @@ function _rulesJoinText(list){
 }
 
 /* ---------- RP_SELFCHECK 可选写作前自检：默认关闭（mode="off"） ----------
- * 配置键 nd_rp_selfcheck_cfg_v1：{mode:"off"|"inline", preset:{...}, updatedAt:""}。
- * 缺失/损坏一律回落默认关闭 + 默认通用六题；off 时 prompt 与响应清理都不产生变化。 */
+ * 配置键 nd_rp_selfcheck_cfg_v1：{mode:"off"|"inline"|"separate", preset:{...}, updatedAt:""}。
+ * 缺失/损坏一律回落默认关闭 + 默认通用六题；off 时 prompt 与响应清理都不产生变化。
+ * inline 由主请求内联输出 <rp_check>；separate 由发送入口先行独立调用小助手模型、
+ * 把解析后的结论经 ctx.selfcheckText 注入本段（独立调用失败不阻断正文）。 */
 var SELFCHECK_CFG_KEY = "nd_rp_selfcheck_cfg_v1";
 var SELFCHECK_LAST_KEY = "nd_rp_selfcheck_last_v1";
 function _selfcheckDefaultPreset(){
@@ -984,7 +986,7 @@ function normalizeCfg(raw){
   if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
      !Array.isArray(raw.preset.questions))
     return {mode: "off", preset: _selfcheckDefaultPreset(), updatedAt: ""};
-  var mode = raw.mode === "inline" ? "inline" : "off";
+  var mode = (raw.mode === "inline" || raw.mode === "separate") ? raw.mode : "off";
   var preset = _selfcheckDefaultPreset();
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -1051,6 +1053,37 @@ function _selfcheckTextFor(card, ctx){
       txt += "\n（说明：不要求新增内部推理；若已有 thinking 区块请先闭合，再在正文之前输出完整闭合的 <rp_check> 块。）";
     }
     return txt;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
+}
+
+/* 独立调用（separate）答案注入：只拼已解析的自检结论，不携带 <rp_check> 原文；
+ * 每题一行 [题号] 答案 +（有则）依据行；自包含、总长约 1200 字，空输入返回空串。 */
+function buildSeparateInjection(items){
+  try{
+    if(!Array.isArray(items) || !items.length) return "";
+    var head = "【本轮写作前自检结论（必须落实，不得回显本区）】";
+    var maxLen = 1200;
+    var lines = [head];
+    var total = head.length;
+    var tagRe = /<\/?rp_check\b[^>]*>/gi;
+    for(var i = 0; i < items.length; i++){
+      var it = items[i];
+      if(!it || typeof it !== "object") continue;
+      var id = String(it.id == null ? "" : it.id).trim() || ("q" + (i + 1));
+      var ans = String(it.answer == null ? "" : it.answer).replace(tagRe, "").trim();
+      if(!ans) continue;
+      var ev = String(it.evidence == null ? "" : it.evidence).replace(tagRe, "").trim();
+      var line = "[" + id + "] " + ans;
+      if(ev) line += "\n依据：" + ev;
+      var remain = maxLen - total - 1;
+      if(remain <= 0) break;
+      if(line.length > remain) line = line.slice(0, Math.max(0, remain - 1)) + "…";
+      lines.push(line);
+      total += line.length + 1;
+    }
+    if(lines.length <= 1) return "";
+    var out = lines.join("\n");
+    return out.length > maxLen ? out.slice(0, maxLen) : out;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
 }
 
@@ -1202,8 +1235,17 @@ function buildMessages(card, ctx, budget){
   /* 快捷指令注入：always 常开 + 本轮 once（由发送入口消费后经 ctx.quickOnceTexts 传入）。
    * 无指令时为空串，不产生段，默认零变化。 */
   var __quickText = buildQuickBlock(quickTextsFor(card, ctx));
-  /* 写作前自检（默认关闭）：仅 cfg.mode==="inline" 且有启用题目时生成 selfcheck 段。 */
-  var __selfcheckText = _selfcheckTextFor(card, ctx);
+  /* 写作前自检（默认关闭）：inline 沿用内联提示（_selfcheckTextFor）；
+   * separate 读取发送入口独立调用解析后传入的 ctx.selfcheckText，为空不注入。 */
+  var __selfcheckText = "";
+  try{
+    var __scCfg = loadSelfcheckCfg();
+    if(__scCfg && __scCfg.mode === "inline"){
+      __selfcheckText = _selfcheckTextFor(card, ctx);
+    }else if(__scCfg && __scCfg.mode === "separate"){
+      __selfcheckText = (ctx && ctx.selfcheckText != null) ? String(ctx.selfcheckText).trim() : "";
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
@@ -1788,6 +1830,7 @@ return {
   loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
   SELFCHECK_CFG_KEY: SELFCHECK_CFG_KEY, SELFCHECK_LAST_KEY: SELFCHECK_LAST_KEY,
   _selfcheckCharacterKey: _selfcheckCharacterKey, _selfcheckTextFor: _selfcheckTextFor,
+  buildSeparateInjection: buildSeparateInjection,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,

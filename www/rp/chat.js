@@ -1612,6 +1612,149 @@ function buildChapterInstr(run, chapterIdx){
   }catch(e){ return ""; }
 }
 
+/* ---------- RP_SELFCHECK separate：主请求前独立调用小助手模型 ----------
+ * 仅 cfg.mode==="separate" 时执行；解析出的 items 拼成结论文本经 ctx.selfcheckText
+ * 注入主 prompt，不把 <rp_check> 原文送进主上下文，也不写入聊天历史。
+ * 任何失败（无配置/请求失败/空响应/解析无条目）只记 nd_rp_selfcheck_last_v1，
+ * 不抛错、不阻断正文生成。 */
+var __selfcheckNeedCfgToastShown = false;
+function selfcheckAssistCfg(fallback){
+  function pick(c){
+    if(!c || typeof c !== "object") return null;
+    var base = String(c.base || "").trim();
+    var key = String(c.key || "").trim();
+    var model = String(c.model || "").trim();
+    if(!base || !key || !model) return null;
+    return Object.assign({}, c, {base: base, key: key, model: model});
+  }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.resolve === "function"){
+      var r = pick(RP_LLM.resolve("assist"));
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
+      var r2 = pick(LLM.resolve("assist"));
+      if(r2) return r2;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.config === "function"){
+      var r3 = pick(RP_LLM.config());
+      if(r3) return r3;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.config === "function"){
+      var r4 = pick(LLM.config());
+      if(r4) return r4;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return pick(fallback);
+}
+function selfcheckSeparateContext(card, h, text){
+  var recent = "";
+  try{
+    var mapped = (typeof mapHistory === "function") ? mapHistory(h || []) : (h || []);
+    recent = mapped.slice(-8).map(function(m){
+      if(!m) return "";
+      var role = m.role === "assistant" ? "角色" : (m.role === "system" ? "系统" : "用户");
+      return role + "：" + String(m.content == null ? "" : m.content);
+    }).filter(Boolean).join("\n");
+  }catch(e){ recent = ""; }
+  if(recent.length > 2000) recent = recent.slice(-2000);
+  var desc = "";
+  try{
+    if(card){
+      desc = String(card.description || "").trim();
+      if(!desc && card.fields && card.fields.background)
+        desc = String(card.fields.background).trim();
+      if(desc.length > 800) desc = desc.slice(0, 800);
+    }
+  }catch(e){ desc = ""; }
+  var uin = String(text == null ? "" : text).trim();
+  if(uin.length > 500) uin = uin.slice(0, 500);
+  return {
+    cardName: (card && card.name) ? String(card.name) : "",
+    cardDescription: desc,
+    recentChat: recent,
+    userInput: uin
+  };
+}
+function selfcheckWriteLast(last){
+  try{
+    if(typeof localStorage !== "undefined")
+      localStorage.setItem("nd_rp_selfcheck_last_v1", JSON.stringify(last));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function selfcheckSeparatePrepare(card, h, text, opts, runId, name){
+  opts = opts || {};
+  function fail(err){
+    var last = {ok: false, mode: "separate",
+      error: String(err || "selfcheck-error"), items: [], at: Date.now()};
+    selfcheckWriteLast(last);
+    return {text: "", last: last};
+  }
+  try{
+    if(typeof RP_PROMPT === "undefined" || !RP_PROMPT ||
+       typeof RP_PROMPT.loadSelfcheckCfg !== "function") return {text: "", last: null};
+    var cfg = RP_PROMPT.loadSelfcheckCfg();
+    if(!cfg || cfg.mode !== "separate") return {text: "", last: null};
+    if(typeof RP_SELFCHECK === "undefined" || !RP_SELFCHECK ||
+       typeof RP_SELFCHECK.resolveQuestions !== "function" ||
+       typeof RP_SELFCHECK.buildSeparateMessages !== "function" ||
+       typeof RP_SELFCHECK.parseCheckBlock !== "function")
+      return fail("selfcheck-module-missing");
+    if(typeof RP_PROMPT.buildSeparateInjection !== "function")
+      return fail("selfcheck-injection-missing");
+    var key = "";
+    try{
+      if(typeof RP_PROMPT._selfcheckCharacterKey === "function")
+        key = RP_PROMPT._selfcheckCharacterKey(card, {runId: runId, name: name}) || "";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var qs = RP_SELFCHECK.resolveQuestions([cfg.preset], key);
+    if(!qs || !qs.length) return fail("no-questions");
+    var acfg = selfcheckAssistCfg(opts.cfg);
+    if(!acfg){
+      if(!__selfcheckNeedCfgToastShown){
+        __selfcheckNeedCfgToastShown = true;
+        try{ if(typeof llmNeedCfg === "function") llmNeedCfg("assist"); }catch(e){}
+      }
+      return fail("missing-assist-cfg");
+    }
+    var scCtx = selfcheckSeparateContext(card, h, text);
+    var msgs = RP_SELFCHECK.buildSeparateMessages(qs, scCtx);
+    if(!msgs || !msgs.length) return fail("empty-messages");
+    var resp = "";
+    try{
+      resp = await softPrep(30000, "写作自检", opts.signal, function(sig){
+        return RP_NET.complete(acfg, msgs, 0.4, null, sig ? {signal: sig} : null);
+      });
+    }catch(e){
+      return fail((e && e.message) || "selfcheck-request-failed");
+    }
+    if(!resp || !String(resp).trim()) return fail("empty-response");
+    var parsed = null;
+    try{ parsed = RP_SELFCHECK.parseCheckBlock(resp); }
+    catch(e){ return fail((e && e.message) || "parse-error"); }
+    var items = (parsed && Array.isArray(parsed.items)) ? parsed.items : [];
+    if(!items.length){
+      var perrs = (parsed && Array.isArray(parsed.errors)) ? parsed.errors : [];
+      return fail(perrs.length ? perrs.join(";") : (parsed ? "no-items" : "missing-rp-check"));
+    }
+    var inj = "";
+    try{ inj = String(RP_PROMPT.buildSeparateInjection(items) || ""); }
+    catch(e){ return fail((e && e.message) || "injection-error"); }
+    if(!inj) return fail("empty-injection");
+    var last = {ok: true, mode: "separate", items: items, at: Date.now()};
+    selfcheckWriteLast(last);
+    return {text: inj, last: last};
+  }catch(e){
+    return fail((e && e.message) || "selfcheck-error");
+  }
+}
+
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
 async function send(runId, name, text, opts){
@@ -1717,6 +1860,14 @@ async function send(runId, name, text, opts){
     if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
       __quickOnceTexts = RP_PROMPT.consumeQuickOnce(card, {runId: runId, name: name}) || [];
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 写作自检 separate：主请求前独立调用小助手模型，解析结论经 ctx.selfcheckText 注入；
+   * 失败只记 last，不阻断正文，不写历史。 */
+  var __scSelfcheckText = "";
+  try{
+    var __scSepRes = await selfcheckSeparatePrepare(card, h, text,
+      {cfg: cfg, signal: opts.signal}, runId, name);
+    if(__scSepRes && __scSepRes.text) __scSelfcheckText = __scSepRes.text;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
@@ -1734,6 +1885,7 @@ async function send(runId, name, text, opts){
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
     quickOnceTexts: __quickOnceTexts,
+    selfcheckText: __scSelfcheckText,
   }, budget);
   /* 画像动态检索段落后置拼入（不改 prompt.js） */
   try{
@@ -2118,6 +2270,13 @@ async function regenerate(runId, name, opts){
     if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.consumeQuickOnce === "function")
       __quickOnceTexts = RP_PROMPT.consumeQuickOnce(card, {runId: runId, name: name}) || [];
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 写作自检 separate：regenerate 同样在主请求前独立调用并注入结论；失败不阻断。 */
+  var __scSelfcheckTextRe = "";
+  try{
+    var __scSepResRe = await selfcheckSeparatePrepare(card, h.slice(0, upto), lastUserText,
+      {cfg: cfg, signal: opts.signal}, runId, name);
+    if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
@@ -2136,6 +2295,7 @@ async function regenerate(runId, name, opts){
     pov: opts.pov, person: opts.person,
     concise: !!opts.concise, /* Tier2 #15 简洁回复开关 */
     quickOnceTexts: __quickOnceTexts,
+    selfcheckText: __scSelfcheckTextRe,
   }, budgetRe);
   if(opts.optCards) injectTailSystem(b.messages, optCardsInstr(opts.optCount, opts.optMood, opts.optPack, opts.optEvilAdult));
   if(opts.wireZones !== false && typeof RP_WIRING !== "undefined" && b.messages.length && b.messages[0].role === "system"){

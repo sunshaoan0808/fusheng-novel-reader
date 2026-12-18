@@ -1620,7 +1620,7 @@ function rulesPanelBind(runId, nm, card){
   const quickAddBtn = document.getElementById("rulesQuickAdd");
   if(quickAddBtn) quickAddBtn.addEventListener("click", ()=>rulesAddQuickInstruction(scope, runId, nm, card));
 }
-/* ============ 写作自检（RP_SELFCHECK 可选写作前自检：默认关闭，先 inline 单 API 内联） ============ */
+/* ============ 写作自检（RP_SELFCHECK 可选写作前自检：默认关闭，支持 inline 内联 / separate 独立调用） ============ */
 function selfcheckDefaultPreset(){
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -1638,7 +1638,7 @@ function selfcheckNormalizeCfg(raw){
   if(!raw.preset || typeof raw.preset !== "object" || Array.isArray(raw.preset) ||
      !Array.isArray(raw.preset.questions))
     return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
-  const mode = raw.mode === "inline" ? "inline" : "off";
+  const mode = (raw.mode === "inline" || raw.mode === "separate") ? raw.mode : "off";
   let preset = selfcheckDefaultPreset();
   try{
     if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
@@ -1672,7 +1672,9 @@ function selfcheckLoadLast(){
   }catch(e){ return null; }
 }
 function selfcheckModeText(mode){
-  return mode === "inline" ? "单 API 内联" : "关闭（默认）";
+  if(mode === "inline") return "单 API 内联";
+  if(mode === "separate") return "独立调用（小助手模型）";
+  return "关闭（默认）";
 }
 function selfcheckQuestionsHTML(preset){
   const qs = (preset && Array.isArray(preset.questions)) ? preset.questions : [];
@@ -1698,15 +1700,20 @@ function selfcheckLastHTML(last){
     return `<div class="empty">还没有解析记录。开启内联模式后，模型输出 &lt;rp_check&gt; 块会被解析并显示在这里。</div>`;
   let when = "";
   try{ if(Number(last.at)) when = new Date(Number(last.at)).toLocaleString("zh-CN"); }catch(e){}
+  const modeLabel = last.mode === "separate" ? "独立调用" : (last.mode === "inline" ? "内联" : "");
+  const modeSuffix = modeLabel ? " · " + modeLabel : "";
   if(!last.ok){
-    return `<div class="meta">最近一次解析失败${when ? " · " + esc(when) : ""}</div>`
-      + `<div class="hint warn">错误：${esc(String(last.error || "未知"))}。正文已原样保留，不会裁切或丢失。</div>`;
+    const tail = last.mode === "separate"
+      ? "独立调用失败不会阻断正文；本次未注入自检结论，正文照常生成。"
+      : "正文已原样保留，不会裁切或丢失。";
+    return `<div class="meta">最近一次解析失败${esc(modeSuffix)}${when ? " · " + esc(when) : ""}</div>`
+      + `<div class="hint warn">错误：${esc(String(last.error || "未知"))}。${esc(tail)}</div>`;
   }
   const items = Array.isArray(last.items) ? last.items : [];
   if(!items.length)
-    return `<div class="meta">最近一次自检成功${when ? " · " + esc(when) : ""}</div>`
+    return `<div class="meta">最近一次自检成功${esc(modeSuffix)}${when ? " · " + esc(when) : ""}</div>`
       + `<div class="empty">自检块已从正文剥离（无题目条目）</div>`;
-  return `<div class="meta">最近一次自检成功${when ? " · " + esc(when) : ""} · ${esc(String(items.length))} 题</div>`
+  return `<div class="meta">最近一次自检成功${esc(modeSuffix)}${when ? " · " + esc(when) : ""} · ${esc(String(items.length))} 题</div>`
     + items.map(it=>{
       const id = String((it && it.id) || "");
       const answer = String((it && it.answer) || "");
@@ -1719,7 +1726,7 @@ function selfcheckLastHTML(last){
 function selfcheckPanelRefresh(){
   const cfg = selfcheckLoadCfg();
   const modeEl = document.getElementById("selfcheckMode");
-  if(modeEl) modeEl.value = cfg.mode === "inline" ? "inline" : "off";
+  if(modeEl) modeEl.value = (cfg.mode === "inline" || cfg.mode === "separate") ? cfg.mode : "off";
   const metaEl = document.getElementById("selfcheckMeta");
   if(metaEl){
     const n = (cfg.preset && Array.isArray(cfg.preset.questions)) ? cfg.preset.questions.length : 0;
@@ -1737,7 +1744,8 @@ function selfcheckPanelMsg(msg){
 }
 function selfcheckCollectCfg(){
   const modeEl = document.getElementById("selfcheckMode");
-  const mode = modeEl && modeEl.value === "inline" ? "inline" : "off";
+  const rawMode = modeEl ? modeEl.value : "";
+  const mode = (rawMode === "inline" || rawMode === "separate") ? rawMode : "off";
   const base = selfcheckLoadCfg();
   const oldQs = (base.preset && Array.isArray(base.preset.questions)) ? base.preset.questions : [];
   const nextQs = oldQs.map(q=>Object.assign({}, q));
@@ -2180,14 +2188,15 @@ window.openCardArchive = (runId, nm)=>{
     + `</div>`
     + `<div class="hint" id="rulesMsg">规则与方案纯本地保存；修改后即时写入当前 scope，prompt 立即生效。空名称或空内容不会保存。</div></div>`;
 
-  /* 1h. 2026-12-18 写作自检：默认关闭；inline 模式在回复正文前输出 &lt;rp_check&gt; 并剥离记录 */
+  /* 1h. 2026-12-18 写作自检：默认关闭；inline 内联输出 &lt;rp_check&gt; 并剥离记录，separate 独立调用小助手模型后把结论注入主 prompt */
   h += `<h2 class="sec">写作自检</h2><div class="card" id="selfcheckPanel">`
     + `<div class="meta" id="selfcheckMeta">当前模式：关闭（默认）</div>`
     + `<div class="field"><label>模式</label><select id="selfcheckMode">`
     + `<option value="off" selected>关闭（默认）</option>`
     + `<option value="inline">单 API 内联</option>`
+    + `<option value="separate">独立调用（小助手模型）</option>`
     + `</select></div>`
-    + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。</div>`
+    + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。独立调用模式会在主请求前先用小助手模型完成自检，把解析出的结论/依据注入主 prompt 的高优先级自检段，不把 &lt;rp_check&gt; 原文发进主上下文；独立调用失败、空响应或无配置只记录最近一次错误，不阻断正文生成，也不改写历史消息。</div>`
     + `<div id="selfcheckList"></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="selfcheckSave" type="button">保存自检设置</button>`
