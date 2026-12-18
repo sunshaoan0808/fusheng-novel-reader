@@ -18,6 +18,8 @@
   var MAX_PIECES = 60;
   var MAX_EXTRA = 1000;
   var TITLE_FROM_PROMPT = 20;
+  var CANDIDATE_COUNT = [1, 2, 3];
+  var VARIANT_HINT = "换一种展开方式，避免与其它候选雷同。";
 
   function _str(v){ return v == null ? "" : String(v); }
   function _trim(v){ return _str(v).trim(); }
@@ -177,10 +179,79 @@
     var style = (opts && typeof opts === "object")
       ? _truncate(_trim(opts.style), MAX_STYLE) : "";
     if(style) system += "\n\n【风格要求】\n" + style;
+    var hasVariant = !!(opts && typeof opts === "object"
+      && opts.variant !== undefined && opts.variant !== null
+      && opts.variant !== "" && opts.variant !== false);
+    if(hasVariant) system += "\n\n【候选差异化】\n" + VARIANT_HINT;
     return [
       {role: "system", content: system},
       {role: "user", content: input}
     ];
+  }
+
+  /* ---------- 候选 ---------- */
+  function normalizeCandidateCount(v){
+    var n = Number(v);
+    if(!isFinite(n)) return 1;
+    n = Math.floor(n);
+    if(n < 1) n = 1;
+    if(n > 3) n = 3;
+    return n;
+  }
+  function makeCandidates(results, input, at){
+    var list = Array.isArray(results) ? results : [];
+    var fallbackPrompt = _trim(input);
+    var fallbackAt = _trim(at);
+    var out = [];
+    for(var i = 0; i < list.length; i++){
+      var item = list[i];
+      var raw = null;
+      if(typeof item === "string") raw = {content: item};
+      else if(item && typeof item === "object" && !Array.isArray(item)) raw = item;
+      if(!raw) continue;
+      var error = _trim(raw.error);
+      if(error || raw.ok === false) continue;
+      var content = _trim(raw.content);
+      if(!content || content === "(空回复)") continue;
+      var prompt = _trim(raw.prompt) || fallbackPrompt;
+      var title = _trim(raw.title);
+      if(!title) title = prompt.slice(0, TITLE_FROM_PROMPT);
+      out.push({
+        idx: out.length + 1,
+        title: title,
+        prompt: prompt,
+        content: content,
+        at: _trim(raw.at) || fallbackAt,
+        ok: true,
+        error: ""
+      });
+    }
+    return out;
+  }
+  function pickCandidate(candidates, idx){
+    if(!Array.isArray(candidates)) return null;
+    if(idx === null || typeof idx === "undefined" || idx === "") return null;
+    var n = Number(idx);
+    if(!isFinite(n)) return null;
+    var hit = null;
+    for(var i = 0; i < candidates.length; i++){
+      var c = candidates[i];
+      if(!c || typeof c !== "object") continue;
+      if(Number(c.idx) === n){ hit = c; break; }
+    }
+    if(!hit && n === 0 && candidates.length){
+      var first = candidates[0];
+      if(first && typeof first === "object") hit = first;
+    }
+    if(!hit) return null;
+    if(hit.ok === false || _trim(hit.error)) return null;
+    var content = _trim(hit.content);
+    if(!content) return null;
+    return {
+      title: _trim(hit.title),
+      prompt: _trim(hit.prompt),
+      content: content
+    };
   }
 
   /* ---------- 小剧场条目 ---------- */
@@ -245,6 +316,7 @@
     MAX_PIECES: MAX_PIECES,
     MAX_EXTRA: MAX_EXTRA,
     TITLE_FROM_PROMPT: TITLE_FROM_PROMPT,
+    CANDIDATE_COUNT: CANDIDATE_COUNT,
     scopeKey: scopeKey,
     emptyState: emptyState,
     normalizeState: normalizeState,
@@ -253,6 +325,9 @@
     clear: clear,
     buildContext: buildContext,
     buildMessages: buildMessages,
+    normalizeCandidateCount: normalizeCandidateCount,
+    makeCandidates: makeCandidates,
+    pickCandidate: pickCandidate,
     makePiece: makePiece,
     addPiece: addPiece,
     removePiece: removePiece
