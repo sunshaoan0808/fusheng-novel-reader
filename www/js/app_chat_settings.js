@@ -112,19 +112,76 @@ window.asstOpenPComments = ()=>{
   try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
 };
-/* 小助手直达小剧场：打开当前聊角色档案页并滚到「小剧场 · 棱」面板。 */
+/* 小助手直达小剧场：当前聊天直接开角色档案页；不在聊天里/群聊时给角色选择器。 */
 window.asstOpenTheater = ()=>{
-  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "imported";
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
   var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
   try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(nm && rid && rid !== "imported"){
+    window.__theaterOpenFor(rid, nm);
+    return;
+  }
+  window.__theaterChooser();
+};
+window.__theaterScroll = ()=>{
+  setTimeout(function(){
+    try{
+      var el = document.getElementById("theaterPanel");
+      if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"});
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, 180);
+};
+window.__theaterOpenFor = (rid, nm)=>{
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      window.__theaterScroll();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
   try{
-    if(typeof openCardArchive === "function") openCardArchive(rid, nm);
-    setTimeout(function(){
-      try{
-        var el = document.getElementById("theaterPanel");
-        if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"});
-      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    }, 180);
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
+};
+window.__theaterChooser = ()=>{
+  try{
+    var old = document.getElementById("theaterPick");
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+    var ov = document.createElement("div"); ov.id = "theaterPick"; ov.className = "pcs-overlay";
+    var scrim = document.createElement("div"); scrim.className = "pcs-scrim";
+    var sheet = document.createElement("div"); sheet.className = "pcs-sheet";
+    sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true"); sheet.setAttribute("aria-label", "选择小剧场角色");
+    var top = document.createElement("div"); top.className = "pcs-top";
+    var tt = document.createElement("strong"); tt.textContent = "🎭 小剧场 · 选择角色";
+    var x = document.createElement("button"); x.type = "button"; x.className = "pcs-x"; x.textContent = "✕"; x.setAttribute("aria-label", "关闭");
+    top.appendChild(tt); top.appendChild(x);
+    var body = document.createElement("div"); body.className = "pcs-body";
+    var close = ()=>{ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+    x.addEventListener("click", close); scrim.addEventListener("click", close);
+    var idx = (window.__DATA__ && Array.isArray(window.__DATA__.index)) ? window.__DATA__.index : [];
+    if(!idx.length){
+      var em = document.createElement("div"); em.className = "hint"; em.textContent = "还没有角色卡，先导入或创建一本书。"; body.appendChild(em);
+    }
+    idx.forEach(function(run){
+      if(!run || !Array.isArray(run.characters) || !run.characters.length) return;
+      var h = document.createElement("h3"); h.className = "bgm-h3"; h.textContent = run.novel || run.run_id || "未命名";
+      body.appendChild(h);
+      var wrap = document.createElement("div"); wrap.className = "btnrow"; wrap.style.flexWrap = "wrap";
+      run.characters.forEach(function(ch){
+        if(!ch) return;
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn ghost sm"; b.textContent = String(ch);
+        b.addEventListener("click", function(){ close(); window.__theaterOpenFor(run.run_id, String(ch)); });
+        wrap.appendChild(b);
+      });
+      body.appendChild(wrap);
+    });
+    sheet.appendChild(top); sheet.appendChild(body); ov.appendChild(scrim); ov.appendChild(sheet);
+    document.body.appendChild(ov);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
