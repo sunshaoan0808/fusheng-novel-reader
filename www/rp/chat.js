@@ -2227,7 +2227,17 @@ async function send(runId, name, text, opts){
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ dispatchBgmChoice(runId, name, wireRes); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRes);
+    else if(wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFb = (typeof chatKey === "function") ? String(chatKey(runId, name) || "") : "";
+      if(__bgmScFb) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFb, title: String(wireRes.bgmChoice.title), artist: String(wireRes.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
   try{
     if(typeof RP_REPUTATION !== "undefined"){
@@ -2263,7 +2273,8 @@ async function send(runId, name, text, opts){
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
-  var __bgmMeta = bgmChoiceOf(wireRes);
+  var __bgmMeta = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRes) :
+    ((wireRes && wireRes.bgmChoice && wireRes.bgmChoice.title) ? {title: String(wireRes.bgmChoice.title), artist: String(wireRes.bgmChoice.artist || "")} : null);
   if(__bgmMeta) am.bgm = __bgmMeta;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
   if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
@@ -2507,7 +2518,17 @@ async function regenerate(runId, name, opts){
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ dispatchBgmChoice(runId, name, wireRe); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, name, wireRe);
+    else if(wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFbRe = (typeof chatKey === "function") ? String(chatKey(runId, name) || "") : "";
+      if(__bgmScFbRe) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFbRe, title: String(wireRe.bgmChoice.title), artist: String(wireRe.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   {
     last.candidates = last.candidates || [last.content];
     last.candidates.push(reply);
@@ -2515,7 +2536,8 @@ async function regenerate(runId, name, opts){
     last.content = reply;
     if(wireRe) last.wire = {favorChanges: wireRe.favorChanges || [], notices: wireRe.notices || []};
     if(wireRe && wireRe.sceneCard) last.scene = wireRe.sceneCard;
-    var __bgmMetaRe = bgmChoiceOf(wireRe);
+    var __bgmMetaRe = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireRe) :
+      ((wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title) ? {title: String(wireRe.bgmChoice.title), artist: String(wireRe.bgmChoice.artist || "")} : null);
     if(__bgmMetaRe) last.bgm = __bgmMetaRe;
     last.ts = Date.now();
     /* 游玩统计：重抽只记 token，不记轮数（纯本地，RP_STATS） */
@@ -2700,7 +2722,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(typeof RP_BGM_AUTO !== "undefined" && RP_BGM_AUTO && typeof RP_BGM_AUTO.promptFor === "function"){
       var __bgmNameSpk = (Array.isArray(members) && members.length) ? members.join(",") : speaker;
-      var __bgmScopeSpk = bgmScopeKey(runId, __bgmNameSpk);
+      var __bgmScopeSpk = (typeof bgmScopeKey === "function") ? bgmScopeKey(runId, __bgmNameSpk)
+        : ((typeof chatKey === "function") ? String(chatKey(runId, __bgmNameSpk) || "") : "");
       if(__bgmScopeSpk) __bgmAutoTextSpk = String(RP_BGM_AUTO.promptFor(__bgmScopeSpk) || "");
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2869,7 +2892,15 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     var __bgmNameG = (Array.isArray(members) && members.length) ? members.join(",") : speaker;
-    dispatchBgmChoice(runId, __bgmNameG, wireG);
+    if(typeof dispatchBgmChoice === "function") dispatchBgmChoice(runId, __bgmNameG, wireG);
+    else if(wireG && wireG.bgmChoice && wireG.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      var __bgmScFbG = (typeof chatKey === "function") ? String(chatKey(runId, __bgmNameG) || "") : "";
+      if(__bgmScFbG) window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: __bgmScFbG, title: String(wireG.bgmChoice.title), artist: String(wireG.bgmChoice.artist || "")}
+      }));
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 标记 */
   try{
@@ -2896,7 +2927,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
-  var __bgmMetaG = bgmChoiceOf(wireG);
+  var __bgmMetaG = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireG) :
+    ((wireG && wireG.bgmChoice && wireG.bgmChoice.title) ? {title: String(wireG.bgmChoice.title), artist: String(wireG.bgmChoice.artist || "")} : null);
   if(__bgmMetaG) msg.bgm = __bgmMetaG;
   msg.speaker = speaker;
   /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
@@ -3281,7 +3313,17 @@ async function sendTraverse(travId, text, opts){
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ dispatchBgmChoice("trav:" + travId, trav.anchorTitle || trav.worldName || "世界", wireT, "trav_" + travId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof dispatchBgmChoice === "function")
+      dispatchBgmChoice("trav:" + travId, trav.anchorTitle || trav.worldName || "世界", wireT, "trav_" + travId);
+    else if(wireT && wireT.bgmChoice && wireT.bgmChoice.title &&
+      typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+      typeof CustomEvent === "function"){
+      window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+        detail: {scope: "trav_" + travId, title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")}
+      }));
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 世界模拟：解析 AI 的 ⟦时间/天气/地点⟧ 标记并从正文剥离 */
   try{
     if(typeof RP_WORLDSIM !== "undefined"){
@@ -3353,7 +3395,8 @@ async function sendTraverse(travId, text, opts){
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       regenLast.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) regenLast["scene"] = wireT.sceneCard;
-    var __bgmMetaT = bgmChoiceOf(wireT);
+    var __bgmMetaT = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireT) :
+      ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
     if(__bgmMetaT) regenLast.bgm = __bgmMetaT;
     regenLast.ts = Date.now();
   } else {
@@ -3361,7 +3404,8 @@ async function sendTraverse(travId, text, opts){
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
-    var __bgmMetaT2 = bgmChoiceOf(wireT);
+    var __bgmMetaT2 = (typeof bgmChoiceOf === "function") ? bgmChoiceOf(wireT) :
+      ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
     if(__bgmMetaT2) amT.bgm = __bgmMetaT2;
     h.push(amT);
   }
