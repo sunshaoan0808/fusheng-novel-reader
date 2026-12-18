@@ -179,6 +179,7 @@ try {
 
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Performance.enable");
+    if (ARGS.includes("--profile")) { await cdp.send("Profiler.enable"); await cdp.send("Profiler.start"); }
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_RATE });
 
     const tBoot0 = Date.now();
@@ -306,6 +307,11 @@ try {
       await new Promise((r) => setTimeout(r, 120));
     }));
 
+    if (pageErrors.length) throw new Error(`page errors: ${pageErrors.join("; ")}`);
+    if (ARGS.includes("--profile")) {
+      const { profile } = await cdp.send("Profiler.stop");
+      fs.writeFileSync(path.join(os.homedir(), "workspace/dispatch/perf2/profile.json"), JSON.stringify(profile));
+    }
     await ctx.close();
   }
 } finally {
