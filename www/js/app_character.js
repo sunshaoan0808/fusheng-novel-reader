@@ -1936,6 +1936,21 @@ function selfcheckPanelBind(){
   }
 }
 /* ============ 段评配置（RP_PCOMMENTS，默认关闭；读写 localStorage，保存后重渲染标记） ============ */
+/* 聊天抽屉直达：打开档案页并滚动到「💬 段评」配置卡；找不到面板时留在档案页不报错。 */
+window.openPCommentsQuick = (runId, name)=>{
+  try{
+    if(typeof charDetail === "function") charDetail(runId, name);
+    setTimeout(()=>{
+      try{
+        const el = document.getElementById("pcommentsPanel");
+        if(el && el.scrollIntoView){
+          el.scrollIntoView({behavior:"smooth", block:"center"});
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }, 160);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+
 function pcommentsPanelBind(){
   if(typeof document === "undefined") return;
   const pc = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS : null;
