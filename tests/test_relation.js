@@ -54,6 +54,7 @@ t("详情Tab陈态：renderRelationArchiveBody 后生成编年史必须用当前
   vm.runInContext("renderRelationArchiveBody('rB','B角')", ctx);
   const r = ctx.generateRelationChronicle();
   assert(r.ok === true, "应能生成");
+  assert(r.downloaded === true, "downloadRaw 通道成功时应报 downloaded:true");
   assert.deepStrictEqual(args[args.length - 1], ["rB", "B角"],
     "collectRaw 必须收到当前角色 rB/B角（陈态修复前是首次渲染的 rA/A角）");
   assert(r.fileName.indexOf("B角") >= 0, "文件名应含当前角色名，实为 " + r.fileName);
@@ -69,6 +70,7 @@ t("下载全通道失败：提示必须诚实，不得谎报已开始下载", ()
   delete ctx.downloadRaw;
   const r = ctx.generateRelationChronicle();
   assert(r.ok === true, "文档本体仍算生成成功");
+  assert(r.downloaded === false, "全通道失败应报 downloaded:false");
   assert(slot.innerHTML.indexOf("已生成") >= 0, "保留已生成措辞");
   assert(slot.innerHTML.indexOf("开始下载") < 0 || slot.innerHTML.indexOf("失败") >= 0 || slot.innerHTML.indexOf("未能") >= 0,
     "全通道失败时不得谎报已开始下载");
