@@ -1019,29 +1019,38 @@ return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="
 const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out += __renderOne(h[i], i); return out; };
 /* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 30 条
  * 一批走空闲帧 prepend，进一步压低首帧的构建/样式/布局成本。 */
-const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
+const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(__firstFrom > 0){
   const __logRef = log;
+  let __lastHistoryMove = Date.now(), __historyTimer = 0;
+  const __historyBusy = ()=>{ __lastHistoryMove = Date.now(); };
+  log.addEventListener("scroll", __historyBusy, {passive:true});
+  const __historyCleanup = ()=>{
+    clearTimeout(__historyTimer);
+    log.removeEventListener("scroll", __historyBusy);
+  };
   const __queueBatch = (fn)=>{
-    /* 等首帧画完再补旧消息：requestIdleCallback 可能抢在首帧绘制前触发，
-     * 在 CPU 节流下把剩余批次塞进首帧，等于没分批。双 rAF 确保首帧先落屏。 */
-    if(typeof requestAnimationFrame === "function"){
-      requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
-        else if(typeof setTimeout === "function") setTimeout(fn, 0);
-        else fn();
-      }));
-    }else if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
-    else if(typeof setTimeout === "function") setTimeout(fn, 50);
-    else fn();
+    /* 历史回填让出滚动与流式：小批次 + 300ms 静止窗口，不再在手指滑动时
+     * 每 30 条强制量高/补偿。保持全部消息与原始下标，不改变搜索/删除语义。 */
+    __historyTimer = setTimeout(()=>{
+      if(__batchGen !== __chatBatchGen || __logRef.isConnected === false){ __historyCleanup(); return; }
+      if(Date.now() - __lastHistoryMove < 300 || (typeof STREAMING !== "undefined" && STREAMING)){
+        __queueBatch(fn); return;
+      }
+      if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
+      else fn();
+    }, 300);
   };
   const __fillOlder = (end)=>{
-    if(__batchGen !== __chatBatchGen) return;
+    if(__batchGen !== __chatBatchGen){ __historyCleanup(); return; }
     const l = document.getElementById("chatlog");
-    if(!l || l !== __logRef || l.isConnected === false) return;
+    if(!l || l !== __logRef || l.isConnected === false){ __historyCleanup(); return; }
+    if(Date.now() - __lastHistoryMove < 300 || (typeof STREAMING !== "undefined" && STREAMING)){
+      __queueBatch(()=>__fillOlder(end)); return;
+    }
     const from = Math.max(0, end - __BATCH_MSGS);
     const html = __buildRange(from, end);
     if(!html) return;
@@ -1055,6 +1064,7 @@ if(__firstFrom > 0){
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));
+    else __historyCleanup();
   };
   __queueBatch(()=>__fillOlder(__firstFrom));
 }
