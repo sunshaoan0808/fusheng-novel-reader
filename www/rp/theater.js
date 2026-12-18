@@ -64,7 +64,7 @@
         title: title,
         prompt: prompt,
         content: content,
-        at: _str(m.at)
+        at: _trim(m.at)
       });
     }
     if(items.length > MAX_PIECES) items = items.slice(items.length - MAX_PIECES);
