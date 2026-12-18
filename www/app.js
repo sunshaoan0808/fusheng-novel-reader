@@ -132,10 +132,12 @@ const SETTINGS_SAVE_GROUPS = [
 {btn:"btn_save_hb", fields:["r_hb_on","r_hb_freq","r_hb_model","r_hb_items"]}
 ];
 const RP_SAVE_BTN_IDS = ["btn_save_rp_base","btn_save_rp_ws","btn_save_rp_dir"];
-function settingsBindDirty(){
+function settingsBindDirty(btnIds){
 SETTINGS_SAVE_GROUPS.forEach(g=>{
+if(btnIds && btnIds.indexOf(g.btn) < 0) return;
 const btn = settingsSegBtn(g.btn);
-if(!btn) return;
+if(!btn || btn.__dirtyBound) return;
+btn.__dirtyBound = true;
 g.fields.forEach(id=>{
 const el = document.getElementById(id);
 if(!el || !el.addEventListener) return;
@@ -149,23 +151,16 @@ function settingsClearDirty(btnId){ settingsSetDirty(settingsSegBtn(btnId), fals
 function settingsClearRpDirty(){ RP_SAVE_BTN_IDS.forEach(settingsClearDirty); }
 window.settingsBindDirty = settingsBindDirty;
 function showSettings(focus){
+const freshNav = !!window.__meFreshNav; window.__meFreshNav = false;
 __backAction = null;
 titleEl.textContent = "设置";
 subEl.textContent = "";
 const c = getCfg();
-const aiLogLabel = (typeof RP_AILOG !== "undefined" && RP_AILOG.enabled()) ? "记录中" : "已暂停";
-const aiLogN = (typeof RP_AILOG !== "undefined") ? RP_AILOG.stats().n : 0;
-const aiLogHint = (typeof RP_AILOG !== "undefined" && RP_AILOG.diagHint) ? RP_AILOG.diagHint() : null;
-const aiLogHintTxt = (aiLogHint && (aiLogHint.unseen >= 8 || aiLogHint.openHigh > 0))
-  ? (" 新增 " + aiLogHint.unseen + " 条未诊断" + (aiLogHint.openHigh ? "、台账高危 " + aiLogHint.openHigh + " 条未闭环" : "") + "，建议去跑一次分析。") : "";
-/* UI-③ 新用户配 Key 直达 (2026-12-08): 无可用 Key 时把「连接 · 大模型接口」段
- * 提到设置页最前并挂「先配这里才能聊天」标记；有 Key 时保持原顺序不动，不打乱老用户习惯。
- * 可用性以 getCfg() 为准：它已把「chat 用途指派」合并进 base/key，
- * 所以这里只判 c.key（旧表单有 Key 或 chat 用途已指派，任一成立即视为可用）。 */
 const hasKey = !!(c && c.key);
 /* llm-v2 W5：mode=on 走新版「模型」节（rp/llm_ui.js），legacy/shadow 保持旧三卡 */ const v2on = !!((typeof LLM !== "undefined") && LLM.v2 && LLM.v2.mode() === "on");
+const buildApiSecHTML = ()=>{
 const asrSecHTML = (typeof asrSettingsCardHTML === "function") ? asrSettingsCardHTML() : "";
-const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
+return `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 + `<div class="setcard" id="api_cfg_card">`
 + (hasKey ? "" : `<div class="keyneed">⚠️ 先配这里才能聊天</div>`)
 + `<h3>大模型接口 · RP 聊天用 (OpenAI 兼容)</h3>
@@ -214,42 +209,33 @@ const apiSecHTML = `<h2 class="sec setsec" id="api_cfg_sec">连接</h2>`
 <input id="c_voice" placeholder="alloy" value="${esc(c.ttsVoice||"")}"></div>
 <div class="btnrow"><button class="btn" id="btn_save_cfg" data-label="保存" onclick="saveCfgUI()">保存</button></div>
 </div>` + asrSecHTML;
-var __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
-view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
-+ (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
-+ (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
-+ `<h2 class="sec setsec">本机</h2>` + renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "")
-+ `<h2 class="sec setsec">外观</h2>` + `
-<div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
+};
+const buildAppearHead = ()=>`<div class="setcard"><h3>${icon("palette",16)} 命名主题</h3>
 <div class="kv">十二套中式意象色板（夜间 7 · 日间 5），纯本地，切换即时生效。每套主题自带壁纸，切换时壁纸跟着换；当前外观还能命名存成你的自定义主题。</div>
-<div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>` + `
+<div id="themecardsbox">${themeCardsHTML()}</div>${settingsInstantHint()}</div>
 <div class="setcard"><h3>${icon("type",16)} 字号</h3>
 <div class="kv">整体缩放界面文字，小 / 标准 / 大 / 特大四档，即时生效。</div>
-<div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",16)} 字体</h3>
+<div id="fontscalebox">${fontScaleCardsHTML()}</div>${settingsInstantHint()}</div>`;
+const buildAppearTail = ()=>`<div class="setcard"><h3>${icon("type",16)} 字体</h3>
 <div class="kv">内置开源字体（霞鹜文楷 / 思源宋体 / 马善政毛笔 / 得意黑），随包分发，离线可用。</div>
-<div id="fontcardsbox">${fontCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("type",16)} 文字阴影</h3>
+<div id="fontcardsbox">${fontCardsHTML()}</div>${settingsInstantHint()}</div>
+<div class="setcard"><h3>${icon("type",16)} 文字阴影</h3>
 <div class="kv">聊天正文、旁白与压图标题的文字阴影浓淡。设为「关」时聊天正文与气泡的阴影全部失效；壁纸花哨时调浓更看得清。</div>
-<div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("chat",16)} 对话样式</h3>
+<div id="tshadowbox">${tshadowCardsHTML()}</div>${settingsInstantHint()}</div>
+<div class="setcard"><h3>${icon("chat",16)} 对话样式</h3>
 <div class="kv">角色的话怎么呈现：无框最沉浸（文字直接落在场景上），毛玻璃半透明融进壁纸，气泡区分最分明。</div>
-<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>` + `\n<div class="setcard"><h3>${icon("clapperboard",16)} 动效</h3>
+<div id="chatstylebox">${chatstyleCardsHTML()}</div>${settingsInstantHint()}<div class="kv" style="margin-top:10px">没有引号标记的散文段落，按旁白还是台词排（同样改完即生效）：</div><div id="segdefaultbox">${segDefaultCardsHTML()}</div></div>
+<div class="setcard"><h3>${icon("clapperboard",16)} 动效</h3>
 <div class="kv">整体动效风格与速度，纯本地，切换即时生效。</div>
-<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>` + `\n<div class="setcard"><h3>${icon("repeat",16)} 手势</h3>
+<div id="motionbox">${motionCardsHTML()}</div>${settingsInstantHint()}</div>
+<div class="setcard"><h3>${icon("repeat",16)} 手势</h3>
 <div class="kv">主页面内容区左右滑动，切到相邻底栏页（书架 · 聊天 · 创作 · 我的）。拖动时页面跟手位移，松手按距离或速度判定。</div>
 <div class="field"><label><input id="r_navswipe" type="checkbox" style="width:auto"> 左右滑动切换底栏页面</label></div>
-<div class="hint">聊天会话、阅读器与书籍/设置等子页内不生效；页内横滑列表照常滑动。关闭后只保留点按底栏切换。</div></div>` + `\n<div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
+<div class="hint">聊天会话、阅读器与书籍/设置等子页内不生效；页内横滑列表照常滑动。关闭后只保留点按底栏切换。</div></div>
+<div class="setcard"><h3>${icon("image",16)} 全局壁纸</h3>
 <div class="kv">聊天背景默认跟随主题；你上传的图是「自定义壁纸」，在编辑器里选用后才压过主题，存在本机。某个聊天单独设过壁纸的不受影响。</div>
-<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>` + `<h2 class="sec setsec">游玩</h2>` + checkinCardHTML() + `
-<div class="setcard"><h3>${icon("check",16)} 成就</h3>
-<div class="kv">${typeof RP_ACHV!=="undefined" ? `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : ""}</div>
-<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button></div></div>` + `<h2 class="sec setsec">AI 诊断</h2>
-<div class="setcard"><h3>${icon("chat",16)} 诊断日志（自主诊断飞轮）</h3>
-<div class="kv">自动记录每一次 AI 调用的完整提示词、思考与答复（当前 ${aiLogN} 条，状态：${aiLogLabel}），可一键让 AI 分析问题、导出诊断包离线迭代。只存本机。${aiLogHintTxt}</div>
-<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>` + (typeof diagSettingsCardHTML === "function" ? diagSettingsCardHTML() : "") + `<h2 class="sec setsec">安全</h2>
-<div class="setcard"><h3>${icon("check",16)} 应用锁</h3>
-<div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
-<div id="pinset" style="margin-top:8px"></div></div>` + (v2on ? "" : (hasKey ? apiSecHTML : ""))
-+ (v2on ? "" : `<div class="setcard" id="llm_roles_box"></div>`) + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : "")) +`<h2 class="sec setsec">RP 引擎</h2>
-<div class="setcard"><h3>基础</h3>
+<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="globalWallpaperEditor()">全局壁纸 / 背景来源</button></div></div>`;
+const buildStoryHTML = ()=>`<div class="setcard"><h3>基础</h3>
 <div class="field"><label>${icon("user",16)} 我的人设（全局）</label>
 <div class="btnrow"><button class="btn ghost" onclick="personaEditor(null,'settings')">编辑全局人设</button></div>
 <div class="hint" id="persona_sum"></div></div>
@@ -281,14 +267,7 @@ view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeho
 <div class="field"><label>剧情选项数量（2-6 个）</label>
 <input id="r_optcount" type="number" min="2" max="6" step="1" value=""></div>
 <div class="field"><label>剧情选项氛围</label>
-<select id="r_optmood">
-<option value="none">无（默认）</option>
-<option value="tense">紧张刺激</option>
-<option value="warm">温情治愈</option>
-<option value="mystery">悬疑烧脑</option>
-<option value="casual">轻松日常</option>
-<option value="flirty">暧昧拉扯</option>
-</select></div>
+<select id="r_optmood"><option value="none">无（默认）</option><option value="tense">紧张刺激</option><option value="warm">温情治愈</option><option value="mystery">悬疑烧脑</option><option value="casual">轻松日常</option><option value="flirty">暧昧拉扯</option></select></div>
 <div class="field"><label>剧情选项风格（切换协议，重开新回复生效）</label><select id="r_optpack"><option value="native">浮生原版（&lt;small&gt; 单层选项）</option><option value="roleplay">酒馆选择框（&lt;roleplay_options&gt; 标题+内容）</option></select></div>
 <div class="field"><label><input id="r_opteviladult" type="checkbox" style="width:auto"> 成人向邪恶选项（仅酒馆选择框生效；默认关）</label></div>
 <div class="field"><label><input id="r_ooc" type="checkbox" style="width:auto"> OOC 自动纠正（跳出角色时重试一次）</label></div>
@@ -313,177 +292,112 @@ ${typeof RP_EMOTION!=="undefined"?RP_EMOTION.settingsHTML():""}${typeof RP_EPIST
 <input hidden id="r_ppa_model" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
 <div class="btnrow"><button class="btn" id="btn_save_rp_base" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button><button class="btn ghost" onclick="importStPreset()">${icon("download")} 仅导入采样参数</button></div>
 <div class="hint">每 N 条消息，引擎自动整理一次记忆：三库分流（画像库 / 事件库 / 记录库）+ 当前心境（1 次模型调用），存在本机；关闭三库记忆则回退为三池旧行为。</div>
-<div class="hint">Key 只保存在本机, 聊天时由手机直接请求你填的接口, 不经过任何中转。
-免费/便宜的兼容接口 (如硅基流动、DeepSeek) 都可以直接填。</div>
-</div>
+<div class="hint">Key 只保存在本机, 聊天时由手机直接请求你填的接口, 不经过任何中转。免费/便宜的兼容接口 (如硅基流动、DeepSeek) 都可以直接填。</div></div>
 <div class="setcard"><h3>🧠 记忆说明</h3>
 <div class="hint">旧消息会逐渐从记忆中褪色，但你置顶 / 存入事件簿的记忆会一直保留。</div>
-<div class="hint">为什么TA会忘记东西？因为 AI 记忆有最大对话容量的限制，最近没提到的内容会出现失忆。为此你可以：置顶重要消息（长按消息）、填写本聊摘要、把关键事件设为永久记忆——这样即便近期未在对话中提到，TA 也会记住它们啦。</div>
-</div>
+<div class="hint">为什么TA会忘记东西？因为 AI 记忆有最大对话容量的限制，最近没提到的内容会出现失忆。为此你可以：置顶重要消息（长按消息）、填写本聊摘要、把关键事件设为永久记忆——这样即便近期未在对话中提到，TA 也会记住它们啦。</div></div>
 <div class="setcard"><h3>${icon("clock",16)} 世界模拟 · 时间 / 天气 / 地理</h3>
 <div class="field"><label><input id="r_ws_on" type="checkbox" style="width:auto"> 启用世界模拟（每会话独立时钟，随聊天自动流逝）</label></div>
-<div class="field"><label>时间推进：每 N 轮用户消息</label>
-<input id="r_ws_permsg" type="number" min="1" max="20" step="1" value=""></div>
-<div class="field"><label>每次推进分钟数（古代世界显示为时辰）</label>
-<input id="r_ws_stepmin" type="number" min="0" max="1440" step="5" value=""></div>
+<div class="field"><label>时间推进：每 N 轮用户消息</label><input id="r_ws_permsg" type="number" min="1" max="20" step="1" value=""></div>
+<div class="field"><label>每次推进分钟数（古代世界显示为时辰）</label><input id="r_ws_stepmin" type="number" min="0" max="1440" step="5" value=""></div>
 <div class="field"><label><input id="r_ws_wxauto" type="checkbox" style="width:auto"> 天气自动流转（按季节随机变化）</label></div>
-<div class="field"><label>每 N 轮掷一次天气变化</label>
-<input id="r_ws_wxevery" type="number" min="1" max="50" step="1" value=""></div>
+<div class="field"><label>每 N 轮掷一次天气变化</label><input id="r_ws_wxevery" type="number" min="1" max="50" step="1" value=""></div>
 <div class="field"><label><input id="r_temporal_on" type="checkbox" style="width:auto"> 启用时序感知（角色只知故事进度之前的事件，防"提前知道剧本"式穿帮）</label></div>
 <div class="hint">时间/天气/地点会注入 prompt，AI 叙述会自动呼应；AI 也可用 ⟦+30分钟⟧ / ⟦天气=雨⟧ / ⟦地点=宁国府⟧ 标记调整。地点切换消耗移动时间。</div>
-<div class="btnrow"><button class="btn" id="btn_save_rp_ws" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div>
-</div>
-
+<div class="btnrow"><button class="btn" id="btn_save_rp_ws" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div></div>
 <div class="setcard"><h3>${icon("clapperboard",16)} 导演系统 · 剧情节奏</h3>
 <div class="field"><label><input id="r_dir_on" type="checkbox" style="width:auto"> 启用导演系统（幕后规划剧情节奏、抛事件，AI 扮演不受影响）</label></div>
 <div class="field"><label><input id="r_dir_npccast" type="checkbox" style="width:auto"> 配角调度（默认开；开=导演可点名剧本群像配角出场；关=不点名，配角不会临时登场）</label></div>
 <div class="field"><label><input id="r_dir_mode" type="checkbox" style="width:auto" ${(typeof RP_PLOTRUN!=="undefined" && RP_PLOTRUN.directorMode()==="free")?"checked":""} onchange="toggleDirectorModeRp(this)"> 导演档（走原著线）：开 = 自由档（节点间隙可原创小事件）/ 关 = 原著档（只走蓝图）</label>
 <div class="hint">与小助手设置区里的导演档开关是同一个（存 nd_director_mode），改完即时生效，不用点保存。</div></div>
-<div class="field"><label>介入档位</label>
-<select id="r_dir_tier"><option value="sentinel">节奏哨兵（默认）</option><option value="full">全导演（每轮介入）</option></select></div>
-<div class="field"><label>导演风格</label>
-<select id="r_dir_style">${(typeof RP_DIRECTOR!=="undefined"?Object.keys(RP_DIRECTOR.STYLES):["slowburn"]).map(k=>`<option value="${k}" ${(getRpCfg().directorStyle||"slowburn")===k?"selected":""}>${(typeof RP_DIRECTOR!=="undefined"?RP_DIRECTOR.STYLES[k].name:k)}</option>`).join("")}</select></div>
-<div class="field"><label>节奏哨兵：每 N 轮用户消息介入一次</label>
-<input id="r_dir_every" type="number" min="2" max="20" step="1" value=""></div>
-<div class="field"><label>停滞强制升级：连续 N 轮无波澜则强制抛事件打破循环</label>
-<input id="r_dir_stale" type="number" min="3" max="30" step="1" value=""></div>
-<div class="field" hidden><label>导演用模型（留空则与主模型一致；建议填便宜小模型省 token）</label>
-<input hidden id="r_dir_model" type="text" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
+<div class="field"><label>介入档位</label><select id="r_dir_tier"><option value="sentinel">节奏哨兵（默认）</option><option value="full">全导演（每轮介入）</option></select></div>
+<div class="field"><label>导演风格</label><select id="r_dir_style">${(typeof RP_DIRECTOR!=="undefined"?Object.keys(RP_DIRECTOR.STYLES):["slowburn"]).map(k=>`<option value="${k}" ${(getRpCfg().directorStyle||"slowburn")===k?"selected":""}>${(typeof RP_DIRECTOR!=="undefined"?RP_DIRECTOR.STYLES[k].name:k)}</option>`).join("")}</select></div>
+<div class="field"><label>节奏哨兵：每 N 轮用户消息介入一次</label><input id="r_dir_every" type="number" min="2" max="20" step="1" value=""></div>
+<div class="field"><label>停滞强制升级：连续 N 轮无波澜则强制抛事件打破循环</label><input id="r_dir_stale" type="number" min="3" max="30" step="1" value=""></div>
+<div class="field" hidden><label>导演用模型（留空则与主模型一致；建议填便宜小模型省 token）</label><input hidden id="r_dir_model" type="text" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
 <div class="hint">导演只规划剧情（节奏/事件/转场），永远不写正文、不替你做决定；指令注入 prompt 后从正文剥离，你看不到导演的存在。节奏哨兵约增加 1/5 token 消耗。</div>
 <div class="hint">${noBlueprintNote((typeof CHAT!=="undefined" && CHAT) ? CHAT.runId : null)}</div>
-<div class="btnrow"><button class="btn" id="btn_save_rp_dir" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div>
-</div>
-
-<h2 class="sec setsec">通知</h2>
-<div class="setcard"><h3>${icon("bell",16)} 通知 · 角色召回</h3>
+<div class="btnrow"><button class="btn" id="btn_save_rp_dir" data-label="保存 RP 设置" onclick="saveRpCfgUI()">保存 RP 设置</button></div></div>`;
+const buildDailyPlayHTML = ()=>checkinCardHTML() + `
+<div class="setcard"><h3>${icon("check",16)} 成就</h3>
+<div class="kv">${typeof RP_ACHV!=="undefined" ? `已解锁 ${RP_ACHV.count()}/${RP_ACHV.DEFS.length}` : ""}</div>
+<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAchv()">查看成就</button><button class="btn ghost" onclick="showGallery()">🖼 图鉴与回忆</button></div></div>`;
+const buildDailyNotifyHTML = ()=>`<div class="setcard"><h3>${icon("bell",16)} 通知 · 角色召回</h3>
 <div class="field"><label><input id="r_notify_on" type="checkbox" style="width:auto"> 角色召回通知（App 从后台回到前台、且距上次聊天超过 N 小时，发一条本地通知）</label></div>
-<div class="field"><label>超过 N 小时未聊天则召回</label>
-<input id="r_notify_hours" type="number" min="1" max="168" step="1" value=""></div>
-<div class="field"><label>通知文案模板（可用 {{npc_name}} / {{username}}）</label>
-<textarea id="r_notify_tpl" rows="2" placeholder="{{npc_name}}：你回来了，{{username}}！"></textarea></div>
+<div class="field"><label>超过 N 小时未聊天则召回</label><input id="r_notify_hours" type="number" min="1" max="168" step="1" value=""></div>
+<div class="field"><label>通知文案模板（可用 {{npc_name}} / {{username}}）</label><textarea id="r_notify_tpl" rows="2" placeholder="{{npc_name}}：你回来了，{{username}}！"></textarea></div>
 <div class="hint">只做本地通知，不经过任何服务器，也没有推送通道；浏览器里预览时不会真发（需要 Android 原生端）。</div>
-<div class="btnrow"><button class="btn" id="btn_save_notify" data-label="保存通知设置" onclick="saveNotifyUI()">保存通知设置</button></div>
-</div>
-
+<div class="btnrow"><button class="btn" id="btn_save_notify" data-label="保存通知设置" onclick="saveNotifyUI()">保存通知设置</button></div></div>
 <div class="setcard"><h3>${icon("clock",16)} 角色主动消息 · 日常心跳</h3>
 <div class="field"><label><input id="r_hb_on" type="checkbox" style="width:auto"> 让角色偶尔主动找你说话（骰子决定发不发、发什么）</label></div>
-<div class="field"><label>大概隔多久掷一次骰子</label>
-<select id="r_hb_freq"></select></div>
-<div class="field" hidden><label>生成主动消息用哪个模型（留空=跟随摘要模型；建议填便宜小模型）</label>
-<input hidden id="r_hb_model" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
-<div class="field"><label>TA 主动开口时会留意（每行一条，只影响问候）</label>
-<textarea id="r_hb_items" rows="4"></textarea></div>
+<div class="field"><label>大概隔多久掷一次骰子</label><select id="r_hb_freq"></select></div>
+<div class="field" hidden><label>生成主动消息用哪个模型（留空=跟随摘要模型；建议填便宜小模型）</label><input hidden id="r_hb_model" placeholder="跟随对话：${esc(c.model || "未设置")}" value=""></div>
+<div class="field"><label>TA 主动开口时会留意（每行一条，只影响问候）</label><textarea id="r_hb_items" rows="4"></textarea></div>
 <div class="hint">到间隔先掷 d10：1-3 这次不打扰；4-5 问候；6-7 跟进你们的约定；8-9 提醒未完的剧情；10 提一句同修复习。消息会回到它原本那段聊天里，接着当时的场景说。仅前台生效，后台不执行。</div>
 <div class="btnrow"><button class="btn" id="btn_save_hb" data-label="保存心跳设置" onclick="saveHbUI()">保存心跳设置</button><button class="btn ghost" onclick="hbCheckOnce()">掷一次骰子</button></div>
-<div id="hb_log"></div>
-</div>
-
-<h2 class="sec setsec">数据</h2>
-<div class="hint">新内容会随 App 版本更新，覆盖安装新版即可看到。</div>
+<div id="hb_log"></div></div>`;
+const buildDataTopHTML = ()=>renderStorageCard() + (typeof backupUiCardHTML === "function" ? backupUiCardHTML() : "") + (typeof prefSettingsCardHTML === "function" ? prefSettingsCardHTML() : "");
+const buildDataBotHTML = ()=>`<div class="hint">新内容会随 App 版本更新，覆盖安装新版即可看到。</div>
 <div class="btnrow"><button class="btn ghost" onclick="showOnboard(1)">重新查看新手引导</button>
 <button class="btn danger" onclick="wipeAll()">清空任务/聊天/配置</button></div>`;
-settingsFoldMount();
-(function(){
-const rc = getRpCfg();
-document.getElementById("r_ctx").value = rc.maxContext;
-if(v2on && typeof LLM_UI!=="undefined"){ const vb=document.getElementById("llm_v2_box"); if(vb) LLM_UI.mount(vb); } else if(typeof LLM_ROLES_UI!=="undefined"){ const lb=document.getElementById("llm_roles_box"); if(lb) LLM_ROLES_UI.mount(lb); }
-document.getElementById("r_resp").value = rc.respTokens;
-document.getElementById("r_summ").value = rc.summaryModel||"";
-document.getElementById("r_temp").value = rc.temperature;
-document.getElementById("r_topp").value = rc.topP; document.getElementById("r_reasoning").value = rc.reasoningEffort || "";
-try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-document.getElementById("r_optcards").checked = !!rc.optCards;
-document.getElementById("r_optcount").value = rc.optCount||4;
-document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native"; document.getElementById("r_opteviladult").checked = !!rc.optEvilAdult;
-document.getElementById("r_ooc").checked = !!rc.ooc;
-document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
-document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
-document.getElementById("r_typewriter").checked = rc.typewriter!==false;
-document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false;
-/* 左右滑切换底栏：即时生效、不参与「保存」脏标（只写 nd_nav_swipe_v1，默认开） */
-try{ if(typeof NAVSWIPE !== "undefined") NAVSWIPE.bindSettingsCheckbox(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-document.getElementById("r_ws_on").checked = rc.worldsim!==false;
-document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
-document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;
-document.getElementById("r_ws_wxauto").checked = rc.wsWxAuto!==false;
-document.getElementById("r_ws_wxevery").value = rc.wsWxEvery||5;
-document.getElementById("r_temporal_on").checked = rc.temporal!==false;
-document.getElementById("r_dir_on").checked = rc.director!==false;
-document.getElementById("r_dir_npccast").checked = rc.npcCast === true;
-document.getElementById("r_dir_tier").value = rc.directorTier||"sentinel";
-document.getElementById("r_dir_style").value = rc.directorStyle||"slowburn";
-document.getElementById("r_dir_every").value = rc.directorEvery||5;
-document.getElementById("r_dir_stale").value = rc.directorStale||8;
-document.getElementById("r_dir_model").value = rc.directorModel||"";
-(function(){ /* 外观（壁纸/字体）已归一到 RP_THEME，旧下拉与填充逻辑 2026-12-03 下线 */
-/* P2: IndexedDB 用量行 + 已备份计数 */
-try{
-  const line = document.getElementById("idbline");
-  if(line && typeof RP_STORE!=="undefined"){
-    const r = RP_STORE.idbBytes();
-    if(r && r.then) r.then(b=>{ if(b!=null) line.children[1].textContent = fmtBytes(b); else line.children[1].textContent = "未启用"; }).catch(()=>{});
-    else line.children[1].textContent = "未启用";
-  }
-  const cl = document.getElementById("idbcopied");
-  if(cl && typeof RP_STORE!=="undefined" && RP_STORE.copiedCount){
-    cl.children[1].textContent = RP_STORE.copiedCount() + " 个大文件";
-  }
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-window.storeCleanup = async ()=>{
-  if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ rpToast("当前环境不支持"); return; }
-  if(!(await uiConfirm("释放空间", "把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。", "清理"))) return;
-  try{
-    const r = await RP_STORE.cleanupCopied();
-    rpToast(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
-  }catch(e){ rpToast("清理失败："+e.message); }
-  showSettings();
+const buildAdvancedHTML = ()=>{
+const aiLogLabel = (typeof RP_AILOG !== "undefined" && RP_AILOG.enabled()) ? "记录中" : "已暂停";
+const aiLogN = (typeof RP_AILOG !== "undefined") ? RP_AILOG.stats().n : 0;
+const aiLogHint = (typeof RP_AILOG !== "undefined" && RP_AILOG.diagHint) ? RP_AILOG.diagHint() : null;
+const aiLogHintTxt = (aiLogHint && (aiLogHint.unseen >= 8 || aiLogHint.openHigh > 0))
+  ? (" 新增 " + aiLogHint.unseen + " 条未诊断" + (aiLogHint.openHigh ? "、台账高危 " + aiLogHint.openHigh + " 条未闭环" : "") + "，建议去跑一次分析。") : "";
+return `<div class="setcard"><h3>${icon("chat",16)} 诊断日志（自主诊断飞轮）</h3>
+<div class="kv">自动记录每一次 AI 调用的完整提示词、思考与答复（当前 ${aiLogN} 条，状态：${aiLogLabel}），可一键让 AI 分析问题、导出诊断包离线迭代。只存本机。${aiLogHintTxt}</div>
+<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="showAiLog()">打开诊断日志</button><button class="btn ghost" onclick="toggleAiLog()">开 / 关自动记录</button></div></div>`
++ (typeof diagSettingsCardHTML === "function" ? diagSettingsCardHTML() : "")
++ `<div class="setcard"><h3>${icon("check",16)} 应用锁</h3>
+<div class="kv">纯前端 PIN 锁。忘记 PIN 只能清除全部数据, 没有找回途径。</div>
+<div id="pinset" style="margin-top:8px"></div></div>`;
 };
-})();
-document.getElementById("r_memcycle").value = rc.memCycle||10;
-document.getElementById("r_mempool").value = rc.memPoolRatio||"50/30/20";
-document.getElementById("r_memwin").value = rc.memWindowN||60; /* Tier2 #12 */
-document.getElementById("r_leanmem_on").checked = rc.leanmem!==false;
-document.getElementById("r_apex_on").checked = rc.apex!==false;
-document.getElementById("r_cgauto").checked = rc.cgAuto!==false; document.getElementById("r_sceneauto").checked = rc.sceneAuto!==false; document.getElementById("r_sceneautomode").value = rc.sceneAutoMode==="turns"?"turns":"scene"; document.getElementById("r_sceneautoevery").value = rc.sceneAutoEvery||3;
-document.getElementById("r_ppa_mode").value = rc.ppaMode||"key";
-document.getElementById("r_ppa_model").value = rc.ppaModel||"";
-(function(){ const gp = RP_PERSONA.getGlobal();
-const el = document.getElementById("persona_sum");
-if(el) el.textContent = gp ? ("当前：" + (gp.name||"") + " " + String(gp.desc||"").slice(0,40)) : "未设置（建议填一下，AI 聊天时会知道你是谁）"; })();
-/* Tier3-24: 通知设置初始化 */
-(function(){
-const nc = getNotifyCfg();
-document.getElementById("r_notify_on").checked = !!nc.on;
-document.getElementById("r_notify_hours").value = nc.hours||6;
-document.getElementById("r_notify_tpl").value = nc.template||"";
-})();
-/* Tier3-25: 心跳设置初始化 */
-(function(){
-if(typeof RP_HB==="undefined") return;
-const hb = RP_HB.getCfg();
-document.getElementById("r_hb_on").checked = !!hb.enabled;
-document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
-`<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
-document.getElementById("r_hb_model").value = hb.model||"";
-document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
-renderHbLog();
-})();
-renderPinSettings();
-try{ if(typeof renderModelTags === "function") renderModelTags(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* Tier2 #18 */
-const c = getCfg();
-if(c.base && c.key && document.getElementById("c_base")){ fetchModels(true); } /* W5：mode=on 无旧主表单，跳过自动拉取 */
-else {
-try{
-const cached = JSON.parse(localStorage.getItem("nd_models")||"[]");
-const sel = document.getElementById("c_model_sel");
-if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</option>").join("");
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const initAppearTail = settingsInitAppearTail;
+const initModel = ()=>settingsInitModel(v2on);
+const initStory = settingsInitStory;
+const initDaily = settingsInitDaily;
+const initData = settingsInitData;
+const initAdvanced = ()=>{ renderPinSettings(); };
+const useLazy = typeof settingsFoldRenderLazy === "function" && typeof document !== "undefined"
+  && typeof document.createDocumentFragment === "function" && typeof Node !== "undefined" && view instanceof Node;
+if(useLazy){
+const modelCount = v2on
+  ? (1 + (typeof asrSettingsCardHTML === "function" ? 1 : 0) + (typeof RP_SOUL_CFG !== "undefined" ? 1 : 0))
+  : ((typeof quickCfgSetCardHTML === "function" ? 1 : 0) + 1 + (typeof asrSettingsCardHTML === "function" ? 1 : 0)
+     + 1 + (typeof RP_SOUL_CFG !== "undefined" ? 1 : 0) + (typeof LLM_ADV !== "undefined" ? 1 : 0));
+settingsFoldRenderLazy(view, {
+  appearance: { count: 8, headHTML: buildAppearHead, tailHTML: buildAppearTail, html: ()=>buildAppearHead() + buildAppearTail(), initTail: initAppearTail, init: initAppearTail },
+  model: { count: modelCount, html: ()=>{
+    const qcfg = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
+    return qcfg + (v2on ? `<div id="llm_v2_box"></div>` + (typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "") : buildApiSecHTML() + `<div class="setcard" id="llm_roles_box"></div>`)
+      + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "")
+      + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""));
+  }, init: initModel },
+  story: { count: 4, html: buildStoryHTML, init: initStory },
+  daily: { count: (typeof RP_CHECKIN !== "undefined" ? 1 : 0) + 3, html: ()=>buildDailyPlayHTML() + buildDailyNotifyHTML(), init: initDaily },
+  data: { count: 1 + (typeof backupUiCardHTML === "function" ? 1 : 0) + (typeof prefSettingsCardHTML === "function" ? 1 : 0), html: ()=>buildDataTopHTML() + buildDataBotHTML(), init: initData },
+  advanced: { count: 2 + (typeof diagSettingsCardHTML === "function" ? 1 : 0), html: buildAdvancedHTML, init: initAdvanced }
+}, { focus: focus, preserveOpen: !freshNav });
+}else{
+const __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
+const apiSecHTML = v2on ? "" : buildApiSecHTML();
+view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
++ (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
++ (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
++ `<h2 class="sec setsec">本机</h2>` + buildDataTopHTML()
++ `<h2 class="sec setsec">外观</h2>` + buildAppearHead() + buildAppearTail()
++ `<h2 class="sec setsec">游玩</h2>` + buildDailyPlayHTML()
++ `<h2 class="sec setsec">AI 诊断</h2>` + buildAdvancedHTML()
++ (v2on ? "" : (hasKey ? apiSecHTML : ""))
++ (v2on ? "" : `<div class="setcard" id="llm_roles_box"></div>`) + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "") + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""))
++ `<h2 class="sec setsec">RP 引擎</h2>` + buildStoryHTML()
++ `<h2 class="sec setsec">通知</h2>` + buildDailyNotifyHTML()
++ `<h2 class="sec setsec">数据</h2>` + buildDataBotHTML();
+settingsFoldMount();
+initAppearTail(); initModel(); initStory(); initDaily(); initData(); initAdvanced();
 }
-})();
-/* UI-⑦: 渲染完成后给按钮存段落绑脏标记（字段 input/change → 对应保存按钮） */
-settingsBindDirty();
-try{ if(typeof asrSettingsInit === "function") asrSettingsInit(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* UI-③ 直达落点：设置分组挂载后，focus 目标所在组自动展开并短暂高亮。
  * 用 setTimeout(0) 是等 showMe 把「我的」统计卡 prepend 到最前后再定位，
  * 否则滚动位置会被随后的插入顶偏。旧的 focus === "api" 仍由折叠模块解析。 */

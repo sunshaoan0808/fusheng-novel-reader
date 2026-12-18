@@ -239,7 +239,7 @@ else if(n==="study"){
   else if(typeof showStudy === "function") showStudy();
 }
 else if(n==="traverse"){ tabs.classList.add("hidden"); showTraverse(); }
-else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); showMe(opt);}
+else if(n==="settings" || n==="me"){ tabs.classList.add("hidden"); window.__meFreshNav = true; showMe(opt);}
 else if(n==="create"){ tabs.classList.add("hidden"); showCreateHub();}
 else if(n==="writer"){ tabs.classList.add("hidden"); showWriter();}
 else if(n==="distill"){

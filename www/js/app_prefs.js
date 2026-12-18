@@ -1302,3 +1302,104 @@ function settingsToast(msg){
 try{ if(typeof rpToast === "function"){ rpToast(msg); return; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ alert(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* 懒渲染各折叠组初始化函数（自 app.js 下沉，守 3000 行闸） */
+window.storeCleanup = async ()=>{
+  if(typeof RP_STORE==="undefined" || !RP_STORE.cleanupCopied){ rpToast("当前环境不支持"); return; }
+  if(!(await uiConfirm("释放空间", "把已备份到大文件存储的聊天记录/角色卡从 localStorage 里删除，释放空间？聊天记录不受影响（仍可正常读取）。", "清理"))) return;
+  try{
+    const r = await RP_STORE.cleanupCopied();
+    rpToast(`已释放 ${fmtBytes(r.freed)}，清理 ${r.count} 个文件`);
+  }catch(e){ rpToast("清理失败："+e.message); }
+  showSettings();
+};
+function settingsInitAppearTail(){
+  try{ if(typeof NAVSWIPE !== "undefined") NAVSWIPE.bindSettingsCheckbox(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof observeFontPreviews === "function") observeFontPreviews(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function settingsInitModel(v2on){
+  if(v2on && typeof LLM_UI!=="undefined"){ const vb=document.getElementById("llm_v2_box"); if(vb) LLM_UI.mount(vb); }
+  else if(typeof LLM_ROLES_UI!=="undefined"){ const lb=document.getElementById("llm_roles_box"); if(lb) LLM_ROLES_UI.mount(lb); }
+  try{ if(typeof renderModelTags === "function") renderModelTags(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const cfgNow = getCfg();
+  if(cfgNow.base && cfgNow.key && document.getElementById("c_base")){ fetchModels(true); }
+  else {
+    try{
+      const cached = JSON.parse(localStorage.getItem("nd_models")||"[]");
+      const sel = document.getElementById("c_model_sel");
+      if(sel && cached.length) sel.innerHTML = cached.map(id=>"<option>"+esc(id)+"</option>").join("");
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  try{ if(typeof asrSettingsInit === "function") asrSettingsInit(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  settingsBindDirty(["btn_save_cfg","btn_save_asr"]);
+}
+function settingsInitStory(){
+  const rc = getRpCfg();
+  document.getElementById("r_ctx").value = rc.maxContext;
+  document.getElementById("r_resp").value = rc.respTokens;
+  document.getElementById("r_summ").value = rc.summaryModel||"";
+  document.getElementById("r_temp").value = rc.temperature;
+  document.getElementById("r_topp").value = rc.topP; document.getElementById("r_reasoning").value = rc.reasoningEffort || "";
+  try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  document.getElementById("r_optcards").checked = !!rc.optCards;
+  document.getElementById("r_optcount").value = rc.optCount||4;
+  document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native"; document.getElementById("r_opteviladult").checked = !!rc.optEvilAdult;
+  document.getElementById("r_ooc").checked = !!rc.ooc;
+  document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
+  document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
+  document.getElementById("r_typewriter").checked = rc.typewriter!==false;
+  document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false;
+  document.getElementById("r_ws_on").checked = rc.worldsim!==false;
+  document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
+  document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;
+  document.getElementById("r_ws_wxauto").checked = rc.wsWxAuto!==false;
+  document.getElementById("r_ws_wxevery").value = rc.wsWxEvery||5;
+  document.getElementById("r_temporal_on").checked = rc.temporal!==false;
+  document.getElementById("r_dir_on").checked = rc.director!==false;
+  document.getElementById("r_dir_npccast").checked = rc.npcCast === true;
+  document.getElementById("r_dir_tier").value = rc.directorTier||"sentinel";
+  document.getElementById("r_dir_style").value = rc.directorStyle||"slowburn";
+  document.getElementById("r_dir_every").value = rc.directorEvery||5;
+  document.getElementById("r_dir_stale").value = rc.directorStale||8;
+  document.getElementById("r_dir_model").value = rc.directorModel||"";
+  document.getElementById("r_memcycle").value = rc.memCycle||10;
+  document.getElementById("r_mempool").value = rc.memPoolRatio||"50/30/20";
+  document.getElementById("r_memwin").value = rc.memWindowN||60;
+  document.getElementById("r_leanmem_on").checked = rc.leanmem!==false;
+  document.getElementById("r_apex_on").checked = rc.apex!==false;
+  document.getElementById("r_cgauto").checked = rc.cgAuto!==false; document.getElementById("r_sceneauto").checked = rc.sceneAuto!==false; document.getElementById("r_sceneautomode").value = rc.sceneAutoMode==="turns"?"turns":"scene"; document.getElementById("r_sceneautoevery").value = rc.sceneAutoEvery||3;
+  document.getElementById("r_ppa_mode").value = rc.ppaMode||"key";
+  document.getElementById("r_ppa_model").value = rc.ppaModel||"";
+  const gp = RP_PERSONA.getGlobal();
+  const pel = document.getElementById("persona_sum");
+  if(pel) pel.textContent = gp ? ("当前：" + (gp.name||"") + " " + String(gp.desc||"").slice(0,40)) : "未设置（建议填一下，AI 聊天时会知道你是谁）";
+  settingsBindDirty(["btn_save_rp_base","btn_save_rp_ws","btn_save_rp_dir"]);
+}
+function settingsInitDaily(){
+  const nc = getNotifyCfg();
+  document.getElementById("r_notify_on").checked = !!nc.on;
+  document.getElementById("r_notify_hours").value = nc.hours||6;
+  document.getElementById("r_notify_tpl").value = nc.template||"";
+  if(typeof RP_HB!=="undefined"){
+    const hb = RP_HB.getCfg();
+    document.getElementById("r_hb_on").checked = !!hb.enabled;
+    document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
+      `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
+    document.getElementById("r_hb_model").value = hb.model||"";
+    document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
+    renderHbLog();
+  }
+  settingsBindDirty(["btn_save_notify","btn_save_hb"]);
+}
+function settingsInitData(){
+  try{
+    const line = document.getElementById("idbline");
+    if(line && typeof RP_STORE!=="undefined"){
+      const r = RP_STORE.idbBytes();
+      if(r && r.then) r.then(b=>{ if(b!=null) line.children[1].textContent = fmtBytes(b); else line.children[1].textContent = "未启用"; }).catch(()=>{});
+      else line.children[1].textContent = "未启用";
+    }
+    const cl = document.getElementById("idbcopied");
+    if(cl && typeof RP_STORE!=="undefined" && RP_STORE.copiedCount){ cl.children[1].textContent = RP_STORE.copiedCount() + " 个大文件"; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
