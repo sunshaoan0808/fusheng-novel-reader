@@ -31,8 +31,9 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
 /* 门禁资源数 189 = script 180 + 非 script 9（css/字体等）；2026-12-17 主线新增
  * rp/epistemic.js、js/app_stream_ui.js、js/app_empty_states.js、js/app_settings_fold.js
  * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。
- * 2026-12-18 新增 rp/calendar.js（轴历法），同步到 181。 */
-t("静态 script 数 <= 181（资源数门禁 190 的静态口径）", srcs.length <= 181);
+ * 2026-12-18 新增 rp/calendar.js（轴历法），同步到 181。
+ * 2026-12-18 新增 rp/selfcheck.js（写作前自检），同步到 182。 */
+t("静态 script 数 <= 182（资源数门禁 191 的静态口径）", srcs.length <= 182);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

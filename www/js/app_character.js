@@ -1311,6 +1311,172 @@ function rulesPanelBind(runId, nm, card){
   const globalEl = document.getElementById("rulesGlobalList");
   if(globalEl) globalEl.addEventListener("click", ev=>rulesHandleListClick(ev, scope, runId, nm, card));
 }
+/* ============ 写作自检（RP_SELFCHECK 可选写作前自检：默认关闭，先 inline 单 API 内联） ============ */
+function selfcheckDefaultPreset(){
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.defaultGeneralPreset === "function")
+      return RP_SELFCHECK.defaultGeneralPreset();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {name: "默认通用自检", kind: "general", enabled: true, questions: []};
+}
+function selfcheckNormalizeCfg(raw){
+  if(typeof raw === "string"){
+    try{ raw = JSON.parse(raw); }catch(e){ raw = null; }
+  }
+  if(!raw || typeof raw !== "object" || Array.isArray(raw))
+    return {mode: "off", preset: selfcheckDefaultPreset(), updatedAt: ""};
+  const mode = raw.mode === "inline" ? "inline" : "off";
+  let preset = selfcheckDefaultPreset();
+  if(raw.preset && typeof raw.preset === "object" && !Array.isArray(raw.preset) &&
+     Array.isArray(raw.preset.questions)){
+    try{
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+         typeof RP_SELFCHECK.normalizePreset === "function")
+        preset = RP_SELFCHECK.normalizePreset(raw.preset);
+      else
+        preset = raw.preset;
+    }catch(e){ preset = selfcheckDefaultPreset(); }
+  }
+  return {mode: mode, preset: preset,
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : ""};
+}
+function selfcheckLoadCfg(){
+  try{
+    const raw = localStorage.getItem("nd_rp_selfcheck_cfg_v1");
+    return selfcheckNormalizeCfg(raw || null);
+  }catch(e){ return selfcheckNormalizeCfg(null); }
+}
+function selfcheckSaveCfg(cfg){
+  const out = selfcheckNormalizeCfg(cfg);
+  try{ if(!out.updatedAt) out.updatedAt = new Date().toISOString(); }catch(e){}
+  try{ localStorage.setItem("nd_rp_selfcheck_cfg_v1", JSON.stringify(out)); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return out;
+}
+function selfcheckLoadLast(){
+  try{
+    const raw = localStorage.getItem("nd_rp_selfcheck_last_v1");
+    if(!raw) return null;
+    const v = JSON.parse(raw);
+    return (v && typeof v === "object") ? v : null;
+  }catch(e){ return null; }
+}
+function selfcheckModeText(mode){
+  return mode === "inline" ? "单 API 内联" : "关闭（默认）";
+}
+function selfcheckQuestionsHTML(preset){
+  const qs = (preset && Array.isArray(preset.questions)) ? preset.questions : [];
+  if(!qs.length) return `<div class="empty">自检模块未加载或没有题目</div>`;
+  return qs.map((q, i)=>{
+    const id = String((q && q.id) || ("q" + (i + 1)));
+    const text = String((q && q.text) || "");
+    const enabled = !!(q && q.enabled !== false);
+    const meta = [
+      q && q.type === "boolean" ? "是/否题" : "开放题",
+      q && q.length === "brief" ? "简短" : (q && q.length === "detailed" ? "详尽" : "标准"),
+      q && q.requireEvidence === false ? "依据可选" : "必须给出依据"
+    ].join(" · ");
+    return `<div class="card selfcheck-item" data-selfcheck-q="${esc(id)}" data-selfcheck-idx="${esc(String(i))}">`
+      + `<div class="name" style="font-size:calc(13px * var(--fs))">${esc(id)} <span class="meta">${esc(meta)}</span></div>`
+      + `<div class="field"><label><input type="checkbox" data-selfcheck-field="enabled"${esc(enabled ? " checked" : "")}> 启用</label></div>`
+      + `<div class="field"><label>题目文本</label>`
+      + `<textarea rows="2" data-selfcheck-field="text">${esc(text)}</textarea></div></div>`;
+  }).join("");
+}
+function selfcheckLastHTML(last){
+  if(!last || typeof last !== "object")
+    return `<div class="empty">还没有解析记录。开启内联模式后，模型输出 &lt;rp_check&gt; 块会被解析并显示在这里。</div>`;
+  let when = "";
+  try{ if(Number(last.at)) when = new Date(Number(last.at)).toLocaleString("zh-CN"); }catch(e){}
+  if(!last.ok){
+    return `<div class="meta">最近一次解析失败${when ? " · " + esc(when) : ""}</div>`
+      + `<div class="hint warn">错误：${esc(String(last.error || "未知"))}。正文已原样保留，不会裁切或丢失。</div>`;
+  }
+  const items = Array.isArray(last.items) ? last.items : [];
+  if(!items.length)
+    return `<div class="meta">最近一次自检成功${when ? " · " + esc(when) : ""}</div>`
+      + `<div class="empty">自检块已从正文剥离（无题目条目）</div>`;
+  return `<div class="meta">最近一次自检成功${when ? " · " + esc(when) : ""} · ${esc(String(items.length))} 题</div>`
+    + items.map(it=>{
+      const id = String((it && it.id) || "");
+      const answer = String((it && it.answer) || "");
+      const evidence = String((it && it.evidence) || "");
+      return `<div class="kvline"><b>${esc(id || "—")}</b>：${esc(answer)}`
+        + (evidence ? `<div class="hint" style="margin:2px 0 0">依据：${esc(evidence)}</div>` : "")
+        + `</div>`;
+    }).join("");
+}
+function selfcheckPanelRefresh(){
+  const cfg = selfcheckLoadCfg();
+  const modeEl = document.getElementById("selfcheckMode");
+  if(modeEl) modeEl.value = cfg.mode === "inline" ? "inline" : "off";
+  const metaEl = document.getElementById("selfcheckMeta");
+  if(metaEl){
+    const n = (cfg.preset && Array.isArray(cfg.preset.questions)) ? cfg.preset.questions.length : 0;
+    metaEl.textContent = "当前模式：" + selfcheckModeText(cfg.mode) + " · 题目 " + n + " 条";
+  }
+  const listEl = document.getElementById("selfcheckList");
+  if(listEl) listEl.innerHTML = selfcheckQuestionsHTML(cfg.preset);
+  const lastEl = document.getElementById("selfcheckLast");
+  if(lastEl) lastEl.innerHTML = selfcheckLastHTML(selfcheckLoadLast());
+  return cfg;
+}
+function selfcheckPanelMsg(msg){
+  const el = document.getElementById("selfcheckMsg");
+  if(el) el.textContent = msg || "";
+}
+function selfcheckCollectCfg(){
+  const modeEl = document.getElementById("selfcheckMode");
+  const mode = modeEl && modeEl.value === "inline" ? "inline" : "off";
+  const base = selfcheckLoadCfg();
+  const oldQs = (base.preset && Array.isArray(base.preset.questions)) ? base.preset.questions : [];
+  const nextQs = oldQs.map(q=>Object.assign({}, q));
+  const listEl = document.getElementById("selfcheckList");
+  const cards = (listEl && typeof listEl.querySelectorAll === "function")
+    ? Array.prototype.slice.call(listEl.querySelectorAll("[data-selfcheck-q]")) : [];
+  cards.forEach(cardEl=>{
+    const idx = Number(cardEl.getAttribute("data-selfcheck-idx"));
+    if(!isFinite(idx) || idx < 0 || idx >= nextQs.length) return;
+    const textEl = cardEl.querySelector('[data-selfcheck-field="text"]');
+    const enEl = cardEl.querySelector('[data-selfcheck-field="enabled"]');
+    const old = nextQs[idx] || {};
+    const next = Object.assign({}, old, {
+      text: textEl ? String(textEl.value || "") : String(old.text || ""),
+      enabled: enEl ? !!enEl.checked : true
+    });
+    try{
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+         typeof RP_SELFCHECK.normalizeQuestion === "function")
+        nextQs[idx] = RP_SELFCHECK.normalizeQuestion(next);
+      else
+        nextQs[idx] = next;
+    }catch(e){ nextQs[idx] = next; }
+  });
+  let preset = Object.assign({}, base.preset, {questions: nextQs});
+  try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK &&
+       typeof RP_SELFCHECK.normalizePreset === "function")
+      preset = RP_SELFCHECK.normalizePreset(preset);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let updatedAt = "";
+  try{ updatedAt = new Date().toISOString(); }catch(e){}
+  return selfcheckNormalizeCfg({mode: mode, preset: preset, updatedAt: updatedAt});
+}
+function selfcheckPanelBind(){
+  if(typeof document === "undefined") return;
+  selfcheckPanelRefresh();
+  const saveFromForm = ()=>{
+    const next = selfcheckCollectCfg();
+    selfcheckSaveCfg(next);
+    selfcheckPanelRefresh();
+    selfcheckPanelMsg("已保存写作自检设置（模式：" + selfcheckModeText(next.mode) + "）");
+  };
+  const modeEl = document.getElementById("selfcheckMode");
+  if(modeEl) modeEl.addEventListener("change", saveFromForm);
+  const saveBtn = document.getElementById("selfcheckSave");
+  if(saveBtn) saveBtn.addEventListener("click", saveFromForm);
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -1478,6 +1644,21 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn" id="rulesAdd" type="button">添加规则</button>`
     + `</div><div class="hint" id="rulesMsg">规则纯本地保存；修改后即时写入当前 scope，prompt 立即生效。空名称或空内容不会保存。</div></div>`;
 
+  /* 1h. 2026-12-18 写作自检：默认关闭；inline 模式在回复正文前输出 &lt;rp_check&gt; 并剥离记录 */
+  h += `<h2 class="sec">写作自检</h2><div class="card" id="selfcheckPanel">`
+    + `<div class="meta" id="selfcheckMeta">当前模式：关闭（默认）</div>`
+    + `<div class="field"><label>模式</label><select id="selfcheckMode">`
+    + `<option value="off" selected>关闭（默认）</option>`
+    + `<option value="inline">单 API 内联</option>`
+    + `</select></div>`
+    + `<div class="hint">内联模式会要求模型先闭合已有 thinking，再在正文前输出 &lt;rp_check&gt; 自检块；解析后会从消息中剥离并展示在下方（最近一次）与日志中。自检失败、未闭合或格式错误时不会裁切正文，正文原样保留。不要求新增内部推理。</div>`
+    + `<div id="selfcheckList"></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="selfcheckSave" type="button">保存自检设置</button>`
+    + `</div><div class="hint" id="selfcheckMsg"></div>`
+    + `<div class="meta" style="margin-top:10px">最近一次解析</div>`
+    + `<div id="selfcheckLast"></div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -1550,6 +1731,7 @@ window.openCardArchive = (runId, nm)=>{
   ledgerPanelBind(runId, nm, card);
   calendarPanelBind(runId, nm, card);
   rulesPanelBind(runId, nm, card);
+  selfcheckPanelBind();
   window.scrollTo(0,0);
 };
 
