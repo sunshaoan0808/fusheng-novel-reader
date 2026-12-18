@@ -207,5 +207,23 @@ function boot(initialLS, noMainnav) {
   t("R21 加载时 #mainnav 不存在, 重开后补绑(长按取证不静默失明)", holds.length === 1, holds.length);
 }
 
+/* ---------- 导出字段完整性 / 监听泄漏锁定 ---------- */
+{
+  const { D, fireDoc } = boot();
+  D.setEnabled(true);
+  fireDoc("touchstart", { touches: [touch(100, 500, 1)], changedTouches: [touch(100, 500, 1)], target: makeEl("div", {}) });
+  const ln = D.text().split("\n").find((l) => / touchstart/.test(l));
+  t("R22 导出 touch 行含 page 坐标(记了就不得在导出里消失)", !!ln && /page=\(100,520\)/.test(ln), ln);
+}
+{
+  /* 锁定断言：反复开关不得在同一个 #mainnav 上叠加长按监听（基线代码也绿，防未来回归）。 */
+  const { D, mainnav } = boot();
+  for(let i = 0; i < 3; i++){ D.setEnabled(true); D.setEnabled(false); }
+  D.setEnabled(true);
+  const nTs = (mainnav._listeners.touchstart || []).length;
+  const nTe = (mainnav._listeners.touchend || []).length;
+  t("R23 重复开关不在同一底栏上叠加监听(无长按重复记录源)", nTs === 1 && nTe === 1, { nTs, nTe });
+}
+
 console.log(`\n[test_diag] pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
