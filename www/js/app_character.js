@@ -2412,6 +2412,70 @@ function theaterListHTML(state){
     + `</div></details>`
   ).join("");
 }
+const THEATER_CFG_KEY = "nd_rp_theater_cfg_v1";
+function theaterNormalizeCandCount(v){
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       typeof RP_THEATER.normalizeCandidateCount === "function")
+      return RP_THEATER.normalizeCandidateCount(v);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const n = Number(v);
+  if(!isFinite(n)) return 1;
+  return Math.max(1, Math.min(3, Math.floor(n)));
+}
+function theaterCandCfgStore(){
+  try{
+    if(typeof localStorage !== "undefined" && localStorage) return localStorage;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function theaterCandCfgLoad(){
+  let n = 1;
+  try{
+    const ls = theaterCandCfgStore();
+    const raw = (ls && typeof ls.getItem === "function") ? ls.getItem(THEATER_CFG_KEY) : null;
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(parsed && typeof parsed === "object" && !Array.isArray(parsed))
+        n = theaterNormalizeCandCount(parsed.candidates);
+    }
+  }catch(e){ n = 1; }
+  return {candidates: n};
+}
+function theaterCandCfgSave(cfg){
+  const n = theaterNormalizeCandCount(cfg && cfg.candidates);
+  try{
+    const ls = theaterCandCfgStore();
+    if(ls && typeof ls.setItem === "function")
+      ls.setItem(THEATER_CFG_KEY, JSON.stringify({candidates: n}));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {candidates: n};
+}
+function theaterCandListHTML(cands, fails){
+  const list = Array.isArray(cands) ? cands : [];
+  const bad = Array.isArray(fails) ? fails : [];
+  if(!list.length && !bad.length) return "";
+  let out = "";
+  if(list.length){
+    out += `<div class="meta">已生成 ${esc(String(list.length))} 版候选 · 采用后才保存，换一版会覆盖当前候选</div>`;
+  }
+  out += list.map(c=>{
+    const content = String(c.content || "");
+    const excerpt = content.slice(0, 80).replace(/\s+/g, " ");
+    const more = content.length > 80 ? "…" : "";
+    return `<details class="card theater-cand">`
+      + `<summary class="theater-sum">候选 ${esc(String(c.idx))} · ${esc(c.title || "")}</summary>`
+      + `<div class="meta">${esc(excerpt)}${esc(more)}</div>`
+      + `<div class="kvline space-text theater-text">${esc(content)}</div>`
+      + `<div class="btnrow" style="margin-top:6px">`
+      + `<button class="btn" type="button" data-theater-act="adopt" data-theater-idx="${esc(String(c.idx))}">采用这版</button>`
+      + `</div></details>`;
+  }).join("");
+  out += bad.map(f=>
+    `<div class="hint warn theater-cand-fail">${esc(f.label || "候选")} 失败：${esc(f.error || "未知错误")}</div>`
+  ).join("");
+  return out;
+}
 function theaterPanelMsg(msg){
   const el = document.getElementById("theaterMsg");
   if(el) el.textContent = msg || "";
@@ -2474,11 +2538,29 @@ function theaterPanelBind(runId, nm, card){
   const scope = theaterScopeFor(card, runId, nm);
   theaterPanelRefresh(runId, nm, card, scope);
   const sendBtn = document.getElementById("theaterSend");
+  const rerollBtn = document.getElementById("theaterReroll");
   const clearBtn = document.getElementById("theaterClear");
   const inputEl = document.getElementById("theaterInput");
   const styleEl = document.getElementById("theaterStyle");
   const listEl = document.getElementById("theaterList");
-  const send = async ()=>{
+  const candEl = document.getElementById("theaterCandList");
+  const candSel = document.getElementById("theaterCandCount");
+  let theaterCands = [];
+  let theaterCandPrompt = "";
+  let theaterCandAt = "";
+  const renderCands = (cands, fails)=>{
+    theaterCands = Array.isArray(cands) ? cands : [];
+    if(candEl) candEl.innerHTML = theaterCandListHTML(theaterCands, fails || []);
+    if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterCands.length;
+  };
+  if(candSel){
+    candSel.value = String(theaterCandCfgLoad().candidates);
+    candSel.addEventListener("change", ()=>{
+      const saved = theaterCandCfgSave({candidates: candSel.value});
+      candSel.value = String(saved.candidates);
+    });
+  }
+  const send = async (isReroll)=>{
     if(THEATER_SENDING) return;
     if(typeof RP_THEATER === "undefined" || !RP_THEATER){ theaterPanelMsg("小剧场模块未加载"); return; }
     const text = inputEl ? String(inputEl.value || "").trim() : "";
@@ -2496,33 +2578,113 @@ function theaterPanelBind(runId, nm, card){
       theaterPanelMsg("小剧场生成失败：模型网络模块未加载");
       return;
     }
+    const count = theaterNormalizeCandCount(candSel ? candSel.value : 1);
     const recent = theaterRecentText(runId, nm);
     let contextText = "";
     try{ contextText = RP_THEATER.buildContext(card || {}, recent); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
-    const msgs = RP_THEATER.buildMessages(text, contextText, {style: style});
-    if(!msgs || !msgs.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
     const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
+    if(count <= 1){
+      const msgs = RP_THEATER.buildMessages(text, contextText, {style: style});
+      if(!msgs || !msgs.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
+      renderCands([], []);
+      THEATER_SENDING = true;
+      if(sendBtn){
+        sendBtn.disabled = true;
+        sendBtn.textContent = "生成中…";
+      }
+      if(rerollBtn) rerollBtn.disabled = true;
+      if(candSel) candSel.disabled = true;
+      theaterPanelMsg("正在写小剧场…");
+      try{
+        const reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:1500});
+        const content = String(reply == null ? "" : reply).trim();
+        if(!content || content === "(空回复)"){
+          theaterPanelMsg("小剧场生成失败：模型返回为空，请稍后重试");
+          return;
+        }
+        const at = new Date().toISOString();
+        const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
+        RP_THEATER.save(scope, next);
+        if(inputEl) inputEl.value = "";
+        if(styleEl) styleEl.value = "";
+        theaterPanelRefresh(runId, nm, card, scope);
+        theaterPanelMsg("已生成并保存在本聊的小剧场列表（独立番外，不写入主线）");
+      }catch(e){
+        theaterPanelMsg("小剧场生成失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        THEATER_SENDING = false;
+        if(sendBtn){
+          sendBtn.disabled = false;
+          sendBtn.textContent = oldLabel;
+        }
+        if(candSel) candSel.disabled = false;
+        if(rerollBtn) rerollBtn.disabled = true;
+      }
+      return;
+    }
+    const msgsList = [];
+    for(let i = 0; i < count; i++){
+      const m = RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1});
+      if(m && m.length) msgsList.push(m);
+    }
+    if(!msgsList.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
+    if(isReroll){
+      theaterCands = [];
+      if(candEl) candEl.innerHTML = "";
+      if(rerollBtn) rerollBtn.disabled = true;
+    }
     THEATER_SENDING = true;
     if(sendBtn){
       sendBtn.disabled = true;
       sendBtn.textContent = "生成中…";
     }
-    theaterPanelMsg("正在写小剧场…");
+    if(rerollBtn) rerollBtn.disabled = true;
+    if(candSel) candSel.disabled = true;
+    const labels = [];
+    for(let ci = 1; ci <= msgsList.length; ci++) labels.push(String(ci));
+    theaterPanelMsg("生成候选 " + labels.join("/") + "…");
     try{
-      const reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:1500});
-      const content = String(reply == null ? "" : reply).trim();
-      if(!content || content === "(空回复)"){
-        theaterPanelMsg("小剧场生成失败：模型返回为空，请稍后重试");
+      const results = await Promise.all(msgsList.map((msgsI)=>Promise.resolve()
+        .then(()=>RP_NET.complete(cfg, msgsI, 0.8, null, {maxTokens:1500}))
+        .then((reply)=>({
+          title: "",
+          prompt: text,
+          content: String(reply == null ? "" : reply).trim(),
+          error: ""
+        }), (e)=>({
+          title: "",
+          prompt: text,
+          content: "",
+          error: String((e && e.message) || e || "未知错误")
+        }))));
+      const at = new Date().toISOString();
+      let valid = [];
+      try{
+        if(typeof RP_THEATER.makeCandidates === "function")
+          valid = RP_THEATER.makeCandidates(results, text, at);
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); valid = []; }
+      const fails = [];
+      for(let ri = 0; ri < results.length; ri++){
+        const r = results[ri] || {};
+        const err = String(r.error || "").trim();
+        const body = String(r.content || "").trim();
+        if(err || !body || body === "(空回复)" || r.ok === false){
+          fails.push({
+            label: "候选 " + (ri + 1),
+            error: err || (body === "(空回复)" ? "模型返回为空" : "返回为空")
+          });
+        }
+      }
+      theaterCandPrompt = text;
+      theaterCandAt = at;
+      renderCands(valid, fails);
+      if(!valid.length){
+        const reason = (fails.length && fails[0].error) ? fails[0].error : "模型返回为空";
+        theaterPanelMsg("小剧场生成失败：" + reason);
         return;
       }
-      const at = new Date().toISOString();
-      const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
-      RP_THEATER.save(scope, next);
-      if(inputEl) inputEl.value = "";
-      if(styleEl) styleEl.value = "";
-      theaterPanelRefresh(runId, nm, card, scope);
-      theaterPanelMsg("已生成并保存在本聊的小剧场列表（独立番外，不写入主线）");
+      theaterPanelMsg("已生成 " + valid.length + " 版候选：点「采用这版」保存到本聊小剧场，或点「换一版」重新生成（未采用不会保存）");
     }catch(e){
       theaterPanelMsg("小剧场生成失败：" + ((e && e.message) || e || "未知错误"));
     }finally{
@@ -2531,9 +2693,52 @@ function theaterPanelBind(runId, nm, card){
         sendBtn.disabled = false;
         sendBtn.textContent = oldLabel;
       }
+      if(candSel) candSel.disabled = false;
+      if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterCands.length;
     }
   };
-  if(sendBtn) sendBtn.addEventListener("click", send);
+  if(sendBtn) sendBtn.addEventListener("click", ()=>{ send(false); });
+  if(rerollBtn) rerollBtn.addEventListener("click", ()=>{ send(true); });
+  if(candEl && candEl.addEventListener){
+    candEl.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const btn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="adopt"]') : null;
+      if(!btn || THEATER_SENDING) return;
+      if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
+         typeof RP_THEATER.pickCandidate !== "function") return;
+      if(typeof btn.getAttribute !== "function") return;
+      const idx = parseInt(String(btn.getAttribute("data-theater-idx") || ""), 10);
+      let picked = null;
+      try{ picked = RP_THEATER.pickCandidate(theaterCands, idx); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); picked = null; }
+      if(!picked || !picked.content){
+        theaterPanelMsg("采用失败：候选已失效，请重新生成");
+        return;
+      }
+      try{
+        const at = theaterCandAt || new Date().toISOString();
+        const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {
+          title: picked.title || "",
+          prompt: picked.prompt || theaterCandPrompt || "",
+          content: picked.content,
+          at: at
+        });
+        RP_THEATER.save(scope, next);
+      }catch(e){
+        theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
+        return;
+      }
+      theaterCandPrompt = "";
+      theaterCandAt = "";
+      renderCands([], []);
+      if(candEl) candEl.innerHTML = "";
+      if(inputEl) inputEl.value = "";
+      if(styleEl) styleEl.value = "";
+      theaterPanelRefresh(runId, nm, card, scope);
+      theaterPanelMsg("已采用并保存在本聊的小剧场列表（独立番外，不写入主线）");
+    });
+  }
   if(listEl && listEl.addEventListener){
     listEl.addEventListener("click", (ev)=>{
       const target = ev && ev.target;
@@ -3426,10 +3631,15 @@ window.openCardArchive = (runId, nm)=>{
     + `<textarea id="theaterInput" rows="3" placeholder="例：写一个雨夜重逢的 if 线番外，人物只保留性格不变…"></textarea></div>`
     + `<div class="field"><label>风格（可选，≤200字）</label>`
     + `<input id="theaterStyle" type="text" maxlength="200" placeholder="例：克制、湿润、短句，少量心理描写" autocomplete="off"></div>`
+    + `<div class="field"><label>候选数</label>`
+    + `<select id="theaterCandCount" data-theater-act="cand-count" autocomplete="off">`
+    + `<option value="1" selected>1</option><option value="2">2</option><option value="3">3</option>`
+    + `</select></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="theaterSend" type="button" data-theater-act="send">生成小剧场</button>`
+    + `<button class="btn ghost" id="theaterReroll" type="button" data-theater-act="reroll" disabled>换一版</button>`
     + `<button class="btn ghost" id="theaterClear" type="button" data-theater-act="clear">清空小剧场</button>`
-    + `</div><div class="hint" id="theaterMsg">独立番外：只读当前卡设定/世界书摘要与最近正文作上下文；结果仅存本聊小剧场列表，不改现有剧情。</div></div>`;
+    + `</div><div id="theaterCandList"></div><div class="hint" id="theaterMsg">独立番外：只读当前卡设定/世界书摘要与最近正文作上下文；结果仅存本聊小剧场列表，不改现有剧情。</div></div>`;
 
   /* 1l. 2026-12-18 GM 调度台：RP_EVENTS 事件池/抽签/落地四档，本地保存，不写聊天历史、不调模型 */
   let gmEventInit = null;

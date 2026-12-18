@@ -2977,6 +2977,8 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .theater-item{padding:12px;margin-top:8px}
 .theater-sum{cursor:pointer;font-size:calc(13px * var(--fs));color:var(--ink-dim);line-height:1.5}
 .theater-text{white-space:pre-wrap;margin-top:6px}
+.theater-cand{padding:12px;margin-top:8px}
+.theater-cand-fail{margin-top:6px}
 /* 2026-12-18 卡片档案页 · GM 调度台 / 暗线池面板 */
 .gm-pool-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .gm-pool-label{display:flex;align-items:center;gap:6px}
