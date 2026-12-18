@@ -2968,8 +2968,18 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .theater-text{white-space:pre-wrap;margin-top:6px}
 /* 2026-12-18 卡片档案页 · GM 调度台 / 暗线池面板 */
 .gm-pool-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gm-pool-label{display:flex;align-items:center;gap:6px}
+.gm-pool-weight{width:72px}
+.gm-pool-events{flex:1 0 100%;margin-top:2px}
+.gm-pool-events>summary{cursor:pointer;font-size:calc(12px * var(--fs));color:var(--ink-dim);line-height:1.5}
+.gm-event-row{padding:8px 10px;margin-top:6px}
+.gm-event-text{white-space:pre-wrap;word-break:break-word}
 .gm-summary{white-space:pre-wrap;word-break:break-word;margin-top:4px;padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.08);font-size:calc(12px * var(--fs));line-height:1.55;color:var(--ink-dim);min-height:18px}
 .gm-active-card{margin-top:8px;padding:10px 12px}
 .dark-item{padding:12px;margin-top:8px}
 .dark-truth{margin-top:6px}
 .dark-truth>summary{cursor:pointer;font-size:calc(12px * var(--fs));color:var(--ink-faint);line-height:1.5}
+.dark-edit{margin-top:8px;padding-top:8px;border-top:1px dashed rgba(128,128,128,.25)}
+.dark-edit[hidden]{display:none}
+.dark-edit .field{margin:6px 0}
+.dark-edit input[type="text"],.dark-edit textarea,.dark-edit select{width:100%;box-sizing:border-box}
