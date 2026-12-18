@@ -5,7 +5,7 @@
 const fs = require("fs");
 const vm = require("vm");
 
-const STUDY_FILES = ["rp/study.js", "rp/study_llm.js", "rp/study_settle.js", "rp/study_review.js"];
+const STUDY_FILES = ["rp/study.js", "rp/study_llm.js", "rp/study_persona.js", "rp/study_settle.js", "rp/study_review.js"];
 
 function loadStudyFiles(ctx, WWW, opts){
   opts = opts || {};
