@@ -171,5 +171,59 @@ t("只认字符串 0 为关闭，其它值（如 1/空）均开启", N.enabled()
 ls.set("nd_nav_swipe_v1", "true");
 t("历史/异常值不误关", N.enabled() === true);
 
-console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+/* ---------- 手势链路：直接驱动 document 级 touch 监听（监听表已在顶部收集） ---------- */
+const navCalls = [];
+ctx.setNav = function(n){ navCalls.push(n); ctx.NAV = n; viewEl.childNodes = { length: (viewEl.childNodes.length || 0) + 1 }; };
+const vEvents = [];
+viewEl.addEventListener = (type, fn) => vEvents.push({ type, fn });
+viewEl.removeEventListener = (type, fn) => { const i = vEvents.findIndex((v) => v.type === type && v.fn === fn); if (i >= 0) vEvents.splice(i, 1); };
+viewEl.isConnected = true;
+viewEl.childNodes = { length: 0 };
+function fireDoc(type, ev){ listeners.filter((l) => l.type === type).forEach((l) => l.fn(ev)); }
+function touchEvt(x, y, opts){
+  return Object.assign({
+    touches: [{ clientX: x, clientY: y }], target: node(), cancelable: true, prevented: false,
+    preventDefault(){ this.prevented = true; },
+  }, opts || {});
+}
+function endEvt(remaining){ return { touches: remaining || [], changedTouches: [] }; }
+const tick = () => new Promise((r) => setTimeout(r, 0));
+async function settle(n){ for (let i = 0; i < (n || 8); i++) await tick(); }
+function resetGesture(){
+  N.reset();
+  navCalls.length = 0; vEvents.length = 0;
+  viewEl.style = {}; viewEl.childNodes = { length: 0 };
+  body.classList = classList();
+  rootState();
+}
+
+(async function gestureChain(){
+  /* 验证锁 1：跟手-切页全链路 + 监听/样式归零（旧代码应过，防后续改动破坏） */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(320, 400));
+  const mvA = touchEvt(180, 402);
+  fireDoc("touchmove", mvA);
+  t("链路:横滑主导后锁定", !!(N.state() && N.state().locked === true), N.state());
+  t("链路:锁定时 preventDefault 拦原生滚动", mvA.prevented === true);
+  t("链路:锁定时 body 挂 nav-swiping", body.classList.contains("nav-swiping") === true);
+  fireDoc("touchend", endEvt([]));
+  t("链路:动画中不收新手势(animating 闸)", N.state() === null);
+  fireDoc("touchstart", touchEvt(300, 400));
+  t("链路:动画中 touchstart 不接管", N.state() === null);
+  await settle(8);
+  t("链路:setNav(chat) 被调且只调一次", navCalls.join(",") === "chat", navCalls);
+  t("链路:transform/transition 复位", viewEl.style.transform === "" && viewEl.style.transition === "", viewEl.style);
+  t("链路:无 transitionend 监听残留", vEvents.length === 0, vEvents.map((e) => e.type));
+  t("链路:nav-swiping 类摘除", body.classList.contains("nav-swiping") === false);
+
+  /* 验证锁 2：斜向/纵向主导放行 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(300, 400));
+  fireDoc("touchmove", touchEvt(290, 430));
+  t("链路:斜纵向手势放行不锁定", N.state() === null, N.state());
+  await settle(3);
+
+  console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
+  process.exit(fail ? 1 : 0);
+})();
+
