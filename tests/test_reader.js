@@ -447,6 +447,38 @@ t("K3 空 chapters 的书点蒸馏: 给反馈不转场,不白烧一轮蒸馏", a
   assert.notEqual(String(env.view.innerHTML), "NAV", "不应转入蒸馏页");
 });
 
+/* ===== K4 "只上架阅读"连点不得重复入库(书架塞出两本同名书) ===== */
+t("K4 upShelfKeep 保存中再点不重复 putUpload,完成后状态正常", async () => {
+  const env = mkEnv();
+  const pend = defer();
+  env.RP_ORIG.putUpload = () => { env.RP_ORIG.__puts = (env.RP_ORIG.__puts || 0) + 1; return pend.promise; };
+  env.api.upShelfFile({ files: [{ name: "己.txt" }], value: "" });
+  env.readFile(true);
+  env.api.upShelfKeep();
+  env.api.upShelfKeep(); /* 慢盘场景下的第二次点击:旧代码照样再存一遍 */
+  assert.equal(env.RP_ORIG.__puts, 1, "连点重复入库: puts=" + env.RP_ORIG.__puts);
+  pend.resolve();
+  await env.tick(); await env.tick();
+  assert.equal(String(env.view.innerHTML), "RUNS PAGE", "保存成功仍应回书架");
+  env.api.upShelfKeep(); /* 完成后再点: 无 pick 不得旧事重提 */
+  await env.tick();
+  assert.equal(env.RP_ORIG.__puts, 1, "已清空后仍发起第二次保存");
+});
+
+/* ===== K5 保存失败后闸门必须拆开,允许重试点同一本书 ===== */
+t("K5 putUpload 失败后重试能再入库,不锁死", async () => {
+  const env = mkEnv();
+  env.RP_ORIG.__putFail = true;
+  env.api.upShelfFile({ files: [{ name: "庚.txt" }], value: "" });
+  env.readFile(true);
+  env.api.upShelfKeep();
+  await env.tick(); await env.tick();
+  assert(env.toasts.some(s => s.includes("保存失败")), "失败应有 toast");
+  env.api.upShelfKeep(); /* 旧闸门若没拆,这次直接 return */
+  await env.tick();
+  assert.equal(env.RP_ORIG.__puts, 2, "失败后重试被闸门锁死: puts=" + env.RP_ORIG.__puts);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); pass++; console.log("ok  " + name); }

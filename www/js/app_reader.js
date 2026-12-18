@@ -328,10 +328,16 @@ window.upShelfFile = (inp)=>{
   };
   rd.readAsArrayBuffer(file);
 };
+/* 保存中闸门：putUpload 是异步的，__UP_PICK__ 要到成功回调才清，慢盘场景连点
+ * 会存出两本同名书（两条注册表记录）。成功/失败/导航作废都要拆闸，不能锁死。 */
+let __upSaving = false;
 window.upShelfKeep = ()=>{
-  const p = window.__UP_PICK__; if(!p) return;
-  RP_ORIG.putUpload(p.title, p.text).then(__navGuard(()=>{ window.__UP_PICK__ = null; showRuns(); }))
-    .catch((e)=>rpToast("保存失败：" + (e.message || e)));
+  const p = window.__UP_PICK__; if(!p || __upSaving) return;
+  __upSaving = true;
+  RP_ORIG.putUpload(p.title, p.text)
+    .then(()=>{ __upSaving = false; return null; })
+    .then(__navGuard(()=>{ window.__UP_PICK__ = null; showRuns(); }))
+    .catch((e)=>{ __upSaving = false; rpToast("保存失败：" + (e.message || e)); });
 };
 window.upShelfDistill = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
