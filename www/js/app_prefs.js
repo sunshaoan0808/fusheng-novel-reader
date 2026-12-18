@@ -55,9 +55,22 @@ function themeCardsHTML(){
 try{
 if(typeof RP_THEME === "undefined") return "";
 const cur = RP_THEME.get();
+/* 主题包六件套（2026-12-18）：包主题的卡片带壁纸缩略 + 六件套标记，入口可见。
+ * 缩略图资产没入包（生图失败/未生成）时 onerror 隐藏，退回主题渐变底，不破卡。 */
+const packPrev = t=>{
+  const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[t.id];
+  if(!pk) return "";
+  const g = t.wp && t.wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[t.wp.id] : null;
+  const asst = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.THEME_ASST) ? ND_CLASSICS.THEME_ASST[t.id] : null;
+  return `<div class="packprev" style="background:${g ? esc(g.css) : "var(--bg2)"}">`
+    + `<img src="assets/themes/${esc(t.id)}/wall.webp" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'">`
+    + `<span class="pkbadge">主题包</span>`
+    + `<span class="pktags"><span class="pktag">纹理</span><span class="pktag">壁纸</span><span class="pktag">Logo</span><span class="pktag">${asst ? "助手·" + esc(asst.name) : "助手"}</span></span></div>`;
+};
 const card = t=>`
 <div class="themecard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')">
 <div class="dots"><span class="dot" style="background:${t.vars["--bg"]}"></span><span class="dot" style="background:${t.vars["--gold"]}"></span><span class="dot" style="background:${t.vars["--ink"]}"></span></div>
+${packPrev(t)}
 <div class="tname">${esc(t.name)}</div><div class="tdesc">${esc(t.desc)}</div></div>`;
 const dark = RP_THEME.THEMES.filter(t=>!t.light), light = RP_THEME.THEMES.filter(t=>t.light);
 let h = `<div class="themesub">夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
