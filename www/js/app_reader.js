@@ -112,7 +112,9 @@ window.openReader = (bookId, back, chapter)=>{
   window.scrollTo(0, 0);
   RP_ORIG.ensure(bookId).then((data)=>{
     if(seq !== __rdOpenSeq || RD.bookId !== bookId) return;
-    if(!data){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
+    /* 空/坏 chapters 与无书同路：空白 txt 上传后 splitChapters 返回 []，
+     * 旧代码会停在"正在打开"死页或报误导的"打开失败"，这里给可读的空态+返回。 */
+    if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ view.innerHTML = `<div class="empty">这本书没有可读的原著<br><button class="btn ghost" style="margin-top:12px" onclick="rdExit()">${icon("back")} 返回</button></div>`; return; }
     RD.data = data; RD.title = data.title || "";
     const prog = rdProg()[bookId];
     /* 持久化进度逐字段清洗：ch 必须是非负整数章序，ratio 必须是 [0,1] 有限数，
@@ -239,10 +241,14 @@ window.rdGo = (i)=>{
   if(document.getElementById("rd_body")) rdSaveProg();
   RD.ch = i; rdRenderChapter(0);
 };
-/* 从目录回到正文：恢复进目录前那一章已存的 ratio 落点，不再恒回章首 */
+/* 从目录回到正文：恢复进目录前那一章已存的 ratio 落点，不再恒回章首。
+ * 落点前逐字段清洗（与 openReader 同一钩位规则）：持久化进度可能被旧版/
+ * 篡改写成非数值或越界，直接透传会 scrollTo(0, NaN) 或甩出可滚范围。 */
 function rdBackToText(){
   const p = RD.bookId ? rdProg()[RD.bookId] : null;
-  rdRenderChapter(p && p.ch === RD.ch ? (p.ratio || 0) : 0);
+  let r = 0;
+  if(p && typeof p.ratio === "number" && Number.isFinite(p.ratio)) r = Math.min(1, Math.max(0, p.ratio));
+  rdRenderChapter(p && p.ch === RD.ch ? r : 0);
 }
 window.rdBackToText = rdBackToText;
 window.rdChapterList = ()=>{
