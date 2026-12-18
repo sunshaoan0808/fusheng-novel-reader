@@ -177,3 +177,8 @@ API：
 - 受控交互面（实验，默认关）：`RP_THEATER_FACE` 白名单 JSON（text/tabs/reveal/choice，无 HTML/CSS/JS）；`parseFace/stripFace/buildFacePrompt/validateFace/applyAction/loadFaceState/saveFaceState`；`app_theater_face.js` 只用 textContent 渲染、状态按 piece 持久化；生成隐藏块 `<fsstage-data>` 解析后剥离存 piece.face
 - 不复制兔子镜代码/提示词；不采用模型写 DOM 路线
 - 验收：`test_theater` 71、`test_theater_cand_wire` 21、`test_theater_face` 68、`test_theater_face_wire` 55、`npm test` 496/496；HEAD `9d2bbdf`
+
+## 第七批：五幕开场工坊机制（小剧场）
+- 候选数新增 5（五幕一次生成）：`buildFiveMessages/parseFive/validFive` 一次调用出 5 篇；内置方向+自定义+不选方向；每篇独立校验（缺篇/过短/重复/超长保留原篇号，单篇坏不丢其余）
+- 单篇细化：`buildRefineMessages/parseRefined/refineCandidate` 只改选中一篇、不自动保存；采用才写入小剧场
+- 实测 dev 模型 5/5 合格（约 68–98 字/篇）；验收 `test_theater_five` 59、`test_theater_five_wire` 39、npm 502/502；HEAD `df1c0f1`
