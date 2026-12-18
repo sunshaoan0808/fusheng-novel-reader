@@ -116,7 +116,7 @@ ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 await a.play();
 if(AUTOQ.gen !== gen){ try{ a.pause(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return; } /* play 承诺等待期被停：补一刀，不留野声 */
-}catch(e){ if(AUTOQ.gen !== gen) return; TTS_PLAY = null; rpToast("TTS 失败：" + (e && e.message || e)); }
+}catch(e){ if(AUTOQ.gen !== gen) return; ttsStop(); ttsPaintStopped(idx); rpToast("TTS 失败：" + (e && e.message || e)); }
 return;
 }
 /* 无远端 TTS 配置: 用手机自带免费语音兜底（对标猫箱端侧语音参考） */
@@ -130,7 +130,7 @@ u.onend = u.onerror = ()=>{ if(TTS_PLAY && TTS_PLAY.key===k){ const i = TTS_PLAY
 ttsPaint(); ttsTickStart();
 achvUnlock("tts_1");
 speechSynthesis.speak(u);
-}catch(e){ TTS_PLAY = null; window._localTtsOn = false; rpToast("本地语音失败：" + e.message); }
+}catch(e){ if(AUTOQ.gen !== gen) return; ttsStop(); ttsPaintStopped(idx); rpToast("本地语音失败：" + (e && e.message || e)); }
 };
 function ttsStop(){
 AUTOQ.gen++;

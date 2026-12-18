@@ -242,6 +242,53 @@ ctx.__playOk = true;
   vm.runInContext("saveRpCfg(Object.assign(getRpCfg(),{ttsAuto:false}))", ctx);
 }
 
+/* P3 失败路径资源泄漏 + 气泡状态复位 */
+function mkPaintEl(){
+  const cls = new Set();
+  return {innerHTML:"", textContent:"", style:{},
+    classList:{add(c){cls.add(c);}, remove(c){cls.delete(c);}, contains(c){return cls.has(c);}, toggle(){}}};
+}
+function seedBubbleDom(idx){
+  const b = mkPaintEl(), ic = mkPaintEl(), fg = mkPaintEl();
+  els["vb-" + idx] = b; els["vbico-" + idx] = ic; els["vbfg-" + idx] = fg;
+  return {b, ic, fg};
+}
+const ICON_PLAY = vm.runInContext("icon('play',14)", ctx);
+
+/* P3a 远端 play() 拒绝：清 interval、气泡复位、仍提示错误 */
+seedCacheEmpty();
+ctx.__playOk = false;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:reject"', ctx);
+  const d = seedBubbleDom(1);
+  const alertsN = alerts.length;
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P3a play拒绝后interval不泄漏", __ivs.size === 0);
+  t("P3a play拒绝后不残留播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P3a play拒绝后气泡复位", !d.b.classList.contains("playing") && d.ic.innerHTML === ICON_PLAY);
+  t("P3a play拒绝仍有错误提示", alerts.length > alertsN);
+  __ivs.clear();
+  ctx.__playOk = true;
+}
+
+/* P3b 本地 speak 同步抛错：清 interval、气泡复位、仍提示错误 */
+seedCacheEmpty();
+store["nd_api_cfg_v1"] = JSON.stringify({});
+{
+  ctx.SpeechSynthesisUtterance = function(text){ this.text = text; };
+  ctx.speechSynthesis = { getVoices(){ return []; }, speak(){ throw new Error("no voice"); }, cancel(){} };
+  const d = seedBubbleDom(1);
+  const alertsN = alerts.length;
+  await vm.runInContext("ttsMsg(1)", ctx);
+  t("P3b 本地speak抛错后interval不泄漏", __ivs.size === 0);
+  t("P3b 本地speak抛错后不残留播放态", vm.runInContext("TTS_PLAY===null", ctx) === true);
+  t("P3b 本地speak抛错后气泡复位", !d.b.classList.contains("playing") && d.ic.innerHTML === ICON_PLAY);
+  t("P3b 本地speak抛错仍有错误提示", alerts.length > alertsN);
+  __ivs.clear();
+  delete ctx.speechSynthesis; delete ctx.SpeechSynthesisUtterance;
+  store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();
