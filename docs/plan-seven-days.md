@@ -171,3 +171,9 @@ API：
 - 结论：本地方案不现实（无曲库），改为 **自建在线音乐网关（HK 10.7.0.3） + App RP_BGM 播放器**
 - 详见 [`docs/plan-bgm.md`](plan-bgm.md)：服务端白名单接口与 token/Cookie 隔离、App 队列/播放器/迷你条/TTS 互斥、P0 网关 → P1 播放器 → P2 扫码登录+CC0 兜底
 - 不搬 Rainday 面板/Termux 音乐服务，不把音乐打进 APK
+
+## 第六批：兔子镜建议落地（小剧场）
+- 三候选/采用/换一版：`RP_THEATER.CANDIDATE_COUNT/normalizeCandidateCount/makeCandidates/pickCandidate`；面板候选数 1–3（默认 1），仅采用才落盘
+- 受控交互面（实验，默认关）：`RP_THEATER_FACE` 白名单 JSON（text/tabs/reveal/choice，无 HTML/CSS/JS）；`parseFace/stripFace/buildFacePrompt/validateFace/applyAction/loadFaceState/saveFaceState`；`app_theater_face.js` 只用 textContent 渲染、状态按 piece 持久化；生成隐藏块 `<fsstage-data>` 解析后剥离存 piece.face
+- 不复制兔子镜代码/提示词；不采用模型写 DOM 路线
+- 验收：`test_theater` 71、`test_theater_cand_wire` 21、`test_theater_face` 68、`test_theater_face_wire` 55、`npm test` 496/496；HEAD `9d2bbdf`
