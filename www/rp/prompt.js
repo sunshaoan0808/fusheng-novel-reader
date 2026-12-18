@@ -410,7 +410,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "quick", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -603,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -823,6 +823,124 @@ function _rulesCharacterKey(scope){
   var s = String(scope || "");
   var prefix = "nd_rp_rules_v1::";
   return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
+}
+/* 快捷指令与写作规则同库同 scope：_quickScopeFor/_quickCharacterKey 与
+ * _rulesScopeFor/_rulesCharacterKey 完全同口径，保证档案页面板、prompt 注入与
+ * 发送时消费读写同一个 state。 */
+function _quickScopeFor(card, ctx){
+  try{
+    if(typeof RP_RULES === "undefined" || !RP_RULES ||
+       typeof RP_RULES.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_RULES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_RULES.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_RULES.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_RULES.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_RULES.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+function _quickCharacterKey(scope){
+  var s = String(scope || "");
+  var prefix = "nd_rp_rules_v1::";
+  return s.indexOf(prefix) === 0 ? s.slice(prefix.length) : s;
+}
+/* 快捷指令文本：读当前 scope state（当前 scope 没有快捷指令定义时只读回落
+ * global，不合并）；always 按 state.quickInstructions 顺序取内容非空的条目，
+ * 再并上本轮发送入口传入的 once 文本（ctx.quickOnceTexts，没有就不加），去重。 */
+function quickTextsFor(card, ctx){
+  try{
+    if(typeof RP_RULES === "undefined" || !RP_RULES ||
+       typeof RP_RULES.load !== "function") return [];
+    var scope = _quickScopeFor(card, ctx);
+    var loadScope = scope || "global";
+    var st = RP_RULES.load(loadScope);
+    if(loadScope !== "global" && loadScope !== "nd_rp_rules_v1::global" &&
+       (!st || !Array.isArray(st.quickInstructions) || !st.quickInstructions.length)){
+      st = RP_RULES.load("global");
+    }
+    var list = (st && Array.isArray(st.quickInstructions)) ? st.quickInstructions : [];
+    var persistent = {};
+    var pids = (st && Array.isArray(st.persistentInstructionIds)) ? st.persistentInstructionIds : [];
+    pids.forEach(function(id){ persistent[String(id)] = true; });
+    var onceRaw = ctx && ctx.quickOnceTexts;
+    var onceList = Array.isArray(onceRaw) ? onceRaw.slice()
+      : (typeof onceRaw === "string" && onceRaw.trim() ? [onceRaw] : []);
+    var onceLeft = onceList.map(function(x){
+      return String(x == null ? "" : x);
+    }).filter(function(x){ return !!x.trim(); });
+    var out = [], seen = {};
+    function push(txt){
+      if(txt == null) return;
+      var s = String(txt);
+      if(!s.trim() || seen[s]) return;
+      seen[s] = true;
+      out.push(s);
+    }
+    list.forEach(function(q){
+      if(!q) return;
+      var id = String(q.id || "");
+      var content = (q.content == null) ? "" : String(q.content);
+      if(persistent[id]) push(content);
+      var idx = onceLeft.indexOf(content);
+      if(idx >= 0){
+        push(content);
+        onceLeft.splice(idx, 1);
+      }
+    });
+    onceLeft.forEach(push);
+    return out;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return []; }
+}
+/* 发送时消费本轮 once：只消费当前 scope 的 pending，不回落/不消费 global 的
+ * pending（避免别的聊天或全局配置被误清；global 只供 prompt 只读回落）。
+ * 无 pending 时不写存储直接返回 []；有 pending 则保存清空后的 state 并返回文本数组。 */
+function consumeQuickOnce(card, ctx){
+  try{
+    if(typeof RP_RULES === "undefined" || !RP_RULES ||
+       typeof RP_RULES.load !== "function" ||
+       typeof RP_RULES.save !== "function" ||
+       typeof RP_RULES.consumeOnceInstructions !== "function") return [];
+    var scope = _quickScopeFor(card, ctx);
+    if(!scope) return [];
+    var state = RP_RULES.load(scope);
+    if(!state || !Array.isArray(state.pendingInstructionIds) ||
+       !state.pendingInstructionIds.length) return [];
+    var res = RP_RULES.consumeOnceInstructions(state);
+    if(res && res.state) RP_RULES.save(scope, res.state);
+    return (res && Array.isArray(res.texts)) ? res.texts.slice() : [];
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return []; }
+}
+function buildQuickBlock(texts){
+  var list = Array.isArray(texts) ? texts
+    : (typeof texts === "string" ? [texts] : []);
+  var lines = [];
+  for(var i = 0; i < list.length; i++){
+    if(list[i] == null) continue;
+    var s = String(list[i]);
+    if(!s.trim()) continue;
+    lines.push("- " + s.trim());
+  }
+  if(!lines.length) return "";
+  return "【本轮快捷指令（一次性/常开，优先遵守；不要复述指令本身）】\n" + lines.join("\n");
 }
 /* 规则组文本拼接：直接用 RP_RULES.renderRuleText(rule)，标题原样保留。 */
 function _rulesJoinText(list){
@@ -1080,12 +1198,16 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 快捷指令注入：always 常开 + 本轮 once（由发送入口消费后经 ctx.quickOnceTexts 传入）。
+   * 无指令时为空串，不产生段，默认零变化。 */
+  var __quickText = buildQuickBlock(quickTextsFor(card, ctx));
   /* 写作前自检（默认关闭）：仅 cfg.mode==="inline" 且有启用题目时生成 selfcheck 段。 */
   var __selfcheckText = _selfcheckTextFor(card, ctx);
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
 
+  add("quick", __quickText);
   add("selfcheck", __selfcheckText);
   add("rules_before", __rulesBeforeText);
   add("calendar", __calendarText);
@@ -1198,6 +1320,7 @@ function buildMessages(card, ctx, budget){
       ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
       lines: (!__bpOff("lines") && __linesText) ? __linesText : "",
       calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
+      quick: (!__bpOff("quick") && __quickText) ? __quickText : "",
       selfcheck: (!__bpOff("selfcheck") && __selfcheckText) ? __selfcheckText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
@@ -1261,6 +1384,15 @@ function buildMessages(card, ctx, budget){
       pList.unshift(_stSynMarker("角色人设", "charDescription"));
     if(parts.persona && !_stHasMarker(pList, ["personaDescription"]))
       pList.unshift(_stSynMarker("玩家人设", "personaDescription"));
+    /* 快捷指令：经典序优先级 3.0（最前），ST 路径同样插普通 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭/无内容时不插。 */
+    if(parts.quick){
+      var _qkAt = _stMarkerIndex(pList, ["charDescription"]);
+      if(_qkAt < 0) _qkAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_qkAt < 0) _qkAt = 0;
+      pList.splice(_qkAt, 0, {name: "快捷指令", role: "system", content: parts.quick,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
     /* 写作自检：经典序优先级 3.2（最前），ST 路径同样插普通 system 条目，
      * marker:false、group="App 分段"；蓝图关闭/无题/off 时不插。 */
     if(parts.selfcheck){
@@ -1647,6 +1779,9 @@ return {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
+  _quickScopeFor: _quickScopeFor, _quickCharacterKey: _quickCharacterKey,
+  quickTextsFor: quickTextsFor, consumeQuickOnce: consumeQuickOnce,
+  buildQuickBlock: buildQuickBlock,
   _linesScopeFor: _linesScopeFor,
   normalizeCfg: normalizeCfg, normalizeSelfcheckCfg: normalizeCfg,
   loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
