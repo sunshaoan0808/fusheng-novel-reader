@@ -56,6 +56,78 @@
     }catch(e){}
     return s.slice(0, max);
   }
+  /* ---------- 段评（RP_PCOMMENTS）接线：默认关闭时全部跳过，旧输出/旧数据零变化 ---------- */
+  function _pcApi(){
+    try{
+      if(typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) return RP_PCOMMENTS;
+      if(typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS)
+        return globalThis.RP_PCOMMENTS;
+      if(root && root.RP_PCOMMENTS) return root.RP_PCOMMENTS;
+    }catch(e){}
+    return null;
+  }
+  function _pcEnabled(){
+    var api = _pcApi();
+    if(!api || typeof api.loadCfg !== "function") return false;
+    try{
+      var cfg = api.loadCfg();
+      return !!(cfg && cfg.enabled === true);
+    }catch(e){ return false; }
+  }
+  function _pcPrompt(){
+    if(!_pcEnabled()) return "";
+    var api = _pcApi();
+    if(!api || typeof api.buildPrompt !== "function") return "";
+    try{ return _trim(api.buildPrompt()); }catch(e){ return ""; }
+  }
+  function _normPcomments(v){
+    if(v == null) return null;
+    var api = _pcApi();
+    if(!api || typeof api.normalizeData !== "function") return null;
+    try{
+      var data = api.normalizeData(v);
+      if(!data || !Array.isArray(data.items)) return null;
+      if(JSON.stringify(data).length > 12000) return null;
+      return data;
+    }catch(e){ return null; }
+  }
+  function _hasPcomments(data){
+    return !!(data && Array.isArray(data.items) && data.items.length);
+  }
+  /* 解析并剥离开场正文里的段评隐藏块：开启时 text 为剥离后正文、pcomments=data|null；
+   * 关闭/缺模块时原样返回副本，不解析不剥离不加字段。 */
+  function applyCommentsToCandidate(c, raw){
+    var src = (c && typeof c === "object" && !Array.isArray(c)) ? c : {};
+    var out = {};
+    for(var k in src){
+      if(Object.prototype.hasOwnProperty.call(src, k)) out[k] = src[k];
+    }
+    if(!_pcEnabled()) return out;
+    var input = (typeof raw === "string")
+      ? raw
+      : (typeof out.text === "string" ? out.text : (typeof out.content === "string" ? out.content : ""));
+    var api = _pcApi();
+    var data = null;
+    var text = input;
+    if(api){
+      try{
+        if(typeof api.parse === "function"){
+          var parsed = api.parse(input);
+          if(parsed && parsed.found && parsed.data) data = _normPcomments(parsed.data);
+        }
+      }catch(e){ data = null; }
+      try{
+        if(typeof api.strip === "function"){
+          var stripped = api.strip(input);
+          if(stripped && typeof stripped.text === "string") text = stripped.text;
+        }
+      }catch(e){}
+    }
+    if(Object.prototype.hasOwnProperty.call(out, "text")) out.text = _trim(text);
+    if(Object.prototype.hasOwnProperty.call(out, "content")) out.content = _trim(text);
+    out.pcomments = data;
+    return out;
+  }
 
   /* ---------- 存储（本地自创开场） ---------- */
   function scopeKey(runId, name){
@@ -89,13 +161,16 @@
       if(!text) text = title;
       if(!title) title = text.replace(/\s+/g, " ").slice(0, 20);
       var label = _trim(m.label) || title || "自创开场";
-      items.push({
+      var itemOut = {
         id: _idNum(m.id),
         label: label,
         title: title,
         text: text,
         at: _trim(m.at)
-      });
+      };
+      var itemPc = _normPcomments(m.pcomments);
+      if(_hasPcomments(itemPc)) itemOut.pcomments = itemPc;
+      items.push(itemOut);
     }
     if(items.length > MAX_ITEMS) items = items.slice(items.length - MAX_ITEMS);
     var maxId = 0;
@@ -160,6 +235,8 @@
       text: text,
       at: at
     };
+    var pcData = _normPcomments(src.pcomments);
+    if(_hasPcomments(pcData)) next.pcomments = pcData;
     var items = st.items.slice();
     items.push(next);
     if(items.length > MAX_ITEMS) items = items.slice(items.length - MAX_ITEMS);
@@ -204,8 +281,10 @@
       seen[txt] = true;
       out.push({
         text: txt,
-        label: _trim(it.label) || _trim(it.title) || "自创开场"
+        label: _trim(it.label) || _trim(it.title) || "自创开场",
+        pcomments: _hasPcomments(it.pcomments) ? it.pcomments : null
       });
+      if(!out[out.length - 1].pcomments) delete out[out.length - 1].pcomments;
     }
     return out;
   }
@@ -343,6 +422,8 @@
     if(dir) system += "\n\n【开场方向】\n" + dir;
     var extra = _truncate(_trim(o.extra), MAX_EXTRA);
     if(extra) system += "\n\n【用户补充要求】\n" + extra;
+    var pcPrompt = _pcPrompt();
+    if(pcPrompt) system += "\n\n" + pcPrompt;
     var userText = extra || "请按角色卡设定写出 5 个不同切入的开场白。";
     return [
       {role: "system", content: system},
@@ -406,7 +487,15 @@
           out.push(item);
           continue;
         }
-        var ex = _extractTitle(map[i]);
+        var chunk = map[i];
+        var pcData = null;
+        if(_pcEnabled()){
+          var pcRes = applyCommentsToCandidate({text: chunk}, chunk);
+          chunk = pcRes.text;
+          pcData = pcRes.pcomments;
+          item.pcomments = pcData;
+        }
+        var ex = _extractTitle(chunk);
         var body = ex.body;
         item.title = ex.title;
         if(!_trim(body)){
@@ -467,6 +556,9 @@
       + "保留核心事件、人物关系、视角、人称、原有正文格式与状态栏结构；"
       + "不改写成另一篇，不添加新的主线事实，不改动其它开场，不写聊天历史；"
       + "只输出细化后的开场正文，不加标题、解释、提纲、自检、分析或代码围栏。";
+    if(_pcEnabled()){
+      system += "\n\n段评隐藏块（<!-- <rppc-data> -->）不要修改、不要输出；只保留细化后的开场正文。";
+    }
     if(ask) system += "\n\n【细化要求】\n" + ask;
     return [
       {role: "system", content: system},
@@ -495,6 +587,13 @@
         s = s.trim();
         if(s === before) break;
       }
+      if(_pcEnabled()){
+        var api = _pcApi();
+        if(api && typeof api.strip === "function"){
+          var stripped = api.strip(s);
+          if(stripped && typeof stripped.text === "string") s = _trim(stripped.text);
+        }
+      }
       if(!s) return original;
       return s;
     }catch(e){
@@ -521,6 +620,8 @@
         if(Object.prototype.hasOwnProperty.call(c, "content")) copy.content = body;
         copy.valid = true;
         copy.error = "";
+        if(_pcEnabled() || Object.prototype.hasOwnProperty.call(copy, "pcomments"))
+          copy.pcomments = null;
       }
       out.push(copy);
     }
@@ -548,6 +649,7 @@
     addItem: addItem,
     removeItem: removeItem,
     mergeOpenings: mergeOpenings,
+    applyCommentsToCandidate: applyCommentsToCandidate,
     loadCfg: loadCfg,
     saveCfg: saveCfg,
     buildFiveMessages: buildFiveMessages,

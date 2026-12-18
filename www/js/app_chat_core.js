@@ -1011,7 +1011,10 @@ try{ if(typeof RP_STATS !== "undefined") RP_STATS.recordSession(CHAT.runId, CHAT
 const _po = window.__pendingOpening; window.__pendingOpening = null;
 const _ops = (typeof cardOpenings === "function") ? cardOpenings(CHAT.runId, CHAT.name) : [];
 if(_po != null && _ops[_po]){
-saveHist(k, [{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:_ops[_po].text, ts:Date.now()}]); renderChat();
+const _openMsg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:_ops[_po].text, ts:Date.now()};
+if(_ops[_po].pcomments && Array.isArray(_ops[_po].pcomments.items) && _ops[_po].pcomments.items.length)
+  _openMsg.pcomments = _ops[_po].pcomments;
+saveHist(k, [_openMsg]); renderChat();
 try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }else{
 greetRetry(CHAT.runId, CHAT.name, cfg, run.novel); /* P0: 等待占位 + 失败错误气泡/重试; P1-4 写前再确认在函数内保留 */
