@@ -4539,7 +4539,7 @@ window.openOpenings5Studio = (runId, name, card)=>{
     + `<button type="button" class="op5-close" aria-label="关闭五幕开场">×</button></div>`
     + `<div class="hint">一次生成 5 个不同切入的开场白，每篇独立校验、坏篇不影响其余；采用后保存为本地自创开场，出现在角色卡开场列表/开场选择器里，不写聊天历史。</div>`
     + `<div class="field op5-dir-block"><label>方向（可选，点选或再点取消）</label>`
-    + `<div class="op5-dir-chips" id="op5DirChips">${openings5DirChipsHTML(direction)}</div>`
+    + `<div class="op5-dir-chips" id="op5DirChips"></div>`
     + `<div class="btnrow" style="margin-top:6px"><button class="btn ghost" type="button" id="op5DirNone">不选方向</button></div>`
     + `<div class="field" style="margin-top:6px"><label>自定义方向（可选，≤120字）</label>`
     + `<input id="op5DirCustom" type="text" maxlength="120" value="${esc(custom)}" placeholder="例：雨夜重逢，克制一点" autocomplete="off"></div>`
