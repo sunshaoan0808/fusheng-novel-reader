@@ -295,6 +295,16 @@ E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[0]||{}).content`) ==
 E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_DONE`));
 t("G2 后完成章节的正文照常落盘",
 E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[1]||{}).content`) === "正文1");
+
+/* ---- H(P10): openAlbum 不重置 ALBUM_KIND——上一册的分型筛选泄漏到新角色, 事件库被隐性过滤成「暂无」 ---- */
+E2(`RP_MEM.save("r11","沁香",{mood:null,short:[],long:"",migrated3:true,profile3:[],event3:[{id:1,kind:"心情",topic:"甲册心事",state:""}],record3:[]})`);
+E2(`RP_MEM.save("r12","入麝",{mood:null,short:[],long:"",migrated3:true,profile3:[],event3:[{id:1,topic:"乙册共读西厢",state:""}],record3:[]})`);
+E2(`openAlbum("r11","沁香", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`albumKindFilter("心情")`);
+t("H0 前置: 本册筛选生效(甲册心事可见)", VIEW().indexOf("甲册心事")>=0);
+E2(`openAlbum("r12","入麝", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+t("H1 新角色不被上一册筛选隐性过滤(乙册事件可见)", VIEW().indexOf("乙册共读西厢")>=0);
+t("H2 新角色筛选态重置为全部(「心情」chip 不再高亮)", VIEW().indexOf("kindchip on\" onclick=\"albumKindFilter('心情')") < 0);
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{

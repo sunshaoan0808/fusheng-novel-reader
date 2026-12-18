@@ -16,6 +16,9 @@ let __albScrollPos = 0;
 let __memPage = "";
 window.openAlbum = (runId, name, back)=>{
 ALBUM = {runId:runId, name:name, back:(typeof back==="function"?back:null)};
+/* P10 修复(polish/memory-qwen): 上一册的事件分型筛选(ALBUM_KIND)曾泄漏到新角色,
+ * 新册事件被隐性过滤成「暂无」; 开册时重置为「全部」。 */
+ALBUM_KIND = "";
 __albShownKey = ""; __albScrollPos = 0;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 renderAlbum();
