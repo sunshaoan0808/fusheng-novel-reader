@@ -26,6 +26,7 @@ var GROUPS = {
     "rp/classic_tutors.js",
     "rp/study.js",
     "rp/study_course.js",
+    "rp/study_session.js",
     "rp/study_llm.js",
     "rp/study_persona.js",
     "rp/study_settle.js",
