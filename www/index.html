@@ -81,6 +81,12 @@ try{ document.querySelectorAll("#mainnav button[data-ico]").forEach(function(b){
   b.innerHTML = '<span class="nav-ico" aria-hidden="true">' + icon(b.dataset.ico, 20) + '</span><span class="nav-lb">' + b.textContent + '</span>';
 }); }catch(e){}
 try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); document.getElementById("tbasst").setAttribute("data-al","idle"); }catch(e){}</script>
+<!-- PF-6: rp/llm_roles.js is bundled before the on-demand rp/study.js engine;
+     epub / study_visual / app_study and classic tutors remain in studyui.
+     backup* remains in backup; commands/assistant remains in assistant.
+     theme.js is loaded in head once; epistemic is part of emotion.
+     PF-5b: chatarc stays before app_chat_core, with no load-time archive reads. -->
+<!-- STARTUP-SOURCES
 <script src="data.js"></script>
 <script src="data/originals_index.js"></script>
 <script src="data/charimg.js"></script>
@@ -123,9 +129,9 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/slopstat.js"></script>
 <script src="rp/bagquest.js"></script>
 <script src="rp/worlddocs.js"></script>
-<!-- PF-6：rp/study.js 同修引擎随 studyui 组懒加载（有学习数据时 idle 预热） -->
-<!-- PF-6：epub/study_visual/app_study 同修 UI 已移出首屏，点同修入口时 RP_LAZY.ensureGroup("studyui") 按需加载（入口桩在 rp/lazy.js） -->
-<!-- P1-05：经典导师卡 data/classic_tutors/index.js + rp/classic_tutors.js 已并入 studyui 组（在 rp/study.js 前，随组懒加载） -->
+
+
+
 <script src="rp/soul_orch.js"></script>
 <script src="rp/soul_config.js"></script>
 <script src="rp/soul_gen.js"></script>
@@ -168,7 +174,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/prefsignal.js"></script>
 <script src="rp/store.js"></script>
 <script src="rp/limits.js"></script>
-<!-- PF-6：backup* 备份与恢复已移出首屏，设置页打开时 RP_LAZY.ensureGroup("backup") 按需加载（自动备份开时 idle 预热） -->
+
 <script src="rp/appearance.js"></script>
 <script src="rp/traverse2.js"></script>
 <script src="rp/chat_candidates.js"></script>
@@ -183,7 +189,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/wcoverride.js"></script>
 <script src="rp/cardoverride.js"></script>
 <script src="rp/classics.js"></script>
-<!-- PF-6：commands/assistant 小助手引擎已移出首屏，openAssistant 时 RP_LAZY.ensureGroup("assistant") 按需加载 -->
+
 <script src="rp/worldsim.js"></script>
 <script src="rp/worldline.js"></script>
 <script src="rp/gift.js"></script>
@@ -203,12 +209,12 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/ppa.js"></script>
 <script src="rp/modeltags.js"></script>
 <script src="rp/heartbeat.js"></script>
-<!-- theme.js 已在头部第 18 行加载（首屏防闪），此处原重复加载已删（aibox P1） -->
+
 <script src="rp/checkin.js"></script>
 <script src="rp/album.js"></script>
 <script src="rp/beats.js"></script>
 <script src="rp/zonestore.js"></script>
-<!-- PF-6 步骤1：rp/epistemic.js 已整文件并入 rp/emotion.js（原相邻一行），首屏静态 script 179 -->
+
 <script src="rp/emotion.js"></script>
 <script src="rp/status.js"></script>
 <script src="rp/action.js"></script>
@@ -222,9 +228,10 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/adjudicate.js"></script>
 <script src="rp/wiring.js"></script>
 <script src="rp/relation_archive.js"></script>
-<!-- PF-5b 归档窗口纯逻辑：只定义函数、调用时才读 nd_chatarc_，与 app_chat_core.js 无载入期依赖；
-     放 rp/* 段末（js/app_chat_core.js 之前）保持逻辑模块先于 UI 分段。 -->
+
 <script src="rp/chatarc.js"></script>
+END-STARTUP-SOURCES -->
+<script src="startup.js"></script>
 <script src="js/app_core.js"></script>
 <script src="js/app_shelf.js"></script>
 <script src="js/app_rundata.js"></script>
