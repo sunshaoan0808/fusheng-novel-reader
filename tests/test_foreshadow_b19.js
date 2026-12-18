@@ -230,6 +230,25 @@ async function main(){
   t("F1 加载完成后面板正常渲染", viewHTML(c).indexOf("凤姐初见黛玉时的伏笔") >= 0,
       viewHTML(c).slice(0, 160));
 
+  /* ---------- 7. F2 delMsg 索引边界 (2026-12 打磨) ----------
+   * 现象: 菜单渲染后历史变短/索引异常时, h.splice(-1,1) 会删掉最后一条消息(数据丢失),
+   *       越界索引则白白重写一次存储。修后: 非法索引中止并提示, 合法删除不受影响。 */
+  vmEval(c, `CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';
+    renderChat = function(){};
+    window.__toastsF2 = []; rpToast = function(m){ window.__toastsF2.push(String(m)); };
+    localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));`);
+  vmEval(c, "delMsg(-1);");
+  t("F2 delMsg(-1) 不删最后一条消息", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2,
+      "len=" + vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length"));
+  vmEval(c, "delMsg(99);");
+  t("F2 delMsg(99) 越界不删不改", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2 &&
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).map(function(m){return m.content;}).join(',')") === "甲,乙");
+  t("F2 非法索引有可感知提示", vmEval(c, "window.__toastsF2.join('|')").indexOf("消息已变化") >= 0,
+      vmEval(c, "window.__toastsF2.join('|')"));
+  vmEval(c, "delMsg(0);");
+  t("F2 合法删除行为不变", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).map(function(m){return m.content;}).join(',')") === "乙",
+      vmEval(c, "localStorage.getItem(chatHistKey())"));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }

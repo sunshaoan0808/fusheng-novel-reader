@@ -431,8 +431,14 @@ window.delMsg = (idx)=>{
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-revertMessageFavor(h[idx]);
-h.splice(idx, 1);
+/* F2: 陈旧菜单/异常索引守卫——负数索引会被 splice(-1,1) 删掉最后一条消息(静默数据丢失)，
+ * 越界索引则删不到东西还白白重写一次存储。合法删除行为不变。 */
+const i2 = typeof idx === "string" ? Number(idx) : idx;
+if(!Number.isInteger(i2) || i2 < 0 || i2 >= h.length || !h[i2]){
+  rpToast("消息已变化，请重新打开菜单"); return;
+}
+revertMessageFavor(h[i2]);
+h.splice(i2, 1);
 saveHist(k, h); renderChat();
 };
 /* Tier2 #13: 消息已进记忆时, 删除前询问"删消息和记忆 / 只删消息" (对标 Janitor 删除对话框)。
