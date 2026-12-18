@@ -2620,7 +2620,6 @@ function reset(){
 
 /* ---------- LLM 主讲/判分：配置与调用 ---------- */
 var CFG_KEY = "nd_api_cfg_v1";
-var llmTransport = null;
 
 /* v5：原著共读。章节原文只用现有 RP_ORIG 读取路径，解析结果只放本会话内存，
  * 不把整章原文另存进课程库；课程只留来源元数据与逐字引文。 */
@@ -2779,741 +2778,55 @@ function beginOriginalChapter(bookId, chapterIndex, opts){
   });
 }
 
-/* 测试/高级调用可注入传输层；默认走 RP_NET（浏览器里已有超时/日志/清洗），
- * Node 或 RP_NET 缺失时直接 fetch OpenAI 兼容端点。 */
-function setLLM(fn){ llmTransport = (typeof fn === "function") ? fn : null; }
+function setLLM(){ return studyExt.setLLM.apply(this, arguments); }
+function readChatCfg(){ return studyExt.readChatCfg.apply(this, arguments); }
+function resolvePurposeCfg(){ return studyExt.resolvePurposeCfg.apply(this, arguments); }
+function readUsageLedger(){ return studyExt.readUsageLedger.apply(this, arguments); }
+function writeUsageLedger(){ return studyExt.writeUsageLedger.apply(this, arguments); }
+function usageScopeOf(){ return studyExt.usageScopeOf.apply(this, arguments); }
+function scopeUsageOf(){ return studyExt.scopeUsageOf.apply(this, arguments); }
+function budgetLimitsOf(){ return studyExt.budgetLimitsOf.apply(this, arguments); }
+function spendStudyBudget(){ return studyExt.spendStudyBudget.apply(this, arguments); }
+function tokenPairOf(){ return studyExt.tokenPairOf.apply(this, arguments); }
+function noteStudyUsage(){ return studyExt.noteStudyUsage.apply(this, arguments); }
+function normalizePrice(){ return studyExt.normalizePrice.apply(this, arguments); }
+function readStudyPricing(){ return studyExt.readStudyPricing.apply(this, arguments); }
+function setStudyPricing(){ return studyExt.setStudyPricing.apply(this, arguments); }
+function costOfUsage(){ return studyExt.costOfUsage.apply(this, arguments); }
+function usageSummary(){ return studyExt.usageSummary.apply(this, arguments); }
+function usageLine(){ return studyExt.usageLine.apply(this, arguments); }
+function llmStatus(){ return studyExt.llmStatus.apply(this, arguments); }
+function defaultLLM(){ return studyExt.defaultLLM.apply(this, arguments); }
+function withTimeout(){ return studyExt.withTimeout.apply(this, arguments); }
+function budgetGateOf(){ return studyExt.budgetGateOf.apply(this, arguments); }
+function callLLM(){ return studyExt.callLLM.apply(this, arguments); }
 
-/* 解析 chat 用途配置：LLM_ROLES.resolve("chat") 优先（与 getCfg 同一事实源），
- * 未指派时回退旧键 nd_api_cfg_v1；无 base/key/model 视为未配置。 */
-function readChatCfg(){
-  try{
-    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
-      var r = LLM.resolve("chat");
-      if(r && r.base && r.key) return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || r.connName || "", source:r.source || "legacy"};
-      return null;
-    }
-    if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
-      var r2 = LLM_ROLES.resolve("chat");
-      if(r2 && r2.base && r2.key) return {base:r2.base, key:r2.key, model:r2.model || "", provider:r2.provider || "", source:"role"};
-    }
-    var raw = (typeof localStorage !== "undefined" && localStorage) ? localStorage.getItem(CFG_KEY) : null;
-    var c = raw ? JSON.parse(raw) : null;
-    if(c && c.base && c.key) return {base:c.base, key:c.key, model:c.model || "", provider:"", source:"legacy"};
-  }catch(e){ /* 配置层异常按未配置处理 */ }
-  return null;
-}
-
-/* P0-11：用途解析。P0 不把 studyTeach/studyJudge/studyExtract 注册进
- * llm_roles（P1 再连同设置 UI 一起做），未指派时回退 chat，行为不变。 */
-function resolvePurposeCfg(purpose){
-  purpose = String(purpose || "chat");
-  if(purpose !== "chat"){
-    try{
-      if(typeof LLM_ROLES !== "undefined" && LLM_ROLES && typeof LLM_ROLES.resolve === "function"){
-        var r = LLM_ROLES.resolve(purpose);
-        if(r && r.base && r.key){
-          return {base:r.base, key:r.key, model:r.model || "", provider:r.provider || "", source:"role", purpose:purpose};
-        }
-      }
-    }catch(e){ /* 用途未注册按回退处理 */ }
-  }
-  var c = readChatCfg();
-  if(c) c.purpose = purpose;
-  return c;
-}
-
-/* ----- 用量账本：scope 是 lessonRunId（抽取另用 course+section） ----- */
-function readUsageLedger(){
-  var out = {version:1, scopes:{}, log:[], updatedAt:0};
-  try{
-    var raw = rawGetKey(USAGE_KEY);
-    if(raw){
-      var o = JSON.parse(raw);
-      if(o && typeof o === "object"){
-        out.scopes = (o.scopes && typeof o.scopes === "object") ? o.scopes : {};
-        out.log = Array.isArray(o.log) ? o.log : [];
-        out.updatedAt = parseInt(o.updatedAt, 10) || 0;
-      }
-    }
-  }catch(e){ /* 坏账本按空处理，不阻断课堂 */ }
-  return out;
-}
-function writeUsageLedger(l){
-  l.updatedAt = Date.now();
-  l.log = (l.log || []).slice(-40);
-  return writeKey(USAGE_KEY, JSON.stringify(l));
-}
-function usageScopeOf(scope){ return String(scope == null || scope === "" ? "adhoc" : scope); }
-function scopeUsageOf(l, scope){
-  var k = usageScopeOf(scope);
-  var s = l.scopes[k];
-  if(!s || typeof s !== "object"){
-    s = {judge:0, total:0, extract:0, requests:0, tokensIn:0, tokensOut:0, tokensKnown:0, updatedAt:0};
-    l.scopes[k] = s;
-  }
-  ["judge", "total", "extract", "requests", "tokensIn", "tokensOut", "tokensKnown"].forEach(function(k2){
-    s[k2] = Math.max(0, parseInt(s[k2], 10) || 0);
-  });
-  return s;
-}
-function budgetLimitsOf(kind, scope){
-  var sc = String(scope || "");
-  if(sc.indexOf("review:") === 0) return {judge:BUDGET.reviewJudgePerDay, total:BUDGET.reviewJudgePerDay};
-  if(sc.indexOf("weekly:") === 0 || kind === "weekly") return {total:BUDGET.weeklyPerWeek};
-  if(sc.indexOf("profile:") === 0 || kind === "profile") return {total:BUDGET.profilePerDay};
-  if(kind === "judge") return {judge:BUDGET.judgePerRun, total:BUDGET.totalPerRun};
-  if(kind === "extract") return {extract:BUDGET.extractPerChapter};
-  return {total:BUDGET.totalPerRun};
-}
-/* 请求发出前先扣额度：失败/超时也计数（服务端可能已经收费）。 */
-function spendStudyBudget(kind, scope, now, opts){
-  opts = opts || {};
-  var l = readUsageLedger();
-  var s = scopeUsageOf(l, scope);
-  var lim = budgetLimitsOf(kind, scope);
-  var reason = "";
-  if(lim.judge != null && s.judge >= lim.judge) reason = "judge";
-  else if(lim.extract != null && s.extract >= lim.extract) reason = "extract";
-  else if(lim.total != null && s.total >= lim.total) reason = "total";
-  if(reason){
-    return {ok:false, reason:reason, kind:kind, scope:usageScopeOf(scope),
-      used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim};
-  }
-  if(lim.judge != null) s.judge++;
-  if(lim.extract != null) s.extract++;
-  if(lim.total != null) s.total++;
-  s.updatedAt = now == null ? Date.now() : now;
-  var w = writeUsageLedger(l);
-  if(!w.ok){
-    return {ok:false, reason:"persist", kind:kind, scope:usageScopeOf(scope),
-      used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim,
-      error:w.error || "用量账本写入失败"};
-  }
-  return {
-    ok: true, kind:kind, scope:usageScopeOf(scope), durableSaved:!!w.durableSaved,
-    used:{judge:s.judge, total:s.total, extract:s.extract}, limits:lim,
-    purpose:opts.purpose || ""
-  };
-}
-function tokenPairOf(u){
-  if(!u || typeof u !== "object") return null;
-  var i = u.prompt_tokens != null ? u.prompt_tokens
-    : (u.input_tokens != null ? u.input_tokens : (u.tokens_in != null ? u.tokens_in : null));
-  var o = u.completion_tokens != null ? u.completion_tokens
-    : (u.output_tokens != null ? u.output_tokens : (u.tokens_out != null ? u.tokens_out : null));
-  if(i == null && o == null) return null;
-  return {in:Math.max(0, parseInt(i, 10) || 0), out:Math.max(0, parseInt(o, 10) || 0)};
-}
-/* 记录每次远程请求。有 usage 才写实值；没有就明确 usageKnown=false。 */
-function noteStudyUsage(opts, cfg, usage, ok, err, ms){
-  opts = opts || {};
-  cfg = cfg || {};
-  var l = readUsageLedger();
-  var scope = usageScopeOf(opts.scopeId || opts.lessonRunId || "");
-  var s = scopeUsageOf(l, scope);
-  var pair = tokenPairOf(usage);
-  var rec = {
-    at: Date.now(),
-    purpose: String(opts.purpose || "chat"),
-    tag: String(opts.tag || ""),
-    scope: scope,
-    requestId: String(opts.requestId || ""),
-    attemptId: String(opts.attemptId || ""),
-    lessonRunId: String(opts.lessonRunId || ""),
-    provider: String(cfg.provider || ""),
-    model: String(cfg.model || ""),
-    ok: !!ok,
-    ms: Math.max(0, parseInt(ms, 10) || 0),
-    retry: Math.max(0, parseInt(opts.retry, 10) || 0),
-    usageKnown: !!pair,
-    error: err ? String((err && err.message) || err).slice(0, 120) : ""
-  };
-  if(pair){ rec.tokensIn = pair.in; rec.tokensOut = pair.out; }
-  l.log.push(rec);
-  s.requests++;
-  if(pair){
-    s.tokensIn += pair.in;
-    s.tokensOut += pair.out;
-    s.tokensKnown++;
-  }
-  s.updatedAt = rec.at;
-  writeUsageLedger(l);
-  return rec;
-}
-function normalizePrice(price){
-  if(!price || typeof price !== "object") return null;
-  var inP = price.in != null ? price.in : (price.input != null ? price.input : price.prompt);
-  var outP = price.out != null ? price.out : (price.output != null ? price.output : price.completion);
-  inP = Number(inP); outP = Number(outP);
-  if(!isFinite(inP) && !isFinite(outP)) return null;
-  if(!isFinite(inP)) inP = 0;
-  if(!isFinite(outP)) outP = 0;
-  if(inP < 0 || outP < 0) return null;
-  return {in:inP, out:outP, unit:"1M"};
-}
-function readStudyPricing(){
-  try{ return normalizePrice(JSON.parse(rawGetKey(PRICE_KEY) || "null")); }
-  catch(e){ return null; }
-}
-function setStudyPricing(price){
-  var p = normalizePrice(price);
-  if(!p) return {ok:false, error:"单价必须是非负数字（每百万 token）。"};
-  var w = writeKey(PRICE_KEY, JSON.stringify(p));
-  return {ok:w.ok, durableSaved:w.durableSaved, price:p, error:w.error || null};
-}
-/* 有 usage 且有单价才算得出费用；缺任一都返回 known=false，不猜余额。 */
-function costOfUsage(rec, price){
-  if(!rec || !rec.usageKnown || rec.tokensIn == null || rec.tokensOut == null)
-    return {known:false, reason:"no-usage", cost:null};
-  var p = normalizePrice(price);
-  if(!p) return {known:false, reason:"no-price", cost:null};
-  var cost = (Number(rec.tokensIn) || 0) / 1e6 * p.in + (Number(rec.tokensOut) || 0) / 1e6 * p.out;
-  return {known:true, reason:"", cost:Math.round(cost * 1e6) / 1e6, currency:"CNY",
-    tokensIn:Number(rec.tokensIn) || 0, tokensOut:Number(rec.tokensOut) || 0};
-}
-function usageSummary(scope, opts){
-  opts = opts || {};
-  var l = readUsageLedger();
-  var key = usageScopeOf(scope);
-  var s = l.scopes[key] || {};
-  var recs = l.log.filter(function(r){ return r && r.scope === key; });
-  var by = {}, tokensIn = 0, tokensOut = 0, allKnown = recs.length > 0;
-  recs.forEach(function(r){
-    by[r.purpose] = (by[r.purpose] || 0) + 1;
-    if(r.usageKnown){ tokensIn += r.tokensIn || 0; tokensOut += r.tokensOut || 0; }
-    else allKnown = false;
-  });
-  var price = opts.price || readStudyPricing();
-  var cost = allKnown
-    ? costOfUsage({usageKnown:true, tokensIn:tokensIn, tokensOut:tokensOut}, price)
-    : {known:false, reason: recs.length ? "no-usage" : "no-requests", cost:null};
-  return {
-    scope: key,
-    requests: recs.length || Math.max(0, parseInt(s.requests, 10) || 0),
-    judge: Math.max(0, parseInt(s.judge, 10) || 0),
-    total: Math.max(0, parseInt(s.total, 10) || 0),
-    extract: Math.max(0, parseInt(s.extract, 10) || 0),
-    tokensIn: tokensIn,
-    tokensOut: tokensOut,
-    usageKnown: allKnown,
-    byPurpose: by,
-    cost: cost,
-    budget: budgetLimitsOf("", key)
-  };
-}
-function usageLine(summary){
-  if(!summary || !summary.requests) return "本次课堂没有远程请求（规则或脚本完成）。";
-  var s = "本次远程请求 " + summary.requests + " 次（判分 " + summary.judge;
-  var teach = (summary.byPurpose && summary.byPurpose.studyTeach) || 0;
-  if(teach) s += " · 主讲 " + teach;
-  s += "）";
-  if(summary.cost && summary.cost.known)
-    s += "，估算费用 " + summary.cost.cost.toFixed(4) + " 元（按配置单价估算）";
-  else
-    s += "，费用未知（" + (summary.usageKnown ? "未配置单价" : "模型未返回用量") + "）";
-  return s + "。";
-}
-
-/* 页面展示用：只给模型名/来源，绝不返回 base/key。 */
-function llmStatus(){
-  var c = readChatCfg();
-  if(!c || !c.model) return {ready:false, model:"", provider:"", source:""};
-  return {ready:true, model:String(c.model), provider:String(c.provider || ""), source:c.source};
-}
-
-function defaultLLM(cfg, messages, opts){
-  opts = opts || {};
-  var maxTokens = Math.max(1, parseInt(opts.maxTokens, 10) || 500);
-  var temperature = opts.temperature == null ? 0.2 : opts.temperature;
-  if(typeof RP_NET !== "undefined" && RP_NET && typeof RP_NET.complete === "function")
-    return RP_NET.complete(cfg, messages, temperature, cfg.model, {maxTokens: maxTokens, tag: opts.tag || "study"});
-  if(typeof fetch !== "function") return Promise.reject(new Error("fetch unavailable"));
-  var base = String(cfg.base || "").replace(/\/+$/, "");
-  return fetch(base + "/chat/completions", {
-    method: "POST",
-    headers: {"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key},
-    body: JSON.stringify({model: cfg.model, messages: messages, temperature: temperature, max_tokens: maxTokens})
-  }).then(function(r){
-    if(!r || !r.ok) throw new Error("HTTP " + (r && r.status));
-    return r.json();
-  }).then(function(d){
-    var m = d && d.choices && d.choices[0] && d.choices[0].message;
-    var t = m && (m.content != null ? m.content : m.reasoning_content);
-    if(!t) throw new Error("empty reply");
-    /* 用量有就带回来；没有 usage 的兼容端点仍是纯文本，费用显示未知。 */
-    return {text:String(t), usage:(d && d.usage) || null};
-  });
-}
-
-/* 超时不是“取消收费”的承诺，只是保证课堂锁和页面不会无限等下去。 */
-function withTimeout(promise, ms, label){
-  if(!ms || typeof setTimeout !== "function") return Promise.resolve(promise);
-  return new Promise(function(resolve, reject){
-    var done = false;
-    var timer = null;
-    function finish(fn, v){
-      if(done) return;
-      done = true;
-      if(timer != null && typeof clearTimeout === "function"){ try{ clearTimeout(timer); }catch(e){ /* ignore */ } }
-      fn(v);
-    }
-    timer = setTimeout(function(){
-      var e = new Error((label || "llm") + " timeout");
-      e.name = "TimeoutError"; e.timeout = true;
-      finish(reject, e);
-    }, Math.max(1, ms));
-    Promise.resolve(promise).then(function(v){ finish(resolve, v); }, function(e){ finish(reject, e); });
-  });
-}
-
-/* P1-01：成本闸收口 callLLM。固定 tag 表解析 kind/scope，缺 tag 或缺合法
- * scope 拒发；确认将发才扣一次，已发失败/超时照扣，拒发不记 usage。 */
-var STUDY_TAG_KIND = {
-  "study-diary":"teach", "study-review-chat":"teach", "study-critique":"teach",
-  "study-sparring":"teach", "study-exam":"teach", "study-tutor":"teach",
-  "study-review-judge":"judge", "study-exam-judge":"judge", "study-judge":"judge",
-  "study-review-card-judge":"judge", "study-extract":"extract",
-  "study-teachback":"judge", "study-wrong-retry":"judge", "study-manual-judge":"judge",
-  "study-weekly":"weekly", "study-profile":"profile"
-};
-function budgetGateOf(opts){
-  var kind = STUDY_TAG_KIND[String(opts.tag || "")];
-  if(!kind) return {ok:false, reason:"tag", kind:"", scope:"", used:{}, limits:{}};
-  var now = opts.now == null ? Date.now() : opts.now;
-  var scope = "";
-  if(opts.tag === "study-review-card-judge") scope = "review:" + studyDayKey(now);
-  else if(opts.tag === "study-weekly")
-    scope = String(opts.scopeId || "").indexOf("weekly:") === 0 ? opts.scopeId
-      : "weekly:" + studyDayKey(weekStartTs(now));
-  else if(opts.tag === "study-profile")
-    scope = String(opts.scopeId || "").indexOf("profile:") === 0 ? opts.scopeId
-      : "profile:" + studyDayKey(now);
-  else scope = String(opts.scopeId || opts.lessonRunId || "");
-  if(!scope) return {ok:false, reason:"scope", kind:kind, scope:"", used:{}, limits:budgetLimitsOf(kind, "")};
-  var spend = spendStudyBudget(kind, scope, now, {purpose:opts.purpose || ""});
-  if(spend.ok) opts.scopeId = scope;
-  return spend;
-}
-function callLLM(cfg, messages, opts){
-  opts = opts || {};
-  var gate = budgetGateOf(opts);
-  if(!gate.ok){
-    var be = new Error("study budget exhausted: " + gate.reason);
-    be.budgetExhausted = true;
-    be.budget = gate;
-    return Promise.reject(be);
-  }
-  var f = llmTransport || defaultLLM;
-  var started = Date.now();
-  var p;
-  try{ p = Promise.resolve(f(cfg, messages, opts)); }
-  catch(e){
-    noteStudyUsage(opts, cfg, null, false, e, 0);
-    return Promise.reject(e);
-  }
-  return withTimeout(p, opts.timeoutMs || LLM_TIMEOUT_MS, opts.tag || "study").then(function(v){
-    /* 兼容两条传输：RP_NET 返回纯文本；直连 fetch 返回 {text,usage}。 */
-    var text = v, usage = null;
-    if(v && typeof v === "object"){
-      text = v.text == null ? "" : String(v.text);
-      usage = v.usage || null;
-    }
-    noteStudyUsage(opts, cfg, usage, true, null, Date.now() - started);
-    return text;
-  }, function(e){
-    noteStudyUsage(opts, cfg, null, false, e, Date.now() - started);
-    throw e;
-  });
-}
-
-/* 已设小助手人设（nd_classics_persona）的快照；没有就返回 null。 */
-function assistantPersonaSnapshot(){
-  var p = null;
-  try{
-    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function") p = ND_CLASSICS.persona();
-  }catch(e){ p = null; }
-  if(p && p.name && p.text)
-    return {name:String(p.name).slice(0, 40), novel:String(p.novel || ""), text:String(p.text).slice(0, 1200), source:"classic"};
-  return null;
-}
-/* 共读课默认该书经典收录角色；没有收录或收藏层不可用时，落回 v2 的
- * 「已设小助手人设 → 吴用」路径，不改动任何既有配置。 */
-function classicForBook(bookTitle){
-  if(!bookTitle) return null;
-  try{
-    if(typeof ND_CLASSICS === "undefined" || !ND_CLASSICS) return null;
-    var list = (typeof ND_CLASSICS.list === "function") ? (ND_CLASSICS.list() || []) : [];
-    for(var i = 0; i < list.length; i++){
-      var e = list[i];
-      if(!e || !e.name || e.novel !== bookTitle) continue;
-      var text = "";
-      var p = (typeof ND_CLASSICS.persona === "function") ? ND_CLASSICS.persona() : null;
-      if(p && p.name === e.name && p.text) text = p.text;
-      else if(typeof ND_CLASSICS.buildPersonaText === "function") text = ND_CLASSICS.buildPersonaText(e.pkgId, e.name) || "";
-      return {
-        name:String(e.name).slice(0, 40),
-        novel:String(e.novel || bookTitle),
-        text:String(text || "").slice(0, 1200),
-        source:"classic"
-      };
-    }
-  }catch(err){ /* 收藏层异常按默认人设处理 */ }
-  return null;
-}
-
-/* v16：讲师候选 = 各书重点角色（内置书 index / 蒸馏包 lead，排除 supporting）
- * + 经典收录；按 pkgId|name 去重，带书名。配角不进候选。
- * 蒸馏包模块按需加载，未加载时先用内置书 + 收录；加载完成后页面会重渲染。 */
-function tutorOptions(){
-  var out = [], seen = {};
-  function add(ent){
-    if(!ent || !ent.name) return;
-    var name = String(ent.name).slice(0, 40);
-    var pkgId = String(ent.pkgId || "");
-    var novel = String(ent.novel || "");
-    var key = pkgId + "|" + name;
-    if(seen[key]){
-      if(ent.classic) seen[key].classic = true;
-      if(ent.persona) seen[key].persona = true;
-      return;
-    }
-    var rec = { pkgId: pkgId, name: name, novel: novel, id: key,
-      classic: !!ent.classic, persona: !!ent.persona };
-    seen[key] = rec;
-    out.push(rec);
-  }
-  /* 内置书：index 里的角色就是该书蒸馏出的重点角色，全部可当讲师。 */
-  try{
-    var data = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
-    var idx = (data && data.index) || [];
-    (Array.isArray(idx) ? idx : []).forEach(function(r){
-      if(!r) return;
-      (r.characters || []).forEach(function(n){
-        add({ pkgId: r.run_id, name: n, novel: r.novel });
-      });
-    });
-  }catch(e){ /* 数据未就绪时只用其余来源 */ }
-  /* 蒸馏剧本包：只收 lead（无 tier 的老包按 lead 放行），supporting 一律不进候选。 */
-  try{
-    if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE && typeof DISTILL_PACKAGE.listPackages === "function"){
-      (DISTILL_PACKAGE.listPackages() || []).forEach(function(p){
-        if(!p || !p.id) return;
-        var pkg = (typeof DISTILL_PACKAGE.getPackage === "function") ? DISTILL_PACKAGE.getPackage(p.id) : null;
-        var chars = (pkg && pkg.characters) || [];
-        (Array.isArray(chars) ? chars : []).forEach(function(c){
-          if(!c || !c.name) return;
-          if(c.tier === "supporting") return;
-          add({ pkgId: p.id, name: c.name, novel: (pkg && pkg.novel) || p.novel || "" });
-        });
-      });
-    }
-  }catch(e){ /* 包模块异常时不影响内置书与收录 */ }
-  /* 经典收录：显式收藏的角色优先保留，并标注是否已设小助手人设。 */
-  try{
-    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.list === "function"){
-      var persona = (typeof ND_CLASSICS.persona === "function") ? ND_CLASSICS.persona() : null;
-      (ND_CLASSICS.list() || []).forEach(function(e){
-        if(!e || !e.name) return;
-        var isP = !!(persona && persona.name === e.name
-          && (!e.pkgId || !persona.pkgId || String(persona.pkgId) === String(e.pkgId)));
-        add({ pkgId: e.pkgId, name: e.name, novel: e.novel, classic: true, persona: isP });
-      });
-    }
-  }catch(e){ /* 收藏层异常时只用其余来源 */ }
-  /* P1-05 经典导师卡：id=historical:<cardId>，与小说 pkgId|name 分开。 */
-  try{
-    if(typeof ND_CLASSIC_TUTORS !== "undefined" && ND_CLASSIC_TUTORS &&
-       typeof ND_CLASSIC_TUTORS.list === "function"){
-      (ND_CLASSIC_TUTORS.list() || []).forEach(function(c){
-        if(!c || !c.id || !c.name) return;
-        out.push({
-          kind: "historical", cardId: String(c.id), name: String(c.name).slice(0, 40),
-          subject: String(c.subject || ""), sourceLabel: String(c.sourceLabel || "经典导师 · 教学模拟"),
-          pkgId: "", novel: "", id: "historical:" + c.id,
-          citationAvailable: !!c.citationAvailable, quoteCount: c.quoteCount || 0
-        });
-      });
-    }
-  }catch(e){ /* 导师卡目录不可用时不影响其余候选 */ }
-  return out;
-}
-/* 只认候选表里的身份；不在候选里的旧引用自然失效，落回默认导师。 */
-function resolveTutor(v){
-  var histId = "";
-  if(typeof v === "string" && v.indexOf("historical:") === 0) histId = v.slice("historical:".length);
-  else if(v && typeof v === "object" && (v.kind === "historical" || v.cardId)) histId = String(v.cardId || "");
-  if(histId){
-    var hlist = tutorOptions();
-    for(var hi = 0; hi < hlist.length; hi++)
-      if(hlist[hi].kind === "historical" && hlist[hi].cardId === histId) return hlist[hi];
-    return null; /* 目录不可用/卡不存在：不落回同名小说角色 */
-  }
-  var id = crewIdentityOf(v);
-  if(!id || !id.name) return null;
-  var list = tutorOptions();
-  for(var i = 0; i < list.length; i++){
-    if(list[i].name !== id.name) continue;
-    if(id.pkgId && list[i].pkgId !== id.pkgId) continue;
-    return list[i];
-  }
-  return null;
-}
-/* 从角色卡组装人设；已设小助手人设的角色优先用快照，其余现组。 */
-function candidatePersona(key, ent){
-  var text = "";
-  try{
-    var p = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.persona === "function")
-      ? ND_CLASSICS.persona() : null;
-    if(p && p.name === ent.name && p.text
-      && (!ent.pkgId || !p.pkgId || String(p.pkgId) === String(ent.pkgId))) text = p.text;
-  }catch(e){ text = ""; }
-  if(!text){
-    try{
-      if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.buildPersonaText === "function")
-        text = ND_CLASSICS.buildPersonaText(ent.pkgId, ent.name) || "";
-    }catch(e){ text = ""; }
-  }
-  return {
-    key: key,
-    role: CREW_ROLES[key] || key,
-    name: String(ent.name).slice(0, 40),
-    pkgId: ent.pkgId || "",
-    novel: ent.novel || "",
-    text: String(text || "").slice(0, 1500),
-    source: "classic"
-  };
-}
-
-/* v16：讲师选择按课程持久化。内置课没有课程库记录，单独存一份覆盖表；
- * 其余课程直接写回课程库的 tutorRef/tutor，不动任何进度。 */
-function normalizeTutorRef(r){
-  if(!r || !r.name) return null;
-  var historical = r.kind === "historical" || !!r.cardId;
-  return {
-    kind: historical ? "historical" : "novel",
-    cardId: historical ? String(r.cardId || "") : "",
-    name: String(r.name).slice(0, 40),
-    subject: String(r.subject || ""),
-    sourceLabel: String(r.sourceLabel || (historical ? "经典导师 · 教学模拟" : "")),
-    pkgId: historical ? "" : String(r.pkgId || ""),
-    novel: historical ? "" : String(r.novel || "")
-  };
-}
-function readTutorOverrides(){
-  try{
-    var raw = rawGetKey(TUTOR_KEY);
-    var m = raw ? JSON.parse(raw) : null;
-    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
-  }catch(e){ return {}; }
-}
-function writeTutorOverrides(m){
-  return writeKey(TUTOR_KEY, JSON.stringify(m || {}));
-}
-function tutorOverrideOf(lessonId){
-  var m = readTutorOverrides();
-  return normalizeTutorRef(m[String(lessonId || "")]);
-}
-function courseTutorRef(L){
-  L = L || currentLesson() || LESSON;
-  if(L && L.tutorRef && L.tutorRef.name) return normalizeTutorRef(L.tutorRef);
-  return tutorOverrideOf(L && L.id);
-}
-function courseTutorId(L){
-  var ref = courseTutorRef(L);
-  if(!ref) return "";
-  return ref.kind === "historical" ? ("historical:" + ref.cardId)
-    : (String(ref.pkgId || "") + "|" + ref.name);
-}
-/* 不带显式讲师时该课本来的默认人设：共读课按书，其余按小助手人设 → 吴用。 */
-function defaultTutorPersona(L){
-  L = L || currentLesson() || LESSON;
-  if(L && L.origin){
-    var c = classicForBook(String(L.origin.bookTitle || ""));
-    if(c) return c;
-    var p = assistantPersonaSnapshot();
-    if(p) return p;
-    return {name:"吴用", novel:"", text:"", source:"default"};
-  }
-  var d = assistantPersonaSnapshot();
-  if(d) return d;
-  return {name:String((L && L.tutor) || "吴用").slice(0, 40), novel:"", text:"", source:"default"};
-}
-function defaultTutorName(L){ return String(defaultTutorPersona(L).name || "吴用"); }
-function tutorPersonaFor(L){
-  L = L || currentLesson() || LESSON;
-  /* 显式选择（课程库 tutorRef / 内置课覆盖表）优先；角色失效时自然落回默认路径。 */
-  var ref = courseTutorRef(L);
-  if(ref){
-    var ent = resolveTutor(ref);
-    if(ent && ent.kind === "historical"){
-      var card = null;
-      try{ card = ND_CLASSIC_TUTORS.load(ent.cardId); }catch(e){ card = null; }
-      if(card) return {
-        key: "tutor", role: CREW_ROLES.tutor, name: card.name, pkgId: "", novel: "",
-        kind: "historical", cardId: ent.cardId, subject: ent.subject,
-        sourceLabel: ent.sourceLabel, citationAvailable: ent.citationAvailable,
-        text: ND_CLASSIC_TUTORS.personaText(card), source: "historical"
-      };
-    }
-    if(ent) return candidatePersona("tutor", ent);
-  }
-  return defaultTutorPersona(L);
-}
-function tutorPersona(){ return tutorPersonaFor(currentLesson() || LESSON); }
-/* 换讲师：tutor 为空 = 恢复默认。返回落盘后的人设，页面据此重渲染。 */
-function setCourseTutor(lessonId, tutor){
-  var L = lessonById(String(lessonId || ""));
-  if(!L) return { ok: false, error: "课程不存在。" };
-  var ref = null;
-  if(tutor){
-    var ent = resolveTutor(tutor);
-    if(!ent) return { ok: false, error: "该角色不在可选讲师里。" };
-    ref = normalizeTutorRef(ent);
-  }
-  if(L.builtin || L.id === LESSON.id){
-    var m = readTutorOverrides();
-    if(ref) m[L.id] = ref; else delete m[L.id];
-    var tw = writeTutorOverrides(m);
-    if(!tw.ok) return { ok: false, durableSaved: false, error: "保存失败：" + (tw.error || "本机存储空间不足或被禁用") };
-  } else {
-    var list = readCourses(), idx = -1;
-    for(var i = 0; i < list.length; i++) if(list[i].id === L.id){ idx = i; break; }
-    if(idx < 0) return { ok: false, error: "课程不存在。" };
-    list[idx].tutorRef = ref;
-    /* 重置时不能读旧 tutor 字段：那里还存着刚被撤销的角色名，
-     * 直接取会把自己「重置」回上一个讲师。清空副本再取真默认。 */
-    list[idx].tutor = ref ? ref.name : defaultTutorName(Object.assign({}, list[idx], { tutor: "" }));
-    list[idx].updatedAt = Date.now();
-    var w = writeCourses(list);
-    if(!w.ok) return { ok: false, durableSaved: false, error: w.error };
-    var next = lessonById(L.id) || L;
-    return { ok: true, durableSaved: w.durableSaved, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
-      persona: tutorPersonaFor(next) };
-  }
-  var cur = lessonById(L.id) || L;
-  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
-    persona: tutorPersonaFor(cur) };
-}
-
-/* ---------- v7：课堂编组（经典收录 → 陪练/考官/记录员） ---------- */
-function classicOptions(){
-  var out = [];
-  try{
-    if(typeof ND_CLASSICS === "undefined" || !ND_CLASSICS || typeof ND_CLASSICS.list !== "function") return out;
-    var list = ND_CLASSICS.list();
-    (Array.isArray(list) ? list : []).forEach(function(e){
-      if(!e || !e.name) return;
-      var name = String(e.name).slice(0, 40);
-      var pkgId = String(e.pkgId || "");
-      out.push({ pkgId: pkgId, name: name, novel: String(e.novel || ""), id: pkgId + "|" + name });
-    });
-  }catch(e){ return []; }
-  return out;
-}
-function crewIdentityOf(v){
-  if(!v) return null;
-  if(typeof v === "string"){
-    var i = v.lastIndexOf("|");
-    if(i < 0) return { pkgId: "", name: v.trim() };
-    return { pkgId: v.slice(0, i), name: v.slice(i + 1).trim() };
-  }
-  if(typeof v === "object" && v.name) return { pkgId: String(v.pkgId || ""), name: String(v.name).trim() };
-  return null;
-}
-/* 只认当前经典收录里的条目；收录被删后旧编组自然失效，不报错。 */
-function resolveClassic(v){
-  var id = crewIdentityOf(v);
-  if(!id || !id.name) return null;
-  var list = classicOptions();
-  for(var i = 0; i < list.length; i++){
-    if(list[i].name !== id.name) continue;
-    if(id.pkgId && list[i].pkgId !== id.pkgId) continue;
-    return list[i];
-  }
-  return null;
-}
-function classicPersona(key, ent){
-  var text = "";
-  try{
-    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS && typeof ND_CLASSICS.buildPersonaText === "function")
-      text = ND_CLASSICS.buildPersonaText(ent.pkgId, ent.name) || "";
-  }catch(e){ text = ""; }
-  return {
-    key: key,
-    role: CREW_ROLES[key] || key,
-    name: String(ent.name).slice(0, 40),
-    pkgId: ent.pkgId || "",
-    novel: ent.novel || "",
-    text: String(text || "").slice(0, 1500),
-    source: "classic"
-  };
-}
-function crewTutorFor(s){
-  var p = tutorPersonaFor(lessonOf(s));
-  return {
-    key: "tutor", role: CREW_ROLES.tutor,
-    name: String(p.name || "吴用").slice(0, 40),
-    pkgId: p.pkgId || "", novel: p.novel || "", text: p.text || "", source: p.source || "default"
-  };
-}
-/* 返回 {tutor, sparring?, examiner?, recorder?}；没有任何可选角色时返回 null（等同 v6）。 */
-function crewOf(s){
-  s = s || load();
-  if(!s || !s.crew || typeof s.crew !== "object") return null;
-  var out = { tutor: crewTutorFor(s) };
-  var any = false;
-  CREW_KEYS.forEach(function(k){
-    var ent = resolveClassic(s.crew[k]);
-    if(!ent) return;
-    out[k] = classicPersona(k, ent);
-    any = true;
-  });
-  return any ? out : null;
-}
-function crewMembers(s){
-  var g = crewOf(s);
-  if(!g) return [];
-  var out = [g.tutor];
-  CREW_KEYS.forEach(function(k){ if(g[k]) out.push(g[k]); });
-  return out;
-}
-/* 编组写进当前课进度（s.crew），续课/重学保留；没有任何可用角色时清空为「只有主讲」。 */
-function setCrew(input, now){
-  var s = load();
-  if(!s) s = resume(now);
-  if(!s) return { ok: false, error: "这门课还没有开始，先开课再编组。" };
-  input = input || {};
-  var crew = {}, rejected = [];
-  CREW_KEYS.forEach(function(k){
-    var id = crewIdentityOf(input[k]);
-    if(!id || !id.name) return;
-    var ent = resolveClassic(id);
-    if(!ent){ rejected.push(CREW_ROLES[k]); return; }
-    crew[k] = { pkgId: ent.pkgId, name: ent.name, novel: ent.novel || "" };
-  });
-  var has = Object.keys(crew).length > 0;
-  s.crew = has ? crew : null;
-  save(s);
-  return {
-    ok: true,
-    crew: crewOf(s),
-    stored: has,
-    rejected: rejected,
-    classics: classicOptions().length
-  };
-}
-function clearCrew(now){ return setCrew({}, now); }
-
-function personaPrompt(p, roleLabel){
-  var role = roleLabel || "同修导师";
-  if(p.source === "historical")
-    return "你以经典导师「" + p.name + "」的教学模拟身份担任" + role + "（" +
-      (p.subject || "") + "）。\n" + p.text +
-      "\n判分只按课程 rubric，不得改题、改独立性或绕开确定性规则。";
-  if(p.source === "classic")
-    return "你现在以《" + (p.novel || "未知") + "》中「" + p.name + "」的身份与口吻担任" + role + "。\n人设资料：\n" + p.text;
-  return "你是" + role + "「" + p.name + "」：沉稳、善用问题引导，不卖弄，不替学生思考。";
-}
+function assistantPersonaSnapshot(){ return studyExt.assistantPersonaSnapshot.apply(this, arguments); }
+function classicForBook(){ return studyExt.classicForBook.apply(this, arguments); }
+function tutorOptions(){ return studyExt.tutorOptions.apply(this, arguments); }
+function resolveTutor(){ return studyExt.resolveTutor.apply(this, arguments); }
+function candidatePersona(){ return studyExt.candidatePersona.apply(this, arguments); }
+function normalizeTutorRef(){ return studyExt.normalizeTutorRef.apply(this, arguments); }
+function readTutorOverrides(){ return studyExt.readTutorOverrides.apply(this, arguments); }
+function writeTutorOverrides(){ return studyExt.writeTutorOverrides.apply(this, arguments); }
+function tutorOverrideOf(){ return studyExt.tutorOverrideOf.apply(this, arguments); }
+function courseTutorRef(){ return studyExt.courseTutorRef.apply(this, arguments); }
+function courseTutorId(){ return studyExt.courseTutorId.apply(this, arguments); }
+function defaultTutorPersona(){ return studyExt.defaultTutorPersona.apply(this, arguments); }
+function defaultTutorName(){ return studyExt.defaultTutorName.apply(this, arguments); }
+function tutorPersonaFor(){ return studyExt.tutorPersonaFor.apply(this, arguments); }
+function tutorPersona(){ return studyExt.tutorPersona.apply(this, arguments); }
+function setCourseTutor(){ return studyExt.setCourseTutor.apply(this, arguments); }
+function classicOptions(){ return studyExt.classicOptions.apply(this, arguments); }
+function crewIdentityOf(){ return studyExt.crewIdentityOf.apply(this, arguments); }
+function resolveClassic(){ return studyExt.resolveClassic.apply(this, arguments); }
+function classicPersona(){ return studyExt.classicPersona.apply(this, arguments); }
+function crewTutorFor(){ return studyExt.crewTutorFor.apply(this, arguments); }
+function crewOf(){ return studyExt.crewOf.apply(this, arguments); }
+function crewMembers(){ return studyExt.crewMembers.apply(this, arguments); }
+function setCrew(){ return studyExt.setCrew.apply(this, arguments); }
+function clearCrew(){ return studyExt.clearCrew.apply(this, arguments); }
+function personaPrompt(){ return studyExt.personaPrompt.apply(this, arguments); }
 
 /* 标准结论：本步判定要点 + 脚本讲解（给模型做判分/提问依据，不会直接展示给学生）。 */
 function standardConclusion(step, phase){
@@ -3611,27 +2924,8 @@ function buildTutorPrompt(s, opts){
   ].filter(Boolean).join("\n");
 }
 
-function jsonObject(raw){
-  var t = String(raw == null ? "" : raw).trim();
-  t = t.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
-  var a = t.indexOf("{"), b = t.lastIndexOf("}");
-  if(a < 0 || b <= a) return null;
-  try{
-    var o = JSON.parse(t.slice(a, b + 1));
-    return (o && typeof o === "object" && !Array.isArray(o)) ? o : null;
-  }catch(e){ return null; }
-}
-
-/* 只认正确/部分/错误三种 verdict；坏 JSON、缺字段、未知 verdict 一律 null 交回规则判定。 */
-function parseVerdict(raw){
-  var o = jsonObject(raw);
-  if(!o) return null;
-  var v = String(o.verdict || "").trim().toLowerCase();
-  if(["correct", "partial", "wrong"].indexOf(v) < 0) return null;
-  var feedback = typeof o.feedback === "string" ? o.feedback.trim() : "";
-  var hint = typeof o.hint === "string" ? o.hint.trim() : "";
-  return {verdict:v, feedback:feedback.slice(0, 200), hint:hint.slice(0, 120)};
-}
+function jsonObject(){ return studyExt.jsonObject.apply(this, arguments); }
+function parseVerdict(){ return studyExt.parseVerdict.apply(this, arguments); }
 
 /* 不可信文本嵌进 prompt 前打断 <<< / >>>，防止答案提前闭合分隔符后注入指令。 */
 function fenceText(s){
@@ -7686,14 +6980,21 @@ function applyFSRS(){ return studyExt.applyFSRS.apply(this, arguments); }
 
 var studyInternal = {
   ext: studyExt,
+  BUDGET: BUDGET,
   CARD_SOURCES: CARD_SOURCES,
+  CFG_KEY: CFG_KEY,
+  CREW_KEYS: CREW_KEYS,
+  CREW_ROLES: CREW_ROLES,
   DAY: DAY,
   FSRS_KEY: FSRS_KEY,
   FSRS_TARGET_RETENTION: FSRS_TARGET_RETENTION,
+  LESSON: LESSON,
+  LLM_TIMEOUT_MS: LLM_TIMEOUT_MS,
   PROFILE_MIN_KPS: PROFILE_MIN_KPS,
   PROFILE_NOTE_KEY: PROFILE_NOTE_KEY,
   PROFILE_RECENT_LIMIT: PROFILE_RECENT_LIMIT,
   PROFILE_STUCK_LIMIT: PROFILE_STUCK_LIMIT,
+  PRICE_KEY: PRICE_KEY,
   REMINDER_CHANNEL: REMINDER_CHANNEL,
   REMINDER_KEEP: REMINDER_KEEP,
   REMINDER_KEY: REMINDER_KEY,
@@ -7701,10 +7002,13 @@ var studyInternal = {
   REVIEW_GRADES: REVIEW_GRADES,
   TIME_SLOTS: TIME_SLOTS,
   TIME_SLOT_LABELS: TIME_SLOT_LABELS,
+  TUTOR_KEY: TUTOR_KEY,
+  USAGE_KEY: USAGE_KEY,
   activity: activity,
   answer: answer,
   callLLM: callLLM,
   clone: clone,
+  currentLesson: currentLesson,
   dayHasStudy: dayHasStudy,
   findStepById: findStepById,
   getTodaySlice: getTodaySlice,
@@ -7712,7 +7016,9 @@ var studyInternal = {
   kpStateOf: kpStateOf,
   lessonById: lessonById,
   lessonList: lessonList,
+  lessonOf: lessonOf,
   llmStatus: llmStatus,
+  load: load,
   markReviewDone: markReviewDone,
   masteryStateOf: masteryStateOf,
   peekSession: peekSession,
@@ -7722,8 +7028,10 @@ var studyInternal = {
   rawGetKey: rawGetKey,
   rawSetKey: rawSetKey,
   readActiveId: readActiveId,
+  readCourses: readCourses,
   readSession: readSession,
   resolvePurposeCfg: resolvePurposeCfg,
+  resume: resume,
   reviewCount: reviewCount,
   reviewDueAt: reviewDueAt,
   reviewTaskOf: reviewTaskOf,
@@ -7739,6 +7047,7 @@ var studyInternal = {
   variantQuestionFor: variantQuestionFor,
   weekStartTs: weekStartTs,
   weekStats: weekStats,
+  writeCourses: writeCourses,
   writeKey: writeKey,
   wrongEntryById: wrongEntryById,
 };
