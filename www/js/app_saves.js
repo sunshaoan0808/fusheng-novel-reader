@@ -26,6 +26,14 @@ function getSaves(){
 try{ const s = JSON.parse(savesStoreGet(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
 catch(e){ return []; }
 }
+/* 打磨#2: 存档 id 统一防碰撞。同毫秒连续建档/备份会撞 Date.now()，重复 id 使
+ * delSaveSlot 的 filter 一删俩、saveTree byId 互遮、loadSaveSlot find 拿错档。
+ * newSaveSlot/rewindMsg 原有递增防碰撞口径，补到 loadSaveSlot 备份与 newChatSameRole。 */
+function nextSaveId(ss){
+let id = Date.now();
+while((ss||[]).some(x => x && String(x.id) === String(id))) id++;
+return id;
+}
 /* B7: 平行存档保留上限。所有写点先过这里：超上限裁掉最旧的几份并明确提示，
  * 不再无限增长（审计 §4.1：nd_saves_ 是纯增量、无任何清理入口的键族）。
  * keepId 传入刚写的档 id（当前分支源由 setBranchSrc 另行保护）。 */
@@ -579,7 +587,7 @@ const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hou
 const ss = getSaves();
 let _bkHist = null;
 try{ _bkHist = getHist(k); }catch(e){ rpToast("聊天记录读取失败，备份已中止"); return; }
-const slot = {id: Date.now(), name: "自动备份 " + def, ts: Date.now(),
+const slot = {id: nextSaveId(ss), name: "自动备份 " + def, ts: Date.now(),
 parentId: getBranchSrc()[k] || null,
 history: _bkHist,
 mem: RP_MEM.get(CHAT.runId, CHAT.name),
@@ -621,9 +629,8 @@ const carry = CHAT.mode === "single" ? await confirmCheck("新建存档",
 if(CHAT.mode === "single" && carry === null) return;
 const k = chatHistKey();
 const ss = getSaves();
-let id = Date.now();
-/* 同一毫秒内连续建档可能产生相同 id；碰撞时递增，保证存档 id 唯一 */
-while(ss.some(x => x && String(x.id) === String(id))) id++;
+/* 打磨#2: 碰撞递增提取为 nextSaveId 共用 */
+const id = nextSaveId(ss);
 /* B5: 新建平行存档 = 关键操作，置脏：下一次退后台/启动的自动备份会把它带进包。
    这里只置脏不即时打包，避免每次点存档都把主线程拿去跑 collect+压缩。 */
 try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("save"); }catch(e){ }
@@ -654,7 +661,7 @@ let backedUp = false, backupId = null;
 if(current && current.length){
 try{
 const ss = getSaves();
-const snapshotId = Date.now();
+const snapshotId = nextSaveId(ss); /* 打磨#2: 备份 id 也要防碰撞 */
 backupId = snapshotId;
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 ss.push({id: snapshotId, name: "读档前自动备份 " + def, ts: Date.now(),
@@ -838,9 +845,7 @@ const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
 if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
 const ss = getSaves();
-let id = Date.now();
-/* 同一毫秒内连续回溯/存档可能产生相同 id；碰撞时递增，避免撤销失败分支时误删已有存档 */
-while(ss.some(x => x && String(x.id) === String(id))) id++;
+const id = nextSaveId(ss); /* 打磨#2: 回溯分支档 id 防碰撞（口径不变） */
 const nm = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const forkShot = (typeof wlSnippet === "function" ? wlSnippet(h[idx], 12) : "");
 const slot = {id: id, name: "回溯分支·" + (forkShot ? ("「" + forkShot + "」·") : "") + nm, ts: Date.now(),

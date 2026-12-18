@@ -68,7 +68,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","nextSaveId","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -334,6 +334,27 @@ t("#1 LS写失败招出且不污染镜像缓存", (function(){
   delete ctx.RP_STORE;
   return threw && !cacheTouched;
 })());
+
+/* ===== 打磨#2: loadSaveSlot 读档前备份 id 无碰撞检查 =====
+ * newSaveSlot/rewindMsg 都有 while 递增防同 id，但 loadSaveSlot 的 snapshotId
+ * 与 newChatSameRole 的 slot.id 直接 Date.now()。同 id 后果: delSaveSlot 的
+ * filter(x.id!=id) 一删俩（误删用户存档），saveTree byId 互遮、find 拿错档。 */
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 42001, name: "撞id占位", ts: 42001, parentId: null, history: [{role:"user",content:"占位"}], mem: null, plot: null},
+  {id: 42002, name: "要加载的", ts: 42002, parentId: null, history: [{role:"user",content:"加载我"}], mem: null, plot: null}
+]);
+E(`saveHist("${K}", [{role:"user",content:"当前进度"}])`);
+E("Date.now = ()=>42001");
+confirmHook = ()=>true;
+await E("loadSaveSlot(42002)");
+confirmHook = null;
+const ids2 = E("getSaves()").map(x=>String(x.id));
+t("#2 读档前自动备份 id 不与既有存档碰撞(旧: 同id副本)", new Set(ids2).size === ids2.length);
+t("#2 加载内容正确", E(`getHist("${K}")`)[0].content === "加载我");
+/* 护栏: id 唯一后, 按 id 删除不误伤其它存档 */
+await E("delSaveSlot(42001)");
+t("#2 按 id 删除不误伤同序列其它存档", E("getSaves()").length === 2 && E("getSaves()").every(x=>String(x.id)!=="42001"));
+E("var __now2 = 1000000; Date.now = ()=>__now2 += 1000;");
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
