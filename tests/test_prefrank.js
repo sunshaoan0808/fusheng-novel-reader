@@ -279,5 +279,31 @@ function foldEnv(storeInit, buildersOverride) {
   t("fold sanity：清空搜索恢复记忆态（story 收起）", !storyG.classList.contains("open") && storyG.hidden === false);
 }
 
+/* ===== 4. P2 flushTail 异常炸掉 rAF 补水链（先红后绿） ===== */
+{
+  const env = foldEnv(null, {
+    appearance: {
+      count: 2,
+      headHTML: () => '<div class="setcard" id="themecardsbox">命名主题</div>',
+      tailHTML: () => { throw new Error("corrupt-data boom"); },
+    },
+  });
+  let threw = false;
+  env.sb.settingsFoldRenderLazy(env.view, env.builders, { focus: null, preserveOpen: false });
+  try { env.pump(); } catch (e) { threw = true; }
+  t("P2：tail 补水坏 builder 不得把异常抛回调度链", !threw);
+  const g = env.view.querySelector('.settings-fold[data-fold="appearance"]');
+  const inner = g.querySelector(".settings-fold-panel-inner");
+  t("P2：坏 tail 后 head 卡片仍在（只丢尾部，页面不白）",
+    inner.children.some(c => c.id === "themecardsbox"));
+  let threw2 = false;
+  try { env.sb.settingsFoldEnsureGroup("appearance"); } catch (e) { threw2 = true; }
+  t("P2：重进 ensureGroup 不再招二次异常、也不死循环", !threw2);
+  const badge = g.querySelector(".settings-fold-count");
+  t("P2：异常后计数徽标与实挂内容同步（坏 tail 不再停在虚报的 2）", String(badge.textContent) === "1", badge.textContent);
+}
+
+/* ===== 沙箱 B 结束 ===== */
+
 console.log(`\nprefrank: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

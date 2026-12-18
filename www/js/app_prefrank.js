@@ -282,8 +282,12 @@ window.prefClearUI = async ()=>{
     var inner = group.querySelector(".settings-fold-panel-inner");
     group.__tailMounted = true;
     if(inner && typeof b.tailHTML === "function"){
-      var tail = b.tailHTML();
-      if(tail) inner.insertAdjacentHTML("beforeend", tail);
+      /* 坏 builder（数据源读 localStorage 可能炸）不得沿 rAF 链/兑底循环冒泡：
+       * 一个坏组只能丢自己的尾部，不能炸停其余组的补水。 */
+      try{
+        var tail = b.tailHTML();
+        if(tail) inner.insertAdjacentHTML("beforeend", tail);
+      }catch(e){ console.warn("[fusheng] flushTail", group.dataset && group.dataset.fold, e && e.message || e); }
     }
     try{ if(typeof b.initTail === "function") b.initTail(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     updateCountBadge(group);
