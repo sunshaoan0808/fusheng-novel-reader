@@ -148,5 +148,7 @@ t("音乐网关二维码登录不要求 token、登出仍要求 token", (() => {
     && !gw.includes("p.startsWith('/login')");
 })());
 
+t("音乐网关请求优先走 Android 原生网络桥", read("www/rp/netfetch.js").includes("/\\/__music(?:\\/|$)/.test") && bgm.includes("root.__apiFetch"));
+
 console.log(`bgm_wire: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
