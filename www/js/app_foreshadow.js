@@ -341,6 +341,12 @@ try{ cur = getHist(k); }catch(e){ rpToast("聊天记录读取失败，导入已�
 }
 const merged = cur.concat(p.entries);
 const saved = saveHist(k, merged);
+/* F5: saveHist 落盘失败(配额满等, ok=false)时磁盘仍是旧历史; 旧代码照样报「已导入」
+ * 并清 pending——重启后数据消失且无法重试。修后: 报失败、保留 pending 供清理后重试。 */
+if(saved && saved.ok === false){
+  rpToast("导入未能保存：聊天记录写入失败（存储空间可能已满），可清理后重试");
+  return;
+}
 /* 扩展数据透传: 覆盖模式连首行 chat_metadata 一起换(构画点线面间数据跟聊天走);
  * 追加模式保留当前聊天的, 只带走消息级 extra。 */
 if(mode === "replace"){

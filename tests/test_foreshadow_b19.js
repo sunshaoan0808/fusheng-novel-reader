@@ -291,6 +291,59 @@ async function main(){
   await new Promise(r=>setTimeout(r, 0));
   t("F3 合法复制行为不变", vmEval(c, "window.__copiedF3") === "甲", String(vmEval(c, "window.__copiedF3")));
 
+  /* ---------- 10. F5 导入落盘失败谎报成功 (2026-12 打磨) ----------
+   * 现象: doStChatImport 不看 saveHist 落盘结果。配额满写入失败(ok=false)时仍 toast
+   *       「已导入 N 条」并跳回聊天; 重启后导入内容消失(内存缓存与磁盘脱节),
+   *       且 STCHAT_PENDING 被清无法重试。
+   * 修后: ok=false 报失败不谎报、保留 pending 可重试; 成功路径不变。 */
+  vmEval(c, `window.__origLS = localStorage;
+    localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    STCHAT_PENDING = {parsed:{meta:{character_name:'林黛玉',user_name:'我'}}, entries:[
+      {role:'user',content:'导入一',ts:1769500000000},
+      {role:'assistant',content:'导入二',ts:1769500001000,speaker:'林黛玉'}], file:'x.jsonl'};
+    window.__toastsF5 = []; rpToast = function(m){ window.__toastsF5.push(String(m)); };`);
+  vmEval(c, `(function(){ var _ls = localStorage; localStorage = {
+      getItem: function(k){ return _ls.getItem(k); },
+      setItem: function(){ var e = new Error("quota"); e.code = 22; throw e; },
+      removeItem: function(k){ try{ _ls.removeItem(k); }catch(_){} },
+      key: function(i){ return _ls.key(i); } }; })();`);
+  vmEval(c, "doStChatImport();");
+  const f5Toasts = vmEval(c, "window.__toastsF5.join('|')");
+  t("F5 落盘失败不谎报「已导入」", f5Toasts.indexOf("已导入") < 0, f5Toasts);
+  t("F5 落盘失败有明确失败提示", f5Toasts.indexOf("导入未能保存") >= 0, f5Toasts);
+  t("F5 失败后保留待导入数据可重试", vmEval(c, "!!STCHAT_PENDING") === true);
+  vmEval(c, "localStorage = window.__origLS; window.__toastsF5 = [];");
+  vmEval(c, "doStChatImport();");
+  const f5Toasts2 = vmEval(c, "window.__toastsF5.join('|')");
+  t("F5 恢复可写后重试成功(4 条入库+报数准确)",
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 4 &&
+      f5Toasts2.indexOf("已导入 2 条") >= 0 && vmEval(c, "!!STCHAT_PENDING") === false,
+      f5Toasts2);
+
+  /* ---------- 11. F6 文件读取失败静默吞掉 (2026-12 打磨) ----------
+   * 现象: importStChat/importGouhua 的 FileReader 只挂 onload 不挂 onerror;
+   *       文件被移走/权限问题时读失败无任何反馈, 按钮点了像失灵。
+   * 修后: onerror 弹「文件读取失败」。 */
+  vmEval(c, `window.__toastsF6 = []; rpToast = function(m){ window.__toastsF6.push(String(m)); };
+    window.__FR = null;
+    FileReader = function(){ this.readAsText = function(){ window.__FR = this; }; };
+    window.__inpEl = null;
+    var _ce2 = document.createElement.bind(document);
+    document.createElement = function(tag){ var e = _ce2(tag);
+      if(tag === 'input'){ e.files = [{ name: 't.jsonl' }]; window.__inpEl = e; } return e; };`);
+  vmEval(c, "importStChat();");
+  t("F6 ST 导入给 FileReader 挂了 onerror", vmEval(c, "typeof window.__FR.onerror") === "function");
+  vmEval(c, "window.__FR.onerror && window.__FR.onerror();");
+  t("F6 ST 导入读失败有反馈", vmEval(c, "window.__toastsF6.join('|')").indexOf("文件读取失败") >= 0,
+      vmEval(c, "window.__toastsF6.join('|')"));
+  vmEval(c, `RP_GOUHUA = { parsePortable: function(){ return { ok: true, pkg: { version: 1 } }; },
+      summarize: function(){ return []; }, toLoreEntries: function(){ return []; }, toChatEntries: function(){ return []; } };
+    window.__toastsF6 = [];`);
+  vmEval(c, "importGouhua();");
+  vmEval(c, "window.__FR.onerror && window.__FR.onerror();");
+  t("F6 构画导入读失败有反馈", vmEval(c, "window.__toastsF6.join('|')").indexOf("文件读取失败") >= 0,
+      vmEval(c, "window.__toastsF6.join('|')"));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
