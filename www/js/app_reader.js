@@ -329,7 +329,8 @@ window.upShelfKeep = ()=>{
 };
 window.upShelfDistill = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
-  RP_ORIG.putUpload(p.title, p.text).catch(()=>{});
+  /* 蒸馏向导拿内存文本继续走,但原文落盘失败必须告知:失败了书架将读不到原著 */
+  RP_ORIG.putUpload(p.title, p.text).catch((e)=>rpToast("原文保存失败：" + (e.message || e)));
   window.__UP_PICK__ = null;
   window.__PENDING_UPLOAD__ = {title: p.title, text: p.text};
   setNav("distill");
@@ -345,5 +346,6 @@ window.upCardDistill = (id)=>{
 window.upCardDel = async (id, title)=>{
   if(!(await uiConfirm("删除原文", "删除《" + esc(title) + "》的原文？蒸馏包不受影响。", "删除"))) return;
   const __navTok = (typeof __navToken === "function") ? __navToken() : 0;
-  RP_ORIG.removeUpload(id).then(()=>{ if(typeof __navStale === "function" && __navStale(__navTok)) return; showRuns(); });
+  RP_ORIG.removeUpload(id).then(()=>{ if(typeof __navStale === "function" && __navStale(__navTok)) return; showRuns(); })
+    .catch((e)=>rpToast("删除失败：" + (e.message || e)));
 };
