@@ -1064,7 +1064,7 @@
     syncMiniBar();
     setNotice("已加入 " + tracks.length + " 首到队列");
   }
-  function playSingle(track){
+  async function playSingle(track){
     var B = getBgm();
     if(!B || !track) return;
     userTouch();
@@ -1075,7 +1075,42 @@
       if(st.queue[i].id === track.id){ idx = i; break; }
     }
     renderQueue();
-    runPlayer(function(){ return RP_BGM.playAt(idx); });
+    var res = await runPlayer(function(){ return RP_BGM.playAt(idx); });
+    if(res) return;
+    /* 手动点了 VIP/无版权曲：确认确实不可播后，用同名钢琴/纯音乐可播版本兜底。 */
+    var info = null;
+    try{ info = await RP_BGM.song(track.id); }catch(e){ info = null; }
+    if(!info || info.playable !== false) return;
+    var A = getAuto();
+    if(!A || typeof A.resolveSelection !== "function") return;
+    var probeFn = null;
+    if(typeof B.song === "function"){
+      probeFn = async function(tr){
+        try{ var sres = await B.song(tr && tr.id); return !!(sres && sres.playable); }
+        catch(e){ return false; }
+      };
+    }
+    var alt = null;
+    try{ alt = await A.resolveSelection({title: track.title, artist: track.artist}, {probeFn: probeFn}); }
+    catch(e){ alt = null; }
+    if(!alt || !alt.track || alt.track.id === track.id) return;
+    var altTrack = alt.track;
+    var st2 = B.addTrack(B.loadState(), altTrack);
+    B.saveState(st2);
+    var idx2 = -1;
+    for(var j = 0; j < st2.queue.length; j++){
+      if(st2.queue[j].id === altTrack.id){ idx2 = j; break; }
+    }
+    if(idx2 < 0) return;
+    renderQueue();
+    setErr("");
+    var res2 = await runPlayer(function(){ return RP_BGM.playAt(idx2); });
+    if(res2 && !res2.error){
+      ui.autoMsg = "";
+      setNotice("原曲不可播，已切换可播版本：" + (altTrack.title || "未命名"));
+      try{ renderNow(); }catch(e){}
+      syncMiniBar();
+    }
   }
 
   function onPanelClick(ev){

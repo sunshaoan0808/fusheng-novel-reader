@@ -141,6 +141,12 @@ t("style.css 含面板/遮罩/迷你条样式", [".bgm-overlay", ".bgm-scrim", "
 t("style.css 面板层级使用现有 z-index 变量", /\.bgm-overlay\{[^}]*z-index:var\(--z-modal\)/.test(style));
 t("入口按钮不新增内联插值 onclick（无 HTML 注入）", /onclick="openBgmPanel\(\)"/.test(charJs) && /onclick="openBgmPanel\(\)"/.test(settingsJs) && !/\$\{[^}]*onclick="openBgmPanel/.test(charJs + settingsJs));
 t("www/app.js 保持未改（不新增 bgm 逻辑，行数 <= 3000）", !/openBgmPanel|RP_BGM/.test(read("www/app.js")) && read("www/app.js").split("\n").length <= 3001);
+t("手动点不可播曲会搜索同名可播版本兜底", appBgm.includes("resolveSelection({title: track.title, artist: track.artist}") && appBgm.includes("原曲不可播，已切换可播版本") && appBgm.includes("info.playable !== false"));
+t("音乐网关二维码登录不要求 token、登出仍要求 token", (() => {
+  const gw = read("deploy/music-gateway/server.js");
+  return gw.includes("const protectedWrite = p === '/logout' || (p === '/account' && q.get('refresh') === '1');")
+    && !gw.includes("p.startsWith('/login')");
+})());
 
 console.log(`bgm_wire: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

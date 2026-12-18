@@ -48,5 +48,6 @@ location ^~ /__music/ {
 - `GET /lyrics?id=`
 - `GET /account`；`POST /login/qr`；`POST /login/check`；`POST /logout`
 
-公开读取接口游客可用（按 IP 限流 180 次/分）；登录/登出/account refresh 需要
+公开读取接口游客可用（按 IP 限流 180 次/分）；二维码登录（`/login/qr`、`/login/check`）
+可无 token 调用，方便 App 直接扫码；登出/account refresh 仍需
 `X-FS-Music-Token` 头（值在服务器 `/opt/music-gateway/music.env`）。App 面板设置里可填 token。

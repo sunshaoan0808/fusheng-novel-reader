@@ -197,8 +197,10 @@ async function handle(req, res, url) {
     return send(res, ready ? 200 : 503, { ok: true, ready, version: VERSION, auth: !!TOKEN, login: !!(await loadSession()).cookie });
   }
 
-  // Token: public read by default; login/logout/account refresh require token if configured.
-  const protectedWrite = p.startsWith('/login') || p === '/logout' || (p === '/account' && q.get('refresh') === '1');
+  // Token: public read by default; logout/account refresh require token if configured.
+  // QR login stays available without the token: the music app ships without a backend
+  // secret, and QR login only stores the NetEase cookie server-side (never returned).
+  const protectedWrite = p === '/logout' || (p === '/account' && q.get('refresh') === '1');
   if (REQUIRE_AUTH && !hasAuth(req)) return fail(res, 401, 'UNAUTHORIZED', '需要音乐网关 token');
   if (protectedWrite && !hasAuth(req)) return fail(res, 401, 'UNAUTHORIZED', '登录操作需要音乐网关 token');
 
