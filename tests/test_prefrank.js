@@ -303,6 +303,47 @@ function foldEnv(storeInit, buildersOverride) {
   t("P2：异常后计数徽标与实挂内容同步（坏 tail 不再停在虚报的 2）", String(badge.textContent) === "1", badge.textContent);
 }
 
+/* ===== 5. P3 materializeGroup 全量/head 抛错炸掉兑底链（先红后绿） ===== */
+{
+  // 5a. 深链 fallback 循环：坏组不得炸停后面好组的落点
+  const env = foldEnv(null, {
+    story: { count: 1, html: () => { throw new Error("story boom"); } },
+    data: { count: 1, html: () => '<div class="setcard" id="data_sto">本机存储 <input id="dyn_target">定制卡</div>' },
+  });
+  env.sb.settingsFoldRenderLazy(env.view, env.builders, { focus: null, preserveOpen: false });
+  let threw = false, card = null;
+  try { card = env.sb.settingsFoldFocusCard("dyn_target"); } catch (e) { threw = true; }
+  t("P3a：深链兑底循环过得了坏组", !threw && !!card && card.id === "data_sto", { threw, id: card && card.id });
+}
+{
+  // 5b. 搜索未落索引的兑底补水：坏组后的剩余组仍要被处理（不被永久隐藏）
+  const env = foldEnv(null, {
+    story: { count: 1, html: () => { throw new Error("story boom"); } },
+    daily: { count: 1, html: () => '<div class="setcard" id="daily_ck">每日签到 凤眼虫</div>' },
+  });
+  env.sb.settingsFoldRenderLazy(env.view, env.builders, { focus: null, preserveOpen: false });
+  let threw = false;
+  try { env.sb.settingsFoldFilter("凤眼虫"); } catch (e) { threw = true; }
+  const dailyG = env.view.querySelector('.settings-fold[data-fold="daily"]');
+  t("P3b：搜索兑底补水链不被坏组炸停，命中组照常展开可见",
+    !threw && !dailyG.hidden && dailyG.classList.contains("open"),
+    { threw, hidden: dailyG.hidden, open: dailyG.classList.contains("open") });
+}
+{
+  // 5c. 首屏 headHTML 抛错：renderLazy 必须跑完全程，不能白屏
+  const env = foldEnv(null, {
+    appearance: {
+      count: 2,
+      headHTML: () => { throw new Error("head boom"); },
+      tailHTML: () => '<div class="setcard" id="fontcardsbox">字号</div>',
+    },
+  });
+  let threw = false;
+  try { env.sb.settingsFoldRenderLazy(env.view, env.builders, { focus: null, preserveOpen: false }); } catch (e) { threw = true; }
+  t("P3c：head 坏组不炸整个 renderLazy，6 组壳仍在", !threw && env.view.querySelectorAll(".settings-fold").length === 6,
+    { threw, n: env.view.querySelectorAll(".settings-fold").length });
+}
+
 /* ===== 沙箱 B 结束 ===== */
 
 console.log(`\nprefrank: ${pass} pass, ${fail} fail`);

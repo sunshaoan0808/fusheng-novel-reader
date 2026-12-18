@@ -305,7 +305,8 @@ window.prefClearUI = async ()=>{
     if(!inner) return;
     group.__mounted = true;
     if(opts.deferTail && typeof b.headHTML === "function" && typeof b.tailHTML === "function"){
-      inner.innerHTML = b.headHTML() || "";
+      try{ inner.innerHTML = b.headHTML() || ""; }
+      catch(e){ console.warn("[fusheng] head", group.dataset && group.dataset.fold, e && e.message || e); }
       group.__tailMounted = false;
       try{ if(typeof b.initHead === "function") b.initHead(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
       var gen = group.__lazyGen;
@@ -320,7 +321,8 @@ window.prefClearUI = async ()=>{
       }
       return;
     }
-    inner.innerHTML = typeof b.html === "function" ? (b.html() || "") : "";
+    try{ inner.innerHTML = typeof b.html === "function" ? (b.html() || "") : ""; }
+    catch(e){ console.warn("[fusheng] html", group.dataset && group.dataset.fold, e && e.message || e); }
     group.__tailMounted = true;
     try{ if(typeof b.init === "function") b.init(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     updateCountBadge(group);
