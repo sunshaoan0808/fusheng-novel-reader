@@ -277,6 +277,24 @@ E2(`document.querySelector(".novel").innerHTML="<div>原文戊</div>"`);
 E2(`novelPolish()`); await tick();
 E2(`__NREJ(new Error("net2"))`); await tick();
 t("F3 仍在记忆小说页时失败照常恢复原页(防过度收敛)", TITLE().indexOf("记忆小说")>=0);
+
+/* ---- G(P9): 两章并发改写, 各自持整本快照, 成功分支整本 saveNovel 覆盖 → 后完成者抹掉先完成章节的正文(lost update) ---- */
+E2(`RP_MEM.save("r10","雪雁",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`saveHist("nd_chat_r10_雪雁",[{role:"user",content:"聊"}])`);
+E2(`RP_NOVEL.saveNovel("nd_chat_r10_雪雁",{title:"雁书",charName:"雪雁",chapters:[{title:"一",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED},{title:"二",overview:"o",content:"",status:RP_NOVEL.ST_PLANNED}]})`);
+E2(`window.__G={}; RP_NOVEL.rewriteChapter=function(novel,i){ return new Promise(function(res,rej){ window.__G["f"+i]=function(){ novel.chapters[i].content="正文"+i; novel.chapters[i].status=RP_NOVEL.ST_DONE; res(); }; }); }`);
+E2(`openAlbum("r10","雪雁", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`showNovel3()`);
+E2(`novelRewriteDo(0)`);
+E2(`novelRewriteDo(1)`); /* 两章同时在途 */
+t("G0 前置: 两个改写 Promise 均在途", E2("typeof __G.f0")==="function" && E2("typeof __G.f1")==="function");
+E2(`__G.f0()`); await tick();
+E2(`__G.f1()`); await tick();
+t("G1 先完成章节的正文不被后完成者整本覆盖抹掉",
+E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[0]||{}).content`) === "正文0" &&
+E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_DONE`));
+t("G2 后完成章节的正文照常落盘",
+E2(`((RP_NOVEL.getNovel("nd_chat_r10_雪雁")||{}).chapters[1]||{}).content`) === "正文1");
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{

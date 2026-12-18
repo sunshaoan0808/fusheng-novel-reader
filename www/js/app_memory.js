@@ -595,7 +595,12 @@ renderNovel3();
 try{
 await RP_NOVEL.rewriteChapter(novel, i, instruction, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); });
-RP_NOVEL.saveNovel(cid, novel);
+/* P9 修复(polish/memory-qwen): getNovel 每次从存储解析独立副本, 两章并发改写各持整本快照;
+ * 整本 saveNovel 会把后完成者眼里的陈旧其他章写回去, 抹掉先完成章节的正文(lost update)。
+ * 落盘前重取最新文档、只合并第 i 章(与失败回滚同模式); 取不到(被删)才退回整本直存 */
+const cur3 = RP_NOVEL.getNovel(cid);
+if(cur3 && Array.isArray(cur3.chapters) && cur3.chapters[i]) cur3.chapters[i] = novel.chapters[i];
+RP_NOVEL.saveNovel(cid, cur3 || novel);
 rpToast(`第 ${i + 1} 章正文已生成`);
 }catch(e){
 const nv3 = RP_NOVEL.getNovel(cid);
