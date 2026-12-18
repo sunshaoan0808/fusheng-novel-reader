@@ -137,7 +137,15 @@ window.plotSave = ()=>{
 const g = $("#p_outline").value.trim();
 const pg = getPlot()||{};
 pg.outline = g; pg.updatedAt = Date.now();
-savePlot(pg); plotGoBack();
+savePlot(pg);
+/* C4(chapter-polish 2026-12-18): 真 savePlot(app_plotline.js:10)吞异常只 toast、无返回值,
+   旧版配额满/存储被禁时仍无条件 plotGoBack——编辑页随 showChat 重建,
+   用户刚写的大纲连同 textarea 一起销毁。写后回读校验: outline 与输入不符就留在
+   编辑页(草稿保住, savePlot 已报失败); 回读本身也纳入守卫 */
+let ok = false;
+try{ const chk = getPlot(); ok = !!chk && String(chk.outline) === g; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!ok) return;
+plotGoBack();
 };
 window.plotRestore = ()=>{
 const pg = getPlot()||{};
@@ -230,8 +238,12 @@ const povStoreKey = ()=> `nd_pov_${CHAT.runId}_${CHAT.mode==="group"?"__group":C
 function loadPov(){
 let o = {};
 try{ o = JSON.parse(localStorage.getItem(povStoreKey())) || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-CHAT.pov = o.pov || "player";
-CHAT.person = o.person || "second";
+/* C6(chapter-polish 2026-12-18): 旧版把存储里的非法字段直接透传——app_plotline.js:310/327/1172
+   用 `CHAT.pov || "player"` 兼容空缺但兼容不了垃圾值,未知视角/人称原样进 prompt;
+   且设置页两排 chip 全不亮,用户看着"没选"实际存着坏值(状态不一致)。
+   白名单归一:非法回落默认,与缺键时的默认语义完全一致,合法值行为不变 */
+CHAT.pov = POVS.some(p=>p.id===o.pov) ? o.pov : "player";
+CHAT.person = PERSONS.some(p=>p.id===o.person) ? o.person : "second";
 }
 function savePov(){
 try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player", person: CHAT.person||"second"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
