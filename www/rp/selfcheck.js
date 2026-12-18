@@ -86,6 +86,8 @@
 
   function createPreset(name, kind, questions, opts){
     if(name && typeof name === "object") return normalizePreset(name);
+    if(Array.isArray(kind) && questions === undefined){ questions = kind; kind = "general"; }
+    if(typeof opts === "string") opts = {characterKey: opts};
     opts = opts || {};
     return normalizePreset({
       id: opts.id,
@@ -270,6 +272,7 @@
     }
     if(openPos >= 0) return {text: s, removed: 0, error: "unclosed-rp-check"};
     if(!ranges.length) return {text: s, removed: 0, error: "missing-rp-check"};
+    /* 多个完整闭合块：全部删除；只切掉块本身，块外正文与空白原样保留。 */
     var out = "";
     var last = 0;
     for(var r = 0; r < ranges.length; r++){
