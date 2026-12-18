@@ -148,14 +148,46 @@ body:has(.chx) #topbar{ display:none; }
 .chx-tags{ display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
 .chx-tag{ font-size:calc(12px * var(--fs)); color:var(--hero-ink); padding:6px 12px; border-radius:999px;
   border:1px solid var(--gold-a30); background:rgba(18,16,13,.45); }
+/* Top10 #5: 宣纸等浅色主题角色头图消除黑→米白脏雾带，改为暗托底+圆角卡收口；同时收敛宣纸卡片右上茶渍光晕 */
+html[data-light="1"] .chx{
+  border-radius:0 0 22px 22px;
+  box-shadow:0 8px 24px rgba(122,100,52,.14);
+}
+html[data-light="1"] .chx-fade{
+  background:linear-gradient(180deg,
+    rgba(18,16,13,.48) 0%, rgba(18,16,13,0) 22%, rgba(18,16,13,0) 40%,
+    rgba(18,16,13,.66) 68%, rgba(18,16,13,.88) 100%);
+}
+html[data-light="1"] .chx-tag{
+  background:rgba(20,17,13,.56);
+  border-color:rgba(242,221,171,.34);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+html[data-light="1"] .hubtile{
+  background:linear-gradient(180deg, var(--card), var(--card2));
+}
 .char-badges{ display:flex; flex-wrap:wrap; gap:6px; margin:0 0 10px; }
 .card.statfold > summary .kv{ margin:0 0 0 8px; font-family:inherit; }
 .card.statfold .stat-line{ text-align:left; }
-/* 「开始对话」常驻：钉在底栏之上（原 sticky 版被底栏压住一截），页面底部让出同等高度 */
-.ctadock{ position:fixed; left:50%; transform:translateX(-50%); width:100%; max-width:640px;
-  bottom:var(--nav-h); margin:0; z-index:var(--z-nav); padding:8px 16px 10px; }
-body:has(.ctadock) #view{ padding-bottom:calc(var(--nav-h) + 86px); }
+/* 「开始对话」常驻：钉在底栏之上，顶部羽化+底部实底消除底层文字透字与双顶线，去 fixed+transform 偏移（Top10 #6） */
+.ctadock{
+  position:fixed; left:0; right:0; margin:0 auto; transform:none;
+  width:100%; max-width:640px; bottom:var(--nav-h); z-index:var(--z-nav);
+  padding:16px 16px 10px; border-top:0;
+  backdrop-filter:none; -webkit-backdrop-filter:none;
+  background:linear-gradient(180deg,
+    color-mix(in srgb, var(--bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 96%, transparent) 34%,
+    var(--bg) 100%);
+}
+body:has(.ctadock) #view{ padding-bottom:calc(var(--nav-h) + 92px); }
 body:has(.ctadock) #asst_fab{ bottom:calc(var(--nav-h) + 86px); }
+/* Top10 #6: 底栏背板提高遮罩不透明度与模糊并扩充滚动区底留白，消除我的/长页底栏透字 */
+#mainnav{
+  background:color-mix(in srgb, var(--bg) 95%, transparent);
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+}
+#view{ padding-bottom:calc(var(--nav-h) + 84px); }
 
 /* ===== 3. 书架：继续上次 / 最近聊过 / 结识进度 / 空态 ===== */
 .resume{ position:relative; display:flex; align-items:center; gap:12px; width:100%; min-height:96px; margin:2px 0 6px;

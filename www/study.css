@@ -886,6 +886,10 @@ body.studyreviewmode #view > .back{ position:sticky; top:0; z-index:2; }
   background:radial-gradient(120% 140% at 100% 0%, var(--gold-a12) 0%, transparent 45%), var(--card);
   box-shadow:var(--shadow);
 }
+html[data-light="1"] .study-hero,
+html[data-light="1"] .study-dash-topic{
+  background:linear-gradient(180deg, var(--card), var(--card2));
+}
 .study-hero-by{ font-size:calc(12.5px * var(--fs)); color:var(--gold); }
 .study-hero-line{
   font-family:var(--serif); font-size:calc(19px * var(--fs)); line-height:1.5;
