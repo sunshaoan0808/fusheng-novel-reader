@@ -109,3 +109,5 @@ HK VPS 10.7.0.3  openresty → music-gateway (Docker/Node 22, 127.0.0.1:8795)
 - 鉴权：游客读取接口公开限流；扫码登录需在面板设置填 `X-FS-Music-Token`（值只存服务器 `/opt/music-gateway/music.env` 600；不写入 App/仓库）
 - 服务端源码归档：`deploy/music-gateway/`
 - 未做：P2 兜底 CC0 曲库、MediaSession、扫码登录真机验证、锁屏后台播放
+- P2 自适应（2026-12-18）：`RP_BGM_AUTO` 隐藏块 `<!-- <fsbgm-data>{"title","artist"}</fsbgm-data> -->`；prompt 增 `bgm_auto` 段（默认自动配乐开）；wiring 剥离并返回 bgmChoice；chat 派发 `fs:bgm-choice`；app 搜索匹配→自动入队播放；手动操作加 chat 级 manual lock 并可在面板恢复自动；自动播放被拦时迷你条显示角色选曲可点击播；未找到不切歌不打断
+- 验收：`test_bgm_auto` 71 pass、`test_bgm_auto_wire` 64 pass、`npm test` 493/493；HEAD `4e37101`
