@@ -432,12 +432,18 @@ if(await uiConfirm("重新规划", "重新规划会清空现有章节，继续�
 window.novelDelConfirm = async ()=>{
 if(await uiConfirm("删除小说", "删除这本小说？", "删除")){ RP_NOVEL.delNovel(novelChatId()); renderNovel3(); }
 };
+/* P7 修复(polish/memory-qwen): 无在途守卫——润色期间「润色」按钮仍在(.novel 外)，
+ * 再点会把「AI 正在润色…」占位文本当素材发出去，原稿素材永久丢失+双请求竞态 */
+let __npBusy = false;
 window.novelPolish = async ()=>{
+if(__npBusy){ rpToast("正在润色中，请稍候"); return; }
 const el = document.querySelector(".novel");
 if(!el || !el.innerText.trim()){ rpToast("没有可润色的内容"); return; }
 const cfg = getCfg();
 if(!cfg.base || !cfg.key){ llmNeedCfg("summary"); return; }
 if(!(await uiConfirm("全文润色", "把全文发给大模型按所选风格润色一遍？", "润色"))) return;
+if(__npBusy){ rpToast("正在润色中，请稍候"); return; }
+__npBusy = true;
 const style = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.getNovelStyle() : "plain";
 const styleName = (typeof RP_APPEAR!=="undefined") ? RP_APPEAR.MEMNOVEL_STYLES[style].name : "";
 const material = el.innerText || "";
@@ -452,7 +458,8 @@ el.innerHTML = paras.map(p=>`<div class="nov-p">${esc(p.trim())}</div>`).join(""
 }else{
 rpToast("润色失败，保留原文"); memoryNovel();
 }
-}catch(e){ rpToast("润色失败："+e.message); memoryNovel(); }
+}catch(e){ rpToast("润色失败："+e.message); memoryNovel();
+}finally{ __npBusy = false; }
 };
 window.exportNovel = ()=>{
 const el = document.querySelector(".novel");

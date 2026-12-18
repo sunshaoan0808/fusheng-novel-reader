@@ -78,6 +78,9 @@ t("parseState updates facts", next.short.find(m=>m.id===1).fact === "a2");
 const main = async ()=>{
 function mkEl(){
 return {innerHTML: "", textContent: "", value: "", checked: false, tagName: "", scrollTop: 0,
+ get innerText(){ /* P7 夹具: 真 DOM 里 innerText 反映 innerHTML 渲染文本(去标签); novelPolish 用它取素材、用占位写回它, 没有这个 getter 双跑污染链在夹具里无法成立 */
+  return String(this.innerHTML).replace(/<[^>]*>/g, "")
+   .replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); },
 classList: {add(){}, remove(){}, toggle(){}, contains(){ return false; }},
 style: {}, dataset: {},
 querySelector(){ return null; }, querySelectorAll(){ return []; },
@@ -118,6 +121,7 @@ vm.createContext(ctx2);
 for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
 "rp/memory.js", "rp/tasks.js", "rp/cardwriter.js", "rp/ooc.js", "rp/chat.js",
 "rp/group.js", "rp/traverse.js", "rp/escutil.js", "rp/novel.js", "rp/aifill.js",
+"rp/appearance.js",
 ...APP_FILES(WWW)]){
 vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx2, {filename: f});
 }
@@ -234,6 +238,24 @@ t("D5 失败回滚只碰发起书(迎春章回 planned)",
 E2(`((RP_NOVEL.getNovel("nd_chat_r7_迎春")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_PLANNED`));
 t("D6 失败回滚不动他书(惜春仍 writing)",
 E2(`((RP_NOVEL.getNovel("nd_chat_r8_惜春")||{}).chapters[0]||{}).status`) === E2(`RP_NOVEL.ST_WRITING`));
+
+/* ---- E(P7): novelPolish 无在途守卫——润色等待期再点, 把「AI 正在润色…」占位文本当素材发出去, 原稿丢失 ---- */
+E2(`window.__NP=[]; window.uiConfirm=async function(){ return true; };`);
+E2(`RP_NET.complete=function(c,ms,t){ window.__NP.push(String(ms[0].content)); return new Promise(function(res,rej){ window.__NRES=res; window.__NREJ=rej; }); }`);
+E2(`RP_MEM.save("r9","紫鹃",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`openAlbum("r9","紫鹃", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`);
+E2(`memoryNovel()`);
+E2(`document.querySelector(".novel").innerHTML="<div>原文甲段落</div>"`);
+E2(`novelPolish()`);
+await tick();
+t("E0 前置: 首次润色请求带的是原稿素材", E2(`__NP.length`)===1 && E2(`__NP[0].indexOf("原文甲段落")`)>=0);
+E2(`novelPolish()`); /* 等待期间再点一次(按钮在 .novel 外, 未被占位替换掉) */
+await tick();
+t("E1 润色在途时不发第二次请求", E2(`__NP.length`)===1);
+t("E2 不把「AI 正在润色」占位文本当素材发送", E2(`__NP.every(function(p){return p.indexOf("AI 正在")<0;})`)===true);
+E2(`__NRES("润色后甲段")`); await tick();
+E2(`novelPolish()`); await tick();
+t("E3 完成后可再次发起润色(busy 已清除)", E2(`__NP.length`)===2);
 };
 main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
 .then(()=>{
