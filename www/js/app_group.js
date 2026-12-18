@@ -226,7 +226,7 @@ const list = active ? cs.filter(c=>charTagsOf(c.runId, c.name).indexOf(active) >
 const _impCnt = (allChars() || []).filter(c => c.runId === "imported").length;
 const groupEntry = _impCnt >= 2
   ? `<div class="btnrow" style="margin-bottom:10px"><button class="btn ghost" onclick="importedGroupPicker()">${icon("users")} 与其它导入卡组队 · ${_impCnt} 张</button></div>`
-  : "";
+  : (_impCnt === 1 ? `<div class="hint hint-tight" style="margin:0 0 10px">导入卡还不满 2 张，暂时组不了群（再导入 1 张就能开）。</div>` : "");
 view.innerHTML = keyBanner + dailyStripHTML() + groupEntry +
 (recent.length ? railHTML(`${icon("clock",15)} 最近玩过`, recent) : "")
 + (favs.length ? railHTML(`${icon("star",15)} 我的收藏`, favs) : "")
