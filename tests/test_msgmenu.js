@@ -125,6 +125,44 @@ t("群聊pin不写记忆", store["nd_mem2_r1_null"] === before);
 vm.runInContext("msgSheet(false)", ctx);
 t("关闭sheet后压暗状态回到 chat", ctx.document.body.dataset.dimstate === "chat");
 
+// ---- M1: 越界 idx / 坏历史不应残留压暗 ----
+vm.runInContext(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[], narrMode:false, asSpeaker:null}`, ctx);
+vm.runInContext("msgSheet(true, 999)", ctx);
+t("M1 越界idx不残留压暗", ctx.document.body.dataset.dimstate !== "sheet");
+
+// ---- M2: sheet 没开成时不得烧掉一次性 Pin 教育标记 ----
+delete store["nd_pin_edu_v1"];
+vm.runInContext("msgMenu(999)", ctx);
+t("M2 坏idx不烧Pin教育标记", vm.runInContext("RP_MEM.pinEduSeen()", ctx) === false);
+
+// ---- M3: 记忆 short 为非数组坏数据时 Pin 不得崩、不得覆盖原数据、不得谎报成功 ----
+const BROKEN = JSON.stringify({short: "broken-entry"});
+store["nd_mem2_r1_林黛玉"] = BROKEN;
+const m3ToastsBefore = toasts.length;
+let m3threw = false;
+try{ vm.runInContext("pinChatMsg(1)", ctx); }catch(e){ m3threw = true; }
+t("M3 坏short Pin不抛异常", !m3threw);
+t("M3 坏short不被Pin覆盖", store["nd_mem2_r1_林黛玉"] === BROKEN);
+t("M3 坏short不谎报Pin成功", !toasts.slice(m3ToastsBefore).some(s => s.indexOf("已 Pin") >= 0));
+
+// ---- M4: 记忆落盘失败(配额)时不得谎报成功/解锁成就 ----
+delete store["nd_mem2_r1_林黛玉"]; /* 干净记忆态 */
+try{ delete idReg["msgsheet"]; delete idReg["msgscrim"]; }catch(e){}
+vm.runInContext("window.__achvLog=[]; window.__nudgeLog=[]; achvUnlock=(id)=>{window.__achvLog.push(id);}; pinNudge=(a)=>{window.__nudgeLog.push(a);}", ctx);
+const origSetItem = localStorage.setItem;
+localStorage.setItem = (k, v) => {
+if(k === "nd_mem2_r1_林黛玉"){ const e = new Error("quota"); e.code = 22; e.name = "QuotaExceededError"; throw e; }
+origSetItem(k, v);
+};
+const m4ToastsBefore = toasts.length;
+vm.runInContext("pinChatMsg(1)", ctx);
+localStorage.setItem = origSetItem;
+const m4Toasts = toasts.slice(m4ToastsBefore);
+t("M4 配额失败不谎报Pin成功", !m4Toasts.some(s => s.indexOf("已 Pin") >= 0));
+t("M4 配额失败有明确提示", m4Toasts.length >= 1);
+t("M4 配额失败不解锁成就", (ctx.__achvLog || []).indexOf("pin_1") < 0);
+t("M4 配额失败不触发nudge", (ctx.__nudgeLog || []).length === 0);
+
 // ---- renderChat 模板带长按绑定 ----
 const src = __appSource(WWW);
 t("模板有oncontextmenu", src.indexOf("oncontextmenu=\"event.preventDefault();msgMenu(${jq(idx)})") >= 0); /* P0-1: 已改 jq() 转义 */

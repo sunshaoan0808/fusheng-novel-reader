@@ -27,6 +27,14 @@ if(bub && ("orig" in bub.dataset)) bub.innerHTML = bub.dataset.orig;
 /* ============ P0-3 长按消息统一操作菜单 (对标 C.AI 长按菜单) ============ */
 window.pinChatMsg = (idx)=>{
 if(CHAT.mode !== "single") return;
+/* M3: 记忆数据坏形态（short 非数组）时 canPinChatMsg 会在 memory.js 里 forEach 抛错——
+ * 本模块先守卫：不崩、不谎报，也不覆盖原坏数据（留待记忆面板自行处理） */
+const stGuard = RP_MEM.get(CHAT.runId, CHAT.name);
+if(stGuard && stGuard.short != null && !Array.isArray(stGuard.short)){
+msgSheet(false);
+rpToast("Pin 失败：记忆数据异常");
+return;
+}
 /* Tier2 #5: Pin 上限 5 条 (C.AI "Pin up to 5 messages") */
 if(!RP_MEM.canPinChatMsg(CHAT.runId, CHAT.name)){ msgSheet(false); rpToast(RP_MEM.msgPinLimitMsg()); return; }
 const h = getHistSafe(chatHistKey());
@@ -40,8 +48,13 @@ st.short.push({id: nid, time: "手动置顶", ts: Date.now(),
 fact: (who + "：" + String(m.content).replace(/<[^>]*>/g, "").slice(0, 120)),
 view: "", pin: true});
 st.updatedAt = Date.now();
-RP_MEM.save(CHAT.runId, CHAT.name, st);
+/* M4: RP_MEM.save 返回 false = 配额满且瘦身重试仍败，绝不谎报成功/解锁成就 */
+const pinnedOk = RP_MEM.save(CHAT.runId, CHAT.name, st);
 msgSheet(false);
+if(!pinnedOk){
+rpToast("Pin 失败：存储空间不足，记忆未保存");
+return;
+}
 achvUnlock("pin_1");
 pinNudge(CHAT.runId, CHAT.name);
 rpToast("已 Pin 为长期记忆 📌");
@@ -55,6 +68,8 @@ _pressT = setTimeout(()=>{ _pressFired = true; msgMenu(idx); }, 550);
 window.msgPressEnd = ()=>{ if(_pressT){ clearTimeout(_pressT); _pressT = null; } };
 window.msgMenu = (idx)=>{
 msgPressEnd();
+/* M2: 先验消息存在再弹菜单；弹不成就不烧一次性 Pin 教育标记 */
+if(!getHistSafe(chatHistKey())[idx]) return;
 msgSheet(true, idx);
 /* Tier2 #5: 首次长按弹一次教育气泡 (C.AI "To pin a memory, press and hold any chat message...") */
 try{
@@ -73,7 +88,7 @@ setTimeout(()=>{ if(b.parentNode) b.remove(); }, 8000);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.msgSheet = (on, idx)=>{
-DimState.set(on ? "sheet" : "chat"); /* L2: 菜单打开时压暗背景 */
+DimState.set(on ? "sheet" : "chat"); /* L2: 菜单打开时压暗背景; M1: 消息不存在时下方回滚 */
 let sh = document.getElementById("msgsheet");
 let sc = document.getElementById("msgscrim");
 if(!on){
@@ -82,7 +97,8 @@ if(sc) closeAnimated(sc, "on");
 return;
 }
 const h = getHistSafe(chatHistKey());
-const m = h[idx]; if(!m) return;
+const m = h[idx];
+if(!m){ DimState.set("chat"); return; } /* M1: 坏 idx/坏历史不留永久压暗 */
 if(!sh){
 sc = document.createElement("div");
 sc.id = "msgscrim"; sc.className = "scrim msscrim";
