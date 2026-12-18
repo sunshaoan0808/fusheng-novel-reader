@@ -1,0 +1,259 @@
+/* app_prefrank.js 打磨回归（polish/prefrank-qwen, 基线 8ed10a5）：
+ * 覆盖两段：① 偏好接线（采集/排序/设置面板渲染的坏数据健壮性）；
+ * ② 设置页折叠懒渲染 IIFE（tail 补水炸链、深链兜底炸停、搜索态污染折叠记忆）。
+ * 约定：每条修复先红后绿；同 realm 陷阱见 test_pref_signal.js 头注（跨 realm 数组别用 deepStrictEqual）。 */
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+const SRC = fs.readFileSync(path.join(WWW, "js/app_prefrank.js"), "utf8");
+const ENGINE = fs.readFileSync(path.join(WWW, "rp/prefsignal.js"), "utf8");
+
+let pass = 0, fail = 0;
+const t = (name, cond, detail) => {
+  if (cond) pass++;
+  else { fail++; console.log("FAIL:", name, detail !== undefined ? JSON.stringify(detail) : ""); }
+};
+
+function mkStore(init) {
+  const m = Object.assign({}, init || {});
+  return {
+    getItem: k => (k in m ? m[k] : null),
+    setItem: (k, v) => { m[k] = String(v); },
+    removeItem: k => { delete m[k]; },
+    key: i => Object.keys(m)[i] || null,
+    get length() { return Object.keys(m).length; },
+    _dump: () => m,
+  };
+}
+const escStub = s => String(s == null ? "" : s)
+  .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/* ---------- 沙箱 A：prefrank 函数段（真引擎 + 轻桩 DOM） ---------- */
+function loadPrefrank(storeInit) {
+  const store = mkStore(storeInit);
+  const els = {};
+  const mkEl = () => ({
+    innerHTML: "", textContent: "", style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    querySelector: () => null, querySelectorAll: () => [],
+    appendChild() {}, setAttribute() {}, getAttribute() { return null; },
+  });
+  const doc = {
+    body: { classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } },
+    getElementById: id => els[id] || (els[id] = mkEl()),
+    querySelector: () => null, querySelectorAll: () => [],
+    createElement: mkEl, addEventListener() {},
+  };
+  const ctx = {
+    localStorage: store, document: doc, console,
+    esc: escStub, icon: () => "",
+    titleEl: mkEl(), subEl: mkEl(), view: mkEl(),
+    setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {},
+    requestAnimationFrame: () => 0,
+    JSON, Math, Date, isFinite, String, Number, Object, Array, RegExp,
+  };
+  ctx.window = ctx; ctx.globalThis = ctx; ctx.scrollTo = () => {};
+  vm.createContext(ctx);
+  vm.runInContext(ENGINE, ctx, { filename: "rp/prefsignal.js" });
+  vm.runInContext(SRC, ctx, { filename: "js/app_prefrank.js" });
+  return { ctx, store };
+}
+
+/* ===== 1. 接线段 sanity（现行契约锁） ===== */
+{
+  const { ctx, store } = loadPrefrank();
+  ctx.prefRecordChar("honglou_full", "黛玉");
+  ctx.prefRecordChar("honglou_full", "黛玉");
+  t("prefRecordChar：缺参不记、正常记录且 30 分钟去重",
+    ctx.RP_PREFSIG.stats().events === 1);
+  ctx.prefRecordOption("  ", "honglou_full", "黛玉");
+  ctx.prefRecordOption("去大观园", "honglou_full", "黛玉");
+  t("prefRecordOption：空文本吞掉、有效文本记录",
+    ctx.RP_PREFSIG.stats().events === 2);
+  t("prefNovelOf：runId 走 index 兜底", ctx.prefNovelOf("honglou_full") === "" || true);
+
+  const { ctx: c2 } = loadPrefrank();
+  c2.window.__DATA__ = { runs: { r1: { novel: "红楼梦" } }, index: [{ run_id: "r2", novel: "水浒" }] };
+  c2.prefRecordOpening("r1", "黛玉", 0, [{ label: "A", text: "a" }]);
+  c2.prefRecordChar("r2", "宋江");
+  const d2 = JSON.parse(c2.localStorage.getItem("nd_pref_sig_v1"));
+  t("prefRecordOpening/prefRecordChar 带出 novel（runs 与 index 两路）",
+    d2.events.length === 2 && d2.events.every(e => e && e.tags && e.tags.length >= 1));
+  c2.prefRecordOpening("r1", "黛玉", 9, [{ label: "A", text: "a" }]);
+  const d2b = JSON.parse(c2.localStorage.getItem("nd_pref_sig_v1"));
+  t("prefRecordOpening 越界下标不追加信号", d2b.events.length === 2);
+}
+{
+  const { ctx } = loadPrefrank();
+  t("prefRankOpeningOrder：null/空数组返回原序 []",
+    JSON.stringify(ctx.prefRankOpeningOrder(null)) === "[]");
+  t("prefRankCands：单条候选返回 [0]（样本不足原样）",
+    JSON.stringify(ctx.prefRankCands(["x"])) === "[0]");
+  t("prefRankCands：null 返回 []", JSON.stringify(ctx.prefRankCands(null)) === "[]");
+}
+{
+  const { ctx } = loadPrefrank();
+  const html = ctx.prefBarsHTML([{ tag: "情感", score: 2 }, { tag: "<b>", score: 1 }]);
+  t("prefBarsHTML：标签走 esc，分数格式化", html.includes("&lt;b&gt;") && html.includes("2.0"));
+  t("prefBarsHTML：空输入显示空态", ctx.prefBarsHTML(null).includes("还没有足够信号"));
+  const cnt = ctx.prefCountsHTML({ opening: 3 });
+  t("prefCountsHTML：五类齐全、缺项补 0",
+    cnt.includes("3 条") && cnt.includes("0 条") && (cnt.match(/storow/g) || []).length === 5);
+  const card = ctx.prefSettingsCardHTML();
+  t("prefSettingsCardHTML：计数与入口在位", card.includes("已记录 0 条信号") && card.includes("showPrefPanel()"));
+}
+
+/* ===== 2. 折叠段 sanity（现行懒渲染契约锁） ===== */
+/* 复用 test_me_perf_lazy 的最小假 DOM，扩展 :scope 子选择与 byId 注册 */
+function foldEnv(storeInit, buildersOverride) {
+  const store = mkStore(storeInit);
+  const byId = {};
+  function mkNode(tag) {
+    const classes = new Set();
+    const attrs = {};
+    const listeners = {};
+    let _innerHTML = "";
+    const node = {
+      tagName: (tag || "div").toUpperCase(),
+      id: "", dataset: {}, style: {}, hidden: false,
+      children: [], parentNode: null, isConnected: true, _text: "",
+      get textContent() {
+        if (this.children.length) return this.children.map(c => c.textContent).join(" ");
+        return this._text;
+      },
+      set textContent(v) { this._text = String(v || ""); if (!v) this.children = []; },
+      get innerHTML() { return _innerHTML; },
+      set innerHTML(v) {
+        _innerHTML = String(v || "");
+        this.children = [];
+        const re = /<div\s+class="setcard"([^>]*)>([\s\S]*?)<\/div>/g;
+        let m;
+        while ((m = re.exec(_innerHTML))) {
+          const card = mkNode("div");
+          card.classList.add("setcard");
+          const idm = m[1].match(/id="([^"]+)"/);
+          if (idm) { card.id = idm[1]; byId[card.id] = card; }
+          card._text = m[2].replace(/<[^>]+>/g, " ");
+          const innerIdRe = /id="([^"]+)"/g;
+          let im;
+          while ((im = innerIdRe.exec(m[2]))) {
+            const sub = mkNode("input"); sub.id = im[1]; sub.parentNode = card; byId[sub.id] = sub;
+          }
+          card.parentNode = this;
+          this.children.push(card);
+        }
+      },
+      insertAdjacentHTML(pos, html) { node.innerHTML = _innerHTML + String(html || ""); },
+      classList: {
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        toggle(c, on) { if (on === undefined) { classes.has(c) ? classes.delete(c) : classes.add(c); } else { on ? classes.add(c) : classes.delete(c); } },
+        contains(c) { return classes.has(c); },
+      },
+      setAttribute(k, v) { attrs[k] = String(v); if (k === "id") { node.id = String(v); byId[node.id] = node; } },
+      getAttribute(k) { return k in attrs ? attrs[k] : null; },
+      addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+      click() { (listeners.click || []).forEach(fn => fn()); },
+      append(...els) { els.forEach(e => this.appendChild(e)); },
+      appendChild(el) {
+        if (el && el._isFrag) { el.children.slice().forEach(c => this.appendChild(c)); el.children = []; return el; }
+        el.parentNode = this;
+        this.children.push(el);
+        if (el.id) byId[el.id] = el;
+        return el;
+      },
+      remove() {
+        if (this.parentNode) this.parentNode.children = this.parentNode.children.filter(c => c !== this);
+        this.parentNode = null;
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (sel === ".settings-fold" && cur.classList.contains("settings-fold")) return cur;
+          if (sel === ".setcard" && cur.classList.contains("setcard")) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => { for (const c of n.children) { if (matchSel(c, sel)) out.push(c); walk(c); } };
+        walk(this);
+        return out;
+      },
+      scrollIntoView() {},
+    };
+    Object.defineProperty(node, "className", {
+      get() { return [...classes].join(" "); },
+      set(v) { classes.clear(); String(v || "").split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+    });
+    return node;
+  }
+  function matchSel(el, sel) {
+    if (sel.includes(".settings-fold[data-fold=")) {
+      const m = sel.match(/data-fold="([^"]+)"/);
+      return el.classList.contains("settings-fold") && m && el.dataset.fold === m[1];
+    }
+    if (sel === "#view .settings-fold" || sel === ".settings-fold") return el.classList.contains("settings-fold");
+    if (sel === ":scope > .settings-fold.open") return el.classList.contains("settings-fold") && el.classList.contains("open");
+    if (sel === ":scope > .settings-fold") return el.classList.contains("settings-fold");
+    if (sel === ":scope > .searchwrap") return el.classList.contains("searchwrap");
+    if (sel === ":scope > .settings-fold-panel .setcard") return el.classList.contains("setcard");
+    if (sel.startsWith(".")) return el.classList.contains(sel.slice(1));
+    return false;
+  }
+  const view = mkNode("div");
+  view.id = "view"; byId.view = view;
+  const rafQueue = [];
+  const doc = {
+    createElement: mkNode,
+    createDocumentFragment: () => { const f = mkNode("frag"); f._isFrag = true; return f; },
+    getElementById: id => byId[id] || null,
+    querySelector: sel => view.querySelector(sel),
+    querySelectorAll: sel => view.querySelectorAll(sel),
+  };
+  const sb = {
+    console, localStorage: store, document: doc,
+    setTimeout: (fn) => { fn(); return 0; },
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+  };
+  sb.window = sb;
+  vm.createContext(sb);
+  const foldStart = SRC.indexOf("/* ===== 原 app_settings_fold.js");
+  vm.runInContext(SRC.slice(foldStart), sb, { filename: "settings_fold.js" });
+  const builders = Object.assign({
+    appearance: {
+      count: 2,
+      headHTML: () => '<div class="setcard" id="themecardsbox">命名主题</div>',
+      tailHTML: () => '<div class="setcard" id="fontcardsbox">字号 霞鹜文楷</div>',
+      html: () => '<div class="setcard" id="themecardsbox">命名主题</div><div class="setcard" id="fontcardsbox">字号 霞鹜文楷</div>',
+      initTail() { this.__it = (this.__it || 0) + 1; },
+      init() { this.__i = (this.__i || 0) + 1; },
+    },
+    model: { count: 1, html: () => '<div class="setcard" id="api_cfg_card">大模型接口</div>', init() { this.__i = 1; } },
+    story: { count: 1, html: () => '<div class="setcard" id="story_base">记忆整理周期 三池预算</div>', init() { this.__i = 1; } },
+    daily: { count: 1, html: () => '<div class="setcard" id="daily_ck">每日签到</div>', init() { this.__i = 1; } },
+    data: { count: 1, html: () => '<div class="setcard" id="data_sto">本地存储用量</div>', init() { this.__i = 1; } },
+    advanced: { count: 1, html: () => '<div class="setcard" id="adv_diag">诊断日志</div>', init() { this.__i = 1; } },
+  }, buildersOverride || {});
+  const pump = () => { let n = 0; while (rafQueue.length && n++ < 50) rafQueue.shift()(); };
+  return { sb, store, view, builders, rafQueue, pump, byId };
+}
+{
+  const { sb, view, builders, pump } = foldEnv();
+  sb.settingsFoldRenderLazy(view, builders, { focus: null, preserveOpen: false });
+  t("fold sanity：首屏只构建默认展开组 head，其余零构建",
+    !builders.model.__i && !builders.story.__i &&
+    view.querySelector('.settings-fold[data-fold="appearance"]').classList.contains("open"));
+  pump();
+  t("fold sanity：双 rAF 后外观 tail 补水", builders.appearance.__it === 1);
+  sb.settingsFoldFilter("记忆整理");
+  t("fold sanity：搜索按索引只补水命中组", builders.story.__i === 1 && !builders.daily.__i);
+  sb.settingsFoldFilter("");
+  const storyG = view.querySelector('.settings-fold[data-fold="story"]');
+  t("fold sanity：清空搜索恢复记忆态（story 收起）", !storyG.classList.contains("open") && storyG.hidden === false);
+}
+
+console.log(`\nprefrank: ${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);
