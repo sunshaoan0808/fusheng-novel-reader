@@ -408,7 +408,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
  * knowers 缺失/为空 = 公开设定，人人可知（与旧数据完全兼容）。 */
 /* ---------- Prompt 蓝图（#19）：可关段名单 + 开关存储 + 版本快照/diff ---------- */
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -601,16 +601,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -658,6 +658,63 @@ function _stSynMarker(name, id){
 /* 借鉴清单 Tier2 #15: 简洁回复开关 (Janitor "Snappier, more concise replies. Leave off for longer responses.")。
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
 var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免冗长铺垫；除非用户明确要求，否则不要写长段落，保持节奏轻快。";
+
+/* 事件账本（RP_LEDGER）与当前 chat 同 scope；蒸馏 run 没有事件时为空，零变化。 */
+function _ledgerScopeFor(card, ctx){
+  try{
+    if(typeof RP_LEDGER === "undefined" || !RP_LEDGER ||
+       typeof RP_LEDGER.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_LEDGER.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_LEDGER.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_LEDGER.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_LEDGER.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_LEDGER.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+function _ledgerToday(ctx){
+  try{
+    var t = ctx && (ctx.storyDate || (ctx.temporal && ctx.temporal.date) || ctx.date);
+    if(t != null){
+      var s = String(t).trim();
+      if(s){
+        if(typeof RP_LEDGER !== "undefined" && RP_LEDGER &&
+           typeof RP_LEDGER.parseDate === "function"){
+          var p = RP_LEDGER.parseDate(s);
+          if(p) return p;
+        }
+        var dm = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+        if(dm){
+          var mo = +dm[2], dd = +dm[3];
+          return dm[1] + "-" + (mo < 10 ? "0" + mo : mo) + "-" + (dd < 10 ? "0" + dd : dd);
+        }
+        return s;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var d = new Date();
+  var pad = function(n){ return n < 10 ? "0" + n : String(n); };
+  return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
+}
 
 /* 主入口: 返回 {messages, stats, preview} */
 function buildMessages(card, ctx, budget){
@@ -722,6 +779,20 @@ function buildMessages(card, ctx, budget){
       __outlineText = String(RP_OUTLINE.injectionForChat(card, ctx) || "");
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 事件账本注入：按当前 chat scope 读取 active 条目，无条目时为空串、不产生段。 */
+  var __ledgerText = "";
+  try{
+    if(typeof RP_LEDGER !== "undefined" && RP_LEDGER &&
+       typeof RP_LEDGER.load === "function" && typeof RP_LEDGER.summarize === "function"){
+      var __lscope = _ledgerScopeFor(card, ctx);
+      if(__lscope){
+        var __lsummary = RP_LEDGER.summarize(RP_LEDGER.load(__lscope), _ledgerToday(ctx), 600);
+        if(__lsummary){
+          __ledgerText = "【事件账本（持续状态/到期事项，仅供连续性参考，不要逐条复述）】\n" + __lsummary;
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
@@ -777,6 +848,7 @@ function buildMessages(card, ctx, budget){
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
+  add("ledger", __ledgerText);
   add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
@@ -829,6 +901,7 @@ function buildMessages(card, ctx, budget){
       ooc: oocSeg,
       tags: (!__bpOff("tags") && tagList.length) ? "【行为标签】" + tagList.join("、") : "",
       outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
+      ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
       /* ST 路径没有独立 appearance marker(MARKER_PARTS 是 ST 标准标识集),
        * 拆出去的【外貌与举止】折进 charDesc —— 每个 ST 预设都有 charDescription,
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
@@ -915,6 +988,21 @@ function buildMessages(card, ctx, budget){
         }
       }
       pList.splice(_olAt, 0, {name: "剧情大纲", role: "system", content: parts.outline,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    /* 事件账本是 App 侧分段：与 outline 同法在 ST 预设里插一条 system 条目，
+     * marker:false、group="App 分段"；蓝图关闭或无条目时不插，行为不变。 */
+    if(parts.ledger){
+      var _ldAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_ldAt < 0){
+        var _ldSc = _stMarkerIndex(pList, ["scene"]);
+        if(_ldSc >= 0) _ldAt = _ldSc + 1;
+        else {
+          var _ldCd = _stMarkerIndex(pList, ["charDescription"]);
+          _ldAt = _ldCd >= 0 ? _ldCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_ldAt, 0, {name: "事件账本", role: "system", content: parts.ledger,
         marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
