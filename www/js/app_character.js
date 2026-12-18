@@ -2403,14 +2403,18 @@ function theaterListHTML(state){
   const list = (st && Array.isArray(st.items)) ? st.items : [];
   if(!list.length)
     return `<div class="empty">还没有小剧场<br><span style="font-size:calc(12px * var(--fs))">独立番外（if 线）：不写入主线事实、聊天历史、记忆、世界书、大纲或账本；记录按聊保存在本地。</span></div>`;
-  return list.map(m=>
-    `<details class="card theater-item">`
-    + `<summary class="theater-sum">${esc(m.title || "未命名小剧场")}${m.at ? " · " + esc(m.at) : ""}</summary>`
+  return list.map(m=>{
+    const faceBtn = (m.face && typeof m.face === "object")
+      ? `<button class="btn ghost" type="button" data-theater-face-id="${esc(m.id)}">🎭 打开交互面</button>`
+      : "";
+    return `<details class="card theater-item">`
+    + `<summary class="theater-sum">${esc(m.title || "未命名小剧场")}${m.at ? " · " + esc(m.at) : ""}${faceBtn ? " · 含交互面" : ""}</summary>`
     + `<div class="kvline space-text theater-text">${esc(m.content)}</div>`
     + `<div class="btnrow" style="margin-top:6px">`
+    + faceBtn
     + `<button class="btn ghost" type="button" data-theater-act="delete" data-theater-id="${esc(m.id)}">删除</button>`
-    + `</div></details>`
-  ).join("");
+    + `</div></details>`;
+  }).join("");
 }
 const THEATER_CFG_KEY = "nd_rp_theater_cfg_v1";
 function theaterNormalizeCandCount(v){
@@ -2431,25 +2435,33 @@ function theaterCandCfgStore(){
 }
 function theaterCandCfgLoad(){
   let n = 1;
+  let face = false;
   try{
     const ls = theaterCandCfgStore();
     const raw = (ls && typeof ls.getItem === "function") ? ls.getItem(THEATER_CFG_KEY) : null;
     if(raw){
       const parsed = JSON.parse(raw);
-      if(parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      if(parsed && typeof parsed === "object" && !Array.isArray(parsed)){
         n = theaterNormalizeCandCount(parsed.candidates);
+        face = parsed.face === true;
+      }
     }
   }catch(e){ n = 1; }
-  return {candidates: n};
+  return {candidates: n, face: face};
 }
 function theaterCandCfgSave(cfg){
-  const n = theaterNormalizeCandCount(cfg && cfg.candidates);
+  const prev = theaterCandCfgLoad();
+  const hasCand = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "candidates"));
+  const hasFace = !!(cfg && typeof cfg === "object" && Object.prototype.hasOwnProperty.call(cfg, "face"));
+  const n = theaterNormalizeCandCount(hasCand ? cfg.candidates : prev.candidates);
+  const face = hasFace ? (cfg.face === true) : !!prev.face;
   try{
     const ls = theaterCandCfgStore();
     if(ls && typeof ls.setItem === "function")
-      ls.setItem(THEATER_CFG_KEY, JSON.stringify({candidates: n}));
+      ls.setItem(THEATER_CFG_KEY, JSON.stringify({candidates: n, face: face}));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return {candidates: n};
+  /* 兼容旧版仅含候选数的形态：return {candidates: n} / JSON.stringify({candidates: n})；现与 face 合并保存 */
+  return {candidates: n, face: face};
 }
 function theaterCandListHTML(cands, fails){
   const list = Array.isArray(cands) ? cands : [];
@@ -2463,8 +2475,10 @@ function theaterCandListHTML(cands, fails){
     const content = String(c.content || "");
     const excerpt = content.slice(0, 80).replace(/\s+/g, " ");
     const more = content.length > 80 ? "…" : "";
+    const faceTag = (c.face && typeof c.face === "object")
+      ? ' <span class="tface-tag">含交互面</span>' : "";
     return `<details class="card theater-cand">`
-      + `<summary class="theater-sum">候选 ${esc(String(c.idx))} · ${esc(c.title || "")}</summary>`
+      + `<summary class="theater-sum">候选 ${esc(String(c.idx))} · ${esc(c.title || "")}${faceTag}</summary>`
       + `<div class="meta">${esc(excerpt)}${esc(more)}</div>`
       + `<div class="kvline space-text theater-text">${esc(content)}</div>`
       + `<div class="btnrow" style="margin-top:6px">`
@@ -2475,6 +2489,23 @@ function theaterCandListHTML(cands, fails){
     `<div class="hint warn theater-cand-fail">${esc(f.label || "候选")} 失败：${esc(f.error || "未知错误")}</div>`
   ).join("");
   return out;
+}
+function theaterParseFaceReply(raw){
+  let content = String(raw == null ? "" : raw);
+  let face = null;
+  try{
+    if(typeof RP_THEATER_FACE !== "undefined" && RP_THEATER_FACE){
+      if(typeof RP_THEATER_FACE.parseFace === "function"){
+        const parsed = RP_THEATER_FACE.parseFace(content);
+        if(parsed && parsed.face) face = parsed.face;
+      }
+      if(typeof RP_THEATER_FACE.stripFace === "function"){
+        const stripped = RP_THEATER_FACE.stripFace(content);
+        if(stripped && typeof stripped.text === "string") content = stripped.text;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return {content: content, face: face};
 }
 function theaterPanelMsg(msg){
   const el = document.getElementById("theaterMsg");
@@ -2545,6 +2576,7 @@ function theaterPanelBind(runId, nm, card){
   const listEl = document.getElementById("theaterList");
   const candEl = document.getElementById("theaterCandList");
   const candSel = document.getElementById("theaterCandCount");
+  const faceOpt = document.getElementById("theaterFaceOpt");
   let theaterCands = [];
   let theaterCandPrompt = "";
   let theaterCandAt = "";
@@ -2558,6 +2590,13 @@ function theaterPanelBind(runId, nm, card){
     candSel.addEventListener("change", ()=>{
       const saved = theaterCandCfgSave({candidates: candSel.value});
       candSel.value = String(saved.candidates);
+    });
+  }
+  if(faceOpt){
+    faceOpt.checked = !!theaterCandCfgLoad().face;
+    faceOpt.addEventListener("change", ()=>{
+      const saved = theaterCandCfgSave({face: !!faceOpt.checked});
+      faceOpt.checked = !!saved.face;
     });
   }
   const send = async (isReroll)=>{
@@ -2579,13 +2618,16 @@ function theaterPanelBind(runId, nm, card){
       return;
     }
     const count = theaterNormalizeCandCount(candSel ? candSel.value : 1);
+    const faceOn = !!(faceOpt ? faceOpt.checked : theaterCandCfgLoad().face);
     const recent = theaterRecentText(runId, nm);
     let contextText = "";
     try{ contextText = RP_THEATER.buildContext(card || {}, recent); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
     const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
     if(count <= 1){
-      const msgs = RP_THEATER.buildMessages(text, contextText, {style: style});
+      const msgs = faceOn
+        ? RP_THEATER.buildMessages(text, contextText, {style: style, face: true})
+        : RP_THEATER.buildMessages(text, contextText, {style: style});
       if(!msgs || !msgs.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
       renderCands([], []);
       THEATER_SENDING = true;
@@ -2598,13 +2640,19 @@ function theaterPanelBind(runId, nm, card){
       theaterPanelMsg("正在写小剧场…");
       try{
         const reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:1500});
-        const content = String(reply == null ? "" : reply).trim();
+        const got = theaterParseFaceReply(reply);
+        const content = String(got.content == null ? "" : got.content).trim();
         if(!content || content === "(空回复)"){
           theaterPanelMsg("小剧场生成失败：模型返回为空，请稍后重试");
           return;
         }
         const at = new Date().toISOString();
-        const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
+        let next;
+        if(got.face){
+          next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at, face: got.face});
+        }else{
+          next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
+        }
         RP_THEATER.save(scope, next);
         if(inputEl) inputEl.value = "";
         if(styleEl) styleEl.value = "";
@@ -2625,7 +2673,9 @@ function theaterPanelBind(runId, nm, card){
     }
     const msgsList = [];
     for(let i = 0; i < count; i++){
-      const m = RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1});
+      const m = faceOn
+        ? RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, face: true})
+        : RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1});
       if(m && m.length) msgsList.push(m);
     }
     if(!msgsList.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
@@ -2647,12 +2697,16 @@ function theaterPanelBind(runId, nm, card){
     try{
       const results = await Promise.all(msgsList.map((msgsI)=>Promise.resolve()
         .then(()=>RP_NET.complete(cfg, msgsI, 0.8, null, {maxTokens:1500}))
-        .then((reply)=>({
-          title: "",
-          prompt: text,
-          content: String(reply == null ? "" : reply).trim(),
-          error: ""
-        }), (e)=>({
+        .then((reply)=>{
+          const got = theaterParseFaceReply(reply);
+          return {
+            title: "",
+            prompt: text,
+            content: String(got.content == null ? "" : got.content).trim(),
+            face: got.face,
+            error: ""
+          };
+        }, (e)=>({
           title: "",
           prompt: text,
           content: "",
@@ -2722,7 +2776,8 @@ function theaterPanelBind(runId, nm, card){
           title: picked.title || "",
           prompt: picked.prompt || theaterCandPrompt || "",
           content: picked.content,
-          at: at
+          at: at,
+          face: picked.face || null
         });
         RP_THEATER.save(scope, next);
       }catch(e){
@@ -2742,6 +2797,40 @@ function theaterPanelBind(runId, nm, card){
   if(listEl && listEl.addEventListener){
     listEl.addEventListener("click", (ev)=>{
       const target = ev && ev.target;
+      const faceBtn = (target && typeof target.closest === "function")
+        ? target.closest("[data-theater-face-id]") : null;
+      if(faceBtn){
+        const fid = (typeof faceBtn.getAttribute === "function")
+          ? String(faceBtn.getAttribute("data-theater-face-id") || "") : "";
+        if(!fid) return;
+        if(typeof RP_THEATER === "undefined" || !RP_THEATER) return;
+        let piece = null;
+        try{
+          const st = RP_THEATER.normalizeState(RP_THEATER.load(scope));
+          const items = (st && Array.isArray(st.items)) ? st.items : [];
+          for(let i = 0; i < items.length; i++){
+            if(items[i] && items[i].id === fid){ piece = items[i]; break; }
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        if(!piece || !piece.face){ theaterPanelMsg("该小剧场没有可用的交互面"); return; }
+        if(typeof TheaterFaceUI === "undefined" || !TheaterFaceUI ||
+           typeof TheaterFaceUI.open !== "function"){
+          theaterPanelMsg("交互面模块未加载");
+          return;
+        }
+        try{
+          TheaterFaceUI.open({
+            face: piece.face,
+            scope: scope,
+            pieceId: piece.id,
+            title: piece.title || ""
+          });
+        }catch(e){
+          console.warn('[fusheng]', e && e.message || e);
+          theaterPanelMsg("打开交互面失败：" + ((e && e.message) || e || "未知错误"));
+        }
+        return;
+      }
       const btn = (target && typeof target.closest === "function")
         ? target.closest('[data-theater-act="delete"]') : null;
       if(!btn) return;
@@ -3635,6 +3724,7 @@ window.openCardArchive = (runId, nm)=>{
     + `<select id="theaterCandCount" data-theater-act="cand-count" autocomplete="off">`
     + `<option value="1" selected>1</option><option value="2">2</option><option value="3">3</option>`
     + `</select></div>`
+    + `<div class="field"><label class="tface-opt"><input id="theaterFaceOpt" type="checkbox" data-theater-act="face-opt"> 交互面（实验）</label></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="theaterSend" type="button" data-theater-act="send">生成小剧场</button>`
     + `<button class="btn ghost" id="theaterReroll" type="button" data-theater-act="reroll" disabled>换一版</button>`

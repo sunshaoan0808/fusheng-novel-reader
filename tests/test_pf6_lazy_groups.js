@@ -40,8 +40,9 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-18 新增 +rp/events.js +rp/darklines.js（GM 调度台/暗线池），同步到 189。
  * 2026-12-18 新增 +rp/imglook.js（生图人物特征门控/以后不画/身高约束），同步到 190。
  * 2026-12-19 新增 +rp/bgm.js +js/app_bgm.js（背景音乐 RP_BGM/面板/迷你条），同步到 192。
- * 2026-12-19 新增 +rp/bgm_auto.js（背景音乐自适应选曲/手动接管锁），同步到 193。 */
-t("静态 script 数 <= 193（资源数门禁 197 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js）", srcs.length <= 193);
+ * 2026-12-19 新增 +rp/bgm_auto.js（背景音乐自适应选曲/手动接管锁），同步到 193。
+ * 2026-12-19 新增 +rp/theater_face.js +js/app_theater_face.js（小剧场交互面 JSON schema/渲染器），同步到 195。 */
+t("静态 script 数 <= 195（资源数门禁 197 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js）", srcs.length <= 195);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */
