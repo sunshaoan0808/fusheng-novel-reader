@@ -46,7 +46,7 @@ const ctx = {
   chatHistKey: ()=>"nd_chat_r1_阿绫",
   getHist: (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [],
   saveHist: (k, h)=>{ histDB[k] = JSON.parse(JSON.stringify(h)); },
-  RP_MEM: {get: ()=>"MEMSTATE", save: ()=>{}},
+  RP_MEM: {get: ()=>"MEMSTATE", save: ()=>{}, clear: ()=>{}},
   RP_WIRING: {favorOf: ()=>0, setFavor: ()=>{}},
   getPlot: ()=>null,
   savePlot: (p)=>{ savedPlot = p; },
@@ -68,7 +68,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -553,6 +553,46 @@ confirmHook = null;
 t("#10 LS有效+镜像坏:回退后正常删(闸不误伤)",
   JSON.parse(store["nd_saves_"+K]).length === 0 && !toasts.some(x=>x.indexOf("读取异常") >= 0));
 delete ctx.RP_STORE;
+
+/* ===== 打磨#5: newChatSameRole 清记忆不清世界线五键——新开局带旧线情绪 =====
+ * 开新聊天清历史+清 RP_MEM,但情绪/认知图/世界模拟/羁绊簿/生活痕迹仍留在同一
+ * chatHistKey 下——新开场白配旧线情绪(分片④「串味」同源病,读档侧已修,开新聊侧漏)。
+ * 修法:备份落盘后用空快照清本线五槽(restoreWorldlineSnap 自带回滚);
+ * 清失败则撤销本次备份并中止,聊天记录/记忆原样。 */
+store["nd_saves_"+K] = "[]";
+delete store["nd_branchsrc"];
+E(`saveHist("${K}", [{role:"user",content:"旧线进度"}])`);
+setWl({mood:"旧线情绪"}, {entries:[{fact:"旧线认知"}]}, {day:7}, [{text:"旧线羁绊"}], {traces:{阿绫:"旧线痕迹"}});
+ctx.confirmCheck2 = async ()=>[false,false];
+toasts.length = 0; alerts.length = 0;
+await E("newChatSameRole()");
+let cur5 = readWl();
+t("#5 开新聊天清空本线世界线五键(旧:带旧线情绪开局)",
+  cur5.emo === null && cur5.epi === null && cur5.ws === null);
+t("#5 开新聊天只清本线槽,保留他线羁绊/痕迹",
+  cur5.bonds && cur5.bonds.r1 === undefined && cur5.bonds.other[0].a === "X"
+  && cur5.life && cur5.life[K] === undefined && cur5.life.other.traces.z === 1);
+t("#5 成功路径仍清历史并落自动备份(护栏)",
+  E(`getHist("${K}")`).length === 0 && E("getSaves()").some(x=>String(x.name).indexOf("自动备份") === 0));
+/* 五键重置中途写失败(羁绊键拒写):撤销本次备份、中止开新聊,聊天记录与五键原样 */
+store["nd_saves_"+K] = "[]";
+E(`saveHist("${K}", [{role:"user",content:"别动我的进度"}])`);
+setWl({mood:"旧线情绪"}, {entries:[{fact:"旧线认知"}]}, {day:7}, [{text:"旧线羁绊"}], {traces:{阿绫:"旧线痕迹"}});
+const savesBefore5 = store["nd_saves_"+K];
+alerts.length = 0;
+failOnKey = "nd_bonds_v1";
+await E("newChatSameRole()");
+failOnKey = null;
+cur5 = readWl();
+const h5 = E(`getHist("${K}")`);
+t("#5 五键重置失败中止开新聊:历史与五键原样(旧:根本没有重置,历史被清)",
+  h5.length === 1 && h5[0].content === "别动我的进度"
+  && (cur5.emo||{}).mood === "旧线情绪" && ((cur5.epi||{}).entries||[{}])[0].fact === "旧线认知" && (cur5.ws||{}).day === 7
+  && ((cur5.bonds||{}).r1||[{}])[0].text === "旧线羁绊" && !!((cur5.life||{})[K]||{}).traces
+  && ((cur5.life||{})[K]||{traces:{}}).traces["阿绫"] !== undefined);
+t("#5 五键重置失败撤销幽灵备份并提示",
+  JSON.stringify(E("getSaves()")) === savesBefore5
+  && alerts.some(x=>x.indexOf("开新聊天失败") >= 0 && x.indexOf("未清空") >= 0));
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

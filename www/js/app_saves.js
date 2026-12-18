@@ -666,6 +666,22 @@ ss.push(slot);
 if(typeof savesPrune === "function") savesPrune(ss, slot.id); /* B7 上限裁剪 */
 try{ savesStoreSet(savesKey(), JSON.stringify(ss)); }
 catch(e){ uiMessage("自动备份失败", "请先手动新建存档。"); return; }
+/* 打磨#5: 开新聊天清历史清记忆,但世界线五键(情绪/认知图/世界模拟/羁绊簿/生活痕迹)
+ * 仍留在同一 chatHistKey 下——新开局带旧线情绪(分片④「串味」同源病,读档侧已修、
+ * 开新聊侧漏)。备份落盘后用空快照清本线五槽(restoreWorldlineSnap 自带失败回滚);
+ * 清失败则撤销本次备份并中止,聊天记录/记忆原样。typeof 守卫:外部 harness 按名单
+ * 抽取本函数时未必带 restoreWorldlineSnap(同 nextSaveId 教训),缺函数时降级不阻断。 */
+if(typeof restoreWorldlineSnap === "function"){
+let wlr5 = {ok: true};
+try{ wlr5 = restoreWorldlineSnap({v:1, emotion:null, epistemic:null, worldsim:null, bonds:null, lifesim:null}); }
+catch(e){ wlr5 = {ok: false, err: e && e.message || String(e)}; }
+if(wlr5 && wlr5.ok === false){
+try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== slot.id))); }
+catch(e){ console.warn('[fusheng]', e && e.message || e); }
+uiMessage("开新聊天失败", "世界线状态重置失败（可能是存储空间不足），本次自动备份已撤销；聊天记录与记忆未清空。");
+return;
+}
+}
 let memSnap = null;
 if(ok && !wipeMem){
 const st = RP_MEM.get(CHAT.runId, CHAT.name) || {};
