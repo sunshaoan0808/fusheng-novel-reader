@@ -30,11 +30,41 @@
     busy: {},
     notice: "",
     miniTimer: 0,
-    lastSig: ""
+    lastSig: "",
+    autoPending: null,
+    autoMsg: ""
   };
 
   function getBgm(){
     try{ return (typeof RP_BGM !== "undefined" && RP_BGM) ? RP_BGM : null; }catch(e){ return null; }
+  }
+  function getAuto(){
+    try{
+      if(typeof RP_BGM_AUTO !== "undefined" && RP_BGM_AUTO) return RP_BGM_AUTO;
+      if(typeof globalThis !== "undefined" && globalThis.RP_BGM_AUTO) return globalThis.RP_BGM_AUTO;
+    }catch(e){}
+    return null;
+  }
+  function currentChatScope(){
+    try{
+      if(typeof CHAT !== "undefined" && CHAT && typeof chatKey === "function"){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length)
+          return chatKey(CHAT.runId || "", CHAT.members.join(","));
+        if(CHAT.mode === "single" && CHAT.runId && CHAT.name)
+          return chatKey(CHAT.runId, CHAT.name);
+        if(CHAT.mode === "traverse" && CHAT.travId)
+          return "trav_" + CHAT.travId;
+      }
+      if(typeof stPresetChatId === "function"){
+        var k = stPresetChatId();
+        if(k) return String(k);
+      }
+      if(typeof chatHistKey === "function"){
+        var hk = chatHistKey();
+        if(hk) return String(hk);
+      }
+    }catch(e){}
+    return "";
   }
   function _id(x){ return document.getElementById(x); }
   function _el(tag, cls, text){
@@ -78,6 +108,7 @@
   /* 手动操作 BGM 时累加代次：TTS 联动据此判断用户已接管，TTS 结束不再自动恢复。 */
   function userTouch(){
     try{ window.__bgmUserEpoch = (window.__bgmUserEpoch || 0) + 1; }catch(e){}
+    lockManual();
   }
   function setErr(msg){
     var el = _id("bgmErr");
@@ -91,6 +122,188 @@
     if(!el) return;
     if(ui.notice){ el.textContent = String(ui.notice); _setHidden(el, false); }
     else { el.textContent = ""; _setHidden(el, true); }
+  }
+
+  /* ---------- 自适应配乐：手动接管锁 / 自动选曲播放 ---------- */
+  var AUTO_LAST_KEY = "nd_rp_bgm_last_switch_v1";
+  function lockManual(){
+    var A = getAuto();
+    if(!A || typeof A.lock !== "function") return;
+    var scope = currentChatScope();
+    if(!scope) return;
+    try{ A.lock(scope); }catch(e){}
+    ui.autoPending = null;
+    try{ renderAutoState(); }catch(e){}
+    try{ if(ui.open) renderNow(); }catch(e){}
+    try{ syncMiniBar(); }catch(e){}
+  }
+  function readLastSwitchAt(){
+    try{
+      if(typeof localStorage === "undefined" || !localStorage) return 0;
+      var raw = localStorage.getItem(AUTO_LAST_KEY);
+      if(!raw) return 0;
+      try{
+        var v = JSON.parse(raw);
+        if(typeof v === "number") return isFinite(v) ? v : 0;
+        if(v && typeof v === "object"){
+          var n = Number(v.at != null ? v.at : v.lastAt);
+          return isFinite(n) ? n : 0;
+        }
+      }catch(e){}
+      var n2 = Number(raw);
+      return isFinite(n2) ? n2 : 0;
+    }catch(e){ return 0; }
+  }
+  function markLastSwitch(track, now){
+    try{
+      if(typeof localStorage === "undefined" || !localStorage) return;
+      localStorage.setItem(AUTO_LAST_KEY, JSON.stringify({
+        at: now, lastAt: now,
+        title: track && track.title ? String(track.title) : "",
+        artist: track && track.artist ? String(track.artist) : ""
+      }));
+    }catch(e){}
+  }
+  function renderAutoState(){
+    var A = getAuto();
+    var cfg = {enabled:true};
+    try{ if(A && typeof A.loadAutoCfg === "function") cfg = A.loadAutoCfg() || cfg; }catch(e){}
+    var cb = _id("bgmAutoOn");
+    if(cb) cb.checked = !(cfg && cfg.enabled === false);
+    var scope = currentChatScope();
+    var locked = false;
+    try{ locked = !!(A && typeof A.isLocked === "function" && scope && A.isLocked(scope)); }catch(e){}
+    _setHidden(_id("bgmAutoLockRow"), !locked);
+    var lk = _id("bgmAutoLock");
+    if(lk) lk.textContent = locked ? "自动配乐已暂停（手动选曲）" : "";
+    var pd = _id("bgmAutoPending");
+    if(pd){
+      var pending = ui.autoPending;
+      if(pending && pending.title){
+        pd.textContent = "▶ 角色选曲：" + pending.title;
+        _setHidden(pd, false);
+      } else {
+        pd.textContent = "";
+        _setHidden(pd, true);
+      }
+    }
+  }
+  function setAutoPending(track){
+    ui.autoPending = track ? {id: track.id || "", title: track.title || "", artist: track.artist || ""} : null;
+    try{ renderAutoState(); }catch(e){}
+    try{ syncMiniBar(); }catch(e){}
+  }
+  async function handleBgmChoice(detail){
+    var title = detail && detail.title != null ? String(detail.title).trim() : "";
+    if(!title) return;
+    var artist = detail && detail.artist != null ? String(detail.artist).trim() : "";
+    var scope = detail && detail.scope != null ? String(detail.scope) : "";
+    if(!scope) scope = currentChatScope();
+    var A = getAuto();
+    var B = getBgm();
+    if(!A || !B) return;
+    try{
+      var cfg0 = (typeof A.loadAutoCfg === "function") ? A.loadAutoCfg() : {enabled:true};
+      if(cfg0 && cfg0.enabled === false) return;
+      if(scope && typeof A.isLocked === "function" && A.isLocked(scope)) return;
+    }catch(e){ return; }
+    var res = null;
+    try{
+      if(typeof A.resolveSelection !== "function") return;
+      res = await A.resolveSelection({title: title, artist: artist}, {});
+    }catch(e){
+      res = {error: "search-failed", message: _err(e)};
+    }
+    if(!res || !res.track){
+      var miss = "未找到角色选曲：" + title;
+      ui.autoMsg = miss;
+      setNotice(miss);
+      try{ if(ui.open) renderAutoState(); }catch(e){}
+      try{ syncMiniBar(); }catch(e){}
+      return;
+    }
+    /* 搜索期间用户可能手动接管或关闭自动：回来后重新确认 */
+    try{
+      var cfg1 = (typeof A.loadAutoCfg === "function") ? A.loadAutoCfg() : {enabled:true};
+      if(cfg1 && cfg1.enabled === false) return;
+      if(scope && typeof A.isLocked === "function" && A.isLocked(scope)) return;
+    }catch(e){ return; }
+    var track = res.track;
+    var now = Date.now();
+    var prev = B.currentTrack(B.loadState());
+    var lastAt = readLastSwitchAt();
+    var Ok = true;
+    try{
+      if(typeof A.shouldSwitch === "function")
+        Ok = !!A.shouldSwitch(prev, track, {lastAt: lastAt, now: now, scope: scope});
+    }catch(e){ Ok = false; }
+    if(!Ok) return;
+    var st = B.addTrack(B.loadState(), track);
+    B.saveState(st);
+    var idx = -1;
+    for(var i = 0; i < st.queue.length; i++){
+      if(st.queue[i].id === track.id){ idx = i; break; }
+    }
+    if(idx < 0) return;
+    try{ renderQueue(); }catch(e){}
+    var playRes = null;
+    try{ playRes = await B.playAt(idx); }
+    catch(e){
+      ui.autoMsg = "角色选曲播放失败：" + _err(e);
+      setNotice(ui.autoMsg);
+      try{ syncMiniBar(); }catch(e2){}
+      return;
+    }
+    if(playRes && playRes.needsGesture){
+      setAutoPending(track);
+      ui.autoMsg = "";
+      setNotice("▶ 角色选曲：" + (track.title || title) + "（点迷你条播放）");
+      try{ if(ui.open) renderNow(); }catch(e){}
+      syncMiniBar();
+      return;
+    }
+    if(playRes && playRes.ok === false){
+      ui.autoMsg = "角色选曲播放失败";
+      setNotice(ui.autoMsg);
+      try{ syncMiniBar(); }catch(e){}
+      return;
+    }
+    setAutoPending(null);
+    ui.autoMsg = "";
+    markLastSwitch(track, now);
+    setNotice("角色选曲：" + (track.title || title));
+    try{ if(ui.open){ renderNow(); renderQueue(); } }catch(e){}
+    syncMiniBar();
+  }
+  async function playAutoPending(){
+    var p = ui.autoPending;
+    if(!p) return;
+    var B = getBgm();
+    if(!B) return;
+    var st = B.loadState();
+    var idx = -1;
+    for(var i = 0; i < st.queue.length; i++){
+      if(p.id && st.queue[i].id === p.id){ idx = i; break; }
+    }
+    var track = idx >= 0 ? st.queue[idx] : {id: p.id, title: p.title, artist: p.artist};
+    var res = null;
+    setErr("");
+    try{ res = idx >= 0 ? await B.playAt(idx) : await B.resume(); }
+    catch(e){ setErr("播放失败：" + _err(e)); return; }
+    if(res && res.needsGesture){
+      applyPlayResult(res);
+      return;
+    }
+    if(res && res.ok === false){
+      applyPlayResult(res);
+      return;
+    }
+    ui.autoPending = null;
+    ui.autoMsg = "";
+    markLastSwitch(track, Date.now());
+    setNotice("角色选曲：" + (track.title || p.title || ""));
+    try{ renderAutoState(); renderNow(); renderQueue(); }catch(e){}
+    try{ syncMiniBar(); }catch(e){}
   }
 
   /* ---------- 安全 URL 处理 ---------- */
@@ -163,6 +376,14 @@
         <button type="button" class="bgm-chip" data-bgm-act="mode" data-mode="one">单曲</button>
         <button type="button" class="bgm-chip" data-bgm-act="mode" data-mode="shuffle">随机</button>
       </div>
+      <div class="bgm-line">
+        <label class="bgm-auto-chk" for="bgmAutoOn"><input type="checkbox" id="bgmAutoOn" checked> 自动配乐（按剧情选曲）</label>
+      </div>
+      <div id="bgmAutoLockRow" class="bgm-line" hidden>
+        <span id="bgmAutoLock" class="bgm-kv"></span>
+        <button type="button" class="btn ghost sm" data-bgm-act="auto-unlock">恢复自动</button>
+      </div>
+      <div id="bgmAutoPending" class="bgm-hint" hidden></div>
       <div id="bgmGesture" class="bgm-hint" hidden>自动播放被系统拦截，点一下「播放」继续。</div>
     </section>
 
@@ -293,6 +514,7 @@
       if(m === st.mode) chips[i].classList.add("on");
       else chips[i].classList.remove("on");
     }
+    try{ renderAutoState(); }catch(e){}
   }
   function updateNowTime(info){
     var seek = _id("bgmSeek"), curEl = _id("bgmCur"), durEl = _id("bgmDur");
@@ -837,6 +1059,18 @@
     var B = getBgm();
     if(!B) return;
     if(act === "close"){ closeBgmPanel(); return; }
+    if(act === "auto-unlock"){
+      var A = getAuto();
+      var scope = currentChatScope();
+      try{ if(A && typeof A.unlock === "function" && scope) A.unlock(scope); }catch(e){}
+      try{ if(A && typeof A.setEnabled === "function") A.setEnabled(true); }catch(e){}
+      ui.autoMsg = "";
+      renderAutoState();
+      renderNow();
+      syncMiniBar();
+      setNotice("已恢复自动配乐");
+      return;
+    }
     if(act === "stype"){
       var t = actEl.getAttribute("data-type");
       if(t === "playlist" || t === "song"){
@@ -972,6 +1206,15 @@
   function onPanelInput(ev){
     var t = ev.target;
     if(!t) return;
+    if(t.id === "bgmAutoOn"){
+      var A = getAuto();
+      try{ if(A && typeof A.setEnabled === "function") A.setEnabled(!!t.checked); }catch(e){}
+      if(!t.checked){ ui.autoPending = null; ui.autoMsg = ""; }
+      try{ renderAutoState(); }catch(e){}
+      try{ syncMiniBar(); }catch(e){}
+      setNotice(t.checked ? "自动配乐已开启" : "自动配乐已关闭");
+      return;
+    }
     var B = getBgm();
     if(!B) return;
     if(t.id === "bgmVol"){
@@ -1042,6 +1285,7 @@
       '<button type="button" class="bgm-mini-main" data-bgm-act="open" aria-label="打开背景音乐">'
       + '<span class="bgm-mini-ico" aria-hidden="true">♪</span>'
       + '<span class="bgm-mini-title" id="bgmMiniTitle">背景音乐</span></button>'
+      + '<button type="button" class="bgm-mini-auto hidden" id="bgmMiniAuto" data-bgm-act="mini-auto" aria-label="播放角色选曲">▶</button>'
       + '<button type="button" class="bgm-mini-btn" data-bgm-act="mini-toggle" aria-label="播放或暂停">▶</button>'
       + '<button type="button" class="bgm-mini-btn" data-bgm-act="mini-next" aria-label="下一首">⏭</button>';
     mini.addEventListener("click", function(ev){
@@ -1050,6 +1294,7 @@
       if(!b) return;
       var act = b.getAttribute("data-bgm-act");
       if(act === "open"){ openBgmPanel(); return; }
+      if(act === "mini-auto"){ playAutoPending(); return; }
       if(act === "mini-toggle"){
         userTouch();
         runPlayer(function(){ return RP_BGM.toggle(); });
@@ -1086,6 +1331,16 @@
     try{ document.body.classList.add("has-bgm-mini"); }catch(e){}
     var title = _id("bgmMiniTitle");
     if(title) title.textContent = tr.title ? (tr.title || "未命名") : "未命名";
+    var autoBtn = _id("bgmMiniAuto");
+    if(autoBtn){
+      if(ui.autoPending && ui.autoPending.title){
+        autoBtn.textContent = "▶ 角色选曲：" + ui.autoPending.title;
+        autoBtn.classList.remove("hidden");
+      } else {
+        autoBtn.textContent = "▶";
+        autoBtn.classList.add("hidden");
+      }
+    }
     var info = B.getPlaybackInfo();
     var toggle = mini.querySelector ? mini.querySelector("[data-bgm-act='mini-toggle']") : null;
     if(toggle){
@@ -1172,6 +1427,15 @@
       });
     }
   }catch(e){}
+  /* 只监听内部模型选曲事件；detail 里的 title/artist 只走 resolveSelection 搜索与 textContent 展示。 */
+  try{
+    if(typeof window !== "undefined" && window && typeof window.addEventListener === "function"){
+      window.addEventListener("fs:bgm-choice", function(ev){
+        try{ handleBgmChoice(ev && ev.detail); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      });
+    }
+  }catch(e){}
+  try{ renderAutoState(); }catch(e){}
   try{ setupObserver(); }catch(e){}
   try{ syncMiniBar(); }catch(e){}
 })();
