@@ -1,11 +1,11 @@
-/* study 引擎加载清单（study.js 拆分 Step 0）
+/* study 引擎加载清单（study.js 拆分 Step 0/1）
  * 所有 study 相关测试按本清单顺序加载，禁止再各自硬编码单文件路径。
- * Step 0 清单只有 rp/study.js；后续拆出的 rp/study_*.js 在此登记（旧文件在前，新文件在后）。 */
+ * 顺序：主引擎在前，拆出的叶子域文件在后（依赖 study.js 暴露的 _internal 桥）。 */
 "use strict";
 const fs = require("fs");
 const vm = require("vm");
 
-const STUDY_FILES = ["rp/study.js"];
+const STUDY_FILES = ["rp/study.js", "rp/study_settle.js", "rp/study_review.js"];
 
 function loadStudyFiles(ctx, WWW, opts){
   opts = opts || {};
