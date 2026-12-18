@@ -119,11 +119,15 @@ function prefCountsHTML(counts){
 }
 function prefRecentHTML(recent){
   if(!recent || !recent.length) return `<div class="hint">暂无信号。</div>`;
-  return recent.map(ev => {
+  return recent.map(rawEv => {
+    const ev = rawEv || {};
     const d = new Date(ev.t);
-    const when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const tags = (ev.tags || []).length ? (ev.tags || []).map(t => esc(t)).join(" · ") : "（未提取到标签）";
-    return `<div class="kvline"><b>${esc(ev.label || ev.type)}</b> <span class="dim">${when}</span><br>${tags}</div>`;
+    /* 存储被改坏/缺 t 时 Invalid Date 会渲染成 NaN/NaN NaN:NaN，降级为占位 */
+    const when = isNaN(d.getTime()) ? "--/-- --:--"
+      : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const tagList = Array.isArray(ev.tags) ? ev.tags : [];
+    const tags = tagList.length ? tagList.map(tt => esc(tt)).join(" · ") : "（未提取到标签）";
+    return `<div class="kvline"><b>${esc(ev.label || ev.type || "信号")}</b> <span class="dim">${when}</span><br>${tags}</div>`;
   }).join("");
 }
 window.showPrefPanel = ()=>{

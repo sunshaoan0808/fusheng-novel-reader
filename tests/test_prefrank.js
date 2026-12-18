@@ -103,6 +103,30 @@ function loadPrefrank(storeInit) {
   t("prefSettingsCardHTML：计数与入口在位", card.includes("已记录 0 条信号") && card.includes("showPrefPanel()"));
 }
 
+/* ===== 3. P1 坏数据最近信号渲染 NaN（先红后绿） ===== */
+{
+  const T = 1700000000000;
+  const bad = JSON.stringify({ v: 1, updatedAt: T, events: [
+    { t: T, type: "opening", tags: ["古典"], w: 1 },
+    { type: "skip", tags: ["黑暗"], w: -0.7 },
+    { t: "soon", type: "char", tags: ["情感"], w: 0.8 },
+  ], nodes: {}, edges: {} });
+  const { ctx } = loadPrefrank({ "nd_pref_sig_v1": bad });
+  const html = ctx.prefRecentHTML([
+    { t: T, label: "开场选择", tags: ["古典"] },
+    { label: "跳过", tags: [] },
+    { t: "soon", label: "常聊角色", tags: ["情感"] },
+  ]);
+  t("prefRecentHTML：坏/缺 t 不再渲染 NaN", !html.includes("NaN"), html.slice(0, 160));
+  t("prefRecentHTML：有效 t 仍正常渲染日期", html.includes(new Date(T).getDate() + " ") || /\d+\/\d+/.test(html));
+  t("prefRecentHTML：缺 t 行有占位而非空白", (html.match(/--/g) || []).length >= 2);
+  ctx.showPrefPanel();
+  t("showPrefPanel：坏数据面板整体无 NaN", !String(ctx.view.innerHTML).includes("NaN"),
+    String(ctx.view.innerHTML).slice(0, 160));
+}
+
+/* ===== 沙箱 A 结束 ===== */
+
 /* ===== 2. 折叠段 sanity（现行懒渲染契约锁） ===== */
 /* 复用 test_me_perf_lazy 的最小假 DOM，扩展 :scope 子选择与 byId 注册 */
 function foldEnv(storeInit, buildersOverride) {
