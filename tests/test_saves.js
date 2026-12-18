@@ -594,6 +594,27 @@ t("#5 五键重置失败撤销幽灵备份并提示",
   JSON.stringify(E("getSaves()")) === savesBefore5
   && alerts.some(x=>x.indexOf("开新聊天失败") >= 0 && x.indexOf("未清空") >= 0));
 
+/* ===== 打磨#11: restoreSingleSnap 字段写异常炸掉整个读档(未处理 rejection + 半状态) =====
+ * 好感/关系/场景/舞台的 set 全部裸调用;任一改状态字段抛错(存储配额),异常冒出
+ * restoreSingleSnap → loadSaveSlot 不 catch → async reject:世界线五键已恢复为存档值,
+ * 聊天记录却留在旧线,用户既看不到报错也等不到结果。修法:逐字段 try 收集失败项,
+ * 其余照常恢复,读档完成后如实提示哪些字段保留当前值。 */
+store["nd_saves_"+K] = JSON.stringify([{id:51001,name:"#11目标",ts:51001,parentId:null,
+  history:[{role:"user",content:"#11加载我"}],
+  single:{favor:88, relations:[], world:null, scene:"", stage:null, wl:null}, mem:null, plot:null}]);
+E(`saveHist("${K}", [{role:"user",content:"当前旧线"}])`);
+const RW0 = ctx.RP_WIRING;
+ctx.RP_WIRING = {favorOf: ()=>0, setFavor: ()=>{ throw new Error("quota"); }};
+let rejected11 = false;
+toasts.length = 0; alerts.length = 0;
+confirmHook = ()=>true;
+try{ await E("loadSaveSlot(51001)"); }catch(e){ rejected11 = true; }
+confirmHook = null;
+ctx.RP_WIRING = RW0;
+t("#11 单字段恢复失败不再炸掉读档(旧:reject 半途而废)", !rejected11);
+t("#11 字段失败后聊天记录仍完成加载", (function(){ const h=E(`getHist("${K}")`); return h.length===1 && h[0].content==="#11加载我"; })());
+t("#11 明确提示哪个字段保留当前值", toasts.some(x=>x.indexOf("好感") >= 0 && x.indexOf("保留当前") >= 0));
+
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 }

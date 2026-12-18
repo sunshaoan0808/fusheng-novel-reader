@@ -202,14 +202,19 @@ const v = s && s.single; if(!v || CHAT.mode !== "single") return {ok: true, skip
 let wlr = {ok: true, skipped: "legacy"};
 if(v.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(v.wl);
 if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
-if(typeof v.favor === "number" && typeof RP_WIRING !== "undefined") RP_WIRING.setFavor(CHAT.runId, CHAT.name, v.favor);
-if(Array.isArray(v.relations) && typeof AGENT_RELATIONS !== "undefined") AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneSnap(v.relations));
+/* 打磨#11: 以下字段写全部裸调用,任一改状态字段抛错(存储配额等)会把异常冒出
+ * 函数→loadSaveSlot 不 catch→async reject:世界线已恢复而聊天记录留在旧线,
+ * 半状态且零提示。改为逐字段 try 收集失败项,其余照常恢复,调用方如实提示。 */
+const failed = [];
+const attempt = (name, fn)=>{ try{ fn(); }catch(e){ failed.push(name); console.warn('[fusheng] restoreSingleSnap '+name, e && e.message || e); } };
+if(typeof v.favor === "number" && typeof RP_WIRING !== "undefined") attempt("好感", ()=>RP_WIRING.setFavor(CHAT.runId, CHAT.name, v.favor));
+if(Array.isArray(v.relations) && typeof AGENT_RELATIONS !== "undefined") attempt("动态关系", ()=>AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneSnap(v.relations)));
 /* 新快照的 worldsim 已由 wl 原样恢复（含"本无记录"的清空语义），不再二次写，
  * 避免 v.world==null 时把刚清掉的键写成字符串 "null"。旧快照走原口径。 */
-if(typeof RP_WORLDSIM !== "undefined" && !(v.wl && v.wl.v === 1 && wlr && wlr.ok)) RP_WORLDSIM.save(chatHistKey(), cloneSnap(v.world));
-if(typeof setSceneText === "function") setSceneText(v.scene || "");
-if(typeof RP_STAGE !== "undefined") RP_STAGE.setSel(CHAT.runId, CHAT.name, typeof v.stage === "string" ? v.stage : (v.stage && v.stage.stageId || ""));
-return {ok: true, wl: wlr};
+if(typeof RP_WORLDSIM !== "undefined" && !(v.wl && v.wl.v === 1 && wlr && wlr.ok)) attempt("世界模拟", ()=>RP_WORLDSIM.save(chatHistKey(), cloneSnap(v.world)));
+if(typeof setSceneText === "function") attempt("场景", ()=>setSceneText(v.scene || ""));
+if(typeof RP_STAGE !== "undefined") attempt("舞台", ()=>RP_STAGE.setSel(CHAT.runId, CHAT.name, typeof v.stage === "string" ? v.stage : (v.stage && v.stage.stageId || "")));
+return {ok: true, wl: wlr, failed: failed};
 }
 function currentTravSnap(){
   if(CHAT.mode !== "traverse" || !CHAT.travId) return null;
@@ -803,6 +808,9 @@ if(wlR && wlR.ok === false){
   wlAbort("穿越世界线状态快照写入失败（可能是存储空间不足），");
   return;
 }
+/* 打磨#11: 单聊个别字段写失败不再炸掉读档,但要如实告知哪些保留了当前值 */
+if(wlR && Array.isArray(wlR.failed) && wlR.failed.length)
+  rpToastOnce("部分状态写入失败，已保留当前值：" + wlR.failed.join("、"));
 saveHist(k, s.history || []);
 restoreSaveMemory(s);
 if(typeof restoreGroupHostSnap === "function") restoreGroupHostSnap(s);
