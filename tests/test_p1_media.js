@@ -26,7 +26,7 @@ t('hero失败不删除', !shelf.includes('onerror="this.remove()"'));
 t('上传容器至少220px', /\.media-upload-preview\{[^}]*min-height:220px;aspect-ratio:16\/10/.test(css));
 t('上传图转义及回退', app.includes('class="media-upload-preview"><img src="${escH(dataUrl)}"') && app.includes('alt="待识别图片" fetchpriority="high" onerror='));
 t('长书单封面尺寸及回退', /class="bookcover gbk"[^>]*width="64" height="86" loading="lazy" onerror="this.onerror=null/.test(app));
-t('静态脚本不涨', [...fs.readFileSync('www/index.html','utf8').matchAll(/<script\b[^>]*\bsrc=/g)].length <= 180); /* +rp/varblock.js / rp/vars.js (变量更新块+变量仓/EJS-lite) / +rp/outline.js (剧情面大纲) / +rp/ledger.js (事件账本) */
+t('静态脚本不涨', [...fs.readFileSync('www/index.html','utf8').matchAll(/<script\b[^>]*\bsrc=/g)].length <= 181); /* +rp/varblock.js / rp/vars.js (变量更新块+变量仓/EJS-lite) / +rp/outline.js (剧情面大纲) / +rp/ledger.js (事件账本) / +rp/calendar.js (历法/日期锚) */
 t('app行数上限', app.split('\n').length-1 <= 3000);
 t('独立设置段落及书架第三项起延迟180px', /\.settings-fold:nth-of-type\(n\+3\), \.bookwall > \.bw-card:nth-child\(n\+3\)\{content-visibility:auto;contain-intrinsic-size:auto 180px;\}/.test(css));
 t('前两组不延迟', css.includes('.settings-fold:nth-of-type(-n+2)'));
