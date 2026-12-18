@@ -36,16 +36,23 @@ function foreEntryHTML(){
   if(!foreAvailable()) return "";
   return `<button class="ditem" onclick="toggleDrawer(false);showForeshadow()">${icon("book-open")} 伏笔面板</button>`;
 }
-let __foreLoading = false;
+let __foreLoading = null; /* F1: 在途加载 Promise（共享单飞），null=无在途 */
 window.showForeshadow = async ()=>{
 if(!foreAvailable()){ rpToast("伏笔面板仅支持《红楼梦》蒸馏剧本"); return; }
-/* PF-1: foreshadow_cal.js 已从首屏 script 挪走，进面板前按需拉一次（单飞幂等） */
+/* PF-1: foreshadow_cal.js 已从首屏 script 挪走，进面板前按需拉一次（单飞幂等）。
+   F1: 锁必须是共享的在途 Promise——布尔锁会让后来者跳过等待，在数据未就绪时
+   误弹「伏笔数据未加载」；改为所有并发调用都 await 同一份 ensureData。 */
 if(typeof RP_FORE === "undefined" || !RP_FORE.items().length){
-  if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData && !__foreLoading){
-    __foreLoading = true;
-    try{ await RP_LAZY.ensureData("foreshadow_cal"); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    __foreLoading = false;
+  if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
+    if(!__foreLoading){
+      const __fp = (async ()=>{
+        try{ await RP_LAZY.ensureData("foreshadow_cal"); }
+        catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      })();
+      __foreLoading = __fp;
+      __fp.then(()=>{ if(__foreLoading === __fp) __foreLoading = null; });
+    }
+    await __foreLoading;
   }
 }
 if(typeof RP_FORE === "undefined" || !RP_FORE.items().length){ rpToast("伏笔数据未加载"); return; }

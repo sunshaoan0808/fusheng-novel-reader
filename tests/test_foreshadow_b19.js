@@ -209,6 +209,27 @@ async function main(){
 
   t("B19 foreAvailable: null runId=假",
       vmEval(c, "CHAT.runId=null; CHAT.name=null; JSON.stringify(foreAvailable())") === "false");
+
+  /* ---------- 6. F1 慢网懒加载期间的并发调用 (2026-12 打磨) ----------
+   * 现象: RP_FORE 未加载时连续两次 showForeshadow(), 第二次因 __foreLoading 布尔锁
+   *       直接跳过等待分支, 在数据尚未就绪时误弹「伏笔数据未加载」。
+   * 期望: 并发调用共享同一在途 ensureData, 都等加载完成后正常渲染面板。 */
+  vmEval(c, "CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';");
+  vmEval(c, "window.__CAL_SAVED = window.__CAL__; window.__CAL__ = []; /* 模拟 foreshadow_cal 未加载 */");
+  vmEval(c, `RP_LAZY = { ensureData: function(){ return new Promise(function(r){ window.__lazyResolve = r; }); } };
+    window.__toastsF1 = []; rpToast = function(m){ window.__toastsF1.push(String(m)); };
+    document.getElementById('view').innerHTML = 'KEEPF1';`);
+  const f1p1 = vmEval(c, "showForeshadow()");
+  const f1p2 = vmEval(c, "showForeshadow()"); /* 第一单还在途中的并发调用 */
+  t("F1 在途时 __CAL__ 仍空 (断言前置条件成立)",
+      vmEval(c, "RP_FORE.items().length") === 0);
+  vmEval(c, "window.__CAL__ = window.__CAL_SAVED; if(window.__lazyResolve) window.__lazyResolve();");
+  await Promise.all([f1p1, f1p2]);
+  const f1Toasts = vmEval(c, "JSON.stringify(window.__toastsF1)");
+  t("F1 并发调用不误弹「伏笔数据未加载」", f1Toasts.indexOf("伏笔数据未加载") < 0, f1Toasts);
+  t("F1 加载完成后面板正常渲染", viewHTML(c).indexOf("凤姐初见黛玉时的伏笔") >= 0,
+      viewHTML(c).slice(0, 160));
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
