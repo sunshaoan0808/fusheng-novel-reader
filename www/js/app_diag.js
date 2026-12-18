@@ -108,7 +108,11 @@ function onClick(e){
   if(!enabled) return;
   var x = (typeof e.clientX === "number") ? e.clientX : 0;
   var y = (typeof e.clientY === "number") ? e.clientY : 0;
-  record("click", { x: r1(x), y: r1(y), target: desc(e.target), hit: hitAt(x, y), detail: e.detail });
+  var d = { x: r1(x), y: r1(y), target: desc(e.target), hit: hitAt(x, y), detail: e.detail };
+  /* page 坐标事件自带才记；缺失时不写 undefined，免得导出里出现 page=(undefined,undefined)。 */
+  if(typeof e.pageX === "number") d.pageX = r1(e.pageX);
+  if(typeof e.pageY === "number") d.pageY = r1(e.pageY);
+  record("click", d);
 }
 
 /* ---------- 底栏长按 / 位移 ---------- */
@@ -177,17 +181,18 @@ function bindNavHold(){
 
 function bind(){
   var opts = { capture: true, passive: true };
-  try{
-    document.addEventListener("touchstart", onTouchStart, opts);
-    document.addEventListener("touchend", onTouchEnd, opts);
-    document.addEventListener("click", onClick, true);
-  }catch(e){
-    console.warn('[fusheng]', e && e.message || e);
-    try{
-      document.addEventListener("touchstart", onTouchStart, true);
-      document.addEventListener("touchend", onTouchEnd, true);
-      document.addEventListener("click", onClick, true);
-    }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+  var list = [["touchstart", onTouchStart], ["touchend", onTouchEnd], ["click", onClick]];
+  /* 逐事件绑定+逐事件回退：options 对象只在不支持的老环境会抛错。
+   * 旧写法把三个放同一个 try 里，第二个抛错会把第一个重绑一遍（重复监听）。
+   * 注意 click 本来就传 boolean true，不走 options 对象。 */
+  for(var i = 0; i < list.length; i++){
+    var type = list[i][0], fn = list[i][1], bound = false;
+    try{ document.addEventListener(type, fn, type === "click" ? true : opts); bound = true; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(!bound){
+      try{ document.addEventListener(type, fn, true); }
+      catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+    }
   }
   try{ bindNavHold(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -211,7 +216,12 @@ function line(e){
   var s = "#" + e.i + " " + hhmmss(e.t) + " " + (e.type + "          ").slice(0, 10) + " ";
   try{
     if(e.type === "nav"){
-      return s + (e.from || "-") + " → " + (e.to || "-") + "  token=" + e.token + (e.opt != null ? "  opt=" + JSON.stringify(e.opt) : "");
+      var optTxt = "";
+      if(e.opt != null){
+        try{ optTxt = "  opt=" + JSON.stringify(e.opt); }
+        catch(err){ optTxt = "  opt=[不可序列化:" + String(err && err.name || "Error") + "]"; }
+      }
+      return s + (e.from || "-") + " → " + (e.to || "-") + "  token=" + e.token + optTxt;
     }
     if(e.type === "owner"){
       return s + "token=" + e.token + "  " + (e.label || "") + ((e.from != null || e.to != null) ? "  " + (e.from || "-") + " → " + (e.to || "-") : "");
@@ -219,14 +229,22 @@ function line(e){
     if(e.type === "guard") return s + "丢弃迟到回调 tok=" + e.tok + " 现=" + e.now + "  fn=" + (e.fn || "anonymous");
     if(e.type === "stale") return s + "过期守卫 tok=" + e.tok + " 现=" + e.now;
     if(e.type === "touchstart" || e.type === "touchend" || e.type === "click"){
-      return s + "(" + e.x + "," + e.y + ") page=(" + e.pageX + "," + e.pageY + ")  target=" + (e.target || "") + "  hit=" + (e.hit || "") +
+      var pg = (typeof e.pageX === "number" && typeof e.pageY === "number")
+        ? "  page=(" + e.pageX + "," + e.pageY + ")" : "";
+      return s + "(" + e.x + "," + e.y + ")" + pg + "  target=" + (e.target || "") + "  hit=" + (e.hit || "") +
         (e.type === "click" ? (e.detail != null ? "  detail=" + e.detail : "") : "  id=" + e.id) + "  nav=" + (e.nav == null ? "?" : e.nav);
     }
     if(e.type === "navhold"){
-      return s + "底栏=" + (e.btn || "") + "  " + e.ms + "ms  Δ=(" + e.dx + "," + e.dy + ") maxD=" + e.maxD +
-        "  long=" + e.long + " moved=" + e.moved + (e.cancelled ? " cancelled" : "") +
-        "  底栏位移=(" + e.barDx + "," + e.barDy + ")  滚动Δ=" + e.scrollDy +
-        ((e.nav0 != null || e.nav != null) ? "  nav=" + (e.nav0 || "?") + "→" + (e.nav || "?") : "");
+      var holdTxt = s + "底栏=" + (e.btn || "") + "  " + e.ms + "ms";
+      if(typeof e.dx === "number" && typeof e.dy === "number") holdTxt += "  Δ=(" + e.dx + "," + e.dy + ")";
+      if(typeof e.maxD === "number") holdTxt += " maxD=" + e.maxD;
+      /* touchcancel 只有半截字段（没有 dx/dy/long/moved/scrollDy），缺失的字段不打印成 undefined。 */
+      if(e.cancelled) holdTxt += " cancelled";
+      else holdTxt += "  long=" + e.long + " moved=" + e.moved;
+      holdTxt += "  底栏位移=(" + e.barDx + "," + e.barDy + ")";
+      if(typeof e.scrollDy === "number") holdTxt += "  滚动Δ=" + e.scrollDy;
+      holdTxt += ((e.nav0 != null || e.nav != null) ? "  nav=" + (e.nav0 || "?") + "→" + (e.nav || "?") : "");
+      return holdTxt;
     }
     if(e.type === "meta") return s + (e.msg || "");
   }catch(err){ return s + "[格式化失败] " + String(err && err.message || err); }
