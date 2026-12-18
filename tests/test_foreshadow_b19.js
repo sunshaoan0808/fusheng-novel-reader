@@ -403,6 +403,19 @@ async function main(){
       vmEval(c, "window.__toastsF8.join('|')").indexOf("解析失败") >= 0,
       f8err2 + " | " + vmEval(c, "window.__toastsF8.join('|')"));
 
+  /* ---------- 14. F9 delMsgAsk 陈旧索引静默返回且菜单不收 ----------
+   * 现象: 菜单渲染后历史变短, 点删除 → h[idx] 空, 旧代码在 msgSheet(false) 前
+   *       就 return——无提示且消息菜单挂着不关(与 F3 同型陈旧菜单)。 */
+  vmEval(c, `localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    window.__toastsF9 = []; rpToast = function(m){ window.__toastsF9.push(String(m)); };
+    window.__msCalls = []; var _ms9 = msgSheet; msgSheet = function(on){ window.__msCalls.push(on); try{ return _ms9(on); }catch(e){} };`);
+  await vmEval(c, "delMsgAsk(99);");
+  const f9Toasts = vmEval(c, "window.__toastsF9.join('|')");
+  t("F9 越界索引有「消息已变化」提示", f9Toasts.indexOf("消息已变化") >= 0, f9Toasts);
+  t("F9 越界索引时菜单被关闭", vmEval(c, "window.__msCalls.indexOf(false) >= 0") === true);
+  t("F9 越界索引不动历史", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2);
+  vmEval(c, "msgSheet = _ms9;");
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }

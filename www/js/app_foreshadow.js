@@ -486,7 +486,10 @@ saveHist(k, h); renderChat();
 window.delMsgAsk = async (idx)=>{
 const k = chatHistKey();
 const h = getHistSafe(k);
-const m = h[idx]; if(!m) return;
+const m = h[idx];
+/* F9: 陈旧菜单(历史被并发导入/截断变短)时旧代码在 msgSheet(false) 前就静默
+ * return——无提示且消息菜单挂着不关。修后: 提示+收菜单(与 F3 copyMsg 同口径)。 */
+if(!m){ rpToast("消息已变化，请重新打开菜单"); msgSheet(false); return; }
 msgSheet(false);
 let inMem = false;
 if(CHAT.mode === "single"){
