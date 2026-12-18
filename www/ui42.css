@@ -87,6 +87,7 @@ body.chatmode.immersive .chatbg .bgchar.on{ opacity:.34; }
  * 和气泡里黑白分明的对白一比格外突兀(今日换文楷后笔画更细, 对比差被放大)。
  * 浅色 5 套主题下: 字色改 --ink 的 76%(仍弱于对白但不再发灰), 阴影换浅色光晕,
  * 左侧墨线加深到能在浅底上站住。自定义浅色壁纸+深色主题的组合 CSS 感知不到亮度, 不在此列。 */
+html[data-theme="suzhou"] .bubble.segd .seg-nar,
 html[data-theme="xuanzhi"] .bubble.segd .seg-nar,
 html[data-theme="qingci"] .bubble.segd .seg-nar,
 html[data-theme="tianqing"] .bubble.segd .seg-nar,
@@ -433,6 +434,7 @@ html[data-tshadow="off"] body.chatmode .bubble,
 html[data-tshadow="off"] #title{ text-shadow:none !important; }
 html[data-tshadow="strong"] .bubble.segd .seg-nar{
   text-shadow:0 1px 4px rgba(0,0,0,.92), 0 0 3px rgba(0,0,0,.75); }
+html[data-tshadow="strong"][data-theme="suzhou"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="xuanzhi"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="qingci"] .bubble.segd .seg-nar,
 html[data-tshadow="strong"][data-theme="tianqing"] .bubble.segd .seg-nar,
@@ -447,12 +449,14 @@ html[data-tshadow="strong"] .resume-s{ text-shadow:0 1px 8px rgba(0,0,0,.95); }
 /* 浅色主题修正(2026-11-23 用户截图实报): .resume-s 的黑影是按深色卡面定的,
  * 浅色主题下「继续上次」卡面是浅的, 黑影糊成一团脏印(与旁白同病)。
  * 浅色 5 套换浅色光晕; 浓档+浅色同理给强光晕, 不许黑影回来。 */
+html[data-theme="suzhou"] .resume-s,
 html[data-theme="xuanzhi"] .resume-s,
 html[data-theme="qingci"] .resume-s,
 html[data-theme="tianqing"] .resume-s,
 html[data-theme="taoyao"] .resume-s,
 html[data-theme="qiuxiang"] .resume-s{
   text-shadow:0 1px 2px rgba(255,253,245,.9), 0 0 6px rgba(255,253,245,.5); }
+html[data-tshadow="strong"][data-theme="suzhou"] .resume-s,
 html[data-tshadow="strong"][data-theme="xuanzhi"] .resume-s,
 html[data-tshadow="strong"][data-theme="qingci"] .resume-s,
 html[data-tshadow="strong"][data-theme="tianqing"] .resume-s,
@@ -908,3 +912,29 @@ html[data-theme="tieqiong"] .themecard.on{
 html[data-theme="tieqiong"] .simbar{
   border-bottom:2px solid rgba(245,203,92,.36);
 }
+
+/* ===== 主题专属质感：素昼（现代风 · 大圆角 + 轻柔阴影 + 纯白毛玻璃） ===== */
+html[data-theme="suzhou"]{
+  --r:20px; --r-s:14px;
+  --mat-thin-bg:rgba(255,255,255,.76); --mat-regular-bg:rgba(255,255,255,.86); --mat-thick-bg:rgba(255,255,255,.95);
+  --mat-edge:rgba(15,23,42,.08);
+  --shadow-l:0 16px 40px rgba(15,23,42,.10); --shadow-sheet:0 -10px 32px rgba(15,23,42,.08);
+}
+html[data-theme="suzhou"] #topbar{
+  border-bottom:1px solid rgba(15,23,42,.07);
+}
+html[data-theme="suzhou"] #mainnav{
+  border-top:1px solid rgba(15,23,42,.07);
+  box-shadow:0 -4px 18px rgba(15,23,42,.04);
+}
+html[data-theme="suzhou"] .card,
+html[data-theme="suzhou"] .setcard,
+html[data-theme="suzhou"] .themecard{
+  border-color:rgba(15,23,42,.07);
+  box-shadow:0 2px 12px rgba(15,23,42,.05), 0 1px 2px rgba(15,23,42,.03);
+}
+html[data-theme="suzhou"] .themecard.on{
+  border-color:var(--gold);
+  box-shadow:0 4px 14px rgba(43,91,192,.14);
+}
+html[data-theme="suzhou"] .chatbg::after{ opacity:.22; }

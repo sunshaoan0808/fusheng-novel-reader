@@ -156,6 +156,16 @@ var THEMES = [
     "--topbar-bg":"#f3f0da","--glow":"#fdfbe8","--nav-bg":"rgba(249,247,233,.94)",
     "--shadow":"0 6px 24px rgba(110,105,55,.16)","--shadow-s":"0 2px 10px rgba(110,105,55,.12)"
    }},
+  {id:"suzhou", name:"素昼", light:true, wp:{kind:"gradient", id:"suzhouwp"}, desc:"现代极简 · 中性灰白底 + 克制钴蓝，通透轻盈 App 感",
+   vars:{
+    "--bg":"#f5f6f8","--bg2":"#eceef2","--card":"#ffffff","--card2":"#f0f2f5",
+    "--line":"#dce0e8","--line-soft":"#e6e9ef",
+    "--ink":"#1c212b","--ink-dim":"#505a6a","--ink-faint":"#596373",
+    "--on-gold":"#ffffff","--gold":"#2b5bc0","--gold-deep":"#234da6","--gold-soft":"#1d4291",
+    "--red":"#b83737","--green":"#2c7046","--warn":"#8c5708",
+    "--topbar-bg":"#f5f6f8","--glow":"#ffffff","--nav-bg":"rgba(255,255,255,.94)",
+    "--shadow":"0 8px 28px rgba(15,23,42,.08)","--shadow-s":"0 2px 10px rgba(15,23,42,.06)"
+   }},
 ];
 /* P1-5：每套皮肤从自身既有色板派生语义值，不添加主题外颜色。
  * 压图背景恒为深scrim，因此亮字沿用现有hero-ink，不随日间墨字翻转。 */
@@ -185,7 +195,8 @@ var WP_GRADIENTS = {
   celadon:   {name:"青瓷釉", css:"linear-gradient(160deg,#edf3ec 0%,#dfeadb 55%,#e7efe3 100%)"},
   skyqing:   {name:"天青冻", css:"linear-gradient(160deg,#ecf2f6 0%,#d9e6ee 55%,#e4edf3 100%)"},
   taohong:   {name:"桃红雾", css:"linear-gradient(160deg,#fbf1ec 0%,#f6ded2 55%,#f9e9e1 100%)"},
-  qiuxiangwp:{name:"秋香雾", css:"linear-gradient(160deg,#f5f2dc 0%,#eae4ba 55%,#f1edd2 100%)"}
+  qiuxiangwp:{name:"秋香雾", css:"linear-gradient(160deg,#f5f2dc 0%,#eae4ba 55%,#f1edd2 100%)"},
+  suzhouwp:  {name:"素昼灰", css:"linear-gradient(160deg,#f7f8fa 0%,#eceff4 55%,#f3f5f8 100%)"}
 };
 function wallpaperLabel(spec){
   if(!spec || spec.kind === "auto") return "跟随角色卡";
