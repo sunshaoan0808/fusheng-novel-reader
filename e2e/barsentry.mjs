@@ -211,6 +211,9 @@ try {
     });
     const ctxText = await page.evaluate(() => document.getElementById("ctxbar").textContent);
     ok("C0: 上下文条已显示（6408/32768 口径）", (await disp(page, "ctxbar")) === "block" && ctxText.includes("6408/32768"), { d: await disp(page, "ctxbar"), ctxText });
+    /* PERF2 回填改为小批次；先等存量夹具完整落定再测显隐，不把
+     * 仅 12 条首帧误当作 30 条已渲完的世界。 */
+    await page.waitForFunction(() => document.querySelectorAll("#chatlog .msg").length === 30);
     await waitSettled(page);
     await swipeToHistory(page, 260);
     ok("C1: 沉浸时顶栏与上下文条一起藏", (await disp(page, "chathead")) === "none" && (await disp(page, "ctxbar")) === "none",
