@@ -277,7 +277,10 @@ const hint = (((card.fields||{}).core_traits||"") + " " + ((card.fields||{}).spe
 await RP_MEM.maybeAnalyze(runId, nm, h, cfg,
 function(c, ms, t){ return RP_NET.complete(c, ms, t); }, hint, true);
 }catch(e){
-try{ RP_MEM.setMemStatus(ALBUM.runId, ALBUM.name, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
+/* P1 修复(polish/memory-qwen): 失败状态记回发起时的角色。原来用完成时刻的
+ * ALBUM 活变量，重试期间换开另一角色会把"分析失败"贴到别人头上，
+ * 发起者的真实状态反而丢失 */
+try{ RP_MEM.setMemStatus(runId, nm, "fail"); }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
 }
 renderAlbum();
 };

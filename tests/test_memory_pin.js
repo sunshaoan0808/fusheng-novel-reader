@@ -68,5 +68,82 @@ t("parseState keeps pin by id",
 next && next.short.find(m=>m.id===1).pin === true &&!next.short.find(m=>m.id===2).pin);
 t("parseState updates facts", next.short.find(m=>m.id===1).fact === "a2");
 
+/* =====================================================================
+ * polish/memory-qwen (2026-12-16): app_memory.js 页面层竞态/串写/劫持回归
+ * 夹具口径同 test_album_scroll（整仓 VM 载入），补载 rp/novel.js、rp/aifill.js。
+ * 每个断言对应模块里一个真实缺陷：长 await 后用「活变量」(ALBUM/NOV/重取键)
+ * 收尾导致 ①fail 状态记到别人头上 ②A 书的规划/正文写到 B 书键下、A 书丢数据
+ * ③完成时无条件重渲把用户劫持回事件簿/工坊、冲掉正在编辑的表单。
+ * ===================================================================== */
+const main = async ()=>{
+function mkEl(){
+return {innerHTML: "", textContent: "", value: "", checked: false, tagName: "", scrollTop: 0,
+classList: {add(){}, remove(){}, toggle(){}, contains(){ return false; }},
+style: {}, dataset: {},
+querySelector(){ return null; }, querySelectorAll(){ return []; },
+addEventListener(){}, removeEventListener(){}, appendChild(){}, remove(){},
+setAttribute(){}, getAttribute(){ return null; }, removeAttribute(){},
+closest(){ return null; }, scrollTo(){}, focus(){}, click(){},
+getBoundingClientRect(){ return {left:0, top:0, right:0, bottom:0, width:0, height:0}; }};
+}
+const { APP_FILES } = require("./lib_appsrc.js");
+const els2 = {};
+const store2 = {};
+const localStorage2 = {
+getItem: k => (k in store2 ? store2[k] : null),
+setItem: (k, v)=>{ store2[k] = String(v);},
+removeItem: k =>{ delete store2[k];},
+key: i => Object.keys(store2)[i] || null,
+get length(){ return Object.keys(store2).length; },
+};
+const document2 = {
+body: mkEl(),
+getElementById: id => els2[id] || (els2[id] = mkEl()),
+querySelector: sel => {
+const mm = String(sel).match(/^[#.]([\w-]+)$/);
+if(!mm) return null;
+return els2[mm[1]] || (els2[mm[1]] = mkEl());
+},
+querySelectorAll: () => [],
+createElement: () => mkEl(),
+addEventListener(){},
+};
+const ctx2 = {localStorage: localStorage2, document: document2, console,
+alert(){}, confirm(){ return true; }, prompt(){ return null; },
+setTimeout: () => 0, clearTimeout(){}, setInterval: () => 1, clearInterval(){},
+fetch: () => Promise.reject(new Error("no net")),
+scrollTo(){}, scrollY: 0, devicePixelRatio: 2, innerHeight: 800, location: {reload(){}}};
+ctx2.window = ctx2; ctx2.globalThis = ctx2;
+vm.createContext(ctx2);
+for(const f of ["data.js", "icons.js", "rp/prompt.js", "rp/persona.js",
+"rp/memory.js", "rp/tasks.js", "rp/cardwriter.js", "rp/ooc.js", "rp/chat.js",
+"rp/group.js", "rp/traverse.js", "rp/escutil.js", "rp/novel.js", "rp/aifill.js",
+...APP_FILES(WWW)]){
+vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx2, {filename: f});
+}
+const E2 = code => vm.runInContext(code, ctx2);
+const tick = ()=> new Promise(r=> setTimeout(r, 0));
+const TITLE = ()=> String(els2.title ? els2.title.innerHTML : "");
+const VIEW = ()=> String(els2.view ? els2.view.innerHTML : "");
+const openAlbum1 = `openAlbum("r1","林黛玉", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`;
+
+/* ---- A(P1): retryMemAnalyze 失败状态必须记在发起时的角色 ---- */
+E2(`RP_MEM.save("r1","林黛玉",{mood:null,short:[{id:1,time:"t",fact:"f",view:""}],long:""})`);
+E2(`RP_MEM.save("r2","贾宝玉",{mood:null,short:[],long:""})`);
+E2(`saveHist("nd_chat_r1_林黛玉",[{role:"user",content:"嗨"}])`);
+E2(`window.__D={}; RP_MEM.maybeAnalyze=function(){ return new Promise(function(res,rej){ __D.res=res; __D.rej=rej; }); }`);
+E2(openAlbum1);
+E2(`retryMemAnalyze()`);
+t("A0 前置: 重试 Promise 确实挂起(未同步失败)", E2(`typeof __D.rej`) === "function");
+E2(`openAlbum("r2","贾宝玉", function(){ view.innerHTML="<div>CHATPAGE</div>"; titleEl.innerHTML="聊天"; })`); /* 重试期间用户换开另一角色 */
+E2(`__D.rej(new Error("boom"))`);
+await tick();
+t("A1 fail 状态记在发起时的角色(林黛玉)", E2(`RP_MEM.getMemStatus("r1","林黛玉").state`) === "fail");
+t("A2 fail 状态不殃及当时打开的角色(贾宝玉)", E2(`RP_MEM.getMemStatus("r2","贾宝玉").state`) !== "fail");
+
+};
+main().catch(e=>{ fail++; console.log("FAIL: async harness crashed:", e && e.stack || e); })
+.then(()=>{
 console.log(`\nmemory pin: ${pass} pass, ${fail} fail`);
 process.exit(fail? 1: 0);
+});
