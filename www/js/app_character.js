@@ -2468,6 +2468,62 @@ function theaterMetaText(state){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return "本地小剧场 " + n + " 篇 · 独立番外";
 }
+/* RP_PCOMMENTS_UI 复用：只对带 pcomments 的正文容器调用 decorate；
+ * 关闭/无数据/模块缺失时零变化，评论内容不进 innerHTML，marker 由 app_pcomments 清理。 */
+function decorateScenePcommentsEl(el, content, pcomments){
+  if(!el) return 0;
+  try{
+    if(typeof RP_PCOMMENTS_UI === "undefined" || !RP_PCOMMENTS_UI ||
+       typeof RP_PCOMMENTS_UI.decorate !== "function") return 0;
+    if(!pcomments || !Array.isArray(pcomments.items) || !pcomments.items.length) return 0;
+    return RP_PCOMMENTS_UI.decorate(el, {content: String(content == null ? "" : content), pcomments: pcomments});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return 0; }
+}
+function theaterDecorateCandPcomments(el, cands){
+  if(!el || typeof el.querySelectorAll !== "function" || !Array.isArray(cands)) return;
+  let nodes = [];
+  try{ nodes = el.querySelectorAll("[data-theater-pc-idx]"); }catch(e){ nodes = []; }
+  for(let i = 0; i < nodes.length; i++){
+    const node = nodes[i];
+    if(!node || typeof node.getAttribute !== "function") continue;
+    const idx = parseInt(String(node.getAttribute("data-theater-pc-idx") || ""), 10);
+    if(!isFinite(idx)) continue;
+    let hit = null;
+    for(let j = 0; j < cands.length; j++){
+      const c = cands[j];
+      if(c && Number(c.idx) === idx){ hit = c; break; }
+    }
+    if(hit && hit.pcomments && Array.isArray(hit.pcomments.items) && hit.pcomments.items.length)
+      decorateScenePcommentsEl(node, hit.content, hit.pcomments);
+  }
+}
+function theaterDecorateListPcomments(el, state){
+  if(!el || typeof el.querySelectorAll !== "function") return;
+  let list = [];
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       typeof RP_THEATER.normalizeState === "function"){
+      const st = RP_THEATER.normalizeState(state);
+      list = (st && Array.isArray(st.items)) ? st.items : [];
+    }else if(state && Array.isArray(state.items)){
+      list = state.items;
+    }
+  }catch(e){ list = []; }
+  let nodes = [];
+  try{ nodes = el.querySelectorAll("[data-theater-pc-id]"); }catch(e){ nodes = []; }
+  for(let i = 0; i < nodes.length; i++){
+    const node = nodes[i];
+    if(!node || typeof node.getAttribute !== "function") continue;
+    const id = String(node.getAttribute("data-theater-pc-id") || "");
+    if(!id) continue;
+    let hit = null;
+    for(let j = 0; j < list.length; j++){
+      if(list[j] && String(list[j].id) === id){ hit = list[j]; break; }
+    }
+    if(hit && hit.pcomments && Array.isArray(hit.pcomments.items) && hit.pcomments.items.length)
+      decorateScenePcommentsEl(node, hit.content, hit.pcomments);
+  }
+}
 function theaterListHTML(state){
   if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
      typeof RP_THEATER.normalizeState !== "function")
@@ -2484,7 +2540,7 @@ function theaterListHTML(state){
       : "";
     return `<details class="card theater-item">`
     + `<summary class="theater-sum">${esc(m.title || "未命名小剧场")}${m.at ? " · " + esc(m.at) : ""}${faceBtn ? " · 含交互面" : ""}</summary>`
-    + `<div class="kvline space-text theater-text">${esc(m.content)}</div>`
+    + `<div class="kvline space-text theater-text" data-theater-pc-id="${esc(m.id)}">${esc(m.content)}</div>`
     + `<div class="btnrow" style="margin-top:6px">`
     + faceBtn
     + `<button class="btn ghost" type="button" data-theater-act="delete" data-theater-id="${esc(m.id)}">删除</button>`
@@ -2566,7 +2622,7 @@ function theaterCandListHTML(cands, fails){
     return `<details class="card theater-cand">`
       + `<summary class="theater-sum">候选 ${esc(String(c.idx))} · ${esc(c.title || "")}${faceTag}</summary>`
       + `<div class="meta">${esc(excerpt)}${esc(more)}</div>`
-      + `<div class="kvline space-text theater-text">${esc(content)}</div>`
+      + `<div class="kvline space-text theater-text" data-theater-pc-idx="${esc(String(c.idx))}">${esc(content)}</div>`
       + `<div class="btnrow" style="margin-top:6px">`
       + `<button class="btn" type="button" data-theater-act="adopt" data-theater-idx="${esc(String(c.idx))}">采用这版</button>`
       + `</div></details>`;
@@ -2579,6 +2635,15 @@ function theaterCandListHTML(cands, fails){
 function theaterParseFaceReply(raw){
   let content = String(raw == null ? "" : raw);
   let face = null;
+  let pcomments = null;
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       typeof RP_THEATER.applyCommentsToCandidate === "function"){
+      const pcGot = RP_THEATER.applyCommentsToCandidate({content: content}, content);
+      if(pcGot && typeof pcGot.content === "string") content = pcGot.content;
+      pcomments = (pcGot && pcGot.pcomments) ? pcGot.pcomments : null;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof RP_THEATER_FACE !== "undefined" && RP_THEATER_FACE){
       if(typeof RP_THEATER_FACE.parseFace === "function"){
@@ -2591,7 +2656,7 @@ function theaterParseFaceReply(raw){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return {content: content, face: face};
+  return {content: content, face: face, pcomments: pcomments};
 }
 function theaterDirChipsHTML(current){
   let list = [];
@@ -2649,7 +2714,7 @@ function theaterFiveListHTML(cards, opts){
     return `<details class="card theater-cand theater-five-card" open>`
       + `<summary class="theater-sum">第 ${esc(String(idx))} 篇 · ${esc(title || "未命名")}${valid ? "" : ' · <span class="theater-cand-bad">校验未通过</span>'}</summary>`
       + badge
-      + `<div class="kvline space-text theater-text">${esc(content)}</div>`
+      + `<div class="kvline space-text theater-text" data-theater-pc-idx="${esc(String(idx))}">${esc(content)}</div>`
       + `<div class="btnrow" style="margin-top:6px">`
       + adoptBtn
       + refineBtn
@@ -2673,6 +2738,7 @@ function theaterPanelRefresh(runId, nm, card, scope){
   const listEl = document.getElementById("theaterList");
   if(metaEl) metaEl.textContent = theaterMetaText(state);
   if(listEl) listEl.innerHTML = theaterListHTML(state);
+  if(listEl) theaterDecorateListPcomments(listEl, state);
   return state;
 }
 function theaterAutoBgm(scope, text){
@@ -2801,6 +2867,7 @@ function theaterPanelBind(runId, nm, card){
     theaterCands = Array.isArray(cands) ? cands : [];
     theaterFive = [];
     if(candEl) candEl.innerHTML = theaterCandListHTML(theaterCands, fails || []);
+    if(candEl) theaterDecorateCandPcomments(candEl, theaterCands);
     if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterCands.length;
   };
   const renderFive = (cards)=>{
@@ -2812,6 +2879,7 @@ function theaterPanelBind(runId, nm, card){
         notes: theaterRefineNotes,
         busyIdx: THEATER_SENDING ? theaterRefineBusy : 0
       });
+    if(candEl) theaterDecorateCandPcomments(candEl, theaterFive);
     if(rerollBtn) rerollBtn.disabled = THEATER_SENDING || !theaterFive.length;
   };
   const syncDirUI = (updateCustom)=>{
@@ -2978,8 +3046,10 @@ function theaterPanelBind(runId, nm, card){
         }
         const at = new Date().toISOString();
         let next;
-        if(got.face){
-          next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at, face: got.face});
+        if(got.face || got.pcomments){
+          const pieceInput = {prompt: text, content: content, at: at, face: got.face};
+          if(got.pcomments) pieceInput.pcomments = got.pcomments;
+          next = RP_THEATER.addPiece(RP_THEATER.load(scope), pieceInput);
         }else{
           next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
         }
@@ -3035,6 +3105,7 @@ function theaterPanelBind(runId, nm, card){
             prompt: text,
             content: String(got.content == null ? "" : got.content).trim(),
             face: got.face,
+            pcomments: got.pcomments,
             error: ""
           };
         }, (e)=>({
@@ -3117,7 +3188,8 @@ function theaterPanelBind(runId, nm, card){
             title: picked.title || "",
             prompt: theaterCandPrompt || "",
             content: String(picked.content || "").trim(),
-            at: at
+            at: at,
+            pcomments: picked.pcomments || null
           });
           RP_THEATER.save(scope, next);
         }catch(e){
@@ -3169,7 +3241,8 @@ function theaterPanelBind(runId, nm, card){
           prompt: picked.prompt || theaterCandPrompt || "",
           content: picked.content,
           at: at,
-          face: picked.face || null
+          face: picked.face || null,
+          pcomments: picked.pcomments || null
         });
         RP_THEATER.save(scope, next);
       }catch(e){
@@ -4509,6 +4582,51 @@ function openings5DirChipsHTML(current){
     return `<button type="button" class="${esc(cls)}" data-op5-dir="${esc(id)}" aria-pressed="${esc(pressed)}">${esc(label)}</button>`;
   }).join("");
 }
+function openings5DecoratePcomments(el, cards){
+  if(!el || typeof el.querySelectorAll !== "function" || !Array.isArray(cards)) return;
+  let nodes = [];
+  try{ nodes = el.querySelectorAll("[data-op5-pc-idx]"); }catch(e){ nodes = []; }
+  for(let i = 0; i < nodes.length; i++){
+    const node = nodes[i];
+    if(!node || typeof node.getAttribute !== "function") continue;
+    const idx = parseInt(String(node.getAttribute("data-op5-pc-idx") || ""), 10);
+    if(!isFinite(idx)) continue;
+    let hit = null;
+    for(let j = 0; j < cards.length; j++){
+      const c = cards[j];
+      if(c && Number(c.idx) === idx){ hit = c; break; }
+    }
+    if(hit && hit.pcomments && Array.isArray(hit.pcomments.items) && hit.pcomments.items.length)
+      decorateScenePcommentsEl(node, hit.text, hit.pcomments);
+  }
+}
+function openings5DecorateLocalPcomments(el, state){
+  if(!el || typeof el.querySelectorAll !== "function") return;
+  let list = [];
+  try{
+    if(typeof RP_OPENINGS5 !== "undefined" && RP_OPENINGS5 &&
+       typeof RP_OPENINGS5.normalizeState === "function"){
+      const st = RP_OPENINGS5.normalizeState(state);
+      list = (st && Array.isArray(st.items)) ? st.items : [];
+    }else if(state && Array.isArray(state.items)){
+      list = state.items;
+    }
+  }catch(e){ list = []; }
+  let nodes = [];
+  try{ nodes = el.querySelectorAll("[data-op5-pc-id]"); }catch(e){ nodes = []; }
+  for(let i = 0; i < nodes.length; i++){
+    const node = nodes[i];
+    if(!node || typeof node.getAttribute !== "function") continue;
+    const id = String(node.getAttribute("data-op5-pc-id") || "");
+    if(!id) continue;
+    let hit = null;
+    for(let j = 0; j < list.length; j++){
+      if(list[j] && String(list[j].id) === id){ hit = list[j]; break; }
+    }
+    if(hit && hit.pcomments && Array.isArray(hit.pcomments.items) && hit.pcomments.items.length)
+      decorateScenePcommentsEl(node, hit.text, hit.pcomments);
+  }
+}
 function openings5CandsHTML(cards, opts){
   const list = Array.isArray(cards) ? cards : [];
   const o = (opts && typeof opts === "object") ? opts : {};
@@ -4532,7 +4650,7 @@ function openings5CandsHTML(cards, opts){
         + `<button class="btn" type="button" data-op5-act="edit-save" data-op5-idx="${esc(String(idx))}">保存修改</button>`
         + `<button class="btn ghost" type="button" data-op5-act="edit-cancel" data-op5-idx="${esc(String(idx))}">取消</button>`
         + `</div>`
-      : `<div class="kvline op5-text">${esc(text)}</div>`;
+      : `<div class="kvline op5-text" data-op5-pc-idx="${esc(String(idx))}">${esc(text)}</div>`;
     const adoptBtn = valid
       ? `<button class="btn" type="button" data-op5-act="adopt" data-op5-idx="${esc(String(idx))}">采用</button>`
         + `<button class="btn ghost" type="button" data-op5-act="adopt-chat" data-op5-idx="${esc(String(idx))}">采用并开聊</button>`
@@ -4578,7 +4696,7 @@ function openings5LocalHTML(state){
     const prev = text.length > 70 ? text.slice(0, 70) + "…" : text;
     return `<div class="card op5-local-item">`
       + `<div class="name">${esc(title)} <span class="meta">${esc(label)}</span></div>`
-      + `<div class="meta">${esc(prev)}</div>`
+      + `<div class="meta" data-op5-pc-id="${esc(String(it && it.id != null ? it.id : ""))}">${esc(prev)}</div>`
       + `<div class="btnrow" style="margin-top:6px">`
       + `<button class="btn ghost" type="button" data-op5-act="delete" data-op5-id="${esc(String(it && it.id != null ? it.id : ""))}">删除</button>`
       + `</div></div>`;
@@ -4690,12 +4808,14 @@ window.openOpenings5Studio = (runId, name, card)=>{
         editingIdx: editingIdx,
         editingDraft: editingDraft
       });
+    if(candEl) openings5DecoratePcomments(candEl, fiveCards);
   };
   const refreshLocal = ()=>{
     let st = null;
     try{ st = RP_OPENINGS5.load(scope); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); st = null; }
     if(localEl) localEl.innerHTML = openings5LocalHTML(st);
+    if(localEl) openings5DecorateLocalPcomments(localEl, st);
   };
   const readEditValue = (idx)=>{
     try{
@@ -4945,7 +5065,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
             title: picked.title || "",
             label: picked.title || "自创开场",
             text: savedText,
-            at: at
+            at: at,
+            pcomments: picked.pcomments || null
           });
           RP_OPENINGS5.save(scope, next);
         }catch(e){
@@ -5033,7 +5154,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
           title: picked.title || "",
           label: picked.title || "自创开场",
           text: String(picked.text || "").trim(),
-          at: at
+          at: at,
+          pcomments: picked.pcomments || null
         });
         RP_OPENINGS5.save(scope, next);
       }catch(e){

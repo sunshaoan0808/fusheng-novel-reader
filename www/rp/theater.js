@@ -75,6 +75,77 @@
       return out;
     }catch(e){ return null; }
   }
+  /* ---------- 段评（RP_PCOMMENTS）接线：默认关闭时全部跳过，旧输出/旧数据零变化 ---------- */
+  function _pcApi(){
+    try{
+      if(typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) return RP_PCOMMENTS;
+      if(typeof globalThis !== "undefined" && globalThis && globalThis.RP_PCOMMENTS)
+        return globalThis.RP_PCOMMENTS;
+      if(root && root.RP_PCOMMENTS) return root.RP_PCOMMENTS;
+    }catch(e){}
+    return null;
+  }
+  function _pcEnabled(){
+    var api = _pcApi();
+    if(!api || typeof api.loadCfg !== "function") return false;
+    try{
+      var cfg = api.loadCfg();
+      return !!(cfg && cfg.enabled === true);
+    }catch(e){ return false; }
+  }
+  function _pcPrompt(){
+    if(!_pcEnabled()) return "";
+    var api = _pcApi();
+    if(!api || typeof api.buildPrompt !== "function") return "";
+    try{ return _trim(api.buildPrompt()); }catch(e){ return ""; }
+  }
+  function _normPcomments(v){
+    if(v == null) return null;
+    var api = _pcApi();
+    if(!api || typeof api.normalizeData !== "function") return null;
+    try{
+      var data = api.normalizeData(v);
+      if(!data || !Array.isArray(data.items)) return null;
+      if(JSON.stringify(data).length > 12000) return null;
+      return data;
+    }catch(e){ return null; }
+  }
+  function _hasPcomments(data){
+    return !!(data && Array.isArray(data.items) && data.items.length);
+  }
+  /* 解析并剥离候选正文里的段评隐藏块：开启时 content 为剥离后正文、pcomments=data|null；
+   * 关闭/缺模块时原样返回副本，不解析不剥离不加字段。 */
+  function applyCommentsToCandidate(c, raw){
+    var src = (c && typeof c === "object" && !Array.isArray(c)) ? c : {};
+    var out = {};
+    for(var k in src){
+      if(Object.prototype.hasOwnProperty.call(src, k)) out[k] = src[k];
+    }
+    if(!_pcEnabled()) return out;
+    var input = (typeof raw === "string")
+      ? raw
+      : (typeof out.content === "string" ? out.content : "");
+    var api = _pcApi();
+    var data = null;
+    var text = input;
+    if(api){
+      try{
+        if(typeof api.parse === "function"){
+          var parsed = api.parse(input);
+          if(parsed && parsed.found && parsed.data) data = _normPcomments(parsed.data);
+        }
+      }catch(e){ data = null; }
+      try{
+        if(typeof api.strip === "function"){
+          var stripped = api.strip(input);
+          if(stripped && typeof stripped.text === "string") text = stripped.text;
+        }
+      }catch(e){}
+    }
+    out.content = _trim(text);
+    out.pcomments = data;
+    return out;
+  }
 
   /* ---------- 存储 ---------- */
   function scopeKey(runId, name){
@@ -107,6 +178,8 @@
       };
       var itemFace = _normFace(m.face);
       if(itemFace) itemOut.face = itemFace;
+      var itemPc = _normPcomments(m.pcomments);
+      if(_hasPcomments(itemPc)) itemOut.pcomments = itemPc;
       items.push(itemOut);
     }
     if(items.length > MAX_PIECES) items = items.slice(items.length - MAX_PIECES);
@@ -228,6 +301,8 @@
         if(facePrompt) system += "\n\n【交互面（实验）】\n" + facePrompt;
       }
     }
+    var pcPrompt = _pcPrompt();
+    if(pcPrompt) system += "\n\n" + pcPrompt;
     return [
       {role: "system", content: system},
       {role: "user", content: input}
@@ -272,6 +347,8 @@
       + "每篇第一行写「标题：短标题」，其后是正文；正文格式沿用：用动作、感官和对话呈现，不要复述设定原文。"
       + "只输出这 5 篇，不输出解释、提纲、自检、分析或代码围栏。"
       + "不要固定在 {{user}} 身份，也不要默认 {{user}} 的性别或立场，按设定与需求自然选择视角。";
+    var pcPrompt = _pcPrompt();
+    if(pcPrompt) system += "\n\n" + pcPrompt;
     return [
       {role: "system", content: system},
       {role: "user", content: input}
@@ -344,7 +421,15 @@
           out.push(item);
           continue;
         }
-        var ex = _extractTitle(map[i]);
+        var chunk = map[i];
+        var pcData = null;
+        if(_pcEnabled()){
+          var pcRes = applyCommentsToCandidate({content: chunk}, chunk);
+          chunk = pcRes.content;
+          pcData = pcRes.pcomments;
+          item.pcomments = pcData;
+        }
+        var ex = _extractTitle(chunk);
         var body = ex.body;
         item.title = ex.title;
         if(!body){
@@ -406,6 +491,9 @@
       + "保留核心事件、人物关系、视角、人称与正文格式，不改写成另一篇；"
       + "不添加新的主线事实，不写聊天历史，不改动其它候选；"
       + "只输出细化后的正文，不加解释、提纲、自检、分析、标题或代码围栏。";
+    if(_pcEnabled()){
+      system += "\n\n段评隐藏块（<!-- <rppc-data> -->）不要修改、不要输出；只保留细化后的正文。";
+    }
     if(ask){
       var prefix = "\n\n【细化要求】\n";
       var room = MAX_REFINE_NOTE - _charLen(system) - _charLen(prefix);
@@ -436,6 +524,13 @@
         s = _trim(s);
         if(s === before) break;
       }
+      if(_pcEnabled()){
+        var api = _pcApi();
+        if(api && typeof api.strip === "function"){
+          var stripped = api.strip(s);
+          if(stripped && typeof stripped.text === "string") s = _trim(stripped.text);
+        }
+      }
       if(!s) return original;
       return s;
     }catch(e){
@@ -461,6 +556,8 @@
         copy.content = body;
         copy.valid = true;
         copy.error = "";
+        if(_pcEnabled() || Object.prototype.hasOwnProperty.call(copy, "pcomments"))
+          copy.pcomments = null;
       }
       out.push(copy);
     }
@@ -492,6 +589,14 @@
       if(error || raw.ok === false) continue;
       var content = _trim(raw.content);
       if(!content || content === "(空回复)") continue;
+      var pcEnabled = _pcEnabled();
+      var candPc = null;
+      if(pcEnabled){
+        var pcCand = applyCommentsToCandidate({content: content}, content);
+        content = _trim(pcCand.content);
+        candPc = pcCand.pcomments;
+        if(!content || content === "(空回复)") continue;
+      }
       var prompt = _trim(raw.prompt) || fallbackPrompt;
       var title = _trim(raw.title);
       if(!title) title = prompt.slice(0, TITLE_FROM_PROMPT);
@@ -506,6 +611,13 @@
       };
       var candFace = _normFace(raw.face);
       if(candFace) cand.face = candFace;
+      if(pcEnabled){
+        if(!candPc && raw.pcomments != null){
+          var rawPc = _normPcomments(raw.pcomments);
+          if(rawPc) candPc = rawPc;
+        }
+        cand.pcomments = candPc || null;
+      }
       out.push(cand);
     }
     return out;
@@ -536,6 +648,8 @@
     };
     var pickedFace = _normFace(hit.face);
     if(pickedFace) picked.face = pickedFace;
+    var pickedPc = _normPcomments(hit.pcomments);
+    if(_hasPcomments(pickedPc)) picked.pcomments = pickedPc;
     return picked;
   }
 
@@ -559,6 +673,8 @@
     };
     var face = _normFace(src.face);
     if(face) out.face = face;
+    var pcData = _normPcomments(src.pcomments);
+    if(_hasPcomments(pcData)) out.pcomments = pcData;
     return out;
   }
   function addPiece(state, piece){
@@ -618,6 +734,7 @@
     clear: clear,
     buildContext: buildContext,
     buildMessages: buildMessages,
+    applyCommentsToCandidate: applyCommentsToCandidate,
     buildFiveMessages: buildFiveMessages,
     parseFive: parseFive,
     validFive: validFive,
