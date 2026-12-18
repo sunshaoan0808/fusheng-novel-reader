@@ -1017,8 +1017,8 @@ return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="
  * 渲染最近 30 条，其余历史按 30 条一批走空闲帧 prepend；插旧消息时若原本贴底
  * 则保持贴底，若在看历史则按新增高度补偿 scrollTop，避免视口跳动。 */
 const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out += __renderOne(h[i], i); return out; };
-/* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 30 条
- * 一批走空闲帧 prepend，进一步压低首帧的构建/样式/布局成本。 */
+/* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 6 条
+ * 一批在滚动/流式静止后走空闲帧 prepend，避免回填抢占交互帧。 */
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
