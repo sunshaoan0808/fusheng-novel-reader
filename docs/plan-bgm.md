@@ -101,3 +101,11 @@ HK VPS 10.7.0.3  openresty → music-gateway (Docker/Node 22, 127.0.0.1:8795)
 - WebView 后台/锁屏播放不稳定；需要锁屏持续播放时另评估 Android 原生前台服务（本计划不做）
 - 不复制 Rainday 面板代码/UI；音乐网关独立实现，依赖仅 MIT 包
 - 不执行远程 JS，不把音乐文件塞 APK，不做本地上传曲库为主路径
+
+## 落地状态（2026-12-18）
+
+- P0 服务端网关：已部署 HK `10.7.0.3` `/opt/music-gateway`，systemd `netease-api`(8796)/`music-gateway`(8795)，openresty `/__music/` 反代；实测 health/search/discover/resolve-playlist/playlist/song/lyrics/login-qr 通过；`/song` 改用上游 legacy `/song/url`（该主机 `/song/url/v1` 模块 404）
+- P1 App：`RP_BGM` + `app_bgm.js` 面板/迷你条 + TTS 互斥已合入当前分支；`test_bgm_state` 135 pass、`test_bgm_wire` 93 pass、`npm test` 491/491；入口：档案页 / 聊天设置「🎵 背景音乐」
+- 鉴权：游客读取接口公开限流；扫码登录需在面板设置填 `X-FS-Music-Token`（值只存服务器 `/opt/music-gateway/music.env` 600；不写入 App/仓库）
+- 服务端源码归档：`deploy/music-gateway/`
+- 未做：P2 兜底 CC0 曲库、MediaSession、扫码登录真机验证、锁屏后台播放

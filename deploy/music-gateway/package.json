@@ -1,0 +1,21 @@
+{
+  "name": "fusheng-music-gateway",
+  "version": "1.0.0",
+  "description": "Fusheng music gateway (whitelist over local NeteaseCloudMusicApi)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "api": "node api-start.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "@neteasecloudmusicapienhanced/api": "^4.41.1"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}
