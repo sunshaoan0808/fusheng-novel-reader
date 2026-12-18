@@ -1039,6 +1039,7 @@ mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); pa
 .settings-fold-focus-open .settings-fold-panel-inner{ transition:none; }
 .settings-fold-panel-inner{ min-height:0; overflow:hidden; padding-top:0; transition:none; }
 .settings-fold.open .settings-fold-panel-inner{ padding-top:10px; }
+.settings-fold:not(.open) > .settings-fold-panel > .settings-fold-panel-inner{ display:none; }
 .settings-fold .setsec{ display:none; }
 .settings-fold .setcard{ margin-bottom:10px; }
 .settings-fold .setcard:last-child{ margin-bottom:0; }
