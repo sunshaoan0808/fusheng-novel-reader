@@ -356,7 +356,49 @@ return `<div class="setcard"><h3>${icon("chat",16)} 诊断日志（自主诊断�
 };
 const initAppearTail = settingsInitAppearTail;
 const initModel = ()=>settingsInitModel(v2on);
-const initStory = settingsInitStory;
+const initStory = ()=>{
+const rc = getRpCfg();
+document.getElementById("r_ctx").value = rc.maxContext;
+document.getElementById("r_resp").value = rc.respTokens;
+document.getElementById("r_summ").value = rc.summaryModel||"";
+document.getElementById("r_temp").value = rc.temperature;
+document.getElementById("r_topp").value = rc.topP; document.getElementById("r_reasoning").value = rc.reasoningEffort || "";
+try{ renderStPresetSel(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ syncSamplingLock(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+document.getElementById("r_optcards").checked = !!rc.optCards;
+document.getElementById("r_optcount").value = rc.optCount||4;
+document.getElementById("r_optmood").value = rc.optMood||"none"; document.getElementById("r_optpack").value = rc.optPack||"native"; document.getElementById("r_opteviladult").checked = !!rc.optEvilAdult;
+document.getElementById("r_ooc").checked = !!rc.ooc;
+document.getElementById("r_ttsauto").checked = !!rc.ttsAuto;
+document.getElementById("r_ttsmode").value = rc.ttsMode||"all";
+document.getElementById("r_typewriter").checked = rc.typewriter!==false;
+document.getElementById("r_vb_hide").checked = rc.varBlockHide!==false; document.getElementById("r_vb_fold").checked = rc.varBlockFold!==false;
+document.getElementById("r_ws_on").checked = rc.worldsim!==false;
+document.getElementById("r_ws_permsg").value = rc.wsPerMsg||3;
+document.getElementById("r_ws_stepmin").value = rc.wsStepMin||30;
+document.getElementById("r_ws_wxauto").checked = rc.wsWxAuto!==false;
+document.getElementById("r_ws_wxevery").value = rc.wsWxEvery||5;
+document.getElementById("r_temporal_on").checked = rc.temporal!==false;
+document.getElementById("r_dir_on").checked = rc.director!==false;
+document.getElementById("r_dir_npccast").checked = rc.npcCast === true;
+document.getElementById("r_dir_tier").value = rc.directorTier||"sentinel";
+document.getElementById("r_dir_style").value = rc.directorStyle||"slowburn";
+document.getElementById("r_dir_every").value = rc.directorEvery||5;
+document.getElementById("r_dir_stale").value = rc.directorStale||8;
+document.getElementById("r_dir_model").value = rc.directorModel||"";
+document.getElementById("r_memcycle").value = rc.memCycle||10;
+document.getElementById("r_mempool").value = rc.memPoolRatio||"50/30/20";
+document.getElementById("r_memwin").value = rc.memWindowN||60;
+document.getElementById("r_leanmem_on").checked = rc.leanmem!==false;
+document.getElementById("r_apex_on").checked = rc.apex!==false;
+document.getElementById("r_cgauto").checked = rc.cgAuto!==false; document.getElementById("r_sceneauto").checked = rc.sceneAuto!==false; document.getElementById("r_sceneautomode").value = rc.sceneAutoMode==="turns"?"turns":"scene"; document.getElementById("r_sceneautoevery").value = rc.sceneAutoEvery||3;
+document.getElementById("r_ppa_mode").value = rc.ppaMode||"key";
+document.getElementById("r_ppa_model").value = rc.ppaModel||"";
+const gp = RP_PERSONA.getGlobal();
+const pel = document.getElementById("persona_sum");
+if(pel) pel.textContent = gp ? ("当前：" + (gp.name||"") + " " + String(gp.desc||"").slice(0,40)) : "未设置（建议填一下，AI 聊天时会知道你是谁）";
+settingsBindDirty(["btn_save_rp_base","btn_save_rp_ws","btn_save_rp_dir"]);
+};
 const initDaily = settingsInitDaily;
 const initData = settingsInitData;
 const initAdvanced = ()=>{ renderPinSettings(); };
@@ -369,12 +411,7 @@ const modelCount = v2on
      + 1 + (typeof RP_SOUL_CFG !== "undefined" ? 1 : 0) + (typeof LLM_ADV !== "undefined" ? 1 : 0));
 settingsFoldRenderLazy(view, {
   appearance: { count: 8, headHTML: buildAppearHead, tailHTML: buildAppearTail, html: ()=>buildAppearHead() + buildAppearTail(), initTail: initAppearTail, init: initAppearTail },
-  model: { count: modelCount, html: ()=>{
-    const qcfg = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
-    return qcfg + (v2on ? `<div id="llm_v2_box"></div>` + (typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "") : buildApiSecHTML() + `<div class="setcard" id="llm_roles_box"></div>`)
-      + (typeof RP_SOUL_CFG!=="undefined" ? RP_SOUL_CFG.profilesCardHTML() : "")
-      + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""));
-  }, init: initModel },
+  model: { count: modelCount, html: ()=>settingsModelGroupHTML(v2on, buildApiSecHTML), init: initModel },
   story: { count: 4, html: buildStoryHTML, init: initStory },
   daily: { count: (typeof RP_CHECKIN !== "undefined" ? 1 : 0) + 3, html: ()=>buildDailyPlayHTML() + buildDailyNotifyHTML(), init: initDaily },
   data: { count: 1 + (typeof backupUiCardHTML === "function" ? 1 : 0) + (typeof prefSettingsCardHTML === "function" ? 1 : 0), html: ()=>buildDataTopHTML() + buildDataBotHTML(), init: initData },
