@@ -136,12 +136,20 @@ function relChronDownload(fileName, text) {
     if (typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL
         && typeof document !== "undefined" && document && typeof document.createElement === "function" && document.body) {
       var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) { /* ignore */ } try { a.remove(); } catch (e) { /* ignore */ } }, 800);
+      try {
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+      } catch (e2) {
+        /* click/挂载被拦：本通道未建立下载，立即回收 objectURL 与锚点，再落到下面的备用通道 */
+        try { URL.revokeObjectURL(url); } catch (e3) { /* ignore */ }
+        try { a.remove(); } catch (e3) { /* ignore */ }
+        throw e2;
+      }
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } try { a.remove(); } catch (e) { /* ignore */ } }, 800);
       return true;
     }
   } catch (e) { console.warn('[fusheng]', e && e.message || e); }
@@ -309,7 +317,7 @@ window.generateRelationChronicle = function () {
   }
   var fname = "关系编年史_" + relChronFileSafe(name) + "_" + relChronStamp(Date.now()) + ".md";
   try { window.__relChronLast = { fileName: fname, markdown: doc.markdown }; } catch (e) { /* ignore */ }
-  relChronDownload(fname, doc.markdown);
+  var dlOk = relChronDownload(fname, doc.markdown);
   if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">已生成并开始下载：${esc(fname)}（初遇 ${escH(doc.chapters.chujian)} · 升温 ${escH(doc.chapters.shengwen)} · 转折 ${escH(doc.chapters.zhuanzhe)} · 对白摘引 ${escH(doc.quotes)} 条）</div>`;
   if (typeof rpToast === "function") rpToast("编年史已生成");
   return { ok: true, sparse: false, fileName: fname, markdown: doc.markdown };
