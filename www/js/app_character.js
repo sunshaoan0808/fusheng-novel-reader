@@ -598,9 +598,11 @@ function outlinePanelBind(runId, nm, card){
     const allowed = outlineGenAllowed(runId);
     if(!allowed){
       genBtn.disabled = true;
+      genBtn.onclick = null;
       genBtn.title = "仅导入卡/自创卡可生成；蒸馏 run 不生成面大纲";
     }else{
       genBtn.disabled = false;
+      genBtn.title = "读取最近聊天生成候选大纲；先填入文本框，点「解析并应用」才保存";
       genBtn.onclick = ()=>{
         try{
           const p = outlineGenerate(runId, nm, card);
