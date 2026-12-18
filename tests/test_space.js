@@ -273,12 +273,12 @@ t("index 加载 rp/space.js 且在 rp/lines.js、rp/imgstore.js 之后",
   scripts.includes("rp/space.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/lines.js")
   && scripts.indexOf("rp/space.js") > scripts.indexOf("rp/imgstore.js"));
-t("index 静态脚本数 <= 186", scripts.length <= 186);
+t("index 静态脚本数 <= 187", scripts.length <= 187);
 const p1 = fs.readFileSync(path.join(__dirname, "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(__dirname, "test_pf6_lazy_groups.js"), "utf8");
-t("脚本数门禁同步 186 并注明 +rp/space.js",
-  p1.includes("<= 186") && p1.includes("+rp/space.js")
-  && pf6.includes("<= 186") && pf6.includes("+rp/space.js"));
+t("脚本数门禁同步 187 并注明 +rp/space.js",
+  p1.includes("<= 187") && p1.includes("+rp/space.js")
+  && pf6.includes("<= 187") && pf6.includes("+rp/space.js"));
 
 const ac = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_character.js"), "utf8");
 const panelStart = ac.indexOf("/* ============ 间 · 局外聊天");

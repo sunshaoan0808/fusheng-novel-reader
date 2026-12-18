@@ -2960,3 +2960,7 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 /* 2026-12-18 卡片档案页 · 间 · 局外聊天面板 */
 .space-item{padding:12px;margin-top:8px}
 .space-text{white-space:pre-wrap;margin-top:4px}
+/* 2026-12-18 卡片档案页 · 小剧场 · 棱独立番外面板 */
+.theater-item{padding:12px;margin-top:8px}
+.theater-sum{cursor:pointer;font-size:calc(13px * var(--fs));color:var(--ink-dim);line-height:1.5}
+.theater-text{white-space:pre-wrap;margin-top:6px}

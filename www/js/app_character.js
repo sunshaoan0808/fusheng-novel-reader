@@ -2201,6 +2201,242 @@ function spacePanelBind(runId, nm, card){
     spacePanelMsg("已清空当前聊的局外讨论记录（不影响正文、历史、世界书与设定）");
   });
 }
+/* ============ 小剧场 · 棱（RP_THEATER 独立番外：读当前卡设定/世界书摘要与最近正文，生成独立短篇，按聊存本地，不写主线） ============ */
+let THEATER_SENDING = false;
+function theaterScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  /* 与 outline/ledger/calendar/rules/space 同风格：当前 CHAT 与本卡一致时走 RP_VARS.scopeFor
+   * 再把 vars 前缀换成 theater 前缀；否则按本卡 runId/name 生成，保证按聊隔离。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_THEATER !== "undefined" && RP_THEATER &&
+           typeof RP_THEATER.scopeKey === "function")
+          return RP_THEATER.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       typeof RP_THEATER.scopeKey === "function")
+      return RP_THEATER.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_theater_v1::" + String(rid) + "::" + String(cname);
+}
+function theaterRecentText(runId, nm){
+  const key = "nd_chat_" + String(runId == null ? "" : runId) + "_" + String(nm == null ? "" : nm);
+  try{
+    if(typeof RP_AIFILL !== "undefined" && RP_AIFILL && typeof RP_AIFILL._recentChatCtx === "function"){
+      const t = RP_AIFILL._recentChatCtx(6, key);
+      if(t) return String(t).slice(-1500);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof outlineRecentText === "function"){
+      const t = outlineRecentText(runId, nm);
+      if(t) return String(t).slice(-1500);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
+function theaterMetaText(state){
+  let n = 0;
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
+       typeof RP_THEATER.normalizeState === "function"){
+      const st = RP_THEATER.normalizeState(state);
+      const list = (st && Array.isArray(st.items)) ? st.items : [];
+      n = list.length;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "本地小剧场 " + n + " 篇 · 独立番外";
+}
+function theaterListHTML(state){
+  if(typeof RP_THEATER === "undefined" || !RP_THEATER ||
+     typeof RP_THEATER.normalizeState !== "function")
+    return `<div class="empty">小剧场模块未加载</div>`;
+  let st = null;
+  try{ st = RP_THEATER.normalizeState(state); }
+  catch(e){ st = null; }
+  const list = (st && Array.isArray(st.items)) ? st.items : [];
+  if(!list.length)
+    return `<div class="empty">还没有小剧场<br><span style="font-size:calc(12px * var(--fs))">独立番外（if 线）：不写入主线事实、聊天历史、记忆、世界书、大纲或账本；记录按聊保存在本地。</span></div>`;
+  return list.map(m=>
+    `<details class="card theater-item">`
+    + `<summary class="theater-sum">${esc(m.title || "未命名小剧场")}${m.at ? " · " + esc(m.at) : ""}</summary>`
+    + `<div class="kvline space-text theater-text">${esc(m.content)}</div>`
+    + `<div class="btnrow" style="margin-top:6px">`
+    + `<button class="btn ghost" type="button" data-theater-act="delete" data-theater-id="${esc(m.id)}">删除</button>`
+    + `</div></details>`
+  ).join("");
+}
+function theaterPanelMsg(msg){
+  const el = document.getElementById("theaterMsg");
+  if(el) el.textContent = msg || "";
+}
+function theaterPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_THEATER === "undefined" || !RP_THEATER) return null;
+  const sc = scope || theaterScopeFor(card, runId, nm);
+  let state = null;
+  try{ state = RP_THEATER.load(sc); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const metaEl = document.getElementById("theaterMeta");
+  const listEl = document.getElementById("theaterList");
+  if(metaEl) metaEl.textContent = theaterMetaText(state);
+  if(listEl) listEl.innerHTML = theaterListHTML(state);
+  return state;
+}
+function theaterResolveCfg(){
+  function pick(c){
+    if(!c || typeof c !== "object") return null;
+    const base = String(c.base || "").trim();
+    const key = String(c.key || "").trim();
+    const model = String(c.model || "").trim();
+    if(!base || !key || !model) return null;
+    return Object.assign({}, c, {base: base, key: key, model: model});
+  }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.resolve === "function"){
+      const r = pick(RP_LLM.resolve("assist"));
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
+      const r = pick(LLM.resolve("assist"));
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.config === "function"){
+      const r = pick(RP_LLM.config());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.config === "function"){
+      const r = pick(LLM.config());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof getCfg === "function"){
+      const r = pick(getCfg());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function theaterPanelBind(runId, nm, card){
+  if(typeof RP_THEATER === "undefined" || !RP_THEATER) return;
+  const scope = theaterScopeFor(card, runId, nm);
+  theaterPanelRefresh(runId, nm, card, scope);
+  const sendBtn = document.getElementById("theaterSend");
+  const clearBtn = document.getElementById("theaterClear");
+  const inputEl = document.getElementById("theaterInput");
+  const styleEl = document.getElementById("theaterStyle");
+  const listEl = document.getElementById("theaterList");
+  const send = async ()=>{
+    if(THEATER_SENDING) return;
+    if(typeof RP_THEATER === "undefined" || !RP_THEATER){ theaterPanelMsg("小剧场模块未加载"); return; }
+    const text = inputEl ? String(inputEl.value || "").trim() : "";
+    if(!text){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
+    const style = styleEl ? String(styleEl.value || "").trim().slice(0, 200) : "";
+    const cfg = theaterResolveCfg();
+    if(!cfg || !cfg.base || !cfg.key || !cfg.model){
+      try{
+        if(typeof llmNeedCfg === "function") llmNeedCfg("assist");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      theaterPanelMsg("还没设置小助手模型，请去设置补地址、Key 和模型");
+      return;
+    }
+    if(typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+      theaterPanelMsg("小剧场生成失败：模型网络模块未加载");
+      return;
+    }
+    const recent = theaterRecentText(runId, nm);
+    let contextText = "";
+    try{ contextText = RP_THEATER.buildContext(card || {}, recent); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
+    const msgs = RP_THEATER.buildMessages(text, contextText, {style: style});
+    if(!msgs || !msgs.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
+    const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
+    THEATER_SENDING = true;
+    if(sendBtn){
+      sendBtn.disabled = true;
+      sendBtn.textContent = "生成中…";
+    }
+    theaterPanelMsg("正在写小剧场…");
+    try{
+      const reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:1500});
+      const content = String(reply == null ? "" : reply).trim();
+      if(!content || content === "(空回复)"){
+        theaterPanelMsg("小剧场生成失败：模型返回为空，请稍后重试");
+        return;
+      }
+      const at = new Date().toISOString();
+      const next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
+      RP_THEATER.save(scope, next);
+      if(inputEl) inputEl.value = "";
+      if(styleEl) styleEl.value = "";
+      theaterPanelRefresh(runId, nm, card, scope);
+      theaterPanelMsg("已生成并保存在本聊的小剧场列表（独立番外，不写入主线）");
+    }catch(e){
+      theaterPanelMsg("小剧场生成失败：" + ((e && e.message) || e || "未知错误"));
+    }finally{
+      THEATER_SENDING = false;
+      if(sendBtn){
+        sendBtn.disabled = false;
+        sendBtn.textContent = oldLabel;
+      }
+    }
+  };
+  if(sendBtn) sendBtn.addEventListener("click", send);
+  if(listEl && listEl.addEventListener){
+    listEl.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const btn = (target && typeof target.closest === "function")
+        ? target.closest('[data-theater-act="delete"]') : null;
+      if(!btn) return;
+      const id = (typeof btn.getAttribute === "function")
+        ? String(btn.getAttribute("data-theater-id") || "") : "";
+      if(!id) return;
+      if(typeof RP_THEATER === "undefined" || !RP_THEATER) return;
+      try{
+        const next = RP_THEATER.removePiece(RP_THEATER.load(scope), id);
+        RP_THEATER.save(scope, next);
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      theaterPanelRefresh(runId, nm, card, scope);
+      theaterPanelMsg("已删除小剧场 " + id);
+    });
+  }
+  if(clearBtn) clearBtn.addEventListener("click", ()=>{
+    if(typeof RP_THEATER === "undefined" || !RP_THEATER) return;
+    let ok = false;
+    try{
+      if(typeof window !== "undefined" && typeof window.confirm === "function")
+        ok = window.confirm("确认清空当前聊的小剧场列表？此操作不影响正文、聊天历史、记忆、世界书、大纲与账本。");
+    }catch(e){ ok = false; }
+    if(!ok){ theaterPanelMsg("已取消清空"); return; }
+    try{ RP_THEATER.clear(scope); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    theaterPanelRefresh(runId, nm, card, scope);
+    theaterPanelMsg("已清空当前聊的小剧场列表（不影响主线内容）");
+  });
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -2438,6 +2674,25 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn ghost" id="spaceClear" type="button" data-space-act="clear">清空对话</button>`
     + `</div><div class="hint" id="spaceMsg">只读讨论台：回答不会应用到正文或设定；上下文只含当前卡设定与世界书摘要。</div></div>`;
 
+  /* 1k. 2026-12-18 小剧场 · 棱：独立番外（if 线）短篇生成，按聊存本地，不写主线事实/历史/记忆/世界书/大纲/账本 */
+  let theaterInit = null;
+  try{
+    if(typeof RP_THEATER !== "undefined" && RP_THEATER)
+      theaterInit = RP_THEATER.load(theaterScopeFor(card, runId, nm));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">小剧场 · 棱</h2><div class="card" id="theaterPanel">`
+    + `<div class="meta" id="theaterMeta">${esc(theaterMetaText(theaterInit))}</div>`
+    + `<div class="hint">独立番外（if 线）：不写主线、不当作主线事实，不写入主聊天记忆/聊天历史/世界书/大纲/账本；列表按聊保存在本地。</div>`
+    + `<div id="theaterList"></div>`
+    + `<div class="field" style="margin-top:8px"><label>想看什么小剧场？</label>`
+    + `<textarea id="theaterInput" rows="3" placeholder="例：写一个雨夜重逢的 if 线番外，人物只保留性格不变…"></textarea></div>`
+    + `<div class="field"><label>风格（可选，≤200字）</label>`
+    + `<input id="theaterStyle" type="text" maxlength="200" placeholder="例：克制、湿润、短句，少量心理描写" autocomplete="off"></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="theaterSend" type="button" data-theater-act="send">生成小剧场</button>`
+    + `<button class="btn ghost" id="theaterClear" type="button" data-theater-act="clear">清空小剧场</button>`
+    + `</div><div class="hint" id="theaterMsg">独立番外：只读当前卡设定/世界书摘要与最近正文作上下文；结果仅存本聊小剧场列表，不改现有剧情。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -2513,6 +2768,7 @@ window.openCardArchive = (runId, nm)=>{
   selfcheckPanelBind();
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
+  theaterPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
