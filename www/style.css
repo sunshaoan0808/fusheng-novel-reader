@@ -2957,3 +2957,6 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .lines-item{padding:12px;margin-top:8px}
 .lines-item .btnrow{margin:8px 0 0}
 .lines-item .btnrow .btn{flex:1 1 auto}
+/* 2026-12-18 卡片档案页 · 间 · 局外聊天面板 */
+.space-item{padding:12px;margin-top:8px}
+.space-text{white-space:pre-wrap;margin-top:4px}

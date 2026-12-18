@@ -2000,6 +2000,207 @@ function linesPanelBind(runId, nm, card){
     }
   });
 }
+/* ============ 间 · 局外聊天（RP_SPACE 只读讨论台：读当前卡设定/世界书摘要，按聊存本地，不改正文/设定/世界书/历史） ============ */
+let SPACE_SENDING = false;
+function spaceScopeFor(card, runId, nm){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  /* 与 outline/ledger/calendar/rules 同风格：当前 CHAT 与本卡一致时走 RP_VARS.scopeFor
+   * 再把 vars 前缀换成 space 前缀；否则按本卡 runId/name 生成，保证按聊隔离。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && typeof RP_SPACE !== "undefined" && RP_SPACE &&
+           typeof RP_SPACE.scopeKey === "function")
+          return RP_SPACE.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_SPACE !== "undefined" && RP_SPACE &&
+       typeof RP_SPACE.scopeKey === "function")
+      return RP_SPACE.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "nd_rp_space_v1::" + String(rid) + "::" + String(cname);
+}
+function spaceMetaText(state){
+  let n = 0;
+  try{
+    if(typeof RP_SPACE !== "undefined" && RP_SPACE &&
+       typeof RP_SPACE.normalizeState === "function"){
+      const st = RP_SPACE.normalizeState(state);
+      const list = (st && Array.isArray(st.messages)) ? st.messages : [];
+      list.forEach(m=>{ if(m && (m.role === "user" || m.role === "assistant")) n++; });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "本地记录 " + n + " 条 · 只读工作台";
+}
+function spaceListHTML(state){
+  if(typeof RP_SPACE === "undefined" || !RP_SPACE ||
+     typeof RP_SPACE.normalizeState !== "function")
+    return `<div class="empty">局外聊天模块未加载</div>`;
+  let st = null;
+  try{ st = RP_SPACE.normalizeState(state); }
+  catch(e){ st = null; }
+  const list = (st && Array.isArray(st.messages))
+    ? st.messages.filter(m=>m && (m.role === "user" || m.role === "assistant"))
+    : [];
+  if(!list.length)
+    return `<div class="empty">还没有局外讨论记录<br><span style="font-size:calc(12px * var(--fs))">这里只读：只做讨论/查询/分析/建议，不写主线事实，不改正文/设定/世界书，也不写入聊天历史；记录按聊保存在本地。</span></div>`;
+  return list.map(m=>{
+    const who = m.role === "user" ? "你" : "局外顾问";
+    const when = String(m.at == null ? "" : m.at);
+    return `<div class="card space-item">`
+      + `<div class="meta">${esc(who)}${when ? " · " + esc(when) : ""}</div>`
+      + `<div class="kvline space-text">${esc(m.content)}</div>`
+      + `</div>`;
+  }).join("");
+}
+function spacePanelMsg(msg){
+  const el = document.getElementById("spaceMsg");
+  if(el) el.textContent = msg || "";
+}
+function spacePanelRefresh(runId, nm, card, scope){
+  if(typeof RP_SPACE === "undefined" || !RP_SPACE) return null;
+  const sc = scope || spaceScopeFor(card, runId, nm);
+  let state = null;
+  try{ state = RP_SPACE.load(sc); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const metaEl = document.getElementById("spaceMeta");
+  const listEl = document.getElementById("spaceList");
+  if(metaEl) metaEl.textContent = spaceMetaText(state);
+  if(listEl) listEl.innerHTML = spaceListHTML(state);
+  return state;
+}
+function spaceResolveCfg(){
+  function pick(c){
+    if(!c || typeof c !== "object") return null;
+    const base = String(c.base || "").trim();
+    const key = String(c.key || "").trim();
+    const model = String(c.model || "").trim();
+    if(!base || !key || !model) return null;
+    return Object.assign({}, c, {base: base, key: key, model: model});
+  }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.resolve === "function"){
+      const r = pick(RP_LLM.resolve("assist"));
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
+      const r = pick(LLM.resolve("assist"));
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof RP_LLM !== "undefined" && RP_LLM && typeof RP_LLM.config === "function"){
+      const r = pick(RP_LLM.config());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.config === "function"){
+      const r = pick(LLM.config());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof getCfg === "function"){
+      const r = pick(getCfg());
+      if(r) return r;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function spacePanelBind(runId, nm, card){
+  if(typeof RP_SPACE === "undefined" || !RP_SPACE) return;
+  const scope = spaceScopeFor(card, runId, nm);
+  spacePanelRefresh(runId, nm, card, scope);
+  const sendBtn = document.getElementById("spaceSend");
+  const clearBtn = document.getElementById("spaceClear");
+  const inputEl = document.getElementById("spaceInput");
+  const send = async ()=>{
+    if(SPACE_SENDING) return;
+    if(typeof RP_SPACE === "undefined" || !RP_SPACE){ spacePanelMsg("局外聊天模块未加载"); return; }
+    const text = inputEl ? String(inputEl.value || "").trim() : "";
+    if(!text){ spacePanelMsg("请输入想讨论或查询的内容"); return; }
+    const cfg = spaceResolveCfg();
+    if(!cfg || !cfg.base || !cfg.key || !cfg.model){
+      try{
+        if(typeof llmNeedCfg === "function") llmNeedCfg("assist");
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      spacePanelMsg("还没设置小助手模型，请去设置补地址、Key 和模型");
+      return;
+    }
+    if(typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+      spacePanelMsg("局外聊天失败：模型网络模块未加载");
+      return;
+    }
+    let contextText = "";
+    try{ contextText = RP_SPACE.buildContext(card || {}); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
+    const state = RP_SPACE.load(scope);
+    const msgs = RP_SPACE.buildMessages(state, text, contextText);
+    if(!msgs || !msgs.length){ spacePanelMsg("请输入想讨论或查询的内容"); return; }
+    const oldLabel = sendBtn ? String(sendBtn.textContent || "发送") : "发送";
+    SPACE_SENDING = true;
+    if(sendBtn){
+      sendBtn.disabled = true;
+      sendBtn.textContent = "思考中…";
+    }
+    spacePanelMsg("正在请教小助手…");
+    try{
+      const reply = await RP_NET.complete(cfg, msgs, 0.6, null, {maxTokens:1000});
+      const answer = String(reply == null ? "" : reply).trim();
+      if(!answer || answer === "(空回复)"){
+        spacePanelMsg("局外聊天失败：模型返回为空，请稍后重试");
+        return;
+      }
+      const at = new Date().toISOString();
+      let next = RP_SPACE.appendMessage(RP_SPACE.load(scope), "user", text, at);
+      next = RP_SPACE.appendMessage(next, "assistant", answer, at);
+      RP_SPACE.save(scope, next);
+      if(inputEl) inputEl.value = "";
+      spacePanelRefresh(runId, nm, card, scope);
+      spacePanelMsg("已收到回答（仅保存在本聊的局外讨论记录，不改主线）");
+    }catch(e){
+      spacePanelMsg("局外聊天失败：" + ((e && e.message) || e || "未知错误"));
+    }finally{
+      SPACE_SENDING = false;
+      if(sendBtn){
+        sendBtn.disabled = false;
+        sendBtn.textContent = oldLabel;
+      }
+    }
+  };
+  if(sendBtn) sendBtn.addEventListener("click", send);
+  if(clearBtn) clearBtn.addEventListener("click", ()=>{
+    if(typeof RP_SPACE === "undefined" || !RP_SPACE) return;
+    let ok = false;
+    try{
+      if(typeof window !== "undefined" && typeof window.confirm === "function")
+        ok = window.confirm("确认清空当前聊的局外讨论记录？此操作不影响正文、聊天历史、世界书与设定。");
+    }catch(e){ ok = false; }
+    if(!ok){ spacePanelMsg("已取消清空"); return; }
+    try{ RP_SPACE.clear(scope); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    spacePanelRefresh(runId, nm, card, scope);
+    spacePanelMsg("已清空当前聊的局外讨论记录（不影响正文、历史、世界书与设定）");
+  });
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -2220,6 +2421,23 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn" id="linesApply" type="button">解析并应用</button>`
     + `</div><div class="hint" id="linesMsg">进行中的事件线会注入 prompt（约 600 字摘要）；固定线标记为 pin；推进阶段仅在正文有证据时使用，淡出后不再注入。</div></div>`;
 
+  /* 1j. 2026-12-18 间 · 局外聊天：只读讨论/查询/分析/建议，不写正文/设定/世界书/历史，不生成可应用卡片 */
+  let spaceInit = null;
+  try{
+    if(typeof RP_SPACE !== "undefined" && RP_SPACE)
+      spaceInit = RP_SPACE.load(spaceScopeFor(card, runId, nm));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">间 · 局外聊天</h2><div class="card" id="spacePanel">`
+    + `<div class="meta" id="spaceMeta">${esc(spaceMetaText(spaceInit))}</div>`
+    + `<div class="hint">只读工作台：仅做讨论、查询、分析、建议；不写角色扮演正文、不改写设定、不生成可应用卡片、不写主线事实；对话记录按聊保存在本地，不写聊天历史/世界书。</div>`
+    + `<div id="spaceList"></div>`
+    + `<div class="field" style="margin-top:8px"><label>想讨论或查询什么？</label>`
+    + `<textarea id="spaceInput" rows="3" placeholder="例：梳理当前世界书设定里的矛盾，或分析角色动机…"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="spaceSend" type="button" data-space-act="send">发送</button>`
+    + `<button class="btn ghost" id="spaceClear" type="button" data-space-act="clear">清空对话</button>`
+    + `</div><div class="hint" id="spaceMsg">只读讨论台：回答不会应用到正文或设定；上下文只含当前卡设定与世界书摘要。</div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -2294,6 +2512,7 @@ window.openCardArchive = (runId, nm)=>{
   rulesPanelBind(runId, nm, card);
   selfcheckPanelBind();
   linesPanelBind(runId, nm, card);
+  spacePanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
