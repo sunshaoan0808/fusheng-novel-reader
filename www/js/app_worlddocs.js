@@ -212,6 +212,7 @@ async function worldDocsRestore(versionId){
 function worldNuwaOpen(bookId){
   bookId = worldDocsBookId(bookId);
   if(!bookId){ worldDocsNotice("还没有选中的世界：先在首页「世界」立一个世界，再和女娲说话。"); return; }
+  if(bookId !== __wd.bookId) __wd.drafts = {}; /* 切书即作废未保存草稿：与文档入口同守卫，防甲书草稿经女娲路径串进乙书 */
   __wd.bookId = bookId;
   __wd.busy = false;
   __wd.pending = null;

@@ -409,6 +409,26 @@ const planJSON = (content, summary) => JSON.stringify({
     t("W4 回退后可保存到自己展示的文件", D.get("book1", "world").text === "回退后编辑");
   }
 
+  /* ---------- 17. 打磨回归 W5: 女娲入口切书同样作废跨书草稿 ---------- */
+  {
+    const store = withCfg(mkStore());
+    const { D } = loadDocs(store);
+    D.save("book1", "world", "甲书内容。", { now: 1000 });
+    D.save("book2", "world", "乙书内容。", { now: 1000 });
+    const ui = loadUI(D, store);
+    vm.runInContext("worldDocsOpen('book1')", ui);
+    vm.runInContext("worldDocsInput('甲书未保存草稿')", ui);
+    vm.runInContext("worldNuwaOpen('book2')", ui);  /* 切书走女娲入口，不经过文档页 */
+    vm.runInContext("worldDocsOpen('book2')", ui);  /* 女娲页「手编文档」按钮路径 */
+    t("W5 经女娲切书后旧草稿不得串进新书编辑器",
+      ui.view.innerHTML.indexOf("甲书未保存草稿") < 0 && ui.view.innerHTML.indexOf("乙书内容。") >= 0);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W5 旧草稿不会被顺手保存进乙书", D.get("book2", "world").text === "乙书内容。");
+    vm.runInContext("worldDocsInput('乙书新设定')", ui);
+    await vm.runInContext("worldDocsSave()", ui);
+    t("W5 清空后乙书自身编辑保存正常", D.get("book2", "world").text === "乙书新设定");
+  }
+
   /* ---------- 16. 回归护栏: 配额满与坏 JSON（修复前后都应绿） ---------- */
   {
     const store = mkStore();
