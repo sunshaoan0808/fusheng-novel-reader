@@ -68,7 +68,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -492,6 +492,36 @@ await E("loadSaveSlot(47101)");
 confirmHook = null;
 const g7b = E("getSaves()");
 t("#7 确认加载仍保留自动备份(防矫枉过正)", g7b.length === 3 && !!g7b.find(x=>String(x.name).indexOf("读档前自动备份") === 0));
+
+/* ===== 打磨#8: RP_STORE 镜像坏值遮蔽 LS 有效列表 → getSaves 空判,任意写点全清存档 =====
+ * 存档大键走 warmCache 预热镜像;镜像里若是截断坏 JSON(getSync 返回非 null),
+ * savesStoreGet 不回退 LS,getSaves 的 catch 静默给 []。此后任何一次
+ * del/rename/newSaveSlot 都会把「[] 过滤/追加」整体写回 LS——用户全部存档被抹。 */
+const goodRaw8 = JSON.stringify([{id:48001,name:"LS有效档",ts:48001,parentId:null,
+  history:[{role:"user",content:"g"}],mem:null,plot:null}]);
+let mirrorSet8 = [];
+ctx.RP_STORE = { getSync: (k)=> k === "nd_saves_"+K ? "{\"broken\": [截断" : null,
+  cacheSet: (k,v)=>mirrorSet8.push([k,v]), syncBig: (k,v)=>mirrorSet8.push(["big",k,v]) };
+store["nd_saves_"+K] = goodRaw8;
+const g8a = E("getSaves()");
+t("#8 镜像坏值回退LS读到有效列表(旧:空数组)", g8a.length === 1 && g8a[0].id === 48001);
+t("#8 回退采纳后回写修复镜像", mirrorSet8.some(x=>x[0] === "nd_saves_"+K && String(x[1]).indexOf("LS有效档") >= 0));
+mirrorSet8.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(48999)"); /* 删不存在的 id: 旧代码 getSaves()=[] → 把「[]」写回 LS,全清 */
+confirmHook = null;
+let lsAfter8 = null;
+try{ lsAfter8 = JSON.parse(store["nd_saves_"+K]); }catch(e){ lsAfter8 = null; }
+t("#8 镜像损坏期间无关删除不抹掉LS有效存档(旧:写回空列表)", Array.isArray(lsAfter8) && lsAfter8.length === 1 && lsAfter8[0].id === 48001);
+/* 双层皆坏:解析不出任何有效列表时,拒绝整体回写而不是抹掉现场 */
+store["nd_saves_"+K] = "{\"LS也坏\"";
+toasts.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(1)");
+confirmHook = null;
+t("#8 双层皆坏时删除中止并明确提示(旧:静默写[]毁现场)",
+  store["nd_saves_"+K] === "{\"LS也坏\"" && toasts.some(x=>x.indexOf("损坏") >= 0 || x.indexOf("读取异常") >= 0));
+delete ctx.RP_STORE;
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

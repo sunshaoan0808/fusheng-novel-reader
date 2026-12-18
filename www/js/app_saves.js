@@ -23,8 +23,37 @@ catch(e){ console.warn('[fusheng]', e && e.message || e); throw e; }
 try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.cacheSet(k, v); RP_STORE.syncBig(k, v); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function getSaves(){
-try{ const s = JSON.parse(savesStoreGet(savesKey())||"[]"); return Array.isArray(s)?s:[]; }
-catch(e){ return []; }
+const raw = savesStoreGet(savesKey());
+try{ const s = JSON.parse(raw == null || raw === "" ? "[]" : raw); if(Array.isArray(s)) return s; }
+catch(e){ /* 打磨#8: 不直接当空列表,先走下方回退 */ }
+/* 打磨#8: raw 非空但解析失败(镜像/存储被截断)时绕开镜像直读 localStorage;
+ * LS 有效则采纳并回写修复镜像——否则后续任何写点都会把「空列表」整体盖回,
+ * 用户全部存档被误抹(镜像遮蔽真实数据的静默全清)。 */
+if(raw != null && typeof localStorage !== "undefined"){
+  try{
+    const ls = localStorage.getItem(savesKey());
+    if(ls != null && ls !== raw){
+      const l = JSON.parse(ls);
+      if(Array.isArray(l)){ try{ savesStoreSet(savesKey(), ls); }catch(e){ /* 修复失败不阻断读取 */ } return l; }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+return [];
+}
+/* 打磨#8: 镜像与 LS 双层都解析不出有效列表时,列表是「读不了」而不是「空」。
+ * 各整体回写点(新建/删除/改名/回溯/开新聊)先过这道闸,拒绝用 [] 覆写现场。 */
+function savesListBroken(){
+try{
+const raw = savesStoreGet(savesKey());
+if(raw == null || raw === "") return false;
+try{ if(Array.isArray(JSON.parse(raw))) return false; }catch(e){}
+try{ const ls = localStorage.getItem(savesKey()); if(ls != null && Array.isArray(JSON.parse(ls))) return false; }catch(e){}
+return true;
+}catch(e){ return false; }
+}
+function savesBrokenRefuse(){
+rpToastOnce("存档列表读取异常，为避免覆盖已有数据，本次操作已中止；请清理存储空间后重试");
+return true;
 }
 /* 打磨#2: 存档 id 统一防碰撞。同毫秒连续建档/备份会撞 Date.now()，重复 id 使
  * delSaveSlot 的 filter 一删俩、saveTree byId 互遮、loadSaveSlot find 拿错档。
@@ -611,6 +640,7 @@ window.uiPrompt = (title, bodyHtml, value, opts)=> new Promise((resolve)=>{
  * 先自动备份当前聊天为存档, 再清空历史+记忆(可选恢复记忆快照), 空历史触发开场白。 */
 window.newChatSameRole = async ()=>{
 if(CHAT.mode !== "single") return;
+if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
 /* S-11 (对标 Kindroid chat_break wipe_cascaded): 开新聊天可选同时清除长期记忆 */
 const r = await confirmCheck2("开新聊天",
 `和 <b>${esc(CHAT.name)}</b> 开启一段新的聊天？<br>当前聊天会自动备份为一条存档。`,
@@ -654,6 +684,7 @@ showChat();
 };
 
 window.newSaveSlot = async ()=>{
+if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const name = await uiPrompt("存档名称", "给当前进度起个名字：", "存档 " + def);
 if(name === null) return;
@@ -876,6 +907,7 @@ return (h[j] && h[j].role === "user") ? j : idx;
 }
 window.rewindMsg = async (idx)=>{
 const k = chatHistKey();
+if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 const m = h[idx]; if(!m) return;
@@ -937,6 +969,7 @@ rpToast("已回溯：之后 " + tail.length + " 条消息已移入新分支「" 
 try{ renderChat(false, {noAnim:true}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.renameSaveSlot = async (id)=>{
+if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
 const ss = getSaves();
 const s = ss.find(x=>x.id==id);
 if(!s) return;
@@ -955,6 +988,7 @@ catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，存档名未保存" 
 renderSaves();
 };
 window.delSaveSlot = async (id)=>{
+if(typeof savesListBroken === "function" && savesListBroken()) return savesBrokenRefuse(); /* 打磨#8 */
 const s = getSaves().find(x=>x.id==id);
 if(!(await uiConfirm("删除存档", `删除存档「${esc(s?s.name:"")}」？`, "删除"))) return;
 try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id!=id))); }
