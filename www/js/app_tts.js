@@ -135,9 +135,11 @@ speechSynthesis.speak(u);
 function ttsStop(){
 AUTOQ.gen++;
 if(TTS_PLAY){
+const _stopIdx = TTS_PLAY.idx;
 if(TTS_PLAY.timer){ try{clearInterval(TTS_PLAY.timer);}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 if(TTS_PLAY.audio){ try{TTS_PLAY.audio.pause();}catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 TTS_PLAY = null;
+try{ ttsPaintStopped(_stopIdx); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(window._localTtsOn && ("speechSynthesis" in window)){ try{speechSynthesis.cancel();}catch(e){ console.warn('[fusheng]', e && e.message || e); } window._localTtsOn = false; }
 }

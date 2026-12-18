@@ -289,6 +289,23 @@ store["nd_api_cfg_v1"] = JSON.stringify({});
   store["nd_api_cfg_v1"] = JSON.stringify(CFG_REMOTE);
 }
 
+/* P4 切换条目/停止时旧气泡必须复位，不得残留 playing */
+seedCacheEmpty();
+ctx.__playOk = true;
+{
+  vm.runInContext('ttsCache[ttsKey(1)]="blob:one"; ttsCache[ttsKey(2)]="blob:two"', ctx);
+  const d1 = seedBubbleDom(1), d2 = seedBubbleDom(2);
+  const p1 = vm.runInContext("ttsMsg(1)", ctx); await flush(); await p1;
+  t("P4 setup 第一条气泡在播放态", d1.b.classList.contains("playing"));
+  const p2 = vm.runInContext("ttsMsg(2)", ctx); await flush(); await p2;
+  t("P4 切条后当前播放为第二条", vm.runInContext("TTS_PLAY && TTS_PLAY.key===ttsKey(2)", ctx) === true);
+  t("P4 旧气泡移出playing类", !d1.b.classList.contains("playing"));
+  t("P4 旧气泡图标/进度复位", d1.ic.innerHTML === ICON_PLAY && d1.fg.style.transform === "scaleX(0)");
+  t("P4 新气泡在播放态", d2.b.classList.contains("playing"));
+  vm.runInContext("ttsStop()", ctx);
+  t("P4 直接ttsStop也复位当前气泡", !d2.b.classList.contains("playing") && d2.ic.innerHTML === ICON_PLAY);
+}
+
 console.log(`tts: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })();
