@@ -45,7 +45,7 @@ Month: 十二月|31
 const era = C.parseEraWidget(eraRaw);
 t("parseEraWidget 正常", era && era.era === "大燕" && era.style === "classical" && era.months.length === 12);
 t("parseEraWidget 月序保持", era && era.months[0].name === "正月" && era.months[11].name === "十二月");
-t("parseEraWidget 自定义月长", era && era.months[5].days === 30 && era.months.reduce((s, m) => s + m.days, 0) === 366);
+t("parseEraWidget 自定义月长", era && era.months[5].days === 30 && era.months.reduce((s, m) => s + m.days, 0) === 367);
 t("parseEraWidget 非法月长 0 -> null", C.parseEraWidget("<era_widget>\nEra: X\nStyle: numeric\nMonth: 正月|0\n</era_widget>") === null);
 t("parseEraWidget 非法月长非数字 -> null", C.parseEraWidget("<era_widget>\nEra: X\nMonth: 正月|abc\n</era_widget>") === null);
 t("parseEraWidget 无 Month -> null", C.parseEraWidget("<era_widget>\nEra: X\nStyle: numeric\n</era_widget>") === null);

@@ -246,9 +246,11 @@
   function _almanacResult(items, invalid){
     try{
       Object.defineProperty(items, "items", {value: items, enumerable: false, configurable: true, writable: true});
+      Object.defineProperty(items, "almanacs", {value: items, enumerable: false, configurable: true, writable: true});
       Object.defineProperty(items, "invalid", {value: invalid, enumerable: false, configurable: true, writable: true});
     }catch(e){
       items.items = items;
+      items.almanacs = items;
       items.invalid = invalid;
     }
     return items;
@@ -441,6 +443,7 @@
       }
       _def(entry, "itemDays", it.days);
       entry.days = diff;
+      _def(entry, "diff", diff);
       _def(entry, "daysLeft", diff);
       _def(entry, "daysUntil", diff);
       _def(entry, "inDays", diff);
