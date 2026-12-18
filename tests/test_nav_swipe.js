@@ -236,6 +236,21 @@ function resetGesture(){
   t("F1:中断后手势作废且位移归零", N.state() === null && (viewEl.style.transform === "" || viewEl.style.transform === "translate3d(0,0,0)"), { s: N.state(), tr: viewEl.style.transform });
   t("F1:中断后可重新起手(animating 已释放)", (() => { fireDoc("touchstart", touchEvt(320, 400)); const ok = !!N.state(); fireDoc("touchcancel", {}); return ok === true && N.state() === null; })());
 
+  /* F2 修复：已锁定手势进行中再来一次 touchstart（WebView 丢 touchend 后重新起手），
+   * 旧代码直接覆盖 G，旧手势已 applyMove 的 transform 无人复位 → 永久残留。断言旧码红。 */
+  resetGesture();
+  fireDoc("touchstart", touchEvt(300, 400));
+  fireDoc("touchmove", touchEvt(200, 401));
+  t("F2前提:已锁定且位移已施加", viewEl.style.transform === "translate3d(-100px,0,0)", viewEl.style.transform);
+  fireDoc("touchstart", touchEvt(320, 500));
+  t("F2:新手势接管后旧位移被复位", viewEl.style.transform === "translate3d(0,0,0)" || viewEl.style.transform === "", viewEl.style.transform);
+  t("F2:回弹期间不收新手势(防竞态,含本指)", N.state() === null, N.state());
+  await settle(8);
+  t("F2:收尾后无残留且不切页", viewEl.style.transform === "" && navCalls.length === 0, viewEl.style);
+  fireDoc("touchstart", touchEvt(320, 500));
+  t("F2:回弹结束后重新可滑", !!(N.state() && N.state().locked === false), N.state());
+  fireDoc("touchcancel", {});
+
   console.log(`nav_swipe: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })();

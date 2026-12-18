@@ -258,6 +258,15 @@ function clearGesture(){
 
 function onTouchStart(e){
   if(animating || !enabled()) return;
+  /* 上一个手势还没等到 touchend/cancel（WebView 丢事件、系统弹层抽走手指等）：
+   * 直接覆盖 G 会把已施加的 transform 留成孤儿，#view 永久带位移。
+   * 保守做法：作废旧手势并回弹，回弹期间不接管新指，抬起重滑即恢复正常。 */
+  if(G){
+    var wasLocked = G.locked;
+    clearGesture();
+    if(wasLocked) snapBack();
+    return;
+  }
   if(!e.touches || e.touches.length !== 1) return;
   var v = getView();
   var t = e.target;
