@@ -343,7 +343,9 @@ window.upShelfDistill = ()=>{
 };
 window.upCardDistill = (id)=>{
   RP_ORIG.ensure(id).then(__navGuard((data)=>{
-    if(!data) return;
+    /* 空/坏 chapters 的书没有原文可蒸:旧代码拿空字符串照样转蒸馏页,白烧一轮；
+     * 与阅读入口同一口径,给反馈不转场 */
+    if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ rpToast("这本书没有可读的原文，先重新上传再蒸馏"); return; }
     const text = data.chapters.map(c=>(c.t || "") + "\n" + (c.x || "")).join("\n\n");
     window.__PENDING_UPLOAD__ = {title: data.title, text: text};
     setNav("distill");

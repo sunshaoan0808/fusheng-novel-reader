@@ -164,7 +164,7 @@ function mkEnv() {
     "openReader: window.openReader, rdExit: window.rdExit, rdGo: window.rdGo, " +
     "rdChapterList: window.rdChapterList, upShelfFile: window.upShelfFile, upShelfKeep: window.upShelfKeep, " +
     "upShelfDistill: window.upShelfDistill, upCardDel: window.upCardDel, " +
-    "rdBackToText: window.rdBackToText, " +
+    "rdBackToText: window.rdBackToText, upCardDistill: window.upCardDistill, " +
     "uploadShelfHTML: window.uploadShelfHTML, rdSetFs: window.rdSetFs })", ctx);
   env.view = view;
   return env;
@@ -434,6 +434,17 @@ t("L 目录返回时坏/越界 ratio 被钳位,不产生 NaN 或越界落点", a
   env.flush(600); env.flushRaf();
   assert(env.scrollCalls.every(y => y >= 0 && y <= 3200),
     "越界 ratio 未钳位: " + JSON.stringify(env.scrollCalls));
+});
+
+/* ===== K3 空 chapters 的书点"蒸馏"不得把空文本静默送进蒸馏流程 ===== */
+t("K3 空 chapters 的书点蒸馏: 给反馈不转场,不白烧一轮蒸馏", async () => {
+  const env = mkEnv();
+  env.RP_ORIG.ensure = () => Promise.resolve({ title: "空书", chapters: [] });
+  env.api.upCardDistill("up_1");
+  await env.tick(); await env.tick();
+  assert(env.toasts.some(s => s.includes("没有可读") || s.includes("原文")),
+    "空书被静默送进蒸馏(旧代码): " + JSON.stringify(env.toasts));
+  assert.notEqual(String(env.view.innerHTML), "NAV", "不应转入蒸馏页");
 });
 
 (async () => {
