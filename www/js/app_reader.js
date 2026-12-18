@@ -328,16 +328,16 @@ window.upShelfFile = (inp)=>{
   };
   rd.readAsArrayBuffer(file);
 };
-/* 保存中闸门：putUpload 是异步的，__UP_PICK__ 要到成功回调才清，慢盘场景连点
- * 会存出两本同名书（两条注册表记录）。成功/失败/导航作废都要拆闸，不能锁死。 */
-let __upSaving = false;
+/* 保存中防连点：putUpload 是异步的，旧实现把清 pick 放在成功回调里，
+ * 慢盘场景连点会存出两本同名书（两条注册表记录）。改成进函数就同步收走
+ * pick：第事点击无 pick 直接返回；失败时送回 pick 允许重试。
+ * （不破坏迟到回调接 __navGuard 的静态审计形；闸门不能放在 guard 回调里，
+ * 导航作废时回调会被丢弃，锁就永久拆不掉。） */
 window.upShelfKeep = ()=>{
-  const p = window.__UP_PICK__; if(!p || __upSaving) return;
-  __upSaving = true;
-  RP_ORIG.putUpload(p.title, p.text)
-    .then(()=>{ __upSaving = false; return null; })
-    .then(__navGuard(()=>{ window.__UP_PICK__ = null; showRuns(); }))
-    .catch((e)=>{ __upSaving = false; rpToast("保存失败：" + (e.message || e)); });
+  const p = window.__UP_PICK__; if(!p) return;
+  window.__UP_PICK__ = null;
+  RP_ORIG.putUpload(p.title, p.text).then(__navGuard(()=>{ showRuns(); }))
+    .catch((e)=>{ window.__UP_PICK__ = window.__UP_PICK__ || p; rpToast("保存失败：" + (e.message || e)); });
 };
 window.upShelfDistill = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
