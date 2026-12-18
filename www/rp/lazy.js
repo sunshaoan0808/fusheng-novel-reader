@@ -28,6 +28,7 @@ var GROUPS = {
     "rp/study_llm.js",
     "rp/study_persona.js",
     "rp/study_settle.js",
+    "rp/study_judge.js",
     "rp/study_review.js",
     "rp/epub.js",
     "rp/study_visual.js",
