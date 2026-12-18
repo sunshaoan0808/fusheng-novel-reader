@@ -348,6 +348,8 @@ function onTouchEnd(e){
   if(!g.locked) return;
   var v = getView();
   if(!v){ animating = false; return; }
+  /* 锁定后、松手前可能已异步切页/进子页（行内链接、弹层路由）：不能再补刀切页。 */
+  if(!isRootPage()){ snapBack(); return; }
   var dx = g.x - g.x0;
   var width = v.clientWidth || root.innerWidth || 360;
   var dir = decide(dx, velocity(g), width);
