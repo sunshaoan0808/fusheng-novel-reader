@@ -2523,6 +2523,33 @@ function theaterPanelRefresh(runId, nm, card, scope){
   if(listEl) listEl.innerHTML = theaterListHTML(state);
   return state;
 }
+function theaterAutoBgm(scope, text){
+  try{
+    if(text === null || typeof text === "undefined") return;
+    const body = String(text);
+    if(!body.trim()) return;
+    if(typeof RP_BGM_AUTO === "undefined" || !RP_BGM_AUTO) return;
+    if(typeof RP_BGM_AUTO.loadAutoCfg === "function"){
+      const cfg = RP_BGM_AUTO.loadAutoCfg();
+      if(cfg && cfg.enabled === false) return;
+    }
+    if(typeof RP_BGM_AUTO.isLocked === "function" && RP_BGM_AUTO.isLocked(scope)) return;
+    try{
+      if(typeof RP_BGM !== "undefined" && RP_BGM &&
+         typeof RP_BGM.loadState === "function" &&
+         typeof RP_BGM.currentTrack === "function"){
+        const cur = RP_BGM.currentTrack(RP_BGM.loadState());
+        if(cur) return;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(typeof window === "undefined" || !window ||
+       typeof window.dispatchEvent !== "function" ||
+       typeof CustomEvent !== "function") return;
+    window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+      detail: {scope: scope, fallback: true, text: String(text || "").slice(0, 2000)}
+    }));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function theaterResolveCfg(){
   function pick(c){
     if(!c || typeof c !== "object") return null;
@@ -2654,6 +2681,7 @@ function theaterPanelBind(runId, nm, card){
           next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
         }
         RP_THEATER.save(scope, next);
+        theaterAutoBgm(theaterScopeFor(card, runId, nm), content);
         if(inputEl) inputEl.value = "";
         if(styleEl) styleEl.value = "";
         theaterPanelRefresh(runId, nm, card, scope);
@@ -2784,6 +2812,7 @@ function theaterPanelBind(runId, nm, card){
         theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
         return;
       }
+      theaterAutoBgm(theaterScopeFor(card, runId, nm), picked.content);
       theaterCandPrompt = "";
       theaterCandAt = "";
       renderCands([], []);
