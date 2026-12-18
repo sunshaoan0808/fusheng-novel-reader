@@ -1,0 +1,93 @@
+# 构画（ST-SevenDaysCal）可借鉴能力落地计划
+
+参考仓库：`atonal519/ST-SevenDaysCal`（构画 v4.2.12，无 LICENSE，仅参考设计，不复制代码）。
+目标：把「面/刻度/轴」等成熟机制按浮生自己的存储与 UI 结构落地；不引入远程 JS，不改 release 行为。
+
+## 第二轮挖掘结论
+
+| 模块 | 关键设计 | 对浮生的价值 |
+|---|---|---|
+| 点 | Day1-3 + Future 5 条日程，天气/温度，锁点，main/hidden/bond，线头动态，成人 Ticket | 中：补「现在」页生活推荐；先不做成人票据 |
+| 轴 | 自定义历法/纪年/月长，节日/生日/纪念日，当前日期锚，星期校正，故事时钟 | 高：修时间线一致性 |
+| 刻度 | 事件账本：持续状态/约定待办/周期；按经过天数判定 维持/了结/滚周期 | 最高：浮生只有时间与记忆，没有事件老化 |
+| 线 | 起线/延展/成形/收束/淡出；agency=player/world；stall；pin；swipe 历史 | 中高：补强现有 plotline |
+| 面 | Beat/Scene/Subtext/Think；cursor；只注入当前+下一节点；二值推进 judge；可重定位 | 最高：导入卡/自创卡补剧情骨架，且不抢蒸馏蓝图 |
+| 间 | 局外聊天；语义路由决定「回答/生成候选卡」；候选卡不保存，点击应用；整稿校验 | 中：交互架构值得学（草稿→应用） |
+| 棱 | 独立 if 线/番外，不写入主线事实；HTML 排版 | 低中：可并入小剧场 |
+| 坐标 | 轻量索引 + 单条快照文件；标签；空间便签 | 高：可解决图片/长内容塞 localStorage 的问题 |
+
+工程原则（值得抄思路）：
+1. **草稿 → 预览 → 应用**：生成物先做候选，用户点击才落盘；写入前校验目标版本/指纹。
+2. **只注入当前 + 下一步**：软方向、防剧透、不规定速度。
+3. **确定性优先**：能文本/状态匹配就不加 LLM judge；LLM 只做歧义兜底。
+4. **结构化字段可编辑**：改一个字段不重排整份、不丢未知字段。
+5. **元数据索引与快照分离**：索引小、正文/图片单独存，避免 localStorage 膨胀。
+
+## 不做什么
+
+- 不执行卡/插件里的远程 JS；`tavern_helper` 只静态解析。
+- 不复制构画代码（无 LICENSE）。
+- 不用面大纲替代蒸馏剧本的 `worldcard.directorDefinitions / RP_PLOTRUN`。
+- 不默认每轮额外调用一次 LLM judge。
+
+## 分期
+
+### P0-A 面大纲（`RP_OUTLINE`）
+范围：导入卡/自创卡/自由模式；有蒸馏蓝图的 run 不使用（保留 `RP_PLOTRUN`）。
+
+数据：每聊 `nd_rp_outline_v1::<scope>`：
+```json
+{"beats":[{"time":"","title":"","type":"","line":"","outcome":"","scene":"","subtext":"","think":""}],"cursor":1,"updatedAt":0}
+```
+
+API：
+- `parseOutline(raw)` / `serializeOutline(beats)`：支持 `<outline_widget>`，Beat 五栏 + Scene/Subtext/Think
+- `project(beats,cursor)`：只返回 current/next
+- `buildInjection(projection)`：靠近生成点的软约束，明确「不引用、不点破、不规定推进速度」
+- `buildCreationPrompt(card, recentHistory)`：从卡设定+最近正文生成阶段大纲，不续写正文
+- `buildJudgePrompt(current,next,recent)` / `parseDecision(text)`：只认「推进/未推进」
+- `advance(scope)` / `relocate(scope,index)` / `setCursor`
+- `saveDraft`/`applyDraft`：候选不落盘；应用时校验版本
+
+接入：
+1. `rp/prompt.js` 在生成前注入 `RP_OUTLINE.injectionForChat`（只 current/next，可关）
+2. 档案页/小助手入口：生成大纲、查看节点、改 Scene、手动推进/重定位
+3. 自动推进：先用文本/事件匹配；不确定才可选择调用二值 judge；默认关
+4. 蒸馏 run 走 `RP_PLOTRUN` 投影，不生成第二份
+
+验收：`tests/test_outline.js`：解析、序列化、cursor、projection 只给两个节点、决策解析、XSS 无注入；`npm test` 全绿。
+
+### P0-B 刻度事件账本（`RP_LEDGER`）
+数据每聊一份：`{items:[{id,事由,类型,牵扯,标签,现状,周期长度,到期锚,createdAt,status}]}`。
+- 类型：持续状态 / 约定待办 / 周期
+- 捕获：最近正文 → 候选事件；用户确认后入账
+- 判定：按当前故事日期与经过天数，输出 `维持/了结/滚周期`；未变化不输出
+- 注入：活跃事件按到期/临近排序，带「已过 X 天」；限制条数与预算
+- UI：侧栏账本，可手动新增/编辑/了结/顺延
+
+验收：纯函数 parse/capture/judge + 日期推进/周期顺延/到期提醒测试；无 LLM 单测。
+
+### P1-A 轴：日历/日期锚
+- 自定义历法（月份、月长、纪年、起始年）
+- 节日/生日/纪念日列表；当前故事日期锚
+- 与 `worldsim/temporal` 对齐：跨楼日期只前进不倒退；星期按历法算
+- 注入：当前日期、星期、节日、即将到来（N 天内）
+
+### P1-B 线生命周期补强
+- 现有 plotline 加 起线/延展/成形/收束/淡出；agency（player/world）、stall、pin
+- 阶段不是升级命令；只在正文有证据时推进
+- 历史版本与回退
+
+### P2 存储/坐标与间
+- 图片移出 localStorage：索引 + 单条快照/IndexedDB；保留迁移
+- 「间」式局外聊天：只读查询/讨论不发卡；候选卡点击应用；先做只读版
+- 棱小剧场：独立生成为番外，不写主线事实
+
+## 执行顺序
+
+1. `RP_OUTLINE` 纯函数模块 + 测试
+2. 接入 prompt 注入 + 档案页 UI + 生成入口
+3. `RP_LEDGER` 纯函数 + 测试 + UI
+4. 日期锚/历法
+5. 图片存储迁移
+6. 线生命周期、间、小剧场
