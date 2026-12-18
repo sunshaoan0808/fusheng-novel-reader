@@ -2941,6 +2941,14 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .rules-item .field{margin:8px 0}
 .rules-item .btnrow{margin:8px 0 0}
 .rules-item .btnrow .btn{flex:1 1 auto}
+/* 2026-12-18 卡片档案页 · 写作规则：资料方案 / 快捷指令 */
+.rules-subhead{margin:14px 0 4px;font-size:calc(13px * var(--fs));font-weight:600;color:var(--ink-dim);letter-spacing:.04em}
+.rules-plan-item,.rules-quick-item{padding:12px;margin-top:8px}
+.rules-plan-item .btnrow,.rules-quick-item .btnrow{margin:8px 0 0}
+.rules-plan-item .btnrow .btn,.rules-quick-item .btnrow .btn{flex:1 1 auto}
+.rules-plan-rules{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.rules-plan-rule{display:flex;align-items:center;gap:8px;font-size:calc(13px * var(--fs));color:var(--ink-dim);line-height:1.5;min-height:32px}
+.rules-plan-rule input{width:18px;height:18px;flex:none;accent-color:var(--gold)}
 /* 2026-12-18 卡片档案页 · 写作自检面板 */
 .selfcheck-item{padding:12px;margin-top:8px}
 .selfcheck-item .field{margin:8px 0}
