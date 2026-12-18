@@ -36,6 +36,7 @@ function openAssistantNow(){
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
     <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button></div>
+    <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
@@ -49,6 +50,7 @@ function openAssistantNow(){
   w.__motionClose = ()=>closeAssistant();
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();
+  try{ if(typeof window.bgmAssistantMount === "function") window.bgmAssistantMount(); }catch(e){}
   renderAsstChips();
   try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
   /* 重开面板回放当前会话历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */

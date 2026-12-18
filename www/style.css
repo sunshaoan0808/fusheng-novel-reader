@@ -3088,18 +3088,14 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .bgm-field{ display:flex; flex-direction:column; gap:4px; margin:8px 0; }
 .bgm-field label{ font-size:calc(12px * var(--fs)); color:var(--ink-dim); }
 
-/* 全局迷你条：三端通栏 fixed 浮层（聊天页贴输入栏上方，其它页贴底栏上方），不挡关键按钮。
- * 宽度随视口收缩，窄屏 360px 按钮仍可点；z-index 低于遮罩/面板/全屏 viewer，高于页面内容与底栏。 */
+/* 助手内迷你条：只嵌在浮生小助手的 #asst_bgm_slot，不再全局 fixed 浮层。 */
+.asst_bgm_slot{ padding:0 2px; }
+.asst_bgm_slot:empty{ display:none; }
 .bgm-mini{
-  position:fixed; left:50%; transform:translateX(-50%);
-  bottom:calc(var(--nav-h,58px) + 10px);
-  width:min(620px,calc(100vw - 20px)); z-index:var(--z-sheet); box-sizing:border-box;
+  width:100%; box-sizing:border-box; margin:6px 0 8px;
   display:flex; align-items:center; gap:6px; padding:5px 8px;
   background:color-mix(in srgb, var(--nav-bg) 90%, transparent); border:1px solid var(--gold-a16);
-  border-radius:var(--r-full); backdrop-filter:var(--mat-thin); -webkit-backdrop-filter:var(--mat-thin);
-}
-body.chatmode .bgm-mini{
-  bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom) + 6px);
+  border-radius:var(--r-full);
 }
 .bgm-mini.hidden{ display:none !important; }
 .bgm-mini-main{ flex:1; min-width:0; display:flex; align-items:center; gap:6px; background:none; border:0;
@@ -3112,9 +3108,8 @@ body.chatmode .bgm-mini{
 .bgm-mini-auto.hidden{ display:none !important; }
 .bgm-mini-btn{ flex:none; width:38px; height:36px; border-radius:var(--r-full); border:1px solid var(--line);
   background:transparent; color:var(--ink); font-size:calc(14px * var(--fs)); cursor:pointer; }
-body.has-bgm-mini #tobottom{ bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom) + 58px); }
 @media (max-width:380px){
-  .bgm-mini{ width:calc(100vw - 12px); padding:4px 6px; gap:4px; }
+  .bgm-mini{ padding:4px 6px; gap:4px; }
   .bgm-mini-auto{ max-width:42%; padding:4px 7px; }
   .bgm-mini-btn{ width:36px; height:36px; }
 }

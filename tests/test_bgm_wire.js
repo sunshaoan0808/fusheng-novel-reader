@@ -87,7 +87,7 @@ t("app_bgm 有 loading/失败/空状态与游客可搜索兜底", ["搜索中", 
 t("app_bgm 面板关闭不调用 stop（只隐藏）", /function closeBgmPanel\(\)[\s\S]*?stopQrPoll\(\)/.test(appBgm) && !/function closeBgmPanel\(\)[\s\S]{0,500}\.stop\(\)/.test(appBgm));
 t("app_bgm 刷新后恢复队列不自动播放（open 不调用 play）", /function openBgmPanel\(\)[\s\S]*?renderNow\(\)/.test(appBgm) && !/function openBgmPanel\(\)[\s\S]{0,900}RP_BGM\.(?:playAt|resume|playQueue)\(/.test(appBgm));
 t("app_bgm 手动操作递增 __bgmUserEpoch", /__bgmUserEpoch/.test(appBgm) && /function userTouch\(\)/.test(appBgm));
-t("app_bgm 迷你条动态插入 chatbar 前", /insertBefore\(mini, bar\)/.test(appBgm) && /\.chatbar/.test(appBgm) && /MutationObserver/.test(appBgm));
+t("app_bgm 迷你条只挂小助手槽位，不再塞 chatbar/body", /document\.getElementById\("asst_bgm_slot"\)/.test(appBgm) && /slot\.appendChild\(mini\)/.test(appBgm) && !/insertBefore\(mini, bar\)/.test(appBgm) && !/document\.body\.appendChild\(mini\)/.test(appBgm));
 t("app_bgm MutationObserver 对无 MutationObserver 环境有 guard", /typeof MutationObserver !== "function"/.test(appBgm));
 t("app_bgm 导出 window.openBgmPanel 与 window.bgPanel", /window\.openBgmPanel\s*=/.test(appBgm) && /window\.bgPanel\s*=/.test(appBgm));
 t("app_bgm 整文件包在 IIFE 内避免顶层污染", /^\(function\(\)\{/m.test(appBgm) && /^\}\)\(\);?\s*$/m.test(appBgm));
@@ -137,7 +137,7 @@ t("rp/bgm.js 导出 globalThis.RP_BGM", /globalThis\.RP_BGM\s*=/.test(bgm));
 t("rp/bgm.js 有队列/接口/播放器/状态监听导出", ["search", "discover", "resolvePlaylist", "playlist", "song", "lyrics", "account", "loginQr", "loginCheck", "logout", "playAt", "playQueue", "toggle", "pause", "resume", "next", "prev", "stop", "seek", "getPlaybackInfo", "onStateChange", "loadState", "saveState"].every(x => new RegExp("\\b" + x + "\\b").test(bgm)));
 t("rp/bgm.js 自动播放被拦截时返回 needsGesture 不算错误", /NotAllowedError/.test(bgm) && /needsGesture/.test(bgm));
 t("rp/bgm.js 音频错误最多重试一次再跳下一首", /retryCount\s*<\s*1/.test(bgm) && /failStreak/.test(bgm));
-t("style.css 含面板/遮罩/迷你条样式", [".bgm-overlay", ".bgm-scrim", ".bgm-sheet", ".bgm-mini", "body.has-bgm-mini #tobottom"].every(x => style.includes(x)));
+t("style.css 含面板/遮罩/迷你条样式", [".bgm-overlay", ".bgm-scrim", ".bgm-sheet", ".bgm-mini", ".asst_bgm_slot"].every(x => style.includes(x)));
 t("style.css 面板层级使用现有 z-index 变量", /\.bgm-overlay\{[^}]*z-index:var\(--z-modal\)/.test(style));
 t("入口按钮不新增内联插值 onclick（无 HTML 注入）", /onclick="openBgmPanel\(\)"/.test(charJs) && /onclick="openBgmPanel\(\)"/.test(settingsJs) && !/\$\{[^}]*onclick="openBgmPanel/.test(charJs + settingsJs));
 t("www/app.js 保持未改（不新增 bgm 逻辑，行数 <= 3000）", !/openBgmPanel|RP_BGM/.test(read("www/app.js")) && read("www/app.js").split("\n").length <= 3001);
@@ -148,7 +148,7 @@ t("音乐网关二维码登录不要求 token、登出仍要求 token", (() => {
     && !gw.includes("p.startsWith('/login')");
 })());
 
-t("音乐网关请求优先走 Android 原生网络桥", read("www/rp/netfetch.js").includes("/\\/__music(?:\\/|$)/.test") && bgm.includes("root.__apiFetch"));
+t("音乐网关请求走普通 fetch（不走仅放行 opencode 的原生白名单桥）", !read("www/rp/netfetch.js").includes("/\\/__music(?:\\/|$)/.test") && bgm.includes("root.fetch") && !bgm.includes("root.__apiFetch"));
 
 console.log(`bgm_wire: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

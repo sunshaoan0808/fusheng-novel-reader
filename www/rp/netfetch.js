@@ -154,9 +154,7 @@
   window.__apiFetch = function(url, opts){
     opts = opts || {};
     var body = opts.body || "";
-    var viaBridge = (window.__isGoEndpoint && window.__isGoEndpoint(url))
-      || /\/__music(?:\/|$)/.test(String(url || ""));
-    if(viaBridge
+    if(window.__isGoEndpoint && window.__isGoEndpoint(url)
        && window.Android && typeof Android.ndFetch === "function"
        && String(body).length <= 900000){
       return bridgeFetch(url, opts);

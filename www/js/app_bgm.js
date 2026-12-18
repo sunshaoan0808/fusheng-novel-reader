@@ -1338,9 +1338,13 @@
   }
 
   /* ---------- 聊天迷你条 / 设置入口注入 ---------- */
+  /* 迷你条只挂在浮生小助手的槽位里，不再全局 fixed 浮层。 */
   function ensureMiniBar(){
     var mini = _id(MINI_ID);
     if(mini) return mini;
+    if(typeof document === "undefined" || !document || typeof document.getElementById !== "function") return null;
+    var slot = document.getElementById("asst_bgm_slot");
+    if(!slot) return null;
     mini = _el("div", "bgm-mini");
     mini.id = MINI_ID;
     mini.innerHTML =
@@ -1355,7 +1359,11 @@
       var b = (target && target.closest) ? target.closest("[data-bgm-act]") : null;
       if(!b) return;
       var act = b.getAttribute("data-bgm-act");
-      if(act === "open"){ openBgmPanel(); return; }
+      if(act === "open"){
+        try{ if(typeof closeAssistant === "function") closeAssistant(); }catch(e){}
+        openBgmPanel();
+        return;
+      }
       if(act === "mini-auto"){ playAutoPending(); return; }
       if(act === "mini-toggle"){
         userTouch();
@@ -1368,16 +1376,7 @@
         return;
       }
     });
-    /* 聊天页仍插在 .chatbar 前保持原 DOM 顺序；其它页面（无 .chatbar）挂 body。
-     * 外观统一由 .bgm-mini 的 position:fixed 浮层承担，跨页不复用也不依赖 chatbar。 */
-    var bar = document.querySelector ? document.querySelector(".chatbar") : null;
-    if(bar && bar.parentNode){
-      bar.parentNode.insertBefore(mini, bar);
-    } else if(document.body){
-      document.body.appendChild(mini);
-    } else {
-      return null;
-    }
+    slot.appendChild(mini);
     return mini;
   }
   function syncMiniBar(){
@@ -1385,7 +1384,6 @@
     if(!B){
       var oldMini = _id(MINI_ID);
       if(oldMini) oldMini.classList.add("hidden");
-      try{ document.body.classList.remove("has-bgm-mini"); }catch(e){}
       return;
     }
     if(typeof document === "undefined" || !document || !document.body){
@@ -1400,20 +1398,20 @@
       }
       return;
     }
-    var mini = ensureMiniBar();
+    var slot = document.getElementById("asst_bgm_slot");
+    var mini = slot ? ensureMiniBar() : null;
     if(!mini){
-      try{ document.body.classList.remove("has-bgm-mini"); }catch(e){}
+      var dead = _id(MINI_ID);
+      if(dead) dead.classList.add("hidden");
       return;
     }
     var st = B.loadState();
     var tr = B.currentTrack(st);
     if(!tr || ui.open){
       mini.classList.add("hidden");
-      try{ document.body.classList.remove("has-bgm-mini"); }catch(e){}
       return;
     }
     mini.classList.remove("hidden");
-    try{ document.body.classList.add("has-bgm-mini"); }catch(e){}
     var title = _id("bgmMiniTitle");
     if(title) title.textContent = tr.title ? (tr.title || "未命名") : "未命名";
     var autoBtn = _id("bgmMiniAuto");
@@ -1476,6 +1474,7 @@
 
   /* ---------- 全局导出与初始化 ---------- */
   window.openBgmPanel = openBgmPanel;
+  window.bgmAssistantMount = function(){ try{ syncMiniBar(); }catch(e){} };
   window.bgPanel = {
     open: openBgmPanel,
     close: closeBgmPanel,

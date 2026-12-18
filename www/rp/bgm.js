@@ -28,11 +28,7 @@
   }
   function _fetchFn(){
     if(typeof fetchOverride === "function") return fetchOverride;
-    try{
-      /* Android WebView 以 file:// 加载本地页时普通 fetch 受跨源限制；优先走原生网络桥。 */
-      if(root && typeof root.__apiFetch === "function") return root.__apiFetch.bind(root);
-      return (root && typeof root.fetch === "function") ? root.fetch.bind(root) : null;
-    }catch(e){ return null; }
+    try{ return (root && typeof root.fetch === "function") ? root.fetch.bind(root) : null; }catch(e){ return null; }
   }
   function _sanitize(msg, token){
     var s = _str(msg || "");
