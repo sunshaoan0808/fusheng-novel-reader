@@ -395,6 +395,8 @@ var RP_WIRING = (function () {
   /* ---------- RP_SELFCHECK 写作前自检（默认关闭） ----------
    * inline 模式：从最终回复剥离完整闭合的 <rp_check> 块并记录最近解析到
    * nd_rp_selfcheck_last_v1；未闭合/格式错误/无标签一律保留正文原样，只记失败状态。
+   * separate 模式走发送入口独立调用，主回复不含 <rp_check>，这里明确不剥离
+   * （selfcheckModeInline 仅认 mode==="inline"）。
    * off/缺失/配置损坏时不调用解析、不写 last，行为与接入前完全一致。 */
   function selfcheckModeInline() {
     try {
