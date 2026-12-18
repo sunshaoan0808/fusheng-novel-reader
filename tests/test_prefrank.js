@@ -344,6 +344,35 @@ function foldEnv(storeInit, buildersOverride) {
     { threw, n: env.view.querySelectorAll(".settings-fold").length });
 }
 
+/* ===== 6. P4 搜索态临时展开/隐藏不得污染持久折叠记忆（先红后绿） ===== */
+{
+  const seed = { "nd_settings_fold_v1": JSON.stringify({ appearance: true, model: false, story: false, daily: false, data: true, advanced: false }) };
+  const env = foldEnv(seed);
+  env.sb.settingsFoldRenderLazy(env.view, env.builders, { focus: null, preserveOpen: false });
+  env.pump();
+  env.sb.settingsFoldFilter("记忆整理周期");
+  const storyG = env.view.querySelector('.settings-fold[data-fold="story"]');
+  const dataG = env.view.querySelector('.settings-fold[data-fold="data"]');
+  t("P4 前置：搜索把 story 临时展开、把命中不到的 data 视觉隐藏",
+    storyG.classList.contains("open") && !storyG.hidden && dataG.hidden === true);
+  // 搜索中用户点外观组标题收起（处理器 remember=true → save）；focusCard 临时展开的 model 同罪
+  const modelG = env.view.querySelector('.settings-fold[data-fold="model"]');
+  env.sb.settingsFoldFocusCard("api_cfg_card");
+  const appearanceG = env.view.querySelector('.settings-fold[data-fold="appearance"]');
+  env.sb.settingsFoldSetOpen(appearanceG, false, true);
+  let mem = JSON.parse(env.store.getItem("nd_settings_fold_v1"));
+  t("P4：搜索态下的落盘不把临时展开的 story 记成用户记忆", mem.story === false, mem);
+  t("P4：深链临时展开的 model 也不得被顺带落盘", mem.model === false, mem);
+  t("P4：用户真实点击的外观收起应落盘", mem.appearance === false, mem);
+  // 清搜索：临时态回弹记忆态；搜索结束后的普通 toggle 照常落盘
+  env.sb.settingsFoldFilter("");
+  t("P4：清搜索后 story 回到记忆态收起",
+    !storyG.classList.contains("open"));
+  env.sb.settingsFoldSetOpen(modelG, true, true);
+  mem = JSON.parse(env.store.getItem("nd_settings_fold_v1"));
+  t("P4：非搜索态 toggle 照常持久化（修复没把 save 杀干净）", mem.model === true, mem);
+}
+
 /* ===== 沙箱 B 结束 ===== */
 
 console.log(`\nprefrank: ${pass} pass, ${fail} fail`);
