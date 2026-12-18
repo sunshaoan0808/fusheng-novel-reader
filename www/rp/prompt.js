@@ -410,7 +410,7 @@ function buildLoreLegacy(worldbook, recentText, budgetTokens){
 var BP_KEY = "nd_prompt_bp_v1", BP_HIST_KEY = "nd_prompt_bp_hist_v1";
 /* 写作规则三组分开控：rules_before / rules_prompt / rules_chat。
  * 三组全部关掉即完全关闭规则注入（无规则时本来也不产生段/消息）。 */
-var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "quick", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
+var BP_DISABLEABLE = ["lore", "relations", "examples", "background", "appearance", "speech", "memory", "arc", "tags", "flair", "outline", "ledger", "calendar", "lines", "event_track", "darklines", "quick", "selfcheck", "rules_before", "rules_prompt", "rules_chat"];
 function blueprint(){
   try{ var d = JSON.parse(localStorage.getItem(BP_KEY) || "{}"); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -603,16 +603,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -815,6 +815,71 @@ function _linesScopeFor(card, ctx){
     var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
       (card && card.name) || "";
     return RP_LINES.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+/* GM 调度台（RP_EVENTS）与暗线池（RP_DARKLINES）和变量仓/事件线同 scope 口径：
+ * 优先把 RP_VARS.scopeFor 的 vars 前缀换成各自模块前缀；否则按 CHAT.runId/name
+ * 或 ctx/card 生成 scopeKey(runId, name)。 */
+function _eventsScopeFor(card, ctx){
+  try{
+    if(typeof RP_EVENTS === "undefined" || !RP_EVENTS ||
+       typeof RP_EVENTS.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_EVENTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_EVENTS.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_EVENTS.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_EVENTS.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_EVENTS.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
+function _darkScopeFor(card, ctx){
+  try{
+    if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES ||
+       typeof RP_DARKLINES.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_DARKLINES.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_DARKLINES.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_DARKLINES.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_DARKLINES.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_DARKLINES.scopeKey(rid, nm);
   }catch(e){ return ""; }
 }
 /* RP_RULES.scopeKey(runId,name) = "nd_rp_rules_v1::<runId>::<name>"，
@@ -1190,6 +1255,45 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* GM 事件调度（RP_EVENTS）注入：无抽中事件时为空串、不产生段；有 active 时注入
+   * schedulerSummary 与 buildLandingGuide(active, {})，仅供叙事调度参考。 */
+  var __gmEventText = "";
+  try{
+    if(typeof RP_EVENTS !== "undefined" && RP_EVENTS &&
+       typeof RP_EVENTS.load === "function" && typeof RP_EVENTS.activeEvent === "function" &&
+       typeof RP_EVENTS.schedulerSummary === "function" && typeof RP_EVENTS.buildLandingGuide === "function"){
+      var __evscope = _eventsScopeFor(card, ctx);
+      if(__evscope){
+        var __evstate = RP_EVENTS.load(__evscope);
+        var __evactive = RP_EVENTS.activeEvent(__evstate);
+        if(__evactive){
+          __gmEventText = "【GM 事件调度（当前抽中事件；仅供叙事调度参考）】\n" +
+            String(RP_EVENTS.schedulerSummary(__evstate) || "") + "\n" +
+            String(RP_EVENTS.buildLandingGuide(__evactive, {}) || "");
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 暗线池（RP_DARKLINES）注入：无在册暗线时为空串、不产生段；有 active items 时
+   * 注入含 truth 的 GM 侧摘要（仅 prompt 内给 GM 参考，不得直接向玩家说出真相）。 */
+  var __darklinesText = "";
+  try{
+    if(typeof RP_DARKLINES !== "undefined" && RP_DARKLINES &&
+       typeof RP_DARKLINES.load === "function" && typeof RP_DARKLINES.activeItems === "function" &&
+       typeof RP_DARKLINES.summary === "function"){
+      var __dkscope = _darkScopeFor(card, ctx);
+      if(__dkscope){
+        var __dkstate = RP_DARKLINES.load(__dkscope);
+        var __dkitems = RP_DARKLINES.activeItems(__dkstate) || [];
+        if(__dkitems.length){
+          var __dksummary = String(RP_DARKLINES.summary(__dkstate, {includeTruth: true}) || "");
+          if(__dksummary){
+            __darklinesText = "【在册暗线（GM 侧资料，不得直接向玩家说出真相；按需留线头）】\n" + __dksummary;
+          }
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 历法注入：按当前 chat scope 读取状态，仅有日期锚时注入当前日期与临近 7 天节日。 */
   var __calendarText = "";
   try{
@@ -1313,6 +1417,8 @@ function buildMessages(card, ctx, budget){
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
   add("lines", __linesText);
+  add("event_track", __gmEventText);
+  add("darklines", __darklinesText);
   add("ledger", __ledgerText);
   add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
   /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
@@ -1368,6 +1474,8 @@ function buildMessages(card, ctx, budget){
       outline: (!__bpOff("outline") && __outlineText) ? __outlineText : "",
       ledger: (!__bpOff("ledger") && __ledgerText) ? __ledgerText : "",
       lines: (!__bpOff("lines") && __linesText) ? __linesText : "",
+      event_track: (!__bpOff("event_track") && __gmEventText) ? __gmEventText : "",
+      darklines: (!__bpOff("darklines") && __darklinesText) ? __darklinesText : "",
       calendar: (!__bpOff("calendar") && __calendarText) ? __calendarText : "",
       quick: (!__bpOff("quick") && __quickText) ? __quickText : "",
       selfcheck: (!__bpOff("selfcheck") && __selfcheckText) ? __selfcheckText : "",
@@ -1529,6 +1637,34 @@ function buildMessages(card, ctx, budget){
         }
       }
       pList.splice(_lnAt, 0, {name: "事件线", role: "system", content: parts.lines,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    /* GM 事件调度与暗线池是 App 侧分段：与 outline/ledger 同法在 ST 预设里插一条
+     * system 条目，marker:false、group="App 分段"；蓝图关闭或无内容时不插。 */
+    if(parts.event_track){
+      var _evAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_evAt < 0){
+        var _evSc = _stMarkerIndex(pList, ["scene"]);
+        if(_evSc >= 0) _evAt = _evSc + 1;
+        else {
+          var _evCd = _stMarkerIndex(pList, ["charDescription"]);
+          _evAt = _evCd >= 0 ? _evCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_evAt, 0, {name: "GM 事件调度", role: "system", content: parts.event_track,
+        marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
+    }
+    if(parts.darklines){
+      var _dkAt = _stMarkerIndex(pList, ["personaDescription"]);
+      if(_dkAt < 0){
+        var _dkSc = _stMarkerIndex(pList, ["scene"]);
+        if(_dkSc >= 0) _dkAt = _dkSc + 1;
+        else {
+          var _dkCd = _stMarkerIndex(pList, ["charDescription"]);
+          _dkAt = _dkCd >= 0 ? _dkCd + 1 : pList.length;
+        }
+      }
+      pList.splice(_dkAt, 0, {name: "暗线池", role: "system", content: parts.darklines,
         marker: false, enabled: true, group: "App 分段", injection_position: "", injection_depth: null});
     }
     if(sysPromptSeg && !_stHasMarker(pList, ["sysprompt"])){
@@ -1832,6 +1968,7 @@ return {
   quickTextsFor: quickTextsFor, consumeQuickOnce: consumeQuickOnce,
   buildQuickBlock: buildQuickBlock,
   _linesScopeFor: _linesScopeFor,
+  _eventsScopeFor: _eventsScopeFor, _darkScopeFor: _darkScopeFor,
   normalizeCfg: normalizeCfg, normalizeSelfcheckCfg: normalizeCfg,
   loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
   SELFCHECK_CFG_KEY: SELFCHECK_CFG_KEY, SELFCHECK_LAST_KEY: SELFCHECK_LAST_KEY,

@@ -36,8 +36,9 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-18 新增 +rp/lines.js（事件线生命周期），同步到 183。
  * 2026-12-18 场景/定格图迁移：新增 +rp/blobstore.js +rp/imgstore.js，同步到 185。
  * 2026-12-18 新增 +rp/space.js（间·局外聊天），同步到 186。
- * 2026-12-18 新增 +rp/theater.js（小剧场·棱独立番外），同步到 187。 */
-t("静态 script 数 <= 187（资源数门禁 195 的静态口径）", srcs.length <= 187);
+ * 2026-12-18 新增 +rp/theater.js（小剧场·棱独立番外），同步到 187。
+ * 2026-12-18 新增 +rp/events.js +rp/darklines.js（GM 调度台/暗线池），同步到 189。 */
+t("静态 script 数 <= 189（资源数门禁 197 的静态口径；+rp/events.js +rp/darklines.js）", srcs.length <= 189);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

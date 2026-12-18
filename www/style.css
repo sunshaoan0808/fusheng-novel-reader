@@ -2966,3 +2966,10 @@ details.varblock>pre{margin:6px 0 0;white-space:pre-wrap;word-break:break-word;f
 .theater-item{padding:12px;margin-top:8px}
 .theater-sum{cursor:pointer;font-size:calc(13px * var(--fs));color:var(--ink-dim);line-height:1.5}
 .theater-text{white-space:pre-wrap;margin-top:6px}
+/* 2026-12-18 卡片档案页 · GM 调度台 / 暗线池面板 */
+.gm-pool-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.gm-summary{white-space:pre-wrap;word-break:break-word;margin-top:4px;padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.08);font-size:calc(12px * var(--fs));line-height:1.55;color:var(--ink-dim);min-height:18px}
+.gm-active-card{margin-top:8px;padding:10px 12px}
+.dark-item{padding:12px;margin-top:8px}
+.dark-truth{margin-top:6px}
+.dark-truth>summary{cursor:pointer;font-size:calc(12px * var(--fs));color:var(--ink-faint);line-height:1.5}

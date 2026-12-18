@@ -2566,6 +2566,294 @@ function theaterPanelBind(runId, nm, card){
     theaterPanelMsg("已清空当前聊的小剧场列表（不影响主线内容）");
   });
 }
+/* ============ GM 调度台 / 暗线池（RP_EVENTS + RP_DARKLINES：本地管理，不写聊天历史、不调模型） ============ */
+function gmScopeFor(card, runId, nm, kind){
+  const cname = (card && card.name) || nm || "";
+  const rid = runId == null ? "imported" : runId;
+  const isDark = kind === "darklines";
+  const mod = isDark
+    ? ((typeof RP_DARKLINES !== "undefined" && RP_DARKLINES) ? RP_DARKLINES : null)
+    : ((typeof RP_EVENTS !== "undefined" && RP_EVENTS) ? RP_EVENTS : null);
+  const prefix = isDark ? "nd_rp_darklines_v1::" : "nd_rp_events_v1::";
+  /* 与 prompt.js 的 _eventsScopeFor / _darkScopeFor 同口径：当前 CHAT 与本卡一致时
+   * 优先把 RP_VARS.scopeFor 的 vars 前缀换成 events/darklines 前缀；否则回落到
+   * 模块 scopeKey(rid, cname)。群聊/穿越不走单卡变量仓，直接按本卡 runId/name。 */
+  let chatMatch = true;
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      if(CHAT.mode === "group" || CHAT.mode === "traverse") chatMatch = false;
+      else chatMatch = String(CHAT.name || "") === String(cname) &&
+        String(CHAT.runId || "imported") === String(rid);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(chatMatch && typeof RP_VARS !== "undefined" && RP_VARS &&
+       typeof RP_VARS.scopeFor === "function"){
+      const vs = String(RP_VARS.scopeFor(card || {name: cname}, {runId: rid, name: cname}) || "");
+      const vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+      if(vm){
+        const rest = vm[1], sep = rest.indexOf("::");
+        if(sep >= 0 && mod && typeof mod.scopeKey === "function")
+          return mod.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(mod && typeof mod.scopeKey === "function")
+      return mod.scopeKey(rid, cname);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return prefix + String(rid) + "::" + String(cname);
+}
+function eventsScopeFor(card, runId, nm){ return gmScopeFor(card, runId, nm, "events"); }
+function darklinesScopeFor(card, runId, nm){ return gmScopeFor(card, runId, nm, "darklines"); }
+function gmEventsPoolHTML(state){
+  if(typeof RP_EVENTS === "undefined" || !RP_EVENTS ||
+     typeof RP_EVENTS.poolStats !== "function")
+    return `<div class="empty">事件模块未加载</div>`;
+  let rows = [];
+  try{ rows = RP_EVENTS.poolStats(state) || []; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); rows = []; }
+  if(!rows.length) return `<div class="hint">事件池为空</div>`;
+  return `<div class="gm-pool-list">` + rows.map(p=>
+    `<div class="kvline gm-pool-row">`
+    + `<b>${esc((p && p.name) || "")}</b>`
+    + ` <span class="kv">启用事件 ${esc(String((p && p.enabledEventCount != null) ? p.enabledEventCount : 0))}</span>`
+    + ` <span class="kv">权重 ${esc(String((p && p.weight != null) ? p.weight : ""))}</span>`
+    + ` <span class="kv">${esc((p && p.enabled !== false) ? "启用" : "停用")}</span>`
+    + `</div>`).join("") + `</div>`;
+}
+function gmActiveEventHTML(active){
+  if(!active) return `<div class="hint">当前无抽中事件（无事件）。</div>`;
+  return `<div class="card gm-active-card">`
+    + `<div class="name">${esc(active.title || "未命名事件")}</div>`
+    + `<div class="kvline">${esc(active.text || "")}</div>`
+    + `<div class="meta">阶段：${esc(active.stage || "无事件")}`
+    + ` · 窗口：${esc(String(active.window == null ? 0 : active.window))} 轮`
+    + ` · 池：${esc(active.poolId || "")}</div>`
+    + `</div>`;
+}
+function gmEventsPanelMsg(msg){
+  const el = document.getElementById("gmEventMsg");
+  if(el) el.textContent = msg || "";
+}
+function gmEventsPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_EVENTS === "undefined" || !RP_EVENTS) return null;
+  const sc = scope || eventsScopeFor(card, runId, nm);
+  let state = null;
+  try{ state = RP_EVENTS.load(sc); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const metaEl = document.getElementById("gmEventMeta");
+  if(metaEl) metaEl.textContent = "事件池抽签与落地四档 · 按聊本地保存";
+  const statsEl = document.getElementById("gmPoolStats");
+  if(statsEl) statsEl.innerHTML = gmEventsPoolHTML(state);
+  let active = null;
+  try{ active = (typeof RP_EVENTS.activeEvent === "function") ? RP_EVENTS.activeEvent(state) : (state && state.active) || null; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const activeEl = document.getElementById("gmActive");
+  if(activeEl) activeEl.innerHTML = gmActiveEventHTML(active);
+  const sumEl = document.getElementById("gmSchedulerSummary");
+  if(sumEl){
+    let sum = "";
+    try{ sum = (typeof RP_EVENTS.schedulerSummary === "function") ? String(RP_EVENTS.schedulerSummary(state) || "") : ""; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    sumEl.textContent = sum;
+  }
+  ["gmEventLanded", "gmEventBlocked", "gmEventTick"].forEach(id=>{
+    const b = document.getElementById(id);
+    if(b) b.disabled = !active;
+  });
+  return state;
+}
+function gmEventsPanelBind(runId, nm, card){
+  if(typeof RP_EVENTS === "undefined" || !RP_EVENTS) return;
+  const scope = eventsScopeFor(card, runId, nm);
+  gmEventsPanelRefresh(runId, nm, card, scope);
+  const panel = document.getElementById("gmEventPanel");
+  if(!panel || !panel.addEventListener) return;
+  panel.addEventListener("click", (ev)=>{
+    const target = ev && ev.target;
+    const btn = (target && typeof target.closest === "function")
+      ? target.closest("[data-gm-event-act]") : null;
+    if(!btn || btn.disabled) return;
+    if(typeof RP_EVENTS === "undefined" || !RP_EVENTS){ gmEventsPanelMsg("事件模块未加载"); return; }
+    const act = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-gm-event-act") || "") : "");
+    let state = null;
+    try{ state = RP_EVENTS.load(scope); }
+    catch(e){ gmEventsPanelMsg("读取事件状态失败"); return; }
+    if(act === "draw"){
+      const draw = RP_EVENTS.drawEvent(state);
+      if(!draw){
+        gmEventsPanelMsg("当前没有可抽的候选事件（可能已用完、冷却中或事件池停用）");
+        return;
+      }
+      const prev = (typeof RP_EVENTS.activeEvent === "function") ? RP_EVENTS.activeEvent(state) : null;
+      const next = RP_EVENTS.lockEvent(state, draw);
+      try{ RP_EVENTS.save(scope, next); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      gmEventsPanelRefresh(runId, nm, card, scope);
+      if(prev && next && next.active && prev.key === next.active.key){
+        gmEventsPanelMsg("已有当前事件《" + String(prev.title || "") + "》，本次抽签未覆盖；可先落地/受阻或过一轮");
+      }else{
+        const a = next && next.active;
+        gmEventsPanelMsg("已抽签并锁定：《" + String((a && a.title) || (draw.event && draw.event.title) || "") + "》");
+      }
+      return;
+    }
+    if(act !== "landed" && act !== "blocked" && act !== "tick") return;
+    let active = null;
+    try{ active = (typeof RP_EVENTS.activeEvent === "function") ? RP_EVENTS.activeEvent(state) : (state && state.active) || null; }
+    catch(e){ active = null; }
+    if(!active){ gmEventsPanelMsg("当前没有抽中事件，无法操作"); return; }
+    let next = null;
+    try{
+      if(act === "landed") next = RP_EVENTS.setLandStage(state, "已落地");
+      else if(act === "blocked") next = RP_EVENTS.setLandStage(state, "受阻未落");
+      else next = RP_EVENTS.tickTurn(state);
+    }catch(e){ gmEventsPanelMsg("事件操作失败：" + String((e && e.message) || e || "未知错误")); return; }
+    if(!next) return;
+    try{ RP_EVENTS.save(scope, next); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    gmEventsPanelRefresh(runId, nm, card, scope);
+    if(act === "tick") gmEventsPanelMsg("已过一轮（窗口-1，冷却-1；窗口归零的落地中事件自动转受阻未落）");
+    else if(act === "landed") gmEventsPanelMsg("已标记落地：《" + String(active.title || "") + "》→ 已落地");
+    else gmEventsPanelMsg("已标记受阻未落：《" + String(active.title || "") + "》");
+  });
+}
+function gmDarkPoolItemHTML(it){
+  return `<div class="card dark-item" data-dark-item="${esc(it.name || "")}">`
+    + `<div class="name">${esc(it.name || "")} <span class="meta">${esc(it.stage || "")}</span></div>`
+    + `<div class="kvline"><b>线头</b>：${esc(it.thread || "（未填）")}</div>`
+    + `<div class="kvline"><b>引爆</b>：${esc(it.trigger || "（未填）")}</div>`
+    + `<div class="kvline"><b>表象</b>：${esc(it.surface || "")}</div>`
+    + `<details class="dark-truth"><summary>真相 · 仅 GM 可见</summary>`
+    + `<div class="kvline">${esc(it.truth || "")}</div></details>`
+    + `<div class="btnrow" style="margin-top:6px">`
+    + `<button class="btn ghost" type="button" data-dark-act="advance" data-dark-name="${esc(it.name || "")}">推进一档</button>`
+    + `<button class="btn ghost" type="button" data-dark-act="remove" data-dark-name="${esc(it.name || "")}">删除</button>`
+    + `</div></div>`;
+}
+function gmDarkListHTML(state){
+  if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES)
+    return `<div class="empty">暗线模块未加载</div>`;
+  let items = [];
+  try{
+    items = (typeof RP_DARKLINES.activeItems === "function")
+      ? (RP_DARKLINES.activeItems(state) || [])
+      : ((state && Array.isArray(state.items)) ? state.items : []);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); items = []; }
+  if(!items.length)
+    return `<div class="empty">还没有在册暗线<br><span style="font-size:calc(12px * var(--fs))">最多 3 条；truth 仅在 GM 侧展示，不直接向玩家说出真相。</span></div>`;
+  return items.map(gmDarkPoolItemHTML).join("");
+}
+function gmDarklinesPanelMsg(msg){
+  const el = document.getElementById("darkMsg");
+  if(el) el.textContent = msg || "";
+}
+function gmDarklinesErrText(code){
+  if(code === "max-items") return "最多只能有 3 条在册暗线，请先删除一条";
+  if(code === "missing-name") return "请填写暗线名称（≤6 字）";
+  if(code === "missing-truth") return "请填写真相（仅 GM 可见）";
+  if(code === "missing-surface") return "请填写表象 surface（玩家可见线索）";
+  if(code === "duplicate") return "已存在同名暗线，请换一个名称";
+  return "添加失败：" + String(code || "未知错误");
+}
+function gmDarklinesPanelRefresh(runId, nm, card, scope){
+  if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES) return null;
+  const sc = scope || darklinesScopeFor(card, runId, nm);
+  let state = null;
+  try{ state = RP_DARKLINES.load(sc); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let n = 0;
+  try{ n = (typeof RP_DARKLINES.activeItems === "function") ? ((RP_DARKLINES.activeItems(state) || []).length) : 0; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const metaEl = document.getElementById("darkMeta");
+  if(metaEl) metaEl.textContent = "在册暗线 " + n + " / " + (RP_DARKLINES.MAX_ITEMS || 3) + " 条 · 按聊本地保存";
+  const listEl = document.getElementById("darkList");
+  if(listEl) listEl.innerHTML = gmDarkListHTML(state);
+  const sumEl = document.getElementById("darkSummary");
+  if(sumEl){
+    let sum = "";
+    try{ sum = (typeof RP_DARKLINES.summary === "function") ? String(RP_DARKLINES.summary(state, {includeTruth: true}) || "") : ""; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    sumEl.textContent = sum || "（暂无在册暗线）";
+  }
+  const guideEl = document.getElementById("darkGuide");
+  if(guideEl){
+    let guide = "";
+    try{
+      guide = (typeof RP_DARKLINES.buildReceiptGuide === "function")
+        ? String(RP_DARKLINES.buildReceiptGuide(RP_DARKLINES.STAGES || []) || "") : "";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    guideEl.textContent = guide;
+  }
+  return state;
+}
+function gmDarklinesPanelBind(runId, nm, card){
+  if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES) return;
+  const scope = darklinesScopeFor(card, runId, nm);
+  gmDarklinesPanelRefresh(runId, nm, card, scope);
+  const addBtn = document.getElementById("darkAdd");
+  if(addBtn && addBtn.addEventListener){
+    addBtn.addEventListener("click", ()=>{
+      if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES){ gmDarklinesPanelMsg("暗线模块未加载"); return; }
+      const val = id => { const el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
+      const name = val("darkName"), surface = val("darkSurface");
+      const thread = val("darkThread"), trigger = val("darkTrigger"), truth = val("darkTruth");
+      let state = null;
+      try{ state = RP_DARKLINES.load(scope); }
+      catch(e){ gmDarklinesPanelMsg("读取暗线状态失败"); return; }
+      let res = null;
+      try{ res = RP_DARKLINES.addItem(state, {name: name, surface: surface, thread: thread, trigger: trigger, truth: truth}); }
+      catch(e){ gmDarklinesPanelMsg("添加失败：" + String((e && e.message) || e || "未知错误")); return; }
+      if(!res || res.error){ gmDarklinesPanelMsg(gmDarklinesErrText(res && res.error)); return; }
+      const next = res.state || state;
+      try{ RP_DARKLINES.save(scope, next); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      ["darkName", "darkSurface", "darkThread", "darkTrigger", "darkTruth"].forEach(id=>{
+        const el = document.getElementById(id);
+        if(el) el.value = "";
+      });
+      gmDarklinesPanelRefresh(runId, nm, card, scope);
+      gmDarklinesPanelMsg("已添加暗线《" + String((res.added && res.added.name) || name) + "》");
+    });
+  }
+  const listEl = document.getElementById("darkList");
+  if(listEl && listEl.addEventListener){
+    listEl.addEventListener("click", (ev)=>{
+      const target = ev && ev.target;
+      const btn = (target && typeof target.closest === "function")
+        ? target.closest("[data-dark-act]") : null;
+      if(!btn) return;
+      if(typeof RP_DARKLINES === "undefined" || !RP_DARKLINES) return;
+      const act = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-dark-act") || "") : "");
+      const itemName = String((typeof btn.getAttribute === "function") ? (btn.getAttribute("data-dark-name") || "") : "");
+      if(!itemName || (act !== "advance" && act !== "remove")) return;
+      let state = null;
+      try{ state = RP_DARKLINES.load(scope); }
+      catch(e){ gmDarklinesPanelMsg("读取暗线状态失败"); return; }
+      let res = null;
+      try{
+        if(act === "advance") res = RP_DARKLINES.advanceStage(state, itemName);
+        else res = RP_DARKLINES.removeItem(state, itemName);
+      }catch(e){ gmDarklinesPanelMsg("暗线操作失败：" + String((e && e.message) || e || "未知错误")); return; }
+      if(!res || res.error){
+        if(res && res.error === "max-stage") gmDarklinesPanelMsg("《" + itemName + "》已到临界，无法继续推进");
+        else gmDarklinesPanelMsg("暗线操作失败：" + String((res && res.error) || "未知错误"));
+        return;
+      }
+      const next = res.state || state;
+      try{ RP_DARKLINES.save(scope, next); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      gmDarklinesPanelRefresh(runId, nm, card, scope);
+      if(act === "advance"){
+        const newStage = (res.item && res.item.stage) || "";
+        gmDarklinesPanelMsg("已推进《" + itemName + "》→ " + String(newStage || "下一档"));
+      }else{
+        gmDarklinesPanelMsg("已删除暗线《" + itemName + "》");
+      }
+    });
+  }
+}
 window.openCardArchive = (runId, nm)=>{
   const card = fullCardOf(runId, nm);
   __backAction = ()=>archiveBack();
@@ -2827,6 +3115,58 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn ghost" id="theaterClear" type="button" data-theater-act="clear">清空小剧场</button>`
     + `</div><div class="hint" id="theaterMsg">独立番外：只读当前卡设定/世界书摘要与最近正文作上下文；结果仅存本聊小剧场列表，不改现有剧情。</div></div>`;
 
+  /* 1l. 2026-12-18 GM 调度台：RP_EVENTS 事件池/抽签/落地四档，本地保存，不写聊天历史、不调模型 */
+  let gmEventInit = null;
+  try{
+    if(typeof RP_EVENTS !== "undefined" && RP_EVENTS)
+      gmEventInit = RP_EVENTS.load(eventsScopeFor(card, runId, nm));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">GM 调度台</h2><div class="card" id="gmEventPanel">`
+    + `<div class="meta" id="gmEventMeta">事件池抽签与落地四档 · 按聊本地保存</div>`
+    + `<div class="hint">事件池抽签后锁定当前事件；只有当前抽中事件才注入 prompt（含调度摘要与落地指引），不写聊天历史、不调模型。落地四档：无事件 / 落地中 / 已落地 / 受阻未落。</div>`
+    + `<div id="gmPoolStats">${gmEventsPoolHTML(gmEventInit)}</div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="gmDrawLock" type="button" data-gm-event-act="draw">抽签并锁定</button>`
+    + `</div>`
+    + `<div id="gmActive">${gmActiveEventHTML(gmEventInit && gmEventInit.active)}</div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="gmEventLanded" type="button" data-gm-event-act="landed">落地中→已落地</button>`
+    + `<button class="btn ghost" id="gmEventBlocked" type="button" data-gm-event-act="blocked">受阻未落</button>`
+    + `<button class="btn ghost" id="gmEventTick" type="button" data-gm-event-act="tick">过一轮</button>`
+    + `</div>`
+    + `<div class="meta" style="margin-top:8px">调度摘要 schedulerSummary</div>`
+    + `<div id="gmSchedulerSummary" class="gm-summary"></div>`
+    + `<div class="hint" id="gmEventMsg"></div></div>`;
+
+  /* 1m. 2026-12-18 暗线池：RP_DARKLINES 在册暗线/阶段推进/truth GM 侧，本地保存，不写聊天历史、不调模型 */
+  let gmDarkInit = null;
+  try{
+    if(typeof RP_DARKLINES !== "undefined" && RP_DARKLINES)
+      gmDarkInit = RP_DARKLINES.load(darklinesScopeFor(card, runId, nm));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  h += `<h2 class="sec">暗线池</h2><div class="card" id="darkPanel">`
+    + `<div class="meta" id="darkMeta">在册暗线 0 / 3 条 · 按聊本地保存</div>`
+    + `<div class="hint">在册暗线最多 3 条，四档推进：潜伏 → 留痕 → 裂缝 → 临界；truth 仅 GM 可见，不得直接向玩家说出真相，按需留线头。不写聊天历史、不调模型。</div>`
+    + `<div id="darkList">${gmDarkListHTML(gmDarkInit)}</div>`
+    + `<div class="field" style="margin-top:8px"><label>名称（≤6 字）</label>`
+    + `<input id="darkName" type="text" maxlength="6" placeholder="例：旧信" autocomplete="off"></div>`
+    + `<div class="field"><label>表象 surface（玩家可见线索）</label>`
+    + `<textarea id="darkSurface" rows="2" placeholder="玩家能观察到的表象…"></textarea></div>`
+    + `<div class="field"><label>线头 thread（可选）</label>`
+    + `<input id="darkThread" type="text" placeholder="埋线方式 / 线索…" autocomplete="off"></div>`
+    + `<div class="field"><label>引爆 trigger（可选）</label>`
+    + `<input id="darkTrigger" type="text" placeholder="触发条件…" autocomplete="off"></div>`
+    + `<div class="field"><label>真相 truth（仅 GM 可见）</label>`
+    + `<textarea id="darkTruth" rows="2" placeholder="只给 GM 参考的真相…"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px">`
+    + `<button class="btn" id="darkAdd" type="button" data-dark-act="add">添加暗线</button>`
+    + `</div>`
+    + `<div class="meta" style="margin-top:8px">在册暗线摘要（含 truth · 仅 GM 可见）</div>`
+    + `<div id="darkSummary" class="gm-summary"></div>`
+    + `<div class="meta" style="margin-top:6px">每轮回执提示</div>`
+    + `<div id="darkGuide" class="gm-summary"></div>`
+    + `<div class="hint" id="darkMsg"></div></div>`;
+
   /* 2. 世界书: 卡自带条目(只读) + 本机自建条目(走现成的 loreEditor 渲染与编辑) */
   const wb = Array.isArray(card.worldbook) ? card.worldbook : [];
   /* v41 空态：两节都为 0 时合成一节「世界书」+ 去创建，不再连摆两个「· 0 条」空节 */
@@ -2903,6 +3243,8 @@ window.openCardArchive = (runId, nm)=>{
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
   theaterPanelBind(runId, nm, card);
+  gmEventsPanelBind(runId, nm, card);
+  gmDarklinesPanelBind(runId, nm, card);
   window.scrollTo(0,0);
 };
 
