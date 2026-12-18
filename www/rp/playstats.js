@@ -9,6 +9,18 @@
 var RP_STATS = (function(){
 "use strict";
 var KEY = "nd_playstats_v1";
+/* 每次仍读存储值，导入/清空/其它窗口写入无需额外接线；只省重复 parse。
+ * 写路径用独立 load 对象，get 返回副本，调用方不能污染共享解析缓存。 */
+var cachedRaw, cachedData = null;
+function read(){
+  try{
+    var raw = localStorage.getItem(KEY);
+    if(cachedData && raw === cachedRaw) return cachedData;
+    var d = JSON.parse(raw);
+    cachedRaw = raw; cachedData = (d && typeof d === "object") ? d : {};
+    return cachedData;
+  }catch(e){ cachedData = null; return {}; }
+}
 function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY)); return (d && typeof d === "object") ? d : {}; }
   catch(e){ return {}; }
@@ -16,7 +28,7 @@ function load(){
 function save(d){ try{ localStorage.setItem(KEY, JSON.stringify(d)); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function kk(runId, name){ return String(runId) + "|" + String(name); }
 function blank(){ return {s:0, t:0, pi:0, po:0, fav:0, like:0, first:0, last:0}; }
-function get(runId, name){ var d = load(); return d[kk(runId, name)] || blank(); }
+function get(runId, name){ var d = read(), st = d[kk(runId, name)]; return st ? Object.assign({}, st) : blank(); }
 /* token 估算：CJK/全角标点按 1.5 字/token，ASCII 按 4 字/token */
 function estTokens(text){
   if(text == null) return 0;
