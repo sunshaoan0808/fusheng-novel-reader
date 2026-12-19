@@ -806,14 +806,15 @@ try{
   if(on){ if(typeof streamFollowBegin === "function") streamFollowBegin(log); }
   else if(typeof streamFollowEnd === "function") streamFollowEnd();
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* F5(2026-12-16): 全局类先同步再处理输入栏 —— 聊天页已切走(.chatbar 不在 DOM)时
+ * 流式结束也要把 tw-active 摘掉, 否则背景呼吸冻结状态泄漏到 App 全局。 */
+try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const bar = document.querySelector(".chatbar");
 if(!bar) return;
 bar.innerHTML = chatbarInner(STREAMING);
 if(!STREAMING) __restoreBarDraft();
 /* v42-10: 开始等回复 → 「X正在提笔…」；结束（完成/停止/出错都走 finally）→ 移除 */
 if(STREAMING) showPenWait(); else hidePenWait();
-/* 流式期间同样冻结背景呼吸，减少半透明气泡下方的持续重采样（与打字机同因） */
-try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 当前是否在流式生成中（供页面重建/测试查询） */
 window.__isStreaming = ()=> STREAMING;

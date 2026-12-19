@@ -180,5 +180,17 @@ t("开新轮清掉旧轮 aborter(无泄漏)", E2("Object.keys(__genAborters).len
 t("新 signal 携最新代数", E2("__curGen")===2 && E2("window.__s2.__gen")===2);
 E2("__abortGen(__curGen)");
 t("停止后 aborter 表清空", E2("Object.keys(__genAborters).length")===0);
+
+// F5: setStreaming 里 tw-active 的 toggle 在 if(!bar) return 之后 —— 聊天页已切走
+// (.chatbar 不在 DOM)时流式结束, 冻结呼吸的类永远不摘, 泄漏到 App 全局。
+vm.runInContext(takeFn(asrc,"setStreaming"), pctx);
+const toggles=[];
+pctx.document={querySelector:()=>null, getElementById:()=>null, hidden:false,
+  body:{classList:{toggle:(k,v)=>toggles.push([k,v])}}};
+pctx.__captureBarDraft=()=>{}; /* 桩: 与本测无关 */
+E2("setStreaming(true)");
+E2("setStreaming(false)");
+t("无 .chatbar 时 setStreaming 仍同步 tw-active(true/false)",
+  toggles.some(x=>x[0]==="tw-active"&&x[1]===true) && toggles.some(x=>x[0]==="tw-active"&&x[1]===false));
 })().catch(e=>{fail++; console.log("FAIL: ambientOnOpen 测试异常:", e&&e.message);})
 .then(()=>{ console.log(`plotline: ${pass} pass, ${fail} fail`); process.exit(fail?1:0); });
