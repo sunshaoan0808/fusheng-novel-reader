@@ -230,6 +230,18 @@ t("loreSave: 写失败(配额)时不得静默,列表回到真实状态", () => {
   assert.deepStrictEqual(e.J("nd_lore_r1"), [], "落盘仍应是空的");
 });
 
+/* ================= 4b. importStRegex 同样不许谎报 ================= */
+t("importStRegex: 写失败(配额)时不得报「已导入」", () => {
+  const e = mkEnv();
+  e.run('RX_CTX.runId="r1"; RX_CTX.name="阿绫";');
+  e.setThrow(k => k.indexOf("nd_regex_") === 0);
+  e.ui.nextFileText = JSON.stringify([{ scriptName: "s1", findRegex: "/foo/g", replaceString: "bar", placement: [2] }]);
+  e.run('importStRegex()');
+  assert(!e.toasts.some(x => x.indexOf("已导入") === 0),
+    "保存失败却报了成功: " + JSON.stringify(e.toasts));
+  assert(e.toasts.some(x => /保存失败|未保存/.test(x)), "应有失败提示: " + JSON.stringify(e.toasts));
+});
+
 /* ================= 5. copyTask 老任务缺字段 ================= */
 t("copyTask: characters 缺失的老任务不崩", () => {
   const e = mkEnv();
