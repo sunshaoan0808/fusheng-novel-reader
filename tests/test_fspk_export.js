@@ -277,6 +277,26 @@ const containsStr = (v, s) => {
   catch(e){ threw = e.code; }
   eq("角色超 500 报错", threw, "E_TOO_MANY_CHARACTERS");
 
+  /* ============ 6. 坏输入边界（先证明旧实现会红） ============ */
+  let badCharsError = null;
+  const savedWindow = global.window;
+  global.window = {BOOKCOVER: {}, CHARIMG: {}, CHARAVATAR: {}};
+  try{
+    await E.buildPack({run: {run_id: "badchars", novel: "坏数据", characters: {}}, cards: []}, {});
+  }catch(e){ badCharsError = e; }
+  if(savedWindow === undefined) delete global.window; else global.window = savedWindow;
+  t("characters 非数组不应让默认图片收集崩溃", !badCharsError);
+
+  const badImagePack = await E.buildPack({
+    run: {run_id: "badimage", novel: "坏图", characters: []}, cards: [],
+    images: [{kind: "cover", bytes: new TextEncoder().encode("not-an-image"), ext: "png"}]
+  }, {});
+  t("显式 ext 不能绕过图片魔数校验", badImagePack.skipped.some(s2 => s2.reason === "bad_type") &&
+    !badImagePack.entries.some(e => e.path === "cover.png"));
+
+  const sanitizedBigInt = E.sanitizeDeep({keep: 1, bad: 1n});
+  t("BigInt 坏字段应被清洗而非拖垮 JSON 导出", sanitizedBigInt.bad === undefined && sanitizedBigInt.keep === 1);
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
