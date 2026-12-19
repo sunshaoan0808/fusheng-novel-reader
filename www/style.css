@@ -1558,7 +1558,11 @@ button.charcard-hit:active{transform:none !important;}
 
 /* --- Talkie 式聊天顶栏: 状态行 + 记忆入口（Top10 #7：字号提至 12px 下限，脑图标与 › 成组对齐） --- */
 .chathead .cstat{font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:1px;
-  display:flex; gap:8px; align-items:center;}
+  display:flex; gap:8px; align-items:center; flex-wrap:nowrap; white-space:nowrap; overflow:hidden;}
+/* 窄屏顶栏：书名可截断，记忆入口整组不折行（曾竖排折行撑高顶栏） */
+.chathead .cstat>span:first-child{min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.chathead .cstat button{flex:none; white-space:nowrap;}
+@media (max-width:400px){ .chathead .cstat>span:first-child{display:none;} }
 .chathead .cstat .mement{color:var(--gold-soft); display:inline-flex; align-items:center; gap:3px;}
 .chathead .cstat .mement .ic{vertical-align:0;}
 .chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(12px * var(--fs));
