@@ -364,7 +364,8 @@ function asrPaintBtn(btn){
       btn.setAttribute("aria-label", "转写中");
       btn.style.background = "var(--gold)"; btn.style.color = "var(--on-gold)"; btn.style.borderColor = "var(--gold)";
     }else{
-      btn.textContent = "🎤";
+      /* 主题包十件套④（2026-12-19）：🎤 emoji 换 SVG 麦；测试/无 icons.js 环境回退原字符 */
+      btn.innerHTML = (typeof icon === "function") ? icon("mic", 20) : "🎤";
       btn.title = "语音输入";
       btn.setAttribute("aria-label", "开始语音输入");
       btn.style.background = ""; btn.style.color = ""; btn.style.borderColor = "";

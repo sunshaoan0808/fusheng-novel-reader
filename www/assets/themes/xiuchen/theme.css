@@ -124,6 +124,22 @@ html[data-pack="xiuchen"] .ui-empty-icon{
 html[data-pack="xiuchen"] .empty-seal{color:rgba(217,141,87,.18);}
 html[data-pack="xiuchen"] .avatar{box-shadow:0 0 0 2px #4d3e2e, 0 2px 6px rgba(0,0,0,.4);}
 
+html[data-pack="xiuchen"] .pack-hero{border:2px solid #6b4e34;border-radius:5px;box-shadow:0 3px 12px rgba(0,0,0,.5);}
+html[data-pack="xiuchen"] .pack-asst{background:linear-gradient(180deg,#33271c,#211812);border:2px solid #6b4e34;border-radius:5px;box-shadow:inset 0 1px 0 rgba(240,190,150,.22),0 3px 10px rgba(0,0,0,.5);}
+html[data-pack="xiuchen"] .pack-asst-av{border-radius:4px;box-shadow:0 0 0 3px #9c683c,0 0 0 4px #f0be96;}
+html[data-pack="xiuchen"] .pack-asst-nm::after{content:"";display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:2px;background:#d98d57;vertical-align:middle;}
+html[data-pack="xiuchen"] .resume,html[data-pack="xiuchen"] .bw-card{border:2px solid #4f3d2d;border-radius:5px;background:linear-gradient(180deg,#2c2118,#211913);box-shadow:inset 0 1px 0 rgba(240,190,150,.16),0 3px 10px rgba(0,0,0,.45);}
+html[data-pack="xiuchen"] .resume::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:3px;background:#c77d48;}
+html[data-pack="xiuchen"] body.chatmode .bubble.segd .seg-nar{border-left:3px solid #d98d57;color:var(--ink);padding-left:12px;}
+html[data-pack="xiuchen"] body.chatmode .bubble.segd .seg-dlg{border:2px solid #6b4e34;border-radius:3px;background:linear-gradient(180deg,rgba(52,39,28,.94),rgba(31,24,18,.96));}
+html[data-pack="xiuchen"] .moodtag{border-radius:2px;background:rgba(150,178,122,.16);border-color:rgba(150,178,122,.5);color:#c7dda8;}
+html[data-pack="xiuchen"] .cb-tool{border-radius:3px;border:1.5px solid #594635;background:#241b13;box-shadow:0 2px 0 rgba(0,0,0,.55);}
+html[data-pack="xiuchen"] .cbsend{width:44px;height:44px;padding:0;border-radius:6px;background:linear-gradient(180deg,#d98245,#9e5125);border:1.5px solid #f0be96;box-shadow:0 2px 0 #1f1105;}
+html[data-pack="xiuchen"] .cb-send-t{display:none} html[data-pack="xiuchen"] .cb-send-ic .sd-b{display:inline} html[data-pack="xiuchen"] .cb-send-ic .sd-b .ic{color:#fff1dc;}
+html[data-pack="xiuchen"] #mainnav button.active{background:none;color:#f0be96;} html[data-pack="xiuchen"] #mainnav button.active .ic-ol{display:none;} html[data-pack="xiuchen"] #mainnav button.active .ic-so{display:block;color:#d98d57;}
+html[data-pack="xiuchen"] #tbasst,html[data-pack="xiuchen"] #asst_fab{border:2px solid #9c683c;box-shadow:0 0 0 1px #f0be96,0 3px 10px rgba(0,0,0,.5);}
+html[data-pack="xiuchen"] .chathead .backbtn,html[data-pack="xiuchen"] .chathead .menubtn{border-radius:5px;border:1.5px solid #9c683c;background:rgba(86,57,35,.35);}
+
 /* ---------- 首页壁纸：废土荒原贴顶铺满视口高，暖褐 scrim 压暗保文字 ---------- */
 html[data-pack="xiuchen"] #app{
   background:

@@ -110,19 +110,34 @@ for (const [tid, meta] of Object.entries(PACKS)) {
   t(tid + " 助手头像变量+属性随主题", st.asstAttr === tid && st.asstAvatar.includes(meta.avatar), st);
   t(tid + " 主题助手名字=" + meta.name, st.asstName === meta.name && st.themeAsst === meta.name, st);
 
-  /* 设置页主题卡：壁纸缩略 + 六件套标记 + 小助手跟随主题开关 */
+  /* 设置页主题卡：横版精选预览 + 完整主题包分区 + 小助手跟随主题预览 */
   await gotoSettings(page);
   const settings = await page.evaluate(() => {
-    const prev = document.querySelectorAll("#themecardsbox .packprev");
-    const imgs = [...document.querySelectorAll("#themecardsbox .packprev img")];
-    const badge = document.querySelector("#themecardsbox .pkbadge");
-    const tags = document.querySelectorAll("#themecardsbox .pktags .pktag").length;
+    const cards = document.querySelectorAll("#themecardsbox .packcard");
+    const imgs = [...document.querySelectorAll("#themecardsbox .packcard .packprev2 img")];
+    const badge = document.querySelector("#themecardsbox .packcard .pkbadge");
     const follow = document.getElementById("asstfollowbox");
-    return { prev: prev.length, imgSrcs: imgs.map(i => i.getAttribute("src")), badge: badge ? badge.textContent : "",
-      tags, hasFollow: !!follow && /小助手跟随主题/.test(follow.textContent || "") };
+    return { cards: cards.length, imgSrcs: imgs.map(i => i.getAttribute("src")), badge: badge ? badge.textContent : "",
+      hasPackSection: /完整主题包/.test(document.getElementById("themecardsbox").textContent || ""),
+      hasDarkSection: /中式色板 · 夜间/.test(document.getElementById("themecardsbox").textContent || ""),
+      hasLightSection: /中式色板 · 日间/.test(document.getElementById("themecardsbox").textContent || ""),
+      hasFollow: !!follow && /小助手跟随主题/.test(follow.textContent || ""),
+      followAvatar: follow ? (follow.querySelector("img") || {}).src || "" : "" };
   });
-  t(tid + " 设置页四张主题包卡有缩略图", settings.prev === 4 && settings.imgSrcs.every(s => /wall-thumb\.webp$/.test(s)), settings);
-  t(tid + " 设置页六件套标记+跟随开关可见", settings.badge === "主题包" && settings.tags >= 16 && settings.hasFollow, settings);
+  t(tid + " 设置页四张主题包宽卡有预览图", settings.cards === 4 && settings.imgSrcs.every(s => /card-preview\.webp$/.test(s)), settings);
+  t(tid + " 设置页完整主题包/色板分区+跟随预览可见", settings.badge === "完整主题包" && settings.hasPackSection
+    && settings.hasDarkSection && settings.hasLightSection && settings.hasFollow && settings.followAvatar.includes(meta.avatar), settings);
+  await snap(page, tid + "-settings.png");
+  await page.evaluate(() => { if (typeof openAssistant === "function") openAssistant(); });
+  await page.waitForSelector("#asst_win", { timeout: 10000 });
+  const asst = await page.evaluate(() => ({
+    name: document.querySelector("#asst_win .asst_brand")?.textContent || "",
+    banner: !!document.querySelector("#asst_win .asst-standee"),
+    avatarAttr: document.documentElement.getAttribute("data-asst-theme")
+  }));
+  t(tid + " 助手抽屉主题头像/立绘横幅", asst.name.includes(meta.name) && asst.banner && asst.avatarAttr === tid, asst);
+  await snap(page, tid + "-asst.png");
+  await page.evaluate(() => { if (typeof closeAssistant === "function") closeAssistant(); });
 
   await snap(page, tid + "-home.png");
   await enterChat(page);

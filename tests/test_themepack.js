@@ -237,9 +237,29 @@ const prefsSrc = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 const appSrc = fs.readFileSync(WWW + "/app.js", "utf8");
 t("设置页有「小助手跟随主题」开关", /asstFollowHTML/.test(prefsSrc) && /setAsstFollowThemeUI/.test(prefsSrc)
   && /小助手跟随主题/.test(prefsSrc) && /asstfollowbox/.test(appSrc));
-t("主题卡壁纸缩略用懒加载小图", /wall-thumb\.webp/.test(prefsSrc) && /loading="lazy"/.test(prefsSrc));
+/* 十件套⑨（2026-12-19 一期）：主题包 2 列宽卡用 card-preview 横版预览图，图面零文字标签；
+ * 中式色板 3 列分区；过期「十二套」文案已更正 */
+t("主题包宽卡用 card-preview 懒加载横图", /cardPreview/.test(prefsSrc) && /packcard/.test(prefsSrc) && /loading="lazy"/.test(prefsSrc));
+t("主题包与色板分区展示", /完整主题包/.test(prefsSrc) && /中式色板 · 夜间/.test(prefsSrc) && /中式色板 · 日间/.test(prefsSrc));
+t("主题包设置页过期文案已更正", /中式意象色板（十二套：夜间 7 · 日间 5）/.test(appSrc) && /完整主题包（4 套/.test(appSrc));
 t("小助手面板名字按主题解析", /asstCurName/.test(fs.readFileSync(WWW + "/js/app_chat_settings.js", "utf8"))
   && /asstCurName/.test(fs.readFileSync(WWW + "/js/app_ui.js", "utf8")));
+
+t("四套包 theme.css 尺寸与纹理守卫", PACK_IDS.every(id => {
+  const css = fs.readFileSync(WWW + "/assets/themes/" + id + "/theme.css", "utf8");
+  return Buffer.byteLength(css, "utf8") <= 24 * 1024 && !/backdrop-filter\s*:/.test(css);
+}));
+t("包资产尺寸符合设计规格", PACK_IDS.every(id => {
+  const dir = WWW + "/assets/themes/" + id;
+  return fs.statSync(dir + "/wall.webp").size <= 200 * 1024
+    && fs.statSync(dir + "/wall-thumb.webp").size <= 12 * 1024
+    && fs.statSync(dir + "/avatar.webp").size <= 30 * 1024;
+}));
+/* 添加项核查：动态切包把 link 放到 head 末尾，和冷启动保持同一 CSS 顺序；助手门控与设置预览均需重绘。 */
+const themeSrc = fs.readFileSync(WWW + "/rp/theme.js", "utf8");
+t("动态主题 CSS 统一移到 head 末尾", /reorderPackCss/.test(themeSrc) && /h\.appendChild\(el\)/.test(themeSrc));
+t("助手头像门控使用 data-asst-theme", /\[data-asst-theme\][^\n]*#tbasst/.test(fs.readFileSync(WWW + "/style.css", "utf8")));
+t("切主题同步刷新助手跟随预览", /asstfollowbox/.test(prefsSrc) && /asstFollowHTML\(\)/.test(prefsSrc));
 
 console.log(`\n${pass}/${pass + fail} themepack checks passed`);
 process.exit(fail ? 1 : 0);

@@ -122,6 +122,25 @@ html[data-pack="nixiao"] .ui-empty-icon{
 html[data-pack="nixiao"] .empty-seal{color:rgba(56,220,227,.16);}
 html[data-pack="nixiao"] .avatar{box-shadow:0 0 8px rgba(56,220,227,.3);}
 
+html[data-pack="nixiao"] .pack-hero{border:1px solid rgba(56,220,227,.45);box-shadow:0 0 18px rgba(56,220,227,.18);border-radius:8px;}
+html[data-pack="nixiao"] .pack-asst{background:linear-gradient(135deg,rgba(16,23,44,.94),rgba(38,14,48,.9));border:1px solid rgba(56,220,227,.7);box-shadow:inset 0 0 0 1px rgba(255,107,157,.28),0 0 14px rgba(56,220,227,.16);clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);}
+html[data-pack="nixiao"] .pack-asst-av{box-shadow:0 0 0 2px #38dce3,0 0 0 4px #ff6b9d,0 0 12px rgba(56,220,227,.55);}
+html[data-pack="nixiao"] .pack-asst-nm::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:#ff6b9d;box-shadow:0 0 7px #ff6b9d;vertical-align:middle;}
+html[data-pack="nixiao"] .resume,html[data-pack="nixiao"] .bw-card{border:1px solid rgba(56,220,227,.48);background:linear-gradient(135deg,rgba(16,23,44,.92),rgba(28,15,42,.9));box-shadow:inset 0 0 0 1px rgba(255,107,157,.14),0 0 12px rgba(56,220,227,.09);border-radius:8px;}
+html[data-pack="nixiao"] .resume-k{border:1px solid rgba(56,220,227,.55);background:rgba(56,220,227,.1);padding:2px 6px;border-radius:3px;}
+html[data-pack="nixiao"] .resume::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:2px;background:linear-gradient(90deg,#38dce3,#ff6b9d);box-shadow:0 0 8px rgba(56,220,227,.7);}
+html[data-pack="nixiao"] body.chatmode .bubble.segd .seg-nar{border-left:3px solid #38dce3;color:var(--ink);padding-left:12px;}
+html[data-pack="nixiao"] body.chatmode .bubble.segd .seg-dlg{border-color:rgba(56,220,227,.5);border-radius:8px;background:linear-gradient(135deg,rgba(20,30,54,.9),rgba(38,15,48,.82));}
+html[data-pack="nixiao"] .moodtag{border-radius:3px;border-color:rgba(56,220,227,.6);color:#9ef4f8;}
+html[data-pack="nixiao"] .cb-tool{border-radius:4px;border-color:rgba(56,220,227,.42);background:rgba(6,10,19,.78);}
+html[data-pack="nixiao"] .cb-tool.on{background:rgba(255,107,157,.22);border-color:#ff6b9d;color:#ffd2e1;}
+html[data-pack="nixiao"] .cbsend{width:44px;height:44px;padding:0;border-radius:10px;clip-path:polygon(15% 0,100% 0,100% 85%,85% 100%,0 100%,0 15%);background:linear-gradient(135deg,#ff4d8d,#b936d6);box-shadow:0 0 12px rgba(255,77,141,.45);}
+html[data-pack="nixiao"] .cb-send-t{display:none} html[data-pack="nixiao"] .cb-send-ic .sd-a{display:inline} html[data-pack="nixiao"] .cb-send-ic .sd-a .ic{color:#fff;}
+html[data-pack="nixiao"] #mainnav button.active{background:none;color:#ff9ec0;} html[data-pack="nixiao"] #mainnav button.active .ic-ol{display:none;} html[data-pack="nixiao"] #mainnav button.active .ic-so{display:block;color:#ff6b9d;}
+html[data-pack="nixiao"] #tbasst,html[data-pack="nixiao"] #asst_fab{border:2px solid #38dce3;box-shadow:0 0 0 2px #ff6b9d,0 0 12px rgba(56,220,227,.55);background:var(--card);}
+html[data-pack="nixiao"] .chathead .backbtn,html[data-pack="nixiao"] .chathead .menubtn{border-radius:8px;border:1px solid rgba(56,220,227,.55);background:rgba(56,220,227,.08);}
+html[data-pack="nixiao"] .daysep::before,html[data-pack="nixiao"] .daysep::after{background:linear-gradient(90deg,transparent,#38dce3,#ff6b9d,transparent);}
+
 /* ---------- 首页壁纸：雨夜霓虹街贴顶铺满视口高，深色 scrim 压暗保文字 ---------- */
 html[data-pack="nixiao"] #app{
   background:

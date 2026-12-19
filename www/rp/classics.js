@@ -61,9 +61,11 @@ function persona(){
 }
 function setPersona(rec){
   try{ localStorage.setItem(PKEY, JSON.stringify(rec)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
 }
 function clearPersona(){
   try{ localStorage.removeItem(PKEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
 }
 
 /* 助手人设文本: 从角色卡全量层取人格核心字段 (身份/性格/语言/红线),
@@ -146,6 +148,7 @@ function setFollowTheme(v){
     if(v) localStorage.removeItem(FOLLOW_KEY);
     else localStorage.setItem(FOLLOW_KEY, "0");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
   return followTheme();
 }
 /* 当前生效的主题小助手：仅当「跟随主题」开、且用户未自设经典人设、当前主题是四套样板之一时返回 */
@@ -166,6 +169,20 @@ function displayName(){
   var a = themeAsst();
   return a ? a.name : "浮生小助手";
 }
+/* 十件套⑦（2026-12-19 一期）：把「主题助手真实生效」落到 <html data-asst-theme>。
+ * 顶栏/悬浮球/抽屉/创作页的头像换装 CSS 全部只认这个属性 —— 自设经典人设或关闭
+ * 跟随时摘除，绝不把霓/砂/穹/昼的脸贴到用户自己的人设旁（串台红线）。
+ * data-asst-avatar（theme.js 写）只代表资产可用，人设裁决权在 classics。 */
+function applyAsstThemeAttr(){
+  try{
+    var a = themeAsst();
+    var root = document.documentElement;
+    if(a && a.theme && root.setAttribute) root.setAttribute("data-asst-theme", a.theme);
+    else if(root.removeAttribute) root.removeAttribute("data-asst-theme");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+try{ if(typeof document !== "undefined" && document.addEventListener) document.addEventListener("themepackchange", applyAsstThemeAttr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+applyAsstThemeAttr();
 
 /* 串门绑定只存来源身份，不复制角色卡或世界数据。成员名始终带来源，
  * 同名主角不会被覆盖；持久绑定让重进群聊/读档后仍按原包取卡。 */
@@ -218,6 +235,6 @@ return {
   persona: persona, setPersona: setPersona, clearPersona: clearPersona,
   buildPersonaText: buildPersonaText, idOf: idOf,
   THEME_ASST: THEME_ASST, followTheme: followTheme, setFollowTheme: setFollowTheme,
-  themeAsst: themeAsst, displayName: displayName
+  themeAsst: themeAsst, displayName: displayName, applyAsstThemeAttr: applyAsstThemeAttr
 };
 })();

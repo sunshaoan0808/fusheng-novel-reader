@@ -323,6 +323,11 @@ function ensurePackCss(href){
     if(h && h.appendChild) h.appendChild(el);
   }
 }
+function reorderPackCss(){
+  var el = document.getElementById("themepackCss"), h = document.head;
+  /* 冷启动时主题 link 在基础 CSS 之前；移到 head 末尾后，冷启动与运行时切包同一层叠顺序。 */
+  if(el && h && el.parentNode === h) h.appendChild(el);
+}
 function removePackCss(){
   var el = document.getElementById("themepackCss");
   if(el && el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el);
@@ -343,6 +348,7 @@ function applyPack(d){
       root.removeAttribute("data-asst-avatar");
     }
     ensurePackCss(p.css);
+    reorderPackCss();
   } else {
     /* 自定义主题 / 非包主题：整包摘除，不残留上一套的形态 */
     root.removeAttribute("data-pack");
