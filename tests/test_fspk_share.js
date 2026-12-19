@@ -383,6 +383,33 @@ function makeChunkBridge(){
     eq("P5: 全程零 UnhandledRejection", unhandled.length, 0);
   }
 
+  /* ── P6: 旧桥单次路径 sharePackFile 返回 rejected Promise 时错误码一致包装为 E_BRIDGE_SHARE ── */
+  {
+    const legacySyncThrow = {
+      sharePackFile(){ throw new Error("sync share err"); }
+    };
+    const eSync = await expectReject("P6: 旧桥 sharePackFile 同步抛错包装为 E_BRIDGE_SHARE",
+      () => S.deliver(legacySyncThrow, "old.fusheng.zip", small),
+      "E_BRIDGE_SHARE");
+    t("P6: 旧桥同步抛错消息带统一前缀", !!eSync && /调起系统分享失败：sync share err/.test(eSync.message));
+
+    const legacyAsyncReject = {
+      sharePackFile(){ return Promise.reject(new Error("async share err")); }
+    };
+    const eAsync = await expectReject("P6: 旧桥 sharePackFile 异步 reject 包装为 E_BRIDGE_SHARE",
+      () => S.deliver(legacyAsyncReject, "old.fusheng.zip", small),
+      "E_BRIDGE_SHARE");
+    t("P6: 旧桥异步 reject 消息带统一前缀", !!eAsync && /调起系统分享失败：async share err/.test(eAsync.message));
+
+    const legacyAsyncRejectStr = {
+      sharePackFile(){ return Promise.reject("denied"); }
+    };
+    const eStr = await expectReject("P6: 旧桥 sharePackFile 异步 reject 字符串仍包装为 E_BRIDGE_SHARE",
+      () => S.deliver(legacyAsyncRejectStr, "old.fusheng.zip", small),
+      "E_BRIDGE_SHARE");
+    t("P6: 旧桥异步 reject 字符串消息保留原因", !!eStr && /调起系统分享失败：denied/.test(eStr.message));
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });

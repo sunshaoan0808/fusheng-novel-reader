@@ -205,9 +205,13 @@ function deliver(bridge, fileName, bytes, opts){
     if(u8.length > ND_SINGLE_OP_MAX)
       return Promise.reject(err("E_SINGLE_OP_LIMIT",
         "剧本包超过原生桥单次上限（5MB），且当前 App 版本不支持分块分享，请改用浏览器导出"));
-    try{ return Promise.resolve(bridge.sharePackFile(name, bytesToBase64(u8)))
-      .then(function(){ return {via: "bridge", chunks: 1, fileName: name, bytes: u8.length}; }); }
-    catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + (e && e.message || e))); }
+    try{
+      return Promise.resolve(bridge.sharePackFile(name, bytesToBase64(u8))).then(
+        function(){ return {via: "bridge", chunks: 1, fileName: name, bytes: u8.length}; },
+        function(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
+      );
+    }
+    catch(e){ return Promise.reject(err("E_BRIDGE_SHARE", "调起系统分享失败：" + ((e && e.message) || e))); }
   }
   return Promise.reject(err("E_NO_BRIDGE", "没有可用的原生分享桥"));
 }
