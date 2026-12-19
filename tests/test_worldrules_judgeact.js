@@ -247,7 +247,8 @@ function assertAppliedState(st, T){
   t("propose 不改状态（仍 at_risk、无 invalidated）",
     P.load(st.id).worldTick.events.e707.status === "at_risk"
     && invCount(P.load(st.id)) === 0 && before.branch.active === false);
-  const res = T.applyPlotBranchReply(ROUND2_REAL, trav, { textFallback: true });
+  /* P1-n：文本兜底同步先跑；此处正文不命中兜底，单验 judge actions 路径。 */
+  const res = T.applyPlotBranchReply("李逵沉默片刻，没有立刻答应。", trav, { textFallback: true });
   const jr = await res.judgePromise;
   const s = P.load(st.id);
   const stt = assertAppliedState(s, T);
@@ -273,7 +274,7 @@ function assertAppliedState(st, T){
   })), calls);
   const { st, trav } = mkTrav(T, P, "rewrite");
   addTiger(T, trav);
-  const res = T.applyPlotBranchReply(ROUND2_REAL, trav, { textFallback: true });
+  const res = T.applyPlotBranchReply("李逵沉默片刻，没有立刻答应。", trav, { textFallback: true });
   const jr = await res.judgePromise;
   const s = P.load(st.id);
   t("judge action 被规则拒绝：不改事件/不激活分支，返回拒绝原因并写入候选日志",
@@ -295,12 +296,12 @@ function assertAppliedState(st, T){
   })), calls2);
   const a2 = mkTrav(c2.T, c2.P, "rewrite");
   addTiger(c2.T, a2.trav);
-  const r1 = c2.T.applyPlotBranchReply(ROUND2_REAL, a2.trav, { textFallback: true });
+  const r1 = c2.T.applyPlotBranchReply("第一轮：李逵沉默片刻。", a2.trav, { textFallback: true });
   const j1 = await r1.judgePromise;
   const s1 = c2.P.load(a2.st.id);
   const snap1 = json({ ev: s1.worldTick.events, branch: s1.branch,
     ids: s1.worldTick.appliedActionIds, anchors: s1.branch.brokenAnchors.length });
-  const r2 = c2.T.applyPlotBranchReply(ROUND2_REAL + "（重复轮）", a2.trav, { textFallback: true });
+  const r2 = c2.T.applyPlotBranchReply("第二轮：李逵沉默良久。", a2.trav, { textFallback: true });
   const j2 = await r2.judgePromise;
   const s2 = c2.P.load(a2.st.id);
   const snap2 = json({ ev: s2.worldTick.events, branch: s2.branch,

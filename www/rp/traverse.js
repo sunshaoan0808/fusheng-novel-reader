@@ -376,6 +376,47 @@ function _ensureWorldInState(st){
   if(changed) st.worldTick = world;
   return { world: world, changed: changed };
 }
+/* P1-n：世界 tick 的依赖传播不得把规则行动已限跳的事件链再次全图 invalidated。
+ * tick 前记录各事件状态，tick 后把「本轮才被传播成 invalidated」的事件回退到原状态
+ * （知识/时间/默认规则只允许 at_risk；事件失效只走 applyPlotAction 的限跳传播）。 */
+function _plotSnapEventStatuses(world){
+  var m = Object.create(null);
+  try{
+    var evs = (world && world.events) || {};
+    Object.keys(evs).forEach(function(id){
+      var e = evs[id];
+      if(!e) return;
+      m[id] = { status: e.status || "canon", reason: e.reason || "" };
+    });
+  }catch(e){}
+  return m;
+}
+function _plotRestoreBoundedInvalidation(world, snap, changes){
+  var restored = Object.create(null);
+  try{
+    var evs = (world && world.events) || {};
+    Object.keys(evs).forEach(function(id){
+      var e = evs[id], b = snap && snap[id];
+      if(!e || !b) return;
+      if(e.status === "invalidated" && b.status !== "invalidated"){
+        e.status = b.status;
+        e.reason = b.reason || "";
+        restored[id] = 1;
+      }
+    });
+  }catch(e){}
+  if(Array.isArray(changes)){
+    var out = [];
+    for(var i = 0; i < changes.length; i++){
+      var ch = changes[i];
+      if(ch && ch.type === "event_status" && ch.after === "invalidated"
+         && restored[ch.eventId]) continue;
+      out.push(ch);
+    }
+    return out;
+  }
+  return changes;
+}
 /* 为 plotline 会话/plotrun 确保 st.worldTick 并落盘；已有世界状态不覆盖，返回 world state。 */
 function syncWorldTick(trav){
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
@@ -400,8 +441,10 @@ function syncWorldTick(trav){
         if(rules && rules.length){
           var beforeJ = "";
           try{ beforeJ = JSON.stringify(res.world); }catch(e){ beforeJ = ""; }
+          var snapEv = _plotSnapEventStatuses(res.world);
           var rr = wt.tick(res.world, { days: 0, rules: rules });
           if(rr && rr.ok && rr.state){
+            rr.changes = _plotRestoreBoundedInvalidation(rr.state, snapEv, rr.changes);
             res.world = rr.state;
             var afterJ = "";
             try{ afterJ = JSON.stringify(res.world); }catch(e){ afterJ = ""; }
@@ -607,9 +650,11 @@ function runWorldTick(travRef, opts){
       }catch(e){ rules = Array.isArray(o.rules) ? o.rules : []; }
     }
     var days = (o.days === undefined || o.days === null) ? 0 : o.days;
+    var snapEvRun = _plotSnapEventStatuses(world);
     var r1 = wt.tick(world, { days: days, rules: rules });
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
+    changes = _plotRestoreBoundedInvalidation(state, snapEvRun, changes);
     /* P1-j：普通正文/规避关键词不再直推 invalidated；事件失效只走 applyPlotAction
      * 规则行动校验。知识写入最多 canon→at_risk，且不在此路径激活分支。 */
     var invalidation = null;
@@ -2271,6 +2316,16 @@ function _plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems,
     return true;
   }catch(e){ return false; }
 }
+/* P1-n：重复候选不再重复写候选日志（apply 结果 duplicate=true 的项跳过）。 */
+function _plotLogNonDup(items){
+  if(!Array.isArray(items)) return [];
+  var out = [];
+  for(var i = 0; i < items.length && i < 40; i++){
+    var it = items[i];
+    if(it && !it.duplicate) out.push(it);
+  }
+  return out;
+}
 function _plotAutoOut(st, node, autoName){
   return { ok:true, found:false, auto:autoName || "judge",
     breaks:[], actions:[], actionResults:[], violations:[], messages:[],
@@ -2283,6 +2338,36 @@ function _plotAutoOut(st, node, autoName){
 function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
   opts = opts || {};
   var textFallback = !!(opts && opts.textFallback === true);
+  /* P1-n：调用方（applyPlotBranchReply）可能已同步跑过文本兜底；此处只做结果合并，
+   * 不再重复 propose/apply/log，避免 judge 返回后重复失效或重复日志。 */
+  var syncFb = (opts && opts._syncFallback && typeof opts._syncFallback === "object") ? opts._syncFallback : null;
+  var syncHit = !!(syncFb && syncFb.hit && syncFb.out);
+  function _mergeSync(out){
+    try{
+      if(!syncHit || !out) return out;
+      var so = syncFb.out;
+      if(!Array.isArray(out.actions) || !out.actions.length){
+        out.actions = (so.actions || []).map(function(a){
+          try{ return a && typeof a === "object" ? JSON.parse(JSON.stringify(a)) : a; }catch(e){ return a; }
+        });
+        out.actionResults = (so.actionResults || []).slice();
+        out.recorded = so.recorded || 0;
+        out.duplicates = so.duplicates || 0;
+        out.violations = (so.violations || []).slice();
+        out.messages = (so.messages || []).slice();
+        out.errors = (out.errors || []).concat(so.errors || []);
+        out.auto = "fallback";
+        out.ok = !!so.ok;
+      }
+      if(so.state) out.state = so.state;
+      else if(!out.state) out.state = null;
+      if(so.branch) out.branch = so.branch;
+      out.branchBecameActive = !!(out.branchBecameActive || so.branchBecameActive);
+      if(!out.world && so.state && so.state.worldTick) out.world = so.state.worldTick;
+      if(!out.world && so.world) out.world = so.world;
+      return out;
+    }catch(e){ return out; }
+  }
   var baseOut = _plotAutoOut(st, node, "judge_unavailable");
   try{
     if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH ||
@@ -2290,12 +2375,22 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
        typeof RP_PLOTBRANCH.parseBreakJudgeReply !== "function"){
       if(!textFallback) return Promise.resolve(baseOut);
       var fb0 = _plotAutoOut(st, node, "fallback");
+      if(syncFb && syncFb.attempted){
+        if(syncHit){
+          _mergeSync(fb0);
+          try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb0); }catch(e){}
+          return Promise.resolve(fb0);
+        }
+        fb0.auto = "judge_unavailable";
+        return Promise.resolve(fb0);
+      }
       var l0 = [], box0 = { state:st || null, branch:(st && st.branch) || null, became:false };
       if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb0, l0, box0)){
         if(box0.state) fb0.state = box0.state;
         if(box0.branch) fb0.branch = box0.branch;
         fb0.branchBecameActive = !!box0.became;
-        _plotActionLogRecord(travRef, node, "fallback", l0);
+        var l0n = _plotLogNonDup(l0);
+        if(l0n.length) _plotActionLogRecord(travRef, node, "fallback", l0n);
         try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb0); }catch(e){}
       }
       return Promise.resolve(fb0);
@@ -2304,12 +2399,22 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
     if(!inv){
       if(!textFallback) return Promise.resolve(baseOut);
       var fb1 = _plotAutoOut(st, node, "fallback");
+      if(syncFb && syncFb.attempted){
+        if(syncHit){
+          _mergeSync(fb1);
+          try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb1); }catch(e){}
+          return Promise.resolve(fb1);
+        }
+        fb1.auto = "judge_unavailable";
+        return Promise.resolve(fb1);
+      }
       var l1 = [], box1 = { state:st || null, branch:(st && st.branch) || null, became:false };
       if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb1, l1, box1)){
         if(box1.state) fb1.state = box1.state;
         if(box1.branch) fb1.branch = box1.branch;
         fb1.branchBecameActive = !!box1.became;
-        _plotActionLogRecord(travRef, node, "fallback", l1);
+        var l1n = _plotLogNonDup(l1);
+        if(l1n.length) _plotActionLogRecord(travRef, node, "fallback", l1n);
         try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb1); }catch(e){}
       }
       return Promise.resolve(fb1);
@@ -2332,12 +2437,23 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         if(!textFallback){ baseOut.auto = "judge_empty"; return baseOut; }
         var fbE = _plotAutoOut(st, node, "fallback");
         fbE.learn = learn;
+        if(syncFb && syncFb.attempted){
+          if(syncHit){
+            _mergeSync(fbE);
+            try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbE); }catch(e){}
+            return fbE;
+          }
+          fbE.auto = "judge_empty";
+          try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbE); }catch(e){}
+          return fbE;
+        }
         var lE = [], boxE = { state:st || null, branch:(st && st.branch) || null, became:false };
         if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbE, lE, boxE)){
           if(boxE.state) fbE.state = boxE.state;
           if(boxE.branch) fbE.branch = boxE.branch;
           fbE.branchBecameActive = !!boxE.became;
-          _plotActionLogRecord(travRef, node, "fallback", lE);
+          var lEn = _plotLogNonDup(lE);
+          if(lEn.length) _plotActionLogRecord(travRef, node, "fallback", lEn);
           try{ if(boxE.state && boxE.state.worldTick) fbE.world = boxE.state.worldTick; }catch(e){}
         } else {
           fbE.auto = "judge_empty";
@@ -2410,17 +2526,26 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
        * 文本兜底；完成态提取在知识落账后再跑一次，仍走 propose/apply。 */
       var usedFallback = false;
       if(!breaks.length && !judgeActions.length && textFallback){
-        var fbJ = { state:latestState, branch:latestBranch, became:false };
-        if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, fbJ)){
+        if(syncFb && syncFb.attempted && syncHit){
+          _mergeSync(out);
           usedFallback = true;
-          out.auto = "fallback";
-          if(fbJ.state) latestState = fbJ.state;
-          if(fbJ.branch) latestBranch = fbJ.branch;
-          if(fbJ.became) became = true;
+          if(out.state) latestState = out.state;
+          if(out.branch) latestBranch = out.branch;
+          if(out.branchBecameActive) became = true;
+        } else {
+          /* sync 未命中但 judge learn 补进了新知识：落账后再跑一次兜底。 */
+          var fbJ = { state:latestState, branch:latestBranch, became:false };
+          if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, fbJ)){
+            usedFallback = true;
+            out.auto = "fallback";
+            if(fbJ.state) latestState = fbJ.state;
+            if(fbJ.branch) latestBranch = fbJ.branch;
+            if(fbJ.became) became = true;
+          }
         }
       }
       try{
-        if(!latestState && travRef){
+        if(travRef){
           var travNow = resolveTravRef(travRef);
           if(travNow && travNow.mode === "plotline" && travNow.plotrunId &&
              typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.load === "function"){
@@ -2432,14 +2557,15 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       if(latestState) out.state = latestState;
       if(latestBranch) out.branch = latestBranch;
       out.branchBecameActive = !!became;
-      out.actions = actions;
-      out.actionResults = actionResults;
+      if(actions.length || !Array.isArray(out.actions)) out.actions = actions;
+      if(actionResults.length || !Array.isArray(out.actionResults)) out.actionResults = actionResults;
       if(out.violations.length) out.errors = out.errors.concat(out.messages);
       if(out.recorded || (latestState && latestState.worldTick)) out.world = (latestState && latestState.worldTick) || out.world;
       out.worldTickChanged = !!(out.learnApplied || out.recorded ||
         (out.changes && out.changes.length));
       if(logItems.length){
-        var logged = _plotActionLogRecord(travRef, node, usedFallback ? "fallback" : "judge", logItems);
+        var logNew = _plotLogNonDup(logItems);
+        var logged = logNew.length ? _plotActionLogRecord(travRef, node, usedFallback ? "fallback" : "judge", logNew) : null;
         if(logged) latestState = logged;
       }
       if(latestState) out.state = latestState;
@@ -2454,12 +2580,23 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         return baseOut;
       }
       var fbF = _plotAutoOut(st, node, "fallback");
+      if(syncFb && syncFb.attempted){
+        if(syncHit){
+          _mergeSync(fbF);
+          try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbF); }catch(e){}
+          return fbF;
+        }
+        fbF.auto = "judge_failed";
+        try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbF); }catch(e){}
+        return fbF;
+      }
       var lF = [], boxF = { state:st || null, branch:(st && st.branch) || null, became:false };
       if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbF, lF, boxF)){
         if(boxF.state) fbF.state = boxF.state;
         if(boxF.branch) fbF.branch = boxF.branch;
         fbF.branchBecameActive = !!boxF.became;
-        _plotActionLogRecord(travRef, node, "fallback", lF);
+        var lFn = _plotLogNonDup(lF);
+        if(lFn.length) _plotActionLogRecord(travRef, node, "fallback", lFn);
       } else {
         fbF.auto = "judge_failed";
       }
@@ -2486,6 +2623,17 @@ function applyPlotBranchReply(replyText, travRef, opts){
   var rawAll = (replyText == null ? "" : String(replyText));
   var rawIn = rawAll;
   var actRes = null, actFound = false;
+  /* P1-n：直接入口若同时携带 plknow/plact，知识必须先落账，后续行动校验才能看到本轮新知识。
+   * chat.js 落盘路径已先调 applyPlotKnowReply 并传 _knowApplied，避免重复写入。 */
+  try{
+    if(!(opts && opts._knowApplied) && typeof extractPlotKnowBlock === "function" &&
+       typeof applyPlotKnowReply === "function"){
+      var pkEarly = extractPlotKnowBlock(rawAll);
+      if(pkEarly && pkEarly.found && pkEarly.learn && pkEarly.learn.length){
+        applyPlotKnowReply(rawAll, travRef, opts || {});
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof extractPlotActBlock === "function"){
       var actEx = extractPlotActBlock(rawAll);
@@ -2526,9 +2674,8 @@ function applyPlotBranchReply(replyText, travRef, opts){
       return noOut;
     }
     try{
-      /* 防循环：判定调用进行中绝不再进入自动判定。 */
-      if(__pbAutoJudgeInFlight > 0){ noOut.auto = "judge_busy"; return noOut; }
       var trav = resolveTravRef(travRef);
+      var syncInfo = { attempted:false, hit:false, out:null };
       if(trav && trav.mode === "plotline" && trav.plotrunId &&
          typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN &&
          typeof RP_PLOTBRANCH !== "undefined" && RP_PLOTBRANCH){
@@ -2544,6 +2691,50 @@ function applyPlotBranchReply(replyText, travRef, opts){
               var ws = parseWsBlock(cleanText);
               if(ws && typeof ws.clean === "string") cleanText = ws.clean;
             }catch(e){}
+            /* P1-n：无 plact/无断点时，先同步执行文本兜底（propose→apply/日志/保存），
+             * 不等 judge；judge 稍后只做异步补充，重复候选自动去重。 */
+            if(opts && opts.textFallback === true){
+              try{
+                var fbPre = _plotAutoOut(st, node, "fallback");
+                var flPre = [], fboxPre = { state:st || null, branch:b || null, became:false };
+                var hitPre = _plotAutoFallbackTry(travRef, st, node, cleanText, opts, fbPre, flPre, fboxPre);
+                syncInfo.attempted = true;
+                if(hitPre){
+                  syncInfo.hit = true;
+                  if(fboxPre.state) fbPre.state = fboxPre.state;
+                  if(fboxPre.branch) fbPre.branch = fboxPre.branch;
+                  fbPre.branchBecameActive = !!fboxPre.became;
+                  var flPreNew = _plotLogNonDup(flPre);
+                  if(flPreNew.length){
+                    var loggedPre = _plotActionLogRecord(travRef, node, "fallback", flPreNew);
+                    if(loggedPre) fbPre.state = loggedPre;
+                  } else {
+                    try{
+                      var stPre = RP_PLOTRUN.load(trav.plotrunId);
+                      if(stPre){ fbPre.state = stPre; fbPre.branch = stPre.branch || fbPre.branch; }
+                    }catch(e){}
+                  }
+                  fbPre.auto = "fallback";
+                  fbPre.ok = !fbPre.violations.length || fbPre.recorded > 0;
+                  fbPre.world = (fbPre.state && fbPre.state.worldTick) || fbPre.world || null;
+                  syncInfo.out = fbPre;
+                  noOut.actions = fbPre.actions || [];
+                  noOut.actionResults = fbPre.actionResults || [];
+                  noOut.recorded = fbPre.recorded || 0;
+                  noOut.duplicates = fbPre.duplicates || 0;
+                  noOut.violations = fbPre.violations || [];
+                  noOut.messages = fbPre.messages || [];
+                  noOut.errors = (noOut.errors || []).concat(fbPre.errors || []);
+                  noOut.state = fbPre.state || null;
+                  noOut.branch = fbPre.branch || null;
+                  noOut.branchBecameActive = !!fbPre.branchBecameActive;
+                  noOut.world = fbPre.world || null;
+                  noOut.syncFallback = true;
+                }
+              }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+            }
+            /* 防循环：判定调用进行中绝不再进入自动判定；同步兜底已完成。 */
+            if(__pbAutoJudgeInFlight > 0){ noOut.auto = "judge_busy"; return noOut; }
             var playerText = (opts && typeof opts.playerText === "string") ? opts.playerText : "";
             var key = pbAutoKey(trav, st, node, cleanText);
             if(__pbAutoSeen[key]){
@@ -2557,9 +2748,15 @@ function applyPlotBranchReply(replyText, travRef, opts){
                 __pbAutoSeen[key] = 1;
               __pbAutoSeenCount = 1;
             }
-              /* P1-j：不再用关键词 ruleBreakFallback 直接产生断点/invalidated；
-               * 只走异步 judge（breaks 也映射为候选 action 校验）。 */
-              var judgeP = runPlotBranchAutoJudge(trav, st, node, playerText, cleanText, opts || {});
+              /* P1-j/P1-n：不再用关键词 ruleBreakFallback 直接产生断点/invalidated；
+               * judge 异步补充，breaks/actions 映射为候选 action 校验并与同步兜底去重。 */
+              var judgeOpts = {};
+              var optsSrc = (opts && typeof opts === "object") ? opts : {};
+              for(var ok in optsSrc){
+                if(Object.prototype.hasOwnProperty.call(optsSrc, ok)) judgeOpts[ok] = optsSrc[ok];
+              }
+              judgeOpts._syncFallback = syncInfo;
+              var judgeP = runPlotBranchAutoJudge(trav, st, node, playerText, cleanText, judgeOpts);
               noOut.auto = "judge_pending";
               noOut.judgePromise = judgeP;
             }
