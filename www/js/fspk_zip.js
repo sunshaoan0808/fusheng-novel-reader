@@ -63,30 +63,43 @@ function concat(chunks, total){
 
 /* ── 压缩适配层 ── */
 async function streamAll(stream, bytes, maxOut){
+  if(maxOut !== undefined && maxOut < 0) throw FspkZipError("E_SIZE_EXCEEDED", "解压字节超过声明大小");
   var w = stream.writable.getWriter();
-  w.write(bytes).catch(function(){}); w.close().catch(function(){});
+  var writeDone = Promise.resolve().then(function(){ return w.write(bytes); }).then(function(){ return w.close(); });
+  writeDone.catch(function(){});   /* 避免读端先中止/抛错时产生未处理拒绝 */
   var r = stream.readable.getReader(), chunks = [], total = 0;
   for(;;){
     var x = await r.read();
     if(x.done) break;
     total += x.value.length;
     if(maxOut !== undefined && total > maxOut){
-      try{ r.cancel(); }catch(e){ /* ignore */ }
+      try{ var cp = r.cancel(); if(cp && cp.catch) cp.catch(function(){}); }catch(e){ /* ignore */ }
+      try{ if(typeof w.abort === "function"){ var ap = w.abort(); if(ap && ap.catch) ap.catch(function(){}); } }catch(e){ /* ignore */ }
       throw FspkZipError("E_SIZE_EXCEEDED", "解压字节超过声明大小");
     }
     chunks.push(x.value);
   }
+  await writeDone;
   return concat(chunks, total);
 }
 function defaultDeflateRaw(bytes){
   if(IS_NODE) return Promise.resolve(new Uint8Array(require("zlib").deflateRawSync(bytes, {level: 9})));
-  if(typeof CompressionStream !== "undefined") return streamAll(new CompressionStream("deflate-raw"), bytes);
+  if(typeof CompressionStream !== "undefined"){
+    var cs;
+    try{ cs = new CompressionStream("deflate-raw"); }catch(e){ return Promise.resolve(null); }
+    return streamAll(cs, bytes);
+  }
   return Promise.resolve(null);   /* 无压缩能力 → 调用方退回 store */
 }
 function defaultInflateRaw(bytes, maxOut){
+  if(maxOut !== undefined && maxOut < 0)
+    return Promise.reject(FspkZipError("E_SIZE_EXCEEDED", "解压字节超过声明大小"));
   if(IS_NODE){
     try{
-      var out = require("zlib").inflateRawSync(bytes, {maxOutputLength: Math.max(1, maxOut + 1)});
+      var zopts = (typeof maxOut === "number" && isFinite(maxOut)) ? {maxOutputLength: Math.max(1, maxOut + 1)} : undefined;
+      var out = require("zlib").inflateRawSync(bytes, zopts);
+      if(maxOut !== undefined && out.length > maxOut)
+        return Promise.reject(FspkZipError("E_SIZE_EXCEEDED", "解压字节超过声明大小"));
       return Promise.resolve(new Uint8Array(out.buffer, out.byteOffset, out.byteLength));
     }catch(e){
       if(e && (e.code === "ERR_BUFFER_TOO_LARGE" || e instanceof RangeError))
@@ -94,10 +107,14 @@ function defaultInflateRaw(bytes, maxOut){
       return Promise.reject(FspkZipError("E_INFLATE", "解压失败：" + (e && e.message)));
     }
   }
-  if(typeof DecompressionStream !== "undefined")
-    return streamAll(new DecompressionStream("deflate-raw"), bytes, maxOut).catch(function(e){
-      throw (e && e.code) ? e : FspkZipError("E_INFLATE", "解压失败：" + (e && e.message));
+  if(typeof DecompressionStream !== "undefined"){
+    var ds;
+    try{ ds = new DecompressionStream("deflate-raw"); }
+    catch(e){ return Promise.reject(FspkZipError("E_NO_INFLATE", "当前环境不支持 deflate-raw 解压")); }
+    return streamAll(ds, bytes, maxOut).catch(function(e){
+      throw (e && e.name === "FspkZipError" && e.code) ? e : FspkZipError("E_INFLATE", "解压失败：" + (e && e.message));
     });
+  }
   return Promise.reject(FspkZipError("E_NO_INFLATE", "当前环境不支持解压"));
 }
 
