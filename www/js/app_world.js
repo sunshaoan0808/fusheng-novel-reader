@@ -686,10 +686,10 @@ function worldObWorldHTML(){
     + `<div class="wob-review">`
     + `<div><span class="wob-rk">书</span><span class="wob-rv">${__worldEsc(idx ? (idx.novel || "") : "未选")}</span></div>`
     + `<div><span class="wob-rk">邻居</span><span class="wob-rv">${chars.length ? __worldEsc(chars.join("、")) : "先空着"}</span></div>`
-    + `<div><span class="wob-rk">起点</span><span class="wob-rv">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话" : "首页「世界」"}</span></div>`
+    + `<div><span class="wob-rk">起点</span><span class="wob-rv">${ob.charName ? "和 " + __worldEsc(ob.charName) + " 说第一句话" : "首页「世界」"}</span></div>`
     + `</div>`
     + `<div class="wob-acts"><button type="button" class="btn ghost" onclick="worldObStep(2)">‹ 换角色</button>`
-    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">${ob.charName ? "和 " + esc(ob.charName) + " 说第一句话 →" : "进入我的世界 →"}</button></div></div>`;
+    + `<button type="button" class="btn wob-next" onclick="worldObFinish()">${ob.charName ? "和 " + __worldEsc(ob.charName) + " 说第一句话 →" : "进入我的世界 →"}</button></div></div>`;
 }
 function worldObStep(n){
   if(!__worldOb) return;
