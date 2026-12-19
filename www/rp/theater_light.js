@@ -486,6 +486,217 @@
     ];
   }
 
+  /* ---------- 从助手回复自动构造舞台（纯函数，不写主线/存档，不调用模型） ---------- */
+  function _stripFences(s){
+    return String(s == null ? "" : s)
+      .replace(/^\s*```[a-zA-Z0-9_-]*\s*\r?\n?/, "")
+      .replace(/\r?\n?```\s*$/, "")
+      .trim();
+  }
+
+  /* 只解析明显的选项协议（roleplay_options / small 选项块）；解析不可靠时返回空数组。 */
+  function _choicesFromBlock(block){
+    var raw = _stripFences(block);
+    if(!raw) return [];
+    var lines = raw.split(/\r?\n/);
+    var out = [];
+    for(var i = 0; i < lines.length && out.length < MAX_CHOICES; i++){
+      var line = _clean(lines[i], 0).replace(/\s+/g, " ").trim();
+      if(!line) continue;
+      if(/^(tips?|提示|引导语?|请选择|可选行动|行动选项|选项|注意)[:：]?/i.test(line)) continue;
+      if(/^```/.test(line)) continue;
+      line = line.replace(/^[\s\-*•·]+/, "")
+        .replace(/^[0-9]+\uFE0F?\u20E3?\s*[.、:：)\-]?\s*/, "")
+        .replace(/^[一二三四五六七八九十]+\s*[.、:：)\-]\s*/, "")
+        .replace(/^【邪恶(?:响应)?】\s*/, "")
+        .trim();
+      if(!line) continue;
+      /* roleplay_options 的 "短标题: 动作内容" 整行作为选项文字；普通选项也保留全文。 */
+      var text = _clean(line, MAX_CHOICE_TEXT);
+      if(!text) continue;
+      var id = "c" + (out.length + 1);
+      out.push({id: id, text: text});
+    }
+    /* 至少 1 项且不重复；单行选项也可能是模型按协议给出的唯一选择，不强行丢弃。 */
+    var seen = {};
+    return out.filter(function(c){
+      var key = c.text;
+      if(seen[key]) return false;
+      seen[key] = 1;
+      return true;
+    }).slice(0, MAX_CHOICES);
+  }
+
+  function _extractReplyOptions(raw){
+    var s = String(raw == null ? "" : raw);
+    var choices = [];
+    function pull(re){
+      s = s.replace(re, function(all, inner){
+        if(!choices.length){
+          var got = _choicesFromBlock(inner);
+          if(got.length) choices = got;
+        }
+        return "\n";
+      });
+    }
+    pull(/<\s*roleplay_options\b[^>]*>([\s\S]*?)<\s*\/\s*roleplay_options\s*>/gi);
+    pull(/<\s*small\b[^>]*>([\s\S]*?)<\s*\/\s*small\s*>/gi);
+    return {text: s, choices: choices};
+  }
+
+  function _stripHiddenBlocks(raw){
+    var s = String(raw == null ? "" : raw);
+    /* 注释包住的隐藏块（<rppc-data> 等）与普通注释先整体剥掉 */
+    s = s.replace(/<!--[\s\S]*?-->/g, "");
+    var tags = [
+      "rp_check", "rp_previous_review", "rppc-data", "rp_think", "rp_think_data",
+      "rp-status", "rp_status", "think", "thinking", "ws", "status",
+      "status_current_variables", "statusplaceholderimpl", "scene", "cg", "diary",
+      "actions", "updatevariable", "update", "fsbgm-data", "suot", "rp_options",
+      "roleplay_options", "options", "option", "small", "meta", "state", "variables",
+      "variable", "summary", "check", "system", "instructions", "prompt_note",
+      "hidden", "details", "template"
+    ];
+    for(var i = 0; i < tags.length; i++){
+      var t = tags[i];
+      var paired = new RegExp("<\\s*" + t + "\\b[^>]*>[\\s\\S]*?(?:<\\s*\\/\\s*" + t + "\\s*>|$)", "gi");
+      s = s.replace(paired, "");
+      var selfClose = new RegExp("<\\s*" + t + "\\b[^>]*\\/\\s*>", "gi");
+      s = s.replace(selfClose, "");
+      if(t === "statusplaceholderimpl"){
+        s = s.replace(new RegExp("<\\s*" + t + "\\b[^>]*>", "gi"), "");
+      }
+    }
+    s = s.replace(/<\s*(?:摘要|summary)\b[^>]*>[\s\S]*?(?:<\s*\/\s*(?:摘要|summary)\s*>|$)/gi, "");
+    s = s.replace(/<\s*script\b[^>]*>[\s\S]*?(?:<\s*\/\s*script\s*>|$)/gi, "");
+    s = s.replace(/<\s*style\b[^>]*>[\s\S]*?(?:<\s*\/\s*style\s*>|$)/gi, "");
+    /* 状态栏/面板协议块：:::newspaper / :::emotion_status / :::xxx ... ::: */
+    s = s.replace(/:::\s*[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*[\s\S]*?:::/g, "");
+    s = s.replace(/:::\s*newspaper\b[\s\S]*$/gi, "");
+    return s;
+  }
+
+  /* 舞台气泡上限约 MAX_TEXT：超长时优先保留最长的一段正文，再截断并补省略号。 */
+  function _bubbleText(raw){
+    var s = String(raw == null ? "" : raw).replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    if(!s) return "";
+    if(s.length <= MAX_TEXT) return s;
+    var parts = s.split(/\n{2,}/).map(function(x){ return x.trim(); }).filter(Boolean);
+    if(!parts.length) parts = s.split(/\n/).map(function(x){ return x.trim(); }).filter(Boolean);
+    var best = parts[0] || s;
+    for(var i = 1; i < parts.length; i++){
+      if(parts[i].length > best.length) best = parts[i];
+    }
+    if(best.length > MAX_TEXT){
+      var cut = best.slice(0, MAX_TEXT - 1).replace(/\s+$/, "");
+      best = cut + "…";
+    }
+    return best;
+  }
+
+  var _EMOTION_RULES = [
+    ["surprised", /惊讶|吃惊|震惊|惊愕|愣住|惊呆|surpris|shock/i],
+    ["angry", /生气|愤怒|恼怒|恼火|咬牙|怒目|angry|furious/i],
+    ["shy", /害羞|脸红|羞涩|羞赧|不好意思|shy|blush/i],
+    ["sad", /难过|悲伤|伤心|哭泣|落泪|泪流|sad|cry/i],
+    ["happy", /开心|高兴|喜悦|快乐|欢笑|笑|happy|joy/i]
+  ];
+
+  function _expressionFromReply(text, opts){
+    var o = _isObj(opts) ? opts : {};
+    var direct = _clean(o.expression != null ? o.expression : o.emotion, 20).toLowerCase();
+    if(EXPRESSIONS.indexOf(direct) >= 0) return direct;
+    var s = String(text == null ? "" : text);
+    var best = "";
+    var bestAt = Infinity;
+    for(var i = 0; i < _EMOTION_RULES.length; i++){
+      var m = _EMOTION_RULES[i][1].exec(s);
+      if(m && m.index < bestAt){
+        bestAt = m.index;
+        best = _EMOTION_RULES[i][0];
+      }
+    }
+    return best || "calm";
+  }
+
+  function _speakerFromReply(opts){
+    var o = _isObj(opts) ? opts : {};
+    var cands = [o.speaker, o.name, o.sprite, o.character, o.characterName];
+    if(_isObj(o.card)) cands.push(o.card.name, o.card.title);
+    try{
+      if(typeof CHAT !== "undefined" && CHAT && CHAT.name) cands.push(CHAT.name);
+    }catch(e){}
+    try{
+      if(root && root.CHAT && root.CHAT.name) cands.push(root.CHAT.name);
+    }catch(e){}
+    for(var i = 0; i < cands.length; i++){
+      if(cands[i] == null || typeof cands[i] === "object") continue;
+      var v = _clean(String(cands[i]), MAX_SPRITE);
+      if(v) return v;
+    }
+    return "角色";
+  }
+
+  /* 把一条助手回复正文转成受控 stage 对象；空/纯隐藏块返回 null。不修改入参、不写存储。 */
+  function buildStageFromReply(text, opts){
+    try{
+      var o = _isObj(opts) ? opts : {};
+      var raw = typeof text === "string" ? text : (text == null ? "" : String(text));
+      if(!raw.trim()) return null;
+      if(raw.length > MAX_RAW) raw = raw.slice(0, MAX_RAW);
+      var extracted = _extractReplyOptions(raw);
+      var cleaned = _clean(_stripHiddenBlocks(extracted.text), 0);
+      var body = _bubbleText(cleaned);
+      if(!body) return null;
+      var scene = _clean(o.scene, MAX_SCENE) || "小剧场";
+      var sprite = _speakerFromReply(o);
+      var expression = _expressionFromReply(cleaned, o);
+      var choices = extracted.choices.slice();
+      if(!choices.length && Array.isArray(o.choices)){
+        var seen = {};
+        for(var i = 0; i < o.choices.length && choices.length < MAX_CHOICES; i++){
+          var c = _normChoice(o.choices[i], i, seen);
+          if(c) choices.push(c);
+        }
+      }
+      if(choices.length > MAX_CHOICES) choices = choices.slice(0, MAX_CHOICES);
+      return normalizeStageJson({
+        scene: scene,
+        sprite: sprite,
+        expression: expression,
+        text: body,
+        choices: choices
+      });
+    }catch(e){
+      return null;
+    }
+  }
+
+  /* 复用旧 buildStageMessages 生成「下一步」消息；纯函数，不新增网络逻辑。 */
+  function buildContinueMessages(stage, history, opts){
+    var o = _isObj(opts) ? opts : {};
+    var st = null;
+    if(_validState(stage)) st = stage;
+    else if(_isObj(stage)){
+      var norm = normalizeStageJson(stage);
+      if(norm) st = initialStage(norm);
+    }
+    var hist = history;
+    if(Array.isArray(hist)){
+      var list = hist.slice();
+      if(st && st.current){
+        var state = {history: list.concat(Array.isArray(st.history) ? st.history : []), current: st.current};
+        return buildStageMessages(o.card || null, state, o);
+      }
+      return buildStageMessages(o.card || null, {history: list, current: null}, o);
+    }
+    if(_isObj(hist) && st && st.current && !_isObj(hist.current)){
+      hist = {history: Array.isArray(hist.history) ? hist.history : [], current: st.current};
+    }
+    return buildStageMessages(o.card || null, hist || st || [], o);
+  }
+
   return {
     PROTOCOL_VERSION: PROTOCOL_VERSION,
     EXPRESSIONS: EXPRESSIONS.slice(),
@@ -503,6 +714,8 @@
     initialStage: initialStage,
     demoStage: demoStage,
     reduceStage: reduceStage,
-    buildStageMessages: buildStageMessages
+    buildStageMessages: buildStageMessages,
+    buildStageFromReply: buildStageFromReply,
+    buildContinueMessages: buildContinueMessages
   };
 });

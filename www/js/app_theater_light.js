@@ -22,6 +22,39 @@
   var EXPR_ORDER = ["calm", "happy", "angry", "sad", "shy", "surprised"];
 
   var CUR = null;
+  var AUTO_KEY = "nd_theater_light_auto_v1";
+  var AUTO_DEFAULT = true;
+  var autoState = _loadAuto();
+
+  function _win(){
+    try{
+      if(typeof window !== "undefined" && window) return window;
+      if(ROOT) return ROOT;
+    }catch(e){}
+    return null;
+  }
+  function _storage(){
+    try{
+      if(typeof localStorage !== "undefined" && localStorage) return localStorage;
+      var w = _win();
+      return (w && w.localStorage) ? w.localStorage : null;
+    }catch(e){}
+    return null;
+  }
+  function _loadAuto(){
+    var s = _storage();
+    if(!s || typeof s.getItem !== "function") return AUTO_DEFAULT;
+    try{
+      var v = s.getItem(AUTO_KEY);
+      if(v == null || v === "") return AUTO_DEFAULT;
+      return v !== "0" && v !== "false";
+    }catch(e){ return AUTO_DEFAULT; }
+  }
+  function _saveAuto(on){
+    var s = _storage();
+    if(!s || typeof s.setItem !== "function") return;
+    try{ s.setItem(AUTO_KEY, on ? "1" : "0"); }catch(e){}
+  }
 
   function _doc(){
     try{ return (typeof document !== "undefined" && document) ? document : null; }catch(e){ return null; }
@@ -58,6 +91,83 @@
     }
   }
   function _trim(v){ return v == null ? "" : String(v).trim(); }
+
+  /* 全局轻量派发：只在拿到最终助手正文时由非 theater 场景调用。
+   * 不写主线/存档，不调用模型；theater 自己生成期间 busy 时忽略。 */
+  function __fsTheaterReply(text, meta){
+    try{
+      var m = (meta && typeof meta === "object") ? meta : {};
+      var t = typeof text === "string" ? text : (text == null ? "" : String(text));
+      if(!t.trim()) return false;
+      if(ROOT && ROOT.__fsTheaterBusy) return false;
+      var w = _win();
+      if(!w || typeof w.dispatchEvent !== "function") return false;
+      var detail = {
+        text: t,
+        speaker: m.speaker != null ? String(m.speaker) : "",
+        source: m.source != null ? String(m.source) : "",
+        card: m.card || null
+      };
+      var ev;
+      if(typeof CustomEvent === "function"){
+        ev = new CustomEvent("fs:assistant-reply", {detail: detail});
+      }else{
+        ev = {type: "fs:assistant-reply", detail: detail};
+      }
+      w.dispatchEvent(ev);
+      return true;
+    }catch(e){
+      return false;
+    }
+  }
+
+  function setAuto(on){
+    autoState = !!on;
+    _saveAuto(autoState);
+    if(CUR && CUR.autoEl){
+      try{ CUR.autoEl.checked = autoState; }catch(e){}
+    }
+    if(CUR){
+      setStatus(autoState
+        ? "已开启：每条助手回复自动弹出轻量剧场"
+        : "已关闭：自动弹出已停用（仍可手动打开）");
+    }
+    return autoState;
+  }
+  function isAuto(){ return !!autoState; }
+
+  function openFromReply(payload){
+    var p = null;
+    if(typeof payload === "string") p = {text: payload};
+    else if(payload && typeof payload === "object") p = payload;
+    if(!p) return null;
+    var api = _api();
+    if(!api || typeof api.buildStageFromReply !== "function") return null;
+    var opts = {};
+    if(p.speaker != null) opts.speaker = p.speaker;
+    if(p.card) opts.card = p.card;
+    if(p.source != null) opts.source = p.source;
+    if(p.expression != null) opts.expression = p.expression;
+    if(p.scene != null) opts.scene = p.scene;
+    if(Array.isArray(p.choices)) opts.choices = p.choices;
+    var stage = null;
+    try{ stage = api.buildStageFromReply(p.text != null ? p.text : p.reply, opts); }
+    catch(e){ stage = null; }
+    if(!stage) return null;
+    var overlay = open({stage: stage, fromReply: true});
+    if(CUR){
+      setStatus("已从回复生成舞台（" + (p.source ? String(p.source) : "自动") +
+        "）；可点「下一步」沿用旧模型链继续");
+    }
+    return overlay;
+  }
+  function triggerReply(payload){ return openFromReply(payload); }
+
+  function onAssistantReply(ev){
+    if(!isAuto()) return false;
+    var detail = ev && ev.detail;
+    return !!openFromReply(detail);
+  }
 
   function _placeholderState(){
     var api = _api();
@@ -296,6 +406,7 @@
     });
     c.busy = true;
     var seq = ++c.seq;
+    try{ if(ROOT) ROOT.__fsTheaterBusy = true; }catch(e){}
     setStatus("正在调用现有小助手模型生成舞台 JSON…");
     render();
     var ret;
@@ -308,6 +419,7 @@
         {maxTokens: 900}
       );
     }catch(e){
+      try{ if(ROOT && CUR === c) ROOT.__fsTheaterBusy = false; }catch(_e){}
       if(CUR === c && c.seq === seq){
         c.busy = false;
         render();
@@ -316,6 +428,7 @@
       return;
     }
     Promise.resolve(ret).then(function(reply){
+      try{ if(ROOT && CUR === c) ROOT.__fsTheaterBusy = false; }catch(e){}
       if(!CUR || CUR !== c || c.seq !== seq) return;
       c.busy = false;
       var stage = api.parseStageReply(reply);
@@ -329,6 +442,7 @@
       render();
       setStatus("已生成新一幕", 3000);
     }, function(err){
+      try{ if(ROOT && CUR === c) ROOT.__fsTheaterBusy = false; }catch(e){}
       if(!CUR || CUR !== c || c.seq !== seq) return;
       c.busy = false;
       render();
@@ -401,6 +515,7 @@
     if(!CUR) return;
     var c = CUR;
     CUR = null;
+    try{ if(ROOT) ROOT.__fsTheaterBusy = false; }catch(e){}
     try{ c.seq = (c.seq || 0) + 1; }catch(e){}
     try{ if(c.timer) clearTimeout(c.timer); }catch(e){}
     try{
@@ -500,6 +615,15 @@
     _setAttr(statusEl, "aria-live", "polite");
     box.appendChild(statusEl);
 
+    var autoRow = _el("label", "tl-auto");
+    var autoEl = _el("input", "tl-auto-check");
+    autoEl.type = "checkbox";
+    autoEl.checked = isAuto();
+    _attach(autoEl, "change", function(){ setAuto(!!autoEl.checked); });
+    autoRow.appendChild(autoEl);
+    autoRow.appendChild(_el("span", "tl-auto-label", "每条回复自动弹出"));
+    box.appendChild(autoRow);
+
     var ctx = {
       state: state,
       doc: d,
@@ -518,7 +642,8 @@
       metaEl: metaEl,
       pasteEl: pasteEl,
       promptEl: promptEl,
-      statusEl: statusEl
+      statusEl: statusEl,
+      autoEl: autoEl
     };
     ctx.keyHandler = function(ev){
       if(!ev) return;
@@ -548,9 +673,21 @@
   var ui = {
     open: open,
     close: close,
+    openFromReply: openFromReply,
+    triggerReply: triggerReply,
+    setAuto: setAuto,
+    isAuto: isAuto,
     isOpen: function(){ return !!CUR; },
     getState: function(){ return CUR ? CUR.state : null; }
   };
+  try{
+    if(ROOT) ROOT.__fsTheaterReply = __fsTheaterReply;
+    var w = _win();
+    if(w && w !== ROOT) w.__fsTheaterReply = __fsTheaterReply;
+    if(w && typeof w.addEventListener === "function"){
+      w.addEventListener("fs:assistant-reply", onAssistantReply);
+    }
+  }catch(e){}
   try{
     if(typeof globalThis !== "undefined") globalThis.TheaterLightUI = ui;
     if(typeof window !== "undefined" && window) window.TheaterLightUI = ui;

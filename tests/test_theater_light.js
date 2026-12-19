@@ -18,7 +18,8 @@ const T = require(path.join(__dirname, "..", "www", "rp", "theater_light.js"));
 t("CommonJS 导出与 globalThis.RP_THEATER_LIGHT 同一对象",
   !!T && globalThis.RP_THEATER_LIGHT === T);
 t("导出必需函数",
-  ["parseStageReply", "validateStageJson", "normalizeStageJson", "demoStage", "reduceStage", "buildStageMessages"]
+  ["parseStageReply", "validateStageJson", "normalizeStageJson", "demoStage", "reduceStage",
+   "buildStageMessages", "buildStageFromReply", "buildContinueMessages"]
     .every(k => typeof T[k] === "function"));
 t("表情白名单为六个固定值",
   eq(T.EXPRESSIONS, ["calm", "happy", "angry", "sad", "shy", "surprised"]));
@@ -336,6 +337,151 @@ t("buildStageMessages 对超长历史摘要截断", (() => {
   const m = T.buildStageMessages(card, hist, {user: "继续"});
   return m[0].content.length < 4000;
 })());
+
+/* ---------- buildStageFromReply / buildContinueMessages ---------- */
+t("buildStageFromReply 普通回复：生成固定五字段、sprite 取 speaker、choices 默认空",
+  (() => {
+    const st = T.buildStageFromReply("雨停后，她把伞收起来。", {speaker: "林晚"});
+    return !!st && eq(Object.keys(st).sort(), ["choices", "expression", "scene", "sprite", "text"])
+      && st.scene === "小剧场" && st.sprite === "林晚" && st.expression === "calm"
+      && st.text === "雨停后，她把伞收起来。" && eq(st.choices, []);
+  })());
+t("buildStageFromReply 清洗隐藏协议/思考/状态/脚本块，去选项块后再解析选项",
+  (() => {
+    const raw = "开场白正文。"
+      + "<rp_check>CHECK_DATA</rp_check>"
+      + "<rppc-data>{\"items\":[]}</rppc-data>"
+      + "<!-- <rppc-data>HIDDEN_COMMENT</rppc-data> -->"
+      + "<rp_think>内部思考</rp_think>"
+      + "<think>另一段思考</think>"
+      + "<ws>WORLD</ws>"
+      + "<status>HP 100</status>"
+      + "<small>引导语\n1️⃣ 靠近她\n2️⃣ 转身离开\n提示：不要写进正文</small>"
+      + "<script>alert(1)</script><b>加粗保留</b>";
+    const st = T.buildStageFromReply(raw, {speaker: "阿岚"});
+    if (!st) return false;
+    const forbidden = ["CHECK_DATA", "HIDDEN_COMMENT", "内部思考", "另一段思考", "WORLD", "HP 100", "alert(1)", "引导语", "提示"];
+    return st.text.includes("开场白正文。") && st.text.includes("加粗保留")
+      && !/[<>]/.test(st.text)
+      && forbidden.every(x => !st.text.includes(x))
+      && st.choices.length === 2
+      && st.choices[0].text === "靠近她" && st.choices[1].text === "转身离开";
+  })());
+t("buildStageFromReply 解析 roleplay_options 选项块并限 4 项",
+  (() => {
+    const raw = "正文。\n<roleplay_options>\n引导\n1. 【邪恶响应】靠近\n2. 退后\n3. 观察\n4. 说话\n5. 第六个\n</roleplay_options>";
+    const st = T.buildStageFromReply(raw);
+    return !!st && st.text === "正文。" && st.choices.length === T.MAX_CHOICES
+      && st.choices[0].text === "靠近" && st.choices[0].id === "c1"
+      && st.choices[3].text === "说话";
+  })());
+t("buildStageFromReply 空文本/仅空白/仅隐藏块/仅标签返回 null",
+  T.buildStageFromReply("") === null &&
+  T.buildStageFromReply("   \n\t") === null &&
+  T.buildStageFromReply("<rp_check>x</rp_check><status>y</status><small>1. a</small>") === null &&
+  T.buildStageFromReply("<script>alert(1)</script><b></b>") === null &&
+  T.buildStageFromReply(null) === null && T.buildStageFromReply(undefined) === null);
+t("buildStageFromReply 超长正文截断到 MAX_TEXT 并以省略号结尾",
+  (() => {
+    const long = "长".repeat(T.MAX_TEXT + 500);
+    const st = T.buildStageFromReply(long, {speaker: "旁白君"});
+    return !!st && st.text.length <= T.MAX_TEXT
+      && st.text.length === T.MAX_TEXT && st.text.endsWith("…")
+      && st.text.startsWith("长");
+  })());
+t("buildStageFromReply 多段超长优先保留最长段落",
+  (() => {
+    const a = "短段".repeat(10);
+    const b = "长段内容".repeat(200);
+    const c = "尾段".repeat(5);
+    const st = T.buildStageFromReply([a, b, c].join("\n\n"));
+    return !!st && st.text.length <= T.MAX_TEXT && st.text.endsWith("…")
+      && st.text.startsWith("长段内容") && !st.text.includes("短段");
+  })());
+t("buildStageFromReply 情绪关键词映射六种表情；显式 expression 优先",
+  (() => {
+    const cases = [
+      ["她很开心地笑了", "happy"],
+      ["他生气地咬牙", "angry"],
+      ["她难过地哭了", "sad"],
+      ["她害羞地脸红", "shy"],
+      ["大家都很惊讶", "surprised"],
+      ["他平静地喝茶", "calm"]
+    ];
+    return cases.every(([txt, exp]) => T.buildStageFromReply(txt).expression === exp)
+      && T.buildStageFromReply("开心", {expression: "sad"}).expression === "sad"
+      && T.buildStageFromReply("开心", {expression: "invalid"}).expression === "happy";
+  })());
+t("buildStageFromReply sprite 优先级：opts.speaker/name/card.name/当前角色/默认「角色」",
+  (() => {
+    const prev = globalThis.CHAT;
+    try {
+      globalThis.CHAT = {name: "当前角色"};
+      const a = T.buildStageFromReply("x", {name: "名字", card: {name: "卡名"}});
+      const b = T.buildStageFromReply("x", {card: {name: "卡名"}});
+      const c = T.buildStageFromReply("x");
+      delete globalThis.CHAT;
+      const d = T.buildStageFromReply("x");
+      return a.sprite === "名字" && b.sprite === "卡名"
+        && c.sprite === "当前角色" && d.sprite === "角色"
+        && T.buildStageFromReply("x", {speaker: "说话者", name: "名字"}).sprite === "说话者";
+    } finally {
+      if (prev === undefined) delete globalThis.CHAT; else globalThis.CHAT = prev;
+    }
+  })());
+t("buildStageFromReply 不写 localStorage/不调用模型/不修改入参",
+  (() => {
+    const prev = globalThis.localStorage;
+    let touched = 0;
+    globalThis.localStorage = {
+      getItem() { touched++; return null; },
+      setItem() { touched++; },
+      removeItem() { touched++; }
+    };
+    const opts = {speaker: "甲", card: {name: "甲"}};
+    const snap = JSON.stringify(opts);
+    try {
+      const st = T.buildStageFromReply("正文", opts);
+      return !!st && touched === 0 && JSON.stringify(opts) === snap;
+    } finally {
+      if (prev === undefined) delete globalThis.localStorage; else globalThis.localStorage = prev;
+    }
+  })());
+t("buildStageFromReply 解析异常不抛出，坏输入返回 null 或安全结果",
+  (() => {
+    try {
+      const weird = [Symbol("x"), {}, [], 123, true];
+      return weird.every(v => {
+        const r = T.buildStageFromReply(v);
+        return r === null || (!!r && typeof r.text === "string");
+      });
+    } catch (e) { return false; }
+  })());
+t("buildContinueMessages 复用 buildStageMessages 返回 system+user，包含当前舞台与历史",
+  (() => {
+    const st = T.buildStageFromReply("新舞台正文。", {speaker: "林晚", expression: "happy"});
+    const state = T.reduceStage(T.demoStage(), {type: "advance", stage: st});
+    const hist = state.history;
+    const snap = JSON.stringify(hist);
+    const msgs = T.buildContinueMessages(state, hist, {user: "继续", card: {name: "林晚"}});
+    return Array.isArray(msgs) && msgs.length === 2
+      && msgs[0].role === "system" && msgs[1].role === "user"
+      && msgs[0].content.includes("JSON")
+      && msgs[0].content.includes("新舞台正文。")
+      && msgs[0].content.includes("林晚")
+      && msgs[1].content.includes("继续")
+      && JSON.stringify(hist) === snap;
+  })());
+t("buildContinueMessages 接受原始 stage 对象和历史数组，不修改入参",
+  (() => {
+    const st = {scene: "街口", sprite: "甲", expression: "shy", text: "告示。", choices: []};
+    const hist = [];
+    const snapSt = JSON.stringify(st), snapH = JSON.stringify(hist);
+    const msgs = T.buildContinueMessages(st, hist, {user: "然后呢"});
+    return Array.isArray(msgs) && msgs.length === 2
+      && msgs[0].content.includes("告示。")
+      && JSON.stringify(st) === snapSt && JSON.stringify(hist) === snapH;
+  })());
 
 console.log(`theater_light: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

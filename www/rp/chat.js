@@ -1391,6 +1391,16 @@ function dispatchBgmChoice(runId, name, wireRes, scopeOverride, fallbackText){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* 轻量剧场自动触发统一入口：只在最终助手正文落盘/确定后调用一次。
+ * 不写主线/存档、不调用模型；实际派发由 app_theater_light.js 定义。 */
+function dispatchTheaterReply(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window
+      : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
 function bgmPromptForScope(scope){
   try{
     if(typeof RP_BGM_AUTO === "undefined" || !RP_BGM_AUTO || typeof RP_BGM_AUTO.promptFor !== "function")
@@ -2330,6 +2340,7 @@ async function send(runId, name, text, opts){
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
   if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
   h.push(am);
+  if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(am.content, {speaker: name, source: "chat", card: card});
   /* 角色卡演变审计: 后台建议卡更新，从不自动改，失败不打断 */
   try{
     if(typeof AGENT_CARDEVO !== "undefined"){
@@ -2616,6 +2627,7 @@ async function regenerate(runId, name, opts){
       ((wireRe && wireRe.bgmChoice && wireRe.bgmChoice.title) ? {title: String(wireRe.bgmChoice.title), artist: String(wireRe.bgmChoice.artist || "")} : null);
     if(__bgmMetaRe) last.bgm = __bgmMetaRe;
     last.ts = Date.now();
+    if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(last.content, {speaker: name, source: "chat", card: card});
     /* 游玩统计：重抽只记 token，不记轮数（纯本地，RP_STATS） */
     try{
       if(typeof RP_STATS !== "undefined"){
@@ -2678,6 +2690,23 @@ async function sendGroup(runId, members, speakers, text, opts){
           onSpeaker: opts.onSpeaker, selectMode: opts.soulSelectMode
         });
         /* trajectory 已在 sendGroupSoul 内记录 */
+        var __soulReplyText = (sr && typeof sr.text === "string" && sr.text.trim())
+          ? sr.text
+          : (function(){
+              try{
+                for(var _si = h.length - 1; _si >= 0; _si--){
+                  if(h[_si] && h[_si].role === "assistant") return String(h[_si].content || "");
+                }
+              }catch(e){}
+              return "";
+            })();
+        var __soulSpeaker = (sr && Array.isArray(sr.speakers) && sr.speakers.length)
+          ? sr.speakers[sr.speakers.length - 1]
+          : ((members && members[members.length - 1]) || "");
+        if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(__soulReplyText, {
+          speaker: __soulSpeaker, source: "group-soul",
+          card: (typeof findCard === "function" ? findCard(runId, __soulSpeaker) : null)
+        });
         return {history: sr.history, aborted: false, stats: sr.stats,
                 speakers: sr.speakers, speaker: sr.speakers[sr.speakers.length - 1] || null,
                 mode: "soul", turnId: sr.turnId};
@@ -3060,6 +3089,11 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   } else {
     h.push(msg);
   }
+  if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(regenLast ? regenLast.content : msg.content, {
+    speaker: speaker,
+    source: regenLast ? "group-regen" : "group",
+    card: (typeof findCard === "function" ? findCard(runId, speaker) : null)
+  });
   if(ppaSpkR){ try{ RP_PPA.recordAlign(wsIdSpk, h.length, ppaSpkR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {stats: b.stats, failed: false, aborted: false};
 }
@@ -3187,6 +3221,11 @@ async function sendGroupHost(runId, members, speaker, text, opts){
     return {history:h, aborted:true, stale:true, failed:false, inputAccepted:true};
   }
   if(opts.onSpeakerDone) opts.onSpeakerDone(speaker, 0);
+  if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(draft.content, {
+    speaker: speaker,
+    source: "group-host",
+    card: (typeof findCard === "function" ? findCard(runId, speaker) : null)
+  });
   return {history:h, aborted:false, failed:false, inputAccepted:true, speakers:[speaker], speaker:speaker,
     stats:r.stats, host:true, state:committed.state};
 }
@@ -3591,6 +3630,12 @@ async function sendTraverse(travId, text, opts){
     if(__bgmMetaT2) amT.bgm = __bgmMetaT2;
     h.push(amT);
   }
+  if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(regenLast ? regenLast.content : amT.content, {
+    speaker: (regenLast && regenLast.speaker) || trav.anchorTitle || trav.charName || trav.worldName || "穿越",
+    source: regenLast ? "traverse-regen" : "traverse",
+    card: (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.travCard === "function")
+      ? RP_TRAVERSE.travCard(trav) : null
+  });
   if(ppaTR){ try{ RP_PPA.recordAlign(wsIdT, h.length, ppaTR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return {history: h, aborted: false, stats: b.stats,
           worldState: RP_TRAVERSE.getState(travId)};

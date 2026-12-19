@@ -187,12 +187,38 @@ function makeEnv(opts) {
   }
 
   const completeCalls = [];
+  const storageMap = {};
+  const storage = o.storage || {
+    getItem(k) { return Object.prototype.hasOwnProperty.call(storageMap, String(k)) ? storageMap[String(k)] : null; },
+    setItem(k, v) { storageMap[String(k)] = String(v); },
+    removeItem(k) { delete storageMap[String(k)]; }
+  };
+  const winListeners = {};
   const ctxObj = {
     console: {warn() {}, log() {}, error() {}},
     document: doc,
     setTimeout: setT,
     clearTimeout: clearT,
     Promise,
+    localStorage: storage,
+    CustomEvent: class CustomEvent {
+      constructor(type, init) {
+        this.type = type;
+        this.detail = init && init.detail;
+      }
+    },
+    addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
+    removeEventListener(type, fn) {
+      const a = winListeners[type] || [];
+      const i = a.indexOf(fn);
+      if (i >= 0) a.splice(i, 1);
+    },
+    dispatchEvent(ev) {
+      const e = ev || {};
+      if (!e.target) e.target = ctxObj;
+      (winListeners[e.type] || []).slice().forEach(fn => fn.call(ctxObj, e));
+      return true;
+    },
     alert() { alertCalls++; },
     LLM: o.llm !== undefined ? o.llm : null,
     RP_NET: {
@@ -212,7 +238,7 @@ function makeEnv(opts) {
   vm.runInContext(uiSrc, ctx, {filename: "js/app_theater_light.js"});
   return {
     ctx, doc, body, byClass, byTag, byText, walkAll,
-    timers, clearedTimers, completeCalls
+    timers, clearedTimers, completeCalls, storage, winListeners
   };
 }
 
@@ -481,6 +507,172 @@ function flushPromises() {
     && lateEnv.ctx.TheaterLightUI.isOpen() === false
     && lateEnv.ctx.TheaterLightUI.getState() === null
     && ((lateEnv.doc._listeners && (lateEnv.doc._listeners.keydown || []).length) === 0));
+
+  /* ---------- 9. 每条助手回复自动触发（事件总线 / 持久化开关 / 防回环） ---------- */
+  const AUTO_KEY = "nd_theater_light_auto_v1";
+  const sharedStore = {
+    _map: {},
+    getItem(k) { return Object.prototype.hasOwnProperty.call(this._map, k) ? this._map[k] : null; },
+    setItem(k, v) { this._map[k] = String(v); },
+    removeItem(k) { delete this._map[k]; }
+  };
+  const autoEnv = makeEnv({storage: sharedStore});
+  t("自动触发开关默认开启，localStorage 未写入前 isAuto()===true",
+    autoEnv.ctx.TheaterLightUI.isAuto() === true
+    && sharedStore.getItem(AUTO_KEY) === null);
+  t("全局 __fsTheaterReply 存在；空文本忽略；busy 时忽略派发",
+    (() => {
+      const fn = autoEnv.ctx.__fsTheaterReply;
+      if (typeof fn !== "function") return false;
+      const empty = fn("   ", {speaker: "甲"});
+      if (empty !== false || autoEnv.ctx.TheaterLightUI.isOpen()) return false;
+      autoEnv.ctx.__fsTheaterBusy = true;
+      let busyOk = false;
+      try { busyOk = fn("busy 期间正文", {speaker: "甲"}) === false
+        && autoEnv.ctx.TheaterLightUI.isOpen() === false; }
+      finally { autoEnv.ctx.__fsTheaterBusy = false; }
+      return busyOk;
+    })());
+  t("__fsTheaterReply 只 dispatch 一次 fs:assistant-reply，自动弹出 overlay 并显示正文/speaker",
+    (() => {
+      let events = 0;
+      autoEnv.ctx.addEventListener("fs:assistant-reply", () => { events++; });
+      const ok = autoEnv.ctx.__fsTheaterReply("<b>自动</b>舞台正文", {
+        speaker: "阿岚", source: "chat", card: {name: "卡"}
+      });
+      const ov = autoEnv.doc.getElementById("tlOverlay");
+      const st = autoEnv.ctx.TheaterLightUI.getState();
+      return ok === true && events === 1 && !!ov
+        && autoEnv.ctx.TheaterLightUI.isOpen() === true
+        && !!st && st.current.text === "自动舞台正文"
+        && st.current.sprite === "阿岚" && st.step === 0
+        && autoEnv.byClass("tl-bubble", ov)[0].textContent === "自动舞台正文"
+        && autoEnv.byClass("tl-spr-name", ov)[0].textContent === "阿岚"
+        && autoEnv.completeCalls.length === 0;
+    })());
+  t("直接 dispatch 事件也会自动打开；openFromReply/triggerReply 可供外部显式调用",
+    (() => {
+      const env = makeEnv({storage: sharedStore});
+      env.ctx.dispatchEvent(new env.ctx.CustomEvent("fs:assistant-reply", {
+        detail: {text: "事件正文", speaker: "乙"}
+      }));
+      const ov = env.doc.getElementById("tlOverlay");
+      const okEvent = !!ov && env.ctx.TheaterLightUI.getState().current.text === "事件正文"
+        && env.ctx.TheaterLightUI.getState().current.sprite === "乙";
+      const ret = env.ctx.TheaterLightUI.openFromReply({text: "替换正文", speaker: "丙"});
+      const okMethod = !!ret && env.ctx.TheaterLightUI.getState().current.text === "替换正文";
+      const viaTrigger = env.ctx.TheaterLightUI.triggerReply("字符串正文");
+      const okTrigger = !!viaTrigger
+        && env.ctx.TheaterLightUI.getState().current.text === "字符串正文"
+        && env.ctx.TheaterLightUI.getState().current.sprite === "角色";
+      return okEvent && okMethod && okTrigger;
+    })());
+  const replaceOk = await (async () => {
+      let resolveOld;
+      const env = makeEnv({
+        storage: sharedStore,
+        llm: {resolve(role) { return role === "assist" ? cfg : null; }},
+        complete() { return new Promise(res => { resolveOld = res; }); }
+      });
+      env.ctx.TheaterLightUI.open();
+      const oldOv = env.doc.getElementById("tlOverlay");
+      const paste = env.byTag("textarea", oldOv)[0];
+      paste.value = "{bad";
+      env.byText("button", "试玩 JSON", oldOv)[0].click();
+      const hadTimer = env.timers.size === 1;
+      env.byText("button", "下一步", oldOv)[0].click();
+      const replaced = env.ctx.TheaterLightUI.openFromReply({text: "新的回复正文", speaker: "新角色", source: "space"});
+      const newOv = env.doc.getElementById("tlOverlay");
+      const st = env.ctx.TheaterLightUI.getState();
+      const replacedOk = hadTimer && !!replaced && !!newOv && newOv !== oldOv
+        && env.clearedTimers.length >= 1 && env.timers.size === 0
+        && st.step === 0 && st.history.length === 0
+        && st.current.text === "新的回复正文" && st.current.sprite === "新角色"
+        && (env.doc._listeners.keydown || []).length === 1
+        && env.byClass("tl-bubble", newOv)[0].textContent === "新的回复正文";
+      resolveOld(modelReply1);
+      await flushPromises();
+      const after = env.ctx.TheaterLightUI.getState();
+      return replacedOk && !!after && after.step === 0
+        && after.current.text === "新的回复正文"
+        && env.doc.getElementById("tlOverlay") === newOv;
+    })();
+  t("overlay 已开时再次回复：替换 stage、清空历史/旧计时器、移除旧监听，忽略旧模型迟到回调",
+    replaceOk);
+  t("setAuto(false) 持久化 0 后自动事件忽略但仍可手动 open；setAuto(true) 持久化 1",
+    (() => {
+      const env = makeEnv({storage: sharedStore});
+      env.ctx.TheaterLightUI.setAuto(false);
+      const saved0 = sharedStore.getItem(AUTO_KEY) === "0"
+        && env.ctx.TheaterLightUI.isAuto() === false;
+      env.ctx.__fsTheaterReply("关闭时不弹", {speaker: "甲"});
+      const ignored = env.ctx.TheaterLightUI.isOpen() === false
+        && !env.doc.getElementById("tlOverlay");
+      const manual = env.ctx.TheaterLightUI.open();
+      const manualOk = !!manual && env.ctx.TheaterLightUI.isOpen() === true;
+      env.ctx.TheaterLightUI.close();
+      env.ctx.TheaterLightUI.setAuto(true);
+      const saved1 = sharedStore.getItem(AUTO_KEY) === "1"
+        && env.ctx.TheaterLightUI.isAuto() === true;
+      const envPersist = makeEnv({storage: sharedStore});
+      const persisted = envPersist.ctx.TheaterLightUI.isAuto() === true;
+      envPersist.ctx.TheaterLightUI.setAuto(false);
+      const envOff = makeEnv({storage: sharedStore});
+      return saved0 && ignored && manualOk && saved1 && persisted
+        && envOff.ctx.TheaterLightUI.isAuto() === false;
+    })());
+  t("overlay 内「每条回复自动弹出」复选框可切换 auto 并持久化，外部 setAuto 同步复选框",
+    (() => {
+      const env = makeEnv();
+      const store = env.storage;
+      const ov = env.ctx.TheaterLightUI.open();
+      const cb = env.walkAll(ov).filter(n => n.tagName === "INPUT" && n.type === "checkbox")[0];
+      if (!cb || cb.checked !== true) return false;
+      const labelOk = ov.textContent.includes("每条回复自动弹出");
+      cb.checked = false;
+      cb.dispatchEvent({type: "change", target: cb});
+      const offOk = env.ctx.TheaterLightUI.isAuto() === false
+        && store.getItem(AUTO_KEY) === "0";
+      env.ctx.TheaterLightUI.setAuto(true);
+      const syncOn = cb.checked === true && store.getItem(AUTO_KEY) === "1";
+      env.ctx.TheaterLightUI.setAuto(false);
+      const syncOff = cb.checked === false && store.getItem(AUTO_KEY) === "0";
+      return labelOk && offOk && syncOn && syncOff;
+    })());
+  t("自动 handler 自身不派发事件（无循环），也不自动调用模型",
+    (() => {
+      const env = makeEnv({storage: sharedStore});
+      env.ctx.TheaterLightUI.setAuto(true);
+      let count = 0;
+      env.ctx.addEventListener("fs:assistant-reply", () => { count++; });
+      env.ctx.__fsTheaterReply("第一条", {speaker: "甲"});
+      env.ctx.__fsTheaterReply("第二条", {speaker: "乙"});
+      const ov = env.doc.getElementById("tlOverlay");
+      return count === 2 && !!ov
+        && env.ctx.TheaterLightUI.getState().current.text === "第二条"
+        && env.completeCalls.length === 0;
+    })());
+  t("静态接线：chat/app_character/app_study/rp.study 均调用 __fsTheaterReply（带场景 source）",
+    (() => {
+      const chatSrc = R("www/rp/chat.js");
+      const charSrc = R("www/js/app_character.js");
+      const studyUISrc = R("www/js/app_study.js");
+      const studyRpSrc = R("www/rp/study.js");
+      const chatSources = ['source: "chat"', '"group-regen" : "group"', 'source: "group-host"',
+        'source: "group-soul"', '"traverse-regen" : "traverse"'];
+      const charSources = ['source: "space"', 'source: "theater"',
+        'source: "theater-five"', 'source: "theater-candidate"',
+        'source: "openings5-adopt"', 'source: "openings5-adopt-chat"'];
+      const studyUISources = ['source: "study-tutor"', 'source: "study-sparring"',
+        'source: "study-feedback"', 'source: "study-weekly"', 'source: "study-profile"'];
+      const studyRpSources = ['source: "study-diary"', 'source: "study-critique"',
+        'source: "study-review"', 'source: "study-review-answer"'];
+      return [chatSrc, charSrc, studyUISrc, studyRpSrc].every(s => s.includes("__fsTheaterReply"))
+        && chatSources.every(s => chatSrc.includes(s))
+        && charSources.every(s => charSrc.includes(s))
+        && studyUISources.every(s => studyUISrc.includes(s))
+        && studyRpSources.every(s => studyRpSrc.includes(s));
+    })());
 
   console.log(`theater_light_wire: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
