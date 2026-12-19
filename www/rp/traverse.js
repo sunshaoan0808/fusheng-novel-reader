@@ -2674,6 +2674,8 @@ function applyPlotBranchReply(replyText, travRef, opts){
       noOut.auto = "model_action";
       return noOut;
     }
+    if(actFound) noOut.auto = "model_action_empty";
+    if(actFound && !(opts && opts.textFallback === true)) return noOut;
     try{
       var trav = resolveTravRef(travRef);
       var syncInfo = { attempted:false, hit:false, out:null };
