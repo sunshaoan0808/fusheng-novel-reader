@@ -3319,15 +3319,6 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
 
 /* 2026-12-19 自有轻量视觉小说剧场「轻量剧场」原型：仅 .tl-* 样式，只用现有 design tokens；
    无外部图片/字体/依赖，无 transition/animation（关闭即静默，尊重动画门禁）。 */
-.tl-entry{
-  position:fixed; right:16px; bottom:calc(140px + env(safe-area-inset-bottom));
-  z-index:var(--z-sheet); background:var(--card); color:var(--ink);
-  border:1px solid var(--line); border-radius:var(--r-full); box-shadow:var(--shadow-s);
-  padding:8px 12px; font-size:calc(var(--fz-footnote) * var(--fs)); line-height:1;
-  min-height:36px; cursor:pointer; max-width:calc(100vw - 32px);
-}
-.tl-entry:active{ background:var(--gold-a12); color:var(--gold-soft); }
-body:has(.actionbar) .tl-entry{ bottom:calc(var(--nav-h) + 146px); }
 .tl-overlay{
   position:fixed; inset:0; z-index:var(--z-modal); background:var(--overlay-strong);
   display:flex; align-items:center; justify-content:center; padding:12px;

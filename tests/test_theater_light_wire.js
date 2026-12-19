@@ -43,13 +43,18 @@ t("UI 脚本不使用 innerHTML/outerHTML/insertAdjacentHTML、eval/new Function
   && !/\bonclick\s*=/i.test(uiSrc)
   && !/https?:\/\//.test(uiSrc)
   && !/https?:\/\//.test(rpSrc));
+t("入口放在小助手工具条，不再全局悬浮（app_chat_settings 含「轻量剧场」并调用 TheaterLightUI.open）", (() => {
+  const asst = R("www/js/app_chat_settings.js");
+  return asst.includes("🎬 轻量剧场") && asst.includes("TheaterLightUI.open()");
+})());
 t("UI 脚本全部文本走 textContent，不把配置 key 写入 DOM 文本",
   /\.textContent\s*=/.test(uiSrc) && !/textContent\s*=[^;]*\.key\b/.test(uiSrc)
   && !/innerHTML/.test(uiSrc));
 t("style.css 追加 .tl-* 原型样式且只用现有 design tokens（无外部 url/@import）",
-  [".tl-entry", ".tl-overlay", ".tl-box", ".tl-stage", ".tl-sprite", ".tl-bubble",
+  [".tl-overlay", ".tl-box", ".tl-stage", ".tl-sprite", ".tl-bubble",
    ".tl-choices", ".tl-choice", ".tl-expr-happy", ".tl-paste-input", ".tl-status"]
     .every(c => css.includes(c))
+  && !/\.tl-entry\b/.test(css)
   && (() => {
     const start = css.indexOf("轻量视觉小说剧场");
     const block = start >= 0 ? css.slice(start) : "";
@@ -221,36 +226,22 @@ function flushPromises() {
 
 (async function main() {
 
-  /* ---------- 3. 页面加载后自挂载入口按钮，仅当不存在才创建 ---------- */
+  /* ---------- 3. 不自挂载悬浮入口；入口由小助手工具条调用 TheaterLightUI.open() ---------- */
   const env0 = makeEnv();
-  const entry0 = env0.doc.getElementById("tlEntryBtn");
-  t("页面加载后自挂载唯一入口按钮「🎬 轻量剧场」",
-    !!entry0 && entry0.textContent === "🎬 轻量剧场"
-    && entry0.tagName === "BUTTON" && /(^|\s)tl-entry(\s|$)/.test(entry0.className)
-    && env0.byClass("tl-entry").length === 1);
-  t("入口按钮重复 mount / 重复加载脚本不重复创建", (() => {
-    const a = env0.ctx.TheaterLightUI.mount();
-    const b = env0.ctx.TheaterLightUI.mount();
-    const dupEnv = makeEnv();
-    vm.runInContext(uiSrc, dupEnv.ctx, {filename: "js/app_theater_light.js"});
-    return a === entry0 && b === entry0 && env0.byClass("tl-entry").length === 1
-      && env0.doc.getElementById("tlEntryBtn") === entry0
-      && dupEnv.byClass("tl-entry").length === 1;
-  })());
-
+  t("页面加载后不自挂载任何全局悬浮入口（无 tlEntryBtn / .tl-entry / mount）",
+    !env0.doc.getElementById("tlEntryBtn") && env0.byClass("tl-entry").length === 0
+    && typeof env0.ctx.TheaterLightUI.mount === "undefined"
+    && typeof env0.ctx.TheaterLightUI.open === "function");
   const envLoading = makeEnv({readyState: "loading"});
-  t("readyState=loading 时等 DOMContentLoaded 后才挂载",
-    !envLoading.doc.getElementById("tlEntryBtn")
-    && (() => {
-      envLoading.doc.dispatchEvent({type: "DOMContentLoaded"});
-      const e = envLoading.doc.getElementById("tlEntryBtn");
-      return !!e && e.textContent === "🎬 轻量剧场" && envLoading.byClass("tl-entry").length === 1;
-    })());
+  envLoading.doc.dispatchEvent({type: "DOMContentLoaded"});
+  t("DOMContentLoaded 后仍不创建悬浮入口，也不自动打开 overlay",
+    !envLoading.doc.getElementById("tlEntryBtn") && envLoading.byClass("tl-entry").length === 0
+    && !envLoading.doc.getElementById("tlOverlay")
+    && envLoading.ctx.TheaterLightUI.isOpen() === false);
 
   /* ---------- 4. 打开/关闭 overlay 与默认不自动运行 ---------- */
-  entry0.click();
-  const overlay = env0.doc.getElementById("tlOverlay");
-  t("点击入口打开 overlay 固定舞台（标题/立绘占位/角色名/气泡/按钮/粘贴框）", (() => {
+  const overlay = env0.ctx.TheaterLightUI.open();
+  t("TheaterLightUI.open() 打开 overlay 固定舞台（标题/立绘占位/角色名/气泡/按钮/粘贴框）", (() => {
     if (!overlay) return false;
     const text = overlay.textContent;
     return text.includes("轻量剧场 · 原型") && text.includes("独立小剧场 · 不影响正史")
@@ -286,21 +277,21 @@ function flushPromises() {
   })());
   t("关闭后 document keydown 监听确实被移除", (() => {
     // 上面关闭时已移除；再开再点关闭按钮验证计数回到 0
-    entry0.click();
+    env0.ctx.TheaterLightUI.open();
     const ov = env0.doc.getElementById("tlOverlay");
     const closeBtn = env0.byText("button", "关闭", ov)[0];
     closeBtn.click();
     return !env0.doc.getElementById("tlOverlay") && env0.ctx.TheaterLightUI.isOpen() === false;
   })());
   t("点击遮罩空白处关闭 overlay", (() => {
-    entry0.click();
+    env0.ctx.TheaterLightUI.open();
     const ov = env0.doc.getElementById("tlOverlay");
     ov.click();
     return !env0.doc.getElementById("tlOverlay") && env0.ctx.TheaterLightUI.isOpen() === false;
   })());
 
   /* ---------- 5. 粘贴 JSON 试玩 / textContent 渲染 / XSS 注入不执行 ---------- */
-  entry0.click();
+  env0.ctx.TheaterLightUI.open();
   let ov = env0.doc.getElementById("tlOverlay");
   const pasteEl = env0.byTag("textarea", ov)[0];
   const xssStage = {
@@ -413,8 +404,7 @@ function flushPromises() {
       return Promise.resolve(replySeq === 1 ? modelReply1 : modelReply2);
     }
   });
-  const mEntry = modelEnv.doc.getElementById("tlEntryBtn");
-  mEntry.click();
+  modelEnv.ctx.TheaterLightUI.open();
   let mov = modelEnv.doc.getElementById("tlOverlay");
   modelEnv.byClass("tl-prompt-input", mov)[0].value = "雨夜重逢";
   t("模型环境：打开后仍未自动调用", modelEnv.completeCalls.length === 0);
@@ -464,7 +454,7 @@ function flushPromises() {
     llm: {resolve(role) { return role === "assist" ? cfg : null; }},
     complete() { return Promise.resolve("这不是 JSON"); }
   });
-  badEnv.doc.getElementById("tlEntryBtn").click();
+  badEnv.ctx.TheaterLightUI.open();
   const bov = badEnv.doc.getElementById("tlOverlay");
   const badBefore = badEnv.ctx.TheaterLightUI.getState();
   badEnv.byText("button", "下一步", bov)[0].click();
@@ -480,7 +470,7 @@ function flushPromises() {
     llm: {resolve(role) { return role === "assist" ? cfg : null; }},
     complete() { return new Promise(res => { resolveLate = res; }); }
   });
-  lateEnv.doc.getElementById("tlEntryBtn").click();
+  lateEnv.ctx.TheaterLightUI.open();
   const lov = lateEnv.doc.getElementById("tlOverlay");
   lateEnv.byText("button", "下一步", lov)[0].click();
   lateEnv.ctx.TheaterLightUI.close();

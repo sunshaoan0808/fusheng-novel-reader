@@ -1,5 +1,5 @@
 /* 浮生 · app 分段 35：自有轻量视觉小说剧场「🎬 轻量剧场」原型（2026-12-19 新增，非迁移）
- * 自挂载右下角入口按钮；仅当入口不存在才创建。打开固定舞台 overlay：立绘占位、角色名、
+ * 入口在小助手工具条（不悬浮在界面）；打开固定舞台 overlay：立绘占位、角色名、
  * 对话气泡、2–4 选项、下一步/重试/表情/示例/关闭，以及「粘贴 JSON 试玩」。
  * 全部模型文本只用 textContent 渲染，不解析 HTML/样式/脚本；默认不自动运行模型。
  * 真实调用复用现有小助手模型配置链（LLM/RP_LLM/getCfg 的 assist 角色）与 RP_NET.complete，
@@ -545,34 +545,9 @@
     return overlay;
   }
 
-  function mountEntry(){
-    var d = _doc();
-    if(!d || typeof d.createElement !== "function") return null;
-    try{
-      if(typeof d.getElementById === "function"){
-        var old = d.getElementById(ENTRY_ID);
-        if(old) return old;
-      }
-    }catch(e){}
-    var btn = _btn("🎬 轻量剧场", "tl-entry");
-    btn.id = ENTRY_ID;
-    _setAttr(btn, "title", "轻量视觉小说剧场（原型）");
-    _attach(btn, "click", function(){ open(); });
-    var host = d.body || d.documentElement;
-    if(host && typeof host.appendChild === "function") host.appendChild(btn);
-    return btn;
-  }
-
-  function boot(){
-    try{ mountEntry(); }catch(e){
-      try{ console.warn("[fusheng]", (e && e.message) || e); }catch(_){}
-    }
-  }
-
   var ui = {
     open: open,
     close: close,
-    mount: mountEntry,
     isOpen: function(){ return !!CUR; },
     getState: function(){ return CUR ? CUR.state : null; }
   };
@@ -582,12 +557,4 @@
     if(ROOT && ROOT !== globalThis) ROOT.TheaterLightUI = ui;
   }catch(e){}
   if(typeof module !== "undefined" && module.exports) module.exports = ui;
-
-  if(typeof document !== "undefined" && document){
-    if(document.readyState === "loading" && typeof document.addEventListener === "function"){
-      document.addEventListener("DOMContentLoaded", boot);
-    }else{
-      boot();
-    }
-  }
 })();

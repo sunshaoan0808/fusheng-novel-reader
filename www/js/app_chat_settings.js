@@ -35,7 +35,7 @@ function openAssistantNow(){
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
-    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button><button type="button" class="asst_tool" onclick="asstOpenAdult()">🎫 成人票</button></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button><button type="button" class="asst_tool" onclick="closeAssistant();if(window.TheaterLightUI)TheaterLightUI.open()">🎬 轻量剧场</button><button type="button" class="asst_tool" onclick="asstOpenAdult()">🎫 成人票</button></div>
     <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
