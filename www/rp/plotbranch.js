@@ -1074,9 +1074,12 @@ function buildBreakJudgeMessages(input){
       "kind 只允许 event_prevented（关键事件被阻止/替代）、actor_dead（关键角色死亡）、actor_missing（关键角色失踪）、object_destroyed（关键物被毁）、anchor_broken（其他关键锚断裂）。",
       "event_prevented 的 refId 用当前节点 id；actor_dead/actor_missing 的 refId 用 actor id（不是角色名）；object_destroyed 可用事件/物体 id。eventIds 填相关事件 id，通常包含当前节点 id。",
       '只输出一个纯 JSON 对象，不要解释、不要 Markdown 围栏、不要 HTML：{"breaks":[{"kind":"event_prevented|actor_dead|actor_missing|object_destroyed|anchor_broken","refId":"...","label":"...","eventIds":["..."]}]}',
-      "字段白名单：顶层只允许 breaks；每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。",
+      "字段白名单：顶层只允许 breaks、learn、actions；breaks 每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。",
       "扩展（人物知识）：本轮若明确有人物从旅人告知/目击/传闻获得重要新信息，可在同一顶层对象额外包含 learn 数组：{\"breaks\":[...],\"learn\":[{\"actorId\":\"...\",\"factId\":\"...\",\"text\":\"...\",\"tags\":[\"...\"],\"source\":\"traveler\"}]}；没有新知识可省略或输出 learn:[]。",
-      "learn 每条只允许 actorId、factId、text、tags、source；actorId 必须是下方当前节点相关演员里实际获得信息的角色（只写被告知者，不写全员）；text 为简短事实；tags 为字符串数组（如 hazard、place:yiling）；source 只允许 traveler/witness/rumor/investigation；不得输出 HTML/尖括号。"
+      "learn 每条只允许 actorId、factId、text、tags、source；actorId 必须是下方当前节点相关演员里实际获得信息的角色（只写被告知者，不写全员）；text 为简短事实；tags 为字符串数组（如 hazard、place:yiling）；source 只允许 traveler/witness/rumor/investigation；不得输出 HTML/尖括号。",
+      "扩展（候选行动 actions）：只有角色真正做出改变原著事件的决定/行动（如先看后住、进入王婆家/某处住下、今晚在岭下歇、进院放下、明日再上山、绕开/不进岭、借宿过夜）才写入 actions；仅质疑、追问、犹豫、警告、劝阻、猜测、假设或尚未行动都不算；不确定就输出 actions:[]，宁可漏判不要误判。",
+      "actions 每条只允许 type、actorId、eventId、factId、confidence、timeOk、evidence：type 只允许 avoid_event（避开事件）或 lodge_below（岭下借宿暂避）；actorId/eventId/factId 必须是 id 而不是角色名；confidence 为 0-1 数字；timeOk 为布尔；evidence 为简短文本或 {\"factId\":\"...\"}。不得输出 HTML/尖括号或未知字段。",
+      "actions 示例：{\"actions\":[{\"type\":\"avoid_event\",\"actorId\":\"actor-xxx\",\"eventId\":\"e707\",\"factId\":\"k-yiling-tiger\",\"confidence\":0.8,\"timeOk\":true,\"evidence\":\"今晚在岭下借宿\"}]}。"
     ].join("\n");
     var lines = [
       "【当前原著节点】",
@@ -1105,7 +1108,13 @@ function buildBreakJudgeMessages(input){
     if(evLines.length) lines.push("【可用事件 id】\n" + evLines.join("\n"));
     lines.push("【玩家本轮/近期行动】\n" + (playerText || "（未提供）"));
     lines.push("【本轮正文回复】\n" + (reply || "（未提供）"));
-    lines.push('请只输出 JSON；若没有明确关键改写或不确定，breaks 输出 []；若没有人物新知识，learn 输出 []。形如 {"breaks":[],"learn":[]}。');
+    if(nodeId && actors.length){
+      lines.push("actions 示例（只有明确落地行动才填）：" + JSON.stringify({
+        actions: [{ type: "avoid_event", actorId: actors[0].id, eventId: nodeId,
+          factId: "k-fact-id", confidence: 0.8, timeOk: true, evidence: "今晚在岭下借宿，明日再上山" }]
+      }));
+    }
+    lines.push('请只输出 JSON；若没有明确关键改写或不确定，breaks 输出 []；若没有人物新知识，learn 输出 []；若没有明确改变原著事件的行动或不确定，actions 输出 []。形如 {"breaks":[],"learn":[],"actions":[]}。');
     var user = lines.join("\n");
     var msgs = [
       { role: "system", content: system },
@@ -1131,6 +1140,8 @@ function buildBreakJudgeMessages(input){
  * 同时解析可选的 learn（人物新知识）并逐条校验；非法 learn 项丢弃，不抛异常。
  * 任何坏输入（非字符串/坏 JSON/HTML/非对象）返回 {breaks:[],learn:[]}。 */
 var MAX_JUDGE_LEARN = 8;
+var MAX_JUDGE_ACTIONS = 8;
+var JUDGE_ACTION_TYPES = { avoid_event: 1, lodge_below: 1 };
 var LEARN_SOURCES = { witness: 1, traveler: 1, rumor: 1, investigation: 1 };
 function safeLearnTags(v){
   var out = [], seen = Object.create(null);
@@ -1166,13 +1177,63 @@ function parseJudgeLearn(raw){
   }
   return out;
 }
+/* 解析可选的候选行动 actions：只接受白名单字段，坏字段/坏类型丢弃，不抛。 */
+function parseJudgeActions(raw){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(raw)) return out;
+  for(var i = 0; i < raw.length && i < 40 && out.length < MAX_JUDGE_ACTIONS; i++){
+    var item = raw[i];
+    if(!isObj(item)) continue;
+    var type = cleanStr(ownGet(item, "type"));
+    if(!JUDGE_ACTION_TYPES[type]) continue;
+    var actorId = safeJudgeId(ownGet(item, "actorId"));
+    if(!actorId) continue;
+    var eventId = safeJudgeId(ownGet(item, "eventId"));
+    if(!eventId) continue;
+    var factId = safeJudgeId(ownGet(item, "factId"));
+    if(!factId && ownGet(item, "evidence") !== undefined){
+      var ev = ownGet(item, "evidence");
+      if(typeof ev === "string") factId = safeJudgeId(ev);
+      else if(isObj(ev)) factId = safeJudgeId(ownGet(ev, "factId") || ownGet(ev, "id"));
+    }
+    var act = { type: type, actorId: actorId, eventId: eventId };
+    if(factId) act.factId = factId;
+    var rc = ownGet(item, "confidence");
+    if(rc !== undefined && rc !== null && rc !== ""){
+      var n = Number(rc);
+      if(isFinite(n) && n >= 0 && n <= 1) act.confidence = n;
+    }
+    var to = ownGet(item, "timeOk");
+    if(typeof to === "boolean") act.timeOk = to;
+    else if(to === 1 || to === "1" || to === "true") act.timeOk = true;
+    else if(to === 0 || to === "0" || to === "false") act.timeOk = false;
+    var evidence = ownGet(item, "evidence");
+    if(typeof evidence === "string"){
+      var et = safeRippleText(evidence, 160);
+      if(et && !/[<>]/.test(et)) act.evidence = et;
+    } else if(isObj(evidence)){
+      var ef = safeJudgeId(ownGet(evidence, "factId") || ownGet(evidence, "id"));
+      var etx = safeRippleText(ownGet(evidence, "text") || ownGet(evidence, "label"), 160);
+      if(ef || (etx && !/[<>]/.test(etx))){
+        act.evidence = {};
+        if(ef) act.evidence.factId = ef;
+        if(etx && !/[<>]/.test(etx)) act.evidence.text = etx;
+      }
+    }
+    var key = type + "\u0000" + actorId + "\u0000" + eventId + "\u0000" + (factId || "");
+    if(seen[key]) continue;
+    seen[key] = 1;
+    out.push(act);
+  }
+  return out;
+}
 function parseBreakJudgeReply(raw){
   try{
-    if(typeof raw !== "string") return { breaks: [], learn: [] };
+    if(typeof raw !== "string") return { breaks: [], learn: [], actions: [] };
     var s = raw.trim();
-    if(!s) return { breaks: [], learn: [] };
+    if(!s) return { breaks: [], learn: [], actions: [] };
     var obj = JSON.parse(s);
-    if(!isObj(obj)) return { breaks: [], learn: [] };
+    if(!isObj(obj)) return { breaks: [], learn: [], actions: [] };
     var out = [], seen = Object.create(null);
     var rawBreaks = ownGet(obj, "breaks");
     if(Array.isArray(rawBreaks)){
@@ -1193,9 +1254,10 @@ function parseBreakJudgeReply(raw){
       }
     }
     var learn = parseJudgeLearn(ownGet(obj, "learn"));
-    return { breaks: out, learn: learn };
+    var actions = parseJudgeActions(ownGet(obj, "actions"));
+    return { breaks: out, learn: learn, actions: actions };
   }catch(e){
-    return { breaks: [], learn: [] };
+    return { breaks: [], learn: [], actions: [] };
   }
 }
 
@@ -1275,6 +1337,7 @@ var api = {
   fallbackRipple: fallbackRipple,
   buildBreakJudgeMessages: buildBreakJudgeMessages,
   parseBreakJudgeReply: parseBreakJudgeReply,
+  parseJudgeActions: parseJudgeActions,
   ruleBreakFallback: ruleBreakFallback
 };
 

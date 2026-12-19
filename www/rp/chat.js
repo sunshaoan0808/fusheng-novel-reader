@@ -3669,6 +3669,7 @@ async function sendTraverse(travId, text, opts){
    * 直接落到 h 并补分支提示，不阻塞正文落盘/渲染。判定请求不带事件派发。 */
   var __pbOpts = {
     playerText: text,
+    textFallback: true,
     onAsyncResult: function(res){
       try{
         var __asyncDid = false;
@@ -3702,7 +3703,9 @@ async function sendTraverse(travId, text, opts){
         } else if(!res || !res.branchBecameActive) {
           /* 轻判定只返回 learn 时同样需要刷新世界报告/幕间 UI（不触发新一轮判定） */
         }
-        if(res && (res.learnApplied || res.recorded || res.worldTickChanged || (Array.isArray(res.learn) && res.learn.length))){
+        if(res && (res.learnApplied || res.recorded || res.worldTickChanged
+          || (Array.isArray(res.learn) && res.learn.length)
+          || (Array.isArray(res.actions) && res.actions.length))){
           __asyncDid = true;
           try{
             if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
