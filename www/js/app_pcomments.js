@@ -7,8 +7,14 @@
 (function(root){
   "use strict";
   var PANEL_CLS = "pc-panel";
-  var THEMES = ["jj", "auto", "blue", "pink", "green", "day", "night", "glass"];
+  var THEMES = ["jj", "auto", "blue", "pink", "green", "day", "night", "glass", "custom"];
   var SIZES = ["sm", "md", "lg"];
+  var EMOJIS = ["😀", "😂", "😅", "😏", "😤", "😭", "👍", "👎", "🫠", "🙃"];
+  var SCALE_MIN = 0.8;
+  var SCALE_MAX = 1.4;
+  var DEFAULT_CUSTOM_BG = "#fff8fa";
+  var DEFAULT_CUSTOM_ACCENT = "#b24162";
+  var COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
   var listenerBound = false;
   var currentPanel = null;
   var currentItem = null;
@@ -28,11 +34,48 @@
     if(PC && typeof PC.loadCfg === "function"){
       try{ return PC.loadCfg(); }catch(e){}
     }
-    return {enabled: false, density: "normal", theme: "jj", markSize: "md"};
+    return {enabled: false, density: "normal", theme: "jj", markSize: "md",
+      emoji: false, panelScale: 1, customBg: DEFAULT_CUSTOM_BG, customAccent: DEFAULT_CUSTOM_ACCENT};
   }
   function _isOn(cfg){ return !!(cfg && cfg.enabled === true); }
   function _normTheme(v){ return (typeof v === "string" && THEMES.indexOf(v) >= 0) ? v : "jj"; }
   function _normSize(v){ return (typeof v === "string" && SIZES.indexOf(v) >= 0) ? v : "md"; }
+  function _normScale(v){
+    var n;
+    if(typeof v === "number") n = v;
+    else if(typeof v === "string" && v.trim() !== "") n = Number(v);
+    else n = NaN;
+    if(!isFinite(n)) return 1;
+    if(n < SCALE_MIN) n = SCALE_MIN;
+    if(n > SCALE_MAX) n = SCALE_MAX;
+    return Math.round(n * 100) / 100;
+  }
+  function _validColor(v){ return (typeof v === "string" && COLOR_RE.test(v)) ? v : ""; }
+  function _emoji(v){ return (typeof v === "string" && EMOJIS.indexOf(v) >= 0) ? v : ""; }
+  function _setVar(el, name, val){
+    if(!el) return;
+    try{
+      if(el.style && typeof el.style.setProperty === "function"){
+        el.style.setProperty(name, String(val));
+        return;
+      }
+    }catch(e){}
+    try{
+      if(typeof el.getAttribute === "function" && typeof el.setAttribute === "function"){
+        var cur = String(el.getAttribute("style") || "");
+        var parts = cur ? cur.split(";") : [];
+        var kept = [];
+        for(var i = 0; i < parts.length; i++){
+          var p = parts[i].trim();
+          if(!p) continue;
+          if(p.indexOf(name + ":") === 0) continue;
+          kept.push(p);
+        }
+        kept.push(name + ":" + String(val));
+        el.setAttribute("style", kept.join(";"));
+      }
+    }catch(e){}
+  }
   function _className(el){
     if(!el) return "";
     try{
@@ -287,6 +330,13 @@
     var theme = _normTheme(cfg && cfg.theme);
     var panel = _make("div", "pc-panel viewer pc-theme-" + theme);
     if(!panel) return null;
+    _setVar(panel, "--pc-scale", String(_normScale(cfg && cfg.panelScale)));
+    if(theme === "custom"){
+      var bg = _validColor(cfg && cfg.customBg);
+      var accent = _validColor(cfg && cfg.customAccent);
+      if(bg) _setVar(panel, "--pc-bg", bg);
+      if(accent) _setVar(panel, "--pc-accent", accent);
+    }
     _attr(panel, "role", "dialog");
     _attr(panel, "aria-modal", "true");
     _attr(panel, "aria-label", "段评");
@@ -333,6 +383,8 @@
       var row = _make("div", "pc-comment");
       var chead = _make("div", "pc-chead");
       _append(chead, _make("span", "pc-author", String(c.name == null || c.name === "" ? "读者" : c.name)));
+      var em = _emoji(c.emoji);
+      if(em) _append(chead, _make("span", "pc-emoji", em));
       _append(chead, _make("span", "pc-like", "👍 " + String(Number(c.likes) || 0)));
       _append(chead, _make("span", "pc-down", "👎 " + String(Number(c.downvotes) || 0)));
       _append(row, chead);
