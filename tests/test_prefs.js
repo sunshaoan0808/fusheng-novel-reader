@@ -155,5 +155,22 @@ const run = code => vm.runInContext(code, ctx);
   t("坏时间戳消息仍正常渲染", html.includes("坏时间一") && html.includes("好时间"));
 }
 
+/* ---------- 5. 日常设置初始化：坏通知配置 / 节点缺失不崩 ---------- */
+{
+  store["nd_notify_cfg"] = "{bad";
+  let threw = false;
+  try{ run("settingsInitDaily();"); }catch(e){ threw = true; }
+  t("坏 nd_notify_cfg 不抛错并回落默认", !threw && els["r_notify_on"].checked === false && String(els["r_notify_hours"].value) === "6", "threw=" + threw);
+  // 节点缺失（懒渲染/结构变更）时不抛错
+  delete store["nd_notify_cfg"];
+  const origGet = document.getElementById;
+  const missing = { r_notify_on: 1, r_notify_hours: 1, r_notify_tpl: 1, r_hb_on: 1, r_hb_freq: 1, r_hb_model: 1, r_hb_items: 1, hb_log: 1 };
+  document.getElementById = id => missing[id] ? null : origGet(id);
+  threw = false;
+  try{ run("settingsInitDaily();"); }catch(e){ threw = true; }
+  document.getElementById = origGet;
+  t("通知/心跳字段节点缺失时不抛错", !threw);
+}
+
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

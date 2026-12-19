@@ -1416,20 +1416,30 @@ function settingsModelGroupHTML(v2on, buildApiSecHTML){
     + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""));
 }
 function settingsInitDaily(){
-  const nc = getNotifyCfg();
-  document.getElementById("r_notify_on").checked = !!nc.on;
-  document.getElementById("r_notify_hours").value = nc.hours||6;
-  document.getElementById("r_notify_tpl").value = nc.template||"";
-  if(typeof RP_HB!=="undefined"){
-    const hb = RP_HB.getCfg();
-    document.getElementById("r_hb_on").checked = !!hb.enabled;
-    document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
-      `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
-    document.getElementById("r_hb_model").value = hb.model||"";
-    document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
-    renderHbLog();
+  let nc;
+  try{ nc = getNotifyCfg(); }
+  catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    /* nd_notify_cfg 坏 JSON 时 getNotifyCfg 会抛（JSON.parse 无兜底），这里按默认值继续 */
+    nc = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！"};
   }
-  settingsBindDirty(["btn_save_notify","btn_save_hb"]);
+  const setEl = (id, v, prop)=>{ const el = document.getElementById(id); if(el) el[prop || "value"] = v; };
+  setEl("r_notify_on", !!nc.on, "checked");
+  setEl("r_notify_hours", nc.hours||6);
+  setEl("r_notify_tpl", nc.template||"");
+  if(typeof RP_HB!=="undefined"){
+    try{
+      const hb = RP_HB.getCfg();
+      setEl("r_hb_on", !!hb.enabled, "checked");
+      const hf = document.getElementById("r_hb_freq");
+      if(hf) hf.innerHTML = Object.keys(RP_HB.FREQS).map(k=>
+        `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
+      setEl("r_hb_model", hb.model||"");
+      setEl("r_hb_items", (hb.items||[]).join("\n"));
+      if(typeof renderHbLog === "function") renderHbLog();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(typeof settingsBindDirty === "function") settingsBindDirty(["btn_save_notify","btn_save_hb"]);
 }
 function settingsInitData(){
   try{
