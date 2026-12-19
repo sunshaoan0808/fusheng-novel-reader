@@ -32,7 +32,7 @@ function __navToken(){ return __navSeq; }
 function __navStale(tok){
   const stale = tok !== __navSeq;
   /* 诊断日志（默认关）：记录每一次过期守卫命中，便于复盘底栏串页。 */
-  if(stale && window.RP_DIAG && window.RP_DIAG.stale) window.RP_DIAG.stale(tok, __navSeq);
+  if(stale && window.RP_DIAG && window.RP_DIAG.stale){ try{ window.RP_DIAG.stale(tok, __navSeq); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return stale;
 }
 /* 把异步回调钉在发起时的导航代次：晚到的渲染/重放若已切过页则整段丢弃。
@@ -43,7 +43,7 @@ function __navGuard(fn){
   return function(){
     if(tok !== __navSeq){
       /* 诊断日志（默认关）：记录被守卫丢弃的迟到异步回调。 */
-      if(window.RP_DIAG && window.RP_DIAG.guardDrop) window.RP_DIAG.guardDrop(tok, __navSeq, fn && fn.name);
+      if(window.RP_DIAG && window.RP_DIAG.guardDrop){ try{ window.RP_DIAG.guardDrop(tok, __navSeq, fn && fn.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
       return;
     }
     return fn.apply(this, arguments);
@@ -216,8 +216,8 @@ __navSeq++;  /* 让所有在飞的异步渲染在下一段 await 后自行作废
 const previousNav = NAV;
 /* 诊断日志（默认关）：记录路由调用与页面所有权代次变更，不改导航行为。 */
 if(window.RP_DIAG){
-  if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt);
-  if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n });
+  try{ if(window.RP_DIAG.nav) window.RP_DIAG.nav(previousNav, n, __navSeq, opt); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(window.RP_DIAG.owner) window.RP_DIAG.owner("nav:" + n, __navSeq, { from: previousNav, to: n }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 左右滑切换（app_navswipe）：位移与入场由手势层负责，跳过路由退场影像与 page-enter，
  * 否则同一帧两套动画抢 #view（影像叠在旧页上、page-enter 又在子节点上重播）。 */
