@@ -205,6 +205,43 @@ function renderPreviewHTML(result, opts){
 /* 当前预览的解析结果（按钮委托读它） */
 var _current = null;
 var _importing = false;
+var _coverUrl = null;
+var _boundDoc = null;
+
+function revokeCoverUrl(u){
+  if(u && typeof URL !== "undefined" && URL && typeof URL.revokeObjectURL === "function"){
+    try{ URL.revokeObjectURL(u); }catch(e){ /* ignore */ }
+  }
+}
+
+function revokeCover(){
+  var u = _coverUrl || (typeof window !== "undefined" ? window.__fspkCoverUrl : null);
+  _coverUrl = null;
+  if(typeof window !== "undefined") window.__fspkCoverUrl = null;
+  revokeCoverUrl(u);
+}
+
+function uninstallPreviewDelegation(doc){
+  var target = doc || _boundDoc || (typeof document !== "undefined" ? document : null);
+  if(target && target.__fspkPreviewHandler){
+    try{
+      if(typeof target.removeEventListener === "function")
+        target.removeEventListener("click", target.__fspkPreviewHandler, true);
+    }catch(e){ /* ignore */ }
+    target.__fspkPreviewHandler = null;
+  }
+  if(!doc || doc === _boundDoc) _boundDoc = null;
+}
+
+function cleanupPreview(doc){
+  _current = null;
+  revokeCover();
+  uninstallPreviewDelegation(doc);
+}
+
+function shouldCleanupAfterImport(val){
+  return !!(val && (val.action === "add" || val.action === "update" || val.action === "copy" || val.action === "already"));
+}
 
 function reportImportError(e){
   var detail = ctlFree(e && e.message ? e.message : String(e || "未知错误"));
@@ -241,6 +278,7 @@ function defaultImportHandler(result, meta){
     if(ret && typeof ret.then === "function"){
       return ret.then(function(val){
         _importing = false;
+        if(shouldCleanupAfterImport(val) && _current === result) cleanupPreview();
         return val;
       }, function(e){
         _importing = false;
@@ -249,6 +287,7 @@ function defaultImportHandler(result, meta){
       });
     }
     _importing = false;
+    if(shouldCleanupAfterImport(ret) && _current === result) cleanupPreview();
     return ret;
   }
   var msg = "已解析《" + ctlFree(result.manifest.title || "") +
@@ -259,6 +298,7 @@ function defaultImportHandler(result, meta){
   if(typeof toast === "function") toast(msg);
 }
 function defaultCancelHandler(){
+  cleanupPreview();
   if(typeof showRuns === "function"){ showRuns(); return; }
   if(typeof window !== "undefined" && typeof window.showRuns === "function") window.showRuns();
 }
@@ -266,24 +306,26 @@ function defaultCancelHandler(){
 /* 按钮委托：只读 data-fspk-act，不拼 onclick。handlers: {onImport(result, meta), onCancel(result)} */
 function installPreviewDelegation(doc, handlers){
   doc = doc || (typeof document !== "undefined" ? document : null);
-  if(!doc) return false;
+  if(!doc || typeof doc.addEventListener !== "function") return false;
   handlers = handlers || {};
-  var payload = handlers.payload || { result: _current, meta: {} };
+  var hasExplicitPayload = isObj(handlers.payload);
+  var explicitPayload = hasExplicitPayload ? handlers.payload : null;
   function fire(e){
     var el = e && e.target;
     while(el && el !== doc){
       var act = el.getAttribute ? el.getAttribute("data-fspk-act") : null;
-      if(act){
+      if(act === "import" || act === "cancel"){
         if(e.preventDefault) e.preventDefault();
         if(e.stopPropagation) e.stopPropagation();
-        var result = payload.result || _current;
+        var result = (explicitPayload && explicitPayload.result !== undefined) ? explicitPayload.result : _current;
+        var meta = (explicitPayload && isObj(explicitPayload.meta)) ? explicitPayload.meta : {};
         if(act === "import"){
           if(typeof handlers.onImport === "function"){
             if(_importing) return;
             _importing = true;
             var customRet;
             try{
-              customRet = handlers.onImport(result, payload.meta || {});
+              customRet = handlers.onImport(result, meta);
             }catch(err){
               _importing = false;
               reportImportError(err);
@@ -295,9 +337,9 @@ function installPreviewDelegation(doc, handlers){
               _importing = false;
             }
           } else {
-            defaultImportHandler(result, payload.meta || {});
+            defaultImportHandler(result, meta);
           }
-        } else if(act === "cancel"){
+        } else {
           if(typeof handlers.onCancel === "function") handlers.onCancel(result);
           else defaultCancelHandler();
         }
@@ -306,35 +348,47 @@ function installPreviewDelegation(doc, handlers){
       el = el.parentNode;
     }
   }
-  if(doc.__fspkPreviewHandler) doc.removeEventListener("click", doc.__fspkPreviewHandler, true);
+  if(doc.__fspkPreviewHandler && typeof doc.removeEventListener === "function")
+    doc.removeEventListener("click", doc.__fspkPreviewHandler, true);
   doc.__fspkPreviewHandler = fire;
   doc.addEventListener("click", fire, true);
+  _boundDoc = doc;
   return true;
 }
 
 /* 浏览器入口：渲染到 #view（与 showRuns 同一容器约定），封面转 blob URL */
 function showFspkPreview(result, meta){
-  meta = meta || {};
-  _current = result;
+  if(!result || !isObj(result.manifest)) throw new Error("showFspkPreview 需要 parsePack 结果");
+  meta = isObj(meta) ? meta : {};
   var cover = coverOf(result);
   var url = null;
-  if(cover && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL){
+  if(cover && typeof Blob !== "undefined" && typeof URL !== "undefined" && URL && typeof URL.createObjectURL === "function"){
     try{ url = URL.createObjectURL(new Blob([cover.bytes], { type: cover.mime })); }catch(e){ url = null; }
   }
+  var html;
   try{
-    if(typeof window !== "undefined" && window.__fspkCoverUrl && URL && URL.revokeObjectURL)
-      URL.revokeObjectURL(window.__fspkCoverUrl);
-  }catch(e){ /* ignore */ }
+    html = renderPreviewHTML(result, { coverUrl: url });
+  }catch(e){
+    revokeCoverUrl(url);
+    throw e;
+  }
+  revokeCover();
+  _current = result;
+  _coverUrl = url;
   if(typeof window !== "undefined") window.__fspkCoverUrl = url;
-  var html = renderPreviewHTML(result, { coverUrl: url });
   try{
     if(typeof document !== "undefined"){
       var view = document.getElementById("view");
       if(view) view.innerHTML = html;
       if(typeof titleEl !== "undefined" && titleEl) titleEl.textContent = "剧本包预览";
-      if(typeof subEl !== "undefined" && subEl) subEl.textContent = String(result.manifest.novel || "");
-      __backAction = (typeof showRuns === "function") ? showRuns : null;
-      window.scrollTo(0, 0);
+      if(typeof subEl !== "undefined" && subEl) subEl.textContent = ctlFree(result.manifest.novel || "");
+      try{
+        if(typeof __backAction !== "undefined"){
+          var hasShowRuns = (typeof showRuns === "function") || (typeof window !== "undefined" && typeof window.showRuns === "function");
+          __backAction = hasShowRuns ? defaultCancelHandler : null;
+        }
+      }catch(ignore){ /* 分段/测试环境无全局 __backAction */ }
+      if(typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(0, 0);
     }
   }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] preview render failed", e); }
   try{ installPreviewDelegation(document, { payload: { result: result, meta: meta } }); }catch(e){ /* ignore */ }

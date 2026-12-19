@@ -379,6 +379,111 @@ function mkEvilBook(){
     }
   }
 
+  /* ── 12. P4：showFspkPreview 状态原子性、strict __backAction/scrollTo、退出清理泄漏、委托边界 ── */
+  {
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const prevURL = global.URL;
+    const prevBlob = global.Blob;
+    const prevSubEl = global.subEl;
+    const prevTitleEl = global.titleEl;
+    const prevShowRuns = global.showRuns;
+    try{
+      let seq = 0;
+      const createdUrls = [];
+      const revokedUrls = [];
+      let scrolled = 0;
+      let runsShown = 0;
+      const viewEl = { innerHTML: "" };
+      const doc4 = fakeDoc();
+      doc4.getElementById = (id) => (id === "view" ? viewEl : null);
+
+      global.Blob = function FakeBlob(parts, opts){ this.parts = parts; this.opts = opts; };
+      global.URL = {
+        createObjectURL(){ const u = "blob:test/" + (++seq); createdUrls.push(u); return u; },
+        revokeObjectURL(u){ revokedUrls.push(u); }
+      };
+      global.window = { scrollTo(x, y){ if(x === 0 && y === 0) scrolled++; } };
+      global.document = doc4;
+      global.titleEl = { textContent: "" };
+      global.subEl = { textContent: "" };
+      global.showRuns = () => { runsShown++; };
+
+      /* 4a: 正常预览在无 __backAction 声明时也不应抛 ReferenceError 打断 scrollTo；且 subEl 清洗控制字符 */
+      const ctlResult = {
+        manifest: { title: "预览书", novel: "原著\x00名", author: { name: "甲" }, rating: "all", spoiler_policy: "open", characters: [] },
+        files: new Map([["cover.png", new Uint8Array([0x89, 0x50, 0x4E, 0x47])]]),
+        warnings: [], stats: { packBytes: 100 }
+      };
+      P.showFspkPreview(ctlResult, { fileName: "ctl.zip" });
+      eq("P4: 无全局 __backAction 时不中断 window.scrollTo(0, 0)", scrolled, 1);
+      eq("P4: subEl.textContent 清洗控制字符", global.subEl.textContent, "原著名");
+      eq("P4: 正常预览建立封面 blob URL", createdUrls.length, 1);
+      eq("P4: 正常预览记录 current()", P.current(), ctlResult);
+
+      /* 4b: 传入非法 result 时抛错，且不破坏已有 _current 与封面 blob URL */
+      let badShowThrew = false;
+      try{ P.showFspkPreview(null); }catch(e){ badShowThrew = true; }
+      t("P4: showFspkPreview(null) 抛出错误", badShowThrew);
+      eq("P4: showFspkPreview(null) 失败后不污染已有 current()", P.current(), ctlResult);
+      eq("P4: showFspkPreview(null) 失败后不误吊销已有封面 URL", revokedUrls.length, 0);
+      eq("P4: showFspkPreview(null) 失败后保留 window.__fspkCoverUrl", global.window.__fspkCoverUrl, "blob:test/1");
+
+      /* 4c: 取消预览时清理封面 blob URL、清空 _current、移除全局 click 监听 */
+      P.defaultCancelHandler();
+      eq("P4: 取消预览触发 showRuns", runsShown, 1);
+      eq("P4: 取消预览吊销封面 blob URL", revokedUrls, ["blob:test/1"]);
+      eq("P4: 取消预览清空 window.__fspkCoverUrl", global.window.__fspkCoverUrl, null);
+      eq("P4: 取消预览清空 current() 释放大包引用", P.current(), null);
+      t("P4: 取消预览解绑 document click 监听", !doc4.listeners.click && !doc4.__fspkPreviewHandler);
+
+      /* 4d: 导入成功完成（action=add）后同样自动清理封面 blob URL、_current 与 click 监听 */
+      P.showFspkPreview(ctlResult, { fileName: "ctl.zip" });
+      global.window.FSPK_BOOK = {
+        importParsed(){ return Promise.resolve({ action: "add", id: "p1" }); }
+      };
+      const doneP = P.defaultImportHandler(ctlResult, {});
+      if(doneP && typeof doneP.then === "function") await doneP;
+      eq("P4: 导入成功后吊销封面 blob URL", revokedUrls, ["blob:test/1", "blob:test/2"]);
+      eq("P4: 导入成功后清空 current()", P.current(), null);
+      t("P4: 导入成功后解绑 document click 监听", !doc4.listeners.click && !doc4.__fspkPreviewHandler);
+
+      /* 4e: installPreviewDelegation 边界：缺 addEventListener 不崩溃、未知 data-fspk-act 不吞事件、未传 payload 时动态读 _current */
+      let badDocThrew = false, badDocOk = true;
+      try{ badDocOk = P.installPreviewDelegation({}); }catch(e){ badDocThrew = true; }
+      t("P4: doc 缺少 addEventListener 时返回 false 不崩溃", !badDocThrew && badDocOk === false);
+
+      const d4 = fakeDoc();
+      let seenDynamic = null;
+      /* 先预览 A，再不传 payload 安装委托，再切到 B；点击应拿到最新 B 而非快照 A */
+      global.document = fakeDoc();
+      const ctlResultB = {
+        manifest: { title: "预览书B", novel: "原著B", author: { name: "乙" }, rating: "all", spoiler_policy: "open", characters: [] },
+        files: new Map(), warnings: [], stats: { packBytes: 50 }
+      };
+      P.showFspkPreview(ctlResult, {});
+      P.installPreviewDelegation(d4, { onCancel(r){ seenDynamic = r; } });
+      P.showFspkPreview(ctlResultB, {});
+      let unknownPrevented = false;
+      const unknownBtn = { getAttribute: k => (k === "data-fspk-act" ? "other_action" : null), parentNode: null };
+      d4.listeners.click({ target: unknownBtn, preventDefault(){ unknownPrevented = true; }, stopPropagation(){ unknownPrevented = true; } });
+      t("P4: 未知 data-fspk-act 不误调 preventDefault/stopPropagation", !unknownPrevented);
+      const cancelBtn = { getAttribute: k => (k === "data-fspk-act" ? "cancel" : null), parentNode: null };
+      d4.listeners.click({ target: cancelBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P4: 未传 payload 时委托动态读取最新 current()（非安装时旧快照）", seenDynamic, ctlResultB);
+      /* 清理本轮残留 */
+      P.defaultCancelHandler();
+    } finally {
+      if(prevWin === undefined) delete global.window; else global.window = prevWin;
+      if(prevDoc === undefined) delete global.document; else global.document = prevDoc;
+      if(prevURL === undefined) delete global.URL; else global.URL = prevURL;
+      if(prevBlob === undefined) delete global.Blob; else global.Blob = prevBlob;
+      if(prevSubEl === undefined) delete global.subEl; else global.subEl = prevSubEl;
+      if(prevTitleEl === undefined) delete global.titleEl; else global.titleEl = prevTitleEl;
+      if(prevShowRuns === undefined) delete global.showRuns; else global.showRuns = prevShowRuns;
+    }
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
