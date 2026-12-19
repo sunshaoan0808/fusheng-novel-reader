@@ -127,6 +127,9 @@ t("galleryData: art 值非字符串时 img 降级空串(不把对象渲染进 sr
 });
 
 t("showGallery: 坏数据下整页仍可渲染(空态文案在, 不抛)", ()=>{
+  store.setItem("rp_wire_cg_v1", JSON.stringify({ unlocked: "abc" }));
+  store.setItem("nd_cg_art_v1", "null");
+  store.setItem("rp_wire_diary_v1", JSON.stringify({ entries: {} }));
   ctx.window.__galleryZoom = "";
   ctx.view.innerHTML = "";
   vm.runInContext("showGallery()", ctx);                                    // 旧代码直接抛穿
