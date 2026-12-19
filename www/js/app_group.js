@@ -205,7 +205,7 @@ window.resumeGroupHost = ()=>{
 };
 window.setTalkVal = (n, v)=>{
 RP_GROUP.setTalk(CHAT.runId, n, v);
-const b = event && event.target ? event.target.parentElement.querySelector("b") : null;
+const b = (typeof event !== "undefined" && event && event.target) ? event.target.parentElement.querySelector("b") : null;
 if(b) b.textContent = v;
 };
 /* ============ Tier3-22: 群聊抽屉里的角色关系编辑器 ============ */
