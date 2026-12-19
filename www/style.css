@@ -1467,6 +1467,51 @@ button.charcard-hit:active{transform:none !important;}
 .themecard .dot{width:16px; height:16px; border-radius:50%; border:1px solid rgba(0,0,0,.35);}
 .themecard .tname{font-size:calc(13px * var(--fs)); font-weight:700;}
 .themecard .tdesc{font-size:calc(12px * var(--fs)); color:var(--ink-faint); margin-top:2px; line-height:1.4;}
+/* 主题包六件套（2026-12-18）：包主题卡的壁纸缩略 + 套件标记。资产未入包时
+ * onerror 隐藏 <img>，退回内联的主题渐变底，不破卡。角标压在底部暗渐变上，
+ * 白字 rgba(0,0,0,.55) 底对比 >7:1，不随主题翻车。 */
+.packprev{position:relative; margin:2px 0 6px; height:64px; border-radius:var(--r-xs); overflow:hidden;
+  background-size:cover; background-position:center;}
+.packprev img{position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block;}
+.packprev::after{content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg, rgba(0,0,0,0) 34%, rgba(0,0,0,.58) 100%);}
+.pkbadge{position:absolute; top:6px; left:6px; z-index:1; font-size:calc(10px * var(--fs));
+  padding:2px 8px; border-radius:var(--r-full); background:rgba(0,0,0,.55); color:#fff; letter-spacing:.08em;}
+.pktags{position:absolute; left:6px; right:6px; bottom:6px; z-index:1; display:flex; gap:4px; flex-wrap:wrap;}
+.pktag{font-size:calc(10px * var(--fs)); padding:1px 7px; border-radius:var(--r-full);
+  background:rgba(0,0,0,.55); color:#fff; white-space:nowrap;}
+/* 小助手头像随主题包换装：data-asst-avatar 时助手面板头与首页入口显示主题头像图，
+ * 换成 --asst-avatar（由 rp/theme.js applyPack 写入，仅资产真实入包后非 none）。 */
+[data-asst-avatar] .asst_brand_logo .asst-logo{display:none;}
+[data-asst-avatar] .asst_brand_logo::after{content:""; display:block; width:20px; height:20px; border-radius:50%;
+  background:var(--asst-avatar) center/cover no-repeat; box-shadow:0 0 0 1px var(--line);}
+[data-asst-avatar] .hubassist .hub-ic .asst-logo{display:none;}
+[data-asst-avatar] .hubassist .hub-ic::after{content:""; display:block; width:28px; height:28px; border-radius:50%;
+  background:var(--asst-avatar) center/cover no-repeat; box-shadow:0 0 0 1px var(--line);}
+/* 设置页「小助手跟随主题」开关卡 */
+.asstfollow{display:flex; align-items:center; gap:10px; margin:4px 0 8px;}
+.asstfollow .asstav{width:40px; height:40px; border-radius:50%; object-fit:cover; flex:none;
+  box-shadow:0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.18);}
+.asstfollow-t{font-size:calc(12px * var(--fs)); color:var(--ink-dim); line-height:1.5;}
+.asstfollow-sw{display:flex; align-items:center; gap:8px; font-size:calc(13px * var(--fs));
+  color:var(--ink); cursor:pointer;}
+.asstfollow-sw input{width:auto; accent-color:var(--gold);}
+/* Logo 字效随主题包换装（六件套之⑤，零图片）：data-logo 由 rp/theme.js applyPack 写到 <html>，
+ * 只动顶栏/抽屉标题文字的样式层，不碰布局；非包主题不带 data-logo 即回落默认。 */
+#title, .drawer h3, .asst_brand{min-width:0;}
+[data-logo="nixiao"] #title{color:var(--gold); letter-spacing:.14em;
+  text-shadow:0 0 6px rgba(56,220,227,.55), 0 0 18px rgba(255,107,157,.35);}
+[data-logo="xiuchen"] #title{letter-spacing:.22em;
+  background:linear-gradient(180deg, var(--gold-soft) 8%, var(--gold) 46%, #8a5a32 82%);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; color:var(--gold);
+  filter:drop-shadow(0 1px 0 rgba(0,0,0,.6));}
+[data-logo="tieqiong"] #title{letter-spacing:.3em; font-weight:800; color:var(--gold-soft);
+  text-shadow:0 1px 0 rgba(0,0,0,.65), 0 0 1px rgba(245,203,92,.8);}
+[data-logo="tieqiong"] #title::after{content:"▞"; margin-left:.28em; font-size:.62em; vertical-align:.18em; color:var(--warn);}
+[data-logo="suzhou"] #title{letter-spacing:.06em; font-weight:600; color:var(--ink);
+  text-shadow:none;}
+[data-logo="suzhou"] #title::after{content:""; display:inline-block; width:.34em; height:.34em; margin-left:.3em;
+  border-radius:50%; background:var(--gold); vertical-align:.12em;}
 /* P2 签到日历 */
 .calhead{display:flex; align-items:center; justify-content:space-between; margin:10px 0 6px;}
 .calgrid{display:grid; grid-template-columns:repeat(7,1fr); gap:4px; margin-bottom:4px;}
@@ -1513,7 +1558,11 @@ button.charcard-hit:active{transform:none !important;}
 
 /* --- Talkie 式聊天顶栏: 状态行 + 记忆入口（Top10 #7：字号提至 12px 下限，脑图标与 › 成组对齐） --- */
 .chathead .cstat{font-size:calc(12px * var(--fs)); color:var(--ink-dim); margin-top:1px;
-  display:flex; gap:8px; align-items:center;}
+  display:flex; gap:8px; align-items:center; flex-wrap:nowrap; white-space:nowrap; overflow:hidden;}
+/* 窄屏顶栏：书名可截断，记忆入口整组不折行（曾竖排折行撑高顶栏） */
+.chathead .cstat>span:first-child{min-width:0; overflow:hidden; text-overflow:ellipsis;}
+.chathead .cstat button{flex:none; white-space:nowrap;}
+@media (max-width:400px){ .chathead .cstat>span:first-child{display:none;} }
 .chathead .cstat .mement{color:var(--gold-soft); display:inline-flex; align-items:center; gap:3px;}
 .chathead .cstat .mement .ic{vertical-align:0;}
 .chathead .cstat button{background:none; border:0; color:var(--gold-soft); font-size:calc(12px * var(--fs));

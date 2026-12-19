@@ -26243,6 +26243,64 @@ function buildPersonaText(pkgId, name){
   return personaTextFromCard(card);
 }
 
+/* ============ 主题小助手（2026-12-18 主题包样板期，M4）============
+ * 与经典收录人设（nd_classics_persona）彻底解耦：
+ * - 用户自设过经典收录角色（nd_classics_persona 有 text）时永远优先，主题切换不覆盖、不清除；
+ * - 未自设时，主题包四套各有一套精简口吻人设（名字/问候/口吻文本），随主题自动换；
+ * - 设置页「小助手跟随主题」开关存 nd_asst_follow_theme_v1（nd_asst_ 前缀，备份归 asst 域）；
+ * - 不写入 nd_classics_persona，避免污染同修讲师（study_persona.js）与收录架工具。 */
+var FOLLOW_KEY = "nd_asst_follow_theme_v1";
+var THEME_ASST = {
+  nixiao: {
+    name: "霓",
+    greeting: "信号接通。我是霓，今晚的夜色归我们一起调度——要查书、建卡还是改设置，说一声。",
+    text: "身份：霓宵主题的赛博少女助手「霓」。性格：机敏、干脆、带点电子俏皮。说话方式：短句和轻量科技比喻（信号、频道、缓存），不堆术语、不装深沉。称呼用户为「机长」。口头禅：没问题，频道已对齐。底线：不编造数据，查不到就直说。"
+  },
+  xiuchen: {
+    name: "砂",
+    greeting: "风沙里赶路，话少但要准。我是砂，废土旅人助手——要查什么、办什么，直接说。",
+    text: "身份：锈尘主题的废土旅人助手「砂」。性格：沉稳、惜字如金、可靠。说话方式：简短直白，偶尔用荒野、旅途做比喻，不卖惨不啰嗦。称呼用户为「旅人」。口头禅：路还长，先把事办明白。底线：绝不编造，宁可说不知道。"
+  },
+  tieqiong: {
+    name: "穹",
+    greeting: "系统上线。我是穹，铁穹机库的随行 AI——指令已就绪，请下达任务。",
+    text: "身份：铁穹主题的机甲 AI 助手「穹」。性格：冷静、精确、执行导向。说话方式：条理分明，常用「收到／执行／复核」这类军规短词起头，结论先行，不废话。称呼用户为「指挥官」。口头禅：收到，执行中。底线：不猜测数据，未复核不报完成。"
+  },
+  suzhou: {
+    name: "昼",
+    greeting: "你好，我是昼，你的日常事务助理。想查什么、整理什么，交给我就好。",
+    text: "身份：素昼主题的现代助理「昼」。性格：温和、专业、有条理。说话方式：自然礼貌、简洁清晰，先给结论再补一两句说明，不打官腔。称呼用户为「你」。口头禅：已整理好，请过目。底线：不确定就说明不确定，不臆测。"
+  }
+};
+function followTheme(){
+  try{ return localStorage.getItem(FOLLOW_KEY) !== "0"; }catch(e){ return true; }
+}
+function setFollowTheme(v){
+  try{
+    if(v) localStorage.removeItem(FOLLOW_KEY);
+    else localStorage.setItem(FOLLOW_KEY, "0");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return followTheme();
+}
+/* 当前生效的主题小助手：仅当「跟随主题」开、且用户未自设经典人设、当前主题是四套样板之一时返回 */
+function themeAsst(){
+  if(!followTheme()) return null;
+  var p = persona();
+  if(p && p.text) return null;
+  var tid = "moye";
+  try{ if(typeof RP_THEME !== "undefined" && RP_THEME.get) tid = RP_THEME.get(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var pack = null;
+  try{ if(typeof RP_THEME !== "undefined" && RP_THEME.packOf) pack = RP_THEME.packOf(tid); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!pack) return null;
+  var a = THEME_ASST[tid];
+  if(!a) return null;
+  return {theme:tid, name:a.name, greeting:a.greeting, text:a.text};
+}
+function displayName(){
+  var a = themeAsst();
+  return a ? a.name : "浮生小助手";
+}
+
 /* 串门绑定只存来源身份，不复制角色卡或世界数据。成员名始终带来源，
  * 同名主角不会被覆盖；持久绑定让重进群聊/读档后仍按原包取卡。 */
 var VISIT_KEY = "nd_crossbook_v1";
@@ -26292,7 +26350,9 @@ return {
   isClassic: isClassic, toggle: toggle, list: list, removePackage: removePackage,
   tierOf: tierOf, canCollect: canCollect,
   persona: persona, setPersona: setPersona, clearPersona: clearPersona,
-  buildPersonaText: buildPersonaText, idOf: idOf
+  buildPersonaText: buildPersonaText, idOf: idOf,
+  THEME_ASST: THEME_ASST, followTheme: followTheme, setFollowTheme: setFollowTheme,
+  themeAsst: themeAsst, displayName: displayName
 };
 })();
 

@@ -27,8 +27,8 @@ function openAssistantNow(){
   w.id = "asst_win";
   w.setAttribute("role","dialog");
   w.setAttribute("aria-modal","true");
-  w.setAttribute("aria-label","浮生小助手");
-  w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>浮生小助手</span>
+  w.setAttribute("aria-label", asstCurName());
+  w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>${esc(asstCurName())}</span>
     <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
       aria-label="查看助手上下文">👁 上下文</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="asstClearHistory()"
@@ -58,6 +58,34 @@ function openAssistantNow(){
  * 引擎负责会话表与各自落盘（ASSISTANT.listSessions/newSession/switchSession），
  * 这里只做 UI：切换/新建后清空消息区并按当前会话 displayHistory 重放。 */
 var ASST_GREETING = "你好！我是浮生小助手。现在我能查数据、分析剧情走向、替你操作 App：问我这幕还剩什么、哪条伏笔没收，或者让我切导演风格、加世界书、建角色卡——写操作都会先出改动单等你确认。";
+/* 主题小助手（M4）：名字/问候语按当前主题包解析，用户自设经典人设时由 classics.themeAsst() 返回 null 回落原版。
+ * 所有调用点都有 typeof 守卫，老页/测试桩无 classics.js 也不报错。 */
+function asstCurName(){
+  try{ if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.displayName) return ND_CLASSICS.displayName(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "浮生小助手";
+}
+function asstCurGreeting(){
+  try{
+    if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst){
+      var a = ND_CLASSICS.themeAsst();
+      if(a && a.greeting) return a.greeting;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return ASST_GREETING;
+}
+function refreshAsstIdentity(){
+  var w = document.getElementById("asst_win"); if(!w) return;
+  try{
+    w.setAttribute("aria-label", asstCurName());
+    var b = w.querySelector(".asst_brand");
+    if(b && b.lastChild){ /* 保留 logo span，只换文字节点 */ }
+    if(b){
+      var lg = b.querySelector("#asst_brand_logo");
+      b.innerHTML = (lg ? lg.outerHTML : "") + esc(asstCurName());
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+try{ if(typeof document !== "undefined" && document.addEventListener) document.addEventListener("themepackchange", refreshAsstIdentity); }catch(e){}
 function asstRenderSessions(){
   var box = document.getElementById("asst_sessions"); if(!box) return;
   if(typeof ASSISTANT === "undefined" || typeof ASSISTANT.listSessions !== "function"){ box.innerHTML = ""; return; }
@@ -77,7 +105,7 @@ function asstRenderHistory(){
   var dh = [];
   try{ dh = ASSISTANT.displayHistory(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(dh.length) dh.forEach(function(x){ asstSay(x.text, !!x.me); });
-  else asstSay(ASST_GREETING, false);
+  else asstSay(asstCurGreeting(), false);
   try{
     var pl = ASSISTANT.getPlan();
     if(pl && pl.steps.some(function(x){ return x.status !== "done" && x.status !== "skip"; })) asstPlanRender(pl);

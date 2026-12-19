@@ -218,9 +218,13 @@ function setBgMode(m){
 var CKEY = "nd_custom_themes_v1";
 /* P2 F-W2: 自定义主题里的壁纸 URL 白名单。CKEY 在 localStorage，可被备份恢复/本地篡改写入，
  * 而 themeCardsHTML / effectiveWp 会把这个 url 拼进 CSS url("…")。
- * 只放行：上传图 data:image base64 / 内置图 bg·xxx / https 绝对地址；且一律不许含引号、
- * 右括号、反斜杠、空白与控制字符。非法值在读出时就丢掉（wp 回落 auto），不进 CSS。 */
-var WP_URL_RE = /^(?:data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+|bg\/[A-Za-z0-9._-]+|https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+)$/;
+ * 只放行：上传图 data:image base64 / 内置图 bg·xxx / 主题包图 assets/themes/<id>/<file> /
+ * https 绝对地址；且一律不许含引号、
+ * 右括号、反斜杠、空白与控制字符。非法值在读出时就丢掉（wp 回落 auto），不进 CSS。
+ * 审计修正(2026-12-18)：路径段收紧——禁段首点、连续点、尾点，堵 `bg/../x` 与
+ * `assets/themes/../cfg` 这类一级目录穿越（旧段 `[A-Za-z0-9._-]+` 会放行 `..`）。 */
+var WP_SEG = "(?![._])(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)";
+var WP_URL_RE = new RegExp("^(?:data:image\\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+|bg\\/" + WP_SEG + "|assets\\/themes\\/" + WP_SEG + "\\/" + WP_SEG + "|https:\\\/\\/[A-Za-z0-9._~:\\/?#\\[\\]@!$&*+,;=%-]+)$");
 function safeWpUrl(u){
   if(u == null) return "";
   var s = String(u);
@@ -268,6 +272,77 @@ function removeCustom(id){
   try{ localStorage.setItem(CKEY, JSON.stringify(arr)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return arr;
 }
+/* ============ 主题包六件套（样板期 2026-12-18，视觉以用户拍板预览图为准）============
+ * 每套主题包 = 纹理+组件形态 CSS（懒加载，只载当前主题）+ 专属壁纸 + Logo 字效类 +
+ * 小助手预置（头像/名字/口吻，M4 落内容）。切换主题时 applyPack 统一换装：
+ * - <link id="themepackCss"> 只挂当前主题段、动态注入（pf6 静态 script 门禁不涨）；
+ * - 壁纸走 effectiveWp()（bgMode=custom 时用户自定义图优先，包壁纸不覆盖用户图）；
+ * - data-logo 驱动 Logo 字效（CSS 文字特效 + 小助手 SVG 换色，零图片）；
+ * - wall/avatar 字段只在资产真实入包后登记（M3 已入包：wall.webp/avatar.webp/wall-thumb.webp）。 */
+var PACK_DIR = "assets/themes/";
+var THEME_PACKS = {
+  nixiao:   { logo:"nixiao",   css:PACK_DIR + "nixiao/theme.css",
+              wall:PACK_DIR + "nixiao/wall.webp", thumb:PACK_DIR + "nixiao/wall-thumb.webp",
+              avatar:PACK_DIR + "nixiao/avatar.webp" },
+  xiuchen:  { logo:"xiuchen",  css:PACK_DIR + "xiuchen/theme.css",
+              wall:PACK_DIR + "xiuchen/wall.webp", thumb:PACK_DIR + "xiuchen/wall-thumb.webp",
+              avatar:PACK_DIR + "xiuchen/avatar.webp" },
+  tieqiong: { logo:"tieqiong", css:PACK_DIR + "tieqiong/theme.css",
+              wall:PACK_DIR + "tieqiong/wall.webp", thumb:PACK_DIR + "tieqiong/wall-thumb.webp",
+              avatar:PACK_DIR + "tieqiong/avatar.webp" },
+  suzhou:   { logo:"suzhou",   css:PACK_DIR + "suzhou/theme.css",
+              wall:PACK_DIR + "suzhou/wall.webp", thumb:PACK_DIR + "suzhou/wall-thumb.webp",
+              avatar:PACK_DIR + "suzhou/avatar.webp" }
+};
+function packOf(id){
+  var d = def(id == null ? get() : id);
+  return (!d.custom && THEME_PACKS[d.id]) ? THEME_PACKS[d.id] : null;
+}
+function ensurePackCss(href){
+  var el = document.getElementById("themepackCss");
+  if(el && el.getAttribute("href") === href) return;
+  if(!el){
+    el = document.createElement("link");
+    el.id = "themepackCss"; el.rel = "stylesheet";
+  }
+  el.setAttribute("href", href);
+  if(!el.parentNode){
+    var h = document.head || document.getElementsByTagName("head")[0];
+    if(h && h.appendChild) h.appendChild(el);
+  }
+}
+function removePackCss(){
+  var el = document.getElementById("themepackCss");
+  if(el && el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el);
+}
+/* 换装：data-pack/data-logo 属性 + 包级 CSS 变量 + 懒加载当前主题段；广播 themepackchange */
+function applyPack(d){
+  var root = document.documentElement;
+  var p = (!d.custom && THEME_PACKS[d.id]) ? THEME_PACKS[d.id] : null;
+  if(p){
+    root.setAttribute("data-pack", d.id);
+    if(p.logo) root.setAttribute("data-logo", p.logo); else root.removeAttribute("data-logo");
+    root.style.setProperty("--pack-wall", p.wall ? ("url(\"" + p.wall + "\")") : "none");
+    if(p.avatar){
+      root.style.setProperty("--asst-avatar", "url(\"" + p.avatar + "\")");
+      root.setAttribute("data-asst-avatar", d.id);
+    } else {
+      root.style.setProperty("--asst-avatar", "none");
+      root.removeAttribute("data-asst-avatar");
+    }
+    ensurePackCss(p.css);
+  } else {
+    /* 自定义主题 / 非包主题：整包摘除，不残留上一套的形态 */
+    root.removeAttribute("data-pack");
+    root.removeAttribute("data-logo");
+    root.removeAttribute("data-asst-avatar");
+    root.style.setProperty("--pack-wall", "none");
+    root.style.setProperty("--asst-avatar", "none");
+    removePackCss();
+  }
+  try{ if(document.dispatchEvent) document.dispatchEvent(new Event("themepackchange")); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return p ? d.id : "";
+}
 function get(){
   try{
     var id = localStorage.getItem(KEY);
@@ -287,11 +362,14 @@ function def(id, _depth){
   }
   return THEMES[0];
 }
-/* 当前实际生效的壁纸规格：自定义主题用自己的；内置主题看背景来源 */
+/* 当前实际生效的壁纸规格：自定义主题用自己的；内置主题看背景来源；
+ * 主题包壁纸（kind:image）优先于主题默认渐变，用户自定义图（bgMode=custom）仍最优先 */
 function effectiveWp(){
   var d = def(get());
   if(d.custom) return d.wp || {kind:"auto"};
   if(getBgMode() === "custom") return {kind:"upload"};
+  var p = THEME_PACKS[d.id];
+  if(p && p.wall) return {kind:"image", url:p.wall, pack:true};
   return d.wp || {kind:"auto"};
 }
 function apply(id, keepBg){
@@ -305,6 +383,7 @@ function apply(id, keepBg){
   root.style.setProperty("--muted-on-card", vars["--ink-dim"]);
   root.style.setProperty("--ink-on-accent", vars["--on-gold"]);
   root.style.setProperty("--ink-on-image", "var(--hero-ink)");
+  try{ applyPack(d); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 原生部件跟随主题: color-scheme 让滚动条/表单控件按明暗渲染,
    * theme-color 让系统顶栏与页面底色一致; 明暗按 --bg 亮度判定。 */
   try{
@@ -319,7 +398,8 @@ function apply(id, keepBg){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.setItem(KEY, id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(d.custom){ if(d.font){ try{ applyFont(d.font); }catch(e){ console.warn('[fusheng]', e && e.message || e); } } }
-  else if(!keepBg) setBgMode("theme"); /* 用户主动切内置主题 = 壁纸跟随主题；init 回放不重置来源 */
+  /* 2026-12-18 主题包：切主题不覆盖用户已选的「自定义壁纸」来源（bgMode=custom 保持），
+   * 只有用户在全局壁纸编辑器里显式点「跟随主题」才切回 theme。 */
   return id;
 }
 /* ============ 字体组（内置开源字体，@font-face 在 style.css） ============
@@ -370,7 +450,8 @@ return {THEMES: THEMES, get: get, def: def, apply: apply, init: init,
         getBgMode: getBgMode, setBgMode: setBgMode, effectiveWp: effectiveWp,
         listCustom: listCustom, saveCustom: saveCustom, removeCustom: removeCustom,
         safeWpUrl: safeWpUrl, sanitizeWp: sanitizeWp,
-        FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont};
+        FONTSETS: FONTSETS, getFont: getFont, fontDef: fontDef, applyFont: applyFont,
+        THEME_PACKS: THEME_PACKS, packOf: packOf, applyPack: applyPack};
 })();
 
 /* 2026-12-09 修复：RP_TSHADOW / RP_MSGSTYLE 原误置于 RP_THEME 的 IIFE 内部，

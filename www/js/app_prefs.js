@@ -55,9 +55,22 @@ function themeCardsHTML(){
 try{
 if(typeof RP_THEME === "undefined") return "";
 const cur = RP_THEME.get();
+/* 主题包六件套（2026-12-18）：包主题的卡片带壁纸缩略 + 六件套标记，入口可见。
+ * 缩略图资产没入包（生图失败/未生成）时 onerror 隐藏，退回主题渐变底，不破卡。 */
+const packPrev = t=>{
+  const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[t.id];
+  if(!pk) return "";
+  const g = t.wp && t.wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[t.wp.id] : null;
+  const asst = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.THEME_ASST) ? ND_CLASSICS.THEME_ASST[t.id] : null;
+  return `<div class="packprev" style="background:${g ? esc(g.css) : "var(--bg2)"}">`
+    + `<img src="assets/themes/${esc(t.id)}/wall-thumb.webp" alt="" width="160" height="240" loading="lazy" decoding="async" onerror="this.style.display='none'">`
+    + `<span class="pkbadge">主题包</span>`
+    + `<span class="pktags"><span class="pktag">纹理</span><span class="pktag">壁纸</span><span class="pktag">Logo</span><span class="pktag">${asst ? "助手·" + esc(asst.name) : "助手"}</span></span></div>`;
+};
 const card = t=>`
 <div class="themecard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')">
 <div class="dots"><span class="dot" style="background:${t.vars["--bg"]}"></span><span class="dot" style="background:${t.vars["--gold"]}"></span><span class="dot" style="background:${t.vars["--ink"]}"></span></div>
+${packPrev(t)}
 <div class="tname">${esc(t.name)}</div><div class="tdesc">${esc(t.desc)}</div></div>`;
 const dark = RP_THEME.THEMES.filter(t=>!t.light), light = RP_THEME.THEMES.filter(t=>t.light);
 let h = `<div class="themesub">夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
@@ -79,6 +92,36 @@ h += `<div class="btnrow" style="margin-top:10px"><button class="btn ghost" oncl
 return h;
 }catch(e){ return ""; }
 }
+/* ============ 主题小助手开关（M4，2026-12-18）============
+ * 「小助手跟随主题」：开=未自设经典人设时随主题包换名字/口吻/头像；关=固定原版浮生小助手。
+ * 用户自设经典收录人设（nd_classics_persona 有值）时永远优先，本开关不覆盖不清除。 */
+function asstFollowHTML(){
+  try{
+    if(typeof ND_CLASSICS === "undefined" || !ND_CLASSICS.followTheme) return "";
+    const follow = ND_CLASSICS.followTheme();
+    const p = ND_CLASSICS.persona ? ND_CLASSICS.persona() : null;
+    const hasCustom = !!(p && p.text);
+    const cur = RP_THEME.get();
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[cur];
+    const ta = (!hasCustom && follow && pk && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+    const av = ta ? `<img class="asstav" src="assets/themes/${esc(ta.theme)}/avatar.webp" alt="" width="40" height="40" loading="lazy" decoding="async" onerror="this.style.display='none'">` : "";
+    let status;
+    if(hasCustom) status = `已自设小助手人设「${esc(p.name || "")}」——切换主题不会覆盖；清除该人设后本开关才生效。`;
+    else if(ta) status = `当前跟随主题：<b>${esc(ta.name)}</b>（${esc((RP_THEME.def(cur) || {}).name || cur)}主题助手）`;
+    else status = follow ? "当前：跟随主题（当前主题无预置主题助手，使用原版浮生小助手）" : "当前：固定原版浮生小助手";
+    return `<div class="asstfollow">${av}<div class="asstfollow-t">${status}</div></div>`
+      + `<label class="asstfollow-sw"><input type="checkbox" ${follow ? "checked" : ""} onchange="setAsstFollowThemeUI(this.checked)"> 小助手跟随主题（换主题时自动换形象与口吻）</label>`;
+  }catch(e){ return ""; }
+}
+window.setAsstFollowThemeUI = (v)=>{
+  try{ if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.setFollowTheme) ND_CLASSICS.setFollowTheme(!!v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const b = document.getElementById("asstfollowbox");
+  if(b) b.innerHTML = asstFollowHTML();
+  const tb = document.getElementById("themecardsbox");
+  if(tb) tb.innerHTML = themeCardsHTML();
+  try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){}
+};
+
 /* 保存当前外观为自定义主题：快照 = 基底色板 + 当前生效壁纸 + 当前字体组 */
 window.saveCustomThemeUI = async ()=>{
 try{
