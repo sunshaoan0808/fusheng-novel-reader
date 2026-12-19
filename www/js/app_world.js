@@ -392,8 +392,11 @@ function worldWarmWorld(runId){
   if(!runId || __worldWarmed[runId] || typeof loadWorldcard !== "function") return;
   try{ if(typeof getWorldcard === "function" && getWorldcard(runId)) return; }catch(e){ /* 继续加载 */ }
   __worldWarmed[runId] = 1;
-  var p = null;
-  try{ p = loadWorldcard(runId); }catch(e){ p = null; }
+  var p = null, failed = false;
+  try{ p = loadWorldcard(runId); }catch(e){ failed = true; console.warn("[fusheng]", e && e.message || e); }
+  /* P5：加载失败（同步抛错/promise 拒绝）不烧掉「本会话不再试」的名额，
+   * 下次进「世界」段重拉；成功（含同步无卡返回）仍只拉一次，不制造循环风暴。 */
+  if(failed){ __worldWarmed[runId] = 0; return; }
   if(!p || typeof p.then !== "function") return;
   p.then(function(){
     try{
@@ -401,7 +404,7 @@ function worldWarmWorld(runId){
       if(!document.getElementById("whroot")) return;
       view.innerHTML = worldHomeHTML();
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
-  }).catch(function(e){ console.warn("[fusheng]", e && e.message || e); });
+  }).catch(function(e){ __worldWarmed[runId] = 0; console.warn("[fusheng]", e && e.message || e); });
 }
 
 /* 世界房间：0 剧情 / 1 同修 / 2 群聊 / 3 日记。单独一个入口，避免把动态 handler 拼进属性。 */
