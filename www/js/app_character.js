@@ -215,10 +215,15 @@ window.chatWithOpening = async (runId, name, idx)=>{
       return;
     }
   }
-  try{
-    saveHist(k, []);
-    window.__pendingOpening = idx;
-  }catch(e){ window.__pendingOpening = idx; }
+  /* 打磨#3(P1-4 同族漏洞): 清史写失败不能再静默继续——旧历史还在、
+     pendingOpening 已置, 带着新开场进旧剧情就是状态不一致。失败即中止并提示。 */
+  try{ saveHist(k, []); }
+  catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    uiMessage("聊天记录写入失败", "已取消换开场，避免当前对话与开场选择错位。请清理存档后重试。");
+    return;
+  }
+  window.__pendingOpening = idx;
   startChat(runId, name);
 };
 /* P1 开场选择器半屏：列出开场 + 随机开场 */

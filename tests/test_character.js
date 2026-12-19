@@ -61,6 +61,7 @@ function makeSandbox(){
     __scrollKeepBegin: (k) => { rec.renders.push(k); return null; },
     __scrollKeepEnd: () => {},
     uiMessage: (a, b) => { rec.uiMessages.push(a); },
+    openAnimated: () => {}, closeAnimated: () => {},
     uiConfirm: async () => true,
     startChat: (r, n) => { rec.startChat.push([r, n]); },
     chatKey: (r, n) => `nd_chat_${r}_${n}`,
