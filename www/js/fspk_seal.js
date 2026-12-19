@@ -496,7 +496,9 @@ async function syncRun(runId){
 /* 剧情推进入口包一层：进入第 n 幕前先解锁 2..n 幕（异步解密后再走原 plotlineStart） */
 var _hooked = false;
 function attachHooks(){
-  if(_hooked || typeof window === "undefined") return;
+  if(typeof window === "undefined") return;
+  if(typeof window.plotlineStart !== "function" || window.__fspkPlotlineWrapped) return;
+  if(_hooked) return;
   _hooked = true;
   if(typeof window.plotlineStart === "function" && !window.__fspkPlotlineWrapped){
     var orig = window.plotlineStart;

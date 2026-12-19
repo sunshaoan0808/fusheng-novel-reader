@@ -305,7 +305,25 @@ function mkMultiAct(over){
   await expectErr("seal_base 不符 → 解锁失败", "E_SEAL_DECRYPT", () => SEAL.unlockAct(runId, 2));
   SEAL.unregister(runId);
 
+  /* attachHooks 可在入口函数稍后出现时重试绑定 */
+  const savedPlotlineStart = global.window.plotlineStart;
+  const savedPlotlineWrapped = global.window.__fspkPlotlineWrapped;
+  delete global.window.plotlineStart;
+  delete global.window.__fspkPlotlineWrapped;
+  SEAL.attachHooks();
+  let hookCalls = 0;
+  global.window.plotlineStart = () => { hookCalls++; };
+  SEAL.attachHooks();
+  t("plotlineStart 后出现时可补绑", global.window.__fspkPlotlineWrapped === true);
+  global.window.plotlineStart("builtin", "stage-00");
+  eq("补绑后的 plotlineStart 可调用", hookCalls, 1);
+  if(savedPlotlineStart === undefined) delete global.window.plotlineStart;
+  else global.window.plotlineStart = savedPlotlineStart;
+  if(savedPlotlineWrapped === undefined) delete global.window.__fspkPlotlineWrapped;
+  else global.window.__fspkPlotlineWrapped = savedPlotlineWrapped;
+
   /* ============ 8. 不落盘明文：源码静态检查 ============ */
+
   const src = fs.readFileSync(path.join(__dirname, "../www/js/fspk_seal.js"), "utf8");
   t("封存模块不写 localStorage", !/localStorage\.(setItem|removeItem)/.test(src));
   t("封存模块不写 NDFILE/IDB", !/NDFILE|indexedDB/.test(src));
