@@ -183,5 +183,21 @@ const run = code => vm.runInContext(code, ctx);
   t("越档字号归一为 1 后落盘", store["nd_font_scale"] === "1" && document.documentElement.style._p["--fs"] === "1", store["nd_font_scale"]);
 }
 
+/* ---------- 7. 字体预览观察器：重复绑定先断开旧观察器 ---------- */
+{
+  const ios = [];
+  ctx.IntersectionObserver = class {
+    constructor(cb){ this.cb = cb; this.disconnected = 0; ios.push(this); }
+    observe(){} unobserve(){} disconnect(){ this.disconnected++; }
+  };
+  const host = mkEl();
+  const nodes = [{ getAttribute: () => "serif", removeAttribute(){}, style: {} }];
+  host.querySelectorAll = () => nodes;
+  ctx.__fontHost = host;
+  run("observeFontPreviews(__fontHost); observeFontPreviews(__fontHost);");
+  t("字体预览重建时断开旧 IntersectionObserver", ios.length === 2 && ios[0].disconnected >= 1, ios.map(x => x.disconnected).join(","));
+  delete ctx.IntersectionObserver;
+}
+
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

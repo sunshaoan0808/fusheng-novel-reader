@@ -243,6 +243,8 @@ function observeFontPreviews(root){
 try{
 const host = root || document.getElementById("fontcardsbox");
 if(!host || !host.querySelectorAll) return;
+/* 字体区重绘会换掉所有节点：先断开上一轮观察器，避免旧 observer 一直持有 detach 节点 */
+if(host.__fontIO){ try{ host.__fontIO.disconnect(); }catch(e){} host.__fontIO = null; }
 const nodes = host.querySelectorAll(".fprev[data-font-family]");
 if(!nodes.length) return;
 const reveal = (el)=>{
@@ -258,6 +260,7 @@ if(typeof IntersectionObserver === "function"){
       }
     }
   }, { rootMargin: "120px 0px" });
+  host.__fontIO = io;
   for(let i = 0; i < nodes.length; i++) io.observe(nodes[i]);
 }else{
   for(let i = 0; i < nodes.length; i++) reveal(nodes[i]);
