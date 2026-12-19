@@ -1,4 +1,4 @@
-/* RP_PCOMMENTS 接线回归：index/顺序/200 门禁（含 +rp/points.js）、prompt 注入与关闭零变化、chat 四路径静态与 helper VM、
+/* RP_PCOMMENTS 接线回归：index/顺序/202 门禁（含 +rp/points.js / +rp/theater_light.js）、prompt 注入与关闭零变化、chat 四路径静态与 helper VM、
  * app_prefs 渲染挂载、app_pcomments DOM/面板/XSS/主题、app_character 面板、XSS 基线不增长。 */
 "use strict";
 const assert = require("assert");
@@ -43,8 +43,8 @@ function extractBetween(src, startNeedle, endNeedle){
 
 /* ================= 1. index 与分段 ================= */
 const scriptSrcs = [...indexSrc.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-t("index 静态脚本数为 200 且全部本地（无远程 script；+rp/points.js）", () => {
-  assert.strictEqual(scriptSrcs.length, 200);
+t("index 静态脚本数为 202 且全部本地（无远程 script；+rp/points.js / +rp/theater_light.js）", () => {
+  assert.strictEqual(scriptSrcs.length, 202);
   assert.ok(scriptSrcs.every(s => !/^(?:https?:)?\/\//i.test(s)));
 });
 t("rp/pcomments.js 位于 rp/bgm_auto.js 之后、rp/fileio.js 之前", () => {
@@ -53,13 +53,14 @@ t("rp/pcomments.js 位于 rp/bgm_auto.js 之后、rp/fileio.js 之前", () => {
   assert.strictEqual(i, scriptSrcs.indexOf("rp/bgm_auto.js") + 1);
   assert.strictEqual(scriptSrcs.indexOf("rp/fileio.js"), i + 1);
 });
-t("js/app_pcomments.js 为分段 34 且紧接 app_theater_face / 紧挨 app.js 之前", () => {
+t("js/app_pcomments.js 为分段 34 且紧接 app_theater_face / 后接 app_theater_light 与 app.js", () => {
   const i = scriptSrcs.indexOf("js/app_pcomments.js");
   assert.strictEqual(i, scriptSrcs.indexOf("js/app_theater_face.js") + 1);
-  assert.strictEqual(scriptSrcs.indexOf("app.js"), i + 1);
+  assert.strictEqual(scriptSrcs.indexOf("js/app_theater_light.js"), i + 1);
+  assert.strictEqual(scriptSrcs.indexOf("app.js"), i + 2);
   const allApp = scriptSrcs.filter(s => /^js\/app_[a-z_]+\.js$/.test(s));
-  assert.strictEqual(allApp.length, 34);
-  assert.strictEqual(allApp[allApp.length - 1], "js/app_pcomments.js");
+  assert.strictEqual(allApp.length, 35);
+  assert.strictEqual(allApp[allApp.length - 1], "js/app_theater_light.js");
 });
 t("app_pcomments.js 文件头注明 app 分段 34，INDEX.md 有分段表条目", () => {
   assert.ok(appPcSrc.startsWith("/* 浮生 · app 分段 34："));
@@ -71,8 +72,8 @@ t("index 注释/门禁说明包含 RP_PCOMMENTS（+rp/pcomments.js +js/app_pcomm
   assert.ok(indexSrc.includes("RP_PCOMMENTS"));
   const p1 = read("tests/test_p1_media.js");
   const pf6 = read("tests/test_pf6_lazy_groups.js");
-  assert.ok(p1.includes("<= 200") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
-  assert.ok(pf6.includes("<= 200") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
+  assert.ok(p1.includes("<= 202") && p1.includes("+rp/pcomments.js") && p1.includes("+js/app_pcomments.js"));
+  assert.ok(pf6.includes("<= 202") && pf6.includes("+rp/pcomments.js") && pf6.includes("+js/app_pcomments.js"));
 });
 
 /* ================= 2. prompt VM：开启注入 / 关闭逐字不变 ================= */
