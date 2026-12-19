@@ -214,6 +214,194 @@ var patch = null;
 try { patch = JSON.parse(last[1]);} catch(e){ patch = null;}
 return {clean: clean, patch: patch};
 }
+/* ================= 原著线 P1-c：改命分支接线 ================= */
+/* 导演档 -> plotrun.branch.mode 映射（旧会话无 directorMode 按默认改命档 rewrite） */
+function travDirectorMode(trav){
+  return (trav && trav.directorMode === "canon") ? "canon" : "rewrite";
+}
+/* 同步分支状态到 plotrun state 并落盘；RP_PLOTBRANCH 未加载时零变化 */
+function syncPlotBranch(trav){
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+  if(typeof RP_PLOTRUN === "undefined" || typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTRUN || !RP_PLOTBRANCH) return null;
+  try{
+    var mode = travDirectorMode(trav);
+    if(typeof RP_PLOTRUN.syncBranch === "function"){
+      var st = RP_PLOTRUN.syncBranch(trav.plotrunId, mode);
+      if(st && st.branch) return st;
+    }
+    var st2 = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st2) return null;
+    var ensured = RP_PLOTBRANCH.ensureState(st2);
+    var next = RP_PLOTBRANCH.setMode(ensured, mode);
+    var oldJ = st2.branch ? JSON.stringify(st2.branch) : "";
+    if(!st2.branch || oldJ !== JSON.stringify(next.branch)){
+      st2.branch = next.branch;
+      if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st2);
+    }
+    return st2;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+/* 取原著事件数组（directorDefinitions[0].events 优先，兼容旧卡 nodes） */
+function plotEventsFor(x){
+  var runId = "";
+  try{
+    if(typeof x === "string") runId = x;
+    else if(x && typeof x === "object") runId = x.runId || x.worldId || "";
+  }catch(e){ runId = ""; }
+  if(!runId) return [];
+  var wc = null;
+  try{ if(typeof getWorldcard === "function") wc = getWorldcard(runId); }catch(e){}
+  if(!wc){
+    try{ if(typeof window !== "undefined" && window && window["__WORLDCARD_" + runId]) wc = window["__WORLDCARD_" + runId]; }catch(e){}
+  }
+  var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+  if(dd){
+    if(Array.isArray(dd.events) && dd.events.length) return dd.events;
+    if(Array.isArray(dd.nodes)) return dd.nodes;
+  }
+  try{
+    if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allNodes === "function")
+      return RP_PLOTRUN.allNodes(runId) || [];
+  }catch(e){}
+  return [];
+}
+function isBranchStateActive(b){
+  return !!(b && (b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length)));
+}
+function branchPromptFor(trav){
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return "";
+  if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH) return "";
+  var st = syncPlotBranch(trav);
+  if(!st || !st.branch) return "";
+  var active = isBranchStateActive(st.branch);
+  var events = plotEventsFor(st);
+  var p = "";
+  try{
+    p = RP_PLOTBRANCH.buildBranchPrompt(st, {maxLen: 1200, events: events, modeHint: !active});
+  }catch(e){ p = ""; }
+  if(!p) return "";
+  if(!active){
+    p += "\n【断点标注】若本轮发生不可逆的关键改写（关键角色死亡/失踪、关键事件被阻止、关键物被毁），正文后另起一行输出隐藏块：<!-- <plbranch>{\"breaks\":[{\"kind\":\"actor_dead\",\"refId\":\"角色或事件id\",\"label\":\"简述\",\"eventIds\":[\"事件id\"]}]}</plbranch> -->；用户看不到该块，正文不要解释。";
+  } else {
+    p += "\n【断点标注】若再有新的不可逆改写，同样在正文后输出 <!-- <plbranch>{\"breaks\":[...]}</plbranch> --> 隐藏块。";
+  }
+  return p;
+}
+/* 解析/剥离隐藏断点块：<!-- <plbranch>{...}</plbranch> --> 或裸 <plbranch>...</plbranch>
+ * 无块时 text 原样返回（零变化）；坏 JSON/未知字段丢弃不抛。 */
+function extractPlotBranchBlock(text){
+  var src = (text == null) ? "" : String(text);
+  var found = false, breaks = [], errors = [];
+  var re = /<!--\s*<plbranch>([\s\S]*?)<\/plbranch>\s*-->|<plbranch>([\s\S]*?)<\/plbranch>/gi;
+  var clean = src.replace(re, function(m, a, b){
+    found = true;
+    var body = (a != null ? a : (b != null ? b : ""));
+    var obj = null;
+    try{ obj = JSON.parse(body); }catch(e){ errors.push("bad json"); return ""; }
+    var raw = null;
+    if(Array.isArray(obj)) raw = obj;
+    else if(obj && typeof obj === "object" && Array.isArray(obj.breaks)) raw = obj.breaks;
+    else if(obj && typeof obj === "object" && obj.breaks && typeof obj.breaks === "object" && !Array.isArray(obj.breaks)) raw = [obj.breaks];
+    else if(obj && typeof obj === "object" && obj.kind && obj.refId) raw = [obj];
+    if(raw){
+      for(var i = 0; i < raw.length && i < 100; i++){
+        if(raw[i] && typeof raw[i] === "object" && !Array.isArray(raw[i])) breaks.push(raw[i]);
+      }
+    } else {
+      errors.push("bad shape");
+    }
+    return "";
+  });
+  if(found){
+    clean = clean.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+  } else {
+    clean = src;
+  }
+  return {found: found, clean: clean, breaks: breaks, errors: errors};
+}
+function resolveTravRef(travRef){
+  if(!travRef) return null;
+  if(typeof travRef === "string") return get(travRef);
+  if(typeof travRef === "object") return travRef;
+  return null;
+}
+/* 记录断点 + 依赖失效传播 + 持久化。原著档拒绝（不静默改档），需先显式切改命档。 */
+function recordBranchBreak(travRef, payload){
+  var trav = resolveTravRef(travRef);
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId)
+    return {ok:false, reason:"not_plotline", errors:["非原著线会话"], state:null, branch:null, branchBecameActive:false};
+  if(typeof RP_PLOTRUN === "undefined" || typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTRUN || !RP_PLOTBRANCH)
+    return {ok:false, reason:"unavailable", errors:["分支模块未就绪"], state:null, branch:null, branchBecameActive:false};
+  try{
+    var st = syncPlotBranch(trav);
+    if(!st) return {ok:false, reason:"no_state", errors:["剧情进度不存在"], state:null, branch:null, branchBecameActive:false};
+    var b0 = st.branch || RP_PLOTBRANCH.ensureState(st).branch;
+    var wasActive = isBranchStateActive(b0);
+    if(b0 && b0.mode === "canon" && !wasActive){
+      return {ok:false, reason:"canon_forbidden",
+        message:"当前为原著档：关键锚点受保护；记录改写需先切换到改命档（不会自动改档）。",
+        errors:["原著档不允许记录关键断点，请先切换到改命档"],
+        state:st, branch:b0, branchBecameActive:false};
+    }
+    var list = Array.isArray(payload) ? payload : [payload];
+    var cur = st, errs = [], applied = 0, dup = 0;
+    for(var i = 0; i < list.length; i++){
+      var r = RP_PLOTBRANCH.recordBreak(cur, list[i]);
+      if(r && r.ok){
+        cur = r.state;
+        if(r.duplicate) dup++; else applied++;
+      } else {
+        errs = errs.concat((r && r.errors) || ["无效断点"]);
+      }
+    }
+    if(applied > 0 || dup > 0){
+      var events = plotEventsFor(cur);
+      cur = RP_PLOTBRANCH.propagateInvalidation(cur, events);
+      st.branch = cur.branch;
+      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    } else if(!errs.length){
+      errs.push("没有可记录的断点");
+    }
+    var b1 = st.branch;
+    var afterActive = isBranchStateActive(b1);
+    return {ok: applied > 0 || dup > 0, reason: (applied > 0 || dup > 0) ? "" : "invalid",
+      errors: errs, recorded: applied, duplicates: dup,
+      state: st, branch: b1, branchBecameActive: !wasActive && afterActive};
+  }catch(e){
+    return {ok:false, reason:"error", errors:[String(e && e.message || e)], state:null, branch:null, branchBecameActive:false};
+  }
+}
+function plotBranchNoticeText(state){
+  try{
+    if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH)
+      return "原著在此分岔：后续按当前世界状态与人物目标推进。";
+    var sum = RP_PLOTBRANCH.branchSummary(state);
+    var who = (sum && sum.broken && sum.broken.length) ? sum.broken.join("、") : "关键因果";
+    return "原著在此分岔：" + who + "的因果已断，后续按当前世界状态与人物目标推进；原著后续事件不再自动发生。";
+  }catch(e){ return "原著在此分岔：后续按当前世界状态与人物目标推进。"; }
+}
+function applyPlotBranchReply(replyText, travRef){
+  var ex = extractPlotBranchBlock(replyText);
+  if(!ex.found){
+    return {ok:true, found:false, text:(replyText == null ? "" : String(replyText)), breaks:[],
+      recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false};
+  }
+  var out = {ok:true, found:true, text:ex.clean, breaks:ex.breaks, parseErrors:ex.errors,
+    recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false};
+  if(!ex.breaks.length) return out;
+  var rec = recordBranchBreak(travRef, ex.breaks);
+  out.ok = !!rec.ok;
+  out.reason = rec.reason || "";
+  out.errors = rec.errors || [];
+  out.recorded = rec.recorded || 0;
+  out.duplicates = rec.duplicates || 0;
+  out.state = rec.state || null;
+  out.branch = rec.branch || null;
+  out.branchBecameActive = !!rec.branchBecameActive;
+  if(rec.message) out.message = rec.message;
+  return out;
+}
+
 /* 穿越 ws favor 收编（一二期遗留，2026-12-02）：<ws> 里的 favor 此前是
  * 绝对值直写、绕过裁定层。现与单聊同规：模型给的是提议绝对值，转增量后
  * 过 RP_ADJUDICATE 文本通道（±5 封顶/阶段门/待释放账），裁定值才落账。
@@ -878,12 +1066,14 @@ hUsed += mt;
 }
 return {hist: hist, hUsed: hUsed, hDropped: hDropped};
 }
-function travPost(){
+function travPost(extra){
 var post = postInstructions(trav);
 /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义) */
 if(tcard && tcard.postHistoryInstructions) post += "\n" + String(tcard.postHistoryInstructions).trim();
+if(extra) post += "\n\n" + extra;
 return post;
 }
+var branchTxt = branchPromptFor(trav);
 
 if(stP){
 /* ---- ST 预设组装 ---- */
@@ -939,7 +1129,7 @@ pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 var hr = takeHistory(ctx.history || [], avail - pUsed);
 parts.history = hr.hist;
 var pmsgs = RP_PRESET.assemble({prompts: pList}, parts);
-pmsgs.push({role: "system", content: travPost()});
+pmsgs.push({role: "system", content: travPost(branchTxt)});
 return {
 messages: pmsgs,
 stats: {maxCtx: maxCtx, avail: avail, sysTokens: pUsed, histTokens: hr.hUsed,
@@ -956,7 +1146,7 @@ if(used + t > avail) return;
 sysParts.push(sg.text); used += t;
 });
 var hr2 = takeHistory(ctx.history || [], avail - used);
-var post2 = travPost();
+var post2 = travPost(branchTxt);
 var messages = [{role: "system", content: sysParts.join("\n\n")}];
 for(var k = 0; k < hr2.hist.length; k++) messages.push(hr2.hist[k]);
 messages.push({role: "system", content: post2});
@@ -1095,6 +1285,11 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 "（开场由 AI 生成会更精彩：去「我的 · 设置」设置好模型后重开即可）";
 }
 
+try{
+  if(typeof window !== "undefined" && window)
+    window.__plotBranchApplyFromReply = function(replyText, travId){ return applyPlotBranchReply(replyText, travId); };
+}catch(e){}
+
 return {
 MODES: MODES, VALID_MODES: VALID_MODES, playerNameOf: playerNameOf, modeLabel: modeLabel,
 newSession: newSession, get: get, save: save, del: del, recent: recent, recentIds: recentIds,
@@ -1109,5 +1304,10 @@ travCard: function(trav){ return soulCard(trav); },
 genOpening: genOpening, offlineOpening: offlineOpening,
 sourceFactPack: sourceFactPack, worldPhaseBlock: worldPhaseBlock,
 hasPlayerAction: hasPlayerAction, soulSplitCheck: soulSplitCheck, sanitizePlotlineOpening: sanitizePlotlineOpening,
+/* P1-c 分支接线 */
+travDirectorMode: travDirectorMode, syncPlotBranch: syncPlotBranch, plotEventsFor: plotEventsFor,
+branchPromptFor: branchPromptFor, extractPlotBranchBlock: extractPlotBranchBlock,
+recordBranchBreak: recordBranchBreak, applyPlotBranchReply: applyPlotBranchReply,
+plotBranchNoticeText: plotBranchNoticeText,
 };
 })();

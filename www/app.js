@@ -2403,6 +2403,7 @@ function travBegin(sess){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(sess && sess.mode === "plotline" && typeof RP_TRAVERSE.syncPlotBranch === "function") RP_TRAVERSE.syncPlotBranch(sess); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   setNav("chat");
 }
 async function showTraverseChat(cfg){
@@ -2413,7 +2414,8 @@ async function showTraverseChat(cfg){
   if(!trav){ setNav("traverse"); return; }
   const _comps0 = (typeof RP_TRAVERSE2!=="undefined")? RP_TRAVERSE2.getCompanions(trav.id):[];
   const modeName = _comps0.length? "组团穿越" : RP_TRAVERSE.modeLabel(trav);
-  const _plotHud = (trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "";
+  const _plotHud = ((trav.plotrunId && typeof RP_PLOTRUN!=="undefined") ? RP_PLOTRUN.hudHTML(RP_PLOTRUN.load(trav.plotrunId)) : "")
+    + ((typeof plotlineBranchHeaderHTML === "function") ? plotlineBranchHeaderHTML(trav) : "");
   const title = travPlayerName();
   await warmFonts(); /* 先把字体等回来再画历史，避免整页换字重排闪烁 */ if(__navGone()) return;
   await warmWallpaper(); await warmGlobalWall(); await warmChatMedia(); /* 先读用户壁纸与本聊天图片，避免连环 pop-in */ if(__navGone()){ try{ if(NAV !== "chat") document.body.classList.remove("chatmode"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
@@ -2439,12 +2441,14 @@ async function showTraverseChat(cfg){
   <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);travWsEditor()"><span class="dtile-ic" aria-hidden="true">${icon("scroll",20)}</span><span class="dtile-lb">世界状态</span></button><button class="dtile" onclick="toggleDrawer(false);travIdentityView()"><span class="dtile-ic" aria-hidden="true">${icon("user",20)}</span><span class="dtile-lb">我的身份</span></button><button class="dtile" onclick="toggleDrawer(false);travPartyView()"><span class="dtile-ic" aria-hidden="true">${icon("users",20)}</span><span class="dtile-lb">队伍</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button></div>
   <h3>穿越</h3>
   <div id="chat_model_slot"></div>
+  <div id="plBranchDrawerSlot"></div>
   <button class="ditem" onclick="toggleDrawer(false);travRegexEditor()">${icon("type")} 正则替换</button>
   <button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
   <button class="ditem" onclick="toggleDrawer(false);showSystem()">${icon("settings")} prompt 预览</button>
   <button class="ditem" onclick="toggleDrawer(false);exportChat()">${icon("download")} 复制聊天记录</button>
   <button class="ditem danger" onclick="toggleDrawer(false);travEnd()">${icon("x")} 结束穿越</button>
   </div>`;
+  if(typeof plotlineBranchMountDrawer === "function") plotlineBranchMountDrawer(trav);
   mountChatModelEntry();
   attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
   const k = chatHistKey();
@@ -2486,6 +2490,7 @@ async function showTraverseChat(cfg){
     try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     renderChat(); renderWsBar();
   }
+  try{ if(typeof plotlineBranchOnChatOpen === "function") plotlineBranchOnChatOpen(trav); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function renderWsBar(){
   const bar = $("#wsbar"); if(!bar || CHAT.mode!=="traverse") return;
@@ -2597,6 +2602,10 @@ window.travIdentityView = ()=>{
       })();
   view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回</button>${body}
   <div style="height:40px"></div>`;
+  if(trav.mode === "plotline" && typeof plotlineBranchIdentityEntryHTML === "function"){
+    view.innerHTML += plotlineBranchIdentityEntryHTML();
+    if(typeof plotlineBranchWireIdentityEntry === "function") plotlineBranchWireIdentityEntry();
+  }
   window.scrollTo(0,0);
 };
 window.travEnd = async ()=>{
