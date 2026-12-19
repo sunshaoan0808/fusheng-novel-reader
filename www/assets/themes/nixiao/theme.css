@@ -138,3 +138,17 @@ html[data-pack="nixiao"]{--grad-gold:linear-gradient(180deg,#31c8cf,#21909f);--o
 [data-pack=nixiao] .pkey{font-family:monospace}
 [data-pack=nixiao] .pdot{border-radius:2px;transform:rotate(45deg);border-color:var(--c)}
 [data-pack=nixiao] .pdot.on{background:var(--p);border-color:var(--p);box-shadow:0 0 7px var(--p)}
+
+/* B2 阅读器：赛博终端阅读面 + 切角顶底栏 + 青粉进度条 */
+[data-pack=nixiao] .rd-bar{background:var(--bgd);border-color:rgba(56,220,227,.45)}
+[data-pack=nixiao] .rd-bar-top{border-bottom:1px solid rgba(56,220,227,.5);box-shadow:0 1px 0 rgba(255,107,157,.2)}
+[data-pack=nixiao] .rd-bar-bot{border-top:1px solid rgba(56,220,227,.5);clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px)}
+[data-pack=nixiao] .rd-tot{background:rgba(56,220,227,.16);height:3px}
+[data-pack=nixiao] .rd-tot i{background:linear-gradient(90deg,var(--c),var(--p));opacity:1}
+[data-pack=nixiao] .rd-bbtn{border-radius:2px;border:1px solid rgba(56,220,227,.3);background:rgba(10,18,36,.75);color:#9ef4f8;padding:6px 9px}
+[data-pack=nixiao] :is(.rd-btitle,.rd-prog){font-family:monospace;color:#8cebf0}
+[data-pack=nixiao] .rd-chtitle{font-family:var(--sans);font-weight:800;letter-spacing:.08em;color:#e6f4ff}
+[data-pack=nixiao] .rd-chtitle::after{width:56px;height:2px;border-radius:0;background:linear-gradient(90deg,var(--c),var(--p));opacity:1}
+[data-pack=nixiao] .rd-nav{border-top:1px dashed rgba(56,220,227,.38)}
+[data-pack=nixiao] .rd-chitem{border-bottom:1px solid rgba(56,220,227,.16);border-radius:2px}
+[data-pack=nixiao] .rd-chitem.cur{background:rgba(56,220,227,.12);color:#9ef4f8;border-left:3px solid var(--p);padding-left:10px;clip-path:var(--cuts)}

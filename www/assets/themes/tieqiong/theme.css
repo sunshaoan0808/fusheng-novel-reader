@@ -144,3 +144,18 @@ html[data-pack="tieqiong"]{--grad-gold:linear-gradient(180deg,#f0af42,#dd8628);-
 [data-pack=tieqiong] .pkey{border-radius:0;border:1px solid var(--tq-bd);background:var(--tq-bg);clip-path:var(--tq-cuts);font-family:monospace}
 [data-pack=tieqiong] .pdot{border-radius:0;transform:rotate(45deg);border-color:var(--tq-y)}
 [data-pack=tieqiong] .pdot.on{background:var(--tq-o);border-color:var(--tq-y)}
+
+/* B2 阅读器：战术文档阅读面 + 警示顶底栏 + 斜切目录 */
+[data-pack=tieqiong] .rd-bar{background:var(--tq-bg2);border-color:var(--tq-bd)}
+[data-pack=tieqiong] .rd-bar-top{border-bottom:2px solid var(--tq-bd);background:repeating-linear-gradient(-45deg,rgba(242,201,92,.16) 0 8px,transparent 8px 16px) no-repeat bottom/100% 4px,var(--tq-bg2)}
+[data-pack=tieqiong] .rd-bar-bot{border-top:2px solid var(--tq-bd);background:repeating-linear-gradient(-45deg,rgba(242,201,92,.16) 0 8px,transparent 8px 16px) no-repeat top/100% 4px,var(--tq-bg2)}
+[data-pack=tieqiong] .rd-tot{background:#0d131a;height:3px}
+[data-pack=tieqiong] .rd-tot i{background:linear-gradient(90deg,var(--tq-o),var(--tq-y));opacity:1}
+[data-pack=tieqiong] .rd-bbtn{border-radius:0;border:1px solid var(--tq-bd);background:#182330;color:#e7eef5;clip-path:var(--tq-cuts);padding:6px 9px}
+[data-pack=tieqiong] :is(.rd-btitle,.rd-prog){font-family:monospace;color:#f5cb5c}
+[data-pack=tieqiong] .rd-chtitle{font-family:var(--sans);font-style:italic;font-weight:800;letter-spacing:.12em}
+[data-pack=tieqiong] .rd-chtitle::before{content:"// ";color:var(--tq-o);font-family:monospace;font-style:normal}
+[data-pack=tieqiong] .rd-chtitle::after{width:64px;height:3px;border-radius:0;background:repeating-linear-gradient(90deg,var(--tq-y) 0 10px,transparent 10px 14px);opacity:.9}
+[data-pack=tieqiong] .rd-nav{border-top:2px solid #2b3a4b}
+[data-pack=tieqiong] .rd-chitem{border-bottom:1px solid #263547}
+[data-pack=tieqiong] .rd-chitem.cur{background:rgba(235,145,56,.16);color:#f5cb5c;border-left:3px solid var(--tq-o);padding-left:10px;clip-path:var(--tq-cuts)}

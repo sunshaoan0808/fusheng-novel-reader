@@ -155,3 +155,17 @@ html[data-pack="suzhou"]{--grad-gold:linear-gradient(180deg,#3a70d8,#2b5bc0);--o
 [data-pack=suzhou] .pkey{border-radius:50%;border:1px solid var(--sz-hair);background:#fff;color:var(--sz-ink);box-shadow:var(--sz-sh2)}
 [data-pack=suzhou] .pdot{border-color:rgba(43,91,192,.45)}
 [data-pack=suzhou] .pdot.on{background:var(--sz-b);border-color:var(--sz-b)}
+
+/* B2 阅读器：现代画册书页 + 悬浮圆角纯白顶底栏 + 纤细宋体章标 */
+[data-pack=suzhou] .rd-bar{background:rgba(255,255,255,.96);border:1px solid var(--sz-hair);box-shadow:0 8px 24px rgba(15,23,42,.08)}
+[data-pack=suzhou] .rd-bar-top{border-radius:0 0 22px 22px;border-top:0}
+[data-pack=suzhou] .rd-bar-bot{border-radius:22px 22px 0 0;border-bottom:0}
+[data-pack=suzhou] .rd-tot{background:rgba(15,23,42,.06);height:2px}
+[data-pack=suzhou] .rd-tot i{background:linear-gradient(90deg,#64748b,var(--sz-b));opacity:.9}
+[data-pack=suzhou] .rd-bbtn{border-radius:999px;border:1px solid var(--sz-hair);background:#f7f9fc;color:var(--sz-ink);padding:6px 11px}
+[data-pack=suzhou] :is(.rd-btitle,.rd-prog){color:var(--sz-muted);letter-spacing:.08em}
+[data-pack=suzhou] .rd-chtitle{font-family:var(--serif);font-weight:400;letter-spacing:.2em;color:var(--sz-ink)}
+[data-pack=suzhou] .rd-chtitle::after{width:28px;height:1.5px;border-radius:999px;background:var(--sz-b);opacity:.65}
+[data-pack=suzhou] .rd-nav{border-top:1px solid var(--sz-hair)}
+[data-pack=suzhou] .rd-chitem{border-bottom:1px solid var(--sz-hair);border-radius:14px;padding:12px 14px}
+[data-pack=suzhou] .rd-chitem.cur{background:rgba(43,91,192,.08);color:#1d4291;font-weight:600}
