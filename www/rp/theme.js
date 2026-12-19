@@ -220,8 +220,11 @@ var CKEY = "nd_custom_themes_v1";
  * 而 themeCardsHTML / effectiveWp 会把这个 url 拼进 CSS url("…")。
  * 只放行：上传图 data:image base64 / 内置图 bg·xxx / 主题包图 assets/themes/<id>/<file> /
  * https 绝对地址；且一律不许含引号、
- * 右括号、反斜杠、空白与控制字符。非法值在读出时就丢掉（wp 回落 auto），不进 CSS。 */
-var WP_URL_RE = /^(?:data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+|bg\/[A-Za-z0-9._-]+|assets\/themes\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+|https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+)$/;
+ * 右括号、反斜杠、空白与控制字符。非法值在读出时就丢掉（wp 回落 auto），不进 CSS。
+ * 审计修正(2026-12-18)：路径段收紧——禁段首点、连续点、尾点，堵 `bg/../x` 与
+ * `assets/themes/../cfg` 这类一级目录穿越（旧段 `[A-Za-z0-9._-]+` 会放行 `..`）。 */
+var WP_SEG = "(?![._])(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)";
+var WP_URL_RE = new RegExp("^(?:data:image\\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+|bg\\/" + WP_SEG + "|assets\\/themes\\/" + WP_SEG + "\\/" + WP_SEG + "|https:\\\/\\/[A-Za-z0-9._~:\\/?#\\[\\]@!$&*+,;=%-]+)$");
 function safeWpUrl(u){
   if(u == null) return "";
   var s = String(u);

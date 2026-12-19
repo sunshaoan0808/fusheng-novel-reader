@@ -370,8 +370,10 @@ let WALL_MEM = {}; /* k -> {url, dim(0-70), blur(0-12)} */
  * 篡改写入 `x") ... url(...)` 这种值，既不能在 <img src> 里闭合属性，也不能在 CSS url("…")
  * 里闭合引号/右括号。非法值一律当空处理（回退默认图），不做「清理后照用」。 */
 const WALL_DATA_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-/* 内置图含 bg/ 单层图 + 主题包壁纸 assets/themes/<id>/<file>（禁 .. 目录穿越） */
-const WALL_BUILTIN_RE = /^(?:bg\/[A-Za-z0-9._-]+|assets\/themes\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+)$/;
+/* 内置图含 bg/ 单层图 + 主题包壁纸 assets/themes/<id>/<file>（禁 .. 目录穿越）。
+ * 审计修正(2026-12-18)：与 rp/theme.js WP_URL_RE 同口径收紧——段内禁段首点/连续点/尾点，
+ * 堵 `bg/../x`、`assets/themes/../cfg` 一级穿越（旧段 `[A-Za-z0-9._-]+` 会放行 `..`）。 */
+const WALL_BUILTIN_RE = new RegExp("^(?:bg\\/(?![._])(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)|assets\\/themes\\/(?![._])(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)\\/(?![._])(?:[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*))$");
 const WALL_HTTPS_RE = /^https:\/\/[A-Za-z0-9._~:\/?#\[\]@!$&*+,;=%-]+$/;
 function safeWallUrl(u){
 if(u == null) return "";

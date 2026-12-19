@@ -155,9 +155,10 @@ t("切包主题时 bgMode=custom 不被覆盖", run("RP_THEME.getBgMode()") === 
   && run("RP_THEME.effectiveWp().kind") === "upload");
 run("RP_THEME.setBgMode('theme')");
 
-/* 聊天壁纸白名单放行主题包路径 + 主题包壁纸不触发立绘/采样 */
+/* 聊天壁纸白名单放行主题包路径 + 主题包壁纸不触发立绘/采样（行为测试在 test_wallpaper.js） */
 const coreSrc = fs.readFileSync(WWW + "/js/app_chat_core.js", "utf8");
-t("聊天壁纸白名单放行 assets/themes 路径", /WALL_BUILTIN_RE\s*=\s*\/\^\(\?:bg\\\/\[A-Za-z0-9\._\-\]\+\|assets\\\/themes/.test(coreSrc));
+t("聊天壁纸白名单定义含 assets/themes 放行", /WALL_BUILTIN_RE\s*=/.test(coreSrc)
+  && coreSrc.slice(coreSrc.indexOf("WALL_BUILTIN_RE"), coreSrc.indexOf("WALL_BUILTIN_RE") + 400).includes("assets\\\\/themes"));
 t("主题包壁纸走 themePack 分支不采样不叠立绘", /r\.themePack/.test(coreSrc) && /!r\.themePack/.test(coreSrc));
 
 /* ================= M4 小助手换装 ================= */
