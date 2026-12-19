@@ -12,7 +12,9 @@ const savePlot = (p)=>{ try{ localStorage.setItem(plotKey(), JSON.stringify(p||{
 /* 全书结局卡（#15）：完本汇总 + NG+ 入口 */
 function endingHTML(e){
 if(!e) return "";
-const ch = (e.choices || []).map(c =>
+/* 2026-12-16 容错: 字段必须真是数组(存储坏数据/截断 JSON 可能给非数组真值),
+ * 渲染链 app_prefs.js __buildRange 无 try/catch, 这里炸了整屏消息区都出不来 */
+const ch = (Array.isArray(e.choices) ? e.choices : []).map(c =>
 `<div class="kv">《${esc(c.stage)}》你选了「${esc(c.choice)}」</div>`).join("");
 return `<div class="stageend ending"><div class="se-title">🏁 全书走完 · 结局</div>
 <div class="se-sub">共 ${e.totalStages} 幕 · ${e.doneNodes}/${e.totalNodes} 个剧情节点</div>
@@ -31,8 +33,9 @@ plotlineStart(runId, stages[0].id, "");
 
 function stageEndHTML(s){
   if(!s) return "";
-  const ev = (s.keyEvents || []).map(t=>`<li>${esc(t)}</li>`).join("");
-  const ch = (s.choices || []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
+  /* 2026-12-16 容错: 同 endingHTML, 非数组真值不炸屏 */
+  const ev = (Array.isArray(s.keyEvents) ? s.keyEvents : []).map(t=>`<li>${esc(t)}</li>`).join("");
+  const ch = (Array.isArray(s.choices) ? s.choices : []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
   let nx = "";
   if(s.next){
     nx = `<div class="stageend-next"><div class="stageend-ntitle">下一幕 · 第 ${s.next.no} 幕《${esc(s.next.title)}》</div>`
@@ -56,7 +59,8 @@ function fateHTML(f){
 }
 /* 离线摘要卡（三期）：离开较久回来时，垫一张「这段时间」的动态卡 */
 function digestHTML(d){
-  if(!d || !d.lines) return "";
+  /* 2026-12-16 容错: lines 必须是数组(旧代码 !d.lines 只拦空值, 非数组真值会在 .map 处炸屏) */
+  if(!d || !Array.isArray(d.lines)) return "";
   return `<div class="stageend digestcard"><div class="stageend-head">🕰️ 你不在的这段时间</div>`
     + d.lines.map(l=>`<div class="stageend-meta">${esc(l)}</div>`).join("") + `</div>`;
 }

@@ -85,5 +85,33 @@ t("抽屉入口改名", asrc.includes('icon("book-open")') && asrc.includes("剧
  * 改为 RP_LAZY.ensureData 按需拉；编辑器打开前 await，数据仍能拿到。 */
 t("index.html 不再静态引入数据", !fs.readFileSync(WWW+"/index.html","utf8").includes('src="data/char_plots.js"'));
 t("编辑器按需加载数据", asrc.includes('ensureData("char_plots")') && fs.readFileSync(WWW+"/rp/lazy.js","utf8").includes("char_plots"));
+
+// ---- app_plotline.js 打磨(2026-12-16): 渲染卡容错/群聊 swipe 键/摘要落盘/aborter 泄漏 ----
+function takeWin(src, name){ /* window.xxx = ()=>{...}; 抽取(结尾锚 \n};) */
+const re = new RegExp("window\\."+name+"\\s*=");
+const m = src.match(re); if(!m) throw new Error("no win "+name);
+const end = src.indexOf("\n};", m.index);
+if(end<0) throw new Error("unterminated "+name);
+return src.slice(m.index, end+3);
+}
+const pctx = {console, window:{}, AbortController,
+  CHAT:{mode:"group", runId:"r1", name:null, members:["林黛玉","贾宝玉"]},
+  esc:s=>String(s??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"),
+  jq:x=>JSON.stringify(x), icon:()=>"i"};
+vm.createContext(pctx);
+const E2=c=>vm.runInContext(c,pctx);
+const noThrow=c=>{try{vm.runInContext(c,pctx);return true}catch(e){return false}};
+
+// F2: 结局/幕末/摘要卡对非数组字段不能炸屏(渲染链 app_prefs.js:1019 无 try/catch, 单条坏数据=整屏崩)
+for(const f of ["endingHTML","stageEndHTML","fateHTML","digestHTML"]) vm.runInContext(takeFn(asrc,f), pctx);
+t("endingHTML 坏 choices 不炸屏", noThrow('endingHTML({runId:"r1",totalStages:3,doneNodes:1,totalNodes:3,choices:"坏数据"})'));
+t("endingHTML 正常 choices 仍渲染", E2('endingHTML({runId:"r1",totalStages:1,doneNodes:1,totalNodes:1,choices:[{stage:"s",choice:"mychoice"}]})').includes("mychoice"));
+t("stageEndHTML 坏 keyEvents 不炸屏", noThrow('stageEndHTML({stageTitle:"a",stageNo:1,totalStages:2,done:1,total:2,runId:"r1",next:{no:2,title:"b",id:"s2"},keyEvents:"坏数据"})'));
+t("stageEndHTML 坏 choices 不炸屏", noThrow('stageEndHTML({stageTitle:"a",stageNo:1,totalStages:2,done:1,total:2,runId:"r1",next:{no:2,title:"b",id:"s2"},keyEvents:["e"],choices:7})'));
+t("stageEndHTML 正常仍渲染", E2('stageEndHTML({stageTitle:"a",stageNo:1,totalStages:2,done:1,total:2,runId:"r1",next:{no:2,title:"b",id:"s2"},keyEvents:["事件甲"]})').includes("事件甲"));
+t("digestHTML 坏 lines 不炸屏", noThrow('digestHTML({lines:"坏数据"})'));
+t("digestHTML lines 缺失不炸屏", noThrow('digestHTML({absenceH:13})'));
+t("digestHTML 正常 lines 仍渲染", E2('digestHTML({lines:["甲","乙"]})').includes("甲") && E2('digestHTML({lines:["甲","乙"]})').includes("乙"));
+
 console.log(`plotline: ${pass} pass, ${fail} fail`);
 process.exit(fail?1:0);
