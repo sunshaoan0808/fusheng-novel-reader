@@ -49,6 +49,9 @@ ctx.window = ctx; ctx.globalThis = ctx;
 ctx.addEventListener = ()=>{}; ctx.removeEventListener = ()=>{};
 ctx.rpToast = (m)=>{ toasts.push(String(m)); };
 ctx.navigator = {clipboard: null, userAgent: "test"};
+/* A5 导出路径桩: 真浏览器有 Blob/URL, 给最小实现让 downloadJson 走真实主路而不是回退分支 */
+ctx.Blob = class { constructor(parts){ this.text = String(parts ? parts.join("") : ""); } };
+ctx.URL = { createObjectURL: () => "blob:test", revokeObjectURL(){} };
 /* FileReader 桩：测试自行触发 onload/onerror */
 const readers = [];
 ctx.FileReader = class {
@@ -162,6 +165,18 @@ t("A4 移除卡后保持 120", JSON.stringify(lastScroll()) === "[0,120]");
 store.nd_albums_v1 = JSON.stringify(JSON.parse(store.nd_albums_v1).concat([{id:"b2", name:"另一册", cards:[], createdAt:1, updatedAt:1}]));
 run("albumPage('b2')");
 t("A4 换专辑重新归零", JSON.stringify(lastScroll()) === "[0,0]");
+
+/* ===== A5: 坏专辑导出不得静默无反馈; 正常导出不回归 ===== */
+store.nd_albums_v1 = JSON.stringify([{id:"c1", name:"坏册", cards:null, createdAt:1, updatedAt:1}]);
+threw = null; toasts.length = 0;
+try{ run("albumExport('c1')"); }catch(e){ threw = e; }
+t("A5 坏专辑导出不抛错", threw === null);
+t("A5 坏专辑导出有失败提示", toasts.some(x=>/失败/.test(x)));
+store.nd_albums_v1 = JSON.stringify([{id:"c2", name:"好册", cards:[{runId:"r1", name:"林黛玉"}], createdAt:1, updatedAt:1}]);
+threw = null; toasts.length = 0;
+try{ run("albumExport('c2')"); }catch(e){ threw = e; }
+t("A5 正常导出不抛错", threw === null);
+t("A5 正常导出有成功提示", toasts.some(x=>/已导出/.test(x)));
 
 console.log("test_picker: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
