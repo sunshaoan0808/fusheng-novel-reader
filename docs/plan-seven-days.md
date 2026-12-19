@@ -226,3 +226,9 @@ API：
 - **RP_LINES 历史版本/回退**（`bcca00e` → 合入 `6564152`）：`pushHistory/listHistory/restoreHistory/clearHistory`，独立历史键最多 10 版；`test_lines_history` 38、`test_lines` 72
 - **RP_POINTS「点」纯模块**（`cd711ad` → 合入 `6a79149`）：8 天（今天/明天/后天/4–8 天后）三时段点日程、天气温度、锁天、main/hidden/bond、成人票标记只读 RP_ADULT、`<point_widget>` 解析/序列化、prompt 注入摘要；`test_points` 65
 - 复核后全量：`npm test` 514/514；两单只新增/改独立模块与测试，未改 index.html/app_character/prompt；**UI 与 prompt 接线尚未做**（下一单）
+
+## 第十一批：「点」与线历史接线（2026-12-19 派单完成）
+
+- `abf0fb9` → 合入 `752e632`：`rp/points.js` 加入 index（静态脚本 200，全部门禁同步），档案页新增点日程面板（AI 生成 8 天日程/锁天/成人票标记）、prompt 压尾注入 `points` 段；线面板新增回退上一版并在阶段/固定/淡出/应用前 pushHistory
+- 复核：`test_points_wire` 47；`npm test` 515/515；XSS P2 内联 1001/基线不变
+- 仍未做：点日程的天气/温度生成仍由模型输出解析；`test_llm_v2_w1` 在副本单提交基线里因缺历史提交失败，主仓 worktree 515/515 全绿
