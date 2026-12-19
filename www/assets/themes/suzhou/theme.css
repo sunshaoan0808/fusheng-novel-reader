@@ -79,22 +79,37 @@ html[data-pack="suzhou"] .bubble{
 }
 html[data-pack="suzhou"] .bubble blockquote{border-left:2px solid rgba(43,91,192,.45);}
 html[data-pack="suzhou"] .bubble code{background:rgba(43,91,192,.08);}
-html[data-pack="suzhou"] .msg.me .bubble{
-  background:linear-gradient(135deg, rgba(43,91,192,.12), rgba(43,112,216,.07));
-  border-color:rgba(43,91,192,.28);
+html[data-pack="suzhou"] .msg.me .bubble,
+html[data-pack="suzhou"] body.chatmode .msg.me .bubble,
+html[data-pack="suzhou"] body.chatmode.bars-light .msg.me .bubble{
+  background:linear-gradient(180deg, rgba(235,241,252,.92), rgba(226,235,250,.86));
+  border:1px solid rgba(255,255,255,.9); border-radius:20px;
+  color:#1a2230;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.88), 0 2px 10px rgba(43,91,192,.08);
 }
 
-/* ---------- 底栏：白玻璃 + 发丝线 + 胶囊输入框 ---------- */
+/* ---------- 底栏：纯白胶囊面板 + 纯白微影输入框 ---------- */
 html[data-pack="suzhou"] .chatbar{
-  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.96));
-  border-top:1px solid rgba(15,23,42,.07);
-  box-shadow:0 -2px 12px rgba(15,23,42,.04);
+  background:rgba(252,253,255,.92);
+  border-top:1px solid var(--sz-hair);
+  box-shadow:0 -6px 20px rgba(15,23,42,.05);
 }
-html[data-pack="suzhou"] .chatbar input{
-  background:rgba(241,244,249,.9); border:1px solid rgba(15,23,42,.1); border-radius:18px;
+html[data-pack="suzhou"] body.chatmode .chatbar{
+  background:rgba(252,253,255,.94);
+  border:1px solid var(--sz-hair);
+  box-shadow:0 -6px 20px rgba(15,23,42,.05);
 }
-html[data-pack="suzhou"] .chatbar input:focus{
-  border-color:rgba(43,91,192,.55); box-shadow:0 0 0 3px rgba(43,91,192,.1);
+html[data-pack="suzhou"] .chatbar input,
+html[data-pack="suzhou"] body.chatmode .chatbar input,
+html[data-pack="suzhou"] body.chatmode.bars-light .chatbar input,
+html[data-pack="suzhou"] body.chatmode.bars-light .chatbar .cb-inputrow input{
+  background:rgba(255,255,255,.96); border:1px solid var(--sz-hair); border-radius:999px;
+  color:#1c212b; box-shadow:inset 0 1px 0 #ffffff, 0 1px 3px rgba(15,23,42,.05);
+}
+html[data-pack="suzhou"] .chatbar input:focus,
+html[data-pack="suzhou"] body.chatmode .chatbar input:focus,
+html[data-pack="suzhou"] body.chatmode.bars-light .chatbar input:focus{
+  border-color:rgba(43,91,192,.45); box-shadow:0 0 0 3px rgba(43,91,192,.08);
 }
 html[data-pack="suzhou"] #mainnav{
   background:rgba(255,255,255,.95);
@@ -108,17 +123,37 @@ html[data-pack="suzhou"] #mainnav button.active{
 html[data-pack="suzhou"] #mainnav button.active .ic-ol{display:none;}
 html[data-pack="suzhou"] #mainnav button.active .ic-so{display:block; color:var(--sz-ink);}
 
-/* ---------- 顶栏：发丝线 + 极简留白 ---------- */
+/* ---------- 顶栏：发丝线 + 纯白微影圆键 + 极细炭灰图标 ---------- */
 html[data-pack="suzhou"] #topbar,
 html[data-pack="suzhou"] .chathead{
-  border-bottom:1px solid rgba(15,23,42,.07);
-  box-shadow:0 1px 0 rgba(255,255,255,.6);
+  border-bottom:1px solid var(--sz-hair);
+  box-shadow:0 1px 0 rgba(255,255,255,.72);
 }
+html[data-pack="suzhou"] body.chatmode .chathead{background:rgba(252,253,255,.92);}
+html[data-pack="suzhou"] .chathead .backbtn,
+html[data-pack="suzhou"] .chathead .menubtn{
+  width:44px; height:44px; min-width:44px; min-height:44px; padding:0;
+  border-radius:50%; border:1px solid var(--sz-hair);
+  background:rgba(255,255,255,.94); color:#465063;
+  box-shadow:0 2px 8px rgba(15,23,42,.06);
+  display:inline-flex; align-items:center; justify-content:center;
+}
+html[data-pack="suzhou"] .chathead .backbtn{font-size:calc(22px * var(--fs)); line-height:1;}
 
-/* ---------- 分隔线：细点渐隐线 ---------- */
+/* ---------- 分隔线：极细灰线 + 两端 3px 淡灰圆点 ---------- */
+html[data-pack="suzhou"] .daysep{
+  color:#7b8698; font-size:calc(11px * var(--fs)); letter-spacing:.1em; gap:10px;
+}
 html[data-pack="suzhou"] .daysep::before,
 html[data-pack="suzhou"] .daysep::after{
-  background:linear-gradient(90deg, transparent, rgba(15,23,42,.18), transparent);
+  height:3px; background-color:transparent;
+  background-image:radial-gradient(circle at right center, rgba(15,23,42,.24) 0 1.5px, transparent 1.6px),
+    linear-gradient(90deg, rgba(15,23,42,.12), rgba(15,23,42,.12));
+  background-size:100% 3px, 100% 1px; background-position:center, center; background-repeat:no-repeat;
+}
+html[data-pack="suzhou"] .daysep::after{
+  background-image:radial-gradient(circle at left center, rgba(15,23,42,.24) 0 1.5px, transparent 1.6px),
+    linear-gradient(90deg, rgba(15,23,42,.12), rgba(15,23,42,.12));
 }
 html[data-pack="suzhou"] .empty::before{
   background:linear-gradient(90deg, transparent, rgba(43,91,192,.35), transparent);
@@ -192,14 +227,77 @@ html[data-pack="suzhou"] .bw-card{
 }
 html[data-pack="suzhou"] .bw-prog{height:3px; background:rgba(15,23,42,.07);}
 html[data-pack="suzhou"] .bw-prog i{background:linear-gradient(90deg,#64748b,#2b5bc0);}
-html[data-pack="suzhou"] body.chatmode .bubble.segd .seg-nar{border-left-color:rgba(15,23,42,.25);color:var(--ink);}
-html[data-pack="suzhou"] body.chatmode .bubble.segd .seg-dlg{background:linear-gradient(180deg,rgba(255,255,255,.94),rgba(252,253,255,.86));border-radius:20px;}
-html[data-pack="suzhou"] .cb-tool{border-radius:999px;background:rgba(255,255,255,.72);border-color:rgba(15,23,42,.12);}
-html[data-pack="suzhou"] .cbsend{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:50%;background:#1c212b;color:#fff;box-shadow:0 3px 10px rgba(15,23,42,.2);}
-html[data-pack="suzhou"] .cb-send-t{display:none} html[data-pack="suzhou"] .cb-send-ic{display:inline-flex;align-items:center;justify-content:center;line-height:0;} html[data-pack="suzhou"] .cb-send-ic .sd-a{display:inline-flex;align-items:center;justify-content:center;} html[data-pack="suzhou"] .cb-send-ic .sd-a .ic{color:#fff;}
-html[data-pack="suzhou"] #mainnav button.active{background:none;color:#1c212b;} html[data-pack="suzhou"] #mainnav button.active .ic-ol{display:none;} html[data-pack="suzhou"] #mainnav button.active .ic-so{display:block;color:#1c212b;}
-html[data-pack="suzhou"] #tbasst,html[data-pack="suzhou"] #asst_fab{border:1px solid rgba(15,23,42,.12);box-shadow:0 2px 10px rgba(15,23,42,.12);background:#fff;}
-html[data-pack="suzhou"] .chathead .backbtn,html[data-pack="suzhou"] .chathead .menubtn{border-radius:50%;border:1px solid rgba(15,23,42,.12);background:rgba(255,255,255,.7);}
+/* ---------- 聊天形态补全：无框消息 / 印记 / 情绪胶囊 / 工具键 / 炭黑纸飞机 ---------- */
+html[data-pack="suzhou"] body.chatmode .msg .bubble.segd,
+html[data-pack="suzhou"] .bubble.segd{
+  background:transparent; border:0; box-shadow:none; border-radius:0; padding:0;
+}
+html[data-pack="suzhou"] body.chatmode .bubble.segd .seg-nar,
+html[data-pack="suzhou"] body.chatmode.bars-light .bubble.segd .seg-nar{
+  border-left:1.5px solid var(--sz-blue); color:#1e2532;
+  padding-left:13px; text-shadow:0 1px 3px rgba(255,255,255,.85);
+}
+html[data-pack="suzhou"] body.chatmode .msg .bubble.segd .seg-dlg,
+html[data-pack="suzhou"] body.chatmode .bubble.segd .seg-dlg{
+  position:relative; background:transparent; border:0;
+  border-left:1.5px solid rgba(15,23,42,.10);
+  border-radius:0; box-shadow:none; padding:2px 6px 2px 13px; margin-left:11px;
+  color:#1a1f29; text-shadow:0 1px 3px rgba(255,255,255,.85);
+}
+html[data-pack="suzhou"] .msg .who.whoav{color:#4a5568; letter-spacing:.06em;}
+html[data-pack="suzhou"] .msg .who.whoav .seal{
+  width:4px; height:4px; border-radius:50%;
+  background:rgba(43,91,192,.78); box-shadow:none; opacity:1;
+}
+html[data-pack="suzhou"] .moodtag,
+html[data-pack="suzhou"] .moodtag[data-mood]{
+  height:18px; padding:0 8px; border-radius:999px;
+  background:rgba(255,255,255,.92); border:1px solid rgba(15,23,42,.06);
+  color:#5b677a; font-family:var(--sans); font-weight:500;
+  box-shadow:0 1px 3px rgba(15,23,42,.06);
+}
+html[data-pack="suzhou"] .moodtag[data-mood="neutral"]{color:#64748b;}
+html[data-pack="suzhou"] .moodtag[data-mood="joy"]{color:#8a6420;}
+html[data-pack="suzhou"] .moodtag[data-mood="tender"]{color:#9a4a63;}
+html[data-pack="suzhou"] .moodtag[data-mood="sad"]{color:#3f5f8a;}
+html[data-pack="suzhou"] .moodtag[data-mood="angry"]{color:#a0483f;}
+html[data-pack="suzhou"] .cb-tool,
+html[data-pack="suzhou"] body.chatmode .cb-tool,
+html[data-pack="suzhou"] body.chatmode.bars-light .cb-tool,
+html[data-pack="suzhou"] body.chatmode.bars-themed-light .cb-tool{
+  border-radius:999px; background:rgba(255,255,255,.9);
+  border:1px solid var(--sz-line); color:#334155;
+  box-shadow:none; font-weight:400;
+}
+html[data-pack="suzhou"] .cb-tool.on,
+html[data-pack="suzhou"] body.chatmode .cb-tool.on{
+  background:rgba(43,91,192,.10); border-color:rgba(43,91,192,.42);
+  color:#1d4291; font-weight:600; box-shadow:none;
+}
+html[data-pack="suzhou"] .cb-tool .cb-ico,
+html[data-pack="suzhou"] .cb-tool .ic,
+html[data-pack="suzhou"] body.chatmode .cb-tool .cb-ico{color:#475569;}
+html[data-pack="suzhou"] .cb-tool.on .cb-ico,
+html[data-pack="suzhou"] .cb-tool.on .ic,
+html[data-pack="suzhou"] body.chatmode .cb-tool.on .cb-ico,
+html[data-pack="suzhou"] body.chatmode .cb-tool.on .ic{color:#2b5bc0;}
+html[data-pack="suzhou"] body.chatmode .cb-tool.asrbtn{
+  width:44px; min-width:44px; padding:0; justify-content:center;
+  background:rgba(255,255,255,.92); border:1px solid var(--sz-line); color:#475569;
+}
+html[data-pack="suzhou"] .cb-tool.asrbtn .ic{stroke-width:1.35; color:#475569;}
+html[data-pack="suzhou"] .cbsend,
+html[data-pack="suzhou"] body.chatmode .chatbar .cbsend{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:40px; height:40px; min-height:40px; padding:0; border:0; border-radius:50%;
+  background:#1c212b; color:#ffffff;
+  box-shadow:0 3px 10px rgba(15,23,42,.20), inset 0 1px 0 rgba(255,255,255,.12);
+}
+html[data-pack="suzhou"] .cb-send-t{display:none;}
+html[data-pack="suzhou"] .cb-send-ic{display:inline-flex;align-items:center;justify-content:center;line-height:0;}
+html[data-pack="suzhou"] .cb-send-ic .sd-a{display:inline-flex;align-items:center;justify-content:center;}
+html[data-pack="suzhou"] .cb-send-ic .sd-a .ic{color:#ffffff; stroke-width:1.5;}
+html[data-pack="suzhou"] .cb-send-ic .sd-a .ic path{fill:rgba(255,255,255,.16);}
 
 /* ---------- 空态：大圆角玻璃白卡圆标 ---------- */
 html[data-pack="suzhou"] .ui-empty-icon{
