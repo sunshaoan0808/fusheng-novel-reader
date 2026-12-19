@@ -24,8 +24,12 @@
     var t = (el.textContent || "").replace(/\s+/g, "");
     return t;
   }
+  function hasTextAttr(el, name){
+    if(!el.hasAttribute(name)) return false;
+    return String(el.getAttribute(name) || "").trim().length > 0;
+  }
   function labelButton(b){
-    if(b.hasAttribute("aria-label") || b.hasAttribute("aria-labelledby")) return;
+    if(hasTextAttr(b, "aria-label") || hasTextAttr(b, "aria-labelledby")) return;
     var t = readable(b);
     if(t.length > 1 && !(t.length <= 2 && SYMBOL_LABEL[t])) return;   /* 有正常文字 */
     var lb = b.getAttribute("title") || "";
@@ -42,7 +46,8 @@
     if(NATIVE.test(el.tagName)) return;
     /* 只为拦冒泡写的 onclick（如 onclick="event.stopPropagation()"）不是按钮 */
     if(/^\s*event\.stopPropagation\(\)\s*;?\s*$/.test(el.getAttribute("onclick") || "")) return;
-    if(el.getAttribute("role") == null) el.setAttribute("role", "button");
+    var role = el.getAttribute("role");
+    if(role == null || !String(role).trim()) el.setAttribute("role", "button");
     if(!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
   }
   function scan(rootEl){
@@ -87,8 +92,12 @@
       var m = muts[i];
       if(m.type === "childList"){
         for(var j = 0; j < m.addedNodes.length; j++) if(m.addedNodes[j].nodeType === 1) queue(m.addedNodes[j]);
-      } else if(m.type === "attributes" && m.target && m.target.parentNode && m.target.parentNode.id === "mainnav"){
-        if(!scheduled){ scheduled = true; raf(flush); }
+      } else if(m.type === "attributes" && m.target && m.target.nodeType === 1){
+        var target = m.target;
+        if(target.tagName === "BUTTON" || target.hasAttribute("onclick")) queue(target);
+        else if(target.parentNode && target.parentNode.id === "mainnav" && !scheduled){
+          scheduled = true; raf(flush);
+        }
       }
     }
   });
@@ -107,7 +116,7 @@
   function start(){
     scan(doc.body);
     syncNav();
-    mo.observe(doc.body, { childList:true, subtree:true, attributes:true, attributeFilter:["class"] });
+    mo.observe(doc.body, { childList:true, subtree:true, attributes:true, attributeFilter:["class", "onclick"] });
   }
   if(doc.body) start(); else doc.addEventListener("DOMContentLoaded", start);
 
