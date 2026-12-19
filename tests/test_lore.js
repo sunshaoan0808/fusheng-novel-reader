@@ -259,6 +259,31 @@ t("regexOffToggle: 写失败时复选框回滚", () => {
   assert.strictEqual(box.checked, false, "写失败后复选框应回到 false");
 });
 
+/* ================= 6b. regexSave 越界索引 / exportStRegex 脏条目 ================= */
+t("regexSave: 越界陈旧索引按新增处理, 不产生 null 洞", () => {
+  const e = mkEnv();
+  e.store["nd_regex_r1_阿绫"] = '[{"find":"a","replace":"b"}]';
+  e.mkEl("x_find").value = "c";
+  e.mkEl("x_rep").value = "d";
+  e.mkEl("x_en").checked = true;
+  e.run('regexSave("r1","阿绫",7)');
+  const a = e.J("nd_regex_r1_阿绫");
+  assert.strictEqual(a.length, 2, "长度应为 2,实为 " + a.length);
+  assert(a.every(x => x != null), "出现 null 洞: " + JSON.stringify(a));
+  assert.strictEqual(a[1].find, "c");
+});
+t("exportStRegex: null 脏条目不导出不成假脚本,计数对齐", () => {
+  const e = mkEnv();
+  e.run('RX_CTX.runId="r1"; RX_CTX.name="阿绫";');
+  e.store["nd_regex_r1_阿绫"] = '[null,{"find":"x","replace":"y"}]';
+  e.run('exportStRegex()');
+  assert.strictEqual(e.downloads.length, 1);
+  const scripts = e.downloads[0][1];
+  assert.strictEqual(scripts.length, 1, "应只导出 1 条真规则,实为 " + scripts.length);
+  assert(scripts.every(s => s && s.findRegex === "/x/g"));
+  assert(e.toasts.some(x => x.indexOf("已导出 1 条") >= 0), "计数应为真条数: " + JSON.stringify(e.toasts));
+});
+
 /* ================= 7. 守卫类静态断言 (防回退) ================= */
 t("saveLore 失败必须把异常吃掉并提示(既有行为守卫)", () => {
   const src = fs.readFileSync(WWW + "/js/app_lore.js", "utf8");
