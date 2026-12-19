@@ -216,7 +216,7 @@ function derivePlanId(plan){
 }
 
 function normalizeFact(raw, fallbackId, meta, defaultDay){
-  var id = "", text = "", tags = [], source = "", day = defaultDay;
+  var id = "", text = "", tags = [], source = "", day = defaultDay, confidence = 0.8;
   if(typeof raw === "string" || typeof raw === "number"){
     text = safeStr(raw, 500);
     if(!text) return null;
@@ -230,6 +230,11 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
     source = safeStr(ownGet(raw, "source"), 40);
     var d = safeNum(ownGet(raw, "day"), NaN);
     if(isFinite(d)) day = Math.max(0, Math.floor(d));
+    var rc = ownGet(raw, "confidence");
+    if(rc !== undefined && rc !== null && rc !== ""){
+      var rcn = safeNum(rc, NaN);
+      if(isFinite(rcn)) confidence = Math.max(0, Math.min(1, rcn));
+    }
   } else {
     return null;
   }
@@ -245,6 +250,11 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
     if(ms != null && cleanStr(ms)) source = safeStr(ms, 40);
     var md = safeNum(ownGet(meta, "day"), NaN);
     if(isFinite(md)) day = Math.max(0, Math.floor(md));
+    var mc = ownGet(meta, "confidence");
+    if(mc !== undefined && mc !== null && mc !== ""){
+      var mcn = safeNum(mc, NaN);
+      if(isFinite(mcn)) confidence = Math.max(0, Math.min(1, mcn));
+    }
   }
   if(!id) return null;
   if(!source) source = KNOW_SOURCE.witness;
@@ -255,7 +265,8 @@ function normalizeFact(raw, fallbackId, meta, defaultDay){
     text: text || id,
     tags: tags,
     source: source,
-    day: Math.floor(dn)
+    day: Math.floor(dn),
+    confidence: confidence
   };
 }
 function normalizeKnowledgeMap(raw, defaultDay){
@@ -305,6 +316,28 @@ function normalizeActor(raw, fallbackId, defaultDay){
   };
   var tags = listStrs(ownGet(raw, "tags"), 50);
   if(tags.length) out.tags = tags;
+  /* P1-j：运行时行动桥需要的可选能力/资源/时间/位置字段；仅显式存在时保留，
+   * 不改变旧状态形状，坏字段安全裁剪。 */
+  var rawAttrs = ownGet(raw, "attrs");
+  if(isObj(rawAttrs)){
+    var attrsClone = safeClone(rawAttrs, 4);
+    if(isObj(attrsClone) && Object.keys(attrsClone).length) out.attrs = attrsClone;
+  }
+  ["ability", "resource", "busy", "busyUntilDay", "timeOk", "locationId", "factionId", "trust", "relay"].forEach(function(k){
+    if(!hasOwn(raw, k)) return;
+    var v = ownGet(raw, k);
+    if(v === undefined || v === null) return;
+    if(k === "ability" || k === "resource"){
+      var n = safeNum(v, NaN);
+      if(isFinite(n)) out[k] = n;
+    } else if(k === "busyUntilDay"){
+      var bd = safeNum(v, NaN);
+      if(isFinite(bd) && bd >= 0) out[k] = Math.floor(bd);
+    } else if(k === "busy") out[k] = (v === true || v === 1 || v === "true" || v === "1") ? true : false;
+    else if(k === "timeOk") out[k] = !(v === false || v === 0 || v === "false" || v === "0");
+    else if(k === "locationId" || k === "factionId"){ var sid = safeId(v); if(sid) out[k] = sid; }
+    else out[k] = safeClone(v, 3);
+  });
   return out;
 }
 function normalizeActorsMap(raw, defaultDay){
@@ -344,7 +377,7 @@ function normalizeEvent(raw, fallbackId){
   var stageId = safeId(ownGet(raw, "stageId"));
   var tags = listStrs(ownGet(raw, "tags"), 50);
   var reason = safeStr(ownGet(raw, "reason") || ownGet(raw, "note"), 160);
-  return {
+  var evOut = {
     id: id,
     title: title,
     intent: intent,
@@ -355,6 +388,9 @@ function normalizeEvent(raw, fallbackId){
     tags: tags,
     reason: reason
   };
+  var locId = safeId(ownGet(raw, "locationId"));
+  if(locId) evOut.locationId = locId;
+  return evOut;
 }
 function normalizeEventsMap(raw){
   var out = {};
@@ -569,13 +605,29 @@ function normalizeStateRaw(raw, opts){
   if(eventsRaw === undefined && o) eventsRaw = ownGet(o, "events");
   if(logRaw === undefined && o) logRaw = ownGet(o, "log");
   var clock = normalizeClock(clockRaw);
-  return {
+  var out = {
     v: VERSION,
     clock: clock,
     actors: normalizeActorsMap(actorsRaw, clock.day),
     events: normalizeEventsMap(eventsRaw),
     log: normalizeLog(logRaw)
   };
+  if(src){
+    var aai = ownGet(src, "appliedActionIds");
+    if(Array.isArray(aai)){
+      var ids = listIds(aai, 200);
+      if(ids.length) out.appliedActionIds = ids;
+    }
+    var alog = ownGet(src, "actionLog");
+    if(Array.isArray(alog)){
+      var entries = [];
+      for(var ai = Math.max(0, alog.length - 200); ai < alog.length && entries.length < 200; ai++){
+        if(isObj(alog[ai])) entries.push(safeClone(alog[ai], 4));
+      }
+      if(entries.length) out.actionLog = entries;
+    }
+  }
+  return out;
 }
 function normalizeState(raw, opts){
   try {
@@ -603,6 +655,9 @@ function ensureWorld(plotrunOrState, opts){
 function sameFact(a, b){
   if(!a || !b) return false;
   if(a.id !== b.id || a.text !== b.text || a.source !== b.source || a.day !== b.day) return false;
+  var ac = (typeof a.confidence === "number" && isFinite(a.confidence)) ? a.confidence : 0.8;
+  var bc = (typeof b.confidence === "number" && isFinite(b.confidence)) ? b.confidence : 0.8;
+  if(ac !== bc) return false;
   if(a.tags.length !== b.tags.length) return false;
   for(var i = 0; i < a.tags.length; i++){
     if(a.tags[i] !== b.tags[i]) return false;
@@ -632,9 +687,11 @@ function addKnowledge(state, actorId, fact, meta){
     var hasSource = (rawFactObj && hasOwn(fact, "source")) || (metaObj && hasOwn(meta, "source"));
     var hasDay = (rawFactObj && hasOwn(fact, "day")) || (metaObj && hasOwn(meta, "day"));
     var hasTags = (rawFactObj && hasOwn(fact, "tags")) || (metaObj && hasOwn(meta, "tags"));
+    var hasConf = (rawFactObj && hasOwn(fact, "confidence")) || (metaObj && hasOwn(meta, "confidence"));
     if(!hasSource && prev.source) f.source = prev.source;
     if(!hasDay && typeof prev.day === "number") f.day = prev.day;
     if(!hasTags && prev.tags) f.tags = prev.tags.slice();
+    if(!hasConf && typeof prev.confidence === "number") f.confidence = prev.confidence;
   }
   if(prev && sameFact(prev, f)){
     return { ok: true, state: base, added: false, updated: false, fact: prev };

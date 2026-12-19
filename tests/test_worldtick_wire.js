@@ -61,7 +61,7 @@ function mkPureCtx(){
     getWorldcard: id => (id === "r1" ? WC : null) };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/worldtick.js", "rp/traverse.js"]){
+  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/worldtick.js", "rp/worldrules.js", "rp/traverse.js"]){
     vm.runInContext(fs.readFileSync(path.join(WWW, f), "utf8"), ctx, { filename: f });
   }
   const ev = s => vm.runInContext(s, ctx);
@@ -277,20 +277,22 @@ function learnBlock(learn){
     reply:"李逵决定避开沂岭，另寻安顿，不再夜过沂岭。", playerText:"我劝李逵绕开沂岭"
   });
   const wEnd = P.load(st.id).worldTick;
-  t("E2E 2：规避回复触发 e707 invalidated + 下游 e709/e711/e720 全部 invalidated",
-    r2.invalidation && r2.invalidation.eventIds.indexOf("e707") >= 0
-    && wEnd.events.e707.status === "invalidated"
-    && wEnd.events.e709.status === "invalidated"
-    && wEnd.events.e711.status === "invalidated"
-    && wEnd.events.e720.status === "invalidated");
-  t("E2E 2：报告 changedEvents 含 4 条失效事件",
-    r2.report.eventsByStatus.invalidated === 4
-    && ["e707","e709","e711","e720"].every(id =>
-      (r2.report.changedEvents || []).some(x => x.id === id && x.status === "invalidated")));
+  t("E2E 2：P1-j 规避回复不再直推 invalidated，事件保持 at_risk、下游不动、分支不激活",
+    r2.invalidation === null
+    && wEnd.events.e707.status === "at_risk"
+    && wEnd.events.e709.status === "canon"
+    && wEnd.events.e711.status === "canon"
+    && wEnd.events.e720.status === "canon"
+    && P.load(st.id).branch.active === false
+    && P.load(st.id).branch.brokenAnchors.length === 0
+    && P.load(st.id).branch.invalidatedEventIds.length === 0);
+  t("E2E 2：报告无 invalidated，e707 仍为生变风险",
+    r2.report.eventsByStatus.invalidated === 0
+    && r2.report.eventsByStatus.at_risk === 1
+    && (r2.report.changedEvents || []).some(x => x.id === "e707" && x.status === "at_risk"));
   const brief = PB.buildRippleBrief(P.load(st.id), T.plotEventsFor(P.load(st.id)));
-  t("E2E 3：幕间合并 worldtick invalidated，最多 1–3 条且含 e707",
-    brief.active === true && brief.cues.length >= 1 && brief.cues.length <= 3
-    && brief.totalInvalidated === 4 && brief.cues.some(c => c.eventId === "e707"));
+  t("E2E 3：无 invalidated/分支未激活时不产幕间 cue",
+    brief.active === false && brief.cues.length === 0 && brief.totalInvalidated === 0);
   /* 大量失效事件也最多弹 1–3 条 */
   const many = { branch:{ active:false, invalidatedEventIds:[] }, worldTick:{ events:{} } };
   const manyEvents = [];
@@ -303,9 +305,9 @@ function learnBlock(learn){
     && bMany.totalInvalidated === 500);
   /* 普通闲聊不触发 */
   const casual = T.applyPlotKnowReply("大家闲聊了几句天气。", trav.id, { reply:"大家闲聊了几句天气。", playerText:"你好" });
-  t("负例：普通闲聊不产生新变更/不改变已失效状态",
+  t("负例：普通闲聊不产生新变更/不改变 at_risk 状态",
     casual.learn.length === 0 && casual.changes.length === 0
-    && casual.world.events.e707.status === "invalidated");
+    && casual.world.events.e707.status === "at_risk");
   /* 空 learn 块不写知识 */
   const empty = T.applyPlotKnowReply('正文\n<!-- <plknow>{"learn":[]}</plknow> -->', trav.id, { reply:"正文" });
   t("plknow 空 learn 剥离且不写知识", empty.found && empty.text === "正文" && empty.applied === 0

@@ -3465,6 +3465,10 @@ async function sendTraverse(travId, text, opts){
           var _pkOocEx = RP_TRAVERSE.extractPlotKnowBlock(_cleanForOoc);
           if(_pkOocEx && _pkOocEx.found) _cleanForOoc = _pkOocEx.clean;
         }
+        if(typeof RP_TRAVERSE.extractPlotActBlock === "function"){
+          var _paOocEx = RP_TRAVERSE.extractPlotActBlock(_cleanForOoc);
+          if(_paOocEx && _paOocEx.found) _cleanForOoc = _paOocEx.clean;
+        }
         if(typeof RP_TRAVERSE.extractPlotBranchBlock === "function"){
           var _pbOocEx = RP_TRAVERSE.extractPlotBranchBlock(_cleanForOoc);
           if(_pbOocEx && _pbOocEx.found) _cleanForOoc = _pbOocEx.clean;
@@ -3497,9 +3501,14 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
-  /* 原著线 P1-c/P1-g：隐藏断点块与知识块从显示正文剥离（落盘后经统一入口解析记录） */
+  /* 原著线 P1-c/P1-g/P1-j：隐藏断点块、知识块与 <plact> 行动块从显示正文剥离；
+   * 落盘后经统一入口解析：plact → proposePlotAction 校验 → 通过才 applyPlotAction。 */
   var __pbRawFinal = reply;
   try{
+    if(typeof RP_TRAVERSE.extractPlotActBlock === "function"){
+      var __paEx = RP_TRAVERSE.extractPlotActBlock(reply);
+      if(__paEx && __paEx.found) reply = __paEx.clean;
+    }
     if(typeof RP_TRAVERSE.extractPlotKnowBlock === "function"){
       var __pkEx = RP_TRAVERSE.extractPlotKnowBlock(reply);
       if(__pkEx && __pkEx.found) reply = __pkEx.clean;
@@ -3693,7 +3702,7 @@ async function sendTraverse(travId, text, opts){
         } else if(!res || !res.branchBecameActive) {
           /* 轻判定只返回 learn 时同样需要刷新世界报告/幕间 UI（不触发新一轮判定） */
         }
-        if(res && (res.learnApplied || res.worldTickChanged || (Array.isArray(res.learn) && res.learn.length))){
+        if(res && (res.learnApplied || res.recorded || res.worldTickChanged || (Array.isArray(res.learn) && res.learn.length))){
           __asyncDid = true;
           try{
             if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
@@ -3734,8 +3743,14 @@ async function sendTraverse(travId, text, opts){
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  /* 原著线 P1-g：回复落盘后统一入口解析/剥离知识块 → 写知识账 → 世界 tick/保存/报告刷新。
-   * 即使没有 <plknow> 块，世界已初始化时也按保守规避规则评估 at_risk→invalidated。 */
+  if(__pbApply && __pbApply.recorded){
+    try{
+      if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
+        window.__plWorldTickRefresh();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  /* 原著线 P1-g/P1-j：回复落盘后统一入口解析/剥离 plact 行动块与知识块 → 写知识账 → 世界 tick/保存/报告刷新。
+   * P1-j：没有 <plknow> 块时只刷新/平滑 tick，不再按规避关键词直推 invalidated。 */
   var __plKnowApply = null;
   try{
     if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.applyPlotKnowReply === "function"){

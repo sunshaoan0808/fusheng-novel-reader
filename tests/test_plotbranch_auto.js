@@ -207,7 +207,7 @@ function mkPureCtx(){
     getWorldcard: id => (id === "r1" ? WC : null) };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/traverse.js"]){
+  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/worldtick.js", "rp/worldrules.js", "rp/traverse.js"]){
     vm.runInContext(fs.readFileSync(path.join(WWW, f), "utf8"), ctx, { filename: f });
   }
   return { ctx, ls, T: vm.runInContext("RP_TRAVERSE", ctx), P: ctx.RP_PLOTRUN };
@@ -230,7 +230,7 @@ function mkTrav(T, P, directorMode){
 }
 
 (async function main(){
-  /* A. 无块 + 规则命中：同步记录、失效传播、分支提示状态，不调用轻判定 */
+  /* A. 无块 + 规避关键词：P1-j 不再规则直推；轻判定空结果不改状态 */
   {
     const { ctx, T, P } = mkPureCtx();
     const calls = [];
@@ -238,25 +238,22 @@ function mkTrav(T, P, directorMode){
     const { st, trav } = mkTrav(T, P, "rewrite");
     const res = ctx.__plotBranchApplyFromReply("已劝李逵避开沂岭，另寻安顿", trav.id, { playerText: "我劝李逵绕开沂岭" });
     const stA = P.load(st.id);
-    t("无块+规则命中：自动记录 event_prevented + 传播失效 + 分支激活",
-      res.found === false && res.auto === "rule" && res.recorded === 1
-      && res.branchBecameActive === true && res.ok === true
-      && stA.branch.active === true && stA.branch.brokenAnchors.length === 1
-      && stA.branch.brokenAnchors[0].kind === "event_prevented"
-      && stA.branch.brokenAnchors[0].refId === "e707"
-      && stA.branch.brokenAnchors[0].nodeId === "e707"
-      && stA.branch.invalidatedEventIds.indexOf("e707") >= 0
-      && stA.branch.invalidatedEventIds.indexOf("e708") >= 0, JSON.stringify(res));
-    t("规则已命中时不额外调用轻判定模型", calls.length === 0);
-    t("自动记录后分支 prompt 注入「原著在此分岔」",
-      T.branchPromptFor(trav).indexOf("原著在此分岔") >= 0);
+    const jrA = await res.judgePromise;
+    t("无块+规避关键词不再规则记录：挂 judgePromise 且分支不激活",
+      res.found === false && res.auto === "judge_pending" && res.recorded === 0
+      && jrA.auto === "judge_empty" && stA.branch.active === false
+      && stA.branch.brokenAnchors.length === 0
+      && stA.branch.invalidatedEventIds.length === 0, JSON.stringify(res));
+    t("无块时调用轻判定模型且空结果不记录", calls.length === 1);
+    t("未分岔时分支 prompt 不注入「原著在此分岔」",
+      T.branchPromptFor(trav).indexOf("原著在此分岔") < 0);
     const dup = ctx.__plotBranchApplyFromReply("已劝李逵避开沂岭，另寻安顿", trav.id, { playerText: "我劝李逵绕开沂岭" });
-    t("同 node+reply 重复调用不重复记录/不重复判定",
-      dup.auto === "duplicate" && dup.recorded === 0 && calls.length === 0
-      && P.load(st.id).branch.brokenAnchors.length === 1);
+    t("同 node+reply 重复调用不重复判定/不激活分支",
+      dup.auto === "duplicate" && dup.recorded === 0 && calls.length === 1
+      && P.load(st.id).branch.brokenAnchors.length === 0);
   }
 
-  /* B. 无块 + 规则未命中 → 异步轻判定 → recordBreak + 回调 + 不阻塞 */
+  /* B. 无块 → 异步轻判定 breaks 映射候选 action；有证据才校验通过限跳失效 */
   {
     const { ctx, T, P } = mkPureCtx();
     const calls = [], asyncRes = [];
@@ -264,6 +261,10 @@ function mkTrav(T, P, directorMode){
       { kind: "event_prevented", refId: "e707", label: "李逵放弃回乡", eventIds: ["e707"] }
     ] })), calls);
     const { st, trav } = mkTrav(T, P, "rewrite");
+    T.addPlotKnowledge(trav, [{
+      actorId: "actor-lk", factId: "k-tiger", text: "沂岭有虎",
+      tags: ["yiling_tiger"], source: "traveler", confidence: 0.9
+    }], {});
     const reply = "李逵脸色煞白，把板斧丢在地上，转身朝山外走去。";
     const res = ctx.__plotBranchApplyFromReply(reply, trav.id, {
       playerText: "我劝他别回乡", onAsyncResult: r => asyncRes.push(r)
@@ -274,12 +275,14 @@ function mkTrav(T, P, directorMode){
       && P.load(st.id).branch.active === false && calls.length === 0);
     const jr = await res.judgePromise;
     const stB = P.load(st.id);
-    t("异步轻判定返回合法 break 后记录断点+失效传播+分支激活",
+    t("异步轻判定 break 映射简历候选行动校验通过：限跳失效+分支激活",
       jr.auto === "judge" && jr.recorded === 1 && jr.branchBecameActive === true
+      && jr.actions && jr.actions.length === 1 && jr.actions[0].type === "avoid_event"
       && stB.branch.active === true && stB.branch.brokenAnchors.length === 1
       && stB.branch.brokenAnchors[0].kind === "event_prevented"
       && stB.branch.brokenAnchors[0].refId === "e707"
       && stB.branch.brokenAnchors[0].nodeId === "e707"
+      && stB.branch.invalidatedEventIds.indexOf("e707") >= 0
       && stB.branch.invalidatedEventIds.indexOf("e708") >= 0
       && asyncRes.length === 1 && asyncRes[0].branchBecameActive === true);
     t("轻判定只调用一次，消息含 node/actors，直连无事件/无续写标志",
@@ -371,7 +374,7 @@ function mkTrav(T, P, directorMode){
       && P.load(st.id).branch.active === false && calls.length === 1);
   }
 
-  /* H. 无模型配置/RP_NET 时只用规则兜底 */
+  /* H. 无模型配置/RP_NET 时不规则直推，也不改变状态 */
   {
     const { ctx, T, P } = mkPureCtx();
     const { st, trav } = mkTrav(T, P, "rewrite");
@@ -382,9 +385,11 @@ function mkTrav(T, P, directorMode){
       && jr.recorded === 0 && P.load(st.id).branch.active === false);
     const { st: st2, trav: trav2 } = mkTrav(T, P, "rewrite");
     const res2 = ctx.__plotBranchApplyFromReply("已劝李逵避开沂岭，另寻安顿", trav2.id, {});
-    t("无模型配置：规则仍能同步兜底记录",
-      res2.auto === "rule" && res2.recorded === 1
-      && P.load(st2.id).branch.active === true);
+    const jr2 = await res2.judgePromise;
+    t("无模型配置：规避关键词不再规则兜底记录/不激活分支",
+      res2.auto === "judge_pending" && res2.recorded === 0
+      && jr2.auto === "judge_unavailable"
+      && P.load(st2.id).branch.active === false);
   }
 
   /* I. prompt 末尾强制契约（含当前节点示例/actors/空块） */
@@ -472,7 +477,7 @@ function mkTrav(T, P, directorMode){
     vm.createContext(ctx);
     const files = ["data.js", "icons.js", "data/char_plots.js", "rp/escutil.js", "rp/prompt.js", "rp/preset.js",
       "rp/persona.js", "rp/memory.js", "rp/tasks.js", "rp/cardwriter.js", "rp/ooc.js", "rp/plotrun.js", "rp/plotbranch.js",
-      "rp/chat.js", "rp/aifill.js", "rp/group.js", "rp/cardexport.js", "rp/cardimport.js", "rp/traverse.js", "rp/traverse2.js",
+      "rp/worldtick.js", "rp/worldrules.js", "rp/chat.js", "rp/aifill.js", "rp/group.js", "rp/cardexport.js", "rp/cardimport.js", "rp/traverse.js", "rp/traverse2.js",
       ...__APP_FILES(WWW)];
     let loadErr = null, loadAt = "";
     for(const f of files){
@@ -493,18 +498,28 @@ function mkTrav(T, P, directorMode){
       let got = null;
       const res = ctx.__plotBranchApplyFromReply("已劝李逵避开沂岭，另寻安顿", trav.id,
         { playerText: "劝", onAsyncResult: r => { got = r; } });
-      t("伪 DOM 入口：无块→规则自动记录并回调/返回分支激活",
-        res.auto === "rule" && res.recorded === 1 && res.branchBecameActive === true
-        && PUI.load(st.id).branch.active === true);
+      t("伪 DOM 入口：无块→不再规则直推记录/不激活分支",
+        res.auto === "judge_pending" && res.recorded === 0 && res.branchBecameActive === false
+        && PUI.load(st.id).branch.active === false);
       /* pending opts 兼容路径（chat.js 以两参调用 + window.__pbApplyPendingOpts） */
       const st2 = PUI.start("r1", "stage-00");
       const trav2 = TUI.newSession({ mode: "plotline", worldKind: "book", worldId: "r1",
         worldName: "《水浒传》", plotrunId: st2.id, directorMode: "rewrite" });
       TUI.syncPlotBranch(trav2);
+      TUI.addPlotKnowledge(trav2, [{
+        actorId: "actor-lk", factId: "k-tiger", text: "沂岭有虎",
+        tags: ["yiling_tiger"], source: "traveler", confidence: 0.9
+      }], {});
       ctx.__pbApplyPendingOpts = { playerText: "劝" };
-      const res2 = ctx.__plotBranchApplyFromReply("已劝李逵避开沂岭，另寻安顿", trav2.id);
-      t("伪 DOM 入口：pending opts 在 chat.js 两参调用路径生效",
-        res2.auto === "rule" && res2.recorded === 1 && PUI.load(st2.id).branch.active === true);
+      const rawAct = "李逵决定避开沂岭。\n<!-- <plact>" + JSON.stringify({ actions: [{
+        type: "avoid_event", actorId: "actor-lk", eventId: "e707",
+        requires: { factId: "k-tiger", minConfidence: 0.6 }, timeOk: true
+      }] }) + "</plact> -->";
+      const res2 = ctx.__plotBranchApplyFromReply(rawAct, trav2.id);
+      t("伪 DOM 入口：pending opts 两参路径下 plact 行动校验通过并激活分支",
+        res2.auto === "model_action" && res2.recorded === 1 && res2.branchBecameActive === true
+        && PUI.load(st2.id).branch.active === true
+        && PUI.load(st2.id).worldTick.events.e707.status === "invalidated");
     }
   }
 
