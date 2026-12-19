@@ -4,10 +4,14 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ============ 角色详情多 Tab (对标 C.AI 角色详情页: 资料/记忆/最近聊天) ============ */
 let DETAIL = {runId:null, name:null, tab:"info", back:null};
+/* 打磨#4: 导航代次。慢 run 的 guardRun 重放只认「最后一次请求」；
+   加载期间用户改点其它角色时, 旧重放直接丢弃, 不得把新页面盖回旧角色。 */
+let CHAR_DETAIL_SEQ = 0;
 window.charDetail = (runId, name, back)=>{
 /* run 数据按需加载：详情页同步渲染，未就绪先拉再重放 */
+const __cdSeq = ++CHAR_DETAIL_SEQ;
 if(isRealRun(runId) && !runReady(runId)){
-  if(guardRun(runId, function(){ charDetail(runId, name, back); })) return;
+  if(guardRun(runId, function(){ if(__cdSeq !== CHAR_DETAIL_SEQ) return; charDetail(runId, name, back); })) return;
 }
 DETAIL = {runId:runId, name:name, tab:"info", back:(back||null)};
 renderDetail();
