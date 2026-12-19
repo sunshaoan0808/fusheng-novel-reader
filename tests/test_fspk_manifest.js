@@ -117,6 +117,7 @@ const invalidCases = [
   ["created_at 缺", (() => { const m = mkManifest(); delete m.created_at; return m; })(), "missing"],
   ["created_at 无时区", mkManifest({created_at: "2026-12-13T10:00:00"}), "bad_date"],
   ["created_at 日期越界被 Date.parse 归一化", mkManifest({created_at: "2026-02-31T10:00:00Z"}), "bad_date"],
+  ["created_at 小时越界被 Date.parse 归一化", mkManifest({created_at: "2026-01-01T24:00:00Z"}), "bad_date"],
   ["created_at 非日期", mkManifest({created_at: "昨天"}), "bad_date"],
   ["files 缺", (() => { const m = mkManifest(); delete m.files; return m; })(), "missing"],
   ["files 为空", mkManifest({files: []}), "empty"],

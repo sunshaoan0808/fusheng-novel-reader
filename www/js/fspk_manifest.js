@@ -165,9 +165,11 @@ function validateManifest(m, opts){
   else if(typeof m.created_at !== "string" || !ISO8601_RE.test(m.created_at) || isNaN(Date.parse(m.created_at)) ||
       (function(s){
         var y = Number(s.slice(0, 4)), mo = Number(s.slice(5, 7)), d = Number(s.slice(8, 10));
+        var hh = Number(s.slice(11, 13)), mm = Number(s.slice(14, 16));
+        var ss = s.length > 16 && s.charAt(16) === ":" ? Number(s.slice(17, 19)) : 0;
         var leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
         var max = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
-        return mo < 1 || mo > 12 || d < 1 || d > max;
+        return mo < 1 || mo > 12 || d < 1 || d > max || hh > 23 || mm > 59 || ss > 59;
       })(m.created_at))
     err("bad_date", "created_at", "created_at 须为 ISO8601 时间（含时区）");
 
