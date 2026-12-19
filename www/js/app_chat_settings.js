@@ -844,7 +844,11 @@ window.sendAssistant = async ()=>{
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */
 window.showChatSettings = ()=>{
   var runId = CHAT.runId, name = CHAT.name;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
+  /* 群聊用 chatKey(runId, members.join(","))，与 saveChatParams/saveChatSoulProfile/
+   * stPresetChatId/SOUL 门禁同口径；旧实现用 chatKey(runId, CHAT.name)（群聊 name=null），
+   * 导致面板看不到刚保存的温度/Soul 覆盖。 */
+  var chatId = soulChatId();
+  var wsChatId = (typeof simChatKey === "function") ? simChatKey() : chatId;
   var v = document.getElementById("view");
 
   // Agent 开关状态
@@ -890,7 +894,7 @@ window.showChatSettings = ()=>{
   var wsHtml = "";
   try{
     if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
-      var st = RP_WORLDSIM.ensure(chatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
+      var st = RP_WORLDSIM.ensure(wsChatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
       var p = RP_WORLDSIM.curPlace(st);
       wsHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🌍 世界状态</div>
         <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">时间：${esc(RP_WORLDSIM.fmtTime(st))}</div>
@@ -1082,14 +1086,14 @@ window.saveChatSoulProfile = ()=>{
 window.wsAdjustTimePrompt = async ()=>{
   var m = await uiPrompt("推进时间", "推进多少分钟？（如 30）", "30");
   if(!m) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.wsSetPlacePrompt = async ()=>{
   var p = await uiPrompt("移动地点", "去哪里？", "");
   if(!p) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
