@@ -1,8 +1,8 @@
 # 浮生蓝图（产品能力总览与路线图）
 
-- 基线：`8461eb4`（`feat/st-regex-compat`）
-- 最后更新：2026-12-19
-- 验收基线：`npm test` 515/515 个测试文件通过
+- 基线：`458665d`（`feat/st-regex-compat`）
+- 最后更新：2026-12-19（P1/P2 第二轮落地后刷新）
+- 验收基线：`npm test` 523/523 个测试文件通过
 - 说明：功能状态按代码/测试现状记录；路线图为下一阶段优先级，不是承诺排期
 
 ## 一、产品定位
@@ -32,10 +32,10 @@
 - `RP_LEDGER` 刻度事件账本：持续/待办/周期、到期判定、注入、手改
 - `RP_CALENDAR` 轴日历：自定义历法、日期锚、节日/生日、未来 7 天
 - `RP_LINES` 线：起线→延展→成形→收束→淡出、pin/stall、**历史版本/回退**
-- `RP_SPACE` 间：只读局外讨论/查询，不写主线；**语义路由/候选卡草稿→应用未做**
-- `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要、档案页 AI 生成
+- `RP_SPACE` 间：只读局外讨论/查询；**语义路由（draft_card/query/answer）、候选卡草稿 JSON 解析/整稿校验/应用到新卡草稿已做**，仍不写主线/世界书
+- `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要（当前天+未来 5 天）、档案页 AI 生成；**手动编辑标题/正文/天气/温度、当前天切换、跨天推进（`editPoint/editDay/advanceDays/setCurrentDay` + UI）已做**
 - `RP_BLOBSTORE` / `RP_IMGSTORE`：索引+快照存储，图片移出 localStorage
-- 未吸收：点的完整手动编辑/跨天推进、成人票位与 RP_ADULT 的真正联动（目前仅标记）
+- 未吸收（P0 最后）：点的成人票位与 `RP_ADULT` 真正票序联动（目前仅标记）
 
 ### 4. 写作规则与自检（借鉴墨提斯之镜 Self-Check）
 - `RP_RULES`：文风/限制/其他、position/depth/role、分组、资料方案、角色绑定、快捷指令 off/once/always、内置 gm-narrative 规则包
@@ -49,16 +49,18 @@
 - `RP_RULES` 内置 `gm-narrative` 8 条规则包
 - 档案页 GM 调度台/暗线池面板；prompt `event_track`/`darklines` 段
 
-### 6. 小剧场与生图（借鉴兔子镜 toto、五幕开场工坊）
+### 6. 小剧场、生图与轻量剧场（借鉴兔子镜 toto、五幕开场工坊）
 - `RP_THEATER`：独立番外、三候选、采用/换一版、五幕一次生成、单篇细化
 - `RP_THEATER_FACE`：受控交互面白名单 JSON（text/tabs/reveal/choice），前端自有渲染、默认关
 - `RP_OPENINGS5`：角色卡五幕开场、本地存储、合并 cardOpenings
 - `RP_IMGLOOK`：人物特征门控、双人身高关系、按聊天/人物「以后不画」、生图提示词约束
-- 明确不做：兔子镜重型 HTML/CSS/JS 剧场、模型写 DOM 路线；只考虑以后自研轻量舞台
+- **生图链路修复（P2，2026-12-19）**：生图场景摘录清洗协议/状态栏/OOC/选项污染；导入卡外貌锚点抽取（无外貌不编造）；自动配图预算（每聊上限/每日上限/连续失败熔断/手动重置）
+- **`RP_THEATER_LIGHT`（自有轻量剧场原型，净室原创）**：受控 JSON（scene/sprite/expression/text/choices）、状态机、固定舞台/气泡/选项/表情切换、入口按钮与粘贴 JSON 试玩；UI 默认不自动运行
+- 明确不做：兔子镜重型 HTML/CSS/JS 剧场、模型写 DOM 路线；轻量剧场目前是原型，待 dev 页/真机观感验收后再决定扩展
 
 ### 7. 段评与背景音乐（借鉴 Rainday、自建 BGM）
 - `RP_PCOMMENTS` + `RP_PCOMMENTS_UI`：同响应隐藏块 `<rppc-data>`、quote 锚点、楼中楼、主题/密度/标记大小；默认关；已接单聊/群聊/穿越/小剧场/五幕/开场
-- 未吸收：段评表情包、面板缩放位置、自定义主题
+- **段评增强（P1，2026-12-19）**：可选表情包（固定白名单）、面板缩放 0.8–1.4、自定义主题色（`customBg/customAccent` 校验）；默认关闭零变化
 - `RP_BGM` + `RP_BGM_AUTO` + 自建 HK music-gateway：场景匹配选曲、扫码登录、VIP 自动切可播、TTS 互斥；不搬 Rainday 音乐中心
 
 ### 8. 成人票（借鉴构画 Adult Ticket，独立实现）
@@ -75,20 +77,24 @@
 - GitHub Actions APK 构建；dev 壳热加载；真机冒烟清单
 - 本地 ST 对照环境（`sillytavern.claw.ssan.me` → 本机 18000）：装了兔子镜 3.18.0、Self-Check、构画，以及 Rainday/GM/五幕脚本，用于对照开发，不进入浮生产物
 
-## 三、路线图（按优先级；P0 安全收口已按用户要求放最后，先做 P1/P2）
+## 三、路线图（已刷新；P0 安全收口按用户要求放最后，ASR 暂不考虑）
 
-### P1 · 补齐借鉴缺口
-1. **Rainday 段评增强**：表情包、面板缩放、自定义主题
-2. **点日程手动编辑与跨天推进**：编辑标题/正文/天气/温度、当前天切换、锁定保护、摘要按当前天/未来 5 天动态注入
+### 已完成（2026-12-19 第二轮 P1/P2）
+- ✅ **Rainday 段评增强**：表情包、面板缩放、自定义主题（`ef29a89`，`test_pcomments_plus`/旧测试全绿）
+- ✅ **点日程手动编辑与跨天推进**：纯模块（`37ae1f0`）+ 档案页 UI 接线（`6e160fb`），`editPoint/editDay/advanceDays/setCurrentDay`，当前天/未来 5 天摘要
+- ✅ **间升级**：语义路由 + 候选卡 JSON 解析/校验/应用草稿（`cde7a26`）+ 面板接线（`6e160fb`），仍不写主线
+- ✅ **自有轻量剧场原型**：净室原创 `RP_THEATER_LIGHT` + UI（`c1c2ed9`），受控 JSON/状态机/舞台气泡/选项/粘贴 JSON 试玩
+- ✅ **生图链路 P0 修复**：场景摘录清洗、导入卡外貌锚点、自动配图预算（`458665d`）
+- 合计：`npm test` 523/523
 
-### P2 · 体验与打磨
-3. **间升级**：语义路由、候选卡草稿→应用、整稿校验（仍不写主线）
-4. **自有轻量剧场原型**（净室，不复制兔子镜）：固定舞台+立绘位+表情+气泡+选项 JSON
-5. **生图链路修复**：按 `docs/image-gen-audit.md` 先修画面抽取/隐私/失败可观测
+### 下一步 · 先验收再决定
+1. **实测验收**：dev 浏览器 + 真机看段评新控件、点编辑/跨天、间草稿卡、轻量剧场观感；原型/观感由用户拍板是否扩展，验收前不打包
+2. **生图审计剩余项（P1/P2）**：dev-img-proxy 超时+重试+耗时日志、chatgpt2api healthcheck、图片移出 localStorage、XFF 限流来源校验、画风/参考图一致性
+3. **ST 镜子对照**：按需同卡同预设跑一轮 ST（兔子镜/Rainday/GM/五幕已装）对比浮生；净室只做机制验证，不搬代码/提示词/样式
 
 ### P0 · 安全收口（最后）
-6. **成人票年龄门控**（`docs/plan-seven-days.md` 待办）：角色卡字段/群聊成员/穿越角色解析；未成年或年龄不明降级普通票并提示；禁止静默改年龄；`test_adult_gate.js`
-7. **点 · 成人票位与 RP_ADULT 闭环**：真实票序映射、仅对 `adult:true` 点生效
+4. **成人票年龄门控**（`docs/plan-seven-days.md` 待办）：角色卡字段/群聊成员/穿越角色解析；未成年或年龄不明降级普通票并提示；禁止静默改年龄；`test_adult_gate.js`
+5. **点 · 成人票位与 RP_ADULT 闭环**：真实票序映射、仅对 `adult:true` 点生效
 
 ### 暂不考虑
 - **ASR 语音输入**：用户 2026-12-19 明确暂不考虑（入口已隐藏，代码保留）
@@ -109,14 +115,16 @@
 | `RP_LEDGER` | 构画 | 刻度事件账本 | `test_ledger*` |
 | `RP_CALENDAR` | 构画 | 轴日历/日期锚 | `test_calendar*` |
 | `RP_LINES` | 构画 | 线生命周期/历史回退 | `test_lines*` |
-| `RP_SPACE` | 构画 | 间只读聊天 | `test_space*` |
-| `RP_POINTS` | 构画 | 点每日日程 | `test_points*` |
+| `RP_SPACE` | 构画 | 间只读聊天 + 语义路由/候选卡草稿校验 | `test_space*` / `test_space_v2` |
+| `RP_POINTS` | 构画 | 点每日日程/手动编辑/跨天推进 | `test_points*` / `test_points_edit*` |
 | `RP_RULES` | Self-Check | 写作规则/方案/快捷指令 | `test_rules*` |
 | `RP_SELFCHECK` | Self-Check | 写作前自检/复盘 | `test_selfcheck*` |
 | `RP_EVENTS` / `RP_DARKLINES` | GM 包 | 事件池/暗线 | `test_events*` / `test_darklines*` |
 | `RP_IMGLOOK` | 兔子镜 | 生图特征/以后不画/身高 | `test_imglook` / `test_imgwire` |
+| 生图链路修复 | 审计 P0 | 场景摘录清洗/外貌锚点/预算熔断 | `test_imgfix` |
 | `RP_THEATER` / `_FACE` | 兔子镜+构画 | 小剧场/三候选/五幕/交互面 | `test_theater*` |
+| `RP_THEATER_LIGHT` | 自有净室原型 | 轻量视觉小说舞台/受控 JSON | `test_theater_light*` |
 | `RP_OPENINGS5` | 五幕工坊 | 角色卡五幕开场 | `test_openings5*` |
-| `RP_PCOMMENTS` | Rainday | 段评隐藏块/UI | `test_pcomments*` |
+| `RP_PCOMMENTS` | Rainday | 段评隐藏块/UI/表情包/缩放/自定义主题 | `test_pcomments*` |
 | `RP_ADULT` | 构画 Adult Ticket | 成人票模式/票序/提示词 | `test_adult_ticket` |
 | `RP_BGM` / `RP_BGM_AUTO` | 自建（参考 Rainday 边界） | 音乐网关/选曲/播放器 | `test_bgm*` |
