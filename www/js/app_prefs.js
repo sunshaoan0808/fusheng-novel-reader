@@ -1083,7 +1083,9 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 /* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 6 条
  * 一批在滚动/流式静止后走空闲帧 prepend，避免回填抢占交互帧。 */
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
-const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
+/* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
+ * 异步回填也不会滚动到命中位置。 */
+const __firstFrom = (SEARCH.active && SEARCH.q.trim()) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(__firstFrom > 0){

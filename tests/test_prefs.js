@@ -124,5 +124,22 @@ const run = code => vm.runInContext(code, ctx);
   t("等长内容编辑后重渲染新文本", log.innerHTML.includes("您好呀"), log.innerHTML.slice(0, 120));
 }
 
+/* ---------- 3. 搜索：命中早于首屏 12 条的历史也要可定位 ---------- */
+{
+  const KEY = "nd_chat_r1_林黛玉";
+  run(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[], narrMode:false, asSpeaker:null};`);
+  const hist = [];
+  for(let i=0;i<15;i++) hist.push({ mid: "m" + i, role: i % 2 ? "assistant" : "user",
+    content: i === 0 ? "古老姑娘的约定" : ("第" + i + "条消息"), ts: 1700000000000 + i * 1000 });
+  store[KEY] = JSON.stringify(hist);
+  run("__chatRenderSig = null; toggleChatSearch(false); renderChat(true);");
+  run("toggleChatSearch(true); chatSearchInput('古老');");
+  t("搜索命中历史最早一条", run("SEARCH.hits.join(',')") === "0");
+  const log = els["chatlog"];
+  t("搜索时旧消息已渲染（smsg-0 存在）", log.innerHTML.includes('id="smsg-0"'), log.innerHTML.slice(0, 180));
+  t("搜索时旧消息高亮", log.innerHTML.includes("<mark>古老</mark>"));
+  run("toggleChatSearch(false);");
+}
+
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
