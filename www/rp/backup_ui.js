@@ -134,8 +134,15 @@ function buildBackupOptions(state){
     uploads: pick(st.uploads) === true
   };
 }
+/* 跳过项必须可见；仅输出计数，不泄露未知键名/值。 */
+function formatDroppedNotice(dropped){
+  var d = dropped || {}, parts = [];
+  if(Number(d.unknown) > 0) parts.push("未知键 " + Number(d.unknown) + " 项未备份");
+  if(Number(d.packs) > 0) parts.push("剧本包 blob " + Number(d.packs) + " 项未备份（需另行导出剧本包）");
+  return parts.join("；");
+}
 /* 采集结果 -> JSON 体积估算（与 B1 的 bytes 同口径：分域 keys 的序列化长度）。
- * 返回 {bytes, text, byDomain}；不做 IO，也不改 col。 */
+ * 返回 {bytes, text, byDomain, dropped, notice}；不做 IO，也不改 col。 */
 function estimateSize(col){
   var total = 0, byDomain = {};
   var domains = (col && col.domains && typeof col.domains === "object") ? col.domains : {};
@@ -145,7 +152,10 @@ function estimateSize(col){
     byDomain[id] = n;
     total += n;
   });
-  return { bytes: total, text: humanBytes(total), byDomain: byDomain };
+  var d = (col && col.dropped) || {};
+  var dropped = { unknown: Number(d.unknown) || 0, packs: Number(d.packs) || 0, soulbak: Number(d.soulbak) || 0 };
+  return { bytes: total, text: humanBytes(total), byDomain: byDomain,
+    dropped: dropped, notice: formatDroppedNotice(dropped) };
 }
 /* 健康记录 -> 一行人话。空/无 lastOkAt 一律"从未备份成功"，
  * 最近一次失败比上次成功更新时追加失败时间与原因（不掩盖问题）。 */
@@ -158,6 +168,8 @@ function formatHealth(h){
     s += "；最近一次失败：" + fmtTime(h.lastAttemptAt);
     if(h.error) s += "（" + String(h.error).slice(0, 80) + "）";
   }
+  var notice = formatDroppedNotice({ unknown: h.droppedUnknown, packs: h.droppedPacks });
+  if(notice) s += "；" + notice;
   return s;
 }
 /* 备份包 manifest -> 恢复预览的多行摘要（纯文本，供 textContent 展示） */
@@ -213,7 +225,7 @@ function collectAndPack(opts){
           name: opts.name || backupName(opts.now != null ? opts.now : Date.now()),
           bytes: bytes, bytesLen: bytes.length, estimate: est,
           manifest: v.manifest, counts: v.counts, includes: v.includes,
-          collected: col, serialized: ser
+          collected: col, serialized: ser, dropped: est.dropped
         };
       });
     });
@@ -230,7 +242,8 @@ function runBackup(opts){
       throw fail("当前环境没有原生备份桥（浏览器预览不支持写入 App 私有目录），请在 App 内使用。", "no-bridge");
     return Promise.resolve(br.write(r.name, r.bytes)).then(function(w){
       var out = { name: (w && w.name) || r.name, size: (w && w.size) || r.bytesLen,
-        bytes: r.bytes, bytesLen: r.bytesLen, manifest: r.manifest, estimate: r.estimate, saf: null };
+        bytes: r.bytes, bytesLen: r.bytesLen, manifest: r.manifest, estimate: r.estimate,
+        dropped: r.dropped, saf: null };
       if(!opts.saf || typeof br.exportSAF !== "function" || (typeof br.hasSAF === "function" && !br.hasSAF()))
         return out;
       /* 导出是附加动作：用户取消/超时不该把"已成功写入私有目录"判为失败 */
@@ -242,7 +255,8 @@ function runBackup(opts){
     });
   }).then(function(out){
     saveHealth({ lastOkAt: Date.now(), lastOkBytes: out.size, lastOkName: out.name,
-      lastAttemptAt: Date.now(), ok: true, error: "" }, opts);
+      lastAttemptAt: Date.now(), ok: true, error: "",
+      droppedUnknown: out.dropped.unknown, droppedPacks: out.dropped.packs }, opts);
     return out;
   }, function(e){
     saveHealth({ lastAttemptAt: Date.now(), ok: false, error: (e && e.message) || String(e) }, opts);
@@ -396,7 +410,8 @@ function backupUiOpen(){
       .then(function(col){
         if(token !== ui.estToken) return;
         var est = estimateSize(col);
-        ui.est.textContent = "预估体积：" + est.text + (est.bytes ? "" : "（本机暂无可备份数据）");
+        ui.est.textContent = "预估体积：" + est.text + (est.bytes ? "" : "（本机暂无可备份数据）")
+          + (est.notice ? "；⚠️ " + est.notice : "");
       }, function(e){
         if(token !== ui.estToken) return;
         ui.est.textContent = "预估体积：无法估算（" + ((e && e.message) || e) + "）";
@@ -424,7 +439,8 @@ function backupUiOpen(){
     runBackup({ includes: inc, saf: ui.chkSaf.checked }).then(function(r){
       ui.status.textContent = "✅ 已备份：" + r.name + " · " + humanBytes(r.bytesLen)
         + (r.saf && r.saf.ok ? " · 已导出到系统文件" : "")
-        + (r.saf && r.saf.ok === false ? "（导出未完成：" + (r.saf.error || "已取消") + "）" : "");
+        + (r.saf && r.saf.ok === false ? "（导出未完成：" + (r.saf.error || "已取消") + "）" : "")
+        + (formatDroppedNotice(r.dropped) ? "\n⚠️ " + formatDroppedNotice(r.dropped) : "");
       backupUiSyncCard();
       refreshEstimate();
     }, function(e){
@@ -580,7 +596,7 @@ function backupUiClose(){ if(typeof document !== "undefined") close(); }
 var api = {
   CFG_KEY: CFG_KEY, HEALTH_KEY: HEALTH_KEY,
   buildBackupOptions: buildBackupOptions, estimateSize: estimateSize,
-  formatHealth: formatHealth, formatManifest: formatManifest,
+  formatHealth: formatHealth, formatManifest: formatManifest, formatDroppedNotice: formatDroppedNotice,
   backupName: backupName, humanBytes: humanBytes, utf8Len: utf8Len,
   readCfg: readCfg, saveCfg: saveCfg, readHealth: readHealth, saveHealth: saveHealth,
   collectAndPack: collectAndPack, runBackup: runBackup, inspectFile: inspectFile,
