@@ -1,6 +1,6 @@
 /* RP_POINTS — 「点 · 每日日程」纯模块（无依赖、无 DOM、无网络、无定时器）。
  * 数据模型（每聊一份，存储键 nd_rp_points_v1::<runId>::<name>）：
- *   {version:1, days:[{id,label,offset,weather,temp,locked,
+ *   {version:1, currentIndex:0..7, days:[{id,label,offset,weather,temp,locked,
  *      points:[{slot:"morning"|"afternoon"|"evening",title,text,
  *               kind:"main"|"hidden"|"bond",adult:boolean,ticketId:string}]}], updatedAt}
  * Day1–3 + Future 5 = 8 天：offset 0..7，label 依次为
@@ -93,6 +93,13 @@
   function _idForOffset(offset){
     return "d" + (offset + 1);
   }
+  function _clampIndex(v){
+    var n = parseInt(v, 10);
+    if(!isFinite(n)) return 0;
+    if(n < 0) return 0;
+    if(n >= DAY_COUNT) return DAY_COUNT - 1;
+    return n;
+  }
   function _slotIndex(slot){
     slot = _trim(slot).toLowerCase();
     for(var i = 0; i < SLOTS.length; i++) if(SLOTS[i] === slot) return i;
@@ -112,7 +119,7 @@
     catch(e){ return null; }
   }
   function emptyState(){
-    return { version: VERSION, days: [], updatedAt: "" };
+    return { version: VERSION, currentIndex: 0, days: [], updatedAt: "" };
   }
 
   /* ---------- 基础构造与归一化 ---------- */
@@ -145,7 +152,7 @@
   function createEmptySchedule(){
     var days = [];
     for(var i = 0; i < DAY_COUNT; i++) days.push(blankDay(i));
-    return { version: VERSION, days: days, updatedAt: "" };
+    return { version: VERSION, currentIndex: 0, days: days, updatedAt: "" };
   }
   function normalizePoint(raw, fallbackSlot){
     var src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
@@ -207,14 +214,21 @@
       }
     }
     out.updatedAt = (src && typeof src.updatedAt === "string") ? src.updatedAt : "";
+    if(src && !Array.isArray(src) && _hasOwn(src, "currentIndex")){
+      out.currentIndex = _clampIndex(src.currentIndex);
+    }
     return out;
   }
   function normalizeState(raw){
     if(!raw || typeof raw !== "object" || Array.isArray(raw)) return emptyState();
-    if(!Array.isArray(raw.days)) return emptyState();
-    if(raw.days.length === 0) return emptyState();
+    if(!Array.isArray(raw.days) || raw.days.length === 0){
+      var em = emptyState();
+      if(_hasOwn(raw, "currentIndex")) em.currentIndex = _clampIndex(raw.currentIndex);
+      return em;
+    }
     var out = normalizeSchedule(raw);
     out.updatedAt = typeof raw.updatedAt === "string" ? raw.updatedAt : "";
+    out.currentIndex = _clampIndex(out.currentIndex);
     return out;
   }
   function load(scope){
@@ -231,6 +245,7 @@
     if(state && typeof state === "object" && !Array.isArray(state) &&
        Array.isArray(state.days) && state.days.length === 0){
       out = emptyState();
+      if(_hasOwn(state, "currentIndex")) out.currentIndex = _clampIndex(state.currentIndex);
     }else{
       out = normalizeState(state);
       if(out.days.length) out.updatedAt = _nowIso();
@@ -343,16 +358,25 @@
   function parseSchedule(raw, baseState){
     var out = createEmptySchedule();
     if(raw && typeof raw === "object" && !Array.isArray(raw)){
-      if(Array.isArray(raw.days)) return mergeSchedule(baseState, normalizeSchedule(raw));
+      if(Array.isArray(raw.days)){
+        var norm = normalizeSchedule(raw);
+        if(!_hasOwn(raw, "currentIndex") && baseState && typeof baseState === "object" &&
+           _hasOwn(baseState, "currentIndex")){
+          norm.currentIndex = _clampIndex(baseState.currentIndex);
+        }
+        return mergeSchedule(baseState, norm);
+      }
       return out;
     }
     var text = _str(raw);
     if(!text.trim()) return out;
+    var currentFromText = null;
     try{
       var widgetMatch = /<point_widget\b([^>]*)>/i.exec(text);
       if(widgetMatch){
         var wAttrs = _parseAttrs(widgetMatch[1]);
         if(wAttrs.updatedat) out.updatedAt = wAttrs.updatedat;
+        if(wAttrs.currentindex !== undefined) currentFromText = _clampIndex(wAttrs.currentindex);
       }
       var dayRe = /<day\b([^>]*?)(\/?)>/gi;
       var dayMatches = [];
@@ -438,13 +462,18 @@
       // 容错：保留已解析的好段
     }
     if(!out.updatedAt) out.updatedAt = _nowIso();
+    if(currentFromText !== null) out.currentIndex = currentFromText;
+    else if(baseState && typeof baseState === "object" && _hasOwn(baseState, "currentIndex")){
+      out.currentIndex = _clampIndex(baseState.currentIndex);
+    }
     return mergeSchedule(baseState, out);
   }
 
   function serializeSchedule(state){
     var s = normalizeSchedule(state);
     var lines = [];
-    lines.push("<point_widget version=\"" + VERSION + "\" updatedAt=\"" + _esc(s.updatedAt) + "\">");
+    lines.push("<point_widget version=\"" + VERSION + "\" currentIndex=\"" + s.currentIndex +
+      "\" updatedAt=\"" + _esc(s.updatedAt) + "\">");
     for(var i = 0; i < s.days.length; i++){
       var d = s.days[i];
       lines.push("  <day id=\"" + _esc(d.id) + "\" offset=\"" + d.offset +
@@ -502,10 +531,144 @@
     }
     return out;
   }
+  /* ---------- 手动编辑 / 当前天 / 跨天推进（全部纯函数，输入 state 不被修改） ----------
+   * 约定：非法参数、找不到 dayId、锁定天拒绝修改均返回 null（不抛异常，不修改输入）。
+   * editPoint 只接受 patch 里的 title/text/kind；adult/ticketId 永远不读不写，
+   * 防止手动编辑绕过 markAdultTicket 的成人标记控制。
+   */
+  function _findPointIndex(day, slotKey){
+    if(!day || !Array.isArray(day.points)) return -1;
+    for(var i = 0; i < day.points.length; i++){
+      var pt = day.points[i];
+      if(!pt || typeof pt !== "object") continue;
+      if(_trim(pt.slot).toLowerCase() === slotKey) return i;
+    }
+    return -1;
+  }
+  function editPoint(state, dayId, slot, patch){
+    if(!state || typeof state !== "object" || Array.isArray(state) || !Array.isArray(state.days)) return null;
+    if(!patch || typeof patch !== "object" || Array.isArray(patch)) return null;
+    var slotKey = _trim(slot).toLowerCase();
+    if(_slotIndex(slotKey) < 0) return null;
+    var nextPatch = {};
+    if(_hasOwn(patch, "title")) nextPatch.title = _clip(_trim(patch.title), MAX_TITLE);
+    if(_hasOwn(patch, "text")) nextPatch.text = _clip(_trim(patch.text), MAX_TEXT);
+    if(_hasOwn(patch, "kind")){
+      var k = _trim(patch.kind).toLowerCase();
+      if(KINDS.indexOf(k) < 0) return null;
+      nextPatch.kind = k;
+    }
+    var out = _cloneStateForEdit(state);
+    var idx = _findDayIndex(out.days, dayId);
+    if(idx < 0) return null;
+    var day = out.days[idx];
+    if(!day || typeof day !== "object" || day.locked) return null;
+    if(!Array.isArray(day.points)) day.points = [];
+    var pi = _findPointIndex(day, slotKey);
+    if(pi < 0){
+      var si = _slotIndex(slotKey);
+      while(day.points.length <= si){
+        day.points.push(blankPoint(SLOTS[day.points.length] || "morning"));
+      }
+      if(!day.points[si] || typeof day.points[si] !== "object") day.points[si] = blankPoint(slotKey);
+      day.points[si].slot = slotKey;
+      pi = si;
+    }
+    var pt = day.points[pi];
+    if(!pt || typeof pt !== "object"){
+      pt = blankPoint(slotKey);
+      day.points[pi] = pt;
+    }
+    if(_hasOwn(nextPatch, "title")) pt.title = nextPatch.title;
+    if(_hasOwn(nextPatch, "text")) pt.text = nextPatch.text;
+    if(_hasOwn(nextPatch, "kind")) pt.kind = nextPatch.kind;
+    out.updatedAt = _nowIso();
+    return out;
+  }
+  function editDay(state, dayId, patch){
+    if(!state || typeof state !== "object" || Array.isArray(state) || !Array.isArray(state.days)) return null;
+    if(!patch || typeof patch !== "object" || Array.isArray(patch)) return null;
+    var out = _cloneStateForEdit(state);
+    var idx = _findDayIndex(out.days, dayId);
+    if(idx < 0) return null;
+    var day = out.days[idx];
+    if(!day || typeof day !== "object" || day.locked) return null;
+    if(_hasOwn(patch, "weather")) day.weather = _clip(_trim(patch.weather), 40);
+    if(_hasOwn(patch, "temp")) day.temp = _clip(_trim(patch.temp), 40);
+    out.updatedAt = _nowIso();
+    return out;
+  }
+  function currentDay(state){
+    if(!state || typeof state !== "object" || Array.isArray(state)) return 0;
+    return _clampIndex(state.currentIndex);
+  }
+  function setCurrentDay(state, index){
+    var out = _cloneStateForEdit(state);
+    out.currentIndex = _clampIndex(index);
+    out.updatedAt = _nowIso();
+    return out;
+  }
+  /* 跨天推进策略：
+   * - 推进 n 天（默认 1，负数/非数字按 0，超过 8 截到 8）：
+   *   原有 offset >= n 的天整体前移 n 位（新 offset = 旧 offset - n），标签/ID 重排为今天..8天后；
+   *   前 n 天中未锁定的天被移除，空出的尾部补新的空白天；
+   *   前 n 天中已锁定的天不丢弃，按原顺序顺延到尾部空位（offset 8-n..7），
+   *   因此 8 天窗口始终满 8 天；极端情况下（前 n 天全锁定）没有空白新天，
+   *   它们会占满尾部空位、整体相当于轮转而非丢天（这是 8 天固定窗口的容量上限）。
+   * - currentIndex 同步前移：max(0, 旧 currentIndex - n)。updatedAt 更新。
+   */
+  function advanceDays(state, n){
+    if(!state || typeof state !== "object" || Array.isArray(state) || !Array.isArray(state.days)) return null;
+    var step;
+    if(n == null) step = 1;
+    else {
+      step = parseInt(n, 10);
+      if(!isFinite(step) || step < 0) step = 0;
+      if(step > DAY_COUNT) step = DAY_COUNT;
+    }
+    var old = normalizeSchedule(state).days;
+    var days = [];
+    for(var i = 0; i < DAY_COUNT; i++) days.push(blankDay(i));
+    for(i = step; i < DAY_COUNT; i++){
+      var d = old[i];
+      if(!d || typeof d !== "object") continue;
+      var copy = _clone(d);
+      var target = i - step;
+      copy.offset = target;
+      copy.id = _idForOffset(target);
+      copy.label = _labelForOffset(target);
+      copy.locked = !!d.locked;
+      days[target] = copy;
+    }
+    var tail = DAY_COUNT - step;
+    for(i = 0; i < step; i++){
+      var pd = old[i];
+      if(!pd || typeof pd !== "object" || !pd.locked) continue;
+      if(tail >= DAY_COUNT) break;
+      var rescued = _clone(pd);
+      rescued.offset = tail;
+      rescued.id = _idForOffset(tail);
+      rescued.label = _labelForOffset(tail);
+      rescued.locked = true;
+      days[tail] = rescued;
+      tail++;
+    }
+    return {
+      version: VERSION,
+      currentIndex: _clampIndex(currentDay(state) - step),
+      days: days,
+      updatedAt: _nowIso()
+    };
+  }
   function mergeSchedule(current, next){
     var out = normalizeSchedule(next);
     out.updatedAt = (next && typeof next === "object" && typeof next.updatedAt === "string" && next.updatedAt)
       ? next.updatedAt : _nowIso();
+    if(next && typeof next === "object" && !Array.isArray(next) && _hasOwn(next, "currentIndex")){
+      out.currentIndex = _clampIndex(next.currentIndex);
+    }else if(current && typeof current === "object" && !Array.isArray(current) && _hasOwn(current, "currentIndex")){
+      out.currentIndex = _clampIndex(current.currentIndex);
+    }
     var base = (current && typeof current === "object" && Array.isArray(current.days)) ? current : null;
     if(base){
       for(var i = 0; i < base.days.length; i++){
@@ -598,11 +761,20 @@
   function _pointHasContent(p){
     return !!(p && ( _trim(p.title) || _trim(p.text) ));
   }
-  function promptInjection(state, todayLabel){
+  function promptInjection(state, currentIndex){
     if(!state || typeof state !== "object" || Array.isArray(state) || !Array.isArray(state.days)) return "";
     var days = state.days;
     if(!days.length) return "";
-    var start = _resolveStartIndex(days, todayLabel);
+    // 兼容旧签名：传 label/数字时按旧规则解析；不传（或空串）时用 state.currentIndex。
+    var start;
+    if(currentIndex == null || currentIndex === "") start = currentDay(state);
+    else if(typeof currentIndex === "number" ||
+            (typeof currentIndex === "string" && /^-?\d+$/.test(_trim(currentIndex)))){
+      start = _clampIndex(currentIndex);
+    }
+    else start = _resolveStartIndex(days, currentIndex);
+    if(start < 0) start = 0;
+    if(start >= days.length) start = days.length - 1;
     var end = Math.min(days.length - 1, start + 5); // 当前天 + 未来 5 天
     var lines = [];
     var count = 0;
@@ -659,7 +831,14 @@
       text = "每日日程：" + days + " 天 · " + points + " 点 · 成人票 " +
         adultPoints + " · 锁定 " + locked;
     }
-    return { days: days, points: points, adultPoints: adultPoints, locked: locked, text: text };
+    return {
+      days: days,
+      points: points,
+      adultPoints: adultPoints,
+      locked: locked,
+      currentIndex: currentDay(state),
+      text: text
+    };
   }
 
   var api = {
@@ -686,6 +865,11 @@
     serializeSchedule: serializeSchedule,
     lockDay: lockDay,
     unlockDay: unlockDay,
+    editPoint: editPoint,
+    editDay: editDay,
+    setCurrentDay: setCurrentDay,
+    currentDay: currentDay,
+    advanceDays: advanceDays,
     mergeSchedule: mergeSchedule,
     markAdultTicket: markAdultTicket,
     promptInjection: promptInjection,
