@@ -5,14 +5,20 @@
 "use strict";
 
 function galleryData(){
+  /* 容错口径(G3/G4/G5): 三个键都可能被写坏(截断/旧版/手抖), 非预期形状一律降级空,
+   * 不让单键坏数据炸整个图鉴页; 只读不写的对外行为不变。 */
   let unlocked = [];
-  try{ unlocked = (JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ const u = JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked;
+    if(Array.isArray(u)) unlocked = u; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let art = {};
-  try{ art = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const cgs = unlocked.map(id => ({ id: String(id), title: String(id), img: art[id] || "" }));
+  try{ const a = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
+    if(a && typeof a === "object") art = a; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const cgs = unlocked.map(id => ({ id: String(id), title: String(id),
+    img: (typeof art[id] === "string") ? art[id] : "" }));
   let diary = [];
-  try{ diary = (JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  diary = diary.slice().reverse();
+  try{ const es = JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries;
+    if(Array.isArray(es)) diary = es; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  diary = diary.filter(e => e && typeof e === "object").reverse();
   const achv = (typeof RP_ACHV !== "undefined")
     ? { n: RP_ACHV.count(), total: RP_ACHV.DEFS.length } : { n: 0, total: 0 };
   return { cgs: cgs, diary: diary, achv: achv };
@@ -35,7 +41,7 @@ function showGallery(){
   html += `<h2 class="sec">${icon("image", 14)} CG 图鉴（${d.cgs.length}）</h2>`;
   if(d.cgs.length){
     html += `<div class="cggrid">` + d.cgs.map(c =>
-      `<div class="cgtile" onclick="galleryZoom(${jq(c.id)})">`
+      `<div class="cgtile" onclick="galleryZoom('${jq(c.id)}')">`
       + (c.img ? `<img src="${esc(c.img)}" alt="">` : `<div class="cgph">${icon("image", 24)}</div>`)
       + `<div class="cgname">${esc(c.title)}</div></div>`).join("") + `</div>`
       + `<div class="hint">剧情推进时 AI 定格的名场面会自动解锁到这里；点一张看大图。</div>`;
