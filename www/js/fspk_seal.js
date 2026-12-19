@@ -404,6 +404,7 @@ function injectAct(runId, actObj){
   }
   if(run && Array.isArray(actObj.arcs) && actObj.arcs.length){
     var byName = {};
+    if(!Array.isArray(run.arcs)) run.arcs = [];
     (run.arcs || []).forEach(function(a){ if(a && a.character) byName[a.character] = a; });
     actObj.arcs.forEach(function(a){
       if(!a || !a.character) return;

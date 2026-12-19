@@ -242,7 +242,21 @@ function mkMultiAct(over){
   eq("并发解锁只读取一次密文", concurrentGets, 1);
   SEAL.unregister(concurrentRunId);
 
+  /* 坏封存 JSON 缺失 run.arcs 时，注入应初始化容器而不是崩溃 */
+  const malformedArcsRunId = "fspk_malformed_arcs_test";
+  D.runs[malformedArcsRunId] = JSON.parse(JSON.stringify(parsed.data.run));
+  delete D.runs[malformedArcsRunId].arcs;
+  D.rp_cards[malformedArcsRunId] = [];
+  global.window["__WORLDCARD_" + malformedArcsRunId] = JSON.parse(JSON.stringify(parsed.data.worldcard));
+  let malformedArcsError = null;
+  try{
+    SEAL.injectAct(malformedArcsRunId, { act: 3, arcs: [{ character: "甲", arc_end: "终局" }] });
+  }catch(e){ malformedArcsError = e; }
+  t("缺失 run.arcs 不抛异常", !malformedArcsError);
+  t("缺失 run.arcs 初始化并注入", Array.isArray(D.runs[malformedArcsRunId].arcs) && D.runs[malformedArcsRunId].arcs[0].arc_end === "终局");
+
   /* 进第 1 幕不解锁任何封存幕 */
+
   eq("第 1 幕不解锁", await SEAL.unlockForStage(runId, stageId(0)), []);
   const wc1 = global.window["__WORLDCARD_" + runId];
   t("第1幕时第2幕仍是骨架", wc1.directorDefinitions[0].stages[1].title.indexOf("第 2 幕") === 0);
