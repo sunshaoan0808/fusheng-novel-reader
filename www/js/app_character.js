@@ -4,10 +4,14 @@
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
 /* ============ 角色详情多 Tab (对标 C.AI 角色详情页: 资料/记忆/最近聊天) ============ */
 let DETAIL = {runId:null, name:null, tab:"info", back:null};
+/* 打磨#4: 导航代次。慢 run 的 guardRun 重放只认「最后一次请求」；
+   加载期间用户改点其它角色时, 旧重放直接丢弃, 不得把新页面盖回旧角色。 */
+let CHAR_DETAIL_SEQ = 0;
 window.charDetail = (runId, name, back)=>{
 /* run 数据按需加载：详情页同步渲染，未就绪先拉再重放 */
+const __cdSeq = ++CHAR_DETAIL_SEQ;
 if(isRealRun(runId) && !runReady(runId)){
-  if(guardRun(runId, function(){ charDetail(runId, name, back); })) return;
+  if(guardRun(runId, function(){ if(__cdSeq !== CHAR_DETAIL_SEQ) return; charDetail(runId, name, back); })) return;
 }
 DETAIL = {runId:runId, name:name, tab:"info", back:(back||null)};
 renderDetail();
@@ -35,7 +39,10 @@ function cardOpenings(runId, name){
     var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
     var pops = (run.openings || {})[name] || [];
     pops.forEach(function(p){
-      push(p && (p.text || p), p && p.situation);
+      /* 打磨#1: 只收字符串或带 text 的对象; 无 text 的对象会被 String() 成
+         "[object Object]" 当成开场白上屏(蒸馏产物字段缺失/格式漂移时真实触发)。 */
+      if(typeof p === "string"){ push(p, ""); }
+      else if(p && typeof p === "object" && typeof p.text === "string"){ push(p.text, p.situation); }
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out.slice(0, 12);
@@ -154,10 +161,19 @@ function cardTags(card){
     else if(typeof rt === "string"){
       const s = rt.trim();
       if(s.charAt(0) === "["){
+        /* 打磨#6: 先直接 JSON.parse——旧写法先剥尾部 `[...]` 再解析,
+           对合法 JSON 数组串(如 '["马军头领","豹子头"]')必剥空报错,
+           回落分隔符拆分后产出带引号/方括号的脏标签上屏。剥尾解析仅作
+           非纯 JSON 串(如 '…[ch12]' 尾巴)的旧兼容回退。 */
         try{
-          const arr = JSON.parse(s.replace(/\s*\[[^\]]*\]\s*$/, ""));
+          const arr = JSON.parse(s);
           if(Array.isArray(arr)) parts = arr;
-        }catch(e){ /* 非 JSON 数组，走分隔符拆分 */ }
+        }catch(e){
+          try{
+            const arr = JSON.parse(s.replace(/\s*\[[^\]]*\]\s*$/, ""));
+            if(Array.isArray(arr)) parts = arr;
+          }catch(e2){ /* 非 JSON 数组，走分隔符拆分 */ }
+        }
       }
       if(!parts.length) parts = s.split(/[；;、,，\n]/);
     } else if(rt) parts = [rt];
@@ -212,10 +228,15 @@ window.chatWithOpening = async (runId, name, idx)=>{
       return;
     }
   }
-  try{
-    saveHist(k, []);
-    window.__pendingOpening = idx;
-  }catch(e){ window.__pendingOpening = idx; }
+  /* 打磨#3(P1-4 同族漏洞): 清史写失败不能再静默继续——旧历史还在、
+     pendingOpening 已置, 带着新开场进旧剧情就是状态不一致。失败即中止并提示。 */
+  try{ saveHist(k, []); }
+  catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    uiMessage("聊天记录写入失败", "已取消换开场，避免当前对话与开场选择错位。请清理存档后重试。");
+    return;
+  }
+  window.__pendingOpening = idx;
   startChat(runId, name);
 };
 /* P1 开场选择器半屏：列出开场 + 随机开场 */
@@ -238,9 +259,25 @@ let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
 if(!on){ if(sh) closeAnimated(sh, "on"); if(sc) closeAnimated(sc, "on"); return; }
 const ops = cardOpenings(runId, name);
-/* 本地口味排序：只换展示顺序，onclick 仍传原下标；样本不足时原顺序。 */
+/* 本地口味排序：只换展示顺序，onclick 仍传原下标；样本不足时原顺序。
+ * 打磨#2: 排序器一旦返回越界/重复/非数字下标, ops[i] 为 undefined 会直接
+ * TypeError 炸掉整个面板(点卡片无反应)。清洗下标序列: 合法项保序、
+ * 非法项丢弃、漏项追加尾部; 清洗结果不合法则整盘回落原顺序。 */
 let opOrder = ops.map((_, i)=>i);
-try{ if(typeof prefRankOpeningOrder === "function") opOrder = prefRankOpeningOrder(ops); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof prefRankOpeningOrder === "function"){
+    const ranked = prefRankOpeningOrder(ops);
+    if(Array.isArray(ranked)){
+      const seen = new Set();
+      const clean = [];
+      ranked.forEach(i=>{
+        if(Number.isInteger(i) && i >= 0 && i < ops.length && !seen.has(i)){ seen.add(i); clean.push(i); }
+      });
+      ops.forEach((_, i)=>{ if(!seen.has(i)){ seen.add(i); clean.push(i); } });
+      if(clean.length === ops.length) opOrder = clean;
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!sh){
 sc = document.createElement("div"); sc.id = "openscrim"; sc.className = "scrim msscrim";
 sc.onclick = ()=>openSheet(false);
@@ -830,10 +867,15 @@ window.acceptCardEvo = (idx)=>{
     // 写入卡片 (localStorage 自定义卡或运行时)
     try{
       /* P2 F-C1: LLM 建议的 field 不许决定任意存储子键——白名单形态 + 值限长 */
-      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))) throw new Error("bad field");
+      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))){ const err = new Error("bad field"); err.__badField = true; throw err; }
       var ck = "nd_cardfield_" + encodeURIComponent(runId) + "_" + encodeURIComponent(name) + "_" + s.field;
       localStorage.setItem(ck, String(s.newVal == null ? "" : s.newVal).slice(0, 4000));
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      console.warn('[fusheng]', e && e.message || e);
+      /* 打磨#5: 存储写失败(配额等)不再静默——建议已从 pending 移出,
+         字段却没落盘,不提示就是悄悄丢数据。白名单拒绝不算写失败。 */
+      if(!e || !e.__badField) uiMessage("角色卡字段保存失败", "写入本机存储失败(可能空间不足)，该建议已不再生效，可稍后重新接受。");
+    }
   }
   showCardEvo();
 };
