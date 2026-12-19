@@ -41,7 +41,14 @@ window.albumCreate = async ()=>{
 const name = await uiPrompt("新建专辑", "给专辑起个名字", "");
 if(name == null) return;
 let alb = null;
-try{ alb = RP_ALBUM.create(name); }catch(e){ return; }
+/* A2(2026-12-19 打磨): 旧版 create 抛错(如存储被禁/配额爆)直接静默 return,
+ * 用户点了「＋新建」无任何反应; create 返回空时 alb.id 又二次 TypeError。
+ * 失败必须可见: 统一 toast + 早退。 */
+try{ alb = RP_ALBUM.create(name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!alb || !alb.id){
+try{ rpToast("新建专辑失败：本地存储不可用"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return;
+}
 albumPage(alb.id);
 };
 window.albumPage = (id)=>{
