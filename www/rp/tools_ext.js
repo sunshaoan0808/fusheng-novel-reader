@@ -22,6 +22,19 @@ var RP_TOOLS_EXT = (function(){
 
 function cut(v, n){ v = String(v == null ? "" : v); n = n || 300; return v.length > n ? v.slice(0, n) + "…" : v; }
 function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+/* nd_package_* 兜底读：优先 RP_STORE.getSync（真搬家后 LS 副本已删），无值回落 localStorage */
+function pkgStoreGet(k){
+  var s = null;
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE){
+      s = (RP_STORE.getSync || RP_STORE.cacheGet).call(RP_STORE, k);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(s == null){
+    try{ s = localStorage.getItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return s;
+}
 function lsDel(k){ try{ localStorage.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 function data(){ try{ return (typeof window !== "undefined" && window.__DATA__) || {}; }catch(e){ return {}; } }
 function runOf(id){ return (data().runs || {})[id] || null; }
@@ -365,11 +378,11 @@ function distillReady(){
 }
 function pkgList(){
   try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.listPackages) return DISTILL_PACKAGE.listPackages() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ var a = JSON.parse(lsGet("nd_package_index") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; }
+  try{ var a = JSON.parse(pkgStoreGet("nd_package_index") || "[]"); return Array.isArray(a) ? a : []; }catch(e){ return []; }
 }
 function pkgGet(id){
   try{ if(typeof DISTILL_PACKAGE !== "undefined" && DISTILL_PACKAGE.getPackage){ var p = DISTILL_PACKAGE.getPackage(id); if(p) return p; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ return JSON.parse(lsGet("nd_package_" + id + "_meta") || "null"); }catch(e){ return null; }
+  try{ return JSON.parse(pkgStoreGet("nd_package_" + id + "_meta") || "null"); }catch(e){ return null; }
 }
 reg({id: "distill_list_packages", cat: "distill", perm: "read",
   desc: "列出全部蒸馏剧本包：包 id、书名、角色数、是否全部蒸出角色卡",
