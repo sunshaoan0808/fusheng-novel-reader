@@ -122,6 +122,13 @@ t("铁穹=碳纤网格+切角警示纹", /repeating-linear-gradient\(45deg/.test
 const suzhouCss = fs.readFileSync(WWW + "/assets/themes/suzhou/theme.css", "utf8");
 t("素昼=细网格+大圆角玻璃", /repeating-linear-gradient\(0deg[^}]*18px/.test(suzhouCss) && /--r-card:20px/.test(suzhouCss) && /rgba\(255,255,255/.test(suzhouCss));
 
+/* 双源防回归（审计修正②）：四套质感层唯一来源必须是包 theme.css，
+ * ui42.css 等基底文件不得再长出第二份（历史上 ui42.css:825-941 曾双源）。 */
+const ui42 = fs.readFileSync(WWW + "/ui42.css", "utf8");
+t("ui42.css 无 data-pack 选择器", !ui42.includes("data-pack="));
+t("ui42.css 无四套包质感残留", !["56,220,227", "255,107,157", "clip-path:polygon",
+  "--r-card:20px", "repeating-linear-gradient(45deg", "150,178,122"].every(p => !ui42.includes(p)));
+
 /* ================= M3 壁纸 + 助手头像资产 ================= */
 function webpOk(p){
   if(!fs.existsSync(p)) return false;
