@@ -175,3 +175,41 @@ html[data-pack="nixiao"] #app{
     var(--pack-wall) center top/auto 100vh no-repeat,
     radial-gradient(120% 40% at 50% 0%, var(--glow) 0%, var(--bg) 60%);
 }
+
+/* ---------- 聊天形态补全：无框消息 + 霓虹印记 + 工具键/纸飞机发送 ---------- */
+html[data-pack="nixiao"] body.chatmode .msg .bubble.segd,
+html[data-pack="nixiao"] .bubble.segd{
+  background:transparent; border:0; box-shadow:none; border-radius:0; padding:0;
+}
+html[data-pack="nixiao"] body.chatmode .msg .bubble.segd .seg-dlg{
+  position:relative;
+  background:linear-gradient(90deg, rgba(56,220,227,.09), rgba(56,220,227,.015) 44%, transparent 80%);
+  border:0; border-radius:0; box-shadow:inset 2px 0 0 rgba(56,220,227,.78), -2px 0 10px -4px rgba(56,220,227,.42);
+  padding:4px 10px 4px 16px; margin-left:11px; color:var(--ink);
+}
+html[data-pack="nixiao"] .bubble.segd .seg-dlg::before{
+  content:""; position:absolute; left:-15px; top:13px; width:5px; height:5px;
+  background:#ff6b9d; box-shadow:0 0 8px #ff6b9d; transform:rotate(45deg);
+}
+html[data-pack="nixiao"] body.chatmode .bubble.segd .seg-nar{
+  position:relative; border-left:2px solid rgba(56,220,227,.72); color:var(--ink);
+  padding-left:14px; box-shadow:inset 2px 0 0 rgba(56,220,227,.28), -2px 0 9px -4px rgba(56,220,227,.34);
+}
+html[data-pack="nixiao"] .cb-tool{
+  border-radius:4px 8px 4px 8px; border:1px solid rgba(56,220,227,.5);
+  background:linear-gradient(180deg, rgba(12,28,44,.92), rgba(6,12,24,.88));
+  box-shadow:0 0 8px rgba(56,220,227,.1), inset 0 0 0 1px rgba(56,220,227,.08);
+}
+html[data-pack="nixiao"] .cb-tool .cb-ico,
+html[data-pack="nixiao"] .cb-tool .ic{ color:#8cebf0; stroke-width:1.45; }
+html[data-pack="nixiao"] .cb-tool.on{
+  background:linear-gradient(180deg, rgba(255,107,157,.26), rgba(56,220,227,.16));
+  border-color:#ff6b9d; color:#ffd2e1;
+  box-shadow:0 0 10px rgba(255,107,157,.24), inset 0 0 8px rgba(255,107,157,.12);
+}
+html[data-pack="nixiao"] .cbsend{
+  border:1px solid rgba(255,210,225,.45);
+  background:linear-gradient(135deg,#ff4d8d 0%,#d13bb8 52%,#38dce3 130%);
+  box-shadow:0 0 14px rgba(255,77,141,.42), inset 0 0 8px rgba(255,255,255,.18);
+}
+html[data-pack="nixiao"] .cb-send-ic .ic{ stroke-width:1.5; color:#fff; }
