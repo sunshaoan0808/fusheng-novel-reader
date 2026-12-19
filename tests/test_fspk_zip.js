@@ -310,6 +310,72 @@ function loadBrowserZip(overrides){
     eq("失败释放预留后仍可完整解压 7×8MB", zRecover.extractedBytes(), 7 * M.LIMITS.FILE_BYTES);
   }
 
+  /* ============ 5. 原型污染防线 / 非字符串边界 / 内部状态隔离 ============ */
+  {
+    /* 5a. extractAll / readZip 遇到 __proto__ 条目不得污染原型或丢失条目 */
+    const protoZip = await Z.writeZip([
+      { path: "manifest.json", data: "{}" },
+      { path: "__proto__", data: "proto-payload" }
+    ]);
+    const protoMap = await Z.openZip(protoZip).extractAll();
+    t("extractAll 保留 __proto__ 自有键（不静默丢失）",
+      Object.prototype.hasOwnProperty.call(protoMap, "__proto__"));
+    eq("extractAll Object.keys 含 __proto__",
+      Object.keys(protoMap).sort(), ["__proto__", "manifest.json"]);
+    t("extractAll 返回无原型字典（不被 Uint8Array 污染原型）",
+      Object.getPrototypeOf(protoMap) === null);
+    eq("extractAll __proto__ 载荷完整还原",
+      new TextDecoder().decode(protoMap["__proto__"]), "proto-payload");
+    t("extractAll 未包含的 toString/constructor 为 undefined",
+      protoMap["toString"] === undefined && protoMap["constructor"] === undefined);
+
+    const protoRead = await Z.readZip(protoZip);
+    t("readZip.files 同样无原型污染且保留 __proto__",
+      Object.getPrototypeOf(protoRead.files) === null &&
+      Object.prototype.hasOwnProperty.call(protoRead.files, "__proto__"));
+
+    /* 5b. has / extract / writeZip 对 Object.create(null) / Symbol 不抛原始 TypeError */
+    const zSafe = Z.openZip(protoZip);
+    const nullObj = Object.create(null);
+    const sym = Symbol("entry");
+    let hasNullOk = false, hasSymOk = false;
+    try { hasNullOk = zSafe.has(nullObj) === false; } catch(e) { hasNullOk = false; }
+    try { hasSymOk = zSafe.has(sym) === false; } catch(e) { hasSymOk = false; }
+    t("has(Object.create(null)) 返回 false 不抛 TypeError", hasNullOk);
+    t("has(Symbol) 返回 false 不抛 TypeError", hasSymOk);
+    eq("has(null/undefined/123) 均返回 false",
+      [zSafe.has(null), zSafe.has(undefined), zSafe.has(123)], [false, false, false]);
+
+    await expectErr("extract(Object.create(null)) 拒 FspkZipError(E_NO_ENTRY)",
+      () => zSafe.extract(nullObj), "E_NO_ENTRY");
+    await expectErr("extract(Symbol) 拒 FspkZipError(E_NO_ENTRY)",
+      () => zSafe.extract(sym), "E_NO_ENTRY");
+    await expectErr("writeZip path=Object.create(null) 拒 FspkZipError(E_BAD_NAME)",
+      () => Z.writeZip([{ path: "manifest.json", data: "{}" }, { path: nullObj, data: "x" }]), "E_BAD_NAME");
+    await expectErr("writeZip path=Symbol 拒 FspkZipError(E_BAD_NAME)",
+      () => Z.writeZip([{ path: "manifest.json", data: "{}" }, { path: sym, data: "x" }]), "E_BAD_NAME");
+
+    /* 5c. 外部篡改 z.entries 或其元素对象不得破坏后续 has / extract / extractAll */
+    const isoZip = await Z.writeZip([
+      { path: "manifest.json", data: "{\"v\":1}" },
+      { path: "data/a.txt", data: "hello-iso" }
+    ]);
+    const zIso = Z.openZip(isoZip);
+    zIso.entries[1].usize = 1;
+    zIso.entries[1].offset = 99999;
+    zIso.entries[1].crc32 = 0;
+    zIso.entries[1].name = "hacked";
+    zIso.entries.pop();
+    t("篡改并 pop z.entries 后 has 仍返回 true", zIso.has("data/a.txt"));
+    eq("篡改 z.entries 后 extract 仍还原原文",
+      new TextDecoder().decode(await zIso.extract("data/a.txt")), "hello-iso");
+    const isoAll = await zIso.extractAll();
+    eq("篡改 z.entries 后 extractAll 仍含全部条目",
+      Object.keys(isoAll).sort(), ["data/a.txt", "manifest.json"]);
+    eq("篡改 z.entries 后 extractAll 内容完整",
+      new TextDecoder().decode(isoAll["data/a.txt"]), "hello-iso");
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });

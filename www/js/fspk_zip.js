@@ -128,12 +128,12 @@ async function writeZip(entries, opts){
   if(!entries[0] || typeof entries[0] !== "object") throw FspkZipError("bad_input", "条目须为对象");
   if(entries[0].path !== M.MANIFEST_PATH) throw FspkZipError("E_MANIFEST_FIRST", "第一个条目必须是 manifest.json");
   if(entries.length > LIMITS.ENTRIES) throw FspkZipError("E_TOO_MANY", "条目数超过上限");
-  var seen = {}, locals = [], centrals = [], offset = 0, totalRaw = 0;
+  var seen = Object.create(null), locals = [], centrals = [], offset = 0, totalRaw = 0;
   for(var i = 0; i < entries.length; i++){
     var en = entries[i];
     if(!en || typeof en !== "object") throw FspkZipError("bad_input", "条目须为对象");
     var pe = (en.path === M.MANIFEST_PATH) ? null : M.pathError(en.path);
-    if(pe) throw FspkZipError("E_BAD_NAME", "条目名非法：" + en.path + "（" + pe + "）");
+    if(pe) throw FspkZipError("E_BAD_NAME", "条目名非法：" + (typeof en.path === "string" ? en.path : typeof en.path) + "（" + pe + "）");
     var lk = "$" + String(en.path).toLowerCase();
     if(seen[lk]) throw FspkZipError("E_DUP_NAME", "条目名重复：" + en.path);
     seen[lk] = 1;
@@ -209,7 +209,7 @@ function openZip(input, opts){
   if(n > LIMITS.ENTRIES) throw FspkZipError("E_TOO_MANY", "条目数超过上限");
   var cdEnd = cdOff + cdSize;
   if(cdEnd > eo) throw FspkZipError("E_CORRUPT", "中央目录越界");
-  var entries = [], byName = {}, declTotal = 0, p = cdOff;
+  var entries = [], byName = Object.create(null), declTotal = 0, p = cdOff;
   for(var i = 0; i < n; i++){
     if(p + 46 > cdEnd || dv.getUint32(p, true) !== 0x02014b50) throw FspkZipError("E_CORRUPT", "中央目录损坏");
     var flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
@@ -278,18 +278,26 @@ function openZip(input, opts){
     if(crc32(out) !== ent.crc32) throw FspkZipError("E_CRC", "CRC 校验失败：" + ent.name);
     return out;
   }
+  var publicEntries = entries.map(function(e){
+    return {name: e.name, method: e.method, crc32: e.crc32, csize: e.csize, usize: e.usize, offset: e.offset, index: e.index};
+  });
   return {
-    entries: entries,
+    entries: publicEntries,
     manifestFirstStored: manifestFirstStored,
     /* has/extract 一律按 zip 条目名的原大小写精确匹配：避免「has 说有小写、extract 拒」的假阳性。 */
-    has: function(name){ var e = byName["$" + String(name).toLowerCase()]; return !!e && e.name === name; },
+    has: function(name){
+      if(typeof name !== "string") return false;
+      var e = byName["$" + name.toLowerCase()];
+      return !!e && e.name === name;
+    },
     extract: function(name){
-      var ent = byName["$" + String(name).toLowerCase()];
+      if(typeof name !== "string") return Promise.reject(FspkZipError("E_NO_ENTRY", "没有条目"));
+      var ent = byName["$" + name.toLowerCase()];
       if(!ent || ent.name !== name) return Promise.reject(FspkZipError("E_NO_ENTRY", "没有条目：" + name));
       return extractEntry(ent);
     },
     extractAll: async function(){
-      var map = {};
+      var map = Object.create(null);
       for(var j = 0; j < entries.length; j++) map[entries[j].name] = await extractEntry(entries[j]);
       return map;
     },
