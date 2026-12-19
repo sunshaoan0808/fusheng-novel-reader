@@ -220,3 +220,9 @@ API：
 - 命中未成年或年龄不明：本轮票型降级为普通票（或直接不签发成人票），并在成人票面板/聊天提示「该角色未满 18 或年龄未标明，成人票不生效」
 - 只允许用户显式把角色设为成年版本后重试；严禁后台静默改写年龄字段绕过门控
 - 加 `tests/test_adult_gate.js` 覆盖：成年/未成年/缺失/群聊混合/穿越角色；并保持 off 零变化
+
+## 第十批：线历史版本 + 「点」每日日程模块（2026-12-19 派单完成）
+
+- **RP_LINES 历史版本/回退**（`bcca00e` → 合入 `6564152`）：`pushHistory/listHistory/restoreHistory/clearHistory`，独立历史键最多 10 版；`test_lines_history` 38、`test_lines` 72
+- **RP_POINTS「点」纯模块**（`cd711ad` → 合入 `6a79149`）：8 天（今天/明天/后天/4–8 天后）三时段点日程、天气温度、锁天、main/hidden/bond、成人票标记只读 RP_ADULT、`<point_widget>` 解析/序列化、prompt 注入摘要；`test_points` 65
+- 复核后全量：`npm test` 514/514；两单只新增/改独立模块与测试，未改 index.html/app_character/prompt；**UI 与 prompt 接线尚未做**（下一单）
