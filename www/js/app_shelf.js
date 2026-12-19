@@ -76,7 +76,10 @@ ${_ops}
  * 所有展示点统一走 bookDisplayName(id, fallback)，id 可传 run_id / distill_<pkgId> / <pkgId>。 */
 var BOOKNAME_KEY = "nd_book_names_v1";
 function bookNameOverrides(){
-  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}"); return (m && typeof m === "object") ? m : {}; }
+  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}");
+    /* P5 打磨：数组也是 typeof object —— 毒数据直通会让 bookNameSave
+     * 把挂在数组上的覆盖属性 JSON.stringify 掉，改名谎报成功、重载即丢 */
+    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {}; }
   catch(e){ return {}; }
 }
 function bookNameSave(m){
@@ -190,7 +193,9 @@ function bookRenameReset(id, fallback){
       return {ok:true, name: String(pkg.novel || fallback || "")};
     }
     var m = bookNameOverrides();
-    if(m[key]){ delete m[key]; bookNameSave(m); }
+    /* P2 打磨：写失败（配额/异常）不能谎报恢复成功——之前删了内存副本就 return ok，
+     * 库里覆盖还在，重载后名字回弹，与 bookRenameApply 的检查口径(:176)不一致 */
+    if(m[key]){ delete m[key]; if(!bookNameSave(m)) return {ok:false, msg:"恢复失败：本地存储写入出错，请重试"}; }
     return {ok:true, name: bookNameOriginal(id, fallback)};
   }catch(e){ return {ok:false, msg:"恢复失败：" + (e && e.message || e)}; }
 }
@@ -325,9 +330,12 @@ window.refreshEdgeFades = (root)=>{
 bindEdgeFade(tabs, true);   /* #tabs：6 个标签在 360px 下放不下，"更多"被硬切 */
 
 function tagline(p){
-/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...` */
-const m = p.md.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
-|| p.md.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
+/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...`
+ * P1 打磨：坏档案（md 缺失/非字符串）返空串。charList 里裸调本函数，
+ * 一个坏条目就能炸掉整面人物墙，这里收口。 */
+const src = (p && typeof p.md === "string") ? p.md : "";
+const m = src.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
+|| src.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
 if(!m) return "";
 const s = m[1].trim();
 if(s.length <= 46) return s;
@@ -493,12 +501,19 @@ function debounce(fn, ms){
   };
 }
 window.filterChars = debounce((kw)=>{
-const items = RUN.profiles.filter(p=>p.name.includes(kw));
-$("#clist").innerHTML = charList(items);
+/* P3 打磨：debounce 迟到 150ms，期间切页后 $("#clist") 已不在 →
+ * null.innerHTML 会在 timer 里抛 TypeError；RUN 未就绪、条目缺 name
+ *（坏数据）同口位一并守卫，守卫不住宁可这一帧不刷新。 */
+const el = $("#clist");
+if(!el || !RUN || !Array.isArray(RUN.profiles)) return;
+const items = RUN.profiles.filter(p=>p && String(p.name==null?"":p.name).includes(kw));
+el.innerHTML = charList(items);
 }, 150);
 window.openChar = (name)=>{
+/* P4 打磨：查无此人（坏数据/迟到 onclick）回落人物页，不再 p.name 白屏 */
+const p = (RUN && Array.isArray(RUN.profiles) ? RUN.profiles : []).find(x=>x && x.name===name);
+if(!p){ try{ setTab("chars"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 __backAction = ()=>setTab("chars");
-const p = RUN.profiles.find(x=>x.name===name);
 titleEl.textContent = p.name; subEl.textContent = RUN.novel;
 const cimg = charImg(RUN.novel, p.name);
 view.innerHTML = `<button class="back" onclick="setTab('chars')">${icon("back")} 返回人物</button>
@@ -633,6 +648,7 @@ return `<h2 class="sec">判词·红楼梦曲</h2>` + mine.map(it=>
 /* 2026-10-07: 因果事件 DAG 剧情线 (蒸馏管线 event_dag.json, 启发式)。
  * 懒加载 www/data/event_dag_<run_id>.js, 主干路径渲染为时间线。 */
 let _dagCache = {};
+let _dagWait = {}; /* P6: runId → 等待同一份在途 script 的渲染回调 */
 function showStoryline(){
   const runId = RUN.run_id;
   view.innerHTML = skeletonHTML(3);
@@ -675,34 +691,44 @@ function showStoryline(){
    * 导航代次 + 仍在本 tab 双条件；数据照旧入缓存，回到本 tab 直接命中缓存。 */
   var navTok = (typeof __navToken === "function") ? __navToken() : 0;
   var stillHere = function(){ return TAB === "storyline" && RUN && RUN.run_id === runId && !(typeof __navStale === "function" && __navStale(navTok)); };
+  /* P6 打磨：同 run 在途时不重插 script（重插=重复拉同一文件+多组悬挂节点），
+   * 本次调用的 render 排队等在途回调统一触发；失败/成功都要清在途登记，
+   * 否则「重试」会被永久卡死。 */
+  var waiter = function(dag, failed){ if(stillHere()) render(dag, failed); };
+  if(_dagWait[runId]){ _dagWait[runId].push(waiter); return; }
+  var waiters = _dagWait[runId] = [waiter];
   var s = document.createElement("script");
   s.src = "data/event_dag_" + encodeURIComponent(runId) + ".js";
-  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; if(stillHere()) render(dag); };
-  s.onerror = function(){ if(stillHere()) render(null, true); };
+  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; delete _dagWait[runId]; waiters.forEach(function(f){ f(dag, false); }); };
+  s.onerror = function(){ delete _dagWait[runId]; waiters.forEach(function(f){ f(null, true); }); };
   document.head.appendChild(s);
 }
 
 /* 事件日历懒加载（file:// 下用 script 标签），穿越事件选择器用 */
 let _calCache = {};
 let _calFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有日历" */
+let _calPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 function loadEventCal(runId){
   if(!runId) return Promise.resolve(null);
   if(_calCache[runId]) return Promise.resolve(_calCache[runId]);
   var gk = "__EVENTCAL_" + runId;
   if(window[gk]){ _calCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(resolve){
-    var s = document.createElement("script");
-    s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
-    s.onerror = function(){ _calFailed[runId] = true; resolve(null); };
-    document.head.appendChild(s);
-  });
+  if(_calPending[runId]) return _calPending[runId];
+  var resolve, pr = new Promise(function(r){ resolve = r; });
+  _calPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _calPending[runId]; var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
+  s.onerror = function(){ delete _calPending[runId]; _calFailed[runId] = true; resolve(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* 2026-10-07: 世界卡 (蒸馏管线 worldcard.json)。
  * 懒加载 www/data/worldcard_<run_id>.js, 渲染世界概览/导演蓝图/世界书检索/次要人物/道具。 */
 let _wcCache = {};
 let _wcData = null;
 let _wcFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有世界卡" */
+let _wcPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 /* 世界卡懒加载（file:// 下用 script 标签），世界 tab 与导演系统共用 */
 function loadWorldcard(runId){
   if(!runId) return Promise.resolve(null);
@@ -714,13 +740,15 @@ function loadWorldcard(runId){
   try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
   if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(res){
-    var s = document.createElement("script");
-    s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
-    s.onerror = function(){ _wcFailed[runId] = true; res(null); };
-    document.head.appendChild(s);
-  });
+  if(_wcPending[runId]) return _wcPending[runId];
+  var res, pr = new Promise(function(r){ res = r; });
+  _wcPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _wcPending[runId]; var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
+  s.onerror = function(){ delete _wcPending[runId]; _wcFailed[runId] = true; res(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* P2-5: 世界卡加载失败后的重试——清失败标记与缓存，重新拉一遍 */
 window.retryWorldcard = ()=>{
