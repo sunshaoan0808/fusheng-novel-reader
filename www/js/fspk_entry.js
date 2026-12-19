@@ -139,6 +139,7 @@ function readFileBuffer(file){
         var fr = new FileReader();
         fr.onload = function(){ resolve(fr.result); };
         fr.onerror = function(){ reject(err("E_READ_FILE", "读取所选文件失败")); };
+        fr.onabort = function(){ reject(err("E_READ_FILE", "读取所选文件已取消")); };
         fr.readAsArrayBuffer(file);
       }catch(e){
         reject(err("E_READ_FILE", "读取所选文件失败：" + (e && e.message || e)));

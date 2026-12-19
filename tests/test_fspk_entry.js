@@ -265,6 +265,27 @@ function fakeBridge(parts, info, opts){
     try { frRes = await sb.FSPK_ENTRY.importFile({ name: pack.fileName, size: pack.bytes.length }); }
     catch (e) { frErr = e; }
     t("缺 arrayBuffer 时走 FileReader 兜底成功解析", !frErr && !!frRes && frRes.manifest && frRes.manifest.id === pack.manifest.id);
+
+    /* FileReader onerror / onabort 均应 reject E_READ_FILE（不得永久挂起） */
+    function ErrorFileReader() { this.onload = null; this.onerror = null; this.onabort = null; }
+    ErrorFileReader.prototype.readAsArrayBuffer = function() { if (this.onerror) this.onerror(); };
+    sb.FileReader = ErrorFileReader;
+    let frOnErr = null;
+    try { await sb.FSPK_ENTRY.importFile({ name: "err.zip", size: 10 }); }
+    catch (e) { frOnErr = e; }
+    t("FileReader onerror 拒为 E_READ_FILE", !!frOnErr && frOnErr.code === "E_READ_FILE");
+
+    function AbortFileReader() { this.onload = null; this.onerror = null; this.onabort = null; }
+    AbortFileReader.prototype.readAsArrayBuffer = function() { if (this.onabort) this.onabort(); };
+    sb.FileReader = AbortFileReader;
+    let frAbort = null, frAbortTimedOut = false;
+    try {
+      await Promise.race([
+        sb.FSPK_ENTRY.importFile({ name: "abort.zip", size: 10 }),
+        new Promise((_, rej) => setTimeout(() => { frAbortTimedOut = true; rej(new Error("TIMEOUT")); }, 50))
+      ]);
+    } catch (e) { frAbort = e; }
+    t("FileReader onabort 立即拒为 E_READ_FILE（不挂起）", !frAbortTimedOut && !!frAbort && frAbort.code === "E_READ_FILE");
   }
 
   let e9 = null;
