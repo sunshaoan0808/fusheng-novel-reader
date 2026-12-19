@@ -1662,38 +1662,6 @@ function plotlineStart(runId, stageId, plotrunId){
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
 }
-/* 开局前「选旅人身份」页（书本线与导入卡线共用） */
-function plotlineIdentityPick(ctx){
-  window._plotlineCtx = ctx || {};
-  __backAction = ()=>plotlineIdentityBack();
-  document.body.classList.remove("chatmode","immersive");
-  window._idtDraft = null;
-  titleEl.innerHTML = icon("clapperboard")+" 选旅人身份"; subEl.textContent = ctx.worldName || "走原著线";
-  const _plPage = `<button class="back" onclick="plotlineIdentityBack()">${icon("back")} 返回</button>` + RP_TRAVERSE2.plotlineIdentityHTML();
-  view.innerHTML = _plPage;
-  window.scrollTo(0,0);
-}
-function plotlineIdentityBack(){
-  const c = window._plotlineCtx;
-  if(c && typeof c.back === "function") c.back(); else showTraverse();
-}
-function plotlineIdentityStart(){
-  const c = window._plotlineCtx; if(!c) return;
-  if(typeof RP_TRAVERSE2 === "undefined" || !RP_TRAVERSE2.parseIdentityFields) return;
-  const d = RP_TRAVERSE2.parseIdentityFields(readIdtForm());
-  const dmEl = document.getElementById("plDirCanon");
-  const dir = (dmEl && dmEl.checked) ? "canon" : "rewrite";
-  const idt = RP_TRAVERSE.saveIdentity({name:d.name, gender:d.gender, age:d.age, looks:d.looks,
-    origin:d.origin, traits:d.traits, talent:d.talent, items:d.items, situation:d.situation,
-    hooks:d.hooks, modern:d.modern, worldName:c.worldName||"", directorMode:dir});
-  let sess = c.sessId ? RP_TRAVERSE.get(c.sessId) : null;
-  if(sess){ sess.identityId = idt.id; sess.directorMode = dir; RP_TRAVERSE.save(sess); }
-  else sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:c.worldKind, worldId:c.worldId,
-    worldName:c.worldName||"", charName:"", anchorTitle:c.anchorTitle||"走原著线",
-    plotrunId:c.plotrunId||null, identityId:idt.id, directorMode:dir});
-  if(typeof travBegin === "function") travBegin(sess);
-  else { CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); }
-}
 /* 已走完的幕「重走这一幕」：清掉该幕旧进度并全新开局（结算卡文案承诺的入口）。
  * 只重置这一幕的 state；旧会话绑的是旧 state id，新 state 匹配不到旧会话，
  * plotlineStart 自然新建会话，不会串旧对话。 */

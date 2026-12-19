@@ -6642,3 +6642,42 @@ window.acceptCardEvo = (idx)=>{
   }
   showCardEvo();
 };
+
+/* 开局前「选旅人身份」页（书本线与导入卡线共用） */
+function plotlineIdentityPick(ctx){
+  window._plotlineCtx = ctx || {};
+  __backAction = ()=>plotlineIdentityBack();
+  document.body.classList.remove("chatmode","immersive");
+  window._idtDraft = null;
+  titleEl.innerHTML = icon("clapperboard")+" 选旅人身份"; subEl.textContent = ctx.worldName || "走原著线";
+  const _plPage = `<button class="back" id="plIdentityBack">${icon("back")} 返回</button>` + RP_TRAVERSE2.plotlineIdentityHTML();
+  view.innerHTML = _plPage;
+  try{
+    var _pb = document.getElementById("plIdentityBack"); if(_pb) _pb.addEventListener("click", function(){ plotlineIdentityBack(); });
+    var _ps = document.getElementById("plIdentityStart"); if(_ps) _ps.addEventListener("click", function(){ plotlineIdentityStart(); });
+    var _pch = view.querySelectorAll(".povchip[data-pl-preset]");
+    for(var _pi=0; _pi<_pch.length; _pi++){ (function(el){ el.addEventListener("click", function(){ var ix = +el.getAttribute("data-pl-preset"); if(RP_TRAVERSE2 && RP_TRAVERSE2.applyPlotlinePreset) RP_TRAVERSE2.applyPlotlinePreset(ix); }); })(_pch[_pi]); }
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  window.scrollTo(0,0);
+}
+function plotlineIdentityBack(){
+  const c = window._plotlineCtx;
+  if(c && typeof c.back === "function") c.back(); else showTraverse();
+}
+function plotlineIdentityStart(){
+  const c = window._plotlineCtx; if(!c) return;
+  if(typeof RP_TRAVERSE2 === "undefined" || !RP_TRAVERSE2.parseIdentityFields) return;
+  const d = RP_TRAVERSE2.parseIdentityFields(readIdtForm());
+  const dmEl = document.getElementById("plDirCanon");
+  const dir = (dmEl && dmEl.checked) ? "canon" : "rewrite";
+  const idt = RP_TRAVERSE.saveIdentity({name:d.name, gender:d.gender, age:d.age, looks:d.looks,
+    origin:d.origin, traits:d.traits, talent:d.talent, items:d.items, situation:d.situation,
+    hooks:d.hooks, modern:d.modern, worldName:c.worldName||"", directorMode:dir});
+  let sess = c.sessId ? RP_TRAVERSE.get(c.sessId) : null;
+  if(sess){ sess.identityId = idt.id; sess.directorMode = dir; RP_TRAVERSE.save(sess); }
+  else sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:c.worldKind, worldId:c.worldId,
+    worldName:c.worldName||"", charName:"", anchorTitle:c.anchorTitle||"走原著线",
+    plotrunId:c.plotrunId||null, identityId:idt.id, directorMode:dir});
+  if(typeof travBegin === "function") travBegin(sess);
+  else { CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); }
+}

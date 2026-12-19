@@ -523,7 +523,7 @@ function parseIdentityFields(raw){
 function plotlinePresetChipsHTML(){
   return '<div class="hint" style="margin:6px 0 4px">内置旅人模板（点一下填满十项字段，仍可手改）</div>'
     + '<div class="povrow">' + IDENT_PRESETS.map(function(p, ix){
-        return '<button type="button" class="povchip" onclick="RP_TRAVERSE2.applyPlotlinePreset(' + ix + ')">' + p.label + '</button>';
+        return '<button type="button" class="povchip" data-pl-preset="' + ix + '">' + p.label + '</button>';
       }).join("") + '</div>';
 }
 function applyPlotlinePreset(ix){
@@ -559,7 +559,7 @@ function plotlineIdentityHTML(){
     + '<label class="kvline" style="display:block"><input type="radio" name="plotlineDirectorMode" id="plDirRewrite" value="rewrite" checked> 改命档（默认）：允许改写关键事件，锚断后进入分支</label>'
     + '<label class="kvline" style="display:block;margin-top:6px"><input type="radio" name="plotlineDirectorMode" id="plDirCanon" value="canon"> 原著档：关键锚点受保护，沿原著因果走</label>'
     + '</div>'
-    + '<div class="btnrow"><button class="btn primary" style="flex:1" onclick="plotlineIdentityStart()">开始原著线</button></div>';
+    + '<div class="btnrow"><button class="btn primary" id="plIdentityStart" style="flex:1">开始原著线</button></div>';
 }
 /* 原著线「我的身份」页正文：十项字段 + 携带物 + 关系钩子 + modern/导演档徽章；无身份回退旧说明 */
 function plotlineIdentityViewHTML(trav, idt){

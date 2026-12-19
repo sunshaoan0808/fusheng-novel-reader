@@ -93,7 +93,7 @@ const ev = (code) => vm.runInContext(code, ctx);
   t("getPreset 返回副本不改模板", ps[0].d.name !== "被改了" && ps[0].d.items.indexOf("X") < 0);
   const html = ev("RP_TRAVERSE2.plotlineIdentityHTML()");
   t("选择页渲染 6 个模板 chip",
-    [0,1,2,3,4,5].every(i => html.indexOf("applyPlotlinePreset(" + i + ")") >= 0));
+    [0,1,2,3,4,5].every(i => html.indexOf('data-pl-preset="' + i + '"') >= 0));
   t("选择页显示 6 款模板 label", ps.every(p => html.indexOf(p.label) >= 0));
   t("选择页含自定义入口/现代直穿/导演档/开始按钮",
     html.indexOf("自定义") >= 0 && html.indexOf('id="idModern"') >= 0
@@ -114,7 +114,7 @@ const ev = (code) => vm.runInContext(code, ctx);
   ev("plotlineStart('r1','stage-1','')");
   t("书本线未绑定身份先进入选身份页（非直接聊天）",
     ev("NAV !== 'chat'") && viewHTML().indexOf("开始原著线") >= 0
-    && viewHTML().indexOf("applyPlotlinePreset(0)") >= 0);
+    && viewHTML().indexOf('data-pl-preset="0"') >= 0);
   ev("RP_TRAVERSE2.applyPlotlinePreset(0)");
   t("选模板把姓名填进表单", ev("document.querySelector('#idName').value") === "沈砚");
   t("选模板把性别/年龄/出身/特长填进同一表单",
