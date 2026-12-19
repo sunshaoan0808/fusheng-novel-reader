@@ -212,7 +212,7 @@ const run = code => vm.runInContext(code, ctx);
   els["wlog"] = mkEl();
   await run(`sendWriterMsg(${JSON.stringify(sid)});`);
   t("写卡等待期间会话被删：不误报请求失败",
-    !ctx.__toasts.some(m => m.indexOf("请求失败") >= 0) && els["wlog"].innerHTML.includes("会话已不存在"),
+    !ctx.__toasts.some(m => m.indexOf("请求失败") >= 0) && ctx.__toasts.some(m => m.indexOf("会话已不存在") >= 0),
     JSON.stringify(ctx.__toasts));
   t("写卡结束释放 busy（会话丢失路径）", run("!window.__writerBusy"));
 
