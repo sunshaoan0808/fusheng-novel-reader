@@ -113,5 +113,36 @@ t("digestHTML 坏 lines 不炸屏", noThrow('digestHTML({lines:"坏数据"})'));
 t("digestHTML lines 缺失不炸屏", noThrow('digestHTML({absenceH:13})'));
 t("digestHTML 正常 lines 仍渲染", E2('digestHTML({lines:["甲","乙"]})').includes("甲") && E2('digestHTML({lines:["甲","乙"]})').includes("乙"));
 
+// F1: swipeMsg/delCandidateMsg 必须用 chatHistKey()（群聊=群 key）。旧代码 chatKey(runId,null)
+// 拼出 nd_chat_r1_null, 读到空历史, h[idx] undefined → RP.swipe(undefined) TypeError（chat.js:2193 无守卫）
+const sctx = {console, window:{}, AbortController,
+  CHAT:{mode:"group", runId:"r1", name:null, members:["林黛玉","贾宝玉"]},
+  chatHistKey:()=>"nd_group_r1_贾宝玉_林黛玉",
+  chatKey:(r,n)=>`nd_chat_${r}_${n}`,
+  rpToast:()=>{}, renderChat:()=>{}, achvUnlock:()=>{}, esc:s=>String(s??"")};
+vm.createContext(sctx);
+const ES=c=>vm.runInContext(c,sctx);
+const hist1=[{role:"assistant", content:"新版", candidates:["旧版","新版"], ci:1},{role:"user",content:"好"}];
+let readKey=null, savedKey=null, savedHist1=null, swiped=null, delTarget=null;
+sctx.getHist=(k)=>{readKey=k; return k==="nd_group_r1_贾宝玉_林黛玉" ? hist1 : [];};
+sctx.saveHist=(k,h)=>{savedKey=k; savedHist1=h;};
+sctx.RP={swipe:(m,d)=>{if(!m||!m.candidates) throw new TypeError("swipe(undefined)"); swiped=[m,d]; m.ci=(m.ci+1)%m.candidates.length; return true;}, /* 轮换同 chat.js:2196 */
+  delCandidate:(m)=>{if(!m||!m.candidates) return false; delTarget=m; return true;}};
+vm.runInContext(takeWin(asrc,"swipeMsg"), sctx);
+vm.runInContext(takeWin(asrc,"delCandidateMsg"), sctx);
+const ESsafe=c=>{try{ES(c);return true}catch(e){return false}}; /* 旧代码点击即 TypeError, 不能让它炸测试进程 */
+/* 注: vm 里 window.x=fn 只挂 window 属性(浏览器里 window===global 才等价), 调用走 window.x(...) */
+let swipeCrashed = !ESsafe("window.swipeMsg(0,1)");
+t("群聊 swipe 读对 key(群 key)", readKey==="nd_group_r1_贾宝玉_林黛玉");
+t("群聊 swipe 不再 TypeError 且生效", !swipeCrashed && !!swiped && swiped[1]===1);
+t("群聊 swipe 后存回群 key", savedKey==="nd_group_r1_贾宝玉_林黛玉" && savedHist1[0].ci===0);
+ESsafe("window.delCandidateMsg(0)");
+t("群聊 delCandidate 生效(旧代码静默无效)", !!delTarget);
+swiped=null; readKey=null; savedKey=null;
+ESsafe("window.swipeMsg(99,1)");
+t("陈旧 idx 越界不炸不误存", swiped===null && savedKey===null);
+ESsafe("window.swipeMsg(1,1)");
+t("非 assistant 消息不进 swipe", swiped===null);
+
 console.log(`plotline: ${pass} pass, ${fail} fail`);
 process.exit(fail?1:0);

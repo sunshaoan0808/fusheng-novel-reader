@@ -256,17 +256,26 @@ window.repickOption = async ()=>{
   renderChat(true);
   rpToast("已回到决策点，重新选吧");
 };
+/* F1(2026-12-16): 历史必须用 chatHistKey()——群聊=群 key、穿越=穿越 key。旧代码
+ * chatKey(CHAT.runId, CHAT.name) 在群聊里(name=null)拼出 nd_chat_<runId>_null,
+ * 读到的恒是空历史 → h[idx] undefined → RP.swipe(undefined) 直接 TypeError,
+ * 群聊的版本切换/删除按钮点击即崩(群聊重生会产生 candidates, chat.js:2544, 按钮会渲染)。
+ * 顺带加 m/role 守卫防陈旧 idx。 */
 window.swipeMsg = (idx, dir)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.swipe(h[idx], dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.swipe(m, dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
 };
 window.delCandidateMsg = (idx)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.delCandidate(m)){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
 };
 window.regenMsg = async (instruction)=>{
 /* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
