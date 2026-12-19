@@ -280,19 +280,31 @@ function removeCustom(id){
  * - data-logo 驱动 Logo 字效（CSS 文字特效 + 小助手 SVG 换色，零图片）；
  * - wall/avatar 字段只在资产真实入包后登记（M3 已入包：wall.webp/avatar.webp/wall-thumb.webp）。 */
 var PACK_DIR = "assets/themes/";
+/* 十件套资产登记（2026-12-19 一期）：在原六件套上加 hero（首页场景头图 720x400）、
+ * standee（小助手半身立绘 480x640）、cardPreview（设置页精选预览 400x240）。
+ * 全部落 assets/themes/<id>/ 内，天然过 WP_URL_RE 段级白名单；
+ * 资产未入包的套不允许登记该字段（空串=不渲染对应槽位，不指向空文件）。 */
 var THEME_PACKS = {
   nixiao:   { logo:"nixiao",   css:PACK_DIR + "nixiao/theme.css",
               wall:PACK_DIR + "nixiao/wall.webp", thumb:PACK_DIR + "nixiao/wall-thumb.webp",
-              avatar:PACK_DIR + "nixiao/avatar.webp" },
+              avatar:PACK_DIR + "nixiao/avatar.webp",
+              hero:PACK_DIR + "nixiao/hero.webp", standee:PACK_DIR + "nixiao/standee.webp",
+              cardPreview:PACK_DIR + "nixiao/card-preview.webp" },
   xiuchen:  { logo:"xiuchen",  css:PACK_DIR + "xiuchen/theme.css",
               wall:PACK_DIR + "xiuchen/wall.webp", thumb:PACK_DIR + "xiuchen/wall-thumb.webp",
-              avatar:PACK_DIR + "xiuchen/avatar.webp" },
+              avatar:PACK_DIR + "xiuchen/avatar.webp",
+              hero:PACK_DIR + "xiuchen/hero.webp", standee:PACK_DIR + "xiuchen/standee.webp",
+              cardPreview:PACK_DIR + "xiuchen/card-preview.webp" },
   tieqiong: { logo:"tieqiong", css:PACK_DIR + "tieqiong/theme.css",
               wall:PACK_DIR + "tieqiong/wall.webp", thumb:PACK_DIR + "tieqiong/wall-thumb.webp",
-              avatar:PACK_DIR + "tieqiong/avatar.webp" },
+              avatar:PACK_DIR + "tieqiong/avatar.webp",
+              hero:PACK_DIR + "tieqiong/hero.webp", standee:PACK_DIR + "tieqiong/standee.webp",
+              cardPreview:PACK_DIR + "tieqiong/card-preview.webp" },
   suzhou:   { logo:"suzhou",   css:PACK_DIR + "suzhou/theme.css",
               wall:PACK_DIR + "suzhou/wall.webp", thumb:PACK_DIR + "suzhou/wall-thumb.webp",
-              avatar:PACK_DIR + "suzhou/avatar.webp" }
+              avatar:PACK_DIR + "suzhou/avatar.webp",
+              hero:PACK_DIR + "suzhou/hero.webp", standee:PACK_DIR + "suzhou/standee.webp",
+              cardPreview:PACK_DIR + "suzhou/card-preview.webp" }
 };
 function packOf(id){
   var d = def(id == null ? get() : id);

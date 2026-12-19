@@ -139,19 +139,32 @@ let totalAsset = 0;
 for(const id of PACK_IDS){
   const dir = WWW + "/assets/themes/" + id;
   const wall = dir + "/wall.webp", av = dir + "/avatar.webp", th = dir + "/wall-thumb.webp";
+  const he = dir + "/hero.webp", st = dir + "/standee.webp", cp = dir + "/card-preview.webp";
   /* 预算按审计修正⑤收紧：壁纸 ≤200KB、头像 ≤30KB（M3 旧口径 300KB/80KB） */
   t(id + " 壁纸 webp 存在且 ≤200KB", webpOk(wall) && fs.statSync(wall).size <= 200 * 1024);
   t(id + " 头像 webp 存在且 ≤30KB", webpOk(av) && fs.statSync(av).size <= 30 * 1024);
   t(id + " 缩略图 webp 存在且 ≤12KB", webpOk(th) && fs.statSync(th).size <= 12 * 1024);
+  /* 十件套一期新资产：hero ≤60KB、standee ≤90KB（目标75）、card-preview ≤28KB */
+  t(id + " 首页头图 webp 存在且 ≤60KB", webpOk(he) && fs.statSync(he).size <= 60 * 1024);
+  t(id + " 半身立绘 webp 存在且 ≤90KB", webpOk(st) && fs.statSync(st).size <= 90 * 1024);
+  t(id + " 精选预览 webp 存在且 ≤28KB", webpOk(cp) && fs.statSync(cp).size <= 28 * 1024);
   t(id + " 包注册表登记了 wall/avatar", PACKS[id].wall === "assets/themes/" + id + "/wall.webp"
     && PACKS[id].avatar === "assets/themes/" + id + "/avatar.webp"
     && PACKS[id].thumb === "assets/themes/" + id + "/wall-thumb.webp");
-  totalAsset += fs.statSync(wall).size + fs.statSync(av).size + fs.statSync(th).size;
+  t(id + " 包注册表登记了十件套新资产路径", PACKS[id].hero === "assets/themes/" + id + "/hero.webp"
+    && PACKS[id].standee === "assets/themes/" + id + "/standee.webp"
+    && PACKS[id].cardPreview === "assets/themes/" + id + "/card-preview.webp");
+  totalAsset += fs.statSync(wall).size + fs.statSync(av).size + fs.statSync(th).size
+    + fs.statSync(he).size + fs.statSync(st).size + fs.statSync(cp).size;
 }
 t("四套资产总体积 ≤1.5MB（预算红线内）", totalAsset <= 1.5 * 1024 * 1024);
 t("safeWpUrl 放行包壁纸 wall/avatar 路径",
   run("RP_THEME.safeWpUrl('assets/themes/nixiao/wall.webp')") === "assets/themes/nixiao/wall.webp"
   && run("RP_THEME.safeWpUrl('assets/themes/suzhou/avatar.webp')") === "assets/themes/suzhou/avatar.webp");
+t("safeWpUrl 放行十件套新资产路径",
+  run("RP_THEME.safeWpUrl('assets/themes/tieqiong/hero.webp')") === "assets/themes/tieqiong/hero.webp"
+  && run("RP_THEME.safeWpUrl('assets/themes/xiuchen/standee.webp')") === "assets/themes/xiuchen/standee.webp"
+  && run("RP_THEME.safeWpUrl('assets/themes/suzhou/card-preview.webp')") === "assets/themes/suzhou/card-preview.webp");
 
 /* 包壁纸生效 + bgMode=custom 不覆盖 */
 run("RP_THEME.apply('nixiao')");
