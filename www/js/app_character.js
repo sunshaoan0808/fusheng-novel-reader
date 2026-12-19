@@ -641,6 +641,60 @@ function outlinePanelBind(runId, nm, card){
     outlinePanelRefresh(runId, nm, card, scope);
     outlinePanelMsg("已回到第 " + cur + " 节点");
   };
+  const judgeBtn = document.getElementById("outlineJudge");
+  if(judgeBtn) judgeBtn.onclick = ()=>{
+    try{
+      const p = outlineJudge(runId, nm, card);
+      if(p && typeof p.catch === "function") p.catch(e => outlinePanelMsg("判断失败：" + ((e && e.message) || e)));
+    }catch(e){ outlinePanelMsg("判断失败：" + ((e && e.message) || e)); }
+  };
+}
+/* AI 判断推进：只调用一次二值 judge；仅当返回「推进」且有下一节点时推进游标。 */
+async function outlineJudge(runId, nm, card){
+  if(OUTLINE_GENERATING) return false;
+  if(typeof RP_OUTLINE === "undefined" || !RP_OUTLINE || typeof RP_OUTLINE.buildJudgePrompt !== "function"
+     || typeof RP_OUTLINE.parseDecision !== "function"
+     || typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+    outlinePanelMsg("判断失败：大纲或模型模块未加载"); return false;
+  }
+  const scope = outlineScopeFor(card, runId, nm);
+  const o = RP_OUTLINE.load(scope);
+  if(!o || !o.beats || !o.beats.length){ outlinePanelMsg("还没有大纲，请先解析并应用"); return false; }
+  const proj = RP_OUTLINE.project(o.beats, o.cursor || 1);
+  if(!proj || !proj.next){ outlinePanelMsg("已是大纲最后一个节点，无需判断推进"); return false; }
+  const cfg = outlineGenCfg();
+  if(!cfg || !cfg.key || !cfg.base || !cfg.model){
+    try{ if(typeof llmNeedCfg === "function") llmNeedCfg("assist"); }catch(e){}
+    outlinePanelMsg("还没设置小助手模型，请去设置补地址、Key 和模型"); return false;
+  }
+  const btn = document.getElementById("outlineJudge");
+  const label = btn ? String(btn.textContent || "AI 判断推进") : "AI 判断推进";
+  OUTLINE_GENERATING = true;
+  if(btn){ btn.disabled = true; btn.textContent = "判断中…"; }
+  outlinePanelMsg("正在判断最近正文是否推进到下一节点…");
+  try{
+    const recent = outlineRecentText(runId, nm);
+    const prompt = RP_OUTLINE.buildJudgePrompt(proj.current, proj.next, recent);
+    const resp = await RP_NET.complete({base: cfg.base, key: cfg.key, model: cfg.model},
+      [{role: "user", content: prompt}], 0.2, null, {maxTokens: 256, tag: "outline_judge"});
+    const dec = RP_OUTLINE.parseDecision(resp);
+    if(dec === "推进"){
+      const cur = RP_OUTLINE.advance(scope);
+      outlinePanelRefresh(runId, nm, card, scope);
+      outlinePanelMsg("判断：推进 → 已推进到第 " + cur + " 节点");
+    }else if(dec === "未推进"){
+      outlinePanelMsg("判断：未推进（保持当前节点）");
+    }else{
+      outlinePanelMsg("判断失败：模型返回无法识别为 推进/未推进");
+    }
+    return dec === "推进";
+  }catch(e){
+    outlinePanelMsg("判断失败：" + ((e && e.message) || e));
+    return false;
+  }finally{
+    OUTLINE_GENERATING = false;
+    if(btn){ btn.disabled = false; btn.textContent = label; }
+  }
 }
 /* AI 生成大纲：读取最近正文 → buildCreationPrompt → RP_NET.complete → parseOutline，
  * 只把规范化候选填进 textarea（.value）并标「候选（未应用）」，绝不调用 applyDraft / 写存储；
@@ -4249,7 +4303,8 @@ window.openCardArchive = (runId, nm)=>{
     + `<button class="btn ghost" id="outlineGen" type="button"` + (outlineGenAllowed(runId) ? "" : " disabled") + ` title="` + (outlineGenAllowed(runId) ? "读取最近聊天生成候选大纲；先填入文本框，点「解析并应用」才保存" : "仅导入卡/自创卡可生成；蒸馏 run 不生成面大纲") + `">AI 生成大纲</button>`
     + `<button class="btn ghost" id="outlineBack" type="button">回到上一节点</button>`
     + `<button class="btn ghost" id="outlineAdvance" type="button">推进节点</button>`
-    + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。AI 生成大纲仅导入卡/自创卡可用，候选先展示不保存。</div></div>`;
+    + `<button class="btn ghost" id="outlineJudge" type="button" title="调用小助手模型判断最近正文是否已推进到下一节点；只认 推进/未推进">AI 判断推进</button>`
+    + `</div><div class="hint" id="outlineMsg">仅注入当前节点与下一节点；蒸馏 run 不注入。AI 生成大纲仅导入卡/自创卡可用，候选先展示不保存。AI 判断推进需点按钮才会调用。</div></div>`;
 
   /* 1e. 2026-12-18 事件账本 · 刻度：手动捕获/了结/滚周期，不调模型 */
   let ledgerInit = null, ledgerTodayStr = "";
