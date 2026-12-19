@@ -33,6 +33,7 @@
 - `RP_CALENDAR` 轴日历：自定义历法、日期锚、节日/生日、未来 7 天
 - `RP_LINES` 线：起线→延展→成形→收束→淡出、pin/stall、**历史版本/回退**
 - `RP_SPACE` 间：只读局外讨论/查询；**语义路由（draft_card/query/answer）、候选卡草稿 JSON 解析/整稿校验/应用到新卡草稿已做**，仍不写主线/世界书
+- **走原著线 / 旅人（设计定稿见 `docs/plan-plotline.md`）**：原著因果骨架 + 旅人身份 + 可切换改命分支；旅人身份模板/改写分支待接（见路线图）
 - `RP_POINTS` 点：8 天三时段日程、天气温度、锁天、三类点、`<point_widget>` 解析/序列化、prompt 摘要（当前天+未来 5 天）、档案页 AI 生成；**手动编辑标题/正文/天气/温度、当前天切换、跨天推进（`editPoint/editDay/advanceDays/setCurrentDay` + UI）已做**
 - `RP_BLOBSTORE` / `RP_IMGSTORE`：索引+快照存储，图片移出 localStorage
 - 未吸收（P0 最后）：点的成人票位与 `RP_ADULT` 真正票序联动（目前仅标记）
@@ -88,7 +89,7 @@
 - 合计：`npm test` 523/523
 
 ### 下一步 · 先验收再决定
-1. **实测验收**：dev 浏览器 + 真机看段评新控件、点编辑/跨天、间草稿卡、轻量剧场观感；原型/观感由用户拍板是否扩展，验收前不打包
+1. **原著线完善（先做）**：旅人身份模板/自定义接入 + 改命分支引擎与「原著在此分岔」接线（设计定稿 `docs/plan-plotline.md`）
 2. **生图审计剩余项（P1/P2）**：dev-img-proxy 超时+重试+耗时日志、chatgpt2api healthcheck、图片移出 localStorage、XFF 限流来源校验、画风/参考图一致性
 3. **ST 镜子对照**：按需同卡同预设跑一轮 ST（兔子镜/Rainday/GM/五幕已装）对比浮生；净室只做机制验证，不搬代码/提示词/样式
 
