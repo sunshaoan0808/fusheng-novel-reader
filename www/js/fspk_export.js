@@ -74,7 +74,7 @@ function has(obj, k){ return Object.prototype.hasOwnProperty.call(obj, k); }
  * 返回新对象，绝不改调用方数据。 */
 function sanitizeDeep(v, seen){
   if(v === null || v === undefined) return v === undefined ? undefined : null;
-  if(typeof v === "function" || typeof v === "symbol") return undefined;
+  if(typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") return undefined;
   if(typeof v !== "object") return v;
   if(v instanceof Uint8Array || v instanceof ArrayBuffer) return undefined;
   seen = seen || [];
@@ -176,7 +176,8 @@ function defaultCollectImages(run){
   var out = [];
   if(!novel || typeof window === "undefined") return out;
   try{ if(window.BOOKCOVER && window.BOOKCOVER[novel]) out.push({kind: "cover", src: window.BOOKCOVER[novel]}); }catch(e){ /* 无封面 */ }
-  (run.characters || []).forEach(function(name){
+  if(!Array.isArray(run.characters)) return out;
+  run.characters.forEach(function(name){
     var key = novel + "|" + name;
     try{ if(window.CHARIMG && window.CHARIMG[key]) out.push({kind: "char", name: name, src: window.CHARIMG[key]}); }catch(e){ /* 无立绘 */ }
     try{ if(window.CHARAVATAR && window.CHARAVATAR[key]) out.push({kind: "avatar", name: name, src: window.CHARAVATAR[key]}); }catch(e){ /* 无头像 */ }
@@ -185,7 +186,7 @@ function defaultCollectImages(run){
 }
 
 function sniffImage(bytes){
-  if(!bytes || bytes.length < 12) return null;
+  if(!bytes || bytes.length < 3) return null;
   var b = bytes;
   if(b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return "png";
   if(b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return "jpg";
@@ -319,8 +320,13 @@ async function buildPack(input, opts){
       }
     }
     if(!bytes || !bytes.length){ skipped.push({src: c.src || "", reason: "empty"}); continue; }
-    if(!ext) ext = sniffImage(bytes);
-    if(!ext || !IMG_MIME[ext]){ skipped.push({src: c.src || "", reason: "bad_type"}); continue; }
+    if(bytes.length > maxImg){ skipped.push({src: c.src || "", reason: "too_large"}); continue; }
+    var actualExt = sniffImage(bytes);
+    if(!actualExt || (ext && (ext === "jpeg" ? "jpg" : ext) !== actualExt)){
+      skipped.push({src: c.src || "", reason: "bad_type"});
+      continue;
+    }
+    ext = actualExt;
     if(bytes.length > maxImg){ skipped.push({src: c.src || "", reason: "too_large"}); continue; }
     var path = c.path;
     if(!path){

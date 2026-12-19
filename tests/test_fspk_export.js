@@ -76,7 +76,7 @@ function mkBook(){
       {kind: "char", name: "凌安", bytes: new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 1, 2, 3]), ext: "jpg"},
       {kind: "avatar", name: "凌安", bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), ext: "webp"},
       {kind: "char", name: "苏清婉", bytes: new TextEncoder().encode("<svg onload=alert(1)>"), ext: "svg"},
-      {kind: "char", name: "太大", bytes: new Uint8Array(64), ext: "png"},
+      {kind: "char", name: "太大", bytes: (() => { const b = new Uint8Array(64); b.set([0x89, 0x50, 0x4E, 0x47]); return b; })(), ext: "png"},
       {kind: "char", name: "取图失败", src: "data/charimg/missing.jpg"}
     ]
   };
