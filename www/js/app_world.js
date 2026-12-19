@@ -138,7 +138,10 @@ function worldPlotTodo(){
     if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allStates === "function")
       states = RP_PLOTRUN.allStates() || [];
   }catch(e){ states = []; }
-  states = states.slice().sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
+  /* P3：allStates 来自各存储键的解析结果，坏存档（非数组/含 null）不得把首页拖崩。 */
+  if(!Array.isArray(states)) states = [];
+  states = states.filter(function(s){ return s && typeof s === "object" && s.runId; }).slice()
+    .sort(function(a, b){ return (b.updatedAt || 0) - (a.updatedAt || 0); });
   for(var i = 0; i < states.length; i++){
     var st = states[i];
     var idx = worldIndexEntry(st.runId);
