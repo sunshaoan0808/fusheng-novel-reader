@@ -16653,7 +16653,6 @@ async function possessSoul(runId, soulName){
   try{
     if(typeof showChat === "function"){
       /* 保存群聊位置以便返回 */
-      try{ localStorage.setItem("nd_possess_return", JSON.stringify({runId: runId})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       showChat(runId, soulName);
     }
   }catch(e){ show("切换失败", escHtml(String(e.message || e))); }
@@ -23488,13 +23487,17 @@ function isHistKey(key){
  * （图本体早已走 setItemAsync），体积小，不入选。
  * 排除小键：nd_package_index（包索引，多处同步直读 LS、仅几百字节）、
  * nd_distill_ckpt_idx（pkgId→断点键映射，同上）——它们是搬家后仍留在 LS 的小索引。
+ * 另排除仍被直接 localStorage 读写的同前缀键（W2 直读保护，改动直读点前先留 LS 副本）：
+ * nd_asst_fab_pos（index.html）、nd_asst_follow_theme_v1（classics.js）、
+ * nd_distill_ckpt_all（distill_ui.js）。
  * PF-5a 聊天归档 nd_chatarc_ 只进 BIG_PREFIXES，故意不入选 MOVE：MOVE 会把 LS 副本
  * 删掉、同步读只能走 MEM/文件层，而 saveHist 要在每次写入时先读归档做去重；冷启动
  * warmCache 未完成时读空会把旧归档覆盖掉（getHist 的 HIST_NOT_WARMED 守卫防的正是
  * 这类顺序）。归档仍需 LS 副本兜底去重，故维持复制模式；将来归档读路径全部改
  * RP_STORE.getSync + 冷启动守卫后，再评估搬到 MOVE。 */
 var MOVE_PREFIXES = ["nd_package_", "nd_distill_ckpt_", "nd_wallpaper_", "nd_asst_", "nd_saves_"];
-var MOVE_EXCLUDE = {"nd_package_index": true, "nd_distill_ckpt_idx": true};
+var MOVE_EXCLUDE = {"nd_package_index": true, "nd_distill_ckpt_idx": true,
+  "nd_asst_fab_pos": true, "nd_asst_follow_theme_v1": true, "nd_distill_ckpt_all": true};
 function isMoveKey(key){
   var k = String(key == null ? "" : key);
   if(MOVE_EXCLUDE[k]) return false;
