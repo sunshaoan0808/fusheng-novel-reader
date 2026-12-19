@@ -426,6 +426,24 @@ function assertAppliedState(st, T){
     json({ rNull: rNull && rNull.auto, rUndef: rUndef && rUndef.auto }));
 }
 
+/* ---------- 11. 模型输出空 plact 块仍应走文本兜底（P1-o） ---------- */
+{
+  const { T, P } = mkPureCtx();
+  const { st, trav } = mkTrav(T, P, "rewrite");
+  addTiger(T, trav);
+  const replyEmpty = ROUND2_REAL + "\n<!-- <plact>{\"actions\":[]}</plact> -->";
+  const r = T.applyPlotBranchReply(replyEmpty, trav, { textFallback: true });
+  if(r && r.judgePromise) await r.judgePromise;
+  const s = P.load(st.id);
+  t("空 plact 块不短路：仍同步兜底 → e707/e708 invalidated、branch active",
+    invCount(s) === 2 && s.worldTick.events.e707.status === "invalidated"
+    && s.worldTick.events.e708.status === "invalidated"
+    && s.worldTick.events.e709.status === "at_risk"
+    && s.worldTick.events.e711.status === "canon"
+    && s.branch.active === true && s.branch.brokenAnchors.length === 1,
+    json({ ev: s.worldTick.events, branch: s.branch }));
+}
+
 console.log("worldrules_order: " + pass + " pass, " + fail + " fail");
 if(fail) process.exit(1);
 })().catch(e => {

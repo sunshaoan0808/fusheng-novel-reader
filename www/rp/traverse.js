@@ -2668,9 +2668,10 @@ function applyPlotBranchReply(replyText, travRef, opts){
       noOut.branchBecameActive = !!actRes.branchBecameActive;
       noOut.ok = !!actRes.ok;
     }
-    if(actFound){
-      noOut.auto = (actRes && Array.isArray(actRes.actions) && actRes.actions.length)
-        ? "model_action" : "model_action_empty";
+    if(actFound && actRes && Array.isArray(actRes.actions) && actRes.actions.length){
+      /* P1-o：模型明确给出了行动才短路；空 <plact>{"actions":[]} 不代表"别再做兜底"，
+       * 继续走同步文本兜底/判定，避免模型每轮输出空块时把真实改写全漏掉。 */
+      noOut.auto = "model_action";
       return noOut;
     }
     try{
