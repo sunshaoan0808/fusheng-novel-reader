@@ -3262,6 +3262,19 @@ async function sendTraverse(travId, text, opts){
     opts.temperature = cardTempOf(__tc, opts.temperature);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var worldRunId = trav.worldKind === "book" ? trav.worldId : "";
+  /* 墨提斯之镜（写作自检）接入穿越：separate 独立调用 + inline 内联提示，失败不阻断正文。 */
+  var __scCardT = null;
+  try{ __scCardT = (typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(trav) : null; }catch(e){}
+  var __scTextT = "";
+  try{
+    var __scSepT = await selfcheckSeparatePrepare(__scCardT, h, text,
+      {cfg: cfg, signal: opts.signal}, "trav:" + travId, trav.anchorTitle || trav.worldName || "世界");
+    if(__scSepT && __scSepT.text) __scTextT = __scSepT.text;
+    if(!__scTextT && typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT._selfcheckTextFor === "function"){
+      __scTextT = String(RP_PROMPT._selfcheckTextFor(__scCardT,
+        {runId: "trav:" + travId, name: trav.anchorTitle || trav.worldName || "世界"}) || "").trim();
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 快捷指令 once 未接入 traverse：此路径走 RP_TRAVERSE.buildMessages 独立上下文，
    * 不接受 prompt.js 的 quickOnceTexts/quick 段，强行注入会破坏穿越预设与 scope
    * 口径，故保持原样（单聊 send / 群聊 sendGroup / sendGroupHost 已接入）。 */
@@ -3279,6 +3292,14 @@ async function sendTraverse(travId, text, opts){
   if(opts.extraPrompt){
     b.messages.push({role: "system", content: String(opts.extraPrompt)});
     b.preview += "\n\n" + String(opts.extraPrompt);
+  }
+  /* 写作自检结论（墨提斯之镜）：inline 题目或 separate 结论随请求末尾注入。 */
+  if(__scTextT){
+    try{
+      b.messages.push({role: "system", content: __scTextT});
+      if(typeof b.preview === "string") b.preview += "\n\n" + __scTextT;
+      try{ if(b.stats && typeof estTokens === "function") b.stats.segTokens = Object.assign({}, b.stats.segTokens || {}, {selfcheck: estTokens(__scTextT)}); }catch(e){}
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   /* FP-1: 穿越/剧情线不再注入 worldsim 的模板时空（它写死乾隆/大观园/晴，会与
    * 「当前世界状态」/本幕时空锚形成互斥三套时空）；时间地点以 buildMessages 的
