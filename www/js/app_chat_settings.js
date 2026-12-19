@@ -50,11 +50,11 @@ function openAssistantNow(){
   w.__motionClose = ()=>closeAssistant();
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();
+  try{ if(typeof window.bgmAssistantMount === "function") window.bgmAssistantMount(); }catch(e){}
   try{
     var tlb = document.getElementById("asst_tool_theaterlight");
     if(tlb) tlb.addEventListener("click", function(){ closeAssistant(); if(window.TheaterLightUI) TheaterLightUI.open(); });
   }catch(e){}
-  try{ if(typeof window.bgmAssistantMount === "function") window.bgmAssistantMount(); }catch(e){}
   renderAsstChips();
   try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
   /* 重开面板回放当前会话历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
