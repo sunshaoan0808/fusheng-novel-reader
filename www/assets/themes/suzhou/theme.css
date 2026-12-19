@@ -299,6 +299,28 @@ html[data-pack="suzhou"] .cb-send-ic .sd-a{display:inline-flex;align-items:cente
 html[data-pack="suzhou"] .cb-send-ic .sd-a .ic{color:#ffffff; stroke-width:1.5;}
 html[data-pack="suzhou"] .cb-send-ic .sd-a .ic path{fill:rgba(255,255,255,.16);}
 
+/* ---------- 图标笔画语言：1.35 极细圆头炭灰 + 底栏激活深炭黑实心 ---------- */
+html[data-pack="suzhou"] .ic{stroke-width:1.35; stroke-linecap:round; stroke-linejoin:round;}
+html[data-pack="suzhou"] .btn .ic,
+html[data-pack="suzhou"] #mainnav .ic,
+html[data-pack="suzhou"] .chatbar .ic,
+html[data-pack="suzhou"] .chathead .ic{stroke-width:1.4;}
+html[data-pack="suzhou"] .btn:not(.ghost):not(.danger) .ic{color:#ffffff;}
+html[data-pack="suzhou"] #mainnav button{color:#8c95a6; font-weight:400;}
+html[data-pack="suzhou"] #mainnav button .ic{stroke-width:1.35; color:#8c95a6;}
+html[data-pack="suzhou"] #mainnav button.active{color:var(--sz-ink); background:none; font-weight:600;}
+html[data-pack="suzhou"] #mainnav button.active .ic{color:var(--sz-ink); stroke-width:1.45;}
+html[data-pack="suzhou"] #mainnav button.active .ic-ol{display:none;}
+html[data-pack="suzhou"] #mainnav button.active .ic-so{display:block; color:var(--sz-ink);}
+html[data-pack="suzhou"] .chathead .backbtn .ic,
+html[data-pack="suzhou"] .chathead .menubtn .ic{color:#465063; stroke-width:1.35;}
+html[data-pack="suzhou"] .chatbar .cb-tool .ic,
+html[data-pack="suzhou"] .chatbar .cb-tool .cb-ico{stroke-width:1.35;}
+html[data-pack="suzhou"] .btn:active,
+html[data-pack="suzhou"] .chathead .backbtn:active,
+html[data-pack="suzhou"] .chathead .menubtn:active{box-shadow:0 1px 4px rgba(15,23,42,.08), inset 0 1px 0 #ffffff;}
+html[data-pack="suzhou"] #mainnav button.active .nav-ico{color:var(--sz-ink);}
+
 /* ---------- 空态：大圆角玻璃白卡圆标 ---------- */
 html[data-pack="suzhou"] .ui-empty-icon{
   border:1px solid rgba(15,23,42,.08); color:var(--gold);
