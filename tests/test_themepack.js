@@ -166,6 +166,13 @@ run("RP_THEME.setBgMode('theme')");
 const coreSrc = fs.readFileSync(WWW + "/js/app_chat_core.js", "utf8");
 t("聊天壁纸白名单定义含 assets/themes 放行", /WALL_BUILTIN_RE\s*=/.test(coreSrc)
   && coreSrc.slice(coreSrc.indexOf("WALL_BUILTIN_RE"), coreSrc.indexOf("WALL_BUILTIN_RE") + 400).includes("assets\\\\/themes"));
+/* OOM 守卫（审计修正④）：chip 用 wall-thumb + lazy/async，全尺寸图只进预览区 */
+const chipZone = coreSrc.slice(coreSrc.indexOf("const chips = RP_THEME.THEMES.map"),
+  coreSrc.indexOf("themeWpHTML = `<div class=\"field\""));
+t("壁纸 chip 用 wall-thumb 小图", chipZone.includes("pk.thumb") && /loading="lazy"/.test(chipZone)
+  && /decoding="async"/.test(chipZone));
+t("壁纸 chip 不再对全尺寸壁纸上背景", !chipZone.includes("wallCoverCss(wp.url)"));
+t("全尺寸壁纸只在预览区出现一次", (coreSrc.match(/wallCoverCss\(tw?p?\.url\)/g) || []).length === 1);
 t("主题包壁纸走 themePack 分支不采样不叠立绘", /r\.themePack/.test(coreSrc) && /!r\.themePack/.test(coreSrc));
 
 /* ================= M4 小助手换装 ================= */

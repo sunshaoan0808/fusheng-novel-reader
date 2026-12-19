@@ -652,11 +652,15 @@ if(_wallStore === "chat" && typeof RP_THEME !== "undefined"){
 try{
 const chips = RP_THEME.THEMES.map(t=>{
 const wp = t.wp || {kind:"auto"};
-const sw = wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[wp.id].css
-         : wp.kind === "image" ? wallCoverCss(wp.url)
-         : `url("bg/chat_night.jpg") center/cover`;
 const on = o && o.wpTheme === t.id;
-return `<button class="btn ${on ? "" : "ghost"}" style="display:flex;align-items:center;gap:8px" onclick="setChatWallThemeUI('${jq(t.id)}')"><span style="width:26px;height:26px;border-radius:8px;background:${sw};flex:none"></span>${escH(t.name)}壁纸</button>`;
+/* 审计修正④(2026-12-18)：chip 一律用 wall-thumb 小图 + lazy/async，
+ * 不并发解码全尺寸壁纸（31 个 chip × wall.webp 会集中解码 OOM）；
+ * 全尺寸图只在预览区按当前选中载入一张。 */
+const pk = wp.kind === "image" && typeof RP_THEME.packOf === "function" ? RP_THEME.packOf(t.id) : null;
+const visual = (wp.kind === "image" && pk && pk.thumb)
+  ? `<img src="${escH(pk.thumb)}" alt="" loading="lazy" decoding="async" style="width:26px;height:26px;border-radius:8px;object-fit:cover;flex:none">`
+  : `<span style="width:26px;height:26px;border-radius:8px;background:${wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[wp.id].css : `url("bg/chat_night.jpg") center/cover`};flex:none"></span>`;
+return `<button class="btn ${on ? "" : "ghost"}" style="display:flex;align-items:center;gap:8px" onclick="setChatWallThemeUI('${jq(t.id)}')">${visual}${escH(t.name)}壁纸</button>`;
 }).join("");
 themeWpHTML = `<div class="field"><label>主题壁纸（选一套主题的背景，不用上传图）</label><div class="btnrow" style="flex-wrap:wrap">${chips}</div></div>`;
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
