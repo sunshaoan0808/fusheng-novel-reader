@@ -61,7 +61,7 @@ ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 const pre = ["data.js", "icons.js", "rp/escutil.js", "rp/prompt.js", "rp/persona.js", "rp/memory.js",
   "rp/tasks.js", "rp/cardwriter.js", "rp/ooc.js", "rp/chat.js", "rp/group.js", "rp/cardexport.js",
-  "rp/cardimport.js", "rp/traverse.js", "rp/traverse2.js", "rp/heartbeat.js"];
+  "rp/cardimport.js", "rp/traverse.js", "rp/traverse2.js", "rp/heartbeat.js", "rp/soul_config.js"];
 for(const f of pre.concat(APP_FILES(WWW))){
   vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
 }
@@ -180,13 +180,13 @@ t("群聊 showChatSettings 世界状态用 chatHistKey 同口径（HUD 状态一
 /* 4. 注入导演事件写盘失败不能吞掉 */
 t("asstInjectNote saveHist 返回失败时抛错（不伪装成功）", () => {
   resetStore();
-  const hk = "nd_chat_r1_甲";
-  ctx.chatHistKey = () => hk;
-  ctx.getHist = () => [{ role: "user", content: "hi" }];
-  let calls = 0;
-  ctx.saveHist = () => { calls++; return { ok: false, durableSaved: false, error: "quota" }; };
-  assert.throws(() => run('asstInjectNote("天降大雨")'), /保存|存储/);
-  assert.equal(calls, 1);
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  try{ run('if(typeof getHist==="function") getHist.__cache=null;'); }catch(e){}
+  const origSet = ls.setItem;
+  ls.setItem = () => { const e = new Error("quota"); e.name = "QuotaExceededError"; e.code = 22; throw e; };
+  try{
+    assert.throws(() => run('asstInjectNote("天降大雨")'), /保存|存储/);
+  } finally { ls.setItem = origSet; }
 });
 
 console.log(`${pass} passed, ${fail} failed`);

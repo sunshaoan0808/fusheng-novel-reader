@@ -262,7 +262,10 @@ function asstInjectNote(text){
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
   h.push({role: "assistant", content: "【导演】" + text, ts: Date.now()});
-  saveHist(k, h);
+  var saved = saveHist(k, h);
+  if(saved && (saved.ok === false || saved.durableSaved === false)){
+    throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+  }
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
@@ -942,6 +945,21 @@ window.showChatSettings = ()=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  // Soul 模型覆盖：已存覆盖但对应 profile 已不存在时也要回显，不能让面板假装"不覆盖"
+  var soulOptsHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{
+      var soulOv = RP_SOUL_CFG.getChatOverride(chatId) || "";
+      var soulList = RP_SOUL_CFG.list() || [];
+      soulOptsHtml = soulList.map(function(p){
+        return `<option value="${esc(p.name)}" ${soulOv===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`;
+      }).join("");
+      if(soulOv && !soulList.some(function(p){ return p.name === soulOv; })){
+        soulOptsHtml += `<option value="${esc(soulOv)}" selected>${esc(soulOv)} · （配置已不存在）</option>`;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -980,7 +998,7 @@ window.showChatSettings = ()=>{
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cs_soul_profile" class="soulctl" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
           <option value="">不覆盖（用角色绑定）</option>
-          ${RP_SOUL_CFG.list().map(p=>`<option value="${esc(p.name)}" ${RP_SOUL_CFG.getChatOverride(chatId)===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`).join("")}
+          ${soulOptsHtml}
         </select>
         <button class="btn soulctl" onclick="saveChatSoulProfile()">保存</button>
       </div></div>` : ""}
