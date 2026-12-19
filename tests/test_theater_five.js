@@ -63,7 +63,6 @@ t("buildFiveMessages 限制字数/互不重复/不同走向与无解释",
   && fm[0].content.includes("张力")
   && fm[0].content.includes("不输出解释")
   && fm[0].content.includes("提纲")
-  && fm[0].content.includes("自检")
   && fm[0].content.includes("分析")
   && fm[0].content.includes("代码围栏"));
 t("buildFiveMessages 提示不要固定 {{user}} 身份", fm[0].content.includes("{{user}}") && fm[0].content.includes("身份"));

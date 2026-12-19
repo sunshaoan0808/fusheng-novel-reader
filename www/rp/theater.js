@@ -355,7 +355,7 @@
       + "请一次性给出恰好 5 篇互不重复的小剧场，按 === 篇1 === 到 === 篇5 === 的固定分篇标记输出，不要漏篇或改编号。"
       + "每篇 120~220 字，分别采用不同的切入、走向与张力，不要雷同。"
       + "每篇第一行写「标题：短标题」，其后是正文；正文格式沿用：用动作、感官和对话呈现，不要复述设定原文。"
-      + "只输出这 5 篇，不输出解释、提纲、自检、分析或代码围栏。"
+      + "只输出这 5 篇，不输出解释、提纲、分析或代码围栏。"
       + "不要固定在 {{user}} 身份，也不要默认 {{user}} 的性别或立场，按设定与需求自然选择视角。";
     var pcPrompt = _pcPrompt();
     if(pcPrompt) system += "\n\n" + pcPrompt;
@@ -409,8 +409,10 @@
   }
   function parseFive(raw){
     try{
-      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
-        raw = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw)) || raw;
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function"){
+        var __sc = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw));
+        if(__sc && typeof __sc.text === "string") raw = __sc.text;
+      }
     }catch(e){}
     var out = [];
     var map = {};

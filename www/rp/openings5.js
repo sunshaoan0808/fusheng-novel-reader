@@ -411,7 +411,7 @@
       + "\n\n【输出格式】\n"
       + "严格按 === 开场1 ===、=== 开场2 ===、=== 开场3 ===、=== 开场4 ===、=== 开场5 === 的固定分隔依次输出 5 篇，缺一不可，不要改分隔或改编号。"
       + "每篇第一行写「标题：短标题」，其后另起正文；每篇正文控制在 180~320 字。"
-      + "只输出这 5 篇正文，不要输出解释、提纲、自检、分析、前言、后记或代码围栏。"
+      + "只输出这 5 篇正文，不要输出解释、提纲、分析、前言、后记或代码围栏。"
       + "\n\n【五篇差异】\n"
       + "5 篇必须在切入事件、场景、情绪基调和关系阶段上彼此不同，不要只换措辞重写同一篇。"
       + "\n\n【角色贴合】\n"
@@ -473,8 +473,10 @@
   }
   function parseFive(raw){
     try{
-      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
-        raw = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw)) || raw;
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function"){
+        var __sc = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw));
+        if(__sc && typeof __sc.text === "string") raw = __sc.text;
+      }
     }catch(e){}
     var out = [];
     try{

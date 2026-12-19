@@ -2735,8 +2735,10 @@ function theaterParseFaceReply(raw){
   let face = null;
   let pcomments = null;
   try{
-    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
-      content = RP_SELFCHECK.stripCheckBlock(content) || content;
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function"){
+      const scStripped = RP_SELFCHECK.stripCheckBlock(content);
+      if(scStripped && typeof scStripped.text === "string") content = scStripped.text;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
     if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
@@ -3073,8 +3075,8 @@ function theaterPanelBind(runId, nm, card){
     /* 墨提斯之镜（写作自检）separate：小剧场独立生成前先跑一次自检；inline 由 buildMessages 内联注入。 */
     let theaterSelfcheck = "";
     try{
-      if(typeof RP_CHAT !== "undefined" && RP_CHAT && typeof RP_CHAT.selfcheckSeparatePrepare === "function"){
-        const scR = await RP_CHAT.selfcheckSeparatePrepare(card || null, [], text, {cfg: cfg}, runId, nm);
+      if(typeof RP !== "undefined" && RP && typeof RP.selfcheckSeparatePrepare === "function"){
+        const scR = await RP.selfcheckSeparatePrepare(card || null, [], text, {cfg: cfg}, runId, nm);
         theaterSelfcheck = (scR && scR.text) || "";
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -5025,8 +5027,8 @@ window.openOpenings5Studio = (runId, name, card)=>{
       /* 墨提斯之镜（写作自检）separate：五幕开场生成前跑一次自检；inline 由 buildFiveMessages 内联注入。 */
       let op5Selfcheck = "";
       try{
-        if(typeof RP_CHAT !== "undefined" && RP_CHAT && typeof RP_CHAT.selfcheckSeparatePrepare === "function"){
-          const scR = await RP_CHAT.selfcheckSeparatePrepare(cardObj || null, [], extra || "五幕开场", {cfg: cfg}, runId, name);
+        if(typeof RP !== "undefined" && RP && typeof RP.selfcheckSeparatePrepare === "function"){
+          const scR = await RP.selfcheckSeparatePrepare(cardObj || null, [], extra || "五幕开场", {cfg: cfg}, runId, name);
           op5Selfcheck = (scR && scR.text) || "";
         }
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
