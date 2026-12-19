@@ -10,7 +10,6 @@ var ND = root && root.ND_STUDY;
 if(!ND || !ND._internal || !ND._internal.ext) return;
 var I = ND._internal;
 var ext = I.ext;
-var CARD_SOURCES = I.CARD_SOURCES;
 var clone = I.clone;
 var findStepById = I.findStepById;
 var lessonById = I.lessonById;
@@ -24,21 +23,82 @@ var standardConclusion = I.standardConclusion;
 var studyDayKey = I.studyDayKey;
 var tutorPersonaFor = I.tutorPersonaFor;
 var DAY = I.DAY;
-var FSRS_KEY = I.FSRS_KEY;
-var FSRS_TARGET_RETENTION = I.FSRS_TARGET_RETENTION;
 var rawGetKey = I.rawGetKey;
 var writeKey = I.writeKey;
 var FSRS_W = [0.4, 0.6, 2.4, 5.8, 4.93, 0.94, 0.86, 0.01, 1.49, 0.14, 0.94, 2.18, 0.05, 0.34, 1.26, 0.29, 2.61];
+
+/* Step 5 C3：P1-r2 常量（闪卡来源/错题分类/teachback/FSRS/学科视角）迁入本文件
+ *（原 rp/study.js），经桥回填供门面 getter 与其他模块取用。 */
+var FSRS_KEY = "nd_study_fsrs_v1";
+var TEACHBACK_MIN_CHARS = 18;
+var FSRS_TARGET_RETENTION = 0.9;
+var CARD_SOURCES = { classroom: "课堂", mistake: "错题", manual: "手写" };
+var WRONG_KINDS = {
+  value: "数值或单位",
+  concept: "概念混淆",
+  direction: "方向相反",
+  incomplete: "表述不完整",
+  other: "其他"
+};
+var WRONG_KIND_ORDER = ["value", "concept", "direction", "incomplete", "other"];
+
+/* ---------- 导师学科视角层 ---------- */
+var SUBJECT_FAMILY = {
+  "伦理学": "humanities", "哲学": "humanities", "史学": "humanities",
+  "古典诗歌": "literature", "宋词": "literature", "现代文学": "literature",
+  "光学": "science", "相对论": "science", "物理学方法": "science",
+  "化学": "science", "演化论": "science", "可计算性": "formal"
+};
+var SUBJECT_LENSES = {
+  science: {
+    label: "自然科学",
+    primary: ["定义与量", "可检验预测", "条件与边界"],
+    evidenceStandard: "先给出量与单位，再说条件和可检验的预测；解释必须能指出看错会看到什么现象。",
+    signatureQuestions: ["这个量是怎么定义的？", "如果这个说法错了，会看到什么不同的现象？", "这个结论在什么条件下失效？"],
+    transferTasks: ["换一组数字重算一遍", "指出一处证据不足并说明还需要什么"]
+  },
+  literature: {
+    label: "文学",
+    primary: ["原文语句", "处境与语气", "读者感受"],
+    evidenceStandard: "先回到原文的具体语句，再说这句在什么处境下这样说；不把后人的评点当作原文事实。",
+    signatureQuestions: ["原文哪一句支撑你的判断？", "如果把这一句换掉，意思会变在哪里？", "这是作者说的，还是叙述者或人物说的？"],
+    transferTasks: ["换一段原文，用同一方法读", "为你的判断补一处原文依据"]
+  },
+  humanities: {
+    label: "人文与史学",
+    primary: ["关系与行动", "史料出处", "争议与边界"],
+    evidenceStandard: "把观点放回具体关系与行动中检验，并说明依据来自哪一层材料；有争议就标明争议。",
+    signatureQuestions: ["这句话在什么关系里成立？", "依据来自本人著述、弟子辑录，还是后世观点？", "有没有相反的材料？"],
+    transferTasks: ["换一个处境，用同一标准判断", "给结论补一条可核出处"]
+  },
+  formal: {
+    label: "形式科学",
+    primary: ["定义", "步骤可复现", "反例"],
+    evidenceStandard: "先写清定义与前提，再让每一步可复现；结论要么给出证明，要么给出反例。",
+    signatureQuestions: ["这一步用了哪个定义？", "换一个输入还成立吗？", "能不能构造一个反例？"],
+    transferTasks: ["用同一方法算一个新输入", "找出一个边界反例"]
+  },
+  general: {
+    label: "通用",
+    primary: ["用自己的话", "具体例子", "边界"],
+    evidenceStandard: "先用自己的话说清结论，再给一个具体例子，最后说它在哪儿不成立。",
+    signatureQuestions: ["能不能不用术语讲一遍？", "举一个生活里的例子？", "什么情况下这条不成立？"],
+    transferTasks: ["换一个例子重讲", "指出一个容易混淆的说法"]
+  }
+};
+ext.CARD_SOURCES = CARD_SOURCES;
+ext.FSRS_KEY = FSRS_KEY;
+ext.FSRS_TARGET_RETENTION = FSRS_TARGET_RETENTION;
+ext.TEACHBACK_MIN_CHARS = TEACHBACK_MIN_CHARS;
+ext.WRONG_KINDS = WRONG_KINDS;
+ext.WRONG_KIND_ORDER = WRONG_KIND_ORDER;
+ext.SUBJECT_FAMILY = SUBJECT_FAMILY;
+ext.SUBJECT_LENSES = SUBJECT_LENSES;
 var CREW_ROLES = I.CREW_ROLES;
 var REVIEW_LADDER = I.REVIEW_LADDER;
 var REVIEW_MAX_DAYS = I.REVIEW_MAX_DAYS;
 var REVIEW_DAILY_BUDGET = I.REVIEW_DAILY_BUDGET;
 var REVIEW_GRADES = I.REVIEW_GRADES;
-var TEACHBACK_MIN_CHARS = I.TEACHBACK_MIN_CHARS;
-var WRONG_KINDS = I.WRONG_KINDS;
-var WRONG_KIND_ORDER = I.WRONG_KIND_ORDER;
-var SUBJECT_FAMILY = I.SUBJECT_FAMILY;
-var SUBJECT_LENSES = I.SUBJECT_LENSES;
 var callLLM = I.callLLM;
 var resolvePurposeCfg = I.resolvePurposeCfg;
 var parseVerdict = I.parseVerdict;

@@ -751,18 +751,7 @@ function reopenLesson(){ return studyExt.reopenLesson.apply(this, arguments); }
 /* ---------- P0-06：掌握等级由证据导出，不从布尔状态冒充 ---------- */
 function masteryStateOf(){ return studyExt.masteryStateOf.apply(this, arguments); }
 function masteryOf(){ return studyExt.masteryOf.apply(this, arguments); }
-var MASTERY_LABELS = {
-  mastered: "已掌握（课堂独立 + 隔日复习）",
-  classroom: "课堂通过，待隔日验证",
-  taught: "讲解后接住，待独立验证",
-  historical: "历史课堂通过，缺隔日证据",
-  review: "已到期，待复习",
-  derived: "课堂通过",
-  hinted: "已提示",
-  stuck: "卡住",
-  asking: "提问中",
-  new: "未学"
-};
+/* MASTERY_LABELS 数据在 rp/study_session.js（Step 5 C3），经桥回填 studyExt。 */
 function masteryLabelOf(){ return studyExt.masteryLabelOf.apply(this, arguments); }
 function masteredCount(){ return studyExt.masteredCount.apply(this, arguments); }
 function todayStudy(){ return studyExt.todayStudy.apply(this, arguments); }
@@ -821,63 +810,6 @@ function plotHintForLesson(){ return studyExt.plotHintForLesson.apply(this, argu
  * 动态计划偏差重规划与中断恢复 / FSRS 离线评估（先影子，不改 due）/
  * 导师学科视角层。全部状态由既有课程进度与证据派生，新结构先兼容读。
  * ===================================================================== */
-var PLAN_KEY = "nd_study_plan_v1";
-var FSRS_KEY = "nd_study_fsrs_v1";
-var TEACHBACK_MIN_CHARS = 18;
-var CARD_SOURCES = { classroom: "课堂", mistake: "错题", manual: "手写" };
-var WRONG_KINDS = {
-  value: "数值或单位",
-  concept: "概念混淆",
-  direction: "方向相反",
-  incomplete: "表述不完整",
-  other: "其他"
-};
-var WRONG_KIND_ORDER = ["value", "concept", "direction", "incomplete", "other"];
-
-/* ---------- 导师学科视角层 ---------- */
-var SUBJECT_FAMILY = {
-  "伦理学": "humanities", "哲学": "humanities", "史学": "humanities",
-  "古典诗歌": "literature", "宋词": "literature", "现代文学": "literature",
-  "光学": "science", "相对论": "science", "物理学方法": "science",
-  "化学": "science", "演化论": "science", "可计算性": "formal"
-};
-var SUBJECT_LENSES = {
-  science: {
-    label: "自然科学",
-    primary: ["定义与量", "可检验预测", "条件与边界"],
-    evidenceStandard: "先给出量与单位，再说条件和可检验的预测；解释必须能指出看错会看到什么现象。",
-    signatureQuestions: ["这个量是怎么定义的？", "如果这个说法错了，会看到什么不同的现象？", "这个结论在什么条件下失效？"],
-    transferTasks: ["换一组数字重算一遍", "指出一处证据不足并说明还需要什么"]
-  },
-  literature: {
-    label: "文学",
-    primary: ["原文语句", "处境与语气", "读者感受"],
-    evidenceStandard: "先回到原文的具体语句，再说这句在什么处境下这样说；不把后人的评点当作原文事实。",
-    signatureQuestions: ["原文哪一句支撑你的判断？", "如果把这一句换掉，意思会变在哪里？", "这是作者说的，还是叙述者或人物说的？"],
-    transferTasks: ["换一段原文，用同一方法读", "为你的判断补一处原文依据"]
-  },
-  humanities: {
-    label: "人文与史学",
-    primary: ["关系与行动", "史料出处", "争议与边界"],
-    evidenceStandard: "把观点放回具体关系与行动中检验，并说明依据来自哪一层材料；有争议就标明争议。",
-    signatureQuestions: ["这句话在什么关系里成立？", "依据来自本人著述、弟子辑录，还是后世观点？", "有没有相反的材料？"],
-    transferTasks: ["换一个处境，用同一标准判断", "给结论补一条可核出处"]
-  },
-  formal: {
-    label: "形式科学",
-    primary: ["定义", "步骤可复现", "反例"],
-    evidenceStandard: "先写清定义与前提，再让每一步可复现；结论要么给出证明，要么给出反例。",
-    signatureQuestions: ["这一步用了哪个定义？", "换一个输入还成立吗？", "能不能构造一个反例？"],
-    transferTasks: ["用同一方法算一个新输入", "找出一个边界反例"]
-  },
-  general: {
-    label: "通用",
-    primary: ["用自己的话", "具体例子", "边界"],
-    evidenceStandard: "先用自己的话说清结论，再给一个具体例子，最后说它在哪儿不成立。",
-    signatureQuestions: ["能不能不用术语讲一遍？", "举一个生活里的例子？", "什么情况下这条不成立？"],
-    transferTasks: ["换一个例子重讲", "指出一个容易混淆的说法"]
-  }
-};
 function subjectFamilyOf(){ return studyExt.subjectFamilyOf.apply(this, arguments); }
 function tutorSubjectLens(){ return studyExt.tutorSubjectLens.apply(this, arguments); }
 function subjectLensPrompt(){ return studyExt.subjectLensPrompt.apply(this, arguments); }
@@ -941,7 +873,6 @@ function acceptRecovery(){ return studyExt.acceptRecovery.apply(this, arguments)
 function planOverview(){ return studyExt.planOverview.apply(this, arguments); }
 
 /* ---------- FSRS：离线评估 + 影子间隔（P1 不改实际 due） ---------- */
-var FSRS_TARGET_RETENTION = 0.9;
 function fsrsRetrievability(){ return studyExt.fsrsRetrievability.apply(this, arguments); }
 function fsrsIntervalFor(){ return studyExt.fsrsIntervalFor.apply(this, arguments); }
 function fsrsRatingOf(){ return studyExt.fsrsRatingOf.apply(this, arguments); }
@@ -965,9 +896,9 @@ var studyInternal = {
   AID_MAX: AID_MAX,
   DEFAULT_MINUTE_BUDGET: DEFAULT_MINUTE_BUDGET,
   KEY: KEY,
-  MASTERY_LABELS: MASTERY_LABELS,
+  get MASTERY_LABELS(){ return studyExt.MASTERY_LABELS; },
   MESSAGE_MAX: MESSAGE_MAX,
-  PLAN_KEY: PLAN_KEY,
+  get PLAN_KEY(){ return studyExt.PLAN_KEY; },
   RUN_SCOPE_MAX: RUN_SCOPE_MAX,
   SESSION_SCHEMA: SESSION_SCHEMA,
   STATES: STATES,
@@ -1011,13 +942,13 @@ var studyInternal = {
   storageStatus: storageStatus,
   utf8Len: utf8Len,
   BUDGET: BUDGET,
-  CARD_SOURCES: CARD_SOURCES,
+  get CARD_SOURCES(){ return studyExt.CARD_SOURCES; },
   CFG_KEY: CFG_KEY,
   CREW_KEYS: CREW_KEYS,
   CREW_ROLES: CREW_ROLES,
   DAY: DAY,
-  FSRS_KEY: FSRS_KEY,
-  FSRS_TARGET_RETENTION: FSRS_TARGET_RETENTION,
+  get FSRS_KEY(){ return studyExt.FSRS_KEY; },
+  get FSRS_TARGET_RETENTION(){ return studyExt.FSRS_TARGET_RETENTION; },
   get LESSON(){ return studyExt.LESSON; },
   LLM_TIMEOUT_MS: LLM_TIMEOUT_MS,
   PROFILE_MIN_KPS: PROFILE_MIN_KPS,
@@ -1111,14 +1042,14 @@ var studyInternal = {
   touchActive: touchActive,
   wasExplainedBefore: wasExplainedBefore,
   withTimeout: withTimeout,
-  TEACHBACK_MIN_CHARS: TEACHBACK_MIN_CHARS,
+  get TEACHBACK_MIN_CHARS(){ return studyExt.TEACHBACK_MIN_CHARS; },
   REVIEW_MAX_DAYS: REVIEW_MAX_DAYS,
   REVIEW_LADDER: REVIEW_LADDER,
   REVIEW_DAILY_BUDGET: REVIEW_DAILY_BUDGET,
-  WRONG_KINDS: WRONG_KINDS,
-  WRONG_KIND_ORDER: WRONG_KIND_ORDER,
-  SUBJECT_FAMILY: SUBJECT_FAMILY,
-  SUBJECT_LENSES: SUBJECT_LENSES,
+  get WRONG_KINDS(){ return studyExt.WRONG_KINDS; },
+  get WRONG_KIND_ORDER(){ return studyExt.WRONG_KIND_ORDER; },
+  get SUBJECT_FAMILY(){ return studyExt.SUBJECT_FAMILY; },
+  get SUBJECT_LENSES(){ return studyExt.SUBJECT_LENSES; },
   jsonObject: jsonObject,
   judge: judge,
   numberRule: numberRule,
@@ -1262,7 +1193,7 @@ var studyApi = {
   runDone: runDone,
   masteryOf: masteryOf,
   masteryLabelOf: masteryLabelOf,
-  MASTERY_LABELS: MASTERY_LABELS,
+  get MASTERY_LABELS(){ return studyExt.MASTERY_LABELS; },
   currentKp: currentKp,
   currentStep: currentStep,
   currentRule: currentRule,
@@ -1394,11 +1325,11 @@ var studyApi = {
   profileNote: profileNote,
   clearProfile: clearProfile,
   /* P1-r2 */
-  PLAN_KEY: PLAN_KEY,
-  FSRS_KEY: FSRS_KEY,
-  CARD_SOURCES: CARD_SOURCES,
-  WRONG_KINDS: WRONG_KINDS,
-  REVIEW_TARGET_RETENTION: FSRS_TARGET_RETENTION,
+  get PLAN_KEY(){ return studyExt.PLAN_KEY; },
+  get FSRS_KEY(){ return studyExt.FSRS_KEY; },
+  get CARD_SOURCES(){ return studyExt.CARD_SOURCES; },
+  get WRONG_KINDS(){ return studyExt.WRONG_KINDS; },
+  get REVIEW_TARGET_RETENTION(){ return studyExt.FSRS_TARGET_RETENTION; },
   subjectLensOf: tutorSubjectLens,
   subjectLensPrompt: subjectLensPrompt,
   buildTeachbackPrompt: buildTeachbackPrompt,
