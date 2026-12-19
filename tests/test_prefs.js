@@ -199,5 +199,37 @@ const run = code => vm.runInContext(code, ctx);
   delete ctx.IntersectionObserver;
 }
 
-console.log(`\nprefs: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+/* ---------- 8. 写卡发送：等待期间会话消失 / DOM 异常不卡死 busy ---------- */
+(async () => {
+  store["nd_api_cfg_v1"] = JSON.stringify({key: "k", base: "https://x", model: "m"});
+  // 8a: 等待 Ruby 回复期间会话被删（或切步清空）——不能把成功回复误报成请求失败
+  let sid = run("RP_WRITER.newSession('').id");
+  ctx.__sid = sid;
+  run(`RP_NET.complete = async () => { RP_WRITER.delSession(__sid); return "Ruby 回复"; };`);
+  ctx.__toasts = [];
+  run("rpToast = (m) => __toasts.push(String(m));");
+  els["w_in"] = mkEl(); els["w_in"].value = "继续";
+  els["wlog"] = mkEl();
+  await run(`sendWriterMsg(${JSON.stringify(sid)});`);
+  t("写卡等待期间会话被删：不误报请求失败",
+    !ctx.__toasts.some(m => m.indexOf("请求失败") >= 0) && els["wlog"].innerHTML.includes("会话已不存在"),
+    JSON.stringify(ctx.__toasts));
+  t("写卡结束释放 busy（会话丢失路径）", run("!window.__writerBusy"));
+
+  // 8b: 日志区插入异常不能把 __writerBusy 永久锁死
+  sid = run("RP_WRITER.newSession('').id");
+  ctx.__sid2 = sid;
+  ctx.__netCalls = 0;
+  run(`RP_NET.complete = async () => { __netCalls++; return "好的"; };`);
+  els["w_in"] = mkEl(); els["w_in"].value = "你好";
+  const log = mkEl();
+  log.insertAdjacentHTML = () => { throw new Error("dom fail"); };
+  els["wlog"] = log;
+  let rejected = false;
+  try{ await run(`sendWriterMsg(${JSON.stringify(sid)});`); }catch(e){ rejected = true; }
+  t("写卡日志DOM异常不抛翻且释放 busy", !rejected && run("!window.__writerBusy") && ctx.__netCalls === 1,
+    "rejected=" + rejected + " busy=" + run("!!window.__writerBusy") + " net=" + ctx.__netCalls);
+
+  console.log(`\nprefs: ${pass} pass, ${fail} fail`);
+  process.exit(fail ? 1 : 0);
+})();
