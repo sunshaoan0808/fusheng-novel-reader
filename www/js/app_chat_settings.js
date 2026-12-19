@@ -35,7 +35,7 @@ function openAssistantNow(){
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
-    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button><button type="button" class="asst_tool" onclick="asstOpenAdult()">🎫 成人票</button></div>
     <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
@@ -111,6 +111,33 @@ window.asstOpenPComments = ()=>{
   var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
   try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
+};
+/* 小助手直达成人票设置：打开当前角色档案页并滚到成人票面板。 */
+window.asstOpenAdult = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!nm || !rid || rid === "imported"){
+    try{ if(typeof rpToast === "function") rpToast("请先进入一个角色聊天，或到角色档案页设置成人票"); }catch(e){}
+    return;
+  }
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      setTimeout(function(){
+        try{ var el = document.getElementById("adultPanel"); if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){}
+      }, 220);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
 };
 /* 小助手直达小剧场：当前聊天直接开角色档案页；不在聊天里/群聊时给角色选择器。 */
 window.asstOpenTheater = ()=>{

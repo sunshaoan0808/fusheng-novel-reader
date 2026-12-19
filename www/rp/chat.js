@@ -3349,6 +3349,22 @@ async function sendTraverse(travId, text, opts){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 成人票（RP_ADULT）：穿越/走剧本同样按轮次取票注入；关闭时零变化。 */
+  try{
+    var __ADT = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_ADULT) || null);
+    if(__ADT && typeof __ADT.loadCfg === "function" && typeof __ADT.buildPromptForHistory === "function"){
+      var __adCfgT = __ADT.loadCfg();
+      if(__adCfgT && __adCfgT.mode && __adCfgT.mode !== "off"){
+        var __adTextT = String(__ADT.buildPromptForHistory(__adCfgT.mode, h) || "").trim();
+        if(__adTextT){
+          b.messages.push({role: "system", content: __adTextT});
+          if(typeof b.preview === "string") b.preview += "\n\n" + __adTextT;
+          try{ if(b.stats && typeof estTokens === "function") b.stats.segTokens = Object.assign({}, b.stats.segTokens || {}, {adult: estTokens(__adTextT)}); }catch(e){}
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(opts.onSystem) opts.onSystem(b.preview, b.stats);
 
   var reply = "";

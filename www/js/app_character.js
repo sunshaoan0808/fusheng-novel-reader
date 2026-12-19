@@ -2096,6 +2096,53 @@ function pcommentsPanelBind(){
     if(el && el.addEventListener) el.addEventListener("change", save);
   }
 }
+/* ============ 成人票（RP_ADULT：仅成年人、双方自愿；按轮次确定性取票；默认关闭） ============ */
+function adultPanelHTML(){
+  return `<h2 class="sec">🎫 成人票</h2><div class="card" id="adultPanel">`
+    + `<div class="meta" id="adultMeta">模式：关闭</div>`
+    + `<div class="field"><label>成人票模式</label><select id="adultMode">`
+    + `<option value="off">关闭（默认）</option>`
+    + `<option value="mixed">混合（约 30% 成人票）</option>`
+    + `<option value="dominant">主导（约 70% 成人票）</option>`
+    + `</select></div>`
+    + `<div class="hint">开启后每轮按票序自动取票：成人票可在关系与意愿具备时推进成年人之间的亲密；普通票保持日常/留白。仅限所有参与者均为成年人且明确自愿；禁止未成年人、非自愿或强迫。配置只存本机，不写聊天历史。</div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="adultSave" type="button">保存成人票设置</button></div>`
+    + `<div class="meta" style="margin-top:10px">14 轮票序预览</div>`
+    + `<div class="hint" id="adultPlan"></div>`
+    + `<div class="hint" id="adultMsg"></div></div>`;
+}
+function adultPanelRefresh(){
+  if(typeof document === "undefined") return null;
+  const A = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT : null;
+  const fallback = {mode: "off"};
+  let cfg = fallback;
+  try{ if(A && typeof A.loadCfg === "function") cfg = A.loadCfg() || fallback; }catch(e){ cfg = fallback; }
+  const sel = document.getElementById("adultMode");
+  const meta = document.getElementById("adultMeta");
+  const planEl = document.getElementById("adultPlan");
+  if(sel) sel.value = cfg.mode || "off";
+  let summary = null;
+  try{ if(A && typeof A.planSummary === "function") summary = A.planSummary(cfg.mode || "off"); }catch(e){ summary = null; }
+  if(meta) meta.textContent = "模式：" + ((A && A.LABELS && A.LABELS[cfg.mode]) || cfg.mode || "关闭");
+  if(planEl) planEl.textContent = summary ? ("成人票 " + summary.adultCount + "/" + summary.count + " · " + summary.text) : "";
+  return cfg;
+}
+function adultPanelBind(){
+  if(typeof document === "undefined") return;
+  const A = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT : null;
+  adultPanelRefresh();
+  const sel = document.getElementById("adultMode");
+  const btn = document.getElementById("adultSave");
+  const msg = (t)=>{ const el = document.getElementById("adultMsg"); if(el) el.textContent = String(t || ""); };
+  const save = ()=>{
+    let next = {mode: sel ? sel.value : "off"};
+    try{ if(A && typeof A.saveCfg === "function") next = A.saveCfg(next) || next; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    adultPanelRefresh();
+    msg(next && next.mode !== "off" ? "已保存成人票设置（下一轮生成生效）" : "已保存：成人票关闭");
+  };
+  if(btn && btn.addEventListener) btn.addEventListener("click", save);
+  if(sel && sel.addEventListener) sel.addEventListener("change", save);
+}
 /* ============ 事件线 · 线（RP_LINES 事件线生命周期：解析/推进/固定/淡出，不调用 LLM） ============ */
 function linesScopeFor(card, runId, nm){
   const cname = (card && card.name) || nm || "";
@@ -4327,6 +4374,9 @@ window.openCardArchive = (runId, nm)=>{
   /* 1h-2. 2026-12-19 段评：默认关闭；开启后同次正文附带隐藏段评，解析剥离后按消息保存，不进正文/导出，不增加 API 调用 */
   h += pcommentsPanelHTML();
 
+  /* 1h-3. 2026-12-19 成人票：模式/票序/提示词，仅成年人自愿；默认关闭，不写聊天历史 */
+  h += adultPanelHTML();
+
   /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
   let linesInit = null;
   try{
@@ -4539,6 +4589,7 @@ window.openCardArchive = (runId, nm)=>{
   rulesPanelBind(runId, nm, card);
   selfcheckPanelBind();
   pcommentsPanelBind();
+  adultPanelBind();
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
   theaterPanelBind(runId, nm, card);

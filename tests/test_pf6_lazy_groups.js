@@ -1,5 +1,5 @@
 /* PF-6 脚本懒加载治性能门禁：studyui/fspk/backup 三组移出首屏。
- * 断言：index.html 不再静态引入三组文件（资源数 198 -> <=189 的静态口径）、
+ * 断言：index.html 不再静态引入三组文件（资源数 199 -> <=189 的静态口径）、
  * lazy.js 分组清单与原 index 顺序一致、入口桩齐全且桩能拉起分组后转交真实现、
  * 自动备份置脏桩不丢 dirty。真机/浏览器行为由 e2e firstscreen + tongxiu + fspk-pack 验。 */
 const fs = require("fs");
@@ -44,8 +44,8 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-19 新增 +rp/bgm_auto.js（背景音乐自适应选曲/手动接管锁），同步到 193。
  * 2026-12-19 新增 +rp/theater_face.js +js/app_theater_face.js（小剧场交互面 JSON schema/渲染器），同步到 195。
  * 2026-12-19 新增 +rp/openings5.js（角色卡五幕开场生成/本地自创开场），同步到 196；
- * 2026-12-19 新增 +rp/pcomments.js +js/app_pcomments.js（晋江段评式段落评论），同步到 198。 */
-t("静态 script 数 <= 198（资源数门禁 199 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js）", srcs.length <= 198);
+ * 2026-12-19 新增 +rp/pcomments.js +js/app_pcomments.js（晋江段评式段落评论），同步到 199。 */
+t("静态 script 数 <= 199（资源数门禁 199 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js）", srcs.length <= 199);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

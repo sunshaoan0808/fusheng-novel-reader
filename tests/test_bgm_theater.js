@@ -199,8 +199,8 @@ function runAuto(opts){
 
 /* ================= 4. 脚本数门禁 / XSS 基线 / 相关测试仍过 ================= */
 const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-t("不新增静态脚本（index 仍 198 且无远程脚本、不引入测试文件）",
-  scripts.length === 198
+t("不新增静态脚本（index 仍 199 且无远程脚本、不引入测试文件）",
+  scripts.length === 199
   && scripts.every(s => !/^(?:https?:)?\/\//i.test(s))
   && !scripts.some(s => /test_bgm_theater/.test(s)));
 

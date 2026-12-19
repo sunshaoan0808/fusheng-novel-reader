@@ -1374,6 +1374,19 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 成人票（RP_ADULT）：默认关闭；开启后按当前聊天轮次确定性取票，压尾注入规则/票型。
+   * 关闭/模块缺失时为空串，旧 prompt 零变化。 */
+  var __adultText = "";
+  try{
+    var __AD = (typeof RP_ADULT !== "undefined" && RP_ADULT) ? RP_ADULT :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_ADULT) || null);
+    if(__AD && typeof __AD.loadCfg === "function" && typeof __AD.buildPromptForHistory === "function"){
+      var __adCfg = __AD.loadCfg();
+      if(__adCfg && __adCfg.mode && __adCfg.mode !== "off"){
+        __adultText = String(__AD.buildPromptForHistory(__adCfg.mode, ctx.history || []) || "").trim();
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
@@ -1986,6 +1999,12 @@ function buildMessages(card, ctx, budget){
     __pcommentsAppended = true;
     try{ segTokens.pcomments = estTokens(__pcommentsText); }catch(e){}
   }
+  var __adultAppended = false;
+  if(__adultText){
+    messages.push({role: "system", content: __adultText});
+    __adultAppended = true;
+    try{ segTokens.adult = estTokens(__adultText); }catch(e){}
+  }
 
   return {
     messages: messages,
@@ -1997,7 +2016,8 @@ function buildMessages(card, ctx, budget){
             stPreset: stName, stDropped: stDropped},
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
-      (__pcommentsAppended ? "\n\n" + __pcommentsText : ""),
+      (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
+      (__adultAppended ? "\n\n" + __adultText : ""),
   };
 }
 

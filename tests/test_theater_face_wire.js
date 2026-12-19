@@ -38,11 +38,11 @@ t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_p
   && scripts.indexOf("js/app_theater_face.js") === scripts.indexOf("js/app_bgm.js") + 1
   && scripts.indexOf("js/app_pcomments.js") === scripts.indexOf("js/app_theater_face.js") + 1
   && scripts.indexOf("app.js") === scripts.indexOf("js/app_pcomments.js") + 1);
-t("index 静态脚本数为 198（基线 193 + 2）", scripts.length === 198, "当前 " + scripts.length);
+t("index 静态脚本数为 199（基线 193 + 2）", scripts.length === 199, "当前 " + scripts.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
-t("脚本数门禁同步 198 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js",
-  p1.includes("<= 198") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js")
-  && pf6.includes("<= 198") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js"));
+t("脚本数门禁同步 199 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js",
+  p1.includes("<= 199") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js")
+  && pf6.includes("<= 199") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js"));
 t("app 分段 33 + INDEX.md 记录 app_theater_face.js",
   /^\/\* 浮生 · app 分段 33：/.test(appFace)
   && /分段 33/.test(indexMd) && indexMd.includes("js/app_theater_face.js"));
