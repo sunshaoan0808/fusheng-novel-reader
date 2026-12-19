@@ -178,7 +178,8 @@ function knowReply(learn){
   })), calls);
   const { st, trav } = mkTrav(T, P, "rewrite");
   addTiger(T, trav);
-  const res = T.applyPlotBranchReply(REAL_REPLY, trav, { playerText: "先看，后住", textFallback: true });
+  /* P1-n：文本兜底同步先跑；此处正文不命中兜底，单验 judge actions 路径。 */
+  const res = T.applyPlotBranchReply("李逵沉默片刻，没有立刻答应。", trav, { playerText: "先看，后住", textFallback: true });
   const jr = await res.judgePromise;
   const s = P.load(st.id);
   const brief = PB.buildRippleBrief(s, T.plotEventsFor(s));
@@ -424,12 +425,12 @@ function knowReply(learn){
   })), calls);
   const { st, trav } = mkTrav(T, P, "rewrite");
   addTiger(T, trav);
-  const r1 = T.applyPlotBranchReply("第一轮：先看，后住，背娘入院放下。", trav, { textFallback: true });
+  const r1 = T.applyPlotBranchReply("第一轮：李逵沉默片刻。", trav, { textFallback: true });
   const j1 = await r1.judgePromise;
   const s1 = P.load(st.id);
   const logLen = (s1.plotActionLog || []).length;
   const actLen = (s1.worldTick.appliedActionIds || []).length;
-  const r2 = T.applyPlotBranchReply("第二轮：先看，后住，背娘入院放下。", trav, { textFallback: true });
+  const r2 = T.applyPlotBranchReply("第二轮：李逵沉默良久。", trav, { textFallback: true });
   const j2 = await r2.judgePromise;
   const s2 = P.load(st.id);
   t("同一 action 重复自动判定幂等：第二次 duplicate、不重复锚点/失效/日志",

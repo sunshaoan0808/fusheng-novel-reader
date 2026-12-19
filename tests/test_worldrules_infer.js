@@ -291,7 +291,8 @@ function assertAppliedState(st, T){
   })), calls);
   const { st, trav } = mkTrav(T, P, "rewrite");
   addTiger(T, trav);
-  const res = T.applyPlotBranchReply(ROUND2_REPLY, trav, { textFallback: true });
+  /* P1-n：文本兜底已同步先执行；此处用不命中兜底的正文单独验证 judge actions 路径。 */
+  const res = T.applyPlotBranchReply("李逵沉默片刻，没有立刻答应。", trav, { textFallback: true });
   const jr = await res.judgePromise;
   const s = P.load(st.id);
   const stt = assertAppliedState(s, T);

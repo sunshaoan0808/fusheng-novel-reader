@@ -3663,13 +3663,29 @@ async function sendTraverse(travId, text, opts){
     if(__bgmMetaT2) amT.bgm = __bgmMetaT2;
     h.push(amT);
   }
+  /* 原著线 P1-n：回复已落盘后，先解析/写入主回复 <plknow> 知识（只到 at_risk），
+   * 再走统一入口解析 <plact>/断点并启动自动判定与同步兜底；候选行动校验才能看到本轮新知识。 */
+  var __plKnowApply = null;
+  try{
+    if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.applyPlotKnowReply === "function"){
+      __plKnowApply = RP_TRAVERSE.applyPlotKnowReply(__pbRawFinal, travId, { reply: reply, playerText: text });
+      if(__plKnowApply && (__plKnowApply.applied || __plKnowApply.ticked)){
+        try{
+          if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
+            window.__plWorldTickRefresh();
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 原著线 P1-c：回复已落盘后调统一入口解析隐藏断点块 + 分支激活一次性提示 */
   var __pbApply = null;
-  /* P1-e：无隐藏块时由统一入口自动判定（规则同步兜底 + 轻判定异步）；异步结果
-   * 直接落到 h 并补分支提示，不阻塞正文落盘/渲染。判定请求不带事件派发。 */
+  /* P1-e：无隐藏块时由统一入口自动判定（同步兜底先执行 + 轻判定异步补充）；异步结果
+   * 直接落到 h 并补分支提示，不阻塞正文落盘/渲染。判定请求不带事件派发。
+   * P1-n：_knowApplied 避免统一入口重复写本轮 plknow。 */
   var __pbOpts = {
     playerText: text,
     textFallback: true,
+    _knowApplied: true,
     onAsyncResult: function(res){
       try{
         var __asyncDid = false;
@@ -3746,26 +3762,13 @@ async function sendTraverse(travId, text, opts){
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  if(__pbApply && __pbApply.recorded){
+  if(__pbApply && (__pbApply.recorded || __pbApply.syncFallback
+    || (Array.isArray(__pbApply.actions) && __pbApply.actions.length))){
     try{
       if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
         window.__plWorldTickRefresh();
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  /* 原著线 P1-g/P1-j：回复落盘后统一入口解析/剥离 plact 行动块与知识块 → 写知识账 → 世界 tick/保存/报告刷新。
-   * P1-j：没有 <plknow> 块时只刷新/平滑 tick，不再按规避关键词直推 invalidated。 */
-  var __plKnowApply = null;
-  try{
-    if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.applyPlotKnowReply === "function"){
-      __plKnowApply = RP_TRAVERSE.applyPlotKnowReply(__pbRawFinal, travId, { reply: reply, playerText: text });
-      if(__plKnowApply && (__plKnowApply.applied || __plKnowApply.ticked)){
-        try{
-          if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
-            window.__plWorldTickRefresh();
-        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-      }
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(regenLast ? regenLast.content : amT.content, {
     speaker: (regenLast && regenLast.speaker) || trav.anchorTitle || trav.charName || trav.worldName || "穿越",
     source: regenLast ? "traverse-regen" : "traverse",
