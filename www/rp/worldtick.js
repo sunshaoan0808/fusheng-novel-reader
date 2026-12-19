@@ -380,6 +380,114 @@ function normalizeEventsMap(raw){
   return out;
 }
 
+/* ================= P1-h：隐含因果边（纯函数） =================
+ * 同一 stageId 内按原始数组顺序，若事件 B 与前面事件 A 共享 actorId，且 B 的
+ * 现有 dependsOn 尚无同幕任何事件（opts.strict=true 时要求 dependsOn 完全为空），
+ * 则把最近的同 actor 前置事件 A.id 补进 B.dependsOn。
+ * 保留原始依赖顺序；去重、防环（加入前检查 A 沿 dependsOn 可否到达 B）；
+ * 不修改入参数组/对象，返回新的浅拷贝事件数组。坏输入安全返回 []。 */
+function _cloneEventShallow(src){
+  var out = {};
+  var keys;
+  try{ keys = Object.keys(src); }catch(e){ keys = []; }
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(DANGEROUS[k]) continue;
+    var val;
+    try{ val = src[k]; }catch(e){ continue; }
+    if(Array.isArray(val)) out[k] = val.slice();
+    else out[k] = val;
+  }
+  return out;
+}
+function _depsReach(startId, targetId, depsMap, maxNodes){
+  if(!startId || !targetId) return false;
+  var stack = [startId], seen = Object.create(null), guard = 0;
+  var lim = (maxNodes > 0) ? maxNodes : 5000;
+  while(stack.length && guard < lim){
+    guard++;
+    var cur = stack.pop();
+    if(cur === targetId) return true;
+    if(seen[cur]) continue;
+    seen[cur] = 1;
+    var deps = hasOwn(depsMap, cur) ? depsMap[cur] : null;
+    if(!Array.isArray(deps)) continue;
+    for(var i = 0; i < deps.length; i++){
+      var dep = safeId(deps[i]);
+      if(dep && !seen[dep]) stack.push(dep);
+    }
+  }
+  return false;
+}
+function enrichEventGraph(events, opts){
+  try{
+    if(!Array.isArray(events)) return [];
+    var o = isObj(opts) ? opts : {};
+    var strict = ownGet(o, "strict") === true;
+    var out = [], seen = Object.create(null), stageOf = Object.create(null), depsMap = Object.create(null);
+    var lim = Math.min(events.length, MAX_EVENTS);
+    for(var i = 0; i < lim; i++){
+      var raw = events[i];
+      if(!isObj(raw)) continue;
+      var id = safeId(ownGet(raw, "id"));
+      if(!id || seen[id]) continue;
+      var ev = _cloneEventShallow(raw);
+      ev.id = id;
+      ev.dependsOn = listIds(ownGet(raw, "dependsOn"), 100);
+      ev.actorIds = listIds(ownGet(raw, "actorIds"), 100);
+      seen[id] = 1;
+      stageOf[id] = safeId(ownGet(raw, "stageId"));
+      depsMap[id] = ev.dependsOn;
+      out.push(ev);
+    }
+    var lastByStage = Object.create(null);
+    for(var idx = 0; idx < out.length; idx++){
+      var B = out[idx];
+      var stageId = stageOf[B.id] || "";
+      if(!hasOwn(lastByStage, stageId)) lastByStage[stageId] = Object.create(null);
+      var prevActors = lastByStage[stageId];
+      var actors = B.actorIds || [];
+      var deps = B.dependsOn || [];
+      if(actors.length){
+        var skip = false;
+        if(strict){
+          if(deps.length) skip = true;
+        } else {
+          for(var d = 0; d < deps.length; d++){
+            var depId = safeId(deps[d]);
+            if(depId && hasOwn(stageOf, depId) && stageOf[depId] === stageId){
+              skip = true;
+              break;
+            }
+          }
+        }
+        if(!skip){
+          var bestIdx = -1, bestId = "";
+          for(var ai = 0; ai < actors.length; ai++){
+            var rec = prevActors[actors[ai]];
+            if(rec && rec.idx > bestIdx){
+              bestIdx = rec.idx;
+              bestId = rec.id;
+            }
+          }
+          if(bestId && bestId !== B.id && deps.indexOf(bestId) < 0){
+            /* 新增边 B -> A；若 A 沿现有 dependsOn 可达 B 则成环，保守跳过。 */
+            if(!_depsReach(bestId, B.id, depsMap, out.length + 2)){
+              deps.push(bestId);
+            }
+          }
+        }
+      }
+      for(var ua = 0; ua < actors.length; ua++){
+        prevActors[actors[ua]] = { idx: idx, id: B.id };
+      }
+    }
+    return out;
+  }catch(e){
+    return [];
+  }
+}
+
 function normalizeChange(raw){
   if(!isObj(raw)) return null;
   var out = {};
@@ -1176,7 +1284,7 @@ function applyAvoidance(state, text, opts){
     }
     if(!involved) continue;
     cev2.status = "invalidated";
-    cev2.reason = safeStr("人物已规避风险/另寻安顿，事件不再按原著发生（" + (cev2.title || cev2.id) + "）", 160);
+    cev2.reason = safeStr("因人物获知风险并规避，事件失效（" + (cev2.title || cev2.id) + "）", 160);
     invalidated.push(cev2.id);
   }
   return { ok: true, state: st, invalidated: invalidated, matchedActors: matchedActors };
@@ -1197,7 +1305,8 @@ var api = {
   tick: tick,
   reportState: reportState,
   defaultRules: defaultRules,
-  applyAvoidance: applyAvoidance
+  applyAvoidance: applyAvoidance,
+  enrichEventGraph: enrichEventGraph
 };
 
 if(typeof module !== "undefined" && module.exports) module.exports = api;

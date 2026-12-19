@@ -314,7 +314,7 @@ function worldEventsForPlot(st){
       reason: String(e.reason || e.note || "")
     });
   }
-  return out;
+  return _enrichPlotEvents(out);
 }
 /* 构建初始世界种子：plotrun 事件图 + worldcard 人物 + 当前节点 actors（不编造目标/计划）。 */
 function _worldTickSeedFor(st){
@@ -445,10 +445,105 @@ function _worldTickOptsFor(trav, st, opts){
     eventIds: eventIds
   };
 }
+/* P1-h：把世界 tick 产生的 invalidated 事件同步为分支断点（event_prevented）。
+ * 只取尚未被 branch.invalidatedEventIds/已有断点覆盖的根失效事件（其下游由
+ * branch 因果图传播补齐），避免重复断点；canon 永不从本路径激活分支。 */
+function _wtEventTitle(ev, id){
+  try{
+    var t = plKnowCleanText((ev && (ev.title || ev.label || ev.name)) || id, 80);
+    var r = plKnowCleanText((ev && ev.reason) || "", 80);
+    if(t && r && t === id) return r || t;
+    return t || r || id;
+  }catch(e){ return String(id || ""); }
+}
+function _syncWorldInvalidationToBranch(trav, st, world, mode, directIds){
+  var out = { attempted:false, called:0, recorded:0, duplicates:0, branchBecameActive:false,
+    errors:[], reason:"", state:null, branch:null };
+  try{
+    if(!trav || !st || !world || trav.mode !== "plotline" || !trav.plotrunId || mode === "canon") return out;
+    if(typeof RP_PLOTRUN === "undefined" || typeof RP_PLOTBRANCH === "undefined" || typeof recordBranchBreak !== "function") return out;
+    var b = st.branch || (RP_PLOTBRANCH.ensureState ? RP_PLOTBRANCH.ensureState(st).branch : null);
+    if(b && b.mode === "canon" && !isBranchStateActive(b)) return out;
+    var evs = (world && world.events && typeof world.events === "object") ? world.events : null;
+    if(!evs) return out;
+    var covered = Object.create(null);
+    function cover(v){
+      v = plKnowSafeId(v);
+      if(v) covered[v] = 1;
+    }
+    if(b && Array.isArray(b.invalidatedEventIds)){
+      for(var i = 0; i < b.invalidatedEventIds.length; i++) cover(b.invalidatedEventIds[i]);
+    }
+    var anchors = (b && Array.isArray(b.brokenAnchors)) ? b.brokenAnchors : [];
+    for(var a = 0; a < anchors.length; a++){
+      var an = anchors[a];
+      if(!an || typeof an !== "object") continue;
+      if(an.kind === "event_prevented") cover(an.refId);
+      if(Array.isArray(an.eventIds)){
+        for(var e = 0; e < an.eventIds.length; e++) cover(an.eventIds[e]);
+      }
+    }
+    var ids = [];
+    try{ ids = Object.keys(evs).sort(); }catch(err){ ids = []; }
+    var directSet = Object.create(null);
+    if(Array.isArray(directIds)){
+      for(var di = 0; di < directIds.length; di++){
+        var did = plKnowSafeId(directIds[di]);
+        if(did) directSet[did] = 1;
+      }
+    }
+    var candidates = [], roots = [];
+    for(var j = 0; j < ids.length && j < 5000; j++){
+      var id = plKnowSafeId(ids[j]);
+      if(!id) continue;
+      var ev = evs[ids[j]];
+      if(!ev || typeof ev !== "object" || ev.status !== "invalidated") continue;
+      if(covered[id]) continue;
+      var item = { id: id, ev: ev };
+      candidates.push(item);
+      var deps = Array.isArray(ev.dependsOn) ? ev.dependsOn : [];
+      var hasInvDep = false;
+      for(var d = 0; d < deps.length; d++){
+        var dep = plKnowSafeId(deps[d]);
+        var up = dep ? evs[dep] : null;
+        if(up && typeof up === "object" && up.status === "invalidated"){ hasInvDep = true; break; }
+      }
+      if(!hasInvDep || directSet[id]) roots.push(item);
+    }
+    var chosen = roots.length ? roots : (candidates.length ? [candidates[0]] : []);
+    if(!chosen.length) return out;
+    var payload = [];
+    for(var c = 0; c < chosen.length && c < 20; c++){
+      payload.push({
+        kind: "event_prevented",
+        refId: chosen[c].id,
+        label: _wtEventTitle(chosen[c].ev, chosen[c].id),
+        nodeId: (st && st.currentNodeId) ? String(st.currentNodeId) : "",
+        eventIds: [chosen[c].id]
+      });
+    }
+    out.attempted = true;
+    out.called = payload.length;
+    var rec = recordBranchBreak(trav, payload);
+    if(rec && typeof rec === "object"){
+      out.recorded = rec.recorded || 0;
+      out.duplicates = rec.duplicates || 0;
+      out.branchBecameActive = !!rec.branchBecameActive;
+      out.errors = Array.isArray(rec.errors) ? rec.errors.slice(0, 20) : [];
+      out.reason = rec.reason || "";
+      out.state = rec.state || null;
+      out.branch = rec.branch || null;
+    }
+  }catch(e){
+    out.errors.push(String(e && e.message || e));
+  }
+  return out;
+}
 /* 执行一次世界推进/重算（纯规则；canon 档只推进时钟，不改事件/计划）。
  * opts: {days, rules?, avoidText?, node?, actorIds?, eventIds?} */
 function runWorldTick(travRef, opts){
-  var out = { ok:false, world:null, changes:[], report:null, mode:"", invalidation:null, error:"" };
+  var out = { ok:false, world:null, changes:[], report:null, mode:"", invalidation:null,
+    branch:null, branchSync:null, error:"" };
   try{
     var trav = resolveTravRef(travRef);
     if(!trav || trav.mode !== "plotline" || !trav.plotrunId){ out.error = "not_plotline"; return out; }
@@ -506,6 +601,23 @@ function runWorldTick(travRef, opts){
     st = RP_PLOTRUN.load(trav.plotrunId) || st;
     st.worldTick = state;
     try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    var directIds = [];
+    for(var dc = 0; dc < changes.length; dc++){
+      var ch = changes[dc];
+      if(ch && ch.type === "event_status" && ch.after === "invalidated" && !ch.cause && ch.eventId) directIds.push(ch.eventId);
+    }
+    if(invalidation && Array.isArray(invalidation.eventIds)) directIds = directIds.concat(invalidation.eventIds);
+    var branchSync = _syncWorldInvalidationToBranch(trav, st, state, mode, directIds);
+    if(branchSync && branchSync.state){
+      st = branchSync.state;
+      if(st.worldTick) state = st.worldTick;
+      out.branch = branchSync.branch || st.branch || null;
+      out.branchSync = branchSync;
+      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    } else {
+      out.branch = st.branch || null;
+      out.branchSync = branchSync;
+    }
     out.ok = true;
     out.world = state;
     out.changes = changes;
@@ -639,7 +751,131 @@ function _syncWorldInvalidatedFromBranch(st){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
-/* 取原著事件数组（directorDefinitions[0].events 优先，兼容旧卡 nodes） */
+/* P1-h：无 worldtick 时的独立 enrich 兜底（RP_TRAVERSE.enrichEventGraph 可直接调用）；
+ * plotEventsFor 自身只在 RP_WORLDTICK 已加载时启用 enrich，避免改变旧独立上下文语义。 */
+function _egSafeId(v){
+  var s = String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  if(s.length > 120) s = s.slice(0, 120);
+  if(!s || s === "__proto__" || s === "constructor" || s === "prototype") return "";
+  return s;
+}
+function _egListIds(v, max){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  var lim = Math.min(v.length, max || 100);
+  for(var i = 0; i < lim; i++){
+    var id = _egSafeId(v[i]);
+    if(!id || seen[id]) continue;
+    seen[id] = 1;
+    out.push(id);
+  }
+  return out;
+}
+function _egReach(startId, targetId, depsMap, maxNodes){
+  if(!startId || !targetId) return false;
+  var stack = [startId], seen = Object.create(null), guard = 0;
+  var lim = (maxNodes > 0) ? maxNodes : 5000;
+  while(stack.length && guard < lim){
+    guard++;
+    var cur = stack.pop();
+    if(cur === targetId) return true;
+    if(seen[cur]) continue;
+    seen[cur] = 1;
+    var deps = depsMap[cur];
+    if(!Array.isArray(deps)) continue;
+    for(var i = 0; i < deps.length; i++){
+      var d = _egSafeId(deps[i]);
+      if(d && !seen[d]) stack.push(d);
+    }
+  }
+  return false;
+}
+function _enrichEventGraphLocal(events, opts){
+  try{
+    if(!Array.isArray(events)) return [];
+    var o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
+    var strict = o.strict === true;
+    var out = [], seen = Object.create(null), stageOf = Object.create(null), depsMap = Object.create(null);
+    var lim = Math.min(events.length, 5000);
+    for(var i = 0; i < lim; i++){
+      var raw = events[i];
+      if(!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+      var id = _egSafeId(raw.id);
+      if(!id || seen[id]) continue;
+      var ev = {};
+      var keys = [];
+      try{ keys = Object.keys(raw); }catch(e){ keys = []; }
+      for(var k = 0; k < keys.length; k++){
+        var key = keys[k];
+        if(key === "__proto__" || key === "constructor" || key === "prototype") continue;
+        var val;
+        try{ val = raw[key]; }catch(e){ continue; }
+        ev[key] = Array.isArray(val) ? val.slice() : val;
+      }
+      ev.id = id;
+      ev.dependsOn = _egListIds(raw.dependsOn, 100);
+      ev.actorIds = _egListIds(raw.actorIds, 100);
+      seen[id] = 1;
+      stageOf[id] = _egSafeId(raw.stageId);
+      depsMap[id] = ev.dependsOn;
+      out.push(ev);
+    }
+    var lastByStage = Object.create(null);
+    for(var idx = 0; idx < out.length; idx++){
+      var B = out[idx];
+      var stageId = stageOf[B.id] || "";
+      if(!Object.prototype.hasOwnProperty.call(lastByStage, stageId)) lastByStage[stageId] = Object.create(null);
+      var prev = lastByStage[stageId];
+      var actors = B.actorIds || [];
+      var deps = B.dependsOn || [];
+      if(actors.length){
+        var skip = false;
+        if(strict){
+          if(deps.length) skip = true;
+        } else {
+          for(var d = 0; d < deps.length; d++){
+            var depId = _egSafeId(deps[d]);
+            if(depId && Object.prototype.hasOwnProperty.call(stageOf, depId) && stageOf[depId] === stageId){
+              skip = true;
+              break;
+            }
+          }
+        }
+        if(!skip){
+          var bestIdx = -1, bestId = "";
+          for(var ai = 0; ai < actors.length; ai++){
+            var rec = prev[actors[ai]];
+            if(rec && rec.idx > bestIdx){ bestIdx = rec.idx; bestId = rec.id; }
+          }
+          if(bestId && bestId !== B.id && deps.indexOf(bestId) < 0){
+            if(!_egReach(bestId, B.id, depsMap, out.length + 2)) deps.push(bestId);
+          }
+        }
+      }
+      for(var ua = 0; ua < actors.length; ua++) prev[actors[ua]] = { idx: idx, id: B.id };
+    }
+    return out;
+  }catch(e){
+    return [];
+  }
+}
+function enrichEventGraph(events, opts){
+  var wt = _wtApi();
+  if(wt && typeof wt.enrichEventGraph === "function") return wt.enrichEventGraph(events, opts);
+  return _enrichEventGraphLocal(events, opts);
+}
+function _enrichPlotEvents(events){
+  try{
+    if(!Array.isArray(events)) return [];
+    var wt = _wtApi();
+    if(wt && typeof wt.enrichEventGraph === "function") return wt.enrichEventGraph(events);
+    return events;
+  }catch(e){
+    return Array.isArray(events) ? events : [];
+  }
+}
+/* 取原著事件数组（directorDefinitions[0].events 优先，兼容旧卡 nodes）。
+ * P1-h：返回补齐同幕同角色隐式因果边的事件副本（不改 worldcard 原始对象）。 */
 function plotEventsFor(x){
   var runId = "";
   try{
@@ -654,12 +890,12 @@ function plotEventsFor(x){
   }
   var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
   if(dd){
-    if(Array.isArray(dd.events) && dd.events.length) return dd.events;
-    if(Array.isArray(dd.nodes)) return dd.nodes;
+    if(Array.isArray(dd.events) && dd.events.length) return _enrichPlotEvents(dd.events);
+    if(Array.isArray(dd.nodes)) return _enrichPlotEvents(dd.nodes);
   }
   try{
     if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.allNodes === "function")
-      return RP_PLOTRUN.allNodes(runId) || [];
+      return _enrichPlotEvents(RP_PLOTRUN.allNodes(runId) || []);
   }catch(e){}
   return [];
 }
@@ -2166,5 +2402,7 @@ syncWorldTick: syncWorldTick, worldTickFor: worldTickFor, worldEventsForPlot: wo
 plotKnowPromptFor: plotKnowPromptFor, extractPlotKnowBlock: extractPlotKnowBlock,
 applyPlotKnowReply: applyPlotKnowReply, addPlotKnowledge: addPlotKnowledge,
 runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTickRules: defaultWorldTickRules,
+/* P1-h 隐式因果边 */
+enrichEventGraph: enrichEventGraph,
 };
 })();
