@@ -283,7 +283,9 @@ function normalizeEvents(events){
       dependsOn: listIds(ownGet(ev, "dependsOn"), 100),
       actorIds: listIds(ownGet(ev, "actorIds"), 100),
       stageId: safeId(ownGet(ev, "stageId")),
-      label: safeLabel(ownGet(ev, "label") || ownGet(ev, "title") || ownGet(ev, "name"), 60)
+      label: safeRippleText(ownGet(ev, "label") || ownGet(ev, "title") || ownGet(ev, "name"), 60),
+      title: safeRippleText(ownGet(ev, "title") || ownGet(ev, "label") || ownGet(ev, "name"), 80),
+      intent: safeRippleText(ownGet(ev, "intent") || ownGet(ev, "description"), 220)
     };
     order.push(id);
   }
@@ -505,6 +507,359 @@ function toBadge(state){
   } catch(e){ return "改命档"; }
 }
 
+/* ================= 原著线 P1-d：主视角铁律 & 命运扰动 · 幕间 ================= */
+var MAX_RIPPLE_CUES = 3;
+var MAX_RIPPLE_BEATS = 4;
+var MAX_RIPPLE_TITLE = 80;
+var MAX_RIPPLE_SPEAKER = 40;
+var MAX_RIPPLE_TEXT = 240;
+var MAX_RIPPLE_CLOSING = 200;
+
+function normalizeCue(cue){
+  if(!isObj(cue)) return {eventId:"", title:"", intent:"", reason:"", label:"", brokenBy:"", stageId:""};
+  return {
+    eventId: safeId(ownGet(cue, "eventId")),
+    title: safeRippleText(ownGet(cue, "title"), MAX_RIPPLE_TITLE),
+    intent: safeRippleText(ownGet(cue, "intent"), 220),
+    reason: safeRippleText(ownGet(cue, "reason"), 180),
+    label: safeRippleText(ownGet(cue, "label"), 80),
+    brokenBy: safeRippleText(ownGet(cue, "brokenBy"), 80),
+    stageId: safeId(ownGet(cue, "stageId"))
+  };
+}
+/* 幕间文本净化：去脚本/样式/标签，去露骨词与事件属性，保留纯文本并截断。 */
+function safeRippleText(v, max){
+  if(v == null) return "";
+  var s;
+  try{ s = String(v); }catch(e){ return ""; }
+  s = s.replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, " ")
+       .replace(/<\s*style\b[^>]*>[\s\S]*?<\s*\/\s*style\s*>/gi, " ")
+       .replace(/<\s*script\b[\s\S]*$/i, " ")
+       .replace(/<[^>]*>/g, " ")
+       .replace(/<\s*\/?\s*[a-z][^>]*>/gi, " ")
+       .replace(/[<>]/g, "");
+  s = cleanStr(s)
+       .replace(ADULT_RE, "…")
+       .replace(/\bon[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s]+)/gi, " ")
+       .replace(/javascript\s*:/gi, "")
+       .replace(/\s+/g, " ").trim();
+  return clampLen(s, max);
+}
+function eventTitleOf(map, id){
+  if(!id) return "";
+  var ev = map && map[id];
+  if(ev && (ev.title || ev.label)) return ev.title || ev.label;
+  return safeLabel(id, 60);
+}
+function rippleReasonFor(tier, anchor, upstreamTitle, map, id){
+  if(tier === 1){
+    if(anchor){
+      var who = safeLabel(anchor.label || anchor.refId, 60);
+      if(who) return "因改写「" + who + "」，原著原本会发生的这一幕已失效；此刻后续被迫改道。";
+    }
+    return "该事件的因果已被改写，原著原本会发生的剧情不再成立；此刻余波另行扩散。";
+  }
+  if(tier === 2 && upstreamTitle){
+    return "受上游失效事件「" + upstreamTitle + "」波及（一跳依赖），原著原本的后续已不再成立；此刻余波另行扩散。";
+  }
+  return "受改写的连锁余波波及，原著原本的推进已失效（" + eventTitleOf(map, id) + "）；此刻余波另行扩散。";
+}
+/* 从分支状态与事件图选最多 1–3 个最相关失效/被改写事件，直接失效优先，再次一跳依赖。
+ * 纯函数：不修改入参、不抛异常。 */
+function buildRippleBrief(state, events, opts){
+  try{
+    var st = ensureState(state);
+    var b = st.branch;
+    var inv = b.invalidatedEventIds.slice();
+    var total = inv.length;
+    var active = b.active === true || b.state === "branch" || b.brokenAnchors.length > 0;
+    if(!active) return {active:false, cues:[], totalInvalidated:0, note:""};
+    var limit = MAX_RIPPLE_CUES;
+    if(isObj(opts)){
+      var rawMax = ownGet(opts, "maxCues");
+      if(typeof rawMax !== "number") rawMax = ownGet(opts, "max");
+      if(typeof rawMax !== "number") rawMax = ownGet(opts, "limit");
+      if(typeof rawMax === "number" && isFinite(rawMax) && rawMax > 0){
+        limit = Math.floor(rawMax);
+        if(limit < 1) limit = 1;
+        if(limit > MAX_RIPPLE_CUES) limit = MAX_RIPPLE_CUES;
+      }
+    }
+    var NE = normalizeEvents(events);
+    var map = NE.map, order = NE.order;
+    if(!order.length) return {active:false, cues:[], totalInvalidated: total, note:""};
+    var invSet = Object.create(null);
+    for(var i = 0; i < inv.length; i++){ if(map[inv[i]]) invSet[inv[i]] = 1; }
+    var anchors = b.brokenAnchors || [];
+    var directOrder = [], directSeen = Object.create(null);
+    var infoByEvent = Object.create(null);
+    function pushDirect(id, anchor){
+      if(!id || !map[id] || directSeen[id]) return;
+      directSeen[id] = 1;
+      directOrder.push(id);
+      if(!infoByEvent[id]) infoByEvent[id] = {anchor: anchor || null, upstream: ""};
+      else if(!infoByEvent[id].anchor && anchor) infoByEvent[id].anchor = anchor;
+    }
+    for(var a = 0; a < anchors.length; a++){
+      var an = anchors[a];
+      var refId = safeId(an.refId);
+      if(refId && map[refId]) pushDirect(refId, an);
+      for(var ae = 0; ae < an.eventIds.length; ae++) pushDirect(an.eventIds[ae], an);
+    }
+    for(var a2 = 0; a2 < anchors.length; a2++){
+      var an2 = anchors[a2];
+      if(an2.kind !== "actor_dead" && an2.kind !== "actor_missing") continue;
+      for(var oi = 0; oi < order.length; oi++){
+        var evId = order[oi];
+        if(map[evId].actorIds.indexOf(an2.refId) >= 0) pushDirect(evId, an2);
+      }
+    }
+    /* 无显式锚点事件时，失效集合中没有失效依赖的根事件视为直接失效。 */
+    for(var ii = 0; ii < inv.length; ii++){
+      var rootId = inv[ii];
+      if(!map[rootId] || directSeen[rootId]) continue;
+      var deps0 = map[rootId].dependsOn;
+      var hasInvDep = false;
+      for(var d0 = 0; d0 < deps0.length; d0++){
+        if(invSet[deps0[d0]] || directSeen[deps0[d0]]){ hasInvDep = true; break; }
+      }
+      if(!hasInvDep) pushDirect(rootId, null);
+    }
+    var tier2Order = [], tier2Seen = Object.create(null);
+    for(var t2 = 0; t2 < order.length; t2++){
+      var id2 = order[t2];
+      if(directSeen[id2]) continue;
+      var deps2 = map[id2].dependsOn;
+      for(var dd = 0; dd < deps2.length; dd++){
+        var up = deps2[dd];
+        if(directSeen[up]){
+          tier2Seen[id2] = 1;
+          tier2Order.push(id2);
+          infoByEvent[id2] = {anchor:null, upstream:up};
+          break;
+        }
+      }
+    }
+    var tier3Order = [];
+    for(var t3 = 0; t3 < inv.length; t3++){
+      var id3 = inv[t3];
+      if(!map[id3] || directSeen[id3] || tier2Seen[id3]) continue;
+      tier3SeenAdd(tier3Order, id3);
+    }
+    function tier3SeenAdd(arr, id){
+      for(var z = 0; z < arr.length; z++){ if(arr[z] === id) return; }
+      arr.push(id);
+    }
+    var picked = [], pickedSeen = Object.create(null);
+    function pickTier(arr, tier){
+      for(var p = 0; p < arr.length && picked.length < limit; p++){
+        var id = arr[p];
+        if(!id || !map[id] || pickedSeen[id]) continue;
+        pickedSeen[id] = 1;
+        picked.push({id:id, tier:tier});
+      }
+    }
+    pickTier(directOrder, 1);
+    pickTier(tier2Order, 2);
+    pickTier(tier3Order, 3);
+    var cues = [];
+    for(var c = 0; c < picked.length; c++){
+      var item = picked[c];
+      var ev = map[item.id];
+      var inf = infoByEvent[item.id] || {anchor:null, upstream:""};
+      var anchorObj = inf.anchor;
+      var upTitle = inf.upstream ? eventTitleOf(map, inf.upstream) : "";
+      var labelTxt = anchorObj
+        ? safeRippleText(anchorObj.label || anchorObj.refId, 60)
+        : safeRippleText(ev.label || ev.title || item.id, 60);
+      var brokenBy = anchorObj
+        ? (safeId(anchorObj.refId) || safeLabel(anchorObj.label, 80) || "branch")
+        : (safeId(inf.upstream) || "branch");
+      var titleTxt = safeRippleText(ev.title || ev.label || item.id, MAX_RIPPLE_TITLE);
+      cuePush(cues, {
+        eventId: item.id,
+        title: titleTxt || item.id,
+        intent: safeRippleText(ev.intent, 220),
+        reason: safeRippleText(rippleReasonFor(item.tier, anchorObj, upTitle, map, item.id), 180),
+        label: safeRippleText(labelTxt || item.id, 60),
+        brokenBy: safeRippleText(brokenBy, 80),
+        stageId: safeId(ev.stageId)
+      });
+    }
+    function cuePush(arr, c){
+      for(var q = 0; q < arr.length; q++){ if(arr[q].eventId === c.eventId) return; }
+      arr.push(c);
+    }
+    if(!cues.length) return {active:false, cues:[], totalInvalidated: total, note:""};
+    var note = "仅呈最相关的 " + cues.length + " 段幕间（共 " + total +
+      " 个失效/被改写事件）；其余可在「我改变了什么」回看。";
+    return {active:true, cues:cues, totalInvalidated: total, note:note};
+  }catch(e){
+    return {active:false, cues:[], totalInvalidated:0, note:""};
+  }
+}
+
+/* 生成幕间素材：只输出受控 JSON，要求 2–4 个短 beat 的「命数余波」，旅人不在场。 */
+function buildRippleMessages(cue, opts){
+  try{
+    var c = normalizeCue(cue);
+    var o = isObj(opts) ? opts : {};
+    var maxB = 4;
+    var rawMaxB = ownGet(o, "maxBeats");
+    if(typeof rawMaxB === "number" && isFinite(rawMaxB) && rawMaxB > 0){
+      maxB = Math.floor(rawMaxB);
+      if(maxB < 2) maxB = 2;
+      if(maxB > MAX_RIPPLE_BEATS) maxB = MAX_RIPPLE_BEATS;
+    }
+    var title = c.title || c.label || c.eventId || "未名余波";
+    var system = [
+      "你是「命运扰动 · 幕间小剧场」的旁白编剧：只写旅人不在场时，书中人物与势力因旅人的改写而发生的命数余波。",
+      "固定标记：旅人此刻不在场 · 幕间旁观。旅人是被展示的扰动源，不是幕间角色：不出现旅人在现场的实时行动、对话或决定，不替旅人做决定，也不让旅人凭空知道幕间内容。",
+      "每段写 2–" + maxB + " 个短 beat（2-" + maxB + " 个），每个 beat 都要表现「原著原本会…… → 因为旅人的改写，此刻……」的余波：如谁在等一个不会来的人、关系/权力真空、谁被追查、谁因此改变选择。",
+      "不写露骨成人内容；不写与因果余波无关的猎奇内容；不宣布主线结算。",
+      '只输出一个受控 JSON 对象，不要输出解释、Markdown 围栏或 HTML：{"title":"幕间标题","beats":[{"speaker":"说话者或旁白","text":"短句","expression":"calm|sad|angry|happy|shy|surprised"}],"closing":"一句收束旁白"}',
+      "字段白名单：顶层只允许 title、beats、closing；beats 中每条只允许 speaker、text、expression；所有内容都是纯文本，不写脚本、样式、链接或尖括号。"
+    ].join("\n");
+    var lines = [
+      "【幕间线索】",
+      "事件标题：" + title,
+      "事件 ID：" + (c.eventId || "未知"),
+      "原著意图：" + (c.intent || "（未提供）"),
+      "失效原因：" + (c.reason || "（未提供）"),
+      "改写来源：" + (c.brokenBy || "（未提供）"),
+      "所属幕：" + (c.stageId || "（未提供）")
+    ];
+    var user = lines.join("\n") + "\n请据此写出 " + (maxB >= 4 ? "2–4" : ("2–" + maxB)) +
+      " 个短 beat 的幕间 JSON，明确标注旅人此刻不在场。";
+    var msgs = [
+      {role: "system", content: system},
+      {role: "user", content: user}
+    ];
+    try{
+      msgs.messages = msgs.slice();
+      msgs.system = system;
+      msgs.user = user;
+      msgs.maxTokens = 900;
+    }catch(e){}
+    return msgs;
+  }catch(e){
+    return [
+      {role: "system", content: "只输出受控 JSON 幕间；旅人此刻不在场。"},
+      {role: "user", content: "写 2–4 个短 beat 的命数余波幕间。"}
+    ];
+  }
+}
+
+function extractJsonObject(raw){
+  if(typeof raw !== "string") return null;
+  var s = raw.trim();
+  if(!s) return null;
+  try{
+    var direct = JSON.parse(s);
+    if(isObj(direct)) return direct;
+  }catch(e){}
+  for(var i = 0; i < s.length; i++){
+    if(s.charAt(i) !== "{") continue;
+    var depth = 0, inStr = false, escaped = false;
+    for(var j = i; j < s.length; j++){
+      var ch = s.charAt(j);
+      if(inStr){
+        if(escaped) escaped = false;
+        else if(ch === "\\") escaped = true;
+        else if(ch === '"') inStr = false;
+        continue;
+      }
+      if(ch === '"'){ inStr = true; continue; }
+      if(ch === "{"){ depth++; continue; }
+      if(ch === "}"){
+        depth--;
+        if(depth === 0){
+          try{
+            var obj = JSON.parse(s.slice(i, j + 1));
+            if(isObj(obj)) return obj;
+          }catch(e2){}
+          break;
+        }
+      }
+    }
+  }
+  return null;
+}
+/* 解析模型幕间回复：接受纯 JSON / 围栏 / 夹带杂字；白名单字段、截断超长、去 HTML/脚本；坏输入 null。 */
+function parseRippleReply(raw){
+  try{
+    if(typeof raw !== "string") return null;
+    var obj = extractJsonObject(raw);
+    if(!obj) return null;
+    var rawBeats = ownGet(obj, "beats");
+    if(!Array.isArray(rawBeats)) return null;
+    var beats = [];
+    var scanLen = Math.min(rawBeats.length, 60);
+    for(var i = 0; i < scanLen && beats.length < MAX_RIPPLE_BEATS; i++){
+      var b = rawBeats[i];
+      if(!isObj(b)) continue;
+      var text = safeRippleText(ownGet(b, "text"), MAX_RIPPLE_TEXT);
+      if(!text) continue;
+      var speaker = safeRippleText(ownGet(b, "speaker"), MAX_RIPPLE_SPEAKER);
+      var expression = safeRippleText(ownGet(b, "expression"), 24);
+      var beat = {speaker: speaker || "旁白", text: text};
+      if(expression) beat.expression = expression;
+      beats.push(beat);
+    }
+    if(!beats.length) return null;
+    var title = safeRippleText(ownGet(obj, "title"), MAX_RIPPLE_TITLE) || "命运扰动 · 幕间";
+    var closing = safeRippleText(ownGet(obj, "closing"), MAX_RIPPLE_CLOSING);
+    return {title: title, beats: beats, closing: closing};
+  }catch(e){ return null; }
+}
+
+/* 确定性兜底幕间：不调用模型，固定 2–4 beat，只写「原本…；此刻…」余波，不编排旅人行动。 */
+function fallbackRipple(cue, opts){
+  try{
+    var c = normalizeCue(cue);
+    var o = isObj(opts) ? opts : {};
+    var maxB = 3;
+    var rawMaxB = ownGet(o, "maxBeats");
+    if(typeof rawMaxB === "number" && isFinite(rawMaxB) && rawMaxB > 0){
+      maxB = Math.floor(rawMaxB);
+      if(maxB < 2) maxB = 2;
+      if(maxB > MAX_RIPPLE_BEATS) maxB = MAX_RIPPLE_BEATS;
+    }
+    var titleTxt = safeLabel(c.title || c.label || c.eventId || "未名余波", 60) || "未名余波";
+    var intentTxt = safeLabel(c.intent, 180);
+    var reasonTxt = safeLabel(c.reason, 140);
+    var sourceTxt = safeLabel(c.brokenBy, 60);
+    var title = clampLen("命运扰动 · " + titleTxt, MAX_RIPPLE_TITLE);
+    var beat1 = "原著原本会沿着「" + titleTxt + "」的旧轨推进" +
+      (intentTxt ? "：" + intentTxt : "，让相关的人等到他们以为会来的结局") +
+      "；此刻，因为改写，这条因果已经断裂。";
+    var beat2 = "原本等在旧路上的人，此刻等不到那个不会来的人" +
+      (reasonTxt ? "——" + reasonTxt : "，只能面对关系与权力的空缺") +
+      "；有人开始追查风向的突变，也有人被迫改变选择。";
+    var beat3 = "原本由「" + (sourceTxt || "原著因果") +
+      "」支撑的秩序，此刻出现一道无人填补的裂缝；余波仍在暗处扩散。";
+    var beat4 = "原著原本安排好的下一幕，此刻已被改写挪开；相关的人仍在旧位置继续各自的生活与算计。";
+    var beats = [
+      {speaker: "旁白", text: safeRippleText(beat1, MAX_RIPPLE_TEXT), expression: "calm"},
+      {speaker: "旁白", text: safeRippleText(beat2, MAX_RIPPLE_TEXT), expression: "sad"},
+      {speaker: "旁白", text: safeRippleText(beat3, MAX_RIPPLE_TEXT), expression: "calm"}
+    ];
+    if(maxB >= 4) beats.push({speaker: "旁白", text: safeRippleText(beat4, MAX_RIPPLE_TEXT), expression: "calm"});
+    if(maxB === 2) beats = beats.slice(0, 2);
+    var closing = "幕间旁观：以上余波发生在别处，并非正文亲历，也不会自动进入记忆或知识。";
+    return {title: title, beats: beats, closing: closing};
+  }catch(e){
+    return {
+      title: "命运扰动 · 幕间",
+      beats: [
+        {speaker: "旁白", text: "原著原本的因果已经偏移；此刻余波在别处扩散。"},
+        {speaker: "旁白", text: "原本等在旧路上的人，此刻不得不面对空缺与追查。"}
+      ],
+      closing: "幕间旁观：以上余波并非正文亲历。"
+    };
+  }
+}
+
 var api = {
   MODES: MODES,
   STATES: STATES,
@@ -518,7 +873,11 @@ var api = {
   eventStatus: eventStatus,
   buildBranchPrompt: buildBranchPrompt,
   branchSummary: branchSummary,
-  toBadge: toBadge
+  toBadge: toBadge,
+  buildRippleBrief: buildRippleBrief,
+  buildRippleMessages: buildRippleMessages,
+  parseRippleReply: parseRippleReply,
+  fallbackRipple: fallbackRipple
 };
 
 if(typeof module !== "undefined" && module.exports) module.exports = api;
