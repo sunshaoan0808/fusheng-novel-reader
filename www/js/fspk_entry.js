@@ -26,6 +26,7 @@ var PENDING_CHUNK = 768 * 1024;   /* 与 MainActivity.fspkPendingChunk 的块大
 function err(code, msg){ var e = new Error(msg || code); e.code = code; return e; }
 
 function base64ToBytes(b64){
+  if(b64 === null || b64 === undefined || b64 === "") return new Uint8Array(0);
   if(typeof Buffer !== "undefined") return new Uint8Array(Buffer.from(String(b64), "base64"));
   var s = String(b64).replace(/[^A-Za-z0-9+/=]/g, "");
   var bin = (typeof atob === "function") ? atob(s) : "";
@@ -74,7 +75,11 @@ function pullPendingPack(bridge){
     try{ b64 = bridge.fspkPendingChunk(seq++); }
     catch(e){ clear(); return Promise.reject(err("E_PENDING_CHUNK", "读取剧本包分块失败：" + (e && e.message || e))); }
     if(b64 === null || b64 === undefined || b64 === "") break;
-    var part = base64ToBytes(b64);
+    if(typeof b64 !== "string"){ clear(); return Promise.reject(err("E_PENDING_CHUNK", "剧本包分块格式错误")); }
+    var part;
+    try{ part = base64ToBytes(b64); }
+    catch(e){ clear(); return Promise.reject(err("E_PENDING_CHUNK", "剧本包分块解码失败：" + (e && e.message || e))); }
+    if(!part || part.length === 0){ clear(); return Promise.reject(err("E_PENDING_CHUNK", "剧本包分块解码为空")); }
     got += part.length;
     if(got > size){ clear(); return Promise.reject(err("E_PENDING_SIZE", "剧本包分块累计超过声明大小")); }
     chunks.push(part);

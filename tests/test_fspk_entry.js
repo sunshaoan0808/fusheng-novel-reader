@@ -7,6 +7,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 const M = require("../www/js/fspk_manifest.js");
 const E = require("../www/js/fspk_export.js");
 const ENTRY = require("../www/js/fspk_entry.js");
@@ -136,6 +137,55 @@ function fakeBridge(parts, info, opts){
   try { await ENTRY.pullPendingPack(f7.bridge); } catch (e) { e7 = e; }
   t("分块抛错被拒", !!e7 && e7.code === "E_PENDING_CHUNK");
   eq("分块抛错仍清理", f7.calls.clear, 1);
+
+  /* P2：base64ToBytes(null/undefined) 不解出垃圾字节；空解码/非字符串分块不死循环；浏览器 atob 抛错不泄漏 */
+  eq("base64ToBytes(null) 返回 0 字节", ENTRY.base64ToBytes(null).length, 0);
+  eq("base64ToBytes(undefined) 返回 0 字节", ENTRY.base64ToBytes(undefined).length, 0);
+
+  const fZeroChunk = fakeBridge([], { name: "x", size: 10 }, {
+    override: seq => {
+      if (seq >= 5) throw new Error("GUARD_INFINITE_LOOP");
+      return "===";
+    }
+  });
+  let eZero = null;
+  try { await ENTRY.pullPendingPack(fZeroChunk.bridge); } catch (e) { eZero = e; }
+  t("空解码分块立即拒为 E_PENDING_CHUNK（不死循环）", !!eZero && eZero.code === "E_PENDING_CHUNK" && !/GUARD_INFINITE_LOOP/.test(eZero.message));
+  eq("空解码分块首块即停", fZeroChunk.calls.chunk.length, 1);
+  eq("空解码分块仍清理", fZeroChunk.calls.clear, 1);
+
+  const fNonStr = fakeBridge([], { name: "x", size: 10 }, { override: () => 12345 });
+  let eNonStr = null;
+  try { await ENTRY.pullPendingPack(fNonStr.bridge); } catch (e) { eNonStr = e; }
+  t("非字符串分块拒为 E_PENDING_CHUNK", !!eNonStr && eNonStr.code === "E_PENDING_CHUNK");
+  eq("非字符串分块仍清理", fNonStr.calls.clear, 1);
+
+  {
+    /* 浏览器侧无 Buffer、atob 遇到坏 base64 会同步抛 DOMException */
+    const sb = {
+      window: null,
+      Uint8Array, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      atob: s => {
+        if (s.length % 4 === 1) throw new Error("InvalidCharacterError");
+        return Buffer.from(s, "base64").toString("binary");
+      },
+      console
+    };
+    sb.window = sb;
+    sb.FSPK_MANIFEST = M;
+    sb.FSPK_IMPORT = require("../www/js/fspk_import.js");
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb);
+    const fBadB64 = fakeBridge([], { name: "x", size: 10 }, { override: () => "A" });
+    let syncThrew = false, eBadB64 = null, retP = null;
+    try { retP = sb.FSPK_ENTRY.pullPendingPack(fBadB64.bridge); }
+    catch (e) { syncThrew = true; eBadB64 = e; }
+    t("浏览器 atob 坏分块不直接同步抛出", !syncThrew);
+    if (retP && typeof retP.then === "function") {
+      try { await retP; } catch (e) { eBadB64 = e; }
+    }
+    t("浏览器 atob 坏分块返回 rejected E_PENDING_CHUNK", !syncThrew && !!eBadB64 && eBadB64.code === "E_PENDING_CHUNK");
+    eq("浏览器 atob 坏分块仍清理暂存", fBadB64.calls.clear, 1);
+  }
 
   /* ── 2. 文件入口 → parsePack（复用 M2 导出包） ── */
   const book = {
