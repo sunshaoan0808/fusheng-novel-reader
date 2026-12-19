@@ -204,16 +204,54 @@ function renderPreviewHTML(result, opts){
 
 /* 当前预览的解析结果（按钮委托读它） */
 var _current = null;
+var _importing = false;
+
+function reportImportError(e){
+  var detail = ctlFree(e && e.message ? e.message : String(e || "未知错误"));
+  if(typeof console !== "undefined") console.warn("[fspk] import handler failed", detail);
+  var msg = "导入失败：" + detail;
+  if(typeof uiMessage === "function"){
+    try{ uiMessage("导入失败", esc(msg)); return; }catch(ignore){ /* 回落 toast */ }
+  }
+  if(typeof toast === "function"){
+    try{ toast(msg); }catch(ignore){ /* ignore */ }
+  }
+}
+
 /* 缺省导入回调：M7/M8 已接入 → 交给 FSPK_BOOK.importParsed（staging→提交→冲突→书库）；
  * 模块未加载（老页面/裁剪包）时退回「只解析不落盘」的明确提示。 */
-function defaultImportHandler(result){
-  try{
-    if(typeof window !== "undefined" && window.FSPK_BOOK && typeof window.FSPK_BOOK.importParsed === "function"){
-      window.FSPK_BOOK.importParsed(result, {});
-      return;
+function defaultImportHandler(result, meta){
+  if(!result || !isObj(result.manifest)){
+    var emptyMsg = "没有可导入的剧本包数据。";
+    if(typeof toast === "function"){ try{ toast(emptyMsg); }catch(ignore){ /* ignore */ } }
+    return null;
+  }
+  var hasBook = (typeof window !== "undefined" && window.FSPK_BOOK && typeof window.FSPK_BOOK.importParsed === "function");
+  if(hasBook){
+    if(_importing) return null;
+    _importing = true;
+    var ret;
+    try{
+      ret = window.FSPK_BOOK.importParsed(result, isObj(meta) ? meta : {});
+    }catch(e){
+      _importing = false;
+      reportImportError(e);
+      return null;
     }
-  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] import handler failed", e && e.message || e); }
-  var msg = "已解析《" + ctlFree(result && result.manifest && result.manifest.title || "") +
+    if(ret && typeof ret.then === "function"){
+      return ret.then(function(val){
+        _importing = false;
+        return val;
+      }, function(e){
+        _importing = false;
+        reportImportError(e);
+        return null;
+      });
+    }
+    _importing = false;
+    return ret;
+  }
+  var msg = "已解析《" + ctlFree(result.manifest.title || "") +
     "》，导入提交模块（fspk_book.js）未加载；当前没有写入任何文件。";
   if(typeof uiMessage === "function"){
     try{ uiMessage("导入尚未接入", esc(msg)); return; }catch(e){ /* 回落 toast */ }
@@ -240,8 +278,25 @@ function installPreviewDelegation(doc, handlers){
         if(e.stopPropagation) e.stopPropagation();
         var result = payload.result || _current;
         if(act === "import"){
-          if(typeof handlers.onImport === "function") handlers.onImport(result, payload.meta || {});
-          else defaultImportHandler(result);
+          if(typeof handlers.onImport === "function"){
+            if(_importing) return;
+            _importing = true;
+            var customRet;
+            try{
+              customRet = handlers.onImport(result, payload.meta || {});
+            }catch(err){
+              _importing = false;
+              reportImportError(err);
+              return;
+            }
+            if(customRet && typeof customRet.then === "function"){
+              customRet.then(function(){ _importing = false; }, function(err){ _importing = false; reportImportError(err); });
+            } else {
+              _importing = false;
+            }
+          } else {
+            defaultImportHandler(result, payload.meta || {});
+          }
         } else if(act === "cancel"){
           if(typeof handlers.onCancel === "function") handlers.onCancel(result);
           else defaultCancelHandler();

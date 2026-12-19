@@ -293,6 +293,92 @@ function mkEvilBook(){
   eq("P2: earlyLabel 跳过纯控制字符字段回退到下一 early key",
     P.earlyLabel({ fields: { core_identity: "\x00\x07", faction_position: "昆仑派弟子，入门三年" } }), "昆仑派弟子");
 
+  /* ── 11. P3：defaultImportHandler 异步/同步失败上报、meta 透传、空输入守卫、双击防重入 ── */
+  {
+    const prevWin = global.window;
+    const prevToast = global.toast;
+    const prevUiMsg = global.uiMessage;
+    const toasts = [];
+    const msgs = [];
+    let unhandled = [];
+    const onUnhandled = (reason) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try{
+      global.toast = (m) => toasts.push(String(m));
+      global.uiMessage = (title, body) => msgs.push({ title, body });
+
+      /* 3a: 异步 reject 不吞失败、不触发 unhandledRejection、且不误报"未加载" */
+      let gotMeta = null;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(r, meta){
+            gotMeta = meta;
+            return Promise.reject(new Error("QuotaExceededError: storage full"));
+          }
+        }
+      };
+      const pReject = P.defaultImportHandler(cleanResult, { fileName: "demo.fusheng.zip" });
+      if(pReject && typeof pReject.then === "function") await pReject;
+      await new Promise(r => setTimeout(r, 20));
+      eq("P3: defaultImportHandler 透传 meta 给 importParsed", gotMeta, { fileName: "demo.fusheng.zip" });
+      t("P3: 异步 importParsed reject 不产生 unhandledRejection", unhandled.length === 0);
+      t("P3: 异步 importParsed reject 向用户上报失败原因且不误报未加载",
+        msgs.some(m => /导入失败/.test(m.title) && /QuotaExceededError/.test(m.body)) &&
+        !msgs.some(m => /未加载/.test(m.body)));
+
+      /* 3b: 同步抛错时上报真实错误，不穿透误报"fspk_book.js 未加载" */
+      msgs.length = 0; toasts.length = 0;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(){ throw new Error("IDB_SYNC_BOOM"); }
+        }
+      };
+      P.defaultImportHandler(cleanResult, {});
+      t("P3: 同步 importParsed 抛错上报真实失败且不误报未加载",
+        msgs.some(m => /导入失败/.test(m.title) && /IDB_SYNC_BOOM/.test(m.body)) &&
+        !msgs.some(m => /未加载/.test(m.body)));
+
+      /* 3c: 委托点击导入透传 meta 且在异步 pending 期间防双击重入 */
+      msgs.length = 0; toasts.length = 0;
+      let calls = 0, release = null, delegatedMeta = null;
+      global.window = {
+        FSPK_BOOK: {
+          importParsed(r, meta){
+            calls++;
+            delegatedMeta = meta;
+            return new Promise(res => { release = () => res({ action: "blocked" }); });
+          }
+        }
+      };
+      const d3 = fakeDoc();
+      P.installPreviewDelegation(d3, { payload: { result: cleanResult, meta: { fileName: "via-click.zip" } } });
+      const importBtn = { getAttribute: k => (k === "data-fspk-act" ? "import" : null), parentNode: null };
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P3: 委托点击透传 payload.meta 到 defaultImportHandler", delegatedMeta, { fileName: "via-click.zip" });
+      eq("P3: 异步导入 pending 期间连点只触发一次 importParsed", calls, 1);
+      if(release) release();
+      await new Promise(r => setTimeout(r, 20));
+      /* settle 后允许再次点击 */
+      d3.listeners.click({ target: importBtn, preventDefault(){}, stopPropagation(){} });
+      eq("P3: 异步导入结束后锁释放，允许再次点击导入", calls, 2);
+      if(release) release();
+      await new Promise(r => setTimeout(r, 20));
+
+      /* 3d: 无效 result（null）调用 defaultImportHandler 不误报 fspk_book.js 未加载 */
+      msgs.length = 0; toasts.length = 0;
+      global.window = {};
+      P.defaultImportHandler(null);
+      t("P3: result 为 null 时不误报 fspk_book.js 未加载",
+        !msgs.some(m => /未加载/.test(m.body)) && !toasts.some(s => /未加载/.test(s)));
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      if(prevWin === undefined) delete global.window; else global.window = prevWin;
+      if(prevToast === undefined) delete global.toast; else global.toast = prevToast;
+      if(prevUiMsg === undefined) delete global.uiMessage; else global.uiMessage = prevUiMsg;
+    }
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
