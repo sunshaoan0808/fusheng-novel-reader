@@ -245,6 +245,7 @@ function buildCharsEnv(extra){
     t("已缓存后不再重复拉", dScript3 === scripts.filter(s => /event_dag_rX\.js/.test(s.src))[1]);
     ctx["__DAG_rX"] = { nodes: [], edges: [], main_paths: [] };
     R("delete window.__DAG_rX");
+    R("delete _dagCache['rX']"); /* 连数据缓存一起清，模拟真正无缓存冷路径 */
     R("showStoryline(); showStoryline();");
     const newDags = scripts.filter(s => /event_dag_rX\.js/.test(s.src));
     t("无缓存并发两次仍只补一条", newDags.length === 3);

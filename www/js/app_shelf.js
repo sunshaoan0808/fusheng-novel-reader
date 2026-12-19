@@ -648,6 +648,7 @@ return `<h2 class="sec">判词·红楼梦曲</h2>` + mine.map(it=>
 /* 2026-10-07: 因果事件 DAG 剧情线 (蒸馏管线 event_dag.json, 启发式)。
  * 懒加载 www/data/event_dag_<run_id>.js, 主干路径渲染为时间线。 */
 let _dagCache = {};
+let _dagWait = {}; /* P6: runId → 等待同一份在途 script 的渲染回调 */
 function showStoryline(){
   const runId = RUN.run_id;
   view.innerHTML = skeletonHTML(3);
@@ -690,34 +691,44 @@ function showStoryline(){
    * 导航代次 + 仍在本 tab 双条件；数据照旧入缓存，回到本 tab 直接命中缓存。 */
   var navTok = (typeof __navToken === "function") ? __navToken() : 0;
   var stillHere = function(){ return TAB === "storyline" && RUN && RUN.run_id === runId && !(typeof __navStale === "function" && __navStale(navTok)); };
+  /* P6 打磨：同 run 在途时不重插 script（重插=重复拉同一文件+多组悬挂节点），
+   * 本次调用的 render 排队等在途回调统一触发；失败/成功都要清在途登记，
+   * 否则「重试」会被永久卡死。 */
+  var waiter = function(dag, failed){ if(stillHere()) render(dag, failed); };
+  if(_dagWait[runId]){ _dagWait[runId].push(waiter); return; }
+  var waiters = _dagWait[runId] = [waiter];
   var s = document.createElement("script");
   s.src = "data/event_dag_" + encodeURIComponent(runId) + ".js";
-  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; if(stillHere()) render(dag); };
-  s.onerror = function(){ if(stillHere()) render(null, true); };
+  s.onload = function(){ var dag = window[gk] || null; _dagCache[runId] = dag; delete _dagWait[runId]; waiters.forEach(function(f){ f(dag, false); }); };
+  s.onerror = function(){ delete _dagWait[runId]; waiters.forEach(function(f){ f(null, true); }); };
   document.head.appendChild(s);
 }
 
 /* 事件日历懒加载（file:// 下用 script 标签），穿越事件选择器用 */
 let _calCache = {};
 let _calFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有日历" */
+let _calPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 function loadEventCal(runId){
   if(!runId) return Promise.resolve(null);
   if(_calCache[runId]) return Promise.resolve(_calCache[runId]);
   var gk = "__EVENTCAL_" + runId;
   if(window[gk]){ _calCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(resolve){
-    var s = document.createElement("script");
-    s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
-    s.onerror = function(){ _calFailed[runId] = true; resolve(null); };
-    document.head.appendChild(s);
-  });
+  if(_calPending[runId]) return _calPending[runId];
+  var resolve, pr = new Promise(function(r){ resolve = r; });
+  _calPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/event_calendar_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _calPending[runId]; var cal = window[gk] || null; _calCache[runId] = cal; _calFailed[runId] = false; resolve(cal); };
+  s.onerror = function(){ delete _calPending[runId]; _calFailed[runId] = true; resolve(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* 2026-10-07: 世界卡 (蒸馏管线 worldcard.json)。
  * 懒加载 www/data/worldcard_<run_id>.js, 渲染世界概览/导演蓝图/世界书检索/次要人物/道具。 */
 let _wcCache = {};
 let _wcData = null;
 let _wcFailed = {}; /* P2-5: 加载失败标记——区分"加载失败"与"确实没有世界卡" */
+let _wcPending = {}; /* P6: 在途 promise，同 run 并发只插一条 script */
 /* 世界卡懒加载（file:// 下用 script 标签），世界 tab 与导演系统共用 */
 function loadWorldcard(runId){
   if(!runId) return Promise.resolve(null);
@@ -729,13 +740,15 @@ function loadWorldcard(runId){
   try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
   if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
-  return new Promise(function(res){
-    var s = document.createElement("script");
-    s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
-    s.onload = function(){ var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
-    s.onerror = function(){ _wcFailed[runId] = true; res(null); };
-    document.head.appendChild(s);
-  });
+  if(_wcPending[runId]) return _wcPending[runId];
+  var res, pr = new Promise(function(r){ res = r; });
+  _wcPending[runId] = pr;
+  var s = document.createElement("script");
+  s.src = "data/worldcard_" + encodeURIComponent(runId) + ".js";
+  s.onload = function(){ delete _wcPending[runId]; var wc = window[gk] || null; _wcCache[runId] = wc; res(wc); };
+  s.onerror = function(){ delete _wcPending[runId]; _wcFailed[runId] = true; res(null); };
+  document.head.appendChild(s);
+  return pr;
 }
 /* P2-5: 世界卡加载失败后的重试——清失败标记与缓存，重新拉一遍 */
 window.retryWorldcard = ()=>{
