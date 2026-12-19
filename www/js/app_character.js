@@ -7071,6 +7071,36 @@ function _plWorldTickReviewHTML(trav){
       + '<div id="plWorldFormMsg" class="hint" aria-live="polite"></div>'
       + '<div class="btnrow"><button class="btn primary" id="plKnowSubmit" type="button">记录知识并推进世界</button></div>'
       + '</div>';
+    /* P1-j：提交候选行动（先 propose 校验，通过后才 apply 限跳失效；安全 DOM/esc，无内联事件） */
+    var curNode = null;
+    try{
+      if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && trav && trav.plotrunId){
+        var prSt = RP_PLOTRUN.load(trav.plotrunId);
+        if(prSt && typeof RP_TRAVERSE.currentPlotNodeFor === "function") curNode = RP_TRAVERSE.currentPlotNodeFor(prSt);
+      }
+    }catch(e){ curNode = null; }
+    var defEvent = (curNode && curNode.id) ? String(curNode.id) : "";
+    var defActor = actors.length ? String(actors[0].id) : ((curNode && curNode.actors && curNode.actors.length)
+      ? String(curNode.actors[0].id || curNode.actors[0].refId || "") : "");
+    html += '<div class="pl-act-form" style="margin-top:12px">'
+      + '<div class="name">提交候选行动（规则引擎校验）</div>'
+      + '<div class="field"><label>行动类型 type</label>'
+      + '<select id="plActType" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">'
+      + '<option value="avoid_event">avoid_event（避开事件）</option>'
+      + '<option value="lodge_below">lodge_below（岭下借宿暂避）</option></select></div>'
+      + '<div class="field"><label>actorId（当前节点人物，或手填）</label>'
+      + '<select id="plActActor" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">' + opts + '</select>'
+      + '<input id="plActActorInput" value="' + esc(defActor) + '" placeholder="手填 actorId（可选，优先生效）" style="width:100%;margin-top:6px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>eventId（原著事件 id）</label><input id="plActEvent" value="' + esc(defEvent) + '" placeholder="如 e707 / event-e707" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>证据 factId（行动者已知事实）</label><input id="plActEvidence" placeholder="如 k-yiling-tiger" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>最低置信度 confidence（0-1）</label><input id="plActConfidence" value="0.6" placeholder="如 0.6" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>timeOk（当夜是否有空）</label>'
+      + '<select id="plActTimeOk" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">'
+      + '<option value="true">是（当夜有空）</option><option value="false">否（没时间）</option></select></div>'
+      + '<div class="hint">先 propose 校验；证据可信度不足、没时间/忙碌、能力资源不足或角色不符会被拒绝并显示原因，状态不变；通过后 apply 才让事件及限跳下游失效（最多 2 跳 / 8 条）。</div>'
+      + '<div id="plActFormMsg" class="hint" aria-live="polite"></div>'
+      + '<div class="btnrow"><button class="btn" id="plActSubmit" type="button">提交候选行动</button></div>'
+      + '</div>';
     html += '</div>';
     return html;
   }catch(e){
@@ -7187,6 +7217,7 @@ window.travBranchReview = function(formMsg){
     _pbBindClick("plBranchSwitchBtn", function(){ window.travBranchSwitchRewrite(); });
     _pbBindClick("plBranchSubmit", function(){ window.travBranchRecordSubmit(); });
     _pbBindClick("plKnowSubmit", function(){ window.travWorldKnowledgeSubmit(); });
+    _pbBindClick("plActSubmit", function(){ window.travWorldActionSubmit(); });
     _pbBindClick("plWorldAdvance1", function(){ window.travWorldTickAdvance(1); });
     _pbBindClick("plWorldAdvance3", function(){ window.travWorldTickAdvance(3); });
     for(var rbi = 0; rbi < rippleCues.length; rbi++){
@@ -7244,6 +7275,12 @@ function _plWorldCurTrav(){
 function _plWorldFormMsg(msg){
   try{
     var el = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plWorldFormMsg") : null;
+    if(el) el.textContent = String(msg || "");
+  }catch(e){}
+}
+function _plActFormMsg(msg){
+  try{
+    var el = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plActFormMsg") : null;
     if(el) el.textContent = String(msg || "");
   }catch(e){}
 }
@@ -7319,6 +7356,73 @@ window.travWorldKnowledgeSubmit = function(){
   }catch(e){
     console.warn('[fusheng]', e && e.message || e);
     _plWorldFormMsg("记录失败：" + (e && e.message || e));
+    return null;
+  }
+};
+/* P1-j：手动提交候选行动：propose 显示拒绝原因；通过后 apply 落地并刷新。 */
+window.travWorldActionSubmit = function(){
+  try{
+    var trav = _plWorldCurTrav();
+    if(!trav || trav.mode !== "plotline"){
+      if(typeof rpToast === "function") rpToast("仅原著线会话可提交候选行动");
+      return null;
+    }
+    function el(id){ try{ return (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById(id) : null; }catch(e){ return null; } }
+    var typeEl = el("plActType");
+    var actorSel = el("plActActor");
+    var actorInp = el("plActActorInput");
+    var eventEl = el("plActEvent");
+    var evidEl = el("plActEvidence");
+    var confEl = el("plActConfidence");
+    var timeEl = el("plActTimeOk");
+    var type = String((typeEl && typeEl.value) || "avoid_event").trim() || "avoid_event";
+    var actorId = String((actorInp && actorInp.value) || "").trim() || String((actorSel && actorSel.value) || "").trim();
+    var eventId = String((eventEl && eventEl.value) || "").trim();
+    var factId = String((evidEl && evidEl.value) || "").trim();
+    var confRaw = String((confEl && confEl.value) || "").trim();
+    var confNum = confRaw === "" ? 0.6 : Number(confRaw);
+    if(!isFinite(confNum)) confNum = 0.6;
+    confNum = Math.max(0, Math.min(1, confNum));
+    var timeVal = (timeEl && typeof timeEl.checked === "boolean")
+      ? (timeEl.checked ? "true" : (String((timeEl && timeEl.value) || "") === "true" ? "true" : "false"))
+      : String((timeEl && timeEl.value) || "true");
+    var timeOk = !(timeVal === "false" || timeVal === "0" || timeVal === "否");
+    if(!actorId){ _plActFormMsg("请选择或填写 actorId"); return null; }
+    if(!eventId){ _plActFormMsg("请填写 eventId"); return null; }
+    var requires = { minConfidence: confNum };
+    if(factId) requires.factId = factId;
+    var action = { type: type, actorId: actorId, eventId: eventId, requires: requires, timeOk: timeOk };
+    if(typeof RP_TRAVERSE === "undefined" || typeof RP_TRAVERSE.proposePlotAction !== "function" || typeof RP_TRAVERSE.applyPlotAction !== "function"){
+      _plActFormMsg("规则行动校验模块未就绪");
+      return null;
+    }
+    var prop = RP_TRAVERSE.proposePlotAction(trav, action, {});
+    if(!prop || !prop.accepted){
+      var vs = (prop && prop.violations) || [];
+      var msgs = (prop && prop.messages && prop.messages.length) ? prop.messages
+        : vs.map(function(v){ return String((v && (v.message || v.code)) || "拒绝"); });
+      if(!msgs.length) msgs = ["行动未通过规则校验"];
+      _plActFormMsg("行动被拒绝：" + msgs.join("；"));
+      try{ if(typeof rpToast === "function") rpToast("候选行动被拒绝：" + msgs[0]); }catch(e){}
+      return { ok:false, accepted:false, applied:false, stage:"propose", violations:vs, messages:msgs };
+    }
+    var app = RP_TRAVERSE.applyPlotAction(trav, action, {});
+    if(!app || !app.accepted){
+      var vs2 = (app && app.violations) || [];
+      var msgs2 = (app && app.messages && app.messages.length) ? app.messages
+        : vs2.map(function(v){ return String((v && (v.message || v.code)) || "拒绝"); });
+      if(!msgs2.length) msgs2 = ["行动应用失败"];
+      _plActFormMsg("行动被拒绝：" + msgs2.join("；"));
+      try{ if(typeof rpToast === "function") rpToast("候选行动被拒绝：" + msgs2[0]); }catch(e){}
+      return { ok:false, accepted:false, applied:false, stage:"apply", violations:vs2, messages:msgs2 };
+    }
+    _plActFormMsg("");
+    try{ if(typeof rpToast === "function") rpToast(app.duplicate ? "候选行动已应用（未重复记录）" : "候选行动已通过规则校验并应用"); }catch(e){}
+    window.travBranchReview();
+    return app;
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    _plActFormMsg("提交失败：" + (e && e.message || e));
     return null;
   }
 };

@@ -164,7 +164,7 @@ function mkPureCtx(){
     getWorldcard: id => (id === "r1" ? WC : null) };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/worldtick.js", "rp/traverse.js"]){
+  for(const f of ["rp/escutil.js", "rp/prompt.js", "rp/plotrun.js", "rp/plotbranch.js", "rp/worldtick.js", "rp/worldrules.js", "rp/traverse.js"]){
     vm.runInContext(fs.readFileSync(path.join(WWW, f), "utf8"), ctx, { filename: f });
   }
   const ev = s => vm.runInContext(s, ctx);
@@ -218,40 +218,35 @@ function mkTrav(T, P, directorMode){
   const avoidText = "李逵决定避开沂岭，另寻安顿，不再夜过沂岭。";
   const tickRes = T.runWorldTick(trav, { days:0, avoidText:avoidText });
   const wAfter = P.load(st.id).worldTick;
-  t("规避→e707 invalidated，沿隐式链传播 e709/e711/e720，e366 仍 canon",
-    tickRes.ok && wAfter.events.e707.status === "invalidated"
-    && wAfter.events.e709.status === "invalidated"
-    && wAfter.events.e711.status === "invalidated"
-    && wAfter.events.e720.status === "invalidated"
+  t("P1-j 规避关键词不再直推 invalidated：e707 保持 at_risk，e709/e711/e720/e366 仍 canon",
+    tickRes.ok && wAfter.events.e707.status === "at_risk"
+    && wAfter.events.e709.status === "canon"
+    && wAfter.events.e711.status === "canon"
+    && wAfter.events.e720.status === "canon"
     && wAfter.events["event-e366"].status === "canon");
   const rep = tickRes.report || P.load(st.id).worldTick && WT.reportState(wAfter);
   const changedIds = (rep.changedEvents || []).map(x => x.id);
   const e707chg = (rep.changedEvents || []).find(x => x.id === "e707");
-  t("报告写清因人物获知风险并规避事件失效，且 e709/e711/e720 出现在 changedEvents",
-    e707chg && /因人物获知风险并规避，事件失效/.test(e707chg.reason)
-    && ["e707", "e709", "e711", "e720"].every(id => changedIds.includes(id)));
+  t("报告保留 e707 at_risk 与改道计划原因，下游未出现在 changedEvents",
+    e707chg && e707chg.status === "at_risk" && /获知|规避/.test(e707chg.reason || "")
+    && changedIds.includes("e707")
+    && !["e709", "e711", "e720"].some(id => changedIds.includes(id)));
 
   const stAfter = P.load(st.id);
   const anchors = stAfter.branch.brokenAnchors || [];
   const invIds = stAfter.branch.invalidatedEventIds || [];
-  t("runWorldTick 同步 branch active + brokenAnchors 含 e707 + 下游传播",
-    stAfter.branch.active === true
-    && anchors.some(a => a.kind === "event_prevented" && a.refId === "e707")
-    && !anchors.some(a => a.kind === "event_prevented" && a.refId === "e709")
-    && ["e707", "e709", "e711", "e720"].every(id => invIds.includes(id))
-    && invIds.indexOf("event-e366") < 0
-    && JSON.parse(ls.getItem("nd_plotrun_" + st.id)).branch.active === true);
+  t("runWorldTick 不激活分支、不写 brokenAnchor/invalidatedEventIds",
+    stAfter.branch.active === false
+    && anchors.length === 0
+    && invIds.length === 0
+    && JSON.parse(ls.getItem("nd_plotrun_" + st.id)).branch.active === false);
 
   const brief = PB.buildRippleBrief(stAfter);
-  t("buildRippleBrief 无显式事件图时从 worldTick 合成 active cue 1–3 含 e707",
-    brief.active === true && brief.cues.length >= 1 && brief.cues.length <= 3
-    && brief.cues.some(c => c.eventId === "e707")
-    && brief.totalInvalidated === 4
-    && brief.cues.some(c => /因人物获知风险并规避，事件失效/.test(c.reason || "")));
+  t("无 invalidated/分支未激活时 buildRippleBrief 不产 cue",
+    brief.active === false && brief.cues.length === 0 && brief.totalInvalidated === 0);
   const brief2 = PB.buildRippleBrief(stAfter, T.plotEventsFor(stAfter));
-  t("显式事件图同样 active=true 且 cue 含 e707（最多 3）",
-    brief2.active === true && brief2.cues.length >= 1 && brief2.cues.length <= 3
-    && brief2.cues.some(c => c.eventId === "e707"));
+  t("显式事件图同样 inactive（无失效事件）",
+    brief2.active === false && brief2.cues.length === 0);
 
   const anchorsBefore = json(stAfter.branch.brokenAnchors);
   const again = T.runWorldTick(trav, { days:1, avoidText:avoidText });
