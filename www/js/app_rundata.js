@@ -207,7 +207,9 @@ function showWorldcard(){
   var loading = uiLoadBegin(showWorldcard, 4);
   const typeName = {setting:"世界概览",lore:"世界暗线",npcs:"次要人物",factions:"阵营",items:"道具",rules:"世界规则",economy:"经济",culture:"文化"};
   const render = (wc)=>{
-    if(!wc || !wc.worldBookEntries){
+    /* C: 只认合法数组——truthy 但非数组的坏数据(如 {} / 字符串)按「无数据」处理，
+     * 不进后面的 forEach/filter 连环崩；_wcData 也绝不被坏值污染。 */
+    if(!wc || !Array.isArray(wc.worldBookEntries)){
       /* P2-5: 加载失败 ≠ 确实没有数据，分开文案并给重试 */
       view.innerHTML = _wcFailed[runId]
         ? `<div class="empty">世界卡数据加载失败<br><span style="font-size:calc(12px * var(--fs));color:var(--muted,#888)">文件缺失或读取出错</span><br><button class="btn ghost" style="margin-top:10px" onclick="retryWorldcard()">重试</button></div>`
@@ -269,6 +271,16 @@ function showWorldcard(){
     if(typeof __navStale === "function" && __navStale(navTok)) return;
     if(!RUN || RUN.run_id !== runId) return;
     render(wc);
+  }).catch(function(e){
+    /* B: 旧版无 catch——loadWorldcard reject 或 render 对坏数据抛错时骨架永挂、
+     * 浮层计时器泄漏、只留 unhandled rejection。迟到守卫同 then 分支，
+     * 失败走统一错误页+重试（与 guardRun/guardAllRuns 同口径）。 */
+    var cur = loading.current(); loading();
+    if(!cur) return;   /* 新请求已接管(或导航已走):旧失败不许掠页 */
+    if(TAB !== "world") return;
+    if(typeof __navStale === "function" && __navStale(navTok)) return;
+    if(!RUN || RUN.run_id !== runId) return;
+    runLoadingFailed(e, showWorldcard);
   });
 }
 function wcSearch(){
