@@ -489,11 +489,112 @@ function identPresetsHTML(){
         return '<button type="button" class="povchip" onclick="RP_TRAVERSE2.applyIdentPreset(' + ix + ')">' + p.label + '</button>';
       }).join("") + '</div>';
 }
-function applyIdentPreset(ix){
-  var p = IDENT_PRESETS[ix]; if(!p) return;
+/* 原著线复用同一份 IDENT_PRESETS：取一份可改的副本（不复制模板数据） */
+function getPreset(ix){
+  var p = IDENT_PRESETS[ix]; if(!p) return null;
   var d = {};
   Object.keys(p.d).forEach(function(k){ d[k] = Array.isArray(p.d[k]) ? p.d[k].slice() : p.d[k]; });
   d.modern = false;
+  d.label = p.label;
+  return d;
+}
+/* 原著线十项字段归一化：手填/模板/AI 草稿都走这里（items/hooks 支持数组或文本） */
+function parseIdentityFields(raw){
+  raw = raw || {};
+  var out = {name: str(raw.name), gender: str(raw.gender), age: str(raw.age),
+    looks: str(raw.looks), origin: str(raw.origin), traits: str(raw.traits),
+    talent: str(raw.talent), situation: str(raw.situation), items: [], hooks: [],
+    modern: !!raw.modern};
+  var its = Array.isArray(raw.items) ? raw.items :
+    (raw.items ? String(raw.items).split(/[\n,，、;；]+/) : []);
+  its.forEach(function(it){
+    if(typeof it === "string"){ var nm = str(it); if(nm) out.items.push(nm); }
+    else if(it && typeof it === "object"){
+      var nm2 = str(it.name);
+      if(nm2) out.items.push({name: nm2, durability: str(it.durability), uses: (it.uses == null ? 1 : it.uses)});
+    }
+  });
+  var hks = Array.isArray(raw.hooks) ? raw.hooks : (raw.hooks ? String(raw.hooks).split(/\n+/) : []);
+  hks.forEach(function(h){ h = str(h); if(h && out.hooks.indexOf(h) < 0) out.hooks.push(h); });
+  out.hooks = out.hooks.slice(0, 3);
+  if(out.modern && !out.items.length) out.items = cloneItems(MODERN_ITEMS);
+  return out;
+}
+function plotlinePresetChipsHTML(){
+  return '<div class="hint" style="margin:6px 0 4px">内置旅人模板（点一下填满十项字段，仍可手改）</div>'
+    + '<div class="povrow">' + IDENT_PRESETS.map(function(p, ix){
+        return '<button type="button" class="povchip" onclick="RP_TRAVERSE2.applyPlotlinePreset(' + ix + ')">' + p.label + '</button>';
+      }).join("") + '</div>';
+}
+function applyPlotlinePreset(ix){
+  var d = getPreset(ix); if(!d) return;
+  window._idtDraft = d;
+  try{
+    if(typeof fillIdtForm === "function") fillIdtForm(d);
+    else if(window.fillIdtForm) window.fillIdtForm(d);
+    var cb = document.getElementById && document.getElementById("idModern"); if(cb) cb.checked = false;
+    if(typeof rpToast === "function") rpToast("已填入旅人模板：" + d.label);
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fusheng]", e && e.message || e); }
+}
+/* 原著线「选旅人身份」页：6 模板 + 自定义十项字段 + 现代直穿 + 导演档（默认改命档） */
+function plotlineIdentityHTML(){
+  var idByKey = {name:"idName", gender:"idGender", age:"idAge", looks:"idLooks", origin:"idOrigin",
+    traits:"idTraits", talent:"idTalent", items:"idItems", situation:"idSituation", hooks:"idHooks"};
+  var ta = {items:1, situation:1, hooks:1};
+  var style = "width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px";
+  var fields = IDENT_FIELDS.map(function(f){
+    var fid = idByKey[f.key] || ("plId_" + f.key);
+    var input = ta[f.key]
+      ? '<textarea id="' + fid + '" style="' + style + ';min-height:52px"></textarea>'
+      : '<input id="' + fid + '" style="' + style + '">';
+    var hint = f.key === "items" ? "（每行一件）" : (f.key === "hooks" ? "（每行一条，最多 3 条）" : "");
+    return '<div class="field"><label>' + f.label + hint + '</label>' + input + '</div>';
+  }).join("");
+  return plotlinePresetChipsHTML()
+    + '<div class="card"><label class="kvline" style="display:block"><input type="checkbox" id="idModern"> 现代人直穿：不捏古代身份，以现在的自己进去（携带手机/打火机/纸巾）</label></div>'
+    + '<h2 class="sec">自定义旅人身份（可手填，可留空）</h2>'
+    + '<div class="card">' + fields + '</div>'
+    + '<h2 class="sec">导演档</h2>'
+    + '<div class="card">'
+    + '<label class="kvline" style="display:block"><input type="radio" name="plotlineDirectorMode" id="plDirRewrite" value="rewrite" checked> 改命档（默认）：允许改写关键事件，锚断后进入分支</label>'
+    + '<label class="kvline" style="display:block;margin-top:6px"><input type="radio" name="plotlineDirectorMode" id="plDirCanon" value="canon"> 原著档：关键锚点受保护，沿原著因果走</label>'
+    + '</div>'
+    + '<div class="btnrow"><button class="btn primary" style="flex:1" onclick="plotlineIdentityStart()">开始原著线</button></div>';
+}
+/* 原著线「我的身份」页正文：十项字段 + 携带物 + 关系钩子 + modern/导演档徽章；无身份回退旧说明 */
+function plotlineIdentityViewHTML(trav, idt){
+  trav = trav || {};
+  function escv(v){ return (typeof esc === "function") ? esc(v) : ""; }
+  var dir = trav.directorMode === "canon" ? "原著档" : (trav.directorMode === "rewrite" ? "改命档" : "");
+  var badge = '';
+  if(dir) badge += '<div class="kvline"><span class="badge">' + dir + '</span></div>';
+  if(!idt){
+    return '<div class="card"><div class="name" style="font-size:calc(16px * var(--fs))">旅人</div>'
+      + '<div class="meta">' + escv(trav.worldName || "") + ' · ' + escv(trav.anchorTitle || "") + '</div>'
+      + '<div class="kv" style="margin-top:8px">你是玩家本人，以「旅人」的身份活在书中世界：初入此世，不是书中任何既有角色；书中人物各有其名与人生。</div>'
+      + badge + '</div>';
+  }
+  var rows = [["姓名", idt.name || "旅人"], ["性别", idt.gender], ["年龄", idt.age], ["相貌", idt.looks],
+    ["出身", idt.origin], ["性格", idt.traits], ["特长", idt.talent], ["当前处境", idt.situation]];
+  var items = (idt.items || []).map(function(it){
+    var nm = typeof it === "string" ? it : ((it && it.name) || "");
+    if(!nm) return "";
+    var det = typeof it === "string" ? "" : [(it.durability ? "耐久" + it.durability : ""),
+      (it.uses != null ? "可用" + it.uses + "次" : "")].filter(Boolean).join(" ");
+    return '<div class="kvline"><span class="kv">' + escv(nm) + '</span> <span class="dim">' + escv(det) + '</span></div>';
+  }).join("") || '<div class="meta">空</div>';
+  var hooks = (idt.hooks || []).map(function(h){ return '<div class="kvline">🔗 ' + escv(h) + '</div>'; }).join("");
+  return '<div class="card">' + rows.filter(function(r){ return r[1]; }).map(function(r){
+      return '<div class="kvline"><span class="kv">' + r[0] + '</span> ' + escv(r[1]) + '</div>';
+    }).join("")
+    + (idt.modern ? '<div class="kvline"><span class="badge">现代人直穿</span></div>' : "")
+    + badge + '</div>'
+    + '<h2 class="sec">携带物（身份）</h2><div class="card">' + items + '</div>'
+    + (hooks ? '<h2 class="sec">关系钩子</h2><div class="card">' + hooks + '</div>' : "");
+}
+function applyIdentPreset(ix){
+  var p = IDENT_PRESETS[ix]; if(!p) return;
+  var d = getPreset(ix);
   window._idtDraft = d;
   try{
     if(typeof fillIdtForm === "function") fillIdtForm(d);
@@ -541,6 +642,9 @@ return {
   /* P3 */
   planParty: planParty, partyPrompt: partyPrompt,
   IDENT_PRESETS: IDENT_PRESETS, identPresetsHTML: identPresetsHTML, applyIdentPreset: applyIdentPreset,
+  getPreset: getPreset, parseIdentityFields: parseIdentityFields,
+  plotlinePresetChipsHTML: plotlinePresetChipsHTML, applyPlotlinePreset: applyPlotlinePreset,
+  plotlineIdentityHTML: plotlineIdentityHTML, plotlineIdentityViewHTML: plotlineIdentityViewHTML,
   addCompanion: addCompanion, removeCompanion: removeCompanion, getCompanions: getCompanions, updateCompanion: updateCompanion,
 };
 })();

@@ -1649,14 +1649,50 @@ function plotlineStart(runId, stageId, plotrunId){
     const rec = RP_TRAVERSE.recent();
     for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!sess){
-    const idx = (window.__DATA__ && window.__DATA__.index) || [];
-    const r = idx.find(x=>x.run_id===runId) || {};
-    sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
-      worldName:r.novel||runId, charName:"", anchorTitle:(function(){ try{ var ss = RP_PLOTRUN.listStages(runId); var s0 = ss.find(function(x){ return x.id===stageId; }); return (s0 && s0.title) || "走原著线"; }catch(e){ return "走原著线"; } })(), plotrunId:st.id});
-  }
+  if(sess && sess.identityId){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  const idx = (window.__DATA__ && window.__DATA__.index) || [];
+  const r = idx.find(x=>x.run_id===runId) || {};
+  let anchorTitle = "走原著线";
+  try{ const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) anchorTitle = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const ctx = {worldKind:"book", worldId:runId, worldName:r.novel||runId, anchorTitle,
+    plotrunId:st.id, sessId:sess?sess.id:"", back:()=>plotlinePickStage(runId)};
+  if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){ plotlineIdentityPick(ctx); return; }
+  if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"book", worldId:runId,
+    worldName:r.novel||runId, charName:"", anchorTitle, plotrunId:st.id});
   CHAT = {mode:"traverse", travId:sess.id};
   setNav("chat");
+}
+/* 开局前「选旅人身份」页（书本线与导入卡线共用） */
+function plotlineIdentityPick(ctx){
+  window._plotlineCtx = ctx || {};
+  __backAction = ()=>plotlineIdentityBack();
+  document.body.classList.remove("chatmode","immersive");
+  window._idtDraft = null;
+  titleEl.innerHTML = icon("clapperboard")+" 选旅人身份"; subEl.textContent = ctx.worldName || "走原著线";
+  const _plPage = `<button class="back" onclick="plotlineIdentityBack()">${icon("back")} 返回</button>` + RP_TRAVERSE2.plotlineIdentityHTML();
+  view.innerHTML = _plPage;
+  window.scrollTo(0,0);
+}
+function plotlineIdentityBack(){
+  const c = window._plotlineCtx;
+  if(c && typeof c.back === "function") c.back(); else showTraverse();
+}
+function plotlineIdentityStart(){
+  const c = window._plotlineCtx; if(!c) return;
+  if(typeof RP_TRAVERSE2 === "undefined" || !RP_TRAVERSE2.parseIdentityFields) return;
+  const d = RP_TRAVERSE2.parseIdentityFields(readIdtForm());
+  const dmEl = document.getElementById("plDirCanon");
+  const dir = (dmEl && dmEl.checked) ? "canon" : "rewrite";
+  const idt = RP_TRAVERSE.saveIdentity({name:d.name, gender:d.gender, age:d.age, looks:d.looks,
+    origin:d.origin, traits:d.traits, talent:d.talent, items:d.items, situation:d.situation,
+    hooks:d.hooks, modern:d.modern, worldName:c.worldName||"", directorMode:dir});
+  let sess = c.sessId ? RP_TRAVERSE.get(c.sessId) : null;
+  if(sess){ sess.identityId = idt.id; sess.directorMode = dir; RP_TRAVERSE.save(sess); }
+  else sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:c.worldKind, worldId:c.worldId,
+    worldName:c.worldName||"", charName:"", anchorTitle:c.anchorTitle||"走原著线",
+    plotrunId:c.plotrunId||null, identityId:idt.id, directorMode:dir});
+  if(typeof travBegin === "function") travBegin(sess);
+  else { CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); }
 }
 /* 已走完的幕「重走这一幕」：清掉该幕旧进度并全新开局（结算卡文案承诺的入口）。
  * 只重置这一幕的 state；旧会话绑的是旧 state id，新 state 匹配不到旧会话，
@@ -1705,6 +1741,12 @@ function plotlineStartCard(cardId, anchorIdx){
   let sess = null;
   try{ for(const t of RP_TRAVERSE.recent()){ if(t && t.mode === "plotline" && t.worldKind === "card" && t.worldId === cardId && t.anchorTitle === a){ sess = t; break; } } }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(sess && sess.identityId){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(typeof plotlineIdentityPick === "function" && typeof RP_TRAVERSE2 !== "undefined" && RP_TRAVERSE2.plotlineIdentityHTML){
+    plotlineIdentityPick({worldKind:"card", worldId:cardId, worldName:"《"+((card&&card.name)||cardId)+"》的世界",
+      anchorTitle:a, plotrunId:null, sessId:sess?sess.id:"", back:()=>plotlinePickCardStage(cardId)});
+    return;
+  }
   if(!sess) sess = RP_TRAVERSE.newSession({mode:"plotline", worldKind:"card", worldId:cardId,
     worldName:"《"+((card&&card.name)||cardId)+"》的世界", charName:"", anchorTitle:a});
   CHAT = {mode:"traverse", travId:sess.id};
@@ -2384,7 +2426,7 @@ function travBegin(sess){
   achvUnlock("traverse_1");
   /* P1: 肉身携带物同步到世界状态（仅新会话、状态尚无物品时，避免覆盖 AI 已更新的状态） */
   try{
-    if(sess.mode === "body" && sess.identityId && typeof RP_TRAVERSE2 !== "undefined"){
+    if((sess.mode === "body" || sess.mode === "plotline") && sess.identityId && typeof RP_TRAVERSE2 !== "undefined"){
       const idt = RP_TRAVERSE.getIdentity(sess.identityId);
       const st = RP_TRAVERSE.getState(sess.id);
       if(idt && idt.items && idt.items.length && (!st.items || !st.items.length)){
@@ -2562,6 +2604,10 @@ window.travIdentityView = ()=>{
     ? `<div class="card"><div class="name" style="font-size:calc(16px * var(--fs))">${esc(trav.charName)}</div>
        <div class="meta">${esc(trav.srcName||"")} → ${esc(trav.worldName)}</div>
        <div class="kv" style="margin-top:8px">${esc(trav.fusion==="reborn"?"转生：AI 安排目标世界新身份，保留性格与记忆":"异乡人：完整保留原身份记忆，目标世界视你为异人")}</div></div>`
+    : trav.mode==="plotline"
+    ? (typeof RP_TRAVERSE2!=="undefined" && RP_TRAVERSE2.plotlineIdentityViewHTML)
+      ? RP_TRAVERSE2.plotlineIdentityViewHTML(trav, RP_TRAVERSE.getIdentity(trav.identityId))
+      : ""
     : (()=>{
         const idt = RP_TRAVERSE.getIdentity(trav.identityId)||{};
         const rows = [["姓名",idt.name],["性别",idt.gender],["年龄",idt.age],["相貌",idt.looks],
