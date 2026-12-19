@@ -321,12 +321,53 @@ html[data-pack="suzhou"] .chathead .backbtn:active,
 html[data-pack="suzhou"] .chathead .menubtn:active{box-shadow:0 1px 4px rgba(15,23,42,.08), inset 0 1px 0 #ffffff;}
 html[data-pack="suzhou"] #mainnav button.active .nav-ico{color:var(--sz-ink);}
 
-/* ---------- 空态：大圆角玻璃白卡圆标 ---------- */
-html[data-pack="suzhou"] .ui-empty-icon{
-  border:1px solid rgba(15,23,42,.08); color:var(--gold);
-  border-radius:var(--r-card);
-  background:linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.82));
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.9), 0 4px 14px rgba(15,23,42,.06);
+/* ---------- 空态与场景卡：纯白画框 + 清晨窗影建筑线描插画位 + 乳白浮纸场景卡 ---------- */
+html[data-pack="suzhou"] .empty-illust{
+  position:relative; margin:4px auto 12px; padding:14px;
+  display:flex; flex-direction:column; align-items:center;
 }
-html[data-pack="suzhou"] .empty-seal{color:rgba(43,91,192,.12);}
+html[data-pack="suzhou"] .empty-illust::before{
+  content:""; width:148px; height:104px; display:block; margin-bottom:10px;
+  border:1px solid rgba(15,23,42,.08); border-radius:20px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 148 104'%3E%3Ccircle cx='106' cy='22' r='11' fill='%23fff4dd' fill-opacity='.75'/%3E%3Cpath d='M74 42c8-6 18-4 24 3-8 4-18 3-24-3z' fill='%23a9c2a0' fill-opacity='.35'/%3E%3Cg fill='none' stroke='%2364748b' stroke-opacity='.55' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 22h56v58H18z'/%3E%3Cpath d='M46 22v58'/%3E%3Cpath d='M18 51h56'/%3E%3Cpath d='M28 94V72h14v22'/%3E%3Cpath d='M28 72l7-8 7 8'/%3E%3Cpath d='M118 30v64M106 94h24M116 94V44'/%3E%3Cpath d='M110 72c0-8 8-12 14-10-2 6-6 10-14 10z'/%3E%3Cpath d='M120 82c4-4 10-4 14 0-4 4-10 4-14 0z'/%3E%3Cpath d='M80 22l42 26' stroke='%23d9b97a' stroke-opacity='.5'/%3E%3Cpath d='M85 18l40 25' stroke='%23e8d6b0' stroke-opacity='.55'/%3E%3Cpath d='M96 88h30M96 82h24M98 76h18' stroke-opacity='.35'/%3E%3C/g%3E%3C/svg%3E") center/cover no-repeat,
+    radial-gradient(70% 60% at 78% 18%, rgba(255,248,230,.9), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.96), rgba(246,248,251,.92));
+  box-shadow:0 8px 22px rgba(15,23,42,.06), inset 0 1px 0 #ffffff;
+}
+html[data-pack="suzhou"] .empty-illust img{
+  border:1px solid rgba(15,23,42,.08); border-radius:20px;
+  box-shadow:0 8px 22px rgba(15,23,42,.06); opacity:.95;
+}
+html[data-pack="suzhou"] .ui-empty-icon{
+  position:relative; width:64px; height:64px;
+  border:1px solid rgba(15,23,42,.08); color:var(--sz-muted);
+  border-radius:20px;
+  background:
+    radial-gradient(70% 60% at 78% 18%, rgba(255,248,230,.85), transparent 70%),
+    linear-gradient(180deg, rgba(255,255,255,.96), rgba(246,248,251,.92));
+  box-shadow:inset 0 1px 0 #ffffff, 0 6px 18px rgba(15,23,42,.06);
+}
+html[data-pack="suzhou"] .ui-empty-icon::after{
+  content:""; position:absolute; inset:7px; border-radius:14px; pointer-events:none;
+  border:1px solid rgba(43,91,192,.10);
+}
+html[data-pack="suzhou"] .empty-seal{color:rgba(43,91,192,.11); letter-spacing:.4em;}
+html[data-pack="suzhou"] .scenetpl{
+  border:1px solid var(--sz-hair); border-left:3px solid rgba(43,91,192,.35);
+  border-radius:18px;
+  background:linear-gradient(180deg, rgba(255,255,255,.95), rgba(248,250,252,.88));
+  box-shadow:inset 0 1px 0 #ffffff, 0 4px 14px rgba(15,23,42,.04);
+}
+html[data-pack="suzhou"] .scenetpl .sct-k{
+  border:1px solid rgba(43,91,192,.28); border-radius:999px;
+  padding:1px 7px; color:#2b5bc0; background:rgba(43,91,192,.05);
+  letter-spacing:.14em;
+}
+html[data-pack="suzhou"] .scenetpl .sct-time{color:var(--sz-muted);}
+html[data-pack="suzhou"] .scenetpl .sct-diary{border-top:1px solid rgba(15,23,42,.07);}
+html[data-pack="suzhou"] .scenetpl .sct-gen{
+  border:1px solid rgba(15,23,42,.10); border-radius:999px;
+  background:rgba(255,255,255,.9); color:#334155;
+}
 html[data-pack="suzhou"] .avatar{box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 2px 8px rgba(15,23,42,.12);}
