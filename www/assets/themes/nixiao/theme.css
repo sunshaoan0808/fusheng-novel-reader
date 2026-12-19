@@ -267,3 +267,64 @@ html[data-pack="nixiao"] .empty .empty-seal{
   background:linear-gradient(180deg, rgba(56,220,227,.06), rgba(255,107,157,.04));
   box-shadow:0 0 12px rgba(56,220,227,.12);
 }
+
+/* ---------- 加载动画：霓虹扫描线 / 脉冲 / 骨架屏 ---------- */
+@keyframes nx-dot{
+  0%,100%{transform:translateY(0); opacity:.45; box-shadow:0 0 4px rgba(56,220,227,.25);}
+  50%{transform:translateY(-3px); opacity:1; box-shadow:0 0 10px rgba(56,220,227,.85), 0 0 16px rgba(255,107,157,.35);}
+}
+@keyframes nx-scan{
+  0%{transform:translateX(-100%); opacity:.2;}
+  50%{opacity:1;}
+  100%{transform:translateX(100%); opacity:.2;}
+}
+@keyframes nx-spin{
+  0%{transform:rotate(0deg);}
+  100%{transform:rotate(360deg);}
+}
+@keyframes nx-pulse{
+  0%,100%{box-shadow:0 0 8px rgba(56,220,227,.18), inset 0 0 0 1px rgba(56,220,227,.18);}
+  50%{box-shadow:0 0 16px rgba(56,220,227,.34), 0 0 20px rgba(255,107,157,.12), inset 0 0 10px rgba(255,107,157,.1);}
+}
+@keyframes nx-stripe{
+  from{background-position:100% 0;}
+  to{background-position:-100% 0;}
+}
+html[data-pack="nixiao"] .typing i{
+  background:#38dce3; opacity:.55; box-shadow:0 0 6px rgba(56,220,227,.45);
+  animation:nx-dot calc(var(--dur-ui) * 1.6 * var(--anim-mult,1)) ease-in-out infinite;
+}
+html[data-pack="nixiao"] .typing i:nth-child(2){animation-delay:calc(var(--dur-ui) * .25 * var(--anim-mult,1));}
+html[data-pack="nixiao"] .typing i:nth-child(3){animation-delay:calc(var(--dur-ui) * .5 * var(--anim-mult,1));}
+html[data-pack="nixiao"] .skel{
+  border-color:rgba(56,220,227,.22);
+  background:linear-gradient(180deg, rgba(10,22,38,.9), rgba(8,16,30,.85));
+}
+html[data-pack="nixiao"] .skel::after{
+  background:linear-gradient(90deg, transparent, rgba(56,220,227,.16), rgba(255,107,157,.12), transparent);
+  animation:nx-scan calc(var(--dur-shimmer) * var(--anim-mult,1)) linear infinite;
+}
+html[data-pack="nixiao"] .ui-load-shell.is-loading{ position:relative; }
+html[data-pack="nixiao"] .ui-load-shell.is-loading::before{
+  content:""; position:absolute; left:0; right:0; top:0; height:2px; pointer-events:none;
+  background:linear-gradient(90deg, transparent, #38dce3, #ff6b9d, transparent);
+  background-size:200% 100%; animation:nx-stripe 1.4s linear infinite;
+}
+html[data-pack="nixiao"] .runload-pill{
+  border-color:rgba(56,220,227,.4); color:var(--ink);
+  background:linear-gradient(180deg, rgba(8,16,30,.96), rgba(12,20,38,.94));
+  animation:runloadin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter), nx-pulse 2s ease-in-out infinite;
+}
+html[data-pack="nixiao"] .runload-spin{
+  border-color:rgba(56,220,227,.22); border-top-color:#38dce3; border-right-color:#ff6b9d;
+  box-shadow:0 0 8px rgba(56,220,227,.3);
+  animation:nx-spin calc(var(--dur-wait) * var(--anim-mult,1)) linear infinite;
+}
+@media (prefers-reduced-motion:reduce){
+  html[data-pack="nixiao"] .typing i,
+  html[data-pack="nixiao"] .skel::after,
+  html[data-pack="nixiao"] .ui-load-shell.is-loading::before,
+  html[data-pack="nixiao"] .runload-pill,
+  html[data-pack="nixiao"] .runload-spin{ animation:none; }
+  html[data-pack="nixiao"] .typing i{ opacity:.7; }
+}
