@@ -9,7 +9,7 @@
  *   actor: { id,name,alive,goals:[goal],knowledge:{ [factId]:fact },plan:[planItem],planId:"" }
  *   goal/planItem: { id,label,steps:[] }（字符串输入归一化为同形对象）
  *   fact: { id,text,tags:[],source,day }
- *   event: { id,title,status:"canon",dependsOn:[],reason:"" }
+ *   event: { id,title,intent,status:"canon",dependsOn:[],actorIds:[],stageId:"",tags:[],reason:"" }
  *   log 条目: { day, changes:[] }，最多保留最近 50 条。
  *
  * 兼容口径：
@@ -336,15 +336,23 @@ function normalizeEvent(raw, fallbackId){
   var id = safeId(ownGet(raw, "id")) || safeId(fallbackId);
   if(!id) return null;
   var title = safeStr(ownGet(raw, "title") || ownGet(raw, "label") || ownGet(raw, "name") || id, 120) || id;
+  var intent = safeStr(ownGet(raw, "intent") || ownGet(raw, "description") || ownGet(raw, "summary"), 240);
   var status = cleanStr(ownGet(raw, "status"));
   if(!EVENT_STATUS[status]) status = EVENT_STATUS.canon;
   var dependsOn = listIds(ownGet(raw, "dependsOn"), 100);
+  var actorIds = listIds(ownGet(raw, "actorIds"), 100);
+  var stageId = safeId(ownGet(raw, "stageId"));
+  var tags = listStrs(ownGet(raw, "tags"), 50);
   var reason = safeStr(ownGet(raw, "reason") || ownGet(raw, "note"), 160);
   return {
     id: id,
     title: title,
+    intent: intent,
     status: status,
     dependsOn: dependsOn,
+    actorIds: actorIds,
+    stageId: stageId,
+    tags: tags,
     reason: reason
   };
 }
@@ -940,6 +948,240 @@ function reportState(state){
   };
 }
 
+
+/* ================= P1-g：通用保守规则来源（知识→计划/事件；规避→失效） =================
+ * 不写死任何人物/事件名：只依赖 event.actorIds / event.title / event.intent 与 actor 私有知识。
+ * 规则可完全由调用方通过 rules 传入；这里提供 traverse 默认使用的确定性规则生成器。 */
+var STOP_KEYWORDS = {
+  "事件": 1, "剧情": 1, "任务": 1, "目标": 1, "危险": 1, "风险": 1, "小心": 1, "注意": 1,
+  "问题": 1, "事情": 1, "计划": 1, "行动": 1, "人物": 1, "角色": 1, "地点": 1, "地方": 1,
+  "时候": 1, "今天": 1, "明天": 1, "昨天": 1, "消息": 1, "传闻": 1, "听说": 1, "获得": 1,
+  "知道": 1, "得知": 1, "信息": 1, "情况": 1, "一定": 1, "可能": 1, "已经": 1, "必须": 1,
+  "hazard": 1, "danger": 1, "risk": 1, "place": 1, "event": 1, "actor": 1, "canon": 1,
+  "story": 1, "plot": 1, "task": 1, "goal": 1, "info": 1, "news": 1
+};
+function factKeywords(fact){
+  var out = [], seen = Object.create(null);
+  function add(k){
+    k = String(k == null ? "" : k).toLowerCase().replace(/\s+/g, "");
+    if(!k || k.length < 2 || STOP_KEYWORDS[k]) return;
+    if(seen[k]) return;
+    seen[k] = 1;
+    out.push(k);
+  }
+  var text = "";
+  try { text = String((fact && fact.text) || ""); } catch(e){ text = ""; }
+  var runs = text.match(/[\u4e00-\u9fa5]+/g) || [];
+  for(var r = 0; r < runs.length && r < 20; r++){
+    var run = runs[r];
+    if(run.length >= 2 && run.length <= 12) add(run);
+    for(var i = 0; i + 1 < run.length && i < 40; i++) add(run.slice(i, i + 2));
+  }
+  var ascii = text.toLowerCase().match(/[a-z0-9]{3,}/g) || [];
+  for(var a = 0; a < ascii.length && a < 20; a++) add(ascii[a]);
+  var tags = (fact && Array.isArray(fact.tags)) ? fact.tags : [];
+  for(var t = 0; t < tags.length && t < 30; t++){
+    var tag = String(tags[t] == null ? "" : tags[t]).toLowerCase();
+    add(tag);
+    var parts = tag.split(/[_:/.\-\s]+/);
+    for(var p = 0; p < parts.length && p < 10; p++){
+      if(parts[p].length >= 3) add(parts[p]);
+    }
+  }
+  return out;
+}
+function factMatchesEvent(fact, ev){
+  if(!fact || !ev) return false;
+  var evId = String(ev.id || "").toLowerCase();
+  var tags = Array.isArray(fact.tags) ? fact.tags : [];
+  for(var i = 0; i < tags.length; i++){
+    var tg = String(tags[i] == null ? "" : tags[i]).toLowerCase().trim();
+    if(!tg) continue;
+    if(tg === evId || tg === ("event:" + evId) || tg === ("event-" + evId)) return true;
+    var stripped = tg.replace(/^(?:event|eventid|evt)[:\-_]/, "");
+    if(stripped === evId) return true;
+  }
+  var evText = ((String(ev.title || "") + " " + String(ev.intent || "") + " " + String(ev.id || ""))).toLowerCase();
+  if(!evText.trim()) return false;
+  var kws = factKeywords(fact);
+  for(var k = 0; k < kws.length; k++){
+    if(evText.indexOf(kws[k]) >= 0) return true;
+  }
+  return false;
+}
+/* 生成确定性规则：对每个 actor 的私有知识逐条比对「该 actor 参与的事件」标题/意图，
+ * 命中则事件 canon→at_risk、计划改为规避/另寻安顿（已有相同计划则幂等不重复变）。
+ * 只评估 actor 是该事件 actorIds 之一的近邻事件（同 stage 或当前节点）；不含知识不产出规则。 */
+function defaultRules(state, opts){
+  var st;
+  try { st = normalizeState(state); } catch(e){ return []; }
+  var o = isObj(opts) ? opts : {};
+  var nodeId = safeId(o.nodeId || o.currentNodeId);
+  var stageId = safeId(o.stageId);
+  var filterActors = Array.isArray(o.actorIds) ? listIds(o.actorIds, MAX_ACTORS) : null;
+  var out = [];
+  var actorIds = Object.keys(st.actors).sort();
+  var eventIds = Object.keys(st.events).sort();
+  for(var a = 0; a < actorIds.length; a++){
+    var actor = st.actors[actorIds[a]];
+    if(!actor || actor.alive === false) continue;
+    if(filterActors && filterActors.indexOf(actor.id) < 0) continue;
+    var factIds = Object.keys(actor.knowledge).sort();
+    if(!factIds.length) continue;
+    var matchedEvents = [];
+    var matchedFacts = [];
+    for(var e = 0; e < eventIds.length; e++){
+      var ev = st.events[eventIds[e]];
+      if(!ev || ev.status === "invalidated" || ev.status === "replaced") continue;
+      if(!Array.isArray(ev.actorIds) || ev.actorIds.indexOf(actor.id) < 0) continue;
+      if(ev.stageId && stageId && ev.stageId !== stageId && ev.id !== nodeId) continue;
+      if(stageId && !ev.stageId && nodeId && ev.id !== nodeId) continue;
+      var hitFactId = "";
+      for(var f = 0; f < factIds.length; f++){
+        var fact = actor.knowledge[factIds[f]];
+        if(fact && factMatchesEvent(fact, ev)){ hitFactId = factIds[f]; break; }
+      }
+      if(!hitFactId) continue;
+      matchedEvents.push(ev);
+      matchedFacts.push(hitFactId);
+    }
+    if(!matchedEvents.length) continue;
+    var firstEv = matchedEvents[0];
+    var firstFact = actor.knowledge[matchedFacts[0]] || {};
+    var firstText = safeStr(firstFact.text || firstEv.title, 40);
+    var firstTitle = safeStr(firstEv.title || firstEv.id, 40);
+    var planLabel = "另寻安顿（规避风险）";
+    var plan = {
+      id: "plan-evade-" + safeId(firstEv.id),
+      label: planLabel,
+      steps: ["规避风险", "另寻安顿"]
+    };
+    var effects = [];
+    for(var m = 0; m < matchedEvents.length; m++){
+      effects.push({
+        eventId: matchedEvents[m].id,
+        status: "at_risk",
+        reason: safeStr("得知「" + firstText + "」，与「" + safeStr(matchedEvents[m].title || matchedEvents[m].id, 30) + "」相关，计划改道规避", 160)
+      });
+    }
+    out.push({
+      id: "default-hazard-" + actor.id,
+      actorId: actor.id,
+      requiresKnowledge: [matchedFacts[0]],
+      setPlan: plan,
+      planId: plan.id,
+      eventEffects: effects,
+      reason: safeStr("得知「" + firstText + "」后规避风险（原事件「" + firstTitle + "」）", 160)
+    });
+  }
+  return out;
+}
+/* 规避语 → 只把「已 at_risk」且与当前节点/演员相关的原著事件标为 invalidated；
+ * 不直接失效 canon 事件（知识未入账/普通聊天不触发），传播由调用方 tick 完成。 */
+var AVOID_RE = /(避开|绕开|绕道|绕路|改道|不走|没去|没上|没进|未去|未上|未进|另寻安顿|另寻去处|另找地方|另觅住处|转向别处|逃过|躲过|幸免|逃过一劫|平安无事|安然无事|安然无恙|无事|无恙|没死|活着|借宿|别去|不要去|不去)/;
+function applyAvoidance(state, text, opts){
+  var st;
+  try { st = normalizeState(state); } catch(e){ st = normalizeState(null); }
+  var s = "";
+  try { s = cleanStr(text); } catch(e){ s = ""; }
+  if(!s) return { ok: true, state: st, invalidated: [], matchedActors: [] };
+  var o = isObj(opts) ? opts : {};
+  if(!AVOID_RE.test(s)) return { ok: true, state: st, invalidated: [], matchedActors: [] };
+  var node = isObj(o.node) ? o.node : null;
+  var nodeId = safeId(o.nodeId || (node && (node.id || node.refId)));
+  var targetActorIds = [];
+  function addActorId(v){
+    v = safeId(v);
+    if(v && targetActorIds.indexOf(v) < 0) targetActorIds.push(v);
+  }
+  if(Array.isArray(o.actorIds)) o.actorIds.forEach(addActorId);
+  if(node){
+    if(Array.isArray(node.actorIds)) node.actorIds.forEach(addActorId);
+    if(Array.isArray(node.actors)){
+      node.actors.forEach(function(x){
+        if(isObj(x)){ addActorId(x.id || x.refId); }
+        else if(typeof x === "string") addActorId(x);
+      });
+    }
+  }
+  if(Array.isArray(o.eventIds)) o.eventIds.forEach(function(id){
+    var eid = safeId(id);
+    var ev = eid && hasOwn(st.events, eid) ? st.events[eid] : null;
+    if(ev && Array.isArray(ev.actorIds)) ev.actorIds.forEach(addActorId);
+  });
+  if(nodeId && hasOwn(st.events, nodeId) && Array.isArray(st.events[nodeId].actorIds)){
+    st.events[nodeId].actorIds.forEach(addActorId);
+  }
+  if(!targetActorIds.length){
+    var allActorIds = Object.keys(st.actors).sort();
+    for(var ta = 0; ta < allActorIds.length; ta++){
+      var taActor = st.actors[allActorIds[ta]];
+      if(!taActor) continue;
+      if((taActor.name && s.indexOf(taActor.name) >= 0) || s.indexOf(taActor.id) >= 0) addActorId(taActor.id);
+    }
+  }
+  var matchedActors = [];
+  for(var a = 0; a < targetActorIds.length; a++){
+    var aid = targetActorIds[a];
+    var actor = hasOwn(st.actors, aid) ? st.actors[aid] : null;
+    var name = actor ? actor.name : "";
+    if((aid && s.indexOf(aid) >= 0) || (name && name !== aid && s.indexOf(name) >= 0)) matchedActors.push(aid);
+  }
+  /* 若节点 actors 没带全，再从候选事件 actorIds 反查 actor 名字参与匹配 */
+  if(Array.isArray(o.eventIds) || nodeId){
+    var checkIds = (Array.isArray(o.eventIds) ? o.eventIds.slice() : []).map(safeId);
+    if(nodeId) checkIds.push(nodeId);
+    for(var ci = 0; ci < checkIds.length; ci++){
+      var cev = checkIds[ci] && hasOwn(st.events, checkIds[ci]) ? st.events[checkIds[ci]] : null;
+      if(!cev || !Array.isArray(cev.actorIds)) continue;
+      for(var ca = 0; ca < cev.actorIds.length; ca++){
+        var cid = cev.actorIds[ca];
+        if(matchedActors.indexOf(cid) >= 0) continue;
+        var cactor = hasOwn(st.actors, cid) ? st.actors[cid] : null;
+        if(cactor && cactor.name && s.indexOf(cactor.name) >= 0) matchedActors.push(cid);
+      }
+    }
+  }
+  var candidateIds = [];
+  function addCand(id){
+    id = safeId(id);
+    if(id && hasOwn(st.events, id) && candidateIds.indexOf(id) < 0) candidateIds.push(id);
+  }
+  if(Array.isArray(o.eventIds)) o.eventIds.forEach(addCand);
+  if(nodeId) addCand(nodeId);
+  var eventIds = Object.keys(st.events).sort();
+  for(var e = 0; e < eventIds.length && candidateIds.length < 200; e++){
+    var ev = st.events[eventIds[e]];
+    if(!ev || ev.status !== "at_risk") continue;
+    if(Array.isArray(ev.actorIds) && ev.actorIds.some(function(id){ return matchedActors.indexOf(id) >= 0; })){
+      if(factMatchesEvent({ text: s, tags: [] }, ev) || s.indexOf(ev.id) >= 0) addCand(ev.id);
+    }
+  }
+  var invalidated = [];
+  for(var c = 0; c < candidateIds.length; c++){
+    var cid2 = candidateIds[c];
+    var cev2 = st.events[cid2];
+    if(!cev2 || cev2.status !== "at_risk") continue;
+    var involved = false;
+    if(matchedActors.length && Array.isArray(cev2.actorIds)){
+      for(var ai = 0; ai < cev2.actorIds.length; ai++){
+        if(matchedActors.indexOf(cev2.actorIds[ai]) >= 0){ involved = true; break; }
+      }
+    }
+    if(!involved){
+      var kws2 = factKeywords({ text: (cev2.title || "") + " " + (cev2.intent || ""), tags: [] });
+      for(var k = 0; k < kws2.length; k++){
+        if(s.toLowerCase().indexOf(kws2[k]) >= 0){ involved = true; break; }
+      }
+    }
+    if(!involved) continue;
+    cev2.status = "invalidated";
+    cev2.reason = safeStr("人物已规避风险/另寻安顿，事件不再按原著发生（" + (cev2.title || cev2.id) + "）", 160);
+    invalidated.push(cev2.id);
+  }
+  return { ok: true, state: st, invalidated: invalidated, matchedActors: matchedActors };
+}
+
 var api = {
   VERSION: VERSION,
   EVENT_STATUS: EVENT_STATUS,
@@ -953,7 +1195,9 @@ var api = {
   recomputePlans: recomputePlans,
   applyRules: applyRules,
   tick: tick,
-  reportState: reportState
+  reportState: reportState,
+  defaultRules: defaultRules,
+  applyAvoidance: applyAvoidance
 };
 
 if(typeof module !== "undefined" && module.exports) module.exports = api;

@@ -241,6 +241,404 @@ function syncPlotBranch(trav){
     return st2;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
 }
+/* ================= 原著线 P1-g：世界推进 RP_WORLDTICK 接线 =================
+ * 世界状态只存 plotrun.worldTick（RP_PLOTRUN 持久化），不进全局/主线/聊天历史。
+ * 知识只写被明确指定/被告知的那个 actor，不广播；旧 plotrun 无 worldTick 时按需初始化，
+ * 已有世界状态只做归一化、不覆盖知识/事件/时钟。 */
+function _wtApi(){
+  try{ return (typeof RP_WORLDTICK !== "undefined" && RP_WORLDTICK) ? RP_WORLDTICK : null; }catch(e){ return null; }
+}
+function _plotWorldNameMap(st){
+  var cmap = {};
+  try{
+    var wc = null;
+    if(typeof getWorldcard === "function") wc = getWorldcard(st && st.runId);
+    if(!wc && typeof window !== "undefined" && window) wc = window["__WORLDCARD_" + (st && st.runId)];
+    var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+    ((dd && dd.characters) || []).forEach(function(c){
+      if(c && c.id) cmap[String(c.id)] = c;
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return cmap;
+}
+/* 按实际 plotEventsFor 输出构造 worldtick 事件图：只保留稳定 schema 字段，容错 nodes 数组/坏项。 */
+function worldEventsForPlot(st){
+  var raw = [];
+  try{ raw = plotEventsFor(st) || []; }catch(e){ raw = []; }
+  if(!Array.isArray(raw)) return [];
+  var out = [], seen = Object.create(null);
+  for(var i = 0; i < raw.length && i < 5000; i++){
+    var e = raw[i];
+    if(!e || typeof e !== "object") continue;
+    var id = String(e.id || e.refId || "").trim();
+    if(!id || seen[id]) continue;
+    if(id === "__proto__" || id === "constructor" || id === "prototype") continue;
+    seen[id] = 1;
+    var actorIds = [];
+    if(Array.isArray(e.actorIds)){
+      for(var a = 0; a < e.actorIds.length && a < 100; a++){
+        var aid = String(e.actorIds[a] == null ? "" : e.actorIds[a]).trim();
+        if(aid && actorIds.indexOf(aid) < 0) actorIds.push(aid);
+      }
+    } else if(Array.isArray(e.actors)){
+      for(var x = 0; x < e.actors.length && x < 100; x++){
+        var ax = e.actors[x];
+        var xid = (ax && typeof ax === "object") ? (ax.id || ax.refId) : ax;
+        xid = String(xid == null ? "" : xid).trim();
+        if(xid && actorIds.indexOf(xid) < 0) actorIds.push(xid);
+      }
+    }
+    var deps = [];
+    if(Array.isArray(e.dependsOn)){
+      for(var d = 0; d < e.dependsOn.length && d < 100; d++){
+        var dep = String(e.dependsOn[d] == null ? "" : e.dependsOn[d]).trim();
+        if(dep && deps.indexOf(dep) < 0) deps.push(dep);
+      }
+    }
+    var tags = [];
+    if(Array.isArray(e.tags)){
+      for(var t = 0; t < e.tags.length && t < 50; t++){
+        var tg = String(e.tags[t] == null ? "" : e.tags[t]).trim();
+        if(tg && tags.indexOf(tg) < 0) tags.push(tg);
+      }
+    }
+    out.push({
+      id: id,
+      title: String(e.title || e.label || e.name || id),
+      intent: String(e.intent || e.description || ""),
+      status: e.status || "canon",
+      dependsOn: deps,
+      actorIds: actorIds,
+      stageId: String(e.stageId || ""),
+      tags: tags,
+      reason: String(e.reason || e.note || "")
+    });
+  }
+  return out;
+}
+/* 构建初始世界种子：plotrun 事件图 + worldcard 人物 + 当前节点 actors（不编造目标/计划）。 */
+function _worldTickSeedFor(st){
+  var cmap = _plotWorldNameMap(st);
+  var events = worldEventsForPlot(st);
+  var actors = [], seen = Object.create(null);
+  function addActor(id, name, src){
+    id = String(id == null ? "" : id).trim();
+    if(!id || seen[id] || id === "__proto__" || id === "constructor" || id === "prototype") return;
+    seen[id] = 1;
+    var a = { id: id, name: String(name || id) };
+    if(src && typeof src === "object"){
+      if(Array.isArray(src.goals)) a.goals = src.goals.slice(0, 20);
+      if(Array.isArray(src.plan)) a.plan = src.plan.slice(0, 20);
+      if(Array.isArray(src.tags)) a.tags = src.tags.slice(0, 20);
+      if(src.alive === false || src.alive === 0 || src.alive === "false") a.alive = false;
+    }
+    actors.push(a);
+  }
+  try{
+    Object.keys(cmap).forEach(function(id){
+      var c = cmap[id];
+      addActor(id, c.name || id, c);
+    });
+  }catch(e){}
+  try{
+    var node = currentPlotNodeFor(st);
+    ((node && node.actors) || []).forEach(function(a){
+      if(a && a.id) addActor(a.id, a.name || (cmap[a.id] && cmap[a.id].name) || a.id, cmap[a.id]);
+    });
+  }catch(e){}
+  for(var i = 0; i < events.length; i++){
+    for(var j = 0; j < events[i].actorIds.length; j++){
+      var aid = events[i].actorIds[j];
+      addActor(aid, (cmap[aid] && cmap[aid].name) || aid, cmap[aid]);
+    }
+  }
+  return {
+    clock: { day: 0, label: "" },
+    actors: actors,
+    events: events
+  };
+}
+function _ensureWorldInState(st){
+  var wt = _wtApi();
+  if(!wt || !st) return null;
+  var had = st.worldTick;
+  var world;
+  if(had !== undefined && had !== null){
+    world = wt.ensureWorld(had);
+  } else {
+    world = wt.ensureWorld(_worldTickSeedFor(st));
+  }
+  var oldJ = "";
+  try{ oldJ = had === undefined ? "" : JSON.stringify(had); }catch(e){ oldJ = ""; }
+  var newJ = "";
+  try{ newJ = JSON.stringify(world); }catch(e){ newJ = ""; }
+  var changed = (had === undefined || had === null || oldJ !== newJ);
+  if(changed) st.worldTick = world;
+  return { world: world, changed: changed };
+}
+/* 为 plotline 会话/plotrun 确保 st.worldTick 并落盘；已有世界状态不覆盖，返回 world state。 */
+function syncWorldTick(trav){
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+  if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.load !== "function") return null;
+  var wt = _wtApi();
+  if(!wt) return null;
+  try{
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st) return null;
+    var res = _ensureWorldInState(st);
+    if(!res) return null;
+    if(res.changed){
+      st.worldTick = res.world;
+      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    }
+    return res.world;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+/* 只读当前已存在的 worldTick（不初始化），供 UI 判断“未初始化”。 */
+function worldTickFor(trav){
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+  if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.load !== "function") return null;
+  try{
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st || st.worldTick === undefined || st.worldTick === null) return null;
+    var wt = _wtApi();
+    return wt ? wt.ensureWorld(st.worldTick) : st.worldTick;
+  }catch(e){ return null; }
+}
+function defaultWorldTickRules(world, opts){
+  var wt = _wtApi();
+  if(!wt || typeof wt.defaultRules !== "function") return [];
+  try{ return wt.defaultRules(world, opts) || []; }catch(e){ return []; }
+}
+function _worldModeOfTrav(trav, st){
+  try{
+    var b = st && st.branch;
+    if(b && (b.active === true || b.state === "branch")) return "rewrite";
+    if(trav && trav.directorMode === "canon" && !(b && b.brokenAnchors && b.brokenAnchors.length)) return "canon";
+    if(b && b.mode === "canon") return "canon";
+    if(trav && trav.directorMode === "rewrite") return "rewrite";
+  }catch(e){}
+  return travDirectorMode(trav || {});
+}
+function _worldTickOptsFor(trav, st, opts){
+  var o = opts || {};
+  var node = null;
+  try{ node = currentPlotNodeFor(st); }catch(e){ node = null; }
+  var actorIds = [];
+  if(node){
+    if(Array.isArray(node.actorIds)) actorIds = node.actorIds.slice();
+    else if(Array.isArray(node.actors)) actorIds = node.actors.map(function(a){ return a && a.id; }).filter(Boolean);
+  }
+  if(Array.isArray(o.actorIds)){
+    o.actorIds.forEach(function(id){ if(id && actorIds.indexOf(id) < 0) actorIds.push(id); });
+  }
+  var eventIds = [];
+  if(node && node.id) eventIds.push(node.id);
+  if(Array.isArray(o.eventIds)){
+    o.eventIds.forEach(function(id){ if(id && eventIds.indexOf(id) < 0) eventIds.push(id); });
+  }
+  return {
+    node: node,
+    nodeId: node && node.id || "",
+    stageId: (node && node.stageId) || (st && st.stageId) || "",
+    actorIds: actorIds,
+    eventIds: eventIds
+  };
+}
+/* 执行一次世界推进/重算（纯规则；canon 档只推进时钟，不改事件/计划）。
+ * opts: {days, rules?, avoidText?, node?, actorIds?, eventIds?} */
+function runWorldTick(travRef, opts){
+  var out = { ok:false, world:null, changes:[], report:null, mode:"", invalidation:null, error:"" };
+  try{
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId){ out.error = "not_plotline"; return out; }
+    var wt = _wtApi();
+    if(!wt || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN){ out.error = "unavailable"; return out; }
+    var o = opts || {};
+    var world = syncWorldTick(trav);
+    if(!world){ out.error = "no_state"; return out; }
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st){ out.error = "no_state"; return out; }
+    world = wt.ensureWorld(st.worldTick || world);
+    var mode = _worldModeOfTrav(trav, st);
+    var wopts = _worldTickOptsFor(trav, st, o);
+    var rules = [];
+    if(mode !== "canon"){
+      rules = Array.isArray(o.rules) ? o.rules : defaultWorldTickRules(world, {
+        nodeId: wopts.nodeId, stageId: wopts.stageId, actorIds: wopts.actorIds
+      });
+    }
+    var days = (o.days === undefined || o.days === null) ? 0 : o.days;
+    var r1 = wt.tick(world, { days: days, rules: rules });
+    var state = r1.state;
+    var changes = r1.changes ? r1.changes.slice() : [];
+    var invalidation = null;
+    if(mode !== "canon" && o.avoidText){
+      if(typeof wt.applyAvoidance === "function"){
+        var av = wt.applyAvoidance(state, o.avoidText, {
+          node: wopts.node, nodeId: wopts.nodeId, actorIds: wopts.actorIds, eventIds: wopts.eventIds
+        });
+        if(av && av.invalidated && av.invalidated.length){
+          state = av.state;
+          var avChanges = [];
+          for(var iv = 0; iv < av.invalidated.length; iv++){
+            var eid = av.invalidated[iv];
+            var evNow = state.events && state.events[eid];
+            avChanges.push({
+              type: "event_status", eventId: eid, before: "at_risk", after: "invalidated",
+              reason: (evNow && evNow.reason) || "人物规避风险，事件不再按原著发生",
+              actorId: (av.matchedActors && av.matchedActors[0]) || ""
+            });
+          }
+          var r2 = wt.tick(state, { days: 0, rules: rules });
+          state = r2.state;
+          changes = changes.concat(avChanges, r2.changes || []);
+          if(state.log && state.log.length){
+            try{
+              state.log.push({ day: state.clock.day, changes: avChanges.concat(r2.changes || []) });
+              if(state.log.length > 50) state.log = state.log.slice(state.log.length - 50);
+            }catch(e){}
+          }
+          invalidation = { eventIds: av.invalidated.slice(), actors: (av.matchedActors || []).slice() };
+        }
+      }
+    }
+    st = RP_PLOTRUN.load(trav.plotrunId) || st;
+    st.worldTick = state;
+    try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    out.ok = true;
+    out.world = state;
+    out.changes = changes;
+    out.report = wt.reportState ? wt.reportState(state) : null;
+    out.mode = mode;
+    out.invalidation = invalidation;
+    return out;
+  }catch(e){
+    out.error = String(e && e.message || e);
+    return out;
+  }
+}
+/* 写入知识账（只写指定 actor，不广播）并触发一次世界 tick/保存。 */
+function addPlotKnowledge(travRef, entries, opts){
+  var out = { ok:false, added:0, updated:0, rejected:0, applied:0, world:null, changes:[], report:null, error:"" };
+  try{
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId){ out.error = "not_plotline"; return out; }
+    var wt = _wtApi();
+    if(!wt || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN){ out.error = "unavailable"; return out; }
+    var o = opts || {};
+    var world = syncWorldTick(trav);
+    if(!world){ out.error = "no_state"; return out; }
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st){ out.error = "no_state"; return out; }
+    world = wt.ensureWorld(st.worldTick || world);
+    var list = Array.isArray(entries) ? entries : (entries ? [entries] : []);
+    var added = 0, updated = 0, rejected = 0;
+    for(var i = 0; i < list.length && i < 50; i++){
+      var ent = list[i];
+      if(!ent || typeof ent !== "object"){ rejected++; continue; }
+      var actorId = String(ent.actorId == null ? "" : ent.actorId).trim();
+      var text = String(ent.text == null ? "" : ent.text).trim();
+      var factId = String(ent.factId || ent.id || "").trim();
+      if(!actorId || (!text && !factId)){ rejected++; continue; }
+      var fact = {
+        id: factId || undefined,
+        text: text || factId,
+        tags: Array.isArray(ent.tags) ? ent.tags.slice(0, 20) : [],
+        source: ent.source || "traveler"
+      };
+      var ar = wt.addKnowledge(world, actorId, fact, {
+        tags: fact.tags, source: fact.source, day: world.clock.day
+      });
+      if(!ar || !ar.ok){ rejected++; continue; }
+      world = ar.state;
+      if(ar.added) added++;
+      else if(ar.updated) updated++;
+    }
+    var changed = added + updated;
+    st = RP_PLOTRUN.load(trav.plotrunId) || st;
+    st.worldTick = world;
+    var tickRes = null;
+    if(changed > 0 || o.forceTick || o.avoidText){
+      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+      var avoidParts = [];
+      if(typeof o.reply === "string") avoidParts.push(o.reply);
+      if(typeof o.playerText === "string") avoidParts.push(o.playerText);
+      if(typeof o.text === "string") avoidParts.push(o.text);
+      var tickOpts = {};
+      Object.keys(o).forEach(function(k){ tickOpts[k] = o[k]; });
+      tickOpts.days = (o.days === undefined || o.days === null) ? 0 : o.days;
+      tickOpts.avoidText = o.avoidText || avoidParts.join("\n");
+      tickRes = runWorldTick(trav, tickOpts);
+      if(tickRes && tickRes.ok){ world = tickRes.world; }
+    }
+    out.ok = true;
+    out.added = added;
+    out.updated = updated;
+    out.rejected = rejected;
+    out.applied = changed;
+    out.world = world;
+    out.changes = (tickRes && tickRes.changes) || [];
+    out.report = (tickRes && tickRes.report) || (wt.reportState ? wt.reportState(world) : null);
+    out.tick = tickRes;
+    return out;
+  }catch(e){
+    out.error = String(e && e.message || e);
+    return out;
+  }
+}
+function advanceWorldTick(travRef, days, opts){
+  var o = {};
+  if(opts && typeof opts === "object"){ Object.keys(opts).forEach(function(k){ o[k] = opts[k]; }); }
+  var d = Number(days);
+  if(!isFinite(d) || d < 0) d = 1;
+  o.days = Math.floor(d);
+  return runWorldTick(travRef, o);
+}
+/* 从分支失效同步到 worldTick：把 branch invalidated/断点关联事件标 invalidated 并传播。 */
+function _syncWorldInvalidatedFromBranch(st){
+  try{
+    var wt = _wtApi();
+    if(!wt || !st) return;
+    var b = st.branch;
+    if(!b) return;
+    var ensured = _ensureWorldInState(st);
+    if(!ensured || !ensured.world) return;
+    var world = ensured.world;
+    var ids = [];
+    function addId(id){
+      id = String(id == null ? "" : id).trim();
+      if(id && ids.indexOf(id) < 0) ids.push(id);
+    }
+    if(Array.isArray(b.invalidatedEventIds)) b.invalidatedEventIds.forEach(addId);
+    var anchors = Array.isArray(b.brokenAnchors) ? b.brokenAnchors : [];
+    for(var a = 0; a < anchors.length; a++){
+      var an = anchors[a] || {};
+      if(an.kind === "event_prevented" || an.kind === "object_destroyed" || an.kind === "anchor_broken"){
+        addId(an.refId);
+      }
+      if(Array.isArray(an.eventIds)) an.eventIds.forEach(addId);
+    }
+    var changed = false;
+    for(var i = 0; i < ids.length; i++){
+      var ev = world.events && world.events[ids[i]];
+      if(!ev) continue;
+      if(ev.status === "invalidated" || ev.status === "replaced") continue;
+      ev.status = "invalidated";
+      ev.reason = "分支断点导致原著事件失效";
+      changed = true;
+    }
+    if(changed || ensured.changed){
+      var mode = (b.mode === "canon") ? "canon" : "rewrite";
+      var rules = mode === "canon" ? [] : (wt.defaultRules ? wt.defaultRules(world, {}) : []);
+      var tick = wt.tick(world, { days: 0, rules: rules });
+      st.worldTick = tick.state;
+    } else {
+      st.worldTick = world;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
 /* 取原著事件数组（directorDefinitions[0].events 优先，兼容旧卡 nodes） */
 function plotEventsFor(x){
   var runId = "";
@@ -371,6 +769,151 @@ function branchPromptFor(trav){
     "示例（本轮无关键改写）：<!-- <plbranch>{\"breaks\":[]}</plbranch> -->";
   return p + "\n" + perspective + contract;
 }
+/* 主模型 prompt 末尾隐藏块契约：人物知识标注。给出当前节点 actor id 候选；无学习也给空块。 */
+function plotKnowPromptFor(trav){
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return "";
+  if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return "";
+  var info = null, st = null;
+  try{ st = RP_PLOTRUN.load(trav.plotrunId); info = currentPlotNodeFor(st); }catch(e){ info = null; }
+  var nodeId = (info && info.id) ? pbPromptSafe(info.id, 80) : "当前节点id";
+  var nodeTitle = (info && info.title) ? pbPromptSafe(info.title, 80) : "当前节点标题";
+  var actors = (info && info.actors) || [];
+  var actorRef = actors.length ? pbPromptSafe(actors[0].id, 80) : "actor-xxx";
+  var actorList = actors.slice(0, 8).map(function(a){
+    return pbPromptSafe(a.name, 40) + "(" + pbPromptSafe(a.id, 80) + ")";
+  }).join("、") || "（暂无；可用角色 actor id）";
+  var exLearn = { learn: [{ actorId: actorRef, factId: "k-xxx", text: "重要新信息", tags: ["hazard", "place:yiling"], source: "traveler" }] };
+  var exEmpty = { learn: [] };
+  return "\n【人物知识标注·强制契约】当本轮有人物获得重要新信息（旅人告知/目击/传闻）时，必须在正文之后另起一行输出恰好一个隐藏块 " +
+    "<!-- <plknow>" + JSON.stringify(exLearn) + "</plknow> -->；" +
+    "若本轮没有任何人物获得新信息，也必须输出 <!-- <plknow>" + JSON.stringify(exEmpty) + "</plknow> -->；正文不得解释、提及或复述该隐藏块。\n" +
+    "当前节点：" + nodeId + "「" + nodeTitle + "」；actorId 候选（只能写实际获得信息的那个角色，禁止全员广播）：" + actorList + "。\n" +
+    "learn 每条字段：actorId、factId（可省，如 k-yiling-tiger）、text（简短事实）、tags（字符串数组，如 hazard、place:yiling、yiling_tiger）、" +
+    "source（traveler=旅人告知 / witness=目击 / rumor=传闻 / investigation=推查）。只写获得信息者本人，不要写进旅人知识账。";
+}
+/* 解析/剥离隐藏知识块：<!-- <plknow>{"learn":[...]}</plknow> --> 或裸 <plknow>...</plknow>。
+ * 无块时原样返回；坏 JSON/坏项丢弃不抛；返回白名单清洗后的 learn 数组。 */
+function plKnowCleanText(v, max){
+  var s = String(v == null ? "" : v);
+  s = s.replace(/<\s*script\b[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, " ")
+       .replace(/<\s*style\b[^>]*>[\s\S]*?<\s*\/\s*style\s*>/gi, " ")
+       .replace(/<[^>]*>/g, " ")
+       .replace(/[<>]/g, "")
+       .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+       .replace(/\s+/g, " ").trim();
+  if(max > 0 && s.length > max) s = s.slice(0, max - 1) + "…";
+  return s;
+}
+function plKnowSafeId(v){
+  var s = String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/\s+/g, "").trim();
+  if(s.length > 120) s = s.slice(0, 120);
+  if(!s || s === "__proto__" || s === "constructor" || s === "prototype") return "";
+  if(/[<>"']/.test(s)) return "";
+  return s;
+}
+function extractPlotKnowBlock(text){
+  var src = (text == null) ? "" : String(text);
+  var found = false, learn = [], errors = [];
+  var re = /<!--\s*<plknow>([\s\S]*?)<\/plknow>\s*-->|<plknow>([\s\S]*?)<\/plknow>/gi;
+  var clean = src.replace(re, function(m, a, b){
+    found = true;
+    var body = (a != null ? a : (b != null ? b : ""));
+    var obj = null;
+    try{ obj = JSON.parse(body); }catch(e){ errors.push("bad json"); return ""; }
+    var raw = null;
+    if(Array.isArray(obj)) raw = obj;
+    else if(obj && typeof obj === "object" && Array.isArray(obj.learn)) raw = obj.learn;
+    else if(obj && typeof obj === "object" && obj.learn && typeof obj.learn === "object") raw = [obj.learn];
+    else errors.push("bad shape");
+    if(raw){
+      for(var i = 0; i < raw.length && i < 40 && learn.length < 20; i++){
+        var item = raw[i];
+        if(!item || typeof item !== "object" || Array.isArray(item)) continue;
+        var actorId = plKnowSafeId(item.actorId);
+        var text = plKnowCleanText(item.text, 300);
+        if(!actorId || !text) continue;
+        var factId = plKnowSafeId(item.factId || item.id);
+        var tags = [], seenTags = Object.create(null);
+        if(Array.isArray(item.tags)){
+          for(var t = 0; t < item.tags.length && t < 20; t++){
+            var tg = plKnowCleanText(item.tags[t], 60);
+            if(!tg || seenTags[tg]) continue;
+            seenTags[tg] = 1;
+            tags.push(tg);
+          }
+        }
+        var source = plKnowCleanText(item.source || "traveler", 40) || "traveler";
+        if(["witness", "traveler", "rumor", "investigation"].indexOf(source) < 0) source = "traveler";
+        learn.push({ actorId: actorId, factId: factId, text: text, tags: tags, source: source });
+      }
+    }
+    return "";
+  });
+  if(found){
+    clean = clean.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+  } else {
+    clean = src;
+  }
+  return {found: found, clean: clean, text: clean, learn: learn, errors: errors};
+}
+/* 回复落盘统一入口用：解析/剥离 plknow，写入知识账（只写被告知者）+ tick + 保存。
+ * 即使没有 plknow 块，只要世界状态已存在且本轮文本含明确规避语，也按世界规则评估。 */
+function applyPlotKnowReply(replyText, travRef, opts){
+  var raw = (replyText == null) ? "" : String(replyText);
+  var ex = extractPlotKnowBlock(raw);
+  var out = { found: ex.found, text: ex.clean, learn: ex.learn, errors: ex.errors,
+    applied: 0, added: 0, updated: 0, rejected: 0, world: null, changes: [], report: null,
+    invalidation: null, ticked: false };
+  try{
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return out;
+    var wt = _wtApi();
+    if(!wt || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return out;
+    var o = opts || {};
+    var avoidParts = [];
+    if(typeof o.reply === "string") avoidParts.push(o.reply);
+    if(typeof o.playerText === "string") avoidParts.push(o.playerText);
+    if(typeof o.text === "string") avoidParts.push(o.text);
+    var avoidText = o.avoidText || avoidParts.join("\n");
+    if(ex.learn.length){
+      var res = addPlotKnowledge(trav, ex.learn, {
+        reply: o.reply, playerText: o.playerText, text: o.text, avoidText: avoidText,
+        days: 0, forceTick: false
+      });
+      out.applied = res.applied || 0;
+      out.added = res.added || 0;
+      out.updated = res.updated || 0;
+      out.rejected = res.rejected || 0;
+      out.world = res.world || null;
+      out.changes = res.changes || [];
+      out.report = res.report || null;
+      out.invalidation = (res.tick && res.tick.invalidation) || null;
+      out.ticked = true;
+      out.ok = !!res.ok;
+      out.tick = res.tick || null;
+      out.mode = (res.tick && res.tick.mode) || "";
+      if(res.error) out.error = res.error;
+      return out;
+    }
+    /* 无新知识：只在世界已初始化且本轮有规避文本时评估（不凭空初始化世界） */
+    if(avoidText){
+      var existing = worldTickFor(trav);
+      if(existing){
+        var tickRes = runWorldTick(trav, { days: 0, avoidText: avoidText, forceTick: false });
+        if(tickRes && tickRes.ok){
+          out.world = tickRes.world;
+          out.changes = tickRes.changes || [];
+          out.report = tickRes.report || null;
+          out.invalidation = tickRes.invalidation || null;
+          out.ticked = true;
+          out.ok = true;
+        }
+      }
+    }
+    return out;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return out; }
+}
+
 /* 解析/剥离隐藏断点块：<!-- <plbranch>{...}</plbranch> --> 或裸 <plbranch>...</plbranch>
  * 无块时 text 原样返回（零变化）；坏 JSON/未知字段丢弃不抛。 */
 function extractPlotBranchBlock(text){
@@ -442,7 +985,10 @@ function recordBranchBreak(travRef, payload){
       var events = plotEventsFor(cur);
       cur = RP_PLOTBRANCH.propagateInvalidation(cur, events);
       st.branch = cur.branch;
+      /* P1-g：断点同步到世界状态（事件 invalidated + 传播）；模块缺失时零变化。 */
+      try{ _syncWorldInvalidatedFromBranch(st); }catch(e){}
       try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+      cur = st;
     } else if(!errs.length){
       errs.push("没有可记录的断点");
     }
@@ -541,20 +1087,40 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       done();
       var parsed = RP_PLOTBRANCH.parseBreakJudgeReply(raw);
       var breaks = (parsed && Array.isArray(parsed.breaks)) ? parsed.breaks : [];
-      if(!breaks.length){ baseOut.auto = "judge_empty"; return baseOut; }
+      var learn = (parsed && Array.isArray(parsed.learn)) ? parsed.learn : [];
+      if(!breaks.length && !learn.length){ baseOut.auto = "judge_empty"; return baseOut; }
       var payload = [];
       for(var i = 0; i < breaks.length && i < 8; i++){
         var b = breaks[i];
         payload.push({ kind: b.kind, refId: b.refId, label: b.label || "",
           nodeId: (node && node.id) || "", eventIds: Array.isArray(b.eventIds) ? b.eventIds : [] });
       }
-      var rec = recordBranchBreak(travRef, payload);
+      var rec = payload.length ? recordBranchBreak(travRef, payload)
+        : { ok:true, recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false };
       var out = { ok:!!rec.ok, found:false, auto:"judge", breaks:payload,
         recorded:rec.recorded || 0, duplicates:rec.duplicates || 0, errors:rec.errors || [],
         state:rec.state || null, branch:rec.branch || null,
-        branchBecameActive:!!rec.branchBecameActive };
+        branchBecameActive:!!rec.branchBecameActive,
+        learn: learn, learnApplied: 0, learnAdded: 0, learnUpdated: 0, world: null, worldTickChanged: false };
       if(rec.reason) out.reason = rec.reason;
       if(rec.message) out.message = rec.message;
+      /* 轻判定 learn：只写被告知者 actor，写后 tick + 保存；不再次调用判定（防循环）。 */
+      if(learn.length){
+        try{
+          var kres = addPlotKnowledge(travRef, learn, {
+            reply: replyText || "", playerText: playerText || ""
+          });
+          if(kres && kres.ok){
+            out.learnApplied = kres.applied || 0;
+            out.learnAdded = kres.added || 0;
+            out.learnUpdated = kres.updated || 0;
+            out.world = kres.world || null;
+            out.worldReport = kres.report || null;
+            out.worldTickChanged = !!(kres.applied || (kres.changes && kres.changes.length));
+            out.changes = kres.changes || [];
+          }
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
       try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(out); }
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return out;
@@ -581,6 +1147,12 @@ function _pbApplyRecord(out, rec){
 }
 function applyPlotBranchReply(replyText, travRef, opts){
   var rawIn = (replyText == null ? "" : String(replyText));
+  try{
+    if(typeof extractPlotKnowBlock === "function"){
+      var _pkPre = extractPlotKnowBlock(rawIn);
+      if(_pkPre && _pkPre.found) rawIn = _pkPre.clean;
+    }
+  }catch(e){}
   var ex = extractPlotBranchBlock(rawIn);
   if(!ex.found){
     var noOut = { ok:true, found:false, text:rawIn, breaks:[],
@@ -1340,6 +1912,10 @@ if(extra) post += "\n\n" + extra;
 return post;
 }
 var branchTxt = branchPromptFor(trav);
+try{
+  var __knowTxt = plotKnowPromptFor(trav);
+  if(__knowTxt) branchTxt = (branchTxt ? branchTxt + "\n" : "") + __knowTxt;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 if(stP){
 /* ---- ST 预设组装 ---- */
@@ -1585,5 +2161,10 @@ branchPromptFor: branchPromptFor, extractPlotBranchBlock: extractPlotBranchBlock
 recordBranchBreak: recordBranchBreak, applyPlotBranchReply: applyPlotBranchReply,
 plotBranchNoticeText: plotBranchNoticeText, plotPerspectiveRule: plotPerspectiveRule,
 currentPlotNodeFor: currentPlotNodeFor,
+/* P1-g 世界推进接线 */
+syncWorldTick: syncWorldTick, worldTickFor: worldTickFor, worldEventsForPlot: worldEventsForPlot,
+plotKnowPromptFor: plotKnowPromptFor, extractPlotKnowBlock: extractPlotKnowBlock,
+applyPlotKnowReply: applyPlotKnowReply, addPlotKnowledge: addPlotKnowledge,
+runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTickRules: defaultWorldTickRules,
 };
 })();

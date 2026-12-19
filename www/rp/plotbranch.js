@@ -571,8 +571,19 @@ function buildRippleBrief(state, events, opts){
     var st = ensureState(state);
     var b = st.branch;
     var inv = b.invalidatedEventIds.slice();
+    /* P1-g：合并 worldTick 里被世界规则判 invalidated 的事件（去重），不要求分支已激活。 */
+    try{
+      var wt = ownGet(st, "worldTick");
+      if(isObj(wt) && isObj(wt.events)){
+        var wtKeys = Object.keys(wt.events).sort();
+        for(var wi = 0; wi < wtKeys.length && wi < 5000; wi++){
+          var wev = wt.events[wtKeys[wi]];
+          if(wev && wev.status === "invalidated" && inv.indexOf(wev.id) < 0) inv.push(wev.id);
+        }
+      }
+    }catch(e){}
     var total = inv.length;
-    var active = b.active === true || b.state === "branch" || b.brokenAnchors.length > 0;
+    var active = b.active === true || b.state === "branch" || b.brokenAnchors.length > 0 || inv.length > 0;
     if(!active) return {active:false, cues:[], totalInvalidated:0, note:""};
     var limit = MAX_RIPPLE_CUES;
     if(isObj(opts)){
@@ -1026,7 +1037,9 @@ function buildBreakJudgeMessages(input){
       "kind 只允许 event_prevented（关键事件被阻止/替代）、actor_dead（关键角色死亡）、actor_missing（关键角色失踪）、object_destroyed（关键物被毁）、anchor_broken（其他关键锚断裂）。",
       "event_prevented 的 refId 用当前节点 id；actor_dead/actor_missing 的 refId 用 actor id（不是角色名）；object_destroyed 可用事件/物体 id。eventIds 填相关事件 id，通常包含当前节点 id。",
       '只输出一个纯 JSON 对象，不要解释、不要 Markdown 围栏、不要 HTML：{"breaks":[{"kind":"event_prevented|actor_dead|actor_missing|object_destroyed|anchor_broken","refId":"...","label":"...","eventIds":["..."]}]}',
-      "字段白名单：顶层只允许 breaks；每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。"
+      "字段白名单：顶层只允许 breaks；每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。",
+      "扩展（人物知识）：本轮若明确有人物从旅人告知/目击/传闻获得重要新信息，可在同一顶层对象额外包含 learn 数组：{\"breaks\":[...],\"learn\":[{\"actorId\":\"...\",\"factId\":\"...\",\"text\":\"...\",\"tags\":[\"...\"],\"source\":\"traveler\"}]}；没有新知识可省略或输出 learn:[]。",
+      "learn 每条只允许 actorId、factId、text、tags、source；actorId 必须是下方当前节点相关演员里实际获得信息的角色（只写被告知者，不写全员）；text 为简短事实；tags 为字符串数组（如 hazard、place:yiling）；source 只允许 traveler/witness/rumor/investigation；不得输出 HTML/尖括号。"
     ].join("\n");
     var lines = [
       "【当前原著节点】",
@@ -1049,11 +1062,13 @@ function buildBreakJudgeMessages(input){
         label: safeLabel(actors[0].name + "死亡", MAX_JUDGE_LABEL),
         eventIds: []
       }));
+      lines.push("learn 可用 actorId 候选（只写实际获得信息的角色）: " + actorLines);
+      lines.push("learn 示例: " + JSON.stringify({ actorId: actors[0].id, factId: "k-info-1", text: "重要新信息", tags: ["hazard"], source: "traveler" }));
     }
     if(evLines.length) lines.push("【可用事件 id】\n" + evLines.join("\n"));
     lines.push("【玩家本轮/近期行动】\n" + (playerText || "（未提供）"));
     lines.push("【本轮正文回复】\n" + (reply || "（未提供）"));
-    lines.push('请只输出 JSON；若没有明确关键改写或不确定，输出 {"breaks":[]}。');
+    lines.push('请只输出 JSON；若没有明确关键改写或不确定，breaks 输出 []；若没有人物新知识，learn 输出 []。形如 {"breaks":[],"learn":[]}。');
     var user = lines.join("\n");
     var msgs = [
       { role: "system", content: system },
@@ -1076,35 +1091,74 @@ function buildBreakJudgeMessages(input){
 }
 
 /* 严格解析轻判定回复：只接受纯 JSON 对象，白名单字段、去重、截断、防原型污染。
- * 任何坏输入（非字符串/坏 JSON/HTML/非对象）返回 {breaks:[]}，不抛异常。 */
+ * 同时解析可选的 learn（人物新知识）并逐条校验；非法 learn 项丢弃，不抛异常。
+ * 任何坏输入（非字符串/坏 JSON/HTML/非对象）返回 {breaks:[],learn:[]}。 */
+var MAX_JUDGE_LEARN = 8;
+var LEARN_SOURCES = { witness: 1, traveler: 1, rumor: 1, investigation: 1 };
+function safeLearnTags(v){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  for(var i = 0; i < v.length && i < 20; i++){
+    var s = safeRippleText(v[i], 60);
+    if(!s || seen[s]) continue;
+    seen[s] = 1;
+    out.push(s);
+  }
+  return out;
+}
+function parseJudgeLearn(raw){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(raw)) return out;
+  for(var i = 0; i < raw.length && i < 40 && out.length < MAX_JUDGE_LEARN; i++){
+    var item = raw[i];
+    if(!isObj(item)) continue;
+    var actorId = safeJudgeId(ownGet(item, "actorId"));
+    if(!actorId) continue;
+    var text = safeRippleText(ownGet(item, "text"), 300);
+    if(!text) continue;
+    var factId = safeJudgeId(ownGet(item, "factId"));
+    var tags = safeLearnTags(ownGet(item, "tags"));
+    var rawSource = cleanStr(ownGet(item, "source"));
+    var source = rawSource || "traveler";
+    if(!LEARN_SOURCES[source]) continue;
+    if(/[<>]/.test(text) || /[<>]/.test(actorId) || (factId && /[<>]/.test(factId))) continue;
+    var key = actorId + "\u0000" + (factId || text);
+    if(seen[key]) continue;
+    seen[key] = 1;
+    out.push({ actorId: actorId, factId: factId, text: text, tags: tags, source: source });
+  }
+  return out;
+}
 function parseBreakJudgeReply(raw){
   try{
-    if(typeof raw !== "string") return { breaks: [] };
+    if(typeof raw !== "string") return { breaks: [], learn: [] };
     var s = raw.trim();
-    if(!s) return { breaks: [] };
+    if(!s) return { breaks: [], learn: [] };
     var obj = JSON.parse(s);
-    if(!isObj(obj)) return { breaks: [] };
-    var rawBreaks = ownGet(obj, "breaks");
-    if(!Array.isArray(rawBreaks)) return { breaks: [] };
+    if(!isObj(obj)) return { breaks: [], learn: [] };
     var out = [], seen = Object.create(null);
-    var lim = Math.min(rawBreaks.length, 40);
-    for(var i = 0; i < lim && out.length < MAX_JUDGE_BREAKS; i++){
-      var item = rawBreaks[i];
-      if(!isObj(item)) continue;
-      var kind = cleanStr(ownGet(item, "kind"));
-      if(BREAK_KINDS.indexOf(kind) < 0) continue;
-      var refId = safeJudgeId(ownGet(item, "refId"));
-      if(!refId) continue;
-      var key = kind + "\u0000" + refId;
-      if(seen[key]) continue;
-      seen[key] = 1;
-      var label = safeLabel(ownGet(item, "label"), MAX_JUDGE_LABEL);
-      var eventIds = safeJudgeIds(ownGet(item, "eventIds"), MAX_JUDGE_EVENT_IDS);
-      out.push({ kind: kind, refId: refId, label: label, eventIds: eventIds });
+    var rawBreaks = ownGet(obj, "breaks");
+    if(Array.isArray(rawBreaks)){
+      var lim = Math.min(rawBreaks.length, 40);
+      for(var i = 0; i < lim && out.length < MAX_JUDGE_BREAKS; i++){
+        var item = rawBreaks[i];
+        if(!isObj(item)) continue;
+        var kind = cleanStr(ownGet(item, "kind"));
+        if(BREAK_KINDS.indexOf(kind) < 0) continue;
+        var refId = safeJudgeId(ownGet(item, "refId"));
+        if(!refId) continue;
+        var key = kind + "\u0000" + refId;
+        if(seen[key]) continue;
+        seen[key] = 1;
+        var label = safeLabel(ownGet(item, "label"), MAX_JUDGE_LABEL);
+        var eventIds = safeJudgeIds(ownGet(item, "eventIds"), MAX_JUDGE_EVENT_IDS);
+        out.push({ kind: kind, refId: refId, label: label, eventIds: eventIds });
+      }
     }
-    return { breaks: out };
+    var learn = parseJudgeLearn(ownGet(obj, "learn"));
+    return { breaks: out, learn: learn };
   }catch(e){
-    return { breaks: [] };
+    return { breaks: [], learn: [] };
   }
 }
 
