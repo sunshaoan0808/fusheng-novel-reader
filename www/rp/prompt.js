@@ -817,6 +817,40 @@ function _linesScopeFor(card, ctx){
     return RP_LINES.scopeKey(rid, nm);
   }catch(e){ return ""; }
 }
+/* 点 · 每日日程（RP_POINTS）与变量仓/事件线同 scope 口径：优先把 RP_VARS.scopeFor
+ * 的 vars 前缀换成 points 前缀；否则按 CHAT.runId/name 或 ctx/card 生成
+ * RP_POINTS.scopeKey(runId, name)。无数据时 load 返回空日程、promptInjection 为空串。 */
+function _pointsScopeFor(card, ctx){
+  try{
+    if(typeof RP_POINTS === "undefined" || !RP_POINTS ||
+       typeof RP_POINTS.scopeKey !== "function") return "";
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function"){
+        var vs = String(RP_VARS.scopeFor(card, ctx) || "");
+        var vm = vs.match(/^nd_rp_vars_v1::(.*)$/);
+        if(vm){
+          var rest = vm[1], sep = rest.indexOf("::");
+          if(sep >= 0) return RP_POINTS.scopeKey(rest.slice(0, sep), rest.slice(sep + 2));
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{
+      if(typeof CHAT !== "undefined" && CHAT){
+        if(CHAT.mode === "group" && Array.isArray(CHAT.members))
+          return RP_POINTS.scopeKey("group", CHAT.members.slice().sort().join("+"));
+        if(CHAT.mode === "traverse")
+          return RP_POINTS.scopeKey(CHAT.travId || "", CHAT.name || "");
+        if(CHAT.runId || CHAT.name)
+          return RP_POINTS.scopeKey(CHAT.runId || "imported", CHAT.name || "");
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var rid = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    if(!rid) rid = "imported";
+    var nm = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) ||
+      (card && card.name) || "";
+    return RP_POINTS.scopeKey(rid, nm);
+  }catch(e){ return ""; }
+}
 /* GM 调度台（RP_EVENTS）与暗线池（RP_DARKLINES）和变量仓/事件线同 scope 口径：
  * 优先把 RP_VARS.scopeFor 的 vars 前缀换成各自模块前缀；否则按 CHAT.runId/name
  * 或 ctx/card 生成 scopeKey(runId, name)。 */
@@ -1371,6 +1405,22 @@ function buildMessages(card, ctx, budget){
       if(__pcCfg && __pcCfg.enabled === true){
         var __pcPrompt = String(__PC.buildPrompt() || "").trim();
         if(__pcPrompt) __pcommentsText = __pcPrompt + "\n【强制】正文最后一字之后必须立即输出 <!-- <rppc-data>{\"items\":[...]}</rppc-data> -->；不得省略，不得只写文字评论。";
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 点 · 每日日程（RP_POINTS）：按当前 chat scope 读取；无内容时为空串、不产生段，
+   * 不改变旧 prompt 的任何字节。有内容时由 promptInjection 生成摘要压尾注入。 */
+  var __pointsText = "";
+  try{
+    if(typeof RP_POINTS !== "undefined" && RP_POINTS &&
+       typeof RP_POINTS.load === "function" &&
+       typeof RP_POINTS.promptInjection === "function" &&
+       typeof RP_POINTS.scopeKey === "function"){
+      var __ptscope = _pointsScopeFor(card, ctx);
+      if(__ptscope){
+        var __ptstate = RP_POINTS.load(__ptscope);
+        var __ptinj = String(RP_POINTS.promptInjection(__ptstate) || "").trim();
+        if(__ptinj) __pointsText = __ptinj;
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2005,6 +2055,13 @@ function buildMessages(card, ctx, budget){
     __adultAppended = true;
     try{ segTokens.adult = estTokens(__adultText); }catch(e){}
   }
+  /* 点 · 每日日程：独立 system 段压尾；无数据时不追加消息、不改预览。 */
+  var __pointsAppended = false;
+  if(__pointsText){
+    messages.push({role: "system", content: __pointsText});
+    __pointsAppended = true;
+    try{ segTokens.points = estTokens(__pointsText); }catch(e){}
+  }
 
   return {
     messages: messages,
@@ -2017,7 +2074,8 @@ function buildMessages(card, ctx, budget){
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
-      (__adultAppended ? "\n\n" + __adultText : ""),
+      (__adultAppended ? "\n\n" + __adultText : "") +
+      (__pointsAppended ? "\n\n" + __pointsText : ""),
   };
 }
 
@@ -2032,6 +2090,7 @@ return {
   quickTextsFor: quickTextsFor, consumeQuickOnce: consumeQuickOnce,
   buildQuickBlock: buildQuickBlock,
   _linesScopeFor: _linesScopeFor,
+  _pointsScopeFor: _pointsScopeFor,
   _eventsScopeFor: _eventsScopeFor, _darkScopeFor: _darkScopeFor,
   normalizeCfg: normalizeCfg, normalizeSelfcheckCfg: normalizeCfg,
   loadSelfcheckCfg: loadSelfcheckCfg, saveSelfcheckCfg: saveSelfcheckCfg,
