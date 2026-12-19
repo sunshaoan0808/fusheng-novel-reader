@@ -98,8 +98,8 @@ t("app_study 全文件不写 saveHist/getHist", !/saveHist|getHist/.test(study))
 
 /* ================= 3. 脚本/安全基线 ================= */
 const scripts = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203。 */
-t("index 静态脚本数仍 <= 203 且无远程脚本", scripts.length <= 203 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)), "当前 " + scripts.length);
+/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 204。 */
+t("index 静态脚本数仍 <= 204 且无远程脚本", scripts.length <= 204 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)), "当前 " + scripts.length);
 t("index 不含新增远程脚本标签", !/<script[^>]+src=["']https?:\/\//i.test(index));
 t("xss 基线未增长", xssBaseline.P1.totalExpr <= 989 && xssBaseline.P1.risky <= 277 && xssBaseline.P1.noJq === undefined && xssBaseline.P2.noJq <= 8);
 
