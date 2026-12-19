@@ -2310,16 +2310,65 @@ function pointsPanelNode(tag, cls, text){
 function pointsPanelHTML(){
   return `<h2 class="sec">🗓 点 · 每日日程</h2><div class="card" id="pointsPanel">`
     + `<div class="meta" id="pointsSummary">每日日程：0 天 · 0 点 · 成人票 0 · 锁定 0</div>`
+    + `<div class="field" style="margin-top:6px"><label>当前天</label>`
+    + `<select id="pointsCurrentDay" autocomplete="off"></select></div>`
     + `<div id="pointsList"></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="pointsGen" type="button">AI 生成点日程</button>`
+    + `<button class="btn ghost" id="pointsAdvance" type="button">⌛ 跨天推进</button>`
     + `</div>`
-    + `<div class="hint" id="pointsMsg">8 天日程按聊保存在本地；「AI 生成点日程」会直接解析并保存生成结果（已锁定的天保留原安排）；每天可锁定/解锁。仅成年人且双方自愿，不生成露骨内容。</div></div>`;
+    + `<div class="hint" id="pointsMsg">8 天日程按聊保存在本地；「AI 生成点日程」会直接解析并保存生成结果（已锁定的天保留原安排）；每天可手动编辑天气/温度与各时段标题/正文/类型，锁定天禁止编辑（需先解锁）；可切换当前天或跨天推进。仅成年人且双方自愿，不生成露骨内容。</div></div>`;
 }
 function pointsPanelMsg(msg){
   if(typeof document === "undefined") return;
   const el = document.getElementById("pointsMsg");
   if(el) el.textContent = String(msg == null ? "" : msg);
+}
+function pointsPanelDayIndex(state){
+  try{
+    if(typeof RP_POINTS !== "undefined" && RP_POINTS &&
+       typeof RP_POINTS.currentDay === "function") return RP_POINTS.currentDay(state);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let idx = state && state.currentIndex != null ? parseInt(state.currentIndex, 10) : 0;
+  if(!isFinite(idx) || idx < 0) idx = 0;
+  const n = (state && Array.isArray(state.days)) ? state.days.length : 0;
+  if(n > 0 && idx >= n) idx = n - 1;
+  return idx;
+}
+function pointsPanelDayLabel(state, idx){
+  const days = (state && Array.isArray(state.days)) ? state.days : [];
+  const day = (idx >= 0 && idx < days.length) ? days[idx] : null;
+  const lab = day && day.label != null && String(day.label) ? String(day.label) : "";
+  return lab || ("第 " + String(idx + 1) + " 天");
+}
+function pointsPanelInput(tag, value, attrs, disabled){
+  const el = pointsPanelNode(tag, null, null);
+  if(!el) return null;
+  if(tag === "textarea"){
+    el.rows = 2;
+  }else if(tag === "select"){
+    /* options 由调用方用 DOM option 追加 */
+  }else{
+    el.type = "text";
+    el.autocomplete = "off";
+  }
+  if(value != null) el.value = String(value);
+  if(attrs){
+    Object.keys(attrs).forEach(k=>{
+      if(attrs[k] != null) el.setAttribute(k, String(attrs[k]));
+    });
+  }
+  if(disabled) el.disabled = true;
+  return el;
+}
+function pointsPanelFindField(root, field, slot){
+  if(!root || typeof root.querySelector !== "function") return null;
+  let sel = '[data-points-field="' + String(field) + '"]';
+  if(slot){
+    if(slot !== "morning" && slot !== "afternoon" && slot !== "evening") return null;
+    sel += '[data-slot="' + String(slot) + '"]';
+  }
+  try{ return root.querySelector(sel); }catch(e){ return null; }
 }
 function pointsPanelRenderList(listEl, state){
   if(!listEl || typeof document === "undefined") return;
@@ -2332,19 +2381,53 @@ function pointsPanelRenderList(listEl, state){
   }
   const slotOrder = ["morning", "afternoon", "evening"];
   const slotLabels = { morning: "上午", afternoon: "下午", evening: "晚上" };
+  const kindOptions = [["main", "主线"], ["hidden", "暗线"], ["bond", "羁绊"]];
+  const curIdx = pointsPanelDayIndex(state);
   for(let i = 0; i < days.length; i++){
     const day = (days[i] && typeof days[i] === "object") ? days[i] : {};
-    const dayEl = pointsPanelNode("div", "card points-day");
-    dayEl.setAttribute("data-points-day", String(day.id == null ? "" : day.id));
+    const dayId = String(day.id == null ? "" : day.id);
+    const locked = !!day.locked;
+    const isCurrent = i === curIdx;
+    const dayEl = pointsPanelNode("div", "card points-day" + (isCurrent ? " points-day-current" : ""));
+    dayEl.setAttribute("data-points-day", dayId);
+    if(isCurrent){
+      dayEl.setAttribute("data-current", "1");
+      dayEl.style.borderColor = "var(--accent, #c8a96a)";
+    }
     const head = pointsPanelNode("div", "name");
     head.style.fontSize = "calc(14px * var(--fs))";
-    head.textContent = String(day.label == null ? "" : day.label) || ("第 " + String(i + 1) + " 天")
-      + (day.locked ? " · 已锁定" : "");
+    head.textContent = (String(day.label == null ? "" : day.label) || ("第 " + String(i + 1) + " 天"))
+      + (locked ? " · 已锁定" : "") + (isCurrent ? " · 当前天" : "");
     dayEl.appendChild(head);
     const weather = String(day.weather == null ? "" : day.weather);
     const temp = String(day.temp == null ? "" : day.temp);
     dayEl.appendChild(pointsPanelNode("div", "meta",
-      "天气：" + (weather || "—") + " · 温度：" + (temp || "—") + " · " + (day.locked ? "已锁定" : "未锁定")));
+      "天气：" + (weather || "—") + " · 温度：" + (temp || "—") + " · " + (locked ? "已锁定" : "未锁定")));
+    if(locked){
+      const lockHint = pointsPanelNode("div", "hint points-locked-hint",
+        "该天已锁定，禁止手动编辑；先点「解锁」后再修改。");
+      lockHint.setAttribute("data-points-locked", "1");
+      dayEl.appendChild(lockHint);
+    }
+    /* 天气/温度手动编辑：DOM input.value，安全填值不拼 HTML */
+    const wField = pointsPanelNode("div", "kvline points-day-edit");
+    const wInput = pointsPanelInput("input", weather, {
+      "data-points-field": "weather", "data-day-id": dayId,
+      maxlength: "40", placeholder: "天气（≤40字）"
+    }, locked);
+    const tInput = pointsPanelInput("input", temp, {
+      "data-points-field": "temp", "data-day-id": dayId,
+      maxlength: "40", placeholder: "温度（≤40字）"
+    }, locked);
+    const wSave = pointsPanelNode("button", "btn ghost", "保存天气");
+    wSave.type = "button";
+    wSave.setAttribute("data-points-act", "save-day");
+    wSave.setAttribute("data-day-id", dayId);
+    if(locked) wSave.disabled = true;
+    if(wInput) wField.appendChild(wInput);
+    if(tInput) wField.appendChild(tInput);
+    wField.appendChild(wSave);
+    dayEl.appendChild(wField);
     const points = Array.isArray(day.points) ? day.points : [];
     for(let s = 0; s < slotOrder.length; s++){
       const slot = slotOrder[s];
@@ -2360,22 +2443,72 @@ function pointsPanelRenderList(listEl, state){
       row.appendChild(pointsPanelNode("b", null,
         (slotLabels[slot] || slot) + " · " + kind +
         (adult ? (" · 成人票" + (ticketId ? " " + ticketId : "")) : "")));
-      row.appendChild(pointsPanelNode("div", null,
-        String(p.title == null ? "" : p.title) || "（未安排）"));
-      const body = String(p.text == null ? "" : p.text);
-      if(body) row.appendChild(pointsPanelNode("div", "hint", body));
+      const titleInput = pointsPanelInput("input", String(p.title == null ? "" : p.title), {
+        "data-points-field": "title", "data-day-id": dayId, "data-slot": slot,
+        maxlength: "80", placeholder: "时段标题（≤80字）"
+      }, locked);
+      const kindSel = pointsPanelInput("select", kind, {
+        "data-points-field": "kind", "data-day-id": dayId, "data-slot": slot
+      }, locked);
+      if(kindSel){
+        for(let k = 0; k < kindOptions.length; k++){
+          const opt = pointsPanelNode("option", null, kindOptions[k][1]);
+          if(opt){ opt.value = kindOptions[k][0]; kindSel.appendChild(opt); }
+        }
+        kindSel.value = kind;
+      }
+      const textInput = pointsPanelInput("textarea", String(p.text == null ? "" : p.text), {
+        "data-points-field": "text", "data-day-id": dayId, "data-slot": slot,
+        maxlength: "500", placeholder: "时段正文（≤500字）"
+      }, locked);
+      const pSave = pointsPanelNode("button", "btn ghost", "保存时段");
+      pSave.type = "button";
+      pSave.setAttribute("data-points-act", "save-point");
+      pSave.setAttribute("data-day-id", dayId);
+      pSave.setAttribute("data-slot", slot);
+      if(locked) pSave.disabled = true;
+      if(titleInput) row.appendChild(titleInput);
+      if(kindSel) row.appendChild(kindSel);
+      if(textInput) row.appendChild(textInput);
+      row.appendChild(pSave);
       dayEl.appendChild(row);
     }
     const btnRow = pointsPanelNode("div", "btnrow");
     btnRow.style.marginTop = "8px";
-    const btn = pointsPanelNode("button", "btn ghost", day.locked ? "解锁" : "锁定");
+    const btn = pointsPanelNode("button", "btn ghost", locked ? "解锁" : "锁定");
     btn.type = "button";
-    btn.setAttribute("data-points-act", day.locked ? "unlock" : "lock");
-    btn.setAttribute("data-day-id", String(day.id == null ? "" : day.id));
+    btn.setAttribute("data-points-act", locked ? "unlock" : "lock");
+    btn.setAttribute("data-day-id", dayId);
     btnRow.appendChild(btn);
     dayEl.appendChild(btnRow);
     listEl.appendChild(dayEl);
   }
+}
+function pointsPanelRenderCurrentSelect(state){
+  if(typeof document === "undefined") return;
+  const sel = document.getElementById("pointsCurrentDay");
+  if(!sel) return;
+  while(sel.firstChild) sel.removeChild(sel.firstChild);
+  const days = (state && Array.isArray(state.days)) ? state.days : [];
+  if(!days.length){
+    const opt = pointsPanelNode("option", null, "（暂无日程）");
+    if(opt){ opt.value = "0"; sel.appendChild(opt); }
+    sel.disabled = true;
+    return;
+  }
+  const curIdx = pointsPanelDayIndex(state);
+  for(let i = 0; i < days.length; i++){
+    const day = (days[i] && typeof days[i] === "object") ? days[i] : {};
+    const label = String(day.label == null ? "" : day.label) || ("第 " + String(i + 1) + " 天");
+    const opt = pointsPanelNode("option", null,
+      label + (day.locked ? " · 已锁定" : "") + (i === curIdx ? " · 当前天" : ""));
+    if(opt){
+      opt.value = String(i);
+      sel.appendChild(opt);
+    }
+  }
+  sel.disabled = false;
+  sel.value = String(curIdx);
 }
 function pointsPanelRefresh(runId, nm, card, scope){
   if(typeof document === "undefined") return null;
@@ -2387,7 +2520,19 @@ function pointsPanelRefresh(runId, nm, card, scope){
   try{ if(typeof RP_POINTS.summary === "function") sum = RP_POINTS.summary(state); }catch(e){ sum = null; }
   const sumEl = document.getElementById("pointsSummary");
   const listEl = document.getElementById("pointsList");
-  if(sumEl) sumEl.textContent = (sum && sum.text) ? sum.text : "每日日程：0 天 · 0 点 · 成人票 0 · 锁定 0";
+  if(sumEl){
+    let txt = (sum && sum.text) ? sum.text : "每日日程：0 天 · 0 点 · 成人票 0 · 锁定 0";
+    const days = (state && Array.isArray(state.days)) ? state.days : [];
+    if(days.length){
+      const idx = (sum && sum.currentIndex != null) ? sum.currentIndex : pointsPanelDayIndex(state);
+      const total = (sum && sum.days != null) ? sum.days : days.length;
+      txt += " · 当前天：" + pointsPanelDayLabel(state, idx) + "（第 " + String(idx + 1) + " / " + String(total) + " 天）";
+    }else{
+      txt += " · 当前天：—（第 0 / 0 天）";
+    }
+    sumEl.textContent = txt;
+  }
+  pointsPanelRenderCurrentSelect(state);
   if(listEl) pointsPanelRenderList(listEl, state);
   return state;
 }
@@ -2468,6 +2613,41 @@ function pointsPanelBind(runId, nm, card){
       }catch(e){ pointsPanelMsg("生成失败：" + String((e && e.message) || e || "未知错误")); }
     });
   }
+  const curSel = document.getElementById("pointsCurrentDay");
+  if(curSel && curSel.addEventListener){
+    curSel.addEventListener("change", ()=>{
+      const idx = parseInt(curSel.value, 10);
+      if(!isFinite(idx)) return;
+      const state = RP_POINTS.load(scope);
+      let next = state;
+      try{
+        if(typeof RP_POINTS.setCurrentDay === "function")
+          next = RP_POINTS.setCurrentDay(state, idx);
+        else
+          next = Object.assign({}, state || {}, {currentIndex: Math.max(0, idx)});
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); next = null; }
+      if(!next){ pointsPanelMsg("切换当前天失败：日程数据无效"); return; }
+      RP_POINTS.save(scope, next);
+      pointsPanelRefresh(runId, nm, card, scope);
+      const cur = pointsPanelDayIndex(next);
+      pointsPanelMsg("当前天已切换：" + pointsPanelDayLabel(next, cur));
+    });
+  }
+  const advBtn = document.getElementById("pointsAdvance");
+  if(advBtn && advBtn.addEventListener){
+    advBtn.addEventListener("click", ()=>{
+      const state = RP_POINTS.load(scope);
+      let next = null;
+      try{
+        if(typeof RP_POINTS.advanceDays === "function") next = RP_POINTS.advanceDays(state, 1);
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); next = null; }
+      if(!next){ pointsPanelMsg("跨天推进失败：日程数据无效"); return; }
+      RP_POINTS.save(scope, next);
+      pointsPanelRefresh(runId, nm, card, scope);
+      const cur = pointsPanelDayIndex(next);
+      pointsPanelMsg("已跨天推进 1 天，当前天：" + pointsPanelDayLabel(next, cur));
+    });
+  }
   const listEl = document.getElementById("pointsList");
   if(listEl && listEl.addEventListener){
     listEl.addEventListener("click", (ev)=>{
@@ -2476,8 +2656,61 @@ function pointsPanelBind(runId, nm, card){
       if(!btn) return;
       const act = String(btn.getAttribute("data-points-act") || "");
       const dayId = String(btn.getAttribute("data-day-id") || "");
-      if(!dayId || (act !== "lock" && act !== "unlock")) return;
+      if(!dayId) return;
       const state = RP_POINTS.load(scope);
+      const dayEl = (typeof btn.closest === "function") ? btn.closest(".points-day") : null;
+      if(act === "save-day"){
+        const day = (state && Array.isArray(state.days)) ? state.days.find(
+          d => d && String(d.id == null ? "" : d.id) === dayId) : null;
+        if(day && day.locked){
+          pointsPanelMsg("该天已锁定，请先解锁后再编辑：" + pointsPanelDayLabel(state, pointsPanelDayIndex(state)));
+          return;
+        }
+        const wEl = pointsPanelFindField(dayEl, "weather");
+        const tEl = pointsPanelFindField(dayEl, "temp");
+        const patch = {
+          weather: wEl ? String(wEl.value == null ? "" : wEl.value) : "",
+          temp: tEl ? String(tEl.value == null ? "" : tEl.value) : ""
+        };
+        let next = null;
+        try{
+          if(typeof RP_POINTS.editDay === "function") next = RP_POINTS.editDay(state, dayId, patch);
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); next = null; }
+        if(!next){ pointsPanelMsg("保存失败：该天已锁定或日程数据无效"); return; }
+        RP_POINTS.save(scope, next);
+        pointsPanelRefresh(runId, nm, card, scope);
+        pointsPanelMsg("已保存天气/温度：" + pointsPanelDayLabel(next, pointsPanelDayIndex(next)));
+        return;
+      }
+      if(act === "save-point"){
+        const slot = String(btn.getAttribute("data-slot") || "");
+        if(slot !== "morning" && slot !== "afternoon" && slot !== "evening") return;
+        const day = (state && Array.isArray(state.days)) ? state.days.find(
+          d => d && String(d.id == null ? "" : d.id) === dayId) : null;
+        if(day && day.locked){
+          pointsPanelMsg("该天已锁定，请先解锁后再编辑：" + pointsPanelDayLabel(state, pointsPanelDayIndex(state)));
+          return;
+        }
+        const titleEl = pointsPanelFindField(dayEl, "title", slot);
+        const kindEl = pointsPanelFindField(dayEl, "kind", slot);
+        const textEl = pointsPanelFindField(dayEl, "text", slot);
+        const patch = {
+          title: titleEl ? String(titleEl.value == null ? "" : titleEl.value) : "",
+          kind: kindEl ? String(kindEl.value == null ? "" : kindEl.value) : "main",
+          text: textEl ? String(textEl.value == null ? "" : textEl.value) : ""
+        };
+        let next = null;
+        try{
+          if(typeof RP_POINTS.editPoint === "function") next = RP_POINTS.editPoint(state, dayId, slot, patch);
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); next = null; }
+        if(!next){ pointsPanelMsg("保存失败：该天已锁定、时段非法或日程数据无效"); return; }
+        RP_POINTS.save(scope, next);
+        pointsPanelRefresh(runId, nm, card, scope);
+        pointsPanelMsg("已保存时段：" + pointsPanelDayLabel(next, pointsPanelDayIndex(next)) +
+          " · " + ({morning:"上午", afternoon:"下午", evening:"晚上"}[slot] || slot));
+        return;
+      }
+      if(act !== "lock" && act !== "unlock") return;
       let next = state;
       if(act === "lock" && typeof RP_POINTS.lockDay === "function")
         next = RP_POINTS.lockDay(state, dayId);
@@ -2734,6 +2967,7 @@ function linesPanelBind(runId, nm, card){
 }
 /* ============ 间 · 局外聊天（RP_SPACE 只读讨论台：读当前卡设定/世界书摘要，按聊存本地，不改正文/设定/世界书/历史） ============ */
 let SPACE_SENDING = false;
+let SPACE_DRAFT = null;
 function spaceScopeFor(card, runId, nm){
   const cname = (card && card.name) || nm || "";
   const rid = runId == null ? "imported" : runId;
@@ -2804,6 +3038,240 @@ function spacePanelMsg(msg){
   const el = document.getElementById("spaceMsg");
   if(el) el.textContent = msg || "";
 }
+function spaceDraftNode(tag, cls, text){
+  if(typeof document === "undefined") return null;
+  const el = document.createElement(tag);
+  if(cls) el.className = cls;
+  if(text != null) el.textContent = String(text);
+  return el;
+}
+function spaceDraftRender(draft, validation){
+  if(typeof document === "undefined") return;
+  const box = document.getElementById("spaceDraft");
+  const applyBtn = document.getElementById("spaceDraftApply");
+  const saveBtn = document.getElementById("spaceDraftSave");
+  const discardBtn = document.getElementById("spaceDraftDiscard");
+  if(box){
+    while(box.firstChild) box.removeChild(box.firstChild);
+  }
+  const ok = !!(draft && validation && validation.ok && validation.draft && validation.draft.card);
+  if(applyBtn) applyBtn.disabled = !ok;
+  if(saveBtn) saveBtn.disabled = !ok;
+  const hasDraft = !!(draft || (validation && validation.errors && validation.errors.length));
+  if(discardBtn) discardBtn.disabled = !hasDraft;
+  if(!box || !hasDraft) return;
+  const card = (draft && draft.card && typeof draft.card === "object")
+    ? draft.card
+    : ((validation && validation.draft && validation.draft.card) || {});
+  const wrap = spaceDraftNode("div", "card space-draft-card");
+  if(!wrap) return;
+  wrap.appendChild(spaceDraftNode("div", "name",
+    "候选卡预览" + (ok ? "" : " · 校验未通过，不可应用")));
+  function addLine(label, val){
+    const row = spaceDraftNode("div", "kvline");
+    if(!row) return;
+    const b = spaceDraftNode("b", null, label);
+    if(b) row.appendChild(b);
+    const v = spaceDraftNode("div", null,
+      val == null || val === "" ? "（空）" : String(val));
+    if(v) row.appendChild(v);
+    wrap.appendChild(row);
+  }
+  addLine("name", card.name);
+  addLine("description", card.description);
+  addLine("personality", card.personality);
+  addLine("scenario", card.scenario);
+  addLine("首句（first_mes）", card.first_mes);
+  addLine("备选开场（alternate_greetings）",
+    Array.isArray(card.alternate_greetings) && card.alternate_greetings.length
+      ? card.alternate_greetings.join(" / ") : "");
+  addLine("tags",
+    Array.isArray(card.tags) && card.tags.length ? card.tags.join("、") : "");
+  const warnings = [];
+  function pushWarnings(list){
+    if(!Array.isArray(list)) return;
+    for(let i = 0; i < list.length; i++){
+      if(typeof list[i] === "string" && list[i].trim()) warnings.push(list[i].trim());
+    }
+  }
+  if(draft && Array.isArray(draft.warnings)) pushWarnings(draft.warnings);
+  if(validation && Array.isArray(validation.warnings)) pushWarnings(validation.warnings);
+  addLine("warnings", warnings.length ? warnings.join("；") : "（无）");
+  const errors = (validation && Array.isArray(validation.errors)) ? validation.errors : [];
+  if(errors.length){
+    const errEl = spaceDraftNode("div", "hint space-draft-errors",
+      "校验错误（不可应用）：" + errors.join("；"));
+    if(errEl) wrap.appendChild(errEl);
+  }
+  if(ok){
+    const tip = spaceDraftNode("div", "hint",
+      "草稿仅预览，点「应用到新卡」或「存为草稿卡」并确认后才会保存；不会修改当前卡、主线或世界书。");
+    if(tip) wrap.appendChild(tip);
+  }
+  box.appendChild(wrap);
+}
+function spaceDraftSet(draft, validation){
+  SPACE_DRAFT = {draft: draft || null, validation: validation || null};
+  spaceDraftRender(draft, validation);
+}
+function spaceDraftClear(){
+  SPACE_DRAFT = null;
+  spaceDraftRender(null, null);
+}
+function spaceDraftValidateCurrent(){
+  if(!SPACE_DRAFT || !SPACE_DRAFT.draft) return null;
+  if(typeof RP_SPACE === "undefined" || !RP_SPACE ||
+     typeof RP_SPACE.validateDraft !== "function") return null;
+  let v = null;
+  try{ v = RP_SPACE.validateDraft(SPACE_DRAFT.draft); }catch(e){ v = null; }
+  if(!v || !v.ok) return null;
+  SPACE_DRAFT.validation = v;
+  return v;
+}
+function spaceDraftApplyPatch(){
+  const v = spaceDraftValidateCurrent();
+  if(!v) return null;
+  if(typeof RP_SPACE.buildApplyPatch !== "function") return null;
+  let res = null;
+  try{ res = RP_SPACE.buildApplyPatch(SPACE_DRAFT.draft); }catch(e){ res = null; }
+  if(!res || !res.ok || !res.patch) return null;
+  return res.patch;
+}
+function spaceDraftApplyNew(runId, nm, card){
+  const patch = spaceDraftApplyPatch();
+  if(!patch){
+    spacePanelMsg("应用失败：草稿校验未通过或无法生成应用补丁（未保存）");
+    return false;
+  }
+  if(typeof RP_CARDIMPORT === "undefined" || !RP_CARDIMPORT ||
+     typeof RP_CARDIMPORT.normalizeTavern !== "function" ||
+     typeof RP_CARDIMPORT.add !== "function"){
+    spacePanelMsg("应用失败：建卡/导入卡模块未加载（未保存）");
+    return false;
+  }
+  const name = String(patch.name || "").trim();
+  if(!name){
+    spacePanelMsg("应用失败：草稿缺少 name（未保存）");
+    return false;
+  }
+  let existing = null;
+  try{
+    if(typeof RP_CARDIMPORT.find === "function") existing = RP_CARDIMPORT.find(name);
+  }catch(e){ existing = null; }
+  if(existing){
+    spacePanelMsg("应用失败：已有同名卡「" + name + "」，请修改草稿名字后再试（未保存）");
+    return false;
+  }
+  let ok = false;
+  try{
+    if(typeof window !== "undefined" && typeof window.confirm === "function")
+      ok = window.confirm("确认把候选卡草稿「" + name + "」应用为一张新卡？只新建卡片，不修改当前卡、主线或世界书。");
+  }catch(e){ ok = false; }
+  if(!ok){ spacePanelMsg("已取消应用新卡"); return false; }
+  try{
+    const built = RP_CARDIMPORT.normalizeTavern(patch);
+    if(!built || !built.name){
+      spacePanelMsg("应用失败：卡片转换失败（未保存）");
+      return false;
+    }
+    const added = RP_CARDIMPORT.add(built);
+    if(!added){
+      spacePanelMsg("应用失败：保存新卡失败");
+      return false;
+    }
+    let verified = null;
+    try{
+      if(typeof RP_CARDIMPORT.find === "function") verified = RP_CARDIMPORT.find(built.name);
+    }catch(e){ verified = null; }
+    if(!verified){
+      spacePanelMsg("应用失败：写入后未找到新卡（未保存成功）");
+      return false;
+    }
+    spacePanelMsg("已应用为新卡「" + built.name + "」（保存在导入卡库，未修改当前卡、主线或世界书）");
+    return true;
+  }catch(e){
+    spacePanelMsg("应用失败：" + ((e && e.message) || e || "未知错误"));
+    return false;
+  }
+}
+function spaceDraftCustomCard(patch){
+  const tags = Array.isArray(patch.tags) ? patch.tags.slice() : [];
+  const alts = Array.isArray(patch.alternate_greetings) ? patch.alternate_greetings.slice() : [];
+  const fields = {};
+  if(patch.description) fields.core_identity = patch.description;
+  if(patch.personality) fields.core_traits = patch.personality;
+  if(patch.scenario) fields.scenario = patch.scenario;
+  if(tags.length) fields.tags = tags.slice();
+  return {
+    id: "space_draft_" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
+    name: String(patch.name || "").trim(),
+    novel: tags[0] || "间 · 草稿卡",
+    fields: fields,
+    greeting: String(patch.first_mes || ""),
+    altGreetings: alts,
+    exampleDialogue: "",
+    scenario: String(patch.scenario || ""),
+    first_mes: String(patch.first_mes || ""),
+    alternate_greetings: alts,
+    tags: tags,
+    draft: true,
+    draftFrom: "space",
+    createdAt: Date.now()
+  };
+}
+function spaceDraftSaveCard(runId, nm, card){
+  const patch = spaceDraftApplyPatch();
+  if(!patch){
+    spacePanelMsg("保存失败：草稿校验未通过或无法生成应用补丁（未保存）");
+    return false;
+  }
+  if(typeof RP_WRITER === "undefined" || !RP_WRITER ||
+     typeof RP_WRITER.getCustomChars !== "function" ||
+     typeof RP_WRITER.saveCustomChars !== "function"){
+    spacePanelMsg("保存失败：自创卡模块未加载（未保存）");
+    return false;
+  }
+  const name = String(patch.name || "").trim();
+  if(!name){
+    spacePanelMsg("保存失败：草稿缺少 name（未保存）");
+    return false;
+  }
+  let existing = null;
+  try{
+    if(typeof RP_WRITER.findCustom === "function") existing = RP_WRITER.findCustom(name);
+  }catch(e){ existing = null; }
+  if(existing){
+    spacePanelMsg("保存失败：自创卡库已有同名卡「" + name + "」，请修改草稿名字后再试（未保存）");
+    return false;
+  }
+  let ok = false;
+  try{
+    if(typeof window !== "undefined" && typeof window.confirm === "function")
+      ok = window.confirm("确认把候选卡草稿「" + name + "」存为自创草稿卡？不会修改当前卡、主线或世界书。");
+  }catch(e){ ok = false; }
+  if(!ok){ spacePanelMsg("已取消存为草稿卡"); return false; }
+  try{
+    const list = RP_WRITER.getCustomChars();
+    const nextList = Array.isArray(list) ? list.slice() : [];
+    const draftCard = spaceDraftCustomCard(patch);
+    nextList.unshift(draftCard);
+    RP_WRITER.saveCustomChars(nextList);
+    let verified = false;
+    try{
+      const after = RP_WRITER.getCustomChars();
+      verified = Array.isArray(after) && after.some(c=>c && String(c.id || "") === draftCard.id);
+    }catch(e){ verified = false; }
+    if(!verified){
+      spacePanelMsg("保存失败：写入后未找到草稿卡（未保存成功）");
+      return false;
+    }
+    spacePanelMsg("已存为草稿卡「" + name + "」（保存在自创卡库并标记 draft，未修改当前卡、主线或世界书）");
+    return true;
+  }catch(e){
+    spacePanelMsg("保存失败：" + ((e && e.message) || e || "未知错误"));
+    return false;
+  }
+}
 function spacePanelRefresh(runId, nm, card, scope){
   if(typeof RP_SPACE === "undefined" || !RP_SPACE) return null;
   const sc = scope || spaceScopeFor(card, runId, nm);
@@ -2860,6 +3328,7 @@ function spaceResolveCfg(){
 function spacePanelBind(runId, nm, card){
   if(typeof RP_SPACE === "undefined" || !RP_SPACE) return;
   const scope = spaceScopeFor(card, runId, nm);
+  spaceDraftClear();
   spacePanelRefresh(runId, nm, card, scope);
   const sendBtn = document.getElementById("spaceSend");
   const clearBtn = document.getElementById("spaceClear");
@@ -2869,6 +3338,10 @@ function spacePanelBind(runId, nm, card){
     if(typeof RP_SPACE === "undefined" || !RP_SPACE){ spacePanelMsg("局外聊天模块未加载"); return; }
     const text = inputEl ? String(inputEl.value || "").trim() : "";
     if(!text){ spacePanelMsg("请输入想讨论或查询的内容"); return; }
+    let intent = "answer";
+    try{
+      if(typeof RP_SPACE.classifyIntent === "function") intent = String(RP_SPACE.classifyIntent(text) || "answer");
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); intent = "answer"; }
     const cfg = spaceResolveCfg();
     if(!cfg || !cfg.base || !cfg.key || !cfg.model){
       try{
@@ -2884,6 +3357,57 @@ function spacePanelBind(runId, nm, card){
     let contextText = "";
     try{ contextText = RP_SPACE.buildContext(card || {}); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
+    if(intent === "draft_card"){
+      if(typeof RP_SPACE.buildDraftMessages !== "function" ||
+         typeof RP_SPACE.parseDraftReply !== "function" ||
+         typeof RP_SPACE.validateDraft !== "function" ||
+         typeof RP_SPACE.buildApplyPatch !== "function"){
+        spacePanelMsg("草稿生成失败：候选卡草稿模块未加载");
+        return;
+      }
+      let draftMsgs = [];
+      try{ draftMsgs = RP_SPACE.buildDraftMessages(card || {}, text, contextText); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); draftMsgs = []; }
+      if(!draftMsgs || !draftMsgs.length){ spacePanelMsg("请输入想生成草稿卡的内容"); return; }
+      const draftOldLabel = sendBtn ? String(sendBtn.textContent || "发送") : "发送";
+      SPACE_SENDING = true;
+      if(sendBtn){
+        sendBtn.disabled = true;
+        sendBtn.textContent = "拟稿中…";
+      }
+      spacePanelMsg("正在生成候选卡草稿…");
+      try{
+        const reply = await RP_NET.complete(cfg, draftMsgs, 0.5, null, {maxTokens:1500});
+        const raw = String(reply == null ? "" : reply).trim();
+        if(!raw || raw === "(空回复)"){
+          spacePanelMsg("草稿生成失败：模型返回为空，请稍后重试");
+          return;
+        }
+        const parsed = RP_SPACE.parseDraftReply(raw);
+        if(!parsed){
+          spaceDraftSet(null, {ok: false, errors: ["无法解析为草稿 JSON"], warnings: []});
+          spacePanelMsg("草稿生成失败：模型未返回有效 JSON 草稿");
+          return;
+        }
+        const validation = RP_SPACE.validateDraft(parsed);
+        spaceDraftSet(parsed, validation);
+        if(validation && validation.ok){
+          spacePanelMsg("已生成候选卡草稿（仅预览，尚未保存；确认后才可应用到新卡或存为草稿卡）");
+        }else{
+          const errs = (validation && Array.isArray(validation.errors)) ? validation.errors : ["格式错误"];
+          spacePanelMsg("候选卡草稿校验未通过（不可应用）：" + errs.join("；"));
+        }
+      }catch(e){
+        spacePanelMsg("草稿生成失败：" + ((e && e.message) || e || "未知错误"));
+      }finally{
+        SPACE_SENDING = false;
+        if(sendBtn){
+          sendBtn.disabled = false;
+          sendBtn.textContent = draftOldLabel;
+        }
+      }
+      return;
+    }
     const state = RP_SPACE.load(scope);
     const msgs = RP_SPACE.buildMessages(state, text, contextText);
     if(!msgs || !msgs.length){ spacePanelMsg("请输入想讨论或查询的内容"); return; }
@@ -2919,6 +3443,21 @@ function spacePanelBind(runId, nm, card){
     }
   };
   if(sendBtn) sendBtn.addEventListener("click", send);
+  const applyBtn = document.getElementById("spaceDraftApply");
+  if(applyBtn && applyBtn.addEventListener){
+    applyBtn.addEventListener("click", ()=>{ spaceDraftApplyNew(runId, nm, card); });
+  }
+  const saveDraftBtn = document.getElementById("spaceDraftSave");
+  if(saveDraftBtn && saveDraftBtn.addEventListener){
+    saveDraftBtn.addEventListener("click", ()=>{ spaceDraftSaveCard(runId, nm, card); });
+  }
+  const discardBtn = document.getElementById("spaceDraftDiscard");
+  if(discardBtn && discardBtn.addEventListener){
+    discardBtn.addEventListener("click", ()=>{
+      spaceDraftClear();
+      spacePanelMsg("已丢弃候选卡草稿（未保存任何改动）");
+    });
+  }
   if(clearBtn) clearBtn.addEventListener("click", ()=>{
     if(typeof RP_SPACE === "undefined" || !RP_SPACE) return;
     let ok = false;
@@ -2929,6 +3468,7 @@ function spacePanelBind(runId, nm, card){
     if(!ok){ spacePanelMsg("已取消清空"); return; }
     try{ RP_SPACE.clear(scope); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    spaceDraftClear();
     spacePanelRefresh(runId, nm, card, scope);
     spacePanelMsg("已清空当前聊的局外讨论记录（不影响正文、历史、世界书与设定）");
   });
@@ -4789,14 +5329,18 @@ window.openCardArchive = (runId, nm)=>{
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   h += `<h2 class="sec">间 · 局外聊天</h2><div class="card" id="spacePanel">`
     + `<div class="meta" id="spaceMeta">${esc(spaceMetaText(spaceInit))}</div>`
-    + `<div class="hint">只读工作台：仅做讨论、查询、分析、建议；不写角色扮演正文、不改写设定、不生成可应用卡片、不写主线事实；对话记录按聊保存在本地，不写聊天历史/世界书。</div>`
+    + `<div class="hint">只读工作台（查询/回答）：讨论、查询、分析、建议不改写设定、不写主线事实；输入「生成/新建/草拟…角色卡」会改为生成候选卡草稿，先预览再确认，不自动保存、不改当前卡。对话记录按聊保存在本地，不写聊天历史/世界书。</div>`
     + `<div id="spaceList"></div>`
     + `<div class="field" style="margin-top:8px"><label>想讨论或查询什么？</label>`
-    + `<textarea id="spaceInput" rows="3" placeholder="例：梳理当前世界书设定里的矛盾，或分析角色动机…"></textarea></div>`
+    + `<textarea id="spaceInput" rows="3" placeholder="例：梳理当前世界书设定里的矛盾，或分析角色动机…；也可输入「生成一张新的角色卡草稿」"></textarea></div>`
+    + `<div id="spaceDraft"></div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="spaceSend" type="button" data-space-act="send">发送</button>`
+    + `<button class="btn" id="spaceDraftApply" type="button" data-space-act="draft-apply" disabled>应用到新卡</button>`
+    + `<button class="btn ghost" id="spaceDraftSave" type="button" data-space-act="draft-save" disabled>存为草稿卡</button>`
+    + `<button class="btn ghost" id="spaceDraftDiscard" type="button" data-space-act="draft-discard" disabled>丢弃草稿</button>`
     + `<button class="btn ghost" id="spaceClear" type="button" data-space-act="clear">清空对话</button>`
-    + `</div><div class="hint" id="spaceMsg">只读讨论台：回答不会应用到正文或设定；上下文只含当前卡设定与世界书摘要。</div></div>`;
+    + `</div><div class="hint" id="spaceMsg">查询/回答保持只读；候选卡草稿只在预览中显示，确认后才会新建卡片或存为草稿卡，绝不改当前卡、主线或世界书；上下文只含当前卡设定与世界书摘要。</div></div>`;
 
   /* 1k. 2026-12-18 小剧场 · 棱：独立番外（if 线）短篇生成，按聊存本地，不写主线事实/历史/记忆/世界书/大纲/账本 */
   let theaterInit = null;
