@@ -325,9 +325,12 @@ window.refreshEdgeFades = (root)=>{
 bindEdgeFade(tabs, true);   /* #tabs：6 个标签在 360px 下放不下，"更多"被硬切 */
 
 function tagline(p){
-/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...` */
-const m = p.md.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
-|| p.md.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
+/* 兼容两种档案格式: 红楼 `- **core_identity**: ...` / 水浒 `- core_identity: ...`
+ * P1 打磨：坏档案（md 缺失/非字符串）返空串。charList 里裸调本函数，
+ * 一个坏条目就能炸掉整面人物墙，这里收口。 */
+const src = (p && typeof p.md === "string") ? p.md : "";
+const m = src.match(/(?:\*\*)?core_identity(?:\*\*)?:\s*([^\n]+)/)
+|| src.match(/(?:\*\*)?core_traits(?:\*\*)?:\s*([^\n]+)/);
 if(!m) return "";
 const s = m[1].trim();
 if(s.length <= 46) return s;
