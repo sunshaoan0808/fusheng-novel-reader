@@ -189,5 +189,73 @@ t("asstInjectNote saveHist 返回失败时抛错（不伪装成功）", () => {
   } finally { ls.setItem = origSet; }
 });
 
+
+function withToastCapture(fn){
+  const msgs = [];
+  const orig = ctx.rpToast;
+  ctx.rpToast = m => msgs.push(String(m));
+  try{ fn(msgs); } finally { ctx.rpToast = orig; }
+  return msgs;
+}
+function withStorageThrow(fn){
+  const origSet = ls.setItem, origRm = ls.removeItem;
+  const quota = () => { const e = new Error("quota"); e.name = "QuotaExceededError"; e.code = 22; throw e; };
+  ls.setItem = quota; ls.removeItem = quota;
+  try{ fn(); } finally { ls.setItem = origSet; ls.removeItem = origRm; }
+}
+
+/* 5. 其余写入路径：失败不能伪装成功 */
+t("asstUndoInject 写盘失败时抛错（不伪装成功）", () => {
+  resetStore();
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  const hk = run("chatHistKey()");
+  store[hk] = JSON.stringify([{ role: "assistant", content: "【导演】天降大雨", ts: 1 }]);
+  try{ run('if(typeof getHist==="function") getHist.__cache=null;'); }catch(e){}
+  withStorageThrow(() => {
+    assert.throws(() => run('asstUndoInject("天降大雨")'), /保存|存储/);
+  });
+});
+
+t("saveHbUI 缺 r_hb_on 不抛", () => {
+  resetStore();
+  assert.doesNotThrow(() => run("saveHbUI()"));
+});
+
+t("saveChatParams 写盘失败不报已保存", () => {
+  resetStore();
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  els["cs_temp"] = mkEl("cs_temp"); els["cs_temp"].value = "0.8";
+  const msgs = withToastCapture(() => {
+    withStorageThrow(() => run("saveChatParams()"));
+  });
+  assert.ok(msgs.some(m => /未保存|失败/.test(m)), "缺少失败提示: " + msgs.join("|"));
+  assert.ok(!msgs.some(m => m === "已保存"), "写失败却报已保存: " + msgs.join("|"));
+});
+
+t("saveChatSoulProfile 写盘失败不报已覆盖", () => {
+  resetStore();
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  const cid = run("soulChatId()");
+  store["nd_soul_profile_" + cid] = "旧档案";
+  els["cs_soul_profile"] = mkEl("cs_soul_profile"); els["cs_soul_profile"].value = "新档案";
+  const msgs = withToastCapture(() => {
+    withStorageThrow(() => run("saveChatSoulProfile()"));
+  });
+  assert.ok(msgs.some(m => /未保存|失败/.test(m)), "缺少失败提示: " + msgs.join("|"));
+  assert.ok(!msgs.some(m => /已覆盖/.test(m)), "写失败却报成功: " + msgs.join("|"));
+});
+
+t("saveChatStPreset 写盘失败不报已设置", () => {
+  resetStore();
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  els["cs_stpreset"] = mkEl("cs_stpreset"); els["cs_stpreset"].value = "p1";
+  els["view"] = mkEl("view");
+  const msgs = withToastCapture(() => {
+    withStorageThrow(() => run("saveChatStPreset()"));
+  });
+  assert.ok(msgs.some(m => /未保存|失败/.test(m)), "缺少失败提示: " + msgs.join("|"));
+  assert.ok(!msgs.some(m => /已设为|跟随全局预设/.test(m)), "写失败却报成功: " + msgs.join("|"));
+});
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

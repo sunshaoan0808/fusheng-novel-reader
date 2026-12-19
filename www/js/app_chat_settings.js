@@ -275,7 +275,11 @@ function asstUndoInject(text){
   for(var i = h.length - 1; i >= 0; i--){
     var c = String(h[i].content || "");
     if(c.indexOf("【导演】") === 0 && (!text || c.slice(4) === text)){
-      h.splice(i, 1); saveHist(k, h);
+      h.splice(i, 1);
+      var saved = saveHist(k, h);
+      if(saved && (saved.ok === false || saved.durableSaved === false)){
+        throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+      }
       if(typeof renderChat === "function") renderChat();
       return;
     }
@@ -1063,6 +1067,7 @@ window.saveChatParams = ()=>{
   var chatId = soulChatId();
   var tpEl = document.getElementById("cs_temp"), mtEl = document.getElementById("cs_maxtok");
   if(!tpEl && !mtEl) return;
+  var ok = true, err = null;
   try{
     if(tpEl){
       var tp = tpEl.value;
@@ -1072,7 +1077,11 @@ window.saveChatParams = ()=>{
       var mt = mtEl.value;
       if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
     }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，聊天参数未保存" : "聊天参数保存失败");
+    return;
+  }
   rpToast("已保存");
 };
 /* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
@@ -1082,10 +1091,15 @@ window.saveChatStPreset = ()=>{
   var id = sel.value || "";
   var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
   if(!cid){ rpToast("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  var ok = true, err = null;
   try{
     if(id) localStorage.setItem("nd_stpreset_" + cid, id);
     else localStorage.removeItem("nd_stpreset_" + cid);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，本聊天预设未保存" : "本聊天预设保存失败");
+    return;
+  }
   var nm = "";
   try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
@@ -1096,9 +1110,18 @@ window.saveChatSoulProfile = ()=>{
   var sel = document.getElementById("cs_soul_profile");
   if(!sel) return;
   var v = sel.value;
+  var ok = true, err = null;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var now = "";
+    try{ now = localStorage.getItem("nd_soul_profile_" + chatId) || ""; }
+    catch(e){ ok = false; err = e; }
+    if(ok && now !== v){ ok = false; err = new Error("write verify failed"); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，Soul 模型覆盖未保存" : "Soul 模型覆盖保存失败");
+    return;
+  }
   rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = async ()=>{
@@ -1451,7 +1474,8 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳�
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const c = RP_HB.getCfg();
-c.enabled = !!document.getElementById("r_hb_on").checked;
+const onEl = document.getElementById("r_hb_on");
+if(onEl) c.enabled = !!onEl.checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
 if(!RP_HB.FREQS[c.freq]) c.freq = "mid";
 c.model = (((document.getElementById("r_hb_model")||{}).value)||"").trim();
