@@ -110,8 +110,10 @@ function chunkedDeliver(bridge, name, bytes, opts){
 /* 统一出口：有分块 API 走分块；只有旧 sharePackFile 且包 ≤5MB 才单次发；否则 reject。 */
 function deliver(bridge, fileName, bytes, opts){
   opts = opts || {};
+  var rawName = (opts.fileName !== undefined && opts.fileName !== null && opts.fileName !== "")
+    ? opts.fileName : fileName;
   var name;
-  try{ name = opts.fileName || sanitizeFileName(fileName); }
+  try{ name = sanitizeFileName(rawName); }
   catch(e){ return Promise.reject(err("E_BAD_FILENAME", "文件名非法")); }
   if(!name) return Promise.reject(err("E_BAD_FILENAME", "文件名非法（只允许 [A-Za-z0-9._-]，不得含路径分隔符/..）"));
   if(!bytes || !bytes.length) return Promise.reject(err("E_EMPTY_PACK", "剧本包内容为空"));
