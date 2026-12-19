@@ -501,12 +501,19 @@ function debounce(fn, ms){
   };
 }
 window.filterChars = debounce((kw)=>{
-const items = RUN.profiles.filter(p=>p.name.includes(kw));
-$("#clist").innerHTML = charList(items);
+/* P3 打磨：debounce 迟到 150ms，期间切页后 $("#clist") 已不在 →
+ * null.innerHTML 会在 timer 里抛 TypeError；RUN 未就绪、条目缺 name
+ *（坏数据）同口位一并守卫，守卫不住宁可这一帧不刷新。 */
+const el = $("#clist");
+if(!el || !RUN || !Array.isArray(RUN.profiles)) return;
+const items = RUN.profiles.filter(p=>p && String(p.name==null?"":p.name).includes(kw));
+el.innerHTML = charList(items);
 }, 150);
 window.openChar = (name)=>{
+/* P4 打磨：查无此人（坏数据/迟到 onclick）回落人物页，不再 p.name 白屏 */
+const p = (RUN && Array.isArray(RUN.profiles) ? RUN.profiles : []).find(x=>x && x.name===name);
+if(!p){ try{ setTab("chars"); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
 __backAction = ()=>setTab("chars");
-const p = RUN.profiles.find(x=>x.name===name);
 titleEl.textContent = p.name; subEl.textContent = RUN.novel;
 const cimg = charImg(RUN.novel, p.name);
 view.innerHTML = `<button class="back" onclick="setTab('chars')">${icon("back")} 返回人物</button>
