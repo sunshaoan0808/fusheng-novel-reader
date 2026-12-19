@@ -1038,7 +1038,6 @@ function studyRouteJournalDetail(){
   studyRouteMount(html);
 }
 window.studyRouteAgree = function(){
-  try{ localStorage.setItem("nd_study_agreement_v1", JSON.stringify({ at: studyRouteNow(), courseId: (STUDY_NAV.target && STUDY_NAV.target.courseId) || "" })); }catch(e){ /* ignore */ }
   try{ if(typeof toast === "function") toast("已约下明天这一题；到点会出现在今天。"); }catch(e){ /* ignore */ }
   openStudy("today");
 };
