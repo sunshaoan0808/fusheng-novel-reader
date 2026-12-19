@@ -273,6 +273,11 @@ function canonicalFilesString(files){
 function packSha256(files){ return sha256Hex(canonicalFilesString(files)); }
 function verifyPackSha256(m){
   if(!m || !Array.isArray(m.files) || typeof m.pack_sha256 !== "string") return Promise.resolve(false);
+  for(var i = 0; i < m.files.length; i++){
+    var f = m.files[i];
+    if(!isPlainObj(f) || typeof f.path !== "string" || !isInt(f.size) || f.size < 0 ||
+       typeof f.sha256 !== "string") return Promise.resolve(false);
+  }
   return packSha256(m.files).then(function(h){ return h === m.pack_sha256; });
 }
 
