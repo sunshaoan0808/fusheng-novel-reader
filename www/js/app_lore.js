@@ -229,7 +229,7 @@ if(i==null) achvUnlock("lore_1");
 /* ================= 正则替换 ================= */
 const regexKey = (runId, name)=> `nd_regex_${runId}_${name}`;
 const getRegexUI = (runId, name)=>{ try{ const v = JSON.parse(localStorage.getItem(regexKey(runId,name)))||[]; return Array.isArray(v)?v:[]; }catch(e){return[]}};
-const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
+const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const regexBack = {to:null};
 window.regexEditor = (runId, name, backTo)=>{
 __backAction = ()=>regexGoBack();
@@ -340,7 +340,8 @@ if(!rs.length){ rpToast("解析失败: 不是 ST 正则脚本, 或没有作用�
 const purePrompt = rs.filter(r=>r.promptOnly && !r.markdownOnly).length;
 const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
 rs.forEach(function(r){ a.push(r); });
-saveRegexUI(RX_CTX.runId, RX_CTX.name, a); renderRegexList(RX_CTX.runId, RX_CTX.name);
+if(!saveRegexUI(RX_CTX.runId, RX_CTX.name, a)) return; /* 写失败不当报成功, saveRegexUI 已弹失败提示 */
+renderRegexList(RX_CTX.runId, RX_CTX.name);
 rpToast("已导入 " + rs.length + " 条正则" + (purePrompt ? "；其中 " + purePrompt + " 条为纯 promptOnly(只在 prompt 构建时执行)，本机无此路径，已保留但不执行" : ""));
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
