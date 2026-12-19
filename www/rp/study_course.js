@@ -16,7 +16,6 @@ var GOAL_TYPES = I.GOAL_TYPES;
 var HABIT_MILESTONES = I.HABIT_MILESTONES;
 var IMPORT_MAX_CHARS = I.IMPORT_MAX_CHARS;
 var KEY_PREFIX = I.KEY_PREFIX;
-var LESSON = I.LESSON;
 var MAX_COURSES = I.MAX_COURSES;
 var SHADOW_PREFIX = I.SHADOW_PREFIX;
 var backupCorrupt = I.backupCorrupt;
@@ -39,6 +38,180 @@ var sourceCache = I.sourceCache;
 var storageStatus = I.storageStatus;
 var utf8Len = I.utf8Len;
 var writeKey = I.writeKey;
+
+/* ---------- 课程数据（脚本，不含判定逻辑） ---------- */
+var LESSON = {
+  id: "doe-interaction",
+  title: "DOE 交互作用",
+  builtin: true,
+  tutor: "吴用",
+  intro: "今日同修：不急着背公式，跟着问题一步步把「交互」推出来。",
+  outro: "三个知识点都走完了。把结论收进课后卡，过几天我们再回来复习。",
+  summary: "A 的效果会随 B 的取值改变，这就是 A×B 交互；2×2 表里实际值比可加预测多出的 5 就是交互量；L9 总自由度 8，估 AB 交互要占 4 个自由度（2 列），必须牺牲两个三水平因素列。",
+  kps: [
+    {
+      id: "kp1",
+      title: "主效应 vs 交互",
+      state: "new",
+      steps: [
+        {
+          id: "kp1s1",
+          visual: "interaction",
+          focus: "bl_ah",
+          question: "先只算一格：B 低时，A 从低到高让结果从 10 变到 6。这次变化量是多少？（上升记正，下降记负）",
+          expect: { type: "number", values: [-4], tolerance: 0.1 },
+          hints: [
+            "变化量 = 后一个数 − 前一个数。",
+            "6 − 10 = ？符号别丢。",
+            "答案是 −4。先记住这个符号，下一问要用。"
+          ],
+          explain: "10→6 是 −4：B 低时，A 升一档让结果掉了 4。先把它叫作「B 低时 A 的条件效果」，别急着推广。",
+          verify: {
+            question: "换你复述一遍：B 低时，A 从低到高，结果变化量是多少？",
+            expect: { type: "number", values: [-4], tolerance: 0.1 }
+          }
+        },
+        {
+          id: "kp1s2",
+          visual: "interaction",
+          focus: "bh_ah",
+          question: "再看 B 高：A 从低到高是 8→9，变化 +1。−4 和 +1 方向不同——用一句话说明 A 的效果与哪个因素有关。",
+          expect: { type: "keywords", all: ["b"], relation: "b", negatives: ["无关", "不依赖", "不取决于", "并不是随", "并非随"] },
+          hints: [
+            "两次 A 的效果：−4 与 +1。",
+            "同样升一档 A，结果一个往下、一个往上。说明它跟谁的取值有关？",
+            "跟 B 的取值有关——这就是交互的苗头。"
+          ],
+          explain: "A 的效果随 B 变，叫 A×B 交互。主效应是平均来看 A 的影响；交互是「看 B 的脸色」的那部分。",
+          verify: {
+            question: "用一句话说：什么叫交互？",
+            expect: { type: "keywords", any: ["依赖", "取决于", "随", "不一样", "条件"], negatives: ["不依赖", "不取决于", "并不是随", "并非随", "没有交互", "无关"] }
+          }
+        }
+      ]
+    },
+    {
+      id: "kp2",
+      title: "2×2 表读交互",
+      state: "new",
+      steps: [
+        {
+          id: "kp2s1",
+          visual: "interaction",
+          focus: "bh_al",
+          question: "先做可加预测：如果 B 高时 A 的效果和 B 低时一样（−4），那么 B 高、A 高的预测值 = 8 + (−4) = ？",
+          expect: { type: "number", values: [4], tolerance: 0.1 },
+          hints: [
+            "用 B 高、A 低那格 8 当起点。",
+            "8 加上 B 低时的 A 效果 −4。",
+            "= 4。这是「假设没有交互」时的预测，不是实测。"
+          ],
+          explain: "8−4=4。这个 4 是「假设没有交互」时的可加预测值，先把它和实际值分开。",
+          verify: {
+            question: "可加预测值算出来是几？",
+            expect: { type: "number", values: [4], tolerance: 0.1 }
+          }
+        },
+        {
+          id: "kp2s2",
+          visual: "interaction",
+          focus: "bh_ah",
+          showForecast: true,
+          question: "实际 B 高、A 高是 9，而可加预测是 4。交互多出了多少？",
+          expect: { type: "number", values: [5], tolerance: 0.1 },
+          hints: [
+            "实际 − 预测 = 交互多出来的部分。",
+            "9 − 4。",
+            "= 5。"
+          ],
+          explain: "9−4=5。实际比可加预测多 5，这 5 就是 A×B 交互的贡献；图上用一道括号标出这段差距。",
+          verify: {
+            question: "实际值比可加预测多出多少？",
+            expect: { type: "number", values: [5], tolerance: 0.1 }
+          }
+        },
+        {
+          id: "kp2s3",
+          visual: "interaction",
+          focus: "bh_ah",
+          question: "看图上 B 低、B 高两条线：它们是什么关系？这个关系说明有没有交互？",
+          expect: { type: "keywords", all: ["不平行"], negatives: ["平行线"] },
+          hints: [
+            "看两条折线的斜率。",
+            "一条往下、一条往上，它们在图上并不平行。",
+            "不平行 = 有交互。"
+          ],
+          explain: "两条线不平行，说明 A 的效果随 B 变；若两条线平行，才意味着没有交互。",
+          verify: {
+            question: "图上两条线不平行，代表有没有交互？",
+            expect: { type: "keywords", any: ["有交互", "存在交互"], negatives: ["没有", "无"] }
+          }
+        }
+      ]
+    },
+    {
+      id: "kp3",
+      title: "L9 自由度",
+      state: "new",
+      steps: [
+        {
+          id: "kp3s1",
+          visual: "dof",
+          dofMode: "factors",
+          question: "L9 有 9 次试验。总自由度 = 试验数 − 1 = ？",
+          expect: { type: "number", values: [8], tolerance: 0.1 },
+          hints: [
+            "总自由度不是试验数本身。",
+            "9 − 1。",
+            "= 8。"
+          ],
+          explain: "9 次试验只有一个总均值，所以总自由度是 9−1=8。整张自由度账本只有 8 格。",
+          verify: {
+            question: "L9 的总自由度是几？",
+            expect: { type: "number", values: [8], tolerance: 0.1 }
+          }
+        },
+        {
+          id: "kp3s2",
+          visual: "dof",
+          dofMode: "factors",
+          question: "一个三水平因素占几个自由度？三水平 − 1。",
+          expect: { type: "number", values: [2], tolerance: 0.1 },
+          hints: [
+            "自由度 = 水平数 − 1。",
+            "3 − 1。",
+            "= 2。每个三水平因素占一列、2 格。"
+          ],
+          explain: "三水平因素占 3−1=2 个自由度，也就是账本里的一列（2 格）。",
+          verify: {
+            question: "一个三水平因素占几个自由度？",
+            expect: { type: "number", values: [2], tolerance: 0.1 }
+          }
+        },
+        {
+          id: "kp3s3",
+          visual: "dof",
+          dofMode: "interaction",
+          question: "8 个自由度里，A、B 各占 2，还剩 4。AB 交互要 4 个自由度，等于几个三水平因素列？",
+          expect: { type: "number", values: [2], tolerance: 0.1 },
+          hints: [
+            "每列 = 2 个自由度。",
+            "4 ÷ 2。",
+            "= 2 列。所以要把两个因素列让给 AB。"
+          ],
+          explain: "AB 交互占 4 个自由度 = 2 列。8 格账本里 A、B 已占 4 格，估 AB 就必须牺牲另外两个因素（C、D）的列，否则自由度不够。",
+          verify: {
+            question: "要腾出 4 个自由度给 AB，得牺牲几个因素列？",
+            expect: { type: "number", values: [2], tolerance: 0.1 }
+          }
+        }
+      ]
+    }
+  ]
+};
+/* Step 5 C1：内置课数据迁入本文件；经桥回填供 study.js 门面与其余模块取用
+ * （study.js 的 studyInternal/studyApi.LESSON 为惰性 getter，读本桥字段）。 */
+ext.LESSON = LESSON;
 
 /* ---------- 教材导入：按 Markdown 标题 / 空行分段，超长再分块 ---------- */
 function normalizeMaterial(text){
