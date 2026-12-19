@@ -223,6 +223,76 @@ function mkEvilBook(){
   eq("P1: __proto__ 角色卡不会通过原型链污染其他无卡角色",
     protoPolluteWall.items[1], { name: "ghost", label: "" });
 
+  /* ── 10. P2：坏数据与边界输入（非数组 warnings、非法 coverUrl 协议、兜底 mature 样式、异常体积、空封面字节、控制字符回退） ── */
+  let warnCrash = false;
+  let badWarnOut = null;
+  try{ badWarnOut = P.riskLines({ warnings: "not-an-array" }); }catch(e){ warnCrash = true; }
+  t("P2: warnings 为非数组时不崩溃且返回空数组", !warnCrash && Array.isArray(badWarnOut) && badWarnOut.length === 0);
+
+  let coverCrash = false;
+  let badCover = null;
+  try{ badCover = P.coverOf({ files: { has: () => true } }); }catch(e){ coverCrash = true; }
+  t("P2: files 缺 get 方法时 coverOf 不崩溃且返回 null", !coverCrash && badCover === null);
+
+  const emptyCoverMap = new Map([
+    ["cover.webp", new Uint8Array(0)],
+    ["cover.png", new Uint8Array([0x89, 0x50, 0x4E, 0x47])]
+  ]);
+  const pickedCover = P.coverOf({ files: emptyCoverMap });
+  t("P2: coverOf 跳过 0 字节封面，回退下一个有效候选",
+    !!pickedCover && pickedCover.path === "cover.png" && pickedCover.mime === "image/png");
+  eq("P2: coverOf 全为 null/空字节返回 null",
+    P.coverOf({ files: new Map([["cover.webp", null], ["cover.png", new Uint8Array(0)]]) }), null);
+
+  const jsUrlHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "javascript:alert(1)" });
+  t("P2: coverUrl 拒绝 javascript: 协议，退回无封面占位",
+    jsUrlHtml.indexOf("javascript:") < 0 && jsUrlHtml.indexOf("<img") < 0 && jsUrlHtml.indexOf("无封面") > 0);
+  const httpUrlHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "https://evil.example/a.png" });
+  t("P2: coverUrl 拒绝 https: 外链协议，退回无封面占位",
+    httpUrlHtml.indexOf("evil.example") < 0 && httpUrlHtml.indexOf("<img") < 0);
+  const dataSvgHtml = P.renderPreviewHTML(cleanResult, { coverUrl: "data:image/svg+xml,<svg onload=alert(1)>" });
+  t("P2: coverUrl 拒绝 data: 协议，退回无封面占位",
+    dataSvgHtml.indexOf("data:image") < 0 && dataSvgHtml.indexOf("<img") < 0);
+
+  const badMetaHtml = P.renderPreviewHTML({
+    manifest: {
+      title: "\x00\x01  ",
+      novel: "回退书名",
+      author: { name: "  \x07 " },
+      rating: "unknown_rating",
+      spoiler_policy: "sealed",
+      version: "1.0\x00.2",
+      characters: ["甲\x00乙", null, 123, "   ", "\x00\x01", { bad: 1 }]
+    },
+    data: { cards: [{ name: "甲乙", fields: { core_identity: "剑客" } }] },
+    warnings: [],
+    stats: { packBytes: -42 }
+  }, {});
+  t("P2: 未知 rating 兜底为成人（17+）时同样使用 fspk-badge-mature 醒目类",
+    badMetaHtml.indexOf("fspk-badge-mature") > 0 && badMetaHtml.indexOf("成人（17+）") > 0);
+  t("P2: 负数 packBytes 归零显示 0 B（非 -42 B）",
+    badMetaHtml.indexOf(">0 B<") > 0 && badMetaHtml.indexOf("-42 B") < 0);
+  const infBytesHtml = P.renderPreviewHTML({
+    manifest: { title: "书", rating: "all", spoiler_policy: "open", characters: [] },
+    stats: { packBytes: Infinity }
+  }, {});
+  t("P2: Infinity packBytes 归零显示 0 B（非 Infinity MB）",
+    infBytesHtml.indexOf(">0 B<") > 0 && infBytesHtml.indexOf("Infinity") < 0);
+  t("P2: title 仅含控制字符/空白时回退到 novel",
+    badMetaHtml.indexOf('<div class="fspk-title">回退书名</div>') > 0);
+  t("P2: author.name 仅含控制字符/空白时回退到未署名",
+    badMetaHtml.indexOf("作者：未署名") > 0);
+  t("P2: version 清洗控制字符",
+    badMetaHtml.indexOf("v1.0.2") > 0 && badMetaHtml.indexOf("\x00") < 0);
+  const badWall = P.characterWall({
+    manifest: { characters: ["甲\x00乙", null, 123, "   ", "\x00\x01", { bad: 1 }] },
+    data: { cards: [{ name: "甲乙", fields: { core_identity: "剑客" } }] }
+  });
+  eq("P2: characterWall 过滤非字符串与空白/纯控制字符项并清洗名字",
+    badWall, { items: [{ name: "甲乙", label: "剑客" }], more: 0 });
+  eq("P2: earlyLabel 跳过纯控制字符字段回退到下一 early key",
+    P.earlyLabel({ fields: { core_identity: "\x00\x07", faction_position: "昆仑派弟子，入门三年" } }), "昆仑派弟子");
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
