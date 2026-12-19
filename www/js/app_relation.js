@@ -136,12 +136,20 @@ function relChronDownload(fileName, text) {
     if (typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL
         && typeof document !== "undefined" && document && typeof document.createElement === "function" && document.body) {
       var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) { /* ignore */ } try { a.remove(); } catch (e) { /* ignore */ } }, 800);
+      try {
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+      } catch (e2) {
+        /* click/挂载被拦：本通道未建立下载，立即回收 objectURL 与锚点，再落到下面的备用通道 */
+        try { URL.revokeObjectURL(url); } catch (e3) { /* ignore */ }
+        try { a.remove(); } catch (e3) { /* ignore */ }
+        throw e2;
+      }
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } try { a.remove(); } catch (e) { /* ignore */ } }, 800);
       return true;
     }
   } catch (e) { console.warn('[fusheng]', e && e.message || e); }
@@ -309,13 +317,19 @@ window.generateRelationChronicle = function () {
   }
   var fname = "关系编年史_" + relChronFileSafe(name) + "_" + relChronStamp(Date.now()) + ".md";
   try { window.__relChronLast = { fileName: fname, markdown: doc.markdown }; } catch (e) { /* ignore */ }
-  relChronDownload(fname, doc.markdown);
-  if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">已生成并开始下载：${esc(fname)}（初遇 ${escH(doc.chapters.chujian)} · 升温 ${escH(doc.chapters.shengwen)} · 转折 ${escH(doc.chapters.zhuanzhe)} · 对白摘引 ${escH(doc.quotes)} 条）</div>`;
-  if (typeof rpToast === "function") rpToast("编年史已生成");
-  return { ok: true, sparse: false, fileName: fname, markdown: doc.markdown };
+  var dlOk = relChronDownload(fname, doc.markdown);
+  if (slot) slot.innerHTML = `<div class="hint" id="rel-chron-done">`
+    + (dlOk ? `已生成并开始下载：${esc(fname)}`
+             : `已生成，但未能自动开始下载，请检查下载权限后重试。文档名：${esc(fname)}`)
+    + `（初遇 ${escH(doc.chapters.chujian)} · 升温 ${escH(doc.chapters.shengwen)} · 转折 ${escH(doc.chapters.zhuanzhe)} · 对白摘引 ${escH(doc.quotes)} 条）</div>`;
+  if (typeof rpToast === "function") rpToast(dlOk ? "编年史已生成" : "编年史已生成，但下载未启动");
+  return { ok: true, sparse: false, downloaded: dlOk, fileName: fname, markdown: doc.markdown };
 };
 
 function renderRelationArchiveBody(runId, name) {
+  /* 详情 Tab 直渲不经 openRelationArchive：同步当前角色，防编年史生成到陈角色身上；
+   * back 保留 openRelationArchive 设置的值不冲掉。 */
+  if (runId) REL_ARCHIVE = { runId: runId, name: name, back: REL_ARCHIVE.back };
   if (typeof RP_RELARCHIVE === "undefined" || !RP_RELARCHIVE || typeof RP_RELARCHIVE.collect !== "function")
     return uiEmptyState({kind:"error", title:"关系档案暂时不可用", reason:"关系档案模块没有加载完成，请返回来源页面后再试。", primaryLabel:"重试", primaryAction:"openRelationArchive(REL_ARCHIVE.runId,REL_ARCHIVE.name,REL_ARCHIVE.back)", secondaryLabel:"返回", secondaryAction:"relationArchiveBack()", icon:"!"});
   var a = null;
