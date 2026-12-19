@@ -122,7 +122,9 @@ html[data-pack="tieqiong"] .ui-empty-icon{
 html[data-pack="tieqiong"] .empty-seal{color:rgba(242,201,92,.16);}
 html[data-pack="tieqiong"] .avatar{box-shadow:0 0 0 2px #324356, 0 0 8px rgba(235,145,56,.25);}
 
-html[data-pack="tieqiong"] .pack-hero{border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);}
+html[data-pack="tieqiong"] .pack-hero{position:relative;border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);}
+html[data-pack="tieqiong"] .pack-hero::before{content:"";position:absolute;top:0;left:0;right:0;height:7px;pointer-events:none;background:repeating-linear-gradient(-45deg,#f2c94c 0 7px,#141a22 7px 14px);opacity:.82;clip-path:polygon(14px 0,100% 0,100% 7px,7px 7px);}
+html[data-pack="tieqiong"] .pack-hero::after{content:"UNIT//TIEQIONG-01";position:absolute;right:10px;bottom:8px;color:#f2c94c;font:10px monospace;letter-spacing:.1em;opacity:.85;}
 html[data-pack="tieqiong"] .pack-asst{background:linear-gradient(180deg,#1f2b38,#121922);border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);box-shadow:inset 0 6px 0 repeating-linear-gradient(-45deg,#f2c94c 0 7px,#141a22 7px 14px);}
 html[data-pack="tieqiong"] .pack-asst-av{border-radius:0;clip-path:polygon(28% 0,72% 0,100% 28%,100% 72%,72% 100%,28% 100%,0 72%,0 28%);box-shadow:0 0 0 2px #f2c94c;}
 html[data-pack="tieqiong"] .resume,html[data-pack="tieqiong"] .bw-card{border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);background:linear-gradient(135deg,#1f2b38,#121922);}
@@ -136,6 +138,90 @@ html[data-pack="tieqiong"] .cb-send-t{display:none} html[data-pack="tieqiong"] .
 html[data-pack="tieqiong"] #mainnav button.active{background:none;color:#f5cb5c;} html[data-pack="tieqiong"] #mainnav button.active .ic-ol{display:none;} html[data-pack="tieqiong"] #mainnav button.active .ic-so{display:block;color:#f2c94c;}
 html[data-pack="tieqiong"] #tbasst,html[data-pack="tieqiong"] #asst_fab{border:1px solid #f2c94c;clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%);}
 html[data-pack="tieqiong"] .chathead .backbtn,html[data-pack="tieqiong"] .chathead .menubtn{border-radius:4px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);border:1px solid #526b84;background:rgba(255,255,255,.05);}
+
+/* ---------- TQ 工艺补全：重装机甲的装甲、编号与警示识别 ---------- */
+html[data-pack="tieqiong"] .pack-hero,
+html[data-pack="tieqiong"] .pack-asst,
+html[data-pack="tieqiong"] .resume,
+html[data-pack="tieqiong"] .bw-card{position:relative;}
+html[data-pack="tieqiong"] .pack-hero::before,
+html[data-pack="tieqiong"] .resume::before,
+html[data-pack="tieqiong"] .bw-card::before,
+html[data-pack="tieqiong"] .pack-asst::before{content:"";position:absolute;z-index:2;top:0;left:0;right:0;height:7px;pointer-events:none;background:repeating-linear-gradient(-45deg,#f2c94c 0 7px,#141a22 7px 14px);opacity:.9;clip-path:polygon(14px 0,100% 0,100% 7px,7px 7px);}
+html[data-pack="tieqiong"] .resume::after{content:"SYS//04";position:absolute;right:10px;bottom:7px;color:#f2c94c;font:10px/1 monospace;letter-spacing:.1em;opacity:.9;}
+html[data-pack="tieqiong"] .bw-card::after{content:"UNIT//";position:absolute;right:9px;top:11px;color:#f2c94c;font:9px/1 monospace;letter-spacing:.1em;opacity:.8;}
+html[data-pack="tieqiong"] .resume-k{border:1px solid rgba(242,201,92,.7);background:rgba(20,26,34,.78);padding:2px 7px;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%);color:#f2c94c;letter-spacing:.1em;}
+html[data-pack="tieqiong"] .resume-go{border-radius:2px;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);background:linear-gradient(180deg,#f0af42,#dd8628);color:#171004;border-color:#f2c94c;}
+html[data-pack="tieqiong"] .resume-go::after{content:">>";font:700 14px/1 monospace;letter-spacing:-.12em;margin-left:2px;}
+
+/* 小助手：警示带不能写进 box-shadow；八角头像用真实边框，保留头像内容可见 */
+html[data-pack="tieqiong"] .pack-asst{overflow:hidden;box-shadow:inset 0 0 0 1px rgba(242,201,92,.25);}
+html[data-pack="tieqiong"] .pack-asst-av{position:relative;border:2px solid #f2c94c;box-shadow:0 0 0 1px #eb9138;}
+html[data-pack="tieqiong"] .pack-asst-nm::after{content:"";display:inline-block;width:6px;height:6px;margin-left:6px;background:#eb9138;box-shadow:0 0 5px rgba(235,145,56,.7);vertical-align:middle;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);}
+html[data-pack="tieqiong"] .pack-asst-wav{color:#eb9138;}
+html[data-pack="tieqiong"] .pack-asst-wav i{border-radius:0;}
+html[data-pack="tieqiong"] .pack-asst-wav::before{content:"UNIT//AI-TQ";position:absolute;right:10px;bottom:7px;color:#f2c94c;font:8px monospace;letter-spacing:.08em;}
+
+/* 底栏：梯形舱门轮廓、中央卡扣、激活顶条 */
+html[data-pack="tieqiong"] #mainnav{position:relative;border-top:2px solid #526b84;background-image:repeating-linear-gradient(-45deg,rgba(242,201,92,.22) 0 8px,rgba(20,26,34,.35) 8px 16px);background-size:100% 5px;}
+html[data-pack="tieqiong"] #mainnav::before{content:"";position:absolute;z-index:2;top:-2px;left:16%;right:16%;height:5px;pointer-events:none;border-top:2px solid #eb9138;clip-path:polygon(0 100%,8% 0,92% 0,100% 100%);opacity:.85;}
+html[data-pack="tieqiong"] #mainnav::after{content:"";position:absolute;z-index:2;top:-1px;left:calc(50% - 18px);width:36px;height:5px;background:#f2c94c;clip-path:polygon(18% 0,82% 0,100% 100%,0 100%);opacity:.85;}
+html[data-pack="tieqiong"] #mainnav button.active{position:relative;background:none;color:#f2c94c;}
+html[data-pack="tieqiong"] #mainnav button.active::before{content:"";position:absolute;top:-7px;left:22%;right:22%;height:3px;background:#eb9138;clip-path:polygon(18% 0,82% 0,100% 100%,0 100%);}
+
+/* 招牌字：拉丝钢面 + 机械双斜杠，只作用真品牌位 */
+html[data-pack="tieqiong"] [data-brand="1"]{position:relative;display:inline-block;letter-spacing:.24em;font-style:italic;font-weight:800;background:repeating-linear-gradient(180deg,#f3f5f4 0 2px,#9caaba 2px 4px,#e7ecec 4px 6px);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#dce3e5;text-shadow:0 1px 0 rgba(0,0,0,.7);}
+html[data-pack="tieqiong"] #title[data-brand="1"]::after,html[data-pack="tieqiong"] .me-t[data-brand="1"]::after{content:"//";position:absolute;right:-.55em;bottom:-.18em;color:#eb9138;font:900 .55em/1 monospace;letter-spacing:-.22em;-webkit-text-fill-color:#eb9138;transform:skewX(-18deg);}
+
+/* 顶栏键：八角装甲，按压只给小面积警示亮边 */
+html[data-pack="tieqiong"] .chathead .backbtn,html[data-pack="tieqiong"] .chathead .menubtn{border-radius:0;clip-path:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px);}
+html[data-pack="tieqiong"] .chathead .backbtn:active,html[data-pack="tieqiong"] .chathead .menubtn:active,html[data-pack="tieqiong"] .cb-tool:active{border-color:#eb9138;color:#f2c94c;box-shadow:0 0 7px rgba(235,145,56,.35);}
+
+/* 日期战术标记：双菱形节点叠在线段端点 */
+html[data-pack="tieqiong"] .daysep{position:relative;color:#f2c94c;letter-spacing:.08em;}
+html[data-pack="tieqiong"] .daysep::before,html[data-pack="tieqiong"] .daysep::after{background:linear-gradient(90deg,transparent,rgba(242,201,92,.7),transparent);}
+html[data-pack="tieqiong"] .daysep::before{background-image:linear-gradient(90deg,transparent 0 80%,#eb9138 80% 84%,transparent 84%),linear-gradient(90deg,transparent,rgba(242,201,92,.7),transparent);}
+html[data-pack="tieqiong"] .daysep::after{background-image:linear-gradient(90deg,transparent 0 16%,#eb9138 16% 20%,transparent 20%),linear-gradient(90deg,transparent,rgba(242,201,92,.7),transparent);}
+
+/* 无框通讯：清掉基底边框，给对白黄菱印记，旁白保持橙色左轨 */
+html[data-pack="tieqiong"] .bubble.segd{background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;}
+html[data-pack="tieqiong"] body.chatmode .msg .bubble.segd .seg-dlg,
+html[data-pack="tieqiong"][data-msgstyle="frameless"] .bubble.segd .seg-dlg{position:relative;background:linear-gradient(90deg,rgba(235,145,56,.12),rgba(235,145,56,.025) 45%,transparent 82%);border:0;border-left:3px solid #eb9138;border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);padding:4px 10px 4px 14px;margin-left:10px;box-shadow:none;color:var(--ink);}
+html[data-pack="tieqiong"] .bubble.segd .seg-dlg::before{content:"";position:absolute;left:-8px;top:13px;width:7px;height:7px;background:#f2c94c;transform:rotate(45deg);}
+html[data-pack="tieqiong"] body.chatmode .bubble.segd .seg-nar{position:relative;border-left:3px solid #eb9138;color:var(--ink);padding-left:12px;box-shadow:inset 2px 0 0 rgba(242,201,92,.25);}
+html[data-pack="tieqiong"] .moodtag{border-radius:2px;border:1px solid rgba(242,201,92,.7);background:rgba(20,26,34,.78);color:#f5cb5c;letter-spacing:.04em;}
+
+/* 工具键 / 发送键：钢面板与工业箭头 */
+html[data-pack="tieqiong"] .cb-tool{border:1px solid #526b84;border-radius:0;background:linear-gradient(180deg,#263647,#121922);box-shadow:inset 0 1px 0 rgba(255,255,255,.12);}
+html[data-pack="tieqiong"] .cb-tool.on{background:linear-gradient(180deg,#eb9138,#b85d1d);border-color:#f2c94c;color:#171004;box-shadow:inset 0 1px 0 rgba(255,255,255,.28);}
+html[data-pack="tieqiong"] .cb-tool .cb-ico,html[data-pack="tieqiong"] .cb-tool .ic{color:#f2c94c;stroke-width:1.6;}
+html[data-pack="tieqiong"] .cbsend{border:1px solid #f2c94c;background:linear-gradient(180deg,#f0af42,#dd8628);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 0 7px rgba(235,145,56,.28);}
+html[data-pack="tieqiong"] .cb-send-ic .ic{stroke-width:1.8;stroke-linecap:butt;stroke-linejoin:miter;color:#171004;}
+
+/* 图标笔画与空态 HUD */
+html[data-pack="tieqiong"] .ic{stroke-width:1.6;stroke-linecap:butt;stroke-linejoin:miter;}
+html[data-pack="tieqiong"] .btn .ic,html[data-pack="tieqiong"] #mainnav .ic,html[data-pack="tieqiong"] .chatbar .ic{stroke-width:1.8;}
+html[data-pack="tieqiong"] #mainnav button.active .ic{stroke-width:2;filter:brightness(1.15);}
+html[data-pack="tieqiong"] .empty-illust{position:relative;margin:4px auto 12px;padding:14px;display:flex;flex-direction:column;align-items:center;}
+html[data-pack="tieqiong"] .empty-illust::before{content:"";width:148px;height:104px;display:block;margin-bottom:10px;border:1px solid rgba(242,201,92,.55);clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);background:linear-gradient(rgba(242,201,92,.08),rgba(235,145,56,.03)),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 148 104'%3E%3Crect width='148' height='104' fill='%23141a22'/%3E%3Ccircle cx='74' cy='52' r='28' fill='none' stroke='%23f2c94c' stroke-opacity='.55'/%3E%3Cpath d='M10 52h128M74 10v84M23 25l102 54M23 79l102-54' stroke='%23eb9138' stroke-opacity='.45'/%3E%3Cpath d='M74 36l8 16-8 16-8-16z' fill='%23f2c94c' fill-opacity='.75'/%3E%3C/svg%3E") center/cover no-repeat;}
+html[data-pack="tieqiong"] .empty-illust img{border:1px solid #526b84;clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px);}
+html[data-pack="tieqiong"] .ui-empty-icon{position:relative;width:64px;height:64px;background:radial-gradient(circle at 50% 50%,rgba(235,145,56,.2),#141a22 70%);border:1px solid #f2c94c;clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%);}
+html[data-pack="tieqiong"] .ui-empty-icon::after{content:"";position:absolute;inset:-5px;border:1px dashed rgba(242,201,92,.6);clip-path:inherit;pointer-events:none;}
+html[data-pack="tieqiong"] .empty .empty-seal{padding:8px 10px;border:1px solid rgba(242,201,92,.45);clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);color:#f2c94c;background:rgba(20,26,34,.58);}
+
+/* 加载动画：机甲状态灯、扫描、条纹、旋转、脉冲；降动效时只保留静态状态 */
+@keyframes tq-dot{0%,100%{transform:translateY(0);opacity:.45;}50%{transform:translateY(-3px);opacity:1;}}
+@keyframes tq-scan{0%{transform:translateX(-100%);opacity:.2;}50%{opacity:1;}100%{transform:translateX(100%);opacity:.2;}}
+@keyframes tq-stripe{from{background-position:100% 0;}to{background-position:-100% 0;}}
+@keyframes tq-spin{to{transform:rotate(360deg);}}
+@keyframes tq-pulse{0%,100%{box-shadow:inset 0 0 0 1px rgba(242,201,92,.18);}50%{box-shadow:inset 0 0 0 1px rgba(235,145,56,.55);}}
+html[data-pack="tieqiong"] .typing i{background:#f2c94c;opacity:.6;animation:tq-dot calc(var(--dur-ui) * 1.6 * var(--anim-mult,1)) ease-in-out infinite;}
+html[data-pack="tieqiong"] .typing i:nth-child(2){animation-delay:calc(var(--dur-ui) * .25 * var(--anim-mult,1));}html[data-pack="tieqiong"] .typing i:nth-child(3){animation-delay:calc(var(--dur-ui) * .5 * var(--anim-mult,1));}
+html[data-pack="tieqiong"] .skel::after{background:linear-gradient(90deg,transparent,rgba(242,201,92,.2),transparent);animation:tq-scan calc(var(--dur-shimmer) * var(--anim-mult,1)) linear infinite;}
+html[data-pack="tieqiong"] .ui-load-shell.is-loading::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,transparent,#eb9138,#f2c94c,transparent);background-size:200% 100%;animation:tq-stripe 1.4s linear infinite;}
+html[data-pack="tieqiong"] .runload-spin{border-top-color:#f2c94c;border-right-color:#eb9138;animation:tq-spin calc(var(--dur-wait) * var(--anim-mult,1)) linear infinite;}
+html[data-pack="tieqiong"] .runload-pill{animation:tq-pulse 2s ease-in-out infinite;}
+@media (prefers-reduced-motion:reduce){html[data-pack="tieqiong"] .typing i,html[data-pack="tieqiong"] .skel::after,html[data-pack="tieqiong"] .ui-load-shell.is-loading::before,html[data-pack="tieqiong"] .runload-spin,html[data-pack="tieqiong"] .runload-pill{animation:none;}html[data-pack="tieqiong"] .typing i{opacity:.7;}}
 
 /* ---------- 首页壁纸：机库贴顶铺满视口高，冷蓝 scrim 压暗保文字 ---------- */
 html[data-pack="tieqiong"] #app{
