@@ -92,8 +92,10 @@ window.ambientOnOpen = async function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       const h0 = getHist(k) || [];
       h0.push({ role: "assistant", digest: { lines: lines, absenceH: Math.round(absence / 3600000) }, content: "", ts: now });
-      saveHist(k, h0);
-      RP_AMBIENT.markDigest(k, now);
+      /* F3(2026-12-16): 写盘失败(配额满等)不 markDigest —— 否则下次打开不再生成,
+       * 这个时段的离线摘要就永久丢了。与下方主动消息的 P0-10 同口径。 */
+      const __dsaved = saveHist(k, h0);
+      if(!(__dsaved && __dsaved.durableSaved === false)) RP_AMBIENT.markDigest(k, now);
       if(chatHistKey() === k) renderChat();
     }
     /* 主动消息（门控：关系/阶梯/每日上限/静默时段） */

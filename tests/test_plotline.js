@@ -144,5 +144,28 @@ t("陈旧 idx 越界不炸不误存", swiped===null && savedKey===null);
 ESsafe("window.swipeMsg(1,1)");
 t("非 assistant 消息不进 swipe", swiped===null);
 
-console.log(`plotline: ${pass} pass, ${fail} fail`);
-process.exit(fail?1:0);
+// F3: 离线摘要写盘失败(durableSaved===false)时不能 markDigest, 否则下次不再生成 → 摘要永久丢
+// (同文件主动消息路径已有 P0-10 范式, 摘要路径漏了)
+const actx3 = {console, window:{}, AbortController,
+  CHAT:{mode:"single", runId:"r1", name:"林黛玉"},
+  chatHistKey:()=>"nd_chat_r1_林黛玉",
+  getHist:()=>[{role:"user",content:"在吗"}],
+  renderChat:()=>{}, RP:{findCard:()=>null}};
+vm.createContext(actx3);
+const EA=c=>vm.runInContext(c,actx3);
+let markDigestCalls=0, failSave=false, savedHist2=null;
+actx3.RP_AMBIENT={enabled:()=>true, openAbsence:()=>13*3600000, digestDue:()=>true,
+  markDigest:()=>{markDigestCalls++;}, eligibility:()=>({ok:false})};
+actx3.RP_LIFESIM={daypartOfWorld:()=>"午", whereIs:()=>({place:"亭子里",act:"喝茶"})};
+actx3.saveHist=(k,h)=>{savedHist2=h; return failSave?{durableSaved:false}:{durableSaved:true};};
+vm.runInContext(takeWin(asrc,"ambientOnOpen"), actx3);
+
+(async()=>{
+await EA("window.ambientOnOpen()");
+t("摘要落盘成功时 markDigest", markDigestCalls===1);
+t("落盘的摘要卡带 digest 字段", !!savedHist2 && savedHist2.some(m=>m.digest));
+failSave=true; markDigestCalls=0; savedHist2=null;
+await EA("window.ambientOnOpen()");
+t("摘要落盘失败不 markDigest(下次可重试, 不永久丢)", markDigestCalls===0);
+})().catch(e=>{fail++; console.log("FAIL: ambientOnOpen 测试异常:", e&&e.message);})
+.then(()=>{ console.log(`plotline: ${pass} pass, ${fail} fail`); process.exit(fail?1:0); });
