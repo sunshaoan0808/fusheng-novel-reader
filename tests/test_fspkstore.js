@@ -31,6 +31,17 @@ function t(name, condition, extra) {
     format: S.STORE_FORMAT, manifest: {}, files: []
   })) === null);
 
+  const hiddenBase = S.memoryBackend();
+  const hiddenBackend = {
+    get: hiddenBase.get, set: hiddenBase.set, remove: hiddenBase.remove,
+    getSync: hiddenBase.getSync, keys: () => Promise.resolve([])
+  };
+  S.setBackend(hiddenBackend);
+  const snap = await S.snapshotState(["hidden.book"]);
+  await hiddenBackend.set(S.packKey("hidden.book"), "new final blob");
+  await S.restoreState(snap);
+  t("不可枚举后端回滚应删除本次新增 final blob", await hiddenBackend.get(S.packKey("hidden.book")) === null);
+
   global.localStorage = oldLS;
   S.setBackend(null);
   console.log(`\n${pass} passed / ${fail} failed`);

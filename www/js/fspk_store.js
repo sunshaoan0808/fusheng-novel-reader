@@ -344,7 +344,7 @@ function snapshotState(extraIds){
   }).then(function(ids){
     ids.forEach(function(id){ known[stagingKey(id)] = 1; known[packKey(id)] = 1; });
     var rel = Object.keys(known);
-    var snap = { pack: {}, index: null, stagingIds: null };
+    var snap = { pack: {}, index: null, stagingIds: null, keys: rel.slice() };
     return rel.reduce(function(p, k){
       return p.then(function(){ return b.get(k); }).then(function(v){ if(v != null) snap.pack[k] = v; });
     }, Promise.resolve()).then(function(){
@@ -357,6 +357,7 @@ function restoreState(snap){
   var b = backend();
   return b.keys().then(function(keys){
     var rel = keys.filter(function(k){ return k.indexOf(PACK_ROOT) === 0; });
+    (snap.keys || []).forEach(function(k){ if(rel.indexOf(k) < 0) rel.push(k); });
     return rel.reduce(function(p, k){
       return p.then(function(){
         if(!Object.prototype.hasOwnProperty.call(snap.pack, k)) return b.remove(k);
