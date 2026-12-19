@@ -849,8 +849,11 @@ function sanitizePlotlineOpening(trav, op, brief){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var who = actor || "那位书中人";
   var converted = raw.replace(/你们/g, "他们").replace(/你/g, who);
+  var plIdt = trav && trav.identityId ? getIdentity(trav.identityId) : null;
+  var plWho = (plIdt && plIdt.name) ? String(plIdt.name).trim() : "";
+  var idTxt = plWho ? ("「" + plWho + "」（旅人）") : "「旅人」";
   return "【本幕开场（原著既有场景，作为背景）】\n" + converted +
-    "\n【玩家身份】玩家是初入此世的「旅人」，不是上述场景中的" + who +
+    "\n【玩家身份】玩家是初入此世的" + idTxt + "，不是上述场景中的" + who +
     "，也不是书中任何既有角色；玩家可以身处其中旁观、介入或离开。旁白只写环境与他人，绝不替玩家行动、说话或做决定。";
 }
 function identityBlock(trav){
