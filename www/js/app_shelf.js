@@ -76,7 +76,10 @@ ${_ops}
  * 所有展示点统一走 bookDisplayName(id, fallback)，id 可传 run_id / distill_<pkgId> / <pkgId>。 */
 var BOOKNAME_KEY = "nd_book_names_v1";
 function bookNameOverrides(){
-  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}"); return (m && typeof m === "object") ? m : {}; }
+  try{ var m = JSON.parse(localStorage.getItem(BOOKNAME_KEY) || "{}");
+    /* P5 打磨：数组也是 typeof object —— 毒数据直通会让 bookNameSave
+     * 把挂在数组上的覆盖属性 JSON.stringify 掉，改名谎报成功、重载即丢 */
+    return (m && typeof m === "object" && !Array.isArray(m)) ? m : {}; }
   catch(e){ return {}; }
 }
 function bookNameSave(m){
@@ -190,7 +193,9 @@ function bookRenameReset(id, fallback){
       return {ok:true, name: String(pkg.novel || fallback || "")};
     }
     var m = bookNameOverrides();
-    if(m[key]){ delete m[key]; bookNameSave(m); }
+    /* P2 打磨：写失败（配额/异常）不能谎报恢复成功——之前删了内存副本就 return ok，
+     * 库里覆盖还在，重载后名字回弹，与 bookRenameApply 的检查口径(:176)不一致 */
+    if(m[key]){ delete m[key]; if(!bookNameSave(m)) return {ok:false, msg:"恢复失败：本地存储写入出错，请重试"}; }
     return {ok:true, name: bookNameOriginal(id, fallback)};
   }catch(e){ return {ok:false, msg:"恢复失败：" + (e && e.message || e)}; }
 }
