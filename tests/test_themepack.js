@@ -139,8 +139,9 @@ let totalAsset = 0;
 for(const id of PACK_IDS){
   const dir = WWW + "/assets/themes/" + id;
   const wall = dir + "/wall.webp", av = dir + "/avatar.webp", th = dir + "/wall-thumb.webp";
-  t(id + " 壁纸 webp 存在且 ≤300KB", webpOk(wall) && fs.statSync(wall).size <= 300 * 1024);
-  t(id + " 头像 webp 存在且 ≤80KB", webpOk(av) && fs.statSync(av).size <= 80 * 1024);
+  /* 预算按审计修正⑤收紧：壁纸 ≤200KB、头像 ≤30KB（M3 旧口径 300KB/80KB） */
+  t(id + " 壁纸 webp 存在且 ≤200KB", webpOk(wall) && fs.statSync(wall).size <= 200 * 1024);
+  t(id + " 头像 webp 存在且 ≤30KB", webpOk(av) && fs.statSync(av).size <= 30 * 1024);
   t(id + " 缩略图 webp 存在且 ≤12KB", webpOk(th) && fs.statSync(th).size <= 12 * 1024);
   t(id + " 包注册表登记了 wall/avatar", PACKS[id].wall === "assets/themes/" + id + "/wall.webp"
     && PACKS[id].avatar === "assets/themes/" + id + "/avatar.webp"
