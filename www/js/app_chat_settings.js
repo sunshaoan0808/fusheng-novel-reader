@@ -222,7 +222,8 @@ function asstCtx(){
         }
       }
       if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
-        ctx.chatId = chatKey(ctx.runId, CHAT.name);
+        ctx.chatId = (CHAT.mode === "group" && typeof soulChatId === "function")
+          ? soulChatId() : chatKey(ctx.runId, CHAT.name);
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];
@@ -964,6 +965,17 @@ window.showChatSettings = ()=>{
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
 
+  /* Soul 调试/性能卡片各自容错，任何一个抛错都不能拖垮整个设置面板 */
+  var soulDebugHtml = "", soulPerfHtml = "", soulFallbackHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{ soulDebugHtml = `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulPerfHtml = `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulFallbackHtml = `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -1011,9 +1023,9 @@ window.showChatSettings = ()=>{
 
     ${stageHtml}
 
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>` : ""}
+    ${soulDebugHtml}
+    ${soulPerfHtml}
+    ${soulFallbackHtml}
 
     <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔗 快捷入口</div>
       <div class="btnrow">
@@ -1261,8 +1273,8 @@ if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
 return c;
 };
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
-const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); }
-catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); } };
+const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
+catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); return false; } };
 /* 模板渲染：{{npc_name}} / {{username}}（参考 Talkie：{{npc_name}}: You're back, {{username}}!） */
 function renderNotifyText(tpl, npcName, username){
 return String(tpl||"")
@@ -1364,7 +1376,7 @@ const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""),
 c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
 if(t) c.template = t;
-saveNotifyCfg(c);
+if(saveNotifyCfg(c) === false) return;
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
 if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");

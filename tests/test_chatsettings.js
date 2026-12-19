@@ -257,5 +257,47 @@ t("saveChatStPreset 写盘失败不报已设置", () => {
   assert.ok(!msgs.some(m => /已设为|跟随全局预设/.test(m)), "写失败却报成功: " + msgs.join("|"));
 });
 
+
+t("saveNotifyUI 写盘失败不报已保存", () => {
+  resetStore();
+  els["r_notify_on"] = mkEl("r_notify_on"); els["r_notify_on"].checked = true;
+  els["r_notify_hours"] = mkEl("r_notify_hours"); els["r_notify_hours"].value = "8";
+  els["r_notify_tpl"] = mkEl("r_notify_tpl"); els["r_notify_tpl"].value = "hi";
+  const msgs = [];
+  const origToast = ctx.rpToast, origSetToast = ctx.settingsToast, origClear = ctx.settingsClearDirty;
+  ctx.rpToast = m => msgs.push(String(m));
+  ctx.settingsToast = m => msgs.push(String(m));
+  ctx.settingsClearDirty = () => {};
+  try{
+    withStorageThrow(() => run("saveNotifyUI()"));
+  } finally {
+    ctx.rpToast = origToast; ctx.settingsToast = origSetToast; ctx.settingsClearDirty = origClear;
+  }
+  assert.ok(msgs.some(m => /未保存|失败/.test(m)), "缺少失败提示: " + msgs.join("|"));
+  assert.ok(!msgs.some(m => m === "已保存"), "写失败却报已保存: " + msgs.join("|"));
+});
+
+t("showChatSettings 的 Soul 调试区抛错不拖垮整个面板", () => {
+  resetStore();
+  run('CHAT.mode="single";CHAT.runId="r1";CHAT.name="甲";CHAT.members=[];');
+  els["view"] = mkEl("view");
+  const orig = ctx.RP_SOUL_CFG && ctx.RP_SOUL_CFG.debugHTML;
+  try{
+    ctx.RP_SOUL_CFG.debugHTML = () => { throw new Error("boom"); };
+    assert.doesNotThrow(() => run("showChatSettings()"));
+    assert.ok(/id="cs_temp"/.test(els["view"].innerHTML), "面板主内容未渲染");
+  } finally {
+    if(ctx.RP_SOUL_CFG) ctx.RP_SOUL_CFG.debugHTML = orig;
+  }
+});
+
+t("asstCtx 群聊 chatId 与 soulChatId 同口径", () => {
+  resetStore();
+  run('CHAT.mode="group";CHAT.runId="r1";CHAT.name=null;CHAT.members=["甲","乙"];');
+  const got = run("asstCtx().chatId");
+  const exp = run("soulChatId()");
+  assert.equal(got, exp);
+});
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
