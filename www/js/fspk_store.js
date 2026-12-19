@@ -102,7 +102,10 @@ function browserBackend(){
     },
     set: function(k, v){
       k = String(k); v = String(v);
-      if(k === INDEX_KEY || k === STAGING_IDS_KEY) return Promise.resolve(lsSet(k, v));
+      if(k === INDEX_KEY || k === STAGING_IDS_KEY){
+        if(!lsSet(k, v)) return Promise.reject(err("E_PERSIST", "存储空间不足或写入失败"));
+        return Promise.resolve();
+      }
       var s = rpStore();
       if(s && typeof s.setItemAsync === "function")
         return s.setItemAsync(k, v).then(function(){}, function(){ if(!lsSet(k, v)) throw err("E_PERSIST", "存储空间不足或写入失败"); });
