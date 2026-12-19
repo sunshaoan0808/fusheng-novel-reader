@@ -343,6 +343,15 @@ async function seal(entries, over, manifestMutate){
   const bare = await I.parsePack(await seal([{ path: "data/run.json", data: bytes('{}') }]));
   t("缺 cards.json 只告警不阻断", bare.warnings.some(w => w.code === "missing_json"));
 
+  /* ============ 13. parseFile Promise 边界 ============ */
+  let syncReadThrow = false;
+  let readPromise;
+  try{
+    readPromise = I.parseFile({ size: 1, arrayBuffer(){ throw new Error("read failed"); } });
+  }catch(e){ syncReadThrow = true; }
+  t("parseFile 读取异常仍返回 Promise", !syncReadThrow && readPromise && typeof readPromise.then === "function");
+  if(readPromise) await readPromise.then(() => t("parseFile 读取异常应拒绝", false), () => t("parseFile 读取异常应拒绝", true));
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });

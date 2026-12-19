@@ -349,7 +349,8 @@ function parseFile(file, opts){
     return Promise.reject(FspkImportError("E_BAD_INPUT", "没有可读的文件"));
   if(typeof file.size === "number" && file.size > LIMITS.PACK_BYTES)
     return Promise.reject(FspkImportError("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限"));
-  return file.arrayBuffer().then(function(ab){ return parsePack(new Uint8Array(ab), opts); });
+  return Promise.resolve().then(function(){ return file.arrayBuffer(); })
+    .then(function(ab){ return parsePack(new Uint8Array(ab), opts); });
 }
 
 var API = {
