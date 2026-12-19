@@ -161,10 +161,19 @@ function cardTags(card){
     else if(typeof rt === "string"){
       const s = rt.trim();
       if(s.charAt(0) === "["){
+        /* 打磨#6: 先直接 JSON.parse——旧写法先剥尾部 `[...]` 再解析,
+           对合法 JSON 数组串(如 '["马军头领","豹子头"]')必剥空报错,
+           回落分隔符拆分后产出带引号/方括号的脏标签上屏。剥尾解析仅作
+           非纯 JSON 串(如 '…[ch12]' 尾巴)的旧兼容回退。 */
         try{
-          const arr = JSON.parse(s.replace(/\s*\[[^\]]*\]\s*$/, ""));
+          const arr = JSON.parse(s);
           if(Array.isArray(arr)) parts = arr;
-        }catch(e){ /* 非 JSON 数组，走分隔符拆分 */ }
+        }catch(e){
+          try{
+            const arr = JSON.parse(s.replace(/\s*\[[^\]]*\]\s*$/, ""));
+            if(Array.isArray(arr)) parts = arr;
+          }catch(e2){ /* 非 JSON 数组，走分隔符拆分 */ }
+        }
       }
       if(!parts.length) parts = s.split(/[；;、,，\n]/);
     } else if(rt) parts = [rt];
