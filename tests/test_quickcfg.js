@@ -4,6 +4,7 @@
  *     R2 uiConfirm 挂起期间连点保存——双 saveCfg/双 toast/双跳转(:102-104 无重入锁)
  *     R3 quickCfgClose 后 __qcfgState 残留(:76-81)
  *     R4 nd_resume_chat 坏 JSON 永不清理——设置页保存后永远回不了对话(:146-147)
+ *     R5 更多设置写恢复记录失败被静默吞——用户失去回原对话的路径且毫不知情
  *   护栏(修复不得回归): 正常保存链路、校验红字、toSettings 写恢复、afterSave 回填、
  *     normalize、T-3 改址不留旧 Key、close 后在途 discover 不写 DOM、拒绝后重入锁复位。
  * 假 DOM / 假存储，零联网。 */
@@ -132,6 +133,19 @@ const resetErrs = c => ["qc_base_err", "qc_model_err", "qc_key_err"].forEach(id 
   const r = c.eval("quickCfgAfterSave()");
   t("R4a 坏记录不接管跳转", r === false);
   t("R4b 坏记录被清理(不会每次保存都撞上)", c.store.getItem("nd_resume_chat") === null);
+}
+
+/* ---------- R5 更多设置:恢复记录写入失败不再静默 ---------- */
+{
+  const c = fresh({ cfg: {} });
+  c.eval("quickCfgOpen({from:'chat',draft:'半截话',runId:'r5',name:'武松'})");
+  /* 配额满:setItem 抛错(真机 localStorage 写满是明确异常路径) */
+  const realSet = c.localStorage.setItem;
+  c.localStorage.setItem = function(k, v){ if(k === "nd_resume_chat") throw new Error("QuotaExceeded"); return realSet.call(c.localStorage, k, v); };
+  c.eval("quickCfgToSettings()");
+  t("R5a 恢复记录写失败有用户可见提示(不再只剩 console)",
+    c.__toasts.some(s => /回不到|无法回到|记录|存/.test(s)));
+  t("R5b 写失败仍完成跳转(不吞导航)", c.__navCalls.length === 1 && c.__navCalls[0][0] === "settings");
 }
 
 /* ---------- 护栏:既有行为不得回归 ---------- */

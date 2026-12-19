@@ -144,7 +144,11 @@ function quickCfgToSettings(){
   if(st.from === "chat" && st.runId && st.name){
     try{
       localStorage.setItem(QCFG_RESUME, JSON.stringify({ runId: st.runId, name: st.name, draft: String(st.draft || ""), at: Date.now() }));
-    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    }catch(e){
+      console.warn("[fusheng]", e && e.message || e);
+      /* 配额满/隐私模式写不进去时不能静默：不提示的话用户到设置页保存后才发现回不了原对话 */
+      try{ if(typeof rpToast === "function") rpToast("存储写入失败，保存设置后可能无法自动回到这段对话；草稿请先留在这页"); }catch(_e){ console.warn("[fusheng]", _e && _e.message || _e); }
+    }
   }
   quickCfgClose();
   try{ if(typeof setNav === "function") setNav("settings", "api"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
