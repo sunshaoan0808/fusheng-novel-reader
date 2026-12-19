@@ -359,6 +359,102 @@ function fakeBridge(parts, info, opts){
     t("importBytes 无预览卡时兜底调用 window.toast", toasts.length === 1 && /PackF/.test(toasts[0]));
   }
 
+  /* P5：installImportDelegation 失败回滚不卡死、不泄漏监听；事件/DOM 缺方法和 el.value 抛错防御 */
+  {
+    /* 1) doc 缺 addEventListener：返回 false 且不写 __fspkImportBound */
+    const badDoc = {};
+    let badThrew = false, badRet = null;
+    try { badRet = ENTRY.installImportDelegation(badDoc); } catch (e) { badThrew = true; }
+    t("doc 缺 addEventListener 不抛错", !badThrew);
+    eq("doc 缺 addEventListener 返回 false", badRet, false);
+    t("doc 缺 addEventListener 不置 __fspkImportBound", !badDoc.__fspkImportBound);
+
+    /* 2) 第二次 addEventListener(change) 抛错时回滚 click 监听且不卡死 __fspkImportBound */
+    const listeners = [];
+    let failChangeOnce = true;
+    const flakyDoc = {
+      addEventListener(type, fn, cap) {
+        if (type === "change" && failChangeOnce) {
+          failChangeOnce = false;
+          throw new Error("change bind failed");
+        }
+        listeners.push({ type, fn, cap });
+      },
+      removeEventListener(type, fn, cap) {
+        const idx = listeners.findIndex(x => x.type === type && x.fn === fn && x.cap === cap);
+        if (idx >= 0) listeners.splice(idx, 1);
+      },
+      getElementById() { return null; }
+    };
+    let flakyThrew = false;
+    try { ENTRY.installImportDelegation(flakyDoc); } catch (e) { flakyThrew = true; }
+    t("change 绑定抛错向上传播", flakyThrew);
+    eq("change 绑定失败回滚已注册的 click 监听", listeners.length, 0);
+    t("change 绑定失败不卡死 __fspkImportBound", !flakyDoc.__fspkImportBound);
+    eq("回滚后重试绑定返回 true", ENTRY.installImportDelegation(flakyDoc), true);
+    eq("重试绑定后恰好挂 click+change 两个监听", listeners.length, 2);
+    eq("重复调用幂等返回 false", ENTRY.installImportDelegation(flakyDoc), false);
+
+    /* 3) click/change 句柄对空事件、缺 preventDefault/stopPropagation、缺 inp.click、el.value setter 抛错防御 */
+    const lGuard = [];
+    const guardDoc = {
+      addEventListener(type, fn) { lGuard.push({ type, fn }); },
+      getElementById() { return null; }
+    };
+    ENTRY.installImportDelegation(guardDoc);
+    const clickFn = lGuard.find(x => x.type === "click").fn;
+    const changeFn = lGuard.find(x => x.type === "change").fn;
+    let guardThrew = false;
+    try {
+      clickFn(null);
+      changeFn(null);
+      const btn = { getAttribute: k => (k === "data-fspk-import" ? "pick" : null), parentNode: guardDoc };
+      clickFn({ target: btn });
+    } catch (e) { guardThrew = true; }
+    t("click/change 缺事件方法或空事件不崩溃", !guardThrew);
+
+    /* 4) change 时 el.value="" 抛错不得吞掉文件导入 */
+    const imported = [];
+    const win2 = {
+      FSPK_MANIFEST: M,
+      FSPK_IMPORT: { parsePack: async () => ({ manifest: { title: "ValThrow" } }) },
+      showFspkPreview: res => { imported.push(res.manifest.title); return res; },
+      toast: () => {}
+    };
+    const sb2 = {
+      window: win2,
+      Uint8Array, ArrayBuffer, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      console
+    };
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb2);
+    const l2 = [];
+    const doc2 = {
+      addEventListener(type, fn) { l2.push({ type, fn }); },
+      removeEventListener() {},
+      getElementById: () => ({ click: "not-a-fn" })
+    };
+    win2.FSPK_ENTRY.installImportDelegation(doc2);
+    const click2 = l2.find(x => x.type === "click").fn;
+    const change2 = l2.find(x => x.type === "change").fn;
+    let inpNonFnThrew = false;
+    try {
+      const btn2 = { getAttribute: k => (k === "data-fspk-import" ? "pick" : null), parentNode: doc2 };
+      click2({ target: btn2, preventDefault() {}, stopPropagation() {} });
+    } catch (e) { inpNonFnThrew = true; }
+    t("inp.click 非函数时不崩溃", !inpNonFnThrew);
+
+    const throwingInput = {
+      id: "fspk_file",
+      files: [{ name: "t.zip", size: 4, arrayBuffer: () => Promise.resolve(new Uint8Array([1, 2, 3, 4]).buffer) }],
+      set value(_) { throw new Error("readonly value"); }
+    };
+    let valThrew = false;
+    try { change2({ target: throwingInput }); } catch (e) { valThrew = true; }
+    await new Promise(r => setTimeout(r, 10));
+    t("el.value 抛错时不崩溃", !valThrew);
+    eq("el.value 抛错不吞掉文件导入", imported, ["ValThrow"]);
+  }
+
   /* ── 3. 书库入口条：data-* + 无 onclick ── */
   const bar = ENTRY.importBarHTML();
   t("入口条含按钮文案", bar.indexOf("导入剧本包") > 0);

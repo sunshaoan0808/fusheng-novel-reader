@@ -182,32 +182,41 @@ function reportError(e){
 
 function installImportDelegation(doc){
   doc = doc || (typeof document !== "undefined" ? document : null);
-  if(!doc || doc.__fspkImportBound) return false;
-  doc.__fspkImportBound = true;
-  doc.addEventListener("click", function(e){
+  if(!doc || doc.__fspkImportBound || typeof doc.addEventListener !== "function") return false;
+  function onClick(e){
+    if(!e) return;
     var el = e.target;
     while(el && el !== doc){
       if(el.getAttribute && el.getAttribute("data-fspk-import") === "pick"){
-        e.preventDefault();
-        e.stopPropagation();
-        var inp = doc.getElementById("fspk_file");
-        if(inp) inp.click();
+        if(typeof e.preventDefault === "function") e.preventDefault();
+        if(typeof e.stopPropagation === "function") e.stopPropagation();
+        var inp = (typeof doc.getElementById === "function") ? doc.getElementById("fspk_file") : null;
+        if(inp && typeof inp.click === "function") inp.click();
         return;
       }
       el = el.parentNode;
     }
-  }, true);
-  doc.addEventListener("change", function(e){
+  }
+  function onChange(e){
+    if(!e) return;
     var el = e.target;
     if(!el || !el.id || el.id !== "fspk_file") return;
     var file = el.files && el.files[0];
-    el.value = "";   /* 允许再次选同一个文件 */
+    try{ el.value = ""; }catch(ignore){ /* 允许再次选同一个文件 */ }
     if(!file) return;
     var mySeq = ++importSeq;
     importFileWithSeq(file, mySeq).catch(function(errObj){
       if(mySeq === importSeq) reportError(errObj);
     });
-  }, true);
+  }
+  doc.addEventListener("click", onClick, true);
+  try{
+    doc.addEventListener("change", onChange, true);
+  }catch(e){
+    try{ if(typeof doc.removeEventListener === "function") doc.removeEventListener("click", onClick, true); }catch(ignore){ /* ignore */ }
+    throw e;
+  }
+  doc.__fspkImportBound = true;
   return true;
 }
 
