@@ -26,6 +26,8 @@ cd www && python3 -m http.server 8000
 # 浏览器打开 http://localhost:8000
 ```
 
+同修（study）引擎按域拆分在 `www/rp/study.js`（导出门面）与 `www/rp/study_*.js`（课程/课次/判分/复习/结算等子模块），加载顺序与模块职责见 `docs/study-contracts.md` §17。
+
 Node 回归测试（`tests/test_*.js`，零依赖，CI 打包前也会先跑）：
 
 ```bash
