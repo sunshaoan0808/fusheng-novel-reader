@@ -353,6 +353,17 @@ function removePackCss(){
   var el = document.getElementById("themepackCss");
   if(el && el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el);
 }
+/* --pack-wall 会被主题段 CSS（assets/themes/<id>/theme.css）里的 var() 消费，相对 URL 会按
+ * theme.css 所在目录解析，曾拼出 assets/themes/<id>/assets/themes/<id>/wall.webp 404。
+ * 这里统一解析成绝对 URL（file:// 与 http(s) 均可），ceremony 测试桩无 baseURI 时保持原值。 */
+function packWallUrl(u){
+  if(!u) return "";
+  try{
+    if(typeof document !== "undefined" && document.baseURI && typeof URL === "function")
+      return new URL(u, document.baseURI).href;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return u;
+}
 /* 换装：data-pack/data-logo 属性 + 包级 CSS 变量 + 懒加载当前主题段；广播 themepackchange */
 function applyPack(d){
   var root = document.documentElement;
@@ -360,7 +371,7 @@ function applyPack(d){
   if(p){
     root.setAttribute("data-pack", d.id);
     if(p.logo) root.setAttribute("data-logo", p.logo); else root.removeAttribute("data-logo");
-    root.style.setProperty("--pack-wall", p.wall ? ("url(\"" + p.wall + "\")") : "none");
+    root.style.setProperty("--pack-wall", p.wall ? ("url(\"" + packWallUrl(p.wall) + "\")") : "none");
     if(p.avatar){
       root.style.setProperty("--asst-avatar", "url(\"" + p.avatar + "\")");
       root.setAttribute("data-asst-avatar", d.id);

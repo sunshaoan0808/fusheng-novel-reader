@@ -1460,8 +1460,10 @@ button.charcard-hit:active{transform:none !important;}
 .themecard .fprev{font-size:calc(19px * var(--fs)); line-height:1.35; margin-bottom:4px; color:var(--ink);}
 .themecard{flex:1 1 28%; border:1px solid var(--line); border-radius:var(--r-s); padding:10px 6px;
   background:var(--card); cursor:pointer; text-align:center;}
-/* 主题卡区固定三列宽：夜间 7 套时末行孤卡不再被 flex 拉满整行（2026-12-16） */
-#themecardsbox .themecard{max-width:calc((100% - 20px) / 3);}
+/* 主题卡区固定三列宽：夜间 7 套时末行孤卡不再被 flex 拉满整行（2026-12-16）
+ * 主题包宽卡不适用三列上限（2026-12-19 打回修复：ID 选择器曾压过 .packcard 的 max-width:none，
+ * 百分比又按 grid 轨道计算，四张宽卡被压成 40px 窄竖条）。 */
+#themecardsbox .themecard:not(.packcard){max-width:calc((100% - 20px) / 3);}
 .themecard.on{border-color:var(--gold-deep); background:var(--gold-a08);}
 .themecard .dots{display:flex; gap:5px; justify-content:center; margin-bottom:6px;}
 .themecard .dot{width:16px; height:16px; border-radius:50%; border:1px solid rgba(0,0,0,.35);}
@@ -1470,8 +1472,8 @@ button.charcard-hit:active{transform:none !important;}
 /* 主题包十件套⑧（2026-12-19 一期）：设置页完整主题包 2 列宽卡，card-preview 横版预览图
  * + 一行粗体主题名 + 一行精简副标，图面零文字标签，彻底终结旧 5 胶囊叠压裁切。
  * 资产未入包时 onerror 隐藏 <img>，退回内联的主题渐变底，不破卡。 */
-.themerow.packrow{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
-.themecard.packcard{max-width:none; padding:8px 8px 10px; text-align:left;}
+.themerow.packrow{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px;}
+#themecardsbox .themecard.packcard{max-width:none; min-width:0; padding:8px 8px 10px; text-align:left;}
 .packprev2{position:relative; display:block; width:100%; aspect-ratio:5/3; border-radius:var(--r-m);
   overflow:hidden; background-size:cover; background-position:center;}
 .packprev2 img{width:100%; height:100%; object-fit:cover; display:block;}
@@ -1480,6 +1482,7 @@ button.charcard-hit:active{transform:none !important;}
 .pkbadge{position:absolute; top:6px; left:6px; z-index:1; font-size:calc(10px * var(--fs));
   padding:2px 8px; border-radius:var(--r-full); background:rgba(0,0,0,.55); color:#fff; letter-spacing:.08em;}
 .packcard .tname{display:block; margin-top:8px;}
+.packcard .tname,.packcard .tdesc{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 /* 十件套④：底栏导航五枚同出描边+实心两组，默认只显描边；发送键四款字形默认只显文字。
  * 包主题由 theme.css 切换（激活实心态/字形替换），摘包零残留。 */
 .ic-nav .ic-so{display:none;}

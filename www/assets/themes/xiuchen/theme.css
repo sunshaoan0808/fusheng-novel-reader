@@ -134,8 +134,8 @@ html[data-pack="xiuchen"] body.chatmode .bubble.segd .seg-nar{border-left:3px so
 html[data-pack="xiuchen"] body.chatmode .bubble.segd .seg-dlg{border:2px solid #6b4e34;border-radius:3px;background:linear-gradient(180deg,rgba(52,39,28,.94),rgba(31,24,18,.96));}
 html[data-pack="xiuchen"] .moodtag{border-radius:2px;background:rgba(150,178,122,.16);border-color:rgba(150,178,122,.5);color:#c7dda8;}
 html[data-pack="xiuchen"] .cb-tool{border-radius:3px;border:1.5px solid #594635;background:#241b13;box-shadow:0 2px 0 rgba(0,0,0,.55);}
-html[data-pack="xiuchen"] .cbsend{width:44px;height:44px;padding:0;border-radius:6px;background:linear-gradient(180deg,#d98245,#9e5125);border:1.5px solid #f0be96;box-shadow:0 2px 0 #1f1105;}
-html[data-pack="xiuchen"] .cb-send-t{display:none} html[data-pack="xiuchen"] .cb-send-ic .sd-b{display:inline} html[data-pack="xiuchen"] .cb-send-ic .sd-b .ic{color:#fff1dc;}
+html[data-pack="xiuchen"] .cbsend{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:6px;background:linear-gradient(180deg,#d98245,#9e5125);border:1.5px solid #f0be96;box-shadow:0 2px 0 #1f1105;}
+html[data-pack="xiuchen"] .cb-send-t{display:none} html[data-pack="xiuchen"] .cb-send-ic{display:inline-flex;align-items:center;justify-content:center;line-height:0;} html[data-pack="xiuchen"] .cb-send-ic .sd-b{display:inline-flex;align-items:center;justify-content:center;} html[data-pack="xiuchen"] .cb-send-ic .sd-b .ic{color:#fff1dc;}
 html[data-pack="xiuchen"] #mainnav button.active{background:none;color:#f0be96;} html[data-pack="xiuchen"] #mainnav button.active .ic-ol{display:none;} html[data-pack="xiuchen"] #mainnav button.active .ic-so{display:block;color:#d98d57;}
 html[data-pack="xiuchen"] #tbasst,html[data-pack="xiuchen"] #asst_fab{border:2px solid #9c683c;box-shadow:0 0 0 1px #f0be96,0 3px 10px rgba(0,0,0,.5);}
 html[data-pack="xiuchen"] .chathead .backbtn,html[data-pack="xiuchen"] .chathead .menubtn{border-radius:5px;border:1.5px solid #9c683c;background:rgba(86,57,35,.35);}
