@@ -141,7 +141,7 @@ inp.click();
 };
 /* ST 正则导出(JSON 数组): stRuleToScript, 与 stRegexToRules 互逆, 可导回 ST */
 window.exportStRegex = ()=>{
-const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
+const a = getRegexUI(RX_CTX.runId, RX_CTX.name).filter(Boolean); /* 脏 null 条目不导出成假脚本 */
 if(!a.length){ rpToast("没有可导出的正则规则"); return; }
 downloadJson("regex_st.json", a.map(stRuleToScript));
 rpToast(`已导出 ${a.length} 条正则 (ST 格式)`);
@@ -368,7 +368,9 @@ if(!find){ rpToast("查找不能为空"); return; }
 try{ new RegExp(find); }catch(e){ rpToast("正则写错了："+e.message); return; }
 const r = {find, replace: $("#x_rep").value, enabled: $("#x_en").checked};
 const a = getRegexUI(runId, name);
-if(i==null) a.push(r); else a[i] = r;
+/* 越界陈旧索引按新增处理, 与 loreSave 同口径, 不写出洞数组 */
+const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
+if(_ix==null) a.push(r); else a[_ix] = r;
 saveRegexUI(runId, name, a); renderRegexList(runId, name);
 };
 /* ================= 任务管理 ================= */
