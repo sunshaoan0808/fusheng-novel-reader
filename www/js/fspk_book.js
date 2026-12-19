@@ -322,8 +322,14 @@ async function confirmDelete(packId){
     else ok = true;
   }catch(e){ return false; }
   if(!ok) return false;
-  var res = await S.deletePack(packId);
-  if(!res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
+  var res;
+  try{ res = await S.deletePack(packId); }
+  catch(e){
+    if(typeof toast === "function") toast("删除失败：存储写入失败");
+    else if(typeof rpToast === "function") rpToast("删除失败：存储写入失败");
+    return false;
+  }
+  if(!res || !res.ok){ if(typeof toast === "function") toast("删除失败：没有找到这个剧本包"); return false; }
   var rid = res.record.run_id;
   try{ if(window.FSPK_SEAL && window.FSPK_SEAL.unregister) window.FSPK_SEAL.unregister(rid); }catch(e){ /* ignore */ }
   revokePackUrls(rid);

@@ -134,6 +134,19 @@ async function buildParsed(o){
   B.openBook(ghost.run_id);
   t("点损坏包给可读提示", /损坏|删除/.test(msg));
 
+  /* 存储删除失败应转成可处理的失败结果，不产生未处理 rejection */
+  global.uiConfirm = async () => true;
+  let deleteFailureToast = "";
+  global.toast = (m) => { deleteFailureToast = m; };
+  const oldDeletePack = S.deletePack;
+  S.deletePack = async () => { throw new Error("quota"); };
+  let deleteFailureResult = "unset", deleteFailureThrew = false;
+  try{ deleteFailureResult = await B.confirmDelete("ava.mybook"); }
+  catch(e){ deleteFailureThrew = true; }
+  S.deletePack = oldDeletePack;
+  t("删除存储失败不抛未处理异常", !deleteFailureThrew && deleteFailureResult === false, deleteFailureResult);
+  t("删除存储失败给出提示", /失败/.test(deleteFailureToast), deleteFailureToast);
+
   /* ============ 4. 删包：索引 + blob + 存档命名空间 + 运行时 ============ */
   await be.set("nd_chat_" + runId + "_甲", "[]");
   await be.set("nd_saves_nd_chat_" + runId + "_甲", "[]");
