@@ -116,7 +116,16 @@ function mkMultiAct(over){
   t("包内有 sealed/act_3.bin", !!back.files["sealed/act_3.bin"]);
   const sealPaths = new Set(man.sealed.map(s => s.path));
 
+  /* 坏分幕数据不应在导出拆分阶段直接崩溃 */
+  const malformedStages = mkMultiAct();
+  malformedStages.worldcard.directorDefinitions[0].stages[0] = null;
+  let malformedSplit = null;
+  try{ malformedSplit = SEAL.splitForSeal(malformedStages); }catch(e){ malformedSplit = e; }
+  t("坏 stage 输入不抛异常", !(malformedSplit instanceof Error));
+  t("坏 stage 输入不执行封存", malformedSplit && malformedSplit.applied === false);
+
   /* ============ 2. 明文/manifest 搜不到结局词 ============ */
+
   let plainAll = text(back.files["manifest.json"]);
   Object.keys(back.files).forEach(p => { if (!sealPaths.has(p)) plainAll += "\n" + text(back.files[p]); });
   TERMS.forEach(term => t("明文与 manifest 零命中「" + term + "」", plainAll.indexOf(term) < 0));

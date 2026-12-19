@@ -145,6 +145,7 @@ function splitForSeal(input){
   var stages = (dd && Array.isArray(dd.stages)) ? dd.stages : [];
   var actCount = stages.length;
   if(actCount < 2) return out;
+  for(var si = 0; si < actCount; si++) if(!isObj(stages[si])) return out;
   out.applied = true;
   out.actCount = actCount;
 
