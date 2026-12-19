@@ -35,6 +35,7 @@ var _covers = {};       /* runId -> blob URL */
 var _urls = {};         /* runId -> [blob URL]（删包时 revoke） */
 var _records = {};      /* runId -> index record */
 var _bootPromise = null;
+var _loadPromise = null;
 var _wrapped = false;
 
 function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -110,6 +111,7 @@ function injectImages(pack, run){
 
 /* 把已解析/已读回的包注入运行时（INDEX 只加一次；重复调用幂等） */
 function injectPack(pack){
+  if(!pack || !isObj(pack.manifest) || !pack.files || typeof pack.files.has !== "function") return null;
   var D = dataRoot();
   if(!D || !pack || !pack.record) return null;
   var rec = pack.record;
@@ -185,10 +187,13 @@ function markCorrupt(rec){
 
 /* 载入索引里的所有包（启动/删包后重扫共用）；失败标损坏，不抛 */
 function loadAll(){
-  return S.readIndex().then(function(index){
+  if(_loadPromise) return _loadPromise;
+  var p = S.readIndex().then(function(index){
     return index.reduce(function(p, rec){
       if(!rec || !rec.id) return p;
       return p.then(function(){
+        var expectedRunId = rec.run_id || S.makeRunId(rec.id);
+        if(isPackLoaded(expectedRunId)) return;
         return S.loadPack(rec.id, index).then(function(pack){
           if(!pack){ markCorrupt(rec); return; }
           pack.record = rec;
@@ -198,6 +203,8 @@ function loadAll(){
       });
     }, Promise.resolve());
   });
+  _loadPromise = p.then(function(v){ _loadPromise = null; return v; }, function(e){ _loadPromise = null; throw e; });
+  return _loadPromise;
 }
 
 function boot(){
@@ -397,7 +404,7 @@ var API = {
   openBook: openBook, installBookOpenDelegation: installBookOpenDelegation,
   installDeleteDelegation: installDeleteDelegation,
   confirmDelete: confirmDelete, importParsed: importParsed, cancelImport: cancelImport,
-  _reset: function(){ _loaded = {}; _records = {}; _covers = {}; _urls = {}; _bootPromise = null; _wrapped = false; }
+  _reset: function(){ _loaded = {}; _records = {}; _covers = {}; _urls = {}; _bootPromise = null; _loadPromise = null; _wrapped = false; }
 };
 if(typeof window !== "undefined"){
   window.FSPK_BOOK = API;

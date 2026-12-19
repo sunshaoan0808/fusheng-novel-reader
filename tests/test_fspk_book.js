@@ -102,6 +102,24 @@ async function buildParsed(o){
   t("立绘注入 CHARIMG（小说名|人物名）", typeof global.window.CHARIMG["我的书|甲"] === "string");
   t("头像注入 CHARAVATAR", typeof global.window.CHARAVATAR["我的书|甲"] === "string");
 
+  /* 重复扫描同一包不应重新生成 blob URL */
+  const oldCreateObjectURL = URL.createObjectURL;
+  let duplicateBlobCount = 0;
+  URL.createObjectURL = function(blob){ duplicateBlobCount++; return oldCreateObjectURL.call(this, blob); };
+  await B.loadAll();
+  URL.createObjectURL = oldCreateObjectURL;
+  t("重复 loadAll 不重复创建图片 blob URL", duplicateBlobCount === 0, duplicateBlobCount);
+
+  /* 坏包即使 run.json 可读，也不能因 manifest 缺失把加载链打崩 */
+  let malformedResult = "unset";
+  try{
+    malformedResult = B.injectPack({
+      record: { id: "malformed.pack", run_id: "fspk_malformed", novel: "坏包" },
+      files: new Map([["data/run.json", new TextEncoder().encode(JSON.stringify({ novel: "坏包" }))]])
+    });
+  }catch(e){ malformedResult = "threw: " + e.message; }
+  t("缺 manifest 的坏包不抛异常", malformedResult === null, malformedResult);
+
   /* ============ 3. 损坏包：标损坏且可删除 ============ */
   await be.set(S.packKey("ghost.pack"), "not a pack");
   const ghost = { id: "ghost.pack", run_id: S.makeRunId("ghost.pack"), version: "1.0.0", pack_sha256: "x", title: "坏包", novel: "坏书", status: "ok" };
