@@ -234,15 +234,29 @@ function handlePendingPack(bridge){
   });
 }
 
+function runPending(bridge){
+  if(!bridge || typeof bridge.fspkPendingInfo !== "function") return Promise.resolve(null);
+  var hasPreview = (typeof showFspkPreview === "function")
+    || (typeof window !== "undefined" && typeof window.showFspkPreview === "function");
+  var lazy = (typeof window !== "undefined") ? window.RP_LAZY : null;
+  if(!hasPreview && lazy && typeof lazy.ensureGroup === "function"
+     && (typeof lazy.groupReady !== "function" || !lazy.groupReady("fspk"))){
+    return Promise.resolve().then(function(){ return lazy.ensureGroup("fspk"); })
+      .catch(function(){ /* 组加载失败时仍走兜底拉取 */ })
+      .then(function(){ return handlePendingPack(bridge); });
+  }
+  return handlePendingPack(bridge);
+}
+
 function installPendingHook(){
   if(typeof window === "undefined") return false;
   window.__onFspkPending = function(){
     var b = (typeof window !== "undefined") ? window.Android : null;
-    if(!b) return;
-    handlePendingPack(b);
+    if(!b) return Promise.resolve(null);
+    return runPending(b);
   };
   var b = window.Android;
-  if(b && typeof b.fspkPendingInfo === "function") handlePendingPack(b);
+  if(b && typeof b.fspkPendingInfo === "function") runPending(b);
   return true;
 }
 

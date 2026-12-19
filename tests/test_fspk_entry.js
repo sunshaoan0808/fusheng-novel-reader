@@ -455,6 +455,68 @@ function fakeBridge(parts, info, opts){
     eq("el.value 抛错不吞掉文件导入", imported, ["ValThrow"]);
   }
 
+  /* P6：PF-6 懒加载顺序竞态（fspk_entry 先于 fspk_preview 加载时不抢先清空原生暂存丢预览卡）+ __onFspkPending 返回 Promise */
+  {
+    let resolveGroup;
+    let ready = false;
+    const groupPromise = new Promise(r => { resolveGroup = r; });
+    const shown = [];
+    const toasts = [];
+    let pending = { name: "lazy.fusheng.zip", bytes: new Uint8Array([90]) };
+    const bridgeCalls = { info: 0, chunk: 0, clear: 0 };
+    const androidBridge = {
+      fspkPendingInfo() {
+        bridgeCalls.info++;
+        return pending ? JSON.stringify({ name: pending.name, size: pending.bytes.length }) : "";
+      },
+      fspkPendingChunk(seq) {
+        bridgeCalls.chunk++;
+        return (pending && seq === 0) ? b64(pending.bytes) : null;
+      },
+      fspkPendingClear() {
+        bridgeCalls.clear++;
+        pending = null;
+      }
+    };
+    const win = {
+      FSPK_MANIFEST: M,
+      FSPK_IMPORT: { parsePack: async () => ({ manifest: { title: "LazyPack" } }) },
+      Android: androidBridge,
+      RP_LAZY: {
+        groupReady: name => name === "fspk" && ready,
+        ensureGroup: name => (name === "fspk" ? groupPromise : Promise.resolve())
+      },
+      toast: msg => { toasts.push(msg); }
+    };
+    const fakeDoc = { addEventListener() {}, removeEventListener() {}, getElementById() { return null; } };
+    const sb = {
+      window: win,
+      document: fakeDoc,
+      Uint8Array, ArrayBuffer, Buffer, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      console
+    };
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb);
+    await new Promise(r => setTimeout(r, 10));
+    eq("fspk_preview 尚未加载时不抢先清空原生暂存", bridgeCalls.clear, 0);
+    eq("fspk_preview 尚未加载时不落入待接入兜底 toast", toasts.length, 0);
+
+    /* 模拟 fspk_preview.js 随后加载完成，整个 fspk 组就绪 */
+    win.showFspkPreview = res => { shown.push(res.manifest.title); return res; };
+    ready = true;
+    resolveGroup();
+    await new Promise(r => setTimeout(r, 20));
+    eq("组就绪后拉取并清理原生暂存一次", bridgeCalls.clear, 1);
+    eq("组就绪后正常渲染预览卡", shown, ["LazyPack"]);
+    eq("组就绪后未弹待接入兜底 toast", toasts.length, 0);
+
+    /* 热启动再触发 __onFspkPending：应返回 Promise 且解析出新包 */
+    pending = { name: "hot.fusheng.zip", bytes: new Uint8Array([91]) };
+    const ret = win.__onFspkPending();
+    t("__onFspkPending 返回 Promise", !!ret && typeof ret.then === "function");
+    if (ret && typeof ret.then === "function") await ret;
+    eq("热启动 __onFspkPending 触发预览卡", shown, ["LazyPack", "LazyPack"]);
+  }
+
   /* ── 3. 书库入口条：data-* + 无 onclick ── */
   const bar = ENTRY.importBarHTML();
   t("入口条含按钮文案", bar.indexOf("导入剧本包") > 0);
