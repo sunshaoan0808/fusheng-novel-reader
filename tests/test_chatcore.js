@@ -66,6 +66,24 @@ const t = (name, condition) => condition ? pass++ : (fail++, console.log("FAIL:"
       && E(`WALL_MEM[${JSON.stringify(K)}].dim`) === 3
       && E(`WALL_MEM[${JSON.stringify(K)}].blur`) === 1);
 
+  /* Theme and global wallpaper writes have the same persistence boundary. */
+  vm.runInContext(extract(src, "saveWallpaperTheme"), ctx);
+  E(`WALL_MEM[${JSON.stringify(K)}] = {wpTheme:"old-theme",dim:3,blur:1}`);
+  await E(`saveWallpaperTheme("new-theme")`);
+  t("failed theme write restores previous in-memory value",
+    E(`WALL_MEM[${JSON.stringify(K)}].wpTheme`) === "old-theme");
+
+  ctx.GLOBAL_WALL_KEY = "nd_wallpaper_global";
+  ctx.GLOBAL_WALL = {url:"old-global", dim:2, blur:1};
+  vm.runInContext(extract(src, "saveGlobalWallpaper"), ctx);
+  await E(`saveGlobalWallpaper("new-global", {dim:20, blur:4})`);
+  t("failed global write restores previous in-memory value",
+    E(`GLOBAL_WALL.url`) === "old-global" && E(`GLOBAL_WALL.dim`) === 2);
+
+  vm.runInContext(extract(src, "clearGlobalWallpaper"), ctx);
+  await E(`clearGlobalWallpaper()`);
+  t("failed global clear restores previous in-memory value", E(`GLOBAL_WALL.url`) === "old-global");
+
   console.log(`chatcore: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })().catch(err => { console.error(err); process.exit(1); });
