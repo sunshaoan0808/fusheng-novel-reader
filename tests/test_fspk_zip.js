@@ -187,6 +187,69 @@ function loadBrowserZip(overrides){
     eq("退回 store 后内容还原一致", Array.from(await u16Opened.extract("data/b.bin")), Array.from(raw10));
   }
 
+  /* ============ 3. openZip 容器结构校验（EOCD 注释/尾脏数据、CD 边界与 diskStart、本地头一致性） ============ */
+  {
+    const baseZip = await Z.writeZip([
+      { path: "manifest.json", data: "{\"ok\":1}" },
+      { path: "data/hello.txt", data: "hello ".repeat(50) }
+    ]);
+
+    /* 3a. 合法 zip 注释内含 PK\x05\x06 伪签名：必须跳过伪签名找到真 EOCD */
+    const comment = new Uint8Array([
+      0x61, 0x62, 0x50, 0x4b, 0x05, 0x06, 0x01, 0x00, 0x02, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x7a, 0x7a
+    ]);
+    const withComment = new Uint8Array(baseZip.length + comment.length);
+    withComment.set(baseZip, 0);
+    new DataView(withComment.buffer).setUint16(baseZip.length - 2, comment.length, true);
+    withComment.set(comment, baseZip.length);
+    let commentOk = false;
+    try {
+      const r = await Z.readZip(withComment);
+      commentOk = new TextDecoder().decode(r.files["manifest.json"]) === "{\"ok\":1}";
+    } catch(e) { commentOk = false; }
+    t("合法 zip 注释含 PK\\x05\\x06 时可正常打开并解压", commentOk);
+
+    /* 3b. EOCD 后追加未声明尾部脏字节（commentLen=0 但有尾部字节）应拒 E_NOT_ZIP */
+    const withTrailing = new Uint8Array(baseZip.length + 8);
+    withTrailing.set(baseZip, 0);
+    withTrailing.set([0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4], baseZip.length);
+    await expectErr("EOCD 后含未声明尾部脏数据应拒 E_NOT_ZIP", () => Z.openZip(withTrailing), "E_NOT_ZIP");
+
+    /* 3c. EOCD 中 cdSize 造假偏小（小于实际中央目录条目总长）应拒 E_CORRUPT */
+    const smallCd = baseZip.slice();
+    new DataView(smallCd.buffer).setUint32(smallCd.length - 22 + 12, 10, true);
+    await expectErr("EOCD cdSize 偏小应拒 E_CORRUPT", () => Z.openZip(smallCd), "E_CORRUPT");
+
+    /* 3d. EOCD 中 cdSize 偏大（CD 与 EOCD 之间含未解析填充字节，p !== cdEnd）应拒 E_CORRUPT */
+    const eoOff = baseZip.length - 22;
+    const origCdSize = new DataView(baseZip.buffer).getUint32(eoOff + 12, true);
+    const paddedCd = new Uint8Array(baseZip.length + 4);
+    paddedCd.set(baseZip.subarray(0, eoOff), 0);
+    paddedCd.set([0, 0, 0, 0], eoOff);
+    paddedCd.set(baseZip.subarray(eoOff), eoOff + 4);
+    new DataView(paddedCd.buffer).setUint32(paddedCd.length - 22 + 12, origCdSize + 4, true);
+    await expectErr("EOCD cdSize 偏大含多余字节应拒 E_CORRUPT", () => Z.openZip(paddedCd), "E_CORRUPT");
+
+    /* 3e. 中央目录项 diskNumberStart 非 0 拒 E_MULTIDISK；0xFFFF 拒 E_ZIP64 */
+    const cdOff = new DataView(baseZip.buffer).getUint32(eoOff + 16, true);
+    const cdMulti = baseZip.slice();
+    new DataView(cdMulti.buffer).setUint16(cdOff + 34, 1, true);
+    await expectErr("中央目录 diskStart=1 拒 E_MULTIDISK", () => Z.openZip(cdMulti), "E_MULTIDISK");
+    const cdZ64 = baseZip.slice();
+    new DataView(cdZ64.buffer).setUint16(cdOff + 34, 0xFFFF, true);
+    await expectErr("中央目录 diskStart=0xFFFF 拒 E_ZIP64", () => Z.openZip(cdZ64), "E_ZIP64");
+
+    /* 3f. 本地头加密位与本地头压缩方式不一致 */
+    const lhEnc = baseZip.slice();
+    new DataView(lhEnc.buffer).setUint16(6, 0x0801, true); // 首条目 manifest 本地头置加密位
+    await expectErr("本地头置加密位拒 E_ENCRYPTED", () => Z.openZip(lhEnc).extract("manifest.json"), "E_ENCRYPTED");
+    const lhMethod = baseZip.slice();
+    new DataView(lhMethod.buffer).setUint16(8, 8, true); // CD 声明 store(0)，本地头篡改为 deflate(8)
+    await expectErr("本地头压缩方式与中央目录不一致拒 E_CORRUPT", () => Z.openZip(lhMethod).extract("manifest.json"), "E_CORRUPT");
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });

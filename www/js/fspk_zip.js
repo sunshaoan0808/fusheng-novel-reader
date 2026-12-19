@@ -185,7 +185,10 @@ function utf8(){
 function findEOCD(b){
   var min = Math.max(0, b.length - 22 - 0xFFFF);
   for(var i = b.length - 22; i >= min; i--){
-    if(b[i] === 0x50 && b[i + 1] === 0x4b && b[i + 2] === 0x05 && b[i + 3] === 0x06) return i;
+    if(b[i] === 0x50 && b[i + 1] === 0x4b && b[i + 2] === 0x05 && b[i + 3] === 0x06){
+      var clen = b[i + 20] | (b[i + 21] << 8);
+      if(i + 22 + clen === b.length) return i;
+    }
   }
   return -1;
 }
@@ -204,18 +207,21 @@ function openZip(input, opts){
   if(n !== dv.getUint16(eo + 8, true)) throw FspkZipError("E_CORRUPT", "条目数不一致");
   if(n === 0) throw FspkZipError("E_EMPTY", "空 zip");
   if(n > LIMITS.ENTRIES) throw FspkZipError("E_TOO_MANY", "条目数超过上限");
-  if(cdOff + cdSize > eo) throw FspkZipError("E_CORRUPT", "中央目录越界");
+  var cdEnd = cdOff + cdSize;
+  if(cdEnd > eo) throw FspkZipError("E_CORRUPT", "中央目录越界");
   var entries = [], byName = {}, declTotal = 0, p = cdOff;
   for(var i = 0; i < n; i++){
-    if(p + 46 > eo || dv.getUint32(p, true) !== 0x02014b50) throw FspkZipError("E_CORRUPT", "中央目录损坏");
+    if(p + 46 > cdEnd || dv.getUint32(p, true) !== 0x02014b50) throw FspkZipError("E_CORRUPT", "中央目录损坏");
     var flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
     var crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
     var nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), kl = dv.getUint16(p + 32, true);
-    var off = dv.getUint32(p + 42, true);
-    if(p + 46 + nl + el + kl > eo) throw FspkZipError("E_CORRUPT", "中央目录越界");
+    var diskStart = dv.getUint16(p + 34, true), off = dv.getUint32(p + 42, true);
+    if(p + 46 + nl + el + kl > cdEnd) throw FspkZipError("E_CORRUPT", "中央目录越界");
     var name;
     try{ name = utf8().decode(b.subarray(p + 46, p + 46 + nl)); }catch(e){ throw FspkZipError("E_BAD_NAME", "条目名不是合法 UTF-8"); }
     p += 46 + nl + el + kl;
+    if(diskStart === 0xFFFF) throw FspkZipError("E_ZIP64", "不支持 zip64");
+    if(diskStart !== 0) throw FspkZipError("E_MULTIDISK", "不支持分卷 zip");
     if(flags & 0x0001) throw FspkZipError("E_ENCRYPTED", "不支持加密条目：" + name);
     if(method !== 0 && method !== 8) throw FspkZipError("E_METHOD", "不支持的压缩方法 " + method + "：" + name);
     if(csize === 0xFFFFFFFF || usize === 0xFFFFFFFF || off === 0xFFFFFFFF) throw FspkZipError("E_ZIP64", "不支持 zip64");
@@ -230,6 +236,7 @@ function openZip(input, opts){
     var ent = {name: name, method: method, crc32: crc, csize: csize, usize: usize, offset: off, index: i};
     byName[lk] = ent; entries.push(ent);
   }
+  if(p !== cdEnd) throw FspkZipError("E_CORRUPT", "中央目录大小不符");
   var first = entries[0];
   var manifestFirstStored = first.name === M.MANIFEST_PATH && first.method === 0;
   if(opts.requireManifestFirst !== false && !manifestFirstStored)
@@ -239,7 +246,11 @@ function openZip(input, opts){
   async function extractEntry(ent){
     var o = ent.offset;
     if(o + 30 > cdOff || dv.getUint32(o, true) !== 0x04034b50) throw FspkZipError("E_CORRUPT", "本地头损坏：" + ent.name);
+    var lflags = dv.getUint16(o + 6, true), lmethod = dv.getUint16(o + 8, true);
+    if(lflags & 0x0001) throw FspkZipError("E_ENCRYPTED", "不支持加密条目：" + ent.name);
+    if(lmethod !== ent.method) throw FspkZipError("E_CORRUPT", "本地头压缩方式与中央目录不一致：" + ent.name);
     var lnl = dv.getUint16(o + 26, true), lel = dv.getUint16(o + 28, true);
+    if(o + 30 + lnl + lel > cdOff) throw FspkZipError("E_CORRUPT", "本地头越界：" + ent.name);
     var lname;
     try{ lname = utf8().decode(b.subarray(o + 30, o + 30 + lnl)); }catch(e){ lname = null; }
     if(lname !== ent.name) throw FspkZipError("E_CORRUPT", "本地头文件名与中央目录不一致：" + ent.name);
