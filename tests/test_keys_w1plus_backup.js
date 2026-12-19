@@ -1,6 +1,6 @@
 /* keys-w1plus: 非 nd_ 键备份补齐 + packs/* 显式跳过计数 + 未知键可观测
  * 覆盖：chat_pin_ / chat_story_ / distill_* / rp_wire_* / rp_adjudicate* / rp_wiring_enabled 归域与往返；
- *       packs/ 键显式 ref 跳过并计数；dropped.unknown 在 backup_ui 预估/备份摘要/健康行
+ *       packs/ 键显式跳过并计数；dropped.unknown 在 backup_ui 预估/备份摘要/健康行
  *       与 backup_auto 健康记录中可见；未知键仍不进包。
  * 零依赖：Node 直接 require B1/B2/B6/B4/B5（假 storage/假桥）。 */
 "use strict";
@@ -69,7 +69,7 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
     t(`A domainOf(${k}) -> ${id}`, !!d && d.id === id);
   });
   t("A 未知非 nd_ 键仍返回 null（不误收）", B1.domainOf("some_unknown_key") === null);
-  t("A packs/* 不靠 domainOf 吞掉（保持 null，collect 显式计 ref）", B1.domainOf("packs/pkg1/pack") === null);
+  t("A packs/* 不靠 domainOf 吞掉（保持 null，collect 显式计跳过数）", B1.domainOf("packs/pkg1/pack") === null);
 
   /* ---------- B. collect：非 nd_ 全进域；unknown/packs 分别计数不静默 ---------- */
   const SEED = {
