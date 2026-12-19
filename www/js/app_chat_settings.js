@@ -1039,10 +1039,17 @@ window.toggleSoulMode = ()=>{
 };
 window.saveChatParams = ()=>{
   var chatId = soulChatId();
-  var tp = document.getElementById("cs_temp").value, mt = document.getElementById("cs_maxtok").value;
+  var tpEl = document.getElementById("cs_temp"), mtEl = document.getElementById("cs_maxtok");
+  if(!tpEl && !mtEl) return;
   try{
-    if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
-    if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
+    if(tpEl){
+      var tp = tpEl.value;
+      if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
+    }
+    if(mtEl){
+      var mt = mtEl.value;
+      if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast("已保存");
 };
@@ -1064,7 +1071,9 @@ window.saveChatStPreset = ()=>{
 };
 window.saveChatSoulProfile = ()=>{
   var chatId = soulChatId();
-  var v = document.getElementById("cs_soul_profile").value;
+  var sel = document.getElementById("cs_soul_profile");
+  if(!sel) return;
+  var v = sel.value;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
