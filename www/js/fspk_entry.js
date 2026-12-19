@@ -103,13 +103,48 @@ function importBytes(bytes, meta){
   });
 }
 
+function toUint8Array(ab){
+  if(!ab) return null;
+  if(ab instanceof Uint8Array) return ab;
+  if(typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView && ArrayBuffer.isView(ab))
+    return new Uint8Array(ab.buffer, ab.byteOffset, ab.byteLength);
+  if(typeof ab === "object" && typeof ab.byteLength === "number"
+     && Object.prototype.toString.call(ab) === "[object ArrayBuffer]")
+    return new Uint8Array(ab);
+  return null;
+}
+
+function readFileBuffer(file){
+  if(typeof file.arrayBuffer === "function"){
+    try{ return Promise.resolve(file.arrayBuffer()); }
+    catch(e){ return Promise.reject(e); }
+  }
+  if(typeof FileReader === "function"){
+    return new Promise(function(resolve, reject){
+      try{
+        var fr = new FileReader();
+        fr.onload = function(){ resolve(fr.result); };
+        fr.onerror = function(){ reject(err("E_READ_FILE", "读取所选文件失败")); };
+        fr.readAsArrayBuffer(file);
+      }catch(e){
+        reject(err("E_READ_FILE", "读取所选文件失败：" + (e && e.message || e)));
+      }
+    });
+  }
+  return Promise.reject(err("E_READ_FILE", "当前环境无法读取所选文件"));
+}
+
 /* 文件选择入口：大小先闸，再读 bytes（不落盘）。 */
 function importFile(file){
   if(!file) return Promise.reject(err("E_NO_FILE", "没有选择文件"));
   if(typeof file.size === "number" && file.size > LIMITS.PACK_BYTES)
     return Promise.reject(err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限"));
-  return Promise.resolve(file.arrayBuffer())
-    .then(function(ab){ return importBytes(new Uint8Array(ab), { fileName: file.name }); });
+  return readFileBuffer(file).then(function(ab){
+    var bytes = toUint8Array(ab);
+    if(!bytes) throw err("E_READ_FILE", "读取所选文件结果无效");
+    if(bytes.byteLength > LIMITS.PACK_BYTES) throw err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限");
+    return importBytes(bytes, { fileName: file.name });
+  });
 }
 
 /* 书库页入口条（由 app_shelf.js 在渲染书架时拼接，与 uploadShelfHTML 同位置）。

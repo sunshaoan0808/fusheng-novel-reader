@@ -209,6 +209,64 @@ function fakeBridge(parts, info, opts){
   catch (e) { e8 = e; }
   t("超大文件在读取前被拒", !!e8 && e8.code === "E_PACK_TOO_LARGE");
 
+  /* P3：importFile 缺 arrayBuffer / 同步抛错 / FileReader 兜底 / 空缓冲 / 虚报 file.size */
+  {
+    let syncThrew = false, errNoAb = null, p = null;
+    try { p = ENTRY.importFile({ name: "no_ab.zip", size: 10 }); }
+    catch (e) { syncThrew = true; errNoAb = e; }
+    t("缺 arrayBuffer 不直接同步抛出", !syncThrew);
+    if (p && typeof p.then === "function") {
+      try { await p; } catch (e) { errNoAb = e; }
+    }
+    t("缺 arrayBuffer 且无 FileReader 返回 rejected E_READ_FILE", !syncThrew && !!errNoAb && errNoAb.code === "E_READ_FILE");
+  }
+  {
+    let syncThrew = false, errSync = null, p = null;
+    try { p = ENTRY.importFile({ name: "boom.zip", size: 10, arrayBuffer: () => { throw new Error("sync boom"); } }); }
+    catch (e) { syncThrew = true; errSync = e; }
+    t("arrayBuffer 同步抛错不直接同步抛出", !syncThrew);
+    if (p && typeof p.then === "function") {
+      try { await p; } catch (e) { errSync = e; }
+    }
+    t("arrayBuffer 同步抛错转为 rejected Promise", !syncThrew && !!errSync && /sync boom/.test(errSync.message));
+  }
+  {
+    let errNullAb = null;
+    try { await ENTRY.importFile({ name: "null.zip", size: 10, arrayBuffer: () => Promise.resolve(null) }); }
+    catch (e) { errNullAb = e; }
+    t("arrayBuffer 返回 null 拒为 E_READ_FILE", !!errNullAb && errNullAb.code === "E_READ_FILE");
+  }
+  {
+    let errSpoof = null;
+    const huge = new ArrayBuffer(M.LIMITS.PACK_BYTES + 1);
+    try { await ENTRY.importFile({ name: "spoof.bin", size: 10, arrayBuffer: () => Promise.resolve(huge) }); }
+    catch (e) { errSpoof = e; }
+    t("虚报 file.size 但实际超 20MB 拒为 E_PACK_TOO_LARGE", !!errSpoof && errSpoof.code === "E_PACK_TOO_LARGE");
+  }
+  {
+    /* FileReader 兜底（旧版 Android WebView 无 File.prototype.arrayBuffer） */
+    const packAb = pack.bytes.buffer.slice(pack.bytes.byteOffset, pack.bytes.byteOffset + pack.bytes.byteLength);
+    function FakeFileReader() { this.result = null; this.onload = null; this.onerror = null; }
+    FakeFileReader.prototype.readAsArrayBuffer = function() {
+      this.result = packAb;
+      if (this.onload) this.onload();
+    };
+    const sb = {
+      window: null,
+      Uint8Array, ArrayBuffer, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      FileReader: FakeFileReader,
+      console
+    };
+    sb.window = sb;
+    sb.FSPK_MANIFEST = M;
+    sb.FSPK_IMPORT = require("../www/js/fspk_import.js");
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb);
+    let frRes = null, frErr = null;
+    try { frRes = await sb.FSPK_ENTRY.importFile({ name: pack.fileName, size: pack.bytes.length }); }
+    catch (e) { frErr = e; }
+    t("缺 arrayBuffer 时走 FileReader 兜底成功解析", !frErr && !!frRes && frRes.manifest && frRes.manifest.id === pack.manifest.id);
+  }
+
   let e9 = null;
   try { await ENTRY.importBytes(new TextEncoder().encode("not a pack"), {}); } catch (e) { e9 = e; }
   t("非包字节被 parsePack 拒", !!e9 && e9.code === "E_NOT_FSPK");
