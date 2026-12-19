@@ -350,7 +350,11 @@ async function seal(entries, over, manifestMutate){
     readPromise = I.parseFile({ size: 1, arrayBuffer(){ throw new Error("read failed"); } });
   }catch(e){ syncReadThrow = true; }
   t("parseFile 读取异常仍返回 Promise", !syncReadThrow && readPromise && typeof readPromise.then === "function");
-  if(readPromise) await readPromise.then(() => t("parseFile 读取异常应拒绝", false), () => t("parseFile 读取异常应拒绝", true));
+  if(readPromise){
+    let readRejected = false;
+    await readPromise.then(() => {}, () => { readRejected = true; });
+    t("parseFile 读取异常应拒绝", readRejected);
+  }
 
   /* ============ 14. manifest 字段类型不应被清洗器强制转字符串 ============ */
   await expectErr("title 数字类型拒绝而非转成字符串", "E_MANIFEST", async () =>
