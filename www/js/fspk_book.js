@@ -364,8 +364,9 @@ async function importParsed(result, meta){
   var opts = { env: { index: index } };
   var r = await S.commitPack(result, opts);
   if(r.action === "already"){
-    notify("这个剧本包已经导入过，直接打开");
-    await activateRecord(r.record || null, r.id);
+    var alreadyActivated = await activateRecord(r.record || null, r.id);
+    if(alreadyActivated){ notify("这个剧本包已经导入过，直接打开"); r.activated = true; }
+    else { notify("剧本包已存在，但加载失败"); r.activated = false; }
     return r;
   }
   if(r.action === "blocked" && r.canDowngrade){
@@ -382,7 +383,13 @@ async function importParsed(result, meta){
     notify(r.warning || "导入未完成");
     return r;
   }
-  await activateRecord(r.record, r.id);
+  var activated = await activateRecord(r.record, r.id);
+  if(!activated){
+    r.activated = false;
+    notify("剧本包已写入，但加载失败，请稍后重试");
+    return r;
+  }
+  r.activated = true;
   try{ if(typeof bookRefreshShelf === "function") bookRefreshShelf(); }
   catch(e){ if(typeof showRuns === "function") showRuns(); }
   var v = r.action === "update" ? "已更新" : (r.action === "copy" ? "已另存副本" : "已导入");

@@ -120,6 +120,17 @@ async function buildParsed(o){
   }catch(e){ malformedResult = "threw: " + e.message; }
   t("缺 manifest 的坏包不抛异常", malformedResult === null, malformedResult);
 
+  /* 已提交但运行时激活失败时，不应提示为完全成功 */
+  let activationToast = "";
+  global.toast = (m) => { activationToast = m; };
+  const oldLoadPack = S.loadPack;
+  S.loadPack = async () => null;
+  const activationFail = await B.importParsed(await buildParsed({ id: "ava.activation-fail" }), {});
+  S.loadPack = oldLoadPack;
+  t("激活失败标记为未完成", activationFail && activationFail.activated === false, activationFail);
+  t("激活失败不提示已导入成功", !/已导入《/.test(activationToast), activationToast);
+  await S.deletePack("ava.activation-fail");
+
   /* ============ 3. 损坏包：标损坏且可删除 ============ */
   await be.set(S.packKey("ghost.pack"), "not a pack");
   const ghost = { id: "ghost.pack", run_id: S.makeRunId("ghost.pack"), version: "1.0.0", pack_sha256: "x", title: "坏包", novel: "坏书", status: "ok" };
