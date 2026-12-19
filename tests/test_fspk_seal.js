@@ -216,6 +216,23 @@ function mkMultiAct(over){
   SEAL.registerPack(runId, { manifest: man, files: parsed.files });
 
   const stageId = i => "stage-0" + i;
+  /* 同一幕并发解锁只应读取/解密一次，避免重复注入和重复耗时 */
+  const concurrentRunId = "fspk_multiact_concurrent_test";
+  D.runs[concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.run)); D.runs[concurrentRunId].run_id = concurrentRunId;
+  D.rp_cards[concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.cards));
+  global.window["__WORLDCARD_" + concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.worldcard));
+  const concurrentFiles = new Map(parsed.files);
+  let concurrentGets = 0;
+  const originalConcurrentGet = concurrentFiles.get.bind(concurrentFiles);
+  concurrentFiles.get = p => { concurrentGets++; return originalConcurrentGet(p); };
+  SEAL.registerPack(concurrentRunId, { manifest: man, files: concurrentFiles });
+  const concurrentResults = await Promise.all([
+    SEAL.unlockAct(concurrentRunId, 2), SEAL.unlockAct(concurrentRunId, 2)
+  ]);
+  eq("并发解锁结果相同", concurrentResults[0].act, concurrentResults[1].act);
+  eq("并发解锁只读取一次密文", concurrentGets, 1);
+  SEAL.unregister(concurrentRunId);
+
   /* 进第 1 幕不解锁任何封存幕 */
   eq("第 1 幕不解锁", await SEAL.unlockForStage(runId, stageId(0)), []);
   const wc1 = global.window["__WORLDCARD_" + runId];
