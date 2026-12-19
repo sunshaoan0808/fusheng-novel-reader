@@ -6782,6 +6782,166 @@ function plotlineBranchOnChatOpen(trav){
   try{ plotlineBranchEnsureNotice(trav, {render:true}); }
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+/* ================= 原著线 P1-d：命运扰动 · 幕间小剧场（旁观看板，不写聊天/知识） ================= */
+var PL_RIPPLE_CTX = {cues:[], brief:null, events:[], travId:"", currentIdx:-1};
+var PL_RIPPLE_CACHE = Object.create(null);
+var PL_RIPPLE_ESC_HANDLER = null;
+function _plRippleBriefFor(st, trav, events){
+  var empty = {active:false, cues:[], totalInvalidated:0, note:""};
+  try{
+    var pb = (typeof RP_PLOTBRANCH !== "undefined") ? RP_PLOTBRANCH : null;
+    if(!pb || typeof pb.buildRippleBrief !== "function") return empty;
+    var r = pb.buildRippleBrief(st || trav, events || []);
+    if(!r || typeof r !== "object") return empty;
+    if(!Array.isArray(r.cues)) r.cues = [];
+    return r;
+  }catch(e){ return empty; }
+}
+function plRippleClose(){
+  try{
+    var ov = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plRippleOverlay") : null;
+    if(ov){
+      ov.innerHTML = "";
+      if(ov.style) ov.style.display = "none";
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function _plRippleBindEsc(){
+  try{
+    if(PL_RIPPLE_ESC_HANDLER) return;
+    if(typeof document === "undefined" || !document || typeof document.addEventListener !== "function") return;
+    PL_RIPPLE_ESC_HANDLER = function(ev){
+      if(ev && (ev.key === "Escape" || ev.key === "Esc" || ev.keyCode === 27)) plRippleClose();
+    };
+    document.addEventListener("keydown", PL_RIPPLE_ESC_HANDLER);
+  }catch(e){}
+}
+function _plRippleOverlayHTML(cue, ripple){
+  var safe = _pbSafeEsc;
+  var c = (cue && typeof cue === "object") ? cue : {};
+  var r = (ripple && typeof ripple === "object") ? ripple : {};
+  var beats = Array.isArray(r.beats) ? r.beats : [];
+  var html = '<div class="tl-box pl-ripple-box">';
+  html += '<div class="tl-head"><span class="tl-title">🎭 命运扰动 · 幕间</span>';
+  html += '<span class="tl-badge pl-ripple-badge">旅人此刻不在场 · 幕间旁观</span>';
+  html += '<button class="tl-btn tl-close" id="plRippleCloseBtn" type="button" aria-label="关闭幕间">✕</button></div>';
+  html += '<div class="pl-ripple-cue-head"><div class="pl-ripple-title">' + safe(r.title || c.title || c.eventId || "未名余波") + '</div>';
+  if(c.reason) html += '<div class="tl-meta pl-ripple-reason">' + safe(c.reason) + '</div>';
+  html += '</div>';
+  html += '<div class="pl-ripple-beats">';
+  for(var i = 0; i < beats.length && i < 4; i++){
+    var b = (beats[i] && typeof beats[i] === "object") ? beats[i] : {};
+    html += '<div class="pl-ripple-beat">';
+    html += '<div class="pl-ripple-speaker">' + safe(b.speaker || "旁白");
+    if(b.expression) html += ' <span class="tl-expr-label">' + safe(b.expression) + '</span>';
+    html += '</div>';
+    html += '<div class="tl-bubble pl-ripple-text">' + safe(b.text || "") + '</div>';
+    html += '</div>';
+  }
+  html += '</div>';
+  if(r.closing) html += '<div class="pl-ripple-closing">' + safe(r.closing) + '</div>';
+  html += '<div class="pl-ripple-foot"><div class="hint">幕间为旁观看板，不是旅人亲历；不会写入旅人记忆或聊天正文。</div>';
+  html += '<div class="btnrow"><button class="btn ghost" id="plRippleAiBtn" type="button">AI 生成幕间</button></div>';
+  html += '<div id="plRippleStatus" class="hint" aria-live="polite"></div></div>';
+  html += '</div>';
+  return html;
+}
+function _plRippleRender(cue, ripple){
+  try{
+    var ov = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plRippleOverlay") : null;
+    if(!ov) return false;
+    ov.innerHTML = _plRippleOverlayHTML(cue, ripple);
+    if(ov.style) ov.style.display = "flex";
+    try{ if(typeof window !== "undefined") window.__plRippleLast = {cue:cue, ripple:ripple}; }catch(e){}
+    _plRippleBindEsc();
+    _pbBindClick("plRippleCloseBtn", function(ev){
+      try{ if(ev && ev.stopPropagation) ev.stopPropagation(); }catch(e){}
+      plRippleClose();
+    });
+    _pbBindClick("plRippleAiBtn", function(){ plRippleGenerateAi(); });
+    var ovClick = function(ev){
+      try{
+        if(ev && ev.target && ev.target !== ov && ev.target !== document.getElementById("plRippleOverlay")) return;
+      }catch(e){}
+      plRippleClose();
+    };
+    ov.onclick = ovClick;
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+function plRippleOpenAt(idx, opts){
+  try{
+    var cues = (PL_RIPPLE_CTX && Array.isArray(PL_RIPPLE_CTX.cues)) ? PL_RIPPLE_CTX.cues : [];
+    var cue = cues[idx];
+    if(!cue) return false;
+    var pb = (typeof RP_PLOTBRANCH !== "undefined") ? RP_PLOTBRANCH : null;
+    var cacheKey = String(PL_RIPPLE_CTX.travId || "") + "|" + String(cue.eventId || ("idx" + idx));
+    var ripple = PL_RIPPLE_CACHE[cacheKey];
+    if(!ripple){
+      try{
+        ripple = (pb && typeof pb.fallbackRipple === "function") ? pb.fallbackRipple(cue) : null;
+      }catch(e){ ripple = null; }
+      if(!ripple){
+        ripple = {
+          title: "命运扰动 · " + (cue.title || "幕间"),
+          beats: [
+            {speaker:"旁白", text:"原著原本的因果已经偏移；此刻余波在别处扩散。"},
+            {speaker:"旁白", text:"原本等在旧路上的人，此刻不得不面对空缺与追查。"}
+          ],
+          closing: "幕间旁观：以上余波并非正文亲历。"
+        };
+      }
+      PL_RIPPLE_CACHE[cacheKey] = ripple;
+    }
+    PL_RIPPLE_CTX.currentIdx = idx;
+    return _plRippleRender(cue, ripple);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+async function plRippleGenerateAi(){
+  try{
+    var cues = (PL_RIPPLE_CTX && Array.isArray(PL_RIPPLE_CTX.cues)) ? PL_RIPPLE_CTX.cues : [];
+    var idx = PL_RIPPLE_CTX ? PL_RIPPLE_CTX.currentIdx : -1;
+    var cue = cues[idx];
+    var pb = (typeof RP_PLOTBRANCH !== "undefined") ? RP_PLOTBRANCH : null;
+    var statusEl = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plRippleStatus") : null;
+    function say(msg){ try{ if(statusEl) statusEl.textContent = String(msg || ""); }catch(e){} }
+    if(!cue || !pb || typeof pb.buildRippleMessages !== "function" || typeof pb.parseRippleReply !== "function"){
+      say("幕间模块未就绪，已使用确定性幕间。");
+      return;
+    }
+    var cfg = (typeof theaterResolveCfg === "function") ? theaterResolveCfg() : null;
+    if(!cfg || !cfg.base || !cfg.key || !cfg.model){
+      say("未配置小助手模型，已使用确定性兜底幕间。");
+      return;
+    }
+    if(typeof RP_NET === "undefined" || !RP_NET || typeof RP_NET.complete !== "function"){
+      say("模型网络模块未加载，已使用确定性兜底幕间。");
+      return;
+    }
+    var msgs = [];
+    try{ msgs = pb.buildRippleMessages(cue, {}); }catch(e){ msgs = []; }
+    if(!msgs || !msgs.length){ say("幕间素材组装失败，已使用确定性兜底幕间。"); return; }
+    say("正在生成幕间…");
+    try{
+      var reply = await RP_NET.complete(cfg, msgs, 0.8, null, {maxTokens:900});
+      var raw = String(reply == null ? "" : reply).trim();
+      var parsed = raw ? pb.parseRippleReply(raw) : null;
+      if(!parsed){
+        say("生成失败，已使用确定性兜底幕间。");
+        return;
+      }
+      var cacheKey = String(PL_RIPPLE_CTX.travId || "") + "|" + String(cue.eventId || ("idx" + idx));
+      PL_RIPPLE_CACHE[cacheKey] = parsed;
+      _plRippleRender(cue, parsed);
+      var st2 = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plRippleStatus") : null;
+      if(st2) st2.textContent = "已生成幕间（仅旁观看板，不写入聊天正文与旅人知识）。";
+    }catch(e){
+      say("生成失败，已使用确定性兜底幕间。");
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.plRippleOpenAt = plRippleOpenAt;
+window.plRippleClose = plRippleClose;
 window.travBranchBack = function(){
   try{
     if(typeof showTraverseChat === "function"){ showTraverseChat({}); return; }
@@ -6860,6 +7020,28 @@ window.travBranchReview = function(formMsg){
       html += '</div>';
       html += '<div class="hint">当前分支状态：已进入分支线，不再承诺原著结局；可继续按当前世界状态推进，或记录新的关键改写。</div>';
     }
+    var rippleBrief = _plRippleBriefFor(st || trav, trav, events);
+    var rippleCues = rippleBrief.cues || [];
+    PL_RIPPLE_CTX = {cues:rippleCues, brief:rippleBrief, events:events, travId:trav.id || "", currentIdx:-1};
+    html += '<h2 class="sec">🎭 命运扰动 · 幕间</h2><div class="card pl-ripple-section">';
+    if(!sum.active){
+      html += '<div class="hint pl-ripple-empty">分支未触发：尚未改写关键因果，命运扰动幕间暂未触发。</div>';
+    } else if(!rippleBrief.active || !rippleCues.length){
+      html += '<div class="hint pl-ripple-empty">分支已触发，但暂无失效/被改写事件可呈幕间余波。</div>';
+    } else {
+      html += '<div class="hint pl-ripple-lead">以下是旅人不在场时发生的命运扰动余波；一次分支默认提示第 1 段，可按序查看 1–3 段。</div>';
+      for(var ri = 0; ri < rippleCues.length; ri++){
+        var rc = rippleCues[ri] || {};
+        html += '<div class="pl-ripple-cue" data-ripple-idx="' + String(ri) + '">';
+        html += '<div class="name pl-ripple-cue-title">' + _pbSafeEsc(rc.title || rc.eventId || "未名余波") + '</div>';
+        html += '<div class="meta pl-ripple-cue-reason">' + _pbSafeEsc(rc.reason || "原著因果已被改写") + '</div>';
+        if(rc.label) html += '<div class="meta"><span class="dim">改写来源：' + _pbSafeEsc(rc.label) + '</span></div>';
+        html += '<div class="btnrow"><button class="btn ghost pl-ripple-btn" id="plRippleCueBtn' + ri + '" type="button">▶ 查看幕间</button></div>';
+        html += '</div>';
+      }
+      if(rippleBrief.note) html += '<div class="meta pl-ripple-note">' + _pbSafeEsc(rippleBrief.note) + '</div>';
+    }
+    html += '</div>';
     if(sum.modeLabel === "原著档" && !sum.active){
       html += '<div class="card"><div class="btnrow"><button class="btn" id="plBranchSwitchBtn">显式切换到改命档</button></div></div>';
     }
@@ -6877,12 +7059,19 @@ window.travBranchReview = function(formMsg){
       + '<div class="hint">手动记录不依赖模型：记录断点后会传播失效下游事件并触发分支提示。原著档下不会静默改档。</div>'
       + '<div id="plBranchFormMsg" class="hint" style="color:var(--danger,#c8503c)">' + _pbSafeEsc(formMsg || "") + '</div>'
       + '<div class="btnrow"><button class="btn primary" id="plBranchSubmit">记录改写</button></div>'
-      + '</div><div style="height:40px"></div>';
+      + '</div><div id="plRippleOverlay" class="tl-overlay pl-ripple-overlay" role="dialog" aria-modal="true" aria-label="命运扰动 · 幕间" data-mark="旅人此刻不在场 · 幕间旁观" style="display:none"></div><div style="height:40px"></div>';
     var v = document.getElementById("view");
     if(v) v.innerHTML = html;
     _pbBindClick("plBranchBackBtn", function(){ window.travBranchBack(); });
     _pbBindClick("plBranchSwitchBtn", function(){ window.travBranchSwitchRewrite(); });
     _pbBindClick("plBranchSubmit", function(){ window.travBranchRecordSubmit(); });
+    for(var rbi = 0; rbi < rippleCues.length; rbi++){
+      (function(idx){
+        _pbBindClick("plRippleCueBtn" + idx, function(){
+          if(typeof window.plRippleOpenAt === "function") window.plRippleOpenAt(idx);
+        });
+      })(rbi);
+    }
     try{ window.scrollTo(0, 0); }catch(e){}
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };

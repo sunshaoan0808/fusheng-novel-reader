@@ -282,11 +282,13 @@ const ev = (code) => vm.runInContext(code, ctx);
     ibM.indexOf("现代人直穿") >= 0 && ibM.indexOf("手机") >= 0);
 
   const oldIb = ev("RP_TRAVERSE.identityBlock({mode:'plotline', identityId:'', anchorTitle:'凤姐设局'})");
+  const perspective = "【主视角铁律】叙事镜头始终跟随旅人（玩家本人），只写旅人所在场景可感知的人/事、他人对旅人的言行、旅人自己的动作与感受；不得跳场写旅人不在场的原著角色内心、幕后事件或全知信息。关键事件若旅人不在场：正文不得硬切视角去演；后果交由「命运扰动 · 幕间小剧场」另呈，旅人不能凭空知道幕间内容。";
   const oldExpected = "「你的身份」你是玩家本人，以「旅人」的身份活在书中世界：\n"
     + "身份：旅人——你是初入此世的玩家本人，不是书中任何既有角色；书中人物各有其名与人生，他们不是“你”，不得把玩家当成或写成任何原著角色。\n"
     + "当前处境：凤姐设局\n"
-    + "守则：你的言行举止必须符合一个旅人的见识与能力；不要带入现代知识。你的动作、言语、选择与内心完全由玩家输入决定。";
-  t("无身份 plotline 身份段保持旧文案字节兼容", oldIb === oldExpected);
+    + "守则：你的言行举止必须符合一个旅人的见识与能力；不要带入现代知识。你的动作、言语、选择与内心完全由玩家输入决定。\n"
+    + perspective;
+  t("无身份 plotline 身份段保留旧文案并追加主视角铁律", oldIb === oldExpected);
   const oldPost = ev("RP_TRAVERSE.postInstructions({mode:'plotline', identityId:'', oocRemind:false})");
   t("无身份 plotline 后置约束保持旧文案",
     oldPost.indexOf("【走原著线身份约束】玩家是「旅人」，不是原著中任何既有角色；不得把玩家当成/写成原著角色（如把玩家当成王熙凤等），不得替玩家行动、说话或做决定。") >= 0);

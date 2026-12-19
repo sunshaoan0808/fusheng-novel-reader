@@ -3412,3 +3412,40 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
   .tl-box{ padding:var(--sp-3); }
   .tl-stage{ grid-template-columns:84px minmax(0, 1fr); }
 }
+
+/* 2026-12-19 原著线 P1-d 命运扰动 · 幕间小剧场（仅 .pl-ripple-*，复用现有 tokens） */
+.pl-ripple-section{ display:flex; flex-direction:column; gap:var(--sp-2); }
+.pl-ripple-lead{ line-height:1.6; }
+.pl-ripple-empty{ line-height:1.6; }
+.pl-ripple-cue{
+  display:flex; flex-direction:column; gap:6px;
+  background:var(--bg2); border:1px solid var(--line);
+  border-radius:var(--r-card); padding:var(--sp-3);
+}
+.pl-ripple-cue-title{
+  font-family:var(--serif); color:var(--gold-soft);
+  font-size:calc(var(--fz-subhead) * var(--fs)); font-weight:700;
+}
+.pl-ripple-cue-reason{ line-height:1.5; }
+.pl-ripple-note{ line-height:1.5; }
+.pl-ripple-overlay{ display:none; }
+.pl-ripple-box{ gap:var(--sp-2); }
+.pl-ripple-badge{ color:var(--gold-soft); border-color:var(--gold); }
+.pl-ripple-cue-head{ display:flex; flex-direction:column; gap:4px; }
+.pl-ripple-title{
+  font-family:var(--serif); color:var(--gold-soft);
+  font-size:calc(var(--fz-subhead) * var(--fs)); font-weight:700;
+}
+.pl-ripple-reason{ line-height:1.5; }
+.pl-ripple-beats{ display:flex; flex-direction:column; gap:var(--sp-2); }
+.pl-ripple-beat{ display:flex; flex-direction:column; gap:4px; }
+.pl-ripple-speaker{
+  display:flex; align-items:center; gap:6px;
+  color:var(--ink-dim); font-size:calc(var(--fz-footnote) * var(--fs));
+}
+.pl-ripple-text{ max-height:none; }
+.pl-ripple-closing{
+  border-top:1px solid var(--line); padding-top:var(--sp-2);
+  color:var(--ink-dim); font-size:calc(var(--fz-footnote) * var(--fs)); line-height:1.6;
+}
+.pl-ripple-foot{ display:flex; flex-direction:column; gap:6px; }

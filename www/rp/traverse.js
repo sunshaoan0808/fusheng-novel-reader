@@ -268,24 +268,31 @@ function plotEventsFor(x){
 function isBranchStateActive(b){
   return !!(b && (b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length)));
 }
+/* 原著线主视角铁律：镜头始终跟随旅人；不在场的关键事件不在正文硬切，交给幕间小剧场。 */
+function plotPerspectiveRule(){
+  return "【主视角铁律】叙事镜头始终跟随旅人（玩家本人），只写旅人所在场景可感知的人/事、他人对旅人的言行、旅人自己的动作与感受；" +
+    "不得跳场写旅人不在场的原著角色内心、幕后事件或全知信息。" +
+    "关键事件若旅人不在场：正文不得硬切视角去演；后果交由「命运扰动 · 幕间小剧场」另呈，旅人不能凭空知道幕间内容。";
+}
 function branchPromptFor(trav){
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return "";
-  if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH) return "";
+  var perspective = plotPerspectiveRule();
+  if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH) return perspective;
   var st = syncPlotBranch(trav);
-  if(!st || !st.branch) return "";
+  if(!st || !st.branch) return perspective;
   var active = isBranchStateActive(st.branch);
   var events = plotEventsFor(st);
   var p = "";
   try{
     p = RP_PLOTBRANCH.buildBranchPrompt(st, {maxLen: 1200, events: events, modeHint: !active});
   }catch(e){ p = ""; }
-  if(!p) return "";
+  if(!p) return perspective;
   if(!active){
     p += "\n【断点标注】若本轮发生不可逆的关键改写（关键角色死亡/失踪、关键事件被阻止、关键物被毁），正文后另起一行输出隐藏块：<!-- <plbranch>{\"breaks\":[{\"kind\":\"actor_dead\",\"refId\":\"角色或事件id\",\"label\":\"简述\",\"eventIds\":[\"事件id\"]}]}</plbranch> -->；用户看不到该块，正文不要解释。";
   } else {
     p += "\n【断点标注】若再有新的不可逆改写，同样在正文后输出 <!-- <plbranch>{\"breaks\":[...]}</plbranch> --> 隐藏块。";
   }
-  return p;
+  return p + "\n" + perspective;
 }
 /* 解析/剥离隐藏断点块：<!-- <plbranch>{...}</plbranch> --> 或裸 <plbranch>...</plbranch>
  * 无块时 text 原样返回（零变化）；坏 JSON/未知字段丢弃不抛。 */
@@ -902,12 +909,12 @@ plLines.join("\n") + "\n" +
 "身份边界：你不是原著既有角色，不得被当成或写成任何原著角色；书中人物各有其名与人生，他们不是“你”。\n" +
 "守则：你的言行举止必须符合这个旅人身份的见识与能力；" +
 (plIdt.modern ? "现代知识是你的秘密，谨慎使用，别轻易暴露。" : "不要带入现代知识。") +
-"你的动作、言语、选择与内心完全由玩家输入决定。";
+"你的动作、言语、选择与内心完全由玩家输入决定。\n" + plotPerspectiveRule();
 }
 return "「你的身份」你是玩家本人，以「旅人」的身份活在书中世界：\n" +
 "身份：旅人——你是初入此世的玩家本人，不是书中任何既有角色；书中人物各有其名与人生，他们不是“你”，不得把玩家当成或写成任何原著角色。\n" +
 "当前处境：" + plSit + "\n" +
-"守则：你的言行举止必须符合一个旅人的见识与能力；不要带入现代知识。你的动作、言语、选择与内心完全由玩家输入决定。";
+"守则：你的言行举止必须符合一个旅人的见识与能力；不要带入现代知识。你的动作、言语、选择与内心完全由玩家输入决定。\n" + plotPerspectiveRule();
 }
 if(trav.mode === "isekai"){
 var srcName = trav.srcName || trav.charName || "原角色";
@@ -1006,6 +1013,7 @@ s += "\n【走原著线身份约束】玩家是外来的" + plPostName + "旅人
 }else{
 s += "\n【走原著线身份约束】玩家是「旅人」，不是原著中任何既有角色；不得把玩家当成/写成原著角色（如把玩家当成王熙凤等），不得替玩家行动、说话或做决定。";
 }
+s += "\n" + plotPerspectiveRule();
 }
 if(trav.mode === "isekai"){
 s += "\n【异世界阶段约束】严格遵守「你的身份」中的「目标世界阶段」与来源人物卡：同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把早期人物状态与后期事件（排座次、招安等）并置。";
@@ -1311,6 +1319,6 @@ hasPlayerAction: hasPlayerAction, soulSplitCheck: soulSplitCheck, sanitizePlotli
 travDirectorMode: travDirectorMode, syncPlotBranch: syncPlotBranch, plotEventsFor: plotEventsFor,
 branchPromptFor: branchPromptFor, extractPlotBranchBlock: extractPlotBranchBlock,
 recordBranchBreak: recordBranchBreak, applyPlotBranchReply: applyPlotBranchReply,
-plotBranchNoticeText: plotBranchNoticeText,
+plotBranchNoticeText: plotBranchNoticeText, plotPerspectiveRule: plotPerspectiveRule,
 };
 })();
