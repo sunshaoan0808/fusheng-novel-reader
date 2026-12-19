@@ -604,7 +604,12 @@ if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
 try{
-const map = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
+/* 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值会抛错或被 JSON.stringify 丢弃 */
+let map = {};
+try{
+  const parsed = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
+  if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 map[d.cgId] = stored;
 const keys = Object.keys(map);
 while(keys.length > 30){ delete map[keys.shift()]; }

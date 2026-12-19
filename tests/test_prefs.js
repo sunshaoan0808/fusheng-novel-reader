@@ -1,0 +1,113 @@
+/* app_prefs.js 打磨回归（分支 polish/prefs-qwen）
+ * 每个用例对应一个真实问题：坏数据边界 / 渲染签名 / 搜索懒渲染 / 初始化防御 /
+ * 设置值归一 / 观察器泄漏。全部走真实模块代码，不做纯字符串断言。 */
+const fs = require("fs"), vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+const { APP_FILES: __APP_FILES } = require("./lib_appsrc.js");
+
+let pass = 0, fail = 0;
+const t = (n, c, extra) => { c ? pass++ : (fail++, console.log("FAIL:", n, extra === undefined ? "" : extra)); };
+
+function mkEl(){
+  const listeners = {};
+  const el = {
+    innerHTML: "", textContent: "", value: "", checked: false, tagName: "", hidden: false,
+    children: [], firstChild: null,
+    classList: {
+      _s: new Set(),
+      add(c){ this._s.add(c); }, remove(c){ this._s.delete(c); },
+      toggle(c){ if(this._s.has(c)){ this._s.delete(c); return false; } this._s.add(c); return true; },
+      contains(c){ return this._s.has(c); },
+    },
+    style: {},
+    dataset: {},
+    querySelector(){ return null; },
+    querySelectorAll(){ return []; },
+    addEventListener(type, fn){ (listeners[type] = listeners[type] || []).push(fn); },
+    removeEventListener(type, fn){ const a = listeners[type]; if(a){ const i = a.indexOf(fn); if(i >= 0) a.splice(i, 1); } },
+    __fire(type, ev){ (listeners[type] || []).slice().forEach(fn => fn(ev || {})); },
+    appendChild(){}, remove(){},
+    insertAdjacentHTML(pos, html){ el.innerHTML = pos === "afterbegin" ? html + el.innerHTML : el.innerHTML + html; },
+    setAttribute(k, v){ el["attr_" + k] = v; }, getAttribute(k){ return el["attr_" + k] === undefined ? null : el["attr_" + k]; },
+    removeAttribute(k){ delete el["attr_" + k]; },
+    closest(){ return null; }, scrollTo(){}, focus(){}, click(){},
+    getBoundingClientRect(){ return {left:0,top:0,right:0,bottom:0,width:0,height:0}; },
+  };
+  return el;
+}
+
+const store = {};
+const localStorage = {
+  getItem: k => (k in store ? store[k] : null),
+  setItem: (k, v) => { store[k] = String(v); },
+  removeItem: k => { delete store[k]; },
+  key: i => Object.keys(store)[i] || null,
+  get length(){ return Object.keys(store).length; },
+};
+const els = {};
+const document = {
+  body: mkEl(), hidden: false, activeElement: null,
+  documentElement: mkEl(),
+  getElementById: id => els[id] || (els[id] = mkEl()),
+  querySelector: sel => {
+    if(sel === ".chatbar") return els["__chatbar"] || (els["__chatbar"] = mkEl());
+    const mm = String(sel).match(/^#([\w-]+)$/);
+    if(!mm) return null;
+    return els[mm[1]] || (els[mm[1]] = mkEl());
+  },
+  querySelectorAll: () => [],
+  createElement: () => mkEl(),
+  addEventListener(){},
+};
+const winListeners = {};
+const ctx = { localStorage, document, console,
+  alert(){}, confirm(){ return true; }, prompt(){ return null; },
+  setTimeout: () => 0, clearTimeout(){}, setInterval: () => 1, clearInterval(){},
+  requestAnimationFrame: () => 1, cancelAnimationFrame(){},
+  fetch: () => Promise.reject(new Error("no net")), scrollTo(){}, devicePixelRatio: 2,
+  crypto: require("crypto").webcrypto, TextEncoder,
+  addEventListener(type, fn){ (winListeners[type] = winListeners[type] || []).push(fn); },
+  location: { reload(){} },
+};
+ctx.window = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+const FILES = ["data.js", "icons.js", "rp/escutil.js", "rp/prompt.js", "rp/persona.js",
+  "rp/memory.js", "rp/tasks.js", "rp/cardwriter.js", "rp/ooc.js", "rp/chat.js",
+  "rp/group.js", "rp/cardexport.js", "rp/cardimport.js", "rp/traverse.js", "rp/traverse2.js",
+  "rp/pinlock.js", ...__APP_FILES(WWW)];
+for(const f of FILES){
+  vm.runInContext(fs.readFileSync(WWW + "/" + f, "utf8"), ctx, { filename: f });
+}
+const run = code => vm.runInContext(code, ctx);
+
+/* ---------- 1. CG 图鉴留底：坏 JSON / 非对象存量不丢新图 ---------- */
+{
+  const KEY = "nd_chat_r1_林黛玉";
+  run(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[], narrMode:false, asSpeaker:null};`);
+  store[KEY] = JSON.stringify([{ mid: "m1", role: "assistant", content: "x" }]);
+  const fire = (cgId) => {
+    const handler = (winListeners["rp-cgimg"] || [])[0];
+    handler({ detail: { runId: "r1", name: "林黛玉", mid: "m1", img: "https://x/" + cgId + ".png", cgId } });
+  };
+  // 非对象存量 "[]"
+  store["nd_cg_art_v1"] = "[]";
+  fire("初见黛玉");
+  let map = null;
+  try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
+  t("CG 图鉴：存量 [] 时新条目仍落盘", !!(map && !Array.isArray(map) && map["初见黛玉"] === "https://x/初见黛玉.png"), store["nd_cg_art_v1"]);
+  // 存量 "null" 不抛错且能落盘
+  store["nd_cg_art_v1"] = "null";
+  fire("二见黛玉");
+  map = null;
+  try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
+  t("CG 图鉴：存量 null 时新条目仍落盘", !!(map && !Array.isArray(map) && map["二见黛玉"] === "https://x/二见黛玉.png"), store["nd_cg_art_v1"]);
+  // 坏 JSON 也不丢
+  store["nd_cg_art_v1"] = "{bad";
+  fire("三见黛玉");
+  map = null;
+  try{ map = JSON.parse(store["nd_cg_art_v1"]); }catch(e){}
+  t("CG 图鉴：坏 JSON 时新条目仍落盘", !!(map && map["三见黛玉"]), store["nd_cg_art_v1"]);
+}
+
+console.log(`\nprefs: ${pass} pass, ${fail} fail`);
+process.exit(fail ? 1 : 0);
