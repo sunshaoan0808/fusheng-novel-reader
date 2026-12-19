@@ -46,8 +46,9 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-19 新增 +rp/openings5.js（角色卡五幕开场生成/本地自创开场），同步到 196；
  * 2026-12-19 新增 +rp/pcomments.js +js/app_pcomments.js（晋江段评式段落评论），同步到 199；
  * 2026-12-19 新增 +rp/points.js（点·每日日程），同步到 200；
- * 2026-12-19 新增 +rp/theater_light.js +js/app_theater_light.js（轻量视觉小说剧场原型），同步到 202。 */
-t("静态 script 数 <= 202（资源数门禁 202 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js）", srcs.length <= 202);
+ * 2026-12-19 新增 +rp/theater_light.js +js/app_theater_light.js（轻量视觉小说剧场原型），同步到 203；
+ * 2026-12-19 新增 +rp/plotbranch.js（改命分支纯模块：断点/依赖失效/分支 prompt），同步到 203。 */
+t("静态 script 数 <= 203（资源数门禁 203 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js）", srcs.length <= 203);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

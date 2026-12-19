@@ -61,8 +61,8 @@ const archiveEntryBlock = sliceFromTo(ac, "h += `<div class=\"btnrow op5-entry-r
 t("定位到开场工作室代码块与各分支", !!op5Block && !!cardOpeningsFn && !!studioFn && !!genFn);
 
 /* ---------- 1. index / 模块 ---------- */
-t("index 加载 rp/openings5.js 且静态脚本数同步 202（+rp/points.js / +rp/theater_light.js）",
-  scripts.includes("rp/openings5.js") && scripts.length === 202, "当前 " + scripts.length);
+t("index 加载 rp/openings5.js 且静态脚本数同步 203（+rp/points.js / +rp/theater_light.js）",
+  scripts.includes("rp/openings5.js") && scripts.length === 203, "当前 " + scripts.length);
 t("rp/openings5.js 位于 imglook 之后、bgm 之前",
   scripts.indexOf("rp/openings5.js") === scripts.indexOf("rp/imglook.js") + 1
   && scripts.indexOf("rp/bgm.js") === scripts.indexOf("rp/openings5.js") + 1);
@@ -273,11 +273,11 @@ t("不写聊天历史/主线/直接 localStorage",
 const p1Src = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6Src = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
 const gmFinishSrc = fs.readFileSync(path.join(ROOT, "tests", "test_gm_finish.js"), "utf8");
-t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 202 并注明 +rp/openings5.js",
-  p1Src.includes("<= 202") && p1Src.includes("+rp/openings5.js")
-  && pf6Src.includes("<= 202") && pf6Src.includes("+rp/openings5.js"));
-t("其它脚本数测试同步 202（gm_finish 等）",
-  gmFinishSrc.includes("202") && !gmFinishSrc.includes("=== 195"));
+t("test_p1_media / test_pf6_lazy_groups 脚本数门禁同步 203 并注明 +rp/openings5.js",
+  p1Src.includes("<= 203") && p1Src.includes("+rp/openings5.js")
+  && pf6Src.includes("<= 203") && pf6Src.includes("+rp/openings5.js"));
+t("其它脚本数测试同步 203（gm_finish 等）",
+  gmFinishSrc.includes("203") && !gmFinishSrc.includes("=== 195"));
 
 const testsToRun = [
   ["test_card_openings.js", /38 pass, 0 fail/],

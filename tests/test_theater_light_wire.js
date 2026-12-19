@@ -1,5 +1,5 @@
 /* 轻量视觉小说剧场接线回归（静态 / 轻量伪 DOM，不联网、不调用真实模型）。
- * 覆盖：index 顺序与 202 脚本数门禁、app 分段 35 / INDEX.md、CSS .tl-* 与现有 token、无远程依赖；
+ * 覆盖：index 顺序与 203 脚本数门禁、app 分段 35 / INDEX.md、CSS .tl-* 与现有 token、无远程依赖；
  * 入口按钮懒挂载/自挂载（仅当不存在才创建）、overlay 打开/关闭与 Esc/遮罩关闭、
  * 关闭清理计时器/document 监听、textContent 渲染与 XSS 注入不执行、粘贴 JSON 试玩与 demoStage、
  * 选项点击状态机/表情切换、真实模型调用走现有 LLM.resolve("assist")+RP_NET.complete 路径、
@@ -29,7 +29,7 @@ t("index 加载 rp/theater_light.js（在 rp/theater.js 前）与 js/app_theater
   scriptSrcs.includes("rp/theater_light.js") && scriptSrcs.includes("js/app_theater_light.js")
   && scriptSrcs.indexOf("rp/theater_light.js") < scriptSrcs.indexOf("js/app_theater_light.js")
   && scriptSrcs.indexOf("js/app_theater_light.js") < scriptSrcs.indexOf("app.js"));
-t("index 静态脚本数为 202（基线 200 + 2 个新脚本）", scriptSrcs.length === 202, "当前 " + scriptSrcs.length);
+t("index 静态脚本数为 203（基线 200 + 2 个新脚本）", scriptSrcs.length === 203, "当前 " + scriptSrcs.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
 t("app_theater_light.js 是 app 分段 35 且 INDEX.md 记录",
   /^\/\* 浮生 · app 分段 35：/.test(uiSrc)
