@@ -21,6 +21,12 @@ var resume = I.resume;
 var save = I.save;
 var writeCourses = I.writeCourses;
 var writeKey = I.writeKey;
+var buildTutorPrompt = I.buildTutorPrompt;
+var callLLM = I.callLLM;
+var cleanTutorText = I.cleanTutorText;
+var currentKp = I.currentKp;
+var currentStep = I.currentStep;
+var resolvePurposeCfg = I.resolvePurposeCfg;
 
 /* 已设小助手人设（nd_classics_persona）的快照；没有就返回 null。 */
 function assistantPersonaSnapshot(){
@@ -412,6 +418,51 @@ function personaPrompt(p, roleLabel){
 }
 
 
+/* ---------- 导师台词：脚本兜底，LLM 主讲（setTutor 可接管，允许异步） ---------- */
+var tutorProvider = null;
+function setTutor(fn){ tutorProvider = (typeof fn === "function") ? fn : null; }
+
+function scriptTutorLine(s){
+  var L = lessonOf(s);
+  if(s.completedAt || s.phase === "done")
+    return L.builtin ? "收工。下次同修，我们先把今天牺牲的两列因素再说明白。" : "收工。下次同修，我们先把这一课的结论再复述一遍。";
+  var step = currentStep(s);
+  var kp = currentKp(s);
+  if(s.phase === "exam" && s.exam) return s.exam.question;
+  if(s.phase === "verify" && step.verify) return "那我反问一句：" + step.verify.question;
+  return "第 " + (s.kpIndex + 1) + " 课点 · " + kp.title + "。你先自己推，我不替你说答案：" + step.question;
+}
+
+/* 返回 Promise<{text, source, fallback?}>：
+ * custom（setTutor 注入）> LLM（opts.mode === "llm" 且已配置）> 脚本台词。
+ * 任何异常都回退脚本，不把错误抛给页面。 */
+function tutorLine(s, now, opts){
+  s = s || resume(now);
+  opts = opts || {};
+  var script = scriptTutorLine(s);
+  return Promise.resolve().then(function(){
+    if(tutorProvider){
+      return Promise.resolve().then(function(){ return tutorProvider(s, lessonOf(s), opts); }).then(function(custom){
+        var ct = String(custom == null ? "" : custom).trim();
+        return ct ? {text: ct, source: "custom"} : {text: script, source: "script"};
+      }).catch(function(){ return {text: script, source: "script", fallback: true}; });
+    }
+    if(opts.mode !== "llm" || s.completedAt || s.phase === "done") return {text: script, source: "script"};
+    var cfg = null;
+    try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
+    if(!cfg || !cfg.model) return {text: script, source: "script", reason: "unconfigured"};
+    return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}],
+      {purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId, tag:"study-tutor"}).then(function(raw){
+      var text = cleanTutorText(raw, tutorPersonaFor(lessonOf(s)));
+      if(!text) return {text: script, source: "script", fallback: true};
+      return {text: text, source: "llm", model: cfg.model};
+    }).catch(function(e){
+      if(e && e.budgetExhausted) return {text: script, source: "script", reason: "budget", budget: e.budget};
+      return {text: script, source: "script", fallback: true};
+    });
+  });
+}
+
 ext.assistantPersonaSnapshot = assistantPersonaSnapshot;
 ext.classicForBook = classicForBook;
 ext.tutorOptions = tutorOptions;
@@ -438,4 +489,6 @@ ext.crewMembers = crewMembers;
 ext.setCrew = setCrew;
 ext.clearCrew = clearCrew;
 ext.personaPrompt = personaPrompt;
+ext.setTutor = setTutor;
+ext.tutorLine = tutorLine;
 })(typeof window !== "undefined" ? window : this);

@@ -691,51 +691,10 @@ function answerInner(){ return studyExt.answerInner.apply(this, arguments); }
 function finishAnswer(){ return studyExt.finishAnswer.apply(this, arguments); }
 function hint(){ return studyExt.hint.apply(this, arguments); }
 function explain(){ return studyExt.explain.apply(this, arguments); }
-/* ---------- 导师台词：脚本兜底，LLM 主讲（setTutor 可接管，允许异步） ---------- */
-var tutorProvider = null;
-function setTutor(fn){ tutorProvider = (typeof fn === "function") ? fn : null; }
-
-function scriptTutorLine(s){
-  var L = lessonOf(s);
-  if(s.completedAt || s.phase === "done")
-    return L.builtin ? "收工。下次同修，我们先把今天牺牲的两列因素再说明白。" : "收工。下次同修，我们先把这一课的结论再复述一遍。";
-  var step = currentStep(s);
-  var kp = currentKp(s);
-  if(s.phase === "exam" && s.exam) return s.exam.question;
-  if(s.phase === "verify" && step.verify) return "那我反问一句：" + step.verify.question;
-  return "第 " + (s.kpIndex + 1) + " 课点 · " + kp.title + "。你先自己推，我不替你说答案：" + step.question;
-}
-
-/* 返回 Promise<{text, source, fallback?}>：
- * custom（setTutor 注入）> LLM（opts.mode === "llm" 且已配置）> 脚本台词。
- * 任何异常都回退脚本，不把错误抛给页面。 */
-function tutorLine(s, now, opts){
-  s = s || resume(now);
-  opts = opts || {};
-  var script = scriptTutorLine(s);
-  return Promise.resolve().then(function(){
-    if(tutorProvider){
-      return Promise.resolve().then(function(){ return tutorProvider(s, lessonOf(s), opts); }).then(function(custom){
-        var ct = String(custom == null ? "" : custom).trim();
-        return ct ? {text: ct, source: "custom"} : {text: script, source: "script"};
-      }).catch(function(){ return {text: script, source: "script", fallback: true}; });
-    }
-    if(opts.mode !== "llm" || s.completedAt || s.phase === "done") return {text: script, source: "script"};
-    var cfg = null;
-    try{ cfg = resolvePurposeCfg("studyTeach"); }catch(e){ cfg = null; }
-    if(!cfg || !cfg.model) return {text: script, source: "script", reason: "unconfigured"};
-    return callLLM(cfg, [{role: "user", content: buildTutorPrompt(s, opts)}],
-      {purpose:"studyTeach", scopeId:s.lessonRunId, lessonRunId:s.lessonRunId, tag:"study-tutor"}).then(function(raw){
-      var text = cleanTutorText(raw, tutorPersonaFor(lessonOf(s)));
-      if(!text) return {text: script, source: "script", fallback: true};
-      return {text: text, source: "llm", model: cfg.model};
-    }).catch(function(e){
-      if(e && e.budgetExhausted) return {text: script, source: "script", reason: "budget", budget: e.budget};
-      return {text: script, source: "script", fallback: true};
-    });
-  });
-}
-
+/* ---------- 导师台词：实现在 rp/study_persona.js（Step 5 C2）；此处留薄委托。
+ * setTutor/tutorLine 成对迁移，tutorProvider 注入钩子保持单例（调研 §3.1）。 */
+function setTutor(){ return studyExt.setTutor.apply(this, arguments); }
+function tutorLine(){ return studyExt.tutorLine.apply(this, arguments); }
 /* ---------- 课后卡 / 复习队列 ---------- */
 /* 三类成果都引用 evidenceId：自己推出来 / 听了讲解待验证 / 未解决；未判另列。 */
 function afterOutcomesOf(){ return studyExt.afterOutcomesOf.apply(this, arguments); }
@@ -1016,6 +975,8 @@ var studyInternal = {
   TODAY_DISPLAY_MAX: TODAY_DISPLAY_MAX,
   attemptKeyOf: attemptKeyOf,
   buildAfterCard: buildAfterCard,
+  buildTutorPrompt: buildTutorPrompt,
+  cleanTutorText: cleanTutorText,
   courseTutorId: courseTutorId,
   dueReviewCards: dueReviewCards,
   ensureReviewCard: ensureReviewCard,
