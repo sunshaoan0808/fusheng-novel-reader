@@ -53,10 +53,14 @@ function packFileNameFor(id){
   return sanitizeFileName(M.packFileName(id));
 }
 
+function isPosInt(n){
+  return typeof n === "number" && isFinite(n) && n > 0 && Math.floor(n) === n;
+}
+
 /* 分块计划：返回 [{offset, size}]，每块明文 ≤ chunkSize */
 function chunkPlan(len, chunkSize){
-  var cs = chunkSize || BRIDGE_CHUNK_BYTES;
-  if(!(len > 0) || !(cs > 0)) return [];
+  var cs = (chunkSize === undefined || chunkSize === null) ? BRIDGE_CHUNK_BYTES : chunkSize;
+  if(!isPosInt(len) || !isPosInt(cs)) return [];
   var out = [];
   for(var off = 0; off < len; off += cs) out.push({offset: off, size: Math.min(cs, len - off)});
   return out;
@@ -77,8 +81,12 @@ function bridgeHasChunked(b){
 
 /* 分块上传 → 分享。任何一步失败都 abort 并 reject（调用方退回浏览器下载）。 */
 function chunkedDeliver(bridge, name, bytes, opts){
-  opts = opts || {};
-  var plan = chunkPlan(bytes.length, opts.chunkSize || BRIDGE_CHUNK_BYTES);
+  opts = (opts && typeof opts === "object") ? opts : {};
+  var cs = (opts.chunkSize === undefined || opts.chunkSize === null) ? BRIDGE_CHUNK_BYTES : opts.chunkSize;
+  if(!isPosInt(cs) || cs > ND_SINGLE_OP_MAX)
+    return Promise.reject(err("E_BAD_CHUNK_SIZE", "分块大小非法（须为 1 ~ 5MB 的正整数）"));
+  var plan = chunkPlan(bytes.length, cs);
+  if(!plan.length) return Promise.reject(err("E_EMPTY_PACK", "剧本包内容为空"));
   var token;
   try{ token = bridge.fspkPackBegin(name, bytes.length); }
   catch(e){ return Promise.reject(err("E_BRIDGE_BEGIN", "原生桥分块开始失败：" + (e && e.message || e))); }

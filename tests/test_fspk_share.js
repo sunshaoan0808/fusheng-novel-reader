@@ -91,6 +91,30 @@ function makeChunkBridge(){
     }
   }
 
+  /* ── P3: chunkPlan 与 opts.chunkSize 边界（防死循环/小数错位/空计划调 begin） ── */
+  {
+    eq("P3: chunkPlan 非整数 len=3.5 返回 []", S.chunkPlan(3.5, 2), []);
+    eq("P3: chunkPlan 字符串 len='10' 返回 []", S.chunkPlan("10", 2), []);
+    eq("P3: chunkPlan 小数 chunkSize=0.5 返回 []", S.chunkPlan(10, 0.5), []);
+    eq("P3: chunkPlan 小数 chunkSize=2.5 返回 []", S.chunkPlan(10, 2.5), []);
+    eq("P3: chunkPlan chunkSize=Infinity 返回 []", S.chunkPlan(100, Infinity), []);
+    eq("P3: chunkPlan chunkSize=NaN 返回 []", S.chunkPlan(100, NaN), []);
+    eq("P3: chunkPlan chunkSize=0 返回 []", S.chunkPlan(100, 0), []);
+    eq("P3: chunkPlan chunkSize='bad' 返回 []", S.chunkPlan(100, "bad"), []);
+    eq("P3: chunkPlan 默认 chunkSize 正常", S.chunkPlan(100), [{ offset: 0, size: 100 }]);
+
+    for (const badCs of [-1, 0, 0.5, NaN, Infinity, "bad", S.ND_SINGLE_OP_MAX + 1]) {
+      const fb = makeChunkBridge();
+      await expectReject("P3: deliver 非法 chunkSize=" + String(badCs) + " 报错",
+        () => S.deliver(fb.bridge, "a.fusheng.zip", small, { chunkSize: badCs }),
+        "E_BAD_CHUNK_SIZE");
+      eq("P3: 非法 chunkSize=" + String(badCs) + " 不得先调 fspkPackBegin", fb.calls.begin.length, 0);
+    }
+
+    /* 放在最后验证 Infinity 不死循环（旧代码此处会 OOM/超时） */
+    eq("P3: chunkPlan(Infinity, 1024) 不死循环返回 []", S.chunkPlan(Infinity, 1024), []);
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });
