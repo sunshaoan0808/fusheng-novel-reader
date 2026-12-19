@@ -34,9 +34,9 @@ if (!process.env.TMPDIR) {
   process.env.TMPDIR = dir;
 }
 
-function startServer() {
+function startServer(directory = WWW) {
   return new Promise((resolve, reject) => {
-    const proc = spawn("python3", ["-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", WWW],
+    const proc = spawn("python3", ["-u", "-m", "http.server", "0", "--bind", "127.0.0.1", "--directory", directory],
       { stdio: ["ignore", "pipe", "pipe"] });
     let buf = "";
     const timer = setTimeout(() => { cleanup(); proc.kill("SIGKILL"); reject(new Error("静态服务 8s 内未就绪")); }, 8000);
@@ -160,12 +160,20 @@ async function measureAction(page, label, fn) {
 
 const { chromium, devices } = await import("playwright");
 const srv = await startServer();
+const compareWWW = arg('--compare-www', '');
+let compareSrv = null;
+if (compareWWW) {
+  // startServer reads WWW through its argument, leaving the primary target unchanged.
+  compareSrv = await startServer(path.resolve(compareWWW));
+}
 const BASE = `http://127.0.0.1:${srv.port}/index.html`;
 const browser = await chromium.launch();
 const allSamples = {};
 
 try {
-  for (let it = 0; it < ITERS; it++) {
+  for (let it = 0; it < ITERS * (compareSrv ? 2 : 1); it++) {
+    const isBaseline = compareSrv && it % 2 === 0;
+    const target = isBaseline ? `http://127.0.0.1:${compareSrv.port}/index.html` : BASE;
     const ctx = await browser.newContext({ ...devices["Pixel 7"], viewport: { width: 360, height: 800 } });
     const page = await ctx.newPage();
     const pageErrors = [];
@@ -173,6 +181,12 @@ try {
     await page.route("https://bench.example.invalid/**", (route) => route.fulfill({
       status: 200, contentType: "application/json", body: JSON.stringify({ data: [] }),
     }));
+    await page.addInitScript(() => {
+      window.__coldCLS = 0;
+      new PerformanceObserver(list => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__coldCLS += e.value;
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
     await page.addInitScript(({ seedStr }) => {
       localStorage.clear();
       (new Function(seedStr))();
@@ -191,7 +205,7 @@ try {
       await cdp.send("Tracing.start", { categories: "devtools.timeline,v8,blink.user_timing,loading", options: "record-as-much-as-possible" });
     }
     const tBoot0 = Date.now();
-    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.goto(target, { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => typeof setNav === "function" &&
       document.getElementById("view") && document.getElementById("view").innerHTML.length > 50,
       null, { timeout: 20000 });
@@ -217,8 +231,20 @@ try {
       allSamples[key].push(s);
     };
 
-    record("cold_boot_home", {
+    const coldPaint = await page.evaluate(async () => {
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return {
+        fcpMs: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null,
+        cls: window.__coldCLS,
+        viewText: document.getElementById('view')?.textContent,
+        viewDomNodes: document.getElementById('view')?.querySelectorAll('*').length,
+        css: [...document.styleSheets].map(s => s.href),
+      };
+    });
+    if (coldPaint.fcpMs == null) throw new Error('cold FCP was not observed');
+    record(isBaseline ? 'cold_boot_baseline' : "cold_boot_home", {
       label: "cold_boot_home",
+      extra: coldPaint,
       syncMs: bootMs,
       firstFrameMs: bootMs,
       settleMs: bootMs,
@@ -345,12 +371,16 @@ try {
 } finally {
   await browser.close();
   srv.proc.kill("SIGTERM");
+  compareSrv?.proc.kill('SIGTERM');
 }
 
 const summary = {};
 for (const [k, arr] of Object.entries(allSamples)) {
   const firstExtra = arr[arr.length - 1]?.extra || null;
   summary[k] = {
+    fcpMs: r1(median(arr.map(x => x.extra?.fcpMs).filter(x => x != null))),
+    cls: median(arr.map(x => x.extra?.cls).filter(x => x != null)),
+    clsMax: Math.max(...arr.map(x => x.extra?.cls ?? 0)),
     syncMs: r1(median(arr.map((x) => x.syncMs))),
     firstFrameMs: r1(median(arr.map((x) => x.firstFrameMs))),
     settleMs: r1(median(arr.map((x) => x.settleMs))),
@@ -366,5 +396,5 @@ const sorted = Object.entries(summary).sort((a, b) => (b[1].firstFrameMs || 0) -
 console.log(JSON.stringify({ cpuRate: CPU_RATE, iters: ITERS, ranking: sorted.map(([k, v]) => ({ path: k, ...v })) }, null, 2));
 if (OUT) {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, JSON.stringify({ cpuRate: CPU_RATE, iters: ITERS, summary, ranking: sorted }, null, 2));
+  fs.writeFileSync(OUT, JSON.stringify({ cpuRate: CPU_RATE, iters: ITERS, samples: allSamples, summary, ranking: sorted }, null, 2));
 }
