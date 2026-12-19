@@ -272,7 +272,8 @@ function canonicalFilesString(files){
 }
 function packSha256(files){ return sha256Hex(canonicalFilesString(files)); }
 function verifyPackSha256(m){
-  return packSha256((m && m.files) || []).then(function(h){ return !!m && h === m.pack_sha256; });
+  if(!m || !Array.isArray(m.files) || typeof m.pack_sha256 !== "string") return Promise.resolve(false);
+  return packSha256(m.files).then(function(h){ return h === m.pack_sha256; });
 }
 
 function packFileName(id){ return String(id) + PACK_EXT; }
