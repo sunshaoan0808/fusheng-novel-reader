@@ -19,7 +19,10 @@ var VALID_MODES = ["soul", "body", "plotline", "isekai"];
  * 旧实现在 4 处各写一份并列 if, isekai/party 常有漏掉的分支 (badge 恒"穿越")。 */
 function playerNameOf(trav){
 if(!trav) return "我";
-if(trav.mode === "plotline") return "旅人";
+if(trav.mode === "plotline"){
+var idt = getIdentity(trav.identityId) || {};
+return idt.name || "旅人";
+}
 if(trav.mode === "soul" || trav.mode === "isekai" || trav.mode === "party") return trav.charName || "我";
 var idt = getIdentity(trav.identityId) || {};
 return idt.name || "我";
@@ -45,6 +48,7 @@ worldId: o.worldId, // runId | cardId
 worldName: o.worldName || "",
 charName: o.charName || "", // 魂穿目标
 identityId: o.identityId || "",// 肉身身份卡 id
+directorMode: (o.directorMode === "canon" || o.directorMode === "rewrite") ? o.directorMode : "", // 原著线导演档
 anchorTitle: o.anchorTitle || "",
 entryChapter: (typeof o.entryChapter === "number") ? o.entryChapter : -1, // 时间线：章节索引
 entryPlace: o.entryPlace || "", // 地点
@@ -83,7 +87,7 @@ return recentIds().map(get).filter(Boolean);
 
 /* ================= 身份卡（肉身穿越） ================= */
 function saveIdentity(idt){
-if(!idt.id) idt.id = "i" + Date.now().toString(36);
+if(!idt.id) idt.id = "i" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
 try { localStorage.setItem(IDENT_PRE + idt.id, JSON.stringify(idt));} catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return idt;
 }
@@ -685,6 +689,30 @@ return "「玩家扮演的角色」玩家扮演的是「" + trav.charName + "」
 }
 if(trav.mode === "plotline"){
 var plSit = trav.anchorTitle || "故事开端";
+var plIdt = trav.identityId ? getIdentity(trav.identityId) : null;
+if(plIdt){
+var plWho = plIdt.name || "旅人";
+var plLines = [];
+if(plIdt.modern) plLines.push("（现代人直穿：带着现代知识与记忆，身体是自己）");
+[["姓名", plWho], ["性别", plIdt.gender], ["年龄", plIdt.age], ["相貌", plIdt.looks],
+["出身", plIdt.origin], ["性格", plIdt.traits], ["特长", plIdt.talent]
+].forEach(function(p){ if(p[1]) plLines.push(p[0] + "：" + p[1]);});
+plLines.push("当前处境：" + (plIdt.situation || plSit));
+var plItems = (Array.isArray(plIdt.items) ? plIdt.items : []).map(function(it){
+  if(typeof it === "string") return it.trim();
+  return (it && typeof it === "object") ? String(it.name || "").trim() : "";
+}).filter(Boolean);
+if(plItems.length) plLines.push("携带物：" + plItems.join("、"));
+var plHooks = Array.isArray(plIdt.hooks) ? plIdt.hooks : (plIdt.hooks ? [plIdt.hooks] : []);
+plHooks = plHooks.map(function(h){ return String(h == null ? "" : h).trim(); }).filter(Boolean);
+if(plHooks.length) plLines.push("关系钩子：" + plHooks.join("；"));
+return "「你的身份」你是玩家本人，以「" + plWho + "」的旅人身份活在书中世界：\n" +
+plLines.join("\n") + "\n" +
+"身份边界：你不是原著既有角色，不得被当成或写成任何原著角色；书中人物各有其名与人生，他们不是“你”。\n" +
+"守则：你的言行举止必须符合这个旅人身份的见识与能力；" +
+(plIdt.modern ? "现代知识是你的秘密，谨慎使用，别轻易暴露。" : "不要带入现代知识。") +
+"你的动作、言语、选择与内心完全由玩家输入决定。";
+}
 return "「你的身份」你是玩家本人，以「旅人」的身份活在书中世界：\n" +
 "身份：旅人——你是初入此世的玩家本人，不是书中任何既有角色；书中人物各有其名与人生，他们不是“你”，不得把玩家当成或写成任何原著角色。\n" +
 "当前处境：" + plSit + "\n" +
@@ -780,7 +808,13 @@ s += "6. 若玩家的言行明显不符合其身份/时代（如古人谈论手�
 }
 s += (trav.oocRemind ? "7." : "6.") + " 回复像小说一样简洁自然，保持剧情张力。";
 if(trav.mode === "plotline"){
+var plPostIdt = trav.identityId ? getIdentity(trav.identityId) : null;
+if(plPostIdt){
+var plPostName = plPostIdt.name ? "「" + plPostIdt.name + "」的" : "";
+s += "\n【走原著线身份约束】玩家是外来的" + plPostName + "旅人，不是原著中任何既有角色；不得把玩家当成/写成原著角色（如把玩家当成王熙凤等），不得替玩家行动、说话或做决定。";
+}else{
 s += "\n【走原著线身份约束】玩家是「旅人」，不是原著中任何既有角色；不得把玩家当成/写成原著角色（如把玩家当成王熙凤等），不得替玩家行动、说话或做决定。";
+}
 }
 if(trav.mode === "isekai"){
 s += "\n【异世界阶段约束】严格遵守「你的身份」中的「目标世界阶段」与来源人物卡：同一段叙事只处在一个阶段，已故人物不得复活或任职，不得把早期人物状态与后期事件（排座次、招安等）并置。";
