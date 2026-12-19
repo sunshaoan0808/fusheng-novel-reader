@@ -192,5 +192,16 @@ E2("setStreaming(true)");
 E2("setStreaming(false)");
 t("无 .chatbar 时 setStreaming 仍同步 tw-active(true/false)",
   toggles.some(x=>x[0]==="tw-active"&&x[1]===true) && toggles.some(x=>x[0]==="tw-active"&&x[1]===false));
+
+// F6: toggleNarr 退旁白时 placeholder 直插 CHAT.name, 含引号的自定义角色名会注入
+// 原始双引号(同模块 chatbarInner 都 esc 了, 这里漏了)。
+vm.runInContext(takeWin(asrc,"toggleNarr"), pctx);
+const inp6={value:"",disabled:false,placeholder:""};
+pctx.document.getElementById=(id)=>id==="chat_in"?inp6:null;
+pctx.CHAT={mode:"single", runId:"r1", name:'他说"你好"', narrMode:true};
+ES2safe(()=>E2("window.toggleNarr()"));
+function ES2safe(fn){try{fn();return true}catch(e){return false}}
+t("toggleNarr placeholder 对角色名 esc(无原始引号注入)",
+  inp6.placeholder.includes("&quot;") && !inp6.placeholder.includes('"你好"'));
 })().catch(e=>{fail++; console.log("FAIL: ambientOnOpen 测试异常:", e&&e.message);})
 .then(()=>{ console.log(`plotline: ${pass} pass, ${fail} fail`); process.exit(fail?1:0); });

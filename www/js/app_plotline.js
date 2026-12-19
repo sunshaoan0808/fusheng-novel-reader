@@ -773,7 +773,7 @@ CHAT.narrMode = !CHAT.narrMode;
 const b = document.getElementById("narrbtn");
 if(b) b.classList.toggle("on", !!CHAT.narrMode);
 const inp = document.getElementById("chat_in");
-if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${CHAT.name||"TA"}说点什么`);
+if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${esc(CHAT.name||"TA")}说点什么`); /* F6: esc 同 chatbarInner */
 };
 window.setAsSpeaker = (v)=>{ CHAT.asSpeaker = v || null; };
 /* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
