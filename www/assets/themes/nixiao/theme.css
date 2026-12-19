@@ -232,3 +232,38 @@ html[data-pack="nixiao"] .chathead .menubtn:active{
   box-shadow:0 0 12px rgba(56,220,227,.34), inset 0 0 8px rgba(56,220,227,.16);
 }
 html[data-pack="nixiao"] .ic:active{ filter:brightness(1.25); }
+
+/* ---------- 空态插画位：雨夜霓虹小景 + 全息画框 ---------- */
+html[data-pack="nixiao"] .empty-illust{
+  position:relative; margin:4px auto 12px; padding:14px;
+  display:flex; flex-direction:column; align-items:center;
+}
+html[data-pack="nixiao"] .empty-illust::before{
+  content:""; width:148px; height:104px; display:block; margin-bottom:10px;
+  border:1px solid rgba(56,220,227,.42); border-radius:var(--r-card);
+  background:
+    linear-gradient(180deg, rgba(56,220,227,.08), rgba(255,107,157,.06)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 148 104'%3E%3Crect width='148' height='104' fill='%2307101c'/%3E%3Cpath d='M0 82h18v22H0zM22 72h14v30H22zM40 78h20v26H40zM64 66h12v38H64zM80 76h22v28H80zM106 70h16v34h-16zM126 80h22v24h-22z' fill='%2313253d'/%3E%3Cpath d='M0 86h148' stroke='%2338dce3' stroke-opacity='.35'/%3E%3Cpath d='M30 8l62 22-25 9-12 20-7-23-18-28z' fill='none' stroke='%23ff6b9d' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M55 39l37-9' stroke='%2338dce3' stroke-width='1.5'/%3E%3Cpath d='M18 18l-6 10M60 12l-4 12M92 58l-8 8M116 20l-5 12M42 56l-7 9' stroke='%2367e8ee' stroke-opacity='.45' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") center/cover no-repeat;
+  box-shadow:0 0 14px rgba(56,220,227,.16), inset 0 0 18px rgba(4,10,22,.55);
+}
+html[data-pack="nixiao"] .empty-illust img{
+  border:1px solid rgba(56,220,227,.5); border-radius:var(--r-card);
+  box-shadow:0 0 14px rgba(56,220,227,.18), 0 0 0 3px rgba(255,107,157,.12);
+  opacity:.92;
+}
+html[data-pack="nixiao"] .ui-empty-icon{
+  position:relative; width:64px; height:64px;
+  background:radial-gradient(circle at 50% 45%, rgba(56,220,227,.16), rgba(8,14,28,.78) 70%);
+  border:1px solid rgba(56,220,227,.5);
+  box-shadow:0 0 16px rgba(56,220,227,.18), inset 0 0 14px rgba(56,220,227,.12);
+}
+html[data-pack="nixiao"] .ui-empty-icon::after{
+  content:""; position:absolute; inset:-5px; border-radius:inherit; pointer-events:none;
+  border:1px dashed rgba(255,107,157,.28);
+}
+html[data-pack="nixiao"] .empty{ position:relative; }
+html[data-pack="nixiao"] .empty .empty-seal{
+  padding:12px 8px; border:1px solid rgba(56,220,227,.28); border-radius:6px;
+  background:linear-gradient(180deg, rgba(56,220,227,.06), rgba(255,107,157,.04));
+  box-shadow:0 0 12px rgba(56,220,227,.12);
+}
