@@ -1077,7 +1077,7 @@ function buildBreakJudgeMessages(input){
       "字段白名单：顶层只允许 breaks、learn、actions；breaks 每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。",
       "扩展（人物知识）：本轮若明确有人物从旅人告知/目击/传闻获得重要新信息，可在同一顶层对象额外包含 learn 数组：{\"breaks\":[...],\"learn\":[{\"actorId\":\"...\",\"factId\":\"...\",\"text\":\"...\",\"tags\":[\"...\"],\"source\":\"traveler\"}]}；没有新知识可省略或输出 learn:[]。",
       "learn 每条只允许 actorId、factId、text、tags、source；actorId 必须是下方当前节点相关演员里实际获得信息的角色（只写被告知者，不写全员）；text 为简短事实；tags 为字符串数组（如 hazard、place:yiling）；source 只允许 traveler/witness/rumor/investigation；不得输出 HTML/尖括号。",
-      "扩展（候选行动 actions）：只有角色真正做出改变原著事件的决定/行动（如先看后住、进入王婆家/某处住下、今晚在岭下歇、进院放下、明日再上山、绕开/不进岭、借宿过夜）才写入 actions；仅质疑、追问、犹豫、警告、劝阻、猜测、假设或尚未行动都不算；不确定就输出 actions:[]，宁可漏判不要误判。",
+      "扩展（候选行动 actions）：只有角色真正做出改变原著事件的决定/行动，或结果已发生的完成态（如进入王婆家/某处住下、老母替他应下借宿、已在屋中坐下、灶前拨火、端粥、放下/解下板斧、宿钱已付、进院放下、明日再上山、绕开/不进岭、借宿过夜）才写入 actions；仅质疑、追问、犹豫、警告、劝阻、猜测、假设、尚未行动，或未决「先看后住」「天亮再定」都不算；不确定就输出 actions:[]，宁可漏判不要误判。",
       "actions 每条只允许 type、actorId、eventId、factId、confidence、timeOk、evidence：type 只允许 avoid_event（避开事件）或 lodge_below（岭下借宿暂避）；actorId/eventId/factId 必须是 id 而不是角色名；confidence 为 0-1 数字；timeOk 为布尔；evidence 为简短文本或 {\"factId\":\"...\"}。不得输出 HTML/尖括号或未知字段。",
       "actions 示例：{\"actions\":[{\"type\":\"avoid_event\",\"actorId\":\"actor-xxx\",\"eventId\":\"e707\",\"factId\":\"k-yiling-tiger\",\"confidence\":0.8,\"timeOk\":true,\"evidence\":\"今晚在岭下借宿\"}]}。"
     ].join("\n");

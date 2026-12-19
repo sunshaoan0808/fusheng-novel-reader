@@ -1276,9 +1276,9 @@ function plotActPromptFor(trav){
     requires: { factId: "k-yiling-tiger", minConfidence: 0.6 }, timeOk: true
   }] };
   var exEmpty = { actions: [] };
-  return "\n【规则行动标注·强制契约】只有角色真的做出改变原著事件的决定/行动（如避开/绕路/借宿暂避）时，" +
+  return "\n【规则行动标注·强制契约】只有角色真的做出改变原著事件的决定/行动，或结果已发生的完成态（如避开/绕路/借宿暂避、进王婆屋中/老母应下借宿/灶前拨火/放下板斧/宿钱已付）时，" +
     "才在正文之后另起一行输出恰好一个隐藏块 <!-- <plact>" + JSON.stringify(exAction) + "</plact> -->；" +
-    "仅质疑、犹豫、警告、闲聊或尚未行动时不得输出行动，必须输出 <!-- <plact>" + JSON.stringify(exEmpty) + "</plact> -->；" +
+    "仅质疑、犹豫、警告、闲聊、未决（如「先看后住」「天亮再定」）或尚未行动时不得输出行动，必须输出 <!-- <plact>" + JSON.stringify(exEmpty) + "</plact> -->；" +
     "正文不得提及、解释或复述该隐藏块。\n" +
     "当前节点：" + nodeId + "「" + nodeTitle + "」；相关演员（actor id）：" + actorList + "。\n" +
     "actions 每条字段：type（avoid_event=避开事件 / lodge_below=岭下借宿暂避）、actorId（必须写 actor id，不要写角色名）、" +
@@ -1302,13 +1302,18 @@ function _plotActRules(opts){
   if(opts && Array.isArray(opts.rules)) rules = rules.concat(opts.rules);
   return rules;
 }
-/* ================= 原著线 P1-k：自然剧情行动兜底提取（纯函数） =================
- * 只在判定不可用/失败时保守兜底：当前节点存在 + actor 有相关风险/地点知识且
- * confidence 达阈 + 回复出现明确落地/决定表达（排除质疑/疑问/否定/假设）。
+/* ================= 原著线 P1-k/P1-l：自然剧情行动兜底提取（纯函数） =================
+ * 判定不可用/失败，或轻判定只给 learn/空 actions 时保守兜底：当前节点存在 +
+ * actor 有相关风险/地点知识且 confidence 达阈 + 回复出现明确落地/决定表达，
+ * 或已入住/留宿的完成态（场景已到借宿地/人物已完成应下借宿、拨火、端粥等；
+ * 排除质疑/疑问/否定/未决/假设）。
  * 返回 {type:"avoid_event",actorId,eventId,factId} 或 null；落地仍由 propose/apply 校验。 */
-var PLOT_COMMIT_RE = /(先看[，,、\s]*后住|先看后住|先探[，,、\s]*后住|住下|暂住|借宿|过夜|留宿|歇下|歇息|入院|进院|进[^，。！？\s]{0,8}(?:家|门|院)|不进岭|不上岭|不夜过|不再夜过|避开|绕开|绕路|绕道|改道|另寻安顿|另寻去处|另找地方|另觅住处|转向别处|明日再上|明早再上|明天再上|改日再上|后日再上|暂避|安顿|不走了|不往前走了|住一晚|在此住|在[^，。！？\s]{0,8}歇)/;
-var PLOT_NEG_RE = /(?:(?:不|没|未|别|勿|莫|没有|不会|不能|不可|不要|不必|无需|无须|不打算|不准备|不愿|不想|没打算|没准备|并未|并未曾|未曾|还没|尚未)(?:会|去|再|在此|在这里|在岭下|进院|入院|来|能|要|打算|准备|愿|想)?[\u4e00-\u9fa5]{0,4}(?:住下|住|借宿|过夜|留宿|歇下|歇息|入院|进院|避开|绕开|绕路|绕道|改道|暂避|安顿))|(?:不住|不借|不过夜|不留宿|不歇|未住|没住)/;
-var PLOT_UNCERTAIN_RE = /(如果|要是|假如|假设|倘若|若是|或许|也许|可能|大概|说不定|考虑|犹豫|斟酌|再看看|看情况|待定|不一定|是否|能不能|可不可以|要不要|该不该|怎么|哪里|何处|为何|为什么|怎的|莫不是|难道)/;
+var PLOT_COMMIT_RE = /(住下|暂住|借宿|过夜|留宿|歇下|歇息|入院|进院|进[^，。！？\s]{0,8}(?:家|门|院)|不进岭|不上岭|不夜过|不再夜过|避开|绕开|绕路|绕道|改道|另寻安顿|另寻去处|另找地方|另觅住处|转向别处|明日再上|明早再上|明天再上|改日再上|后日再上|暂避|安顿|不走了|不往前走了|住一晚|在此住|在[^，。！？\s]{0,8}歇)/;
+/* P1-l：结果已发生的完成态（场景已落到借宿地/人物已完成入住动作），
+ * 不要求角色嘴上再说“借宿/住下”。仍须结合相关 hazard 知识并过 propose/apply。 */
+var PLOT_DONE_RE = /(?:王婆(?:家)?(?:屋中|屋里|院中)|进(?:了|入)?王婆(?:家|屋|院)|柴门外入内|入内|灶前|老母替他应下借宿|替他应下借宿|应下借宿|应下住下|已在屋中坐下|屋中坐下|端[^，。！？!?；;\n\r]{0,8}(?:粥|汤|碗)|拨(?:着)?[^，。！？!?；;\n\r]{0,4}(?:灶火|火)|放下板斧|解下板斧|宿钱已付|住下了|已住下|已经住下|留宿了|住了一晚)/;
+var PLOT_NEG_RE = /(?:(?:不|没|未|别|勿|莫|没有|不会|不能|不可|不要|不必|无需|无须|不打算|不准备|不愿|不想|没打算|没准备|并未|并未曾|未曾|还没|尚未)(?:会|去|再|在此|在这里|在岭下|进院|入院|来|能|要|打算|准备|愿|想)?[\u4e00-\u9fa5]{0,4}(?:住下|住|借宿|过夜|留宿|歇下|歇息|入院|进院|避开|绕开|绕路|绕道|改道|暂避|安顿))|(?:不住|不借|不过夜|不留宿|不歇|未住|没住|不宿|不投宿|连夜赶路|连夜上路|连夜赶|没进屋|未进屋|没有进屋|(?:不|别|勿|莫|不要|不想|不会|不去|不能)(?:要|想|会|去|再|能)?进(?!岭)[^，。！？!?；;\n\r]{0,8}(?:王婆|家|门|院|屋)|(?:没|未|没有|不曾|未曾|尚未)(?:有)?进[^，。！？!?；;\n\r]{0,8}(?:王婆|家|门|院|屋)|(?:没|未|没有|不曾|未曾|尚未)(?:有)?入内|(?:宿钱|房钱|住宿钱)(?:未|没|尚未)付|(?:没|未|没有|不曾|未曾|尚未)(?:有)?(?:放下|解下)(?:板斧|斧)|(?:不|没|未|别|不要|不想)(?:要|想|去|再)?(?:端[^，。！？!?；;\n\r]{0,6}(?:粥|汤|碗)|拨[^，。！？!?；;\n\r]{0,4}火))/;
+var PLOT_UNCERTAIN_RE = /(如果|要是|假如|假设|倘若|若是|或许|也许|可能|大概|说不定|考虑|犹豫|斟酌|再看看|看情况|待定|不一定|是否|能不能|可不可以|要不要|该不该|怎么|哪里|何处|为何|为什么|怎的|莫不是|难道|天亮再定|再作定|先看[，,、\s]*后住|先探[，,、\s]*后住|先看再住)/;
 function _plotTextHasCommitment(replyText){
   var raw = String(replyText == null ? "" : replyText);
   raw = raw.replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]*>/g, " ");
@@ -1321,8 +1326,8 @@ function _plotTextHasCommitment(replyText){
     if(/[?？]/.test(clause)) continue;
     if(/(吗|呢|么)\s*[。！!]*$/.test(clause)) continue;
     if(PLOT_UNCERTAIN_RE.test(clause)) continue;
-    if(!PLOT_COMMIT_RE.test(clause)) continue;
     if(PLOT_NEG_RE.test(clause)) continue;
+    if(!PLOT_COMMIT_RE.test(clause) && !PLOT_DONE_RE.test(clause)) continue;
     return true;
   }
   return false;
@@ -2401,6 +2406,19 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         if(box.branch) latestBranch = box.branch;
         if(box.became) became = true;
       }
+      /* P1-l：judge 只返回 learn（或空 breaks/actions）时，不能因 learn 非空就跳过
+       * 文本兜底；完成态提取在知识落账后再跑一次，仍走 propose/apply。 */
+      var usedFallback = false;
+      if(!breaks.length && !judgeActions.length && textFallback){
+        var fbJ = { state:latestState, branch:latestBranch, became:false };
+        if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, fbJ)){
+          usedFallback = true;
+          out.auto = "fallback";
+          if(fbJ.state) latestState = fbJ.state;
+          if(fbJ.branch) latestBranch = fbJ.branch;
+          if(fbJ.became) became = true;
+        }
+      }
       try{
         if(!latestState && travRef){
           var travNow = resolveTravRef(travRef);
@@ -2421,7 +2439,7 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       out.worldTickChanged = !!(out.learnApplied || out.recorded ||
         (out.changes && out.changes.length));
       if(logItems.length){
-        var logged = _plotActionLogRecord(travRef, node, "judge", logItems);
+        var logged = _plotActionLogRecord(travRef, node, usedFallback ? "fallback" : "judge", logItems);
         if(logged) latestState = logged;
       }
       if(latestState) out.state = latestState;
