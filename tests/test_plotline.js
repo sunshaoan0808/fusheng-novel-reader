@@ -167,5 +167,18 @@ t("落盘的摘要卡带 digest 字段", !!savedHist2 && savedHist2.some(m=>m.di
 failSave=true; markDigestCalls=0; savedHist2=null;
 await EA("window.ambientOnOpen()");
 t("摘要落盘失败不 markDigest(下次可重试, 不永久丢)", markDigestCalls===0);
+
+// F4: streamSignal 每轮新建 AbortController 存入 __genAborters, 只有停止按钮才删;
+// 正常完成的轮次永远留在 map → 会话级累积泄漏。新轮开始应清掉旧轮残留。
+vm.runInContext(asrc.slice(asrc.indexOf("let __genSeq"), asrc.indexOf(";", asrc.indexOf("let __genSeq"))+1), pctx); /* let __genSeq=0, __curGen=0; */
+vm.runInContext(takeDecl(asrc,"__genAborters"), pctx);
+vm.runInContext(takeFn(asrc,"streamSignal"), pctx);
+vm.runInContext(takeFn(asrc,"__abortGen"), pctx);
+E2("window.__s1 = streamSignal();");
+E2("window.__s2 = streamSignal();");
+t("开新轮清掉旧轮 aborter(无泄漏)", E2("Object.keys(__genAborters).length")===1);
+t("新 signal 携最新代数", E2("__curGen")===2 && E2("window.__s2.__gen")===2);
+E2("__abortGen(__curGen)");
+t("停止后 aborter 表清空", E2("Object.keys(__genAborters).length")===0);
 })().catch(e=>{fail++; console.log("FAIL: ambientOnOpen 测试异常:", e&&e.message);})
 .then(()=>{ console.log(`plotline: ${pass} pass, ${fail} fail`); process.exit(fail?1:0); });

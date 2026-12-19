@@ -448,6 +448,11 @@ let STREAMING = false;
 let __liveGen = 0, __liveKey = "";
 function streamSignal(){
   const id = ++__genSeq; __curGen = id;
+  /* F4(2026-12-16): 同一时刻只有一轮在飞(各入口 STREAMING/互斥锁把关), 开新轮前
+   * 清掉旧轮残留的 AbortController —— 旧代码只有停止按钮路径会删, 正常完成的
+   * 轮次永远留在 __genAborters 里, 会话级累积泄漏。已完成的 controller 本就不可
+   * 能再被 abort(abortStreaming 只取 __curGen), 清掉不影响任何功能。 */
+  for(const old of Object.keys(__genAborters)){ try{ delete __genAborters[old]; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   const c = new AbortController();
   __genAborters[id] = c;
   const sig = c.signal; sig.__gen = id;
