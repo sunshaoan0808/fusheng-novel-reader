@@ -538,6 +538,94 @@ function fakeBridge(parts, info, opts){
     eq("热启动 __onFspkPending 触发预览卡", shown, ["LazyPack", "LazyPack"]);
   }
 
+  /* P8：PF-6 懒加载半途（fspk_entry 已加载但 fspk 组未就绪）click/change 委托让位给 lazy.js 桩，防止双触发与提前落入兜底 toast */
+  {
+    let ready = false;
+    let resolveGroup;
+    const groupPromise = new Promise(r => { resolveGroup = r; });
+    const shown = [];
+    const toasts = [];
+    let parseCount = 0;
+    let inpClicks = 0;
+    const docListeners = [];
+    const fakeInp = { click() { inpClicks++; } };
+    const fakeDoc = {
+      __pf6FspkBound: true,
+      addEventListener(type, fn, cap) { docListeners.push({ type, fn, cap }); },
+      removeEventListener(type, fn, cap) {
+        const idx = docListeners.findIndex(x => x.type === type && x.fn === fn && x.cap === cap);
+        if (idx >= 0) docListeners.splice(idx, 1);
+      },
+      getElementById(id) { return id === "fspk_file" ? fakeInp : null; }
+    };
+    const dispatchDoc = (type, evt) => {
+      docListeners.filter(x => x.type === type).forEach(x => x.fn(evt));
+    };
+    const win = {
+      FSPK_MANIFEST: M,
+      FSPK_IMPORT: {
+        parsePack: async () => { parseCount++; return { manifest: { title: "MidLazyPack" } }; }
+      },
+      RP_LAZY: {
+        groupReady: name => name === "fspk" && ready,
+        ensureGroup: name => (name === "fspk" ? groupPromise : Promise.resolve())
+      },
+      toast: msg => { toasts.push(msg); }
+    };
+    /* 模拟 lazy.js 在启动时先挂上的 click/change 桩 */
+    fakeDoc.addEventListener("click", e => {
+      if (win.RP_LAZY.groupReady("fspk")) return;
+      const el = e.target;
+      if (!el || !el.getAttribute || el.getAttribute("data-fspk-import") !== "pick") return;
+      win.RP_LAZY.ensureGroup("fspk").then(() => { if (el.click) el.click(); });
+    }, true);
+    fakeDoc.addEventListener("change", e => {
+      if (win.RP_LAZY.groupReady("fspk")) return;
+      const el = e.target;
+      if (!el || el.id !== "fspk_file") return;
+      const file = el.files && el.files[0];
+      if (!file) return;
+      win.RP_LAZY.ensureGroup("fspk").then(() => {
+        if (win.FSPK_ENTRY && win.FSPK_ENTRY.importFile) return win.FSPK_ENTRY.importFile(file);
+      });
+    }, true);
+
+    const sb = {
+      window: win,
+      document: fakeDoc,
+      Uint8Array, ArrayBuffer, Buffer, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      console
+    };
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb);
+
+    /* 1) 半途 click：lazy.js 拦截并排重放，entry 不应同时再触发一次 inp.click() */
+    const pickBtn = {
+      getAttribute: k => (k === "data-fspk-import" ? "pick" : null),
+      parentNode: fakeDoc,
+      click() { dispatchDoc("click", { target: pickBtn, preventDefault() {}, stopPropagation() {} }); }
+    };
+    dispatchDoc("click", { target: pickBtn, preventDefault() {}, stopPropagation() {} });
+    eq("PF-6 组未就绪时 click 不抢先触发 inp.click", inpClicks, 0);
+
+    /* 2) 半途 change：lazy.js 排队等待组就绪，entry 不应在 fspk_preview 未加载时提前导入 */
+    const fakeFile = { name: "mid.zip", size: 4, arrayBuffer: () => Promise.resolve(new Uint8Array([1, 2, 3, 4]).buffer) };
+    const fileInput = { id: "fspk_file", files: [fakeFile], value: "C:\\mid.zip" };
+    dispatchDoc("change", { target: fileInput });
+    await new Promise(r => setTimeout(r, 10));
+    eq("PF-6 组未就绪时 change 不抢先解析", parseCount, 0);
+    eq("PF-6 组未就绪时 change 不落入待接入兜底 toast", toasts.length, 0);
+
+    /* 3) 组就绪后：lazy.js 重放 click 与执行导入，仅各自执行 1 次并正常渲染预览卡 */
+    win.showFspkPreview = res => { shown.push(res.manifest.title); return res; };
+    ready = true;
+    resolveGroup();
+    await new Promise(r => setTimeout(r, 20));
+    eq("组就绪后重放 click 仅触发一次 inp.click", inpClicks, 1);
+    eq("组就绪后导入仅解析一次（不双导入）", parseCount, 1);
+    eq("组就绪后正常渲染预览卡", shown, ["MidLazyPack"]);
+    eq("组就绪后未弹兜底 toast", toasts.length, 0);
+  }
+
   /* ── 3. 书库入口条：data-* + 无 onclick ── */
   const bar = ENTRY.importBarHTML();
   t("入口条含按钮文案", bar.indexOf("导入剧本包") > 0);

@@ -181,11 +181,17 @@ function reportError(e){
   if(!showToast(msg) && typeof console !== "undefined") console.warn("[fspk] " + msg);
 }
 
+function pf6FspkPending(doc){
+  if(!doc || !doc.__pf6FspkBound) return false;
+  var lazy = (typeof window !== "undefined") ? window.RP_LAZY : null;
+  return !!(lazy && typeof lazy.groupReady === "function" && !lazy.groupReady("fspk"));
+}
+
 function installImportDelegation(doc){
   doc = doc || (typeof document !== "undefined" ? document : null);
   if(!doc || doc.__fspkImportBound || typeof doc.addEventListener !== "function") return false;
   function onClick(e){
-    if(!e) return;
+    if(!e || pf6FspkPending(doc)) return;
     var el = e.target;
     while(el && el !== doc){
       if(el.getAttribute && el.getAttribute("data-fspk-import") === "pick"){
@@ -199,7 +205,7 @@ function installImportDelegation(doc){
     }
   }
   function onChange(e){
-    if(!e) return;
+    if(!e || pf6FspkPending(doc)) return;
     var el = e.target;
     if(!el || !el.id || el.id !== "fspk_file") return;
     var file = el.files && el.files[0];
