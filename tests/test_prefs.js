@@ -109,5 +109,20 @@ const run = code => vm.runInContext(code, ctx);
   t("CG 图鉴：坏 JSON 时新条目仍落盘", !!(map && map["三见黛玉"]), store["nd_cg_art_v1"]);
 }
 
+/* ---------- 2. 渲染签名：等长内容变化必须重渲染 ---------- */
+{
+  const KEY = "nd_chat_r1_林黛玉";
+  run(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[], narrMode:false, asSpeaker:null};`);
+  store[KEY] = JSON.stringify([{ mid: "m1", role: "assistant", content: "你好呀", ts: 1700000000000 }]);
+  run("__chatRenderSig = null; renderChat(true);");
+  const log = els["chatlog"];
+  log.firstChild = {};
+  t("首屏渲染含原文", log.innerHTML.includes("你好呀"));
+  // 等长编辑：你好呀 -> 您好呀（长度相同，旧签名只看 length 会错误早退）
+  store[KEY] = JSON.stringify([{ mid: "m1", role: "assistant", content: "您好呀", ts: 1700000000000 }]);
+  run("renderChat(true);");
+  t("等长内容编辑后重渲染新文本", log.innerHTML.includes("您好呀"), log.innerHTML.slice(0, 120));
+}
+
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

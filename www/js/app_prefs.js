@@ -730,9 +730,14 @@ function chatRenderSig(k, h){
 const parts = [k, CHAT.mode||"", SEARCH.active ? (SEARCH.q||"") : "", (SEARCH.cur|0)];
 for(let i=0;i<h.length;i++){
 const m = h[i] || {};
-parts.push(m.mid||m.id||i, (m.content||"").length, m.rating||0,
+/* 内容必须参与签名：只看 length 会让等长编辑/等长重生成被早退吞掉。用双哈希避免拼全文。 */
+const c = String(m.content == null ? "" : m.content);
+let h1 = 5381, h2 = 52711;
+for(let j=0;j<c.length;j++){ const ch = c.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >>> 0; h2 = ((h2 * 31) + ch) >>> 0; }
+parts.push(m.mid||m.id||i, c.length, h1.toString(36) + "." + h2.toString(36), m.rating||0,
 (m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
-(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"");
+(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
+m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0);
 }
 return parts.join("|");
 }
