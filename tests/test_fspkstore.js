@@ -23,6 +23,14 @@ function t(name, condition, extra) {
   try { await S.writeIndex([{ id: "quota.book" }]); }
   catch (e) { rejected = true; }
   t("localStorage 配额失败应拒绝写索引", rejected);
+
+  t("坏 base64 blob 应安全判为无效", S.parseBlob(JSON.stringify({
+    format: S.STORE_FORMAT, manifest: {}, files: { "data.txt": "%%%not-base64%%%" }
+  })) === null);
+  t("非对象 files 应安全判为无效", S.parseBlob(JSON.stringify({
+    format: S.STORE_FORMAT, manifest: {}, files: []
+  })) === null);
+
   global.localStorage = oldLS;
   S.setBackend(null);
   console.log(`\n${pass} passed / ${fail} failed`);

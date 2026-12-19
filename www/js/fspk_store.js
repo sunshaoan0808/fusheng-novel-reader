@@ -302,11 +302,16 @@ function recordOf(parsed, id, runId, opts){
 function parseBlob(raw){
   if(!raw) return null;
   var o;
-  try{ o = JSON.parse(raw); }catch(e){ return null; }
-  if(!isObj(o) || o.format !== STORE_FORMAT || !isObj(o.manifest)) return null;
-  var files = new Map();
-  Object.keys(o.files || {}).forEach(function(p){ files.set(p, b64ToBytes(o.files[p])); });
-  return {manifest: o.manifest, files: files, id: o.id, runId: o.run_id, saved_at: o.saved_at};
+  try{
+    o = JSON.parse(raw);
+    if(!isObj(o) || o.format !== STORE_FORMAT || !isObj(o.manifest) || !isObj(o.files)) return null;
+    var files = new Map();
+    Object.keys(o.files).forEach(function(p){
+      if(typeof o.files[p] !== "string" || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(o.files[p])) throw new Error("bad file encoding");
+      files.set(p, b64ToBytes(o.files[p]));
+    });
+    return {manifest: o.manifest, files: files, id: o.id, runId: o.run_id, saved_at: o.saved_at};
+  }catch(e){ return null; }
 }
 function loadPack(id, idx){
   var rec = null;
