@@ -194,8 +194,9 @@ API：
 - `RP_PCOMMENTS_UI`：消息段落末尾 💬N 标记（DOM textContent 插入，无 innerHTML）、面板主评/👍👎/楼中楼、主题；档案页「💬 段评」配置面板
 - 实测 dev 模型 5 条段评、quote 全部命中原文、剥离后正文 517 字；验收 `test_pcomments` 47、`test_pcomments_wire` 38、npm 507/507
 
-## 搁置项：语音输入（ASR）
+## 搁置项：语音输入（ASR，2026-12-19 用户明确暂不考虑）
 - 2026-12-18 用户要求：去掉聊天输入栏语音按钮，语音输入功能暂时搁置（隐藏 `#asrbtn` 与 `#asr_cfg_card`，代码保留）
+- 2026-12-19 用户明确：ASR 暂不考虑，先做 P1/P2；恢复前需用户重新确认
 - 恢复方式：删掉 `style.css` 末尾的 `.asrbtn, #asr_cfg_card{display:none!important}` 规则，或重新启用 `asrMountMic()`；原 `test_asr` 仍覆盖 ASR 逻辑
 - 段评入口与小剧场入口：小助手工具条「💬 段评设置」「🎭 小剧场」直达；段评提示词已加强为强制输出 `rppc-data` 块
 
