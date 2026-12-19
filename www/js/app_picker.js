@@ -113,9 +113,19 @@ ops: has ? `<button disabled>已加入</button>`
 try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumAdd = (id, runId, name)=>{
-let ok = false;
-try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ rpToast(ok ? `已加入专辑` : `已经在专辑里了`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+let ok = false, failed = false;
+/* A6/A7(2026-12-19 打磨): 旧版把「抛错」和「重复卡」混成 ok=false 一律报
+ * 「已经在专辑里了」, 状态误报; 且 addCard 返回 true 只代表内存加成功,
+ * setItem 抛错被 album 层吞掉(配额)时 toast 谎报「已加入」。失败路径逐一
+ * 验盘, toast 与落盘事实一致。 */
+try{ ok = RP_ALBUM.addCard(id, runId, name); }catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+if(ok){
+try{
+const chk = RP_ALBUM.get(id);
+if(!(chk && acards(chk).some(c=>c.runId===runId && c.name===name))) failed = true;
+}catch(e){ failed = true; console.warn('[fusheng]', e && e.message || e); }
+}
+try{ rpToast(failed ? "加卡失败：本地存储不可用" : (ok ? `已加入专辑` : `已经在专辑里了`)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 albumPick(id);
 };
 window.albumRemoveCard = (id, runId, name)=>{
@@ -159,7 +169,11 @@ rd.onload = ()=>{
 try{
 const obj = JSON.parse(rd.result);
 const r = RP_ALBUM.importData(obj);
-try{ rpToast(`已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* A7(2026-12-19 打磨): 配额场景 importData 的落盘会被 album 层静默吞掉,
+ * 旧版照样弹「已导入」——验盘后再定 toast。 */
+let landed = false;
+try{ landed = !!RP_ALBUM.get(r.albumId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ rpToast(landed ? `已导入专辑，收录 ${r.added} 张卡${r.skipped ? `（${r.skipped} 张跳过）` : ""}` : "导入失败：本地存储写入失败"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rpToast("导入失败：不是有效的专辑文件"); }
 input.value = "";
 showChatPicker();
