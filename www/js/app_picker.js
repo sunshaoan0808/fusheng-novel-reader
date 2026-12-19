@@ -57,6 +57,10 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+/* A4(2026-12-19 打磨): 同页重渲滚动保持——改名/导出后重进同页不再弹回顶部;
+ * 换专辑(键变)仍视同首次进入归零。复用 app_core 的 __scrollKeep* 机制,
+ * 与 showChatPicker("picker") 的页键互斥, 天然不误保。 */
+const __kp = __scrollKeepBegin("album:" + id);
 const cards = acards(alb);
 titleEl.textContent = alb.name;
 subEl.textContent = `共 ${cards.length} 张卡 · 纯本地`;
@@ -80,7 +84,7 @@ view.innerHTML = `<button class="back" onclick="showChatPicker()">${icon("back")
 + `<button class="btn ghost" onclick="albumRename('${jq(id)}')">改名</button>`
 + `<button class="btn danger" onclick="albumDel('${jq(id)}')">删除</button></div>`
 + grid + `<div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumPick = (id)=>{
 __backAction = ()=>albumPage(id);
@@ -88,6 +92,9 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+/* A4: 加卡页同样同页重渲保持(albumAdd 加完卡重渲不再弹顶); 与专辑页键分离,
+ * 专辑页→加卡页互视为首次进入归零。 */
+const __kp = __scrollKeepBegin("pick:" + id);
 titleEl.textContent = "加卡到专辑"; subEl.textContent = `「${alb.name}」· 点 ＋ 加入`;
 const cs = allChars();
 const inMap = {};
@@ -103,7 +110,7 @@ oncard: has ? "" : `albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')`,
 ops: has ? `<button disabled>已加入</button>`
 : `<button class="go" onclick="event.stopPropagation();albumAdd('${jq(id)}','${jq(c.runId)}','${jq(c.name)}')">＋ 加入</button>`});
 }).join("") + `</div><div style="height:40px"></div>`;
-try{ window.scrollTo(0,0); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ __scrollKeepEnd(__kp); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.albumAdd = (id, runId, name)=>{
 let ok = false;
