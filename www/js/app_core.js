@@ -263,11 +263,14 @@ else if(n==="distill"){
      重复进入时 ensureGroup 复用同一个 Promise，不会重复请求。 */
   if(typeof DISTILL_UI !== "undefined"){ DISTILL_UI.show(); }
   else{
+    const __distillTok = __navSeq;
     view.innerHTML = `<div class="empty">正在加载蒸馏模块…</div>`;
     RP_LAZY.ensureGroup("distill").then(function(){
-      if(NAV === "distill") DISTILL_UI.show();
+      if(!__navStale(__distillTok) && NAV === "distill") DISTILL_UI.show();
     }).catch(function(e){
-      view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${escH(e.message)}</span><br><button class="btn" style="margin-top:12px" onclick="setNav('distill')">重试</button></div>`;
+      if(__navStale(__distillTok)) return;
+      const msg = (e && e.message) || (e == null ? "" : String(e));
+      view.innerHTML = `<div class="empty">蒸馏模块加载失败<br><span style="font-size:calc(12px * var(--fs))">${esc(msg)}</span><br><button class="btn" style="margin-top:12px" onclick="setNav('distill')">重试</button></div>`;
     });
   }
 }
