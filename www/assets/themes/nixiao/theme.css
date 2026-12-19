@@ -1,4 +1,4 @@
-/* 主题包·霓宵（赛博夜城）：芯片切角 + 全息槽位 + 高密终端 + 全页覆盖 */
+/* nixiao */
 html[data-pack="nixiao"]{
 --grad-gold:linear-gradient(180deg,#31c8cf,#21909f);--on-grad-gold:#04141a;--r-card:6px;--r-xl:8px;--c:#38dce3;--p:#ff6b9d;--bgc:linear-gradient(145deg,#10182ef0,#180e26e6);--bgd:linear-gradient(180deg,#0a1122f7,#060b16fc);--bd:rgba(56,220,227,.38);--cut:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,10px 100%,0 calc(100% - 10px));--cut2:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);--cuts:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);--sh:0 0 12px #38dce317,inset 0 0 16px #060e1e8c;
 & body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:repeating-linear-gradient(0deg,#02081221 0 1px,transparent 1px 3px),radial-gradient(560px 380px at 8% -6%,#38dce314,transparent 70%),radial-gradient(480px 360px at 92% 106%,#ff6b9d12,transparent 70%)}
@@ -21,7 +21,7 @@ html[data-pack="nixiao"]{
 .daysep::before{background-image:radial-gradient(circle,var(--p) 0 2px,transparent 2.4px),linear-gradient(90deg,transparent,var(--c) 55%,var(--p));background-position:right center,center}
 .daysep::after{background-image:radial-gradient(circle,var(--c) 0 2px,transparent 2.4px),linear-gradient(90deg,var(--p),var(--c) 45%,transparent);background-position:left center,center}
 .empty::before{background:linear-gradient(90deg,transparent,var(--c) 35%,var(--p) 65%,transparent)}
-:is(.card,.setcard,.resume,.bw-card,.hubtile,.hubassist,.cfbox,.obcard,.wob-card){position:relative;border-radius:2px;border:1px solid var(--bd);background:var(--bgc);box-shadow:var(--sh);clip-path:var(--cut)}
+:is(.card,.setcard,.resume,.bw-card,.hubtile,.hubassist,.cfbox,.obcard,.wob-card,.charcard,.fspk-importbar,.fspk-section,.study-shelf,.study-stage,.study-courses,.study-cite-pop,.study-notice,.study-loading,.optcard,.stageend,.travmode,.wh-todo,.wh-worldcard,.wh-room,.wh-empty-wide,.wd-card,.gmember){position:relative;border-radius:2px;border:1px solid var(--bd);background:var(--bgc);box-shadow:var(--sh);clip-path:var(--cut)}
 :is(.card,.setcard){padding:12px}
 :is(.card,.setcard)::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.75;background:linear-gradient(var(--c),var(--c)) left top/12px 1.5px no-repeat,linear-gradient(var(--c),var(--c)) left top/1.5px 12px no-repeat,linear-gradient(var(--p),var(--p)) right bottom/12px 1.5px no-repeat,linear-gradient(var(--p),var(--p)) right bottom/1.5px 12px no-repeat}
 :is(.card,.setcard,.bw-card)::after{content:"";position:absolute;inset:0;pointer-events:none;padding:1px;opacity:.5;background:linear-gradient(125deg,#38dce3d9,#ff6b9d8c 45%,#38dce333);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
@@ -144,7 +144,6 @@ html[data-pack="nixiao"]{
 .rd-nav{border-top:1px dashed #38dce361}
 .rd-chitem{border-bottom:1px solid #38dce329;border-radius:2px}
 .rd-chitem.cur{background:#38dce31f;color:#9ef4f8;border-left:3px solid var(--p);padding-left:10px;clip-path:var(--cuts)}
-:is(.charcard,.fspk-importbar,.fspk-section){position:relative;border-radius:2px;border:1px solid var(--bd);background:var(--bgc);box-shadow:var(--sh);clip-path:var(--cut)}
 .charcard.sel{outline:2px solid var(--c)}
 .charcover .tag{border-radius:2px;border:1px solid #38dce399;font-family:monospace}
 .charbody::before{left:0;right:0;width:auto;height:2px;border-radius:0;background:linear-gradient(90deg,var(--c),var(--p) 55%,transparent)}
@@ -165,8 +164,6 @@ html[data-pack="nixiao"]{
 .dpkg-seg{border-radius:2px;border:1px solid var(--bd);background:#070c18e0;clip-path:var(--cuts)}
 .dpkg-seg-b{border-radius:2px}
 .dpkg-seg-b.on{background:linear-gradient(135deg,var(--c),#1ea0b4);color:#04141a;clip-path:var(--cuts)}
-/* B4 */
-:is(.study-shelf,.study-stage,.study-courses,.study-cite-pop,.study-notice,.study-loading){position:relative;border-radius:2px;border:1px solid var(--bd);background:var(--bgc);box-shadow:var(--sh);clip-path:var(--cut)}
 .study-shelf-ic{border-radius:3px;border:1px solid var(--c);background:#38dce31a;color:var(--c)}
 :is(.study-shelf-bar,.study-course-bar){border-radius:0;background:#38dce324}
 :is(.study-shelf-bar i,.study-course-bar i){border-radius:0;background:linear-gradient(90deg,var(--c),var(--p))}
@@ -179,6 +176,22 @@ html[data-pack="nixiao"]{
 :is(.study-feedback,.study-concl,.study-next){border-radius:2px;border:1px solid #38dce340;border-left:3px solid var(--p);background:#0a1224e0}
 :is(.study-answer input,.study-import input[type=text],.study-import textarea){border-radius:2px;border:1px solid var(--bd);background:#050912e6}
 .study-course-row.cur{background:#38dce31a;box-shadow:inset 2px 0 0 var(--p)}
+.scenbar{border-top:1px solid #38dce32e;background:#070c18cc}
+:is(.scenchip,.simchip,.povchip,.wd-tab,.voicebub,.msgtools button){border-radius:2px;border:1px solid #38dce34a;background:#0a1224d8;color:#a2c0d9}
+:is(.scenchip.on,.simchip.simact,.povchip.on,.wd-tab.on,.msgtools button.on){border-color:var(--c);background:#38dce326;color:#9ef4f8}
+.scenchip.on{background:linear-gradient(135deg,var(--c),#1ea0b4);color:#04141a}
+.dirchip{color:var(--p)}
+.optbtn{border-radius:2px;border:1px solid #38dce340;background:#0a1224cc;clip-path:var(--cuts)}
+.optbtn .onum{font-family:monospace;color:var(--p)}
+:is(.ctxbar-bg,.csbar,.immstrip){border-radius:2px;border:1px solid var(--bd);background:#070c18e6}
+.ctxbar-fg{border-radius:0;background:linear-gradient(90deg,var(--c),var(--p))}
+.mmhits{border-radius:2px;border:1px dashed var(--c);background:#38dce312}
+#tobottom,.stopbtn{border-radius:2px;border:1px solid var(--p);background:var(--bgd);color:#ffd2e1;clip-path:var(--cuts)}
+.aimark{border-radius:2px;border:1px solid #38dce366;background:#38dce31a;color:#9ef4f8;font-family:monospace}
+.wh-seg{border-radius:2px;border:1px solid var(--bd);background:#070c18e6;clip-path:var(--cuts)}
+.wh-seg-b.on{border-radius:2px;background:linear-gradient(135deg,var(--c),#1ea0b4);color:#04141a}
+:is(.tm-icon,.wh-todo-ic){border-radius:3px;border:1px solid var(--c);background:#38dce318;color:var(--c)}
+.stageend-head{color:#9ef4f8;font-family:var(--sans);font-weight:700}
 }
 @keyframes nx-dot{0%,100%{transform:translateY(0);opacity:.45}50%{transform:translateY(-3px);opacity:1}}
 @keyframes nx-scan{0%{transform:translateX(-100%);opacity:.2}50%{opacity:1}100%{transform:translateX(100%);opacity:.2}}
