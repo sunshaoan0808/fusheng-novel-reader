@@ -67,7 +67,7 @@ t("候选数=1 分支保留旧单次生成/保存流程",
   && panelBlock.includes("已生成并保存在本聊的小剧场列表"));
 
 t("多候选按候选数调用 buildMessages variant",
-  panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1})")
+  panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})")
   && panelBlock.includes("for(let i = 0; i < count; i++)"));
 
 t("多候选每候选 maxTokens 1500 并支持单失败不拖垮",

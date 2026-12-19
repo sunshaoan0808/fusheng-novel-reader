@@ -99,6 +99,14 @@
     if(!api || typeof api.buildPrompt !== "function") return "";
     try{ return _trim(api.buildPrompt()); }catch(e){ return ""; }
   }
+  function _selfcheckText(card, opts){
+    var o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
+    var t = _trim(o.selfcheckText);
+    if(!t && typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT._selfcheckTextFor === "function"){
+      try{ t = _trim(RP_PROMPT._selfcheckTextFor(card || o.card || null, {runId: o.runId || "", name: o.name || ""})); }catch(e){ t = ""; }
+    }
+    return t;
+  }
   function _normPcomments(v){
     if(v == null) return null;
     var api = _pcApi();
@@ -303,6 +311,8 @@
     }
     var pcPrompt = _pcPrompt();
     if(pcPrompt) system += "\n\n" + pcPrompt;
+    var scPrompt = _selfcheckText(opts && opts.card, opts || {});
+    if(scPrompt) system += "\n\n" + scPrompt;
     return [
       {role: "system", content: system},
       {role: "user", content: input}
@@ -349,6 +359,8 @@
       + "不要固定在 {{user}} 身份，也不要默认 {{user}} 的性别或立场，按设定与需求自然选择视角。";
     var pcPrompt = _pcPrompt();
     if(pcPrompt) system += "\n\n" + pcPrompt;
+    var scPrompt5 = _selfcheckText(opts && opts.card, opts || {});
+    if(scPrompt5) system += "\n\n" + scPrompt5;
     return [
       {role: "system", content: system},
       {role: "user", content: input}
@@ -396,6 +408,10 @@
     return {title: title, body: lines.join("\n").replace(/^\s+|\s+$/g, "")};
   }
   function parseFive(raw){
+    try{
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
+        raw = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw)) || raw;
+    }catch(e){}
     var out = [];
     var map = {};
     try{

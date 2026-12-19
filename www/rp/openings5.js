@@ -80,6 +80,14 @@
     if(!api || typeof api.buildPrompt !== "function") return "";
     try{ return _trim(api.buildPrompt()); }catch(e){ return ""; }
   }
+  function _selfcheckText(card, opts){
+    var o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
+    var t = _trim(o.selfcheckText);
+    if(!t && typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT._selfcheckTextFor === "function"){
+      try{ t = _trim(RP_PROMPT._selfcheckTextFor(card || o.card || null, {runId: o.runId || "", name: o.name || ""})); }catch(e){ t = ""; }
+    }
+    return t;
+  }
   function _normPcomments(v){
     if(v == null) return null;
     var api = _pcApi();
@@ -424,6 +432,8 @@
     if(extra) system += "\n\n【用户补充要求】\n" + extra;
     var pcPrompt = _pcPrompt();
     if(pcPrompt) system += "\n\n" + pcPrompt;
+    var scPrompt5 = _selfcheckText(card, o);
+    if(scPrompt5) system += "\n\n" + scPrompt5;
     var userText = extra || "请按角色卡设定写出 5 个不同切入的开场白。";
     return [
       {role: "system", content: system},
@@ -462,6 +472,10 @@
     return {title: title, body: lines.join("\n").replace(/^\s+|\s+$/g, "")};
   }
   function parseFive(raw){
+    try{
+      if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
+        raw = RP_SELFCHECK.stripCheckBlock(String(raw == null ? "" : raw)) || raw;
+    }catch(e){}
     var out = [];
     try{
       var src = _str(raw).replace(/^\s+|\s+$/g, "");

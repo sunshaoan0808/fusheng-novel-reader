@@ -3610,5 +3610,5 @@ return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraver
         swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
         greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
-        synthRunFor: synthRunFor};
+        synthRunFor: synthRunFor, selfcheckSeparatePrepare: selfcheckSeparatePrepare };
 })();

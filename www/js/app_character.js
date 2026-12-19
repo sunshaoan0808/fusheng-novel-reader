@@ -2735,6 +2735,10 @@ function theaterParseFaceReply(raw){
   let face = null;
   let pcomments = null;
   try{
+    if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function")
+      content = RP_SELFCHECK.stripCheckBlock(content) || content;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
     if(typeof RP_THEATER !== "undefined" && RP_THEATER &&
        typeof RP_THEATER.applyCommentsToCandidate === "function"){
       const pcGot = RP_THEATER.applyCommentsToCandidate({content: content}, content);
@@ -3066,11 +3070,19 @@ function theaterPanelBind(runId, nm, card){
     let contextText = "";
     try{ contextText = RP_THEATER.buildContext(card || {}, recent); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); contextText = ""; }
+    /* 墨提斯之镜（写作自检）separate：小剧场独立生成前先跑一次自检；inline 由 buildMessages 内联注入。 */
+    let theaterSelfcheck = "";
+    try{
+      if(typeof RP_CHAT !== "undefined" && RP_CHAT && typeof RP_CHAT.selfcheckSeparatePrepare === "function"){
+        const scR = await RP_CHAT.selfcheckSeparatePrepare(card || null, [], text, {cfg: cfg}, runId, nm);
+        theaterSelfcheck = (scR && scR.text) || "";
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const oldLabel = sendBtn ? String(sendBtn.textContent || "生成小剧场") : "生成小剧场";
     if(count === 5){
       /* 五幕一次生成（RP_THEATER.FIVE_COUNT = 5）：单次调用产出 5 篇，逐篇校验但不因单篇坏丢全部；
        * 五幕模式不解析交互面数据（交互面开关只对旧单候选/多候选生效）。 */
-      const msgsFive = RP_THEATER.buildFiveMessages(text, contextText, {style: style, direction: theaterDirection});
+      const msgsFive = RP_THEATER.buildFiveMessages(text, contextText, {style: style, direction: theaterDirection, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck});
       if(!msgsFive || !msgsFive.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
       if(isReroll){
         theaterFive = [];
@@ -3122,8 +3134,8 @@ function theaterPanelBind(runId, nm, card){
     }
     if(count <= 1){
       const msgs = faceOn
-        ? RP_THEATER.buildMessages(text, contextText, {style: style, face: true})
-        : RP_THEATER.buildMessages(text, contextText, {style: style});
+        ? RP_THEATER.buildMessages(text, contextText, {style: style, face: true, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})
+        : RP_THEATER.buildMessages(text, contextText, {style: style, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck});
       if(!msgs || !msgs.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
       renderCands([], []);
       THEATER_SENDING = true;
@@ -3173,8 +3185,8 @@ function theaterPanelBind(runId, nm, card){
     const msgsList = [];
     for(let i = 0; i < count; i++){
       const m = faceOn
-        ? RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, face: true})
-        : RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1});
+        ? RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, face: true, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})
+        : RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck});
       if(m && m.length) msgsList.push(m);
     }
     if(!msgsList.length){ theaterPanelMsg("请输入想看的小剧场需求"); return; }
@@ -5010,11 +5022,23 @@ window.openOpenings5Studio = (runId, name, card)=>{
       }
       const extra = extraInput ? String(extraInput.value || "").trim().slice(0, 400) : "";
       const dirValue = custom.trim() ? custom.trim() : direction;
+      /* 墨提斯之镜（写作自检）separate：五幕开场生成前跑一次自检；inline 由 buildFiveMessages 内联注入。 */
+      let op5Selfcheck = "";
+      try{
+        if(typeof RP_CHAT !== "undefined" && RP_CHAT && typeof RP_CHAT.selfcheckSeparatePrepare === "function"){
+          const scR = await RP_CHAT.selfcheckSeparatePrepare(cardObj || null, [], extra || "五幕开场", {cfg: cfg}, runId, name);
+          op5Selfcheck = (scR && scR.text) || "";
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       let msgs = null;
       try{
         msgs = RP_OPENINGS5.buildFiveMessages(cardObj, ctxText, {
           direction: dirValue,
-          extra: extra
+          extra: extra,
+          card: cardObj,
+          runId: runId,
+          name: name,
+          selfcheckText: op5Selfcheck
         });
       }catch(e){ console.warn('[fusheng]', e && e.message || e); msgs = null; }
       if(!msgs || !msgs.length){ op5Msg("生成失败：无法构建五幕提示"); return; }

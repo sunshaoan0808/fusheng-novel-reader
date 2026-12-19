@@ -199,10 +199,10 @@ t("面板绑定读取 checkbox 初始状态并监听 change",
   panelBlock.includes("faceOpt.checked = !!theaterCandCfgLoad().face")
   && panelBlock.includes('faceOpt.addEventListener("change"'));
 t("单候选/多候选都把 face:true 传给 buildMessages（face 关仍走旧调用）",
-  panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, face: true})")
-  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style})")
-  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, face: true})")
-  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1})"));
+  panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, face: true, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})")
+  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})")
+  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, face: true, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})")
+  && panelBlock.includes("RP_THEATER.buildMessages(text, contextText, {style: style, variant: i + 1, card: card || null, runId: runId, name: nm, selfcheckText: theaterSelfcheck})"));
 t("返回文本先 parseFace + stripFace 再保存，非法块不删正文/不显示交互面",
   panelBlock.includes("RP_THEATER_FACE.parseFace(content)")
   && panelBlock.includes("RP_THEATER_FACE.stripFace(content)")
