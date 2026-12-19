@@ -97,6 +97,15 @@ var __studyUI = {
 };
 window.__studyDraft = "";
 window.__studyUI = __studyUI;
+/* 轻量剧场自动触发统一入口：仅在用户可见的最终助手回复确定后调用。 */
+function studyReplyDispatch(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window
+      : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
 /* P0-05：草稿与忙碌态按 lessonRunId 隔离，切课不会复用或清掉别课草稿。 */
 var __studyDrafts = {};
 function studyRunKey(s){
@@ -1526,6 +1535,12 @@ function studyEnsureTutor(s){
     __studyUI.tutorSource = (r && r.source) || "script";
     if(r && r.source === "llm") studyClearNotice("LLM 台词生成失败，已回退脚本台词。");
     if(r && r.fallback) studyNotice("LLM 台词生成失败，已回退脚本台词。");
+    if(__studyUI.tutorText){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.tutorText, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-tutor"
+      });
+    }
     renderStudy();
   }).catch(e => {
     __studyUI.busyTutor = false;
@@ -1559,6 +1574,12 @@ function studyEnsureSparring(s, r, answer){
     __studyUI.sparringText = out && out.text ? String(out.text) : "";
     __studyUI.sparringName = (out && out.name) || crew.sparring.name;
     __studyUI.sparringRole = (out && out.role) || crew.sparring.role;
+    if(__studyUI.sparringText){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.sparringText, {
+        speaker: __studyUI.sparringName || "陪练",
+        source: "study-sparring"
+      });
+    }
     renderStudy();
   }).catch(() => {
     __studyUI.sparringBusy = false;
@@ -2110,6 +2131,12 @@ function showStudyWeekly(){
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
+    if(ui.note){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(ui.note, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-weekly"
+      });
+    }
     renderStudyWeekly();
   }).catch(e => {
     if(ui.mount !== mount || studyNavGone()) return;
@@ -2220,6 +2247,12 @@ function studyProfileLoadNote(p, mount){
     ui.note = (r && r.text) || "";
     ui.source = (r && r.source) || "template";
     if(r && r.fallback) ui.error = "LLM 寄语生成失败，已回退模板。";
+    if(ui.note){
+      if(typeof studyReplyDispatch === "function") studyReplyDispatch(ui.note, {
+        speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+        source: "study-profile"
+      });
+    }
     renderStudyProfile();
   }).catch(e => {
     if(ui.mount !== mount || studyNavGone()) return;
@@ -2966,6 +2999,12 @@ window.studySubmit = async ()=>{
   }
   __studyUI.feedback = (r && r.feedback) || "";
   __studyUI.hint = (r && r.hint) || "";
+  if(r && !r.stale && __studyUI.feedback){
+    if(typeof studyReplyDispatch === "function") studyReplyDispatch(__studyUI.feedback, {
+      speaker: (typeof studyTutorName === "function" ? studyTutorName() : "") || "导师",
+      source: "study-feedback"
+    });
+  }
   studyDurableNotice(r);
   if(r && r.pendingJudge) studyNotice("原话已保存为待验证；这次不判错、不推进，可稍后重试。");
   if(r && r.llmFallback) studyNotice("LLM 判分暂不可用，已按规则判定。");

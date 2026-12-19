@@ -2,6 +2,15 @@
  * v41 从 app.js 原样迁出（原 app.js 第 5514–6133 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
+/* 轻量剧场自动触发统一入口（仅最终助手回复落盘后调用；不写主线、不调模型）。 */
+function theaterReplyDispatch(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window
+      : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
 /* ============ 角色详情多 Tab (对标 C.AI 角色详情页: 资料/记忆/最近聊天) ============ */
 let DETAIL = {runId:null, name:null, tab:"info", back:null};
 window.charDetail = (runId, name, back)=>{
@@ -3429,6 +3438,11 @@ function spacePanelBind(runId, nm, card){
       let next = RP_SPACE.appendMessage(RP_SPACE.load(scope), "user", text, at);
       next = RP_SPACE.appendMessage(next, "assistant", answer, at);
       RP_SPACE.save(scope, next);
+      if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(answer, {
+        speaker: (card && card.name) || nm || "局外顾问",
+        source: "space",
+        card: card || null
+      });
       if(inputEl) inputEl.value = "";
       spacePanelRefresh(runId, nm, card, scope);
       spacePanelMsg("已收到回答（仅保存在本聊的局外讨论记录，不改主线）");
@@ -4136,6 +4150,11 @@ function theaterPanelBind(runId, nm, card){
           next = RP_THEATER.addPiece(RP_THEATER.load(scope), {prompt: text, content: content, at: at});
         }
         RP_THEATER.save(scope, next);
+        if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(content, {
+          speaker: (card && card.name) || nm || "小剧场",
+          source: "theater",
+          card: card || null
+        });
         theaterAutoBgm(theaterScopeFor(card, runId, nm), content);
         if(inputEl) inputEl.value = "";
         if(styleEl) styleEl.value = "";
@@ -4274,6 +4293,11 @@ function theaterPanelBind(runId, nm, card){
             pcomments: picked.pcomments || null
           });
           RP_THEATER.save(scope, next);
+          if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(String(picked.content || "").trim(), {
+            speaker: (card && card.name) || nm || "小剧场",
+            source: "theater-five",
+            card: card || null
+          });
         }catch(e){
           theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
           return;
@@ -4327,6 +4351,11 @@ function theaterPanelBind(runId, nm, card){
           pcomments: picked.pcomments || null
         });
         RP_THEATER.save(scope, next);
+        if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(String(picked.content || "").trim(), {
+          speaker: (card && card.name) || nm || "小剧场",
+          source: "theater-candidate",
+          card: card || null
+        });
       }catch(e){
         theaterPanelMsg("采用失败：" + ((e && e.message) || e || "未知错误"));
         return;
@@ -6152,6 +6181,11 @@ window.openOpenings5Studio = (runId, name, card)=>{
             pcomments: picked.pcomments || null
           });
           RP_OPENINGS5.save(scope, next);
+          if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(savedText, {
+            speaker: name || (cardObj && cardObj.name) || "角色",
+            source: "openings5-adopt-chat",
+            card: cardObj || null
+          });
         }catch(e){
           op5Msg("采用并开聊失败：" + ((e && e.message) || e || "未知错误"));
           return;
@@ -6241,6 +6275,11 @@ window.openOpenings5Studio = (runId, name, card)=>{
           pcomments: picked.pcomments || null
         });
         RP_OPENINGS5.save(scope, next);
+        if(typeof theaterReplyDispatch === "function") theaterReplyDispatch(String(picked.text || "").trim(), {
+          speaker: name || (cardObj && cardObj.name) || "角色",
+          source: "openings5-adopt",
+          card: cardObj || null
+        });
       }catch(e){
         op5Msg("采用失败：" + ((e && e.message) || e || "未知错误"));
         return;

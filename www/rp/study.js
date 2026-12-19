@@ -13,6 +13,15 @@
 var ND_STUDY = (function(){
 "use strict";
 var studyExt = {};
+/* 轻量剧场自动触发统一入口：仅在最终助手回复落盘/返回后调用。 */
+function studyTheaterReply(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window
+      : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
 
 var KEY = "nd_study_v1";                 /* v1 旧键：只用于 DOE 兼容读取 */
 var KEY_PREFIX = "nd_study_v2:";         /* 每课独立进度 */
@@ -814,6 +823,10 @@ function finishDiary(lessonId, completedAt, text){
   s.diary.author = draft.author;
   s.diary.byline = draft.byline;
   save(s);
+  if(typeof studyTheaterReply === "function") studyTheaterReply(body, {
+    speaker: (draft.author && draft.author.name) || (diaryAuthor(s) && diaryAuthor(s).name) || "导师",
+    source: "study-diary"
+  });
   return clone(s.diary);
 }
 /* 不阻塞完成流程：先落 pending 守卫，再在微任务里读已保存的 session 生成日记。
@@ -1109,6 +1122,16 @@ function finishReviewChat(lessonId, token, now, round, group, ctx, L){
     }
   };
   var wp = save(s);
+  if(wr.ok){
+    for(var mi = 0; mi < msgs.length; mi++){
+      if(msgs[mi] && String(msgs[mi].content || "").trim()){
+        if(typeof studyTheaterReply === "function") studyTheaterReply(msgs[mi].content, {
+          speaker: msgs[mi].speaker || "导师",
+          source: "study-review"
+        });
+      }
+    }
+  }
   return { ok: true, status: "posted", roundId: roundId, source: round.source, groupKey: group.key, messages: msgs, durableSaved: wp.durableSaved };
 }
 function reviewCore(lessonId, now, opts){
@@ -1342,7 +1365,23 @@ function reviewThreadForGroup(runId, members){
 function buildReviewJudgePrompt(){ return studyExt.buildReviewJudgePrompt.apply(this, arguments); }
 function reviewFeedbackText(){ return studyExt.reviewFeedbackText.apply(this, arguments); }
 function finishReviewAnswer(){ return studyExt.finishReviewAnswer.apply(this, arguments); }
-function reviewAnswer(){ return studyExt.reviewAnswer.apply(this, arguments); }
+function reviewAnswer(){
+  var p = studyExt.reviewAnswer.apply(this, arguments);
+  if(p && typeof p.then === "function"){
+    return p.then(function(r){
+      try{
+        if(r && r.ok && r.handled && r.reply && String(r.reply.content || "").trim()){
+          if(typeof studyTheaterReply === "function") studyTheaterReply(r.reply.content, {
+            speaker: r.reply.speaker || "导师",
+            source: "study-review-answer"
+          });
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return r;
+    });
+  }
+  return p;
+}
 
 function utf8Len(s){
   var n = 0;
@@ -1988,6 +2027,10 @@ function queueCritique(lessonId, completedAt){
       if(!now || now.completedAt !== completedAt || !now.afterCard) return null;
       now.afterCard.critique = { verdict: r.verdict || now.afterCard.critique.verdict, feedback: r.feedback, source: r.source || "template", at: Date.now() };
       save(now);
+      if(typeof studyTheaterReply === "function") studyTheaterReply(r.feedback, {
+        speaker: "考官",
+        source: "study-critique"
+      });
       return now.afterCard.critique;
     }).catch(function(){ return null; });
   });
