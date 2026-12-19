@@ -5,6 +5,15 @@
 /* ---- P1 发现页 helpers ---- */
 function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
 /* P2 专辑轨道（发现页）：专辑横滑 + 新建/导入 */
+/* A1(2026-12-19 打磨): 坏数据防御。nd_albums_v1 里的专辑可能缺 cards/为 null/含
+ * null 条目（旧版残留、写入中断、手改），直取 a.cards.length / cards[0].name /
+ * cards.map 会 TypeError 崩掉整页渲染。渲染路径一律过 acards() 取干净数组;
+ * 只防崩不改盘——坏条目不反写 localStorage（数据修复不属本层职责）。 */
+function acards(a){
+const cs = a && a.cards;
+if(!Array.isArray(cs)) return [];
+return cs.filter(c=>c && typeof c === "object");
+}
 function albumRailHTML(){
 let albums = [];
 try{ albums = RP_ALBUM.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -19,10 +28,11 @@ let h = `<h2 class="sec">${icon("books",15)} 我的专辑 <button class="btn gho
 h += fileIn;
 h += `<div class="rail" data-xfade>`;
 h += albums.map(a=>{
-const cover = a.cards.length ? esc((a.cards[0].name || "?")[0]) : icon("books", 20);
+const cards = acards(a);
+const cover = cards.length ? esc(String(cards[0].name || "?")[0]) : icon("books", 20);
 return `<div class="railcard" onclick="albumPage('${jq(a.id)}')">`
 + `<div class="avatar">${cover}</div><div class="rn">${esc(a.name)}</div>`
-+ `<div class="rk">${a.cards.length} 张</div></div>`;
++ `<div class="rk">${cards.length} 张</div></div>`;
 }).join("");
 h += `<div class="railcard" onclick="albumCreate()"><div class="avatar">＋</div><div class="rn">新建专辑</div><div class="rk">&nbsp;</div></div>`;
 return h + `</div>`;
@@ -40,11 +50,12 @@ document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清
 let alb = null;
 try{ alb = RP_ALBUM.get(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!alb){ showChatPicker(); return; }
+const cards = acards(alb);
 titleEl.textContent = alb.name;
-subEl.textContent = `共 ${alb.cards.length} 张卡 · 纯本地`;
+subEl.textContent = `共 ${cards.length} 张卡 · 纯本地`;
 let grid = "";
-if(alb.cards.length){
-grid = `<div class="chargrid">` + alb.cards.map(c=>{
+if(cards.length){
+grid = `<div class="chargrid">` + cards.map(c=>{
 let sum = "";
 try{ sum = charSumFor(c.runId, c.name) || ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return charCardHTML({name: c.name, tag: c.novel || "", img: charImg(c.novel, c.name), sum: sum,
@@ -73,7 +84,7 @@ if(!alb){ showChatPicker(); return; }
 titleEl.textContent = "加卡到专辑"; subEl.textContent = `「${alb.name}」· 点 ＋ 加入`;
 const cs = allChars();
 const inMap = {};
-alb.cards.forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
+acards(alb).forEach(c=>{ inMap[c.runId + "|" + c.name] = 1; });
 view.innerHTML = `<button class="back" onclick="albumPage('${jq(id)}')">${icon("back")} 返回专辑</button>`
 + `<div class="chargrid">` + cs.map(c=>{
 const has = inMap[c.runId + "|" + c.name];
