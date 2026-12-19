@@ -298,7 +298,10 @@ function getFontScale(){
 }
 function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 window.setFontScale = (v)=>{
-  try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 和 getFontScale 的档位白名单同口径：脏值/越档归一为 1，存储值与实际生效值不再分叉 */
+  const n = Number(v);
+  const use = FONT_SCALES.indexOf(n) >= 0 ? n : 1;
+  try{ localStorage.setItem("nd_font_scale", String(use)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   applyFontScale();
   const box = document.getElementById("fontscalebox");
   if(box) box.innerHTML = fontScaleCardsHTML(); else showSettings();

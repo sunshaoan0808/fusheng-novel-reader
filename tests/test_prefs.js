@@ -19,7 +19,7 @@ function mkEl(){
       toggle(c){ if(this._s.has(c)){ this._s.delete(c); return false; } this._s.add(c); return true; },
       contains(c){ return this._s.has(c); },
     },
-    style: {},
+    style: { _p:{}, setProperty(k,v){ this._p[k]=v; }, removeProperty(k){ delete this._p[k]; }, getPropertyValue(k){ return this._p[k]||""; } },
     dataset: {},
     querySelector(){ return null; },
     querySelectorAll(){ return []; },
@@ -170,6 +170,17 @@ const run = code => vm.runInContext(code, ctx);
   try{ run("settingsInitDaily();"); }catch(e){ threw = true; }
   document.getElementById = origGet;
   t("通知/心跳字段节点缺失时不抛错", !threw);
+}
+
+/* ---------- 6. 字号写入归一：脏值不落盘 ---------- */
+{
+  store["nd_font_scale"] = "";
+  run("setFontScale(1.15);");
+  t("合法字号 1.15 落盘并应用", store["nd_font_scale"] === "1.15" && document.documentElement.style._p["--fs"] === "1.15");
+  run("setFontScale('oops');");
+  t("非法字号归一为 1 后落盘", store["nd_font_scale"] === "1" && document.documentElement.style._p["--fs"] === "1", store["nd_font_scale"]);
+  run("setFontScale(99);");
+  t("越档字号归一为 1 后落盘", store["nd_font_scale"] === "1" && document.documentElement.style._p["--fs"] === "1", store["nd_font_scale"]);
 }
 
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
