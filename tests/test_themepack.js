@@ -139,19 +139,32 @@ let totalAsset = 0;
 for(const id of PACK_IDS){
   const dir = WWW + "/assets/themes/" + id;
   const wall = dir + "/wall.webp", av = dir + "/avatar.webp", th = dir + "/wall-thumb.webp";
+  const he = dir + "/hero.webp", st = dir + "/standee.webp", cp = dir + "/card-preview.webp";
   /* 预算按审计修正⑤收紧：壁纸 ≤200KB、头像 ≤30KB（M3 旧口径 300KB/80KB） */
   t(id + " 壁纸 webp 存在且 ≤200KB", webpOk(wall) && fs.statSync(wall).size <= 200 * 1024);
   t(id + " 头像 webp 存在且 ≤30KB", webpOk(av) && fs.statSync(av).size <= 30 * 1024);
   t(id + " 缩略图 webp 存在且 ≤12KB", webpOk(th) && fs.statSync(th).size <= 12 * 1024);
+  /* 十件套一期新资产：hero ≤60KB、standee ≤90KB（目标75）、card-preview ≤28KB */
+  t(id + " 首页头图 webp 存在且 ≤60KB", webpOk(he) && fs.statSync(he).size <= 60 * 1024);
+  t(id + " 半身立绘 webp 存在且 ≤90KB", webpOk(st) && fs.statSync(st).size <= 90 * 1024);
+  t(id + " 精选预览 webp 存在且 ≤28KB", webpOk(cp) && fs.statSync(cp).size <= 28 * 1024);
   t(id + " 包注册表登记了 wall/avatar", PACKS[id].wall === "assets/themes/" + id + "/wall.webp"
     && PACKS[id].avatar === "assets/themes/" + id + "/avatar.webp"
     && PACKS[id].thumb === "assets/themes/" + id + "/wall-thumb.webp");
-  totalAsset += fs.statSync(wall).size + fs.statSync(av).size + fs.statSync(th).size;
+  t(id + " 包注册表登记了十件套新资产路径", PACKS[id].hero === "assets/themes/" + id + "/hero.webp"
+    && PACKS[id].standee === "assets/themes/" + id + "/standee.webp"
+    && PACKS[id].cardPreview === "assets/themes/" + id + "/card-preview.webp");
+  totalAsset += fs.statSync(wall).size + fs.statSync(av).size + fs.statSync(th).size
+    + fs.statSync(he).size + fs.statSync(st).size + fs.statSync(cp).size;
 }
 t("四套资产总体积 ≤1.5MB（预算红线内）", totalAsset <= 1.5 * 1024 * 1024);
 t("safeWpUrl 放行包壁纸 wall/avatar 路径",
   run("RP_THEME.safeWpUrl('assets/themes/nixiao/wall.webp')") === "assets/themes/nixiao/wall.webp"
   && run("RP_THEME.safeWpUrl('assets/themes/suzhou/avatar.webp')") === "assets/themes/suzhou/avatar.webp");
+t("safeWpUrl 放行十件套新资产路径",
+  run("RP_THEME.safeWpUrl('assets/themes/tieqiong/hero.webp')") === "assets/themes/tieqiong/hero.webp"
+  && run("RP_THEME.safeWpUrl('assets/themes/xiuchen/standee.webp')") === "assets/themes/xiuchen/standee.webp"
+  && run("RP_THEME.safeWpUrl('assets/themes/suzhou/card-preview.webp')") === "assets/themes/suzhou/card-preview.webp");
 
 /* 包壁纸生效 + bgMode=custom 不覆盖 */
 run("RP_THEME.apply('nixiao')");
@@ -224,9 +237,30 @@ const prefsSrc = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 const appSrc = fs.readFileSync(WWW + "/app.js", "utf8");
 t("设置页有「小助手跟随主题」开关", /asstFollowHTML/.test(prefsSrc) && /setAsstFollowThemeUI/.test(prefsSrc)
   && /小助手跟随主题/.test(prefsSrc) && /asstfollowbox/.test(appSrc));
-t("主题卡壁纸缩略用懒加载小图", /wall-thumb\.webp/.test(prefsSrc) && /loading="lazy"/.test(prefsSrc));
+/* 十件套⑨（2026-12-19 一期）：主题包 2 列宽卡用 card-preview 横版预览图，图面零文字标签；
+ * 中式色板 3 列分区；过期「十二套」文案已更正 */
+t("主题包宽卡用 card-preview 懒加载横图", /cardPreview/.test(prefsSrc) && /packcard/.test(prefsSrc) && /loading="lazy"/.test(prefsSrc));
+t("主题包与色板分区展示", /完整主题包/.test(prefsSrc) && /中式色板 · 夜间/.test(prefsSrc) && /中式色板 · 日间/.test(prefsSrc));
+t("主题包设置页过期文案已更正", /中式意象色板（十二套：夜间 7 · 日间 5）/.test(appSrc) && /完整主题包（4 套/.test(appSrc));
 t("小助手面板名字按主题解析", /asstCurName/.test(fs.readFileSync(WWW + "/js/app_chat_settings.js", "utf8"))
   && /asstCurName/.test(fs.readFileSync(WWW + "/js/app_ui.js", "utf8")));
+
+t("四套包 theme.css 尺寸与纹理守卫", PACK_IDS.every(id => {
+  const css = fs.readFileSync(WWW + "/assets/themes/" + id + "/theme.css", "utf8");
+  return Buffer.byteLength(css, "utf8") <= 24 * 1024 && !/backdrop-filter\s*:/.test(css);
+}));
+t("包资产尺寸符合设计规格", PACK_IDS.every(id => {
+  const dir = WWW + "/assets/themes/" + id;
+  return fs.statSync(dir + "/wall.webp").size <= 200 * 1024
+    && fs.statSync(dir + "/wall-thumb.webp").size <= 12 * 1024
+    && fs.statSync(dir + "/avatar.webp").size <= 30 * 1024;
+}));
+/* 添加项核查：动态切包把 link 放到 head 末尾，和冷启动保持同一 CSS 顺序；助手门控与设置预览均需重绘。 */
+const themeSrc = fs.readFileSync(WWW + "/rp/theme.js", "utf8");
+t("动态主题 CSS 统一移到基底样式表之后", /reorderPackCss/.test(themeSrc) && /insertBefore\(el, lastCss\.nextSibling\)/.test(themeSrc)
+  && /DOMContentLoaded/.test(themeSrc));
+t("助手头像门控使用 data-asst-theme", /\[data-asst-theme\][^\n]*#tbasst/.test(fs.readFileSync(WWW + "/style.css", "utf8")));
+t("切主题同步刷新助手跟随预览", /asstfollowbox/.test(prefsSrc) && /asstFollowHTML\(\)/.test(prefsSrc));
 
 console.log(`\n${pass}/${pass + fail} themepack checks passed`);
 process.exit(fail ? 1 : 0);

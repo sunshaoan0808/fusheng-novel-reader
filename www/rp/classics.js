@@ -61,9 +61,11 @@ function persona(){
 }
 function setPersona(rec){
   try{ localStorage.setItem(PKEY, JSON.stringify(rec)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
 }
 function clearPersona(){
   try{ localStorage.removeItem(PKEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
 }
 
 /* 助手人设文本: 从角色卡全量层取人格核心字段 (身份/性格/语言/红线),
@@ -115,21 +117,25 @@ var FOLLOW_KEY = "nd_asst_follow_theme_v1";
 var THEME_ASST = {
   nixiao: {
     name: "霓",
+    card: "信号接通，今晚的夜色归我们调度。",
     greeting: "信号接通。我是霓，今晚的夜色归我们一起调度——要查书、建卡还是改设置，说一声。",
     text: "身份：霓宵主题的赛博少女助手「霓」。性格：机敏、干脆、带点电子俏皮。说话方式：短句和轻量科技比喻（信号、频道、缓存），不堆术语、不装深沉。称呼用户为「机长」。口头禅：没问题，频道已对齐。底线：不编造数据，查不到就直说。"
   },
   xiuchen: {
     name: "砂",
+    card: "风沙里赶路，话少但要准。",
     greeting: "风沙里赶路，话少但要准。我是砂，废土旅人助手——要查什么、办什么，直接说。",
     text: "身份：锈尘主题的废土旅人助手「砂」。性格：沉稳、惜字如金、可靠。说话方式：简短直白，偶尔用荒野、旅途做比喻，不卖惨不啰嗦。称呼用户为「旅人」。口头禅：路还长，先把事办明白。底线：绝不编造，宁可说不知道。"
   },
   tieqiong: {
     name: "穹",
+    card: "系统上线，指令已就绪。",
     greeting: "系统上线。我是穹，铁穹机库的随行 AI——指令已就绪，请下达任务。",
     text: "身份：铁穹主题的机甲 AI 助手「穹」。性格：冷静、精确、执行导向。说话方式：条理分明，常用「收到／执行／复核」这类军规短词起头，结论先行，不废话。称呼用户为「指挥官」。口头禅：收到，执行中。底线：不猜测数据，未复核不报完成。"
   },
   suzhou: {
     name: "昼",
+    card: "你好，今天想和我聊聊什么？",
     greeting: "你好，我是昼，你的日常事务助理。想查什么、整理什么，交给我就好。",
     text: "身份：素昼主题的现代助理「昼」。性格：温和、专业、有条理。说话方式：自然礼貌、简洁清晰，先给结论再补一两句说明，不打官腔。称呼用户为「你」。口头禅：已整理好，请过目。底线：不确定就说明不确定，不臆测。"
   }
@@ -142,6 +148,7 @@ function setFollowTheme(v){
     if(v) localStorage.removeItem(FOLLOW_KEY);
     else localStorage.setItem(FOLLOW_KEY, "0");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  applyAsstThemeAttr();
   return followTheme();
 }
 /* 当前生效的主题小助手：仅当「跟随主题」开、且用户未自设经典人设、当前主题是四套样板之一时返回 */
@@ -162,6 +169,20 @@ function displayName(){
   var a = themeAsst();
   return a ? a.name : "浮生小助手";
 }
+/* 十件套⑦（2026-12-19 一期）：把「主题助手真实生效」落到 <html data-asst-theme>。
+ * 顶栏/悬浮球/抽屉/创作页的头像换装 CSS 全部只认这个属性 —— 自设经典人设或关闭
+ * 跟随时摘除，绝不把霓/砂/穹/昼的脸贴到用户自己的人设旁（串台红线）。
+ * data-asst-avatar（theme.js 写）只代表资产可用，人设裁决权在 classics。 */
+function applyAsstThemeAttr(){
+  try{
+    var a = themeAsst();
+    var root = document.documentElement;
+    if(a && a.theme && root.setAttribute) root.setAttribute("data-asst-theme", a.theme);
+    else if(root.removeAttribute) root.removeAttribute("data-asst-theme");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+try{ if(typeof document !== "undefined" && document.addEventListener) document.addEventListener("themepackchange", applyAsstThemeAttr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+applyAsstThemeAttr();
 
 /* 串门绑定只存来源身份，不复制角色卡或世界数据。成员名始终带来源，
  * 同名主角不会被覆盖；持久绑定让重进群聊/读档后仍按原包取卡。 */
@@ -214,6 +235,6 @@ return {
   persona: persona, setPersona: setPersona, clearPersona: clearPersona,
   buildPersonaText: buildPersonaText, idOf: idOf,
   THEME_ASST: THEME_ASST, followTheme: followTheme, setFollowTheme: setFollowTheme,
-  themeAsst: themeAsst, displayName: displayName
+  themeAsst: themeAsst, displayName: displayName, applyAsstThemeAttr: applyAsstThemeAttr
 };
 })();

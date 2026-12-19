@@ -14,6 +14,36 @@ window.openAssistant = ()=>{
   }
   openAssistantNow();
 };
+/* ---------- 主题包十件套⑦（2026-12-19 一期）：抽屉头部主题立绘欢迎横幅 ----------
+ * 仅包主题且跟随主题开、未自设经典人设时渲染（ND_CLASSICS.themeAsst），自设人设绝不覆盖；
+ * standee.webp 右侧叠入羽化溶入卡底，可折叠（记 localStorage），资产缺失时 onerror 整条隐藏。 */
+const ASST_BANNER_FOLD_KEY = "nd_asst_banner_fold_v1";
+function asstStandeeHTML(){
+  try{
+    if(typeof RP_THEME === "undefined" || typeof ND_CLASSICS === "undefined") return "";
+    const tid = RP_THEME.get();
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[tid];
+    if(!pk || !pk.standee) return "";
+    const asst = ND_CLASSICS.themeAsst ? ND_CLASSICS.themeAsst() : null;
+    if(!asst || asst.theme !== tid) return "";
+    const short = (ND_CLASSICS.THEME_ASST[tid] && ND_CLASSICS.THEME_ASST[tid].card) || asst.greeting;
+    let folded = false;
+    try{ folded = localStorage.getItem(ASST_BANNER_FOLD_KEY) === "1"; }catch(e){}
+    return `<button type="button" class="asst-standee${folded ? " fold" : ""}" onclick="asstToggleBanner()" aria-label="收起或展开欢迎横幅">`
+      + `<span class="asst-standee-tx"><b>AI · ${esc(asst.name)}</b><span>${esc(short)}</span></span>`
+      + `<img src="${esc(pk.standee)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.add('off')">`
+      + `</button>`;
+  }catch(e){ return ""; }
+}
+window.asstToggleBanner = function(){
+  let folded = false;
+  try{
+    folded = localStorage.getItem(ASST_BANNER_FOLD_KEY) === "1";
+    localStorage.setItem(ASST_BANNER_FOLD_KEY, folded ? "0" : "1");
+  }catch(e){}
+  const el = document.querySelector(".asst-standee");
+  if(el) el.classList.toggle("fold", !folded);
+};
 function openAssistantNow(){
   if(document.getElementById("asst_win")) return;
   /* P0-3：抽屉原先只有自己一层，右侧 12px 亮缝直接露出底层页面，观感像错位。
@@ -28,6 +58,7 @@ function openAssistantNow(){
   w.setAttribute("role","dialog");
   w.setAttribute("aria-modal","true");
   w.setAttribute("aria-label", asstCurName());
+const standee = asstStandeeHTML();
   w.innerHTML = `<div class="asst_head"><span class="asst_brand"><span id="asst_brand_logo" class="asst_brand_logo" data-al="idle" aria-hidden="true">${icon("asst-logo",22)}</span>${esc(asstCurName())}</span>
     <span><button class="btn ghost" style="padding:4px 10px" onclick="asstToggleCtx()"
       aria-label="查看助手上下文">👁 上下文</button>
@@ -45,6 +76,7 @@ function openAssistantNow(){
       <button id="asst_stop" style="display:none" onclick="asstStopRun()">停止</button>
       <button onclick="sendAssistant()">发送</button>
     </div>`;
+  try{ const head = w.querySelector(".asst_head"); if(head && standee) head.insertAdjacentHTML("afterend", standee); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   w.__motionClose = ()=>closeAssistant();
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();

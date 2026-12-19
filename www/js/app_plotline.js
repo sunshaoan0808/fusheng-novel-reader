@@ -569,7 +569,9 @@ return `<div class="cb-tools" data-xfade>`
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button id="spbtn" class="cb-tool${(typeof RP_SCENEPLAY!=="undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name))?" on":""}" onclick="toggleScenePlay(event)" title="入戏（ScenePlay）：场景横幅 + 每轮推进选项 + 关键场景自动配图，一次打包开启"><span class="cb-ico">🎬</span><span class="cb-tx">入戏</span></button>`)
 + `</div>`
 + `<div class="cb-inputrow"><input id="chat_in" placeholder="${CHAT.narrMode?"写场景/动作/心理描写…":ph}" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)sendChat()">`
-+ `<button class="cbsend" onclick="sendChat()" title="发送">发送</button></div>`;
+/* 主题包十件套④：发送键四款主题字形（a=纸飞机 nx/sz、b=直角箭头 xc、c=双翼箭簇 tq），
+ * 默认只显示文字，包主题由 theme.css 切换；文字保留作无包回退与可读性兼听读 */
++ `<button class="cbsend" onclick="sendChat()" title="发送" aria-label="发送"><span class="cb-send-ic" aria-hidden="true"><span class="sd-a">${icon("send",17)}</span><span class="sd-b">${icon("arrow-r",17)}</span><span class="sd-c">${icon("arrowhead",17)}</span></span><span class="cb-send-t">发送</span></button></div>`;
 }
 /* 掷骰按钮：掷 1-100 填入输入框（末尾已有骰签则换新签），不直接发送 */
 window.wireDiceRoll = ()=>{

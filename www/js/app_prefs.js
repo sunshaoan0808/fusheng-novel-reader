@@ -44,37 +44,48 @@ if(ACHV_TOAST_TIMER) clearTimeout(ACHV_TOAST_TIMER);
 ACHV_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 }
 /* P2 命名主题切换 */
+function refreshAsstFollowPreview(){
+  const followBox = document.getElementById("asstfollowbox");
+  if(followBox){ followBox.replaceChildren(); followBox.insertAdjacentHTML("beforeend", asstFollowHTML()); }
+}
 window.setThemeUI = (id)=>{
 try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 刷新口径统一（aibox P1）: 与文字阴影等局部刷新一致, 只重绘本卡区保住设置页滚动位置,
    不再整页 showSettings 重建; 容器不在（从别处调用）才回落整页。 */
 const box = document.getElementById("themecardsbox");
 if(box) box.innerHTML = themeCardsHTML(); else showSettings();
+refreshAsstFollowPreview();
+try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 function themeCardsHTML(){
 try{
 if(typeof RP_THEME === "undefined") return "";
 const cur = RP_THEME.get();
-/* 主题包六件套（2026-12-18）：包主题的卡片带壁纸缩略 + 六件套标记，入口可见。
- * 缩略图资产没入包（生图失败/未生成）时 onerror 隐藏，退回主题渐变底，不破卡。 */
-const packPrev = t=>{
-  const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[t.id];
-  if(!pk) return "";
-  const g = t.wp && t.wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[t.wp.id] : null;
+/* 主题包十件套⑧（2026-12-19 一期）：完整主题包单列 2 列宽卡置顶，用 card-preview 横版
+ * 预览图（场景+助手角像合成，图面零文字标签），图下仅一行粗体主题名 + 一行精简副标，
+ * 彻底终结旧 5 胶囊撞车；中式色板保持 3 列分区。资产未入包时 onerror 隐藏退回渐变底。 */
+const PACK_SUB = {nixiao:"赛博夜城", xiuchen:"废土荒原", tieqiong:"重装机甲", suzhou:"现代极简"};
+const packOfT = t=>(RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[t.id]) || null;
+const packCard = t=>{
+  const pk = packOfT(t);
   const asst = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.THEME_ASST) ? ND_CLASSICS.THEME_ASST[t.id] : null;
-  return `<div class="packprev" style="background:${g ? esc(g.css) : "var(--bg2)"}">`
-    + `<img src="assets/themes/${esc(t.id)}/wall-thumb.webp" alt="" width="160" height="240" loading="lazy" decoding="async" onerror="this.style.display='none'">`
-    + `<span class="pkbadge">主题包</span>`
-    + `<span class="pktags"><span class="pktag">纹理</span><span class="pktag">壁纸</span><span class="pktag">Logo</span><span class="pktag">${asst ? "助手·" + esc(asst.name) : "助手"}</span></span></div>`;
+  const sub = (PACK_SUB[t.id] || t.name) + " · 助手 " + (asst ? asst.name : "随主题");
+  const g = t.wp && t.wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[t.wp.id] : null;
+  return `<div class="themecard packcard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')" role="button" tabindex="0">`
+    + `<span class="packprev2" style="${pk && pk.cardPreview ? "" : "background:" + (g ? esc(g.css) : "var(--bg2)")}">`
+    + (pk && pk.cardPreview ? `<img src="${esc(pk.cardPreview)}" alt="" width="400" height="240" loading="lazy" decoding="async" onerror="this.remove()">` : "")
+    + `<span class="pkbadge">完整主题包</span></span>`
+    + `<span class="tname">${esc(t.name)}</span><span class="tdesc">${esc(sub)}</span></div>`;
 };
 const card = t=>`
 <div class="themecard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')">
 <div class="dots"><span class="dot" style="background:${t.vars["--bg"]}"></span><span class="dot" style="background:${t.vars["--gold"]}"></span><span class="dot" style="background:${t.vars["--ink"]}"></span></div>
-${packPrev(t)}
 <div class="tname">${esc(t.name)}</div><div class="tdesc">${esc(t.desc)}</div></div>`;
-const dark = RP_THEME.THEMES.filter(t=>!t.light), light = RP_THEME.THEMES.filter(t=>t.light);
-let h = `<div class="themesub">夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
-+ `<div class="themesub">日间</div><div class="themerow">` + light.map(card).join("") + `</div>`;
+const dark = RP_THEME.THEMES.filter(t=>!t.light && !packOfT(t)), light = RP_THEME.THEMES.filter(t=>t.light && !packOfT(t));
+const packs = RP_THEME.THEMES.filter(t=>!!packOfT(t));
+let h = packs.length ? `<div class="themesub">完整主题包</div><div class="themerow packrow">` + packs.map(packCard).join("") + `</div>` : "";
+h += `<div class="themesub">中式色板 · 夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
++ `<div class="themesub">中式色板 · 日间</div><div class="themerow">` + light.map(card).join("") + `</div>`;
 /* 我的主题：用户命名的自定义主题（色板基底 + 壁纸 + 字体快照） */
 const customs = RP_THEME.listCustom ? RP_THEME.listCustom() : [];
 if(customs.length){
@@ -115,8 +126,7 @@ function asstFollowHTML(){
 }
 window.setAsstFollowThemeUI = (v)=>{
   try{ if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.setFollowTheme) ND_CLASSICS.setFollowTheme(!!v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  const b = document.getElementById("asstfollowbox");
-  if(b) b.innerHTML = asstFollowHTML();
+  refreshAsstFollowPreview();
   const tb = document.getElementById("themecardsbox");
   if(tb) tb.innerHTML = themeCardsHTML();
   try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){}

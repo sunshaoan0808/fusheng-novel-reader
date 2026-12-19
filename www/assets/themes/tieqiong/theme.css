@@ -122,6 +122,21 @@ html[data-pack="tieqiong"] .ui-empty-icon{
 html[data-pack="tieqiong"] .empty-seal{color:rgba(242,201,92,.16);}
 html[data-pack="tieqiong"] .avatar{box-shadow:0 0 0 2px #324356, 0 0 8px rgba(235,145,56,.25);}
 
+html[data-pack="tieqiong"] .pack-hero{border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);}
+html[data-pack="tieqiong"] .pack-asst{background:linear-gradient(180deg,#1f2b38,#121922);border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);box-shadow:inset 0 6px 0 repeating-linear-gradient(-45deg,#f2c94c 0 7px,#141a22 7px 14px);}
+html[data-pack="tieqiong"] .pack-asst-av{border-radius:0;clip-path:polygon(28% 0,72% 0,100% 28%,100% 72%,72% 100%,28% 100%,0 72%,0 28%);box-shadow:0 0 0 2px #f2c94c;}
+html[data-pack="tieqiong"] .resume,html[data-pack="tieqiong"] .bw-card{border:1px solid #526b84;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);background:linear-gradient(135deg,#1f2b38,#121922);}
+html[data-pack="tieqiong"] .resume::after{content:"SYS//04";position:absolute;right:10px;bottom:6px;color:#f2c94c;font:10px monospace;letter-spacing:.1em;}
+html[data-pack="tieqiong"] body.chatmode .bubble.segd .seg-nar{border-left:3px solid #eb9138;color:var(--ink);padding-left:12px;}
+html[data-pack="tieqiong"] body.chatmode .bubble.segd .seg-dlg{border:1px solid rgba(242,201,92,.5);border-radius:4px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);}
+html[data-pack="tieqiong"] .moodtag{border-radius:2px;border-color:rgba(242,201,92,.55);color:#f5cb5c;}
+html[data-pack="tieqiong"] .cb-tool{border-radius:4px;clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px);}
+html[data-pack="tieqiong"] .cbsend{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border-radius:4px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);background:linear-gradient(180deg,#f0af42,#dd8628);}
+html[data-pack="tieqiong"] .cb-send-t{display:none} html[data-pack="tieqiong"] .cb-send-ic{display:inline-flex;align-items:center;justify-content:center;line-height:0;} html[data-pack="tieqiong"] .cb-send-ic .sd-c{display:inline-flex;align-items:center;justify-content:center;} html[data-pack="tieqiong"] .cb-send-ic .sd-c .ic{color:#171004;}
+html[data-pack="tieqiong"] #mainnav button.active{background:none;color:#f5cb5c;} html[data-pack="tieqiong"] #mainnav button.active .ic-ol{display:none;} html[data-pack="tieqiong"] #mainnav button.active .ic-so{display:block;color:#f2c94c;}
+html[data-pack="tieqiong"] #tbasst,html[data-pack="tieqiong"] #asst_fab{border:1px solid #f2c94c;clip-path:polygon(25% 0,75% 0,100% 25%,100% 75%,75% 100%,25% 100%,0 75%,0 25%);}
+html[data-pack="tieqiong"] .chathead .backbtn,html[data-pack="tieqiong"] .chathead .menubtn{border-radius:4px;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px);border:1px solid #526b84;background:rgba(255,255,255,.05);}
+
 /* ---------- 首页壁纸：机库贴顶铺满视口高，冷蓝 scrim 压暗保文字 ---------- */
 html[data-pack="tieqiong"] #app{
   background:

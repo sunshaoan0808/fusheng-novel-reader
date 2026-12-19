@@ -280,40 +280,89 @@ function removeCustom(id){
  * - data-logo 驱动 Logo 字效（CSS 文字特效 + 小助手 SVG 换色，零图片）；
  * - wall/avatar 字段只在资产真实入包后登记（M3 已入包：wall.webp/avatar.webp/wall-thumb.webp）。 */
 var PACK_DIR = "assets/themes/";
+/* 十件套资产登记（2026-12-19 一期）：在原六件套上加 hero（首页场景头图 720x400）、
+ * standee（小助手半身立绘 480x640）、cardPreview（设置页精选预览 400x240）。
+ * 全部落 assets/themes/<id>/ 内，天然过 WP_URL_RE 段级白名单；
+ * 资产未入包的套不允许登记该字段（空串=不渲染对应槽位，不指向空文件）。 */
 var THEME_PACKS = {
   nixiao:   { logo:"nixiao",   css:PACK_DIR + "nixiao/theme.css",
               wall:PACK_DIR + "nixiao/wall.webp", thumb:PACK_DIR + "nixiao/wall-thumb.webp",
-              avatar:PACK_DIR + "nixiao/avatar.webp" },
+              avatar:PACK_DIR + "nixiao/avatar.webp",
+              hero:PACK_DIR + "nixiao/hero.webp", standee:PACK_DIR + "nixiao/standee.webp",
+              cardPreview:PACK_DIR + "nixiao/card-preview.webp" },
   xiuchen:  { logo:"xiuchen",  css:PACK_DIR + "xiuchen/theme.css",
               wall:PACK_DIR + "xiuchen/wall.webp", thumb:PACK_DIR + "xiuchen/wall-thumb.webp",
-              avatar:PACK_DIR + "xiuchen/avatar.webp" },
+              avatar:PACK_DIR + "xiuchen/avatar.webp",
+              hero:PACK_DIR + "xiuchen/hero.webp", standee:PACK_DIR + "xiuchen/standee.webp",
+              cardPreview:PACK_DIR + "xiuchen/card-preview.webp" },
   tieqiong: { logo:"tieqiong", css:PACK_DIR + "tieqiong/theme.css",
               wall:PACK_DIR + "tieqiong/wall.webp", thumb:PACK_DIR + "tieqiong/wall-thumb.webp",
-              avatar:PACK_DIR + "tieqiong/avatar.webp" },
+              avatar:PACK_DIR + "tieqiong/avatar.webp",
+              hero:PACK_DIR + "tieqiong/hero.webp", standee:PACK_DIR + "tieqiong/standee.webp",
+              cardPreview:PACK_DIR + "tieqiong/card-preview.webp" },
   suzhou:   { logo:"suzhou",   css:PACK_DIR + "suzhou/theme.css",
               wall:PACK_DIR + "suzhou/wall.webp", thumb:PACK_DIR + "suzhou/wall-thumb.webp",
-              avatar:PACK_DIR + "suzhou/avatar.webp" }
+              avatar:PACK_DIR + "suzhou/avatar.webp",
+              hero:PACK_DIR + "suzhou/hero.webp", standee:PACK_DIR + "suzhou/standee.webp",
+              cardPreview:PACK_DIR + "suzhou/card-preview.webp" }
 };
 function packOf(id){
   var d = def(id == null ? get() : id);
   return (!d.custom && THEME_PACKS[d.id]) ? THEME_PACKS[d.id] : null;
 }
+var __packCssReadyHook = false;
 function ensurePackCss(href){
   var el = document.getElementById("themepackCss");
-  if(el && el.getAttribute("href") === href) return;
+  if(el && el.getAttribute("href") !== href) el.setAttribute("href", href);
   if(!el){
     el = document.createElement("link");
-    el.id = "themepackCss"; el.rel = "stylesheet";
+    el.id = "themepackCss"; el.rel = "stylesheet"; el.setAttribute("href", href);
   }
-  el.setAttribute("href", href);
+  if(!el.parentNode && document.readyState === "loading" && document.addEventListener){
+    if(!__packCssReadyHook){
+      __packCssReadyHook = true;
+      document.addEventListener("DOMContentLoaded", function onPackCssReady(){
+        document.removeEventListener("DOMContentLoaded", onPackCssReady);
+        __packCssReadyHook = false;
+        var current = packOf(get());
+        if(current) ensurePackCss(current.css);
+        reorderPackCss();
+      });
+    }
+    return;
+  }
   if(!el.parentNode){
     var h = document.head || document.getElementsByTagName("head")[0];
     if(h && h.appendChild) h.appendChild(el);
   }
 }
+/* 冷启动 link 插在全部基底 CSS 之后；DOM 未解析完时先挂 head 末尾，再将动态新增样式表置于主题 link 之前。 */
+function reorderPackCss(){
+  var el = document.getElementById("themepackCss"), h = document.head;
+  if(!el || !h || el.parentNode !== h) return;
+  var lastCss = null, children = h.children || [];
+  for(var i = 0; i < children.length; i++){
+    var c = children[i];
+    if(c === el) continue;
+    if(c.tagName === "LINK" && /stylesheet/i.test(c.rel || "")) lastCss = c;
+    else if(c.tagName === "STYLE") lastCss = c;
+  }
+  if(lastCss && el.previousElementSibling !== lastCss) h.insertBefore(el, lastCss.nextSibling);
+}
 function removePackCss(){
   var el = document.getElementById("themepackCss");
   if(el && el.parentNode && el.parentNode.removeChild) el.parentNode.removeChild(el);
+}
+/* --pack-wall 会被主题段 CSS（assets/themes/<id>/theme.css）里的 var() 消费，相对 URL 会按
+ * theme.css 所在目录解析，曾拼出 assets/themes/<id>/assets/themes/<id>/wall.webp 404。
+ * 这里统一解析成绝对 URL（file:// 与 http(s) 均可），ceremony 测试桩无 baseURI 时保持原值。 */
+function packWallUrl(u){
+  if(!u) return "";
+  try{
+    if(typeof document !== "undefined" && document.baseURI && typeof URL === "function")
+      return new URL(u, document.baseURI).href;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return u;
 }
 /* 换装：data-pack/data-logo 属性 + 包级 CSS 变量 + 懒加载当前主题段；广播 themepackchange */
 function applyPack(d){
@@ -322,7 +371,7 @@ function applyPack(d){
   if(p){
     root.setAttribute("data-pack", d.id);
     if(p.logo) root.setAttribute("data-logo", p.logo); else root.removeAttribute("data-logo");
-    root.style.setProperty("--pack-wall", p.wall ? ("url(\"" + p.wall + "\")") : "none");
+    root.style.setProperty("--pack-wall", p.wall ? ("url(\"" + packWallUrl(p.wall) + "\")") : "none");
     if(p.avatar){
       root.style.setProperty("--asst-avatar", "url(\"" + p.avatar + "\")");
       root.setAttribute("data-asst-avatar", d.id);
@@ -331,6 +380,7 @@ function applyPack(d){
       root.removeAttribute("data-asst-avatar");
     }
     ensurePackCss(p.css);
+    reorderPackCss();
   } else {
     /* 自定义主题 / 非包主题：整包摘除，不残留上一套的形态 */
     root.removeAttribute("data-pack");
