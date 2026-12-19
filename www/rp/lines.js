@@ -2,7 +2,9 @@
  * 阶段：起线 / 延展 / 成形 / 收束 / 淡出；agency=player 表示下一步必须等用户选择，
  * agency=world 表示其他角色/环境可自行推进；stall=true 时 next 为恢复条件；
  * pin 保持线不被收束清理；adult 仅作标记。
- * 存储：localStorage nd_rp_lines_v1::<runId>::<name>（每聊一份）。 */
+ * 存储：localStorage nd_rp_lines_v1::<runId>::<name>（每聊一份）；
+ * 历史版本独立存于 nd_rp_lines_history_v1::<scope>（最多 10 条，最新在前，
+ * 每条为 {label, at, ledger}，与当前账本键互不污染）。 */
 (function(root, factory){
   var api = factory(root);
   if(typeof module !== "undefined" && module.exports) module.exports = api;
@@ -11,6 +13,8 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function(root){
   "use strict";
   var PREFIX = "nd_rp_lines_v1::";
+  var HISTORY_PREFIX = "nd_rp_lines_history_v1::";
+  var MAX_HISTORY = 10;
   var STAGES = ["起线", "延展", "成形", "收束", "淡出"];
   var AGENCIES = ["player", "world"];
   var STAGE_WEIGHTS = {"起线": 1, "延展": 2, "成形": 3, "收束": 4, "淡出": 5};
@@ -57,6 +61,77 @@
       var ls = _ls();
       if(ls) ls.removeItem(scope);
     }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  }
+
+  /* ---------- 历史版本与回退 ----------
+   * 独立历史 key：HISTORY_PREFIX + scope。
+   * 数组顺序：最新在前（push 时 unshift，超过 MAX_HISTORY 截断尾部旧记录）。
+   * 条目不合法（坏 JSON / 非数组 / 非对象）时按空历史处理，不写当前账本键。 */
+  function historyKey(scope){
+    return HISTORY_PREFIX + _str(scope);
+  }
+  function _cloneLedgerDeep(ledger){
+    var base = _cloneLedger(ledger);
+    try{ return JSON.parse(JSON.stringify(base)); }catch(e){ return base; }
+  }
+  function _readHistory(scope){
+    try{
+      var ls = _ls();
+      var raw = ls ? ls.getItem(historyKey(scope)) : null;
+      if(!raw) return [];
+      var v = JSON.parse(raw);
+      if(!Array.isArray(v)) return [];
+      return v;
+    }catch(e){ return []; }
+  }
+  function pushHistory(scope, label){
+    try{
+      var ls = _ls();
+      if(!ls) return false;
+      var hist = _readHistory(scope);
+      var entry = {
+        label: _str(label),
+        at: new Date().toISOString(),
+        ledger: _cloneLedgerDeep(load(scope))
+      };
+      hist.unshift(entry);
+      if(hist.length > MAX_HISTORY) hist = hist.slice(0, MAX_HISTORY);
+      ls.setItem(historyKey(scope), JSON.stringify(hist));
+      return true;
+    }catch(e){ return false; }
+  }
+  function listHistory(scope){
+    var raw = _readHistory(scope);
+    var out = [];
+    for(var i = 0; i < raw.length; i++){
+      var e = raw[i];
+      if(!e || typeof e !== "object" || Array.isArray(e)) continue;
+      out.push({
+        label: _str(e.label),
+        at: _str(e.at),
+        ledger: _cloneLedger(e.ledger)
+      });
+    }
+    return out;
+  }
+  function restoreHistory(scope, index){
+    if(typeof index !== "number" || !isFinite(index) || Math.floor(index) !== index || index < 0) return null;
+    var hist = _readHistory(scope);
+    if(index >= hist.length) return null;
+    var entry = hist[index];
+    if(!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+    if(!entry.ledger || typeof entry.ledger !== "object" || Array.isArray(entry.ledger) || !Array.isArray(entry.ledger.items)) return null;
+    var restored = _cloneLedgerDeep(entry.ledger);
+    save(scope, restored);
+    return restored;
+  }
+  function clearHistory(scope){
+    try{
+      var ls = _ls();
+      if(!ls) return false;
+      ls.removeItem(historyKey(scope));
+      return true;
+    }catch(e){ return false; }
   }
 
   /* ---------- 归一化与校验 ---------- */
@@ -463,6 +538,8 @@
 
   return {
     PREFIX: PREFIX,
+    HISTORY_PREFIX: HISTORY_PREFIX,
+    MAX_HISTORY: MAX_HISTORY,
     STAGES: STAGES,
     AGENCIES: AGENCIES,
     STAGE_WEIGHTS: STAGE_WEIGHTS,
@@ -473,6 +550,11 @@
     load: load,
     save: save,
     clear: clear,
+    historyKey: historyKey,
+    pushHistory: pushHistory,
+    listHistory: listHistory,
+    restoreHistory: restoreHistory,
+    clearHistory: clearHistory,
     normalizeLine: normalizeLine,
     normalize: normalizeLine,
     validateLine: validateLine,
