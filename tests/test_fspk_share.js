@@ -7,20 +7,22 @@ const vm = require("vm");
 const M = require("../www/js/fspk_manifest.js");
 const S = require("../www/js/fspk_share.js");
 
-function loadBrowserShare(){
+function loadBrowserShare(opts){
+  opts = opts || {};
   const code = fs.readFileSync(path.join(__dirname, "../www/js/fspk_share.js"), "utf8");
+  const defaultBtoa = function(str){
+    for (let i = 0; i < str.length; i++) {
+      if (str.charCodeAt(i) > 0xFF) {
+        const e = new Error("The string to be encoded contains characters outside of the Latin1 range.");
+        e.name = "InvalidCharacterError";
+        throw e;
+      }
+    }
+    return Buffer.from(str, "latin1").toString("base64");
+  };
   const sandbox = {
     window: { FSPK_MANIFEST: M },
-    btoa(str){
-      for (let i = 0; i < str.length; i++) {
-        if (str.charCodeAt(i) > 0xFF) {
-          const e = new Error("The string to be encoded contains characters outside of the Latin1 range.");
-          e.name = "InvalidCharacterError";
-          throw e;
-        }
-      }
-      return Buffer.from(str, "latin1").toString("base64");
-    },
+    btoa: opts.btoa || defaultBtoa,
     Uint8Array, Int8Array, Uint16Array, ArrayBuffer, DataView,
     Error, TypeError, Promise, Math, Object, String, RegExp, isFinite,
     Buffer: undefined
@@ -233,6 +235,152 @@ function makeChunkBridge(){
       () => S.chunkedDeliver(partialBridge, "a.fusheng.zip", small),
       "E_NO_BRIDGE");
     eq("P4: 残缺桥不得白调 begin/write/end 落盘", partialCalls, { begin: 0, write: 0, end: 0 });
+  }
+
+  /* ── P5: 分块不栈溢出、编码异常 abort 不漏 token、异步桥不吞失败、无未捕获拒绝 ── */
+  {
+    const unhandled = [];
+    const onUnhandled = (reason) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+
+    /* (a) 20000 块同步写入不得 RangeError 栈溢出 */
+    const many = new Uint8Array(20000);
+    for (let i = 0; i < many.length; i++) many[i] = i & 0xFF;
+    let manyWriteCount = 0;
+    let manyBytes = 0;
+    const manyCalls = { begin: 0, end: 0, share: 0, abort: 0 };
+    const manyBridge = {
+      fspkPackBegin(){ manyCalls.begin++; return "tok-many"; },
+      fspkPackWrite(tok, b64){ manyWriteCount++; manyBytes += Buffer.from(b64, "base64").length; return true; },
+      fspkPackEnd(){ manyCalls.end++; return true; },
+      fspkPackShare(){ manyCalls.share++; },
+      fspkPackAbort(){ manyCalls.abort++; }
+    };
+    let manyErr = null, manyRes = null;
+    try {
+      manyRes = await S.deliver(manyBridge, "many.fusheng.zip", many, { chunkSize: 1 });
+    } catch (e) { manyErr = e; }
+    t("P5: 20000 块不触发栈溢出" + (manyErr ? " (err=" + manyErr.name + ":" + manyErr.message + ")" : ""),
+      !manyErr && !!manyRes && manyRes.chunks === 20000 && manyWriteCount === 20000 && manyBytes === 20000);
+    eq("P5: 20000 块正常完成 begin/end/share 且不 abort", manyCalls, { begin: 1, end: 1, share: 1, abort: 0 });
+
+    /* (b) 分块编码（btoa）中途抛错：须异步 reject E_BRIDGE_WRITE 并 abort 释放 token */
+    let btoaCalls = 0;
+    const BSThrow = loadBrowserShare({
+      btoa(str){
+        if (++btoaCalls >= 2) throw new Error("btoa boom");
+        return Buffer.from(str, "latin1").toString("base64");
+      }
+    });
+    const fbEnc = makeChunkBridge();
+    let encSyncThrew = false;
+    let encErr = null;
+    try {
+      const p = BSThrow.deliver(fbEnc.bridge, "enc.fusheng.zip", small, { chunkSize: 2 });
+      await p.catch(e => { encErr = e; });
+    } catch (e) {
+      encSyncThrew = true;
+      encErr = e;
+    }
+    t("P5: 块编码抛错不得同步炸出且 reject 为 E_BRIDGE_WRITE",
+      !encSyncThrew && !!encErr && encErr.code === "E_BRIDGE_WRITE");
+    eq("P5: 块编码抛错后必须 abort 释放 token", fbEnc.calls.abort, ["tok-1"]);
+    eq("P5: 块编码抛错后不调 end/share", { end: fbEnc.calls.end.length, share: fbEnc.calls.share.length }, { end: 0, share: 0 });
+
+    /* (c) 异步桥正常路径 */
+    function makeAsyncBridge(overrides){
+      const calls = { begin: [], write: [], end: [], share: [], abort: [] };
+      let buf = Buffer.alloc(0);
+      const bridge = Object.assign({
+        fspkPackBegin(name, total){ calls.begin.push({ name, total }); return Promise.resolve("async-tok"); },
+        fspkPackWrite(tok, b64){
+          const raw = Buffer.from(b64, "base64");
+          calls.write.push({ tok, size: raw.length });
+          buf = Buffer.concat([buf, raw]);
+          return Promise.resolve(true);
+        },
+        fspkPackEnd(tok){ calls.end.push(tok); return Promise.resolve(true); },
+        fspkPackShare(name){ calls.share.push(name); return Promise.resolve(); },
+        fspkPackAbort(tok){ calls.abort.push(tok); return Promise.resolve(); }
+      }, overrides || {});
+      return { bridge, calls, assembled: () => buf };
+    }
+
+    const abOk = makeAsyncBridge();
+    const rAsync = await S.deliver(abOk.bridge, "async.fusheng.zip", small, { chunkSize: 2 });
+    eq("P5: 异步桥正常路径完成", rAsync, { via: "bridge", chunks: 2, fileName: "async.fusheng.zip", bytes: 4 });
+    eq("P5: 异步桥 write 收到解包后的真实 token 字符串", abOk.calls.write.map(w => w.tok), ["async-tok", "async-tok"]);
+    eq("P5: 异步桥 end 收到真实 token", abOk.calls.end, ["async-tok"]);
+    t("P5: 异步桥拼回字节一致", Buffer.compare(abOk.assembled(), Buffer.from(small)) === 0);
+
+    /* 异步 begin 返回 Promise.resolve(null) */
+    const abBeginNull = makeAsyncBridge({ fspkPackBegin(){ return Promise.resolve(null); } });
+    await expectReject("P5: 异步 begin 返回 Promise.resolve(null) 被拒 E_BRIDGE_BEGIN",
+      () => S.deliver(abBeginNull.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_BEGIN");
+    eq("P5: 异步 begin null 不调 write/end/share/abort",
+      { w: abBeginNull.calls.write.length, e: abBeginNull.calls.end.length, s: abBeginNull.calls.share.length, a: abBeginNull.calls.abort.length },
+      { w: 0, e: 0, s: 0, a: 0 });
+
+    /* 异步 begin 返回 Promise.reject */
+    const abBeginRej = makeAsyncBridge({ fspkPackBegin(){ return Promise.reject(new Error("begin async fail")); } });
+    await expectReject("P5: 异步 begin reject 包装为 E_BRIDGE_BEGIN",
+      () => S.deliver(abBeginRej.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_BEGIN");
+    eq("P5: 异步 begin reject 不调 write/abort", { w: abBeginRej.calls.write.length, a: abBeginRej.calls.abort.length }, { w: 0, a: 0 });
+
+    /* 异步 write 返回 Promise.resolve(false) — 不得吞掉失败 */
+    let wn1 = 0;
+    const abWriteFalse = makeAsyncBridge({
+      fspkPackWrite(tok){ return Promise.resolve(++wn1 < 2); }
+    });
+    await expectReject("P5: 异步 write 返回 Promise.resolve(false) 不吞失败且拒 E_BRIDGE_WRITE",
+      () => S.deliver(abWriteFalse.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_WRITE");
+    eq("P5: 异步 write false 触发 abort 一次且不调 end/share",
+      { a: abWriteFalse.calls.abort, e: abWriteFalse.calls.end.length, s: abWriteFalse.calls.share.length },
+      { a: ["async-tok"], e: 0, s: 0 });
+
+    /* 异步 write 返回 Promise.reject + abort 自身返回 rejected Promise */
+    const abWriteRej = makeAsyncBridge({
+      fspkPackWrite(){ return Promise.reject(new Error("disk full")); },
+      fspkPackAbort(tok){ abWriteRej.calls.abort.push(tok); return Promise.reject(new Error("abort cleanup fail")); }
+    });
+    await expectReject("P5: 异步 write reject 包装为 E_BRIDGE_WRITE",
+      () => S.deliver(abWriteRej.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_WRITE");
+    eq("P5: 异步 write reject 触发 abort 一次且不调 share",
+      { a: abWriteRej.calls.abort, s: abWriteRej.calls.share.length },
+      { a: ["async-tok"], s: 0 });
+
+    /* 异步 end 返回 Promise.resolve(false) — 不得吞掉失败并分享坏包 */
+    const abEndFalse = makeAsyncBridge({ fspkPackEnd(){ return Promise.resolve(false); } });
+    await expectReject("P5: 异步 end 返回 Promise.resolve(false) 不吞失败且拒 E_BRIDGE_WRITE",
+      () => S.deliver(abEndFalse.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_WRITE");
+    eq("P5: 异步 end false 触发 abort 且不调 share",
+      { a: abEndFalse.calls.abort, s: abEndFalse.calls.share.length },
+      { a: ["async-tok"], s: 0 });
+
+    /* 异步 end 返回 Promise.reject */
+    const abEndRej = makeAsyncBridge({ fspkPackEnd(){ return Promise.reject(new Error("fsync err")); } });
+    await expectReject("P5: 异步 end reject 包装为 E_BRIDGE_WRITE",
+      () => S.deliver(abEndRej.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_WRITE");
+    eq("P5: 异步 end reject 触发 abort 且不调 share",
+      { a: abEndRej.calls.abort, s: abEndRej.calls.share.length },
+      { a: ["async-tok"], s: 0 });
+
+    /* 异步 share 返回 Promise.reject — 不得谎报成功或漏 UnhandledRejection */
+    const abShareRej = makeAsyncBridge({ fspkPackShare(){ return Promise.reject(new Error("no chooser")); } });
+    await expectReject("P5: 异步 share reject 包装为 E_BRIDGE_SHARE",
+      () => S.deliver(abShareRej.bridge, "a.fusheng.zip", small, { chunkSize: 2 }),
+      "E_BRIDGE_SHARE");
+    eq("P5: 异步 share reject 不误调 abort（end 已提交）", abShareRej.calls.abort.length, 0);
+
+    await new Promise(r => setImmediate(r));
+    process.removeListener("unhandledRejection", onUnhandled);
+    eq("P5: 全程零 UnhandledRejection", unhandled.length, 0);
   }
 
   console.log("\n" + pass + " passed, " + fail + " failed");
