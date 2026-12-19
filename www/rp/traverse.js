@@ -387,6 +387,29 @@ function syncWorldTick(trav){
     if(!st) return null;
     var res = _ensureWorldInState(st);
     if(!res) return null;
+    /* P1-k：知识入账后即使旧存档/重同步把事件归一化回 canon，只要 actor 私有
+     * 风险知识仍在且不是原著档，就重新走一次零时间默认规则（只到 at_risk，
+     * 不产生 invalidated、不激活分支）；重复 sync 幂等。 */
+    try{
+      var mode = _worldModeOfTrav(trav, st);
+      if(mode !== "canon" && typeof wt.tick === "function" && typeof wt.defaultRules === "function"){
+        var wopts = _worldTickOptsFor(trav, st, {});
+        var rules = defaultWorldTickRules(res.world, {
+          nodeId: wopts.nodeId, stageId: wopts.stageId, actorIds: wopts.actorIds
+        });
+        if(rules && rules.length){
+          var beforeJ = "";
+          try{ beforeJ = JSON.stringify(res.world); }catch(e){ beforeJ = ""; }
+          var rr = wt.tick(res.world, { days: 0, rules: rules });
+          if(rr && rr.ok && rr.state){
+            res.world = rr.state;
+            var afterJ = "";
+            try{ afterJ = JSON.stringify(res.world); }catch(e){ afterJ = ""; }
+            if(beforeJ !== afterJ) res.changed = true;
+          }
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(res.changed){
       st.worldTick = res.world;
       try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
@@ -654,7 +677,7 @@ function addPlotKnowledge(travRef, entries, opts){
     st = RP_PLOTRUN.load(trav.plotrunId) || st;
     st.worldTick = world;
     var tickRes = null;
-    if(changed > 0 || o.forceTick || o.avoidText){
+    if(changed > 0 || o.forceTick || o.avoidText || list.length > 0){
       try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
       var avoidParts = [];
       if(typeof o.reply === "string") avoidParts.push(o.reply);
@@ -1278,6 +1301,132 @@ function _plotActRules(opts){
   var rules = _plotActDefaultRules();
   if(opts && Array.isArray(opts.rules)) rules = rules.concat(opts.rules);
   return rules;
+}
+/* ================= 原著线 P1-k：自然剧情行动兜底提取（纯函数） =================
+ * 只在判定不可用/失败时保守兜底：当前节点存在 + actor 有相关风险/地点知识且
+ * confidence 达阈 + 回复出现明确落地/决定表达（排除质疑/疑问/否定/假设）。
+ * 返回 {type:"avoid_event",actorId,eventId,factId} 或 null；落地仍由 propose/apply 校验。 */
+var PLOT_COMMIT_RE = /(先看[，,、\s]*后住|先看后住|先探[，,、\s]*后住|住下|暂住|借宿|过夜|留宿|歇下|歇息|入院|进院|进[^，。！？\s]{0,8}(?:家|门|院)|不进岭|不上岭|不夜过|不再夜过|避开|绕开|绕路|绕道|改道|另寻安顿|另寻去处|另找地方|另觅住处|转向别处|明日再上|明早再上|明天再上|改日再上|后日再上|暂避|安顿|不走了|不往前走了|住一晚|在此住|在[^，。！？\s]{0,8}歇)/;
+var PLOT_NEG_RE = /(?:(?:不|没|未|别|勿|莫|没有|不会|不能|不可|不要|不必|无需|无须|不打算|不准备|不愿|不想|没打算|没准备|并未|并未曾|未曾|还没|尚未)(?:会|去|再|在此|在这里|在岭下|进院|入院|来|能|要|打算|准备|愿|想)?[\u4e00-\u9fa5]{0,4}(?:住下|住|借宿|过夜|留宿|歇下|歇息|入院|进院|避开|绕开|绕路|绕道|改道|暂避|安顿))|(?:不住|不借|不过夜|不留宿|不歇|未住|没住)/;
+var PLOT_UNCERTAIN_RE = /(如果|要是|假如|假设|倘若|若是|或许|也许|可能|大概|说不定|考虑|犹豫|斟酌|再看看|看情况|待定|不一定|是否|能不能|可不可以|要不要|该不该|怎么|哪里|何处|为何|为什么|怎的|莫不是|难道)/;
+function _plotTextHasCommitment(replyText){
+  var raw = String(replyText == null ? "" : replyText);
+  raw = raw.replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]*>/g, " ");
+  if(!raw.trim()) return false;
+  var re = /[^。！？!?；;\n\r]+[。！？!?；;\n\r]*/g;
+  var m;
+  while((m = re.exec(raw))){
+    var clause = String(m[0] || "").trim();
+    if(!clause) continue;
+    if(/[?？]/.test(clause)) continue;
+    if(/(吗|呢|么)\s*[。！!]*$/.test(clause)) continue;
+    if(PLOT_UNCERTAIN_RE.test(clause)) continue;
+    if(!PLOT_COMMIT_RE.test(clause)) continue;
+    if(PLOT_NEG_RE.test(clause)) continue;
+    return true;
+  }
+  return false;
+}
+function _plotFactConfidence(f){
+  var c = (f && typeof f.confidence === "number" && isFinite(f.confidence)) ? f.confidence : 0.8;
+  return Math.max(0, Math.min(1, c));
+}
+function _plotFactIsHazard(f){
+  if(!f) return false;
+  var wt = _wtApi();
+  if(wt && typeof wt.factHasRiskTag === "function" && wt.factHasRiskTag(f)) return true;
+  var tags = Array.isArray(f.tags) ? f.tags : [];
+  for(var i = 0; i < tags.length; i++){
+    var tg = String(tags[i] == null ? "" : tags[i]).toLowerCase().trim();
+    if(tg === "hazard" || tg === "danger" || tg === "risk" || tg.indexOf("place:") === 0) return true;
+  }
+  return /(虎|危险|险|劫|匪|灾|害|埋伏|杀)/.test(String(f.text || ""));
+}
+function _plotFactMatchesFallback(f, ev, nodeId){
+  if(!f || !ev) return false;
+  var wt = _wtApi();
+  if(wt && typeof wt.factMatchesEvent === "function"){
+    try{
+      /* 不带 currentNodeId 调一次：确保「相关」而非任意当前节点风险都触发兜底。 */
+      if(wt.factMatchesEvent(f, ev, {})) return true;
+    }catch(e){}
+  }
+  var evText = String((ev.title || "") + " " + (ev.intent || "") + " " + (ev.id || "") + " " + (ev.locationId || ""));
+  var txt = String(f.text || "");
+  var tags = Array.isArray(f.tags) ? f.tags : [];
+  for(var i = 0; i < tags.length; i++){
+    var tg = String(tags[i] == null ? "" : tags[i]).toLowerCase().trim();
+    if(!tg) continue;
+    if(tg === String(ev.id || "").toLowerCase() || tg === ("event:" + String(ev.id || "").toLowerCase())) return true;
+    var pm = tg.match(/^place[:\-_](.+)$/);
+    if(pm && pm[1] && evText.toLowerCase().indexOf(pm[1]) >= 0) return true;
+  }
+  var kws = [];
+  try{
+    if(wt && typeof wt.factKeywords === "function") kws = wt.factKeywords(f) || [];
+  }catch(e){ kws = []; }
+  for(var k = 0; k < kws.length; k++){
+    if(kws[k] && evText.indexOf(kws[k]) >= 0) return true;
+  }
+  /* 中文单字回退（如「岭上有虎」与「沂岭」共享「岭」），只用于确有风险词的知识。 */
+  if(_plotFactIsHazard(f)){
+    var chars = txt.match(/[\u4e00-\u9fa5]/g) || [];
+    for(var ci = 0; ci < chars.length && ci < 40; ci++){
+      if(evText.indexOf(chars[ci]) >= 0) return true;
+    }
+  }
+  return false;
+}
+function inferPlotActionFromText(replyText, node, world, opts){
+  try{
+    var o = (opts && typeof opts === "object") ? opts : {};
+    var nodeId = plKnowSafeId(node && (node.id || node.refId));
+    if(!nodeId) return null;
+    var wt = _wtApi();
+    var st = null;
+    try{ st = (wt && typeof wt.normalizeState === "function") ? wt.normalizeState(world) : world; }catch(e){ st = world; }
+    if(!st || typeof st !== "object" || !st.actors || !st.events) return null;
+    var ev = st.events[nodeId] || null;
+    if(!ev){
+      var alt = /^event[-_]/i.test(nodeId) ? nodeId.replace(/^event[-_]/i, "") : ("event-" + nodeId);
+      ev = st.events[alt] || null;
+      if(ev) nodeId = ev.id;
+    }
+    if(!ev) return null;
+    if(!_plotTextHasCommitment(replyText)) return null;
+    var minConf = _plotActNum(o.minConfidence, 0, 1);
+    if(minConf === undefined) minConf = 0.6;
+    var actorIds = [], seenA = Object.create(null);
+    function addA(id){
+      id = plKnowSafeId(id);
+      if(!id || seenA[id]) return;
+      seenA[id] = 1;
+      actorIds.push(id);
+    }
+    if(o.actorId) addA(o.actorId);
+    if(Array.isArray(ev.actorIds)) ev.actorIds.forEach(addA);
+    if(Array.isArray(node && node.actorIds)) node.actorIds.forEach(addA);
+    if(Array.isArray(node && node.actors)){
+      node.actors.forEach(function(a){ addA(a && typeof a === "object" ? (a.id || a.refId) : a); });
+    }
+    for(var ai = 0; ai < actorIds.length && ai < 30; ai++){
+      var actor = st.actors[actorIds[ai]];
+      if(!actor || actor.alive === false) continue;
+      var kmap = (actor.knowledge && typeof actor.knowledge === "object") ? actor.knowledge
+        : ((actor.beliefs && typeof actor.beliefs === "object") ? actor.beliefs : {});
+      var fids = Object.keys(kmap).sort();
+      for(var fi = 0; fi < fids.length && fi < 100; fi++){
+        var f = kmap[fids[fi]];
+        if(!f || typeof f !== "object") continue;
+        if(!_plotFactIsHazard(f)) continue;
+        if(_plotFactConfidence(f) < minConf) continue;
+        if(!_plotFactMatchesFallback(f, ev, nodeId)) continue;
+        return { type: "avoid_event", actorId: actor.id || actorIds[ai],
+          eventId: ev.id || nodeId, factId: plKnowSafeId(f.id || fids[fi]) };
+      }
+    }
+    return null;
+  }catch(e){ return null; }
 }
 /* 运行时事件/actor id 兼容别名（如 event-e707 ↔ e707）。 */
 function _plotActResolveAction(act, wtState){
@@ -2016,17 +2165,150 @@ function _plotActFromBreak(travRef, st, node, b, opts){
     });
   }catch(e){ return null; }
 }
+/* P1-k：把自动提取/兜底的候选行动写入 plotrun 顶部轻日志（最多 30 条），
+ * 供「世界推进/改动记录」展示候选与通过/拒绝原因；同一来源+节点+行动去重覆盖。 */
+function _plotActionLogRecord(travRef, node, source, items){
+  try{
+    if(!Array.isArray(items) || !items.length) return null;
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.load !== "function") return null;
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st) return null;
+    var log = Array.isArray(st.plotActionLog) ? st.plotActionLog.slice() : [];
+    var actions = [], results = [];
+    for(var i = 0; i < items.length && i < 20; i++){
+      var it = items[i] || {};
+      var a = it.action || null;
+      var act = null;
+      if(a && typeof a === "object"){
+        act = { type: plKnowCleanText(a.type || "", 40),
+          actorId: plKnowSafeId(a.actorId), eventId: plKnowSafeId(a.eventId),
+          factId: plKnowSafeId(a.factId || (a.requires && a.requires.factId) || "") };
+      }
+      if(act) actions.push(act);
+      var msgs = Array.isArray(it.messages) ? it.messages.slice(0, 6).map(function(m){
+        return plKnowCleanText(m, 120);
+      }).filter(Boolean) : [];
+      results.push({
+        accepted: !!it.accepted, applied: !!it.applied, duplicate: !!it.duplicate,
+        stage: plKnowCleanText(it.stage || "apply", 20), messages: msgs
+      });
+    }
+    if(!actions.length && !results.length) return st;
+    var key = String(source || "auto") + "|" + plKnowSafeId(node && (node.id || node.refId)) + "|" +
+      actions.map(function(a){ return [a.type, a.actorId, a.eventId, a.factId || ""].join(":"); }).join(";");
+    var rec = { key: key, at: new Date().toISOString(), source: plKnowCleanText(source || "auto", 20),
+      nodeId: plKnowSafeId(node && (node.id || node.refId)), actions: actions, results: results };
+    var idx = -1;
+    for(var j = log.length - 1; j >= 0; j--){ if(log[j] && log[j].key === key){ idx = j; break; } }
+    if(idx >= 0) log[idx] = rec; else log.push(rec);
+    if(log.length > 30) log = log.slice(log.length - 30);
+    st.plotActionLog = log;
+    try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    return st;
+  }catch(e){ return null; }
+}
+function _plotAutoRunCandidates(travRef, candidates, opts, out, logItems, latestBox){
+  if(!Array.isArray(candidates)) return;
+  for(var i = 0; i < candidates.length && i < 20; i++){
+    var norm = _plotActNormalize(candidates[i]);
+    if(!norm){
+      out.errors.push("bad_action");
+      logItems.push({ action:null, accepted:false, applied:false, duplicate:false,
+        stage:"normalize", messages:["行动格式无效或类型不受支持"] });
+      continue;
+    }
+    out.actions.push(norm);
+    var prop = proposePlotAction(travRef, norm, opts);
+    if(!prop || !prop.accepted){
+      var vs = _plotActViolations(prop), msgs = _plotActMessages(vs);
+      out.violations = out.violations.concat(vs);
+      out.messages = out.messages.concat(msgs);
+      out.errors = out.errors.concat(msgs);
+      var rej = { ok:false, accepted:false, applied:false, stage:"propose",
+        action:norm, violations:vs, messages:msgs };
+      out.actionResults.push(rej);
+      logItems.push({ action:norm, accepted:false, applied:false, duplicate:false,
+        stage:"propose", messages:msgs });
+      continue;
+    }
+    var app = applyPlotAction(travRef, norm, opts);
+    out.actionResults.push(app);
+    if(app && app.applied) out.recorded++;
+    if(app && app.duplicate) out.duplicates++;
+    if(app && !app.accepted){
+      out.violations = out.violations.concat(app.violations || []);
+      out.messages = out.messages.concat(app.messages || []);
+      out.errors = out.errors.concat(app.messages || []);
+    }
+    logItems.push({ action:norm, accepted:!!(app && app.accepted), applied:!!(app && app.applied),
+      duplicate:!!(app && app.duplicate), stage:"apply", messages:(app && app.messages) || [] });
+    if(app && app.state) latestBox.state = app.state;
+    if(app && app.branch) latestBox.branch = app.branch;
+    if(app && app.branchBecameActive) latestBox.became = true;
+  }
+}
+function _plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, latestBox){
+  try{
+    var trav = resolveTravRef(travRef);
+    var stNow = st;
+    try{
+      if(trav && trav.mode === "plotline" && trav.plotrunId &&
+         typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.load === "function"){
+        stNow = RP_PLOTRUN.load(trav.plotrunId) || stNow;
+      }
+    }catch(e){}
+    var world = stNow && stNow.worldTick ? stNow.worldTick : null;
+    var cand = inferPlotActionFromText(replyText || "", node, world, opts);
+    if(!cand) return false;
+    _plotAutoRunCandidates(travRef, [cand], opts, out, logItems, latestBox);
+    return true;
+  }catch(e){ return false; }
+}
+function _plotAutoOut(st, node, autoName){
+  return { ok:true, found:false, auto:autoName || "judge",
+    breaks:[], actions:[], actionResults:[], violations:[], messages:[],
+    recorded:0, duplicates:0, errors:[],
+    state: (st || null), branch: (st && st.branch) || null,
+    branchBecameActive:false,
+    learn:[], learnApplied: 0, learnAdded: 0, learnUpdated: 0,
+    world: null, worldTickChanged: false };
+}
 function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
   opts = opts || {};
-  var baseOut = { ok:true, found:false, auto:"judge_unavailable", breaks:[],
-    actions:[], actionResults:[], violations:[], messages:[],
-    recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false };
+  var textFallback = !!(opts && opts.textFallback === true);
+  var baseOut = _plotAutoOut(st, node, "judge_unavailable");
   try{
     if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH ||
        typeof RP_PLOTBRANCH.buildBreakJudgeMessages !== "function" ||
-       typeof RP_PLOTBRANCH.parseBreakJudgeReply !== "function") return Promise.resolve(baseOut);
+       typeof RP_PLOTBRANCH.parseBreakJudgeReply !== "function"){
+      if(!textFallback) return Promise.resolve(baseOut);
+      var fb0 = _plotAutoOut(st, node, "fallback");
+      var l0 = [], box0 = { state:st || null, branch:(st && st.branch) || null, became:false };
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb0, l0, box0)){
+        if(box0.state) fb0.state = box0.state;
+        if(box0.branch) fb0.branch = box0.branch;
+        fb0.branchBecameActive = !!box0.became;
+        _plotActionLogRecord(travRef, node, "fallback", l0);
+        try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb0); }catch(e){}
+      }
+      return Promise.resolve(fb0);
+    }
     var inv = pbJudgeInvoker(opts);
-    if(!inv) return Promise.resolve(baseOut);
+    if(!inv){
+      if(!textFallback) return Promise.resolve(baseOut);
+      var fb1 = _plotAutoOut(st, node, "fallback");
+      var l1 = [], box1 = { state:st || null, branch:(st && st.branch) || null, became:false };
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb1, l1, box1)){
+        if(box1.state) fb1.state = box1.state;
+        if(box1.branch) fb1.branch = box1.branch;
+        fb1.branchBecameActive = !!box1.became;
+        _plotActionLogRecord(travRef, node, "fallback", l1);
+        try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb1); }catch(e){}
+      }
+      return Promise.resolve(fb1);
+    }
     var msgs = RP_PLOTBRANCH.buildBreakJudgeMessages({
       node: node, playerText: playerText || "", reply: replyText || "", events: plotEventsFor(st)
     });
@@ -2040,19 +2322,36 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       var parsed = RP_PLOTBRANCH.parseBreakJudgeReply(raw);
       var breaks = (parsed && Array.isArray(parsed.breaks)) ? parsed.breaks : [];
       var learn = (parsed && Array.isArray(parsed.learn)) ? parsed.learn : [];
-      if(!breaks.length && !learn.length){ baseOut.auto = "judge_empty"; return baseOut; }
+      var judgeActions = (parsed && Array.isArray(parsed.actions)) ? parsed.actions : [];
+      if(!breaks.length && !learn.length && !judgeActions.length){
+        if(!textFallback){ baseOut.auto = "judge_empty"; return baseOut; }
+        var fbE = _plotAutoOut(st, node, "fallback");
+        fbE.learn = learn;
+        var lE = [], boxE = { state:st || null, branch:(st && st.branch) || null, became:false };
+        if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbE, lE, boxE)){
+          if(boxE.state) fbE.state = boxE.state;
+          if(boxE.branch) fbE.branch = boxE.branch;
+          fbE.branchBecameActive = !!boxE.became;
+          _plotActionLogRecord(travRef, node, "fallback", lE);
+          try{ if(boxE.state && boxE.state.worldTick) fbE.world = boxE.state.worldTick; }catch(e){}
+        } else {
+          fbE.auto = "judge_empty";
+        }
+        try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbE); }catch(e){}
+        return fbE;
+      }
       var payload = [], actions = [], actionResults = [];
       for(var i = 0; i < breaks.length && i < 8; i++){
         var b = breaks[i];
         payload.push({ kind: b.kind, refId: b.refId, label: b.label || "",
           nodeId: (node && node.id) || "", eventIds: Array.isArray(b.eventIds) ? b.eventIds : [] });
       }
-      var out = { ok:true, found:false, auto:"judge", breaks:payload,
-        actions:actions, actionResults:actionResults, violations:[], messages:[],
-        recorded:0, duplicates:0, errors:[],
-        state: (st || null), branch: (st && st.branch) || null,
-        branchBecameActive:false,
-        learn: learn, learnApplied: 0, learnAdded: 0, learnUpdated: 0, world: null, worldTickChanged: false };
+      var out = _plotAutoOut(st, node, "judge");
+      out.breaks = payload;
+      out.actions = actions;
+      out.actionResults = actionResults;
+      out.learn = learn;
+      var logItems = [];
       /* 轻判定 learn：先写知识账（只到 at_risk，不产生 invalidated），再校验候选行动。 */
       if(learn.length){
         try{
@@ -2087,9 +2386,20 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
           out.violations = out.violations.concat(app.violations || []);
           out.messages = out.messages.concat(app.messages || []);
         }
+        logItems.push({ action:mapped, accepted:!!(app && app.accepted),
+          applied:!!(app && app.applied), duplicate:!!(app && app.duplicate),
+          stage:"apply", messages:(app && app.messages) || [] });
         if(app && app.state) latestState = app.state;
         if(app && app.branch) latestBranch = app.branch;
         if(app && app.branchBecameActive) became = true;
+      }
+      /* P1-k：自动判定 actions 逐个 propose → 仅通过者 apply；被拒不写状态只记原因。 */
+      if(judgeActions.length){
+        var box = { state:latestState, branch:latestBranch, became:false };
+        _plotAutoRunCandidates(travRef, judgeActions, opts, out, logItems, box);
+        if(box.state) latestState = box.state;
+        if(box.branch) latestBranch = box.branch;
+        if(box.became) became = true;
       }
       try{
         if(!latestState && travRef){
@@ -2110,14 +2420,33 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       if(out.recorded || (latestState && latestState.worldTick)) out.world = (latestState && latestState.worldTick) || out.world;
       out.worldTickChanged = !!(out.learnApplied || out.recorded ||
         (out.changes && out.changes.length));
+      if(logItems.length){
+        var logged = _plotActionLogRecord(travRef, node, "judge", logItems);
+        if(logged) latestState = logged;
+      }
+      if(latestState) out.state = latestState;
       out.ok = !out.violations.length || out.recorded > 0 || out.learnApplied > 0;
       try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(out); }
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
       return out;
     }).catch(function(e){
       done();
-      baseOut.auto = "judge_failed";
-      return baseOut;
+      if(!textFallback){
+        baseOut.auto = "judge_failed";
+        return baseOut;
+      }
+      var fbF = _plotAutoOut(st, node, "fallback");
+      var lF = [], boxF = { state:st || null, branch:(st && st.branch) || null, became:false };
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbF, lF, boxF)){
+        if(boxF.state) fbF.state = boxF.state;
+        if(boxF.branch) fbF.branch = boxF.branch;
+        fbF.branchBecameActive = !!boxF.became;
+        _plotActionLogRecord(travRef, node, "fallback", lF);
+      } else {
+        fbF.auto = "judge_failed";
+      }
+      try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fbF); }catch(e){}
+      return fbF;
     });
   }catch(e){
     baseOut.auto = "judge_failed";
@@ -3185,6 +3514,7 @@ runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTick
 plotActPromptFor: plotActPromptFor, extractPlotActBlock: extractPlotActBlock,
 proposePlotAction: proposePlotAction, applyPlotAction: applyPlotAction,
 applyPlotActReply: applyPlotActReply,
+inferPlotActionFromText: inferPlotActionFromText,
 /* P1-h 隐式因果边 */
 enrichEventGraph: enrichEventGraph,
 };

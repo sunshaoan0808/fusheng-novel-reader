@@ -7047,6 +7047,33 @@ function _plWorldTickReviewHTML(trav){
       } else {
         html += '<div class="meta">人物知识账为空（尚无人物获得新信息）。</div>';
       }
+      /* P1-k：自动提取/兜底的候选行动与通过/拒绝原因（最小文案，安全 DOM/esc） */
+      try{
+        var prState = (typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && trav && trav.plotrunId)
+          ? RP_PLOTRUN.load(trav.plotrunId) : null;
+        var autoLog = (prState && Array.isArray(prState.plotActionLog)) ? prState.plotActionLog : [];
+        if(autoLog.length){
+          html += '<div class="name" style="margin-top:8px">自动提取的候选行动（最近）</div>';
+          for(var al = autoLog.length - 1; al >= 0 && al >= autoLog.length - 5; al--){
+            var ae = autoLog[al] || {};
+            var acts = Array.isArray(ae.actions) ? ae.actions : [];
+            var ress = Array.isArray(ae.results) ? ae.results : [];
+            var srcName = ae.source === "fallback" ? "兜底提取" : (ae.source === "judge" ? "自动判定" : String(ae.source || "自动"));
+            for(var ak = 0; ak < acts.length && ak < 8; ak++){
+              var act = acts[ak] || {};
+              var rr = ress[ak] || {};
+              var okTxt = rr.accepted ? (rr.duplicate ? "通过（已存在，幂等跳过）" : "通过已应用") : "拒绝";
+              var why = (!rr.accepted && Array.isArray(rr.messages) && rr.messages.length)
+                ? "：" + rr.messages.join("；") : "";
+              html += '<div class="kvline pl-world-auto-action"><span class="kv">' + esc(srcName) + '</span> '
+                + '<span class="dim">' + esc(String(act.type || "行动")) + ' · '
+                + esc(String(act.actorId || "")) + ' → ' + esc(String(act.eventId || ""))
+                + (act.factId ? ' · 证据 ' + esc(String(act.factId)) : "") + '</span> '
+                + '<span class="dim">' + esc(okTxt + why) + '</span></div>';
+            }
+          }
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     /* 手动推进按钮：走同一 worldtick 规则并持久化报告 */
     html += '<div class="btnrow pl-world-advance" style="margin-top:10px">'

@@ -1155,23 +1155,50 @@ function factKeywords(fact){
   }
   return out;
 }
-function factMatchesEvent(fact, ev){
+/* 风险/地点标签：hazard|danger|risk 或 place:<地名>。用于在文本未直接出现
+ * 中文地名时，仍能把「当前节点/事件地点」的私有风险知识归到相关事件。 */
+function factHasRiskTag(fact){
+  var tags = (fact && Array.isArray(fact.tags)) ? fact.tags : [];
+  for(var i = 0; i < tags.length && i < 50; i++){
+    var tg = String(tags[i] == null ? "" : tags[i]).toLowerCase().trim();
+    if(!tg) continue;
+    if(tg === "hazard" || tg === "danger" || tg === "risk") return true;
+    if(tg.indexOf("place:") === 0 || tg.indexOf("place_") === 0 || tg.indexOf("place-") === 0) return true;
+  }
+  return false;
+}
+function factMatchesEvent(fact, ev, opts){
   if(!fact || !ev) return false;
   var evId = String(ev.id || "").toLowerCase();
   var tags = Array.isArray(fact.tags) ? fact.tags : [];
+  var placeParts = [];
   for(var i = 0; i < tags.length; i++){
     var tg = String(tags[i] == null ? "" : tags[i]).toLowerCase().trim();
     if(!tg) continue;
     if(tg === evId || tg === ("event:" + evId) || tg === ("event-" + evId)) return true;
     var stripped = tg.replace(/^(?:event|eventid|evt)[:\-_]/, "");
     if(stripped === evId) return true;
+    var pm = tg.match(/^place[:\-_](.+)$/);
+    if(pm && pm[1]) placeParts.push(pm[1]);
   }
-  var evText = ((String(ev.title || "") + " " + String(ev.intent || "") + " " + String(ev.id || ""))).toLowerCase();
+  var evLoc = String(ev.locationId || ev.place || "").toLowerCase().trim();
+  for(var pi = 0; pi < placeParts.length; pi++){
+    if(evLoc && evLoc.indexOf(placeParts[pi]) >= 0) return true;
+  }
+  var evText = ((String(ev.title || "") + " " + String(ev.intent || "") + " " + String(ev.id || "") + " " + evLoc)).toLowerCase();
   if(!evText.trim()) return false;
   var kws = factKeywords(fact);
   for(var k = 0; k < kws.length; k++){
     if(evText.indexOf(kws[k]) >= 0) return true;
   }
+  for(var p2 = 0; p2 < placeParts.length; p2++){
+    if(evText.indexOf(placeParts[p2]) >= 0) return true;
+  }
+  /* 当前节点 + 带风险/地点标签的知识：即使正文地名是中文而标签是拼音，
+   * 也保守地把 actor 当前节点事件标 at_risk（只影响当前节点，不泛化下游）。 */
+  var o = opts && typeof opts === "object" ? opts : {};
+  var curNode = safeId(o.currentNodeId || o.nodeId);
+  if(curNode && String(ev.id) === curNode && factHasRiskTag(fact)) return true;
   return false;
 }
 /* 生成确定性规则：对每个 actor 的私有知识逐条比对「该 actor 参与的事件」标题/意图，
@@ -1204,7 +1231,7 @@ function defaultRules(state, opts){
       var hitFactId = "";
       for(var f = 0; f < factIds.length; f++){
         var fact = actor.knowledge[factIds[f]];
-        if(fact && factMatchesEvent(fact, ev)){ hitFactId = factIds[f]; break; }
+        if(fact && factMatchesEvent(fact, ev, { currentNodeId: nodeId })){ hitFactId = factIds[f]; break; }
       }
       if(!hitFactId) continue;
       matchedEvents.push(ev);
@@ -1363,6 +1390,9 @@ var api = {
   reportState: reportState,
   defaultRules: defaultRules,
   applyAvoidance: applyAvoidance,
+  factKeywords: factKeywords,
+  factMatchesEvent: factMatchesEvent,
+  factHasRiskTag: factHasRiskTag,
   enrichEventGraph: enrichEventGraph
 };
 
