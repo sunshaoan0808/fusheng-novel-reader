@@ -144,6 +144,49 @@ function loadBrowserZip(overrides){
       () => BZ.defaultInflateRaw(comp11, 11), "E_NO_INFLATE");
   }
 
+  /* ============ 2. writeZip 空值 / 总解压限额 / deflateRaw 返回类型 ============ */
+  {
+    /* 2a. 空/非对象条目一律抛 FspkZipError 而非原始 TypeError */
+    await expectErr("writeZip 首条目为 null 抛 FspkZipError", () => Z.writeZip([null]), "bad_input");
+    await expectErr("writeZip 后续条目为 null 抛 FspkZipError",
+      () => Z.writeZip([{ path: "manifest.json", data: "{}" }, null]), "bad_input");
+    await expectErr("writeZip 后续条目为 undefined 抛 FspkZipError",
+      () => Z.writeZip([{ path: "manifest.json", data: "{}" }, undefined]), "bad_input");
+
+    /* 2b. 写端校验 LIMITS.UNZIPPED_TOTAL (60MB)：高压缩比 8×8MB=64MB 不得写出不可读包 */
+    const eightMB = new Uint8Array(M.LIMITS.FILE_BYTES); // 全 0，压缩极小
+    const overEntries = [{ path: "manifest.json", data: "{}" }];
+    for(let i = 0; i < 8; i++) overEntries.push({ path: "data/z" + i + ".bin", data: eightMB });
+    await expectErr("writeZip 总解压字节超 60MB 即拒 E_TOTAL_TOO_LARGE",
+      () => Z.writeZip(overEntries), "E_TOTAL_TOO_LARGE");
+
+    /* 2c. 注入 deflateRaw 返回 ArrayBuffer 时正确走 deflate（不因 d.length===undefined 退回 store） */
+    const textRaw = "A".repeat(1000);
+    const abZip = await Z.writeZip(
+      [{ path: "manifest.json", data: "{}" }, { path: "data/a.txt", data: textRaw }],
+      {
+        deflateRaw: async b => {
+          const u = await Z.defaultDeflateRaw(b);
+          return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); // 纯 ArrayBuffer
+        }
+      }
+    );
+    const abOpened = Z.openZip(abZip);
+    eq("deflateRaw 返回 ArrayBuffer 正常采用 deflate(method=8)", abOpened.entries[1].method, 8);
+    eq("deflateRaw 返回 ArrayBuffer 解压还原一致",
+      new TextDecoder().decode(await abOpened.extract("data/a.txt")), textRaw);
+
+    /* 2d. 注入 deflateRaw 返回 Uint16Array（元素数<raw.length 但字节数>raw.length）必须按字节数退回 store */
+    const raw10 = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // 10 bytes
+    const u16Zip = await Z.writeZip(
+      [{ path: "manifest.json", data: "{}" }, { path: "data/b.bin", data: raw10 }],
+      { deflateRaw: async () => new Uint16Array(6) } // length=6 < 10，但 byteLength=12 > 10
+    );
+    const u16Opened = Z.openZip(u16Zip);
+    eq("deflateRaw 返回 Uint16Array 按 byteLength 比较并退回 store", u16Opened.entries[1].method, 0);
+    eq("退回 store 后内容还原一致", Array.from(await u16Opened.extract("data/b.bin")), Array.from(raw10));
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });

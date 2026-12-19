@@ -125,11 +125,13 @@ async function writeZip(entries, opts){
   opts = opts || {};
   var deflate = opts.deflateRaw || defaultDeflateRaw;
   if(!Array.isArray(entries) || !entries.length) throw FspkZipError("E_EMPTY", "没有条目");
+  if(!entries[0] || typeof entries[0] !== "object") throw FspkZipError("bad_input", "条目须为对象");
   if(entries[0].path !== M.MANIFEST_PATH) throw FspkZipError("E_MANIFEST_FIRST", "第一个条目必须是 manifest.json");
   if(entries.length > LIMITS.ENTRIES) throw FspkZipError("E_TOO_MANY", "条目数超过上限");
-  var seen = {}, locals = [], centrals = [], offset = 0;
+  var seen = {}, locals = [], centrals = [], offset = 0, totalRaw = 0;
   for(var i = 0; i < entries.length; i++){
     var en = entries[i];
+    if(!en || typeof en !== "object") throw FspkZipError("bad_input", "条目须为对象");
     var pe = (en.path === M.MANIFEST_PATH) ? null : M.pathError(en.path);
     if(pe) throw FspkZipError("E_BAD_NAME", "条目名非法：" + en.path + "（" + pe + "）");
     var lk = "$" + String(en.path).toLowerCase();
@@ -137,10 +139,15 @@ async function writeZip(entries, opts){
     seen[lk] = 1;
     var raw = toBytes(en.data);
     if(raw.length > LIMITS.FILE_BYTES) throw FspkZipError("E_FILE_TOO_LARGE", "单文件超过 8MB：" + en.path);
+    totalRaw += raw.length;
+    if(totalRaw > LIMITS.UNZIPPED_TOTAL) throw FspkZipError("E_TOTAL_TOO_LARGE", "解压总量超过 60MB");
     var method = 0, body = raw;
     if(i > 0 && !en.store && raw.length > 0){
       var d = await deflate(raw);
-      if(d && d.length < raw.length){ method = 8; body = toBytes(d); }
+      if(d !== null && d !== undefined){
+        var db = toBytes(d);
+        if(db.length < raw.length){ method = 8; body = db; }
+      }
     }
     var crc = crc32(raw), name = toBytes(en.path);
     var lh = new Uint8Array(30 + name.length), lv = new DataView(lh.buffer);
@@ -156,14 +163,14 @@ async function writeZip(entries, opts){
     cv.setUint32(42, offset, true); ch.set(name, 46);
     locals.push(lh, body); centrals.push(ch);
     offset += lh.length + body.length;
+    if(offset > LIMITS.PACK_BYTES) throw FspkZipError("E_PACK_TOO_LARGE", "整包超过 20MB");
   }
   var cdSize = 0; centrals.forEach(function(c){ cdSize += c.length; });
+  if(offset + cdSize + 22 > LIMITS.PACK_BYTES) throw FspkZipError("E_PACK_TOO_LARGE", "整包超过 20MB");
   var eo = new Uint8Array(22), ev = new DataView(eo.buffer);
   ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, entries.length, true); ev.setUint16(10, entries.length, true);
   ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
-  var out = concat(locals.concat(centrals, [eo]));
-  if(out.length > LIMITS.PACK_BYTES) throw FspkZipError("E_PACK_TOO_LARGE", "整包超过 20MB");
-  return out;
+  return concat(locals.concat(centrals, [eo]), offset + cdSize + 22);
 }
 
 /* ── 读端 ── */
