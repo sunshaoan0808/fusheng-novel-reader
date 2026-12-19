@@ -200,6 +200,17 @@ t("assistant.js 有主题小助手专属注入前缀", asstSrc.includes("当前�
 t("assistant.js 主题人设不加《》经典前缀", !/当前人设: 经典收录角色[\s\S]{0,200}themeAsst/.test(asstSrc));
 t("主题助手开关键归 nd_asst_ 备份域", /FOLLOW_KEY\s*=\s*"nd_asst_/.test(fs.readFileSync(WWW + "/rp/classics.js", "utf8")));
 t("同修讲师只读 ND_CLASSICS.persona（不被主题人设写入）", !/setPersona\([^)]*THEME_ASST/.test(fs.readFileSync(WWW + "/rp/classics.js", "utf8")));
+/* 串台回归（审计修正③）：主题助手零落盘、同修讲师快照不认识主题人设 */
+run("RP_THEME.apply('moye')"); run("ND_CLASSICS.setFollowTheme(true)"); run("ND_CLASSICS.clearPersona()");
+for(const tid of ["nixiao", "xiuchen", "tieqiong", "suzhou"]){
+  run("RP_THEME.apply('" + tid + "')");
+  C("ND_CLASSICS.themeAsst()"); C("ND_CLASSICS.displayName()");
+}
+t("四套主题来回切换从不写 nd_classics_persona", lsMap["nd_classics_persona"] === undefined
+  && C("ND_CLASSICS.persona()") === null);
+t("主题助手文本零落盘（全 localStorage 扫描）", !Object.keys(lsMap).some(k =>
+  /赛博少女助手|废土旅人助手|机甲 AI 助手|现代助理/.test(String(lsMap[k]))));
+t("study_persona 快照只读 persona 不认识主题助手", !fs.readFileSync(WWW + "/rp/study_persona.js", "utf8").includes("themeAsst"));
 /* 设置页开关入口 */
 const prefsSrc = fs.readFileSync(WWW + "/js/app_prefs.js", "utf8");
 const appSrc = fs.readFileSync(WWW + "/app.js", "utf8");
