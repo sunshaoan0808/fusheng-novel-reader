@@ -858,10 +858,15 @@ window.acceptCardEvo = (idx)=>{
     // 写入卡片 (localStorage 自定义卡或运行时)
     try{
       /* P2 F-C1: LLM 建议的 field 不许决定任意存储子键——白名单形态 + 值限长 */
-      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))) throw new Error("bad field");
+      if(!/^[a-z][a-z0-9_]{0,39}$/.test(String(s.field))){ const err = new Error("bad field"); err.__badField = true; throw err; }
       var ck = "nd_cardfield_" + encodeURIComponent(runId) + "_" + encodeURIComponent(name) + "_" + s.field;
       localStorage.setItem(ck, String(s.newVal == null ? "" : s.newVal).slice(0, 4000));
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      console.warn('[fusheng]', e && e.message || e);
+      /* 打磨#5: 存储写失败(配额等)不再静默——建议已从 pending 移出,
+         字段却没落盘,不提示就是悄悄丢数据。白名单拒绝不算写失败。 */
+      if(!e || !e.__badField) uiMessage("角色卡字段保存失败", "写入本机存储失败(可能空间不足)，该建议已不再生效，可稍后重新接受。");
+    }
   }
   showCardEvo();
 };
