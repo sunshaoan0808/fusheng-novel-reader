@@ -5,6 +5,8 @@
  *     R3 quickCfgClose 后 __qcfgState 残留(:76-81)
  *     R4 nd_resume_chat 坏 JSON 永不清理——设置页保存后永远回不了对话(:146-147)
  *     R5 更多设置写恢复记录失败被静默吞——用户失去回原对话的路径且毫不知情
+ *     N1 quickCfgOpen 重开面板不作废在途 discover——旧响应写进新面板的模型列表
+ *     N2 nd_resume_chat 可解析但缺字段的坏记录永不清理——陈旧记录卡在恢复链路上
  *   护栏(修复不得回归): 正常保存链路、校验红字、toSettings 写恢复、afterSave 回填、
  *     normalize、T-3 改址不留旧 Key、close 后在途 discover 不写 DOM、拒绝后重入锁复位。
  * 假 DOM / 假存储，零联网。 */
@@ -146,6 +148,35 @@ const resetErrs = c => ["qc_base_err", "qc_model_err", "qc_key_err"].forEach(id 
   t("R5a 恢复记录写失败有用户可见提示(不再只剩 console)",
     c.__toasts.some(s => /回不到|无法回到|记录|存/.test(s)));
   t("R5b 写失败仍完成跳转(不吞导航)", c.__navCalls.length === 1 && c.__navCalls[0][0] === "settings");
+}
+
+/* ---------- N1 重开面板:在途 discover 不得写新面板 ---------- */
+{
+  const c = fresh({ cfg: {} });
+  c.eval("quickCfgOpen({from:'chat',runId:'x',name:'y'})");
+  seed(c, { qc_base: "https://old.com/v1", qc_key: "sk-old" });
+  let resolveFetch;
+  c.fetch = () => new Promise(res => { resolveFetch = res; });
+  c.eval("quickCfgDiscover()"); /* 在途:fetch 未回 */
+  c.eval("quickCfgOpen({from:'chat',runId:'x',name:'y'})"); /* 未 close 直接重开(多处入口可再调) */
+  resolveFetch({ ok: true, json: async () => ({ data: [{ id: "m-stale" }] }) });
+  await new Promise(res => setTimeout(res, 0));
+  await new Promise(res => setTimeout(res, 0));
+  t("N1a 重开后面板不被旧 discover 灌入过期模型列表", c.els.qc_models.children.length === 0);
+  t("N1b 重开后模型输入框不被旧 discover 回填", c.els.qc_model.value !== "m-stale");
+}
+
+/* ---------- N2 可解析但缺字段的坏记录也要清理 ---------- */
+{
+  for(const [label, raw] of [["数组", "[]"], ["字符串", '"abc"'], ["null", "null"], ["空对象", "{}"]]){
+    const c = fresh({ store: mkStore({ nd_resume_chat: raw }) });
+    const r = c.eval("quickCfgAfterSave()");
+    t(`N2(${label}) 缺字段记录不接管跳转`, r === false);
+    t(`N2(${label}) 坏记录被清理(不再永卡在恢复链路)`, c.store.getItem("nd_resume_chat") === null);
+  }
+  /* 护栏:无记录时不写不删不误跳 */
+  const c = fresh({});
+  t("N2g 无记录返回 false 不跳转", c.eval("quickCfgAfterSave()") === false && c.__chat === null);
 }
 
 /* ---------- 护栏:既有行为不得回归 ---------- */

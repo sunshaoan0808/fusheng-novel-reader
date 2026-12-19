@@ -50,6 +50,8 @@ function quickCfgHTML(cfg){
 }
 function quickCfgOpen(opts){
   opts = opts || {};
+  /* 重开即新会话：作废在途 discover 与防抖定时器，旧响应不得写进新面板 */
+  __qcfgProbe++; if(__qcfgDiscoverTimer) clearTimeout(__qcfgDiscoverTimer);
   var cfg = {};
   try{ cfg = (typeof getCfg === "function") ? (getCfg() || {}) : {}; }catch(e){ cfg = {}; }
   var chat = (typeof CHAT !== "undefined" && CHAT) ? CHAT : {};
@@ -156,13 +158,14 @@ function quickCfgToSettings(){
 /* 设置页保存成功后由 app.js 调用：有 nd_resume_chat 就回原角色并回填草稿。
  * 返回 true 表示已接管跳转；旧引导的 resumeOnboard 仍按原逻辑走。 */
 function quickCfgAfterSave(){
-  var rec = null, corrupt = false;
-  try{ rec = JSON.parse(localStorage.getItem(QCFG_RESUME) || "null"); }catch(e){ rec = null; corrupt = true; }
-  if(corrupt){
-    /* 坏 JSON 不删就会卡在恢复链路上：每次设置页保存都白撞一次，永远回不了原对话 */
+  var rec = null;
+  try{ rec = JSON.parse(localStorage.getItem(QCFG_RESUME) || "null"); }catch(e){ rec = null; }
+  if(!rec || !rec.runId || !rec.name){
+    /* 坏 JSON、或可解析但缺字段的记录（[]/"abc"/null/{}）：不删就会卡在恢复链路上，
+     * 每次设置页保存都白撞一次；无记录时 removeItem 是空操作，无需区分。 */
     try{ localStorage.removeItem(QCFG_RESUME); }catch(_e){ console.warn("[fusheng]", _e && _e.message || _e); }
+    return false;
   }
-  if(!rec || !rec.runId || !rec.name) return false;
   try{ localStorage.removeItem(QCFG_RESUME); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   window.__qcfgResumeDraft = String(rec.draft || "");
   if(typeof chatWith === "function") chatWith(rec.runId, rec.name);
