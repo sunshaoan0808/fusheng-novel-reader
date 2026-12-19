@@ -257,7 +257,8 @@ t("包资产尺寸符合设计规格", PACK_IDS.every(id => {
 }));
 /* 添加项核查：动态切包把 link 放到 head 末尾，和冷启动保持同一 CSS 顺序；助手门控与设置预览均需重绘。 */
 const themeSrc = fs.readFileSync(WWW + "/rp/theme.js", "utf8");
-t("动态主题 CSS 统一移到 head 末尾", /reorderPackCss/.test(themeSrc) && /h\.appendChild\(el\)/.test(themeSrc));
+t("动态主题 CSS 统一移到基底样式表之后", /reorderPackCss/.test(themeSrc) && /insertBefore\(el, lastCss\.nextSibling\)/.test(themeSrc)
+  && /DOMContentLoaded/.test(themeSrc));
 t("助手头像门控使用 data-asst-theme", /\[data-asst-theme\][^\n]*#tbasst/.test(fs.readFileSync(WWW + "/style.css", "utf8")));
 t("切主题同步刷新助手跟随预览", /asstfollowbox/.test(prefsSrc) && /asstFollowHTML\(\)/.test(prefsSrc));
 

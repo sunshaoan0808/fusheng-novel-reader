@@ -310,23 +310,44 @@ function packOf(id){
   var d = def(id == null ? get() : id);
   return (!d.custom && THEME_PACKS[d.id]) ? THEME_PACKS[d.id] : null;
 }
+var __packCssReadyHook = false;
 function ensurePackCss(href){
   var el = document.getElementById("themepackCss");
-  if(el && el.getAttribute("href") === href) return;
+  if(el && el.getAttribute("href") !== href) el.setAttribute("href", href);
   if(!el){
     el = document.createElement("link");
-    el.id = "themepackCss"; el.rel = "stylesheet";
+    el.id = "themepackCss"; el.rel = "stylesheet"; el.setAttribute("href", href);
   }
-  el.setAttribute("href", href);
+  if(!el.parentNode && document.readyState === "loading" && document.addEventListener){
+    if(!__packCssReadyHook){
+      __packCssReadyHook = true;
+      document.addEventListener("DOMContentLoaded", function onPackCssReady(){
+        document.removeEventListener("DOMContentLoaded", onPackCssReady);
+        __packCssReadyHook = false;
+        var current = packOf(get());
+        if(current) ensurePackCss(current.css);
+        reorderPackCss();
+      });
+    }
+    return;
+  }
   if(!el.parentNode){
     var h = document.head || document.getElementsByTagName("head")[0];
     if(h && h.appendChild) h.appendChild(el);
   }
 }
+/* 冷启动 link 插在全部基底 CSS 之后；DOM 未解析完时先挂 head 末尾，再将动态新增样式表置于主题 link 之前。 */
 function reorderPackCss(){
   var el = document.getElementById("themepackCss"), h = document.head;
-  /* 冷启动时主题 link 在基础 CSS 之前；移到 head 末尾后，冷启动与运行时切包同一层叠顺序。 */
-  if(el && h && el.parentNode === h) h.appendChild(el);
+  if(!el || !h || el.parentNode !== h) return;
+  var lastCss = null, children = h.children || [];
+  for(var i = 0; i < children.length; i++){
+    var c = children[i];
+    if(c === el) continue;
+    if(c.tagName === "LINK" && /stylesheet/i.test(c.rel || "")) lastCss = c;
+    else if(c.tagName === "STYLE") lastCss = c;
+  }
+  if(lastCss && el.previousElementSibling !== lastCss) h.insertBefore(el, lastCss.nextSibling);
 }
 function removePackCss(){
   var el = document.getElementById("themepackCss");
