@@ -15,78 +15,113 @@ var WX = {clear: "晴朗", cloudy: "多云", rain: "细雨", snow: "飘雪", fog
 
 /* 人物视觉锚点：从角色卡字段提取性别/年龄/外貌标志特征（发色、发型、耳钉、纹身位置等），
  * 去掉「原文引句」与证据编号，按标志性排序取关键条目，避免场景描述把人物设定冲掉。
+ * 兼容传统 SillyTavern 卡（description/personality/scenario/worldbook/开场白）与结构化 fields。
  * 返回空字符串表示卡上无可锚定信息（不编造）。 */
-function characterAnchor(fieldsOrCard, name){
-var card = (fieldsOrCard && (fieldsOrCard.fields || fieldsOrCard.worldbook || fieldsOrCard.altGreetings || fieldsOrCard.greeting)) ? fieldsOrCard : null;
-var fields = card ? (card.fields || {}) : (fieldsOrCard || {});
-var g = String(fields.gender == null ? "" : fields.gender).trim();
-if(!g && card) { var gt = _cardEntryText(card, name); var gm0 = gt.match(/性别\s*[:：]\s*(男|女)/); if(gm0) g = gm0[1]; }
-var gender = "";
-var gm = g.match(/^(男|女)/);
-if(gm) gender = gm[1];
-else if(/女性|女人|女子|女。/.test(g)) gender = "女";
-else if(/男性|男人|男子|男。/.test(g)) gender = "男";
-var ageRaw = String(fields.age_stage == null ? "" : fields.age_stage).trim();
-if(!ageRaw && card){ var at = _cardEntryText(card, name); var am = at.match(/年龄\s*[:：]\s*([^\n；;，,]+)/); if(am) ageRaw = am[1].trim(); }
-var age = ageRaw.split(/[。；;「（(—–-]/)[0].trim().slice(0, 24);
-var look = _cleanAppearance(fields.appearance_feature || fields.visual_identity || fields.physical_marks || "");
-if(!look && fields.voice_dressing) look = String(fields.voice_dressing).replace(/[「“][^」”]*[」”]/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
-if(!look && card) look = _lookFromCard(card, name);
-var parts = [];
-if(gender) parts.push("性别：" + gender);
-if(age) parts.push("年龄：" + age);
-if(look) parts.push("外貌：" + look);
-return parts.join("；");
+function _safeModuleCall(fn){
+try{ return fn(); }catch(e){ return null; }
 }
-function _cleanAppearance(v){
-var raw = String(v == null ? "" : v);
-if(!raw.trim()) return "";
-raw = raw.replace(/「[^」]*」/g, "").replace(/『[^』]*』/g, "")
-  .replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "");
-var segs = raw.split(/[-•·]/).map(function(x){
-return x.replace(/^[\s:：、，,]+|[\s:：、，,]+$/g, "").replace(/[：:]\s*$/, "").trim();
-}).filter(function(x){ return x.length >= 2; });
-if(!segs.length) return "";
-var scored = segs.map(function(txt, i){
-var sc = 0;
-if(/纹身|刺青|胎记|疤痕|伤/.test(txt)) sc += 6;
-if(/发色|红发|金发|白发|黑发|长发|短发|马尾|发髻|卷发|刘海|染发|染成/.test(txt)) sc += 4;
-if(/耳钉|耳洞|耳环/.test(txt)) sc += 3;
-if(/眼|眉|脸|唇|鼻|肤|肌/.test(txt)) sc += 2;
-if(/裙|衣|裤|鞋|外套|风衣|衬衫|内衣/.test(txt)) sc += 2;
-if(/体格|健壮|瘦弱|高|身材|手茧|手上|脖子|肩/.test(txt)) sc += 2;
-if(i < 2) sc += 1;
-return {txt: txt, i: i, sc: sc};
+/* 复用既有模块的显示/协议清洗（RP_SELFCHECK / RP_VARBLOCK / RP_PCOMMENTS / RP_CHAT），
+ * 单测或旧页面未加载时由下面的正则兜底，行为只剥协议不改正文。 */
+function _stripServiceModules(s){
+var out = String(s == null ? "" : s);
+var scRes = _safeModuleCall(function(){
+if(typeof RP_SELFCHECK !== "undefined" && RP_SELFCHECK && typeof RP_SELFCHECK.stripCheckBlock === "function") return RP_SELFCHECK.stripCheckBlock(out);
+return null;
 });
-scored.sort(function(a, b){ return (b.sc - a.sc) || (a.i - b.i); });
-var picked = [], len = 0;
-for(var k = 0; k < scored.length; k++){
-var it = scored[k];
-if(picked.length && len + it.txt.length > 260) continue;
-picked.push(it); len += it.txt.length;
-if(len >= 240) break;
+if(scRes && scRes.error === "" && typeof scRes.text === "string") out = scRes.text;
+var vbRes = _safeModuleCall(function(){
+if(typeof RP_VARBLOCK !== "undefined" && RP_VARBLOCK && typeof RP_VARBLOCK.stripBlocks === "function") return RP_VARBLOCK.stripBlocks(out);
+return null;
+});
+if(typeof vbRes === "string") out = vbRes;
+var pcRes = _safeModuleCall(function(){
+if(typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS && typeof RP_PCOMMENTS.strip === "function") return RP_PCOMMENTS.strip(out);
+return null;
+});
+if(pcRes && pcRes.changed && typeof pcRes.text === "string") out = pcRes.text;
+var chatRes = _safeModuleCall(function(){
+if(typeof RP_CHAT !== "undefined" && RP_CHAT && typeof RP_CHAT.cleanOut === "function") return RP_CHAT.cleanOut(out);
+return null;
+});
+if(typeof chatRes === "string") out = chatRes;
+return out;
 }
-picked.sort(function(a, b){ return a.i - b.i; });
-return picked.map(function(x){ return x.txt; }).join("，").slice(0, 280);
+function _stripProtocolBlocks(s){
+var out = String(s == null ? "" : s);
+out = out.replace(/<!--[\s\S]*?-->/g, " ");
+out = out.replace(/<rp_check\b[^>]*>[\s\S]*?(?:<\/rp_check\s*>|$)/gi, " ");
+out = out.replace(/<rp_previous_review\b[^>]*>[\s\S]*?(?:<\/rp_previous_review\s*>|$)/gi, " ");
+out = out.replace(/<rppc-data\b[^>]*>[\s\S]*?(?:<\/rppc-data\s*>|$)/gi, " ");
+out = out.replace(/<think(?:ing)?\b[^>]*>[\s\S]*?(?:<\/think(?:ing)?\s*>|$)/gi, " ");
+out = out.replace(/<｜begin▁of▁thinking｜>[\s\S]*?(?:<｜end▁of▁thinking｜>|$)/g, " ");
+out = out.replace(/<(?:UpdateVariable|updatevariable|update)\b[^>]*>[\s\S]*?(?:<\/(?:UpdateVariable|updatevariable|update)\s*>|$)/gi, " ");
+out = out.replace(/<status_current_variables\b[^>]*>[\s\S]*?(?:<\/status_current_variables\s*>|$)/gi, " ");
+out = out.replace(/<StatusPlaceHolderImpl\b[^>]*\/?>/gi, " ");
+out = out.replace(/<roleplay_options\b[^>]*>[\s\S]*?(?:<\/roleplay_options\s*>|$)/gi, " ");
+out = out.replace(/<options\b[^>]*>[\s\S]*?(?:<\/options\s*>|$)/gi, " ");
+out = out.replace(/<option\b[^>]*>[\s\S]*?(?:<\/option\s*>|$)/gi, " ");
+out = out.replace(/<small\b[^>]*>[\s\S]*?(?:<\/small\s*>|$)/gi, " ");
+out = out.replace(/<SUOT\b[^>]*>[\s\S]*?(?:<\/SUOT\s*>|$)/gi, " ");
+out = out.replace(/<(?:摘要|summary)\b[^>]*>[\s\S]*?(?:<\/(?:摘要|summary)\s*>|$)/gi, " ");
+out = out.replace(/<scene\b[^>]*>[\s\S]*?(?:<\/scene\s*>|$)/gi, " ");
+out = out.replace(/<diary\b[^>]*>[\s\S]*?(?:<\/diary\s*>|$)/gi, " ");
+out = out.replace(/<fsbgm-data\b[^>]*>[\s\S]*?(?:<\/fsbgm-data\s*>|$)/gi, " ");
+out = out.replace(/<(?:system|instructions|prompt_note|hidden)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ");
+out = out.replace(/<(details|template)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, " ");
+out = out.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+out = out.replace(/<([a-z][a-z0-9_-]*(?:-data|_data|_tag|_block))\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ");
+/* 状态栏/面板协议块：:::newspaper / :::emotion_status / :::xxx ... ::: */
+out = out.replace(/:::\s*[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*[\s\S]*?:::/g, " ");
+out = out.replace(/:::\s*newspaper\b[\s\S]*$/gi, " ");
+/* 场景/时间增量/变量标记 */
+out = out.replace(/[⟦〚][^⟧〛]*[⟧〛]/g, " ");
+return out;
+}
+function _sanitizeExcerptText(text, keepLines){
+var s = String(text == null ? "" : text);
+s = _stripServiceModules(s);
+var blocks = [];
+s.replace(/<content\b[^>]*>([\s\S]*?)<\/content\s*>/gi, function(_m, inner){ blocks.push(inner); return " "; });
+if(blocks.length) s = blocks.join(" ");
+s = _stripProtocolBlocks(s);
+/* OOC/系统提示/元话术：只剥括号/整行元数据，不碰正常叙事。 */
+s = s.replace(/^\s*【\s*[^】]{0,24}(?:主页|开场|状态|系统|OOC|存档|选项|摘要|提示|面板|角色卡)[^】]{0,24}】\s*/gi, " ");
+s = s.replace(/【\s*[^】]*(?:OOC|系统提示|作者注|选项|存档)[^】]*】/gi, " ");
+s = s.replace(/\[(?:OOC|SYSTEM|系统|作者注|选项|提示)[^\]]*\]/gi, " ");
+s = s.replace(/[（(]\s*(?:OOC|系统提示|作者注|PS|提示)\s*[:：]?[^)）]*[)）]/gi, " ");
+s = s.replace(/(^|[\n\r])\s*(?:OOC|System|系统提示|作者注|模型备注|Prompt)\s*[:：][^\n\r]*/gi, "$1");
+s = s.replace(/(^|[\n\r])\s*(?:好的|好|嗯|OK|Okay)[，,]?\s*这是(?:你|您)(?:所)?(?:需要|需求|要求)的(?:最终)?输出[：:]?[^\n\r]*/gi, "$1");
+s = s.replace(/(^|[\n\r])\s*(?:以下是|这是)(?:你|您)(?:所)?(?:需要|需求|要求)?的?(?:最终)?输出[：:]?[^\n\r]*/gi, "$1");
+s = s.replace(/(^|[\n\r])\s*最终输出[：:]?[^\n\r]*/gi, "$1");
+/* 复用 app 端选项卡解析（若已加载），去掉尾部的 plain/SUOT/options 块。 */
+if(typeof parseAnyOptCard === "function"){
+try{ var oc = parseAnyOptCard(s); if(oc && oc.full) s = s.replace(oc.full, " "); }catch(e){}
+}
+/* 兜底：尾巴上的选择引导 + 连续编号选项（2-6 条，1..n）。 */
+s = s.replace(/(?:^|\n)\s*(?:请选择|选择你的下一步行动|下一步行动|选项)[^\n]*\n(?:\s*(?:\d{1,2}\s*[.、．)）:：]|[①-⑥])[^\n]*\n?){2,6}\s*$/gi, "\n");
+/* 代码围栏与残余 HTML/实体 */
+s = s.replace(/```[\s\S]*?```/g, " ");
+s = s.replace(/&nbsp;|&#160;/gi, " ").replace(/&emsp;|&#8195;/gi, " ")
+  .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+  .replace(/&quot;/gi, "\"").replace(/&#0*39;|&apos;/gi, "'");
+s = s.replace(/<[^>]*>/g, " ");
+s = s.replace(/[\u200B-\u200D\uFEFF]/g, "");
+if(keepLines){
+s = s.replace(/[ \t\u3000]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{2,}/g, "\n");
+s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "");
+}else{
+s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "").replace(/\s+/g, " ");
+}
+return s;
 }
 /* 2026-12-17 生图摘录清洗: 酒馆卡/预设回复常以 :::newspaper 状态栏、<summary>、<small>、
- * OOC 存档前缀开头, 取原文前 60 字会把协议元数据当画面。先剥外壳, 只留真正叙事。 */
-function cleanExcerpt(text){
-var s = String(text == null ? "" : text);
-s = s.replace(/^\s*【OOC 存档·[^】]*】\s*/, "");
-var cm = s.match(/<content>([\s\S]*?)<\/content>/i);
-if(cm) s = cm[1];
-s = s.replace(/:::\s*newspaper[\s\S]*?:::/gi, " ")
-  .replace(/<摘要>[\s\S]*?<\/摘要>/gi, " ")
-  .replace(/<small>[\s\S]*?<\/small>/gi, " ")
-  .replace(/<roleplay_options[\s\S]*?<\/roleplay_options>/gi, " ")
-  .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, " ")
-  .replace(/<status_current_variables>[\s\S]*?<\/status_current_variables>/gi, " ")
-  .replace(/<StatusPlaceHolderImpl\s*\/?>/gi, " ")
-  .replace(/```[\s\S]*?```/g, " ")
-  .replace(/<[^>]+>/g, " ")
-  .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, "\"");
-s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "").replace(/\s+/g, " ");
+ * OOC 存档前缀开头, 取原文前 60 字会把协议元数据当画面。先复用显示清洗并剥外壳,
+ * 只留真正叙事；默认截断到 200 字内的干净场景摘录。 */
+function cleanExcerpt(text, maxLen){
+var s = _sanitizeExcerptText(text);
+var lim = (maxLen == null) ? 200 : parseInt(maxLen, 10);
+if(!(lim > 0)) lim = 200;
+if(s.length > lim) s = s.slice(0, lim);
 return s;
 }
 
@@ -126,39 +161,246 @@ if(wm && wm[1].trim()){ place = wm[1].trim(); weatherName = wm[2].trim(); }
 }
 return {place:place || "", period:period, time:time, weatherName:weatherName || "", person:person || ""};
 }
+function _periodFromLabel(v){
+var s = String(v == null ? "" : v).trim();
+if(!s) return "";
+if(/^(dawn|morning|noon|afternoon|dusk|night|midnight)$/i.test(s)) return s.toLowerCase();
+if(/清晨|早晨|黎明|破晓/.test(s)) return "dawn";
+if(/上午|早上/.test(s)) return "morning";
+if(/正午|中午/.test(s)) return "noon";
+if(/下午|午后/.test(s)) return "afternoon";
+if(/黄昏|傍晚|日落/.test(s)) return "dusk";
+if(/深夜|午夜|凌晨/.test(s)) return "midnight";
+if(/夜晚|晚上|夜里/.test(s)) return "night";
+return "";
+}
+/* <scene>/<diary>/[⟦地点=…⟧] 与 :::newspaper 字段兜底（导入卡没有协议时尽量取得到）。 */
+function parseSceneFields(content){
+var s = String(content == null ? "" : content);
+var out = {place:"", period:"", weather:"", weatherName:"", diary:"", present:[], person:"", time:""};
+var has = false;
+var sceneM = s.match(/<scene\b[^>]*>([\s\S]*?)<\/scene\s*>/i);
+if(sceneM){
+var inner = sceneM[1];
+var mp = inner.match(/地点\s*[:：]\s*([^\n]+)/); if(mp){ out.place = mp[1].trim(); has = true; }
+var mt = inner.match(/时段\s*[:：]\s*([^\s，,；;。\n]+)/); if(mt){ out.period = _periodFromLabel(mt[1]); has = true; }
+var mw = inner.match(/天气\s*[:：]\s*([^\n，,；;。]+)/); if(mw){ out.weatherName = mw[1].trim(); has = true; }
+var mpr = inner.match(/在场\s*[:：]\s*([^\n]+)/); if(mpr){
+out.present = mpr[1].split(/[,，、]/).map(function(x){ return x.trim(); }).filter(Boolean); has = true;
+}
+}
+var dm = s.match(/<diary\b[^>]*>([\s\S]*?)<\/diary\s*>/i);
+if(dm){ var dt = _sanitizeExcerptText(dm[1]).slice(0, 120); if(dt){ out.diary = dt; has = true; } }
+var mkRe = /[⟦〚]([^⟧〛]*)[⟧〛]/g, mm;
+while((mm = mkRe.exec(s))){
+var tg = String(mm[1] || "").trim();
+var m1 = tg.match(/^地点\s*=\s*(.+)$/); if(m1 && !out.place){ out.place = m1[1].trim(); has = true; continue; }
+var m2 = tg.match(/^天气\s*=\s*(.+)$/); if(m2 && !out.weatherName){ out.weatherName = m2[1].trim(); has = true; continue; }
+var m3 = tg.match(/^在场\s*=\s*(.+)$/); if(m3 && !out.present.length){ out.present = m3[1].split(/[,，、]/).map(function(x){ return x.trim(); }).filter(Boolean); has = true; continue; }
+var m4 = tg.match(/^\+\s*(\d+)\s*(分钟|小时|天)$/); if(m4){ out.timeAdd = (out.timeAdd || 0) + (+m4[1]) * (m4[2] === "小时" ? 60 : m4[2] === "天" ? 1440 : 1); has = true; }
+}
+var np = parseNewspaperScene(s);
+if(np){
+if(!out.place) out.place = np.place;
+if(!out.period) out.period = np.period;
+if(!out.weatherName) out.weatherName = np.weatherName;
+out.person = np.person || out.person;
+if(np.time && !out.time) out.time = np.time;
+has = true;
+}
+return has ? out : null;
+}
 
-function _cardEntryText(card, name){
+function characterAnchor(fieldsOrCard, name){
+var src = fieldsOrCard;
+if(typeof src === "string") src = {description: src};
+var isCard = !!(src && typeof src === "object" && (
+src.fields || src.worldbook || src.altGreetings || src.greeting ||
+src.description || src.personality || src.scenario || src.raw || src.first_mes
+));
+var card = isCard ? src : null;
+var fields = card ? (card.fields || {}) : (src && typeof src === "object" ? src : {});
+var g = String(fields.gender == null ? "" : fields.gender).trim();
+if(!g && card){ var gt = _cardEntryText(card, name) || _cardSourceText(card, name); var gm0 = gt.match(/性别\s*[:：]\s*(男|女)/); if(gm0) g = gm0[1]; }
+var gender = "";
+var gm = g.match(/^(男|女)/);
+if(gm) gender = gm[1];
+else if(/女性|女人|女子|女。/.test(g)) gender = "女";
+else if(/男性|男人|男子|男。/.test(g)) gender = "男";
+var ageRaw = String(fields.age_stage == null ? "" : fields.age_stage).trim();
+if(!ageRaw && card){ var at = _cardEntryText(card, name) || _cardSourceText(card, name); var am = at.match(/年龄\s*[:：]\s*([^\n；;，,]+)/); if(am) ageRaw = am[1].trim(); }
+var age = ageRaw.split(/[。；;「（(—–-]/)[0].trim().slice(0, 24);
+var look = _cleanAppearance(fields.appearance_feature || fields.visual_identity || fields.physical_marks || fields.appearance || fields.looks || "");
+if(!look && fields.voice_dressing) look = _cleanAppearance(String(fields.voice_dressing).replace(/[「“][^」”]*[」”]/g, ""));
+if(!look){
+var srcCard = card;
+if(!srcCard && fields && (fields.core_identity || fields.core_traits || fields.description || fields.personality || fields.scenario)){
+srcCard = {fields: fields, description: fields.description, personality: fields.personality, scenario: fields.scenario};
+}
+if(srcCard) look = _lookFromCard(srcCard, name);
+}
+var parts = [];
+if(gender) parts.push("性别：" + gender);
+if(age) parts.push("年龄：" + age);
+if(look) parts.push("外貌：" + look);
+return parts.join("；");
+}
+function _cleanAppearance(v){
+var raw = String(v == null ? "" : v);
+if(!raw.trim()) return "";
+raw = raw.replace(/<[^>]+>/g, " ").replace(/「[^」]*」/g, "").replace(/『[^』]*』/g, "")
+  .replace(/\([^)]*\)/g, "").replace(/（[^）]*）/g, "")
+  .replace(/\s*\n+\s*/g, "；").replace(/[ \t]+/g, " ");
+var segs = raw.split(/[-•·]/).map(function(x){
+return x.replace(/^[\s:：、，,；;]+|[\s:：、，,；;]+$/g, "").replace(/[：:]\s*$/, "").trim();
+}).filter(function(x){ return x.length >= 2; });
+if(!segs.length) return "";
+var scored = segs.map(function(txt, i){
+var sc = 0;
+if(/纹身|刺青|胎记|疤痕|伤/.test(txt)) sc += 6;
+if(/发色|红发|金发|白发|黑发|长发|短发|马尾|发髻|卷发|刘海|染发|染成|发丝|发尾/.test(txt)) sc += 4;
+if(/耳钉|耳洞|耳环/.test(txt)) sc += 3;
+if(/眼|眉|脸|唇|鼻|肤|肌|瞳|睫毛/.test(txt)) sc += 2;
+if(/裙|衣|裤|鞋|外套|风衣|衬衫|内衣|针织|毛衣|围巾|帽/.test(txt)) sc += 2;
+if(/体格|健壮|瘦弱|高挑|身高|身材|手茧|手上|脖子|肩|锁骨|手指|腰|腿/.test(txt)) sc += 2;
+if(i < 2) sc += 1;
+return {txt: txt, i: i, sc: sc};
+});
+scored.sort(function(a, b){ return (b.sc - a.sc) || (a.i - b.i); });
+var picked = [], len = 0;
+for(var k = 0; k < scored.length; k++){
+var it = scored[k];
+if(picked.length && len + it.txt.length > 260) continue;
+picked.push(it); len += it.txt.length;
+if(len >= 240) break;
+}
+picked.sort(function(a, b){ return a.i - b.i; });
+return picked.map(function(x){ return x.txt; }).join("，").replace(/[；;]{2,}/g, "；").replace(/^[；;，,\s]+|[；;，,\s]+$/g, "").slice(0, 280);
+}
+function _cardEntries(card, name){
 try{
 var entries = Array.isArray(card && card.worldbook) ? card.worldbook : [];
 var nm = String(name || "").trim();
+var cardName = String((card && card.name) || "").trim();
+var matched = [], loose = [];
 for(var i = 0; i < entries.length; i++){
 var e = entries[i] || {};
+if(e.disabled === true) continue;
 var comment = String(e.comment || e.name || e.title || "");
-var keys = Array.isArray(e.keys) ? e.keys : (Array.isArray(e.key) ? e.key : []);
-var hit = nm && (comment.indexOf(nm) >= 0 || keys.some(function(k){ return String(k).indexOf(nm) >= 0; })
-  || String(e.content || "").indexOf(nm) >= 0);
-if(hit) return String(e.content || "");
+var keys = Array.isArray(e.keys) ? e.keys
+  : Array.isArray(e.key) ? e.key
+  : Array.isArray(e.trigger_keywords) ? e.trigger_keywords
+  : (Array.isArray(e.keywords) ? e.keywords : []);
+var content = String(e.content || "");
+var hit = nm && (comment.indexOf(nm) >= 0
+  || keys.some(function(k){ return String(k).indexOf(nm) >= 0 || nm.indexOf(String(k)) >= 0; })
+  || content.indexOf(nm) >= 0);
+if(hit){ matched.push(content); continue; }
+var hitCard = cardName && !nm && (comment.indexOf(cardName) >= 0 || content.indexOf(cardName) >= 0);
+if(hitCard){ matched.push(content); continue; }
+if(!comment && keys.length === 0) loose.push(content);
 }
-}catch(e){}
-return "";
+if(!matched.length && entries.length === 1 && entries[0] && !entries[0].disabled) matched.push(String(entries[0].content || ""));
+if(!matched.length) matched = loose;
+return matched.filter(Boolean);
+}catch(e){ return []; }
+}
+function _cardEntryText(card, name){
+var arr = _cardEntries(card, name);
+return arr.length ? arr.join("\n") : "";
+}
+function _cardSourceText(card, name){
+try{
+var f = (card && card.fields) || {};
+var out = [];
+function add(v){ var s = String(v == null ? "" : v).trim(); if(s) out.push(s); }
+add(f.core_identity); add(card && card.description);
+add(f.core_traits); add(card && card.personality);
+add(card && card.scenario); add(f.scenario);
+add(card && card.greeting); add(f.greeting);
+if(card && Array.isArray(card.altGreetings)) add(card.altGreetings[0]);
+if(card && card.raw && typeof card.raw === "object"){ add(card.raw.description); add(card.raw.personality); }
+return out.join("\n");
+}catch(e){ return ""; }
+}
+var _APPEAR_TOP_LABELS = ["外貌描写","外貌特征","外貌","外形","长相","容貌","形象","外观","身体特征","标记特征","显著特征","发型发色","发色发型","发型","发色","头发","眼睛","眼睛颜色","瞳色","眉毛","睫毛","五官","脸型","肤色","体型","身高","纹身","胎记","穿着风格","穿着打扮","穿着","着装","服饰","衣着","配饰"];
+var _APPEAR_STOP_LABELS = ["性格","性格特征","背景","核心身份","核心信息","核心设定","经历","人生经历","人际关系","关系","能力","技能","说话方式","口癖","台词","喜好","爱好","讨厌","厌恶","目标","秘密","身份","姓名","名称","性别","年龄","职业","所在地","生命经历","世界规则","行为禁忌","社交状态","世界观","故事角色","立场稳定度","行为逻辑","生命轨迹"];
+function _extractAppearanceSections(text){
+var cleaned = _sanitizeExcerptText(text, true);
+if(!cleaned) return "";
+var lines = cleaned.replace(/\r/g, "").split(/\n/);
+var sections = [], cur = null, buf = [];
+function flush(){
+if(cur){ var body = buf.join(" ").replace(/\s+/g, " ").trim(); if(body) sections.push(body); }
+cur = null; buf = [];
+}
+for(var i = 0; i < lines.length; i++){
+var line = String(lines[i] || "");
+var trimmed = line.trim();
+if(!trimmed){ if(cur && buf.length) buf.push(" "); continue; }
+var m = trimmed.match(/^([^:：]{1,18})\s*[:：]\s*(.*)$/);
+var label = m ? m[1].replace(/^[\s*#\-•·]+/, "").trim() : "";
+if(m && _APPEAR_TOP_LABELS.indexOf(label) >= 0){
+flush(); cur = label;
+if(m[2].trim()) buf.push(m[2].trim());
+continue;
+}
+if((m && _APPEAR_STOP_LABELS.indexOf(label) >= 0) || _APPEAR_STOP_LABELS.indexOf(trimmed) >= 0){
+flush(); continue;
+}
+if(cur){
+if(m && /^(?:整体印象|发型发色|发型|发色|眼睛|显著特征|外出着装|配饰|肤色|体型|身高|五官|面部|手部|腿部|纹身|备注)\s*$/.test(label)){
+if(m[2].trim()) buf.push(m[2].trim());
+}else{
+buf.push(trimmed);
+}
+}
+}
+flush();
+return sections.join("；").replace(/[；;]{2,}/g, "；").replace(/^[；;\s]+|[；;\s]+$/g, "").trim();
+}
+function _appearanceFromSentences(text){
+var cleaned = _sanitizeExcerptText(text, true);
+if(!cleaned) return "";
+var sents = cleaned.split(/[\n。！？!?；;]/);
+var picked = [];
+var kw = /(?:头发|长发|短发|中长发|卷发|直发|黑发|白发|红发|金发|棕发|染发|发色|发型|马尾|发髻|刘海|鬓|胡须|胡子|眼镜|眸子|眼眸|瞳孔|瞳|眼睛|眼尾|睫毛|眉|皮肤|肤色|白皙|古铜|脸型|脸颊|脸蛋|面容|嘴唇|唇|鼻梁|鼻子|耳朵|耳钉|耳环|项链|手表|手链|戒指|围巾|风衣|毛衣|针织|衬衫|外套|西装|制服|夹克|裙|裤子|牛仔裤|鞋|靴子|帽子|纹身|刺青|胎记|疤痕|痣|高挑|身高|身材|体态|瘦弱|丰满|健壮|纤细|修长|肩膀|锁骨|脖子|手腕|手指|腰肢|大腿)/;
+for(var i = 0; i < sents.length && picked.length < 3; i++){
+var s = sents[i].replace(/^[\s，,、]+|[\s，,、]+$/g, "").trim();
+if(s.length < 4) continue;
+if(s.length > 140) s = s.slice(0, 140);
+if(kw.test(s)) picked.push(s);
+}
+return picked.join("；").slice(0, 280);
 }
 function _lookFromCard(card, name){
 try{
-var c = _cardEntryText(card, name);
-if(c){
-var out = [];
-var m = c.match(/外貌描写\s*[:：]([\s\S]*?)(?=\n\s*(?:穿着风格|性格|背景|核心身份|$))/);
-if(m) out.push(m[1]);
-var m2 = c.match(/穿着风格\s*[:：]([\s\S]*?)(?=\n\s*(?:性格|背景|核心身份|外貌描写|$))/);
-if(m2) out.push(m2[1]);
-if(out.length) return out.join("；").replace(/[ \t]+/g, " ").replace(/\n+/g, "；").replace(/[；;]{2,}/g, "；").replace(/^[；;\s]+|[；;\s]+$/g, "").trim().slice(0, 360);
+var sources = [];
+var matched = _cardEntries(card, name);
+for(var mi = 0; mi < matched.length; mi++) sources.push({t: matched[mi], wb: true});
+var f = (card && card.fields) || {};
+function push(v){ var s = String(v == null ? "" : v).trim(); if(s) sources.push({t: s, wb: false}); }
+push(f.core_identity); push(card && card.description);
+push(f.core_traits); push(card && card.personality);
+push(card && card.scenario); push(f.scenario);
+push(card && card.greeting); push(f.greeting);
+if(card && Array.isArray(card.altGreetings)){ push(card.altGreetings[0]); }
+if(card && card.raw && typeof card.raw === "object"){ push(card.raw.description); push(card.raw.personality); }
+var pieces = [], seen = {};
+for(var i = 0; i < sources.length && pieces.length < 4; i++){
+var src = sources[i];
+var txt = _sanitizeExcerptText(src.t, true);
+if(!txt) continue;
+var sec = _extractAppearanceSections(txt);
+var add = sec || _appearanceFromSentences(txt);
+if(!add) continue;
+add = _cleanAppearance(add);
+if(!add) continue;
+if(seen[add]) continue;
+seen[add] = true;
+pieces.push(add);
 }
-var txt = [card && card.description, card && card.greeting, card && (card.altGreetings || []).join(" ")].filter(Boolean).join("\n");
-if(!txt) return "";
-var sents = txt.replace(/<[^>]+>/g, " ").split(/[\n。！？]/).map(function(x){ return x.trim(); }).filter(function(x){
-return x.length >= 8 && /(发|髪|发型|眼镜|针织|毛衣|外套|风衣|衬衫|裙|裤|鞋|围巾|耳钉|耳环|项链|手表|疤|胎记|纹身|皮肤|肤色|眉眼|眼睛|脸|唇|鼻|胖|瘦|高挑|身高|岁)/.test(x);
-});
-return sents.slice(0, 2).join("；").slice(0, 260);
+return pieces.join("；").slice(0, 280);
 }catch(e){ return ""; }
 }
 function buildPrompt(scene, opts){
@@ -281,6 +523,230 @@ return {on: c.sceneAuto !== false, mode: mode, every: every};
 function sceneAutoOn(){ return sceneAutoCfg().on; }
 
 var AUTO_STATE_KEY = "nd_sceneauto_state_v1";
+/* 自动配图预算：独立存储键，绝不覆盖旧 AUTO_STATE_KEY（旧轮数/开关兼容）。
+ * 每聊每日生成上限、全局每日上限、连续失败熔断（默认停用到手动重置）。
+ * 手动「配图/重画」走 RP_SCENEIMG.generate，不经过这里。 */
+var AUTO_BUDGET_KEY = "nd_sceneauto_budget_v1";
+var AUTO_BUDGET_DEFAULTS = { perChat: 12, daily: 30, failLimit: 3, cooldownMs: 0 };
+var _memBudgetState = null;
+var _budgetReservations = 0;
+var _budgetReservationAt = 0;
+function _budgetNow(){
+try{ var n = Date.now(); return isFinite(n) ? Number(n) : 0; }catch(e){ return 0; }
+}
+function _budgetDay(now){
+var ms = (now == null) ? _budgetNow() : now;
+return String(Math.floor(ms / 86400000));
+}
+function _budgetStorage(){
+try{ if(typeof localStorage !== "undefined" && localStorage) return localStorage; }catch(e){}
+return null;
+}
+function _budgetReadRaw(){
+var ls = _budgetStorage();
+if(!ls) return _memBudgetState;
+try{ return ls.getItem(AUTO_BUDGET_KEY); }catch(e){ return _memBudgetState; }
+}
+function _budgetWriteRaw(str){
+_memBudgetState = str;
+var ls = _budgetStorage();
+if(!ls) return;
+try{ ls.setItem(AUTO_BUDGET_KEY, String(str)); }catch(e){}
+}
+function _budgetInt(v, dflt, min, max){
+var n = parseInt(v, 10);
+if(!isFinite(n)) n = dflt;
+if(n < min) n = min;
+if(max != null && n > max) n = max;
+return n;
+}
+function _budgetPick(cfg, extra, keys){
+var b = (extra && extra.budget && typeof extra.budget === "object") ? extra.budget : extra;
+for(var i = 0; i < keys.length; i++){
+var k = keys[i];
+if(b && typeof b === "object" && b[k] != null && b[k] !== "") return b[k];
+}
+for(var j = 0; j < keys.length; j++){
+var k2 = keys[j];
+if(cfg && cfg[k2] != null && cfg[k2] !== "") return cfg[k2];
+}
+return undefined;
+}
+function autoBudgetCfg(extra){
+var c = {};
+try{ c = (typeof getRpCfg === "function") ? (getRpCfg() || {}) : {}; }catch(e){ c = {}; }
+var perChat = _budgetInt(_budgetPick(c, extra, ["sceneAutoMaxChat","sceneAutoPerChat","sceneAutoMaxPerChat","sceneAutoChatMax","sceneAutoBudgetPerChat","perChat","maxChat"]), AUTO_BUDGET_DEFAULTS.perChat, 1, 1000);
+var daily = _budgetInt(_budgetPick(c, extra, ["sceneAutoDailyMax","sceneAutoMaxDaily","sceneAutoDailyLimit","sceneAutoBudgetDaily","dailyMax","daily"]), AUTO_BUDGET_DEFAULTS.daily, 1, 10000);
+var failLimit = _budgetInt(_budgetPick(c, extra, ["sceneAutoFailLimit","sceneAutoMaxFail","sceneAutoFailStreak","sceneAutoBreakerFail","failLimit"]), AUTO_BUDGET_DEFAULTS.failLimit, 1, 100);
+var coolMsRaw = _budgetPick(c, extra, ["sceneAutoCooldownMs","cooldownMs"]);
+var coolMinRaw = _budgetPick(c, extra, ["sceneAutoCooldownMin","cooldownMin"]);
+var cooldownMs = AUTO_BUDGET_DEFAULTS.cooldownMs;
+if(coolMsRaw != null && coolMsRaw !== "") cooldownMs = Math.max(0, parseInt(coolMsRaw, 10) || 0);
+else if(coolMinRaw != null && coolMinRaw !== "") cooldownMs = Math.max(0, (parseFloat(coolMinRaw) || 0) * 60000);
+return {perChat: perChat, daily: daily, failLimit: failLimit, cooldownMs: cooldownMs};
+}
+function _budgetEmptyState(){
+return {v: 1, day: _budgetDay(), dailyUsed: 0, chats: {}, failStreak: 0, broken: false,
+brokenAt: 0, lastError: "", stats: {attempts: 0, success: 0, fail: 0}, requests: []};
+}
+function _budgetNormalizeState(raw){
+var st;
+if(typeof raw === "string"){
+try{ st = JSON.parse(raw || "{}"); }catch(e){ st = null; }
+}else st = raw;
+if(!st || typeof st !== "object" || Array.isArray(st)) st = _budgetEmptyState();
+var day = _budgetDay();
+if(st.day !== day){ st.day = day; st.dailyUsed = 0; st.chats = {}; }
+if(!st.chats || typeof st.chats !== "object" || Array.isArray(st.chats)) st.chats = {};
+var chatKeys = Object.keys(st.chats);
+for(var i = 0; i < chatKeys.length; i++){
+var ck = chatKeys[i], cv = st.chats[ck];
+var n = (cv && typeof cv === "object") ? cv.used : cv;
+st.chats[ck] = {used: Math.max(0, parseInt(n, 10) || 0)};
+}
+st.v = 1;
+st.dailyUsed = Math.max(0, parseInt(st.dailyUsed, 10) || 0);
+st.failStreak = Math.max(0, parseInt(st.failStreak, 10) || 0);
+st.broken = !!st.broken;
+st.brokenAt = Number(st.brokenAt) || 0;
+st.lastError = typeof st.lastError === "string" ? st.lastError.slice(0, 80) : "";
+var stats = (st.stats && typeof st.stats === "object") ? st.stats : {};
+st.stats = {
+attempts: Math.max(0, parseInt(stats.attempts, 10) || 0),
+success: Math.max(0, parseInt(stats.success, 10) || 0),
+fail: Math.max(0, parseInt(stats.fail, 10) || 0)
+};
+st.requests = Array.isArray(st.requests) ? st.requests.slice(-50) : [];
+return st;
+}
+function _loadBudgetState(){
+return _budgetNormalizeState(_budgetReadRaw());
+}
+function _saveBudgetState(st){
+try{ _budgetWriteRaw(JSON.stringify(_budgetNormalizeState(st))); }catch(e){}
+}
+function _budgetChatUsed(st, k){
+var rec = st.chats[String(k || "")];
+return rec ? (parseInt(rec.used, 10) || 0) : 0;
+}
+function _budgetGate(chatKey, opts, consume){
+var cfg = autoBudgetCfg(opts);
+var st = _loadBudgetState();
+var k = String(chatKey || "");
+var now = _budgetNow();
+if(st.broken){
+if(cfg.cooldownMs > 0 && st.brokenAt && (now - st.brokenAt) >= cfg.cooldownMs){
+st.broken = false; st.failStreak = 0; st.lastError = "";
+}else{
+return {ok: false, reason: "breaker", broken: true, failStreak: st.failStreak,
+maxChat: cfg.perChat, maxDaily: cfg.daily, failLimit: cfg.failLimit,
+usedChat: _budgetChatUsed(st, k), usedDaily: st.dailyUsed};
+}
+}
+var usedChat = _budgetChatUsed(st, k);
+if(st.dailyUsed >= cfg.daily){
+_saveBudgetState(st);
+return {ok: false, reason: "daily", broken: st.broken, failStreak: st.failStreak,
+maxChat: cfg.perChat, maxDaily: cfg.daily, failLimit: cfg.failLimit,
+usedChat: usedChat, usedDaily: st.dailyUsed};
+}
+if(usedChat >= cfg.perChat){
+_saveBudgetState(st);
+return {ok: false, reason: "chat", broken: st.broken, failStreak: st.failStreak,
+maxChat: cfg.perChat, maxDaily: cfg.daily, failLimit: cfg.failLimit,
+usedChat: usedChat, usedDaily: st.dailyUsed};
+}
+if(consume){
+st.dailyUsed += 1;
+st.chats[k] = {used: usedChat + 1};
+st.stats.attempts += 1;
+_saveBudgetState(st);
+return {ok: true, reason: "", broken: st.broken, failStreak: st.failStreak,
+maxChat: cfg.perChat, maxDaily: cfg.daily, failLimit: cfg.failLimit,
+usedChat: usedChat + 1, usedDaily: st.dailyUsed};
+}
+return {ok: true, reason: "", broken: st.broken, failStreak: st.failStreak,
+maxChat: cfg.perChat, maxDaily: cfg.daily, failLimit: cfg.failLimit,
+usedChat: usedChat, usedDaily: st.dailyUsed};
+}
+function checkAutoBudget(chatKey, opts){ return _budgetGate(chatKey, opts, false); }
+function consumeAutoBudget(chatKey, opts){ return _budgetGate(chatKey, opts, true); }
+function _safeBudgetError(err){
+try{
+var s = (typeof err === "string") ? err : ((err && err.message) ? String(err.message) : "generate-failed");
+s = s.replace(/https?:\/\/\S+/gi, "[url]").replace(/(?:key|token|authorization)\s*[=:]\s*\S+/gi, "[redacted]");
+return s.replace(/\s+/g, " ").trim().slice(0, 80) || "generate-failed";
+}catch(e){ return "generate-failed"; }
+}
+function _recordAutoOutcome(chatKey, ok, err, opts){
+try{
+var cfg = autoBudgetCfg(opts);
+var st = _loadBudgetState();
+var now = _budgetNow();
+var k = String(chatKey || "");
+if(ok){
+st.failStreak = 0;
+if(st.broken){ st.broken = false; st.brokenAt = 0; st.lastError = ""; }
+st.stats.success += 1;
+}else{
+st.failStreak += 1;
+st.stats.fail += 1;
+st.lastError = _safeBudgetError(err);
+if(st.failStreak >= cfg.failLimit){ st.broken = true; st.brokenAt = now; }
+}
+st.requests.push({at: now, chat: k.slice(0, 80), ok: !!ok, error: ok ? "" : st.lastError, failStreak: st.failStreak});
+if(st.requests.length > 50) st.requests = st.requests.slice(-50);
+_saveBudgetState(st);
+return {failStreak: st.failStreak, broken: st.broken, brokenAt: st.brokenAt, lastError: st.lastError};
+}catch(e){ return {failStreak: 0, broken: false, brokenAt: 0, lastError: ""}; }
+}
+function recordAutoBudgetSuccess(chatKey, opts){ return _recordAutoOutcome(chatKey, true, "", opts); }
+function recordAutoBudgetFailure(chatKey, err, opts){ return _recordAutoOutcome(chatKey, false, err, opts); }
+function getAutoBudgetState(){
+try{ return JSON.parse(JSON.stringify(_loadBudgetState())); }catch(e){ return _budgetEmptyState(); }
+}
+function getAutoBudgetStats(){
+try{ var st = getAutoBudgetState(); return {attempts: st.stats.attempts, success: st.stats.success, fail: st.stats.fail, failStreak: st.failStreak, broken: st.broken}; }
+catch(e){ return {attempts: 0, success: 0, fail: 0, failStreak: 0, broken: false}; }
+}
+function getAutoBudgetLog(){
+try{ return getAutoBudgetState().requests.slice(); }catch(e){ return []; }
+}
+function exportAutoBudget(){
+try{
+var st = getAutoBudgetState();
+return JSON.stringify({v: st.v, day: st.day, dailyUsed: st.dailyUsed, chats: st.chats,
+failStreak: st.failStreak, broken: st.broken, brokenAt: st.brokenAt, lastError: st.lastError,
+stats: st.stats, requests: st.requests});
+}catch(e){ return "{}"; }
+}
+function exportAutoBudgetLog(){ return JSON.stringify(getAutoBudgetLog()); }
+function autoBudgetStatus(chatKey, opts){
+var cfg = autoBudgetCfg(opts);
+var st = getAutoBudgetState();
+var k = String(chatKey || "");
+var usedChat = _budgetChatUsed(st, k);
+var gate = checkAutoBudget(k, opts);
+return {ok: gate.ok, reason: gate.reason || "", usedChat: usedChat, maxChat: cfg.perChat,
+usedDaily: st.dailyUsed, maxDaily: cfg.daily, failStreak: st.failStreak, failLimit: cfg.failLimit,
+broken: st.broken, brokenAt: st.brokenAt, lastError: st.lastError,
+stats: st.stats, requests: st.requests.length};
+}
+function resetAutoBreaker(){
+var st = _loadBudgetState();
+st.broken = false; st.failStreak = 0; st.brokenAt = 0; st.lastError = "";
+_saveBudgetState(st);
+return getAutoBudgetState();
+}
+function resetAutoBudget(chatKey, opts){
+var st = _loadBudgetState();
+st.broken = false; st.failStreak = 0; st.brokenAt = 0; st.lastError = "";
+if(chatKey != null && String(chatKey) !== "") delete st.chats[String(chatKey)];
+else { st.dailyUsed = 0; st.chats = {}; }
+if(opts && opts.clearLog){ st.requests = []; st.stats = {attempts: 0, success: 0, fail: 0}; }
+_saveBudgetState(st);
+return getAutoBudgetState();
+}
 function _loadAutoState(){
 try{ return JSON.parse(localStorage.getItem(AUTO_STATE_KEY) || "{}") || {}; }
 catch(e){ return {}; }
@@ -304,8 +770,16 @@ st[k] = rec;
 _saveAutoState(st);
 }
 if(!scene || typeof scene !== "object") return false;
-if(opts.force) return true;
-if(cfg.mode === "turns") return ((parseInt(rec.turns, 10) || 0) % cfg.every) === 0;
+var due = false;
+if(opts.force) due = true;
+else if(cfg.mode === "turns") due = ((parseInt(rec.turns, 10) || 0) % cfg.every) === 0;
+else due = true;
+if(!due) return false;
+if(opts.manual === true) return true;
+var gate = consumeAutoBudget(k, opts);
+if(!gate.ok) return false;
+_budgetReservations++;
+_budgetReservationAt = _budgetNow();
 return true;
 }catch(e){ return false; }
 }
@@ -349,24 +823,41 @@ args = args || {};
 var scene = args.scene || {};
 var cfg = args.cfg || {};
 var rpCfg = args.rpCfg || null;
+var chatKey = args.chatKey || args.chat || "";
+var budgetReserved = (args.budgetReserved === true || args.reserved === true);
+var now0 = _budgetNow();
+if(budgetReserved){
+if(_budgetReservations > 0) _budgetReservations--;
+}else if(_budgetReservations > 0 && (now0 - _budgetReservationAt) < 60000){
+_budgetReservations--;
+budgetReserved = true;
+}
+if(!budgetReserved){
+var gate = consumeAutoBudget(chatKey, args);
+if(!gate.ok) return null;
+}
 var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
 : (args.seedKey ? hashSeed(args.seedKey) : (Date.now() % 100000));
+var lastErr = null;
 for(var attempt = 0; attempt <= retries; attempt++){
 try{
 var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
 if(!_safeImgRef(url)) throw new Error("bad image ref");
 var ok = await _probeImage(url, args.loadTimeout || 20000);
 if(!ok) throw new Error("image load failed");
+_recordAutoOutcome(chatKey, true, "", args);
 return url;
 }catch(e){
+lastErr = e;
 if(attempt < retries && delay){
 try{ await _sleep(delay * (attempt + 1)); }catch(_e){}
 }
 }
 }
+_recordAutoOutcome(chatKey, false, lastErr, args);
 return null;
 }
 
@@ -385,12 +876,23 @@ return await generate(args.cfg, null, prompt, (now % 100000));
 }
 
 return {
-buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt, parseNewspaperScene: parseNewspaperScene, hashSeed: hashSeed, channelOf: channelOf,
+buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
+parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
+hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
 sceneAutoCfg: sceneAutoCfg, sceneAutoOn: sceneAutoOn,
 shouldAutoScene: shouldAutoScene, autoSceneImage: autoSceneImage,
-AUTO_STATE_KEY: AUTO_STATE_KEY
+AUTO_STATE_KEY: AUTO_STATE_KEY,
+AUTO_BUDGET_KEY: AUTO_BUDGET_KEY, AUTO_BUDGET_DEFAULTS: AUTO_BUDGET_DEFAULTS,
+autoBudgetCfg: autoBudgetCfg, checkAutoBudget: checkAutoBudget, consumeAutoBudget: consumeAutoBudget,
+recordAutoBudgetSuccess: recordAutoBudgetSuccess, recordAutoBudgetFailure: recordAutoBudgetFailure,
+getAutoBudgetState: getAutoBudgetState, getAutoBudgetStats: getAutoBudgetStats,
+getAutoBudgetLog: getAutoBudgetLog, exportAutoBudget: exportAutoBudget,
+exportAutoBudgetLog: exportAutoBudgetLog, autoBudgetStatus: autoBudgetStatus,
+resetAutoBudget: resetAutoBudget, resetAutoBreaker: resetAutoBreaker,
+getSceneAutoBudget: getAutoBudgetState, resetSceneAutoBudget: resetAutoBudget,
+exportSceneAutoBudget: exportAutoBudget, sceneAutoBudgetStatus: autoBudgetStatus
 };
 })();
