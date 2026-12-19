@@ -12,6 +12,7 @@
 
 var QCFG_RESUME = "nd_resume_chat";
 var __qcfgState = null;
+var __qcfgSaving = false; /* 重入锁：uiConfirm 挂起期间拦住二次保存 */
 
 function quickCfgSetErr(id, msg){
   var el = null;
@@ -75,6 +76,7 @@ function quickCfgOpen(opts){
 }
 function quickCfgClose(){
   __qcfgProbe++; if(__qcfgDiscoverTimer) clearTimeout(__qcfgDiscoverTimer);
+  __qcfgState = null; /* 关闭即面板态终结，不留 stale 状态 */
   try{
     var el = document.getElementById("qcfg");
     if(el) unmountModal(el, true);
@@ -100,13 +102,21 @@ window.quickCfgSave = async function(){
     return false;
   }
   if(/^http:\/\//i.test(base) && typeof uiConfirm === "function"){
-    var ok = await uiConfirm("接口地址不安全", "当前是 http://，API Key 会以明文传输。仍要保存吗？", "仍要保存");
+    if(__qcfgSaving) return false; /* 确认框挂起中的二次点击直接拦下 */
+    __qcfgSaving = true;
+    var ok = false;
+    try{ ok = await uiConfirm("接口地址不安全", "当前是 http://，API Key 会以明文传输。仍要保存吗？", "仍要保存"); }
+    finally{ __qcfgSaving = false; }
     if(!ok) return false;
   }
   var next = Object.assign({}, prev, { base: base, key: key, keyBase: key ? base : "", model: model });
   var saved = false;
   try{ saved = (typeof saveCfg === "function") ? (saveCfg(next) === true) : false; }catch(e){ saved = false; }
-  if(!saved) return false;
+  /* 写失败不再静默：saveCfg 内部的 rpToastOnce 会被去重抑制/被弹层遮挡，这里补字段级红字 */
+  if(!saved){
+    quickCfgSetErr("qc_key_err", "保存失败：设备存储可能已满或写入异常，配置未生效。请清理存储后重试，或点「更多设置」检查。");
+    return false;
+  }
   var after = {};
   try{ after = (typeof getCfg === "function") ? (getCfg() || {}) : {}; }catch(e){ after = {}; }
   if(!(after.base && after.key && after.model)){
@@ -142,8 +152,12 @@ function quickCfgToSettings(){
 /* 设置页保存成功后由 app.js 调用：有 nd_resume_chat 就回原角色并回填草稿。
  * 返回 true 表示已接管跳转；旧引导的 resumeOnboard 仍按原逻辑走。 */
 function quickCfgAfterSave(){
-  var rec = null;
-  try{ rec = JSON.parse(localStorage.getItem(QCFG_RESUME) || "null"); }catch(e){ rec = null; }
+  var rec = null, corrupt = false;
+  try{ rec = JSON.parse(localStorage.getItem(QCFG_RESUME) || "null"); }catch(e){ rec = null; corrupt = true; }
+  if(corrupt){
+    /* 坏 JSON 不删就会卡在恢复链路上：每次设置页保存都白撞一次，永远回不了原对话 */
+    try{ localStorage.removeItem(QCFG_RESUME); }catch(_e){ console.warn("[fusheng]", _e && _e.message || _e); }
+  }
   if(!rec || !rec.runId || !rec.name) return false;
   try{ localStorage.removeItem(QCFG_RESUME); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   window.__qcfgResumeDraft = String(rec.draft || "");
@@ -206,7 +220,7 @@ async function quickCfgDiscover(){
     var headers=Object.assign({Authorization:"Bearer " + key}, typeof window.__apiHdr === "function" ? window.__apiHdr(base) : {});
     var resp=await (typeof window.__apiFetch === "function" ? window.__apiFetch(base + "/models",{headers:headers}) : fetch(base + "/models",{headers:headers}));
     if(!resp.ok) throw new Error(resp.status === 401 || resp.status === 403 ? "Key 无效或无权限" : "连接返回 " + resp.status);
-    var body=await resp.json(), models=(body.data || []).map(function(m){return m.id;}).filter(Boolean);
+    var body=await resp.json(), models=((body && Array.isArray(body.data)) ? body.data : []).map(function(m){return m && m.id;}).filter(Boolean);
     if(seq !== __qcfgProbe || key !== quickCfgVal("qc_key") || base !== quickCfgNormalize(quickCfgVal("qc_base"))) return;
     var sel=document.getElementById("qc_models");
     if(sel){ sel.textContent=""; models.forEach(function(m){var o=document.createElement("option");o.value=m;o.textContent=m;sel.appendChild(o);}); }
