@@ -126,7 +126,7 @@ t("素昼=细网格+大圆角玻璃", /repeating-linear-gradient\(0deg[^}]*18px/
  * ui42.css 等基底文件不得再长出第二份（历史上 ui42.css:825-941 曾双源）。 */
 const ui42 = fs.readFileSync(WWW + "/ui42.css", "utf8");
 t("ui42.css 无 data-pack 选择器", !ui42.includes("data-pack="));
-t("ui42.css 无四套包质感残留", !["56,220,227", "255,107,157", "clip-path:polygon",
+t("ui42.css 无四套包质感残留", ["56,220,227", "255,107,157", "clip-path:polygon",
   "--r-card:20px", "repeating-linear-gradient(45deg", "150,178,122"].every(p => !ui42.includes(p)));
 
 /* ================= M3 壁纸 + 助手头像资产 ================= */
