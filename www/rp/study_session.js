@@ -20,9 +20,7 @@ var GOAL_TYPES = I.GOAL_TYPES;
 var KEY = I.KEY;
 var KEY_PREFIX = I.KEY_PREFIX;
 var LESSON = I.LESSON;
-var MASTERY_LABELS = I.MASTERY_LABELS;
 var MESSAGE_MAX = I.MESSAGE_MAX;
-var PLAN_KEY = I.PLAN_KEY;
 var REVIEW_DAILY_BUDGET = I.REVIEW_DAILY_BUDGET;
 var RUN_SCOPE_MAX = I.RUN_SCOPE_MAX;
 var SESSION_SCHEMA = I.SESSION_SCHEMA;
@@ -30,6 +28,34 @@ var SHADOW_PREFIX = I.SHADOW_PREFIX;
 var STATES = I.STATES;
 var STATE_LABELS = I.STATE_LABELS;
 var TODAY_DISPLAY_MAX = I.TODAY_DISPLAY_MAX;
+
+/* Step 5 C3：P0-06 掌握等级标签与 P1-r2 计划键迁入本文件（原 rp/study.js），经桥回填。 */
+var MASTERY_LABELS = {
+  mastered: "已掌握（课堂独立 + 隔日复习）",
+  classroom: "课堂通过，待隔日验证",
+  taught: "讲解后接住，待独立验证",
+  historical: "历史课堂通过，缺隔日证据",
+  review: "已到期，待复习",
+  derived: "课堂通过",
+  hinted: "已提示",
+  stuck: "卡住",
+  asking: "提问中",
+  new: "未学"
+};
+var PLAN_KEY = "nd_study_plan_v1";
+var FSRS_KEY = "nd_study_fsrs_v1";
+var TEACHBACK_MIN_CHARS = 18;
+var CARD_SOURCES = { classroom: "课堂", mistake: "错题", manual: "手写" };
+var WRONG_KINDS = {
+  value: "数值或单位",
+  concept: "概念混淆",
+  direction: "方向相反",
+  incomplete: "表述不完整",
+  other: "其他"
+};
+var WRONG_KIND_ORDER = ["value", "concept", "direction", "incomplete", "other"];
+ext.MASTERY_LABELS = MASTERY_LABELS;
+ext.PLAN_KEY = PLAN_KEY;
 var activity = I.activity;
 var archiveRaw = I.archiveRaw;
 var attemptKeyOf = I.attemptKeyOf;
