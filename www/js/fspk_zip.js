@@ -242,7 +242,7 @@ function openZip(input, opts){
   if(opts.requireManifestFirst !== false && !manifestFirstStored)
     throw FspkZipError("E_MANIFEST_FIRST", "manifest.json 必须是第一个条目且不压缩");
 
-  var extracted = 0;   /* 全局实时累计（跨条目） */
+  var extracted = 0, inFlight = 0;   /* 全局实时累计 + 在途预留（防并发突破 60MB） */
   async function extractEntry(ent){
     var o = ent.offset;
     if(o + 30 > cdOff || dv.getUint32(o, true) !== 0x04034b50) throw FspkZipError("E_CORRUPT", "本地头损坏：" + ent.name);
@@ -256,19 +256,25 @@ function openZip(input, opts){
     if(lname !== ent.name) throw FspkZipError("E_CORRUPT", "本地头文件名与中央目录不一致：" + ent.name);
     var ds = o + 30 + lnl + lel, de = ds + ent.csize;
     if(de > cdOff) throw FspkZipError("E_CORRUPT", "条目数据越界：" + ent.name);
+    var avail = LIMITS.UNZIPPED_TOTAL - extracted - inFlight;
+    if(ent.usize > avail) throw FspkZipError("E_TOTAL_TOO_LARGE", "解压总量超过 60MB");
     var body = b.subarray(ds, de), out;
-    var room = Math.min(ent.usize, LIMITS.FILE_BYTES, LIMITS.UNZIPPED_TOTAL - extracted);
-    if(room < 0) throw FspkZipError("E_TOTAL_TOO_LARGE", "解压总量超过 60MB");
-    if(ent.method === 0){
-      out = body.slice();
-    } else {
-      out = toBytes(await inflate(body, room));
+    var room = Math.min(ent.usize, LIMITS.FILE_BYTES, avail);
+    inFlight += ent.usize;
+    try{
+      if(ent.method === 0){
+        out = body.slice();
+      } else {
+        out = toBytes(await inflate(body, room));
+      }
+    } finally {
+      inFlight -= ent.usize;
     }
     /* 二次核对：注入的适配层未必守 maxOut；实际字节必须恰好等于声明 */
     if(out.length > room || out.length > ent.usize) throw FspkZipError("E_SIZE_EXCEEDED", "解压字节超过声明大小：" + ent.name);
     if(out.length !== ent.usize) throw FspkZipError("E_SIZE_MISMATCH", "解压字节与声明不符：" + ent.name);
+    if(extracted + out.length > LIMITS.UNZIPPED_TOTAL) throw FspkZipError("E_TOTAL_TOO_LARGE", "解压总量超过 60MB");
     extracted += out.length;
-    if(extracted > LIMITS.UNZIPPED_TOTAL) throw FspkZipError("E_TOTAL_TOO_LARGE", "解压总量超过 60MB");
     if(crc32(out) !== ent.crc32) throw FspkZipError("E_CRC", "CRC 校验失败：" + ent.name);
     return out;
   }

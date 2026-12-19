@@ -250,6 +250,66 @@ function loadBrowserZip(overrides){
     await expectErr("本地头压缩方式与中央目录不一致拒 E_CORRUPT", () => Z.openZip(lhMethod).extract("manifest.json"), "E_CORRUPT");
   }
 
+  /* ============ 4. extractEntry 60MB 总量并发竞态与错误码 ============ */
+  {
+    const eightMB = new Uint8Array(M.LIMITS.FILE_BYTES); // 8MB 全 0，deflate 后仅 ~8KB
+    const fiveMB = new Uint8Array(5 * 1024 * 1024);
+    const bigZip = await Z.writeZip([
+      { path: "manifest.json", data: "{}" },
+      { path: "data/big.bin", data: eightMB },
+      { path: "data/store5m.bin", data: fiveMB, store: true }
+    ]);
+
+    /* 4a. 顺序解压到 56MB（剩余 4MB < 条目 8MB / 5MB）必须报 E_TOTAL_TOO_LARGE 且不调用 inflate */
+    let inflateCount = 0;
+    const zSeq = Z.openZip(bigZip, {
+      inflateRaw: async (b, maxOut) => { inflateCount++; return Z.defaultInflateRaw(b, maxOut); }
+    });
+    for(let i = 0; i < 7; i++) await zSeq.extract("data/big.bin");
+    eq("顺序解压 7×8MB 后累计 56MB", zSeq.extractedBytes(), 7 * M.LIMITS.FILE_BYTES);
+    const callsBefore = inflateCount;
+    await expectErr("余量 4MB 再抽 8MB deflate 条目应报 E_TOTAL_TOO_LARGE",
+      () => zSeq.extract("data/big.bin"), "E_TOTAL_TOO_LARGE");
+    eq("余量不足时提前拦截，不触发 inflate", inflateCount, callsBefore);
+    await expectErr("余量 4MB 再抽 5MB store 条目应报 E_TOTAL_TOO_LARGE",
+      () => zSeq.extract("data/store5m.bin"), "E_TOTAL_TOO_LARGE");
+
+    /* 4b. 并发 Promise.all 10×8MB：在途预留必须把并发解压压在 ≤60MB（最多 7 个进入 inflate） */
+    let active = 0, peakActive = 0, totalInvoked = 0;
+    const zConc = Z.openZip(bigZip, {
+      inflateRaw: async (b, maxOut) => {
+        totalInvoked++;
+        active++;
+        if(active > peakActive) peakActive = active;
+        await new Promise(r => setTimeout(r, 15));
+        try { return await Z.defaultInflateRaw(b, maxOut); }
+        finally { active--; }
+      }
+    });
+    const settled = await Promise.allSettled(
+      Array.from({ length: 10 }, () => zConc.extract("data/big.bin"))
+    );
+    const okCount = settled.filter(s => s.status === "fulfilled").length;
+    const rejTooLarge = settled.filter(s => s.status === "rejected" && s.reason && s.reason.name === "FspkZipError" && s.reason.code === "E_TOTAL_TOO_LARGE").length;
+    eq("并发 10×8MB 最多 7 个成功", okCount, 7);
+    eq("并发 10×8MB 其余 3 个报 E_TOTAL_TOO_LARGE", rejTooLarge, 3);
+    t("并发峰值进入 inflate 不超 7 个 (≤56MB)，实测 " + peakActive, peakActive <= 7);
+    eq("总调用 inflate 次数为 7（超额 3 个提前拒）", totalInvoked, 7);
+    eq("并发结束后 extractedBytes = 56MB", zConc.extractedBytes(), 7 * M.LIMITS.FILE_BYTES);
+
+    /* 4c. inflate 失败不泄漏 inFlight 预留额度 */
+    let failOnce = true;
+    const zRecover = Z.openZip(bigZip, {
+      inflateRaw: async (b, maxOut) => {
+        if(failOnce){ failOnce = false; throw Z.FspkZipError("E_INFLATE", "模拟单次失败"); }
+        return Z.defaultInflateRaw(b, maxOut);
+      }
+    });
+    await expectErr("首轮 inflate 失败抛 E_INFLATE", () => zRecover.extract("data/big.bin"), "E_INFLATE");
+    for(let i = 0; i < 7; i++) await zRecover.extract("data/big.bin");
+    eq("失败释放预留后仍可完整解压 7×8MB", zRecover.extractedBytes(), 7 * M.LIMITS.FILE_BYTES);
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });
