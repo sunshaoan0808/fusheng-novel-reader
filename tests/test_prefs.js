@@ -141,5 +141,19 @@ const run = code => vm.runInContext(code, ctx);
   run("toggleChatSearch(false);");
 }
 
+/* ---------- 4. 坏时间戳不生成 NaN 日期分隔 ---------- */
+{
+  const KEY = "nd_chat_r1_林黛玉";
+  run(`CHAT = {mode:"single", runId:"r1", name:"林黛玉", members:[], narrMode:false, asSpeaker:null};`);
+  store[KEY] = JSON.stringify([
+    { mid: "t1", role: "user", content: "坏时间一", ts: "not-a-date" },
+    { mid: "t2", role: "assistant", content: "好时间", ts: 1700000000000 },
+  ]);
+  run("__chatRenderSig = null; renderChat(true);");
+  const html = els["chatlog"].innerHTML;
+  t("坏时间戳不产出 NaN/undefined 日期", !html.includes("NaN月") && !html.includes("undefined时"), html.slice(0, 140));
+  t("坏时间戳消息仍正常渲染", html.includes("坏时间一") && html.includes("好时间"));
+}
+
 console.log(`\nprefs: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

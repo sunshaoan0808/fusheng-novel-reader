@@ -756,6 +756,7 @@ try{ __lunarFmt = new Intl.DateTimeFormat("zh-CN", { calendar:"chinese", month:"
 const __daySepCache = new Map();
 function daySepText(ts){
   const d = new Date(ts);
+  if(isNaN(d.getTime())) return "";
   const h = d.getHours();
   const ck = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "|" + h;
   const cached = __daySepCache.get(ck);
@@ -891,6 +892,7 @@ const __sepSet = new Set();
   h.forEach((m, i)=>{
     if(!m.ts) return;
     const d = new Date(m.ts);
+    if(isNaN(d.getTime())) return; /* 坏时间戳不插日期分隔（也不污染 lastDay） */
     const dk = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
     if(dk !== lastDay){ __sepSet.add(i); lastDay = dk; }
   });
