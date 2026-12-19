@@ -3461,6 +3461,10 @@ async function sendTraverse(travId, text, opts){
     if(typeof RP_OOC !== "undefined" && RP_OOC.check){
       var _cleanForOoc = RP_TRAVERSE.parseWsBlock(reply).clean || reply;
       try{
+        if(typeof RP_TRAVERSE.extractPlotKnowBlock === "function"){
+          var _pkOocEx = RP_TRAVERSE.extractPlotKnowBlock(_cleanForOoc);
+          if(_pkOocEx && _pkOocEx.found) _cleanForOoc = _pkOocEx.clean;
+        }
         if(typeof RP_TRAVERSE.extractPlotBranchBlock === "function"){
           var _pbOocEx = RP_TRAVERSE.extractPlotBranchBlock(_cleanForOoc);
           if(_pbOocEx && _pbOocEx.found) _cleanForOoc = _pbOocEx.clean;
@@ -3493,9 +3497,13 @@ async function sendTraverse(travId, text, opts){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
-  /* 原著线 P1-c：隐藏断点块从显示正文剥离（落盘后经统一入口解析并记录断点） */
+  /* 原著线 P1-c/P1-g：隐藏断点块与知识块从显示正文剥离（落盘后经统一入口解析记录） */
   var __pbRawFinal = reply;
   try{
+    if(typeof RP_TRAVERSE.extractPlotKnowBlock === "function"){
+      var __pkEx = RP_TRAVERSE.extractPlotKnowBlock(reply);
+      if(__pkEx && __pkEx.found) reply = __pkEx.clean;
+    }
     if(typeof RP_TRAVERSE.extractPlotBranchBlock === "function"){
       var __pbEx = RP_TRAVERSE.extractPlotBranchBlock(reply);
       if(__pbEx && __pbEx.found) reply = __pbEx.clean;
@@ -3654,31 +3662,45 @@ async function sendTraverse(travId, text, opts){
     playerText: text,
     onAsyncResult: function(res){
       try{
-        if(!res || !res.branchBecameActive) return;
-        var div = (res.branch && res.branch.divergedAt) || "";
-        var has = (h || []).some(function(m){
-          return m && m.branchDiv && String(m.branchDiv.divergedAt || "") === String(div);
-        });
-        if(has) return;
-        var notice = {role:"assistant", branchDiv:{divergedAt:div}, ts:Date.now(),
-          content: (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.plotBranchNoticeText === "function")
-            ? RP_TRAVERSE.plotBranchNoticeText(res.state)
-            : "原著在此分岔：后续按当前世界状态与人物目标推进。"};
-        var target = (typeof regenLast !== "undefined" && regenLast) ? regenLast
-          : ((typeof amT !== "undefined") ? amT : null);
-        var idx = -1;
-        for(var i = 0; i < h.length; i++){ if(h[i] === target){ idx = i; break; } }
-        if(idx < 0){
-          for(var j = h.length - 1; j >= 0; j--){
-            if(h[j] && h[j].role === "assistant"){ idx = j; break; }
+        var __asyncDid = false;
+        if(res && res.branchBecameActive){
+          __asyncDid = true;
+          var div = (res.branch && res.branch.divergedAt) || "";
+          var has = (h || []).some(function(m){
+            return m && m.branchDiv && String(m.branchDiv.divergedAt || "") === String(div);
+          });
+          if(!has){
+            var notice = {role:"assistant", branchDiv:{divergedAt:div}, ts:Date.now(),
+              content: (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.plotBranchNoticeText === "function")
+                ? RP_TRAVERSE.plotBranchNoticeText(res.state)
+                : "原著在此分岔：后续按当前世界状态与人物目标推进。"};
+            var target = (typeof regenLast !== "undefined" && regenLast) ? regenLast
+              : ((typeof amT !== "undefined") ? amT : null);
+            var idx = -1;
+            for(var i = 0; i < h.length; i++){ if(h[i] === target){ idx = i; break; } }
+            if(idx < 0){
+              for(var j = h.length - 1; j >= 0; j--){
+                if(h[j] && h[j].role === "assistant"){ idx = j; break; }
+              }
+            }
+            if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
+            try{ if(typeof saveHist === "function") saveHist("nd_travchat_" + travId, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+            try{
+              if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&
+                 CHAT.mode === "traverse" && CHAT.travId === travId) renderChat();
+            }catch(e){ console.warn('[fusheng]', e && e.message || e); }
           }
+        } else if(!res || !res.branchBecameActive) {
+          /* 轻判定只返回 learn 时同样需要刷新世界报告/幕间 UI（不触发新一轮判定） */
         }
-        if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
-        try{ if(typeof saveHist === "function") saveHist("nd_travchat_" + travId, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        try{
-          if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&
-             CHAT.mode === "traverse" && CHAT.travId === travId) renderChat();
-        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        if(res && (res.learnApplied || res.worldTickChanged || (Array.isArray(res.learn) && res.learn.length))){
+          __asyncDid = true;
+          try{
+            if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
+              window.__plWorldTickRefresh();
+          }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        }
+        if(!__asyncDid) return;
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
   };
@@ -3712,6 +3734,20 @@ async function sendTraverse(travId, text, opts){
       }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
+  /* 原著线 P1-g：回复落盘后统一入口解析/剥离知识块 → 写知识账 → 世界 tick/保存/报告刷新。
+   * 即使没有 <plknow> 块，世界已初始化时也按保守规避规则评估 at_risk→invalidated。 */
+  var __plKnowApply = null;
+  try{
+    if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.applyPlotKnowReply === "function"){
+      __plKnowApply = RP_TRAVERSE.applyPlotKnowReply(__pbRawFinal, travId, { reply: reply, playerText: text });
+      if(__plKnowApply && (__plKnowApply.applied || __plKnowApply.ticked)){
+        try{
+          if(typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
+            window.__plWorldTickRefresh();
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(regenLast ? regenLast.content : amT.content, {
     speaker: (regenLast && regenLast.speaker) || trav.anchorTitle || trav.charName || trav.worldName || "穿越",
     source: regenLast ? "traverse-regen" : "traverse",

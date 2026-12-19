@@ -6943,6 +6943,7 @@ async function plRippleGenerateAi(){
 window.plRippleOpenAt = plRippleOpenAt;
 window.plRippleClose = plRippleClose;
 window.travBranchBack = function(){
+  try{ window.__plReviewOpen = false; }catch(e){}
   try{
     if(typeof showTraverseChat === "function"){ showTraverseChat({}); return; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -6958,6 +6959,125 @@ window.travBranchSwitchRewrite = function(){
     window.travBranchReview("已切换到改命档：现在可以记录关键改写。");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
+/* ================= 原著线 P1-g：世界推进 UI（报告/记录知识/手动推进） ================= */
+function _plWorldActorsFor(trav){
+  try{
+    if(typeof RP_TRAVERSE === "undefined" || !RP_TRAVERSE || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN) return [];
+    var st = RP_PLOTRUN.load(trav && trav.plotrunId);
+    var node = (st && typeof RP_TRAVERSE.currentPlotNodeFor === "function") ? RP_TRAVERSE.currentPlotNodeFor(st) : null;
+    var out = [], seen = Object.create(null);
+    var arr = (node && Array.isArray(node.actors)) ? node.actors : [];
+    for(var i = 0; i < arr.length && i < 30; i++){
+      var a = arr[i];
+      if(!a || !a.id || seen[a.id]) continue;
+      seen[a.id] = 1;
+      out.push({ id: String(a.id), name: String(a.name || a.id) });
+    }
+    if(!out.length && node && Array.isArray(node.actorIds)){
+      for(var j = 0; j < node.actorIds.length && j < 30; j++){
+        var id = String(node.actorIds[j] || "").trim();
+        if(!id || seen[id]) continue;
+        seen[id] = 1;
+        out.push({ id: id, name: id });
+      }
+    }
+    return out;
+  }catch(e){ return []; }
+}
+function _plWorldStatusName(st){
+  var names = { canon: "原著照常", at_risk: "生变风险", invalidated: "已失效", replaced: "已替代", original: "原创" };
+  return names[st] || String(st || "");
+}
+function _plWorldTickReviewHTML(trav){
+  try{
+    var wt = (typeof RP_WORLDTICK !== "undefined") ? RP_WORLDTICK : null;
+    var raw = null;
+    try{
+      if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.worldTickFor === "function")
+        raw = RP_TRAVERSE.worldTickFor(trav);
+    }catch(e){ raw = null; }
+    var html = '<h2 class="sec">🌍 世界推进</h2><div class="card pl-world-section">';
+    if(!wt || typeof wt.reportState !== "function"){
+      html += '<div class="hint pl-world-empty">世界推进模块未加载，暂无法查看世界状态。</div>';
+    } else if(!raw){
+      html += '<div class="hint pl-world-empty">世界状态尚未初始化：收到人物知识、记录知识或推进世界后开始记录（知识只写被告知者，不广播；报告/幕间不写入旅人亲历记忆）。</div>';
+    } else {
+      var rep = wt.reportState(raw);
+      var st = wt.normalizeState(raw);
+      html += '<div class="kvline"><span class="kv">当前 day</span> 第 ' + esc(String(rep.day || 0)) + ' 天</div>';
+      var order = ["canon", "at_risk", "invalidated", "replaced", "original"];
+      html += '<div class="kvline pl-world-counts"><span class="kv">事件状态</span> ';
+      for(var si = 0; si < order.length; si++){
+        var k = order[si];
+        var cnt = (rep.eventsByStatus && rep.eventsByStatus[k]) || 0;
+        html += '<span class="dim">' + esc(_plWorldStatusName(k)) + ' ' + esc(String(cnt)) + '</span> ';
+      }
+      html += '</div>';
+      var changed = Array.isArray(rep.changedEvents) ? rep.changedEvents : [];
+      if(changed.length){
+        html += '<div class="name" style="margin-top:8px">已变更事件（原定 → 现在）</div>';
+        for(var ci = 0; ci < changed.length && ci < 30; ci++){
+          var ce = changed[ci] || {};
+          html += '<div class="kvline pl-world-changed"><span class="kv">' + esc(ce.title || ce.id || "事件") + '</span> '
+            + '<span class="dim">（' + esc(ce.id || "") + '） 原定 原著照常 → 现在 ' + esc(_plWorldStatusName(ce.status)) + '</span>'
+            + (ce.reason ? '<div class="meta">' + esc(ce.reason) + '</div>' : '') + '</div>';
+        }
+      } else {
+        html += '<div class="hint pl-world-nochanged">尚无事件状态变化（事件按原著照常推进）。</div>';
+      }
+      var plans = Array.isArray(rep.actorPlans) ? rep.actorPlans : [];
+      if(plans.length){
+        html += '<div class="name" style="margin-top:8px">人物计划与知识账（仅各自私有知识）</div>';
+        for(var pi = 0; pi < plans.length && pi < 30; pi++){
+          var ap = plans[pi] || {};
+          var aobj = (st.actors && st.actors[ap.id]) ? st.actors[ap.id] : null;
+          var facts = [];
+          if(aobj && aobj.knowledge){
+            var fkeys = Object.keys(aobj.knowledge).sort();
+            for(var fi = 0; fi < fkeys.length && fi < 3; fi++){
+              var fact = aobj.knowledge[fkeys[fi]];
+              if(fact && fact.text) facts.push(fact.text);
+            }
+          }
+          html += '<div class="kvline pl-world-actor"><span class="kv">' + esc(ap.name || ap.id) + '</span> '
+            + '<span class="dim">（' + esc(ap.id || "") + '）计划：' + esc(ap.planLabel || ap.planId || "未设定")
+            + ' · 知识 ' + esc(String(ap.knowledgeCount || 0)) + ' 条'
+            + (facts.length ? '：' + esc(facts.join("；")) : '') + '</span></div>';
+        }
+      } else {
+        html += '<div class="meta">人物知识账为空（尚无人物获得新信息）。</div>';
+      }
+    }
+    /* 手动推进按钮：走同一 worldtick 规则并持久化报告 */
+    html += '<div class="btnrow pl-world-advance" style="margin-top:10px">'
+      + '<button class="btn" id="plWorldAdvance1" type="button">推进世界（1天）</button>'
+      + '<button class="btn ghost" id="plWorldAdvance3" type="button">推进世界（3天）</button>'
+      + '</div>';
+    /* 手动记录一条知识（只写所选 actor，source=traveler） */
+    var actors = _plWorldActorsFor(trav);
+    var opts = '<option value="">（选择当前节点人物）</option>';
+    for(var ai = 0; ai < actors.length; ai++){
+      opts += '<option value="' + esc(actors[ai].id) + '">' + esc(actors[ai].name) + '（' + esc(actors[ai].id) + '）</option>';
+    }
+    html += '<div class="pl-know-form" style="margin-top:10px">'
+      + '<div class="name">记录一条知识（只写入被告知者，不广播）</div>'
+      + '<div class="field"><label>actorId（当前节点人物，或手填）</label>'
+      + '<select id="plKnowActor" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">' + opts + '</select>'
+      + '<input id="plKnowActorInput" placeholder="手填 actorId（可选，优先生效）" style="width:100%;margin-top:6px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>factId（可选）</label><input id="plKnowFactId" placeholder="如 k-yiling-tiger" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>知识内容 text（必填）</label><input id="plKnowText" placeholder="如 沂岭有虎" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>tags（可选，逗号分隔）</label><input id="plKnowTags" placeholder="如 hazard, place:yiling, yiling_tiger" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="hint">source 固定为 traveler（旅人告知）；记录后触发世界 tick 与报告刷新。知识只写所选角色；原著档仅记账不改写事件。</div>'
+      + '<div id="plWorldFormMsg" class="hint" aria-live="polite"></div>'
+      + '<div class="btnrow"><button class="btn primary" id="plKnowSubmit" type="button">记录知识并推进世界</button></div>'
+      + '</div>';
+    html += '</div>';
+    return html;
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    return '<h2 class="sec">🌍 世界推进</h2><div class="card pl-world-section"><div class="hint">世界状态暂不可用。</div></div>';
+  }
+}
 window.travBranchReview = function(formMsg){
   try{
     var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
@@ -6965,6 +7085,7 @@ window.travBranchReview = function(formMsg){
       if(typeof rpToast === "function") rpToast("仅原著线会话可查看「我改变了什么」");
       return;
     }
+    window.__plReviewOpen = true;
     __backAction = ()=>window.travBranchBack();
     try{ document.body.classList.remove("chatmode", "immersive"); }catch(e){}
     if(typeof titleEl !== "undefined" && titleEl){ titleEl.innerHTML = "🧩 我改变了什么"; }
@@ -7020,14 +7141,14 @@ window.travBranchReview = function(formMsg){
       html += '</div>';
       html += '<div class="hint">当前分支状态：已进入分支线，不再承诺原著结局；可继续按当前世界状态推进，或记录新的关键改写。</div>';
     }
+    html += _plWorldTickReviewHTML(trav);
     var rippleBrief = _plRippleBriefFor(st || trav, trav, events);
     var rippleCues = rippleBrief.cues || [];
     PL_RIPPLE_CTX = {cues:rippleCues, brief:rippleBrief, events:events, travId:trav.id || "", currentIdx:-1};
     html += '<h2 class="sec">🎭 命运扰动 · 幕间</h2><div class="card pl-ripple-section">';
-    if(!sum.active){
-      html += '<div class="hint pl-ripple-empty">分支未触发：尚未改写关键因果，命运扰动幕间暂未触发。</div>';
-    } else if(!rippleBrief.active || !rippleCues.length){
-      html += '<div class="hint pl-ripple-empty">分支已触发，但暂无失效/被改写事件可呈幕间余波。</div>';
+    if(!rippleBrief.active || !rippleCues.length){
+      if(!sum.active) html += '<div class="hint pl-ripple-empty">分支未触发：尚未改写关键因果，命运扰动幕间暂未触发。</div>';
+      else html += '<div class="hint pl-ripple-empty">分支已触发，但暂无失效/被改写事件可呈幕间余波。</div>';
     } else {
       html += '<div class="hint pl-ripple-lead">以下是旅人不在场时发生的命运扰动余波；一次分支默认提示第 1 段，可按序查看 1–3 段。</div>';
       for(var ri = 0; ri < rippleCues.length; ri++){
@@ -7065,6 +7186,9 @@ window.travBranchReview = function(formMsg){
     _pbBindClick("plBranchBackBtn", function(){ window.travBranchBack(); });
     _pbBindClick("plBranchSwitchBtn", function(){ window.travBranchSwitchRewrite(); });
     _pbBindClick("plBranchSubmit", function(){ window.travBranchRecordSubmit(); });
+    _pbBindClick("plKnowSubmit", function(){ window.travWorldKnowledgeSubmit(); });
+    _pbBindClick("plWorldAdvance1", function(){ window.travWorldTickAdvance(1); });
+    _pbBindClick("plWorldAdvance3", function(){ window.travWorldTickAdvance(3); });
     for(var rbi = 0; rbi < rippleCues.length; rbi++){
       (function(idx){
         _pbBindClick("plRippleCueBtn" + idx, function(){
@@ -7103,5 +7227,98 @@ window.travBranchRecordSubmit = function(){
   }catch(e){
     console.warn('[fusheng]', e && e.message || e);
     try{ if(typeof rpToast === "function") rpToast("记录失败：" + (e && e.message || e)); }catch(e2){}
+  }
+};
+/* P1-g：世界推进刷新/手动推进/手动记录知识（全部安全 DOM/esc，无内联事件） */
+window.__plWorldTickRefresh = function(){
+  try{
+    if(window.__plReviewOpen && typeof window.travBranchReview === "function") window.travBranchReview();
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+function _plWorldCurTrav(){
+  try{
+    return (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined")
+      ? RP_TRAVERSE.get(CHAT.travId) : null;
+  }catch(e){ return null; }
+}
+function _plWorldFormMsg(msg){
+  try{
+    var el = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plWorldFormMsg") : null;
+    if(el) el.textContent = String(msg || "");
+  }catch(e){}
+}
+window.travWorldTickAdvance = function(days){
+  try{
+    var trav = _plWorldCurTrav();
+    if(!trav || trav.mode !== "plotline"){
+      if(typeof rpToast === "function") rpToast("仅原著线会话可推进世界");
+      return null;
+    }
+    if(typeof RP_TRAVERSE === "undefined" || typeof RP_TRAVERSE.advanceWorldTick !== "function"){
+      _plWorldFormMsg("世界推进模块未就绪");
+      return null;
+    }
+    var n = Number(days);
+    if(!isFinite(n) || n < 0) n = 1;
+    var res = RP_TRAVERSE.advanceWorldTick(trav, n);
+    if(!res || !res.ok){
+      var err = (res && res.error) || "推进失败";
+      _plWorldFormMsg("推进失败：" + err);
+      if(typeof rpToast === "function") rpToast("世界推进失败：" + err);
+      return res;
+    }
+    var day = (res.world && res.world.clock && res.world.clock.day) || 0;
+    try{ if(typeof rpToast === "function") rpToast("世界推进到第 " + day + " 天"); }catch(e){}
+    window.travBranchReview();
+    return res;
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    _plWorldFormMsg("推进失败：" + (e && e.message || e));
+    return null;
+  }
+};
+window.travWorldKnowledgeSubmit = function(){
+  try{
+    var trav = _plWorldCurTrav();
+    if(!trav || trav.mode !== "plotline"){
+      if(typeof rpToast === "function") rpToast("仅原著线会话可记录知识");
+      return null;
+    }
+    var actorSel = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("plKnowActor") : null;
+    var actorInp = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("plKnowActorInput") : null;
+    var factEl = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("plKnowFactId") : null;
+    var textEl = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("plKnowText") : null;
+    var tagsEl = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("plKnowTags") : null;
+    var actorId = String((actorInp && actorInp.value) || "").trim() || String((actorSel && actorSel.value) || "").trim();
+    var text = String((textEl && textEl.value) || "").trim();
+    if(!actorId){ _plWorldFormMsg("请选择或填写 actorId"); return null; }
+    if(!text){ _plWorldFormMsg("请填写知识内容 text"); return null; }
+    var tags = String((tagsEl && tagsEl.value) || "").split(/[,，;；\s]+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    var entry = {
+      actorId: actorId,
+      factId: String((factEl && factEl.value) || "").trim(),
+      text: text,
+      tags: tags,
+      source: "traveler"
+    };
+    if(typeof RP_TRAVERSE === "undefined" || typeof RP_TRAVERSE.addPlotKnowledge !== "function"){
+      _plWorldFormMsg("世界推进模块未就绪");
+      return null;
+    }
+    var res = RP_TRAVERSE.addPlotKnowledge(trav, [entry], {});
+    if(!res || !res.ok){
+      var err = (res && res.error) || "记录失败";
+      _plWorldFormMsg("记录失败：" + err);
+      if(typeof rpToast === "function") rpToast("记录知识失败：" + err);
+      return res;
+    }
+    _plWorldFormMsg("");
+    try{ if(typeof rpToast === "function") rpToast(res.applied ? ("已记录知识（仅写入 " + actorId + "）并推进世界") : "知识已存在（未重复写入）"); }catch(e){}
+    window.travBranchReview();
+    return res;
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    _plWorldFormMsg("记录失败：" + (e && e.message || e));
+    return null;
   }
 };
