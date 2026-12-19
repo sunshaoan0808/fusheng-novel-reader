@@ -178,6 +178,51 @@ function mkEvilBook(){
   t("干净包：teen 不用 mature 醒目类", cleanHtml.indexOf("fspk-badge-mature") < 0);
   t("干净包：体积可读", /(\d+(\.\d+)? (MB|KB))|\d+ B/.test(cleanHtml));
 
+  /* ── 9. P1：原型链键名碰撞（toString / constructor / __proto__） ── */
+  const protoResult = {
+    manifest: {
+      title: "原型边界测试", novel: "原型书",
+      author: { name: "作者" },
+      rating: "toString",
+      spoiler_policy: "constructor",
+      version: "1.0.0",
+      characters: ["__proto__", "constructor", "toString"]
+    },
+    data: {
+      cards: [
+        { name: "__proto__", fields: { core_identity: "暗探，潜伏多年" } },
+        { name: "constructor", fields: { core_identity: "工匠" } }
+      ]
+    },
+    warnings: [
+      { code: "toString", detail: "原型同名自定义风险" },
+      { code: "constructor", detail: "构造器同名风险" },
+      { code: "__proto__", detail: "proto同名风险" }
+    ],
+    stats: { packBytes: 512 }
+  };
+  const protoHtml = P.renderPreviewHTML(protoResult, {});
+  t("P1: rating=toString 兜底为成人（17+），不泄漏 native code",
+    protoHtml.indexOf("成人（17+）") > 0 && protoHtml.indexOf("native code") < 0);
+  t("P1: spoiler_policy=constructor 兜底为含封存幕，不泄漏 native code",
+    protoHtml.indexOf("含封存幕") > 0 && protoHtml.indexOf("function Object") < 0);
+  const protoRisks = P.riskLines(protoResult);
+  eq("P1: warnings code 命中原型属性名时不吞也不泄漏函数",
+    protoRisks, ["原型同名自定义风险", "构造器同名风险", "proto同名风险"]);
+  const protoWall = P.characterWall(protoResult);
+  eq("P1: 角色名 __proto__ 能准确匹配对应角色卡 early 标签",
+    protoWall.items, [
+      { name: "__proto__", label: "暗探" },
+      { name: "constructor", label: "工匠" },
+      { name: "toString", label: "" }
+    ]);
+  const protoPolluteWall = P.characterWall({
+    manifest: { characters: ["__proto__", "ghost"] },
+    data: { cards: [{ name: "__proto__", ghost: { fields: { core_identity: "不应串台" } }, fields: { core_identity: "暗探" } }] }
+  });
+  eq("P1: __proto__ 角色卡不会通过原型链污染其他无卡角色",
+    protoPolluteWall.items[1], { name: "ghost", label: "" });
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });

@@ -44,6 +44,7 @@ var CTL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 function cut(s, max){ var a = Array.from(String(s)); return a.length > max ? a.slice(0, max).join("") : String(s); }
 function ctlFree(s){ return String(s == null ? "" : s).replace(CTL_RE, ""); }
 function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
+function own(o, k){ return Object.prototype.hasOwnProperty.call(o, k); }
 function fmtBytes(n){
   n = Number(n) || 0;
   if(n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
@@ -72,7 +73,7 @@ function earlyLabel(card){
 function characterWall(result){
   var chars = (result && result.manifest && Array.isArray(result.manifest.characters)) ? result.manifest.characters : [];
   var cards = (result && result.data && Array.isArray(result.data.cards)) ? result.data.cards : [];
-  var byName = {};
+  var byName = Object.create(null);
   cards.forEach(function(c){ if(isObj(c) && typeof c.name === "string") byName[c.name] = c; });
   var shown = chars.slice(0, MAX_WALL).map(function(name){
     return { name: name, label: earlyLabel(byName[name]) };
@@ -83,10 +84,10 @@ function characterWall(result){
 /* 风险提示行：来自 parsePack warnings（只提示不阻断） */
 function riskLines(result){
   var out = [];
-  var seen = {};
+  var seen = Object.create(null);
   ((result && result.warnings) || []).forEach(function(w){
     if(!w || !w.code || seen[w.code]) return;
-    var label = RISK_LABEL[w.code];
+    var label = own(RISK_LABEL, w.code) ? RISK_LABEL[w.code] : undefined;
     if(label === false) return;
     if(label === undefined) label = ctlFree(w.detail || "");
     if(!label) return;
@@ -119,9 +120,9 @@ function renderPreviewHTML(result, opts){
   var novel = ctlFree(m.novel || "");
   var author = (isObj(m.author) && ctlFree(m.author.name || "")) || "未署名";
   var summary = ctlFree(m.summary || "");
-  var rating = RATING_LABEL[m.rating] || RATING_LABEL.mature;
+  var rating = own(RATING_LABEL, m.rating) ? RATING_LABEL[m.rating] : RATING_LABEL.mature;
   var ratingCls = m.rating === "mature" ? "fspk-badge-mature" : "fspk-badge-plain";
-  var policy = POLICY_LABEL[m.spoiler_policy] || POLICY_LABEL.sealed;
+  var policy = own(POLICY_LABEL, m.spoiler_policy) ? POLICY_LABEL[m.spoiler_policy] : POLICY_LABEL.sealed;
   var wall = characterWall(result);
   var risks = riskLines(result);
 
