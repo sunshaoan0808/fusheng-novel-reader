@@ -1054,6 +1054,7 @@ function mapHistory(h){
    * 内容特征过滤兼顾已存档的老记录。 */
   return (h || []).filter(function(m){
     if(!m || m.ghost) return false;
+    if(m.branchDiv) return false;
     if(m.role === "assistant"){
       var c = String(m.content || "").trim();
       if(c === "(空回复)" || c.indexOf("⚠️ 出错了") === 0) return false;
@@ -3459,6 +3460,12 @@ async function sendTraverse(travId, text, opts){
     try{ _travCardO = (typeof RP_TRAVERSE.travCard === "function") ? RP_TRAVERSE.travCard(trav) : null; }catch(e){}
     if(typeof RP_OOC !== "undefined" && RP_OOC.check){
       var _cleanForOoc = RP_TRAVERSE.parseWsBlock(reply).clean || reply;
+      try{
+        if(typeof RP_TRAVERSE.extractPlotBranchBlock === "function"){
+          var _pbOocEx = RP_TRAVERSE.extractPlotBranchBlock(_cleanForOoc);
+          if(_pbOocEx && _pbOocEx.found) _cleanForOoc = _pbOocEx.clean;
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       _oocHit = RP_OOC.check(_cleanForOoc, trav.charName || "", _travCardO);
     } else if(typeof RP_TRAVERSE.hasPlayerAction === "function" && RP_TRAVERSE.hasPlayerAction(reply)){
       _oocHit = {id: "user-action", reason: "替玩家行动/说话"};
@@ -3483,6 +3490,15 @@ async function sendTraverse(travId, text, opts){
           reply = _fixedReply;
         }
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 原著线 P1-c：隐藏断点块从显示正文剥离（落盘后经统一入口解析并记录断点） */
+  var __pbRawFinal = reply;
+  try{
+    if(typeof RP_TRAVERSE.extractPlotBranchBlock === "function"){
+      var __pbEx = RP_TRAVERSE.extractPlotBranchBlock(reply);
+      if(__pbEx && __pbEx.found) reply = __pbEx.clean;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
@@ -3629,6 +3645,36 @@ async function sendTraverse(travId, text, opts){
       ((wireT && wireT.bgmChoice && wireT.bgmChoice.title) ? {title: String(wireT.bgmChoice.title), artist: String(wireT.bgmChoice.artist || "")} : null);
     if(__bgmMetaT2) amT.bgm = __bgmMetaT2;
     h.push(amT);
+  }
+  /* 原著线 P1-c：回复已落盘后调统一入口解析隐藏断点块 + 分支激活一次性提示 */
+  var __pbApply = null;
+  try{
+    if(typeof window !== "undefined" && window && typeof window.__plotBranchApplyFromReply === "function"){
+      __pbApply = window.__plotBranchApplyFromReply(__pbRawFinal, travId);
+    } else if(typeof RP_TRAVERSE !== "undefined" && typeof RP_TRAVERSE.applyPlotBranchReply === "function"){
+      __pbApply = RP_TRAVERSE.applyPlotBranchReply(__pbRawFinal, travId);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(__pbApply && __pbApply.branchBecameActive){
+    try{
+      var __pbDiv = (__pbApply.branch && __pbApply.branch.divergedAt) || "";
+      var __pbHasNotice = (h || []).some(function(m){
+        return m && m.branchDiv && String(m.branchDiv.divergedAt || "") === String(__pbDiv);
+      });
+      if(!__pbHasNotice){
+        var __pbNotice = {role:"assistant", branchDiv:{divergedAt:__pbDiv}, ts:Date.now(),
+          content: (typeof RP_TRAVERSE.plotBranchNoticeText === "function")
+            ? RP_TRAVERSE.plotBranchNoticeText(__pbApply.state)
+            : "原著在此分岔：后续按当前世界状态与人物目标推进。"};
+        var __pbIdx = -1;
+        if(regenLast){
+          for(var __pi = 0; __pi < h.length; __pi++){ if(h[__pi] === regenLast){ __pbIdx = __pi; break; } }
+        } else {
+          __pbIdx = h.length - 1;
+        }
+        if(__pbIdx >= 0) h.splice(__pbIdx, 0, __pbNotice); else h.push(__pbNotice);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   if(typeof dispatchTheaterReply === "function") dispatchTheaterReply(regenLast ? regenLast.content : amT.content, {
     speaker: (regenLast && regenLast.speaker) || trav.anchorTitle || trav.charName || trav.worldName || "穿越",

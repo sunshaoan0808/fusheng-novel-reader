@@ -6681,3 +6681,238 @@ function plotlineIdentityStart(){
   if(typeof travBegin === "function") travBegin(sess);
   else { CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); }
 }
+
+/* ================= 原著线 P1-c：改命分支 UI（徽章 / 我改变了什么 / 手动记录） ================= */
+function _pbSafeEsc(v){
+  try{ return (typeof esc === "function") ? esc(v) : String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;"); }
+  catch(e){ return ""; }
+}
+function _pbBindClick(id, fn){
+  try{
+    var el = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById(id) : null;
+    if(el) el.onclick = fn;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* header 导演/分支徽章（仅原著线返回内容，其它会话返回空串保持旧 UI） */
+function plotlineBranchHeaderHTML(trav){
+  try{
+    if(!trav || trav.mode !== "plotline") return "";
+    var pb = (typeof RP_PLOTBRANCH !== "undefined") ? RP_PLOTBRANCH : null;
+    var st = null;
+    if(typeof RP_TRAVERSE !== "undefined" && typeof RP_TRAVERSE.syncPlotBranch === "function")
+      st = RP_TRAVERSE.syncPlotBranch(trav);
+    var badge = "", title = "";
+    if(pb && st && st.branch){
+      badge = pb.toBadge(st);
+      try{
+        var sum = pb.branchSummary(st);
+        title = (sum.stateLabel || badge) + " · " + (sum.modeLabel || "");
+        if(sum.broken && sum.broken.length) title += " · 已断：" + sum.broken.join("、");
+      }catch(e2){ title = badge; }
+    } else {
+      badge = trav.directorMode === "canon" ? "原著档" : "改命档";
+      title = badge;
+    }
+    return '<span class="badge plotbranch-badge" title="' + _pbSafeEsc(title) + '">' + _pbSafeEsc(badge) + '</span>';
+  }catch(e){ return ""; }
+}
+function plotlineBranchDrawerButtonHTML(){
+  return '<button class="ditem" id="plBranchReviewBtn">🧩 我改变了什么</button>';
+}
+function plotlineBranchMountDrawer(trav){
+  try{
+    var slot = (typeof document !== "undefined" && document && document.getElementById) ? document.getElementById("plBranchDrawerSlot") : null;
+    if(!slot) return;
+    if(trav && trav.mode === "plotline"){
+      slot.innerHTML = plotlineBranchDrawerButtonHTML();
+      _pbBindClick("plBranchReviewBtn", function(){
+        try{ if(typeof toggleDrawer === "function") toggleDrawer(false); }catch(e){}
+        window.travBranchReview();
+      });
+    } else slot.innerHTML = "";
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function plotlineBranchIdentityEntryHTML(){
+  return '<div class="card"><div class="btnrow"><button class="btn" id="plBranchIdentityReviewBtn">🧩 我改变了什么</button></div>'
+    + '<div class="hint">查看已断因果、失效事件，或手动记录一次关键改写。</div></div>';
+}
+function plotlineBranchWireIdentityEntry(){
+  _pbBindClick("plBranchIdentityReviewBtn", function(){ window.travBranchReview(); });
+}
+/* 分支提示正文（纯文本，渲染层统一 esc） */
+function plotlineBranchNoticeText(st){
+  try{
+    if(typeof RP_TRAVERSE !== "undefined" && typeof RP_TRAVERSE.plotBranchNoticeText === "function")
+      return RP_TRAVERSE.plotBranchNoticeText(st);
+  }catch(e){}
+  return "原著在此分岔：后续按当前世界状态与人物目标推进。";
+}
+/* 分支激活一次性提示：写入聊天历史 branchDiv 条目（重复加载不重复刷屏） */
+function plotlineBranchEnsureNotice(trav, opts){
+  try{
+    if(!trav || trav.mode !== "plotline") return false;
+    if(typeof RP_TRAVERSE === "undefined" || typeof RP_PLOTBRANCH === "undefined") return false;
+    var st = RP_TRAVERSE.syncPlotBranch ? RP_TRAVERSE.syncPlotBranch(trav) : null;
+    if(!st || !st.branch) return false;
+    var b = st.branch;
+    var active = b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length > 0);
+    if(!active) return false;
+    if(typeof chatHistKey !== "function") return false;
+    var k = chatHistKey();
+    var h = null;
+    try{ h = (typeof getHistSafe === "function") ? getHistSafe(k) : getHist(k); }catch(e){ h = null; }
+    if(!h || !h.length) return false;
+    var div = b.divergedAt || "";
+    var has = false;
+    for(var i = 0; i < h.length; i++){
+      var m = h[i];
+      if(m && m.branchDiv && String(m.branchDiv.divergedAt || "") === String(div)){ has = true; break; }
+    }
+    if(has) return false;
+    h.push({role:"assistant", branchDiv:{divergedAt:div}, ts:Date.now(), content: plotlineBranchNoticeText(st)});
+    if(typeof saveHist === "function") saveHist(k, h);
+    if(!opts || opts.render !== false){
+      try{ if(typeof renderChat === "function") renderChat(true); }catch(e){}
+    }
+    return true;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return false; }
+}
+function plotlineBranchOnChatOpen(trav){
+  try{ plotlineBranchEnsureNotice(trav, {render:true}); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+window.travBranchBack = function(){
+  try{
+    if(typeof showTraverseChat === "function"){ showTraverseChat({}); return; }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof setNav === "function") setNav("chat"); }catch(e){}
+};
+window.travBranchSwitchRewrite = function(){
+  try{
+    var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
+    if(!trav) return;
+    trav.directorMode = "rewrite";
+    try{ RP_TRAVERSE.save(trav); }catch(e){}
+    try{ if(typeof RP_TRAVERSE.syncPlotBranch === "function") RP_TRAVERSE.syncPlotBranch(trav); }catch(e){}
+    window.travBranchReview("已切换到改命档：现在可以记录关键改写。");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+window.travBranchReview = function(formMsg){
+  try{
+    var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
+    if(!trav || trav.mode !== "plotline"){
+      if(typeof rpToast === "function") rpToast("仅原著线会话可查看「我改变了什么」");
+      return;
+    }
+    __backAction = ()=>window.travBranchBack();
+    try{ document.body.classList.remove("chatmode", "immersive"); }catch(e){}
+    if(typeof titleEl !== "undefined" && titleEl){ titleEl.innerHTML = "🧩 我改变了什么"; }
+    if(typeof subEl !== "undefined" && subEl) subEl.textContent = trav.worldName || "走原著线";
+    var pb = (typeof RP_PLOTBRANCH !== "undefined") ? RP_PLOTBRANCH : null;
+    var st = (typeof RP_TRAVERSE.syncPlotBranch === "function") ? RP_TRAVERSE.syncPlotBranch(trav) : null;
+    var sum = (pb && st) ? pb.branchSummary(st) : {active:false, stateLabel:(trav.directorMode === "canon" ? "原著" : "改命档"),
+      modeLabel:(trav.directorMode === "canon" ? "原著档" : "改命档"), broken:[], invalidated:[], divergedAt:null};
+    var badge = (pb && st) ? pb.toBadge(st) : (trav.directorMode === "canon" ? "原著档" : "改命档");
+    var events = [];
+    try{ events = (typeof RP_TRAVERSE.plotEventsFor === "function") ? (RP_TRAVERSE.plotEventsFor(st || trav) || []) : []; }catch(e){ events = []; }
+    var evLabel = {};
+    for(var ei = 0; ei < events.length; ei++){
+      var ev = events[ei];
+      if(ev && ev.id) evLabel[ev.id] = ev.title || ev.label || ev.name || ev.id;
+    }
+    var b = st && st.branch ? st.branch : null;
+    var anchors = (b && Array.isArray(b.brokenAnchors)) ? b.brokenAnchors : [];
+    var kindNames = {actor_dead:"角色死亡", actor_missing:"角色失踪", event_prevented:"事件被阻止", object_destroyed:"关键物被毁", anchor_broken:"关键锚断裂"};
+    var html = '<button class="back" id="plBranchBackBtn">' + icon("back") + ' 返回聊天</button>';
+    html += '<h2 class="sec">🧩 我改变了什么 <span class="badge">' + _pbSafeEsc(badge) + '</span></h2>';
+    html += '<div class="card"><div class="kvline"><span class="kv">当前档位</span> ' + _pbSafeEsc(sum.modeLabel || "改命档")
+      + ' <span class="dim">· 分支状态：' + _pbSafeEsc(sum.stateLabel || badge) + '</span></div>';
+    if(sum.active){
+      if(sum.divergedAt) html += '<div class="kvline"><span class="kv">分岔时间</span> ' + _pbSafeEsc(sum.divergedAt) + '</div>';
+      html += '<div class="hint">原著在此分岔：后续按当前世界状态与人物目标推进；原著后续事件不再自动发生，不得复活/假装没发生已死角色。</div>';
+    } else {
+      html += '<div class="name" style="font-size:calc(16px * var(--fs));margin-top:6px">尚未改写关键因果</div>';
+      html += '<div class="kv" style="margin-top:6px">' + _pbSafeEsc(
+        (sum.modeLabel === "原著档")
+          ? "当前为原著档：关键锚点受世界逻辑保护，沿原著因果走。若要在关键处改写，请显式切换到改命档（不会自动改档）。"
+          : "当前为改命档（默认）：可在关键处改写；一旦记录关键断点，原著在此分岔，后续按当前世界状态推进。") + '</div>';
+    }
+    html += '</div>';
+    if(sum.active){
+      html += '<h2 class="sec">已断因果（' + (anchors.length || 0) + '）</h2><div class="card">';
+      if(anchors.length){
+        for(var ai = 0; ai < anchors.length; ai++){
+          var a = anchors[ai] || {};
+          html += '<div class="kvline"><span class="kv">' + _pbSafeEsc(kindNames[a.kind] || a.kind || "断点") + '</span> '
+            + _pbSafeEsc(a.refId || "") + (a.label ? ' <span class="dim">· ' + _pbSafeEsc(a.label) + '</span>' : "") + '</div>';
+        }
+      } else html += '<div class="meta">（无）</div>';
+      html += '</div>';
+      html += '<h2 class="sec">已失效原著事件（' + ((sum.invalidated || []).length) + '）</h2><div class="card">';
+      if(sum.invalidated && sum.invalidated.length){
+        for(var ii = 0; ii < sum.invalidated.length; ii++){
+          var id = sum.invalidated[ii];
+          html += '<div class="kvline"><span class="kv">' + _pbSafeEsc(id) + '</span>'
+            + (evLabel[id] ? ' <span class="dim">· ' + _pbSafeEsc(evLabel[id]) + '</span>' : "") + '</div>';
+        }
+      } else html += '<div class="meta">（无）</div>';
+      html += '</div>';
+      html += '<div class="hint">当前分支状态：已进入分支线，不再承诺原著结局；可继续按当前世界状态推进，或记录新的关键改写。</div>';
+    }
+    if(sum.modeLabel === "原著档" && !sum.active){
+      html += '<div class="card"><div class="btnrow"><button class="btn" id="plBranchSwitchBtn">显式切换到改命档</button></div></div>';
+    }
+    var kinds = (pb && pb.BREAK_KINDS) ? pb.BREAK_KINDS : ["actor_dead","actor_missing","event_prevented","object_destroyed","anchor_broken"];
+    var opts = "";
+    for(var ki = 0; ki < kinds.length; ki++){
+      var kk = kinds[ki];
+      opts += '<option value="' + _pbSafeEsc(kk) + '">' + _pbSafeEsc(kindNames[kk] || kk) + '</option>';
+    }
+    html += '<h2 class="sec">记录改写</h2><div class="card">'
+      + '<div class="field"><label>类型</label><select id="plBranchKind" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px">' + opts + '</select></div>'
+      + '<div class="field"><label>对象 / 事件 refId（必填）</label><input id="plBranchRefId" placeholder="如 actor-主角A 或 event-e1" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>简述 label（可选）</label><input id="plBranchLabel" placeholder="如 张三身亡" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="field"><label>关联事件 IDs（可选，逗号分隔）</label><input id="plBranchEventIds" placeholder="如 event-e1,event-e2" style="width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px"></div>'
+      + '<div class="hint">手动记录不依赖模型：记录断点后会传播失效下游事件并触发分支提示。原著档下不会静默改档。</div>'
+      + '<div id="plBranchFormMsg" class="hint" style="color:var(--danger,#c8503c)">' + _pbSafeEsc(formMsg || "") + '</div>'
+      + '<div class="btnrow"><button class="btn primary" id="plBranchSubmit">记录改写</button></div>'
+      + '</div><div style="height:40px"></div>';
+    var v = document.getElementById("view");
+    if(v) v.innerHTML = html;
+    _pbBindClick("plBranchBackBtn", function(){ window.travBranchBack(); });
+    _pbBindClick("plBranchSwitchBtn", function(){ window.travBranchSwitchRewrite(); });
+    _pbBindClick("plBranchSubmit", function(){ window.travBranchRecordSubmit(); });
+    try{ window.scrollTo(0, 0); }catch(e){}
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
+window.travBranchRecordSubmit = function(){
+  try{
+    var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
+    if(!trav){ if(typeof rpToast === "function") rpToast("会话不存在"); return; }
+    var kindEl = document.getElementById("plBranchKind");
+    var refEl = document.getElementById("plBranchRefId");
+    var labelEl = document.getElementById("plBranchLabel");
+    var idsEl = document.getElementById("plBranchEventIds");
+    var ids = String((idsEl && idsEl.value) || "").split(/[,，\s]+/).map(function(x){ return x.trim(); }).filter(Boolean);
+    var payload = { kind: kindEl ? kindEl.value : "", refId: refEl ? refEl.value : "",
+      label: labelEl ? labelEl.value : "", eventIds: ids };
+    var res = (typeof RP_TRAVERSE.recordBranchBreak === "function")
+      ? RP_TRAVERSE.recordBranchBreak(trav, payload)
+      : {ok:false, reason:"unavailable", errors:["分支模块未就绪"]};
+    if(!res || !res.ok){
+      var msg = (res && res.reason === "canon_forbidden")
+        ? (res.message || "当前为原著档，记录改写需先切换到改命档（不会自动改档）")
+        : (((res && res.errors && res.errors.join("；")) || "记录失败"));
+      try{ if(typeof rpToast === "function") rpToast(msg); }catch(e){}
+      window.travBranchReview(msg);
+      return;
+    }
+    try{ plotlineBranchEnsureNotice(trav, {render:false}); }catch(e){}
+    try{ if(typeof rpToast === "function") rpToast(res.duplicates && !res.recorded ? "该改写已记录" : "已记录改写，原著在此分岔"); }catch(e){}
+    window.travBranchReview();
+  }catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    try{ if(typeof rpToast === "function") rpToast("记录失败：" + (e && e.message || e)); }catch(e2){}
+  }
+};

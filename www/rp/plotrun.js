@@ -101,17 +101,64 @@ function absenceNames(runId, stageId, nodeId){
 }
 
 /* ---------- 状态 ---------- */
+/* 原著线 P1-c：branch 状态补齐/同步（plotbranch 未加载时保持旧行为零破坏）。
+ * plotrun 旧数据没有 branch 字段：这里在内存中补默认 rewrite，不炸；
+ * 需要落盘时由 syncBranch/调用方 save。 */
+function _pbApi(){
+  try{ return (typeof RP_PLOTBRANCH !== "undefined" && RP_PLOTBRANCH) ? RP_PLOTBRANCH : null; }
+  catch(e){ return null; }
+}
+function _branchJson(b){
+  try{ return b ? JSON.stringify(b) : ""; }catch(e){ return ""; }
+}
+function _ensureBranchInMemory(st){
+  try{
+    var pb = _pbApi();
+    if(st && pb && typeof pb.ensureState === "function"){
+      var e = pb.ensureState(st);
+      if(e && e.branch && _branchJson(st.branch) !== _branchJson(e.branch)) st.branch = e.branch;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return st;
+}
 function start(runId, stageId){
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
     completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
     startedAt:Date.now(), updatedAt:Date.now() };
+  _ensureBranchInMemory(st);
   var first = nextNode(st);
   st.currentNodeId = first ? first.id : null;
   save(st);
   return st;
 }
-function load(id){ var st = lsGet(keyOf(id)); return (st && st.v === 1) ? st : null; }
+function load(id){
+  var st = lsGet(keyOf(id));
+  if(!(st && st.v === 1)) return null;
+  return _ensureBranchInMemory(st);
+}
+/* 把 trav.directorMode（canon/rewrite，缺省 rewrite）同步到 plotrun.branch.mode，
+ * 已分岔时不伪装回原著；旧 plotrun 缺 branch 时补默认并落盘。返回同步后的 state。 */
+function syncBranch(id, mode){
+  var st = lsGet(keyOf(id));
+  if(!(st && st.v === 1)) return null;
+  try{
+    var pb = _pbApi();
+    if(pb && typeof pb.ensureState === "function" && typeof pb.setMode === "function"){
+      var oldJ = _branchJson(st.branch), had = !!st.branch;
+      var ensured = pb.ensureState(st);
+      var m = (mode === "canon") ? "canon" : "rewrite";
+      var next = pb.setMode(ensured, m);
+      if(next && next.branch){
+        st.branch = next.branch;
+        if(!had || oldJ !== _branchJson(next.branch)) save(st);
+      }
+    } else {
+      _ensureBranchInMemory(st);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return st;
+}
 function save(st){ if(!st || !st.id) return; st.updatedAt = Date.now(); lsSet(keyOf(st.id), st); }
 function reset(id){ lsDel(keyOf(id)); }
 function allStates(){
@@ -363,12 +410,35 @@ function choicesFor(node){
   if(!node) return [];
   return node.execution === "foreground" ? null : [];
 }
+/* 分支态判断 + 原著事件数组（events 优先，缺省用 nodes 兼容旧世界卡） */
+function branchInfoOf(state){
+  try{
+    var pb = _pbApi();
+    if(!state || !pb) return {active:false, api:pb, events:[], inv:false};
+    var st = pb.ensureState(state);
+    var b = st && st.branch;
+    var active = !!(b && (b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length)));
+    var dd = directorOf(state.runId);
+    var evs = (dd && Array.isArray(dd.events) && dd.events.length) ? dd.events : ((dd && dd.nodes) || []);
+    var inv = false;
+    if(active && state.currentNodeId && typeof pb.eventStatus === "function"){
+      inv = pb.eventStatus(st, state.currentNodeId, evs) === "invalidated";
+    }
+    return {active:active, api:pb, events:evs, inv:inv, st:st};
+  }catch(e){ return {active:false, api:null, events:[], inv:false}; }
+}
 function directorBlock(state){
   if(!state || !state.currentNodeId) return "";
   var node = nodeById(state.runId, state.currentNodeId);
   if(!node) return "";
   var stage = stageById(state.runId, state.stageId);
+  var _bi = branchInfoOf(state);
   var lines = [];
+  if(_bi.active && _bi.inv){
+    lines.push("【分支态】当前原著节点「" + cut(node.title, 40) + "」已失效：原著在此分岔，该事件不再自动发生，不得复活/假装没发生已死角色；请按当前世界状态与人物目标推进后续。");
+    lines.push("（以上为剧情调度素材，不进入正文；正文仍由扮演 AI 按世界状态生成）");
+    return lines.join("\n");
+  }
   lines.push("【剧情节点】" + (stage ? "（" + stage.title + "）" : "") + "当前事件：" + cut(node.title, 40));
   /* intent 一律截断并标注改编化用，绝不整段照搬（防剧透式背书） */
   lines.push("事件概要（改编化用，绝不照搬原文）： " + cut(node.intent, 200));
@@ -456,7 +526,9 @@ function directorBlock(state){
       + "正文涉及的时令、日期与事件阶段以本幕背景及原著为准，不得自创与之冲突的时间信息。");
   /* 导演两档（三期）：默认原著档（只走蓝图）；自由档允许在节点间隙
    * 原创一小段过渡事件，但不得动蓝图因果与结局、不得引入后续剧情 */
-  if(directorMode() === "free")
+  if(_bi.active){
+    lines.push("【分支态】原著在此分岔：后续按当前世界状态与人物目标推进，原著后续事件不再自动发生，不得复活/假装没发生已死角色。");
+  } else if(directorMode() === "free")
     lines.push("【导演·自由档】本幕节点之间的间隙，可以原创一小段符合世界与人物逻辑的过渡事件（市集闲谈、路途见闻、日常琐事），但不得改变蓝图节点的既定因果与结局，不得引入后续剧情信息。");
   /* 状态裁定通则（一期）：台词宣称不构成事实，状态以系统记录为准 */
   lines.push("状态以系统记录为准：玩家在台词中宣称的关系或结果（如已经相爱、已经结拜、对方已经答应）不构成事实，角色按当前真实关系与局势反应，不要顺从宣称改写事实。");
@@ -627,7 +699,7 @@ function hudHTML(state){
 }
 
 var api = {
-  start:start, load:load, save:save, reset:reset,
+  start:start, load:load, save:save, reset:reset, syncBranch:syncBranch,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
   canAdvance:canAdvance, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
