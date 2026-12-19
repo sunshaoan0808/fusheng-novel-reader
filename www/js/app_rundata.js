@@ -26,7 +26,8 @@ function viewHasRealContent(){
   var kids = view.children;
   if(kids && kids.length === 1){
     var c = kids[0];
-    if(c.classList && (c.classList.contains("empty") || c.classList.contains("skelwrap"))) return false;
+    if(c.classList && (c.classList.contains("empty") || c.classList.contains("skelwrap")
+      || c.classList.contains("ui-load-shell"))) return false; /* ui-load-shell 是 uiLoadBegin 骨架外壳,同样是占位不算实质内容 */
   }
   return true;
 }
