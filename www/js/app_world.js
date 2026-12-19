@@ -469,15 +469,19 @@ function worldOpenGroup(runId){
 
 /* ---------- 日记房间：读现成 rp_wire_diary_v1（同修课后日记也在这里） ---------- */
 function worldDiaryEntries(){
+  /* P2：存储/上游可能被写入端中断或手工改键，出现 null/字符串等坏条目；
+   * 统一洗成纯对象数组，渲染层不因单条坏数据崩整页。 */
   var entries = [];
   try{
     if(typeof galleryData === "function") entries = (galleryData().diary || []).slice();
   }catch(e){ entries = []; }
+  if(!Array.isArray(entries)) entries = [];
   if(!entries.length){
     try{ entries = ((JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries) || []).slice().reverse(); }
     catch(e){ entries = []; }
+    if(!Array.isArray(entries)) entries = [];
   }
-  return entries;
+  return entries.filter(function(e){ return e && typeof e === "object"; });
 }
 function showWorldDiary(){
   if(typeof NAV !== "undefined") NAV = "product";
