@@ -285,7 +285,8 @@ function normalizeEvents(events){
       stageId: safeId(ownGet(ev, "stageId")),
       label: safeRippleText(ownGet(ev, "label") || ownGet(ev, "title") || ownGet(ev, "name"), 60),
       title: safeRippleText(ownGet(ev, "title") || ownGet(ev, "label") || ownGet(ev, "name"), 80),
-      intent: safeRippleText(ownGet(ev, "intent") || ownGet(ev, "description"), 220)
+      intent: safeRippleText(ownGet(ev, "intent") || ownGet(ev, "description"), 220),
+      reason: safeRippleText(ownGet(ev, "reason") || ownGet(ev, "note"), 180)
     };
     order.push(id);
   }
@@ -564,6 +565,33 @@ function rippleReasonFor(tier, anchor, upstreamTitle, map, id){
   }
   return "受改写的连锁余波波及，原著原本的推进已失效（" + eventTitleOf(map, id) + "）；此刻余波另行扩散。";
 }
+/* P1-h：无显式事件图时，从 state.worldTick.events 合成事件列表（只取稳定字段），
+ * 供 buildRippleBrief 在仅传 state 时也能按 worldTick invalidated 出 cue。 */
+function syntheticEventsFromWorldTick(st){
+  var out = [];
+  try{
+    var wt = ownGet(st, "worldTick");
+    if(!isObj(wt) || !isObj(wt.events)) return out;
+    var keys = [];
+    try{ keys = Object.keys(wt.events).sort(); }catch(e){ keys = []; }
+    for(var i = 0; i < keys.length && i < 5000; i++){
+      var raw = wt.events[keys[i]];
+      if(!isObj(raw)) continue;
+      var id = safeId(ownGet(raw, "id") || keys[i]);
+      if(!id) continue;
+      out.push({
+        id: id,
+        title: safeRippleText(ownGet(raw, "title") || ownGet(raw, "label") || ownGet(raw, "name") || id, MAX_RIPPLE_TITLE),
+        intent: safeRippleText(ownGet(raw, "intent") || ownGet(raw, "description") || ownGet(raw, "reason"), 220),
+        dependsOn: listIds(ownGet(raw, "dependsOn"), 100),
+        actorIds: listIds(ownGet(raw, "actorIds"), 100),
+        stageId: safeId(ownGet(raw, "stageId")),
+        reason: safeRippleText(ownGet(raw, "reason"), 180)
+      });
+    }
+  }catch(e){}
+  return out;
+}
 /* 从分支状态与事件图选最多 1–3 个最相关失效/被改写事件，直接失效优先，再次一跳依赖。
  * 纯函数：不修改入参、不抛异常。 */
 function buildRippleBrief(state, events, opts){
@@ -597,6 +625,10 @@ function buildRippleBrief(state, events, opts){
       }
     }
     var NE = normalizeEvents(events);
+    if(!NE.order.length){
+      var synth = syntheticEventsFromWorldTick(st);
+      if(synth.length) NE = normalizeEvents(synth);
+    }
     var map = NE.map, order = NE.order;
     if(!order.length) return {active:false, cues:[], totalInvalidated: total, note:""};
     var invSet = Object.create(null);
@@ -687,11 +719,16 @@ function buildRippleBrief(state, events, opts){
         ? (safeId(anchorObj.refId) || safeLabel(anchorObj.label, 80) || "branch")
         : (safeId(inf.upstream) || "branch");
       var titleTxt = safeRippleText(ev.title || ev.label || item.id, MAX_RIPPLE_TITLE);
+      var reasonTxt = rippleReasonFor(item.tier, anchorObj, upTitle, map, item.id);
+      if(item.tier === 1 && ev.reason){
+        var evReason = safeRippleText(ev.reason, 180);
+        if(evReason && reasonTxt.indexOf(evReason) < 0) reasonTxt = evReason + "；" + reasonTxt;
+      }
       cuePush(cues, {
         eventId: item.id,
         title: titleTxt || item.id,
         intent: safeRippleText(ev.intent, 220),
-        reason: safeRippleText(rippleReasonFor(item.tier, anchorObj, upTitle, map, item.id), 180),
+        reason: safeRippleText(reasonTxt, 180),
         label: safeRippleText(labelTxt || item.id, 60),
         brokenBy: safeRippleText(brokenBy, 80),
         stageId: safeId(ev.stageId)
