@@ -213,3 +213,22 @@ html[data-pack="nixiao"] .cbsend{
   box-shadow:0 0 14px rgba(255,77,141,.42), inset 0 0 8px rgba(255,255,255,.18);
 }
 html[data-pack="nixiao"] .cb-send-ic .ic{ stroke-width:1.5; color:#fff; }
+
+/* ---------- 图标笔画语言：细描边 + 激活态辉光 ---------- */
+html[data-pack="nixiao"] .ic{
+  stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round;
+}
+html[data-pack="nixiao"] .btn .ic,
+html[data-pack="nixiao"] #mainnav .ic,
+html[data-pack="nixiao"] .chatbar .ic{ stroke-width:1.5; }
+html[data-pack="nixiao"] #mainnav button.active{
+  color:#ff9ec0; background:none; text-shadow:0 0 8px rgba(255,107,157,.5);
+  box-shadow:0 0 12px rgba(255,107,157,.14), inset 0 0 10px rgba(255,107,157,.08);
+}
+html[data-pack="nixiao"] #mainnav button.active .ic{ stroke-width:1.7; filter:brightness(1.2); }
+html[data-pack="nixiao"] .btn:active,
+html[data-pack="nixiao"] .chathead .backbtn:active,
+html[data-pack="nixiao"] .chathead .menubtn:active{
+  box-shadow:0 0 12px rgba(56,220,227,.34), inset 0 0 8px rgba(56,220,227,.16);
+}
+html[data-pack="nixiao"] .ic:active{ filter:brightness(1.25); }
