@@ -350,7 +350,7 @@ function portraitCardFor(runId, name){
     if(c || (((window.__DATA__||{}).runs||{})[runId])) return c;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{
-    if(typeof RP_CARDIMPORT!=="undefined") return RP_CARDIMPORT.find(name||"") || null;
+    if(typeof RP_CARDIMPORT!=="undefined" && RP_CARDIMPORT && typeof RP_CARDIMPORT.find==="function") return RP_CARDIMPORT.find(name||"") || null;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
@@ -528,14 +528,44 @@ return names;
 }
 function __sceneAppearance(runId, names){
 const out = {};
+const findPortraitCard = (nm)=>{
+try{
+if(typeof portraitCardFor === "function"){
+const hit = portraitCardFor(runId, nm);
+if(hit) return hit;
+}
+if(typeof CHAT !== "undefined" && CHAT && (!CHAT.mode || CHAT.mode === "single")){
+if(typeof portraitCardFor === "function"){
+const cur = portraitCardFor(runId, CHAT.name);
+if(cur) return cur;
+}
+/* 导入卡只有一张且卡名≠在场角色名（如卡名「十二年的冬夏」/角色「林若澄」）：
+ * 从卡片库找内容里确实提到该角色的卡，只有一张卡时直接兜底，不跨卡串味。 */
+if(typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT && typeof RP_CARDIMPORT.list === "function"){
+const list = RP_CARDIMPORT.list() || [];
+const nm2 = String(nm || ""), cn = String(CHAT.name || "");
+if(list.length){
+let hit = null;
+for(const c of list){
+if(!c) continue;
+if(String(c.name || "") === nm2 || String(c.name || "") === cn){ hit = c; break; }
+if(nm2 && String(c.greeting || "").indexOf(nm2) >= 0){ hit = c; break; }
+if(nm2 && Array.isArray(c.worldbook) && c.worldbook.some(e => String((e && e.content) || "").indexOf(nm2) >= 0)){ hit = c; break; }
+if(nm2 && String((c.fields && c.fields.core_identity) || "").indexOf(nm2) >= 0){ hit = c; break; }
+}
+if(!hit && list.length === 1) hit = list[0];
+if(hit) return hit;
+}
+}
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return null;
+};
 for(const nm of (names || [])){
 try{
 /* 导入卡可能只有一张卡(卡名≠角色名), 先按人物名找, 找不到回退当前单聊卡;
  * 把整张卡传给 characterAnchor, 让它从 worldbook/开场白补外貌锚点。 */
-let card = (typeof portraitCardFor === "function") ? portraitCardFor(runId, nm) : null;
-if(!card && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "single" && typeof portraitCardFor === "function"){
-card = portraitCardFor(runId, CHAT.name);
-}
+const card = findPortraitCard(nm);
 const f = (card || {}).fields || {};
 let anchor = "";
 if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.characterAnchor === "function") anchor = RP_SCENEIMG.characterAnchor(card || f, nm);
@@ -561,15 +591,21 @@ break;
 }
 }
 if(!base) base = {present: []};
-/* 导入酒馆卡没有 <scene> 协议: 从消息里的 :::newspaper 状态栏补地点/时段/天气/在场角色。 */
+/* 导入酒馆卡没有 <scene> 协议: 从消息里的 :::newspaper 状态栏/<scene> 标记补地点/时段/天气/在场角色。 */
 let __np = null;
 try{
-if(typeof RP_SCENEIMG !== "undefined" && typeof RP_SCENEIMG.parseNewspaperScene === "function" && Array.isArray(history) && history[idx]){
-__np = RP_SCENEIMG.parseNewspaperScene(history[idx].content || "");
+if(typeof RP_SCENEIMG !== "undefined" && Array.isArray(history) && history[idx]){
+const __raw = history[idx].content || "";
+const __getSceneFields = (typeof RP_SCENEIMG.parseSceneFields === "function")
+? RP_SCENEIMG.parseSceneFields(__raw)
+: (typeof RP_SCENEIMG.parseNewspaperScene === "function" ? RP_SCENEIMG.parseNewspaperScene(__raw) : null);
+__np = __getSceneFields;
 if(__np){
 if((!base.place || base.place === "开场") && __np.place) base.place = __np.place;
 if(!base.period && __np.period) base.period = __np.period;
 if(!base.weatherName && __np.weatherName) base.weatherName = __np.weatherName;
+if(!base.diary && __np.diary) base.diary = __np.diary;
+if(!base.weather && __np.weather) base.weather = __np.weather;
 }
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -788,11 +824,17 @@ const exclusions = __sceneExclMap(names, __sceneExclState());
 const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
 const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
+let excerptText = (msg && msg.content) || "";
+try{
+if(typeof RP_SCENEIMG.cleanExcerpt === "function") excerptText = RP_SCENEIMG.cleanExcerpt(excerptText, 200);
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const url = await RP_SCENEIMG.autoSceneImage({
 cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
-excerpt: (msg && msg.content) || "",
+excerpt: excerptText,
  exclusions: exclusions,
 seedKey: seedKey,
+chatKey: k,
+budgetReserved: true,
 retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
 });
@@ -856,11 +898,11 @@ try{ const stl = parseSceneTail(m.content || ""); if(stl && stl.card) scene = st
 }
 const __autoOn = (typeof RP_SCENEIMG.sceneAutoOn === "function") ? RP_SCENEIMG.sceneAutoOn() : true;
 if(!scene && __autoOn) scene = __sceneFallbackFor(history, i, opts);
-if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
-if(!scene) continue;
-if(scene.img || scene.autoTried) continue;
+if(scene && (scene.img || scene.autoTried)) continue;
 const mid = __sceneAutoMidOf(m);
 if(mid && window.__sceneAutoPending.has(mid)) continue;
+if(!RP_SCENEIMG.shouldAutoScene(k, scene, opts)) continue;
+if(!scene) continue;
 /* 同聊只保留最新一批自动配图在飞：新触发时摘掉旧占位并让旧请求回来不再落图 */
 if(__runToken == null){
 __runToken = (window.__sceneAutoSeq[k] = (window.__sceneAutoSeq[k] || 0) + 1);
