@@ -109,6 +109,7 @@ for(const id of PACK_IDS){
   t(id + " 包 CSS 花括号配平", (live.match(/\{/g) || []).length === (live.match(/\}/g) || []).length);
   t(id + " 组件形态九件套齐", COMMON_REQ.every(sel => live.includes(sel)));
   t(id + " 有全局纹理层(body::after)", /body::after\s*\{/.test(live) && /gradient\(/.test(live));
+  t(id + " 全局纹理层在文字之下(z-index:-1,禁 overlay 压字)", /body::after\s*\{[^}]*z-index:\s*-1/.test(live) && !/body::after\s*\{[^}]*z-index:\s*var\(--z-overlay\)/.test(live));
   t(id + " 有首页壁纸规则(#app + --pack-wall)", /#app\s*\{[^}]*var\(--pack-wall\)/.test(live));
   t(id + " 无卡片级 backdrop-filter", !/backdrop-filter\s*:/.test(live));
   t(id + " 无 filter:drop-shadow 长列表特效", !/filter\s*:[^;]*drop-shadow/.test(live));

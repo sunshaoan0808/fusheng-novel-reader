@@ -1,6 +1,6 @@
 /* 主题包·素昼（现代极简）：超圆角浮纸+胶囊浮岛 + 画册裱框槽位 + 疏朗宋体版式 */
 html[data-pack="suzhou"]{--grad-gold:linear-gradient(180deg,#3a70d8,#2b5bc0);--on-grad-gold:#fff;--r-card:20px;--r-xl:24px;--sz-ink:#181d26;--sz-hair:rgba(15,23,42,.06);--sz-line:rgba(15,23,42,.1);--sz-muted:#64748b}
-html[data-pack=suzhou] body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:var(--z-overlay);background:repeating-linear-gradient(0deg,rgba(15,23,42,.02) 0 1px,transparent 1px 24px),repeating-linear-gradient(90deg,rgba(15,23,42,.02) 0 1px,transparent 1px 24px),radial-gradient(560px 340px at 96% -8%,rgba(255,247,232,.58),transparent 70%)}
+html[data-pack=suzhou] body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:repeating-linear-gradient(0deg,rgba(15,23,42,.02) 0 1px,transparent 1px 24px),repeating-linear-gradient(90deg,rgba(15,23,42,.02) 0 1px,transparent 1px 24px),radial-gradient(560px 340px at 96% -8%,rgba(255,247,232,.58),transparent 70%)}
 html[data-pack=suzhou] #app{background:linear-gradient(180deg,rgba(247,248,251,.58) 0%,rgba(247,248,251,.44) 34%,rgba(246,247,250,.86) 100%),var(--pack-wall) center top/auto 100vh no-repeat,radial-gradient(120% 40% at 50% 0%,var(--glow) 0%,var(--bg) 60%)}
 html[data-pack=suzhou] .chatbg::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(15,23,42,.022) 0 1px,transparent 1px 18px),radial-gradient(130% 90% at 50% 38%,transparent 60%,rgba(15,23,42,.10) 100%)}
 /* 聊天前景层：右上清晨窗光斜束 + 极细画框边距（中心全透） */
