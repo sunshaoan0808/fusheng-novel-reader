@@ -371,3 +371,75 @@ html[data-pack="suzhou"] .scenetpl .sct-gen{
   background:rgba(255,255,255,.9); color:#334155;
 }
 html[data-pack="suzhou"] .avatar{box-shadow:0 0 0 2px rgba(255,255,255,.9), 0 2px 8px rgba(15,23,42,.12);}
+
+/* ---------- 加载动画：极简炭灰呼吸双圆环 / 细点 / 轻扫光 ---------- */
+@keyframes sz-dot{
+  0%,100%{transform:translateY(0); opacity:.35;}
+  50%{transform:translateY(-2px); opacity:1;}
+}
+@keyframes sz-scan{
+  0%{transform:translateX(-100%); opacity:.15;}
+  50%{opacity:.75;}
+  100%{transform:translateX(100%); opacity:.15;}
+}
+@keyframes sz-spin{
+  to{transform:rotate(360deg);}
+}
+@keyframes sz-ring{
+  0%,100%{transform:scale(.82); opacity:.28;}
+  50%{transform:scale(1.04); opacity:.72;}
+}
+@keyframes sz-pulse{
+  0%,100%{box-shadow:0 4px 16px rgba(15,23,42,.06), inset 0 1px 0 #ffffff;}
+  50%{box-shadow:0 6px 22px rgba(15,23,42,.10), inset 0 1px 0 #ffffff;}
+}
+@keyframes sz-stripe{
+  from{background-position:100% 0;}
+  to{background-position:-100% 0;}
+}
+html[data-pack="suzhou"] .typing i{
+  background:#8a94a6; opacity:.45;
+  animation:sz-dot calc(var(--dur-ui) * 1.8 * var(--anim-mult,1)) ease-in-out infinite;
+}
+html[data-pack="suzhou"] .typing i:nth-child(2){animation-delay:calc(var(--dur-ui) * .3 * var(--anim-mult,1));}
+html[data-pack="suzhou"] .typing i:nth-child(3){animation-delay:calc(var(--dur-ui) * .6 * var(--anim-mult,1));}
+html[data-pack="suzhou"] .skel{
+  border-color:var(--sz-hair);
+  background:linear-gradient(180deg, rgba(255,255,255,.92), rgba(246,248,251,.86));
+}
+html[data-pack="suzhou"] .skel::after{
+  background:linear-gradient(90deg, transparent, rgba(43,91,192,.08), rgba(255,255,255,.65), transparent);
+  animation:sz-scan calc(var(--dur-shimmer) * var(--anim-mult,1)) linear infinite;
+}
+html[data-pack="suzhou"] .ui-load-shell.is-loading{position:relative;}
+html[data-pack="suzhou"] .ui-load-shell.is-loading::before{
+  content:""; position:absolute; left:0; right:0; top:0; height:2px; pointer-events:none;
+  background:linear-gradient(90deg, transparent, #aeb8c8, #2b5bc0, transparent);
+  background-size:200% 100%; animation:sz-stripe 1.6s linear infinite;
+}
+html[data-pack="suzhou"] .runload-pill{
+  border-color:var(--sz-hair); color:#334155;
+  background:linear-gradient(180deg, rgba(255,255,255,.97), rgba(248,250,252,.94));
+  box-shadow:0 4px 16px rgba(15,23,42,.06), inset 0 1px 0 #ffffff;
+  animation:runloadin calc(var(--dur-ui) * var(--anim-mult,1)) var(--ease-enter), sz-pulse 2.4s ease-in-out infinite;
+}
+html[data-pack="suzhou"] .runload-spin{
+  position:relative;
+  border-color:rgba(15,23,42,.12); border-top-color:#2b5bc0;
+  box-shadow:none;
+  animation:sz-spin calc(var(--dur-wait) * var(--anim-mult,1)) linear infinite;
+}
+html[data-pack="suzhou"] .runload-spin::after{
+  content:""; position:absolute; inset:-4px; border-radius:50%; pointer-events:none;
+  border:1px solid rgba(15,23,42,.14);
+  animation:sz-ring calc(var(--dur-breath,2.4s) * var(--anim-mult,1)) ease-in-out infinite;
+}
+@media (prefers-reduced-motion:reduce){
+  html[data-pack="suzhou"] .typing i,
+  html[data-pack="suzhou"] .skel::after,
+  html[data-pack="suzhou"] .ui-load-shell.is-loading::before,
+  html[data-pack="suzhou"] .runload-pill,
+  html[data-pack="suzhou"] .runload-spin,
+  html[data-pack="suzhou"] .runload-spin::after{animation:none;}
+  html[data-pack="suzhou"] .typing i{opacity:.65;}
+}
