@@ -31,7 +31,8 @@ function worldRead(k, d){
   try{ var v = localStorage.getItem(k); return v == null ? d : v; }catch(e){ return d; }
 }
 function worldWrite(k, v){
-  try{ localStorage.setItem(k, v); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  /* P1 修复：返回写入是否成功。吞写失败的调用点里，世界记录落盘是最不能静默丢的一条。 */
+  try{ localStorage.setItem(k, v); return true; }catch(e){ console.warn("[fusheng]", e && e.message || e); return false; }
 }
 function worldJSON(k){
   try{ return JSON.parse(localStorage.getItem(k) || "null"); }catch(e){ return null; }
@@ -724,18 +725,20 @@ function worldObFinish(){
     char: String(ob.charName || ""),
     at: Date.now()
   };
-  if(rec.runId) worldWrite(WORLD_KEY_V11, JSON.stringify(rec));
+  var saved = true;
+  if(rec.runId) saved = worldWrite(WORLD_KEY_V11, JSON.stringify(rec));
   worldWrite(WORLD_OB_KEY, "1");
   worldObClose();
   /* 仪式终点就是第一句对话：选过角色就直接开聊，不再落世界导航页。 */
+  var failNote = "世界记录未能保存：本机存储可能已满或不可用，这次选择不会被记住";
   if(rec.runId && rec.char && typeof chatWith === "function"){
-    try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」立好了，和 " + rec.char + " 说第一句话吧"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    try{ if(typeof rpToast === "function") rpToast(saved ? "世界「" + rec.name + "」立好了，和 " + rec.char + " 说第一句话吧" : failNote); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     chatWith(rec.runId, rec.char);
     return;
   }
   __worldTab = "world";
   showWorldHome();
-  try{ if(typeof rpToast === "function") rpToast("世界「" + rec.name + "」已经立好"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  try{ if(typeof rpToast === "function") rpToast(saved ? "世界「" + rec.name + "」已经立好" : failNote); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
 }
 function worldOnboardSkip(){
   worldWrite(WORLD_OB_KEY, "skip");
