@@ -352,6 +352,10 @@ async function seal(entries, over, manifestMutate){
   t("parseFile 读取异常仍返回 Promise", !syncReadThrow && readPromise && typeof readPromise.then === "function");
   if(readPromise) await readPromise.then(() => t("parseFile 读取异常应拒绝", false), () => t("parseFile 读取异常应拒绝", true));
 
+  /* ============ 14. manifest 字段类型不应被清洗器强制转字符串 ============ */
+  await expectErr("title 数字类型拒绝而非转成字符串", "E_MANIFEST", async () =>
+    I.parsePack(await seal(baseEntries, { title: 123 })));
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });

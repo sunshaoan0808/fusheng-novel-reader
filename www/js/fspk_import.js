@@ -138,9 +138,9 @@ function cleanManifest(raw, ctx){
   if(!isObj(raw)) throw FspkImportError("E_MANIFEST", "manifest 不是对象");
   var m = deepClean(raw, ctx, 0);
   if(!isObj(m)) throw FspkImportError("E_MANIFEST", "manifest 结构异常");
-  m.title = m.title === undefined ? m.title : cut(m.title, LIMITS.TITLE_CHARS);
-  m.novel = m.novel === undefined ? m.novel : cut(m.novel, LIMITS.NOVEL_CHARS);
-  m.summary = m.summary === undefined ? m.summary : cut(m.summary, LIMITS.SUMMARY_CHARS);
+  if(typeof m.title === "string") m.title = cut(m.title, LIMITS.TITLE_CHARS);
+  if(typeof m.novel === "string") m.novel = cut(m.novel, LIMITS.NOVEL_CHARS);
+  if(typeof m.summary === "string") m.summary = cut(m.summary, LIMITS.SUMMARY_CHARS);
   if(isObj(m.author)){
     if(typeof m.author.name === "string") m.author.name = cut(m.author.name, LIMITS.AUTHOR_NAME_CHARS);
     if(typeof m.author.contact === "string") m.author.contact = cut(m.author.contact, LIMITS.AUTHOR_CONTACT_CHARS);
