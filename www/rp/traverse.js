@@ -265,6 +265,65 @@ function plotEventsFor(x){
   }catch(e){}
   return [];
 }
+/* P1-e：把当前 plotrun 节点整理成判定/提示用的只读结构（id/标题/演员 id+名字）。
+ * 演员 id 来自节点 actorIds，名字用世界卡 characters 映射；世界卡/剧情模块缺失时降级为 id。 */
+function currentPlotNodeFor(st){
+  if(!st || !st.currentNodeId) return null;
+  var node = null;
+  try{
+    if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN){
+      if(typeof RP_PLOTRUN.currentNode === "function") node = RP_PLOTRUN.currentNode(st);
+      if(!node && typeof RP_PLOTRUN.nodeById === "function") node = RP_PLOTRUN.nodeById(st.runId, st.currentNodeId);
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!node) node = { id: st.currentNodeId, title: "", stageId: st.stageId || "" };
+  var cmap = {};
+  try{
+    var wc = null;
+    if(typeof getWorldcard === "function") wc = getWorldcard(st.runId);
+    if(!wc && typeof window !== "undefined" && window) wc = window["__WORLDCARD_" + st.runId];
+    var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+    ((dd && dd.characters) || []).forEach(function(c){
+      if(c && c.id) cmap[String(c.id)] = String(c.name || c.id);
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var actors = [], seen = {};
+  var ids = Array.isArray(node.actorIds) ? node.actorIds : [];
+  for(var i = 0; i < ids.length && i < 30; i++){
+    var id = String(ids[i] == null ? "" : ids[i]).trim();
+    if(!id || seen[id]) continue;
+    seen[id] = 1;
+    actors.push({ id: id, name: cmap[id] || id });
+  }
+  if(Array.isArray(node.actors)){
+    for(var j = 0; j < node.actors.length && j < 30; j++){
+      var a = node.actors[j];
+      if(!a || typeof a !== "object") continue;
+      var aid = String(a.id || a.refId || "").trim();
+      if(!aid || seen[aid]) continue;
+      seen[aid] = 1;
+      actors.push({ id: aid, name: String(a.name || a.label || cmap[aid] || aid) });
+    }
+  }
+  return {
+    id: String(node.id || st.currentNodeId || ""),
+    title: String(node.title || ""),
+    label: String(node.label || node.name || node.title || ""),
+    intent: String(node.intent || ""),
+    description: String(node.intent || ""),
+    stageId: String(node.stageId || st.stageId || ""),
+    actorIds: ids.slice(),
+    actors: actors,
+    execution: String(node.execution || ""),
+    conditions: Array.isArray(node.conditions) ? node.conditions.slice(0, 12) : [],
+    dependsOn: Array.isArray(node.dependsOn) ? node.dependsOn.slice(0, 20) : []
+  };
+}
+function pbPromptSafe(v, max){
+  var s = String(v == null ? "" : v).replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+  if(max > 0 && s.length > max) s = s.slice(0, max - 1) + "…";
+  return s;
+}
 function isBranchStateActive(b){
   return !!(b && (b.active === true || b.state === "branch" || (b.brokenAnchors && b.brokenAnchors.length)));
 }
@@ -287,12 +346,30 @@ function branchPromptFor(trav){
     p = RP_PLOTBRANCH.buildBranchPrompt(st, {maxLen: 1200, events: events, modeHint: !active});
   }catch(e){ p = ""; }
   if(!p) return perspective;
-  if(!active){
-    p += "\n【断点标注】若本轮发生不可逆的关键改写（关键角色死亡/失踪、关键事件被阻止、关键物被毁），正文后另起一行输出隐藏块：<!-- <plbranch>{\"breaks\":[{\"kind\":\"actor_dead\",\"refId\":\"角色或事件id\",\"label\":\"简述\",\"eventIds\":[\"事件id\"]}]}</plbranch> -->；用户看不到该块，正文不要解释。";
-  } else {
-    p += "\n【断点标注】若再有新的不可逆改写，同样在正文后输出 <!-- <plbranch>{\"breaks\":[...]}</plbranch> --> 隐藏块。";
-  }
-  return p + "\n" + perspective;
+  /* P1-e：断点标注加固为「每轮恰好一个隐藏块」的强制契约，并放到 prompt 最末尾
+   * （其他段落与主视角铁律之后）；给出当前节点 id、标题、演员 actor id 示例。 */
+  var info = null;
+  try{ info = currentPlotNodeFor(st); }catch(e){ info = null; }
+  var nodeId = (info && info.id) ? pbPromptSafe(info.id, 80) : "当前节点id";
+  var nodeTitle = (info && info.title) ? pbPromptSafe(info.title, 80) : "当前节点标题";
+  var actors = (info && info.actors) || [];
+  var actorRef = actors.length ? pbPromptSafe(actors[0].id, 80) : "角色actorId";
+  var actorName = actors.length ? pbPromptSafe(actors[0].name, 40) : "角色名";
+  var actorList = actors.slice(0, 8).map(function(a){
+    return pbPromptSafe(a.name, 40) + "(" + pbPromptSafe(a.id, 80) + ")";
+  }).join("、") || "（暂无；可用角色 actor id）";
+  var exPrevent = { kind: "event_prevented", refId: nodeId, label: pbPromptSafe(nodeTitle + "被阻止", 80), eventIds: [nodeId] };
+  var exDead = { kind: "actor_dead", refId: actorRef, label: pbPromptSafe(actorName + "死亡", 80), eventIds: [] };
+  var contract = "\n【断点标注·强制契约】原著线·改命档/分支态：每一轮回复都必须在正文最末尾输出恰好一个隐藏块 " +
+    "<!-- <plbranch>{\"breaks\":[...]}</plbranch> -->；即使本轮没有任何关键改写，也必须输出 {\"breaks\":[]}；" +
+    "正文不得解释、提及该隐藏块。\n" +
+    "当前节点：" + nodeId + "「" + nodeTitle + "」；相关演员（actor id）：" + actorList + "。\n" +
+    "event_prevented 的 refId 用当前节点 id（" + nodeId + "）；actor_dead/actor_missing 的 refId 用 actor id（" +
+    actorRef + "），不要用角色名；kind 仅限 event_prevented/actor_dead/actor_missing/object_destroyed/anchor_broken。\n" +
+    "示例（阻止/替代当前节点事件）：<!-- <plbranch>" + JSON.stringify(exPrevent) + "</plbranch> -->\n" +
+    "示例（关键角色死亡）：<!-- <plbranch>" + JSON.stringify(exDead) + "</plbranch> -->\n" +
+    "示例（本轮无关键改写）：<!-- <plbranch>{\"breaks\":[]}</plbranch> -->";
+  return p + "\n" + perspective + contract;
 }
 /* 解析/剥离隐藏断点块：<!-- <plbranch>{...}</plbranch> --> 或裸 <plbranch>...</plbranch>
  * 无块时 text 原样返回（零变化）；坏 JSON/未知字段丢弃不抛。 */
@@ -387,14 +464,192 @@ function plotBranchNoticeText(state){
     return "原著在此分岔：" + who + "的因果已断，后续按当前世界状态与人物目标推进；原著后续事件不再自动发生。";
   }catch(e){ return "原著在此分岔：后续按当前世界状态与人物目标推进。"; }
 }
-function applyPlotBranchReply(replyText, travRef){
-  var ex = extractPlotBranchBlock(replyText);
-  if(!ex.found){
-    return {ok:true, found:false, text:(replyText == null ? "" : String(replyText)), breaks:[],
-      recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false};
+/* P1-e：模型未输出 <plbranch> 时的独立判定（先同步规则兜底，未命中再异步轻判定）。
+ * 同一 node+reply 只判一次；判定调用直连 complete，不派发事件/不触发剧场或再判定。 */
+var __pbAutoSeen = Object.create(null);
+var __pbAutoSeenCount = 0;
+var __pbAutoJudgeInFlight = 0;
+function pbAutoHash(s){
+  var h = 5381, str = String(s == null ? "" : s);
+  for(var i = 0; i < str.length; i++){
+    h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
   }
-  var out = {ok:true, found:true, text:ex.clean, breaks:ex.breaks, parseErrors:ex.errors,
-    recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false};
+  return h.toString(36) + ":" + str.length;
+}
+function pbAutoKey(trav, st, node, reply){
+  return String((trav && trav.id) || "") + "|" + String((st && (st.id || st.runId)) || "") +
+    "|" + String((node && node.id) || "") + "|" + pbAutoHash(reply);
+}
+function pbJudgeConfig(opts){
+  if(opts && opts.cfg && typeof opts.cfg === "object" && opts.cfg.base) return opts.cfg;
+  try{
+    if(typeof LLM !== "undefined" && LLM && typeof LLM.resolve === "function"){
+      var a = LLM.resolve("assist");
+      if(a && a.base && a.key) return a;
+      var c = LLM.resolve("chat");
+      if(c && c.base && c.key) return c;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(typeof getCfg === "function"){
+      var g = getCfg();
+      if(g && g.base && g.key) return { base: g.base, key: g.key, model: g.model || "" };
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function pbJudgeInvoker(opts){
+  var call = null, cfg = null;
+  if(opts && typeof opts.callChat === "function"){
+    call = opts.callChat; cfg = (opts.cfg && typeof opts.cfg === "object") ? opts.cfg : {};
+  } else if(opts && typeof opts.complete === "function"){
+    call = opts.complete; cfg = (opts.cfg && typeof opts.cfg === "object") ? opts.cfg : {};
+  } else if(typeof RP_NET !== "undefined" && RP_NET && typeof RP_NET.complete === "function"){
+    cfg = pbJudgeConfig(opts);
+    if(cfg){
+      call = function(c, ms, t){
+        /* 直连轻调用：无流式、无事件派发、无续写；标志位与 _pbJudge 供上游识别并防循环。 */
+        return RP_NET.complete(c, ms, t, null, {
+          maxTokens: 420, _noContinue: true, tag: "plotbranch-judge",
+          _pbJudge: true, noEvents: true, _noTheater: true
+        });
+      };
+    }
+  }
+  if(!call) return null;
+  return { call: call, cfg: cfg || {} };
+}
+function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
+  opts = opts || {};
+  var baseOut = { ok:true, found:false, auto:"judge_unavailable", breaks:[],
+    recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false };
+  try{
+    if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH ||
+       typeof RP_PLOTBRANCH.buildBreakJudgeMessages !== "function" ||
+       typeof RP_PLOTBRANCH.parseBreakJudgeReply !== "function") return Promise.resolve(baseOut);
+    var inv = pbJudgeInvoker(opts);
+    if(!inv) return Promise.resolve(baseOut);
+    var msgs = RP_PLOTBRANCH.buildBreakJudgeMessages({
+      node: node, playerText: playerText || "", reply: replyText || "", events: plotEventsFor(st)
+    });
+    __pbAutoJudgeInFlight++;
+    var dec = false;
+    function done(){ if(!dec){ dec = true; __pbAutoJudgeInFlight--; } }
+    return Promise.resolve().then(function(){
+      return inv.call(inv.cfg, msgs, 0.1);
+    }).then(function(raw){
+      done();
+      var parsed = RP_PLOTBRANCH.parseBreakJudgeReply(raw);
+      var breaks = (parsed && Array.isArray(parsed.breaks)) ? parsed.breaks : [];
+      if(!breaks.length){ baseOut.auto = "judge_empty"; return baseOut; }
+      var payload = [];
+      for(var i = 0; i < breaks.length && i < 8; i++){
+        var b = breaks[i];
+        payload.push({ kind: b.kind, refId: b.refId, label: b.label || "",
+          nodeId: (node && node.id) || "", eventIds: Array.isArray(b.eventIds) ? b.eventIds : [] });
+      }
+      var rec = recordBranchBreak(travRef, payload);
+      var out = { ok:!!rec.ok, found:false, auto:"judge", breaks:payload,
+        recorded:rec.recorded || 0, duplicates:rec.duplicates || 0, errors:rec.errors || [],
+        state:rec.state || null, branch:rec.branch || null,
+        branchBecameActive:!!rec.branchBecameActive };
+      if(rec.reason) out.reason = rec.reason;
+      if(rec.message) out.message = rec.message;
+      try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(out); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      return out;
+    }).catch(function(e){
+      done();
+      baseOut.auto = "judge_failed";
+      return baseOut;
+    });
+  }catch(e){
+    baseOut.auto = "judge_failed";
+    return Promise.resolve(baseOut);
+  }
+}
+function _pbApplyRecord(out, rec){
+  out.ok = !!rec.ok;
+  if(rec.reason) out.reason = rec.reason;
+  out.errors = rec.errors || [];
+  out.recorded = rec.recorded || 0;
+  out.duplicates = rec.duplicates || 0;
+  out.state = rec.state || null;
+  out.branch = rec.branch || null;
+  out.branchBecameActive = !!rec.branchBecameActive;
+  if(rec.message) out.message = rec.message;
+}
+function applyPlotBranchReply(replyText, travRef, opts){
+  var rawIn = (replyText == null ? "" : String(replyText));
+  var ex = extractPlotBranchBlock(rawIn);
+  if(!ex.found){
+    var noOut = { ok:true, found:false, text:rawIn, breaks:[],
+      recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false, auto:"" };
+    try{
+      /* 防循环：判定调用进行中绝不再进入自动判定。 */
+      if(__pbAutoJudgeInFlight > 0){ noOut.auto = "judge_busy"; return noOut; }
+      var trav = resolveTravRef(travRef);
+      if(trav && trav.mode === "plotline" && trav.plotrunId &&
+         typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN &&
+         typeof RP_PLOTBRANCH !== "undefined" && RP_PLOTBRANCH){
+        var st = syncPlotBranch(trav);
+        if(st && st.branch){
+          var b = st.branch;
+          var active = isBranchStateActive(b);
+          var isCanon = (b.mode === "canon" && !active);
+          var node = currentPlotNodeFor(st);
+          if(!isCanon && node && node.id){
+            var cleanText = ex.clean;
+            try{
+              var ws = parseWsBlock(cleanText);
+              if(ws && typeof ws.clean === "string") cleanText = ws.clean;
+            }catch(e){}
+            var playerText = (opts && typeof opts.playerText === "string") ? opts.playerText : "";
+            var key = pbAutoKey(trav, st, node, cleanText);
+            if(__pbAutoSeen[key]){
+              noOut.auto = "duplicate";
+            } else {
+              __pbAutoSeen[key] = 1;
+              __pbAutoSeenCount++;
+              if(__pbAutoSeenCount > 300){
+                __pbAutoSeen = Object.create(null);
+                __pbAutoSeenCount = 0;
+                __pbAutoSeen[key] = 1;
+                __pbAutoSeenCount = 1;
+              }
+              var ruleBreaks = [];
+              try{
+                if(typeof RP_PLOTBRANCH.ruleBreakFallback === "function")
+                  ruleBreaks = RP_PLOTBRANCH.ruleBreakFallback({ node: node, playerText: playerText, reply: cleanText }) || [];
+              }catch(e){ ruleBreaks = []; }
+              if(ruleBreaks.length){
+                var payload = [];
+                for(var i = 0; i < ruleBreaks.length && i < 8; i++){
+                  var rb = ruleBreaks[i];
+                  payload.push({ kind: rb.kind, refId: rb.refId, label: rb.label || "",
+                    nodeId: rb.nodeId || node.id || "",
+                    eventIds: Array.isArray(rb.eventIds) ? rb.eventIds : [] });
+                }
+                var rec = recordBranchBreak(trav, payload);
+                noOut.auto = "rule";
+                noOut.breaks = payload;
+                _pbApplyRecord(noOut, rec);
+              } else {
+                /* 规则未命中才异步轻判定：不 await，不阻塞正文落盘与渲染。 */
+                var judgeP = runPlotBranchAutoJudge(trav, st, node, playerText, cleanText, opts || {});
+                noOut.auto = "judge_pending";
+                noOut.judgePromise = judgeP;
+              }
+            }
+          }
+        }
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return noOut;
+  }
+  var out = { ok:true, found:true, text:ex.clean, breaks:ex.breaks, parseErrors:ex.errors,
+    recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false, auto:"model_block" };
+  /* 模型显式输出空块视为本轮无改写：尊重主模型判断，不做规则/轻判定补判。 */
   if(!ex.breaks.length) return out;
   var rec = recordBranchBreak(travRef, ex.breaks);
   out.ok = !!rec.ok;
@@ -1298,7 +1553,16 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 
 try{
   if(typeof window !== "undefined" && window)
-    window.__plotBranchApplyFromReply = function(replyText, travId){ return applyPlotBranchReply(replyText, travId); };
+    window.__plotBranchApplyFromReply = function(replyText, travId, opts){
+      var o = opts;
+      if(!o){
+        try{
+          o = window.__pbApplyPendingOpts || null;
+          window.__pbApplyPendingOpts = null;
+        }catch(e){}
+      }
+      return applyPlotBranchReply(replyText, travId, o);
+    };
 }catch(e){}
 
 return {
@@ -1320,5 +1584,6 @@ travDirectorMode: travDirectorMode, syncPlotBranch: syncPlotBranch, plotEventsFo
 branchPromptFor: branchPromptFor, extractPlotBranchBlock: extractPlotBranchBlock,
 recordBranchBreak: recordBranchBreak, applyPlotBranchReply: applyPlotBranchReply,
 plotBranchNoticeText: plotBranchNoticeText, plotPerspectiveRule: plotPerspectiveRule,
+currentPlotNodeFor: currentPlotNodeFor,
 };
 })();

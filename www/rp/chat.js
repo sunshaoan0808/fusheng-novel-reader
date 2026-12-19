@@ -3648,11 +3648,47 @@ async function sendTraverse(travId, text, opts){
   }
   /* 原著线 P1-c：回复已落盘后调统一入口解析隐藏断点块 + 分支激活一次性提示 */
   var __pbApply = null;
+  /* P1-e：无隐藏块时由统一入口自动判定（规则同步兜底 + 轻判定异步）；异步结果
+   * 直接落到 h 并补分支提示，不阻塞正文落盘/渲染。判定请求不带事件派发。 */
+  var __pbOpts = {
+    playerText: text,
+    onAsyncResult: function(res){
+      try{
+        if(!res || !res.branchBecameActive) return;
+        var div = (res.branch && res.branch.divergedAt) || "";
+        var has = (h || []).some(function(m){
+          return m && m.branchDiv && String(m.branchDiv.divergedAt || "") === String(div);
+        });
+        if(has) return;
+        var notice = {role:"assistant", branchDiv:{divergedAt:div}, ts:Date.now(),
+          content: (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.plotBranchNoticeText === "function")
+            ? RP_TRAVERSE.plotBranchNoticeText(res.state)
+            : "原著在此分岔：后续按当前世界状态与人物目标推进。"};
+        var target = (typeof regenLast !== "undefined" && regenLast) ? regenLast
+          : ((typeof amT !== "undefined") ? amT : null);
+        var idx = -1;
+        for(var i = 0; i < h.length; i++){ if(h[i] === target){ idx = i; break; } }
+        if(idx < 0){
+          for(var j = h.length - 1; j >= 0; j--){
+            if(h[j] && h[j].role === "assistant"){ idx = j; break; }
+          }
+        }
+        if(idx < 0) h.push(notice); else h.splice(idx, 0, notice);
+        try{ if(typeof saveHist === "function") saveHist("nd_travchat_" + travId, h); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        try{
+          if(typeof renderChat === "function" && typeof CHAT !== "undefined" && CHAT &&
+             CHAT.mode === "traverse" && CHAT.travId === travId) renderChat();
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+  };
   try{
     if(typeof window !== "undefined" && window && typeof window.__plotBranchApplyFromReply === "function"){
+      try{ window.__pbApplyPendingOpts = __pbOpts; }catch(e){}
       __pbApply = window.__plotBranchApplyFromReply(__pbRawFinal, travId);
+      try{ window.__pbApplyPendingOpts = null; }catch(e){}
     } else if(typeof RP_TRAVERSE !== "undefined" && typeof RP_TRAVERSE.applyPlotBranchReply === "function"){
-      __pbApply = RP_TRAVERSE.applyPlotBranchReply(__pbRawFinal, travId);
+      __pbApply = RP_TRAVERSE.applyPlotBranchReply(__pbRawFinal, travId, __pbOpts);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(__pbApply && __pbApply.branchBecameActive){

@@ -860,6 +860,310 @@ function fallbackRipple(cue, opts){
   }
 }
 
+/* ================= 原著线 P1-e：关键改写自动判定 =================
+ * 轻判定 prompt / 回复解析 / 保守规则兜底，全部为纯函数（不读写 DOM/存储/网络）。
+ * 主模型未输出 <plbranch> 时由 traverse/chat 的落盘入口调用，结果仍走 recordBreak。 */
+var MAX_JUDGE_BREAKS = 8;
+var MAX_JUDGE_LABEL = 80;
+var MAX_JUDGE_EVENT_IDS = 20;
+
+function safeJudgeId(v){
+  var s = safeId(v);
+  if(!s) return "";
+  if(/[<>"']/.test(s)) return "";
+  return s;
+}
+function safeJudgeIds(v, max){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(v)) return out;
+  var lim = Math.min(v.length, max || MAX_JUDGE_EVENT_IDS);
+  for(var i = 0; i < lim; i++){
+    var id = safeJudgeId(v[i]);
+    if(!id || seen[id]) continue;
+    seen[id] = 1;
+    out.push(id);
+  }
+  return out;
+}
+function normalizeNodeActors(node){
+  var out = [], byId = Object.create(null);
+  function add(id, name){
+    id = safeJudgeId(id);
+    if(!id) return;
+    var nm = safeRippleText(name || id, 40) || id;
+    if(byId[id]){
+      if(byId[id].name === id && nm !== id) byId[id].name = nm;
+      return;
+    }
+    var a = { id: id, name: nm };
+    byId[id] = a;
+    out.push(a);
+  }
+  if(!isObj(node)) return out;
+  var arr = ownGet(node, "actors");
+  var rawIds = ownGet(node, "actorIds");
+  if(Array.isArray(arr)){
+    for(var i = 0; i < arr.length && i < 30; i++){
+      var a = arr[i];
+      if(isObj(a)) add(ownGet(a, "id") || ownGet(a, "refId"), ownGet(a, "name") || ownGet(a, "label"));
+      else if(typeof a === "string"){
+        var pairedId = (Array.isArray(rawIds) && rawIds[i]) ? rawIds[i] : a;
+        add(pairedId, a);
+      }
+    }
+  } else if(isObj(arr)){
+    var arrKeys = [];
+    try{ arrKeys = Object.keys(arr); }catch(e){ arrKeys = []; }
+    for(var ai = 0; ai < arrKeys.length && ai < 30; ai++){
+      add(arrKeys[ai], ownGet(arr, arrKeys[ai]));
+    }
+  }
+  var ids = rawIds;
+  if(Array.isArray(ids)){
+    var names = ownGet(node, "actorNames");
+    var map = ownGet(node, "actorMap");
+    if(!isObj(map)) map = ownGet(node, "characters");
+    for(var j = 0; j < ids.length && j < 30; j++){
+      var id = ids[j];
+      var nm = (Array.isArray(names) && names[j]) ? names[j] : "";
+      if(!nm && isObj(map)) nm = ownGet(map, id);
+      if(!nm) nm = id;
+      add(id, nm);
+    }
+  }
+  return out;
+}
+function nodeKeywordsForJudge(node, actors){
+  var out = [], seen = Object.create(null);
+  function add(v){
+    var s = safeRippleText(v, 60);
+    if(!s || seen[s]) return;
+    seen[s] = 1;
+    out.push(s);
+  }
+  function splitAdd(text){
+    var parts = String(text == null ? "" : text).split(/[，。；、：:,\s;·—\-（）()"“”]/);
+    for(var i = 0; i < parts.length && i < 30; i++){
+      var seg = parts[i].trim();
+      if(seg.length >= 2) add(seg);
+    }
+  }
+  function bigrams(text){
+    var s = String(text == null ? "" : text).replace(/\s+/g, "");
+    for(var i = 0; i + 1 < s.length && i < 60; i++){
+      var g = s.slice(i, i + 2);
+      if(/^[\u4e00-\u9fa5]{2}$/.test(g)) add(g);
+    }
+  }
+  if(!isObj(node)) return out;
+  ["id", "refId", "title", "label", "name", "place", "location"].forEach(function(k){
+    add(ownGet(node, k));
+  });
+  ["keywords", "tags", "places", "locations", "regions"].forEach(function(k){
+    var arr = ownGet(node, k);
+    if(!Array.isArray(arr)) return;
+    for(var i = 0; i < arr.length && i < 30; i++) add(arr[i]);
+  });
+  splitAdd(ownGet(node, "title"));
+  splitAdd(ownGet(node, "intent"));
+  bigrams(ownGet(node, "title"));
+  bigrams(ownGet(node, "intent"));
+  for(var a = 0; a < actors.length; a++){
+    add(actors[a].name);
+    add(actors[a].id);
+  }
+  return out;
+}
+
+/* 轻判定小 prompt：只让模型输出受控 JSON，明确给出当前节点 id 与 actor id 候选。 */
+function buildBreakJudgeMessages(input){
+  try{
+    var inp = isObj(input) ? input : {};
+    var node = isObj(ownGet(inp, "node")) ? ownGet(inp, "node") : {};
+    var nodeId = safeJudgeId(ownGet(node, "id")) || safeJudgeId(ownGet(node, "refId"));
+    var nodeTitle = safeRippleText(ownGet(node, "title") || ownGet(node, "label") || ownGet(node, "name"), 80);
+    var nodeIntent = safeRippleText(ownGet(node, "intent") || ownGet(node, "description"), 220);
+    var stageId = safeJudgeId(ownGet(node, "stageId"));
+    var actors = normalizeNodeActors(node);
+    var actorLines = actors.slice(0, 12).map(function(a){
+      return a.name + "（actor id: " + a.id + "）";
+    }).join("、");
+    var playerText = safeRippleText(ownGet(inp, "playerText"), 600);
+    var reply = safeRippleText(ownGet(inp, "reply"), 1800);
+    var rawEvents = ownGet(inp, "events");
+    var evLines = [], evSeen = Object.create(null);
+    function addEvent(ev, maxLen){
+      if(!isObj(ev) || evLines.length >= 10) return;
+      var id = safeJudgeId(ownGet(ev, "id"));
+      if(!id || evSeen[id]) return;
+      evSeen[id] = 1;
+      var title = safeRippleText(ownGet(ev, "title") || ownGet(ev, "label") || ownGet(ev, "name"), 60);
+      var intent = safeRippleText(ownGet(ev, "intent") || ownGet(ev, "description"), 90);
+      evLines.push("- " + id + "「" + (title || id) + "」" + (intent ? "：" + intent : ""));
+    }
+    if(Array.isArray(rawEvents)){
+      for(var e = 0; e < rawEvents.length && e < 500; e++){
+        var ev0 = rawEvents[e];
+        if(isObj(ev0) && safeJudgeId(ownGet(ev0, "id")) === nodeId) addEvent(ev0, 120);
+      }
+      var actorIds = actors.map(function(a){ return a.id; });
+      for(var e2 = 0; e2 < rawEvents.length && e2 < 500 && evLines.length < 10; e2++){
+        var ev1 = rawEvents[e2];
+        if(!isObj(ev1)) continue;
+        var ids1 = ownGet(ev1, "actorIds");
+        if(!Array.isArray(ids1)) continue;
+        for(var ai = 0; ai < ids1.length; ai++){
+          if(actorIds.indexOf(safeJudgeId(ids1[ai])) >= 0){ addEvent(ev1, 120); break; }
+        }
+      }
+      for(var e3 = 0; e3 < rawEvents.length && e3 < 500 && evLines.length < 10; e3++){
+        addEvent(rawEvents[e3], 120);
+      }
+    }
+    var system = [
+      "你是「原著线改命判定器」：只判断当前节点代表的原著事件是否已经被玩家本轮/近期行动明确阻止、替代，或当前节点关键角色死亡/失踪、关键物被毁。",
+      "判定标准：只有明确发生的结果才算；只是警告、劝阻、尚未行动、担心、计划或假设都不算。不确定就输出空数组，宁可漏判也不要误判。",
+      "kind 只允许 event_prevented（关键事件被阻止/替代）、actor_dead（关键角色死亡）、actor_missing（关键角色失踪）、object_destroyed（关键物被毁）、anchor_broken（其他关键锚断裂）。",
+      "event_prevented 的 refId 用当前节点 id；actor_dead/actor_missing 的 refId 用 actor id（不是角色名）；object_destroyed 可用事件/物体 id。eventIds 填相关事件 id，通常包含当前节点 id。",
+      '只输出一个纯 JSON 对象，不要解释、不要 Markdown 围栏、不要 HTML：{"breaks":[{"kind":"event_prevented|actor_dead|actor_missing|object_destroyed|anchor_broken","refId":"...","label":"...","eventIds":["..."]}]}',
+      "字段白名单：顶层只允许 breaks；每条只允许 kind、refId、label、eventIds；label 为简短纯文本，最多 " + MAX_JUDGE_LABEL + " 字，不含标签或尖括号。"
+    ].join("\n");
+    var lines = [
+      "【当前原著节点】",
+      "node id（event_prevented 的 refId 候选）: " + (nodeId || "（未知）"),
+      "节点标题: " + (nodeTitle || "（未提供）"),
+      "原著事件: " + (nodeIntent || "（未提供）"),
+      "所属幕: " + (stageId || "（未提供）"),
+      "相关演员（actor_dead/actor_missing 的 refId 示例用 actor id）: " + (actorLines || "（无）")
+    ];
+    if(nodeId){
+      lines.push("当前节点 event_prevented 示例: " + JSON.stringify({
+        kind: "event_prevented", refId: nodeId,
+        label: safeLabel((nodeTitle || "当前事件") + "被阻止", MAX_JUDGE_LABEL),
+        eventIds: [nodeId]
+      }));
+    }
+    if(actors.length){
+      lines.push("角色死亡示例: " + JSON.stringify({
+        kind: "actor_dead", refId: actors[0].id,
+        label: safeLabel(actors[0].name + "死亡", MAX_JUDGE_LABEL),
+        eventIds: []
+      }));
+    }
+    if(evLines.length) lines.push("【可用事件 id】\n" + evLines.join("\n"));
+    lines.push("【玩家本轮/近期行动】\n" + (playerText || "（未提供）"));
+    lines.push("【本轮正文回复】\n" + (reply || "（未提供）"));
+    lines.push('请只输出 JSON；若没有明确关键改写或不确定，输出 {"breaks":[]}。');
+    var user = lines.join("\n");
+    var msgs = [
+      { role: "system", content: system },
+      { role: "user", content: user }
+    ];
+    try{
+      msgs.messages = msgs.slice();
+      msgs.system = system;
+      msgs.user = user;
+      msgs.maxTokens = 420;
+      msgs.temperature = 0.1;
+    }catch(e){}
+    return msgs;
+  }catch(e){
+    return [
+      { role: "system", content: '只输出 JSON：{"breaks":[]}。' },
+      { role: "user", content: '判断是否有明确关键改写；不确定则 {"breaks":[]}。' }
+    ];
+  }
+}
+
+/* 严格解析轻判定回复：只接受纯 JSON 对象，白名单字段、去重、截断、防原型污染。
+ * 任何坏输入（非字符串/坏 JSON/HTML/非对象）返回 {breaks:[]}，不抛异常。 */
+function parseBreakJudgeReply(raw){
+  try{
+    if(typeof raw !== "string") return { breaks: [] };
+    var s = raw.trim();
+    if(!s) return { breaks: [] };
+    var obj = JSON.parse(s);
+    if(!isObj(obj)) return { breaks: [] };
+    var rawBreaks = ownGet(obj, "breaks");
+    if(!Array.isArray(rawBreaks)) return { breaks: [] };
+    var out = [], seen = Object.create(null);
+    var lim = Math.min(rawBreaks.length, 40);
+    for(var i = 0; i < lim && out.length < MAX_JUDGE_BREAKS; i++){
+      var item = rawBreaks[i];
+      if(!isObj(item)) continue;
+      var kind = cleanStr(ownGet(item, "kind"));
+      if(BREAK_KINDS.indexOf(kind) < 0) continue;
+      var refId = safeJudgeId(ownGet(item, "refId"));
+      if(!refId) continue;
+      var key = kind + "\u0000" + refId;
+      if(seen[key]) continue;
+      seen[key] = 1;
+      var label = safeLabel(ownGet(item, "label"), MAX_JUDGE_LABEL);
+      var eventIds = safeJudgeIds(ownGet(item, "eventIds"), MAX_JUDGE_EVENT_IDS);
+      out.push({ kind: kind, refId: refId, label: label, eventIds: eventIds });
+    }
+    return { breaks: out };
+  }catch(e){
+    return { breaks: [] };
+  }
+}
+
+/* 保守规则兜底：只在回复明确出现「已经避开/阻止/逃过/安然/没死/活着」等结果词，
+ * 且命中当前节点关键词或演员/actor id 时才产出；死亡必须有明确死亡结果词。
+ * 纯警告/劝阻/计划（无结果词）不触发；无节点或空回复返回 []。 */
+function ruleBreakFallback(input){
+  try{
+    var inp = isObj(input) ? input : {};
+    var node = isObj(ownGet(inp, "node")) ? ownGet(inp, "node") : null;
+    if(!node) return [];
+    var reply = safeRippleText(ownGet(inp, "reply"), 4000);
+    if(!reply) return [];
+    var nodeId = safeJudgeId(ownGet(node, "id")) || safeJudgeId(ownGet(node, "refId"));
+    if(!nodeId) return [];
+    var actors = normalizeNodeActors(node);
+    var matchedActors = [];
+    for(var i = 0; i < actors.length; i++){
+      var a = actors[i];
+      if(reply.indexOf(a.name) >= 0 || (a.id && reply.indexOf(a.id) >= 0)) matchedActors.push(a);
+    }
+    var keywords = nodeKeywordsForJudge(node, actors);
+    var keywordHit = false;
+    for(var k = 0; k < keywords.length; k++){
+      if(keywords[k] && reply.indexOf(keywords[k]) >= 0){ keywordHit = true; break; }
+    }
+    if(!matchedActors.length && !keywordHit) return [];
+
+    /* 明确死亡结果：排除「没死/活着/安然无恙」等否定与幸免表述。 */
+    var deathRe = /(被杀|杀死|杀掉|杀了|遇害|身亡|死亡|断气|咽气|丧命|毙命|阵亡|死了)/;
+    var aliveRe = /(没死|未死|死不了|活着|生还|安然无恙|平安无事|逃过一劫)/;
+    if(deathRe.test(reply) && !aliveRe.test(reply) && matchedActors.length){
+      var actor = matchedActors[0];
+      return [{
+        kind: "actor_dead",
+        refId: actor.id,
+        label: safeLabel(actor.name + "死亡", MAX_JUDGE_LABEL) || "关键角色死亡",
+        eventIds: [nodeId]
+      }];
+    }
+
+    var avoidRe = /(避开|绕开|绕道|绕路|改道|不走|没去|没上|没进|未去|未上|未进|另寻安顿|另寻去处|另找地方|另觅住处|转向别处|逃过|躲过|幸免|逃过一劫|平安无事|安然无事|安然无恙|无事|无恙|没死|活着)/;
+    if(!avoidRe.test(reply)) return [];
+    /* 只是警告/劝阻/尚未行动：出现劝告词且没有完成/结果词时不触发。 */
+    var adviceRe = /(小心|当心|提防|警告|提醒|最好|应该|应当|务必|建议|千万|别去|不要去|不可去)/;
+    var resultRe = /(已|已经|果然|最终|结果|另寻|另找|另觅|安然|无恙|活着|没死|无事|逃过|幸免|躲过|平安|转向)/;
+    if(adviceRe.test(reply) && !resultRe.test(reply)) return [];
+    var title = safeRippleText(ownGet(node, "title") || ownGet(node, "label") || ownGet(node, "name"), 60);
+    return [{
+      kind: "event_prevented",
+      refId: nodeId,
+      label: safeLabel((title ? title + "被阻止" : "关键事件被阻止"), MAX_JUDGE_LABEL),
+      eventIds: [nodeId]
+    }];
+  }catch(e){
+    return [];
+  }
+}
+
 var api = {
   MODES: MODES,
   STATES: STATES,
@@ -877,7 +1181,10 @@ var api = {
   buildRippleBrief: buildRippleBrief,
   buildRippleMessages: buildRippleMessages,
   parseRippleReply: parseRippleReply,
-  fallbackRipple: fallbackRipple
+  fallbackRipple: fallbackRipple,
+  buildBreakJudgeMessages: buildBreakJudgeMessages,
+  parseBreakJudgeReply: parseBreakJudgeReply,
+  ruleBreakFallback: ruleBreakFallback
 };
 
 if(typeof module !== "undefined" && module.exports) module.exports = api;
