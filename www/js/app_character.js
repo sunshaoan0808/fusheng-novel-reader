@@ -35,7 +35,10 @@ function cardOpenings(runId, name){
     var run = (window.__DATA__ && window.__DATA__.runs || {})[runId] || {};
     var pops = (run.openings || {})[name] || [];
     pops.forEach(function(p){
-      push(p && (p.text || p), p && p.situation);
+      /* 打磨#1: 只收字符串或带 text 的对象; 无 text 的对象会被 String() 成
+         "[object Object]" 当成开场白上屏(蒸馏产物字段缺失/格式漂移时真实触发)。 */
+      if(typeof p === "string"){ push(p, ""); }
+      else if(p && typeof p === "object" && typeof p.text === "string"){ push(p.text, p.situation); }
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out.slice(0, 12);
@@ -238,9 +241,25 @@ let sh = document.getElementById("opensheet");
 let sc = document.getElementById("openscrim");
 if(!on){ if(sh) closeAnimated(sh, "on"); if(sc) closeAnimated(sc, "on"); return; }
 const ops = cardOpenings(runId, name);
-/* 本地口味排序：只换展示顺序，onclick 仍传原下标；样本不足时原顺序。 */
+/* 本地口味排序：只换展示顺序，onclick 仍传原下标；样本不足时原顺序。
+ * 打磨#2: 排序器一旦返回越界/重复/非数字下标, ops[i] 为 undefined 会直接
+ * TypeError 炸掉整个面板(点卡片无反应)。清洗下标序列: 合法项保序、
+ * 非法项丢弃、漏项追加尾部; 清洗结果不合法则整盘回落原顺序。 */
 let opOrder = ops.map((_, i)=>i);
-try{ if(typeof prefRankOpeningOrder === "function") opOrder = prefRankOpeningOrder(ops); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  if(typeof prefRankOpeningOrder === "function"){
+    const ranked = prefRankOpeningOrder(ops);
+    if(Array.isArray(ranked)){
+      const seen = new Set();
+      const clean = [];
+      ranked.forEach(i=>{
+        if(Number.isInteger(i) && i >= 0 && i < ops.length && !seen.has(i)){ seen.add(i); clean.push(i); }
+      });
+      ops.forEach((_, i)=>{ if(!seen.has(i)){ seen.add(i); clean.push(i); } });
+      if(clean.length === ops.length) opOrder = clean;
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(!sh){
 sc = document.createElement("div"); sc.id = "openscrim"; sc.className = "scrim msscrim";
 sc.onclick = ()=>openSheet(false);
