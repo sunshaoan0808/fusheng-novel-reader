@@ -44,25 +44,31 @@ function concatBytes(chunks, total){
  * 返回 Promise<{name, bytes} | null>；任何长度/接口异常都 reject，并清掉原生暂存。 */
 function pullPendingPack(bridge){
   if(!bridge || typeof bridge.fspkPendingInfo !== "function") return Promise.resolve(null);
+  function clear(){ try{ if(typeof bridge.fspkPendingClear === "function") bridge.fspkPendingClear(); }catch(ignore){ /* ignore */ } }
   var infoStr;
   try{ infoStr = bridge.fspkPendingInfo(); }
-  catch(e){ return Promise.reject(err("E_PENDING_INFO", "读取待导入包信息失败：" + (e && e.message || e))); }
+  catch(e){ clear(); return Promise.reject(err("E_PENDING_INFO", "读取待导入包信息失败：" + (e && e.message || e))); }
   if(!infoStr) return Promise.resolve(null);
   var info;
   try{ info = JSON.parse(infoStr); }
-  catch(e){ return Promise.reject(err("E_PENDING_INFO", "待导入包信息格式错误")); }
-  if(info && info.error){
-    try{ if(typeof bridge.fspkPendingClear === "function") bridge.fspkPendingClear(); }catch(ignore){ /* ignore */ }
+  catch(e){ clear(); return Promise.reject(err("E_PENDING_INFO", "待导入包信息格式错误")); }
+  if(!info || typeof info !== "object" || Array.isArray(info)){
+    clear();
+    return Promise.reject(err("E_PENDING_INFO", "待导入包信息格式错误"));
+  }
+  if(info.error){
+    clear();
     var msg = info.error === "too_large"
       ? "剧本包超过 20MB 上限，已拒绝导入"
       : (info.error === "empty" ? "剧本包内容为空" : "读取外部剧本包失败");
     return Promise.reject(err("E_PENDING_" + String(info.error).toUpperCase(), msg));
   }
-  var size = info && info.size;
-  if(!(size > 0) || size > LIMITS.PACK_BYTES)
+  var size = info.size;
+  if(typeof size !== "number" || !isFinite(size) || Math.floor(size) !== size || size <= 0 || size > LIMITS.PACK_BYTES){
+    clear();
     return Promise.reject(err("E_PENDING_SIZE", "待导入包大小异常"));
+  }
   var chunks = [], got = 0, seq = 0;
-  function clear(){ try{ if(typeof bridge.fspkPendingClear === "function") bridge.fspkPendingClear(); }catch(ignore){ /* ignore */ } }
   for(;;){
     var b64;
     try{ b64 = bridge.fspkPendingChunk(seq++); }

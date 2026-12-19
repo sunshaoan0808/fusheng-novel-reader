@@ -84,11 +84,51 @@ function fakeBridge(parts, info, opts){
   t("too_large 报错", !!e5 && /20MB/.test(e5.message));
   eq("too_large 清理暂存", f5.calls.clear, 1);
 
-  /* 声明大小超 20MB → 拒 */
+  /* 声明大小超 20MB → 拒 + 清理 */
   const f6 = fakeBridge([], { name: "x", size: M.LIMITS.PACK_BYTES + 1 });
   let e6 = null;
   try { await ENTRY.pullPendingPack(f6.bridge); } catch (e) { e6 = e; }
   t("声明超 20MB 被拒", !!e6 && e6.code === "E_PENDING_SIZE");
+  eq("声明超 20MB 仍清理", f6.calls.clear, 1);
+
+  /* P1：info 抛错 / 坏 JSON / 非对象 JSON / 非整数或字符串 size → 拒 + 清理且不拉块 */
+  const fInfoThrow = fakeBridge([], () => { throw new Error("info boom"); });
+  let eInfoThrow = null;
+  try { await ENTRY.pullPendingPack(fInfoThrow.bridge); } catch (e) { eInfoThrow = e; }
+  t("info 抛错被拒", !!eInfoThrow && eInfoThrow.code === "E_PENDING_INFO");
+  eq("info 抛错仍清理", fInfoThrow.calls.clear, 1);
+
+  const fBadJson = fakeBridge([], () => "{bad-json");
+  let eBadJson = null;
+  try { await ENTRY.pullPendingPack(fBadJson.bridge); } catch (e) { eBadJson = e; }
+  t("坏 JSON 被拒", !!eBadJson && eBadJson.code === "E_PENDING_INFO");
+  eq("坏 JSON 仍清理", fBadJson.calls.clear, 1);
+
+  const fNullJson = fakeBridge([], () => "null");
+  let eNullJson = null;
+  try { await ENTRY.pullPendingPack(fNullJson.bridge); } catch (e) { eNullJson = e; }
+  t("非对象 JSON(null) 被拒为 E_PENDING_INFO", !!eNullJson && eNullJson.code === "E_PENDING_INFO");
+  eq("非对象 JSON 仍清理", fNullJson.calls.clear, 1);
+
+  const fArrJson = fakeBridge([], () => "[]");
+  let eArrJson = null;
+  try { await ENTRY.pullPendingPack(fArrJson.bridge); } catch (e) { eArrJson = e; }
+  t("数组 JSON 被拒为 E_PENDING_INFO", !!eArrJson && eArrJson.code === "E_PENDING_INFO");
+  eq("数组 JSON 仍清理", fArrJson.calls.clear, 1);
+
+  const fStrSize = fakeBridge([payload.subarray(0, 100)], { name: "x", size: "100" });
+  let eStrSize = null;
+  try { await ENTRY.pullPendingPack(fStrSize.bridge); } catch (e) { eStrSize = e; }
+  t("字符串 size 被拒", !!eStrSize && eStrSize.code === "E_PENDING_SIZE");
+  eq("字符串 size 不拉块", fStrSize.calls.chunk.length, 0);
+  eq("字符串 size 仍清理", fStrSize.calls.clear, 1);
+
+  const fFloatSize = fakeBridge([payload.subarray(0, 10)], { name: "x", size: 10.5 });
+  let eFloatSize = null;
+  try { await ENTRY.pullPendingPack(fFloatSize.bridge); } catch (e) { eFloatSize = e; }
+  t("小数 size 被拒", !!eFloatSize && eFloatSize.code === "E_PENDING_SIZE");
+  eq("小数 size 不拉块", fFloatSize.calls.chunk.length, 0);
+  eq("小数 size 仍清理", fFloatSize.calls.clear, 1);
 
   /* chunk 抛错 → 清理 */
   const f7 = fakeBridge(parts, { name: "x", size: total }, { override: () => { throw new Error("桥坏了"); } });
