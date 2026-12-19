@@ -26,7 +26,8 @@ function viewHasRealContent(){
   var kids = view.children;
   if(kids && kids.length === 1){
     var c = kids[0];
-    if(c.classList && (c.classList.contains("empty") || c.classList.contains("skelwrap"))) return false;
+    if(c.classList && (c.classList.contains("empty") || c.classList.contains("skelwrap")
+      || c.classList.contains("ui-load-shell"))) return false; /* ui-load-shell 是 uiLoadBegin 骨架外壳,同样是占位不算实质内容 */
   }
   return true;
 }
@@ -206,7 +207,9 @@ function showWorldcard(){
   var loading = uiLoadBegin(showWorldcard, 4);
   const typeName = {setting:"世界概览",lore:"世界暗线",npcs:"次要人物",factions:"阵营",items:"道具",rules:"世界规则",economy:"经济",culture:"文化"};
   const render = (wc)=>{
-    if(!wc || !wc.worldBookEntries){
+    /* C: 只认合法数组——truthy 但非数组的坏数据(如 {} / 字符串)按「无数据」处理，
+     * 不进后面的 forEach/filter 连环崩；_wcData 也绝不被坏值污染。 */
+    if(!wc || !Array.isArray(wc.worldBookEntries)){
       /* P2-5: 加载失败 ≠ 确实没有数据，分开文案并给重试 */
       view.innerHTML = _wcFailed[runId]
         ? `<div class="empty">世界卡数据加载失败<br><span style="font-size:calc(12px * var(--fs));color:var(--muted,#888)">文件缺失或读取出错</span><br><button class="btn ghost" style="margin-top:10px" onclick="retryWorldcard()">重试</button></div>`
@@ -268,6 +271,16 @@ function showWorldcard(){
     if(typeof __navStale === "function" && __navStale(navTok)) return;
     if(!RUN || RUN.run_id !== runId) return;
     render(wc);
+  }).catch(function(e){
+    /* B: 旧版无 catch——loadWorldcard reject 或 render 对坏数据抛错时骨架永挂、
+     * 浮层计时器泄漏、只留 unhandled rejection。迟到守卫同 then 分支，
+     * 失败走统一错误页+重试（与 guardRun/guardAllRuns 同口径）。 */
+    var cur = loading.current(); loading();
+    if(!cur) return;   /* 新请求已接管(或导航已走):旧失败不许掠页 */
+    if(TAB !== "world") return;
+    if(typeof __navStale === "function" && __navStale(navTok)) return;
+    if(!RUN || RUN.run_id !== runId) return;
+    runLoadingFailed(e, showWorldcard);
   });
 }
 function wcSearch(){
@@ -318,17 +331,20 @@ ${(n.key||[]).length?`<div class="wb-keys">${n.key.map(k=>`<span class="badge">$
 ${n.probability<100?`<div class="wb-keys"><span class="badge">概率 ${n.probability}%</span></div>`:""}
 </div>`;}).join("")).join("");
 }
-const arcHtml = `<h2 class="sec">人物弧光 · ${RUN.arcs.length}</h2>` +
-(RUN.arcs.map(a=>`<div class="card"><div class="name">${esc(a.character||a.name||"")}</div>
+/* D: arcs/foreshadowing/conflicts 缺失字段按空数组走——同函数下方 336-337 行
+ * 本来就用 (x[0]||[]) 兜底,上方解引用必须同口径,否则字段缺失直接白屏。 */
+const _arcs = RUN.arcs||[], _fs = RUN.foreshadowing||[], _cf = RUN.conflicts||[];
+const arcHtml = `<h2 class="sec">人物弧光 · ${_arcs.length}</h2>` +
+(_arcs.map(a=>`<div class="card"><div class="name">${esc(a.character||a.name||"")}</div>
 <div class="meta">${esc(a.arc_type||"")}</div>
 <div class="md">${md(a.summary||a.description||"")}</div></div>`).join("") || `<div class="empty">暂无弧光</div>`);
-const fsHtml = `<h2 class="sec">伏笔 · ${RUN.foreshadowing.length}</h2>` +
-(RUN.foreshadowing.slice(0,50).map(f=>`
+const fsHtml = `<h2 class="sec">伏笔 · ${_fs.length}</h2>` +
+(_fs.slice(0,50).map(f=>`
 <div class="sec-item"><div class="t">${esc(f.hook||"")}</div>
 <div class="r">${esc(f.status||"")} ${esc(f.payoff_chunk||"")}</div></div>`).join("") ||
 `<div class="empty">暂无伏笔</div>`);
-const cfHtml = `<h2 class="sec">冲突点 · ${RUN.conflicts.length}</h2>` +
-(RUN.conflicts.slice(0,50).map(c=>`
+const cfHtml = `<h2 class="sec">冲突点 · ${_cf.length}</h2>` +
+(_cf.slice(0,50).map(c=>`
 <div class="sec-item"><div class="t">${esc(c.title||c.desc||"")}</div>
 <div class="r">${esc(c.chunk_range||c.evidence||"")}</div></div>`).join("") ||
 `<div class="empty">暂无冲突点</div>`);
