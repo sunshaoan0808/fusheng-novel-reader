@@ -271,6 +271,94 @@ function fakeBridge(parts, info, opts){
   try { await ENTRY.importBytes(new TextEncoder().encode("not a pack"), {}); } catch (e) { e9 = e; }
   t("非包字节被 parsePack 拒", !!e9 && e9.code === "E_NOT_FSPK");
 
+  /* P4：并发导入竞态（早发起晚完成不得覆盖新预览卡 / 旧失败不得弹错 toast）+ window.toast 兜底 */
+  {
+    const shown = [];
+    const toasts = [];
+    const warns = [];
+    const resolvers = {};
+    const mockImport = {
+      parsePack: bytes => new Promise((res, rej) => {
+        const key = String.fromCharCode(bytes[0]);
+        resolvers[key] = { res, rej };
+      })
+    };
+    const win = {
+      FSPK_MANIFEST: M,
+      FSPK_IMPORT: mockImport,
+      showFspkPreview: (res) => { shown.push(res.manifest.title); return res; },
+      toast: msg => { toasts.push(msg); }
+    };
+    const sb = {
+      window: win,
+      Uint8Array, ArrayBuffer, Buffer, Error, Promise, JSON, String, Number, Math, Array, Object, isFinite,
+      console: { warn: m => warns.push(m), log: () => {} }
+    };
+    vm.runInNewContext(read("www/js/fspk_entry.js"), sb);
+    const E_SB = win.FSPK_ENTRY;
+
+    /* 1) importBytes 并发：A 先发起、B 后发起且先完成，A 晚完成不得覆盖预览卡 */
+    const pA = E_SB.importBytes(new Uint8Array([65]), { fileName: "a.zip" });
+    const pB = E_SB.importBytes(new Uint8Array([66]), { fileName: "b.zip" });
+    resolvers.B.res({ manifest: { title: "PackB" } });
+    await pB;
+    resolvers.A.res({ manifest: { title: "PackA" } });
+    const resA = await pA;
+    eq("过期 importBytes 不覆盖新预览卡", shown, ["PackB"]);
+    eq("过期 importBytes 仍返回解析结果", resA.manifest.title, "PackA");
+
+    /* 2) 空 pending 探查不得使进行中的 importBytes 失效 */
+    shown.length = 0;
+    const pC = E_SB.importBytes(new Uint8Array([67]), { fileName: "c.zip" });
+    const emptyRes = await E_SB.handlePendingPack(fakeBridge([], "").bridge);
+    eq("空 pending 返回 null", emptyRes, null);
+    resolvers.C.res({ manifest: { title: "PackC" } });
+    await pC;
+    eq("空 pending 不打断进行中的预览", shown, ["PackC"]);
+
+    /* 3) importFile 慢 arrayBuffer 竞态：fileA 的 arrayBuffer 晚于 fileB 完成，不得覆盖 B 预览 */
+    shown.length = 0;
+    let resolveAbA;
+    const fileA = { name: "a.zip", size: 1, arrayBuffer: () => new Promise(r => { resolveAbA = r; }) };
+    const fileB = { name: "b.zip", size: 1, arrayBuffer: () => Promise.resolve(new Uint8Array([68]).buffer) };
+    const pfA = E_SB.importFile(fileA);
+    const pfB = E_SB.importFile(fileB);
+    await Promise.resolve();
+    await Promise.resolve();
+    resolvers.D.res({ manifest: { title: "FileB" } });
+    await pfB;
+    resolveAbA(new Uint8Array([69]).buffer);
+    await Promise.resolve();
+    await Promise.resolve();
+    if (resolvers.E) resolvers.E.res({ manifest: { title: "FileA" } });
+    await pfA;
+    eq("过期 importFile 不覆盖新预览卡", shown, ["FileB"]);
+
+    /* 4) 过期导入迟到的失败不得弹误导性错误 toast */
+    toasts.length = 0;
+    warns.length = 0;
+    const pOldFail = E_SB.handlePendingPack(fakeBridge([new Uint8Array([71])], { name: "g.zip", size: 1 }).bridge);
+    await Promise.resolve();
+    const pNewOk = E_SB.importBytes(new Uint8Array([72]), { fileName: "h.zip" });
+    resolvers.H.res({ manifest: { title: "PackH" } });
+    await pNewOk;
+    resolvers.G.rej(new Error("old boom"));
+    await pOldFail;
+    eq("过期 pending 迟到失败不弹错误 toast 也不告警", toasts.length + warns.length, 0);
+
+    /* 5) window.toast 兜底（无全局裸名 toast 时也能通过 window.toast 提示） */
+    toasts.length = 0;
+    await E_SB.handlePendingPack(fakeBridge([], { error: "too_large" }).bridge);
+    t("reportError 兜底调用 window.toast", toasts.length === 1 && /20MB/.test(toasts[0]));
+
+    toasts.length = 0;
+    win.showFspkPreview = null;
+    const pF = E_SB.importBytes(new Uint8Array([70]), { fileName: "f.zip" });
+    resolvers.F.res({ manifest: { title: "PackF" } });
+    await pF;
+    t("importBytes 无预览卡时兜底调用 window.toast", toasts.length === 1 && /PackF/.test(toasts[0]));
+  }
+
   /* ── 3. 书库入口条：data-* + 无 onclick ── */
   const bar = ENTRY.importBarHTML();
   t("入口条含按钮文案", bar.indexOf("导入剧本包") > 0);

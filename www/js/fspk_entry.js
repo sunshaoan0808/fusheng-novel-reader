@@ -89,18 +89,32 @@ function pullPendingPack(bridge){
   return Promise.resolve({ name: String((info && info.name) || "pack"), bytes: concatBytes(chunks, got) });
 }
 
+var importSeq = 0;
+
+function showToast(msg){
+  var fn = (typeof toast === "function") ? toast
+    : (typeof window !== "undefined" && typeof window.toast === "function" ? window.toast : null);
+  if(fn){ fn(msg); return true; }
+  return false;
+}
+
 /* 统一导入流程：bytes → parsePack → 预览卡。 */
-function importBytes(bytes, meta){
+function importBytesWithSeq(bytes, meta, seq){
   meta = meta || {};
+  var mySeq = (typeof seq === "number") ? seq : ++importSeq;
   return I.parsePack(bytes, {}).then(function(res){
     res.fileName = meta.fileName || meta.name || "";
+    if(mySeq !== importSeq) return res;
     var show = (typeof showFspkPreview === "function") ? showFspkPreview
       : (typeof window !== "undefined" ? window.showFspkPreview : null);
     if(typeof show === "function") return show(res, meta);
     /* M5 阶段预览卡尚未接入时的兜底（M6 会覆盖这条路径）：只提示，不落盘。 */
-    if(typeof toast === "function") toast("已解析剧本包：" + res.manifest.title + "（预览卡待接入）");
+    showToast("已解析剧本包：" + res.manifest.title + "（预览卡待接入）");
     return res;
   });
+}
+function importBytes(bytes, meta){
+  return importBytesWithSeq(bytes, meta);
 }
 
 function toUint8Array(ab){
@@ -135,16 +149,20 @@ function readFileBuffer(file){
 }
 
 /* 文件选择入口：大小先闸，再读 bytes（不落盘）。 */
-function importFile(file){
+function importFileWithSeq(file, seq){
   if(!file) return Promise.reject(err("E_NO_FILE", "没有选择文件"));
+  var mySeq = (typeof seq === "number") ? seq : ++importSeq;
   if(typeof file.size === "number" && file.size > LIMITS.PACK_BYTES)
     return Promise.reject(err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限"));
   return readFileBuffer(file).then(function(ab){
     var bytes = toUint8Array(ab);
     if(!bytes) throw err("E_READ_FILE", "读取所选文件结果无效");
     if(bytes.byteLength > LIMITS.PACK_BYTES) throw err("E_PACK_TOO_LARGE", "剧本包超过 20MB 上限");
-    return importBytes(bytes, { fileName: file.name });
+    return importBytesWithSeq(bytes, { fileName: file.name }, mySeq);
   });
+}
+function importFile(file){
+  return importFileWithSeq(file);
 }
 
 /* 书库页入口条（由 app_shelf.js 在渲染书架时拼接，与 uploadShelfHTML 同位置）。
@@ -159,8 +177,7 @@ function importBarHTML(){
 
 function reportError(e){
   var msg = "导入失败：" + (e && e.message || e);
-  if(typeof toast === "function") toast(msg);
-  else if(typeof console !== "undefined") console.warn("[fspk] " + msg);
+  if(!showToast(msg) && typeof console !== "undefined") console.warn("[fspk] " + msg);
 }
 
 function installImportDelegation(doc){
@@ -186,7 +203,10 @@ function installImportDelegation(doc){
     var file = el.files && el.files[0];
     el.value = "";   /* 允许再次选同一个文件 */
     if(!file) return;
-    importFile(file).catch(reportError);
+    var mySeq = ++importSeq;
+    importFileWithSeq(file, mySeq).catch(function(errObj){
+      if(mySeq === importSeq) reportError(errObj);
+    });
   }, true);
   return true;
 }
@@ -194,10 +214,15 @@ function installImportDelegation(doc){
 /* 原生待导入包：热启动由 __onFspkPending 触发，冷启动由 onPageFinished 触发；
  * 也在加载完成时主动探一次（防 onPageFinished 时 JS 尚未就绪）。 */
 function handlePendingPack(bridge){
+  var mySeq = 0;
   return pullPendingPack(bridge).then(function(got){
     if(!got) return null;
-    return importBytes(got.bytes, { fileName: got.name });
-  }).catch(function(e){ reportError(e); return null; });
+    mySeq = ++importSeq;
+    return importBytesWithSeq(got.bytes, { fileName: got.name }, mySeq);
+  }).catch(function(e){
+    if(!mySeq || mySeq === importSeq) reportError(e);
+    return null;
+  });
 }
 
 function installPendingHook(){
