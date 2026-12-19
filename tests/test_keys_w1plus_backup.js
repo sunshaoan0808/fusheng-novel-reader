@@ -116,8 +116,8 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   const bytes = await B2.packBackup(ser, {
     includes: { apiKeys: false, privateMemory: false, uploads: false }, compress: "stored", now: NOW
   });
-  const dst = mkStorage({});
-  const rr = await R.restore(bytes, { storage: dst, store: dst, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  const dst = mkStorage({ chat_pin_run_a_name: J(["current pin"]), chat_story_run_a_turn1: J({ text: "current story" }) });
+  const rr = await R.restore(bytes, { storage: dst, store: dst, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW, keepBoth: true });
   t("C 恢复 ok", rr.ok === true);
   const EXPECT = {
     "chat_pin_run_a_name": [{ idx: 0, text: "针" }],
@@ -164,13 +164,14 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   const stAuto = mkStorage({
     "nd_backup_cfg": J({ auto: true, safExport: false }),
     "nd_chat_b5_a": J([{ role: "user", content: "hi" }]),
+    "nd_idbidx_packs/auto/pack": "1",
     "some_unknown_key": J({ x: 1 })
   });
   global.RP_BACKUP_BRIDGE = mkBridge();
   const ra = await AUTO.run("start", { storage: stAuto, store: stAuto, now: NOW });
   t("E1 自动备份成功并返回 dropped.unknown=1", ra.ok === true && ra.dropped && ra.dropped.unknown === 1);
   const hAuto = JSON.parse(stAuto.getItem("nd_backup_health") || "{}");
-  t("E2 自动备份健康记录 droppedUnknown=1", hAuto.droppedUnknown === 1 && hAuto.droppedPacks === 0);
+  t("E2 自动备份健康记录 droppedUnknown=1", hAuto.droppedUnknown === 1 && hAuto.droppedPacks === 1);
   t("E3 自动备份健康行可见未知键", UI.formatHealth(hAuto).indexOf("未知键 1") >= 0);
 
   /* ---------- F. 真实 UI 接线（轻量 DOM，不仅测格式函数） ---------- */
@@ -182,7 +183,7 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   const walk = n => [n].concat(n.children.flatMap(walk));
   global.document = { body, head, createElement: node,
     getElementById: id => walk(body).concat(walk(head)).find(n => n.id === id) || null };
-  global.localStorage = mkStorage({ some_unknown_key: "x", "nd_idbidx_packs/pkg/pack": "1" });
+  global.localStorage = mkStorage({ nd_theme_v1: "dark", some_unknown_key: "x", "nd_idbidx_packs/pkg/pack": "1" });
   UI.backupUiOpen();
   const waitFor = async pred => { for (let i = 0; i < 100 && !pred(); i++) await new Promise(r => setTimeout(r, 5)); };
   const estimateNode = walk(body).find(n => n.textContent.startsWith("预估体积："));
@@ -192,11 +193,23 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   runButton.onclick();
   const statusNode = walk(body).find(n => n.className === "bku-status");
   await waitFor(() => statusNode.textContent.startsWith("✅") || statusNode.textContent.startsWith("❌"));
-  t("F2 UI 成功摘要显示未知键和 packs 跳过数", statusNode.textContent.startsWith("✅") && statusNode.textContent.includes("未知键 1") && statusNode.textContent.includes("剧本包 blob 1"));
+  t("F2 UI 成功摘要显示未知键和 packs 跳过数: " + statusNode.textContent, statusNode.textContent.startsWith("✅") && statusNode.textContent.includes("未知键 1") && statusNode.textContent.includes("剧本包 blob 1"));
   delete global.document; delete global.localStorage;
 
-  const clean = await UI.runBackup({ storage: mkStorage({ nd_theme_v1: "dark" }), store: mkStorage({}) });
+  const cleanStorage = mkStorage({ nd_theme_v1: "dark", nd_backup_health: J(hUI) });
+  const clean = await UI.runBackup({ storage: cleanStorage, store: cleanStorage });
   t("F3 无未知键时结果为零", clean.dropped && clean.dropped.unknown === 0);
+  t("F4 成功后健康计数清零，不残留旧告警", UI.readHealth({ storage: cleanStorage }).droppedUnknown === 0);
+  const cleanAuto = await AUTO.run("manual", { storage: cleanStorage, store: cleanStorage, now: NOW + 86400000 });
+  t("F5 自动备份成功后健康计数清零", cleanAuto.ok && JSON.parse(cleanStorage.getItem("nd_backup_health")).droppedUnknown === 0);
+  const markersOnly = await B1.collect({ storage: mkStorage({
+    "nd_idbidx_packs/a/pack": "1", "nd_fileidx_packs/.staging/b/pack": "1",
+    "nd_fileidx_packs/.bak/c@1/pack": "1", "nd_idbidx_some_unknown_key": "1"
+  }) });
+  t("F6 无 store 枚举时 IDB/file 标记仍还原并分离计数", markersOnly.dropped.packs === 3 && markersOnly.dropped.unknown === 1);
+  const markerRoundtrip = await B1.collect({ storage: mkStorage({ "nd_idbidx_chat_story_async": "1" }),
+    store: { getSync: () => null, getItemAsync: k => Promise.resolve(k === "chat_story_async" ? J({ text: "IDB" }) : null) } });
+  t("F7 非 nd_ 标记键从异步 IDB 收进域", markerRoundtrip.domains.chats && markerRoundtrip.domains.chats.keys.chat_story_async.text === "IDB");
 
   console.log(`keys_w1plus_backup: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
