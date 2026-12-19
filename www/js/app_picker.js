@@ -140,6 +140,13 @@ window.albumImportFile = (input)=>{
 const f = input.files && input.files[0];
 if(!f) return;
 const rd = new FileReader();
+/* A3(2026-12-19 打磨): 旧版只挂 onload。文件读盘失败(权限/拔盘/坏文件)时
+ * onload 永不触发——无提示、input.value 不复位, 同一文件重选不再触发
+ * change, 导入入口直接死掉。补 onerror: 提示 + 复位。 */
+rd.onerror = ()=>{
+try{ rpToast("导入失败：无法读取文件"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ input.value = ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 rd.onload = ()=>{
 try{
 const obj = JSON.parse(rd.result);
