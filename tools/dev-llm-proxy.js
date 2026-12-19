@@ -55,7 +55,7 @@ function buildTag(req){
   var local = !req || ip === '127.0.0.1' || ip === '::1' || ip.indexOf('10.7.') === 0;
   const tok = local ? devAuth.token() : '';
   const key = tok ? jsLiteral(tok) : '""';
-  return '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key=' + key + ';c.model="deepseek/deepseek-v4.1-flash";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey=' + key + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
+  return '<script>(function(){try{var c={};try{c=JSON.parse(localStorage.getItem("nd_api_cfg_v1")||"{}")||{};}catch(e){}c.base=location.origin+"/__dev/llm/v1";c.key=' + key + ';c.model="deepseek/deepseek-v4.1-flash-fast";c.imgSrc="api";c.imgBase=location.origin+"/__dev/img/v1";c.imgKey=' + key + ';c.imgModel="gpt-image-2";localStorage.setItem("nd_api_cfg_v1",JSON.stringify(c));var r={};try{r=JSON.parse(localStorage.getItem("nd_rp_cfg_v1")||"{}")||{};}catch(e){}if(!r.stPreset)r.stPreset="builtin_zhongshengxiang_claude43";if(!r.respTokens || r.respTokens < 16000) r.respTokens=30000; if(!r.maxContext) r.maxContext=65536;localStorage.setItem("nd_rp_cfg_v1",JSON.stringify(r));}catch(e){}})();</script>';
 }
 
 function handle(req, res, url){
