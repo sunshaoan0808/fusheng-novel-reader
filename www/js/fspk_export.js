@@ -327,7 +327,6 @@ async function buildPack(input, opts){
       continue;
     }
     ext = actualExt;
-    if(bytes.length > maxImg){ skipped.push({src: c.src || "", reason: "too_large"}); continue; }
     var path = c.path;
     if(!path){
       if(c.kind === "cover") path = "cover." + ext;
