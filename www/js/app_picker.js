@@ -139,7 +139,8 @@ showChatPicker();
 window.albumExport = (id)=>{
 let data = null, alb = null;
 try{ alb = RP_ALBUM.get(id); data = RP_ALBUM.exportData(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-if(!data) return;
+/* A5(2026-12-19 打磨): get/exportData 抛错(坏 cards)时旧版静默 return, 点「导出」毫无反应。失败必须可见。 */
+if(!data){ try{ rpToast("导出失败：专辑数据不可读"); }catch(e){ console.warn("[fusheng]", e && e.message || e); } return; }
 downloadJson(`专辑-${alb.name}.json`, data);
 try{ rpToast("专辑已导出"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
