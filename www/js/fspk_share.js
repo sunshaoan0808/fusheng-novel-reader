@@ -42,12 +42,14 @@ function sanitizeFileName(name){
   if(!/\.fusheng\.zip$/i.test(s)){
     s = s.replace(/\.fusheng$/i, "").replace(/\.zip$/i, "") + M.PACK_EXT;
   }
+  if(s.indexOf("..") >= 0 || /^\.fusheng\.zip$/i.test(s)) return null;
   if(s.length > 120) return null;
   return s;
 }
 
 /* 包文件名：<id>.fusheng.zip（id 已由 manifest 校验），再走一遍清洗兜底 */
 function packFileNameFor(id){
+  if(typeof id !== "string" || !id) return null;
   return sanitizeFileName(M.packFileName(id));
 }
 

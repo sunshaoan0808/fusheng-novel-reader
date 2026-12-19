@@ -65,6 +65,32 @@ function makeChunkBridge(){
     eq("P1: opts.fileName 为空串时回退 fileName", r2.fileName, "fallback.fusheng.zip");
   }
 
+  /* ── P2: sanitizeFileName 与 packFileNameFor 边界漏洞 ── */
+  {
+    eq("P2: 尾随点号 foo. 不会拼出含 .. 的非法名", S.sanitizeFileName("foo."), null);
+    eq("P2: 尾随点号 foo.fusheng. 不会拼出含 .. 的非法名", S.sanitizeFileName("foo.fusheng."), null);
+    eq("P2: 裸后缀 .zip 拒（不得生成隐藏空基名 .fusheng.zip）", S.sanitizeFileName(".zip"), null);
+    eq("P2: 裸后缀 .fusheng 拒", S.sanitizeFileName(".fusheng"), null);
+    eq("P2: 裸后缀 .fusheng.zip 拒", S.sanitizeFileName(".fusheng.zip"), null);
+    eq("P2: 裸后缀 .FUSHENG.ZIP 拒", S.sanitizeFileName(".FUSHENG.ZIP"), null);
+    eq("P2: 裸组合 .zip.fusheng 拒", S.sanitizeFileName(".zip.fusheng"), null);
+
+    eq("P2: packFileNameFor(null) 拒", S.packFileNameFor(null), null);
+    eq("P2: packFileNameFor(undefined) 拒", S.packFileNameFor(undefined), null);
+    eq("P2: packFileNameFor('') 拒", S.packFileNameFor(""), null);
+    eq("P2: packFileNameFor(123) 拒", S.packFileNameFor(123), null);
+    eq("P2: packFileNameFor({}) 拒", S.packFileNameFor({}), null);
+    let noProtoRes = "THREW";
+    try { noProtoRes = S.packFileNameFor(Object.create(null)); } catch (e) { noProtoRes = "THREW:" + e.name; }
+    eq("P2: packFileNameFor(Object.create(null)) 不崩且返回 null", noProtoRes, null);
+
+    for (const sample of ["ava.qinganlu", "清安录", "ava.zip", "ava.fusheng", "a-b_1.2"]) {
+      const out = S.sanitizeFileName(sample);
+      t("P2: 幂等与无 .. 不变量 (" + sample + " -> " + out + ")",
+        typeof out === "string" && out.indexOf("..") < 0 && S.sanitizeFileName(out) === out);
+    }
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e); process.exit(1); });
