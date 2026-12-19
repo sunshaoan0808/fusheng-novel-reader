@@ -1,4 +1,4 @@
-/* RP_POINTS 与 RP_LINES 历史接线回归：index/脚本数 203 门禁、档案页面板/绑定、
+/* RP_POINTS 与 RP_LINES 历史接线回归：index/脚本数 204 门禁、档案页面板/绑定、
  * prompt 注入与默认空数据零变化、linesPanel 回退与 pushHistory 快照。
  * 纯 Node + VM，不联网，不调用 LLM。 */
 "use strict";
@@ -17,7 +17,7 @@ const read = rel => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 const html = read("www/index.html");
 const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 t("index 加载 rp/points.js", scripts.includes("rp/points.js"));
-t("index 静态脚本数为 203", scripts.length === 203, "当前 " + scripts.length);
+t("index 静态脚本数为 204", scripts.length === 204, "当前 " + scripts.length);
 t("rp/points.js 位于 rp/adult_ticket.js 之后、rp/prompt.js 之前",
   scripts.indexOf("rp/points.js") === scripts.indexOf("rp/adult_ticket.js") + 1
   && scripts.indexOf("rp/points.js") === scripts.indexOf("rp/prompt.js") - 1);
@@ -38,8 +38,8 @@ const gateFiles = [
 ];
 for (const f of gateFiles) {
   const src = read(f);
-  t(f + " 脚本数门禁同步 203 并注明 +rp/points.js",
-    src.includes("203") && src.includes("+rp/points.js"));
+  t(f + " 脚本数门禁同步 204 并注明 +rp/points.js",
+    src.includes("204") && src.includes("+rp/points.js"));
 }
 
 /* ================= 2. 档案页 pointsPanel 与绑定 ================= */
