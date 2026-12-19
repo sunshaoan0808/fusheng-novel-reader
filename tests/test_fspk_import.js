@@ -329,6 +329,8 @@ async function seal(entries, over, manifestMutate){
   t("__proto__ 键被丢弃并告警", proto.warnings.some(w => w.code === "proto_key"));
   t("原型未被污染", ({}).polluted === undefined);
   eq("普通键保留", proto.data.run.run_id, "x");
+  const inheritedName = I.deepClean({ toString: "保留的普通字段" }, { warn() {}, urls: 0, instr: 0, longFields: 0 }, 0);
+  eq("普通字段 toString 不被误判为原型键", inheritedName.toString, "保留的普通字段");
 
   /* ============ 11. 世界书条目上限（可注入便于小样本测试） ============ */
   await expectErr("世界书条目超限", "E_TOO_MANY_WORLDBOOK", async () =>

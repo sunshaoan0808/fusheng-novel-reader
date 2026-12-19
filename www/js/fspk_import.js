@@ -48,7 +48,7 @@ var INSTRUCTION_RES = [
 ];
 /* 只去控制字符；保留 \t \n \r（正文/大纲是多行的） */
 var CTL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-var PROTO_KEYS = { "__proto__": 1, "constructor": 1, "prototype": 1 };
+var PROTO_KEYS = Object.freeze({ "__proto__": 1, "constructor": 1, "prototype": 1 });
 var LONG_FIELD_CHARS = 20000;   /* §6.3：单字段超 2 万字提示可能夹带原著 */
 
 function FspkImportError(code, msg, detail){
@@ -113,7 +113,7 @@ function deepClean(v, ctx, depth){
   if(isObj(v)){
     var out = {};
     Object.keys(v).forEach(function(k){
-      if(PROTO_KEYS[k]){ ctx.warn("proto_key", "丢弃可疑键：" + k); return; }
+      if(k === "__proto__" || Object.prototype.hasOwnProperty.call(PROTO_KEYS, k)){ ctx.warn("proto_key", "丢弃可疑键：" + k); return; }
       var ck = ctlFree(k);
       out[ck] = deepClean(v[k], ctx, depth + 1);
     });
