@@ -178,6 +178,46 @@ try{ run("albumExport('c2')"); }catch(e){ threw = e; }
 t("A5 正常导出不抛错", threw === null);
 t("A5 正常导出有成功提示", toasts.some(x=>/已导出/.test(x)));
 
+/* ===== A6: 加卡抛错不得谎报「已经在专辑里了」 ===== */
+store.nd_albums_v1 = JSON.stringify([{id:"d1", name:"册", cards:[], createdAt:1, updatedAt:1}]);
+const origAdd = run("RP_ALBUM.addCard");
+ctx.__origAdd = origAdd;
+run("RP_ALBUM.addCard = function(){ throw new Error('boom'); };");
+threw = null; toasts.length = 0;
+try{ run("albumAdd('d1','r9','路人')"); }catch(e){ threw = e; }
+t("A6 加卡抛错不向外崩", threw === null);
+t("A6 加卡抛错报失败而非谎报已在专辑", toasts.some(x=>/失败/.test(x)));
+run("RP_ALBUM.addCard = __origAdd;");
+store.nd_albums_v1 = JSON.stringify([{id:"d2", name:"册2", cards:[], createdAt:1, updatedAt:1}]);
+toasts.length = 0; run("albumAdd('d2','r1','林黛玉')");
+t("A6 正常加卡报已加入", toasts.some(x=>/已加入/.test(x)));
+toasts.length = 0; run("albumAdd('d2','r1','林黛玉')");
+t("A6 重复加卡报已在专辑里", toasts.some(x=>/已经在专辑里/.test(x)));
+
+/* ===== A7: setItem 抛错被 album.js 吞掉(配额)时, toast 必须与落盘事实一致 ===== */
+store.nd_albums_v1 = JSON.stringify([{id:"e1", name:"册3", cards:[], createdAt:1, updatedAt:1}]);
+const origSetItem = localStorage.setItem;
+localStorage.setItem = () => { throw new Error("quota"); };
+toasts.length = 0; threw = null;
+try{ run("albumAdd('e1','r7','写不进')"); }catch(e){ threw = e; }
+localStorage.setItem = origSetItem;
+t("A7 加卡写败不崩", threw === null);
+t("A7 加卡写败不谎报已加入", !toasts.some(x=>/已加入/.test(x)));
+t("A7 加卡写败有失败提示", toasts.some(x=>/失败/.test(x)));
+/* 导入同题: 内存里建好专辑但落盘被吞 → 不得报「已导入」 */
+store.nd_albums_v1 = "[]";
+readers.length = 0;
+inp.files = [{name:"z.json"}];
+localStorage.setItem = () => { throw new Error("quota"); };
+run("albumImportFile(document.__inp)");
+const rd3 = readers[readers.length - 1];
+rd3.result = JSON.stringify({app:"浮生", kind:"album", version:1, album:{name:"配额册"}, cards:[{runId:"r1", name:"甲", ref:{runId:"r1", name:"甲"}}]});
+toasts.length = 0;
+try{ rd3.onload(); }catch(e){}
+localStorage.setItem = origSetItem;
+t("A7 导入写败不谎报已导入", !toasts.some(x=>/已导入/.test(x)));
+t("A7 导入写败有失败提示", toasts.some(x=>/失败/.test(x)));
+
 console.log("test_picker: " + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);
 })().catch(e=>{ console.log("test_picker harness error:", e && e.stack || e); process.exit(2); });
