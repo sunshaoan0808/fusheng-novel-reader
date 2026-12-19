@@ -1194,9 +1194,18 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=> Object.assign(
-{on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0},
-JSON.parse(localStorage.getItem(NOTIFY_KEY)||"{}"));
+const getNotifyCfg = ()=>{
+const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
+let raw = null;
+try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
+if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+const c = Object.assign(base, raw);
+if(typeof c.on !== "boolean") c.on = !!c.on;
+if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
+if(typeof c.template !== "string") c.template = base.template;
+if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
+return c;
+};
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
 const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); }
 catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); } };
@@ -1295,7 +1304,8 @@ return true;
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
 const c = getNotifyCfg();
-c.on = !!document.getElementById("r_notify_on").checked;
+const onEl = document.getElementById("r_notify_on");
+if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
 c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
