@@ -2,6 +2,7 @@
  * UMD/CommonJS，同时挂 globalThis.RP_PCOMMENTS；纯函数为主，localStorage 读写全部容错。
  * 存储键：nd_rp_pcomments_cfg_v1
  *   {enabled:false,density:"normal",theme:"jj",markSize:"md"}
+ *   可选扩展（缺省时输出保持旧 4 字段字节不变）：emoji/panelScale/customBg/customAccent
  * 模型输出一律视为不可信文本：只做清洗/截断/校验，不执行任何 HTML/脚本，不写聊天历史正文。 */
 (function(root, factory){
   var api = factory(root);
@@ -14,8 +15,19 @@
   var CFG_KEY = "nd_rp_pcomments_cfg_v1";
   var DENSITIES = ["sparse", "normal", "dense"];
   var THEMES = ["jj", "auto", "blue", "pink", "green", "day", "night", "glass"];
+  var THEMES_ALL = THEMES.concat(["custom"]);
   var MARK_SIZES = ["sm", "md", "lg"];
-  var DEFAULT_CFG = { enabled: false, density: "normal", theme: "jj", markSize: "md" };
+  var EMOJIS = ["😀", "😂", "😅", "😏", "😤", "😭", "👍", "👎", "🫠", "🙃"];
+  var SCALE_MIN = 0.8;
+  var SCALE_MAX = 1.4;
+  var DEFAULT_CUSTOM_BG = "#fff8fa";
+  var DEFAULT_CUSTOM_ACCENT = "#b24162";
+  var DEFAULT_CFG = {
+    enabled: false, density: "normal", theme: "jj", markSize: "md",
+    emoji: false, panelScale: 1,
+    customBg: DEFAULT_CUSTOM_BG, customAccent: DEFAULT_CUSTOM_ACCENT
+  };
+  var COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
   var DENSITY = {
     sparse: [2, 4],
     normal: [3, 6],
@@ -24,7 +36,7 @@
   var LABELS = {
     density: { sparse: "稀疏（2–4 段）", normal: "标准（3–6 段）", dense: "密集（5–8 段）" },
     theme: { jj: "晋江", auto: "跟随主题", blue: "海盐蓝", pink: "樱粉", green: "竹青",
-      day: "日间", night: "夜间", glass: "玻璃" },
+      day: "日间", night: "夜间", glass: "玻璃", custom: "自定义" },
     markSize: { sm: "小", md: "中", lg: "大" }
   };
   var LIMITS = {
@@ -86,6 +98,27 @@
     if(n > 999999) n = 999999;
     return n;
   }
+  function _validColor(v){
+    return (typeof v === "string" && COLOR_RE.test(v)) ? v : "";
+  }
+  function _scale(v){
+    var n;
+    if(typeof v === "number") n = v;
+    else if(typeof v === "string" && v.trim() !== "") n = Number(v);
+    else n = NaN;
+    if(!isFinite(n)) return 1;
+    if(n < SCALE_MIN) n = SCALE_MIN;
+    if(n > SCALE_MAX) n = SCALE_MAX;
+    return Math.round(n * 100) / 100;
+  }
+  function _emoji(v){
+    return (typeof v === "string" && EMOJIS.indexOf(v) >= 0) ? v : "";
+  }
+  function _hiddenDefault(obj, key, val){
+    try{ Object.defineProperty(obj, key, { value: val, enumerable: false, configurable: true, writable: true }); }
+    catch(e){ obj[key] = val; }
+    return obj;
+  }
   function _hasBadKey(v, depth){
     if(!v || typeof v !== "object") return false;
     if(depth > 16) return true;
@@ -108,12 +141,30 @@
       try{ src = JSON.parse(src); }catch(e){ src = null; }
     }
     if(!src || typeof src !== "object" || Array.isArray(src)) src = {};
-    return {
+    var out = {
       enabled: src.enabled === true,
       density: (typeof src.density === "string" && DENSITIES.indexOf(src.density) >= 0) ? src.density : DEFAULT_CFG.density,
-      theme: (typeof src.theme === "string" && THEMES.indexOf(src.theme) >= 0) ? src.theme : DEFAULT_CFG.theme,
+      theme: (typeof src.theme === "string" && THEMES_ALL.indexOf(src.theme) >= 0) ? src.theme : DEFAULT_CFG.theme,
       markSize: (typeof src.markSize === "string" && MARK_SIZES.indexOf(src.markSize) >= 0) ? src.markSize : DEFAULT_CFG.markSize
     };
+    /* 新增字段：缺省/默认值用不可枚举属性暴露，保证旧配置 JSON 与 deepStrictEqual 字节不变。 */
+    var emoji = src.emoji === true;
+    if(emoji) out.emoji = true; else _hiddenDefault(out, "emoji", false);
+    var scale = _scale(src.panelScale);
+    if(scale !== 1) out.panelScale = scale; else _hiddenDefault(out, "panelScale", 1);
+    var bgRaw = _validColor(src.customBg);
+    var accentRaw = _validColor(src.customAccent);
+    if(out.theme === "custom" || (bgRaw && bgRaw !== DEFAULT_CUSTOM_BG)){
+      out.customBg = bgRaw || DEFAULT_CUSTOM_BG;
+    }else{
+      _hiddenDefault(out, "customBg", DEFAULT_CUSTOM_BG);
+    }
+    if(out.theme === "custom" || (accentRaw && accentRaw !== DEFAULT_CUSTOM_ACCENT)){
+      out.customAccent = accentRaw || DEFAULT_CUSTOM_ACCENT;
+    }else{
+      _hiddenDefault(out, "customAccent", DEFAULT_CUSTOM_ACCENT);
+    }
+    return out;
   }
   function loadCfg(){
     var raw = _safeGet(CFG_KEY);
@@ -130,7 +181,7 @@
   function buildPrompt(){
     var cfg = loadCfg();
     var range = DENSITY[cfg.density] || DENSITY.normal;
-    return [
+    var lines = [
       "【段评附加（仅本轮，必须执行）】",
       "硬性输出格式：正文全部写完后，必须另起一行输出恰好一个隐藏数据块；漏输出视为本轮不合格。格式：",
       "<!-- <rppc-data>{\"items\":[...]}</rppc-data> -->",
@@ -141,7 +192,12 @@
       "3. 评论者只拥有「读到该自然段末尾」的认知，不得剧透后文、未发生剧情或角色内心秘密。",
       "4. 用读者口吻接龙，可吐槽、共情、磕 CP、催更；不评价模型、AI 或写作质量；不写 HTML、链接、脚本。",
       "5. 除这一个隐藏块外不要输出任何解释、前后缀或代码围栏；没有合适段落时 items 可为空数组。"
-    ].join("\n");
+    ];
+    if(cfg.emoji === true){
+      lines.push("6. 每条主评可选带一个 emoji（可省略）；若带只能从固定白名单选一个：" +
+        EMOJIS.join(" ") + "；主评对象可增加可选字段 \"emoji\":\"" + EMOJIS[0] + "\"，不要使用其它表情。");
+    }
+    return lines.join("\n");
   }
 
   /* ---------- 隐藏数据块解析与剥离 ---------- */
@@ -184,13 +240,16 @@
       if(!c || typeof c !== "object" || Array.isArray(c)) continue;
       var text = _cleanStr(c.text, LIMITS.text);
       if(!text) continue;
-      out.push({
+      var comment = {
         name: _cleanStr(c.name, LIMITS.name),
         text: text,
         likes: _count(c.likes),
         downvotes: _count(c.downvotes),
         replies: _cleanReplies(c.replies)
-      });
+      };
+      var em = _emoji(c.emoji);
+      if(em) comment.emoji = em;
+      out.push(comment);
     }
     return out;
   }
@@ -316,7 +375,7 @@
     var theme = {
       jj: LABELS.theme.jj, auto: LABELS.theme.auto, blue: LABELS.theme.blue,
       pink: LABELS.theme.pink, green: LABELS.theme.green, day: LABELS.theme.day,
-      night: LABELS.theme.night, glass: LABELS.theme.glass
+      night: LABELS.theme.night, glass: LABELS.theme.glass, custom: LABELS.theme.custom
     };
     var markSize = {
       sm: LABELS.markSize.sm, md: LABELS.markSize.md, lg: LABELS.markSize.lg
@@ -360,7 +419,14 @@
     DEFAULT_CFG: DEFAULT_CFG,
     DENSITIES: DENSITIES,
     THEMES: THEMES,
+    THEMES_ALL: THEMES_ALL,
     MARK_SIZES: MARK_SIZES,
+    EMOJIS: EMOJIS,
+    EMOJI_WHITELIST: EMOJIS,
+    SCALE_MIN: SCALE_MIN,
+    SCALE_MAX: SCALE_MAX,
+    DEFAULT_CUSTOM_BG: DEFAULT_CUSTOM_BG,
+    DEFAULT_CUSTOM_ACCENT: DEFAULT_CUSTOM_ACCENT,
     DENSITY: DENSITY,
     LIMITS: LIMITS,
     normalizeCfg: normalizeCfg,

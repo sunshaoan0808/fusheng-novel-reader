@@ -1995,6 +1995,7 @@ function selfcheckPanelBind(){
 function pcommentsPanelHTML(){
   return `<h2 class="sec">💬 段评</h2><div class="card" id="pcommentsPanel">`
     + `<div class="field"><label class="pc-switch" for="pcommentsEnabled"><input type="checkbox" id="pcommentsEnabled"><span class="pc-switch-track" aria-hidden="true"><span class="pc-switch-knob"></span></span><span class="pc-switch-text"><strong>段评开关</strong><span id="pcommentsSwitchState">已关闭</span></span></label></div>`
+    + `<div class="field"><label class="pc-switch" for="pcommentsEmoji"><input type="checkbox" id="pcommentsEmoji"><span class="pc-switch-track" aria-hidden="true"><span class="pc-switch-knob"></span></span><span class="pc-switch-text"><strong>表情包</strong><span>主评可选固定白名单表情</span></span></label></div>`
     + `<div class="field"><label>段评密度</label><select id="pcommentsDensity" autocomplete="off">`
     + `<option value="sparse">稀疏（2–4 段）</option>`
     + `<option value="normal" selected>标准（3–6 段）</option>`
@@ -2009,12 +2010,16 @@ function pcommentsPanelHTML(){
     + `<option value="day">日间</option>`
     + `<option value="night">夜间</option>`
     + `<option value="glass">玻璃</option>`
+    + `<option value="custom">自定义</option>`
     + `</select></div>`
     + `<div class="field"><label>标记大小</label><select id="pcommentsMarkSize" autocomplete="off">`
     + `<option value="sm">小</option>`
     + `<option value="md" selected>中</option>`
     + `<option value="lg">大</option>`
     + `</select></div>`
+    + `<div class="field"><label for="pcommentsPanelScale">面板缩放 <span id="pcommentsPanelScaleVal">1.00×</span></label><input type="range" id="pcommentsPanelScale" min="0.8" max="1.4" step="0.05" value="1"></div>`
+    + `<div class="field"><label for="pcommentsCustomBg">自定义背景色</label><input type="color" id="pcommentsCustomBg" value="#fff8fa"></div>`
+    + `<div class="field"><label for="pcommentsCustomAccent">自定义强调色</label><input type="color" id="pcommentsCustomAccent" value="#b24162"></div>`
     + `<div class="hint">默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。</div>`
     + `<div class="btnrow" style="margin-top:8px">`
     + `<button class="btn" id="pcommentsSave" type="button">保存段评设置</button>`
@@ -2038,6 +2043,16 @@ function pcommentsPanelDom(){
   txt.appendChild(mk("strong", null, "段评开关"));
   const st = mk("span", null, "已关闭"); st.id = "pcommentsSwitchState"; txt.appendChild(st);
   sw.appendChild(cb); sw.appendChild(track); sw.appendChild(txt); f1.appendChild(sw); card.appendChild(f1);
+  const fEmoji = mk("div", "field");
+  const swEmoji = mk("label", "pc-switch"); swEmoji.setAttribute("for", "pcommentsEmoji");
+  const cbEmoji = mk("input"); cbEmoji.type = "checkbox"; cbEmoji.id = "pcommentsEmoji";
+  const trackEmoji = mk("span", "pc-switch-track"); trackEmoji.setAttribute("aria-hidden", "true");
+  trackEmoji.appendChild(mk("span", "pc-switch-knob"));
+  const txtEmoji = mk("span", "pc-switch-text");
+  txtEmoji.appendChild(mk("strong", null, "表情包"));
+  txtEmoji.appendChild(mk("span", null, "主评可选固定白名单表情"));
+  swEmoji.appendChild(cbEmoji); swEmoji.appendChild(trackEmoji); swEmoji.appendChild(txtEmoji);
+  fEmoji.appendChild(swEmoji); card.appendChild(fEmoji);
   const addSelect = (labelText, id, opts)=>{
     const f = mk("div", "field"); f.appendChild(mk("label", null, labelText));
     const sel = mk("select"); sel.id = id; sel.setAttribute("autocomplete", "off");
@@ -2049,8 +2064,26 @@ function pcommentsPanelDom(){
     f.appendChild(sel); card.appendChild(f);
   };
   addSelect("段评密度", "pcommentsDensity", [["sparse","稀疏（2–4 段）"],["normal","标准（3–6 段）",true],["dense","密集（5–8 段）"]]);
-  addSelect("主题", "pcommentsTheme", [["jj","晋江",true],["auto","跟随主题"],["blue","海盐蓝"],["pink","樱粉"],["green","竹青"],["day","日间"],["night","夜间"],["glass","玻璃"]]);
+  addSelect("主题", "pcommentsTheme", [["jj","晋江",true],["auto","跟随主题"],["blue","海盐蓝"],["pink","樱粉"],["green","竹青"],["day","日间"],["night","夜间"],["glass","玻璃"],["custom","自定义"]]);
   addSelect("标记大小", "pcommentsMarkSize", [["sm","小"],["md","中",true],["lg","大"]]);
+  const addRange = (labelText, id, min, max, step, value)=>{
+    const f = mk("div", "field");
+    const lb = mk("label", null, labelText + " ");
+    const out = mk("span", null, "1.00×"); out.id = id + "Val";
+    lb.appendChild(out); f.appendChild(lb);
+    const inp = mk("input"); inp.type = "range"; inp.id = id;
+    inp.setAttribute("min", String(min)); inp.setAttribute("max", String(max));
+    inp.setAttribute("step", String(step)); inp.value = String(value);
+    f.appendChild(inp); card.appendChild(f);
+  };
+  addRange("面板缩放", "pcommentsPanelScale", "0.8", "1.4", "0.05", "1");
+  const addColor = (labelText, id, value)=>{
+    const f = mk("div", "field"); f.appendChild(mk("label", null, labelText));
+    const inp = mk("input"); inp.type = "color"; inp.id = id; inp.value = value;
+    f.appendChild(inp); card.appendChild(f);
+  };
+  addColor("自定义背景色", "pcommentsCustomBg", "#fff8fa");
+  addColor("自定义强调色", "pcommentsCustomAccent", "#b24162");
   card.appendChild(mk("div", "hint", "默认关闭。开启后下一轮正文会附带隐藏段评，不写进正文/导出；同次回复，不增加 API 调用。关闭时提示词与渲染均无变化。"));
   const row = mk("div", "btnrow"); row.style.marginTop = "8px";
   const save = mk("button", "btn", "保存段评设置"); save.type = "button"; save.id = "pcommentsSave";
@@ -2095,18 +2128,31 @@ window.openPCommentsQuick = (runId, name)=>{
 function pcommentsPanelBind(){
   if(typeof document === "undefined") return;
   const pc = (typeof RP_PCOMMENTS !== "undefined" && RP_PCOMMENTS) ? RP_PCOMMENTS : null;
-  const fallback = {enabled: false, density: "normal", theme: "jj", markSize: "md"};
+  const fallback = {enabled: false, density: "normal", theme: "jj", markSize: "md",
+    emoji: false, panelScale: 1, customBg: "#fff8fa", customAccent: "#b24162"};
   let cfg = fallback;
   try{ if(pc && typeof pc.loadCfg === "function") cfg = pc.loadCfg() || fallback; }catch(e){ cfg = fallback; }
+  const clampScale = function(v){
+    let n = (typeof v === "number") ? v : parseFloat(v);
+    if(!isFinite(n)) n = 1;
+    if(n < 0.8) n = 0.8;
+    if(n > 1.4) n = 1.4;
+    return Math.round(n * 100) / 100;
+  };
+  const formatScale = function(v){ return clampScale(v).toFixed(2) + "×"; };
+  const validColor = function(v){
+    return (typeof v === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) ? v : "";
+  };
   const en = document.getElementById("pcommentsEnabled");
   const swState = document.getElementById("pcommentsSwitchState");
   const den = document.getElementById("pcommentsDensity");
   const th = document.getElementById("pcommentsTheme");
   const ms = document.getElementById("pcommentsMarkSize");
-  if(en) en.checked = cfg.enabled === true;
-  if(den) den.value = cfg.density;
-  if(th) th.value = cfg.theme;
-  if(ms) ms.value = cfg.markSize;
+  const emoji = document.getElementById("pcommentsEmoji");
+  const scale = document.getElementById("pcommentsPanelScale");
+  const scaleVal = document.getElementById("pcommentsPanelScaleVal");
+  const customBg = document.getElementById("pcommentsCustomBg");
+  const customAccent = document.getElementById("pcommentsCustomAccent");
   const syncSwitch = function(){
     if(!swState) return;
     try{
@@ -2115,8 +2161,25 @@ function pcommentsPanelBind(){
       if(swState.classList) swState.classList.toggle("on", on);
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   };
+  const syncScale = function(){
+    if(scaleVal) scaleVal.textContent = formatScale(scale ? scale.value : 1);
+  };
+  const applyCfgToPanel = function(c){
+    if(en) en.checked = c.enabled === true;
+    if(den) den.value = c.density || "normal";
+    if(th) th.value = c.theme || "jj";
+    if(ms) ms.value = c.markSize || "md";
+    if(emoji) emoji.checked = c.emoji === true;
+    const sc = clampScale(c.panelScale);
+    if(scale) scale.value = String(sc);
+    if(scaleVal) scaleVal.textContent = formatScale(sc);
+    if(customBg) customBg.value = validColor(c.customBg) || "#fff8fa";
+    if(customAccent) customAccent.value = validColor(c.customAccent) || "#b24162";
+    syncSwitch();
+  };
+  applyCfgToPanel(cfg);
   if(en && en.addEventListener) en.addEventListener("change", syncSwitch);
-  syncSwitch();
+  if(scale && scale.addEventListener) scale.addEventListener("input", syncScale);
   const msg = function(t){
     const el = document.getElementById("pcommentsMsg");
     if(el) el.textContent = String(t || "");
@@ -2126,7 +2189,11 @@ function pcommentsPanelBind(){
       enabled: !!(en && en.checked),
       density: den ? den.value : "normal",
       theme: th ? th.value : "jj",
-      markSize: ms ? ms.value : "md"
+      markSize: ms ? ms.value : "md",
+      emoji: !!(emoji && emoji.checked),
+      panelScale: clampScale(scale ? scale.value : 1),
+      customBg: customBg ? customBg.value : "",
+      customAccent: customAccent ? customAccent.value : ""
     };
   };
   const save = function(){
@@ -2134,6 +2201,7 @@ function pcommentsPanelBind(){
     try{
       if(pc && typeof pc.saveCfg === "function") next = pc.saveCfg(next) || next;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ applyCfgToPanel(next || collect()); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
       if(typeof RP_PCOMMENTS_UI !== "undefined" && RP_PCOMMENTS_UI &&
          typeof RP_PCOMMENTS_UI.refreshAll === "function")
@@ -2144,7 +2212,7 @@ function pcommentsPanelBind(){
   };
   const btn = document.getElementById("pcommentsSave");
   if(btn && btn.addEventListener) btn.addEventListener("click", save);
-  const fields = [en, den, th, ms];
+  const fields = [en, den, th, ms, emoji, scale, customBg, customAccent];
   for(let i = 0; i < fields.length; i++){
     const el = fields[i];
     if(el && el.addEventListener) el.addEventListener("change", save);
