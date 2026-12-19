@@ -285,7 +285,7 @@ b.addEventListener("click", ()=>{
 
 async function boot(){
 const D = window.__DATA__;
-if(!D ||!D.index){
+if(!D || !Array.isArray(D.index)){
 view.innerHTML = `<div class="empty">数据未生成<br><span style="font-size:calc(12px * var(--fs))">请先运行 snapshot.py</span></div>`;
 return;
 }
