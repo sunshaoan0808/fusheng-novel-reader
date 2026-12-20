@@ -1192,10 +1192,22 @@ window.scrollTo(0,0);
 };
 
 /* ============ P0-5 Prompt 诊断 (简洁版: 分段条 + 列表, 非极客面板) ============ */
+function promptDiagAssembly(){
+try{
+const lp = window.__LAST_PROMPT__;
+if(lp && lp.assembly && typeof lp.assembly === "object") return lp.assembly;
+if(typeof RP_PROMPT !== "undefined" && RP_PROMPT){
+if(typeof RP_PROMPT.getLastAssembly === "function") return RP_PROMPT.getLastAssembly();
+if(RP_PROMPT.lastAssembly) return RP_PROMPT.lastAssembly;
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+return null;
+}
 function recordLastPrompt(stats){
 window.__LAST_PROMPT__ = {stats: stats || null,
 hasWorldsim: !!(stats && stats.hasWorldsim), hasDirector: !!(stats && stats.hasDirector),
-memPools: (stats && stats.memPools) || null};
+memPools: (stats && stats.memPools) || null,
+assembly: promptDiagAssembly()};
 }
 const DIAG_SEG_LABELS = {identity:"身份", persona:"玩家人设", narrator:"叙事者模式", core:"核心人设",
 memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书",
@@ -1226,6 +1238,22 @@ promptDiag();
 window.promptBpRestore = (i)=>{
 if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDiag(); }
 };
+/* AIRP A2: 本轮请求装配下钻面板（A1 lastAssembly 只读消费） */
+const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed":"条件未满足",
+"no-primary-hit":"主词未命中","secondary-failed":"辅词不符","budget-exceeded":"超预算",
+"hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
+const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算",deleted:"已删除",pending:"待确认"};
+const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
+"over-budget":"超预算","budget-exhausted":"预算耗尽"};
+const DIAG_SEG_REASONS = {"over-budget":"超预算"};
+function promptDiagReason(map, code){
+const c = String(code == null ? "" : code);
+return (map && map[c] ? map[c] + " " : "") + "<code>" + esc(c || "—") + "</code>";
+}
+function promptDiagOverview(){ return ""; }
+function promptDiagSegments(){ return ""; }
+function promptDiagWorldbook(){ return ""; }
+function promptDiagMemory(){ return ""; }
 window.promptDiag = ()=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
