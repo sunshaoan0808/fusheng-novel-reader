@@ -382,17 +382,24 @@ function portraitNoAppHint(runId, name){
   return `<div class="hint" style="margin:6px 0">这张卡没有外貌描述，prompt 的「外貌」一栏留空（不编造长相）。
     可到「穿越 › 我的卡」点该卡的「编辑」，在角色字段的「外貌（appearance_feature）」补一句再生成。</div>`;
 }
-function portraitPrompt(runId, name){
+function portraitIsClassic(runId, name){
+const c = portraitCardFor(runId, name);
+const f = (c&&c.fields)||{};
+const novel = ((window.__DATA__||{}).runs||{})[runId];
+const nv = (novel&&novel.novel)||((c&&c.novel)||"");
+const styleSrc = String(nv||"") + " " + String((novel&&novel.tags)||"") + " " + String(f.tags||"") + " " + String(f.world_type||"");
+return /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(styleSrc);
+}
+function portraitPrompt(runId, name, styleId){
 const c = portraitCardFor(runId, name);
 const f = (c&&c.fields)||{};
 const novel = ((window.__DATA__||{}).runs||{})[runId];
 const nv = (novel&&novel.novel)||((c&&c.novel)||"");
 /* 按作品气质选画风：红楼/古风/仙侠等用工笔国风；现代题材不再硬套「中国古典小说/工笔国风」。 */
-const styleSrc = String(nv||"") + " " + String((novel&&novel.tags)||"") + " " + String(f.tags||"") + " " + String(f.world_type||"");
-const isClassic = /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(styleSrc);
+const isClassic = portraitIsClassic(runId, name);
 try{
   if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG && typeof RP_SCENEIMG.portraitPromptFor === "function")
-    return RP_SCENEIMG.portraitPromptFor(c || {name:name, fields:f, novel:nv}, name, {novel:nv, classic:isClassic, styleKey:name});
+    return RP_SCENEIMG.portraitPromptFor(c || {name:name, fields:f, novel:nv}, name, {novel:nv, classic:isClassic, styleKey:name, style:styleId});
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const styleTail = isClassic
   ? "工笔国风插画风格，半身像，纯色背景，高质量。"
@@ -404,10 +411,16 @@ window.genPortrait = (runId, name)=>{
 const cfg = getCfg();
 if(!(cfg.imgBase||cfg.base)||!(cfg.imgKey||cfg.key)||!cfg.imgModel){ llmNeedCfg("image"); return; }
 const prompt = portraitPrompt(runId, name);
+const pClassic = portraitIsClassic(runId, name);
+let pStyles = [];
+try{ pStyles = (typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.styleList) ? RP_SCENEIMG.styleList("portrait", pClassic) : []; }catch(e){ pStyles = []; }
+let pCurStyle = "auto";
+try{ pCurStyle = RP_SCENEIMG.selectedStyle ? RP_SCENEIMG.selectedStyle("portrait") : "auto"; }catch(e){ pCurStyle = "auto"; }
 const ov = document.createElement("div");
 ov.className = "viewer";
 ov.innerHTML = `<div class="vbox">
 <div class="vhead"><span>${esc(name)} · 立绘</span><button onclick="this.closest('.viewer').remove()">✕</button></div>
+<label class="scene-style-row">画风 <select id="v_style"></select></label>
 <textarea id="v_prompt">${esc(prompt)}</textarea>
 ${portraitNoAppHint(runId, name)}
 <div class="vimg" id="v_img"><div class="empty">点「生成」开始画</div></div>
@@ -416,6 +429,20 @@ ${portraitNoAppHint(runId, name)}
 <button class="btn ghost" id="v_save" style="display:none">保存</button>
 </div></div>`;
 document.body.appendChild(ov);
+try{
+  const ps = ov.querySelector("#v_style");
+  if(ps){
+    ps.appendChild(new Option("自动（按角色变化画风）", "auto"));
+    pStyles.forEach(x=>{ ps.appendChild(new Option(x.name, x.id)); });
+    ps.value = pCurStyle;
+    ps.addEventListener("change", ()=>{
+      try{ RP_SCENEIMG.saveSelectedStyle("portrait", ps.value); }catch(e){}
+      const np = portraitPrompt(runId, name, ps.value);
+      const ta = ov.querySelector("#v_prompt");
+      if(ta) ta.value = np;
+    });
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 ov.querySelector("#v_gen").onclick = async ()=>{
 const box = ov.querySelector("#v_img");
 box.innerHTML = `<div class="empty">画画中…（约十几秒）</div>`;
@@ -722,6 +749,8 @@ const ov = document.createElement("div");
 ov.className = "viewer";
 ov.innerHTML = `<div class="vbox">
 <div class="vhead"><span>场景配图${scene.place ? " · " + esc(scene.place) : ""}</span><button onclick="this.closest('.viewer').remove()">✕</button></div>
+<style>.scene-style-row{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:calc(13px * var(--fs));color:var(--ink-dim)}.scene-style-row select{flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--card);color:var(--ink);font-family:inherit;font-size:calc(13px * var(--fs))}</style>
+<label class="scene-style-row">画风 <select id="v_style"></select></label>
 <textarea id="v_prompt">${esc(initialPrompt)}</textarea>
 <details class="scene-look" id="v_look_box"><summary>生图特征（以后不画）</summary><div id="v_look" class="scene-look-body"></div><div id="v_look_hint" class="scene-look-hint"></div></details>
 <div class="vimg" id="v_img"><div class="empty">点「生成」开始画（免费通道繁忙时可能要多试一次）</div></div>
@@ -731,6 +760,20 @@ ov.innerHTML = `<div class="vbox">
 </div></div>`;
 document.body.appendChild(ov);
 const ta = ov.querySelector("#v_prompt");
+const styleSel = ov.querySelector("#v_style");
+if(styleSel){
+  try{
+    styleSel.appendChild(new Option("自动（按角色变化画风）", "auto"));
+    if(RP_SCENEIMG.styleList) RP_SCENEIMG.styleList("scene", __sceneClassicStyle(__sceneRunId())).forEach(x=>{ styleSel.appendChild(new Option(x.name, x.id)); });
+    styleSel.value = (RP_SCENEIMG.selectedStyle ? RP_SCENEIMG.selectedStyle("scene") : "auto");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  styleSel.addEventListener("change", ()=>{
+    try{ if(RP_SCENEIMG.saveSelectedStyle) RP_SCENEIMG.saveSelectedStyle("scene", styleSel.value); }catch(e){}
+    const next = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel.value});
+    ta.value = next; lastAutoPrompt = next;
+    const lh = ov.querySelector("#v_look_hint"); if(lh) lh.textContent = "已按所选画风重算提示词";
+  });
+}
 const lookBody = ov.querySelector("#v_look");
 const lookHint = ov.querySelector("#v_look_hint");
 let lastAutoPrompt = savedPrompt ? null : prompt0;
@@ -748,7 +791,7 @@ state = RP_IMGLOOK.toggleExcluded(state, nm, traitId);
 state = RP_IMGLOOK.saveExcl(exKey, state);
 exclState = state;
 exclusions = __sceneExclMap(names, exclState);
-const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId())});
+const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId()), style: styleSel ? styleSel.value : undefined});
 if(ta.value === lastAutoPrompt){
 ta.value = nextPrompt;
 lastAutoPrompt = nextPrompt;

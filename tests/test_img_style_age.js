@@ -21,5 +21,11 @@ t("场景 prompt 带年龄感约束", p.includes("人物年龄感") && p.include
 const pp = S.portraitPromptFor({ name: "晴雯", novel: "红楼梦", fields: { gender: "女", age_stage: "十六岁", appearance_feature: "眉眼清秀", voice_dressing: { v: "", items: ["身着旧红绫袄", "手腕银镯"] } } }, "晴雯", { novel: "红楼梦", classic: true });
 t("立绘 prompt 带年龄", pp.includes("年龄：十六岁") && /年轻女性/.test(pp));
 t("对象型着装字段不出现 [object Object]", pp.includes("身着旧红绫袄") && !pp.includes("[object Object]"), pp);
+t("古典场景预设 >= 12", S.styleList("scene", true).length >= 12, String(S.styleList("scene", true).length));
+t("现代场景预设 >= 10", S.styleList("scene", false).length >= 10);
+t("古典立绘预设 >= 12", S.styleList("portrait", true).length >= 12);
+t("现代立绘预设 >= 10", S.styleList("portrait", false).length >= 10);
+t("场景可显式选画风", S.styleFor("scene", true, "林黛玉", "dunhuang").includes("敦煌"));
+t("立绘可显式选画风", S.portraitPromptFor({ name: "林黛玉", fields: { gender: "女", age_stage: "少女", appearance_feature: "纤弱" } }, "林黛玉", { classic: true, style: "ink" }).includes("水墨淡彩"));
 console.log(`img_style_age: ${pass} pass, ${fail} fail`);
 if(fail) process.exit(1);

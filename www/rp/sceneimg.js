@@ -423,38 +423,110 @@ return pieces.join("；").slice(0, 280);
  * 现在按「主角色名」哈希挑一套画风（同一角色始终同一套，不同角色/书自然不同），
  * 并把人设年龄转成年龄感约束：少女/十几岁/二十几岁必须年轻清丽，年长角色保留年龄特征。 */
 var SCENE_CLASSIC_STYLES = [
-"细腻叙事插画，工笔重彩，设色明丽通透，清雅古风，柔和自然光，构图精致，画面中不要出现文字",
-"细腻叙事插画，水墨淡彩，留白晕染，清逸雅致，色调冷暖相宜，柔和光影，画面中不要出现文字",
-"细腻叙事插画，唯美厚涂古风插画，柔光清透，衣纹发丝细腻，色调温润清雅，画面中不要出现文字",
-"细腻叙事插画，清雅工笔淡彩，浅色绢本，柔和侧逆光，构图疏朗，氛围轻盈，画面中不要出现文字"];
+{id:"gongbi", name:"工笔重彩", prompt:"工笔重彩，设色明丽通透，清雅古风，柔和自然光，构图精致，画面中不要出现文字"},
+{id:"ink", name:"水墨淡彩", prompt:"水墨淡彩，留白晕染，清逸雅致，色调冷暖相宜，柔和光影，画面中不要出现文字"},
+{id:"thick", name:"唯美厚涂古风", prompt:"唯美厚涂古风插画，柔光清透，衣纹发丝细腻，色调温润清雅，画面中不要出现文字"},
+{id:"qingya", name:"清雅工笔淡彩", prompt:"清雅工笔淡彩，浅色绢本，柔和侧逆光，构图疏朗，氛围轻盈，画面中不要出现文字"},
+{id:"dunhuang", name:"敦煌壁画", prompt:"敦煌壁画风，矿物颜料质感，暖金与朱砂配色，装饰性纹样，平面化构图，画面中不要出现文字"},
+{id:"songyuan", name:"宋画院体", prompt:"宋代院体画，绢本设色，淡雅留白，细腻线描，古朴沉静，画面中不要出现文字"},
+{id:"ming", name:"明代仕女工笔", prompt:"明代仕女工笔画，精巧楼阁，雅致设色，细腻衣纹，卷轴画质感，画面中不要出现文字"},
+{id:"ukiyoe", name:"浮世绘木版", prompt:"浮世绘木版画风，平涂色块，装饰性线条，和风古意，画面中不要出现文字"},
+{id:"tang", name:"盛唐绮丽", prompt:"盛唐绮丽风，浓郁朱青配色，金箔装饰，华丽衣饰，繁复纹样，画面中不要出现文字"},
+{id:"guochao", name:"国潮新中式", prompt:"新中式国潮插画，扁平装饰感，朱红黛青配色，细腻纹样，现代构成，画面中不要出现文字"},
+{id:"xianxia", name:"仙侠水彩", prompt:"仙侠水彩插画，雾气缭绕，柔光通透，淡雅仙气，画面中不要出现文字"},
+{id:"darkink", name:"暗黑水墨", prompt:"暗黑水墨风，浓墨重彩，强烈明暗对比，冷调氛围，画面中不要出现文字"},
+{id:"cyber", name:"赛博国风", prompt:"赛博国风，霓虹与水墨融合，冷暖撞色，未来古建，画面中不要出现文字"},
+{id:"comic", name:"连环画白描", prompt:"八十年代连环画风，白描线稿，朴素平涂，纸本质感，画面中不要出现文字"},
+{id:"lighthovel", name:"日系轻小说", prompt:"日系轻小说插画风，干净线稿，明快色彩，通透光影，画面中不要出现文字"},
+{id:"oil", name:"古典油画厚涂", prompt:"古典油画厚涂，伦勃朗光，浓郁色彩，明显笔触感，画面中不要出现文字"}];
 var SCENE_MODERN_STYLES = [
-"细腻叙事插画，日系清新写真感，自然柔光，浅景深，色调干净通透，画面中不要出现文字",
-"细腻叙事插画，都市胶片摄影感，暖调颗粒，生活化抓拍，柔和自然光，画面中不要出现文字",
-"细腻叙事插画，电影剧照感，自然光层次，低饱和高级灰，真实肤质，画面中不要出现文字",
-"细腻叙事插画，时尚杂志人像摄影，柔光棚拍质感，精致构图，画面中不要出现文字"];
+{id:"fresh", name:"日系清新写真", prompt:"日系清新写真感，自然柔光，浅景深，色调干净通透，画面中不要出现文字"},
+{id:"film", name:"都市胶片", prompt:"都市胶片摄影感，暖调颗粒，生活化抓拍，柔和自然光，画面中不要出现文字"},
+{id:"stills", name:"电影剧照", prompt:"电影剧照感，自然光层次，低饱和高级灰，真实肤质，画面中不要出现文字"},
+{id:"magazine", name:"时尚杂志", prompt:"时尚杂志人像摄影，柔光棚拍质感，精致构图，干净背景，画面中不要出现文字"},
+{id:"korean", name:"韩系极简棚拍", prompt:"韩系极简棚拍，奶油色调，柔和漫射光，干净背景，画面中不要出现文字"},
+{id:"nordic", name:"北欧自然光", prompt:"北欧自然光摄影，清冷色调，窗边柔和光影，极简空间，画面中不要出现文字"},
+{id:"neon", name:"赛博夜色霓虹", prompt:"赛博夜色霓虹摄影，冷暖撞色灯牌，潮湿街面反光，画面中不要出现文字"},
+{id:"retro", name:"港风复古街拍", prompt:"港风复古胶片街拍，霓虹招牌，暖红与青绿撞色，颗粒质感，画面中不要出现文字"},
+{id:"anime", name:"日系动画电影", prompt:"日系动画电影感，细腻背景美术，通透天空光，柔和色彩，画面中不要出现文字"},
+{id:"moody", name:"暗调情绪摄影", prompt:"暗调情绪摄影，低调光，强烈轮廓光，深色背景，画面中不要出现文字"},
+{id:"watercolor", name:"清新水彩手绘", prompt:"清新水彩手绘，透明水色，纸纹质感，轻盈留白，画面中不要出现文字"},
+{id:"render3d", name:"3D 写实渲染", prompt:"3D 写实渲染，电影级材质，柔和全局光，细腻皮肤质感，画面中不要出现文字"},
+{id:"comic", name:"漫画线稿", prompt:"漫画线稿，动态构图，清晰线条，网点阴影，画面中不要出现文字"},
+{id:"documentary", name:"纪实抓拍", prompt:"纪实摄影抓拍，真实生活感，自然光，轻微运动感，画面中不要出现文字"}];
 var PORTRAIT_CLASSIC_STYLES = [
-"工笔国风插画风格，工笔重彩，设色清丽，半身像，纯色背景，高质量。",
-"工笔国风插画风格，水墨淡彩，留白晕染，半身像，纯色背景，高质量。",
-"工笔国风插画风格，唯美厚涂，柔光清透，半身像，纯色背景，高质量。",
-"工笔国风插画风格，清雅工笔淡彩，透明水色，明亮清丽，半身像，纯色背景，高质量。"];
+{id:"gongbi", name:"工笔重彩", prompt:"工笔重彩，设色清丽，半身像，纯色背景，高质量。"},
+{id:"ink", name:"水墨淡彩", prompt:"水墨淡彩，留白晕染，半身像，纯色背景，高质量。"},
+{id:"thick", name:"唯美厚涂古风", prompt:"唯美厚涂，柔光清透，半身像，纯色背景，高质量。"},
+{id:"qingya", name:"清雅工笔淡彩", prompt:"清雅工笔淡彩，透明水色，明亮清丽，半身像，纯色背景，高质量。"},
+{id:"dunhuang", name:"敦煌壁画", prompt:"敦煌壁画风，矿物颜料质感，暖金朱砂配色，半身像，纯色背景，高质量。"},
+{id:"songyuan", name:"宋画院体", prompt:"宋代院体画，绢本设色，淡雅线描，半身像，纯色背景，高质量。"},
+{id:"ming", name:"明代仕女工笔", prompt:"明代仕女工笔画，雅致设色，精细头面，半身像，纯色背景，高质量。"},
+{id:"ukiyoe", name:"浮世绘木版", prompt:"浮世绘木版画风，平涂色块，装饰线条，半身像，纯色背景，高质量。"},
+{id:"tang", name:"盛唐绮丽", prompt:"盛唐绮丽风，浓郁朱青配色，金箔发饰，半身像，纯色背景，高质量。"},
+{id:"guochao", name:"国潮新中式", prompt:"新中式国潮插画，扁平装饰感，朱红黛青配色，半身像，纯色背景，高质量。"},
+{id:"xianxia", name:"仙侠水彩", prompt:"仙侠水彩插画，雾气柔光，淡雅仙气，半身像，纯色背景，高质量。"},
+{id:"darkink", name:"暗黑水墨", prompt:"暗黑水墨风，浓墨重彩，冷调，半身像，纯色背景，高质量。"},
+{id:"cyber", name:"赛博国风", prompt:"赛博国风，霓虹与水墨融合，冷暖撞色，半身像，纯色背景，高质量。"},
+{id:"comic", name:"连环画白描", prompt:"八十年代连环画风，白描线稿，纸本质感，半身像，纯色背景，高质量。"},
+{id:"lighthovel", name:"日系轻小说", prompt:"日系轻小说插画风，干净线稿，明快色彩，半身像，纯色背景，高质量。"},
+{id:"oil", name:"古典油画厚涂", prompt:"古典油画厚涂，伦勃朗光，笔触感，半身像，纯色背景，高质量。"}];
 var PORTRAIT_MODERN_STYLES = [
-"现代写实人物立绘，自然光影，半身像，纯色背景，高质量。",
-"现代写实人物立绘，日系清新写真，自然柔光，半身像，纯色背景，高质量。",
-"现代写实人物立绘，都市胶片人像，暖调颗粒，半身像，纯色背景，高质量。",
-"现代写实人物立绘，时尚杂志棚拍，柔光精致，半身像，纯色背景，高质量。"];
+{id:"natural", name:"自然光影", prompt:"现代写实人物立绘，自然光影，半身像，纯色背景，高质量。"},
+{id:"fresh", name:"日系清新写真", prompt:"现代写实人物立绘，日系清新写真，自然柔光，半身像，纯色背景，高质量。"},
+{id:"film", name:"都市胶片", prompt:"现代写实人物立绘，都市胶片人像，暖调颗粒，半身像，纯色背景，高质量。"},
+{id:"magazine", name:"时尚杂志棚拍", prompt:"现代写实人物立绘，时尚杂志棚拍，柔光精致，半身像，纯色背景，高质量。"},
+{id:"korean", name:"韩系极简", prompt:"现代写实人物立绘，韩系极简棚拍，奶油色调，半身像，纯色背景，高质量。"},
+{id:"nordic", name:"北欧自然光", prompt:"现代写实人物立绘，北欧自然光，清冷色调，半身像，纯色背景，高质量。"},
+{id:"neon", name:"赛博霓虹", prompt:"现代写实人物立绘，赛博霓虹夜色，冷暖撞色，半身像，纯色背景，高质量。"},
+{id:"retro", name:"港风复古", prompt:"现代写实人物立绘，港风复古胶片，暖红青绿撞色，半身像，纯色背景，高质量。"},
+{id:"anime", name:"日系动画电影", prompt:"现代写实人物立绘，日系动画电影感，通透光影，半身像，纯色背景，高质量。"},
+{id:"watercolor", name:"清新水彩手绘", prompt:"现代写实人物立绘，清新水彩手绘，透明水色，半身像，纯色背景，高质量。"},
+{id:"render3d", name:"3D 写实渲染", prompt:"现代写实人物立绘，3D 写实渲染，细腻皮肤质感，半身像，纯色背景，高质量。"},
+{id:"comic", name:"漫画线稿", prompt:"现代写实人物立绘，漫画线稿，清晰线条，半身像，纯色背景，高质量。"}];
 function _styleHash(str){
 var h = 5381;
 for(var i = 0; i < str.length; i++){ h = (((h << 5) + h) ^ str.charCodeAt(i)) >>> 0; }
 h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
 return h >>> 0;
 }
-function styleFor(kind, classic, key){
-var arr = (kind === "portrait")
+function _styleArr(kind, classic){
+return (kind === "portrait")
 ? (classic ? PORTRAIT_CLASSIC_STYLES : PORTRAIT_MODERN_STYLES)
 : (classic ? SCENE_CLASSIC_STYLES : SCENE_MODERN_STYLES);
+}
+function styleList(kind, classic){
+return _styleArr(kind, !!classic).map(function(x){ return {id: x.id, name: x.name}; });
+}
+var STYLE_KEY = "nd_img_style_v1";
+function selectedStyle(kind){
+try{
+  if(typeof localStorage === "undefined" || !localStorage) return "auto";
+  var raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}") || {};
+  var v = raw[kind || "scene"];
+  return v ? String(v) : "auto";
+}catch(e){ return "auto"; }
+}
+function saveSelectedStyle(kind, id){
+try{
+  if(typeof localStorage === "undefined" || !localStorage) return;
+  var raw = {};
+  try{ raw = JSON.parse(localStorage.getItem(STYLE_KEY) || "{}") || {}; }catch(e){ raw = {}; }
+  raw[kind || "scene"] = String(id || "auto");
+  localStorage.setItem(STYLE_KEY, JSON.stringify(raw));
+}catch(e){}
+}
+function styleFor(kind, classic, key, styleId){
+var arr = _styleArr(kind, classic);
+var sid = String(styleId == null ? "" : styleId).trim();
+var prefix = (kind === "portrait") ? (classic ? "工笔国风插画风格，" : "") : "细腻叙事插画，";
+if(sid && sid !== "auto"){
+  for(var i = 0; i < arr.length; i++) if(arr[i].id === sid) return prefix + arr[i].prompt;
+}
 var k = String(key == null ? "" : key).trim();
-if(!k) return arr[0];
-return arr[_styleHash(k) % arr.length];
+var item = arr[0];
+if(k) item = arr[_styleHash(k) % arr.length];
+return prefix + item.prompt;
 }
 function _anchorMeta(anchor){
 var s = String(anchor == null ? "" : anchor);
@@ -529,7 +601,7 @@ if(exDesign) parts.push(exDesign);
 }
 var styleClassic = (opts.classic !== false);
 var styleKey = opts.styleKey || names[0] || "";
-parts.push(styleFor("scene", styleClassic, styleKey));
+parts.push(styleFor("scene", styleClassic, styleKey, opts.style || selectedStyle("scene")));
 return parts.join("。");
 }
 
@@ -546,7 +618,7 @@ if(meta.gender) metaParts.push("性别：" + meta.gender);
 if(meta.age) metaParts.push("年龄：" + meta.age);
 var metaStr = metaParts.length ? (metaParts.join("；") + "。") : "";
 var cue = ageCueFor(anchor);
-var style = styleFor("portrait", classic, opts.styleKey || name || novel);
+var style = styleFor("portrait", classic, opts.styleKey || name || novel, opts.style || selectedStyle("portrait"));
 var ratioLine = "人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长。";
 return (classic ? "中国古典小说人物立绘" : "人物立绘") + "，" + name + "，" + (novel ? ("《" + novel + "》中的人物。") : "人物。") + metaStr + "外貌：" + (f.appearance_feature || f.visual_identity || "") + "。气质服饰：" + _textOf(f.voice_dressing) + "。" + (cue ? (cue + "。") : "") + ratioLine + style;
 }
@@ -989,7 +1061,7 @@ return await generate(args.cfg, null, prompt, (now % 100000));
 }
 
 return {
-buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
+buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, styleList: styleList, selectedStyle: selectedStyle, saveSelectedStyle: saveSelectedStyle, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
