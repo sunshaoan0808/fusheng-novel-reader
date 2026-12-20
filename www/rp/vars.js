@@ -346,6 +346,67 @@
       steps: steps, applied: totalApplied, skipped: totalSkipped,
       skippedOps: skippedOps, errors: allErrors, ignored: ignored};
   }
+  /* ---------- AIRP B2: 任意轮状态对比 / 重放落盘 ---------- */
+  function _isPlainObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
+  function _flattenLeaf(obj, prefix, out){
+    if(!_isPlainObj(obj)){
+      if(prefix) out[prefix] = obj;
+      return out;
+    }
+    var keys = Object.keys(obj);
+    if(!keys.length && prefix){ out[prefix] = {}; return out; }
+    for(var i = 0; i < keys.length; i++){
+      var k = keys[i];
+      if(_unsafeKey(k)) continue;
+      var v = obj[k], path = prefix ? (prefix + "." + k) : k;
+      if(_isPlainObj(v)) _flattenLeaf(v, path, out);
+      else out[path] = v;
+    }
+    return out;
+  }
+  /* 对比两份变量快照：按叶子路径给出 added / removed / changed 及前后值。 */
+  function diffVars(from, to){
+    var a = _flattenLeaf(from || {}, "", {});
+    var b = _flattenLeaf(to || {}, "", {});
+    var seen = {}, paths = [];
+    Object.keys(a).concat(Object.keys(b)).forEach(function(p){
+      if(!seen[p]){ seen[p] = 1; paths.push(p); }
+    });
+    paths.sort();
+    var changes = [];
+    for(var i = 0; i < paths.length; i++){
+      var p = paths[i], ha = Object.prototype.hasOwnProperty.call(a, p), hb = Object.prototype.hasOwnProperty.call(b, p);
+      if(ha && hb){
+        var sa, sb;
+        try{ sa = JSON.stringify(a[p]); sb = JSON.stringify(b[p]); }catch(e){ sa = String(a[p]); sb = String(b[p]); }
+        if(sa !== sb) changes.push({path: p, before: a[p], after: b[p], kind: "changed"});
+      } else if(ha){
+        changes.push({path: p, before: a[p], after: undefined, kind: "removed"});
+      } else {
+        changes.push({path: p, before: undefined, after: b[p], kind: "added"});
+      }
+    }
+    return {changes: changes, changed: changes.length,
+      added: changes.filter(function(c){ return c.kind === "added"; }).length,
+      removed: changes.filter(function(c){ return c.kind === "removed"; }).length,
+      modified: changes.filter(function(c){ return c.kind === "changed"; }).length};
+  }
+  /* 用 replay 的结果覆盖落盘变量仓（编辑/回溯/重生后重算，零 LLM）。
+     与 applyReply 不同：从初始快照顺序重放，不依赖当前存量值；返回前后对比。 */
+  function syncReplay(runId, name, messages, initVars, opts){
+    opts = opts || {};
+    var scope = opts.scope || scopeKey(runId, name);
+    var res = replay(runId, name, messages, initVars);
+    var out = res.final && typeof res.final === "object" ? res.final : {};
+    if(opts.schema){
+      try{ clampVars(out, opts.schema); coerceEnums(out, opts.schema); }catch(e){}
+    }
+    var before = load(scope);
+    var diff = diffVars(before, out);
+    var changed = diff.changed > 0;
+    if(changed || opts.force) save(scope, out);
+    return {result: res, scope: scope, vars: out, before: before, changed: changed, diff: diff};
+  }
   function applyReply(text, opts){
     opts = opts || {};
     var scope = opts.scope || scopeKey(opts.runId || "", opts.name || "");
@@ -760,8 +821,7 @@
     scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, replay: replay, applyReply: applyReply,
-    /* AIRP B2 骨架：任意轮状态对比（待实现） */
-    diffVars: function(a, b){ return {changes: [], changed: 0}; },
+    diffVars: diffVars, syncReplay: syncReplay,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,

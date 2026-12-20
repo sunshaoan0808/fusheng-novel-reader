@@ -64,7 +64,7 @@ function makeApp(history, card, initStore){
     parseInt, parseFloat, encodeURIComponent, decodeURIComponent, isNaN,
     Promise, Map, Set, Error, TypeError,
     setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){},
-    requestAnimationFrame: undefined, localStorage,
+    requestAnimationFrame: undefined, localStorage, scrollTo(){},
     document: {
       getElementById: id => (elreg[id] || null),
       createElement: () => fakeEl(elreg),
@@ -88,11 +88,12 @@ function makeApp(history, card, initStore){
     CHAT: { mode: "single", runId: "r1", name: "阿茶" },
     chatHistKey: () => "nd_chat_r1_阿茶",
   };
-  sb.RP_VARS = V;
   sb.window = sb; sb.globalThis = sb;
   vm.createContext(sb);
   elreg["view"] = sb.view;
+  vm.runInContext(fs.readFileSync(WWW + "/rp/vars.js", "utf8"), sb, { filename: "vars.js" });
   vm.runInContext(fs.readFileSync(WWW + "/js/app_character.js", "utf8"), sb, { filename: "app_character.js" });
+  sb.setHist = h => { currentHist = h; };
   return { sb, rec, mem, setHist: h => { currentHist = h; } };
 }
 
@@ -138,10 +139,10 @@ t("任意轮对比：第1轮 vs 第3轮只列真实差异（含 delta 结果）"
   const { sb } = makeApp(hist, card);
   sb.varReplayCompare("r1", "阿茶", 1, 3);
   let html = sb.view.innerHTML;
-  assert(html.includes("第 1 轮") && html.includes("第 3 轮"), "对比双方标题");
+  assert(html.includes("第1轮") && html.includes("第3轮"), "对比双方标题");
   assert(html.includes("角色状态.母亲.亲密度"), "变化路径");
   assert(html.includes("20") && html.includes("25"), "前后值");
-  assert(html.includes("角色状态.继父.怀疑度") && html.includes("<code>added</code>"), "新增字段标记");
+  assert(html.includes("角色状态.继父.怀疑度") && html.includes("<code>changed</code>"), "修改字段标记");
   assert(!html.includes("角色状态.继父.好感度"), "无变化的字段不进 diff");
   sb.varReplayCompare("r1", "阿茶", 2, 2);
   html = sb.view.innerHTML;

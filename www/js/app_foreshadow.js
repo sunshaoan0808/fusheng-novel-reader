@@ -479,7 +479,9 @@ if(!Number.isInteger(i2) || i2 < 0 || i2 >= h.length || !h[i2]){
 }
 revertMessageFavor(h[i2]);
 h.splice(i2, 1);
-saveHist(k, h); renderChat();
+saveHist(k, h);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+renderChat();
 };
 /* Tier2 #13: 消息已进记忆时, 删除前询问"删消息和记忆 / 只删消息" (对标 Janitor 删除对话框)。
  * 未进记忆 → 走旧 confirm 直删。 */

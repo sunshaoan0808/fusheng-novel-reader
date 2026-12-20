@@ -148,7 +148,9 @@ m.content = nv;
 m.candidates = Array.isArray(m.candidates) ? m.candidates : [nv];
 m.ci = Math.max(0, Math.min(m.candidates.length - 1, Number(m.ci) || 0));
 m.candidates[m.ci] = nv;
-saveHist(k, h); renderChat();
+saveHist(k, h);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+renderChat();
 return;
 }
 // 用户消息: 截掉其后所有消息, 弹出本条, 用现有发送管线重生成
@@ -160,11 +162,13 @@ if(!(await uiConfirm("保存并重生成？", `将删除其后的 ${after} 条�
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("生成失败，已恢复编辑前的聊天记录");
 };
 const um = h[idx];
 saveHist(k, h.slice(0, idx));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 // 保留原消息的旁白/代发言身份
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;
 CHAT.narrMode = (um.mtype === "narr");
@@ -172,6 +176,7 @@ CHAT.asSpeaker = um.speaker || null;
 try{
 const ok = await sendChatText(nv);
 if(ok === false) rollback();
+else try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rollback(); }
 finally{ CHAT.narrMode = keepNarr; CHAT.asSpeaker = keepSpk; }
 };
