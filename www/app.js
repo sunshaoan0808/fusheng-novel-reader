@@ -780,7 +780,7 @@ if(e.marker){
 view.innerHTML = `<button class="back" onclick="renderStPresetEntries('${jq(pid)}')">${icon("back")} 返回条目</button>
 <div class="card"><div class="row"><div style="flex:1;min-width:0">
 <div class="spname">${esc(e.name)}</div>
-<div class="meta">定位标记 · ${e.identifier ? esc(e.identifier) + " · " : ""}${e.group ? "分组:" + esc(e.group) + " · " : ""}顺序 #${(e.pos == null ? i : e.pos) + 1}</div>
+<div class="meta">定位标记 · ${e.identifier ? esc(e.identifier) + " · " : ""}${e.group ? "分组:" + esc(e.group) + " · " : ""}顺序 #${Number(e.pos == null ? i : e.pos) + 1}</div>
 <div class="hint">定位标记是预设的占位符，组装时替换为 App 侧对应内容（人设/角色/场景/示例/世界书/历史），不可编辑内容，只能开关。</div>
 </div><button class="pswitch${en ? " on" : ""}" aria-label="启用开关" onclick="stPresetToggleEntryDetail('${jq(pid)}',${jq(i)})"></button></div></div>`;
 window.scrollTo(0, 0);
@@ -790,7 +790,7 @@ const isChat = e.injection_position === "chat";
 view.innerHTML = `<button class="back" onclick="stPresetEntryBack('${jq(pid)}')">${icon("back")} 返回条目</button>
 <div class="card">
 <div class="row"><div style="flex:1;min-width:0"><div class="spname">${ro ? "查看条目" : "编辑条目"}${ro ? ' <span class="badge">内置·只读</span>' : ""}</div>
-<div class="meta">顺序 #${(e.pos == null ? i : e.pos) + 1}${e.group ? " · 分组:" + esc(e.group) : ""}</div></div>
+<div class="meta">顺序 #${Number(e.pos == null ? i : e.pos) + 1}${e.group ? " · 分组:" + esc(e.group) : ""}</div></div>
 <button class="pswitch${en ? " on" : ""}" aria-label="启用开关" onclick="stPresetToggleEntryDetail('${jq(pid)}',${jq(i)})"></button></div>
 <div class="field"><label>名称</label><input id="pe_name"${dis} value="${esc(e.name)}" maxlength="60"></div>
 <div class="field"><label>角色</label><select id="pe_role"${dis}>
@@ -2214,7 +2214,7 @@ window.travEventSearch = (runId)=>{
       <div class="kvline" style="display:block;cursor:pointer;padding:8px;border:1px solid var(--line-soft);border-radius:8px;margin-bottom:6px"
         onclick="travEventPick(${jq(i)})" data-idx="${i}">
         <div style="font-size:calc(13px * var(--fs))">${esc(e.text.slice(0,80))}${e.text.length>80?"…":""}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+e.chapter+"回 · "):""}${esc(e.location||"")}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+esc(String(e.chapter))+"回 · "):""}${esc(e.location||"")}</div>
       </div>`).join("");
     window.__travEvents = events;
   };
