@@ -1431,16 +1431,14 @@ try{
     if(_ts2 && _ts2.plotrunId && typeof RP_PLOTRUN!=="undefined"){
       const _st2 = RP_PLOTRUN.load(_ts2.plotrunId);
       if(_st2 && _st2.currentNodeId){
-        /* P0-2: 前台节点先过确定性完成判定（选项点击 / 与节点标题·条件关键词重叠），
-         * 未命中则本轮停留：不 completeNode、不落好感/出场/结算，下一轮导演素材
-         * 会带“仍在等待你的决定”。后台事件与死锁保险在 canAdvance 内处理。 */
-        let _fromOpt = false;
+        /* 导演判幕：前台节点每轮由 LLM 判断，并要求本轮原文引文；
+         * 证据守卫失败则停留，不 completeNode、不落好感/出场/结算。 */
         try{
-          const _pk = window.__plotPick;
-          if(_pk && _pk.text === String(text||"").trim() && (Date.now() - _pk.ts) < 60000) _fromOpt = true;
+          /* 选项标记只用于消费一次，不能绕过本轮导演判定。 */
           window.__plotPick = null;
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        const _adv = RP_PLOTRUN.canAdvance(_st2, _st2.currentNodeId, text, {fromOption:_fromOpt});
+        const _adv = await RP_PLOTRUN.judgeAdvance(_st2, _st2.currentNodeId,
+          (r && r.history) || h, {cfg:cfg, chatId:k});
         if(_adv.ok){
         const _wasFin = RP_PLOTRUN.isFinished(_st2);
         const _doneNodeId = _st2.currentNodeId;

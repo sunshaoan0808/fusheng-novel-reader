@@ -53,6 +53,36 @@ const t = async (name, fn) => { await fn(); console.log("ok -", name); };
     assert.strictEqual(r.evidence.quote, "城门已经落锁，敌军无法进城。");
     assert.strictEqual(st.nodeJudgments.length, 2);
     assert.strictEqual(st.nodeJudgments[1].evidence, "城门已经落锁，敌军无法进城。");
+    assert.strictEqual(P.load(st.id).nodeJudgments[1].evidence, "城门已经落锁，敌军无法进城。");
+  });
+
+  await t("选项也经过导演判定", async()=>{
+    const c4 = ctx(), D4 = c4.RP_DIRECTOR, P4 = c4.RP_PLOTRUN;
+    let optionCalls = 0;
+    D4._complete = async()=>{
+      optionCalls++;
+      return JSON.stringify({achieved:true,evidence:"我选择守住城门",reason:"玩家明确选择防守"});
+    };
+    const s4 = P4.start("w","s0"); P4.completeNode(s4,"e0");
+    const r = await P4.judgeAdvance(s4,"e1",[
+      {role:"user",content:"我选择守住城门"},
+      {role:"assistant",content:"守军开始加固城门。"}
+    ],{fromOption:true,cfg:{base:"x",key:"k"}});
+    assert.strictEqual(optionCalls, 1);
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.evidence.source, "player");
+  });
+
+  await t("换行引文按原文校验", async()=>{
+    const c5 = ctx(), D5 = c5.RP_DIRECTOR, P5 = c5.RP_PLOTRUN;
+    D5._complete = async()=>JSON.stringify({achieved:true,evidence:"城门已经\n落锁",reason:"完成"});
+    const s5 = P5.start("w","s0"); P5.completeNode(s5,"e0");
+    const r = await P5.judgeAdvance(s5,"e1",[
+      {role:"user",content:"我带人加固了城墙"},
+      {role:"assistant",content:"城门已经\n落锁，敌军无法进城。"}
+    ],{cfg:{base:"x",key:"k"}});
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.evidence.quote, "城门已经\n落锁");
   });
 
   await t("伪造引文被代码守卫拦截", async()=>{
@@ -81,7 +111,7 @@ const t = async (name, fn) => { await fn(); console.log("ok -", name); };
     const i = src.indexOf("RP_PLOTRUN.judgeAdvance");
     const j = src.indexOf("RP_PLOTRUN.completeNode", i);
     assert.ok(i >= 0 && j > i);
-    assert.ok(src.indexOf("await RP_PLOTRUN.judgeAdvance", i) >= 0);
+    assert.ok(src.indexOf("const _adv = await RP_PLOTRUN.judgeAdvance") >= 0);
   });
   console.log("dirjudge1: pass");
 })().catch(e=>{ console.error("FAIL:", e); process.exit(1); });

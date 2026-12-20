@@ -1,7 +1,5 @@
-/* P0-2 回归：剧情蓝图前台节点不得每轮无条件推进。
- * 纯规则完成判定：选项点击 > 与节点标题/条件的关键词重叠；未命中则停留；
- * 连续停留达到上限强制推进一次，避免死锁（参照 plotrun 跨幕不阻塞的既有教训）。
- * 旧代码：app_plotline.js 直接 completeNode，且无 canAdvance，本文件应红。 */
+/* 剧情蓝图前台节点回归：发送链由导演 LLM 判定并在失败时停留。
+ * canAdvance 的旧纯规则 API 仍保留给诊断与兼容测试，生产链使用 judgeAdvance。 */
 const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
 
@@ -99,11 +97,11 @@ const t = (n, c) => { c ? pass++ : (fail++, console.log("FAIL:", n)); };
 /* ---------- 接线：app_plotline 必须先判定再 completeNode ---------- */
 (function(){
   const src = fs.readFileSync(WWW + "/js/app_plotline.js", "utf8");
-  const i = src.indexOf("RP_PLOTRUN.canAdvance");
+  const i = src.indexOf("RP_PLOTRUN.judgeAdvance");
   const j = src.indexOf("RP_PLOTRUN.completeNode", i);
-  t("app_plotline 调用 canAdvance", i >= 0);
-  t("canAdvance 在 completeNode 之前", i >= 0 && j > i);
-  t("接线传递选项点击信号", src.indexOf("fromOption") >= 0 && src.indexOf("__plotPick") >= 0);
+  t("app_plotline 调用 judgeAdvance", i >= 0);
+  t("judgeAdvance 在 completeNode 之前", i >= 0 && j > i);
+  t("判定接线传递本轮历史与配置", src.indexOf("(r && r.history) || h") >= 0 && src.indexOf("cfg:cfg") >= 0);
   t("关系奖励按玩家参与判定门控", src.indexOf("hasPlayerChoice(_adv)") >= 0);
 })();
 
