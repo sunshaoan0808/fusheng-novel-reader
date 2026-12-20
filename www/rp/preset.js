@@ -15,6 +15,221 @@
  *   injection_depth 注入历史(0=紧贴末尾); 新增条目增删改排 API
  *   (addEntry/updateEntry/moveEntry/deleteEntry), 自定义条目走同一套组装与宏求值。
  */
+/* ReDoS 静态闸（与 rp/lorebook.js、rp/chat.js 同源；ST 预设/角色卡正则长度上限 4000）。
+ * rxUnsafe(p) === true 表示模式不安全（空/超长/灾难性回溯形态）。 */
+var ND_RX_UNSAFE = (function(){
+"use strict";
+function rxUnsafe(p){
+  p = String(p == null ? "" : p);
+  if(!p || p.length > 4000) return true;
+  var LB = String.fromCharCode(123), RB = String.fromCharCode(125);
+  var PROBE = "09azAZ_ -.!\t\r\n中文「」，。";
+  var mc = {};
+  function mkre(src){
+    if(Object.prototype.hasOwnProperty.call(mc, src)) return mc[src];
+    var r = null;
+    try{ r = new RegExp("^(?:" + src + ")$"); }catch(e){ r = null; }
+    return (mc[src] = r);
+  }
+  function ov(a, b){
+    if(a === "." || b === ".") return true;
+    var A = mkre(a), B = mkre(b);
+    if(!A || !B) return true;
+    for(var k = 0; k < PROBE.length; k++){
+      var ch = PROBE.charAt(k);
+      if(A.test(ch) && B.test(ch)) return true;
+    }
+    return false;
+  }
+  function splitAlts(s){
+    var out = [], st = 0, depth = 0, i = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "("){ depth++; continue; }
+      if(c === ")"){ depth--; continue; }
+      if(c === "|" && depth === 0){ out.push(s.slice(st, i)); st = i + 1; }
+    }
+    out.push(s.slice(st));
+    return out;
+  }
+  function matchParen(s, i){
+    var d = 0, cls = false;
+    for(; i < s.length; i++){
+      var c = s.charAt(i);
+      if(c === "\\"){ i++; continue; }
+      if(cls){ if(c === "]") cls = false; continue; }
+      if(c === "["){ cls = true; continue; }
+      if(c === "(") d++;
+      else if(c === ")"){ d--; if(!d) return i; }
+    }
+    return -1;
+  }
+  function lit(c){
+    return "^$.*+?()[]|\\".indexOf(c) >= 0 ? "\\" + c : c;
+  }
+  function readQ(s, i){
+    var c = s.charAt(i);
+    if(c === "*") return {min: 0, max: Infinity, len: 1, lazy: false};
+    if(c === "+") return {min: 1, max: Infinity, len: 1, lazy: false};
+    if(c === "?") return {min: 0, max: 1, len: 1, lazy: false};
+    if(c === LB){
+      var e = s.indexOf(RB, i);
+      if(e < 0) return null;
+      var m = /^(\d+)(,(\d*))?$/.exec(s.slice(i + 1, e));
+      if(!m) return null;
+      return {min: +m[1], max: m[2] ? (m[3] === "" ? Infinity : +m[3]) : +m[1], len: e - i + 1, lazy: false};
+    }
+    return null;
+  }
+  function wild(a){ return a === "." || a === "[\\s\\S]" || a === "[\\w\\W]" || a === "[\\d\\D]"; }
+  function lax(atom, q){ return !!(q && q.lazy && wild(atom)); }
+  function feed(st, atom, q){
+    if(q && q.max <= 1 && q.min === 0){
+      if(st.optAtom !== null && ov(st.optAtom, atom)) st.opt++;
+      else { st.opt = 1; st.optAtom = atom; }
+      return st.opt < 6;
+    }
+    st.opt = 0; st.optAtom = null;
+    if(q && q.max > 8){
+      if(st.prev !== null && ov(st.prev, atom)){
+        if(st.adj){
+          /* 相邻无界量词：两段都能吃掉同一批字符 => 回溯爆炸。唯一放行的是
+           * ST 极常见的"惰性通配"写法 \s*([\s\S]*?)\s*（至少一侧是惰性通配）。 */
+          if(!(lax(st.prev, st.prevQ) || lax(atom, q))) return false;
+        } else {
+          st.chain++;
+          if(st.chain >= 2) return false;
+        }
+      } else st.chain = 0;
+      st.prev = atom; st.prevQ = q; st.adj = true;
+      return true;
+    }
+    if(st.prev !== null){
+      if(ov(st.prev, atom)) st.adj = false;
+      else { st.prev = null; st.prevQ = null; st.chain = 0; st.adj = false; }
+    }
+    return true;
+  }
+  function parseAlt(s, st){
+    var i = 0, first = null, hasQ = false, maxQ = 0;
+    while(i < s.length){
+      var c = s.charAt(i), atom = null, zero = false, q = null;
+      if(c === "("){
+        var close = matchParen(s, i);
+        if(close < 0) return null;
+        var j = i + 1, look = false;
+        if(s.charAt(j) === "?"){
+          var c2 = s.charAt(j + 1);
+          if(c2 === ":") j += 2;
+          else if(c2 === "=" || c2 === "!"){ look = true; j += 2; }
+          else if(c2 === "<"){
+            var c3 = s.charAt(j + 2);
+            if(c3 === "=" || c3 === "!"){ look = true; j += 3; }
+            else {
+              var gt = s.indexOf(">", j);
+              if(gt < 0 || gt > close) return null;
+              look = true; j = gt + 1;
+            }
+          } else return null;
+        }
+        var inner = s.slice(j, close);
+        var info = parseSeq(inner);
+        if(!info) return null;
+        if(info.hasQ){ hasQ = true; if(info.maxQ > maxQ) maxQ = info.maxQ; }
+        var atomSrc = (info.alt || info.first === null) ? "." : info.first;
+        var gq = readQ(s, close + 1);
+        i = close + 1;
+        if(gq){
+          i += gq.len;
+          if(s.charAt(i) === "?"){ gq.lazy = true; i++; if(readQ(s, i)) return null; }
+          else if(readQ(s, i)) return null;
+        }
+        if(gq && gq.max > 1 && !look){
+          if(info.hasQ && (gq.max > 8 || info.maxQ > 8)) return null;
+          if(info.alt && gq.max > 8) return null;
+        }
+        if(gq){ hasQ = true; if(gq.max > maxQ) maxQ = gq.max; }
+        if(look || info.first === null) continue;
+        if(gq){ if(!feed(st, atomSrc, gq)) return null; }
+        else if(!info.alt){
+          var sub = parseAlt(inner, st);
+          if(!sub) return null;
+        } else {
+          if(!feed(st, atomSrc, null)) return null;
+        }
+        if(first === null) first = atomSrc;
+        continue;
+      }
+      if(c === ")" || c === "|") return null;
+      if(c === "\\"){
+        var d = s.charAt(i + 1);
+        if(!d) return null;
+        if(d === "b" || d === "B"){ zero = true; i += 2; }
+        else if("dDwWsS".indexOf(d) >= 0){ atom = "\\" + d; i += 2; }
+        else if(d >= "1" && d <= "9"){ atom = "."; i += 2; while(/[0-9]/.test(s.charAt(i))) i++; }
+        else if(d === "k"){ atom = "."; var e1 = s.indexOf(">", i); i = e1 < 0 ? i + 2 : e1 + 1; }
+        else if(d === "p" || d === "P"){ atom = "."; var e2 = s.indexOf(RB, i); i = e2 < 0 ? i + 2 : e2 + 1; }
+        else if(d === "u"){ atom = s.slice(i, i + 6); i += 6; }
+        else if(d === "x"){ atom = s.slice(i, i + 4); i += 4; }
+        else if(d === "c"){ atom = s.slice(i, i + 3); i += 3; }
+        else { atom = "\\" + d; i += 2; }
+      } else if(c === "["){
+        var j2 = i + 1;
+        if(s.charAt(j2) === "^") j2++;
+        while(j2 < s.length && s.charAt(j2) !== "]"){
+          j2 += (s.charAt(j2) === "\\") ? 2 : 1;
+        }
+        if(j2 >= s.length) return null;
+        atom = s.slice(i, j2 + 1); i = j2 + 1;
+      } else if(c === "."){ atom = "."; i++; }
+      else if(c === "^" || c === "$"){ zero = true; i++; }
+      else { atom = lit(c); i++; }
+      var q2 = readQ(s, i);
+      if(q2){
+        i += q2.len;
+        if(s.charAt(i) === "?"){ q2.lazy = true; i++; }
+        if(readQ(s, i)) return null;
+        hasQ = true; if(q2.max > maxQ) maxQ = q2.max;
+        if(!zero && !feed(st, atom, q2)) return null;
+      } else if(!zero){
+        if(!feed(st, atom, null)) return null;
+      }
+      if(!zero && first === null) first = atom;
+    }
+    return {first: first, hasQ: hasQ, maxQ: maxQ};
+  }
+  function parseSeq(seq){
+    var alts = splitAlts(seq), alt = alts.length > 1, first = null, hasQ = false, maxQ = 0;
+    for(var k = 0; k < alts.length; k++){
+      var st = {prev: null, prevQ: null, adj: false, chain: 0, opt: 0, optAtom: null};
+      var r = parseAlt(alts[k], st);
+      if(!r) return null;
+      if(first === null && r.first !== null && r.first !== undefined) first = r.first;
+      if(r.hasQ) hasQ = true;
+      if(r.maxQ > maxQ) maxQ = r.maxQ;
+    }
+    return {first: first, alt: alt, hasQ: hasQ, maxQ: maxQ};
+  }
+  if(!parseSeq(p)) return true;
+  return false;
+}
+return rxUnsafe;
+})();
+function ND_PARSE_REGEX(r){
+  var s = String((r && r.findRegex != null) ? r.findRegex : "");
+  var flags = "";
+  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
+  if(m){ s = m[1]; flags = m[2] || ""; }
+  flags = flags.replace(/[^gimsuy]/g, "");
+  if(!s) return null;
+  if(s.length > 4000 || ND_RX_UNSAFE(s)) return null;
+  try{ new RegExp(s, flags); }catch(e){ return null; }
+  return {pattern: s, flags: flags};
+}
+
 (function(){
 "use strict";
 
@@ -403,7 +618,7 @@ function parseFile(json, fallbackName){
           maxDepth: (r.maxDepth == null ? null : +r.maxDepth),
           runOnEdit: r.runOnEdit === true
         };
-      });
+      }).filter(function(r){ return !!ND_PARSE_REGEX(r); });
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var preset = {
@@ -708,13 +923,11 @@ window.RP_PRESET = {
 "use strict";
 
 function compile(r){
-  var s = String((r && r.findRegex) || "");
-  var flags = "";
-  var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
-  if(m){ s = m[1]; flags = m[2] || ""; }
-  flags = flags.replace(/[^gimsuy]/g, "");
+  var p = ND_PARSE_REGEX(r);
+  if(!p) throw new Error("unsafe or empty regex");
+  var flags = p.flags;
   if(flags.indexOf("g") < 0) flags += "g";
-  return new RegExp(s, flags);
+  return new RegExp(p.pattern, flags);
 }
 
 function placementOk(r, role){
@@ -869,12 +1082,77 @@ function balanceTags(text){
   return out;
 }
 
+function _sanDecodeUrlEntities(s){
+  return String(s == null ? "" : s)
+    .replace(/&#x([0-9a-f]+);?/gi, function(m, h){ var n = parseInt(h, 16); return isFinite(n) ? String.fromCharCode(n) : m; })
+    .replace(/&#(\d+);?/g, function(m, d){ var n = parseInt(d, 10); return isFinite(n) ? String.fromCharCode(n) : m; })
+    .replace(/&colon;?/gi, ":").replace(/&tab;?/gi, "\t").replace(/&newline;?/gi, "\n");
+}
+function _sanSafeUrl(v, isImg){
+  var raw = String(v == null ? "" : v).trim();
+  var dec = _sanDecodeUrlEntities(raw).replace(/[\u0000-\u0020\u007f]+/g, "");
+  if(isImg && /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(dec)) return raw;
+  var m = /^([a-z][a-z0-9+.-]*):/i.exec(dec);
+  if(m){
+    var scheme = m[1].toLowerCase();
+    if(scheme === "http" || scheme === "https" || (!isImg && scheme === "mailto")) return raw;
+    return "";
+  }
+  return raw;
+}
 function sanitize(html){
-  return String(html == null ? "" : html)
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    /* 2026-12-16: ST 面板常默认折叠; 浮生兼容层统一展开(缺 open 的 details 自动补) */
-    .replace(/<details\b(?![^>]*\bopen\b)/gi, "<details open");
+  var s = String(html == null ? "" : html);
+  /* 注释与危险容器整体剥离（含未闭合到文末的形态，避免解析器容错复活） */
+  s = s.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+  s = s.replace(/<(script|style|iframe|frame|frameset|object|embed|applet|svg|math|template|noscript|textarea|title|xmp|noembed|plaintext)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+  var ALLOW = {p:1,span:1,details:1,summary:1,section:1,div:1,small:1,b:1,i:1,em:1,strong:1,u:1,br:1,hr:1,
+    ul:1,ol:1,li:1,h1:1,h2:1,h3:1,h4:1,h5:1,h6:1,a:1,img:1,code:1,pre:1,blockquote:1,sup:1,sub:1,
+    table:1,thead:1,tbody:1,tr:1,td:1,th:1};
+  var OK_ATTR = {class:1,style:1,open:1,role:1,"aria-hidden":1,title:1,href:1,src:1,alt:1,target:1,rel:1,
+    width:1,height:1,colspan:1,rowspan:1,align:1};
+  function escAttr(v){
+    return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  s = s.replace(/<\/?([A-Za-z][A-Za-z0-9:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)(?:>|$)/g, function(all, rawName, rest){
+    var name = String(rawName || "").toLowerCase();
+    if(!ALLOW[name]) return "";
+    if(all.charAt(1) === "/") return (name === "br" || name === "hr" || name === "img") ? "" : "</" + name + ">";
+    var attrs = String(rest || "").replace(/\/\s*$/, "");
+    var keep = [], hasOpen = false, hasBlank = false;
+    attrs.replace(/([^\s"'=<>`\/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g, function(am, an, dq, sq, bare){
+      var an2 = String(an || "").toLowerCase();
+      var val = dq != null ? dq : (sq != null ? sq : (bare != null ? bare : ""));
+      if(/^on/i.test(an2) || an2 === "srcdoc" || an2 === "srcset" || an2 === "formaction" ||
+         an2 === "action" || an2 === "xlink:href" || an2 === "xmlns" || an2 === "ping" ||
+         an2 === "background" || an2 === "dynsrc" || an2 === "lowsrc") return "";
+      if(!OK_ATTR[an2]) return "";
+      if(an2 === "href"){
+        if(name !== "a") return "";
+        val = _sanSafeUrl(val, false);
+        if(!val) return "";
+      }
+      if(an2 === "src"){
+        if(name !== "img") return "";
+        val = _sanSafeUrl(val, true);
+        if(!val) return "";
+      }
+      if(an2 === "style"){
+        if(/url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding|javascript\s*:/i.test(val)) return "";
+      }
+      if(an2 === "target"){
+        if(String(val).toLowerCase() !== "_blank") return "";
+        hasBlank = true;
+      }
+      if(an2 === "open"){ hasOpen = true; keep.push("open"); return ""; }
+      keep.push(an2 + '="' + escAttr(val) + '"');
+      return "";
+    });
+    if(name === "details" && !hasOpen) keep.unshift("open");
+    if(name === "a" && hasBlank && keep.join(" ").indexOf("rel=") < 0) keep.push('rel="noopener noreferrer"');
+    return "<" + name + (keep.length ? " " + keep.join(" ") : "") + ">";
+  });
+  return s;
 }
 
 function runOne(r, text){
@@ -1061,14 +1339,7 @@ function _finiteNum(v){
   return isFinite(n) ? n : null;
 }
 function _validFind(s){
-  try{
-    var pat = s, flags = "";
-    var m = s.match(/^\/([\s\S]*)\/([a-z]*)$/);
-    if(m){ pat = m[1]; flags = m[2] || ""; }
-    flags = flags.replace(/[^gimsuy]/g, "");
-    new RegExp(pat, flags);
-    return true;
-  }catch(e){ return false; }
+  return !!ND_PARSE_REGEX({findRegex: s});
 }
 function sanitizeScripts(raw){
   var out = [];
