@@ -94,7 +94,27 @@ t("QuickReply 数组输入", qrArr.items.length === 2 && qrArr.items[1].label ==
 const qrBad = C.convertQuickReplies("不是数组");
 t("QuickReply 非容器安全拒绝", qrBad.items.length === 0 && qrBad.report.counts.rejected === 1);
 
-console.log(`cardconvert quickreplies: ${pass} pass, ${fail} fail`);
+/* 统一转换: 一张整卡喂进去, 五类各自出结果, 报告合并计数, 未知扩展可追踪。 */
+const full = C.convert({spec: "chara_card_v2", spec_version: "2.0",
+  data: {name: "整卡", first_mes: "开场", alternate_greetings: ["备选"],
+    system_prompt: "系统", post_history_instructions: "历史后",
+    character_book: {entries: [{name: "条目", content: "正文", keys: ["甲"]}]},
+    extensions: {quick_replies: [{label: "按钮", message: "发送"}]}}});
+t("统一转换五类均有产出", full.worldbook.length === 1 && full.openings.length === 2 &&
+  full.promptSlots.length === 2 && full.quickReplies.length === 1 &&
+  full.macros.length === 0);
+t("统一报告是合并计数", full.report.counts.converted >= 5 && full.report.entries.length >= 5);
+t("统一结果可序列化且无函数", JSON.stringify(full).indexOf("function") < 0);
+const reportText = (function(out){
+  var lines = out.report.entries.map(function(e){ return "[" + e.status + "] " + e.path; });
+  return lines.join("\n");
+})(full);
+t("每条报告都带状态与路径", full.report.entries.every(function(e){
+  return e.status && typeof e.path === "string" && e.reason;
+}) && reportText.indexOf("[converted]") >= 0);
+
+console.log(`cardconvert convert: ${pass} pass, ${fail} fail`);
+
 
 
 
