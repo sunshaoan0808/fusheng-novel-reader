@@ -108,6 +108,23 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("A13 快照本身可恢复且是恢复前内容", rSnap.ok === true && snapSt.getItem("nd_theme_v1") === "light");
   t("A14 快照只含恢复前已有键（不带入源包聊天）", snapSt.getItem("nd_chat_run_a") === null && snapSt.getItem("nd_custom_chars") === null);
 
+  /* R1：恢复前快照必须保护本机 Key 与角色 soul，即便来包未包含它们。 */
+  const protectedCard = { id: "pc", name: "本机角色", extensions: { soul: { private: "本机私密" } }, persona: "本机人设" };
+  const protectedCfg = { base: "https://local.example", key: "sk-LOCAL", model: "local" };
+  const dstR1 = mkStorage({
+    "nd_custom_chars": J([protectedCard]),
+    "nd_api_cfg_v1": J(protectedCfg),
+    "nd_theme_v1": "light"
+  });
+  const srcR1 = await packFrom({ "nd_theme_v1": "dark" }, {});
+  const rR1 = await R.restore(srcR1, { storage: dstR1, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  t("R1.1 恢复成功并有快照", rR1.ok === true && rR1.snapshot && rR1.snapshot.verified === true);
+  const rR1b = await rR1.rollback();
+  const restoredR1Card = read(dstR1, "nd_custom_chars");
+  const restoredR1Cfg = read(dstR1, "nd_api_cfg_v1");
+  t("R1.2 rollback 不清本机 Key", rR1b && rR1b.ok === true && restoredR1Cfg.key === "sk-LOCAL");
+  t("R1.3 rollback 不清角色 soul", restoredR1Card[0].extensions.soul.private === "本机私密");
+
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });
   const srcB = await packFrom({ "nd_custom_chars": J([{ id: "new", name: "测试角色", persona: "新人设" }, { id: "z", name: "另一个" }]) }, INC_FULL);

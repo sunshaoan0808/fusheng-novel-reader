@@ -395,12 +395,11 @@ function snapshotName(ms){ return SNAPSHOT_PREFIX + stampOf(ms) + ".fusheng.zip"
 function _snapshot(ctx, sel, opts, st){
   var now = opts.now != null ? opts.now : _now();
   var name = opts.snapshotName || snapshotName(now);
-  /* 快照口径 = 备份包的 includes：包内不含 Key/私有记忆时，本次恢复也不会改这些字段
-   * （空值不覆盖非空），快照就不必把本机 Key 再明文写一份；包内含则必须一并入快照，
-   * 否则回滚会丢 Key。opts.snapshotIncludes 可显式覆盖。 */
-  var si = (opts.snapshotIncludes && typeof opts.snapshotIncludes === "object") ? opts.snapshotIncludes
-    : ((st && st.inc) || { apiKeys: true, privateMemory: true, uploads: true });
-  var inc = { apiKeys: si.apiKeys === true, privateMemory: si.privateMemory === true,
+  /* 恢复前快照是回滚的完整安全边界，不能继承来包的脱敏口径：
+   * 来包未带 Key/soul 时，回滚仍必须把本机原值写回。仅允许调用方显式关闭
+   * 非敏感的 uploads；apiKeys/privateMemory 始终强制保留。 */
+  var si = (opts.snapshotIncludes && typeof opts.snapshotIncludes === "object") ? opts.snapshotIncludes : {};
+  var inc = { apiKeys: true, privateMemory: true,
     uploads: si.uploads === true, raw: si.raw !== false };
   return Promise.resolve(ctx.b1.collect({ storage: ctx.storage, store: ctx.store,
     extraKeys: opts.extraKeys || null, apiKeys: inc.apiKeys, privateMemory: inc.privateMemory,
