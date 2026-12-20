@@ -148,6 +148,8 @@ function extractFn(s, name){
     RP_GROUP: {memberBrief: () => "", groupPostInstructions: () => "POST"},
     RP_OOC: {check: () => null}, applyRegex: r => r, getRegex: () => [],
     groupKey: (r, ms) => "nd_group_" + r + "_" + ms.join("_"),
+    /* 群聊变量 scope（123b742 起由 varScopeFor 统一产出）；记参以核对群聊口径 */
+    varScopeFor: (card, runId, name, chatMode, members) => { g.varScopeArgs = { runId, name, chatMode, members }; return { k: "scope" }; },
     RP_NET: {stream: async (c, ms) => { gSent = ms; return "宝钗另有一番打算。"; }, complete: async () => ""},
     newMsg: (role, content) => ({role, content, ts: Date.now()}),
     errNotice: t2 => ({role: "assistant", content: t2, ghost: true}), mapHistory: h => h,
@@ -165,6 +167,8 @@ function extractFn(s, name){
   t("群聊重生不重复追加用户消息", ghist.length === 2 && ghist[0].content === "你们怎么看");
   t("群聊重生原地替换并保留发言人", ghist[1].content === "宝钗另有一番打算。" && ghist[1].speaker === "林黛玉");
   t("群聊重生保留旧回复为候选", Array.isArray(ghist[1].candidates) && ghist[1].candidates[0] === "OLD_GROUP_MARKER");
+  t("群聊重生按群聊口径取变量 scope", g.varScopeArgs && g.varScopeArgs.chatMode === "group"
+    && g.varScopeArgs.name === "林黛玉" && g.varScopeArgs.members.join(",") === "林黛玉,薛宝钗");
 
   console.log(`\nregen_traverse: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);

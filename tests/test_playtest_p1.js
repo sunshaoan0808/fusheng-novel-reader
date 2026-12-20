@@ -322,9 +322,12 @@ const ISE_TRAV = { id: "t2", mode: "isekai", srcKind: "char", srcId: "honglou_fu
   const b = T.buildMessages(ISE_TRAV, { history: [], memory: "", worldbook: [] }, { maxContext: 8192 });
   const all = ip + "\n" + b.messages.map(m => m.content).join("\n");
   t("IS-3 注入目标世界阶段锚/阶段表", /阶段/.test(all) && (all.indexOf("妖魔出世") >= 0 || all.indexOf("第一幕") >= 0), all.slice(0, 400));
-  t("IS-3 晁盖阶段/身故约束入 prompt", all.indexOf("晁盖") >= 0
-    && (all.indexOf("遗言而殁") >= 0 || all.indexOf("已故") >= 0 || all.indexOf("身故") >= 0)
-    && all.indexOf("梁山泊聚义时期") >= 0);
+  /* 2026-12-20 db921cc 起人物阶段表/身故锚点不再进 prompt（属全书资料，会泄漏后续阶段事实）：
+   * 改为断言「封存 + 硬约束」在位，且晁盖身故、梁山泊聚义时期这些后续事实不得出现。 */
+  t("IS-3 阶段硬约束入 prompt，人物阶段/身故资料封存", all.indexOf("阶段资料已封存") >= 0
+    && all.indexOf("后续阶段与身故信息已封存") >= 0
+    && all.indexOf("晁盖") < 0 && all.indexOf("梁山泊聚义时期") < 0
+    && all.indexOf("遗言而殁") < 0);
   t("IS-3 明令禁止跨阶段拼合/复活", all.indexOf("不得复活") >= 0
     || all.indexOf("不得混用") >= 0 || all.indexOf("不得把不同阶段") >= 0 || all.indexOf("不得并置") >= 0);
 }
