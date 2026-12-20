@@ -1504,7 +1504,15 @@ __backAction = null;
   window.scrollTo(0,0);
 }
 function importedCardReportHTML(card){
-  const r = card && card.conversionReport;
+  const r = card && card.conversionReport, ir = card && card.inputReport;
+  if(!r && !ir) return "";
+  /* path/source/reason 均由 RP_CARDREPORT 统一导出，逐项可定位输入路径 */
+  if(typeof RP_CARDREPORT !== "undefined" && RP_CARDREPORT && typeof RP_CARDREPORT.buildCardReport === "function"){
+    const rep = RP_CARDREPORT.buildCardReport(card), sum = RP_CARDREPORT.summarize(rep);
+    const text = RP_CARDREPORT.exportReport(rep, {format:"text"});
+    const cid = jq(card.id || "");
+    return `<details style="margin-top:8px"><summary class="meta">${esc(sum.text)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(text)}</pre><div class="btnrow"><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${cid}','json')">复制 JSON 报告</button><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${cid}','markdown')">复制 Markdown 报告</button></div></details>`;
+  }
   if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
   const converted = Array.isArray(r.converted) ? r.converted.length : 0;
   const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
@@ -1514,6 +1522,14 @@ function importedCardReportHTML(card){
   const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
   return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>`;
 }
+window.cardReportCopy = function(id, format){
+  try{
+    const card = RP_CARDIMPORT.findById(id);
+    if(!card || typeof RP_CARDREPORT === "undefined"){ rpToast("未找到转换报告"); return; }
+    const out = RP_CARDREPORT.exportReport(RP_CARDREPORT.buildCardReport(card), {format: format || "json"});
+    if(typeof copyText === "function") copyText(out, format === "markdown" ? "Markdown 报告已复制" : "JSON 报告已复制");
+  }catch(e){ rpToast("导出失败：" + (e && e.message || e)); }
+};
 function importedListHTML(){
   let list = [];
   try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

@@ -8,7 +8,7 @@ const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const manifest = /<!-- STARTUP-SOURCES\n([\s\S]*?)\nEND-STARTUP-SOURCES -->/.exec(html);
 assert.ok(manifest, 'ordered source manifest exists');
 const sources = [...manifest[1].matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m[1]);
-assert.equal(sources.length, 137);
+assert.equal(sources.length, 138);
 assert.equal(new Set(sources).size, sources.length);
 const physical = html.replace(/<!--[\s\S]*?-->/g, '');
 const scripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);

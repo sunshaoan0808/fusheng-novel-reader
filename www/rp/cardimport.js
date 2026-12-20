@@ -1094,6 +1094,17 @@ async function fromFile(file){
   if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
     throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
   }
+  /* sapiD: 真实导入路径优先走 RP_CARDFORMAT，保留版本/字段冲突/资源诊断随卡入库。 */
+  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
+    var parsed = RP_CARDFORMAT.parseCardInput(isPng ? new Uint8Array(buf) : jsonText);
+    if(!parsed || !parsed.ok || !parsed.data){
+      var rej = parsed && parsed.report && parsed.report.entries && parsed.report.entries[0];
+      throw new Error("角色卡解析失败" + (rej && rej.reason ? "：" + rej.reason : ""));
+    }
+    var cardData = parsed.data;
+    try{ cardData.__cardformatReport = parsed.report; }catch(_e){}
+    return normalizeTavern(cardData);
+  }
   return normalizeTavern(parseCardJson(jsonText));
 }
 
