@@ -1618,6 +1618,10 @@ function hbHeartbeatMaterial(key, runId, name){
 function hbDeliver(target, r){
   try{
     if(!target || !target.key || !r || !r.ok || !r.need || !r.message) return false;
+    /* P0-13: 目标会话正在流式生成时不投递，避免流末整段 saveHist 把心跳消息覆盖掉 */
+    var __sameChat = (typeof chatHistKey === "function" && chatHistKey() === target.key);
+    if(__sameChat && ((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live")))) return false;
     var h = getHistSafe(target.key);
     if(!Array.isArray(h)) h = [];
     var text = String(r.message).slice(0, 300);
@@ -1719,6 +1723,10 @@ if(!target || !target.key){ rpToast("还没有任何聊天记录，先去聊几�
 const model = hbCheapModel() || cfg.model;
 if(!(await uiConfirm("掷一次骰子", "先掷 d10：1-3 这次不打扰；掷中才用「" + esc(model||"默认模型") + "」生成一条主动消息并放回「" + esc(target.name) + "」的聊天里。", "掷骰子"))) return;
 try{
+const __hbLockMap = (typeof window !== "undefined") ? (window.__hbInFlight || (window.__hbInFlight = {})) : {};
+if(__hbLockMap[target.key]){ rpToast("该会话心跳检查进行中，请稍候"); return; }
+__hbLockMap[target.key] = 1;
+try{
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
 const r = await RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
@@ -1732,6 +1740,7 @@ if(!r.send){
 const ok = hbDeliver(target, r);
 rpToast("骰子 " + (parseInt(r.die,10)||0) + "/10 · " + esc((RP_HB.TYPE_NAMES[r.type]||"问候"))
   + (ok ? "：消息已放回「" + esc(target.name) + "」的聊天里，打开就能看到。" : "：这条没能写回聊天（存储可能已满）。"));
+}finally{ try{ delete __hbLockMap[target.key]; }catch(e){} }
 }catch(e){ rpToast("掷骰失败：" + e.message); }
 };
 /* 每轮用户消息后调用：轮次到达则在前台掷一次骰子（fire-and-forget，不阻塞聊天）。
@@ -1749,17 +1758,25 @@ if(!cfg.key || !cfg.base || !cfg.model || typeof RP_NET==="undefined") return;
 const target = hbTargetChat();
 if(!target || !target.key) return;
 const model = hbCheapModel() || cfg.model;
+const __hbLockMap = (typeof window !== "undefined") ? (window.__hbInFlight || (window.__hbInFlight = {})) : {};
+if(__hbLockMap[target.key]) return;
+__hbLockMap[target.key] = 1;
+const __hbRelease = ()=>{ try{ delete __hbLockMap[target.key]; }catch(e){} };
 const mat = hbHeartbeatMaterial(target.key, target.runId, target.name);
-RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
+let __hbP = null;
+try{
+__hbP = RP_HB.runCheck({charName: target.name, roleName: target.name, hist: getHistSafe(target.key), model: model,
 dice: true, material: mat, sceneText: mat.scene,
-complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)})
-.then(r=>{
+complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, c2 || {}, {model:(c2&&c2.model)||model}), ms, t)});
+}catch(e){ __hbRelease(); throw e; }
+__hbP.then(r=>{
+__hbRelease();
 if(!r || !r.ok || !r.send) return;
 const ok = hbDeliver(target, r);
 if(ok && typeof chatHistKey === "function" && chatHistKey() !== target.key)
   hbToast("💓 骰子 " + (parseInt(r.die,10)||0) + "/10：已把一条主动消息放回「" + esc(target.name) + "」的聊天里");
 })
-.catch(()=>{});
+.catch(()=>{ __hbRelease(); });
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
