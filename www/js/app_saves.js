@@ -130,8 +130,14 @@ function currentWorldlineSnap(){
   try{
     if(!CHAT || (CHAT.mode !== "single" && CHAT.mode !== "traverse") || typeof chatHistKey !== "function") return null;
     const k = chatHistKey(), runId = CHAT.runId || "";
-    return {v: 1,
-      emotion: lsParseRaw(lsTextRaw("nd_emotion_v1:" + k)),
+    let emotionSubject = "";
+    try{
+      if(typeof emoPickSubject === "function") emotionSubject = emoPickSubject(k, (typeof getHistSafe === "function" ? getHistSafe(k) : [])) || "";
+      else if(CHAT.mode === "single") emotionSubject = CHAT.name || "";
+      else emotionSubject = lsTextRaw("nd_emotion_subj_" + k) || "";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return {v: 1, emotionSubject: emotionSubject,
+      emotion: lsParseRaw(lsTextRaw("nd_emotion_v1:" + k + (emotionSubject ? "|" + emotionSubject : ""))),
       epistemic: lsParseRaw(lsTextRaw("nd_epistemic_v1:" + k)),
       worldsim: lsParseRaw(lsTextRaw("nd_worldsim_" + k)),
       bonds: wlSlotRead("nd_bonds_v1", runId),
@@ -160,15 +166,35 @@ function restoreWorldlineSnap(wl){
       const after = (before == null && val == null) ? null : JSON.stringify(base);
       if(before !== after) plans.push({key: key, before: before, after: after});
     };
-    if(wlHas(wl, "emotion")) planRaw("nd_emotion_v1:" + k, wl.emotion);
+    if(wlHas(wl, "emotion")){
+      /* 老 v1 快照没有 subject，仍回落到旧的无主体键；新快照精确恢复主体槽。 */
+      const emotionSubject = wlHas(wl, "emotionSubject") ? String(wl.emotionSubject || "") : "";
+      planRaw("nd_emotion_v1:" + k + (emotionSubject ? "|" + emotionSubject : ""), wl.emotion);
+      /* 清空新主体槽时也清旧版无主体槽，避免读路径回退后串入旧情绪。 */
+      if(emotionSubject && wl.emotion == null) planRaw("nd_emotion_v1:" + k, null);
+    }
     if(wlHas(wl, "epistemic")) planRaw("nd_epistemic_v1:" + k, wl.epistemic);
     if(wlHas(wl, "worldsim")) planRaw("nd_worldsim_" + k, wl.worldsim);
     if(wlHas(wl, "bonds")) planSlot("nd_bonds_v1", runId, wl.bonds);
     if(wlHas(wl, "lifesim")) planSlot("nd_lifesim_v1", k, wl.lifesim);
     for(let i = 0; i < plans.length; i++){
       if(!lsWriteRaw(plans[i].key, plans[i].after)){
-        for(let j = i - 1; j >= 0; j--) lsWriteRaw(plans[j].key, plans[j].before);
-        return {ok: false, key: plans[i].key, rolledBack: i};
+        const rollbackErrors = [];
+        for(let j = i - 1; j >= 0; j--){
+          if(!lsWriteRaw(plans[j].key, plans[j].before) || lsTextRaw(plans[j].key) !== plans[j].before)
+            rollbackErrors.push(plans[j].key);
+        }
+        return {ok: false, key: plans[i].key, rolledBack: i,
+          rollbackComplete: rollbackErrors.length === 0, rollbackErrors: rollbackErrors};
+      }
+      if(lsTextRaw(plans[i].key) !== plans[i].after){
+        const rollbackErrors = [];
+        for(let j = i; j >= 0; j--){
+          if(!lsWriteRaw(plans[j].key, plans[j].before) || lsTextRaw(plans[j].key) !== plans[j].before)
+            rollbackErrors.push(plans[j].key);
+        }
+        return {ok: false, key: plans[i].key, rolledBack: i + 1,
+          rollbackComplete: rollbackErrors.length === 0, rollbackErrors: rollbackErrors};
       }
     }
     return {ok: true, count: plans.length};
@@ -201,7 +227,7 @@ function restoreSingleSnap(s){
 const v = s && s.single; if(!v || CHAT.mode !== "single") return {ok: true, skipped: "legacy"};
 let wlr = {ok: true, skipped: "legacy"};
 if(v.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(v.wl);
-if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
+if(wlr && wlr.ok === false) return {ok: false, wlr: wlr, rollbackComplete: wlr.rollbackComplete !== false};
 /* 打磨#11: 以下字段写全部裸调用,任一改状态字段抛错(存储配额等)会把异常冒出
  * 函数→loadSaveSlot 不 catch→async reject:世界线已恢复而聊天记录留在旧线,
  * 半状态且零提示。改为逐字段 try 收集失败项,其余照常恢复,调用方如实提示。 */
@@ -242,41 +268,49 @@ function restoreSaveMemory(s){
 function restoreSaveTrav(s){
   if(!s || CHAT.mode !== "traverse" || !CHAT.travId) return {ok: true};
   /* 世界线五键先恢复（失败回滚且不碰蓝图/世界状态，避免半状态） */
+  const wlBefore = (typeof currentWorldlineSnap === "function") ? currentWorldlineSnap() : null;
   let wlr = {ok: true, skipped: "legacy"};
   if(s.trav && s.trav.wl && typeof restoreWorldlineSnap === "function") wlr = restoreWorldlineSnap(s.trav.wl);
-  if(wlr && wlr.ok === false) return {ok: false, wlr: wlr};
+  if(wlr && wlr.ok === false) return {ok: false, wlr: wlr, rollbackComplete: wlr.rollbackComplete !== false};
   /* 打磨#6: 旧版 try 包住两步写、saveState 抛错被吞仍返回 ok:true →
    * loadSaveSlot 照常覆盖聊天记录,蓝图已回退而世界状态留在未来(半状态假成功)。
    * 现在分步取原值底,任一步失败→回滚已写步骤并报 ok:false(调用方中止读档)。 */
-  let prId = null, prBefore = null, prHasBefore = false, prWritten = false, wsWritten = false;
+  let prId = null, prBefore = null, prHasBefore = false, prAttempted = false, wsAttempted = false;
   let wsBefore = null, wsHasBefore = false;
   try{
     const t = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) ? RP_TRAVERSE.get(CHAT.travId) : null;
     prId = (t && t.plotrunId) || (s.trav && s.trav.plotrunId) || null;
     if(typeof RP_PLOTRUN !== "undefined" && prId){
       if(RP_PLOTRUN.load){ prBefore = cloneSnap(RP_PLOTRUN.load(prId)); prHasBefore = true; }
+      prAttempted = true;
       if(s.trav && s.trav.plotrun && s.trav.plotrun.id) RP_PLOTRUN.save(cloneSnap(s.trav.plotrun));
       else if(RP_PLOTRUN.reset) RP_PLOTRUN.reset(prId); /* 老存档无蓝图快照: 清掉后期进度，绝不用未来节点配早期历史 */
-      prWritten = true;
     }
     if(typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState){
       if(RP_TRAVERSE.getState){ wsBefore = cloneSnap(RP_TRAVERSE.getState(CHAT.travId)); wsHasBefore = true; }
+      wsAttempted = true;
       if(s.trav && s.trav.ws) RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(s.trav.ws));
       else if(RP_TRAVERSE.defaultState) RP_TRAVERSE.saveState(CHAT.travId, RP_TRAVERSE.defaultState());
-      wsWritten = true;
     }
   }catch(e){
     console.warn('[fusheng]', e && e.message || e);
-    /* 逆序回滚已落盘的步骤;回滚自身再失败只记日志,如实报 ok:false */
-    try{
-      if(wsWritten && wsHasBefore && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState)
-        RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(wsBefore));
-      if(prWritten && prId && typeof RP_PLOTRUN !== "undefined"){
+    /* 逆序补偿各层并分别捕获失败，确保一层补偿失败不会跳过其他层。 */
+    const rollbackErrors = [];
+    if(wsAttempted && wsHasBefore && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.saveState){
+      try{ RP_TRAVERSE.saveState(CHAT.travId, cloneSnap(wsBefore)); }
+      catch(e2){ rollbackErrors.push("travws"); console.warn('[fusheng] restoreSaveTrav ws rollback failed', e2 && e2.message || e2); }
+    }
+    if(prAttempted && prId && typeof RP_PLOTRUN !== "undefined"){
+      try{
         if(prHasBefore && prBefore && prBefore.id) RP_PLOTRUN.save(cloneSnap(prBefore));
         else if(RP_PLOTRUN.reset) RP_PLOTRUN.reset(prId);
-      }
-    }catch(e2){ console.warn('[fusheng] restoreSaveTrav rollback failed', e2 && e2.message || e2); }
-    return {ok: false, err: e && e.message || String(e)};
+      }catch(e2){ rollbackErrors.push("plotrun"); console.warn('[fusheng] restoreSaveTrav plotrun rollback failed', e2 && e2.message || e2); }
+    }
+    let wlRollback = {ok: true, skipped: "no-snapshot"};
+    if(wlBefore && typeof restoreWorldlineSnap === "function") wlRollback = restoreWorldlineSnap(wlBefore);
+    if(wlRollback && wlRollback.ok === false) rollbackErrors.push("worldline");
+    return {ok: false, err: e && e.message || String(e), rollbackComplete: rollbackErrors.length === 0,
+      rollbackErrors: rollbackErrors, wlRollback: wlRollback};
   }
   return {ok: true, wl: wlr};
 }
@@ -678,7 +712,11 @@ catch(e){ uiMessage("自动备份失败", "请先手动新建存档。"); return
  * 抽取本函数时未必带 restoreWorldlineSnap(同 nextSaveId 教训),缺函数时降级不阻断。 */
 if(typeof restoreWorldlineSnap === "function"){
 let wlr5 = {ok: true};
-try{ wlr5 = restoreWorldlineSnap({v:1, emotion:null, epistemic:null, worldsim:null, bonds:null, lifesim:null}); }
+try{
+  const wlNow = (typeof currentWorldlineSnap === "function") ? currentWorldlineSnap() : null;
+  wlr5 = restoreWorldlineSnap({v:1, emotionSubject: wlNow && wlNow.emotionSubject || "",
+    emotion:null, epistemic:null, worldsim:null, bonds:null, lifesim:null});
+}
 catch(e){ wlr5 = {ok: false, err: e && e.message || String(e)}; }
 if(wlr5 && wlr5.ok === false){
 try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== slot.id))); }
@@ -790,22 +828,25 @@ if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊
   return;
 }
 /* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
-const wlAbort = (msg)=>{
+const wlAbort = (msg, result)=>{
   if(backupId != null){
     try{ savesStoreSet(savesKey(), JSON.stringify(getSaves().filter(x=>x.id !== backupId))); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  uiMessage("世界线状态恢复失败", esc(msg) + "已回滚到加载前状态，未留下半状态；聊天记录未改动。");
+  const rollbackNote = result && result.rollbackComplete === false
+    ? "补偿回滚也有写入失败，部分状态可能未恢复；聊天记录未改动。"
+    : "已回滚到加载前状态，未留下半状态；聊天记录未改动。";
+  uiMessage("世界线状态恢复失败", esc(msg) + rollbackNote);
 };
 let wlR = {ok: true};
 if(CHAT.mode === "single") wlR = restoreSingleSnap(s);
 if(wlR && wlR.ok === false){
-  wlAbort("情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），");
+  wlAbort("情绪/认知/羁绊/生活痕迹快照写入失败（可能是存储空间不足），", wlR);
   return;
 }
 if(CHAT.mode === "traverse") wlR = restoreSaveTrav(s);
 if(wlR && wlR.ok === false){
-  wlAbort("穿越世界线状态快照写入失败（可能是存储空间不足），");
+  wlAbort("穿越世界线状态快照写入失败（可能是存储空间不足），", wlR);
   return;
 }
 /* 打磨#11: 单聊个别字段写失败不再炸掉读档,但要如实告知哪些保留了当前值 */
