@@ -364,19 +364,13 @@ function asstToolLine(name, summary, isFail){
 function asstIsDanger(p){ return !!(p && p.confirm === "double"); }
 function asstConfirmCard(p){
   var box = document.getElementById("asst_msgs"); if(!box) return;
-  /* P0-15：新改动单产生时，旧卡一律置失效态（禁用按钮），旧的 actionId 引擎侧也会拒绝。 */
+  /* P0-15 清理残留卡：新提案出现后只保留当前确认卡；引擎仍按 actionId 拒绝旧回调。 */
   try{
     var olds = box.querySelectorAll ? box.querySelectorAll(".asst_confirm") : [];
     for(var oi = 0; oi < olds.length; oi++){
       var oc = olds[oi];
-      if(oc.classList) oc.classList.add("stale");
-      if(oc.querySelectorAll) oc.querySelectorAll("button").forEach(function(b){ b.disabled = true; });
-      if(oc.querySelector && !oc.querySelector(".asst_confirm_stale") && oc.appendChild){
-        var sh = document.createElement("div");
-        sh.className = "asst_confirm_stale";
-        sh.textContent = "已失效：新的改动单已生成，这张卡不能再执行。";
-        oc.appendChild(sh);
-      }
+      if(typeof oc.remove === "function") oc.remove();
+      else if(oc.parentNode) oc.parentNode.removeChild(oc);
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var d = document.createElement("div");
