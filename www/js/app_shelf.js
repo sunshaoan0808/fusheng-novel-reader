@@ -736,10 +736,22 @@ function loadWorldcard(runId){
      这里发请求必然 404。导演与世界 tab 已经走"无蓝图"分支(rp/director.js worldcardBrief),
      短路掉这一次注定失败的 script 加载; 调用点(聊天预热/世界 tab/魂穿开局)一并覆盖。 */
   if(runId === "imported") return Promise.resolve(null);
+  /* 剧本包世界卡是运行时装配的（data/worldcard_distill_*.js 不存在）。任何入口
+     （穿越选幕、待办、重试）进 loadWorldcard 都先保证装配完成；distillpkg 组
+     未加载时按需拉起再重走。否则直接点待办/重试只会 404，并被 _wcFailed 永久锁死。 */
+  if(String(runId).indexOf("distill_") === 0 && !window["__WORLDCARD_" + runId]){
+    if(typeof RP_DISTILL_BUILTIN === "undefined" && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureGroup && !RP_LAZY.groupReady("distillpkg")){
+      return RP_LAZY.ensureGroup("distillpkg").then(function(){
+        try{ if(typeof RP_DISTILL_BUILTIN !== "undefined"){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        return loadWorldcard(runId);
+      }).catch(function(){ return null; });
+    }
+    try{ if(typeof RP_DISTILL_BUILTIN !== "undefined"){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 四期目标线数据预热 */
   try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
-  if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
+  if(window[gk]){ _wcCache[runId] = window[gk]; try{ if(typeof _wcFailed!=="undefined") delete _wcFailed[runId]; }catch(e){} return Promise.resolve(window[gk]); }
   if(_wcPending[runId]) return _wcPending[runId];
   var res, pr = new Promise(function(r){ res = r; });
   _wcPending[runId] = pr;

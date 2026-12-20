@@ -143,8 +143,8 @@ function _buildBook(pkg){
   for(var k = 0; k < D.index.length; k++){
     if(D.index[k] && D.index[k].run_id === runId){ D.index[k] = entry; found = true; break; }
   }
-  if(!found) D.index.unshift(entry);
   try{ window["__WORLDCARD_" + runId] = wc; }catch(e){ _warn(e); }
+  if(!found) D.index.unshift(entry);
   return { runId: runId, stages: stages.length };
 }
 
