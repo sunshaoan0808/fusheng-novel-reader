@@ -35,6 +35,13 @@ async function main(){
  assert(!t.includes('他人秘密'));assert.equal(E.inject('a',''), '');
  E.save('a',{entries:Array.from({length:40},(_,i)=>entry('knows','长'.repeat(180)+i,{id:''+i}))});assert(E.inject('a','林远').length<=600);
  });
+ await test('unaware不知情事实不得明文注入prompt，其余认知照常注入',()=>{const E=context().RP_EPISTEMIC;
+ E.save('a',{entries:[entry('knows','已掌握的线索'),entry('unaware','绝密暗号XYZ不知情'),entry('concealing','藏信',{target:'赵明'})]});
+ const t=E.inject('a','林远');
+ assert(!t.includes('绝密暗号XYZ'),'unaware事实明文泄漏进了prompt');
+ assert(t.includes('不知道（unaware）'),'应保留unaware类别占位');
+ assert(t.includes('已掌握的线索')&&t.includes('藏信'),'其他标签不应被误伤');
+ });
  await test('关闭不注入、不抽取、不更新，默认开/设置',async()=>{const c=context(),E=c.RP_EPISTEMIC;let calls=0;c.RP_NET={complete:()=>{calls++;return result();}};
  assert(E.enabled());assert(E.settingsHTML().includes('checked'));E.save('a',{entries:[entry('knows')]});E.setEnabled(false);const before=plain(E.load('a'));
  assert.equal(E.inject('a','林远'),'');assert.equal(E.prepare('a',hist(12),{}),'');E.afterReply('a',hist(12),{});await E.extract('a',hist(12),{}, {complete:()=>{calls++;}});
