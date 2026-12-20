@@ -13055,7 +13055,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   }, budget);
   if(isVisitGroup && b.messages.length && b.messages[0].role === "system")
     b.messages[0].content += "\n\n【串门·世界门禁】当前世界仅为《" + (run.novel || "目标书") + "》。带来源书名的是访客；保留其身份与性格，但原书世界规则、地理、势力、剧情和关系不自动成为本世界事实。访客不预知目标书剧情，不得把两书同名人物认作同一人；缺失的访客卡字段不编造。";
-  // 注入"在场人物"简介, 替换 post-history 为群聊版
+  // 注入"在场人物"简介；群聊指令单独插入，保留原 post-history 硬边界。
   var briefs = otherCards.map(function(c){ return RP_GROUP.memberBrief(c); }).join("\n");
   if(briefs) b.messages[0].content += "\n\n【在场人物】\n" + briefs;
   /* 本轮 NPC 卡注入 (S6): 导演/用户点名的配角, 由当前发言人代写一段引语。
@@ -13138,10 +13138,15 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   if(opts.autoContinue){
     gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
   }
-  b.messages[b.messages.length - 1].content = gpost;
+  /* 群聊调度指令不能覆盖尾部 system：那里还含玩家铁律、卡片尾部与本轮增补。
+   * 与剧情选项同样插在尾部硬边界之前，经典/ST/主持路径共用。 */
+  var gpostAt = b.messages.length;
+  while(gpostAt > 1 && b.messages[gpostAt - 1].role === "system") gpostAt--;
+  b.messages.splice(gpostAt, 0, {role: "system", content: gpost});
   b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
-  if(opts.onSystem) opts.onSystem(b.messages[0].content + "\n\n" + gpost, b.stats);
+  if(opts.onSystem) opts.onSystem(b.messages.filter(function(m){ return m.role === "system"; })
+    .map(function(m){ return m.content; }).join("\n\n"), b.stats);
 
   var reply = "";
   var ctrl = {aborted: false};
