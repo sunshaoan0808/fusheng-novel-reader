@@ -20,6 +20,7 @@ const p = S.buildPrompt({ place: "潇湘馆", present: ["林黛玉"] }, { appear
 t("场景 prompt 带年龄感约束", p.includes("人物年龄感") && p.includes("年轻女性"));
 const pp = S.portraitPromptFor({ name: "晴雯", novel: "红楼梦", fields: { gender: "女", age_stage: "十六岁", appearance_feature: "眉眼清秀", voice_dressing: { v: "", items: ["身着旧红绫袄", "手腕银镯"] } } }, "晴雯", { novel: "红楼梦", classic: true });
 t("立绘 prompt 带年龄", pp.includes("年龄：十六岁") && /年轻女性/.test(pp));
+t("立绘 prompt 禁文字/题字/印章", pp.includes("不要出现任何文字") && pp.includes("印章"));
 t("对象型着装字段不出现 [object Object]", pp.includes("身着旧红绫袄") && !pp.includes("[object Object]"), pp);
 t("古典场景预设 >= 12", S.styleList("scene", true).length >= 12, String(S.styleList("scene", true).length));
 t("现代场景预设 >= 10", S.styleList("scene", false).length >= 10);

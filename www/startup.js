@@ -9174,7 +9174,7 @@ var metaStr = metaParts.length ? (metaParts.join("；") + "。") : "";
 var cue = ageCueFor(anchor);
 var style = styleFor("portrait", classic, opts.styleKey || name || novel, opts.style || selectedStyle("portrait"));
 var ratioLine = "人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长。";
-return (classic ? "中国古典小说人物立绘" : "人物立绘") + "，" + name + "，" + (novel ? ("《" + novel + "》中的人物。") : "人物。") + metaStr + "外貌：" + (f.appearance_feature || f.visual_identity || "") + "。气质服饰：" + _textOf(f.voice_dressing) + "。" + (cue ? (cue + "。") : "") + ratioLine + style;
+return (classic ? "中国古典小说人物立绘" : "人物立绘") + "，" + name + "，" + (novel ? ("《" + novel + "》中的人物。") : "人物。") + metaStr + "外貌：" + (f.appearance_feature || f.visual_identity || "") + "。气质服饰：" + _textOf(f.voice_dressing) + "。" + (cue ? (cue + "。") : "") + "画面中不要出现任何文字、题字、印章或水印。" + ratioLine + style;
 }
 
 function channelOf(cfg, rpCfg){
