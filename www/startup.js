@@ -14153,8 +14153,9 @@ return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraver
 /* AI 诊断日志（2026-11-26 用户立项：自主诊断飞轮）：
  * 传输层 RP_NET 每次调用（主聊天/导演/世界模拟/摘要等全部 complete/stream）
  * 把「发给 AI 的完整提示词 + 模型思考 + 答复」经 window.__aiLogHook 交到这里
- * 落盘。纯本地 localStorage，环形上限：最多 40 条且总字数不超过约 120 万字，
- * 超限从最旧开始淘汰。思考来源：reasoning_content 字段，或答复里内嵌的
+ * 落盘。纯本地 localStorage，双层环形上限：分环条数（聊天 30 + 蒸馏 15）+
+ * 实际序列化预算（总量 300k 字、单条 120k 字，见 MAX_CHARS/MAX_ENTRY），
+ * 超限从最旧开始淘汰；写失败如实回报而不是静默。思考来源：reasoning_content 字段，或答复里内嵌的
  * <think> 段（落盘时拆出，答复存净文本；App 本身行为不变）。
  * 另带 AI 分析：buildDiagPrompt 把最近 N 条拼成诊断材料，analyze 交给
  * 调用方给的 complete 函数跑一遍，结论存 nd_ailog_analysis_v1（留 5 份）。 */
@@ -14163,7 +14164,13 @@ var RP_AILOG = (function(){
 var KEY = "nd_ailog_v1", AKEY = "nd_ailog_analysis_v1", ASKEY = "nd_ailog_assembly_v1", ONKEY = "nd_ailog_on";
 /* 分环配额（2026-11-27 审计修复）：聊天类与蒸馏类各占各的环——早期共用
  * 一个环时，一轮蒸馏几十次调用会把聊天记录全部冲走，诊断时证据已没。 */
-var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_CHARS = 1200000, MAX_ASSEMBLIES = MAX_CHAT;
+var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_ASSEMBLIES = MAX_CHAT;
+/* W5 配额硬化（2026-12-20）：旧值 120 万字≈2.4MB UTF-16，逼近 5MB 配额且
+ * 单条无总上限，写失败还静默。改成按**实际序列化长度**核算的两级预算：
+ *   总预算 MAX_CHARS（全部记录 JSON 合计，300k 字≈600KB），
+ *   单条预算 MAX_ENTRY（一条记录 JSON ≤120k 字，超出按字段截断）。
+ * 与下面的分环条数上限（MAX_CHAT/MAX_DISTILL）叠加生效。 */
+var MAX_CHARS = 300000, MAX_ENTRY = 120000, REFUSE_ENTRY = 4000; /* < 此长度还写不进 = 真没空间 */
 /* F-L2（安全审计 P1）：记录 TTL——按落盘时间 at（旧记录无 at 回退 ts）超 7 天即清，
  * 写入时与导出时顺带 prune；条数上限仍由上面的分环配额兜底。 */
 var TTL_MS = 7 * 24 * 3600 * 1000;
@@ -14191,16 +14198,53 @@ function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(d) ? d : []; }
   catch(e){ return []; }
 }
+/* W5：save 只尝试写一次并如实回报成功与否，不再内部偷偷砍半（淘汰策略
+ * 交给 ingest 显式控制，否则调用方无法知道到底存了什么）。 */
 function save(list){
   try{ localStorage.setItem(KEY, JSON.stringify(list)); return true; }
-  catch(e){
-    /* 存储满：砍掉一半旧记录再试一次，还不行就静默放弃（日志不能拖垮聊天） */
-    try{
-      var half = list.slice(Math.floor(list.length / 2));
-      localStorage.setItem(KEY, JSON.stringify(half));
-      return true;
-    }catch(e2){ return false; }
+  catch(e){ return false; }
+}
+/* 按实际序列化长度核算预算：淘汰最旧几条直到能塞进 MAX_CHARS。
+ * 不用 entryChars 粗估——JSON 包装、字段名、转义都会让真实体积偏大。
+ * 返回 { ok, list, json }。 */
+function fitBudget(list){
+  var json = "";
+  while(true){
+    json = JSON.stringify(list);
+    if(json.length <= MAX_CHARS) break;
+    if(list.length <= 1) break;          /* 只剩一条还超：交给单条截断兜底 */
+    list.shift();
   }
+  return { list: list, json: json, ok: json.length <= MAX_CHARS };
+}
+/* 单条记录瘦身：按「先砍最长的正文段」的顺序截断，直到序列化长度进预算。
+ * 先 messages（提示词，最长且诊断价值可由 reply/thinking 补），再 thinking，
+ * 最后 reply；每段保底 2000 字，避免把证据裁成碎片。 */
+function fitEntry(e){
+  var json;
+  try{ json = JSON.stringify(e); }catch(err){ return { entry: e, ok: false }; }
+  if(json.length <= MAX_ENTRY) return { entry: e, ok: true };
+  var floor = 2000;
+  /* 第一轮：从最长的 messages 段开始砍 */
+  var cuts = [];
+  (e.messages || []).forEach(function(m, i){ cuts.push({ get: function(){ return m.content || ""; }, set: function(v){ m.content = v; } }); });
+  cuts.push({ get: function(){ return e.thinking || ""; }, set: function(v){ e.thinking = v; } });
+  cuts.push({ get: function(){ return e.reply || ""; }, set: function(v){ e.reply = v; } });
+  var guard = 0;
+  while(json.length > MAX_ENTRY && guard++ < 40){
+    /* 找当前最长、且还能砍的那一段 */
+    var pick = null, pickLen = 0;
+    cuts.forEach(function(c){ var n = c.get().length; if(n > floor && n > pickLen){ pick = c; pickLen = n; } });
+    if(!pick) break;
+    /* 超出多少就砍多少，最少砍一半 */
+    var over = json.length - MAX_ENTRY;
+    var target = Math.max(floor, pickLen - Math.max(over, Math.ceil(pickLen / 2)));
+    if(target >= pickLen) target = floor;
+    pick.set(pick.get().slice(0, target));
+    e.truncated = true;
+    try{ json = JSON.stringify(e); }catch(err){ break; }
+  }
+  return { entry: e, json: json, ok: json.length <= MAX_ENTRY };
 }
 function loadAssemblies(){
   try{ var d = JSON.parse(localStorage.getItem(ASKEY) || "[]"); return Array.isArray(d) ? d : []; }
@@ -14237,7 +14281,7 @@ function splitThink(text){
   if(!m) return { thinking: "", reply: s };
   return { thinking: m[1].trim(), reply: s.replace(m[0], "").trim() };
 }
-var seq = 0;
+var seq = 0, lastSaveOk = true;
 /* F-L3（安全审计 P2）: 导入包里的 ts 是外部输入。未来时间戳能让记录/台账
  * 永远排在"最新"（顶掉本机新记录、也让"未诊断提醒"永远算不到），统一钳到 now。 */
 function clampTs(ts, fallback){
@@ -14286,6 +14330,9 @@ function ingest(rec){
       reply: String(split.reply || "").slice(0, 200000)
     };
     if(rec.assemblySnapshot) e.assemblyId = storeAssembly(rec.assemblySnapshot) || e.assemblyId;
+    /* W5：单条先瘦身，避免一条巨型记录顶掉整个环（也保证分环淘汰有东西可淘汰） */
+    var fit = fitEntry(e);
+    e = fit.entry;
     var list = pruneTTL(load());
     list.push(e);
     /* 先按类淘汰各自超额的（最旧优先），再按总字数淘汰最旧 */
@@ -14299,13 +14346,28 @@ function ingest(rec){
     };
     evictClass("c", MAX_CHAT);
     evictClass("d", MAX_DISTILL);
-    var total = 0;
-    list.forEach(function(x){ total += entryChars(x); });
-    while(list.length > 1 && total > MAX_CHARS){
-      total -= entryChars(list[0]);
-      list.shift();
+    /* W5：总量按**实际序列化长度**淘汰最旧，直到进预算或只剩一条 */
+    var fitted = fitBudget(list);
+    list = fitted.list;
+    /* 写盘 → 失败则逐个淘汰旧记录重试；单条也重试几次以吸收瞬时失败，
+     * 仍失败返回 false 而不是静默。最多只会处理本次环里的记录数。 */
+    var ok = save(list), retries = 0;
+    while(!ok && retries++ < 6){
+      if(list.length > 1) list.shift();
+      ok = save(list);
     }
-    save(list);
+    while(!ok && list.length > 1){
+      list.shift();
+      ok = save(list);
+    }
+    if(!ok){
+      /* 只剩一条还写不进：短到没参考价值就干脆不落盘，回报失败 */
+      var lastLen = (function(){ try{ return JSON.stringify(list).length; }catch(err){ return 0; } })();
+      if(ok === false && lastLen && lastLen < REFUSE_ENTRY){ try{ localStorage.removeItem(KEY); }catch(err){ } }
+      lastSaveOk = false;
+      return false;
+    }
+    lastSaveOk = true;
     var alive = {};
     list.forEach(function(x){ if(x && x.assemblyId) alive[x.assemblyId] = true; });
     saveAssemblies(loadAssemblies().filter(function(x){ return x && alive[x.id]; }));
@@ -14318,7 +14380,7 @@ function summaries(){
     (e.messages || []).forEach(function(m){ pc += String(m.content || "").length; });
     return { id: e.id, ts: e.ts, ms: e.ms, model: e.model, stream: e.stream, tag: e.tag,
       finish: e.finish || "", bv: e.bv || "", assemblyId: e.assemblyId || "",
-      error: e.error, promptChars: pc, replyChars: (e.reply || "").length,
+      error: e.error, reply: e.reply || "", promptChars: pc, replyChars: (e.reply || "").length,
       thinkChars: (e.thinking || "").length, msgs: (e.messages || []).length };
   });
 }
@@ -14337,11 +14399,15 @@ function clear(){
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function stats(){
-  var list = load(), total = 0, cn = 0, dn = 0;
-  list.forEach(function(x){ total += entryChars(x); if(x.tag === "distill") dn++; else cn++; });
-  return { n: list.length, chars: total, chatN: cn, distillN: dn,
+  var list = load(), cn = 0, dn = 0, real = 0;
+  list.forEach(function(x){ if(x.tag === "distill") dn++; else cn++; });
+  /* W5：chars 报**真实序列化长度**（与 MAX_CHARS 同一口径），不再用字段粗估，
+   * 否则 UI 显示的"共 N 字"和实际占盘能差 20% 以上。 */
+  try{ real = JSON.stringify(list).length; }catch(e){ real = 0; }
+  return { n: list.length, chars: real, chatN: cn, distillN: dn,
     maxN: MAX_N, maxChat: MAX_CHAT, maxDistill: MAX_DISTILL,
-    maxChars: MAX_CHARS, enabled: enabled(), bv: BV };
+    maxChars: MAX_CHARS, maxEntry: MAX_ENTRY, lastSaveOk: lastSaveOk,
+    enabled: enabled(), bv: BV };
 }
 /* F-L2：脱敏导出——去掉对话正文类字段（messages[].content/thinking/reply/error），
  * 只留结构元数据与字数，供分享排查而不外泄聊天原文。 */
@@ -14746,7 +14812,14 @@ function directiveBlock(){
   return "【近期纠偏（来自诊断复查，务必避免重犯）】\n" + ds.map(function(d){ return "- " + d; }).join("\n");
 }
 
-try{ window.__aiLogHook = function(rec){ ingest(rec); }; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  window.__aiLogHook = function(rec){
+    var ok = ingest(rec);
+    window.__aiLogHook.__lastOk = ok;
+    return ok;
+  };
+  window.__aiLogHook.__lastOk = true;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: get,
   clear: clear, stats: stats, exportObj: exportObj, analyze: analyze,
@@ -14759,7 +14832,7 @@ return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: ge
   importObj: importObj, diagHint: diagHint, getAssembly: getAssembly,
   directives: directives, directiveBlock: directiveBlock,
   injectEnabled: injectEnabled, setInjectEnabled: setInjectEnabled,
-  MAX_N: MAX_N, MAX_CHARS: MAX_CHARS };
+  MAX_N: MAX_N, MAX_CHARS: MAX_CHARS, MAX_ENTRY: MAX_ENTRY };
 })();
 
 ;
