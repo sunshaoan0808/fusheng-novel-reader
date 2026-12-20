@@ -8,13 +8,23 @@
 var AGENT_RELATIONS = (function(){
 "use strict";
 
-/* 导入卡全部共用 runId="imported", 键必须再挂卡 id, 否则所有导入卡共用一个动态关系池
-   (A 卡的演变会污染 B 卡的关系表)。老池 nd_rel_dyn_imported 兼容读见 RP_SCOPE。
-   cardName 是「当前聊天那张卡」的名字: 蒸馏 run 不需要(后缀恒空), imported 用它定位卡 id。 */
-function keyOf(runId, cardName){ return RP_SCOPE.key("nd_rel_dyn_", runId, cardName); }
+/* 键维度 = 世界(runId) + 当前聊天角色卡身份:
+   - imported 全部共用 runId，继续由 RP_SCOPE 挂卡 id 隔离，并兼容旧共享池 nd_rel_dyn_imported；
+   - 蒸馏/自定义 run 同一本书里不同角色聊天各存一份，键追加角色名段，避免甲的关系锁串进丙；
+   - 读新键时回退旧 run 共享键（存量数据不丢），新键一旦存在即为权威。 */
+function keyOf(runId, cardName){
+  var base = RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+  if(runId === "imported") return base;
+  if(cardName == null || String(cardName) === "") return base;
+  return base + "__char__" + encodeURIComponent(String(cardName));
+}
+function legacyKeyOf(runId, cardName){
+  if(runId === "imported") return RP_SCOPE.legacyKey("nd_rel_dyn_", runId);
+  return RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+}
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), RP_SCOPE.legacyKey("nd_rel_dyn_", runId));
+  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -52,10 +62,11 @@ async function detectChanges(runId, name, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_reldyn_off") === "1") return {updated: 0};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var countKey = "nd_reldyn_count_" + keyOf(runId, name);
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ count = parseInt(localStorage.getItem(countKey) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(countKey, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 6 !== 0) return {updated: 0};
 
   var dyn = getDyn(runId, name);
