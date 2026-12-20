@@ -163,6 +163,42 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("R3.3 keepBoth 读取 IDB 现有聊天后改名", idbR3.has("nd_chat_cold")
     && idbR3.has(restoredChatKeyR3) && JSON.parse(idbR3.get("nd_chat_cold"))[0].content === "本机聊天");
 
+  /* R4：非八大合并域采用保守并集合并，未知键/备份运行态不静默覆盖。 */
+  const srcR4 = await packFrom({
+    "nd_persona_main": J({ name: "来包人设", shared: "来包", incoming: 1 }),
+    "nd_study_run": J({ mastery: 10, incoming: 1 }),
+    "nd_achv_v1": J([{ id: "a", local: false }, { id: "b" }]),
+    "nd_wallpaper_main": "来包壁纸",
+    "nd_future_v1": J({ incoming: 1 }),
+    "nd_backup_cfg": J({ enabled: false, dirty: false })
+  }, {});
+  const dstR4 = mkStorage({
+    "nd_persona_main": J({ name: "本机人设", shared: "本机", localOnly: 1 }),
+    "nd_study_run": J({ mastery: 99, localOnly: 1 }),
+    "nd_achv_v1": J([{ id: "a", local: true }, { id: "c" }]),
+    "nd_wallpaper_main": "本机壁纸",
+    "nd_future_v1": J({ localOnly: 1 }),
+    "nd_backup_cfg": J({ enabled: true, dirty: true })
+  });
+  const rR4 = await R.restore(srcR4, { storage: dstR4, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  const personaR4 = read(dstR4, "nd_persona_main");
+  const studyR4 = read(dstR4, "nd_study_run");
+  const assetsR4 = read(dstR4, "nd_achv_v1");
+  const futureR4 = read(dstR4, "nd_future_v1");
+  t("R4.1 非八大域恢复成功", rR4.ok === true);
+  t("R4.2 人设对象保留本机字段并补来包字段", personaR4.name === "本机人设"
+    && personaR4.localOnly === 1 && personaR4.incoming === 1 && personaR4.shared === "本机");
+  t("R4.3 学习对象保留本机非空字段", studyR4.mastery === 99
+    && studyR4.localOnly === 1 && studyR4.incoming === 1);
+  t("R4.4 资产数组并集不丢本机项", assetsR4.length === 3
+    && assetsR4.some(x => x.id === "a" && x.local === true)
+    && assetsR4.some(x => x.id === "b") && assetsR4.some(x => x.id === "c"));
+  t("R4.5 壁纸保留本机非空值", dstR4.getItem("nd_wallpaper_main") === "本机壁纸");
+  t("R4.6 未知键保留本机值并补缺字段", futureR4.localOnly === 1 && futureR4.incoming === 1);
+  t("R4.7 nd_backup_* 不进入备份也不覆盖本机运行态",
+    dstR4.getItem("nd_backup_cfg") === J({ enabled: true, dirty: true })
+    && !Array.from(dstR4._m.keys()).some(k => k.indexOf("nd_backup_") === 0 && k !== "nd_backup_cfg"));
+
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });
   const srcB = await packFrom({ "nd_custom_chars": J([{ id: "new", name: "测试角色", persona: "新人设" }, { id: "z", name: "另一个" }]) }, INC_FULL);

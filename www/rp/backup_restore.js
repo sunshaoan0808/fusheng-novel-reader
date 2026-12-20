@@ -25,7 +25,12 @@ var RP_BACKUP_RESTORE = (function(){
 var SNAPSHOT_PREFIX = "pre-restore-";
 var RESTORE_SEP = "__restored_";
 var WRITE_ORDER = ["cards", "packages", "chats", "saves", "memories", "lore", "config", "prefs"];
+var KNOWN_DOMAINS = { cards: 1, packages: 1, chats: 1, saves: 1, memories: 1, lore: 1,
+  config: 1, prefs: 1, personas: 1, study: 1, assets: 1, wallpapers: 1,
+  asst: 1, classics: 1, runtime: 1, logs: 1, uploads: 1, soulbak: 1, raw: 1 };
 var CHATISH = /^nd_(chat|group|hoststate_v1|travchat|travws|trav)_/;
+var BACKUP_STATE_PREFIX = "nd_backup_";
+var STORE_MARKER = /^(nd_idbidx_|nd_idbcopied_|nd_fileidx_|nd_store_v$)/;
 
 /* ---------- 依赖解析：浏览器全局 / node 注入同名全局均可 ---------- */
 function _global(name){
@@ -289,6 +294,36 @@ function mergeConfig(cur, inc){
   });
   return out;
 }
+/* 非核心域与未来 raw 键采用保守策略：本机已有标量优先，数组并集，对象只补缺。
+ * 这样恢复旧包不会静默抹掉本机新增数据，同时空目标仍能完整导入。 */
+function mergePreserveArray(cur, inc){
+  var out = Array.isArray(cur) ? cur.map(clone) : [];
+  (Array.isArray(inc) ? inc : []).forEach(function(v){
+    var id = v && typeof v === "object" && (v.id != null ? String(v.id) : (v.key != null ? String(v.key) : ""));
+    var exists = out.some(function(x){
+      if(deepEqual(x, v)) return true;
+      if(!id || !x || typeof x !== "object") return false;
+      var xid = x.id != null ? String(x.id) : (x.key != null ? String(x.key) : "");
+      return xid && xid === id;
+    });
+    if(!exists) out.push(clone(v));
+  });
+  return out;
+}
+function mergePreserve(cur, inc){
+  if(cur == null || isEmpty(cur)) return clone(inc);
+  if(Array.isArray(cur) && Array.isArray(inc)) return mergePreserveArray(cur, inc);
+  if(isPlainObj(cur) && isPlainObj(inc)){
+    var out = clone(cur);
+    Object.keys(inc).forEach(function(k){
+      if(!(k in out) || isEmpty(out[k])) out[k] = clone(inc[k]);
+      else if(isPlainObj(out[k]) && isPlainObj(inc[k])) out[k] = mergePreserve(out[k], inc[k]);
+      else if(Array.isArray(out[k]) && Array.isArray(inc[k])) out[k] = mergePreserveArray(out[k], inc[k]);
+    });
+    return out;
+  }
+  return clone(cur);
+}
 
 /* ---------- 依赖与上下文 ---------- */
 function _b1Of(opts){
@@ -355,6 +390,9 @@ function _charScopeExtras(unpacked, ch){
 }
 function _selectPayload(unpacked, opts, notes){
   var scope = opts.scope || "full";
+  Object.keys(unpacked.domains || {}).forEach(function(id){
+    if(!KNOWN_DOMAINS[id]) throw fail("备份包含不支持的数据域：" + id + "，拒绝落盘。", "domain");
+  });
   if(scope !== "full" && scope !== "character" && scope !== "item")
     throw fail("未知恢复范围：" + scope + "（full|character|item）", "badopt");
   var ch = String(opts.character == null ? "" : opts.character).trim();
@@ -367,6 +405,7 @@ function _selectPayload(unpacked, opts, notes){
     var keys = (unpacked.domains[id] && unpacked.domains[id].keys) || {};
     var jobs = [];
     Object.keys(keys).forEach(function(k){
+      if(String(k).indexOf(BACKUP_STATE_PREFIX) === 0 || STORE_MARKER.test(String(k))) return;
       if(scope === "item"){
         if(k !== itemKey) return;
       }else if(scope === "character"){
@@ -515,6 +554,11 @@ function _applyKey(ctx, domainId, job, opts, st){
       }
     }else if(domainId === "config" || domainId === "prefs"){
       out.value = mergeConfig(cur, inc);
+    }else if(KNOWN_DOMAINS[domainId]){
+      out.value = mergePreserve(cur, inc);
+      out.note = "保留本机已有值并合并域：" + domainId + " / " + key;
+    }else{
+      throw fail("备份包含不支持的数据域：" + domainId + "，拒绝落盘。", "domain");
     }
     /* 无变化不写：避免无谓刷本地存储与 MEM 镜像 */
     if(!opts.replaceAll && out.key === key && deepEqual(cur, out.value)) return out;
