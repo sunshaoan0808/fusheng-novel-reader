@@ -155,6 +155,7 @@ function wipePkgRuntimeState(pkgId){
     try{ localStorage.removeItem(pickKeyFor(fn)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   clearSession(pkgId);
+  clearPendingRetryFor(pkgId);
   /* 经典收录连带失效: 包都删了/重蒸了, 收录与指向它的助手人设不能留 */
   try{ if(typeof ND_CLASSICS !== "undefined") ND_CLASSICS.removePackage(pkgId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -195,6 +196,24 @@ function clearSession(pkgId){
   if(pkgId) delete all[pkgId]; else all = {};
   try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 「只重试失败块」待上传记录: 用户在包详情点了按钮但还没上传原文时记下目标包,
+ * 回到上传页重新选择同一本书的文件后由 onFile 直接接续蒸 (跳过发现角色向导)。 */
+var RETRY_PENDING_KEY = "nd_distill_retry_pending";
+function readPendingRetry(){
+  try{ var r = JSON.parse(localStorage.getItem(RETRY_PENDING_KEY) || "null"); return (r && r.pkgId) ? r : null; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+function writePendingRetry(pkgId, fileName){
+  try{ localStorage.setItem(RETRY_PENDING_KEY, JSON.stringify({pkgId: pkgId, fileName: fileName || "", ts: Date.now()})); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function clearPendingRetry(){
+  try{ localStorage.removeItem(RETRY_PENDING_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function clearPendingRetryFor(pkgId){
+  var r = readPendingRetry();
+  if(r && r.pkgId === pkgId) clearPendingRetry();
 }
 
 /* 旧卡留底: 覆盖某角色的卡之前, 把它现有的卡存进包内 char_backups 分区
@@ -412,10 +431,23 @@ function paintResumeBanner(){
 /* 续蒸: 复用会话记录里的包与角色名单, 断点按指纹自动接上已蒸的块。 */
 function resumeDistill(pkgId){
   var sess = readSession(pkgId);
-  if(!sess) return;
-  if(RUNS[sess.pkgId]){ openProgress(sess.pkgId); return; }
+  if(!sess){
+    /* 兼容修复前已完成即清会话的旧包: 包内失败横幅还在时, 用包内名单重建最小重试会话 */
+    var oldPkg = pkgId ? DISTILL_PACKAGE.getPackage(pkgId) : null;
+    if(!oldPkg) return;
+    var oldChars = (oldPkg.characters || []).map(function(c){ return c && c.name; }).filter(Boolean);
+    if(!oldChars.length){ rpToast("这个剧本包没有角色名单，无法重试失败块"); return; }
+    var oldModes = dict(null);
+    oldChars.forEach(function(n){ oldModes[n] = getPkgCharMode(oldPkg, n); });
+    sess = {pkgId: pkgId, fileName: oldPkg.novel, chars: oldChars, depth: "full",
+      charModes: oldModes, done: [], ts: Date.now(), completedWithFailures: true};
+    writeSessionFor(sess);
+  }
+  if(RUNS[pkgId]){ openProgress(pkgId); return; }
   if(!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length)){
-    rpToast("请先重新上传同一个文件：" + sess.fileName + ".txt");
+    writePendingRetry(pkgId, sess.fileName);
+    rpToast("请先重新上传《" + sess.fileName + ".txt》：上传后会自动只重试失败块，不用重新发现角色");
+    S.step = 0; render();
     return;
   }
   var pkg = sess.pkgId ? DISTILL_PACKAGE.getPackage(sess.pkgId) : null;
@@ -1562,6 +1594,18 @@ function onFile(e){
     var dzs = document.getElementById("d_dzsub");
     if(dzs) dzs.textContent = "点这里换一个文件";
     paintResumeBanner();
+    /* 「只重试失败块」引导上传闭环: 包详情点按钮时还没上传原文 → 记了待重试;
+       上传同一本书后直接接续蒸(复用断点只补失败块), 不走发现角色向导。
+       放在重蒸/恢复准备之前: 显式点过重试按钮的优先级最高。 */
+    var pr = readPendingRetry();
+    if(pr){
+      var prPkg = DISTILL_PACKAGE.getPackage(pr.pkgId);
+      if(pr.fileName === S.fileName || (prPkg && prPkg.novel === S.fileName)){
+        clearPendingRetry();
+        resumeDistill(pr.pkgId);
+        return;
+      }
+    }
     /* 这本书若有上次没走完的准备 (发现/勾选/计划), 直接恢复到那一步,
      * 不用再花一次发现的钱。恢复成功会重渲染到对应步。 */
     if(tryAdoptRedo()){ render(); return; }
@@ -2044,10 +2088,10 @@ function openPackage(id){
         + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
         + esc(_efs2.reasons.join("；"))
         + (_failedIds.length ? '<br>失败块：' + esc(_failedIds.slice(0, 16).join("、")) + (_failedIds.length > 16 ? " 等" : "") : "")
-        + '<br>这些块没有落断点，续蒸会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div>'
-        + (_canRetryNow
-            ? '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
-            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">要点按钮重试：先在蒸馏页重新上传同一本书（' + esc((_sess2 && _sess2.fileName) || "") + '）。</div>')
+        + '<br>这些块未落进断点，点下方按钮只重试失败块（已完成块复用断点不重跑）。逐块明细在下方「🧾 蒸馏审计」里。</div>'
+        + '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
+        + (_canRetryNow ? ''
+            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">还没上传《' + esc((_sess2 && _sess2.fileName) || pkg.novel) + '》的原文：点按钮会回上传页，重新上传同一本书后自动只重试失败块，不用再走发现角色向导。</div>')
         + '</div>';
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
