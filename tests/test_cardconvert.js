@@ -42,6 +42,19 @@ t("坏提示槽位降级并报告", badPs.items.length === 0 && badPs.report.ent
 const clampPs = C.convertPromptSlots({depth_prompt: {prompt: "x", depth: 999, role: "robot"}});
 t("depth 越界与未知 role 降级", clampPs.items[0].depth === 10 && clampPs.items[0].role === "system" && clampPs.report.counts.degraded >= 2);
 
-console.log(`cardconvert promptslots: ${pass} pass, ${fail} fail`);
+/* 多开场: first_mes 恒为第 0 项且默认, alternate_greetings 保序; 空/重复/非字符串逐项报告。 */
+const op = C.convertOpenings({first_mes: "主开场", alternate_greetings: ["备选一", "备选一", "", 42, "备选二"]});
+t("多开场保序且默认首项", op.items.length === 3 && op.items[0].text === "主开场" && op.items[0].isDefault === true &&
+  op.items[1].text === "备选一" && op.items[2].text === "备选二" && op.items[2].isDefault === false);
+t("多开场报告重复与空项", op.report.entries.some(e => e.rule === "duplicate_opening" && e.status === "stripped") &&
+  op.report.entries.some(e => e.rule === "empty_opening") &&
+  op.report.entries.some(e => e.path === "alternate_greetings.3" && e.status === "degraded"));
+const op2 = C.convertOpenings(["甲", "乙"]);
+t("数组输入按序转开场", op2.items.length === 2 && op2.items[0].isDefault === true && op2.items[1].text === "乙");
+const op3 = C.convertOpenings({first_mes: "  ", alternate_greetings: "不是数组"});
+t("空主开场与非数组备选安全降级", op3.items.length === 0 && op3.report.counts.degraded >= 1 && op3.report.entries.some(e => e.status === "stripped"));
+
+console.log(`cardconvert openings: ${pass} pass, ${fail} fail`);
+
 
 process.exit(fail ? 1 : 0);
