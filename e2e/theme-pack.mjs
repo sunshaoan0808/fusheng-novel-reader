@@ -41,7 +41,7 @@ async function freshPage(theme) {
       localStorage.setItem("nd_onboarded", "1");
       localStorage.setItem("nd_theme_v1", th);
       localStorage.setItem("nd_bg_src_v1", "theme");
-      localStorage.setItem("nd_home_v11", "0"); /* 截书架首页（方向稿合同：顶栏浮生 + hero + 助手卡）；三分区新首页书架段复用同一 shelfBodyHTML */
+      localStorage.setItem("nd_world_v1", JSON.stringify({runId: "honglou_full", name: "浮生"}));
       localStorage.removeItem("nd_classics_persona");
       localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
       localStorage.setItem("nd_rp_cfg_v1", JSON.stringify({ typewriter: false, worldsim: false, director: false }));
@@ -54,11 +54,10 @@ async function freshPage(theme) {
 }
 
 async function gotoHome(page) {
-  /* 真首页 = 书架首页（showRuns/shelfBodyHTML；三分区新首页的书架段复用同一份）：
-   * 有顶栏「浮生」data-brand、场景头图 .pack-hero、常驻小助手卡 .pack-asst 与书封 .bw-card。 */
+  /* 唯一首页的书架分区复用 shelfBodyHTML：头图、助手卡与书封保持不变。 */
   await page.evaluate(() => {
-    if (typeof showRuns === "function") showRuns();
-    else if (typeof worldHomeTab === "function") worldHomeTab("shelf");
+    setNav("product");
+    worldHomeTab("shelf");
   });
   await page.waitForSelector(".pack-hero", { timeout: 10000 });
   await page.waitForSelector(".pack-asst", { timeout: 10000 });
