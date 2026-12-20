@@ -21,6 +21,10 @@ var KNOWN_FIELDS = {
   chat: 1, example_dialogue: 1
 };
 var PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+/* sapiH: 内嵌卡文本体积上限。cardimport.fromFile 的 MAX_CHARA 原先只在旧解析分支生效，
+ * 走本模块时 PNG 只受 20MB 文件上限约束，一个 19MB PNG 可塞 18MB chara 文本进 JSON.parse
+ * 把主线程卡死。闸门放在本层，两条路径共用同一个上限。 */
+var MAX_CARD_TEXT = 2 * 1024 * 1024;
 
 function makeReport(){
   return {
@@ -434,6 +438,11 @@ function parseJsonText(text, container){
   var t = String(text == null ? "" : text).trim().replace(/^\uFEFF/, "");
   var report = makeReport();
   if(!t) return rejectResult(report, "input", container || "json", "空输入", "empty_input");
+  if(t.length > MAX_CARD_TEXT){
+    return rejectResult(report, "input", container || "json",
+      "卡内嵌数据过大（超过 " + (MAX_CARD_TEXT / 1024 / 1024) + "MB，可能是伪装成角色卡的整本小说/图包）",
+      "card_text_too_large");
+  }
   var o;
   try { o = JSON.parse(t); }
   catch(e){
@@ -630,6 +639,7 @@ function reportText(result){
 
 return {
   VERSION: 1,
+  MAX_CARD_TEXT: MAX_CARD_TEXT,
   parseCardInput: parseCardInput,
   normalizeCardInput: normalizeCardInput,
   detectFormat: detectFormat,

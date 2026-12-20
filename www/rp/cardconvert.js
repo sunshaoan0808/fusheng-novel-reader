@@ -136,6 +136,22 @@ var WB_KNOWN_EXT = {
   match_whole_words: 1, matchWholeWords: 1, case_sensitive: 1,
   exclude_recursion: 1, prevent_recursion: 1
 };
+/* ST(SillyTavern) 世界书条目的标准扩展键全集。这些键在运行时由 RP_LOREBOOK.importST
+ * 原样透传(mergedExt), 不是“未知项”, 不该逐条逐键记 manual —— 迟归人实测 31 键 x 44 条
+ * 会往 contentReport 里塞 836 条噪音, 占卡体 48%。此处只登记“已透传”这一事实,
+ * 真正未知的扩展键仍逐键进 manual 报告(见 convertWorldbook 的未知键汇总)。 */
+var ST_STD_EXT = {
+  position: 1, exclude_recursion: 1, display_index: 1, probability: 1,
+  useProbability: 1, depth: 1, selectiveLogic: 1, group: 1, group_override: 1,
+  group_weight: 1, prevent_recursion: 1, delay_until_recursion: 1, scan_depth: 1,
+  match_whole_words: 1, use_group_scoring: 1, case_sensitive: 1, automation_id: 1,
+  role: 1, vectorized: 1, outlet_name: 1, sticky: 1, cooldown: 1, delay: 1,
+  match_persona_description: 1, match_character_description: 1,
+  match_character_personality: 1, match_character_depth_prompt: 1,
+  match_scenario: 1, match_creator_notes: 1, triggers: 1, ignore_budget: 1,
+  use_regex: 1, match_whole_words_case_sensitive: 1
+};
+function isStdExt(k){ return !!ST_STD_EXT[k]; }
 function wbEntries(input){
   var raw = input;
   if(isPlainObject(input)){
@@ -167,6 +183,11 @@ function convertWorldbook(input, prefix){
   var container = Array.isArray(raw) ? "array" : "object";
   var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
   var pending = [];
+  /* 未知扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批未知键时,
+   * 逐条记录会产出 44 倍噪音(迟归人实测 836 条), 让报告不可读也白白撑大卡片体积。
+   * 每条目仍保留自己的 item.unknown 指纹, 需要定位时可按路径下钻。 */
+  var unknownExtSeen = {};
+  var stdExtSeen = {};
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
@@ -221,14 +242,27 @@ function convertWorldbook(input, prefix){
         "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
         {value: describeValue(entry[ek[j]])});
     }
-    /* 未知扩展键同样逐项追踪。 */
+    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键只登记一次(excluded),
+     * 未知键按首个出现的条目路径登记一次。 */
     if(ext){
       var xk = ownKeys(ext);
       for(var x = 0; x < xk.length; x++){
-        if(WB_KNOWN_EXT[xk[x]]) continue;
-        addEntry(report, "manual", path + ".extensions." + xk[x], "card",
+        var xkey = xk[x];
+        if(WB_KNOWN_EXT[xkey]) continue;
+        if(isStdExt(xkey)){
+          if(!stdExtSeen[xkey]){
+            stdExtSeen[xkey] = 1;
+            addEntry(report, "converted", path + ".extensions." + xkey, "card",
+              "ST 标准扩展：运行时原样透传", "st_ext_passthrough", undefined,
+              {category: "extensions", field: xkey});
+          }
+          continue;
+        }
+        if(unknownExtSeen[xkey]) continue;
+        unknownExtSeen[xkey] = 1;
+        addEntry(report, "manual", path + ".extensions." + xkey, "card",
           "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
-          {value: describeValue(ext[xk[x]])});
+          {value: describeValue(ext[xkey])});
       }
     }
     addEntry(report, "converted", path, "card",
