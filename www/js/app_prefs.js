@@ -609,17 +609,37 @@ try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ con
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
+/* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
+ * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。
+ * 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值抛错或被 JSON.stringify 丢弃。 */
+const __CG_ART_KEY = "nd_cg_art_v1";
+const __mergeCgArt = (raw) => {
+  let map = {};
+  try{
+    const parsed = JSON.parse(raw || "{}");
+    if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  map[d.cgId] = stored;
+  const keys = Object.keys(map);
+  while(keys.length > 30){ delete map[keys.shift()]; }
+  return JSON.stringify(map);
+};
 try{
-/* 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值会抛错或被 JSON.stringify 丢弃 */
-let map = {};
-try{
-  const parsed = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
-  if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed;
-}catch(e){ console.warn('[fusheng]', e && e.message || e); }
-map[d.cgId] = stored;
-const keys = Object.keys(map);
-while(keys.length > 30){ delete map[keys.shift()]; }
-localStorage.setItem("nd_cg_art_v1", JSON.stringify(map));
+  if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getItemAsync === "function" && typeof RP_STORE.setItemAsync === "function"){
+    const prevChain = window.__cgArtWriteChain || Promise.resolve();
+    window.__cgArtWriteChain = prevChain.catch(()=>{}).then(function(){
+      return RP_STORE.getItemAsync(__CG_ART_KEY).then(function(raw){
+        const next = __mergeCgArt(raw);
+        return RP_STORE.setItemAsync(__CG_ART_KEY, next).then(function(){ try{ window.__galleryArtRaw = next; }catch(e){} });
+      });
+    }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+  } else {
+    let raw = null;
+    try{ raw = localStorage.getItem(__CG_ART_KEY); }catch(e){}
+    const next = __mergeCgArt(raw);
+    localStorage.setItem(__CG_ART_KEY, next);
+    try{ window.__galleryArtRaw = next; }catch(e){}
+  }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(key === chatHistKey()){ __chatRenderSig = null; renderChat(); }

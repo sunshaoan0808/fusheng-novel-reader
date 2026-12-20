@@ -11,8 +11,16 @@ function galleryData(){
   try{ const u = JSON.parse(localStorage.getItem("rp_wire_cg_v1") || "{}").unlocked;
     if(Array.isArray(u)) unlocked = u; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   let art = {};
-  try{ const a = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
-    if(a && typeof a === "object") art = a; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    let raw = null;
+    if(typeof window !== "undefined" && typeof window.__galleryArtRaw === "string") raw = window.__galleryArtRaw;
+    if(raw == null && typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getSync === "function"){
+      try{ raw = RP_STORE.getSync("nd_cg_art_v1"); }catch(e){}
+    }
+    if(raw == null) raw = localStorage.getItem("nd_cg_art_v1");
+    const a = JSON.parse(raw || "{}");
+    if(a && typeof a === "object" && !Array.isArray(a)) art = a;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const cgs = unlocked.map(id => ({ id: String(id), title: String(id),
     img: (typeof art[id] === "string") ? art[id] : "" }));
   let diary = [];
@@ -62,6 +70,16 @@ function showGallery(){
   html += `<div style="height:40px"></div>`;
   view.innerHTML = html;
   window.scrollTo(0, 0);
+  /* 冷启动时留底图在 IDB，同步读可能尚未预热：异步补读一次后原地重绘。 */
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getItemAsync === "function"){
+      RP_STORE.getItemAsync("nd_cg_art_v1").then(function(raw){
+        if(raw == null || raw === window.__galleryArtRaw) return;
+        window.__galleryArtRaw = raw;
+        if(titleEl && titleEl.textContent === "🖼 图鉴与回忆") showGallery();
+      }).catch(function(){});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 window.showGallery = showGallery;

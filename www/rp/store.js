@@ -63,6 +63,7 @@ var BIG_PREFIXES = [
   "nd_mem2_",          /* 长期记忆 (memory.js) */
   "nd_lore_",          /* 世界书 (app.js) */
   "nd_albums_v1",      /* 记忆事件簿 (album.js) */
+  "nd_cg_art_v1",      /* CG 图鉴留底图 (app_prefs.js -> RP_STORE IDB) */
   "nd_package_",       /* 蒸馏剧本包 (distill_package.js，真搬家见 MOVE_PREFIXES) */
   "nd_distill_ckpt_",  /* 蒸馏断点 (distill_ui.js，真搬家) */
   "nd_wallpaper_",     /* 壁纸（全局/按聊天，真搬家；新写本就走 setItemAsync） */
