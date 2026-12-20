@@ -1627,3 +1627,51 @@ renderChat(true, {realtime:true});
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */
+
+/* 幕间承接：进入下一幕时不重新选身份、不丢上一幕聊天记录。
+ * 复用当前穿越会话（同一 travId / 同一历史 key），只把 plotrunId 指到新幕的 state，
+ * 追加上一幕的分隔 + 新幕预生成开场白；魂穿保留 charName，走原著线保留 identityId。 */
+window.__plotlineNextStageImpl = async function(runId, stageId){
+  let prev = null;
+  try{ prev = (typeof CHAT !== "undefined" && CHAT && CHAT.travId) ? RP_TRAVERSE.get(CHAT.travId) : null; }catch(e){ prev = null; }
+  if(!prev || prev.worldKind !== "book" || prev.worldId !== runId || (prev.mode !== "plotline" && prev.mode !== "soul")){
+    try{ plotlineStart(runId, stageId, ""); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return;
+  }
+  let st = null, title = stageId;
+  try{ st = RP_PLOTRUN.start(runId, stageId); const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){ console.warn('[fusheng]', e && e.message || e); return; }
+  const tr = Object.assign({}, prev, {plotrunId: st.id, anchorTitle: title});
+  try{ RP_TRAVERSE.save(tr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const k = chatHistKey();
+  let opening = "";
+  try{
+    const cfg = (typeof getCfg === "function") ? getCfg() : {};
+    const call = (typeof window.travOpeningCall === "function") ? window.travOpeningCall : ((c,m,t)=>RP_NET.complete(c,m,t));
+    opening = await RP_TRAVERSE.genOpening(tr, cfg, call, { budget: { maxContext: (typeof getRpCfg==="function" ? getRpCfg().maxContext : 0), response: (typeof getRpCfg==="function" ? getRpCfg().respTokens : 0), stPreset: (typeof resolveStPreset==="function" ? resolveStPreset() : null) } });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!opening) opening = RP_TRAVERSE.offlineOpening(tr);
+  const parsed = RP_TRAVERSE.parseWsBlock(opening);
+  try{ if(parsed.patch) RP_TRAVERSE.saveState(tr.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(tr.id), parsed.patch)); }catch(e){}
+  let h; try{ h = getHistSafe(k); }catch(e){ h = []; }
+  if(!Array.isArray(h)) h = [];
+  const div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(tr) : null;
+  const msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)), role:"assistant", content: parsed.clean || opening, ts: Date.now()};
+  saveHist(k, h.concat(div ? [div, msg] : [msg]));
+  CHAT = {mode:"traverse", travId: tr.id};
+  setNav("chat");
+};
+/* 从选幕列表进入一幕时，若同一本书已有旅人/魂穿会话，直接承接到新幕，不再弹选身份页。 */
+window.__plotlineCarrySession = function(runId, stageId, plotrunId){
+  try{
+    for(const t of RP_TRAVERSE.recent()){
+      if(t && t.mode && (t.mode === "plotline" || t.mode === "soul") && t.worldKind === "book" && t.worldId === runId && (t.identityId || t.charName)){
+        let title = "走原著线";
+        try{ const s0 = RP_PLOTRUN.listStages(runId).find(x=>x.id===stageId); if(s0 && s0.title) title = s0.title; }catch(e){}
+        const base = {worldKind:"book", worldId:runId, worldName:t.worldName || runId, anchorTitle:title, plotrunId:plotrunId, directorMode:t.directorMode || "rewrite"};
+        if(t.mode === "soul") return RP_TRAVERSE.newSession(Object.assign(base, {mode:"soul", charName:t.charName || ""}));
+        return RP_TRAVERSE.newSession(Object.assign(base, {mode:"plotline", charName:"", identityId:t.identityId || ""}));
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+};

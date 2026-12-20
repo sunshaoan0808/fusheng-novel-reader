@@ -1671,7 +1671,8 @@ function plotlineStart(runId, stageId, plotrunId){
     const rec = RP_TRAVERSE.recent();
     for(const t of rec){ if(t && t.plotrunId === st.id && t.mode === "plotline"){ sess = t; break; } }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(sess && sess.identityId){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(sess && (sess.identityId || (sess.mode === "soul" && sess.charName))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
+  if(!sess && !plotrunId && window.__plotlineCarrySession && (sess = window.__plotlineCarrySession(runId, stageId, st.id))){ CHAT = {mode:"traverse", travId:sess.id}; setNav("chat"); return; }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const r = idx.find(x=>x.run_id===runId) || {};
   let anchorTitle = "走原著线";
@@ -1694,6 +1695,7 @@ async function plotlineRestartStage(runId, stageId, plotrunId){
 }
 /* 结算卡「进入下一幕」：与选幕列表点下一幕等价（新建剧情进度+会话） */
 function plotlineNextStage(runId, stageId){
+  if(window.__plotlineNextStageImpl) return window.__plotlineNextStageImpl(runId, stageId);
   plotlineStart(runId, stageId, "");
 }
 /* 导入卡·选幕：AI 补完出来的剧情锚点就是幕。锚点为空/全是占位时说实话 —— 不编造幕 */

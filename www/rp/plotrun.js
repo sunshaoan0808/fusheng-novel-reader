@@ -145,7 +145,14 @@ function start(runId, stageId){
 function load(id){
   var st = lsGet(keyOf(id));
   if(!(st && st.v === 1)) return null;
-  return _ensureBranchInMemory(st);
+  st = _ensureBranchInMemory(st);
+  /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
+   * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
+  if(!st.currentNodeId){
+    var n0 = nextNode(st);
+    if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} }
+  }
+  return st;
 }
 /* 把 trav.directorMode（canon/rewrite，缺省 rewrite）同步到 plotrun.branch.mode，
  * 已分岔时不伪装回原著；旧 plotrun 缺 branch 时补默认并落盘。返回同步后的 state。 */
@@ -490,7 +497,7 @@ function progress(state){
   return { done:done, total:total, pct: total ? Math.round(done / total * 100) : 0 };
 }
 function isFinished(state){
-  return !!state && state.currentNodeId === null && (state.completedNodeIds || []).length > 0;
+  return !!state && !nextNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */

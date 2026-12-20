@@ -4435,9 +4435,10 @@ var title = (pls && pls.brief && pls.brief.title) || trav.anchorTitle || "故事
 var state = {date:"", loc:"", progress:title};
 if(pls && pls.opening){ state.date=pls.opening.date||""; state.loc=pls.opening.loc||""; }
 var __sop = pls && pls.opening;
-var pre = (__sop && (__sop.fromSummary || __sop.prewritten) && __sop.text) ? (__sop.text + "\n") : "";
-return "「" + bible.name + " · " + title + "」\n" + pre +
-  "你正在扮演" + trav.charName + "；动作、言语、选择与内心完全由你输入决定。周围环境与其他人物将根据你的输入展开，旁白只写环境和他人。" +
+var pre = (__sop && (__sop.fromSummary || __sop.prewritten) && __sop.text) ? String(__sop.text).trim() : "";
+/* 魂穿开场直接给场景正文（预生成/摘要），不把「你正在扮演 XXX」这种系统说明打进正文；沉浸感优先。 */
+if(pre) return pre + "\n<ws>" + JSON.stringify(state) + "</ws>";
+return "「" + bible.name + " · " + title + "」\n故事从这里展开，周围环境与人物已在你面前。" +
   "\n<ws>" + JSON.stringify(state) + "</ws>";
 }
 function leanOpeningPreset(preset){
