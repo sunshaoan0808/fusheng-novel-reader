@@ -152,10 +152,14 @@ window.showAiLogDetail = (id)=>{
   const pre = (label, text)=>`<h2 class="sec">${label}</h2><div class="card"><pre class="ailog-pre">${esc(text || "（无）")}</pre></div>`;
   const msgs = (e.messages || []).map(m=>`【${m.role || "?"}】\n${m.content || ""}`).join("\n\n");
   const paramTxt = e.params ? Object.keys(e.params).map(k=>k + "=" + e.params[k]).join(" · ") : "";
+  const assembly = e.assemblyId && RP_AILOG.getAssembly ? RP_AILOG.getAssembly(e.assemblyId) : null;
+  const assemblyTxt = assembly ? JSON.stringify(assembly, null, 2) : "";
   view.innerHTML = `<button class="back" onclick="showAiLog()">${icon("back")} 返回日志</button>`
     + (e.error ? `<div class="card"><div class="kv">⚠️ 本次调用出错：${esc(e.error)}</div></div>` : "")
     + ((paramTxt || e.partial) ? `<div class="card"><div class="kv">${paramTxt ? "参数：" + esc(paramTxt) : ""}${e.partial ? " · ⚠️ 流式中断，下面是中断前已生成的半截答复" : ""}</div></div>` : "")
     + pre("提示词（实际发送的全部内容）", msgs)
+    + (assembly ? `<div class="card"><div class="kv">本轮请求装配 · ${esc(assembly.id)} · ${assembly.segments ? assembly.segments.length : 0} 段</div><pre class="ailog-pre">${esc(assemblyTxt)}</pre></div>`
+      : `<div class="card"><div class="kv">暂无关联的请求装配快照</div></div>`)
     + pre("AI 的思考", e.thinking)
     + pre("AI 的答复", e.reply)
     + `<div style="height:40px"></div>`;

@@ -8,10 +8,10 @@
  * 调用方给的 complete 函数跑一遍，结论存 nd_ailog_analysis_v1（留 5 份）。 */
 "use strict";
 var RP_AILOG = (function(){
-var KEY = "nd_ailog_v1", AKEY = "nd_ailog_analysis_v1", ONKEY = "nd_ailog_on";
+var KEY = "nd_ailog_v1", AKEY = "nd_ailog_analysis_v1", ASKEY = "nd_ailog_assembly_v1", ONKEY = "nd_ailog_on";
 /* 分环配额（2026-11-27 审计修复）：聊天类与蒸馏类各占各的环——早期共用
  * 一个环时，一轮蒸馏几十次调用会把聊天记录全部冲走，诊断时证据已没。 */
-var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_CHARS = 1200000;
+var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_CHARS = 1200000, MAX_ASSEMBLIES = MAX_CHAT;
 /* F-L2（安全审计 P1）：记录 TTL——按落盘时间 at（旧记录无 at 回退 ts）超 7 天即清，
  * 写入时与导出时顺带 prune；条数上限仍由上面的分环配额兜底。 */
 var TTL_MS = 7 * 24 * 3600 * 1000;
@@ -49,6 +49,29 @@ function save(list){
       return true;
     }catch(e2){ return false; }
   }
+}
+function loadAssemblies(){
+  try{ var d = JSON.parse(localStorage.getItem(ASKEY) || "[]"); return Array.isArray(d) ? d : []; }
+  catch(e){ return []; }
+}
+function saveAssemblies(list){
+  try{ localStorage.setItem(ASKEY, JSON.stringify(list)); return true; }
+  catch(e){ return false; }
+}
+function storeAssembly(snapshot){
+  if(!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return "";
+  var id = typeof snapshot.id === "string" ? snapshot.id.slice(0, 120) : "";
+  if(!id) return "";
+  var copy;
+  try{
+    copy = JSON.parse(JSON.stringify(snapshot));
+    if(JSON.stringify(copy).length > 250000) return "";
+  }catch(e){ return ""; }
+  var list = loadAssemblies().filter(function(x){ return x && x.id !== id; });
+  list.push({ id: id, snapshot: copy, at: Date.now() });
+  while(list.length > MAX_ASSEMBLIES) list.shift();
+  saveAssemblies(list);
+  return id;
 }
 function entryChars(e){
   var n = (e.reply || "").length + (e.thinking || "").length;
@@ -101,6 +124,7 @@ function ingest(rec){
       params: cleanParams(rec.params),
       partial: !!rec.partial,
       error: typeof rec.error === "string" ? rec.error.slice(0, 500) : "",
+      assemblyId: typeof rec.assemblyId === "string" ? rec.assemblyId.slice(0, 120) : "",
       messages: (Array.isArray(rec.messages) ? rec.messages : []).map(function(m){
         m = (m && typeof m === "object" && !Array.isArray(m)) ? m : {};
         var content = typeof m.content === "string" ? m.content : (m.content == null ? "" : JSON.stringify(m.content));
@@ -109,6 +133,7 @@ function ingest(rec){
       thinking: ((typeof rec.thinking === "string" && rec.thinking) || split.thinking || "").slice(0, 200000),
       reply: String(split.reply || "").slice(0, 200000)
     };
+    if(rec.assemblySnapshot) e.assemblyId = storeAssembly(rec.assemblySnapshot) || e.assemblyId;
     var list = pruneTTL(load());
     list.push(e);
     /* 先按类淘汰各自超额的（最旧优先），再按总字数淘汰最旧 */
@@ -129,6 +154,9 @@ function ingest(rec){
       list.shift();
     }
     save(list);
+    var alive = {};
+    list.forEach(function(x){ if(x && x.assemblyId) alive[x.assemblyId] = true; });
+    saveAssemblies(loadAssemblies().filter(function(x){ return x && alive[x.id]; }));
     return true;
   }catch(err){ console.warn('[fusheng]', err && err.message || err); /* 日志失败绝不影响主流程 */ return false; }
 }
@@ -137,7 +165,7 @@ function summaries(){
     var pc = 0;
     (e.messages || []).forEach(function(m){ pc += String(m.content || "").length; });
     return { id: e.id, ts: e.ts, ms: e.ms, model: e.model, stream: e.stream, tag: e.tag,
-      finish: e.finish || "", bv: e.bv || "",
+      finish: e.finish || "", bv: e.bv || "", assemblyId: e.assemblyId || "",
       error: e.error, promptChars: pc, replyChars: (e.reply || "").length,
       thinkChars: (e.thinking || "").length, msgs: (e.messages || []).length };
   });
@@ -147,7 +175,15 @@ function get(id){
   for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
   return null;
 }
-function clear(){ try{ localStorage.removeItem(KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+function getAssembly(id){
+  var list = loadAssemblies();
+  for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i].snapshot || null;
+  return null;
+}
+function clear(){
+  try{ localStorage.removeItem(KEY); localStorage.removeItem(ASKEY); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function stats(){
   var list = load(), total = 0, cn = 0, dn = 0;
   list.forEach(function(x){ total += entryChars(x); if(x.tag === "distill") dn++; else cn++; });
@@ -175,6 +211,9 @@ function exportObj(opts){
   return { app: "fusheng", kind: "ai-diag-log", exportedAt: new Date().toISOString(),
     build: BV || "", redacted: redact,
     records: redact ? recs.map(redactRecord) : recs,
+    assemblySnapshots: redact ? [] : loadAssemblies().filter(function(x){
+      return recs.some(function(r){ return r.assemblyId === x.id; });
+    }),
     analyses: redact ? [] : loadAnalyses(), issues: loadIssues() };
 }
 
@@ -187,6 +226,12 @@ function importObj(obj){
   var rn = 0;
   (Array.isArray(obj.records) ? obj.records : []).forEach(function(r){
     if(ingest(r) === true) rn++;
+  });
+  (Array.isArray(obj.assemblySnapshots) ? obj.assemblySnapshots : []).forEach(function(x){
+    if(x && typeof x.id === "string" && x.snapshot && typeof x.snapshot === "object"){
+      var s = x.snapshot;
+      if(s.id === x.id) storeAssembly(s);
+    }
   });
   var inN = importIssues(Array.isArray(obj.issues) ? obj.issues : []);
   /* F-L3: analyses 逐份校验（对象 / ts 钳 now / scope、text 限类型与长度），
@@ -559,7 +604,7 @@ return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: ge
   openIssues: openIssues, addIssues: addIssues, parseIssues: parseIssues,
   parseVerdicts: parseVerdicts, applyVerdicts: applyVerdicts,
   getLastReview: function(){ return lastReview; },
-  importObj: importObj, diagHint: diagHint,
+  importObj: importObj, diagHint: diagHint, getAssembly: getAssembly,
   directives: directives, directiveBlock: directiveBlock,
   injectEnabled: injectEnabled, setInjectEnabled: setInjectEnabled,
   MAX_N: MAX_N, MAX_CHARS: MAX_CHARS };
