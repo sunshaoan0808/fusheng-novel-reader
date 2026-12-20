@@ -106,6 +106,24 @@ function estTokens(s){
   var rest = Math.max(0, s.length - zh - en * 4);
   return Math.ceil(zh * 1.6 + en * 1.3 + rest * 0.5);
 }
+function clipTokens(text, maxTokens, suffixes){
+  text = String(text || "");
+  maxTokens = Math.max(0, +maxTokens || 0);
+  if(estTokens(text) <= maxTokens) return text;
+  var suffix = "", body = text;
+  (suffixes || []).forEach(function(s){
+    if(s && body.indexOf(s) >= 0){ suffix += (suffix ? "\n" : "") + s; body = body.split(s).join(""); }
+  });
+  var marker = "\n…（预算裁剪）…";
+  var lo = 0, hi = body.length;
+  while(lo < hi){
+    var mid = Math.ceil((lo + hi) / 2);
+    if(estTokens(body.slice(0, mid) + marker + (suffix ? "\n" + suffix : "")) <= maxTokens) lo = mid;
+    else hi = mid - 1;
+  }
+  var out = body.slice(0, lo) + (lo < body.length ? marker : "") + (suffix ? "\n" + suffix : "");
+  return estTokens(out) <= maxTokens ? out : "";
+}
 
 /* ST 宏替换: {{char}}->角色名, {{user}}->玩家名(无则"你"); 大小写/空格容忍, 全局替换 */
 function subMacros(text, charName, userName){
@@ -902,20 +920,33 @@ function buildMessages(card, ctx, budget){
   perm.sort(function(a, b){ return a.pri - b.pri; });
   var segments = [];
   var sysParts = [], used = 0, dropped = [], segTokens = {};
+  var __hardReserve = 0;
+  if(memSeg && !blueprint().memory) __hardReserve += estTokens("【长期记忆】\n" + MEM_CONSTRAINT);
+  if(ctx.epistemicText) __hardReserve += estTokens(String(ctx.epistemicText));
+  if(rel && !blueprint().relations) __hardReserve += estTokens("【人物关系】\n" + REL_CONSTRAINT);
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
     var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
-    if(used + t > avail){
+    var chosenText = sg.text;
+    var sgAvail = sg.kind === "core" ? Math.max(0, avail - used - __hardReserve) : Math.max(0, avail - used);
+    if((sg.kind === "core" && t > sgAvail) ||
+       (used + t > avail && (sg.kind === "memory" || sg.kind === "relations"))){
+      var hardSuffix = sg.kind === "memory" ? [MEM_CONSTRAINT, ctx.epistemicText || ""]
+        : (sg.kind === "relations" ? [REL_CONSTRAINT] : []);
+      chosenText = clipTokens(sg.text, sg.kind === "core" ? sgAvail : Math.max(0, avail - used), hardSuffix);
+      t = estTokens(chosenText);
+    }
+    if(!chosenText || used + t > avail){
       dropped.push(sg.kind);
-      segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
+      segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: estTokens(sg.text),
         text: sg.text, included: false, reason: "over-budget", merged: true});
       continue;
     }
-    sysParts.push(sg.text);
+    sysParts.push(chosenText);
     used += t;
     segTokens[sg.kind] = t;  // P0-5: 各段 token 供 Prompt 诊断展示
     segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
-      text: sg.text, included: true, merged: true});
+      text: chosenText, included: true, merged: true});
   }
 
   var left = avail - used;
@@ -1143,17 +1174,26 @@ function buildMessages(card, ctx, budget){
         if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
       });
       var fixedCost = RP_PRESET.sysTokens({prompts: pList}, fixedParts);
+      var hardBlocks = [];
+      if(memSeg && !__bpOff("memory")) hardBlocks.push("【长期记忆】\n" + MEM_CONSTRAINT);
+      if(ctx.epistemicText) hardBlocks.push(String(ctx.epistemicText));
+      if(rel && !__bpOff("relations")) hardBlocks.push("【人物关系】\n" + REL_CONSTRAINT);
+      var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
       for(var pi = 0; pi < perm.length; pi++){
-        var pt = estTokens(perm[pi].text);
-        if(keptCost + pt <= appAvail){ kept.push(perm[pi].text); keptCost += pt; }
+        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+        var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        var clipped = clipTokens(ptxt, bodyAvail);
+        var pt = estTokens(clipped);
+        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
         else stDropped.push(perm[pi].kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
       });
-      parts.charDesc = kept.join("\n\n");
+      parts.charDesc = clipTokens(kept.join("\n\n") + (hardText ? "\n\n" + hardText : ""), appAvail,
+        [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
       stDropped.push("App 分段按优先级裁剪");
     }
     var pUsed = (typeof RP_PRESET.sysTokens === "function") ? RP_PRESET.sysTokens({prompts: pList}, parts) : 0;
@@ -1164,7 +1204,10 @@ function buildMessages(card, ctx, budget){
         if(!pList[qi].marker && pList[qi].role === "system"){ di = qi; break; }
       if(di < 0){
         if(!parts.charDesc) break;
-        parts.charDesc = parts.charDesc.slice(0, Math.max(0, parts.charDesc.length - 160));
+        var beforeClip = parts.charDesc;
+        parts.charDesc = clipTokens(beforeClip, Math.max(0, estTokens(beforeClip) - 160),
+          [MEM_CONSTRAINT, REL_CONSTRAINT, ctx.epistemicText || ""]);
+        if(parts.charDesc === beforeClip) break;
         stDropped.push("角色段超预算截短");
         pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
         continue;
@@ -1281,13 +1324,20 @@ function buildMessages(card, ctx, budget){
   /* 本轮增补指令(掷骰判定等, 调用方按本轮消息生成): 与玩家行动铁律同位压尾,
    * 经典与 ST 两条组装路径都生效; 穿越路径有自己的同名机制, 不走这里。 */
   var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
+  var _tailLeft = Math.max(0, avail - used - hUsed);
   if(ctx.extraPrompt){
-    messages.push({role: "system", content: String(ctx.extraPrompt)});
-    segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
-      tokens: estTokens(String(ctx.extraPrompt)), text: String(ctx.extraPrompt),
-      included: true, messageIndex: messages.length - 1});
-    post += "\n\n" + String(ctx.extraPrompt);
-    _pvTail += "\n\n" + String(ctx.extraPrompt);
+    var _extraText = clipTokens(String(ctx.extraPrompt), _tailLeft);
+    var _extraTokens = estTokens(_extraText);
+    if(_extraText){
+      messages.push({role: "system", content: _extraText});
+      segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+        tokens: _extraTokens, text: _extraText, included: true, messageIndex: messages.length - 1});
+      used += _extraTokens; _tailLeft -= _extraTokens;
+      post += "\n\n" + _extraText;
+      _pvTail += "\n\n" + _extraText;
+    }else segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+      tokens: estTokens(String(ctx.extraPrompt)), text: String(ctx.extraPrompt), included: false,
+      reason: "over-budget", merged: true});
   }
 
   /* 飞轮纠偏回注（2026-12-02）：诊断台账未闭环问题的纠正指令，与本轮增补同位压尾；
@@ -1295,10 +1345,16 @@ function buildMessages(card, ctx, budget){
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
     if(_dirBlk){
-      messages.push({role: "system", content: _dirBlk});
-      segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
-        tokens: estTokens(_dirBlk), text: _dirBlk, included: true, messageIndex: messages.length - 1});
-      post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk;
+      var _dirText = clipTokens(_dirBlk, _tailLeft);
+      var _dirTokens = estTokens(_dirText);
+      if(_dirText){
+        messages.push({role: "system", content: _dirText});
+        segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+          tokens: _dirTokens, text: _dirText, included: true, messageIndex: messages.length - 1});
+        used += _dirTokens; _tailLeft -= _dirTokens;
+        post += "\n\n" + _dirText; _pvTail += "\n\n" + _dirText;
+      }else segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+        tokens: estTokens(_dirBlk), text: _dirBlk, included: false, reason: "over-budget", merged: true});
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
@@ -1387,7 +1443,7 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
-  estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
+  estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
