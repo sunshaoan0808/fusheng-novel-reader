@@ -28766,8 +28766,18 @@ function hasPlayerAction(text){
   return PLAYER_ACTION_RE.test(nar);
 }
 /* 预写分幕开场若以第二人称代写某个原著角色，改成第三人称场景背景 + 旅人处境 */
+function stripSceneMeta(t){
+  var s = String(t || "");
+  s = s.replace(/<scene_notes>[\s\S]*?(?:<\/scene_notes>|\n\s*\n|$)/gi, "");
+  s = s.replace(/<\/?scene_notes>/gi, "");
+  /* 开场只要正文：剥掉模型照抄协议输出的隐藏块/注释（plbranch/plknow/plact） */
+  s = s.replace(/<!--[\s\S]*?-->/g, "");
+  s = s.replace(/<pl(?:branch|know|act)>[\s\S]*?<\/pl(?:branch|know|act)>/gi, "");
+  s = s.replace(/^\s*(?:>\s*)?\[quick\][^\n]*\n?/gm, "");
+  return s.replace(/^\s+/, "").replace(/\s+$/, "");
+}
 function sanitizePlotlineOpening(trav, op, brief){
-  var raw = String((op && op.text) || "");
+  var raw = stripSceneMeta((op && op.text) || "");
   if(!raw) return raw;
   if(!hasPlayerAction(raw)) return raw;
   var actor = "";
@@ -29135,10 +29145,14 @@ var bible = buildWorldBible(trav.worldKind, trav.worldId);
 var pls = plotlineStage(trav);
 /* 魂穿开场不经 LLM，也不消费“模型扮演角色卡”的 greeting：避免任何开场把玩家动作
  * 写成既成事实（真实复测曾把开场卡动作复演，并把夏文嘉误叫成“卡尔·艾伦”）。 */
-if(trav.mode === "soul") return soulOpening(trav, bible, pls);
+/* 魂穿默认 zérò LLM 的既有安全开场；但剧本包从摘要生成的 fromSummary 只是裸梗概，
+ * 有模型时改走下面的开场生成器（带魂穿视角硬边界），失败/无 key 再回退 soulOpening。 */
+if(trav.mode === "soul" && (!(pls && pls.opening && pls.opening.fromSummary) || !cfg || !cfg.key)) return soulOpening(trav, bible, pls);
 /* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02)
  * PL-2: 预写开场若以第二人称代写原著角色，改写成第三人称场景背景 + 旅人处境 */
-if(pls && pls.opening && !(pls.opening.fallbackOnly && cfg && cfg.key)){
+/* 内置书的手写开场优先（零 LLM）；剧本包由蒸馏摘要生成的 fromSummary 只是
+ * 离线兜底，不是最终开场白——有模型时仍交给开场白生成器写，失败才回退摘要。 */
+if(pls && pls.opening && !pls.opening.fromSummary && !(pls.opening.fallbackOnly && cfg && cfg.key)){
 var op = pls.opening;
 var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
 return sanitizePlotlineOpening(trav, op, pls.brief) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
@@ -29158,7 +29172,7 @@ String(bible.bg).slice(0, 400) + "\n玩家身份：" + identityOneLiner(trav) + 
   ? "写一段 150 字内的开场：环境氛围 + 其他人物的反应 + 一个钩子；不写玩家的动作与内心，不用第二人称替玩家代演。"
   : "写一段 150 字内的开场：环境氛围 + 玩家此刻的处境（位置与所见所闻）+ 一个钩子。可用第二人称“你”指代玩家，但只限位置与感官，不写玩家动作、心理、台词或决定。") +
 "然后另起一行输出 <ws>{\"date\":\"…\",\"loc\":\"…\",\"progress\":\"…\"}</ws> 给出初始时间地点。" +
-"只输出开场正文和 ws 块，不要解释。";
+"只输出开场正文和 ws 块，不要解释；不要输出 <scene_notes>、<now>、<character> 等任何元信息标签或小标题，直接写场景正文。";
 var scfg = {base: cfg.base, key: cfg.key, model: cfg.model};
 /* 开场与正聊同一套 prompt 组装：带当前 ST 预设（用户破甲/风格条目）与穿越世界状态/规则。
  * 未传预算时回退 resolveStPreset()，与 send/sendTraverse 同口径；开场指令放进 history，
@@ -29180,7 +29194,7 @@ if(!hasInstr) msgs.push({role: "user", content: prompt});
 }else{
 msgs = [{role: "user", content: prompt}];
 }
-var t = await callChat(scfg, msgs, 0.9);
+var t = stripSceneMeta(await callChat(scfg, msgs, 0.9));
 if(t && t.trim()){
   var cleanOp = parseWsBlock(t).clean || t;
   if(hasPlayerAction(cleanOp)){
@@ -29189,7 +29203,7 @@ if(t && t.trim()){
         {role: "assistant", content: t},
         {role: "user", content: "（刚才的开场替玩家行动/说话/做决定了。请重写：只写环境、他人言行与玩家所处处境；绝不描写玩家动作、表情、心理、决定或台词；不替玩家执行打算或消费；不凭空给玩家物品钱财；仍输出开场正文与 <ws>。）"}
       ]);
-      var t2 = await callChat(scfg, retryMsgs, 0.9);
+      var t2 = stripSceneMeta(await callChat(scfg, retryMsgs, 0.9));
       if(t2 && t2.trim() && !hasPlayerAction(parseWsBlock(t2).clean || t2)) return t2.trim();
     }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
     return offlineOpening(trav);
