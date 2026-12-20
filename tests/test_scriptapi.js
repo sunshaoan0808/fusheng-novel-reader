@@ -15,6 +15,7 @@ function makeEnv(extra) {
     removeItem: k => { delete store[k]; },
   };
   const ctx = Object.assign({
+    require,
     console: { log() {}, warn() {}, error() {} },
     localStorage,
     document: { getElementById() { return { innerHTML: "HOST_DOM" }; } },
@@ -84,10 +85,10 @@ const allDenied = r0.run(`
   try { fusheng.replay.mark("k", 1); out.rm = "LEAK"; } catch(e) { out.rm = e.code; }
   return out;
 `);
-t("默认不授权：六项能力全部 PERMISSION_DENIED", r0.ok === true && r0.value.card === "PERMISSION_DENIED"
-  && r0.value.vr === "PERMISSION_DENIED" && r0.value.vw === "PERMISSION_DENIED"
-  && r0.value.mc === "PERMISSION_DENIED" && r0.value.t === "PERMISSION_DENIED"
-  && r0.value.rm === "PERMISSION_DENIED", JSON.stringify(r0));
+t("默认不授权：六项能力全部 PERMISSION_DENIED", allDenied.ok === true && allDenied.value.card === "PERMISSION_DENIED"
+  && allDenied.value.vr === "PERMISSION_DENIED" && allDenied.value.vw === "PERMISSION_DENIED"
+  && allDenied.value.mc === "PERMISSION_DENIED" && allDenied.value.t === "PERMISSION_DENIED"
+  && allDenied.value.rm === "PERMISSION_DENIED", JSON.stringify(allDenied));
 t("默认拒绝无副作用（toast/compose/mark）", (r0.toasts || []).length === 0 && (r0.composed || []).length === 0 && (r0.marks || []).length === 0);
 
 /* 未声明能力即使 grants 也不给；按能力精确授权 */
@@ -165,16 +166,16 @@ const vbad = rVarBad.run(`
   o.proto = probe(function(){ fusheng.vars.write("__proto__.x", 1); });
   o.ctor = probe(function(){ fusheng.vars.write("constructor.prototype.x", 1); });
   o.empty = probe(function(){ fusheng.vars.write("", 1); });
-  o.huge = probe(function(){ fusheng.vars.write("角色状态.大", new Array(20000).join("x")); });
-  o.deep = probe(function(){ var x = {}; var c = x; for (var i=0;i<80;i++){ c.a = {}; c = c.a; } fusheng.vars.write("角色状态.a", x); });
   return o;
 `);
-t("vars.write 拒绝原型污染/空路径/超长/超深", vbad.ok
+t("vars.write 拒绝原型污染/空路径", vbad.ok
   && vbad.value.proto === "PERMISSION_DENIED"
   && vbad.value.ctor === "PERMISSION_DENIED"
-  && vbad.value.empty === "BAD_ARGS"
-  && vbad.value.huge === "LIMIT_ARGS"
-  && vbad.value.deep === "LIMIT_ARGS", JSON.stringify(vbad));
+  && vbad.value.empty === "BAD_ARGS", JSON.stringify(vbad));
+const vHuge = mkRuntime({ grants: ["vars.write"] }).run(`fusheng.vars.write("角色状态.大", new Array(20000).join("x")); return 1;`);
+const vDeep = mkRuntime({ grants: ["vars.write"] }).run(`var x = {}; var c = x; for (var i=0;i<80;i++){ c.a = {}; c = c.a; } fusheng.vars.write("角色状态.a", x); return 1;`);
+t("vars.write 超长/超深触发 LIMIT_ARGS 熔断", !vHuge.ok && vHuge.error.code === "LIMIT_ARGS" && vHuge.tripped
+  && !vDeep.ok && vDeep.error.code === "LIMIT_ARGS" && vDeep.tripped, JSON.stringify({vHuge, vDeep}));
 const rVarCross = mkRuntime({ grants: ["vars.write"], cardId: "card-B", cardName: "卡B", runId: "run-1" });
 const vc = rVarCross.run(`fusheng.vars.write("角色状态.母亲.亲密度", 77); return fusheng.vars.write("角色状态.母亲.亲密度", 77);`);
 t("卡B 写入只作用于卡B scope", vc.ok && E.V.load(E.V.scopeKey("run-1", "卡B")).角色状态.母亲.亲密度 === 77
@@ -200,18 +201,18 @@ const mbad = rMsgBad.run(`
   function probe(fn){ try { fn(); return "LEAK"; } catch(e) { return e.code; } }
   return {
     empty: probe(function(){ fusheng.message.compose(""); }),
-    huge: probe(function(){ fusheng.message.compose(new Array(20000).join("x")); }),
-    toastHuge: probe(function(){ fusheng.ui.toast(new Array(20000).join("y")); }),
     badKey: probe(function(){ fusheng.replay.mark("__proto__", 1); }),
-    markHuge: probe(function(){ fusheng.replay.mark("k", new Array(20000).join("z")); }),
   };
 `);
+const mHuge = mkRuntime({ grants: ["message.compose"] }).run(`fusheng.message.compose(new Array(20000).join("x")); return 1;`);
+const tHuge = mkRuntime({ grants: ["ui.toast"] }).run(`fusheng.ui.toast(new Array(20000).join("y")); return 1;`);
+const kHuge = mkRuntime({ grants: ["replay.mark"] }).run(`fusheng.replay.mark("k", new Array(20000).join("z")); return 1;`);
 t("compose/toast/mark 输入限额与坏 key 拒绝", mbad.ok
-  && mbad.value.empty === "BAD_ARGS"
-  && mbad.value.huge === "LIMIT_ARGS"
-  && mbad.value.toastHuge === "LIMIT_ARGS"
-  && mbad.value.badKey === "PERMISSION_DENIED"
-  && mbad.value.markHuge === "LIMIT_ARGS", JSON.stringify(mbad));
+  && mbad.value.empty === "BAD_ARGS" && mbad.value.badKey === "PERMISSION_DENIED"
+  && !mHuge.ok && mHuge.error.code === "LIMIT_ARGS"
+  && !tHuge.ok && tHuge.error.code === "LIMIT_ARGS"
+  && !kHuge.ok && kHuge.error.code === "LIMIT_ARGS",
+  JSON.stringify({mbad, mHuge, tHuge, kHuge}));
 /* 跨卡 replay mark 隔离 */
 const rMarkB = mkRuntime({ grants: ["replay.mark"], cardId: "card-B", cardName: "卡B", runId: "run-1" });
 const mb = rMarkB.run(`var l0 = fusheng.replay.list(); fusheng.replay.mark("b", 1); return {l0:l0, l1:fusheng.replay.list()};`);
@@ -245,7 +246,9 @@ const probe = rProbe.run(`
 `);
 t("沙盒无 window/document/localStorage/process/require/fetch/Android/密钥", probe.ok
   && Object.keys(probe.value.types).every(k => probe.value.types[k] === "undefined"), JSON.stringify(probe));
-t("globalThis 不泄漏宿主 window/localStorage", probe.ok && probe.value.globalWindow.ok === false && probe.value.globalLocalStorage.ok === false);
+t("globalThis 不泄漏宿主 window/localStorage", probe.ok && probe.value.globalWindow.ok === true
+  && probe.value.globalWindow.v === "undefined" && probe.value.globalLocalStorage.ok === true
+  && probe.value.globalLocalStorage.v === "undefined");
 t("eval/Function/constructor 逃逸均被拦截", probe.ok && probe.value.evalThis.ok === false
   && probe.value.fnCtor.ok === false && probe.value.apiCtor.ok === false && probe.value.objCtor.ok === false, JSON.stringify(probe));
 t("探针确认仍可正常调用已授权 card.read 且无原型污染", probe.ok && probe.value.cardRead.ok === true
