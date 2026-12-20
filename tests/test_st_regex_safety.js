@@ -105,7 +105,7 @@ const t = (n, ok) => { if (ok) pass++; else { fail++; console.log("FAIL:", n); }
   const msP = Date.now() - t0;
   t("applyPrompt 恶意正则不改原文且毫秒级返回 (" + msP + "ms)", p[0].content === text && msP < 200);
   const good = run(ctx, 'RP_ST_REGEX.applyDisplay("hello 世界","assistant",[{scriptName:"ok",findRegex:"/世界/g",replaceString:"world",placement:[2],markdownOnly:true,disabled:false}],{depth:0})');
-  t("正常正则仍生效", good.blocks.length === 1 && good.blocks[0] === "hello world");
+  t("正常正则仍生效", good.blocks.length === 1 && good.blocks[0] === "world" && good.text === "hello @@STREG0@@");
   /* 真实 ST 样本不得误杀 */
   const ny = JSON.parse(fs.readFileSync("tests/fixtures/regex-ny-options.json", "utf8"));
   ctx.__ny = [{ scriptName: "ny", findRegex: ny.findRegex, replaceString: ny.replaceString,
