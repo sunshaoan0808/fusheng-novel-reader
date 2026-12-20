@@ -286,6 +286,45 @@ function parseCardJson(text){
   throw new Error("JSON 里没有角色卡字段");
 }
 
+/* sapiA: 输入格式与规范化层接入。优先委托 RP_CARDFORMAT（V1/V2/V3/PNG/CHARX + 统一报告）；
+ * 独立加载（旧测试只加载 cardimport.js）时保留最小 JSON/PNG 兜底，不改变旧 normalizeTavern。 */
+function _cfEmptyReport(){
+  return {version: 2, status: "converted", entries: [],
+    counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}};
+}
+function parseCardInput(input, opts){
+  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
+    return RP_CARDFORMAT.parseCardInput(input, opts);
+  }
+  var report = _cfEmptyReport();
+  try{
+    var o;
+    if(typeof input === "string") o = JSON.parse(input.trim().replace(/^\uFEFF/, ""));
+    else if(input && typeof input === "object" && Object.prototype.toString.call(input) === "[object Object]") o = input;
+    else if(input && (ArrayBuffer.isView(input) || Object.prototype.toString.call(input) === "[object ArrayBuffer]")){
+      var bytes = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
+      o = JSON.parse(extractChara(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
+    } else throw new Error("不支持的输入类型");
+    var wrapped = !!(o && o.data && typeof o.data === "object");
+    var data = wrapped ? o.data : o;
+    var spec = wrapped && o.spec ? String(o.spec) : "";
+    var fmt = spec === "chara_card_v3" ? "v3" : (wrapped ? "v2" : "v1");
+    if(wrapped && spec) data.spec = o.spec;
+    return {ok: true, format: fmt, version: {detected: fmt}, data: data, report: report};
+  }catch(e){
+    report.status = "rejected";
+    report.entries.push({status: "rejected", path: "input", source: "json", reason: "解析失败: " + (e && e.message || e)});
+    report.counts.rejected = 1;
+    return {ok: false, format: "unknown", version: {detected: "unknown"}, data: null, report: report};
+  }
+}
+function normalizeCardInput(input, opts){
+  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.normalizeCardInput === "function"){
+    return RP_CARDFORMAT.normalizeCardInput(input, opts);
+  }
+  return parseCardInput(input, opts);
+}
+
 /* 从 mes_example 提取 {{char}}: 台词行 (短引用, 供【说话方式】用) */
 function exampleLines(mesExample, charName){
   var out = [];
@@ -728,6 +767,7 @@ function extractTavernStructure(worldbook){
 
 function normalizeTavern(d){
   d = d || {};
+  var inputReport = (d && d.__cardformatReport) || (d && d.inputReport) || null;
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
@@ -879,6 +919,7 @@ function normalizeTavern(d){
     tavernStructure: tavernStructure,
     vars: vars,
     conversionReport: conversionReport,
+    inputReport: inputReport,
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
@@ -1146,6 +1187,7 @@ function fromVisionChar(ch){
 
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
+  parseCardInput: parseCardInput, normalizeCardInput: normalizeCardInput,
   normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, extractCardVars: extractCardVars, extractMvuRuntime: extractMvuRuntime, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
   sanitizeRegexScripts: sanitizeCardRegexScripts, conversionReportText: conversionReportText,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
@@ -1157,3 +1199,4 @@ return {
   fromFile: fromFile,
 };
 })();
+if(typeof globalThis !== "undefined") globalThis.RP_CARDIMPORT = RP_CARDIMPORT;
