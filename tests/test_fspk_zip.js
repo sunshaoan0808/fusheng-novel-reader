@@ -75,7 +75,17 @@ function loadBrowserZip(overrides){
     const trailing = new Uint8Array(bigComp.length + 5);
     trailing.set(bigComp);
     trailing.set([0xde, 0xad, 0xbe, 0xef, 0x00], bigComp.length);
-    await expectErr("浏览器路径尾部脏字节报 FspkZipError(E_INFLATE)", () => BZ.defaultInflateRaw(trailing, bigRaw.length), "E_INFLATE");
+    /* 完整流之后的尾部脏字节是否报错由宿主 DecompressionStream 决定：Node 20 容忍，
+     * Node 24 报错（CI 用 Node 20，本机常用新版）。两种都算通过：报错必须是 E_INFLATE；
+     * 被容忍时解出的内容必须与原文逐字节一致（脏字节不得进入输出）。 */
+    try {
+      const out = await BZ.defaultInflateRaw(trailing, bigRaw.length);
+      eq("浏览器路径尾部脏字节被宿主容忍时，输出与原文一致",
+        out.length === bigRaw.length && Buffer.compare(Buffer.from(out), Buffer.from(bigRaw)) === 0, true);
+    } catch(e) {
+      if(!!e && e.name === "FspkZipError" && e.code === "E_INFLATE") pass++;
+      else { fail++; console.error("FAIL: 浏览器路径尾部脏字节应报 FspkZipError(E_INFLATE)\n  got:", e && e.name, e && e.code, e && e.message); }
+    }
   }
 
   /* 1c. streamAll：写端/close 失败不得静默吞掉；cancel 拒绝不得触发 unhandledRejection 且调用 w.abort */

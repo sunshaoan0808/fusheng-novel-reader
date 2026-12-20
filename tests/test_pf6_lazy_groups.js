@@ -29,10 +29,12 @@ const LAZY_ALL = [...STUDYUI, ...FSPK, ...BACKUP, ...ASSISTANT];
 for (const f of LAZY_ALL) t("index 不静态引入 " + f, !srcs.includes(f));
 t("index 不静态引入 rp/study.js（随 studyui 组，有学习数据 idle 预热）", !srcs.includes("rp/study.js"));
 t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
-/* 门禁资源数 189 = script 180 + 非 script 9（css/字体等）；2026-12-17 主线新增
+/* 门禁资源数 190 = script 181 + 非 script 9（css/字体等）；2026-12-17 主线新增
  * rp/epistemic.js、js/app_stream_ui.js、js/app_empty_states.js、js/app_settings_fold.js
- * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。 */
-t("静态 script 数 <= 180（资源数门禁 189 的静态口径）", srcs.length <= 180);
+ * 后静态上限随资源门禁从 176 调到 180（不新增懒加载契约）。
+ * 2026-12-20 合并 feat/sapiA 新增 rp/cardformat.js（V1/V2/V3/PNG/CHARX 输入转换层），
+ * cardimport 的两个委托点是同步调用，改懒加载要把导入入口整体异步化，暂不新增契约，上限调到 181。 */
+t("静态 script 数 <= 181（资源数门禁 190 的静态口径）", srcs.length <= 181);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

@@ -1388,14 +1388,17 @@ const mode = (typeof sub === "string" && sub) ? sub : "overview";
 if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
 const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
 __backAction = ()=>promptDiag();
-titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + (titles[mode] || mode);
+/* mode 已在上面的白名单里；body 由各诊断视图函数内部拼好并转义，单独赋值 */
+titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + esc(titles[mode]);
 subEl.textContent = CHAT.name || "";
 let body = "";
 if(mode === "segments") body = promptDiagSegments(asm);
 else if(mode === "worldbook") body = promptDiagWorldbook(asm);
 else if(mode === "memory") body = promptDiagMemory(asm);
 else body = promptDiagHistory(asm);
-view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>` + body + `<div style="height:40px"></div>`;
+view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>`;
+view.innerHTML += body;
+view.innerHTML += `<div style="height:40px"></div>`;
 window.scrollTo(0,0);
 return;
 }
