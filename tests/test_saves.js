@@ -46,7 +46,7 @@ const ctx = {
   chatHistKey: ()=>"nd_chat_r1_阿绫",
   getHist: (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [],
   saveHist: (k, h)=>{ histDB[k] = JSON.parse(JSON.stringify(h)); },
-  RP_MEM: {get: ()=>"MEMSTATE", save: ()=>{}},
+  RP_MEM: {get: ()=>"MEMSTATE", save: ()=>{}, clear: ()=>{}},
   RP_WIRING: {favorOf: ()=>0, setFavor: ()=>{}},
   getPlot: ()=>null,
   savePlot: (p)=>{ savedPlot = p; },
@@ -68,7 +68,7 @@ vm.createContext(ctx);
 for(const f of ["saveMemCtx","cloneSnap","currentMemSnap","currentTravSnap","currentSingleSnap","restoreSingleSnap","restoreSaveMemory","restoreSaveTrav",
   "wlHas","lsTextRaw","lsParseRaw","lsWriteRaw","wlSlotRead","currentWorldlineSnap","restoreWorldlineSnap",
   "wlSnippet","wlWho","wlMsgBrief","wlKeyMems","worldlineDiff","worldlineCardHtml",
-  "savesKey","savesStoreGet","savesStoreSet","getSaves","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot"])
+  "savesKey","savesStoreGet","savesStoreSet","getSaves","savesListBroken","savesBrokenRefuse","nextSaveId","savesPrune","getBranchSrc","setBranchSrc","newSaveSlot","loadSaveSlot","delSaveSlot","renameSaveSlot","newChatSameRole"])
   vm.runInContext(extract(src, f), ctx);
 // window.X 赋值需要挂到 ctx.window
 ctx.window = ctx;
@@ -286,6 +286,334 @@ ctx.getHist = ()=>ctx.__curH;
 await E("worldlineCompare(999999)");
 ctx.getHist = (k)=> histDB[k] ? JSON.parse(JSON.stringify(histDB[k])) : [];
 t("worldlineCompare 打开对比卡", alerts.some(x=>x.indexOf("世界线对比") >= 0 && x.indexOf("分叉点") >= 0));
+
+/* ===== 打磨#1: savesStoreSet 吞写错 → P2-14 失败提示全是死代码 =====
+ * 旧代码: localStorage.setItem 抛错被 savesStoreSet 内部 catch 吞掉,
+ * rename/del/newSaveSlot 外层的 quota 分支永远走不到, 用户以为存了其实没存;
+ * app_character.chatWithOpening 还依赖它抛错来"备份失败=中止", 被吞后直接清史。 */
+ctx.isQuotaErr = (e)=> !!(e && /quota|denied/.test(String((e && e.message) || e)));
+ctx.rpToastOnce = (msg)=>toasts.push("[once]" + msg);
+E(`saveHist("${K}", [{role:"user",content:"写失败样本"}])`);
+store["nd_saves_" + K] = JSON.stringify([{id: 41001, name: "写失败样本", ts: 41001, parentId: null,
+  history: [{role:"user",content:"x"}], mem: null, plot: null}]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 41001});
+toasts.length = 0; alerts.length = 0;
+const bsBefore = store["nd_branchsrc"];
+denySaveWrites = true;
+ctx.uiPrompt = async ()=>"写失败新建";
+await E("newSaveSlot()");
+t("#1 新建存档写失败必须 uiMessage 提示", alerts.some(x=>x.indexOf("存档失败") >= 0));
+t("#1 新建存档写失败不更新分支源", (store["nd_branchsrc"] || "") === bsBefore);
+denySaveWrites = false;
+/* 重开 rename/del 的失败提示: 恢复一条存档并再次禁写 */
+store["nd_saves_" + K] = JSON.stringify([{id: 41002, name: "改名目标", ts: 41002, parentId: null,
+  history: [{role:"user",content:"y"}], mem: null, plot: null}]);
+toasts.length = 0;
+denySaveWrites = true;
+ctx.uiPrompt = async ()=>"改名应失败";
+await E("renameSaveSlot(41002)");
+t("#1 改名写失败必须提示(旧: 静默假成功)", toasts.some(x=>x.indexOf("存档名未保存") >= 0 || x.indexOf("存档名保存失败") >= 0));
+alerts.length = 0; toasts.length = 0;
+await E("delSaveSlot(41002)");
+t("#1 删除写失败必须提示(旧: 静默假成功)", toasts.some(x=>x.indexOf("存档未删除") >= 0 || x.indexOf("存档删除失败") >= 0));
+t("#1 删除写失败后存档仍在", (JSON.parse(store["nd_saves_" + K] || "[]")).some(x=>x.id === 41002));
+denySaveWrites = false;
+/* 恢复正常后 rename 成功且不弹错 */
+toasts.length = 0; alerts.length = 0;
+await E("renameSaveSlot(41002)");
+t("#1 写通后改名成功且不误报", (JSON.parse(store["nd_saves_" + K])).find(x=>x.id === 41002).name === "改名应失败" && alerts.length === 0 && !toasts.some(x=>x.indexOf("未保存") >= 0));
+
+/* 语义约定: LS 写失败必须抛出, 且不得把未落盘的值写进 RP_STORE 镜像缓存
+ * (否则 savesStoreGet 读到幻影新值, 读回校验形同虚设) */
+t("#1 LS写失败招出且不污染镜像缓存", (function(){
+  let threw = false, cacheTouched = false;
+  ctx.RP_STORE = { getSync: ()=>null, cacheSet: ()=>{ cacheTouched = true; }, syncBig: ()=>{ cacheTouched = true; } };
+  denySaveWrites = true;
+  try{ E('savesStoreSet("nd_saves_mirror_test", "v")'); }catch(e){ threw = true; }
+  denySaveWrites = false;
+  delete ctx.RP_STORE;
+  return threw && !cacheTouched;
+})());
+
+/* ===== 打磨#2: loadSaveSlot 读档前备份 id 无碰撞检查 =====
+ * newSaveSlot/rewindMsg 都有 while 递增防同 id，但 loadSaveSlot 的 snapshotId
+ * 与 newChatSameRole 的 slot.id 直接 Date.now()。同 id 后果: delSaveSlot 的
+ * filter(x.id!=id) 一删俩（误删用户存档），saveTree byId 互遮、find 拿错档。 */
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 42001, name: "撞id占位", ts: 42001, parentId: null, history: [{role:"user",content:"占位"}], mem: null, plot: null},
+  {id: 42002, name: "要加载的", ts: 42002, parentId: null, history: [{role:"user",content:"加载我"}], mem: null, plot: null}
+]);
+E(`saveHist("${K}", [{role:"user",content:"当前进度"}])`);
+E("Date.now = ()=>42001");
+confirmHook = ()=>true;
+await E("loadSaveSlot(42002)");
+confirmHook = null;
+const ids2 = E("getSaves()").map(x=>String(x.id));
+t("#2 读档前自动备份 id 不与既有存档碰撞(旧: 同id副本)", new Set(ids2).size === ids2.length);
+t("#2 加载内容正确", E(`getHist("${K}")`)[0].content === "加载我");
+/* 护栏: id 唯一后, 按 id 删除不误伤其它存档 */
+await E("delSaveSlot(42001)");
+t("#2 按 id 删除不误伤同序列其它存档", E("getSaves()").length === 2 && E("getSaves()").every(x=>String(x.id)!=="42001"));
+E("var __now2 = 1000000; Date.now = ()=>__now2 += 1000;");
+
+/* ===== 打磨#3: B7 裁剪不得误删被加载的档/当前分支源 =====
+ * 旧代码 savesPrune 只保护 keepId(新档),注释声称"当前分支源由 setBranchSrc
+ * 另行保护"却从未实现:读档时备份 push 后裁最旧,被加载的档(常是最旧一条)
+ * 直接从故事树消失;新建存档同理把正踩的分支源裁掉→新档 parentId 悬空。 */
+let __bmax = 999;
+const _pts = (x)=> (x && typeof x.ts === "number" && isFinite(x.ts)) ? x.ts : 0;
+ctx.RP_LIMITS = {
+  savesMax: ()=>__bmax,
+  /* 镜像 www/rp/limits.js pruneSaves 同口径:按(ts,id)从旧到新删,keepIds 豁免 */
+  pruneSaves: (arr, max, keepIds)=>{
+    const out = {pruned:0, removed:[], kept:arr.length};
+    const cap = (typeof max === "number" && max > 0) ? Math.floor(max) : __bmax;
+    if(arr.length <= cap) return out;
+    const keep = new Set((keepIds||[]).filter(x=>x!=null).map(String));
+    const order = arr.map((x,i)=>i).sort((a,b)=>(_pts(arr[a])-_pts(arr[b]))
+      || ((Number(arr[a] && arr[a].id)||0)-(Number(arr[b] && arr[b].id)||0)));
+    let total = arr.length; const drop = [];
+    for(const i of order){ if(total <= cap) break; const it = arr[i];
+      if(!it || keep.has(String(it.id))) continue; drop.push(i); total--; }
+    drop.sort((a,b)=>b-a).forEach(i=>{ out.removed.push(arr[i].id); arr.splice(i,1); });
+    out.pruned = out.removed.length; out.kept = arr.length;
+    return out;
+  }
+};
+__bmax = 3;
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 43001, name: "最旧要被加载", ts: 43001, parentId: null, history: [{role:"user",content:"加载我别消失"}], mem: null, plot: null},
+  {id: 43002, name: "中档", ts: 43002, parentId: null, history: [{role:"user",content:"b"}], mem: null, plot: null},
+  {id: 43003, name: "当前分支源", ts: 43003, parentId: null, history: [{role:"user",content:"c"}], mem: null, plot: null}
+]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 43003});
+E(`saveHist("${K}", [{role:"user",content:"当前进度要备份"}])`);
+confirmHook = ()=>true;
+await E("loadSaveSlot(43001)");
+confirmHook = null;
+const g3 = E("getSaves()");
+t("#3 被加载档不被备份裁剪误删(旧:最旧档直接消失)", g3.some(x=>String(x.id)==="43001"));
+t("#3 读档后分支源不悬空(目标档仍在列表)", String(E(`getBranchSrc()["${K}"]`))==="43001" && g3.some(x=>String(x.id)==="43001"));
+t("#3 裁剪仍守上限", g3.length <= 3);
+/* 分支源保护:满上限新建时,当前分支源(最旧档)不得被裁,新档 parentId 不悬空 */
+store["nd_saves_" + K] = JSON.stringify([
+  {id: 44001, name: "分支源最旧档", ts: 44001, parentId: null, history: [{role:"user",content:"p"}], mem: null, plot: null},
+  {id: 44002, name: "中档", ts: 44002, parentId: null, history: [{role:"user",content:"q"}], mem: null, plot: null},
+  {id: 44003, name: "最新档", ts: 44003, parentId: null, history: [{role:"user",content:"r"}], mem: null, plot: null}
+]);
+store["nd_branchsrc"] = JSON.stringify({[K]: 44001});
+ctx.uiPrompt = async ()=>"满上限新建";
+await E("newSaveSlot()");
+const g4 = E("getSaves()");
+t("#3 新建存档时当前分支源不被裁(旧:只保新档)", g4.some(x=>String(x.id)==="44001"));
+const nslot = g4[g4.length-1];
+t("#3 新档 parentId 指向仍存在的档", !!nslot && g4.some(x=>String(x.id)===String(nslot.parentId)));
+__bmax = 999;
+delete ctx.RP_LIMITS;
+
+/* ===== 打磨#4: renameSaveSlot 拿列表在弹窗之前,确认后用陈旧列表整体回写 =====
+ * 弹窗挂起期间并发写者(退后台自动备份/其它入口)新增或删除的档,会被旧列表
+ * 盖回:新增档消失,已删档复活。修法:确认后重读列表按 id 定位再写。 */
+store["nd_saves_" + K] = JSON.stringify([{id:45001, name:"待改名", ts:45001, parentId:null, history:[{role:"user",content:"m"}], mem:null, plot:null}]);
+ctx.uiPrompt = async ()=>{
+  const cur = JSON.parse(store["nd_saves_"+K]);
+  cur.push({id:45002, name:"弹窗期间写入的档", ts:45002, parentId:null, history:[], mem:null, plot:null});
+  store["nd_saves_"+K] = JSON.stringify(cur);
+  return "改好了";
+};
+await E("renameSaveSlot(45001)");
+let g5 = JSON.parse(store["nd_saves_"+K]);
+t("#4 改名不得盖掉弹窗期间新增的档(旧:陈旧列表回写吞掉)", g5.some(x=>String(x.id)==="45002"));
+t("#4 改名本身生效", (g5.find(x=>String(x.id)==="45001")||{}).name === "改好了");
+/* 目标在弹窗期间被删:旧代码会把已删档连同新名字复活 */
+store["nd_saves_" + K] = JSON.stringify([{id:46001, name:"无关档", ts:46001, parentId:null, history:[], mem:null, plot:null}]);
+ctx.uiPrompt = async ()=>{ store["nd_saves_"+K] = "[]"; return "复活尝试"; };
+toasts.length = 0;
+await E("renameSaveSlot(46001)");
+g5 = JSON.parse(store["nd_saves_"+K]);
+t("#4 目标已被并发删除时不复活旧档", g5.length === 0);
+t("#4 目标已删有提示", toasts.some(x=>x.indexOf("存档已不存在") >= 0));
+ctx.uiPrompt = async ()=>"测试存档";
+
+/* ===== 打磨#6: restoreSaveTrav 吞写失败仍报成功→半状态读档 =====
+ * 旧代码 try 包住蓝图+世界状态两步写,saveState 抛错被吞、返回 ok:true,
+ * loadSaveSlot 继续覆盖聊天记录:蓝图已回退而世界状态留在未来,用户被告知成功。 */
+const prWrites = [], wsWrites = [];
+let wsFail = false;
+ctx.RP_PLOTRUN = {
+  load: (id)=>({id: id, node: "未来节点"}),
+  save: (p)=>{ prWrites.push(JSON.stringify(p)); },
+  reset: ()=>{ prWrites.push("RESET"); },
+};
+ctx.RP_TRAVERSE = {
+  get: ()=>({plotrunId: "pr1"}),
+  getState: ()=>({day: 9, inv: "未来背包"}),
+  saveState: (id, st)=>{ if(wsFail) throw new Error("quota"); wsWrites.push(JSON.stringify(st)); },
+  defaultState: ()=>({day: 1}),
+};
+const travModeSave = {trav: {plotrunId: "pr1", plotrun: {id: "pr1", node: "存档节点"}, ws: {day: 2}}};
+const CHAT0 = {mode: ctx.CHAT.mode, runId: ctx.CHAT.runId, name: ctx.CHAT.name};
+ctx.CHAT.mode = "traverse"; ctx.CHAT.travId = "t1";
+prWrites.length = 0; wsWrites.length = 0; wsFail = false;
+let r6 = E("restoreSaveTrav(" + JSON.stringify(travModeSave) + ")");
+t("#6 两步都成功时 ok:true 且各写一次", r6.ok === true && prWrites.length === 1 && wsWrites.length === 1);
+prWrites.length = 0; wsWrites.length = 0; wsFail = true;
+r6 = E("restoreSaveTrav(" + JSON.stringify(travModeSave) + ")");
+t("#6 世界状态写失败必须报 ok:false(旧:吞错报成功)", r6.ok === false);
+t("#6 已写的蓝图必须按原值回滚", prWrites.length === 2 && JSON.parse(prWrites[1]).node === "未来节点");
+ctx.CHAT.mode = CHAT0.mode; ctx.CHAT.travId = undefined;
+delete ctx.RP_PLOTRUN; delete ctx.RP_TRAVERSE;
+
+/* ===== 打磨#7: 取消加载仍遗留「读档前自动备份」幽灵存档 =====
+ * 历史非空时备份先于确认弹窗写入(防确认期间进程被杀丢进度,既有测试
+ * snapshot written before confirmation 锁死该顺序)。但旧代码点「取消」直接
+ * return——备份永久留在列表:每取消一次多一条幽灵档,占 B7 上限把真实旧档
+ * 挤掉(数据丢失)、故事树被污染。修法:取消时撤销本次备份(best effort)。 */
+store["nd_saves_"+K] = JSON.stringify([
+  {id:47001,name:"真档A",ts:47001,parentId:null,history:[{role:"user",content:"a"}],mem:null,plot:null},
+  {id:47002,name:"真档B",ts:47002,parentId:null,history:[{role:"user",content:"b"}],mem:null,plot:null}]);
+store["nd_branchsrc"] = JSON.stringify({[K]:47002});
+E(`saveHist("${K}", [{role:"user",content:"当前进度"}])`);
+const histBefore7 = JSON.stringify(E(`getHist("${K}")`));
+confirmHook = ()=>false; /* 用户在加载确认点取消 */
+await E("loadSaveSlot(47001)");
+confirmHook = null;
+const g7 = E("getSaves()");
+t("#7 取消加载不留自动备份幽灵档(旧:多出一条)", g7.length === 2 && !g7.some(x=>String(x.name).indexOf("读档前自动备份") === 0));
+t("#7 取消加载聊天记录不动", JSON.stringify(E(`getHist("${K}")`)) === histBefore7);
+t("#7 取消加载分支源不改指向", String(E(`getBranchSrc()["${K}"]`)) === "47002");
+/* 护栏:确认加载时备份仍然保留(#2/#3 口径不回归) */
+store["nd_saves_"+K] = JSON.stringify([
+  {id:47101,name:"目标档",ts:47101,parentId:null,history:[{role:"user",content:"加载我"}],mem:null,plot:null},
+  {id:47102,name:"别的档",ts:47102,parentId:null,history:[{role:"user",content:"b"}],mem:null,plot:null}]);
+E(`saveHist("${K}", [{role:"user",content:"要备份的进度"}])`);
+confirmHook = ()=>true;
+await E("loadSaveSlot(47101)");
+confirmHook = null;
+const g7b = E("getSaves()");
+t("#7 确认加载仍保留自动备份(防矫枉过正)", g7b.length === 3 && !!g7b.find(x=>String(x.name).indexOf("读档前自动备份") === 0));
+
+/* ===== 打磨#8: RP_STORE 镜像坏值遮蔽 LS 有效列表 → getSaves 空判,任意写点全清存档 =====
+ * 存档大键走 warmCache 预热镜像;镜像里若是截断坏 JSON(getSync 返回非 null),
+ * savesStoreGet 不回退 LS,getSaves 的 catch 静默给 []。此后任何一次
+ * del/rename/newSaveSlot 都会把「[] 过滤/追加」整体写回 LS——用户全部存档被抹。 */
+const goodRaw8 = JSON.stringify([{id:48001,name:"LS有效档",ts:48001,parentId:null,
+  history:[{role:"user",content:"g"}],mem:null,plot:null}]);
+let mirrorSet8 = [];
+ctx.RP_STORE = { getSync: (k)=> k === "nd_saves_"+K ? "{\"broken\": [截断" : null,
+  cacheSet: (k,v)=>mirrorSet8.push([k,v]), syncBig: (k,v)=>mirrorSet8.push(["big",k,v]) };
+store["nd_saves_"+K] = goodRaw8;
+const g8a = E("getSaves()");
+t("#8 镜像坏值回退LS读到有效列表(旧:空数组)", g8a.length === 1 && g8a[0].id === 48001);
+t("#8 回退采纳后回写修复镜像", mirrorSet8.some(x=>x[0] === "nd_saves_"+K && String(x[1]).indexOf("LS有效档") >= 0));
+mirrorSet8.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(48999)"); /* 删不存在的 id: 旧代码 getSaves()=[] → 把「[]」写回 LS,全清 */
+confirmHook = null;
+let lsAfter8 = null;
+try{ lsAfter8 = JSON.parse(store["nd_saves_"+K]); }catch(e){ lsAfter8 = null; }
+t("#8 镜像损坏期间无关删除不抹掉LS有效存档(旧:写回空列表)", Array.isArray(lsAfter8) && lsAfter8.length === 1 && lsAfter8[0].id === 48001);
+/* 双层皆坏:解析不出任何有效列表时,拒绝整体回写而不是抹掉现场 */
+store["nd_saves_"+K] = "{\"LS也坏\"";
+toasts.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(1)");
+confirmHook = null;
+t("#8 双层皆坏时删除中止并明确提示(旧:静默写[]毁现场)",
+  store["nd_saves_"+K] === "{\"LS也坏\"" && toasts.some(x=>x.indexOf("损坏") >= 0 || x.indexOf("读取异常") >= 0));
+delete ctx.RP_STORE;
+
+/* ===== 打磨#10: LS 本无数据 + 镜像残坏值 → savesListBroken 误判,首档永远建不了的自锁死 =====
+ * 场景:首次建档时 LS 写失败(quota)但 RP_STORE.cacheSet 已落幻影坏值;或 LS 条目被
+ * 其它途径清理而镜像未过期。此时 LS 无任何可丢数据(键不存在/空串),列表是「还没建」
+ * 而不是「读不了」——旧 #8 闸把这种情况也拒写,用户永远无法新建第一条存档,
+ * 提示又指向「清理存储空间」的死胡同(现场根本没数据可护)。 */
+const brokenMirror10 = { getSync: (k)=> k === "nd_saves_"+K ? "{\"镜像残坏\"" : null,
+  cacheSet: ()=>{}, syncBig: ()=>{} };
+ctx.RP_STORE = brokenMirror10;
+delete store["nd_saves_"+K];
+toasts.length = 0;
+await E("newSaveSlot()");
+t("#10 LS无数据+镜像坏值时仍可建首档(旧:闸误判永远拒写)",
+  Array.isArray(JSON.parse(store["nd_saves_"+K] || "null")) &&
+  JSON.parse(store["nd_saves_"+K]).length === 1 &&
+  !toasts.some(x=>x.indexOf("读取异常") >= 0));
+/* LS 空串同样视为无数据 */
+delete store["nd_saves_"+K];
+store["nd_saves_"+K] = "";
+toasts.length = 0;
+await E("delSaveSlot(99999)"); /* 旧:拒写+异常提示;新:空列表无目标,确认后回写空不阻断 */
+t("#10 LS空串不触发损坏闸", !toasts.some(x=>x.indexOf("读取异常") >= 0));
+/* 负护栏:LS 有真数据(有效列表)时闸绝不误伤(#8 口径不回归) */
+store["nd_saves_"+K] = JSON.stringify([{id:49001,name:"有效",ts:49001,parentId:null,history:[],mem:null,plot:null}]);
+toasts.length = 0;
+confirmHook = ()=>true;
+await E("delSaveSlot(49001)");
+confirmHook = null;
+t("#10 LS有效+镜像坏:回退后正常删(闸不误伤)",
+  JSON.parse(store["nd_saves_"+K]).length === 0 && !toasts.some(x=>x.indexOf("读取异常") >= 0));
+delete ctx.RP_STORE;
+
+/* ===== 打磨#5: newChatSameRole 清记忆不清世界线五键——新开局带旧线情绪 =====
+ * 开新聊天清历史+清 RP_MEM,但情绪/认知图/世界模拟/羁绊簿/生活痕迹仍留在同一
+ * chatHistKey 下——新开场白配旧线情绪(分片④「串味」同源病,读档侧已修,开新聊侧漏)。
+ * 修法:备份落盘后用空快照清本线五槽(restoreWorldlineSnap 自带回滚);
+ * 清失败则撤销本次备份并中止,聊天记录/记忆原样。 */
+store["nd_saves_"+K] = "[]";
+delete store["nd_branchsrc"];
+E(`saveHist("${K}", [{role:"user",content:"旧线进度"}])`);
+setWl({mood:"旧线情绪"}, {entries:[{fact:"旧线认知"}]}, {day:7}, [{text:"旧线羁绊"}], {traces:{阿绫:"旧线痕迹"}});
+ctx.confirmCheck2 = async ()=>[false,false];
+toasts.length = 0; alerts.length = 0;
+await E("newChatSameRole()");
+let cur5 = readWl();
+t("#5 开新聊天清空本线世界线五键(旧:带旧线情绪开局)",
+  cur5.emo === null && cur5.epi === null && cur5.ws === null);
+t("#5 开新聊天只清本线槽,保留他线羁绊/痕迹",
+  cur5.bonds && cur5.bonds.r1 === undefined && cur5.bonds.other[0].a === "X"
+  && cur5.life && cur5.life[K] === undefined && cur5.life.other.traces.z === 1);
+t("#5 成功路径仍清历史并落自动备份(护栏)",
+  E(`getHist("${K}")`).length === 0 && E("getSaves()").some(x=>String(x.name).indexOf("自动备份") === 0));
+/* 五键重置中途写失败(羁绊键拒写):撤销本次备份、中止开新聊,聊天记录与五键原样 */
+store["nd_saves_"+K] = "[]";
+E(`saveHist("${K}", [{role:"user",content:"别动我的进度"}])`);
+setWl({mood:"旧线情绪"}, {entries:[{fact:"旧线认知"}]}, {day:7}, [{text:"旧线羁绊"}], {traces:{阿绫:"旧线痕迹"}});
+const savesBefore5 = store["nd_saves_"+K];
+alerts.length = 0;
+failOnKey = "nd_bonds_v1";
+await E("newChatSameRole()");
+failOnKey = null;
+cur5 = readWl();
+const h5 = E(`getHist("${K}")`);
+t("#5 五键重置失败中止开新聊:历史与五键原样(旧:根本没有重置,历史被清)",
+  h5.length === 1 && h5[0].content === "别动我的进度"
+  && (cur5.emo||{}).mood === "旧线情绪" && ((cur5.epi||{}).entries||[{}])[0].fact === "旧线认知" && (cur5.ws||{}).day === 7
+  && ((cur5.bonds||{}).r1||[{}])[0].text === "旧线羁绊" && !!((cur5.life||{})[K]||{}).traces
+  && ((cur5.life||{})[K]||{traces:{}}).traces["阿绫"] !== undefined);
+t("#5 五键重置失败撤销幽灵备份并提示",
+  JSON.stringify(E("getSaves()")) === savesBefore5
+  && alerts.some(x=>x.indexOf("开新聊天失败") >= 0 && x.indexOf("未清空") >= 0));
+
+/* ===== 打磨#11: restoreSingleSnap 字段写异常炸掉整个读档(未处理 rejection + 半状态) =====
+ * 好感/关系/场景/舞台的 set 全部裸调用;任一改状态字段抛错(存储配额),异常冒出
+ * restoreSingleSnap → loadSaveSlot 不 catch → async reject:世界线五键已恢复为存档值,
+ * 聊天记录却留在旧线,用户既看不到报错也等不到结果。修法:逐字段 try 收集失败项,
+ * 其余照常恢复,读档完成后如实提示哪些字段保留当前值。 */
+store["nd_saves_"+K] = JSON.stringify([{id:51001,name:"#11目标",ts:51001,parentId:null,
+  history:[{role:"user",content:"#11加载我"}],
+  single:{favor:88, relations:[], world:null, scene:"", stage:null, wl:null}, mem:null, plot:null}]);
+E(`saveHist("${K}", [{role:"user",content:"当前旧线"}])`);
+const RW0 = ctx.RP_WIRING;
+ctx.RP_WIRING = {favorOf: ()=>0, setFavor: ()=>{ throw new Error("quota"); }};
+let rejected11 = false;
+toasts.length = 0; alerts.length = 0;
+confirmHook = ()=>true;
+try{ await E("loadSaveSlot(51001)"); }catch(e){ rejected11 = true; }
+confirmHook = null;
+ctx.RP_WIRING = RW0;
+t("#11 单字段恢复失败不再炸掉读档(旧:reject 半途而废)", !rejected11);
+t("#11 字段失败后聊天记录仍完成加载", (function(){ const h=E(`getHist("${K}")`); return h.length===1 && h[0].content==="#11加载我"; })());
+t("#11 明确提示哪个字段保留当前值", toasts.some(x=>x.indexOf("好感") >= 0 && x.indexOf("保留当前") >= 0));
 
 console.log(`\nsaves: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

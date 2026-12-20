@@ -36,16 +36,23 @@ function foreEntryHTML(){
   if(!foreAvailable()) return "";
   return `<button class="ditem" onclick="toggleDrawer(false);showForeshadow()">${icon("book-open")} 伏笔面板</button>`;
 }
-let __foreLoading = false;
+let __foreLoading = null; /* F1: 在途加载 Promise（共享单飞），null=无在途 */
 window.showForeshadow = async ()=>{
 if(!foreAvailable()){ rpToast("伏笔面板仅支持《红楼梦》蒸馏剧本"); return; }
-/* PF-1: foreshadow_cal.js 已从首屏 script 挪走，进面板前按需拉一次（单飞幂等） */
+/* PF-1: foreshadow_cal.js 已从首屏 script 挪走，进面板前按需拉一次（单飞幂等）。
+   F1: 锁必须是共享的在途 Promise——布尔锁会让后来者跳过等待，在数据未就绪时
+   误弹「伏笔数据未加载」；改为所有并发调用都 await 同一份 ensureData。 */
 if(typeof RP_FORE === "undefined" || !RP_FORE.items().length){
-  if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData && !__foreLoading){
-    __foreLoading = true;
-    try{ await RP_LAZY.ensureData("foreshadow_cal"); }
-    catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    __foreLoading = false;
+  if(typeof RP_LAZY !== "undefined" && RP_LAZY.ensureData){
+    if(!__foreLoading){
+      const __fp = (async ()=>{
+        try{ await RP_LAZY.ensureData("foreshadow_cal"); }
+        catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      })();
+      __foreLoading = __fp;
+      __fp.then(()=>{ if(__foreLoading === __fp) __foreLoading = null; });
+    }
+    await __foreLoading;
   }
 }
 if(typeof RP_FORE === "undefined" || !RP_FORE.items().length){ rpToast("伏笔数据未加载"); return; }
@@ -104,15 +111,22 @@ ${body}<div style="height:40px"></div>`;
 window.scrollTo(0,0);
 };
 /* 聊天记录导出 TXT (纯文本: 时间 + 说话人 + 内容; EPUB 不做, TXT 保底) */
+/* F4: 下载清理(revoke+摘除临时<a>)必须进 finally——旧写法排在 a.click() 之后,
+ * WebView 拦截下载抛错时 blob URL 与挂体节点双泄漏。 */
 function downloadTxt(name, text){
+let url = null, a = null;
 try{
 const blob = new Blob(["\ufeff" + text], {type: "text/plain;charset=utf-8"});
-const a = document.createElement("a");
-a.href = URL.createObjectURL(blob);
+a = document.createElement("a");
+url = URL.createObjectURL(blob);
+a.href = url;
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
+finally{
+if(url != null){ const u = url, node = a;
+setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ node.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 800); }
+}
 }
 /* JSON 下载 (ST 制品导出用, 无 BOM) */
 function downloadJson(name, obj){
@@ -120,14 +134,20 @@ downloadRaw(name, JSON.stringify(obj, null, 2), "application/json;charset=utf-8"
 }
 /* 原始文本下载 (无 BOM, JSONL 等用) */
 function downloadRaw(name, text, mime){
+/* F4: 同 downloadTxt——清理进 finally, click 抛错也不泄 blob URL/临时节点 */
+let url = null, a = null;
 try{
 const blob = new Blob([text], {type: mime || "text/plain;charset=utf-8"});
-const a = document.createElement("a");
-a.href = URL.createObjectURL(blob);
+a = document.createElement("a");
+url = URL.createObjectURL(blob);
+a.href = url;
 a.download = name;
 document.body.appendChild(a); a.click();
-setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){ console.warn('[fusheng]', e && e.message || e); } a.remove(); }, 800);
 }catch(e){ copyText(text); rpToast("下载失败, 已复制到剪贴板"); }
+finally{
+if(url != null){ const u = url, node = a;
+setTimeout(()=>{ try{ URL.revokeObjectURL(u); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ node.remove(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 800); }
+}
 }
 window.exportChatTxt = ()=>{
 const h = getHistSafe(chatHistKey());
@@ -270,6 +290,8 @@ STCHAT_PENDING = {parsed: parsed, entries: entries, file: f.name};
 stChatConfirm();
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
+/* F6: 只挂 onload 不挂 onerror——文件被移走/权限问题时读失败静默无反馈，按钮点了像失灵 */
+rd.onerror = ()=>{ rpToast("文件读取失败"); };
 rd.readAsText(f);
 };
 inp.click();
@@ -321,6 +343,12 @@ try{ cur = getHist(k); }catch(e){ rpToast("聊天记录读取失败，导入已�
 }
 const merged = cur.concat(p.entries);
 const saved = saveHist(k, merged);
+/* F5: saveHist 落盘失败(配额满等, ok=false)时磁盘仍是旧历史; 旧代码照样报「已导入」
+ * 并清 pending——重启后数据消失且无法重试。修后: 报失败、保留 pending 供清理后重试。 */
+if(saved && saved.ok === false){
+  rpToast("导入未能保存：聊天记录写入失败（存储空间可能已满），可清理后重试");
+  return;
+}
 /* 扩展数据透传: 覆盖模式连首行 chat_metadata 一起换(构画点线面间数据跟聊天走);
  * 追加模式保留当前聊天的, 只带走消息级 extra。 */
 if(mode === "replace"){
@@ -348,11 +376,17 @@ inp.onchange = ()=>{
 const f = inp.files[0]; if(!f) return;
 const rd = new FileReader();
 rd.onload = ()=>{
+/* F8: 旧代码裸调 parsePortable——解析函数抛错或返回非对象时是未捕获异常,
+ * 选完文件像没反应。对齐同入口 importStChat: try/catch + 空返回兼容, 失败必有提示。 */
+try{
 const r = RP_GOUHUA.parsePortable(rd.result);
-if(!r.ok){ rpToast("解析失败: " + r.message); return; }
+if(!r || !r.ok){ rpToast("解析失败: " + ((r && r.message) || "文件格式不符")); return; }
 GOUHUA_PENDING = {pkg: r.pkg, file: f.name};
 gouhuaConfirm();
+}catch(e){ rpToast("解析失败: " + (e && e.message || e)); }
 };
+/* F6: 同 importStChat——FileReader 读失败必须有可感知反馈 */
+rd.onerror = ()=>{ rpToast("文件读取失败"); };
 rd.readAsText(f);
 };
 inp.click();
@@ -379,16 +413,25 @@ window.doGouhuaImport = ()=>{
 const p = GOUHUA_PENDING; if(!p) return;
 const loreEntries = RP_GOUHUA.toLoreEntries(p.pkg);
 const chatEntries = RP_GOUHUA.toChatEntries(p.pkg);
-if(loreEntries.length && CHAT.runId){
-const a = getLore(CHAT.runId);
-loreEntries.forEach(e=>a.push(e));
-saveLore(CHAT.runId, a);
-}
+/* F7: 与 F5 同型——旧代码不看 saveHist 落盘结果, 配额满写入失败仍报「已导入」
+ * 并清 pending(断掉重试); 且先写世界书后写聊天, 失败重试会把世界书条目重复
+ * 追加。修后: 先写聊天, 失败即中止(世界书零写入、pending 保留供清理后重试),
+ * 成功后再写世界书。saveLore 自吞错误只弹自己的 toast, 失败信号本模块拿不到,
+ * 属跨模块契约不在本项扩面。 */
 if(chatEntries.length){
 const k = chatHistKey();
 let _gh = null;
 try{ _gh = getHist(k); }catch(e){ rpToast("聊天记录读取失败，导入已中止"); return; }
-saveHist(k, _gh.concat(chatEntries));
+const ghs = saveHist(k, _gh.concat(chatEntries));
+if(ghs && ghs.ok === false){
+  rpToast("导入未能保存：聊天记录写入失败（存储空间可能已满），可清理后重试");
+  return;
+}
+}
+if(loreEntries.length && CHAT.runId){
+const a = getLore(CHAT.runId);
+loreEntries.forEach(e=>a.push(e));
+saveLore(CHAT.runId, a);
 }
 GOUHUA_PENDING = null;
 rpToast(`已导入构画数据：世界书 ${loreEntries.length} 条，聊天 ${chatEntries.length} 条`);
@@ -411,7 +454,11 @@ document.body.removeChild(ta);
 }
 window.copyMsg = (idx)=>{
 const h = getHistSafe(chatHistKey());
-copyText(h[idx].content);
+/* F3: 菜单渲染后历史可能已变(并发导入/80 条截断), h[idx] 为空时旧代码直接
+ * 对 undefined 取 .content → 未捕获 TypeError, 无反馈。修后中止+提示。 */
+const m = (idx >= 0 && idx < h.length) ? h[idx] : null;
+if(!m){ rpToast("消息已变化，请重新打开菜单"); return; }
+copyText(String(m.content == null ? "" : m.content));
 };
 function revertMessageFavor(m){
 if(!m || !m.wire || typeof RP_WIRING === "undefined") return;
@@ -424,8 +471,14 @@ window.delMsg = (idx)=>{
 const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-revertMessageFavor(h[idx]);
-h.splice(idx, 1);
+/* F2: 陈旧菜单/异常索引守卫——负数索引会被 splice(-1,1) 删掉最后一条消息(静默数据丢失)，
+ * 越界索引则删不到东西还白白重写一次存储。合法删除行为不变。 */
+const i2 = typeof idx === "string" ? Number(idx) : idx;
+if(!Number.isInteger(i2) || i2 < 0 || i2 >= h.length || !h[i2]){
+  rpToast("消息已变化，请重新打开菜单"); return;
+}
+revertMessageFavor(h[i2]);
+h.splice(i2, 1);
 saveHist(k, h); renderChat();
 };
 /* Tier2 #13: 消息已进记忆时, 删除前询问"删消息和记忆 / 只删消息" (对标 Janitor 删除对话框)。
@@ -433,7 +486,10 @@ saveHist(k, h); renderChat();
 window.delMsgAsk = async (idx)=>{
 const k = chatHistKey();
 const h = getHistSafe(k);
-const m = h[idx]; if(!m) return;
+const m = h[idx];
+/* F9: 陈旧菜单(历史被并发导入/截断变短)时旧代码在 msgSheet(false) 前就静默
+ * return——无提示且消息菜单挂着不关。修后: 提示+收菜单(与 F3 copyMsg 同口径)。 */
+if(!m){ rpToast("消息已变化，请重新打开菜单"); msgSheet(false); return; }
 msgSheet(false);
 let inMem = false;
 if(CHAT.mode === "single"){

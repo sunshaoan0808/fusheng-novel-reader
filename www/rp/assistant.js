@@ -1753,8 +1753,11 @@ var pendingAction = null;
 var MAX_STEPS = 8;
 
 function buildSystem(ctx){
+  var _p0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.persona) ? ND_CLASSICS.persona() : null;
+  var _ta0 = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+  var _brand0 = (_p0 && _p0.text) ? _p0.name : (_ta0 ? _ta0.name : "浮生小助手");
   var lines = [
-    "你是浮生 App 的全能小助手「浮生小助手」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
+    "你是浮生 App 的全能小助手「" + _brand0 + "」，住在 App 里，能查数据、分析剧情、替用户操作功能。",
     "回答用简洁口语中文。不知道就说不知道，绝不编造数据——要事实先调工具查。内容一多必须排版：分段（空行隔开）、列点用「- 」开头、小标题用【】、重点可用 **加粗**，绝不把长答复挤成一整坨。",
     "",
     "【工具协议】需要查数据或执行操作时，在回复里输出一个工具块（一次只调一个）：",
@@ -1787,6 +1790,13 @@ function buildSystem(ctx){
     lines.push("",
       "【当前人设: 经典收录角色】你现在以《" + (_persona.novel || "") + "》中「" + _persona.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与立场都按下面的人物设定来; 聊到剧情与人物时, 先以这个角色的视角与认知作答, 该调工具照调。",
       _persona.text);
+  }else{
+    var _ta = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+    if(_ta && _ta.text){
+      lines.push("",
+        "【当前人设: 主题小助手】你现在以主题助手「" + _ta.name + "」的身份与口吻担任小助手: 查数据、办操作的能力与工具照旧, 但说话的语气、称呼与用词都按下面的主题人设来, 不改变能力与操作纪律。",
+        _ta.text);
+    }
   }
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");

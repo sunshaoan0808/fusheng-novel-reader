@@ -24,13 +24,19 @@ out.innerHTML = `<div class="tokbar"><div class="tokbar-fg ${cls}" style="transf
 const loreNameOf = (runId, name)=> name || ((typeof CHAT !== "undefined" && CHAT && CHAT.runId === runId) ? CHAT.name : null);
 const loreKey = (runId, name)=> RP_SCOPE.key("nd_lore_", runId, loreNameOf(runId, name));
 const getLore = (runId, name)=>{
-  try{ return RP_SCOPE.read(loreKey(runId, name), RP_SCOPE.legacyKey("nd_lore_", runId)); }
+  try{
+    /* 坏数据守卫: 存储顶层可能是 JSON 对象/标量(历史脏数据/手改), RP_SCOPE.read
+       只兜解析失败不兜类型, 直接外流会让 arr.map/length 崩整页 */
+    const v = RP_SCOPE.read(loreKey(runId, name), RP_SCOPE.legacyKey("nd_lore_", runId));
+    return Array.isArray(v) ? v : [];
+  }
   catch(e){ return []; }
 };
 const saveLore = (runId, arr)=>{
   /* P1-8: 世界书增删改在 inline onclick 里调 saveLore，原先裸抛无提示且中断 renderLoreList */
-  try{ RP_SCOPE.write(loreKey(runId), arr); }
-  catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); }
+  /* 返回写入是否成功: 供 importStLore 等调用方避免失败后谎报成功(签名不变,仅新增返回值) */
+  try{ RP_SCOPE.write(loreKey(runId), arr); return true; }
+  catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，世界书保存失败" : "世界书保存失败"); return false; }
 };
 const loreBack = {to:null};
 window.loreEditor = (runId, backTo)=>{
@@ -91,11 +97,11 @@ const a = getLore(runId);
 const j = i + dir;
 if(j < 0 || j >= a.length) return;
 const t = a[i]; a[i] = a[j]; a[j] = t;
-a.forEach((e, k)=>{ e.priority = k + 1; });
+a.forEach((e, k)=>{ if(e) e.priority = k + 1; }); /* null 脏条目不崩 */
 saveLore(runId, a); renderLoreList(runId);
 };
 window.loreGoBack = ()=>{ loreBack.to==="chat" ? showChat() : setTab("more"); };
-window.loreToggle = (runId, i)=>{ const a = getLore(runId); a[i].enabled = a[i].enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
+window.loreToggle = (runId, i)=>{ const a = getLore(runId); const it = a[i]; if(!it) return; it.enabled = it.enabled===false ? true : false; saveLore(runId, a); renderLoreList(runId); };
 /* SillyTavern 世界书(JSON, entries 字典) -> 本机条目 (字段映射见 RP_LOREBOOK.importST, 规格 1.5) */
 /* 老兜底: RP_LOREBOOK 未加载时用 */
 function stLoreToEntries(d){
@@ -124,7 +130,8 @@ const es = (typeof RP_LOREBOOK !== "undefined") ? RP_LOREBOOK.importST(d) : stLo
 if(!es){ rpToast("解析失败: 不是 ST 世界书格式"); return; }
 let a = getLore(runId); es.forEach(function(e){ a.push(e); });
 if(typeof RP_LOREBOOK !== "undefined") a = RP_LOREBOOK.normalizeAll(a);
-saveLore(runId, a); renderLoreList(runId);
+if(!saveLore(runId, a)) return; /* 写失败(配额等)不当报成功, saveLore 已弹失败提示 */
+renderLoreList(runId);
 rpToast("已导入 " + es.length + " 条世界书");
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
@@ -134,7 +141,7 @@ inp.click();
 };
 /* ST 正则导出(JSON 数组): stRuleToScript, 与 stRegexToRules 互逆, 可导回 ST */
 window.exportStRegex = ()=>{
-const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
+const a = getRegexUI(RX_CTX.runId, RX_CTX.name).filter(Boolean); /* 脏 null 条目不导出成假脚本 */
 if(!a.length){ rpToast("没有可导出的正则规则"); return; }
 downloadJson("regex_st.json", a.map(stRuleToScript));
 rpToast(`已导出 ${a.length} 条正则 (ST 格式)`);
@@ -200,7 +207,10 @@ let minmsg = parseInt($("#l_minmsg").value); if(!isFinite(minmsg) || minmsg < 0)
 let gw = parseInt($("#l_gweight").value); if(!isFinite(gw) || gw < 1) gw = 100;
 let depth = parseInt($("#l_depth").value); if(!isFinite(depth)) depth = null; else depth = Math.min(10, Math.max(1, depth));
 const a = getLore(runId);
-const e = {id: ((i==null || !a[i]) ? "u"+Date.now() : (a[i].id || "u"+Date.now())),
+/* 越界陈旧索引(列表被其他入口改过)按新增处理: 与 loreForm 的 _isNew 口径一致,
+   不再 a[i]=e 写出洞数组(JSON 化后变一串 null 脏条目) */
+const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
+const e = {id: ((_ix==null || !a[_ix]) ? "u"+Date.now() : (a[_ix].id || "u"+Date.now())),
 name: $("#l_title").value.trim()||"无标题", key: keys, content: $("#l_content").value.trim(),
 comment: $("#l_comment").value.trim(), enabled: $("#l_en").checked, constant: $("#l_const").checked,
 probability: prob, minMessages: minmsg, case_sensitive: $("#l_case").checked,
@@ -209,17 +219,17 @@ selectiveLogic: parseInt($("#l_logic").value)||0, inclusionGroup: grp, groupWeig
 knowers: splitKeys($("#l_knowers").value),
 prioritizeInclusion: $("#l_prioin").checked, placement: $("#l_place").value,
 placementPosition: $("#l_placepos").value, depth: depth,
-priority: (i==null ? a.length+1 : i+1)};
+priority: (_ix==null ? a.length+1 : _ix+1)};
 if(!e.content){ rpToast("内容不能为空"); return; }
-if(i==null) a.push(e); else a[i] = e;
+if(_ix==null) a.push(e); else a[_ix] = e;
 saveLore(runId, a); renderLoreList(runId);
 if(i==null) achvUnlock("lore_1");
 };
 
 /* ================= 正则替换 ================= */
 const regexKey = (runId, name)=> `nd_regex_${runId}_${name}`;
-const getRegexUI = (runId, name)=>{ try{return JSON.parse(localStorage.getItem(regexKey(runId,name)))||[]}catch(e){return[]}};
-const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
+const getRegexUI = (runId, name)=>{ try{ const v = JSON.parse(localStorage.getItem(regexKey(runId,name)))||[]; return Array.isArray(v)?v:[]; }catch(e){return[]}};
+const saveRegexUI = (runId, name, arr)=>{ try{ localStorage.setItem(regexKey(runId,name), JSON.stringify(arr)); return true; }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，正则替换未保存" : "正则替换保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } return false; } };
 const regexBack = {to:null};
 window.regexEditor = (runId, name, backTo)=>{
 __backAction = ()=>regexGoBack();
@@ -266,8 +276,8 @@ ${arr.map((r,i)=>`
 __scrollKeepEnd(__kp);
 };
 window.regexGoBack = ()=>{ showChat(); };
-window.regexOffToggle = (on)=>{ try{ localStorage.setItem("nd_regex_off", on?"1":"0"); }catch(e){ rpToast("保存失败"); return; } rpToast(on?"已停用全部正则脚本":"已恢复正则脚本"); };
-window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); a[i].enabled = a[i].enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
+window.regexOffToggle = (on)=>{ try{ localStorage.setItem("nd_regex_off", on?"1":"0"); }catch(e){ rpToast("保存失败"); const el=document.getElementById("rx_off_all"); if(el) el.checked = !on; /* 写失败回滚复选框,UI 不谎报 */ return; } rpToast(on?"已停用全部正则脚本":"已恢复正则脚本"); };
+window.regexToggle = (runId, name, i)=>{ const a=getRegexUI(runId,name); const it=a[i]; if(!it) return; it.enabled = it.enabled===false?true:false; saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 window.regexDel = async (runId, name, i)=>{ if(!(await uiConfirm("删除规则", "删除这条规则？", "删除"))) return; const a=getRegexUI(runId,name); a.splice(i,1); saveRegexUI(runId,name,a); renderRegexList(runId,name); };
 let RX_CTX = {runId:null, name:null};
 /* SillyTavern 正则脚本 -> 本机规则。
@@ -330,7 +340,8 @@ if(!rs.length){ rpToast("解析失败: 不是 ST 正则脚本, 或没有作用�
 const purePrompt = rs.filter(r=>r.promptOnly && !r.markdownOnly).length;
 const a = getRegexUI(RX_CTX.runId, RX_CTX.name);
 rs.forEach(function(r){ a.push(r); });
-saveRegexUI(RX_CTX.runId, RX_CTX.name, a); renderRegexList(RX_CTX.runId, RX_CTX.name);
+if(!saveRegexUI(RX_CTX.runId, RX_CTX.name, a)) return; /* 写失败不当报成功, saveRegexUI 已弹失败提示 */
+renderRegexList(RX_CTX.runId, RX_CTX.name);
 rpToast("已导入 " + rs.length + " 条正则" + (purePrompt ? "；其中 " + purePrompt + " 条为纯 promptOnly(只在 prompt 构建时执行)，本机无此路径，已保留但不执行" : ""));
 }catch(e){ rpToast("解析失败: " + e.message); }
 };
@@ -357,12 +368,14 @@ if(!find){ rpToast("查找不能为空"); return; }
 try{ new RegExp(find); }catch(e){ rpToast("正则写错了："+e.message); return; }
 const r = {find, replace: $("#x_rep").value, enabled: $("#x_en").checked};
 const a = getRegexUI(runId, name);
-if(i==null) a.push(r); else a[i] = r;
+/* 越界陈旧索引按新增处理, 与 loreSave 同口径, 不写出洞数组 */
+const _ix = (i == null || i < 0 || i >= a.length) ? null : i;
+if(_ix==null) a.push(r); else a[_ix] = r;
 saveRegexUI(runId, name, a); renderRegexList(runId, name);
 };
 /* ================= 任务管理 ================= */
 const TASKS_KEY = "nd_tasks_v1";
-const getTasks = ()=>{ try{return JSON.parse(localStorage.getItem(TASKS_KEY))||[]}catch(e){return[]}};
+const getTasks = ()=>{ try{ const v = JSON.parse(localStorage.getItem(TASKS_KEY))||[]; return Array.isArray(v)?v:[]; }catch(e){return[]}};
 const saveTasks = (t)=>{ try{ localStorage.setItem(TASKS_KEY, JSON.stringify(t)); }catch(e){ try{ rpToastOnce(isQuotaErr(e) ? "存储空间已满，任务未保存" : "任务保存失败"); }catch(_){ console.warn('[fusheng]', _ && _.message || _); } } };
 
 function showTasks(){
@@ -430,7 +443,8 @@ window.copyTask = (id)=>{
 const t = getTasks().find(x=>x.id===id);
 if(!t) return;
 const lines = [`帮我跑个蒸馏任务:`, `小说: ${t.novel}`];
-if(t.characters.length) lines.push(`人物: ${t.characters.join(",")}`);
+const _chs = Array.isArray(t.characters) ? t.characters : []; /* 老任务/脏数据缺 characters 不崩 */
+if(_chs.length) lines.push(`人物: ${_chs.join(",")}`);
 if(t.scope_chapters) lines.push(`章节范围: ${t.scope_chapters}`);
 if(t.scope_scenes) lines.push(`场景: ${t.scope_scenes}`);
 if(t.note) lines.push(`备注: ${t.note}`);

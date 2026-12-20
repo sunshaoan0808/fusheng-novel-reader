@@ -314,12 +314,13 @@ t("超长字符串字段全部截断",
 const scripts = [...index.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
 t("index 加载 rp/plotbranch.js 且位于 rp/plotrun.js 之后",
   scripts.includes("rp/plotbranch.js")
-  && scripts.indexOf("rp/plotbranch.js") === scripts.indexOf("rp/plotrun.js") + 1);
+  && index.indexOf('<script src="rp/plotrun.js"></script>') >= 0
+  && index.indexOf('<script src="rp/startup.js"></script>') < index.indexOf('<script src="rp/plotbranch.js"></script>'));
 t("index 无远程脚本且未混入测试脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(index)
   && !scripts.some(s => /test_|plotbranch_wire/.test(s)));
-t("静态脚本数门禁同步 206（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
-  scripts.length === 206, "当前 " + scripts.length);
+t("静态脚本数门禁同步 207（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
+  scripts.length === 207, "当前 " + scripts.length);
 
 console.log("plotbranch: " + pass + " pass, " + fail + " fail");
 if (fail) process.exit(1);

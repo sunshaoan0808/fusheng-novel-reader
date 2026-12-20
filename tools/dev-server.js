@@ -80,7 +80,8 @@ const RELOAD_TAG = '<script src="/__dev/reload.js"></script>';
 /* 早注入的诊断脚本（进 </head>）：捕获启动前后的 JS 错误并回传 /__dev/log，
  * 页面顶部红条直接显示错误，手机没有 adb 也能定位。 */
 const DIAG_TAG = `<script>(function(){
-  function send(o){ try{ o=o||{}; o.u=location.href; o.ua=navigator.userAgent||''; fetch('/__dev/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o),keepalive:true}).catch(function(){}); }catch(e){} }
+  /* 不带 keepalive：keepalive POST 即使服务端 204 也会被 Chromium 记为 net::ERR_ABORTED，Playwright requestfailed 会把它当真失败（e2e 全灭） */
+  function send(o){ try{ o=o||{}; o.u=location.href; o.ua=navigator.userAgent||''; fetch('/__dev/log',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).catch(function(){}); }catch(e){} }
   var __seen = {};
   function show(t){ try{ if(__seen[t]) return; __seen[t]=1; var b=document.getElementById('__dev_err'); if(!b){ b=document.createElement('pre'); b.id='__dev_err'; b.style.cssText='position:fixed;left:0;top:0;right:0;max-height:45%;overflow:auto;z-index:2147483647;margin:0;padding:6px 8px;background:rgba(120,0,0,.92);color:#fff;font:11px/1.35 monospace;white-space:pre-wrap';b.onclick=function(){b.remove();};(document.body||document.documentElement).appendChild(b);} b.textContent += t+'\\n'; }catch(e){} }
   window.__devLog = send;
@@ -89,7 +90,8 @@ const DIAG_TAG = `<script>(function(){
       var tg = e.target, u = String(tg.src || tg.href || '');
       send({k:'res', tag:(tg.tagName || ''), url:u});
       /* 可选数据文件（某些 run 没有）：宿醉缺 consistency/schemes/appellations，audit/scheme 自己会兜底，不刷红条 */
-      if (/\/data\/(consistency|schemes|appellations)_[^/]*\.js(\?|$)/.test(u)) return;
+      /* 模板串内反斜杠要双写：单写 \/ \ . \ ? 会被模板串吃掉反斜杠，注入页面后正则变 //data/ 行注释，整个诊断脚本语法错（e2e 全灭） */
+      if (/\\/data\\/(consistency|schemes|appellations)_[^/]*\\.js(\\?|$)/.test(u)) return;
       show('RES FAIL ' + (tg.tagName || '?') + ' ' + u);
       return;
     }
@@ -211,8 +213,10 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       try { pushLog(JSON.parse(body)); } catch (e) { pushLog({ k: 'raw', m: body.slice(0, 500) }); }
       try { console.log('[dev-log]', body.slice(0, 400)); } catch (e) {}
-      res.writeHead(204, { 'Access-Control-Allow-Origin': '*' });
-      res.end();
+      /* 用 200+body，不用 204：实测（Playwright/Chromium 143）204 无体会被记成 requestfailed
+       * net::ERR_ABORTED（页面/DevTools 层），curl 看不出；e2e 把它当真失败全灭。 */
+      res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain' });
+      res.end('ok');
     });
     return;
   }

@@ -139,6 +139,24 @@ t("全局编辑器标题", /全局壁纸/.test(run("titleEl.innerHTML")));
 run("wallpaperEditor()");
 t("单聊编辑器标题不变", /聊天壁纸/.test(run("titleEl.innerHTML")) && !/全局/.test(run("titleEl.innerHTML")));
 
+/* ---------- 内置图白名单严格化（2026-12-18 审计修正①：堵段内 .. 穿越） ----------
+ * WALL_BUILTIN_RE / WP_URL_RE 旧段 [A-Za-z0-9._-]+ 会放行 `bg/../x`、
+ * `assets/themes/../cfg`；收紧后段内禁段首点/连续点/尾点。 */
+t("白名单: 现有 bg/ 资产仍放行", run("safeWallUrl('bg/chat_night.jpg')") === "bg/chat_night.jpg"
+  && run("safeWallUrl('bg/splash.jpg')") === "bg/splash.jpg");
+t("白名单: 主题包壁纸/头像/缩略图仍放行", run("safeWallUrl('assets/themes/nixiao/wall.webp')") === "assets/themes/nixiao/wall.webp"
+  && run("safeWallUrl('assets/themes/suzhou/wall-thumb.webp')") === "assets/themes/suzhou/wall-thumb.webp");
+t("白名单: bg 段内 .. 穿越拒绝", ["bg/../x", "bg/..", "bg/.", "bg/.hidden", "bg/a..b.jpg", "bg/x."].every(
+  p => run("safeWallUrl('" + p + "')") === ""));
+t("白名单: 主题包段内 .. 穿越拒绝", ["assets/themes/../cfg", "assets/themes/nixiao/../../theme.css",
+  "assets/themes/.x/wall.webp", "assets/themes/nixiao/.webp", "assets/themes/a..b/wall.webp",
+  "assets/themes/nixiao/wall.webp/"].every(p => run("safeWallUrl('" + p + "')") === ""));
+t("白名单: theme.js safeWpUrl 同口径", run("RP_THEME.safeWpUrl('bg/../x')") === ""
+  && run("RP_THEME.safeWpUrl('assets/themes/../cfg')") === ""
+  && run("RP_THEME.safeWpUrl('assets/themes/nixiao/wall.webp')") === "assets/themes/nixiao/wall.webp");
+t("白名单: 非法值进 sanitizeWp 回落 auto", (()=>{ const o = run("RP_THEME.sanitizeWp({kind:'image', url:'bg/../evil'})");
+  return o && o.kind === "auto"; })());
+
 console.log(`wallpaper: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
 })().catch(e=>{ console.log("ERROR:", e.message); process.exit(1); });

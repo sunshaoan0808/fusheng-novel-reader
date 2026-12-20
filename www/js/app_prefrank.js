@@ -119,11 +119,15 @@ function prefCountsHTML(counts){
 }
 function prefRecentHTML(recent){
   if(!recent || !recent.length) return `<div class="hint">暂无信号。</div>`;
-  return recent.map(ev => {
+  return recent.map(rawEv => {
+    const ev = rawEv || {};
     const d = new Date(ev.t);
-    const when = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const tags = (ev.tags || []).length ? (ev.tags || []).map(t => esc(t)).join(" · ") : "（未提取到标签）";
-    return `<div class="kvline"><b>${esc(ev.label || ev.type)}</b> <span class="dim">${when}</span><br>${tags}</div>`;
+    /* 存储被改坏/缺 t 时 Invalid Date 会渲染成 NaN/NaN NaN:NaN，降级为占位 */
+    const when = isNaN(d.getTime()) ? "--/-- --:--"
+      : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const tagList = Array.isArray(ev.tags) ? ev.tags : [];
+    const tags = tagList.length ? tagList.map(tt => esc(tt)).join(" · ") : "（未提取到标签）";
+    return `<div class="kvline"><b>${esc(ev.label || ev.type || "信号")}</b> <span class="dim">${when}</span><br>${tags}</div>`;
   }).join("");
 }
 window.showPrefPanel = ()=>{
@@ -238,11 +242,16 @@ window.prefClearUI = async ()=>{
     return out;
   }
 
-  function save(){
+  function save(group){
+    /* 只落盘用户真实操作过的那一组；搜索命中/深链 focusCard 的临时展开
+     * 不得被顺带写成用户记忆（其余组沿用已存值）。无参兜底保留全量旧语义。 */
     var out = memory();
-    GROUPS.forEach(function(g){
-      var el = document.querySelector('.settings-fold[data-fold="' + g.id + '"]');
-      out[g.id] = !!(el && el.classList.contains("open"));
+    var targets = group ? [group] : GROUPS.map(function(g){
+      return document.querySelector('.settings-fold[data-fold="' + g.id + '"]');
+    });
+    targets.forEach(function(el){
+      if(!el || !el.dataset || !groupSpecById(el.dataset.fold)) return;
+      out[el.dataset.fold] = !!el.classList.contains("open");
     });
     try{ localStorage.setItem(KEY, JSON.stringify(out)); }catch(e){ /* 无持久化权限时仍可折叠 */ }
   }
@@ -278,8 +287,12 @@ window.prefClearUI = async ()=>{
     var inner = group.querySelector(".settings-fold-panel-inner");
     group.__tailMounted = true;
     if(inner && typeof b.tailHTML === "function"){
-      var tail = b.tailHTML();
-      if(tail) inner.insertAdjacentHTML("beforeend", tail);
+      /* 坏 builder（数据源读 localStorage 可能炸）不得沿 rAF 链/兑底循环冒泡：
+       * 一个坏组只能丢自己的尾部，不能炸停其余组的补水。 */
+      try{
+        var tail = b.tailHTML();
+        if(tail) inner.insertAdjacentHTML("beforeend", tail);
+      }catch(e){ console.warn("[fusheng] flushTail", group.dataset && group.dataset.fold, e && e.message || e); }
     }
     try{ if(typeof b.initTail === "function") b.initTail(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     updateCountBadge(group);
@@ -297,7 +310,8 @@ window.prefClearUI = async ()=>{
     if(!inner) return;
     group.__mounted = true;
     if(opts.deferTail && typeof b.headHTML === "function" && typeof b.tailHTML === "function"){
-      inner.innerHTML = b.headHTML() || "";
+      try{ inner.innerHTML = b.headHTML() || ""; }
+      catch(e){ console.warn("[fusheng] head", group.dataset && group.dataset.fold, e && e.message || e); }
       group.__tailMounted = false;
       try{ if(typeof b.initHead === "function") b.initHead(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
       var gen = group.__lazyGen;
@@ -312,7 +326,8 @@ window.prefClearUI = async ()=>{
       }
       return;
     }
-    inner.innerHTML = typeof b.html === "function" ? (b.html() || "") : "";
+    try{ inner.innerHTML = typeof b.html === "function" ? (b.html() || "") : ""; }
+    catch(e){ console.warn("[fusheng] html", group.dataset && group.dataset.fold, e && e.message || e); }
     group.__tailMounted = true;
     try{ if(typeof b.init === "function") b.init(); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
     updateCountBadge(group);
@@ -326,7 +341,7 @@ window.prefClearUI = async ()=>{
     var panel = group.querySelector(".settings-fold-panel");
     if(button) button.setAttribute("aria-expanded", open ? "true" : "false");
     if(panel) panel.setAttribute("aria-hidden", open ? "false" : "true");
-    if(remember !== false) save();
+    if(remember !== false) save(group);
   }
 
   function makeShell(spec, countNum){

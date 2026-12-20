@@ -54,7 +54,12 @@ function mkCtx(files){
     addEventListener(){}, removeEventListener(){}};
   const ctx = {localStorage: ls, document: doc, console, __store: store,
     alert(){}, confirm(){ return true; }, prompt(){ return null; },
-    setTimeout: () => 0, clearTimeout(){}, clearInterval(){}, setInterval: () => 0,
+    /* 2026-12 打磨修复: 原先 setTimeout 只回 id 从不执行回调, showChat(group) 里
+     * warmChatMedia/warmFonts 的 Promise.race(…, setTimeout(race 兜底)) 永不 settle,
+     * main() 卡在 gBtn 上 await → 事件循环抽干 → 进程带 exit 0 静默退出,
+     * 第 4 节起的所有断言一条没跑(假绿)。回调延到微任务执行, 与浏览器语义近似。 */
+    setTimeout: (fn, ms) => { if(typeof fn === "function") Promise.resolve().then(fn); return 0; },
+    clearTimeout(){}, clearInterval(){}, setInterval: () => 0,
     fetch: () => Promise.reject(new Error("no net")),
     requestAnimationFrame: () => 0, scrollTo(){}, devicePixelRatio: 2,
     Image: function(){ this.src = ""; }, Blob: function(){},
@@ -204,7 +209,220 @@ async function main(){
 
   t("B19 foreAvailable: null runId=假",
       vmEval(c, "CHAT.runId=null; CHAT.name=null; JSON.stringify(foreAvailable())") === "false");
+
+  /* ---------- 6. F1 慢网懒加载期间的并发调用 (2026-12 打磨) ----------
+   * 现象: RP_FORE 未加载时连续两次 showForeshadow(), 第二次因 __foreLoading 布尔锁
+   *       直接跳过等待分支, 在数据尚未就绪时误弹「伏笔数据未加载」。
+   * 期望: 并发调用共享同一在途 ensureData, 都等加载完成后正常渲染面板。 */
+  vmEval(c, "CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';");
+  vmEval(c, "window.__CAL_SAVED = window.__CAL__; window.__CAL__ = []; /* 模拟 foreshadow_cal 未加载 */");
+  vmEval(c, `RP_LAZY = { ensureData: function(){ return new Promise(function(r){ window.__lazyResolve = r; }); } };
+    window.__toastsF1 = []; rpToast = function(m){ window.__toastsF1.push(String(m)); };
+    document.getElementById('view').innerHTML = 'KEEPF1';`);
+  const f1p1 = vmEval(c, "showForeshadow()");
+  const f1p2 = vmEval(c, "showForeshadow()"); /* 第一单还在途中的并发调用 */
+  t("F1 在途时 __CAL__ 仍空 (断言前置条件成立)",
+      vmEval(c, "RP_FORE.items().length") === 0);
+  vmEval(c, "window.__CAL__ = window.__CAL_SAVED; if(window.__lazyResolve) window.__lazyResolve();");
+  await Promise.all([f1p1, f1p2]);
+  const f1Toasts = vmEval(c, "JSON.stringify(window.__toastsF1)");
+  t("F1 并发调用不误弹「伏笔数据未加载」", f1Toasts.indexOf("伏笔数据未加载") < 0, f1Toasts);
+  t("F1 加载完成后面板正常渲染", viewHTML(c).indexOf("凤姐初见黛玉时的伏笔") >= 0,
+      viewHTML(c).slice(0, 160));
+
+  /* ---------- 7. F2 delMsg 索引边界 (2026-12 打磨) ----------
+   * 现象: 菜单渲染后历史变短/索引异常时, h.splice(-1,1) 会删掉最后一条消息(数据丢失),
+   *       越界索引则白白重写一次存储。修后: 非法索引中止并提示, 合法删除不受影响。 */
+  vmEval(c, `CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';
+    renderChat = function(){};
+    window.__toastsF2 = []; rpToast = function(m){ window.__toastsF2.push(String(m)); };
+    localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));`);
+  vmEval(c, "delMsg(-1);");
+  t("F2 delMsg(-1) 不删最后一条消息", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2,
+      "len=" + vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length"));
+  vmEval(c, "delMsg(99);");
+  t("F2 delMsg(99) 越界不删不改", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2 &&
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).map(function(m){return m.content;}).join(',')") === "甲,乙");
+  t("F2 非法索引有可感知提示", vmEval(c, "window.__toastsF2.join('|')").indexOf("消息已变化") >= 0,
+      vmEval(c, "window.__toastsF2.join('|')"));
+  vmEval(c, "delMsg(0);");
+  t("F2 合法删除行为不变", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).map(function(m){return m.content;}).join(',')") === "乙",
+      vmEval(c, "localStorage.getItem(chatHistKey())"));
+
+  /* ---------- 8. F4 下载失败时的 blob URL / <a> 泄漏 (2026-12 打磨) ----------
+   * 现象: downloadTxt/downloadRaw 里 revoke+remove 的 setTimeout 排在 a.click() 之后,
+   *       WebView 拦截下载使 click() 抛异常时清理永不执行, blob URL 与挂体 <a> 双泄漏。
+   * 修后: click 抛错也必 revoke + 摘除临时节点。 */
+  vmEval(c, `window.__revoked = []; window.__appended = []; window.__removed = [];
+    URL = { createObjectURL: function(b){ return 'blob:fake-' + window.__revoked.length; },
+            revokeObjectURL: function(u){ window.__revoked.push(u); } };
+    var _mkEl = document.createElement.bind(document);
+    document.createElement = function(tag){ var el = _mkEl(tag);
+      if(tag === 'a'){ el.remove = function(){ window.__removed.push(el.href); };
+        el.click = function(){ throw new Error('download blocked'); }; } return el; };
+    var _app = document.body.appendChild.bind(document.body);
+    document.body.appendChild = function(el){ if(el.tagName === undefined) window.__appended.push(el); return el; };
+    window.__toastsF4 = []; rpToast = function(m){ window.__toastsF4.push(String(m)); };
+    navigator.clipboard = { writeText: function(t){ window.__copiedF4 = t; return Promise.resolve(); } };
+    downloadTxt('t.txt', 'hello'); downloadRaw('t.jsonl', 'x', 'application/jsonl');`);
+  await new Promise(r=>setTimeout(r, 0)); /* 让清理排队的微任务/timer 落地 */
+  t("F4 click 抛错仍 revoke blob URL", vmEval(c, "window.__revoked.length") >= 2,
+      JSON.stringify(vmEval(c, "window.__revoked")));
+  t("F4 click 抛错仍摘除临时 <a>", vmEval(c, "window.__removed.length") >= 2,
+      JSON.stringify(vmEval(c, "window.__removed")));
+  t("F4 click 抛错回落到复制+提示不静默", vmEval(c, "!!window.__copiedF4") === true &&
+      vmEval(c, "window.__toastsF4.join('|')").indexOf("已复制") >= 0,
+      vmEval(c, "window.__toastsF4.join('|')"));
+
+  /* ---------- 9. F3 copyMsg 陈旧索引崩溃 (2026-12 打磨) ----------
+   * 现象: 菜单渲染后历史变短(并发导入/80 条截断), copyMsg(idx) 对 h[idx]=undefined
+   *       取 .content → 未捕获 TypeError, 剪贴板无内容也无任何反馈。
+   * 修后: 越界中止+提示, 合法复制不变。 */
+  vmEval(c, `localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    window.__copiedF3 = null;
+    navigator.clipboard = { writeText: function(t){ window.__copiedF3 = t; return Promise.resolve(); } };
+    window.__toastsF3 = []; rpToast = function(m){ window.__toastsF3.push(String(m)); };`);
+  let f3Threw = "";
+  try{ vmEval(c, "copyMsg(99);"); }catch(e){ f3Threw = String(e && e.message || e); }
+  t("F3 copyMsg 越界不崩溃", f3Threw === "", f3Threw);
+  t("F3 copyMsg 越界有可感知提示", vmEval(c, "window.__toastsF3.join('|')").indexOf("消息已变化") >= 0,
+      vmEval(c, "window.__toastsF3.join('|')"));
+  vmEval(c, "copyMsg(0);");
+  await new Promise(r=>setTimeout(r, 0));
+  t("F3 合法复制行为不变", vmEval(c, "window.__copiedF3") === "甲", String(vmEval(c, "window.__copiedF3")));
+
+  /* ---------- 10. F5 导入落盘失败谎报成功 (2026-12 打磨) ----------
+   * 现象: doStChatImport 不看 saveHist 落盘结果。配额满写入失败(ok=false)时仍 toast
+   *       「已导入 N 条」并跳回聊天; 重启后导入内容消失(内存缓存与磁盘脱节),
+   *       且 STCHAT_PENDING 被清无法重试。
+   * 修后: ok=false 报失败不谎报、保留 pending 可重试; 成功路径不变。 */
+  vmEval(c, `window.__origLS = localStorage;
+    localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    STCHAT_PENDING = {parsed:{meta:{character_name:'林黛玉',user_name:'我'}}, entries:[
+      {role:'user',content:'导入一',ts:1769500000000},
+      {role:'assistant',content:'导入二',ts:1769500001000,speaker:'林黛玉'}], file:'x.jsonl'};
+    window.__toastsF5 = []; rpToast = function(m){ window.__toastsF5.push(String(m)); };`);
+  vmEval(c, `(function(){ var _ls = localStorage; localStorage = {
+      getItem: function(k){ return _ls.getItem(k); },
+      setItem: function(){ var e = new Error("quota"); e.code = 22; throw e; },
+      removeItem: function(k){ try{ _ls.removeItem(k); }catch(_){} },
+      key: function(i){ return _ls.key(i); } }; })();`);
+  vmEval(c, "doStChatImport();");
+  const f5Toasts = vmEval(c, "window.__toastsF5.join('|')");
+  t("F5 落盘失败不谎报「已导入」", f5Toasts.indexOf("已导入") < 0, f5Toasts);
+  t("F5 落盘失败有明确失败提示", f5Toasts.indexOf("导入未能保存") >= 0, f5Toasts);
+  t("F5 失败后保留待导入数据可重试", vmEval(c, "!!STCHAT_PENDING") === true);
+  vmEval(c, "localStorage = window.__origLS; window.__toastsF5 = [];");
+  vmEval(c, "doStChatImport();");
+  const f5Toasts2 = vmEval(c, "window.__toastsF5.join('|')");
+  t("F5 恢复可写后重试成功(4 条入库+报数准确)",
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 4 &&
+      f5Toasts2.indexOf("已导入 2 条") >= 0 && vmEval(c, "!!STCHAT_PENDING") === false,
+      f5Toasts2);
+
+  /* ---------- 11. F6 文件读取失败静默吞掉 (2026-12 打磨) ----------
+   * 现象: importStChat/importGouhua 的 FileReader 只挂 onload 不挂 onerror;
+   *       文件被移走/权限问题时读失败无任何反馈, 按钮点了像失灵。
+   * 修后: onerror 弹「文件读取失败」。 */
+  vmEval(c, `window.__toastsF6 = []; rpToast = function(m){ window.__toastsF6.push(String(m)); };
+    window.__FR = null;
+    FileReader = function(){ this.readAsText = function(){ window.__FR = this; }; };
+    window.__inpEl = null;
+    var _ce2 = document.createElement.bind(document);
+    document.createElement = function(tag){ var e = _ce2(tag);
+      /* 沙箱修复: 真浏览器 inp.click() 选完文件会触发 onchange; mkEl.click 空转导致
+       * onchange 从不执行, __FR 恒 null, F6 断言没红成而直接崩。这里让 click 同步投递 onchange。 */
+      if(tag === 'input'){ e.files = [{ name: 't.jsonl' }];
+        e.click = function(){ if(typeof e.onchange === 'function') e.onchange(); };
+        window.__inpEl = e; } return e; };`);
+  vmEval(c, "importStChat();");
+  t("F6 ST 导入给 FileReader 挂了 onerror", vmEval(c, "typeof window.__FR.onerror") === "function");
+  vmEval(c, "window.__FR.onerror && window.__FR.onerror();");
+  t("F6 ST 导入读失败有反馈", vmEval(c, "window.__toastsF6.join('|')").indexOf("文件读取失败") >= 0,
+      vmEval(c, "window.__toastsF6.join('|')"));
+  vmEval(c, `RP_GOUHUA = { parsePortable: function(){ return { ok: true, pkg: { version: 1 } }; },
+      summarize: function(){ return []; }, toLoreEntries: function(){ return []; }, toChatEntries: function(){ return []; } };
+    window.__toastsF6 = [];`);
+  vmEval(c, "importGouhua();");
+  vmEval(c, "window.__FR.onerror && window.__FR.onerror();");
+  t("F6 构画导入读失败有反馈", vmEval(c, "window.__toastsF6.join('|')").indexOf("文件读取失败") >= 0,
+      vmEval(c, "window.__toastsF6.join('|')"));
+
+  /* ---------- 12. F7 doGouhuaImport 不看 saveHist 落盘结果 (2026-12 打磨) ----------
+   * 现象: 与 F5 同型——聊天写入失败(配额满)时仍 toast「已导入构画数据」并清
+   *       GOUHUA_PENDING(断掉重试); 且旧代码先写世界书再写聊天, 失败重试会
+   *       把世界书条目重复追加一遍。
+   * 修后: 先写聊天, 失败即中止(报失败/保留 pending/世界书零写入), 成功后再写世界书。 */
+  vmEval(c, `CHAT.mode='single'; CHAT.runId='honglou_full'; CHAT.name='林黛玉';
+    localStorage.setItem(chatHistKey(), JSON.stringify([]));
+    RP_GOUHUA = { parsePortable: function(){ return { ok: true, pkg: { version: 1 } }; },
+      summarize: function(){ return []; },
+      toLoreEntries: function(){ return [{keys:['构画线'],content:'线条目',enabled:true}]; },
+      toChatEntries: function(){ return [{role:'user',content:'构画间话',ts:1769500000000}]; } };
+    GOUHUA_PENDING = {pkg:{version:1}, file:'g.json'};
+    window.__toastsF7 = []; rpToast = function(m){ window.__toastsF7.push(String(m)); };`);
+  const loreKeysBefore = vmEval(c, "Object.keys(window.__store).filter(function(k){return k.indexOf('nd_lore_')===0;}).sort().join(',')");
+  vmEval(c, `(function(){ var _ls = localStorage; localStorage = {
+      getItem: function(k){ return _ls.getItem(k); },
+      setItem: function(k, v){ if(k === chatHistKey()){ var e = new Error("quota"); e.code = 22; throw e; } _ls.setItem(k, v); },
+      removeItem: function(k){ _ls.removeItem(k); },
+      key: function(i){ return _ls.key(i); } }; })();`);
+  vmEval(c, "doGouhuaImport();");
+  const f7Toasts = vmEval(c, "window.__toastsF7.join('|')");
+  t("F7 聊天落盘失败不谎报「已导入」", f7Toasts.indexOf("已导入") < 0, f7Toasts);
+  t("F7 落盘失败有明确失败提示", f7Toasts.indexOf("导入未能保存") >= 0, f7Toasts);
+  t("F7 失败后保留待导入数据可重试", vmEval(c, "!!GOUHUA_PENDING") === true);
+  t("F7 落盘失败时世界书零写入(重试不双写)",
+      vmEval(c, "Object.keys(window.__store).filter(function(k){return k.indexOf('nd_lore_')===0;}).sort().join(',')") === loreKeysBefore);
+  vmEval(c, "localStorage = window.__origLS; window.__toastsF7 = [];");
+  vmEval(c, "doGouhuaImport();");
+  const f7Toasts2 = vmEval(c, "window.__toastsF7.join('|')");
+  t("F7 恢复可写后重试成功(聊天1条+世界书1条不翻倍+报数)",
+      vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 1 &&
+      vmEval(c, "!!GOUHUA_PENDING") === false &&
+      f7Toasts2.indexOf("已导入构画数据：世界书 1 条，聊天 1 条") >= 0 &&
+      vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()") === 1,
+      f7Toasts2 + " | loreN=" + vmEval(c, "(function(){ var n=0; Object.keys(window.__store).forEach(function(k){ if(k.indexOf('nd_lore_')===0){ try{ n += JSON.parse(window.__store[k]).length; }catch(e){} } }); return n; })()"));
+
+  /* ---------- 13. F8 importGouhua 的 onload 裸调 parsePortable 无 try/catch ----------
+   * 现象: 构画解析函数抛错(或返回非对象)时是未捕获异常/静默死掉, 选完文件像没反应;
+   *       同入口的 importStChat onload 有 try/catch, 构画没有。
+   * 修后: 抛错/空返回都弹「解析失败」。 */
+  vmEval(c, `window.__toastsF8 = []; rpToast = function(m){ window.__toastsF8.push(String(m)); };
+    RP_GOUHUA = { parsePortable: function(){ throw new Error("boom"); },
+      summarize: function(){ return []; }, toLoreEntries: function(){ return []; }, toChatEntries: function(){ return []; } };
+    window.__FR = null; importGouhua();`);
+  const f8err = vmEval(c, "(function(){ try{ window.__FR.onload(); return null; }catch(e){ return String(e && e.message); } })()");
+  t("F8 parsePortable 抛错不再裸抛未捕获", f8err === null, f8err);
+  t("F8 parsePortable 抛错有「解析失败」反馈",
+      vmEval(c, "window.__toastsF8.join('|')").indexOf("解析失败") >= 0,
+      vmEval(c, "window.__toastsF8.join('|')"));
+  vmEval(c, `window.__toastsF8 = []; RP_GOUHUA.parsePortable = function(){ return null; }; window.__FR = null; importGouhua();`);
+  const f8err2 = vmEval(c, "(function(){ try{ window.__FR.onload(); return null; }catch(e){ return String(e && e.message); } })()");
+  t("F8 parsePortable 空返回不裸抛且有反馈", f8err2 === null &&
+      vmEval(c, "window.__toastsF8.join('|')").indexOf("解析失败") >= 0,
+      f8err2 + " | " + vmEval(c, "window.__toastsF8.join('|')"));
+
+  /* ---------- 14. F9 delMsgAsk 陈旧索引静默返回且菜单不收 ----------
+   * 现象: 菜单渲染后历史变短, 点删除 → h[idx] 空, 旧代码在 msgSheet(false) 前
+   *       就 return——无提示且消息菜单挂着不关(与 F3 同型陈旧菜单)。 */
+  vmEval(c, `localStorage.setItem(chatHistKey(), JSON.stringify([{role:'user',content:'甲'},{role:'assistant',content:'乙'}]));
+    window.__toastsF9 = []; rpToast = function(m){ window.__toastsF9.push(String(m)); };
+    window.__msCalls = []; var _ms9 = msgSheet; msgSheet = function(on){ window.__msCalls.push(on); try{ return _ms9(on); }catch(e){} };`);
+  await vmEval(c, "delMsgAsk(99);");
+  const f9Toasts = vmEval(c, "window.__toastsF9.join('|')");
+  t("F9 越界索引有「消息已变化」提示", f9Toasts.indexOf("消息已变化") >= 0, f9Toasts);
+  t("F9 越界索引时菜单被关闭", vmEval(c, "window.__msCalls.indexOf(false) >= 0") === true);
+  t("F9 越界索引不动历史", vmEval(c, "JSON.parse(localStorage.getItem(chatHistKey())).length") === 2);
+  vmEval(c, "msgSheet = _ms9;");
+
   console.log("B19: " + pass + " pass, " + fail + " fail");
   return fail === 0;
 }
-main().then(ok=>{ if(!ok) process.exit(1); });
+/* 完成哨兵: main 若因 await 悬挂没跑到底, 即使断言全绿也必须红 ——
+ * 防的就是这次抓到的"进程空退 0、汇总行都没打"的假绿。 */
+let __b19Finished = false;
+main().then(ok=>{ __b19Finished = true; if(!ok) process.exit(1); });
+process.on("exit", ()=>{
+  if(!__b19Finished){ console.log("FAIL: B19 main() 未跑完(await 悬挂/断言空转), 结果不可信"); process.exitCode = 1; }
+});

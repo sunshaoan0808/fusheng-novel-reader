@@ -12,7 +12,9 @@ const savePlot = (p)=>{ try{ localStorage.setItem(plotKey(), JSON.stringify(p||{
 /* 全书结局卡（#15）：完本汇总 + NG+ 入口 */
 function endingHTML(e){
 if(!e) return "";
-const ch = (e.choices || []).map(c =>
+/* 2026-12-16 容错: 字段必须真是数组(存储坏数据/截断 JSON 可能给非数组真值),
+ * 渲染链 app_prefs.js __buildRange 无 try/catch, 这里炸了整屏消息区都出不来 */
+const ch = (Array.isArray(e.choices) ? e.choices : []).map(c =>
 `<div class="kv">《${esc(c.stage)}》你选了「${esc(c.choice)}」</div>`).join("");
 return `<div class="stageend ending"><div class="se-title">🏁 全书走完 · 结局</div>
 <div class="se-sub">共 ${e.totalStages} 幕 · ${e.doneNodes}/${e.totalNodes} 个剧情节点</div>
@@ -31,8 +33,9 @@ plotlineStart(runId, stages[0].id, "");
 
 function stageEndHTML(s){
   if(!s) return "";
-  const ev = (s.keyEvents || []).map(t=>`<li>${esc(t)}</li>`).join("");
-  const ch = (s.choices || []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
+  /* 2026-12-16 容错: 同 endingHTML, 非数组真值不炸屏 */
+  const ev = (Array.isArray(s.keyEvents) ? s.keyEvents : []).map(t=>`<li>${esc(t)}</li>`).join("");
+  const ch = (Array.isArray(s.choices) ? s.choices : []).map(c=>`<div class="stageend-choice"><span class="stageend-cnode">${esc(c.node)}</span> —— 你选择了：${esc(c.choice)}</div>`).join("");
   let nx = "";
   if(s.next){
     nx = `<div class="stageend-next"><div class="stageend-ntitle">下一幕 · 第 ${s.next.no} 幕《${esc(s.next.title)}》</div>`
@@ -56,7 +59,8 @@ function fateHTML(f){
 }
 /* 离线摘要卡（三期）：离开较久回来时，垫一张「这段时间」的动态卡 */
 function digestHTML(d){
-  if(!d || !d.lines) return "";
+  /* 2026-12-16 容错: lines 必须是数组(旧代码 !d.lines 只拦空值, 非数组真值会在 .map 处炸屏) */
+  if(!d || !Array.isArray(d.lines)) return "";
   return `<div class="stageend digestcard"><div class="stageend-head">🕰️ 你不在的这段时间</div>`
     + d.lines.map(l=>`<div class="stageend-meta">${esc(l)}</div>`).join("") + `</div>`;
 }
@@ -88,8 +92,10 @@ window.ambientOnOpen = async function(){
       }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       const h0 = getHist(k) || [];
       h0.push({ role: "assistant", digest: { lines: lines, absenceH: Math.round(absence / 3600000) }, content: "", ts: now });
-      saveHist(k, h0);
-      RP_AMBIENT.markDigest(k, now);
+      /* F3(2026-12-16): 写盘失败(配额满等)不 markDigest —— 否则下次打开不再生成,
+       * 这个时段的离线摘要就永久丢了。与下方主动消息的 P0-10 同口径。 */
+      const __dsaved = saveHist(k, h0);
+      if(!(__dsaved && __dsaved.durableSaved === false)) RP_AMBIENT.markDigest(k, now);
       if(chatHistKey() === k) renderChat();
     }
     /* 主动消息（门控：关系/阶梯/每日上限/静默时段） */
@@ -252,17 +258,26 @@ window.repickOption = async ()=>{
   renderChat(true);
   rpToast("已回到决策点，重新选吧");
 };
+/* F1(2026-12-16): 历史必须用 chatHistKey()——群聊=群 key、穿越=穿越 key。旧代码
+ * chatKey(CHAT.runId, CHAT.name) 在群聊里(name=null)拼出 nd_chat_<runId>_null,
+ * 读到的恒是空历史 → h[idx] undefined → RP.swipe(undefined) 直接 TypeError,
+ * 群聊的版本切换/删除按钮点击即崩(群聊重生会产生 candidates, chat.js:2544, 按钮会渲染)。
+ * 顺带加 m/role 守卫防陈旧 idx。 */
 window.swipeMsg = (idx, dir)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.swipe(h[idx], dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.swipe(m, dir)){ saveHist(k, h); renderChat(); achvUnlock("swipe_1"); }
 };
 window.delCandidateMsg = (idx)=>{
-const k = chatKey(CHAT.runId, CHAT.name);
+const k = chatHistKey();
 let h = null;
 try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
-if(RP.delCandidate(h[idx])){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
+const m = h[idx];
+if(!m || m.role !== "assistant") return;
+if(RP.delCandidate(m)){ saveHist(k, h); renderChat(); rpToast("已删除这个版本"); }
 };
 window.regenMsg = async (instruction)=>{
 /* 小助手改写思路是本轮独立约束，不写进玩家消息或永久场景。 */
@@ -433,6 +448,11 @@ let STREAMING = false;
 let __liveGen = 0, __liveKey = "";
 function streamSignal(){
   const id = ++__genSeq; __curGen = id;
+  /* F4(2026-12-16): 同一时刻只有一轮在飞(各入口 STREAMING/互斥锁把关), 开新轮前
+   * 清掉旧轮残留的 AbortController —— 旧代码只有停止按钮路径会删, 正常完成的
+   * 轮次永远留在 __genAborters 里, 会话级累积泄漏。已完成的 controller 本就不可
+   * 能再被 abort(abortStreaming 只取 __curGen), 清掉不影响任何功能。 */
+  for(const old of Object.keys(__genAborters)){ try{ delete __genAborters[old]; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   const c = new AbortController();
   __genAborters[id] = c;
   const sig = c.signal; sig.__gen = id;
@@ -549,7 +569,9 @@ return `<div class="cb-tools" data-xfade>`
 + ((CHAT.mode==="group"||CHAT.mode==="traverse") ? "" : `<button id="spbtn" class="cb-tool${(typeof RP_SCENEPLAY!=="undefined" && RP_SCENEPLAY.isOn(CHAT.runId, CHAT.name))?" on":""}" onclick="toggleScenePlay(event)" title="入戏（ScenePlay）：场景横幅 + 每轮推进选项 + 关键场景自动配图，一次打包开启"><span class="cb-ico">🎬</span><span class="cb-tx">入戏</span></button>`)
 + `</div>`
 + `<div class="cb-inputrow"><input id="chat_in" placeholder="${CHAT.narrMode?"写场景/动作/心理描写…":ph}" onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229)sendChat()">`
-+ `<button class="cbsend" onclick="sendChat()" title="发送">发送</button></div>`;
+/* 主题包十件套④：发送键四款主题字形（a=纸飞机 nx/sz、b=直角箭头 xc、c=双翼箭簇 tq），
+ * 默认只显示文字，包主题由 theme.css 切换；文字保留作无包回退与可读性兼听读 */
++ `<button class="cbsend" onclick="sendChat()" title="发送" aria-label="发送"><span class="cb-send-ic" aria-hidden="true"><span class="sd-a">${icon("send",17)}</span><span class="sd-b">${icon("arrow-r",17)}</span><span class="sd-c">${icon("arrowhead",17)}</span></span><span class="cb-send-t">发送</span></button></div>`;
 }
 /* 掷骰按钮：掷 1-100 填入输入框（末尾已有骰签则换新签），不直接发送 */
 window.wireDiceRoll = ()=>{
@@ -753,7 +775,7 @@ CHAT.narrMode = !CHAT.narrMode;
 const b = document.getElementById("narrbtn");
 if(b) b.classList.toggle("on", !!CHAT.narrMode);
 const inp = document.getElementById("chat_in");
-if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${CHAT.name||"TA"}说点什么`);
+if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${esc(CHAT.name||"TA")}说点什么`); /* F6: esc 同 chatbarInner */
 };
 window.setAsSpeaker = (v)=>{ CHAT.asSpeaker = v || null; };
 /* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
@@ -786,14 +808,15 @@ try{
   if(on){ if(typeof streamFollowBegin === "function") streamFollowBegin(log); }
   else if(typeof streamFollowEnd === "function") streamFollowEnd();
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* F5(2026-12-16): 全局类先同步再处理输入栏 —— 聊天页已切走(.chatbar 不在 DOM)时
+ * 流式结束也要把 tw-active 摘掉, 否则背景呼吸冻结状态泄漏到 App 全局。 */
+try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const bar = document.querySelector(".chatbar");
 if(!bar) return;
 bar.innerHTML = chatbarInner(STREAMING);
 if(!STREAMING) __restoreBarDraft();
 /* v42-10: 开始等回复 → 「X正在提笔…」；结束（完成/停止/出错都走 finally）→ 移除 */
 if(STREAMING) showPenWait(); else hidePenWait();
-/* 流式期间同样冻结背景呼吸，减少半透明气泡下方的持续重采样（与打字机同因） */
-try{ document.body.classList.toggle("tw-active", !!on); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 /* 当前是否在流式生成中（供页面重建/测试查询） */
 window.__isStreaming = ()=> STREAMING;

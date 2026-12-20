@@ -44,24 +44,48 @@ if(ACHV_TOAST_TIMER) clearTimeout(ACHV_TOAST_TIMER);
 ACHV_TOAST_TIMER = setTimeout(()=>closeAnimated(el, "show"), 2600);
 }
 /* P2 命名主题切换 */
+function refreshAsstFollowPreview(){
+  const followBox = document.getElementById("asstfollowbox");
+  if(followBox){ followBox.replaceChildren(); followBox.insertAdjacentHTML("beforeend", asstFollowHTML()); }
+}
 window.setThemeUI = (id)=>{
 try{ if(typeof RP_THEME !== "undefined") RP_THEME.apply(id); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 刷新口径统一（aibox P1）: 与文字阴影等局部刷新一致, 只重绘本卡区保住设置页滚动位置,
    不再整页 showSettings 重建; 容器不在（从别处调用）才回落整页。 */
 const box = document.getElementById("themecardsbox");
 if(box) box.innerHTML = themeCardsHTML(); else showSettings();
+refreshAsstFollowPreview();
+try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 function themeCardsHTML(){
 try{
 if(typeof RP_THEME === "undefined") return "";
 const cur = RP_THEME.get();
+/* 主题包十件套⑧（2026-12-19 一期）：完整主题包单列 2 列宽卡置顶，用 card-preview 横版
+ * 预览图（场景+助手角像合成，图面零文字标签），图下仅一行粗体主题名 + 一行精简副标，
+ * 彻底终结旧 5 胶囊撞车；中式色板保持 3 列分区。资产未入包时 onerror 隐藏退回渐变底。 */
+const PACK_SUB = {nixiao:"赛博夜城", xiuchen:"废土荒原", tieqiong:"重装机甲", suzhou:"现代极简"};
+const packOfT = t=>(RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[t.id]) || null;
+const packCard = t=>{
+  const pk = packOfT(t);
+  const asst = (typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.THEME_ASST) ? ND_CLASSICS.THEME_ASST[t.id] : null;
+  const sub = (PACK_SUB[t.id] || t.name) + " · 助手 " + (asst ? asst.name : "随主题");
+  const g = t.wp && t.wp.kind === "gradient" ? RP_THEME.WP_GRADIENTS[t.wp.id] : null;
+  return `<div class="themecard packcard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')" role="button" tabindex="0">`
+    + `<span class="packprev2" style="${pk && pk.cardPreview ? "" : "background:" + (g ? esc(g.css) : "var(--bg2)")}">`
+    + (pk && pk.cardPreview ? `<img src="${esc(pk.cardPreview)}" alt="" width="400" height="240" loading="lazy" decoding="async" onerror="this.remove()">` : "")
+    + `<span class="pkbadge">完整主题包</span></span>`
+    + `<span class="tname">${esc(t.name)}</span><span class="tdesc">${esc(sub)}</span></div>`;
+};
 const card = t=>`
 <div class="themecard${cur===t.id?" on":""}" onclick="setThemeUI('${jq(t.id)}')">
 <div class="dots"><span class="dot" style="background:${t.vars["--bg"]}"></span><span class="dot" style="background:${t.vars["--gold"]}"></span><span class="dot" style="background:${t.vars["--ink"]}"></span></div>
 <div class="tname">${esc(t.name)}</div><div class="tdesc">${esc(t.desc)}</div></div>`;
-const dark = RP_THEME.THEMES.filter(t=>!t.light), light = RP_THEME.THEMES.filter(t=>t.light);
-let h = `<div class="themesub">夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
-+ `<div class="themesub">日间</div><div class="themerow">` + light.map(card).join("") + `</div>`;
+const dark = RP_THEME.THEMES.filter(t=>!t.light && !packOfT(t)), light = RP_THEME.THEMES.filter(t=>t.light && !packOfT(t));
+const packs = RP_THEME.THEMES.filter(t=>!!packOfT(t));
+let h = packs.length ? `<div class="themesub">完整主题包</div><div class="themerow packrow">` + packs.map(packCard).join("") + `</div>` : "";
+h += `<div class="themesub">中式色板 · 夜间</div><div class="themerow">` + dark.map(card).join("") + `</div>`
++ `<div class="themesub">中式色板 · 日间</div><div class="themerow">` + light.map(card).join("") + `</div>`;
 /* 我的主题：用户命名的自定义主题（色板基底 + 壁纸 + 字体快照） */
 const customs = RP_THEME.listCustom ? RP_THEME.listCustom() : [];
 if(customs.length){
@@ -79,6 +103,35 @@ h += `<div class="btnrow" style="margin-top:10px"><button class="btn ghost" oncl
 return h;
 }catch(e){ return ""; }
 }
+/* ============ 主题小助手开关（M4，2026-12-18）============
+ * 「小助手跟随主题」：开=未自设经典人设时随主题包换名字/口吻/头像；关=固定原版浮生小助手。
+ * 用户自设经典收录人设（nd_classics_persona 有值）时永远优先，本开关不覆盖不清除。 */
+function asstFollowHTML(){
+  try{
+    if(typeof ND_CLASSICS === "undefined" || !ND_CLASSICS.followTheme) return "";
+    const follow = ND_CLASSICS.followTheme();
+    const p = ND_CLASSICS.persona ? ND_CLASSICS.persona() : null;
+    const hasCustom = !!(p && p.text);
+    const cur = RP_THEME.get();
+    const pk = RP_THEME.THEME_PACKS && RP_THEME.THEME_PACKS[cur];
+    const ta = (!hasCustom && follow && pk && ND_CLASSICS.themeAsst) ? ND_CLASSICS.themeAsst() : null;
+    const av = ta ? `<img class="asstav" src="assets/themes/${esc(ta.theme)}/avatar.webp" alt="" width="40" height="40" loading="lazy" decoding="async" onerror="this.style.display='none'">` : "";
+    let status;
+    if(hasCustom) status = `已自设小助手人设「${esc(p.name || "")}」——切换主题不会覆盖；清除该人设后本开关才生效。`;
+    else if(ta) status = `当前跟随主题：<b>${esc(ta.name)}</b>（${esc((RP_THEME.def(cur) || {}).name || cur)}主题助手）`;
+    else status = follow ? "当前：跟随主题（当前主题无预置主题助手，使用原版浮生小助手）" : "当前：固定原版浮生小助手";
+    return `<div class="asstfollow">${av}<div class="asstfollow-t">${status}</div></div>`
+      + `<label class="asstfollow-sw"><input type="checkbox" ${follow ? "checked" : ""} onchange="setAsstFollowThemeUI(this.checked)"> 小助手跟随主题（换主题时自动换形象与口吻）</label>`;
+  }catch(e){ return ""; }
+}
+window.setAsstFollowThemeUI = (v)=>{
+  try{ if(typeof ND_CLASSICS !== "undefined" && ND_CLASSICS.setFollowTheme) ND_CLASSICS.setFollowTheme(!!v); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  refreshAsstFollowPreview();
+  const tb = document.getElementById("themecardsbox");
+  if(tb) tb.innerHTML = themeCardsHTML();
+  try{ if(typeof refreshAsstIdentity === "function") refreshAsstIdentity(); }catch(e){}
+};
+
 /* 保存当前外观为自定义主题：快照 = 基底色板 + 当前生效壁纸 + 当前字体组 */
 window.saveCustomThemeUI = async ()=>{
 try{
@@ -1056,31 +1109,40 @@ return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="
  * 渲染最近 30 条，其余历史按 30 条一批走空闲帧 prepend；插旧消息时若原本贴底
  * 则保持贴底，若在看历史则按新增高度补偿 scrollTop，避免视口跳动。 */
 const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out += __renderOne(h[i], i); return out; };
-/* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 30 条
- * 一批走空闲帧 prepend，进一步压低首帧的构建/样式/布局成本。 */
-const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
+/* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 6 条
+ * 一批在滚动/流式静止后走空闲帧 prepend，避免回填抢占交互帧。 */
+const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(__firstFrom > 0){
   const __logRef = log;
+  let __lastHistoryMove = Date.now(), __historyTimer = 0;
+  const __historyBusy = ()=>{ __lastHistoryMove = Date.now(); };
+  log.addEventListener("scroll", __historyBusy, {passive:true});
+  const __historyCleanup = ()=>{
+    clearTimeout(__historyTimer);
+    log.removeEventListener("scroll", __historyBusy);
+  };
   const __queueBatch = (fn)=>{
-    /* 等首帧画完再补旧消息：requestIdleCallback 可能抢在首帧绘制前触发，
-     * 在 CPU 节流下把剩余批次塞进首帧，等于没分批。双 rAF 确保首帧先落屏。 */
-    if(typeof requestAnimationFrame === "function"){
-      requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
-        else if(typeof setTimeout === "function") setTimeout(fn, 0);
-        else fn();
-      }));
-    }else if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
-    else if(typeof setTimeout === "function") setTimeout(fn, 50);
-    else fn();
+    /* 历史回填让出滚动与流式：小批次 + 300ms 静止窗口，不再在手指滑动时
+     * 每 30 条强制量高/补偿。保持全部消息与原始下标，不改变搜索/删除语义。 */
+    __historyTimer = setTimeout(()=>{
+      if(__batchGen !== __chatBatchGen || __logRef.isConnected === false){ __historyCleanup(); return; }
+      if(Date.now() - __lastHistoryMove < 300 || (typeof STREAMING !== "undefined" && STREAMING)){
+        __queueBatch(fn); return;
+      }
+      if(typeof requestIdleCallback === "function") requestIdleCallback(fn, {timeout: 500});
+      else fn();
+    }, 300);
   };
   const __fillOlder = (end)=>{
-    if(__batchGen !== __chatBatchGen) return;
+    if(__batchGen !== __chatBatchGen){ __historyCleanup(); return; }
     const l = document.getElementById("chatlog");
-    if(!l || l !== __logRef || l.isConnected === false) return;
+    if(!l || l !== __logRef || l.isConnected === false){ __historyCleanup(); return; }
+    if(Date.now() - __lastHistoryMove < 300 || (typeof STREAMING !== "undefined" && STREAMING)){
+      __queueBatch(()=>__fillOlder(end)); return;
+    }
     const from = Math.max(0, end - __BATCH_MSGS);
     const html = __buildRange(from, end);
     if(!html) return;
@@ -1095,6 +1157,7 @@ if(__firstFrom > 0){
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));
+    else __historyCleanup();
   };
   __queueBatch(()=>__fillOlder(__firstFrom));
 }

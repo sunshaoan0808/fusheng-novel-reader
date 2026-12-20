@@ -3,7 +3,7 @@
  * 目标/计划归一化、规则重算（首条命中、requires 各条件 / forbidKnowledge / fromPlanId / actorTag）、
  * 李逵 e707 案例（不知情 canon → 告知后计划改道、e707 及下游 invalidated）、
  * tick 时间推进/依赖传播/at_risk 不传播/replaced 下游不失效/环依赖终止/日志上限、
- * reportState 稳定排序、index 加载顺序与 206 脚本数门禁。 */
+ * reportState 稳定排序、index 加载顺序与 207 脚本数门禁。 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -548,14 +548,14 @@ const LIKUI_RULES = [{
   t("index 加载 rp/worldtick.js 且位于 rp/plotbranch.js 之后（紧邻）",
     scripts.includes("rp/worldtick.js")
     && scripts.indexOf("rp/worldtick.js") === scripts.indexOf("rp/plotbranch.js") + 1);
-  t("index 静态脚本数为 206（基线 203 + rp/worldtick.js）且全部本地",
-    scripts.length === 206 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
+  t("index 静态脚本数为 207（基线 203 + rp/worldtick.js）且全部本地",
+    scripts.length === 207 && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)),
     "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁断言同步 206 并注明 +rp/worldtick.js",
-    p1.includes("<= 206") && p1.includes("+rp/worldtick.js")
-    && pf6.includes("<= 206") && pf6.includes("+rp/worldtick.js"));
+  t("脚本数门禁断言同步 207 并注明 +rp/worldtick.js",
+    p1.includes("<= 207") && p1.includes("+rp/worldtick.js")
+    && pf6.includes("<= 207") && pf6.includes("+rp/worldtick.js"));
 }
 
 console.log("worldtick: " + pass + " pass, " + fail + " fail");

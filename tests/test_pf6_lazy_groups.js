@@ -16,7 +16,7 @@ const srcs = [...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(m => m
 /* studyui 组含 P1-05 经典导师卡（data/classic_tutors/index.js + rp/classic_tutors.js，
  * 契约要求 rp/classic_tutors.js 在 rp/study.js 前加载）。 */
 const STUDYUI = ["data/classic_tutors/index.js", "rp/classic_tutors.js",
-  "rp/study.js", "rp/study_llm.js", "rp/study_persona.js", "rp/study_settle.js", "rp/study_judge.js", "rp/study_review.js",
+  "rp/study.js", "rp/study_course.js", "rp/study_session.js", "rp/study_llm.js", "rp/study_persona.js", "rp/study_settle.js", "rp/study_judge.js", "rp/study_review.js",
   "rp/epub.js", "rp/study_visual.js", "js/app_study.js"];
 const FSPK = ["js/fspk_manifest.js", "js/fspk_zip.js", "js/fspk_store.js", "js/fspk_seal.js",
   "js/fspk_share.js", "js/fspk_export.js", "js/fspk_import.js", "js/fspk_entry.js",
@@ -48,8 +48,8 @@ t("index 仍静态引入 rp/lazy.js", srcs.includes("rp/lazy.js"));
  * 2026-12-19 新增 +rp/points.js（点·每日日程），同步到 200；
  * 2026-12-19 新增 +rp/theater_light.js +js/app_theater_light.js（轻量视觉小说剧场原型），同步到 203；
  * 2026-12-19 新增 +rp/plotbranch.js（改命分支纯模块：断点/依赖失效/分支 prompt），同步到 203；
- * 2026-12-19 新增 +rp/worldtick.js（世界推进纯模块：知识账/计划重算/事件状态机），同步到 204；新增 +rp/worldrules.js（世界规则引擎原型），同步到 205；新增 +rp/divergence.js（剧情偏离报告纯模块），同步到 206。 */
-t("静态 script 数 <= 206（资源数门禁 204 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js +rp/worldtick.js +rp/divergence.js）", srcs.length <= 206);
+ * 2026-12-19 新增 +rp/worldtick.js（世界推进纯模块：知识账/计划重算/事件状态机），同步到 204；新增 +rp/worldrules.js（世界规则引擎原型），同步到 205；新增 +rp/divergence.js（剧情偏离报告纯模块），同步到 207。 */
+t("静态 script 数 <= 207（资源数门禁 204 的静态口径；+rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/openings5.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/plotbranch.js +rp/worldtick.js +rp/divergence.js）", srcs.length <= 207);
 for (const f of LAZY_ALL) t("懒加载文件仍在仓内 " + f, fs.existsSync(path.join(WWW, f)));
 
 /* ---- vm 里装 lazy.js：分组清单 + 入口桩 ---- */

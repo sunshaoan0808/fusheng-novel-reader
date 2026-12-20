@@ -84,7 +84,7 @@ ${povChipsHTML()}
 <div id="chat_model_slot"></div>
 <button class="ditem" onclick="stopGroupHost()">${icon("stop")} 停止主持生成</button>
 <button class="ditem" onclick="resumeGroupHost()">${icon("play")} 恢复手动主持（不会自动发言）</button>
-<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} 浮生小助手</button>
+<button class="ditem" onclick="toggleDrawer(false);openAssistant()">${icon("asst-logo")} ${(typeof asstCurName === "function") ? esc(asstCurName()) : "浮生小助手"}</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 ${chapterEntryHTML(false)}
 <button class="ditem" onclick="toggleDrawer(false);personaEditor(null,'chat')">${icon("user")} 我的人设（全局）</button>

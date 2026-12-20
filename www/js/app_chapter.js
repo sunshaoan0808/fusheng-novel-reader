@@ -13,7 +13,12 @@ function chapterKey(){
 function getChapterIdx(){
   try{
     var v = localStorage.getItem(chapterKey());
-    return v === null ? -1 : parseInt(v);
+    if(v === null) return -1;
+    /* C1(chapter-polish 2026-12-18): 坏值(空串/"abc"/旧版残留)parseInt 出 NaN 会传染下游——
+       cutPlot Math.max(0,NaN)=NaN → secs.slice(0,NaN)=[] → 原著大纲被滤光;
+       聊天设置渲染"第NaN章"。非数字一律归 -1(默认章),对外语义不变 */
+    var n = parseInt(v, 10);
+    return isNaN(n) ? -1 : n;
   }catch(e){ return -1; }
 }
 function setChapterIdx(i){
@@ -132,7 +137,15 @@ window.plotSave = ()=>{
 const g = $("#p_outline").value.trim();
 const pg = getPlot()||{};
 pg.outline = g; pg.updatedAt = Date.now();
-savePlot(pg); plotGoBack();
+savePlot(pg);
+/* C4(chapter-polish 2026-12-18): 真 savePlot(app_plotline.js:10)吞异常只 toast、无返回值,
+   旧版配额满/存储被禁时仍无条件 plotGoBack——编辑页随 showChat 重建,
+   用户刚写的大纲连同 textarea 一起销毁。写后回读校验: outline 与输入不符就留在
+   编辑页(草稿保住, savePlot 已报失败); 回读本身也纳入守卫 */
+let ok = false;
+try{ const chk = getPlot(); ok = !!chk && String(chk.outline) === g; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(!ok) return;
+plotGoBack();
 };
 window.plotRestore = ()=>{
 const pg = getPlot()||{};
@@ -141,7 +154,11 @@ savePlot(pg); plotEditor();
 };
 window.plotClearOutline = async ()=>{
 if(!(await uiConfirm("清空大纲", "清空当前剧情大纲？", "清空"))) return;
-savePlot({outline:"", updatedAt: Date.now()}); plotEditor();
+/* C2(chapter-polish): 合并写回,与 plotSave/plotRestore 同款。
+   原整对象覆盖会把存档恢复(app_saves)灌入的 plot 其它字段一并抹掉 */
+const pg = getPlot()||{};
+pg.outline = ""; pg.updatedAt = Date.now();
+savePlot(pg); plotEditor();
 };
 /* ============ 情景预设 (对标星野: 哄睡/专属时光; 点选后成为本轮+后续的情景模式) ============ */
 const SCENARIOS = [
@@ -199,7 +216,9 @@ try{ if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ conso
 if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
   try{ RP_GROUP_HOST.stop(hk, "聊天记录已清空"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-localStorage.removeItem(hk);
+/* C3(chapter-polish): removeItem 在隐私模式/禁用存储下会抛;原裸调用把整条清理链炸断
+   （确认框已答应"清空",RP_MEM 和 IDB 却没清）。与下面 RP_STORE 删除同款容错 */
+try{ localStorage.removeItem(hk); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大历史可能已搬进 IDB/文件层（MEM 镜像也要清，否则清完还显示旧记录） */
 try{ if(typeof RP_STORE!=="undefined" && RP_STORE.removeItemAsync){ RP_STORE.removeItemAsync(hk).catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode==="single") RP_MEM.clear(CHAT.runId, CHAT.name);
@@ -219,8 +238,12 @@ const povStoreKey = ()=> `nd_pov_${CHAT.runId}_${CHAT.mode==="group"?"__group":C
 function loadPov(){
 let o = {};
 try{ o = JSON.parse(localStorage.getItem(povStoreKey())) || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-CHAT.pov = o.pov || "player";
-CHAT.person = o.person || "second";
+/* C6(chapter-polish 2026-12-18): 旧版把存储里的非法字段直接透传——app_plotline.js:310/327/1172
+   用 `CHAT.pov || "player"` 兼容空缺但兼容不了垃圾值,未知视角/人称原样进 prompt;
+   且设置页两排 chip 全不亮,用户看着"没选"实际存着坏值(状态不一致)。
+   白名单归一:非法回落默认,与缺键时的默认语义完全一致,合法值行为不变 */
+CHAT.pov = POVS.some(p=>p.id===o.pov) ? o.pov : "player";
+CHAT.person = PERSONS.some(p=>p.id===o.person) ? o.person : "second";
 }
 function savePov(){
 try{ localStorage.setItem(povStoreKey(), JSON.stringify({pov: CHAT.pov||"player", person: CHAT.person||"second"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }

@@ -10,6 +10,18 @@ if(typeof window.unmountModal !== "function") window.unmountModal = (el, keep)=>
 const $ = (s) => document.querySelector(s);
 const view = $("#view"), titleEl = $("#title"), subEl = $("#sub"),
 tabs = $("#tabs"), mainnav = $("#mainnav");
+/* 主题包招牌系统⑥（2026-12-19 一期）：data-brand 只落真品牌位（首页「浮生」）。
+ * 其余功能页标题（设置/创作/书名等）不再吃 Logo 字效后缀——铁穹 ▞、素昼蓝点
+ * 从此只出现在真招牌位；监听 textContent 变化自动摘/挂，免改 20 处赋值点。 */
+try{
+  if(typeof MutationObserver === "function" && titleEl && titleEl.setAttribute){
+    if(titleEl.textContent === "浮生") titleEl.setAttribute("data-brand", "1");
+    new MutationObserver(function(){
+      if(titleEl.textContent === "浮生") titleEl.setAttribute("data-brand", "1");
+      else titleEl.removeAttribute("data-brand");
+    }).observe(titleEl, {childList:true, characterData:true, subtree:true});
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let INDEX = [], RUN = null, TAB = "chars", NAV = "product";
 /* 导航代次（2026-12-13 底栏串页修复）：每次 setNav 自增。
  * 按需拉 run 数据 / 等字体壁纸的异步页在每段 await 回来后用它确认自己仍是当前路由；
@@ -99,8 +111,11 @@ return html;
 let __skCurrent = "";
 window.__scrollKeepReset = ()=>{ __skCurrent = ""; };
 window.__scrollKeepBegin = (key)=>{
+  /* 首次进入/换页无需读几何：旧页 DOM 可能刚被路由改样式，scrollTop 会
+   * 强制布局。只有确实同页重刷才取当前滚动位置。 */
+  if(__skCurrent !== key) return {key, top:0};
   const live = Math.max(window.scrollY || 0, (typeof view !== "undefined" && view && view.scrollTop) || 0);
-  return {key, top: (__skCurrent === key) ? live : 0};
+  return {key, top:live};
 };
 window.__scrollKeepEnd = (ctx)=>{
   if(!ctx) return;

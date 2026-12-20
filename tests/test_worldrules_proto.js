@@ -3,7 +3,7 @@
  * Datalog-lite 固定点（同势力 allied/敌对 enemy/环收敛/去重/优先级冲突/新增规则改结果）、
  * 李逵 fixture 结构与因果（tell 只写信念→at_risk；行动校验各 violations；accepted 后
  * e707/e709 invalidated、e711 at_risk、e720 不动、限跳限条、幂等不重复 log）、
- * tick 时间/忙碌/计划生效、知识只能到 at_risk、index 脚本 206 门禁。 */
+ * tick 时间/忙碌/计划生效、知识只能到 at_risk、index 脚本 207 门禁。 */
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -370,19 +370,19 @@ function cloneWith(fn){ const w = clone(freshKnown().world); fn(w); return w; }
     { id: "pf", type: "lodge_below", actorId: "likui", eventId: "e707", locationId: "lingxia", day: 1 }, forbidRules), "forbidden_by_rule"));
 }
 
-/* ---------- 7. index 加载与 206 脚本数门禁 ---------- */
+/* ---------- 7. index 加载与 207 脚本数门禁 ---------- */
 {
   const scripts = [...index.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
   t("index 加载 rp/worldrules.js，位于 rp/worldtick.js 之后且全部本地",
     scripts.includes("rp/worldrules.js")
     && scripts.indexOf("rp/worldrules.js") === scripts.indexOf("rp/worldtick.js") + 1
     && scripts.every(s => !/^(?:https?:)?\/\//i.test(s)));
-  t("index 静态脚本数门禁 206", scripts.length === 206, "当前 " + scripts.length);
+  t("index 静态脚本数门禁 207", scripts.length === 207, "当前 " + scripts.length);
   const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
   const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
-  t("脚本数门禁同步 206 并注明 +rp/worldrules.js",
-    p1.includes("<= 206") && p1.includes("+rp/worldrules.js")
-    && pf6.includes("<= 206") && pf6.includes("+rp/worldrules.js"));
+  t("脚本数门禁同步 207 并注明 +rp/worldrules.js",
+    p1.includes("<= 207") && p1.includes("+rp/worldrules.js")
+    && pf6.includes("<= 207") && pf6.includes("+rp/worldrules.js"));
 }
 
 console.log("worldrules_proto: " + pass + " pass, " + fail + " fail");
