@@ -88,6 +88,7 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var assemblySeq = 0;
 /* 段来源路径映射（经典/ST 通用） */
 var SEG_SOURCE = {
   identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
@@ -1413,6 +1414,7 @@ function buildMessages(card, ctx, budget){
   for(var mti = 0; mti < messages.length; mti++)
     __msgTokens += estTokens(messages[mti] && messages[mti].content);
   lastAssembly = {
+    id: "A" + Date.now().toString(36) + (assemblySeq++).toString(36),
     version: 1,
     preset: preset.name,
     stPreset: stName,

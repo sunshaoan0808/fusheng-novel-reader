@@ -69,6 +69,10 @@ function adapterFor(){ return adapters.openai; }
  * 会把 A 的思考记到 B 头上（飞轮审计实锤），故改局部 sink。 */
 function __aiEmit(rec){
   try{
+    if(rec && !rec.assemblySnapshot && typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.getLastAssembly){
+      var assembly = RP_PROMPT.getLastAssembly();
+      if(assembly && assembly.id) rec.assemblySnapshot = assembly;
+    }
     if(typeof window !== "undefined" && typeof window.__aiLogHook === "function")
       window.__aiLogHook(rec);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
