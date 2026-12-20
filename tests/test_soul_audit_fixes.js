@@ -90,6 +90,22 @@ async function main(){
     "soul_ad.js", "soul_ae.js", "soul_af.js", "soul_ag.js", "soul_ah.js",
     "soul_ai.js", "soul_aj.js", "soul_ak.js"];
   t("P3: 13 个死模块无 script 标签", dead.every(function(f){ return html.indexOf(f) < 0; }));
+  t("P3: 13 个死模块已从仓库移除", dead.every(function(f){ return !fs.existsSync(WWW + "/rp/" + f); }));
+  var runtime = [];
+  function collect(dir){
+    fs.readdirSync(dir, {withFileTypes: true}).forEach(function(entry){
+      var path = dir + "/" + entry.name;
+      if(entry.isDirectory()) collect(path);
+      else if(/\.(js|html)$/.test(entry.name)) runtime.push(fs.readFileSync(path, "utf8"));
+    });
+  }
+  collect(WWW);
+  t("P3: 全部运行时 JS/HTML 无死模块加载或全局引用", dead.every(function(f){
+    var global = "RP_SOUL_" + f.replace(/^soul_/, "").replace(/\.js$/, "").toUpperCase();
+    if(global === "RP_SOUL_ZZ") global = "RP_SOUL_Z";
+    var ref = new RegExp("\\b" + global + "\\b");
+    return runtime.every(function(src){ return src.indexOf(f) < 0 && !ref.test(src); });
+  }));
 
   console.log("\nPASS: " + pass + " FAIL: " + fail);
   process.exit(fail ? 1 : 0);
