@@ -10616,25 +10616,14 @@ return api;
 
 
 /* 2026-12-20 试跑打包种子（仅首次启动生效，标记 nd_seed_smart_v1）：
- * 预置 magpie smart 接口 + 米尼猫预设计划 + 《网调》沈清鸢试跑聊天记录。
- * 标记存在后不再写，用户之后改设置/聊天不会被覆盖。 */
+ * 只预置米尼猫预设 + 《网调》沈清鸢试跑聊天记录，不碰任何 API 配置。
+ * P0 安全修复（2026-12-20）：删除原先内置的共享 API 端点与 Key——共享凭据不得
+ * 进客户端/仓库（公开仓库等同泄漏）；API 端点/Key/角色路由/LLM 模式一律由用户
+ * 在设置页自行填写，种子不再写 nd_api_cfg_v1 / nd_llm_roles_v1 / nd_llm_v2_mode。 */
 (function(){
   if(typeof localStorage === "undefined") return;
   try{
     if(localStorage.getItem("nd_seed_smart_v1") === "1") return;
-    var c = {};
-    try{ c = JSON.parse(localStorage.getItem("nd_api_cfg_v1") || "{}") || {}; }catch(e){ c = {}; }
-    if(!c || typeof c !== "object") c = {};
-    c.base = "https://magpie.claw.ssan.me/v1";
-    c.model = "aws-quick/smart";
-    c.key = "sk-hermes-bbac2c78161a254c46cc7a9af9ae13d440538eaccaf7a287";
-    c.keyBase = c.base;
-    localStorage.setItem("nd_api_cfg_v1", JSON.stringify(c));
-    try{ localStorage.setItem("nd_llm_v2_mode", JSON.stringify({mode:"legacy", by:"user", at:Date.now()})); }catch(e){}
-    try{
-      var roles = JSON.parse(localStorage.getItem("nd_llm_roles_v1") || "null");
-      if(roles && typeof roles === "object"){ roles.chat = null; localStorage.setItem("nd_llm_roles_v1", JSON.stringify(roles)); }
-    }catch(e){}
     var arr = [];
     try{ arr = JSON.parse(localStorage.getItem("nd_stpresets") || "[]") || []; }catch(e){ arr = []; }
     if(!Array.isArray(arr)) arr = [];
@@ -10715,11 +10704,10 @@ if(typeof window !== "undefined"){ window.RP_KEYBIND = RP_KEYBIND; }
  * x-opencode-session 头（预检 Allow-Headers 只有 Content-Type/Authorization），
  * WebView fetch 永远发不出 Go 的聊天请求。改走安卓原生层：请求参数经 JsBridge
  * 交给原生 HttpURLConnection 发出（原生不受跨域限制），响应分片回灌 JS。
- * 2026-12-20 扩展：所有 http(s) API 请求都优先走原生通道。原来只对
- * opencode.ai/zen/go 放行，用户换成别的 OpenAI 兼容 API 时 WebView 的 CORS
- * 预检/缺少 Access-Control-Allow-Origin 只会抛「Failed to fetch」，连 /models
- * 都拉不出来；原生 HttpURLConnection 不带浏览器同源策略。请求体过大
- * (>900KB，如带图 vision) 时桥参数传递不可靠，回落 fetch。 */
+ * 2026-12-20 扩展：所有 http(s) API 请求都优先走原生通道（绕开 WebView CORS）。
+ * P0 安全修复（2026-12-20）：明文/内网放行只在原生层判定——正式包仅允许 https 且禁
+ * 内网目标，可调试包（FLAG_DEBUGGABLE）才允许 http/内网；前端不做第二套策略判断，
+ * 被拒时原生回中文原因，避免两套白名单分叉。请求体过大（>900KB）时回落 fetch。 */
 (function(){
   var seq = 0;
   var pending = {};

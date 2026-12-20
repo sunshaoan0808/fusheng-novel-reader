@@ -86,7 +86,7 @@ node tools/device_acceptance.js --adb "<adb 路径>" --serial 127.0.0.1:62001
 
 ## 安全说明
 
-- **API Key**：只存本机。v41 起，APK 内（原生壳带 `ndSecret*` 桥、Android Keystore 自检通过）会把 `nd_api_cfg_v1` / `nd_distill_llm` / `nd_api_profiles` 里的 Key 剥离出来，用 Keystore 生成的 AES-256-GCM 密钥加密存进私有 SharedPreferences，localStorage 只留空串和标记（`www/rp/securekey.js`，已有明文 Key 首次启动自动迁移；任何一步失败都回退明文 localStorage，不丢 Key）。浏览器预览与旧版壳仍是 localStorage。设置页不再把 Key 回显到页面 DOM（输入框留空表示沿用已保存的 Key）；导出/分享不包含 Key。请优先使用 `https://` 接口，填 `http://` 时保存前会二次确认并提示明文传输风险。
+- **API Key**：只存本机。v41 起，APK 内（原生壳带 `ndSecret*` 桥、Android Keystore 自检通过）会把 `nd_api_cfg_v1` / `nd_distill_llm` / `nd_api_profiles` 里的 Key 剥离出来，用 Keystore 生成的 AES-256-GCM 密钥加密存进私有 SharedPreferences，localStorage 只留空串和标记（`www/rp/securekey.js`，已有明文 Key 首次启动自动迁移；任何一步失败都回退明文 localStorage，不丢 Key）。浏览器预览与旧版壳仍是 localStorage。设置页不再把 Key 回显到页面 DOM（输入框留空表示沿用已保存的 Key）；导出/分享不包含 Key。请优先使用 `https://` 接口，填 `http://` 时保存前会二次确认并提示明文传输风险。正式包（非可调试构建）的 Android 清单不开明文、原生请求通道只放行 `https://` 并拒绝环回/私网地址；仅 `DEBUG=1` 可调试包允许 http 与局域网联调。
 - **导入角色卡视为不可信输入**：字段有长度上限，世界书触发键里的正则做灾难性回溯（ReDoS）静态拦截并对匹配文本截断；`<small>`/世界书等所有渲染路径走统一转义。
 - **清除数据**走 `RP_STORE.wipeAll()`，同时清 localStorage / IndexedDB / App 私有目录文件，不会留下可恢复的副本。
 

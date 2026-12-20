@@ -9,7 +9,6 @@
         <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
     <application
-        android:usesCleartextTraffic="true"
         android:label="浮生"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
