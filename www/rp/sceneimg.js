@@ -434,6 +434,10 @@ if(typeof RP_IMGLOOK !== "undefined"){
 var exLook = (typeof RP_IMGLOOK.promptConstraint==="function") ? RP_IMGLOOK.promptConstraint(names, opts.appearance||{}, sceneText, opts.exclusions||{}) : "";
 if(exLook) parts.push(exLook);
 }
+if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
+var exDesign = RP_IMAGEPACK.promptFor(names);
+if(exDesign) parts.push(exDesign);
+}
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");
 }

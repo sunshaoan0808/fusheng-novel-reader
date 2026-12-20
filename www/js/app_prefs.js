@@ -604,6 +604,9 @@ if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store
 storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: d.cgId ? ("cg-" + String(d.cgId)) : "cg"});
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 m.cgImg = storedRef; if(d.cgId) m.cgId = d.cgId;
+try{ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.issue === "function"){
+  m.imgPackId = RP_IMAGEPACK.issue({ kind:"cg", ref:storedRef, cgId:d.cgId || "", runId:d.runId || "", name:d.name || "" });
+} }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);

@@ -1,0 +1,28 @@
+/* RP_IMAGEPACK 回归：编号永不复用/目录/角色定妆匹配与 prompt。 */
+"use strict";
+const path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+globalThis.localStorage = (()=>{ let m={}; return {getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>delete m[k],clear:()=>{m={}}}; })();
+localStorage.clear();
+const IP = require(path.join(__dirname, "..", "www", "rp", "imagepack.js"));
+const id1 = IP.issue({ kind:"scene", ref:"blobstore://a", name:"大观园", prompt:"p1" });
+const id2 = IP.issue({ kind:"cg", ref:"blobstore://b", cgId:"c1", name:"黛玉" });
+t("编号格式", id1 === "img-000001" && id2 === "img-000002");
+t("目录可查", IP.get(id1).kind === "scene" && IP.get(id2).cgId === "c1");
+IP.remove(id1); IP.remove(id2);
+const id3 = IP.issue({ kind:"scene", ref:"blobstore://c" });
+t("删除后编号不复用", id3 === "img-000003");
+localStorage.setItem(IP.CAT_KEY, "{}");
+const id4 = IP.issue({ kind:"image" });
+t("清目录后序号不回收", id4 === "img-000004");
+IP.setDesign(IP.designKey("honglou", "林黛玉"), { aliases: ["林妹妹","颦儿"], outfit: "月白衫、白玉兰簪", refImg: "img-000004" });
+const d = IP.getDesign("honglou::林黛玉");
+t("定妆读取", d && d.outfit.includes("月白衫") && d.aliases.length === 2);
+t("按别名匹配", IP.designsForName("颦儿").length === 1 && IP.designsForName("颦儿")[0].name === "林黛玉");
+const pr = IP.promptFor(["林黛玉", "贾宝玉"]);
+t("生图 prompt 带定妆", pr.includes("月白衫") && pr.includes("参考图：img-000004") && !pr.includes("贾宝玉"));
+t("无定妆返回空", IP.promptFor(["无名"]) === "");
+t("坏数据不崩", (()=>{ try{ localStorage.setItem(IP.CAT_KEY,"{bad"); localStorage.setItem(IP.DES_KEY,"{bad"); IP.list(); IP.promptFor("林黛玉"); return true; }catch(e){ return false; } })());
+console.log(`imagepack: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

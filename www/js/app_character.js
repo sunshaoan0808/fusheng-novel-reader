@@ -5395,6 +5395,10 @@ window.openCardArchive = (runId, nm)=>{
 
   /* 1h-4. 2026-12-19 点 · 每日日程：8天点日程/天气/锁天/成人票标记，按聊本地保存 */
   h += pointsPanelHTML();
+  /* 1h-5. 2026-12-20 结构化记忆槽：四槽位本地摘要；空槽不注入 prompt */
+  h += memorySlotsPanelHTML();
+  /* 1h-6. 2026-12-20 图像包/角色定妆：永不复用编号 + 固定外观一致性 */
+  h += imagePackPanelHTML();
 
   /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
   let linesInit = null;
@@ -5615,6 +5619,8 @@ window.openCardArchive = (runId, nm)=>{
   pcommentsPanelBind();
   adultPanelBind();
   pointsPanelBind(runId, nm, card);
+  memorySlotsPanelBind(runId, nm);
+  imagePackPanelBind(runId, nm);
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
   theaterPanelBind(runId, nm, card);
@@ -7724,3 +7730,92 @@ window.travWorldActionSubmit = function(){
     return null;
   }
 };
+
+/* ---------- 结构化记忆槽（RP_MEMORYSLOTS）档案页面板 ---------- */
+function memorySlotsPanelHTML(){
+  return `<h2 class="sec">🧠 结构化记忆槽</h2><div class="card" id="memorySlotsPanel">`
+    + `<div class="meta" id="memorySlotsMeta">四个槽位只做本地摘要；为空时不注入 prompt</div>`
+    + `<div class="field"><label for="msRelationship">关系</label><textarea id="msRelationship" rows="2" placeholder="例如：与某人相识、彼此试探"></textarea></div>`
+    + `<div class="field"><label for="msGoal">目标</label><textarea id="msGoal" rows="2" placeholder="当前最主要的目标"></textarea></div>`
+    + `<div class="field"><label for="msSecret">秘密</label><textarea id="msSecret" rows="2" placeholder="尚未公开、只有本人知道的事"></textarea></div>`
+    + `<div class="field"><label for="msState">当前状态</label><textarea id="msState" rows="2" placeholder="此刻处境/情绪/地点"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="msSave" type="button">保存记忆槽</button></div>`
+    + `<div class="hint" id="msMsg">只写摘要，不写原文长篇；槽位注入优先级高于零散记忆。空槽位不会产生 prompt 段。</div></div>`;
+}
+function memorySlotsPanelBind(runId, nm){
+  const btn = document.getElementById("msSave");
+  if(!btn) return;
+  const sc = (typeof RP_MEMORYSLOTS !== "undefined") ? RP_MEMORYSLOTS.scopeKey(runId, nm) : "";
+  const fill = ()=>{
+    if(!sc || typeof RP_MEMORYSLOTS === "undefined") return;
+    let s = null;
+    try{ s = RP_MEMORYSLOTS.load(sc); }catch(e){ s = null; }
+    if(!s) return;
+    ["relationship","goal","secret","state"].forEach(k=>{
+      const el = document.getElementById("ms" + k.charAt(0).toUpperCase() + k.slice(1));
+      if(el) el.value = s[k] || "";
+    });
+    const meta = document.getElementById("memorySlotsMeta");
+    if(meta) meta.textContent = "当前 scope：" + String(sc).replace(/^nd_rp_memoryslots_v1::/, "") + "（本地）";
+  };
+  fill();
+  btn.addEventListener("click", ()=>{
+    const msg = document.getElementById("msMsg");
+    if(typeof RP_MEMORYSLOTS === "undefined"){ if(msg) msg.textContent = "记忆槽模块未加载"; return; }
+    const patch = {
+      relationship: (document.getElementById("msRelationship") || {}).value || "",
+      goal: (document.getElementById("msGoal") || {}).value || "",
+      secret: (document.getElementById("msSecret") || {}).value || "",
+      state: (document.getElementById("msState") || {}).value || ""
+    };
+    try{
+      RP_MEMORYSLOTS.save(sc, patch);
+      if(typeof rpToast === "function") rpToast("记忆槽已保存");
+      if(msg) msg.textContent = "已保存；下次生成只注入非空槽位。";
+    }catch(e){ if(msg) msg.textContent = "保存失败：" + (e && e.message || e); }
+  });
+}
+
+/* ---------- 图像包/角色定妆（RP_IMAGEPACK）档案页面板 ---------- */
+function imagePackPanelHTML(){
+  return `<h2 class="sec">🖼 图像包 · 角色定妆</h2><div class="card" id="imagePackPanel">`
+    + `<div class="meta" id="ipMeta">图像编号永不复用；定妆外观会自动带入生图 prompt</div>`
+    + `<div class="field"><label for="ipAliases">别名（逗号分隔）</label><input type="text" id="ipAliases" placeholder="例如：小名、别称"></div>`
+    + `<div class="field"><label for="ipOutfit">固定外观 / 服饰</label><textarea id="ipOutfit" rows="3" placeholder="例如：月白衫、素色裙、簪白玉兰簪；不可改的胎记/发色"></textarea></div>`
+    + `<div class="field"><label for="ipRef">参考图（可选，图片引用或 URL）</label><input type="text" id="ipRef" placeholder="blobstore://... 或 https://..."></div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="ipSave" type="button">保存定妆</button></div>`
+    + `<div class="hint" id="ipMsg">只做本地提示词约束与编号追溯，不带图训练、不联网。保存后生图时按角色名/别名自动匹配。</div></div>`;
+}
+function imagePackPanelBind(runId, nm){
+  const btn = document.getElementById("ipSave");
+  if(!btn) return;
+  const key = (typeof RP_IMAGEPACK !== "undefined") ? RP_IMAGEPACK.designKey(runId, nm) : "";
+  const fill = ()=>{
+    if(!key || typeof RP_IMAGEPACK === "undefined") return;
+    let d = null; try{ d = RP_IMAGEPACK.getDesign(key); }catch(e){ d = null; }
+    if(d){
+      const al = document.getElementById("ipAliases"); if(al) al.value = (d.aliases || []).join("，");
+      const of = document.getElementById("ipOutfit"); if(of) of.value = d.outfit || "";
+      const rf = document.getElementById("ipRef"); if(rf) rf.value = d.refImg || "";
+    }
+    const meta = document.getElementById("ipMeta");
+    if(meta){
+      let n = 0, last = "";
+      try{ const l = RP_IMAGEPACK.list(); n = l.length; last = n ? l[l.length - 1].id : ""; }catch(e){}
+      meta.textContent = "已登记图像：" + n + " 张" + (last ? " · 最新 " + last : "") + "；编号永不复用";
+    }
+  };
+  fill();
+  btn.addEventListener("click", ()=>{
+    const msg = document.getElementById("ipMsg");
+    if(typeof RP_IMAGEPACK === "undefined"){ if(msg) msg.textContent = "图像包模块未加载"; return; }
+    const aliases = (document.getElementById("ipAliases") || {}).value || "";
+    const outfit = (document.getElementById("ipOutfit") || {}).value || "";
+    const refImg = (document.getElementById("ipRef") || {}).value || "";
+    try{
+      RP_IMAGEPACK.setDesign(key, { aliases: aliases, outfit: outfit, refImg: refImg });
+      if(msg) msg.textContent = "定妆已保存；之后该角色生图会追加固定外观约束。";
+      if(typeof rpToast === "function") rpToast("角色定妆已保存");
+    }catch(e){ if(msg) msg.textContent = "保存失败：" + (e && e.message || e); }
+  });
+}

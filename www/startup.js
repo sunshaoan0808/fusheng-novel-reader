@@ -4116,6 +4116,22 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 结构化记忆槽（RP_MEMORYSLOTS）：只有非空槽位才注入，空槽不产生段、旧 prompt 零变化。 */
+  var __memorySlotsText = "";
+  try{
+    var __MS = (typeof RP_MEMORYSLOTS !== "undefined" && RP_MEMORYSLOTS) ? RP_MEMORYSLOTS :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_MEMORYSLOTS) || null);
+    if(__MS && typeof __MS.load === "function" && typeof __MS.promptInjection === "function"){
+      var __psk = _pointsScopeFor(card, ctx);
+      if(__psk){
+        var __mscope = (typeof __MS.scopeFromPointsKey === "function") ? __MS.scopeFromPointsKey(__psk) : "";
+        if(__mscope){
+          var __msi = String(__MS.promptInjection(__MS.load(__mscope)) || "").trim();
+          if(__msi) __memorySlotsText = __msi;
+        }
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 成人票（RP_ADULT）：默认关闭；开启后按当前聊天轮次确定性取票，压尾注入规则/票型。
    * 关闭/模块缺失时为空串，旧 prompt 零变化。 */
   var __adultText = "";
@@ -4741,6 +4757,12 @@ function buildMessages(card, ctx, budget){
     __pcommentsAppended = true;
     try{ segTokens.pcomments = estTokens(__pcommentsText); }catch(e){}
   }
+  var __memorySlotsAppended = false;
+  if(__memorySlotsText){
+    messages.push({role: "system", content: __memorySlotsText});
+    __memorySlotsAppended = true;
+    try{ segTokens.memory_slots = estTokens(__memorySlotsText); }catch(e){}
+  }
   var __zonesAppended = false;
   if(__zonesText){
     messages.push({role: "system", content: __zonesText});
@@ -4772,6 +4794,7 @@ function buildMessages(card, ctx, budget){
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
+      (__memorySlotsAppended ? "\n\n" + __memorySlotsText : "") +
       (__zonesAppended ? "\n\n" + __zonesText : "") +
       (__adultAppended ? "\n\n" + __adultText : "") +
       (__pointsAppended ? "\n\n" + __pointsText : ""),
@@ -8945,6 +8968,10 @@ var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") +
 if(typeof RP_IMGLOOK !== "undefined"){
 var exLook = (typeof RP_IMGLOOK.promptConstraint==="function") ? RP_IMGLOOK.promptConstraint(names, opts.appearance||{}, sceneText, opts.exclusions||{}) : "";
 if(exLook) parts.push(exLook);
+}
+if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
+var exDesign = RP_IMAGEPACK.promptFor(names);
+if(exDesign) parts.push(exDesign);
 }
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");

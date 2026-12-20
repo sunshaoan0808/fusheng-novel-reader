@@ -789,6 +789,9 @@ if(!m2){ ov.remove(); return; }
 if(!m2.scene) m2.scene = scene;
 m2.scene.img = storedRef;
 m2.scene.imgPrompt = ta.value;
+try{ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.issue === "function"){
+  m2.scene.imgId = RP_IMAGEPACK.issue({ kind:"scene", ref:storedRef, prompt:ta.value, name:(scene && scene.place) ? String(scene.place) : "scene" });
+} }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
 saveHist(k, h2);
