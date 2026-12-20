@@ -54,10 +54,73 @@ function __navGuard(fn){
 /* 每个页面登记自己的"返回"动作; 顶层页面为 null(此时按返回键直接退出 App)。
    原生层 onBackPressed 调用此入口。 */
 let __backAction = null;
+/* body 级弹层（半屏/选择面板/抽屉/通用 mountModal 弹窗）统一由这里找最上层，
+ * 优先于页面 __backAction 消费返回键；setNav 切页时也会全部收掉，避免弹层跨页残留。 */
+function __navUiFn(name){
+  try{ if(typeof window !== "undefined" && typeof window[name] === "function") return window[name]; }catch(e){ /* ignore */ }
+  try{ if(typeof globalThis !== "undefined" && typeof globalThis[name] === "function") return globalThis[name]; }catch(e){ /* ignore */ }
+  return null;
+}
+function __findTopOverlay(){
+  const get = (id)=>{ try{ return document.getElementById(id); }catch(e){ return null; } };
+  const hasOn = (el)=>!!(el && el.classList && (el.classList.contains("on") || el.classList.contains("show")));
+  const closeVia = (el, fnName, keep)=>{
+    if(fnName){ const f = __navUiFn(fnName); if(f){ f(); return; } }
+    if(typeof el.__motionClose === "function"){ el.__motionClose(); return; }
+    if(typeof unmountModal === "function"){ unmountModal(el, keep); return; }
+    if(typeof closeAnimated === "function") closeAnimated(el, "on"); else if(el.classList) el.classList.remove("on");
+  };
+
+  const dr = get("drawer");
+  if(hasOn(dr)) return { el: dr, close: ()=>closeVia(dr, "toggleDrawer") };
+  const panel = (id, fnName, keep)=>{
+    const el = get(id);
+    if(hasOn(el)) return { el: el, close: ()=>closeVia(el, fnName, keep) };
+    return null;
+  };
+  let t;
+  if((t = panel("modelpick", "closeChatModelPicker"))) return t;
+  if((t = panel("msgsheet", "msgSheet"))) return t;
+  if((t = panel("opensheet", "openSheet"))) return t;
+  if((t = panel("qcfg", "quickCfgClose", true))) return t;
+  if((t = panel("asst_win", "closeAssistant"))) return t;
+  if((t = panel("giftsheet", "closeGiftSheet"))) return t;
+  if((t = panel("worldob", "worldObClose"))) return t;
+  if((t = panel("onboard", "onboardDone"))) return t;
+  const cand = get("aicandsheet");
+  if(cand) return { el: cand, close: ()=>{ const f = __navUiFn("closeCandSheet"); if(f) f(); else if(cand.remove) cand.remove(); } };
+  const letter = get("lettersheetsheet");
+  if(letter) return { el: letter, close: ()=>{ if(letter.remove) letter.remove(); } };
+  try{
+    if(typeof document.querySelectorAll === "function"){
+      const mods = document.querySelectorAll(".motion-modal.on");
+      for(let i = mods.length - 1; i >= 0; i--){
+        const el = mods[i];
+        if(!hasOn(el)) continue;
+        return { el: el, close: ()=>{ closeVia(el, null); } };
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function __closeTopOverlay(){
+  const t = __findTopOverlay();
+  if(!t) return false;
+  try{ t.close(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return true;
+}
+function __closeAllBodyOverlays(){
+  const seen = [];
+  for(let i = 0; i < 16; i++){
+    const t = __findTopOverlay();
+    if(!t || seen.indexOf(t.el) >= 0) break;
+    seen.push(t.el);
+    try{ t.close(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+}
 window.__onBackPressed = ()=>{
   try{
-    const dr = document.getElementById("drawer");
-    if(dr && dr.classList.contains("on")){ toggleDrawer(false); return true; }
+    if(__closeTopOverlay()) return true;
     if(typeof __backAction === "function"){ __backAction(); return true; }
     /* v42：蒸馏/穿越/写卡归到「创作」下，顶层态按返回先回创作页，而不是直接退出 App */
     if(NAV === "distill" || NAV === "traverse" || NAV === "writer"){ setNav("create"); return true; }
@@ -232,7 +295,8 @@ NAV = n;
 if(previousNav === "study" && n !== "study") __backAction = null;
 if(window.__scrollKeepReset) window.__scrollKeepReset();
 try{ msgSheet(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* L2: 切页时关消息菜单，背景压暗回 chat */
-document.body.classList.remove("chatmode","immersive","studymode","studyreviewmode"); /* P2-1: 切页清 immersive；同修课堂/单题复习整屏态一并复位 */
+try{ __closeAllBodyOverlays(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* p0nav: 其余 body 级弹层随切页清掉，不跨页残留 */
+document.body.classList.remove("chatmode","immersive","studymode","studyreviewmode","readermode","rd-chrome-off"); /* P2-1: 切页清 immersive；同修课堂/单题复习整屏态一并复位 */
 try{ document.body.classList.remove("bars-scrolling"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 大改1: 离开聊天页停位置采样器（app_picker 后加载，调用时已可用） */
 try{ if(previousNav === "chat" && n !== "chat" && typeof window.__barSamplerStop === "function") window.__barSamplerStop(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -242,7 +306,8 @@ mainnav.querySelectorAll("button").forEach(b=>
 b.classList.toggle("active", b.dataset.nav===_navTab));
 try{ document.body.classList.toggle("nav-sub", n==="distill" || n==="traverse" || n==="writer"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.scrollTo(0,0);
-if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
+if(n==="fspkpreview"){ tabs.classList.add("hidden"); if(typeof window.__fspkPreviewMount === "function") window.__fspkPreviewMount(); }
+else if(n==="product"){ if(typeof showHomeRoute === "function"){ showHomeRoute(); } else { tabs.classList.toggle("hidden",!RUN); RUN? setTab(TAB,true): showRuns(); } }
 else if(n==="tasks"){ setNav("distill"); }
 else if(n==="chat"){ tabs.classList.add("hidden"); (CHAT.name||CHAT.mode==="traverse"||CHAT.mode==="group") ? showChat() : showChatPicker(); }
 else if(n==="study"){

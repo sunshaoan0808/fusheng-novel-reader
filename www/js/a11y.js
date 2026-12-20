@@ -108,7 +108,7 @@
     if(k !== "Enter" && k !== " " && k !== "Spacebar") return;
     var el = e.target;
     if(!el || el.nodeType !== 1 || NATIVE.test(el.tagName)) return;
-    if(el.getAttribute("role") !== "button" || el.isContentEditable) return;
+    if(el.getAttribute("role") !== "button" || el.isContentEditable || el.hasAttribute("onkeydown")) return;
     e.preventDefault();
     try{ el.click(); }catch(_){ console.warn('[fusheng]', _ && _.message || _); }
   }, true);

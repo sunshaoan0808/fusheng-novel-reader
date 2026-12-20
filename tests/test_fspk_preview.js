@@ -484,6 +484,42 @@ function mkEvilBook(){
     }
   }
 
+  /* ── 13. p0nav：预览走 setNav 路由（外部 Intent 热启动不得残留 chatmode/底栏） ── */
+  {
+    const prevWin = global.window, prevDoc = global.document, prevNav = global.setNav;
+    const prevTitle = global.titleEl, prevSub = global.subEl, prevRuns = global.showRuns;
+    try{
+      const navCalls = [];
+      const viewEl = { innerHTML: "" };
+      const doc = fakeDoc();
+      doc.getElementById = (id) => (id === "view" ? viewEl : null);
+      global.window = { scrollTo(){} };
+      global.document = doc;
+      global.titleEl = { textContent: "" };
+      global.subEl = { textContent: "" };
+      global.showRuns = () => {};
+      global.__backAction = null;
+      global.setNav = (n) => {
+        navCalls.push(n);
+        if(typeof global.window.__fspkPreviewMount === "function") global.window.__fspkPreviewMount();
+      };
+      P.showFspkPreview(cleanResult, { fileName: "intent.zip" });
+      t("p0nav: 预览走 setNav('fspkpreview')", navCalls.indexOf("fspkpreview") >= 0);
+      t("p0nav: 经 setNav 挂载回调渲染预览 HTML", viewEl.innerHTML.indexOf("fspk-preview") > 0);
+      t("p0nav: 预览挂载后登记取消返回动作", typeof global.__backAction === "function");
+      P.defaultCancelHandler();
+      t("p0nav: 取消预览同样走 setNav 回首页", navCalls.indexOf("product") > 0);
+    } finally {
+      if(prevWin === undefined) delete global.window; else global.window = prevWin;
+      if(prevDoc === undefined) delete global.document; else global.document = prevDoc;
+      if(prevNav === undefined) delete global.setNav; else global.setNav = prevNav;
+      if(prevTitle === undefined) delete global.titleEl; else global.titleEl = prevTitle;
+      if(prevSub === undefined) delete global.subEl; else global.subEl = prevSub;
+      if(prevRuns === undefined) delete global.showRuns; else global.showRuns = prevRuns;
+      delete global.__backAction;
+    }
+  }
+
   console.log("\n" + pass + " passed, " + fail + " failed");
   process.exit(fail ? 1 : 0);
 })().catch(e => { console.error("UNCAUGHT", e && e.stack || e); process.exit(1); });
