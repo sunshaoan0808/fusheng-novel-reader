@@ -1,22 +1,36 @@
 {
-  "note": "XSS 防线基线 2026-10-18（审计建议4 固化）。数量只许降不许升。",
+  "note": "XSS 防线基线 2026-10-18（审计建议4 固化）。数量只许降不许升；p0gate 补 D 类黑盒赋值口径。",
   "P1": {
-    "totalExpr": 989,
-    "safe": 679,
-    "numeric": 33,
-    "risky": 277,
+    "totalExpr": 936,
+    "safe": 674,
+    "numeric": 32,
+    "risky": 230,
+    "blackbox": 138,
     "byFile": {
-      "app.js": 221,
+      "app.js": 204,
       "rp/distill_playground.js": 2,
-      "rp/distill_ui.js": 54
+      "rp/distill_ui.js": 24
+    },
+    "byFileBlackbox": {
+      "app.js": 98,
+      "js/fspk_preview.js": 1,
+      "rp/aifill.js": 2,
+      "rp/ambient.js": 1,
+      "rp/distill_ui.js": 21,
+      "rp/llm_roles.js": 1,
+      "rp/llm_ui.js": 1,
+      "rp/soul_config.js": 3,
+      "rp/soul_warm.js": 1,
+      "startup.js": 9
     }
   },
   "P2": {
-    "inline": 655,
-    "withTpl": 257,
-    "withJq": 249,
+    "inline": 1036,
+    "withTpl": 323,
+    "withJq": 315,
     "withEsc": 0,
-    "noJq": 8
+    "noJq": 8,
+    "single": 0
   },
   "privateEscape": []
 }

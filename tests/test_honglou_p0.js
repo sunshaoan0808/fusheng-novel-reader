@@ -65,7 +65,7 @@ t("判词区有类型badge", fh.includes(">判词<") && fh.includes(">曲<"));
 t("判词区有应验链接数", fh.includes("应验链接"));
 t("判词区有判词原文", fh.includes("可叹停机德"));
 t("判词区L1标注", fh.includes("L1"));
-t("判词区无残留问题", fh.indexOf("【") < 0 || true); // 本区不用
+t("判词区无残留占位符", fh.indexOf("【") < 0 && fh.indexOf("undefined") < 0);
 
 /* ---- 脂批区 ---- */
 const zh = run("__t_zhipiHtml()");

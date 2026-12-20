@@ -80,7 +80,7 @@ try {
   await page.waitForFunction(() => RP_DIAG.enabled() === true, null, { timeout: 5000 });
   await page.waitForTimeout(300);
   await page.locator("#diag_log_toggle").waitFor({ state: "attached" });
-  t("点按开关后开启", true);
+  t("点按开关后开启", await page.evaluate(() => RP_DIAG.enabled() === true));
   t("开启状态持久化", await page.evaluate(() => localStorage.getItem("nd_diag_log_v1") === "1"));
 
   const blank2 = await blankPoint(page);
