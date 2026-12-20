@@ -662,7 +662,12 @@ reg({id: "image_portrait", cat: "image", perm: "write",
     var f = card.fields || {};
     var ap = f.appearance_feature || f.visual_identity || "";
     if(!String(ap).trim()) return "「" + a.name + "」的卡没有外貌描述，不编造长相。先用 edit_card_field 给 appearance_feature 补一句再生成。";
-    var prompt = "中国古典小说人物立绘，" + a.name + "，《" + ((runOf(r) || {}).novel || "") + "》中的人物。外貌：" + ap + "。气质服饰：" + (f.voice_dressing || "") + "。工笔国风插画风格，半身像，纯色背景，高质量。";
+    var nv = ((runOf(r) || {}).novel || "");
+    var classicSrc = String(nv) + " " + String(f.tags || "") + " " + String(f.world_type || "") + " " + r;
+    var isClassic = /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(classicSrc);
+    var prompt = (typeof RP_SCENEIMG.portraitPromptFor === "function")
+      ? RP_SCENEIMG.portraitPromptFor(card, a.name, {novel: nv, classic: isClassic, styleKey: a.name})
+      : ("人物立绘，" + a.name + "，《" + nv + "》中的人物。外貌：" + ap + "。气质服饰：" + (f.voice_dressing || "") + "。半身像，纯色背景，高质量。");
     var o = imgCfg();
     return RP_SCENEIMG.generate(o.cfg, o.rp, prompt)
       .then(function(url){

@@ -1,0 +1,25 @@
+/* 生图提示词：画风按角色分散 + 年龄感校正 + 着装对象不输出 [object Object]。 */
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const ctx = vm.createContext({ console });
+vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "www", "rp", "sceneimg.js"), "utf8"), ctx);
+const S = vm.runInContext("RP_SCENEIMG", ctx);
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+t("少女年龄感提示", /年轻女性/.test(S.ageCueFor("性别：女；年龄：少女")));
+t("十六岁识别为年轻", /年轻女性/.test(S.ageCueFor("性别：女；年龄：十六岁左右")));
+t("二十五岁识别为年轻", /年轻女性/.test(S.ageCueFor("性别：女；年龄：二十五岁上下")));
+t("中年女性不强行年轻", !/年轻女性，面容清丽年轻/.test(S.ageCueFor("性别：女；年龄：中年女性，四十二岁")));
+t("老年角色不加年轻约束", S.ageCueFor("性别：女；年龄：老年，自称七十五岁") === "");
+const names = ["林黛玉", "王熙凤", "晴雯", "薛宝钗", "袭人", "苏清婉"];
+const styles = new Set(names.map(n => S.styleFor("portrait", true, n)));
+t("不同角色画风有变化", styles.size >= 2, "unique=" + styles.size);
+t("古典场景仍保留细腻叙事插画", S.styleFor("scene", true, "林黛玉").includes("细腻叙事插画"));
+t("现代立绘仍是现代写实", S.styleFor("portrait", false, "母亲").includes("现代写实人物立绘") && !S.styleFor("portrait", false, "母亲").includes("工笔国风"));
+const p = S.buildPrompt({ place: "潇湘馆", present: ["林黛玉"] }, { appearance: { "林黛玉": "性别：女；年龄：少女；外貌：纤弱" }, styleKey: "林黛玉", classic: true });
+t("场景 prompt 带年龄感约束", p.includes("人物年龄感") && p.includes("年轻女性"));
+const pp = S.portraitPromptFor({ name: "晴雯", novel: "红楼梦", fields: { gender: "女", age_stage: "十六岁", appearance_feature: "眉眼清秀", voice_dressing: { v: "", items: ["身着旧红绫袄", "手腕银镯"] } } }, "晴雯", { novel: "红楼梦", classic: true });
+t("立绘 prompt 带年龄", pp.includes("年龄：十六岁") && /年轻女性/.test(pp));
+t("对象型着装字段不出现 [object Object]", pp.includes("身着旧红绫袄") && !pp.includes("[object Object]"), pp);
+console.log(`img_style_age: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

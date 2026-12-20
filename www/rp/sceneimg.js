@@ -17,6 +17,19 @@ var WX = {clear: "晴朗", cloudy: "多云", rain: "细雨", snow: "飘雪", fog
  * 去掉「原文引句」与证据编号，按标志性排序取关键条目，避免场景描述把人物设定冲掉。
  * 兼容传统 SillyTavern 卡（description/personality/scenario/worldbook/开场白）与结构化 fields。
  * 返回空字符串表示卡上无可锚定信息（不编造）。 */
+function _textOf(v){
+if(v == null) return "";
+if(typeof v === "string") return v;
+if(typeof v === "number" || typeof v === "boolean") return String(v);
+if(typeof v === "object"){
+  if(Array.isArray(v)) return v.map(_textOf).filter(Boolean).join("；");
+  if(Array.isArray(v.items)) return v.items.map(_textOf).filter(Boolean).join("；");
+  if(typeof v.v === "string" && v.v) return v.v;
+  if(typeof v.text === "string" && v.text) return v.text;
+  return "";
+}
+return String(v);
+}
 function _safeModuleCall(fn){
 try{ return fn(); }catch(e){ return null; }
 }
@@ -231,7 +244,7 @@ var ageRaw = String(fields.age_stage == null ? "" : fields.age_stage).trim();
 if(!ageRaw && card){ var at = _cardEntryText(card, name) || _cardSourceText(card, name); var am = at.match(/年龄\s*[:：]\s*([^\n；;，,]+)/); if(am) ageRaw = am[1].trim(); }
 var age = ageRaw.split(/[。；;「（(—–-]/)[0].trim().slice(0, 24);
 var look = _cleanAppearance(fields.appearance_feature || fields.visual_identity || fields.physical_marks || fields.appearance || fields.looks || "");
-if(!look && fields.voice_dressing) look = _cleanAppearance(String(fields.voice_dressing).replace(/[「“][^」”]*[」”]/g, ""));
+if(!look && fields.voice_dressing) look = _cleanAppearance(_textOf(fields.voice_dressing).replace(/[「“][^」”]*[」”]/g, ""));
 if(!look){
 var srcCard = card;
 if(!srcCard && fields && (fields.core_identity || fields.core_traits || fields.description || fields.personality || fields.scenario)){
@@ -403,6 +416,78 @@ pieces.push(add);
 return pieces.join("；").slice(0, 280);
 }catch(e){ return ""; }
 }
+
+/* ===== 画风多样 + 年龄感校正（2026-12-20）=====
+ * 旧版所有场景统一「细腻叙事插画，电影感构图，柔和光影」、所有立绘统一「工笔国风插画风格」，
+ * 结果换书/换角色画风几乎一个样；且立绘 prompt 根本没带年龄，古风女性一律被画成中年相。
+ * 现在按「主角色名」哈希挑一套画风（同一角色始终同一套，不同角色/书自然不同），
+ * 并把人设年龄转成年龄感约束：少女/十几岁/二十几岁必须年轻清丽，年长角色保留年龄特征。 */
+var SCENE_CLASSIC_STYLES = [
+"细腻叙事插画，工笔重彩，设色明丽通透，清雅古风，柔和自然光，构图精致，画面中不要出现文字",
+"细腻叙事插画，水墨淡彩，留白晕染，清逸雅致，色调冷暖相宜，柔和光影，画面中不要出现文字",
+"细腻叙事插画，唯美厚涂古风插画，柔光清透，衣纹发丝细腻，色调温润清雅，画面中不要出现文字",
+"细腻叙事插画，清雅工笔淡彩，浅色绢本，柔和侧逆光，构图疏朗，氛围轻盈，画面中不要出现文字"];
+var SCENE_MODERN_STYLES = [
+"细腻叙事插画，日系清新写真感，自然柔光，浅景深，色调干净通透，画面中不要出现文字",
+"细腻叙事插画，都市胶片摄影感，暖调颗粒，生活化抓拍，柔和自然光，画面中不要出现文字",
+"细腻叙事插画，电影剧照感，自然光层次，低饱和高级灰，真实肤质，画面中不要出现文字",
+"细腻叙事插画，时尚杂志人像摄影，柔光棚拍质感，精致构图，画面中不要出现文字"];
+var PORTRAIT_CLASSIC_STYLES = [
+"工笔国风插画风格，工笔重彩，设色清丽，半身像，纯色背景，高质量。",
+"工笔国风插画风格，水墨淡彩，留白晕染，半身像，纯色背景，高质量。",
+"工笔国风插画风格，唯美厚涂，柔光清透，半身像，纯色背景，高质量。",
+"工笔国风插画风格，清雅工笔淡彩，透明水色，明亮清丽，半身像，纯色背景，高质量。"];
+var PORTRAIT_MODERN_STYLES = [
+"现代写实人物立绘，自然光影，半身像，纯色背景，高质量。",
+"现代写实人物立绘，日系清新写真，自然柔光，半身像，纯色背景，高质量。",
+"现代写实人物立绘，都市胶片人像，暖调颗粒，半身像，纯色背景，高质量。",
+"现代写实人物立绘，时尚杂志棚拍，柔光精致，半身像，纯色背景，高质量。"];
+function _styleHash(str){
+var h = 5381;
+for(var i = 0; i < str.length; i++){ h = (((h << 5) + h) ^ str.charCodeAt(i)) >>> 0; }
+h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
+return h >>> 0;
+}
+function styleFor(kind, classic, key){
+var arr = (kind === "portrait")
+? (classic ? PORTRAIT_CLASSIC_STYLES : PORTRAIT_MODERN_STYLES)
+: (classic ? SCENE_CLASSIC_STYLES : SCENE_MODERN_STYLES);
+var k = String(key == null ? "" : key).trim();
+if(!k) return arr[0];
+return arr[_styleHash(k) % arr.length];
+}
+function _anchorMeta(anchor){
+var s = String(anchor == null ? "" : anchor);
+var gm = s.match(/性别：([^；]+)/), am = s.match(/年龄：([^；]+)/);
+return { gender: gm ? gm[1].trim() : "", age: am ? am[1].trim() : "" };
+}
+/* 返回该人物需要的年龄感描述；年长角色返回空，不强行年轻化。 */
+function ageCueFor(anchor){
+var meta = _anchorMeta(anchor), a = meta.age;
+if(!a) return /女/.test(meta.gender) ? "女性角色面容清秀自然，年龄感随人物设定，不要一律画成中年或老气" : "";
+if(/老年|老妇|老妪|年迈|年老|银发|祖母|姥姥|奶奶|七十五|八十三|八十/.test(a)) return "";
+if(/中年|中老年|母辈|阿姨|四十|五十|六十|七十/.test(a) && !/不老|外貌不老|看起来.*年轻/.test(a)) return "";
+var young = /少女|姑娘|豆蔻|及笄|年轻|青年|新妇|少年|不老|外貌不老|十几岁|十来岁/.test(a);
+var num = (a.match(/\d+/) || [])[0];
+var n = num ? parseInt(num, 10) : NaN;
+if(isNaN(n)){
+  var cnm = a.match(/([一二三四五六七八九十]+)岁/);
+  if(cnm){
+    var cn = cnm[1], tens = 0, ones = 0, map = {"一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9};
+    var ti = cn.indexOf("十");
+    if(ti >= 0){
+      tens = ti === 0 ? 1 : (map[cn.charAt(0)] || 1);
+      ones = ti < cn.length - 1 ? (map[cn.charAt(ti + 1)] || 0) : 0;
+      n = tens * 10 + ones;
+    } else if(cn.length === 1){ n = map[cn] || NaN; }
+  }
+}
+if(!isNaN(n) && n >= 12 && n <= 32) young = true;
+var female = /女/.test(meta.gender);
+if(young) return female ? "年轻女性，面容清丽年轻、年龄感准确，不要画成中年妇人、老态或老气妆容" : "面容年轻、年龄感准确，不要画成中年或老气";
+return female ? "女性角色面容清秀自然，年龄感与人物设定一致，不要过度显老或老气妆容" : "";
+}
+
 function buildPrompt(scene, opts){
 opts = opts || {};
 scene = scene || {};
@@ -418,15 +503,19 @@ var ex = cleanExcerpt(opts.excerpt);
 if(ex) parts.push("画面：" + ex.slice(0, 160));
 }
 var names = (scene.present||[]).slice();
+var __ageCues = [];
 if(scene.present && scene.present.length){
 var pres = scene.present.map(function(nm){
 var ap = opts.appearance && opts.appearance[nm];
 if(ap && typeof ap === "object") ap = ap.text || ap.anchor || "";
+var cue = ageCueFor(ap);
+if(cue) __ageCues.push(nm + "：" + cue);
 return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 }).join("、");
 /* 人物锚点放在场景画面之后并加硬约束，避免被画面/正文摘录冲掉 */
 parts.push("在场：" + pres);
 parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
+if(__ageCues.length) parts.push("人物年龄感：" + __ageCues.join("；"));
 parts.push("人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；所有成年人物保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长");
 }
 var sceneText = cleanExcerpt(opts.excerpt||"") + " " + String(scene.diary||"") + " " + String(scene.place||"");
@@ -438,8 +527,28 @@ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.pr
 var exDesign = RP_IMAGEPACK.promptFor(names);
 if(exDesign) parts.push(exDesign);
 }
-parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
+var styleClassic = (opts.classic !== false);
+var styleKey = opts.styleKey || names[0] || "";
+parts.push(styleFor("scene", styleClassic, styleKey));
 return parts.join("。");
+}
+
+function portraitPromptFor(card, name, opts){
+opts = opts || {};
+var f = (card && card.fields) || {};
+var novel = opts.novel || (card && card.novel) || "";
+var classic = !!opts.classic;
+var anchor = "";
+try{ anchor = characterAnchor(card, name); }catch(e){}
+var meta = _anchorMeta(anchor);
+var metaParts = [];
+if(meta.gender) metaParts.push("性别：" + meta.gender);
+if(meta.age) metaParts.push("年龄：" + meta.age);
+var metaStr = metaParts.length ? (metaParts.join("；") + "。") : "";
+var cue = ageCueFor(anchor);
+var style = styleFor("portrait", classic, opts.styleKey || name || novel);
+var ratioLine = "人物比例：年龄、丰腴/丰满等体态描写不等于矮壮；保持正常成人的身高与人体比例，身形舒展匀称，不要五短身材、不要矮胖敦实、不要Q版短身、不要压缩腿长。";
+return (classic ? "中国古典小说人物立绘" : "人物立绘") + "，" + name + "，" + (novel ? ("《" + novel + "》中的人物。") : "人物。") + metaStr + "外貌：" + (f.appearance_feature || f.visual_identity || "") + "。气质服饰：" + _textOf(f.voice_dressing) + "。" + (cue ? (cue + "。") : "") + ratioLine + style;
 }
 
 function channelOf(cfg, rpCfg){
@@ -840,7 +949,7 @@ if(!budgetReserved){
 var gate = consumeAutoBudget(chatKey, args);
 if(!gate.ok) return null;
 }
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions});
+var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
@@ -874,13 +983,13 @@ args = args || {};
 var now = Date.now();
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions});
+var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt, exclusions: args.exclusions, styleKey: args.styleKey, classic: args.classic});
 return await generate(args.cfg, null, prompt, (now % 100000));
 }catch(e){ return null; }
 }
 
 return {
-buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
+buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,

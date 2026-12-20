@@ -387,10 +387,13 @@ const c = portraitCardFor(runId, name);
 const f = (c&&c.fields)||{};
 const novel = ((window.__DATA__||{}).runs||{})[runId];
 const nv = (novel&&novel.novel)||((c&&c.novel)||"");
-/* 按作品气质选画风：红楼/古风/仙侠等用工笔国风；现代题材不再硬套「中国古典小说/工笔国风」，
- * 否则现代人物会被画成古装小人、比例走样。 */
+/* 按作品气质选画风：红楼/古风/仙侠等用工笔国风；现代题材不再硬套「中国古典小说/工笔国风」。 */
 const styleSrc = String(nv||"") + " " + String((novel&&novel.tags)||"") + " " + String(f.tags||"") + " " + String(f.world_type||"");
 const isClassic = /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(styleSrc);
+try{
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG && typeof RP_SCENEIMG.portraitPromptFor === "function")
+    return RP_SCENEIMG.portraitPromptFor(c || {name:name, fields:f, novel:nv}, name, {novel:nv, classic:isClassic, styleKey:name});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const styleTail = isClassic
   ? "工笔国风插画风格，半身像，纯色背景，高质量。"
   : "现代写实人物立绘，自然光影，半身像，纯色背景，高质量。";
@@ -677,6 +680,21 @@ if(!rows.length) return `<div class="scene-look-empty">在场人物暂无可排�
 return rows.join("");
 }catch(e){ console.warn('[fusheng]', e && e.message || e); return ""; }
 }
+/* 场景画风：按聊天/作品判断古典或现代，交给 RP_SCENEIMG.styleFor 挑选具体画风。 */
+function __sceneClassicStyle(runId){
+try{
+  const D = window.__DATA__ || {};
+  const run = (D.runs || {})[runId] || {};
+  let src = [run.novel, run.tags, runId].join(" ");
+  if(typeof CHAT !== "undefined" && CHAT && CHAT.name && typeof RP !== "undefined" && typeof RP.findCard === "function"){
+    const c = RP.findCard(runId, CHAT.name);
+    const f = (c && c.fields) || {};
+    src += " " + String((c && c.novel) || "") + " " + String((c && c.description) || "").slice(0, 200) + " " + String(f.tags || "") + " " + String(f.world_type || "");
+  }
+  if(!String(src).trim()) return false;
+  return /(红楼|水浒|西游|三国|聊斋|古风|古言|仙侠|修仙|武侠|江湖|宫斗|宫廷|朝堂|玄幻)/.test(src);
+}catch(e){ return false; }
+}
 /* 场景卡「配图/重画」浮层：prompt 先行可改（沿用立绘浮层模式），生成后预览、保存才挂卡 */
 window.sceneImgForm = (idx)=>{
 const k = chatHistKey();
@@ -696,7 +714,8 @@ const promptScene = Object.assign({}, scene, {present: names.length ? names : (s
 const exKey = __sceneChatKey() || k;
 let exclState = __sceneExclState();
 let exclusions = __sceneExclMap(names, exclState);
-const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions});
+const __runId0 = __sceneRunId();
+const prompt0 = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__runId0)});
 const savedPrompt = (typeof scene.imgPrompt === "string" && scene.imgPrompt.trim()) ? scene.imgPrompt : "";
 const initialPrompt = savedPrompt || prompt0;
 const ov = document.createElement("div");
@@ -729,7 +748,7 @@ state = RP_IMGLOOK.toggleExcluded(state, nm, traitId);
 state = RP_IMGLOOK.saveExcl(exKey, state);
 exclState = state;
 exclusions = __sceneExclMap(names, exclState);
-const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions});
+const nextPrompt = RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || "", exclusions, styleKey: names[0] || "", classic: __sceneClassicStyle(__sceneRunId())});
 if(ta.value === lastAutoPrompt){
 ta.value = nextPrompt;
 lastAutoPrompt = nextPrompt;
@@ -852,6 +871,8 @@ cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: excerptText,
  exclusions: exclusions,
 seedKey: seedKey,
+styleKey: names[0] || "",
+classic: __sceneClassicStyle(runId),
 chatKey: k,
 budgetReserved: true,
 retries: (opts.retries != null) ? opts.retries : 2,

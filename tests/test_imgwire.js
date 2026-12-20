@@ -60,7 +60,7 @@ t("sceneimg autoSceneImage/autoCgImage 传 exclusions: args.exclusions",
   (R("www/rp/sceneimg.js").match(/exclusions:\s*args\.exclusions/g) || []).length >= 2);
 
 t("buildPrompt 空场景与旧骨架一致（RP_IMGLOOK 加载后无特征是空串）",
-  S.buildPrompt({}, {}) === "场景插画。细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字"
+  S.buildPrompt({}, {}) === "场景插画。细腻叙事插画，工笔重彩，设色明丽通透，清雅古风，柔和自然光，构图精致，画面中不要出现文字"
   && S.buildPrompt(null, {}) === SOLDLESS.buildPrompt(null, {}));
 
 {
@@ -135,7 +135,7 @@ t("buildPrompt 空场景与旧骨架一致（RP_IMGLOOK 加载后无特征是空
     && !p.includes("双人身高关系") && !p.includes("本轮不要给"));
   t("RP_IMGLOOK 未定义时与旧骨架一致",
     p.startsWith("场景插画") && p.includes("在场：A（看书时才戴眼镜）")
-    && p.includes("细腻叙事插画，电影感构图"));
+    && p.includes("细腻叙事插画"));
 }
 
 /* autoSceneImage / autoCgImage 把 exclusions 传进 buildPrompt（运行期验证） */
@@ -217,7 +217,7 @@ t("buildPrompt 空场景与旧骨架一致（RP_IMGLOOK 加载后无特征是空
   t("浮层初始 exclusions 来自 __sceneExclMap(names, 排除状态)",
     formBlock.includes("__sceneExclMap(names, exclState)"));
   t("浮层 buildPrompt 传 exclusions",
-    formBlock.includes("RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || \"\", exclusions})"));
+    formBlock.includes("RP_SCENEIMG.buildPrompt(promptScene, {appearance, excerpt: m.content || \"\", exclusions, styleKey: names[0]") && formBlock.includes("__sceneClassicStyle"));
   t("浮层读取已存 scene.imgPrompt 并优先使用",
     formBlock.includes("scene.imgPrompt") && formBlock.includes("savedPrompt || prompt0"));
   t("浮层有「生图特征（以后不画）」details 区域",
