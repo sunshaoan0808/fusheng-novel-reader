@@ -249,8 +249,27 @@ function asstCtx(){
         if(t){
           ctx.travId = t.id; ctx.travMode = t.mode; ctx.worldName = t.worldName || "";
           ctx.plotrunId = t.plotrunId || null;
+          if(t.worldKind) ctx.worldKind = t.worldKind;
+          if(t.worldId) ctx.worldId = t.worldId;
           if(t.charName) ctx.charName = t.charName;
           if(t.worldKind === "book" && t.worldId) ctx.runId = t.worldId;
+        }
+      }
+      if(CHAT.mode !== "traverse" && CHAT.runId && !ctx.worldKind){
+        if(CHAT.runId === "imported"){
+          ctx.worldKind = "card";
+          var wid = "";
+          if(CHAT.name && typeof RP_CARDIMPORT !== "undefined" && RP_CARDIMPORT.find){
+            var ic = RP_CARDIMPORT.find(CHAT.name);
+            if(ic && ic.id != null) wid = String(ic.id);
+          }
+          if(!wid && Array.isArray(CHAT.members)) wid = CHAT.members.slice().sort().join("|");
+          ctx.worldId = wid || CHAT.name || "imported";
+          if(typeof chatKey === "function" && CHAT.name)
+            ctx.chatId = chatKey(CHAT.runId, CHAT.name);
+        }else{
+          ctx.worldKind = "book";
+          ctx.worldId = String(CHAT.runId);
         }
       }
       if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")

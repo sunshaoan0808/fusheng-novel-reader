@@ -1336,21 +1336,21 @@ function restoreSnap(snap){
     }
     RP_WRITER.saveCustomChars(list);
   }else if(snap.kind === "asstmem"){
-    memSave(snap.prev);
+    if(snap.key) memSaveKey(snap.key, snap.prev); else memSave(snap.prev);
   }else if(snap.kind === "plotplan"){
     if(snap.prev == null) RP_PLOTPLAN.clear(snap.id); else RP_PLOTPLAN.set(snap.id, snap.prev);
   }else if(snap.kind === "inject"){
     if(typeof asstUndoInject === "function") asstUndoInject(snap.text);
   }
 }
-SNAPS.remember = function(){ return {kind: "asstmem", prev: memLoad()}; };
+SNAPS.remember = function(a, ctx){ return {kind: "asstmem", key: memKeyOf(ctx), prev: memLoad(ctx)}; };
 SNAPS.forget_memory = SNAPS.remember;
-VERIFIES.remember = function(a){
-  return memLoad().indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad().length + " 条" : "⚠ 没记上";
+VERIFIES.remember = function(a, ctx){
+  return memLoad(ctx).indexOf(String(a.text || "").trim()) >= 0 ? "记忆现有 " + memLoad(ctx).length + " 条" : "⚠ 没记上";
 };
-VERIFIES.forget_memory = function(a){
+VERIFIES.forget_memory = function(a, ctx){
   var t = String((a && a.text) || "").trim();
-  var m = memLoad();
+  var m = memLoad(ctx);
   if(a && a._forgetDeleted === 0) return "未删除任何条目（记忆里没有匹配），记忆现有 " + m.length + " 条";
   var still = !!t && m.some(function(x){ return String(x).indexOf(t) >= 0; });
   if(still) return "⚠ 记忆里仍有匹配「" + t + "」的条目（现有 " + m.length + " 条）";
@@ -1454,30 +1454,40 @@ function handlePlanCall(call, hooks){
 
 /* ================= 助手长期记忆 (二档⑦: 用户批准才存) ================= */
 var MEM_KEY = "nd_asst_memory_v1";
-function memLoad(){
-  try{ var m = JSON.parse(asstStoreGet(MEM_KEY) || "[]"); return Array.isArray(m) ? m : []; }
+/* 键维度 = worldKind + worldId；没有世界上下文时沿用全局默认键（兼容存量与首页助手）。 */
+function memKeyOf(ctx){
+  try{
+    if(ctx && ctx.worldKind && ctx.worldId != null && String(ctx.worldId) !== "")
+      return MEM_KEY + "::" + encodeURIComponent(String(ctx.worldKind)) + "::" + encodeURIComponent(String(ctx.worldId));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return MEM_KEY;
+}
+function memLoad(ctx){
+  var key = memKeyOf(ctx);
+  try{ var m = JSON.parse(asstStoreGet(key) || "[]"); return Array.isArray(m) ? m : []; }
   catch(e){ return []; }
 }
-function memSave(m){
-  asstStoreSet(MEM_KEY, JSON.stringify((m || []).slice(-50)));
+function memSaveKey(key, m){
+  asstStoreSet(key || MEM_KEY, JSON.stringify((m || []).slice(-50)));
 }
-function wRemember(a){
-  var t = String(a.text || "").trim();
+function memSave(m, ctx){ memSaveKey(memKeyOf(ctx), m); }
+function wRemember(a, ctx){
+  var t = String((a && a.text) || "").trim();
   if(!t) return "要记什么，给我一句话。";
-  var m = memLoad();
+  var m = memLoad(ctx);
   if(m.indexOf(t) >= 0) return "这条我已经记着了。";
-  m.push(t); memSave(m);
+  m.push(t); memSave(m, ctx);
   return "记住了：「" + t + "」。以后每次对话我都会带着它，想让我忘掉就说「忘掉：…」。";
 }
-function wForgetMemory(a){
-  var t = String(a.text || "").trim();
-  var m = memLoad();
+function wForgetMemory(a, ctx){
+  var t = String((a && a.text) || "").trim();
+  var m = memLoad(ctx);
   var n = m.filter(function(x){ return x.indexOf(t) < 0; });
   var removed = m.length - n.length;
   try{ Object.defineProperty(a, "_forgetDeleted", {value: removed, configurable: true}); }catch(e){}
   if(!removed) return "记忆里没有匹配「" + t + "」的。现有记忆：" + (m.join("；") || "（空）");
-  memSave(n);
-  var back = memLoad();
+  memSave(n, ctx);
+  var back = memLoad(ctx);
   if(back.some(function(x){ return String(x).indexOf(t) >= 0; }))
     return "忘掉失败：写入后读回仍有匹配「" + t + "」的条目（现有 " + back.length + " 条）。";
   return "已忘掉 " + removed + " 条匹配的记忆，现剩 " + back.length + " 条。";
@@ -1801,7 +1811,7 @@ function buildSystem(ctx){
   var lock = lockOf(ctx);
   if(lock) lines.push("【防剧透】用户正在演剧情线，未来幕与未到达伏笔已被工具层过滤；不要试图绕开，用户明说不怕剧透后会自动解锁。");
   if(spoilerUnlocked) lines.push("【剧透】用户已明确不介意剧透，可畅所欲言。");
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   if(mm.length) lines.push("【长期记忆（用户让你记住的）】\n" + mm.map(function(x){ return "- " + x; }).join("\n"));
   var pl = getPlan();
   if(pl && planUnfinished(pl)){
@@ -2429,7 +2439,7 @@ function getContextView(ctx){
     var pk = planKeyOf(ctx);
     out.push("剧情计划：" + (pk && typeof RP_PLOTPLAN !== "undefined" && RP_PLOTPLAN.get(pk) ? "已钉（本聊天）" : "无"));
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var mm = memLoad();
+  var mm = memLoad(ctx);
   out.push("长期记忆：" + mm.length + " 条" + (mm.length ? "（最近：" + mm.slice(-3).join("；") + "）" : ""));
   out.push("可撤销改动：" + undoDepth() + " 次");
   var rd = Object.keys(readDone);
