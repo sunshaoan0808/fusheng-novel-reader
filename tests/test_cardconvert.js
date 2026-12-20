@@ -67,7 +67,35 @@ t("非文本宏输入安全降级", macBad.items.length === 0 && macBad.report.c
 const macNone = C.convertMacros("没有宏的文本");
 t("无宏文本空结果", macNone.items.length === 0 && macNone.text === "没有宏的文本");
 
-console.log(`cardconvert macros: ${pass} pass, ${fail} fail`);
+/* QuickReply: 保留按钮文本与发送内容; 脚本/斜杠命令不进入可执行通道, 逐项追踪。 */
+const qr = C.convertQuickReplies({qrList: [
+  {label: " 问候 ", message: "{{char}} 好"},
+  {message: "没有标签的按钮消息内容"},
+  {label: "脚本", message: "被脚本污染的按钮", script: "alert(1)"},
+  {label: "命令", message: "/echo hi"},
+  {label: "空", message: ""},
+  {label: "重复", message: "同文"},
+  {label: "重复", message: "同文"}
+]});
+t("QuickReply 保序且标签归一", qr.items.length === 5 && qr.items[0].label === "问候" && qr.items[0].message === "{{char}} 好");
+t("QuickReply 缺标签降级派生", qr.items[1].label.length > 0 && qr.items[1].status === "degraded" &&
+  qr.report.entries.some(e => e.path === "qrList[1].label" && e.status === "degraded"));
+t("QuickReply 脚本字段剥离", qr.items[2].scripts.join("|") === "script" && qr.items[2].enabled === true &&
+  qr.report.entries.some(e => e.path === "qrList[2].script" && e.status === "stripped" && e.rule === "qr_script_stripped"));
+t("QuickReply 斜杠命令禁用", qr.items[3].enabled === false && qr.items[3].message === "" &&
+  qr.items[3].command === "/echo hi" &&
+  qr.report.entries.some(e => e.path === "qrList[3].message" && e.status === "manual" && e.rule === "slash_command_blocked"));
+t("QuickReply 空与重复剥离", qr.report.entries.some(e => e.path === "qrList[4].message" && e.rule === "empty_qr_message") &&
+  qr.report.entries.some(e => e.path === "qrList[6].label" && e.rule === "duplicate_qr"));
+t("QuickReply 报告带发送内容", qr.items[0].reportRef && qr.report.entries.some(e => e.path === "qrList[0].message" && e.output === "{{char}} 好"));
+
+const qrArr = C.convertQuickReplies([{label: "一", message: "甲"}, {label: "二", message: "乙"}]);
+t("QuickReply 数组输入", qrArr.items.length === 2 && qrArr.items[1].label === "二");
+const qrBad = C.convertQuickReplies("不是数组");
+t("QuickReply 非容器安全拒绝", qrBad.items.length === 0 && qrBad.report.counts.rejected === 1);
+
+console.log(`cardconvert quickreplies: ${pass} pass, ${fail} fail`);
+
 
 
 
