@@ -441,16 +441,18 @@ public class MainActivity extends Activity {
                 try { if (web != null) web.evaluateJavascript(js, null); } catch (Exception e) {}
             });
         }
-        /* P1 F-B1: 原生请求通道主机白名单，仅放行 OpenCode Go 网关（与 apihdr.js isGo 同口径）。 */
+        /* 原生请求通道：允许用户配置的任意 http(s) OpenAI 兼容 API。
+         * 2026-12-20：原来只放行 opencode.ai/zen/go；换成其他 API 时 WebView
+         * 的 CORS 会把 /models 拉到 Failed to fetch。原生 HttpURLConnection
+         * 不受同源策略约束；来源仍由 pageAllowed(仅本站资产页)限制。 */
         private boolean ndFetchUrlAllowed(String url){
             try {
                 java.net.URL u = new java.net.URL(url);
-                if(!"https".equals(u.getProtocol())) return false;
-                if(!"opencode.ai".equalsIgnoreCase(u.getHost())) return false;
-                if(u.getPort() != -1 && u.getPort() != 443) return false;
+                String scheme = u.getProtocol();
+                if(!"https".equals(scheme) && !"http".equals(scheme)) return false;
+                if(u.getHost() == null || u.getHost().isEmpty()) return false;
                 if(u.getUserInfo() != null) return false;
-                String p = u.getPath() == null ? "" : u.getPath();
-                return p.equals("/zen/go") || p.startsWith("/zen/go/");
+                return true;
             } catch (Exception e) { return false; }
         }
         private boolean ndFetchHeaderBlocked(String k){
@@ -471,7 +473,7 @@ public class MainActivity extends Activity {
         public void ndFetch(final String id, final String method, final String url,
                             final String headersJson, final String body){
             if(!pageAllowed()) return;
-            if(id == null || url == null || !url.startsWith("https://")) return;
+            if(id == null || url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
             final String m = method == null || method.isEmpty() ? "GET" : method.toUpperCase(java.util.Locale.ROOT);
             if(!ndFetchUrlAllowed(url) || !(m.equals("GET") || m.equals("POST"))){
                 ndJs("window.__ndFetchError && window.__ndFetchError("

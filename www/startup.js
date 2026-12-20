@@ -10673,9 +10673,11 @@ if(typeof window !== "undefined"){ window.RP_KEYBIND = RP_KEYBIND; }
  * x-opencode-session 头（预检 Allow-Headers 只有 Content-Type/Authorization），
  * WebView fetch 永远发不出 Go 的聊天请求。改走安卓原生层：请求参数经 JsBridge
  * 交给原生 HttpURLConnection 发出（原生不受跨域限制），响应分片回灌 JS。
- * __apiFetch 是 API 调用点的统一入口：Go 地址 + 原生桥可用 -> 原生通道；
- * 其余一律原生 fetch，行为不变。请求体过大（>900KB，如带图 vision）时桥参数
- * 传递不可靠，回落 fetch（Go+大图暂不支持，与此前一致）。 */
+ * 2026-12-20 扩展：所有 http(s) API 请求都优先走原生通道。原来只对
+ * opencode.ai/zen/go 放行，用户换成别的 OpenAI 兼容 API 时 WebView 的 CORS
+ * 预检/缺少 Access-Control-Allow-Origin 只会抛「Failed to fetch」，连 /models
+ * 都拉不出来；原生 HttpURLConnection 不带浏览器同源策略。请求体过大
+ * (>900KB，如带图 vision) 时桥参数传递不可靠，回落 fetch。 */
 (function(){
   var seq = 0;
   var pending = {};
@@ -10825,8 +10827,8 @@ if(typeof window !== "undefined"){ window.RP_KEYBIND = RP_KEYBIND; }
   window.__apiFetch = function(url, opts){
     opts = opts || {};
     var body = opts.body || "";
-    if(window.__isGoEndpoint && window.__isGoEndpoint(url)
-       && window.Android && typeof Android.ndFetch === "function"
+    var isHttp = /^https?:\/\//i.test(String(url || ""));
+    if(isHttp && window.Android && typeof Android.ndFetch === "function"
        && String(body).length <= 900000){
       return bridgeFetch(url, opts);
     }
