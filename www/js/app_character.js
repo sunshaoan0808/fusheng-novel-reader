@@ -450,6 +450,204 @@ function cardLandingHTML(runId, nm, card, run){
   h += `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${typeof icon === "function" ? icon("chat",20) : ""} 开始对话</button></div>`;
   return h;
 }
+/* ============ AIRP B2: 状态重放下钻（任意轮查看/对比） ============
+ * 起点 = 卡世界书 InitVar（缺则 bootstrapForRun）；按历史里已确认 assistant
+ * 消息顺序调用 RP_VARS.replay 得到每轮快照。纯只读查看/对比不写历史；另提供
+ * syncVarReplayForChat 供编辑/回溯/重生后把重放结果落盘（零 LLM 重算）。 */
+function varReplayInitFor(runId, name, card){
+  var init = {};
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.initFromWorldbook === "function")
+      init = RP_VARS.initFromWorldbook((card && card.worldbook) || []);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!init || typeof init !== "object" || !Object.keys(init).length){
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.bootstrapForRun === "function")
+        init = RP_VARS.bootstrapForRun(runId, card || {});
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return (init && typeof init === "object" && !Array.isArray(init)) ? init : {};
+}
+function varReplayFor(runId, name){
+  var key = (typeof chatKey === "function") ? chatKey(runId, name) : ("nd_chat_" + runId + "_" + name);
+  var hist = [];
+  try{ hist = (typeof getHistSafe === "function") ? getHistSafe(key) : []; }catch(e){ hist = []; }
+  var card = null;
+  try{ card = fullCardOf(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  card = card || {name: name, fields: {}};
+  var init = varReplayInitFor(runId, name, card);
+  var schema = (card.tavernStructure && card.tavernStructure.varSchema) || null;
+  var res = null;
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.replay === "function")
+      res = RP_VARS.replay(runId, name, hist, init);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var rounds = [];
+  if(res){
+    rounds.push({round: 0, label: "初始", snapshot: res.initial || {}, applied: 0, skipped: 0,
+      paused: false, errors: [], skippedOps: [], msgIndex: -1, mid: null, ops: 0});
+    (res.steps || []).forEach(function(st, i){
+      rounds.push({round: i + 1, label: "第" + (i + 1) + "轮", snapshot: st.snapshot || {},
+        applied: st.applied || 0, skipped: st.skipped || 0, paused: !!st.paused,
+        errors: st.errors || [], skippedOps: st.skippedOps || [], msgIndex: st.index,
+        mid: st.mid == null ? null : st.mid, ops: st.ops || 0});
+    });
+  }
+  return {key: key, hist: hist, card: card, init: init, schema: schema, replay: res, rounds: rounds};
+}
+window.syncVarReplayForChat = function(k){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "single" || !CHAT.runId || !CHAT.name) return null;
+    if(typeof RP_VARS === "undefined" || !RP_VARS || typeof RP_VARS.replay !== "function") return null;
+    var key = k || (typeof chatHistKey === "function" ? chatHistKey() : "");
+    var hist = (typeof getHistSafe === "function") ? getHistSafe(key) : [];
+    var card = fullCardOf(CHAT.runId, CHAT.name) || {name: CHAT.name, fields: {}};
+    var init = varReplayInitFor(CHAT.runId, CHAT.name, card);
+    var schema = (card.tavernStructure && card.tavernStructure.varSchema) || null;
+    if(typeof RP_VARS.syncReplay === "function")
+      return RP_VARS.syncReplay(CHAT.runId, CHAT.name, hist, init, {schema: schema});
+    var r = RP_VARS.replay(CHAT.runId, CHAT.name, hist, init);
+    RP_VARS.save(RP_VARS.scopeKey(CHAT.runId, CHAT.name), r.final || {});
+    return {result: r, vars: r.final || {}, changed: true};
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+};
+function _vrFmt(v){
+  if(v === undefined) return "（无）";
+  if(v === null) return "null";
+  if(typeof v === "object"){ try{ return JSON.stringify(v); }catch(e){ return String(v); } }
+  return String(v);
+}
+function _vrDiffList(diff){
+  var list = (diff && diff.changes) || [];
+  if(!list.length) return "";
+  return list.map(function(c){
+    return `<div class="kvline"><code>${esc(c.path)}</code>：${esc(_vrFmt(c.before))} → ${esc(_vrFmt(c.after))} <span class="meta"><code>${esc(c.kind)}</code></span></div>`;
+  }).join("");
+}
+function _vrClampRound(rounds, i){
+  i = Number(i);
+  if(!isFinite(i)) i = 0;
+  i = Math.round(i);
+  return Math.max(0, Math.min(Math.max(0, rounds.length - 1), i));
+}
+function _vrRender(runId, name, st){
+  st = st || {};
+  var data = varReplayFor(runId, name);
+  var rounds = data.rounds || [];
+  var replay = data.replay;
+  var R = (typeof RP_VARS !== "undefined" && RP_VARS) ? RP_VARS : null;
+  __backAction = ()=>charDetail(runId, name);
+  try{ document.body.classList.remove("chatmode", "immersive"); }catch(e){}
+  titleEl.innerHTML = "状态重放";
+  subEl.textContent = (name || "角色") + " · 任意轮状态查看 / 对比";
+  var rq = jq(runId), nq = jq(name);
+  var h = `<button class="back" onclick="charDetail('${rq}','${nq}')">${icon("back")} 返回</button>`;
+  if(!replay){
+    h += `<div class="empty">这张卡暂无可重放的状态<br><span style="font-size:calc(12px * var(--fs))">需要 RP_VARS 变量仓与卡世界书初始化值。</span></div>`;
+    view.innerHTML = h;
+    return;
+  }
+  var mode = st.mode || "timeline";
+  if(!rounds.length){
+    h += `<h2 class="sec">状态重放 · 任意轮查看 / 对比</h2><div class="empty">暂无状态重放数据<br><span style="font-size:calc(12px * var(--fs))">聊几句带 &lt;UpdateVariable&gt; 补丁的回复后，这里会列出每一轮状态。</span></div>`;
+    view.innerHTML = h;
+    return;
+  }
+  if(mode === "timeline"){
+    h += `<h2 class="sec">状态重放 · 任意轮查看 / 对比</h2>`;
+    h += `<div class="hint" style="margin:2px 0 10px">从卡世界书初始值出发，按已确认 assistant 消息顺序重放 <code>&lt;UpdateVariable&gt;</code> 补丁（不调用模型、不改历史）。共 ${Math.max(0, rounds.length - 1)} 轮状态步骤。</div>`;
+    h += rounds.map(function(r, idx){
+      var prev = idx > 0 ? rounds[idx - 1] : null;
+      var df = (prev && R && typeof R.diffVars === "function") ? R.diffVars(prev.snapshot, r.snapshot) : {changes: []};
+      var changes = df.changes || [];
+      var summary = changes.length
+        ? changes.slice(0, 8).map(function(c){
+            return `<code>${esc(c.path)}</code> ${esc(_vrFmt(c.before))} → ${esc(_vrFmt(c.after))}`;
+          }).join("；") + (changes.length > 8 ? `；…共 ${changes.length} 处` : "")
+        : (r.round === 0 ? "初始快照" : "状态未变化");
+      var meta = r.round > 0
+        ? `<span class="meta">${r.applied} 应用 · ${r.skipped} 跳过${r.paused ? " · paused" : ""}</span>`
+        : `<span class="meta">重放起点</span>`;
+      var mid = r.mid ? `<span class="meta">${esc(r.mid)}</span>` : "";
+      var errs = (r.errors && r.errors.length)
+        ? `<div class="hint" style="margin-top:4px">跳过/错误：${esc(r.errors.slice(0, 3).join("；"))}</div>` : "";
+      return `<div class="card"><div class="row" style="align-items:center;gap:8px"><div style="flex:1">`
+        + `<b>${esc(r.label)}</b> ${meta} ${mid}</div>`
+        + `<button class="btn ghost" style="font-size:calc(12px * var(--fs))" onclick="varReplayRound('${rq}','${nq}',${r.round})">查看本轮</button></div>`
+        + `<div class="kvline" style="margin-top:6px">${summary}</div>${errs}</div>`;
+    }).join("");
+    var fromDef = Math.max(0, rounds.length - 2);
+    var toDef = Math.max(0, rounds.length - 1);
+    var opts = function(sel){
+      return rounds.map(function(r){
+        return `<option value="${r.round}"${r.round === sel ? " selected" : ""}>${esc(r.label)}</option>`;
+      }).join("");
+    };
+    h += `<h2 class="sec">对比任意两轮</h2><div class="card">`
+      + `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">`
+      + `<select id="vrFrom" style="flex:1">${opts(fromDef)}</select><span>→</span>`
+      + `<select id="vrTo" style="flex:1">${opts(toDef)}</select>`
+      + `<button class="btn" onclick="varReplayCompare('${rq}','${nq}',Number(document.getElementById('vrFrom').value),Number(document.getElementById('vrTo').value))">对比</button>`
+      + `</div><div class="hint" style="margin-top:6px">选任意两轮，查看两轮之间所有状态字段的新增 / 删除 / 修改。</div></div>`;
+  } else if(mode === "round"){
+    var ri = _vrClampRound(rounds, st.round);
+    var r = rounds[ri], prev = ri > 0 ? rounds[ri - 1] : null;
+    var df2 = (prev && R && typeof R.diffVars === "function") ? R.diffVars(prev.snapshot, r.snapshot) : {changes: []};
+    h += `<h2 class="sec">状态快照 · ${esc(r.label)}</h2>`;
+    h += `<div class="hint" style="margin:2px 0 10px">`
+      + (r.round > 0
+        ? `第 ${r.round} 轮 · ${r.applied} 应用 · ${r.skipped} 跳过${r.paused ? " · paused" : ""}${r.mid ? " · 消息 " + esc(r.mid) : ""}`
+        : "重放起点（卡世界书初始值）")
+      + `</div>`;
+    var nav = `<div class="btnrow" style="margin-bottom:8px">`
+      + `<button class="btn ghost" onclick="openVarReplay('${rq}','${nq}')">返回时间线</button>`
+      + (ri > 0 ? `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ri - 1})">上一轮</button>` : "")
+      + (ri < rounds.length - 1 ? `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ri + 1})">下一轮</button>` : "")
+      + `<button class="btn ghost" onclick="varReplayCompare('${rq}','${nq}',0,${ri})">与初始对比</button></div>`;
+    h += nav;
+    if((df2.changes || []).length){
+      h += `<h2 class="sec">本轮变化${prev ? "（相对 " + esc(prev.label) + "）" : ""}</h2><div class="card">${_vrDiffList(df2)}</div>`;
+    }
+    var flat = (R && typeof R.flatVars === "function") ? R.flatVars(r.snapshot) : [];
+    h += `<h2 class="sec">本轮状态</h2><div class="card">`
+      + (flat.length
+        ? flat.map(function(line){ return `<div class="kvline">${esc(line)}</div>`; }).join("")
+        : `<div class="hint">这一轮没有任何变量字段。</div>`)
+      + `</div>`;
+    if((r.skippedOps || []).length){
+      h += `<h2 class="sec">跳过项</h2><div class="card">`
+        + r.skippedOps.map(function(x){
+            return `<div class="kvline"><code>${esc(x.reason || "")}</code> ${esc(x.path == null ? "" : x.path)}</div>`;
+          }).join("") + `</div>`;
+    }
+  } else {
+    var fi = _vrClampRound(rounds, st.from);
+    var ti = _vrClampRound(rounds, st.to);
+    var ra = rounds[fi], rb = rounds[ti];
+    var df3 = (R && typeof R.diffVars === "function") ? R.diffVars(ra.snapshot, rb.snapshot) : {changes: []};
+    h += `<h2 class="sec">状态对比 · ${esc(ra.label)} → ${esc(rb.label)}</h2>`;
+    var nav2 = `<div class="btnrow" style="margin-bottom:8px">`
+      + `<button class="btn ghost" onclick="openVarReplay('${rq}','${nq}')">返回时间线</button>`
+      + `<button class="btn ghost" onclick="varReplayCompare('${rq}','${nq}',${ti},${fi})">交换方向</button></div>`;
+    h += nav2;
+    if((df3.changes || []).length){
+      h += `<div class="card"><div class="kvline" style="margin-bottom:6px"><b>${df3.changes.length} 处差异</b> <span class="meta">${esc(ra.label)} 为对比前 → ${esc(rb.label)} 为对比后</span></div>`
+        + _vrDiffList(df3) + `</div>`;
+    } else {
+      h += `<div class="card"><div class="kvline">两轮状态一致，无差异。</div></div>`;
+    }
+    h += `<div class="btnrow" style="margin-top:8px">`
+      + `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${fi})">查看${esc(ra.label)}</button>`
+      + `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ti})">查看${esc(rb.label)}</button></div>`;
+  }
+  h += `<div style="height:40px"></div>`;
+  view.innerHTML = h;
+  window.scrollTo(0, 0);
+}
+window.openVarReplay = function(runId, name){ return _vrRender(runId, name, {mode: "timeline"}); };
+window.varReplayRound = function(runId, name, round){ return _vrRender(runId, name, {mode: "round", round: round}); };
+window.varReplayCompare = function(runId, name, from, to){ return _vrRender(runId, name, {mode: "compare", from: from, to: to}); };
+
 /* ============ B7 卡片档案聚合页 ============
  * 蒸馏剧本的六大产物页(人物/大纲/关系/剧情线/世界/更多)全部挂在 openRun() 之后的 RUN 上,
  * 导入卡没有 RUN.__DATA__.runs["imported"] 恒为 undefined, 所以那一整排 tab 结构上不可达。
@@ -536,21 +734,28 @@ window.openCardArchive = (runId, nm)=>{
     }
   }
 
-  /* 1c. 2026-12-17 酒馆卡变量仓：当前 stat_data（好感/亲密度/怀疑度等） */
+  /* 1c. 2026-12-17 酒馆卡变量仓：当前 stat_data（好感/亲密度/怀疑度等）
+     AIRP B2: 附状态重放入口（任意轮查看/对比）。 */
   try{
     if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.load === "function"){
       const vv = RP_VARS.load(RP_VARS.scopeKey(runId, nm));
       const vlines = RP_VARS.flatVars ? RP_VARS.flatVars(vv) : [];
-      if(vlines.length){
+      let __vr = null;
+      try{ __vr = varReplayFor(runId, nm); }catch(_e){}
+      const __vrSteps = (__vr && __vr.replay && __vr.replay.steps) ? __vr.replay.steps.length : 0;
+      if(vlines.length || __vrSteps){
         let an = null;
-        try{ if(RP_VARS.analyze) an = RP_VARS.analyze(vv, card.worldbook || [], runId, (card.tavernStructure && card.tavernStructure.varSchema) || null); }catch(_e){}
+        try{ if(vlines.length && RP_VARS.analyze) an = RP_VARS.analyze(vv, card.worldbook || [], runId, (card.tavernStructure && card.tavernStructure.varSchema) || null); }catch(_e){}
         h += `<h2 class="sec">当前变量 · stat_data</h2><div class="card">`
-          + vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
+          + (vlines.length
+            ? vlines.map(x=>`<div class="kvline">${esc(x)}</div>`).join("")
+            : `<div class="hint">当前未存变量值；可按历史消息重放查看每一轮状态。</div>`)
           + (an && an.stages && an.stages.length
             ? `<div class="kvline" style="margin-top:8px"><b>阶段</b>：` + an.stages.map(x=>esc(x.path.split(".").pop()) + " " + esc(x.value) + " · " + esc(x.stage)).join("　") + `</div>` : "")
           + (an && an.route
             ? `<div class="kvline" style="margin-top:6px"><b>结局路线</b>：${esc(an.route.name)}${an.route.final ? "（终局判定）" : "（走向中）"} <span class="meta">${esc(an.route.reason)}</span></div>`
               + `<div class="hint" style="margin-top:4px">${esc(an.route.note)}</div>` : "")
+          + `<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="openVarReplay('${jq(runId)}','${jq(nm)}')">状态重放 · 任意轮查看 / 对比${__vrSteps ? "（" + __vrSteps + " 轮）" : ""}</button></div>`
           + `<div class="hint" style="margin-top:6px">来自卡世界书变量；随 <UpdateVariable> 更新，世界书按阈值切换阶段段落。</div></div>`;
       }
     }

@@ -374,6 +374,7 @@ onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.
 /* P0-13: 等待重生期间被读档/回溯/清空/切会话作废则丢弃迟到结果 */
 if(!__regenAlive()) return false;
 saveHist(k, r.history);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
 try{
 if(typeof window.autoSceneImgsAfterSend === "function"){
@@ -423,14 +424,17 @@ const userText = h[uidx].content;
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重生失败，已恢复重生前的聊天记录");
 };
 saveHist(k, h.slice(0, idx));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 try{
 const ok = await sendChatText(userText);
 if(ok === false) rollback();
+else try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rollback(); }
 };
 /* 2026-11-23: 失败提示(ghost)气泡上的「重试」: 截掉那句用户消息及之后的一切
@@ -457,10 +461,12 @@ const um = h[uidx];
 const snapshot = h.slice();
 const rollback = ()=>{
 saveHist(k, snapshot);
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat(false, {noAnim:true});
 rpToast("重发失败，已恢复重发前的聊天记录");
 };
 saveHist(k, h.slice(0, uidx));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 renderChat();
 const keepNarr = CHAT.narrMode, keepSpk = CHAT.asSpeaker;
 CHAT.narrMode = (um.mtype === "narr");
@@ -468,6 +474,7 @@ CHAT.asSpeaker = um.speaker || null;
 try{
 const ok = await sendChatText(um.content);
 if(ok === false) rollback();
+else try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }catch(e){ rollback(); }
 finally{ CHAT.narrMode = keepNarr; CHAT.asSpeaker = keepSpk; }
 };

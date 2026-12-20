@@ -991,6 +991,7 @@ if(stateR && stateR.reason === "wl-failed"){
 }
 if(!stateR.restored && typeof revertMessageFavor === "function") tail.slice().reverse().forEach(revertMessageFavor);
 saveHist(k, h.slice(0, idx + 1));
+try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(CHAT.mode === "group" && typeof RP_GROUP_HOST !== "undefined"){
   try{ RP_GROUP_HOST.reconcile(k, h.slice(0, idx + 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
