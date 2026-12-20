@@ -364,6 +364,21 @@ function asstToolLine(name, summary){
 function asstIsDanger(p){ return !!(p && p.confirm === "double"); }
 function asstConfirmCard(p){
   var box = document.getElementById("asst_msgs"); if(!box) return;
+  /* P0-15：新改动单产生时，旧卡一律置失效态（禁用按钮），旧的 actionId 引擎侧也会拒绝。 */
+  try{
+    var olds = box.querySelectorAll ? box.querySelectorAll(".asst_confirm") : [];
+    for(var oi = 0; oi < olds.length; oi++){
+      var oc = olds[oi];
+      if(oc.classList) oc.classList.add("stale");
+      if(oc.querySelectorAll) oc.querySelectorAll("button").forEach(function(b){ b.disabled = true; });
+      if(oc.querySelector && !oc.querySelector(".asst_confirm_stale") && oc.appendChild){
+        var sh = document.createElement("div");
+        sh.className = "asst_confirm_stale";
+        sh.textContent = "已失效：新的改动单已生成，这张卡不能再执行。";
+        oc.appendChild(sh);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var d = document.createElement("div");
   d.className = "asst_confirm" + (asstIsDanger(p) ? " danger" : "");
   var t = document.createElement("div");
@@ -397,11 +412,16 @@ function asstConfirmCard(p){
       ok.classList.add("danger");
       return;
     }
-    asstExecPending(d, doubleOk);
+    asstExecPending(d, doubleOk, p.id);
   };
   var no = document.createElement("button");
   no.className = "btn ghost"; no.textContent = "取消";
-  no.onclick = function(){ ASSISTANT.cancelPending(); d.remove(); asstSay("已取消，没动它。", false); };
+  no.onclick = function(){
+    var cancelRet = (ASSISTANT && typeof ASSISTANT.cancelPending === "function") ? ASSISTANT.cancelPending(p.id) : false;
+    d.remove();
+    if(cancelRet === false) asstSay("这张改动单已失效，未改动当前待办。", false);
+    else asstSay("已取消，没动它。", false);
+  };
   row.appendChild(ok); row.appendChild(no);
   d.appendChild(t); d.appendChild(row);
   box.appendChild(d); box.scrollTop = box.scrollHeight;
@@ -868,7 +888,7 @@ async function asstSendText(text, inp, existingEl){
     asstDrainQueue();
   }
 }
-window.asstExecPending = async (cardEl, doubleOk)=>{
+window.asstExecPending = async (cardEl, doubleOk, actionId)=>{
   if(__asstBusy){ try{ asstSay("上一条还在处理中，等它回复完再执行。", false); }catch(e){ console.warn('[fusheng]', e && e.message || e); } return; }
   if(cardEl) cardEl.remove();
   __asstBusy = true;
@@ -878,7 +898,7 @@ window.asstExecPending = async (cardEl, doubleOk)=>{
   asstSetStopVisible(true);
   try{
     var hk = asstHooks(think);
-    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk, {double: !!doubleOk});
+    var r = await ASSISTANT.execPending(cfg, hk.callChat, asstCtx(), hk, {double: !!doubleOk, actionId: actionId});
     if(think) think.remove();
     asstRun(r);
     if(r && r.pendingKept) asstConfirmCard(ASSISTANT._pending());   /* 没带二次确认：改动单重画，仍需二次确认 */
