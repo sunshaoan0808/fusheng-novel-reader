@@ -1,7 +1,7 @@
 {
   "schema": "budget1.prompt-audit.v1",
   "baseline": "8042c398189dd19e968a7e3160e880fb5b887f78",
-  "generatedAt": "2026-12-20T15:41:31.555Z",
+  "generatedAt": "2026-12-20T15:57:04.890Z",
   "method": {
     "entry": "RP_PROMPT.buildMessages",
     "code": [
