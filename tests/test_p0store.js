@@ -118,7 +118,8 @@ function makeBridge(quota){
     ndFileTotal(){ return total; },
     ndFileList(){ return JSON.stringify(Object.keys(files)); },
     ndFileClear(){ for(const k in files){ total -= bytes(files[k]); delete files[k]; } return true; },
-    _files: files
+    _files: files,
+    _setQuota(q){ quota = q; }
   };
 }
 function loadStore(extra, lsOpts){
@@ -215,6 +216,36 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   E(`RP_STORE.syncBig(${JSON.stringify(K)}, ${JSON.stringify(v)})`);
   await tick(); await tick();
   t("搬家标记写失败时不得删除 LS 副本", ls.getItem(K) === v);
+}
+
+/* 3) 文件层降级/重写失败顺序：新值确认落盘前不得删旧文件或旧标记 */
+{
+  const bridge = makeBridge(2*1024*1024*1024);
+  const {ls, E} = loadStore({Android: bridge, __withFile: true}, {
+    failSet: (k, v) => k === "nd_chat_shrink" && v.length < 100
+  });
+  const K = "nd_chat_shrink", big = "s".repeat(300*1024);
+  await E(`RP_STORE.setItemAsync(${JSON.stringify(K)}, ${JSON.stringify(big)})`);
+  t("3a 初始写入文件层", bridge._files[K] === big && ls.getItem("nd_fileidx_"+K) === "1");
+  let rej = false;
+  try{ await E(`RP_STORE.setItemAsync(${JSON.stringify(K)}, "small-new")`); }
+  catch(e){ rej = true; }
+  t("3a 降级写失败必须 reject（不得假成功）", rej === true);
+  t("3a 降级失败保留旧文件与旧标记", bridge._files[K] === big
+    && ls.getItem("nd_fileidx_"+K) === "1");
+  t("3a 降级失败仍能读回旧值", await E(`RP_STORE.getItemAsync(${JSON.stringify(K)})`) === big);
+}
+{
+  const bridge = makeBridge(2*1024*1024*1024);
+  const fake = makeFakeIDB();
+  const {ls, E} = loadStore({Android: bridge, indexedDB: fake, __withFile: true});
+  const K = "nd_chat_rewrite", oldV = "o".repeat(300*1024), newV = "n".repeat(300*1024);
+  await E(`RP_STORE.setItemAsync(${JSON.stringify(K)}, ${JSON.stringify(oldV)})`);
+  bridge._setQuota(10); /* 文件层新写失败，回退 IDB */
+  await E(`RP_STORE.setItemAsync(${JSON.stringify(K)}, ${JSON.stringify(newV)})`);
+  t("3b 文件重写失败回退 IDB 后旧 FILE 标记清除", ls.getItem("nd_fileidx_"+K) === null);
+  const got = await E(`RP_STORE.getItemAsync(${JSON.stringify(K)})`);
+  t("3b 读回新值而非被旧文件遮住", got === newV);
 }
 
 console.log(`p0store: pass=${pass} fail=${fail}`);

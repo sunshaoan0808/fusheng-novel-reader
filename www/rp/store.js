@@ -322,6 +322,7 @@ function idbSetItem(k, v){
        * P1-9(b): LS 回退也失败（配额）则 reject，不能 resolve 假装成功。 */
       if(!_lsSet(k, v)) throw new Error("store: persist failed (idb+ls): " + k);
       _lsDel(COPY_PREFIX + k);
+      _lsDel(IDX_PREFIX + k); /* 新值在 LS，旧 IDX 标记不能继续指向旧 IDB 值 */
     });
   }
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
@@ -329,19 +330,28 @@ function idbSetItem(k, v){
 }
 function setItemAsync(key, value){
   var k = String(key), v = String(value);
+  function dropOldFile(){
+    if(!hasFileMark(k)) return;
+    _lsDel(FILE_PREFIX + k);
+    if(fileOK()) NDFILE.removeItem(k).then(function(){}, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject
-     *（此前最终都 resolve，成功提示是假的）。idbSetItem 只在全部落盘失败时 reject，
-     * 成功时 resolve，故此处无需二次校验（直接查 LS/MEM 会误判 IDB 成功为失败）。 */
+    /* P1-9(b): 文件层失败再走 IDB；IDB（含 LS 回退）也失败则整体 reject。
+     * P0-3: 只有新值确认落盘成功后才清旧文件/旧标记；失败时旧层原样保留可读。 */
     return fileSetItem(k, v).then(function(){}, function(){
-      return idbSetItem(k, v).then(function(){ memSet(k, v); });
+      return idbSetItem(k, v).then(function(){
+        memSet(k, v);
+        dropOldFile();
+      });
     });
   }
   if(fileOK() && hasFileMark(k)){
-    /* 值缩小到阈值下：撤下文件层，回 IDB/localStorage。
-     * P2-7: 不再 delete MEM[k]（降级不得比失败前更差，保留同步读命中）。 */
-    _lsDel(FILE_PREFIX + k);
-    NDFILE.removeItem(k).then(function(){}, function(){});
+    /* 值缩小到阈值下：先把新值写到 IDB/LS 并确认成功，再撤下旧文件与标记。
+     * P0-3: 新写失败时旧文件/旧标记原样保留，不得先删旧值。 */
+    return idbSetItem(k, v).then(function(){
+      memSet(k, v);
+      dropOldFile();
+    });
   }
   return idbSetItem(k, v);
 }
