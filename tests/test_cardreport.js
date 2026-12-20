@@ -61,13 +61,13 @@ t("每条目状态合法且可定位 path/source/reason", rep.entries.length > 0
 t("conversionReport 五类映射为统一状态",
   rep.entries.some(e => /extensions\.unknown_widget/.test(e.path) && e.status === "stripped") &&
   rep.entries.some(e => /description/.test(e.path) && e.status === "stripped") &&
-  rep.entries.some(e => /worldbook\[2\]\.content/.test(e.path) && e.status === "stripped") &&
+  rep.entries.some(e => /character_book\.entries\[2\]\.content/.test(e.path) && e.status === "stripped") &&
   rep.entries.some(e => /regex_scripts\[0\]\.replaceString/.test(e.path) && e.status === "stripped"));
 t("counts 与 entries 精确一致", VALID.every(s => rep.counts[s] === rep.entries.filter(e => e.status === s).length));
 t("总体状态按 rejected>manual>degraded>stripped>converted 聚合", rep.status === "stripped", rep.status);
 
 const merged = CR.buildCardReport(baseCard);
-t("合并 inputReport 与 conversionReport", merged.entries.some(e => e.path === "description") &&
+t("合并 inputReport 与 conversionReport", merged.entries.some(e => /extensions\.foo/.test(e.path)) &&
   merged.entries.every(e => VALID.indexOf(e.status) >= 0));
 const manualRep = CR.buildCardReport({ inputReport: CF.parseCardInput({ spec: "chara_card_v2", spec_version: "3.0", data: { name: "冲突" } }).report, conversionReport: CI.normalizeTavern({ name: "冲突" }).conversionReport });
 t("inputReport 的 manual 优先于转换项", manualRep.status === "manual" && manualRep.entries.some(e => e.status === "manual" && e.path));
