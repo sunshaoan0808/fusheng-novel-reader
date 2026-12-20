@@ -7169,6 +7169,82 @@ function _plWorldTickReviewHTML(trav){
     return '<h2 class="sec">🌍 世界推进</h2><div class="card pl-world-section"><div class="hint">世界状态暂不可用。</div></div>';
   }
 }
+/* P2-b：剧情偏离报告（只读世界状态/分支，纯文本 esc；模块未加载时静默隐藏） */
+function _plDivergenceReviewHTML(trav, st, events){
+  try{
+    var rd = (typeof RP_DIVERGENCE !== "undefined") ? RP_DIVERGENCE : null;
+    if(!rd || typeof rd.buildDivergenceReport !== "function") return "";
+    var report = null;
+    try{ report = RP_DIVERGENCE.buildDivergenceReport(st || trav, events || [], {}); }
+    catch(e){ report = null; }
+    if(!report || typeof report !== "object") return "";
+    var inv = Array.isArray(report.invalidatedEvents) ? report.invalidatedEvents : [];
+    var risk = Array.isArray(report.atRiskEvents) ? report.atRiskEvents : [];
+    var actors = Array.isArray(report.changedActors) ? report.changedActors : [];
+    var next = Array.isArray(report.nextLikely) ? report.nextLikely : [];
+    var totals = (report.totals && typeof report.totals === "object") ? report.totals : {};
+    var changed = (typeof totals.changedEvents === "number") ? totals.changedEvents
+      : ((report.summary && typeof report.summary.changedEvents === "number") ? report.summary.changedEvents : 0);
+    var diverged = report.active === true || report.diverged === true || changed > 0 ||
+      inv.length > 0 || risk.length > 0 || actors.length > 0 || next.length > 0;
+    var html = '<h2 class="sec">🧭 剧情偏离报告</h2><div class="card pl-div-section">';
+    if(!diverged){
+      html += '<div class="hint pl-div-empty">尚无偏离</div></div>';
+      return html;
+    }
+    var sumText = (report.summary && report.summary.text) ? String(report.summary.text) : "";
+    if(sumText) html += '<div class="kvline pl-div-summary">' + esc(sumText) + '</div>';
+    if(actors.length){
+      html += '<div class="name" style="margin-top:8px">受影响人物</div>';
+      for(var ai = 0; ai < actors.length && ai < 8; ai++){
+        var a = actors[ai] || {};
+        html += '<div class="kvline pl-div-actor"><span class="kv">' + esc(a.name || a.id || "人物") + '</span> '
+          + '<span class="dim">（' + esc(a.id || "") + '）</span>';
+        if(a.plan) html += '<div class="meta">计划：' + esc(a.plan) + '</div>';
+        var learned = Array.isArray(a.learned) ? a.learned : [];
+        if(learned.length){
+          var facts = [];
+          for(var li = 0; li < learned.length && li < 5; li++){
+            var f = learned[li] || {};
+            if(f.text) facts.push(String(f.text));
+          }
+          if(facts.length) html += '<div class="meta">已知：' + esc(facts.join("；")) + '</div>';
+        }
+        html += '</div>';
+      }
+    }
+    if(inv.length){
+      html += '<div class="name" style="margin-top:8px">被取消的原著事件</div>';
+      for(var ii = 0; ii < inv.length && ii < 8; ii++){
+        var ie = inv[ii] || {};
+        html += '<div class="kvline pl-div-invalidated"><span class="kv">' + esc(ie.title || ie.id || "事件") + '</span> '
+          + '<span class="dim">（' + esc(ie.id || "") + ' · 深度 ' + esc(String(ie.depth == null ? 0 : ie.depth)) + '）</span>'
+          + (ie.reason ? '<div class="meta">' + esc(ie.reason) + '</div>' : '') + '</div>';
+      }
+    }
+    if(risk.length){
+      html += '<div class="name" style="margin-top:8px">正在动摇的原著事件</div>';
+      for(var ri = 0; ri < risk.length && ri < 8; ri++){
+        var re = risk[ri] || {};
+        html += '<div class="kvline pl-div-atrisk"><span class="kv">' + esc(re.title || re.id || "事件") + '</span> '
+          + '<span class="dim">（' + esc(re.id || "") + '）</span>'
+          + (re.reason ? '<div class="meta">' + esc(re.reason) + '</div>' : '') + '</div>';
+      }
+    }
+    if(next.length){
+      html += '<div class="name" style="margin-top:8px">接下来可能发生</div>';
+      for(var ni = 0; ni < next.length && ni < 3; ni++){
+        var ne = next[ni] || {};
+        html += '<div class="kvline pl-div-next"><span class="kv">' + esc(ne.title || ne.id || "事件") + '</span> '
+          + '<span class="dim">（' + esc(ne.id || "") + '）</span>'
+          + (ne.reason ? '<div class="meta">' + esc(ne.reason) + '</div>' : '') + '</div>';
+      }
+    }
+    if(report.truncated) html += '<div class="meta pl-div-truncated">已截断显示，仅列最相关条目。</div>';
+    html += '</div>';
+    return html;
+  }catch(e){ return ""; }
+}
 window.travBranchReview = function(formMsg){
   try{
     var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.travId && typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE.get(CHAT.travId) : null;
@@ -7233,6 +7309,7 @@ window.travBranchReview = function(formMsg){
       html += '<div class="hint">当前分支状态：已进入分支线，不再承诺原著结局；可继续按当前世界状态推进，或记录新的关键改写。</div>';
     }
     html += _plWorldTickReviewHTML(trav);
+    html += _plDivergenceReviewHTML(trav, st, events);
     var rippleBrief = _plRippleBriefFor(st || trav, trav, events);
     var rippleCues = rippleBrief.cues || [];
     PL_RIPPLE_CTX = {cues:rippleCues, brief:rippleBrief, events:events, travId:trav.id || "", currentIdx:-1};

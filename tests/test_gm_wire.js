@@ -23,7 +23,7 @@ t("脚本顺序 rp/theater.js < rp/theater_face.js < rp/events.js < rp/darklines
   && scripts.indexOf("rp/theater_face.js") === scripts.indexOf("rp/theater.js") + 1
   && scripts.indexOf("rp/events.js") === scripts.indexOf("rp/theater_face.js") + 1
   && scripts.indexOf("rp/darklines.js") === scripts.indexOf("rp/events.js") + 1);
-t("index 静态脚本数 <= 205（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 205);
+t("index 静态脚本数 <= 206（+rp/points.js / +rp/theater_light.js / +rp/worldtick.js）", scripts.length <= 206);
 
 const p1 = fs.readFileSync(path.join(ROOT, "tests", "test_p1_media.js"), "utf8");
 const pf6 = fs.readFileSync(path.join(ROOT, "tests", "test_pf6_lazy_groups.js"), "utf8");
@@ -32,12 +32,12 @@ const linesWire = fs.readFileSync(path.join(ROOT, "tests", "test_lines_wire.js")
 const selfcheckWire = fs.readFileSync(path.join(ROOT, "tests", "test_selfcheck_wire.js"), "utf8");
 const spaceTest = fs.readFileSync(path.join(ROOT, "tests", "test_space.js"), "utf8");
 const theaterTest = fs.readFileSync(path.join(ROOT, "tests", "test_theater.js"), "utf8");
-t("脚本数门禁同步 205 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js",
-  p1.includes("<= 205") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
-  && pf6.includes("<= 205") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
-  && cal.includes("<= 205") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
-  && linesWire.includes("<= 205") && selfcheckWire.includes("<= 205")
-  && spaceTest.includes("<= 205") && theaterTest.includes("<= 205"));
+t("脚本数门禁同步 206 并注明 +rp/events.js +rp/darklines.js +rp/imglook.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js",
+  p1.includes("<= 206") && p1.includes("+rp/events.js") && p1.includes("+rp/darklines.js") && p1.includes("+rp/imglook.js")
+  && pf6.includes("<= 206") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js") && pf6.includes("+rp/imglook.js")
+  && cal.includes("<= 206") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js") && cal.includes("+rp/imglook.js")
+  && linesWire.includes("<= 206") && selfcheckWire.includes("<= 206")
+  && spaceTest.includes("<= 206") && theaterTest.includes("<= 206"));
 
 function mkCtx(withVars){
   const store = new Map();
