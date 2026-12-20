@@ -420,10 +420,18 @@ settingsFoldRenderLazy(view, {
   data: { count: 1 + (typeof backupUiCardHTML === "function" ? 1 : 0) + (typeof prefSettingsCardHTML === "function" ? 1 : 0), html: ()=>buildDataTopHTML() + buildDataBotHTML(), init: initData },
   advanced: { count: 2 + (typeof diagSettingsCardHTML === "function" ? 1 : 0), html: buildAdvancedHTML, init: initAdvanced }
 }, { focus: focus, preserveOpen: !freshNav });
+if(typeof errSettingsCardHTML === "function"){
+  try{
+    var __esw = view.querySelector && view.querySelector(":scope > .searchwrap");
+    if(__esw && typeof __esw.insertAdjacentHTML === "function") __esw.insertAdjacentHTML("afterend", errSettingsCardHTML());
+    else if(typeof view.insertAdjacentHTML === "function") view.insertAdjacentHTML("afterbegin", errSettingsCardHTML());
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 }else{
 const __qcfgCard = v2on ? "" : ((typeof quickCfgSetCardHTML === "function") ? quickCfgSetCardHTML() : "");
 const apiSecHTML = v2on ? "" : buildApiSecHTML();
 view.innerHTML = __qcfgCard + `<div class="searchwrap"><input id="set_q" placeholder="搜索设置…" oninput="filterSettings(this.value)"></div>`
++ (typeof errSettingsCardHTML === "function" ? errSettingsCardHTML() : "")
 + (v2on ? `<div id="llm_v2_box"></div>` : (hasKey ? "" : apiSecHTML))
 + (v2on && typeof asrSettingsCardHTML === "function" ? asrSettingsCardHTML() : "")
 + `<h2 class="sec setsec">本机</h2>` + buildDataTopHTML()
