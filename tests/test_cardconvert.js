@@ -93,6 +93,11 @@ function fieldHash(v){
 }
 t("指纹同值同号异值异号", !!fieldEntry && !!fieldEntry.value && fieldHash("很长的未知值") === fieldEntry.value.hash &&
   fieldHash("另一个值") !== fieldEntry.value.hash);
+/* 未知条目字段进 item.unknown 时也只留指纹, 不把原值复制进转换结果。 */
+const unknownItem = C.convertWorldbook({entries: {a: {content: "正文", exotic: {secret: "do-not-copy"}}}});
+const iu = unknownItem.items[0].unknown && unknownItem.items[0].unknown.exotic;
+t("转换结果里的未知字段不含原值", JSON.stringify(unknownItem).indexOf("do-not-copy") < 0 &&
+  !!iu && /^[0-9a-f]{8}$/.test(iu.hash) && iu.type === "object");
 const unknownPack = C.convert({data: {name: "卡", extensions: {unknown_pack: {version: 3}}}});
 const packEntry = unknownPack.report.entries.find(e => e.rule === "unknown_extension");
 t("未知整卡扩展带值指纹", !!packEntry && !!packEntry.value && /^[0-9a-f]{8}$/.test(packEntry.value.hash) && packEntry.category === "extensions");
