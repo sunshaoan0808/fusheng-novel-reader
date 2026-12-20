@@ -21553,6 +21553,39 @@ function stripCardTemplate(value, path, report){
   }
   return clean;
 }
+function sanitizeCardRegexReplacement(value, path, report){
+  var original = String(value == null ? "" : value);
+  var templated = stripCardTemplate(original, path, report);
+  var clean = templated;
+  try{
+    if(typeof RP_ST_REGEX !== "undefined" && RP_ST_REGEX && typeof RP_ST_REGEX._sanitize === "function"){
+      clean = RP_ST_REGEX._sanitize(templated);
+    }else{
+      /* Defensive standalone fallback: discard active containers and all remaining markup. */
+      clean = templated.replace(/<(script|style|iframe|object|embed|svg|math)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+        .replace(/<[^>]*>/g, "");
+    }
+    var unsafeImage = false;
+    clean = clean.replace(/<img\b[^>]*>/gi, function(tag){
+      var srcMatch = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      if(!srcMatch) return tag;
+      var src = srcMatch[1] != null ? srcMatch[1] : (srcMatch[2] != null ? srcMatch[2] : srcMatch[3]);
+      if(/^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(String(src || "").trim())) return tag;
+      unsafeImage = true;
+      return "";
+    });
+    if(clean !== templated){
+      _ccReport(report && report.discarded, {source: path, reason: "不安全或不支持的状态栏 HTML 已清洗"});
+    }
+    if(unsafeImage){
+      _ccReport(report && report.discarded, {source: path, reason: "外部或非白名单图片资源 URL 已移除"});
+    }
+  }catch(e){
+    clean = "";
+    _ccReport(report && report.discarded, {source: path, reason: "HTML 清洗失败，替换内容已剥离"});
+  }
+  return clean;
+}
 function _ccScalar(v){
   var s = String(v == null ? "" : v).trim();
   if(/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
@@ -21672,7 +21705,7 @@ function sanitizeCardRegexScripts(raw, report){
           id: _crCap(r.id == null ? "" : r.id, CR_NAME_MAX),
           scriptName: _crCap(r.scriptName == null ? (r.name == null ? "" : r.name) : r.scriptName, CR_NAME_MAX),
           findRegex: findRegex,
-          replaceString: _crCap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX),
+          replaceString: sanitizeCardRegexReplacement(_crCap(r.replaceString == null ? "" : r.replaceString, CR_REPL_MAX), "regex_scripts[" + i + "].replaceString", report),
           trimStrings: trimStrings,
           placement: placement,
           disabled: r.disabled === true,

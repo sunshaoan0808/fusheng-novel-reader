@@ -8,8 +8,10 @@ const ctx = {
   atob: s => Buffer.from(String(s), "base64").toString("binary"),
   btoa: s => Buffer.from(String(s), "binary").toString("base64")
 };
+ctx.window = ctx;
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(WWW + "/rp/cardimport.js", "utf8"), ctx);
+vm.runInContext(fs.readFileSync(WWW + "/rp/preset.js", "utf8"), ctx, { filename: "rp/preset.js" });
+vm.runInContext(fs.readFileSync(WWW + "/rp/cardimport.js", "utf8"), ctx, { filename: "rp/cardimport.js" });
 const CI = vm.runInContext("RP_CARDIMPORT", ctx);
 const APP = fs.readFileSync(WWW + "/app.js", "utf8");
 let pass = 0, fail = 0;
@@ -51,6 +53,19 @@ t("regex 保留原生 placement", card.regexScripts.length === 2 && card.regexSc
 t("regex 记录 unsupported placement", report.discarded.some(x => x.source === "regex_scripts[1]" && /placement/.test(x.reason))
   && report.discarded.some(x => x.source === "regex_scripts[2]" && /placement/.test(x.reason)));
 t("regex depth 转换有记录", report.converted.some(x => x.source === "regex_scripts[0]" && /depth/.test(x.reason)));
+const htmlCard = CI.normalizeTavern({name: "恶意状态栏", extensions: {regex_scripts: [
+  {scriptName: "unsafe-html", findRegex: "/STATUS/g", replaceString: '<details onclick="alert(1)"><summary>状态</summary><script>alert(2)</script><img src="https://evil.example/pixel.png" onerror="alert(3)"><a href="javascript:alert(4)">点我</a></details>', placement: [2]},
+  {scriptName: "safe-html", findRegex: "/SAFE/g", replaceString: '<details class="status"><summary>状态</summary><span style="color:#999">正常</span></details>', placement: [2]},
+  {scriptName: "ejs-html", findRegex: "/EJS/g", replaceString: '<b>保留 <% evil() %></b>', placement: [2]}
+]}});
+const unsafeHtmlRule = htmlCard.regexScripts[0].replaceString;
+t("regex 状态栏 HTML 清除脚本/事件/危险链接", !/<script|onclick|onerror|javascript:/i.test(unsafeHtmlRule));
+t("regex 清除会自动请求的外部图片 URL", !/https:\/\/evil\.example/i.test(unsafeHtmlRule) && !/<img[^>]+src=/i.test(unsafeHtmlRule));
+t("regex HTML 清洗可报告", htmlCard.conversionReport.discarded.some(x => x.source === "regex_scripts[0].replaceString"));
+t("regex 合法状态栏 HTML 保留", /<details[^>]*class="status"/.test(htmlCard.regexScripts[1].replaceString)
+  && /<span[^>]*style="color:#999"/.test(htmlCard.regexScripts[1].replaceString));
+t("regex EJS 替换内容剥离并报告", !/<%/.test(htmlCard.regexScripts[2].replaceString)
+  && htmlCard.conversionReport.templateStrips.some(x => x.path === "regex_scripts[2].replaceString"));
 t("MVU 初值进入原生 vars", card.vars.initial["角色状态.好感度"] === 10 && card.vars.initial["角色状态.亲密度"] === 5);
 t("MVU 更新规则进入原生 vars", card.vars.updateRules.some(x => /好感度/.test(x.text))
   && card.vars.updateRules.some(x => /setvar/.test(x.text)));
