@@ -901,6 +901,91 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
+/* 聊天历史锚点：整段重建或图片/字体改变高度时，保持当前可见消息在原视口位置。 */
+let __chatAnchorCtl = null, __chatAnchorGen = 0, __chatAnchorTimer = 0;
+function __chatAnchorRead(log){
+  if(!log || typeof log.querySelectorAll !== "function" || typeof log.getBoundingClientRect !== "function") return null;
+  try{
+    const lr = log.getBoundingClientRect();
+    const viewMid = (lr.top + lr.bottom) / 2;
+    const nodes = log.querySelectorAll("[data-mid]");
+    let first = null, best = null, bestDist = Infinity;
+    for(let i=0;i<nodes.length;i++){
+      const el = nodes[i], mid = el.getAttribute ? el.getAttribute("data-mid") : "";
+      if(!mid || typeof el.getBoundingClientRect !== "function") continue;
+      const r = el.getBoundingClientRect();
+      if(!first) first = {mid:mid, offset:r.top - lr.top};
+      const visibleTop = Math.max(r.top, lr.top), visibleBottom = Math.min(r.bottom, lr.bottom);
+      if(visibleBottom <= visibleTop + 1) continue;
+      const dist = Math.abs((r.top + r.bottom) / 2 - viewMid);
+      if(dist < bestDist){
+        bestDist = dist;
+        best = {mid:mid, offset:r.top - lr.top};
+      }
+    }
+    return best || first;
+  }catch(e){ return null; }
+}
+function __chatAnchorRestore(log, anchor){
+  if(!log || !anchor || typeof log.querySelectorAll !== "function" || typeof log.getBoundingClientRect !== "function") return false;
+  try{
+    const nodes = log.querySelectorAll("[data-mid]");
+    let target = null;
+    for(let i=0;i<nodes.length;i++){
+      const mid = nodes[i].getAttribute ? nodes[i].getAttribute("data-mid") : "";
+      if(mid === anchor.mid){ target = nodes[i]; break; }
+    }
+    if(!target || typeof target.getBoundingClientRect !== "function") return false;
+    const lr = log.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    const wanted = log.scrollTop + (tr.top - lr.top - anchor.offset);
+    const max = Math.max(0, (log.scrollHeight || 0) - (log.clientHeight || 0));
+    const next = Math.max(0, Math.min(max, wanted));
+    if(Math.abs(next - log.scrollTop) > 0.5){
+      try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      log.scrollTop = next;
+    }
+    return true;
+  }catch(e){ return false; }
+}
+function __chatAnchorStop(){
+  __chatAnchorGen++;
+  if(__chatAnchorTimer){ clearTimeout(__chatAnchorTimer); __chatAnchorTimer = 0; }
+  if(!__chatAnchorCtl) return;
+  try{ __chatAnchorCtl.log.removeEventListener("scroll", __chatAnchorCtl.onScroll); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(__chatAnchorCtl.ro) __chatAnchorCtl.ro.disconnect(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __chatAnchorCtl = null;
+}
+function __chatAnchorStart(log, anchor){
+  __chatAnchorStop();
+  if(!log || !anchor) return;
+  const state = {anchor:anchor, top:log.scrollTop, locked:true};
+  const onScroll = ()=>{
+    if(state.locked) return;
+    if(Math.abs(log.scrollTop - state.top) > 1){
+      state.top = log.scrollTop;
+      state.anchor = __chatAnchorRead(log) || state.anchor;
+    }
+  };
+  const observe = ()=>{
+    if(!state.ro || typeof log.querySelectorAll !== "function") return;
+    try{
+      state.ro.observe(log);
+      log.querySelectorAll("[data-mid], [data-mid] img").forEach(el=>state.ro.observe(el));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(()=>{
+    /* ResizeObserver 回调里的 scrollTop 变化来自布局/图片高度变化，不是用户换页；
+     * 先用同一消息锚点恢复，不能把浏览器自动锚定误记成新的用户位置。 */
+    __chatAnchorRestore(log, state.anchor);
+    state.top = log.scrollTop;
+  }) : null;
+  state.ro = ro;
+  state.generation = __chatAnchorGen;
+  state.log = log; state.onScroll = onScroll; state.observe = observe;
+  log.addEventListener("scroll", onScroll, {passive:true});
+  observe();
+  __chatAnchorCtl = state;
+}
 function renderChat(forceBottom, opts){
 opts = opts || {};
 const _noAnimRender = !!opts.noAnim || !opts.realtime;
@@ -927,6 +1012,9 @@ const __batchGen = ++__chatBatchGen;
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
 const stick = !!forceBottom || chatNearBottom();
+const __anchorBefore = stick ? null : __chatAnchorRead(log);
+const __topBefore = log.scrollTop;
+__chatAnchorStop();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
 searchHits();
@@ -1147,9 +1235,24 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 /* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
  * 异步回填也不会滚动到命中位置。 */
-const __firstFrom = (SEARCH.active && SEARCH.q.trim()) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
+const __firstFrom = (SEARCH.active && SEARCH.q.trim()) || __anchorBefore ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
+if(__anchorBefore && log.classList && log.classList.add) log.classList.add("noanchor", "anchor-layout");
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+if(!stick){
+  /* 用户正在看历史时，优先按消息 mid 恢复；旧 DOM 没有 data-mid 时保留数值位置作为兜底。
+   * 同帧禁用浏览器自身 overflow-anchor，避免 innerHTML 替换后的自动修正覆盖恢复值。 */
+  const __anchorCls = log.classList;
+  if(__anchorCls && __anchorCls.add) __anchorCls.add("noanchor");
+  if(!__chatAnchorRestore(log, __anchorBefore) && Number.isFinite(__topBefore)) log.scrollTop = __topBefore;
+  const __anchorRelease = ()=>{
+    try{ __chatAnchorRestore(log, __anchorBefore); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    __chatAnchorStart(log, __anchorBefore || __chatAnchorRead(log));
+    if(__anchorCls && __anchorCls.remove) __anchorCls.remove("noanchor", "anchor-layout");
+    if(__chatAnchorCtl) { __chatAnchorCtl.top = log.scrollTop; __chatAnchorCtl.locked = false; __chatAnchorCtl.observe(); }
+  };
+  __chatAnchorTimer = setTimeout(()=>{ __chatAnchorTimer = 0; __anchorRelease(); }, 50);
+}
 if(__firstFrom > 0){
   const __logRef = log;
   let __lastHistoryMove = Date.now(), __historyTimer = 0;
@@ -1184,6 +1287,7 @@ if(__firstFrom > 0){
     let prevH = 0, prevTop = 0, prevClient = 0, near = false;
     try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    try{ if(typeof __chatAnchorCtl !== "undefined" && __chatAnchorCtl && __chatAnchorCtl.log === l) __chatAnchorCtl.observe(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();
