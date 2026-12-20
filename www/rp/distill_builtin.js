@@ -84,8 +84,13 @@ function _buildBook(pkg){
     if(!content) return;
     lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [] });
   });
-  var secs = (plot && Array.isArray(plot.sections) && plot.sections.length) ? plot.sections : [];
-  if(!secs.length) secs = [{ title: "序幕", summary: "" }];
+  var rawSecs = (plot && Array.isArray(plot.sections) && plot.sections.length) ? plot.sections : [];
+  /* 空壳节/「序·本卷开篇留白」不进幕：它们会让第一幕没有内容，也被误当成空开场。 */
+  var secs = rawSecs.filter(function(s){
+    var sm = String((s && (s.summary || s.description)) || "").trim();
+    return sm && !/开篇留白|无具体情节|无具体事件/.test(sm);
+  });
+  if(!secs.length) secs = rawSecs.length ? rawSecs : [{ title: "序幕", summary: "" }];
 
   var dchars = names.map(function(n){ return { id: "actor-" + n, name: n, aliases: [] }; });
   var stages = [], nodes = [];
@@ -95,7 +100,11 @@ function _buildBook(pkg){
     var actorIds = dchars.filter(function(c){ return summary.indexOf(c.name) >= 0; })
       .map(function(c){ return c.id; });
     if(!actorIds.length && i === 0) actorIds = dchars.map(function(c){ return c.id; });
-    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: ["event-" + i] });
+    /* 剧本包没有内置的逐幕手写开场；用本节原文摘要生成一个即时可用的场景开场，
+     * 避免「场景 / 开场」空着或长时间停在“正在生成开场…”。 */
+    var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
+    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: ["event-" + i],
+      opening: { text: openText, date: "", loc: "", progress: title } });
     nodes.push({ id: "event-" + i, stageId: "stage-" + i, title: title,
       intent: summary.slice(0, 200), actorIds: actorIds, execution: "background",
       conditions: [], dependsOn: [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
@@ -114,9 +123,12 @@ function _buildBook(pkg){
       stages: stages, nodes: nodes, characters: dchars, coverage: {}, schemaVersion: 1
     }]
   };
+  var bg = "《" + disp + "》的世界。严格依据世界书与本节剧情推进，不编造违背设定的内容。";
+  if(lore.length) bg += "\n" + lore.slice(0, 3).map(function(e){ return e.title + "：" + e.content.slice(0, 120); }).join("\n");
   var run = {
     run_id: runId, novel: disp, characters: names,
     n_chunks: 0, n_profiles: chars.length, has_plot: true, has_worldcard: true,
+    bg: bg,
     sections: secs.map(function(s){ return { title: s && s.title || "", summary: s && s.summary || "" }; }),
     worldbook: lore
   };

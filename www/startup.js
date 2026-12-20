@@ -24816,8 +24816,8 @@ return {key: kind + ":" + id, name: name, bg: bg, loreEntries: []};
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-bg = name + "的世界。时间、地点、人物关系、社会风俗严格遵循原著；" +
-"没有原著依据的事，不要编造得违背常识。";
+bg = (run && run.bg) ? String(run.bg) : (name + "的世界。时间、地点、人物关系、社会风俗严格遵循原著；" +
+"没有原著依据的事，不要编造得违背常识。");
 var wb = run.worldbook || [];
 wb.forEach(function(e){
 if(!e) return;
@@ -29093,7 +29093,7 @@ var pls = plotlineStage(trav);
 if(trav.mode === "soul") return soulOpening(trav, bible, pls);
 /* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02)
  * PL-2: 预写开场若以第二人称代写原著角色，改写成第三人称场景背景 + 旅人处境 */
-if(pls && pls.opening){
+if(pls && pls.opening && !(pls.opening.fallbackOnly && cfg && cfg.key)){
 var op = pls.opening;
 var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
 return sanitizePlotlineOpening(trav, op, pls.brief) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
@@ -29166,6 +29166,11 @@ var m = String(bible.bg || "").match(/^世界设定：(.+)$/m);
 if(m && m[1] && m[1].indexOf("未写明") < 0) scen = "\n" + m[1].slice(0, 120);
 }
 var pls2 = (typeof plotlineStage === "function") ? plotlineStage(trav) : null;
+if(pls2 && pls2.opening && pls2.opening.text){
+  var op2 = pls2.opening;
+  var ws2 = {date: op2.date || "", loc: op2.loc || "", progress: op2.progress || ""};
+  return sanitizePlotlineOpening(trav, op2, pls2.brief) + "\n<ws>" + JSON.stringify(ws2) + "</ws>";
+}
 if(pls2 && pls2.brief){
 var b = pls2.brief;
 return "「" + bible.name + " · " + b.title + "」\n" +
