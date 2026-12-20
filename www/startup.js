@@ -965,6 +965,8 @@ function normalize(e, index){
     priority: (index || 0) + 1,
     _legacyPriority: (isLegacyShape && typeof e.priority === "number") ? e.priority : null,
     constant: !!e.constant,
+    /* 条件门诊断（EJS 渲染后为空 / 显式条件失败 / minMessages 未达），供 build 逐条诊断 */
+    _conditionFailed: !!(e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false || e.disabledByCondition),
     inclusionGroup: grp,
     knowers: arrOf(e.knowers).map(trimStr).filter(Boolean),
     groupWeight: (e.groupWeight === undefined || e.groupWeight === "" || e.groupWeight === null)
@@ -1290,6 +1292,24 @@ function evalEntry(e, text){
   return pHits;
 }
 
+/* 带原因码的单条目求值（A1 诊断）: 区分主词未命中 vs 辅词不符 */
+function evalEntryDiag(e, text){
+  if(e.constant) return {ok: true, m: 0, primaryHits: [], secondaryHits: [], reason: "matched"};
+  var pHitsArr = e.key.filter(function(k){ return keyMatches(k, text, e); });
+  if(!pHitsArr.length) return {ok: false, reason: "no-primary-hit", primaryHits: [], secondaryHits: []};
+  var sec = e.keysecondary, sHitsArr = [];
+  if(sec.length){
+    sHitsArr = sec.filter(function(k){ return keyMatches(k, text, e); });
+    var L = e.selectiveLogic;
+    var fail = (L === SELECTIVE.AND_ANY && !sHitsArr.length) ||
+      (L === SELECTIVE.AND_ALL && sHitsArr.length !== sec.length) ||
+      (L === SELECTIVE.NOT_ANY && sHitsArr.length > 0) ||
+      (L === SELECTIVE.NOT_ALL && sHitsArr.length === sec.length);
+    if(fail) return {ok: false, reason: "secondary-failed", primaryHits: pHitsArr, secondaryHits: sHitsArr};
+  }
+  return {ok: true, m: pHitsArr.length, primaryHits: pHitsArr, secondaryHits: sHitsArr, reason: "matched"};
+}
+
 /* 互斥组过滤: 每组只激活一条 (groupWeight 加权随机; prioritizeInclusion 时按 priority 取首)。 */
 function filterGroups(list){
   var groups = {}, nogroup = [];
@@ -1340,49 +1360,68 @@ function postFilter(list){
   return filterGroups(list);
 }
 
+/* 匹配内核（保留逐条诊断）: isMessages=true 时每条目用 depth 扫描最近 N 条消息。 */
+function matchDiag(entries, textOrMessages, msgCount, isMessages){
+  var list = normalizeAll(entries);
+  var msgs = isMessages ? (textOrMessages || []).map(function(m){
+    return typeof m === "string" ? m : str(m && m.content);
+  }) : null;
+  var plainText = isMessages ? "" : str(textOrMessages);
+  var textByDepth = {};
+  var pre = [], diagMap = {};
+  list.forEach(function(e){
+    var d = {
+      id: e.id, name: e.name, title: e.name, enabled: e.enabled,
+      constant: e.constant, priority: e.priority, placement: e.placement,
+      sourcePath: "lorebook#" + e.id,
+      reason: "", reasonDetail: "", primaryHits: [], secondaryHits: [], hits: [],
+      tokens: 0, selected: false
+    };
+    d.tokens = estTokens("- 《" + (e.name || "无标题") + "》：" + e.content);
+    diagMap[e.id] = d;
+    if(!e.enabled){ d.reason = "disabled"; return; }
+    if(e._conditionFailed){ d.reason = "condition-failed"; return; }
+    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages){
+      d.reason = "condition-failed"; d.reasonDetail = "min-messages"; return;
+    }
+    var text = plainText;
+    if(isMessages && !e.constant){
+      var dep = e.depth || 4;
+      if(!Object.prototype.hasOwnProperty.call(textByDepth, dep)){
+        textByDepth[dep] = msgs.slice(-dep).join("\n");
+      }
+      text = textByDepth[dep];
+    }
+    var r = evalEntryDiag(e, text);
+    d.primaryHits = r.primaryHits || [];
+    d.secondaryHits = r.secondaryHits || [];
+    if(!r.ok){ d.reason = r.reason; return; }
+    e._m = r.m;
+    pre.push(e);
+  });
+  var finalList = postFilter(pre);
+  var finalSet = {};
+  finalList.forEach(function(e){ finalSet[e.id] = 1; });
+  pre.forEach(function(e){
+    var d = diagMap[e.id];
+    if(finalSet[e.id]){
+      d.reason = "matched"; d.selected = true;
+      d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    } else {
+      d.reason = (e.probability < 100) ? "probability-rejected" : "group-filtered";
+    }
+  });
+  return {list: list, matched: finalList, diags: list.map(function(e){ return diagMap[e.id]; })};
+}
+
 /* 匹配: entries 原始条目数组; text 文本(或消息数组, 见 matchMessages); msgCount 聊天消息数(供 minMessages)。 */
 function match(entries, text, msgCount){
-  var list = normalizeAll(entries);
-  text = str(text);
-  var out = [];
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, text, msgCount, false).matched;
 }
 
 /* 按消息数组匹配: 每条目用 depth (默认 4) 决定扫描最近 N 条消息。 */
 function matchMessages(entries, messages, msgCount){
-  var list = normalizeAll(entries);
-  var msgs = (messages || []).map(function(m){
-    return typeof m === "string" ? m : str(m && m.content);
-  });
-  var out = [];
-  /* v37 性能: 同 depth 的消息拼接只做一次。原先每条目各自 slice+join,
-   * 200 条目 = 200 次全量字符串拼接, 是每次发送的主要延迟来源之一。 */
-  var textByDepth = {};
-  list.forEach(function(e){
-    if(!e.enabled) return;
-    if(!e.constant && e.minMessages > 0 && msgCount != null && msgCount < e.minMessages) return;
-    var text = "";
-    if(!e.constant){
-      var d = e.depth || 4;
-      if(!Object.prototype.hasOwnProperty.call(textByDepth, d)){
-        textByDepth[d] = msgs.slice(-d).join("\n");
-      }
-      text = textByDepth[d];
-    }
-    var m = evalEntry(e, text);
-    if(m < 0) return;
-    e._m = m;
-    out.push(e);
-  });
-  return postFilter(out);
+  return matchDiag(entries, messages, msgCount, true).matched;
 }
 
 /* 组装注入文本: textOrMessages 可为字符串或消息数组。
@@ -1391,37 +1430,54 @@ function matchMessages(entries, messages, msgCount){
 function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
   estFn = estFn || estTokens;
   budgetTokens = Math.max(0, num(budgetTokens, 0));
-  var matched = Array.isArray(textOrMessages)
-    ? matchMessages(entries, textOrMessages, msgCount)
-    : match(entries, textOrMessages, msgCount);
-  var lines = [], placed = {}, hits = [];
+  var isMessages = Array.isArray(textOrMessages);
+  var res = matchDiag(entries, textOrMessages, msgCount, isMessages);
+  var matched = res.matched;
+  var diagMap = {};
+  res.diags.forEach(function(d){ diagMap[d.id] = d; });
+  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
   matched.forEach(function(e){
-    if(hits.length >= LORE_MAX_HITS) return;
+    var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    var tok = estFn(line);
+    if(d) d.tokens = tok;
+    if(hits.length + placedHits.length >= LORE_MAX_HITS){
+      if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
+      return;
+    }
     var anchor = PLACEMENT_ANCHOR[e.placement];
     if(anchor){
       var cur = placed[anchor] || "";
       placed[anchor] = e.placementPosition === "before"
         ? line + (cur ? "\n" + cur : "")
         : (cur ? cur + "\n" : "") + line;
+      placedHits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
     } else {
-      lines.push(line);
+      lines.push(line); lineDiags.push(d);
     }
     hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
   /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptIdx = [];
+  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
   for(var i = 0; i < lines.length; i++){
     var t = estFn(lines[i]);
-    if(used + t > budgetTokens) continue;
+    if(used + t > budgetTokens){
+      var bd = lineDiags[i];
+      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
+      continue;
+    }
     used += t; keptLines.push(lines[i]); keptIdx.push(i);
+    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
   }
   var keptHits = [];
   var di = 0;
-  hits.forEach(function(h, i){
-    if(keptIdx[di] === i){ keptHits.push(h); di++; }
-  });
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits};
+  hitIndexLoop:
+  for(var hi = 0; hi < hits.length; hi++){
+    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
+  }
+  keptHits = keptHits.concat(placedHits);
+  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
+  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags};
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -1600,6 +1656,7 @@ return {
   match: match,
   matchMessages: matchMessages,
   build: build,
+  matchDiag: matchDiag,
   importST: importST,
   exportST: exportST,
   estTokens: estTokens
@@ -2007,6 +2064,18 @@ function val(f){
   return parts.join("\n").trim();
 }
 
+var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+/* 段来源路径映射（经典/ST 通用） */
+var SEG_SOURCE = {
+  identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
+  ooc: "card.oocCorrections→ooc", sysprompt: "card.systemPrompt→sysprompt", tags: "card.tags→tags",
+  flair: "card.flair→flair", narrator: "prompt.js→NARRATOR_INSTR", core: "card.fields→core",
+  memory: "memory→memory", arc: "ctx.arc→arc", stage: "ctx.stage→stage",
+  speech: "card.fields→speech", appearance: "card.fields→appearance", examples: "card.examples→examples",
+  background: "card.fields→background", relations: "ctx.relations→relations", lore: "lorebook→lore",
+  charDesc: "card.fields→charDesc", charPers: "card.fields→charPers", scenario: "card.fields→scenario"
+};
+
 function estTokens(s){
   s = String(s || "");
   var zh = (s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
@@ -2312,16 +2381,33 @@ var LORE_MAX_HITS = 8;  /* 单次注入上限: 按 priority 取前 N, 避免触�
 function buildLoreLegacy(worldbook, recentText, budgetTokens){
   var sel = matchLoreLegacy(worldbook, recentText);
   var lines = [], hits = [], used = 0;
-  for(var i = 0; i < sel.length && hits.length < LORE_MAX_HITS; i++){
-    var e = sel[i];
-    var t = "《" + e.title + "》：" + e.text;
-    var need = Math.min(estTokens(t), e.budget);
-    if(used + need > budgetTokens) continue;
-    lines.push("- " + t);
-    hits.push(e.title || "");
-    used += need;
-  }
-  return {text: lines.join("\n"), hits: hits};
+  var diags = [];
+  var raw = (Array.isArray(worldbook) ? worldbook : (worldbook ? [worldbook] : []));
+  raw.forEach(function(e, ix){
+    var ne = normEntry(e || {});
+    var line = "- 《" + ne.title + "》：" + ne.text;
+    var tok = estTokens(line);
+    var d = {id: (e && e.id) || ("legacy#" + ix), name: ne.title, title: ne.title,
+      enabled: !(e && e.enabled === false), constant: ne.constant,
+      sourcePath: "lorebook#" + ((e && e.id) || ("legacy#" + ix)),
+      tokens: tok, selected: false, reason: "", primaryHits: [], secondaryHits: [], hits: []};
+    if(e && e.enabled === false){ d.reason = "disabled"; diags.push(d); return; }
+    if(e && (e._conditionFailed || e.conditionFailed || e.condition === false || e.conditionMet === false)){
+      d.reason = "condition-failed"; diags.push(d); return;
+    }
+    var __hit = sel.some(function(x){ return x.title === ne.title && x.text === ne.text; });
+    if(__hit){
+      if(hits.length >= LORE_MAX_HITS){ d.reason = "hit-limit"; diags.push(d); return; }
+      var need = Math.min(tok, ne.budget);
+      if(used + need > budgetTokens){ d.reason = "budget-exceeded"; diags.push(d); return; }
+      lines.push(line); hits.push(ne.title || ""); used += need;
+      d.selected = true; d.reason = "matched"; d.hits = ne.keys.slice();
+    } else {
+      d.reason = "no-primary-hit";
+    }
+    diags.push(d);
+  });
+  return {text: lines.join("\n"), hits: hits, diagnostics: diags};
 }
 /* 人际知识隔离（2026-12-02 缺口 #6 补件）：条目带 knowers（知情人名单）时，
  * 只注入给名单内角色的聊天——秘密不再因为触发词命中就漏给不知情的角色。
@@ -2431,7 +2517,8 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
     return {text: res.text, placed: res.placed,
-      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits};
+      hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
+      diagnostics: res.diagnostics || []};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
@@ -2579,7 +2666,73 @@ function _stSynMarker(name, id){
  * ctx.concise 为真时 system 追加本指令; max_tokens 由调用方调低。 */
 var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免冗长铺垫；除非用户明确要求，否则不要写长段落，保持节奏轻快。";
 
-/* 主入口: 返回 {messages, stats, preview} */
+/* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
+function memoryRowsFor(memRes, ctx, estFn){
+  var rows = [];
+  var mb = ctx && ctx.memBudgeted;
+  var memText = memRes ? String(memRes.text || "") : "";
+  function probeSel(txt, isDel, isPend){
+    var probe = String(txt || "").slice(0, 8);
+    return !isDel && !isPend && !!probe && memText.indexOf(probe) >= 0;
+  }
+  if(mb && typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function"){
+    var st = RP_MEM.get(mb.runId, mb.name) || {};
+    var short = Array.isArray(st.short) ? st.short : [];
+    short.forEach(function(m, ix){
+      m = m || {};
+      var line = "- " + (m.time ? m.time + " " : "") + (m.fact || "");
+      var tok = estFn(line);
+      var isDel = !!(m.deleted || m.void || m.status === "deleted");
+      var isPend = !!(m.pending || m.status === "pending");
+      var sel = probeSel(m.fact, isDel, isPend);
+      rows.push({id: m.id != null ? m.id : ix, pool: m.pin ? "important" : "recent",
+        sourcePath: "memory#short:" + (m.id != null ? m.id : ix), text: line, tokens: tok,
+        selected: sel, reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+    });
+    if(st.long){
+      var lt = "【长远印象】" + st.long;
+      var lsel = probeSel(st.long, false, false);
+      rows.push({id: "long", pool: "similar", sourcePath: "memory#long", text: lt,
+        tokens: estFn(lt), selected: lsel, reason: lsel ? "selected" : "budget-exceeded"});
+    }
+    function addLean(arr, pool, kind){
+      if(!Array.isArray(arr)) return;
+      arr.forEach(function(e, i){
+        if(!e) return;
+        var core = kind === "event3"
+          ? (String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? String(e.gist || "") : String(e.text || ""));
+        var line = kind === "event3"
+          ? ("- " + (e.t_anchor ? e.t_anchor + " " : "") + String(e.topic || "") + (e.state ? "——" + e.state : ""))
+          : (kind === "record3" ? ("- " + String(e.gist || "")) : ("- " + String(e.text || "")));
+        var isDel = !!(e.void || e.deleted || e.status === "deleted");
+        var isPend = !!(e.pending || e.status === "pending");
+        var sel = probeSel(core, isDel, isPend);
+        rows.push({id: e.id != null ? e.id : (kind + "#" + i), pool: pool,
+          sourcePath: "memory#" + kind + ":" + (e.id != null ? e.id : i), text: line,
+          tokens: estFn(line), selected: sel,
+          reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
+      });
+    }
+    addLean(st.profile3, "important", "profile3");
+    addLean(st.event3, "recent", "event3");
+    addLean(st.record3, "similar", "record3");
+  } else if(memRes && memText){
+    var parts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
+    if(!parts.length) parts = [memText];
+    parts.forEach(function(line, ix){
+      rows.push({id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
+        text: line, tokens: estFn(line), selected: true, reason: "selected"});
+    });
+  } else if(ctx && ctx.memory){
+    var t = String(ctx.memory);
+    rows.push({id: "memory", pool: "legacy", sourcePath: "ctx.memory", text: t,
+      tokens: estFn(t), selected: true, reason: "selected"});
+  }
+  return rows;
+}
+
+/* 主入口: 返回 {messages, stats, preview, lastAssembly} */
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
@@ -2632,11 +2785,30 @@ function buildMessages(card, ctx, budget){
     if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.renderWorldbook === "function"){
       var __rvars = RP_VARS.ensureForChat(card, ctx);
       __wbEval = RP_VARS.renderWorldbook(ctx.worldbook || [], __rvars);
+      /* A1 条件未满足诊断: 原条目含 EJS/条件语法但求值后为空 → 标 _conditionFailed */
+      try{
+        if(Array.isArray(ctx.worldbook) && Array.isArray(__wbEval)){
+          __wbEval = __wbEval.map(function(e, ix){
+            var orig = ctx.worldbook[ix];
+            if(!orig || !e || typeof orig !== "object" || typeof e !== "object") return e;
+            var oc = String(orig.content == null ? "" : orig.content);
+            var rc = String(e.content == null ? "" : e.content);
+            if((oc.indexOf("<%") >= 0 || orig.condition === false || orig.conditionMet === false) && !rc.trim()){
+              var c2 = {};
+              Object.keys(e).forEach(function(k){ c2[k] = e[k]; });
+              c2._conditionFailed = true;
+              return c2;
+            }
+            return e;
+          });
+        }
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var loreRes = buildLore(loreForKnower(__wbEval, name), histForLore, loreBudget, histForLore.length);
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
+  var loreDiagnostics = loreRes.diagnostics || [];
 
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
@@ -2677,6 +2849,7 @@ function buildMessages(card, ctx, budget){
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
         apex: ctx.memBudgeted.apex});
   }
+  var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
   var memTasks = ctx.memTasks || "";
   if(memSeg && memTasks) memSeg += "\n" + memTasks;
@@ -2704,18 +2877,73 @@ function buildMessages(card, ctx, budget){
   var __bp = blueprint();
   if(Object.keys(__bp).length) perm = perm.filter(function(sg){ return __bp[sg.kind] !== false; });
   perm.sort(function(a, b){ return a.pri - b.pri; });
+  var segments = [];
   var sysParts = [], used = 0, dropped = [], segTokens = {};
   for(var i = 0; i < perm.length; i++){
     var sg = perm[i], t = estTokens(sg.text);
-    if(used + t > avail){ dropped.push(sg.kind); continue; }
+    var srcPath = SEG_SOURCE[sg.kind] || ("prompt.js→" + sg.kind);
+    if(used + t > avail){
+      dropped.push(sg.kind);
+      segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
+        text: sg.text, included: false, reason: "over-budget", merged: true});
+      continue;
+    }
     sysParts.push(sg.text);
     used += t;
     segTokens[sg.kind] = t;  // P0-5: 各段 token 供 Prompt 诊断展示
+    segments.push({role: "system", kind: sg.kind, sourcePath: srcPath, tokens: t,
+      text: sg.text, included: true, merged: true});
   }
 
   var left = avail - used;
-  var hist = [], hUsed = 0, hDropped = 0;
+  var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
+  /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+  function planHistory(srcArr, available){
+    var n = srcArr.length, units = [], j = n - 1;
+    while(j >= 0){
+      var idxs = [j];
+      if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
+         srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
+      else j -= 1;
+      var cost = 0;
+      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
+      units.push({idxs: idxs, cost: cost});
+    }
+    var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    for(var u = 0; u < units.length; u++){
+      var unit = units[u];
+      if(!exhausted && unit.cost <= remain){
+        remain -= unit.cost;
+        for(var ki = 0; ki < unit.idxs.length; ki++)
+          keptMap[unit.idxs[ki]] = {reason: unit.idxs.length > 1 ? "pair-kept" : "kept"};
+      } else if(!exhausted){
+        exhausted = true;
+        for(var di = 0; di < unit.idxs.length; di++){
+          var ix = unit.idxs[di];
+          var single = estTokens(srcArr[ix].content) + 6;
+          dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
+            pairProtected: unit.idxs.length > 1 && single <= remain};
+        }
+      } else {
+        for(var dj = 0; dj < unit.idxs.length; dj++) dropMap[unit.idxs[dj]] = {reason: "budget-exhausted"};
+      }
+    }
+    var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
+    for(var x = 0; x < n; x++){
+      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      if(Object.prototype.hasOwnProperty.call(keptMap, x)){
+        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
+      } else {
+        var dm = dropMap[x] || {reason: "over-budget"};
+        outDrop.push({index: x, role: m.role, tokens: mt, reason: dm.reason,
+          pairProtected: !!dm.pairProtected});
+      }
+    }
+    return {hist: outHist, hUsed: outUsed, hDropped: outDrop.length, keep: outKeep, drop: outDrop};
+  }
   var messages, sysText, post;
   var stDropped = [], stName = null;
   if(stP){
@@ -2924,13 +3152,30 @@ function buildMessages(card, ctx, budget){
     }
     used = pUsed;
     left = Math.max(0, stAvail - used);
-    for(var j = src.length - 1; j >= 0; j--){
-      var m = src[j];
-      var mt = estTokens(m.content) + 6;
-      if(hUsed + mt > left){ hDropped = j + 1; break; }
-      hist.unshift({role: m.role, content: m.content});
-      hUsed += mt;
-    }
+    var hpSt = planHistory(src, left);
+    hist = hpSt.hist; hUsed = hpSt.hUsed; hDropped = hpSt.hDropped;
+    hKeep = hpSt.keep; hDrop = hpSt.drop;
+    /* ST 段来源快照 */
+    Object.keys(parts).forEach(function(pk){
+      if(pk === "charName" || pk === "userName" || pk === "history") return;
+      if(typeof parts[pk] === "string" && parts[pk]){
+        segments.push({role: "system", kind: pk,
+          sourcePath: SEG_SOURCE[pk] || ("stPreset→" + pk),
+          tokens: estTokens(parts[pk]), text: parts[pk], included: true, merged: true});
+      }
+    });
+    (pList || []).forEach(function(pe, pxi){
+      if(!pe || pe.enabled === false || pe.marker) return;
+      if(!pe.content) return;
+      segments.push({role: pe.role || "system", kind: "stPreset",
+        sourcePath: "stPreset#" + String(pe.identifier || pe.name || pxi),
+        tokens: estTokens(String(pe.content)), text: String(pe.content), included: true});
+    });
+    hpSt.keep.forEach(function(k){
+      segments.push({role: k.role, kind: "history",
+        sourcePath: "history#" + k.index, tokens: k.tokens,
+        text: (src[k.index] && src[k.index].content) || "", included: true});
+    });
     parts.history = hist;
     messages = RP_PRESET.assemble({prompts: pList}, parts);
     if(ctx.concise){ /* 简洁指令并入首条 system */
@@ -2955,10 +3200,16 @@ function buildMessages(card, ctx, budget){
           if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
       }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
+      var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
-        content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+        content: _dpt});
+      segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+        sourcePath: "card.depthPrompt", tokens: estTokens(_dpt), text: _dpt,
+        included: true, messageIndex: _hEnd - _sdd});
     }
     messages.push({role: "system", content: post});
+    segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+      tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
     sysText = messages.map(function(mm){ return "[" + mm.role + "]\n" + mm.content; }).join("\n\n");
     /* 2026-12-12 S4: 诊断统计改用 ST 组装的真实数据, 不再沿用经典 perm 循环结果。 */
     dropped = stDropped.slice();
@@ -2968,13 +3219,9 @@ function buildMessages(card, ctx, budget){
       if(typeof parts[pk] === "string" && parts[pk]) segTokens[pk] = estTokens(parts[pk]);
     });
   }else{
-  for(var j2 = src.length - 1; j2 >= 0; j2--){
-    var m2 = src[j2];
-    var mt2 = estTokens(m2.content) + 6;
-    if(hUsed + mt2 > left){ hDropped = j2 + 1; break; }
-    hist.unshift({role: m2.role, content: m2.content});
-    hUsed += mt2;
-  }
+  var hpC = planHistory(src, left);
+  hist = hpC.hist; hUsed = hpC.hUsed; hDropped = hpC.hDropped;
+  hKeep = hpC.keep; hDrop = hpC.drop;
 
   sysText = sysParts.join("\n\n");
   /* ST 宏全局替换(酒馆卡 description/personality 常带 {{char}}/{{user}}, 不替换模型看到字面宏) */
@@ -2982,18 +3229,29 @@ function buildMessages(card, ctx, budget){
   if(ctx.concise) sysText += "\n\n" + CONCISE_INSTR; /* #15 简洁回复指令 */
   messages = [{role: "system", content: sysText}];
   for(var k = 0; k < hist.length; k++) messages.push(hist[k]);
+  hKeep.forEach(function(hk, hki){
+    segments.push({role: hk.role, kind: "history", sourcePath: "history#" + hk.index,
+      tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
+      included: true, messageIndex: 1 + hki});
+  });
   post = postInstructions(name, ctx.pov, ctx.person);
   /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
   if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
   post = subMacros(post, name, ctx.personaName);
   if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
   messages.push({role: "system", content: post});
+  segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
+    tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
   /* P0 卡兼容 v3: depth_prompt 按 depth 插到历史中 (ST 语义: 距末尾 depth 条消息处) */
   if(card.depthPrompt && card.depthPrompt.prompt){
     var dd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
     var at = 1 + hist.length - dd;
+    var dpTxt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
     messages.splice(at, 0, {role: card.depthPrompt.role || "system",
-      content: subMacros(card.depthPrompt.prompt, name, ctx.personaName)});
+      content: dpTxt});
+    segments.push({role: card.depthPrompt.role || "system", kind: "depthPrompt",
+      sourcePath: "card.depthPrompt", tokens: estTokens(dpTxt), text: dpTxt,
+      included: true, messageIndex: at});
   }
   }
 
@@ -3002,6 +3260,9 @@ function buildMessages(card, ctx, budget){
   var _pvTail = ""; /* S3: ST 分支 sysText 已含铁律, 预览只追加压尾增补 */
   if(ctx.extraPrompt){
     messages.push({role: "system", content: String(ctx.extraPrompt)});
+    segments.push({role: "system", kind: "extraPrompt", sourcePath: "ctx.extraPrompt",
+      tokens: estTokens(String(ctx.extraPrompt)), text: String(ctx.extraPrompt),
+      included: true, messageIndex: messages.length - 1});
     post += "\n\n" + String(ctx.extraPrompt);
     _pvTail += "\n\n" + String(ctx.extraPrompt);
   }
@@ -3010,7 +3271,12 @@ function buildMessages(card, ctx, budget){
    * 条目被复查判 gone（verified）后自动不再注入。经典与 ST 两条路径都生效。 */
   try{
     var _dirBlk = (typeof RP_AILOG !== "undefined" && RP_AILOG.directiveBlock) ? RP_AILOG.directiveBlock() : "";
-    if(_dirBlk){ messages.push({role: "system", content: _dirBlk}); post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk; }
+    if(_dirBlk){
+      messages.push({role: "system", content: _dirBlk});
+      segments.push({role: "system", kind: "directive", sourcePath: "RP_AILOG.directiveBlock",
+        tokens: estTokens(_dirBlk), text: _dirBlk, included: true, messageIndex: messages.length - 1});
+      post += "\n\n" + _dirBlk; _pvTail += "\n\n" + _dirBlk;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
@@ -3064,6 +3330,25 @@ function buildMessages(card, ctx, budget){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  var __msgTokens = 0;
+  for(var mti = 0; mti < messages.length; mti++)
+    __msgTokens += estTokens(messages[mti] && messages[mti].content);
+  lastAssembly = {
+    version: 1,
+    preset: preset.name,
+    stPreset: stName,
+    budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
+      sysTokens: used, histTokens: hUsed, histAvail: left},
+    segments: segments,
+    historyKeep: hKeep,
+    historyDrop: hDrop,
+    worldbookDiagnostics: loreDiagnostics,
+    memoryRows: memRows,
+    droppedSegs: dropped.slice(),
+    totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
+      messageCount: messages.length},
+    concise: !!ctx.concise
+  };
   return {
     messages: messages,
     stats: {maxCtx: maxCtx, avail: avail, sysTokens: used, histTokens: hUsed,
@@ -3073,10 +3358,11 @@ function buildMessages(card, ctx, budget){
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
     preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
+    lastAssembly: lastAssembly,
   };
 }
 
-return {
+var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
   estTokens: estTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
@@ -3085,7 +3371,14 @@ return {
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
+  getLastAssembly: function(){ return lastAssembly; }
 };
+try{
+  Object.defineProperty(__api, "lastAssembly", {
+    get: function(){ return lastAssembly; }, enumerable: true, configurable: true
+  });
+}catch(e){ __api.lastAssembly = lastAssembly; }
+return __api;
 })();
 
 ;
