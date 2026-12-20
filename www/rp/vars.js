@@ -760,6 +760,8 @@
     scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
     applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, replay: replay, applyReply: applyReply,
+    /* AIRP B2 骨架：任意轮状态对比（待实现） */
+    diffVars: function(a, b){ return {changes: [], changed: 0}; },
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,

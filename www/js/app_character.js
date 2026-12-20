@@ -450,6 +450,12 @@ function cardLandingHTML(runId, nm, card, run){
   h += `<div class="ctadock"><button class="btn landcta" onclick="chatWith('${jq(runId)}','${jq(nm)}')">${typeof icon === "function" ? icon("chat",20) : ""} 开始对话</button></div>`;
   return h;
 }
+/* AIRP B2 骨架：状态重放下钻（待实现） */
+window.openVarReplay = function(runId, name){ return null; };
+window.varReplayRound = function(runId, name, round){ return null; };
+window.varReplayCompare = function(runId, name, from, to){ return null; };
+window.syncVarReplayForChat = function(k){ return null; };
+
 /* ============ B7 卡片档案聚合页 ============
  * 蒸馏剧本的六大产物页(人物/大纲/关系/剧情线/世界/更多)全部挂在 openRun() 之后的 RUN 上,
  * 导入卡没有 RUN.__DATA__.runs["imported"] 恒为 undefined, 所以那一整排 tab 结构上不可达。
