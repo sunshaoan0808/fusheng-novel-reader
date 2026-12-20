@@ -1604,7 +1604,7 @@ function plotlinePickBook(){
   _preloadDistillBooks();
   try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
-  const runs = idx.filter(r => r.has_worldcard);
+  const runs = idx.filter(r => r.has_worldcard || r.scope === "剧本包" || String(r.run_id||"").indexOf("distill_") === 0);
   const pkgRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") === 0);
   const bookRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") !== 0);
   PLOTLINE_WB_BACK = false;
@@ -1748,7 +1748,7 @@ function goldenPickBook(){
   _preloadDistillBooks();
   try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
-  const runs = idx.filter(r => r.has_worldcard);
+  const runs = idx.filter(r => r.has_worldcard || r.scope === "剧本包" || String(r.run_id||"").indexOf("distill_") === 0);
   let resumable = {};
   try{ (RP_PLOTRUN.allStates()||[]).forEach(s=>{ resumable[s.runId] = true; }); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   titleEl.innerHTML = "✨ 一键魂穿开局"; subEl.textContent = "3 步进入原著因果线";

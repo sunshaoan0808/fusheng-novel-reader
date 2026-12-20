@@ -40,11 +40,15 @@ function seed(){
   }catch(e){ _warn(e); }
 }
 
-/* ---------- 剧本包 → 书 run / 世界卡 / rp_cards ---------- */
-function _buildBook(pkg){
-  var D = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
-  if(!D || typeof DISTILL_PACKAGE === "undefined") return null;
-  var pkgId = pkg.id, runId = "distill_" + pkgId;
+/* ---------- 剧本包 → 原生导演蓝图 / 书 run / rp_cards ----------
+ * 不再生成假的 worldcard：RP_PLOTRUN 直接调用 director() 读剧本包的
+ * plot.sections / characters 生成 stages/nodes。这里只保留轻量 run（给
+ * buildWorldBible 的 worldbook 与书架/聊天入口）和 rp_cards（给在场人物简报）。 */
+var _dirCache = {};
+function _director(pkg){
+  if(!pkg || !pkg.id) return null;
+  var pkgId = pkg.id;
+  if(_dirCache[pkgId]) return _dirCache[pkgId];
   var plot = null, wbRaw = null, openings = null;
   try{ plot = DISTILL_PACKAGE.getData(pkgId, "plot") || null; }catch(e){}
   try{ wbRaw = DISTILL_PACKAGE.getData(pkgId, "worldbook") || null; }catch(e){}
@@ -58,48 +62,19 @@ function _buildBook(pkg){
   });
   chars.forEach(function(c){ if(c && c.name && names.indexOf(c.name) < 0) names.push(c.name); });
   if(!names.length) return null;
-
-  var cards = names.map(function(name){
-    var card = null;
-    try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name) || null; }catch(e){}
-    var d = (card && card._distill) || {};
-    var op = (openings && openings[name]) || [];
-    return {
-      name: name,
-      fields: d,
-      description: (card && card.description) || "",
-      personality: (card && card.personality) || "",
-      greeting: (op[0] && op[0].text) || (card && card.first_mes) || "",
-      altGreetings: op.slice(1).map(function(o){ return o && o.text; }).filter(Boolean)
-    };
-  });
-
-  var items = Array.isArray(wbRaw) ? wbRaw : ((wbRaw && Array.isArray(wbRaw.items)) ? wbRaw.items : []);
-  var lore = [];
-  items.forEach(function(it, i){
-    if(!it || typeof it !== "object") return;
-    var title = String(it.name || it.title || ("世界条目 " + (i + 1))).slice(0, 80);
-    var content = [it.desc || it.content || "", it.rules ? ("规则：" + it.rules) : ""]
-      .filter(Boolean).join("\n").trim();
-    if(!content) return;
-    lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [] });
-  });
   var rawSecs = (plot && Array.isArray(plot.sections) && plot.sections.length) ? plot.sections : [];
-  /* 空壳节/「序·本卷开篇留白」不进幕：它们会让第一幕没有内容，也被误当成空开场。 */
+  /* 空壳节/「序·本卷开篇留白」不进幕。 */
   var secs = rawSecs.filter(function(s){
     var sm = String((s && (s.summary || s.description)) || "").trim();
     return sm && !/开篇留白|无具体情节|无具体事件/.test(sm);
   });
   if(!secs.length) secs = rawSecs.length ? rawSecs : [{ title: "序幕", summary: "" }];
-
   var dchars = names.map(function(n){ return { id: "actor-" + n, name: n, aliases: [] }; });
   var stages = [], nodes = [];
   secs.forEach(function(s, i){
     var title = String((s && s.title) || ("第 " + (i + 1) + " 幕")).slice(0, 60);
     var summary = String((s && (s.summary || s.description)) || "").slice(0, 1200);
-    /* 一章拆成多个后台节拍（不是整章只有 1 个节点）：否则发一轮就把整章
-     * complete 掉，立刻弹幕末结算并跳到下一章。按句号/问号/叹号切句，短章兜底
-     * 至少 3 拍；每拍都带本句出场的人物。 */
+    /* 一章拆成多个后台节拍，避免一轮完成整章直接跳下一章。 */
     var parts = (summary.match(/[^。！？!?]+[。！？!?]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     if(parts.length < 3) parts = parts.concat(["场景继续推进，细节逐渐展开。", "新的选择与变数出现。"]);
     parts = parts.slice(0, 10);
@@ -113,33 +88,68 @@ function _buildBook(pkg){
         actorIds: actorIds, execution: "background", conditions: [],
         dependsOn: j ? [nodeIds[j - 1]] : [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
     });
-    /* 剧本包没有内置的逐幕手写开场；用本节原文摘要生成一个即时可用的场景开场，
-     * 避免「场景 / 开场」空着或长时间停在“正在生成开场…”。 */
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
     stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: nodeIds,
       opening: { text: openText, date: "", loc: "", progress: title, fromSummary: true } });
   });
   var disp = String(pkg.displayName || pkg.novel || "未命名剧本").slice(0, 80);
-  var wc = {
-    id: "worldcard-" + pkgId,
-    name: "《" + disp + "》",
-    description: "由浮生剧本包装配的穿越世界：" + disp,
-    tags: ["剧本包", "distill"],
-    worldBookEntries: lore.map(function(e, i){
-      return { uid: "wb-" + i, comment: e.title, content: e.content, constant: false, enabled: true, order: i };
-    }),
-    directorDefinitions: [{
-      id: "dd-" + pkgId, title: disp, coreConflict: "", anchors: [],
-      stages: stages, nodes: nodes, characters: dchars, coverage: {}, schemaVersion: 1
-    }]
-  };
+  var d = { id: "dd-" + pkgId, title: disp, characters: dchars, names: names, stages: stages, nodes: nodes,
+    sections: secs, coverage: {}, schemaVersion: 1, anchors: [] };
+  _dirCache[pkgId] = d;
+  return d;
+}
+function director(runId){
+  try{
+    var id = String(runId || "");
+    if(id.indexOf("distill_") !== 0 || typeof DISTILL_PACKAGE === "undefined") return null;
+    var pkg = DISTILL_PACKAGE.getPackage(id.slice(8));
+    return pkg ? _director(pkg) : null;
+  }catch(e){ _warn(e); return null; }
+}
+
+function _buildBook(pkg){
+  var D = (typeof window !== "undefined" && window.__DATA__) ? window.__DATA__ : null;
+  if(!D || typeof DISTILL_PACKAGE === "undefined") return null;
+  var pkgId = pkg.id, runId = "distill_" + pkgId;
+  var d = _director(pkg);
+  if(!d) return null;
+  var names = d.names;
+  var openings = null, wbRaw = null;
+  try{ openings = DISTILL_PACKAGE.getData(pkgId, "openings") || null; }catch(e){}
+  try{ wbRaw = DISTILL_PACKAGE.getData(pkgId, "worldbook") || null; }catch(e){}
+  var chars = [];
+  try{ chars = DISTILL_PACKAGE.listCharacterCards(pkgId) || []; }catch(e){}
+  var cards = names.map(function(name){
+    var card = null;
+    try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name) || null; }catch(e){}
+    var dd = (card && card._distill) || {};
+    var op = (openings && openings[name]) || [];
+    return {
+      name: name, fields: dd,
+      description: (card && card.description) || "",
+      personality: (card && card.personality) || "",
+      greeting: (op[0] && op[0].text) || (card && card.first_mes) || "",
+      altGreetings: op.slice(1).map(function(o){ return o && o.text; }).filter(Boolean)
+    };
+  });
+  var items = Array.isArray(wbRaw) ? wbRaw : ((wbRaw && Array.isArray(wbRaw.items)) ? wbRaw.items : []);
+  var lore = [];
+  items.forEach(function(it, i){
+    if(!it || typeof it !== "object") return;
+    var title = String(it.name || it.title || ("世界条目 " + (i + 1))).slice(0, 80);
+    var content = [it.desc || it.content || "", it.rules ? ("规则：" + it.rules) : ""]
+      .filter(Boolean).join("\n").trim();
+    if(!content) return;
+    lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [] });
+  });
+  var disp = d.title;
   var bg = "《" + disp + "》的世界。严格依据世界书与本节剧情推进，不编造违背设定的内容。";
   if(lore.length) bg += "\n" + lore.slice(0, 3).map(function(e){ return e.title + "：" + e.content.slice(0, 120); }).join("\n");
   var run = {
     run_id: runId, novel: disp, characters: names,
-    n_chunks: 0, n_profiles: chars.length, has_plot: true, has_worldcard: true,
+    n_chunks: 0, n_profiles: chars.length, has_plot: true, has_worldcard: false,
     bg: bg,
-    sections: secs.map(function(s){ return { title: s && s.title || "", summary: s && s.summary || "" }; }),
+    sections: d.sections.map(function(s){ return { title: s && s.title || "", summary: s && s.summary || "" }; }),
     worldbook: lore
   };
   D.runs = D.runs || {};
@@ -147,15 +157,14 @@ function _buildBook(pkg){
   D.runs[runId] = run;
   D.rp_cards[runId] = cards;
   var entry = { run_id: runId, novel: disp, characters: names, n_chunks: 0,
-    n_profiles: chars.length, has_plot: true, has_worldcard: true, scope: "剧本包", n_stages: stages.length };
+    n_profiles: chars.length, has_plot: true, has_worldcard: false, scope: "剧本包", n_stages: d.stages.length };
   D.index = Array.isArray(D.index) ? D.index : [];
   var found = false;
   for(var k = 0; k < D.index.length; k++){
     if(D.index[k] && D.index[k].run_id === runId){ D.index[k] = entry; found = true; break; }
   }
-  try{ window["__WORLDCARD_" + runId] = wc; }catch(e){ _warn(e); }
   if(!found) D.index.unshift(entry);
-  return { runId: runId, stages: stages.length };
+  return { runId: runId, stages: d.stages.length };
 }
 
 /* 为所有已安装的剧本包装配书 run。幂等；每次调用刷新数据（用户可能刚编辑过剧本包）。 */
@@ -171,11 +180,11 @@ function ensureBooks(){
       var pkg = null;
       try{ pkg = DISTILL_PACKAGE.getPackage(p.id); }catch(e){}
       if(!pkg) continue;
-      try{ if(_buildBook(pkg)) n++; }catch(e){ _warn(e); }
+      try{ delete _dirCache[p.id]; if(_buildBook(pkg)) n++; }catch(e){ _warn(e); }
     }
     return n;
   }catch(e){ _warn(e); return 0; }
 }
 
-if(typeof window !== "undefined") window.RP_DISTILL_BUILTIN = { seed: seed, ensureBooks: ensureBooks };
+if(typeof window !== "undefined") window.RP_DISTILL_BUILTIN = { seed: seed, ensureBooks: ensureBooks, director: director };
 })();

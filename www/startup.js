@@ -34782,6 +34782,15 @@ function worldcardOf(runId){
   return null;
 }
 function directorOf(runId){
+  /* 剧本包（distill_*）不走 worldcard：直接由 DISTILL_PACKAGE 的 plot.sections /
+   * characters 生成导演蓝图（RP_DISTILL_BUILTIN.director，只在内存里，不落包）。 */
+  try{
+    if(String(runId || "").indexOf("distill_") === 0
+       && typeof RP_DISTILL_BUILTIN !== "undefined" && RP_DISTILL_BUILTIN && typeof RP_DISTILL_BUILTIN.director === "function"){
+      var dd0 = RP_DISTILL_BUILTIN.director(runId);
+      if(dd0) return dd0;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var wc = worldcardOf(runId);
   if(!wc || !wc.directorDefinitions || !wc.directorDefinitions.length) return null;
   return wc.directorDefinitions[0];
