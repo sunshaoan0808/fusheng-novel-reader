@@ -22083,13 +22083,13 @@ function convertWorldbook(input, prefix){
       path: path,
       unknown: {}
     };
-    /* 未知条目字段: 保留原始值并报告路径, 不执行。 */
+    /* 未知条目字段: 仅保留指纹并报告路径, 不复制原值、不执行。 */
     var ek = ownKeys(entry);
     for(var j = 0; j < ek.length; j++){
       if(WB_KNOWN[ek[j]]) continue;
-      item.unknown[ek[j]] = entry[ek[j]];
+      item.unknown[ek[j]] = describeValue(entry[ek[j]]);
       addEntry(report, "manual", path + "." + ek[j], "card",
-        "未知世界书字段：保留原始值，不执行", "unknown_worldbook_field", undefined,
+        "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
         {value: describeValue(entry[ek[j]])});
     }
     /* 未知扩展键同样逐项追踪。 */
@@ -22098,7 +22098,7 @@ function convertWorldbook(input, prefix){
       for(var x = 0; x < xk.length; x++){
         if(WB_KNOWN_EXT[xk[x]]) continue;
         addEntry(report, "manual", path + ".extensions." + xk[x], "card",
-          "未知世界书扩展：保留原始值，不执行", "unknown_worldbook_extension", undefined,
+          "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
           {value: describeValue(ext[xk[x]])});
       }
     }
