@@ -99,6 +99,7 @@ var CHUNK_MAX = 4000;                     /* 单块上限（字符） */
 var EXTRACT_MAX = 8;                      /* 单次抽取成课的知识点上限（与 prompt 的 1~8 对齐） */
 var IMPORT_MAX_CHARS = 200000;            /* 单次导入教材上限（字符） */
 var COURSE_STORE_MAX = 1024 * 1024;       /* 课程库序列化后上限（UTF-8 字节） */
+var STORAGE_MAX_BYTES = 5 * 1024 * 1024; /* study 共用 localStorage 的应用层上限（UTF-8 字节） */
 var MAX_COURSES = 20;
 
 var STATES = ["new", "asking", "stuck", "hinted", "derived", "review"];
@@ -147,6 +148,27 @@ function storageErrorText(e){
   if(/security|denied|notallowed/i.test(name + msg)) return "本机存储被禁用";
   return msg || "本机存储写入失败";
 }
+function storageBytesAfter(st, k, v){
+  if(!st || typeof st.length !== "number" || typeof st.key !== "function" || typeof st.getItem !== "function") return null;
+  var total = 0, key = String(k);
+  try{
+    for(var i = 0; i < st.length; i++){
+      var oldKey = st.key(i);
+      if(oldKey == null || String(oldKey) === key) continue;
+      var oldValue = st.getItem(oldKey);
+      total += utf8Len(String(oldKey)) + utf8Len(String(oldValue == null ? "" : oldValue));
+    }
+    return total + utf8Len(key) + utf8Len(String(v == null ? "" : v));
+  }catch(e){ return null; }
+}
+function durableSavedForKey(k){
+  var st = store();
+  if(!st || dirty[k]) return false;
+  try{
+    var disk = st.getItem(k);
+    return disk != null && (!(k in memory) || String(memory[k]) === String(disk));
+  }catch(e){ return false; }
+}
 /* 统一写入口：ok=本次会话可继续；durableSaved=确认落盘。无 storage 不得报已落盘。 */
 function writeKey(k, v){
   var st = store();
@@ -154,6 +176,11 @@ function writeKey(k, v){
   if(!st){
     dirty[k] = 1;
     return { ok: true, durableSaved: false, storageMode: "memory", revision: revisionOf(v), conflict: false, error: null };
+  }
+  var projected = storageBytesAfter(st, k, v);
+  if(projected != null && projected > STORAGE_MAX_BYTES){
+    dirty[k] = 1;
+    return { ok: false, durableSaved: false, storageMode: "localStorage", revision: revisionOf(v), conflict: false, error: "存储空间已满（study localStorage 上限为 5 MB）" };
   }
   try{
     st.setItem(k, v);
@@ -923,6 +950,7 @@ var studyInternal = {
   COURSES_KEY: COURSES_KEY,
   COURSE_SCHEMA: COURSE_SCHEMA,
   COURSE_STORE_MAX: COURSE_STORE_MAX,
+  STORAGE_MAX_BYTES: STORAGE_MAX_BYTES,
   GOAL_TYPES: GOAL_TYPES,
   HABIT_MILESTONES: HABIT_MILESTONES,
   IMPORT_MAX_CHARS: IMPORT_MAX_CHARS,
@@ -940,6 +968,7 @@ var studyInternal = {
   resolveTutor: resolveTutor,
   setLastMaintenance: setLastMaintenance,
   storageStatus: storageStatus,
+  durableSavedForKey: durableSavedForKey,
   utf8Len: utf8Len,
   BUDGET: BUDGET,
   get CARD_SOURCES(){ return studyExt.CARD_SOURCES; },

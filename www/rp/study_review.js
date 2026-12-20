@@ -25,6 +25,8 @@ var tutorPersonaFor = I.tutorPersonaFor;
 var DAY = I.DAY;
 var rawGetKey = I.rawGetKey;
 var writeKey = I.writeKey;
+var progressKey = I.progressKey;
+var durableSavedForKey = I.durableSavedForKey;
 var FSRS_W = [0.4, 0.6, 2.4, 5.8, 4.93, 0.94, 0.86, 0.01, 1.49, 0.14, 0.94, 2.18, 0.05, 0.34, 1.26, 0.29, 2.61];
 
 /* Step 5 C3：P1-r2 常量（闪卡来源/错题分类/teachback/FSRS/学科视角）迁入本文件
@@ -233,7 +235,7 @@ function addMistakeCard(entryId, now){
   var dup = (s.reviews || []).filter(function(r){
     return r && r.source === "mistake" && r.entryId === entry.id && r.status === "pending";
   })[0];
-  if(dup) return { ok: true, duplicate: true, card: clone(dup), durableSaved: true };
+  if(dup) return { ok: true, duplicate: true, card: clone(dup), durableSaved: durableSavedForKey(progressKey(L.id)) };
   var v = variantQuestionFor(L, kp, entry);
   var step = findStepById(L, v.stepId) || (kp.steps || [])[0];
   var card = {
@@ -303,7 +305,7 @@ function updateManualCard(lessonId, cardId, patch, now){
   if(patch.standard != null){ next.standard = String(patch.standard).trim().slice(0, 600); changed = changed || next.standard !== card.standard; }
   if(next.back === "") return { ok: false, error: "背面不能为空。" };
   if(next.front === "") return { ok: false, error: "正面不能为空。" };
-  if(!changed) return { ok: true, duplicate: true, card: clone(card), durableSaved: true };
+  if(!changed) return { ok: true, duplicate: true, card: clone(card), durableSaved: durableSavedForKey(progressKey(id)) };
   /* 内容版本与旧通过记录分开；排期保留，但旧内容的历史不用于新版本 FSRS。 */
   var oldVersion = String(card.contentVersion || "");
   (next.history || []).forEach(function(h){ if(h && !h.contentVersion) h.contentVersion = oldVersion; });
@@ -366,7 +368,7 @@ function sampleVerify(lessonId, opts){
   var s = L ? readSession(L.id) : null;
   if(!L || !s) return { ok: false, error: "课程进度不存在。" };
   var cards = (s.reviews || []).filter(function(c){ return c && c.status === "pending"; });
-  if(!cards.length) return { ok: true, deckId: L.id, sampled: 0, okCount: 0, bad: 0, items: [], durableSaved: true };
+  if(!cards.length) return { ok: true, deckId: L.id, sampled: 0, okCount: 0, bad: 0, items: [], durableSaved: durableSavedForKey(progressKey(L.id)) };
   var ratio = Math.max(0.05, Math.min(1, opts.ratio == null ? 0.2 : Number(opts.ratio)));
   var seed = String(opts.seed || studyDayKey(now));
   var ordered = cards.slice().sort(function(a, b){
@@ -1171,7 +1173,7 @@ function gradeReview(lessonId, reviewId, grade, now, opts){
   if(card.kpId && !ks){ ks = { state: "new", hints: 0, attempts: 0, explained: false, verified: false }; s.kps[card.kpId] = ks; }
   /* 自评只改排期：不升级掌握，也不把客观证据抹掉。 */
   s.lastReviewAt = now;
-  var gsave = dup ? { durableSaved: true } : save(s);
+  var gsave = dup ? { durableSaved: durableSavedForKey(progressKey(lessonId)) } : save(s);
   var out = {
     ok: true,
     lessonId: lessonId,
@@ -1182,6 +1184,7 @@ function gradeReview(lessonId, reviewId, grade, now, opts){
     due: card.due,
     state: ks ? ks.state : (card.source === "manual" ? "manual" : "new"),
     grade: grade,
+    duplicate: dup,
     durableSaved: gsave.durableSaved
   };
   if(dup) out.skipped = "dup";
@@ -1253,7 +1256,7 @@ function answerReviewCardInner(lessonId, reviewId, text, now, opts){
         ok: true, duplicate: true, verdict: dupEv.verdict, correct: dupEv.verdict === "correct",
         feedback: attemptFeedback(dupEv.verdict, dupJ.feedback, dupEv.judgeSource || dupJ.judgeSource, {}),
         mastery: masteryStateOf(s, L, dupEv.kpId, now),
-        card: dupCard ? clone(dupCard) : null, durableSaved: true,
+        card: dupCard ? clone(dupCard) : null, durableSaved: durableSavedForKey(progressKey(L.id)),
         evidenceId: dupEv.id, attemptId: attemptId
       });
     }
@@ -1588,7 +1591,7 @@ function submitTeachback(lessonId, text, now, opts){
   if(dup) return Promise.resolve({
     ok: true, duplicate: true, verdict: dup.verdict, pendingJudge: !!dup.pendingJudge,
     missing: (dup.missingCriteria || []).slice(), feedback: (dup.judgements && dup.judgements[dup.judgements.length - 1] || {}).feedback || "",
-    retellPrompt: dup.teachbackGap || "", evidenceId: dup.id, kpId: dup.kpId, durableSaved: true
+    retellPrompt: dup.teachbackGap || "", evidenceId: dup.id, kpId: dup.kpId, durableSaved: durableSavedForKey(progressKey(id))
   });
   var rule = (t.step.verify && t.step.verify.expect) ? t.step.verify.expect : t.step.expect;
   var ev = {
@@ -1879,7 +1882,7 @@ function submitWrongRetry(lessonId, retryId, text, now, opts){
   var dup = findAttemptEvidence(s, attemptId);
   if(dup) return Promise.resolve({ ok: dup.verdict === "correct", duplicate: true, verdict: dup.verdict,
     feedback: "这次已经记下，不重复排期。", entry: wrongEntryById(retry.entryId, now),
-    evidenceId: dup.id, durableSaved: true });
+    evidenceId: dup.id, durableSaved: durableSavedForKey(progressKey(L.id)) });
   var kp = null;
   (L.kps || []).forEach(function(k){ if(k.id === retry.kpId) kp = k; });
   if(!kp) return Promise.resolve({ ok: false, error: "这个知识点已经不存在。" });

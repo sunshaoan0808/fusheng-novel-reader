@@ -293,7 +293,7 @@ function setCourseTutor(lessonId, tutor){
       persona: tutorPersonaFor(next) };
   }
   var cur = lessonById(L.id) || L;
-  return { ok: true, durableSaved: true, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
+  return { ok: true, durableSaved: !!tw.durableSaved, tutor: ref, tutorId: ref ? (ref.kind === "historical" ? ("historical:" + ref.cardId) : (String(ref.pkgId || "") + "|" + ref.name)) : "",
     persona: tutorPersonaFor(cur) };
 }
 
