@@ -1131,7 +1131,13 @@ function extractPlotKnowBlock(text){
         }
         var source = plKnowCleanText(item.source || "traveler", 40) || "traveler";
         if(["witness", "traveler", "rumor", "investigation"].indexOf(source) < 0) source = "traveler";
-        learn.push({ actorId: actorId, factId: factId, text: text, tags: tags, source: source });
+        var learnItem = { actorId: actorId, factId: factId, text: text, tags: tags, source: source };
+        var confRaw = item.confidence;
+        if(confRaw !== undefined && confRaw !== null && confRaw !== ""){
+          var confNum = Number(confRaw);
+          if(isFinite(confNum) && confNum >= 0 && confNum <= 1) learnItem.confidence = confNum;
+        }
+        learn.push(learnItem);
       }
     }
     return "";
@@ -1525,8 +1531,8 @@ function _plotActWtToRulesWorld(wtState, act, opts){
     if(overrides && overrides[id] && typeof overrides[id] === "object"){
       Object.keys(overrides[id]).forEach(function(k){ attrs[k] = overrides[id][k]; });
     }
-    if(attrs.ability === undefined) attrs.ability = 2;
-    if(attrs.resource === undefined) attrs.resource = 2;
+    if(attrs.ability === undefined) attrs.ability = 1;
+    if(attrs.resource === undefined) attrs.resource = 1;
     if(attrs.busy === undefined) attrs.busy = false;
     if(attrs.timeOk === undefined) attrs.timeOk = true;
     var beliefs = {};
@@ -1570,6 +1576,33 @@ function _plotActViolations(prop){
   if(!vs.length) vs = [{ code: "rejected", message: "行动未通过规则校验" }];
   return vs;
 }
+/* P1-o：统一拒绝原因码（旧规则码保留别名，避免破坏既有调用方/测试匹配）。 */
+var PLOT_ACT_REASON_ALIAS = {
+  actor_not_in_event: "not_event_actor",
+  actor_busy: "no_time",
+  time_not_ok: "no_time",
+  ability_insufficient: "insufficient_ability",
+  resource_insufficient: "insufficient_resource"
+};
+function _plotActCanonViolations(vs){
+  var src = Array.isArray(vs) ? vs : [];
+  var out = [];
+  for(var i = 0; i < src.length && out.length < 40; i++){
+    var v = src[i];
+    if(!v || typeof v !== "object") continue;
+    var oldCode = plKnowCleanText(v.code || "rejected", 60) || "rejected";
+    var code = PLOT_ACT_REASON_ALIAS[oldCode] || oldCode;
+    var msg = plKnowCleanText(v.message || code, 160) || code;
+    if(msg.indexOf(code) < 0) msg += "（" + code + "）";
+    out.push({ code: code, message: msg, legacyCode: oldCode !== code ? oldCode : undefined });
+    /* 兼容旧匹配：忙碌仍保留 actor_busy 别名码，其余新码已含 ability/resource/time。 */
+    if(oldCode === "actor_busy" && out.length < 40){
+      out.push({ code: "actor_busy", message: "行动者当前忙碌/没有时间" });
+    }
+  }
+  if(!out.length) out.push({ code: "rejected", message: "行动未通过规则校验（rejected）" });
+  return out;
+}
 function _plotActMessages(violations){
   var out = [];
   for(var i = 0; i < violations.length && i < 40; i++){
@@ -1578,22 +1611,35 @@ function _plotActMessages(violations){
   }
   return out;
 }
+function _plotActReasonCode(violations, fallback){
+  if(Array.isArray(violations) && violations.length && violations[0] && violations[0].code)
+    return String(violations[0].code);
+  return fallback || "";
+}
+function _plotActFactIdOf(action){
+  var a = action || {};
+  var req = (a.requires && typeof a.requires === "object") ? a.requires : {};
+  var fid = req.factId || a.factId;
+  if(!fid && a.evidence && typeof a.evidence === "object") fid = a.evidence.factId || a.evidence.id;
+  return plKnowSafeId(fid || "");
+}
 function _plotActKey(action){
   if(action && action.id) return String(action.id);
   var a = action || {};
-  return "auto:" + [a.type, a.actorId, a.eventId || "", a.locationId || "", (a.day === undefined ? "" : a.day)].join("|");
+  return "auto:" + [a.type, a.actorId, a.eventId || "", _plotActFactIdOf(a)].join("|");
 }
 /* 校验候选行动：不改状态、不写盘。 */
 function proposePlotAction(travRef, action, opts){
   var o = (opts && typeof opts === "object") ? opts : {};
   var out = { ok: false, accepted: false, applied: false, violations: [], messages: [],
-    ruleConflicts: [], action: null, world: null, error: "" };
+    ruleConflicts: [], action: null, world: null, error: "", reasonCode: "" };
   try{
     var trav = resolveTravRef(travRef);
     if(!trav || trav.mode !== "plotline" || !trav.plotrunId){
       out.error = "not_plotline";
       out.violations = [{ code: "not_plotline", message: "非原著线会话" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var wr = _wrApi(), wt = _wtApi();
@@ -1601,6 +1647,7 @@ function proposePlotAction(travRef, action, opts){
       out.error = "unavailable";
       out.violations = [{ code: "unavailable", message: "规则引擎或剧情进度模块未就绪" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var st = RP_PLOTRUN.load(trav.plotrunId);
@@ -1608,14 +1655,16 @@ function proposePlotAction(travRef, action, opts){
       out.error = "no_state";
       out.violations = [{ code: "no_state", message: "剧情进度不存在" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var wtState = (st.worldTick !== undefined && st.worldTick !== null)
       ? wt.ensureWorld(st.worldTick) : wt.ensureWorld(_worldTickSeedFor(st));
     var act = _plotActNormalize(action);
     if(!act){
-      out.violations = [{ code: "invalid_action", message: "行动格式无效或类型不受支持（仅 avoid_event/lodge_below）" }];
+      out.violations = _plotActCanonViolations([{ code: "invalid_action", message: "行动格式无效或类型不受支持（仅 avoid_event/lodge_below）" }]);
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       out.world = wtState;
       return out;
     }
@@ -1623,8 +1672,9 @@ function proposePlotAction(travRef, action, opts){
     out.action = act;
     out.world = wtState;
     if(_worldModeOfTrav(trav, st) === "canon"){
-      out.violations = [{ code: "canon_forbidden", message: "当前为原著档：关键事件受保护；请先显式切换到改命档" }];
+      out.violations = _plotActCanonViolations([{ code: "canon_forbidden", message: "当前为原著档：关键事件受保护；请先显式切换到改命档" }]);
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var rules = _plotActRules(o);
@@ -1633,14 +1683,16 @@ function proposePlotAction(travRef, action, opts){
     out.ruleConflicts = (prop && prop.ruleConflicts) || [];
     if(!prop || !prop.ok){
       out.ok = false; out.accepted = false;
-      out.violations = _plotActViolations(prop);
+      out.violations = _plotActCanonViolations(_plotActViolations(prop));
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     out.ok = true;
     out.accepted = true;
     out.violations = [];
     out.messages = [];
+    out.reasonCode = "accepted";
     out.requires = prop.requires || null;
     out.actorId = prop.actorId || act.actorId;
     out.type = prop.type || act.type;
@@ -1650,6 +1702,7 @@ function proposePlotAction(travRef, action, opts){
     out.ok = false; out.accepted = false; out.error = String(e && e.message || e);
     out.violations = [{ code: "error", message: out.error }];
     out.messages = _plotActMessages(out.violations);
+    out.reasonCode = "error";
     return out;
   }
 }
@@ -1805,13 +1858,14 @@ function applyPlotAction(travRef, action, opts){
   var out = { ok: false, accepted: false, applied: false, duplicate: false,
     violations: [], messages: [], changes: [], eventChanges: [], ruleConflicts: [],
     action: null, world: null, state: null, branch: null, branchBecameActive: false,
-    logEntry: null, maxDepth: 2, maxInvalidated: 8, error: "" };
+    logEntry: null, maxDepth: 2, maxInvalidated: 8, error: "", reasonCode: "" };
   try{
     var trav = resolveTravRef(travRef);
     if(!trav || trav.mode !== "plotline" || !trav.plotrunId){
       out.error = "not_plotline";
       out.violations = [{ code: "not_plotline", message: "非原著线会话" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var wr = _wrApi(), wt = _wtApi();
@@ -1819,6 +1873,7 @@ function applyPlotAction(travRef, action, opts){
       out.error = "unavailable";
       out.violations = [{ code: "unavailable", message: "规则引擎或剧情进度模块未就绪" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var st = RP_PLOTRUN.load(trav.plotrunId);
@@ -1826,14 +1881,16 @@ function applyPlotAction(travRef, action, opts){
       out.error = "no_state";
       out.violations = [{ code: "no_state", message: "剧情进度不存在" }];
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var wtState = (st.worldTick !== undefined && st.worldTick !== null)
       ? wt.ensureWorld(st.worldTick) : wt.ensureWorld(_worldTickSeedFor(st));
     var act = _plotActNormalize(action);
     if(!act){
-      out.violations = [{ code: "invalid_action", message: "行动格式无效或类型不受支持（仅 avoid_event/lodge_below）" }];
+      out.violations = _plotActCanonViolations([{ code: "invalid_action", message: "行动格式无效或类型不受支持（仅 avoid_event/lodge_below）" }]);
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       out.world = wtState; out.state = st; out.branch = st.branch || null;
       return out;
     }
@@ -1843,8 +1900,9 @@ function applyPlotAction(travRef, action, opts){
     out.state = st;
     out.branch = st.branch || null;
     if(_worldModeOfTrav(trav, st) === "canon"){
-      out.violations = [{ code: "canon_forbidden", message: "当前为原著档：关键事件受保护；请先显式切换到改命档" }];
+      out.violations = _plotActCanonViolations([{ code: "canon_forbidden", message: "当前为原著档：关键事件受保护；请先显式切换到改命档" }]);
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     var md = _plotActNum(o.maxDepth, 0, 20);
@@ -1865,6 +1923,8 @@ function applyPlotAction(travRef, action, opts){
       }catch(e){ stored = null; }
       out.ok = true; out.accepted = true; out.applied = false; out.duplicate = true;
       out.logEntry = stored; out.world = wtState; out.state = st; out.branch = st.branch || null;
+      out.reasonCode = "duplicate";
+      out.messages = ["重复候选：该行动已应用过，幂等跳过"];
       return out;
     }
     var rules = _plotActRules(o);
@@ -1875,13 +1935,16 @@ function applyPlotAction(travRef, action, opts){
     out.ruleConflicts = (res && res.ruleConflicts) || [];
     if(!res || !res.ok || !res.accepted){
       out.ok = false; out.accepted = false; out.applied = false;
-      out.violations = _plotActViolations(res);
+      out.violations = _plotActCanonViolations(_plotActViolations(res));
       out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
       return out;
     }
     if(res.duplicate){
       out.ok = true; out.accepted = true; out.applied = false; out.duplicate = true;
       out.logEntry = res.logEntry || null;
+      out.reasonCode = "duplicate";
+      out.messages = ["重复候选：该行动已应用过，幂等跳过"];
       return out;
     }
     var newWt = _plotActWriteBack(wtState, res.world, res, act, o);
@@ -1893,7 +1956,13 @@ function applyPlotAction(travRef, action, opts){
       var logs = Array.isArray(newWt.actionLog) ? newWt.actionLog.slice() : [];
       var entryClone = null;
       try{ entryClone = res.logEntry ? JSON.parse(JSON.stringify(res.logEntry)) : null; }catch(e){ entryClone = res.logEntry || null; }
-      if(entryClone) logs.push(entryClone);
+      if(entryClone){
+        var srcName = plKnowCleanText(o.source || "auto", 20) || "auto";
+        if(["model", "judge", "fallback", "manual"].indexOf(srcName) < 0) srcName = "auto";
+        entryClone.source = srcName;
+        entryClone.reason = plKnowCleanText(entryClone.reason || "", 160);
+        logs.push(entryClone);
+      }
       if(logs.length > 200) logs = logs.slice(logs.length - 200);
       newWt.actionLog = logs;
     }catch(e){}
@@ -1908,6 +1977,8 @@ function applyPlotAction(travRef, action, opts){
     var nowActive = !!(st.branch && (st.branch.active === true || st.branch.state === "branch"
       || (Array.isArray(st.branch.brokenAnchors) && st.branch.brokenAnchors.length)));
     out.ok = true; out.accepted = true; out.applied = true; out.duplicate = false;
+    out.reasonCode = "applied";
+    out.messages = ["规则校验通过，行动已应用"];
     out.appliedCount = 1;
     out.world = newWt;
     out.state = st;
@@ -1923,10 +1994,177 @@ function applyPlotAction(travRef, action, opts){
     out.error = String(e && e.message || e);
     out.violations = [{ code: "error", message: out.error }];
     out.messages = _plotActMessages(out.violations);
+    out.reasonCode = "error";
     return out;
   }
 }
-/* 统一入口用：解析/剥离 plact，逐条 propose → 通过再 apply，坏项/拒绝不抛。 */
+/* P1-o：统一候选行动处理入口。模型 plact / judge actions / 文本兜底 / 手动 UI
+ * 四条路径都走这里：normalize → 幂等去重 → proposePlotAction 校验 → 通过才
+ * applyPlotAction（限跳失效/分支同步/保存）→ 统一候选日志；返回同一结构。 */
+function applyPlotActionCandidate(travRef, candidate, meta, opts){
+  var o = (opts && typeof opts === "object") ? opts : {};
+  var mo = (meta && typeof meta === "object") ? meta : (typeof meta === "string" ? { source: meta } : {});
+  var source = plKnowCleanText(mo.source || o.source || "auto", 20) || "auto";
+  if(["model", "judge", "fallback", "manual"].indexOf(source) < 0) source = "auto";
+  var out = { ok: false, accepted: false, applied: false, duplicate: false,
+    violations: [], messages: [], reasonCode: "", action: null,
+    state: null, branch: null, world: null, branchBecameActive: false,
+    logEntry: null, changes: [], eventChanges: [], ruleConflicts: [],
+    stage: "", source: source, error: "" };
+  function attachLatest(st2, world2){
+    try{
+      if(st2){
+        out.state = st2;
+        out.branch = st2.branch || out.branch || null;
+        if(st2.worldTick) out.world = st2.worldTick;
+      }
+      if(world2) out.world = world2;
+    }catch(e){}
+  }
+  function logResult(node, action, res){
+    try{
+      return _plotActionLogRecord(travRef, node, source, [{
+        action: action || null,
+        accepted: !!res.accepted,
+        applied: !!res.applied,
+        duplicate: !!res.duplicate,
+        stage: res.stage || "apply",
+        reasonCode: res.reasonCode || "",
+        messages: res.messages || []
+      }]);
+    }catch(e){ return null; }
+  }
+  try{
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId){
+      out.error = "not_plotline";
+      out.violations = _plotActCanonViolations([{ code: "not_plotline", message: "非原著线会话" }]);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
+      return out;
+    }
+    var wr = _wrApi(), wt = _wtApi();
+    if(!wr || !wt || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.load !== "function"){
+      out.error = "unavailable";
+      out.violations = _plotActCanonViolations([{ code: "unavailable", message: "规则引擎或剧情进度模块未就绪" }]);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
+      return out;
+    }
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st){
+      out.error = "no_state";
+      out.violations = _plotActCanonViolations([{ code: "no_state", message: "剧情进度不存在" }]);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations);
+      return out;
+    }
+    var wtState = (st.worldTick !== undefined && st.worldTick !== null)
+      ? wt.ensureWorld(st.worldTick) : wt.ensureWorld(_worldTickSeedFor(st));
+    attachLatest(st, wtState);
+    var node = mo.node || null;
+    if(!node){ try{ node = currentPlotNodeFor(st); }catch(e){ node = null; } }
+    var norm = _plotActNormalize(candidate);
+    if(!norm){
+      out.stage = "normalize";
+      out.violations = _plotActCanonViolations([{ code: "invalid_action", message: "行动格式无效或类型不受支持（仅 avoid_event/lodge_below）" }]);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations, "invalid_action");
+      logResult(node, null, out);
+      try{ attachLatest(RP_PLOTRUN.load(trav.plotrunId), null); }catch(e){}
+      return out;
+    }
+    var act = _plotActResolveAction(norm, wtState);
+    out.action = act;
+    var key = _plotActKey(act);
+    var appliedIds = Array.isArray(wtState.appliedActionIds) ? wtState.appliedActionIds : [];
+    var dupEntry = null;
+    var sig = [act.type, act.actorId, act.eventId || "", _plotActFactIdOf(act)].join("|");
+    try{
+      var alog = Array.isArray(wtState.actionLog) ? wtState.actionLog : [];
+      for(var di = alog.length - 1; di >= 0; di--){
+        var de = alog[di];
+        if(!de || typeof de !== "object") continue;
+        if(de.actionId === key){ dupEntry = de; break; }
+        var dsig = [de.actionType || "", de.actorId || "", de.eventId || "", de.factId || ""].join("|");
+        if(de.actionType && dsig === sig){ dupEntry = de; break; }
+      }
+    }catch(e){}
+    if(appliedIds.indexOf(key) >= 0 || dupEntry){
+      out.ok = true; out.accepted = true; out.applied = false; out.duplicate = true;
+      out.stage = "apply"; out.reasonCode = "duplicate";
+      out.messages = ["重复候选：该行动已应用过，幂等跳过"];
+      if(dupEntry) out.logEntry = dupEntry;
+      else if(appliedIds.indexOf(key) >= 0) out.logEntry = { actionId: key };
+      attachLatest(st, wtState);
+      return out;
+    }
+    var prop = proposePlotAction(trav, act, o);
+    if(!prop || !prop.accepted){
+      out.ok = false; out.accepted = false; out.applied = false; out.duplicate = false;
+      out.stage = "propose";
+      out.violations = _plotActViolations(prop);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations, "rejected");
+      logResult(node, act, out);
+      try{ attachLatest(RP_PLOTRUN.load(trav.plotrunId), null); }catch(e){}
+      return out;
+    }
+    var appOpts = {};
+    Object.keys(o).forEach(function(k){ appOpts[k] = o[k]; });
+    appOpts.source = source;
+    var app = applyPlotAction(trav, act, appOpts);
+    if(app && app.ruleConflicts) out.ruleConflicts = app.ruleConflicts;
+    if(!app || !app.accepted){
+      out.ok = false; out.accepted = false; out.applied = false;
+      out.duplicate = !!(app && app.duplicate);
+      out.stage = "apply";
+      out.violations = _plotActViolations(app);
+      out.messages = _plotActMessages(out.violations);
+      out.reasonCode = _plotActReasonCode(out.violations, "rejected");
+      out.logEntry = (app && app.logEntry) || null;
+      if(!out.duplicate){
+        logResult(node, act, out);
+        try{ attachLatest(RP_PLOTRUN.load(trav.plotrunId), null); }catch(e){}
+      } else {
+        out.ok = true; out.accepted = true;
+        out.reasonCode = "duplicate";
+        out.messages = ["重复候选：该行动已应用过，幂等跳过"];
+        attachLatest((app && app.state) || st, (app && app.world) || wtState);
+      }
+      return out;
+    }
+    out.stage = "apply";
+    if(app.duplicate){
+      out.ok = true; out.accepted = true; out.applied = false; out.duplicate = true;
+      out.reasonCode = "duplicate";
+      out.messages = ["重复候选：该行动已应用过，幂等跳过"];
+      out.logEntry = app.logEntry || null;
+      attachLatest(app.state || st, app.world || wtState);
+      return out;
+    }
+    out.ok = true; out.accepted = true; out.applied = true; out.duplicate = false;
+    out.reasonCode = "applied";
+    out.messages = ["规则校验通过，行动已应用"];
+    out.changes = Array.isArray(app.changes) ? app.changes : [];
+    out.eventChanges = Array.isArray(app.eventChanges) ? app.eventChanges : [];
+    out.logEntry = app.logEntry || null;
+    out.action = app.action || act;
+    out.branchBecameActive = !!app.branchBecameActive;
+    attachLatest(app.state || st, app.world || wtState);
+    logResult(node, out.action, out);
+    try{ attachLatest(RP_PLOTRUN.load(trav.plotrunId), null); }catch(e){}
+    return out;
+  }catch(e){
+    out.ok = false; out.accepted = false; out.applied = false;
+    out.error = String(e && e.message || e);
+    out.violations = [{ code: "error", message: plKnowCleanText(out.error, 160) || "行动处理异常" }];
+    out.messages = _plotActMessages(out.violations);
+    out.reasonCode = "error";
+    return out;
+  }
+}
+/* 统一入口用：解析/剥离 plact，逐条走 applyPlotActionCandidate，坏项/拒绝不抛。 */
 function applyPlotActReply(replyText, travRef, opts){
   var raw = (replyText == null) ? "" : String(replyText);
   var ex = extractPlotActBlock(raw);
@@ -1937,37 +2175,33 @@ function applyPlotActReply(replyText, travRef, opts){
     if(!ex.actions.length) return out;
     var trav = resolveTravRef(travRef);
     if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return out;
+    var node = null;
+    try{
+      if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.load === "function"){
+        var st0 = RP_PLOTRUN.load(trav.plotrunId);
+        if(st0) node = currentPlotNodeFor(st0);
+      }
+    }catch(e){ node = null; }
     for(var i = 0; i < ex.actions.length && i < 20; i++){
       var act = ex.actions[i];
-      out.actions[i] = act;
-      var prop = proposePlotAction(trav, act, opts);
+      var res = applyPlotActionCandidate(trav, act, { source: "model", node: node }, opts);
       out.proposed++;
-      if(!prop || !prop.accepted){
+      if(!res || !res.accepted){
         out.rejected++;
-        var vs = _plotActViolations(prop);
+        var vs = _plotActViolations(res);
         out.violations = out.violations.concat(vs);
         out.messages = out.messages.concat(_plotActMessages(vs));
-        out.results.push({ ok:false, accepted:false, stage:"propose", action:act,
-          violations:vs, messages:_plotActMessages(vs) });
+        out.results.push(res);
         continue;
       }
-      var app = applyPlotAction(trav, act, opts);
-      if(!app || !app.accepted){
-        out.rejected++;
-        var vs2 = _plotActViolations(app);
-        out.violations = out.violations.concat(vs2);
-        out.messages = out.messages.concat(_plotActMessages(vs2));
-        out.results.push({ ok:false, accepted:false, stage:"apply", action:act,
-          violations:vs2, messages:_plotActMessages(vs2) });
-        continue;
-      }
-      if(app.applied && !app.duplicate) out.applied++;
-      if(app.duplicate) out.duplicates++;
-      out.results.push(app);
-      if(app.world) out.world = app.world;
-      if(app.state) out.state = app.state;
-      if(app.branch) out.branch = app.branch;
-      if(app.branchBecameActive) out.branchBecameActive = true;
+      if(res.action) out.actions[i] = res.action;
+      if(res.applied && !res.duplicate) out.applied++;
+      if(res.duplicate) out.duplicates++;
+      out.results.push(res);
+      if(res.world) out.world = res.world;
+      if(res.state) out.state = res.state;
+      if(res.branch) out.branch = res.branch;
+      if(res.branchBecameActive) out.branchBecameActive = true;
     }
     if(out.applied > 0){
       try{
@@ -2242,14 +2476,17 @@ function _plotActionLogRecord(travRef, node, source, items){
       }).filter(Boolean) : [];
       results.push({
         accepted: !!it.accepted, applied: !!it.applied, duplicate: !!it.duplicate,
-        stage: plKnowCleanText(it.stage || "apply", 20), messages: msgs
+        stage: plKnowCleanText(it.stage || "apply", 20),
+        reasonCode: plKnowCleanText(it.reasonCode || "", 60), messages: msgs
       });
     }
     if(!actions.length && !results.length) return st;
     var key = String(source || "auto") + "|" + plKnowSafeId(node && (node.id || node.refId)) + "|" +
       actions.map(function(a){ return [a.type, a.actorId, a.eventId, a.factId || ""].join(":"); }).join(";");
-    var rec = { key: key, at: new Date().toISOString(), source: plKnowCleanText(source || "auto", 20),
-      nodeId: plKnowSafeId(node && (node.id || node.refId)), actions: actions, results: results };
+    var srcSafe = plKnowCleanText(source || "auto", 20) || "auto";
+    var rec = { key: key, at: new Date().toISOString(), source: srcSafe,
+      nodeId: plKnowSafeId(node && (node.id || node.refId)),
+      actions: actions.slice(0, 10), results: results.slice(0, 10) };
     var idx = -1;
     for(var j = log.length - 1; j >= 0; j--){ if(log[j] && log[j].key === key){ idx = j; break; } }
     if(idx >= 0) log[idx] = rec; else log.push(rec);
@@ -2259,47 +2496,32 @@ function _plotActionLogRecord(travRef, node, source, items){
     return st;
   }catch(e){ return null; }
 }
-function _plotAutoRunCandidates(travRef, candidates, opts, out, logItems, latestBox){
+function _plotAutoRunCandidates(travRef, candidates, opts, out, logItems, latestBox, source){
   if(!Array.isArray(candidates)) return;
   for(var i = 0; i < candidates.length && i < 20; i++){
-    var norm = _plotActNormalize(candidates[i]);
-    if(!norm){
-      out.errors.push("bad_action");
-      logItems.push({ action:null, accepted:false, applied:false, duplicate:false,
-        stage:"normalize", messages:["行动格式无效或类型不受支持"] });
-      continue;
-    }
-    out.actions.push(norm);
-    var prop = proposePlotAction(travRef, norm, opts);
-    if(!prop || !prop.accepted){
-      var vs = _plotActViolations(prop), msgs = _plotActMessages(vs);
+    var res = applyPlotActionCandidate(travRef, candidates[i], { source: source || "auto" }, opts);
+    if(res && res.action) out.actions.push(res.action);
+    if(res && !res.accepted){
+      var vs = _plotActViolations(res);
+      var msgs = _plotActMessages(vs);
       out.violations = out.violations.concat(vs);
       out.messages = out.messages.concat(msgs);
       out.errors = out.errors.concat(msgs);
-      var rej = { ok:false, accepted:false, applied:false, stage:"propose",
-        action:norm, violations:vs, messages:msgs };
-      out.actionResults.push(rej);
-      logItems.push({ action:norm, accepted:false, applied:false, duplicate:false,
-        stage:"propose", messages:msgs });
-      continue;
     }
-    var app = applyPlotAction(travRef, norm, opts);
-    out.actionResults.push(app);
-    if(app && app.applied) out.recorded++;
-    if(app && app.duplicate) out.duplicates++;
-    if(app && !app.accepted){
-      out.violations = out.violations.concat(app.violations || []);
-      out.messages = out.messages.concat(app.messages || []);
-      out.errors = out.errors.concat(app.messages || []);
-    }
-    logItems.push({ action:norm, accepted:!!(app && app.accepted), applied:!!(app && app.applied),
-      duplicate:!!(app && app.duplicate), stage:"apply", messages:(app && app.messages) || [] });
-    if(app && app.state) latestBox.state = app.state;
-    if(app && app.branch) latestBox.branch = app.branch;
-    if(app && app.branchBecameActive) latestBox.became = true;
+    if(!res) res = { ok:false, accepted:false, applied:false, duplicate:false,
+      violations:[{ code:"error", message:"行动处理异常" }], messages:["行动处理异常"], stage:"normalize" };
+    out.actionResults.push(res);
+    if(res.applied && !res.duplicate) out.recorded++;
+    if(res.duplicate) out.duplicates++;
+    logItems.push({ action:res.action || null, accepted:!!res.accepted, applied:!!res.applied,
+      duplicate:!!res.duplicate, stage:res.stage || "apply", reasonCode:res.reasonCode || "",
+      messages:res.messages || [] });
+    if(res.state) latestBox.state = res.state;
+    if(res.branch) latestBox.branch = res.branch;
+    if(res.branchBecameActive) latestBox.became = true;
   }
 }
-function _plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, latestBox){
+function _plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, latestBox, source){
   try{
     var trav = resolveTravRef(travRef);
     var stNow = st;
@@ -2312,7 +2534,7 @@ function _plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems,
     var world = stNow && stNow.worldTick ? stNow.worldTick : null;
     var cand = inferPlotActionFromText(replyText || "", node, world, opts);
     if(!cand) return false;
-    _plotAutoRunCandidates(travRef, [cand], opts, out, logItems, latestBox);
+    _plotAutoRunCandidates(travRef, [cand], opts, out, logItems, latestBox, source || "fallback");
     return true;
   }catch(e){ return false; }
 }
@@ -2385,12 +2607,10 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         return Promise.resolve(fb0);
       }
       var l0 = [], box0 = { state:st || null, branch:(st && st.branch) || null, became:false };
-      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb0, l0, box0)){
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb0, l0, box0, "fallback")){
         if(box0.state) fb0.state = box0.state;
         if(box0.branch) fb0.branch = box0.branch;
         fb0.branchBecameActive = !!box0.became;
-        var l0n = _plotLogNonDup(l0);
-        if(l0n.length) _plotActionLogRecord(travRef, node, "fallback", l0n);
         try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb0); }catch(e){}
       }
       return Promise.resolve(fb0);
@@ -2409,12 +2629,10 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         return Promise.resolve(fb1);
       }
       var l1 = [], box1 = { state:st || null, branch:(st && st.branch) || null, became:false };
-      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb1, l1, box1)){
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fb1, l1, box1, "fallback")){
         if(box1.state) fb1.state = box1.state;
         if(box1.branch) fb1.branch = box1.branch;
         fb1.branchBecameActive = !!box1.became;
-        var l1n = _plotLogNonDup(l1);
-        if(l1n.length) _plotActionLogRecord(travRef, node, "fallback", l1n);
         try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(fb1); }catch(e){}
       }
       return Promise.resolve(fb1);
@@ -2448,12 +2666,10 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
           return fbE;
         }
         var lE = [], boxE = { state:st || null, branch:(st && st.branch) || null, became:false };
-        if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbE, lE, boxE)){
+        if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbE, lE, boxE, "fallback")){
           if(boxE.state) fbE.state = boxE.state;
           if(boxE.branch) fbE.branch = boxE.branch;
           fbE.branchBecameActive = !!boxE.became;
-          var lEn = _plotLogNonDup(lE);
-          if(lEn.length) _plotActionLogRecord(travRef, node, "fallback", lEn);
           try{ if(boxE.state && boxE.state.worldTick) fbE.world = boxE.state.worldTick; }catch(e){}
         } else {
           fbE.auto = "judge_empty";
@@ -2499,25 +2715,28 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
           continue;
         }
         actions.push(mapped);
-        var app = applyPlotAction(travRef, mapped, opts);
-        actionResults.push(app);
-        if(app && app.applied) out.recorded++;
-        if(app && app.duplicate) out.duplicates++;
-        if(app && !app.accepted){
-          out.violations = out.violations.concat(app.violations || []);
-          out.messages = out.messages.concat(app.messages || []);
+        var resB = applyPlotActionCandidate(travRef, mapped, { source: "judge", node: node }, opts);
+        if(resB && resB.action) actions[actions.length - 1] = resB.action;
+        actionResults.push(resB);
+        if(resB && resB.applied && !resB.duplicate) out.recorded++;
+        if(resB && resB.duplicate) out.duplicates++;
+        if(resB && !resB.accepted){
+          out.violations = out.violations.concat(resB.violations || []);
+          out.messages = out.messages.concat(resB.messages || []);
         }
-        logItems.push({ action:mapped, accepted:!!(app && app.accepted),
-          applied:!!(app && app.applied), duplicate:!!(app && app.duplicate),
-          stage:"apply", messages:(app && app.messages) || [] });
-        if(app && app.state) latestState = app.state;
-        if(app && app.branch) latestBranch = app.branch;
-        if(app && app.branchBecameActive) became = true;
+        logItems.push({ action:resB && resB.action || mapped,
+          accepted:!!(resB && resB.accepted),
+          applied:!!(resB && resB.applied), duplicate:!!(resB && resB.duplicate),
+          stage:(resB && resB.stage) || "apply", reasonCode:(resB && resB.reasonCode) || "",
+          messages:(resB && resB.messages) || [] });
+        if(resB && resB.state) latestState = resB.state;
+        if(resB && resB.branch) latestBranch = resB.branch;
+        if(resB && resB.branchBecameActive) became = true;
       }
       /* P1-k：自动判定 actions 逐个 propose → 仅通过者 apply；被拒不写状态只记原因。 */
       if(judgeActions.length){
         var box = { state:latestState, branch:latestBranch, became:false };
-        _plotAutoRunCandidates(travRef, judgeActions, opts, out, logItems, box);
+        _plotAutoRunCandidates(travRef, judgeActions, opts, out, logItems, box, "judge");
         if(box.state) latestState = box.state;
         if(box.branch) latestBranch = box.branch;
         if(box.became) became = true;
@@ -2535,7 +2754,7 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         } else {
           /* sync 未命中但 judge learn 补进了新知识：落账后再跑一次兜底。 */
           var fbJ = { state:latestState, branch:latestBranch, became:false };
-          if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, fbJ)){
+          if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, out, logItems, fbJ, "fallback")){
             usedFallback = true;
             out.auto = "fallback";
             if(fbJ.state) latestState = fbJ.state;
@@ -2563,11 +2782,7 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
       if(out.recorded || (latestState && latestState.worldTick)) out.world = (latestState && latestState.worldTick) || out.world;
       out.worldTickChanged = !!(out.learnApplied || out.recorded ||
         (out.changes && out.changes.length));
-      if(logItems.length){
-        var logNew = _plotLogNonDup(logItems);
-        var logged = logNew.length ? _plotActionLogRecord(travRef, node, usedFallback ? "fallback" : "judge", logNew) : null;
-        if(logged) latestState = logged;
-      }
+      /* 候选日志已由统一入口按来源写入（model/judge/fallback/manual），此处不重复记录。 */
       if(latestState) out.state = latestState;
       out.ok = !out.violations.length || out.recorded > 0 || out.learnApplied > 0;
       try{ if(typeof opts.onAsyncResult === "function") opts.onAsyncResult(out); }
@@ -2591,12 +2806,10 @@ function runPlotBranchAutoJudge(travRef, st, node, playerText, replyText, opts){
         return fbF;
       }
       var lF = [], boxF = { state:st || null, branch:(st && st.branch) || null, became:false };
-      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbF, lF, boxF)){
+      if(_plotAutoFallbackTry(travRef, st, node, replyText, opts, fbF, lF, boxF, "fallback")){
         if(boxF.state) fbF.state = boxF.state;
         if(boxF.branch) fbF.branch = boxF.branch;
         fbF.branchBecameActive = !!boxF.became;
-        var lFn = _plotLogNonDup(lF);
-        if(lFn.length) _plotActionLogRecord(travRef, node, "fallback", lFn);
       } else {
         fbF.auto = "judge_failed";
       }
@@ -2700,23 +2913,17 @@ function applyPlotBranchReply(replyText, travRef, opts){
               try{
                 var fbPre = _plotAutoOut(st, node, "fallback");
                 var flPre = [], fboxPre = { state:st || null, branch:b || null, became:false };
-                var hitPre = _plotAutoFallbackTry(travRef, st, node, cleanText, opts, fbPre, flPre, fboxPre);
+                var hitPre = _plotAutoFallbackTry(travRef, st, node, cleanText, opts, fbPre, flPre, fboxPre, "fallback");
                 syncInfo.attempted = true;
                 if(hitPre){
                   syncInfo.hit = true;
                   if(fboxPre.state) fbPre.state = fboxPre.state;
                   if(fboxPre.branch) fbPre.branch = fboxPre.branch;
                   fbPre.branchBecameActive = !!fboxPre.became;
-                  var flPreNew = _plotLogNonDup(flPre);
-                  if(flPreNew.length){
-                    var loggedPre = _plotActionLogRecord(travRef, node, "fallback", flPreNew);
-                    if(loggedPre) fbPre.state = loggedPre;
-                  } else {
-                    try{
-                      var stPre = RP_PLOTRUN.load(trav.plotrunId);
-                      if(stPre){ fbPre.state = stPre; fbPre.branch = stPre.branch || fbPre.branch; }
-                    }catch(e){}
-                  }
+                  try{
+                    var stPre = RP_PLOTRUN.load(trav.plotrunId);
+                    if(stPre){ fbPre.state = stPre; fbPre.branch = stPre.branch || fbPre.branch; }
+                  }catch(e){}
                   fbPre.auto = "fallback";
                   fbPre.ok = !fbPre.violations.length || fbPre.recorded > 0;
                   fbPre.world = (fbPre.state && fbPre.state.worldTick) || fbPre.world || null;
@@ -3731,6 +3938,7 @@ runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTick
 /* P1-j 规则行动校验桥 */
 plotActPromptFor: plotActPromptFor, extractPlotActBlock: extractPlotActBlock,
 proposePlotAction: proposePlotAction, applyPlotAction: applyPlotAction,
+applyPlotActionCandidate: applyPlotActionCandidate,
 applyPlotActReply: applyPlotActReply,
 inferPlotActionFromText: inferPlotActionFromText,
 /* P1-h 隐式因果边 */

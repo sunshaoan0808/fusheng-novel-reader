@@ -209,7 +209,8 @@ applyAction:function(world,action,rules,opts){var w=normalizeWorld(world);opts=i
 ;if(!isObj(action))return{ok:!1,accepted:!1,applied:!1,world:w,violations:[{code:"invalid_action",message:"action 必须是对象"}],changes:[],action:null}
 ;var actPreview=cloneVal(action,5,400);actPreview.type=cleanStr(ownGet(action,"type")),actPreview.actorId=safeId(ownGet(action,"actorId")),
 actPreview.id=safeId(ownGet(action,"id"));var key=function(action){
-return action.id?action.id:"auto:"+[action.type,action.actorId,action.eventId||"",action.locationId||"",void 0===action.day?"":action.day].join("|")
+var _fid=safeId(isObj(action.requires)&&(ownGet(action.requires,"factId")||ownGet(action.requires,"id"))||ownGet(action,"factId")||isObj(action.evidence)&&(ownGet(action.evidence,"factId")||ownGet(action.evidence,"id"))||"")
+;return action.id?action.id:"auto:"+[action.type,action.actorId,action.eventId||"",_fid].join("|")
 }(actPreview),prev=function(world,key){for(var i=world.log.length-1;i>=0;i--){var e=world.log[i];if(isObj(e)&&e.actionId===key&&"action"===e.type)return e}
 return null}(w,key);if(prev)return{ok:!0,accepted:!0,applied:!1,duplicate:!0,world:w,action:actPreview,changes:[],logEntry:prev,violations:[]}
 ;var prop=proposeAction(w,action,rules);if(!prop.ok)return{ok:!1,accepted:!1,applied:!1,world:w,action:prop.action,violations:prop.violations,changes:[],
@@ -267,7 +268,7 @@ var st2=cleanStr(eff.events[ek[ej]]);if(EVENT_STATUS[st2]){var ev2=w.events[id2]
 ;if(("invalidated"!==st2||"original"!==ev2.status&&"replaced"!==ev2.status&&"invalidated"!==ev2.status)&&!("at_risk"===st2&&"canon"!==ev2.status||"invalidated"===st2&&invalidatedCount>=maxInvalidated||ev2.status===st2)){
 var from2=ev2.status;ev2.status=st2,"invalidated"===st2&&invalidatedCount++;var ch2={kind:"event_status",eventId:id2,from:from2,to:st2,depth:0,
 reason:"accepted_action_explicit",actionId:key};changes.push(ch2),eventsChanged.push(ch2)}}}}}var logEntry={day:w.day,type:"action",actionId:key,
-actorId:prop.action.actorId,actionType:prop.action.type,eventId:rootId||"",ruleConflicts:conflicts,changes:changes.slice(),
+actorId:prop.action.actorId,actionType:prop.action.type,eventId:rootId||"",factId:safeId(isObj(prop.action.requires)&&(ownGet(prop.action.requires,"factId")||ownGet(prop.action.requires,"id"))||ownGet(prop.action,"factId")||""),ruleConflicts:conflicts,changes:changes.slice(),
 reason:safeStr(eff.reason||prop.action.reason||"action:"+prop.action.type,160)};return w.log.push(logEntry),
 w.log.length>500&&(w.log=w.log.slice(w.log.length-500)),{ok:!0,accepted:!0,applied:!0,duplicate:!1,world:w,action:prop.action,effect:eff,changes:changes,
 eventChanges:eventsChanged,logEntry:logEntry,ruleConflicts:conflicts,violations:[]}},tick:function(world,days,opts){var w=normalizeWorld(world)

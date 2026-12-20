@@ -7047,29 +7047,37 @@ function _plWorldTickReviewHTML(trav){
       } else {
         html += '<div class="meta">人物知识账为空（尚无人物获得新信息）。</div>';
       }
-      /* P1-k：自动提取/兜底的候选行动与通过/拒绝原因（最小文案，安全 DOM/esc） */
+      /* P1-o：行动校验记录（模型/judge/兜底/手动统一来源，最近 10 条；安全 DOM/esc） */
       try{
         var prState = (typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && trav && trav.plotrunId)
           ? RP_PLOTRUN.load(trav.plotrunId) : null;
         var autoLog = (prState && Array.isArray(prState.plotActionLog)) ? prState.plotActionLog : [];
         if(autoLog.length){
-          html += '<div class="name" style="margin-top:8px">自动提取的候选行动（最近）</div>';
-          for(var al = autoLog.length - 1; al >= 0 && al >= autoLog.length - 5; al--){
+          html += '<div class="name" style="margin-top:8px">' + esc("行动校验记录（自动提取的候选行动 · 最近 10 条）") + '</div>';
+          var rowsShown = 0;
+          var srcNames = { model: "模型行动", judge: "自动判定", fallback: "兜底提取", manual: "手动提交" };
+          for(var al = autoLog.length - 1; al >= 0 && al >= autoLog.length - 10 && rowsShown < 10; al--){
             var ae = autoLog[al] || {};
             var acts = Array.isArray(ae.actions) ? ae.actions : [];
             var ress = Array.isArray(ae.results) ? ae.results : [];
-            var srcName = ae.source === "fallback" ? "兜底提取" : (ae.source === "judge" ? "自动判定" : String(ae.source || "自动"));
-            for(var ak = 0; ak < acts.length && ak < 8; ak++){
-              var act = acts[ak] || {};
+            var srcCode = String(ae.source || "auto");
+            var srcName = srcNames[srcCode] || srcCode;
+            var rowCount = Math.max(acts.length, ress.length);
+            for(var ak = 0; ak < rowCount && ak < 10 && rowsShown < 10; ak++){
+              rowsShown++;
+              var act = acts[ak] || null;
               var rr = ress[ak] || {};
               var okTxt = rr.accepted ? (rr.duplicate ? "通过（已存在，幂等跳过）" : "通过已应用") : "拒绝";
               var why = (!rr.accepted && Array.isArray(rr.messages) && rr.messages.length)
                 ? "：" + rr.messages.join("；") : "";
-              html += '<div class="kvline pl-world-auto-action"><span class="kv">' + esc(srcName) + '</span> '
-                + '<span class="dim">' + esc(String(act.type || "行动")) + ' · '
-                + esc(String(act.actorId || "")) + ' → ' + esc(String(act.eventId || ""))
-                + (act.factId ? ' · 证据 ' + esc(String(act.factId)) : "") + '</span> '
-                + '<span class="dim">' + esc(okTxt + why) + '</span></div>';
+              var actTxt = act
+                ? (String(act.type || "行动") + " · " + String(act.actorId || "") + " → " + String(act.eventId || "")
+                   + (act.factId ? " · 证据 " + String(act.factId) : ""))
+                : "行动格式无效";
+              var rcode = rr.reasonCode ? ("[" + String(rr.reasonCode) + "] ") : "";
+              html += '<div class="kvline pl-world-auto-action"><span class="kv">' + esc(srcName + "(" + srcCode + ")") + '</span> '
+                + '<span class="dim">' + esc(actTxt) + '</span> '
+                + '<span class="dim">' + esc(rcode + okTxt + why) + '</span></div>';
             }
           }
         }
@@ -7419,9 +7427,32 @@ window.travWorldActionSubmit = function(){
     var requires = { minConfidence: confNum };
     if(factId) requires.factId = factId;
     var action = { type: type, actorId: actorId, eventId: eventId, requires: requires, timeOk: timeOk };
-    if(typeof RP_TRAVERSE === "undefined" || typeof RP_TRAVERSE.proposePlotAction !== "function" || typeof RP_TRAVERSE.applyPlotAction !== "function"){
+    /* P1-o：手动候选也走统一入口 applyPlotActionCandidate（内部 normalize→proposePlotAction→applyPlotAction），
+     * 日志来源记 manual，拒绝原因与模型/judge/兜底同一结构。 */
+    if(typeof RP_TRAVERSE === "undefined"
+       || (typeof RP_TRAVERSE.applyPlotActionCandidate !== "function"
+           && (typeof RP_TRAVERSE.proposePlotAction !== "function" || typeof RP_TRAVERSE.applyPlotAction !== "function"))){
       _plActFormMsg("规则行动校验模块未就绪");
       return null;
+    }
+    if(typeof RP_TRAVERSE.applyPlotActionCandidate === "function"){
+      var cres = RP_TRAVERSE.applyPlotActionCandidate(trav, action, { source: "manual" }, {});
+      if(!cres || !cres.accepted){
+        var cvs = (cres && cres.violations) || [];
+        var cmsgs = (cres && cres.messages && cres.messages.length) ? cres.messages
+          : cvs.map(function(v){ return String((v && (v.message || v.code)) || "拒绝"); });
+        if(!cmsgs.length) cmsgs = ["行动未通过规则校验"];
+        var rcode = (cres && cres.reasonCode) ? ("[" + cres.reasonCode + "] ") : "";
+        try{ window.travBranchReview(); }catch(e){}
+        _plActFormMsg("行动被拒绝：" + rcode + cmsgs.join("；"));
+        try{ if(typeof rpToast === "function") rpToast("候选行动被拒绝：" + cmsgs[0]); }catch(e){}
+        return cres || { ok:false, accepted:false, applied:false, duplicate:false,
+          stage:"propose", violations:cvs, messages:cmsgs };
+      }
+      _plActFormMsg("");
+      try{ if(typeof rpToast === "function") rpToast(cres.duplicate ? "候选行动已应用（未重复记录）" : "候选行动已通过规则校验并应用"); }catch(e){}
+      window.travBranchReview();
+      return cres;
     }
     var prop = RP_TRAVERSE.proposePlotAction(trav, action, {});
     if(!prop || !prop.accepted){

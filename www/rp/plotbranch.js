@@ -1174,7 +1174,13 @@ function parseJudgeLearn(raw){
     var key = actorId + "\u0000" + (factId || text);
     if(seen[key]) continue;
     seen[key] = 1;
-    out.push({ actorId: actorId, factId: factId, text: text, tags: tags, source: source });
+    var learnItem = { actorId: actorId, factId: factId, text: text, tags: tags, source: source };
+    var confRaw = ownGet(item, "confidence");
+    if(confRaw !== undefined && confRaw !== null && confRaw !== ""){
+      var confNum = Number(confRaw);
+      if(isFinite(confNum) && confNum >= 0 && confNum <= 1) learnItem.confidence = confNum;
+    }
+    out.push(learnItem);
   }
   return out;
 }
