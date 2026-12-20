@@ -350,10 +350,10 @@ function asstNavigate(a){
     closeAssistant();
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-function asstToolLine(name, summary){
+function asstToolLine(name, summary, isFail){
   var box = document.getElementById("asst_msgs"); if(!box) return;
   var d = document.createElement("div");
-  d.className = "asst_tool";
+  d.className = "asst_tool" + (isFail ? " fail" : "");
   d.textContent = "🔧 " + name + (summary && summary !== name ? " · " + summary : "");
   box.appendChild(d); box.scrollTop = box.scrollHeight;
 }
@@ -818,6 +818,7 @@ function asstHooks(think){
   }
   return {onSay: function(t){ asstSay(t, false); },
     onTool: function(name, label){ asstToolLine(name, label); if(think) think.textContent = "正在查证…"; },
+    onToolFail: function(name, label){ asstToolLine(name, label, true); if(think) think.textContent = "执行失败"; },
     onStep: function(n, cap){ if(think) think.textContent = "正在查证（第 " + n + " 步）…"; },
     onToken: function(txt){ if(think && txt) think.textContent = txt; if(txt){ try{ if(window.asstLogoState) asstLogoState("speak"); }catch(e){} } },
     shouldStop: function(){ return stopped; },

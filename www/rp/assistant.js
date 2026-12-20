@@ -2384,9 +2384,8 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     : {text: "没有待执行的操作。"};
   /* P0-15 身份绑定：确认卡携带自己的 actionId，旧卡不能执行后来生成的新 pendingAction；
    * 上下文已切换（书/聊天/穿越/会话）时同样拒绝。无 actionId 的既有内部调用保持兼容。 */
-  if(actionId != null ? p.id !== actionId : (p.ctx && !sameActionCtx(p.ctx, actionCtxSnapshot(ctx))))
-    return {text: "这张改动单已失效（对应的操作已被新的改动单取代，或已切换书/聊天/会话），没有执行任何操作。", stale: true};
-  if(p.ctx && !sameActionCtx(p.ctx, actionCtxSnapshot(ctx)))
+  if((actionId != null && p.id !== actionId) ||
+     (p.ctx && !sameActionCtx(p.ctx, actionCtxSnapshot(ctx))))
     return {text: "这张改动单已失效（对应的操作已被新的改动单取代，或已切换书/聊天/会话），没有执行任何操作。", stale: true};
   /* 危险操作二次确认 (2026-12-15)：confirm=double 的工具必须由 UI 二次确认后带 opts.double 才执行；
    * 直接调 execPending 不带标记一律拒绝，pending 保留等用户再确认或取消。 */
@@ -2417,10 +2416,17 @@ async function execPending(cfg, callChat, ctx, hooks, opts){
     undoSave(ul);
     undoLabel = p.summary;
   }
-  if(hooks && hooks.onTool) hooks.onTool(p.name, "已执行：" + p.summary);
+  var execFailed = execFailedNow || /^(【失败】|执行失败)/.test(String(out));
+  /* P0-16：工具失败绝不显示“已执行”；失败走 onToolFail，旧 hooks 只有 onTool 时也传失败文案。 */
+  if(execFailed){
+    var failLabel = "执行失败：" + p.summary;
+    if(hooks && hooks.onToolFail) hooks.onToolFail(p.name, failLabel);
+    else if(hooks && hooks.onTool) hooks.onTool(p.name, failLabel);
+  }else if(hooks && hooks.onTool){
+    hooks.onTool(p.name, "已执行：" + p.summary);
+  }
   turnRes = [];
   pushResult(p.name, out);
-  var execFailed = /^(【失败】|执行失败)/.test(String(out));
   if(!cfg || !cfg.key) return {text: String(out), undoLabel: undoLabel};
   /* 两段错误必须分开（2026-12-03 审计）：执行段在上面已经落盘，汇报轮
    * (runLoop) 再抛错若冒泡到宿主的 catch，会被笼统显示成「执行出错了」，

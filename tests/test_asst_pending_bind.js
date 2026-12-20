@@ -88,6 +88,11 @@ const styleCall = style => '<tool>{"name":"director_set_style","args":{"style":"
   t("正确 actionId + double 成功执行", rpCfg.directorStyle === "c" && /切好了/.test(res.text || ""));
   t("执行后待办清空", !A.hasPending());
 
+  /* UI 接线：确认卡把自身 p.id 传给执行/取消（静态核验防止回退） */
+  const uiSrc = fs.readFileSync(WWW + "/js/app_chat_settings.js", "utf8");
+  t("确认卡执行传 actionId", /asstExecPending\(d, doubleOk, p\.id\)/.test(uiSrc) && /actionId:\s*actionId/.test(uiSrc));
+  t("确认卡取消传 p.id", /cancelPending\(p\.id\)/.test(uiSrc));
+
   /* 无 actionId 的既有内部调用仍兼容（老测试/脚本）*/
   A.clearHistory();
   rA = await A.chat("切乙", CFG, scripted([styleCall("b")]), CTX, {});
