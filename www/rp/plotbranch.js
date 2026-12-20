@@ -347,10 +347,222 @@ function computeInvalidated(events, breaks){
   } catch(e){ return []; }
 }
 
-function propagateInvalidation(state, events){
+/* ================= 原著线 P1-q：分支失效限跳（BFS） =================
+ * 只从直接断点（refId/eventIds；actor_dead/missing 取该角色的全部事件）出发，
+ * 沿显式 dependsOn + 同幕同角色隐式因果边做 BFS：
+ *   深度 0..maxDepth-1 → invalidated；深度 == maxDepth → at_risk；更远不动。
+ * 总 invalidated 不超过 maxInvalidated；环/重复/坏 opts 安全幂等。 */
+var DEFAULT_MAX_DEPTH = 2;
+var DEFAULT_MAX_INVALIDATED = 8;
+var BOUNDED_INVALIDATED_CAP = 500;
+function _boundNum(o, key, def, min, max){
+  var v;
+  try{
+    if(isObj(o) && hasOwn(o, key)) v = o[key];
+  }catch(e){ v = undefined; }
+  if(v === undefined || v === null || v === "" || typeof v === "boolean") return def;
+  var n = Number(v);
+  if(!isFinite(n)) return def;
+  n = Math.floor(n);
+  if(n < min) n = min;
+  if(n > max) n = max;
+  return n;
+}
+function normalizeBoundOpts(opts){
+  var o = isObj(opts) ? opts : null;
+  return {
+    maxDepth: _boundNum(o, "maxDepth", DEFAULT_MAX_DEPTH, 0, 20),
+    maxInvalidated: _boundNum(o, "maxInvalidated", DEFAULT_MAX_INVALIDATED, 0, BOUNDED_INVALIDATED_CAP)
+  };
+}
+function _depReachLocal(startId, targetId, depsMap){
+  if(!startId || !targetId) return false;
+  var stack = [startId], seen = Object.create(null), guard = 0;
+  var lim = 5000;
+  while(stack.length && guard < lim){
+    guard++;
+    var cur = stack.pop();
+    if(cur === targetId) return true;
+    if(seen[cur]) continue;
+    seen[cur] = 1;
+    var deps = depsMap[cur];
+    if(!Array.isArray(deps)) continue;
+    for(var i = 0; i < deps.length; i++){
+      if(deps[i] && !seen[deps[i]]) stack.push(deps[i]);
+    }
+  }
+  return false;
+}
+function _downstreamAdjacency(NE){
+  var map = NE.map, order = NE.order;
+  var adj = Object.create(null);
+  var depsMap = Object.create(null);
+  for(var i = 0; i < order.length; i++){
+    var eid = order[i];
+    if(!map[eid]) continue;
+    depsMap[eid] = map[eid].dependsOn.slice();
+  }
+  function addEdge(from, to){
+    if(!from || !to || from === to || !map[from] || !map[to]) return;
+    if(!adj[from]) adj[from] = [];
+    if(adj[from].indexOf(to) < 0) adj[from].push(to);
+  }
+  for(var j = 0; j < order.length; j++){
+    var id = order[j];
+    var deps = map[id].dependsOn || [];
+    for(var d = 0; d < deps.length; d++){
+      var dep = safeId(deps[d]);
+      if(dep && map[dep]) addEdge(dep, id);
+    }
+  }
+  /* 隐式边：同幕同角色，若后事件没有同幕显式依赖，则补最近的前置同角色事件。 */
+  var lastByStage = Object.create(null);
+  for(var k = 0; k < order.length; k++){
+    var bid = order[k];
+    var ev = map[bid];
+    if(!ev) continue;
+    var stageId = ev.stageId || "";
+    if(!hasOwn(lastByStage, stageId)) lastByStage[stageId] = Object.create(null);
+    var prev = lastByStage[stageId];
+    var actors = ev.actorIds || [];
+    if(actors.length){
+      var skip = false;
+      for(var dd = 0; dd < ev.dependsOn.length; dd++){
+        var depId = ev.dependsOn[dd];
+        if(depId && map[depId] && (map[depId].stageId || "") === stageId){ skip = true; break; }
+      }
+      if(!skip){
+        var bestIdx = -1, bestId = "";
+        for(var ai = 0; ai < actors.length; ai++){
+          var rec = prev[actors[ai]];
+          if(rec && rec.idx > bestIdx){ bestIdx = rec.idx; bestId = rec.id; }
+        }
+        if(bestId && bestId !== bid && ev.dependsOn.indexOf(bestId) < 0
+           && !_depReachLocal(bestId, bid, depsMap)){
+          depsMap[bid].push(bestId);
+          addEdge(bestId, bid);
+        }
+      }
+    }
+    for(var ua = 0; ua < actors.length; ua++) prev[actors[ua]] = { idx: k, id: bid };
+  }
+  return adj;
+}
+function computeInvalidatedBounded(events, breaks, opts){
+  try{
+    var bo = normalizeBoundOpts(opts);
+    var NE = normalizeEvents(events);
+    var map = NE.map, order = NE.order;
+    var adj = _downstreamAdjacency(NE);
+    var bs = breaksArray(breaks);
+    var seedSet = Object.create(null), seeds = [];
+    function addSeed(id){
+      id = safeId(id);
+      if(!id || !map[id] || seedSet[id]) return;
+      seedSet[id] = 1;
+      seeds.push(id);
+    }
+    for(var i = 0; i < bs.length; i++){
+      var b = bs[i];
+      for(var j = 0; j < b.eventIds.length; j++) addSeed(b.eventIds[j]);
+      if(map[b.refId]) addSeed(b.refId);
+      if(b.kind === "actor_dead" || b.kind === "actor_missing"){
+        for(var a = 0; a < order.length; a++){
+          if(map[order[a]].actorIds.indexOf(b.refId) >= 0) addSeed(order[a]);
+        }
+      }
+    }
+    var invalidated = [], invalidSet = Object.create(null);
+    var atRisk = [], atRiskSet = Object.create(null);
+    function addInv(id){
+      if(invalidSet[id]) return true;
+      if(invalidated.length >= bo.maxInvalidated) return false;
+      invalidSet[id] = 1;
+      invalidated.push(id);
+      return true;
+    }
+    function addRisk(id){
+      if(!id || !map[id] || invalidSet[id] || atRiskSet[id]) return;
+      atRiskSet[id] = 1;
+      atRisk.push(id);
+    }
+    var visited = Object.create(null);
+    var bestDepth = Object.create(null);
+    var queue = [];
+    for(var s = 0; s < seeds.length; s++){
+      bestDepth[seeds[s]] = 0;
+      queue.push({ id: seeds[s], depth: 0 });
+    }
+    function cmpNode(a, b){
+      if(a.depth !== b.depth) return a.depth - b.depth;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    }
+    while(queue.length){
+      queue.sort(cmpNode);
+      var cur = queue.shift();
+      if(visited[cur.id]) continue;
+      if(!(cur.id in bestDepth) || cur.depth !== bestDepth[cur.id]) continue;
+      visited[cur.id] = 1;
+      if(cur.depth > bo.maxDepth) continue;
+      if(cur.depth === 0){
+        if(!addInv(cur.id)) addRisk(cur.id);
+      } else if(cur.depth < bo.maxDepth){
+        if(!addInv(cur.id)) addRisk(cur.id);
+      } else {
+        addRisk(cur.id);
+      }
+      if(cur.depth >= bo.maxDepth) continue;
+      var nexts = adj[cur.id] || [];
+      for(var n = 0; n < nexts.length; n++){
+        var nid = nexts[n];
+        if(visited[nid]) continue;
+        var nd = cur.depth + 1;
+        if(!(nid in bestDepth) || nd < bestDepth[nid]){
+          bestDepth[nid] = nd;
+          queue.push({ id: nid, depth: nd });
+        }
+      }
+    }
+    return {
+      invalidated: invalidated,
+      atRisk: atRisk,
+      maxDepth: bo.maxDepth,
+      maxInvalidated: bo.maxInvalidated
+    };
+  } catch(e){
+    return { invalidated: [], atRisk: [], maxDepth: DEFAULT_MAX_DEPTH, maxInvalidated: DEFAULT_MAX_INVALIDATED };
+  }
+}
+function _boundedFromState(st, events, opts){
+  var b = st.branch;
+  var bo = normalizeBoundOpts(opts);
+  var res = computeInvalidatedBounded(events, b.brokenAnchors || [], bo);
+  var merged = [], seen = Object.create(null);
+  function push(id){
+    id = safeId(id);
+    if(!id || seen[id]) return;
+    seen[id] = 1;
+    merged.push(id);
+  }
+  for(var i = 0; i < b.invalidatedEventIds.length && merged.length < bo.maxInvalidated; i++){
+    push(b.invalidatedEventIds[i]);
+  }
+  for(var j = 0; j < res.invalidated.length && merged.length < bo.maxInvalidated; j++){
+    push(res.invalidated[j]);
+  }
+  merged.sort();
+  b.invalidatedEventIds = merged;
+  st.branch = b;
+  return st;
+}
+function propagateInvalidation(state, events, opts){
   try {
     var st = copyState(state);
     var b = st.branch;
+    if(isObj(opts) && (opts.bounded === true ||
+       hasOwn(opts, "maxDepth") || hasOwn(opts, "maxInvalidated"))){
+      return _boundedFromState(st, events, opts);
+    }
     var seeds = b.brokenAnchors.slice();
     for(var p = 0; p < b.invalidatedEventIds.length; p++){
       seeds.push({
@@ -1333,6 +1545,10 @@ var api = {
   recordBreak: recordBreak,
   propagateInvalidation: propagateInvalidation,
   computeInvalidated: computeInvalidated,
+  computeInvalidatedBounded: computeInvalidatedBounded,
+  normalizeBoundOpts: normalizeBoundOpts,
+  DEFAULT_MAX_DEPTH: DEFAULT_MAX_DEPTH,
+  DEFAULT_MAX_INVALIDATED: DEFAULT_MAX_INVALIDATED,
   canAdvanceEvent: canAdvanceEvent,
   eventStatus: eventStatus,
   buildBranchPrompt: buildBranchPrompt,

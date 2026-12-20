@@ -590,7 +590,7 @@ function _syncWorldInvalidationToBranch(trav, st, world, mode, directIds){
     }
     out.attempted = true;
     out.called = payload.length;
-    var rec = recordBranchBreak(trav, payload);
+    var rec = recordBranchBreak(trav, payload, { bounded: true });
     if(rec && typeof rec === "object"){
       out.recorded = rec.recorded || 0;
       out.duplicates = rec.duplicates || 0;
@@ -1968,19 +1968,58 @@ function applyPlotAction(travRef, action, opts){
     }catch(e){}
     var wasActive = !!(st.branch && (st.branch.active === true || st.branch.state === "branch"
       || (Array.isArray(st.branch.brokenAnchors) && st.branch.brokenAnchors.length)));
-    var br = _plotActBranchBounded(trav, st, res.world, res, act, {
-      maxDepth: out.maxDepth, maxInvalidated: out.maxInvalidated
-    });
+    var payload = [];
+    var seenRoot = Object.create(null);
+    var wrChanges = (res && Array.isArray(res.changes)) ? res.changes : [];
+    for(var ci = 0; ci < wrChanges.length && payload.length < 8; ci++){
+      var ch = wrChanges[ci];
+      if(!ch || ch.kind !== "event_status" || ch.to !== "invalidated" || ch.depth !== 0) continue;
+      var rid = plKnowSafeId(ch.eventId);
+      if(!rid || seenRoot[rid]) continue;
+      seenRoot[rid] = 1;
+      var rev = (res.world && res.world.events) ? res.world.events[rid] : null;
+      var rtitle = _wtEventTitle(rev, rid);
+      payload.push({
+        kind: "event_prevented", refId: rid,
+        label: plKnowCleanText(rtitle && rtitle !== rid ? rtitle + "被阻止" : "关键事件被阻止", 80),
+        nodeId: st.currentNodeId ? String(st.currentNodeId) : "",
+        eventIds: [rid]
+      });
+    }
+    if(!payload.length && act && act.eventId && res.world && res.world.events &&
+       res.world.events[act.eventId] && !seenRoot[act.eventId]){
+      var rid2 = plKnowSafeId(act.eventId);
+      if(rid2){
+        var rev2 = res.world.events[rid2];
+        var rtitle2 = _wtEventTitle(rev2, rid2);
+        payload.push({
+          kind: "event_prevented", refId: rid2,
+          label: plKnowCleanText(rtitle2 && rtitle2 !== rid2 ? rtitle2 + "被阻止" : "关键事件被阻止", 80),
+          nodeId: st.currentNodeId ? String(st.currentNodeId) : "",
+          eventIds: [rid2]
+        });
+      }
+    }
     st.worldTick = newWt;
-    if(br && br.changed && br.branch) st.branch = br.branch;
     try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    if(payload.length){
+      /* P1-q：行动路径显式走 bounded recordBranchBreak（默认 maxDepth=2 / maxInvalidated=8），
+       * 不再触发旧全图传播；重复行动已在上面幂等跳过。 */
+      recordBranchBreak(trav, payload, {
+        bounded: true, maxDepth: out.maxDepth, maxInvalidated: out.maxInvalidated
+      });
+      try{
+        var finalSt = (typeof RP_PLOTRUN.load === "function") ? RP_PLOTRUN.load(trav.plotrunId) : null;
+        if(finalSt) st = finalSt;
+      }catch(e){}
+    }
     var nowActive = !!(st.branch && (st.branch.active === true || st.branch.state === "branch"
       || (Array.isArray(st.branch.brokenAnchors) && st.branch.brokenAnchors.length)));
     out.ok = true; out.accepted = true; out.applied = true; out.duplicate = false;
     out.reasonCode = "applied";
     out.messages = ["规则校验通过，行动已应用"];
     out.appliedCount = 1;
-    out.world = newWt;
+    out.world = st.worldTick || newWt;
     out.state = st;
     out.branch = st.branch || null;
     out.branchBecameActive = !wasActive && nowActive;
@@ -2259,14 +2298,109 @@ function resolveTravRef(travRef){
   if(typeof travRef === "object") return travRef;
   return null;
 }
+/* P1-q：解析分支限跳参数；坏 opts/原型污染安全回退默认 2/8。 */
+function _plotBranchBoundOpts(opts){
+  var md = 2, mi = 8;
+  if(opts && typeof opts === "object" && !Array.isArray(opts)){
+    function own(k){
+      try{ return Object.prototype.hasOwnProperty.call(opts, k); }catch(e){ return false; }
+    }
+    function val(k){
+      try{ return opts[k]; }catch(e){ return undefined; }
+    }
+    if(own("maxDepth")){
+      var rawD = val("maxDepth");
+      if(rawD === null || rawD === "" || typeof rawD === "boolean") rawD = undefined;
+      var n = rawD === undefined ? NaN : Number(rawD);
+      if(isFinite(n)){ md = Math.floor(n); if(md < 0) md = 0; if(md > 20) md = 20; }
+    }
+    if(own("maxInvalidated")){
+      var rawI = val("maxInvalidated");
+      if(rawI === null || rawI === "" || typeof rawI === "boolean") rawI = undefined;
+      var m = rawI === undefined ? NaN : Number(rawI);
+      if(isFinite(m)){ mi = Math.floor(m); if(mi < 0) mi = 0; if(mi > 500) mi = 500; }
+    }
+  }
+  return { maxDepth: md, maxInvalidated: mi };
+}
+/* P1-q：把限跳 BFS 结果同步到 worldTick：
+ * 深度内 invalidated（总数≤maxInvalidated），深度 == maxDepth 标 at_risk，更远保持原状态。
+ * 不调用 wt.tick/propagateEvents 全图传播。 */
+function _syncWorldBoundedFromBranch(st, branch, events, bopts){
+  try{
+    var wt = _wtApi();
+    if(!wt || !st || !branch) return;
+    var ensured = _ensureWorldInState(st);
+    if(!ensured || !ensured.world) return;
+    var world = ensured.world;
+    var evs = (world && world.events && typeof world.events === "object") ? world.events : null;
+    if(!evs) return;
+    var bo = bopts || _plotBranchBoundOpts(null);
+    var res = null;
+    try{
+      if(typeof RP_PLOTBRANCH !== "undefined" && RP_PLOTBRANCH &&
+         typeof RP_PLOTBRANCH.computeInvalidatedBounded === "function"){
+        res = RP_PLOTBRANCH.computeInvalidatedBounded(events || [], branch.brokenAnchors || [], bo);
+      }
+    }catch(e){ res = null; }
+    var invIds = Array.isArray(branch.invalidatedEventIds) ? branch.invalidatedEventIds : [];
+    var invSet = Object.create(null);
+    var maxInv = bo.maxInvalidated;
+    for(var i = 0; i < invIds.length && i < maxInv; i++){
+      var id = plKnowSafeId(invIds[i]);
+      if(!id) continue;
+      invSet[id] = 1;
+      var ev = evs[id];
+      if(!ev) continue;
+      if(ev.status === "invalidated" || ev.status === "replaced") continue;
+      ev.status = "invalidated";
+      ev.reason = plKnowCleanText(ev.reason || "分支断点导致原著事件失效（限跳传播）", 160);
+    }
+    var riskIds = (res && Array.isArray(res.atRisk)) ? res.atRisk : [];
+    for(var r = 0; r < riskIds.length && r < 500; r++){
+      var rid = plKnowSafeId(riskIds[r]);
+      if(!rid || invSet[rid]) continue;
+      var rev = evs[rid];
+      if(!rev) continue;
+      if(rev.status === "canon" || rev.status === "original" || rev.status === "at_risk"){
+        if(rev.status !== "at_risk"){
+          rev.status = "at_risk";
+          rev.reason = "传播达到限跳/失效上限，仅标为生变风险";
+        }
+      }
+    }
+    /* 限跳路径下世界失效总数不得超过 branch.invalidatedEventIds：
+     * 旧状态遗留的图外 invalidated 降为 at_risk，保证 branch/world 一致。 */
+    var allIds = [];
+    try{ allIds = Object.keys(evs); }catch(e){ allIds = []; }
+    for(var z = 0; z < allIds.length && z < 5000; z++){
+      var zid = plKnowSafeId(allIds[z]);
+      if(!zid || invSet[zid]) continue;
+      var zev = evs[allIds[z]];
+      if(!zev || typeof zev !== "object") continue;
+      if(zev.status === "invalidated"){
+        zev.status = "at_risk";
+        zev.reason = "失效传播已受限：深度外/超上限事件仅保留生变风险";
+      }
+    }
+    st.worldTick = world;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 记录断点 + 依赖失效传播 + 持久化。原著档拒绝（不静默改档），需先显式切改命档。 */
-function recordBranchBreak(travRef, payload){
+function recordBranchBreak(travRef, payload, opts){
   var trav = resolveTravRef(travRef);
   if(!trav || trav.mode !== "plotline" || !trav.plotrunId)
     return {ok:false, reason:"not_plotline", errors:["非原著线会话"], state:null, branch:null, branchBecameActive:false};
   if(typeof RP_PLOTRUN === "undefined" || typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTRUN || !RP_PLOTBRANCH)
     return {ok:false, reason:"unavailable", errors:["分支模块未就绪"], state:null, branch:null, branchBecameActive:false};
   try{
+    /* opts 未传：保留旧手动/旧 API 全量传播兼容；显式传 opts（或 bounded:true）走限跳 BFS，
+     * 默认 maxDepth=2 / maxInvalidated=8；bounded:false 显式回退旧行为。 */
+    var hasOpts = (typeof opts !== "undefined");
+    var explicitLegacy = !!(opts && typeof opts === "object" && !Array.isArray(opts) &&
+      Object.prototype.hasOwnProperty.call(opts, "bounded") && opts.bounded === false);
+    var boundedMode = hasOpts && !explicitLegacy;
+    var bopts = boundedMode ? _plotBranchBoundOpts(opts) : null;
     var st = syncPlotBranch(trav);
     if(!st) return {ok:false, reason:"no_state", errors:["剧情进度不存在"], state:null, branch:null, branchBecameActive:false};
     var b0 = st.branch || RP_PLOTBRANCH.ensureState(st).branch;
@@ -2290,10 +2424,19 @@ function recordBranchBreak(travRef, payload){
     }
     if(applied > 0 || dup > 0){
       var events = plotEventsFor(cur);
-      cur = RP_PLOTBRANCH.propagateInvalidation(cur, events);
-      st.branch = cur.branch;
-      /* P1-g：断点同步到世界状态（事件 invalidated + 传播）；模块缺失时零变化。 */
-      try{ _syncWorldInvalidatedFromBranch(st); }catch(e){}
+      if(boundedMode){
+        cur = RP_PLOTBRANCH.propagateInvalidation(cur, events, {
+          bounded: true, maxDepth: bopts.maxDepth, maxInvalidated: bopts.maxInvalidated
+        });
+        st.branch = cur.branch;
+        /* P1-q：世界状态只按限跳结果同步，不再触发旧全图 tick 传播。 */
+        _syncWorldBoundedFromBranch(st, st.branch, events, bopts);
+      } else {
+        cur = RP_PLOTBRANCH.propagateInvalidation(cur, events);
+        st.branch = cur.branch;
+        /* P1-g：旧手动路径同步世界状态（事件 invalidated + 全图传播）。 */
+        try{ _syncWorldInvalidatedFromBranch(st); }catch(e){}
+      }
       try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
       cur = st;
     } else if(!errs.length){
@@ -2303,6 +2446,8 @@ function recordBranchBreak(travRef, payload){
     var afterActive = isBranchStateActive(b1);
     return {ok: applied > 0 || dup > 0, reason: (applied > 0 || dup > 0) ? "" : "invalid",
       errors: errs, recorded: applied, duplicates: dup,
+      bounded: boundedMode, maxDepth: bopts ? bopts.maxDepth : undefined,
+      maxInvalidated: bopts ? bopts.maxInvalidated : undefined,
       state: st, branch: b1, branchBecameActive: !wasActive && afterActive};
   }catch(e){
     return {ok:false, reason:"error", errors:[String(e && e.message || e)], state:null, branch:null, branchBecameActive:false};
@@ -2992,12 +3137,23 @@ function applyPlotBranchReply(replyText, travRef, opts){
   }
   /* 模型显式输出空块视为本轮无改写：尊重主模型判断，不做规则/轻判定补判。 */
   if(!ex.breaks.length) return out;
-  var rec = recordBranchBreak(travRef, ex.breaks);
+  /* P1-q：本轮带 plact 行动路径（actFound）时断点记录强制限跳；
+   * 纯旧手动 <plbranch> 路径不传 opts，保留旧全量传播兼容既有测试/API。 */
+  var rec;
+  if(actFound){
+    rec = recordBranchBreak(travRef, ex.breaks, {
+      bounded: true,
+      maxDepth: (opts && typeof opts === "object" && opts.maxDepth !== undefined) ? opts.maxDepth : undefined,
+      maxInvalidated: (opts && typeof opts === "object" && opts.maxInvalidated !== undefined) ? opts.maxInvalidated : undefined
+    });
+  } else {
+    rec = recordBranchBreak(travRef, ex.breaks);
+  }
   out.ok = !!rec.ok;
   out.reason = rec.reason || "";
   out.errors = rec.errors || [];
-  out.recorded = rec.recorded || 0;
-  out.duplicates = rec.duplicates || 0;
+  out.recorded = (actRes ? (actRes.applied || 0) : 0) + (rec.recorded || 0);
+  out.duplicates = (actRes ? (actRes.duplicates || 0) : 0) + (rec.duplicates || 0);
   out.state = rec.state || null;
   out.branch = rec.branch || null;
   out.branchBecameActive = !!rec.branchBecameActive;
