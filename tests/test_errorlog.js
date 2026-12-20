@@ -126,9 +126,9 @@ function boot(sharedStore, opts) {
 /* ---------- 2. 环形上限 50 ---------- */
 {
   const b = boot(new Map());
-  const err = new Error("x");
-  err.stack = "Error: x\n    at file.js:1:1";
   for (let i = 0; i < 60; i++) {
+    const err = new Error("e" + i);
+    err.stack = "Error: e" + i + "\n    at file.js:1:1";
     b.fireWin("error", { message: "e" + i, error: err });
   }
   const es = b.D.errors();
