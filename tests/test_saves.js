@@ -27,11 +27,13 @@ function extract(src, name){
 const store = {};
 let denySaveWrites = false;
 let failOnKey = null; /* 分片④: 精确注入某个键写失败，验读档失败回滚 */
+let failRollbackKey = null, rollbackFailArmed = false;
 const localStorage = {
   getItem: (k)=> (k in store ? store[k] : null),
   setItem: (k, v)=>{
     if(denySaveWrites && k.indexOf("nd_saves_") === 0) throw new Error("storage denied");
-    if(failOnKey && k === failOnKey) throw new Error("quota");
+    if(failOnKey && k === failOnKey){ if(failRollbackKey) rollbackFailArmed = true; throw new Error("quota"); }
+    if(rollbackFailArmed && failRollbackKey && k === failRollbackKey) throw new Error("rollback quota");
     store[k] = String(v);
   },
   removeItem: (k)=>{ delete store[k]; },
@@ -184,15 +186,24 @@ t("snapshot read failure uses toast", toasts.some(x=>x.indexOf("聊天记录读�
 /* ===== 分片④: 平行世界线状态随存档恢复 + 旧档回落提示 + 写失败回滚 ===== */
 const K = "nd_chat_r1_阿绫";
 const EK = "nd_emotion_v1:" + K, PK = "nd_epistemic_v1:" + K, WK = "nd_worldsim_" + K;
+/* 情绪主体键是 chatKey|subject，快照必须命中对话角色自己的槽。 */
+store[EK + "|阿绫"] = JSON.stringify({mood:"主体情绪"});
+const subjectSnap = E("currentWorldlineSnap()");
+t("情绪快照保留 subject 并读取主体键", subjectSnap && subjectSnap.emotionSubject === "阿绫" && subjectSnap.emotion.mood === "主体情绪");
+store[EK] = JSON.stringify({mood:"无主体槽"});
+const subjectRestore = E("restoreWorldlineSnap({v:1, emotionSubject:'阿绫', emotion:{mood:'恢复主体槽'}})");
+t("情绪恢复写回 subject 专属键并保留无主体键", subjectRestore.ok && JSON.parse(store[EK + "|阿绫"]).mood === "恢复主体槽" && JSON.parse(store[EK]).mood === "无主体槽");
+delete store[EK + "|阿绫"];
 const setWl = (emo, epi, ws, bond, life)=>{
   store[EK] = JSON.stringify(emo);
+  store[EK + "|阿绫"] = JSON.stringify(emo);
   store[PK] = JSON.stringify(epi);
   store[WK] = JSON.stringify(ws);
   store["nd_bonds_v1"] = JSON.stringify({r1: bond, other: [{a:"X",b:"Y"}]});
   store["nd_lifesim_v1"] = JSON.stringify({[K]: life, other: {traces:{z:1}}});
 };
 const readWl = ()=>({
-  emo: JSON.parse(store[EK] || "null"), epi: JSON.parse(store[PK] || "null"),
+  emo: JSON.parse(store[EK + "|阿绫"] || store[EK] || "null"), epi: JSON.parse(store[PK] || "null"),
   ws: JSON.parse(store[WK] || "null"), bonds: JSON.parse(store["nd_bonds_v1"] || "null"),
   life: JSON.parse(store["nd_lifesim_v1"] || "null")
 });
@@ -261,6 +272,14 @@ t("读档wl写失败历史未动", JSON.stringify(E(`getHist("${K}")`)) === hist
 t("读档wl写失败撤销本次自动备份", JSON.stringify(E("getSaves()")) === savesBeforeFail);
 t("读档wl写失败明确提示已回滚不留半状态",
   alerts.some(x=>x.indexOf("世界线状态恢复失败") >= 0 && x.indexOf("已回滚") >= 0 && x.indexOf("未留下半状态") >= 0));
+
+/* 任一键写失败且补偿键也拒写时，结果必须报告回滚不完整，不能假称事务成功。 */
+setWl({mood:"回滚前情绪"}, {entries:[{fact:"回滚前认知"}]}, {day:5}, [{text:"回滚前羁绊"}], {traces:{阿绫:{text:"回滚前痕迹"}}});
+failOnKey = "nd_bonds_v1";
+failRollbackKey = EK + "|阿绫";
+const partialRollback = E("restoreWorldlineSnap({v:1, emotionSubject:'阿绫', emotion:{mood:'目标'}, epistemic:{entries:[]}, worldsim:{day:1}, bonds:[{text:'目标'}], lifesim:null})");
+failOnKey = null; failRollbackKey = null; rollbackFailArmed = false;
+t("多键写入补偿失败明确标记半状态", partialRollback && partialRollback.ok === false && partialRollback.rollbackComplete === false);
 
 /* 世界线对比卡（纯规则）：分叉点/消息条数差/好感差/关键记忆差异 */
 ctx.__s = {id: 999999, name: "对比样本", history: [
@@ -439,10 +458,10 @@ ctx.uiPrompt = async ()=>"测试存档";
  * 旧代码 try 包住蓝图+世界状态两步写,saveState 抛错被吞、返回 ok:true,
  * loadSaveSlot 继续覆盖聊天记录:蓝图已回退而世界状态留在未来,用户被告知成功。 */
 const prWrites = [], wsWrites = [];
-let wsFail = false;
+let wsFail = false, prRollbackFail = false;
 ctx.RP_PLOTRUN = {
   load: (id)=>({id: id, node: "未来节点"}),
-  save: (p)=>{ prWrites.push(JSON.stringify(p)); },
+  save: (p)=>{ prWrites.push(JSON.stringify(p)); if(prRollbackFail && prWrites.length > 1) throw new Error("plotrun rollback quota"); },
   reset: ()=>{ prWrites.push("RESET"); },
 };
 ctx.RP_TRAVERSE = {
@@ -461,6 +480,16 @@ prWrites.length = 0; wsWrites.length = 0; wsFail = true;
 r6 = E("restoreSaveTrav(" + JSON.stringify(travModeSave) + ")");
 t("#6 世界状态写失败必须报 ok:false(旧:吞错报成功)", r6.ok === false);
 t("#6 已写的蓝图必须按原值回滚", prWrites.length === 2 && JSON.parse(prWrites[1]).node === "未来节点");
+/* 蓝图成功写入后世界状态失败：前置世界线五键也必须回滚。 */
+const travEK = "nd_emotion_v1:" + K;
+store[travEK] = JSON.stringify({mood:"穿越当前情绪"});
+ctx.RP_TRAVERSE.saveState = ()=>{ throw new Error("world state quota"); };
+const r6b = E("restoreSaveTrav(" + JSON.stringify({trav:{plotrunId:"pr1", plotrun:{id:"pr1",node:"目标"}, ws:{day:2}, wl:{v:1,emotion:{mood:"存档情绪"}}}}) + ")");
+t("#6 后段失败回滚前置世界线五键", r6b.ok === false && JSON.parse(store[travEK]).mood === "穿越当前情绪");
+prWrites.length = 0; wsFail = true; prRollbackFail = true;
+const r6c = E("restoreSaveTrav(" + JSON.stringify({trav:{plotrunId:"pr1", plotrun:{id:"pr1",node:"目标"}, ws:{day:2}, wl:{v:1,emotion:{mood:"存档情绪"}}}}) + ")");
+t("#6 蓝图/世界状态补偿失败如实报告半状态", r6c.ok === false && r6c.rollbackComplete === false && r6c.rollbackErrors.includes("plotrun") && r6c.rollbackErrors.includes("travws"));
+prRollbackFail = false; wsFail = false;
 ctx.CHAT.mode = CHAT0.mode; ctx.CHAT.travId = undefined;
 delete ctx.RP_PLOTRUN; delete ctx.RP_TRAVERSE;
 
