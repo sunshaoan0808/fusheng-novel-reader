@@ -140,9 +140,17 @@ t("golden 开场含空项剥离", g.openings.length === 3 && g.openings[0].isDef
 t("golden QuickReply 脚本与命令被处置", g.quickReplies.length === 4 &&
   g.quickReplies.some(q => q.command === "/roll 1d20" && q.enabled === false) &&
   g.report.entries.some(e => e.rule === "qr_script_stripped"));
-t("golden 未知项可追踪", g.report.entries.some(e => e.rule === "unknown_worldbook_extension" && e.path === "character_book.entries.gate.extensions.author_only") &&
+t("golden 未知项可追踪", g.report.entries.some(e => e.rule === "unknown_worldbook_extension" && e.path === "data.character_book.entries.gate.extensions.author_only") &&
   g.report.entries.some(e => e.rule === "unknown_extension" && e.path === "data.extensions.unknown_pack") &&
   g.report.entries.some(e => e.rule === "unknown_macro" && e.status === "manual"));
+
+/* 报告路径必须对应真实输入位置 (含 data. 前缀), 类别只作标签, 不拼前缀。 */
+const paths = conv1.report.entries.map(e => e.path);
+t("报告路径对应真实输入位置", paths.every(p => p.indexOf("data.") === 0 || p.indexOf("first_mes") === 0) &&
+  paths.indexOf("data.system_prompt") >= 0 && paths.indexOf("data.extensions.quick_replies[1].message") >= 0 &&
+  paths.every(p => p.indexOf("prompt.") !== 0 && p.indexOf("quickReplies.") !== 0));
+t("QuickReply 来源指向真实容器", conv1.quickReplies[0].sourcePath === "data.extensions.quick_replies[0]" &&
+  conv1.quickReplies.every(q => q.sourcePath.indexOf("data.extensions.") === 0));
 
 console.log(`cardconvert golden: ${pass} pass, ${fail} fail`);
 
