@@ -10868,15 +10868,34 @@ function stitchOverlap(a, b){
  * 界面只能干转）。无信号时挂内部截止（默认 300 秒，cfg.timeoutMs 可调），
  * 到点 abort 并改报「接口超时」；有外部信号时原样透传、行为不变。 */
 function __mkTimeout(cfg, ex){
-  if(ex && ex.signal) return { signal: ex.signal, ms: 0, clear: function(){}, timedOut: function(){ return false; } };
   if(typeof AbortController !== "function")
-    return { signal: undefined, ms: 0, clear: function(){}, timedOut: function(){ return false; } };
+    return { signal: ex && ex.signal ? ex.signal : undefined, ms: 0,
+      clear: function(){}, timedOut: function(){ return false; } };
+  /* 外部 signal 与内部截止并存：外部信号负责用户取消，内部定时器负责超时 */
   var ms = (cfg && cfg.timeoutMs) || 300000;
   var ac = new AbortController();
-  var timer = setTimeout(function(){ try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, ms);
-  return { signal: ac.signal, ms: ms,
+  var timedOut = false;
+  var timer = setTimeout(function(){
+    timedOut = true;
+    try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, ms);
+  var ext = ex && ex.signal;
+  var signal = ac.signal;
+  if(ext){
+    if(ext.aborted){ try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+    else if(typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"){
+      try{ signal = AbortSignal.any([ext, ac.signal]); }
+      catch(e){ signal = ac.signal; }
+    }
+    if(signal === ac.signal && typeof ext.addEventListener === "function"){
+      ext.addEventListener("abort", function(){
+        try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      });
+    }
+  }
+  return { signal: signal, ms: ms,
     clear: function(){ clearTimeout(timer); },
-    timedOut: function(){ return ac.signal.aborted; } };
+    timedOut: function(){ return timedOut; } };
 }
 function __timeoutErr(ts){ return new Error("接口超时（" + Math.round(ts.ms / 1000) + "s 无响应）"); }
 var CONTINUE_PROMPT = "你的上一条回复被截断了, 请从截断处继续写完, 不要重复已经写过的内容, 不要解释。";
@@ -11037,6 +11056,8 @@ async function tts(cfg, text, model, voice){
 }
 async function streamInner(cfg, messages, opts, onToken, sink){
   opts = opts || {};
+  var ts = __mkTimeout(cfg, opts);
+  try {
   var re = __reEffort(opts, cfg);
   /* 2026-11-22: 此前 buildRequest 只传 temperature, max_tokens/top_p 被丢弃,
    * 流式聊天(默认路径)的「回复长度」设置形同虚设, 长度全凭网关默认。
@@ -11045,7 +11066,7 @@ async function streamInner(cfg, messages, opts, onToken, sink){
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
   var r = await __fetch(q.url, {method: "POST", headers: q.headers,
-    body: JSON.stringify(q.body), signal: opts.signal});
+    body: JSON.stringify(q.body), signal: ts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
   var dec = new TextDecoder();
@@ -11104,7 +11125,7 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   if(looksTruncated(full, finishReason)){
     try{
       var more = await continueOnce(cfg, messages, full, opts.temperature,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: re});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: ts.signal, reasoningEffort: re});
       if(more){
         var stitched = stitchOverlap(full, more);
         var appended = stitched.slice(full.length);
@@ -11115,6 +11136,12 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   }
   if(sink) sink.finish = finishReason || "";
   return full.trim() || "(空回复)";
+  } catch(e){
+    if(ts.timedOut()) throw __timeoutErr(ts);
+    throw e;
+  } finally {
+    ts.clear();
+  }
 }
 
 /* 诊断日志包装层：计时 + 成功/失败都落一条记录，再把结果/异常原样交还调用方 */
