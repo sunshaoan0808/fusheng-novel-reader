@@ -1409,14 +1409,15 @@ const mode = (typeof sub === "string" && sub) ? sub : "overview";
 if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
 const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
 __backAction = ()=>promptDiag();
-titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + (titles[mode] || mode);
+titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + esc(titles[mode] || mode);
 subEl.textContent = CHAT.name || "";
-let body = "";
-if(mode === "segments") body = promptDiagSegments(asm);
-else if(mode === "worldbook") body = promptDiagWorldbook(asm);
-else if(mode === "memory") body = promptDiagMemory(asm);
-else body = promptDiagHistory(asm);
-view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>` + body + `<div style="height:40px"></div>`;
+/* body 由已审安全 HTML 出口 promptDiag* 构建（内部字段全 esc），直接内联分派便于扫描器识别为 B 类 */
+view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>`
++ (mode === "segments" ? promptDiagSegments(asm)
+  : mode === "worldbook" ? promptDiagWorldbook(asm)
+  : mode === "memory" ? promptDiagMemory(asm)
+  : promptDiagHistory(asm))
++ `<div style="height:40px"></div>`;
 window.scrollTo(0,0);
 return;
 }

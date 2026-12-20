@@ -45,6 +45,7 @@ t("高危修复形态在位：data-pkg 走 escA(pkgId)", /data-pkg="\$\{escA\(pk
 /* ── 其余本单修复点的静态回归（属性/文本上下文未转义会立刻变红） ── */
 const appSrc = fs.readFileSync(path.join(__dirname, "..", "www", "app.js"), "utf8");
 const savesSrc = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_saves.js"), "utf8");
+const chatSettingsSrc = fs.readFileSync(path.join(__dirname, "..", "www", "js", "app_chat_settings.js"), "utf8");
 t("app.js st.reason 不再裸插值", !/["' ]\s*\+\s*st\.reason\b/.test(appSrc) && (appSrc.match(/esc\(st\.reason\)/g) || []).length === 2);
 t("app_saves r.dataUrl 进 src 已转义", /<img src="\$\{esc\(r\.dataUrl\)\}"/.test(savesSrc));
 t("app.js vision dataUrl 进 src 已转义（main 已修，防回归）", /<img src="\$\{escH\(dataUrl\)\}"/.test(appSrc));
@@ -52,6 +53,15 @@ t("app.js vision dataUrl 进 src 已转义（main 已修，防回归）", /<img 
  * 必须经 esc() 或白名单归一化；裸 ${iss.severity} 回归即红。 */
 t("distill_ui.js 审计 issue severity 已转义（禁止裸插值）",
   /\$\{esc\(iss\.severity\)\}/.test(distillSrc) && !/\$\{(?!esc\()iss\.severity\}/.test(distillSrc));
+/* Prompt 诊断（2026-12-17 后合入）：标题 mode 兜底必须转义；子页面 body 来自已审 promptDiag* 构建器，
+ * 构建器须登记进扫描器 SAFE_CALL，避免预拼 HTML 变量被误归 C 类。 */
+t("app_chat_settings promptDiag 标题 mode 兜底已转义",
+  /esc\(titles\[mode\] \|\| mode\)/.test(chatSettingsSrc) &&
+  !/titleEl\.innerHTML\s*=\s*icon\("chart"\)\s*\+\s*" Prompt 诊断 · "\s*\+\s*\(titles\[mode\] \|\| mode\)/.test(chatSettingsSrc));
+const scanSrc = fs.readFileSync(path.join(__dirname, "..", "tools", "scan_innerhtml.js"), "utf8");
+t("扫描器已登记 promptDiag* 安全 HTML 出口",
+  ["promptDiagOverview", "promptDiagSegments", "promptDiagWorldbook", "promptDiagMemory", "promptDiagHistory", "promptDiagEmpty"]
+    .every(n => scanSrc.includes(n + "|") || scanSrc.includes(n + ")")));
 
 console.log(`innerhtml_guard: ${pass} pass, ${fail} fail (C=${scan.counts.C}, 基线=${C_BASELINE}, 高危=0)`);
 process.exit(fail ? 1 : 0);
