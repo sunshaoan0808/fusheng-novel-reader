@@ -127,10 +127,20 @@
       try{
         var segs = _normSegs(op.path);
         if(!segs.length) throw new Error("empty-path");
+        for(var si = 0; si < segs.length; si++){
+          if(segs[si] === "__proto__" || segs[si] === "constructor" || segs[si] === "prototype") throw new Error("unsafe-path");
+        }
         var last = segs[segs.length - 1], par = _parent(result, segs, true);
         if(kind === "replace" || kind === "add"){
           if(last === "-" && Array.isArray(par)){ par.push(op.value); }
           else { par[last] = op.value; }
+          applied++;
+        } else if(kind === "delta"){
+          var dd = Number(op.value != null ? op.value : op.delta);
+          if(!isFinite(dd)) throw new Error("bad-delta");
+          var base = Number(par[last]);
+          if(par[last] == null || par[last] === "" || !isFinite(base)) base = 0;
+          par[last] = base + dd;
           applied++;
         } else if(kind === "remove"){
           if(par && last in par){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
@@ -152,16 +162,7 @@
   }
   function parseUpdatePatch(text){
     var s = String(text == null ? "" : text), out = [], errors = [];
-    var blocks = s.match(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi) || [];
-    for(var i = 0; i < blocks.length; i++){
-      var b = blocks[i];
-      var jp = b.match(/<JSONPatch\b[^>]*>([\s\S]*?)<\/JSONPatch>/i);
-      if(!jp){
-        var fence = b.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        if(fence && /^\s*\[/.test(fence[1])) jp = [null, fence[1]];
-      }
-      if(!jp) continue;
-      var raw = jp[1].trim();
+    function parseRaw(raw){
       try{
         var arr = JSON.parse(raw);
         if(Array.isArray(arr)) out = out.concat(arr);
@@ -172,12 +173,159 @@
         catch(e2){ errors.push("json:" + (e2 && e2.message || e2)); }
       }
     }
+    var blocks = s.match(/<(?:updatevariable|update)\b[^>]*>[\s\S]*?<\/(?:updatevariable|update)>/gi) || [];
+    for(var i = 0; i < blocks.length; i++){
+      var b = blocks[i], jpRe = /<JSONPatch\b[^>]*>([\s\S]*?)<\/JSONPatch>/gi, jm, found = false;
+      while((jm = jpRe.exec(b))){
+        found = true;
+        parseRaw(jm[1].trim());
+      }
+      if(!found){
+        var fence = b.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        if(fence && /^\s*\[/.test(fence[1])) parseRaw(fence[1].trim());
+      }
+    }
     return {ops: out, errors: errors};
   }
   /* replays state patches from confirmed assistant messages; pure, no storage writes */
   function replay(runId, name, messages, initVars){
-    /* skeleton: implementation follows */
-    return {runId: runId, name: name, scope: scopeKey(runId, name), steps: [], applied: 0, skipped: 0, vars: {}};
+    function clone(v){
+      if(v == null || typeof v !== "object") return v;
+      try{ return JSON.parse(JSON.stringify(v)); }catch(e){ return v; }
+    }
+    function isDeleted(m){
+      return m.deleted === true || m.removed === true || m.isDeleted === true || m.revoked === true
+        || m.status === "deleted" || m.status === "removed" || m.status === "revoked";
+    }
+    function isConfirmed(m){
+      if(m.ghost === true || m.streaming === true || m.draft === true) return false;
+      if(m.confirmed === false || m.confirmed === 0 || m.isConfirmed === false) return false;
+      if(m.pending === true || m.unconfirmed === true) return false;
+      var st = String(m.status == null ? "" : m.status).toLowerCase();
+      if(st === "pending" || st === "draft" || st === "unconfirmed" || st === "streaming" || st === "generating") return false;
+      return true;
+    }
+    function isPaused(m, text){
+      if(m && (m.writingScope === "pause" || m.writingScope === "paused" || m.scope === "pause" || m.pause === true || m.paused === true || m.statePaused === true)) return true;
+      return /<(?:writingScope|writing_scope)\b[^>]*>\s*pause\s*<\/(?:writingScope|writing_scope)>/i.test(String(text || ""));
+    }
+    function msgText(m){
+      if(typeof m.content === "string") return m.content;
+      if(Array.isArray(m.candidates) && m.candidates.length){
+        var ci = Number(m.ci) || 0;
+        return String(m.candidates[Math.max(0, Math.min(m.candidates.length - 1, ci))] || "");
+      }
+      return "";
+    }
+    function rootOf(op){
+      try{ var segs = _normSegs(op && op.path); return segs.length ? segs[0] : ""; }catch(e){ return ""; }
+    }
+    function isUnknownField(doc, op){
+      if(!doc || typeof doc !== "object" || !Object.keys(doc).length) return false;
+      var root = rootOf(op);
+      if(!root) return false;
+      return !Object.prototype.hasOwnProperty.call(doc, root);
+    }
+
+    var cur = clone(initVars && typeof initVars === "object" && !Array.isArray(initVars) ? initVars : {});
+    var initial = clone(cur);
+    var list = Array.isArray(messages) ? messages : [];
+    var steps = [], ignored = [], skippedOps = [], allErrors = [];
+    var totalApplied = 0, totalSkipped = 0;
+
+    for(var i = 0; i < list.length; i++){
+      var m = list[i];
+      if(!m || typeof m !== "object") continue;
+      var role = String(m.role || "").toLowerCase();
+      if(role !== "assistant"){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "not-assistant"});
+        continue;
+      }
+      var text = msgText(m);
+      if(isDeleted(m)){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "deleted"});
+        if(/<(?:updatevariable|update)\b/i.test(text) || /<JSONPatch\b/i.test(text)){ totalSkipped++; }
+        continue;
+      }
+      if(!isConfirmed(m)){
+        ignored.push({index: i, mid: m.mid == null ? null : String(m.mid), reason: "unconfirmed"});
+        if(/<(?:updatevariable|update)\b/i.test(text) || /<JSONPatch\b/i.test(text)){ totalSkipped++; }
+        continue;
+      }
+      var p = parseUpdatePatch(text);
+      var ops = p.ops || [];
+      var errs = (p.errors || []).slice();
+      var step = {index: i, mid: m.mid == null ? null : String(m.mid), paused: false,
+        applied: 0, skipped: 0, errors: [], ops: ops.length, skippedOps: []};
+      var paused = isPaused(m, text);
+      if(paused){
+        step.paused = true;
+        step.skipped = ops.length + errs.length;
+        if(!step.skipped) step.skipped = 1;
+        step.errors = errs.slice();
+        step.skippedOps = ops.map(function(op, oi){ return {opIndex: oi, op: op, reason: "pause"}; });
+        errs.forEach(function(er){ step.errors.push(er); });
+        totalSkipped += step.skipped;
+        step.snapshot = clone(cur);
+        step.vars = clone(cur);
+        steps.push(step);
+        continue;
+      }
+      for(var ei = 0; ei < errs.length; ei++){
+        var eItem = {index: i, mid: step.mid, reason: "bad-json", error: errs[ei]};
+        step.errors.push(errs[ei]);
+        step.skippedOps.push(eItem);
+        skippedOps.push(eItem);
+        allErrors.push({index: i, mid: step.mid, error: errs[ei]});
+        step.skipped++;
+        totalSkipped++;
+      }
+      for(var oi = 0; oi < ops.length; oi++){
+        var op = ops[oi] || {};
+        if(isUnknownField(cur, op)){
+          var uReason = "unknown-field:" + String(op.path == null ? "" : op.path);
+          var uItem = {index: i, mid: step.mid, opIndex: oi, reason: "unknown-field", path: op.path};
+          step.skippedOps.push(uItem);
+          skippedOps.push(uItem);
+          step.errors.push(uReason);
+          allErrors.push({index: i, mid: step.mid, error: uReason});
+          step.skipped++;
+          totalSkipped++;
+          continue;
+        }
+        if(String(op.op || "").toLowerCase() === "pause"){
+          var pItem = {index: i, mid: step.mid, opIndex: oi, reason: "pause", path: op.path};
+          step.paused = true;
+          step.skippedOps.push(pItem);
+          skippedOps.push(pItem);
+          step.skipped++;
+          totalSkipped++;
+          continue;
+        }
+        var r = applyPatch(cur, [op]);
+        if(r.applied > 0){
+          step.applied++;
+          totalApplied++;
+        } else {
+          var reason = (r.errors && r.errors[0]) || "not-applied";
+          var sItem = {index: i, mid: step.mid, opIndex: oi, reason: reason, path: op.path};
+          step.skippedOps.push(sItem);
+          skippedOps.push(sItem);
+          step.errors.push(reason);
+          allErrors.push({index: i, mid: step.mid, error: reason});
+          step.skipped++;
+          totalSkipped++;
+        }
+      }
+      step.snapshot = clone(cur);
+      step.vars = clone(cur);
+      steps.push(step);
+    }
+    var finalVars = clone(cur);
+    return {runId: runId, name: name, scope: scopeKey(runId, name),
+      initial: initial, vars: clone(finalVars), final: clone(finalVars),
+      steps: steps, applied: totalApplied, skipped: totalSkipped,
+      skippedOps: skippedOps, errors: allErrors, ignored: ignored};
   }
   function applyReply(text, opts){
     opts = opts || {};
