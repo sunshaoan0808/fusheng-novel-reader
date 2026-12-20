@@ -154,6 +154,28 @@ t("build: 旧返回字段不变并新增 used/budget", () => {
   assert(typeof r.used === "number" && r.budget === 900, "新增 used/budget: " + r.used + "/" + r.budget);
 });
 
+/* ---- 10. 预览=真注入（同步闸） ---- */
+t("dryRun 与真跑 buildLore 的正文/用量/原因码逐字一致", () => {
+  const { P, L } = mkKernel();
+  const wb = [
+    { id: "a", name: "大观园", key: ["大观园"], content: "贾府的园子" },
+    { id: "b", name: "辅词", key: ["大观园"], keysecondary: ["夜宴"], selectiveLogic: 0, content: "辅词不够" },
+    { id: "c", name: "停用", key: ["大观园"], content: "停用正文", enabled: false },
+    { id: "d", name: "锚定", key: ["大观园"], content: "锚定正文", placement: "personality" }
+  ];
+  const msgs = [{ role: "user", content: "去大观园" }];
+  const real = P.buildLore(wb, msgs, 900, 1);
+  const dry = L.dryRun(wb, msgs, { budget: 900 });
+  assert.strictEqual(dry.text, real.text, "预览正文与真注入不一致: " + JSON.stringify([dry.text, real.text]));
+  assert.strictEqual(dry.used, real.used, "用量不一致");
+  /* vm 里的数组与宿主 realm 不同身份, 比较前先字面化 */
+  assert.strictEqual(JSON.stringify(dry.placed), JSON.stringify(real.placed), "锚定段不一致");
+  assert.strictEqual(dry.selected.map(s => s.id).join(","),
+    real.diagnostics.filter(d => d.selected).map(d => d.id).join(","), "入选条目集合不一致");
+  assert.strictEqual(dry.diagnostics.map(d => d.id + ":" + d.reason).sort().join("|"),
+    real.diagnostics.map(d => d.id + ":" + d.reason).sort().join("|"), "原因码不一致");
+});
+
 /* ================= UI 环境: app_lore ================= */
 function mkUI(){
   const store = {};
@@ -169,7 +191,9 @@ function mkUI(){
     style: {}, addEventListener(){}, querySelectorAll: () => [],
     classList: { remove(){}, add(){}, contains(){ return false; } } });
   const document = {
-    getElementById: id => els[id] || null,
+    /* 真 DOM 里页面 innerHTML 中的 id 元素可 getElementById 拿到；假环境按需建同名元素。
+     * 为防止“元素其实没渲染也能过”，用例里额外断言 page HTML 里确实出现这些 id。 */
+    getElementById: id => els[id] || mkEl(id),
     querySelector: s => els[String(s).replace(/^#/, "")] || null,
     createElement: tag => ({ tagName: tag, style: {}, value: "", checked: false, type: "", accept: "",
       files: null, onchange: null, click(){}, appendChild(){}, select(){} }),
@@ -218,6 +242,7 @@ t("loreDryRun: 渲染样例输入框/预算/试跑按钮", () => {
   assert(html.indexOf("试跑") >= 0, "页面应含『试跑』");
   assert(html.indexOf('id="lr_sample"') >= 0, "应有样例输入框");
   assert(html.indexOf('id="lr_budget"') >= 0, "应有预算输入框");
+  assert(html.indexOf('id="lr_out"') >= 0, "应有结果容器");
   assert(html.indexOf("loreDryRunRun('r1')") >= 0, "应有试跑按钮接线");
   assert(html.indexOf("loreDryRunFill('r1')") >= 0, "应有『用最近聊天填充』按钮");
 });
@@ -230,7 +255,7 @@ t("loreDryRunRun: 输出逐条原因 + 命中词 + 注入正文预览", () => {
   e.mkEl("lr_sample").value = "我们去大观园走走";
   e.mkEl("lr_budget").value = "900";
   e.run("loreDryRunRun('r1')");
-  const html = e.view.innerHTML;
+  const html = e.mkEl("lr_out").innerHTML;
   assert(html.indexOf("命中注入") >= 0, "应展示命中原因: 缺『命中注入』");
   assert(html.indexOf("主词未命中") >= 0, "应展示未命中原因");
   assert(html.indexOf("已停用") >= 0, "应展示停用原因");
@@ -256,7 +281,7 @@ t("loreDryRunRun: 试跑不写任何存储", () => {
 t("loreDryRunRun: 无条目时空态提示不崩", () => {
   const e = mkUI();
   e.run("loreDryRunRun('r1')");
-  const html = e.view.innerHTML;
+  const html = e.mkEl("lr_out").innerHTML;
   assert(html.indexOf("还没有世界书条目") >= 0, "空态文案缺失: " + html.slice(0, 200));
 });
 

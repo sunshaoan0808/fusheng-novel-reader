@@ -1477,7 +1477,136 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
   }
   keptHits = keptHits.concat(placedHits);
   /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags};
+  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags,
+    used: used, budget: budgetTokens, hitLimit: LORE_MAX_HITS};
+}
+
+/* ===== 试跑 (dry run): 同一匹配内核, 但确定性 + 逐条原因, 不写任何状态 =====
+ * 与真跑的差异仅三处, 均为“预览可见性”服务:
+ *   1) probability 不掷骰 —— 掷骰会让预览每次不同, 用户无法据此排查;
+ *      所以概率 >0 的条目照常入选并暴露 probability 供 UI 提示“真跑会掷骰”。
+ *   2) 互斥组按 prioritizeInclusion/priority 确定性选一条 (与 filterGroups 优先分支同口径)。
+ *   3) 知情人隔离 (knowers) 在预览里显式给出 knower-filtered 原因;
+ *      真跑时该过滤发生在 prompt.js 的 loreForKnower (进内核之前), 试跑需要自己算。
+ * 预算/单轮上限/placement 与 build 同一段算法, 保证“预览=真注入”。 */
+function dryRun(entries, textOrMessages, opts){
+  opts = opts || {};
+  var budgetTokens = Math.max(0, num(opts.budget, 900));
+  var knower = trimStr(opts.knower);
+  var isMessages = Array.isArray(textOrMessages);
+  var msgCount = opts.msgCount != null ? opts.msgCount : (isMessages ? textOrMessages.length : null);
+  var list = normalizeAll(entries);
+  var msgs = isMessages ? textOrMessages.map(function(m){
+    return typeof m === "string" ? m : str(m && m.content);
+  }) : null;
+  var plainText = isMessages ? msgs.join("\n") : str(textOrMessages);
+  var textByDepth = {};
+  var diags = [], pre = [], diagMap = {};
+  list.forEach(function(e){
+    var scan = plainText;
+    if(isMessages && !e.constant){
+      var dep = e.depth || 4;
+      if(!Object.prototype.hasOwnProperty.call(textByDepth, dep))
+        textByDepth[dep] = msgs.slice(-dep).join("\n");
+      scan = textByDepth[dep];
+    }
+    var d = {
+      id: e.id, name: e.name, title: e.name, enabled: e.enabled,
+      constant: e.constant, priority: e.priority, placement: e.placement,
+      placementPosition: e.placementPosition, depth: e.depth,
+      sourcePath: "lorebook#" + e.id,
+      reason: "", reasonDetail: "", primaryHits: [], secondaryHits: [], hits: [],
+      tokens: estTokens("- 《" + (e.name || "无标题") + "》：" + e.content),
+      selected: false, probability: e.probability,
+      knowers: e.knowers.slice(), inclusionGroup: e.inclusionGroup.slice()
+    };
+    diags.push(d); diagMap[e.id] = d;
+    if(!e.enabled){ d.reason = "disabled"; return; }
+    if(e._conditionFailed){ d.reason = "condition-failed"; return; }
+    if(e.minMessages > 0 && msgCount != null && msgCount < e.minMessages){
+      d.reason = "condition-failed"; d.reasonDetail = "min-messages"; return;
+    }
+    /* 知情人隔离: 与 prompt.js loreForKnower 同口径 (名单空=人人可知) */
+    if(e.knowers.length && (!knower || e.knowers.indexOf(knower) < 0)){
+      d.reason = "knower-filtered"; return;
+    }
+    var r = evalEntryDiag(e, scan);
+    d.primaryHits = r.primaryHits || [];
+    d.secondaryHits = r.secondaryHits || [];
+    if(!r.ok){ d.reason = r.reason; return; }
+    if(e.probability <= 0){ d.reason = "probability-rejected"; return; }
+    e._m = r.m;
+    pre.push(e);
+  });
+  /* 排序同 postFilter (keyMatchPriority → priority), 但无 probability 掷骰 */
+  pre.sort(function(a, b){
+    var ka = a.keyMatchPriority ? -(a._m || 0) : 0;
+    var kb = b.keyMatchPriority ? -(b._m || 0) : 0;
+    if(ka !== kb) return ka - kb;
+    return a.priority - b.priority;
+  });
+  /* 互斥组: 确定性 (prioritizeInclusion 或 priority 最小者胜, 平局取靠前) */
+  var groupWinner = {};
+  pre.forEach(function(e){
+    e.inclusionGroup.forEach(function(g){
+      var w = groupWinner[g];
+      if(w == null){ groupWinner[g] = e; return; }
+      var better = (e.prioritizeInclusion && !w.prioritizeInclusion) ||
+        (e.prioritizeInclusion === w.prioritizeInclusion && e.priority < w.priority);
+      if(better) groupWinner[g] = e;
+    });
+  });
+  var kept = pre.filter(function(e){
+    if(!e.inclusionGroup.length) return true;
+    return e.inclusionGroup.every(function(g){ return groupWinner[g] === e; });
+  });
+  var keptSet = {};
+  kept.forEach(function(e){ keptSet[e.id] = 1; });
+  pre.forEach(function(e){
+    var d = diagMap[e.id];
+    if(!d) return;
+    if(keptSet[e.id]){
+      d.reason = "matched"; d.selected = true;
+      d.hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    } else d.reason = "group-filtered";
+  });
+  /* 单轮上限 + 预算裁剪: 与 build 同序同算法 */
+  var lines = [], lineDiags = [], placed = {}, slotCount = 0;
+  kept.forEach(function(e){
+    var d = diagMap[e.id];
+    var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
+    if(slotCount >= LORE_MAX_HITS){
+      if(d){ d.selected = false; d.reason = "hit-limit"; }
+      return;
+    }
+    slotCount++;
+    var anchor = PLACEMENT_ANCHOR[e.placement];
+    if(anchor){
+      var cur = placed[anchor] || "";
+      placed[anchor] = e.placementPosition === "before"
+        ? line + (cur ? "\n" + cur : "")
+        : (cur ? cur + "\n" : "") + line;
+    }else{ lines.push(line); lineDiags.push(d); }
+  });
+  var used = 0, out = [];
+  for(var i = 0; i < lines.length; i++){
+    var tk = estTokens(lines[i]);
+    if(used + tk > budgetTokens){
+      var bd = lineDiags[i];
+      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = tk; }
+      continue;
+    }
+    used += tk; out.push(lines[i]);
+  }
+  return {
+    sample: plainText, isMessages: !!isMessages, knower: knower, msgCount: msgCount,
+    budget: budgetTokens, used: used, hitLimit: LORE_MAX_HITS, hitCount: slotCount,
+    text: out.join("\n"), placed: placed, diagnostics: diags,
+    selected: diags.filter(function(d){ return d.selected; }).map(function(d){
+      return {id: d.id, name: d.name, title: d.title, tokens: d.tokens,
+        sourcePath: d.sourcePath, hits: d.hits, placement: d.placement};
+    })
+  };
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -1657,6 +1786,7 @@ return {
   matchMessages: matchMessages,
   build: build,
   matchDiag: matchDiag,
+  dryRun: dryRun,
   importST: importST,
   exportST: exportST,
   estTokens: estTokens
@@ -2537,7 +2667,9 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
-      diagnostics: res.diagnostics || []};
+      diagnostics: res.diagnostics || [],
+      used: res.used != null ? res.used : 0,
+      budget: res.budget != null ? res.budget : Math.max(0, budgetTokens || 0)};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")

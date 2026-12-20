@@ -71,15 +71,20 @@ function renderLoreList(runId){
 const __kp = __scrollKeepBegin("lore|" + runId);
 __backAction = ()=>loreGoBack();
 const arr = getLore(runId);
+const __dr = loreDryrunCache[runId] || null;
 view.innerHTML = `<button class="back" onclick="loreGoBack()">${icon("back")} 返回</button>
-<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="loreForm('${jq(runId)}')">${icon("plus")} 新增条目</button><button class="btn" onclick="importStLore('${jq(runId)}')">导入 ST 世界书</button><button class="btn ghost" onclick="exportStLore('${jq(runId)}')">导出 ST 世界书</button></div>
+<div class="btnrow" style="margin-bottom:10px"><button class="btn" onclick="loreForm('${jq(runId)}')">${icon("plus")} 新增条目</button><button class="btn ghost" onclick="loreDryRun('${jq(runId)}')">${icon("chart")} 试跑 / 触发诊断</button><button class="btn" onclick="importStLore('${jq(runId)}')">导入 ST 世界书</button><button class="btn ghost" onclick="exportStLore('${jq(runId)}')">导出 ST 世界书</button></div>
 <div class="hint">自建条目和蒸馏产出的世界书一起参与关键词触发（常驻条目每轮必进），存在本机。列表顺序即优先级（越靠上越强），用 ↑↓ 调整。</div>
+${__dr ? `<div class="hint">上次试跑：<b>${esc(__dr.sample.replace(/\s+/g, " ").slice(0, 30) || "（空）")}${__dr.sample.length > 30 ? "…" : ""}</b> · 注入 ${__dr.selected.length}/${__dr.diagnostics.length} 条 · 约 ${__dr.used}/${__dr.budget} tok <button class="btn ghost" style="padding:2px 8px" onclick="loreDryRun('${jq(runId)}')">重跑</button></div>` : ""}
 ${arr.length ? "" : `<div class="empty">还没有世界书条目<br><button class="btn" style="margin-top:10px" onclick="loreForm('${jq(runId)}')">${icon("plus")} 去创建第一条</button></div>`}
 ${arr.map((e,i)=>{
 const n = normLore(e,i);
 const grp = (n.inclusionGroup||[]).join("、");
+/* AIRP C: 试跑结论按条目 id 回显（只读缓存, 不写存储） */
+const __d = __dr && __dr.byId ? __dr.byId[n.id] : null;
+const __dTxt = __d ? `<div class="meta" style="color:var(--warn)">试跑·${esc(LORE_REASON_LABEL[__d.reason] || __d.reason)}${__d.reason === "matched" ? (" · 约" + __d.tokens + " tok") : ""}${__d.primaryHits && __d.primaryHits.length ? " · 命中词：" + esc(__d.primaryHits.concat(__d.secondaryHits || []).join("、")) : ""}</div>` : "";
 return `<div class="card"><div class="row"><div style="flex:1">
-<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>
+<div class="name">${esc(loreTitle(n,i))} ${n.constant?'<span class="badge warn">常驻</span>':""} ${!n.enabled?'<span class="badge">停用</span>':""}${grp?` <span class="badge">互斥组:${esc(grp)}</span>`:""}</div>${__dTxt}
 <div class="meta">${(n.knowers&&n.knowers.length)?`🔒 知情：${esc(n.knowers.join("、"))} · `:""}触发词：${esc((n.key||[]).join("、")||"无")} · P${n.priority} · 概率 ${n.probability}%${n.minMessages?` · ${n.minMessages}条后激活`:""}${n.placement!=="default"?` · 锚定:${esc(n.placement)}`:""} · 约 ${RP_PROMPT.estTokens(n.content||"")} tok</div>
 </div></div>
 <div class="btnrow" style="margin-top:8px">
@@ -155,6 +160,148 @@ if(!a.length){ rpToast("没有可导出的世界书条目"); return; }
 downloadJson("lorebook_st.json", RP_LOREBOOK.exportST(a));
 rpToast(`已导出 ${a.length} 条世界书 (ST 格式)`);
 };
+/* ================= AIRP C: 世界书试跑 / 触发诊断 =================
+ * 同一个触发内核 (RP_LOREBOOK.dryRun) 跑一遍样例输入, 逐条给出“为什么进/为什么没进”,
+ * 并预览真正会拼进 prompt 的正文与预算用量。纯只读: 不写 localStorage、不改条目。
+ * 结论只缓存在内存 ({runId: result}), 供列表页回显, 关掉页面即失。 */
+const LORE_REASON_LABEL = {
+  matched: "命中注入",
+  disabled: "已停用",
+  "condition-failed": "条件未满足",
+  "knower-filtered": "知情人隔离",
+  "no-primary-hit": "主词未命中",
+  "secondary-failed": "次级词不符",
+  "budget-exceeded": "超预算",
+  "hit-limit": "超单轮上限",
+  "probability-rejected": "概率 0% 不会触发",
+  "group-filtered": "互斥组未选中"
+};
+const loreDryrunCache = {};
+/* 默认预算与 prompt.js 同口径: min(900, 可用预算 * loreRatio)。取不到配置时用 900。 */
+const loreDryrunBudget = ()=>{
+  try{
+    const cfg = (typeof getRpCfg === "function") ? getRpCfg() : {};
+    const maxCtx = (cfg && cfg.maxContext) || 8192;
+    const reserve = (cfg && cfg.respTokens) || 512;
+    const avail = Math.max(1024, maxCtx - reserve - 200);
+    const preset = (typeof RP_PROMPT !== "undefined" && RP_PROMPT.PRESETS &&
+      RP_PROMPT.PRESETS[(cfg && cfg.preset) || "classic"]) || null;
+    const ratio = (preset && preset.loreRatio) || 0.2;
+    return Math.min(900, Math.floor(avail * ratio));
+  }catch(e){ return 900; }
+};
+/* 当前对话里“会参与世界书扫描”的历史。扫描窗口由条目 depth 决定(默认末 4 条)。 */
+const loreDryrunHistory = ()=>{
+  try{
+    const k = (typeof CHAT === "undefined" || !CHAT || !CHAT.runId) ? null
+      : (CHAT.mode === "group" ? (typeof groupKey === "function" ? groupKey(CHAT.runId, CHAT.members || []) : null)
+      : (CHAT.mode === "traverse" ? "nd_travchat_" + CHAT.travId : "nd_chat_" + CHAT.runId + "_" + CHAT.name));
+    if(!k) return [];
+    const h = (typeof getHistSafe === "function") ? getHistSafe(k)
+      : (typeof getHist === "function" ? getHist(k) : []);
+    return (Array.isArray(h) ? h : []).filter(m=>m && m.content).map(m=>({role: m.role, content: String(m.content)}));
+  }catch(e){ return []; }
+};
+/* 标题旁的“真跑会不会擤骰”提示: 试跑不擤骰, 这里让用户知道真实触发还有概率門 */
+const LORE_PROB_NOTE = (d)=>{
+  if(!d || d.reason !== "matched" || d.probability == null || d.probability >= 100) return "";
+  return `<span class="meta">（真跑有 ${d.probability}% 概率抽掷）</span>`;
+};
+window.loreDryRun = (runId)=>{
+  __backAction = ()=>renderLoreList(runId);
+  const arr = getLore(runId);
+  titleEl.textContent = "世界书试跑";
+  subEl.textContent = "样例输入 → 逐条触发原因 → 注入预览";
+  const cache = loreDryrunCache[runId] || null;
+  const sample = (cache && cache.sample) || "";
+  const budget = (cache && cache.budget) || loreDryrunBudget();
+  view.innerHTML = `<button class="back" onclick="renderLoreList('${jq(runId)}')">${icon("back")} 返回列表</button>
+<div class="card"><div class="name">样例输入</div>
+<div class="meta">贴一段你可能会说的话，或点下面按钮拿最近聊天。试跑不会真发消息。</div>
+<textarea id="lr_sample" style="width:100%;min-height:96px;margin-top:6px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:10px" placeholder="如：我们去大观园逛逛，顺便见见紫鹃">${esc(sample)}</textarea>
+<div class="field" style="margin-top:8px"><label>世界书预算 tokens（真跑取 min(900, 可用预算×预设占比)，这里可临时改）</label><input id="lr_budget" type="number" min="0" step="50" value="${budget}"></div>
+<div class="btnrow"><button class="btn" onclick="loreDryRunRun('${jq(runId)}')">${icon("chart")} 试跑</button><button class="btn ghost" onclick="loreDryRunFill('${jq(runId)}')">用最近聊天填充</button></div>
+<div class="hint">共 ${arr.length} 条世界书条目参与试跑；知情人隔离按当前角色（${esc((typeof CHAT!=="undefined" && CHAT && CHAT.name) || "—")}）判定。</div>
+</div>
+<div id="lr_out">${cache ? loreDryrunResultHTML(cache, arr) : `<div class="empty">上面填好样例后点“试跑”，这里会逐条列出命中/未命中的原因，并预览真正会拼进 prompt 的正文。</div>`}</div>`;
+  window.scrollTo(0,0);
+};
+window.loreDryRunFill = (runId)=>{
+  const h = loreDryrunHistory();
+  const txt = h.slice(-4).map(m=>m.content).join("\n");
+  const el = document.getElementById("lr_sample");
+  if(el){ el.value = txt; }
+  if(!txt) rpToast("这个聊天还没有历史消息，先手动输入样例吧");
+};
+window.loreDryRunRun = (runId)=>{
+  const arr = getLore(runId);
+  const out = document.getElementById("lr_out");
+  if(!out) return;
+  if(!arr.length){ out.innerHTML = `<div class="card"><div class="empty">还没有世界书条目，先去新增几条再来试跑。</div></div>`; return; }
+  if(typeof RP_LOREBOOK === "undefined" || typeof RP_LOREBOOK.dryRun !== "function"){
+    out.innerHTML = `<div class="card"><div class="empty">世界书模块未加载，试跑不可用。</div></div>`; return;
+  }
+  const sampleEl = document.getElementById("lr_sample");
+  const budgetEl = document.getElementById("lr_budget");
+  const sample = sampleEl ? sampleEl.value : "";
+  let budget = parseInt(budgetEl && budgetEl.value);
+  if(!isFinite(budget) || budget < 0) budget = loreDryrunBudget();
+  if(!String(sample).trim()){ rpToast("先填一段样例输入再试跑"); return; }
+  const knower = (typeof CHAT !== "undefined" && CHAT && !CHAT.mode ? CHAT.name : (CHAT && CHAT.name)) || "";
+  const hist = loreDryrunHistory();
+  let res;
+  try{
+    /* 历史非空时用消息数组, 让条目的 depth 扫描窗口生效; 样例文本追加到最后一条 user。 */
+    const msgs = hist.slice().concat([{role: "user", content: String(sample)}]);
+    res = RP_LOREBOOK.dryRun(normalizeLoreAll(arr), msgs, {budget: budget, knower: knower, msgCount: msgs.length});
+  }catch(e){
+    out.innerHTML = `<div class="card"><div class="empty">试跑出错：${esc(e && e.message || e)}</div></div>`;
+    return;
+  }
+  res.sample = String(sample);
+  res.byId = {};
+  res.diagnostics.forEach(d=>{ res.byId[d.id] = d; });
+  loreDryrunCache[runId] = res;
+  out.innerHTML = loreDryrunResultHTML(res, arr);
+};
+/* 条目归一化: 与真跑同一套 (RP_LOREBOOK.normalizeAll), 缺模块时退回 normLore */
+function normalizeLoreAll(arr){
+  if(typeof RP_LOREBOOK !== "undefined" && RP_LOREBOOK.normalizeAll) return RP_LOREBOOK.normalizeAll(arr);
+  return arr.map((e,i)=>normLore(e,i));
+}
+function loreDryrunResultHTML(res, arr){
+  if(!res) return "";
+  /* 条目 id 回退: normalize 会给无 id 条目自动生成新 id, 回显时按标题索引兼容老数据 */
+  const list = res.diagnostics.map((d, ix)=>{
+    const label = d.name || d.title || (arr[ix] && loreTitle(normLore(arr[ix], ix), ix)) || "条目 " + (ix + 1);
+    const hits = (d.primaryHits || []).concat(d.secondaryHits || []);
+    const detail = d.reasonDetail ? `（${esc(d.reasonDetail)}）` : "";
+    const hitTxt = hits.length ? `<div class="kv">命中词：${esc([...new Set(hits)].join("、"))}</div>` : "";
+    return `<div class="storow"><span>${esc(label)}</span>`
+      + `<span>${d.selected ? "✅ " : "⛔ "}${esc(LORE_REASON_LABEL[d.reason] || d.reason || "—")}${detail}`
+      + `${d.selected ? " · 约" + (Number(d.tokens) || 0) + " tok" : ""}${LORE_PROB_NOTE(d)}</span></div>${hitTxt}`;
+  }).join("");
+  const selCount = res.diagnostics.filter(d=>d.selected).length;
+  const segs = res.text ? res.text.split("\n").filter(Boolean) : [];
+  const placedKeys = Object.keys(res.placed || {});
+  const placedHTML = placedKeys.length
+    ? placedKeys.map(k=>`<div class="kv">锚定到「${esc(k)}」段：<pre style="white-space:pre-wrap;margin:4px 0 0">${esc(res.placed[k])}</pre></div>`).join("")
+    : "";
+  const pct = res.budget > 0 ? Math.min(100, Math.round(res.used / res.budget * 100)) : 0;
+  return `<div class="card"><div class="name">试跑结果</div>`
+    + `<div class="meta">样例：${esc((res.sample || "").replace(/\s+/g, " ").slice(0, 60))}${(res.sample || "").length > 60 ? "…" : ""}</div>`
+    + `<div class="storow"><span>注入 ${selCount} / ${res.diagnostics.length} 条（单轮上限 ${res.hitLimit}）</span><span>约 ${res.used} / ${res.budget} tok · ${pct}%</span></div>`
+    + `<div class="tokbar"><div class="tokbar-fg ${pct >= 100 ? "over" : (pct >= 80 ? "warn" : "")}" style="transform:scaleX(${pct / 100})"></div></div>`
+    + `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">逐条触发原因</div>`
+    + (list || `<div class="empty">没有条目参与试跑</div>`)
+    + `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:10px">注入正文预览</div>`
+    + (segs.length
+      ? `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:10px;padding:10px;margin:6px 0">${esc(res.text)}</pre>`
+      : `<div class="empty">本轮没有条目进入世界书默认段（可能全部未命中或被预算裁掉）</div>`)
+    + placedHTML
+    + `<div class="meta" style="margin-top:6px">试跑不掷骰、不写存储；真正发送时概率与预算仍以当轮实际值为准。</div></div>`;
+}
+
 window.loreForm = (runId, i)=>{
 __backAction = ()=>renderLoreList(runId);
 const _ll = getLore(runId);
