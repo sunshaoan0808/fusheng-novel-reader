@@ -243,6 +243,8 @@ function observeFontPreviews(root){
 try{
 const host = root || document.getElementById("fontcardsbox");
 if(!host || !host.querySelectorAll) return;
+/* 字体区重绘会换掉所有节点：先断开上一轮观察器，避免旧 observer 一直持有 detach 节点 */
+if(host.__fontIO){ try{ host.__fontIO.disconnect(); }catch(e){} host.__fontIO = null; }
 const nodes = host.querySelectorAll(".fprev[data-font-family]");
 if(!nodes.length) return;
 const reveal = (el)=>{
@@ -258,6 +260,7 @@ if(typeof IntersectionObserver === "function"){
       }
     }
   }, { rootMargin: "120px 0px" });
+  host.__fontIO = io;
   for(let i = 0; i < nodes.length; i++) io.observe(nodes[i]);
 }else{
   for(let i = 0; i < nodes.length; i++) reveal(nodes[i]);
@@ -298,7 +301,10 @@ function getFontScale(){
 }
 function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 window.setFontScale = (v)=>{
-  try{ localStorage.setItem("nd_font_scale", String(v)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 和 getFontScale 的档位白名单同口径：脏值/越档归一为 1，存储值与实际生效值不再分叉 */
+  const n = Number(v);
+  const use = FONT_SCALES.indexOf(n) >= 0 ? n : 1;
+  try{ localStorage.setItem("nd_font_scale", String(use)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   applyFontScale();
   const box = document.getElementById("fontscalebox");
   if(box) box.innerHTML = fontScaleCardsHTML(); else showSettings();
@@ -604,7 +610,12 @@ if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
 try{
-const map = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
+/* 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值会抛错或被 JSON.stringify 丢弃 */
+let map = {};
+try{
+  const parsed = JSON.parse(localStorage.getItem("nd_cg_art_v1") || "{}");
+  if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 map[d.cgId] = stored;
 const keys = Object.keys(map);
 while(keys.length > 30){ delete map[keys.shift()]; }
@@ -725,9 +736,14 @@ function chatRenderSig(k, h){
 const parts = [k, CHAT.mode||"", SEARCH.active ? (SEARCH.q||"") : "", (SEARCH.cur|0)];
 for(let i=0;i<h.length;i++){
 const m = h[i] || {};
-parts.push(m.mid||m.id||i, (m.content||"").length, m.rating||0,
+/* 内容必须参与签名：只看 length 会让等长编辑/等长重生成被早退吞掉。用双哈希避免拼全文。 */
+const c = String(m.content == null ? "" : m.content);
+let h1 = 5381, h2 = 52711;
+for(let j=0;j<c.length;j++){ const ch = c.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >>> 0; h2 = ((h2 * 31) + ch) >>> 0; }
+parts.push(m.mid||m.id||i, c.length, h1.toString(36) + "." + h2.toString(36), m.rating||0,
 (m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
-(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"");
+(m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
+m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0);
 }
 return parts.join("|");
 }
@@ -746,6 +762,7 @@ try{ __lunarFmt = new Intl.DateTimeFormat("zh-CN", { calendar:"chinese", month:"
 const __daySepCache = new Map();
 function daySepText(ts){
   const d = new Date(ts);
+  if(isNaN(d.getTime())) return "";
   const h = d.getHours();
   const ck = d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + "|" + h;
   const cached = __daySepCache.get(ck);
@@ -881,6 +898,7 @@ const __sepSet = new Set();
   h.forEach((m, i)=>{
     if(!m.ts) return;
     const d = new Date(m.ts);
+    if(isNaN(d.getTime())) return; /* 坏时间戳不插日期分隔（也不污染 lastDay） */
     const dk = d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate();
     if(dk !== lastDay){ __sepSet.add(i); lastDay = dk; }
   });
@@ -1073,7 +1091,9 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 /* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 6 条
  * 一批在滚动/流式静止后走空闲帧 prepend，避免回填抢占交互帧。 */
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
-const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
+/* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
+ * 异步回填也不会滚动到命中位置。 */
+const __firstFrom = (SEARCH.active && SEARCH.q.trim()) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(__firstFrom > 0){
@@ -1281,7 +1301,8 @@ if(await uiConfirm("删除角色卡", "删除这张角色卡？", "删除")){ RP
 /* ==== 写卡对话发送（自 app.js 迁出, 守 3000 行闸） ==== */
 window.sendWriterMsg = async (id)=>{
 if(window.__writerBusy){ rpToast("等 Ruby 回复完再发"); return; }
-const inp = $("#w_in"); const text = inp.value.trim(); if(!text) return;
+const inp = $("#w_in"); if(!inp) return;
+const text = inp.value.trim(); if(!text) return;
 const cfg = getCfg(); if(!cfg.key){ llmNeedCfg("chat"); return; }
 const s = RP_WRITER.getSession(id); if(!s) return;
 s.history.push({role:"user", content:text}); RP_WRITER.saveSession(s);
@@ -1291,12 +1312,23 @@ inp.value = "";
    再挂一个等待泡, 失败就地改字, 不再只弹 toast 留一条孤零零的用户消息。 */
 const log = document.getElementById("wlog");
 const bub = (cls, txt)=>`<div class="msg ${cls}"><div class="bub">${esc(txt).replace(/\n/g,"<br>")}</div></div>`;
-if(log){ log.insertAdjacentHTML("beforeend", bub("me", text) + `<div class="msg ai" id="w_wait"><div class="bub dim">Ruby 正在输入…</div></div>`); log.scrollTop = log.scrollHeight; }
+try{
+if(log){
+  try{ log.insertAdjacentHTML("beforeend", bub("me", text) + `<div class="msg ai" id="w_wait"><div class="bub dim">Ruby 正在输入…</div></div>`); log.scrollTop = log.scrollHeight; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 try{
 const t = await RP_NET.complete(cfg,
 [{role:"system", content: RP_WRITER.interviewPrompt(s.step, s)}]
 .concat(s.history.map(m=>({role:m.role, content:m.content}))), 0.8);
-const s2 = RP_WRITER.getSession(id); s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2);
+const s2 = RP_WRITER.getSession(id);
+if(!s2){
+  const w = document.getElementById("w_wait");
+  if(w) w.outerHTML = `<div class="msg ai"><div class="bub dim">会话已不存在，回复未保存</div></div>`;
+  rpToast("会话已不存在，回复未保存");
+  return;
+}
+s2.history.push({role:"assistant", content:t}); RP_WRITER.saveSession(s2);
 const w = document.getElementById("w_wait");
 if(w) w.outerHTML = bub("ai", t); else writerChat(id);
 }catch(e){
@@ -1304,7 +1336,10 @@ const w = document.getElementById("w_wait");
 if(w) w.outerHTML = `<div class="msg ai"><div class="bub dim">请求失败：${esc(e.message)}（你的话已保留，可直接重发）</div></div>`;
 rpToast("请求失败: "+e.message);
 }
+}finally{
+/* 任何路径（成功 / 失败 / 会话丢失 / DOM 异常）都必须释放写卡发送锁 */
 window.__writerBusy = false;
+}
 };
 
 /* ==== 测试连接（自 app.js 迁出） ==== */
@@ -1402,20 +1437,30 @@ function settingsModelGroupHTML(v2on, buildApiSecHTML){
     + (v2on ? "" : (typeof LLM_ADV!=="undefined" ? LLM_ADV.cardHTML() : ""));
 }
 function settingsInitDaily(){
-  const nc = getNotifyCfg();
-  document.getElementById("r_notify_on").checked = !!nc.on;
-  document.getElementById("r_notify_hours").value = nc.hours||6;
-  document.getElementById("r_notify_tpl").value = nc.template||"";
-  if(typeof RP_HB!=="undefined"){
-    const hb = RP_HB.getCfg();
-    document.getElementById("r_hb_on").checked = !!hb.enabled;
-    document.getElementById("r_hb_freq").innerHTML = Object.keys(RP_HB.FREQS).map(k=>
-      `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
-    document.getElementById("r_hb_model").value = hb.model||"";
-    document.getElementById("r_hb_items").value = (hb.items||[]).join("\n");
-    renderHbLog();
+  let nc;
+  try{ nc = getNotifyCfg(); }
+  catch(e){
+    console.warn('[fusheng]', e && e.message || e);
+    /* nd_notify_cfg 坏 JSON 时 getNotifyCfg 会抛（JSON.parse 无兜底），这里按默认值继续 */
+    nc = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！"};
   }
-  settingsBindDirty(["btn_save_notify","btn_save_hb"]);
+  const setEl = (id, v, prop)=>{ const el = document.getElementById(id); if(el) el[prop || "value"] = v; };
+  setEl("r_notify_on", !!nc.on, "checked");
+  setEl("r_notify_hours", nc.hours||6);
+  setEl("r_notify_tpl", nc.template||"");
+  if(typeof RP_HB!=="undefined"){
+    try{
+      const hb = RP_HB.getCfg();
+      setEl("r_hb_on", !!hb.enabled, "checked");
+      const hf = document.getElementById("r_hb_freq");
+      if(hf) hf.innerHTML = Object.keys(RP_HB.FREQS).map(k=>
+        `<option value="${esc(k)}"${hb.freq===k?" selected":""}>${esc(RP_HB.FREQS[k].desc || RP_HB.FREQS[k].name)}（约每 ${parseInt(RP_HB.FREQS[k].rounds,10)} 轮）</option>`).join("");
+      setEl("r_hb_model", hb.model||"");
+      setEl("r_hb_items", (hb.items||[]).join("\n"));
+      if(typeof renderHbLog === "function") renderHbLog();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  if(typeof settingsBindDirty === "function") settingsBindDirty(["btn_save_notify","btn_save_hb"]);
 }
 function settingsInitData(){
   try{
