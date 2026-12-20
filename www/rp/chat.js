@@ -376,20 +376,40 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   var reader = r.body.getReader();
   var dec = new TextDecoder();
   var buf = "", full = "", finishReason = null;
+  var sawDone = false, sawChoice = false, streamError = null;
   function handleBlock(block){
-    var line = String(block || "").trim();
-    if(line.indexOf("data:") !== 0) return;
-    var payload = line.slice(5).trim();
-    if(payload === "[DONE]") return;
-    try {
-      var j = JSON.parse(payload);
-      var ch0 = j.choices && j.choices[0];
-      if(ch0 && ch0.finish_reason) finishReason = ch0.finish_reason;
-      var tok = ch0 && ch0.delta && ch0.delta.content || "";
+    /* SSE 事件：多行 data: 拼接，兼容 event:error 与注释心跳（P0 流式三条） */
+    var evName = "", dataLines = [];
+    String(block || "").split(/\r?\n/).forEach(function(rawLine){
+      if(!rawLine || rawLine.charAt(0) === ":") return;
+      if(rawLine.indexOf("event:") === 0){ evName = rawLine.slice(6).trim(); return; }
+      if(rawLine.indexOf("data:") === 0){ dataLines.push(rawLine.slice(5).replace(/^ /, "")); return; }
+    });
+    if(!dataLines.length) return;
+    var payload = dataLines.join("\n").trim();
+    if(payload === "[DONE]"){ sawDone = true; return; }
+    var j;
+    try { j = JSON.parse(payload); }
+    catch(e){
+      /* 坏块不能静默跳过：最后一段坏掉会把半截正文当成功落盘 */
+      streamError = streamError || ("流式响应解析失败: " + (e && e.message || e));
+      return;
+    }
+    if(evName === "error" || (j && j.error)){
+      var em = (j && j.error && (j.error.message || j.error.code)) || payload;
+      streamError = streamError || ("流式接口错误: " + em);
+      return;
+    }
+    var ch0 = j.choices && j.choices[0];
+    if(ch0){
+      sawChoice = true;
+      if(ch0.finish_reason) finishReason = ch0.finish_reason;
+      var tok = ch0.delta && ch0.delta.content || "";
+      if(!tok && ch0.message && ch0.message.content) tok = ch0.message.content;
       if(tok){ full += tok; if(onToken) onToken(tok); if(sink) sink.partial = full; }
       var rk = (ch0 && ch0.delta && (ch0.delta.reasoning_content || ch0.delta.reasoning)) || "";
       if(rk && sink) sink.reasoning = (sink.reasoning || "") + rk;
-    } catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
   }
   for(;;){
     var rd = await reader.read();
@@ -403,6 +423,9 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
   try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(buf.trim()) handleBlock(buf);
+  if(streamError) throw new Error(streamError);
+  /* 协议级完成判定：必须见到 [DONE] 或 finish_reason，否则按半截流失败处理 */
+  if(!sawDone && !finishReason) throw new Error("流式响应未正常结束（连接中断），已取消保存");
   /* 流式截断自动续写一次(非流式补完, 续写部分同样走 onToken) */
   if(looksTruncated(full, finishReason)){
     try{
