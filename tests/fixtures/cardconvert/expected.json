@@ -1,7 +1,7 @@
 {
   "worldbook": [
     {
-      "id": "character_book.entries.snow",
+      "id": "data.character_book.entries.snow",
       "name": "雪",
       "content": "初雪落得早，山道湿滑。",
       "key": [
@@ -21,11 +21,11 @@
       "position": "",
       "group": [],
       "useRegex": null,
-      "path": "character_book.entries.snow",
+      "path": "data.character_book.entries.snow",
       "unknown": {}
     },
     {
-      "id": "character_book.entries.gate",
+      "id": "data.character_book.entries.gate",
       "name": "山门",
       "content": "山门有三重，第三重不常开。",
       "key": [
@@ -47,7 +47,7 @@
       "position": "",
       "group": [],
       "useRegex": null,
-      "path": "character_book.entries.gate",
+      "path": "data.character_book.entries.gate",
       "unknown": {}
     }
   ],
@@ -55,19 +55,19 @@
     {
       "slot": "system",
       "text": "你是{{char}}，不可自称 NPC。",
-      "path": "system_prompt"
+      "path": "data.system_prompt"
     },
     {
       "slot": "post_history",
       "text": "保持克制的语气。{{unknownthing:1}}",
-      "path": "post_history_instructions"
+      "path": "data.post_history_instructions"
     },
     {
       "slot": "depth",
       "text": "别忘山门旧约。",
       "role": "system",
       "depth": 4,
-      "path": "depth_prompt"
+      "path": "data.depth_prompt"
     }
   ],
   "openings": [
@@ -75,19 +75,19 @@
       "index": 0,
       "text": "{{char}} 立在阶下，{{user}} 的肩头落了一层雪。",
       "isDefault": true,
-      "path": "first_mes"
+      "path": "data.first_mes"
     },
     {
       "index": 1,
       "text": "夜雨，{{char}} 叩响客栈门。",
       "isDefault": false,
-      "path": "alternate_greetings.0"
+      "path": "data.alternate_greetings.0"
     },
     {
       "index": 2,
       "text": "{{char}} 把刀横在膝上，等你开口。",
       "isDefault": false,
-      "path": "alternate_greetings.1"
+      "path": "data.alternate_greetings.1"
     }
   ],
   "macros": [
@@ -173,7 +173,7 @@
       "message": "{{user}} 拱手行礼。",
       "enabled": true,
       "scripts": [],
-      "sourcePath": "qrList[0]",
+      "sourcePath": "data.extensions.quick_replies[0]",
       "reportRef": true
     },
     {
@@ -182,7 +182,7 @@
       "message": "",
       "enabled": false,
       "scripts": [],
-      "sourcePath": "qrList[1]",
+      "sourcePath": "data.extensions.quick_replies[1]",
       "reportRef": true,
       "command": "/roll 1d20",
       "slashCommand": true
@@ -193,7 +193,7 @@
       "message": "我 不 走。",
       "enabled": true,
       "scripts": [],
-      "sourcePath": "qrList[2]",
+      "sourcePath": "data.extensions.quick_replies[2]",
       "reportRef": true,
       "status": "degraded"
     },
@@ -205,7 +205,7 @@
       "scripts": [
         "script"
       ],
-      "sourcePath": "qrList[4]",
+      "sourcePath": "data.extensions.quick_replies[4]",
       "reportRef": true
     }
   ],
@@ -215,7 +215,7 @@
     "entries": [
       {
         "status": "manual",
-        "path": "character_book.entries.gate.extensions.author_only",
+        "path": "data.character_book.entries.gate.extensions.author_only",
         "source": "card",
         "reason": "未知世界书扩展：保留原始值，不执行",
         "rule": "unknown_worldbook_extension",
@@ -223,7 +223,7 @@
       },
       {
         "status": "converted",
-        "path": "character_book.entries.gate",
+        "path": "data.character_book.entries.gate",
         "source": "card",
         "reason": "世界书条目已映射",
         "rule": "worldbook_entry_mapped",
@@ -231,7 +231,7 @@
       },
       {
         "status": "converted",
-        "path": "character_book.entries.snow",
+        "path": "data.character_book.entries.snow",
         "source": "card",
         "reason": "世界书条目已映射",
         "rule": "worldbook_entry_mapped",
@@ -239,7 +239,7 @@
       },
       {
         "status": "stripped",
-        "path": "character_book.entries.empty.content",
+        "path": "data.character_book.entries.empty.content",
         "source": "card",
         "reason": "空正文条目已剥离",
         "rule": "empty_content",
@@ -247,7 +247,7 @@
       },
       {
         "status": "converted",
-        "path": "prompt.system_prompt",
+        "path": "data.system_prompt",
         "source": "card",
         "reason": "system_prompt 已映射到 system 槽位",
         "rule": "system_prompt_mapped",
@@ -255,7 +255,7 @@
       },
       {
         "status": "converted",
-        "path": "prompt.post_history_instructions",
+        "path": "data.post_history_instructions",
         "source": "card",
         "reason": "post_history_instructions 已映射到 post-history 槽位",
         "rule": "post_history_mapped",
@@ -263,7 +263,7 @@
       },
       {
         "status": "converted",
-        "path": "prompt.depth_prompt",
+        "path": "data.depth_prompt",
         "source": "card",
         "reason": "depth_prompt 已映射到 depth 槽位",
         "rule": "depth_prompt_mapped",
@@ -271,7 +271,7 @@
       },
       {
         "status": "converted",
-        "path": "openings.first_mes",
+        "path": "data.first_mes",
         "source": "card",
         "reason": "默认开场已映射",
         "rule": "default_opening_mapped",
@@ -279,7 +279,7 @@
       },
       {
         "status": "converted",
-        "path": "openings.alternate_greetings.0",
+        "path": "data.alternate_greetings.0",
         "source": "card",
         "reason": "备选开场已映射",
         "rule": "alternate_opening_mapped",
@@ -287,7 +287,7 @@
       },
       {
         "status": "converted",
-        "path": "openings.alternate_greetings.1",
+        "path": "data.alternate_greetings.1",
         "source": "card",
         "reason": "备选开场已映射",
         "rule": "alternate_opening_mapped",
@@ -295,7 +295,7 @@
       },
       {
         "status": "stripped",
-        "path": "openings.alternate_greetings.2",
+        "path": "data.alternate_greetings.2",
         "source": "card",
         "reason": "空开场已剥离",
         "rule": "empty_opening",
@@ -303,7 +303,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.system_prompt[0]",
+        "path": "data.system_prompt[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -313,7 +313,7 @@
       },
       {
         "status": "manual",
-        "path": "macros.post_history_instructions[0]",
+        "path": "data.post_history_instructions[0]",
         "source": "card",
         "reason": "未知宏：保留字面文本，不执行",
         "rule": "unknown_macro",
@@ -323,7 +323,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.first_mes[0]",
+        "path": "data.first_mes[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -333,7 +333,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.first_mes[1]",
+        "path": "data.first_mes[1]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -343,7 +343,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.alternate_greetings.0[0]",
+        "path": "data.alternate_greetings.0[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -353,7 +353,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.alternate_greetings.1[0]",
+        "path": "data.alternate_greetings.1[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -363,7 +363,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.extensions.quick_replies.0.message[0]",
+        "path": "data.extensions.quick_replies.0.message[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -373,7 +373,7 @@
       },
       {
         "status": "converted",
-        "path": "macros.extensions.quick_replies.3.message[0]",
+        "path": "data.extensions.quick_replies.3.message[0]",
         "source": "card",
         "reason": "宏已映射到浮生替换位",
         "rule": "macro_mapped",
@@ -383,7 +383,7 @@
       },
       {
         "status": "converted",
-        "path": "quickReplies.qrList[0].message",
+        "path": "data.extensions.quick_replies[0].message",
         "source": "card",
         "reason": "发送内容已映射为预填文本",
         "rule": "qr_message_mapped",
@@ -392,7 +392,7 @@
       },
       {
         "status": "manual",
-        "path": "quickReplies.qrList[1].message",
+        "path": "data.extensions.quick_replies[1].message",
         "source": "card",
         "reason": "斜杠命令已禁用：需要 App 命令通道显式授权后才可用",
         "rule": "slash_command_blocked",
@@ -400,7 +400,7 @@
       },
       {
         "status": "converted",
-        "path": "quickReplies.qrList[2].message",
+        "path": "data.extensions.quick_replies[2].message",
         "source": "card",
         "reason": "发送内容已映射为预填文本",
         "rule": "qr_message_mapped",
@@ -409,7 +409,7 @@
       },
       {
         "status": "degraded",
-        "path": "quickReplies.qrList[2].label",
+        "path": "data.extensions.quick_replies[2].label",
         "source": "card",
         "reason": "缺少按钮文本，降级为发送内容派生",
         "rule": "qr_label_derived",
@@ -418,7 +418,7 @@
       },
       {
         "status": "converted",
-        "path": "quickReplies.qrList[3].message",
+        "path": "data.extensions.quick_replies[3].message",
         "source": "card",
         "reason": "发送内容已映射为预填文本",
         "rule": "qr_message_mapped",
@@ -427,7 +427,7 @@
       },
       {
         "status": "stripped",
-        "path": "quickReplies.qrList[3].label",
+        "path": "data.extensions.quick_replies[3].label",
         "source": "card",
         "reason": "重复 QuickReply 已剥离",
         "rule": "duplicate_qr",
@@ -435,7 +435,7 @@
       },
       {
         "status": "stripped",
-        "path": "quickReplies.qrList[4].script",
+        "path": "data.extensions.quick_replies[4].script",
         "source": "card",
         "reason": "QuickReply 脚本字段已剥离，不执行",
         "rule": "qr_script_stripped",
@@ -443,7 +443,7 @@
       },
       {
         "status": "converted",
-        "path": "quickReplies.qrList[4].message",
+        "path": "data.extensions.quick_replies[4].message",
         "source": "card",
         "reason": "发送内容已映射为预填文本",
         "rule": "qr_message_mapped",
@@ -455,7 +455,8 @@
         "path": "data.extensions.unknown_pack",
         "source": "card",
         "reason": "未知扩展字段：保留键名与摘要，不执行",
-        "rule": "unknown_extension"
+        "rule": "unknown_extension",
+        "category": "extensions"
       }
     ],
     "counts": {

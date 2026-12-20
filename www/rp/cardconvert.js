@@ -131,13 +131,14 @@ function wbEntries(input){
   }
   return raw;
 }
-function convertWorldbook(input){
+function convertWorldbook(input, prefix){
+  prefix = prefix == null ? "" : String(prefix);
   var report = makeReport();
   var items = [];
   var raw = wbEntries(input);
   if(raw == null || (!Array.isArray(raw) && !isPlainObject(raw))){
     if(raw !== undefined && raw !== null){
-      addEntry(report, "rejected", "character_book.entries", "card",
+      addEntry(report, "rejected", prefix + "character_book.entries", "card",
         "世界书容器既不是数组也不是对象", "invalid_worldbook_container");
     }
     return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
@@ -148,7 +149,7 @@ function convertWorldbook(input){
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
-    var path = "character_book.entries." + key;
+    var path = prefix + "character_book.entries." + key;
     if(!isPlainObject(entry)){
       addEntry(report, "rejected", path, "card",
         "世界书条目不是对象", "invalid_worldbook_entry");
@@ -261,18 +262,19 @@ function pickDepthPrompt(src, report, prefix){
   addEntry(report, "converted", prefix + "depth_prompt", "card", "depth_prompt 已映射到 depth 槽位", "depth_prompt_mapped");
   return item;
 }
-function convertPromptSlots(input){
+function convertPromptSlots(input, prefix){
   var report = makeReport();
   var items = [];
-  var src = input, prefix = "";
-  if(isPlainObject(input) && isPlainObject(input.data)){
+  var src = input;
+  prefix = prefix == null ? "" : String(prefix);
+  if(!prefix && isPlainObject(input) && isPlainObject(input.data)){
     /* 兼容直接喂整卡: 优先 data, 顶层不重复取; 报告路径带 data. 前缀以便定位原输入 */
     src = input.data;
     prefix = "data.";
   }
   if(!isPlainObject(src)){
     if(src !== undefined && src !== null){
-      addEntry(report, "rejected", "input", "card", "提示槽位输入不是对象", "invalid_prompt_input");
+      addEntry(report, "rejected", prefix + "input", "card", "提示槽位输入不是对象", "invalid_prompt_input");
     }
     return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
   }
@@ -314,40 +316,41 @@ function pushOpening(items, seen, report, text, path, isDefault){
   addEntry(report, "converted", path, "card", isDefault ? "默认开场已映射" : "备选开场已映射",
     isDefault ? "default_opening_mapped" : "alternate_opening_mapped");
 }
-function convertOpenings(input){
+function convertOpenings(input, prefix){
+  prefix = prefix == null ? "" : String(prefix);
   var report = makeReport();
   var items = [], seen = {};
   if(Array.isArray(input)){
     for(var i = 0; i < input.length; i++){
       var v = input[i];
       if(typeof v !== "string"){
-        addEntry(report, "degraded", "openings." + i, "card", "非文本开场，未转换", "non_text_opening");
+        addEntry(report, "degraded", prefix + "openings." + i, "card", "非文本开场，未转换", "non_text_opening");
         continue;
       }
-      pushOpening(items, seen, report, v, "openings." + i, i === 0);
+      pushOpening(items, seen, report, v, prefix + "openings." + i, i === 0);
     }
     return {items: items, report: finalizeReport(report), value: {container: "array", total: input.length}};
   }
   if(!isPlainObject(input)){
     if(input !== undefined && input !== null){
-      addEntry(report, "rejected", "input", "card", "多开场输入既不是对象也不是数组", "invalid_openings_input");
+      addEntry(report, "rejected", prefix + "input", "card", "多开场输入既不是对象也不是数组", "invalid_openings_input");
     }
     return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
   }
-  pushOpening(items, seen, report, input.first_mes, "first_mes", true);
+  pushOpening(items, seen, report, input.first_mes, prefix + "first_mes", true);
   var alts = input.alternate_greetings;
   if(alts !== undefined && alts !== null && !Array.isArray(alts)){
-    addEntry(report, "degraded", "alternate_greetings", "card",
+    addEntry(report, "degraded", prefix + "alternate_greetings", "card",
       "alternate_greetings 不是数组，已忽略", "invalid_alternate_greetings");
     alts = [];
   }
   alts = alts || [];
   for(var j = 0; j < alts.length; j++){
     if(typeof alts[j] !== "string"){
-      addEntry(report, "degraded", "alternate_greetings." + j, "card", "非文本开场，未转换", "non_text_opening");
+      addEntry(report, "degraded", prefix + "alternate_greetings." + j, "card", "非文本开场，未转换", "non_text_opening");
       continue;
     }
-    pushOpening(items, seen, report, alts[j], "alternate_greetings." + j, false);
+    pushOpening(items, seen, report, alts[j], prefix + "alternate_greetings." + j, false);
   }
   return {items: items, report: finalizeReport(report), value: {container: "object", total: items.length}};
 }
@@ -426,29 +429,32 @@ function convertMacros(input){
  * 一律剥离并禁用, 不进入任何可执行通道。 */
 var QR_MAX = 100;
 var QR_SCRIPT_FIELDS = ["script", "onPress", "onpress", "execute", "callback", "js", "run"];
+var QR_KEYS = ["qrList", "quickReplies", "quick_replies", "quick_reply", "buttons", "list"];
 function qrList(input){
-  if(Array.isArray(input)) return {list: input, pathPrefix: "qrList"};
+  if(Array.isArray(input)) return {list: input, key: null};
   if(!isPlainObject(input)) return null;
-  var cand = [input.qrList, input.quickReplies, input.quick_replies, input.buttons, input.list];
-  for(var i = 0; i < cand.length; i++){
-    if(Array.isArray(cand[i])) return {list: cand[i], pathPrefix: "qrList"};
+  for(var i = 0; i < QR_KEYS.length; i++){
+    if(Array.isArray(input[QR_KEYS[i]])) return {list: input[QR_KEYS[i]], key: QR_KEYS[i]};
   }
   return null;
 }
-function convertQuickReplies(input){
+function convertQuickReplies(input, prefix){
+  prefix = prefix == null ? "" : String(prefix);
   var report = makeReport();
   var items = [], seen = {}, scripts = {};
   var box = qrList(input);
   if(!box){
     if(input !== undefined && input !== null){
-      addEntry(report, "rejected", "qrList", "card",
+      addEntry(report, "rejected", prefix + "qrList", "card",
         "QuickReply 输入里没有按钮数组", "invalid_qr_container");
     }
     return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
   }
   var list = box.list;
+  /* 报告路径用真实容器键 (extensions.quick_replies 等), 没有容器时退回 qrList */
+  var base = prefix + (box.key ? box.key : "qrList");
   for(var i = 0; i < list.length; i++){
-    var path = box.pathPrefix + "[" + i + "]";
+    var path = base + "[" + i + "]";
     var raw = list[i];
     if(!isPlainObject(raw)){
       addEntry(report, "rejected", path, "card", "QuickReply 项不是对象", "invalid_qr_item");
@@ -510,26 +516,16 @@ function convertQuickReplies(input){
 /* 整卡 -> 五类转换结果 + 单一合并报告。输入兼容整卡/整卡 data/v1 扁平卡;
  * 各类转换器的报告条目按类别加前缀收进同一份 report, 计数统一重算。
  * 只做静态转换: 不执行卡片里的任何脚本, 未知扩展只在 extensions 逐键追踪。 */
-var CATEGORY_PATH = {
-  worldbook: "character_book",
-  promptSlots: "prompt",
-  openings: "openings",
-  macros: "macros",
-  quickReplies: "quickReplies"
-};
+/* 合并报告: 各类转换器已按真实输入路径写 path (相对整卡根, 含 data. 前缀),
+ * 这里只补 category 标签, 不再拼接类别前缀, 保证报告路径与输入位置一一对应。 */
 function mergeReport(target, part, category){
   if(!part || !Array.isArray(part.entries)) return;
-  var prefix = CATEGORY_PATH[category] || category;
   for(var i = 0; i < part.entries.length; i++){
     var src = part.entries[i];
     var copy = {};
     var keys = Object.keys(src);
     for(var k = 0; k < keys.length; k++) copy[keys[k]] = src[keys[k]];
     copy.category = category;
-    /* 世界书条目路径本身已带 character_book 前缀, 避免重复 */
-    if(copy.path.indexOf(prefix + ".") !== 0 && copy.path !== prefix){
-      copy.path = prefix + "." + copy.path;
-    }
     target.entries.push(copy);
   }
 }
@@ -579,15 +575,15 @@ function convert(card){
     out.report = finalizeReport(out.report);
     return out;
   }
-  var wb = convertWorldbook(src.character_book);
+  var wb = convertWorldbook(src.character_book, box.prefix);
   out.worldbook = wb.items;
   mergeReport(out.report, wb.report, "worldbook");
 
-  var ps = convertPromptSlots(src);
+  var ps = convertPromptSlots(src, box.prefix);
   out.promptSlots = ps.items;
   mergeReport(out.report, ps.report, "promptSlots");
 
-  var op = convertOpenings(src);
+  var op = convertOpenings(src, box.prefix);
   out.openings = op.items;
   mergeReport(out.report, op.report, "openings");
 
@@ -609,7 +605,7 @@ function convert(card){
     for(var r = 0; r < one.report.entries.length; r++){
       var ec = copyObj(one.report.entries[r]);
       /* 报告路径指向原字段内的第几个宏: macros.<field>[n] */
-      ec.path = label + String(ec.path).replace(/^macros/, "");
+      ec.path = box.prefix + label + String(ec.path).replace(/^macros/, "");
       macroReport.entries.push(ec);
     }
   }
@@ -617,12 +613,19 @@ function convert(card){
   out.macros = macros;
   mergeReport(out.report, macroReport, "macros");
 
-  var qrSrc = null;
+  /* QuickReply: 真实来源优先 extensions.<key>, 其次 data 顶层同名键 */
+  var qrSrc = null, qrPrefix = box.prefix;
   if(isPlainObject(src.extensions)){
-    qrSrc = firstVal(src.extensions.quick_replies, src.extensions.quickReplies,
-      src.extensions.quick_reply, src.extensions.qrList);
+    for(var qk = 0; qk < QR_KEYS.length; qk++){
+      if(Array.isArray(src.extensions[QR_KEYS[qk]])){
+        qrSrc = src.extensions;
+        qrPrefix = box.prefix + "extensions.";
+        break;
+      }
+    }
   }
-  var qr = convertQuickReplies(qrSrc || src.quick_replies || src.quickReplies);
+  if(qrSrc === null) qrSrc = src;
+  var qr = convertQuickReplies(qrSrc, qrPrefix);
   out.quickReplies = qr.items;
   mergeReport(out.report, qr.report, "quickReplies");
 
@@ -631,9 +634,9 @@ function convert(card){
     var extKeys = ownKeys(src.extensions);
     for(var x = 0; x < extKeys.length; x++){
       var k = extKeys[x];
-      if(k === "quick_replies" || k === "quickReplies" || k === "quick_reply" || k === "qrList") continue;
+      if(QR_KEYS.indexOf(k) >= 0) continue;
       addEntry(out.report, "manual", box.prefix + "extensions." + k, "card",
-        "未知扩展字段：保留键名与摘要，不执行", "unknown_extension");
+        "未知扩展字段：保留键名与摘要，不执行", "unknown_extension", undefined, {category: "extensions"});
     }
   }
   out.report = finalizeReport(out.report);
