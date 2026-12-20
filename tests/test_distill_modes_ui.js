@@ -56,6 +56,28 @@ t("★0/缺失 粗蒸", modes["无分"] === "batch" && modes["缺分"] === "batc
 t("空名单得空表", Object.keys(UI.defaultCharModes([])).length === 0 &&
   Object.keys(UI.defaultCharModes(null)).length === 0);
 
+/* 金字塔硬配额：只限制本轮蒸馏，候选名单仍完整保留 */
+const pyramidChars = [
+  { name: "甲", importance: 10, count: 2 }, { name: "乙", importance: 9, count: 8 },
+  { name: "丙", importance: 8, count: 7 }, { name: "丁", importance: 7, count: 6 },
+  { name: "戊", importance: 6, count: 5 }, { name: "己", importance: 5, count: 4 },
+  { name: "庚", importance: 4, count: 3 }, { name: "辛", importance: 3, count: 2 },
+  { name: "壬", importance: 2, count: 1 }, { name: "癸", importance: 1, count: 1 },
+];
+const pyramidSelected = Object.fromEntries(pyramidChars.map(c => [c.name, true]));
+const pyramidModes = Object.fromEntries(pyramidChars.map(c => [c.name, "full"]));
+const pyramid = UI.pyramidQuota(pyramidChars, pyramidSelected, pyramidModes);
+t("金字塔主角最多3人", pyramid.lead.length === 3 && pyramid.lead.join("") === "甲乙丙");
+t("金字塔配角速写最多12人", pyramid.supporting.length === 7 && pyramid.omitted.length === 0);
+t("配额不丢候选", pyramid.run.length === 10 && pyramid.modes.丁 === "batch");
+const manyChars = Array.from({length: 20}, (_, i) => ({name: "人" + i, importance: 20 - i, count: 20 - i}));
+const manySelected = Object.fromEntries(manyChars.map(c => [c.name, true]));
+const manyModes = Object.fromEntries(manyChars.map(c => [c.name, "batch"]));
+const many = UI.pyramidQuota(manyChars, manySelected, manyModes);
+t("配角超额保留为候选", many.lead.length === 0 && many.supporting.length === 12 && many.omitted.length === 8);
+t("全精按钮遵守主角上限", Object.values(UI.pyramidModesFor(manyChars, manySelected, "full"))
+  .filter(v => v === "full").length === 3);
+
 /* 档位读取（向后兼容） */
 t("null 包按精蒸", UI.getPkgCharMode(null, "甲") === "full");
 t("无 distillModes 字段按精蒸", UI.getPkgCharMode({ id: "p" }, "甲") === "full");

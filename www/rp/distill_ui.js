@@ -758,6 +758,64 @@ function defaultCharModes(discovered){
   (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
   return out;
 }
+/* 金字塔硬配额与 novel-distill 骨架默认口径保持一致：主角最多 3 人，
+ * 配角速写最多 12 人。超出的人仍留在发现候选里，只是不进入本轮蒸馏。 */
+var PYRAMID_MAX_LEADS = 3;
+var PYRAMID_SUPPORTING_CAP = 12;
+function pyramidRank(discovered){
+  return (discovered || []).map(function(c, i){
+    return {c: c, i: i, importance: Number(c && c.importance) || 0, count: Number(c && c.count) || 0};
+  }).sort(function(a, b){
+    return b.importance - a.importance || b.count - a.count || a.i - b.i;
+  });
+}
+/* 纯函数：按用户选择与档位把候选分成 lead/supporting/超额候选。
+ * full 只占 lead 名额；其余选中人按 supporting 速写处理。 */
+function pyramidQuota(discovered, selected, modes){
+  var rows = pyramidRank(discovered).filter(function(r){
+    return selected && selected[r.c.name] === true;
+  });
+  var full = rows.filter(function(r){
+    return !modes || modes[r.c.name] !== "batch";
+  });
+  var leadRows = full.slice(0, PYRAMID_MAX_LEADS);
+  var leadSet = dict(null);
+  leadRows.forEach(function(r){ leadSet[r.c.name] = true; });
+  var supportRows = rows.filter(function(r){ return !leadSet[r.c.name]; });
+  var sketchRows = supportRows.slice(0, PYRAMID_SUPPORTING_CAP);
+  var omittedRows = supportRows.slice(PYRAMID_SUPPORTING_CAP);
+  var normalized = dict(null);
+  leadRows.forEach(function(r){ normalized[r.c.name] = "full"; });
+  sketchRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
+  omittedRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
+  return {
+    lead: leadRows.map(function(r){ return r.c.name; }),
+    supporting: sketchRows.map(function(r){ return r.c.name; }),
+    omitted: omittedRows.map(function(r){ return r.c.name; }),
+    run: leadRows.concat(sketchRows).map(function(r){ return r.c.name; }),
+    modes: normalized,
+    maxLeads: PYRAMID_MAX_LEADS,
+    supportingCap: PYRAMID_SUPPORTING_CAP
+  };
+}
+/* 全精/全粗按钮也必须经过硬配额，避免按钮绕过上限。 */
+function pyramidModesFor(discovered, selected, mode){
+  var out = dict(null);
+  pyramidRank(discovered).forEach(function(r){ out[r.c.name] = "batch"; });
+  if(mode === "full"){
+    var names = pyramidRank(discovered).filter(function(r){ return selected && selected[r.c.name] === true; })
+      .slice(0, PYRAMID_MAX_LEADS);
+    names.forEach(function(r){ out[r.c.name] = "full"; });
+  }
+  return out;
+}
+function pyramidHintText(discovered, selected, modes){
+  var q = pyramidQuota(discovered, selected, modes);
+  var picked = q.run.length + q.omitted.length;
+  if(!picked) return "金字塔配额：最多 3 人精蒸 + 12 人配角速写；其余候选仍保留，不进入本轮蒸馏";
+  return "本轮将蒸馏：主角精蒸 " + q.lead.length + "/" + q.maxLeads + " · 配角速写 " + q.supporting.length + "/" + q.supportingCap +
+    (q.omitted.length ? " · 超出配额 " + q.omitted.length + " 人（保留候选，不蒸馏）" : "");
+}
 /* 补齐 S.charModes：已有合法值保留，缺失/非法按默认口径填 */
 function ensureCharModes(){
   (S.discovered || []).forEach(function(c){
@@ -3508,6 +3566,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
+  pyramidRank: pyramidRank, pyramidQuota: pyramidQuota,
+  pyramidModesFor: pyramidModesFor, pyramidHintText: pyramidHintText,
   /* 收纳层级 (S5/S7): 纯函数供 UI 与测试共用 */
   pkgCharTier: pkgCharTier, summarizeCardToCast: summarizeCardToCast,
   demoteChar: demoteChar, suggestDemotions: suggestDemotions,
