@@ -36,6 +36,7 @@ function syncRunning(){
   /* 手机长任务: 有 run 在跑就向原生要屏幕常亮 (锁屏/息屏≈WebView 定时器节流+断流),
    * 跑完/中止置回。原生桥不支持 (旧包/桌浏览器) 时静默跳过。 */
   try{ if(typeof window !== "undefined" && window.Android && typeof window.Android.setKeepScreen === "function") window.Android.setKeepScreen(S.running); }catch(e){}
+  _syncProgTimer();
 }
 function viewedRun(){ return S.viewPkgId ? (RUNS[S.viewPkgId] || null) : null; }
 
@@ -492,6 +493,7 @@ function show(){
       if(maybeRestorePrep()) render();
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  _syncProgTimer();
 }
 
 /* 进度详情页: 从主页进度条点进来 (pkgId 指明看哪个包的 run)。
@@ -506,7 +508,7 @@ function openProgress(pkgId){
   render();
   restoreStages();
   var r = viewedRun();
-  if(r) paintProg(r);
+  if(r){ _renderRunProg(r); paintProg(r); }
 }
 
 /* 进度双写: 详情页在看这个 run 时刷 #d_msg/#d_bar; 主页上这个 run 的
@@ -520,6 +522,81 @@ function paintProg(run){
   }
   var sm = document.getElementById("d_strip_msg_" + run.pkgId); if(sm) sm.textContent = t;
   var sb = document.getElementById("d_strip_bar_" + run.pkgId); if(sb && sb.firstElementChild) sb.firstElementChild.style.width = p + "%";
+}
+
+/* 进度行定时重绘 (2026-12-20 真机): prog() 过去只在事件时拍一次 stats 快照,
+ * 在飞调用期间「调用 0 次 · 耗时 0s」整块冻结。运行期间每秒重算分阶段/总计
+ * 统计与墙钟耗时并重刷当前可见进度行; run 结束/暂停/中止/切页时清定时器。 */
+var _progTimer = null;
+var _progTimerMs = 1000;
+
+function _elapsedSec(run){
+  var now = Date.now();
+  var start = (run && run.startedAt) ? run.startedAt : now;
+  return Math.max(0, Math.floor((now - start) / 1000));
+}
+function _liveStatText(run, maxStages){
+  var stat = "";
+  if(typeof window !== "undefined" && window.DISTILL_LLM && DISTILL_LLM.fmtStageStats){
+    try{ stat = DISTILL_LLM.fmtStageStats(maxStages != null ? maxStages : 4); }catch(e){ stat = ""; }
+  }
+  if(!stat && typeof window !== "undefined" && window.DISTILL_LLM && DISTILL_LLM.fmtStats){
+    try{ stat = DISTILL_LLM.fmtStats(); }catch(e){ stat = ""; }
+  }
+  if(!stat) return "";
+  var base = 0;
+  var m = /耗时\s*(\d+)\s*s/.exec(stat);
+  if(m) base = parseInt(m[1], 10) || 0;
+  var sec = Math.max(base, _elapsedSec(run));
+  if(m) return stat.replace(/耗时\s*\d+\s*s/, "耗时 " + sec + "s");
+  return stat + " · 耗时 " + sec + "s";
+}
+function _renderRunProg(run, maxStages){
+  if(!run) return;
+  var msg = (run.lastMsg != null) ? run.lastMsg : (run.lastProg ? run.lastProg.text : "");
+  var stat = _liveStatText(run, maxStages != null ? maxStages : run.statMax);
+  var tl = "";
+  try{ if(typeof run.tokLine === "function") tl = run.tokLine() || ""; }catch(e){ tl = ""; }
+  var pct = (run.lastPct != null) ? run.lastPct : (run.lastProg ? run.lastProg.pct : 0);
+  run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct};
+}
+function _hasActiveRun(){
+  var ids = Object.keys(RUNS);
+  for(var i = 0; i < ids.length; i++){
+    var r = RUNS[ids[i]];
+    if(r && !r.paused && !r.aborted) return true;
+  }
+  return false;
+}
+function _stopProgTimer(){
+  if(_progTimer != null){
+    try{ clearInterval(_progTimer); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    _progTimer = null;
+  }
+}
+function _syncProgTimer(){
+  if(typeof NAV !== "undefined" && NAV !== "distill"){ _stopProgTimer(); return; }
+  if(_hasActiveRun()){
+    if(_progTimer == null && typeof setInterval === "function"){
+      _progTimer = setInterval(_progTick, _progTimerMs);
+    }
+  }else{
+    _stopProgTimer();
+  }
+}
+function _progTick(){
+  if(typeof NAV !== "undefined" && NAV !== "distill"){ _stopProgTimer(); return; }
+  if(!_hasActiveRun()){ _stopProgTimer(); return; }
+  Object.keys(RUNS).forEach(function(id){
+    var run = RUNS[id];
+    if(!run || run.paused || run.aborted) return;
+    var detailVisible = (S.step === 4 && S.viewPkgId === run.pkgId);
+    var stripEl = null;
+    try{ if(typeof document !== "undefined" && document && document.getElementById) stripEl = document.getElementById("d_strip_msg_" + run.pkgId); }catch(e){}
+    if(!detailVisible && !stripEl) return;
+    _renderRunProg(run);
+    paintProg(run);
+  });
 }
 
 /* 主页下方的蒸馏进度条: 每个在跑的包一条, 显示书名+最新进度, 整条可点进详情。 */
@@ -577,7 +654,7 @@ function stepHint(){
 function render(){
   /* 蒸完/续蒸的回调可能远晚于用户点底栏切页；不在蒸馏路由时绝不许重画 #view。
    * 进度本身仍写库，回到蒸馏页由 show() 重新渲染。 */
-  if(typeof NAV !== "undefined" && NAV !== "distill") return;
+  if(typeof NAV !== "undefined" && NAV !== "distill"){ _stopProgTimer(); return; }
   var v = document.getElementById("view");
   var banner = "";
   try{
@@ -1319,7 +1396,10 @@ async function abortDistill(){
   /* 立刻掐断在飞的请求: 旧实现只立旗, 在飞调用要等 120s 超时×3 重试
    * 耗完才停, 点了中止像没点 (2026-11-28 真机实报)。 */
   if(run.ac){ try{ run.ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-  run.lastProg = {text: "正在中止…", pct: run.lastProg ? run.lastProg.pct : 0};
+  run.lastMsg = "正在中止…";
+  run.lastPct = run.lastProg ? run.lastProg.pct : 0;
+  run.lastProg = {text: "正在中止…", pct: run.lastPct};
+  _syncProgTimer();
   paintProg(run);
   try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(S.viewPkgId === run.pkgId && S.step === 4) render();
@@ -1333,7 +1413,10 @@ function abortRunSilent(run){
   run.aborted = true;
   run.paused = false;
   if(run.ac){ try{ run.ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
-  run.lastProg = {text: "正在中止…", pct: run.lastProg ? run.lastProg.pct : 0};
+  run.lastMsg = "正在中止…";
+  run.lastPct = run.lastProg ? run.lastProg.pct : 0;
+  run.lastProg = {text: "正在中止…", pct: run.lastPct};
+  _syncProgTimer();
   try{ paintProg(run); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ if(run.saveCkpt) run.saveCkpt(true); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return true;
@@ -1363,6 +1446,7 @@ function togglePause(){
   render();
   // 恢复渲染后需要重建 stages 显示
   restoreStages();
+  _syncProgTimer();
   paintProg(run);
 }
 // 暂停后重渲染会清空 stages，用当前查看的 run 的 stageState 恢复
@@ -1661,7 +1745,7 @@ async function onStartDistill(){
     pkgId: S.pkg.id, novel: S.pkg.novel || S.fileName, fileName: S.fileName,
     chunks: S.chunks, depth: depth, chars: chars.slice(),
     paused: false, aborted: false, stageState: "", lastProg: null, tokCommitted: false,
-    arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full"
+    arbAccum: {}, doneChars: [], saveCkpt: null, kind: "full", startedAt: Date.now()
   };
   run.ac = (typeof AbortController !== "undefined") ? new AbortController() : null;
   RUNS[run.pkgId] = run; syncRunning();
@@ -1746,16 +1830,16 @@ async function onStartDistill(){
       localStorage.setItem(TOK_KEY, JSON.stringify(t));
     }catch(e){}
   }
+  run.tokLine = tokLine;
+  run.statMax = 4;
   function prog(msg, pct){
     /* 审计 #17: 旧文案只报总调用数, 传输重试 (单块最坏 6 次 HTTP) 不可见。
-     * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。 */
-    var stat = "";
-    if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats){
-      try{ stat = DISTILL_LLM.fmtStageStats(4); }catch(e){ stat = ""; }
-    }
-    if(!stat && window.DISTILL_LLM && DISTILL_LLM.fmtStats) stat = DISTILL_LLM.fmtStats();
-    var tl = tokLine();
-    run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct || 0};
+     * 有分阶段计数时优先展示「抽取 3/5 · 合成 2/2」, 无则回落原总计数。
+     * 2026-12-20: 文案基线存 run.lastMsg, 定时器每秒经 _renderRunProg 重算
+     * stats+耗时, 不再让「调用 0 次 · 耗时 0s」在飞期间冻结。 */
+    run.lastMsg = msg;
+    run.lastPct = pct || 0;
+    _renderRunProg(run);
     paintProg(run);
   }
   if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
@@ -2459,7 +2543,7 @@ async function startRedo(){
   var run = {
     pkgId: R.pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
     depth: depth, chars: [R.name], paused: false, aborted: false,
-    stageState: "", lastProg: null,
+    stageState: "", lastProg: null, startedAt: Date.now(),
     arbAccum: DISTILL_PACKAGE.getData(R.pkgId, "arbitration") || {},
     doneChars: [], saveCkpt: null, kind: "redo"
   };
@@ -2470,7 +2554,9 @@ async function startRedo(){
   run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 重蒸 ${esc(R.name)}${fieldMode ? "（字段：" + marked.map(esc).join("、") + "）" : "（整个角色）"}</div>`;
   restoreStages();
   function prog(msg, pct){
-    run.lastProg = {text: msg, pct: pct || 0};
+    run.lastMsg = msg;
+    run.lastPct = pct || 0;
+    _renderRunProg(run);
     paintProg(run);
   }
   if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
@@ -2594,7 +2680,7 @@ async function startUpgrade(pkgId, name){
   var run = {
     pkgId: pkgId, novel: pkg.novel, fileName: pkg.novel, chunks: S.chunks,
     depth: depth, chars: [name], paused: false, aborted: false,
-    stageState: "", lastProg: null,
+    stageState: "", lastProg: null, startedAt: Date.now(),
     arbAccum: DISTILL_PACKAGE.getData(pkgId, "arbitration") || {},
     doneChars: [], saveCkpt: null, kind: "upgrade"
   };
@@ -2605,7 +2691,9 @@ async function startUpgrade(pkgId, name){
   run.stageState = `<div style="font-size:calc(13px * var(--fs));padding:4px 0;color:var(--gold)">◉ 精蒸补蒸 ${esc(name)}（粗蒸 → 精蒸）</div>`;
   restoreStages();
   function prog(msg, pct){
-    run.lastProg = {text: msg, pct: pct || 0};
+    run.lastMsg = msg;
+    run.lastPct = pct || 0;
+    _renderRunProg(run);
     paintProg(run);
   }
   if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
