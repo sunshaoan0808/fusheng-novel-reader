@@ -49,6 +49,8 @@ function runPlotrunTest(){
   const s = P.settlementFor(st);
   assert.strictEqual(s.goal, "拿到钥匙", "结算应保留已达成的幕目标");
   assert(s.next && s.next.id === "s1", "目标达成后应给出下一幕转场提示数据");
+  const plot = fs.readFileSync(WWW + "/js/app_plotline.js", "utf8");
+  assert(plot.includes("s.goal") && plot.includes("确认进入下一幕"), "结算卡应展示目标并保留用户确认按钮");
 }
 
 function runAssemblyTest(){

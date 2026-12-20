@@ -2467,6 +2467,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   background:var(--card);box-shadow:var(--shadow-s);}
 .stageend-head{color:var(--gold);font-size:calc(14px * var(--fs));font-weight:600;display:flex;align-items:center;gap:6px;}
 .stageend-meta{color:var(--ink-faint);font-size:calc(12px * var(--fs));margin-top:3px;}
+.stageend-goal{color:var(--ink);font-size:calc(12px * var(--fs));line-height:1.55;margin-top:7px;padding:6px 8px;border-left:2px solid var(--gold-soft);background:var(--card2);}
 .stageend-sec{color:var(--ink-dim);font-size:calc(12px * var(--fs));font-weight:600;margin-top:10px;letter-spacing:.12em;}
 .stageend-list{margin:5px 0 0;padding-left:18px;color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.65;}
 .stageend-choice{color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;margin-top:4px;}
