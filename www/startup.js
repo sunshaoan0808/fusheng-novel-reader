@@ -32214,6 +32214,99 @@ if(!beat &&!delayed &&!ban.length &&!npc.length) return null;
 return {pacing: pacing, beat: beat, delayed: delayed, ban: ban, npc: npc};
 }
 
+/* ---------- 剧情节点判幕 ----------
+ * 每个前台节点都单独请求导演裁定。裁定只能引用本轮玩家输入或扮演回复中的
+ * 原文；调用方还会再次校验引文，任何模型臆造的证据都按未达成处理。 */
+function judgeTranscript(history){
+var rows = Array.isArray(history) ? history : [], userAt = -1, i, m, text;
+/* 只取本轮：历史末尾可能还有旧回复、卡片或系统记录，不能混入证据。 */
+for(i = rows.length - 1; i >= 0; i--){
+if(rows[i] && rows[i].role === "user" && String(rows[i].content || "").trim()){
+userAt = i;
+break;
+}
+}
+var entries = [];
+if(userAt >= 0){
+text = String(rows[userAt].content || "").trim();
+if(text) entries.push({role:"user", text:text});
+for(i = userAt + 1; i < rows.length; i++){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim())
+   entries.push({role:"assistant", text:String(m.content).trim()});
+}
+}else{
+/* 没有玩家输入时保留最后一条扮演回复，仍然按失败关闭。 */
+for(i = rows.length - 1; i >= 0; i--){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim()){
+   entries.push({role:"assistant", text:String(m.content).trim()});
+   break;
+ }
+}
+}
+var user = [], assistant = [];
+entries.forEach(function(e){ (e.role === "user" ? user : assistant).push(e.text); });
+return {user:user.join("\n"), assistant:assistant.join("\n"),
+ text:entries.map(function(e){ return e.text; }).join("\n"), entries:entries};
+}
+function judgePrompt(node, transcript){
+var conds = (node && node.conditions || []).map(function(c){
+return String(c && c.description != null ? c.description : c || "").trim();
+}).filter(Boolean).slice(0, 6);
+return "你是剧情节点判幕导演，只判断当前节点是否已经达成，不写正文。\n" +
+"当前节点：" + String(node && node.title || "") + "\n" +
+"节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
+(conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
+"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
+"本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
+"判定规则：只有本轮文本明确完成当前节点时 achieved 才能为 true；不能凭标题关键词、旧对话或推测放行。" +
+"evidence 必须逐字摘录本轮文本中的一段，不能改写；未达成时 evidence 为空字符串。\n" +
+"只输出 JSON：{\"achieved\":true或false,\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\"}";
+}
+function parseJudgeOutput(text, transcript){
+if(!text) return null;
+var m = String(text).match(/\{[\s\S]*\}/);
+if(!m) return null;
+var o;
+try{ o = JSON.parse(m[0]); }catch(e){ return null; }
+if(typeof o.achieved !== "boolean") return null;
+var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
+var evidence = rawEvidence.slice(0, 240);
+var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
+var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
+var source = "none";
+if(evidence){
+  var hit = null;
+  entries.some(function(e){
+    if(e && e.text.indexOf(rawEvidence) >= 0){ hit = e; return true; }
+    return false;
+  });
+  if(!hit)
+    return {achieved:false, evidence:evidence, reason:"evidence_guard", guard:true};
+  source = hit.role === "user" ? "player" : "assistant";
+}
+if(o.achieved && !evidence)
+return {achieved:false, evidence:"", reason:"evidence_guard", guard:true};
+return {achieved:o.achieved, evidence:evidence, reason:reason || (o.achieved ? "achieved" : "not_achieved"), source:source};
+}
+async function judgeNode(node, history, opts){
+opts = opts || {};
+var transcript = judgeTranscript(history);
+var cfg = opts.cfg || {};
+if(!cfg.base || !cfg.key)
+return {ok:false, achieved:false, evidence:"", reason:"director_unavailable", error:true};
+try{
+var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
+var d = parseJudgeOutput(raw, transcript);
+if(!d) return {ok:false, achieved:false, evidence:"", reason:"director_invalid", error:true};
+return {ok:!!d.achieved, achieved:!!d.achieved, evidence:d.evidence, reason:d.reason,
+source:d.source || "none", guard:!!d.guard};
+}catch(e){
+return {ok:false, achieved:false, evidence:"", reason:"director_error", error:true};
+}
+}
+
 /* ---------- 延迟事件卡（Pathweaver Surprise Me 思路） ---------- */
 function scheduleDelayed(st, dl){
 if(!dl ||!dl.beat) return;
@@ -32416,6 +32509,7 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
 buildPrompt: buildPrompt, recentText: recentText, simLine: simLine, castRosterText: castRosterText,
 renderBrief: renderBrief, renderEventBlock: renderEventBlock,
@@ -32726,9 +32820,97 @@ function canAdvance(state, nodeId, text, opts){
   }
   return r;
 }
-/* 只有玩家主动选择或文本实际命中节点，才给关系账本发推进奖励。 */
+/* ---------- 导演判幕推进 ----------
+ * 前台节点的生产路径只认 RP_DIRECTOR 的结构化裁定，不再用标题/条件关键词
+ * 猜测完成。同步 canAdvance 保留给旧诊断调用方；发送链路必须 await 本函数。 */
+function _judgmentRecord(state, nodeId, result, verdict){
+  if(!state) return;
+  var list = state.nodeJudgments || (state.nodeJudgments = []);
+  var rec = {
+    nodeId: nodeId,
+    achieved: !!(result && result.ok),
+    status: result && result.ok ? "allowed" : "blocked",
+    reason: result && result.reason || "",
+    evidence: result && result.evidence && result.evidence.quote || "",
+    source: result && result.evidence && result.evidence.source || "director",
+    error: !!(verdict && verdict.error),
+    detail: verdict && verdict.reason || "",
+    at: Date.now()
+  };
+  list.push(rec);
+  if(list.length > 40) list.splice(0, list.length - 40);
+  state.lastNodeJudgment = rec;
+  save(state);
+}
+function _noteAdvance(state, nodeId, result){
+  var R = _rules();
+  if(!R) return;
+  try{
+    var outcome = result && result.ok ? "hit" : "blocked";
+    R.note("plotrun.advance", outcome, { runId: state && state.runId, stageId: state && state.stageId,
+      nodeId: nodeId, reason: result && result.reason, evidence: result && result.evidence && result.evidence.quote || "" });
+    if(typeof R.emit === "function") R.emit("plot_advance_attempt", {
+      runId: state && state.runId, stageId: state && state.stageId, nodeId: nodeId, result: result
+    }, (state && state.id) || (state && state.runId) || "plotrun");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function judgeAdvance(state, nodeId, history, opts){
+  opts = opts || {};
+  var ruleId = "plotrun.advance";
+  if(!state || !nodeId)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node"});
+  var node = nodeById(state.runId, nodeId);
+  if(!node)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node",
+      evidence:{nodeId:nodeId, runId:state.runId, nodeFound:false}});
+  var base = {nodeId:node.id, title:node.title || "", stageId:node.stageId || state.stageId || "",
+    execution:node.execution || ""};
+  if(state.currentNodeId !== nodeId)
+    return _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed"})});
+  if(node.execution !== "foreground"){
+    var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
+    _judgmentRecord(state, nodeId, bg, null); _noteAdvance(state, nodeId, bg); return bg;
+  }
+  /* 选项点击也必须经过导演：选项文字只是本轮证据，不能单独触发推进。 */
+  var beforeId = state.id, beforeNode = state.currentNodeId;
+  var verdict;
+  if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.judgeNode !== "function")
+    verdict = {ok:false, reason:"director_unavailable", evidence:"", error:true};
+  else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId});
+  var persisted = beforeId ? load(beforeId) : null;
+  if(state.currentNodeId !== beforeNode || (persisted && persisted.currentNodeId !== beforeNode)){
+    var stale = _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed_after_judge"})});
+    _judgmentRecord(state, nodeId, stale, verdict); _noteAdvance(state, nodeId, stale); return stale;
+  }
+  var quote = verdict && String(verdict.evidence || "").trim();
+  var reason = "director";
+  var ok = !!(verdict && verdict.ok && quote);
+  if(verdict && verdict.guard) { ok = false; reason = "evidence_guard"; }
+  else if(verdict && verdict.error) { ok = false; reason = verdict.reason || "director_error"; }
+  var result = _res(ruleId, ok, {
+    reason: reason,
+    status: ok ? "allowed" : "blocked",
+    missing: ok ? [] : ["导演裁定当前节点已达成，并提供本轮原文引文"],
+    retry: ok ? "" : "continue_scene",
+    evidence:Object.assign({}, base, {source:verdict && verdict.source || "none", quote:quote,
+      achieved:!!(verdict && verdict.achieved), guard:!!(verdict && verdict.guard)})
+  });
+  if(!ok){
+    if(!state.waitRounds) state.waitRounds = {};
+    state.waitRounds[nodeId] = ((state.waitRounds[nodeId] || 0) + 1);
+  }else if(state.waitRounds) delete state.waitRounds[nodeId];
+  _judgmentRecord(state, nodeId, result, verdict);
+  _noteAdvance(state, nodeId, result);
+  return result;
+}
+/* 只有玩家主动选择、玩家原文被导演引用，才给关系账本发推进奖励。 */
 function hasPlayerChoice(result){
-  return !!result && (result.reason === "option" || result.reason === "match");
+  return !!result && (result.reason === "option" || result.reason === "match" ||
+    (result.reason !== "director_error" && result.reason !== "director_invalid" &&
+      result.reason !== "evidence_guard" && result.reason === "director" &&
+      result.evidence && result.evidence.source === "player"));
 }
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
@@ -33064,7 +33246,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
