@@ -758,6 +758,64 @@ function defaultCharModes(discovered){
   (discovered || []).forEach(function(c){ out[c.name] = defaultCharMode(c); });
   return out;
 }
+/* 金字塔硬配额与 novel-distill 骨架默认口径保持一致：主角最多 3 人，
+ * 配角速写最多 12 人。超出的人仍留在发现候选里，只是不进入本轮蒸馏。 */
+var PYRAMID_MAX_LEADS = 3;
+var PYRAMID_SUPPORTING_CAP = 12;
+function pyramidRank(discovered){
+  return (discovered || []).map(function(c, i){
+    return {c: c, i: i, importance: Number(c && c.importance) || 0, count: Number(c && c.count) || 0};
+  }).sort(function(a, b){
+    return b.importance - a.importance || b.count - a.count || a.i - b.i;
+  });
+}
+/* 纯函数：按用户选择与档位把候选分成 lead/supporting/超额候选。
+ * full 只占 lead 名额；其余选中人按 supporting 速写处理。 */
+function pyramidQuota(discovered, selected, modes){
+  var rows = pyramidRank(discovered).filter(function(r){
+    return selected && selected[r.c.name] === true;
+  });
+  var full = rows.filter(function(r){
+    return !modes || modes[r.c.name] !== "batch";
+  });
+  var leadRows = full.slice(0, PYRAMID_MAX_LEADS);
+  var leadSet = dict(null);
+  leadRows.forEach(function(r){ leadSet[r.c.name] = true; });
+  var supportRows = rows.filter(function(r){ return !leadSet[r.c.name]; });
+  var sketchRows = supportRows.slice(0, PYRAMID_SUPPORTING_CAP);
+  var omittedRows = supportRows.slice(PYRAMID_SUPPORTING_CAP);
+  var normalized = dict(null);
+  leadRows.forEach(function(r){ normalized[r.c.name] = "full"; });
+  sketchRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
+  omittedRows.forEach(function(r){ normalized[r.c.name] = "batch"; });
+  return {
+    lead: leadRows.map(function(r){ return r.c.name; }),
+    supporting: sketchRows.map(function(r){ return r.c.name; }),
+    omitted: omittedRows.map(function(r){ return r.c.name; }),
+    run: leadRows.concat(sketchRows).map(function(r){ return r.c.name; }),
+    modes: normalized,
+    maxLeads: PYRAMID_MAX_LEADS,
+    supportingCap: PYRAMID_SUPPORTING_CAP
+  };
+}
+/* 全精/全粗按钮也必须经过硬配额，避免按钮绕过上限。 */
+function pyramidModesFor(discovered, selected, mode){
+  var out = dict(null);
+  pyramidRank(discovered).forEach(function(r){ out[r.c.name] = "batch"; });
+  if(mode === "full"){
+    var names = pyramidRank(discovered).filter(function(r){ return selected && selected[r.c.name] === true; })
+      .slice(0, PYRAMID_MAX_LEADS);
+    names.forEach(function(r){ out[r.c.name] = "full"; });
+  }
+  return out;
+}
+function pyramidHintText(discovered, selected, modes){
+  var q = pyramidQuota(discovered, selected, modes);
+  var picked = q.run.length + q.omitted.length;
+  if(!picked) return "金字塔配额：最多 3 人精蒸 + 12 人配角速写；其余候选仍保留，不进入本轮蒸馏";
+  return "本轮将蒸馏：主角精蒸 " + q.lead.length + "/" + q.maxLeads + " · 配角速写 " + q.supporting.length + "/" + q.supportingCap +
+    (q.omitted.length ? " · 超出配额 " + q.omitted.length + " 人（保留候选，不蒸馏）" : "");
+}
 /* 补齐 S.charModes：已有合法值保留，缺失/非法按默认口径填 */
 function ensureCharModes(){
   (S.discovered || []).forEach(function(c){
@@ -1056,7 +1114,13 @@ function syncSelection(){
   if(el) el.textContent = selCount();
   var uh = document.getElementById("d_unsel_hint");
   if(uh) uh.textContent = unselHintText(S.discovered.length, selCount());
+  syncPyramidQuota();
   rememberPick();
+}
+
+function syncPyramidQuota(){
+  var el = document.getElementById("d_pyramid_hint");
+  if(el) el.textContent = pyramidHintText(S.discovered, S.selected, S.charModes);
 }
 
 function charFilterTerms(){
@@ -1088,10 +1152,12 @@ function syncCharModes(){
     var on = S.charModes[el.getAttribute("data-cname")] === el.getAttribute("data-cmode");
     el.classList.toggle("on", !!on);
   });
+  syncPyramidQuota();
   savePrep();
 }
 function setAllCharModes(mode){
-  (S.discovered || []).forEach(function(c){ S.charModes[c.name] = mode; });
+  /* 全精也走金字塔分配：只给排名前 3 的选中角色 full，其余为 batch。 */
+  S.charModes = pyramidModesFor(S.discovered, S.selected, mode);
   syncCharModes();
 }
 
@@ -1128,6 +1194,7 @@ function renderDiscover(){
       <button class="btn" id="d_mode_batch">全部粗蒸</button>
       <span style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">精蒸 = 全套细蒸，粗蒸 = 快速简蒸；粗蒸的人之后可以单独补精蒸</span>
     </div>
+    <div id="d_pyramid_hint" style="font-size:calc(11px * var(--fs));color:var(--gold);margin:-4px 0 10px">${esc(pyramidHintText(S.discovered, S.selected, S.charModes))}</div>
     <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
       <input id="d_sel_filter" placeholder="指定角色：输入名字筛选，多个用逗号分隔（如 黛玉,宝玉）" style="flex:1;${inpStyle}">
       <button class="btn" id="d_sel_match">只选匹配</button>
@@ -1247,12 +1314,13 @@ function renderPlan(){
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">一、蒸馏角色 (${p.chars.length} 人)</div>
     ${p.chars.map(function(c){
-      var cm = (c.mode || S.charModes[c.name]) === "batch" ? "batch" : "full";
+      var cm = (c.mode || (p.modes && p.modes[c.name]) || S.charModes[c.name]) === "batch" ? "batch" : "full";
       return `<div style="font-size:calc(13px * var(--fs));padding:6px 0;border-bottom:1px solid var(--line)">
         <b>${esc(c.name)}</b> <span style="font-size:calc(11px * var(--fs));color:var(--gold)">★${c.importance}</span>${cm === "batch" ? ` <span class="dm-badge">粗蒸</span>` : ` <span style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">精蒸</span>`}
         <div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:2px">推荐理由: ${esc(c.reason)}</div>
       </div>`;
     }).join("")}
+    ${p.quota ? `<div style="font-size:calc(12px * var(--fs));color:var(--gold);margin-top:10px">金字塔配额：主角精蒸 ${p.quota.lead}/3 · 配角速写 ${p.quota.supporting}/12${p.quota.omitted ? " · 超出配额 " + p.quota.omitted + " 人保留候选" : ""}</div>` : ""}
 
     <div style="font-size:calc(13px * var(--fs));font-weight:600;margin:12px 0 6px">二、蒸馏深度</div>
     <div style="font-size:calc(13px * var(--fs))">${p.depth === "full" ? "完整 (画像+关系+剧情+世界书)" : "快速 (画像+关系)"}</div>
@@ -1298,7 +1366,8 @@ async function onGenPlan(){
   /* 配置页已在"开始发现角色"时保存 LLM 选择，这里直接读 */
   var c = DISTILL_LLM.cfg();
   if(!c.key){ rpToast("还没配好生成模型的密钥，请返回上一步配置"); return; }
-  var chars = Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
+  var quota = pyramidQuota(S.discovered, S.selected, S.charModes);
+  var chars = quota.run;
   if(!chars.length){ rpToast("请至少选一个角色"); return; }
   S.step = 3; render();
 
@@ -1306,7 +1375,7 @@ async function onGenPlan(){
   var charInfos = chars.map(function(n){
     var d = S.discovered.find(function(x){ return x.name === n; }) || {};
     return {name: n, importance: d.importance || 5, count: d.count || 0, aliases: d.aliases || [],
-      mode: S.charModes[n] === "batch" ? "batch" : "full"};
+      mode: quota.modes[n] === "batch" ? "batch" : "full"};
   });
 
   try{
@@ -1342,12 +1411,15 @@ async function onGenPlan(){
 
   S.plan = {
     chars: charInfos,
+    modes: quota.modes,
+    quota: {lead: quota.lead.length, supporting: quota.supporting.length, omitted: quota.omitted.length},
     depth: S.depth,
     estCalls: estCalls,
     estTime: estMin > 60 ? Math.round(estMin / 60 * 10) / 10 + " 小时" : estMin + " 分钟",
     estChunks: nChunks,
     excludes: [
       "未选中的 " + unselected + " 个角色不蒸馏",
+      quota.omitted.length ? "超出金字塔配额的 " + quota.omitted.length + " 个候选保留，但不进入本轮蒸馏" : "没有角色超出金字塔配额",
       S.depth === "quick" ? "快速模式: 不做剧情层 (大纲/冲突/弧光/伏笔) 和世界书" : "完整模式: 包含剧情层和世界书",
       "probe/judge/correction 质检环不做",
       "embedding 伏笔配对不做 (用关键词版)"
@@ -1728,12 +1800,17 @@ async function runDiscover(){
 }
 
 async function onStartDistill(){
-  var chars = S.plan ? S.plan.chars.map(function(c){ return c.name; }) :
-    Object.keys(S.selected).filter(function(k){ return S.selected[k]; });
-  /* 分级蒸馏：按选角步的逐人档位组装 charModes（没记录的一律 full，
+  /* 再算一次硬配额，防止旧的落盘计划或绕过计划页的入口带入超额角色。 */
+  var quota = pyramidQuota(S.discovered, S.selected, S.charModes);
+  var allowed = dict(null);
+  quota.run.forEach(function(n){ allowed[n] = true; });
+  var planned = S.plan ? S.plan.chars.map(function(c){ return c.name; }) : quota.run.slice();
+  var chars = planned.filter(function(n){ return allowed[n]; });
+  var plannedModes = (S.plan && S.plan.modes) || quota.modes;
+  /* 分级蒸馏：按计划的逐人档位组装 charModes（没记录的一律 full，
    * 与引擎默认口径一致）。传了 charModes 引擎即走分流路径。 */
   var charModes = dict(null);
-  chars.forEach(function(n){ charModes[n] = S.charModes[n] === "batch" ? "batch" : "full"; });
+  chars.forEach(function(n){ charModes[n] = plannedModes[n] === "batch" ? "batch" : "full"; });
   var depth = S.depth || "full";
   if(!chars.length){ rpToast("请至少选一个角色"); return {ok: false, reason: "请至少选一个角色"}; }
   if(!S.pkg){ rpToast("剧本包不存在，请重新走一遍发现流程"); return {ok: false, reason: "剧本包不存在，请重新走一遍发现流程"}; }
@@ -3508,6 +3585,8 @@ var api = {show: show, showHome: showHome, openProgress: openProgress, resumeDis
   // 纯函数，供 UI 与测试共用（不依赖 DOM）
   selectionTop: selectionTop, selectionMatch: selectionMatch,
   defaultCharModes: defaultCharModes, getPkgCharMode: getPkgCharMode,
+  pyramidRank: pyramidRank, pyramidQuota: pyramidQuota,
+  pyramidModesFor: pyramidModesFor, pyramidHintText: pyramidHintText,
   /* 收纳层级 (S5/S7): 纯函数供 UI 与测试共用 */
   pkgCharTier: pkgCharTier, summarizeCardToCast: summarizeCardToCast,
   demoteChar: demoteChar, suggestDemotions: suggestDemotions,
