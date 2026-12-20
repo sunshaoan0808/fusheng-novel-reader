@@ -254,7 +254,8 @@ function asstCtx(){
         }
       }
       if(ctx.runId && CHAT.mode !== "traverse" && typeof chatKey === "function")
-        ctx.chatId = chatKey(ctx.runId, CHAT.name);
+        ctx.chatId = (CHAT.mode === "group" && typeof soulChatId === "function")
+          ? soulChatId() : chatKey(ctx.runId, CHAT.name);
       if(ctx.runId && typeof RP_PLOTRUN !== "undefined"){
         var st = ctx.plotrunId ? RP_PLOTRUN.load(ctx.plotrunId) : null;
         var stages = [];
@@ -294,7 +295,10 @@ function asstInjectNote(text){
   if(!k) throw new Error("当前不在聊天里");
   var h = getHist(k) || [];
   h.push({role: "assistant", content: "【导演】" + text, ts: Date.now()});
-  saveHist(k, h);
+  var saved = saveHist(k, h);
+  if(saved && (saved.ok === false || saved.durableSaved === false)){
+    throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+  }
   if(typeof renderChat === "function") renderChat();
 }
 function asstUndoInject(text){
@@ -304,7 +308,11 @@ function asstUndoInject(text){
   for(var i = h.length - 1; i >= 0; i--){
     var c = String(h[i].content || "");
     if(c.indexOf("【导演】") === 0 && (!text || c.slice(4) === text)){
-      h.splice(i, 1); saveHist(k, h);
+      h.splice(i, 1);
+      var saved = saveHist(k, h);
+      if(saved && (saved.ok === false || saved.durableSaved === false)){
+        throw new Error("聊天记录保存失败" + (saved.error ? "：" + saved.error : ""));
+      }
       if(typeof renderChat === "function") renderChat();
       return;
     }
@@ -876,7 +884,11 @@ window.sendAssistant = async ()=>{
  * 单聊天的所有主要配置一处搞定：Agent 开关、生成参数、世界状态 */
 window.showChatSettings = ()=>{
   var runId = CHAT.runId, name = CHAT.name;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(runId, name) : (runId + "|" + name);
+  /* 群聊用 chatKey(runId, members.join(","))，与 saveChatParams/saveChatSoulProfile/
+   * stPresetChatId/SOUL 门禁同口径；旧实现用 chatKey(runId, CHAT.name)（群聊 name=null），
+   * 导致面板看不到刚保存的温度/Soul 覆盖。 */
+  var chatId = soulChatId();
+  var wsChatId = (typeof simChatKey === "function") ? simChatKey() : chatId;
   var v = document.getElementById("view");
 
   // Agent 开关状态
@@ -922,7 +934,7 @@ window.showChatSettings = ()=>{
   var wsHtml = "";
   try{
     if(typeof RP_WORLDSIM !== "undefined" && RP_WORLDSIM.enabled()){
-      var st = RP_WORLDSIM.ensure(chatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
+      var st = RP_WORLDSIM.ensure(wsChatId, {novel: (((window.__DATA__||{}).runs||{})[runId]||{}).novel});
       var p = RP_WORLDSIM.curPlace(st);
       wsHtml = `<div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🌍 世界状态</div>
         <div style="font-size:calc(13px * var(--fs));margin-bottom:4px">时间：${esc(RP_WORLDSIM.fmtTime(st))}</div>
@@ -970,6 +982,32 @@ window.showChatSettings = ()=>{
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  // Soul 模型覆盖：已存覆盖但对应 profile 已不存在时也要回显，不能让面板假装"不覆盖"
+  var soulOptsHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{
+      var soulOv = RP_SOUL_CFG.getChatOverride(chatId) || "";
+      var soulList = RP_SOUL_CFG.list() || [];
+      soulOptsHtml = soulList.map(function(p){
+        return `<option value="${esc(p.name)}" ${soulOv===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`;
+      }).join("");
+      if(soulOv && !soulList.some(function(p){ return p.name === soulOv; })){
+        soulOptsHtml += `<option value="${esc(soulOv)}" selected>${esc(soulOv)} · （配置已不存在）</option>`;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
+  /* Soul 调试/性能卡片各自容错，任何一个抛错都不能拖垮整个设置面板 */
+  var soulDebugHtml = "", soulPerfHtml = "", soulFallbackHtml = "";
+  if(typeof RP_SOUL_CFG !== "undefined"){
+    try{ soulDebugHtml = `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulPerfHtml = `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ soulFallbackHtml = `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>`; }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+
   var html = `<h2 class="sec">🎛️ 聊天设置</h2>
     <div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-bottom:12px">本次聊天的专属配置，不影响其他聊天</div>
 
@@ -1008,7 +1046,7 @@ window.showChatSettings = ()=>{
       <div style="display:flex;gap:8px;align-items:center">
         <select id="cs_soul_profile" class="soulctl" style="flex:1;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit">
           <option value="">不覆盖（用角色绑定）</option>
-          ${RP_SOUL_CFG.list().map(p=>`<option value="${esc(p.name)}" ${RP_SOUL_CFG.getChatOverride(chatId)===p.name?"selected":""}>${esc(p.name)} · ${esc(p.model||"")}</option>`).join("")}
+          ${soulOptsHtml}
         </select>
         <button class="btn soulctl" onclick="saveChatSoulProfile()">保存</button>
       </div></div>` : ""}
@@ -1017,9 +1055,9 @@ window.showChatSettings = ()=>{
 
     ${stageHtml}
 
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_debug_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.debugHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div id="soul_perf_wrap" style="margin-bottom:8px">${RP_SOUL_CFG.perfHTML()}${RP_SOUL_CFG.costHTML()}</div>` : ""}
-    ${typeof RP_SOUL_CFG!=="undefined" ? `<div style="margin-bottom:8px">${RP_SOUL_CFG.fallbackHTML()}${RP_SOUL_CFG.promptPreviewHTML()}</div>` : ""}
+    ${soulDebugHtml}
+    ${soulPerfHtml}
+    ${soulFallbackHtml}
 
     <div class="card" style="margin-bottom:8px"><div style="font-weight:600;font-size:calc(13px * var(--fs));margin-bottom:8px">🔗 快捷入口</div>
       <div class="btnrow">
@@ -1071,11 +1109,23 @@ window.toggleSoulMode = ()=>{
 };
 window.saveChatParams = ()=>{
   var chatId = soulChatId();
-  var tp = document.getElementById("cs_temp").value, mt = document.getElementById("cs_maxtok").value;
+  var tpEl = document.getElementById("cs_temp"), mtEl = document.getElementById("cs_maxtok");
+  if(!tpEl && !mtEl) return;
+  var ok = true, err = null;
   try{
-    if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
-    if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(tpEl){
+      var tp = tpEl.value;
+      if(tp) localStorage.setItem("nd_temp_" + chatId, tp); else localStorage.removeItem("nd_temp_" + chatId);
+    }
+    if(mtEl){
+      var mt = mtEl.value;
+      if(mt) localStorage.setItem("nd_maxtok_" + chatId, mt); else localStorage.removeItem("nd_maxtok_" + chatId);
+    }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，聊天参数未保存" : "聊天参数保存失败");
+    return;
+  }
   rpToast("已保存");
 };
 /* 2026-12-06 第一步: 本聊天 ST 预设绑定。空值 = 删除覆盖、跟随全局。 */
@@ -1085,10 +1135,15 @@ window.saveChatStPreset = ()=>{
   var id = sel.value || "";
   var cid = (typeof stPresetChatId === "function") ? stPresetChatId() : null;
   if(!cid){ rpToast("当前不在可绑定的聊天中，无法保存本聊天预设。"); return; }
+  var ok = true, err = null;
   try{
     if(id) localStorage.setItem("nd_stpreset_" + cid, id);
     else localStorage.removeItem("nd_stpreset_" + cid);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，本聊天预设未保存" : "本聊天预设保存失败");
+    return;
+  }
   var nm = "";
   try{ var p = (typeof RP_PRESET !== "undefined" && id) ? RP_PRESET.get(id) : null; nm = p ? p.name : ""; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   rpToast(id ? "本聊天预设已设为「" + (nm || id) + "」" : "已恢复跟随全局预设");
@@ -1096,23 +1151,34 @@ window.saveChatStPreset = ()=>{
 };
 window.saveChatSoulProfile = ()=>{
   var chatId = soulChatId();
-  var v = document.getElementById("cs_soul_profile").value;
+  var sel = document.getElementById("cs_soul_profile");
+  if(!sel) return;
+  var v = sel.value;
+  var ok = true, err = null;
   try{
     if(typeof RP_SOUL_CFG !== "undefined") RP_SOUL_CFG.setChatOverride(chatId, v);
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var now = "";
+    try{ now = localStorage.getItem("nd_soul_profile_" + chatId) || ""; }
+    catch(e){ ok = false; err = e; }
+    if(ok && now !== v){ ok = false; err = new Error("write verify failed"); }
+  }catch(e){ ok = false; err = e; console.warn('[fusheng]', e && e.message || e); }
+  if(!ok){
+    rpToast((typeof isQuotaErr === "function" && isQuotaErr(err)) ? "存储空间已满，Soul 模型覆盖未保存" : "Soul 模型覆盖保存失败");
+    return;
+  }
   rpToast(v ? "已覆盖为「" + v + "」" : "已清除覆盖");
 };
 window.wsAdjustTimePrompt = async ()=>{
   var m = await uiPrompt("推进时间", "推进多少分钟？（如 30）", "30");
   if(!m) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.adjustTime(chatId, parseInt(m) || 0, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
 window.wsSetPlacePrompt = async ()=>{
   var p = await uiPrompt("移动地点", "去哪里？", "");
   if(!p) return;
-  var chatId = (typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name);
+  var chatId = (typeof simChatKey === "function") ? simChatKey() : ((typeof chatKey !== "undefined") ? chatKey(CHAT.runId, CHAT.name) : (CHAT.runId + "|" + CHAT.name));
   try{ RP_WORLDSIM.moveTo(chatId, p, {}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   showChatSettings();
 };
@@ -1226,12 +1292,21 @@ window.scrollTo(0,0);
  * __onAppResumed，或冷启动）且距上次聊天超过 X 小时，发一条本地通知。
  * 真发动作走原生 JsBridge.notifyLocal；浏览器预览时无桥接，不真发。 */
 const NOTIFY_KEY = "nd_notify_cfg";
-const getNotifyCfg = ()=> Object.assign(
-{on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0},
-JSON.parse(localStorage.getItem(NOTIFY_KEY)||"{}"));
+const getNotifyCfg = ()=>{
+const base = {on:false, hours:6, template:"{{npc_name}}：你回来了，{{username}}！", lastFired:0};
+let raw = null;
+try{ raw = JSON.parse(localStorage.getItem(NOTIFY_KEY)||"null"); }catch(e){ raw = null; }
+if(!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
+const c = Object.assign(base, raw);
+if(typeof c.on !== "boolean") c.on = !!c.on;
+if(!(typeof c.hours === "number" && isFinite(c.hours) && c.hours >= 1)) c.hours = 6;
+if(typeof c.template !== "string") c.template = base.template;
+if(!(typeof c.lastFired === "number" && isFinite(c.lastFired))) c.lastFired = 0;
+return c;
+};
 /* P2-14: 写入失败不能让"保存设置"流程抛异常跑到一半（配额满很常见） */
-const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); }
-catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); } };
+const saveNotifyCfg = (c)=>{ try{ localStorage.setItem(NOTIFY_KEY, JSON.stringify(c)); return true; }
+catch(e){ rpToastOnce(isQuotaErr(e) ? "存储空间已满，通知设置未保存" : "通知设置保存失败"); return false; } };
 /* 模板渲染：{{npc_name}} / {{username}}（参考 Talkie：{{npc_name}}: You're back, {{username}}!） */
 function renderNotifyText(tpl, npcName, username){
 return String(tpl||"")
@@ -1327,12 +1402,13 @@ return true;
 window.__onAppResumed = ()=>{ maybeRecallNotify(); };
 window.saveNotifyUI = ()=>{
 const c = getNotifyCfg();
-c.on = !!document.getElementById("r_notify_on").checked;
+const onEl = document.getElementById("r_notify_on");
+if(onEl) c.on = !!onEl.checked;
 const hh = parseInt(((document.getElementById("r_notify_hours")||{}).value||""), 10);
 c.hours = (hh>=1 && hh<=168) ? hh : 6;
 const t = ((document.getElementById("r_notify_tpl")||{}).value||"").trim();
 if(t) c.template = t;
-saveNotifyCfg(c);
+if(saveNotifyCfg(c) === false) return;
 /* UI-⑦: 保存成功统一清脏标记 + 轻提示（不再用 alert 打断） */
 if(typeof settingsClearDirty === "function") settingsClearDirty("btn_save_notify");
 if(typeof settingsToast === "function") settingsToast("已保存"); else rpToast("已保存");
@@ -1442,7 +1518,8 @@ box.innerHTML = (rows ? `<div class="kv" style="margin:8px 0 4px">最近心跳�
 window.saveHbUI = ()=>{
 if(typeof RP_HB==="undefined"){ rpToast("心跳模块未加载"); return; }
 const c = RP_HB.getCfg();
-c.enabled = !!document.getElementById("r_hb_on").checked;
+const onEl = document.getElementById("r_hb_on");
+if(onEl) c.enabled = !!onEl.checked;
 c.freq = ((document.getElementById("r_hb_freq")||{}).value)||"mid";
 if(!RP_HB.FREQS[c.freq]) c.freq = "mid";
 c.model = (((document.getElementById("r_hb_model")||{}).value)||"").trim();
