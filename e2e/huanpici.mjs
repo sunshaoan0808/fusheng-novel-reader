@@ -19,7 +19,6 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.addInitScript(() => {
   localStorage.setItem("nd_onboarded", "1");
-  localStorage.setItem("nd_home_v11", "0");
   localStorage.setItem("nd_api_cfg_v1", JSON.stringify({ base: "https://llm.test/v1", key: "sk-test", model: "test-model" }));
 });
 await page.goto(BASE, { waitUntil: "load" });
