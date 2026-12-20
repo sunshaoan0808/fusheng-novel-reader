@@ -45,6 +45,7 @@ var studyDayKey = I.studyDayKey;
 var studyStreak = I.studyStreak;
 var tutorPersona = I.tutorPersona;
 var writeKey = I.writeKey;
+var durableSavedForKey = I.durableSavedForKey;
 
 /* ---------- Step 4 余部依赖（rp/study.js 经 _internal 桥供给） ---------- */
 var ACTIVITY_KEY = I.ACTIVITY_KEY;
@@ -1517,7 +1518,7 @@ function appendAfterInbox(entry){
       var flush = writeKey(AFTER_INBOX_KEY, rawGetKey(AFTER_INBOX_KEY));
       if(!flush.ok) return { ok: false, entry: clone(prev), error: flush.error };
     }
-    return { ok: true, entry: clone(prev), skipped: "dup", durableSaved: true };
+    return { ok: true, entry: clone(prev), skipped: "dup", durableSaved: durableSavedForKey(AFTER_INBOX_KEY) };
   }
   list.unshift(entry);
   var w = writeKey(AFTER_INBOX_KEY, JSON.stringify(list.slice(0, 60)));
