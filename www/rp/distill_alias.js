@@ -157,8 +157,8 @@ async function judgeAmbiguous(cands, chunks, onProgress, opts){
         if(d && d.conf >= 8 && d.canonical && (cand.targets || []).indexOf(d.canonical) >= 0) results[alias] = d.canonical; /* P2 F-A1 */
       }
     }catch(e){
-      /* 用户中止不是单条裁决失败，必须冒泡让 onStartDistill 收束 */
-      if((opts.shouldAbort && opts.shouldAbort()) || (e && e.name === "AbortError") || /已中止/.test(String(e && e.message || ""))) throw e;
+      /* 用户中止 / 模型配置错误不是单条裁决失败，必须冒泡让 onStartDistill 收束 */
+      if((e && e.fatalConfig) || (opts.shouldAbort && opts.shouldAbort()) || (e && e.name === "AbortError") || /已中止/.test(String(e && e.message || ""))) throw e;
       console.warn('[fusheng]', e && e.message || e);
     }
   }

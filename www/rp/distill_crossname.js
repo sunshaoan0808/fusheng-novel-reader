@@ -139,7 +139,10 @@ async function reviewProfiles(final, opts){
     onProgress(0, 0, "串名复核 " + ch + " (" + flagged.length + " 个字段)");
     var verdicts = null, jerr = null;
     try{ verdicts = await judgeCharacter(ch, flagged, aliasIndex, opts); }
-    catch(e){ jerr = e; }
+    catch(e){
+      if(e && e.fatalConfig) throw e;
+      jerr = e;
+    }
     flagged.forEach(function(f){
       var v = verdicts && verdicts[f.field];
       if(v === "cross"){

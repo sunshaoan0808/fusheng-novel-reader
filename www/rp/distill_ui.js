@@ -155,6 +155,7 @@ function wipePkgRuntimeState(pkgId){
     try{ localStorage.removeItem(pickKeyFor(fn)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   clearSession(pkgId);
+  clearPendingRetryFor(pkgId);
   /* 经典收录连带失效: 包都删了/重蒸了, 收录与指向它的助手人设不能留 */
   try{ if(typeof ND_CLASSICS !== "undefined") ND_CLASSICS.removePackage(pkgId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -195,6 +196,24 @@ function clearSession(pkgId){
   if(pkgId) delete all[pkgId]; else all = {};
   try{ localStorage.setItem(SESSIONS_KEY, JSON.stringify(all)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+/* 「只重试失败块」待上传记录: 用户在包详情点了按钮但还没上传原文时记下目标包,
+ * 回到上传页重新选择同一本书的文件后由 onFile 直接接续蒸 (跳过发现角色向导)。 */
+var RETRY_PENDING_KEY = "nd_distill_retry_pending";
+function readPendingRetry(){
+  try{ var r = JSON.parse(localStorage.getItem(RETRY_PENDING_KEY) || "null"); return (r && r.pkgId) ? r : null; }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+function writePendingRetry(pkgId, fileName){
+  try{ localStorage.setItem(RETRY_PENDING_KEY, JSON.stringify({pkgId: pkgId, fileName: fileName || "", ts: Date.now()})); }
+  catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function clearPendingRetry(){
+  try{ localStorage.removeItem(RETRY_PENDING_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function clearPendingRetryFor(pkgId){
+  var r = readPendingRetry();
+  if(r && r.pkgId === pkgId) clearPendingRetry();
 }
 
 /* 旧卡留底: 覆盖某角色的卡之前, 把它现有的卡存进包内 char_backups 分区
@@ -388,13 +407,18 @@ function resumeBannerHtml(){
     if(!hasCkpt) return;
     var total = (sess.chars || []).length;
     var doneN = (sess.done || []).length;
+    var retryMode = !!sess.completedWithFailures;
     var canNow = !!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length);
     out += `<div class="card" style="border-color:var(--gold)">` +
-      `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》</div>` +
-      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。</div>` +
+      `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">` +
+      (retryMode ? `⏳ 上次蒸馏已完成，但有 ${sess.retryFailed || 0} 个块抽取失败：《${esc(sess.fileName)}》`
+                 : `⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》`) + `</div>` +
+      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">` +
+      (retryMode ? `成功块的断点已保留，重新上传同一本书后只重试失败块，已完成的部分不会重跑。`
+                 : `已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。`) + `</div>` +
       (canNow
-        ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">继续蒸馏 →</button>`
-        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「继续蒸馏」按钮。</div>`) +
+        ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">${retryMode ? "↻ 只重试失败块" : "继续蒸馏 →"}</button>`
+        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「${retryMode ? "只重试失败块" : "继续蒸馏"}」按钮。</div>`) +
       `</div>`;
   });
   return out;
@@ -407,10 +431,23 @@ function paintResumeBanner(){
 /* 续蒸: 复用会话记录里的包与角色名单, 断点按指纹自动接上已蒸的块。 */
 function resumeDistill(pkgId){
   var sess = readSession(pkgId);
-  if(!sess) return;
-  if(RUNS[sess.pkgId]){ openProgress(sess.pkgId); return; }
+  if(!sess){
+    /* 兼容修复前已完成即清会话的旧包: 包内失败横幅还在时, 用包内名单重建最小重试会话 */
+    var oldPkg = pkgId ? DISTILL_PACKAGE.getPackage(pkgId) : null;
+    if(!oldPkg) return;
+    var oldChars = (oldPkg.characters || []).map(function(c){ return c && c.name; }).filter(Boolean);
+    if(!oldChars.length){ rpToast("这个剧本包没有角色名单，无法重试失败块"); return; }
+    var oldModes = dict(null);
+    oldChars.forEach(function(n){ oldModes[n] = getPkgCharMode(oldPkg, n); });
+    sess = {pkgId: pkgId, fileName: oldPkg.novel, chars: oldChars, depth: "full",
+      charModes: oldModes, done: [], ts: Date.now(), completedWithFailures: true};
+    writeSessionFor(sess);
+  }
+  if(RUNS[pkgId]){ openProgress(pkgId); return; }
   if(!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length)){
-    rpToast("请先重新上传同一个文件：" + sess.fileName + ".txt");
+    writePendingRetry(pkgId, sess.fileName);
+    rpToast("请先重新上传《" + sess.fileName + ".txt》：上传后会自动只重试失败块，不用重新发现角色");
+    S.step = 0; render();
     return;
   }
   var pkg = sess.pkgId ? DISTILL_PACKAGE.getPackage(sess.pkgId) : null;
@@ -1082,6 +1119,11 @@ function renderConfig(){
       <a href="javascript:void(0)" onclick="DISTILL_UI.qaMode(true)" style="font-size:calc(12px * var(--fs));margin-left:8px">💬 换问答式</a></div>
     ${llmBlock}
     <div class="field">
+      <label>兜底模型（可空）</label>
+      <input id="d_fallback" placeholder="主模型名不存在时自动切换，如 deepseek-v4.1-flash-free" value="${esc(llmCfg.fallbackModel || "")}">
+      <div class="hint">模型名与端点不匹配（model_not_found）时，本轮自动切到该模型一次并提示；未填或兜底也不可用时立即报错中止，不再逐块跳过。</div>
+    </div>
+    <div class="field">
       <label>蒸馏深度</label>
       <select id="d_depth" style="width:100%;padding:8px">
         <option value="quick">快速 (画像+关系)</option>
@@ -1165,6 +1207,13 @@ function saveLlmChoice(){
   if(depthSel) S.depth = depthSel.value;
   var effSel = document.getElementById("d_effort");
   if(effSel){ try{ localStorage.setItem("nd_distill_effort", effSel.value || ""); }catch(e){} }
+  var fbEl = document.getElementById("d_fallback");
+  if(fbEl){
+    try{
+      if(DISTILL_LLM.setFallbackModel) DISTILL_LLM.setFallbackModel(fbEl.value);
+      else { var dObj = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}"); dObj.fallbackModel = fbEl.value.trim(); localStorage.setItem("nd_distill_llm", JSON.stringify(dObj)); }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   return true;
 }
 
@@ -1545,6 +1594,18 @@ function onFile(e){
     var dzs = document.getElementById("d_dzsub");
     if(dzs) dzs.textContent = "点这里换一个文件";
     paintResumeBanner();
+    /* 「只重试失败块」引导上传闭环: 包详情点按钮时还没上传原文 → 记了待重试;
+       上传同一本书后直接接续蒸(复用断点只补失败块), 不走发现角色向导。
+       放在重蒸/恢复准备之前: 显式点过重试按钮的优先级最高。 */
+    var pr = readPendingRetry();
+    if(pr){
+      var prPkg = DISTILL_PACKAGE.getPackage(pr.pkgId);
+      if(pr.fileName === S.fileName || (prPkg && prPkg.novel === S.fileName)){
+        clearPendingRetry();
+        resumeDistill(pr.pkgId);
+        return;
+      }
+    }
     /* 这本书若有上次没走完的准备 (发现/勾选/计划), 直接恢复到那一步,
      * 不用再花一次发现的钱。恢复成功会重渲染到对应步。 */
     if(tryAdoptRedo()){ render(); return; }
@@ -1607,6 +1668,7 @@ async function onStartDistill(){
   S.viewPkgId = run.pkgId;
   S.step = 4; render();
   if(Object.keys(RUNS).length === 1 && window.DISTILL_LLM && DISTILL_LLM.resetStats) DISTILL_LLM.resetStats();
+  else if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
 
   // 暂停检查: 在每个 await 前调用，暂停时阻塞；中止时不阻塞
   async function waitIfPaused(){
@@ -1696,6 +1758,7 @@ async function onStartDistill(){
     run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
 
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(S.fileName, chars, depth);
   // 记下「包 -> 断点键」，删除剧本包时才能把对应断点一起清掉
@@ -1731,7 +1794,9 @@ async function onStartDistill(){
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
-      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now()
+      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now(),
+      retryFailed: run.retryFailed || 0,
+      completedWithFailures: !!run.completedWithFailures
     });
   }
   writeSession();
@@ -1885,12 +1950,21 @@ async function onStartDistill(){
     }
 
     delete RUNS[run.pkgId]; syncRunning();
-    /* 成功即删工作断点 (保留"成功轮无需续跑"的原语义)。账本证据不在这里:
-     * persistLedgerEvidence 已在画像阶段把逐字事实/审计写进包内 ledger 分区,
-     * 断点只承载块级进度与别名表, 其证据部分已被该分区完全取代 (审计发现 #2/#6)。
-     * 故删断点不会丢证据; 未完成/中止轮仍靠断点续跑。 */
-    ckptStoreDel(ckptKey);
-    clearSession(run.pkgId);
+    /* 收尾分支 (2026-12-20 真机事故): 有 extract_failed 失败块时不能无条件删断点/
+     * 清会话——失败块故意不落 checkpoint (distill_ledger.js:842), 全删会让「只重试
+     * 失败块」失去可重试状态。保留 ckpt+session 并写入完成有失败标记; 无失败块
+     * 维持"成功即删工作断点、清会话"的原语义。账本证据已在包内 ledger 分区持久化,
+     * 与断点解耦。 */
+    var _efsDone = extractFailSummary(profiles && profiles.ledgerAudit);
+    if(_efsDone){
+      run.retryFailed = _efsDone.skipped;
+      run.completedWithFailures = true;
+      saveCkpt(true);
+      writeSession();
+    }else{
+      ckptStoreDel(ckptKey);
+      clearSession(run.pkgId);
+    }
     // 时序泄漏检测：在正文还在内存里时算好并落盘。
     /* 原来存 window._distillChunks（只存每块前 2000 字、永不清除）：
      * 截断导致漏报，全局恒存导致泄漏，而且重开 App 后质量门永远跳过这项。 */
@@ -1921,13 +1995,13 @@ async function onStartDistill(){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
       })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var _efs = extractFailSummary(profiles && profiles.ledgerAudit);
+    var _efs = _efsDone;
     /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
     var _stageStat = "";
     try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
     tokCommit(); run.tokCommitted = true;
     prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
-      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
+      _efs.reasons.join("；") + " —— 断点与会话已保留，可在剧本包详情点「↻ 只重试失败块」只补这些块)" : "完成! 剧本包已生成") +
       (_stageStat ? "  [" + _stageStat + "]" : ""), 100);
     // 文风抽取 (后台，不阻塞)
     try{
@@ -2014,10 +2088,10 @@ function openPackage(id){
         + '<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-top:4px">'
         + esc(_efs2.reasons.join("；"))
         + (_failedIds.length ? '<br>失败块：' + esc(_failedIds.slice(0, 16).join("、")) + (_failedIds.length > 16 ? " 等" : "") : "")
-        + '<br>这些块没有落断点，续蒸会自动重试它们。逐块明细在下方「🧾 蒸馏审计」里。</div>'
-        + (_canRetryNow
-            ? '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
-            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">要点按钮重试：先在蒸馏页重新上传同一本书（' + esc((_sess2 && _sess2.fileName) || "") + '）。</div>')
+        + '<br>这些块未落进断点，点下方按钮只重试失败块（已完成块复用断点不重跑）。逐块明细在下方「🧾 蒸馏审计」里。</div>'
+        + '<div style="margin-top:8px"><button class="btn primary" data-dact="resumeDistill" data-did="' + escA(id) + '">↻ 只重试失败块</button></div>'
+        + (_canRetryNow ? ''
+            : '<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint);margin-top:4px">还没上传《' + esc((_sess2 && _sess2.fileName) || pkg.novel) + '》的原文：点按钮会回上传页，重新上传同一本书后自动只重试失败块，不用再走发现角色向导。</div>')
         + '</div>';
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2399,6 +2473,8 @@ async function startRedo(){
     run.lastProg = {text: msg, pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
   function endRun(){ delete RUNS[run.pkgId]; syncRunning(); }
   try{
     var profiles = await DISTILL_CORE.distillNovel(S.chunks, [R.name], {
@@ -2532,6 +2608,8 @@ async function startUpgrade(pkgId, name){
     run.lastProg = {text: msg, pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
   function endRun(){ delete RUNS[pkgId]; syncRunning(); }
   try{
     var profiles = await DISTILL_CORE.distillNovel(S.chunks, [name], {

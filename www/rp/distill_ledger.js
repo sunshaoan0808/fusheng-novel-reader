@@ -425,7 +425,10 @@ async function bookFact(fact, ctx){
         var v = verdicts && verdicts.fact;
         if(v === "cross") return reject("crossname", "裁判判定主语是他人: " + others.join("/"));
         if(v === "ok") judged = true;
-      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 裁判失败: fail-open 入账并标记未核, 与 crossname 口径一致 */ }
+      }catch(e){
+        if(e && e.fatalConfig) throw e;
+        console.warn('[fusheng]', e && e.message || e);  /* 裁判失败: fail-open 入账并标记未核, 与 crossname 口径一致 */
+      }
     }
     if(!judged){ fact.unverified = true; audit.stats.judgeUnverified = (audit.stats.judgeUnverified || 0) + 1; }
   }
@@ -746,7 +749,10 @@ async function distillNovelLedger(chunks, characters, opts){
           var jv = jverdicts && jverdicts["f" + i];
           if(jv === "cross" || jv === "ok") verdicts.set(s.fact, jv);
         });
-      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */ }
+      }catch(e){
+        if(e && e.fatalConfig) throw e;
+        console.warn('[fusheng]', e && e.message || e);  /* 整组裁判失败: 不回填, bookFact fail-open 记未核 */
+      }
     }
   }
   var bookedHere = [];
@@ -776,7 +782,11 @@ async function distillNovelLedger(chunks, characters, opts){
         try{
           raw = await extractFacts(chunk, present, digest, aliasIndex, opts);
           if(raw === null) err = new Error("抽取输出解析失败");
-        }catch(e){ err = e; raw = null; }
+        }catch(e){
+          err = e; raw = null;
+          /* 模型配置错误不逐块重试/跳过: 立刻交给主循环中止整轮 */
+          if(e && e.fatalConfig) return {raw: null, err: e, fatal: true};
+        }
       }
       return {raw: raw, err: err};
     })();
@@ -823,6 +833,7 @@ async function distillNovelLedger(chunks, characters, opts){
     prefetchFrom(ci + 1);
     var got = await job.p;
     var rawFacts = got.raw, extractErr = got.err;
+    if(got.fatal) throw extractErr;
     if(rawFacts === null){
       /* 解析/调用两次都失败: 记账本日志跳过该块, 不阻塞全书 */
       audit.stats.skippedChunks++;
@@ -856,7 +867,10 @@ async function distillNovelLedger(chunks, characters, opts){
         audit.stats.topupCalls = (audit.stats.topupCalls || 0) + 1;
         try{
           topRaw = await extractFacts(chunk, [tch], buildDigest(ledger, [tch]), aliasIndex, opts);
-        }catch(e){ topRaw = null; }
+        }catch(e){
+          if(e && e.fatalConfig) throw e;
+          topRaw = null;
+        }
       }
       if(topRaw === null) continue;
       audit.stats.extracted += topRaw.length;
@@ -978,6 +992,7 @@ async function distillNovelLedger(chunks, characters, opts){
           }
           fields = parsed; fieldMap = sf.map; fieldInvalid = sf.coverage.invalidSeq;
         }catch(e){
+          if(e && e.fatalConfig) throw e;
           if(sAttempt === 1) myGF.push({chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)});
         }
       }
@@ -1010,6 +1025,7 @@ async function distillNovelLedger(chunks, characters, opts){
       var stFacts = facts.filter(function(f){ return (f.stage || "mid") === st; });
       if(!stFacts.length) return Promise.resolve(null);
       return runStage(st, stFacts).catch(function(e){
+        if(e && e.fatalConfig) throw e;
         return {st: st, fields: null, fieldMap: null, fieldInvalid: 0,
           gateFailures: [{chunk: "ledger:" + st, kind: "synth_failed", field: "", reason: String((e && e.message) || e)}]};
       });

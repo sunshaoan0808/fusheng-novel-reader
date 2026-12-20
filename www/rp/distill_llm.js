@@ -15,23 +15,33 @@ function __fetch(url, opts){ return (typeof window !== "undefined" && typeof win
 function effortCfg(){
   try{ return localStorage.getItem("nd_distill_effort") || ""; }catch(e){ return ""; }
 }
+/* 兜底模型沿用既有 nd_distill_llm 配置对象 (fallbackModel), 不新建存储键/
+ * 配置体系。兼容旧别名 fallback/backupModel, 便于手工配置与迁移。 */
+function readFallbackModel(obj){
+  if(!obj || typeof obj !== "object") return "";
+  var v = obj.fallbackModel || obj.fallback || obj.backupModel || "";
+  return String(v || "").trim();
+}
 function cfg(){
-  if(typeof LLM !== "undefined"){ var r=LLM.resolve("distill"); return Object.assign({},r,{baseUrl:r.base}); }
+  var saved = {};
+  try{ saved = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}") || {}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var savedFb = readFallbackModel(saved);
+  if(typeof LLM !== "undefined"){ var r=LLM.resolve("distill"); return Object.assign({},r,{baseUrl:r.base, fallbackModel: savedFb}); }
   /* 多厂家用途分配优先 (2026-11-28): 「蒸馏」被指派时直接用指派的厂家+模型,
    * 不再走下方独立配置/继承逻辑。 */
   try{
     if(typeof LLM_ROLES !== "undefined"){
       var rr = LLM_ROLES.resolve("distill");
-      if(rr) return {baseUrl: rr.base, key: rr.key, model: rr.model, _fromRole: true, _providerName: rr.provider || ""};
+      if(rr) return {baseUrl: rr.base, key: rr.key, model: rr.model, fallbackModel: savedFb, _fromRole: true, _providerName: rr.provider || ""};
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* v37 安全: 不再内置任何第三方默认网关。旧版本默认 baseUrl 指向第三方域名，
    * 且会继承主配置的 Key（用户主配置 base 为空时，Key 会被发往该域名）。
    * 现在 baseUrl 必须由用户显式配置，缺失时调用侧直接报错，绝不静默外发 Key。 */
-  var c = {baseUrl: "", key: "", model: ""};
+  var c = {baseUrl: "", key: "", model: "", fallbackModel: savedFb};
   var s = {};
   try{
-    s = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}");
+    s = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}") || {};
     if(s.baseUrl) c.baseUrl = s.baseUrl;
     if(s.key) c.key = s.key;
     if(s.model) c.model = s.model;
@@ -53,6 +63,12 @@ function cfg(){
 function saveCfg(c){
   localStorage.setItem("nd_distill_llm", JSON.stringify(c));
 }
+function setFallbackModel(name){
+  var obj = {};
+  try{ obj = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}") || {}; }catch(e){ obj = {}; }
+  obj.fallbackModel = String(name == null ? "" : name).trim();
+  localStorage.setItem("nd_distill_llm", JSON.stringify(obj));
+}
 
 // 调用统计
 /* 审计 #17: 单次逻辑调用在传输层最多重试 3 次, 抽取/合成外层再各重试 2 次,
@@ -64,6 +80,17 @@ var _stats = {calls: 0, errors: 0, totalMs: 0, startTime: 0,
   requests: 0, retries: 0, byStage: {},
   /* 2026-12-15: 网关 usage 累加 (本次运行), reasoning 是输出的子集 */
   tokensIn: 0, tokensOut: 0, tokensReasoning: 0, tokensCached: 0};
+/* 本轮运行级别的模型状态: 配置错误切过一次兜底后全局记住, 后续阶段/块
+ * 直接用兜底模型, 避免每块重复试错。resetStats()/resetRun() 开新一轮时清空。 */
+var _activeModel = null;
+var _modelSwitch = null;
+var _noticeHook = null;
+function emitNotice(msg){
+  try{ console.warn('[fusheng] ' + msg); }catch(e){}
+  if(typeof _noticeHook === "function"){ try{ _noticeHook(msg); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+}
+function setNoticeHook(fn){ _noticeHook = (typeof fn === "function") ? fn : null; }
+function resetRun(){ _activeModel = null; _modelSwitch = null; }
 var STAGE_LABELS = {extract: "抽取", synth: "合成", judge: "裁判", summary: "梗概",
   outline: "大纲", conflict: "冲突", arc: "弧光", worldbook: "世界书",
   openings: "开场白", relations: "关系", profile: "画像", alias: "别名", misc: "其它"};
@@ -102,6 +129,7 @@ function resetStats(){
   _stats.calls = 0; _stats.errors = 0; _stats.totalMs = 0; _stats.startTime = 0;
   _stats.requests = 0; _stats.retries = 0; _stats.byStage = {};
   _stats.tokensIn = 0; _stats.tokensOut = 0; _stats.tokensReasoning = 0; _stats.tokensCached = 0;
+  resetRun();
 }
 /* 宽松 JSON 解析 (2026-12-15): 模型输出常带小毛病 —— 代码围栏、弯引号、
  * 尾逗号、未加引号的裸词值 (实测 ch008 梗概被 `"location": lien ""` 搞断,
@@ -171,6 +199,36 @@ function maskSecrets(s, key){
   return out;
 }
 
+/* 配置错误识别: model_not_found / unknown provider / invalid model 类 400
+ * 不是瞬时故障, 是模型名与端点对不上 (重试/逐块跳过都只会白烧时间或静默缺块)。
+ * 从上游响应体里解析 error.code / error.message 做结构化判定, 兼容网关把
+ * 原因只写在 message 或裸文本里的情况。 */
+function parseErrBody(bodyText){
+  var code = "", apiMsg = "";
+  if(bodyText){
+    try{
+      var o = JSON.parse(String(bodyText));
+      var er = (o && o.error && typeof o.error === "object") ? o.error : o;
+      if(er && typeof er === "object"){
+        code = String(er.code || er.type || "");
+        apiMsg = String(er.message || er.msg || "");
+      }
+    }catch(_){ /* 非 JSON 裸文本走正文正则 */ }
+  }
+  return {code: code, message: apiMsg};
+}
+function isModelConfigText(txt){
+  return /model[_\s-]?not[_\s-]?found|unknown\s+provider|unknown\s+model|invalid\s+model|model\s+[^\n]{0,80}(?:not\s+found|does\s+not\s+exist|not\s+exist|unavailable)|no\s+such\s+model|模型不存在|模型名.{0,12}(?:不存在|无效|不支持)/i.test(String(txt || ""));
+}
+function isModelConfigError(err){
+  if(!err) return false;
+  if(err.fatalConfig || err.configError) return true;
+  var st = err.status;
+  if(st !== 400 && st !== 404) return false;
+  var txt = [err.code, err.apiMessage, err.body].join(" ");
+  return isModelConfigText(txt);
+}
+
 /* 错误分流: 4xx（除 429）是参数/鉴权问题, 重试 3 次只是让用户多等 6 秒;
  * 5xx、429、网络中断、超时才算可重试。 */
 function mkHttpError(status, bodyText){
@@ -180,18 +238,50 @@ function mkHttpError(status, bodyText){
     : status === 429 ? " 请求过于频繁"
     : "";
   var msg = "HTTP " + status + hint;
+  var parsed = parseErrBody(bodyText);
+  var maskedBody = "";
   /* F-H1: 401/403 一律不附响应体 */
   if(bodyText && status !== 401 && status !== 403){
-    var snip = String(bodyText).replace(/\s+/g, " ").trim().slice(0, 180);
+    var snip = String(bodyText).replace(/\s+/g, " ").trim().slice(0, 240);
     if(snip){
       var ck = "";
       try{ ck = (cfg() || {}).key || ""; }catch(_){ ck = ""; }
-      msg += ": " + maskSecrets(snip, ck);
+      maskedBody = maskSecrets(snip, ck);
+      msg += ": " + maskedBody;
     }
   }
   var e = new Error(msg);
   e.status = status;
   e.retryable = (status === 429 || status >= 500);
+  var ck2 = "";
+  try{ ck2 = (cfg() || {}).key || ""; }catch(_){ ck2 = ""; }
+  e.code = parsed.code ? maskSecrets(parsed.code, ck2) : "";
+  e.apiMessage = parsed.message ? maskSecrets(parsed.message, ck2) : "";
+  e.body = maskedBody;
+  e.configError = isModelConfigError({status: status, code: e.code, apiMessage: e.apiMessage, body: maskedBody});
+  if(e.configError) e.retryable = false;
+  return e;
+}
+function mkFatalConfigError(baseErr, model, switched){
+  var code = (baseErr && baseErr.code) || "model_not_found";
+  var detail = (baseErr && baseErr.message) || "";
+  var msg;
+  if(switched && switched.from && switched.to){
+    msg = "主模型 \"" + switched.from + "\" 不存在或不受端点支持，已自动切换兜底模型 \"" + switched.to +
+      "\"，但兜底模型也不可用（配置错误 " + code + "）：" + detail +
+      "。请去「我的 · 设置 → 模型连接 · 模型用途」核对「小说整理」的模型名及兜底模型。";
+  }else{
+    msg = "模型 \"" + model + "\" 不存在或不受端点支持（配置错误 " + code + "）：" + detail +
+      "。请去「我的 · 设置 → 模型连接 · 模型用途」核对「小说整理」的模型名（或在蒸馏配置页填写可用的兜底模型）。";
+  }
+  var e = new Error(msg);
+  e.status = baseErr && baseErr.status;
+  e.code = code;
+  e.body = baseErr && baseErr.body;
+  e.model = model;
+  e.configError = true;
+  e.fatalConfig = true;
+  e.retryable = false;
   return e;
 }
 
@@ -217,7 +307,7 @@ async function chatInner(messages, opts, sink){
   var stg = stageSlot(opts.stage);
   stg.calls++;
   var t0 = Date.now();
-  var model = opts.model || c.model;
+  var model = opts.model || _activeModel || c.model;
   if(!model){
     if(c._fromRole) throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型");
     throw new Error(typeof llmNeedCfg === "function" ? llmNeedCfg("distill") : "还没设置小说整理模型，请去设置补 Key");
@@ -311,6 +401,26 @@ async function chatInner(messages, opts, sink){
           lastErr = new Error("已中止");
           lastErr.retryable = false;
         }
+        /* 配置错误 (模型名/端点不匹配): 不走通用 400 去温重试也不走 3 次退避。
+         * 本轮尚未切过且有不同兜底模型 → 全局切兜底重试同一次调用;
+         * 无兜底/兜底也不可用 → 立刻抛 fatalConfig, 由上层中止整轮。 */
+        if(isModelConfigError(lastErr)){
+          var curModel = models[mi];
+          var fbModel = String((cfg() || {}).fallbackModel || "").trim();
+          if(!_modelSwitch && fbModel && fbModel !== curModel && !opts.model){
+            _modelSwitch = {from: curModel, to: fbModel, at: Date.now()};
+            _activeModel = fbModel;
+            models[mi] = fbModel;
+            dropTemp = false;
+            emitNotice("模型 \"" + curModel + "\" 不存在或不受端点支持，已自动切换兜底模型 \"" + fbModel + "\"（后续调用沿用）。");
+            lastErr = null;
+            attempt = -1; /* 兜底模型从第 1 次尝试开始, 不消耗原模型的重试额度 */
+            continue;
+          }
+          lastErr = mkFatalConfigError(lastErr, curModel, _modelSwitch);
+          fatal = true;
+          break;
+        }
         /* 400 且本次带了 temperature: 可能是参数严格型模型拒收,
          * 去掉 temperature 再试一次 (只翻一次, 不无限重试)。 */
         if(lastErr && lastErr.status === 400 && !dropTemp){
@@ -343,7 +453,7 @@ async function chatInner(messages, opts, sink){
 async function chat(messages, opts){
   var t0 = Date.now();
   var sink = {};
-  var modelName = (opts && opts.model) || cfg().model || "";
+  var modelName = (opts && opts.model) || _activeModel || cfg().model || "";
   try{
     var out = await chatInner(messages, opts, sink);
     __dEmit({ts: t0, ms: Date.now() - t0, model: out.model || modelName, stream: false,
@@ -361,6 +471,8 @@ async function chat(messages, opts){
   }
 }
 
-return {cfg: cfg, saveCfg: saveCfg, chat: chat, getStats: getStats, resetStats: resetStats, fmtStats: fmtStats, fmtStageStats: fmtStageStats, fmtTokens: fmtTokens, parseJsonLoose: parseJsonLoose,
+return {cfg: cfg, saveCfg: saveCfg, setFallbackModel: setFallbackModel, chat: chat, getStats: getStats, resetStats: resetStats, resetRun: resetRun,
+  setNoticeHook: setNoticeHook, isModelConfigError: isModelConfigError,
+  fmtStats: fmtStats, fmtStageStats: fmtStageStats, fmtTokens: fmtTokens, parseJsonLoose: parseJsonLoose,
   mkHttpError: mkHttpError, maskSecrets: maskSecrets};
 })();

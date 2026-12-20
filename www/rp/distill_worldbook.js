@@ -49,6 +49,7 @@ factions: obj.factions || [],
 built: Date.now()
 };
 }catch(e){
+if(e && e.fatalConfig) throw e;
 onProgress(0, 1, "世界书提取失败: " + e.message);
 return {rules: [], locations: [], factions: [], built: Date.now(), error: e.message};
 }
@@ -236,7 +237,10 @@ async function extractWorldbookFull(summaries, characters, chunks, opts){
         }
         onProgress("地点/物品抽取 " + (doneN + 1) + "/" + chunks.length);
         try{ perChunk[i] = await extractEntitiesFromChunk(chunks[i], opts); }
-        catch(e){ perChunk[i] = {chunk_id: chunks[i].id, locations: [], items: []}; }
+        catch(e){
+          if(e && e.fatalConfig) throw e;
+          perChunk[i] = {chunk_id: chunks[i].id, locations: [], items: []};
+        }
         doneN++;
       }
     }
@@ -248,6 +252,7 @@ async function extractWorldbookFull(summaries, characters, chunks, opts){
     if(merged.locations.length) base.locations = merged.locations;
     base.items = merged.items;
   }catch(e){
+    if(e && e.fatalConfig) throw e;
     base.items = base.items || [];
   }
   return base;
