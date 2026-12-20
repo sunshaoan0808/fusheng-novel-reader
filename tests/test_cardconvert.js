@@ -67,6 +67,27 @@ t("变量宏带参数", mac.items[3].action === "var" && mac.items[3].args[0] ==
 t("未知宏待人工且保留字面", mac.items[2].status === "manual" &&
   mac.report.entries.some(e => e.path === "macros[2]" && e.status === "manual" && e.raw === "{{unknownng:x}}"));
 t("未知宏不改写原文", mac.text === "{{char}} 对 {{user}} 说 {{unknownng:x}} {{getvar::hp}} {{char}}");
+/* 未知项只留指纹 (hash/size/type), 不把原值带进结果 —— 大值/敏感值不外泄同时可追踪。 */
+const unknownExt = C.convertWorldbook({entries: {a: {content: "正文", extensions: {blob: {deep: [1, 2, 3]}}}}});
+const extEntry = unknownExt.report.entries.find(e => e.rule === "unknown_worldbook_extension");
+t("未知扩展带值指纹", !!extEntry && extEntry.value && /^[0-9a-f]{8}$/.test(extEntry.value.hash) &&
+  extEntry.value.type === "object" && extEntry.value.size > 0);
+t("未知扩展不带原值", !!extEntry && JSON.stringify(extEntry).indexOf("deep") < 0 &&
+  !(extEntry.value && extEntry.value.deep));
+const unknownField = C.convertWorldbook({entries: {a: {content: "正文", exotic: "很长的未知值"}}});
+const fieldEntry = unknownField.report.entries.find(e => e.rule === "unknown_worldbook_field");
+t("未知字段带值指纹", !!fieldEntry && !!fieldEntry.value && /^[0-9a-f]{8}$/.test(fieldEntry.value.hash) &&
+  JSON.stringify(fieldEntry).indexOf("很长的未知值") < 0);
+function fieldHash(v){
+  const r = C.convertWorldbook({entries: {a: {content: "正文", exotic: v}}}).report.entries.find(e => e.rule === "unknown_worldbook_field");
+  return r && r.value ? r.value.hash : null;
+}
+t("指纹同值同号异值异号", !!fieldEntry && !!fieldEntry.value && fieldHash("很长的未知值") === fieldEntry.value.hash &&
+  fieldHash("另一个值") !== fieldEntry.value.hash);
+const unknownPack = C.convert({data: {name: "卡", extensions: {unknown_pack: {version: 3}}}});
+const packEntry = unknownPack.report.entries.find(e => e.rule === "unknown_extension");
+t("未知整卡扩展带值指纹", !!packEntry && !!packEntry.value && /^[0-9a-f]{8}$/.test(packEntry.value.hash) && packEntry.category === "extensions");
+
 /* "没有按钮字段" 不是错误: 多数卡就没有 QuickReply, 不得记成拒绝污染整卡报告。 */
 const qrAbsent = C.convertQuickReplies({label: "普通文本"});
 t("无按钮字段不报拒绝", qrAbsent.items.length === 0 && qrAbsent.report.counts.rejected === 0 &&
