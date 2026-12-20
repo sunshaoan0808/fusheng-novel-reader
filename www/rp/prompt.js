@@ -1199,10 +1199,9 @@ function buildMessages(card, ctx, budget){
       + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
+    capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
     if(fullCost > stAvail){
-      capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
-      fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
       var fixedParts = Object.assign({}, parts);
       Object.keys(fixedParts).forEach(function(pk){
         if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
