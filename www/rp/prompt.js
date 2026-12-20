@@ -1034,6 +1034,7 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
+    var __distillCard = !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
@@ -1214,13 +1215,27 @@ function buildMessages(card, ctx, budget){
       var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
-      for(var pi = 0; pi < perm.length; pi++){
-        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+      var coreKinds = {identity: true, core: true, speech: true};
+      var orderedPerm = perm.slice().sort(function(a, b){
+        if(!__distillCard) return a.pri - b.pri;
+        var ac = coreKinds[a.kind] ? 0 : 1, bc = coreKinds[b.kind] ? 0 : 1;
+        return ac - bc || a.pri - b.pri;
+      });
+      var coreLeft = __distillCard
+        ? Math.min(Math.max(0, appAvail - hardCost),
+          Math.max(BUDGET_POLICY.distillCoreMin, Math.floor(stAvail * BUDGET_POLICY.distillCoreRatio)))
+        : 0;
+      for(var pi = 0; pi < orderedPerm.length; pi++){
+        var pseg = orderedPerm[pi];
+        var ptxt = pseg.text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
         var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        if(__distillCard && coreKinds[pseg.kind]) bodyAvail = Math.min(bodyAvail, coreLeft);
         var clipped = clipTokens(ptxt, bodyAvail);
         var pt = estTokens(clipped);
-        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
-        else stDropped.push(perm[pi].kind);
+        if(clipped && keptCost + pt + hardCost <= appAvail){
+          kept.push(clipped); keptCost += pt;
+          if(__distillCard && coreKinds[pseg.kind]) coreLeft -= pt;
+        }else stDropped.push(pseg.kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";

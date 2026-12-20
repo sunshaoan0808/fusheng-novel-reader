@@ -38,10 +38,10 @@ const CARD = {
   name: "蒸馏角色",
   _distill: {core_identity: "蒸馏核心身份"},
   fields: {
-    core_identity: "蒸馏核心身份",
-    core_traits: "蒸馏核心性格",
-    speech_style: "蒸馏核心说话方式",
-    appearance_feature: "蒸馏外貌信息"
+    core_identity: "蒸馏核心身份" + "身份证据".repeat(70),
+    core_traits: "蒸馏核心性格" + "性格证据".repeat(70),
+    speech_style: "蒸馏核心说话方式" + "语言证据".repeat(70),
+    appearance_feature: "蒸馏外貌信息" + "外貌证据".repeat(260)
   }
 };
 const HUGE_STYLE = "预设文风规则".repeat(1800);
