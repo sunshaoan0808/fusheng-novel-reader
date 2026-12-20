@@ -37,9 +37,9 @@ for(var i=0;i<keys.length&&i<500;i++)if(!DANGEROUS[keys[i]]){var v=ownGet(raw,ke
 for(var a=0;a<arr.length&&a<500;a++){var b=arr[a];if(isObj(b)){var id=safeId(ownGet(b,"id")||ownGet(b,"factId"));id&&(out[id]={id:id,
 text:safeStr(ownGet(b,"text")||id,300),confidence:clamp01(ownGet(b,"confidence"),.5),source:safeStr(ownGet(b,"source")||"",80),
 learnedDay:Math.max(0,Math.floor(safeNum(ownGet(b,"learnedDay")||ownGet(b,"day"),day))),verified:!!ownGet(b,"verified")})}}return out
-}(ownGet(o,"beliefs")||ownGet(o,"knowledge"),fallbackDay);return{id:id,name:safeStr(ownGet(o,"name")||id,80),factionId:safeId(ownGet(o,"factionId")),
+}(ownGet(o,"beliefs")||ownGet(o,"knowledge"),fallbackDay);return{id:id,name:safeStr(ownGet(o,"name")||id,80),factionId:(function(raw){var id=safeId(ownGet(raw,"factionId"));if(!id){var f=ownGet(raw,"faction");if(null==f)f=ownGet(raw,"affiliation");if(null==f)f=ownGet(raw,"group");if(isObj(f))f=ownGet(f,"id")||ownGet(f,"name");id=safeId(f)}return id})(o),
 locationId:safeId(ownGet(o,"locationId")),alive:!(!1===ownGet(o,"alive")||0===ownGet(o,"alive")||"false"===ownGet(o,"alive")),
-attrs:normAttrs(ownGet(o,"attrs")),beliefs:beliefs,goals:normalizeList(ownGet(o,"goals"),80),plan:normalizeList(ownGet(o,"plan"),80)}}
+attrs:(function(raw){var a=normAttrs(ownGet(raw,"attrs")),oa=ownGet(raw,"attrs");if(hasOwn(raw,"trust")&&!(isObj(oa)&&hasOwn(oa,"trust")))a.trust=normAttrs({trust:ownGet(raw,"trust")}).trust;if(hasOwn(raw,"relay")&&!(isObj(oa)&&hasOwn(oa,"relay")))a.relay=normAttrs({relay:ownGet(raw,"relay")}).relay;return a})(o),beliefs:beliefs,goals:normalizeList(ownGet(o,"goals"),80),plan:normalizeList(ownGet(o,"plan"),80)}}
 function normEvent(raw,key){var o=isObj(raw)?raw:{},id=safeId(ownGet(o,"id")||key);if(!id)return null;var st=cleanStr(ownGet(o,"status"));return{id:id,
 title:safeStr(ownGet(o,"title")||id,160),status:EVENT_STATUS[st]?st:"canon",dependsOn:listIds(ownGet(o,"dependsOn"),120),
 actorIds:listIds(ownGet(o,"actorIds"),120),stageId:safeId(ownGet(o,"stageId")),locationId:safeId(ownGet(o,"locationId"))}}function normLocations(raw){

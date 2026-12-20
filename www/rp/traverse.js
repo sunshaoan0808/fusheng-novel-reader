@@ -255,11 +255,241 @@ function _plotWorldNameMap(st){
     if(typeof getWorldcard === "function") wc = getWorldcard(st && st.runId);
     if(!wc && typeof window !== "undefined" && window) wc = window["__WORLDCARD_" + (st && st.runId)];
     var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
-    ((dd && dd.characters) || []).forEach(function(c){
+    ((dd && dd.characters) || (wc && wc.characters) || []).forEach(function(c){
       if(c && c.id) cmap[String(c.id)] = c;
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return cmap;
+}
+/* P2-c：从世界卡 characters 的 faction/affiliation/group 与 factions 配置提取势力/关系种子。
+ * 兼容字符串/对象写法、hostile/enemies、trust/relay（含 attrs 内字段）；坏数据静默跳过。 */
+function _relIdList(v, max){
+  var out = [], seen = Object.create(null);
+  function add(x){
+    if(isObj(x)) x = ownGetRel(x, "id") || ownGetRel(x, "name");
+    var id = plKnowSafeId(x);
+    if(!id || seen[id]) return;
+    seen[id] = 1;
+    if(out.length < (max || 100)) out.push(id);
+  }
+  if(Array.isArray(v)){
+    for(var i = 0; i < v.length && out.length < (max || 100); i++) add(v[i]);
+  } else if(typeof v === "string" || typeof v === "number"){
+    var parts = String(v).split(/[\s,，;；]+/);
+    for(var j = 0; j < parts.length && out.length < (max || 100); j++) add(parts[j]);
+  }
+  return out;
+}
+function _relTrustCopy(v){
+  if(typeof v === "number" || typeof v === "string"){
+    var n = Number(v);
+    return isFinite(n) ? Math.max(0, Math.min(1, n)) : undefined;
+  }
+  if(isObj(v)){
+    var out = {}, keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    for(var i = 0; i < keys.length && i < 100; i++){
+      var tid = plKnowSafeId(keys[i]);
+      if(!tid) continue;
+      var n2 = Number(v[keys[i]]);
+      if(isFinite(n2)) out[tid] = Math.max(0, Math.min(1, n2));
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+  return undefined;
+}
+function _worldRelationConfigFor(st){
+  var cfg = { factions: {}, actors: {} };
+  try{
+    var wc = null;
+    if(typeof getWorldcard === "function") wc = getWorldcard(st && st.runId);
+    if(!wc && typeof window !== "undefined" && window) wc = window["__WORLDCARD_" + (st && st.runId)];
+    var dd = wc && wc.directorDefinitions && wc.directorDefinitions[0];
+    function ensureFaction(raw, fallbackId){
+      var id = "", name = "";
+      if(isObj(raw)){
+        id = plKnowSafeId(ownGetRel(raw, "id") || ownGetRel(raw, "name") || fallbackId);
+        name = plKnowCleanText(ownGetRel(raw, "name") || id, 80) || id;
+      } else if(typeof raw === "string" || typeof raw === "number"){
+        id = plKnowSafeId(raw);
+        name = plKnowCleanText(raw, 80) || id;
+      } else {
+        id = plKnowSafeId(fallbackId);
+        name = id;
+      }
+      if(!id) return "";
+      if(!cfg.factions[id]) cfg.factions[id] = { id: id, name: name || id, hostile: [] };
+      else if(!cfg.factions[id].name && name) cfg.factions[id].name = name;
+      if(isObj(raw)){
+        var hv = ownGetRel(raw, "hostile");
+        if(hv === undefined) hv = ownGetRel(raw, "enemies");
+        var hs = _relIdList(hv, 100);
+        for(var h = 0; h < hs.length; h++){
+          if(cfg.factions[id].hostile.indexOf(hs[h]) < 0) cfg.factions[id].hostile.push(hs[h]);
+        }
+        var rv = ownGetRel(raw, "relay");
+        if(rv !== undefined) cfg.factions[id].relay = rv;
+      }
+      return id;
+    }
+    function ingestFactions(raw){
+      if(Array.isArray(raw)){
+        for(var i = 0; i < raw.length && i < 200; i++) ensureFaction(raw[i], "");
+      } else if(isObj(raw)){
+        var keys;
+        try { keys = Object.keys(raw); } catch(e){ keys = []; }
+        for(var j = 0; j < keys.length && j < 200; j++){
+          if(keys[j] === "__proto__" || keys[j] === "constructor" || keys[j] === "prototype") continue;
+          var fv = ownGetRel(raw, keys[j]);
+          if(isObj(fv)) ensureFaction(fv, keys[j]);
+          else if(typeof fv === "string" || typeof fv === "number") ensureFaction({ id: keys[j], name: fv }, keys[j]);
+        }
+      }
+    }
+    ingestFactions(dd && dd.factions);
+    ingestFactions(wc && wc.factions);
+    var chars = (dd && Array.isArray(dd.characters)) ? dd.characters : [];
+    if((!chars || !chars.length) && wc && Array.isArray(wc.characters)) chars = wc.characters;
+    for(var ci = 0; ci < chars.length && ci < 500; ci++){
+      var c = chars[ci];
+      if(!isObj(c)) continue;
+      var cid = plKnowSafeId(c.id);
+      if(!cid) continue;
+      var ov = {};
+      var facRaw = c.factionId;
+      if(facRaw == null || facRaw === "") facRaw = c.faction;
+      if(facRaw == null || facRaw === "") facRaw = c.affiliation;
+      if(facRaw == null || facRaw === "") facRaw = c.group;
+      var fid = "";
+      if(isObj(facRaw)) fid = ensureFaction(facRaw, "");
+      else if(facRaw != null && cleanStrRel(facRaw) !== "") fid = ensureFaction(facRaw, "");
+      if(fid) ov.factionId = fid;
+      var trustRaw = c.trust;
+      if(trustRaw === undefined && isObj(c.attrs)) trustRaw = ownGetRel(c.attrs, "trust");
+      var trustVal = _relTrustCopy(trustRaw);
+      if(trustVal !== undefined) ov.trust = trustVal;
+      var relayRaw = c.relay;
+      if(relayRaw === undefined && isObj(c.attrs)) relayRaw = ownGetRel(c.attrs, "relay");
+      if(relayRaw !== undefined){
+        if(Array.isArray(relayRaw) || typeof relayRaw === "string" || typeof relayRaw === "number"){
+          ov.relay = _relIdList(relayRaw, 100);
+        } else if(isObj(relayRaw)) {
+          var rkeys = [], rlist = [];
+          try { rkeys = Object.keys(relayRaw); } catch(e){ rkeys = []; }
+          for(var rk = 0; rk < rkeys.length && rlist.length < 100; rk++){
+            if(relayRaw[rkeys[rk]]){
+              var rid = plKnowSafeId(rkeys[rk]);
+              if(rid) rlist.push(rid);
+            }
+          }
+          if(rlist.length) ov.relay = rlist;
+        }
+      }
+      var hostileRaw = c.hostile;
+      if(hostileRaw === undefined) hostileRaw = c.enemies;
+      if(hostileRaw === undefined && isObj(c.attrs)) hostileRaw = ownGetRel(c.attrs, "hostile");
+      var hlist = _relIdList(hostileRaw, 100);
+      if(hlist.length) ov.hostile = hlist;
+      if(isObj(c.attrs)){
+        var attrs = {};
+        ["ability", "resource", "busy", "busyUntilDay", "timeOk", "locationId"].forEach(function(k){
+          if(c.attrs[k] !== undefined) attrs[k] = c.attrs[k];
+        });
+        if(trustVal !== undefined) attrs.trust = trustVal;
+        if(ov.relay) attrs.relay = ov.relay.slice();
+        if(Object.keys(attrs).length) ov.attrs = attrs;
+      }
+      cfg.actors[cid] = ov;
+    }
+    /* hostile 里写 faction 名称时映射到 faction id */
+    var nameToId = Object.create(null);
+    Object.keys(cfg.factions).forEach(function(fid){
+      var f = cfg.factions[fid];
+      if(f && f.name && !nameToId[f.name]) nameToId[f.name] = fid;
+    });
+    Object.keys(cfg.factions).forEach(function(fid){
+      var f = cfg.factions[fid];
+      if(!f || !Array.isArray(f.hostile)) return;
+      for(var i = 0; i < f.hostile.length; i++){
+        if(!cfg.factions[f.hostile[i]] && nameToId[f.hostile[i]]) f.hostile[i] = nameToId[f.hostile[i]];
+      }
+    });
+    Object.keys(cfg.actors).forEach(function(aid){
+      var ov = cfg.actors[aid];
+      if(!ov || !Array.isArray(ov.hostile)) return;
+      for(var i = 0; i < ov.hostile.length; i++){
+        if(cfg.factions[ov.hostile[i]]) continue;
+        if(nameToId[ov.hostile[i]]) ov.hostile[i] = nameToId[ov.hostile[i]];
+      }
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return cfg;
+}
+function ownGetRel(o, k){
+  try{ return (o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : undefined; }
+  catch(e){ return undefined; }
+}
+function isObj(v){
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+function cleanStrRel(v){
+  try{ return String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim(); }
+  catch(e){ return ""; }
+}
+function _hydrateWorldRelationsFromCard(world, st){
+  var changed = false;
+  try{
+    var cfg = _worldRelationConfigFor(st);
+    if(!world || typeof world !== "object") return false;
+    if(!isObj(world.factions)) world.factions = {};
+    Object.keys(cfg.factions).sort().forEach(function(fid){
+      var f = cfg.factions[fid];
+      if(!f) return;
+      if(!hasOwnWorld(world.factions, fid)){
+        world.factions[fid] = { id: fid, name: f.name || fid, hostile: Array.isArray(f.hostile) ? f.hostile.slice() : [] };
+        if(f.relay !== undefined) world.factions[fid].relay = f.relay;
+        changed = true;
+      } else {
+        var wf = world.factions[fid];
+        if(!wf.name && f.name){ wf.name = f.name; changed = true; }
+        if(Array.isArray(f.hostile)){
+          if(!Array.isArray(wf.hostile)) wf.hostile = [];
+          for(var i = 0; i < f.hostile.length; i++){
+            if(wf.hostile.indexOf(f.hostile[i]) < 0){ wf.hostile.push(f.hostile[i]); changed = true; }
+          }
+        }
+        if(f.relay !== undefined && wf.relay === undefined){ wf.relay = f.relay; changed = true; }
+      }
+    });
+    Object.keys(cfg.actors).sort().forEach(function(aid){
+      var actor = world.actors && hasOwnWorld(world.actors, aid) ? world.actors[aid] : null;
+      if(!actor) return;
+      var ov = cfg.actors[aid];
+      if(!ov) return;
+      if(!actor.factionId && ov.factionId){ actor.factionId = ov.factionId; changed = true; }
+      if(ov.trust !== undefined && actor.trust === undefined && !(isObj(actor.attrs) && ownGetRel(actor.attrs, "trust") !== undefined)){
+        actor.trust = _relTrustCopy(ov.trust);
+        if(actor.trust !== undefined) changed = true;
+      }
+      if(ov.relay !== undefined && actor.relay === undefined && !(isObj(actor.attrs) && ownGetRel(actor.attrs, "relay") !== undefined)){
+        actor.relay = ov.relay.slice(); changed = true;
+      }
+      if(Array.isArray(ov.hostile) && actor.hostile === undefined){
+        actor.hostile = ov.hostile.slice(); changed = true;
+      }
+      if(isObj(ov.attrs)){
+        if(!isObj(actor.attrs)) actor.attrs = {};
+        Object.keys(ov.attrs).forEach(function(k){
+          if(actor.attrs[k] === undefined){ actor.attrs[k] = ov.attrs[k]; changed = true; }
+        });
+      }
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return changed;
+}
+function hasOwnWorld(o, k){
+  try{ return !!o && typeof o === "object" && Object.prototype.hasOwnProperty.call(o, k); }
+  catch(e){ return false; }
 }
 /* 按实际 plotEventsFor 输出构造 worldtick 事件图：只保留稳定 schema 字段，容错 nodes 数组/坏项。 */
 function worldEventsForPlot(st){
@@ -319,6 +549,7 @@ function worldEventsForPlot(st){
 /* 构建初始世界种子：plotrun 事件图 + worldcard 人物 + 当前节点 actors（不编造目标/计划）。 */
 function _worldTickSeedFor(st){
   var cmap = _plotWorldNameMap(st);
+  var relCfg = _worldRelationConfigFor(st);
   var events = worldEventsForPlot(st);
   var actors = [], seen = Object.create(null);
   function addActor(id, name, src){
@@ -331,6 +562,14 @@ function _worldTickSeedFor(st){
       if(Array.isArray(src.plan)) a.plan = src.plan.slice(0, 20);
       if(Array.isArray(src.tags)) a.tags = src.tags.slice(0, 20);
       if(src.alive === false || src.alive === 0 || src.alive === "false") a.alive = false;
+    }
+    var ov = relCfg.actors[id];
+    if(ov){
+      if(ov.factionId) a.factionId = ov.factionId;
+      if(ov.trust !== undefined) a.trust = _relTrustCopy(ov.trust);
+      if(ov.relay) a.relay = ov.relay.slice();
+      if(ov.hostile) a.hostile = ov.hostile.slice();
+      if(ov.attrs && isObj(ov.attrs)) a.attrs = ov.attrs;
     }
     actors.push(a);
   }
@@ -354,6 +593,7 @@ function _worldTickSeedFor(st){
   }
   return {
     clock: { day: 0, label: "" },
+    factions: relCfg.factions,
     actors: actors,
     events: events
   };
@@ -365,6 +605,9 @@ function _ensureWorldInState(st){
   var world;
   if(had !== undefined && had !== null){
     world = wt.ensureWorld(had);
+    try{
+      if(_hydrateWorldRelationsFromCard(world, st)) world = wt.ensureWorld(world);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   } else {
     world = wt.ensureWorld(_worldTickSeedFor(st));
   }
@@ -375,6 +618,15 @@ function _ensureWorldInState(st){
   var changed = (had === undefined || had === null || oldJ !== newJ);
   if(changed) st.worldTick = world;
   return { world: world, changed: changed };
+}
+function _deriveRelationsInWorld(world, opts){
+  var wt = _wtApi();
+  if(!wt || typeof wt.deriveRelations !== "function") return world;
+  try{
+    var rr = wt.deriveRelations(world, opts || {});
+    if(rr && rr.ok && rr.state) return rr.state;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return world;
 }
 /* P1-n：世界 tick 的依赖传播不得把规则行动已限跳的事件链再次全图 invalidated。
  * tick 前记录各事件状态，tick 后把「本轮才被传播成 invalidated」的事件回退到原状态
@@ -452,6 +704,13 @@ function syncWorldTick(trav){
           }
         }
       }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    /* P2-c：势力/关系（allied/enemy/informed）固定点重算并随状态保存，不调 LLM。 */
+    try{
+      var beforeRelJ = JSON.stringify(res.world);
+      var relWorld = _deriveRelationsInWorld(res.world, {});
+      var afterRelJ = JSON.stringify(relWorld);
+      if(afterRelJ !== beforeRelJ){ res.world = relWorld; res.changed = true; }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(res.changed){
       st.worldTick = res.world;
@@ -655,6 +914,7 @@ function runWorldTick(travRef, opts){
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEvRun, changes);
+    state = _deriveRelationsInWorld(state, {});
     /* P1-j：普通正文/规避关键词不再直推 invalidated；事件失效只走 applyPlotAction
      * 规则行动校验。知识写入最多 canon→at_risk，且不在此路径激活分支。 */
     var invalidation = null;
@@ -840,6 +1100,15 @@ function runBackgroundTick(travRef, opts){
     var marks = Array.isArray(st0.backgroundTickKeys) ? st0.backgroundTickKeys : [];
     var dup = (st0.lastTickKey === key || marks.indexOf(key) >= 0);
     if(dup){
+      try{
+        var dupOldJ = JSON.stringify(world);
+        var dupWorld = _deriveRelationsInWorld(world, {});
+        if(JSON.stringify(dupWorld) !== dupOldJ){
+          world = dupWorld;
+          st0.worldTick = world;
+          try{ RP_PLOTRUN.save(st0); }catch(e){}
+        }
+      }catch(e){}
       out.ok = true; out.changed = false; out.duplicate = true; out.skipped = "duplicate";
       out.state = world; out.world = world; out.branch = st0.branch || null;
       out.reason = reason; out.key = key; out.day = beforeDay; out.fromDay = beforeDay;
@@ -859,6 +1128,7 @@ function runBackgroundTick(travRef, opts){
     var state = r1.state;
     var changes = r1.changes ? r1.changes.slice() : [];
     changes = _plotRestoreBoundedInvalidation(state, snapEv, changes);
+    state = _deriveRelationsInWorld(state, {});
     var afterDay = (state.clock && isFinite(state.clock.day)) ? state.clock.day : beforeDay;
     var tickChanged = (beforeDay !== afterDay) || changes.length > 0;
     try{
@@ -979,9 +1249,9 @@ function _syncWorldInvalidatedFromBranch(st){
       var mode = (b.mode === "canon") ? "canon" : "rewrite";
       var rules = mode === "canon" ? [] : (wt.defaultRules ? wt.defaultRules(world, {}) : []);
       var tick = wt.tick(world, { days: 0, rules: rules });
-      st.worldTick = tick.state;
+      st.worldTick = _deriveRelationsInWorld(tick.state, {});
     } else {
-      st.worldTick = world;
+      st.worldTick = _deriveRelationsInWorld(world, {});
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
@@ -4238,6 +4508,71 @@ who + "，此刻正身处其中，周围的一切既陌生又真实。" + scen +
 "（开场由 AI 生成会更精彩：去「我的 · 设置」设置好模型后重开即可）";
 }
 
+/* ================= 原著线 P2-c：运行时势力/关系推导导出 =================
+ * deriveWorldRelations(trav) 重算并持久化 st.worldTick.relations（不调 LLM/不广播知识）；
+ * 其余为纯查询/显式传播入口，直接委托 RP_WORLDTICK 固定点实现。 */
+function deriveWorldRelations(travRef){
+  try{
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.load !== "function") return null;
+    var wt = _wtApi();
+    if(!wt || typeof wt.deriveRelations !== "function") return null;
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st) return null;
+    var ensured = _ensureWorldInState(st);
+    if(!ensured || !ensured.world) return null;
+    var beforeJ = "";
+    try{ beforeJ = JSON.stringify(st.worldTick || ensured.world); }catch(e){ beforeJ = ""; }
+    var relWorld = _deriveRelationsInWorld(ensured.world, {});
+    var afterJ = "";
+    try{ afterJ = JSON.stringify(relWorld); }catch(e){ afterJ = ""; }
+    var changed = !!(ensured.changed || beforeJ !== afterJ);
+    if(changed){
+      st.worldTick = relWorld;
+      try{ if(typeof RP_PLOTRUN.save === "function") RP_PLOTRUN.save(st); }catch(e){}
+    }
+    try{
+      Object.defineProperty(relWorld, "ok", { value: true, enumerable: false, configurable: true });
+      Object.defineProperty(relWorld, "changed", { value: changed, enumerable: false, configurable: true });
+      Object.defineProperty(relWorld, "state", { value: relWorld, enumerable: false, configurable: true });
+      Object.defineProperty(relWorld, "world", { value: relWorld, enumerable: false, configurable: true });
+    }catch(e){}
+    return relWorld;
+  }catch(e){
+    try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){}
+    return null;
+  }
+}
+function relationAllied(world, actorA, actorB){
+  var wt = _wtApi();
+  if(!wt || typeof wt.relationAllied !== "function") return false;
+  try{ return !!wt.relationAllied(world, actorA, actorB); }catch(e){ return false; }
+}
+function relationEnemy(world, actorA, actorB){
+  var wt = _wtApi();
+  if(!wt || typeof wt.relationEnemy !== "function") return false;
+  try{ return !!wt.relationEnemy(world, actorA, actorB); }catch(e){ return false; }
+}
+function informedOf(world, factId){
+  var wt = _wtApi();
+  if(!wt || typeof wt.informedOf !== "function") return [];
+  try{ return wt.informedOf(world, factId) || []; }catch(e){ return []; }
+}
+function spreadInformed(world, opts){
+  var wt = _wtApi();
+  if(!wt || typeof wt.spreadInformed !== "function")
+    return { ok:false, state:world || null, world:world || null, relations:null, informed:[], added:[],
+      newPairs:[], iterations:0, converged:true, capped:false, conflicts:[], changed:false,
+      errors:[{ code:"unavailable", message:"RP_WORLDTICK 未就绪" }] };
+  try{ return wt.spreadInformed(world, opts); }
+  catch(e){
+    return { ok:false, state:world || null, world:world || null, relations:null, informed:[], added:[],
+      newPairs:[], iterations:0, converged:true, capped:false, conflicts:[], changed:false,
+      errors:[{ code:"internal_error", message:String(e && e.message || e) }] };
+  }
+}
+
 try{
   if(typeof window !== "undefined" && window)
     window.__plotBranchApplyFromReply = function(replyText, travId, opts){
@@ -4278,6 +4613,10 @@ plotKnowPromptFor: plotKnowPromptFor, extractPlotKnowBlock: extractPlotKnowBlock
 applyPlotKnowReply: applyPlotKnowReply, addPlotKnowledge: addPlotKnowledge,
 runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTickRules: defaultWorldTickRules,
 /* P2-a 时间推进自动触发 */ runBackgroundTick: runBackgroundTick, advanceWorldDay: advanceWorldDay,
+/* P2-c 势力/关系固定点推理 */
+deriveWorldRelations: deriveWorldRelations,
+relationAllied: relationAllied, relationEnemy: relationEnemy,
+informedOf: informedOf, spreadInformed: spreadInformed,
 travForPlotrun: travForPlotrun,
 /* P1-j 规则行动校验桥 */
 plotActPromptFor: plotActPromptFor, extractPlotActBlock: extractPlotActBlock,

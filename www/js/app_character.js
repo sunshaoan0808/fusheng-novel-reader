@@ -7014,6 +7014,21 @@ function _plWorldStatusName(st){
   var names = { canon: "原著照常", at_risk: "生变风险", invalidated: "已失效", replaced: "已替代", original: "原创" };
   return names[st] || String(st || "");
 }
+function _plWorldRelActorName(st, id){
+  try{
+    var a = (st && st.actors) ? st.actors[id] : null;
+    if(a && a.name) return String(a.name);
+  }catch(e){}
+  return String(id == null ? "" : id);
+}
+function _plWorldRelFactText(st, actorId, factId){
+  try{
+    var a = (st && st.actors) ? st.actors[actorId] : null;
+    var f = (a && a.knowledge) ? a.knowledge[factId] : null;
+    if(f && f.text) return String(f.text);
+  }catch(e){}
+  return String(factId == null ? "" : factId);
+}
 function _plWorldTickReviewHTML(trav){
   try{
     var wt = (typeof RP_WORLDTICK !== "undefined") ? RP_WORLDTICK : null;
@@ -7073,6 +7088,77 @@ function _plWorldTickReviewHTML(trav){
       } else {
         html += '<div class="meta">人物知识账为空（尚无人物获得新信息）。</div>';
       }
+      /* P2-c：势力/关系摘要（推断视图；只读展示最近各 5 条，全部文本 esc，无内联事件） */
+      try{
+        var relState = st;
+        try{
+          if(wt && typeof wt.deriveRelations === "function"){
+            var relRes = wt.deriveRelations(st, {});
+            if(relRes && relRes.ok && relRes.state) relState = relRes.state;
+          }
+        }catch(e2){ relState = st; }
+        var rels = (relState && relState.relations) || {};
+        var relAllied = Array.isArray(rels.allied) ? rels.allied : [];
+        var relEnemy = Array.isArray(rels.enemy) ? rels.enemy : [];
+        var relInformed = Array.isArray(rels.informed) ? rels.informed : [];
+        function _relPairRows(list){
+          var rows = [], seenP = Object.create(null);
+          for(var ri = 0; ri < list.length && rows.length < 5; ri++){
+            var rp = list[ri];
+            if(!Array.isArray(rp) || rp.length < 2) continue;
+            var aid1 = String(rp[0] == null ? "" : rp[0]), aid2 = String(rp[1] == null ? "" : rp[1]);
+            if(!aid1 || !aid2) continue;
+            var pk = (aid1 < aid2 ? aid1 + "\u0001" + aid2 : aid2 + "\u0001" + aid1);
+            if(seenP[pk]) continue;
+            seenP[pk] = 1;
+            rows.push(_plWorldRelActorName(relState, aid1) + " ↔ " + _plWorldRelActorName(relState, aid2));
+          }
+          return rows;
+        }
+        function _relInformedRows(list){
+          var rows = [], seenI = Object.create(null);
+          for(var ri = 0; ri < list.length && rows.length < 5; ri++){
+            var rp = list[ri];
+            if(!Array.isArray(rp) || rp.length < 2) continue;
+            var aid = String(rp[0] == null ? "" : rp[0]), fid = String(rp[1] == null ? "" : rp[1]);
+            if(!aid || !fid) continue;
+            var ik = aid + "\u0001" + fid;
+            if(seenI[ik]) continue;
+            seenI[ik] = 1;
+            rows.push(_plWorldRelActorName(relState, aid) + " 知 " + _plWorldRelFactText(relState, aid, fid));
+          }
+          return rows;
+        }
+        var relAlliedRows = _relPairRows(relAllied);
+        var relEnemyRows = _relPairRows(relEnemy);
+        var relInformedRows = _relInformedRows(relInformed);
+        html += '<div class="name" style="margin-top:8px">势力与关系（推断）</div>';
+        if(!relAlliedRows.length && !relEnemyRows.length){
+          html += '<div class="hint pl-world-rel-empty">暂无同盟/敌对关系</div>';
+        } else {
+          html += '<div class="kvline pl-world-rel-allied"><span class="kv">同盟</span> ';
+          if(relAlliedRows.length){
+            for(var rai = 0; rai < relAlliedRows.length; rai++){
+              html += '<span class="dim">' + esc(relAlliedRows[rai]) + '</span>' + (rai < relAlliedRows.length - 1 ? ' ' : '');
+            }
+          } else html += '<span class="dim">暂无同盟关系</span>';
+          html += '</div>';
+          html += '<div class="kvline pl-world-rel-enemy"><span class="kv">敌对</span> ';
+          if(relEnemyRows.length){
+            for(var rei = 0; rei < relEnemyRows.length; rei++){
+              html += '<span class="dim">' + esc(relEnemyRows[rei]) + '</span>' + (rei < relEnemyRows.length - 1 ? ' ' : '');
+            }
+          } else html += '<span class="dim">暂无敌对关系</span>';
+          html += '</div>';
+        }
+        html += '<div class="kvline pl-world-rel-informed"><span class="kv">知情</span> ';
+        if(relInformedRows.length){
+          for(var rii = 0; rii < relInformedRows.length; rii++){
+            html += '<span class="dim">' + esc(relInformedRows[rii]) + '</span>' + (rii < relInformedRows.length - 1 ? ' ' : '');
+          }
+        } else html += '<span class="dim">暂无知情关系</span>';
+        html += '</div>';
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
       /* P1-o：行动校验记录（模型/judge/兜底/手动统一来源，最近 10 条；安全 DOM/esc） */
       try{
         var prState = (typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && trav && trav.plotrunId)
