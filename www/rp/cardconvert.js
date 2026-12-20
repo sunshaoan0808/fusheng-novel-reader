@@ -13,12 +13,19 @@ function makeReport(){
   return {version: VERSION, status: "converted", entries: [],
     counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}};
 }
-function addEntry(report, status, path, source, reason, rule, output){
+function addEntry(report, status, path, source, reason, rule, output, extra){
   if(!report || STATUSES.indexOf(status) < 0) return;
   var e = {status: status, path: String(path == null ? "" : path),
     source: String(source == null ? "" : source), reason: String(reason == null ? "" : reason)};
   if(rule) e.rule = String(rule);
   if(output !== undefined) e.output = output;
+  if(extra && typeof extra === "object"){
+    var keys = Object.keys(extra);
+    for(var i = 0; i < keys.length; i++){
+      if(keys[i] === "status" || keys[i] === "path" || keys[i] === "source" || keys[i] === "reason") continue;
+      e[keys[i]] = extra[keys[i]];
+    }
+  }
   report.entries.push(e);
 }
 function finalizeReport(report){
@@ -344,7 +351,76 @@ function convertOpenings(input){
   }
   return {items: items, report: finalizeReport(report), value: {container: "object", total: items.length}};
 }
-function convertMacros(input){ return {items: [], report: finalizeReport(makeReport()), value: input == null ? "" : String(input)}; }
+/* ================= 4. 宏 ================= */
+/* 只识别, 不改写 (改写交给 RP_PROMPT.subMacros / RP_PRESET.evalMacros 运行时)。
+ * 已知宏给出浮生替换位, 未知宏原样保留并进 manual 报告, 绝不落进 WebView 执行。 */
+var MACRO_KNOWN = {
+  char: {replacement: "charName"},
+  user: {replacement: "userName"},
+  time: {replacement: "time"},
+  date: {replacement: "date"},
+  weekday: {replacement: "weekday"},
+  newline: {replacement: "\n"},
+  trim: {replacement: ""},
+  trimtokens: {replacement: ""},
+  lastusermessage: {replacement: "lastUserMessage"},
+  pick: {action: "randomPick"},
+  random: {action: "randomPick"},
+  setvar: {action: "var"},
+  getvar: {action: "var"},
+  addvar: {action: "var"},
+  incvar: {action: "var"},
+  decvar: {action: "var"},
+  setglobalvar: {action: "globalvar"},
+  getglobalvar: {action: "globalvar"}
+};
+function convertMacros(input){
+  var report = makeReport();
+  var items = [];
+  if(typeof input !== "string"){
+    if(input !== undefined && input !== null){
+      addEntry(report, "rejected", "input", "card", "宏输入不是文本", "invalid_macro_input");
+    }
+    return {items: items, report: finalizeReport(report), text: "", value: input === undefined ? null : input};
+  }
+  var text = input;
+  var re = /\{\{([\s\S]*?)\}\}/g, m, idx = 0;
+  while((m = re.exec(text)) !== null){
+    var inner = m[1];
+    /* ST 宏参数分隔符 "::" 是规范写法, 但 "{{random:a,b}}" 单冒号写法也广泛存在,
+     * 两者都认: 有 "::" 按 "::" 切, 否则按首个 ":" 切。 */
+    var sep = String(inner).indexOf("::") >= 0 ? "::" : ":";
+    var parts = String(inner).split(sep);
+    var name = trimStr(parts[0]).toLowerCase();
+    var args = parts.slice(1).map(function(a){ return trimStr(a); });
+    var path = "macros[" + idx + "]";
+    var raw = m[0];
+    if(!name || name.indexOf("//") === 0){
+      items.push({index: idx, name: name, args: args, raw: raw, status: "stripped", action: "comment"});
+      addEntry(report, "stripped", path, "card", "注释宏已剥离", "macro_comment",
+        null, {raw: raw});
+      idx++;
+      continue;
+    }
+    var known = MACRO_KNOWN[name];
+    if(!known){
+      items.push({index: idx, name: name, args: args, raw: raw, status: "manual", action: "unknown"});
+      addEntry(report, "manual", path, "card",
+        "未知宏：保留字面文本，不执行", "unknown_macro", null, {raw: raw});
+      idx++;
+      continue;
+    }
+    var item = {index: idx, name: name, args: args, raw: raw, status: "converted"};
+    if(known.replacement !== undefined) item.replacement = known.replacement;
+    if(known.action) item.action = known.action;
+    items.push(item);
+    addEntry(report, "converted", path, "card",
+      known.action ? "宏已识别为受控动作" : "宏已映射到浮生替换位",
+      known.action ? "macro_action_mapped" : "macro_mapped", null, {raw: raw});
+    idx++;
+  }
+  return {items: items, report: finalizeReport(report), text: text, value: items.length};
+}
 function convertQuickReplies(input){ return {items: [], report: finalizeReport(makeReport()), value: input || []}; }
 function convert(card){
   var out = emptyResult();
