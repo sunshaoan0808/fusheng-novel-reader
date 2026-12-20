@@ -614,12 +614,30 @@ const key = `nd_chat_${d.runId}_${d.name||""}`;
 const h = getHistSafe(key);
 const m = h.find(x=>x && String(x.mid||x.id||"") === String(d.mid||""));
 if(!m) return;
+const currentRevision = (typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.revisionIdOf)
+  ? RP_SCENEIMG.revisionIdOf(m) : String(m.revisionId || "");
+if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
 const put = (stored)=>{
+if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
 m.cgImg = stored; if(d.cgId) m.cgId = d.cgId;
+m.cgBinding = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
+  kind: "cg", viewContext: d.viewContext || {}};
+m.cgImgStatus = "valid";
 try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
+/* 另存绑定元数据，图鉴可以解释图片来自哪条回复/取景窗口。 */
+try{
+  const metaKey = "nd_cg_art_meta_v1";
+  const rawMeta = localStorage.getItem(metaKey);
+  const meta = (rawMeta && JSON.parse(rawMeta)) || {};
+  meta[d.cgId] = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
+    viewContext: d.viewContext || {}};
+  const metaKeys = Object.keys(meta);
+  while(metaKeys.length > 30) delete meta[metaKeys.shift()];
+  localStorage.setItem(metaKey, JSON.stringify(meta));
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
  * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。
  * 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值抛错或被 JSON.stringify 丢弃。 */
@@ -1088,9 +1106,14 @@ const isHit = !!__hitSet && __hitSet.has(idx);
 const isCur = isHit && SEARCH.hits[SEARCH.cur]===idx;
 const oocTag = _st.oocTag;
 const sceneCard = _st.sceneCard;
-const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx}) : "";
-/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后 */
-const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
+/* 兼容旧渲染契约：sceneCardHTML(sceneCard, {idx: idx}) */
+const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx, message: m, history: h}) : "";
+/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后。
+ * 修订失效或绑定到旧回复版本的图不再沿用。 */
+const cgBindingCurrent = !m.cgBinding || m.cgBinding.status !== "valid" || !m.cgBinding.boundRevisionId
+  || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf
+  || String(m.cgBinding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(m));
+const cgSafe = (m.role==="assistant" && cgBindingCurrent && m.cgImgStatus !== "invalid" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;

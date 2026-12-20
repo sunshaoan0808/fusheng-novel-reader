@@ -1442,8 +1442,10 @@ function cardOrEmpty(runId, name){
 }
 
 function newMsg(role, content){
-  return {mid: nextMsgId(), role: role, content: content, ts: Date.now(),
-          candidates: role === "assistant" ? [content] : undefined, ci: 0};
+  var m = {mid: nextMsgId(), role: role, content: content, ts: Date.now(),
+           candidates: role === "assistant" ? [content] : undefined, ci: 0};
+  try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.ensureRevisionId) RP_SCENEIMG.ensureRevisionId(m); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return m;
 }
 
 /* 报错文案按状态码分工(2026-11-23): 此前所有错误只有一句「检查地址/Key/模型/网络」,
@@ -2148,18 +2150,23 @@ async function send(runId, name, text, opts){
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var __cgKey = String(runId || "") + "|" + String(name || "");
+        var __cgView = (typeof RP_SCENEIMG.framingContext === "function")
+          ? RP_SCENEIMG.framingContext(cgScene, {appearance: cgApp, excerpt: reply, history: h, historyIndex: h.length - 1}) : null;
+        var __cgBoundRevisionId = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(am) : "";
         var __cgPrev = __cgAbortByChat[__cgKey];
         if(__cgPrev){ try{ __cgPrev.abort(); }catch(e){} }
         var __cgAc = (typeof AbortController === "function") ? new AbortController() : null;
         if(__cgAc) __cgAbortByChat[__cgKey] = __cgAc;
         RP_SCENEIMG.autoCgImage({cfg: cfg, scene: cgScene, appearance: cgApp,
-          excerpt: reply, chatKey: __cgKey,
+          excerpt: reply, history: h, historyIndex: h.length - 1, viewContext: __cgView,
+          boundRevisionId: __cgBoundRevisionId, chatKey: __cgKey,
           signal: __cgAc ? __cgAc.signal : undefined,
           timeoutMs: 45000}).then(function(img){
           if(!img) return;
           try{
             window.dispatchEvent(new CustomEvent("rp-cgimg", {detail: {
-              runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId}}));
+              runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId,
+              boundRevisionId: __cgBoundRevisionId, viewContext: __cgView}}));
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
         .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });

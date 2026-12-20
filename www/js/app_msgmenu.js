@@ -143,6 +143,7 @@ const m = h[idx]; if(!m) return;
 achvUnlock("edit_1");
 if(m.role !== "user"){
 revertMessageFavor(m);
+try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(m, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 // AI 消息: 只改文本, 不触发重生成; 保留 swipe 变体数组/评分
 m.content = nv;
 m.candidates = Array.isArray(m.candidates) ? m.candidates : [nv];
@@ -167,6 +168,7 @@ renderChat(false, {noAnim:true});
 rpToast("生成失败，已恢复编辑前的聊天记录");
 };
 const um = h[idx];
+try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.reviseMessage) RP_SCENEIMG.reviseMessage(um, "message-edited"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 saveHist(k, h.slice(0, idx));
 try{ if(typeof syncVarReplayForChat === "function") syncVarReplayForChat(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 // 保留原消息的旁白/代发言身份

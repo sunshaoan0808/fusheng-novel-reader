@@ -1004,6 +1004,11 @@ try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
 if(!Array.isArray(h) || !h[idx]){ rpToast("消息已变化，请重新选择要回溯的位置"); return; }
 const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
+/* 回溯会改变当前回复链：被保留的锚点之后不再代表当前场景，旧图统一标失效。 */
+try{
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.invalidateMessageImages)
+    tail.forEach(function(x){ RP_SCENEIMG.invalidateMessageImages(x, "rewound"); });
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const ss = getSaves();
 /* 跨测试兼容: 外部 harness 按名单抽取函数,未必带 nextSaveId(如
  * test_singlechat_rewind_state.js 的清单);缺函数时内联同口径递增防碰撞。 */
