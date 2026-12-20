@@ -319,8 +319,8 @@ t("index 加载 rp/plotbranch.js 且位于 rp/plotrun.js 之后",
 t("index 无远程脚本且未混入测试脚本",
   !/<script[^>]+src=["']\s*https?:/i.test(index)
   && !scripts.some(s => /test_|plotbranch_wire/.test(s)));
-t("静态脚本数门禁同步 207（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
-  scripts.length === 207, "当前 " + scripts.length);
+t("静态脚本数门禁同步 209（基线 202 + rp/plotbranch.js + rp/worldtick.js）",
+  scripts.length === 209, "当前 " + scripts.length);
 
 console.log("plotbranch: " + pass + " pass, " + fail + " fail");
 if (fail) process.exit(1);

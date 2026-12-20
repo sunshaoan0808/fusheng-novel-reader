@@ -1408,6 +1408,17 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 对话分区（RP_ZONES）：默认开启；把 [推演]/[思考] 契约作为独立 system 段压尾注入。
+   * 模块缺失/关闭时为空串，旧 prompt 零变化。 */
+  var __zonesText = "";
+  try{
+    var __ZN = (typeof RP_ZONES !== "undefined" && RP_ZONES) ? RP_ZONES :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_ZONES) || null);
+    if(__ZN && typeof __ZN.buildPrompt === "function"){
+      var __znPrompt = String(__ZN.buildPrompt() || "").trim();
+      if(__znPrompt) __zonesText = __znPrompt;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 点 · 每日日程（RP_POINTS）：按当前 chat scope 读取；无内容时为空串、不产生段，
    * 不改变旧 prompt 的任何字节。有内容时由 promptInjection 生成摘要压尾注入。 */
   var __pointsText = "";
@@ -2049,6 +2060,12 @@ function buildMessages(card, ctx, budget){
     __pcommentsAppended = true;
     try{ segTokens.pcomments = estTokens(__pcommentsText); }catch(e){}
   }
+  var __zonesAppended = false;
+  if(__zonesText){
+    messages.push({role: "system", content: __zonesText});
+    __zonesAppended = true;
+    try{ segTokens.zones = estTokens(__zonesText); }catch(e){}
+  }
   var __adultAppended = false;
   if(__adultText){
     messages.push({role: "system", content: __adultText});
@@ -2074,6 +2091,7 @@ function buildMessages(card, ctx, budget){
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
+      (__zonesAppended ? "\n\n" + __zonesText : "") +
       (__adultAppended ? "\n\n" + __adultText : "") +
       (__pointsAppended ? "\n\n" + __pointsText : ""),
   };

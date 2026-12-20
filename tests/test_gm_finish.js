@@ -165,7 +165,7 @@ t("样式补充池事件列表与暗线编辑表单样式",
   && css.includes(".dark-edit[hidden]"));
 
 /* ---------- 5. 脚本数不变、事件/暗线模块仍在 index ---------- */
-t("index 静态脚本数保持 207（+rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scripts.length === 207, "当前 " + scripts.length);
+t("index 静态脚本数保持 209（+rp/imglook.js +rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scripts.length === 209, "当前 " + scripts.length);
 t("index 仍加载 rp/events.js 与 rp/darklines.js，且无测试脚本混入",
   scripts.includes("rp/events.js")
   && scripts.includes("rp/darklines.js")

@@ -1048,6 +1048,14 @@ let body = _st.body;
 let __vbBlocks = [];
 try{ const __vb = varBlockPrepare(body, m.role); body = __vb.text; __vbBlocks = __vb.blocks || []; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 对话分区（RP_ZONES）：助手消息里的 [推演]/[思考] 从正文剥离为折叠块。 */
+let __zonesHTML = "";
+try{
+  if(m.role==="assistant" && typeof RP_ZONES!=="undefined" && RP_ZONES && typeof RP_ZONES.applyDisplay==="function"){
+    const __z = RP_ZONES.applyDisplay(body);
+    if(__z && __z.zones && __z.zones.length){ body = __z.text; __zonesHTML = __z.html || ""; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本 + 当前聊天绑定角色卡的局部正则;
  * 命中块以 @@STREGn@@ 占位, md 后回填 HTML。切卡/离开聊天由 RP_CARD_REGEX 实时解析, 不缓存。 */
 let __stDisp = null;
@@ -1089,7 +1097,7 @@ const _mdh = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/
   .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "");
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
-const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML + studyEntryHTML;
+const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
 const needFold = _st.body.length > 600;
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
