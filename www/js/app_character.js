@@ -5399,6 +5399,10 @@ window.openCardArchive = (runId, nm)=>{
   h += memorySlotsPanelHTML();
   /* 1h-6. 2026-12-20 图像包/角色定妆：永不复用编号 + 固定外观一致性 */
   h += imagePackPanelHTML();
+  /* 1h-7. 2026-12-20 本地提示词组件库：按聊天勾选，拼到 prompt；未选零变化 */
+  h += componentsPanelHTML();
+  /* 1h-8. 2026-12-20 舞台存档 schema：记忆槽/定妆/组件选择导出导入 */
+  h += stageStatePanelHTML();
 
   /* 1i. 2026-12-18 事件线 · 线：粘贴 <line_widget> 解析/推进/固定/淡出，不调用 LLM */
   let linesInit = null;
@@ -5621,6 +5625,8 @@ window.openCardArchive = (runId, nm)=>{
   pointsPanelBind(runId, nm, card);
   memorySlotsPanelBind(runId, nm);
   imagePackPanelBind(runId, nm);
+  componentsPanelBind(runId, nm);
+  stageStatePanelBind(runId, nm);
   linesPanelBind(runId, nm, card);
   spacePanelBind(runId, nm, card);
   theaterPanelBind(runId, nm, card);
@@ -7818,4 +7824,121 @@ function imagePackPanelBind(runId, nm){
       if(typeof rpToast === "function") rpToast("角色定妆已保存");
     }catch(e){ if(msg) msg.textContent = "保存失败：" + (e && e.message || e); }
   });
+}
+
+/* ---------- 本地提示词组件库（RP_COMPONENTS）档案页面板 ---------- */
+function componentsPanelHTML(){
+  return `<h2 class="sec">🧩 提示词组件</h2><div class="card" id="componentsPanel">`
+    + `<div class="meta" id="pcMeta">按当前角色/聊天勾选；未勾选不注入 prompt</div>`
+    + `<div id="pcList"></div>`
+    + `<div class="field" style="margin-top:8px"><label for="pcTitle">新组件标题（可选）</label><input type="text" id="pcTitle" placeholder="例如：克制的古风"></div>`
+    + `<div class="field"><label for="pcCat">分类</label><select id="pcCat"><option value="前置">前置</option><option value="后置">后置</option><option value="文风">文风</option><option value="格式">格式</option><option value="分区">分区</option><option value="其他">其他</option></select></div>`
+    + `<div class="field"><label for="pcText">组件正文</label><textarea id="pcText" rows="3" placeholder="只写规则/文风/格式要求，不写剧情正文"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="pcAdd" type="button">添加组件</button></div>`
+    + `<div class="hint" id="pcMsg">全部本地保存；按 scope 勾选，不会自动加入其它聊天。</div></div>`;
+}
+function componentsPanelBind(runId, nm){
+  if(typeof RP_COMPONENTS === "undefined"){
+    const m0 = document.getElementById("pcMeta"); if(m0) m0.textContent = "提示词组件模块未加载";
+    return;
+  }
+  const scope = RP_COMPONENTS.scopeKey(runId, nm);
+  const listEl = document.getElementById("pcList");
+  const msgEl = document.getElementById("pcMsg");
+  const render = ()=>{
+    if(!listEl) return;
+    listEl.textContent = "";
+    let items = [], sel = [];
+    try{ items = RP_COMPONENTS.loadLib(); sel = RP_COMPONENTS.getSelection(scope); }catch(e){}
+    items.forEach(it=>{
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;gap:8px;align-items:flex-start;padding:5px 0;font-size:calc(13px * var(--fs))";
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = sel.indexOf(it.id) >= 0; cb.dataset.itemId = it.id;
+      const txt = document.createElement("span");
+      txt.textContent = "[" + it.category + "] " + it.title + " — " + it.text.slice(0, 80) + (it.text.length > 80 ? "…" : "");
+      row.appendChild(cb); row.appendChild(txt);
+      if(!it.builtin){
+        const del = document.createElement("button");
+        del.type = "button"; del.textContent = "删"; del.className = "btn ghost";
+        del.style.cssText = "margin-left:auto;padding:2px 6px;font-size:11px";
+        del.addEventListener("click", (e)=>{ e.preventDefault(); RP_COMPONENTS.removeItem(it.id); const next = RP_COMPONENTS.getSelection(scope).filter(x=>x!==it.id); RP_COMPONENTS.setSelection(scope,next); render(); });
+        row.appendChild(del);
+      }
+      cb.addEventListener("change", ()=>{
+        let cur = RP_COMPONENTS.getSelection(scope);
+        if(cb.checked){ if(cur.indexOf(it.id) < 0) cur.push(it.id); }
+        else cur = cur.filter(x => x !== it.id);
+        RP_COMPONENTS.setSelection(scope, cur);
+        if(msgEl) msgEl.textContent = "已更新选择；空选择不会产生 prompt 段。";
+      });
+      listEl.appendChild(row);
+    });
+    if(!items.length) listEl.textContent = "暂无组件";
+  };
+  render();
+  const add = document.getElementById("pcAdd");
+  if(add && !add.dataset.bound){
+    add.dataset.bound = "1";
+    add.addEventListener("click", ()=>{
+      const title = (document.getElementById("pcTitle") || {}).value || "";
+      const category = (document.getElementById("pcCat") || {}).value || "其他";
+      const text = (document.getElementById("pcText") || {}).value || "";
+      if(!title.trim() || !text.trim()){ if(msgEl) msgEl.textContent = "标题和正文都要填。"; return; }
+      const n = RP_COMPONENTS.addItem({ title: title, category: category, text: text });
+      if(n){ if(msgEl) msgEl.textContent = "已添加：" + n.title; const t = document.getElementById("pcTitle"); if(t) t.value = ""; const tx = document.getElementById("pcText"); if(tx) tx.value = ""; render(); }
+    });
+  }
+}
+
+/* ---------- 舞台存档 schema（RP_STAGE_STATE）档案页面板 ---------- */
+function stageStatePanelHTML(){
+  return `<h2 class="sec">🗂 舞台存档</h2><div class="card" id="stageStatePanel">`
+    + `<div class="meta" id="ssMeta">带版本的可校验状态 JSON：记忆槽 / 定妆 / 组件选择</div>`
+    + `<div class="field"><label for="ssText">状态 JSON</label><textarea id="ssText" rows="6" placeholder="点「导出」生成，或粘贴后导入"></textarea></div>`
+    + `<div class="btnrow" style="margin-top:8px"><button class="btn" id="ssExport" type="button">导出本地状态</button><button class="btn ghost" id="ssImport" type="button">导入本地状态</button></div>`
+    + `<div class="hint" id="ssMsg">只导入白名单字段；不执行远程内容，不替代备份 zip。导入后覆盖当前 scope 的记忆槽/定妆/组件选择。</div></div>`;
+}
+function stageStatePanelBind(runId, nm){
+  if(typeof RP_STAGE_STATE === "undefined"){
+    const m0 = document.getElementById("ssMeta"); if(m0) m0.textContent = "舞台存档模块未加载";
+    return;
+  }
+  const msg = document.getElementById("ssMsg");
+  const ta = document.getElementById("ssText");
+  const scopeMs = (typeof RP_MEMORYSLOTS !== "undefined") ? RP_MEMORYSLOTS.scopeKey(runId, nm) : "";
+  const designKey = (typeof RP_IMAGEPACK !== "undefined") ? RP_IMAGEPACK.designKey(runId, nm) : "";
+  const scopeCp = (typeof RP_COMPONENTS !== "undefined") ? RP_COMPONENTS.scopeKey(runId, nm) : "";
+  const ex = document.getElementById("ssExport");
+  if(ex && !ex.dataset.bound){
+    ex.dataset.bound = "1";
+    ex.addEventListener("click", ()=>{
+      try{
+        const payload = { runId: runId, name: nm,
+          memorySlots: (typeof RP_MEMORYSLOTS !== "undefined") ? RP_MEMORYSLOTS.load(scopeMs) : {},
+          characterDesign: (typeof RP_IMAGEPACK !== "undefined") ? RP_IMAGEPACK.getDesign(designKey) : {},
+          components: (typeof RP_COMPONENTS !== "undefined") ? RP_COMPONENTS.getSelection(scopeCp) : [] };
+        const st = RP_STAGE_STATE.build(payload);
+        if(ta) ta.value = RP_STAGE_STATE.serialize(st);
+        const sum = RP_STAGE_STATE.summary(st);
+        if(msg) msg.textContent = "已导出：" + st.runId + " / " + st.name + "；记忆槽 " + sum.memoryFilled + " 项，组件 " + sum.components + " 个";
+      }catch(e){ if(msg) msg.textContent = "导出失败：" + (e && e.message || e); }
+    });
+  }
+  const im = document.getElementById("ssImport");
+  if(im && !im.dataset.bound){
+    im.dataset.bound = "1";
+    im.addEventListener("click", ()=>{
+      try{
+        const r = RP_STAGE_STATE.parse((ta && ta.value) || "");
+        if(!r.ok){ if(msg) msg.textContent = "导入失败：" + r.error; return; }
+        const st = r.state;
+        if(typeof RP_MEMORYSLOTS !== "undefined") RP_MEMORYSLOTS.save(scopeMs, st.memorySlots || {});
+        if(typeof RP_IMAGEPACK !== "undefined") RP_IMAGEPACK.setDesign(designKey, st.characterDesign || {});
+        if(typeof RP_COMPONENTS !== "undefined") RP_COMPONENTS.setSelection(scopeCp, st.components || []);
+        if(msg) msg.textContent = "已导入当前 scope 的记忆槽/定妆/组件选择。";
+        if(typeof rpToast === "function") rpToast("舞台存档已导入");
+      }catch(e){ if(msg) msg.textContent = "导入失败：" + (e && e.message || e); }
+    });
+  }
 }

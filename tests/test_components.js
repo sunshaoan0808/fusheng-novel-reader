@@ -1,0 +1,27 @@
+/* RP_COMPONENTS 回归：本地组件库/分类/按 scope 勾选/prompt 拼接/删除保护/零变化。 */
+"use strict";
+const path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+globalThis.localStorage = (()=>{ let m={}; return {getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>delete m[k],clear:()=>{m={}}}; })();
+localStorage.clear();
+const C = require(path.join(__dirname, "..", "www", "rp", "components.js"));
+const lib0 = C.loadLib();
+t("内置组件", lib0.length === 4 && lib0.some(x => x.id === "bi_narration"));
+const sc = C.scopeKey("honglou", "林黛玉");
+t("scope 键", sc.startsWith("nd_rp_components_sel_v1::") && C.scopeFromPointsKey("nd_rp_points_v1::honglou::林黛玉") === sc);
+t("默认未选无 prompt", C.getSelection(sc).length === 0 && C.promptTextFor(sc) === "");
+const added = C.addItem({ title: "古风白话", category: "文风", text: "用白话语感，少用现代词。" });
+t("添加自定义组件", !!added && C.loadLib().length === 5);
+C.setSelection(sc, ["bi_narration", added.id]);
+const txt = C.promptTextFor(sc);
+t("prompt 拼接选中", txt.includes("【格式】") && txt.includes("正文纯叙事") && txt.includes("【文风】") && txt.includes("古风白话"));
+t("未选组件不出现", !txt.includes("少总结多呈现"));
+C.setSelection(sc, [added.id]);
+t("切换选择后旧组件消失", !C.promptTextFor(sc).includes("正文纯叙事") && C.promptTextFor(sc).includes("古风白话"));
+t("删除内置保护", (()=>{ C.removeItem("bi_narration"); return C.loadLib().some(x => x.id === "bi_narration"); })());
+t("删除自定义生效", (()=>{ C.removeItem(added.id); return C.loadLib().length === 4; })());
+t("空/坏选择安全", (()=>{ localStorage.setItem(sc, "{bad"); return C.getSelection(sc).length === 0; })());
+t("无正文不添加", C.addItem({title:"x", text:""}) === null);
+console.log(`components: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);

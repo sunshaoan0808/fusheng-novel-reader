@@ -27,8 +27,8 @@ const scriptSrcs = [...index.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m =
 const appScripts = scriptSrcs.filter(s => /^js\/app_[a-z_]+\.js$/.test(s));
 
 /* ================= 1. index.html 顺序与数量 ================= */
-/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 212。 */
-t("index 静态脚本恰为 212（+rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scriptSrcs.length === 212, "当前 " + scriptSrcs.length);
+/* 2026-12-19 新增 +rp/points.js（点 · 每日日程）后静态脚本数同步为 200；新增 +rp/theater_light.js +js/app_theater_light.js 后同步为 203；新增 +rp/worldtick.js 后同步为 214。 */
+t("index 静态脚本恰为 214（+rp/bgm.js +js/app_bgm.js +rp/bgm_auto.js +rp/theater_face.js +js/app_theater_face.js +rp/pcomments.js +js/app_pcomments.js +rp/points.js +rp/theater_light.js +js/app_theater_light.js +rp/worldtick.js）", scriptSrcs.length === 214, "当前 " + scriptSrcs.length);
 t("index 含 rp/bgm.js", scriptSrcs.includes("rp/bgm.js"));
 t("index 含 js/app_bgm.js", scriptSrcs.includes("js/app_bgm.js"));
 t("index 无远程脚本 URL", scriptSrcs.every(s => !/^(?:https?:)?\/\//i.test(s)));
@@ -43,9 +43,9 @@ t("js/app_bgm.js 为 app 分段 32（后接 js/app_theater_face.js 分段 33、j
 t("js/app_bgm.js 保持 app 分段 32 连续编号（总分段 35）", appScripts.length === 35 && appScripts.indexOf("js/app_bgm.js") === 31 && appScripts.indexOf("js/app_theater_face.js") === 32 && appScripts.indexOf("js/app_pcomments.js") === 33 && appScripts.indexOf("js/app_theater_light.js") === 34);
 
 /* ================= 2. 脚本数门禁同步 ================= */
-t("test_p1_media 上限 212 且注明新增双文件", p1.includes("<= 212") && p1.includes("+rp/bgm.js") && p1.includes("+js/app_bgm.js") && p1.includes("+rp/bgm_auto.js"));
-t("test_pf6_lazy_groups 上限 212 且注明新增双文件", pf6.includes("<= 212") && pf6.includes("+rp/bgm.js") && pf6.includes("+js/app_bgm.js") && pf6.includes("+rp/bgm_auto.js"));
-t("test_calendar_wire 上限 212 且注明新增双文件", cal.includes("<= 212") && cal.includes("+rp/bgm.js") && cal.includes("+js/app_bgm.js") && cal.includes("+rp/bgm_auto.js"));
+t("test_p1_media 上限 214 且注明新增双文件", p1.includes("<= 214") && p1.includes("+rp/bgm.js") && p1.includes("+js/app_bgm.js") && p1.includes("+rp/bgm_auto.js"));
+t("test_pf6_lazy_groups 上限 214 且注明新增双文件", pf6.includes("<= 214") && pf6.includes("+rp/bgm.js") && pf6.includes("+js/app_bgm.js") && pf6.includes("+rp/bgm_auto.js"));
+t("test_calendar_wire 上限 214 且注明新增双文件", cal.includes("<= 214") && cal.includes("+rp/bgm.js") && cal.includes("+js/app_bgm.js") && cal.includes("+rp/bgm_auto.js"));
 t("test_p1_media 保留旧 +rp 列表断言串", p1.includes("+rp/lines.js") && p1.includes("+rp/imglook.js") && p1.includes("+rp/events.js"));
 t("test_pf6_lazy_groups 保留旧 +rp 列表断言串", pf6.includes("+rp/imglook.js") && pf6.includes("+rp/events.js") && pf6.includes("+rp/darklines.js"));
 t("test_calendar_wire 保留旧 +rp 列表断言串", cal.includes("+rp/imglook.js") && cal.includes("+rp/events.js") && cal.includes("+rp/darklines.js"));

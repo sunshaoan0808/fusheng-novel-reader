@@ -39,11 +39,11 @@ t("index 加载 js/app_theater_face.js 且紧跟 js/app_bgm.js、后接 js/app_p
   && scripts.indexOf("js/app_pcomments.js") === scripts.indexOf("js/app_theater_face.js") + 1
   && scripts.indexOf("js/app_theater_light.js") === scripts.indexOf("js/app_pcomments.js") + 1
   && scripts.indexOf("app.js") === scripts.indexOf("js/app_theater_light.js") + 1);
-t("index 静态脚本数为 212（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js）", scripts.length === 212, "当前 " + scripts.length);
+t("index 静态脚本数为 214（基线 193 + 2，另 +rp/points.js + 2，再 +rp/worldtick.js）", scripts.length === 214, "当前 " + scripts.length);
 t("index 不引入远程脚本", !/<script[^>]+src=["']\s*https?:/i.test(index));
-t("脚本数门禁同步 212 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
-  p1.includes("<= 212") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
-  && pf6.includes("<= 212") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
+t("脚本数门禁同步 214 且 p1/pf6 注明 +rp/theater_face.js +js/app_theater_face.js / +rp/points.js",
+  p1.includes("<= 214") && p1.includes("+rp/theater_face.js") && p1.includes("+js/app_theater_face.js") && p1.includes("+rp/points.js")
+  && pf6.includes("<= 214") && pf6.includes("+rp/theater_face.js") && pf6.includes("+js/app_theater_face.js") && pf6.includes("+rp/points.js"));
 t("app 分段 33 + INDEX.md 记录 app_theater_face.js",
   /^\/\* 浮生 · app 分段 33：/.test(appFace)
   && /分段 33/.test(indexMd) && indexMd.includes("js/app_theater_face.js"));

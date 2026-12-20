@@ -1458,6 +1458,20 @@ function buildMessages(card, ctx, budget){
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  /* 提示词组件库（RP_COMPONENTS）：按当前聊天 scope 勾选的本地组件拼接；未选时零变化。 */
+  var __componentsText = "";
+  try{
+    var __CP = (typeof RP_COMPONENTS !== "undefined" && RP_COMPONENTS) ? RP_COMPONENTS :
+      ((typeof globalThis !== "undefined" && globalThis && globalThis.RP_COMPONENTS) || null);
+    if(__CP && typeof __CP.promptTextFor === "function" && typeof __CP.scopeFromPointsKey === "function"){
+      var __cpsk = _pointsScopeFor(card, ctx);
+      if(__cpsk){
+        var __cscope = __CP.scopeFromPointsKey(__cpsk);
+        var __cpt = String(__CP.promptTextFor(__cscope) || "").trim();
+        if(__cpt) __componentsText = "【本地提示词组件（按当前角色/聊天勾选）】\n" + __cpt;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 成人票（RP_ADULT）：默认关闭；开启后按当前聊天轮次确定性取票，压尾注入规则/票型。
    * 关闭/模块缺失时为空串，旧 prompt 零变化。 */
   var __adultText = "";
@@ -2089,6 +2103,12 @@ function buildMessages(card, ctx, budget){
     __memorySlotsAppended = true;
     try{ segTokens.memory_slots = estTokens(__memorySlotsText); }catch(e){}
   }
+  var __componentsAppended = false;
+  if(__componentsText){
+    messages.push({role: "system", content: __componentsText});
+    __componentsAppended = true;
+    try{ segTokens.components = estTokens(__componentsText); }catch(e){}
+  }
   var __zonesAppended = false;
   if(__zonesText){
     messages.push({role: "system", content: __zonesText});
@@ -2121,6 +2141,7 @@ function buildMessages(card, ctx, budget){
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
       (__memorySlotsAppended ? "\n\n" + __memorySlotsText : "") +
+      (__componentsAppended ? "\n\n" + __componentsText : "") +
       (__zonesAppended ? "\n\n" + __zonesText : "") +
       (__adultAppended ? "\n\n" + __adultText : "") +
       (__pointsAppended ? "\n\n" + __pointsText : ""),

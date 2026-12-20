@@ -136,8 +136,8 @@ const FAST_REPLY = "李逵把两把板斧往地上一顿，皱眉道：「这沂
     && chatSrc.indexOf("<plact>") >= 0
     && chatSrc.indexOf("proposePlotAction") >= 0
     && chatSrc.indexOf("applyPlotAction") >= 0);
-  t("index 脚本数仍 212，未改 index.html",
-    (fs.readFileSync(path.join(WWW, "index.html"), "utf8").match(/<script\s+src="/g) || []).length === 212);
+  t("index 脚本数仍 214，未改 index.html",
+    (fs.readFileSync(path.join(WWW, "index.html"), "utf8").match(/<script\s+src="/g) || []).length === 214);
 }
 
 /* ---------- 1. 知识/关键词只到 at_risk；fast 质疑回复不 invalidated ---------- */

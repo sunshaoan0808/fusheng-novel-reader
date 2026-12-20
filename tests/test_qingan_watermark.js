@@ -44,7 +44,7 @@ const t = (n, c)=>{ c ? pass++ : (fail++, console.log("FAIL:", n)); };
 
   /* ---- Q3b: 总量 8000 字截断时水位不得提交到全文末尾 ---- */
   fresh(); prompts.length = 0;
-  const h2 = mkHist(40, "b", "填充".repeat(100)); /* 每条约 212 字，累计超 8000 */
+  const h2 = mkHist(40, "b", "填充".repeat(100)); /* 每条约 214 字，累计超 8000 */
   h2[h2.length - 1].content += "最后伏笔蓝丝线已破解";
   const r2 = await RP_MEM.maybeAnalyze("w", "甲", h2, {}, callChat, "");
   const st2 = RP_MEM.get("w", "甲");
