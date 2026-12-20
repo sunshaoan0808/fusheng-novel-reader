@@ -976,11 +976,9 @@ function _extLoadUrl(rep){
   return rest ? "" : m[1];
 }
 function _extNoteHTML(url){
-  var safe = /^https?:\/\//i.test(String(url || "")) ? String(url) : "";
-  return '<div class="st-ext-note"><div class="st-ext-k">酒馆扩展页面</div>'
-    + '<div class="st-ext-t">这块内容依赖酒馆外部页面脚本，当前版本不执行外部脚本，已跳过该占位。</div>'
-    + (safe ? '<div class="st-ext-u"><a href="' + _fbEsc(safe) + '" target="_blank" rel="noopener noreferrer">' + _fbEsc(safe) + '</a></div>' : '')
-    + '</div>';
+  /* 外链扩展页（$('body').load(...)）按安全策略不执行；不再在聊天里弹「酒馆扩展页面」说明卡，
+   * 直接静默跳过，避免每条回复都顶一块红色提示。 */
+  return "";
 }
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};

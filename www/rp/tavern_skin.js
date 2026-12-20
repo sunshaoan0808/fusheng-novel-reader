@@ -37,7 +37,13 @@ function blockHtml(kind, text){
 }
 /* 把文本中的 fenced HTML（```html ... ``` 或 ``` 后紧跟 <!DOCTYPE html>）替换成占位符。
  * 返回 {text, blocks:[html]}；未命中时原样返回。 */
-function prepare(text){
+function subMacros(t, opts){
+  t = String(t == null ? "" : t);
+  if(!opts) return t;
+  var un = String(opts.userName || "你"), cn = String(opts.charName || "");
+  return t.replace(/\{\{\s*user\s*\}\}/gi, un).replace(/\{\{\s*char\s*\}\}/gi, cn || "角色");
+}
+function prepare(text, opts){
   var s = String(text == null ? "" : text);
   if(s.indexOf("```") < 0) return { text: s, blocks: [] };
   var blocks = [], out = "", last = 0, idx = 0;
@@ -48,7 +54,7 @@ function prepare(text){
     if(!/<(?:!doctype\s+html|html|body|style|div|section)\b/i.test(inner) || inner.length < 60) continue;
     out += s.slice(last, m.index);
     var kind = htmlKind(inner);
-    var txt = stripTags(inner).slice(0, 600);
+    var txt = subMacros(stripTags(inner), opts).slice(0, 600);
     if(!txt) txt = "（卡内页面只有脚本/样式，无静态文本）";
     out += "@@TAVERNSKIN" + idx + "@@";
     blocks.push(blockHtml(kind, txt));
@@ -65,7 +71,7 @@ function prepare(text){
     var inner = om[1] || "";
     if(!/<(?:!doctype\s+html|html|body|style|div|section)\b/i.test(inner) || inner.length < 60) return;
     var kind = htmlKind(inner);
-    var txt = stripTags(inner).slice(0, 600);
+    var txt = subMacros(stripTags(inner), opts).slice(0, 600);
     if(!txt) txt = "（卡内页面只有脚本/样式，无静态文本）";
     out = whole.slice(0, om.index) + "@@TAVERNSKIN" + blocks.length + "@@";
     blocks.push(blockHtml(kind, txt));
@@ -90,7 +96,7 @@ function isHtmlMenuPlaceholder(greeting, card){
   }
   return false;
 }
-var api = { prepare: prepare, stripTags: stripTags, htmlKind: htmlKind, isHtmlMenuPlaceholder: isHtmlMenuPlaceholder };
+var api = { prepare: prepare, subMacros: subMacros, stripTags: stripTags, htmlKind: htmlKind, isHtmlMenuPlaceholder: isHtmlMenuPlaceholder };
 if(root) root.RP_TAVERN_SKIN = api;
 if(typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

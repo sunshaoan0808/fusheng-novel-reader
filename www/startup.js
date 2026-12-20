@@ -5827,11 +5827,9 @@ function _extLoadUrl(rep){
   return rest ? "" : m[1];
 }
 function _extNoteHTML(url){
-  var safe = /^https?:\/\//i.test(String(url || "")) ? String(url) : "";
-  return '<div class="st-ext-note"><div class="st-ext-k">酒馆扩展页面</div>'
-    + '<div class="st-ext-t">这块内容依赖酒馆外部页面脚本，当前版本不执行外部脚本，已跳过该占位。</div>'
-    + (safe ? '<div class="st-ext-u"><a href="' + _fbEsc(safe) + '" target="_blank" rel="noopener noreferrer">' + _fbEsc(safe) + '</a></div>' : '')
-    + '</div>';
+  /* 外链扩展页（$('body').load(...)）按安全策略不执行；不再在聊天里弹「酒馆扩展页面」说明卡，
+   * 直接静默跳过，避免每条回复都顶一块红色提示。 */
+  return "";
 }
 function applyDisplay(text, role, scripts, opts){
   var out = {text: balanceTags(String(text == null ? "" : text)), blocks: []};
@@ -28143,11 +28141,14 @@ return null;
 /* 角色卡全字段段 (对标单聊 buildMessages): 魂穿卡片世界时, 卡片不再只取 7 个字段做
  * "人设参考", 而是 system_prompt / 全层人设 / 行为标签 / 文风 / 说话方式 /
  * 对话示例 / 人物背景 全量注入。{{char}}/{{user}} 宏在段内即时替换。 */
-function cardFullSegs(card){
+function cardFullSegs(card, trav){
 var segs = [];
 if(!card || typeof RP_PROMPT === "undefined") return segs;
 var P = RP_PROMPT, cn = card.name || "";
-function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
+var un = "";
+try{ if(trav && typeof playerNameOf === "function") un = playerNameOf(trav) || ""; }catch(e){}
+if(un === "我") un = "";
+function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, un) : t; }
 var sysp = "";
 if(card.systemPrompt) sysp += String(card.systemPrompt).trim();
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
@@ -28289,12 +28290,15 @@ var parts = {persona: "", charDesc: "", charPers: "", scenario: "",
   examples: "", loreBefore: "", lore: "", history: [],
   travState: "", travMemory: "", travCast: "",
   charName: trav.charName || bible.name || "角色", userName: "你"};
+var __un = "你";
+try{ if(typeof playerNameOf === "function"){ var __pn = playerNameOf(trav) || ""; if(__pn && __pn !== "我") __un = __pn; } }catch(e){}
+parts.userName = __un;
 var P = (typeof RP_PROMPT !== "undefined") ? RP_PROMPT : null;
 var card = (stg && stg.card) || soulCard(trav);
 if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
-function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
+function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, __un) : t; }
 var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
   bible.bg, core ? "【核心人设】\n" + core : ""]
@@ -28700,7 +28704,7 @@ add(stTxt, 8);
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
-cardFullSegs(tcard).forEach(function(sg){ segs.push(sg); });
+cardFullSegs(tcard, trav).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */

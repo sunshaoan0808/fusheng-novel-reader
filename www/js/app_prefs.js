@@ -1048,6 +1048,8 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 }
 const _st = stripAssistantBody(m, idx, idx===lastAI);
 let body = _st.body;
+/* 酒馆卡消息里的 {{user}}/{{char}} 在显示层也替换：显示当前旅人身份/人设名，不再把字面宏留给用户 */
+try{ if(typeof applyDisplayMacros === "function") body = applyDisplayMacros(body); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let __vbBlocks = [];
 try{ const __vb = varBlockPrepare(body, m.role); body = __vb.text; __vbBlocks = __vb.blocks || []; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1083,7 +1085,7 @@ let __stText = __stDisp ? __stDisp.text : body;
 let __tavernSkinBlocks = [];
 try{
   if(typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
-    const __ts = RP_TAVERN_SKIN.prepare(__stText);
+    const __ts = RP_TAVERN_SKIN.prepare(__stText, (typeof displayMacroNames==="function") ? displayMacroNames() : null);
     if(__ts && __ts.blocks && __ts.blocks.length){ __stText = __ts.text; __tavernSkinBlocks = __ts.blocks; }
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1108,7 +1110,7 @@ let __stBlocksSafe = __stBlocks;
 try{
   if(__stBlocks && __stBlocks.length && typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
     __stBlocksSafe = __stBlocks.map(function(b){
-      const __r = RP_TAVERN_SKIN.prepare(String(b == null ? "" : b));
+      const __r = RP_TAVERN_SKIN.prepare(String(b == null ? "" : b), (typeof displayMacroNames==="function") ? displayMacroNames() : null);
       if(__r && __r.blocks && __r.blocks.length){ for(let __i=0;__i<__r.blocks.length;__i++) __tavernSkinBlocks.push(__r.blocks[__i]); return __r.text; }
       return b;
     });
@@ -1502,3 +1504,37 @@ function settingsInitData(){
     if(cl && typeof RP_STORE!=="undefined" && RP_STORE.copiedCount){ cl.children[1].textContent = RP_STORE.copiedCount() + " 个大文件"; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+
+
+/* 显示层 ST 宏替换：优先当前穿越旅人身份名，其次单聊 persona，最后「你」。 */
+function displayMacroNames(){
+  let userName = "你", charName = "";
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      charName = CHAT.name || "";
+      if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.get === "function"){
+        const t = RP_TRAVERSE.get(CHAT.travId);
+        if(t){
+          const n = (typeof RP_TRAVERSE.playerNameOf === "function") ? RP_TRAVERSE.playerNameOf(t) : "";
+          if(n && n !== "我" && n !== "旅人") userName = n;
+          if(!charName) charName = t.charName || "";
+        }
+      }
+      if(userName === "你" && typeof RP_PERSONA !== "undefined" && RP_PERSONA && typeof RP_PERSONA.resolve === "function"){
+        const p = RP_PERSONA.resolve(CHAT.runId);
+        if(p && p.name) userName = p.name;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return { userName: userName, charName: charName };
+}
+function applyDisplayMacros(text){
+  if(typeof text !== "string" || (!text.includes("{{") && !text.includes("}}"))) return text;
+  const n = displayMacroNames();
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.subMacros === "function")
+      return RP_PROMPT.subMacros(text, n.charName, n.userName);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return text.replace(/\{\{\s*user\s*\}\}/gi, n.userName).replace(/\{\{\s*char\s*\}\}/gi, n.charName || "角色");
+}
+window.applyDisplayMacros = applyDisplayMacros;
