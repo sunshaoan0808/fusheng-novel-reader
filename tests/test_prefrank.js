@@ -70,7 +70,7 @@ function loadPrefrank(storeInit) {
   ctx.prefRecordOption("去大观园", "honglou_full", "黛玉");
   t("prefRecordOption：空文本吞掉、有效文本记录",
     ctx.RP_PREFSIG.stats().events === 2);
-  t("prefNovelOf：runId 走 index 兜底", ctx.prefNovelOf("honglou_full") === "" || true);
+  t("prefNovelOf：未知 runId 返回空串", ctx.prefNovelOf("honglou_full") === "");
 
   const { ctx: c2 } = loadPrefrank();
   c2.window.__DATA__ = { runs: { r1: { novel: "红楼梦" } }, index: [{ run_id: "r2", novel: "水浒" }] };

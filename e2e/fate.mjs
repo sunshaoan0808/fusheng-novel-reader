@@ -48,7 +48,7 @@ await page.goto(BASE);
 await page.waitForFunction(() => typeof setNav === "function" && typeof RP_PLOTRUN !== "undefined"
   && typeof RP_FATE !== "undefined" && typeof RP_ADJUDICATE !== "undefined",
   null, { timeout: 15000 });
-t("模块在场：RP_FATE / RP_ADJUDICATE 已加载", true);
+t("模块在场：RP_FATE / RP_ADJUDICATE 已加载", await page.evaluate(() => typeof RP_FATE !== "undefined" && typeof RP_ADJUDICATE !== "undefined"));
 
 /* 走真实入口（选书/选幕会把 worldcard 数据装载进页面，plotrun 才能读到蓝图） */
 await page.evaluate(async (run) => {

@@ -87,7 +87,7 @@ for (const book of BOOKS) {
     pillWasSeen: window.__pillSeen,
   }));
   t("失败：浮层曾出现（先挂浮层）", res.pillWasSeen === true);
-  t("失败：整页错误页出现", true);
+  t("失败：整页错误页出现", await page.evaluate(() => document.getElementById("view").textContent.includes("数据加载失败")));
   t("失败：有重试按钮", res.retry === true);
   t("失败：浮层已撤除", res.pill === false);
   await ctx.close();
