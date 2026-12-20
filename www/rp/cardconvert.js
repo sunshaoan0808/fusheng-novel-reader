@@ -146,6 +146,12 @@ function wbEntries(input){
   }
   return raw;
 }
+/* probability 与运行时同口径 (www/rp/lorebook.js:645): ext.useProbability === false
+ * 表示"不掷骰", 按 100 算。否则报告会显示一个运行时根本不用的百分比。 */
+function probabilityOf(entry, ext){
+  if(ext && ext.useProbability === false) return 100;
+  return numOr(firstVal(entry.probability, ext && ext.probability), null);
+}
 function convertWorldbook(input, prefix){
   prefix = prefix == null ? "" : String(prefix);
   var report = makeReport();
@@ -198,7 +204,7 @@ function convertWorldbook(input, prefix){
         ext && ext.match_whole_words, ext && ext.matchWholeWords) === undefined
         ? null : !!firstVal(entry.match_whole_word, entry.matchWholeWords,
         ext && ext.match_whole_words, ext && ext.matchWholeWords),
-      probability: numOr(firstVal(entry.probability, ext && ext.probability), null),
+      probability: probabilityOf(entry, ext),
       depth: numOr(firstVal(entry.depth, ext && ext.depth), null),
       position: str(firstVal(entry.position, ext && ext.position)),
       group: splitKeys(firstVal(entry.group, entry.inclusionGroup, ext && ext.group)),
