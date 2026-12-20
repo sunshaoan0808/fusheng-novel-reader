@@ -299,6 +299,12 @@ function defaultImportHandler(result, meta){
 }
 function defaultCancelHandler(){
   cleanupPreview();
+  var nav = null;
+  try{
+    if(typeof setNav === "function") nav = setNav;
+    else if(typeof window !== "undefined" && typeof window.setNav === "function") nav = window.setNav;
+  }catch(ignore){ /* ignore */ }
+  if(nav){ try{ nav("product"); return; }catch(e){ console.warn("[fspk] cancel route failed", e); } }
   if(typeof showRuns === "function"){ showRuns(); return; }
   if(typeof window !== "undefined" && typeof window.showRuns === "function") window.showRuns();
 }
@@ -356,7 +362,36 @@ function installPreviewDelegation(doc, handlers){
   return true;
 }
 
-/* 浏览器入口：渲染到 #view（与 showRuns 同一容器约定），封面转 blob URL */
+/* 预览视图挂载：DOM 写入独立成函数，供 setNav("fspkpreview") 回调与无路由兜底复用 */
+var _pendingView = null;
+var _navMounted = false;
+function hasCancelTarget(){
+  return (typeof showRuns === "function") || (typeof window !== "undefined" && typeof window.showRuns === "function")
+    || (typeof setNav === "function") || (typeof window !== "undefined" && typeof window.setNav === "function");
+}
+function mountPreviewView(){
+  var p = _pendingView;
+  if(!p) return false;
+  _navMounted = true;
+  try{
+    if(typeof document !== "undefined"){
+      var view = document.getElementById("view");
+      if(view) view.innerHTML = p.html;
+      if(typeof titleEl !== "undefined" && titleEl) titleEl.textContent = "剧本包预览";
+      if(typeof subEl !== "undefined" && subEl) subEl.textContent = ctlFree(p.result.manifest.novel || "");
+      try{
+        if(typeof __backAction !== "undefined") __backAction = hasCancelTarget() ? defaultCancelHandler : null;
+      }catch(ignore){ /* 分段/测试环境无全局 __backAction */ }
+      if(typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(0, 0);
+    }
+  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] preview render failed", e); }
+  return true;
+}
+function __fspkMountPending(){ return mountPreviewView(); }
+
+/* 浏览器入口：渲染到 #view（与 showRuns 同一容器约定），封面转 blob URL。
+ * p0nav：外部 Intent 热启动必须走 setNav("fspkpreview") 收口，清掉 chatmode/immersive
+ * 与旧路由高亮；setNav 不存在（Node 单测/裁剪环境）时退回直接挂载。 */
 function showFspkPreview(result, meta){
   if(!result || !isObj(result.manifest)) throw new Error("showFspkPreview 需要 parsePack 结果");
   meta = isObj(meta) ? meta : {};
@@ -375,22 +410,24 @@ function showFspkPreview(result, meta){
   revokeCover();
   _current = result;
   _coverUrl = url;
-  if(typeof window !== "undefined") window.__fspkCoverUrl = url;
+  if(typeof window !== "undefined"){
+    window.__fspkCoverUrl = url;
+    window.__fspkPreviewMount = __fspkMountPending;
+  }
+  _pendingView = { result: result, html: html };
+  _navMounted = false;
+  var nav = null;
   try{
-    if(typeof document !== "undefined"){
-      var view = document.getElementById("view");
-      if(view) view.innerHTML = html;
-      if(typeof titleEl !== "undefined" && titleEl) titleEl.textContent = "剧本包预览";
-      if(typeof subEl !== "undefined" && subEl) subEl.textContent = ctlFree(result.manifest.novel || "");
-      try{
-        if(typeof __backAction !== "undefined"){
-          var hasShowRuns = (typeof showRuns === "function") || (typeof window !== "undefined" && typeof window.showRuns === "function");
-          __backAction = hasShowRuns ? defaultCancelHandler : null;
-        }
-      }catch(ignore){ /* 分段/测试环境无全局 __backAction */ }
-      if(typeof window !== "undefined" && typeof window.scrollTo === "function") window.scrollTo(0, 0);
-    }
-  }catch(e){ if(typeof console !== "undefined") console.warn("[fspk] preview render failed", e); }
+    if(typeof setNav === "function") nav = setNav;
+    else if(typeof window !== "undefined" && typeof window.setNav === "function") nav = window.setNav;
+  }catch(ignore){ /* ignore */ }
+  if(nav){
+    try{ nav("fspkpreview"); }catch(e){ console.warn("[fspk] preview route failed", e); }
+    if(!_navMounted) mountPreviewView();
+  } else {
+    mountPreviewView();
+  }
+  _pendingView = null;
   try{ installPreviewDelegation(document, { payload: { result: result, meta: meta } }); }catch(e){ /* ignore */ }
   return result;
 }
