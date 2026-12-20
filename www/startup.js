@@ -11987,6 +11987,15 @@ function memCtxFor(runId, name, card, novel, temporal, query, apex){
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
     novel: novel || null, temporal: temporal || null, query: query || "", apex: apex || null};
 }
+/* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
+function varScopeFor(card, runId, name, chatMode, members, travId){
+  try{
+    if(typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function")
+      return RP_VARS.scopeFor(card, {runId: runId || "", name: name || "",
+        chatMode: chatMode || "", members: members, travId: travId || ""});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return "";
+}
 /* APEX-MEM 检索时冲突消解：similar 池 record 候选先按人物收窄，矛盾时便宜小模型裁决一次。
  * 无候选/无矛盾时零额外调用；任何异常返回 null（调用方走旧 record 渲染路径）。 */
 async function apexFor(runId, name, card, query, cfg, callChat){
@@ -12152,6 +12161,7 @@ async function greeting(runId, name, cfg, novel, opts){
     var __gcut = (typeof keyEventsCutOf === "function") ? keyEventsCutOf(__grun, opts) : null;
     var b = RP_PROMPT.buildMessages(card || {name: name, fields: {}},
       {novel: novel, history: [], persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
+       runId: runId, name: name, chatMode: "single",
        personaName: (RP_PERSONA.resolve(runId) || {}).name || "", sceneText: opts.sceneText || "",
        worldbook: promptWorldbook(synthRunFor(runId, name) || (window.__DATA__.runs || {})[runId] || {}, runId, card, name,
          (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(__grun, opts) >= 0) ? effectiveChapterIdxOf(__grun, opts) : null),
@@ -12332,7 +12342,8 @@ async function send(runId, name, text, opts){
   try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, runId: runId, name: name, chatMode: "single",
+    worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: memPrompt, memTasks: memTasks, emotionText: opts.emotionText || "", epistemicText: opts.epistemicText || "",
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporal, text, apex),
     arc: arcText,
@@ -12543,7 +12554,8 @@ async function send(runId, name, text, opts){
   var wireRes = null;
   try{
     if(typeof RP_WIRING !== "undefined"){
-      wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name});
+      wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
+        varScope: varScopeFor(card, runId, name, "single")});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -12713,7 +12725,8 @@ async function regenerate(runId, name, opts){
   var budgetRe = opts.budget || {};
   try{ if(!budgetRe.stPreset && typeof resolveStPreset === "function") budgetRe.stPreset = resolveStPreset(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
+    novel: run.novel, runId: runId, name: name, chatMode: "single",
+    worldbook: promptWorldbook(run, runId, card, name, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), name) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(mem),
     memTasks: RP_TASKS.renderPrompt(runId, name, lastUserText),
     memBudgeted: memCtxFor(runId, name, card, run.novel, temporalRe, lastUserText, apexRe),
@@ -12783,6 +12796,7 @@ async function regenerate(runId, name, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRe = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
+        varScope: varScopeFor(card, runId, name, "single"),
         revertFavor: (last.wire && last.wire.favorChanges) || []});
       if(wireRe && wireRe.cleanText && wireRe.cleanText !== reply) reply = wireRe.cleanText;
     }
@@ -12939,6 +12953,10 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
   var activeCard = cardOrEmpty(runId, speaker);
+  /* 群聊记忆/任务独立 scope：世界 + 排序成员集，避免与单聊同名角色共用 RP_MEM/RP_TASKS 键 */
+  var groupMemRunId = "group:" + encodeURIComponent(String(runId || "")) + "|" +
+    (members || []).map(function(m){ return encodeURIComponent(String(m)); }).sort().join("|");
+  var groupVarScope = varScopeFor(activeCard, runId, speaker, "group", members);
   var others = members.filter(function(m){ return m !== speaker; });
   var otherCards = others.map(function(m){ return findCard(runId, m); });
 
@@ -12948,23 +12966,24 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
    * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
    * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
   if(!opts.hostMode && !regenLast){
-    await RP_MEM.maybeAnalyze(runId, speaker, h, cfg,
+    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
-    await RP_TASKS.maybeRun(runId, speaker, h, cfg,
+    await RP_TASKS.maybeRun(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
   var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
-  var apexSpk = opts.hostMode ? null : await apexFor(runId, speaker, activeCard, text, cfg,
+  var apexSpk = opts.hostMode ? null : await apexFor(groupMemRunId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
-    novel: run.novel, worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
-    memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(runId, speaker)),
-    memTasks: RP_TASKS.renderPrompt(runId, speaker, text),
-    memBudgeted: memCtxFor(runId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
+    novel: run.novel, runId: runId, name: speaker, chatMode: "group", members: members,
+    worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
+    memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
+    memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
+    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -13117,7 +13136,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var wireG = null;
   try{
     if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
-      wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker});
+      wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker,
+        varScope: groupVarScope, chatMode: "group", members: members});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -13136,7 +13156,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(opts._dirText),
         callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: speaker, draft: reply,
-        basis: ppaBasisFor(runId, speaker, activeCard, wsIdSpk, arcTextSpk),
+        basis: ppaBasisFor(groupMemRunId, speaker, activeCard, wsIdSpk, arcTextSpk),
         onAligning: opts.onAligning
       });
       if(ppaSpkR) reply = ppaSpkR.text;
@@ -13505,7 +13525,8 @@ async function sendTraverse(travId, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireT = await RP_WIRING.settleReply(reply, {runId: "trav:" + travId,
-        name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true});
+        name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true,
+        varScope: varScopeFor(null, "trav:" + travId, "", "traverse", null, travId)});
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -26500,13 +26521,23 @@ return {get: get, set: set, clear: clear, injectPrompt: injectPrompt, KEY: KEY};
 var AGENT_RELATIONS = (function(){
 "use strict";
 
-/* 导入卡全部共用 runId="imported", 键必须再挂卡 id, 否则所有导入卡共用一个动态关系池
-   (A 卡的演变会污染 B 卡的关系表)。老池 nd_rel_dyn_imported 兼容读见 RP_SCOPE。
-   cardName 是「当前聊天那张卡」的名字: 蒸馏 run 不需要(后缀恒空), imported 用它定位卡 id。 */
-function keyOf(runId, cardName){ return RP_SCOPE.key("nd_rel_dyn_", runId, cardName); }
+/* 键维度 = 世界(runId) + 当前聊天角色卡身份:
+   - imported 全部共用 runId，继续由 RP_SCOPE 挂卡 id 隔离，并兼容旧共享池 nd_rel_dyn_imported；
+   - 蒸馏/自定义 run 同一本书里不同角色聊天各存一份，键追加角色名段，避免甲的关系锁串进丙；
+   - 读新键时回退旧 run 共享键（存量数据不丢），新键一旦存在即为权威。 */
+function keyOf(runId, cardName){
+  var base = RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+  if(runId === "imported") return base;
+  if(cardName == null || String(cardName) === "") return base;
+  return base + "__char__" + encodeURIComponent(String(cardName));
+}
+function legacyKeyOf(runId, cardName){
+  if(runId === "imported") return RP_SCOPE.legacyKey("nd_rel_dyn_", runId);
+  return RP_SCOPE.key("nd_rel_dyn_", runId, cardName);
+}
 
 function getDyn(runId, cardName){
-  return RP_SCOPE.read(keyOf(runId, cardName), RP_SCOPE.legacyKey("nd_rel_dyn_", runId));
+  return RP_SCOPE.read(keyOf(runId, cardName), legacyKeyOf(runId, cardName));
 }
 function setDyn(runId, cardName, arr){
   try{ RP_SCOPE.write(keyOf(runId, cardName), arr); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -26544,10 +26575,11 @@ async function detectChanges(runId, name, history, callChat, cfg){
   try{
     if(localStorage.getItem("nd_reldyn_off") === "1") return {updated: 0};
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  var countKey = "nd_reldyn_count_" + keyOf(runId, name);
   var count = 0;
-  try{ count = parseInt(localStorage.getItem("nd_reldyn_count_" + runId) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ count = parseInt(localStorage.getItem(countKey) || "0"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   count++;
-  try{ localStorage.setItem("nd_reldyn_count_" + runId, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ localStorage.setItem(countKey, String(count)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(count % 6 !== 0) return {updated: 0};
 
   var dyn = getDyn(runId, name);
@@ -34903,12 +34935,20 @@ var RP_WIRING = (function () {
       if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
     } catch (_ec) {}
     var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varScope = opts.varScope || "";
+    try {
+      if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
+        __varScope = RP_VARS.scopeFor(__card, {runId: opts.runId || "", name: opts.name || "",
+          chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
+      }
+    } catch (_es) {}
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
-        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", schema: __varSchema });
+        var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
+        if (__ar && __ar.scope) __varScope = __ar.scope;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
-          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __ar.scope, opts.runId || "", __varSchema);
+          if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
         }
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
@@ -34935,13 +34975,13 @@ var RP_WIRING = (function () {
       }
       try {
         if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.mirrorFavor === "function" && ctx.favorChanges && ctx.favorChanges.length) {
-          RP_VARS.mirrorFavor(RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
+          RP_VARS.mirrorFavor(__varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || ""), ctx.favorChanges);
         }
       } catch (_e) {}
       /* 蒸馏/无 UpdateVariable 的回复也检查一次路线：plotRoute 由当前剧情幕变化触发。 */
       try {
         if (!__varNotice && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.routeNotice === "function") {
-          var __scope2 = RP_VARS.scopeKey(opts.runId || "", opts.name || "");
+          var __scope2 = __varScope || RP_VARS.scopeKey(opts.runId || "", opts.name || "");
           var __wb2 = (__card && __card.worldbook) || null;
           if (__wb2) __varNotice = RP_VARS.routeNotice(RP_VARS.load(__scope2), __wb2, __scope2, opts.runId || "", __varSchema);
         }
