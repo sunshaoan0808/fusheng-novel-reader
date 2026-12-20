@@ -21,6 +21,161 @@ APP=${APP:-$HOME/workspace/apk-work/app}
 SDK=${SDK:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
 BT=${BT:-$SDK/build-tools/34.0.0}
 PJ=$SDK/platforms/android-34/android.jar
+echo "[0/6] 预检运行时数据源 + 注入生图种子 + 重建 startup bundle"
+WWW_DIR="$APP/assets/www"
+[ -f "$WWW_DIR/index.html" ] || { echo "FATAL: 构建树缺少 $WWW_DIR/index.html"; exit 1; }
+[ -f "$WWW_DIR/build-startup.cjs" ] || { echo "FATAL: 构建树缺少 $WWW_DIR/build-startup.cjs（需同步仓库 www/）"; exit 1; }
+[ -f "$WWW_DIR/data.js" ] || { echo "FATAL: 构建树缺少 $WWW_DIR/data.js"; exit 1; }
+[ -f "$WWW_DIR/data/index.json" ] || { echo "FATAL: 构建树缺少 $WWW_DIR/data/index.json"; exit 1; }
+
+# 数据单源: 运行时只加载 startup.js，其内嵌的必须是瘦身 data.js（index 来自
+# data/index.json，run 数据由 data/run_<id>.js 按需加载）。不再在构建期从 JSON
+# 重生成一份运行时根本不读的完整 data.js；改为硬校验三者一致，发现漂移直接失败。
+python3 - "$WWW_DIR" <<'PY'
+import json, os, sys
+www = sys.argv[1]
+dd = os.path.join(www, "data")
+index = json.load(open(os.path.join(dd, "index.json"), encoding="utf-8"))
+data_js = os.path.join(www, "data.js")
+src = open(data_js, encoding="utf-8").read()
+marker = "window.__DATA__="
+pos = src.find(marker)
+if pos < 0:
+    sys.exit("FATAL: data.js 缺少 window.__DATA__= 载荷")
+try:
+    payload, _ = json.JSONDecoder().raw_decode(src[pos + len(marker):])
+except Exception as e:
+    sys.exit("FATAL: data.js 不是合法 JSON: %s" % e)
+if not isinstance(payload, dict) or not isinstance(payload.get("index"), list):
+    sys.exit("FATAL: data.js 缺少 index 数组")
+if (payload.get("runs") or {}) != {} or (payload.get("rp_cards") or {}) != {}:
+    sys.exit("FATAL: data.js 不是瘦身版（runs/rp_cards 非空）；请先运行 node tools/split_data.js 与 node www/build-startup.cjs")
+if payload["index"] != index:
+    sys.exit("FATAL: data.js 内嵌 index 与 data/index.json 不一致；请按 export → split_data → build-startup 重建后再打包")
+missing = []
+for r in index:
+    rid = r.get("run_id")
+    rf = os.path.join(dd, "run_%s.js" % rid)
+    if not os.path.isfile(rf) or os.path.getsize(rf) < 64:
+        missing.append("data/run_%s.js" % rid)
+        continue
+    body = open(rf, encoding="utf-8").read()
+    if ("window.__DATA__.runs[%s]=" % json.dumps(rid)) not in body or ("window.__DATA__.rp_cards[%s]=" % json.dumps(rid)) not in body:
+        missing.append("data/run_%s.js（缺 runs/rp_cards 赋值）" % rid)
+if missing:
+    sys.exit("FATAL: index.json 中的 run 缺少对应按需数据文件；请先运行 node tools/split_data.js：\n  - " + "\n  - ".join(missing))
+print("data preflight: index.json == data.js slim index, %d runs on demand ok" % len(index))
+PY
+
+# 生图种子注入: 支持 IMG_SEED_JSON 或 IMG_SEED_FILE（JSON 或含 window.__IMG_SEED__ 赋值的 JS）。
+# 未提供时保留构建树已有 rp/img_seed.js（不覆盖本地已注入种子）；永不向仓库写种子。
+# 随后在构建树重建 startup.js，使种子真正进入唯一被 index.html 加载的 bundle。
+SEED_PRESENT=$(python3 - "$WWW_DIR" <<'PY'
+import json, os, re, sys
+www = sys.argv[1]
+target = os.path.join(www, "rp", "img_seed.js")
+os.makedirs(os.path.dirname(target), exist_ok=True)
+raw_json = os.environ.get("IMG_SEED_JSON", "").strip()
+raw_file = os.environ.get("IMG_SEED_FILE", "").strip()
+
+def fail(msg):
+    print("FATAL: " + msg, file=sys.stderr)
+    sys.exit(1)
+
+def parse_seed_text(txt):
+    t = txt.strip()
+    try:
+        v = json.loads(t)
+        if isinstance(v, dict):
+            return v
+    except Exception:
+        pass
+    m = re.search(r"window\.__IMG_SEED__\s*=\s*", txt)
+    if m:
+        try:
+            v, _ = json.JSONDecoder().raw_decode(txt[m.end():])
+            if isinstance(v, dict):
+                return v
+        except Exception:
+            pass
+    return None
+
+seed = None
+origin = None
+if raw_json:
+    try:
+        seed = json.loads(raw_json)
+    except Exception as e:
+        fail("IMG_SEED_JSON 不是合法 JSON: %s" % e)
+    origin = "IMG_SEED_JSON"
+elif raw_file:
+    if not os.path.isfile(raw_file):
+        fail("IMG_SEED_FILE 指向的文件不存在: %s" % raw_file)
+    seed = parse_seed_text(open(raw_file, encoding="utf-8").read())
+    if seed is None:
+        fail("IMG_SEED_FILE 无法解析为 {name,base,key,model} 对象")
+    origin = "IMG_SEED_FILE"
+
+if seed is not None:
+    if not isinstance(seed, dict):
+        fail("生图种子必须是对象")
+    for k in ("base", "key", "model"):
+        if not isinstance(seed.get(k), str) or not seed.get(k).strip():
+            fail("生图种子缺少非空字段: " + k)
+    payload = json.dumps(seed, ensure_ascii=False, separators=(",", ":"))
+    payload = payload.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    body = "/* 打包注入生图种子（不打印/不提交；仓库版恒为 null）。 */\nwindow.__IMG_SEED__ = " + payload + ";\n"
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(body)
+    print("img_seed: injected from " + origin, file=sys.stderr)
+
+if not os.path.isfile(target):
+    fail("构建树缺少 rp/img_seed.js")
+txt = open(target, encoding="utf-8").read()
+m = re.search(r"window\.__IMG_SEED__\s*=\s*", txt)
+if not m:
+    fail("rp/img_seed.js 缺少 window.__IMG_SEED__ 赋值")
+try:
+    val, _ = json.JSONDecoder().raw_decode(txt[m.end():])
+except Exception as e:
+    fail("rp/img_seed.js 不是合法赋值: %s" % e)
+if val is None:
+    print("0", end="")
+elif isinstance(val, dict) and all(isinstance(val.get(k), str) and val.get(k).strip() for k in ("base", "key", "model")):
+    print("1", end="")
+else:
+    fail("rp/img_seed.js 非空但缺少 base/key/model")
+PY
+)
+
+command -v node >/dev/null 2>&1 || { echo "FATAL: 需要 node 来重建 startup.js bundle"; exit 1; }
+node "$WWW_DIR/build-startup.cjs"
+
+if [ "$SEED_PRESENT" = "1" ]; then
+  python3 - "$WWW_DIR/rp/img_seed.js" "$WWW_DIR/startup.js" <<'PY'
+import re, sys
+seed_src = open(sys.argv[1], encoding="utf-8").read()
+bundle = open(sys.argv[2], encoding="utf-8").read()
+m = re.search(r"window\.__IMG_SEED__\s*=\s*[^;]+;", seed_src)
+if not m or m.group(0).strip() == "window.__IMG_SEED__ = null;":
+    sys.exit("FATAL: 构建树 rp/img_seed.js 种子校验失败")
+if m.group(0).strip() not in bundle:
+    sys.exit("FATAL: startup.js bundle 未包含注入的生图种子（仍为冻结 null？）")
+print("img_seed: non-null seed verified inside startup bundle")
+PY
+else
+  if [ "${REQUIRE_IMG_SEED:-0}" = "1" ]; then
+    echo "FATAL: REQUIRE_IMG_SEED=1 但构建树没有有效生图种子（请提供 IMG_SEED_JSON/IMG_SEED_FILE 或保留构建树种子）" >&2
+    exit 1
+  fi
+  echo "WARN: 构建树生图种子为 null（未提供 IMG_SEED_JSON/IMG_SEED_FILE）；仅适用于测试包" >&2
+fi
+
+if [ "${PREFLIGHT_ONLY:-0}" = "1" ]; then
+  echo "preflight ok (PREFLIGHT_ONLY=1)"
+  exit 0
+fi
+
 OUT=$APP/build
 rm -rf $OUT && mkdir -p $OUT/{compiled,res-out,classes,dex}
 # SUFFIX=dev: dev 壳(可远程调试/明文 http/加载在线 dev 页);
@@ -59,40 +214,6 @@ PY
 fi
 [ -f "$PJ" ] || { echo "FATAL: 找不到 $PJ，请检查 SDK 路径"; exit 1; }
 [ -x "$BT/aapt2" ] || { echo "FATAL: 找不到 $BT/aapt2，请检查 build-tools 34.0.0"; exit 1; }
-
-echo "[0/6] 生成内联数据 data.js (JSON 内联进页面, 不走 fetch)"
-python3 - "$APP/assets/www" <<'EOF'
-import json, os, sys
-www = sys.argv[1]
-dd = os.path.join(www, "data")
-index = json.load(open(os.path.join(dd, "index.json"), encoding="utf-8"))
-runs = {}
-rp_cards = {}
-missing_cards = []
-for r in index:
-    rid = r["run_id"]
-    runs[rid] = json.load(open(os.path.join(dd, f"{rid}.json"), encoding="utf-8"))
-    cp = os.path.join(dd, f"rp_cards_{rid}.json")
-    if os.path.exists(cp):
-        rp_cards[rid] = json.load(open(cp, encoding="utf-8"))
-    else:
-        # P2-6: 缺失不再静默跳过——打明告警, 避免 index 与 rp_cards 事实源分叉
-        missing_cards.append(rid)
-if missing_cards:
-    print("=" * 60, file=sys.stderr)
-    print("WARNING: 以下 run 缺少 rp_cards_*.json, data.js 中其角色卡为空:", file=sys.stderr)
-    for rid in missing_cards:
-        print(f"  - {rid}", file=sys.stderr)
-    print("=" * 60, file=sys.stderr)
-with open(os.path.join(www, "data.js"), "w", encoding="utf-8") as f:
-    f.write("window.__DATA__=")
-    payload = json.dumps({"index": index, "runs": runs, "rp_cards": rp_cards},
-                         ensure_ascii=False, separators=(",", ":"))
-    # 安全: 小说文本可能包含 "</script>"，直接内联会提前闭合 script 标签并执行注入内容
-    f.write(payload.replace("</", "<\\/"))
-    f.write(";")
-print("data.js ok")
-EOF
 
 if [ -n "$SUFFIX" ] && [ "$DBG" != "1" ]; then
   if [ -z "${DEV_PROXY_TOKEN:-}" ]; then
