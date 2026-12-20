@@ -421,7 +421,91 @@ function convertMacros(input){
   }
   return {items: items, report: finalizeReport(report), text: text, value: items.length};
 }
-function convertQuickReplies(input){ return {items: [], report: finalizeReport(makeReport()), value: input || []}; }
+/* ================= 5. QuickReply ================= */
+/* 只保留"可安全预填"的按钮: 文本 + 发送内容。卡片里的 script / onPress / 斜杠命令
+ * 一律剥离并禁用, 不进入任何可执行通道。 */
+var QR_MAX = 100;
+var QR_SCRIPT_FIELDS = ["script", "onPress", "onpress", "execute", "callback", "js", "run"];
+function qrList(input){
+  if(Array.isArray(input)) return {list: input, pathPrefix: "qrList"};
+  if(!isPlainObject(input)) return null;
+  var cand = [input.qrList, input.quickReplies, input.quick_replies, input.buttons, input.list];
+  for(var i = 0; i < cand.length; i++){
+    if(Array.isArray(cand[i])) return {list: cand[i], pathPrefix: "qrList"};
+  }
+  return null;
+}
+function convertQuickReplies(input){
+  var report = makeReport();
+  var items = [], seen = {}, scripts = {};
+  var box = qrList(input);
+  if(!box){
+    if(input !== undefined && input !== null){
+      addEntry(report, "rejected", "qrList", "card",
+        "QuickReply 输入里没有按钮数组", "invalid_qr_container");
+    }
+    return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
+  }
+  var list = box.list;
+  for(var i = 0; i < list.length; i++){
+    var path = box.pathPrefix + "[" + i + "]";
+    var raw = list[i];
+    if(!isPlainObject(raw)){
+      addEntry(report, "rejected", path, "card", "QuickReply 项不是对象", "invalid_qr_item");
+      continue;
+    }
+    /* 脚本类字段: 记名字后剥离, 绝不保留值 */
+    var found = [];
+    for(var f = 0; f < QR_SCRIPT_FIELDS.length; f++){
+      var fname = QR_SCRIPT_FIELDS[f];
+      if(!hasOwn(raw, fname)) continue;
+      found.push(fname);
+      scripts[fname] = 1;
+      addEntry(report, "stripped", path + "." + fname, "card",
+        "QuickReply 脚本字段已剥离，不执行", "qr_script_stripped");
+    }
+    var message = str(raw.message != null ? raw.message : raw.send);
+    var slash = /^\/(?:[a-z][\w-]*)(?:\s|$)/i.exec(message);
+    var label = trimStr(raw.label != null ? raw.label : raw.name);
+    var item = {index: items.length, label: label, message: message, enabled: true,
+      scripts: found.slice(), sourcePath: path, reportRef: true};
+    if(items.length >= QR_MAX){
+      addEntry(report, "stripped", path, "card", "QuickReply 数量超过上限 " + QR_MAX + "，已剥离", "too_many_qr");
+      continue;
+    }
+    if(slash){
+      item.enabled = false;
+      item.command = message;
+      item.message = "";
+      item.slashCommand = true;
+      addEntry(report, "manual", path + ".message", "card",
+        "斜杠命令已禁用：需要 App 命令通道显式授权后才可用", "slash_command_blocked");
+    } else if(!message.trim()){
+      addEntry(report, "stripped", path + ".message", "card", "空发送内容已剥离", "empty_qr_message");
+      continue;
+    } else {
+      addEntry(report, "converted", path + ".message", "card",
+        "发送内容已映射为预填文本", "qr_message_mapped", message);
+    }
+    if(!label){
+      var derived = message.length > 12 ? message.slice(0, 12) + "…" : message;
+      item.label = derived;
+      item.status = "degraded";
+      addEntry(report, "degraded", path + ".label", "card",
+        "缺少按钮文本，降级为发送内容派生", "qr_label_derived", derived);
+    }
+    var dedupeKey = item.label + "\u0000" + item.message + "\u0000" + (item.command || "");
+    if(seen[dedupeKey] && item.enabled){
+      addEntry(report, "stripped", path + ".label", "card",
+        "重复 QuickReply 已剥离", "duplicate_qr");
+      continue;
+    }
+    if(item.enabled) seen[dedupeKey] = 1;
+    items.push(item);
+  }
+  return {items: items, report: finalizeReport(report),
+    value: {total: list.length, scripts: Object.keys(scripts)}};
+}
 function convert(card){
   var out = emptyResult();
   out.input = card || {};
