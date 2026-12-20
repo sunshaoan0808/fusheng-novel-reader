@@ -90,6 +90,105 @@ s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "").replace(/\s+/g, " ");
 return s;
 }
 
+/* 回复修订与取景上下文：图片只能绑定到当时的回复版本。
+ * 旧消息没有 revisionId 时按 mid/id 生成首个稳定版本号；编辑/重写会推进版本。
+ * viewContext 只保存短摘要，供图鉴解释来源，不把整段历史塞进图片元数据。 */
+function revisionIdOf(message){
+var m = message && typeof message === "object" ? message : {};
+var explicit = String(m.revisionId == null ? "" : m.revisionId).trim();
+if(explicit) return explicit;
+var mid = String(m.mid || m.id || "").trim();
+if(!mid) return "";
+var rev = parseInt(m.revision, 10);
+if(!(rev >= 1)) rev = 1;
+return mid + ":r" + rev;
+}
+function ensureRevisionId(message){
+if(!message || typeof message !== "object") return "";
+var id = revisionIdOf(message);
+if(id) message.revisionId = id;
+if(!(parseInt(message.revision, 10) >= 1)) message.revision = 1;
+return id;
+}
+function invalidateMessageImages(message, reason){
+if(!message || typeof message !== "object") return false;
+var why = String(reason || "revision-changed");
+var changed = false;
+if(message.scene && typeof message.scene === "object"){
+var sceneHasImage = !!(message.scene.img || message.scene.imageBinding || message.scene.boundRevisionId);
+if(sceneHasImage){
+var old = message.scene.imageBinding || {};
+message.scene.imageBinding = {boundRevisionId: String(old.boundRevisionId || message.scene.boundRevisionId || revisionIdOf(message)), status: "invalid", invalidReason: why};
+message.scene.imageStatus = "invalid";
+delete message.scene.img;
+changed = true;
+}
+}
+if(message.cgImg || message.cgBinding || message.cgBoundRevisionId){
+var cg = message.cgBinding || {};
+message.cgBinding = {boundRevisionId: String(cg.boundRevisionId || message.cgBoundRevisionId || revisionIdOf(message)), status: "invalid", invalidReason: why};
+message.cgImgStatus = "invalid";
+delete message.cgImg;
+changed = true;
+}
+return changed;
+}
+function reviseMessage(message, reason){
+if(!message || typeof message !== "object") return "";
+invalidateMessageImages(message, reason || "revision-changed");
+var rev = parseInt(message.revision, 10);
+if(!(rev >= 1)) rev = 1;
+message.revision = rev + 1;
+var mid = String(message.mid || message.id || "").trim();
+message.revisionId = mid ? mid + ":r" + message.revision : "";
+return message.revisionId;
+}
+function isBindingCurrent(message, boundRevisionId){
+var want = String(boundRevisionId == null ? "" : boundRevisionId).trim();
+return !!want && want === revisionIdOf(message);
+}
+function framingContext(scene, opts){
+opts = opts || {};
+var appearance = opts.appearance && typeof opts.appearance === "object" ? opts.appearance : {};
+var history = Array.isArray(opts.history) ? opts.history : [];
+var idx = parseInt(opts.historyIndex, 10);
+if(!(idx >= 0)) idx = history.length ? history.length - 1 : -1;
+var nearby = [];
+if(history.length){
+var from = Math.max(0, idx - 2), to = Math.min(history.length, idx + 1);
+for(var i = from; i < to; i++){
+var m = history[i];
+if(!m || i === idx) continue;
+var text = cleanExcerpt(m.content || "");
+nearby.push({role: String(m.role || ""), mid: String(m.mid || m.id || ""), excerpt: text.slice(-120)});
+}
+}
+var refs = Object.keys(appearance).map(function(name){
+var value = appearance[name];
+if(value && typeof value === "object") value = value.text || value.anchor || "";
+return {name: String(name), anchor: String(value || "").slice(0, 220)};
+}).filter(function(x){ return x.name || x.anchor; });
+return {
+excerptTail: cleanExcerpt(opts.excerpt || "").slice(-320),
+nearbyMessages: nearby,
+characterRefs: refs,
+scene: {place: String((scene && scene.place) || ""), present: Array.isArray(scene && scene.present) ? scene.present.slice(0, 8) : []}
+};
+}
+function framingSummary(ctx){
+ctx = ctx || {};
+var out = [];
+if(ctx.excerptTail) out.push("正文末尾「" + ctx.excerptTail + "」");
+if(Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length)
+  out.push("近邻消息" + ctx.nearbyMessages.map(function(x){ return String(x.excerpt || ""); }).filter(Boolean).join("／"));
+if(Array.isArray(ctx.characterRefs) && ctx.characterRefs.length)
+  out.push("人物参考图" + ctx.characterRefs.map(function(x){ return x.name + (x.anchor ? "（" + x.anchor + "）" : ""); }).join("、"));
+return out.join("；").slice(0, 900);
+}
+function bindingFor(message, ctx, kind){
+return {boundRevisionId: revisionIdOf(message), status: "valid", kind: String(kind || "scene"), viewContext: ctx || {}};
+}
+
 /* 从 :::newspaper 状态栏提取场景字段(导入酒馆卡没有 <scene> 协议时兜底):
  * :::newspaper 日期|星期|时间 / 角色 # 标题 # 诗句 # 地点 ✦ 天气 ::: */
 function parseNewspaperScene(content){
@@ -185,6 +284,9 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 parts.push("在场：" + pres);
 parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
 }
+var ctx = opts.viewContext || framingContext(scene, opts);
+var summary = framingSummary(ctx);
+if(summary) parts.push("取景参考：" + summary);
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");
 }
@@ -459,7 +561,8 @@ var extSig = args.signal || null;
 if(extSig && extSig.aborted) return null;
 var now = Date.now();
 if(now < _autoOpenUntil) return null;
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
+var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt,
+  history: args.history, historyIndex: args.historyIndex, viewContext: args.viewContext});
 var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""));
 if(!args.force){
 _pruneRecent(now);
@@ -527,7 +630,8 @@ var now = Date.now();
 if(now < _autoOpenUntil) return null;
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt});
+var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt,
+  history: args.history, historyIndex: args.historyIndex, viewContext: args.viewContext});
 var timeoutMs = (args.timeoutMs == null) ? AUTO_TIMEOUT_MS : Math.max(1, parseInt(args.timeoutMs, 10) || 1);
 var ac = (typeof AbortController === "function") ? new AbortController() : null;
 var url = await _withAutoTimeout(
@@ -543,7 +647,11 @@ return null;
 }
 
 return {
-buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt, parseNewspaperScene: parseNewspaperScene, hashSeed: hashSeed, channelOf: channelOf,
+buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt, parseNewspaperScene: parseNewspaperScene,
+revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, reviseMessage: reviseMessage,
+invalidateMessageImages: invalidateMessageImages, isBindingCurrent: isBindingCurrent,
+framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
+hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
