@@ -252,7 +252,7 @@ function roleRow(s, role){
 function rolesHTML(s){
   var rs = s && s.roles ? s.roles : {};
   var n = ROLES.filter(function(r){ return rs[r] && rs[r].conn; }).length;
-  return '<details id="lm_roles"><summary>用途（' + escHtml(String(n)) + ' 个用途单独指定，其余跟随对话）</summary>'
+  return '<details id="lm_roles" open><summary>用途（' + escHtml(String(n)) + ' 个用途单独指定，其余跟随对话）</summary>'
     + '<div class="kv">默认全部跟随对话连接；需要单独模型时在这里改。留空模型名 = 用连接默认。</div>'
     + ROLES.map(function(r){ return roleRow(s, r); }).join("")
     + '</details>';

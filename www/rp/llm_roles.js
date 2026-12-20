@@ -232,7 +232,7 @@ function html(){
   var s = '<h3>模型连接 · 模型用途</h3>'
     + '<div class="kv">连接只需填写地址和 Key。其他用途默认跟随对话，也可选择自己的连接和模型。</div>'
     + '<div style="margin-top:10px;font-weight:600">模型用途</div>'
-    + roleRow("chat") + '<details><summary>其他用途</summary>' + LLM_ROLES.ROLES.filter(function(r){ return r !== "chat"; }).map(roleRow).join("") + '</details>'
+    + roleRow("chat") + '<details open><summary>其他用途</summary>' + LLM_ROLES.ROLES.filter(function(r){ return r !== "chat"; }).map(roleRow).join("") + '</details>'
     + '<div style="margin-top:12px;font-weight:600">连接列表</div>'
     + (providers.length ? providers.map(providerRow).join("") : '<div class="kv">还没有连接，用下方表单添加第一个。</div>')
     + '<div style="margin-top:12px;font-weight:600">' + (ep ? "编辑连接" : "添加连接") + '</div>'
