@@ -129,6 +129,16 @@ var cg = message.cgBinding || {};
 message.cgBinding = {boundRevisionId: String(cg.boundRevisionId || message.cgBoundRevisionId || revisionIdOf(message)), status: "invalid", invalidReason: why};
 message.cgImgStatus = "invalid";
 delete message.cgImg;
+try{
+  if(message.cgId && typeof localStorage !== "undefined" && localStorage){
+    var metaKey = "nd_cg_art_meta_v1";
+    var parsed = JSON.parse(localStorage.getItem(metaKey) || "{}");
+    if(parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed[message.cgId]){
+      parsed[message.cgId] = Object.assign({}, parsed[message.cgId], {status: "invalid", invalidReason: why});
+      localStorage.setItem(metaKey, JSON.stringify(parsed));
+    }
+  }
+}catch(e){}
 changed = true;
 }
 return changed;
@@ -178,10 +188,13 @@ scene: {place: String((scene && scene.place) || ""), present: Array.isArray(scen
 function framingSummary(ctx){
 ctx = ctx || {};
 var out = [];
-if(ctx.excerptTail) out.push("正文末尾「" + ctx.excerptTail + "」");
-if(Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length)
+var hasNeighbors = Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length;
+var hasRefs = Array.isArray(ctx.characterRefs) && ctx.characterRefs.length;
+/* 单独的 excerpt 已经进入「画面」字段，避免同一段正文重复拼两遍；有近邻/人物参考时才显式列出末尾窗口。 */
+if(ctx.excerptTail && (hasNeighbors || hasRefs)) out.push("正文末尾「" + ctx.excerptTail + "」");
+if(hasNeighbors)
   out.push("近邻消息" + ctx.nearbyMessages.map(function(x){ return String(x.excerpt || ""); }).filter(Boolean).join("／"));
-if(Array.isArray(ctx.characterRefs) && ctx.characterRefs.length)
+if(hasRefs)
   out.push("人物参考图" + ctx.characterRefs.map(function(x){ return x.name + (x.anchor ? "（" + x.anchor + "）" : ""); }).join("、"));
 return out.join("；").slice(0, 900);
 }
@@ -563,7 +576,8 @@ var now = Date.now();
 if(now < _autoOpenUntil) return null;
 var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt,
   history: args.history, historyIndex: args.historyIndex, viewContext: args.viewContext});
-var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""));
+var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""))
+  + "|" + String(args.boundRevisionId || "");
 if(!args.force){
 _pruneRecent(now);
 if(_autoRecent[pkey] && (now - _autoRecent[pkey] < AUTO_DEDUP_TTL_MS)) return _autoCache[pkey] || null;
