@@ -1293,6 +1293,20 @@ return (map && map[c] ? map[c] + " " : "") + "<code>" + esc(c || "—") + "</cod
 function promptDiagEmpty(msg){
 return `<div class="card"><div class="empty">${esc(msg)}</div></div>`;
 }
+function promptDiagPlotDecision(asm){
+const d = asm && asm.plotDecision;
+if(!d) return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div><div class="empty">本轮暂无剧情节点判定</div></div>`;
+const status = d.ok ? (d.status === "forced" ? "死锁保险放行" : "允许推进") : "等待玩家行动";
+const missing = Array.isArray(d.missing) && d.missing.length
+  ? d.missing.map(x=>esc(x)).join("；") : "—";
+let evidence = "—";
+try{ evidence = esc(JSON.stringify(d.evidence || {}, null, 2)); }catch(e){ evidence = "—"; }
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">剧情判定</div>`
++ `<div class="storow"><span>结果</span><span>${esc(status)}</span></div>`
++ `<div class="storow"><span>理由</span><span>${promptDiagReason({}, d.reason)}</span></div>`
++ `<div class="kv">缺失条件：${missing}</div>`
++ `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">证据：${evidence}</pre></div>`;
+}
 function promptDiagOverview(asm, s, lp){
 const segs = (asm && Array.isArray(asm.segments)) ? asm.segments : [];
 const wbRows = (asm && Array.isArray(asm.worldbookDiagnostics)) ? asm.worldbookDiagnostics : [];
@@ -1325,10 +1339,12 @@ const nav = `<div class="btnrow">`
 if(!asm){
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
 + `<div class="meta">输入上限 ${esc(maxCtx)} · 可用预算 ${esc(avail)} tokens</div>`
-+ `<div class="empty">本轮暂无请求装配快照（发送一条消息后重试）</div>${nav}</div>`;
++ `<div class="empty">本轮暂无请求装配快照（发送一条消息后重试）</div>${nav}</div>`
++ promptDiagPlotDecision(asm);
 }
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
 + `<div class="meta">输入上限 ${esc(maxCtx)} · 输出预留 ${esc(response)} · 引导预留 ${esc(priming)} · 可用预算 ${esc(avail)} tokens</div>`
++ promptDiagPlotDecision(asm)
 + `<div class="storow"><span>系统段合计</span><span>${esc(sysTok)} tok</span></div>`
 + `<div class="storow"><span>聊天历史</span><span>${esc(histTok)} tok · 保留 ${hKeep.length} 条 · 裁剪 ${hDrop.length} 条</span></div>`
 + `<div class="storow"><span>出站消息</span><span>${esc(t.messageCount != null ? t.messageCount : "—")} 条 · ${esc(t.messagesTokens != null ? t.messagesTokens : "—")} tok</span></div>`

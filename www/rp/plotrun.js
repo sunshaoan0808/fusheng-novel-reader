@@ -612,7 +612,8 @@ function settlementFor(state){
   }
   return { runId: state.runId, stageId: state.stageId,
     stageTitle: stage ? (stage.title || "") : "", stageNo: idx + 1, totalStages: stages.length,
-    done: doneIds.length, total: nodes.length, keyEvents: keyEvents, choices: choices, next: next };
+    done: doneIds.length, total: nodes.length, goal: stage ? (stage.goal || "") : "",
+    goalReached: true, keyEvents: keyEvents, choices: choices, next: next };
 }
 function transitionFor(runId, stageId){
   var stages = stagesOf(runId), idx = -1;

@@ -40,12 +40,13 @@ function stageEndHTML(s){
   if(s.next){
     nx = `<div class="stageend-next"><div class="stageend-ntitle">下一幕 · 第 ${s.next.no} 幕《${esc(s.next.title)}》</div>`
       + (s.next.firstTitle ? `<div class="stageend-nmeta">开场事件：${esc(s.next.firstTitle)}${s.next.actors && s.next.actors.length ? ` · 在场：${esc(s.next.actors.join("、"))}` : ""}</div>` : "")
-      + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">进入下一幕 ›</button></div>`;
+      + `<button class="btn stageend-go" onclick="plotlineNextStage('${jq(s.runId)}','${jq(s.next.id)}')">确认进入下一幕 ›</button></div>`;
   }else{
     nx = `<div class="stageend-next"><div class="stageend-ntitle">全书终幕已走完</div><div class="stageend-nmeta">这本书的原著线到此结束，可以自由聊聊，或回选幕重走一幕。</div></div>`;
   }
   return `<div class="stageend"><div class="stageend-head">${icon("clapperboard",16)} 本幕走完 · 《${esc(s.stageTitle)}》</div>`
     + `<div class="stageend-meta">第 ${s.stageNo}/${s.totalStages} 幕 · 完成 ${s.done}/${s.total} 个事件</div>`
+    + (s.goal ? `<div class="stageend-goal">幕目标：${esc(s.goal)}</div>` : "")
     + (ev ? `<div class="stageend-sec">关键事件</div><ul class="stageend-list">${ev}</ul>` : "")
     + (ch ? `<div class="stageend-sec">你的选择</div>${ch}` : "")
     + nx + `</div>`;
@@ -1258,6 +1259,7 @@ concise: conciseOn,
 optCards: !!rcfg.optCards, optCount: rcfg.optCount, optMood: rcfg.optMood, optPack: rcfg.optPack || "native", optEvilAdult: !!rcfg.optEvilAdult,
 plotOutline: activePlotOutline(), scenario: scenarioInstr(), oocOn: rcfg.ooc,
 extraPrompt: diceInstrFor(text, __diceFavor), /* 掷骰判定指令(带骰签时才有; 行动骰吃好感修正) */
+plotDecision: null,
 sceneText: getSceneText(), /* S-7 高权重场景 */
 chapterIdx: getChapterIdx(), /* 章节进度：角色知识截止 */
 userMtype: CHAT.narrMode ? "narr" : (CHAT.asSpeaker ? "npc" : "player"),
@@ -1352,6 +1354,19 @@ const __bqBag = (!isTrav && typeof RP_BAGQ !== "undefined") ? RP_BAGQ.bagLine(k)
 const __ngBlock = (isTrav && typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN.ngPlusBlock)
 ? (function(){ try{ const __t = RP_TRAVERSE.get(CHAT.travId); const __st = __t && __t.plotrunId ? RP_PLOTRUN.load(__t.plotrunId) : null; return __st ? RP_PLOTRUN.ngPlusBlock(__st.runId) : ""; }catch(e){ return ""; } })() : "";
 if(__bqQuest || __bqBag) sendOpts.extraPrompt = [sendOpts.extraPrompt, __bqQuest, __bqBag].filter(Boolean).join("\n");
+/* 判幕诊断：在组装 prompt 前记录本轮前台节点的纯判定结果，供装配透视展示。
+ * explainAdvance 不写状态；真正推进仍在回复成功后的 canAdvance 路径完成。 */
+try{
+  if(isTrav && CHAT && CHAT.travId && typeof RP_PLOTRUN !== "undefined" && typeof RP_PLOTRUN.explainAdvance === "function"){
+    const _travD = RP_TRAVERSE.get(CHAT.travId);
+    const _stD = _travD && _travD.plotrunId ? RP_PLOTRUN.load(_travD.plotrunId) : null;
+    if(_stD && _stD.currentNodeId){
+      const _pickD = window.__plotPick;
+      const _fromOptD = !!(_pickD && _pickD.text === String(text||"").trim() && (Date.now() - _pickD.ts) < 60000);
+      sendOpts.plotDecision = RP_PLOTRUN.explainAdvance(_stD, _stD.currentNodeId, text, {fromOption:_fromOptD});
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __emoSubj = (!isGroup && typeof RP_EMOTION !== "undefined") ? emoPickSubject(k, h) : "";
 let __emotionText = (!isGroup && typeof RP_EMOTION !== "undefined") ? RP_EMOTION.prepare(k, __emoSubj) : "";
 /* 2026-12-16 愤怒行为档: 强度×性格×兵器 → 只冷脸/动手/抄家伙(李逵→板斧砍) */
@@ -1379,6 +1394,7 @@ const r = isGroupHost
   userMtype: CHAT.narrMode ? "narr" : "player",
   ppa: sendOpts.ppa, onAligning: sendOpts.onAligning,
   autoContinue: !!__travAutoNext,
+  plotDecision: sendOpts.plotDecision,
   extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
 /* P0-13: 发送等待期间被读档/回溯/清空/导入/切会话作废的旧轮，丢弃迟到结果，不碰新历史 */

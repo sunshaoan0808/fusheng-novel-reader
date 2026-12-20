@@ -374,6 +374,9 @@ var d = await runDirector(chatId, st, o, forceStale);
 if(d){
 if(d.delayed) scheduleDelayed(st, d.delayed);
 if(d.npc && d.npc.length) st.lastNpc = d.npc;
+/* 停滞强制调用必须把导演的 beat 变成当轮事件，推动正文离开日常循环；
+ * 普通定时调用仍只给幕后 brief，避免每次导演检查都强行改写场景。 */
+if(forceStale && d.beat) out.push(renderEventBlock([d.beat]));
 if(d.beat || (d.ban && d.ban.length)) out.push(renderBrief(d));
 st.lastBeat = d.beat || st.lastBeat;
 st.lastPacing = d.pacing;
