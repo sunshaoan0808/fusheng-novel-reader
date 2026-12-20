@@ -211,8 +211,79 @@ function convertWorldbook(input){
     value: {container: container, total: keys.length}};
 }
 
-/* B skeleton: concrete converters are added in separate steps. */
-function convertPromptSlots(input){ return {items: [], report: finalizeReport(makeReport()), value: input || {}}; }
+/* ================= 2. 提示槽位 ================= */
+/* system_prompt / post_history_instructions / depth_prompt 是 ST 的"提示段"。
+ * 浮生已有对应一等字段 (systemPrompt / postHistoryInstructions / depthPrompt),
+ * 这里只做规范化与报告: 顺序固定 system -> post_history -> depth, 文本只 trim,
+ * 不执行其中任何脚本语义 (宏留给 prompt 组装阶段)。 */
+var SLOT_ROLES = {system: 1, user: 1, assistant: 1};
+var DEPTH_MIN = 0, DEPTH_MAX = 10;
+function pickDepthPrompt(src, report, prefix){
+  var dp = src.depth_prompt;
+  if(dp === undefined || dp === null) return null;
+  if(!isPlainObject(dp)){
+    addEntry(report, "manual", prefix + "depth_prompt", "card",
+      "depth_prompt 不是对象，未转换", "invalid_depth_prompt");
+    return null;
+  }
+  var prompt = trimStr(dp.prompt);
+  if(!prompt){
+    addEntry(report, "stripped", prefix + "depth_prompt.prompt", "card",
+      "depth_prompt 正文为空，已剥离", "empty_depth_prompt");
+    return null;
+  }
+  var role = trimStr(dp.role).toLowerCase();
+  var item = {slot: "depth", text: prompt, role: "system", depth: 0, path: prefix + "depth_prompt"};
+  if(role && !SLOT_ROLES[role]){
+    addEntry(report, "degraded", prefix + "depth_prompt.role", "card",
+      "未知 depth_prompt.role，降级为 system", "unknown_depth_role");
+  } else if(role){
+    item.role = role;
+  }
+  if(dp.depth === undefined || dp.depth === null || dp.depth === ""){
+    item.depth = 0;
+  } else {
+    var d = intOr(dp.depth, 0);
+    if(d < DEPTH_MIN || d > DEPTH_MAX){
+      addEntry(report, "degraded", prefix + "depth_prompt.depth", "card",
+        "depth 超出 " + DEPTH_MIN + "-" + DEPTH_MAX + "，已钳制", "depth_clamped");
+      d = Math.max(DEPTH_MIN, Math.min(DEPTH_MAX, d));
+    }
+    item.depth = d;
+  }
+  addEntry(report, "converted", prefix + "depth_prompt", "card", "depth_prompt 已映射到 depth 槽位", "depth_prompt_mapped");
+  return item;
+}
+function convertPromptSlots(input){
+  var report = makeReport();
+  var items = [];
+  var src = input, prefix = "";
+  if(isPlainObject(input) && isPlainObject(input.data)){
+    /* 兼容直接喂整卡: 优先 data, 顶层不重复取; 报告路径带 data. 前缀以便定位原输入 */
+    src = input.data;
+    prefix = "data.";
+  }
+  if(!isPlainObject(src)){
+    if(src !== undefined && src !== null){
+      addEntry(report, "rejected", "input", "card", "提示槽位输入不是对象", "invalid_prompt_input");
+    }
+    return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
+  }
+  var sys = trimStr(src.system_prompt);
+  if(sys){
+    items.push({slot: "system", text: sys, path: prefix + "system_prompt"});
+    addEntry(report, "converted", prefix + "system_prompt", "card", "system_prompt 已映射到 system 槽位", "system_prompt_mapped");
+  }
+  var post = trimStr(src.post_history_instructions);
+  if(post){
+    items.push({slot: "post_history", text: post, path: prefix + "post_history_instructions"});
+    addEntry(report, "converted", prefix + "post_history_instructions", "card",
+      "post_history_instructions 已映射到 post-history 槽位", "post_history_mapped");
+  }
+  var depth = pickDepthPrompt(src, report, prefix);
+  if(depth) items.push(depth);
+  return {items: items, report: finalizeReport(report), value: {slots: items.length}};
+}
 function convertOpenings(input){ return {items: [], report: finalizeReport(makeReport()), value: input || {}}; }
 function convertMacros(input){ return {items: [], report: finalizeReport(makeReport()), value: input == null ? "" : String(input)}; }
 function convertQuickReplies(input){ return {items: [], report: finalizeReport(makeReport()), value: input || []}; }
