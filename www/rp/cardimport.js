@@ -577,10 +577,56 @@ function ensureCompat(card){
     card.postHistoryInstructions = String(raw2.post_history_instructions == null ? "" : raw2.post_history_instructions).trim();
     card.creatorNotes = String(raw2.creator_notes == null ? "" : raw2.creator_notes).trim();
   }
-  if(card.regexScripts == null){
+  if(!Array.isArray(card.regexScripts) || !card.regexScripts.length){
     var raw3 = (card.raw && typeof card.raw === "object") ? card.raw : {};
     var ext3 = (raw3.extensions && typeof raw3.extensions === "object") ? raw3.extensions : null;
-    card.regexScripts = sanitizeCardRegexScripts(ext3 ? ext3.regex_scripts : null);
+    var fixedRe = sanitizeCardRegexScripts(ext3 ? ext3.regex_scripts : null);
+    if(fixedRe && fixedRe.length) card.regexScripts = fixedRe;
+    else if(card.regexScripts == null) card.regexScripts = fixedRe;
+  }
+  /* 旧卡兼容: 早期入库只保存了 raw.character_book 或干脆丢了世界书，
+     读时按同样口径从 raw 回填（世界书是酒馆卡剧情的主骨架，缺了会自由发挥）。 */
+  if(!Array.isArray(card.worldbook) || !card.worldbook.length){
+    var raw5 = (card.raw && typeof card.raw === "object") ? card.raw : {};
+    var rawBook = raw5.character_book || (raw5.data && raw5.data.character_book) || null;
+    var rawEntries = rawBook && Array.isArray(rawBook.entries) ? rawBook.entries.slice(0, WB_MAX) : [];
+    var fixedWb = [];
+    if(rawEntries.length && typeof RP_LOREBOOK !== "undefined" && RP_LOREBOOK.importST){
+      try{ fixedWb = RP_LOREBOOK.importST({entries: rawEntries}) || []; }catch(e){ fixedWb = []; }
+    }
+    if(!fixedWb.length && rawEntries.length){
+      rawEntries.forEach(function(e, i){
+        if(!e || !e.content) return;
+        fixedWb.push({
+          title: e.name || ("卡片世界书 " + (i + 1)),
+          trigger_keywords: e.keys || e.keywords || [],
+          content: String(e.content),
+          priority: 55, enabled: e.enabled !== false,
+        });
+      });
+    }
+    if(fixedWb.length){
+      fixedWb.forEach(function(e){
+        if(e && typeof e.content === "string" && e.content.length > FIELD_MAX) e.content = e.content.slice(0, FIELD_MAX);
+      });
+      card.worldbook = fixedWb;
+      if(!card.bookMeta && rawBook){
+        card.bookMeta = {
+          name: capStr(rawBook.name, NAME_MAX).trim(),
+          scan_depth: rawBook.scan_depth != null ? +rawBook.scan_depth : null,
+          token_budget: rawBook.token_budget != null ? +rawBook.token_budget : null,
+          recursive_scanning: !!rawBook.recursive_scanning,
+        };
+      }
+    }
+  }
+  if(card.depthPrompt == null){
+    var rawDp = (card.raw && typeof card.raw === "object" && card.raw.depth_prompt && typeof card.raw.depth_prompt === "object") ? card.raw.depth_prompt : null;
+    if(rawDp && rawDp.prompt){
+      card.depthPrompt = {prompt: capStr(rawDp.prompt, FIELD_MAX).trim(),
+        role: rawDp.role === "user" || rawDp.role === "assistant" ? rawDp.role : "system",
+        depth: Math.max(0, parseInt(rawDp.depth, 10) || 0)};
+    }
   }
   if(card.tavernStructure == null) card.tavernStructure = extractTavernStructure(card.worldbook);
   /* 旧卡兼容: 早期入库未保留 alternate_greetings（只存了 raw），导致开场选择器只剩【主页】/0 个开场。
