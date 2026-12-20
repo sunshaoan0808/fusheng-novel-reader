@@ -17,6 +17,7 @@ var SCHEMA = 1;
 var MARKER_PREFIXES = ["nd_idbidx_", "nd_idbcopied_", "nd_fileidx_"];
 var MARKER_KEYS = { "nd_store_v": 1 };
 var SOULBAK_PREFIX = "nd_soulmem_bak_";
+var BACKUP_STATE_PREFIX = "nd_backup_";
 /* 与 securekey.js 的 PROTECTED 口径一致，另覆盖生图/语音类 Key 字段名 */
 var KEY_FIELD = /^(key|apiKey|api_key|imgKey|ttsKey|asrKey|secret)$/;
 /* 次序即优先级：先匹配更具体的域；raw 永远最后 */
@@ -53,6 +54,7 @@ function appVersion(){
   return "";
 }
 function _isMarker(k){ if(MARKER_KEYS[k]) return true; for(var i = 0; i < MARKER_PREFIXES.length; i++){ if(k.indexOf(MARKER_PREFIXES[i]) === 0) return true; } return false; }
+function _isBackupState(k){ return String(k).indexOf(BACKUP_STATE_PREFIX) === 0; }
 /* store 侧键枚举：真实 RP_STORE 不导出全量键（只靠 LS 落盘标记），但允许注入
  * 带 listKeys()/keys()/allKeys() 的 store（Node 测试桩 / 将来 IDB 全量枚举）。 */
 function _storeKeys(store){
@@ -92,7 +94,7 @@ function listKeys(st, store, extraKeys){
   if(extraKeys && typeof extraKeys.length === "number"){
     for(i = 0; i < extraKeys.length; i++){ if(extraKeys[i] != null) out[String(extraKeys[i])] = 1; }
   }
-  var keys = Object.keys(out).filter(function(k){ return !_isMarker(k); });
+  var keys = Object.keys(out).filter(function(k){ return !_isMarker(k) && !_isBackupState(k); });
   return keys;
 }
 function domainOf(key){
@@ -188,6 +190,7 @@ function collect(opts){
   var dropped = { soulbak: 0, unknown: 0, packs: 0 };
   var jobs = [];
   keys.forEach(function(k){
+    if(_isBackupState(k)) return; /* 备份系统自身状态不能被旧包恢复覆盖 */
     /* FSPK 的大型 base64 blob（含 staging/.bak）不进 JSON 备份。
      * 索引仍由 nd_* 兜底采集；显式计数供 UI/健康提醒另行导出剧本包。 */
     if(k.indexOf("packs/") === 0){ dropped.packs++; return; }
