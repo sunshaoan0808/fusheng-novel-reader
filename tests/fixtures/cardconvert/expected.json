@@ -219,6 +219,11 @@
         "source": "card",
         "reason": "未知世界书扩展：保留原始值，不执行",
         "rule": "unknown_worldbook_extension",
+        "value": {
+          "hash": "4db211e5",
+          "size": 4,
+          "type": "boolean"
+        },
         "category": "worldbook"
       },
       {
@@ -456,7 +461,12 @@
         "source": "card",
         "reason": "未知扩展字段：保留键名与摘要，不执行",
         "rule": "unknown_extension",
-        "category": "extensions"
+        "category": "extensions",
+        "value": {
+          "hash": "795076b4",
+          "size": 13,
+          "type": "object"
+        }
       }
     ],
     "counts": {

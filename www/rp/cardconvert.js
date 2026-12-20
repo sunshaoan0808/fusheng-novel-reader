@@ -96,6 +96,21 @@ function ownKeys(o){
   return out;
 }
 function hasOwn(o, k){ return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+/* 未知值的稳定指纹: 只留哈希/尺寸/类型, 不把原值带进结果 (原值可能很大或带敏感内容)。
+ * 同一值必得同一指纹, 不同值几乎不会撞号, 所以报告既能定位又不会搬运数据。 */
+function describeValue(v){
+  var json;
+  try{ json = JSON.stringify(v); }
+  catch(e){ json = String(v); }
+  if(json === undefined) json = String(v);
+  var h = 0x811c9dc5;
+  for(var i = 0; i < json.length; i++){
+    h ^= json.charCodeAt(i) & 0xff;
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+  }
+  return {hash: ("00000000" + h.toString(16)).slice(-8), size: json.length,
+    type: Array.isArray(v) ? "array" : typeof v};
+}
 
 /* ================= 1. 世界书 ================= */
 /* character_book.entries 支持数组与对象两种容器; 条目字段映射到浮生世界书条目形状,
@@ -197,7 +212,8 @@ function convertWorldbook(input, prefix){
       if(WB_KNOWN[ek[j]]) continue;
       item.unknown[ek[j]] = entry[ek[j]];
       addEntry(report, "manual", path + "." + ek[j], "card",
-        "未知世界书字段：保留原始值，不执行", "unknown_worldbook_field");
+        "未知世界书字段：保留原始值，不执行", "unknown_worldbook_field", undefined,
+        {value: describeValue(entry[ek[j]])});
     }
     /* 未知扩展键同样逐项追踪。 */
     if(ext){
@@ -205,7 +221,8 @@ function convertWorldbook(input, prefix){
       for(var x = 0; x < xk.length; x++){
         if(WB_KNOWN_EXT[xk[x]]) continue;
         addEntry(report, "manual", path + ".extensions." + xk[x], "card",
-          "未知世界书扩展：保留原始值，不执行", "unknown_worldbook_extension");
+          "未知世界书扩展：保留原始值，不执行", "unknown_worldbook_extension", undefined,
+          {value: describeValue(ext[xk[x]])});
       }
     }
     addEntry(report, "converted", path, "card",
@@ -651,7 +668,8 @@ function convert(card){
       var k = extKeys[x];
       if(QR_KEYS.indexOf(k) >= 0) continue;
       addEntry(out.report, "manual", box.prefix + "extensions." + k, "card",
-        "未知扩展字段：保留键名与摘要，不执行", "unknown_extension", undefined, {category: "extensions"});
+        "未知扩展字段：保留键名与摘要，不执行", "unknown_extension", undefined,
+        {category: "extensions", value: describeValue(src.extensions[k])});
     }
   }
   out.report = finalizeReport(out.report);
