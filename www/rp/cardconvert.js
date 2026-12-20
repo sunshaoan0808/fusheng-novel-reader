@@ -284,7 +284,66 @@ function convertPromptSlots(input){
   if(depth) items.push(depth);
   return {items: items, report: finalizeReport(report), value: {slots: items.length}};
 }
-function convertOpenings(input){ return {items: [], report: finalizeReport(makeReport()), value: input || {}}; }
+/* ================= 3. 多开场 ================= */
+/* first_mes 恒为首项且默认 (ST 语义: 固定开场); alternate_greetings 保序追加。
+ * 空文本剥离、重复项剥离、非文本项降级丢弃; 每项都带原输入路径以便定位。 */
+var OPENING_MAX = 32;
+function pushOpening(items, seen, report, text, path, isDefault){
+  var t = trimStr(text);
+  if(!t){
+    addEntry(report, "stripped", path, "card", "空开场已剥离", "empty_opening");
+    return;
+  }
+  if(seen[t]){
+    addEntry(report, "stripped", path, "card", "重复开场已剥离", "duplicate_opening");
+    return;
+  }
+  if(items.length >= OPENING_MAX){
+    addEntry(report, "stripped", path, "card", "开场数量超过上限 " + OPENING_MAX + "，已剥离", "too_many_openings");
+    return;
+  }
+  seen[t] = 1;
+  items.push({index: items.length, text: t, isDefault: !!isDefault, path: path});
+  addEntry(report, "converted", path, "card", isDefault ? "默认开场已映射" : "备选开场已映射",
+    isDefault ? "default_opening_mapped" : "alternate_opening_mapped");
+}
+function convertOpenings(input){
+  var report = makeReport();
+  var items = [], seen = {};
+  if(Array.isArray(input)){
+    for(var i = 0; i < input.length; i++){
+      var v = input[i];
+      if(typeof v !== "string"){
+        addEntry(report, "degraded", "openings." + i, "card", "非文本开场，未转换", "non_text_opening");
+        continue;
+      }
+      pushOpening(items, seen, report, v, "openings." + i, i === 0);
+    }
+    return {items: items, report: finalizeReport(report), value: {container: "array", total: input.length}};
+  }
+  if(!isPlainObject(input)){
+    if(input !== undefined && input !== null){
+      addEntry(report, "rejected", "input", "card", "多开场输入既不是对象也不是数组", "invalid_openings_input");
+    }
+    return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
+  }
+  pushOpening(items, seen, report, input.first_mes, "first_mes", true);
+  var alts = input.alternate_greetings;
+  if(alts !== undefined && alts !== null && !Array.isArray(alts)){
+    addEntry(report, "degraded", "alternate_greetings", "card",
+      "alternate_greetings 不是数组，已忽略", "invalid_alternate_greetings");
+    alts = [];
+  }
+  alts = alts || [];
+  for(var j = 0; j < alts.length; j++){
+    if(typeof alts[j] !== "string"){
+      addEntry(report, "degraded", "alternate_greetings." + j, "card", "非文本开场，未转换", "non_text_opening");
+      continue;
+    }
+    pushOpening(items, seen, report, alts[j], "alternate_greetings." + j, false);
+  }
+  return {items: items, report: finalizeReport(report), value: {container: "object", total: items.length}};
+}
 function convertMacros(input){ return {items: [], report: finalizeReport(makeReport()), value: input == null ? "" : String(input)}; }
 function convertQuickReplies(input){ return {items: [], report: finalizeReport(makeReport()), value: input || []}; }
 function convert(card){
