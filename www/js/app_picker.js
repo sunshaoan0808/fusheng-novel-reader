@@ -555,11 +555,27 @@ log.addEventListener("touchstart", (e)=>{
  * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
  * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
 let barsArmed = false;
+let __lastUserScrollAt = 0;
+/* P1-s：用户真实滑动/滚轮意图时间戳（document 捕获，日志元素重建后也有效）。
+ * 只有真实手势/滚轮才会进入沉浸；程序化吸底、CG 图迟到落图不触发。 */
+try{
+  document.addEventListener("touchmove", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+  document.addEventListener("wheel", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+}catch(e){}
 /* P1-r：新进聊天/刚重建日志时重置进场宽限；旧聊天里滑过留下的 barsArmed=true
  * 会让新聊天的 CG 图迟到落图/自动吸底滚动误触发隐藏底栏（只剩细条）。 */
 window.__chatEnterResetBars = function(){
   try{
     barsArmed = false;
+    __lastUserScrollAt = 0;
     markProgScroll();
     setBars(true);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -702,7 +718,8 @@ log.addEventListener("scroll", ()=>{
    * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
   if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(barsArmed && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
+  const userScrolling = barsArmed || (__lastUserScrollAt && (Date.now() - __lastUserScrollAt) < 800);
+  if(userScrolling && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");
