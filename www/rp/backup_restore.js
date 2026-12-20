@@ -428,6 +428,10 @@ function _selectPayload(unpacked, opts, notes){
     byDomain[id] = jobs; total += jobs.length;
   });
   if(!total){
+    if(opts.replaceAll && opts.skipSnapshot){
+      notes.push("空恢复前快照：清理本次恢复涉及域中新增的键。");
+      return { scope: scope, character: ch, itemKey: itemKey, byDomain: {} };
+    }
     throw fail(scope === "item"
       ? ("备份包里没有键 " + itemKey + "，未写入任何数据。")
       : ("备份包里没有与「" + ch + "」相关的数据，未写入任何数据。"), "empty");
@@ -463,8 +467,14 @@ function _snapshot(ctx, sel, opts, st){
       return col.domains[id] && Object.keys(col.domains[id].keys || {}).length;
     });
     if(!hasData){
-      st.notes.push("恢复前快照跳过：当前无可快照数据（将被覆盖的域本来就是空的）。");
-      return { name: null, bytes: 0, verified: false, skipped: true, scoped: sel.scope !== "full" };
+      /* ZIP 不能没有 data 文件：用会被恢复筛选器丢弃的内部哨兵承载空快照。 */
+      var marker = BACKUP_STATE_PREFIX + "empty_snapshot";
+      var markerText = JSON.stringify({ marker: true });
+      col.domains = { raw: { id: "raw", label: "恢复空快照哨兵", keys: {}, count: 1,
+        bytes: markerText.length, meta: null } };
+      col.domains.raw.keys[marker] = true;
+      col.counts = { raw: 1 };
+      col.bytes = { total: markerText.length, byDomain: { raw: markerText.length } };
     }
     var ser = ctx.b1.serialize(col);
     return Promise.resolve(ctx.pkg.packBackup(ser, { includes: inc, now: now })).then(function(bytes){
@@ -678,7 +688,8 @@ function restore(input, opts){
     ctx = _ctx(opts);
     return _unpack(ctx, input);
   }).then(function(unpacked){
-    if(!unpacked || !unpacked.domains || !Object.keys(unpacked.domains).length)
+    if(!unpacked || !unpacked.domains || (!Object.keys(unpacked.domains).length
+      && !(opts.replaceAll && opts.skipSnapshot)))
       throw fail("备份包里没有可恢复的数据域。", "empty");
     st.inc = (unpacked.includes && typeof unpacked.includes === "object") ? unpacked.includes : null;
     var nb = (unpacked.blobs && typeof unpacked.blobs === "object") ? Object.keys(unpacked.blobs).length : 0;

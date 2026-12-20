@@ -89,7 +89,8 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("A5 记忆写回", J(read(dst, "nd_mem2_run_a")) === J(MEM));
   t("A6 剧本包索引+元数据写回", read(dst, "nd_package_index").length === 1 && !!read(dst, "nd_package_pkg_1_meta"));
   t("A7 世界书写回", J(read(dst, "nd_lore_run_a")) === J([{ title: "设定", keys: ["雨"], content: "雨是蓝色的" }]));
-  t("A8 空目标无快照（原数据为空）", r0.snapshot && r0.snapshot.skipped === true);
+  t("A8 空目标也创建已验证空快照", r0.snapshot && r0.snapshot.verified === true
+    && r0.snapshot.skipped === false);
   t("A9 结果带 rollback 入口", typeof r0.rollback === "function");
   t("A10 写入期回读比对通过（written 计数>0）", Object.keys(r0.written).length >= 6);
 
@@ -198,6 +199,19 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("R4.7 nd_backup_* 不进入备份也不覆盖本机运行态",
     dstR4.getItem("nd_backup_cfg") === J({ enabled: true, dirty: true })
     && !Array.from(dstR4._m.keys()).some(k => k.indexOf("nd_backup_") === 0 && k !== "nd_backup_cfg"));
+
+  /* R5：空目标也要有空快照，写入失败后能清理已经写入的键。 */
+  const dstR5 = mkStorage({}, { failOn: "nd_theme_v1", failLeft: 99 });
+  const brR5 = mkBridge();
+  const rR5 = await R.restore(bytes, { storage: dstR5, bridge: brR5, b1: B1, pkg: B2, now: NOW });
+  t("R5.1 空目标仍创建已验证快照", rR5.ok === false && rR5.snapshot && rR5.snapshot.verified === true
+    && rR5.snapshot.skipped === false);
+  t("R5.2 空目标失败仍返回可用 rollback", typeof rR5.rollback === "function");
+  dstR5.failOn = null;
+  const rR5b = await rR5.rollback();
+  t("R5.3 rollback 清理空快照之后已写入的数据", rR5b && rR5b.ok === true
+    && dstR5.getItem("nd_chat_run_a") == null && dstR5.getItem("nd_lore_run_a") == null
+    && dstR5.getItem("nd_theme_v1") == null);
 
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });
