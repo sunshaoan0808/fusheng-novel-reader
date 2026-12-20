@@ -905,8 +905,20 @@ function normalizeTavern(d){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    var before = typeof copy.content === "string" ? copy.content : "";
     if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
     if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    /* sapiH: 剥离模板后变成空正文的条目会被 RP_LOREBOOK.importST 静默丢弃
+     * （它 `if(!content) return;`）。以前真实卡（迟归人 第 13 条多阶段控制器）
+     * 44 条进、43 条入库，报告里只有“移除模板标记（32 处）”，没有任何“条目未入库”的记录。
+     * 这里先把“将因剥离而丢失”的事实记进报告，让用户能定位。 */
+    if(before.trim() && !String(copy.content || "").trim()){
+      _ccReport(conversionReport.discarded, {
+        source: "character_book.entries[" + i + "].content",
+        reason: "模板/EJS 剥离后条目正文为空，该世界书条目不入库（原卡依赖酒馆模板运行语义）",
+        detail: String(copy.name || copy.comment || "条目 " + i).slice(0, 60)
+      });
+    }
     return copy;
   });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/

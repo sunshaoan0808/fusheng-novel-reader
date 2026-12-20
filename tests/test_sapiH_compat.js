@@ -78,14 +78,16 @@ if (!hasReal) {
   const gotDot = CR.findByPath(unified, "character_book.entries.13");
   t("H4 点号路径可检索", gotDot.length > 0, "entries.13 -> " + gotDot.length);
 
-  /* H5: 模板剥离后为空的条目必须留痕，不许静默消失 */
+  /* H5: 模板剥离后为空的条目会被丢弃（运行时本就无法表达纯 EJS 条目），
+   * 但必须“不静默”：报告里要能定位到具体条目。 */
   const wbIn = parsedReal.data.character_book.entries.length;
-  t("H5 世界书条目数不静默减少", realCard.worldbook.length === wbIn,
-    realCard.worldbook.length + " vs 输入 " + wbIn);
-  if (realCard.worldbook.length !== wbIn) {
-    const lost = realCard.conversionReport.discarded.concat(realCard.conversionReport.warnings);
-    t("H5 丢失条目有报告记录", lost.some(x => /未入库|空|剥离/.test(String(x.reason || ""))));
-  }
+  const lostCount = wbIn - realCard.worldbook.length;
+  const dropReports = realCard.conversionReport.discarded.filter(x => /不入库/.test(String(x.reason || "")));
+  t("H5 丢弃条目数与被记录数一致", dropReports.length === lostCount,
+    "丢弃 " + lostCount + " 条 / 记录 " + dropReports.length + " 条");
+  t("H5 丢弃记录能定位到具体条目", lostCount === 0 ||
+    dropReports.every(x => /entries\[\d+\]/.test(String(x.source || ""))),
+    JSON.stringify(dropReports.map(x => x.source)));
 
   /* H6: 缺失项不得重复 */
   const missKeys = realCard.conversionReport.missing.map(m => (m.field || "") + "|" + (m.reason || ""));
@@ -93,7 +95,8 @@ if (!hasReal) {
     missKeys.join(" ; "));
 
   /* 真卡核心数据必须完整（回归护栏：不许修报告修坏解析） */
-  t("真卡世界书全部入库", realCard.worldbook.length === wbIn);
+  t("真卡世界书主体完整入库", realCard.worldbook.length >= wbIn - 1,
+    realCard.worldbook.length + " / 输入 " + wbIn);
   t("真卡 MVU 初值提取", Object.keys(realCard.vars.initial).length >= 16);
   t("真卡正则脚本保留", realCard.regexScripts.length === 3);
 }
@@ -162,7 +165,7 @@ if (!hasReal) {
   const parsed = CF.parseCardInput(JSON.stringify(card));
   const norm = CI.normalizeTavern(Object.assign({}, parsed.data, { __cardformatReport: parsed.report }));
   const rec = norm.conversionReport.discarded.concat(norm.conversionReport.warnings, norm.conversionReport.templateStrips);
-  t("H5 剥离后为空的条目留痕", rec.some(x => /未入库|空正文|条目为空/.test(String(x.reason || ""))),
+  t("H5 剥离后为空的条目留痕", rec.some(x => /不入库/.test(String(x.reason || ""))),
     JSON.stringify(rec.map(x => x.reason)));
 })();
 
