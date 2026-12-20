@@ -26,6 +26,11 @@ const wb = C.convertWorldbook({entries: {
 t("世界书按 insertion_order 稳定排序", wb.items.length === 2 && wb.items[0].name === "前条目" && wb.items[1].name === "后条目");
 t("世界书字段映射", wb.items[0].keysecondary[0] === "暗号" && wb.items[1].key.join("|") === "乙|丙" && wb.items[1].enabled === false);
 t("世界书未知字段有路径报告", wb.report.entries.some(e => e.path === "character_book.entries.first.extensions.author_only" && e.status === "manual"));
+/* 条目 id 是稳定身份: 只由条目在书内的位置决定, 不随整卡/data 包装层漂移。 */
+const idPacked = C.convert({data: {character_book: {entries: {a: {name: "A", content: "正文"}}}}}).worldbook[0];
+const idFlat = C.convert({character_book: {entries: {a: {name: "A", content: "正文"}}}}).worldbook[0];
+t("世界书条目 id 不随包装层变化", idPacked.id === idFlat.id && idPacked.id === "character_book.entries.a");
+t("世界书条目显式 id 优先", C.convert({character_book: {entries: {a: {id: "my-id", content: "正文"}}}}).worldbook[0].id === "my-id");
 const emptyWb = C.convertWorldbook({entries: [{name: "空", content: ""}]});
 t("空世界书条目安全剥离", emptyWb.items.length === 0 && emptyWb.report.entries.some(e => e.status === "stripped"));
 
