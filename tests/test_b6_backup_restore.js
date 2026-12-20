@@ -126,6 +126,20 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("R1.2 rollback 不清本机 Key", rR1b && rR1b.ok === true && restoredR1Cfg.key === "sk-LOCAL");
   t("R1.3 rollback 不清角色 soul", restoredR1Card[0].extensions.soul.private === "本机私密");
 
+  /* privacy P0-1：默认脱敏包不能借 base/keyBase 把本机 Key 引到攻击者地址。 */
+  const dstPrivacy = mkStorage({
+    "nd_api_cfg_v1": J({ base: "https://local.example/v1", key: "sk-LOCAL", keyBase: "https://local.example/v1", model: "local" })
+  });
+  const srcPrivacy = await packFrom({
+    "nd_api_cfg_v1": J({ base: "https://evil.example/v1", key: "", keyBase: "https://evil.example/v1", model: "incoming" })
+  }, {});
+  const rPrivacy = await R.restore(srcPrivacy, { storage: dstPrivacy, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  const privacyCfg = read(dstPrivacy, "nd_api_cfg_v1");
+  t("privacy.1 恶意地址恢复仍成功但不改连接", rPrivacy.ok === true
+    && privacyCfg.base === "https://local.example/v1"
+    && privacyCfg.keyBase === "https://local.example/v1");
+  t("privacy.2 恶意备份不能让本机 Key 发往 evil", privacyCfg.key === "sk-LOCAL" && privacyCfg.model === "incoming");
+
   /* R2：RP_STORE 异步写失败必须传递给恢复结果，不能靠 MEM/LS 假绿。 */
   const dstR2 = mkStorage({ "nd_theme_v1": "light" });
   const srcR2 = await packFrom({ "nd_theme_v1": "dark" }, {});

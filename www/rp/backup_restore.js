@@ -294,6 +294,52 @@ function mergeConfig(cur, inc){
   });
   return out;
 }
+function _hasText(v){ return v != null && String(v).trim() !== ""; }
+function _configArrayMatch(cur, item, index){
+  if(!Array.isArray(cur)) return null;
+  var fields = ["id", "pid", "name"];
+  for(var f = 0; f < fields.length; f++){
+    var field = fields[f];
+    if(item && item[field] != null){
+      for(var i = 0; i < cur.length; i++){
+        if(cur[i] && cur[i][field] != null && String(cur[i][field]) === String(item[field])) return cur[i];
+      }
+    }
+  }
+  return cur[index] || null;
+}
+/* 配置恢复的安全变体：脱敏备份的空 key 不能把已有凭证绑定到来包的 base/keyBase。
+ * 数组仍保持旧的整数组替换语义，但逐项保护厂家记录里的绑定地址。 */
+function mergeConfigSecure(cur, inc){
+  if(Array.isArray(inc)){
+    var arr = inc.map(clone);
+    if(!Array.isArray(cur)) return arr;
+    for(var i = 0; i < inc.length; i++){
+      if(!isPlainObj(inc[i])) continue;
+      var old = _configArrayMatch(cur, inc[i], i);
+      if(isPlainObj(old)) arr[i] = mergeConfigSecure(old, inc[i]);
+    }
+    return arr;
+  }
+  if(!isPlainObj(inc)) return isEmpty(inc) ? clone(cur) : clone(inc);
+  if(!isPlainObj(cur)) return clone(inc);
+  var out = clone(cur);
+  Object.keys(inc).forEach(function(k){
+    var iv = inc[k];
+    if(isEmpty(iv)) return;
+    if(isPlainObj(iv) && isPlainObj(out[k])){ out[k] = mergeConfigSecure(out[k], iv); return; }
+    if(Array.isArray(iv)){ out[k] = mergeConfigSecure(out[k], iv); return; }
+    out[k] = clone(iv);
+  });
+  /* 默认备份把 key 清空并标记 __redacted；保持本机地址与 key 归属，
+   * 否则恶意包可写入 base/keyBase，随后复用本机 Key 向攻击者发请求。 */
+  if(_hasText(cur.key) && !_hasText(inc.key)){
+    if(Object.prototype.hasOwnProperty.call(cur, "base")) out.base = clone(cur.base);
+    if(Object.prototype.hasOwnProperty.call(cur, "keyBase")) out.keyBase = clone(cur.keyBase);
+    else delete out.keyBase;
+  }
+  return out;
+}
 /* 非核心域与未来 raw 键采用保守策略：本机已有标量优先，数组并集，对象只补缺。
  * 这样恢复旧包不会静默抹掉本机新增数据，同时空目标仍能完整导入。 */
 function mergePreserveArray(cur, inc){
@@ -562,7 +608,9 @@ function _applyKey(ctx, domainId, job, opts, st){
       }else{
         out.value = mergeConfig(cur, inc);
       }
-    }else if(domainId === "config" || domainId === "prefs"){
+    }else if(domainId === "config"){
+      out.value = mergeConfigSecure(cur, inc);
+    }else if(domainId === "prefs"){
       out.value = mergeConfig(cur, inc);
     }else if(KNOWN_DOMAINS[domainId]){
       out.value = mergePreserve(cur, inc);
