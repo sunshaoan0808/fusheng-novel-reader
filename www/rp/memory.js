@@ -92,6 +92,67 @@ if(m.view) s += "【此刻看法: " + m.view + "】";
 return s;
 }
 
+/* AIRP D2: citation text is only trusted after it is anchored in the analyzed source. */
+function normalizeCitationText(text){
+  return String(text == null ? "" : text).replace(/[\s\u200b\ufeff]+/g, "");
+}
+function citationSources(evidence){
+  if(Array.isArray(evidence)) return evidence;
+  if(!evidence || typeof evidence !== "object") return [];
+  return evidence.sources || evidence.messages || evidence.history || evidence.chunks || [];
+}
+function citationSourceId(src){
+  if(!src || typeof src !== "object") return null;
+  var id = src.sourceId != null ? src.sourceId : (src.id != null ? src.id : (src.mid != null ? src.mid : src.revisionId));
+  return id == null || id === "" ? null : String(id);
+}
+function citationSourceText(src){
+  if(src == null) return "";
+  if(typeof src === "string") return src;
+  return src.content != null ? String(src.content) : (src.text != null ? String(src.text) : (src.body != null ? String(src.body) : ""));
+}
+function verifyCitation(quote, evidence){
+  var text = quote && typeof quote === "object" ? quote.text : quote;
+  text = String(text == null ? "" : text);
+  if(!text.trim()) return {status: "unverifiable", reason: "empty-quote"};
+  var sources = citationSources(evidence);
+  if(!sources.length) return {status: "unverifiable", reason: "no-source"};
+  var wanted = quote && typeof quote === "object" && quote.sourceId != null ? String(quote.sourceId) : null;
+  var needle = normalizeCitationText(text), matched = null, sourceMatched = false;
+  for(var i = 0; i < sources.length; i++){
+    var src = sources[i], sid = citationSourceId(src);
+    if(wanted != null && sid !== wanted) continue;
+    sourceMatched = true;
+    if(needle && normalizeCitationText(citationSourceText(src)).indexOf(needle) >= 0){ matched = {sourceId: sid}; break; }
+  }
+  if(!matched) return {status: "rejected", reason: sourceMatched ? "quote-not-found" : "source-not-found"};
+  return {status: "verified", sourceId: matched.sourceId, text: text};
+}
+function inheritCitation(dst, src){
+  if(!dst || !src || src.quote == null) return dst;
+  dst.quote = typeof src.quote === "object" ? JSON.parse(JSON.stringify(src.quote)) : String(src.quote);
+  if(src.quoteStatus) dst.quoteStatus = src.quoteStatus;
+  if(src.quoteSourceId != null) dst.quoteSourceId = src.quoteSourceId;
+  return dst;
+}
+function applyCitation(dst, src, evidence, audit){
+  if(!dst || !src || src.quote == null) return dst;
+  var result = verifyCitation(src.quote, evidence);
+  audit.checked++;
+  if(result.status === "verified"){
+    dst.quote = typeof src.quote === "object" ? JSON.parse(JSON.stringify(src.quote)) : String(src.quote);
+    dst.quoteStatus = "verified";
+    if(result.sourceId != null) dst.quoteSourceId = result.sourceId;
+    audit.verified++;
+  }else{
+    delete dst.quote;
+    dst.quoteStatus = result.status === "unverifiable" ? "unverifiable" : "rejected";
+    dst.quoteReason = result.reason;
+    audit[result.status === "unverifiable" ? "unverifiable" : "rejected"]++;
+  }
+  return dst;
+}
+
 /* token 估算 (与 RP_PROMPT.estTokens 同公式: 1 汉字 ≈ 1.6 token) */
 function estTokens(s){
 s = String(s || "");
@@ -275,7 +336,7 @@ return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHi
 }
 /* LeanMem 解析: drop -> 三库不动(水位照常推进); 新格式 -> 分流写入;
  * 旧格式(short/long) -> 走旧 parseState 再种子化 (兼容)。msgRange={from,to} 回填 record 指针。 */
-function parseState3(raw, prev, msgRange){
+function parseState3(raw, prev, msgRange, citationEvidence){
 prev = prev || {};
 if(!prev.migrated3) prev = seedStores(prev);
 var t = String(raw || "").replace(/```json|```/g, "");
@@ -290,6 +351,7 @@ var base = parseState(raw, prev); // 旧格式兼容 (short/long/mood)
 if(base) return seedStores(base);
 return null;
 }
+var citationAudit = {checked: 0, verified: 0, rejected: 0, unverifiable: 0};
 var p3 = (prev.profile3 || []).slice(), e3 = (prev.event3 || []).slice(), r3 = (prev.record3 || []).slice();
 var apexW = (typeof RP_APEX !== "undefined") && RP_APEX.on(); // APEX-MEM: 开则只追加版本, 关则覆盖式旧行为
 /* 用户作废过的条目（最新版带 void）分析合并时跳过，不许模型下一轮又给救活 */
@@ -315,6 +377,8 @@ if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 if(found < 0 && foundVoid) return; /* 命中作废条目：用户已删，模型重报也不收 */
 function p3rec(base, isNew){
 var rec = {id: base.id, fromPin: !!base.fromPin, text: tx, updatedAt: Date.now()};
+inheritCitation(rec, base);
+applyCitation(rec, it, citationEvidence, citationAudit);
 var oldRel = pickStructFields(base.relationship, REL_FIELDS, 60);
 var nr = oldRel || rel ? {} : null;
 if(nr){ if(oldRel) for(var k in oldRel) nr[k] = oldRel[k];
@@ -349,6 +413,7 @@ if(_fc + tx.length > FACTS_MAX_CHARS) return; /* 自动抽取超限静默跳过,
 _fc += tx.length;
 var nid = nextStoreId(p3);
 var rec = {id: nid, text: tx, cat: cat, fact: true, auto: true, updatedAt: Date.now()};
+applyCitation(rec, f, citationEvidence, citationAudit);
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
 });
@@ -373,6 +438,8 @@ if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也�
 if(m){
 var ns = ((m.state ? m.state + "；" : "") + state).slice(0, 200);
 var mg = {topic: m.topic, t_anchor: m.t_anchor || ta, state: ns, merged: (m.merged || 1) + 1, kind: kind || m.kind || ""};
+inheritCitation(mg, m);
+applyCitation(mg, ev, citationEvidence, citationAudit);
 mergeStructFields(mg, pickStructFields(m, EVENT_STRUCT_FIELDS, 80), EVENT_STRUCT_FIELDS);
 mergeStructFields(mg, sf, EVENT_STRUCT_FIELDS);
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", m.id, mg, false));
@@ -380,6 +447,7 @@ else { for(var k in mg) m[k] = mg[k]; m.updatedAt = Date.now(); }
 }else{
 var nid = nextStoreId(e3);
 var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, updatedAt: Date.now()};
+applyCitation(ne, ev, citationEvidence, citationAudit);
 if(sf) for(var k2 in sf) ne[k2] = sf[k2];
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
@@ -407,7 +475,7 @@ var _e3 = RP_APEX.ensure({profile3: p3, event3: e3, record3: r3});
 p3 = _e3.st.profile3; e3 = _e3.st.event3; r3 = _e3.st.record3;
 }
 return {mood: mood, short: prev.short || [], long: prev.long || "",
-profile3: p3, event3: e3, record3: r3, migrated3: true, updatedAt: Date.now()};
+profile3: p3, event3: e3, record3: r3, migrated3: true, updatedAt: Date.now(), citationAudit: citationAudit};
 }
 
 /* P0-2: 铁律记忆 (S-8: 400 -> 2000 字常驻框, 对标 Nomi Shared Notes): 按角色卡维度 nd_ironlaw_<cardId>, cardId 取不到则 runId_name */
@@ -1083,7 +1151,10 @@ raw = await callChat(sumCfg, [
 : buildAnalysisPrompt(name, cardHint, st, newMsgs)},
 ], 0.3);
 } catch(e){ setMemStatus(runId, name, "fail"); return {analyzed: false};} // 失败: 不打断, 下次重试
-var next = lean ? parseState3(raw, st, msgRange) : parseState(raw, st);
+var citationEvidence = {sources: history.slice(idx, lastIncluded + 1).map(function(m){
+  return {id: msgIdOf(m), content: m && m.content == null ? "" : String(m.content || "")};
+})};
+var next = lean ? parseState3(raw, st, msgRange, citationEvidence) : parseState(raw, st);
 if(!next){ setMemStatus(runId, name, "fail"); return {analyzed: false}; }
 /* 水位只到实际读完的最后一条; 剩余消息下次周期继续, 不会漏读也不会谎报已读。 */
 next.up_to = lastIncluded + 1;
@@ -1304,6 +1375,7 @@ IRONLAW_MAX: IRONLAW_MAX, estTokens: estTokens,
 maybeAnalyze: maybeAnalyze, stripNpcSegments: stripNpcSegments, togglePin: togglePin, delItem: delItem, editItem: editItem,
 memStats: memStats, SHORT_MAX: SHORT_MAX, PIN_MAX: PIN_MAX,
 leanmemOn: leanmemOn, leanRatio: leanRatio, migrate3: migrate3, seedStores: seedStores,
+verifyCitation: verifyCitation, normalizeCitationText: normalizeCitationText,
 buildAnalysisPrompt3: buildAnalysisPrompt3, parseState3: parseState3, eventSimilar: eventSimilar,
 PROFILE3_MAX: PROFILE3_MAX, EVENT3_MAX: EVENT3_MAX, RECORD3_MAX: RECORD3_MAX,
 FACT_CATS: FACT_CATS, FACTS_MAX_CHARS: FACTS_MAX_CHARS,
