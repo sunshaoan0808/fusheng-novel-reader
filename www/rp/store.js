@@ -212,13 +212,41 @@ function _openDb(){
 function _tx(mode, fn){
   return _openDb().then(function(db){
     return new Promise(function(resolve, reject){
-      var tx, store, req;
+      var tx, store, req, result, settled = false;
+      function fail(err){
+        if(settled) return;
+        settled = true;
+        reject(err || new Error("idb tx failed"));
+      }
       try{ tx = db.transaction(OS_NAME, mode); }catch(err){ reject(err); return; }
       try{ store = tx.objectStore(OS_NAME); }catch(err){ reject(err); return; }
+      /* 真实 IDBTransaction 原型上有 oncomplete；以此判断是否需要等事务提交。
+       * 请求 onsuccess 只代表语句执行成功，不等于事务 commit 成功（P0-1）。 */
+      var waitCommit = !!(tx && ("oncomplete" in tx));
+      if(waitCommit){
+        tx.oncomplete = function(){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        };
+        tx.onabort = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx abort"));
+        };
+        tx.onerror = function(e){
+          fail((e && e.target && e.target.error) || tx.error || new Error("idb tx error"));
+        };
+      }
       try{ req = fn(store); }catch(err){ reject(err); return; }
-      req.onsuccess = function(e){ resolve(e && e.target ? e.target.result : undefined); };
+      req.onsuccess = function(e){
+        result = e && e.target ? e.target.result : undefined;
+        if(!waitCommit){
+          if(settled) return;
+          settled = true;
+          resolve(result);
+        }
+      };
       req.onerror = function(e){
-        reject((e && e.target && e.target.error) || new Error("idb op failed"));
+        fail((e && e.target && e.target.error) || new Error("idb op failed"));
       };
     });
   });

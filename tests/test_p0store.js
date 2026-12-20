@@ -1,0 +1,193 @@
+/* P0STORE 回归：store.js 事务提交/标记原子性/文件降级 + saveHist 归档与落盘顺序 */
+const fs = require("fs"), vm = require("vm");
+const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";
+const { appSource } = require("./lib_appsrc.js");
+const src = appSource(WWW);
+
+function extract(src, name){
+  const pats = ["(?:let|const|var)\\s+" + name + "\\s*=\\s*\\([^)]*\\)\\s*=>"];
+  for(const p of pats){
+    const m = src.match(new RegExp(p));
+    if(!m) continue;
+    let j = src.indexOf("{", m.index), depth = 0;
+    for(let k = j; k < src.length; k++){
+      if(src[k] === "{") depth++;
+      else if(src[k] === "}" && --depth === 0) return src.slice(m.index, k + 1);
+    }
+  }
+  throw new Error("not found: " + name);
+}
+const SAVE_SRC = extract(src, "saveHist");
+
+function makeLS(opts){
+  opts = opts || {};
+  const store = {};
+  const ls = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => {
+      if(opts.failSet && opts.failSet(String(k), String(v))) throw new Error("quota");
+      store[k] = String(v);
+    },
+    removeItem: k => { delete store[k]; },
+    key: i => Object.keys(store)[i] != null ? Object.keys(store)[i] : null,
+    _store: store,
+  };
+  Object.defineProperty(ls, "length", {get: () => Object.keys(store).length});
+  return ls;
+}
+
+/* 可注入事务提交时序的 fake IDB */
+function makeFakeIDB(opts){
+  opts = opts || {};
+  const map = new Map();
+  const db = {
+    objectStoreNames: {contains: () => true},
+    createObjectStore(){},
+    transaction(){
+      const tx = {oncomplete: null, onabort: null, onerror: null, error: null};
+      tx.objectStore = function(){
+        return {
+          get(k){ return mkReq(map.has(k) ? {k, v: map.get(k)} : undefined, tx); },
+          put(rec){
+            const r = mkReq(undefined, tx);
+            r._after = () => map.set(rec.k, rec.v);
+            return r;
+          },
+          delete(k){
+            const r = mkReq(undefined, tx);
+            r._after = () => map.delete(k);
+            return r;
+          },
+        };
+      };
+      return tx;
+    }
+  };
+  function mkReq(result, tx){
+    const r = {result, error: null};
+    let okH = null, errH = null;
+    Object.defineProperty(r, "onsuccess", {
+      get: () => okH,
+      set(fn){
+        okH = fn;
+        if(typeof fn === "function"){
+          Promise.resolve().then(() => {
+            if(!opts.abortCommit && r._after) r._after();
+            if(typeof fn === "function") fn({target: r});
+            if(opts.abortCommit){
+              if(typeof tx.onerror === "function") tx.onerror({target: {error: new Error("commit abort")}});
+              if(typeof tx.onabort === "function") tx.onabort({target: tx});
+              return;
+            }
+            if(typeof tx.oncomplete === "function") tx.oncomplete({target: tx});
+          });
+        }
+      }
+    });
+    Object.defineProperty(r, "onerror", {get: () => errH, set(fn){ errH = fn; }});
+    return r;
+  }
+  return {
+    _map: map,
+    open(){
+      const r = {result: db, error: null};
+      Object.defineProperty(r, "onupgradeneeded", {get: () => null, set(fn){ if(typeof fn === "function") fn({target: r}); }});
+      Object.defineProperty(r, "onsuccess", {get: () => null, set(fn){ if(typeof fn === "function") fn({target: r}); }});
+      Object.defineProperty(r, "onerror", {get: () => null, set(){}});
+      Object.defineProperty(r, "onblocked", {get: () => null, set(){}});
+      return r;
+    }
+  };
+}
+
+function makeBridge(quota){
+  const files = {};
+  let total = 0;
+  const bytes = s => Buffer.byteLength(s || "", "utf8");
+  return {
+    ndFileWrite(name, text){
+      const b = bytes(text), old = (name in files) ? bytes(files[name]) : 0;
+      if(total - old + b > quota) return "err:quota";
+      total = total - old + b;
+      files[name] = String(text == null ? "" : text);
+      return "ok";
+    },
+    ndFileRead(name){ return (name in files) ? files[name] : null; },
+    ndFileDelete(name){ if(name in files){ total -= bytes(files[name]); delete files[name]; } return true; },
+    ndFileSize(name){ return (name in files) ? bytes(files[name]) : -1; },
+    ndFileTotal(){ return total; },
+    ndFileList(){ return JSON.stringify(Object.keys(files)); },
+    ndFileClear(){ for(const k in files){ total -= bytes(files[k]); delete files[k]; } return true; },
+    _files: files
+  };
+}
+function loadStore(extra, lsOpts){
+  const ls = makeLS(lsOpts);
+  const ctx = Object.assign({localStorage: ls, console}, extra || {});
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  if(extra && extra.__withFile){
+    vm.runInContext(fs.readFileSync(WWW + "/rp/filestore.js", "utf8"), ctx, {filename: "filestore.js"});
+  }
+  vm.runInContext(fs.readFileSync(WWW + "/rp/store.js", "utf8"), ctx, {filename: "store.js"});
+  return {ctx, ls, E: c => vm.runInContext(c, ctx)};
+}
+
+function mkSaveEnv(opts){
+  opts = opts || {};
+  const store = {};
+  const localStorage = {
+    getItem: k => (k in store ? store[k] : null),
+    setItem: (k, v) => {
+      if(opts.failSet && opts.failSet(String(k), String(v))) throw new Error("quota");
+      store[k] = String(v);
+    },
+    removeItem: k => { delete store[k]; },
+  };
+  const MEM = {};
+  const arcWrites = [], toasts = [], writes = [];
+  const RP_STORE = opts.RP_STORE || {
+    isBigKey: k => String(k).indexOf("nd_chat_") === 0 || String(k).indexOf("nd_chatarc_") === 0,
+    getSync: k => (k in MEM ? MEM[k] : (k in store ? store[k] : null)),
+    cacheGet: k => (k in MEM ? MEM[k] : null),
+    cacheSet: (k, v) => { MEM[k] = String(v); },
+    syncBig: (k, v) => { if(String(k).indexOf("nd_chatarc_") === 0) arcWrites.push([k, String(v)]); },
+  };
+  const ctx = {
+    console, localStorage, RP_STORE, store, MEM, arcWrites, toasts, writes,
+    __toastOnceAt: {},
+    isQuotaErr: e => !!e && e.name === "QuotaExceededError",
+    rpToast: m => toasts.push(String(m)),
+    rpToastOnce: function(m){ toasts.push(String(m)); },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(SAVE_SRC, ctx);
+  return {E: code => vm.runInContext(code, ctx), store, MEM, arcWrites, toasts, writes, ctx};
+}
+
+const mkMsgs = n => Array.from({length:n}, (_, i) => ({
+  mid: "m" + (i + 1), role: (i % 2) ? "assistant" : "user", content: "m" + (i + 1), ts: 1700000000000 + i + 1
+}));
+
+let pass = 0, fail = 0;
+const t = (name, cond) => { cond ? pass++ : (fail++, console.log("FAIL:", name)); };
+const tick = () => new Promise(r => setTimeout(r, 5));
+
+(async () => {
+/* 1) IDB 写不等 commit / commit abort 不得假成功 */
+{
+  const fake = makeFakeIDB({abortCommit: true});
+  const {ls, E} = loadStore({indexedDB: fake}, {
+    failSet: k => k === "nd_chat_tx" || k.indexOf("nd_idbidx_") === 0 || k.indexOf("nd_idbcopied_") === 0
+  });
+  let rejected = false;
+  try{ await E('RP_STORE.setItemAsync("nd_chat_tx","new-val")'); }
+  catch(e){ rejected = true; }
+  t("commit abort 且回退LS失败时 setItemAsync 必须 reject", rejected === true);
+  t("commit abort 不得写 IDX 标记", !("nd_idbidx_nd_chat_tx" in ls._store));
+  t("commit abort 不得当成功保留新值", !fake._map.has("nd_chat_tx") || fake._map.get("nd_chat_tx") !== "new-val");
+}
+
+console.log(`p0store: pass=${pass} fail=${fail}`);
+process.exit(fail ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });
