@@ -561,6 +561,7 @@ const regenB = `<button id="regenbtn" class="cb-tool" onclick="regenFromBar()" t
 return `<div class="cb-tools" data-xfade>`
 + `<button id="pushbtn" class="cb-tool${CHAT.pushStory?" on":""}" onclick="togglePushStory(event)" title="推剧情：基于当前剧情生成新的发展"><span class="cb-ico">${icon("clapperboard",16)}</span><span class="cb-tx">推剧情</span></button>`
 + `<button id="narrbtn" class="cb-tool${CHAT.narrMode?" on":""}" onclick="toggleNarr()" title="旁白模式：发送场景/动作描写"><span class="cb-ico">${icon("scroll",16)}</span><span class="cb-tx">旁白</span></button>`
++ (typeof paceBtnHTML==="function" ? paceBtnHTML() : "")
 + `${atb}${spk}`
 + `<button class="cb-tool" onclick="RP_AIFILL.fillChat(this)" title="AI 帮我说一句（只填入，不发送）"><span class="cb-ico">${icon("sparkles",16)}</span><span class="cb-tx">帮我说</span></button>`
 + regenB
@@ -778,6 +779,30 @@ const inp = document.getElementById("chat_in");
 if(inp && !inp.disabled) inp.placeholder = CHAT.narrMode ? "📜 旁白：写场景/动作/心理描写…" : (CHAT.mode==="group" ? "在群里说点什么…" : `和${esc(CHAT.name||"TA")}说点什么`); /* F6: esc 同 chatbarInner */
 };
 window.setAsSpeaker = (v)=>{ CHAT.asSpeaker = v || null; };
+/* 单轮节奏（设计 3.1.4）：输入栏「节奏」按钮循环四档，只管玩家亲手发出去的下一句。
+ * 点选项卡/推剧情/重生/群聊自动接话走不到 sendChat，不吃这个档位。发送即消费并复位。 */
+let CHAT_PACE = "respond";
+let __pacePending = "respond";   /* sendChat 交给共享发送管线的一次性档位 */
+const paceNext = ()=>{ const ks = (typeof RP_PROMPT!=="undefined" && RP_PROMPT.PACE_KINDS) ? RP_PROMPT.PACE_KINDS : ["respond"]; return ks[(ks.indexOf(CHAT_PACE)+1) % ks.length]; };
+const paceShort = ()=>({respond:"节奏", advance:"推进", close_scene:"收束", pause:"暂停"})[CHAT_PACE] || "节奏";
+function paceBtnHTML(){
+  const PACE = (typeof RP_PROMPT!=="undefined" && RP_PROMPT && RP_PROMPT.PACE_KINDS) ? RP_PROMPT : null;
+  if(!PACE) return "";
+  return `<button id="pacebtn" class="cb-tool${CHAT_PACE==="respond"?"":" on"}" onclick="cyclePace(event)" title="单轮节奏（只管下一句，发送后复位）：${PACE.PACE_KINDS.map(k=>esc(PACE.paceLabel(k))).join(" → ")}" aria-label="单轮节奏"><span class="cb-ico">${icon("play",16)}</span><span class="cb-tx">${paceShort()}</span></button>`;
+}
+window.cyclePace = (ev)=>{ if(ev) ev.preventDefault();
+  CHAT_PACE = paceNext();
+  const b = document.getElementById("pacebtn");
+  if(b) b.outerHTML = paceBtnHTML();
+  const inp = document.getElementById("chat_in");
+  if(inp && !inp.disabled){
+    /* 占位提示：记住进入节奏档之前的原提示，复位时还原（单聊/群聊/穿越各不相同） */
+    if(!inp.dataset.ph0) inp.dataset.ph0 = inp.placeholder;
+    inp.placeholder = CHAT_PACE==="respond" ? inp.dataset.ph0
+      : `【${esc((RP_PROMPT && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(CHAT_PACE) : CHAT_PACE)}】只管这一句…`;
+  }
+};
+function paceConsume(){ const p = CHAT_PACE; if(p!=="respond"){ CHAT_PACE = "respond"; const b = document.getElementById("pacebtn"); if(b) b.outerHTML = paceBtnHTML(); } return p; }
 /* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
  * setStreaming 重建整个输入栏会把用户打了一半的话静默冲掉。这里在重建前把
  * 草稿存下、流结束后恢复到新输入框。用户发送（sendChat）会先清空输入框再走
@@ -894,6 +919,8 @@ const k = chatHistKey();
 try{ getHist(k); }catch(e){ rpToast("聊天记录读取失败，发送已取消"); return; }
 inp.value = "";
 window.__chatSendMeta = {eventId: "input-" + (typeof nextMsgId === "function" ? nextMsgId() : (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)))};
+/* 单轮节奏：档位随这句话一起交给共享管线，随即复位 */
+__pacePending = paceConsume();
 sendChatText(text);
 };
 const AUTO_GROUP_TEXT = "（你们继续聊，我听着）";
@@ -1063,6 +1090,8 @@ window.sendChatText = async (text)=>{
 const cfg = getCfg();
 const meta = window.__chatSendMeta || {};
 window.__chatSendMeta = null;
+/* 单轮节奏档位只认这一次调用：进来先取走（函数体里有 await，不能等后面再读全局） */
+const __paceShot = __pacePending; __pacePending = "respond";
 text = String(text||"").trim();
 if(!text) return false;
 /* 群聊主持首版：同一在飞操作不接受第二次提交，避免一次输入并发记两次。 */
@@ -1294,7 +1323,9 @@ if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"
 }
 sendOpts.emotionText = __emotionText;
 sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
-const __preLen = h.length;
+	const __preLen = h.length;
+	/* 单轮节奏：单聊/群聊/穿越都认这一次性档位 */
+	if(__paceShot !== "respond") sendOpts.pace = __paceShot;
 const r = isGroupHost
 ? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
 : isGroup

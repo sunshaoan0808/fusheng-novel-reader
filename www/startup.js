@@ -899,9 +899,12 @@ var RP_LOREBOOK = (function(){
 var SELECTIVE = {AND_ANY: 0, NOT_ALL: 1, NOT_ANY: 2, AND_ALL: 3};
 var SELECTIVE_NAMES = ["AND ANY", "AND ALL", "NOT ANY", "NOT ALL"];
 
-/* placement -> prompt 段锚定 (Janitor: personality/scenario/exampleDialogs 之后; before/after 可选) */
-var PLACEMENTS = ["default", "personality", "scenario", "exampleDialogs"];
+/* placement -> prompt 段锚定 (Janitor: personality/scenario/exampleDialogs 之后; before/after 可选)
+ * chat = 按条目级 injectionDepth 插进聊天记录 (ST position 4 语义; depth=0 紧贴最新一条之后) */
+var PLACEMENTS = ["default", "personality", "scenario", "exampleDialogs", "chat"];
 var PLACEMENT_ANCHOR = {personality: "core", scenario: "background", exampleDialogs: "examples"};
+var INJECT_ROLES = ["system", "user", "assistant"];   /* ST role 0/1/2 */
+var INJECT_DEPTH_MAX = 50;
 
 /* event3 结构化字段 (Talkie memory_profile_*, 任务第 3 项) 的渲染标签, 集中一处 */
 var EVENT_FIELD_LABELS = {
@@ -947,6 +950,12 @@ function normalize(e, index){
   var depth = (e.depth === undefined || e.depth === null || e.depth === "") ? null
             : Math.min(10, Math.max(1, Math.floor(num(e.depth, 0))));
   if(depth === 0 || !isFinite(depth)) depth = null;
+  /* chat 插入深度/身份 (仅 placement=chat 生效)。深度 0..50, 缺省 1 (最新一条之前); 身份缺省 system */
+  var iDepthRaw = (e.injectionDepth === undefined || e.injectionDepth === null || e.injectionDepth === "") ? 1 : Math.floor(num(e.injectionDepth, 1));
+  var iDepth = Math.min(INJECT_DEPTH_MAX, Math.max(0, iDepthRaw));
+  var iRole = (typeof e.injectionRole === "number")
+    ? (INJECT_ROLES[e.injectionRole] || "system")
+    : (INJECT_ROLES.indexOf(e.injectionRole) >= 0 ? e.injectionRole : "system");
   var _content = e.content != null ? e.content : e.rules;
   if(Array.isArray(_content)) _content = _content.join("\n"); /* 蒸馏世界书 rules 为数组 */
   return {
@@ -976,6 +985,8 @@ function normalize(e, index){
     placement: place,
     placementPosition: e.placementPosition === "before" ? "before" : "after",
     depth: depth,
+    injectionDepth: iDepth,
+    injectionRole: iRole,
     activationMode: e.activationMode || "standard",
     activationScript: str(e.activationScript),
     category: trimStr(e.category) || "other",
@@ -1435,49 +1446,65 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
   var matched = res.matched;
   var diagMap = {};
   res.diags.forEach(function(d){ diagMap[d.id] = d; });
-  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
+  var defItems = [], placedItems = [], chatItems = [];
   matched.forEach(function(e){
     var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
-    var tok = estFn(line);
-    if(d) d.tokens = tok;
-    if(hits.length + placedHits.length >= LORE_MAX_HITS){
-      if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
-      return;
-    }
-    var anchor = PLACEMENT_ANCHOR[e.placement];
-    if(anchor){
-      var cur = placed[anchor] || "";
-      placed[anchor] = e.placementPosition === "before"
-        ? line + (cur ? "\n" + cur : "")
-        : (cur ? cur + "\n" : "") + line;
-      placedHits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
+    var hit = {title: e.name || "无标题", probability: e.probability, priority: e.priority};
+    if(d) d.tokens = estFn(line);
+    if(e.placement === "chat"){
+      /* placement=chat (ST position 4): 不进世界书段, 由调用方按深度插进聊天记录 */
+      chatItems.push({e: e, line: line, d: d, hit: hit});
+    } else if(PLACEMENT_ANCHOR[e.placement]){
+      placedItems.push({e: e, line: line, d: d, hit: hit});
     } else {
-      lines.push(line); lineDiags.push(d);
+      defItems.push({e: e, line: line, d: d, hit: hit});
     }
-    hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
   /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
-  for(var i = 0; i < lines.length; i++){
-    var t = estFn(lines[i]);
-    if(used + t > budgetTokens){
-      var bd = lineDiags[i];
-      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
-      continue;
+  var used = 0, keptDef = [];
+  defItems.forEach(function(it){
+    var tok = estFn(it.line);
+    if(used + tok > budgetTokens){
+      if(it.d){ it.d.selected = false; it.d.reason = "budget-exceeded"; it.d.tokens = tok; }
+      it.kept = false;
+      return;
     }
-    used += t; keptLines.push(lines[i]); keptIdx.push(i);
-    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
-  }
-  var keptHits = [];
-  var di = 0;
-  hitIndexLoop:
-  for(var hi = 0; hi < hits.length; hi++){
-    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
-  }
-  keptHits = keptHits.concat(placedHits);
-  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags};
+    used += tok; it.kept = true; keptDef.push(it.line);
+  });
+  /* 8 条上限在预算裁剪之后才计数：被预算挤掉的条目不再占用名额。
+   * 名额按优先级顺序（matched 顺序）在默认段 / 锚定段 / chat 段之间分配，超出的一律标 hit-limit。 */
+  var ordered = [], di = 0, pi = 0, ci = 0;
+  matched.forEach(function(e){
+    if(e.placement === "chat") ordered.push(chatItems[ci++]);
+    else if(PLACEMENT_ANCHOR[e.placement]) ordered.push(placedItems[pi++]);
+    else ordered.push(defItems[di++]);
+  });
+  var nHit = 0;
+  ordered.forEach(function(it){
+    if(it.kept === false) return;               /* 已被预算挤掉 */
+    if(nHit < LORE_MAX_HITS){ nHit++; it.kept = true; return; }
+    it.kept = false;
+    if(it.d && it.d.selected){ it.d.selected = false; it.d.reason = "hit-limit"; }
+  });
+  /* 输出顺序沿用上游口径：默认段 → 锚定段 → chat 段 */
+  var keptHits = [], keptChat = [], placed = {};
+  defItems.forEach(function(it){ if(it.kept) keptHits.push(it.hit); });
+  placedItems.forEach(function(it){
+    if(!it.kept) return;
+    var e = it.e, anchor = PLACEMENT_ANCHOR[e.placement];
+    var cur = placed[anchor] || "";
+    placed[anchor] = e.placementPosition === "before"
+      ? it.line + (cur ? "\n" + cur : "")
+      : (cur ? cur + "\n" : "") + it.line;
+    keptHits.push(it.hit);
+  });
+  chatItems.forEach(function(it){
+    if(!it.kept) return;
+    keptChat.push({text: it.line, depth: it.e.injectionDepth, role: it.e.injectionRole, title: it.e.name || "无标题"});
+    keptHits.push(it.hit);
+  });
+  return {text: keptDef.join("\n"), placed: placed, hits: keptHits, chat: keptChat, diagnostics: res.diags};
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -1499,7 +1526,8 @@ function mapStPosition(p){
     if(p === 1) return {placement: "personality", placementPosition: "after"};
     if(p === 2) return {placement: "default", placementPosition: "before"};
     if(p === 3) return {placement: "default", placementPosition: "after"};
-    if(p === 4) return {placement: "default", placementPosition: "after"};
+    /* 4 = 按 depth 插进聊天记录 (ST 语义): 不再落到世界书段, 见 placement "chat" */
+    if(p === 4) return {placement: "chat", placementPosition: "after"};
   }
   return null;
 }
@@ -1530,6 +1558,11 @@ function importST(d){
     var grpRaw = firstVal(e.inclusionGroup, e.group, ext.group);
     var mw = firstVal(e.matchWholeWords, e.match_whole_word, e.matchWholeWord, ext.match_whole_words);
     var pos = mapStPosition(firstVal(e.position, ext.position));
+    var isChat = !!(pos && pos.placement === "chat");
+    /* ST: position=4 时 depth 是「插入深度」; 扫描窗口另有 scan_depth (缺省沿用全局)。
+     * 本机 depth 字段保留原值(扫描窗口), 插入深度记在 injectionDepth。 */
+    var stDepth = firstVal(e.depth, ext.depth);
+    var stRole = firstVal(e.role, ext.role);
     var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
     /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
@@ -1564,7 +1597,9 @@ function importST(d){
       keyMatchPriority: e.keyMatchPriority,
       placement: pos ? pos.placement : e.placement,
       placementPosition: pos ? pos.placementPosition : e.placementPosition,
-      depth: firstVal(e.depth, ext.depth),
+      depth: isChat ? firstVal(e.scan_depth, ext.scan_depth, e.scanDepth, stDepth) : stDepth,
+      injectionDepth: isChat ? (stDepth == null ? 1 : stDepth) : undefined,
+      injectionRole: (isChat && stRole != null) ? +stRole : undefined,
       category: e.category,
       extensions: mergedExt
     }, out.length));
@@ -1598,6 +1633,7 @@ function placementToStPosition(placement, placementPosition){
   if(placement === "personality") return placementPosition === "before" ? "before_char" : "after_char";
   if(placement === "scenario") return "after_scenario";
   if(placement === "exampleDialogs") return "after_example_dialogs";
+  if(placement === "chat") return 4;
   return placementPosition === "before" ? "before_an" : "after_an";
 }
 
@@ -1629,7 +1665,10 @@ function exportST(list){
       disable: e.enabled === false,
       probability: prob,
       useProbability: prob < 100,
-      depth: (e.depth == null ? null : +e.depth),
+      depth: (e.placement === "chat" ? e.injectionDepth : (e.depth == null ? null : +e.depth)),
+      /* chat 插入: ST position=4 时读 depth 为插入深度, role 0/1/2 = system/user/assistant */
+      role: (e.placement === "chat") ? Math.max(0, INJECT_ROLES.indexOf(e.injectionRole)) : undefined,
+      scan_depth: (e.placement === "chat" && e.depth != null) ? +e.depth : undefined,
       group: grp,
       groupOverride: !!e.prioritizeInclusion,
       groupWeight: (e.groupWeight == null ? 100 : +e.groupWeight),
@@ -1983,6 +2022,43 @@ if(typeof module!== "undefined" && module.exports) module.exports = RP_GOUHUA;
  * token 估算: 1 汉字 ≈ 1.6 token, 1 英文词 ≈ 1.3 token (移动端无 tokenizer 的可接受降级)。
  */
 const RP_PROMPT = (function(){
+"use strict";
+
+/* 玩家场外控场标记（设计 3.1.4）：消息开头的 [作者更正]/[纠正设定] 是设定更正，
+ * 优先级高于此前冲突的旧细节，且超长裁剪时受保护；[OOC]/[作者旁注] 只是场外参考。 */
+var AUTHOR_NOTE_RE = /^\s*[【\[]\s*(作者更正|纠正设定|OOC|作者旁注)\s*[】\]]/i;
+function authorNoteKind(content){
+  if(typeof content !== "string") return "";
+  var m = AUTHOR_NOTE_RE.exec(content);
+  if(!m) return "";
+  return /作者更正|纠正设定/.test(m[1]) ? "correction" : "note";
+}
+/* 发送给模型时补的场外说明；不认识的消息返回空串 */
+function authorNoteText(m){
+  if(!m) return "";
+  var kind = authorNoteKind(m.content);
+  if(!kind) return "";
+  return m.content + (kind === "correction"
+    ? "\n〔作者更正：以此为准，优先级高于此前冲突的设定；这是场外说明，不是剧情台词〕"
+    : "\n〔场外旁注：仅供叙事参考，不是剧情台词〕");
+}
+
+/* 单轮节奏（设计 3.1.4）：只管当轮，不改任何持久设置。指令压在请求末尾的增补指令里，
+ * 不动前面的稳定前缀。pause 另由结算层拦掉好感/变量/声望变动。 */
+var PACE_KINDS = ["respond", "advance", "close_scene", "pause"];
+var PACE_LABELS = {respond: "自然回应", advance: "推进下一步", close_scene: "收束当前一幕", pause: "场外暂停"};
+var PACE_INSTR = {
+  advance: "【本轮节奏：推进下一步】顺着玩家的意图，让角色主动迈出下一步具体行动（做出一个明确的选择或动作），做完把选择权交还玩家；只推一步，不要替玩家行动或说话。",
+  close_scene: "【本轮节奏：收束当前一幕】停在动作或环境画面上自然收尾，不再抛出新问题强拉玩家继续，不要开启新事件。",
+  pause: "【本轮节奏：场外暂停】暂停剧情，用场外身份简短回应玩家这句话：不推进剧情、不写角色的动作与台词，不产生任何状态变化。"
+};
+function paceKind(x){ return PACE_KINDS.indexOf(x) >= 0 ? x : "respond"; }
+function paceLabel(x){ return PACE_LABELS[paceKind(x)] || ""; }
+function paceAppend(extra, kind){
+  kind = paceKind(kind);
+  if(!PACE_INSTR[kind]) return extra || "";
+  return [extra, PACE_INSTR[kind]].filter(Boolean).join("\n");
+}
 "use strict";
 
 var LABELS = {
@@ -2534,7 +2610,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
-    return {text: res.text, placed: res.placed,
+    return {text: res.text, placed: res.placed, chat: res.chat || [],
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || []};
   }
@@ -2547,6 +2623,32 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
 function lorePlacedText(loreRes, anchor){
   if(!loreRes || !loreRes.placed || !loreRes.placed[anchor]) return "";
   return "\n" + loreRes.placed[anchor];
+}
+
+/* placement=chat 的世界书条目插进聊天记录 (ST position=4 语义)。
+ * hEnd = 历史块末尾在 messages 里的下标; histLen = 历史条数 (深度上限, 保证不插到首条 system 之前);
+ * depth=0 紧贴最新一条之后。
+ * 同一深度的多条按 assistant -> user -> system 排, 相邻同身份合并成一条, 减少零碎消息。 */
+function loreChatInsert(messages, hEnd, loreRes, name, personaName, histLen){
+  if(!loreRes || !loreRes.chat || !loreRes.chat.length) return 0;
+  var byDepth = {};
+  loreRes.chat.forEach(function(c){
+    var d = Math.max(0, Math.min(histLen, +c.depth || 0));
+    var g = byDepth[d] || (byDepth[d] = {assistant: [], user: [], system: []});
+    var r = (c.role === "user" || c.role === "assistant") ? c.role : "system";
+    g[r].push(subMacros(String(c.text || ""), name, personaName));
+  });
+  var depths = Object.keys(byDepth).map(Number).sort(function(a, b){ return b - a; });  /* 深的先插, 浅的下标不受影响 */
+  var n = 0;
+  depths.forEach(function(d){
+    var g = byDepth[d];
+    ["assistant", "user", "system"].forEach(function(role){
+      if(!g[role].length) return;
+      messages.splice(hEnd - d + n, 0, {role: role, content: g[role].join("\n")});
+      n++;
+    });
+  });
+  return n;
 }
 
 function pickRelations(relations, name){
@@ -2827,6 +2929,18 @@ function buildMessages(card, ctx, budget){
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = loreRes.diagnostics || [];
+  /* 本轮命中的字面触发词（去重, 最多 12 个; 取自逐条诊断的 primaryHits, /re/ 形式不外露）:
+   * 气泡里给玩家的那句话做触发词高亮 */
+  var loreHitKeys = [];
+  try{
+    loreDiagnostics.forEach(function(d){
+      if(!d || !d.selected) return;
+      (d.primaryHits || []).forEach(function(k){
+        k = String(k || "").trim();
+        if(k && k.charAt(0) !== "/" && loreHitKeys.length < 12 && loreHitKeys.indexOf(k) < 0) loreHitKeys.push(k);
+      });
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
@@ -2930,21 +3044,36 @@ function buildMessages(card, ctx, budget){
   var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
   /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
-   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。
+   * 作者更正（[作者更正]/[纠正设定] 开头的消息）先占预算、不参与裁剪：玩家明确下达的
+   * 纠错比早期闲聊更该留下（设计 3.1.3 第 3 顺位）。发送时给更正/旁注补一行场外说明，
+   * 避免被当成剧情台词。 */
   function planHistory(srcArr, available){
-    var n = srcArr.length, units = [], j = n - 1;
+    var n = srcArr.length, units = [], j = n - 1, sent = [];
+    for(var si = 0; si < n; si++) sent[si] = authorNoteText(srcArr[si]) || srcArr[si].content;
     while(j >= 0){
       var idxs = [j];
       if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
          srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
       else j -= 1;
-      var cost = 0;
-      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
-      units.push({idxs: idxs, cost: cost});
+      var cost = 0, protect = false;
+      for(var ui = 0; ui < idxs.length; ui++){
+        cost += estTokens(sent[idxs[ui]]) + 6;
+        if(authorNoteKind(srcArr[idxs[ui]] && srcArr[idxs[ui]].content) === "correction") protect = true;
+      }
+      units.push({idxs: idxs, cost: cost, protect: protect});
     }
     var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    /* 受保护单元先占预算（可能把 remain 压成负数：普通历史随后全部裁掉） */
+    for(var p = 0; p < units.length; p++){
+      var pu = units[p];
+      if(!pu.protect) continue;
+      remain -= pu.cost;
+      for(var pi = 0; pi < pu.idxs.length; pi++) keptMap[pu.idxs[pi]] = {reason: "author-correction"};
+    }
     for(var u = 0; u < units.length; u++){
       var unit = units[u];
+      if(unit.protect) continue;
       if(!exhausted && unit.cost <= remain){
         remain -= unit.cost;
         for(var ki = 0; ki < unit.idxs.length; ki++)
@@ -2953,7 +3082,7 @@ function buildMessages(card, ctx, budget){
         exhausted = true;
         for(var di = 0; di < unit.idxs.length; di++){
           var ix = unit.idxs[di];
-          var single = estTokens(srcArr[ix].content) + 6;
+          var single = estTokens(sent[ix]) + 6;
           dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
             pairProtected: unit.idxs.length > 1 && single <= remain};
         }
@@ -2963,9 +3092,9 @@ function buildMessages(card, ctx, budget){
     }
     var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
     for(var x = 0; x < n; x++){
-      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      var m = srcArr[x], mt = estTokens(sent[x]) + 6;
       if(Object.prototype.hasOwnProperty.call(keptMap, x)){
-        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outHist.push({role: m.role, content: sent[x]}); outUsed += mt;
         outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
       } else {
         var dm = dropMap[x] || {reason: "over-budget"};
@@ -3140,8 +3269,9 @@ function buildMessages(card, ctx, budget){
         parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
-    var stPost = postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
-      + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
+    var stPost = (typeof ctx.postOverride === "string" && ctx.postOverride) ? ctx.postOverride
+      : (postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
+        + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : ""));
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
@@ -3228,20 +3358,27 @@ function buildMessages(card, ctx, budget){
     /* 2026-11-03: ST 路径 charPers 恒注入叙事者指令, 但经典路径末尾的
      * 【玩家行动铁律】(postInstructions) 在此原本缺席——ST 预设聊天里
      * 代写主角无规则可拦。与经典路径同构: 铁律作为最后一条 system 压尾。 */
-    post = postInstructions(name, ctx.pov, ctx.person);
-    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-    post = subMacros(post, name, ctx.personaName);
-    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    if(typeof ctx.postOverride === "string" && ctx.postOverride){
+      post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令），与原 msg 覆盖语义一致 */
+    }else{
+      post = postInstructions(name, ctx.pov, ctx.person);
+      if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+      post = subMacros(post, name, ctx.personaName);
+      if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    }
     /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
      * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
      * 无历史时落在铁律之前。 */
+    /* 历史块在 assemble 产出里的实际末尾; 无历史时落在铁律之前。 */
+    var _hEnd = messages.length;
+    if(hist.length){
+      var _lh = hist[hist.length - 1];
+      for(var hx = messages.length - 1; hx >= 0; hx--)
+        if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
+    }
+    /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+    loreChatInsert(messages, _hEnd, loreRes, name, ctx.personaName, hist.length);
     if(card.depthPrompt && card.depthPrompt.prompt){
-      var _hEnd = messages.length;
-      if(hist.length){
-        var _lh = hist[hist.length - 1];
-        for(var hx = messages.length - 1; hx >= 0; hx--)
-          if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
-      }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
       var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
@@ -3277,11 +3414,17 @@ function buildMessages(card, ctx, budget){
       tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
       included: true, messageIndex: 1 + hki});
   });
-  post = postInstructions(name, ctx.pov, ctx.person);
-  /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
-  if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-  post = subMacros(post, name, ctx.personaName);
-  if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+  loreChatInsert(messages, 1 + hKeep.length, loreRes, name, ctx.personaName, hKeep.length);
+  if(typeof ctx.postOverride === "string" && ctx.postOverride){
+    post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令） */
+  }else{
+    post = postInstructions(name, ctx.pov, ctx.person);
+    /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
+    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+    post = subMacros(post, name, ctx.personaName);
+    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  }
   messages.push({role: "system", content: post});
   segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
     tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
@@ -3334,6 +3477,20 @@ function buildMessages(card, ctx, budget){
         tokens: estTokens(_dirBlk), text: _dirBlk, included: false, reason: "over-budget", merged: true});
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 单轮节奏指令（设计 3.1.4）：非自然回应档压在请求最末尾，只影响这一轮；
+   * 预算不够整条放弃（指令是短句，截半句会变味）。经典与 ST 两条路径都生效。 */
+  if(ctx.pace && paceKind(ctx.pace) !== "respond" && typeof post === "string"){
+    var _paceText = paceAppend("", ctx.pace), _paceTok = estTokens(_paceText);
+    if(_paceTok <= _tailLeft){
+      messages.push({role: "system", content: _paceText});
+      segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+        tokens: _paceTok, text: _paceText, included: true, messageIndex: messages.length - 1});
+      used += _paceTok; _tailLeft -= _paceTok;
+      post += "\n\n" + _paceText; _pvTail += "\n\n" + _paceText;
+    }else segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+      tokens: _paceTok, text: _paceText, included: false, reason: "over-budget", merged: true});
+  }
 
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
    * placement/role、depth 作用于发出去的 messages（不改存储）。
@@ -3411,7 +3568,8 @@ function buildMessages(card, ctx, budget){
             histKept: hist.length, histDropped: hDropped, droppedSegs: dropped,
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
-            loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
+            loreHits: loreHitTitles, loreHitDetails: loreHitDetails,
+            loreKeys: loreHitKeys, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
     preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
     lastAssembly: lastAssembly,
@@ -3420,6 +3578,8 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  authorNoteKind: authorNoteKind, authorNoteText: authorNoteText,
+  paceKind: paceKind, paceLabel: paceLabel, paceAppend: paceAppend, PACE_KINDS: PACE_KINDS,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
@@ -3979,7 +4139,8 @@ function parseFile(json, fallbackName){
       identifier: String(p.identifier || ""),
       enabled: p.enabled !== false,
       group: String(ext.entryGrouping || p.entryGrouping || ""),
-      injection_position: p.injection_position || "",
+      /* ST 导出常写数值: injection_position=1 表示插进聊天 (0=相对排列); 兼容成 "chat" */
+      injection_position: (p.injection_position === 1) ? "chat" : (p.injection_position || ""),
       injection_depth: (p.injection_depth == null ? null : +p.injection_depth),
       pos: idx
     });
@@ -10724,6 +10885,9 @@ var adapters = {
         stream: !!opts.stream,
       };
       if(re) body.reasoning_effort = re;
+      /* 前缀缓存路由键：仅调用方显式传入时附带（见 __pck），不认识该字段的网关
+       * 由 __postPck 在 400 时去掉重发一次。 */
+      if(opts.cacheKey) body.prompt_cache_key = opts.cacheKey;
       return {
         url: base + "/chat/completions",
         headers: Object.assign({"Content-Type": "application/json",
@@ -10735,6 +10899,32 @@ var adapters = {
 };
 
 function adapterFor(){ return adapters.openai; }
+
+/* 前缀缓存路由键（prompt_cache_key）：同一局连续聊天带同一个键，支持该字段的
+ * 服务商（OpenAI 等）会把请求优先路由到上次算过的缓存节点，前部一字未改的
+ * 设定+历史按缓存折扣价计、首字更快。键由 RP_NET.setCacheKeyResolver 注入
+ * （应用层按会话给），未注入则整个机制不生效、请求体与原先逐字节相同。
+ * 网关回 400（不认识该字段）时记下该 base，本次去掉字段重发一次，之后不再带。 */
+var __cacheKeyResolver = null, __pckOff = false;
+function __pck(){
+  try{
+    if(__pckOff || typeof __cacheKeyResolver !== "function") return "";
+    var k = __cacheKeyResolver();
+    return (typeof k === "string" && k) ? k.slice(0, 64) : "";
+  }catch(e){ return ""; }
+}
+async function __postPck(url, init){
+  var r = await __fetch(url, init);
+  if(r && r.status === 400 && init && typeof init.body === "string" && init.body.indexOf('"prompt_cache_key"') >= 0){
+    __pckOff = true;
+    try{
+      var body = JSON.parse(init.body);
+      delete body.prompt_cache_key;
+      r = await __fetch(url, Object.assign({}, init, {body: JSON.stringify(body)}));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return r;
+}
 
 /* AI 诊断日志挂钩（2026-11-26；2026-11-27 修串话）：complete/stream/vision
  * 的包装层把每次调用的提示词+思考+答复交给 window.__aiLogHook（rp/ailog.js
@@ -10891,10 +11081,10 @@ async function continueOnce(cfg, messages, partial, temperature, extra){
   var q = adapterFor().buildRequest(
     {base: cfg.base, key: cfg.key, model: cfg.model}, ms,
     {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024,
-     reasoningEffort: re});
+     reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               signal: ts.signal});
   }catch(e){
@@ -10923,10 +11113,10 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   var ts = __mkTimeout(cfg, ex);
   var re = __reEffort(ex, cfg);
   var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false,
-    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re});
+    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               /* P1-2: 透传取消信号；无信号时 __mkTimeout 给默认截止 */
                               signal: ts.signal});
@@ -11043,8 +11233,8 @@ async function streamInner(cfg, messages, opts, onToken, sink){
    * 实测成功轮次仅 209~275 字。现透传 opts 的 topP/maxTokens。 */
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
-     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
-  var r = await __fetch(q.url, {method: "POST", headers: q.headers,
+     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re, cacheKey: opts.cacheKey || __pck()});
+  var r = await __postPck(q.url, {method: "POST", headers: q.headers,
     body: JSON.stringify(q.body), signal: opts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
@@ -11202,7 +11392,9 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
         cleanLeak: __cleanLeak,
         cleanStArtifacts: __cleanStArtifacts,
         cleanOut: __cleanOut,
-        adapterFor: adapterFor};
+        adapterFor: adapterFor,
+        setCacheKeyResolver: function(fn){ __cacheKeyResolver = (typeof fn === "function") ? fn : null; },
+        cacheKeyOff: function(){ return __pckOff; }};
 })();
 
 /* 对话运行时 */
@@ -11730,6 +11922,8 @@ function mapHistory(h){
    * 内容特征过滤兼顾已存档的老记录。 */
   return (h || []).filter(function(m){
     if(!m || m.ghost) return false;
+    /* 「不再参考」: 玩家屏蔽的段落留在历史里可回看, 但不再发给模型 */
+    if(m.excluded) return false;
     if(m.role === "assistant"){
       var c = String(m.content || "").trim();
       if(c === "(空回复)" || c.indexOf("⚠️ 出错了") === 0) return false;
@@ -11758,6 +11952,13 @@ function mapHistory(h){
     }
     return {role: m.role, content: c};
   });
+}
+
+/* 「不再参考」的未屏蔽历史：给不经过 mapHistory 的引擎消费者（记忆提炼 / 导演 /
+ * 时序检索 / 画像检索）用。返回新数组, 绝不替换调用方手里的 h —— 调用方会把 h
+ * 整份存回历史, 替换的话被屏蔽的段落会从存档里消失。 */
+function liveHist(h){
+  return (h || []).filter(function(m){ return m && !m.excluded; });
 }
 
 /* 导演系统用：角色一句话简介（给导演做输入，不占多少 token） */
@@ -12300,8 +12501,23 @@ function buildChapterInstr(run, chapterIdx){
 
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
+/* 单轮节奏（设计 3.1.4）：只管这一轮，不落任何持久设置。单聊/群聊/穿越都从 opts.pace 读；
+ * pause 在结算时拦掉好感/变量/声望变动（穿越另拦 <ws> 世界状态合并）。 */
+function paceOf(opts){
+  return (typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.paceKind) ? RP_PROMPT.paceKind(opts && opts.pace) : "respond";
+}
+/* 节奏标签挂到气泡结算条：这轮按什么节奏生成、暂停轮没有结算 */
+function paceChip(msg, pace){
+  if(!msg || pace === "respond") return;
+  msg.pace = pace;
+  msg.wire = msg.wire || {favorChanges: [], notices: []};
+  msg.wire.notices = (msg.wire.notices || []).concat([{kind: "pace", text: pace === "pause"
+    ? "场外暂停 · 本轮不结算好感与数值"
+    : "本轮节奏：" + ((typeof RP_PROMPT !== "undefined" && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(pace) : pace)}]);
+}
 async function send(runId, name, text, opts){
   opts = opts || {};
+  var pace = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* typeof 守卫：只抽单个函数的测试夹具里没有 paceOf */
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
   try{ if(typeof RP_WIRING !== "undefined") RP_WIRING.noteUserText(text); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = opts.cfg || {};
@@ -12342,7 +12558,7 @@ async function send(runId, name, text, opts){
                   ((card.fields || {}).speech_style || "")).trim();
   try{
     await softPrep(30000, "记忆分析", opts.signal, function(sig){
-      return RP_MEM.maybeAnalyze(runId, name, h, cfg,
+      return RP_MEM.maybeAnalyze(runId, name, liveHist(h), cfg,
         function(c, ms, t){ return chatWithSignal(c, ms, t, sig); }, cardHint);
     });
   }catch(e){
@@ -12373,14 +12589,14 @@ async function send(runId, name, text, opts){
   var dirText = "";
   try{
     if(typeof RP_DIRECTOR !== "undefined")
-      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: h, runId: runId,
+      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: liveHist(h), runId: runId,
         hint: wsHint, cardBrief: cardBriefOf(card),
         cardNarrative: (typeof RP_WORLDLINE !== "undefined" && RP_WORLDLINE.narrativeBrief) ? RP_WORLDLINE.narrativeBrief(card) : ""}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var temporal = null;
   try{
     temporal = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsId, card, run.novel, h, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsId, card, run.novel, liveHist(h), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apex = null;
@@ -12395,7 +12611,7 @@ async function send(runId, name, text, opts){
   var portEnrich = {text:"", hits:[], banned:[]};
   var favTier = null;
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, liveHist(h), undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: name, chatMode: "single",
@@ -12408,6 +12624,7 @@ async function send(runId, name, text, opts){
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: pace, /* 单轮节奏：组装层追加到增补指令末尾 */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -12611,13 +12828,14 @@ async function send(runId, name, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
-        varScope: varScopeFor(card, runId, name, "single")});
+        varScope: varScopeFor(card, runId, name, "single"),
+        skipFavor: pace === "pause", pace: pace});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
   try{
-    if(typeof RP_REPUTATION !== "undefined"){
+    if(pace !== "pause" && typeof RP_REPUTATION !== "undefined"){
       var rres = RP_REPUTATION.applyReply(wsId, reply, wsHint);
       if(rres.changed && rres.clean !== reply) reply = rres.clean;
     }
@@ -12649,9 +12867,14 @@ async function send(runId, name, text, opts){
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
+  if(typeof paceChip === "function") paceChip(am, pace);
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
-  if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
+  if(b.stats.loreHits && b.stats.loreHits.length){
+    am.loreHits = b.stats.loreHits;
+    /* 触发词高亮: 玩家原话里命中的世界书触发词 */
+    if(b.stats.loreKeys && b.stats.loreKeys.length) am.loreKeys = b.stats.loreKeys;
+  }
   h.push(am);
   /* 角色卡演变审计: 后台建议卡更新，从不自动改，失败不打断 */
   try{
@@ -12767,7 +12990,7 @@ async function regenerate(runId, name, opts){
   var temporalRe = null;
   try{
     temporalRe = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsIdRe, card, run.novel, liveHist(h.slice(0, upto)), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apexRe = null;
@@ -12960,7 +13183,7 @@ async function sendGroup(runId, members, speakers, text, opts){
   }).slice(0, 10) : [];
   try{
     if(typeof RP_DIRECTOR !== "undefined" && typeof groupKey !== "undefined")
-      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h, runId: runId,
+      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }), runId: runId,
         hint: {novel: run.novel}, cardBrief: "群聊：" + members.join("、"),
         castNames: castSched.map(function(m){ return m.name; }),
         castList: castSched}), 30000, "导演");
@@ -13008,6 +13231,7 @@ async function sendGroup(runId, members, speakers, text, opts){
 async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg){
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
   var activeCard = cardOrEmpty(runId, speaker);
   /* 群聊记忆/任务独立 scope：世界 + 排序成员集，避免与单聊同名角色共用 RP_MEM/RP_TASKS 键 */
   var groupMemRunId = "group:" + encodeURIComponent(String(runId || "")) + "|" +
@@ -13022,18 +13246,25 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
    * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
    * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
   if(!opts.hostMode && !regenLast){
-    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h, cfg,
+    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
     await RP_TASKS.maybeRun(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
-  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, (regenHist || []).filter(function(m){ return m && !m.excluded; }), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
   var apexSpk = opts.hostMode ? null : await apexFor(groupMemRunId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
+  /* 群聊 post-history 指令：通过 ctx.postOverride 交给组装层直接落位，
+   * 不再组装后覆盖最后一条（节奏/增补指令压在 post 之后，覆盖会误伤）。 */
+  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
+  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
+  if(opts.autoContinue){
+    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
+  }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: speaker, chatMode: "group", members: members,
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
@@ -13046,6 +13277,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: paceG, /* 单轮节奏：组装层追加到末尾 */
+    postOverride: gpost, /* 群聊版 post-history（组装层直接使用） */
     history: mapHistory(regenHist),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -13133,12 +13366,6 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(opts._dirText && b.messages.length && b.messages[0].role === "system")
       b.messages[0].content += "\n\n" + opts._dirText;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
-  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
-  if(opts.autoContinue){
-    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
-  }
-  b.messages[b.messages.length - 1].content = gpost;
   b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
   if(opts.onSystem) opts.onSystem(b.messages[0].content + "\n\n" + gpost, b.stats);
@@ -13193,7 +13420,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
       wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker,
-        varScope: groupVarScope, chatMode: "group", members: members});
+        varScope: groupVarScope, chatMode: "group", members: members,
+        skipFavor: paceG === "pause", pace: paceG});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -13221,6 +13449,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var msg = newMsg("assistant", reply);
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
+  if(typeof paceChip === "function") paceChip(msg, paceG);
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
   msg.speaker = speaker;
   /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
@@ -13374,6 +13603,7 @@ async function sendTraverse(travId, text, opts){
   if(!trav) throw new Error("穿越会话不存在");
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
 
   /* 2026-12-15 组团自动接话: autoContinue 时本轮不插 user 气泡 (text 只供 prompt) */
   if(!regenLast && !opts.autoContinue){
@@ -13402,13 +13632,13 @@ async function sendTraverse(travId, text, opts){
   var dirTextT = "";
   try{
     if(!regenLast && typeof RP_DIRECTOR !== "undefined")
-      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h,
+      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }),
         hint: wsHintT, cardBrief: "穿越：" + (trav.worldName || "") + "·" + (trav.anchorTitle || "")}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var cardHint = "穿越世界";
   if(!regenLast){
-    await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
+    await RP_MEM.maybeAnalyze("trav", travId, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
   }
 
@@ -13449,6 +13679,13 @@ async function sendTraverse(travId, text, opts){
   if(opts.extraPrompt){
     b.messages.push({role: "system", content: String(opts.extraPrompt)});
     b.preview += "\n\n" + String(opts.extraPrompt);
+  }
+  /* 单轮节奏：穿越组装不走 RP_PROMPT.buildMessages，这里自己压在请求末尾 */
+  var paceT = (typeof paceOf === "function") ? paceOf(opts) : "respond";
+  if(paceT !== "respond" && typeof RP_PROMPT.paceAppend === "function"){
+    var paceTextT = RP_PROMPT.paceAppend("", paceT);
+    b.messages.push({role: "system", content: paceTextT});
+    b.preview += "\n\n" + paceTextT;
   }
   /* FP-1: 穿越/剧情线不再注入 worldsim 的模板时空（它写死乾隆/大观园/晴，会与
    * 「当前世界状态」/本幕时空锚形成互斥三套时空）；时间地点以 buildMessages 的
@@ -13565,7 +13802,7 @@ async function sendTraverse(travId, text, opts){
 
   // 解析 <ws> 世界状态块：合并进世界状态，正文里去掉
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
-  if(parsed.patch){
+  if(parsed.patch && paceT !== "pause"){   /* 场外暂停：<ws> 世界状态不合并 */
     var st = RP_TRAVERSE.getState(travId);
     /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
     if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
@@ -13582,6 +13819,7 @@ async function sendTraverse(travId, text, opts){
     if(typeof RP_WIRING !== "undefined"){
       wireT = await RP_WIRING.settleReply(reply, {runId: "trav:" + travId,
         name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true,
+        pace: paceT,   /* 场外暂停：变量不落盘 */
         varScope: varScopeFor(null, "trav:" + travId, "", "traverse", null, travId)});
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
@@ -13662,6 +13900,7 @@ async function sendTraverse(travId, text, opts){
     var amT = newMsg("assistant", reply);
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
+    if(typeof paceChip === "function") paceChip(amT, paceT);
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
     h.push(amT);
   }
@@ -13699,7 +13938,7 @@ async function regenerateTraverse(travId, opts){
 return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraverse, regenerateGroup: regenerateGroup,
         swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
-        greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
+        greeting: greeting, findCard: findCard, mapHistory: mapHistory, liveHist: liveHist, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};
 })();
 
@@ -25236,7 +25475,7 @@ try{
 if(typeof getHist!== "function") return "";
 var key = keyOverride || (typeof chatHistKey=== "function" ? chatHistKey() : "");
 if(!key) return "";
-var h = getHist(key) || [];
+var h = (getHist(key) || []).filter(function(m){ return m && !m.excluded; });   /* 不再参考的段落不当代笔上下文 */
 var tail = h.slice(-(n || 6));
 return tail.map(function(m){
 var who = m.role === "user"? "我": (m.name || "TA");
@@ -36384,6 +36623,7 @@ var RP_WIRING = (function () {
       if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
     } catch (_ec) {}
     var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varChanges = [];
     var __varScope = opts.varScope || "";
     try {
       if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
@@ -36391,18 +36631,31 @@ var RP_WIRING = (function () {
           chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
       }
     } catch (_es) {}
+    /* 单轮节奏 pause（场外暂停）：本轮不落任何变量变动，回复里的 <UpdateVariable> 原样忽略 */
+    var __pacePause = opts.pace === "pause";
     try {
-      if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+      if (!__pacePause && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+        /* 变量结算条用：结算前先留一份快照，结算后逐路径做差 */
+        var __before = (typeof RP_VARS.diffVars === "function") ? RP_VARS.load(__varScope) : null;
         var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
         if (__ar && __ar.scope) __varScope = __ar.scope;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
           if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
         }
+        /* 变量结算条：逐路径前后值作为一条 notice 进气泡下方的结算条（kind=var） */
+        if (__ar && __ar.changed && __before && typeof RP_VARS.diffVars === "function")
+          __varChanges = RP_VARS.diffVars(__before, RP_VARS.load(__varScope), 12);
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     function __withVar(p) {
       if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      if (__varChanges.length && p) {
+        p.varChanges = __varChanges.slice();
+        p.notices = (p.notices || []).concat(__varChanges.map(function (c) {
+          return { kind: "var", text: c.path + " " + c.from + " → " + c.to, path: c.path, from: c.from, to: c.to };
+        }));
+      }
       return p;
     }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {
@@ -36413,7 +36666,7 @@ var RP_WIRING = (function () {
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
-      skipFavor: !!opts.skipFavor,
+      skipFavor: !!opts.skipFavor || __pacePause,
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };
     return orchestrator.settle(ctx).then(function (report) {

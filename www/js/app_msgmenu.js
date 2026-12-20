@@ -5,8 +5,11 @@
 /* ============ P0-2 消息编辑: 原地改文本; 改用户消息后自动重生成其后 AI 回复 ============ */
 window.editMsg = (idx)=>{
 if(document.getElementById("live")){ rpToast("等这条生成完再编辑"); return; }
-const msgs = document.querySelectorAll("#chatlog .msg");
-const el = msgs[idx]; if(!el) return;
+/* 按 id 取气泡：屏蔽段折叠后 DOM 下标与历史下标不再一一对应 */
+let el = document.querySelectorAll("#chatlog .msg")[idx];
+/* 屏蔽段折叠后 DOM 下标与历史下标会错位：位置取到的气泡 id 对不上就改按 id 取 */
+if(!el || (el.id && el.id !== "smsg-"+idx)) el = document.getElementById("smsg-"+idx) || el;
+if(!el) return;
 const bub = el.querySelector(".bubble"); if(!bub || bub.querySelector("textarea")) return;
 let h = null;
 try{ h = getHist(chatHistKey()); }catch(e){ rpToast("聊天记录读取失败"); return; }
@@ -19,8 +22,10 @@ const ta = document.getElementById("editbox");
 if(ta){ ta.focus(); try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 };
 window.editMsgCancel = (idx)=>{
-const msgs = document.querySelectorAll("#chatlog .msg");
-const el = msgs[idx]; if(!el) return;
+let el = document.querySelectorAll("#chatlog .msg")[idx];
+/* 屏蔽段折叠后 DOM 下标与历史下标会错位：位置取到的气泡 id 对不上就改按 id 取 */
+if(!el || (el.id && el.id !== "smsg-"+idx)) el = document.getElementById("smsg-"+idx) || el;
+if(!el) return;
 const bub = el.querySelector(".bubble");
 if(bub && ("orig" in bub.dataset)) bub.innerHTML = bub.dataset.orig;
 };
@@ -126,9 +131,58 @@ sh.innerHTML = `<div class="mshandle"></div><div class="msprev">${esc(prev)}${St
 + item(close+`copyMsg(${jq(idx)})`, "copy", "复制")
 + (isAI ? item(close+`ttsMsg(${jq(idx)})`, "volume", "TTS 朗读") : "")
 + item(close+`delMsgAsk(${jq(idx)})`, "trash", "删除", true)
-+ item(close+`rewindMsg(${jq(idx)})`, "history", "回溯到这里");
++ item(close+`rewindMsg(${jq(idx)})`, "history", "回溯到这里")
++ item(close+`exclAsk(${jq(idx)})`, "eye-off", "不再参考此条及后续", true);
 openAnimated(document.getElementById("msgscrim"));
 openAnimated(sh, "on");
+};
+/* ============ 不再参考（级联屏蔽）：从某条起到末尾整段移出 AI 视野 ============
+ * 回溯只能截到末尾；聊歪了又不想重开整局时，用这个把中间一段挖掉。
+ * 消息留在历史里可回看（渲染成一条折叠条），但不再发给模型、不参与世界书扫描、
+ * 不从中提炼记忆。单聊下若该节点有回溯锚点快照，顺带把记忆/好感/关系/变量回退到
+ * 这段之前；没有快照则明确告知记忆不会自动消失。恢复参考只放回上下文，不重算状态。 */
+const EXCL_OPEN = new Set();   /* 展开预览的屏蔽段（按段首 mid），只记内存 */
+window.exclAsk = async (idx)=>{
+if(STREAMING || document.getElementById("live")){ rpToast("正在生成中，等这条回复完成再操作"); return; }
+msgSheet(false);
+const k = chatHistKey();
+let h = null;
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+if(!h || !h[idx]) return;
+const n = h.length - idx;
+if(!(await uiConfirm("不再参考这些内容？", `从这条起到最后共 ${n} 条消息将不再发给 AI：模型往后当这段没发生过，也不会从中提炼记忆。消息本身保留，随时可以恢复参考。`, "不再参考"))) return;
+let stateNote = "";
+try{
+if(typeof restoreStateForRewind === "function"){
+const r = restoreStateForRewind(h, idx - 1);
+stateNote = (r && r.restored) ? "，记忆/好感/关系已回退到这段之前" : "；该节点没有状态快照，已提炼的记忆不会自动消失";
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+for(let i = idx; i < h.length; i++) if(h[i]) h[i].excluded = true;
+saveHist(k, h);
+renderChat(false, {noAnim:true});
+rpToast(`已不再参考 ${n} 条消息${stateNote}`);
+};
+window.unexclMsg = (idx)=>{
+const k = chatHistKey();
+let h = null;
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+if(!h || !h[idx] || !h[idx].excluded) return;
+let n = 0;
+for(let i = idx; i < h.length && h[i] && h[i].excluded; i++){ delete h[i].excluded; n++; }
+EXCL_OPEN.delete(String(h[idx].mid || h[idx].id || idx));
+saveHist(k, h);
+renderChat(false, {noAnim:true});
+rpToast(`已恢复参考 ${n} 条消息（记忆与好感不会自动重算）`);
+};
+window.exclToggle = (idx)=>{
+const k = chatHistKey();
+let h = null;
+try{ h = getHist(k); }catch(e){ return; }
+if(!h || !h[idx]) return;
+const key = String(h[idx].mid || h[idx].id || idx);
+if(EXCL_OPEN.has(key)) EXCL_OPEN.delete(key); else EXCL_OPEN.add(key);
+renderChat(false, {noAnim:true});
 };
 window.editMsgSave = async (idx)=>{
 /* P2-2: 与在飞流互斥——流式中保存编辑会并发改同一批消息 */
@@ -203,11 +257,12 @@ if(_pressFired){ _pressFired = false; return; }
 /* P2: 打字机动画中点气泡 = 立即打断完成 */
 if(typeof twFinish!=="undefined" && TW.timer && TW.idx===idx){ twFinish(); return; }
 if(ev.target.closest(".msgtools") || ev.target.closest(".swipe")) return;
-const msgs = document.querySelectorAll("#chatlog .msg");
-const el = msgs[idx];
+let el = document.querySelectorAll("#chatlog .msg")[idx];
+/* 屏蔽段折叠后 DOM 下标与历史下标会错位：位置取到的气泡 id 对不上就改按 id 取 */
+if(!el || (el.id && el.id !== "smsg-"+idx)) el = document.getElementById("smsg-"+idx) || el;
 if(!el) return;
 const was = el.classList.contains("show-tools");
-msgs.forEach(m=>m.classList.remove("show-tools"));
+document.querySelectorAll("#chatlog .msg").forEach(m=>m.classList.remove("show-tools"));
 if(!was) el.classList.add("show-tools");
 };
 window.switchChat = (v)=>{

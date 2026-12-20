@@ -8,6 +8,43 @@
 const RP_PROMPT = (function(){
 "use strict";
 
+/* 玩家场外控场标记（设计 3.1.4）：消息开头的 [作者更正]/[纠正设定] 是设定更正，
+ * 优先级高于此前冲突的旧细节，且超长裁剪时受保护；[OOC]/[作者旁注] 只是场外参考。 */
+var AUTHOR_NOTE_RE = /^\s*[【\[]\s*(作者更正|纠正设定|OOC|作者旁注)\s*[】\]]/i;
+function authorNoteKind(content){
+  if(typeof content !== "string") return "";
+  var m = AUTHOR_NOTE_RE.exec(content);
+  if(!m) return "";
+  return /作者更正|纠正设定/.test(m[1]) ? "correction" : "note";
+}
+/* 发送给模型时补的场外说明；不认识的消息返回空串 */
+function authorNoteText(m){
+  if(!m) return "";
+  var kind = authorNoteKind(m.content);
+  if(!kind) return "";
+  return m.content + (kind === "correction"
+    ? "\n〔作者更正：以此为准，优先级高于此前冲突的设定；这是场外说明，不是剧情台词〕"
+    : "\n〔场外旁注：仅供叙事参考，不是剧情台词〕");
+}
+
+/* 单轮节奏（设计 3.1.4）：只管当轮，不改任何持久设置。指令压在请求末尾的增补指令里，
+ * 不动前面的稳定前缀。pause 另由结算层拦掉好感/变量/声望变动。 */
+var PACE_KINDS = ["respond", "advance", "close_scene", "pause"];
+var PACE_LABELS = {respond: "自然回应", advance: "推进下一步", close_scene: "收束当前一幕", pause: "场外暂停"};
+var PACE_INSTR = {
+  advance: "【本轮节奏：推进下一步】顺着玩家的意图，让角色主动迈出下一步具体行动（做出一个明确的选择或动作），做完把选择权交还玩家；只推一步，不要替玩家行动或说话。",
+  close_scene: "【本轮节奏：收束当前一幕】停在动作或环境画面上自然收尾，不再抛出新问题强拉玩家继续，不要开启新事件。",
+  pause: "【本轮节奏：场外暂停】暂停剧情，用场外身份简短回应玩家这句话：不推进剧情、不写角色的动作与台词，不产生任何状态变化。"
+};
+function paceKind(x){ return PACE_KINDS.indexOf(x) >= 0 ? x : "respond"; }
+function paceLabel(x){ return PACE_LABELS[paceKind(x)] || ""; }
+function paceAppend(extra, kind){
+  kind = paceKind(kind);
+  if(!PACE_INSTR[kind]) return extra || "";
+  return [extra, PACE_INSTR[kind]].filter(Boolean).join("\n");
+}
+"use strict";
+
 var LABELS = {
   core_identity:"身份", gender:"性别", age_stage:"年龄段",
   soul_goal:"自觉目标", hidden_desire:"隐秘欲望", inner_need:"深层需求",
@@ -557,7 +594,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
-    return {text: res.text, placed: res.placed,
+    return {text: res.text, placed: res.placed, chat: res.chat || [],
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || []};
   }
@@ -570,6 +607,32 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
 function lorePlacedText(loreRes, anchor){
   if(!loreRes || !loreRes.placed || !loreRes.placed[anchor]) return "";
   return "\n" + loreRes.placed[anchor];
+}
+
+/* placement=chat 的世界书条目插进聊天记录 (ST position=4 语义)。
+ * hEnd = 历史块末尾在 messages 里的下标; histLen = 历史条数 (深度上限, 保证不插到首条 system 之前);
+ * depth=0 紧贴最新一条之后。
+ * 同一深度的多条按 assistant -> user -> system 排, 相邻同身份合并成一条, 减少零碎消息。 */
+function loreChatInsert(messages, hEnd, loreRes, name, personaName, histLen){
+  if(!loreRes || !loreRes.chat || !loreRes.chat.length) return 0;
+  var byDepth = {};
+  loreRes.chat.forEach(function(c){
+    var d = Math.max(0, Math.min(histLen, +c.depth || 0));
+    var g = byDepth[d] || (byDepth[d] = {assistant: [], user: [], system: []});
+    var r = (c.role === "user" || c.role === "assistant") ? c.role : "system";
+    g[r].push(subMacros(String(c.text || ""), name, personaName));
+  });
+  var depths = Object.keys(byDepth).map(Number).sort(function(a, b){ return b - a; });  /* 深的先插, 浅的下标不受影响 */
+  var n = 0;
+  depths.forEach(function(d){
+    var g = byDepth[d];
+    ["assistant", "user", "system"].forEach(function(role){
+      if(!g[role].length) return;
+      messages.splice(hEnd - d + n, 0, {role: role, content: g[role].join("\n")});
+      n++;
+    });
+  });
+  return n;
 }
 
 function pickRelations(relations, name){
@@ -850,6 +913,18 @@ function buildMessages(card, ctx, budget){
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = loreRes.diagnostics || [];
+  /* 本轮命中的字面触发词（去重, 最多 12 个; 取自逐条诊断的 primaryHits, /re/ 形式不外露）:
+   * 气泡里给玩家的那句话做触发词高亮 */
+  var loreHitKeys = [];
+  try{
+    loreDiagnostics.forEach(function(d){
+      if(!d || !d.selected) return;
+      (d.primaryHits || []).forEach(function(k){
+        k = String(k || "").trim();
+        if(k && k.charAt(0) !== "/" && loreHitKeys.length < 12 && loreHitKeys.indexOf(k) < 0) loreHitKeys.push(k);
+      });
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
@@ -953,21 +1028,36 @@ function buildMessages(card, ctx, budget){
   var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
   /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
-   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。
+   * 作者更正（[作者更正]/[纠正设定] 开头的消息）先占预算、不参与裁剪：玩家明确下达的
+   * 纠错比早期闲聊更该留下（设计 3.1.3 第 3 顺位）。发送时给更正/旁注补一行场外说明，
+   * 避免被当成剧情台词。 */
   function planHistory(srcArr, available){
-    var n = srcArr.length, units = [], j = n - 1;
+    var n = srcArr.length, units = [], j = n - 1, sent = [];
+    for(var si = 0; si < n; si++) sent[si] = authorNoteText(srcArr[si]) || srcArr[si].content;
     while(j >= 0){
       var idxs = [j];
       if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
          srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
       else j -= 1;
-      var cost = 0;
-      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
-      units.push({idxs: idxs, cost: cost});
+      var cost = 0, protect = false;
+      for(var ui = 0; ui < idxs.length; ui++){
+        cost += estTokens(sent[idxs[ui]]) + 6;
+        if(authorNoteKind(srcArr[idxs[ui]] && srcArr[idxs[ui]].content) === "correction") protect = true;
+      }
+      units.push({idxs: idxs, cost: cost, protect: protect});
     }
     var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    /* 受保护单元先占预算（可能把 remain 压成负数：普通历史随后全部裁掉） */
+    for(var p = 0; p < units.length; p++){
+      var pu = units[p];
+      if(!pu.protect) continue;
+      remain -= pu.cost;
+      for(var pi = 0; pi < pu.idxs.length; pi++) keptMap[pu.idxs[pi]] = {reason: "author-correction"};
+    }
     for(var u = 0; u < units.length; u++){
       var unit = units[u];
+      if(unit.protect) continue;
       if(!exhausted && unit.cost <= remain){
         remain -= unit.cost;
         for(var ki = 0; ki < unit.idxs.length; ki++)
@@ -976,7 +1066,7 @@ function buildMessages(card, ctx, budget){
         exhausted = true;
         for(var di = 0; di < unit.idxs.length; di++){
           var ix = unit.idxs[di];
-          var single = estTokens(srcArr[ix].content) + 6;
+          var single = estTokens(sent[ix]) + 6;
           dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
             pairProtected: unit.idxs.length > 1 && single <= remain};
         }
@@ -986,9 +1076,9 @@ function buildMessages(card, ctx, budget){
     }
     var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
     for(var x = 0; x < n; x++){
-      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      var m = srcArr[x], mt = estTokens(sent[x]) + 6;
       if(Object.prototype.hasOwnProperty.call(keptMap, x)){
-        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outHist.push({role: m.role, content: sent[x]}); outUsed += mt;
         outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
       } else {
         var dm = dropMap[x] || {reason: "over-budget"};
@@ -1163,8 +1253,9 @@ function buildMessages(card, ctx, budget){
         parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
-    var stPost = postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
-      + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
+    var stPost = (typeof ctx.postOverride === "string" && ctx.postOverride) ? ctx.postOverride
+      : (postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
+        + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : ""));
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
@@ -1251,20 +1342,27 @@ function buildMessages(card, ctx, budget){
     /* 2026-11-03: ST 路径 charPers 恒注入叙事者指令, 但经典路径末尾的
      * 【玩家行动铁律】(postInstructions) 在此原本缺席——ST 预设聊天里
      * 代写主角无规则可拦。与经典路径同构: 铁律作为最后一条 system 压尾。 */
-    post = postInstructions(name, ctx.pov, ctx.person);
-    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-    post = subMacros(post, name, ctx.personaName);
-    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    if(typeof ctx.postOverride === "string" && ctx.postOverride){
+      post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令），与原 msg 覆盖语义一致 */
+    }else{
+      post = postInstructions(name, ctx.pov, ctx.person);
+      if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+      post = subMacros(post, name, ctx.personaName);
+      if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    }
     /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
      * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
      * 无历史时落在铁律之前。 */
+    /* 历史块在 assemble 产出里的实际末尾; 无历史时落在铁律之前。 */
+    var _hEnd = messages.length;
+    if(hist.length){
+      var _lh = hist[hist.length - 1];
+      for(var hx = messages.length - 1; hx >= 0; hx--)
+        if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
+    }
+    /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+    loreChatInsert(messages, _hEnd, loreRes, name, ctx.personaName, hist.length);
     if(card.depthPrompt && card.depthPrompt.prompt){
-      var _hEnd = messages.length;
-      if(hist.length){
-        var _lh = hist[hist.length - 1];
-        for(var hx = messages.length - 1; hx >= 0; hx--)
-          if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
-      }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
       var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
@@ -1300,11 +1398,17 @@ function buildMessages(card, ctx, budget){
       tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
       included: true, messageIndex: 1 + hki});
   });
-  post = postInstructions(name, ctx.pov, ctx.person);
-  /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
-  if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-  post = subMacros(post, name, ctx.personaName);
-  if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+  loreChatInsert(messages, 1 + hKeep.length, loreRes, name, ctx.personaName, hKeep.length);
+  if(typeof ctx.postOverride === "string" && ctx.postOverride){
+    post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令） */
+  }else{
+    post = postInstructions(name, ctx.pov, ctx.person);
+    /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
+    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+    post = subMacros(post, name, ctx.personaName);
+    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  }
   messages.push({role: "system", content: post});
   segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
     tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
@@ -1357,6 +1461,20 @@ function buildMessages(card, ctx, budget){
         tokens: estTokens(_dirBlk), text: _dirBlk, included: false, reason: "over-budget", merged: true});
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+
+  /* 单轮节奏指令（设计 3.1.4）：非自然回应档压在请求最末尾，只影响这一轮；
+   * 预算不够整条放弃（指令是短句，截半句会变味）。经典与 ST 两条路径都生效。 */
+  if(ctx.pace && paceKind(ctx.pace) !== "respond" && typeof post === "string"){
+    var _paceText = paceAppend("", ctx.pace), _paceTok = estTokens(_paceText);
+    if(_paceTok <= _tailLeft){
+      messages.push({role: "system", content: _paceText});
+      segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+        tokens: _paceTok, text: _paceText, included: true, messageIndex: messages.length - 1});
+      used += _paceTok; _tailLeft -= _paceTok;
+      post += "\n\n" + _paceText; _pvTail += "\n\n" + _paceText;
+    }else segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+      tokens: _paceTok, text: _paceText, included: false, reason: "over-budget", merged: true});
+  }
 
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
    * placement/role、depth 作用于发出去的 messages（不改存储）。
@@ -1434,7 +1552,8 @@ function buildMessages(card, ctx, budget){
             histKept: hist.length, histDropped: hDropped, droppedSegs: dropped,
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
-            loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
+            loreHits: loreHitTitles, loreHitDetails: loreHitDetails,
+            loreKeys: loreHitKeys, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
     preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
     lastAssembly: lastAssembly,
@@ -1443,6 +1562,8 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  authorNoteKind: authorNoteKind, authorNoteText: authorNoteText,
+  paceKind: paceKind, paceLabel: paceLabel, paceAppend: paceAppend, PACE_KINDS: PACE_KINDS,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,

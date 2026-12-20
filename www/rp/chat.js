@@ -50,6 +50,9 @@ var adapters = {
         stream: !!opts.stream,
       };
       if(re) body.reasoning_effort = re;
+      /* 前缀缓存路由键：仅调用方显式传入时附带（见 __pck），不认识该字段的网关
+       * 由 __postPck 在 400 时去掉重发一次。 */
+      if(opts.cacheKey) body.prompt_cache_key = opts.cacheKey;
       return {
         url: base + "/chat/completions",
         headers: Object.assign({"Content-Type": "application/json",
@@ -61,6 +64,32 @@ var adapters = {
 };
 
 function adapterFor(){ return adapters.openai; }
+
+/* 前缀缓存路由键（prompt_cache_key）：同一局连续聊天带同一个键，支持该字段的
+ * 服务商（OpenAI 等）会把请求优先路由到上次算过的缓存节点，前部一字未改的
+ * 设定+历史按缓存折扣价计、首字更快。键由 RP_NET.setCacheKeyResolver 注入
+ * （应用层按会话给），未注入则整个机制不生效、请求体与原先逐字节相同。
+ * 网关回 400（不认识该字段）时记下该 base，本次去掉字段重发一次，之后不再带。 */
+var __cacheKeyResolver = null, __pckOff = false;
+function __pck(){
+  try{
+    if(__pckOff || typeof __cacheKeyResolver !== "function") return "";
+    var k = __cacheKeyResolver();
+    return (typeof k === "string" && k) ? k.slice(0, 64) : "";
+  }catch(e){ return ""; }
+}
+async function __postPck(url, init){
+  var r = await __fetch(url, init);
+  if(r && r.status === 400 && init && typeof init.body === "string" && init.body.indexOf('"prompt_cache_key"') >= 0){
+    __pckOff = true;
+    try{
+      var body = JSON.parse(init.body);
+      delete body.prompt_cache_key;
+      r = await __fetch(url, Object.assign({}, init, {body: JSON.stringify(body)}));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return r;
+}
 
 /* AI 诊断日志挂钩（2026-11-26；2026-11-27 修串话）：complete/stream/vision
  * 的包装层把每次调用的提示词+思考+答复交给 window.__aiLogHook（rp/ailog.js
@@ -217,10 +246,10 @@ async function continueOnce(cfg, messages, partial, temperature, extra){
   var q = adapterFor().buildRequest(
     {base: cfg.base, key: cfg.key, model: cfg.model}, ms,
     {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024,
-     reasoningEffort: re});
+     reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               signal: ts.signal});
   }catch(e){
@@ -249,10 +278,10 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   var ts = __mkTimeout(cfg, ex);
   var re = __reEffort(ex, cfg);
   var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false,
-    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re});
+    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               /* P1-2: 透传取消信号；无信号时 __mkTimeout 给默认截止 */
                               signal: ts.signal});
@@ -369,8 +398,8 @@ async function streamInner(cfg, messages, opts, onToken, sink){
    * 实测成功轮次仅 209~275 字。现透传 opts 的 topP/maxTokens。 */
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
-     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
-  var r = await __fetch(q.url, {method: "POST", headers: q.headers,
+     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re, cacheKey: opts.cacheKey || __pck()});
+  var r = await __postPck(q.url, {method: "POST", headers: q.headers,
     body: JSON.stringify(q.body), signal: opts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
@@ -528,7 +557,9 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
         cleanLeak: __cleanLeak,
         cleanStArtifacts: __cleanStArtifacts,
         cleanOut: __cleanOut,
-        adapterFor: adapterFor};
+        adapterFor: adapterFor,
+        setCacheKeyResolver: function(fn){ __cacheKeyResolver = (typeof fn === "function") ? fn : null; },
+        cacheKeyOff: function(){ return __pckOff; }};
 })();
 
 /* 对话运行时 */
@@ -1056,6 +1087,8 @@ function mapHistory(h){
    * 内容特征过滤兼顾已存档的老记录。 */
   return (h || []).filter(function(m){
     if(!m || m.ghost) return false;
+    /* 「不再参考」: 玩家屏蔽的段落留在历史里可回看, 但不再发给模型 */
+    if(m.excluded) return false;
     if(m.role === "assistant"){
       var c = String(m.content || "").trim();
       if(c === "(空回复)" || c.indexOf("⚠️ 出错了") === 0) return false;
@@ -1084,6 +1117,13 @@ function mapHistory(h){
     }
     return {role: m.role, content: c};
   });
+}
+
+/* 「不再参考」的未屏蔽历史：给不经过 mapHistory 的引擎消费者（记忆提炼 / 导演 /
+ * 时序检索 / 画像检索）用。返回新数组, 绝不替换调用方手里的 h —— 调用方会把 h
+ * 整份存回历史, 替换的话被屏蔽的段落会从存档里消失。 */
+function liveHist(h){
+  return (h || []).filter(function(m){ return m && !m.excluded; });
 }
 
 /* 导演系统用：角色一句话简介（给导演做输入，不占多少 token） */
@@ -1626,8 +1666,23 @@ function buildChapterInstr(run, chapterIdx){
 
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
+/* 单轮节奏（设计 3.1.4）：只管这一轮，不落任何持久设置。单聊/群聊/穿越都从 opts.pace 读；
+ * pause 在结算时拦掉好感/变量/声望变动（穿越另拦 <ws> 世界状态合并）。 */
+function paceOf(opts){
+  return (typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.paceKind) ? RP_PROMPT.paceKind(opts && opts.pace) : "respond";
+}
+/* 节奏标签挂到气泡结算条：这轮按什么节奏生成、暂停轮没有结算 */
+function paceChip(msg, pace){
+  if(!msg || pace === "respond") return;
+  msg.pace = pace;
+  msg.wire = msg.wire || {favorChanges: [], notices: []};
+  msg.wire.notices = (msg.wire.notices || []).concat([{kind: "pace", text: pace === "pause"
+    ? "场外暂停 · 本轮不结算好感与数值"
+    : "本轮节奏：" + ((typeof RP_PROMPT !== "undefined" && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(pace) : pace)}]);
+}
 async function send(runId, name, text, opts){
   opts = opts || {};
+  var pace = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* typeof 守卫：只抽单个函数的测试夹具里没有 paceOf */
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
   try{ if(typeof RP_WIRING !== "undefined") RP_WIRING.noteUserText(text); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = opts.cfg || {};
@@ -1668,7 +1723,7 @@ async function send(runId, name, text, opts){
                   ((card.fields || {}).speech_style || "")).trim();
   try{
     await softPrep(30000, "记忆分析", opts.signal, function(sig){
-      return RP_MEM.maybeAnalyze(runId, name, h, cfg,
+      return RP_MEM.maybeAnalyze(runId, name, liveHist(h), cfg,
         function(c, ms, t){ return chatWithSignal(c, ms, t, sig); }, cardHint);
     });
   }catch(e){
@@ -1699,14 +1754,14 @@ async function send(runId, name, text, opts){
   var dirText = "";
   try{
     if(typeof RP_DIRECTOR !== "undefined")
-      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: h, runId: runId,
+      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: liveHist(h), runId: runId,
         hint: wsHint, cardBrief: cardBriefOf(card),
         cardNarrative: (typeof RP_WORLDLINE !== "undefined" && RP_WORLDLINE.narrativeBrief) ? RP_WORLDLINE.narrativeBrief(card) : ""}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var temporal = null;
   try{
     temporal = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsId, card, run.novel, h, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsId, card, run.novel, liveHist(h), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apex = null;
@@ -1721,7 +1776,7 @@ async function send(runId, name, text, opts){
   var portEnrich = {text:"", hits:[], banned:[]};
   var favTier = null;
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, liveHist(h), undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: name, chatMode: "single",
@@ -1734,6 +1789,7 @@ async function send(runId, name, text, opts){
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: pace, /* 单轮节奏：组装层追加到增补指令末尾 */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -1937,13 +1993,14 @@ async function send(runId, name, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
-        varScope: varScopeFor(card, runId, name, "single")});
+        varScope: varScopeFor(card, runId, name, "single"),
+        skipFavor: pace === "pause", pace: pace});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
   try{
-    if(typeof RP_REPUTATION !== "undefined"){
+    if(pace !== "pause" && typeof RP_REPUTATION !== "undefined"){
       var rres = RP_REPUTATION.applyReply(wsId, reply, wsHint);
       if(rres.changed && rres.clean !== reply) reply = rres.clean;
     }
@@ -1975,9 +2032,14 @@ async function send(runId, name, text, opts){
   am.extraPrompt = opts.extraPrompt || "";
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
+  if(typeof paceChip === "function") paceChip(am, pace);
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
-  if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
+  if(b.stats.loreHits && b.stats.loreHits.length){
+    am.loreHits = b.stats.loreHits;
+    /* 触发词高亮: 玩家原话里命中的世界书触发词 */
+    if(b.stats.loreKeys && b.stats.loreKeys.length) am.loreKeys = b.stats.loreKeys;
+  }
   h.push(am);
   /* 角色卡演变审计: 后台建议卡更新，从不自动改，失败不打断 */
   try{
@@ -2093,7 +2155,7 @@ async function regenerate(runId, name, opts){
   var temporalRe = null;
   try{
     temporalRe = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsIdRe, card, run.novel, liveHist(h.slice(0, upto)), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apexRe = null;
@@ -2286,7 +2348,7 @@ async function sendGroup(runId, members, speakers, text, opts){
   }).slice(0, 10) : [];
   try{
     if(typeof RP_DIRECTOR !== "undefined" && typeof groupKey !== "undefined")
-      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h, runId: runId,
+      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }), runId: runId,
         hint: {novel: run.novel}, cardBrief: "群聊：" + members.join("、"),
         castNames: castSched.map(function(m){ return m.name; }),
         castList: castSched}), 30000, "导演");
@@ -2334,6 +2396,7 @@ async function sendGroup(runId, members, speakers, text, opts){
 async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg){
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
   var activeCard = cardOrEmpty(runId, speaker);
   /* 群聊记忆/任务独立 scope：世界 + 排序成员集，避免与单聊同名角色共用 RP_MEM/RP_TASKS 键 */
   var groupMemRunId = "group:" + encodeURIComponent(String(runId || "")) + "|" +
@@ -2348,18 +2411,25 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
    * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
    * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
   if(!opts.hostMode && !regenLast){
-    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h, cfg,
+    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
     await RP_TASKS.maybeRun(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
-  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, (regenHist || []).filter(function(m){ return m && !m.excluded; }), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
   var apexSpk = opts.hostMode ? null : await apexFor(groupMemRunId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
+  /* 群聊 post-history 指令：通过 ctx.postOverride 交给组装层直接落位，
+   * 不再组装后覆盖最后一条（节奏/增补指令压在 post 之后，覆盖会误伤）。 */
+  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
+  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
+  if(opts.autoContinue){
+    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
+  }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: speaker, chatMode: "group", members: members,
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
@@ -2372,6 +2442,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: paceG, /* 单轮节奏：组装层追加到末尾 */
+    postOverride: gpost, /* 群聊版 post-history（组装层直接使用） */
     history: mapHistory(regenHist),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -2459,12 +2531,6 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(opts._dirText && b.messages.length && b.messages[0].role === "system")
       b.messages[0].content += "\n\n" + opts._dirText;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
-  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
-  if(opts.autoContinue){
-    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
-  }
-  b.messages[b.messages.length - 1].content = gpost;
   b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
   if(opts.onSystem) opts.onSystem(b.messages[0].content + "\n\n" + gpost, b.stats);
@@ -2519,7 +2585,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
       wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker,
-        varScope: groupVarScope, chatMode: "group", members: members});
+        varScope: groupVarScope, chatMode: "group", members: members,
+        skipFavor: paceG === "pause", pace: paceG});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -2547,6 +2614,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var msg = newMsg("assistant", reply);
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
+  if(typeof paceChip === "function") paceChip(msg, paceG);
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
   msg.speaker = speaker;
   /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
@@ -2700,6 +2768,7 @@ async function sendTraverse(travId, text, opts){
   if(!trav) throw new Error("穿越会话不存在");
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
 
   /* 2026-12-15 组团自动接话: autoContinue 时本轮不插 user 气泡 (text 只供 prompt) */
   if(!regenLast && !opts.autoContinue){
@@ -2728,13 +2797,13 @@ async function sendTraverse(travId, text, opts){
   var dirTextT = "";
   try{
     if(!regenLast && typeof RP_DIRECTOR !== "undefined")
-      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h,
+      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }),
         hint: wsHintT, cardBrief: "穿越：" + (trav.worldName || "") + "·" + (trav.anchorTitle || "")}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var cardHint = "穿越世界";
   if(!regenLast){
-    await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
+    await RP_MEM.maybeAnalyze("trav", travId, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
   }
 
@@ -2775,6 +2844,13 @@ async function sendTraverse(travId, text, opts){
   if(opts.extraPrompt){
     b.messages.push({role: "system", content: String(opts.extraPrompt)});
     b.preview += "\n\n" + String(opts.extraPrompt);
+  }
+  /* 单轮节奏：穿越组装不走 RP_PROMPT.buildMessages，这里自己压在请求末尾 */
+  var paceT = (typeof paceOf === "function") ? paceOf(opts) : "respond";
+  if(paceT !== "respond" && typeof RP_PROMPT.paceAppend === "function"){
+    var paceTextT = RP_PROMPT.paceAppend("", paceT);
+    b.messages.push({role: "system", content: paceTextT});
+    b.preview += "\n\n" + paceTextT;
   }
   /* FP-1: 穿越/剧情线不再注入 worldsim 的模板时空（它写死乾隆/大观园/晴，会与
    * 「当前世界状态」/本幕时空锚形成互斥三套时空）；时间地点以 buildMessages 的
@@ -2891,7 +2967,7 @@ async function sendTraverse(travId, text, opts){
 
   // 解析 <ws> 世界状态块：合并进世界状态，正文里去掉
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
-  if(parsed.patch){
+  if(parsed.patch && paceT !== "pause"){   /* 场外暂停：<ws> 世界状态不合并 */
     var st = RP_TRAVERSE.getState(travId);
     /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
     if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
@@ -2908,6 +2984,7 @@ async function sendTraverse(travId, text, opts){
     if(typeof RP_WIRING !== "undefined"){
       wireT = await RP_WIRING.settleReply(reply, {runId: "trav:" + travId,
         name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true,
+        pace: paceT,   /* 场外暂停：变量不落盘 */
         varScope: varScopeFor(null, "trav:" + travId, "", "traverse", null, travId)});
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
@@ -2988,6 +3065,7 @@ async function sendTraverse(travId, text, opts){
     var amT = newMsg("assistant", reply);
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
+    if(typeof paceChip === "function") paceChip(amT, paceT);
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
     h.push(amT);
   }
@@ -3025,6 +3103,6 @@ async function regenerateTraverse(travId, opts){
 return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraverse, regenerateGroup: regenerateGroup,
         swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
-        greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
+        greeting: greeting, findCard: findCard, mapHistory: mapHistory, liveHist: liveHist, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};
 })();
