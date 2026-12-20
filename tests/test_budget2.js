@@ -21,12 +21,12 @@ function entry(name, content){
 function preset(entries){
   return {id: "budget2", name: "预算冲突预设", prompts: entries};
 }
-function build(ctx, card, p){
-  ctx.__card = card; ctx.__preset = p;
+function build(ctx, card, p, maxContext = 4096){
+  ctx.__card = card; ctx.__preset = p; ctx.__maxContext = maxContext;
   return vm.runInContext(`RP_PROMPT.buildMessages(__card, {
     runId: "distill_pkg1", novel: "测试书", personaName: "玩家",
     history: [], worldbook: [], relations: []
-  }, {maxContext: 4096, response: 512, priming: 200, stPreset: __preset})`, ctx);
+  }, {maxContext: __maxContext, response: 512, priming: 200, stPreset: __preset})`, ctx);
 }
 function allText(b){ return b.messages.map(m => m.content).join("\n"); }
 function segmentTokens(b, kind){
@@ -87,6 +87,15 @@ t("蒸馏核心与预设冲突时按蒸馏包优先", () => {
   assert(core.tokens >= Math.floor(stAvail * policy.distillCoreRatio) - 2,
     `蒸馏核心未达保底: ${core.tokens}/${stAvail}`);
   assert(b.stats.sysTokens <= b.stats.avail, "系统提示超出输入预算");
+});
+
+t("预算充足时预设也不能越过文风份额", () => {
+  const ctx = mkCtx();
+  const b = build(ctx, CARD, PRESET, 32768);
+  const policy = vm.runInContext("RP_PROMPT.BUDGET_POLICY", ctx);
+  const styleTokens = segmentTokens(b, "stPreset");
+  assert(styleTokens <= Math.floor(b.lastAssembly.budget.stAvail * policy.presetStyleRatio) + 2,
+    `预算充足时文风条目超额: ${styleTokens}/${b.lastAssembly.budget.stAvail}`);
 });
 
 console.log(`budget2: ${pass} pass, ${fail} fail`);
