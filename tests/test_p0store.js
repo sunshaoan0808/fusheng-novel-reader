@@ -188,6 +188,35 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   t("commit abort 不得当成功保留新值", !fake._map.has("nd_chat_tx") || fake._map.get("nd_chat_tx") !== "new-val");
 }
 
+/* 2) 标记写失败绝不得删除 LS 副本成孤儿 */
+{
+  const bridge = makeBridge(2*1024*1024*1024);
+  const {ls, E} = loadStore({Android: bridge, __withFile: true}, {
+    failSet: k => k.indexOf("nd_fileidx_") === 0
+  });
+  const K = "nd_chat_mark_file", big = "z".repeat(300*1024);
+  ls.setItem(K, big);
+  E(`RP_STORE.syncBig(${JSON.stringify(K)}, ${JSON.stringify(big)})`);
+  await tick(); await tick();
+  const got = await E(`RP_STORE.getItemAsync(${JSON.stringify(K)})`);
+  t("FILE 标记写失败时保留 LS 副本可读", ls.getItem(K) === big && got === big);
+}
+{
+  const fake = makeFakeIDB();
+  const {ls, E} = loadStore({indexedDB: fake}, {
+    failSet: k => k.indexOf("nd_idbidx_") === 0 || k.indexOf("nd_idbcopied_") === 0
+  });
+  let rejected = false;
+  try{ await E('RP_STORE.setItemAsync("nd_chat_m2","val2")'); }
+  catch(e){ rejected = true; }
+  t("IDX 标记写失败时 setItemAsync 不得假成功", rejected === true);
+  const K = "nd_package_m3", v = "{\"x\":1}";
+  ls.setItem(K, v);
+  E(`RP_STORE.syncBig(${JSON.stringify(K)}, ${JSON.stringify(v)})`);
+  await tick(); await tick();
+  t("搬家标记写失败时不得删除 LS 副本", ls.getItem(K) === v);
+}
+
 console.log(`p0store: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

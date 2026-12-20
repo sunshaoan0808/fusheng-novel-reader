@@ -174,6 +174,12 @@ function _lsKeys(){
   }catch(e){ return []; }
 }
 
+/* 写一次持久化标记；已有标记则无需重写（P0-2: 写失败必须返回 false，调用方不得删旧副本） */
+function _markOnce(prefix, k){
+  if(_lsGet(prefix + k) === "1") return true;
+  return _lsSet(prefix + k, "1");
+}
+
 /* ---- IndexedDB 底层（Promise 封装） ---- */
 var _dbPromise = null;
 function _openDb(){
@@ -260,18 +266,19 @@ function fileOK(){
   }catch(e){ return false; }
 }
 function hasFileMark(k){ return _lsGet(FILE_PREFIX + k) === "1"; }
-/* 文件层写入：成功记标记 + 删 localStorage/IDB 副本（只留一份）；失败抛错由调用方回退 */
+/* 文件层写入：文件先落盘，再写标记，标记成功后才删 localStorage/IDB 副本；
+ * 标记写失败时撤掉新文件并抛错，保留旧 LS 副本（P0-2 不留孤儿）。 */
 function fileSetItem(k, v){
-  memSet(k, v);
   return NDFILE.setItem(k, v).then(function(){
-    _lsSet(FILE_PREFIX + k, "1");
+    if(!_markOnce(FILE_PREFIX, k)){
+      try{ NDFILE.removeItem(k); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      throw new Error("store: file mark failed: " + k);
+    }
+    memSet(k, v);
     _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
     if(SUPPORTED()){
       _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
     }
-  }, function(err){
-    delete MEM[k];
-    throw err;
   });
 }
 
@@ -307,7 +314,8 @@ function getItemAsync(key){
 function idbSetItem(k, v){
   if(SUPPORTED()){
     return _tx("readwrite", function(s){ return s.put({k: k, v: v}); }).then(function(){
-      _lsSet(IDX_PREFIX + k, "1"); /* localStorage 只留索引标记 */
+      /* commit 成功后才写索引标记；标记写失败不得报成功（否则数据不可达） */
+      if(!_markOnce(IDX_PREFIX, k)) throw new Error("store: idb mark failed: " + k);
     }, function(){
       /* IDB 抛错：同步回退 localStorage。
        * P1-9(a): 必须清掉 COPY 标记，否则 warmCache 会用 IDB 里的旧值盖掉本次回退的新值。
@@ -468,8 +476,9 @@ function evictHistToIdb(k, v, spare){
   return idbSetItem(k, v).then(function(){
     return getIdbOnly(k).then(function(back){
       if(back !== v) return false;
+      /* 标记未持久化前绝不删 LS 副本（已有 IDX 标记也算已有可达登记） */
+      if(!_markOnce(COPY_PREFIX, k) && !hasIdbMark(k)) return false;
       memSet(k, v);
-      _lsSet(COPY_PREFIX + k, "1");
       if(!spare && _lsGet(k) === v) _lsDel(k);
       return true;
     }, function(){ return false; });
@@ -486,23 +495,18 @@ function syncBig(key, value){
   var hist = isHistKey(k);
   var mv = isMoveKey(k);
   if(!hist && !mv && v.length <= BIG_MIN_BYTES) return;
-  memSet(k, v);
+  function fallbackIdb(){
+    if(!SUPPORTED()) return;
+    if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else idbSetItem(k, v).then(function(){
+      if(_markOnce(COPY_PREFIX, k)) memSet(k, v);
+    }, function(){});
+  }
   if(fileOK() && v.length > FILE_MIN_BYTES){
-    NDFILE.setItem(k, v).then(function(){
-      _lsSet(FILE_PREFIX + k, "1");
-      _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
-      if(SUPPORTED()){
-        _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
-      }
-    }, function(){
-      /* 文件层失败（配额/IO）：回退 IDB 路径（历史键/真搬家键仍走搬家，其余复制） */
-      if(SUPPORTED()){
-        if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
-        else idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
-      }
-    });
+    fileSetItem(k, v).then(function(){}, fallbackIdb);
     return;
   }
+  memSet(k, v);
   if(hist || mv){
     if(SUPPORTED()) evictHistToIdb(k, v, hist && k === lastChatKey());
     return;
