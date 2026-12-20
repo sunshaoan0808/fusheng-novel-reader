@@ -448,7 +448,7 @@ function charHeroHTML(runId, nm, card, run){
 /* ---------- 3. 书架：继续上次 / 最近聊过 / 书封结识进度 ---------- */
 /* 游玩统计原样读（RP_STATS 不暴露全量列表；只读不写） */
 function shelfStatsAll(){
-  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object") ? d : {}; }catch(e){ return {}; }
+  try{ const d = JSON.parse(localStorage.getItem("nd_playstats_v1")); return (d && typeof d === "object" && !Array.isArray(d)) ? d : {}; }catch(e){ return {}; }
 }
 function shelfNovelOf(runId){
   if(runId === "custom") return "自创角色";
