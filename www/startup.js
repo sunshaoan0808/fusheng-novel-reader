@@ -23769,8 +23769,52 @@ return c? ("《" + c.name + "》的世界"): "未知世界";
 }
 return "未知世界";
 }
+/* 章节封存线：entryChapter 是 section 索引，封存线取该 section 的最后一个 chunk。 */
+function chapterCutoffFor(trav, ctx){
+  if(!trav) return null;
+  var ci = (ctx && typeof ctx.chapterIdx === "number" && ctx.chapterIdx >= 0)
+    ? ctx.chapterIdx : (typeof trav.entryChapter === "number" ? trav.entryChapter : -1);
+  if(ci < 0) return null;
+  try{
+    var run = (window.__DATA__ && window.__DATA__.runs || {})[trav.worldId] || {};
+    var sections = Array.isArray(run.sections) ? run.sections : [];
+    var sec = sections[ci], cr = sec && (sec.chunk_range || sec.chunkRange) || [];
+    var last = cr.length ? String(cr[cr.length - 1]) : "";
+    var m = last.match(/ch(\d+)/i);
+    if(m) return parseInt(m[1], 10);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return ci + 1;
+}
+function sealCitationText(text, cutoff){
+  var s = String(text == null ? "" : text);
+  if(typeof cutoff !== "number") return s;
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT.gateByCitations)
+      return RP_PROMPT.gateByCitations(s, cutoff);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!/ch\d+/i.test(s)) return s;
+  return s.split(/\n/).filter(function(line){
+    var ms = line.match(/ch(\d+)/ig) || [], max = 0;
+    ms.forEach(function(x){ max = Math.max(max, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+    return !max || max <= cutoff;
+  }).join("\n").trim();
+}
+function sealLoreEntries(list, cutoff){
+  if(typeof cutoff !== "number") return list || [];
+  return (list || []).map(function(e){
+    if(!e) return null;
+    var out = {};
+    Object.keys(e).forEach(function(k){ out[k] = e[k]; });
+    ["title", "content", "rules", "description"].forEach(function(k){
+      if(typeof out[k] === "string") out[k] = sealCitationText(out[k], cutoff);
+    });
+    if((e.content || e.rules || e.description) && !(out.content || out.rules || out.description)) return null;
+    if(e.title && !out.title) return null;
+    return out;
+  }).filter(Boolean);
+}
 /* 世界卡（World Bible v1）：书中世界=小说+常驻世界书；卡片世界=卡片设定+自带世界书 */
-function buildWorldBible(kind, id){
+function buildWorldBible(kind, id, cutoff){
 var name = worldDisplayName(kind, id);
 try{
 if(typeof RP_TAGS!== "undefined" && RP_TAGS && RP_TAGS.cleanName) name = RP_TAGS.cleanName(name);
@@ -23826,6 +23870,7 @@ loreEntries.push({title: "AI 补完 · 剧情锚点", content: a, constant: true
 });
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+loreEntries = sealLoreEntries(loreEntries, cutoff);
 return {key: kind + ":" + id, name: name, bg: bg, loreEntries: loreEntries, greeting: greeting};
 }
 
@@ -23949,7 +23994,7 @@ return null;
 /* 角色卡全字段段 (对标单聊 buildMessages): 魂穿卡片世界时, 卡片不再只取 7 个字段做
  * "人设参考", 而是 system_prompt / 全层人设 / 行为标签 / 文风 / 说话方式 /
  * 对话示例 / 人物背景 全量注入。{{char}}/{{user}} 宏在段内即时替换。 */
-function cardFullSegs(card){
+function cardFullSegs(card, cutoff){
 var segs = [];
 if(!card || typeof RP_PROMPT === "undefined") return segs;
 var P = RP_PROMPT, cn = card.name || "";
@@ -23957,23 +24002,24 @@ function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
 var sysp = "";
 if(card.systemPrompt) sysp += String(card.systemPrompt).trim();
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+sysp = sealCitationText(sysp, cutoff);
 if(sysp) segs.push({text: sub(sysp), pri: 4});
-var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
+var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 if(core) segs.push({text: sub("【核心人设】\n" + core), pri: 5.5});
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
 if(tagList.length) segs.push({text: "【行为标签】" + tagList.join("、"), pri: 6});
 var fl = P.flairInstr(card.flair);
 if(fl) segs.push({text: fl, pri: 6.5});
-var sp = P.renderFields(card, P.LAYERS.speech);
+var sp = P.renderFields(card, P.LAYERS.speech, "", cutoff);
 if(sp) segs.push({text: sub("【说话方式】\n" + sp), pri: 7});
 /* P1-a: 外在从 background 拆出独立层后, 魂穿全量注入也要单独一份,
  * 否则拆层等于把 traverse 路径的外在字段悄悄丢了。优先级贴说话方式之后。 */
-var ap = P.renderFields(card, P.LAYERS.appearance);
+var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
-var ex = P.buildExamples(card, cn, 600);
+var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background);
+var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
@@ -24029,6 +24075,13 @@ if(typeof trav.entryChapter === "number" && trav.entryChapter >= 0)
   return trav.entryChapter;
 return plotlineChapterIdx(trav, sections);
 }
+/* 阶段提示只保留当前阶段可用的事实；未来事实的名称和摘要不能进入模型上下文。 */
+function sealStageText(text){
+  return String(text || "").split("\n").map(function(line){
+    if(/尚不知道|尚未发生/.test(line)) return "当前阶段的未来事实已封存：不得提及、暗示或表现出知道。";
+    return line;
+  }).filter(Boolean).join("\n");
+}
 /* 返回 {card, text}: card 为阶段解析后的卡 (无选段时即原卡),
  * text 为【人生阶段】段 (含知识硬过滤), 无选段时为空串。 */
 function travStageFor(trav, ctx){
@@ -24049,7 +24102,7 @@ if(trav.worldKind === "book"){
 var eff = RP_STAGE.effectiveSel(runId, name, raw, autoCtx);
 if(eff && eff.stageId){
   out.card = RP_STAGE.resolveCard(raw, eff.stageId) || raw;
-  out.text = RP_STAGE.renderStagePrompt(raw, eff.stageId) || "";
+  out.text = sealStageText(RP_STAGE.renderStagePrompt(raw, eff.stageId) || "");
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return out;
@@ -24096,33 +24149,35 @@ var parts = {persona: "", charDesc: "", charPers: "", scenario: "",
   travState: "", travMemory: "", travCast: "",
   charName: trav.charName || bible.name || "角色", userName: "你"};
 var P = (typeof RP_PROMPT !== "undefined") ? RP_PROMPT : null;
+var cutoff = chapterCutoffFor(trav, ctx);
 var card = (stg && stg.card) || soulCard(trav);
 if(trav.mode === "soul" && card && P){
 var cn = card.name || trav.charName;
 parts.charName = cn;
 function sub(t){ return (t && P.subMacros) ? P.subMacros(t, cn, "") : t; }
-var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core));
+var core = P.renderFields(card, P.LAYERS.identity.concat(P.LAYERS.core), "", cutoff);
 var desc = ["「玩家角色」玩家扮演「" + cn + "」；玩家本人，与叙事中的「你」是同一个人，不是另一个出场角色；以下人设均指此一人。",
   bible.bg, core ? "【核心人设】\n" + core : ""]
   .filter(Boolean).join("\n\n");
 /* P1-a: 外在集群折进 charDesc(与 prompt.js 的 ST 路径同一接法) */
-var ap = P.renderFields(card, P.LAYERS.appearance);
+var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) desc += "\n\n【外貌与举止】\n" + ap;
 /* 人生阶段段折进 charDesc(与 prompt.js 的 ST 路径同一接法: 紧跟角色描述段) */
 if(stg && stg.text) desc += "\n\n" + stg.text;
 var sysp = card.systemPrompt ? String(card.systemPrompt).trim() : "";
 if(card.creatorNotes) sysp += (sysp ? "\n" : "") + "【作者注】\n" + String(card.creatorNotes).trim();
+sysp = sealCitationText(sysp, cutoff);
 if(sysp) desc += "\n\n" + sysp;
 parts.charDesc = sub(desc);
 var tagList = (card.tags || []).map(function(x){ return String(x == null ? "" : x).trim(); })
   .filter(Boolean).slice(0, 12);
 var pers = [soulNarratorInstr(trav), P.flairInstr(card.flair),
   tagList.length ? "【行为标签】" + tagList.join("、") : "",
-  P.renderFields(card, P.LAYERS.speech) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech) : ""]
+  P.renderFields(card, P.LAYERS.speech, "", cutoff) ? "【说话方式】\n" + P.renderFields(card, P.LAYERS.speech, "", cutoff) : ""]
   .filter(Boolean).join("\n\n");
 parts.charPers = sub(pers);
 parts.scenario = sub(card.scenario ? "【背景】\n世界设定：" + String(card.scenario).trim() : bible.bg);
-parts.examples = sub(P.buildExamples(card, cn, 600));
+parts.examples = sub(sealCitationText(P.buildExamples(card, cn, 600), cutoff));
 }else{
 parts.charDesc = [bible.bg, identityBlock(trav)].filter(Boolean).join("\n\n");
 parts.scenario = bible.bg;
@@ -24139,7 +24194,8 @@ if(st){
     ((st.items && st.items.length) ? "\n随身物品：" + st.items.join("、") : "");
 }
 parts.travMemory = (ctx && ctx.memory) ? "「长期记忆」\n" + ctx.memory : "";
-var castText = castBriefs(trav);
+var castQuery = (ctx && ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ");
+var castText = castBriefs(trav, castQuery);
 parts.travCast = castText ? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + castText : "";
 return parts;
 }
@@ -24214,7 +24270,7 @@ function worldcardFor(worldId){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
 }
-/* 目标世界阶段锚（IS-3）：阶段顺序 + 人物阶段/身故表 + 跨阶段硬约束。
+/* 目标世界阶段锚（IS-3）：只注入当前阶段与跨阶段硬约束，后续阶段资料封存。
  * 未显式选幕时以第一幕为默认时间锚，防止把早期在世人物与后期事件拼合。 */
 function worldPhaseBlock(trav){
   if(!trav) return "";
@@ -24225,51 +24281,13 @@ function worldPhaseBlock(trav){
   var lines = ["「目标世界阶段」"];
   if(stages.length){
     lines.push("时间锚：以第一幕《" + (stages[0].title || stages[0].id || "") + "》为默认阶段（玩家未明确指定时代时，所有人物与事件都停在该阶段）；同一段叙事只能处于一个阶段，不得把不同阶段的人物状态与事件拼合。");
-    lines.push("阶段顺序（由早到晚）：" + stages.slice(0, 40).map(function(s, i){ return (i + 1) + "." + (s.title || s.id || ""); }).join("；"));
     if(stages[0].description) lines.push("第一幕背景：" + String(stages[0].description).slice(0, 180));
   } else {
     lines.push("同一段叙事只能处于一个前后一致的阶段；不得把早期人物状态与后期事件并置，不得把不同阶段的人物状态与事件拼合。");
   }
-  var names = [];
-  if(dd && Array.isArray(dd.characters)) dd.characters.forEach(function(c){ if(c && c.name && names.indexOf(c.name) < 0) names.push(c.name); });
-  var cards = ((window.__DATA__ || {}).rp_cards || {})[wid] || [];
-  var cmap = {}; cards.forEach(function(c){ if(c && c.name) cmap[c.name] = c; });
-  if(!names.length) names = cards.slice(0, 12).map(function(c){ return c && c.name; }).filter(Boolean);
-  var rows = [];
-  names.slice(0, 12).forEach(function(nm){
-    var c = cmap[nm]; if(!c) return;
-    var f = c.fields || {};
-    var stage = fieldText(f.timeline_stage) || fieldText(f.age_stage);
-    if(stage){
-      /* timeline_stage 是人物卡的活跃期注记，不是本幕当前阶段，避免与时间锚冲突 */
-      rows.push("- " + nm + "：人物卡时期注记「" + stage.slice(0, 80) + "」（仅示其活跃期，非本幕当前阶段）");
-    }
-  });
-  if(rows.length){
-    lines.push("人物阶段表（只用于阶段一致性校验，不得据此剧透未发生情节）：");
-    lines = lines.concat(rows);
-  }
-  /* 阶段标题里的「X之死/身故」是最可靠的阶段锚，避免从生平摘句误判他人生死 */
-  var deathAnchors = [];
-  stages.forEach(function(s, i){
-    var title = String((s && s.title) || "");
-    var who = "";
-    for(var j = 0; j < names.length; j++){
-      var nm = names[j];
-      if(nm && (title.indexOf(nm + "之死") >= 0 || title.indexOf(nm + "身故") >= 0)){ who = nm; break; }
-    }
-    if(!who){
-      var m = title.match(/(?:^|[，、：:·\s与和及])([\u4e00-\u9fa5]{2,3})(?:之死|身故)/);
-      if(m) who = m[1];
-    }
-    if(who) deathAnchors.push("- 第" + (i + 1) + "阶段《" + (s.title || s.id || "") + "》：" + who +
-      "在该阶段身故；此后已不在世，不得写成在世/现任头领，不得复活。");
-  });
-  if(deathAnchors.length){
-    lines.push("阶段身故锚点：");
-    lines = lines.concat(deathAnchors);
-  }
-  lines.push("阶段硬约束：已故人物不得复活或继续任职；不得把早期人物身份与后期事件（如排座次、招安等）同时写成当前事实；人物生死/身份随阶段变化，正文必须前后一致。");
+  /* 目标世界人物卡的时间点属于全书资料，不能以“仅供校验”的文字形式送入模型。 */
+  lines.push("目标世界人物的阶段资料已封存；除当前场景明确提供的事实外，不得预知其后续状态。");
+  lines.push("阶段硬约束：已故人物不得复活或继续任职；不得把不同阶段的人物状态与事件拼合。具体后续阶段与身故信息已封存，正文只能依据当前阶段与玩家输入推进。");
   return lines.join("\n");
 }
 /* 确定性「替玩家行动/说话」检测（供开场/回复兜底；与 RP_OOC 同口径） */
@@ -24391,9 +24409,18 @@ if(node){
 if(trav.worldKind === "book" && typeof RP!== "undefined" && RP.findCard &&
 typeof RP_GROUP!== "undefined"){
 var cards = (window.__DATA__ && window.__DATA__.rp_cards || {})[trav.worldId] || [];
+function mentioned(c){
+  if(include) return include.indexOf(c.name) >= 0;
+  if(!sceneQuery) return false;
+  var names = [c.name].concat(c.aliases || []);
+  return names.some(function(nm){
+    nm = String(nm || "");
+    return nm && (sceneQuery.indexOf(nm) >= 0 || (nm.length > 2 && sceneQuery.indexOf(nm.slice(1)) >= 0));
+  });
+}
 cards.forEach(function(c){
 if(trav.mode === "soul" && c.name === trav.charName) return;
-if(include && include.indexOf(c.name) < 0) return;
+if(!mentioned(c)) return;
 out.push(RP_GROUP.factPackage ? RP_GROUP.factPackage(c, sceneQuery, {maxDetails: 5}) : RP_GROUP.memberBrief(c));
 });
 } else if(trav.worldKind === "card" && typeof RP_CARDIMPORT!== "undefined"){
@@ -24440,7 +24467,8 @@ var avail = Math.max(1024, maxCtx - (budget.response || 512) - (budget.priming |
 var stP = (budget && budget.stPreset && Array.isArray(budget.stPreset.prompts) &&
   typeof RP_PRESET!== "undefined") ? budget.stPreset : null;
 
-var bible = buildWorldBible(trav.worldKind, trav.worldId);
+var cutoff = chapterCutoffFor(trav, ctx);
+var bible = buildWorldBible(trav.worldKind, trav.worldId, cutoff);
 var st = getState(trav.id);
 var recentText = (ctx.history || []).slice(-4).map(function(m){ return m.content;}).join("\n");
 
@@ -24449,10 +24477,12 @@ function add(text, pri){ if(text) segs.push({text: text, pri: pri});}
 add("「世界」" + bible.name + "\n" + bible.bg, 5);
 add(identityBlock(trav), 6);
 add(trav.mode === "soul" ? soulNarratorInstr(trav) : TRAV_NARRATOR_INSTR, 6.5);
-var cast = castBriefs(trav, (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join("\n"));
+var castQuery = (ctx.history || []).slice(-6).map(function(m){ return m.content || ""; }).join(" ") +
+  " " + [trav.anchorTitle, trav.entryPlace, trav.entryEvent].filter(Boolean).join(" ");
+var cast = castBriefs(trav, castQuery);
 add(cast? "「在场人物」\n「本场人物事实包（核心常驻，细节按场景召回）」\n" + cast: "", 10);
 add(ctx.memory? "「长期记忆」\n" + ctx.memory: "", 20);
-var wb = (bible.loreEntries || []).concat(ctx.worldbook || []);
+var wb = (bible.loreEntries || []).concat(sealLoreEntries(ctx.worldbook || [], cutoff));
 // 去重: 同一 title+content 只保留一条 (防调用方把 run.worldbook 又传一遍)
 var seen = {}, wb2 = [];
 wb.forEach(function(e){
@@ -24472,7 +24502,7 @@ add(stTxt, 8);
 var stg = travStageFor(trav, ctx);
 var tcard = stg.card;
 if(trav.mode === "soul") add("「玩家角色」以下【核心人设】【外貌与举止】【人物背景】等第三人称描述，全都指玩家本人扮演的「" + (trav.charName || "") + "」，与叙事中的「你」是同一个人；不是另一个出场人物，不得与「你」并存成两个主体。", 3.8);
-cardFullSegs(tcard).forEach(function(sg){ segs.push(sg); });
+cardFullSegs(tcard, cutoff).forEach(function(sg){ segs.push(sg); });
 if(stg.text) add(stg.text, 6.8);
 
 /* 历史截取 (经典与预设两条路径共用) */
@@ -30968,9 +30998,48 @@ var RP_VERIFY = (function () {
     } catch (e) { return null; }
   }
 
+  function futureCitedTerms(text, cutoff) {
+    var out = [];
+    String(text == null ? "" : text).split(/[；;。\n]+/).forEach(function (part) {
+      var ms = part.match(/ch(\d+)/ig) || [], max = 0;
+      ms.forEach(function (x) { max = Math.max(max, parseInt(x.replace(/[^0-9]/g, ""), 10)); });
+      if (max > cutoff && part.trim().length >= 4) out.push(part.trim().slice(0, 100));
+    });
+    return out;
+  }
+  function nonPlotContext(trav) {
+    try {
+      if (!trav || trav.plotrunId || trav.worldKind !== "book") return null;
+      var data = (typeof window !== "undefined" && window.__DATA__) || {};
+      var runs = data.runs || {};
+      var run = runs[trav.worldId] || {}, sections = Array.isArray(run.sections) ? run.sections : [];
+      var ci = typeof trav.entryChapter === "number" ? trav.entryChapter : -1;
+      if (ci < 0 || !sections.length) return null;
+      var ctx = { spoilerTerms: [], unbornNames: [], absentNames: [], markerFacts: [] };
+      function addTerm(v) { v = String(v == null ? "" : v).trim(); if (v.length >= 4 && ctx.spoilerTerms.indexOf(v) < 0) ctx.spoilerTerms.push(v.slice(0, 100)); }
+      sections.forEach(function (s, i) {
+        if (i <= ci || !s) return;
+        addTerm(s.title);
+        (s.key_events || []).slice(0, 8).forEach(addTerm);
+      });
+      var cards = (data.rp_cards || {})[trav.worldId] || [];
+      var cutoff = (sections[ci] && (sections[ci].chunk_range || sections[ci].chunkRange) || []).slice(-1)[0];
+      var cm = String(cutoff || "").match(/ch(\d+)/i), cut = cm ? parseInt(cm[1], 10) : ci + 1;
+      cards.forEach(function (card) {
+        var f = (card && card.fields) || {};
+        [f.life_timeline, f.timeline_stage, f.arc_end].forEach(function (v) {
+          futureCitedTerms(v, cut).forEach(addTerm);
+        });
+      });
+      return ctx.spoilerTerms.length ? ctx : null;
+    } catch (e) { return null; }
+  }
+
   function plotContext(trav) {
     try {
-      if (!trav || !trav.plotrunId || typeof RP_PLOTRUN === "undefined") return null;
+      if (!trav) return null;
+      if (!trav.plotrunId) return nonPlotContext(trav);
+      if (typeof RP_PLOTRUN === "undefined") return null;
       if (!RP_PLOTRUN.allNodes || !RP_PLOTRUN.allStages) return null;
       var st = RP_PLOTRUN.load(trav.plotrunId);
       if (!st || !st.currentNodeId) return null;
