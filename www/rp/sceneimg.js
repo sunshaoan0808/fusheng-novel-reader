@@ -218,7 +218,7 @@ if(c > 127){ total++; if(c >= 0x4e00 && c <= 0x9fff) cjk++; }
 }
 return total > 0 && cjk / total > 0.3;
 }
-async function translatePrompt(cfg, zh){
+async function translatePrompt(cfg, zh, opts){
 if(!zh || !_mostlyCjk(zh)) return zh;
 if(_trCache[zh]) return _trCache[zh];
 var out = zh;
@@ -227,7 +227,7 @@ if(typeof RP_NET !== "undefined" && RP_NET.complete){
 var model = (cfg && (cfg.summaryModel || cfg.model)) || undefined;
 var r = await RP_NET.complete(cfg,
 [{role: "user", content: "Rewrite the following Chinese scene description as one English image-generation prompt. Output ONLY the English prompt, no explanation. Keep place, time of day, weather, characters and the key action. Preserve every character's gender, age, hair color and hairstyle, and every tattoo (exact body location and design) exactly as written; do not change or omit them.\n\n" + zh}],
-0.3, model);
+0.3, model, (opts && (opts.signal || opts.timeoutMs)) ? {signal: opts.signal, timeoutMs: opts.timeoutMs} : undefined);
 var en = String(r || "").trim().replace(/^["']|["']$/g, "");
 if(en && !_mostlyCjk(en)) out = en;
 }
@@ -238,15 +238,18 @@ return out;
 }
 
 /* 返回图片引用：api 通道是 data URL（b64），pollinations 是 https URL。
- * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。 */
-async function generate(cfg, rpCfg, prompt, seed){
+ * 界面层落盘前会把 data URL 压成 768 宽 JPEG（见 app_rundata shrinkImgForStore）。
+ * opts.signal / opts.timeoutMs 透传给传输层，供超时/取消收束。 */
+async function generate(cfg, rpCfg, prompt, seed, opts){
+opts = opts || {};
 var ch = channelOf(cfg, rpCfg);
 if(!ch) throw new Error("生图未配置：请在设置里选生图来源（自定义端点需填生图模型）");
 if(ch === "api"){
 if(typeof RP_NET === "undefined" || !RP_NET.generateImage) throw new Error("生图通道不可用");
-return await RP_NET.generateImage(cfg, prompt, cfg.imgModel);
+return await RP_NET.generateImage(cfg, prompt, cfg.imgModel,
+  (opts.signal || opts.timeoutMs) ? {signal: opts.signal, timeoutMs: opts.timeoutMs} : undefined);
 }
-var en = await translatePrompt(cfg, prompt);
+var en = await translatePrompt(cfg, prompt, opts);
 return pollinationsUrl(en, seed);
 }
 
@@ -274,15 +277,34 @@ return {on: c.sceneAuto !== false, mode: mode, every: every};
 function sceneAutoOn(){ return sceneAutoCfg().on; }
 
 var AUTO_STATE_KEY = "nd_sceneauto_state_v1";
+var _autoMemState = {};
 function _loadAutoState(){
-try{ return JSON.parse(localStorage.getItem(AUTO_STATE_KEY) || "{}") || {}; }
-catch(e){ return {}; }
+try{
+if(typeof localStorage !== "undefined" && localStorage){
+var o = JSON.parse(localStorage.getItem(AUTO_STATE_KEY) || "{}");
+return (o && typeof o === "object" && !Array.isArray(o)) ? o : {};
+}
+}catch(e){}
+return _autoMemState;
 }
 function _saveAutoState(m){
-try{ localStorage.setItem(AUTO_STATE_KEY, JSON.stringify(m)); }catch(e){}
+try{
+if(typeof localStorage !== "undefined" && localStorage){
+localStorage.setItem(AUTO_STATE_KEY, JSON.stringify(m));
+return;
+}
+}catch(e){}
+_autoMemState = (m && typeof m === "object") ? m : {};
+}
+function _sceneSig(scene){
+if(!scene || typeof scene !== "object") return "";
+var pres = Array.isArray(scene.present) ? scene.present.map(function(x){ return String(x || ""); }).sort().join(",") : "";
+return [scene.place || "", scene.period || "", scene.weather || "", scene.weatherName || "", pres, scene.diary || ""].join("|");
 }
 /* 频率闸门：每次 AI 回复落定调用一次（scene 可空，轮数照计）。
- * 返回 true 表示本轮应自动生图（同时要求 scene 存在）。 */
+ * 返回 true 表示本轮应自动生图（同时要求 scene 存在）。
+ * 去重：同一聊的相同场景签名（地点/时段/天气/在场/画面标记）只自动出一次，
+ * 避免连续回复沿用场景卡时每轮重复计费；opts.force 可绕过去重。 */
 function shouldAutoScene(chatKey, scene, opts){
 try{
 var cfg = sceneAutoCfg();
@@ -298,7 +320,10 @@ _saveAutoState(st);
 }
 if(!scene || typeof scene !== "object") return false;
 if(opts.force) return true;
-if(cfg.mode === "turns") return ((parseInt(rec.turns, 10) || 0) % cfg.every) === 0;
+if(cfg.mode === "turns" && ((parseInt(rec.turns, 10) || 0) % cfg.every) !== 0) return false;
+var sig = _sceneSig(scene);
+if(!opts.force && sig && rec.lastSig === sig) return false;
+if(sig){ rec.lastSig = sig; st[k] = rec; _saveAutoState(st); }
 return true;
 }catch(e){ return false; }
 }
@@ -335,46 +360,184 @@ im.src = url;
 }catch(e){ finish(false); }
 });
 }
+/* ---- 自动生图护栏：去重 / 预算 / 熔断 / 超时取消 ----
+ * 去重：同 prompt 在 TTL 内只自动出一次；并发生成同 prompt 直接跳过。
+ * 预算：每个聊（chatKey）每日自动生图上限（默认 20 张，args.budget 可覆盖）。
+ * 熔断：连续失败 3 次后冷却 5 分钟，期间不再发请求（成功后清零）。
+ * 超时：每次尝试有硬截止（默认 45 秒，args.timeoutMs 可覆盖），并传 AbortSignal
+ *       给底层 fetch；args.signal 外部取消立即收束且不重试。 */
+var AUTO_BUDGET_PER_DAY = 20;
+var AUTO_DEDUP_TTL_MS = 10 * 60 * 1000;
+var AUTO_FAIL_BREAKER = 3;
+var AUTO_BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
+var AUTO_TIMEOUT_MS = 45000;
+var _autoRecent = {};
+var _autoInflight = {};
+var _autoFailStreak = 0;
+var _autoOpenUntil = 0;
+
+function _dayKey(now){
+var d = new Date(now || Date.now());
+return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+function _budgetCheck(chatKey, limit){
+try{
+var st = _loadAutoState();
+var k = "__budget_" + String(chatKey || "__global__");
+var day = _dayKey();
+var rec = st[k];
+if(!rec || rec.day !== day) rec = {day: day, count: 0};
+var lim = (limit != null) ? Math.max(1, parseInt(limit, 10) || 0) : AUTO_BUDGET_PER_DAY;
+return (parseInt(rec.count, 10) || 0) < lim;
+}catch(e){ return true; }
+}
+function _budgetConsume(chatKey){
+try{
+var st = _loadAutoState();
+var k = "__budget_" + String(chatKey || "__global__");
+var day = _dayKey();
+var rec = st[k];
+if(!rec || rec.day !== day) rec = {day: day, count: 0};
+rec.count = (parseInt(rec.count, 10) || 0) + 1;
+st[k] = rec;
+_saveAutoState(st);
+}catch(e){}
+}
+function _pruneRecent(now){
+var ks = Object.keys(_autoRecent);
+for(var i = 0; i < ks.length; i++){
+if(now - _autoRecent[ks[i]] > AUTO_DEDUP_TTL_MS) delete _autoRecent[ks[i]];
+}
+if(ks.length > 80){
+ks.sort(function(a, b){ return _autoRecent[a] - _autoRecent[b]; });
+for(var j = 0; j < ks.length - 80; j++) delete _autoRecent[ks[j]];
+}
+}
+function _abortError(){ var e = new Error("生图已取消"); e.name = "AbortError"; return e; }
+/* 给任意 promise 加硬超时；超时/外部取消时 abort 内部 controller 以掐断底层请求。 */
+function _withAutoTimeout(promise, ms, extSignal, ac){
+return new Promise(function(resolve, reject){
+var done = false, timer = null;
+function cleanup(){
+if(timer){ clearTimeout(timer); timer = null; }
+if(extSignal && extSignal.removeEventListener){
+try{ extSignal.removeEventListener("abort", onExt); }catch(e){}
+}
+}
+function finish(err, val){
+if(done) return;
+done = true; cleanup();
+if(err) reject(err); else resolve(val);
+}
+function onExt(){
+try{ if(ac) ac.abort(); }catch(e){}
+finish(_abortError());
+}
+if(extSignal && extSignal.aborted){ onExt(); return; }
+if(extSignal && extSignal.addEventListener){
+try{ extSignal.addEventListener("abort", onExt); }catch(e){}
+}
+if(ms > 0){
+timer = setTimeout(function(){
+try{ if(ac) ac.abort(); }catch(e){}
+finish(new Error("生图超时"));
+}, ms);
+}
+Promise.resolve(promise).then(function(v){ finish(null, v); }, function(e){ finish(e || new Error("生图失败")); });
+});
+}
+
 /* 自动场景配图：失败静默重试（默认总共 3 次，退避递增），全部失败返回 null 不抛错。
- * 不阻塞阅读/输入：调用方 fire-and-forget。 */
+ * 不阻塞阅读/输入：调用方 fire-and-forget。受去重/预算/熔断/超时/取消约束。 */
 async function autoSceneImage(args){
 args = args || {};
 var scene = args.scene || {};
 var cfg = args.cfg || {};
 var rpCfg = args.rpCfg || null;
+var extSig = args.signal || null;
+if(extSig && extSig.aborted) return null;
+var now = Date.now();
+if(now < _autoOpenUntil) return null;
 var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
+var pkey = String(prompt || "");
+if(!args.force){
+_pruneRecent(now);
+if(_autoRecent[pkey] && (now - _autoRecent[pkey] < AUTO_DEDUP_TTL_MS)) return null;
+if(_autoInflight[pkey]) return null;
+}
+if(!_budgetCheck(args.chatKey, args.budget)) return null;
+_autoInflight[pkey] = true;
+_budgetConsume(args.chatKey);
 var retries = (args.retries == null) ? 2 : Math.max(0, parseInt(args.retries, 10) || 0);
 var delay = (args.retryDelay == null) ? 1500 : Math.max(0, parseInt(args.retryDelay, 10) || 0);
+var timeoutMs = (args.timeoutMs == null) ? AUTO_TIMEOUT_MS : Math.max(1, parseInt(args.timeoutMs, 10) || 1);
 var seedBase = (args.seed != null) ? (parseInt(args.seed, 10) || 0)
 : (args.seedKey ? hashSeed(args.seedKey) : (Date.now() % 100000));
-for(var attempt = 0; attempt <= retries; attempt++){
 try{
-var url = await generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000);
+for(var attempt = 0; attempt <= retries; attempt++){
+if(extSig && extSig.aborted) return null;
+if(Date.now() < _autoOpenUntil) return null;
+var ac = (typeof AbortController === "function") ? new AbortController() : null;
+try{
+var gopts = {signal: ac ? ac.signal : extSig, timeoutMs: timeoutMs};
+var url = await _withAutoTimeout(
+  generate(cfg, rpCfg, prompt, (seedBase + attempt) % 100000, gopts),
+  timeoutMs, extSig, ac);
 if(!_safeImgRef(url)) throw new Error("bad image ref");
-var ok = await _probeImage(url, args.loadTimeout || 20000);
+var ok = await _withAutoTimeout(
+  _probeImage(url, args.loadTimeout || 20000),
+  timeoutMs, extSig, ac);
 if(!ok) throw new Error("image load failed");
+_autoFailStreak = 0; _autoOpenUntil = 0;
+_autoRecent[pkey] = Date.now();
+_pruneRecent(Date.now());
 return url;
 }catch(e){
+_autoFailStreak++;
+if(_autoFailStreak >= AUTO_FAIL_BREAKER){
+_autoOpenUntil = Date.now() + AUTO_BREAKER_COOLDOWN_MS;
+_autoFailStreak = 0;
+return null;
+}
+if(extSig && extSig.aborted) return null;
 if(attempt < retries && delay){
 try{ await _sleep(delay * (attempt + 1)); }catch(_e){}
+if(extSig && extSig.aborted) return null;
 }
 }
 }
 return null;
+}finally{
+delete _autoInflight[pkey];
+}
 }
 
 var lastAutoAt = 0;
 /* CG 定格自动落图：节流（35 秒内最多一张，Pollinations 免费档限流更严，
- * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。 */
+ * 撞限流也只是这张不出）、失败返回 null 静默。成功返回图片引用字符串。
+ * 同样受熔断/超时/取消信号约束。 */
 async function autoCgImage(args){
 try{
 args = args || {};
+var extSig = args.signal || null;
+if(extSig && extSig.aborted) return null;
 var now = Date.now();
+if(now < _autoOpenUntil) return null;
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
 var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt});
-return await generate(args.cfg, null, prompt, (now % 100000));
-}catch(e){ return null; }
+var timeoutMs = (args.timeoutMs == null) ? AUTO_TIMEOUT_MS : Math.max(1, parseInt(args.timeoutMs, 10) || 1);
+var ac = (typeof AbortController === "function") ? new AbortController() : null;
+var url = await _withAutoTimeout(
+  generate(args.cfg, null, prompt, (now % 100000), {signal: ac ? ac.signal : extSig, timeoutMs: timeoutMs}),
+  timeoutMs, extSig, ac);
+_autoFailStreak = 0; _autoOpenUntil = 0;
+return url;
+}catch(e){
+_autoFailStreak++;
+if(_autoFailStreak >= AUTO_FAIL_BREAKER){ _autoOpenUntil = Date.now() + AUTO_BREAKER_COOLDOWN_MS; _autoFailStreak = 0; }
+return null;
+}
 }
 
 return {
@@ -384,6 +547,9 @@ translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
 sceneAutoCfg: sceneAutoCfg, sceneAutoOn: sceneAutoOn,
 shouldAutoScene: shouldAutoScene, autoSceneImage: autoSceneImage,
-AUTO_STATE_KEY: AUTO_STATE_KEY
+AUTO_STATE_KEY: AUTO_STATE_KEY,
+AUTO_BUDGET_PER_DAY: AUTO_BUDGET_PER_DAY, AUTO_FAIL_BREAKER: AUTO_FAIL_BREAKER,
+AUTO_BREAKER_COOLDOWN_MS: AUTO_BREAKER_COOLDOWN_MS, AUTO_DEDUP_TTL_MS: AUTO_DEDUP_TTL_MS,
+AUTO_TIMEOUT_MS: AUTO_TIMEOUT_MS
 };
 })();

@@ -163,5 +163,5 @@ function loadSceneimg(extra, store) {
 }
 
 console.log(`test_p0img: ${pass} pass, ${fail} fail`);
-process.exit(fail ? 1 : 0);
+process.exitCode = fail ? 1 : 0;
 })().catch(e => { console.error(e); process.exit(1); });
