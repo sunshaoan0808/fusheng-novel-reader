@@ -98,28 +98,33 @@ if (!hasReal) {
   t("真卡正则脚本保留", realCard.regexScripts.length === 3);
 }
 
-/* H7: 内嵌体积闸在 cardformat 分支也要生效（合成 3MB chara PNG） */
+/* H7: 内嵌体积闸在 cardformat 层生效（PNG/JSON 共用，旧实现只在兼底分支生效） */
 (function(){
+  t("H7 cardformat 导出体积上限", typeof CF.MAX_CARD_TEXT === "number" && CF.MAX_CARD_TEXT > 0);
+  const big = JSON.stringify({ name: "大卡", description: "x".repeat(CF.MAX_CARD_TEXT + 1024), first_mes: "hi" });
+  const rej = CF.parseCardInput(big);
+  t("H7 超限卡被拒且带规则名", rej.ok === false &&
+    !!rej.report.entries[0] && rej.report.entries[0].rule === "card_text_too_large",
+    JSON.stringify(rej.report.entries[0] || null));
+  const small = CF.parseCardInput(JSON.stringify({ name: "小卡", first_mes: "hi" }));
+  t("H7 正常卡不受影响", small.ok === true && small.data.name === "小卡");
+
+  /* PNG 同路：chara 超过上限时也要被拒（字节长度闸在 decode 后立即生效） */
   function pngWithChara(payload){
     const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
     const type = Buffer.from("tEXt", "latin1");
-    const data = Buffer.concat([Buffer.from("chara\0", "latin1"), Buffer.from(Buffer.from(payload, "utf8").toString("base64"), "latin1")]);
+    const b64 = Buffer.from(Buffer.from(payload, "utf8").toString("base64"), "latin1");
+    const data = Buffer.concat([Buffer.from("chara\0", "latin1"), b64]);
     const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
-    const crc = Buffer.alloc(4);
-    const ihdr = Buffer.alloc(8 + 13 + 4);
-    return Buffer.concat([sig, len, type, data, crc, ihdr]);
+    return Buffer.concat([sig, len, type, data, Buffer.alloc(4)]);
   }
-  const big = JSON.stringify({ name: "大卡", description: "x".repeat(3 * 1024 * 1024), first_mes: "hi" });
-  const png = pngWithChara(big);
-  let threw = null;
-  try {
-    const fake = { name: "big.png", size: png.length, arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) };
-    /* fromFile 是 async，同环境同步取 promise 结果不可行；直接验闸门常量路径 */
-    const src = fs.readFileSync(path.join(WWW, "rp/cardimport.js"), "utf8");
-    t("H7 内嵌体积闸在 cardformat 分支生效", /MAX_CHARA/.test(src) &&
-      src.indexOf("MAX_CHARA") > 0 && /jsonText[\s\S]{0,400}MAX_CHARA|MAX_CHARA[\s\S]{0,400}jsonText/.test(src));
-  } catch (e) { threw = e; }
-  t("H7 合成大卡不崩", threw === null);
+  const png = pngWithChara(JSON.stringify({ name: "大PNG", description: "y".repeat(CF.MAX_CARD_TEXT + 1024) }));
+  const pngRej = CF.parseCardInput(new Uint8Array(png));
+  t("H7 超限 PNG 卡被拒", pngRej.ok === false,
+    pngRej.ok ? "未拒绝" : JSON.stringify(pngRej.report.entries[0] || null));
+  const okPng = pngWithChara(JSON.stringify({ name: "正常PNG", first_mes: "hi" }));
+  const pngOk = CF.parseCardInput(new Uint8Array(okPng));
+  t("H7 正常 PNG 卡可解析", pngOk.ok === true && pngOk.data.name === "正常PNG");
 })();
 
 /* ================= 合成样本（真卡缺失时也能覆盖） ================= */

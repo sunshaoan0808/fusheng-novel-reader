@@ -1142,15 +1142,8 @@ async function fromFile(file){
    * 解出的 jsonText 只在旧兼底路径用，因此按需解，不预先算。 */
   if(hasFormat){
     var bytes = new Uint8Array(buf);
-    /* 内嵌体积闸：cardformat 内部没有体积上限，这里在解析前卡住伪装成卡片的整本小说。
-     * PNG 先按 base64 体积反推上限（chara 文本 ≈ 字节数 x3/4）。 */
-    if(isPng && bytes.length > (MAX_CHARA * 4 / 3) + 65536){
-      /* 先真解一次拿准确长度；超限就不做 JSON.parse（昂贵的那步） */
-      var probe = extractChara(buf);
-      if(typeof probe === "string" && probe.length > MAX_CHARA){
-        throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
-      }
-    }
+    /* 内嵌体积闸由 RP_CARDFORMAT.MAX_CARD_TEXT 统一把关（PNG/JSON 共用），
+     * 这里不再预解一遍 PNG 拿长度，否则又回到“解两次”的老路。 */
     var parsed = RP_CARDFORMAT.parseCardInput(bytes);
     if(!parsed || !parsed.ok || !parsed.data){
       var rej = parsed && parsed.report && parsed.report.entries && parsed.report.entries[0];
