@@ -11,6 +11,7 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/vars.js", "utf8"), ctx);
 const V = ctx.RP_VARS;
+const VM_OBJ_PROTO = vm.runInContext("Object.prototype", ctx);
 let pass = 0, fail = 0;
 const t = (n, ok, d) => { if (ok) pass++; else { fail++; console.log("FAIL:", n, d === undefined ? "" : d); } };
 
@@ -48,22 +49,24 @@ t("getPath/getVar 不穿透 __proto__", V.getVar({}, "__proto__.toString") === u
 const init = V.parseInitYaml("__proto__:\n  polluted: true\nconstructor:\n  prototype:\n    polluted2: true\n正常: 1");
 t("parseInitYaml 危险键被过滤且原型未被污染",
   !({}).polluted && !({}).polluted2 && init.正常 === 1
-  && Object.getPrototypeOf(init) === Object.prototype && !Object.prototype.hasOwnProperty.call(init, "__proto__"));
+  && init.polluted === undefined && init.polluted2 === undefined
+  && Object.getPrototypeOf(init) === VM_OBJ_PROTO && !Object.prototype.hasOwnProperty.call(init, "__proto__"));
 
 /* 6. mirrorFavor 角色名不得作为原型污染入口 */
 const scope = V.scopeKey("proto", "茶");
 V.save(scope, { 角色状态: {} });
 V.mirrorFavor(scope, [{ name: "__proto__", total: 99 }, { name: "constructor", total: 98 }]);
-t("mirrorFavor 拒绝危险角色名", !({}).好感 && !({}).constructor
-  && V.load(scope).角色状态.__proto__ === Object.prototype
-  && V.load(scope).角色状态.constructor === Object);
+const mfVars = V.load(scope);
+t("mirrorFavor 拒绝危险角色名", VM_OBJ_PROTO.好感 === undefined
+  && !Object.prototype.hasOwnProperty.call(mfVars.角色状态, "constructor")
+  && Object.getPrototypeOf(mfVars.角色状态) === VM_OBJ_PROTO);
 V.mirrorFavor(scope, [{ name: "阿茶", total: 12 }]);
 t("mirrorFavor 正常角色仍生效", V.load(scope).角色状态.阿茶.好感 === 12);
 
 /* 7. bootstrapForRun 角色名不得改写对象原型 */
 const boot = V.bootstrapForRun("r1", { name: "__proto__" });
 t("bootstrapForRun 拒绝危险角色名",
-  Object.getPrototypeOf(boot.角色状态) === Object.prototype
+  Object.getPrototypeOf(boot.角色状态) === VM_OBJ_PROTO
   && !Object.prototype.hasOwnProperty.call(boot.角色状态, "__proto__"));
 
 /* 8. schema clamp/coerce 路径不得穿透原型 */

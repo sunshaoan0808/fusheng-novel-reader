@@ -10,6 +10,14 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function(root){
   "use strict";
   var PREFIX = "nd_rp_vars_v1::";
+  function _unsafeKey(k){
+    k = String(k == null ? "" : k);
+    return k === "__proto__" || k === "constructor" || k === "prototype";
+  }
+  function _hasUnsafeSegs(segs){
+    for(var i = 0; i < segs.length; i++){ if(_unsafeKey(segs[i])) return true; }
+    return false;
+  }
 
   function scopeKey(runId, name){
     return PREFIX + String(runId == null ? "" : runId) + "::" + String(name == null ? "" : name);
@@ -48,6 +56,10 @@
       var indent = m[1].length, key = m[2].trim(), val = m[3].trim();
       if(!key) continue;
       while(stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+      if(_unsafeKey(key)){
+        if(val === "") stack.push({indent: indent, obj: {}});
+        continue;
+      }
       var par = stack[stack.length - 1].obj;
       if(val === ""){
         var child = {}; par[key] = child; stack.push({indent: indent, obj: child});
@@ -94,8 +106,10 @@
   }
   function getPath(obj, path){
     var s = String(path == null ? "" : path).split(".").filter(Boolean), cur = obj;
+    if(_hasUnsafeSegs(s)) return undefined;
     for(var i = 0; i < s.length; i++){
       if(cur == null || typeof cur !== "object") return undefined;
+      if(!Object.prototype.hasOwnProperty.call(cur, s[i])) return undefined;
       cur = cur[s[i]];
     }
     return cur;
@@ -110,8 +124,11 @@
   function _parent(obj, segs, create){
     var cur = obj;
     for(var i = 0; i < segs.length - 1; i++){
+      if(!cur || typeof cur !== "object") return null;
       var k = segs[i];
-      if(cur[k] == null || typeof cur[k] !== "object"){
+      if(_unsafeKey(k)) throw new Error("unsafe-path");
+      var own = Object.prototype.hasOwnProperty.call(cur, k);
+      if(!own || cur[k] == null || typeof cur[k] !== "object"){
         if(!create) return null;
         cur[k] = {};
       }
@@ -127,10 +144,9 @@
       try{
         var segs = _normSegs(op.path);
         if(!segs.length) throw new Error("empty-path");
-        for(var si = 0; si < segs.length; si++){
-          if(segs[si] === "__proto__" || segs[si] === "constructor" || segs[si] === "prototype") throw new Error("unsafe-path");
-        }
+        if(_hasUnsafeSegs(segs)) throw new Error("unsafe-path");
         var last = segs[segs.length - 1], par = _parent(result, segs, true);
+        if(!par) throw new Error("missing-parent");
         if(kind === "replace" || kind === "add"){
           if(last === "-" && Array.isArray(par)){ par.push(op.value); }
           else { par[last] = op.value; }
@@ -143,9 +159,12 @@
           par[last] = base + dd;
           applied++;
         } else if(kind === "remove"){
-          if(par && last in par){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
+          if(par && Object.prototype.hasOwnProperty.call(par, last)){ if(Array.isArray(par)) par.splice(Number(last), 1); else delete par[last]; applied++; }
         } else if(kind === "move" || kind === "copy"){
-          var fromSegs = _normSegs(op.from), fp = _parent(result, fromSegs, false);
+          var fromSegs = _normSegs(op.from);
+          if(!fromSegs.length) throw new Error("missing-from");
+          if(_hasUnsafeSegs(fromSegs)) throw new Error("unsafe-path");
+          var fp = _parent(result, fromSegs, false);
           if(!fp) throw new Error("missing-from");
           var fk = fromSegs[fromSegs.length - 1], val = fp[fk];
           if(kind === "move" && fp){ if(Array.isArray(fp)) fp.splice(Number(fk), 1); else delete fp[fk]; }
@@ -474,13 +493,15 @@
       if(!b || !doc) return doc;
       Object.keys(b).forEach(function(path){
         var segs = path.split("."), cur = doc;
+        if(_hasUnsafeSegs(segs)) return;
         for(var i = 0; i < segs.length - 1; i++){
           if(!cur || typeof cur !== "object") return;
+          if(!Object.prototype.hasOwnProperty.call(cur, segs[i])) return;
           cur = cur[segs[i]];
         }
         if(!cur || typeof cur !== "object") return;
         var k = segs[segs.length - 1];
-        if(cur[k] == null) return;
+        if(!Object.prototype.hasOwnProperty.call(cur, k) || cur[k] == null) return;
         var n = Number(cur[k]);
         if(isFinite(n)){
           var lo = Number(b[path].min), hi = Number(b[path].max);
@@ -500,13 +521,15 @@
         var allowed = Array.isArray(en[path]) ? en[path] : [];
         if(!allowed.length) return;
         var segs = path.split("."), cur = doc;
+        if(_hasUnsafeSegs(segs)) return;
         for(var i = 0; i < segs.length - 1; i++){
           if(!cur || typeof cur !== "object") return;
+          if(!Object.prototype.hasOwnProperty.call(cur, segs[i])) return;
           cur = cur[segs[i]];
         }
         if(!cur || typeof cur !== "object") return;
         var k = segs[segs.length - 1];
-        if(cur[k] == null) return;
+        if(!Object.prototype.hasOwnProperty.call(cur, k) || cur[k] == null) return;
         var sval = String(cur[k]).trim();
         if(allowed.indexOf(sval) >= 0) return;
         var hit = "";
@@ -662,7 +685,7 @@
       if(nm){
         var f = 0;
         try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING && typeof RP_WIRING.favorOf === "function") f = Number(RP_WIRING.favorOf(runId, nm)) || 0; }catch(e){}
-        out.角色状态[nm] = {好感: f};
+        if(!_unsafeKey(nm)) out.角色状态[nm] = {好感: f};
       }
       try{
         if(typeof RP_PLOTRUN !== "undefined" && RP_PLOTRUN && typeof RP_PLOTRUN.listStages === "function"){
@@ -682,8 +705,10 @@
     var changed = false;
     changes.forEach(function(ch){
       if(!ch || !ch.name) return;
-      if(!v.角色状态[ch.name] || typeof v.角色状态[ch.name] !== "object") v.角色状态[ch.name] = {};
-      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[ch.name].好感)){ v.角色状态[ch.name].好感 = Number(ch.total); changed = true; }
+      var nm = String(ch.name);
+      if(_unsafeKey(nm)) return;
+      if(!Object.prototype.hasOwnProperty.call(v.角色状态, nm) || !v.角色状态[nm] || typeof v.角色状态[nm] !== "object") v.角色状态[nm] = {};
+      if(ch.total != null && Number(ch.total) !== Number(v.角色状态[nm].好感)){ v.角色状态[nm].好感 = Number(ch.total); changed = true; }
     });
     if(changed) save(scope, v);
   }
