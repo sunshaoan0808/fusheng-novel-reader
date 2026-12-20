@@ -97,17 +97,27 @@ function _buildBook(pkg){
   secs.forEach(function(s, i){
     var title = String((s && s.title) || ("第 " + (i + 1) + " 幕")).slice(0, 60);
     var summary = String((s && (s.summary || s.description)) || "").slice(0, 1200);
-    var actorIds = dchars.filter(function(c){ return summary.indexOf(c.name) >= 0; })
-      .map(function(c){ return c.id; });
-    if(!actorIds.length && i === 0) actorIds = dchars.map(function(c){ return c.id; });
+    /* 一章拆成多个后台节拍（不是整章只有 1 个节点）：否则发一轮就把整章
+     * complete 掉，立刻弹幕末结算并跳到下一章。按句号/问号/叹号切句，短章兜底
+     * 至少 3 拍；每拍都带本句出场的人物。 */
+    var parts = (summary.match(/[^。！？!?]+[。！？!?]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
+    if(parts.length < 3) parts = parts.concat(["场景继续推进，细节逐渐展开。", "新的选择与变数出现。"]);
+    parts = parts.slice(0, 10);
+    var nodeIds = [];
+    parts.forEach(function(p, j){
+      var nid = "event-" + i + "-" + j;
+      nodeIds.push(nid);
+      var actorIds = dchars.filter(function(c){ return p.indexOf(c.name) >= 0; }).map(function(c){ return c.id; });
+      if(!actorIds.length && j === 0) actorIds = (summary ? dchars.filter(function(c){ return summary.indexOf(c.name) >= 0; }).map(function(c){ return c.id; }) : []);
+      nodes.push({ id: nid, stageId: "stage-" + i, title: p.slice(0, 60), intent: p.slice(0, 200),
+        actorIds: actorIds, execution: "background", conditions: [],
+        dependsOn: j ? [nodeIds[j - 1]] : [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
+    });
     /* 剧本包没有内置的逐幕手写开场；用本节原文摘要生成一个即时可用的场景开场，
      * 避免「场景 / 开场」空着或长时间停在“正在生成开场…”。 */
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
-    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: ["event-" + i],
+    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: nodeIds,
       opening: { text: openText, date: "", loc: "", progress: title, fromSummary: true } });
-    nodes.push({ id: "event-" + i, stageId: "stage-" + i, title: title,
-      intent: summary.slice(0, 200), actorIds: actorIds, execution: "background",
-      conditions: [], dependsOn: [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
   });
   var disp = String(pkg.displayName || pkg.novel || "未命名剧本").slice(0, 80);
   var wc = {
