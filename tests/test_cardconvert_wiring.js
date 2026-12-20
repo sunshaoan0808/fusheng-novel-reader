@@ -15,7 +15,7 @@ const ctx = {
 };
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["cardformat.js", "cardconvert.js", "cardimport.js"]) {
+for (const f of ["cardformat.js", "cardconvert.js", "lorebook.js", "cardimport.js"]) {
   vm.runInContext(fs.readFileSync(`${WWW}/rp/${f}`, "utf8"), ctx, {filename: f});
 }
 const CF = ctx.RP_CARDFORMAT, CC = ctx.RP_CARDCONVERT, CI = ctx.RP_CARDIMPORT;
@@ -27,7 +27,7 @@ t("导入器暴露内容转换接口", typeof CI.convertCardContent === "functio
 const card = JSON.parse(fs.readFileSync("tests/fixtures/cardconvert/full-card.json", "utf8"));
 const conv = CI.convertCardContent(card);
 t("转换整卡产出五类", conv && conv.worldbook.length === 2 && conv.openings.length === 3 &&
-  conv.promptSlots.length === 2 && conv.quickReplies.length === 4 && conv.report.entries.length > 0);
+  conv.promptSlots.length === 3 && conv.quickReplies.length === 4 && conv.report.entries.length > 0);
 
 /* 真实导入路径: 解析 -> normalizeTavern, 归档内容转换报告供 UI 显示。 */
 const parsed = CI.parseCardInput(card);
@@ -35,7 +35,8 @@ const norm = CI.normalizeTavern(parsed.data);
 t("真实导入保留内容转换报告", norm && norm.contentReport && norm.contentReport.entries.length > 0 &&
   norm.contentReport.counts.converted > 0);
 t("内容转换报告可读文本", typeof CI.contentReportText(norm) === "string" &&
-  /已转换/.test(CI.contentReportText(norm)) && /\[converted\]/.test(CI.contentReportText(norm)) === false);
+  /已转换/.test(CI.contentReportText(norm)) && /\[converted\]/.test(CI.contentReportText(norm)) &&
+  /\[manual\]/.test(CI.contentReportText(norm)));
 t("导入字段映射未回退", norm.name === "华山旧事" && norm.worldbook.length === 2 &&
   norm.greeting.indexOf("{{char}}") >= 0 && norm.systemPrompt.indexOf("{{char}}") >= 0);
 t("未知扩展仍在既有报告里可追踪", Array.isArray(norm.conversionReport.discarded) &&

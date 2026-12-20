@@ -23238,6 +23238,44 @@ function conversionReportText(card){
   return lines.join("\n");
 }
 
+/* sapiB: 内容转换层接入。只读消费 RP_CARDCONVERT 的结果:
+ * 世界书/提示槽位/多开场/宏/QuickReply 的映射与报告统一挂到导入卡上,
+ * 供 UI 与回放读, 不改动 normalizeTavern 既有字段映射。
+ * 独立加载 (未加载 cardconvert.js) 时返回空结果, 不影响旧路径。 */
+function hasContentConverter(){
+  return typeof RP_CARDCONVERT !== "undefined" && RP_CARDCONVERT &&
+         typeof RP_CARDCONVERT.convert === "function";
+}
+function convertCardContent(input){
+  if(hasContentConverter()){
+    try{ return RP_CARDCONVERT.convert(input); }
+    catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return {worldbook: [], promptSlots: [], openings: [], macros: [], quickReplies: [],
+    report: {version: 1, status: "converted", entries: [],
+      counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}}};
+}
+/* 内容转换报告 -> 人读文本。报告条目统一带 status/path/reason/rule, 未知项在 manual。 */
+function contentReportText(cardOrResult){
+  var r = cardOrResult && cardOrResult.contentReport ? cardOrResult.contentReport
+        : (cardOrResult && cardOrResult.report ? cardOrResult.report : null);
+  if(!r) return "未生成内容转换报告（旧卡或非酒馆卡）。";
+  var c = r.counts || {};
+  var lines = ["内容转换报告 v" + (r.version || 1),
+    "状态：" + (r.status || "unknown"),
+    "统计：已转换 " + (c.converted || 0) + "，降级 " + (c.degraded || 0) +
+      "，剥离 " + (c.stripped || 0) + "，拒绝 " + (c.rejected || 0) +
+      "，待人工 " + (c.manual || 0)];
+  var entries = Array.isArray(r.entries) ? r.entries : [];
+  if(!entries.length) return lines.join("\n");
+  lines.push("明细：");
+  entries.slice(0, 40).forEach(function(e){
+    lines.push("- [" + e.status + "] " + e.path + "：" + e.reason + (e.rule ? " <" + e.rule + ">" : ""));
+  });
+  if(entries.length > 40) lines.push("- …另有 " + (entries.length - 40) + " 项");
+  return lines.join("\n");
+}
+
 function extractTavernStructure(worldbook){
   var out = {profiles: [], relations: [], places: [], tone: ""};
   try{
@@ -23334,6 +23372,9 @@ function extractTavernStructure(worldbook){
 function normalizeTavern(d){
   d = d || {};
   var inputReport = (d && d.__cardformatReport) || (d && d.inputReport) || null;
+  /* sapiB: 内容转换先跑一遍, 报告随卡入库 (只读消费, 不影响下面的字段映射)。 */
+  var contentResult = convertCardContent(d);
+  var contentReport = contentResult && contentResult.report ? contentResult.report : null;
   /* v37 安全: 导入卡是不可信 JSON（用户从网上拿的 PNG/JSON），字段必须有上限，
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
@@ -23386,7 +23427,14 @@ function normalizeTavern(d){
     ? d.group_only_greetings.map(function(g, i){ return cleanText(g, "group_only_greetings[" + i + "]"); }).filter(function(g){ return g; }).slice(0, 8) : [];
   var worldbook = [];
   var book = d.character_book || {};
-  var rawEntries = (Array.isArray(book.entries) ? book.entries : []).slice(0, WB_MAX).map(function(e, i){
+  /* sapiB: ST 经典世界书是 {entries:{uid:entry}} 对象容器 (V2 character_book 两种写法都有),
+   * 旧实现只认数组, 对象容器整本世界书静默丢失。这里按自有键展开成数组, 仍走后续同一映射。 */
+  var rawEntryList;
+  if(Array.isArray(book.entries)) rawEntryList = book.entries;
+  else if(book.entries && typeof book.entries === "object"){
+    rawEntryList = Object.keys(book.entries).map(function(k){ return book.entries[k]; });
+  } else rawEntryList = [];
+  var rawEntries = rawEntryList.slice(0, WB_MAX).map(function(e, i){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
@@ -23485,6 +23533,7 @@ function normalizeTavern(d){
     tavernStructure: tavernStructure,
     vars: vars,
     conversionReport: conversionReport,
+    contentReport: contentReport,
     inputReport: inputReport,
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
@@ -23756,6 +23805,7 @@ return {
   parseCardInput: parseCardInput, normalizeCardInput: normalizeCardInput,
   normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, extractCardVars: extractCardVars, extractMvuRuntime: extractMvuRuntime, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
   sanitizeRegexScripts: sanitizeCardRegexScripts, conversionReportText: conversionReportText,
+  convertCardContent: convertCardContent, contentReportText: contentReportText,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,
   gapfillPrompt: gapfillPrompt, parseGapfillJson: parseGapfillJson,
