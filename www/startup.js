@@ -35552,7 +35552,10 @@ function inject(key, subject){
   var head = "【当前角色认知："+text(subject,60)+"】仅约束该角色视角，不赋予旁人这些知识。怀疑≠定罪，传闻先怀疑；不知道的事不得表现出知道；隐瞒的事不得主动说破。误信只是角色的错误认知，不是真实事实。\n";
   var out = head;
   entries.sort(function(a,b){ return b.importance-a.importance || b.turn-a.turn; }).forEach(function(e){
-    var line = LABELS[TAGS.indexOf(e.tag)] + "（"+e.tag+"）" + (e.target ? "对"+e.target+"：" : "：") + e.fact + "\n";
+    // unaware 是「该角色不知道的事」：事实本身绝不可明文进 prompt，否则等于反向泄漏给模型。
+    var line = e.tag === "unaware"
+      ? "不知道（unaware）：〔该角色不知情，内容已隐去，不得主动提及或表现出知情〕\n"
+      : LABELS[TAGS.indexOf(e.tag)] + "（"+e.tag+"）" + (e.target ? "对"+e.target+"：" : "：") + e.fact + "\n";
     if(out.length+line.length <= BUDGET) out+=line;
   });
   return out;
