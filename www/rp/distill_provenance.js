@@ -29,13 +29,46 @@ function buildIndex(pkgId, characters){
     built: Date.now(),
     facts: []  // {character, field, value, source, chunk_id}
   };
+  /* 精蒸账本路径 (distillLedger) 的 _distill 字段不带 [canon:ch…] 行内标注：
+   * 字段与来源事实的映射单独存在 card._fieldFacts[field]=[seq…]，事实在
+   * ledger.facts[character] 中带 chunkId/unverified。没有这层回填时，所有字段
+   * 都被当成 unknown，质量门的「引用覆盖/引用密度」永远判 fail（实测 64 分）。
+   * 回填只补没有有效行内标注的字段，旧包/非账本字段保持不变。 */
+  var ledger = null;
+  try{ ledger = DISTILL_PACKAGE.getData(pkgId, "ledger") || null; }catch(e){ ledger = null; }
+  var lfacts = (ledger && ledger.facts && typeof ledger.facts === "object") ? ledger.facts : {};
   characters.forEach(function(name){
     var card = DISTILL_PACKAGE.getCharacterCard(pkgId, name);
     if(!card || !card._distill) return;
+    var bySeq = {};
+    var llist = Array.isArray(lfacts[name]) ? lfacts[name] : [];
+    for(var li = 0; li < llist.length; li++){
+      var lf = llist[li];
+      if(lf && typeof lf === "object" && lf.seq != null) bySeq[String(lf.seq)] = lf;
+    }
+    var ff = (card._fieldFacts && typeof card._fieldFacts === "object") ? card._fieldFacts : null;
     Object.keys(card._distill).forEach(function(field){
       var val = card._distill[field];
       if(!val || typeof val !== "string") return;
-      parseAnnotated(val).forEach(function(f){
+      var parsed = parseAnnotated(val);
+      var hasSource = parsed.some(function(f){ return f.source && f.source !== "unknown"; });
+      if(!hasSource && ff && Array.isArray(ff[field]) && ff[field].length){
+        var used = 0;
+        ff[field].forEach(function(seq){
+          var lf2 = bySeq[String(seq)];
+          if(!lf2) return;
+          index.facts.push({
+            character: name,
+            field: field,
+            value: String(lf2.statement || "").slice(0, 200),
+            source: lf2.unverified ? "inference" : "canon",
+            chunk_id: lf2.chunkId || null
+          });
+          used++;
+        });
+        if(used) return;
+      }
+      parsed.forEach(function(f){
         index.facts.push({
           character: name,
           field: field,
