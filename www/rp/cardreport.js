@@ -68,6 +68,29 @@ function _summaryText(report){
     " · 待人工 " + (c.manual || 0);
 }
 
+/* 输入路径同时存在点号和数组下标两种方言。统一生成两种写法，避免报告
+ * 能看到条目却按另一种路径查不到。 */
+function pathVariants(path){
+  var q = _str(path).trim();
+  if(!q) return [];
+  var dot = q.replace(/\[\s*([^\]]+)\s*\]/g, ".$1").replace(/^\./, "");
+  var bracket = dot.replace(/\.([0-9]+)(?=\.|$)/g, "[$1]");
+  var out = [];
+  [q, dot, bracket].forEach(function(v){ if(v && out.indexOf(v) < 0) out.push(v); });
+  return out;
+}
+function _buildPathIndex(report){
+  var idx = {};
+  for(var i = 0; i < report.entries.length; i++){
+    var e = report.entries[i];
+    pathVariants(e.path).forEach(function(p){
+      if(!_has(idx, p)) idx[p] = [];
+      idx[p].push(e);
+    });
+  }
+  return idx;
+}
+
 function fromFormatReport(r){
   var out = _makeReport();
   if(!r || !Array.isArray(r.entries)) return _finalize(out);
@@ -149,9 +172,15 @@ function buildCardReport(card, opts){
   if(input) reports.push(fromFormatReport(input));
   var conv = card.conversionReport || null;
   if(conv) reports.push(fromConversionReport(conv));
+  /* cardconvert 的内容报告也是统一 v2 entries 形状，必须并入总报告；否则
+   * 世界书未知扩展等 manual 项只显示在内容报告里，UI 的统一报告会静默漏报。 */
+  var content = card.contentReport || null;
+  if(content && Array.isArray(content.entries)) reports.push(fromFormatReport(content));
   if(!reports.length && card.unifiedReport) reports.push(fromFormatReport(card.unifiedReport));
   if(!reports.length && Array.isArray(card.entries)) return fromFormatReport(card);
-  return _combine(reports);
+  var merged = _combine(reports);
+  merged.pathIndex = _buildPathIndex(merged);
+  return merged;
 }
 
 function summarize(input){
@@ -176,25 +205,23 @@ function summarize(input){
 
 function findByPath(input, path){
   var rep = normalizeReport(input);
-  var q = _str(path);
+  var variants = pathVariants(path);
   var exact = [], prefix = [];
   for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(e.path === q) exact.push(e);
-    else if(q && e.path.indexOf(q + ".") === 0) prefix.push(e);
+    var e = rep.entries[i], ep = pathVariants(e.path);
+    var isExact = ep.some(function(p){ return variants.indexOf(p) >= 0; });
+    if(isExact){ exact.push(e); continue; }
+    var isPrefix = ep.some(function(p){
+      return variants.some(function(q){ return q && p.indexOf(q + ".") === 0; });
+    });
+    if(isPrefix) prefix.push(e);
   }
   return exact.length ? exact : prefix;
 }
 
 function getPathIndex(input){
   var rep = normalizeReport(input);
-  var idx = {};
-  for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(!_has(idx, e.path)) idx[e.path] = [];
-    idx[e.path].push(e);
-  }
-  return idx;
+  return _buildPathIndex(rep);
 }
 
 function _mdCell(v){
@@ -264,6 +291,7 @@ return {
   fromConversionReport: fromConversionReport,
   buildCardReport: buildCardReport,
   summarize: summarize,
+  pathVariants: pathVariants,
   findByPath: findByPath,
   getPathIndex: getPathIndex,
   exportReport: exportReport,
