@@ -114,6 +114,99 @@ if(!beat &&!delayed &&!ban.length &&!npc.length) return null;
 return {pacing: pacing, beat: beat, delayed: delayed, ban: ban, npc: npc};
 }
 
+/* ---------- 剧情节点判幕 ----------
+ * 每个前台节点都单独请求导演裁定。裁定只能引用本轮玩家输入或扮演回复中的
+ * 原文；调用方还会再次校验引文，任何模型臆造的证据都按未达成处理。 */
+function judgeTranscript(history){
+var rows = Array.isArray(history) ? history : [], userAt = -1, i, m, text;
+/* 只取本轮：历史末尾可能还有旧回复、卡片或系统记录，不能混入证据。 */
+for(i = rows.length - 1; i >= 0; i--){
+if(rows[i] && rows[i].role === "user" && String(rows[i].content || "").trim()){
+userAt = i;
+break;
+}
+}
+var entries = [];
+if(userAt >= 0){
+text = String(rows[userAt].content || "").trim();
+if(text) entries.push({role:"user", text:text});
+for(i = userAt + 1; i < rows.length; i++){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim())
+   entries.push({role:"assistant", text:String(m.content).trim()});
+}
+}else{
+/* 没有玩家输入时保留最后一条扮演回复，仍然按失败关闭。 */
+for(i = rows.length - 1; i >= 0; i--){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim()){
+   entries.push({role:"assistant", text:String(m.content).trim()});
+   break;
+ }
+}
+}
+var user = [], assistant = [];
+entries.forEach(function(e){ (e.role === "user" ? user : assistant).push(e.text); });
+return {user:user.join("\n"), assistant:assistant.join("\n"),
+ text:entries.map(function(e){ return e.text; }).join("\n"), entries:entries};
+}
+function judgePrompt(node, transcript){
+var conds = (node && node.conditions || []).map(function(c){
+return String(c && c.description != null ? c.description : c || "").trim();
+}).filter(Boolean).slice(0, 6);
+return "你是剧情节点判幕导演，只判断当前节点是否已经达成，不写正文。\n" +
+"当前节点：" + String(node && node.title || "") + "\n" +
+"节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
+(conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
+"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
+"本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
+"判定规则：只有本轮文本明确完成当前节点时 achieved 才能为 true；不能凭标题关键词、旧对话或推测放行。" +
+"evidence 必须逐字摘录本轮文本中的一段，不能改写；未达成时 evidence 为空字符串。\n" +
+"只输出 JSON：{\"achieved\":true或false,\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\"}";
+}
+function parseJudgeOutput(text, transcript){
+if(!text) return null;
+var m = String(text).match(/\{[\s\S]*\}/);
+if(!m) return null;
+var o;
+try{ o = JSON.parse(m[0]); }catch(e){ return null; }
+if(typeof o.achieved !== "boolean") return null;
+var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
+var evidence = rawEvidence.slice(0, 240);
+var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
+var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
+var source = "none";
+if(evidence){
+  var hit = null;
+  entries.some(function(e){
+    if(e && e.text.indexOf(rawEvidence) >= 0){ hit = e; return true; }
+    return false;
+  });
+  if(!hit)
+    return {achieved:false, evidence:evidence, reason:"evidence_guard", guard:true};
+  source = hit.role === "user" ? "player" : "assistant";
+}
+if(o.achieved && !evidence)
+return {achieved:false, evidence:"", reason:"evidence_guard", guard:true};
+return {achieved:o.achieved, evidence:evidence, reason:reason || (o.achieved ? "achieved" : "not_achieved"), source:source};
+}
+async function judgeNode(node, history, opts){
+opts = opts || {};
+var transcript = judgeTranscript(history);
+var cfg = opts.cfg || {};
+if(!cfg.base || !cfg.key)
+return {ok:false, achieved:false, evidence:"", reason:"director_unavailable", error:true};
+try{
+var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
+var d = parseJudgeOutput(raw, transcript);
+if(!d) return {ok:false, achieved:false, evidence:"", reason:"director_invalid", error:true};
+return {ok:!!d.achieved, achieved:!!d.achieved, evidence:d.evidence, reason:d.reason,
+source:d.source || "none", guard:!!d.guard};
+}catch(e){
+return {ok:false, achieved:false, evidence:"", reason:"director_error", error:true};
+}
+}
+
 /* ---------- 延迟事件卡（Pathweaver Surprise Me 思路） ---------- */
 function scheduleDelayed(st, dl){
 if(!dl ||!dl.beat) return;
@@ -316,6 +409,7 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
 buildPrompt: buildPrompt, recentText: recentText, simLine: simLine, castRosterText: castRosterText,
 renderBrief: renderBrief, renderEventBlock: renderEventBlock,
