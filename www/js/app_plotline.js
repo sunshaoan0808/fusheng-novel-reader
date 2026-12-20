@@ -221,7 +221,7 @@ window.pickOption = async (idx, oi)=>{
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
    * 发送完成后的节点判定（canAdvance）据此直接放行；sendChatText 返回后清除。 */
   try{ window.__plotPick = {text: String(oc.options[oi]).trim(), ts: Date.now()}; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  try{ await sendChatText(oc.options[oi]); }finally{ pickLock = false; try{ window.__plotPick = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ if(typeof window.scrollChatToBottom === "function") window.scrollChatToBottom(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
 };
 /* 后悔药：仅当"决策→你的选择→AI回复"恰好是最后三条消息时可回退 */
 function repickInfo(){
@@ -931,7 +931,7 @@ if(r && r.handled && r.reply){
 }
 saveHist(k, h);
 setStreaming(false);
-renderChat(false, {realtime:true});
+renderChat(true, {realtime:true});
 return true;
 }
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
@@ -1623,7 +1623,7 @@ return false;
 /* P0-3: 收尾必须执行——setStreaming(false) 进 finally，任何异常都不能让输入框永久锁死 */
 STREAM_SPEAKER = null;
 setStreaming(false);
-renderChat(false, {realtime:true});
+renderChat(true, {realtime:true});
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */

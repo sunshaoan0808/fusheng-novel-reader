@@ -888,7 +888,7 @@ const _domFresh = !log.firstChild;
 if(_domFresh && typeof window.__chatEnterResetBars === "function"){
   try{ window.__chatEnterResetBars(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
-if(_sig === __chatRenderSig && !(_domFresh && h.length)){
+if(_sig === __chatRenderSig && !(_domFresh && h.length) && !opts.force){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
   if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return;
@@ -1126,7 +1126,8 @@ const _mdh = ((__stBlocksSafe && __stBlocksSafe.length) ? _mdh0.replace(/@@STREG
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
-const needFold = _st.body.length > 600;
+/* 长文本折叠 + 多轮折叠：历史轮次的助手消息（>280 字或带选项卡）默认收起，最新一轮仍按 600 字阈值展开。 */
+const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 280 || !!_st.cardHTML));
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
@@ -1147,7 +1148,7 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 /* 转场性能：首屏只同步渲染最近 12 条（已够铺满 360x800 一屏），其余历史按 6 条
  * 一批在滚动/流式静止后走空闲帧 prepend，避免回填抢占交互帧。 */
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
-const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
+const __firstFrom = opts.all ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 /* 剧本包预生成开场白旁边给“换一个开场白”按钮；只有还没发过用户消息时才显示。 */
@@ -1201,7 +1202,8 @@ if(__firstFrom > 0){
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();
-      if(near) l.scrollTop = l.scrollHeight;
+      const forceBottom = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
+      if(near || forceBottom) l.scrollTop = l.scrollHeight;
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));

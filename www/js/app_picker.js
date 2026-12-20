@@ -374,9 +374,29 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ try{ if(typeof window.scrollChatToBottom === "function"){ window.scrollChatToBottom({all:true}); return; } }catch(e){} const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){} if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
+/* 统一回到底部入口：可选先把整段历史一次性渲染完（不再受首屏 12 条/分批 prepend 影响），
+ * 再在后续布局/历史批次的 2.5s 窗口内持续钉底，确保按钮到的是整段对话的真正末尾。 */
+if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
+  const l = document.getElementById("chatlog"); if(!l) return;
+  window.__forceBottomUntil = Date.now() + 2500;
+  try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(opts && opts.all && typeof renderChat === "function"){
+      renderChat(true, {all:true, force:true, noAnim:true});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const go = ()=>{
+    const el = document.getElementById("chatlog"); if(!el) return;
+    try{ markProgScroll(); }catch(e){}
+    try{ if(typeof el.scrollTo === "function") el.scrollTo({top:el.scrollHeight, behavior:"auto"}); else el.scrollTop = el.scrollHeight; }catch(e){ try{ el.scrollTop = el.scrollHeight; }catch(e2){} }
+  };
+  go();
+  try{ requestAnimationFrame(go); }catch(e){}
+  setTimeout(go, 60); setTimeout(go, 300); setTimeout(go, 900); setTimeout(go, 1800);
+};
 /* P1-8: 回到底部锚点复用 CSS 高度变量；仅 ResizeObserver 量底栏。 */
 }
 function attachHeadHide(){
