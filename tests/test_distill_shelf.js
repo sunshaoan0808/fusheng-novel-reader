@@ -1,0 +1,20 @@
+/* 蒸馏续跑改从书架调用：上传即存书架、书架续蒸、不再要求重新上传。 */
+"use strict";
+const fs = require("fs"), path = require("path");
+let pass = 0, fail = 0;
+const t = (n, ok, d) => { if(ok) pass++; else { fail++; console.log("FAIL:", n, d ? " :: " + d : ""); } };
+const root = path.join(__dirname, "..");
+const rd = fs.readFileSync(path.join(root, "www/js/app_reader.js"), "utf8");
+const d = fs.readFileSync(path.join(root, "www/rp/distill_ui.js"), "utf8");
+t("上传立即落书架", /window\.__UP_SAVE_P__ = RP_ORIG\.putUpload\(title, text\)/.test(rd));
+t("上传页不再只上架/蒸馏二选一", !rd.includes("只上架阅读") && rd.includes("回书架阅读") && rd.includes("去蒸馏 / 续跑"));
+t("书架蒸馏带 autoResume", /__PENDING_UPLOAD__ = \{title: data\.title, text: text, autoResume: true\}/.test(rd));
+t("上传去蒸馏也等保存", rd.includes("window.__UP_SAVE_P__.then") && rd.includes("autoResume: true"));
+t("续蒸横幅有从书架继续按钮", d.includes('data-dact="resumeFromShelf"') && d.includes("从书架继续 →"));
+t("不再要求重新上传同一个文件", !d.includes("重新上传同一个文件") && !d.includes("请先重新上传同一个文件"));
+t("书架续蒸读取原文", d.includes("async function resumeFromShelf") && d.includes("RP_ORIG.ensure") && d.includes("resumeDistill(pkgId)"));
+t("点击委托接 resumeFromShelf", d.includes('case "resumeFromShelf": await resumeFromShelf(d.did); break;'));
+t("书名匹配忽略 txt", d.includes("sameBookName") && d.includes('\\.txt$'));
+t("书架缺失时提示上传而不是要求续蒸重传", d.includes("书架上没有《") && d.includes("请先在书架上传"));
+console.log(`distill_shelf: ${pass} pass, ${fail} fail`);
+if(fail) process.exit(1);
