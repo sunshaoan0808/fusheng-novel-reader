@@ -1150,6 +1150,19 @@ const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 const __firstFrom = Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+/* 剧本包预生成开场白旁边给“换一个开场白”按钮；只有还没发过用户消息时才显示。 */
+try{
+  if(typeof CHAT !== "undefined" && CHAT.mode === "traverse" && !h.some(m => m.role === "user")){
+    var __oi = -1; for(var __k = 0; __k < h.length; __k++){ if(h[__k] && h[__k].role === "assistant"){ __oi = __k; break; } }
+    if(__oi >= 0 && __oi <= 1){
+      var __om = document.getElementById("smsg-" + __oi);
+      var __ob = __om && __om.querySelector(".bubble");
+      if(__ob && !__om.querySelector("#travRegenBtn")){
+        __ob.insertAdjacentHTML("afterend", '<div style="margin-top:8px"><button id="travRegenBtn" class="btn" style="font-size:12px;padding:5px 12px" onclick="regenTravOpening()">换一个开场白</button></div>');
+      }
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__firstFrom > 0){
   const __logRef = log;
   let __lastHistoryMove = Date.now(), __historyTimer = 0;
@@ -1541,3 +1554,65 @@ function applyDisplayMacros(text){
   return text.replace(/\{\{\s*user\s*\}\}/gi, n.userName).replace(/\{\{\s*char\s*\}\}/gi, n.charName || "角色");
 }
 window.applyDisplayMacros = applyDisplayMacros;
+
+
+/* 剧本包开场白：流式显示 + 换一个（regen 强制重走 AI 生成器，轻量预设/放宽判定） */
+window.__openLive = "";
+window.travOpeningCall = async function(c, m, t, onToken){
+  window.__openLive = "";
+  var paint = function(){
+    try{
+      var w = document.getElementById("travOpenWait");
+      if(!w) return;
+      var b = w.querySelector(".bubble");
+      if(!b) return;
+      var s = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.stripSceneMeta) ? RP_TRAVERSE.stripSceneMeta(window.__openLive) : window.__openLive;
+      s = String(s || "").trim();
+      b.textContent = s ? s.slice(-600) : "正在生成开场…";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof RP_NET !== "undefined" && typeof RP_NET.stream === "function"){
+      return await RP_NET.stream(c, m, {temperature:t}, function(tok){
+        window.__openLive += tok; paint(); if(typeof onToken === "function") onToken(tok);
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return await RP_NET.complete(c, m, t);
+};
+window.regenTravOpening = async function(){
+  if(typeof STREAMING !== "undefined" && STREAMING) return;
+  if(window.__regenOpeningBusy) return;
+  window.__regenOpeningBusy = true;
+  if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "traverse") return;
+  var trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return;
+  var k = chatHistKey(); var h;
+  try{ h = getHistSafe(k); }catch(e){ return; }
+  if(h.some(function(m){ return m.role === "user"; })){ try{ rpToast("已经有对话了，不能换开场白"); }catch(e){} return; }
+  var cfg = getCfg(); if(!cfg || !cfg.key){ try{ rpToast("先设置模型 Key"); }catch(e){} return; }
+  var logEl = document.getElementById("chatlog");
+  if(logEl && !document.getElementById("travOpenWait")){
+    logEl.insertAdjacentHTML("beforeend", '<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在换开场白…</div></div></div>');
+    try{ logEl.scrollTop = logEl.scrollHeight; }catch(e){}
+  }
+  try{
+    var opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
+      regen: true, throwOnError: true,
+      budget: {maxContext:getRpCfg().maxContext, response:getRpCfg().respTokens,
+        preset:getRpCfg().preset, stPreset:resolveStPreset()}
+    });
+    var parsed = RP_TRAVERSE.parseWsBlock(opening);
+    if(parsed.patch) RP_TRAVERSE.saveState(trav.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(trav.id), parsed.patch));
+    var h2; try{ h2 = getHistSafe(k); }catch(e){ return; }
+    if(h2.some(function(m){ return m.role === "user"; })) return;
+    var div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+    var msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)),
+      role:"assistant", content: parsed.clean || opening, ts: Date.now()};
+    saveHist(k, div ? [div, msg] : [msg]);
+    var w = document.getElementById("travOpenWait"); if(w) w.remove();
+    renderChat(true); renderWsBar();
+  }catch(e){
+    var w2 = document.getElementById("travOpenWait"); if(w2) w2.remove();
+    try{ rpToast("换开场白失败：" + (e.message || e)); }catch(e2){}
+  }finally{ window.__regenOpeningBusy = false; }
+};

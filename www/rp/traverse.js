@@ -4043,7 +4043,7 @@ function worldPhaseBlock(trav){
 }
 /* 确定性「替玩家行动/说话」检测（供开场/回复兜底；与 RP_OOC 同口径） */
 var PLAYER_ACTION_RE = /你(?:(?:轻轻|慢慢|缓缓|微微|默默|悄然|连忙|急忙|赶紧|顺手|随手|忽然|突然|不禁|忍不住|方才|刚才|刚|正欲|想要|欲|便|就|也|又|却|正|已|早|才|仍|还|先|忙|终于){0,3}|在[^，。！？\n]{0,6})?(?:把[^，。！？\n]{0,10}(?:放下|搁下|放在|拿起|端起|收好|搁|放)|站(?:在|着|立|起)?|坐(?:在|着|下)?|立(?:在|着)?|起身|起来|走(?:到|进|出|向|开|过|去)?|来(?:到)?|去|行至|随|跟着|陪|领|带|抬|伸|推|拉|转|回|点|摇|皱|叹|笑|说|道|问|答|喊|叫|望|看(?!见|清)|听(?!见)|闻(?!到)|摸|拿|放|搁|收|抽|缩|迈|进|退|跪|拜|拱|作揖|掏|取|裹|披|穿|脱|拢|拂|拍|敲|叩|刮|铺|蹲|躺|趴|靠|倚|扶|握|攥|扯|拽|关|合|翻|读|写|吃|喝|咽|咬|尝|睡|醒|睁|闭|脸色|面色|神色|心里|心中|想|觉得|只觉|感到|知道|明白|记得|决定|打算|吩咐|命|目送|打量|端详|察觉|沉默|开口|盯|回答|答应|拒绝|应|撑|提|端|捧|举|递|接|捡|拾|解|系|挥|打|杀|拔|砍|掷|冲|挡|拦|抱|牵|捏|按|压|探|藏|躲|闪|迎|送|追|逃|停|候|等|被)/;
-function hasPlayerAction(text){
+function hasPlayerAction(text, opts){
   var t = String(text || "");
   try{
     if(typeof RP_OOC !== "undefined" && RP_OOC.check){
@@ -4054,6 +4054,14 @@ function hasPlayerAction(text){
   var nar = t.replace(/“[^”]*”/g, "").replace(/‘[^’]*’/g, "").replace(/「[^」]*」/g, "")
     .replace(/『[^』]*』/g, "").replace(/《[^》]*》/g, "").replace(/"[^"]*"/g, "")
     .replace(/'[^']*'/g, "").replace(/[“「『][^”」』\n]*$/g, "");
+  /* 开场白的站位/感官描述（“你身在卧室/你听见厨房的水声/你面前是走廊”）
+   * 不该触发“替玩家行动”重写；动作/决定/台词仍由下面的 PLAYER_ACTION_RE 拦。 */
+  if(opts && opts.opening){
+    /* 开场白只拦“明确的玩家动作/决定/台词”，位置/感官/环境描写放行，
+     * 避免生成正常开场后又被重写一遍（15 秒变 6 秒）。 */
+    var OPENING_ACTION_RE = /你[^，。！？\n]{0,8}(?:起身|站起|站了|走进|走出|走回|走向|走到|推开|拉开|关上|打开|拿起|放下|搁下|端起|收好|掏出|取出|摸|摸出|摸了摸|递过|接过|伸手|握住|攥住|扯住|转身|回头|抬头|低头|点头|摇头|皱眉|叹气|开口|说道|问道|回答|答应|拒绝|决定|打算|坐下|躺下|躺在床上|靠在|倚在|迈步|移动|跪下|喊|叫|笑|哭)/;
+    return OPENING_ACTION_RE.test(nar);
+  }
   return PLAYER_ACTION_RE.test(nar);
 }
 /* 预写分幕开场若以第二人称代写某个原著角色，改成第三人称场景背景 + 旅人处境 */
@@ -4426,24 +4434,30 @@ function soulOpening(trav, bible, pls){
 var title = (pls && pls.brief && pls.brief.title) || trav.anchorTitle || "故事开端";
 var state = {date:"", loc:"", progress:title};
 if(pls && pls.opening){ state.date=pls.opening.date||""; state.loc=pls.opening.loc||""; }
-var pre = (pls && pls.opening && pls.opening.fromSummary && pls.opening.text) ? (pls.opening.text + "\n") : "";
+var __sop = pls && pls.opening;
+var pre = (__sop && (__sop.fromSummary || __sop.prewritten) && __sop.text) ? (__sop.text + "\n") : "";
 return "「" + bible.name + " · " + title + "」\n" + pre +
   "你正在扮演" + trav.charName + "；动作、言语、选择与内心完全由你输入决定。周围环境与其他人物将根据你的输入展开，旁白只写环境和他人。" +
   "\n<ws>" + JSON.stringify(state) + "</ws>";
 }
+function leanOpeningPreset(preset){
+  try{
+    if(!preset || !Array.isArray(preset.prompts)) return preset;
+    var keep = ["🔴MainPrompt", "🔘文风|当代", "🔘抗翻译腔八股"];
+    var prompts = preset.prompts.filter(function(x){ return x && keep.indexOf(x.name) >= 0; });
+    if(!prompts.length) return preset;
+    return Object.assign({}, preset, { prompts: prompts });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return preset; }
+}
 async function genOpening(trav, cfg, callChat, opts){
 var bible = buildWorldBible(trav.worldKind, trav.worldId);
 var pls = plotlineStage(trav);
-/* 魂穿开场不经 LLM，也不消费“模型扮演角色卡”的 greeting：避免任何开场把玩家动作
- * 写成既成事实（真实复测曾把开场卡动作复演，并把夏文嘉误叫成“卡尔·艾伦”）。 */
-/* 魂穿默认 zérò LLM 的既有安全开场；但剧本包从摘要生成的 fromSummary 只是裸梗概，
- * 有模型时改走下面的开场生成器（带魂穿视角硬边界），失败/无 key 再回退 soulOpening。 */
-if(trav.mode === "soul" && (!(pls && pls.opening && pls.opening.fromSummary) || !cfg || !cfg.key)) return soulOpening(trav, bible, pls);
-/* 走原著线: 蒸馏时预生成的本幕开场优先, 运行时零生成 (2026-12-02)
- * PL-2: 预写开场若以第二人称代写原著角色，改写成第三人称场景背景 + 旅人处境 */
-/* 内置书的手写开场优先（零 LLM）；剧本包由蒸馏摘要生成的 fromSummary 只是
- * 离线兜底，不是最终开场白——有模型时仍交给开场白生成器写，失败才回退摘要。 */
-if(pls && pls.opening && !pls.opening.fromSummary && !(pls.opening.fallbackOnly && cfg && cfg.key)){
+var forceAI = !!(opts && (opts.regen || opts.force));
+var hasPre = !!(pls && pls.opening && !pls.opening.fromSummary);
+/* 魂穿：内置/预写开场走零 LLM 安全开场；剧本包裸摘要或用户点“换”时交给生成器。 */
+if(trav.mode === "soul" && (!hasPre || forceAI || !cfg || !cfg.key)) return soulOpening(trav, bible, pls);
+/* 走原著线: 内置书/预生成的本幕开场优先，运行时零生成；regen 强制重新生成。 */
+if(hasPre && !forceAI && !(pls.opening.fallbackOnly && cfg && cfg.key)){
 var op = pls.opening;
 var ws = {date: op.date || "", loc: op.loc || "", progress: op.progress || ""};
 return sanitizePlotlineOpening(trav, op, pls.brief) + "\n<ws>" + JSON.stringify(ws) + "</ws>";
@@ -4473,6 +4487,8 @@ if(!budget.maxContext && cfg && cfg.maxContext) budget.maxContext = cfg.maxConte
 if(!budget.response && cfg && (cfg.respTokens || cfg.response)) budget.response = cfg.respTokens || cfg.response;
 try{ if(!budget.stPreset && typeof resolveStPreset === "function") budget.stPreset = resolveStPreset(); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 开场白用轻量预设（1）：只保留 MainPrompt/文风/抗翻译腔，避免 35K 预设拖慢 6 秒+。 */
+try{ if(budget.stPreset) budget.stPreset = leanOpeningPreset(budget.stPreset); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 var msgs;
 if(typeof RP_PROMPT !== "undefined" && RP_PROMPT){
 var b = buildMessages(trav, {history: [{role: "user", content: prompt}], memory: "", worldbook: []}, budget);
@@ -4485,23 +4501,25 @@ if(!hasInstr) msgs.push({role: "user", content: prompt});
 }else{
 msgs = [{role: "user", content: prompt}];
 }
-var t = stripSceneMeta(await callChat(scfg, msgs, 0.9));
+var t = stripSceneMeta(await callChat(scfg, msgs, 0.9, opts && opts.onToken));
 if(t && t.trim()){
   var cleanOp = parseWsBlock(t).clean || t;
-  if(hasPlayerAction(cleanOp)){
+  if(hasPlayerAction(cleanOp, {opening:true})){
     try{
       var retryMsgs = msgs.concat([
         {role: "assistant", content: t},
         {role: "user", content: "（刚才的开场替玩家行动/说话/做决定了。请重写：只写环境、他人言行与玩家所处处境；绝不描写玩家动作、表情、心理、决定或台词；不替玩家执行打算或消费；不凭空给玩家物品钱财；仍输出开场正文与 <ws>。）"}
       ]);
-      var t2 = stripSceneMeta(await callChat(scfg, retryMsgs, 0.9));
-      if(t2 && t2.trim() && !hasPlayerAction(parseWsBlock(t2).clean || t2)) return t2.trim();
+      var t2 = stripSceneMeta(await callChat(scfg, retryMsgs, 0.9, opts && opts.onToken));
+      if(t2 && t2.trim() && !hasPlayerAction(parseWsBlock(t2).clean || t2, {opening:true})) return t2.trim();
     }catch(e2){ console.warn('[fusheng]', e2 && e2.message || e2); }
     return offlineOpening(trav);
   }
   return t.trim();
 }
-} catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 回退模板 */}
+} catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 回退模板 */
+  if(opts && opts.throwOnError) throw e;
+  }
 }
 return offlineOpening(trav);
 }
@@ -4624,7 +4642,7 @@ anchorsFor: anchorsFor,
 identityBlock: identityBlock, castBriefs: castBriefs, postInstructions: postInstructions,
 buildMessages: buildMessages, identityOneLiner: identityOneLiner,
 travCard: function(trav){ return soulCard(trav); },
-genOpening: genOpening, offlineOpening: offlineOpening,
+genOpening: genOpening, offlineOpening: offlineOpening, stripSceneMeta: stripSceneMeta,
 sourceFactPack: sourceFactPack, worldPhaseBlock: worldPhaseBlock,
 hasPlayerAction: hasPlayerAction, soulSplitCheck: soulSplitCheck, sanitizePlotlineOpening: sanitizePlotlineOpening,
 /* P1-c 分支接线 */

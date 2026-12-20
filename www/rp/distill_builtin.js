@@ -71,6 +71,8 @@ function _director(pkg){
   if(!secs.length) secs = rawSecs.length ? rawSecs : [{ title: "序幕", summary: "" }];
   var dchars = names.map(function(n){ return { id: "actor-" + n, name: n, aliases: [] }; });
   var stages = [], nodes = [];
+  var preOps = [];
+  try{ preOps = (window.__FS_BUILTIN_DISTILL_OPENINGS__ && window.__FS_BUILTIN_DISTILL_OPENINGS__[pkgId]) || []; }catch(e){}
   secs.forEach(function(s, i){
     var title = String((s && s.title) || ("第 " + (i + 1) + " 幕")).slice(0, 60);
     var summary = String((s && (s.summary || s.description)) || "").slice(0, 1200);
@@ -89,8 +91,11 @@ function _director(pkg){
         dependsOn: j ? [nodeIds[j - 1]] : [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });
     });
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
-    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: nodeIds,
-      opening: { text: openText, date: "", loc: "", progress: title, fromSummary: true } });
+    var pre = preOps && preOps[i];
+    var openObj = (pre && String(pre).trim())
+      ? { text: String(pre).trim(), date: "", loc: "", progress: title, prewritten: true }
+      : { text: openText, date: "", loc: "", progress: title, fromSummary: true };
+    stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: nodeIds, opening: openObj });
   });
   var disp = String(pkg.displayName || pkg.novel || "未命名剧本").slice(0, 80);
   var d = { id: "dd-" + pkgId, title: disp, characters: dchars, names: names, stages: stages, nodes: nodes,

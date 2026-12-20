@@ -2488,7 +2488,7 @@ async function showTraverseChat(cfg){
     try{ const _log2 = document.getElementById("chatlog"); if(_log2) _log2.insertAdjacentHTML("beforeend", `<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在生成开场…</div></div></div>`); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     const rmTravWait = ()=>{ const w = document.getElementById("travOpenWait"); if(w) w.remove(); };
     try{
-      const opening = await RP_TRAVERSE.genOpening(trav, cfg, (c,m,t)=>RP_NET.complete(c,m,t), {
+      const opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
         budget: {maxContext: getRpCfg().maxContext, response: getRpCfg().respTokens,
           preset: getRpCfg().preset, stPreset: resolveStPreset()}
       });
