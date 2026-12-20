@@ -2867,7 +2867,7 @@ function applyPlotBranchReply(replyText, travRef, opts){
   var ex = extractPlotBranchBlock(rawIn);
   if(ex.found && typeof ex.clean === "string") rawIn = ex.clean;
   /* P1-p：空 <plbranch>{"breaks":[]}</plbranch> 同样不能短路兜底（模型每轮都会按契约输出空块）。 */
-  if(!ex.found || (!ex.breaks.length && !(ex.errors && ex.errors.length))){
+  if(!ex.found || (!ex.breaks.length && !(ex.errors && ex.errors.length) && opts && opts.textFallback === true)){
     var noOut = { ok:true, found:false, text:rawIn, breaks:[],
       recorded:0, duplicates:0, errors:[], state:null, branch:null, branchBecameActive:false, auto:"" };
     if(actRes){
