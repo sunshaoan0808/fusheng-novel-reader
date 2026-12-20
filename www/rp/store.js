@@ -328,6 +328,32 @@ function idbSetItem(k, v){
   if(!_lsSet(k, v)) throw new Error("store: persist failed (ls): " + k);
   return Promise.resolve();
 }
+/* 同步文件层写入（仅 >256KB 且有原生同步桥接时可用）：
+ * 供 saveHist 等同步接口在大值路径避开 localStorage 5MB 上限；成功返回 true，
+ * 未处理或失败返回 false 由调用方回退。标记/清理顺序与 fileSetItem 一致（P0-2）。 */
+function setItemSync(key, value){
+  var k = String(key), v = (value == null) ? "" : String(value);
+  if(!fileOK() || v.length <= FILE_MIN_BYTES) return false;
+  var br = null;
+  try{
+    if(typeof Android !== "undefined" && Android &&
+       typeof Android.ndFileWrite === "function") br = Android;
+  }catch(e){ br = null; }
+  if(!br) return false;
+  var r;
+  try{ r = br.ndFileWrite(k, v); }catch(e){ return false; }
+  if(r !== "ok") return false;
+  if(!_markOnce(FILE_PREFIX, k)){
+    try{ if(typeof br.ndFileDelete === "function") br.ndFileDelete(k); }catch(e){}
+    return false;
+  }
+  memSet(k, v);
+  _lsDel(k); _lsDel(IDX_PREFIX + k); _lsDel(COPY_PREFIX + k);
+  if(SUPPORTED()){
+    _tx("readwrite", function(s){ return s.delete(k); }).then(function(){}, function(){});
+  }
+  return true;
+}
 function setItemAsync(key, value){
   var k = String(key), v = String(value);
   function dropOldFile(){
@@ -509,20 +535,26 @@ function syncBig(key, value){
     if(!SUPPORTED()) return;
     if(hist || mv) evictHistToIdb(k, v, hist && k === lastChatKey());
     else idbSetItem(k, v).then(function(){
-      if(_markOnce(COPY_PREFIX, k)) memSet(k, v);
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
     }, function(){});
   }
   if(fileOK() && v.length > FILE_MIN_BYTES){
     fileSetItem(k, v).then(function(){}, fallbackIdb);
     return;
   }
-  memSet(k, v);
   if(hist || mv){
     if(SUPPORTED()) evictHistToIdb(k, v, hist && k === lastChatKey());
+    else memSet(k, v); /* 无 IDB：LS 是主存，同步镜像可更新 */
     return;
   }
   if(SUPPORTED()){
-    idbSetItem(k, v).then(function(){ _lsSet(COPY_PREFIX + k, "1"); }, function(){});
+    idbSetItem(k, v).then(function(){
+      _markOnce(COPY_PREFIX, k);
+      memSet(k, v);
+    }, function(){});
+  } else {
+    memSet(k, v);
   }
 }
 /* 纯 IDB 读取（不回退 localStorage），供 cleanup 验证落盘用 */
@@ -717,6 +749,7 @@ return {
   hasIdbMark: hasIdbMark,
   getItemAsync: getItemAsync,
   setItemAsync: setItemAsync,
+  setItemSync: setItemSync,
   removeItemAsync: removeItemAsync,
   migrate: migrate,
   idbBytes: idbBytes,

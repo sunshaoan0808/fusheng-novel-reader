@@ -267,19 +267,29 @@ const saveHist = (k,h)=>{
       if(add.length){
         const merged = prevArr.concat(add);
         const arcS = JSON.stringify(merged);
-        let arcSaved = false;
+        let arcSaved = false, arcSyncHandled = false;
         try{
-          localStorage.setItem(archiveKey, arcS);
-          arcSaved = true;
-        }catch(e){
-          archivedOk = false;
-          rpToastOnce(isQuotaErr(e) ? "存储空间已满，更早的消息归档失败" : "更早的消息归档失败，旧消息未能保留");
+          if(typeof RP_STORE !== "undefined" && RP_STORE &&
+             typeof RP_STORE.setItemSync === "function" &&
+             typeof RP_STORE.isBigKey === "function" && RP_STORE.isBigKey(archiveKey)){
+            arcSyncHandled = !!RP_STORE.setItemSync(archiveKey, arcS);
+            arcSaved = arcSyncHandled;
+          }
+        }catch(e){ arcSyncHandled = false; arcSaved = false; }
+        if(!arcSaved){
+          try{
+            localStorage.setItem(archiveKey, arcS);
+            arcSaved = true;
+          }catch(e){
+            archivedOk = false;
+            rpToastOnce(isQuotaErr(e) ? "存储空间已满，更早的消息归档失败" : "更早的消息归档失败，旧消息未能保留");
+          }
         }
         if(arcSaved){
           archived = add.length;
           try{ if(typeof RP_STORE !== "undefined" && RP_STORE){
             if(typeof RP_STORE.cacheSet === "function") RP_STORE.cacheSet(archiveKey, arcS);
-            if(typeof RP_STORE.syncBig === "function") RP_STORE.syncBig(archiveKey, arcS);
+            if(!arcSyncHandled && typeof RP_STORE.syncBig === "function") RP_STORE.syncBig(archiveKey, arcS);
           } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }
       }
@@ -292,13 +302,23 @@ const saveHist = (k,h)=>{
   }
   const s = JSON.stringify(keptArr);
   /* P0-3/P0-5: localStorage 写入成功才更新解析缓存/内存镜像，失败不得显示假成功。 */
-  let durableSaved = false, saveErr = null;
+  let durableSaved = false, saveErr = null, syncHandled = false;
   try{
-    localStorage.setItem(k, s);
-    durableSaved = true;
-  }catch(e){
-    saveErr = e;
-    rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
+    if(typeof RP_STORE !== "undefined" && RP_STORE &&
+       typeof RP_STORE.setItemSync === "function" &&
+       typeof RP_STORE.isBigKey === "function" && RP_STORE.isBigKey(k)){
+      syncHandled = !!RP_STORE.setItemSync(k, s);
+      durableSaved = syncHandled;
+    }
+  }catch(e){ syncHandled = false; durableSaved = false; }
+  if(!durableSaved && !syncHandled){
+    try{
+      localStorage.setItem(k, s);
+      durableSaved = true;
+    }catch(e){
+      saveErr = e;
+      rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
+    }
   }
   if(durableSaved){
     try{
@@ -313,16 +333,25 @@ const saveHist = (k,h)=>{
   if(durableSaved){
     try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
-  /* P2: 大键双写 IDB（异步，失败静默回退 localStorage） */
-  try{ if(typeof RP_STORE!=="undefined" && durableSaved){
-    RP_STORE.cacheSet(k, s);
-    if(typeof RP_STORE.hasFileKey==="function" && RP_STORE.hasFileKey(k) &&
-       s.length <= (RP_STORE.FILE_MIN_BYTES || 262144)){
-      RP_STORE.evictFile(k);
-    } else {
+  /* P2/P0-5: 大键异步/文件层落盘。缓存只在确认落盘后才更新；
+   * LS 失败但 IDB 可用时仍尝试异步落盘，由 syncBig 在确认后更新 MEM。 */
+  try{
+    if(typeof RP_STORE !== "undefined" && RP_STORE && durableSaved){
+      if(!syncHandled){
+        if(typeof RP_STORE.cacheSet === "function") RP_STORE.cacheSet(k, s);
+        if(typeof RP_STORE.hasFileKey === "function" && RP_STORE.hasFileKey(k) &&
+           s.length <= (RP_STORE.FILE_MIN_BYTES || 262144)){
+          if(typeof RP_STORE.evictFile === "function") RP_STORE.evictFile(k);
+        } else if(typeof RP_STORE.syncBig === "function"){
+          RP_STORE.syncBig(k, s);
+        }
+      }
+    } else if(typeof RP_STORE !== "undefined" && RP_STORE && !durableSaved &&
+              typeof RP_STORE.SUPPORTED === "function" && RP_STORE.SUPPORTED() &&
+              typeof RP_STORE.syncBig === "function"){
       RP_STORE.syncBig(k, s);
     }
-  } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */
   if(durableSaved) try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
   return {kept: keptArr.length, dropped: dropped, max: MAX_KEEP, ok: durableSaved,

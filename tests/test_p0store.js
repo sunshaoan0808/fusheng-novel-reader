@@ -166,6 +166,18 @@ function mkSaveEnv(opts){
   return {E: code => vm.runInContext(code, ctx), store, MEM, arcWrites, toasts, writes, ctx};
 }
 
+function loadSaveWithStore(extra, lsOpts){
+  const env = loadStore(extra, lsOpts);
+  const ctx = env.ctx;
+  ctx.__toastOnceAt = {};
+  ctx.__toasts = [];
+  ctx.rpToastOnce = m => { ctx.__toasts.push(String(m)); };
+  ctx.rpToast = ctx.rpToastOnce;
+  ctx.isQuotaErr = e => !!e && e.name === "QuotaExceededError";
+  vm.runInContext(SAVE_SRC, ctx);
+  return {ls: env.ls, E: env.E, ctx};
+}
+
 const mkMsgs = n => Array.from({length:n}, (_, i) => ({
   mid: "m" + (i + 1), role: (i % 2) ? "assistant" : "user", content: "m" + (i + 1), ts: 1700000000000 + i + 1
 }));
@@ -272,6 +284,51 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   t("4b 坏归档拒绝覆盖", env.store[ARC] === "{bad json");
   t("4b 坏归档 archivedOk=false", r.archivedOk === false);
   t("4b 坏归档时保留主历史旧消息", main.length === 200 && main[0].content === "m1");
+}
+
+/* 5) 大键不先写满 LS；缓存只在确认落盘后更新 */
+{
+  const fake = makeFakeIDB({abortCommit: true});
+  const {ls, E} = loadStore({indexedDB: fake}, {
+    failSet: k => k === "nd_chat_nocache"
+  });
+  E('RP_STORE.syncBig("nd_chat_nocache", "new-big-value")');
+  await tick(); await tick();
+  t("5a 持久化失败时 syncBig 不得更新 MEM 假成功", E('RP_STORE.cacheGet("nd_chat_nocache")') === null);
+}
+{
+  const bridge = makeBridge(2*1024*1024*1024);
+  let lsValueWrites = 0;
+  const {ls, E, ctx} = loadSaveWithStore({Android: bridge, __withFile: true}, {
+    failSet: (k, v) => {
+      if(k === "nd_chat_r1_big") { lsValueWrites++; throw new Error("quota"); }
+      return false;
+    }
+  });
+  const K = "nd_chat_r1_big";
+  const h = Array.from({length: 10}, (_, i) => ({mid:"b"+i, role:"user",
+    content:"B".repeat(40000) + i, ts: 1700000000000 + i}));
+  E(`__r = saveHist(${JSON.stringify(K)}, ${JSON.stringify(h)})`);
+  const r = E("__r");
+  t("5b 大历史走文件层时跳过写满 LS", lsValueWrites === 0);
+  t("5b 大历史文件层写成功且报告 durableSaved", r.durableSaved === true && r.ok === true);
+  t("5b 大历史可从文件层读回", (await E(`RP_STORE.getItemAsync(${JSON.stringify(K)})`)).length >= 400000);
+  t("5b 大历史 MEM 同步可读", E(`RP_STORE.cacheGet(${JSON.stringify(K)})`).length >= 400000);
+  t("5b 大历史 LS 无副本", ls.getItem(K) === null);
+}
+{
+  const bridge = makeBridge(2*1024*1024*1024);
+  const {ls, E} = loadSaveWithStore({Android: bridge, __withFile: true}, {
+    failSet: k => k.indexOf("nd_fileidx_") === 0
+  });
+  const K = "nd_chat_r1_bigmark";
+  const h = Array.from({length: 10}, (_, i) => ({mid:"bm"+i, role:"user",
+    content:"M".repeat(40000) + i, ts: 1700000000000 + i}));
+  E(`__r = saveHist(${JSON.stringify(K)}, ${JSON.stringify(h)})`);
+  const r = E("__r");
+  await tick(); await tick();
+  t("5c 同步文件标记写失败回退 LS 且不假成功", r.durableSaved === true
+    && ls.getItem(K) != null && bridge._files[K] === undefined);
 }
 
 console.log(`p0store: pass=${pass} fail=${fail}`);
