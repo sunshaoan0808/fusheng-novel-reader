@@ -217,30 +217,11 @@ function rpToastOnce(msg){
  * 归档失败要 toast 且返回值 archivedOk=false，绝不假装归档成功。 */
 const saveHist = (k,h)=>{
   const MAX_KEEP = 80;
-  const dropped = Math.max(0, h.length - MAX_KEEP);
-  const kept = h.length - dropped;
-  const keptArr = dropped ? h.slice(-MAX_KEEP) : h;
-  const s = JSON.stringify(keptArr);
-  /* v37 性能: 同步刷新解析缓存，保证下一次 getHist 直接命中，不再重新 parse。
-   * 挂函数对象以兼容测试的按段抽取执行。 */
-  try{
-    if(typeof getHist === "function"){
-      getHist.__cache = {raw: s, data: keptArr};
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  /* P0-3: localStorage 写入失败（配额满）必须让用户知道，不能静默，更不能抛到上层打断流程。
-   * P0-10: 同时返回 durableSaved，主动消息只有确认落盘后才 ack 提醒账本。 */
-  let durableSaved = false, saveErr = null;
-  try{
-    localStorage.setItem(k, s);
-    durableSaved = true;
-  }catch(e){
-    saveErr = e;
-    rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
-  }
-  /* PF-5a: 超上限的旧消息追加归档到 nd_chatarc_<k>（只追加不重排）。
-   * 自包含：哈希/去重键均内联，读现有归档用 RP_STORE.getSync 兜底 localStorage；
-   * 写归档先落 localStorage，再 cacheSet/syncBig 同步内存镜像与 IDB/文件层。 */
+  const total = h.length;
+  const over = Math.max(0, total - MAX_KEEP);
+  let keptArr = over ? h.slice(-MAX_KEEP) : h;
+  let dropped = over;
+  /* P0-4: 先归档，归档确认成功后才允许截断主历史；归档失败/坏档时保留全量历史。 */
   let archived = 0, archivedOk = true, archiveKey = "nd_chatarc_" + k;
   if(dropped){
     const hash80 = (t)=>{
@@ -249,7 +230,6 @@ const saveHist = (k,h)=>{
       for(let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0;
       return (x >>> 0).toString(36);
     };
-    /* 去重口径：优先 mid（老消息由 getHist 补 mid，id 同理），无 mid 用 ts+role+content 前 80 字 */
     const akey = (m)=>{
       if(!m || typeof m !== "object") return "raw:" + hash80(m);
       const mid = m.mid || m.id;
@@ -263,46 +243,78 @@ const saveHist = (k,h)=>{
     catch(e){ prev = null; }
     if(prev == null){ try{ prev = localStorage.getItem(archiveKey); }catch(e){ prev = null; } }
     let prevArr = [];
-    if(prev){
-      try{ const p = JSON.parse(prev); if(Array.isArray(p)) prevArr = p; }
-      catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    }
-    const seen = {};
-    for(const m of prevArr) seen[akey(m)] = 1;
-    const add = [];
-    for(const m of h.slice(0, dropped)){
-      const a = akey(m);
-      if(seen[a]) continue;
-      seen[a] = 1;
-      add.push(m);
-    }
-    if(add.length){
-      const merged = prevArr.concat(add);
-      const arcS = JSON.stringify(merged);
+    if(prev != null){
       try{
-        localStorage.setItem(archiveKey, arcS);
-        archived = add.length;
+        const p = JSON.parse(prev);
+        if(Array.isArray(p)) prevArr = p;
+        else archivedOk = false;
       }catch(e){
         archivedOk = false;
-        rpToastOnce(isQuotaErr(e) ? "存储空间已满，更早的消息归档失败" : "更早的消息归档失败，旧消息未能保留");
+        console.warn('[fusheng]', e && e.message || e);
       }
-      if(archivedOk){
-        try{ if(typeof RP_STORE !== "undefined" && RP_STORE){
-          if(typeof RP_STORE.cacheSet === "function") RP_STORE.cacheSet(archiveKey, arcS);
-          if(typeof RP_STORE.syncBig === "function") RP_STORE.syncBig(archiveKey, arcS);
-        } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      if(!archivedOk) rpToastOnce("更早的消息归档损坏，已保留原历史未截断");
+    }
+    if(archivedOk){
+      const seen = {};
+      for(const m of prevArr) seen[akey(m)] = 1;
+      const add = [];
+      for(const m of h.slice(0, dropped)){
+        const a = akey(m);
+        if(seen[a]) continue;
+        seen[a] = 1;
+        add.push(m);
+      }
+      if(add.length){
+        const merged = prevArr.concat(add);
+        const arcS = JSON.stringify(merged);
+        let arcSaved = false;
+        try{
+          localStorage.setItem(archiveKey, arcS);
+          arcSaved = true;
+        }catch(e){
+          archivedOk = false;
+          rpToastOnce(isQuotaErr(e) ? "存储空间已满，更早的消息归档失败" : "更早的消息归档失败，旧消息未能保留");
+        }
+        if(arcSaved){
+          archived = add.length;
+          try{ if(typeof RP_STORE !== "undefined" && RP_STORE){
+            if(typeof RP_STORE.cacheSet === "function") RP_STORE.cacheSet(archiveKey, arcS);
+            if(typeof RP_STORE.syncBig === "function") RP_STORE.syncBig(archiveKey, arcS);
+          } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        }
       }
     }
+    if(!archivedOk){
+      /* 归档没成功：不截断主历史，旧消息留在原地 */
+      keptArr = h;
+      dropped = 0;
+    }
   }
-  /* P1-10/PF-5a: 固定文案 + rpToastOnce 节流，长聊天不刷屏；归档失败已在上方单独播报，
-     此处只在归档成功时提示"已归档"。导入场景的精确条数由导入方自己播报（见 doStChatImport）。 */
-  if(dropped && archivedOk) rpToastOnce(`聊天记录最多保留 ${MAX_KEEP} 条，更早的消息已归档`);
+  const s = JSON.stringify(keptArr);
+  /* P0-3/P0-5: localStorage 写入成功才更新解析缓存/内存镜像，失败不得显示假成功。 */
+  let durableSaved = false, saveErr = null;
+  try{
+    localStorage.setItem(k, s);
+    durableSaved = true;
+  }catch(e){
+    saveErr = e;
+    rpToastOnce(isQuotaErr(e) ? "存储空间已满，聊天记录可能无法保存" : "聊天记录保存失败");
+  }
+  if(durableSaved){
+    try{
+      if(typeof getHist === "function"){
+        getHist.__cache = {raw: s, data: keptArr};
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  /* P1-10/PF-5a: 固定文案 + rpToastOnce 节流，长聊天不刷屏；归档失败已在上方单独播报 */
+  if(over && archivedOk) rpToastOnce(`聊天记录最多保留 ${MAX_KEEP} 条，更早的消息已归档`);
   /* v37: 维护"最近聊天"轻量索引，避免 onResume 全量扫描解析所有聊天历史 */
-  try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(durableSaved){
+    try{ if(typeof lastChatIndexUpdate === "function") lastChatIndexUpdate(k, keptArr, s); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   /* P2: 大键双写 IDB（异步，失败静默回退 localStorage） */
-  /* v36: 值缩小到文件层阈值下但旧文件还在时，必须把旧文件+标记清掉，
-     否则下次冷启动 warmCache 会把旧大文件"复活"，盖掉 localStorage 里的新值。 */
-  try{ if(typeof RP_STORE!=="undefined"){
+  try{ if(typeof RP_STORE!=="undefined" && durableSaved){
     RP_STORE.cacheSet(k, s);
     if(typeof RP_STORE.hasFileKey==="function" && RP_STORE.hasFileKey(k) &&
        s.length <= (RP_STORE.FILE_MIN_BYTES || 262144)){
@@ -312,12 +324,11 @@ const saveHist = (k,h)=>{
     }
   } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* B5: 聊天有写入 = 数据变脏（自动备份的 dirty 闸门用；无 B5 模块时什么都别做） */
-  try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
-  return {kept: kept, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
+  if(durableSaved) try{ if(typeof RP_BACKUP_AUTO !== "undefined" && RP_BACKUP_AUTO && RP_BACKUP_AUTO.markDirty) RP_BACKUP_AUTO.markDirty("chat"); }catch(e){ }
+  return {kept: keptArr.length, dropped: dropped, max: MAX_KEEP, ok: durableSaved,
     durableSaved: durableSaved, error: saveErr ? String(saveErr && saveErr.message || saveErr) : "",
     archived: archived, archivedOk: archivedOk, archiveKey: archiveKey};
 };
-
 let CHAT = {mode:"single", runId:null, name:null, members:[], forcedSpeaker:null};
 /* P1 修复(2026-10-14): 成员名下划线双写转义, 避免 ['a_b','c'] 与 ['a','b_c'] 拼出同 key。
  * 无下划线的名字转义后不变, 老 key 保持兼容。 */

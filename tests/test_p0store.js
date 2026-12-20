@@ -248,6 +248,32 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   t("3b 读回新值而非被旧文件遮住", got === newV);
 }
 
+/* 4) saveHist 归档先于截断；归档失败/坏档不得丢旧消息 */
+{
+  const K = "nd_chat_r1_归档", ARC = "nd_chatarc_" + K;
+  const env = mkSaveEnv({failSet: k => k === ARC});
+  const h = mkMsgs(200);
+  env.E(`__r = saveHist(${JSON.stringify(K)}, ${JSON.stringify(h)})`);
+  const r = env.E("__r");
+  const main = JSON.parse(env.store[K] || "[]");
+  t("4a 归档写失败 archivedOk=false", r.archivedOk === false && r.archived === 0);
+  t("4a 归档失败时主历史保留全部旧消息", main.length === 200 && main[0].content === "m1");
+  t("4a 归档失败不写坏归档键", !(ARC in env.store));
+  t("4a 归档失败有可见 toast", env.toasts.some(x => x.indexOf("归档失败") >= 0));
+}
+{
+  const K = "nd_chat_r1_坏档", ARC = "nd_chatarc_" + K;
+  const env = mkSaveEnv();
+  env.store[ARC] = "{bad json";
+  const h = mkMsgs(200);
+  env.E(`__r = saveHist(${JSON.stringify(K)}, ${JSON.stringify(h)})`);
+  const r = env.E("__r");
+  const main = JSON.parse(env.store[K] || "[]");
+  t("4b 坏归档拒绝覆盖", env.store[ARC] === "{bad json");
+  t("4b 坏归档 archivedOk=false", r.archivedOk === false);
+  t("4b 坏归档时保留主历史旧消息", main.length === 200 && main[0].content === "m1");
+}
+
 console.log(`p0store: pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
