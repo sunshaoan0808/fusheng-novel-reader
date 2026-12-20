@@ -67,10 +67,18 @@ function digestHTML(d){
 /* NPC 主动消息 + 离线摘要（三期）：单聊打开时触发，全部门控在 RP_AMBIENT。
  * 生成走 RP_HB 心跳（need=false 即不打扰）；摘要是确定性日程速览、不耗 LLM。 */
 window.ambientOnOpen = async function(){
+  let __hbLockMap = null, __hbLockKey = "";
   try{
     if(typeof RP_AMBIENT === "undefined" || !RP_AMBIENT.enabled()) return;
     if(CHAT.mode === "traverse" || CHAT.mode === "group" || !CHAT.name) return;
+    /* P0-13: 心跳与在飞流互斥；并发进聊双调只跑一轮（单飞锁挂在 window，跨调用共享） */
+    if((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))) return;
     const k = chatHistKey();
+    const __hbRoot = (typeof window !== "undefined") ? window : {};
+    __hbLockMap = __hbRoot.__hbInFlight || (__hbRoot.__hbInFlight = {});
+    if(__hbLockMap[k]) return;
+    __hbLockMap[k] = 1; __hbLockKey = k;
     const now = Date.now();
     const absence = RP_AMBIENT.openAbsence(k, now);
     const charKey = CHAT.runId + "|" + CHAT.name;
@@ -118,6 +126,10 @@ window.ambientOnOpen = async function(){
     const r = await RP_HB.runCheck({ charName: CHAT.name, roleName: CHAT.name, hist: getHist(k) || [],
       model: model, dice: true, material: mat, sceneText: mat.scene,
       complete: (c2, ms, t)=> RP_NET.complete(Object.assign({}, cfg, { model: (c2 && c2.model) || model }), ms, t) });
+    /* P0-13: 等待 LLM 期间若进入流式或切走会话，迟到心跳不得写入当前/旧历史（防覆盖丢消息） */
+    if((typeof STREAMING !== "undefined" && STREAMING)
+      || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))
+      || chatHistKey() !== k) return;
     if(!r || !r.ok || !r.need || !r.message){ RP_AMBIENT.markSkipped(charKey, Date.now()); return; }
     const rid = String(r.reminderId || "");
     const h = getHist(k) || [];
@@ -152,6 +164,9 @@ window.ambientOnOpen = async function(){
     RP_AMBIENT.markSent(charKey, Date.now());
     if(chatHistKey() === k) renderChat(true);
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  finally{
+    if(__hbLockMap && __hbLockKey){ try{ delete __hbLockMap[__hbLockKey]; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+  }
 };
 /* 转场分隔消息（进场时垫在开场白之前）：仅第 2 幕起，带上一幕前情提要 */
 function plotlineDivMsg(trav){
@@ -210,6 +225,12 @@ const activePlotOutline = ()=>{
 let pickLock = false;
 window.pickOption = async (idx, oi)=>{
   if(pickLock) return;
+  /* P0-13: 流式中点选项不得开启第二轮发送 */
+  if((typeof STREAMING !== "undefined" && STREAMING)
+    || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))){
+    rpToast("正在生成中，等这条回复完成再选");
+    return;
+  }
   const h = getHistSafe(chatHistKey());
   const m = h[idx]; if(!m || m.role!=="assistant") return;
   const oc = (typeof parseAnyOptCard === "function") ? parseAnyOptCard(m.content) : parseOptCard(m.content);
@@ -299,8 +320,12 @@ STREAM_SPEAKER = rname;
 if(CHAT.mode === "traverse") STREAM_SPEAKER = "世界";
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
+const __repoch0 = (typeof __histEpoch === "number") ? __histEpoch : 0;
 const __rsig = streamSignal();
 __liveGen = __rsig.__gen; __liveKey = k;
+const __regenAlive = ()=> (typeof __streamRoundAlive === "function")
+  ? __streamRoundAlive(__rsig.__gen, k, __repoch0)
+  : (typeof __curGen === "undefined" || __curGen === __rsig.__gen);
 try{
 let r;
 if(CHAT.mode === "traverse"){
@@ -346,6 +371,8 @@ signal: __rsig,
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 });
 }
+/* P0-13: 等待重生期间被读档/回溯/清空/切会话作废则丢弃迟到结果 */
+if(!__regenAlive()) return false;
 saveHist(k, r.history);
 /* 场景自动配图：重生落定后也走自动配图（不重复计轮） */
 try{
@@ -362,9 +389,11 @@ return true;
 rpToast("重新生成失败：" + (e && e.message ? e.message : e));
 return false;
 }finally{
-STREAM_SPEAKER = null;
-setStreaming(false);
-renderChat();
+if(typeof __curGen === "undefined" || __curGen === __rsig.__gen){
+  STREAM_SPEAKER = null;
+  setStreaming(false);
+  if(typeof chatHistKey === "undefined" || chatHistKey() === k) renderChat();
+}
 }
 };;
 /* 指定位置重生：对任意一条 AI 消息重试。做法是截掉该条及之后的历史，
@@ -386,6 +415,8 @@ if(uidx < 0){ rpToast("找不到对应的用户消息"); return; }
 const after = h.length - 1 - idx;
 if(after > 0){
 if(!(await uiConfirm("重生这条回复？", `会删掉它后面的 ${after} 条消息。`, "重生"))) return;
+/* P0-13: 确认等待期间可能已有流启动/切会话，TOCTOU 复查，不能截断在飞会话 */
+if(STREAMING || document.getElementById("live") || chatHistKey() !== k){ rpToast("正在生成中，等这条回复完成再重生"); return; }
 }
 const userText = h[uidx].content;
 /* U2: 非末尾重生先留内存快照；请求失败时撤销截断，不把 ghost 当作新剧情。 */
@@ -418,6 +449,8 @@ if(uidx < 0){ rpToast("找不到要重发的那句话"); return; }
 const after = h.length - 1 - idx;
 if(after > 0){
 if(!(await uiConfirm("重试这条？", `会删掉这条提示后面的 ${after} 条消息。`, "重试"))) return;
+/* P0-13: 确认等待后复查流式/会话，防 TOCTOU 截断在飞会话 */
+if(STREAMING || document.getElementById("live") || chatHistKey() !== k){ rpToast("正在生成中，等这条完成再重试"); return; }
 }
 const um = h[uidx];
 /* U2 残留（P1-5）: 截断前留内存快照；重发失败（返回 false / 抛错）恢复原历史，不丢剧情。 */
@@ -446,6 +479,25 @@ const __genAborters = {};
 let STREAMING = false;
 /* streamToken 校验用：在飞轮次的代数 + 会话键。切会话/新轮次后旧 token 直接丢弃，防串台。 */
 let __liveGen = 0, __liveKey = "";
+/* P0-13: 历史代次。读档/回溯/清空/导入/开新聊等破坏性操作推进它并作废在飞轮次，
+ * 旧轮回调/收尾见到代次或轮次不匹配就丢弃，不能再用旧快照覆盖新历史。 */
+let __histEpoch = 0;
+function __streamRoundAlive(gen, key, epoch){
+  try{
+    if(typeof __curGen !== "undefined" && gen !== __curGen) return false;
+    if(epoch !== __histEpoch) return false;
+    if(key && typeof chatHistKey === "function" && chatHistKey() !== key) return false;
+    return true;
+  }catch(e){ return false; }
+}
+/* 破坏性会话操作（读档/回溯/清空/导入/开新聊）前调用：中止在飞请求并让其迟到结果全部失效。 */
+function cancelInFlightForMutation(){
+  try{ __abortGen(__curGen); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __histEpoch++;
+  __curGen = ++__genSeq;
+  try{ if(typeof STREAMING !== "undefined" && STREAMING && typeof setStreaming === "function") setStreaming(false); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ STREAM_SPEAKER = null; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function streamSignal(){
   const id = ++__genSeq; __curGen = id;
   /* F4(2026-12-16): 同一时刻只有一轮在飞(各入口 STREAMING/互斥锁把关), 开新轮前
@@ -742,6 +794,9 @@ window.togglePushStory = async (ev)=>{
 /* 推剧情新实现：不删历史、不重生。追加一条推进触发，AI 基于全部剧情生成新的发展。
    触发消息渲染为居中注记（pushNote），不污染对话气泡。 */
 async function pushStoryAdvance(chatId, mode){
+  /* P0-13: 在飞流中不再叠加调用，避免两轮互相覆盖 */
+  if((typeof STREAMING !== "undefined" && STREAMING)
+    || (typeof document !== "undefined" && document.getElementById && document.getElementById("live"))) return;
   if(typeof AGENT_PUSHSTORY !== "undefined") AGENT_PUSHSTORY.arm(chatId, mode);
   CHAT.pushStory = true;
   var b = document.getElementById("pushbtn"); if(b) b.classList.add("on");
@@ -1065,8 +1120,10 @@ const meta = window.__chatSendMeta || {};
 window.__chatSendMeta = null;
 text = String(text||"").trim();
 if(!text) return false;
-/* 群聊主持首版：同一在飞操作不接受第二次提交，避免一次输入并发记两次。 */
-if(STREAMING && CHAT.mode === "group" && CHAT.hostEnabled !== false) return false;
+/* P0-13: 通用发送入口防重锁（单聊/群聊/穿越一致）：同一时刻只允许一轮在飞，
+ * 流式中再点选项/推剧情/自动接话/连点发送都不能开第二轮，避免互相覆盖与旧轮失联。 */
+if(STREAMING || document.getElementById("live")
+  || (typeof REWRITING !== "undefined" && REWRITING)) return false;
 /* v13：群聊处于复盘线程时，先按复盘回答处理；线程不存在就照常走群聊管线。 */
 if(CHAT.mode === "group" && typeof ND_STUDY !== "undefined" && typeof ND_STUDY.reviewThreadForGroup === "function"){
   let __reviewThread = null;
@@ -1091,8 +1148,13 @@ try{ if(CHAT.mode === "single" && typeof captureStateSnapshot === "function") ca
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
 setStreaming(true);
 /* P0-4: 本轮独立 signal + 登记在飞代数/会话键 */
+const __epoch0 = (typeof __histEpoch === "number") ? __histEpoch : 0;
 const __sig = streamSignal();
-__liveGen = __sig.__gen; __liveKey = k;
+const __ownGen = __sig.__gen;
+__liveGen = __ownGen; __liveKey = k;
+const __roundAlive = ()=> (typeof __streamRoundAlive === "function")
+  ? __streamRoundAlive(__ownGen, k, __epoch0)
+  : (typeof __curGen === "undefined" || __curGen === __ownGen);
 const t = $("#typing"); if(t) t.remove();
 const isGroup = CHAT.mode==="group";
 const isTrav = CHAT.mode==="traverse";
@@ -1193,12 +1255,12 @@ chapterIdx: getChapterIdx(), /* 章节进度：角色知识截止 */
 userMtype: CHAT.narrMode ? "narr" : (CHAT.asSpeaker ? "npc" : "player"),
 userSpeaker: CHAT.asSpeaker || null,
 pov: CHAT.pov || "player", person: CHAT.person || "second",
-onUserMsg: ()=>{ renderChat(true, {realtime:true}); },
+onUserMsg: ()=>{ if(__roundAlive()) renderChat(true, {realtime:true}); },
 budget: {maxContext: rcfg.maxContext, response: rcfg.respTokens, preset: rcfg.preset, stPreset: resolveStPreset()},
 signal: __sig, onToken: streamToken,
-onSpeaker: (sp)=>{ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ },
-onSpeakerDone: ()=>{ saveHist(k, h); const live = document.getElementById("live"); renderChat(false, {realtime:true, streamedMid:live && h.length ? h[h.length-1].mid : null}); },
-onPush: ()=>{ saveHist(k, h); },
+onSpeaker: (sp)=>{ if(__roundAlive()){ STREAM_SPEAKER = sp; showPenWait(); /* v42-10: 群聊下一位提笔 */ } },
+onSpeakerDone: ()=>{ if(!__roundAlive()) return; saveHist(k, h); const live = document.getElementById("live"); renderChat(false, {realtime:true, streamedMid:live && h.length ? h[h.length-1].mid : null}); },
+onPush: ()=>{ if(__roundAlive()) saveHist(k, h); },
 onSystem: (preview, stats)=>{ LAST_SYSTEM = preview + "\n\n【预算】" + JSON.stringify(stats); LAST_STATS = stats; recordLastPrompt(stats); },
 /* PPA 二遍对齐: 档位/模型经由 opts.ppa 透传; onAligning 在气泡上提示"对齐中…" */
 ppa: {mode: rcfg.ppaMode||"key", model: (rcfg.ppaModel||"").trim(), summaryModel: rcfg.summaryModel||""},
@@ -1311,6 +1373,8 @@ const r = isGroupHost
   autoContinue: !!__travAutoNext,
   extraPrompt: [travExtraPrompt(CHAT.travId, text, __travAutoNext), diceInstrFor(text), __slopNote, __vNote, __bNote, __seekNote, __bqQuest, __ngBlock].filter(Boolean).join("\n")})
 : await RP.send(CHAT.runId, CHAT.name, text, sendOpts);
+/* P0-13: 发送等待期间被读档/回溯/清空/导入/切会话作废的旧轮，丢弃迟到结果，不碰新历史 */
+if(!__roundAlive()) return false;
 /* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
 if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
@@ -1603,6 +1667,8 @@ if(r.history[li] && r.history[li].role==="assistant"){ try{ if(window.autoTtsMsg
 }
 return !__requestFailed;
 }catch(e){
+/* P0-13: 已作废的旧轮即使抛错也不得再往新历史写 ghost */
+if(typeof __roundAlive === "function" && !__roundAlive()) return false;
 /* P0-3: 读失败时只提示、不写回 */
 let hh = null;
 try{ hh = getHist(k); }catch(e2){ rpToast("聊天记录读取失败"); }
@@ -1610,10 +1676,12 @@ if(hh && !isGroupHost){ hh.push({role:"assistant", speaker: (speakers[0]||null),
 else{ rpToast("发送失败："+e.message); }
 return false;
 }finally{
-/* P0-3: 收尾必须执行——setStreaming(false) 进 finally，任何异常都不能让输入框永久锁死 */
-STREAM_SPEAKER = null;
-setStreaming(false);
-renderChat(false, {realtime:true});
+/* P0-3/P0-13: 只清理自己这轮的锁与渲染；已被新轮/破坏性操作接管的旧轮不得释放新锁 */
+if(typeof __curGen === "undefined" || __curGen === __ownGen){
+  STREAM_SPEAKER = null;
+  setStreaming(false);
+  if(typeof chatHistKey === "undefined" || chatHistKey() === k) renderChat(false, {realtime:true});
+}
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */
