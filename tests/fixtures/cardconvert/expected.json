@@ -217,7 +217,7 @@
         "status": "manual",
         "path": "data.character_book.entries.gate.extensions.author_only",
         "source": "card",
-        "reason": "未知世界书扩展：保留原始值，不执行",
+        "reason": "未知世界书扩展：仅保留摘要指纹，不执行",
         "rule": "unknown_worldbook_extension",
         "value": {
           "hash": "4db211e5",
