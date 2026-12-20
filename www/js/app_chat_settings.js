@@ -1250,14 +1250,136 @@ function promptDiagReason(map, code){
 const c = String(code == null ? "" : code);
 return (map && map[c] ? map[c] + " " : "") + "<code>" + esc(c || "—") + "</code>";
 }
-function promptDiagOverview(){ return ""; }
-function promptDiagSegments(){ return ""; }
-function promptDiagWorldbook(){ return ""; }
-function promptDiagMemory(){ return ""; }
-window.promptDiag = ()=>{
+function promptDiagEmpty(msg){
+return `<div class="card"><div class="empty">${esc(msg)}</div></div>`;
+}
+function promptDiagOverview(asm, s, lp){
+const segs = (asm && Array.isArray(asm.segments)) ? asm.segments : [];
+const wbRows = (asm && Array.isArray(asm.worldbookDiagnostics)) ? asm.worldbookDiagnostics : [];
+const memRows = (asm && Array.isArray(asm.memoryRows)) ? asm.memoryRows : [];
+const b = (asm && asm.budget) || {};
+const t = (asm && asm.totals) || {};
+const maxCtx = b.maxCtx != null ? b.maxCtx : (s.maxCtx != null ? s.maxCtx : "—");
+const response = b.response != null ? b.response : "—";
+const priming = b.priming != null ? b.priming : "—";
+const avail = b.avail != null ? b.avail : (s.avail != null ? s.avail : "—");
+const sysTok = b.sysTokens != null ? b.sysTokens : s.sysTokens;
+const histTok = b.histTokens != null ? b.histTokens : s.histTokens;
+const hKeep = (asm && Array.isArray(asm.historyKeep)) ? asm.historyKeep : [];
+const hDrop = (asm && Array.isArray(asm.historyDrop)) ? asm.historyDrop : [];
+const segRows = asm ? segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} <span class="meta">${esc(sg.sourcePath || "")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`;
+}).join("") : "";
+const dropRows = hDrop.map(h=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")}</span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`
+).join("");
+const nav = `<div class="btnrow">`
++ `<button class="btn ghost" onclick="promptDiag('segments')">逐条正文（${segs.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('worldbook')">世界书诊断（${wbRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('memory')">记忆诊断（${memRows.length}）</button>`
++ `<button class="btn ghost" onclick="promptDiag('history')">历史裁剪（${hDrop.length}）</button></div>`;
+if(!asm){
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 可用预算 ${esc(avail)} tokens</div>`
++ `<div class="empty">本轮暂无请求装配快照（发送一条消息后重试）</div>${nav}</div>`;
+}
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">本轮请求装配 · 总览</div>`
++ `<div class="meta">输入上限 ${esc(maxCtx)} · 输出预留 ${esc(response)} · 引导预留 ${esc(priming)} · 可用预算 ${esc(avail)} tokens</div>`
++ `<div class="storow"><span>系统段合计</span><span>${esc(sysTok)} tok</span></div>`
++ `<div class="storow"><span>聊天历史</span><span>${esc(histTok)} tok · 保留 ${hKeep.length} 条 · 裁剪 ${hDrop.length} 条</span></div>`
++ `<div class="storow"><span>出站消息</span><span>${esc(t.messageCount != null ? t.messageCount : "—")} 条 · ${esc(t.messagesTokens != null ? t.messagesTokens : "—")} tok</span></div>`
++ `<div class="storow"><span>预设 / ST 预设</span><span>${esc((asm.preset || s.preset || "—"))}${asm.stPreset ? " / " + esc(asm.stPreset) : ""}</span></div>`
++ nav
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">各段 token / 裁剪</div>`
++ (segRows || `<div class="empty">本轮无分段装配数据</div>`)
++ `<div class="name" style="font-size:calc(12px * var(--fs));margin-top:8px">历史裁剪</div>`
++ (hDrop.length ? dropRows : `<div class="empty">本轮无历史裁剪</div>`)
++ `</div>`;
+}
+function promptDiagSegments(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const segs = Array.isArray(asm.segments) ? asm.segments : [];
+if(!segs.length) return promptDiagEmpty("本轮无分段装配数据");
+const rows = segs.map(sg=>{
+const inc = sg && sg.included !== false;
+const reason = (sg && sg.reason) ? ` · 原因码 ${promptDiagReason(DIAG_SEG_REASONS, sg.reason)}` : "";
+return `<div class="card"><div class="storow"><span>${esc(DIAG_SEG_LABELS[sg.kind] || sg.kind || "?")} · 来源 <span class="meta">${esc(sg.sourcePath || "（无来源路径）")}</span></span>`
++ `<span>${Number(sg.tokens) || 0} tok · ${inc ? "已注入" : "已裁剪"}${reason}</span></div>`
++ `<pre style="white-space:pre-wrap;font-size:calc(12px * var(--fs));background:var(--card2);color:var(--ink-dim);border:1px solid var(--line);border-radius:8px;padding:8px;margin:6px 0 0">${esc(sg.text == null ? "" : sg.text)}</pre></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">逐条原始正文与来源路径</div>`
++ `<div class="meta">共 ${segs.length} 段 · 已注入 ${segs.filter(x=>x.included !== false).length} 段 · 已裁剪 ${segs.filter(x=>x.included === false).length} 段</div></div>`
++ rows;
+}
+function promptDiagWorldbook(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.worldbookDiagnostics) ? asm.worldbookDiagnostics : [];
+if(!rows.length) return promptDiagEmpty("本轮无世界书诊断数据（未配置世界书或没有条目）");
+const items = rows.map(d=>{
+const hits = Array.isArray(d.hits) && d.hits.length ? d.hits : []
+.concat(Array.isArray(d.primaryHits) ? d.primaryHits : []);
+const detail = d.reasonDetail ? `（${esc(d.reasonDetail)}）` : "";
+const label = d.name || d.title || d.id || "条目";
+return `<div class="storow"><span>${esc(label)} <span class="meta">来源 ${esc(d.sourcePath || ("lorebook#" + (d.id != null ? d.id : "?")))}</span></span>`
++ `<span>${promptDiagReason(DIAG_WB_REASONS, d.reason)}${detail} · ${d.selected ? "入选" : "未入选"} · ${Number(d.tokens) || 0} tok</span></div>`
++ (hits.length ? `<div class="kv">命中词：${esc([...new Set(hits)].join("、"))}</div>` : "");
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">世界书诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条</div>`
++ items + `</div>`;
+}
+function promptDiagMemory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const rows = Array.isArray(asm.memoryRows) ? asm.memoryRows : [];
+if(!rows.length) return promptDiagEmpty("本轮无记忆诊断数据（本轮未注入记忆）");
+const items = rows.map(r=>{
+const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(r.sourcePath || "（无来源路径）")}</span></span>`
++ `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
++ `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
+}).join("");
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">记忆诊断表</div>`
++ `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条 · 淘汰 ${rows.filter(x=>!x.selected).length} 条</div></div>`
++ items;
+}
+function promptDiagHistory(asm){
+if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
+const keep = Array.isArray(asm.historyKeep) ? asm.historyKeep : [];
+const drop = Array.isArray(asm.historyDrop) ? asm.historyDrop : [];
+if(!keep.length && !drop.length) return promptDiagEmpty("本轮无历史装配数据（没有聊天历史）");
+const row = (h, kept)=>
+`<div class="storow"><span>history#${esc(h.index)} · ${esc(h.role || "")} <span class="meta">${esc(kept ? "已保留" : "已裁剪")}</span></span>`
++ `<span>${Number(h.tokens) || 0} tok · ${promptDiagReason(DIAG_HIST_REASONS, h.reason)}${h.pairProtected ? " · 成对保护" : ""}</span></div>`;
+return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">历史裁剪</div>`
++ `<div class="meta">保留 ${keep.length} 条 · 裁剪 ${drop.length} 条</div>`
++ keep.map(h=>row(h, true)).join("")
++ drop.map(h=>row(h, false)).join("")
++ `</div>`;
+}
+window.promptDiag = (sub)=>{
 const lp = window.__LAST_PROMPT__;
 if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能诊断。"); return; }
 const s = lp.stats;
+const asm = promptDiagAssembly();
+const mode = (typeof sub === "string" && sub) ? sub : "overview";
+if(mode === "segments" || mode === "worldbook" || mode === "memory" || mode === "history"){
+const titles = {segments:"逐条正文", worldbook:"世界书诊断", memory:"记忆诊断", history:"历史裁剪"};
+__backAction = ()=>promptDiag();
+titleEl.innerHTML = icon("chart") + " Prompt 诊断 · " + (titles[mode] || mode);
+subEl.textContent = CHAT.name || "";
+let body = "";
+if(mode === "segments") body = promptDiagSegments(asm);
+else if(mode === "worldbook") body = promptDiagWorldbook(asm);
+else if(mode === "memory") body = promptDiagMemory(asm);
+else body = promptDiagHistory(asm);
+view.innerHTML = `<button class="back" onclick="promptDiag()">${icon("back")} 返回总览</button>` + body + `<div style="height:40px"></div>`;
+window.scrollTo(0,0);
+return;
+}
 const sysPct = Math.min(100, (s.sysTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const histPct = Math.min(100, (s.histTokens || 0) / Math.max(1, s.avail || 1) * 100);
 const segRows = Object.keys(s.segTokens || {}).map(k=>
@@ -1298,6 +1420,7 @@ const fidelityRows =
 __backAction = ()=>showChat();
 titleEl.innerHTML = icon("chart") + " Prompt 诊断"; subEl.textContent = CHAT.name || "";
 view.innerHTML = `<button class="back" onclick="showChat()">${icon("back")} 返回聊天</button>
+` + promptDiagOverview(asm, s, lp) + `
 <div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">预设：${esc(s.preset || "")}</div>
 <div class="meta">上下文 ${s.maxCtx ?? "—"} · 可用预算 ${s.avail ?? "—"} tokens</div>
 <div class="storbar"><div class="storbar-fg" style="transform:scaleX(${(sysPct.toFixed(1))/100})"></div></div>
