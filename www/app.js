@@ -1503,6 +1503,17 @@ __backAction = null;
   <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
   window.scrollTo(0,0);
 }
+function importedCardReportHTML(card){
+  const r = card && card.conversionReport;
+  if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
+  const converted = Array.isArray(r.converted) ? r.converted.length : 0;
+  const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
+  const warnings = Array.isArray(r.warnings) ? r.warnings.length : 0;
+  const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
+  const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
+  const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
+  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>`;
+}
 function importedListHTML(){
   let list = [];
   try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -1513,12 +1524,12 @@ function importedListHTML(){
   try{ recents = RP_TRAVERSE.recent() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return list.map(c=>{
   const lastTrav = recents.find(t=>t.worldKind === "card" && t.worldId === c.id);
-  return `<div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
+  return `<div style="margin-bottom:10px"><div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
   <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
   <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
   ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
   <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>`; }).join("");
+  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>${importedCardReportHTML(c)}</div>`; }).join("");
 }
 function travRecentHTML(t){
   /* who / badge 统一由 RP_TRAVERSE.playerNameOf / modeLabel 派生（2026-12-15 模式统一） */
