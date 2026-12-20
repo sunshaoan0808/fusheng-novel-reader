@@ -667,6 +667,14 @@ var PRESETS = {
 
 /* S-5 按卡文风档 (对标 Kindroid llm_flair): companion / roleplay / narrative / classic / minimal。
  * 角色级选项, 不是全局预设。 */
+var BUDGET_POLICY = {
+  /* ST 预设静态条目只表达文风与格式，冲突时让出主体空间。 */
+  presetStyleRatio: 0.25,
+  /* 蒸馏包的核心身份/性格/语言信息在冲突时优先保留。 */
+  distillCoreRatio: 0.5,
+  distillCoreMin: 768,
+};
+
 var FLAIR = {
   companion: {name: "陪伴", desc: "像亲密朋友聊天",
     instr: "【文风·陪伴】像亲密朋友聊天：温暖、主动关心，生活气息浓；多倾听多回应，不过度戏剧化，不写大段独白。"},
@@ -682,6 +690,21 @@ var FLAIR = {
 function flairInstr(f){
   var k = String(f || "").trim().toLowerCase();
   return (FLAIR[k] && FLAIR[k].instr) || "";
+}
+function capPresetStyle(prompts, maxTokens){
+  var used = 0;
+  maxTokens = Math.max(0, Math.floor(+maxTokens || 0));
+  (prompts || []).forEach(function(p){
+    if(!p || p.enabled === false || p.marker || !p.content) return;
+    var text = String(p.content);
+    var remain = maxTokens - used;
+    if(remain <= 0){ p.enabled = false; p.content = ""; return; }
+    var clipped = estTokens(text) > remain ? clipTokens(text, remain) : text;
+    if(!clipped){ p.enabled = false; p.content = ""; return; }
+    p.content = clipped;
+    used += estTokens(clipped);
+  });
+  return used;
 }
 
 /* 2026-12-06 第一步: ST 分支恢复 sysprompt/flair 段用的小工具。
@@ -1059,7 +1082,12 @@ function buildMessages(card, ctx, budget){
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
-    var pList = stP.prompts.slice();
+    var pList = stP.prompts.map(function(pe){
+      if(!pe || typeof pe !== "object") return pe;
+      var pc = {};
+      Object.keys(pe).forEach(function(k){ pc[k] = pe[k]; });
+      return pc;
+    });
     /* 名称标签自动启停：带标签条件的提示词条目仅 activeTags 命中时启用，
      * 不命中时跳过；无标签条目保持原 enabled 行为。 */
     try{
@@ -1172,6 +1200,8 @@ function buildMessages(card, ctx, budget){
     var stAvail = Math.max(0, avail - stReserve);
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
     if(fullCost > stAvail){
+      capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
+      fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
       var fixedParts = Object.assign({}, parts);
       Object.keys(fixedParts).forEach(function(pk){
         if(typeof fixedParts[pk] === "string" && pk !== "charName" && pk !== "userName") fixedParts[pk] = "";
@@ -1421,7 +1451,7 @@ function buildMessages(card, ctx, budget){
     preset: preset.name,
     stPreset: stName,
     budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
-      sysTokens: used, histTokens: hUsed, histAvail: left},
+      stAvail: stP ? stAvail : null, sysTokens: used, histTokens: hUsed, histAvail: left},
     segments: segments,
     historyKeep: hKeep,
     historyDrop: hDrop,
@@ -1452,6 +1482,7 @@ var __api = {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
+  BUDGET_POLICY: BUDGET_POLICY,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
   getLastAssembly: function(){ return lastAssembly; }

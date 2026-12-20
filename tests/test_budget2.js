@@ -70,9 +70,7 @@ t("预设静态条目只占文风份额", () => {
   const b = build(ctx, CARD, PRESET);
   const policy = vm.runInContext("RP_PROMPT.BUDGET_POLICY", ctx);
   assert(policy && policy.presetStyleRatio === 0.25, "缺少 25% 文风份额策略");
-  const post = vm.runInContext("RP_PROMPT.postInstructions('蒸馏角色')", ctx) + "\n" +
-    vm.runInContext("RP_PROMPT.PRESETS.classic.lengthFloor ? RP_PROMPT.PRESETS.classic.lengthFloor : ''", ctx);
-  const stAvail = b.lastAssembly.budget.avail - vm.runInContext("RP_PROMPT.estTokens", ctx)(post) - 32;
+  const stAvail = b.lastAssembly.budget.stAvail;
   const styleTokens = segmentTokens(b, "stPreset");
   assert(styleTokens <= Math.floor(stAvail * policy.presetStyleRatio) + 2,
     `文风条目超额: ${styleTokens}/${stAvail}`);
@@ -85,9 +83,7 @@ t("蒸馏核心与预设冲突时按蒸馏包优先", () => {
   const policy = vm.runInContext("RP_PROMPT.BUDGET_POLICY", ctx);
   const core = b.lastAssembly.segments.find(s => s.kind === "charDesc" && s.included);
   assert(core, "缺少角色核心段快照");
-  const post = vm.runInContext("RP_PROMPT.postInstructions('蒸馏角色')", ctx) + "\n" +
-    vm.runInContext("RP_PROMPT.PRESETS.classic.lengthFloor ? RP_PROMPT.PRESETS.classic.lengthFloor : ''", ctx);
-  const stAvail = b.lastAssembly.budget.avail - vm.runInContext("RP_PROMPT.estTokens", ctx)(post) - 32;
+  const stAvail = b.lastAssembly.budget.stAvail;
   assert(core.tokens >= Math.floor(stAvail * policy.distillCoreRatio) - 2,
     `蒸馏核心未达保底: ${core.tokens}/${stAvail}`);
   assert(b.stats.sysTokens <= b.stats.avail, "系统提示超出输入预算");
