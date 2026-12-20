@@ -506,9 +506,138 @@ function convertQuickReplies(input){
   return {items: items, report: finalizeReport(report),
     value: {total: list.length, scripts: Object.keys(scripts)}};
 }
+/* ================= 统一入口 ================= */
+/* 整卡 -> 五类转换结果 + 单一合并报告。输入兼容整卡/整卡 data/v1 扁平卡;
+ * 各类转换器的报告条目按类别加前缀收进同一份 report, 计数统一重算。
+ * 只做静态转换: 不执行卡片里的任何脚本, 未知扩展只在 extensions 逐键追踪。 */
+var CATEGORY_PATH = {
+  worldbook: "character_book",
+  promptSlots: "prompt",
+  openings: "openings",
+  macros: "macros",
+  quickReplies: "quickReplies"
+};
+function mergeReport(target, part, category){
+  if(!part || !Array.isArray(part.entries)) return;
+  var prefix = CATEGORY_PATH[category] || category;
+  for(var i = 0; i < part.entries.length; i++){
+    var src = part.entries[i];
+    var copy = {};
+    var keys = Object.keys(src);
+    for(var k = 0; k < keys.length; k++) copy[keys[k]] = src[keys[k]];
+    copy.category = category;
+    /* 世界书条目路径本身已带 character_book 前缀, 避免重复 */
+    if(copy.path.indexOf(prefix + ".") !== 0 && copy.path !== prefix){
+      copy.path = prefix + "." + copy.path;
+    }
+    target.entries.push(copy);
+  }
+}
+function cardData(card){
+  if(!isPlainObject(card)) return {src: null, prefix: ""};
+  if(isPlainObject(card.data)) return {src: card.data, prefix: "data."};
+  return {src: card, prefix: ""};
+}
+function collectMacroTexts(src){
+  var texts = [];
+  function push(label, v){
+    if(typeof v === "string" && v && v.indexOf("{{") >= 0) texts.push({label: label, text: v});
+  }
+  push("system_prompt", src.system_prompt);
+  push("post_history_instructions", src.post_history_instructions);
+  push("first_mes", src.first_mes);
+  if(Array.isArray(src.alternate_greetings)){
+    for(var i = 0; i < src.alternate_greetings.length; i++) push("alternate_greetings." + i, src.alternate_greetings[i]);
+  }
+  var dp = src.depth_prompt;
+  if(isPlainObject(dp)) push("depth_prompt.prompt", dp.prompt);
+  var book = isPlainObject(src.character_book) ? src.character_book : null;
+  var entries = book ? book.entries : null;
+  if(entries){
+    var list = Array.isArray(entries) ? entries : ownKeys(entries).map(function(k){ return entries[k]; });
+    for(var j = 0; j < list.length; j++){
+      if(isPlainObject(list[j])) push("character_book.entries." + j + ".content", list[j].content);
+    }
+  }
+  var qr = isPlainObject(src.extensions) ? src.extensions.quick_replies || src.extensions.qrList : null;
+  if(Array.isArray(qr)){
+    for(var q = 0; q < qr.length; q++){
+      if(isPlainObject(qr[q])) push("extensions.quick_replies." + q + ".message", qr[q].message);
+    }
+  }
+  return texts;
+}
 function convert(card){
   var out = emptyResult();
+  var box = cardData(card);
+  var src = box.src;
   out.input = card || {};
+  if(!src){
+    if(card !== undefined && card !== null){
+      addEntry(out.report, "rejected", "input", "card", "整卡输入不是对象", "invalid_card_input");
+    }
+    out.report = finalizeReport(out.report);
+    return out;
+  }
+  var wb = convertWorldbook(src.character_book);
+  out.worldbook = wb.items;
+  mergeReport(out.report, wb.report, "worldbook");
+
+  var ps = convertPromptSlots(src);
+  out.promptSlots = ps.items;
+  mergeReport(out.report, ps.report, "promptSlots");
+
+  var op = convertOpenings(src);
+  out.openings = op.items;
+  mergeReport(out.report, op.report, "openings");
+
+  var macros = [], macroReport = makeReport(), texts = collectMacroTexts(src);
+  function copyObj(o){
+    var out = {}, keys = Object.keys(o);
+    for(var i = 0; i < keys.length; i++) out[keys[i]] = o[keys[i]];
+    return out;
+  }
+  for(var i = 0; i < texts.length; i++){
+    var label = texts[i].label;
+    var one = convertMacros(texts[i].text);
+    for(var m = 0; m < one.items.length; m++){
+      var copy = copyObj(one.items[m]);
+      copy.field = label;
+      copy.index = macros.length;
+      macros.push(copy);
+    }
+    for(var r = 0; r < one.report.entries.length; r++){
+      var ec = copyObj(one.report.entries[r]);
+      /* 报告路径指向原字段内的第几个宏: macros.<field>[n] */
+      ec.path = label + String(ec.path).replace(/^macros/, "");
+      macroReport.entries.push(ec);
+    }
+  }
+  finalizeReport(macroReport);
+  out.macros = macros;
+  mergeReport(out.report, macroReport, "macros");
+
+  var qrSrc = null;
+  if(isPlainObject(src.extensions)){
+    qrSrc = firstVal(src.extensions.quick_replies, src.extensions.quickReplies,
+      src.extensions.quick_reply, src.extensions.qrList);
+  }
+  var qr = convertQuickReplies(qrSrc || src.quick_replies || src.quickReplies);
+  out.quickReplies = qr.items;
+  mergeReport(out.report, qr.report, "quickReplies");
+
+  /* 未识别扩展: 逐键登记, 值不进结果 (未知项可追踪、不静默丢弃)。 */
+  if(isPlainObject(src.extensions)){
+    var extKeys = ownKeys(src.extensions);
+    for(var x = 0; x < extKeys.length; x++){
+      var k = extKeys[x];
+      if(k === "quick_replies" || k === "quickReplies" || k === "quick_reply" || k === "qrList") continue;
+      addEntry(out.report, "manual", box.prefix + "extensions." + k, "card",
+        "未知扩展字段：保留键名与摘要，不执行", "unknown_extension");
+    }
+  }
+  out.report = finalizeReport(out.report);
+  out.dataPrefix = box.prefix;
   return out;
 }
 

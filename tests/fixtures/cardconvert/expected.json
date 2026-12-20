@@ -1,0 +1,469 @@
+{
+  "worldbook": [
+    {
+      "id": "character_book.entries.snow",
+      "name": "雪",
+      "content": "初雪落得早，山道湿滑。",
+      "key": [
+        "雪",
+        "山道"
+      ],
+      "keysecondary": [],
+      "constant": false,
+      "selective": null,
+      "selectiveLogic": 0,
+      "order": 2,
+      "enabled": true,
+      "caseSensitive": false,
+      "matchWholeWords": null,
+      "probability": null,
+      "depth": null,
+      "position": "",
+      "group": [],
+      "useRegex": null,
+      "path": "character_book.entries.snow",
+      "unknown": {}
+    },
+    {
+      "id": "character_book.entries.gate",
+      "name": "山门",
+      "content": "山门有三重，第三重不常开。",
+      "key": [
+        "山门",
+        "三重"
+      ],
+      "keysecondary": [
+        "约定"
+      ],
+      "constant": true,
+      "selective": null,
+      "selectiveLogic": 0,
+      "order": 5,
+      "enabled": true,
+      "caseSensitive": false,
+      "matchWholeWords": null,
+      "probability": null,
+      "depth": null,
+      "position": "",
+      "group": [],
+      "useRegex": null,
+      "path": "character_book.entries.gate",
+      "unknown": {}
+    }
+  ],
+  "promptSlots": [
+    {
+      "slot": "system",
+      "text": "你是{{char}}，不可自称 NPC。",
+      "path": "system_prompt"
+    },
+    {
+      "slot": "post_history",
+      "text": "保持克制的语气。{{unknownthing:1}}",
+      "path": "post_history_instructions"
+    },
+    {
+      "slot": "depth",
+      "text": "别忘山门旧约。",
+      "role": "system",
+      "depth": 4,
+      "path": "depth_prompt"
+    }
+  ],
+  "openings": [
+    {
+      "index": 0,
+      "text": "{{char}} 立在阶下，{{user}} 的肩头落了一层雪。",
+      "isDefault": true,
+      "path": "first_mes"
+    },
+    {
+      "index": 1,
+      "text": "夜雨，{{char}} 叩响客栈门。",
+      "isDefault": false,
+      "path": "alternate_greetings.0"
+    },
+    {
+      "index": 2,
+      "text": "{{char}} 把刀横在膝上，等你开口。",
+      "isDefault": false,
+      "path": "alternate_greetings.1"
+    }
+  ],
+  "macros": [
+    {
+      "index": 0,
+      "name": "char",
+      "args": [],
+      "raw": "{{char}}",
+      "status": "converted",
+      "replacement": "charName",
+      "field": "system_prompt"
+    },
+    {
+      "index": 1,
+      "name": "unknownthing",
+      "args": [
+        "1"
+      ],
+      "raw": "{{unknownthing:1}}",
+      "status": "manual",
+      "action": "unknown",
+      "field": "post_history_instructions"
+    },
+    {
+      "index": 2,
+      "name": "char",
+      "args": [],
+      "raw": "{{char}}",
+      "status": "converted",
+      "replacement": "charName",
+      "field": "first_mes"
+    },
+    {
+      "index": 3,
+      "name": "user",
+      "args": [],
+      "raw": "{{user}}",
+      "status": "converted",
+      "replacement": "userName",
+      "field": "first_mes"
+    },
+    {
+      "index": 4,
+      "name": "char",
+      "args": [],
+      "raw": "{{char}}",
+      "status": "converted",
+      "replacement": "charName",
+      "field": "alternate_greetings.0"
+    },
+    {
+      "index": 5,
+      "name": "char",
+      "args": [],
+      "raw": "{{char}}",
+      "status": "converted",
+      "replacement": "charName",
+      "field": "alternate_greetings.1"
+    },
+    {
+      "index": 6,
+      "name": "user",
+      "args": [],
+      "raw": "{{user}}",
+      "status": "converted",
+      "replacement": "userName",
+      "field": "extensions.quick_replies.0.message"
+    },
+    {
+      "index": 7,
+      "name": "user",
+      "args": [],
+      "raw": "{{user}}",
+      "status": "converted",
+      "replacement": "userName",
+      "field": "extensions.quick_replies.3.message"
+    }
+  ],
+  "quickReplies": [
+    {
+      "index": 0,
+      "label": "拱手",
+      "message": "{{user}} 拱手行礼。",
+      "enabled": true,
+      "scripts": [],
+      "sourcePath": "qrList[0]",
+      "reportRef": true
+    },
+    {
+      "index": 1,
+      "label": "拔刀",
+      "message": "",
+      "enabled": false,
+      "scripts": [],
+      "sourcePath": "qrList[1]",
+      "reportRef": true,
+      "command": "/roll 1d20",
+      "slashCommand": true
+    },
+    {
+      "index": 2,
+      "label": "我 不 走。",
+      "message": "我 不 走。",
+      "enabled": true,
+      "scripts": [],
+      "sourcePath": "qrList[2]",
+      "reportRef": true,
+      "status": "degraded"
+    },
+    {
+      "index": 3,
+      "label": "脚本按钮",
+      "message": "被脚本污染",
+      "enabled": true,
+      "scripts": [
+        "script"
+      ],
+      "sourcePath": "qrList[4]",
+      "reportRef": true
+    }
+  ],
+  "report": {
+    "version": 1,
+    "status": "manual",
+    "entries": [
+      {
+        "status": "manual",
+        "path": "character_book.entries.gate.extensions.author_only",
+        "source": "card",
+        "reason": "未知世界书扩展：保留原始值，不执行",
+        "rule": "unknown_worldbook_extension",
+        "category": "worldbook"
+      },
+      {
+        "status": "converted",
+        "path": "character_book.entries.gate",
+        "source": "card",
+        "reason": "世界书条目已映射",
+        "rule": "worldbook_entry_mapped",
+        "category": "worldbook"
+      },
+      {
+        "status": "converted",
+        "path": "character_book.entries.snow",
+        "source": "card",
+        "reason": "世界书条目已映射",
+        "rule": "worldbook_entry_mapped",
+        "category": "worldbook"
+      },
+      {
+        "status": "stripped",
+        "path": "character_book.entries.empty.content",
+        "source": "card",
+        "reason": "空正文条目已剥离",
+        "rule": "empty_content",
+        "category": "worldbook"
+      },
+      {
+        "status": "converted",
+        "path": "prompt.system_prompt",
+        "source": "card",
+        "reason": "system_prompt 已映射到 system 槽位",
+        "rule": "system_prompt_mapped",
+        "category": "promptSlots"
+      },
+      {
+        "status": "converted",
+        "path": "prompt.post_history_instructions",
+        "source": "card",
+        "reason": "post_history_instructions 已映射到 post-history 槽位",
+        "rule": "post_history_mapped",
+        "category": "promptSlots"
+      },
+      {
+        "status": "converted",
+        "path": "prompt.depth_prompt",
+        "source": "card",
+        "reason": "depth_prompt 已映射到 depth 槽位",
+        "rule": "depth_prompt_mapped",
+        "category": "promptSlots"
+      },
+      {
+        "status": "converted",
+        "path": "openings.first_mes",
+        "source": "card",
+        "reason": "默认开场已映射",
+        "rule": "default_opening_mapped",
+        "category": "openings"
+      },
+      {
+        "status": "converted",
+        "path": "openings.alternate_greetings.0",
+        "source": "card",
+        "reason": "备选开场已映射",
+        "rule": "alternate_opening_mapped",
+        "category": "openings"
+      },
+      {
+        "status": "converted",
+        "path": "openings.alternate_greetings.1",
+        "source": "card",
+        "reason": "备选开场已映射",
+        "rule": "alternate_opening_mapped",
+        "category": "openings"
+      },
+      {
+        "status": "stripped",
+        "path": "openings.alternate_greetings.2",
+        "source": "card",
+        "reason": "空开场已剥离",
+        "rule": "empty_opening",
+        "category": "openings"
+      },
+      {
+        "status": "converted",
+        "path": "macros.system_prompt[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{char}}",
+        "category": "macros"
+      },
+      {
+        "status": "manual",
+        "path": "macros.post_history_instructions[0]",
+        "source": "card",
+        "reason": "未知宏：保留字面文本，不执行",
+        "rule": "unknown_macro",
+        "output": null,
+        "raw": "{{unknownthing:1}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.first_mes[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{char}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.first_mes[1]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{user}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.alternate_greetings.0[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{char}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.alternate_greetings.1[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{char}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.extensions.quick_replies.0.message[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{user}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "macros.extensions.quick_replies.3.message[0]",
+        "source": "card",
+        "reason": "宏已映射到浮生替换位",
+        "rule": "macro_mapped",
+        "output": null,
+        "raw": "{{user}}",
+        "category": "macros"
+      },
+      {
+        "status": "converted",
+        "path": "quickReplies.qrList[0].message",
+        "source": "card",
+        "reason": "发送内容已映射为预填文本",
+        "rule": "qr_message_mapped",
+        "output": "{{user}} 拱手行礼。",
+        "category": "quickReplies"
+      },
+      {
+        "status": "manual",
+        "path": "quickReplies.qrList[1].message",
+        "source": "card",
+        "reason": "斜杠命令已禁用：需要 App 命令通道显式授权后才可用",
+        "rule": "slash_command_blocked",
+        "category": "quickReplies"
+      },
+      {
+        "status": "converted",
+        "path": "quickReplies.qrList[2].message",
+        "source": "card",
+        "reason": "发送内容已映射为预填文本",
+        "rule": "qr_message_mapped",
+        "output": "我 不 走。",
+        "category": "quickReplies"
+      },
+      {
+        "status": "degraded",
+        "path": "quickReplies.qrList[2].label",
+        "source": "card",
+        "reason": "缺少按钮文本，降级为发送内容派生",
+        "rule": "qr_label_derived",
+        "output": "我 不 走。",
+        "category": "quickReplies"
+      },
+      {
+        "status": "converted",
+        "path": "quickReplies.qrList[3].message",
+        "source": "card",
+        "reason": "发送内容已映射为预填文本",
+        "rule": "qr_message_mapped",
+        "output": "{{user}} 拱手行礼。",
+        "category": "quickReplies"
+      },
+      {
+        "status": "stripped",
+        "path": "quickReplies.qrList[3].label",
+        "source": "card",
+        "reason": "重复 QuickReply 已剥离",
+        "rule": "duplicate_qr",
+        "category": "quickReplies"
+      },
+      {
+        "status": "stripped",
+        "path": "quickReplies.qrList[4].script",
+        "source": "card",
+        "reason": "QuickReply 脚本字段已剥离，不执行",
+        "rule": "qr_script_stripped",
+        "category": "quickReplies"
+      },
+      {
+        "status": "converted",
+        "path": "quickReplies.qrList[4].message",
+        "source": "card",
+        "reason": "发送内容已映射为预填文本",
+        "rule": "qr_message_mapped",
+        "output": "被脚本污染",
+        "category": "quickReplies"
+      },
+      {
+        "status": "manual",
+        "path": "data.extensions.unknown_pack",
+        "source": "card",
+        "reason": "未知扩展字段：保留键名与摘要，不执行",
+        "rule": "unknown_extension"
+      }
+    ],
+    "counts": {
+      "converted": 19,
+      "degraded": 1,
+      "stripped": 4,
+      "rejected": 0,
+      "manual": 4
+    }
+  }
+}

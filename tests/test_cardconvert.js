@@ -113,7 +113,39 @@ t("每条报告都带状态与路径", full.report.entries.every(function(e){
   return e.status && typeof e.path === "string" && e.reason;
 }) && reportText.indexOf("[converted]") >= 0);
 
-console.log(`cardconvert convert: ${pass} pass, ${fail} fail`);
+/* golden: 整卡转换结果逐项对比且可复现; 未知项可追踪。 */
+const path = require("path");
+const goldenDir = "tests/fixtures/cardconvert";
+const fixtureCard = JSON.parse(fs.readFileSync(path.join(goldenDir, "full-card.json"), "utf8"));
+const conv1 = C.convert(fixtureCard);
+const conv2 = C.convert(JSON.parse(fs.readFileSync(path.join(goldenDir, "full-card.json"), "utf8")));
+t("同一整卡转换结果稳定", JSON.stringify(conv1) === JSON.stringify(conv2));
+const goldenPath = path.join(goldenDir, "expected.json");
+const snapshot = {
+  worldbook: conv1.worldbook,
+  promptSlots: conv1.promptSlots,
+  openings: conv1.openings,
+  macros: conv1.macros,
+  quickReplies: conv1.quickReplies,
+  report: conv1.report
+};
+const goldenText = JSON.stringify(snapshot, null, 2) + "\n";
+if(!fs.existsSync(goldenPath) && process.env.UPDATE_GOLDEN === "1") fs.writeFileSync(goldenPath, goldenText);
+t("整卡 golden 匹配", fs.existsSync(goldenPath) && fs.readFileSync(goldenPath, "utf8") === goldenText);
+const g = JSON.parse(fs.readFileSync(goldenPath, "utf8"));
+t("golden 世界书顺序与映射", g.worldbook.length === 2 && g.worldbook[0].name === "雪" && g.worldbook[1].name === "山门" &&
+  g.worldbook[1].constant === true && g.worldbook[1].keysecondary[0] === "约定");
+t("golden 开场含空项剥离", g.openings.length === 3 && g.openings[0].isDefault === true &&
+  g.report.entries.some(e => e.rule === "empty_opening"));
+t("golden QuickReply 脚本与命令被处置", g.quickReplies.length === 4 &&
+  g.quickReplies.some(q => q.command === "/roll 1d20" && q.enabled === false) &&
+  g.report.entries.some(e => e.rule === "qr_script_stripped"));
+t("golden 未知项可追踪", g.report.entries.some(e => e.rule === "unknown_worldbook_extension" && e.path === "character_book.entries.gate.extensions.author_only") &&
+  g.report.entries.some(e => e.rule === "unknown_extension" && e.path === "data.extensions.unknown_pack") &&
+  g.report.entries.some(e => e.rule === "unknown_macro" && e.status === "manual"));
+
+console.log(`cardconvert golden: ${pass} pass, ${fail} fail`);
+
 
 
 
