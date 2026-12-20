@@ -38,8 +38,180 @@ function emptyResult(){
   return {worldbook: [], promptSlots: [], openings: [], macros: [], quickReplies: [], report: finalizeReport(makeReport())};
 }
 
+/* ---- 基础工具 ---- */
+function isPlainObject(v){
+  return !!v && typeof v === "object" && Object.prototype.toString.call(v) === "[object Object]";
+}
+function str(v){ return v == null ? "" : String(v); }
+function trimStr(v){ return str(v).trim(); }
+function arrOf(v){
+  if(Array.isArray(v)) return v;
+  if(v == null || v === "") return [];
+  return [v];
+}
+function firstVal(){
+  for(var i = 0; i < arguments.length; i++){
+    if(arguments[i] !== undefined && arguments[i] !== null) return arguments[i];
+  }
+  return undefined;
+}
+function numOr(v, d){
+  if(v === undefined || v === null || v === "") return d;
+  var n = parseFloat(v);
+  return isFinite(n) ? n : d;
+}
+function intOr(v, d){
+  var n = numOr(v, d);
+  return n === null ? d : Math.floor(n);
+}
+/* 关键词切分: 数组原样, 字符串按逗号/顿号切; 保持顺序、去空、去重。 */
+function splitKeys(v){
+  var list = Array.isArray(v) ? v : (typeof v === "string" ? v.split(/[,，、]/) : arrOf(v));
+  var out = [], seen = {};
+  for(var i = 0; i < list.length; i++){
+    var k = trimStr(list[i]);
+    if(!k || seen[k]) continue;
+    seen[k] = 1;
+    out.push(k);
+  }
+  return out;
+}
+/* 只读自有键, 挡掉原型污染键 (导入卡是不可信 JSON)。 */
+function ownKeys(o){
+  var out = [];
+  if(!isPlainObject(o)) return out;
+  var keys = Object.keys(o);
+  for(var i = 0; i < keys.length; i++){
+    var k = keys[i];
+    if(k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out.push(k);
+  }
+  return out;
+}
+function hasOwn(o, k){ return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+
+/* ================= 1. 世界书 ================= */
+/* character_book.entries 支持数组与对象两种容器; 条目字段映射到浮生世界书条目形状,
+ * 按 insertion_order/order/display_index 稳定升序 (缺省保持原序), 空正文剥离,
+ * 未知条目字段与未知 extensions 键逐项进报告 (manual, 不静默丢弃)。 */
+var WB_KNOWN = {
+  name: 1, title: 1, content: 1, entry: 1, text: 1,
+  key: 1, keys: 1, keywords: 1, trigger_keywords: 1,
+  keysecondary: 1, secondary_keys: 1, secondaryKeys: 1,
+  constant: 1, selective: 1, selectiveLogic: 1,
+  disable: 1, enabled: 1, insertion_order: 1, order: 1, display_index: 1,
+  priority: 1, comment: 1, notes: 1, case_sensitive: 1, caseSensitive: 1,
+  match_whole_word: 1, matchWholeWords: 1, probability: 1, useProbability: 1,
+  depth: 1, position: 1, group: 1, inclusionGroup: 1, groupWeight: 1, group_weight: 1,
+  minMessages: 1, use_regex: 1, category: 1, tags: 1, knowers: 1,
+  id: 1, uid: 1, role: 1, vectorized: 1, sticky: 1, cooldown: 1, delay: 1,
+  scan_depth: 1, automation_id: 1, triggers: 1, extensions: 1
+};
+/* 已识别并消费的扩展键; 其余扩展键 (如 author_only) 进 manual 报告。 */
+var WB_KNOWN_EXT = {
+  display_index: 1, position: 1, probability: 1, useProbability: 1, depth: 1,
+  group: 1, groupWeight: 1, group_weight: 1, selectiveLogic: 1,
+  match_whole_words: 1, matchWholeWords: 1, case_sensitive: 1,
+  exclude_recursion: 1, prevent_recursion: 1
+};
+function wbEntries(input){
+  var raw = input;
+  if(isPlainObject(input)){
+    if(hasOwn(input, "entries") || hasOwn(input, "character_book")){
+      raw = isPlainObject(input.character_book) ? input.character_book : input;
+      raw = raw && raw.entries !== undefined ? raw.entries : raw;
+    }
+  }
+  return raw;
+}
+function convertWorldbook(input){
+  var report = makeReport();
+  var items = [];
+  var raw = wbEntries(input);
+  if(raw == null || (!Array.isArray(raw) && !isPlainObject(raw))){
+    if(raw !== undefined && raw !== null){
+      addEntry(report, "rejected", "character_book.entries", "card",
+        "世界书容器既不是数组也不是对象", "invalid_worldbook_container");
+    }
+    return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
+  }
+  var container = Array.isArray(raw) ? "array" : "object";
+  var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
+  var pending = [];
+  for(var i = 0; i < keys.length; i++){
+    var key = keys[i];
+    var entry = raw[key];
+    var path = "character_book.entries." + key;
+    if(!isPlainObject(entry)){
+      addEntry(report, "rejected", path, "card",
+        "世界书条目不是对象", "invalid_worldbook_entry");
+      continue;
+    }
+    var content = trimStr(firstVal(entry.content, entry.entry, entry.text));
+    if(!content){
+      addEntry(report, "stripped", path + ".content", "card",
+        "空正文条目已剥离", "empty_content");
+      continue;
+    }
+    var ext = isPlainObject(entry.extensions) ? entry.extensions : null;
+    var order = numOr(firstVal(entry.insertion_order, entry.order,
+      entry.display_index, ext && ext.display_index), null);
+    var item = {
+      id: trimStr(firstVal(entry.id, entry.uid)) || path,
+      name: trimStr(firstVal(entry.name, entry.title)), 
+      content: content,
+      key: splitKeys(firstVal(entry.key, entry.keys, entry.keywords, entry.trigger_keywords)),
+      keysecondary: splitKeys(firstVal(entry.keysecondary, entry.secondary_keys, entry.secondaryKeys)),
+      constant: !!entry.constant,
+      selective: entry.selective === undefined ? null : !!entry.selective,
+      selectiveLogic: intOr(firstVal(entry.selectiveLogic, ext && ext.selectiveLogic), 0),
+      order: order,
+      enabled: entry.enabled !== undefined ? !!entry.enabled
+             : (entry.disable !== undefined ? !entry.disable : true),
+      caseSensitive: !!firstVal(entry.case_sensitive, entry.caseSensitive, ext && ext.case_sensitive),
+      matchWholeWords: firstVal(entry.match_whole_word, entry.matchWholeWords,
+        ext && ext.match_whole_words, ext && ext.matchWholeWords) === undefined
+        ? null : !!firstVal(entry.match_whole_word, entry.matchWholeWords,
+        ext && ext.match_whole_words, ext && ext.matchWholeWords),
+      probability: numOr(firstVal(entry.probability, ext && ext.probability), null),
+      depth: numOr(firstVal(entry.depth, ext && ext.depth), null),
+      position: str(firstVal(entry.position, ext && ext.position)),
+      group: splitKeys(firstVal(entry.group, entry.inclusionGroup, ext && ext.group)),
+      useRegex: entry.use_regex === undefined ? null : !!entry.use_regex,
+      path: path,
+      unknown: {}
+    };
+    /* 未知条目字段: 保留原始值并报告路径, 不执行。 */
+    var ek = ownKeys(entry);
+    for(var j = 0; j < ek.length; j++){
+      if(WB_KNOWN[ek[j]]) continue;
+      item.unknown[ek[j]] = entry[ek[j]];
+      addEntry(report, "manual", path + "." + ek[j], "card",
+        "未知世界书字段：保留原始值，不执行", "unknown_worldbook_field");
+    }
+    /* 未知扩展键同样逐项追踪。 */
+    if(ext){
+      var xk = ownKeys(ext);
+      for(var x = 0; x < xk.length; x++){
+        if(WB_KNOWN_EXT[xk[x]]) continue;
+        addEntry(report, "manual", path + ".extensions." + xk[x], "card",
+          "未知世界书扩展：保留原始值，不执行", "unknown_worldbook_extension");
+      }
+    }
+    addEntry(report, "converted", path, "card",
+      "世界书条目已映射", "worldbook_entry_mapped");
+    pending.push({item: item, index: items.length, pos: order === null ? Infinity : order});
+  }
+  pending.sort(function(a, b){
+    if(a.pos !== b.pos) return a.pos - b.pos; /* 缺省顺序条目排最后, 保持原序 */
+    return a.index - b.index;
+  });
+  items = pending.map(function(p){ return p.item; });
+  return {items: items, report: finalizeReport(report),
+    value: {container: container, total: keys.length}};
+}
+
 /* B skeleton: concrete converters are added in separate steps. */
-function convertWorldbook(input){ return {items: [], report: finalizeReport(makeReport()), value: input || []}; }
 function convertPromptSlots(input){ return {items: [], report: finalizeReport(makeReport()), value: input || {}}; }
 function convertOpenings(input){ return {items: [], report: finalizeReport(makeReport()), value: input || {}}; }
 function convertMacros(input){ return {items: [], report: finalizeReport(makeReport()), value: input == null ? "" : String(input)}; }
