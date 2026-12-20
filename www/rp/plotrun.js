@@ -296,6 +296,10 @@ function canAdvance(state, nodeId, text, opts){
   }
   return r;
 }
+/* 只有玩家主动选择或文本实际命中节点，才给关系账本发推进奖励。 */
+function hasPlayerChoice(result){
+  return !!result && (result.reason === "option" || result.reason === "match");
+}
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
@@ -630,7 +634,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,
