@@ -15,6 +15,13 @@ var GROUPS = {
   pkg: [
     "rp/distill_package.js"
   ],
+  /* 穿越页只需要蒸馏包索引 + 内置剧本包数据（约 1MB），按需拉起，
+   * 不用把整套蒸馏模块拉进来；顺序仍是 package → data → builtin。 */
+  distillpkg: [
+    "rp/distill_package.js",
+    "data/distill_pkg_wangdiao.js",
+    "rp/distill_builtin.js"
+  ],
   /* PF-6（2026-12-13）：四组移出首屏静态引入（21 个 script / 约 710KB），
    * 入口桩见下方 installPf6Stubs；顺序与原 index.html 一致，串行加载。
    * studyui 含同修引擎+UI（首页今日同修/heartbeat 读 ND_STUDY 均有 typeof 守卫；
@@ -89,6 +96,7 @@ var GROUPS = {
     "rp/distill_memory.js",
     "rp/distill_style.js",
     "data/distill_pkg_wangdiao.js",
+    "rp/distill_builtin.js",
     "rp/distill_ui.js"
   ]
 };

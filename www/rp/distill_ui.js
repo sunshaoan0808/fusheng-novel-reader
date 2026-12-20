@@ -472,32 +472,9 @@ function resumeDistill(pkgId){
   onStartDistill();
 }
 
-/* 内置剧本包 seed：首开蒸馏页时把随包发布的剧本包写进本地存储（固定 id，幂等）。
- * 数据来自 rp/lazy.js 的 distill 组最后加载的 data/distill_pkg_wangdiao.js。 */
+/* 内置剧本包 seed 由 rp/distill_builtin.js 提供（与穿越页共用，避免两份实现）。 */
 function seedBuiltinPackages(){
-  try{
-    var arr = (typeof window !== "undefined" && window && Array.isArray(window.__FS_BUILTIN_DISTILL_PKGS__))
-      ? window.__FS_BUILTIN_DISTILL_PKGS__ : [];
-    for(var i = 0; i < arr.length; i++){
-      var data = arr[i];
-      if(!data || !data.meta || typeof data.meta !== "object" || !data.meta.novel) continue;
-      var id = String(data.meta.id || "").slice(0, 80);
-      if(!id || DISTILL_PACKAGE.getPackage(id)) continue;
-      var pkg = DISTILL_PACKAGE.createPackage(String(data.meta.novel).slice(0, 200), {id: id, builtin: true});
-      if(!pkg) continue;
-      var san = DISTILL_PACKAGE.sanitizeImportCharacters(data.meta.characters);
-      pkg.characters = san.characters;
-      DISTILL_PACKAGE.updatePackage(pkg);
-      var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};
-      Object.keys(cardsIn).forEach(function(name){
-        if(cardsIn[name] && typeof cardsIn[name] === "object") DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, cardsIn[name]);
-      });
-      var keys = DISTILL_PACKAGE.DATA_KEYS || ["relations","plot","worldbook","provenance","audits","probes","openings","unanchored","change_log","char_backups","ledger","cast","timeline","char_events"];
-      keys.forEach(function(k){
-        if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
-      });
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(window.RP_DISTILL_BUILTIN && window.RP_DISTILL_BUILTIN.seed) window.RP_DISTILL_BUILTIN.seed(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function show(){

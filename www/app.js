@@ -1465,6 +1465,7 @@ function travWorlds(){
 function showTraverse(){
 /* 穿越家族（魂穿/走原著线/黄金路径/组团）都会读 runs：进穿越页先拉全量 */
 if(guardAllRuns(function(){ showTraverse(); })) return;
+try{ if(typeof window.RP_LAZY !== "undefined" && window.RP_LAZY && !window.RP_LAZY.groupReady("distillpkg")) window.RP_LAZY.ensureGroup("distillpkg").catch(function(){}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 __backAction = null;
   document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
   titleEl.innerHTML = icon("book-open")+" 穿越"; subEl.textContent = "进入书里活";
@@ -1587,9 +1588,25 @@ function plotlineSplitAnchor(a){
   if(m && m[2].trim() && !(/\d$/.test(m[1]) && /^\d/.test(m[2]))) return {title:m[1].trim(), synopsis:m[2].trim()};
   return {title:str, synopsis:""};
 }
+/* 穿越入口按需拉 distillpkg 组：拉到后如果用户还停在选书/一键魂穿屏就重绘一次，
+ * 避免首帧卡住；未拉到前先正常显示内置书，不阻塞（也保持同步渲染，测试/首屏不抖）。 */
+function _preloadDistillBooks(){
+  try{
+    if(typeof window.RP_LAZY==="undefined"||!window.RP_LAZY) return;
+    if(window.RP_LAZY.groupReady("distillpkg")){ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } return; }
+    window.RP_LAZY.ensureGroup("distillpkg").then(function(){
+      try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){}
+      try{ var t=(typeof titleEl!=="undefined"&&titleEl)?(titleEl.innerHTML||""):""; if(typeof NAV!=="undefined"&&NAV==="traverse"&&t.indexOf("一键魂穿")>=0) goldenPickBook(); else if(typeof NAV!=="undefined"&&NAV==="traverse"&&t.indexOf("走原著线")>=0) plotlinePickBook(); }catch(e){}
+    }).catch(function(){});
+  }catch(e){}
+}
 function plotlinePickBook(){
+  _preloadDistillBooks();
+  try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const runs = idx.filter(r => r.has_worldcard);
+  const pkgRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") === 0);
+  const bookRuns = runs.filter(r => String(r.run_id||"").indexOf("distill_") !== 0);
   PLOTLINE_WB_BACK = false;
   const cards = (typeof RP_CARDIMPORT!=="undefined") ? RP_CARDIMPORT.list() : [];
   const cardSec = cards.length ? `<h2 class="sec">导入卡</h2>` + cards.map(c=>{
@@ -1602,9 +1619,11 @@ function plotlinePickBook(){
   }).join("") : "";
   titleEl.innerHTML = icon("clapperboard")+" 走原著线"; subEl.textContent = "选一本书，沿原著因果线推进";
   view.innerHTML = `<button class="back" onclick="showTraverse()">‹ 返回穿越</button>`
-    + (runs.length ? runs.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
+    + (pkgRuns.length ? `<h2 class="sec">剧本包 · 走原著线</h2>` + pkgRuns.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
+      <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · ${r.n_stages?`${r.n_stages} 幕 · `:""}<span class="badge">剧本包</span></div></div>`).join("") : "")
+    + (bookRuns.length ? (pkgRuns.length ? `<h2 class="sec">原著书籍</h2>` : "") + bookRuns.map(r=>`<div class="card card--tap" onclick="plotlinePickStage('${jq(r.run_id)}')">
       <div class="name">${esc(r.novel)}</div><div class="meta">${(r.characters||[]).length} 位角色 · <span class="badge">有世界卡</span></div></div>`).join("")
-      : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"}))
+      : (pkgRuns.length ? "" : uiEmptyState({title:"暂无带世界卡的书", reason:"走原著线需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"去写一张角色卡", secondaryAction:"setNav('writer')", icon:"书"})))
     + cardSec;
   window.scrollTo(0,0);
 }
@@ -1726,6 +1745,8 @@ function plotlineStartCard(cardId, anchorIdx){
 /* ============ 方向三：黄金路径 · 一键魂穿开局 ============
  * 3 屏：选书 → 选人+导演风格 → 选开场（沉浸式），直入 plotrun 剧情运行时。 */
 function goldenPickBook(){
+  _preloadDistillBooks();
+  try{ if(window.RP_DISTILL_BUILTIN){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const idx = (window.__DATA__ && window.__DATA__.index) || [];
   const runs = idx.filter(r => r.has_worldcard);
   let resumable = {};
@@ -1737,7 +1758,7 @@ function goldenPickBook(){
       const cover = (window.BOOKCOVER||{})[r.novel];
       return `<div class="card card--tap" onclick="goldenPickChar(${jq(i)})">
       <div class="row">${cover?`<img class="bookcover gbk" src="${esc(cover)}" alt="${esc(r.novel)}封面" width="64" height="86" loading="lazy" onerror="this.onerror=null;this.src='bg/book_cover_default.jpg'">`:""}<div><div class="name">《${esc(r.novel)}》</div>
-      <div class="meta">${(r.characters||[]).length} 位角色${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
+      <div class="meta">${(r.characters||[]).length} 位角色${String(r.run_id||"").indexOf("distill_")===0?' · <span class="badge">剧本包</span>':""}${resumable[r.run_id]?' · <span class="badge">可继续</span>':""}</div>
       </div><div class="tm-go" style="margin-left:auto">›</div></div></div>`;}).join("")
       : uiEmptyState({title:"暂无带世界卡的书", reason:"一键魂穿需要先有世界卡；导入作品后可在书架查看蒸馏进度。", primaryLabel:"去书架导入作品", primaryAction:"setNav('product')", secondaryLabel:"返回穿越", secondaryAction:"showTraverse()", icon:"书"}));
   window._goldenRuns = runs;
