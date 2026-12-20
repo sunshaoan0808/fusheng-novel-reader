@@ -712,6 +712,7 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 
 /* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
 function memoryRowsFor(memRes, ctx, estFn){
+  if(memRes && Array.isArray(memRes.memoryRows)) return memRes.memoryRows;
   var rows = [];
   var mb = ctx && ctx.memBudgeted;
   var memText = memRes ? String(memRes.text || "") : "";
@@ -891,7 +892,7 @@ function buildMessages(card, ctx, budget){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex});
+        perspective: ctx.memBudgeted.perspective, apex: ctx.memBudgeted.apex});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");

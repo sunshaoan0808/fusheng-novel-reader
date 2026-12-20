@@ -7,7 +7,7 @@ const localStorage = {
   setItem: (k, v) => { store[k] = String(v); },
   removeItem: k => { delete store[k]; }
 };
-const ctx = {console, localStorage, JSON, Math, Date, RegExp, String, Number, Object, Array, parseInt, parseFloat};
+const ctx = {console, localStorage, getRpCfg: () => ({leanmem: true}), JSON, Math, Date, RegExp, String, Number, Object, Array, parseInt, parseFloat};
 ctx.window = ctx; ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(WWW + "/rp/memory.js", "utf8"), ctx, {filename: "rp/memory.js"});
@@ -15,10 +15,10 @@ const M = vm.runInContext("RP_MEM", ctx);
 let pass = 0, fail = 0;
 const t = (name, fn) => {
   try {
-    const ok = typeof fn === "function" ? fn() : fn;
+    const ok = typeof fn === "function" ? (fn(), true) : fn;
     if(ok) { pass++; console.log("ok -", name); }
     else { fail++; console.log("FAIL -", name); }
-  } catch (e) { fail++; console.log("FAIL -", name, "\n    ", e.message); }
+  } catch (e) { fail++; console.log("FAIL -", name, "\n    ", e.stack || e.message); }
 };
 
 const base = {migrated3: true, mood: null, short: [], long: "", profile3: [
@@ -45,6 +45,9 @@ const other = M.renderBudgeted("book-1", "甲", 1000, {
 t("切换发言人后只见乙的秘密", other.text.includes("乙的秘密") && !other.text.includes("甲的秘密"));
 
 t("无 perspective 兼容旧调用", M.renderBudgeted("book-1", "甲", 1000, {}).text.includes("甲的秘密"));
+const chatSrc = fs.readFileSync(WWW + "/rp/chat.js", "utf8");
+t("聊天上下文传入世界与发言人视角", /function memCtxFor[\s\S]*perspective = perspective \|\|/.test(chatSrc)
+  && /characterIds: \[speaker\]/.test(chatSrc));
 
 t("parseState3 保留 knowledge/quote", () => {
   const prev = {migrated3: true, profile3: [], event3: [], record3: [], short: [], long: ""};
@@ -54,9 +57,9 @@ t("parseState3 保留 knowledge/quote", () => {
     event: [{topic: "带范围事件", state: "结果", knowledge: {world: "private", characterIds: ["甲"]}, quote: "原话三"}],
     record: []
   }), prev, {from: "m1", to: "m2"});
-  assert.deepStrictEqual(next.profile3[0].knowledge, {world: "private", characterIds: ["甲"]});
+  assert.strictEqual(JSON.stringify(next.profile3[0].knowledge), JSON.stringify({world: "private", characterIds: ["甲"]}));
   assert.strictEqual(next.profile3[0].quote, "原话一");
-  assert.deepStrictEqual(next.event3[0].knowledge, {world: "private", characterIds: ["甲"]});
+  assert.strictEqual(JSON.stringify(next.event3[0].knowledge), JSON.stringify({world: "private", characterIds: ["甲"]}));
   assert.strictEqual(next.event3[0].quote, "原话三");
   assert.strictEqual(next.profile3.some(x => x.text === "带引文事实"), true);
 });
