@@ -62,6 +62,16 @@ t("变量宏带参数", mac.items[3].action === "var" && mac.items[3].args[0] ==
 t("未知宏待人工且保留字面", mac.items[2].status === "manual" &&
   mac.report.entries.some(e => e.path === "macros[2]" && e.status === "manual" && e.raw === "{{unknownng:x}}"));
 t("未知宏不改写原文", mac.text === "{{char}} 对 {{user}} 说 {{unknownng:x}} {{getvar::hp}} {{char}}");
+/* "没有按钮字段" 不是错误: 多数卡就没有 QuickReply, 不得记成拒绝污染整卡报告。 */
+const qrAbsent = C.convertQuickReplies({label: "普通文本"});
+t("无按钮字段不报拒绝", qrAbsent.items.length === 0 && qrAbsent.report.counts.rejected === 0 &&
+  qrAbsent.report.entries.length === 0);
+/* 键存在但类型不对: 降级可追踪, 不静默丢弃。 */
+const qrBadBox = C.convertQuickReplies({quick_replies: "不是数组"});
+t("坏 QuickReply 容器降级可追踪", qrBadBox.items.length === 0 &&
+  qrBadBox.report.entries.some(e => e.status === "degraded" && e.rule === "invalid_qr_container" &&
+    e.path === "quick_replies"));
+t("非对象输入仍拒绝", C.convertQuickReplies("不是数组").report.counts.rejected === 1);
 const macBad = C.convertMacros({x: 1});
 t("非文本宏输入安全降级", macBad.items.length === 0 && macBad.report.counts.rejected === 1 && macBad.text === "");
 const macNone = C.convertMacros("没有宏的文本");
@@ -112,6 +122,14 @@ const reportText = (function(out){
 t("每条报告都带状态与路径", full.report.entries.every(function(e){
   return e.status && typeof e.path === "string" && e.reason;
 }) && reportText.indexOf("[converted]") >= 0);
+/* 整卡没装 QuickReply 是常态: 报告状态不能被它拉到 rejected。 */
+const noQr = C.convert({data: {name: "无按钮卡", first_mes: "开场"}});
+t("无 QuickReply 的卡不报拒绝", noQr.quickReplies.length === 0 && noQr.report.counts.rejected === 0 &&
+  noQr.report.status === "converted" &&
+  !noQr.report.entries.some(e => e.rule === "invalid_qr_container"));
+const noQrV1 = C.convert({name: "v1 无按钮", first_mes: "开场"});
+t("v1 扁平卡无 QuickReply 同样干净", noQrV1.report.counts.rejected === 0 &&
+  noQrV1.report.entries.every(e => (e.category || "") !== "quickReplies"));
 
 /* golden: 整卡转换结果逐项对比且可复现; 未知项可追踪。 */
 const path = require("path");
