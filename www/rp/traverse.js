@@ -932,7 +932,20 @@ if(di < 0) break;
 pList.splice(di, 1);
 pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
 }
-var hr = takeHistory(ctx.history || [], avail - pUsed);
+/* ST 预设条目删完仍超预算时，继续裁剪 App parts；保留身份/核心段在前，
+ * 先缩世界书、长期记忆和在场人物，避免 ST parts 绕过预算直接整段超发。 */
+if(pUsed > avail && P && typeof P.clipTokens === "function"){
+var trimParts = ["lore", "travMemory", "travCast", "travState", "scenario", "examples", "charPers", "charDesc"];
+for(var tpi = 0; tpi < trimParts.length && pUsed > avail; tpi++){
+var tpk = trimParts[tpi], tpv = parts[tpk];
+if(typeof tpv !== "string" || !tpv) continue;
+var excess = pUsed - avail;
+var target = Math.max(0, est(tpv) - excess - 8);
+parts[tpk] = P.clipTokens(tpv, target);
+pUsed = RP_PRESET.sysTokens({prompts: pList}, parts);
+}
+}
+var hr = takeHistory(ctx.history || [], Math.max(0, avail - pUsed));
 parts.history = hr.hist;
 var pmsgs = RP_PRESET.assemble({prompts: pList}, parts);
 pmsgs.push({role: "system", content: travPost()});
