@@ -31,7 +31,10 @@ const ms = CHAT.members;
 const k = chatHistKey();
 const gkey = ms.slice().sort().join("_");
 const hostState = (typeof RP_GROUP_HOST !== "undefined") ? RP_GROUP_HOST.ensure(k, CHAT.runId, ms) : null;
-CHAT.hostEnabled = true; CHAT.hostState = hostState;
+/* 默认保留手动主持；按群持久化导演模式，不在进页时强制覆盖用户选择。 */
+let hostEnabled = !!hostState;
+try{ hostEnabled = hostEnabled && localStorage.getItem("nd_group_host_" + CHAT.runId + "_" + gkey) !== "0"; }catch(e){}
+CHAT.hostEnabled = hostEnabled; CHAT.hostState = hostState;
 /* v13：登记到书包索引，下课后复盘能找到这个群（历史搬去 IDB 后也能找）。 */
 try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, ms); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -46,7 +49,7 @@ ${chatBgHTML()}
 <div class="chathead" id="chathead">
 <button class="backbtn" onclick="exitChat()">‹</button>
 <div class="stack">${stack}</div>
-<div class="cname">${esc(visitingGroup ? "串门群聊" : "群聊")} · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="group_host_status" class="aimark">手动控场</span> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
+<div class="cname">${esc(visitingGroup ? "串门群聊" : "群聊")} · ${ms.length} 人<span class="aimark">AI</span><small>${esc(ms.join("、"))}</small> <span id="group_host_status" class="aimark">${CHAT.hostEnabled ? "手动控场" : "导演群聊"}</span> <span id="chapter_hbadge" style="display:none;font-size:calc(11px * var(--fs));color:var(--gold);border:1px solid var(--line-soft);border-radius:999px;padding:1px 8px;cursor:pointer" onclick="chapterPicker()"></span></div>
 <button class="menubtn" onclick="toggleChatSearch()" title="搜索聊天记录">${icon("search")}</button>
 <button class="menubtn" onclick="toggleDrawer(true)" title="菜单">${icon("menu")}</button>
 </div>
@@ -60,6 +63,9 @@ ${chatBgHTML()}
 <div class="scrim" id="scrim" onclick="toggleDrawer(false)"></div>
 <div class="drawer" id="drawer">
 <div class="dgrid"><button class="dtile" onclick="toggleDrawer(false);openSaves()"><span class="dtile-ic" aria-hidden="true">${icon("save",20)}</span><span class="dtile-lb">平行存档</span></button><button class="dtile" onclick="toggleDrawer(false);wallpaperEditor()"><span class="dtile-ic" aria-hidden="true">${icon("image",20)}</span><span class="dtile-lb">聊天壁纸</span></button><button class="dtile" onclick="toggleDrawer(false);plotEditor()"><span class="dtile-ic" aria-hidden="true">${icon("book-open",20)}</span><span class="dtile-lb">剧情线</span></button><button class="dtile" onclick="toggleDrawer(false);showBagQuest()"><span class="dtile-ic" aria-hidden="true">${icon("bookmark",20)}</span><span class="dtile-lb">行囊任务</span></button><button class="dtile" onclick="toggleDrawer(false);loreEditor('${jq(CHAT.runId)}','chat')"><span class="dtile-ic" aria-hidden="true">${icon("books",20)}</span><span class="dtile-lb">世界书</span></button></div>
+<h3>群聊模式</h3>
+<button class="ditem" onclick="toggleGroupHostMode()">${CHAT.hostEnabled ? "切换为导演群聊" : "切换为手动主持"}</button>
+<div class="hint" style="margin:0 0 6px">手动主持一次只生成一位；导演群聊启用导演调度与配角，按发言顺序生成本轮角色。切换不改聊天历史。</div>
 <h3>主持控场</h3>
 <div class="hint" style="margin:0 0 6px">一次只生成一位角色。点名字指定下一位；不点名时按发言欲自动举手一位（禁言者不举手，@谁谁优先）。停止会取消在飞生成，恢复不会自动续话。</div>
 <div class="btnrow" style="margin-bottom:8px"><button class="btn ghost" onclick="stopGroupHost()">⏹ 停止</button><button class="btn ghost" onclick="resumeGroupHost()">▶ 恢复</button></div>
@@ -124,7 +130,7 @@ attachHeadHide(); /* 先定栏位显隐再渲染，免进场滚动被钳走（�
 renderScenChips();
 renderChat(true); /* 首屏新 #chatlog 必在底部：显式 forceBottom，免同步布局 */
 const _hostStatus = document.getElementById("group_host_status");
-if(_hostStatus && hostState && hostState.scheduler && hostState.scheduler.phase === "PAUSED") _hostStatus.textContent = "已停止";
+if(_hostStatus && CHAT.hostEnabled && hostState && hostState.scheduler && hostState.scheduler.phase === "PAUSED") _hostStatus.textContent = "已停止";
 renderGRelBox();
 paintChatBg();
 updateChapterBadge();
@@ -156,8 +162,23 @@ try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSaf
 });
 }
 }
+window.toggleGroupHostMode = ()=>{
+  if(typeof STREAMING !== "undefined" && STREAMING){ rpToast("请先停止生成再切换群聊模式"); return; }
+  const next = CHAT.hostEnabled === false;
+  if(next && typeof RP_GROUP_HOST === "undefined"){ rpToast("主持模块未加载，请重试"); return; }
+  const gk = (CHAT.members || []).slice().sort().join("_");
+  try{ localStorage.setItem("nd_group_host_" + CHAT.runId + "_" + gk, next ? "1" : "0"); }
+  catch(e){ rpToast("群聊模式保存失败，请重试"); return; }
+  CHAT.hostEnabled = next; CHAT.forcedSpeaker = null;
+  if(typeof RP_GROUP_HOST !== "undefined" && typeof RP_GROUP_HOST.clearNext === "function")
+    CHAT.hostState = RP_GROUP_HOST.clearNext(chatHistKey());
+  window.__autoGroup = {on:false, left:0};
+  window.__hostAutoPick = null;
+  rpToast(next ? "已切换为手动主持" : "已切换为导演群聊");
+  toggleDrawer(false); showChat();
+};
 window.forceSpeaker = (n)=>{
-  if(typeof RP_GROUP_HOST !== "undefined"){
+  if(CHAT.hostEnabled !== false && typeof RP_GROUP_HOST !== "undefined"){
     const same = CHAT.forcedSpeaker === n || (CHAT.hostState && CHAT.hostState.nextSpeaker === "cast:" + n);
     const r = same ? {ok:true, state:RP_GROUP_HOST.clearNext(chatHistKey())}
       : RP_GROUP_HOST.setNext(chatHistKey(), CHAT.runId, CHAT.members, n);
