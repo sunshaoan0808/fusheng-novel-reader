@@ -1841,6 +1841,7 @@ async function send(runId, name, text, opts){
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    plotDecision: opts.plotDecision || null,
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
