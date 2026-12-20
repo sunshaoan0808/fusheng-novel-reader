@@ -2785,6 +2785,14 @@ var PRESETS = {
 
 /* S-5 按卡文风档 (对标 Kindroid llm_flair): companion / roleplay / narrative / classic / minimal。
  * 角色级选项, 不是全局预设。 */
+var BUDGET_POLICY = {
+  /* ST 预设静态条目只表达文风与格式，冲突时让出主体空间。 */
+  presetStyleRatio: 0.25,
+  /* 蒸馏包的核心身份/性格/语言信息在冲突时优先保留。 */
+  distillCoreRatio: 0.5,
+  distillCoreMin: 768,
+};
+
 var FLAIR = {
   companion: {name: "陪伴", desc: "像亲密朋友聊天",
     instr: "【文风·陪伴】像亲密朋友聊天：温暖、主动关心，生活气息浓；多倾听多回应，不过度戏剧化，不写大段独白。"},
@@ -2800,6 +2808,21 @@ var FLAIR = {
 function flairInstr(f){
   var k = String(f || "").trim().toLowerCase();
   return (FLAIR[k] && FLAIR[k].instr) || "";
+}
+function capPresetStyle(prompts, maxTokens){
+  var used = 0;
+  maxTokens = Math.max(0, Math.floor(+maxTokens || 0));
+  (prompts || []).forEach(function(p){
+    if(!p || p.enabled === false || p.marker || !p.content) return;
+    var text = String(p.content);
+    var remain = maxTokens - used;
+    if(remain <= 0){ p.enabled = false; p.content = ""; return; }
+    var clipped = estTokens(text) > remain ? clipTokens(text, remain) : text;
+    if(!clipped){ p.enabled = false; p.content = ""; return; }
+    p.content = clipped;
+    used += estTokens(clipped);
+  });
+  return used;
 }
 
 /* 2026-12-06 第一步: ST 分支恢复 sysprompt/flair 段用的小工具。
@@ -3131,6 +3154,7 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
+    var __distillCard = !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
@@ -3179,7 +3203,12 @@ function buildMessages(card, ctx, budget){
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
-    var pList = stP.prompts.slice();
+    var pList = stP.prompts.map(function(pe){
+      if(!pe || typeof pe !== "object") return pe;
+      var pc = {};
+      Object.keys(pe).forEach(function(k){ pc[k] = pe[k]; });
+      return pc;
+    });
     /* 名称标签自动启停：带标签条件的提示词条目仅 activeTags 命中时启用，
      * 不命中时跳过；无标签条目保持原 enabled 行为。 */
     try{
@@ -3290,6 +3319,7 @@ function buildMessages(card, ctx, budget){
       + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
+    capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
     if(fullCost > stAvail){
       var fixedParts = Object.assign({}, parts);
@@ -3304,13 +3334,27 @@ function buildMessages(card, ctx, budget){
       var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
-      for(var pi = 0; pi < perm.length; pi++){
-        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+      var coreKinds = {identity: true, core: true, speech: true};
+      var orderedPerm = perm.slice().sort(function(a, b){
+        if(!__distillCard) return a.pri - b.pri;
+        var ac = coreKinds[a.kind] ? 0 : 1, bc = coreKinds[b.kind] ? 0 : 1;
+        return ac - bc || a.pri - b.pri;
+      });
+      var coreLeft = __distillCard
+        ? Math.min(Math.max(0, appAvail - hardCost),
+          Math.max(BUDGET_POLICY.distillCoreMin, Math.floor(stAvail * BUDGET_POLICY.distillCoreRatio)))
+        : 0;
+      for(var pi = 0; pi < orderedPerm.length; pi++){
+        var pseg = orderedPerm[pi];
+        var ptxt = pseg.text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
         var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        if(__distillCard && coreKinds[pseg.kind]) bodyAvail = Math.min(bodyAvail, coreLeft);
         var clipped = clipTokens(ptxt, bodyAvail);
         var pt = estTokens(clipped);
-        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
-        else stDropped.push(perm[pi].kind);
+        if(clipped && keptCost + pt + hardCost <= appAvail){
+          kept.push(clipped); keptCost += pt;
+          if(__distillCard && coreKinds[pseg.kind]) coreLeft -= pt;
+        }else stDropped.push(pseg.kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
@@ -3541,7 +3585,7 @@ function buildMessages(card, ctx, budget){
     preset: preset.name,
     stPreset: stName,
     budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
-      sysTokens: used, histTokens: hUsed, histAvail: left},
+      stAvail: stP ? stAvail : null, sysTokens: used, histTokens: hUsed, histAvail: left},
     segments: segments,
     historyKeep: hKeep,
     historyDrop: hDrop,
@@ -3574,6 +3618,7 @@ var __api = {
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
+  BUDGET_POLICY: BUDGET_POLICY,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
   getLastAssembly: function(){ return lastAssembly; }
