@@ -146,9 +146,12 @@ function saveIndex(idx){
   _storeSet(INDEX_KEY, JSON.stringify(idx));
 }
 
-function createPackage(novelName){
-  // 加随机后缀: 同毫秒内连续创建(批量导入/快速重跑)原来会撞 id，后一个覆盖前一个
-  var id = "pkg_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+function createPackage(novelName, opts){
+  /* opts.id: 内置剧本包用固定 id，保证每次升级重新 seed 时幂等、不重复建包。 */
+  var o = (opts && typeof opts === "object") ? opts : {};
+  var id = (o.id && /^pkg_[A-Za-z0-9_]{1,80}$/.test(String(o.id))) ? String(o.id)
+    : "pkg_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+  if(o.id && getPackage(id)) return getPackage(id);
   var pkg = {
     id: id,
     novel: novelName,
@@ -156,6 +159,7 @@ function createPackage(novelName){
     characters: [],  // [{name, aliases, importance, count}]
     // 角色卡、关系、剧情存分开的 key
   };
+  if(o.builtin) pkg.builtin = true;
   var idx = listPackages();
   idx.push({id: id, novel: novelName, created: pkg.created, charCount: 0});
   saveIndex(idx);

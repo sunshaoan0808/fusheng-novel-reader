@@ -88,6 +88,7 @@ var GROUPS = {
     "rp/distill_macro.js",
     "rp/distill_memory.js",
     "rp/distill_style.js",
+    "data/distill_pkg_wangdiao.js",
     "rp/distill_ui.js"
   ]
 };

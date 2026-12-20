@@ -472,6 +472,34 @@ function resumeDistill(pkgId){
   onStartDistill();
 }
 
+/* 内置剧本包 seed：首开蒸馏页时把随包发布的剧本包写进本地存储（固定 id，幂等）。
+ * 数据来自 rp/lazy.js 的 distill 组最后加载的 data/distill_pkg_wangdiao.js。 */
+function seedBuiltinPackages(){
+  try{
+    var arr = (typeof window !== "undefined" && window && Array.isArray(window.__FS_BUILTIN_DISTILL_PKGS__))
+      ? window.__FS_BUILTIN_DISTILL_PKGS__ : [];
+    for(var i = 0; i < arr.length; i++){
+      var data = arr[i];
+      if(!data || !data.meta || typeof data.meta !== "object" || !data.meta.novel) continue;
+      var id = String(data.meta.id || "").slice(0, 80);
+      if(!id || DISTILL_PACKAGE.getPackage(id)) continue;
+      var pkg = DISTILL_PACKAGE.createPackage(String(data.meta.novel).slice(0, 200), {id: id, builtin: true});
+      if(!pkg) continue;
+      var san = DISTILL_PACKAGE.sanitizeImportCharacters(data.meta.characters);
+      pkg.characters = san.characters;
+      DISTILL_PACKAGE.updatePackage(pkg);
+      var cardsIn = (data.characters && typeof data.characters === "object" && !Array.isArray(data.characters)) ? data.characters : {};
+      Object.keys(cardsIn).forEach(function(name){
+        if(cardsIn[name] && typeof cardsIn[name] === "object") DISTILL_PACKAGE.saveCharacterCard(pkg.id, name, cardsIn[name]);
+      });
+      var keys = DISTILL_PACKAGE.DATA_KEYS || ["relations","plot","worldbook","provenance","audits","probes","openings","unanchored","change_log","char_backups","ledger","cast","timeline","char_events"];
+      keys.forEach(function(k){
+        if(data[k] != null) DISTILL_PACKAGE.saveData(pkg.id, k, data[k]);
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+
 function show(){
   /* 2026-11-28 用户口径改版: 点「蒸馏」先落主页(上传+剧本包, 已蒸的卡随时点开看),
    * 蒸馏中也不再被进度页劫持 —— 进度在主页下方成条(runStripHtml), 点条才进详情。
@@ -604,7 +632,8 @@ function render(){
       banner = DISTILL_BACKUP.renderBanner();
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner;
+  var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner
+    + `<input type="file" id="d_import_pkg_home" accept=".json" style="display:none">`;
   if(S.restoredPrep && (S.step === 2 || S.step === 3)){
     html += `<div class="card" style="border-color:var(--gold);margin-bottom:8px"><div style="font-size:calc(13px * var(--fs))">↩️ 已恢复上次未完成的准备：《${esc(S.fileName)}》的发现结果、勾选和计划都在，不用重新发现。</div></div>`;
     S.restoredPrep = false;   /* 只提示一次 */
@@ -643,6 +672,9 @@ function renderUpload(){
   return `<div id="d_resume_slot">${resumeBannerHtml()}${redoBannerHtml()}</div><div class="card">
     <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim);margin-bottom:12px">
       上传小说，自动发现角色，蒸馏成剧本包。生成走你在设置里配的模型接口。
+    </div>
+    <div class="btnrow" style="margin-bottom:10px">
+      <button class="btn" data-dact="pickImport">📥 导入剧本包 JSON</button>
     </div>
     <div class="field">
       <label>小说文件 (.txt)</label>
@@ -1400,6 +1432,7 @@ function pkgListHtml(pkgs, withDate){
         `<button class="btn" data-dact="pkgDelAll" style="color:var(--danger)">删除全部</button>` +
         `<button class="btn primary" data-dact="pkgSelMode">完成</button>`
       : `<button class="btn" data-dact="backToUpload">＋ 蒸馏新书</button>` +
+        `<button class="btn" data-dact="pickImport">📥 导入</button>` +
         `<button class="btn" data-dact="pkgSelMode">管理</button>`) +
     `</div>`;
   var rows = pkgs.map(function(p){
@@ -1470,7 +1503,7 @@ function onPauseClick(e){
   else if(e.target.id === "d_abort") abortDistill();
 }
 function onImportChange(e){
-  if(e.target && e.target.id === "d_import_pkg" && e.target.files && e.target.files[0]){
+  if(e.target && (e.target.id === "d_import_pkg" || e.target.id === "d_import_pkg_home") && e.target.files && e.target.files[0]){
     importPkg(e.target.files[0]);
     e.target.value = "";
     return;
@@ -3693,6 +3726,11 @@ async function onDelegatedClick(e){
   var d = el.dataset || {}, act = d.dact, idx = parseInt(d.didx, 10);
   try{
     switch(act){
+      case "pickImport": {
+        var _imp = document.getElementById("d_import_pkg_home") || document.getElementById("d_import_pkg");
+        if(_imp) _imp.click();
+        break;
+      }
       case "crossBook": await crossBookFlow(d.did, d.dname); break;
       case "crossTarget": await crossBookFlow(d.did, d.dname, d.dtarget); break;
       case "crossStart": crossBookStart(); break;
@@ -3773,5 +3811,6 @@ if(typeof document !== "undefined" && document && typeof document.addEventListen
   document.addEventListener("change", onImportChange);
 }
 
+try{ seedBuiltinPackages(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return api;
 })();
