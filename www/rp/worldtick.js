@@ -139,6 +139,126 @@ function listIds(v, max){
   }
   return out;
 }
+function listIdsLoose(v, max){
+  if(Array.isArray(v)){
+    var arrOut = [], arrSeen = Object.create(null);
+    for(var ai = 0; ai < v.length && arrOut.length < (max || MAX_LIST); ai++){
+      var item = v[ai];
+      if(isObj(item)) item = ownGet(item, "id") || ownGet(item, "name");
+      if(typeof item === "string" || typeof item === "number"){
+        var sub = String(item).split(/[\s,，;；]+/);
+        for(var si = 0; si < sub.length && arrOut.length < (max || MAX_LIST); si++){
+          var sid = safeId(sub[si]);
+          if(!sid || arrSeen[sid]) continue;
+          arrSeen[sid] = 1;
+          arrOut.push(sid);
+        }
+      }
+    }
+    return arrOut;
+  }
+  if(typeof v === "string" || typeof v === "number"){
+    var out = [], seen = Object.create(null);
+    var parts = String(v).split(/[\s,，;；]+/);
+    for(var i = 0; i < parts.length && out.length < (max || MAX_LIST); i++){
+      var id = safeId(parts[i]);
+      if(!id || seen[id]) continue;
+      seen[id] = 1;
+      out.push(id);
+    }
+    return out;
+  }
+  if(isObj(v)){
+    var out2 = [], keys;
+    try { keys = Object.keys(v); } catch(e){ keys = []; }
+    for(var j = 0; j < keys.length && out2.length < (max || MAX_LIST); j++){
+      var k = safeId(keys[j]);
+      if(!k) continue;
+      var val = ownGet(v, keys[j]);
+      if(val !== undefined && val !== null && val !== false && val !== 0 && val !== ""){
+        if(out2.indexOf(k) < 0) out2.push(k);
+      }
+    }
+    return out2;
+  }
+  return [];
+}
+function normalizeFactions(raw){
+  var out = {}, arr = [];
+  if(Array.isArray(raw)) arr = raw;
+  else if(isObj(raw)){
+    var keys;
+    try { keys = Object.keys(raw); } catch(e){ keys = []; }
+    for(var i = 0; i < keys.length && i < 200; i++){
+      if(DANGEROUS[keys[i]]) continue;
+      var fv = ownGet(raw, keys[i]);
+      if(isObj(fv)){
+        var item = {};
+        Object.keys(fv).forEach(function(k){ item[k] = fv[k]; });
+        if(!item.id) item.id = keys[i];
+        arr.push(item);
+      } else if(typeof fv === "string" || typeof fv === "number"){
+        arr.push({ id: keys[i], name: fv });
+      }
+    }
+  }
+  for(var a = 0; a < arr.length && a < 200; a++){
+    var f = arr[a];
+    if(!isObj(f)) continue;
+    var rawId = ownGet(f, "id");
+    var id = safeId(rawId);
+    if(!id && (rawId === undefined || rawId === null || rawId === "")) id = safeId(ownGet(f, "name"));
+    if(!id || hasOwn(out, id)) continue;
+    var faction = {
+      id: id,
+      name: safeStr(ownGet(f, "name") || id, 80) || id,
+      hostile: listIdsLoose(ownGet(f, "hostile") || ownGet(f, "enemies"), 100)
+    };
+    if(hasOwn(f, "relay")){
+      var rv = ownGet(f, "relay");
+      if(typeof rv === "boolean") faction.relay = rv;
+      else if(Array.isArray(rv)) faction.relay = listIdsLoose(rv, 100);
+      else if(typeof rv === "string" || typeof rv === "number") faction.relay = safeStr(rv, 40);
+      else if(isObj(rv)) faction.relay = safeClone(rv, 3);
+    }
+    out[id] = faction;
+  }
+  return out;
+}
+function normalizeRelationPairs(raw, kind){
+  var out = [], seen = Object.create(null);
+  if(!Array.isArray(raw)) return out;
+  for(var i = 0; i < raw.length && out.length < 300; i++){
+    var it = raw[i], a = "", b = "";
+    if(Array.isArray(it) && it.length >= 2){
+      a = safeId(it[0]);
+      b = safeId(it[1]);
+    } else if(isObj(it)){
+      if(kind === "informed"){
+        a = safeId(ownGet(it, "actorId") || ownGet(it, "actor") || ownGet(it, "a") || ownGet(it, "from"));
+        b = safeId(ownGet(it, "factId") || ownGet(it, "fact") || ownGet(it, "b") || ownGet(it, "to") || ownGet(it, "id"));
+      } else {
+        a = safeId(ownGet(it, "a") || ownGet(it, "from") || ownGet(it, "actorId") || ownGet(it, "actor") || ownGet(it, "source"));
+        b = safeId(ownGet(it, "b") || ownGet(it, "to") || ownGet(it, "targetId") || ownGet(it, "target") || ownGet(it, "actorId2"));
+      }
+    }
+    if(!a || !b) continue;
+    if(kind !== "informed" && a === b) continue;
+    var key = a + "\u0001" + b;
+    if(seen[key]) continue;
+    seen[key] = 1;
+    out.push([a, b]);
+  }
+  return out;
+}
+function normalizeRelations(raw){
+  var o = isObj(raw) ? raw : {};
+  return {
+    allied: normalizeRelationPairs(ownGet(o, "allied"), "allied"),
+    enemy: normalizeRelationPairs(ownGet(o, "enemy"), "enemy"),
+    informed: normalizeRelationPairs(ownGet(o, "informed"), "informed")
+  };
+}
 
 function normalizeClock(raw){
   var day = 0, label = "";
@@ -302,7 +422,9 @@ function normalizeActor(raw, fallbackId, defaultDay){
   var aliveRaw = ownGet(raw, "alive");
   var alive = !(aliveRaw === false || aliveRaw === 0 || aliveRaw === "false");
   var goals = normalizeItemList(ownGet(raw, "goals"), "goal", 50);
-  var knowledge = normalizeKnowledgeMap(ownGet(raw, "knowledge"), defaultDay);
+  var rawKnowledge = ownGet(raw, "knowledge");
+  if(rawKnowledge === undefined || rawKnowledge === null) rawKnowledge = ownGet(raw, "beliefs");
+  var knowledge = normalizeKnowledgeMap(rawKnowledge, defaultDay);
   var plan = normalizeItemList(ownGet(raw, "plan"), "plan", 60);
   var planId = safeId(ownGet(raw, "planId")) || derivePlanId(plan);
   var out = {
@@ -338,6 +460,21 @@ function normalizeActor(raw, fallbackId, defaultDay){
     else if(k === "locationId" || k === "factionId"){ var sid = safeId(v); if(sid) out[k] = sid; }
     else out[k] = safeClone(v, 3);
   });
+  if(!out.factionId){
+    var facRaw = ownGet(raw, "faction");
+    if(facRaw == null) facRaw = ownGet(raw, "affiliation");
+    if(facRaw == null) facRaw = ownGet(raw, "group");
+    if(isObj(facRaw)) facRaw = ownGet(facRaw, "id") || ownGet(facRaw, "name");
+    var fid = safeId(facRaw);
+    if(fid) out.factionId = fid;
+  }
+  if(hasOwn(raw, "hostile") || hasOwn(raw, "enemies")){
+    var hostile = listIdsLoose(ownGet(raw, "hostile") || ownGet(raw, "enemies"), 100);
+    if(hostile.length) out.hostile = hostile;
+  } else if(isObj(ownGet(raw, "attrs"))){
+    var attrsHostile = listIdsLoose(ownGet(ownGet(raw, "attrs"), "hostile"), 100);
+    if(attrsHostile.length) out.hostile = attrsHostile;
+  }
   return out;
 }
 function normalizeActorsMap(raw, defaultDay){
@@ -587,6 +724,7 @@ function normalizeStateRaw(raw, opts){
   var src = coerceStateObject(raw);
   var o = isObj(opts) ? opts : null;
   var clockRaw = null, actorsRaw = null, eventsRaw = null, logRaw = null;
+  var factionsRaw = null, relationsRaw = null, metadataRaw = null, relationsAutoRaw = null;
   if(src){
     clockRaw = ownGet(src, "clock");
     if(clockRaw === undefined){
@@ -597,6 +735,10 @@ function normalizeStateRaw(raw, opts){
     actorsRaw = ownGet(src, "actors");
     eventsRaw = ownGet(src, "events");
     logRaw = ownGet(src, "log");
+    factionsRaw = ownGet(src, "factions");
+    relationsRaw = ownGet(src, "relations");
+    metadataRaw = ownGet(src, "metadata");
+    relationsAutoRaw = ownGet(src, "relationsAuto");
   }
   if(clockRaw === undefined && o) clockRaw = ownGet(o, "clock");
   if(clockRaw === undefined && o){
@@ -607,14 +749,55 @@ function normalizeStateRaw(raw, opts){
   if(actorsRaw === undefined && o) actorsRaw = ownGet(o, "actors");
   if(eventsRaw === undefined && o) eventsRaw = ownGet(o, "events");
   if(logRaw === undefined && o) logRaw = ownGet(o, "log");
+  if(factionsRaw === undefined && o) factionsRaw = ownGet(o, "factions");
+  if(relationsRaw === undefined && o) relationsRaw = ownGet(o, "relations");
+  if(metadataRaw === undefined && o) metadataRaw = ownGet(o, "metadata");
+  if(relationsAutoRaw === undefined && o) relationsAutoRaw = ownGet(o, "relationsAuto");
+  if((factionsRaw === undefined || factionsRaw === null) && isObj(metadataRaw))
+    factionsRaw = ownGet(metadataRaw, "factions");
+  if((relationsRaw === undefined || relationsRaw === null) && isObj(metadataRaw))
+    relationsRaw = ownGet(metadataRaw, "relations");
   var clock = normalizeClock(clockRaw);
+  var factions = normalizeFactions(factionsRaw);
+  var relations = normalizeRelations(relationsRaw);
+  if(isObj(metadataRaw)){
+    if(isObj(ownGet(metadataRaw, "factions")) || Array.isArray(ownGet(metadataRaw, "factions"))){
+      var mf = normalizeFactions(ownGet(metadataRaw, "factions"));
+      Object.keys(mf).forEach(function(id){
+        if(!hasOwn(factions, id)) factions[id] = mf[id];
+      });
+    }
+    if(isObj(ownGet(metadataRaw, "relations"))){
+      var mr = normalizeRelations(ownGet(metadataRaw, "relations"));
+      ["allied", "enemy", "informed"].forEach(function(kind){
+        var seenRel = Object.create(null);
+        for(var ri = 0; ri < relations[kind].length; ri++)
+          seenRel[relations[kind][ri][0] + "\u0001" + relations[kind][ri][1]] = 1;
+        for(var rj = 0; rj < mr[kind].length; rj++){
+          var k2 = mr[kind][rj][0] + "\u0001" + mr[kind][rj][1];
+          if(!seenRel[k2]){ seenRel[k2] = 1; relations[kind].push(mr[kind][rj]); }
+        }
+      });
+    }
+  }
   var out = {
     v: VERSION,
     clock: clock,
     actors: normalizeActorsMap(actorsRaw, clock.day),
     events: normalizeEventsMap(eventsRaw),
+    factions: factions,
+    relations: relations,
     log: normalizeLog(logRaw)
   };
+  if(isObj(relationsAutoRaw)){
+    var relationsAuto = normalizeRelations(relationsAutoRaw);
+    if(relationsAuto.allied.length || relationsAuto.enemy.length || relationsAuto.informed.length)
+      out.relationsAuto = relationsAuto;
+  }
+  if(isObj(metadataRaw)){
+    var metadata = safeClone(metadataRaw, 4);
+    if(isObj(metadata) && Object.keys(metadata).length) out.metadata = metadata;
+  }
   if(src){
     var aai = ownGet(src, "appliedActionIds");
     if(Array.isArray(aai)){
@@ -640,7 +823,8 @@ function normalizeState(raw, opts){
   try {
     return normalizeStateRaw(raw, opts);
   } catch(e){
-    return { v: VERSION, clock: { day: 0, label: "" }, actors: {}, events: {}, log: [] };
+    return { v: VERSION, clock: { day: 0, label: "" }, actors: {}, events: {}, factions: {},
+      relations: { allied: [], enemy: [], informed: [] }, log: [] };
   }
 }
 
@@ -1384,6 +1568,619 @@ function applyAvoidance(state, text, opts){
   return { ok: true, state: st, invalidated: invalidated, matchedActors: matchedActors };
 }
 
+/* ================= P2-c：势力/关系固定点推理（同阵营/敌对/知情 relay+信任） =================
+ * 纯函数，不写 DOM/LLM/网络；默认不广播知识，不改 actor.knowledge。
+ * 输入兼容 worldtick 运行时状态（actors[].knowledge / factions / metadata）与世界卡种子；
+ * 关系只由显式 faction/hostile/relay/trust 与 actor 私有知识推导，未知/坏数据安全跳过。 */
+var REL_DEFAULT_TRUST = 0.6;
+var REL_MAX_PAIRS = 2000;
+var REL_MAX_EDGES = 2000;
+var REL_MAX_ITER = 50;
+function relPairKey(a, b){
+  return String(a) + "\u0001" + String(b);
+}
+function relPairCmp(a, b){
+  if(a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+  if(a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+  return 0;
+}
+function relSafeNum(v){
+  if(typeof v === "number" && isFinite(v)) return Math.max(0, Math.min(1, v));
+  if(typeof v === "string" && v.trim()){
+    var n = Number(v);
+    if(isFinite(n)) return Math.max(0, Math.min(1, n));
+  }
+  return NaN;
+}
+function relReadTrustValue(raw, targetId){
+  if(typeof raw === "number" || typeof raw === "string") return relSafeNum(raw);
+  if(isObj(raw) && hasOwn(raw, targetId)) return relSafeNum(ownGet(raw, targetId));
+  return NaN;
+}
+function relActorTrust(st, receiverId, senderId){
+  var actor = hasOwn(st.actors, receiverId) ? st.actors[receiverId] : null;
+  if(!actor) return NaN;
+  var tv = NaN;
+  if(isObj(actor.attrs) && hasOwn(actor.attrs, "trust")) tv = relReadTrustValue(ownGet(actor.attrs, "trust"), senderId);
+  if(!isFinite(tv) && hasOwn(actor, "trust")) tv = relReadTrustValue(ownGet(actor, "trust"), senderId);
+  if(!isFinite(tv) && isObj(st.metadata) && isObj(ownGet(st.metadata, "trust"))){
+    var mt = ownGet(st.metadata, "trust");
+    if(hasOwn(mt, receiverId)) tv = relReadTrustValue(ownGet(mt, receiverId), senderId);
+  }
+  return tv;
+}
+function relActorRelayTargets(actor){
+  var out = [], seen = Object.create(null);
+  function add(v){
+    var ids = listIdsLoose(v, 100);
+    for(var i = 0; i < ids.length; i++){
+      if(!seen[ids[i]]){ seen[ids[i]] = 1; out.push(ids[i]); }
+    }
+  }
+  if(isObj(actor)){
+    if(hasOwn(actor, "relay")) add(ownGet(actor, "relay"));
+    if(isObj(actor.attrs) && hasOwn(actor.attrs, "relay")) add(ownGet(actor.attrs, "relay"));
+  }
+  return out;
+}
+function relAddEdge(edges, edgeSeen, from, to){
+  from = safeId(from);
+  to = safeId(to);
+  if(!from || !to || from === to) return false;
+  var k = relPairKey(from, to);
+  if(edgeSeen[k] || edgeSeen._count >= REL_MAX_EDGES) return false;
+  edgeSeen._count++;
+  edgeSeen[k] = 1;
+  if(!hasOwn(edges, from)) edges[from] = [];
+  edges[from].push(to);
+  return true;
+}
+function relAddRelayConfig(src, edges, edgeSeen){
+  if(src == null || typeof src === "function") return;
+  if(Array.isArray(src)){
+    for(var i = 0; i < src.length && i < 500; i++){
+      var item = src[i];
+      if(Array.isArray(item) && item.length >= 2){
+        relAddEdge(edges, edgeSeen, item[0], item[1]);
+      } else if(isObj(item)){
+        var from = ownGet(item, "from") || ownGet(item, "a") || ownGet(item, "actorId") || ownGet(item, "source") || ownGet(item, "src");
+        var toRaw = ownGet(item, "to");
+        if(toRaw === undefined) toRaw = ownGet(item, "b");
+        if(toRaw === undefined) toRaw = ownGet(item, "target");
+        if(toRaw === undefined) toRaw = ownGet(item, "targets");
+        if(from && toRaw !== undefined){
+          var tos = listIdsLoose(toRaw, 100);
+          for(var t = 0; t < tos.length; t++) relAddEdge(edges, edgeSeen, from, tos[t]);
+        }
+      }
+    }
+    return;
+  }
+  if(isObj(src)){
+    if(Array.isArray(ownGet(src, "edges"))){
+      relAddRelayConfig(ownGet(src, "edges"), edges, edgeSeen);
+      return;
+    }
+    var f = ownGet(src, "from") || ownGet(src, "a") || ownGet(src, "actorId");
+    var tRaw = ownGet(src, "to");
+    if(tRaw === undefined) tRaw = ownGet(src, "b") || ownGet(src, "target");
+    if(f && tRaw !== undefined){
+      var ts = listIdsLoose(tRaw, 100);
+      for(var x = 0; x < ts.length; x++) relAddEdge(edges, edgeSeen, f, ts[x]);
+      return;
+    }
+    var keys;
+    try { keys = Object.keys(src); } catch(e){ keys = []; }
+    for(var k = 0; k < keys.length && k < 200; k++){
+      if(DANGEROUS[keys[k]]) continue;
+      var fromId = safeId(keys[k]);
+      var val = ownGet(src, keys[k]);
+      var list = listIdsLoose(val, 100);
+      for(var j = 0; j < list.length; j++) relAddEdge(edges, edgeSeen, fromId, list[j]);
+    }
+  }
+}
+function relFactionRelayAllows(f, targetFid){
+  if(!f || !targetFid) return false;
+  var rv = hasOwn(f, "relay") ? ownGet(f, "relay") : undefined;
+  if(rv === true) return targetFid === f.id;
+  if(rv === false || rv == null) return false;
+  if(typeof rv === "string" || typeof rv === "number"){
+    var s = safeStr(rv, 40);
+    if(!s) return false;
+    if(s === "all" || s === "same" || s === "*" || s === f.id) return targetFid === f.id;
+    return s === targetFid;
+  }
+  if(Array.isArray(rv)){
+    var list = listIdsLoose(rv, 100);
+    var allowSame = list.indexOf("*") >= 0 || list.indexOf("all") >= 0 ||
+      list.indexOf("same") >= 0 || list.indexOf(f.id) >= 0;
+    if(allowSame && targetFid === f.id) return true;
+    if(targetFid !== f.id && list.indexOf(targetFid) >= 0) return true;
+    return false;
+  }
+  if(isObj(rv)){
+    if(ownGet(rv, "same") === true || ownGet(rv, "all") === true) return targetFid === f.id;
+    var arr = ownGet(rv, "to") || ownGet(rv, "factions") || ownGet(rv, "targets");
+    if(Array.isArray(arr)){
+      var ids = listIdsLoose(arr, 100);
+      if((ids.indexOf("*") >= 0 || ids.indexOf(f.id) >= 0) && targetFid === f.id) return true;
+      return targetFid !== f.id && ids.indexOf(targetFid) >= 0;
+    }
+  }
+  return false;
+}
+function relActorHostileTargets(actor){
+  if(!isObj(actor)) return [];
+  if(hasOwn(actor, "hostile")) return listIdsLoose(ownGet(actor, "hostile"), 100);
+  if(isObj(actor.attrs) && hasOwn(actor.attrs, "hostile")) return listIdsLoose(ownGet(actor.attrs, "hostile"), 100);
+  return [];
+}
+function computeRelations(st, opts){
+  var o = isObj(opts) ? opts : {};
+  var threshold = relSafeNum(o.threshold !== undefined ? o.threshold :
+    o.minTrust !== undefined ? o.minTrust :
+    o.trustThreshold !== undefined ? o.trustThreshold :
+    (isObj(st.metadata) ? ownGet(st.metadata, "trustThreshold") : undefined));
+  if(!isFinite(threshold)) threshold = REL_DEFAULT_TRUST;
+  var maxIter = Math.floor(safeNum(o.maxIterations !== undefined ? o.maxIterations :
+    o.maxRounds !== undefined ? o.maxRounds : REL_MAX_ITER, REL_MAX_ITER));
+  if(!isFinite(maxIter) || maxIter < 0) maxIter = REL_MAX_ITER;
+  if(maxIter > 200) maxIter = 200;
+  var maxPairs = Math.floor(safeNum(o.maxInformed !== undefined ? o.maxInformed :
+    o.maxPairs !== undefined ? o.maxPairs : REL_MAX_PAIRS, REL_MAX_PAIRS));
+  if(!isFinite(maxPairs) || maxPairs < 1) maxPairs = REL_MAX_PAIRS;
+  if(maxPairs > 5000) maxPairs = 5000;
+
+  var conflictList = [];
+  var alliedSet = Object.create(null), enemySet = Object.create(null);
+  var informedList = [], informedSeen = Object.create(null);
+  var baseAlliedKeys = Object.create(null), baseEnemyKeys = Object.create(null), baseInformedKeys = Object.create(null);
+  function addPairSet(set, a, b, listRef, seenRef){
+    if(!a || !b) return false;
+    if(listRef && seenRef){
+      var ik = relPairKey(a, b);
+      if(seenRef[ik]) return false;
+      seenRef[ik] = 1;
+      listRef.push([a, b]);
+      return true;
+    }
+    var k = relPairKey(a, b);
+    if(set[k]) return false;
+    set[k] = [a, b];
+    return true;
+  }
+  /* 显式/已有手写配置作为基关系（allied/enemy 对称化，informed 按 [actor,fact]） */
+  var baseRel = normalizeRelations(st.relations);
+  var i;
+  for(i = 0; i < baseRel.allied.length; i++){
+    baseAlliedKeys[relPairKey(baseRel.allied[i][0], baseRel.allied[i][1])] = 1;
+    baseAlliedKeys[relPairKey(baseRel.allied[i][1], baseRel.allied[i][0])] = 1;
+    addPairSet(alliedSet, baseRel.allied[i][0], baseRel.allied[i][1]);
+    addPairSet(alliedSet, baseRel.allied[i][1], baseRel.allied[i][0]);
+  }
+  for(i = 0; i < baseRel.enemy.length; i++){
+    baseEnemyKeys[relPairKey(baseRel.enemy[i][0], baseRel.enemy[i][1])] = 1;
+    baseEnemyKeys[relPairKey(baseRel.enemy[i][1], baseRel.enemy[i][0])] = 1;
+    addPairSet(enemySet, baseRel.enemy[i][0], baseRel.enemy[i][1]);
+    addPairSet(enemySet, baseRel.enemy[i][1], baseRel.enemy[i][0]);
+  }
+  for(i = 0; i < baseRel.informed.length; i++){
+    baseInformedKeys[relPairKey(baseRel.informed[i][0], baseRel.informed[i][1])] = 1;
+    addPairSet(null, baseRel.informed[i][0], baseRel.informed[i][1], informedList, informedSeen);
+  }
+
+  var factionIds = Object.keys(st.factions || {}).sort();
+  var factionNameToId = Object.create(null);
+  for(i = 0; i < factionIds.length; i++){
+    var fid = factionIds[i];
+    var fobj = st.factions[fid];
+    if(fobj && fobj.name && !hasOwn(factionNameToId, fobj.name)) factionNameToId[fobj.name] = fid;
+  }
+  var hostileFaction = Object.create(null);
+  for(i = 0; i < factionIds.length; i++){
+    var hf = st.factions[factionIds[i]];
+    var hlist = (hf && Array.isArray(hf.hostile)) ? hf.hostile : [];
+    for(var h = 0; h < hlist.length && h < 100; h++){
+      var target = safeId(hlist[h]);
+      if(!target && hasOwn(factionNameToId, cleanStr(hlist[h]))) target = factionNameToId[cleanStr(hlist[h])];
+      if(target) hostileFaction[relPairKey(factionIds[i], target)] = 1;
+    }
+  }
+  var membersByFaction = Object.create(null);
+  var actorIds = Object.keys(st.actors || {}).sort();
+  for(i = 0; i < actorIds.length; i++){
+    var a = st.actors[actorIds[i]];
+    if(!a) continue;
+    if(a.factionId && hasOwn(st.factions, a.factionId)){
+      if(!membersByFaction[a.factionId]) membersByFaction[a.factionId] = [];
+      membersByFaction[a.factionId].push(actorIds[i]);
+    }
+  }
+  function isActorHostileTo(aid, bid){
+    var aa = st.actors[aid], bb = st.actors[bid];
+    if(!aa || !bb) return false;
+    var hl = relActorHostileTargets(aa);
+    for(var x = 0; x < hl.length; x++){
+      var hv = hl[x];
+      if(hv === bid) return true;
+      if(bb.factionId && hv === bb.factionId) return true;
+      if(bb.factionId && st.factions[bb.factionId] && hv === st.factions[bb.factionId].name) return true;
+    }
+    return false;
+  }
+  /* 敌对阵营（含单向声明/同阵营自敌对）→ 双向 enemy */
+  for(i = 0; i < factionIds.length; i++){
+    var f1 = factionIds[i];
+    var m1 = membersByFaction[f1] || [];
+    for(var j = i; j < factionIds.length; j++){
+      var f2 = factionIds[j];
+      var hostile = !!hostileFaction[relPairKey(f1, f2)] || !!hostileFaction[relPairKey(f2, f1)];
+      if(!hostile) continue;
+      var m2 = membersByFaction[f2] || [];
+      for(var x = 0; x < m1.length; x++){
+        for(var y = 0; y < m2.length; y++){
+          if(m1[x] === m2[y]) continue;
+          addPairSet(enemySet, m1[x], m2[y]);
+          addPairSet(enemySet, m2[y], m1[x]);
+        }
+      }
+    }
+  }
+  /* actor 显式 hostile 关系（可指向 actor 或 faction） */
+  for(i = 0; i < actorIds.length; i++){
+    var aid = actorIds[i];
+    var actorHL = relActorHostileTargets(st.actors[aid]);
+    for(var hi = 0; hi < actorHL.length; hi++){
+      var targetId = actorHL[hi];
+      if(hasOwn(st.actors, targetId)){
+        addPairSet(enemySet, aid, targetId);
+        addPairSet(enemySet, targetId, aid);
+      } else {
+        var tf = hasOwn(st.factions, targetId) ? targetId :
+          (hasOwn(factionNameToId, cleanStr(targetId)) ? factionNameToId[cleanStr(targetId)] : "");
+        if(tf && membersByFaction[tf]){
+          for(var mi = 0; mi < membersByFaction[tf].length; mi++){
+            var other = membersByFaction[tf][mi];
+            if(other === aid) continue;
+            addPairSet(enemySet, aid, other);
+            addPairSet(enemySet, other, aid);
+          }
+        }
+      }
+    }
+  }
+  /* 同阵营非敌对/非自敌对 factions → allied 双向 */
+  for(i = 0; i < factionIds.length; i++){
+    var af = factionIds[i];
+    if(hostileFaction[relPairKey(af, af)]) continue;
+    var members = (membersByFaction[af] || []).slice().sort();
+    for(var p = 0; p < members.length; p++){
+      for(var q = p + 1; q < members.length; q++){
+        var ma = members[p], mb = members[q];
+        if(ma === mb) continue;
+        if(enemySet[relPairKey(ma, mb)] || enemySet[relPairKey(mb, ma)]) continue;
+        if(isActorHostileTo(ma, mb) || isActorHostileTo(mb, ma)) continue;
+        addPairSet(alliedSet, ma, mb);
+        addPairSet(alliedSet, mb, ma);
+      }
+    }
+  }
+  /* enemy 优先于 allied（同阵营敌对例外/手写冲突） */
+  Object.keys(alliedSet).forEach(function(k){
+    if(enemySet[k]){
+      conflictList.push({ type: "relation_conflict", relation: "allied/enemy",
+        args: alliedSet[k].slice(), winner: "enemy", loser: "allied", reason: "explicit hostile override" });
+      delete alliedSet[k];
+    }
+  });
+
+  /* informed 固定点：显式 knowledge/belief 出发，仅沿显式 relay 边 + 接收者信任发送者达阈 */
+  var relayEdges = Object.create(null), edgeSeen = Object.create(null);
+  edgeSeen._count = 0;
+  for(i = 0; i < actorIds.length; i++){
+    var rFrom = actorIds[i];
+    var rTargets = relActorRelayTargets(st.actors[rFrom]);
+    for(var r = 0; r < rTargets.length; r++) relAddEdge(relayEdges, edgeSeen, rFrom, rTargets[r]);
+  }
+  if(isObj(st.metadata)){
+    relAddRelayConfig(ownGet(st.metadata, "relay"), relayEdges, edgeSeen);
+    relAddRelayConfig(ownGet(st.metadata, "relays"), relayEdges, edgeSeen);
+  }
+  relAddRelayConfig(o.relay, relayEdges, edgeSeen);
+  relAddRelayConfig(o.relays, relayEdges, edgeSeen);
+  relAddRelayConfig(o.relayEdges, relayEdges, edgeSeen);
+  var sameFactionRelay = o.sameFactionRelay === true || o.relaySameFaction === true ||
+    (isObj(st.metadata) && (ownGet(st.metadata, "sameFactionRelay") === true || ownGet(st.metadata, "relaySameFaction") === true));
+  if(sameFactionRelay){
+    for(i = 0; i < factionIds.length; i++){
+      var sm = (membersByFaction[factionIds[i]] || []).slice().sort();
+      for(var sp = 0; sp < sm.length; sp++) for(var sq = 0; sq < sm.length; sq++){
+        if(sp !== sq) relAddEdge(relayEdges, edgeSeen, sm[sp], sm[sq]);
+      }
+    }
+  }
+  for(i = 0; i < factionIds.length; i++){
+    var sf = factionIds[i];
+    var srcMembers = (membersByFaction[sf] || []).slice().sort();
+    if(!srcMembers.length) continue;
+    for(var tfIdx = 0; tfIdx < factionIds.length; tfIdx++){
+      var targetFaction = factionIds[tfIdx];
+      if(!relFactionRelayAllows(st.factions[sf], targetFaction)) continue;
+      var dstMembers = (membersByFaction[targetFaction] || []).slice().sort();
+      for(var spi = 0; spi < srcMembers.length; spi++){
+        for(var dpi = 0; dpi < dstMembers.length; dpi++){
+          if(srcMembers[spi] !== dstMembers[dpi]) relAddEdge(relayEdges, edgeSeen, srcMembers[spi], dstMembers[dpi]);
+        }
+      }
+    }
+  }
+  /* 初始 informed：每个 actor 自己的 knowledge（只取事实 id），不广播 */
+  for(i = 0; i < actorIds.length; i++){
+    var ka = st.actors[actorIds[i]];
+    if(!ka || !isObj(ka.knowledge)) continue;
+    var fids = Object.keys(ka.knowledge).sort();
+    for(var fi = 0; fi < fids.length && fi < MAX_KNOWLEDGE; fi++){
+      var factId = safeId(fids[fi]);
+      if(factId) addPairSet(null, actorIds[i], factId, informedList, informedSeen);
+    }
+  }
+  var relayPredicates = [];
+  if(typeof o.relay === "function") relayPredicates.push(o.relay);
+  if(typeof o.relayFn === "function") relayPredicates.push(o.relayFn);
+  function relayAllowed(from, to){
+    var list = relayEdges[from] || [];
+    if(list.indexOf(to) >= 0) return true;
+    for(var pi = 0; pi < relayPredicates.length; pi++){
+      try { if(relayPredicates[pi](from, to)) return true; } catch(e){}
+    }
+    return false;
+  }
+  var frontier = [], seenInit = Object.create(null);
+  for(i = 0; i < informedList.length; i++){
+    var ik0 = relPairKey(informedList[i][0], informedList[i][1]);
+    if(seenInit[ik0]) continue;
+    seenInit[ik0] = 1;
+    frontier.push(informedList[i].slice());
+  }
+  var iterations = 0, converged = frontier.length === 0, capped = false;
+  while(frontier.length && iterations < maxIter && !capped){
+    var nextFrontier = [];
+    for(i = 0; i < frontier.length && !capped; i++){
+      var curA = frontier[i][0], curF = frontier[i][1];
+      var direct = (relayEdges[curA] || []).slice().sort();
+      if(relayPredicates.length){
+        for(var pa = 0; pa < actorIds.length; pa++){
+          if(direct.indexOf(actorIds[pa]) < 0) direct.push(actorIds[pa]);
+        }
+      }
+      for(var di = 0; di < direct.length; di++){
+        var dest = direct[di];
+        if(dest === curA) continue;
+        var pk = relPairKey(dest, curF);
+        if(informedSeen[pk]) continue;
+        if(!relayAllowed(curA, dest)) continue;
+        var trustVal = relActorTrust(st, dest, curA);
+        if(!isFinite(trustVal) || trustVal < threshold) continue;
+        if(informedList.length >= maxPairs){ capped = true; break; }
+        informedSeen[pk] = 1;
+        var newPair = [dest, curF];
+        informedList.push(newPair);
+        nextFrontier.push(newPair);
+      }
+    }
+    iterations++;
+    frontier = nextFrontier;
+    if(!frontier.length) converged = true;
+  }
+  if(!frontier.length) converged = true;
+
+  var allied = Object.keys(alliedSet).map(function(k){ return alliedSet[k].slice(); }).sort(relPairCmp);
+  var enemy = Object.keys(enemySet).map(function(k){ return enemySet[k].slice(); }).sort(relPairCmp);
+  informedList.sort(relPairCmp);
+  function autoDiff(list, baseKeys){
+    var out = [];
+    for(var di = 0; di < list.length; di++){
+      if(!baseKeys[relPairKey(list[di][0], list[di][1])]) out.push(list[di].slice());
+    }
+    return out;
+  }
+  var auto = {
+    allied: autoDiff(allied, baseAlliedKeys),
+    enemy: autoDiff(enemy, baseEnemyKeys),
+    informed: autoDiff(informedList, baseInformedKeys)
+  };
+  return {
+    ok: true,
+    allied: allied,
+    enemy: enemy,
+    informed: informedList,
+    auto: auto,
+    iterations: iterations,
+    converged: converged,
+    capped: capped,
+    conflicts: conflictList
+  };
+}
+function subtractRelationKeys(target, auto){
+  var kindKeys;
+  ["allied", "enemy", "informed"].forEach(function(kind){
+    kindKeys = Object.create(null);
+    var list = auto && Array.isArray(auto[kind]) ? auto[kind] : [];
+    for(var i = 0; i < list.length; i++){
+      if(!Array.isArray(list[i]) || list[i].length < 2) continue;
+      kindKeys[relPairKey(list[i][0], list[i][1])] = 1;
+      if(kind !== "informed") kindKeys[relPairKey(list[i][1], list[i][0])] = 1;
+    }
+    if(!target || !Array.isArray(target[kind])) return;
+    var kept = [];
+    for(var j = 0; j < target[kind].length; j++){
+      var p = target[kind][j];
+      if(!Array.isArray(p) || p.length < 2) continue;
+      if(kindKeys[relPairKey(p[0], p[1])]) continue;
+      kept.push(p);
+    }
+    target[kind] = kept;
+  });
+}
+function prepareStateForCompute(state){
+  var st = normalizeState(state);
+  if(isObj(ownGet(st, "relationsAuto"))){
+    var auto = normalizeRelations(ownGet(st, "relationsAuto"));
+    subtractRelationKeys(st.relations, auto);
+    delete st.relationsAuto;
+  }
+  return st;
+}
+function deriveRelations(state, opts){
+  var base;
+  try { base = normalizeState(state); } catch(e){ base = normalizeState(null); }
+  try{
+    var beforeJ = JSON.stringify({ relations: base.relations, relationsAuto: base.relationsAuto || null });
+    if(isObj(ownGet(base, "relationsAuto"))){
+      var oldAuto = normalizeRelations(ownGet(base, "relationsAuto"));
+      subtractRelationKeys(base.relations, oldAuto);
+      delete base.relationsAuto;
+    }
+    var res = computeRelations(base, opts);
+    base.relations = { allied: res.allied, enemy: res.enemy, informed: res.informed };
+    var autoObj = res.auto || { allied: [], enemy: [], informed: [] };
+    if(autoObj.allied.length || autoObj.enemy.length || autoObj.informed.length)
+      base.relationsAuto = { allied: autoObj.allied.slice(), enemy: autoObj.enemy.slice(), informed: autoObj.informed.slice() };
+    else delete base.relationsAuto;
+    var changed = beforeJ !== JSON.stringify({ relations: base.relations, relationsAuto: base.relationsAuto || null });
+    return {
+      ok: true,
+      state: base,
+      world: base,
+      relations: base.relations,
+      derived: { allied: res.allied.slice(), enemy: res.enemy.slice(), informed: res.informed.slice() },
+      iterations: res.iterations,
+      converged: res.converged,
+      capped: res.capped,
+      conflicts: res.conflicts,
+      changed: changed,
+      errors: []
+    };
+  } catch(e){
+    return {
+      ok: false,
+      state: base,
+      world: base,
+      relations: base.relations,
+      derived: { allied: base.relations.allied.slice(), enemy: base.relations.enemy.slice(), informed: base.relations.informed.slice() },
+      iterations: 0,
+      converged: true,
+      capped: false,
+      conflicts: [],
+      changed: false,
+      errors: [{ code: "internal_error", message: String(e && e.message || e) }]
+    };
+  }
+}
+function relationAllied(world, actorA, actorB){
+  try{
+    var a = safeId(actorA), b = safeId(actorB);
+    if(!a || !b || a === b) return false;
+    var st = normalizeState(world);
+    var res;
+    if(isObj(ownGet(st, "relationsAuto"))) res = st.relations;
+    else { st = prepareStateForCompute(st); res = computeRelations(st, {}); }
+    for(var i = 0; i < res.allied.length; i++){
+      var p = res.allied[i];
+      if((p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)) return true;
+    }
+    return false;
+  } catch(e){ return false; }
+}
+function relationEnemy(world, actorA, actorB){
+  try{
+    var a = safeId(actorA), b = safeId(actorB);
+    if(!a || !b || a === b) return false;
+    var st = normalizeState(world);
+    var res;
+    if(isObj(ownGet(st, "relationsAuto"))) res = st.relations;
+    else { st = prepareStateForCompute(st); res = computeRelations(st, {}); }
+    for(var i = 0; i < res.enemy.length; i++){
+      var p = res.enemy[i];
+      if((p[0] === a && p[1] === b) || (p[0] === b && p[1] === a)) return true;
+    }
+    return false;
+  } catch(e){ return false; }
+}
+function informedOf(world, factId){
+  try{
+    var fid = safeId(factId);
+    if(!fid) return [];
+    var st = normalizeState(world);
+    var res;
+    if(isObj(ownGet(st, "relationsAuto"))) res = st.relations;
+    else { st = prepareStateForCompute(st); res = computeRelations(st, {}); }
+    var out = [], seen = Object.create(null);
+    for(var i = 0; i < res.informed.length; i++){
+      var p = res.informed[i];
+      if(p[1] === fid && !seen[p[0]]){ seen[p[0]] = 1; out.push(p[0]); }
+    }
+    out.sort();
+    return out;
+  } catch(e){ return []; }
+}
+function spreadInformed(world, opts){
+  var base;
+  try { base = normalizeState(world); } catch(e){ base = normalizeState(null); }
+  try{
+    var beforeRel = JSON.stringify(base.relations.informed);
+    var res = computeRelations(base, opts || {});
+    var prevKeys = Object.create(null);
+    for(var i = 0; i < base.relations.informed.length; i++){
+      prevKeys[relPairKey(base.relations.informed[i][0], base.relations.informed[i][1])] = 1;
+    }
+    var added = [], newPairs = [];
+    for(var j = 0; j < res.informed.length; j++){
+      var p = res.informed[j];
+      var pk = relPairKey(p[0], p[1]);
+      if(prevKeys[pk]) continue;
+      newPairs.push(p.slice());
+      var actor = hasOwn(base.actors, p[0]) ? base.actors[p[0]] : null;
+      var hadOwn = !!(actor && isObj(actor.knowledge) && hasOwn(actor.knowledge, p[1]));
+      if(!hadOwn) added.push(p.slice());
+    }
+    base.relations.informed = res.informed.map(function(p){ return p.slice(); });
+    var changed = beforeRel !== JSON.stringify(base.relations.informed);
+    return {
+      ok: true,
+      state: base,
+      world: base,
+      relations: base.relations,
+      informed: base.relations.informed,
+      added: added,
+      newPairs: newPairs,
+      iterations: res.iterations,
+      converged: res.converged,
+      capped: res.capped,
+      conflicts: res.conflicts,
+      changed: changed,
+      errors: []
+    };
+  } catch(e){
+    return {
+      ok: false,
+      state: base,
+      world: base,
+      relations: base.relations,
+      informed: base.relations.informed,
+      added: [],
+      newPairs: [],
+      iterations: 0,
+      converged: true,
+      capped: false,
+      conflicts: [],
+      changed: false,
+      errors: [{ code: "internal_error", message: String(e && e.message || e) }]
+    };
+  }
+}
+
 var api = {
   VERSION: VERSION,
   EVENT_STATUS: EVENT_STATUS,
@@ -1403,7 +2200,13 @@ var api = {
   factKeywords: factKeywords,
   factMatchesEvent: factMatchesEvent,
   factHasRiskTag: factHasRiskTag,
-  enrichEventGraph: enrichEventGraph
+  enrichEventGraph: enrichEventGraph,
+  deriveRelations: deriveRelations,
+  deriveWorldRelations: deriveRelations,
+  relationAllied: relationAllied,
+  relationEnemy: relationEnemy,
+  informedOf: informedOf,
+  spreadInformed: spreadInformed
 };
 
 if(typeof module !== "undefined" && module.exports) module.exports = api;
