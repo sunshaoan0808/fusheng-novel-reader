@@ -1512,7 +1512,16 @@ function importedCardReportHTML(card){
   const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
   const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
   const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
-  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>`;
+  /* sapiB: 内容转换（世界书/提示槽位/多开场/宏/QuickReply）单独一行汇总, 明细同屏可查。 */
+  let contentHTML = "";
+  try{
+    if(card && card.contentReport && typeof RP_CARDIMPORT.contentReportText === "function"){
+      const cc = card.contentReport.counts || {};
+      const contentSummary = `内容转换 · 已转 ${cc.converted || 0} · 降级 ${cc.degraded || 0} · 剥离 ${cc.stripped || 0} · 待人工 ${cc.manual || 0}`;
+      contentHTML = `<details style="margin-top:6px"><summary class="meta">${esc(contentSummary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.contentReportText(card))}</pre></details>`;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>` + contentHTML;
 }
 function importedListHTML(){
   let list = [];
