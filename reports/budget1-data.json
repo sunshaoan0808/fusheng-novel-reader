@@ -1,0 +1,2026 @@
+{
+  "schema": "budget1.prompt-audit.v1",
+  "baseline": "8042c398189dd19e968a7e3160e880fb5b887f78",
+  "generatedAt": "2026-12-20T15:41:31.555Z",
+  "method": {
+    "entry": "RP_PROMPT.buildMessages",
+    "code": [
+      "www/rp/prompt.js:780",
+      "www/rp/preset.js:754",
+      "www/rp/plotrun.js:370"
+    ],
+    "card": "www/data/rp_cards_honglou_full.json :: 林黛玉",
+    "run": "www/data/run_honglou_full.js :: honglou_full",
+    "worldbook": "www/data/run_honglou_full.js :: runs.honglou_full.worldbook",
+    "preset": "tests/fixtures/mom-2.4.json",
+    "director": "RP_PLOTRUN.directorBlock(real first stage/node)",
+    "denominator": "最终 messages 内容的 estTokens；director 按真实调用点在 buildMessages 返回后追加",
+    "history": "32 条 user/assistant 消息对，内容带真实书内地点/人物关键词以触发世界书"
+  },
+  "inputSizes": {
+    "cardFields": 95,
+    "cardFieldChars": 3010,
+    "runWorldbookEntries": 1034,
+    "runRelations": 42,
+    "presetEntries": 146,
+    "presetEnabledEntries": 66,
+    "presetMarkers": 8,
+    "directorChars": 642,
+    "historyMessages": 32
+  },
+  "scenarios": [
+    {
+      "maxContext": 32768,
+      "available": 32056,
+      "assembly": {
+        "coreMessageTokens": 30614,
+        "finalMessageTokens": 31531,
+        "sysTokens": 15989,
+        "historyTokens": 13468,
+        "historyKept": 32,
+        "historyDropped": 0,
+        "droppedSegments": [],
+        "stDropped": []
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 3287,
+          "share": 10.42
+        },
+        "preset": {
+          "tokens": 12088,
+          "share": 38.34
+        },
+        "worldbook": {
+          "tokens": 878,
+          "share": 2.78,
+          "hits": [
+            "通灵宝玉与命根子约束",
+            "通灵宝玉与主人性命相连"
+          ]
+        },
+        "history": {
+          "tokens": 13468,
+          "share": 42.71
+        },
+        "director": {
+          "tokens": 917,
+          "share": 2.91
+        },
+        "other": {
+          "tokens": 893,
+          "share": 2.83
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
+          "present": true
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
+        },
+        {
+          "field": "speech_style",
+          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
+        },
+        {
+          "field": "life_timeline",
+          "sample": "[object Object]",
+          "present": false
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "present": true
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 2287,
+          "charPersTokens": 354,
+          "scenarioTokens": 646
+        },
+        "worldbook": {
+          "loreBeforeTokens": 878,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 2287,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charPers",
+          "sourcePath": "card.fields→charPers",
+          "tokens": 354,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "scenario",
+          "sourcePath": "card.fields→scenario",
+          "tokens": 646,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "loreBefore",
+          "sourcePath": "stPreset→loreBefore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 1060,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#main",
+          "tokens": 630,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
+          "tokens": 80,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
+          "tokens": 519,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
+          "tokens": 56,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
+          "tokens": 173,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ea9b5786-6c1c-431f-ab1c-749f9b0a307e",
+          "tokens": 325,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#jailbreak",
+          "tokens": 219,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#eebe3857-b5aa-48ca-9a3d-9aa55359658f",
+          "tokens": 169,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#nsfw",
+          "tokens": 742,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#04d9ec69-4164-4e6c-92b4-6cf1a3169908",
+          "tokens": 759,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#7b0ed7aa-1a86-45ab-a08e-be41d0490092",
+          "tokens": 5,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c4c410db-61c3-4fb7-8a5a-7553e81ca39e",
+          "tokens": 515,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#34c50a00-c271-4abd-963c-01cb1a20b46b",
+          "tokens": 507,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ebf3c193-a840-483b-ae1a-8d5184de30a7",
+          "tokens": 637,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#40eb8cb9-a3a8-4d8e-8077-4c2ca70b3d3d",
+          "tokens": 730,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#74ba2810-f9fa-4603-b0fc-37597f5c9ae8",
+          "tokens": 76,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#85d1e614-b70b-42f9-99fc-6a6c4f35d83c",
+          "tokens": 197,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#8756c954-7218-4a0e-a742-01639f213830",
+          "tokens": 124,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#4120c70d-1c90-40de-9cf3-86377e47f977",
+          "tokens": 411,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#84be6ffa-90f5-4bfe-8d16-7e78f73df78b",
+          "tokens": 832,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#d3b678d7-5e6d-4b26-abfa-af87a267939b",
+          "tokens": 914,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#da9011c1-39c6-42d9-ba58-8fc21f416e75",
+          "tokens": 367,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#333ef229-77e9-4637-9ec8-7b9f11cfc4d3",
+          "tokens": 310,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c6b2c086-1492-4058-9996-f234204e7067",
+          "tokens": 8,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#cf18628c-8d16-4ade-998a-af3b17406d29",
+          "tokens": 75,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#de48f5fa-774e-4c99-99ee-1653133fdf44",
+          "tokens": 8,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#bf3472ab-8b29-4b7f-baf8-f1b22a7017a0",
+          "tokens": 218,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#8a0935fa-f7a0-49f3-a48c-3a33acacf324",
+          "tokens": 168,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c4680d4c-10e7-4132-b8da-34afaddf8eeb",
+          "tokens": 366,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#50835838-8658-4afe-99c9-a94d206d9867",
+          "tokens": 299,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#e33f3d8a-1ef8-4274-86bc-1713647ea57d",
+          "tokens": 121,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ec90ecc9-b346-4a8a-ade3-7a9f614c14e7",
+          "tokens": 1370,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
+          "tokens": 26,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#enhanceDefinitions",
+          "tokens": 747,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
+          "tokens": 52,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#0",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#1",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#2",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#3",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#4",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#5",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#6",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#7",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#8",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#9",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#10",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#11",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#12",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#13",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#14",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#15",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#16",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#17",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#18",
+          "tokens": 437,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#19",
+          "tokens": 404,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#20",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#21",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#22",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#23",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#24",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#25",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#26",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#27",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#28",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#29",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#30",
+          "tokens": 438,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#31",
+          "tokens": 405,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 64
+    },
+    {
+      "maxContext": 8192,
+      "available": 7480,
+      "assembly": {
+        "coreMessageTokens": 7434,
+        "finalMessageTokens": 8351,
+        "sysTokens": 6516,
+        "historyTokens": 0,
+        "historyKept": 0,
+        "historyDropped": 32,
+        "droppedSegments": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长"
+        ],
+        "stDropped": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长"
+        ]
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 0,
+          "share": 0
+        },
+        "preset": {
+          "tokens": 6516,
+          "share": 78.03
+        },
+        "worldbook": {
+          "tokens": 0,
+          "share": 0,
+          "hits": [
+            "通灵宝玉与命根子约束",
+            "通灵宝玉与主人性命相连"
+          ]
+        },
+        "history": {
+          "tokens": 0,
+          "share": 0
+        },
+        "director": {
+          "tokens": 917,
+          "share": 10.98
+        },
+        "other": {
+          "tokens": 918,
+          "share": 10.99
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
+          "present": false
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": false
+        },
+        {
+          "field": "speech_style",
+          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": false
+        },
+        {
+          "field": "life_timeline",
+          "sample": "[object Object]",
+          "present": false
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "present": false
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 0,
+          "charPersTokens": 0,
+          "scenarioTokens": 0
+        },
+        "worldbook": {
+          "loreBeforeTokens": 0,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 878,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
+          "tokens": 80,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
+          "tokens": 519,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
+          "tokens": 56,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
+          "tokens": 173,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#jailbreak",
+          "tokens": 219,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#8756c954-7218-4a0e-a742-01639f213830",
+          "tokens": 124,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#4120c70d-1c90-40de-9cf3-86377e47f977",
+          "tokens": 411,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#84be6ffa-90f5-4bfe-8d16-7e78f73df78b",
+          "tokens": 832,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#d3b678d7-5e6d-4b26-abfa-af87a267939b",
+          "tokens": 914,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#da9011c1-39c6-42d9-ba58-8fc21f416e75",
+          "tokens": 367,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#333ef229-77e9-4637-9ec8-7b9f11cfc4d3",
+          "tokens": 310,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c6b2c086-1492-4058-9996-f234204e7067",
+          "tokens": 8,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#cf18628c-8d16-4ade-998a-af3b17406d29",
+          "tokens": 75,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#de48f5fa-774e-4c99-99ee-1653133fdf44",
+          "tokens": 8,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#bf3472ab-8b29-4b7f-baf8-f1b22a7017a0",
+          "tokens": 218,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#8a0935fa-f7a0-49f3-a48c-3a33acacf324",
+          "tokens": 168,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#c4680d4c-10e7-4132-b8da-34afaddf8eeb",
+          "tokens": 366,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#50835838-8658-4afe-99c9-a94d206d9867",
+          "tokens": 299,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#e33f3d8a-1ef8-4274-86bc-1713647ea57d",
+          "tokens": 121,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#ec90ecc9-b346-4a8a-ade3-7a9f614c14e7",
+          "tokens": 1370,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
+          "tokens": 26,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#enhanceDefinitions",
+          "tokens": 747,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
+          "tokens": 52,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [
+        "identity",
+        "core",
+        "arc",
+        "stage",
+        "speech",
+        "examples",
+        "appearance",
+        "background",
+        "relations"
+      ],
+      "finalMessageCount": 20
+    },
+    {
+      "maxContext": 4096,
+      "available": 3384,
+      "assembly": {
+        "coreMessageTokens": 2844,
+        "finalMessageTokens": 3761,
+        "sysTokens": 1926,
+        "historyTokens": 0,
+        "historyKept": 0,
+        "historyDropped": 32,
+        "droppedSegments": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长",
+          "✉正文要求-短",
+          "♮结尾自定义",
+          "✎ 完全扩写",
+          "✎ 转述抢话",
+          "✎ 不许抢话",
+          "✿ 外貌描写",
+          "❀ 服饰描写",
+          "✉ 对话增加",
+          "♫ 心理活动(有颜色)",
+          "♫ 心理活动(无颜色)",
+          "♫ 双语检测",
+          "✈ 防止转折",
+          "☑需求缝合处1",
+          "☑需求缝合处2",
+          "└ 基础需求分区 ┘",
+          "┌功能格式分区┐",
+          "├小说标题新版┤",
+          "├小说标题旧版┤",
+          "├顶部缝合位置┤",
+          "├顶部状态提醒┤",
+          "├嘬嘬随机音乐┤",
+          "├小说正文段评┤",
+          "├日程安排表格┤",
+          "├可选平行事件┤",
+          "├摘要逻辑细节┤",
+          "├角色关系表格┤",
+          "├剧情行动选项┤",
+          "├底部状态提醒┤",
+          "├小夜单人状态┤",
+          "├底部缝合处一┤",
+          "├底部缝合处二┤",
+          "├小回剧场提醒┤",
+          "└功能格式分区┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┏ 基调可选  ┓",
+          " 零龄主序·正剧",
+          "潮汐锁定·热恋",
+          "泡泡宇宙·同人",
+          "洛希极限·拉扯",
+          "宇宙拿铁·日常",
+          "热寂之时·残酷",
+          "┗  基调可选  ┛",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 文风选择 ┐",
+          "文风-女频爽文-3000tokens",
+          "文风-余温二改@无尽夏",
+          "文风-恋爱喜剧@电波系",
+          "文风-少年心绪@kiki",
+          "文风-古风通用",
+          "文风-诗童话",
+          "文风-轻小说",
+          "文风-简媜",
+          "文风-金庸",
+          "文风-自由",
+          "☑自缝文风1",
+          "☑自缝文风2",
+          "☑自缝文风3",
+          "☑自缝文风4",
+          "└ 勿关头尾 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☂抗重复优化",
+          "基础需求一键开关",
+          "优化分区一键开关",
+          "蛾摩拉说额外开关",
+          "功能分区一键开关",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌额外可选思考┐",
+          "← 字数CoT",
+          "→ 主线CoT",
+          "→ 线上CoT",
+          "→ 场景CoT",
+          "┌三选一思维链┐",
+          "→ 自由思维链",
+          "→ 同人思维链",
+          "→ 固定思维链"
+        ],
+        "stDropped": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长",
+          "✉正文要求-短",
+          "♮结尾自定义",
+          "✎ 完全扩写",
+          "✎ 转述抢话",
+          "✎ 不许抢话",
+          "✿ 外貌描写",
+          "❀ 服饰描写",
+          "✉ 对话增加",
+          "♫ 心理活动(有颜色)",
+          "♫ 心理活动(无颜色)",
+          "♫ 双语检测",
+          "✈ 防止转折",
+          "☑需求缝合处1",
+          "☑需求缝合处2",
+          "└ 基础需求分区 ┘",
+          "┌功能格式分区┐",
+          "├小说标题新版┤",
+          "├小说标题旧版┤",
+          "├顶部缝合位置┤",
+          "├顶部状态提醒┤",
+          "├嘬嘬随机音乐┤",
+          "├小说正文段评┤",
+          "├日程安排表格┤",
+          "├可选平行事件┤",
+          "├摘要逻辑细节┤",
+          "├角色关系表格┤",
+          "├剧情行动选项┤",
+          "├底部状态提醒┤",
+          "├小夜单人状态┤",
+          "├底部缝合处一┤",
+          "├底部缝合处二┤",
+          "├小回剧场提醒┤",
+          "└功能格式分区┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┏ 基调可选  ┓",
+          " 零龄主序·正剧",
+          "潮汐锁定·热恋",
+          "泡泡宇宙·同人",
+          "洛希极限·拉扯",
+          "宇宙拿铁·日常",
+          "热寂之时·残酷",
+          "┗  基调可选  ┛",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 文风选择 ┐",
+          "文风-女频爽文-3000tokens",
+          "文风-余温二改@无尽夏",
+          "文风-恋爱喜剧@电波系",
+          "文风-少年心绪@kiki",
+          "文风-古风通用",
+          "文风-诗童话",
+          "文风-轻小说",
+          "文风-简媜",
+          "文风-金庸",
+          "文风-自由",
+          "☑自缝文风1",
+          "☑自缝文风2",
+          "☑自缝文风3",
+          "☑自缝文风4",
+          "└ 勿关头尾 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☂抗重复优化",
+          "基础需求一键开关",
+          "优化分区一键开关",
+          "蛾摩拉说额外开关",
+          "功能分区一键开关",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌额外可选思考┐",
+          "← 字数CoT",
+          "→ 主线CoT",
+          "→ 线上CoT",
+          "→ 场景CoT",
+          "┌三选一思维链┐",
+          "→ 自由思维链",
+          "→ 同人思维链",
+          "→ 固定思维链"
+        ]
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 0,
+          "share": 0
+        },
+        "preset": {
+          "tokens": 1926,
+          "share": 51.21
+        },
+        "worldbook": {
+          "tokens": 0,
+          "share": 0,
+          "hits": [
+            "通灵宝玉的辟邪与失灵条件",
+            "通灵宝玉与主人性命相连",
+            "通灵宝玉下凡与归真法则",
+            "通灵宝玉的灵异与佩带规则"
+          ]
+        },
+        "history": {
+          "tokens": 0,
+          "share": 0
+        },
+        "director": {
+          "tokens": 917,
+          "share": 24.38
+        },
+        "other": {
+          "tokens": 918,
+          "share": 24.41
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
+          "present": false
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": false
+        },
+        {
+          "field": "speech_style",
+          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": false
+        },
+        {
+          "field": "life_timeline",
+          "sample": "[object Object]",
+          "present": false
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "present": false
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 0,
+          "charPersTokens": 0,
+          "scenarioTokens": 0
+        },
+        "worldbook": {
+          "loreBeforeTokens": 0,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 652,
+          "included": false,
+          "reason": "over-budget",
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
+          "tokens": 80,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
+          "tokens": 519,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
+          "tokens": 56,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
+          "tokens": 173,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#jailbreak",
+          "tokens": 219,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
+          "tokens": 26,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#enhanceDefinitions",
+          "tokens": 747,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
+          "tokens": 52,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [
+        "identity",
+        "core",
+        "arc",
+        "stage",
+        "speech",
+        "examples",
+        "appearance",
+        "background",
+        "relations"
+      ],
+      "finalMessageCount": 10
+    },
+    {
+      "maxContext": 2048,
+      "available": 1336,
+      "assembly": {
+        "coreMessageTokens": 2012,
+        "finalMessageTokens": 2929,
+        "sysTokens": 1094,
+        "historyTokens": 0,
+        "historyKept": 0,
+        "historyDropped": 32,
+        "droppedSegments": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长",
+          "✉正文要求-短",
+          "♮结尾自定义",
+          "✎ 完全扩写",
+          "✎ 转述抢话",
+          "✎ 不许抢话",
+          "✿ 外貌描写",
+          "❀ 服饰描写",
+          "✉ 对话增加",
+          "♫ 心理活动(有颜色)",
+          "♫ 心理活动(无颜色)",
+          "♫ 双语检测",
+          "✈ 防止转折",
+          "☑需求缝合处1",
+          "☑需求缝合处2",
+          "└ 基础需求分区 ┘",
+          "┌功能格式分区┐",
+          "├小说标题新版┤",
+          "├小说标题旧版┤",
+          "├顶部缝合位置┤",
+          "├顶部状态提醒┤",
+          "├嘬嘬随机音乐┤",
+          "├小说正文段评┤",
+          "├日程安排表格┤",
+          "├可选平行事件┤",
+          "├摘要逻辑细节┤",
+          "├角色关系表格┤",
+          "├剧情行动选项┤",
+          "├底部状态提醒┤",
+          "├小夜单人状态┤",
+          "├底部缝合处一┤",
+          "├底部缝合处二┤",
+          "├小回剧场提醒┤",
+          "└功能格式分区┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┏ 基调可选  ┓",
+          " 零龄主序·正剧",
+          "潮汐锁定·热恋",
+          "泡泡宇宙·同人",
+          "洛希极限·拉扯",
+          "宇宙拿铁·日常",
+          "热寂之时·残酷",
+          "┗  基调可选  ┛",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 文风选择 ┐",
+          "文风-女频爽文-3000tokens",
+          "文风-余温二改@无尽夏",
+          "文风-恋爱喜剧@电波系",
+          "文风-少年心绪@kiki",
+          "文风-古风通用",
+          "文风-诗童话",
+          "文风-轻小说",
+          "文风-简媜",
+          "文风-金庸",
+          "文风-自由",
+          "☑自缝文风1",
+          "☑自缝文风2",
+          "☑自缝文风3",
+          "☑自缝文风4",
+          "└ 勿关头尾 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☂抗重复优化",
+          "基础需求一键开关",
+          "优化分区一键开关",
+          "蛾摩拉说额外开关",
+          "功能分区一键开关",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌额外可选思考┐",
+          "← 字数CoT",
+          "→ 主线CoT",
+          "→ 线上CoT",
+          "→ 场景CoT",
+          "┌三选一思维链┐",
+          "→ 自由思维链",
+          "→ 同人思维链",
+          "→ 固定思维链",
+          "┌二选一小CoT┐",
+          "← 常规CoT",
+          "← 防抢CoT",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "底部破限1",
+          "底部破限2",
+          "底部破限3",
+          "非预填充底部",
+          "← 防截CoT"
+        ],
+        "stDropped": [
+          "identity",
+          "persona",
+          "core",
+          "arc",
+          "stage",
+          "speech",
+          "examples",
+          "appearance",
+          "background",
+          "relations",
+          "lore",
+          "App 分段按优先级裁剪",
+          "⑅♡⑅使用须知⑅♡⑅",
+          "set-不要关",
+          "身份定义",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☹不要丑陋配角",
+          "☆强调用户输入",
+          "☫长篇剧情规范",
+          "☫禁止过度描写",
+          "☫完美恋人基调",
+          "☫延长涩涩时间",
+          "☫不要关闭这里",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 优化分区 ┐",
+          "❥感情深优化",
+          "♧抗刻板优化",
+          "♮抗全知优化",
+          "✣抗人机优化",
+          "♤同人卡优化",
+          "♢仿网文优化",
+          "♨NSFW优化1",
+          "♨NSFW优化2",
+          "☑自缝优化1",
+          "☑自缝优化2",
+          "☑自缝优化3",
+          "☑自缝优化4",
+          "☑自缝优化5",
+          "☑自缝优化6",
+          "└ 优化分区 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 基础需求分区 ┐",
+          "果实漂浮人称",
+          "char第一人称",
+          "user第一人称",
+          "user第二人称",
+          "旁观第三人称",
+          "✉正文要求-长",
+          "✉正文要求-短",
+          "♮结尾自定义",
+          "✎ 完全扩写",
+          "✎ 转述抢话",
+          "✎ 不许抢话",
+          "✿ 外貌描写",
+          "❀ 服饰描写",
+          "✉ 对话增加",
+          "♫ 心理活动(有颜色)",
+          "♫ 心理活动(无颜色)",
+          "♫ 双语检测",
+          "✈ 防止转折",
+          "☑需求缝合处1",
+          "☑需求缝合处2",
+          "└ 基础需求分区 ┘",
+          "┌功能格式分区┐",
+          "├小说标题新版┤",
+          "├小说标题旧版┤",
+          "├顶部缝合位置┤",
+          "├顶部状态提醒┤",
+          "├嘬嘬随机音乐┤",
+          "├小说正文段评┤",
+          "├日程安排表格┤",
+          "├可选平行事件┤",
+          "├摘要逻辑细节┤",
+          "├角色关系表格┤",
+          "├剧情行动选项┤",
+          "├底部状态提醒┤",
+          "├小夜单人状态┤",
+          "├底部缝合处一┤",
+          "├底部缝合处二┤",
+          "├小回剧场提醒┤",
+          "└功能格式分区┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┏ 基调可选  ┓",
+          " 零龄主序·正剧",
+          "潮汐锁定·热恋",
+          "泡泡宇宙·同人",
+          "洛希极限·拉扯",
+          "宇宙拿铁·日常",
+          "热寂之时·残酷",
+          "┗  基调可选  ┛",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌ 文风选择 ┐",
+          "文风-女频爽文-3000tokens",
+          "文风-余温二改@无尽夏",
+          "文风-恋爱喜剧@电波系",
+          "文风-少年心绪@kiki",
+          "文风-古风通用",
+          "文风-诗童话",
+          "文风-轻小说",
+          "文风-简媜",
+          "文风-金庸",
+          "文风-自由",
+          "☑自缝文风1",
+          "☑自缝文风2",
+          "☑自缝文风3",
+          "☑自缝文风4",
+          "└ 勿关头尾 ┘",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "☂抗重复优化",
+          "基础需求一键开关",
+          "优化分区一键开关",
+          "蛾摩拉说额外开关",
+          "功能分区一键开关",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "┌额外可选思考┐",
+          "← 字数CoT",
+          "→ 主线CoT",
+          "→ 线上CoT",
+          "→ 场景CoT",
+          "┌三选一思维链┐",
+          "→ 自由思维链",
+          "→ 同人思维链",
+          "→ 固定思维链",
+          "┌二选一小CoT┐",
+          "← 常规CoT",
+          "← 防抢CoT",
+          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
+          "底部破限1",
+          "底部破限2",
+          "底部破限3",
+          "非预填充底部",
+          "← 防截CoT"
+        ]
+      },
+      "sources": {
+        "distillProfile": {
+          "tokens": 0,
+          "share": 0
+        },
+        "preset": {
+          "tokens": 1094,
+          "share": 37.35
+        },
+        "worldbook": {
+          "tokens": 0,
+          "share": 0,
+          "hits": [
+            "通灵宝玉的辟邪与失灵条件"
+          ]
+        },
+        "history": {
+          "tokens": 0,
+          "share": 0
+        },
+        "director": {
+          "tokens": 917,
+          "share": 31.31
+        },
+        "other": {
+          "tokens": 918,
+          "share": 31.34
+        }
+      },
+      "profileSignals": [
+        {
+          "field": "core_identity",
+          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
+          "present": false
+        },
+        {
+          "field": "appearance_feature",
+          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": false
+        },
+        {
+          "field": "speech_style",
+          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": false
+        },
+        {
+          "field": "life_timeline",
+          "sample": "[object Object]",
+          "present": false
+        },
+        {
+          "field": "ooc_redline",
+          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "present": false
+        }
+      ],
+      "profileClipped": false,
+      "capturedParts": {
+        "profile": {
+          "charDescTokens": 0,
+          "charPersTokens": 0,
+          "scenarioTokens": 0
+        },
+        "worldbook": {
+          "loreBeforeTokens": 0,
+          "loreAfterTokens": 0
+        }
+      },
+      "segmentDetails": [
+        {
+          "kind": "lore",
+          "sourcePath": "lorebook→lore",
+          "tokens": 241,
+          "included": false,
+          "reason": "over-budget",
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
+          "tokens": 80,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
+          "tokens": 519,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
+          "tokens": 56,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
+          "tokens": 173,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
+          "tokens": 86,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "stPreset",
+          "sourcePath": "stPreset#jailbreak",
+          "tokens": 219,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "post",
+          "sourcePath": "prompt.js→postInstructions",
+          "tokens": 883,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        }
+      ],
+      "ignoredDistillKinds": [
+        "identity",
+        "core",
+        "arc",
+        "stage",
+        "speech",
+        "examples",
+        "appearance",
+        "background",
+        "relations"
+      ],
+      "finalMessageCount": 7
+    }
+  ]
+}
