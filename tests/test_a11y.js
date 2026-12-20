@@ -136,5 +136,19 @@ function loadA11y() {
   t("切换后 aria-current 同步迁移", !b1.hasAttribute("aria-current") && b2.getAttribute("aria-current") === "page");
 }
 
+
+/* 6. 元素自带 onkeydown（已在元素上处理 Enter/空格）时不得再合成 click 双重触发 */
+{
+  const h = loadA11y();
+  const own = makeEl("div", { attrs: { onclick: "flip()", onkeydown: "if(event.key==='Enter'||event.key===' '){event.preventDefault();flip();}" } });
+  h.body.appendChild(own);
+  h.ctx.RP_A11Y.scan(h.body);
+  const prevented = h.key(own, "Enter");
+  t("自带 onkeydown 的元素不再被 a11y 合成 click（防双重触发）", own.clickCount === 0 && prevented === false);
+  const plain = makeEl("div", { attrs: { onclick: "go()" } });
+  h.body.appendChild(plain);
+  h.ctx.RP_A11Y.scan(h.body);
+  t("普通 onclick div 键盘激活不受影响", h.key(plain, "Enter") === true && plain.clickCount === 1);
+}
 console.log(`${pass}/${pass + fail}${fail ? " FAIL " + fail : " OK"}`);
 process.exit(fail ? 1 : 0);
