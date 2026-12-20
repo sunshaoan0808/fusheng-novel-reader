@@ -1668,6 +1668,8 @@ function buildChapterInstr(run, chapterIdx){
  *                 temperature, oocOn, cardName} */
 async function send(runId, name, text, opts){
   opts = opts || {};
+  /* 单轮节奏（设计 3.1.4）：只管这一轮，不落任何持久设置。pause 在结算时拦掉好感/变量/声望变动 */
+  var pace = (typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.paceKind) ? RP_PROMPT.paceKind(opts.pace) : "respond";
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
   try{ if(typeof RP_WIRING !== "undefined") RP_WIRING.noteUserText(text); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = opts.cfg || {};
@@ -1774,6 +1776,7 @@ async function send(runId, name, text, opts){
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: pace, /* 单轮节奏：组装层追加到增补指令末尾 */
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -1977,13 +1980,14 @@ async function send(runId, name, text, opts){
   try{
     if(typeof RP_WIRING !== "undefined"){
       wireRes = await RP_WIRING.settleReply(reply, {runId: runId, name: name,
-        varScope: varScopeFor(card, runId, name, "single")});
+        varScope: varScopeFor(card, runId, name, "single"),
+        skipFavor: pace === "pause", pace: pace});
       if(wireRes && wireRes.cleanText && wireRes.cleanText !== reply) reply = wireRes.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* ⑦ 声望/传闻：解析 ⟦声望+1⟧/⟦传闻=xxx⟧ 标记并落账，剥离这两类标记（其它标记留给世界模拟） */
   try{
-    if(typeof RP_REPUTATION !== "undefined"){
+    if(pace !== "pause" && typeof RP_REPUTATION !== "undefined"){
       var rres = RP_REPUTATION.applyReply(wsId, reply, wsHint);
       if(rres.changed && rres.clean !== reply) reply = rres.clean;
     }
@@ -2013,8 +2017,16 @@ async function send(runId, name, text, opts){
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
   am.extraPrompt = opts.extraPrompt || "";
+  if(pace !== "respond") am.pace = pace;
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
+  /* 单轮节奏在气泡结算条上留一枚标签：这轮是按什么节奏生成的、暂停轮没有结算 */
+  if(pace !== "respond"){
+    am.wire = am.wire || {favorChanges: [], notices: []};
+    am.wire.notices = (am.wire.notices || []).concat([{kind: "pace", text: pace === "pause"
+      ? "场外暂停 · 本轮不结算好感与数值"
+      : "本轮节奏：" + ((RP_PROMPT && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(pace) : pace)}]);
+  }
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
   if(b.stats.loreHits && b.stats.loreHits.length){

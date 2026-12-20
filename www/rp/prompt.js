@@ -8,6 +8,43 @@
 const RP_PROMPT = (function(){
 "use strict";
 
+/* 玩家场外控场标记（设计 3.1.4）：消息开头的 [作者更正]/[纠正设定] 是设定更正，
+ * 优先级高于此前冲突的旧细节，且超长裁剪时受保护；[OOC]/[作者旁注] 只是场外参考。 */
+var AUTHOR_NOTE_RE = /^\s*[【\[]\s*(作者更正|纠正设定|OOC|作者旁注)\s*[】\]]/i;
+function authorNoteKind(content){
+  if(typeof content !== "string") return "";
+  var m = AUTHOR_NOTE_RE.exec(content);
+  if(!m) return "";
+  return /作者更正|纠正设定/.test(m[1]) ? "correction" : "note";
+}
+/* 发送给模型时补的场外说明；不认识的消息返回空串 */
+function authorNoteText(m){
+  if(!m) return "";
+  var kind = authorNoteKind(m.content);
+  if(!kind) return "";
+  return m.content + (kind === "correction"
+    ? "\n〔作者更正：以此为准，优先级高于此前冲突的设定；这是场外说明，不是剧情台词〕"
+    : "\n〔场外旁注：仅供叙事参考，不是剧情台词〕");
+}
+
+/* 单轮节奏（设计 3.1.4）：只管当轮，不改任何持久设置。指令压在请求末尾的增补指令里，
+ * 不动前面的稳定前缀。pause 另由结算层拦掉好感/变量/声望变动。 */
+var PACE_KINDS = ["respond", "advance", "close_scene", "pause"];
+var PACE_LABELS = {respond: "自然回应", advance: "推进下一步", close_scene: "收束当前一幕", pause: "场外暂停"};
+var PACE_INSTR = {
+  advance: "【本轮节奏：推进下一步】顺着玩家的意图，让角色主动迈出下一步具体行动（做出一个明确的选择或动作），做完把选择权交还玩家；只推一步，不要替玩家行动或说话。",
+  close_scene: "【本轮节奏：收束当前一幕】停在动作或环境画面上自然收尾，不再抛出新问题强拉玩家继续，不要开启新事件。",
+  pause: "【本轮节奏：场外暂停】暂停剧情，用场外身份简短回应玩家这句话：不推进剧情、不写角色的动作与台词，不产生任何状态变化。"
+};
+function paceKind(x){ return PACE_KINDS.indexOf(x) >= 0 ? x : "respond"; }
+function paceLabel(x){ return PACE_LABELS[paceKind(x)] || ""; }
+function paceAppend(extra, kind){
+  kind = paceKind(kind);
+  if(!PACE_INSTR[kind]) return extra || "";
+  return [extra, PACE_INSTR[kind]].filter(Boolean).join("\n");
+}
+"use strict";
+
 var LABELS = {
   core_identity:"身份", gender:"性别", age_stage:"年龄段",
   soul_goal:"自觉目标", hidden_desire:"隐秘欲望", inner_need:"深层需求",
@@ -991,21 +1028,36 @@ function buildMessages(card, ctx, budget){
   var hist = [], hUsed = 0, hDropped = 0, hKeep = [], hDrop = [];
   var src = ctx.history || [];
   /* A1/F 历史成对裁剪保护: 从新到旧按「user+assistant 问答对」为整体装入；
-   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。 */
+   * 预算装不下整对则整对丢弃（标 pair-over-budget），不让历史以半截问答开头。
+   * 作者更正（[作者更正]/[纠正设定] 开头的消息）先占预算、不参与裁剪：玩家明确下达的
+   * 纠错比早期闲聊更该留下（设计 3.1.3 第 3 顺位）。发送时给更正/旁注补一行场外说明，
+   * 避免被当成剧情台词。 */
   function planHistory(srcArr, available){
-    var n = srcArr.length, units = [], j = n - 1;
+    var n = srcArr.length, units = [], j = n - 1, sent = [];
+    for(var si = 0; si < n; si++) sent[si] = authorNoteText(srcArr[si]) || srcArr[si].content;
     while(j >= 0){
       var idxs = [j];
       if(srcArr[j] && srcArr[j].role === "assistant" && j > 0 &&
          srcArr[j - 1] && srcArr[j - 1].role === "user"){ idxs = [j - 1, j]; j -= 2; }
       else j -= 1;
-      var cost = 0;
-      for(var ui = 0; ui < idxs.length; ui++) cost += estTokens(srcArr[idxs[ui]].content) + 6;
-      units.push({idxs: idxs, cost: cost});
+      var cost = 0, protect = false;
+      for(var ui = 0; ui < idxs.length; ui++){
+        cost += estTokens(sent[idxs[ui]]) + 6;
+        if(authorNoteKind(srcArr[idxs[ui]] && srcArr[idxs[ui]].content) === "correction") protect = true;
+      }
+      units.push({idxs: idxs, cost: cost, protect: protect});
     }
     var keptMap = {}, dropMap = {}, remain = available, exhausted = false;
+    /* 受保护单元先占预算（可能把 remain 压成负数：普通历史随后全部裁掉） */
+    for(var p = 0; p < units.length; p++){
+      var pu = units[p];
+      if(!pu.protect) continue;
+      remain -= pu.cost;
+      for(var pi = 0; pi < pu.idxs.length; pi++) keptMap[pu.idxs[pi]] = {reason: "author-correction"};
+    }
     for(var u = 0; u < units.length; u++){
       var unit = units[u];
+      if(unit.protect) continue;
       if(!exhausted && unit.cost <= remain){
         remain -= unit.cost;
         for(var ki = 0; ki < unit.idxs.length; ki++)
@@ -1014,7 +1066,7 @@ function buildMessages(card, ctx, budget){
         exhausted = true;
         for(var di = 0; di < unit.idxs.length; di++){
           var ix = unit.idxs[di];
-          var single = estTokens(srcArr[ix].content) + 6;
+          var single = estTokens(sent[ix]) + 6;
           dropMap[ix] = {reason: unit.idxs.length > 1 ? "pair-over-budget" : "over-budget",
             pairProtected: unit.idxs.length > 1 && single <= remain};
         }
@@ -1024,9 +1076,9 @@ function buildMessages(card, ctx, budget){
     }
     var outHist = [], outKeep = [], outDrop = [], outUsed = 0;
     for(var x = 0; x < n; x++){
-      var m = srcArr[x], mt = estTokens(m.content) + 6;
+      var m = srcArr[x], mt = estTokens(sent[x]) + 6;
       if(Object.prototype.hasOwnProperty.call(keptMap, x)){
-        outHist.push({role: m.role, content: m.content}); outUsed += mt;
+        outHist.push({role: m.role, content: sent[x]}); outUsed += mt;
         outKeep.push({index: x, role: m.role, tokens: mt, reason: keptMap[x].reason});
       } else {
         var dm = dropMap[x] || {reason: "over-budget"};
@@ -1401,6 +1453,20 @@ function buildMessages(card, ctx, budget){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
+  /* 单轮节奏指令（设计 3.1.4）：非自然回应档压在请求最末尾，只影响这一轮；
+   * 预算不够整条放弃（指令是短句，截半句会变味）。经典与 ST 两条路径都生效。 */
+  if(ctx.pace && paceKind(ctx.pace) !== "respond" && typeof post === "string"){
+    var _paceText = paceAppend("", ctx.pace), _paceTok = estTokens(_paceText);
+    if(_paceTok <= _tailLeft){
+      messages.push({role: "system", content: _paceText});
+      segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+        tokens: _paceTok, text: _paceText, included: true, messageIndex: messages.length - 1});
+      used += _paceTok; _tailLeft -= _paceTok;
+      post += "\n\n" + _paceText; _pvTail += "\n\n" + _paceText;
+    }else segments.push({role: "system", kind: "pace", sourcePath: "ctx.pace",
+      tokens: _paceTok, text: _paceText, included: false, reason: "over-budget", merged: true});
+  }
+
   /* 2026-12-16 ST 正则兼容: 预设的 promptOnly 脚本 + 当前角色卡局部正则按
    * placement/role、depth 作用于发出去的 messages（不改存储）。
    * 预设照旧；卡脚本按当前传入的卡解析（取不到则空），切卡不串用。 */
@@ -1487,6 +1553,8 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  authorNoteKind: authorNoteKind, authorNoteText: authorNoteText,
+  paceKind: paceKind, paceLabel: paceLabel, paceAppend: paceAppend, PACE_KINDS: PACE_KINDS,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,

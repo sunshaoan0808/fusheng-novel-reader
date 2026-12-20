@@ -410,8 +410,10 @@ var RP_WIRING = (function () {
           chatMode: opts.chatMode || "", members: opts.members, travId: opts.travId || ""});
       }
     } catch (_es) {}
+    /* 单轮节奏 pause（场外暂停）：本轮不落任何变量变动，回复里的 <UpdateVariable> 原样忽略 */
+    var __pacePause = opts.pace === "pause";
     try {
-      if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+      if (!__pacePause && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
         /* 变量结算条用：结算前先留一份快照，结算后逐路径做差 */
         var __before = (typeof RP_VARS.diffVars === "function") ? RP_VARS.load(__varScope) : null;
         var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
@@ -443,7 +445,7 @@ var RP_WIRING = (function () {
     }
     var ctx = {
       runId: opts.runId || "", name: opts.name || "", rawText: rawText,
-      skipFavor: !!opts.skipFavor,
+      skipFavor: !!opts.skipFavor || __pacePause,
       revertFavor: Array.isArray(opts.revertFavor) ? opts.revertFavor : []
     };
     return orchestrator.settle(ctx).then(function (report) {

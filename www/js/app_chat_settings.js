@@ -1263,7 +1263,7 @@ const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed
 "hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
 const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算",deleted:"已删除",pending:"待确认"};
 const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
-"over-budget":"超预算","budget-exhausted":"预算耗尽"};
+"over-budget":"超预算","budget-exhausted":"预算耗尽","author-correction":"作者更正（受保护）"};
 const DIAG_SEG_REASONS = {"over-budget":"超预算"};
 function promptDiagReason(map, code){
 const c = String(code == null ? "" : code);
