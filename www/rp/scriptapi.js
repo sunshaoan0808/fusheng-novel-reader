@@ -273,7 +273,11 @@
     function writeVar(normPath, segs, value){
       if(opts.varsAdapter && typeof opts.varsAdapter.write === "function"){
         var wr = opts.varsAdapter.write(normPath, value, { runId: runId, cardId: cardId, cardName: cardName });
-        return isPlainObj(wr) ? wr : { applied: 1, errors: [] };
+        if(!isPlainObj(wr)) return { applied: 1, errors: [] };
+        if(wr.rejected === true || wr.ok === false){
+          return { applied: 0, rejected: true, code: String(wr.code || "WRITE_REJECTED"), errors: wr.errors || [wr.code || "WRITE_REJECTED"] };
+        }
+        return { applied: Number(wr.applied) || 0, errors: wr.errors || [], rejected: false };
       }
       if(V && typeof V.applyPatch === "function" && typeof V.save === "function"){
         var doc = loadVarsDoc();
@@ -403,7 +407,12 @@
           var wr = writeVar(pw.norm, pw.segs, args[1]);
           rt.audit[rt.audit.length - 1].path = pw.norm;
           rt.audit[rt.audit.length - 1].bytes = JSON.stringify(args[1]).length;
-          return okEnv(wr);
+          if(wr && wr.rejected){
+            rt.audit[rt.audit.length - 1].rejected = true;
+            rt.audit[rt.audit.length - 1].code = wr.code || "WRITE_REJECTED";
+            return errEnv(wr.code || "WRITE_REJECTED", "var write rejected");
+          }
+          return okEnv({ applied: wr.applied, errors: wr.errors || [] });
         }
         if(cap === "message.compose"){
           if(args.length < 1 || args.length > 2) return errEnv("BAD_ARGS", "message.compose(text)");

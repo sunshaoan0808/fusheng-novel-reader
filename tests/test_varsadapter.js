@@ -113,7 +113,7 @@ t("路径越权/原型键/空路径写入拒绝", (() => {
     && r3.ok === false && r3.code === "BAD_ARGS"
     && ({}.polluted === undefined);
 })());
-const adPath = A.createAdapter({ runId: "run-1", cardName: "母亲", schema, allowedPaths: ["角色状态.母亲"] });
+const adPath = A.createAdapter({ runId: "run-path", cardName: "母亲-路径", schema, allowedPaths: ["角色状态.母亲"] });
 t("allowedPaths 外写入被拒绝", adPath.write("角色状态.继父.怀疑度", 10).ok === false
   && adPath.write("角色状态.继父.怀疑度", 10).code === "PERMISSION_DENIED"
   && adPath.write("角色状态.母亲.亲密度", 30).ok === true);
@@ -184,7 +184,7 @@ t("重放沿用 RP_VARS 确认/忽略语义", filtered.vars.角色状态.母亲.
 const manifest = { id: "f.plugin", name: "F", version: "1.0.0", apiVersion: 1,
   capabilities: ["vars.read", "vars.write"], limits: { timeoutMs: 200 }, resources: [] };
 const scriptStore = {};
-const sctx = { console: { log() {}, warn() {}, error() {} }, localStorage: {
+const sctx = { require, console: { log() {}, warn() {}, error() {} }, localStorage: {
   getItem: k => (k in scriptStore ? scriptStore[k] : null),
   setItem: (k, v) => { scriptStore[k] = String(v); }, removeItem: k => { delete scriptStore[k]; },
 }, setTimeout, clearTimeout };
