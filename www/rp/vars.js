@@ -174,6 +174,11 @@
     }
     return {ops: out, errors: errors};
   }
+  /* replays state patches from confirmed assistant messages; pure, no storage writes */
+  function replay(runId, name, messages, initVars){
+    /* skeleton: implementation follows */
+    return {runId: runId, name: name, scope: scopeKey(runId, name), steps: [], applied: 0, skipped: 0, vars: {}};
+  }
   function applyReply(text, opts){
     opts = opts || {};
     var scope = opts.scope || scopeKey(opts.runId || "", opts.name || "");
@@ -566,7 +571,7 @@
   return {
     scopeKey: scopeKey, load: load, save: save, parseInitYaml: parseInitYaml, initFromWorldbook: initFromWorldbook,
     ensure: ensure, ensureForChat: ensureForChat, scopeFor: scopeFor,
-    applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, applyReply: applyReply,
+    applyPatch: applyPatch, parseUpdatePatch: parseUpdatePatch, replay: replay, applyReply: applyReply,
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
