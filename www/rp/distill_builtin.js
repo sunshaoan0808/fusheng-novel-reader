@@ -104,7 +104,7 @@ function _buildBook(pkg){
      * 避免「场景 / 开场」空着或长时间停在“正在生成开场…”。 */
     var openText = "「" + title + "」\n" + (summary ? (summary.slice(0, 260) + (summary.length > 260 ? "…" : "")) : "故事从这里展开。");
     stages.push({ id: "stage-" + i, title: title, description: summary, nodeIds: ["event-" + i],
-      opening: { text: openText, date: "", loc: "", progress: title } });
+      opening: { text: openText, date: "", loc: "", progress: title, fromSummary: true } });
     nodes.push({ id: "event-" + i, stageId: "stage-" + i, title: title,
       intent: summary.slice(0, 200), actorIds: actorIds, execution: "background",
       conditions: [], dependsOn: [], constraints: [], sourceRefs: ["ch" + (i + 1)], fateCheck: false });

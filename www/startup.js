@@ -29081,7 +29081,8 @@ function soulOpening(trav, bible, pls){
 var title = (pls && pls.brief && pls.brief.title) || trav.anchorTitle || "故事开端";
 var state = {date:"", loc:"", progress:title};
 if(pls && pls.opening){ state.date=pls.opening.date||""; state.loc=pls.opening.loc||""; }
-return "「" + bible.name + " · " + title + "」\n" +
+var pre = (pls && pls.opening && pls.opening.fromSummary && pls.opening.text) ? (pls.opening.text + "\n") : "";
+return "「" + bible.name + " · " + title + "」\n" + pre +
   "你正在扮演" + trav.charName + "；动作、言语、选择与内心完全由你输入决定。周围环境与其他人物将根据你的输入展开，旁白只写环境和他人。" +
   "\n<ws>" + JSON.stringify(state) + "</ws>";
 }

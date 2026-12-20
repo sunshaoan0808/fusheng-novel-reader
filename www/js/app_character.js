@@ -6751,14 +6751,31 @@ function plotlineIdentityPick(ctx){
   __backAction = ()=>plotlineIdentityBack();
   document.body.classList.remove("chatmode","immersive");
   window._idtDraft = null;
-  titleEl.innerHTML = icon("clapperboard")+" 选旅人身份"; subEl.textContent = ctx.worldName || "走原著线";
-  const _plPage = `<button class="back" id="plIdentityBack">${icon("back")} 返回</button>` + RP_TRAVERSE2.plotlineIdentityHTML();
+  titleEl.innerHTML = icon("clapperboard")+" 选身份"; subEl.textContent = ctx.worldName || "走原著线";
+  window._plSoul = "";
+  let _plChars = [];
+  try{
+    const run = (((window.__DATA__||{}).runs||{})[ctx.worldId]) || {};
+    if(Array.isArray(run.characters)) _plChars = run.characters.filter(Boolean).slice(0, 24);
+  }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  const _plSoulSec = _plChars.length ? `<h2 class="sec">魂穿成书中角色（可选）</h2>
+    <div class="card"><div class="hint" style="margin:0 0 8px">不选 = 以「旅人」身份走原著线；选 = 魂穿成 TA，玩家就是该角色本人，剧情线仍按原著推进。</div>
+    <div class="povchips" style="display:flex;flex-wrap:wrap;gap:6px">${_plChars.map(n=>`<div class="povchip plsoulchip" data-pl-soul="${esc(String(n))}">${esc(String(n))}</div>`).join("")}</div></div>` : "";
+  const _plPage = `<button class="back" id="plIdentityBack">${icon("back")} 返回</button>` + _plSoulSec + RP_TRAVERSE2.plotlineIdentityHTML();
   view.innerHTML = _plPage;
   try{
     var _pb = document.getElementById("plIdentityBack"); if(_pb) _pb.addEventListener("click", function(){ plotlineIdentityBack(); });
     var _ps = document.getElementById("plIdentityStart"); if(_ps) _ps.addEventListener("click", function(){ plotlineIdentityStart(); });
     var _pch = view.querySelectorAll(".povchip[data-pl-preset]");
     for(var _pi=0; _pi<_pch.length; _pi++){ (function(el){ el.addEventListener("click", function(){ var ix = +el.getAttribute("data-pl-preset"); if(RP_TRAVERSE2 && RP_TRAVERSE2.applyPlotlinePreset) RP_TRAVERSE2.applyPlotlinePreset(ix); }); })(_pch[_pi]); }
+    var _psoul = view.querySelectorAll(".plsoulchip");
+    for(var _si=0; _si<_psoul.length; _si++){ (function(el){ el.addEventListener("click", function(){
+      var nm = el.getAttribute("data-pl-soul") || "";
+      var on = el.classList.contains("on");
+      for(var k=0;k<_psoul.length;k++) _psoul[k].classList.remove("on");
+      if(!on){ el.classList.add("on"); window._plSoul = nm; } else window._plSoul = "";
+      var sb = document.getElementById("plIdentityStart"); if(sb) sb.textContent = window._plSoul ? ("开始原著线 · 魂穿" + window._plSoul) : "开始原著线";
+    }); })(_psoul[_si]); }
   }catch(e){ console.warn("[fusheng]", e && e.message || e); }
   window.scrollTo(0,0);
 }
@@ -6768,6 +6785,24 @@ function plotlineIdentityBack(){
 }
 function plotlineIdentityStart(){
   const c = window._plotlineCtx; if(!c) return;
+  const soulChar = String(window._plSoul || "").trim();
+  if(soulChar){
+    const dirEl = document.getElementById("plDirCanon");
+    const dirS = (dirEl && dirEl.checked) ? "canon" : "rewrite";
+    let sessS = null;
+    try{
+      for(const t of RP_TRAVERSE.recent()){
+        if(t && t.mode === "soul" && t.worldKind === c.worldKind && t.worldId === c.worldId &&
+           t.charName === soulChar && (t.plotrunId || "") === (c.plotrunId || "")){ sessS = t; break; }
+      }
+    }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+    if(!sessS) sessS = RP_TRAVERSE.newSession({mode:"soul", worldKind:c.worldKind, worldId:c.worldId,
+      worldName:c.worldName||"", charName:soulChar, anchorTitle:c.anchorTitle||"走原著线",
+      plotrunId:c.plotrunId||null, directorMode:dirS});
+    if(typeof travBegin === "function") travBegin(sessS);
+    else { CHAT = {mode:"traverse", travId:sessS.id}; setNav("chat"); }
+    return;
+  }
   if(typeof RP_TRAVERSE2 === "undefined" || !RP_TRAVERSE2.parseIdentityFields) return;
   const d = RP_TRAVERSE2.parseIdentityFields(readIdtForm());
   const dmEl = document.getElementById("plDirCanon");
