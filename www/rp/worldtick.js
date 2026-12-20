@@ -561,7 +561,10 @@ function normalizeLog(raw){
         if(c) changes.push(c);
       }
     }
-    out.push({ day: day, changes: changes });
+    var item = { day: day, changes: changes };
+    var recReason = safeStr(ownGet(rec, "reason"), 60);
+    if(recReason) item.reason = recReason;
+    out.push(item);
   }
   if(out.length > MAX_LOG) out = out.slice(out.length - MAX_LOG);
   return out;
@@ -626,6 +629,10 @@ function normalizeStateRaw(raw, opts){
       }
       if(entries.length) out.actionLog = entries;
     }
+    var ltk = ownGet(src, "lastTickKey");
+    if(typeof ltk === "string" && ltk.trim()) out.lastTickKey = safeStr(ltk, 160);
+    var ltr = ownGet(src, "lastTickReason");
+    if(typeof ltr === "string" && ltr.trim()) out.lastTickReason = safeStr(ltr, 60);
   }
   return out;
 }
@@ -1050,7 +1057,10 @@ function tick(state, opts){
     propagateEvents(st, changes);
     var labelChanged = st.clock.label !== oldLabel;
     if(days !== 0 || changes.length > 0 || labelChanged){
-      st.log.push({ day: st.clock.day, changes: safeClone(changes, 4) });
+      var logRec = { day: st.clock.day, changes: safeClone(changes, 4) };
+      var tickReason = safeStr(ownGet(o, "reason"), 60);
+      if(tickReason) logRec.reason = tickReason;
+      st.log.push(logRec);
       if(st.log.length > MAX_LOG) st.log = st.log.slice(st.log.length - MAX_LOG);
     }
     return { ok: true, state: st, changes: changes };
