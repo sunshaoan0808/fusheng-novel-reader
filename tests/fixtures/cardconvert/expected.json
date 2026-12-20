@@ -1,7 +1,7 @@
 {
   "worldbook": [
     {
-      "id": "data.character_book.entries.snow",
+      "id": "character_book.entries.snow",
       "name": "雪",
       "content": "初雪落得早，山道湿滑。",
       "key": [
@@ -25,7 +25,7 @@
       "unknown": {}
     },
     {
-      "id": "data.character_book.entries.gate",
+      "id": "character_book.entries.gate",
       "name": "山门",
       "content": "山门有三重，第三重不常开。",
       "key": [

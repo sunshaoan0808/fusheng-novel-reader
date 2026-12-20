@@ -22035,8 +22035,10 @@ function convertWorldbook(input, prefix){
     var ext = isPlainObject(entry.extensions) ? entry.extensions : null;
     var order = numOr(firstVal(entry.insertion_order, entry.order,
       entry.display_index, ext && ext.display_index), null);
+    var idPath = "character_book.entries." + key;
     var item = {
-      id: trimStr(firstVal(entry.id, entry.uid)) || path,
+      /* id 是条目身份: 只由条目在书内的位置决定, 不随整卡/data 包装层漂移 */
+      id: trimStr(firstVal(entry.id, entry.uid)) || idPath,
       name: trimStr(firstVal(entry.name, entry.title)), 
       content: content,
       key: splitKeys(firstVal(entry.key, entry.keys, entry.keywords, entry.trigger_keywords)),
