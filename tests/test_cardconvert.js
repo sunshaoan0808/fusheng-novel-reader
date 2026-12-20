@@ -31,6 +31,15 @@ const idPacked = C.convert({data: {character_book: {entries: {a: {name: "A", con
 const idFlat = C.convert({character_book: {entries: {a: {name: "A", content: "正文"}}}}).worldbook[0];
 t("世界书条目 id 不随包装层变化", idPacked.id === idFlat.id && idPacked.id === "character_book.entries.a");
 t("世界书条目显式 id 优先", C.convert({character_book: {entries: {a: {id: "my-id", content: "正文"}}}}).worldbook[0].id === "my-id");
+/* ST 的 extensions.useProbability === false 表示"不掷骰"(概率按 100 算)。
+ * 运行时 RP_LOREBOOK.importST 就是这么做的, 转换层必须同口径, 否则卡片在报告里
+ * 显示 20% 而运行时实际 100%, 属不一致的谎报。 */
+const noRoll = C.convertWorldbook({entries: {a: {content: "正文", probability: 20, extensions: {useProbability: false}}}});
+const rollOff = C.convertWorldbook({entries: {a: {content: "正文", probability: 20, extensions: {useProbability: true}}}});
+t("useProbability=false 等价 100", noRoll.items[0].probability === 100 &&
+  rollOff.items[0].probability === 20 && rollOff.report.counts.degraded === 0);
+const absentProb = C.convertWorldbook({entries: {a: {content: "正文"}}});
+t("缺 probability 保持未声明", absentProb.items[0].probability === null);
 const emptyWb = C.convertWorldbook({entries: [{name: "空", content: ""}]});
 t("空世界书条目安全剥离", emptyWb.items.length === 0 && emptyWb.report.entries.some(e => e.status === "stripped"));
 
