@@ -29,5 +29,19 @@ t("世界书未知字段有路径报告", wb.report.entries.some(e => e.path ===
 const emptyWb = C.convertWorldbook({entries: [{name: "空", content: ""}]});
 t("空世界书条目安全剥离", emptyWb.items.length === 0 && emptyWb.report.entries.some(e => e.status === "stripped"));
 
-console.log(`cardconvert worldbook: ${pass} pass, ${fail} fail`);
+/* 提示槽位: system / post_history / depth_prompt 映射到受控槽位, 不做脚本语义。 */
+const ps = C.convertPromptSlots({data: {
+  system_prompt: "你是{{char}}。", post_history_instructions: "保持冷淡",
+  depth_prompt: {prompt: "别忘了雨天", depth: 4, role: "system"}, creator_notes: "作者留"
+}});
+t("提示槽位按序映射", ps.items.map(i => i.slot).join("|") === "system|post_history|depth");
+t("提示槽位字段", ps.items[0].text === "你是{{char}}。" && ps.items[2].depth === 4 && ps.items[2].role === "system");
+t("提示槽位报告到路径", ps.report.entries.some(e => e.path === "data.system_prompt" && e.status === "converted"));
+const badPs = C.convertPromptSlots({depth_prompt: "不是对象", system_prompt: "  "});
+t("坏提示槽位降级并报告", badPs.items.length === 0 && badPs.report.entries.some(e => e.status === "manual" && e.path === "depth_prompt"));
+const clampPs = C.convertPromptSlots({depth_prompt: {prompt: "x", depth: 999, role: "robot"}});
+t("depth 越界与未知 role 降级", clampPs.items[0].depth === 10 && clampPs.items[0].role === "system" && clampPs.report.counts.degraded >= 2);
+
+console.log(`cardconvert promptslots: ${pass} pass, ${fail} fail`);
+
 process.exit(fail ? 1 : 0);
