@@ -80,6 +80,32 @@ t("quota：旧盘保留、新内存可读、durableSaved=false，恢复后可重
   assert.notEqual(store.getItem(key), old);
 });
 
+t("应用层 5MB 配额：浏览器存储未报错也不得无限直写", () => {
+  const store = mkStore();
+  const { E } = loadEngine({ store });
+  const value = "x".repeat(5 * 1024 * 1024 + 1);
+  const r = E._internal.writeKey("p0-over-5mb", value);
+  assert.equal(r.ok, false, "超过 5MB 应拒绝写入");
+  assert.equal(r.durableSaved, false);
+  assert(store.getItem("p0-over-5mb") == null, "被拒绝的数据不能直写 localStorage");
+});
+
+t("重复结算：前次配额失败时不得谎报 durableSaved", async () => {
+  const store = mkStore();
+  const { E } = loadEngine({ store });
+  E.start(1000);
+  await E.answer("-4", 1001);
+  await E.answer("A 的效果取决于 B 的取值", 1002);
+  const card = E.load().reviews.filter(x => x && x.kpId === "kp1")[0];
+  assert(card, "应先生成复习卡");
+  store.setItem = () => { const e = new Error("QuotaExceeded"); e.name = "QuotaExceededError"; throw e; };
+  const first = E.gradeReview("doe-interaction", card.id, "remember", 1003, { attemptId: "dup-after-quota" });
+  assert.equal(first.durableSaved, false, "首次配额失败应标记未落盘");
+  const dup = E.gradeReview("doe-interaction", card.id, "remember", 1004, { attemptId: "dup-after-quota" });
+  assert.equal(dup.duplicate, true);
+  assert.equal(dup.durableSaved, false, "重复返回必须继承未落盘状态");
+});
+
 t("课程库容量：超限不写入、内存回滚、旧课程仍在", () => {
   const store = mkStore();
   const { E } = loadEngine({ store });
