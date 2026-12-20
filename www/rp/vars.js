@@ -713,21 +713,36 @@
     if(changed) save(scope, v);
   }
   function _runIdOf(card, ctx){
+    ctx = ctx || {};
+    if(ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))
+      return ctx.runId || ctx.memBudgeted.runId;
     try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.runId) return CHAT.runId; }catch(e){}
-    return (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
+    return "";
   }
 
   function scopeFor(card, ctx){
-    try{
-      if(typeof CHAT !== "undefined" && CHAT){
-        if(CHAT.mode === "group" && Array.isArray(CHAT.members)) return scopeKey("group", CHAT.members.slice().sort().join("+"));
-        if(CHAT.mode === "traverse") return scopeKey(CHAT.travId || "", CHAT.name || "");
-        return scopeKey(CHAT.runId || "imported", CHAT.name || "");
-      }
-    }catch(e){}
-    var r = (ctx && (ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId))) || "";
-    var n = (ctx && (ctx.name || (ctx.memBudgeted && ctx.memBudgeted.name))) || (card && card.name) || "";
-    return scopeKey(r, n);
+    ctx = ctx || {};
+    if(ctx.varScope) return String(ctx.varScope);
+    /* 调用方显式传入的维度优先于全局 CHAT：群聊异步生成期间 CHAT 可能已换会话，
+       读(prompt)与写(settleReply)必须用同一份发送期上下文。 */
+    var explicit = !!(ctx.chatMode || ctx.mode || ctx.runId || ctx.name || ctx.charName ||
+      ctx.members || ctx.travId || ctx.memBudgeted);
+    var chat = null;
+    if(!explicit){
+      try{ if(typeof CHAT !== "undefined" && CHAT) chat = CHAT; }catch(e){}
+    }
+    var mode = ctx.chatMode || ctx.mode || (chat && chat.mode) || "";
+    var runId = ctx.runId || (ctx.memBudgeted && ctx.memBudgeted.runId) || (chat && chat.runId) || "";
+    var name = ctx.name || ctx.charName || (ctx.memBudgeted && ctx.memBudgeted.name) ||
+      (card && card.name) || (chat && chat.name) || "";
+    var members = Array.isArray(ctx.members) ? ctx.members
+      : (chat && Array.isArray(chat.members) ? chat.members : null);
+    var travId = ctx.travId || (chat && chat.travId) || "";
+    if(mode === "group" && Array.isArray(members))
+      return scopeKey("group:" + runId, members.map(function(x){ return encodeURIComponent(String(x)); }).sort().join("|"));
+    if(mode === "traverse") return scopeKey("trav:" + travId, "");
+    if(!explicit && chat) return scopeKey(chat.runId || "imported", chat.name || "");
+    return scopeKey(runId, name);
   }
   function ensureForChat(card, ctx){
     var wb = (ctx && ctx.worldbook) || (card && card.worldbook) || [];
