@@ -448,6 +448,24 @@ function assertAppliedState(st, T){
     json({ ev: s.worldTick.events, branch: s.branch }));
 }
 
+/* ---------- 12. 空 plact + 空 plbranch 双空块仍走文本兜底（P1-p） ---------- */
+{
+  const { T, P } = mkPureCtx();
+  const { st, trav } = mkTrav(T, P, "rewrite");
+  addTiger(T, trav);
+  const replyBoth = ROUND2_REAL
+    + "\n<!-- <plact>{\"actions\":[]}</plact> -->"
+    + "\n<!-- <plbranch>{\"breaks\":[]}</plbranch> -->";
+  const r = T.applyPlotBranchReply(replyBoth, trav, { textFallback: true });
+  if(r && r.judgePromise) await r.judgePromise;
+  const s = P.load(st.id);
+  t("空 plact+空 plbranch 不短路：仍同步兜底 → e707/e708 invalidated",
+    invCount(s) === 2 && s.worldTick.events.e707.status === "invalidated"
+    && s.worldTick.events.e708.status === "invalidated"
+    && s.branch.active === true && s.branch.brokenAnchors.length === 1,
+    json({ ev: s.worldTick.events, branch: s.branch }));
+}
+
 console.log("worldrules_order: " + pass + " pass, " + fail + " fail");
 if(fail) process.exit(1);
 })().catch(e => {
