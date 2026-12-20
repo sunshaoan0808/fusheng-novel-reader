@@ -343,19 +343,23 @@ function assertAppliedState(st, T){
   const raw = ROUND2_REAL + "\n<!-- <plact>" + JSON.stringify(act) + "</plact> -->";
   const res = T.applyPlotBranchReply(raw, trav, { textFallback: true });
   const s = P.load(st.id);
-  t("主模型输出 plact：优先处理且不重复兜底（无 judgePromise、仅一次 apply）",
+  t("主模型输出 plact：走统一入口、来源 model 写日志且不重复兜底（无 judgePromise、仅一次 apply）",
     res.auto === "model_action" && res.recorded === 1 && !res.judgePromise
     && res.syncFallback !== true
     && s.worldTick.appliedActionIds.length === 1
     && invCount(s) === 2 && s.branch.brokenAnchors.length === 1
-    && !(s.plotActionLog && s.plotActionLog.length),
+    && Array.isArray(s.plotActionLog) && s.plotActionLog.length === 1
+    && s.plotActionLog[0].source === "model"
+    && s.plotActionLog[0].results[0].accepted === true
+    && s.plotActionLog[0].results[0].applied === true,
     json({ auto: res.auto, rec: res.recorded, log: s.plotActionLog }));
   const res2 = T.applyPlotBranchReply(raw, trav, { textFallback: true });
   const s2 = P.load(st.id);
   t("plact 重放幂等：duplicate 不重复 apply/invalidated",
     res2.auto === "model_action" && res2.recorded === 0 && res2.duplicates === 1
     && invCount(s2) === 2 && s2.branch.brokenAnchors.length === 1
-    && s2.worldTick.appliedActionIds.length === 1);
+    && s2.worldTick.appliedActionIds.length === 1
+    && s2.plotActionLog.length === 1);
 }
 
 /* ---------- 9. 无知识/否定/疑问/低置信不触发 ---------- */
