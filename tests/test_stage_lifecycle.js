@@ -46,29 +46,21 @@ t("settlementFor: 未走完返回 null", ()=>{
   assert.strictEqual(P.settlementFor(st), null);
 });
 
-t("settlementFor: 走完后含关键事件/选择/下一幕预告", ()=>{
+t("幕间不再结算：第一幕走完自动续到第二幕下一个节点", ()=>{
   const st = P.start("wctest", "stage-00");
   P.completeNode(st, "event-e0");
   P.completeNode(st, "event-e1", "如实相告");
-  assert(P.isFinished(st));
-  const s = P.settlementFor(st);
-  assert.strictEqual(s.stageTitle, "开端");
-  assert.strictEqual(s.stageNo, 1);
-  assert.strictEqual(s.totalStages, 2);
-  assert.strictEqual(s.done, 2); assert.strictEqual(s.total, 2);
-  assert.deepStrictEqual(Array.from(s.keyEvents), ["师父问话"]); // 只收 foreground
-  assert.strictEqual(s.choices.length, 1);
-  assert.strictEqual(s.choices[0].node, "师父问话");
-  assert.strictEqual(s.choices[0].choice, "如实相告");
-  assert(s.next && s.next.id === "stage-01" && s.next.no === 2);
-  assert.strictEqual(s.next.firstTitle, "决战");
-  assert(s.next.actors.join("").includes("主角A"));
+  assert.strictEqual(P.isFinished(st), false);
+  assert.strictEqual(st.stageId, "stage-01");
+  assert.strictEqual(st.currentNodeId, "event-e3");
+  assert.strictEqual(P.settlementFor(st), null);
 });
 
-t("settlementFor: 终幕 next 为 null", ()=>{
+t("settlementFor: 终幕走完才有结局结算", ()=>{
   const st = P.start("wctest", "stage-01");
   P.completeNode(st, "event-e3", "迎战");
   const s = P.settlementFor(st);
+  assert(s);
   assert.strictEqual(s.next, null);
   assert.strictEqual(s.stageNo, 2);
 });

@@ -149,8 +149,8 @@ function load(id){
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
    * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
   if(!st.currentNodeId){
-    var n0 = nextNode(st);
-    if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} }
+    if(_autoAdvanceState(st)){ try{ save(st); }catch(e){} }
+    else { var n0 = nextNode(st); if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} } }
   }
   return st;
 }
@@ -300,6 +300,36 @@ function nextNode(state){
   }
   return null; /* 本幕走完 */
 }
+/* 连续章节推进：一幕节点走完不再结算停住，自动把游标挪到下一幕的下一个节点
+ * （幕只作章节标签/HUD），整本书走完才 isFinished。 */
+function _nextGlobalNode(state){
+  if(!state) return null;
+  var stages = stagesOf(state.runId);
+  var start = -1;
+  for(var si=0; si<stages.length; si++){ if(stages[si] && stages[si].id === state.stageId){ start = si; break; } }
+  if(start < 0) return null;
+  var orig = state.stageId;
+  for(var gi=start; gi<stages.length; gi++){
+    state.stageId = stages[gi].id;
+    var n = nextNode(state);
+    if(n){ state.stageId = orig; return { stageId: stages[gi].id, node: n }; }
+  }
+  state.stageId = orig;
+  return null;
+}
+function _autoAdvanceState(state){
+  var g = _nextGlobalNode(state);
+  if(!g) return false;
+  state.stageId = g.stageId;
+  state.currentNodeId = g.node.id;
+  return true;
+}
+function _doneInStage(state, stageId){
+  var ids = {}; stageNodes(state.runId, stageId).forEach(function(n){ if(n && n.id) ids[n.id] = 1; });
+  var n = 0; (state.completedNodeIds || []).forEach(function(id){ if(ids[id]) n++; });
+  return n;
+}
+
 /* ---------- 前台节点完成判定（P0-2，纯规则零 LLM） ----------
  * 旧行为：每轮发送成功都 completeNode，闲聊/偏离照样计步，决策被跳过。
  * 现规则（保守、可解释）：
@@ -447,13 +477,20 @@ function completeNode(state, nodeId, choice){
     state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
   }
   var nxt = nextNode(state);
-  state.currentNodeId = nxt ? nxt.id : null;
+  var stageDone = !nxt;
+  if(!nxt){
+    /* 本幕走完：不结算，自动续到下一幕的下一个节点（幕只做章节标签） */
+    if(!_autoAdvanceState(state)) state.currentNodeId = null;
+  } else {
+    state.currentNodeId = nxt.id;
+  }
   save(state);
   if(newlyCompleted){
     try{
       var fin = false;
       try{ fin = isFinished(state); }catch(e){ fin = false; }
-      if(fin) _notifyStageTick(state);
+      /* 章末 tick 仍按“这一幕最后一个节点完成”发一次；不再阻塞/弹结算 */
+      if(stageDone) _notifyStageTick(state);
       else _notifyBackgroundTick(state, "leave_scene",
         "node:" + String(state.id) + ":" + String(nodeId || ""),
         { nodeId: String(nodeId || ""), stageId: String(state.stageId || "") });
@@ -493,11 +530,11 @@ function stageOf(state, stageId){
 function progress(state){
   if(!state) return { done:0, total:0, pct:0 };
   var total = stageNodes(state.runId, state.stageId).length;
-  var done = (state.completedNodeIds || []).length;
-  return { done:done, total:total, pct: total ? Math.round(done / total * 100) : 0 };
+  var done = _doneInStage(state, state.stageId);
+  return { done:done, total:total, pct: total ? Math.min(100, Math.round(done / total * 100)) : 0 };
 }
 function isFinished(state){
-  return !!state && !nextNode(state);
+  return !!state && !_nextGlobalNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */
@@ -729,6 +766,27 @@ function bookEnding(runId){
   var stages = stagesOf(runId);
   if(!stages.length) return null;
   var totalNodes = 0, doneNodes = 0, choices = [], stageTitles = [];
+  /* 连续章节模型：一个 state 从第一幕滚到终幕，isFinished 即整本走完 */
+  var all = allStates(), best = null;
+  for(var j = 0; j < all.length; j++){
+    var sc = all[j];
+    if(sc && sc.runId === runId && isFinished(sc)){
+      if(!best || (sc.updatedAt || 0) > (best.updatedAt || 0)) best = sc;
+    }
+  }
+  if(best){
+    for(var k = 0; k < stages.length; k++){
+      totalNodes += stageNodes(runId, stages[k].id).length;
+      stageTitles.push(stages[k].title || "");
+    }
+    doneNodes = (best.completedNodeIds || []).length;
+    (best.choices || []).slice(-8).forEach(function(c){
+      if(c && c.choice) choices.push({ stage: "", choice: cut(String(c.choice), 40) });
+    });
+    return { runId: runId, totalStages: stages.length, totalNodes: totalNodes,
+      doneNodes: doneNodes, stageTitles: stageTitles, choices: choices.slice(-8) };
+  }
+  /* 旧版逐幕独立 state 兜底 */
   for(var i = 0; i < stages.length; i++){
     var s = stages[i];
     var st = finishedFor(runId, s.id);
@@ -773,7 +831,7 @@ function listStages(runId){
     if(!s || !s.id) continue;
     var total = stageNodes(runId, s.id).length;
     var st = latestFor(runId, s.id);
-    var done = st ? (st.completedNodeIds || []).length : 0;
+    var done = st ? _doneInStage(st, s.id) : 0;
     var fin = !!st && isFinished(st);
     out.push({ id:s.id, title:s.title, description:s.description,
       total:total, done:done, pct: total ? Math.round(done / total * 100) : 0,

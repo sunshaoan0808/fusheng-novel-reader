@@ -258,7 +258,7 @@ function installCounters(ctx){
     s2.worldTick.clock.day === 2
     && s2.worldTick.log.length === logLen + 1
     && s2.worldTick.log[s2.worldTick.log.length - 1].reason === "chapter_end"
-    && P.isFinished(s2) === true);
+    && s2.stageId === "stage-01" && s2.currentNodeId === "e801" && P.isFinished(s2) === false);
   const s2day = s2.worldTick.clock.day, s2log = s2.worldTick.log.length;
   P.completeNode(st, "e709", "杀虎");
   let s2b = P.load(st.id);

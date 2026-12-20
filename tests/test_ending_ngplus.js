@@ -32,12 +32,19 @@ function finishStage(stageId){
 }
 
 t("没走完时 bookEnding 为 null", ()=>{
-  finishStage("stage-00");
+  const st = PR.start("testbook", "stage-00");
+  PR.completeNode(st, st.currentNodeId, "我选择迎难而上");
+  PR.completeNode(st, st.currentNodeId, "我选择迎难而上");
+  assert.strictEqual(st.stageId, "stage-01");
   assert.strictEqual(PR.bookEnding("testbook"), null);
 });
 
 t("全书走完: 结局汇总含幕数/节点/关键选择", ()=>{
-  finishStage("stage-01");
+  const st = PR.start("testbook", "stage-00");
+  /* 连续章节：自动从 stage-00 续到 stage-01，把整本走完 */
+  const p = PR.load(st.id);
+  let guard = 0;
+  while(!PR.isFinished(p) && guard++ < 20) PR.completeNode(p, p.currentNodeId, "我选择迎难而上");
   const e = PR.bookEnding("testbook");
   assert(e, "ending 非空");
   assert.strictEqual(e.totalStages, 2);

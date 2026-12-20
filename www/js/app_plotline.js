@@ -932,6 +932,7 @@ if(r && r.handled && r.reply){
 saveHist(k, h);
 setStreaming(false);
 renderChat(true, {realtime:true});
+try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return true;
 }
 /* 前台决策点补生成（2026-12-12）：决策点回复偶尔仍不带选项块。正文已落盘显示，
@@ -1624,6 +1625,7 @@ return false;
 STREAM_SPEAKER = null;
 setStreaming(false);
 renderChat(true, {realtime:true});
+try{ if(typeof window.refreshPlotHud === "function") window.refreshPlotHud(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 };
 /* 剧情线编辑器 v27: 原著剧情大纲, 读者可自行编辑 */
@@ -1674,4 +1676,21 @@ window.__plotlineCarrySession = function(runId, stageId, plotrunId){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return null;
+};
+
+/* 章节标签（HUD）在幕间自动续接后即时刷新，不用重进聊天 */
+window.refreshPlotHud = function(){
+  try{
+    if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "traverse") return;
+    const chip = document.querySelector("#chathead .plotchip");
+    if(!chip) return;
+    const t = RP_TRAVERSE.get(CHAT.travId);
+    if(!t || !t.plotrunId || typeof RP_PLOTRUN === "undefined") return;
+    const st = RP_PLOTRUN.load(t.plotrunId);
+    if(!st) return;
+    const tmp = document.createElement("div");
+    tmp.innerHTML = RP_PLOTRUN.hudHTML(st);
+    const n = tmp.firstElementChild;
+    if(n) chip.replaceWith(n);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
