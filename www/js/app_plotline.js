@@ -870,6 +870,16 @@ window.sendChat = ()=>{
 const inp = $("#chat_in");
 const text = inp.value.trim();
 if(!text) return;
+/* 本地快捷指令（RP_SHORTCUTS）：命中 /help /status /time 等客户端动作，
+ * 不写聊天历史、不进 prompt、不调用模型；未命中按普通消息继续。 */
+try{
+  if(typeof RP_SHORTCUTS !== "undefined" && RP_SHORTCUTS && typeof RP_SHORTCUTS.tryRun === "function"){
+    var __scTrav = null;
+    try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.get) __scTrav = RP_TRAVERSE.get(CHAT.travId); }catch(e){}
+    var __scCtx = { mode: (typeof CHAT !== "undefined" && CHAT && CHAT.mode) || "", name: (typeof CHAT !== "undefined" && CHAT && CHAT.name) || "", trav: __scTrav };
+    if(RP_SHORTCUTS.tryRun(text, __scCtx, (typeof rpToast === "function" ? rpToast : null))){ inp.value = ""; return; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* U3: 配置/历史前置检查必须在清空输入框之前完成；共享管线仍保留同样的检查，
  * 因为编辑、重生及其它调用方会直接进入 sendChatText。 */
 const cfg = getCfg();

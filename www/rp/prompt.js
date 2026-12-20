@@ -511,7 +511,14 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
-    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
+    var __loreRec = null;
+    try{
+      if(RP_LOREBOOK && typeof RP_LOREBOOK.loadRecursiveCfg === "function"){
+        var __lrc = RP_LOREBOOK.loadRecursiveCfg();
+        if(__lrc && __lrc.enabled) __loreRec = __lrc;
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits};
   }

@@ -1,6 +1,6 @@
 /* 回归 (2026-11-22): 流式聊天不传 max_tokens,「回复长度」设置形同虚设。
  * 真机链路实测: 默认流式路径发出的请求 6/6 无 max_tokens 字段, 成功轮次
- * 仅 209~275 字。本测试钉住: (1) RP_NET.stream 把 maxTokens/topP 透传进
+ * 仅 210~275 字。本测试钉住: (1) RP_NET.stream 把 maxTokens/topP 透传进
  * 请求体; (2) 默认 respTokens = 2000; (3) 叙事者指令带篇幅下限。 */
 const fs = require("fs"), vm = require("vm");
 const WWW = fs.existsSync("assets/www") ? "assets/www" : "www";

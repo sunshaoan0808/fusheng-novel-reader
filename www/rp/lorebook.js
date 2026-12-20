@@ -500,12 +500,47 @@ function matchMessages(entries, messages, msgCount){
 /* 组装注入文本: textOrMessages 可为字符串或消息数组。
  * 返回 {text, placed:{anchor->文本}, hits:[{title, probability, priority}]}。
  * placement != default 的条目进 placed, 由调用方拼到对应 prompt 段 (personality->core 等)。 */
-function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
+function build(entries, textOrMessages, budgetTokens, msgCount, estFn, opts){
   estFn = estFn || estTokens;
   budgetTokens = Math.max(0, num(budgetTokens, 0));
   var matched = Array.isArray(textOrMessages)
     ? matchMessages(entries, textOrMessages, msgCount)
     : match(entries, textOrMessages, msgCount);
+  /* 可选有界递归扫描：初始命中条目的 content 里若命中另一条世界书关键词，
+   * 再带入下一层；默认 maxDepth=2 / maxExtra=4，防止条目链无限膨胀。
+   * 未传 opts.recursive 或关闭时行为与旧版完全一致。 */
+  try{
+    var __rcOpt = (opts && opts.recursive != null) ? opts.recursive : null;
+    if(__rcOpt){
+      var __rc = normalizeRecursiveCfg(__rcOpt === true ? loadRecursiveCfg() : __rcOpt);
+      if(__rc.enabled){
+        var __list = normalizeAll(entries);
+        var __seen = {};
+        function __loreKey(e){ return String((e && (e.name || e.title)) || "") + "|" + String((e && e.content) || "").slice(0, 60); }
+        matched.forEach(function(e){ __seen[__loreKey(e)] = 1; });
+        var __frontier = matched.slice(), __added = [];
+        for(var __depth = 0; __depth < __rc.maxDepth && __added.length < __rc.maxExtra && __frontier.length; __depth++){
+          var __next = [];
+          for(var __pi = 0; __pi < __frontier.length && __added.length < __rc.maxExtra; __pi++){
+            var __seed = String((__frontier[__pi] && __frontier[__pi].content) || "");
+            if(!__seed) continue;
+            for(var __li = 0; __li < __list.length && __added.length < __rc.maxExtra; __li++){
+              var __e = __list[__li];
+              if(!__e || !__e.enabled || __e.constant) continue;
+              var __k = __loreKey(__e);
+              if(__seen[__k]) continue;
+              if(__e.minMessages > 0 && msgCount != null && msgCount < __e.minMessages) continue;
+              if(evalEntry(__e, __seed) < 0) continue;
+              __seen[__k] = 1;
+              __added.push(__e); __next.push(__e);
+            }
+          }
+          __frontier = __next;
+        }
+        if(__added.length) matched = matched.concat(__added);
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var lines = [], placed = {}, hits = [];
   matched.forEach(function(e){
     if(hits.length >= LORE_MAX_HITS) return;
@@ -699,6 +734,22 @@ function exportST(list){
   return {entries: entries};
 }
 
+var RECURSIVE_KEY = "nd_rp_lore_recursive_v1";
+function normalizeRecursiveCfg(c){
+  c = (c && typeof c === "object") ? c : {};
+  var d = Math.max(0, Math.min(4, parseInt(c.maxDepth, 10)));
+  if(!isFinite(d)) d = 2;
+  var x = Math.max(0, Math.min(12, parseInt(c.maxExtra, 10)));
+  if(!isFinite(x)) x = 4;
+  return { enabled: c.enabled !== false, maxDepth: d, maxExtra: x };
+}
+function loadRecursiveCfg(){
+  try{
+    if(typeof localStorage === "undefined") return normalizeRecursiveCfg({});
+    var raw = localStorage.getItem(RECURSIVE_KEY);
+    return normalizeRecursiveCfg(raw ? JSON.parse(raw) : {});
+  }catch(e){ return normalizeRecursiveCfg({}); }
+}
 return {
   SELECTIVE: SELECTIVE,
   SELECTIVE_NAMES: SELECTIVE_NAMES,
@@ -706,6 +757,9 @@ return {
   PLACEMENT_ANCHOR: PLACEMENT_ANCHOR,
   EVENT_FIELD_LABELS: EVENT_FIELD_LABELS,
   LORE_MAX_HITS: LORE_MAX_HITS,
+  RECURSIVE_KEY: RECURSIVE_KEY,
+  normalizeRecursiveCfg: normalizeRecursiveCfg,
+  loadRecursiveCfg: loadRecursiveCfg,
   normalize: normalize,
   normalizeAll: normalizeAll,
   keyMatches: keyMatches,
