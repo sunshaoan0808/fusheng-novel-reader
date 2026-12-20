@@ -10680,6 +10680,9 @@ return {cardHTML:cardHTML, mount:mount, refresh:refresh, html:html, refs:refsOf,
  *               / parseDone(data) / defaultContext
  * OpenAI 兼容 = 默认 passthrough；以后加 Claude/Gemini 再写转换器。
  */
+function __isAbort(e){ return !!(e && (e.name === "AbortError" || e.code === 20)); }
+function __abortErr(){ var e = new Error("已取消"); e.name = "AbortError"; return e; }
+function __throwIfAborted(signal){ if(signal && signal.aborted) throw __abortErr(); }
 const RP_NET = (function(){
 "use strict";
 function __hdr(base){ return (typeof window !== "undefined" && typeof window.__apiHdr === "function") ? window.__apiHdr(base) : {}; }
@@ -10874,17 +10877,39 @@ function stitchOverlap(a, b){
  * 界面只能干转）。无信号时挂内部截止（默认 300 秒，cfg.timeoutMs 可调），
  * 到点 abort 并改报「接口超时」；有外部信号时原样透传、行为不变。 */
 function __mkTimeout(cfg, ex){
-  if(ex && ex.signal) return { signal: ex.signal, ms: 0, clear: function(){}, timedOut: function(){ return false; } };
   if(typeof AbortController !== "function")
-    return { signal: undefined, ms: 0, clear: function(){}, timedOut: function(){ return false; } };
+    return { signal: ex && ex.signal ? ex.signal : undefined, ms: 0,
+      clear: function(){}, timedOut: function(){ return false; } };
+  /* 外部 signal 与内部截止并存：外部信号负责用户取消，内部定时器负责超时 */
   var ms = (cfg && cfg.timeoutMs) || 300000;
   var ac = new AbortController();
-  var timer = setTimeout(function(){ try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, ms);
-  return { signal: ac.signal, ms: ms,
+  var timedOut = false;
+  var timer = setTimeout(function(){
+    timedOut = true;
+    try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, ms);
+  var ext = ex && ex.signal;
+  var signal = ac.signal;
+  if(ext){
+    if(ext.aborted){ try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
+    else if(typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"){
+      try{ signal = AbortSignal.any([ext, ac.signal]); }
+      catch(e){ signal = ac.signal; }
+    }
+    if(signal === ac.signal && typeof ext.addEventListener === "function"){
+      ext.addEventListener("abort", function(){
+        try{ ac.abort(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      });
+    }
+  }
+  return { signal: signal, ms: ms,
     clear: function(){ clearTimeout(timer); },
-    timedOut: function(){ return ac.signal.aborted; } };
+    timedOut: function(){ return timedOut; } };
 }
 function __timeoutErr(ts){ return new Error("接口超时（" + Math.round(ts.ms / 1000) + "s 无响应）"); }
+function __isAbort(e){ return !!(e && (e.name === "AbortError" || e.code === 20)); }
+function __abortErr(){ var e = new Error("已取消"); e.name = "AbortError"; return e; }
+function __throwIfAborted(signal){ if(signal && signal.aborted) throw __abortErr(); }
 var CONTINUE_PROMPT = "你的上一条回复被截断了, 请从截断处继续写完, 不要重复已经写过的内容, 不要解释。";
 async function continueOnce(cfg, messages, partial, temperature, extra){
   var ex = extra || {};
@@ -10957,7 +10982,14 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
       var more = await continueOnce(c, messages, text, temperature,
         {topP: ex.topP, maxTokens: ex.maxTokens, signal: ts.signal, reasoningEffort: re});
       if(more) text = stitchOverlap(text, more);
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); /* 续写失败就用原文 */}
+    }catch(e){
+      if(__isAbort(e) || ts.timedOut() || (ex.signal && ex.signal.aborted)){
+        ts.clear();
+        if(ts.timedOut()) throw __timeoutErr(ts);
+        throw __isAbort(e) ? e : __abortErr();
+      }
+      console.warn('[fusheng]', e && e.message || e); /* 其余续写失败就用原文 */
+    }
   }
   ts.clear();
   return text;
@@ -10991,8 +11023,7 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
     if(ts.timedOut()) throw __timeoutErr(ts);
     throw e;
   }
-  ts.clear();
-  if(!r.ok) throw httpErr(r.status);
+  if(!r.ok){ ts.clear(); throw httpErr(r.status); }
   var d = await r.json();
   var ch = d.choices && d.choices[0];
   var m = ch && ch.message;
@@ -11002,10 +11033,18 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
     try{
       var more = await continueOnce(c,
         [{role: "user", content: prompt + "\n(附图略, 上文是对该图的角色卡 JSON)"}],
-        text, 0.7, {maxTokens: 4000, reasoningEffort: re});
+        text, 0.7, {maxTokens: 4000, signal: ts.signal, reasoningEffort: re});
       if(more) text = stitchOverlap(text, more);
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      if(__isAbort(e) || ts.timedOut() || (ex.signal && ex.signal.aborted)){
+        ts.clear();
+        if(ts.timedOut()) throw __timeoutErr(ts);
+        throw __isAbort(e) ? e : __abortErr();
+      }
+      console.warn('[fusheng]', e && e.message || e);
+    }
   }
+  ts.clear();
   return text;
 }
 
@@ -11043,6 +11082,8 @@ async function tts(cfg, text, model, voice){
 }
 async function streamInner(cfg, messages, opts, onToken, sink){
   opts = opts || {};
+  var ts = __mkTimeout(cfg, opts);
+  try {
   var re = __reEffort(opts, cfg);
   /* 2026-11-22: 此前 buildRequest 只传 temperature, max_tokens/top_p 被丢弃,
    * 流式聊天(默认路径)的「回复长度」设置形同虚设, 长度全凭网关默认。
@@ -11051,25 +11092,45 @@ async function streamInner(cfg, messages, opts, onToken, sink){
     {temperature: opts.temperature, stream: true,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
   var r = await __fetch(q.url, {method: "POST", headers: q.headers,
-    body: JSON.stringify(q.body), signal: opts.signal});
+    body: JSON.stringify(q.body), signal: ts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
   var dec = new TextDecoder();
   var buf = "", full = "", finishReason = null;
+  var sawDone = false, sawChoice = false, streamError = null;
   function handleBlock(block){
-    var line = String(block || "").trim();
-    if(line.indexOf("data:") !== 0) return;
-    var payload = line.slice(5).trim();
-    if(payload === "[DONE]") return;
-    try {
-      var j = JSON.parse(payload);
-      var ch0 = j.choices && j.choices[0];
-      if(ch0 && ch0.finish_reason) finishReason = ch0.finish_reason;
-      var tok = ch0 && ch0.delta && ch0.delta.content || "";
+    /* SSE 事件：多行 data: 拼接，兼容 event:error 与注释心跳（P0 流式三条） */
+    var evName = "", dataLines = [];
+    String(block || "").split(/\r?\n/).forEach(function(rawLine){
+      if(!rawLine || rawLine.charAt(0) === ":") return;
+      if(rawLine.indexOf("event:") === 0){ evName = rawLine.slice(6).trim(); return; }
+      if(rawLine.indexOf("data:") === 0){ dataLines.push(rawLine.slice(5).replace(/^ /, "")); return; }
+    });
+    if(!dataLines.length) return;
+    var payload = dataLines.join("\n").trim();
+    if(payload === "[DONE]"){ sawDone = true; return; }
+    var j;
+    try { j = JSON.parse(payload); }
+    catch(e){
+      /* 坏块不能静默跳过：最后一段坏掉会把半截正文当成功落盘 */
+      streamError = streamError || ("流式响应解析失败: " + (e && e.message || e));
+      return;
+    }
+    if(evName === "error" || (j && j.error)){
+      var em = (j && j.error && (j.error.message || j.error.code)) || payload;
+      streamError = streamError || ("流式接口错误: " + em);
+      return;
+    }
+    var ch0 = j.choices && j.choices[0];
+    if(ch0){
+      sawChoice = true;
+      if(ch0.finish_reason) finishReason = ch0.finish_reason;
+      var tok = ch0.delta && ch0.delta.content || "";
+      if(!tok && ch0.message && ch0.message.content) tok = ch0.message.content;
       if(tok){ full += tok; if(onToken) onToken(tok); if(sink) sink.partial = full; }
       var rk = (ch0 && ch0.delta && (ch0.delta.reasoning_content || ch0.delta.reasoning)) || "";
       if(rk && sink) sink.reasoning = (sink.reasoning || "") + rk;
-    } catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
   }
   for(;;){
     var rd = await reader.read();
@@ -11083,21 +11144,44 @@ async function streamInner(cfg, messages, opts, onToken, sink){
   /* v37: flush 解码器残留，并处理最后一个没有空行结尾的 data 块 */
   try{ var _tail = dec.decode(); if(_tail) buf += _tail; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   if(buf.trim()) handleBlock(buf);
+  if(streamError) throw new Error(streamError);
+  /* 协议级完成判定：必须见到 [DONE] 或 finish_reason，否则按半截流失败处理 */
+  if(!sawDone && !finishReason) throw new Error("流式响应未正常结束（连接中断），已取消保存");
+  if(ts.signal && ts.signal.aborted){
+    if(ts.timedOut()) throw __timeoutErr(ts);
+    throw __abortErr();
+  }
   /* 流式截断自动续写一次(非流式补完, 续写部分同样走 onToken) */
   if(looksTruncated(full, finishReason)){
     try{
       var more = await continueOnce(cfg, messages, full, opts.temperature,
-        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: re});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: ts.signal, reasoningEffort: re});
       if(more){
         var stitched = stitchOverlap(full, more);
         var appended = stitched.slice(full.length);
         full = stitched;
         if(appended && onToken) onToken(appended);
       }
-    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }catch(e){
+      if(__isAbort(e) || ts.timedOut() || (ts.signal && ts.signal.aborted)){
+        if(ts.timedOut()) throw __timeoutErr(ts);
+        throw __isAbort(e) ? e : __abortErr();
+      }
+      console.warn('[fusheng]', e && e.message || e);
+    }
+  }
+  if(ts.signal && ts.signal.aborted){
+    if(ts.timedOut()) throw __timeoutErr(ts);
+    throw __abortErr();
   }
   if(sink) sink.finish = finishReason || "";
   return full.trim() || "(空回复)";
+  } catch(e){
+    if(ts.timedOut()) throw __timeoutErr(ts);
+    throw e;
+  } finally {
+    ts.clear();
+  }
 }
 
 /* 诊断日志包装层：计时 + 成功/失败都落一条记录，再把结果/异常原样交还调用方 */
@@ -12524,7 +12608,7 @@ async function send(runId, name, text, opts){
   async function acquire(){
     if(opts.stream === false){
       return await RP_NET.complete(cfg, b.messages, opts.temperature, null,
-        {topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort});
+        {topP: opts.topP, maxTokens: opts.maxTokens, signal: opts.signal, reasoningEffort: opts.reasoningEffort});
     }
     return await RP_NET.stream(cfg, b.messages,
       {temperature: opts.temperature, signal: opts.signal,
@@ -12545,7 +12629,7 @@ async function send(runId, name, text, opts){
       if(gotToken) break; /* 已吐出部分内容: 不重试, 走原报错路径 */
     }
   }
-  if(ctrl.aborted) return {history: h, aborted: true, stats: b.stats};
+  if(ctrl.aborted || (opts.signal && opts.signal.aborted)) return {history: h, aborted: true, stats: b.stats};
   if(lastErr){
     h.push(errNotice(errTextFor(lastErr)));
     return {history: h, aborted: false, stats: b.stats};
@@ -12564,15 +12648,20 @@ async function send(runId, name, text, opts){
           {role: "assistant", content: reply},
           {role: "user", content: "（刚才那句" + hit.reason +
             "，出戏了。请以" + name + "的身份重说一遍，不要跳出角色。）"},
-        ]), opts.temperature, null, {reasoningEffort: opts.reasoningEffort});
+        ]), opts.temperature, null, {signal: opts.signal, reasoningEffort: opts.reasoningEffort});
         if(!RP_OOC.check(retry, name, card)){ reply = retry; }
         else {
           h.push(newMsg("assistant", "【OOC 存档·" + hit.reason + "】" + reply));
           reply = "（" + name + "沉默了一下，没有接话）";
         }
-      } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */ }
+      } catch(e){
+        if(__isAbort(e) || (opts.signal && opts.signal.aborted))
+          return {history: h, aborted: true, stats: b.stats};
+        console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */
+      }
     }
   }
+  if(opts.signal && opts.signal.aborted) return {history: h, aborted: true, stats: b.stats};
 
   /* 二期分级验货 + Continuity Checker：确定性硬校验（关系越阶等）每轮跑，
    * 与 LLM 连续性检查合并后走 fix 重写一次；硬伤修不掉则留一次性纠偏注 */
@@ -12642,7 +12731,7 @@ async function send(runId, name, text, opts){
     if(typeof RP_PPA !== "undefined"){
       ppaR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(dirText),
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {signal: opts.signal, reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: name, draft: reply,
         basis: ppaBasisFor(runId, name, card, wsId, arcText),
         onAligning: opts.onAligning
@@ -12650,6 +12739,7 @@ async function send(runId, name, text, opts){
       if(ppaR) reply = ppaR.text;
     }
   }catch(e){ ppaR = null; }
+  if(opts.signal && opts.signal.aborted) return {history: h, aborted: true, stats: b.stats};
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
   am.extraPrompt = opts.extraPrompt || "";
@@ -12833,13 +12923,14 @@ async function regenerate(runId, name, opts){
   var reply = await RP_NET.stream(cfg, b.messages,
     {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
+  __throwIfAborted(opts.signal);
   /* PPA 二遍对齐: regenerate 同样走对齐 (无导演轮, 只看关键词/档位) */
   var ppaReR = null;
   try{
     if(typeof RP_PPA !== "undefined"){
       ppaReR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: lastUserText, keyRound: false,
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {signal: opts.signal, reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: name, draft: reply,
         basis: ppaBasisFor(runId, name, card, wsIdRe, arcTextRe),
         onAligning: opts.onAligning
@@ -12847,6 +12938,7 @@ async function regenerate(runId, name, opts){
       if(ppaReR) reply = ppaReR.text;
     }
   }catch(e){ ppaReR = null; }
+  __throwIfAborted(opts.signal);
   if(ppaReR){ try{ RP_PPA.recordAlign(wsIdRe, h.length, ppaReR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* 先验生成结果，再结算状态；失败不加候选、不改原消息或好感。 */
   if(!String(reply || "").trim()) throw new Error("模型没有返回新内容，原回复已保留");
@@ -13173,7 +13265,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       return {stats: b.stats, failed: true};
     }
   }
-  if(ctrl.aborted){
+  if(ctrl.aborted || (opts.signal && opts.signal.aborted)){
     if(regenLast) return {stats: b.stats, aborted: true, failed: true};
     return {stats: b.stats, aborted: true};
   }
@@ -13194,8 +13286,18 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
           if(!opts.hostMode && !regenLast) h.push(am);
           reply = "（" + speaker + "沉默了一下，没有接话）";
         }
-      } catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */ }
+      } catch(e){
+        if(__isAbort(e) || (opts.signal && opts.signal.aborted)){
+          if(regenLast) return {stats: b.stats, aborted: true, failed: true};
+          return {stats: b.stats, aborted: true};
+        }
+        console.warn('[fusheng]', e && e.message || e);  /* 保留原回复 */
+      }
     }
+  }
+  if(opts.signal && opts.signal.aborted){
+    if(regenLast) return {stats: b.stats, aborted: true, failed: true};
+    return {stats: b.stats, aborted: true};
   }
 
   reply = applyRegex(reply, getRegex(runId, speaker));
@@ -13221,7 +13323,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(!opts.hostMode && typeof RP_PPA !== "undefined"){
       ppaSpkR = await RP_PPA.maybeAlign({
         ppa: opts.ppa, userText: text, keyRound: ppaKeyRound(opts._dirText),
-        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {reasoningEffort: opts.reasoningEffort}); },
+        callChat: function(c, ms, t, m){ return RP_NET.complete(c, ms, t, m, {signal: opts.signal, reasoningEffort: opts.reasoningEffort}); },
         cfg: cfg, name: speaker, draft: reply,
         basis: ppaBasisFor(groupMemRunId, speaker, activeCard, wsIdSpk, arcTextSpk),
         onAligning: opts.onAligning
@@ -13229,6 +13331,10 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
       if(ppaSpkR) reply = ppaSpkR.text;
     }
   }catch(e){ ppaSpkR = null; }
+  if(opts.signal && opts.signal.aborted){
+    if(regenLast) return {stats: b.stats, aborted: true, failed: true};
+    return {stats: b.stats, aborted: true};
+  }
   var msg = newMsg("assistant", reply);
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
