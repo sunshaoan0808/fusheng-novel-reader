@@ -560,7 +560,9 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
-      diagnostics: res.diagnostics || []};
+      diagnostics: res.diagnostics || [],
+      used: res.used != null ? res.used : 0,
+      budget: res.budget != null ? res.budget : Math.max(0, budgetTokens || 0)};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
