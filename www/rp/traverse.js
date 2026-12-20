@@ -758,6 +758,190 @@ function advanceWorldTick(travRef, days, opts){
   o.days = Math.floor(d);
   return runWorldTick(travRef, o);
 }
+/* ================= 原著线 P2-a：时间推进自动触发（后台 tick） =================
+ * 供跨天/离场/章末等真实运行时入口调用：默认不调用 LLM/judge、不弹幕间、不写聊天历史，
+ * 只推进 plotrun.worldTick 并落盘。canon 原著档不触发；坏输入/坏会话不抛。 */
+function _bgTickReason(o){
+  var r = "";
+  try{ r = String((o && o.reason != null) ? o.reason : "time_advance").trim(); }catch(e){ r = ""; }
+  r = r.replace(/[^\w:\-\.]+/g, "_").slice(0, 60);
+  return r || "time_advance";
+}
+function _bgTickKey(o, reason){
+  try{
+    if(o && typeof o.key === "string" && o.key.trim())
+      return (reason + "|" + o.key.trim()).slice(0, 160);
+  }catch(e){}
+  var parts = [reason];
+  try{
+    if(o && o.nodeId) parts.push("node:" + String(o.nodeId).slice(0, 80));
+    if(o && o.stageId) parts.push("stage:" + String(o.stageId).slice(0, 80));
+    if(o && o.day !== undefined && o.day !== null) parts.push("day:" + String(o.day).slice(0, 40));
+    else if(o && o.targetDay !== undefined && o.targetDay !== null) parts.push("day:" + String(o.targetDay).slice(0, 40));
+    else if(o && o.date) parts.push("date:" + String(o.date).slice(0, 40));
+    else if(o && o.dayKey) parts.push("day:" + String(o.dayKey).slice(0, 40));
+  }catch(e){}
+  return parts.join("|").slice(0, 160);
+}
+function _bgDowngradeRules(rules){
+  try{
+    return (Array.isArray(rules) ? rules : []).map(function(r){
+      if(!r || typeof r !== "object") return r;
+      var copy = {};
+      Object.keys(r).forEach(function(k){ copy[k] = r[k]; });
+      if(Array.isArray(copy.eventEffects)){
+        copy.eventEffects = copy.eventEffects.map(function(ef){
+          if(ef && ef.status === "invalidated"){
+            var e2 = {};
+            Object.keys(ef).forEach(function(k){ e2[k] = ef[k]; });
+            e2.status = "at_risk";
+            return e2;
+          }
+          return ef;
+        });
+      }
+      return copy;
+    });
+  }catch(e){ return []; }
+}
+function runBackgroundTick(travRef, opts){
+  var out = { ok:false, changed:false, duplicate:false, skipped:"", state:null, world:null,
+    branch:null, tick:null, changes:[], report:null, reason:"", key:"", day:0, fromDay:0, error:"" };
+  try{
+    var o = (opts && typeof opts === "object" && !Array.isArray(opts)) ? opts : {};
+    var trav = resolveTravRef(travRef);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId){ out.error = "not_plotline"; out.skipped = "not_plotline"; return out; }
+    var wt = _wtApi();
+    if(!wt || typeof wt.tick !== "function" || typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN
+       || typeof RP_PLOTRUN.load !== "function" || typeof RP_PLOTRUN.save !== "function"){
+      out.error = "unavailable"; out.skipped = "unavailable"; return out;
+    }
+    var st0 = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st0){ out.error = "no_state"; out.skipped = "no_state"; return out; }
+    var mode = _worldModeOfTrav(trav, st0);
+    if(mode === "canon"){
+      var ex = null;
+      try{ if(st0.worldTick !== undefined && st0.worldTick !== null) ex = wt.ensureWorld(st0.worldTick); }catch(e){ ex = null; }
+      out.error = "canon"; out.skipped = "canon"; out.state = ex; out.world = ex;
+      out.branch = st0.branch || null;
+      out.day = (ex && ex.clock && isFinite(ex.clock.day)) ? ex.clock.day : 0;
+      out.fromDay = out.day;
+      return out;
+    }
+    var reason = _bgTickReason(o);
+    var daysRaw = (o.days === undefined || o.days === null) ? 1 : Number(o.days);
+    var days = (isFinite(daysRaw) && daysRaw > 0) ? Math.floor(daysRaw) : 0;
+    if(days > 3650) days = 3650;
+    var ensured = _ensureWorldInState(st0);
+    if(!ensured || !ensured.world){ out.error = "no_state"; out.skipped = "no_state"; return out; }
+    var world = ensured.world;
+    var beforeDay = (world.clock && isFinite(world.clock.day)) ? world.clock.day : 0;
+    var key = _bgTickKey(o, reason);
+    var marks = Array.isArray(st0.backgroundTickKeys) ? st0.backgroundTickKeys : [];
+    var dup = (st0.lastTickKey === key || marks.indexOf(key) >= 0);
+    if(dup){
+      out.ok = true; out.changed = false; out.duplicate = true; out.skipped = "duplicate";
+      out.state = world; out.world = world; out.branch = st0.branch || null;
+      out.reason = reason; out.key = key; out.day = beforeDay; out.fromDay = beforeDay;
+      try{ out.report = wt.reportState ? wt.reportState(world) : null; }catch(e){}
+      return out;
+    }
+    var wopts = _worldTickOptsFor(trav, st0, o);
+    var rules = defaultWorldTickRules(world, {
+      nodeId: wopts.nodeId, stageId: wopts.stageId, actorIds: wopts.actorIds
+    });
+    rules = _bgDowngradeRules(rules);
+    var snapEv = _plotSnapEventStatuses(world);
+    var beforeJ = "";
+    try{ beforeJ = JSON.stringify(world); }catch(e){ beforeJ = ""; }
+    var r1 = wt.tick(world, { days: days, rules: rules, reason: reason });
+    if(!r1 || !r1.ok || !r1.state){ out.error = "tick_failed"; out.state = world; out.world = world; out.branch = st0.branch || null; return out; }
+    var state = r1.state;
+    var changes = r1.changes ? r1.changes.slice() : [];
+    changes = _plotRestoreBoundedInvalidation(state, snapEv, changes);
+    var afterDay = (state.clock && isFinite(state.clock.day)) ? state.clock.day : beforeDay;
+    var tickChanged = (beforeDay !== afterDay) || changes.length > 0;
+    try{
+      if(!tickChanged && beforeJ){
+        var tickJ = JSON.stringify(state);
+        if(tickJ !== beforeJ) tickChanged = true;
+      }
+    }catch(e){}
+    if(tickChanged){
+      try{
+        var alog = Array.isArray(state.actionLog) ? state.actionLog.slice() : [];
+        alog.push({ type:"background_tick", reason:reason, day:afterDay, days:days, source:"time_advance" });
+        if(alog.length > 200) alog = alog.slice(alog.length - 200);
+        state.actionLog = alog;
+      }catch(e){}
+    }
+    try{
+      if(state.log && state.log.length){
+        var lastLog = state.log[state.log.length - 1];
+        if(lastLog && lastLog.day === afterDay && lastLog.reason !== reason) lastLog.reason = reason;
+      }
+    }catch(e){}
+    state.lastTickKey = key;
+    state.lastTickReason = reason;
+    var changed = tickChanged;
+    var st2 = RP_PLOTRUN.load(trav.plotrunId) || st0;
+    st2.worldTick = state;
+    st2.lastTickKey = key;
+    st2.lastTickReason = reason;
+    var keys = Array.isArray(st2.backgroundTickKeys) ? st2.backgroundTickKeys.slice() : [];
+    if(keys.indexOf(key) < 0) keys.push(key);
+    if(keys.length > 60) keys = keys.slice(keys.length - 60);
+    st2.backgroundTickKeys = keys;
+    try{ RP_PLOTRUN.save(st2); }catch(e){}
+    out.ok = true; out.changed = !!changed; out.duplicate = false;
+    out.state = state; out.world = state; out.branch = st2.branch || null;
+    out.tick = r1; out.changes = changes;
+    out.report = wt.reportState ? wt.reportState(state) : null;
+    out.reason = reason; out.key = key; out.day = afterDay; out.fromDay = beforeDay;
+    return out;
+  }catch(e){
+    out.error = String(e && e.message || e);
+    try{ console.warn('[fusheng]', out.error); }catch(_e){}
+    return out;
+  }
+}
+function advanceWorldDay(travRef, days, reason, opts){
+  var o = {};
+  if(opts && typeof opts === "object" && !Array.isArray(opts)){
+    Object.keys(opts).forEach(function(k){ o[k] = opts[k]; });
+  }
+  if(reason && typeof reason === "object" && !Array.isArray(reason)){
+    if(!opts) Object.keys(reason).forEach(function(k){ if(o[k] === undefined) o[k] = reason[k]; });
+    reason = reason.reason;
+  }
+  var d = Number(days);
+  if(!isFinite(d) || d < 0) d = 1;
+  o.days = Math.floor(d);
+  if(reason !== undefined && reason !== null && String(reason) !== "") o.reason = String(reason);
+  if(!o.reason) o.reason = "time_advance";
+  return runBackgroundTick(travRef, o);
+}
+/* 通过 plotrunId 找绑定的 plotline 会话（供 RP_PLOTRUN 离场/章末钩子回查）。 */
+function travForPlotrun(plotrunId){
+  try{
+    if(!plotrunId) return null;
+    var list = recent() || [];
+    for(var i = 0; i < list.length; i++){
+      var t = list[i];
+      if(t && t.mode === "plotline" && t.plotrunId === plotrunId) return t;
+    }
+    try{
+      for(var j = 0; j < localStorage.length && j < 500; j++){
+        var k = localStorage.key(j);
+        if(!k || k.indexOf("nd_trav_") !== 0 || k === "nd_trav_list" || k.indexOf("nd_travws_") === 0) continue;
+        var id = k.slice("nd_trav_".length);
+        var s = get(id);
+        if(s && s.mode === "plotline" && s.plotrunId === plotrunId) return s;
+      }
+    }catch(e){}
+  }catch(e){}
+  return null;
+}
 /* 从分支失效同步到 worldTick：把 branch invalidated/断点关联事件标 invalidated 并传播。 */
 function _syncWorldInvalidatedFromBranch(st){
   try{
@@ -4093,6 +4277,8 @@ syncWorldTick: syncWorldTick, worldTickFor: worldTickFor, worldEventsForPlot: wo
 plotKnowPromptFor: plotKnowPromptFor, extractPlotKnowBlock: extractPlotKnowBlock,
 applyPlotKnowReply: applyPlotKnowReply, addPlotKnowledge: addPlotKnowledge,
 runWorldTick: runWorldTick, advanceWorldTick: advanceWorldTick, defaultWorldTickRules: defaultWorldTickRules,
+/* P2-a 时间推进自动触发 */ runBackgroundTick: runBackgroundTick, advanceWorldDay: advanceWorldDay,
+travForPlotrun: travForPlotrun,
 /* P1-j 规则行动校验桥 */
 plotActPromptFor: plotActPromptFor, extractPlotActBlock: extractPlotActBlock,
 proposePlotAction: proposePlotAction, applyPlotAction: applyPlotAction,

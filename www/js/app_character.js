@@ -1102,6 +1102,10 @@ function calendarPanelBind(runId, nm, card){
     if(!next){ calendarPanelMsg("尚未设置日期锚，无法推进"); return; }
     calendarPanelRefresh(runId, nm, card, scope);
     calendarPanelMsg("已推进到 " + calYMD(next));
+    try{
+      _plBgAfterDayAdvance(1, "time_advance",
+        "calendar:" + String(scope || "") + ":" + String(calYMD(next)));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   });
   if(applyBtn) applyBtn.addEventListener("click", ()=>{
     const ta = document.getElementById("calendarRaw");
@@ -2607,6 +2611,24 @@ async function pointsPanelGenerate(runId, nm, card, scope, btn){
     if(btn){ btn.disabled = false; btn.textContent = label; }
   }
 }
+/* P2-a：跨天 UI 推进后，若当前是 plotline 会话则后台推进世界 1 天（纯规则，无 LLM/judge）。 */
+function _plBgAfterDayAdvance(days, reason, key){
+  try{
+    var trav = (typeof CHAT !== "undefined" && CHAT && CHAT.mode === "traverse" && CHAT.travId
+      && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE) ? RP_TRAVERSE.get(CHAT.travId) : null;
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+    if(typeof RP_TRAVERSE.advanceWorldDay !== "function") return null;
+    var d = Number(days);
+    if(!isFinite(d) || d <= 0) return null;
+    var opts = key ? { key: key } : {};
+    var res = RP_TRAVERSE.advanceWorldDay(trav, d, reason || "time_advance", opts);
+    try{
+      if(res && res.ok && res.changed && typeof window !== "undefined" && window && typeof window.__plWorldTickRefresh === "function")
+        window.__plWorldTickRefresh();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return res;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
 function pointsPanelBind(runId, nm, card){
   if(typeof document === "undefined") return;
   if(typeof RP_POINTS === "undefined" || !RP_POINTS) return;
@@ -2655,6 +2677,10 @@ function pointsPanelBind(runId, nm, card){
       pointsPanelRefresh(runId, nm, card, scope);
       const cur = pointsPanelDayIndex(next);
       pointsPanelMsg("已跨天推进 1 天，当前天：" + pointsPanelDayLabel(next, cur));
+      try{
+        _plBgAfterDayAdvance(1, "time_advance",
+          "points:" + String(scope || "") + ":" + String((next && next.updatedAt) || cur));
+      }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     });
   }
   const listEl = document.getElementById("pointsList");

@@ -122,6 +122,7 @@ function _ensureBranchInMemory(st){
   return st;
 }
 function start(runId, stageId){
+  try{ _notifyPrevStageOnStart(runId, stageId); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var st = { v:1, id:newId(), runId:runId, stageId:stageId,
     currentNodeId: null,
     completedNodeIds:[], choices: [], fate:{}, fateStreak:0, risky:{}, actorSeen:{},
@@ -159,7 +160,84 @@ function syncBranch(id, mode){
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return st;
 }
-function save(st){ if(!st || !st.id) return; st.updatedAt = Date.now(); lsSet(keyOf(st.id), st); }
+/* P2-a：时间推进自动触发钩子（仅在存在绑定 plotline 会话时后台 tick；失败只 warn）。 */
+function _travForPlotrunId(pid){
+  try{
+    if(typeof RP_TRAVERSE === "undefined" || !RP_TRAVERSE) return null;
+    if(typeof RP_TRAVERSE.travForPlotrun === "function") return RP_TRAVERSE.travForPlotrun(pid);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function _notifyBackgroundTick(state, reason, key, extra){
+  try{
+    if(!state || !state.id) return null;
+    var T = (typeof RP_TRAVERSE !== "undefined") ? RP_TRAVERSE : null;
+    if(!T || typeof T.runBackgroundTick !== "function") return null;
+    var trav = _travForPlotrunId(state.id);
+    if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return null;
+    var opts = { days: 1, reason: reason || "leave_scene", key: key || "" };
+    if(extra && typeof extra === "object"){
+      Object.keys(extra).forEach(function(k){ if(opts[k] === undefined) opts[k] = extra[k]; });
+    }
+    var res = T.runBackgroundTick(trav, opts);
+    try{
+      var fresh = load(state.id);
+      if(fresh && fresh.id === state.id && fresh !== state){
+        if(fresh.worldTick !== undefined) state.worldTick = fresh.worldTick;
+        if(fresh.lastTickKey !== undefined) state.lastTickKey = fresh.lastTickKey;
+        if(fresh.lastTickReason !== undefined) state.lastTickReason = fresh.lastTickReason;
+        if(fresh.backgroundTickKeys !== undefined) state.backgroundTickKeys = fresh.backgroundTickKeys;
+        if(fresh.branch !== undefined) state.branch = fresh.branch;
+      }
+    }catch(e){}
+    return res;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); return null; }
+}
+function _notifyStageTick(state){
+  if(!state || !state.id) return null;
+  return _notifyBackgroundTick(state, "chapter_end",
+    "stage:" + String(state.id) + ":" + String(state.stageId || ""),
+    { stageId: String(state.stageId || "") });
+}
+function _notifyPrevStageOnStart(runId, stageId){
+  try{
+    var best = null, all = allStates();
+    for(var i = 0; i < all.length; i++){
+      var st = all[i];
+      if(!st || st.runId !== runId || String(st.stageId || "") === String(stageId || "")) continue;
+      if(!isFinished(st)) continue;
+      if(!best || (st.updatedAt || 0) > (best.updatedAt || 0)) best = st;
+    }
+    if(!best) return;
+    var want = "stage:" + String(best.id) + ":" + String(best.stageId || "");
+    if(best.lastTickKey && best.lastTickKey.indexOf("chapter_end|" + want) === 0) return;
+    _notifyStageTick(best);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+function save(st){
+  if(!st || !st.id) return;
+  var oldStage = null, hadOld = false, prev = null;
+  try{
+    prev = lsGet(keyOf(st.id));
+    if(prev && prev.id === st.id){ hadOld = true; oldStage = prev.stageId; }
+  }catch(e){ prev = null; }
+  /* 旧对象/并发保存拿的是刷新前快照时，别把已落盘的 worldTick/幂等键覆盖丢。 */
+  if(hadOld && prev && typeof prev === "object"){
+    if((st.worldTick === undefined || st.worldTick === null)
+       && prev.worldTick !== undefined && prev.worldTick !== null)
+      st.worldTick = prev.worldTick;
+    if(st.lastTickKey === undefined && prev.lastTickKey !== undefined) st.lastTickKey = prev.lastTickKey;
+    if(st.lastTickReason === undefined && prev.lastTickReason !== undefined) st.lastTickReason = prev.lastTickReason;
+    if(st.backgroundTickKeys === undefined && prev.backgroundTickKeys !== undefined)
+      st.backgroundTickKeys = prev.backgroundTickKeys;
+  }
+  st.updatedAt = Date.now();
+  lsSet(keyOf(st.id), st);
+  if(hadOld && String(oldStage == null ? "" : oldStage) !== String(st.stageId == null ? "" : st.stageId)){
+    _notifyStageTick(st);
+    try{ lsSet(keyOf(st.id), st); }catch(e){}
+  }
+}
 function reset(id){ lsDel(keyOf(id)); }
 function allStates(){
   var out = [];
@@ -346,7 +424,8 @@ function canAdvance(state, nodeId, text, opts){
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
   var cids = state.completedNodeIds || (state.completedNodeIds = []);
-  if(cids.indexOf(nodeId) < 0) cids.push(nodeId);
+  var newlyCompleted = cids.indexOf(nodeId) < 0;
+  if(newlyCompleted) cids.push(nodeId);
   if(state.waitRounds) delete state.waitRounds[nodeId];
   if(choice !== undefined && choice !== null && String(choice) !== ""){
     state.choices.push({ nodeId:nodeId, choice:cut(choice, 200), ts:Date.now() });
@@ -354,6 +433,16 @@ function completeNode(state, nodeId, choice){
   var nxt = nextNode(state);
   state.currentNodeId = nxt ? nxt.id : null;
   save(state);
+  if(newlyCompleted){
+    try{
+      var fin = false;
+      try{ fin = isFinished(state); }catch(e){ fin = false; }
+      if(fin) _notifyStageTick(state);
+      else _notifyBackgroundTick(state, "leave_scene",
+        "node:" + String(state.id) + ":" + String(nodeId || ""),
+        { nodeId: String(nodeId || ""), stageId: String(state.stageId || "") });
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   return state;
 }
 /* 后悔药：弹出最后一次 completeNode 的效果（决策点重新选择用） */
