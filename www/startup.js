@@ -21040,7 +21040,81 @@ function upgradeBlocks(blocks){
 var CARD_REGEX_MAX = 100;
 var CR_NAME_MAX = 120, CR_FIND_MAX = 4000, CR_REPL_MAX = 4000;
 var CR_TRIM_MAX = 200, CR_TRIM_LIST_MAX = 50, CR_PLACE_MAX = 10;
+var CARD_NATIVE_PLACEMENTS = {1: "user", 2: "assistant"};
+var CARD_TEMPLATE_RE = /<%[\s\S]*?(?:%>|$)|<\?[\s\S]*?(?:\?>|$)|\{\{\s*[#\/][\s\S]*?(?:\}\}|$)/g;
 function _crCap(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+function makeCardConversionReport(){
+  return {version: 1, converted: [], discarded: [], warnings: [], templateStrips: [], missing: []};
+}
+function _ccReport(list, item){ if(list && item) list.push(item); }
+function stripCardTemplate(value, path, report){
+  var s = String(value == null ? "" : value), hits = 0;
+  var clean = s.replace(CARD_TEMPLATE_RE, function(m){ hits++; return ""; });
+  if(hits && report){
+    report.templateStrips.push({path: path, count: hits, reason: "移除不支持的 EJS/模板标记，避免进入 prompt"});
+    report.converted.push({source: path, target: path, reason: "剥离模板标记", detail: hits + " 处"});
+  }
+  return clean;
+}
+function _ccScalar(v){
+  var s = String(v == null ? "" : v).trim();
+  if(/^-?\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  if(s === "true") return true;
+  if(s === "false") return false;
+  if((s.charAt(0) === "'" && s.charAt(s.length - 1) === "'") || (s.charAt(0) === '"' && s.charAt(s.length - 1) === '"')) return s.slice(1, -1);
+  return s;
+}
+function _ccParseInitYaml(text){
+  var root = {}, stack = [{indent: -1, obj: root}];
+  String(text == null ? "" : text).split(/\r?\n/).forEach(function(line){
+    if(!line.trim() || /^\s*#/.test(line)) return;
+    var m = line.match(/^(\s*)([^:：\n]+?)\s*[:：]\s*(.*)$/);
+    if(!m) return;
+    var indent = m[1].length, key = m[2].trim(), val = m[3].trim();
+    if(!key) return;
+    while(stack.length > 1 && indent <= stack[stack.length - 1].indent) stack.pop();
+    var parent = stack[stack.length - 1].obj;
+    if(val === ""){ parent[key] = {}; stack.push({indent: indent, obj: parent[key]}); }
+    else parent[key] = _ccScalar(val);
+  });
+  return root;
+}
+function _ccFlattenVars(value, prefix, out){
+  if(value == null) return;
+  if(typeof value !== "object" || Array.isArray(value)){
+    if(prefix) out[prefix] = value;
+    return;
+  }
+  Object.keys(value).forEach(function(key){
+    var path = prefix ? prefix + "." + key : key;
+    _ccFlattenVars(value[key], path, out);
+  });
+}
+function extractCardVars(worldbook, report){
+  var initial = {}, updateRules = [], wb = Array.isArray(worldbook) ? worldbook : [];
+  wb.forEach(function(e){
+    var title = String((e && (e.title || e.name || e.comment)) || ""), content = String((e && e.content) || "");
+    if(/(^|[\[【])InitVar|初始化/i.test(title) || /^\s*角色状态\s*[:：]/.test(content)){
+      var parsed = _ccParseInitYaml(content);
+      if(parsed && Object.keys(parsed).length && !Object.keys(initial).length){
+        _ccFlattenVars(parsed, "", initial);
+        _ccReport(report && report.converted, {source: title || "InitVar", target: "vars.initial", reason: "提取 MVU 初始值"});
+      }
+    }
+    if(/变量(?:更新)?规则|<变量更新规则>/i.test(title + " " + content)){
+      var clean = content.replace(/<\/?变量更新规则>/g, "").trim();
+      updateRules.push({source: title || "变量更新规则", text: clean, parsed: _ccParseInitYaml(clean)});
+      _ccReport(report && report.converted, {source: title || "变量更新规则", target: "vars.updateRules", reason: "提取 MVU 更新规则"});
+    }
+  });
+  var hasVarHint = wb.some(function(e){
+    var title = String((e && (e.title || e.name || e.comment)) || ""), content = String((e && e.content) || "");
+    return /InitVar|初始化|变量(?:更新)?规则|<变量更新规则>/i.test(title + " " + content);
+  });
+  if(hasVarHint && !Object.keys(initial).length) _ccReport(report && report.missing, {field: "vars.initial", reason: "未找到 InitVar/初始化条目"});
+  if(hasVarHint && !updateRules.length) _ccReport(report && report.missing, {field: "vars.updateRules", reason: "未找到变量更新规则"});
+  return {initial: initial, updateRules: updateRules};
+}
 function _crFiniteNum(v){
   if(v == null || v === "") return null;
   var n = Number(v);
@@ -21056,7 +21130,7 @@ function _crValidFind(s){
     return true;
   }catch(e){ return false; }
 }
-function sanitizeCardRegexScripts(raw){
+function sanitizeCardRegexScripts(raw, report){
   var out = [];
   try{
     if(!Array.isArray(raw)) return out;
@@ -21076,13 +21150,25 @@ function sanitizeCardRegexScripts(raw){
             if(ts) trimStrings.push(ts);
           }
         }
-        var placement = [];
+        var placement = [], unsupportedPlacement = [];
         var plSrc = (r.placement == null) ? [2] : (Array.isArray(r.placement) ? r.placement : [r.placement]);
         for(var p = 0; p < plSrc.length && p < CR_PLACE_MAX; p++){
           var n = Number(plSrc[p]);
-          if(isFinite(n) && placement.indexOf(n) < 0) placement.push(n);
+          if(!isFinite(n)) continue;
+          if(CARD_NATIVE_PLACEMENTS[n]){
+            if(placement.indexOf(n) < 0) placement.push(n);
+          }else if(unsupportedPlacement.indexOf(n) < 0) unsupportedPlacement.push(n);
         }
-        if(!placement.length) placement = [2];
+        if(unsupportedPlacement.length) _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "不支持的 placement，原生正则只支持 1(user)/2(assistant)", detail: unsupportedPlacement});
+        if(!placement.length){
+          _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "没有可用的原生 placement，脚本未启用", detail: unsupportedPlacement});
+          continue;
+        }
+        if(r.minDepth != null || r.maxDepth != null){
+          var lo = _crFiniteNum(r.minDepth), hi = _crFiniteNum(r.maxDepth);
+          if(lo != null && hi != null && lo > hi) _ccReport(report && report.warnings, {source: "regex_scripts[" + i + "]", reason: "minDepth 大于 maxDepth，保留原值但不会命中"});
+          else _ccReport(report && report.converted, {source: "regex_scripts[" + i + "]", target: "native regex depth", reason: "按 0=最新消息的原生 depth 语义保留范围"});
+        }
         out.push({
           id: _crCap(r.id == null ? "" : r.id, CR_NAME_MAX),
           scriptName: _crCap(r.scriptName == null ? (r.name == null ? "" : r.name) : r.scriptName, CR_NAME_MAX),
@@ -21097,7 +21183,10 @@ function sanitizeCardRegexScripts(raw){
           maxDepth: _crFiniteNum(r.maxDepth),
           runOnEdit: r.runOnEdit === true
         });
-      }catch(e){ /* 单条坏数据丢弃 */ }
+        _ccReport(report && report.converted, {source: "regex_scripts[" + i + "]", target: "regexScripts", reason: "清洗为原生正则脚本"});
+      }catch(e){
+        _ccReport(report && report.discarded, {source: "regex_scripts[" + i + "]", reason: "坏正则脚本条目已丢弃"});
+      }
     }
   }catch(e){ /* 非数组/异常输入按空处理 */ }
   return out;
@@ -21110,6 +21199,41 @@ function sanitizeCardRegexScripts(raw){
 /* 2026-12-17 MVU Zod schema: tavern_helper 脚本里的 clamp 范围与 enum 校验。
  * 只提取数值 bounds 与 enum 名, 不执行远程脚本; 用来修正"变量规则写 0-200
  * 但 schema 实际 clamp 到 0-100"的作者不一致, 并限制模型写入越界值。 */
+function collectTavernHelperText(tavernHelper){
+  var out = [], seen = [];
+  function walk(v, depth){
+    if(depth > 8 || v == null) return;
+    if(typeof v === "string"){
+      if(v.trim()) out.push(v);
+      return;
+    }
+    if(typeof v !== "object") return;
+    if(seen.indexOf(v) >= 0) return;
+    seen.push(v);
+    if(Array.isArray(v)){
+      v.slice(0, 500).forEach(function(x){ walk(x, depth + 1); });
+    }else{
+      Object.keys(v).slice(0, 500).forEach(function(k){ walk(v[k], depth + 1); });
+    }
+  }
+  walk(tavernHelper, 0);
+  return out;
+}
+function extractMvuRuntime(tavernHelper){
+  var out = {initial: {}, updateRules: []};
+  var content = collectTavernHelperText(tavernHelper).join("\n");
+  var initRe = /\binitvar\s*\(\s*["'`]([^"'`]+)["'`]\s*,\s*([^,)]+)\s*\)/gi, m;
+  while((m = initRe.exec(content))){
+    var raw = String(m[2]).trim();
+    try{ out.initial[m[1].trim()] = JSON.parse(raw); }catch(e){ out.initial[m[1].trim()] = _ccScalar(raw); }
+  }
+  var ruleRe = /(?:^|[\n;])\s*[^\n;]*(?:setvar|incvar|decvar|updateVariable|setVariable|modifyVariable)\s*\([^\n;]*\)/gi;
+  while((m = ruleRe.exec(content))){
+    var line = m[0].replace(/^\s*/, "").trim();
+    if(line && out.updateRules.indexOf(line) < 0) out.updateRules.push(line.slice(0, 500));
+  }
+  return out;
+}
 function extractMvuSchema(tavernHelper){
   var out = {bounds: {}, enums: {}};
   try{
@@ -21120,7 +21244,7 @@ function extractMvuSchema(tavernHelper){
         if(Array.isArray(it) && it[0] === "scripts" && Array.isArray(it[1])) { scripts = it[1]; break; }
       }
     } else if(tavernHelper && Array.isArray(tavernHelper.scripts)) scripts = tavernHelper.scripts;
-    var content = scripts.map(function(s){ return String((s && s.content) || ""); }).join("\n");
+    var content = collectTavernHelperText(tavernHelper).join("\n");
     if(!/registerMvuSchema|z\.object/i.test(content)) return out;
     var path = [], lines = content.split(/\r?\n/);
     for(var li = 0; li < lines.length; li++){
@@ -21144,6 +21268,41 @@ function extractMvuSchema(tavernHelper){
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   return out;
+}
+function mergeCardVars(worldVars, runtime, report){
+  var vars = worldVars || {initial: {}, updateRules: []}, rt = runtime || {initial: {}, updateRules: []};
+  if(!Object.keys(vars.initial || {}).length && Object.keys(rt.initial || {}).length){
+    vars.initial = rt.initial;
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.initial", reason: "提取 initvar 初始值"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.initial") item.resolved = true; });
+  }else if(Object.keys(rt.initial || {}).length){
+    vars.initial = Object.assign({}, rt.initial, vars.initial || {});
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.initial", reason: "合并 initvar 初始值"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.initial") item.resolved = true; });
+  }
+  if((vars.updateRules || []).length === 0 && (rt.updateRules || []).length){
+    vars.updateRules = rt.updateRules.map(function(text){ return {source: "extensions.tavern_helper", text: text, parsed: {}}; });
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.updateRules", reason: "提取变量更新调用"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.updateRules") item.resolved = true; });
+  }else if((rt.updateRules || []).length){
+    vars.updateRules = (vars.updateRules || []).concat(rt.updateRules.map(function(text){ return {source: "extensions.tavern_helper", text: text, parsed: {}}; }));
+    _ccReport(report && report.converted, {source: "extensions.tavern_helper", target: "vars.updateRules", reason: "追加变量更新调用"});
+    (report.missing || []).forEach(function(item){ if(item.field === "vars.updateRules") item.resolved = true; });
+  }
+  return vars;
+}
+function conversionReportText(card){
+  var r = card && card.conversionReport;
+  if(!r) return "未生成转换报告（旧卡或非酒馆卡）。";
+  var lines = ["转换报告 v" + r.version, "已转换：" + r.converted.length, "已丢弃：" + r.discarded.length, "警告：" + r.warnings.length, "模板标记剥离：" + r.templateStrips.length, "缺失项：" + r.missing.filter(function(x){ return !x.resolved; }).length];
+  function add(title, list){
+    if(!list.length) return;
+    lines.push(title + "：");
+    list.slice(0, 20).forEach(function(x){ lines.push("- " + (x.source || x.path || x.field || "项") + "：" + (x.reason || "") + (x.detail ? "（" + JSON.stringify(x.detail) + "）" : "")); });
+    if(list.length > 20) lines.push("- …另有 " + (list.length - 20) + " 项");
+  }
+  add("丢弃", r.discarded); add("警告", r.warnings); add("缺失", r.missing.filter(function(x){ return !x.resolved; }));
+  return lines.join("\n");
 }
 
 function extractTavernStructure(worldbook){
@@ -21245,7 +21404,9 @@ function normalizeTavern(d){
    * 否则超长 description/mes_example 会打爆内存与 localStorage 配额。
    * raw 也做浅层截断，避免原始超大对象整包入库。 */
   var FIELD_MAX = 20000, NAME_MAX = 200, LIST_MAX = 200, WB_MAX = 500;
+  var conversionReport = makeCardConversionReport();
   function capStr(v, max){ var s = String(v == null ? "" : v); return s.length > max ? s.slice(0, max) : s; }
+  function cleanText(v, path){ return capStr(stripCardTemplate(v, path, conversionReport), FIELD_MAX).trim(); }
   function sanitizeRaw(src){
     var out = {};
     try{
@@ -21262,36 +21423,43 @@ function normalizeTavern(d){
   }
   var name = capStr(d.name || "未命名", NAME_MAX).trim() || "未命名";
   var fields = {};
-  if(d.description) fields.core_identity = capStr(d.description, FIELD_MAX).trim();
-  if(d.personality) fields.core_traits = capStr(d.personality, FIELD_MAX).trim();
+  if(d.description) fields.core_identity = cleanText(d.description, "description");
+  if(d.personality) fields.core_traits = cleanText(d.personality, "personality");
   var lines = [];
   /* first_mes 不再塞进 typical_lines: 它是开场场景原文(常数千字), 不是"典型台词",
      进了 typical_lines 会污染【说话方式】并被 buildExamples 配上假 opener 生成误导性 few-shot。
      开场白走独立 greeting 字段。 */
   /* v37: O(n²) indexOf 去重改为哈希表（mes_example 可能很长） */
   var __seenLine = {};
-  exampleLines(capStr(d.mes_example, FIELD_MAX * 5), name).forEach(function(l){
+  exampleLines(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).forEach(function(l){
     if(l && !__seenLine[l]){ __seenLine[l] = 1; lines.push(l); }
   });
   if(lines.length) fields.typical_lines = lines.slice(0, 5);
   var sysNote = [];
-  if(d.system_prompt) sysNote.push(capStr(d.system_prompt, FIELD_MAX).trim());
-  if(d.creator_notes) sysNote.push("作者注：" + capStr(d.creator_notes, FIELD_MAX).trim());
+  if(d.system_prompt) sysNote.push(cleanText(d.system_prompt, "system_prompt"));
+  if(d.creator_notes) sysNote.push("作者注：" + cleanText(d.creator_notes, "creator_notes"));
   /* P0 卡兼容: system_prompt / post_history_instructions / creator_notes 升为一等字段,
    * 进 prompt 组装 (以前只进 sysNote, 全仓库无人渲染, 被静默丢弃) */
-  var systemPrompt = capStr(d.system_prompt, FIELD_MAX).trim();
-  var postHistoryInstructions = capStr(d.post_history_instructions, FIELD_MAX).trim();
-  var creatorNotes = capStr(d.creator_notes, FIELD_MAX).trim();
+  var systemPrompt = cleanText(d.system_prompt, "system_prompt");
+  var postHistoryInstructions = cleanText(d.post_history_instructions, "post_history_instructions");
+  var creatorNotes = cleanText(d.creator_notes, "creator_notes");
   /* v3: depth_prompt / group_only_greetings */
   var dp = (d.depth_prompt && typeof d.depth_prompt === "object") ? d.depth_prompt : null;
-  var depthPrompt = dp && capStr(dp.prompt, FIELD_MAX).trim()
-    ? {prompt: capStr(dp.prompt, FIELD_MAX).trim(), role: dp.role === "user" || dp.role === "assistant" ? dp.role : "system",
+  var depthPrompt = dp && cleanText(dp.prompt, "depth_prompt.prompt")
+    ? {prompt: cleanText(dp.prompt, "depth_prompt.prompt"), role: dp.role === "user" || dp.role === "assistant" ? dp.role : "system",
        depth: Math.max(0, parseInt(dp.depth, 10) || 0)} : null;
   var groupOnlyGreetings = Array.isArray(d.group_only_greetings)
-    ? d.group_only_greetings.map(function(g){ return capStr(g, FIELD_MAX).trim(); }).filter(function(g){ return g; }).slice(0, 8) : [];
+    ? d.group_only_greetings.map(function(g, i){ return cleanText(g, "group_only_greetings[" + i + "]"); }).filter(function(g){ return g; }).slice(0, 8) : [];
   var worldbook = [];
   var book = d.character_book || {};
-  var rawEntries = (Array.isArray(book.entries) ? book.entries : []).slice(0, WB_MAX);
+  var rawEntries = (Array.isArray(book.entries) ? book.entries : []).slice(0, WB_MAX).map(function(e, i){
+    if(!e || typeof e !== "object") return e;
+    var copy = {};
+    Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
+    if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    return copy;
+  });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/
    * constant/position/probability/depth 等 ST 字段完整透传 (以前只留了 4 个字段) */
   var importOk = false;
@@ -21314,8 +21482,10 @@ function normalizeTavern(d){
   }
   /* v37: 世界书条目/正文上限（导入卡不可信） */
   if(worldbook.length > WB_MAX) worldbook = worldbook.slice(0, WB_MAX);
-  worldbook.forEach(function(e){
-    if(e && typeof e.content === "string" && e.content.length > FIELD_MAX) e.content = e.content.slice(0, FIELD_MAX);
+  worldbook.forEach(function(e, i){
+    if(!e) return;
+    if(typeof e.content === "string") e.content = cleanText(e.content, "worldbook[" + i + "].content");
+    if(typeof e.title === "string") e.title = cleanText(e.title, "worldbook[" + i + "].title");
   });
   var bookMeta = {
     name: capStr(book.name, NAME_MAX).trim(),
@@ -21325,14 +21495,35 @@ function normalizeTavern(d){
   };
   var tags = d.tags || [];
   /* 开场白 first_mes 单独保留: 聊天/穿越开场优先用卡片原开场白, 不再只塞进 typical_lines */
-  var greeting = capStr(d.first_mes, FIELD_MAX).trim();
+  var greeting = cleanText(d.first_mes, "first_mes");
   /* P1-2: 保留多开场白与示例对话(之前归一化会丢, 导出也写空) */
   var altGreetings = Array.isArray(d.alternate_greetings) ? d.alternate_greetings
-    .map(function(g){ return String(g == null ? "" : g).trim(); })
+    .map(function(g, i){ return cleanText(g, "alternate_greetings[" + i + "]"); })
     .filter(function(g){ return g; }).slice(0, 8) : [];
   var ext = (d.extensions && typeof d.extensions === "object") ? d.extensions : {};
-  var exampleDialogue = String(ext.example_dialogue == null ? "" : ext.example_dialogue).trim();
-  var regexScripts = sanitizeCardRegexScripts(ext.regex_scripts);
+  var knownExt = {regex_scripts: 1, tavern_helper: 1, example_dialogue: 1};
+  Object.keys(ext).forEach(function(k){
+    if(!knownExt[k]) _ccReport(conversionReport.discarded, {source: "extensions." + k, reason: "未知 extension 未接入原生转换"});
+  });
+  if(ext.tavern_helper){
+    _ccReport(conversionReport.converted, {source: "extensions.tavern_helper", target: "vars/schema", reason: "仅提取静态变量信息，不执行酒馆 JS"});
+    var helperText = collectTavernHelperText(ext.tavern_helper).join("\n");
+    if(/<script\b|\b(?:function|const|let|var|initvar|setvar|incvar|decvar|updateVariable|setVariable|modifyVariable)\s*\b|=>/.test(helperText)) _ccReport(conversionReport.discarded, {source: "extensions.tavern_helper", reason: "tavern_helper JavaScript 不在原生运行时执行"});
+  }
+  var exampleDialogue = cleanText(ext.example_dialogue, "extensions.example_dialogue");
+  var regexScripts = sanitizeCardRegexScripts(ext.regex_scripts, conversionReport);
+  var vars = extractCardVars(worldbook, conversionReport);
+  if(ext.tavern_helper){
+    var runtimeVars = extractMvuRuntime(ext.tavern_helper);
+    vars = mergeCardVars(vars, runtimeVars, conversionReport);
+    if(!Object.keys(vars.initial || {}).length) _ccReport(conversionReport.missing, {field: "vars.initial", reason: "tavern_helper 未找到可静态提取的 initvar 初始值"});
+    if(!(vars.updateRules || []).length) _ccReport(conversionReport.missing, {field: "vars.updateRules", reason: "tavern_helper 未找到可静态提取的变量更新规则"});
+  }
+  var tavernStructure = extractTavernStructure(worldbook);
+  try{
+    var vs = ext && ext.tavern_helper ? extractMvuSchema(ext.tavern_helper) : null;
+    if(vs && ((vs.bounds && Object.keys(vs.bounds).length) || (vs.enums && Object.keys(vs.enums).length))) tavernStructure.varSchema = vs;
+  }catch(_e){}
   return {
     id: "imp" + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36),
     name: name,
@@ -21341,8 +21532,8 @@ function normalizeTavern(d){
     greeting: greeting,
     altGreetings: altGreetings,
     exampleDialogue: exampleDialogue,
-    exampleBlocks: exampleBlocks(capStr(d.mes_example, FIELD_MAX * 5), name).slice(0, LIST_MAX),
-    scenario: capStr(d.scenario, FIELD_MAX).trim(),
+    exampleBlocks: exampleBlocks(stripCardTemplate(capStr(d.mes_example, FIELD_MAX * 5), "mes_example", conversionReport), name).slice(0, LIST_MAX),
+    scenario: cleanText(d.scenario, "scenario"),
     systemPrompt: systemPrompt,
     postHistoryInstructions: postHistoryInstructions,
     creatorNotes: creatorNotes,
@@ -21357,11 +21548,9 @@ function normalizeTavern(d){
     bookMeta: bookMeta,
     sysNote: sysNote.join("\n"),
     worldbook: worldbook,
-    tavernStructure: (function(){
-      var ts = extractTavernStructure(worldbook);
-      try{ var th = ext && ext.tavern_helper; if(th){ var vs = extractMvuSchema(th); if(vs && ((vs.bounds && Object.keys(vs.bounds).length) || (vs.enums && Object.keys(vs.enums).length))) ts.varSchema = vs; } }catch(_e){}
-      return ts;
-    })(),
+    tavernStructure: tavernStructure,
+    vars: vars,
+    conversionReport: conversionReport,
     regexScripts: regexScripts,
     raw: sanitizeRaw(d),
     createdAt: Date.now(),
@@ -21629,8 +21818,8 @@ function fromVisionChar(ch){
 
 return {
   extractChara: extractChara, parseCardJson: parseCardJson,
-  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
-  sanitizeRegexScripts: sanitizeCardRegexScripts,
+  normalizeTavern: normalizeTavern, extractTavernStructure: extractTavernStructure, extractMvuSchema: extractMvuSchema, extractCardVars: extractCardVars, extractMvuRuntime: extractMvuRuntime, exampleLines: exampleLines, exampleBlocks: exampleBlocks,
+  sanitizeRegexScripts: sanitizeCardRegexScripts, conversionReportText: conversionReportText,
   greetingOf: greetingOf, ensureCompat: ensureCompat,
   GAPFILL_KEYS: GAPFILL_KEYS, missingGapfillKeys: missingGapfillKeys,
   gapfillPrompt: gapfillPrompt, parseGapfillJson: parseGapfillJson,
