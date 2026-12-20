@@ -1370,8 +1370,25 @@ return `<div class="storow"><span>${esc(label)} <span class="meta">来源 ${esc(
 }).join("");
 return `<div class="card"><div class="name" style="font-size:calc(14px * var(--fs))">世界书诊断表</div>`
 + `<div class="meta">共 ${rows.length} 条 · 入选 ${rows.filter(x=>x.selected).length} 条</div>`
++ (typeof loreDryRun === "function" && CHAT && CHAT.runId
+  ? `<div class="meta">真假不符时，拿本轮输入直接试跑同一套触发内核：<button class="btn ghost" style="padding:2px 10px;font-size:calc(12px * var(--fs))" onclick="promptDiagToDryRun()">去试跑</button></div>`
+  : "")
 + items + `</div>`;
 }
+/* AIRP C: 从诊断页跳到世界书试跑，拿本轮最后一条 user 消息当样例。 */
+window.promptDiagToDryRun = ()=>{
+const lp = window.__LAST_PROMPT__;
+if(!lp || !lp.stats){ rpToast("先发一句话，引擎组装好 prompt 后这里才能试跑。"); return; }
+let sample = "";
+try{
+const h = getHistSafe(chatHistKey());
+for(let i = h.length - 1; i >= 0; i--){
+if(h[i] && h[i].role === "user" && String(h[i].content || "").trim()){ sample = String(h[i].content); break; }
+}
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof loreDryRun !== "function"){ rpToast("世界书模块未加载"); return; }
+loreDryRun(CHAT.runId, sample);
+};
 function promptDiagMemory(asm){
 if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
 const rows = Array.isArray(asm.memoryRows) ? asm.memoryRows : [];

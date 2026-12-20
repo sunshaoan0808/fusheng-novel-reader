@@ -299,5 +299,23 @@ t("renderLoreList: 试跑后列表回显每条结论", () => {
   assert(html.indexOf("已停用") >= 0, "停用条目应回显原因");
 });
 
+/* ---- 15. 诊断页 → 试跑（带样例） ---- */
+t("loreDryRun: 可带预设样例进入（诊断页跳转）", () => {
+  const e = mkUI();
+  e.store["nd_lore_r1"] = JSON.stringify(LORE_STORE);
+  e.run("loreDryRun('r1', '荣国府门前遇见贾政')");
+  /* 假 DOM 不解析 textarea 内容, 直接查渲染出的 HTML（真 DOM 下即输入框初值） */
+  assert(e.view.innerHTML.indexOf("荣国府门前遇见贾政") >= 0,
+    "预填样例未进页面 HTML");
+});
+
+/* ---- 16. 列表页入口固定存在（可达性闸） ---- */
+t("renderLoreList: 列表页有试跑入口按钮", () => {
+  const e = mkUI();
+  e.store["nd_lore_r1"] = JSON.stringify(LORE_STORE);
+  e.run("renderLoreList('r1')");
+  assert(e.view.innerHTML.indexOf("loreDryRun('r1')") >= 0, "列表页缺试跑入口");
+});
+
 console.log("\nlore_dryrun: " + pass + " pass, " + fail + " fail");
 process.exit(fail ? 1 : 0);

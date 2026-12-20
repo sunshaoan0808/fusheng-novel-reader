@@ -207,13 +207,15 @@ const LORE_PROB_NOTE = (d)=>{
   if(!d || d.reason !== "matched" || d.probability == null || d.probability >= 100) return "";
   return `<span class="meta">（真跑有 ${d.probability}% 概率抽掷）</span>`;
 };
-window.loreDryRun = (runId)=>{
+window.loreDryRun = (runId, presetSample)=>{
   __backAction = ()=>renderLoreList(runId);
   const arr = getLore(runId);
   titleEl.textContent = "世界书试跑";
   subEl.textContent = "样例输入 → 逐条触发原因 → 注入预览";
   const cache = loreDryrunCache[runId] || null;
-  const sample = (cache && cache.sample) || "";
+  /* presetSample: 从聊天诊断页带过来的本轮输入, 优先于上次试跑样例 */
+  const sample = (presetSample != null && presetSample !== "") ? String(presetSample)
+    : ((cache && cache.sample) || "");
   const budget = (cache && cache.budget) || loreDryrunBudget();
   view.innerHTML = `<button class="back" onclick="renderLoreList('${jq(runId)}')">${icon("back")} 返回列表</button>
 <div class="card"><div class="name">样例输入</div>
