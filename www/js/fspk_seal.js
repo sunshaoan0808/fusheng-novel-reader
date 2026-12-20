@@ -145,6 +145,7 @@ function splitForSeal(input){
   var stages = (dd && Array.isArray(dd.stages)) ? dd.stages : [];
   var actCount = stages.length;
   if(actCount < 2) return out;
+  for(var si = 0; si < actCount; si++) if(!isObj(stages[si])) return out;
   out.applied = true;
   out.actCount = actCount;
 
@@ -339,7 +340,7 @@ function validateSealedManifest(manifest, files){
 }
 
 /* ── 运行时：注册/解锁/注入（不落盘明文） ── */
-var registry = {};   /* runId -> {manifest, files, sealBase, unlocked, actCount} */
+var registry = {};   /* runId -> {manifest, files, sealBase, unlocked, pending, actCount} */
 
 function worldcardOf(runId){
   try{ if(typeof window !== "undefined" && window["__WORLDCARD_" + runId]) return window["__WORLDCARD_" + runId]; }catch(e){ /* ignore */ }
@@ -355,7 +356,7 @@ function registerPack(runId, pack){
   if(m.spoiler_policy !== "sealed" || !Array.isArray(m.sealed)) return null;
   registry[runId] = {
     manifest: m, files: pack.files, sealBase: m.seal_base_sha256,
-    unlocked: {}, actCount: m.sealed.length ? m.sealed[m.sealed.length - 1].act : 1
+    unlocked: {}, pending: {}, actCount: m.sealed.length ? m.sealed[m.sealed.length - 1].act : 1
   };
   return registry[runId];
 }
@@ -403,6 +404,7 @@ function injectAct(runId, actObj){
   }
   if(run && Array.isArray(actObj.arcs) && actObj.arcs.length){
     var byName = {};
+    if(!Array.isArray(run.arcs)) run.arcs = [];
     (run.arcs || []).forEach(function(a){ if(a && a.character) byName[a.character] = a; });
     actObj.arcs.forEach(function(a){
       if(!a || !a.character) return;
@@ -429,17 +431,28 @@ async function unlockAct(runId, act){
   var r = registry[runId];
   if(!r) throw err("E_SEAL_UNREGISTERED", "剧本包未注册封存数据");
   if(r.unlocked[act]) return { act: act, cached: true };
-  var meta = sealedMeta(runId, act);
-  if(!meta) throw err("E_SEAL_NO_ACT", "包里没有第 " + act + " 幕封存数据");
-  var bytes = r.files.get(meta.path);
-  if(!bytes) throw err("E_SEAL_FILE_MISSING", "封存幕文件缺失：" + meta.path);
-  var plain = await decryptAct(r.sealBase, act, bytes, meta.sha256);
-  var obj;
-  try{ obj = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain)); }
-  catch(e){ throw err("E_SEAL_JSON", "封存幕明文不是合法 JSON"); }
-  injectAct(runId, obj);
-  r.unlocked[act] = true;
-  return { act: act, data: obj };
+  if(r.pending[act]) return r.pending[act];
+  var pending = (async function(){
+    var meta = sealedMeta(runId, act);
+    if(!meta) throw err("E_SEAL_NO_ACT", "包里没有第 " + act + " 幕封存数据");
+    var bytes = r.files.get(meta.path);
+    if(!bytes) throw err("E_SEAL_FILE_MISSING", "封存幕文件缺失：" + meta.path);
+    var plain = await decryptAct(r.sealBase, act, bytes, meta.sha256);
+    var obj;
+    try{ obj = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain)); }
+    catch(e){ throw err("E_SEAL_JSON", "封存幕明文不是合法 JSON"); }
+    injectAct(runId, obj);
+    r.unlocked[act] = true;
+    return { act: act, data: obj };
+  })();
+  r.pending[act] = pending;
+  return pending.then(function(result){
+    delete r.pending[act];
+    return result;
+  }, function(e){
+    delete r.pending[act];
+    throw e;
+  });
 }
 function stageIndexOf(runId, stageId){
   var wc = worldcardOf(runId);
@@ -483,7 +496,9 @@ async function syncRun(runId){
 /* 剧情推进入口包一层：进入第 n 幕前先解锁 2..n 幕（异步解密后再走原 plotlineStart） */
 var _hooked = false;
 function attachHooks(){
-  if(_hooked || typeof window === "undefined") return;
+  if(typeof window === "undefined") return;
+  if(typeof window.plotlineStart !== "function" || window.__fspkPlotlineWrapped) return;
+  if(_hooked) return;
   _hooked = true;
   if(typeof window.plotlineStart === "function" && !window.__fspkPlotlineWrapped){
     var orig = window.plotlineStart;

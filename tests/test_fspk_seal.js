@@ -116,7 +116,16 @@ function mkMultiAct(over){
   t("包内有 sealed/act_3.bin", !!back.files["sealed/act_3.bin"]);
   const sealPaths = new Set(man.sealed.map(s => s.path));
 
+  /* 坏分幕数据不应在导出拆分阶段直接崩溃 */
+  const malformedStages = mkMultiAct();
+  malformedStages.worldcard.directorDefinitions[0].stages[0] = null;
+  let malformedSplit = null;
+  try{ malformedSplit = SEAL.splitForSeal(malformedStages); }catch(e){ malformedSplit = e; }
+  t("坏 stage 输入不抛异常", !(malformedSplit instanceof Error));
+  t("坏 stage 输入不执行封存", malformedSplit && malformedSplit.applied === false);
+
   /* ============ 2. 明文/manifest 搜不到结局词 ============ */
+
   let plainAll = text(back.files["manifest.json"]);
   Object.keys(back.files).forEach(p => { if (!sealPaths.has(p)) plainAll += "\n" + text(back.files[p]); });
   TERMS.forEach(term => t("明文与 manifest 零命中「" + term + "」", plainAll.indexOf(term) < 0));
@@ -216,7 +225,38 @@ function mkMultiAct(over){
   SEAL.registerPack(runId, { manifest: man, files: parsed.files });
 
   const stageId = i => "stage-0" + i;
+  /* 同一幕并发解锁只应读取/解密一次，避免重复注入和重复耗时 */
+  const concurrentRunId = "fspk_multiact_concurrent_test";
+  D.runs[concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.run)); D.runs[concurrentRunId].run_id = concurrentRunId;
+  D.rp_cards[concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.cards));
+  global.window["__WORLDCARD_" + concurrentRunId] = JSON.parse(JSON.stringify(parsed.data.worldcard));
+  const concurrentFiles = new Map(parsed.files);
+  let concurrentGets = 0;
+  const originalConcurrentGet = concurrentFiles.get.bind(concurrentFiles);
+  concurrentFiles.get = p => { concurrentGets++; return originalConcurrentGet(p); };
+  SEAL.registerPack(concurrentRunId, { manifest: man, files: concurrentFiles });
+  const concurrentResults = await Promise.all([
+    SEAL.unlockAct(concurrentRunId, 2), SEAL.unlockAct(concurrentRunId, 2)
+  ]);
+  eq("并发解锁结果相同", concurrentResults[0].act, concurrentResults[1].act);
+  eq("并发解锁只读取一次密文", concurrentGets, 1);
+  SEAL.unregister(concurrentRunId);
+
+  /* 坏封存 JSON 缺失 run.arcs 时，注入应初始化容器而不是崩溃 */
+  const malformedArcsRunId = "fspk_malformed_arcs_test";
+  D.runs[malformedArcsRunId] = JSON.parse(JSON.stringify(parsed.data.run));
+  delete D.runs[malformedArcsRunId].arcs;
+  D.rp_cards[malformedArcsRunId] = [];
+  global.window["__WORLDCARD_" + malformedArcsRunId] = JSON.parse(JSON.stringify(parsed.data.worldcard));
+  let malformedArcsError = null;
+  try{
+    SEAL.injectAct(malformedArcsRunId, { act: 3, arcs: [{ character: "甲", arc_end: "终局" }] });
+  }catch(e){ malformedArcsError = e; }
+  t("缺失 run.arcs 不抛异常", !malformedArcsError);
+  t("缺失 run.arcs 初始化并注入", Array.isArray(D.runs[malformedArcsRunId].arcs) && D.runs[malformedArcsRunId].arcs[0].arc_end === "终局");
+
   /* 进第 1 幕不解锁任何封存幕 */
+
   eq("第 1 幕不解锁", await SEAL.unlockForStage(runId, stageId(0)), []);
   const wc1 = global.window["__WORLDCARD_" + runId];
   t("第1幕时第2幕仍是骨架", wc1.directorDefinitions[0].stages[1].title.indexOf("第 2 幕") === 0);
@@ -265,7 +305,25 @@ function mkMultiAct(over){
   await expectErr("seal_base 不符 → 解锁失败", "E_SEAL_DECRYPT", () => SEAL.unlockAct(runId, 2));
   SEAL.unregister(runId);
 
+  /* attachHooks 可在入口函数稍后出现时重试绑定 */
+  const savedPlotlineStart = global.window.plotlineStart;
+  const savedPlotlineWrapped = global.window.__fspkPlotlineWrapped;
+  delete global.window.plotlineStart;
+  delete global.window.__fspkPlotlineWrapped;
+  SEAL.attachHooks();
+  let hookCalls = 0;
+  global.window.plotlineStart = () => { hookCalls++; };
+  SEAL.attachHooks();
+  t("plotlineStart 后出现时可补绑", global.window.__fspkPlotlineWrapped === true);
+  global.window.plotlineStart("builtin", "stage-00");
+  eq("补绑后的 plotlineStart 可调用", hookCalls, 1);
+  if(savedPlotlineStart === undefined) delete global.window.plotlineStart;
+  else global.window.plotlineStart = savedPlotlineStart;
+  if(savedPlotlineWrapped === undefined) delete global.window.__fspkPlotlineWrapped;
+  else global.window.__fspkPlotlineWrapped = savedPlotlineWrapped;
+
   /* ============ 8. 不落盘明文：源码静态检查 ============ */
+
   const src = fs.readFileSync(path.join(__dirname, "../www/js/fspk_seal.js"), "utf8");
   t("封存模块不写 localStorage", !/localStorage\.(setItem|removeItem)/.test(src));
   t("封存模块不写 NDFILE/IDB", !/NDFILE|indexedDB/.test(src));
