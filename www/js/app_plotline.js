@@ -217,6 +217,8 @@ window.pickOption = async (idx, oi)=>{
   /* 本地口味：玩家实际点下的分支是强信号（只写本机偏好，不参与生成）。 */
   try{ if(typeof prefRecordOption === "function") prefRecordOption(oc.options[oi], CHAT.runId, CHAT.name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   pickLock = true;
+  /* 点选项=明确要跟这条线走：整轮生成期间钉底，后台补选项/重渲也不许回顶。 */
+  try{ window.__forceBottomUntil = Date.now() + 30000; }catch(e){}
   try{ if(typeof RP_WIRING!=="undefined" && RP_WIRING.noteOptionPick) RP_WIRING.noteOptionPick(oc.options, oi); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* P0-2: 选项点击是“已决策”的最强信号。给本轮打一个一次性标记，
    * 发送完成后的节点判定（canAdvance）据此直接放行；sendChatText 返回后清除。 */

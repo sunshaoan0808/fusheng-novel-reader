@@ -879,6 +879,10 @@ const _k = chatHistKey();
 const _chatWasOpen = !!__twSeenChats[_k + "|touched"];
 __twSeenChats[_k + "|touched"] = 1;
 const h = getHistSafe(_k);
+/* 记录重建前的滚动位置：非贴底场景（后台补选项/用户上滑读历史）重建 DOM 后必须还原，
+ * 否则 innerHTML 清空会把 scrollTop 归零，从此 chatNearBottom() 永远为 false → 每条都“回顶”。 */
+let __prevScrollTop = 0, __prevScrollH = 0;
+try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const log = $("#chatlog");
 if(!log) return;
 const _sig = chatRenderSig(_k, h);
@@ -899,7 +903,8 @@ const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
-const stick = !!forceBottom || chatNearBottom();
+const __forceWin = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
+const stick = !!forceBottom || __forceWin || chatNearBottom();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
 searchHits();
@@ -1151,6 +1156,10 @@ const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 const __firstFrom = opts.all ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+if(!stick){
+  /* 非贴底：不回顶；还原旧位置（若之前就在底但 near 判断失败，宁可留在原处） */
+  try{ if(__prevScrollTop > 0){ log.scrollTop = __prevScrollTop; } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 /* 剧本包预生成开场白旁边给“换一个开场白”按钮；只有还没发过用户消息时才显示。 */
 try{
   if(typeof CHAT !== "undefined" && CHAT.mode === "traverse" && !h.some(m => m.role === "user")){
