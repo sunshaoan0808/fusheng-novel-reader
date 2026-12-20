@@ -23,7 +23,7 @@
 
   var CUR = null;
   var AUTO_KEY = "nd_theater_light_auto_v1";
-  var AUTO_DEFAULT = true;
+  var AUTO_DEFAULT = false; /* 默认不每条回复强弹；用户可在剧场面板里打开 */
   var autoState = _loadAuto();
 
   function _win(){
@@ -136,6 +136,34 @@
   }
   function isAuto(){ return !!autoState; }
 
+  /* 取主线最近几条消息作为轻量剧场续写的连贯上下文；跳过正在转成舞台的这条回复。 */
+  function _recentMainContext(skipText){
+    try{
+      if(typeof getHist !== "function") return "";
+      var rid = (typeof CHAT !== "undefined" && CHAT) ? CHAT.runId : "";
+      var nm = (typeof CHAT !== "undefined" && CHAT) ? CHAT.name : "";
+      if(!rid || !nm || typeof chatKey !== "function") return "";
+      var h = getHist(chatKey(rid, nm));
+      if(!Array.isArray(h) || !h.length) return "";
+      var skip = String(skipText == null ? "" : skipText).replace(/\s+/g, "").slice(0, 40);
+      var lines = [];
+      for(var i = Math.max(0, h.length - 6); i < h.length; i++){
+        var m = h[i] || {};
+        var txt = String(m.content == null ? (m.text == null ? "" : m.text) : m.content);
+        var flat = txt.replace(/\s+/g, "");
+        if(m.role === "assistant" && skip && flat.indexOf(skip) >= 0) continue;
+        txt = txt.replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, "")
+          .replace(/<[^>]+>/g, "").replace(/:::\s*[\s\S]*?:::/g, "")
+          .replace(/\s+/g, " ").trim();
+        if(!txt) continue;
+        lines.push((m.role === "user" ? "玩家：" : "角色：") + txt.slice(0, 260));
+      }
+      var out = lines.join("\n");
+      if(out.length > 1200) out = out.slice(out.length - 1200);
+      return out;
+    }catch(e){ return ""; }
+  }
+
   function openFromReply(payload){
     var p = null;
     if(typeof payload === "string") p = {text: payload};
@@ -154,7 +182,8 @@
     try{ stage = api.buildStageFromReply(p.text != null ? p.text : p.reply, opts); }
     catch(e){ stage = null; }
     if(!stage) return null;
-    var overlay = open({stage: stage, fromReply: true});
+    var context = (p.context != null) ? String(p.context) : _recentMainContext(p.text != null ? p.text : p.reply);
+    var overlay = open({stage: stage, fromReply: true, context: context});
     if(CUR){
       setStatus("已从回复生成舞台（" + (p.source ? String(p.source) : "自动") +
         "）；可点「下一步」沿用旧模型链继续");
@@ -402,7 +431,8 @@
     var user = r.choiceText ? "" : _trim(r.user);
     var msgs = api.buildStageMessages(_card(), c.state, {
       user: user || (r.choiceText ? "" : "请生成下一幕。"),
-      choiceText: r.choiceText ? String(r.choiceText) : ""
+      choiceText: r.choiceText ? String(r.choiceText) : "",
+      context: c.context || ""
     });
     c.busy = true;
     var seq = ++c.seq;
@@ -532,6 +562,44 @@
     }catch(e){}
   }
 
+  function _latestReplyText(){
+    try{
+      if(typeof getHist !== "function" || typeof CHAT === "undefined" || typeof chatKey !== "function") return "";
+      var h = getHist(chatKey(CHAT.runId, CHAT.name));
+      if(!Array.isArray(h)) return "";
+      for(var i = h.length - 1; i >= 0; i--){
+        var m = h[i] || {};
+        if(m.role !== "assistant") continue;
+        var t = String(m.content == null ? (m.text == null ? "" : m.text) : m.content);
+        if(t.trim()) return t;
+      }
+    }catch(e){}
+    return "";
+  }
+  function onFromReply(){
+    var c = CUR;
+    if(!c || c.busy) return;
+    var api = _api();
+    var t = _latestReplyText();
+    if(!api || typeof api.buildStageFromReply !== "function"){
+      setStatus("剧场模块未加载", 3000); return;
+    }
+    if(!t){ setStatus("当前聊天还没有可用的助手回复", 3000); return; }
+    var opts = {};
+    try{ if(typeof CHAT !== "undefined" && CHAT && CHAT.name) opts.speaker = CHAT.name; }catch(e){}
+    var stage = null;
+    try{ stage = api.buildStageFromReply(t, opts); }catch(e){ stage = null; }
+    if(!stage){ setStatus("这条回复没有可舞台化的正文", 3000); return; }
+    var st = api.initialStage ? api.initialStage(stage) : null;
+    if(!st){ setStatus("舞台对象无法归一化", 3000); return; }
+    c.state = st;
+    c.context = _recentMainContext(t);
+    c.lastReq = null;
+    c.busy = false;
+    render();
+    setStatus("已从当前回复生成舞台（带主线最近前情）", 3000);
+  }
+
   function open(opts){
     var d = _doc();
     if(!d || typeof d.createElement !== "function") return null;
@@ -583,11 +651,13 @@
     box.appendChild(metaEl);
 
     var actions = _el("div", "tl-actions");
+    var fromReplyBtn = _btn("当前回复", "tl-btn tl-action");
     var nextBtn = _btn("下一步", "tl-btn tl-action");
     var retryBtn = _btn("重试", "tl-btn tl-action");
     var exprBtn = _btn("切换表情", "tl-btn tl-action");
     var demoBtn = _btn("示例", "tl-btn tl-action");
     var close2 = _btn("关闭", "tl-btn tl-action");
+    actions.appendChild(fromReplyBtn);
     actions.appendChild(nextBtn);
     actions.appendChild(retryBtn);
     actions.appendChild(exprBtn);
@@ -632,6 +702,7 @@
       busy: false,
       timer: null,
       lastReq: null,
+      context: (o.context != null) ? String(o.context) : "",
       sceneEl: sceneEl,
       spriteBox: spriteBox,
       emojiEl: emojiEl,
@@ -649,6 +720,7 @@
       if(!ev) return;
       if(ev.key === "Escape" || ev.key === "Esc" || ev.keyCode === 27) close();
     };
+    _attach(fromReplyBtn, "click", onFromReply);
     _attach(nextBtn, "click", onAdvance);
     _attach(retryBtn, "click", onRetry);
     _attach(exprBtn, "click", onExprCycle);

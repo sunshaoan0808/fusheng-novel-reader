@@ -1077,7 +1077,10 @@ try{
       if(__cardScripts && __cardScripts.length) __stScripts = __stScripts.concat(__cardScripts);
     }
     __stScripts = __stScripts.filter(r => r && !r.disabled);
-    if(__stScripts.length)
+    /* 星标: 即使没有预设/角色卡正则也要走 applyDisplay —— 它负责剥掉
+       <content>/<摘要>/<小剧> 这类包裹标签、残留 HTML 标签和状态栏兜底；
+       以前只在 __stScripts.length 时调用，无脚本的新导入卡会把 <content> 裸奔。 */
+    if(typeof RP_ST_REGEX.applyDisplay === "function")
       __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
