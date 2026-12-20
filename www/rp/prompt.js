@@ -1253,8 +1253,9 @@ function buildMessages(card, ctx, budget){
         parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
-    var stPost = postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
-      + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
+    var stPost = (typeof ctx.postOverride === "string" && ctx.postOverride) ? ctx.postOverride
+      : (postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
+        + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : ""));
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
@@ -1341,10 +1342,14 @@ function buildMessages(card, ctx, budget){
     /* 2026-11-03: ST 路径 charPers 恒注入叙事者指令, 但经典路径末尾的
      * 【玩家行动铁律】(postInstructions) 在此原本缺席——ST 预设聊天里
      * 代写主角无规则可拦。与经典路径同构: 铁律作为最后一条 system 压尾。 */
-    post = postInstructions(name, ctx.pov, ctx.person);
-    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-    post = subMacros(post, name, ctx.personaName);
-    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    if(typeof ctx.postOverride === "string" && ctx.postOverride){
+      post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令），与原 msg 覆盖语义一致 */
+    }else{
+      post = postInstructions(name, ctx.pov, ctx.person);
+      if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+      post = subMacros(post, name, ctx.personaName);
+      if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    }
     /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
      * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
      * 无历史时落在铁律之前。 */
@@ -1395,11 +1400,15 @@ function buildMessages(card, ctx, budget){
   });
   /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
   loreChatInsert(messages, 1 + hKeep.length, loreRes, name, ctx.personaName, hKeep.length);
-  post = postInstructions(name, ctx.pov, ctx.person);
-  /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
-  if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-  post = subMacros(post, name, ctx.personaName);
-  if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  if(typeof ctx.postOverride === "string" && ctx.postOverride){
+    post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令） */
+  }else{
+    post = postInstructions(name, ctx.pov, ctx.person);
+    /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
+    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+    post = subMacros(post, name, ctx.personaName);
+    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  }
   messages.push({role: "system", content: post});
   segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
     tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});

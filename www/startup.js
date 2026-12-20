@@ -3269,8 +3269,9 @@ function buildMessages(card, ctx, budget){
         parts.loreBefore = loreRes.text + "\n" + LORE_CONSTRAINT;
       }
     }
-    var stPost = postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
-      + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
+    var stPost = (typeof ctx.postOverride === "string" && ctx.postOverride) ? ctx.postOverride
+      : (postInstructions(name, ctx.pov, ctx.person) + (card.postHistoryInstructions || "")
+        + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : ""));
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
@@ -3357,10 +3358,14 @@ function buildMessages(card, ctx, budget){
     /* 2026-11-03: ST 路径 charPers 恒注入叙事者指令, 但经典路径末尾的
      * 【玩家行动铁律】(postInstructions) 在此原本缺席——ST 预设聊天里
      * 代写主角无规则可拦。与经典路径同构: 铁律作为最后一条 system 压尾。 */
-    post = postInstructions(name, ctx.pov, ctx.person);
-    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-    post = subMacros(post, name, ctx.personaName);
-    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    if(typeof ctx.postOverride === "string" && ctx.postOverride){
+      post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令），与原 msg 覆盖语义一致 */
+    }else{
+      post = postInstructions(name, ctx.pov, ctx.person);
+      if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+      post = subMacros(post, name, ctx.personaName);
+      if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+    }
     /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
      * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
      * 无历史时落在铁律之前。 */
@@ -3411,11 +3416,15 @@ function buildMessages(card, ctx, budget){
   });
   /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
   loreChatInsert(messages, 1 + hKeep.length, loreRes, name, ctx.personaName, hKeep.length);
-  post = postInstructions(name, ctx.pov, ctx.person);
-  /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
-  if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
-  post = subMacros(post, name, ctx.personaName);
-  if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  if(typeof ctx.postOverride === "string" && ctx.postOverride){
+    post = ctx.postOverride; /* 调用方整条替换 post-history（群聊版指令） */
+  }else{
+    post = postInstructions(name, ctx.pov, ctx.person);
+    /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
+    if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
+    post = subMacros(post, name, ctx.personaName);
+    if(preset.lengthFloor) post += "\n" + LENGTH_FLOOR_INSTR;
+  }
   messages.push({role: "system", content: post});
   segments.push({role: "system", kind: "post", sourcePath: "prompt.js→postInstructions",
     tokens: estTokens(post), text: post, included: true, messageIndex: messages.length - 1});
@@ -12492,10 +12501,23 @@ function buildChapterInstr(run, chapterIdx){
 
 /* 发送一轮。opts: {cfg, history, onPush, onToken, onSystem, budget, signal,
  *                 temperature, oocOn, cardName} */
+/* 单轮节奏（设计 3.1.4）：只管这一轮，不落任何持久设置。单聊/群聊/穿越都从 opts.pace 读；
+ * pause 在结算时拦掉好感/变量/声望变动（穿越另拦 <ws> 世界状态合并）。 */
+function paceOf(opts){
+  return (typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.paceKind) ? RP_PROMPT.paceKind(opts && opts.pace) : "respond";
+}
+/* 节奏标签挂到气泡结算条：这轮按什么节奏生成、暂停轮没有结算 */
+function paceChip(msg, pace){
+  if(!msg || pace === "respond") return;
+  msg.pace = pace;
+  msg.wire = msg.wire || {favorChanges: [], notices: []};
+  msg.wire.notices = (msg.wire.notices || []).concat([{kind: "pace", text: pace === "pause"
+    ? "场外暂停 · 本轮不结算好感与数值"
+    : "本轮节奏：" + ((typeof RP_PROMPT !== "undefined" && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(pace) : pace)}]);
+}
 async function send(runId, name, text, opts){
   opts = opts || {};
-  /* 单轮节奏（设计 3.1.4）：只管这一轮，不落任何持久设置。pause 在结算时拦掉好感/变量/声望变动 */
-  var pace = (typeof RP_PROMPT !== "undefined" && RP_PROMPT && RP_PROMPT.paceKind) ? RP_PROMPT.paceKind(opts.pace) : "respond";
+  var pace = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* typeof 守卫：只抽单个函数的测试夹具里没有 paceOf */
   /* Tier1 接线：用户文本与待选选项对账（点选记 picked、自由发言记 dismissed） */
   try{ if(typeof RP_WIRING !== "undefined") RP_WIRING.noteUserText(text); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var cfg = opts.cfg || {};
@@ -12843,16 +12865,9 @@ async function send(runId, name, text, opts){
   /* S-4 召回指示器: 把本次注入的记忆段标签/世界书命中挂在消息上, 气泡 🧠 角标用 */
   var am = newMsg("assistant", reply);
   am.extraPrompt = opts.extraPrompt || "";
-  if(pace !== "respond") am.pace = pace;
   if(wireRes && ((wireRes.favorChanges && wireRes.favorChanges.length) || (wireRes.notices && wireRes.notices.length)))
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
-  /* 单轮节奏在气泡结算条上留一枚标签：这轮是按什么节奏生成的、暂停轮没有结算 */
-  if(pace !== "respond"){
-    am.wire = am.wire || {favorChanges: [], notices: []};
-    am.wire.notices = (am.wire.notices || []).concat([{kind: "pace", text: pace === "pause"
-      ? "场外暂停 · 本轮不结算好感与数值"
-      : "本轮节奏：" + ((RP_PROMPT && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(pace) : pace)}]);
-  }
+  if(typeof paceChip === "function") paceChip(am, pace);
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
   if(b.stats.loreHits && b.stats.loreHits.length){
@@ -13216,6 +13231,7 @@ async function sendGroup(runId, members, speakers, text, opts){
 async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget, cfg){
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
   var activeCard = cardOrEmpty(runId, speaker);
   /* 群聊记忆/任务独立 scope：世界 + 排序成员集，避免与单聊同名角色共用 RP_MEM/RP_TASKS 键 */
   var groupMemRunId = "group:" + encodeURIComponent(String(runId || "")) + "|" +
@@ -13242,6 +13258,13 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
   var isVisitGroup = typeof ND_CLASSICS !== "undefined" && members.some(function(n){ return !!ND_CLASSICS.visitorFor(runId, n); });
+  /* 群聊 post-history 指令：通过 ctx.postOverride 交给组装层直接落位，
+   * 不再组装后覆盖最后一条（节奏/增补指令压在 post 之后，覆盖会误伤）。 */
+  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
+  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
+  if(opts.autoContinue){
+    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
+  }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, speaker, activeCard, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: speaker, chatMode: "group", members: members,
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
@@ -13254,6 +13277,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, speaker, activeCard, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    pace: paceG, /* 单轮节奏：组装层追加到末尾 */
+    postOverride: gpost, /* 群聊版 post-history（组装层直接使用） */
     history: mapHistory(regenHist),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -13341,12 +13366,6 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     if(opts._dirText && b.messages.length && b.messages[0].role === "system")
       b.messages[0].content += "\n\n" + opts._dirText;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var gpost = RP_GROUP.groupPostInstructions(speaker, others, opts.pov, opts.person);
-  if(opts.hostMode) gpost += " 当前是主持人手动控场：只写「" + speaker + "」这一位的回复，不得替其他角色、主持人或用户发言；不得输出主持元话语、JSON或调度理由。";
-  if(opts.autoContinue){
-    gpost += " 这一轮是自动接话：没有新的玩家发言（玩家在旁听）。请让「" + speaker + "」接着上一位「" + (opts.autoPrevName || "在场角色") + "」的话头作简短回应（一句话或一个小动作即可，不接也可以写缄默）；不要重新回答更早的玩家消息。";
-  }
-  b.messages[b.messages.length - 1].content = gpost;
   b.stats.hasWorldsim = !!wsTextG && !opts.hostMode;  // P0-5: Prompt 诊断用
   b.stats.hasDirector = !!opts._dirText && !opts.hostMode;
   if(opts.onSystem) opts.onSystem(b.messages[0].content + "\n\n" + gpost, b.stats);
@@ -13401,7 +13420,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   try{
     if(!opts.hostMode && typeof RP_WIRING !== "undefined"){
       wireG = await RP_WIRING.settleReply(reply, {runId: runId, name: speaker,
-        varScope: groupVarScope, chatMode: "group", members: members});
+        varScope: groupVarScope, chatMode: "group", members: members,
+        skipFavor: paceG === "pause", pace: paceG});
       if(wireG && wireG.cleanText && wireG.cleanText !== reply) reply = wireG.cleanText;
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -13429,6 +13449,7 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
   var msg = newMsg("assistant", reply);
   if(wireG && ((wireG.favorChanges && wireG.favorChanges.length) || (wireG.notices && wireG.notices.length)))
     msg.wire = {favorChanges: wireG.favorChanges || [], notices: wireG.notices || []};
+  if(typeof paceChip === "function") paceChip(msg, paceG);
   if(wireG && wireG.sceneCard) msg.scene = wireG.sceneCard;
   msg.speaker = speaker;
   /* 本轮实际开口的配角 (UI 标注 / 记忆分析跳过 NPC 段用): 正文里出现
@@ -13582,6 +13603,7 @@ async function sendTraverse(travId, text, opts){
   if(!trav) throw new Error("穿越会话不存在");
   var regenLast = opts._regenLast || null;
   var regenUpto = (opts._regenUpto != null) ? opts._regenUpto : h.length;
+  var paceG = (typeof paceOf === "function") ? paceOf(opts) : "respond";   /* 单轮节奏：整轮一个档位，对每位发言人都生效 */
 
   /* 2026-12-15 组团自动接话: autoContinue 时本轮不插 user 气泡 (text 只供 prompt) */
   if(!regenLast && !opts.autoContinue){
@@ -13657,6 +13679,13 @@ async function sendTraverse(travId, text, opts){
   if(opts.extraPrompt){
     b.messages.push({role: "system", content: String(opts.extraPrompt)});
     b.preview += "\n\n" + String(opts.extraPrompt);
+  }
+  /* 单轮节奏：穿越组装不走 RP_PROMPT.buildMessages，这里自己压在请求末尾 */
+  var paceT = (typeof paceOf === "function") ? paceOf(opts) : "respond";
+  if(paceT !== "respond" && typeof RP_PROMPT.paceAppend === "function"){
+    var paceTextT = RP_PROMPT.paceAppend("", paceT);
+    b.messages.push({role: "system", content: paceTextT});
+    b.preview += "\n\n" + paceTextT;
   }
   /* FP-1: 穿越/剧情线不再注入 worldsim 的模板时空（它写死乾隆/大观园/晴，会与
    * 「当前世界状态」/本幕时空锚形成互斥三套时空）；时间地点以 buildMessages 的
@@ -13773,7 +13802,7 @@ async function sendTraverse(travId, text, opts){
 
   // 解析 <ws> 世界状态块：合并进世界状态，正文里去掉
   var parsed = RP_TRAVERSE.parseWsBlock(reply);
-  if(parsed.patch){
+  if(parsed.patch && paceT !== "pause"){   /* 场外暂停：<ws> 世界状态不合并 */
     var st = RP_TRAVERSE.getState(travId);
     /* ws favor 先过裁定层（一二期遗留收编），裁定值才合并落账 */
     if(RP_TRAVERSE.adjudicateFavor) parsed.patch = RP_TRAVERSE.adjudicateFavor(travId, st, parsed.patch);
@@ -13790,6 +13819,7 @@ async function sendTraverse(travId, text, opts){
     if(typeof RP_WIRING !== "undefined"){
       wireT = await RP_WIRING.settleReply(reply, {runId: "trav:" + travId,
         name: trav.anchorTitle || trav.worldName || "世界", skipFavor: true,
+        pace: paceT,   /* 场外暂停：变量不落盘 */
         varScope: varScopeFor(null, "trav:" + travId, "", "traverse", null, travId)});
       if(wireT && wireT.cleanText && wireT.cleanText !== reply) reply = wireT.cleanText;
     }
@@ -13870,6 +13900,7 @@ async function sendTraverse(travId, text, opts){
     var amT = newMsg("assistant", reply);
     if(wireT && ((wireT.favorChanges && wireT.favorChanges.length) || (wireT.notices && wireT.notices.length)))
       amT.wire = {favorChanges: wireT.favorChanges || [], notices: wireT.notices || []};
+    if(typeof paceChip === "function") paceChip(amT, paceT);
     if(wireT && wireT.sceneCard) amT.scene = wireT.sceneCard;
     h.push(amT);
   }

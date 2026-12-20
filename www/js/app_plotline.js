@@ -786,19 +786,21 @@ let __pacePending = "respond";   /* sendChat 交给共享发送管线的一次�
 const paceNext = ()=>{ const ks = (typeof RP_PROMPT!=="undefined" && RP_PROMPT.PACE_KINDS) ? RP_PROMPT.PACE_KINDS : ["respond"]; return ks[(ks.indexOf(CHAT_PACE)+1) % ks.length]; };
 const paceShort = ()=>({respond:"节奏", advance:"推进", close_scene:"收束", pause:"暂停"})[CHAT_PACE] || "节奏";
 function paceBtnHTML(){
-  if(CHAT.mode!=="single") return "";
   const PACE = (typeof RP_PROMPT!=="undefined" && RP_PROMPT && RP_PROMPT.PACE_KINDS) ? RP_PROMPT : null;
   if(!PACE) return "";
   return `<button id="pacebtn" class="cb-tool${CHAT_PACE==="respond"?"":" on"}" onclick="cyclePace(event)" title="单轮节奏（只管下一句，发送后复位）：${PACE.PACE_KINDS.map(k=>esc(PACE.paceLabel(k))).join(" → ")}" aria-label="单轮节奏"><span class="cb-ico">${icon("play",16)}</span><span class="cb-tx">${paceShort()}</span></button>`;
 }
 window.cyclePace = (ev)=>{ if(ev) ev.preventDefault();
-  if(CHAT.mode!=="single") return;
   CHAT_PACE = paceNext();
   const b = document.getElementById("pacebtn");
   if(b) b.outerHTML = paceBtnHTML();
   const inp = document.getElementById("chat_in");
-  if(inp && !inp.disabled) inp.placeholder = CHAT_PACE==="respond" ? (CHAT.narrMode ? "写场景/动作/心理描写…" : `和${esc(CHAT.name||"TA")}说点什么`)
-    : `【${esc((RP_PROMPT && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(CHAT_PACE) : CHAT_PACE)}】只管这一句…`;
+  if(inp && !inp.disabled){
+    /* 占位提示：记住进入节奏档之前的原提示，复位时还原（单聊/群聊/穿越各不相同） */
+    if(!inp.dataset.ph0) inp.dataset.ph0 = inp.placeholder;
+    inp.placeholder = CHAT_PACE==="respond" ? inp.dataset.ph0
+      : `【${esc((RP_PROMPT && RP_PROMPT.paceLabel) ? RP_PROMPT.paceLabel(CHAT_PACE) : CHAT_PACE)}】只管这一句…`;
+  }
 };
 function paceConsume(){ const p = CHAT_PACE; if(p!=="respond"){ CHAT_PACE = "respond"; const b = document.getElementById("pacebtn"); if(b) b.outerHTML = paceBtnHTML(); } return p; }
 /* 草稿保护：程序化触发（点选项卡/推剧情/重生/群聊自动接话）的发送不读输入框，
@@ -1322,8 +1324,8 @@ if(__emotionText && !isGroup && typeof RP_EMOTION.aggressionGuide === "function"
 sendOpts.emotionText = __emotionText;
 sendOpts.epistemicText = (!isGroup && typeof RP_EPISTEMIC !== "undefined") ? RP_EPISTEMIC.prepare(k, h, sendOpts.cfg) : "";
 	const __preLen = h.length;
-	/* 单轮节奏只走单聊；其他会话即使带上了档位也不传 */
-	if(!isGroup && !isTrav && __paceShot !== "respond") sendOpts.pace = __paceShot;
+	/* 单轮节奏：单聊/群聊/穿越都认这一次性档位 */
+	if(__paceShot !== "respond") sendOpts.pace = __paceShot;
 const r = isGroupHost
 ? await RP.sendGroupHost(CHAT.runId, CHAT.members, speakers[0], text, Object.assign({}, sendOpts, {eventId: meta.eventId || ("input-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)), autoContinue: !!__hostAutoNext, autoPrevName: __hostAutoNext ? __hostAutoNext.prev : ""}))
 : isGroup

@@ -89,6 +89,17 @@ t("ST 预设路径同样在末尾追加", () => {
   assert(b.lastAssembly && b.lastAssembly.stPreset, "走了 ST 分支");
   assert(String(b.messages[b.messages.length - 1].content).indexOf("【本轮节奏：推进下一步】") === 0);
 });
+t("群聊 postOverride 直接落位：群聊指令替换 post，增补与节奏指令仍压在末尾", () => {
+  const built = P.buildMessages(CARD, { novel: "旧梦", worldbook: [], relations: [], history: HIST,
+    extraPrompt: "骰子指令", pace: "pause", postOverride: "群聊专用 post 指令" }, {});
+  const texts = built.messages.map(x => String(x.content));
+  const at = texts.indexOf("群聊专用 post 指令");
+  assert(at >= 0, "post 那条被换成群聊版");
+  assert.strictEqual(built.messages[at].role, "system");
+  assert(!texts.some(x => /行动铁律/.test(x)), "旧 post 不再残留（只保留一条 post）");
+  assert.strictEqual(texts[texts.length - 1], P.paceAppend("", "pause"), "末尾节奏指令仍在");
+  assert(texts.indexOf("骰子指令") > at && texts.indexOf("骰子指令") < texts.length - 1, "增补指令仍在节奏之前");
+});
 
 /* ---------- 3. 结算：pause 不落好感/变量 ---------- */
 (async () => {
@@ -136,30 +147,56 @@ t("ST 预设路径同样在末尾追加", () => {
     assert.strictEqual(d.cleanText, "她笑了。");
   });
 
-  /* ---------- 4. 接线静态回归 ---------- */
+  /* ---------- 4. 接线静态回归 + paceChip 行为 ---------- */
   const chat = read("rp/chat.js");
+  const _a = chat.indexOf("function paceChip(msg, pace){"), _b = chat.indexOf("\n}\n", _a) + 3;
+  const paceChip = new Function("RP_PROMPT", chat.slice(_a, _b) + "\nreturn paceChip;")(P);
   const sendSrc = chat.slice(chat.indexOf("async function send(runId, name, text, opts){"), chat.indexOf("\nasync function ", chat.indexOf("async function send(runId, name, text, opts){") + 10));
-  tryT("send()：读档位、压进增补指令、暂停时 skipFavor 并跳过声望", () => {
-    assert(/RP_PROMPT\.paceKind\)\s*\?\s*RP_PROMPT\.paceKind\(opts\.pace\)/.test(sendSrc), "读 opts.pace");
-    assert(/pace: pace, \/\* 单轮节奏/.test(sendSrc), "档位交给组装层");
+  tryT("send()：读档位、交给组装层、暂停时 skipFavor 并跳过声望", () => {
+    assert(/var pace = \(typeof paceOf === "function"\) \? paceOf\(opts\)/.test(sendSrc), "读 opts.pace");
+    assert(/pace: pace, \/\* 单轮节奏/.test(sendSrc), "交给组装层");
     assert(/skipFavor: pace === "pause", pace: pace/.test(sendSrc), "传给结算");
     assert(/pace !== "pause" && typeof RP_REPUTATION/.test(sendSrc), "暂停跳过声望");
-    assert(/am\.pace = pace/.test(sendSrc), "档位记在消息上");
+    assert(/paceChip\(am, pace\)/.test(sendSrc), "气泡结算条留标签");
     assert(/am\.extraPrompt = opts\.extraPrompt \|\| ""/.test(sendSrc), "消息上的增补指令不含节奏（重生不沿用）");
   });
-  tryT("群聊/穿越发送不吃档位", () => {
-    const g = chat.indexOf("async function sendGroup(");
-    assert(g > 0 && chat.slice(g, chat.indexOf("\nasync function ", g + 10)).indexOf("paceAppend") < 0);
+  tryT("群聊：整轮一个档位，对每位发言人独立结算", () => {
+    const g = chat.indexOf("async function genOneSpeaker(");
+    const gs = chat.slice(g, chat.indexOf("\nasync function ", g + 10));
+    assert(/var paceG = \(typeof paceOf === "function"\) \? paceOf\(opts\)/.test(gs), "读档位");
+    assert(/pace: paceG, \/\* 单轮节奏/.test(gs), "交给组装层");
+    assert(/skipFavor: paceG === "pause", pace: paceG/.test(gs), "结算拦截");
+    assert(/paceChip\(msg, paceG\)/.test(gs), "留标签");
+    assert(/postOverride: gpost,/.test(gs), "post-history 交给组装层直接落位，不覆盖末尾节奏指令");
+  });
+  tryT("穿越：指令压末尾、暂停不合并世界状态、不落变量", () => {
+    const tr = chat.indexOf("async function sendTraverse(");
+    const ts = chat.slice(tr, chat.indexOf("\nasync function ", tr + 10));
+    assert(/var paceT = \(typeof paceOf === "function"\) \? paceOf\(opts\)/.test(ts), "读档位");
+    assert(/b\.messages\.push\(\{role: "system", content: paceTextT\}\)/.test(ts), "压在请求末尾");
+    assert(/if\(parsed\.patch && paceT !== "pause"\)/.test(ts), "暂停不合并 <ws>");
+    assert(/pace: paceT,/.test(ts), "结算知道档位");
+    assert(/paceChip\(amT, paceT\)/.test(ts), "留标签");
+  });
+  tryT("paceChip：自然回应不留痕；其余档位挂一枚标签，不动已有结算条", () => {
+    const m = {wire: {favorChanges: [{delta: 5}], notices: [{kind: "favor"}]}};
+    paceChip({role: "assistant"}, "respond");
+    assert.strictEqual(m.wire.notices.length, 1);
+    paceChip(m, "pause");
+    assert.strictEqual(m.pace, "pause");
+    assert.strictEqual(m.wire.favorChanges.length, 1);
+    assert.strictEqual(m.wire.notices.length, 2);
+    assert(m.wire.notices[1].kind === "pace" && !/推进/.test(m.wire.notices[1].text));
   });
 
   /* ---------- 5. 输入栏 ---------- */
   const bar = read("js/app_plotline.js");
-  tryT("单聊有节奏按钮；sendChat 交接一次性档位；管线开头取走", () => {
+  tryT("三种会话都有节奏按钮；sendChat 交接一次性档位；管线开头取走", () => {
     assert(/\+ \(typeof paceBtnHTML==="function" \? paceBtnHTML\(\) : ""\)/.test(bar), "chatbarInner 挂了按钮（缺依赖的夹具下不出）");
-    assert(/if\(CHAT\.mode!=="single"\) return ""/.test(bar), "非单聊不出按钮");
+    assert(!/CHAT\.mode!=="single"\) return ""/.test(bar.slice(bar.indexOf("function paceBtnHTML"), bar.indexOf("function paceConsume"))), "不再限单聊");
     assert(/__pacePending = paceConsume\(\);\s*sendChatText\(text\);/.test(bar), "sendChat 交接并复位");
     assert(/const __paceShot = __pacePending; __pacePending = "respond";/.test(bar.slice(bar.indexOf("window.sendChatText = async"))), "管线开头取走");
-    assert(/if\(!isGroup && !isTrav && __paceShot !== "respond"\) sendOpts\.pace = __paceShot;/.test(bar), "只走单聊");
+    assert(/if\(__paceShot !== "respond"\) sendOpts\.pace = __paceShot;/.test(bar), "单聊/群聊/穿越都传");
   });
 
   console.log(`pace: ${pass} pass, ${fail} fail`);
