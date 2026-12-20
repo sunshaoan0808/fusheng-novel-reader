@@ -372,6 +372,7 @@ var AUTO_FAIL_BREAKER = 3;
 var AUTO_BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
 var AUTO_TIMEOUT_MS = 45000;
 var _autoRecent = {};
+var _autoCache = {};
 var _autoInflight = {};
 var _autoFailStreak = 0;
 var _autoOpenUntil = 0;
@@ -406,11 +407,11 @@ _saveAutoState(st);
 function _pruneRecent(now){
 var ks = Object.keys(_autoRecent);
 for(var i = 0; i < ks.length; i++){
-if(now - _autoRecent[ks[i]] > AUTO_DEDUP_TTL_MS) delete _autoRecent[ks[i]];
+if(now - _autoRecent[ks[i]] > AUTO_DEDUP_TTL_MS){ delete _autoRecent[ks[i]]; delete _autoCache[ks[i]]; }
 }
 if(ks.length > 80){
 ks.sort(function(a, b){ return _autoRecent[a] - _autoRecent[b]; });
-for(var j = 0; j < ks.length - 80; j++) delete _autoRecent[ks[j]];
+for(var j = 0; j < ks.length - 80; j++){ delete _autoRecent[ks[j]]; delete _autoCache[ks[j]]; }
 }
 }
 function _abortError(){ var e = new Error("生图已取消"); e.name = "AbortError"; return e; }
@@ -419,7 +420,7 @@ function _withAutoTimeout(promise, ms, extSignal, ac){
 return new Promise(function(resolve, reject){
 var done = false, timer = null;
 function cleanup(){
-if(timer){ clearTimeout(timer); timer = null; }
+if(timer){ if(typeof clearTimeout === "function"){ try{ clearTimeout(timer); }catch(e){} } timer = null; }
 if(extSignal && extSignal.removeEventListener){
 try{ extSignal.removeEventListener("abort", onExt); }catch(e){}
 }
@@ -459,10 +460,10 @@ if(extSig && extSig.aborted) return null;
 var now = Date.now();
 if(now < _autoOpenUntil) return null;
 var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
-var pkey = String(prompt || "");
+var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""));
 if(!args.force){
 _pruneRecent(now);
-if(_autoRecent[pkey] && (now - _autoRecent[pkey] < AUTO_DEDUP_TTL_MS)) return null;
+if(_autoRecent[pkey] && (now - _autoRecent[pkey] < AUTO_DEDUP_TTL_MS)) return _autoCache[pkey] || null;
 if(_autoInflight[pkey]) return null;
 }
 if(!_budgetCheck(args.chatKey, args.budget)) return null;
@@ -490,6 +491,7 @@ var ok = await _withAutoTimeout(
 if(!ok) throw new Error("image load failed");
 _autoFailStreak = 0; _autoOpenUntil = 0;
 _autoRecent[pkey] = Date.now();
+_autoCache[pkey] = url;
 _pruneRecent(Date.now());
 return url;
 }catch(e){

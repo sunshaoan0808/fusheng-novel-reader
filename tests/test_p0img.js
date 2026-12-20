@@ -47,7 +47,7 @@ function loadSceneimg(extra, store) {
   const cfg = { imgSrc: "api", base: "b", key: "k", imgModel: "m" };
   const a = await S.autoSceneImage({ cfg, scene: { place: "走廊" }, excerpt: "同画面", chatKey: "dedup1", retries: 0, timeoutMs: 1000 });
   const b = await S.autoSceneImage({ cfg, scene: { place: "走廊" }, excerpt: "同画面", chatKey: "dedup1", retries: 0, timeoutMs: 1000 });
-  t("autoSceneImage: 同 prompt 去重不重复调用", !!a && b === null && calls === 1, "calls=" + calls);
+  t("autoSceneImage: 同 prompt 去重命中缓存不重复调用", !!a && b === a && calls === 1, "calls=" + calls);
   t("autoSceneImage: 生图调用带取消信号与超时参数", !!(optsSeen && optsSeen.signal), JSON.stringify(optsSeen||{}));
 }
 
