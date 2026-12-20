@@ -657,6 +657,8 @@ const r = await confirmCheck2("开新聊天",
 if(r === null) return;
 const ok = r[0], wipeMem = r[1];
 const k = chatHistKey();
+/* P0-13: 开新聊天与在飞流互斥，作废旧轮，防止旧流迟到把清空后的历史写回 */
+try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const def = new Date().toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const ss = getSaves();
 let _bkHist = null;
@@ -789,6 +791,9 @@ if(!(await uiConfirm("加载存档", `加载「${esc(s.name)}」？<br>当前聊
   }
   return;
 }
+/* P0-13: 确认后先中止在飞流并作废旧轮；确认期间若切走会话也中止读档 */
+try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，加载已取消"); return; }
 /* 世界线五键先恢复：写失败已回滚，中止读档、聊天记录未动（不留半状态） */
 const wlAbort = (msg)=>{
   if(backupId != null){
@@ -948,9 +953,16 @@ else
 rpToast("目前仅支持回溯近 " + chk.days + " 天内的消息。");
 return;
 }
+const tail0 = h.slice(idx + 1);
+if(!tail0.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
+if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail0.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
+/* P0-13: 确认后中止在飞流并作废旧轮；重读历史，确认期间新到的消息归入回溯分支而非被旧快照截掉 */
+try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof chatHistKey === "function" && chatHistKey() !== k){ rpToast("当前聊天已切换，回溯已取消"); return; }
+try{ h = getHist(k); }catch(e){ rpToast("聊天记录读取失败"); return; }
+if(!Array.isArray(h) || !h[idx]){ rpToast("消息已变化，请重新选择要回溯的位置"); return; }
 const tail = h.slice(idx + 1);
 if(!tail.length){ rpToast("这条已经是最后一条消息，没有可回溯的内容。"); return; }
-if(!(await uiConfirm("回溯到这条消息？", "之后 " + tail.length + " 条消息将移入新分支，当前聊天只保留到这里。", "回溯"))) return;
 const ss = getSaves();
 /* 跨测试兼容: 外部 harness 按名单抽取函数,未必带 nextSaveId(如
  * test_singlechat_rewind_state.js 的清单);缺函数时内联同口径递增防碰撞。 */

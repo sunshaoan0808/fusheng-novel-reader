@@ -334,8 +334,13 @@ ${nExtra ? `<div class="meta">${nExtra} 条消息含 extra 扩展数据（如楼
 window.doStChatImport = async ()=>{
 const p = STCHAT_PENDING; if(!p) return;
 const mode = (document.querySelector('input[name="stchat_mode"]:checked') || {}).value || "append";
+/* P0-13: 锁定发起时的会话键；确认期间切走会话不得把导入落到新聊天 */
+const k0 = chatHistKey();
 if(mode === "replace" && !(await uiConfirm("清空并导入", "确定清空当前聊天记录并导入？", "导入"))) return;
-const k = chatHistKey();
+/* P0-13: 导入与在飞流互斥，作废旧轮，迟到旧流不得覆盖导入结果 */
+try{ if(typeof cancelInFlightForMutation === "function") cancelInFlightForMutation(); else if(typeof abortStreaming === "function") abortStreaming(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+if(typeof chatHistKey === "function" && chatHistKey() !== k0){ rpToast("当前聊天已切换，导入已取消"); return; }
+const k = k0;
 /* P0-3: 追加导入前严格读历史，读失败则中止导入（不能拿空数组覆盖真实历史） */
 let cur = [];
 if(mode === "append"){
