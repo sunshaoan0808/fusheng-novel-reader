@@ -431,12 +431,16 @@ var QR_MAX = 100;
 var QR_SCRIPT_FIELDS = ["script", "onPress", "onpress", "execute", "callback", "js", "run"];
 var QR_KEYS = ["qrList", "quickReplies", "quick_replies", "quick_reply", "buttons", "list"];
 function qrList(input){
-  if(Array.isArray(input)) return {list: input, key: null};
+  if(Array.isArray(input)) return {list: input, key: null, present: true};
   if(!isPlainObject(input)) return null;
   for(var i = 0; i < QR_KEYS.length; i++){
-    if(Array.isArray(input[QR_KEYS[i]])) return {list: input[QR_KEYS[i]], key: QR_KEYS[i]};
+    if(Array.isArray(input[QR_KEYS[i]])) return {list: input[QR_KEYS[i]], key: QR_KEYS[i], present: true};
   }
-  return null;
+  return {list: null, key: null, present: qrKeysPresent(input)};
+}
+function qrKeysPresent(input){
+  for(var i = 0; i < QR_KEYS.length; i++){ if(hasOwn(input, QR_KEYS[i])) return QR_KEYS[i]; }
+  return false;
 }
 function convertQuickReplies(input, prefix){
   prefix = prefix == null ? "" : String(prefix);
@@ -446,7 +450,16 @@ function convertQuickReplies(input, prefix){
   if(!box){
     if(input !== undefined && input !== null){
       addEntry(report, "rejected", prefix + "qrList", "card",
-        "QuickReply 输入里没有按钮数组", "invalid_qr_container");
+        "QuickReply 输入既不是数组也不是对象", "invalid_qr_container");
+    }
+    return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
+  }
+  /* "没有按钮字段" 是常态, 不是错误: 不记拒绝, 否则整卡报告被拉到 rejected。
+   * 只有"键在但类型不对"才是降级, 逐项可追踪。 */
+  if(!Array.isArray(box.list)){
+    if(box.present){
+      addEntry(report, "degraded", prefix + box.present, "card",
+        "QuickReply 容器不是数组，未转换", "invalid_qr_container");
     }
     return {items: items, report: finalizeReport(report), value: input === undefined ? null : input};
   }
