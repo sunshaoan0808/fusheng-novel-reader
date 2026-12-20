@@ -2214,7 +2214,7 @@ window.travEventSearch = (runId)=>{
       <div class="kvline" style="display:block;cursor:pointer;padding:8px;border:1px solid var(--line-soft);border-radius:8px;margin-bottom:6px"
         onclick="travEventPick(${jq(i)})" data-idx="${i}">
         <div style="font-size:calc(13px * var(--fs))">${esc(e.text.slice(0,80))}${e.text.length>80?"…":""}</div>
-        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+e.chapter+"回 · "):""}${esc(e.location||"")}</div>
+        <div style="font-size:calc(11px * var(--fs));color:var(--ink-faint)">${e.chapter?("第"+esc(String(e.chapter))+"回 · "):""}${esc(e.location||"")}</div>
       </div>`).join("");
     window.__travEvents = events;
   };
