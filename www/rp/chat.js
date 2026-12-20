@@ -374,19 +374,36 @@ async function visionCompleteInner(cfg, imageDataUrl, prompt, modelOverride, ext
 
 /* 流式：onToken(tok)，支持 AbortSignal；返回全文 */
 function apiBase(cfg){ return (cfg.base || "").replace(/\/$/, ""); }
-async function generateImage(cfg, prompt, model){
+async function generateImage(cfg, prompt, model, extra){
   /* 生图可单独配地址/Key（cfg.imgBase/imgKey，路线 3：生图 key 常与聊天网关不同家），
-   * 留空才共用聊天的 base/key。 */
+   * 留空才共用聊天的 base/key。
+   * 超时/取消：外部 extra.signal 优先；无外部信号时给内部截止（默认 60s，
+   * cfg.imgTimeoutMs / cfg.timeoutMs / extra.timeoutMs 可调），到点 abort 并报超时。 */
+  var ex = (extra && typeof extra === "object") ? extra : {};
+  if(!extra || typeof extra !== "object"){
+    if(typeof extra !== "undefined" && extra && typeof extra.then !== "function") ex = {signal: extra};
+  }
+  var timeoutMs = ex.timeoutMs || (cfg && (cfg.imgTimeoutMs || cfg.timeoutMs)) || 60000;
+  var ts = __mkTimeout({timeoutMs: timeoutMs}, ex);
   var eb = (cfg.imgBase || cfg.base || "").replace(/\/$/, "");
   var ek = cfg.imgKey || cfg.key;
-  var r = await __fetch(eb + "/images/generations", {
-    method: "POST",
-    headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + ek}, __hdr(eb)),
-    body: JSON.stringify({model: model, prompt: prompt, n: 1,
-      size: "1024x1024", response_format: "b64_json"}),
-  });
-  if(!r.ok) throw new Error("生图接口 " + r.status);
-  var j = await r.json();
+  var r, j;
+  try{
+    r = await __fetch(eb + "/images/generations", {
+      method: "POST",
+      headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + ek}, __hdr(eb)),
+      body: JSON.stringify({model: model, prompt: prompt, n: 1,
+        size: "1024x1024", response_format: "b64_json"}),
+      signal: ts.signal,
+    });
+    if(!r.ok) throw new Error("生图接口 " + r.status);
+    j = await r.json();
+  }catch(e){
+    ts.clear();
+    if(ts.timedOut()) throw __timeoutErr(ts);
+    throw e;
+  }
+  ts.clear();
   var d = (j.data && j.data[0]) || {};
   if(d.b64_json) return "data:image/png;base64," + d.b64_json;
   if(d.url) return d.url;   // 有些渠道只返回 url
@@ -620,6 +637,8 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
 })();
 
 /* 对话运行时 */
+/* 自动 CG 定格的取消句柄：同聊新一轮触发时 abort 旧请求，避免白烧生图额度。 */
+var __cgAbortByChat = {};
 
 /* 用户自建世界书条目 (App 内编辑, localStorage)。键规则与 LoreKeeper / 世界书管理器共用
    RP_SCOPE: 导入卡按卡 id 隔离, 老池 nd_lore_imported 兼容读。 */
@@ -2125,14 +2144,22 @@ async function send(runId, name, text, opts){
             cgScene = Object.assign({}, cgScene || {}, {present: _cp});
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+        var __cgKey = String(runId || "") + "|" + String(name || "");
+        var __cgPrev = __cgAbortByChat[__cgKey];
+        if(__cgPrev){ try{ __cgPrev.abort(); }catch(e){} }
+        var __cgAc = (typeof AbortController === "function") ? new AbortController() : null;
+        if(__cgAc) __cgAbortByChat[__cgKey] = __cgAc;
         RP_SCENEIMG.autoCgImage({cfg: cfg, scene: cgScene, appearance: cgApp,
-          excerpt: reply}).then(function(img){
+          excerpt: reply, chatKey: __cgKey,
+          signal: __cgAc ? __cgAc.signal : undefined,
+          timeoutMs: 45000}).then(function(img){
           if(!img) return;
           try{
             window.dispatchEvent(new CustomEvent("rp-cgimg", {detail: {
               runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId}}));
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-        }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+        }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
+        .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });
       }
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }

@@ -654,6 +654,7 @@ __chatRenderSig = null; renderChat();
  *       失败静默移除占位，不弹错。 */
 window.__sceneAutoPending = window.__sceneAutoPending || new Set();
 window.__sceneAutoSeq = window.__sceneAutoSeq || {};
+window.__sceneAutoAbort = window.__sceneAutoAbort || {};
 function __setSceneAutoPending(card, on){
 if(!card || typeof card !== "object") return;
 try{
@@ -675,6 +676,13 @@ opts = opts || {};
 const pending = window.__sceneAutoPending;
 if(mid) pending.add(mid);
 __setSceneAutoPending(card, true);
+/* 同聊新一次自动配图触发时 abort 仍在飞的旧生图请求（不只靠回来丢弃结果），
+ * 避免旧请求继续占网关/继续计费；不同聊互不影响可并行。 */
+const aborts = window.__sceneAutoAbort;
+const prevAc = aborts[k];
+if(prevAc){ try{ prevAc.abort(); }catch(e){} }
+const ac = (typeof AbortController === "function") ? new AbortController() : null;
+if(ac) aborts[k] = ac;
 try{
 const runId = __sceneRunId();
 /* 走原著线/穿越会话不经过 chatWith，run 数据（rp_cards）可能还没拉；先补拉再取人物锚点 */
@@ -691,7 +699,10 @@ const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
 const url = await RP_SCENEIMG.autoSceneImage({
 cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
 excerpt: (msg && msg.content) || "",
-seedKey: seedKey,
+seedKey: seedKey, chatKey: k,
+signal: ac ? ac.signal : undefined,
+timeoutMs: (opts.timeoutMs != null) ? opts.timeoutMs : undefined,
+budget: opts.budget,
 retries: (opts.retries != null) ? opts.retries : 2,
 retryDelay: (opts.retryDelay != null) ? opts.retryDelay : undefined
 });
@@ -714,6 +725,7 @@ saveHist(k, h2);
 }
 }catch(e){ /* 失败静默：不弹错、不阻塞 */ }
 finally{
+if(ac && aborts[k] === ac){ try{ delete aborts[k]; }catch(e){} }
 if(mid) pending.delete(mid);
 __setSceneAutoPending(card, false);
 try{
@@ -768,7 +780,9 @@ if(omid) window.__sceneAutoPending.delete(omid);
 }
 if(!m.scene) m.scene = scene;
 scene.autoTried = 1;
-try{ saveHist(k, getHistSafe(k)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 用传入的 history 落盘（而非重读旧盘）：调用方可在 saveHist 前先启动生图，正文与
+ * 自动配图并行隐藏延迟，且不会用旧历史盖掉刚生成的新回复。 */
+try{ saveHist(k, history); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 __runSceneAutoImg(k, mid, scene, m, Object.assign({}, opts, {_autoToken: __runToken}));
 if(typeof chatHistKey === "function" && chatHistKey() === k && typeof renderChat === "function"){
 __chatRenderSig = null;

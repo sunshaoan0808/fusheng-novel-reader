@@ -383,6 +383,7 @@ for(let _i = r.history.length - 1; _i >= 0; _i--){ if(r.history[_i] && r.history
 if(_rIdx >= 0) window.autoSceneImgsAfterSend(k, r.history, _rIdx, {countTurn: false});
 }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+saveHist(k, r.history);
 achvUnlock("swipe_1");
 return true;
 }catch(e){
@@ -1386,9 +1387,12 @@ if(!__roundAlive()) return false;
 if(!isGroupHost) saveHist(k, r.history);
 /* 主持取消/失败在提交边界结束，不能继续触发配图、心跳、成就、统计或其它轮后动作。 */
 if(isGroupHost && (r.aborted || r.stale || r.failed)) return false;
-/* 场景自动配图：仅在正文成功提交后触发，不阻塞阅读与输入。 */
+/* 场景自动配图：正文已返回即先发起（不 await），与落盘/情绪/任务等后处理并行隐藏延迟；
+ * 内部用传入的 r.history 标记 autoTried 并落盘。 */
 try{ if(typeof window.autoSceneImgsAfterSend === "function") window.autoSceneImgsAfterSend(k, r.history, __preLen); }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 主持单人提交已在 RP.sendGroupHost 内按 op/revision 写盘；旧回调不能再用自己的快照覆盖当前历史。 */
+if(!isGroupHost) saveHist(k, r.history);
 /* v13：群聊活跃时登记到书包索引（历史搬去 IDB 后仍能按书找到它）。 */
 if(isGroup){
   try{ if(typeof ND_STUDY !== "undefined" && typeof ND_STUDY.registerGroupChat === "function") ND_STUDY.registerGroupChat(CHAT.runId, CHAT.members); }
