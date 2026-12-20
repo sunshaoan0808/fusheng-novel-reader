@@ -21810,6 +21810,10 @@ var KNOWN_FIELDS = {
   chat: 1, example_dialogue: 1
 };
 var PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+/* sapiH: 内嵌卡文本体积上限。cardimport.fromFile 的 MAX_CHARA 原先只在旧解析分支生效，
+ * 走本模块时 PNG 只受 20MB 文件上限约束，一个 19MB PNG 可塞 18MB chara 文本进 JSON.parse
+ * 把主线程卡死。闸门放在本层，两条路径共用同一个上限。 */
+var MAX_CARD_TEXT = 2 * 1024 * 1024;
 
 function makeReport(){
   return {
@@ -22223,6 +22227,11 @@ function parseJsonText(text, container){
   var t = String(text == null ? "" : text).trim().replace(/^\uFEFF/, "");
   var report = makeReport();
   if(!t) return rejectResult(report, "input", container || "json", "空输入", "empty_input");
+  if(t.length > MAX_CARD_TEXT){
+    return rejectResult(report, "input", container || "json",
+      "卡内嵌数据过大（超过 " + (MAX_CARD_TEXT / 1024 / 1024) + "MB，可能是伪装成角色卡的整本小说/图包）",
+      "card_text_too_large");
+  }
   var o;
   try { o = JSON.parse(t); }
   catch(e){
@@ -22419,6 +22428,7 @@ function reportText(result){
 
 return {
   VERSION: 1,
+  MAX_CARD_TEXT: MAX_CARD_TEXT,
   parseCardInput: parseCardInput,
   normalizeCardInput: normalizeCardInput,
   detectFormat: detectFormat,
@@ -22569,6 +22579,22 @@ var WB_KNOWN_EXT = {
   match_whole_words: 1, matchWholeWords: 1, case_sensitive: 1,
   exclude_recursion: 1, prevent_recursion: 1
 };
+/* ST(SillyTavern) 世界书条目的标准扩展键全集。这些键在运行时由 RP_LOREBOOK.importST
+ * 原样透传(mergedExt), 不是“未知项”, 不该逐条逐键记 manual —— 迟归人实测 31 键 x 44 条
+ * 会往 contentReport 里塞 836 条噪音, 占卡体 48%。此处只登记“已透传”这一事实,
+ * 真正未知的扩展键仍逐键进 manual 报告(见 convertWorldbook 的未知键汇总)。 */
+var ST_STD_EXT = {
+  position: 1, exclude_recursion: 1, display_index: 1, probability: 1,
+  useProbability: 1, depth: 1, selectiveLogic: 1, group: 1, group_override: 1,
+  group_weight: 1, prevent_recursion: 1, delay_until_recursion: 1, scan_depth: 1,
+  match_whole_words: 1, use_group_scoring: 1, case_sensitive: 1, automation_id: 1,
+  role: 1, vectorized: 1, outlet_name: 1, sticky: 1, cooldown: 1, delay: 1,
+  match_persona_description: 1, match_character_description: 1,
+  match_character_personality: 1, match_character_depth_prompt: 1,
+  match_scenario: 1, match_creator_notes: 1, triggers: 1, ignore_budget: 1,
+  use_regex: 1, match_whole_words_case_sensitive: 1
+};
+function isStdExt(k){ return !!ST_STD_EXT[k]; }
 function wbEntries(input){
   var raw = input;
   if(isPlainObject(input)){
@@ -22600,6 +22626,11 @@ function convertWorldbook(input, prefix){
   var container = Array.isArray(raw) ? "array" : "object";
   var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
   var pending = [];
+  /* 未知扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批未知键时,
+   * 逐条记录会产出 44 倍噪音(迟归人实测 836 条), 让报告不可读也白白撑大卡片体积。
+   * 每条目仍保留自己的 item.unknown 指纹, 需要定位时可按路径下钻。 */
+  var unknownExtSeen = {};
+  var stdExtSeen = {};
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
@@ -22654,14 +22685,27 @@ function convertWorldbook(input, prefix){
         "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
         {value: describeValue(entry[ek[j]])});
     }
-    /* 未知扩展键同样逐项追踪。 */
+    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键只登记一次(excluded),
+     * 未知键按首个出现的条目路径登记一次。 */
     if(ext){
       var xk = ownKeys(ext);
       for(var x = 0; x < xk.length; x++){
-        if(WB_KNOWN_EXT[xk[x]]) continue;
-        addEntry(report, "manual", path + ".extensions." + xk[x], "card",
+        var xkey = xk[x];
+        if(WB_KNOWN_EXT[xkey]) continue;
+        if(isStdExt(xkey)){
+          if(!stdExtSeen[xkey]){
+            stdExtSeen[xkey] = 1;
+            addEntry(report, "converted", path + ".extensions." + xkey, "card",
+              "ST 标准扩展：运行时原样透传", "st_ext_passthrough", undefined,
+              {category: "extensions", field: xkey});
+          }
+          continue;
+        }
+        if(unknownExtSeen[xkey]) continue;
+        unknownExtSeen[xkey] = 1;
+        addEntry(report, "manual", path + ".extensions." + xkey, "card",
           "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
-          {value: describeValue(ext[xk[x]])});
+          {value: describeValue(ext[xkey])});
       }
     }
     addEntry(report, "converted", path, "card",
@@ -24042,8 +24086,20 @@ function normalizeTavern(d){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    var before = typeof copy.content === "string" ? copy.content : "";
     if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
     if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    /* sapiH: 剥离模板后变成空正文的条目会被 RP_LOREBOOK.importST 静默丢弃
+     * （它 `if(!content) return;`）。以前真实卡（迟归人 第 13 条多阶段控制器）
+     * 44 条进、43 条入库，报告里只有“移除模板标记（32 处）”，没有任何“条目未入库”的记录。
+     * 这里先把“将因剥离而丢失”的事实记进报告，让用户能定位。 */
+    if(before.trim() && !String(copy.content || "").trim()){
+      _ccReport(conversionReport.discarded, {
+        source: "character_book.entries[" + i + "].content",
+        reason: "模板/EJS 剥离后条目正文为空，该世界书条目不入库（原卡依赖酒馆模板运行语义）",
+        detail: String(copy.name || copy.comment || "条目 " + i).slice(0, 60)
+      });
+    }
     return copy;
   });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/
@@ -24271,18 +24327,17 @@ async function fromFile(file){
       + "），请确认导入的是角色卡而不是整本小说/图包");
   }
   var buf = await file.arrayBuffer();
-  var jsonText;
-  if(isPng){
-    jsonText = extractChara(buf);
-  } else {
-    jsonText = new TextDecoder().decode(new Uint8Array(buf));
-  }
-  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
-    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
-  }
-  /* sapiD: 真实导入路径优先走 RP_CARDFORMAT，保留版本/字段冲突/资源诊断随卡入库。 */
-  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
-    var parsed = RP_CARDFORMAT.parseCardInput(isPng ? new Uint8Array(buf) : jsonText);
+  var hasFormat = typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT &&
+    typeof RP_CARDFORMAT.parseCardInput === "function";
+  /* sapiH: PNG 只解一次。有 RP_CARDFORMAT 时整包直接交给它做 chunk 解析；
+   * 旧实现先 extractChara 解出 JSON 文本、再让 cardformat 重扫一遍 PNG chunk，
+   * 2MB 卡实测白烧约 590ms 主线程（两次 base64 + 两次 JSON.parse ~490KB）。
+   * 解出的 jsonText 只在旧兼底路径用，因此按需解，不预先算。 */
+  if(hasFormat){
+    var bytes = new Uint8Array(buf);
+    /* 内嵌体积闸由 RP_CARDFORMAT.MAX_CARD_TEXT 统一把关（PNG/JSON 共用），
+     * 这里不再预解一遍 PNG 拿长度，否则又回到“解两次”的老路。 */
+    var parsed = RP_CARDFORMAT.parseCardInput(bytes);
     if(!parsed || !parsed.ok || !parsed.data){
       var rej = parsed && parsed.report && parsed.report.entries && parsed.report.entries[0];
       throw new Error("角色卡解析失败" + (rej && rej.reason ? "：" + rej.reason : ""));
@@ -24290,6 +24345,10 @@ async function fromFile(file){
     var cardData = parsed.data;
     try{ cardData.__cardformatReport = parsed.report; }catch(_e){}
     return normalizeTavern(cardData);
+  }
+  var jsonText = isPng ? extractChara(buf) : new TextDecoder().decode(new Uint8Array(buf));
+  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
+    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
   }
   return normalizeTavern(parseCardJson(jsonText));
 }
@@ -24505,6 +24564,29 @@ function _summaryText(report){
     " · 待人工 " + (c.manual || 0);
 }
 
+/* 输入路径同时存在点号和数组下标两种方言。统一生成两种写法，避免报告
+ * 能看到条目却按另一种路径查不到。 */
+function pathVariants(path){
+  var q = _str(path).trim();
+  if(!q) return [];
+  var dot = q.replace(/\[\s*([^\]]+)\s*\]/g, ".$1").replace(/^\./, "");
+  var bracket = dot.replace(/\.([0-9]+)(?=\.|$)/g, "[$1]");
+  var out = [];
+  [q, dot, bracket].forEach(function(v){ if(v && out.indexOf(v) < 0) out.push(v); });
+  return out;
+}
+function _buildPathIndex(report){
+  var idx = {};
+  for(var i = 0; i < report.entries.length; i++){
+    var e = report.entries[i];
+    pathVariants(e.path).forEach(function(p){
+      if(!_has(idx, p)) idx[p] = [];
+      idx[p].push(e);
+    });
+  }
+  return idx;
+}
+
 function fromFormatReport(r){
   var out = _makeReport();
   if(!r || !Array.isArray(r.entries)) return _finalize(out);
@@ -24586,9 +24668,15 @@ function buildCardReport(card, opts){
   if(input) reports.push(fromFormatReport(input));
   var conv = card.conversionReport || null;
   if(conv) reports.push(fromConversionReport(conv));
+  /* cardconvert 的内容报告也是统一 v2 entries 形状，必须并入总报告；否则
+   * 世界书未知扩展等 manual 项只显示在内容报告里，UI 的统一报告会静默漏报。 */
+  var content = card.contentReport || null;
+  if(content && Array.isArray(content.entries)) reports.push(fromFormatReport(content));
   if(!reports.length && card.unifiedReport) reports.push(fromFormatReport(card.unifiedReport));
   if(!reports.length && Array.isArray(card.entries)) return fromFormatReport(card);
-  return _combine(reports);
+  var merged = _combine(reports);
+  merged.pathIndex = _buildPathIndex(merged);
+  return merged;
 }
 
 function summarize(input){
@@ -24613,25 +24701,23 @@ function summarize(input){
 
 function findByPath(input, path){
   var rep = normalizeReport(input);
-  var q = _str(path);
+  var variants = pathVariants(path);
   var exact = [], prefix = [];
   for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(e.path === q) exact.push(e);
-    else if(q && e.path.indexOf(q + ".") === 0) prefix.push(e);
+    var e = rep.entries[i], ep = pathVariants(e.path);
+    var isExact = ep.some(function(p){ return variants.indexOf(p) >= 0; });
+    if(isExact){ exact.push(e); continue; }
+    var isPrefix = ep.some(function(p){
+      return variants.some(function(q){ return q && p.indexOf(q + ".") === 0; });
+    });
+    if(isPrefix) prefix.push(e);
   }
   return exact.length ? exact : prefix;
 }
 
 function getPathIndex(input){
   var rep = normalizeReport(input);
-  var idx = {};
-  for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(!_has(idx, e.path)) idx[e.path] = [];
-    idx[e.path].push(e);
-  }
-  return idx;
+  return _buildPathIndex(rep);
 }
 
 function _mdCell(v){
@@ -24701,6 +24787,7 @@ return {
   fromConversionReport: fromConversionReport,
   buildCardReport: buildCardReport,
   summarize: summarize,
+  pathVariants: pathVariants,
   findByPath: findByPath,
   getPathIndex: getPathIndex,
   exportReport: exportReport,
