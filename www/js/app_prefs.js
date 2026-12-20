@@ -537,6 +537,21 @@ function hlRestore(html){
 if(!SEARCH.active || !SEARCH.q.trim()) return html;
 return String(html).split("\u0001").join("<mark>").split("\u0002").join("</mark>");
 }
+/* 触发词高亮：下一条 AI 回复记录了「这句话命中了哪些世界书触发词」(loreKeys)，
+ * 在玩家原话里用另一对控制符做占位，md() 之后还原成 <mark class="lorehit">。
+ * 与搜索高亮(\u0001/\u0002)、ST 正则块(@@STREGn@@)互不干扰。 */
+function hlLoreRaw(text, keys){
+if(!keys || !keys.length || typeof text !== "string" || !text) return text;
+try{
+const alts = keys.map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean);
+if(!alts.length) return text;
+return text.replace(new RegExp("(" + alts.join("|") + ")", "gi"), m => "\u0003" + m + "\u0004");
+}catch(e){ return text; }
+}
+function hlLoreRestore(html){
+if(html.indexOf("\u0003") < 0) return html;
+return html.split("\u0003").join('<mark class="lorehit" title="命中了世界书触发词">').split("\u0004").join("</mark>");
+}
 /* 搜索跳转前确保命中消息展开（aibox P1）：展开态只记内存集合（按 mid），不写历史，
  * 否则搜索过的长消息会被持久化成永久展开（P2-1）。历史必须走 getHist（直读 localStorage
  * 会被 RP_STORE 影子盖住）；读失败绝不写（P0-3）。 */
@@ -734,6 +749,9 @@ let __chatRenderSig = null;
 let __chatBatchGen = 0;
 function chatRenderSig(k, h){
 const parts = [k, CHAT.mode||"", SEARCH.active ? (SEARCH.q||"") : "", (SEARCH.cur|0)];
+/* 「不再参考」段的折叠/展开态：标记是原地打的、展开态只记内存，不进签名的话原地切换不会重绘 */
+const exclOpen = (typeof EXCL_OPEN !== "undefined") ? [...EXCL_OPEN].sort().join(",") : "";
+parts.push("excl:" + exclOpen);
 for(let i=0;i<h.length;i++){
 const m = h[i] || {};
 /* 内容必须参与签名：只看 length 会让等长编辑/等长重生成被早退吞掉。用双哈希避免拼全文。 */
@@ -743,7 +761,7 @@ for(let j=0;j<c.length;j++){ const ch = c.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >
 parts.push(m.mid||m.id||i, c.length, h1.toString(36) + "." + h2.toString(36), m.rating||0,
 (m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
 (m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
-m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0);
+m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0, m.excluded?1:0);
 }
 return parts.join("|");
 }
@@ -887,7 +905,7 @@ updateSearchBar();
 let lastAI = -1;
 h.forEach((m, i)=>{
 if(m.role==="assistant" && String(m.content || "").indexOf("⚠️")!==0
-&& String(m.content || "").indexOf("【OOC")!==0 && String(m.content || "").indexOf("（已停止")!==0) lastAI = i;
+&& String(m.content || "").indexOf("【OOC")!==0 && String(m.content || "").indexOf("（已停止")!==0 && !m.excluded) lastAI = i;
 });
 /* v37: 命中集合每次渲染只建一次，避免每条消息 indexOf 线性查找 */
 const __hitSet = SEARCH.active ? new Set(SEARCH.hits) : null;
@@ -970,6 +988,24 @@ if(m.ghost){
     +   `<button onclick="event.stopPropagation();delMsgAsk(${jq(idx)})">删除</button>`
     + `</div>`
     + `</div>`;
+}
+/* 不再参考（级联屏蔽）段：整段折叠成一条提示条；段首带「查看 / 恢复参考」。
+ * 展开态只记内存（EXCL_OPEN，按段首 mid），消息照常渲染但变淡并带 excluded 类。 */
+let __pre = "";
+if(m.excluded){
+let head = idx;
+while(head > 0 && h[head-1] && h[head-1].excluded) head--;
+const headKey = String(h[head].mid || h[head].id || head);
+const isHead = head === idx;
+const open = (typeof EXCL_OPEN !== "undefined") && EXCL_OPEN.has(headKey);
+if(isHead){
+let n = 0; for(let j = head; j < h.length && h[j] && h[j].excluded; j++) n++;
+__pre = `<div class="exclbar" id="${open ? "excl-"+idx : "smsg-"+idx}" data-mid="${esc(headKey)}" role="note" onclick="event.stopPropagation()">`
++ `<span>已不再参考 ${n} 条消息 · 不发给 AI</span>`
++ `<button onclick="event.stopPropagation();exclToggle(${jq(idx)})">${open ? "收起" : "查看"}</button>`
++ `<button onclick="event.stopPropagation();unexclMsg(${jq(idx)})">恢复参考</button></div>`;
+}else __pre = "";
+if(!open) return __sep + __pre;
 }
 const mtype = m.mtype || (m.role==="user" ? "player" : "char");
 const who = m.role==="user"
@@ -1063,9 +1099,10 @@ const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:i
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;
-const _mdh0 = hlRestore(md(hlSearchRaw(__stText)));
-const _mdh = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0)
+const _mdh0 = hlRestore(md(hlLoreRaw(hlSearchRaw(__stText), ((m.role==="user" && h[idx+1] && h[idx+1].role==="assistant" && !h[idx+1].excluded) ? (h[idx+1].loreKeys||[]) : []))));
+const _mdh1 = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0)
   .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "");
+const _mdh = hlLoreRestore(_mdh1);
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML + studyEntryHTML;
@@ -1080,7 +1117,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + __pre + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}${m.excluded?" excluded":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 };

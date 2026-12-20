@@ -11,9 +11,12 @@ var RP_LOREBOOK = (function(){
 var SELECTIVE = {AND_ANY: 0, NOT_ALL: 1, NOT_ANY: 2, AND_ALL: 3};
 var SELECTIVE_NAMES = ["AND ANY", "AND ALL", "NOT ANY", "NOT ALL"];
 
-/* placement -> prompt 段锚定 (Janitor: personality/scenario/exampleDialogs 之后; before/after 可选) */
-var PLACEMENTS = ["default", "personality", "scenario", "exampleDialogs"];
+/* placement -> prompt 段锚定 (Janitor: personality/scenario/exampleDialogs 之后; before/after 可选)
+ * chat = 按条目级 injectionDepth 插进聊天记录 (ST position 4 语义; depth=0 紧贴最新一条之后) */
+var PLACEMENTS = ["default", "personality", "scenario", "exampleDialogs", "chat"];
 var PLACEMENT_ANCHOR = {personality: "core", scenario: "background", exampleDialogs: "examples"};
+var INJECT_ROLES = ["system", "user", "assistant"];   /* ST role 0/1/2 */
+var INJECT_DEPTH_MAX = 50;
 
 /* event3 结构化字段 (Talkie memory_profile_*, 任务第 3 项) 的渲染标签, 集中一处 */
 var EVENT_FIELD_LABELS = {
@@ -59,6 +62,12 @@ function normalize(e, index){
   var depth = (e.depth === undefined || e.depth === null || e.depth === "") ? null
             : Math.min(10, Math.max(1, Math.floor(num(e.depth, 0))));
   if(depth === 0 || !isFinite(depth)) depth = null;
+  /* chat 插入深度/身份 (仅 placement=chat 生效)。深度 0..50, 缺省 1 (最新一条之前); 身份缺省 system */
+  var iDepthRaw = (e.injectionDepth === undefined || e.injectionDepth === null || e.injectionDepth === "") ? 1 : Math.floor(num(e.injectionDepth, 1));
+  var iDepth = Math.min(INJECT_DEPTH_MAX, Math.max(0, iDepthRaw));
+  var iRole = (typeof e.injectionRole === "number")
+    ? (INJECT_ROLES[e.injectionRole] || "system")
+    : (INJECT_ROLES.indexOf(e.injectionRole) >= 0 ? e.injectionRole : "system");
   var _content = e.content != null ? e.content : e.rules;
   if(Array.isArray(_content)) _content = _content.join("\n"); /* 蒸馏世界书 rules 为数组 */
   return {
@@ -88,6 +97,8 @@ function normalize(e, index){
     placement: place,
     placementPosition: e.placementPosition === "before" ? "before" : "after",
     depth: depth,
+    injectionDepth: iDepth,
+    injectionRole: iRole,
     activationMode: e.activationMode || "standard",
     activationScript: str(e.activationScript),
     category: trimStr(e.category) || "other",
@@ -547,49 +558,65 @@ function build(entries, textOrMessages, budgetTokens, msgCount, estFn){
   var matched = res.matched;
   var diagMap = {};
   res.diags.forEach(function(d){ diagMap[d.id] = d; });
-  var lines = [], lineDiags = [], placed = {}, hits = [], placedHits = [];
+  var defItems = [], placedItems = [], chatItems = [];
   matched.forEach(function(e){
     var d = diagMap[e.id];
     var line = "- 《" + (e.name || "无标题") + "》：" + e.content;
-    var tok = estFn(line);
-    if(d) d.tokens = tok;
-    if(hits.length + placedHits.length >= LORE_MAX_HITS){
-      if(d && d.selected){ d.selected = false; d.reason = "hit-limit"; }
-      return;
-    }
-    var anchor = PLACEMENT_ANCHOR[e.placement];
-    if(anchor){
-      var cur = placed[anchor] || "";
-      placed[anchor] = e.placementPosition === "before"
-        ? line + (cur ? "\n" + cur : "")
-        : (cur ? cur + "\n" : "") + line;
-      placedHits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
+    var hit = {title: e.name || "无标题", probability: e.probability, priority: e.priority};
+    if(d) d.tokens = estFn(line);
+    if(e.placement === "chat"){
+      /* placement=chat (ST position 4): 不进世界书段, 由调用方按深度插进聊天记录 */
+      chatItems.push({e: e, line: line, d: d, hit: hit});
+    } else if(PLACEMENT_ANCHOR[e.placement]){
+      placedItems.push({e: e, line: line, d: d, hit: hit});
     } else {
-      lines.push(line); lineDiags.push(d);
+      defItems.push({e: e, line: line, d: d, hit: hit});
     }
-    hits.push({title: e.name || "无标题", probability: e.probability, priority: e.priority});
   });
   /* 无条目级 budget (Janitor 无此字段): 只按总预算裁剪默认段 */
-  var used = 0, keptLines = [], keptDiags = [], keptIdx = [];
-  for(var i = 0; i < lines.length; i++){
-    var t = estFn(lines[i]);
-    if(used + t > budgetTokens){
-      var bd = lineDiags[i];
-      if(bd){ bd.selected = false; bd.reason = "budget-exceeded"; bd.tokens = t; }
-      continue;
+  var used = 0, keptDef = [];
+  defItems.forEach(function(it){
+    var tok = estFn(it.line);
+    if(used + tok > budgetTokens){
+      if(it.d){ it.d.selected = false; it.d.reason = "budget-exceeded"; it.d.tokens = tok; }
+      it.kept = false;
+      return;
     }
-    used += t; keptLines.push(lines[i]); keptIdx.push(i);
-    if(lineDiags[i]) keptDiags.push(lineDiags[i]);
-  }
-  var keptHits = [];
-  var di = 0;
-  hitIndexLoop:
-  for(var hi = 0; hi < hits.length; hi++){
-    if(keptIdx[di] === hi){ keptHits.push(hits[hi]); di++; }
-  }
-  keptHits = keptHits.concat(placedHits);
-  /* 预算只影响默认段；placed 条目本来直插对应段，不受默认预算裁剪 */
-  return {text: keptLines.join("\n"), placed: placed, hits: keptHits, diagnostics: res.diags};
+    used += tok; it.kept = true; keptDef.push(it.line);
+  });
+  /* 8 条上限在预算裁剪之后才计数：被预算挤掉的条目不再占用名额。
+   * 名额按优先级顺序（matched 顺序）在默认段 / 锚定段 / chat 段之间分配，超出的一律标 hit-limit。 */
+  var ordered = [], di = 0, pi = 0, ci = 0;
+  matched.forEach(function(e){
+    if(e.placement === "chat") ordered.push(chatItems[ci++]);
+    else if(PLACEMENT_ANCHOR[e.placement]) ordered.push(placedItems[pi++]);
+    else ordered.push(defItems[di++]);
+  });
+  var nHit = 0;
+  ordered.forEach(function(it){
+    if(it.kept === false) return;               /* 已被预算挤掉 */
+    if(nHit < LORE_MAX_HITS){ nHit++; it.kept = true; return; }
+    it.kept = false;
+    if(it.d && it.d.selected){ it.d.selected = false; it.d.reason = "hit-limit"; }
+  });
+  /* 输出顺序沿用上游口径：默认段 → 锚定段 → chat 段 */
+  var keptHits = [], keptChat = [], placed = {};
+  defItems.forEach(function(it){ if(it.kept) keptHits.push(it.hit); });
+  placedItems.forEach(function(it){
+    if(!it.kept) return;
+    var e = it.e, anchor = PLACEMENT_ANCHOR[e.placement];
+    var cur = placed[anchor] || "";
+    placed[anchor] = e.placementPosition === "before"
+      ? it.line + (cur ? "\n" + cur : "")
+      : (cur ? cur + "\n" : "") + it.line;
+    keptHits.push(it.hit);
+  });
+  chatItems.forEach(function(it){
+    if(!it.kept) return;
+    keptChat.push({text: it.line, depth: it.e.injectionDepth, role: it.e.injectionRole, title: it.e.name || "无标题"});
+    keptHits.push(it.hit);
+  });
+  return {text: keptDef.join("\n"), placed: placed, hits: keptHits, chat: keptChat, diagnostics: res.diags};
 }
 
 /* ST 世界书 JSON -> 本机条目 (别名映射见规格 1.5 NLe; 缺字段走 Janitor 默认)。
@@ -611,7 +638,8 @@ function mapStPosition(p){
     if(p === 1) return {placement: "personality", placementPosition: "after"};
     if(p === 2) return {placement: "default", placementPosition: "before"};
     if(p === 3) return {placement: "default", placementPosition: "after"};
-    if(p === 4) return {placement: "default", placementPosition: "after"};
+    /* 4 = 按 depth 插进聊天记录 (ST 语义): 不再落到世界书段, 见 placement "chat" */
+    if(p === 4) return {placement: "chat", placementPosition: "after"};
   }
   return null;
 }
@@ -642,6 +670,11 @@ function importST(d){
     var grpRaw = firstVal(e.inclusionGroup, e.group, ext.group);
     var mw = firstVal(e.matchWholeWords, e.match_whole_word, e.matchWholeWord, ext.match_whole_words);
     var pos = mapStPosition(firstVal(e.position, ext.position));
+    var isChat = !!(pos && pos.placement === "chat");
+    /* ST: position=4 时 depth 是「插入深度」; 扫描窗口另有 scan_depth (缺省沿用全局)。
+     * 本机 depth 字段保留原值(扫描窗口), 插入深度记在 injectionDepth。 */
+    var stDepth = firstVal(e.depth, ext.depth);
+    var stRole = firstVal(e.role, ext.role);
     var prob = (ext.useProbability === false) ? 100 : firstVal(e.probability, ext.probability);
     var mergedExt = {};
     /* 安全审计 F-P1: 扩展来自导入卡(不可信), JSON 里的 __proto__ 自有键会在
@@ -676,7 +709,9 @@ function importST(d){
       keyMatchPriority: e.keyMatchPriority,
       placement: pos ? pos.placement : e.placement,
       placementPosition: pos ? pos.placementPosition : e.placementPosition,
-      depth: firstVal(e.depth, ext.depth),
+      depth: isChat ? firstVal(e.scan_depth, ext.scan_depth, e.scanDepth, stDepth) : stDepth,
+      injectionDepth: isChat ? (stDepth == null ? 1 : stDepth) : undefined,
+      injectionRole: (isChat && stRole != null) ? +stRole : undefined,
       category: e.category,
       extensions: mergedExt
     }, out.length));
@@ -710,6 +745,7 @@ function placementToStPosition(placement, placementPosition){
   if(placement === "personality") return placementPosition === "before" ? "before_char" : "after_char";
   if(placement === "scenario") return "after_scenario";
   if(placement === "exampleDialogs") return "after_example_dialogs";
+  if(placement === "chat") return 4;
   return placementPosition === "before" ? "before_an" : "after_an";
 }
 
@@ -741,7 +777,10 @@ function exportST(list){
       disable: e.enabled === false,
       probability: prob,
       useProbability: prob < 100,
-      depth: (e.depth == null ? null : +e.depth),
+      depth: (e.placement === "chat" ? e.injectionDepth : (e.depth == null ? null : +e.depth)),
+      /* chat 插入: ST position=4 时读 depth 为插入深度, role 0/1/2 = system/user/assistant */
+      role: (e.placement === "chat") ? Math.max(0, INJECT_ROLES.indexOf(e.injectionRole)) : undefined,
+      scan_depth: (e.placement === "chat" && e.depth != null) ? +e.depth : undefined,
       group: grp,
       groupOverride: !!e.prioritizeInclusion,
       groupWeight: (e.groupWeight == null ? 100 : +e.groupWeight),

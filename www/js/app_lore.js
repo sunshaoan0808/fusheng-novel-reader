@@ -163,7 +163,7 @@ const n = normLore(_isNew ? {} : _ll[i], (i==null ? _ll.length : i));
 const grpStr = (n.inclusionGroup||[]).join("、");
 const logicOpts = [[0,"AND ANY（任一次级命中即纳入）"],[1,"NOT ALL（次级全命中才排除）"],[2,"NOT ANY（任一次级命中即排除）"],[3,"AND ALL（次级全命中才纳入）"]]
 .map(o=>`<option value="${o[0]}"${n.selectiveLogic===o[0]?" selected":""}>${o[1]}</option>`).join("");
-const placeOpts = [["default","默认（世界书段）"],["personality","人设段"],["scenario","场景段"],["exampleDialogs","示例对话段"]]
+const placeOpts = [["default","默认（世界书段）"],["personality","人设段"],["scenario","场景段"],["exampleDialogs","示例对话段"],["chat","插进聊天记录（按深度）"]]
 .map(o=>`<option value="${o[0]}"${n.placement===o[0]?" selected":""}>${o[1]}</option>`).join("");
 titleEl.textContent = (_isNew?"新增":"编辑") + "世界书条目"; subEl.textContent = "";
 /* AI 帮填上下文：小说名 */

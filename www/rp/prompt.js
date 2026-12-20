@@ -557,7 +557,7 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
   worldbook = markKeyLore(worldbook);
   if(typeof RP_LOREBOOK !== "undefined"){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens);
-    return {text: res.text, placed: res.placed,
+    return {text: res.text, placed: res.placed, chat: res.chat || [],
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
       diagnostics: res.diagnostics || []};
   }
@@ -570,6 +570,32 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
 function lorePlacedText(loreRes, anchor){
   if(!loreRes || !loreRes.placed || !loreRes.placed[anchor]) return "";
   return "\n" + loreRes.placed[anchor];
+}
+
+/* placement=chat 的世界书条目插进聊天记录 (ST position=4 语义)。
+ * hEnd = 历史块末尾在 messages 里的下标; histLen = 历史条数 (深度上限, 保证不插到首条 system 之前);
+ * depth=0 紧贴最新一条之后。
+ * 同一深度的多条按 assistant -> user -> system 排, 相邻同身份合并成一条, 减少零碎消息。 */
+function loreChatInsert(messages, hEnd, loreRes, name, personaName, histLen){
+  if(!loreRes || !loreRes.chat || !loreRes.chat.length) return 0;
+  var byDepth = {};
+  loreRes.chat.forEach(function(c){
+    var d = Math.max(0, Math.min(histLen, +c.depth || 0));
+    var g = byDepth[d] || (byDepth[d] = {assistant: [], user: [], system: []});
+    var r = (c.role === "user" || c.role === "assistant") ? c.role : "system";
+    g[r].push(subMacros(String(c.text || ""), name, personaName));
+  });
+  var depths = Object.keys(byDepth).map(Number).sort(function(a, b){ return b - a; });  /* 深的先插, 浅的下标不受影响 */
+  var n = 0;
+  depths.forEach(function(d){
+    var g = byDepth[d];
+    ["assistant", "user", "system"].forEach(function(role){
+      if(!g[role].length) return;
+      messages.splice(hEnd - d + n, 0, {role: role, content: g[role].join("\n")});
+      n++;
+    });
+  });
+  return n;
 }
 
 function pickRelations(relations, name){
@@ -850,6 +876,18 @@ function buildMessages(card, ctx, budget){
   var loreHitTitles = loreRes.hits;
   var loreHitDetails = loreRes.hitDetails || null;
   var loreDiagnostics = loreRes.diagnostics || [];
+  /* 本轮命中的字面触发词（去重, 最多 12 个; 取自逐条诊断的 primaryHits, /re/ 形式不外露）:
+   * 气泡里给玩家的那句话做触发词高亮 */
+  var loreHitKeys = [];
+  try{
+    loreDiagnostics.forEach(function(d){
+      if(!d || !d.selected) return;
+      (d.primaryHits || []).forEach(function(k){
+        k = String(k || "").trim();
+        if(k && k.charAt(0) !== "/" && loreHitKeys.length < 12 && loreHitKeys.indexOf(k) < 0) loreHitKeys.push(k);
+      });
+    });
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   add("identity", "你是" + name + "，《" + (ctx.novel || "") + "》中的人物。");
   /* S-7 高权重场景: 160 字符内，identity 段之后置顶注入 */
@@ -1258,13 +1296,16 @@ function buildMessages(card, ctx, budget){
     /* 2026-12-12 N1: depth_prompt 此前只在经典分支插入, ST 预设聊天静默丢失。
      * 按 assemble 产出里历史块的实际末尾定位, 距末尾 depth 条处插入;
      * 无历史时落在铁律之前。 */
+    /* 历史块在 assemble 产出里的实际末尾; 无历史时落在铁律之前。 */
+    var _hEnd = messages.length;
+    if(hist.length){
+      var _lh = hist[hist.length - 1];
+      for(var hx = messages.length - 1; hx >= 0; hx--)
+        if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
+    }
+    /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+    loreChatInsert(messages, _hEnd, loreRes, name, ctx.personaName, hist.length);
     if(card.depthPrompt && card.depthPrompt.prompt){
-      var _hEnd = messages.length;
-      if(hist.length){
-        var _lh = hist[hist.length - 1];
-        for(var hx = messages.length - 1; hx >= 0; hx--)
-          if(messages[hx].role === _lh.role && messages[hx].content === _lh.content){ _hEnd = hx + 1; break; }
-      }
       var _sdd = Math.max(0, Math.min(hist.length, card.depthPrompt.depth || 0));
       var _dpt = subMacros(card.depthPrompt.prompt, name, ctx.personaName);
       messages.splice(_hEnd - _sdd, 0, {role: card.depthPrompt.role || "system",
@@ -1300,6 +1341,8 @@ function buildMessages(card, ctx, budget){
       tokens: hk.tokens, text: (src[hk.index] && src[hk.index].content) || "",
       included: true, messageIndex: 1 + hki});
   });
+  /* 世界书 placement=chat (ST position 4): 按深度插进聊天记录 */
+  loreChatInsert(messages, 1 + hKeep.length, loreRes, name, ctx.personaName, hKeep.length);
   post = postInstructions(name, ctx.pov, ctx.person);
   /* P0 卡兼容: 卡片 post_history_instructions 拼到 post-history 位置 (ST 语义: 历史之后、生成之前) */
   if(card.postHistoryInstructions) post += "\n" + String(card.postHistoryInstructions).trim();
@@ -1434,7 +1477,8 @@ function buildMessages(card, ctx, budget){
             histKept: hist.length, histDropped: hDropped, droppedSegs: dropped,
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
-            loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
+            loreHits: loreHitTitles, loreHitDetails: loreHitDetails,
+            loreKeys: loreHitKeys, preset: preset.name, concise: !!ctx.concise,
             stPreset: stName, stDropped: stDropped},
     preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
     lastAssembly: lastAssembly,

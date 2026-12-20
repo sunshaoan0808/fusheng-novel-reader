@@ -537,7 +537,8 @@ function parseFile(json, fallbackName){
       identifier: String(p.identifier || ""),
       enabled: p.enabled !== false,
       group: String(ext.entryGrouping || p.entryGrouping || ""),
-      injection_position: p.injection_position || "",
+      /* ST 导出常写数值: injection_position=1 表示插进聊天 (0=相对排列); 兼容成 "chat" */
+      injection_position: (p.injection_position === 1) ? "chat" : (p.injection_position || ""),
       injection_depth: (p.injection_depth == null ? null : +p.injection_depth),
       pos: idx
     });

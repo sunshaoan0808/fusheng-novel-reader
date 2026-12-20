@@ -50,6 +50,9 @@ var adapters = {
         stream: !!opts.stream,
       };
       if(re) body.reasoning_effort = re;
+      /* 前缀缓存路由键：仅调用方显式传入时附带（见 __pck），不认识该字段的网关
+       * 由 __postPck 在 400 时去掉重发一次。 */
+      if(opts.cacheKey) body.prompt_cache_key = opts.cacheKey;
       return {
         url: base + "/chat/completions",
         headers: Object.assign({"Content-Type": "application/json",
@@ -61,6 +64,32 @@ var adapters = {
 };
 
 function adapterFor(){ return adapters.openai; }
+
+/* 前缀缓存路由键（prompt_cache_key）：同一局连续聊天带同一个键，支持该字段的
+ * 服务商（OpenAI 等）会把请求优先路由到上次算过的缓存节点，前部一字未改的
+ * 设定+历史按缓存折扣价计、首字更快。键由 RP_NET.setCacheKeyResolver 注入
+ * （应用层按会话给），未注入则整个机制不生效、请求体与原先逐字节相同。
+ * 网关回 400（不认识该字段）时记下该 base，本次去掉字段重发一次，之后不再带。 */
+var __cacheKeyResolver = null, __pckOff = false;
+function __pck(){
+  try{
+    if(__pckOff || typeof __cacheKeyResolver !== "function") return "";
+    var k = __cacheKeyResolver();
+    return (typeof k === "string" && k) ? k.slice(0, 64) : "";
+  }catch(e){ return ""; }
+}
+async function __postPck(url, init){
+  var r = await __fetch(url, init);
+  if(r && r.status === 400 && init && typeof init.body === "string" && init.body.indexOf('"prompt_cache_key"') >= 0){
+    __pckOff = true;
+    try{
+      var body = JSON.parse(init.body);
+      delete body.prompt_cache_key;
+      r = await __fetch(url, Object.assign({}, init, {body: JSON.stringify(body)}));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
+  return r;
+}
 
 /* AI 诊断日志挂钩（2026-11-26；2026-11-27 修串话）：complete/stream/vision
  * 的包装层把每次调用的提示词+思考+答复交给 window.__aiLogHook（rp/ailog.js
@@ -217,10 +246,10 @@ async function continueOnce(cfg, messages, partial, temperature, extra){
   var q = adapterFor().buildRequest(
     {base: cfg.base, key: cfg.key, model: cfg.model}, ms,
     {temperature: temperature, stream: false, topP: ex.topP, maxTokens: ex.maxTokens || 1024,
-     reasoningEffort: re});
+     reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               signal: ts.signal});
   }catch(e){
@@ -249,10 +278,10 @@ async function completeInner(cfg, messages, temperature, modelOverride, extra, s
   var ts = __mkTimeout(cfg, ex);
   var re = __reEffort(ex, cfg);
   var q = adapterFor().buildRequest(c, messages, {temperature: temperature, stream: false,
-    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re});
+    topP: ex.topP, maxTokens: ex.maxTokens, reasoningEffort: re, cacheKey: ex.cacheKey || __pck()});
   var r;
   try{
-    r = await __fetch(q.url, {method: "POST", headers: q.headers,
+    r = await __postPck(q.url, {method: "POST", headers: q.headers,
                               body: JSON.stringify(q.body),
                               /* P1-2: 透传取消信号；无信号时 __mkTimeout 给默认截止 */
                               signal: ts.signal});
@@ -369,8 +398,8 @@ async function streamInner(cfg, messages, opts, onToken, sink){
    * 实测成功轮次仅 209~275 字。现透传 opts 的 topP/maxTokens。 */
   var q = adapterFor().buildRequest(cfg, messages,
     {temperature: opts.temperature, stream: true,
-     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re});
-  var r = await __fetch(q.url, {method: "POST", headers: q.headers,
+     topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: re, cacheKey: opts.cacheKey || __pck()});
+  var r = await __postPck(q.url, {method: "POST", headers: q.headers,
     body: JSON.stringify(q.body), signal: opts.signal});
   if(!r.ok) throw httpErr(r.status);
   var reader = r.body.getReader();
@@ -528,7 +557,9 @@ return {listModels: listModels, generateImage: generateImage, tts: tts, complete
         cleanLeak: __cleanLeak,
         cleanStArtifacts: __cleanStArtifacts,
         cleanOut: __cleanOut,
-        adapterFor: adapterFor};
+        adapterFor: adapterFor,
+        setCacheKeyResolver: function(fn){ __cacheKeyResolver = (typeof fn === "function") ? fn : null; },
+        cacheKeyOff: function(){ return __pckOff; }};
 })();
 
 /* 对话运行时 */
@@ -1056,6 +1087,8 @@ function mapHistory(h){
    * 内容特征过滤兼顾已存档的老记录。 */
   return (h || []).filter(function(m){
     if(!m || m.ghost) return false;
+    /* 「不再参考」: 玩家屏蔽的段落留在历史里可回看, 但不再发给模型 */
+    if(m.excluded) return false;
     if(m.role === "assistant"){
       var c = String(m.content || "").trim();
       if(c === "(空回复)" || c.indexOf("⚠️ 出错了") === 0) return false;
@@ -1084,6 +1117,13 @@ function mapHistory(h){
     }
     return {role: m.role, content: c};
   });
+}
+
+/* 「不再参考」的未屏蔽历史：给不经过 mapHistory 的引擎消费者（记忆提炼 / 导演 /
+ * 时序检索 / 画像检索）用。返回新数组, 绝不替换调用方手里的 h —— 调用方会把 h
+ * 整份存回历史, 替换的话被屏蔽的段落会从存档里消失。 */
+function liveHist(h){
+  return (h || []).filter(function(m){ return m && !m.excluded; });
 }
 
 /* 导演系统用：角色一句话简介（给导演做输入，不占多少 token） */
@@ -1668,7 +1708,7 @@ async function send(runId, name, text, opts){
                   ((card.fields || {}).speech_style || "")).trim();
   try{
     await softPrep(30000, "记忆分析", opts.signal, function(sig){
-      return RP_MEM.maybeAnalyze(runId, name, h, cfg,
+      return RP_MEM.maybeAnalyze(runId, name, liveHist(h), cfg,
         function(c, ms, t){ return chatWithSignal(c, ms, t, sig); }, cardHint);
     });
   }catch(e){
@@ -1699,14 +1739,14 @@ async function send(runId, name, text, opts){
   var dirText = "";
   try{
     if(typeof RP_DIRECTOR !== "undefined")
-      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: h, runId: runId,
+      dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsId, {cfg: cfg, history: liveHist(h), runId: runId,
         hint: wsHint, cardBrief: cardBriefOf(card),
         cardNarrative: (typeof RP_WORLDLINE !== "undefined" && RP_WORLDLINE.narrativeBrief) ? RP_WORLDLINE.narrativeBrief(card) : ""}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var temporal = null;
   try{
     temporal = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsId, card, run.novel, h, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsId, card, run.novel, liveHist(h), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apex = null;
@@ -1721,7 +1761,7 @@ async function send(runId, name, text, opts){
   var portEnrich = {text:"", hits:[], banned:[]};
   var favTier = null;
   try{ if(typeof RP_WIRING !== "undefined" && RP_WIRING.favorTier) favTier = RP_WIRING.favorTier(runId, name); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, h, undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(typeof RP_PORTRAIT!=="undefined") portEnrich = RP_PORTRAIT.enrich(card, text, liveHist(h), undefined, favTier && favTier.gates, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   try{ window.__lastPortrait = portEnrich; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var b = RP_PROMPT.buildMessages(stageCardFor(runId, name, card, stageAutoCtx(run, opts)), {
     novel: run.novel, runId: runId, name: name, chatMode: "single",
@@ -1977,7 +2017,11 @@ async function send(runId, name, text, opts){
     am.wire = {favorChanges: wireRes.favorChanges || [], notices: wireRes.notices || []};
   if(wireRes && wireRes.sceneCard) am.scene = wireRes.sceneCard;
   if(b.stats.memHits && b.stats.memHits.length) am.memHits = b.stats.memHits;
-  if(b.stats.loreHits && b.stats.loreHits.length) am.loreHits = b.stats.loreHits;
+  if(b.stats.loreHits && b.stats.loreHits.length){
+    am.loreHits = b.stats.loreHits;
+    /* 触发词高亮: 玩家原话里命中的世界书触发词 */
+    if(b.stats.loreKeys && b.stats.loreKeys.length) am.loreKeys = b.stats.loreKeys;
+  }
   h.push(am);
   /* 角色卡演变审计: 后台建议卡更新，从不自动改，失败不打断 */
   try{
@@ -2093,7 +2137,7 @@ async function regenerate(runId, name, opts){
   var temporalRe = null;
   try{
     temporalRe = await softPrep(20000, "时序检索", opts.signal, function(){
-      return temporalFor(wsIdRe, card, run.novel, h.slice(0, upto), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+      return temporalFor(wsIdRe, card, run.novel, liveHist(h.slice(0, upto)), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
     });
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   var apexRe = null;
@@ -2286,7 +2330,7 @@ async function sendGroup(runId, members, speakers, text, opts){
   }).slice(0, 10) : [];
   try{
     if(typeof RP_DIRECTOR !== "undefined" && typeof groupKey !== "undefined")
-      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h, runId: runId,
+      opts._dirText = await withSoftTimeout(RP_DIRECTOR.onUserMessage(groupKey(runId, members), {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }), runId: runId,
         hint: {novel: run.novel}, cardBrief: "群聊：" + members.join("、"),
         castNames: castSched.map(function(m){ return m.name; }),
         castList: castSched}), 30000, "导演");
@@ -2348,14 +2392,14 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
    * 延后到后续已确认的单人提交管线；取消/过期草稿不能触发这些副作用。
    * 重生同样跳过记忆整理/任务，避免一次重抽又改长期记忆。 */
   if(!opts.hostMode && !regenLast){
-    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h, cfg,
+    await RP_MEM.maybeAnalyze(groupMemRunId, speaker, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
     await RP_TASKS.maybeRun(groupMemRunId, speaker, h, cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, spHint);
   }
   var wsIdSpk = (typeof groupKey !== "undefined") ? groupKey(runId, members) : (runId + "|" + speaker);
   var regenHist = regenLast ? h.slice(0, regenUpto) : h;
-  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, regenHist, (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
+  var temporalSpk = opts.hostMode ? null : await temporalFor(wsIdSpk, activeCard, run.novel, (regenHist || []).filter(function(m){ return m && !m.excluded; }), (typeof effectiveChapterIdxOf === "function" && effectiveChapterIdxOf(run, opts) >= 0) ? keyEventsCutOf(run, opts) : null);
   var apexSpk = opts.hostMode ? null : await apexFor(groupMemRunId, speaker, activeCard, text, cfg,
     function(c, ms, t){ return RP_NET.complete(c, ms, t); });
   var arcTextSpk = arcTextFor(runId, speaker, activeCard, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1));
@@ -2728,13 +2772,13 @@ async function sendTraverse(travId, text, opts){
   var dirTextT = "";
   try{
     if(!regenLast && typeof RP_DIRECTOR !== "undefined")
-      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h,
+      dirTextT = await withSoftTimeout(RP_DIRECTOR.onUserMessage(wsIdT, {cfg: cfg, history: h.filter(function(m){ return m && !m.excluded; }),
         hint: wsHintT, cardBrief: "穿越：" + (trav.worldName || "") + "·" + (trav.anchorTitle || "")}), 30000, "导演");
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
   var cardHint = "穿越世界";
   if(!regenLast){
-    await RP_MEM.maybeAnalyze("trav", travId, h, cfg,
+    await RP_MEM.maybeAnalyze("trav", travId, h.filter(function(m){ return m && !m.excluded; }), cfg,
       function(c, ms, t){ return RP_NET.complete(c, ms, t); }, cardHint);
   }
 
@@ -3025,6 +3069,6 @@ async function regenerateTraverse(travId, opts){
 return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraverse, regenerateGroup: regenerateGroup,
         swipe: swipe, delCandidate: delCandidate, sendGroup: sendGroup,
         sendGroupHost: sendGroupHost, sendTraverse: sendTraverse, errText: errTextFor,
-        greeting: greeting, findCard: findCard, mapHistory: mapHistory, tagUserMsg: tagUserMsg,
+        greeting: greeting, findCard: findCard, mapHistory: mapHistory, liveHist: liveHist, tagUserMsg: tagUserMsg,
         synthRunFor: synthRunFor};
 })();

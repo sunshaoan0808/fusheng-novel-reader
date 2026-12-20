@@ -994,6 +994,15 @@ body.pinlocked #tabs{ display:none !important; }
 }
 mark{ background:var(--gold-a50); color:inherit; border-radius:var(--r-hair); padding:0 1px; }
 .msg.curhit{ background:var(--gold-a12); border-radius:var(--r-m); }
+/* 世界书触发词高亮（玩家原话里命中了哪条设定的触发词）；与搜索 mark 区分用虚线下划线 */
+mark.lorehit{ background:var(--gold-a12); border-bottom:1px dashed var(--gold, #c9a24b); color:inherit; padding:0 1px; }
+/* 不再参考（级联屏蔽）段：折叠条 + 展开后的淡化消息 */
+.exclbar{ display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px auto; max-width:86%; padding:7px 12px;
+  border:1px dashed var(--line); border-radius:var(--r-m); color:var(--ink-dim); font-size:calc(12px * var(--fs)); }
+.exclbar span{ flex:1 1 auto; min-width:120px; }
+.exclbar button{ border:1px solid var(--line); border-radius:var(--r-full); background:transparent; color:var(--ink);
+  padding:3px 10px; font-size:calc(12px * var(--fs)); cursor:pointer; }
+.msg.excluded{ opacity:.5; }
 
 /* ===== P1-1: TTS 语音气泡 ===== */
 .voicebub{

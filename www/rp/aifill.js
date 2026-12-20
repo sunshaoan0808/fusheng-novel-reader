@@ -49,7 +49,7 @@ try{
 if(typeof getHist!== "function") return "";
 var key = keyOverride || (typeof chatHistKey=== "function" ? chatHistKey() : "");
 if(!key) return "";
-var h = getHist(key) || [];
+var h = (getHist(key) || []).filter(function(m){ return m && !m.excluded; });   /* 不再参考的段落不当代笔上下文 */
 var tail = h.slice(-(n || 6));
 return tail.map(function(m){
 var who = m.role === "user"? "我": (m.name || "TA");

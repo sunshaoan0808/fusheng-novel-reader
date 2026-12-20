@@ -402,6 +402,7 @@ var RP_WIRING = (function () {
       if (typeof RP !== "undefined" && RP && typeof RP.findCard === "function") __card = RP.findCard(opts.runId || "", opts.name || "");
     } catch (_ec) {}
     var __varSchema = (__card && __card.tavernStructure && __card.tavernStructure.varSchema) || null;
+    var __varChanges = [];
     var __varScope = opts.varScope || "";
     try {
       if (!__varScope && typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.scopeFor === "function") {
@@ -411,16 +412,27 @@ var RP_WIRING = (function () {
     } catch (_es) {}
     try {
       if (typeof RP_VARS !== "undefined" && RP_VARS && typeof RP_VARS.applyReply === "function" && typeof rawText === "string") {
+        /* 变量结算条用：结算前先留一份快照，结算后逐路径做差 */
+        var __before = (typeof RP_VARS.diffVars === "function") ? RP_VARS.load(__varScope) : null;
         var __ar = RP_VARS.applyReply(rawText, { runId: opts.runId || "", name: opts.name || "", scope: __varScope, schema: __varSchema });
         if (__ar && __ar.scope) __varScope = __ar.scope;
         if (__ar && __ar.changed && typeof RP_VARS.routeNotice === "function") {
           var __wb = (__card && __card.worldbook) || null;
           if (__wb) __varNotice = RP_VARS.routeNotice(__ar.vars, __wb, __varScope, opts.runId || "", __varSchema);
         }
+        /* 变量结算条：逐路径前后值作为一条 notice 进气泡下方的结算条（kind=var） */
+        if (__ar && __ar.changed && __before && typeof RP_VARS.diffVars === "function")
+          __varChanges = RP_VARS.diffVars(__before, RP_VARS.load(__varScope), 12);
       }
     } catch (e) { console.warn("[fusheng]", e && e.message || e); }
     function __withVar(p) {
       if (__varNotice && p) { p.notices = (p.notices || []).concat([__varNotice]); }
+      if (__varChanges.length && p) {
+        p.varChanges = __varChanges.slice();
+        p.notices = (p.notices || []).concat(__varChanges.map(function (c) {
+          return { kind: "var", text: c.path + " " + c.from + " → " + c.to, path: c.path, from: c.from, to: c.to };
+        }));
+      }
       return p;
     }
     if (!isEnabled() || !orchestrator || typeof rawText !== "string" || !ZONE_HINT.test(rawText)) {

@@ -368,6 +368,10 @@ const chatHistKey = ()=> CHAT.mode==="group" ? groupKey(CHAT.runId, CHAT.members
 let STREAM_SPEAKER = null;
 let LAST_SYSTEM = "";
 let LAST_STATS = null;
+/* 前缀缓存路由键：同一局的连续请求带同一个 prompt_cache_key，让支持该字段的服务商
+ * 把请求导向上次算过的缓存节点（见 rp/chat.js __pck）。群聊各成员前缀不同，不带。
+ * 返回空串 = 本次不带字段。 */
+try{ RP_NET.setCacheKeyResolver(()=> CHAT.mode === "single" ? chatHistKey() : ""); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 function allChars(){
 const cards = (window.__DATA__ && window.__DATA__.rp_cards) || {};

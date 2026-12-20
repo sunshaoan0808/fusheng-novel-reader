@@ -870,8 +870,15 @@ function captureStateSnapshot(h){
     /* 分片④: 情绪/认知图/世界模拟/羁绊/生活痕迹一并入锚点快照 */
     try{ if(typeof currentWorldlineSnap === "function") wl = currentWorldlineSnap(); }
     catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    /* 变量仓（酒馆卡 <UpdateVariable> JSONPatch 落的 stat_data 等）：此前不入锚点，
+     * 回溯后变量留在「未来」。缺该字段的旧快照，回溯时不动变量仓（保留当前值）。 */
+    let vars = null;
+    try{
+      if(typeof RP_VARS !== "undefined" && RP_VARS)
+        vars = cloneState(RP_VARS.load(RP_VARS.scopeKey(CHAT.runId || "imported", CHAT.name || "")));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     let arr = stateJournalRead().filter(e => e && String(e.mid) !== String(mid));
-    arr.push({mid: String(mid), ts: Date.now(), mem: mem, wl: wl,
+    arr.push({mid: String(mid), ts: Date.now(), mem: mem, wl: wl, vars: vars,
       favor: (typeof favor === "number" ? favor : null), relations: rels});
     if(arr.length > 30) arr = arr.slice(-30);
     stateJournalWrite(arr);
@@ -912,6 +919,11 @@ function restoreStateForRewind(h, idx){
     }
     if(Array.isArray(snap.relations) && typeof AGENT_RELATIONS !== "undefined" && AGENT_RELATIONS.setDyn){
       try{ AGENT_RELATIONS.setDyn(CHAT.runId, CHAT.name, cloneState(snap.relations) || []); }
+      catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+    /* 变量仓回退：仅有 vars 字段的快照才处理；vars===null 表示锚点时变量仓为空 */
+    if(Object.prototype.hasOwnProperty.call(snap, "vars") && typeof RP_VARS !== "undefined" && RP_VARS){
+      try{ RP_VARS.save(RP_VARS.scopeKey(CHAT.runId || "imported", CHAT.name || ""), cloneState(snap.vars) || {}); }
       catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }
     stateJournalWrite(arr.slice(0, pos + 1));

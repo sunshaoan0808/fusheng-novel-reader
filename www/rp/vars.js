@@ -172,6 +172,10 @@
           applied++;
         } else if(kind === "test"){
           if(JSON.stringify(_parent(result, segs, false) && _parent(result, segs, false)[last]) !== JSON.stringify(op.value)) throw new Error("test-failed");
+        } else if(kind === "insert"){
+          if(!Array.isArray(par)) throw new Error("insert-non-array");
+          par.splice(last === "-" ? par.length : Number(last), 0, op.value);
+          applied++;
         } else {
           errors.push("unsupported:" + kind);
         }
@@ -543,6 +547,30 @@
     return doc;
   }
 
+  /* 两份变量仓的逐路径差异（结算前后做差, 供气泡结算条显示「预算 100 → 70」）。
+   * 只比叶子, 最多返回 max 条; 新增记 from:"—", 删除记 to:null。 */
+  function diffVars(a, b, max){
+    a = a || {}; b = b || {}; max = max || 12;
+    var out = [];
+    function walk(x, y, prefix){
+      if(out.length >= max) return;
+      var keys = {};
+      Object.keys(x || {}).forEach(function(k){ keys[k] = 1; });
+      Object.keys(y || {}).forEach(function(k){ keys[k] = 1; });
+      Object.keys(keys).forEach(function(k){
+        if(out.length >= max) return;
+        var p = prefix ? prefix + "." + k : k;
+        var vx = x ? x[k] : undefined, vy = y ? y[k] : undefined;
+        var ox = vx && typeof vx === "object" && !Array.isArray(vx), oy = vy && typeof vy === "object" && !Array.isArray(vy);
+        if(ox || oy){ walk(ox ? vx : null, oy ? vy : null, p); return; }
+        if(JSON.stringify(vx) === JSON.stringify(vy)) return;
+        out.push({path: p, from: vx === undefined ? "—" : vx, to: vy === undefined ? null : vy});
+      });
+    }
+    walk(a, b, "");
+    return out;
+  }
+
   function parseVarRules(worldbook){
     var out = [];
     try{
@@ -763,6 +791,7 @@
     getVar: getVar, evalExpr: evalExpr, renderEjs: renderEjs, renderWorldbook: renderWorldbook,
     flatVars: flatVars, parseVarRules: parseVarRules, stageOf: stageOf, inferRoute: inferRoute, analyze: analyze,
     routeNotice: routeNotice, bootstrapForRun: bootstrapForRun, mirrorFavor: mirrorFavor, plotRoute: plotRoute,
+    diffVars: diffVars,
     clampVars: clampVars, coerceEnums: coerceEnums
   };
 });
