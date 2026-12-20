@@ -45,6 +45,70 @@ function seed(){
  * plot.sections / characters 生成 stages/nodes。这里只保留轻量 run（给
  * buildWorldBible 的 worldbook 与书架/聊天入口）和 rp_cards（给在场人物简报）。 */
 var _dirCache = {};
+/* ── 防剧透（《网调》专属）────────────────────────────────────────────
+ * 原作第1章对读者直接揭示「沈清鸢=冰蝶」；但本作卖点是网上秘密聊。
+ * 第1~4章（stage 0~4）不让 prompt 里出现确认身份的事实：世界书/角色卡
+ * 里的确认句全局遮罩，早期章节梗概与节点改写；第5章《搜查》起才让沈渊
+ * 确认；开场白预生成文本本身不含身份，保持。 */
+var _SPOILER_PKG = "pkg_mxvli5hy_nbdh";
+var _SPOILER_REVEAL_STAGE = 5;
+function _isSpoilerPkg(id){ return String(id || "") === _SPOILER_PKG; }
+function _maskIdentity(t){
+  var s = String(t == null ? "" : t);
+  if(!s || s.indexOf("冰蝶") < 0 && s.indexOf("沈清鸢") < 0) return s;
+  var reps = [
+    [/沈清鸢[（(][^）)]*冰蝶[^）)]*[）)]/g, "沈清鸢"],
+    [/冰蝶[（(][^）)]*沈清鸢[^）)]*[）)]/g, "冰蝶"],
+    [/沈渊确认沈清鸢[就是是=＝]*冰蝶/g, "沈渊怀疑沈清鸢与冰蝶有关联"],
+    [/确认沈清鸢[就是是=＝]*冰蝶/g, "怀疑沈清鸢与冰蝶有关联"],
+    [/沈清鸢[就是是=＝]*冰蝶/g, "沈清鸢与冰蝶的关联尚未确认"],
+    [/冰蝶[就是是=＝]*沈清鸢/g, "冰蝶与沈清鸢的关联尚未确认"],
+    [/沈清鸢在网络聊天中的身份是冰蝶/g, "冰蝶是一个网络身份"],
+    [/冰蝶是沈清鸢在加密聊天软件中的身份/g, "冰蝶是加密聊天软件里的网络身份"],
+    [/沈清鸢每晚以冰蝶的身份/g, "沈清鸢每晚以另一个网络身份"],
+    [/沈清鸢以冰蝶身份/g, "沈清鸢以网络身份"],
+    [/沈清鸢[：:]母亲[\/／]冰蝶双重身份/g, "沈清鸢：母亲"],
+    [/沈清鸢[：:]母亲[\/／]冰蝶/g, "沈清鸢：母亲"],
+    [/网上调教冰蝶时不知是沈清鸢，后确认/g, "网上调教冰蝶时并未把她和现实中的谁联系起来，后逐渐起疑"],
+    [/沈清鸢从冰蝶的账号/g, "她从网络账号"],
+    [/沈清鸢用冰蝶的账号/g, "她用网络账号"],
+    [/沈清鸢手机里用来以“冰蝶”身份/g, "手机里用来以“冰蝶”身份"],
+    [/沈清鸢跪床视频/g, "冰蝶发来的视频"],
+    [/画面里沈清鸢/g, "画面里一名女子"],
+    [/沈清鸢\s*[\/／]\s*冰蝶/g, "沈清鸢"],
+    [/冰蝶\s*[\/／]\s*沈清鸢/g, "冰蝶"]
+  ];
+  for(var i=0;i<reps.length;i++) s = s.replace(reps[i][0], reps[i][1]);
+  return s;
+}
+function _maskEarlyStage(t, i){
+  var s = String(t == null ? "" : t);
+  if(i >= _SPOILER_REVEAL_STAGE) return s;
+  s = _maskIdentity(s);
+  if(i === 0){
+    /* 第1章：把原著对读者的两段身份揭示改成沈渊视角，去掉“她也是冰蝶”的明示 */
+    s = s.replace(/，确认自己网名“冰蝶”/g, "");
+    s = s.replace(/，网络里只是冰蝶/g, "");
+    s = s.replace(/文本揭示她的身份：/g, "她的现实身份：");
+    s = s.replace(/白天沈清鸢赴华耀集团总部处理会议与文件；下午六点，她在加密软件中收到“暗夜君王”的消息，回复“是”。/g,
+      "白天沈清鸢赴华耀集团总部处理会议与文件；下午六点，一个加密软件账号收到“暗夜君王”的消息，回复“是”。");
+    s = s.replace(/同一时刻，沈清鸢瘫坐地板，手机亮着聊天界面，自述白天是冰山美人、夜晚却需要这个出口。/g,
+      "沈渊关掉聊天窗口，房间重新安静下来，只剩屏幕的余光。");
+    s = s.replace(/她进浴室后思考主人执念的“女人”形象，隐约觉得熟悉却不愿细想，随后准备次日重要会议并关机睡觉。/g,
+      "他进浴室冲了把脸，想起白天和母亲的争执，随后准备次日上学并关灯睡觉。");
+  }
+  return s;
+}
+function _maskDeep(o){
+  if(typeof o === "string") return _maskIdentity(o);
+  if(Array.isArray(o)) return o.map(_maskDeep);
+  if(o && typeof o === "object"){
+    var r = {};
+    for(var k in o) if(Object.prototype.hasOwnProperty.call(o,k)) r[k] = _maskDeep(o[k]);
+    return r;
+  }
+  return o;
+}
 function _director(pkg){
   if(!pkg || !pkg.id) return null;
   var pkgId = pkg.id;
@@ -75,7 +139,8 @@ function _director(pkg){
   try{ preOps = (window.__FS_BUILTIN_DISTILL_OPENINGS__ && window.__FS_BUILTIN_DISTILL_OPENINGS__[pkgId]) || []; }catch(e){}
   secs.forEach(function(s, i){
     var title = String((s && s.title) || ("第 " + (i + 1) + " 幕")).slice(0, 60);
-    var summary = String((s && (s.summary || s.description)) || "").slice(0, 1200);
+    var summaryRaw = String((s && (s.summary || s.description)) || "").slice(0, 1200);
+    var summary = _isSpoilerPkg(pkgId) ? _maskEarlyStage(summaryRaw, i) : summaryRaw;
     /* 一章拆成多个后台节拍，避免一轮完成整章直接跳下一章。 */
     var parts = (summary.match(/[^。！？!?]+[。！？!?]*/g) || []).map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     if(parts.length < 3) parts = parts.concat(["场景继续推进，细节逐渐展开。", "新的选择与变数出现。"]);
@@ -129,10 +194,14 @@ function _buildBook(pkg){
     try{ card = DISTILL_PACKAGE.getCharacterCard(pkgId, name) || null; }catch(e){}
     var dd = (card && card._distill) || {};
     var op = (openings && openings[name]) || [];
+    if(_isSpoilerPkg(pkgId)){
+      dd = _maskDeep(dd);
+      op = _maskDeep(op);
+    }
     return {
       name: name, fields: dd,
-      description: (card && card.description) || "",
-      personality: (card && card.personality) || "",
+      description: _isSpoilerPkg(pkgId) ? _maskIdentity((card && card.description) || "") : ((card && card.description) || ""),
+      personality: _isSpoilerPkg(pkgId) ? _maskIdentity((card && card.personality) || "") : ((card && card.personality) || ""),
       greeting: (op[0] && op[0].text) || (card && card.first_mes) || "",
       altGreetings: op.slice(1).map(function(o){ return o && o.text; }).filter(Boolean)
     };
@@ -144,6 +213,7 @@ function _buildBook(pkg){
     var title = String(it.name || it.title || ("世界条目 " + (i + 1))).slice(0, 80);
     var content = [it.desc || it.content || "", it.rules ? ("规则：" + it.rules) : ""]
       .filter(Boolean).join("\n").trim();
+    if(_isSpoilerPkg(pkgId)){ title = _maskIdentity(title); content = _maskIdentity(content); }
     if(!content) return;
     lore.push({ title: title, content: content, constant: false, enabled: true, order: i, key: it.aliases || [] });
   });
@@ -154,7 +224,7 @@ function _buildBook(pkg){
     run_id: runId, novel: disp, characters: names,
     n_chunks: 0, n_profiles: chars.length, has_plot: true, has_worldcard: false,
     bg: bg,
-    sections: d.sections.map(function(s){ return { title: s && s.title || "", summary: s && s.summary || "" }; }),
+    sections: d.sections.map(function(s, i){ return { title: s && s.title || "", summary: _isSpoilerPkg(pkgId) ? _maskEarlyStage((s && s.summary) || "", i) : ((s && s.summary) || "") }; }),
     worldbook: lore
   };
   D.runs = D.runs || {};

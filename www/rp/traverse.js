@@ -1472,9 +1472,35 @@ function plotPerspectiveRule(){
     "不得跳场写旅人不在场的原著角色内心、幕后事件或全知信息。" +
     "关键事件若旅人不在场：正文不得硬切视角去演；后果交由「命运扰动 · 幕间小剧场」另呈，旅人不能凭空知道幕间内容。";
 }
+/* 《网调》防剧透知识边界：第1~4章只给线索和怀疑，第5章《搜查》才由沈渊确认；
+ * 沈清鸢到第28章《赴约》开门才认出主人是沈渊，第29章才在明面上试探。 */
+function plotSpoilerRule(trav){
+  try{
+    if(!trav || !trav.plotrunId || String(trav.worldId || "") !== "distill_pkg_mxvli5hy_nbdh") return "";
+    if(typeof RP_PLOTRUN === "undefined" || !RP_PLOTRUN || typeof RP_PLOTRUN.listStages !== "function") return "";
+    var st = RP_PLOTRUN.load(trav.plotrunId);
+    if(!st) return "";
+    var stages = RP_PLOTRUN.listStages(trav.worldId) || [];
+    var idx = -1, title = "";
+    for(var i=0;i<stages.length;i++){ if(stages[i] && stages[i].id === st.stageId){ idx = i; title = String(stages[i].title || ""); break; } }
+    if(idx < 0) return "";
+    if(idx < 5){
+      return "【剧透边界·重要】本幕处于第1~4章：一个网络身份与现实中某个人是否同一人尚未被确认，沈渊只有线索、怀疑与试探；任何角色（包括旁白、选项和内心描写）都不得把网络身份与现实人物直接划等号，不得让该网络身份以现实身份行动或自称，也不得提前使用后续才确认的信息。玩家若追问，只能给不确定的线索。";
+    }
+    if(/第28章/.test(title)){
+      return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶；沈清鸢在本章开门见到伪装的沈渊时已经认出“主人”就是他，但不会立刻拆穿，会先配合试探。不要让其他角色替玩家说破。";
+    }
+    if(/第29章/.test(title)){
+      return "【人物知识边界】沈清鸢已认出主人是沈渊，会用“小渊”试探；沈渊仍不确定她知道了多少。按当前节点演，不要替玩家或旁白直接解释她何时知道。";
+    }
+    return "【人物知识边界】沈渊已确认沈清鸢就是冰蝶（第5章起）；但沈清鸢不知道“主人”就是沈渊，直到第28章《赴约》开门才认出。在此之前，禁止让沈清鸢说出、暗示或表现出她知道主人是沈渊，也禁止让她叫“小渊”指代主人。";
+  }catch(e){ return ""; }
+}
 function branchPromptFor(trav){
-  if(!trav || trav.mode !== "plotline" || !trav.plotrunId) return "";
-  var perspective = plotPerspectiveRule();
+  if(!trav || trav.mode !== "plotline" || !trav.plotrunId){
+    return (trav && trav.plotrunId) ? plotSpoilerRule(trav) : "";
+  }
+  var perspective = plotPerspectiveRule() + plotSpoilerRule(trav);
   if(typeof RP_PLOTBRANCH === "undefined" || !RP_PLOTBRANCH) return perspective;
   var st = syncPlotBranch(trav);
   if(!st || !st.branch) return perspective;

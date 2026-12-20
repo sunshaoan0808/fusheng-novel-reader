@@ -39,6 +39,19 @@
 (function(){
   if(typeof localStorage === "undefined") return;
   try{
+    var __safeChat = [{"mid":"m_seed_smart_0","role":"assistant","content":"沈清鸢把方案书推回桌对面，指甲在封皮上敲了敲，发出清脆的响声。“融资方案不是慈善捐款，”她冷着脸，声线没有一丝起伏，“重做。下周三之前，我要看到一份能说服董事会的版本。”","ts":1766238000000},{"mid":"m_seed_smart_1","role":"user","content":"开始第一轮。请按原著第1章开篇推进：从沈清鸢在办公室开完会回到家写起，夜里加密软件收到一条新消息；严格保持人物口吻与原著设定。","ts":1766238000001},{"mid":"m_seed_smart_2","role":"assistant","content":"公寓的门在身后合上，锁舌归位的声响在安静的玄关里显得格外清晰。沈清鸢把公文包放在玄关柜上，没有像往常那样整理鞋柜，径直走进客厅。窗帘没拉严，夕阳的余晖斜切进来，落在地毯边缘。\n\n她在沙发上坐下，解开西装外套最上面的扣子，揉了揉眉心。董事会那边的数字还在脑子里转，直到走进电梯才算放下。厨房空荡荡的，没有饭菜的味道——沈渊今天说要留校参加社团活动，很晚才回。\n\n冲过澡后，她坐到卧室梳妆台前，拿起那部专门用来处理私事的手机，点开加密软件。对话框里只有一条未读消息，来自一个没有备注的账号：\n\n“今晚有空吗？”\n\n她盯着那行字看了几秒，指尖悬在屏幕上，没有立刻回复。\n\n<small>\n请选择你的下一步行动\n1️⃣ 回复“在”，看对方接下来要说什么\n2️⃣ 先不回复，把手机扣在桌上等她再发\n3️⃣ 问对方今天为什么突然联系\n4️⃣ 关掉软件，今晚不理\n</small>","ts":1766238000002}];
+    /* 旧版种子聊天（沈清鸢直接向“主人”自称冰蝶，剧透）若是原封不动的 3 条，升级时替换成防剧透版；
+     * 已继续聊过的历史不动，避免误伤用户记录。 */
+    try{
+      var __hk = "nd_chat_distill_pkg_mxvli5hy_nbdh_沈清鸢";
+      var __ex = JSON.parse(localStorage.getItem(__hk) || "null");
+      if(!localStorage.getItem("nd_seed_spoiler_v1") && Array.isArray(__ex) && __ex.length === 3 &&
+         __ex[0] && __ex[0].mid === "m_seed_smart_0" && __ex[2] && __ex[2].mid === "m_seed_smart_2" &&
+         /冰蝶|主人/.test(String(__ex[2].content || ""))){
+        localStorage.setItem(__hk, JSON.stringify(__safeChat));
+      }
+      localStorage.setItem("nd_seed_spoiler_v1", "1");
+    }catch(_e){}
     if(localStorage.getItem("nd_seed_smart_v1") === "1") return;
     var arr = [];
     try{ arr = JSON.parse(localStorage.getItem("nd_stpresets") || "[]") || []; }catch(e){ arr = []; }
@@ -55,7 +68,7 @@
     var existing = null;
     try{ existing = JSON.parse(localStorage.getItem(hk) || "null"); }catch(e){ existing = null; }
     if(!Array.isArray(existing) || !existing.length){
-      localStorage.setItem(hk, JSON.stringify([{"mid":"m_seed_smart_0","role":"assistant","content":"沈清鸢把方案书推回桌对面，指甲在封皮上敲了敲，发出清脆的响声。“融资方案不是慈善捐款，”她冷着脸，声线没有一丝起伏，“重做。下周三之前，我要看到一份能说服董事会的版本。”","ts":1766238000000},{"mid":"m_seed_smart_1","role":"user","content":"开始第一轮。请按原著的第1章开篇推进：以沈清鸢在办公室开完会后回到家里、夜晚与主人线上联系为起点，写出开场场景；严格保持人物口吻与原著设定。","ts":1766238000001},{"mid":"m_seed_smart_2","role":"assistant","content":"<scene_notes>\n**Now**：沈清鸢刚结束一场公司会议，驳回了下属的融资方案，要求重做；随后返回东城区公寓。\n**Character**：白天的冷硬决策惯性未退；但入夜独处后，\"冰蝶\"身份的服从欲望开始浮现，这是她长期压抑后的隐秘出口。\n**Dynamic**：尚未建立——这是故事开篇，\"主人\"与\"冰蝶\"之间的线上主奴关系即将首次在本轮呈现。\n\n\n\n公寓的门在身后合上，锁舌归位的声响在安静的玄关里显得格外清晰。沈清鸢把公文包放在玄关柜上，没有像往常那样顺手整理鞋柜，径直走进客厅。窗帘没拉严，一道夕阳的余晕正往橘红转，透过落地窗斜切进来，落在地毯边缘。\n\n她在沙发上坐下，先解开西装外套最上面的扣子，又抬手揉了揉眉心。董事会那边的数字还在脑子里转——重做、下周三、说服——几句话反复咀嚼了一路，直到走进电梯才算放下。\n\n厨房那边空荡荡的，没有饭菜的味道。她这才想起沈渊今天说要留校参加社团活动，很晚才回。公寓里只有她一个人，秋夜的凉意顺着没关严的窗缝一点点渗进来。\n\n沈清鸢起身去浴室冲了个澡，换上家居服出来，头发用毛巾松松地裹着。她坐到卧室的梳妆台前，拿出那部专门用来做\"这件事\"的手机，指腹在屏幕上划开加密软件的图标。\n\n对话框里是空的，没有新消息。她盯着那片空白看了两秒，自己先打字过去：\n\n\"主人，我回来了。\"\n\n发送之后，她把手机放在腿上，另一只手拿起梳子梳理还半湿的头发。等待的几秒钟里，她的呼吸比白天任何一次开会都要不稳。\n\n<small>\n请选择你的下一步行动\n1️⃣ 立刻回复她，给出今晚的第一个指令\n2️⃣ 先晾着她，过一会儿再回，看她会不会追问\n3️⃣ 问她今天公司发生了什么事，不谈\"那件事\"\n4️⃣ 直接下线，今晚不理她\ntips: \"母狗也要排队，急什么。\"\n</small>\n\n> [quick] 超过 Quick 单帧 64KB 上限：系统提示词末尾裁掉约 1.3KB","ts":1766238000002}]));
+      localStorage.setItem(hk, JSON.stringify(__safeChat));
     }
     localStorage.setItem("nd_seed_smart_v1", "1");
   }catch(e){}
