@@ -124,11 +124,21 @@ const runEsc = OF.runScript(flow, "demo.escape", { session: sess1 });
 t("E 越界写入被 vars/replay 适配层拒绝（OUT_OF_BOUNDS）", runEsc.ok === false &&
   runEsc.error && runEsc.error.code === "OUT_OF_BOUNDS", J(runEsc));
 t("E 越权探针：沙盒内无 window/DOM/Key/localStorage", (() => {
-  const probe = OF.runScript(flow, "demo.lamp", { session: sess1, source: `
+  /* 用独立会话：sess1 里的 demo.escape 已因越界写入触发熔断，复用它所有后续 run
+   * 都会直接 CIRCUIT_OPEN，探针根本进不了沙箱。 */
+  const probeSess = OF.createScriptSession(flow, { grants: { "demo.lamp": ["card.read", "vars.read", "vars.write", "ui.toast"] }, runId: "imported" });
+  const probe = OF.runScript(flow, "demo.lamp", { session: probeSess, source: `
+    function attempt(fn){ try { return { ok: true, v: typeof fn() }; }
+      catch(e){ return { ok: false, code: String(e && (e.code || e.name) || "ERR") }; } }
     return {win: typeof window, doc: typeof document, ls: typeof localStorage,
-            key: typeof LLM_API_KEY, host: typeof fusheng.vars.read.constructor("return typeof window")()};` });
+            key: typeof LLM_API_KEY,
+            host: attempt(function(){ return fusheng.vars.read.constructor("return typeof window")(); })};` });
+  /* 宿主逃逸：constructor 必须被拦（抛错）或至少拿不到宿主 window；
+   * 两者任一都算隔离成立，拿不到“真的 window”才是关键。 */
+  const hostBlocked = probe.ok === true && probe.value.host &&
+    (probe.value.host.ok === false || probe.value.host.v === "undefined");
   return probe.ok === true && probe.value.win === "undefined" && probe.value.doc === "undefined" &&
-    probe.value.ls === "undefined" && probe.value.key === "undefined" && probe.value.host === "boolean";
+    probe.value.ls === "undefined" && probe.value.key === "undefined" && hostBlocked;
 })(), J(OF.runScript(flow, "demo.lamp", { session: sess1 })));
 
 /* ---------- F vars/replay：初值、变更事件、重放一致性 ---------- */
@@ -136,7 +146,10 @@ t("F 初值映射：InitVar → 规范化 vars（个位数强转 + 点路径展�
   flow.vars.initial.角色状态 && flow.vars.initial.角色状态.母亲 &&
   flow.vars.initial.角色状态.母亲.亲密度 === 30 && flow.vars.initial.角色状态.关系 === "陌生", J(flow.vars && flow.vars.initial));
 t("F 初值已播种到卡作用域（首写之前可读回）", (() => {
-  const doc = V.load(V.scopeKey("imported", flow.card.name)) || {};
+  /* 用一张全新 run 的链路快照验证播种：前面的脚本运行已经合法改写过同一个 scope
+   * （亲密度 30→42），拿它去测“首写之前”只能测到 42。 */
+  const fresh = OF.importCard(FIX, { runId: "seed-check" });
+  const doc = V.load(V.scopeKey("seed-check", fresh.card.name)) || {};
   return doc.角色状态 && doc.角色状态.母亲 && doc.角色状态.母亲.亲密度 === 30;
 })());
 t("F 边界/枚举 schema 来自卡内 tavern_helper", !!(flow.vars && flow.vars.schema &&
