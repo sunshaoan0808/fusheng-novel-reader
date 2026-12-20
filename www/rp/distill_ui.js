@@ -1082,6 +1082,11 @@ function renderConfig(){
       <a href="javascript:void(0)" onclick="DISTILL_UI.qaMode(true)" style="font-size:calc(12px * var(--fs));margin-left:8px">💬 换问答式</a></div>
     ${llmBlock}
     <div class="field">
+      <label>兜底模型（可空）</label>
+      <input id="d_fallback" placeholder="主模型名不存在时自动切换，如 deepseek-v4.1-flash-free" value="${esc(llmCfg.fallbackModel || "")}">
+      <div class="hint">模型名与端点不匹配（model_not_found）时，本轮自动切到该模型一次并提示；未填或兜底也不可用时立即报错中止，不再逐块跳过。</div>
+    </div>
+    <div class="field">
       <label>蒸馏深度</label>
       <select id="d_depth" style="width:100%;padding:8px">
         <option value="quick">快速 (画像+关系)</option>
@@ -1165,6 +1170,13 @@ function saveLlmChoice(){
   if(depthSel) S.depth = depthSel.value;
   var effSel = document.getElementById("d_effort");
   if(effSel){ try{ localStorage.setItem("nd_distill_effort", effSel.value || ""); }catch(e){} }
+  var fbEl = document.getElementById("d_fallback");
+  if(fbEl){
+    try{
+      if(DISTILL_LLM.setFallbackModel) DISTILL_LLM.setFallbackModel(fbEl.value);
+      else { var dObj = JSON.parse(localStorage.getItem("nd_distill_llm") || "{}"); dObj.fallbackModel = fbEl.value.trim(); localStorage.setItem("nd_distill_llm", JSON.stringify(dObj)); }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }
   return true;
 }
 
@@ -1607,6 +1619,7 @@ async function onStartDistill(){
   S.viewPkgId = run.pkgId;
   S.step = 4; render();
   if(Object.keys(RUNS).length === 1 && window.DISTILL_LLM && DISTILL_LLM.resetStats) DISTILL_LLM.resetStats();
+  else if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
 
   // 暂停检查: 在每个 await 前调用，暂停时阻塞；中止时不阻塞
   async function waitIfPaused(){
@@ -1696,6 +1709,7 @@ async function onStartDistill(){
     run.lastProg = {text: msg + (stat ? "  [" + stat + "]" : "") + (tl ? "  · " + tl : ""), pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
 
   var ckptKey = "nd_distill_ckpt_" + ckptFingerprint(S.fileName, chars, depth);
   // 记下「包 -> 断点键」，删除剧本包时才能把对应断点一起清掉
@@ -2399,6 +2413,8 @@ async function startRedo(){
     run.lastProg = {text: msg, pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
   function endRun(){ delete RUNS[run.pkgId]; syncRunning(); }
   try{
     var profiles = await DISTILL_CORE.distillNovel(S.chunks, [R.name], {
@@ -2532,6 +2548,8 @@ async function startUpgrade(pkgId, name){
     run.lastProg = {text: msg, pct: pct || 0};
     paintProg(run);
   }
+  if(window.DISTILL_LLM && DISTILL_LLM.resetRun) DISTILL_LLM.resetRun();
+  if(window.DISTILL_LLM && DISTILL_LLM.setNoticeHook) DISTILL_LLM.setNoticeHook(function(m){ prog("[模型] " + m, run.lastProg ? run.lastProg.pct : 0); });
   function endRun(){ delete RUNS[pkgId]; syncRunning(); }
   try{
     var profiles = await DISTILL_CORE.distillNovel(S.chunks, [name], {
