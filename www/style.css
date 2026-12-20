@@ -3558,3 +3558,7 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
 /* 沉浸态去上下遮罩带：顶栏/底栏已完全移出，bgshade 不再为它们托底，
  * 否则屏幕上/下各留一条半透明暗带压在正文上（2026-12-20 用户实报）。 */
 body.chatmode.immersive .chatbg .bgshade{ background:none !important; }
+
+/* 沉浸态彻底隐藏浮生小助手：不再靠 .away + opacity 在滚动中来回切（会闪），
+ * 进入沉浸直接 display:none；退出沉浸后由 chatmode :not(.immersive) 的让位规则接管。 */
+body.chatmode.immersive #asst_fab{ display:none !important; }
