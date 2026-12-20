@@ -3562,3 +3562,6 @@ body.chatmode.immersive .chatbg .bgshade{ background:none !important; }
 /* 沉浸态彻底隐藏浮生小助手：不再靠 .away + opacity 在滚动中来回切（会闪），
  * 进入沉浸直接 display:none；退出沉浸后由 chatmode :not(.immersive) 的让位规则接管。 */
 body.chatmode.immersive #asst_fab{ display:none !important; }
+
+/* 沉浸态：全幅壁纸压暗/米白罩也退出，屏幕上下不再留任何半透明层。 */
+body.chatmode.immersive .chatbg::before{ display:none !important; }

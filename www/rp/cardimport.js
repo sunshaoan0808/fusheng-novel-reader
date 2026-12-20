@@ -583,6 +583,15 @@ function ensureCompat(card){
     card.regexScripts = sanitizeCardRegexScripts(ext3 ? ext3.regex_scripts : null);
   }
   if(card.tavernStructure == null) card.tavernStructure = extractTavernStructure(card.worldbook);
+  /* 旧卡兼容: 早期入库未保留 alternate_greetings（只存了 raw），导致开场选择器只剩【主页】/0 个开场。
+   * 读时从 raw 回填，不写回存储。 */
+  if(!Array.isArray(card.altGreetings) || !card.altGreetings.length){
+    var raw4 = (card.raw && typeof card.raw === "object") ? card.raw : {};
+    var rawAlt = Array.isArray(raw4.alternate_greetings) ? raw4.alternate_greetings
+      : (raw4.data && Array.isArray(raw4.data.alternate_greetings) ? raw4.data.alternate_greetings : []);
+    var fixedAlt = rawAlt.map(function(g){ return String(g == null ? "" : g).trim(); }).filter(Boolean).slice(0, 8);
+    if(fixedAlt.length) card.altGreetings = fixedAlt;
+  }
   return card;
 }
 function add(card){
