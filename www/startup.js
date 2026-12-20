@@ -2819,6 +2819,7 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 
 /* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
 function memoryRowsFor(memRes, ctx, estFn){
+  if(memRes && Array.isArray(memRes.memoryRows)) return memRes.memoryRows;
   var rows = [];
   var mb = ctx && ctx.memBudgeted;
   var memText = memRes ? String(memRes.text || "") : "";
@@ -2998,7 +2999,7 @@ function buildMessages(card, ctx, budget){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex});
+        perspective: ctx.memBudgeted.perspective, apex: ctx.memBudgeted.apex});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
@@ -5957,6 +5958,56 @@ if(m.view) s += "【此刻看法: " + m.view + "】";
 return s;
 }
 
+/* AIRP D1: 记忆证据元数据只保留可序列化副本，老条目没有这些字段时不补空对象。 */
+function cloneEvidence(v){
+try { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+catch(e){ return typeof v === "string" ? v : null; }
+}
+function copyEvidence(dst, src){
+if(!dst || !src) return dst;
+["knowledge", "quote", "citations"].forEach(function(k){
+if(src[k] != null) dst[k] = cloneEvidence(src[k]);
+});
+return dst;
+}
+function perspectiveIds(p){
+if(!p) return [];
+var ids = p.characterIds || p.characters || p.names || p.name;
+if(!Array.isArray(ids)) ids = ids == null || ids === "" ? [] : [ids];
+return ids.map(function(x){ return String(x); }).filter(Boolean);
+}
+function perspectiveWorlds(p){
+if(!p) return [];
+var vals = [p.worldId, p.runId, p.world];
+return vals.filter(function(x){ return x != null && x !== ""; }).map(function(x){ return String(x); });
+}
+function knowledgeVisible(entry, perspective){
+var k = entry && entry.knowledge;
+if(k == null || !perspective) return true; /* 旧条目默认 world 兼容 */
+if(typeof k === "string" || typeof k === "boolean") k = {world: k};
+if(!k || typeof k !== "object") return true;
+var ids = perspectiveIds(perspective), worlds = perspectiveWorlds(perspective);
+var world = k.world;
+var privateWorld = world === false || ["private", "secret", "角色", "私密", "personal"].indexOf(String(world || "").toLowerCase()) >= 0;
+if(privateWorld && !ids.length) return false;
+if(Array.isArray(k.characterIds) && k.characterIds.length){
+var allowed = k.characterIds.map(function(x){ return String(x); });
+if(!ids.some(function(id){ return allowed.indexOf(id) >= 0; })) return false;
+}
+/* world 也可以是具体世界/run id；shared/public/true 表示所有同一世界的视角。 */
+if(world != null && !privateWorld && typeof world !== "boolean"){
+var ws = String(world), shared = ["shared", "public", "world", "global", "共享", "公开"].indexOf(ws.toLowerCase()) >= 0;
+if(!shared && worlds.length && worlds.indexOf(ws) < 0) return false;
+}
+return true;
+}
+function memoryVisibility(entry, perspective){
+if(!entry || entry.deleted || entry.void || entry.status === "deleted") return {ok: false, reason: "deleted"};
+if(entry.pending || entry.status === "pending") return {ok: false, reason: "pending"};
+if(!knowledgeVisible(entry, perspective)) return {ok: false, reason: "perspective-filtered"};
+return {ok: true, reason: "selected"};
+}
+
 /* token 估算 (与 RP_PROMPT.estTokens 同公式: 1 汉字 ≈ 1.6 token) */
 function estTokens(s){
 s = String(s || "");
@@ -6124,15 +6175,15 @@ return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHi
 "2. 分流: 剩下的内容按三库归类——\n" +
 "   profile 库: 稳定事实(喜好/习惯/身份/与\"我\"的关系进展等), 极少变化, 只写新增或变化的;\n" +
 "   facts 自动事实: 本周期新出现的、值得长期记住的细节事实(外貌/怪癖/关系/偏好), 每条带 cat 分类(外貌|怪癖|关系|偏好|其他), 只写新增, 不要重复已有的;\n" +
-"   event 库: 发生的事, 写成 topic(10-20字)+t_anchor(相对时间如\"今晚\")+state(30-60字当时状态/结果), 另有可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact;\n" +
+"   event 库: 发生的事, 写成 topic(10-20字)+t_anchor(相对时间如\"今晚\")+state(30-60字当时状态/结果), 另有可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact; 可选 knowledge:{world:\"shared|private\",characterIds:[\"可见角色\"]} 与 quote:\"原文出处\"，没有证据时不要编造;\n" +
 "   每条 event 再打类型标签 kind, 四选一: 事件/心情/关系/初见(初次见面或第一印象→初见, 情绪状态→心情, 与某人关系变化→关系, 其他→事件);\n" +
 "   record 库: 值得回溯原文的细节, 一句话 gist(如关键原话、数字、承诺)。\n" +
 "3. 心境: 定性" + name + "此刻的心境(1-2个词)+50-100字此刻看世界的滤镜。\n" +
 "【第二阶段·唯一输出】: 只输出一个 JSON, 无其他文字:\n" +
 '{"drop":false,"mood":{"state":"1-2个词","filter":"50-100字"},' +
-'"profile":["新增稳定事实, 无则[]"],' +
-'"facts":[{"text":"…","cat":"外貌|怪癖|关系|偏好|其他"}],' +
-'"event":[{"topic":"…","t_anchor":"…","state":"…","kind":"事件/心情/关系/初见","location":"…","participants":"…","agreements":"…","type":"…","status":"…","emotionalTone":"…","attitudeToUser":"…","relationshipImpact":"…"}],' +
+'"profile":["新增稳定事实, 或 {text,knowledge?,quote?}; 无则[]"],' +
+'"facts":[{"text":"…","cat":"外貌|怪癖|关系|偏好|其他","knowledge":{"world":"shared|private","characterIds":[]},"quote":"…"}],' +
+'"event":[{"topic":"…","t_anchor":"…","state":"…","kind":"事件/心情/关系/初见","location":"…","participants":"…","agreements":"…","type":"…","status":"…","emotionalTone":"…","attitudeToUser":"…","relationshipImpact":"…","knowledge":{"world":"shared|private","characterIds":[]},"quote":"…"}],' +
 '"record":["…gist…"]}。' +
 "\nprofile 里关系类事实可写成对象: {\"text\":\"…\",\"relationship\":{\"stage\":\"关系阶段\",\"boundaries\":\"关系边界\",\"type\":\"关系类型\",\"communicationPreferences\":\"沟通偏好\",\"currentLocation\":\"当前位置\"}}。" +
 "\nevent 结构化字段、facts、relationship 缺失留空字符串或缺省, 不要编造; 无新增则对应数组为 []。" +
@@ -6180,6 +6231,8 @@ if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 if(found < 0 && foundVoid) return; /* 命中作废条目：用户已删，模型重报也不收 */
 function p3rec(base, isNew){
 var rec = {id: base.id, fromPin: !!base.fromPin, text: tx, updatedAt: Date.now()};
+copyEvidence(rec, base);
+copyEvidence(rec, it);
 var oldRel = pickStructFields(base.relationship, REL_FIELDS, 60);
 var nr = oldRel || rel ? {} : null;
 if(nr){ if(oldRel) for(var k in oldRel) nr[k] = oldRel[k];
@@ -6214,6 +6267,7 @@ if(_fc + tx.length > FACTS_MAX_CHARS) return; /* 自动抽取超限静默跳过,
 _fc += tx.length;
 var nid = nextStoreId(p3);
 var rec = {id: nid, text: tx, cat: cat, fact: true, auto: true, updatedAt: Date.now()};
+copyEvidence(rec, f);
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
 });
@@ -6238,6 +6292,8 @@ if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也�
 if(m){
 var ns = ((m.state ? m.state + "；" : "") + state).slice(0, 200);
 var mg = {topic: m.topic, t_anchor: m.t_anchor || ta, state: ns, merged: (m.merged || 1) + 1, kind: kind || m.kind || ""};
+copyEvidence(mg, m);
+copyEvidence(mg, ev);
 mergeStructFields(mg, pickStructFields(m, EVENT_STRUCT_FIELDS, 80), EVENT_STRUCT_FIELDS);
 mergeStructFields(mg, sf, EVENT_STRUCT_FIELDS);
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", m.id, mg, false));
@@ -6245,6 +6301,7 @@ else { for(var k in mg) m[k] = mg[k]; m.updatedAt = Date.now(); }
 }else{
 var nid = nextStoreId(e3);
 var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, updatedAt: Date.now()};
+copyEvidence(ne, ev);
 if(sf) for(var k2 in sf) ne[k2] = sf[k2];
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
 else { ne.id = nid; e3.push(ne); }
@@ -6258,10 +6315,9 @@ g = String(g || "").slice(0, 120);
 if(!g) return;
 var view = apexW ? RP_APEX.latestOf(r3) : r3;
 if(view.some(function(r){ return r && String(r.gist || "").trim() === g.trim(); })) return;
-if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), {gist: g,
-msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null}, true));
-else r3.push({id: nextStoreId(r3), gist: g,
-msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null});
+var gr = {gist: g, msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null};
+if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), gr, true));
+else { gr.id = nextStoreId(r3); r3.push(gr); }
 });
 r3 = apexW ? RP_APEX.capLogical(r3, RECORD3_MAX) : r3.slice(-RECORD3_MAX);
 }
@@ -6554,6 +6610,7 @@ if(apex){ var _ae = RP_APEX.ensure(st); st = _ae.st; if(_ae.changed) save(runId,
 var P3 = apex ? RP_APEX.latestOf(st.profile3) : (st.profile3 || []);
 var E3 = apex ? RP_APEX.latestOf(st.event3) : (st.event3 || []);
 var R3 = apex ? RP_APEX.latestOf(st.record3) : (st.record3 || []);
+var perspective = opts.perspective || null;
 if(apex){ /* 作废条目不进 prompt（2026-11-24 三库可编辑配套） */
 P3 = P3.filter(function(e){ return !(e && e.void); });
 E3 = E3.filter(function(e){ return !(e && e.void); });
@@ -6580,6 +6637,19 @@ similar: {tokens: 0, items: 0, dropped: 0},
 
 /* ---- 分池段收集 (#12 记忆窗口按 important > recent > similar 优先级裁条数) ---- */
 var secLists = {important: {secs: [], n: 0}, recent: {secs: [], n: 0}, similar: {secs: [], n: 0}};
+var memoryRows = [];
+function addMemoryRow(entry, pool, kind, text, selected, reason, ix){
+var id = entry && entry.id != null ? entry.id : (kind + "#" + ix);
+var row = {id: id, pool: pool, sourcePath: "memory#" + kind + ":" + id,
+  text: text, tokens: estTokens(text), selected: !!selected, reason: reason || (selected ? "selected" : "budget-exceeded")};
+if(entry && entry.knowledge != null) row.knowledge = cloneEvidence(entry.knowledge);
+if(entry && entry.quote != null) row.quote = cloneEvidence(entry.quote);
+memoryRows.push(row);
+return row;
+}
+function addFilteredRow(entry, pool, kind, text, ix){
+return addMemoryRow(entry, pool, kind, text, false, "perspective-filtered", ix);
+}
 /* S-4 召回指示器: 记录每段命中的标签(取【】标题), 供气泡 🧠 角标展示"这次想起了什么" */
 var hitLabels = [];
 function pushSec(pool, text, items){
@@ -6627,14 +6697,20 @@ if(pl2) permLines.push(pl2);
 }
 }
 for(var pi = 0; pi < pinned.length; pi++){
-var pl = addImp("pin", fmtItem(pinned[pi]), false);
+var pm = pinned[pi], ptxt = fmtItem(pm);
+if(!knowledgeVisible(pm, perspective)){ addFilteredRow(pm, "important", "short", ptxt, pi); continue; }
+var pl = addImp("pin", ptxt, false);
+addMemoryRow(pm, "important", "short", ptxt, !!pl, pl ? "selected" : "budget-exceeded", pi);
 if(pl) pinLines.push(pl);
 }
 /* 置顶事实: 紧随永久记忆收集, 画像段里跳过 (下方 profLines 循环按 pin 排除) */
 if(lean){
 var fpin = P3.filter(function(e){ return e && e.fact && e.pin; });
 for(var fi2 = 0; fi2 < fpin.length; fi2++){
-var fl2 = addImp("factpin", "- " + String(fpin[fi2].text || ""), false);
+var fe = fpin[fi2], fline = "- " + String(fe.text || "");
+if(!knowledgeVisible(fe, perspective)){ addFilteredRow(fe, "important", "profile3", fline, fi2); continue; }
+var fl2 = addImp("factpin", fline, false);
+addMemoryRow(fe, "important", "profile3", fline, !!fl2, fl2 ? "selected" : "budget-exceeded", fi2);
 if(fl2) factPinLines.push(fl2);
 }
 }
@@ -6642,9 +6718,13 @@ if(fl2) factPinLines.push(fl2);
 if(lean){
 var p3arr = P3;
 for(var qi = 0; qi < p3arr.length; qi++){
-if(p3arr[qi].fromPin) continue;
-if(p3arr[qi].pin) continue; /* 置顶条目已在【置顶事实】段单列 */
-var ql = addImp("profile", "- " + String(p3arr[qi].text || ""), false);
+var qe = p3arr[qi];
+if(qe.fromPin) continue;
+if(qe.pin) continue; /* 置顶条目已在【置顶事实】段单列 */
+var qline = "- " + String(qe.text || "");
+if(!knowledgeVisible(qe, perspective)){ addFilteredRow(qe, "important", "profile3", qline, qi); continue; }
+var ql = addImp("profile", qline, false);
+addMemoryRow(qe, "important", "profile3", qline, !!ql, ql ? "selected" : "budget-exceeded", qi);
 if(ql) profLines.push(ql);
 }
 }
@@ -6687,19 +6767,23 @@ for(var rei = 0; rei < evSrc.length; rei++){
 var evx = evSrc[rei];
 var et = "- " + (evx.t_anchor ? evx.t_anchor + " " : "") + String(evx.topic || "") +
 (evx.state ? "——" + evx.state : "");
-var en = estTokens(et);
-if(en <= recLeft){ recLines.push(et); recLeft -= en;
+if(!knowledgeVisible(evx, perspective)){ addFilteredRow(evx, "recent", "event3", et, rei); continue; }
+var en = estTokens(et), evSelected = en <= recLeft;
+if(evSelected){ recLines.push(et); recLeft -= en;
 pools.recent.tokens += en; pools.recent.items++; }
 else pools.recent.dropped++;
+addMemoryRow(evx, "recent", "event3", et, evSelected, evSelected ? "selected" : "budget-exceeded", rei);
 }
 if(recLines.length) pushSec("recent", (relHit ? "【事件】(相关优先)\n" : "【事件】(新→旧)\n") + recLines.join("\n"), recLines.length);
 }else{
 for(var ri = 0; ri < rest.length; ri++){
-var rt = fmtItem(rest[ri]);
-var rn = estTokens(rt);
-if(rn <= recLeft){ recLines.push(rt); recLeft -= rn;
+var rm = rest[ri], rt = fmtItem(rm);
+if(!knowledgeVisible(rm, perspective)){ addFilteredRow(rm, "recent", "short", rt, ri); continue; }
+var rn = estTokens(rt), rSelected = rn <= recLeft;
+if(rSelected){ recLines.push(rt); recLeft -= rn;
 pools.recent.tokens += rn; pools.recent.items++; }
 else pools.recent.dropped++;
+addMemoryRow(rm, "recent", "short", rt, rSelected, rSelected ? "selected" : "budget-exceeded", ri);
 }
 if(recLines.length) pushSec("recent", "【近期记忆】(新→旧)\n" + recLines.join("\n"), recLines.length);
 }
@@ -6721,12 +6805,12 @@ else if(long){
 pools.similar.source = "占位";
 var lt = "【长远印象】" + long;
 var ln = estTokens(lt);
-if(ln <= simLeft){ pushSec("similar", lt, 1); pools.similar.tokens = ln; pools.similar.items = 1; }
+if(ln <= simLeft){ pushSec("similar", lt, 1); pools.similar.tokens = ln; pools.similar.items = 1; addMemoryRow({id: "long"}, "similar", "long", lt, true, "selected", 0); }
 else if(simLeft >= 20){
 var st2 = truncText(lt, simLeft);
-pushSec("similar", st2, 1); pools.similar.tokens = estTokens(st2); pools.similar.items = 1;
+pushSec("similar", st2, 1); pools.similar.tokens = estTokens(st2); pools.similar.items = 1; addMemoryRow({id: "long"}, "similar", "long", lt, true, "selected", 0);
 }
-else pools.similar.dropped = 1;
+else { pools.similar.dropped = 1; addMemoryRow({id: "long"}, "similar", "long", lt, false, "budget-exceeded", 0); }
 }
 
 /* LeanMem: record 库 (gist + 原文指针) 补进 similar 池剩余预算, 只追加不改写;
@@ -6752,11 +6836,13 @@ var gLines = [];
 for(var gi = 0; gi < rec3src.length; gi++){
 var gr = rec3src[gi];
 var gt = "- " + String(gr.gist || "") +
-((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + ")" : "");
-var gn = estTokens(gt);
-if(gn <= gLeft){ gLines.push(gt); gLeft -= gn;
+((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + "）" : "");
+if(!knowledgeVisible(gr, perspective)){ addFilteredRow(gr, "similar", "record3", gt, gi); continue; }
+var gn = estTokens(gt), gSelected = gn <= gLeft;
+if(gSelected){ gLines.push(gt); gLeft -= gn;
 pools.similar.tokens += gn; pools.similar.items++; }
 else pools.similar.dropped++;
+addMemoryRow(gr, "similar", "record3", gt, gSelected, gSelected ? "selected" : "budget-exceeded", gi);
 }
 if(gLines.length){
 pushSec("similar", (tInfo ? "" : "【记录】(细节可回溯原文)\n") + gLines.join("\n"), gLines.length);
@@ -6771,7 +6857,15 @@ var secs = [];
 ["important", "recent", "similar"].forEach(function(pk){
 secLists[pk].secs.forEach(function(s){ secs.push(s.text); });
 });
-return {text: secs.join("\n"), pools: pools, hits: hitLabels};
+var memoryText = secs.join("\n");
+/* 窗口裁剪可能在选中后再移除整段，诊断以最终正文为准。 */
+memoryRows.forEach(function(row){
+if(row.selected && memoryText.indexOf(String(row.text || "").slice(0, 8)) < 0){
+row.selected = false;
+row.reason = "budget-exceeded";
+}
+});
+return {text: memoryText, pools: pools, hits: hitLabels, memoryRows: memoryRows};
 }
 
 /* 状态渲染成 prompt 段 (置顶记忆优先, 永不遗忘) [遗留路径: prompt.js 无 RP_MEM.renderBudgeted 时的兜底] */
@@ -12448,9 +12542,11 @@ function errNotice(text){
 
 /* P0-1: prompt.js 三池预算用的记忆上下文 (cardId 取不到则 renderBudgeted 内回退 runId_name) */
 /* LeanMem: query 透传当前用户问题, 供 Adaptive Evidence Composition 自适应调三池权重 */
-function memCtxFor(runId, name, card, novel, temporal, query, apex){
+function memCtxFor(runId, name, card, novel, temporal, query, apex, perspective){
+  perspective = perspective || {world: runId, worldId: runId, characterIds: name ? [name] : []};
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
-    novel: novel || null, temporal: temporal || null, query: query || "", apex: apex || null};
+    novel: novel || null, temporal: temporal || null, query: query || "",
+    perspective: perspective, apex: apex || null};
 }
 /* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
 function varScopeFor(card, runId, name, chatMode, members, travId){
@@ -13464,7 +13560,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
-    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
+    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
+      {world: runId, worldId: runId, characterIds: [speaker]}),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),

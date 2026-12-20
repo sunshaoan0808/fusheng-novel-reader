@@ -1472,9 +1472,11 @@ function errNotice(text){
 
 /* P0-1: prompt.js 三池预算用的记忆上下文 (cardId 取不到则 renderBudgeted 内回退 runId_name) */
 /* LeanMem: query 透传当前用户问题, 供 Adaptive Evidence Composition 自适应调三池权重 */
-function memCtxFor(runId, name, card, novel, temporal, query, apex){
+function memCtxFor(runId, name, card, novel, temporal, query, apex, perspective){
+  perspective = perspective || {world: runId, worldId: runId, characterIds: name ? [name] : []};
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
-    novel: novel || null, temporal: temporal || null, query: query || "", apex: apex || null};
+    novel: novel || null, temporal: temporal || null, query: query || "",
+    perspective: perspective, apex: apex || null};
 }
 /* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
 function varScopeFor(card, runId, name, chatMode, members, travId){
@@ -2488,7 +2490,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
-    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
+    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
+      {world: runId, worldId: runId, characterIds: [speaker]}),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
