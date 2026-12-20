@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
             try { return (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0; }
             catch (Exception e) { return false; }
         }
-        private static boolean ndIpBlocked(java.net.InetAddress a){
+        private boolean ndIpBlocked(java.net.InetAddress a){
             if (a == null) return true;
             if (a.isLoopbackAddress() || a.isAnyLocalAddress() || a.isLinkLocalAddress()
                 || a.isSiteLocalAddress() || a.isMulticastAddress()) return true;
