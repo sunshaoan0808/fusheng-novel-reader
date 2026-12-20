@@ -1079,7 +1079,14 @@ try{
       __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const __stText = __stDisp ? __stDisp.text : body;
+let __stText = __stDisp ? __stDisp.text : body;
+let __tavernSkinBlocks = [];
+try{
+  if(typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
+    const __ts = RP_TAVERN_SKIN.prepare(__stText);
+    if(__ts && __ts.blocks && __ts.blocks.length){ __stText = __ts.text; __tavernSkinBlocks = __ts.blocks; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __stBlocks = __stDisp ? __stDisp.blocks : null;
 const cardHTML = _st.cardHTML;
 const isHit = !!__hitSet && __hitSet.has(idx);
@@ -1096,8 +1103,20 @@ const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "fun
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;
 const _mdh0 = hlRestore(md(hlSearchRaw(__stText)));
-const _mdh = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0)
-  .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "");
+/* 酒馆卡 ST 正则替换块也可能塞入整段 HTML（状态栏/选项/主页）；注入前同样降级为折叠预览。 */
+let __stBlocksSafe = __stBlocks;
+try{
+  if(__stBlocks && __stBlocks.length && typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
+    __stBlocksSafe = __stBlocks.map(function(b){
+      const __r = RP_TAVERN_SKIN.prepare(String(b == null ? "" : b));
+      if(__r && __r.blocks && __r.blocks.length){ for(let __i=0;__i<__r.blocks.length;__i++) __tavernSkinBlocks.push(__r.blocks[__i]); return __r.text; }
+      return b;
+    });
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const _mdh = ((__stBlocksSafe && __stBlocksSafe.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocksSafe[+n] || "") : _mdh0)
+  .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "")
+  .replace(/@@TAVERNSKIN(\d+)@@/g, (_, n)=>__tavernSkinBlocks[+n] || "");
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
 const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;

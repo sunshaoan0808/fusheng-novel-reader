@@ -40,7 +40,17 @@ function cardOpenings(runId, name){
   };
   if(card){
     const g0 = (card.greeting && String(card.greeting).trim()) || "";
-    if(g0) push(g0, "");
+    let menuPlaceholder = false;
+    try{
+      if(typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.isHtmlMenuPlaceholder === "function"){
+        let rawCard = card;
+        if(runId === "imported" && typeof RP_CARDIMPORT !== "undefined" && typeof RP_CARDIMPORT.find === "function"){
+          rawCard = RP_CARDIMPORT.find(name) || card;
+        }
+        menuPlaceholder = RP_TAVERN_SKIN.isHtmlMenuPlaceholder(g0, { altGreetings: card.altGreetings || rawCard.altGreetings || [], regexScripts: rawCard.regexScripts || card.regexScripts || [] });
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(g0 && !menuPlaceholder) push(g0, "");
     (card.altGreetings || []).forEach(g=>push(g, ""));
   }
   /* 2026-10-07: 管线 openings.json (蒸馏产物, 带情境标签), 卡片开场之后追加 */
