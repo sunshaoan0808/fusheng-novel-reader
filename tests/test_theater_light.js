@@ -375,6 +375,11 @@ t("buildStageFromReply 解析 roleplay_options 选项块并限 4 项",
       && st.choices[0].text === "靠近" && st.choices[0].id === "c1"
       && st.choices[3].text === "说话";
   })());
+t("buildStageFromReply 剥掉 ```status / ```状态 围栏（状态栏不进入舞台气泡）",
+  (() => {
+    const st = T.buildStageFromReply("她推过茶盏。\n\n```status\n[时间]：戌时\n[沈怀清]：阶段：春风化雨｜好感：+2\n```", {speaker: "沈怀清"});
+    return !!st && st.text.includes("她推过茶盏") && !st.text.includes("\`\`\`") && !st.text.includes("阶段：");
+  })());
 t("buildStageFromReply 空文本/仅空白/仅隐藏块/仅标签返回 null",
   T.buildStageFromReply("") === null &&
   T.buildStageFromReply("   \n\t") === null &&
@@ -389,14 +394,23 @@ t("buildStageFromReply 超长正文截断到 MAX_TEXT 并以省略号结尾",
       && st.text.length === T.MAX_TEXT && st.text.endsWith("…")
       && st.text.startsWith("长");
   })());
-t("buildStageFromReply 多段超长优先保留最长段落",
+t("buildStageFromReply 多段超长保留正文顺序（不丢弃前段只留最长段）",
   (() => {
     const a = "短段".repeat(10);
-    const b = "长段内容".repeat(200);
+    const b = "长段内容".repeat(400);
     const c = "尾段".repeat(5);
     const st = T.buildStageFromReply([a, b, c].join("\n\n"));
     return !!st && st.text.length <= T.MAX_TEXT && st.text.endsWith("…")
-      && st.text.startsWith("长段内容") && !st.text.includes("短段");
+      && st.text.startsWith("短段") && st.text.includes("长段内容");
+  })());
+t("buildStageMessages 支持主线前情上下文，且不改变无上下文旧输出",
+  (() => {
+    const base = T.buildStageMessages({name: "阿岚"}, [], {user: "继续"});
+    const withCtx = T.buildStageMessages({name: "阿岚"}, [], {user: "继续", context: "玩家：喝茶\n角色：她推过茶盏"});
+    const sysBase = base.find(m => m.role === "system").content;
+    const sysCtx = withCtx.find(m => m.role === "system").content;
+    return !sysBase.includes("主线最近前情") && sysCtx.includes("主线最近前情")
+      && sysCtx.includes("她推过茶盏") && sysCtx.includes("不要另起炉灶");
   })());
 t("buildStageFromReply 情绪关键词映射六种表情；显式 expression 优先",
   (() => {

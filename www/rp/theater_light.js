@@ -26,7 +26,8 @@
   var EXPRESSIONS = ["calm", "happy", "angry", "sad", "shy", "surprised"];
   var MAX_SCENE = 60;
   var MAX_SPRITE = 40;
-  var MAX_TEXT = 600;
+  var MAX_TEXT = 1200;
+  var MAX_CONTEXT = 1200;
   var MAX_CHOICE_TEXT = 60;
   var MAX_CHOICES = 4;
   var MAX_ID = 24;
@@ -476,6 +477,9 @@
     if(cardCtx) system += "\n\n【角色卡摘要】\n" + cardCtx;
     var histCtx = _historyContext(history);
     if(histCtx) system += "\n\n【已演片段】\n" + histCtx;
+    var mainCtx = _clean(o.context != null ? o.context : o.mainContext, MAX_CONTEXT);
+    if(mainCtx) system += "\n\n【主线最近前情（只作连贯参考）】\n" + mainCtx
+      + "\n续写时保持人物、称呼、地点、语气和已发生事件与主线一致，不要另起炉灶或跳世界线。";
     var user = _clean(o.user != null ? o.user : o.input, 300);
     if(o.scene) user = (user ? user + "\n" : "") + "场景提示：" + _clean(o.scene, MAX_SCENE);
     if(o.choiceText) user = (user ? user + "\n" : "") + "玩家选择：" + _clean(o.choiceText, MAX_CHOICE_TEXT);
@@ -570,29 +574,26 @@
     s = s.replace(/<\s*(?:摘要|summary)\b[^>]*>[\s\S]*?(?:<\s*\/\s*(?:摘要|summary)\s*>|$)/gi, "");
     s = s.replace(/<\s*script\b[^>]*>[\s\S]*?(?:<\s*\/\s*script\s*>|$)/gi, "");
     s = s.replace(/<\s*style\b[^>]*>[\s\S]*?(?:<\s*\/\s*style\s*>|$)/gi, "");
-    /* 状态栏/面板协议块：:::newspaper / :::emotion_status / :::xxx ... ::: */
+    /* 状态栏/面板协议块：:::newspaper / :::emotion_status / :::xxx ... :::；
+     * 以及酒馆卡常见的 ```status / ```状态 围栏（舞台只演正文，不演状态栏）。 */
+    s = s.replace(/```[ \t]*(?:status|statusbar|状态栏?|newspaper|变量更新)[^\n]*\n[\s\S]*?(?:```|$)/gi, "");
+    /* 对话分区标记（[推演]/[思考]）不进舞台气泡，避免正文前顶一段 reasoning。 */
+    s = s.replace(/[ \t]*\[(?:推演|思考)\][\s\S]*?(?=\[\/(?:推演|思考)\]|\n{2,}|$)/g, "");
+    s = s.replace(/\[\/(?:推演|思考)\]/g, "");
     s = s.replace(/:::\s*[A-Za-z_\u4e00-\u9fff][\w\u4e00-\u9fff-]*[\s\S]*?:::/g, "");
     s = s.replace(/:::\s*newspaper\b[\s\S]*$/gi, "");
     return s;
   }
 
-  /* 舞台气泡上限约 MAX_TEXT：超长时优先保留最长的一段正文，再截断并补省略号。 */
+  /* 舞台气泡上限 MAX_TEXT：保留整条正文的段落顺序（不要只挑最长段落，
+     否则前文/收尾全丢，用户会觉得和主线割裂）；超长时保留开头到上限并补省略号。 */
   function _bubbleText(raw){
     var s = String(raw == null ? "" : raw).replace(/\r\n?/g, "\n")
       .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
     if(!s) return "";
     if(s.length <= MAX_TEXT) return s;
-    var parts = s.split(/\n{2,}/).map(function(x){ return x.trim(); }).filter(Boolean);
-    if(!parts.length) parts = s.split(/\n/).map(function(x){ return x.trim(); }).filter(Boolean);
-    var best = parts[0] || s;
-    for(var i = 1; i < parts.length; i++){
-      if(parts[i].length > best.length) best = parts[i];
-    }
-    if(best.length > MAX_TEXT){
-      var cut = best.slice(0, MAX_TEXT - 1).replace(/\s+$/, "");
-      best = cut + "…";
-    }
-    return best;
+    var cut = s.slice(0, MAX_TEXT - 1).replace(/\s+$/, "");
+    return cut + "…";
   }
 
   var _EMOTION_RULES = [

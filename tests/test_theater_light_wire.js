@@ -517,9 +517,10 @@ function flushPromises() {
     removeItem(k) { delete this._map[k]; }
   };
   const autoEnv = makeEnv({storage: sharedStore});
-  t("自动触发开关默认开启，localStorage 未写入前 isAuto()===true",
-    autoEnv.ctx.TheaterLightUI.isAuto() === true
+  t("自动触发开关默认关闭（避免每条回复强弹），localStorage 未写入前 isAuto()===false",
+    autoEnv.ctx.TheaterLightUI.isAuto() === false
     && sharedStore.getItem(AUTO_KEY) === null);
+  autoEnv.ctx.TheaterLightUI.setAuto(true);
   t("全局 __fsTheaterReply 存在；空文本忽略；busy 时忽略派发",
     (() => {
       const fn = autoEnv.ctx.__fsTheaterReply;
@@ -627,17 +628,17 @@ function flushPromises() {
       const store = env.storage;
       const ov = env.ctx.TheaterLightUI.open();
       const cb = env.walkAll(ov).filter(n => n.tagName === "INPUT" && n.type === "checkbox")[0];
-      if (!cb || cb.checked !== true) return false;
+      if (!cb || cb.checked !== false) return false;
       const labelOk = ov.textContent.includes("每条回复自动弹出");
-      cb.checked = false;
+      cb.checked = true;
       cb.dispatchEvent({type: "change", target: cb});
-      const offOk = env.ctx.TheaterLightUI.isAuto() === false
-        && store.getItem(AUTO_KEY) === "0";
+      const onOk = env.ctx.TheaterLightUI.isAuto() === true
+        && store.getItem(AUTO_KEY) === "1";
       env.ctx.TheaterLightUI.setAuto(true);
       const syncOn = cb.checked === true && store.getItem(AUTO_KEY) === "1";
       env.ctx.TheaterLightUI.setAuto(false);
       const syncOff = cb.checked === false && store.getItem(AUTO_KEY) === "0";
-      return labelOk && offOk && syncOn && syncOff;
+      return labelOk && onOk && syncOn && syncOff;
     })());
   t("自动 handler 自身不派发事件（无循环），也不自动调用模型",
     (() => {
