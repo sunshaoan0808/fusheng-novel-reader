@@ -77,6 +77,7 @@ const many = UI.pyramidQuota(manyChars, manySelected, manyModes);
 t("配角超额保留为候选", many.lead.length === 0 && many.supporting.length === 12 && many.omitted.length === 8);
 t("全精按钮遵守主角上限", Object.values(UI.pyramidModesFor(manyChars, manySelected, "full"))
   .filter(v => v === "full").length === 3);
+t("配额提示说明超额候选", /超出配额 8 人/.test(UI.pyramidHintText(manyChars, manySelected, manyModes)));
 
 /* 档位读取（向后兼容） */
 t("null 包按精蒸", UI.getPkgCharMode(null, "甲") === "full");
