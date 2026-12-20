@@ -3554,3 +3554,7 @@ body.pc-theme-custom .pc-mark{ color:#c95578; }
   color:var(--ink-dim); font-size:calc(var(--fz-footnote) * var(--fs)); line-height:1.6;
 }
 .pl-ripple-foot{ display:flex; flex-direction:column; gap:6px; }
+
+/* 沉浸态去上下遮罩带：顶栏/底栏已完全移出，bgshade 不再为它们托底，
+ * 否则屏幕上/下各留一条半透明暗带压在正文上（2026-12-20 用户实报）。 */
+body.chatmode.immersive .chatbg .bgshade{ background:none !important; }
