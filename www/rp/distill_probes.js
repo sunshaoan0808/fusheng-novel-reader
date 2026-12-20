@@ -65,6 +65,7 @@ reason: judge.reason || ""
 });
 }
 }catch(e){
+if(e && e.fatalConfig) throw e;
 results.push({question: q, answer: "", ooc: null, status: "error", reason: "探针失败: " + e.message});
 }
 }

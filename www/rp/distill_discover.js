@@ -473,7 +473,10 @@ async function adjudicateKinship(results, text, paragraphs, warnings){
          * 说明那是候选人的亲属, 不是候选人本人, 模型判错也不认。 */
         if(ev.indexOf(cand.name + k.name) >= 0 || ev.indexOf(cand.name + "的" + k.name) >= 0) continue;
         yesTargets.push(cand);
-      }catch(e){ console.warn('[fusheng]', e && e.message || e);  /* 单对裁决失败跳过这一对, 不阻断发现 */ }
+      }catch(e){
+        if(e && e.fatalConfig) throw e;
+        console.warn('[fusheng]', e && e.message || e);  /* 单对裁决失败跳过这一对, 不阻断发现 */
+      }
     }
     if(yesTargets.length !== 1) continue;
     var target = yesTargets[0];
@@ -574,6 +577,7 @@ async function dedupeCharacters(results, onProgress, text, warnings){
     results.forEach(function(o, ix){ if(!used[ix]) out.push(cloneOrig(o)); });
     return out;
   }catch(e){
+    if(e && e.fatalConfig) throw e;
     return results;
   }
 }
@@ -644,6 +648,7 @@ async function confirmCharacters(candidates, text, opts, warnings){
       mergeConfirmResults(results, mapped, paragraphs);
       okBatches++;
     }catch(e){
+      if(e && e.fatalConfig) throw e;
       lastErr = e;
     }
   }

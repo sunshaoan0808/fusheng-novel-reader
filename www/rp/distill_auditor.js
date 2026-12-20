@@ -100,6 +100,7 @@ DISTILL_PACKAGE.saveData(pkgId, "audits", all);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return result;
 }catch(e){
+if(e && e.fatalConfig) throw e;
 // fail-open 会让"LLM 全挂"显示成"✅ 全员通过", 这里必须区分"通过"与"未完成"
 return {issues: [], pass: null, status: "error", error: e.message};
 }
