@@ -54,7 +54,21 @@ t("数组输入按序转开场", op2.items.length === 2 && op2.items[0].isDefaul
 const op3 = C.convertOpenings({first_mes: "  ", alternate_greetings: "不是数组"});
 t("空主开场与非数组备选安全降级", op3.items.length === 0 && op3.report.counts.degraded >= 1 && op3.report.entries.some(e => e.status === "stripped"));
 
-console.log(`cardconvert openings: ${pass} pass, ${fail} fail`);
+/* 宏: 逐项识别、已知项映射、未知项原样保留并追踪, 转换期不改写文本。 */
+const mac = C.convertMacros("{{char}} 对 {{user}} 说 {{unknownng:x}} {{getvar::hp}} {{char}}");
+t("宏逐项识别且保序", mac.items.map(i => i.name).join("|") === "char|user|unknownng|getvar|char");
+t("已知宏映射到浮生替换位", mac.items[0].replacement === "charName" && mac.items[1].replacement === "userName");
+t("变量宏带参数", mac.items[3].action === "var" && mac.items[3].args[0] === "hp");
+t("未知宏待人工且保留字面", mac.items[2].status === "manual" &&
+  mac.report.entries.some(e => e.path === "macros[2]" && e.status === "manual" && e.raw === "{{unknownng:x}}"));
+t("未知宏不改写原文", mac.text === "{{char}} 对 {{user}} 说 {{unknownng:x}} {{getvar::hp}} {{char}}");
+const macBad = C.convertMacros({x: 1});
+t("非文本宏输入安全降级", macBad.items.length === 0 && macBad.report.counts.rejected === 1 && macBad.text === "");
+const macNone = C.convertMacros("没有宏的文本");
+t("无宏文本空结果", macNone.items.length === 0 && macNone.text === "没有宏的文本");
+
+console.log(`cardconvert macros: ${pass} pass, ${fail} fail`);
+
 
 
 process.exit(fail ? 1 : 0);
