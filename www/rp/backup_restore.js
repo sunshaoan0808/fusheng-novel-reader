@@ -101,6 +101,10 @@ function _readRaw(ctx, key, opts){
   }
   try{ if(store && store.getSync){ var v = store.getSync(key); if(v != null) return Promise.resolve(v); } }catch(e){ /* 忽略：不可用就退回下一层 */ }
   try{ if(st && st.getItem){ var lv = st.getItem(key); if(lv != null) return Promise.resolve(lv); } }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  try{
+    if(store && store.getItemAsync)
+      return Promise.resolve().then(function(){ return store.getItemAsync(key); }).then(function(v){ return v == null ? null : v; });
+  }catch(e){ /* 忽略：不可用就退回下一层 */ }
   return Promise.resolve(null);
 }
 function _writeRaw(ctx, key, str){

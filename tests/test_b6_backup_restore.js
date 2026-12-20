@@ -137,6 +137,32 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("R2.1 异步存储失败返回 ok:false", rR2.ok === false && rR2.code === "write");
   t("R2.2 异步存储失败不把新值当成功", dstR2.getItem("nd_theme_v1") === "light");
 
+  /* R3：冷启动时 MEM/LS 为空，恢复合并必须等待 IDB 基线。 */
+  const idbR3 = new Map([
+    ["nd_saves_nd_chat_cold", J([{ id: 1, ts: 10, name: "本机存档" }])],
+    ["nd_chat_cold", J([{ role: "user", content: "本机聊天" }])]
+  ]);
+  const coldStoreR3 = {
+    listKeys: () => Array.from(idbR3.keys()),
+    getSync: () => null,
+    getItemAsync: k => Promise.resolve(idbR3.has(k) ? idbR3.get(k) : null),
+    setItemAsync: (k, v) => { idbR3.set(k, String(v)); return Promise.resolve(); },
+    removeItemAsync: k => { idbR3.delete(k); return Promise.resolve(); }
+  };
+  const srcR3 = await packFrom({
+    "nd_saves_nd_chat_cold": J([{ id: 2, ts: 20, name: "来包存档" }]),
+    "nd_chat_cold": J([{ role: "assistant", content: "来包聊天" }])
+  }, {});
+  const rR3 = await R.restore(srcR3, { storage: mkStorage({}), store: coldStoreR3,
+    bridge: mkBridge(), b1: B1, pkg: B2, keepBoth: true, now: NOW });
+  const coldSavesR3 = JSON.parse(idbR3.get("nd_saves_nd_chat_cold"));
+  const restoredChatKeyR3 = "nd_chat_cold__restored_" + R.stampOf(NOW);
+  t("R3.1 冷启动 IDB 基线恢复成功", rR3.ok === true);
+  t("R3.2 IDB 存档保留本机并合并来包", coldSavesR3.length === 2
+    && coldSavesR3.some(s => s.id === 1) && coldSavesR3.some(s => s.id === 2));
+  t("R3.3 keepBoth 读取 IDB 现有聊天后改名", idbR3.has("nd_chat_cold")
+    && idbR3.has(restoredChatKeyR3) && JSON.parse(idbR3.get("nd_chat_cold"))[0].content === "本机聊天");
+
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });
   const srcB = await packFrom({ "nd_custom_chars": J([{ id: "new", name: "测试角色", persona: "新人设" }, { id: "z", name: "另一个" }]) }, INC_FULL);
