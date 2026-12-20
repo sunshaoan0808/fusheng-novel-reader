@@ -388,13 +388,18 @@ function resumeBannerHtml(){
     if(!hasCkpt) return;
     var total = (sess.chars || []).length;
     var doneN = (sess.done || []).length;
+    var retryMode = !!sess.completedWithFailures;
     var canNow = !!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length);
     out += `<div class="card" style="border-color:var(--gold)">` +
-      `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》</div>` +
-      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。</div>` +
+      `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">` +
+      (retryMode ? `⏳ 上次蒸馏已完成，但有 ${sess.retryFailed || 0} 个块抽取失败：《${esc(sess.fileName)}》`
+                 : `⏳ 上次蒸馏未完成：《${esc(sess.fileName)}》`) + `</div>` +
+      `<div style="font-size:calc(12px * var(--fs));color:var(--ink-dim);margin-bottom:10px">` +
+      (retryMode ? `成功块的断点已保留，重新上传同一本书后只重试失败块，已完成的部分不会重跑。`
+                 : `已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。`) + `</div>` +
       (canNow
-        ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">继续蒸馏 →</button>`
-        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「继续蒸馏」按钮。</div>`) +
+        ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">${retryMode ? "↻ 只重试失败块" : "继续蒸馏 →"}</button>`
+        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「${retryMode ? "只重试失败块" : "继续蒸馏"}」按钮。</div>`) +
       `</div>`;
   });
   return out;
@@ -1745,7 +1750,9 @@ async function onStartDistill(){
   function writeSession(){
     writeSessionFor({
       fileName: run.fileName, chars: chars, depth: depth, pkgId: run.pkgId,
-      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now()
+      ckptKey: ckptKey, done: run.doneChars.slice(), charModes: charModes, ts: Date.now(),
+      retryFailed: run.retryFailed || 0,
+      completedWithFailures: !!run.completedWithFailures
     });
   }
   writeSession();
@@ -1899,12 +1906,21 @@ async function onStartDistill(){
     }
 
     delete RUNS[run.pkgId]; syncRunning();
-    /* 成功即删工作断点 (保留"成功轮无需续跑"的原语义)。账本证据不在这里:
-     * persistLedgerEvidence 已在画像阶段把逐字事实/审计写进包内 ledger 分区,
-     * 断点只承载块级进度与别名表, 其证据部分已被该分区完全取代 (审计发现 #2/#6)。
-     * 故删断点不会丢证据; 未完成/中止轮仍靠断点续跑。 */
-    ckptStoreDel(ckptKey);
-    clearSession(run.pkgId);
+    /* 收尾分支 (2026-12-20 真机事故): 有 extract_failed 失败块时不能无条件删断点/
+     * 清会话——失败块故意不落 checkpoint (distill_ledger.js:842), 全删会让「只重试
+     * 失败块」失去可重试状态。保留 ckpt+session 并写入完成有失败标记; 无失败块
+     * 维持"成功即删工作断点、清会话"的原语义。账本证据已在包内 ledger 分区持久化,
+     * 与断点解耦。 */
+    var _efsDone = extractFailSummary(profiles && profiles.ledgerAudit);
+    if(_efsDone){
+      run.retryFailed = _efsDone.skipped;
+      run.completedWithFailures = true;
+      saveCkpt(true);
+      writeSession();
+    }else{
+      ckptStoreDel(ckptKey);
+      clearSession(run.pkgId);
+    }
     // 时序泄漏检测：在正文还在内存里时算好并落盘。
     /* 原来存 window._distillChunks（只存每块前 2000 字、永不清除）：
      * 截断导致漏报，全局恒存导致泄漏，而且重开 App 后质量门永远跳过这项。 */
@@ -1935,13 +1951,13 @@ async function onStartDistill(){
         return {character: b.fact.character, field: b.fact.field, value: b.fact.value.slice(0, 50)};
       })); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    var _efs = extractFailSummary(profiles && profiles.ledgerAudit);
+    var _efs = _efsDone;
     /* 完成文案带分阶段调用/请求/失败数 (审计 #17): 让重试放大在收尾时也看得见。 */
     var _stageStat = "";
     try{ if(window.DISTILL_LLM && DISTILL_LLM.fmtStageStats) _stageStat = DISTILL_LLM.fmtStageStats(6); }catch(e){ _stageStat = ""; }
     tokCommit(); run.tokCommitted = true;
     prog((_efs ? "完成! 剧本包已生成 (⚠️ " + _efs.skipped + " 个块抽取失败被跳过: " +
-      _efs.reasons.join("；") + " —— 回蒸馏页续蒸会自动重试这些块)" : "完成! 剧本包已生成") +
+      _efs.reasons.join("；") + " —— 断点与会话已保留，可在剧本包详情点「↻ 只重试失败块」只补这些块)" : "完成! 剧本包已生成") +
       (_stageStat ? "  [" + _stageStat + "]" : ""), 100);
     // 文风抽取 (后台，不阻塞)
     try{
