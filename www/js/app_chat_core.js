@@ -686,24 +686,29 @@ window.scrollTo(0,0);
 };
 window.saveWallpaper = async (url, opts)=>{
 const k = chatHistKey();
+const prev = WALL_MEM[k];
 if(!url){ /* 无图调用（滑杆回写）落在主题壁纸条目上时，只合并参数不换形态 */
 const cur = normWall(WALL_MEM[k]);
 if(cur && cur.wpTheme){ cur.dim = Math.min(70, +(opts && opts.dim) || 0); cur.blur = Math.min(12, +(opts && opts.blur) || 0);
 WALL_MEM[k] = cur;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(cur)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-return; }
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(cur)); }catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
+return;
+}
 }
 const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
 o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
 WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }
+catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
 };
 /* 单聊选用某套主题的壁纸（不上传图也能换背景） */
 window.saveWallpaperTheme = async (themeId)=>{
 const k = chatHistKey();
+const prev = WALL_MEM[k];
 const o = {wpTheme:String(themeId), dim:0, blur:0};
 WALL_MEM[k] = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(wallStoreKey(), JSON.stringify(o)); }
+catch(e){ WALL_MEM[k] = prev; console.warn('[fusheng]', e && e.message || e); }
 };
 /* 滑杆实时预览 + 防抖落盘 */
 let _wallOptT = 0;
@@ -770,16 +775,20 @@ GLOBAL_WALL = v || null;
 return getGlobalWallOpts();
 }
 window.saveGlobalWallpaper = async (url, opts)=>{
+const prev = GLOBAL_WALL;
 const o = Object.assign({url:url, dim:0, blur:0}, opts || {});
 o.dim = Math.min(70, +o.dim || 0); o.blur = Math.min(12, +o.blur || 0);
 GLOBAL_WALL = o;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(GLOBAL_WALL_KEY, JSON.stringify(o)); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.setItemAsync(GLOBAL_WALL_KEY, JSON.stringify(o)); }
+catch(e){ GLOBAL_WALL = prev; console.warn('[fusheng]', e && e.message || e); return; }
 /* 保存全局图 = 选用自定义壁纸（唯一写入路径在此翻来源，编辑器不再单独处理） */
 try{ if(typeof RP_THEME!=="undefined") RP_THEME.setBgMode("custom"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 window.clearGlobalWallpaper = async ()=>{
+const prev = GLOBAL_WALL;
 GLOBAL_WALL = null;
-try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WALL_KEY); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined") await RP_STORE.removeItemAsync(GLOBAL_WALL_KEY); }
+catch(e){ GLOBAL_WALL = prev; console.warn('[fusheng]', e && e.message || e); }
 };
 /* 壁纸编辑器：单聊 / 全局共用一套 UI，store 决定读写与返回 */
 const _wallStores = {
