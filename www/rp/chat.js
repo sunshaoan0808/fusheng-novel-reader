@@ -350,9 +350,11 @@ async function generateImage(cfg, prompt, model){
   throw new Error("生图返回为空");
 }
 async function tts(cfg, text, model, voice){
+  var headers = {"Content-Type": "application/json"};
+  if(cfg.key) headers["Authorization"] = "Bearer " + cfg.key;
   var r = await __fetch(apiBase(cfg) + "/audio/speech", {
     method: "POST",
-    headers: Object.assign({"Content-Type": "application/json", "Authorization": "Bearer " + cfg.key}, __hdr(cfg.base)),
+    headers: Object.assign(headers, __hdr(cfg.base)),
     body: JSON.stringify({model: model, input: text.slice(0, 800), voice: voice || "alloy"}),
   });
   if(!r.ok) throw new Error("TTS 接口 " + r.status);
