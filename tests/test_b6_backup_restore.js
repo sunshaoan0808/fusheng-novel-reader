@@ -125,6 +125,18 @@ const read = (st, k) => { const v = st.getItem(k); return v == null ? null : JSO
   t("R1.2 rollback 不清本机 Key", rR1b && rR1b.ok === true && restoredR1Cfg.key === "sk-LOCAL");
   t("R1.3 rollback 不清角色 soul", restoredR1Card[0].extensions.soul.private === "本机私密");
 
+  /* R2：RP_STORE 异步写失败必须传递给恢复结果，不能靠 MEM/LS 假绿。 */
+  const dstR2 = mkStorage({ "nd_theme_v1": "light" });
+  const srcR2 = await packFrom({ "nd_theme_v1": "dark" }, {});
+  const failingStore = {
+    getSync: k => dstR2.getItem(k),
+    setItemAsync: () => Promise.reject(new Error("IDB commit failed")),
+    cacheSet: () => { throw new Error("cache must not mask write failure"); }
+  };
+  const rR2 = await R.restore(srcR2, { storage: dstR2, store: failingStore, bridge: mkBridge(), b1: B1, pkg: B2, now: NOW });
+  t("R2.1 异步存储失败返回 ok:false", rR2.ok === false && rR2.code === "write");
+  t("R2.2 异步存储失败不把新值当成功", dstR2.getItem("nd_theme_v1") === "light");
+
   /* ---------- B. 同名卡不静默覆盖 ---------- */
   const dstB = mkStorage({ "nd_custom_chars": J([{ id: "old", name: "测试角色", persona: "旧人设" }]) });
   const srcB = await packFrom({ "nd_custom_chars": J([{ id: "new", name: "测试角色", persona: "新人设" }, { id: "z", name: "另一个" }]) }, INC_FULL);

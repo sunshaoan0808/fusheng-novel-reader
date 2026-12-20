@@ -90,32 +90,42 @@ function _storageOf(opts){
   try{ if(typeof localStorage !== "undefined") return localStorage; }catch(e){ /* 忽略：不可用就退回下一层 */ }
   return null;
 }
-function _readRaw(ctx, key){
+function _readRaw(ctx, key, opts){
+  opts = opts || {};
   var store = ctx.store, st = ctx.storage;
-  try{ if(store && store.getSync){ var v = store.getSync(key); if(v != null) return v; } }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  try{ if(st && st.getItem){ var lv = st.getItem(key); if(lv != null) return lv; } }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  return null;
+  /* 回读校验必须绕过 MEM；恢复合并仍可先走同步快路径。 */
+  if(opts.persistent && store && store.getItemAsync){
+    return Promise.resolve().then(function(){ return store.getItemAsync(key); }).then(function(v){
+      return v == null ? null : v;
+    });
+  }
+  try{ if(store && store.getSync){ var v = store.getSync(key); if(v != null) return Promise.resolve(v); } }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  try{ if(st && st.getItem){ var lv = st.getItem(key); if(lv != null) return Promise.resolve(lv); } }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  return Promise.resolve(null);
 }
 function _writeRaw(ctx, key, str){
-  var st = ctx.storage, err = null;
-  if(!st) throw fail("没有可用的 localStorage（无法写入 " + key + "）。", "nostorage");
+  var st = ctx.storage, store = ctx.store;
+  if(store && store.setItemAsync){
+    return Promise.resolve().then(function(){ return store.setItemAsync(key, str); }).then(function(){
+      return str;
+    }, function(e){
+      throw fail("写入存储失败：" + key + "（" + (e && e.message || e) + "）", "write");
+    });
+  }
+  if(!st) return Promise.reject(fail("没有可用的 localStorage（无法写入 " + key + "）。", "nostorage"));
   try{ st.setItem(key, str); }
-  catch(e){ err = e; }
-  if(err) throw fail("写入存储失败：" + key + "（" + (err && err.message || err) + "）", "write");
-  var store = ctx.store;
-  try{ if(store && store.cacheSet) store.cacheSet(key, str); }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  try{
-    if(store && store.syncBig) store.syncBig(key, str);
-    else if(store && store.setItemAsync) Promise.resolve(store.setItemAsync(key, str));
-  }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  catch(e){ return Promise.reject(fail("写入存储失败：" + key + "（" + (e && e.message || e) + "）", "write")); }
+  try{ if(store && store.cacheSet) store.cacheSet(key, str); }catch(e){ /* 缓存失败不改变已写入结果 */ }
+  return Promise.resolve(str);
 }
 function _removeRaw(ctx, key){
   var st = ctx.storage, store = ctx.store;
+  if(store && store.removeItemAsync){
+    return Promise.resolve().then(function(){ return store.removeItemAsync(key); }).then(function(){ return true; });
+  }
   try{ if(st && st.removeItem) st.removeItem(key); }catch(e){ /* 忽略：不可用就退回下一层 */ }
-  try{
-    if(store && store.removeItemAsync) Promise.resolve(store.removeItemAsync(key));
-    else if(store && store.evictFile) store.evictFile(key);
-  }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  try{ if(store && store.evictFile) store.evictFile(key); }catch(e){ /* 忽略：不可用就退回下一层 */ }
+  return Promise.resolve(true);
 }
 
 /* ---------- 合并：角色卡 ---------- */
@@ -459,58 +469,61 @@ function _mergeBranchSrc(cur, inc){
 /* ---------- 单键落域 ---------- */
 function _applyKey(ctx, domainId, job, opts, st){
   var key = job.key, inc = job.value;
-  var curRaw = _readRaw(ctx, key);
-  var cur = (curRaw == null) ? null : parseSafe(curRaw);
-  var now = st.stamp;
-  var out = { key: key, value: inc, skip: false, merged: null, note: "" };
-  if(opts.replaceAll){
-    /* rollback：快照里的键按原样覆盖 */
-    out.merged = null;
-  }else if(domainId === "cards"){
-    if(/^nd_(custom_chars|imported_cards)$/.test(key)){
-      var rc = mergeCards(cur, inc, { overwriteSameName: !!opts.overwriteSameNameCard, stamp: now });
-      out.value = rc.value;
-      out.merged = { added: rc.added, overwritten: rc.overwritten, deduped: rc.deduped };
-    }
-  }else if(domainId === "packages"){
-    if(key === "nd_package_index"){ out.value = _mergePackageIndex(cur, inc); out.merged = { indexMerged: 1 }; }
-  }else if(domainId === "chats"){
-    if(opts.keepBoth && CHATISH.test(key) && curRaw != null){
-      out.key = key + RESTORE_SEP + now;
-      out.note = "keepBoth：" + key + " -> " + out.key;
-    }
-  }else if(domainId === "saves"){
-    if(/^nd_saves_/.test(key)){
-      if(Array.isArray(inc)){
-        var rs = mergeSaveSlots(cur, inc);
-        out.value = rs.value;
-        out.merged = { added: rs.added, replaced: rs.replaced, skipped: rs.skipped };
+  return _readRaw(ctx, key).then(function(curRaw){
+    var cur = (curRaw == null) ? null : parseSafe(curRaw);
+    var now = st.stamp;
+    var out = { key: key, value: inc, skip: false, merged: null, note: "" };
+    if(opts.replaceAll){
+      /* rollback：快照里的键按原样覆盖 */
+      out.merged = null;
+    }else if(domainId === "cards"){
+      if(/^nd_(custom_chars|imported_cards)$/.test(key)){
+        var rc = mergeCards(cur, inc, { overwriteSameName: !!opts.overwriteSameNameCard, stamp: now });
+        out.value = rc.value;
+        out.merged = { added: rc.added, overwritten: rc.overwritten, deduped: rc.deduped };
       }
-    }else if(key === "nd_branchsrc"){
-      out.value = _mergeBranchSrc(cur, inc); out.merged = { branchMerged: 1 };
-    }
-  }else if(domainId === "memories"){
-    var rm = mergeMemory(cur, inc);
-    out.value = rm.value; out.merged = rm.details || null;
-  }else if(domainId === "lore"){
-    if(Array.isArray(inc)){
-      var rl = mergeLore(cur, inc);
-      out.value = rl.value; out.merged = { added: rl.added, replaced: rl.replaced, deduped: rl.deduped };
-    }else{
+    }else if(domainId === "packages"){
+      if(key === "nd_package_index"){ out.value = _mergePackageIndex(cur, inc); out.merged = { indexMerged: 1 }; }
+    }else if(domainId === "chats"){
+      if(opts.keepBoth && CHATISH.test(key) && curRaw != null){
+        out.key = key + RESTORE_SEP + now;
+        out.note = "keepBoth：" + key + " -> " + out.key;
+      }
+    }else if(domainId === "saves"){
+      if(/^nd_saves_/.test(key)){
+        if(Array.isArray(inc)){
+          var rs = mergeSaveSlots(cur, inc);
+          out.value = rs.value;
+          out.merged = { added: rs.added, replaced: rs.replaced, skipped: rs.skipped };
+        }
+      }else if(key === "nd_branchsrc"){
+        out.value = _mergeBranchSrc(cur, inc); out.merged = { branchMerged: 1 };
+      }
+    }else if(domainId === "memories"){
+      var rm = mergeMemory(cur, inc);
+      out.value = rm.value; out.merged = rm.details || null;
+    }else if(domainId === "lore"){
+      if(Array.isArray(inc)){
+        var rl = mergeLore(cur, inc);
+        out.value = rl.value; out.merged = { added: rl.added, replaced: rl.replaced, deduped: rl.deduped };
+      }else{
+        out.value = mergeConfig(cur, inc);
+      }
+    }else if(domainId === "config" || domainId === "prefs"){
       out.value = mergeConfig(cur, inc);
     }
-  }else if(domainId === "config" || domainId === "prefs"){
-    out.value = mergeConfig(cur, inc);
-  }
-  /* 无变化不写：避免无谓刷本地存储与 MEM 镜像 */
-  if(!opts.replaceAll && out.key === key && deepEqual(cur, out.value)){ out.skip = true; return out; }
-  var str = serializeVal(out.value);
-  _writeRaw(ctx, out.key, str);
-  var back = _readRaw(ctx, out.key);
-  if(back !== str) throw fail("回读比对失败：" + out.key + "（写入 " + str.length + "B，读回 "
-    + (back == null ? "null" : back.length + "B") + "）", "verify");
-  if(out.note) st.notes.push(out.note);
-  return out;
+    /* 无变化不写：避免无谓刷本地存储与 MEM 镜像 */
+    if(!opts.replaceAll && out.key === key && deepEqual(cur, out.value)) return out;
+    var str = serializeVal(out.value);
+    return _writeRaw(ctx, out.key, str).then(function(){
+      return _readRaw(ctx, out.key, { persistent: true });
+    }).then(function(back){
+      if(back !== str) throw fail("回读比对失败：" + out.key + "（写入 " + str.length + "B，读回 "
+        + (back == null ? "null" : back.length + "B") + "）", "verify");
+      if(out.note) st.notes.push(out.note);
+      return out;
+    });
+  });
 }
 
 /* ---------- 按域顺序写入 ---------- */
@@ -518,24 +531,30 @@ function _applyAll(ctx, sel, opts, st){
   var order = [];
   WRITE_ORDER.forEach(function(id){ if(sel.byDomain[id]) order.push(id); });
   Object.keys(sel.byDomain).sort().forEach(function(id){ if(order.indexOf(id) < 0) order.push(id); });
-  if(opts.replaceAll) _pruneMissing(ctx, sel, opts.pruneDomains);
-  st.phase = "apply";
   var written = {}, merged = {};
-  for(var i = 0; i < order.length; i++){
-    var id = order[i], jobs = sel.byDomain[id], w = 0, m = {};
-    try{
-      for(var j = 0; j < jobs.length; j++){
-        var r = _applyKey(ctx, id, jobs[j], opts, st);
+  function step(i){
+    if(i >= order.length) return Promise.resolve({ written: written, merged: merged });
+    var id = order[i], jobs = sel.byDomain[id], w = 0, m = {}, j = 0;
+    function one(){
+      if(j >= jobs.length){
+        written[id] = w; merged[id] = m; st.written = written;
+        return step(i + 1);
+      }
+      var job = jobs[j++];
+      return _applyKey(ctx, id, job, opts, st).then(function(r){
         if(r && r.merged) Object.keys(r.merged).forEach(function(k){
           m[k] = (m[k] || 0) + (Number(r.merged[k]) || 0);
         });
         if(r && !r.skip) w++;
-      }
-    }catch(e){ e.domain = id; st.written = written; throw e; }
-    written[id] = w; merged[id] = m;
-    st.written = written;
+        return one();
+      });
+    }
+    return one().catch(function(e){ e.domain = id; st.written = written; throw e; });
   }
-  return { written: written, merged: merged };
+  return Promise.resolve().then(function(){
+    st.phase = "apply";
+    return opts.replaceAll ? _pruneMissing(ctx, sel, opts.pruneDomains).then(function(){ return step(0); }) : step(0);
+  });
 }
 /* rollback 用：删除快照里没有的键，把半恢复的新键清掉。
  * affected = 快照覆盖的域 ∪ 本次恢复尝试过的域（失败域之前/之后写入的新键也要清）。 */
@@ -548,14 +567,15 @@ function _pruneMissing(ctx, sel, domains){
     (sel.byDomain[id] || []).forEach(function(j){ inSnap[id][j.key] = 1; });
   });
   try{ all = ctx.b1.listKeys(ctx.storage, ctx.store, null) || []; }catch(e){ all = []; }
+  var jobs = [];
   all.forEach(function(k){
     var d = null;
     try{ d = ctx.b1.domainOf(k); }catch(e){ /* 忽略：不可用就退回下一层 */ }
     if(!d || !affected[d.id]) return;
     if(inSnap[d.id] && inSnap[d.id][k]) return;   /* 快照里有 -> 由写回覆盖，不删 */
-    _removeRaw(ctx, k); removed++;
+    jobs.push(_removeRaw(ctx, k).then(function(){ removed++; }));
   });
-  return removed;
+  return Promise.all(jobs).then(function(){ return removed; });
 }
 
 /* ---------- 解包（含完整校验） ---------- */
@@ -623,24 +643,25 @@ function restore(input, opts){
     return _snapshot(ctx, st.sel, opts, st);
   }).then(function(snap){
     st.snapshot = snap;
-    var out;
     /* 写入期错误（配额/IO/回读不符）必须 resolve {ok:false,rollback}，不能变成未捕获拒绝：
      * UI 拿到的是"已中止 + 怎么回滚"，而不是一句笼统的异常。 */
-    try{ out = _applyAll(ctx, st.sel, opts, st); }
-    catch(e){ return _failResult(ctx, st, opts, e, notes); }
-    if(snap && snap.name)
-      notes.push("恢复前快照：" + snap.name + "（口径同备份包，存 App 私有目录；pre-restore 份不会被自动保留策略删除，可手动清理）。");
-    var cache = _clearCaches(ctx);
-    if(!cache.histCache)
-      notes.push("未找到 getHist 解析缓存（可能尚未打开聊天）：无需清理。");
-    if(ctx.store && cache.storeMem === "written-keys-refreshed")
-      notes.push("RP_STORE 无整表清空 MEM 的 API：已按写入键刷新内存镜像；界面需刷新/重开聊天才能看到结果。");
-    else
-      notes.push("RP_STORE 内存镜像未刷新（无 store 或缓存 API），需重启/刷新后才能看到结果。");
-    return { ok: true, scope: st.sel.scope, keepBoth: !!opts.keepBoth,
-      snapshot: snap, written: out.written, merged: out.merged, notes: notes,
-      needsReload: true, cache: cache, rollback: _makeRollback(ctx, snap, opts,
-        Object.keys(st.sel.byDomain)) };
+    return _applyAll(ctx, st.sel, opts, st).then(function(out){
+      if(snap && snap.name)
+        notes.push("恢复前快照：" + snap.name + "（完整回滚口径，存 App 私有目录；pre-restore 份不会被自动保留策略删除，可手动清理）。");
+      var cache = _clearCaches(ctx);
+      if(!cache.histCache)
+        notes.push("未找到 getHist 解析缓存（可能尚未打开聊天）：无需清理。");
+      if(ctx.store && cache.storeMem === "written-keys-refreshed")
+        notes.push("RP_STORE 已等待持久化 API 完成；界面需刷新/重开聊天才能看到结果。");
+      else
+        notes.push("RP_STORE 内存镜像未刷新（无 store 或缓存 API），需重启/刷新后才能看到结果。");
+      return { ok: true, scope: st.sel.scope, keepBoth: !!opts.keepBoth,
+        snapshot: snap, written: out.written, merged: out.merged, notes: notes,
+        needsReload: true, cache: cache, rollback: _makeRollback(ctx, snap, opts,
+          Object.keys(st.sel.byDomain)) };
+    }, function(e){
+      return _failResult(ctx, st, opts, e, notes);
+    });
   });
 }
 
