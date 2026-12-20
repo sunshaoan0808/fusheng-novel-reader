@@ -462,8 +462,23 @@ try{
     st.innerHTML = `<span class="immstrip-ph">说点什么…</span><span class="immstrip-go" aria-hidden="true">${icon("send",16)}</span>`;
     st.addEventListener("click", (e)=>{
       e.stopPropagation();
+      /* P1-r：Android 真机点细条弹键盘但输入不进——旧实现只 setTimeout(0) focus，
+       * 键盘 resize 触发的 scroll 又在 activeElement 还是 button 时把栏重新藏掉。 */
+      window.__immRestoringUntil = Date.now() + 1500;
+      try{ markProgScroll(); }catch(_){}
       setBars(true);
-      setTimeout(()=>{ const i = document.getElementById("chat_in"); if(i && !i.disabled) i.focus(); }, 0);
+      const __focusChatIn = ()=>{
+        try{
+          const i = document.getElementById("chat_in");
+          if(i && !i.disabled){
+            i.focus({preventScroll:true});
+            try{ i.click(); }catch(_2){}
+          }
+        }catch(_){}
+      };
+      setTimeout(__focusChatIn, 60);
+      setTimeout(__focusChatIn, 220);
+      setTimeout(()=>{ window.__immRestoringUntil = 0; }, 1600);
     });
     wrap.appendChild(st);
   }
@@ -540,6 +555,15 @@ log.addEventListener("touchstart", (e)=>{
  * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
  * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
 let barsArmed = false;
+/* P1-r：新进聊天/刚重建日志时重置进场宽限；旧聊天里滑过留下的 barsArmed=true
+ * 会让新聊天的 CG 图迟到落图/自动吸底滚动误触发隐藏底栏（只剩细条）。 */
+window.__chatEnterResetBars = function(){
+  try{
+    barsArmed = false;
+    markProgScroll();
+    setBars(true);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 log.addEventListener("touchmove", (e)=>{
   if(barsArmed || armY == null) return;
   const t = e.touches[0];
@@ -678,7 +702,7 @@ log.addEventListener("scroll", ()=>{
    * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
   if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
+  if(barsArmed && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");

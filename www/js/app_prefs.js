@@ -828,6 +828,10 @@ if(!log) return;
 const _sig = chatRenderSig(_k, h);
 /* 切角色/重进聊天会重建 #chatlog（DOM 为空但签名仍是旧的），此时必须强制重绘 */
 const _domFresh = !log.firstChild;
+/* P1-r：新进聊天/重建日志时恢复完整输入栏与进场宽限，避免 CG 图迟到/自动吸底把底栏藏成细条 */
+if(_domFresh && typeof window.__chatEnterResetBars === "function"){
+  try{ window.__chatEnterResetBars(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 if(_sig === __chatRenderSig && !(_domFresh && h.length)){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
   if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
