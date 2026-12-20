@@ -95,7 +95,7 @@ const __kp = __scrollKeepBegin("ailog");
   const dirN = (typeof RP_AILOG !== "undefined" && RP_AILOG.directives) ? RP_AILOG.directives().length : 0;
   const analyses = (typeof RP_AILOG !== "undefined") ? RP_AILOG.loadAnalyses() : [];
   let h = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`
-    + `<div class="card"><div class="kv">每一次调用 AI 的<b>完整提示词、思考过程、答复</b>都记在这里（主聊天、导演、世界模拟、摘要等全覆盖），只存本机。上限 ${st.maxN || 40} 条 / 约 ${Math.round((st.maxChars || 1200000) / 10000)} 万字，超限自动淘汰最旧的。</div>`
+    + `<div class="card"><div class="kv">每一次调用 AI 的<b>完整提示词、思考过程、答复</b>都记在这里（主聊天、导演、世界模拟、摘要等全覆盖），只存本机。上限 ${st.maxN || 40} 条 / 约 ${Math.round((st.maxChars || 300000) / 10000)} 万字，超限自动淘汰最旧的。</div>`
     + `<div class="kv" style="margin-top:6px">当前 ${st.n} 条 · 共 ${st.chars} 字 · 自动记录 <b>${st.enabled ? "开" : "关"}</b></div>`
     + `<div class="kv" style="margin-top:2px">分环：聊天类 ${st.chatN || 0}/${st.maxChat || 30} 条 · 蒸馏类 ${st.distillN || 0}/${st.maxDistill || 15} 条（互不冲走）</div>`
     + (()=>{ const hint = (typeof RP_AILOG !== "undefined" && RP_AILOG.diagHint) ? RP_AILOG.diagHint() : null;
