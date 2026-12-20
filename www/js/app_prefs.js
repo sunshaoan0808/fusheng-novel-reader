@@ -294,9 +294,20 @@ return `
    且 position:fixed / env() 各引擎行为不一致。改为只缩 font-size：
    所有字号写成 calc(Npx * var(--fs))，布局盒子（padding/高度/宽度）不动。*/
 const FONT_SCALES = [0.9, 1, 1.15, 1.3];
+/* W4 字号键归一：唯一事实源 nd_font_scale；存量旧键 nd_fontscale 仅在全局键无值时兜底
+   （迁移写回新键并即删旧键，脏值不迁）。与 soul_p.fontScale / index.html 首屏同口径。 */
 function getFontScale(){
-  let v = 1;
-  try{ v = parseFloat(localStorage.getItem("nd_font_scale")); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let raw = null;
+  try{ raw = localStorage.getItem("nd_font_scale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(raw == null){
+    let old = null;
+    try{ old = localStorage.getItem("nd_fontscale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(old != null && old !== "" && !isNaN(parseFloat(old))){
+      raw = old;
+      try{ localStorage.setItem("nd_font_scale", old); localStorage.removeItem("nd_fontscale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+  }
+  const v = parseFloat(raw);
   return FONT_SCALES.indexOf(v) >= 0 ? v : 1;   /* 只认设置页给的档位，脏值回落 1 */
 }
 function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
