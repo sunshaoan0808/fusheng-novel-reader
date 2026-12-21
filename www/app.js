@@ -904,8 +904,6 @@ window.wipeAll = async ()=>{
 if(!(await uiConfirm("清空数据", "清空所有任务、聊天记录和 API 配置？产物数据不受影响。", "清空"))) return;
 window.__wipeAllData({clearAll:false, after:()=>{ rpToast("已清空"); showSettings(); }});
 };
-
-
 /* ================= 分析任务 (通用周期分析引擎 UI) ================= */
 window.showATasks = async (name)=>{
 __backAction = ()=>showChat();
@@ -1002,8 +1000,6 @@ function(c,ms,t){ return RP_NET.complete(c,ms,t); }, hint, id);
 rpToast(ran.length ? "已运行: "+ran.join("、") : "未能运行 (检查提示词/聊天记录/网络)");
 showATasks(name);
 };
-
-
 /* ================= 写卡助手 ================= */
 /* 写卡页生成卡内的两种方式切换: 一句话描述 (vibeGen) / 名字+设定 (quickGenCard),
  * 两个 pane 都留在 DOM 里, 只切显隐, 两条生成流程的 id 与函数原样可用 */
@@ -1017,7 +1013,6 @@ q.style.display = isV ? "none" : "";
 if(tv) tv.className = "btn" + (isV ? "" : " ghost");
 if(tq) tq.className = "btn" + (isV ? " ghost" : "");
 };
-
 window.showWriter = ()=>{
 __backAction = null;
 titleEl.textContent = "写卡助手";
@@ -1061,7 +1056,6 @@ ops:`<button class="go" onclick="event.stopPropagation();chatWith('custom','${jq
 <div class="btnrow"><button class="btn" onclick="newWriter()">${icon("plus")} 新建写卡</button></div>
 <div class="hint">写卡全程走你在设置里配置的模型, 每步约 1-3 次调用。写完的角色可直接开聊, 也能配分析任务。</div>`;
 };
-
 /* ============ P1-3: 一键生成角色卡 ============ */
 let QG_ABORT = null;
 window.quickGenAbort = ()=>{ if(QG_ABORT){ QG_ABORT.aborted = true; } };
@@ -1088,7 +1082,6 @@ status.textContent = signal.aborted ? "已中断" : "生成失败: " + e.message
 }
 btn.disabled = false; cancel.style.display = "none"; QG_ABORT = null;
 };
-
 /* ============ VibeCreate 式"一句话生成角色" (对标 C.AI VibeCreate) ============ */
 let VIBE_STATE = {desc: "", attempt: 0, card: null, busy: false};
 const VIBE_PHASES = ["正在生成角色…", "正在构思性格…", "正在写开场白…", "正在润色卡片…"];
@@ -1161,7 +1154,6 @@ VIBE_STATE.card = null;
 if(!silent){ rpToast("已保存"); showWriter(); }
 return id;
 };
-
 /* ============ P1-2: 角色卡编辑器(自创卡/导入卡通用) ============ */
 window.editCard = (src, id)=>{
 const card = src==="custom"
@@ -1455,141 +1447,6 @@ if(!localStorage.getItem("nd_onboarded")) showOnboard(localStorage.getItem("nd_o
 })();
 
 /* ================= 穿越 P0: 魂穿 / 肉身穿越 ================= */
-function travPlayerName(){
-  if(CHAT.mode === "traverse"){
-    const trav = RP_TRAVERSE.get(CHAT.travId);
-    if(trav) return RP_TRAVERSE.playerNameOf(trav);
-  }
-  return "我";
-}
-function travWorlds(){
-  const out = [];
-  (INDEX || []).forEach(r=>out.push({kind:"book", id:r.run_id,
-    name:"《"+r.novel+"》", sub:"蒸馏世界 · "+((r.characters||[]).length)+" 位角色"}));
-  try{ RP_CARDIMPORT.list().forEach(c=>out.push({kind:"card", id:c.id,
-    name:"《"+c.name+"》的世界", sub:"导入角色卡"})); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return out;
-}
-function showTraverse(){
-/* 穿越家族（魂穿/走原著线/黄金路径/组团）都会读 runs：进穿越页先拉全量 */
-if(guardAllRuns(function(){ showTraverse(); })) return;
-try{ if(typeof window.RP_LAZY !== "undefined" && window.RP_LAZY && !window.RP_LAZY.groupReady("distillpkg")) window.RP_LAZY.ensureGroup("distillpkg").catch(function(){}); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-__backAction = null;
-  document.body.classList.remove("chatmode","immersive"); /* P2-1: 切页同时清 immersive, 不留残 */
-  titleEl.innerHTML = icon("book-open")+" 穿越"; subEl.textContent = "进入书里活";
-  const hintTimeline = `<div class="hint" style="margin:0 0 10px">🕰️ 穿越是独立的时间线：这里发生的事，不会影响「聊天」里的对话和记忆。</div>`;
-  const modes = [
-    {id:"plotline", ic:"clapperboard", name:"走原著线", desc:"沿导演因果蓝图推进剧情，在决策点做选择", ok:true},
-    {id:"soul", ic:"user", name:"魂穿", desc:"成为TA：扮演原著角色，走进TA的人生", ok:true},
-    {id:"body", ic:"users", name:"肉身穿越", desc:"成为自己：现代人直穿，或捏一个古代身份", ok:true},
-    {id:"isekai", ic:"repeat", name:"异世界穿越", desc:"把角色送进另一部作品（林黛玉去水浒）", ok:true},
-    {id:"party", ic:"chat", name:"组团穿越", desc:"和多名角色组队一起穿", ok:true},
-  ];
-  const recents = RP_TRAVERSE.recent();
-  view.innerHTML = `
-  <div class="golden-hero" onclick="goldenPickBook()">
-    <div><div class="gh-title">✨ 一键魂穿开局</div>
-    <div class="gh-desc">选书 → 选人 → 选开场，3 步直入原著因果线</div></div>
-    <div class="tm-go">›</div>
-  </div>
-  ${hintTimeline}
-  <div class="travmodes travmodes-noseal">${modes.map(m=>`
-    <div class="travmode${m.ok?"":" locked"}" ${m.ok?`onclick="travMode('${jq(m.id)}')"`:""}>
-      <div class="tm-icon">${icon(m.ic,24)}</div>
-      <div class="tm-body"><div class="tm-name">${m.name}</div>
-      <div class="tm-desc">${m.desc}</div></div>
-      ${m.ok?`<div class="tm-go">›</div>`:`<div class="tm-desc">即将到来</div>`}
-    </div>`).join("")}</div>
-  <h2 class="sec">酒馆角色卡</h2>
-  <div class="card"><div class="kv">把 SillyTavern 角色卡（PNG/JSON）导进来，也能穿进 TA 的世界</div>
-  <div class="btnrow" style="margin-top:8px"><button class="btn" onclick="travImport()">${icon("upload")} 导入角色卡</button>
-  <button class="btn ghost" onclick="travVisionPick()">🖼️ 看图写卡</button></div>
-  <div class="hint">看图写卡：选一张没有内嵌卡片数据的图片，AI 识别图中人物并写成角色卡（一图多人会自动拆成多张）。需要 vision 模型。</div>
-  <div id="impList" style="margin-top:8px">${importedListHTML()}</div></div>
-  <h2 class="sec">最近穿越</h2>
-  <div>${recents.length ? recents.map(travRecentHTML).join("") : uiEmptyState({title:"还没有穿越记录", reason:"第一次穿越还没开始，选一本书就能进入角色和开场。", primaryLabel:"一键魂穿开局", primaryAction:"goldenPickBook()", secondaryLabel:"导入角色卡", secondaryAction:"travImport()", icon:"穿"})}</div>
-  <input type="file" id="travFile" accept=".png,.json" style="display:none" onchange="travImportFile(this)">
-  <input type="file" id="travVisionFile" accept="image/*" style="display:none" onchange="travVisionFile(this)">`;
-  window.scrollTo(0,0);
-}
-function importedCardReportHTML(card){
-  const r = card && card.conversionReport, ir = card && card.inputReport;
-  if(!r && !ir) return "";
-  /* path/source/reason 均由 RP_CARDREPORT 统一导出，逐项可定位输入路径 */
-  if(typeof RP_CARDREPORT !== "undefined" && RP_CARDREPORT && typeof RP_CARDREPORT.buildCardReport === "function"){
-    const rep = RP_CARDREPORT.buildCardReport(card), sum = RP_CARDREPORT.summarize(rep);
-    const text = RP_CARDREPORT.exportReport(rep, {format:"text"});
-    const cid = jq(card.id || "");
-    return `<details style="margin-top:8px"><summary class="meta">${esc(sum.text)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(text)}</pre><div class="btnrow"><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${cid}','json')">复制 JSON 报告</button><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${cid}','markdown')">复制 Markdown 报告</button></div></details>`;
-  }
-  if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
-  const converted = Array.isArray(r.converted) ? r.converted.length : 0;
-  const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
-  const warnings = Array.isArray(r.warnings) ? r.warnings.length : 0;
-  const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
-  const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
-  const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
-  /* sapiB: 内容转换（世界书/提示槽位/多开场/宏/QuickReply）单独一行汇总, 明细同屏可查。 */
-  let contentHTML = "";
-  try{
-    if(card && card.contentReport && typeof RP_CARDIMPORT.contentReportText === "function"){
-      const cc = card.contentReport.counts || {};
-      const contentSummary = `内容转换 · 已转 ${cc.converted || 0} · 降级 ${cc.degraded || 0} · 剥离 ${cc.stripped || 0} · 待人工 ${cc.manual || 0}`;
-      contentHTML = `<details style="margin-top:6px"><summary class="meta">${esc(contentSummary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.contentReportText(card))}</pre></details>`;
-    }
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>` + contentHTML;
-}
-window.cardReportCopy = function(id, format){
-  try{
-    const card = RP_CARDIMPORT.findById(id);
-    if(!card || typeof RP_CARDREPORT === "undefined"){ rpToast("未找到转换报告"); return; }
-    const out = RP_CARDREPORT.exportReport(RP_CARDREPORT.buildCardReport(card), {format: format || "json"});
-    if(typeof copyText === "function") copyText(out, format === "markdown" ? "Markdown 报告已复制" : "JSON 报告已复制");
-  }catch(e){ rpToast("导出失败：" + (e && e.message || e)); }
-};
-function importedListHTML(){
-  let list = [];
-  try{ list = RP_CARDIMPORT.list(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  if(!list.length) return `<div class="meta">还没有导入过角色卡</div>`;
-  /* 续玩口径统一（aibox P1）: 导入卡在 hub 原只有编辑/删除, 玩要去别处且穿越恒起新会话——
-     现在单聊续玩（与书架同一 chatWith）与已有穿越会话的续玩（travResume）都在原地可达。 */
-  let recents = [];
-  try{ recents = RP_TRAVERSE.recent() || []; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  return list.map(c=>{
-  const lastTrav = recents.find(t=>t.worldKind === "card" && t.worldId === c.id);
-  return `<div style="margin-bottom:10px"><div class="kvline" style="display:flex;align-items:center;gap:8px"><span>${esc(c.name)}</span>
-  <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
-  <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
-  ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
-  <button class="btn ghost sm" onclick="event.stopPropagation();importFlowPanel('${jq(c.id)}')">导入流水线</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>${importFlowSummaryHTML(c)}${importedCardReportHTML(c)}</div>`; }).join("");
-}
-/* 导入卡列表的单行摘要：链路状态 + 已登记脚本数 + 变量条数，未跑过链路的老卡返回空。 */
-function importFlowSummaryHTML(card){
-  const f = card && card.importFlow;
-  if(!f || !f.report) return "";
-  const c = f.report.counts || {};
-  const stages = Array.isArray(f.stages) ? f.stages.length : 0;
-  const plugins = (f.script && Array.isArray(f.script.manifests)) ? f.script.manifests.length : 0;
-  const vars = countVars(f.vars && f.vars.initial);
-  const text = `导入流水线 · ${stages} 段 · 状态 ${f.report.status} · 已转换 ${c.converted || 0} · 剥离 ${c.stripped || 0}` +
-    (plugins ? ` · 脚本 ${plugins}` : "") + (vars ? ` · 变量 ${vars}` : "");
-  return `<div class="meta" style="margin-top:4px">${esc(text)}</div>`;
-}
-function countVars(obj){
-  if(!obj || typeof obj !== "object") return 0;
-  let n = 0;
-  Object.keys(obj).forEach(k=>{
-    const v = obj[k];
-    n += (v && typeof v === "object" && !Array.isArray(v)) ? countVars(v) : 1;
-  });
-  return n;
-}
-/* 导入流水线面板：报告全文 + 脚本授权（只渲染能力白名单，不执行自由 JS）+ 变量初值。
- * 授权只影响本次面板里的运行时，卡片本身不含可执行脚本入口。 */
-/* 能力中文名。键就是白名单本身（RP_IMPORTFLOW.CAPABILITIES），渲染时只认这六项。 */
 const IMPORTFLOW_CAP_LABEL = {
   "card.read": "读卡", "vars.read": "读变量", "vars.write": "写变量",
   "message.compose": "起草消息", "ui.toast": "提示", "replay.mark": "重放标记",
