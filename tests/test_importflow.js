@@ -193,7 +193,7 @@ t("止损：无插件卡也能走完全链路", (() => {
 
 /* ---------- UI 入口可达 ---------- */
 const HTML = fs.readFileSync(path.join(WWW, "index.html"), "utf8");
-const APP = fs.readFileSync(path.join(WWW, "app.js"), "utf8");
+const APP = fs.readFileSync(path.join(WWW, "app.js"), "utf8") + fs.readFileSync(path.join(WWW, "js/app_shelf.js"), "utf8"); /* 导入流水线入口按钮已迁 app_shelf.js，面板定义仍在 app.js */
 t("UI: index.html 加载 rp/importflow.js（顺序在 varsadapter 之后）", (() => {
   const i = HTML.indexOf('src="rp/importflow.js"');
   const j = HTML.indexOf('src="rp/varsadapter.js"');
@@ -205,7 +205,8 @@ t("UI: 导入成功页给出「导入流水线」入口按钮", /importFlowPanel
   /onclick="[^"]*importFlowPanel/.test(APP));
 t("UI: 导入卡列表入口带报告与授权摘要", /importFlowSummaryHTML|flowSummary/.test(APP));
 t("UI: 授权 UI 只按能力白名单渲染（无自由 JS）", (() => {
-  const win = APP.slice(APP.indexOf("importFlowPanel"), APP.indexOf("importFlowPanel") + 9000);
+  const capAt = APP.indexOf("IMPORTFLOW_CAP_LABEL"); /* 白名单标签表在面板定义前，入口按钮已迁 app_shelf.js */
+  const win = APP.slice(capAt, capAt + 9000);
   return /card\.read/.test(win) && /vars\.write/.test(win) && !/eval\(|new Function/.test(win);
 })());
 t("startup 源清单包含 importflow.js", (() => {

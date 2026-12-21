@@ -49,7 +49,7 @@ const weird = CI.convertCardContent({data: {name: "无内容"}});
 t("无内容卡安全", weird && weird.report.counts.converted === 0 && weird.worldbook.length === 0);
 
 /* UI 接线: 导入卡列表同时展示内容转换汇总。 */
-const APP = fs.readFileSync(`${WWW}/app.js`, "utf8");
+const APP = fs.readFileSync(`${WWW}/app.js`, "utf8") + fs.readFileSync(`${WWW}/js/app_shelf.js`, "utf8"); /* importedCardReportHTML 已迁 app_shelf.js */
 t("UI 展示内容转换报告", /function importedCardReportHTML/.test(APP) &&
   /card\.contentReport/.test(APP) && /contentReportText\(card\)/.test(APP));
 

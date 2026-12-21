@@ -6,7 +6,7 @@ const files = {
   shelf: read("js/app_shelf.js"),
   study: read("js/app_study.js"),
   router: read("js/app_study_router.js"),
-  plot: read("app.js"),
+  plot: read("app.js") + read("js/app_shelf.js"), /* 穿越入口已迁 app_shelf.js */
   relation: read("js/app_relation.js"),
   index: read("index.html"),
   css: read("style.css")

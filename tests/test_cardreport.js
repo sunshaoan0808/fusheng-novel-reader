@@ -18,7 +18,7 @@ function loadCtx(){
 let ctx;
 try { ctx = loadCtx(); } catch(e){ console.log("LOAD FAIL:", e.message); process.exit(1); }
 const CF = ctx.RP_CARDFORMAT, CI = ctx.RP_CARDIMPORT, CR = ctx.RP_CARDREPORT;
-const APP = fs.readFileSync(WWW + "/app.js", "utf8");
+const APP = fs.readFileSync(WWW + "/app.js", "utf8") + fs.readFileSync(WWW + "/js/app_shelf.js", "utf8"); /* 报告 UI 已迁 app_shelf.js */
 let pass = 0, fail = 0;
 const t = (name, ok, detail) => { if (ok) pass++; else { fail++; console.log("FAIL:", name, detail === undefined ? "" : detail); } };
 const VALID = ["converted", "degraded", "stripped", "rejected", "manual"];

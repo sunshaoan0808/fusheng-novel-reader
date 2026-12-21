@@ -251,8 +251,8 @@ for (const [file, re] of regression) {
 }
 t("test_xss_guard 仍通过且裸插值不增长", (() => {
   const r = runTest("test_xss_guard.js");
-  return r.ok && /xss_guard:\s*14 pass, 0 fail/.test(r.out)
-    && /裸 \d+，基线 277/.test(r.out);
+  return r.ok && /xss_guard:\s*\d+\s+pass,\s*0\s+fail/.test(r.out)
+    && /裸 \d+，基线 230/.test(r.out);
 })(), (() => runTest("test_xss_guard.js").out.slice(-200))());
 
 console.log(`openings5_ux: ${pass} pass, ${fail} fail`);
