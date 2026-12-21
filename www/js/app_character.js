@@ -574,8 +574,8 @@ function _vrRender(runId, name, st){
   try{ document.body.classList.remove("chatmode", "immersive"); }catch(e){}
   titleEl.innerHTML = "状态重放";
   subEl.textContent = (name || "角色") + " · 任意轮状态查看 / 对比";
-  var rq = jq(runId), nq = jq(name);
-  var h = `<button class="back" onclick="charDetail('${rq}','${nq}')">${icon("back")} 返回</button>`;
+  var rq = runId, nq = name;
+  var h = `<button class="back" onclick="charDetail('${jq(rq)}','${jq(nq)}')">${icon("back")} 返回</button>`;
   if(!replay){
     h += `<div class="empty">这张卡暂无可重放的状态<br><span style="font-size:calc(12px * var(--fs))">需要 RP_VARS 变量仓与卡世界书初始化值。</span></div>`;
     view.innerHTML = h;
@@ -607,21 +607,21 @@ function _vrRender(runId, name, st){
         ? `<div class="hint" style="margin-top:4px">跳过/错误：${esc(r.errors.slice(0, 3).join("；"))}</div>` : "";
       return `<div class="card"><div class="row" style="align-items:center;gap:8px"><div style="flex:1">`
         + `<b>${esc(r.label)}</b> ${meta} ${mid}</div>`
-        + `<button class="btn ghost" style="font-size:calc(12px * var(--fs))" onclick="varReplayRound('${rq}','${nq}',${r.round})">查看本轮</button></div>`
+        + `<button class="btn ghost" style="font-size:calc(12px * var(--fs))" onclick="varReplayRound('${jq(rq)}','${jq(nq)}',${jq(r.round)})">查看本轮</button></div>`
         + `<div class="kvline" style="margin-top:6px">${summary}</div>${errs}</div>`;
     }).join("");
     var fromDef = Math.max(0, rounds.length - 2);
     var toDef = Math.max(0, rounds.length - 1);
     var opts = function(sel){
       return rounds.map(function(r){
-        return `<option value="${r.round}"${r.round === sel ? " selected" : ""}>${esc(r.label)}</option>`;
+        return `<option value="${jq(r.round)}"${r.round === sel ? " selected" : ""}>${esc(r.label)}</option>`;
       }).join("");
     };
     h += `<h2 class="sec">对比任意两轮</h2><div class="card">`
       + `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">`
       + `<select id="vrFrom" style="flex:1">${opts(fromDef)}</select><span>→</span>`
       + `<select id="vrTo" style="flex:1">${opts(toDef)}</select>`
-      + `<button class="btn" onclick="varReplayCompare('${rq}','${nq}',Number(document.getElementById('vrFrom').value),Number(document.getElementById('vrTo').value))">对比</button>`
+      + `<button class="btn" onclick="varReplayCompare('${jq(rq)}','${jq(nq)}',Number(document.getElementById('vrFrom').value),Number(document.getElementById('vrTo').value))">对比</button>`
       + `</div><div class="hint" style="margin-top:6px">选任意两轮，查看两轮之间所有状态字段的新增 / 删除 / 修改。</div></div>`;
   } else if(mode === "round"){
     var ri = _vrClampRound(rounds, st.round);
@@ -630,14 +630,14 @@ function _vrRender(runId, name, st){
     h += `<h2 class="sec">状态快照 · ${esc(r.label)}</h2>`;
     h += `<div class="hint" style="margin:2px 0 10px">`
       + (r.round > 0
-        ? `第 ${r.round} 轮 · ${r.applied} 应用 · ${r.skipped} 跳过${r.paused ? " · paused" : ""}${r.mid ? " · 消息 " + esc(r.mid) : ""}`
+        ? `第 ${jq(r.round)} 轮 · ${r.applied} 应用 · ${r.skipped} 跳过${r.paused ? " · paused" : ""}${r.mid ? " · 消息 " + esc(r.mid) : ""}`
         : "重放起点（卡世界书初始值）")
       + `</div>`;
     var nav = `<div class="btnrow" style="margin-bottom:8px">`
-      + `<button class="btn ghost" onclick="openVarReplay('${rq}','${nq}')">返回时间线</button>`
-      + (ri > 0 ? `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ri - 1})">上一轮</button>` : "")
-      + (ri < rounds.length - 1 ? `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ri + 1})">下一轮</button>` : "")
-      + `<button class="btn ghost" onclick="varReplayCompare('${rq}','${nq}',0,${ri})">与初始对比</button></div>`;
+      + `<button class="btn ghost" onclick="openVarReplay('${jq(rq)}','${jq(nq)}')">返回时间线</button>`
+      + (ri > 0 ? `<button class="btn ghost" onclick="varReplayRound('${jq(rq)}','${jq(nq)}',${jq(ri - 1)})">上一轮</button>` : "")
+      + (ri < rounds.length - 1 ? `<button class="btn ghost" onclick="varReplayRound('${jq(rq)}','${jq(nq)}',${jq(ri + 1)})">下一轮</button>` : "")
+      + `<button class="btn ghost" onclick="varReplayCompare('${jq(rq)}','${jq(nq)}',0,${jq(ri)})">与初始对比</button></div>`;
     h += nav;
     if((df2.changes || []).length){
       h += `<h2 class="sec">本轮变化${prev ? "（相对 " + esc(prev.label) + "）" : ""}</h2><div class="card">${_vrDiffList(df2)}</div>`;
@@ -661,8 +661,8 @@ function _vrRender(runId, name, st){
     var df3 = (R && typeof R.diffVars === "function") ? R.diffVars(ra.snapshot, rb.snapshot) : {changes: []};
     h += `<h2 class="sec">状态对比 · ${esc(ra.label)} → ${esc(rb.label)}</h2>`;
     var nav2 = `<div class="btnrow" style="margin-bottom:8px">`
-      + `<button class="btn ghost" onclick="openVarReplay('${rq}','${nq}')">返回时间线</button>`
-      + `<button class="btn ghost" onclick="varReplayCompare('${rq}','${nq}',${ti},${fi})">交换方向</button></div>`;
+      + `<button class="btn ghost" onclick="openVarReplay('${jq(rq)}','${jq(nq)}')">返回时间线</button>`
+      + `<button class="btn ghost" onclick="varReplayCompare('${jq(rq)}','${jq(nq)}',${jq(ti)},${jq(fi)})">交换方向</button></div>`;
     h += nav2;
     if((df3.changes || []).length){
       h += `<div class="card"><div class="kvline" style="margin-bottom:6px"><b>${df3.changes.length} 处差异</b> <span class="meta">${esc(ra.label)} 为对比前 → ${esc(rb.label)} 为对比后</span></div>`
@@ -671,8 +671,8 @@ function _vrRender(runId, name, st){
       h += `<div class="card"><div class="kvline">两轮状态一致，无差异。</div></div>`;
     }
     h += `<div class="btnrow" style="margin-top:8px">`
-      + `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${fi})">查看${esc(ra.label)}</button>`
-      + `<button class="btn ghost" onclick="varReplayRound('${rq}','${nq}',${ti})">查看${esc(rb.label)}</button></div>`;
+      + `<button class="btn ghost" onclick="varReplayRound('${jq(rq)}','${jq(nq)}',${jq(fi)})">查看${esc(ra.label)}</button>`
+      + `<button class="btn ghost" onclick="varReplayRound('${jq(rq)}','${jq(nq)}',${jq(ti)})">查看${esc(rb.label)}</button></div>`;
   }
   h += `<div style="height:40px"></div>`;
   view.innerHTML = h;

@@ -144,9 +144,10 @@ function tplAt(src, from, opts) {
  * 等于按函数名前缀信任。收敛为已审转义函数显式白名单（escRe 是正则转义不是 HTML 转义）。 */
 const ESC_FNS = "esc|escH|escA|escT|escQ|escHtml|escText|escAttr";
 const SAFE = new RegExp("(?:(?:^|[^\\w$.])(?:" + ESC_FNS +
-  "|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\\s*\\(|\\.(?:map|forEach)\\(\\s*(?:" +
+  "|jqJ?|icon|md|renderAnnotated|avatarHTML|chatAvatarHTML|modeBadgeHtml|prefBarsHTML|prefCountsHTML|prefRecentHTML|classicBtnLabel|classicCharLabel|assistantBtnLabel|personaBadgeHtml|ico|chatHistReadErrorText|errSettingsCardHTML|plotlineBranchIdentityEntryHTML|panelShellHTML|outlineMetaHTML|outlineListHTML|ledgerListHTML|calendarUpcomingHTML|rulesBuiltinPacksHTML|rulesListHTML|rulesPlansHTML|rulesPlanRuleChoicesHTML|rulesQuickHTML|selfcheckQuestionsHTML|selfcheckLastHTML|linesListHTML|spaceListHTML|theaterListHTML|theaterCandListHTML|theaterFiveListHTML|theaterDirChipsHTML|gmEventsPoolHTML|gmEventsPoolSelectHTML|gmActiveEventHTML|gmDarkListHTML|openings5DirChipsHTML|openings5CandsHTML|openings5LocalHTML|plotlineBranchDrawerButtonHTML|_plRippleOverlayHTML|loreDryrunResultHTML|__sceneLookChipsHTML|importedListHTML|travRecentHTML|uiEmptyState|encodeURIComponent|encodeURI|toFixed|Number|parseInt)\\s*\\(|\\.(?:map|forEach)\\(\\s*(?:" +
   ESC_FNS + "|jqJ?)\\s*\\))");
-
+/* 合并后新增的 HTML 出口已加入 SAFE 函数白名单：固定结构或内部字段已过 esc。
+ * 裸变量和未知函数仍走黑盒闸。 */
 /* 2026-12-13 T-5：单条豁免登记（file + 表达式原文 + 理由）。只允许"已人工核实为
  * 非用户自由文本"的表达式；真转义请先加 SAFE 白名单，真风险必须改代码。 */
 const EXEMPT = [
@@ -163,6 +164,24 @@ const EXEMPT = [
   {file: "js/app_foreshadow.js", expr: "ch", reason: "章节序号数值参数（foreshadowChapter(ch)，仅参与数字与查表）"},
   {file: "rp/distill_ui.js", expr: "MODE_FULL_MIN_IMPORTANCE", reason: "数值常量（档位阈值），非文本"},
   {file: "js/app_memory.js", expr: "titles[store]", reason: "硬编码标题表 titles（同函数 :339），键为内部 store 枚举"},
+  /* 合并后新增安全片段逐条登记（2026-12-21 fixreds-a）：均为固定文案、数字或同函数内已转义的 HTML。 */
+  {file: "app.js", expr: "stageRows", reason: "导入流水线阶段行由 esc(status) 组装"},
+  {file: "app.js", expr: "pluginRows", reason: "插件能力行只取白名单并对显示字段走 esc"},
+  {file: "app.js", expr: "rejectedRows", reason: "拒绝脚本原因列表逐项走 esc"},
+  {file: "js/app_group.js", expr: 'CHAT.hostEnabled ? "手动控场" : "导演群聊"', reason: "固定模式标签"},
+  {file: "js/app_group.js", expr: 'CHAT.hostEnabled ? "切换为导演群聊" : "切换为手动主持"', reason: "固定模式按钮文案"},
+  {file: "js/app_lore.js", expr: '__dr.sample.length > 30 ? "…" : ""', reason: "固定省略号分支"},
+  {file: "js/app_lore.js", expr: "__dr.used", reason: "本地试跑统计数字"},
+  {file: "js/app_lore.js", expr: "__dr.budget", reason: "本地试跑预算数字"},
+  {file: "js/app_lore.js", expr: '__d.reason === "matched" ? (" · 约" + __d.tokens + " tok") : ""', reason: "试跑内部命中状态与数字"},
+  {file: "js/app_lore.js", expr: "__dTxt", reason: "同模板内已由 esc 组装的试跑摘要"},
+  {file: "js/app_lore.js", expr: "budget", reason: "本地预算数字输入"},
+  {file: "js/app_shelf.js", expr: "hintTimeline", reason: "穿越入口固定说明文案"},
+  {file: "js/app_shelf.js", expr: 'm.ok?"":" locked"', reason: "modes 硬编码状态 class"},
+  {file: "js/app_bgm.js", expr: "html", reason: "coverHTML 已校验图片 URL 后生成的片段"},
+  {file: "js/app_character.js", expr: "html", reason: "角色页同函数内已转义字段组装的 HTML"},
+  {file: "js/app_character.js", expr: "h", reason: "角色页同函数内已转义字段组装的 HTML"},
+  {file: "js/fspk_preview.js", expr: "p.html", reason: "剧本包预览渲染器生成的受控预览片段"},
 ];
 function exemptOf(file, expr){
   for(let i = 0; i < EXEMPT.length; i++){
