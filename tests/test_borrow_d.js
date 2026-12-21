@@ -86,8 +86,11 @@ const hnots = [{role:"user",content:"a"},{role:"user",content:"b"}];
 r = vm.runInContext("rewindCheck(" + JSON.stringify(hnots) + ", 0)", ctx);
 t("21 无ts旧消息不拦", r && r.ok===true);
 // 完整流程：回溯到 idx=2，之后 3 条移入新分支
+async function testRewind21(){
+/* rewindMsg 已 async 化（uiConfirm）且 P0-13 确认后会重读历史：必须等它跑完再动其它场景，
+ * 否则后面同步段落覆写 HKEY 会让它判定"消息已变化"而取消。放到文件尾定时器内串行执行。 */
 store[HKEY] = JSON.stringify([mk("user","u1"),mk("assistant","a1"),mk("user","u2"),mk("assistant","a2"),mk("assistant","a3")]);
-(async ()=>{ /* rewindMsg 已 async 化（uiConfirm）: 本段断言进异步块, 汇总在文件尾 300ms 定时器内 */
+store["nd_saves_"+HKEY] = "[]";
 ctx.uiConfirm = async ()=>true; /* 全量加载后真 uiConfirm 会覆盖桩且在假 DOM 里崩, 场景前重钉 */
 await vm.runInContext("rewindMsg(2)", ctx);
 const cur = JSON.parse(store[HKEY]);
@@ -98,14 +101,15 @@ t("21 分支存档装的是被移走的尾巴", saves[0].history.length===2 && s
 t("21 分支存档链向原分支源(parentId null 兼容)", saves[0].parentId==null || typeof saves[0].parentId==="number");
 const bsrc = JSON.parse(store["nd_branchsrc"]||"{}");
 t("21 分支源指向新分支", bsrc[HKEY]===saves[0].id);
-})();
-// 消息菜单里有"回溯到这里"
+// 消息菜单里有"回溯到这里"（放在 async 块内：rewindMsg 确认后会重读历史，
+// 同步块提前覆写 store 会让它判定"消息已变化"而取消，见 P0-13 重读守卫）
 const sheetOf = () => created.find(e => e.className === "msgsheet");
 store[HKEY] = JSON.stringify([mk("user","u1"),mk("assistant","a1")]);
 vm.runInContext("msgSheet(true, 0)", ctx);
 t("21 菜单有回溯项", sheetOf().innerHTML.indexOf("rewindMsg(0)")>=0);
 // 图标
 t("21 history图标存在", fs.readFileSync(WWW+"/icons.js","utf8").indexOf('"history"')>=0);
+}
 
 /* ================= 22. 群聊角色关系 + @ ================= */
 const G = vm.runInContext("RP_GROUP", ctx);
@@ -221,7 +225,8 @@ globalThis.__hbResult = null;
 RP_HB.runCheck({charName:"林黛玉", hist:[{role:"user",content:"你好",ts:1}],
 model:"cheap", complete: async ()=> '{"need":true,"message":"想你了"}'})
 .then(r=>{ globalThis.__hbResult = r;});`, ctx);
-setTimeout(()=>{
+setTimeout(async ()=>{
+await testRewind21();
 const r = ctx.__hbResult;
 t("25 runCheck返回need",!!(r && r.ok && r.need===true && r.message==="想你了"));
 const c3 = HB.getCfg();
