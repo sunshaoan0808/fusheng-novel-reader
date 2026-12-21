@@ -136,8 +136,14 @@ function currentWorldlineSnap(){
       else if(CHAT.mode === "single") emotionSubject = CHAT.name || "";
       else emotionSubject = lsTextRaw("nd_emotion_subj_" + k) || "";
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-    return {v: 1, emotionSubject: emotionSubject,
-      emotion: lsParseRaw(lsTextRaw("nd_emotion_v1:" + k + (emotionSubject ? "|" + emotionSubject : ""))),
+    const subjKey = emotionSubject ? ("nd_emotion_v1:" + k + "|" + emotionSubject) : "";
+    const subjRaw = subjKey ? lsTextRaw(subjKey) : null;
+    const legacyRaw = lsTextRaw("nd_emotion_v1:" + k);
+    /* 新主体槽有值则按主体槽快照；主体槽为空而旧无主体槽有值时回退旧键，
+     * 兼容旧聊天/未迁移数据，避免快照把旧情绪丢成 null。 */
+    const useSubj = !!(emotionSubject && (subjRaw != null || legacyRaw == null));
+    return {v: 1, emotionSubject: useSubj ? emotionSubject : "",
+      emotion: lsParseRaw(useSubj ? subjRaw : legacyRaw),
       epistemic: lsParseRaw(lsTextRaw("nd_epistemic_v1:" + k)),
       worldsim: lsParseRaw(lsTextRaw("nd_worldsim_" + k)),
       bonds: wlSlotRead("nd_bonds_v1", runId),
