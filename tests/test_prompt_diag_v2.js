@@ -149,12 +149,64 @@ t("记忆诊断表：入选/淘汰原因码 + 来源路径 + 正文", () => {
   run("promptDiag('memory')");
   const html = viewHTML();
   assert(html.includes("记忆诊断表"), "记忆诊断表标题");
-  assert(html.includes("memory#short:1"), "旧条目来源路径");
-  assert(html.includes("memory#short:2"), "新条目来源路径");
+  assert(html.includes("共 2 条 · 入选 1 条 · 淘汰 1 条"), "LeanMem 迁移后不重复产出旧 short 幽灵行");
+  assert(html.includes("memory#event3:1"), "旧条目来源路径（LeanMem 迁移后来自 event3）");
+  assert(html.includes("memory#event3:2"), "新条目来源路径（LeanMem 迁移后来自 event3）");
+  assert(!html.includes("memory#short:1"), "LeanMem 渲染 event3 时不再混入未渲染的 short 重复行");
   assert(html.includes("<code>selected</code>"), "入选原因码");
   assert(html.includes("<code>budget-exceeded</code>"), "淘汰原因码");
   assert(html.includes("甲乙丙丁"), "记忆正文");
   assert(html.includes("淘汰"), "淘汰状态");
+
+  /* 同类来源路径与原因码覆盖：legacy short / iron-only row0 / perspective-filtered */
+  run(`(function(){
+    var savedLp = window.__LAST_PROMPT__;
+    var savedCfg = localStorage.getItem("nd_rp_cfg_v1");
+    try{
+      localStorage.setItem("nd_rp_cfg_v1", JSON.stringify({leanmem: false}));
+      RP_MEM.save("r_leg", "n_leg", {
+        short: [
+          {id: 1, time: "昨天", fact: "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"},
+          {id: 2, time: "前天", fact: "一二三四五六七八九十百千万亿兆京垓秭穰沟涧正载"}
+        ],
+        long: "一段长远往事印象"
+      });
+      var bLeg = RP_PROMPT.buildMessages(${JSON.stringify(CARD)}, {
+        novel: "旧梦", worldbook: [], relations: [],
+        history: [{role: "user", content: "你好"}],
+        memBudgeted: {runId: "r_leg", name: "n_leg"}
+      }, {maxContext: 1024, response: 512, memBudget: 100});
+      window.__LAST_PROMPT__ = {stats: bLeg.stats, assembly: bLeg.lastAssembly};
+      promptDiag("memory");
+      if(view.innerHTML.indexOf("memory#short:1") < 0 || view.innerHTML.indexOf("memory#short:2") < 0)
+        throw new Error("关闭 LeanMem 时应产出 memory#short:1/2 来源路径");
+      if(view.innerHTML.indexOf("memory#long") < 0)
+        throw new Error("long 池应产出 memory#long 来源路径");
+
+      RP_MEM.saveIronLaw("r_iron", "n_iron", "", "铁律：绝不违背誓言");
+      var bIron = RP_PROMPT.buildMessages(${JSON.stringify(CARD)}, {
+        novel: "旧梦", worldbook: [], relations: [],
+        history: [{role: "user", content: "你好"}],
+        memBudgeted: {runId: "r_iron", name: "n_iron"}
+      }, {maxContext: 1024, response: 512, memBudget: 300});
+      window.__LAST_PROMPT__ = {stats: bIron.stats, assembly: bIron.lastAssembly};
+      promptDiag("memory");
+      if(view.innerHTML.indexOf("memory#row0") < 0 || view.innerHTML.indexOf("绝不违背誓言") < 0)
+        throw new Error("仅铁律注入时应回落 memory#row0 展示正文");
+
+      window.__LAST_PROMPT__ = {stats: bIron.stats, assembly: {
+        segments: [], worldbookDiagnostics: [], historyKeep: [], historyDrop: [],
+        memoryRows: [{id: 9, pool: "important", text: "密事", tokens: 5, selected: false, reason: "perspective-filtered"}],
+        budget: {maxCtx: 1024, avail: 512}, totals: {}
+      }};
+      promptDiag("memory");
+      if(view.innerHTML.indexOf("视角隔离") < 0 || view.innerHTML.indexOf("memory#important:9") < 0)
+        throw new Error("视角隔离原因码中文标签与缺省来源路径兜底");
+    } finally {
+      if(savedCfg == null) localStorage.removeItem("nd_rp_cfg_v1"); else localStorage.setItem("nd_rp_cfg_v1", savedCfg);
+      window.__LAST_PROMPT__ = savedLp;
+    }
+  })()`);
 });
 
 t("历史裁剪下钻：成对保留/成对超预算原因码", () => {

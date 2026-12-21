@@ -1247,7 +1247,7 @@ const DIAG_SEG_LABELS = {identity:"身份", persona:"玩家人设", narrator:"�
 memory:"长期记忆", speech:"说话方式", appearance:"外貌与举止", examples:"对话示例", background:"背景", relations:"人物关系", lore:"世界书",
 charDesc:"角色描述(ST)", charPers:"叙事者+说话方式(ST)", scenario:"背景(ST)", loreBefore:"世界书(前)", scene:"当前场景",
 ooc:"OOC 纠错", tags:"行为标签", sysprompt:"卡片系统提示", flair:"文风档"};
-const DIAG_POOL_LABELS = {important:"重要池（铁律/置顶/画像库/心境）", recent:"近期池（事件库）", similar:"长远池（记录库/往事）"};
+const DIAG_POOL_LABELS = {important:"重要池（铁律/置顶/画像库/心境）", recent:"近期池（事件库）", similar:"长远池（记录库/往事）", memory:"记忆正文", legacy:"旧版记忆"};
 /* 人设保真行 (Persistent Personas? 方法论落地): 只展示机制状态, 不编造偏离度分数。
  * 铁律/弧光 = 本轮 prompt 是否真实注入了对应段; 末尾纠偏恒为 ✓ (prompt 末位 system 必有);
  * 二遍对齐 = 上次对齐距今轮数与是否改动 (localStorage 记录, 如实呈现)。 */
@@ -1276,7 +1276,7 @@ if(RP_PROMPT.restoreBlueprint(i)){ rpToast("已恢复该版本蓝图"); promptDi
 const DIAG_WB_REASONS = {matched:"命中",disabled:"已停用","condition-failed":"条件未满足",
 "no-primary-hit":"主词未命中","secondary-failed":"辅词不符","budget-exceeded":"超预算",
 "hit-limit":"命中上限","probability-rejected":"概率未中","group-filtered":"分组过滤"};
-const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算",deleted:"已删除",pending:"待确认"};
+const DIAG_MEM_REASONS = {selected:"入选","budget-exceeded":"超预算","perspective-filtered":"视角隔离",deleted:"已删除",pending:"待确认"};
 const DIAG_HIST_REASONS = {"pair-kept":"成对保留",kept:"保留","pair-over-budget":"成对超预算",
 "over-budget":"超预算","budget-exhausted":"预算耗尽"};
 const DIAG_SEG_REASONS = {"over-budget":"超预算"};
@@ -1403,9 +1403,10 @@ function promptDiagMemory(asm){
 if(!asm) return promptDiagEmpty("本轮暂无请求装配快照（发送一条消息后重试）");
 const rows = Array.isArray(asm.memoryRows) ? asm.memoryRows : [];
 if(!rows.length) return promptDiagEmpty("本轮无记忆诊断数据（本轮未注入记忆）");
-const items = rows.map(r=>{
+const items = rows.map((r, ix)=>{
 const pool = DIAG_POOL_LABELS[r.pool] || r.pool || "记忆";
-return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(r.sourcePath || "（无来源路径）")}</span></span>`
+const src = r.sourcePath || (r.id != null ? ("memory#" + (r.pool || "row") + ":" + r.id) : ("memory#row" + ix));
+return `<div class="card"><div class="storow"><span>${esc(pool)} <span class="meta">来源 ${esc(src)}</span></span>`
 + `<span>${promptDiagReason(DIAG_MEM_REASONS, r.reason)} · ${r.selected ? "入选" : "淘汰"} · ${Number(r.tokens) || 0} tok</span></div>`
 + `<div class="kv" style="white-space:pre-wrap">${esc(r.text == null ? "" : r.text)}</div></div>`;
 }).join("");
