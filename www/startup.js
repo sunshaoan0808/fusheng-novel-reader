@@ -2195,7 +2195,18 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var lastPlotDecision = null; /* 判幕：最近一次剧情节点完成判定，供装配透视只读展示 */
 var assemblySeq = 0;
+function clonePlotDecision(decision){
+  if(!decision || typeof decision !== "object") return null;
+  try{ return JSON.parse(JSON.stringify(decision)); }
+  catch(e){ return {ok: !!decision.ok, reason: String(decision.reason || "")}; }
+}
+function setPlotDecision(decision){
+  lastPlotDecision = clonePlotDecision(decision);
+  return clonePlotDecision(lastPlotDecision);
+}
+function getPlotDecision(){ return clonePlotDecision(lastPlotDecision); }
 /* 段来源路径映射（经典/ST 通用） */
 var SEG_SOURCE = {
   identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
@@ -2774,6 +2785,14 @@ var PRESETS = {
 
 /* S-5 按卡文风档 (对标 Kindroid llm_flair): companion / roleplay / narrative / classic / minimal。
  * 角色级选项, 不是全局预设。 */
+var BUDGET_POLICY = {
+  /* ST 预设静态条目只表达文风与格式，冲突时让出主体空间。 */
+  presetStyleRatio: 0.25,
+  /* 蒸馏包的核心身份/性格/语言信息在冲突时优先保留。 */
+  distillCoreRatio: 0.5,
+  distillCoreMin: 768,
+};
+
 var FLAIR = {
   companion: {name: "陪伴", desc: "像亲密朋友聊天",
     instr: "【文风·陪伴】像亲密朋友聊天：温暖、主动关心，生活气息浓；多倾听多回应，不过度戏剧化，不写大段独白。"},
@@ -2789,6 +2808,21 @@ var FLAIR = {
 function flairInstr(f){
   var k = String(f || "").trim().toLowerCase();
   return (FLAIR[k] && FLAIR[k].instr) || "";
+}
+function capPresetStyle(prompts, maxTokens){
+  var used = 0;
+  maxTokens = Math.max(0, Math.floor(+maxTokens || 0));
+  (prompts || []).forEach(function(p){
+    if(!p || p.enabled === false || p.marker || !p.content) return;
+    var text = String(p.content);
+    var remain = maxTokens - used;
+    if(remain <= 0){ p.enabled = false; p.content = ""; return; }
+    var clipped = estTokens(text) > remain ? clipTokens(text, remain) : text;
+    if(!clipped){ p.enabled = false; p.content = ""; return; }
+    p.content = clipped;
+    used += estTokens(clipped);
+  });
+  return used;
 }
 
 /* 2026-12-06 第一步: ST 分支恢复 sysprompt/flair 段用的小工具。
@@ -2819,6 +2853,7 @@ var CONCISE_INSTR = "简洁回复：回答简短精炼，直奔主题，避免�
 
 /* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
 function memoryRowsFor(memRes, ctx, estFn){
+  if(memRes && Array.isArray(memRes.memoryRows)) return memRes.memoryRows;
   var rows = [];
   var mb = ctx && ctx.memBudgeted;
   var memText = memRes ? String(memRes.text || "") : "";
@@ -2887,6 +2922,7 @@ function memoryRowsFor(memRes, ctx, estFn){
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  if(Object.prototype.hasOwnProperty.call(ctx, "plotDecision")) setPlotDecision(ctx.plotDecision);
   /* 作品标题中的标签只参与自动启停，不拼进 prompt 内容（使用 clean title）。 */
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.cleanName === "function"){
@@ -2998,7 +3034,7 @@ function buildMessages(card, ctx, budget){
     memRes = RP_MEM.renderBudgeted(ctx.memBudgeted.runId, ctx.memBudgeted.name,
       memBudget, {cardId: ctx.memBudgeted.cardId, novel: ctx.memBudgeted.novel,
         temporal: ctx.memBudgeted.temporal, query: ctx.memBudgeted.query,
-        apex: ctx.memBudgeted.apex});
+        perspective: ctx.memBudgeted.perspective, apex: ctx.memBudgeted.apex});
   }
   var memRows = memoryRowsFor(memRes, ctx, estTokens);
   var memSeg = memRes ? memRes.text : (ctx.memory || "");
@@ -3118,6 +3154,7 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
+    var __distillCard = !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
@@ -3166,7 +3203,12 @@ function buildMessages(card, ctx, budget){
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
-    var pList = stP.prompts.slice();
+    var pList = stP.prompts.map(function(pe){
+      if(!pe || typeof pe !== "object") return pe;
+      var pc = {};
+      Object.keys(pe).forEach(function(k){ pc[k] = pe[k]; });
+      return pc;
+    });
     /* 名称标签自动启停：带标签条件的提示词条目仅 activeTags 命中时启用，
      * 不命中时跳过；无标签条目保持原 enabled 行为。 */
     try{
@@ -3277,6 +3319,7 @@ function buildMessages(card, ctx, budget){
       + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
+    capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
     if(fullCost > stAvail){
       var fixedParts = Object.assign({}, parts);
@@ -3291,13 +3334,27 @@ function buildMessages(card, ctx, budget){
       var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
-      for(var pi = 0; pi < perm.length; pi++){
-        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+      var coreKinds = {identity: true, core: true, speech: true};
+      var orderedPerm = perm.slice().sort(function(a, b){
+        if(!__distillCard) return a.pri - b.pri;
+        var ac = coreKinds[a.kind] ? 0 : 1, bc = coreKinds[b.kind] ? 0 : 1;
+        return ac - bc || a.pri - b.pri;
+      });
+      var coreLeft = __distillCard
+        ? Math.min(Math.max(0, appAvail - hardCost),
+          Math.max(BUDGET_POLICY.distillCoreMin, Math.floor(stAvail * BUDGET_POLICY.distillCoreRatio)))
+        : 0;
+      for(var pi = 0; pi < orderedPerm.length; pi++){
+        var pseg = orderedPerm[pi];
+        var ptxt = pseg.text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
         var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        if(__distillCard && coreKinds[pseg.kind]) bodyAvail = Math.min(bodyAvail, coreLeft);
         var clipped = clipTokens(ptxt, bodyAvail);
         var pt = estTokens(clipped);
-        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
-        else stDropped.push(perm[pi].kind);
+        if(clipped && keptCost + pt + hardCost <= appAvail){
+          kept.push(clipped); keptCost += pt;
+          if(__distillCard && coreKinds[pseg.kind]) coreLeft -= pt;
+        }else stDropped.push(pseg.kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
@@ -3528,12 +3585,13 @@ function buildMessages(card, ctx, budget){
     preset: preset.name,
     stPreset: stName,
     budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
-      sysTokens: used, histTokens: hUsed, histAvail: left},
+      stAvail: stP ? stAvail : null, sysTokens: used, histTokens: hUsed, histAvail: left},
     segments: segments,
     historyKeep: hKeep,
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
@@ -3546,7 +3604,7 @@ function buildMessages(card, ctx, budget){
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
-            stPreset: stName, stDropped: stDropped},
+            plotDecision: getPlotDecision(), stPreset: stName, stDropped: stDropped},
     preview: stP ? (sysText + _pvTail) : (sysText + "\n\n" + post),
     lastAssembly: lastAssembly,
   };
@@ -3554,11 +3612,13 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  setPlotDecision: setPlotDecision, getPlotDecision: getPlotDecision,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   CONCISE_INSTR: CONCISE_INSTR, subMacros: subMacros,
+  BUDGET_POLICY: BUDGET_POLICY,
   FLAIR: FLAIR, flairInstr: flairInstr,
   STAGE_ORDER: STAGE_ORDER, STAGE_LABEL: STAGE_LABEL,
   getLastAssembly: function(){ return lastAssembly; }
@@ -3570,6 +3630,7 @@ try{
 }catch(e){ __api.lastAssembly = lastAssembly; }
 return __api;
 })();
+try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 ;
 
@@ -6018,6 +6079,56 @@ function applyCitation(dst, src, evidence, audit){
   return dst;
 }
 
+/* AIRP D1: 记忆证据元数据只保留可序列化副本，老条目没有这些字段时不补空对象。 */
+function cloneEvidence(v){
+try { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+catch(e){ return typeof v === "string" ? v : null; }
+}
+function copyEvidence(dst, src){
+if(!dst || !src) return dst;
+["knowledge", "quote", "citations"].forEach(function(k){
+if(src[k] != null) dst[k] = cloneEvidence(src[k]);
+});
+return dst;
+}
+function perspectiveIds(p){
+if(!p) return [];
+var ids = p.characterIds || p.characters || p.names || p.name;
+if(!Array.isArray(ids)) ids = ids == null || ids === "" ? [] : [ids];
+return ids.map(function(x){ return String(x); }).filter(Boolean);
+}
+function perspectiveWorlds(p){
+if(!p) return [];
+var vals = [p.worldId, p.runId, p.world];
+return vals.filter(function(x){ return x != null && x !== ""; }).map(function(x){ return String(x); });
+}
+function knowledgeVisible(entry, perspective){
+var k = entry && entry.knowledge;
+if(k == null || !perspective) return true; /* 旧条目默认 world 兼容 */
+if(typeof k === "string" || typeof k === "boolean") k = {world: k};
+if(!k || typeof k !== "object") return true;
+var ids = perspectiveIds(perspective), worlds = perspectiveWorlds(perspective);
+var world = k.world;
+var privateWorld = world === false || ["private", "secret", "角色", "私密", "personal"].indexOf(String(world || "").toLowerCase()) >= 0;
+if(privateWorld && !ids.length) return false;
+if(Array.isArray(k.characterIds) && k.characterIds.length){
+var allowed = k.characterIds.map(function(x){ return String(x); });
+if(!ids.some(function(id){ return allowed.indexOf(id) >= 0; })) return false;
+}
+/* world 也可以是具体世界/run id；shared/public/true 表示所有同一世界的视角。 */
+if(world != null && !privateWorld && typeof world !== "boolean"){
+var ws = String(world), shared = ["shared", "public", "world", "global", "共享", "公开"].indexOf(ws.toLowerCase()) >= 0;
+if(!shared && worlds.length && worlds.indexOf(ws) < 0) return false;
+}
+return true;
+}
+function memoryVisibility(entry, perspective){
+if(!entry || entry.deleted || entry.void || entry.status === "deleted") return {ok: false, reason: "deleted"};
+if(entry.pending || entry.status === "pending") return {ok: false, reason: "pending"};
+if(!knowledgeVisible(entry, perspective)) return {ok: false, reason: "perspective-filtered"};
+return {ok: true, reason: "selected"};
+}
+
 /* token 估算 (与 RP_PROMPT.estTokens 同公式: 1 汉字 ≈ 1.6 token) */
 function estTokens(s){
 s = String(s || "");
@@ -6185,15 +6296,15 @@ return "你是" + name + "的记忆整理者(LeanMem 分流整理)。" + (cardHi
 "2. 分流: 剩下的内容按三库归类——\n" +
 "   profile 库: 稳定事实(喜好/习惯/身份/与\"我\"的关系进展等), 极少变化, 只写新增或变化的;\n" +
 "   facts 自动事实: 本周期新出现的、值得长期记住的细节事实(外貌/怪癖/关系/偏好), 每条带 cat 分类(外貌|怪癖|关系|偏好|其他), 只写新增, 不要重复已有的;\n" +
-"   event 库: 发生的事, 写成 topic(10-20字)+t_anchor(相对时间如\"今晚\")+state(30-60字当时状态/结果), 另有可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact;\n" +
+"   event 库: 发生的事, 写成 topic(10-20字)+t_anchor(相对时间如\"今晚\")+state(30-60字当时状态/结果), 另有可选结构化字段 location/participants/agreements/type/status/emotionalTone/attitudeToUser/relationshipImpact; 可选 knowledge:{world:\"shared|private\",characterIds:[\"可见角色\"]} 与 quote:\"原文出处\"，没有证据时不要编造;\n" +
 "   每条 event 再打类型标签 kind, 四选一: 事件/心情/关系/初见(初次见面或第一印象→初见, 情绪状态→心情, 与某人关系变化→关系, 其他→事件);\n" +
 "   record 库: 值得回溯原文的细节, 一句话 gist(如关键原话、数字、承诺)。\n" +
 "3. 心境: 定性" + name + "此刻的心境(1-2个词)+50-100字此刻看世界的滤镜。\n" +
 "【第二阶段·唯一输出】: 只输出一个 JSON, 无其他文字:\n" +
 '{"drop":false,"mood":{"state":"1-2个词","filter":"50-100字"},' +
-'"profile":["新增稳定事实, 无则[]"],' +
-'"facts":[{"text":"…","cat":"外貌|怪癖|关系|偏好|其他"}],' +
-'"event":[{"topic":"…","t_anchor":"…","state":"…","kind":"事件/心情/关系/初见","location":"…","participants":"…","agreements":"…","type":"…","status":"…","emotionalTone":"…","attitudeToUser":"…","relationshipImpact":"…"}],' +
+'"profile":["新增稳定事实, 或 {text,knowledge?,quote?}; 无则[]"],' +
+'"facts":[{"text":"…","cat":"外貌|怪癖|关系|偏好|其他","knowledge":{"world":"shared|private","characterIds":[]},"quote":"…"}],' +
+'"event":[{"topic":"…","t_anchor":"…","state":"…","kind":"事件/心情/关系/初见","location":"…","participants":"…","agreements":"…","type":"…","status":"…","emotionalTone":"…","attitudeToUser":"…","relationshipImpact":"…","knowledge":{"world":"shared|private","characterIds":[]},"quote":"…"}],' +
 '"record":["…gist…"]}。' +
 "\nprofile 里关系类事实可写成对象: {\"text\":\"…\",\"relationship\":{\"stage\":\"关系阶段\",\"boundaries\":\"关系边界\",\"type\":\"关系类型\",\"communicationPreferences\":\"沟通偏好\",\"currentLocation\":\"当前位置\"}}。" +
 "\nevent 结构化字段、facts、relationship 缺失留空字符串或缺省, 不要编造; 无新增则对应数组为 []。" +
@@ -6242,6 +6353,8 @@ if(p3Void[p3[i].id]) foundVoid = true; else { found = i; break; }
 if(found < 0 && foundVoid) return; /* 命中作废条目：用户已删，模型重报也不收 */
 function p3rec(base, isNew){
 var rec = {id: base.id, fromPin: !!base.fromPin, text: tx, updatedAt: Date.now()};
+copyEvidence(rec, base);
+copyEvidence(rec, it);
 inheritCitation(rec, base);
 applyCitation(rec, it, citationEvidence, citationAudit);
 var oldRel = pickStructFields(base.relationship, REL_FIELDS, 60);
@@ -6278,6 +6391,7 @@ if(_fc + tx.length > FACTS_MAX_CHARS) return; /* 自动抽取超限静默跳过,
 _fc += tx.length;
 var nid = nextStoreId(p3);
 var rec = {id: nid, text: tx, cat: cat, fact: true, auto: true, updatedAt: Date.now()};
+copyEvidence(rec, f);
 applyCitation(rec, f, citationEvidence, citationAudit);
 if(apexW) p3.push(RP_APEX.appendVersion(p3, "p3", nid, p3payload(rec), true));
 else p3.push(rec);
@@ -6303,6 +6417,8 @@ if(!m && mVoid) return; /* 命中作废事件：用户已删，模型重报也�
 if(m){
 var ns = ((m.state ? m.state + "；" : "") + state).slice(0, 200);
 var mg = {topic: m.topic, t_anchor: m.t_anchor || ta, state: ns, merged: (m.merged || 1) + 1, kind: kind || m.kind || ""};
+copyEvidence(mg, m);
+copyEvidence(mg, ev);
 inheritCitation(mg, m);
 applyCitation(mg, ev, citationEvidence, citationAudit);
 mergeStructFields(mg, pickStructFields(m, EVENT_STRUCT_FIELDS, 80), EVENT_STRUCT_FIELDS);
@@ -6312,6 +6428,7 @@ else { for(var k in mg) m[k] = mg[k]; m.updatedAt = Date.now(); }
 }else{
 var nid = nextStoreId(e3);
 var ne = {topic: topic, t_anchor: ta, state: state, kind: kind, updatedAt: Date.now()};
+copyEvidence(ne, ev);
 applyCitation(ne, ev, citationEvidence, citationAudit);
 if(sf) for(var k2 in sf) ne[k2] = sf[k2];
 if(apexW) e3.push(RP_APEX.appendVersion(e3, "e3", nid, ne, true));
@@ -6326,10 +6443,9 @@ g = String(g || "").slice(0, 120);
 if(!g) return;
 var view = apexW ? RP_APEX.latestOf(r3) : r3;
 if(view.some(function(r){ return r && String(r.gist || "").trim() === g.trim(); })) return;
-if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), {gist: g,
-msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null}, true));
-else r3.push({id: nextStoreId(r3), gist: g,
-msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null});
+var gr = {gist: g, msg_from: (msgRange && msgRange.from) || null, msg_to: (msgRange && msgRange.to) || null};
+if(apexW) r3.push(RP_APEX.appendVersion(r3, "r3", nextStoreId(r3), gr, true));
+else { gr.id = nextStoreId(r3); r3.push(gr); }
 });
 r3 = apexW ? RP_APEX.capLogical(r3, RECORD3_MAX) : r3.slice(-RECORD3_MAX);
 }
@@ -6622,6 +6738,7 @@ if(apex){ var _ae = RP_APEX.ensure(st); st = _ae.st; if(_ae.changed) save(runId,
 var P3 = apex ? RP_APEX.latestOf(st.profile3) : (st.profile3 || []);
 var E3 = apex ? RP_APEX.latestOf(st.event3) : (st.event3 || []);
 var R3 = apex ? RP_APEX.latestOf(st.record3) : (st.record3 || []);
+var perspective = opts.perspective || null;
 if(apex){ /* 作废条目不进 prompt（2026-11-24 三库可编辑配套） */
 P3 = P3.filter(function(e){ return !(e && e.void); });
 E3 = E3.filter(function(e){ return !(e && e.void); });
@@ -6648,6 +6765,19 @@ similar: {tokens: 0, items: 0, dropped: 0},
 
 /* ---- 分池段收集 (#12 记忆窗口按 important > recent > similar 优先级裁条数) ---- */
 var secLists = {important: {secs: [], n: 0}, recent: {secs: [], n: 0}, similar: {secs: [], n: 0}};
+var memoryRows = [];
+function addMemoryRow(entry, pool, kind, text, selected, reason, ix){
+var id = entry && entry.id != null ? entry.id : (kind + "#" + ix);
+var row = {id: id, pool: pool, sourcePath: "memory#" + kind + ":" + id,
+  text: text, tokens: estTokens(text), selected: !!selected, reason: reason || (selected ? "selected" : "budget-exceeded")};
+if(entry && entry.knowledge != null) row.knowledge = cloneEvidence(entry.knowledge);
+if(entry && entry.quote != null) row.quote = cloneEvidence(entry.quote);
+memoryRows.push(row);
+return row;
+}
+function addFilteredRow(entry, pool, kind, text, ix){
+return addMemoryRow(entry, pool, kind, text, false, "perspective-filtered", ix);
+}
 /* S-4 召回指示器: 记录每段命中的标签(取【】标题), 供气泡 🧠 角标展示"这次想起了什么" */
 var hitLabels = [];
 function pushSec(pool, text, items){
@@ -6695,14 +6825,20 @@ if(pl2) permLines.push(pl2);
 }
 }
 for(var pi = 0; pi < pinned.length; pi++){
-var pl = addImp("pin", fmtItem(pinned[pi]), false);
+var pm = pinned[pi], ptxt = fmtItem(pm);
+if(!knowledgeVisible(pm, perspective)){ addFilteredRow(pm, "important", "short", ptxt, pi); continue; }
+var pl = addImp("pin", ptxt, false);
+addMemoryRow(pm, "important", "short", ptxt, !!pl, pl ? "selected" : "budget-exceeded", pi);
 if(pl) pinLines.push(pl);
 }
 /* 置顶事实: 紧随永久记忆收集, 画像段里跳过 (下方 profLines 循环按 pin 排除) */
 if(lean){
 var fpin = P3.filter(function(e){ return e && e.fact && e.pin; });
 for(var fi2 = 0; fi2 < fpin.length; fi2++){
-var fl2 = addImp("factpin", "- " + String(fpin[fi2].text || ""), false);
+var fe = fpin[fi2], fline = "- " + String(fe.text || "");
+if(!knowledgeVisible(fe, perspective)){ addFilteredRow(fe, "important", "profile3", fline, fi2); continue; }
+var fl2 = addImp("factpin", fline, false);
+addMemoryRow(fe, "important", "profile3", fline, !!fl2, fl2 ? "selected" : "budget-exceeded", fi2);
 if(fl2) factPinLines.push(fl2);
 }
 }
@@ -6710,9 +6846,13 @@ if(fl2) factPinLines.push(fl2);
 if(lean){
 var p3arr = P3;
 for(var qi = 0; qi < p3arr.length; qi++){
-if(p3arr[qi].fromPin) continue;
-if(p3arr[qi].pin) continue; /* 置顶条目已在【置顶事实】段单列 */
-var ql = addImp("profile", "- " + String(p3arr[qi].text || ""), false);
+var qe = p3arr[qi];
+if(qe.fromPin) continue;
+if(qe.pin) continue; /* 置顶条目已在【置顶事实】段单列 */
+var qline = "- " + String(qe.text || "");
+if(!knowledgeVisible(qe, perspective)){ addFilteredRow(qe, "important", "profile3", qline, qi); continue; }
+var ql = addImp("profile", qline, false);
+addMemoryRow(qe, "important", "profile3", qline, !!ql, ql ? "selected" : "budget-exceeded", qi);
 if(ql) profLines.push(ql);
 }
 }
@@ -6755,19 +6895,23 @@ for(var rei = 0; rei < evSrc.length; rei++){
 var evx = evSrc[rei];
 var et = "- " + (evx.t_anchor ? evx.t_anchor + " " : "") + String(evx.topic || "") +
 (evx.state ? "——" + evx.state : "");
-var en = estTokens(et);
-if(en <= recLeft){ recLines.push(et); recLeft -= en;
+if(!knowledgeVisible(evx, perspective)){ addFilteredRow(evx, "recent", "event3", et, rei); continue; }
+var en = estTokens(et), evSelected = en <= recLeft;
+if(evSelected){ recLines.push(et); recLeft -= en;
 pools.recent.tokens += en; pools.recent.items++; }
 else pools.recent.dropped++;
+addMemoryRow(evx, "recent", "event3", et, evSelected, evSelected ? "selected" : "budget-exceeded", rei);
 }
 if(recLines.length) pushSec("recent", (relHit ? "【事件】(相关优先)\n" : "【事件】(新→旧)\n") + recLines.join("\n"), recLines.length);
 }else{
 for(var ri = 0; ri < rest.length; ri++){
-var rt = fmtItem(rest[ri]);
-var rn = estTokens(rt);
-if(rn <= recLeft){ recLines.push(rt); recLeft -= rn;
+var rm = rest[ri], rt = fmtItem(rm);
+if(!knowledgeVisible(rm, perspective)){ addFilteredRow(rm, "recent", "short", rt, ri); continue; }
+var rn = estTokens(rt), rSelected = rn <= recLeft;
+if(rSelected){ recLines.push(rt); recLeft -= rn;
 pools.recent.tokens += rn; pools.recent.items++; }
 else pools.recent.dropped++;
+addMemoryRow(rm, "recent", "short", rt, rSelected, rSelected ? "selected" : "budget-exceeded", ri);
 }
 if(recLines.length) pushSec("recent", "【近期记忆】(新→旧)\n" + recLines.join("\n"), recLines.length);
 }
@@ -6789,12 +6933,12 @@ else if(long){
 pools.similar.source = "占位";
 var lt = "【长远印象】" + long;
 var ln = estTokens(lt);
-if(ln <= simLeft){ pushSec("similar", lt, 1); pools.similar.tokens = ln; pools.similar.items = 1; }
+if(ln <= simLeft){ pushSec("similar", lt, 1); pools.similar.tokens = ln; pools.similar.items = 1; addMemoryRow({id: "long"}, "similar", "long", lt, true, "selected", 0); }
 else if(simLeft >= 20){
 var st2 = truncText(lt, simLeft);
-pushSec("similar", st2, 1); pools.similar.tokens = estTokens(st2); pools.similar.items = 1;
+pushSec("similar", st2, 1); pools.similar.tokens = estTokens(st2); pools.similar.items = 1; addMemoryRow({id: "long"}, "similar", "long", lt, true, "selected", 0);
 }
-else pools.similar.dropped = 1;
+else { pools.similar.dropped = 1; addMemoryRow({id: "long"}, "similar", "long", lt, false, "budget-exceeded", 0); }
 }
 
 /* LeanMem: record 库 (gist + 原文指针) 补进 similar 池剩余预算, 只追加不改写;
@@ -6820,11 +6964,13 @@ var gLines = [];
 for(var gi = 0; gi < rec3src.length; gi++){
 var gr = rec3src[gi];
 var gt = "- " + String(gr.gist || "") +
-((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + ")" : "");
-var gn = estTokens(gt);
-if(gn <= gLeft){ gLines.push(gt); gLeft -= gn;
+((gr.msg_from || gr.msg_to) ? "（原文 " + (gr.msg_from || "?") + "→" + (gr.msg_to || "?") + "）" : "");
+if(!knowledgeVisible(gr, perspective)){ addFilteredRow(gr, "similar", "record3", gt, gi); continue; }
+var gn = estTokens(gt), gSelected = gn <= gLeft;
+if(gSelected){ gLines.push(gt); gLeft -= gn;
 pools.similar.tokens += gn; pools.similar.items++; }
 else pools.similar.dropped++;
+addMemoryRow(gr, "similar", "record3", gt, gSelected, gSelected ? "selected" : "budget-exceeded", gi);
 }
 if(gLines.length){
 pushSec("similar", (tInfo ? "" : "【记录】(细节可回溯原文)\n") + gLines.join("\n"), gLines.length);
@@ -6839,7 +6985,15 @@ var secs = [];
 ["important", "recent", "similar"].forEach(function(pk){
 secLists[pk].secs.forEach(function(s){ secs.push(s.text); });
 });
-return {text: secs.join("\n"), pools: pools, hits: hitLabels};
+var memoryText = secs.join("\n");
+/* 窗口裁剪可能在选中后再移除整段，诊断以最终正文为准。 */
+memoryRows.forEach(function(row){
+if(row.selected && memoryText.indexOf(String(row.text || "").slice(0, 8)) < 0){
+row.selected = false;
+row.reason = "budget-exceeded";
+}
+});
+return {text: memoryText, pools: pools, hits: hitLabels, memoryRows: memoryRows};
 }
 
 /* 状态渲染成 prompt 段 (置顶记忆优先, 永不遗忘) [遗留路径: prompt.js 无 RP_MEM.renderBudgeted 时的兜底] */
@@ -7714,6 +7868,118 @@ s = s.replace(/^[\s\u3000]+|[\s\u3000]+$/g, "").replace(/\s+/g, " ");
 return s;
 }
 
+/* 回复修订与取景上下文：图片只能绑定到当时的回复版本。
+ * 旧消息没有 revisionId 时按 mid/id 生成首个稳定版本号；编辑/重写会推进版本。
+ * viewContext 只保存短摘要，供图鉴解释来源，不把整段历史塞进图片元数据。 */
+function revisionIdOf(message){
+var m = message && typeof message === "object" ? message : {};
+var explicit = String(m.revisionId == null ? "" : m.revisionId).trim();
+if(explicit) return explicit;
+var mid = String(m.mid || m.id || "").trim();
+if(!mid) return "";
+var rev = parseInt(m.revision, 10);
+if(!(rev >= 1)) rev = 1;
+return mid + ":r" + rev;
+}
+function ensureRevisionId(message){
+if(!message || typeof message !== "object") return "";
+var id = revisionIdOf(message);
+if(id) message.revisionId = id;
+if(!(parseInt(message.revision, 10) >= 1)) message.revision = 1;
+return id;
+}
+function invalidateMessageImages(message, reason){
+if(!message || typeof message !== "object") return false;
+var why = String(reason || "revision-changed");
+var changed = false;
+if(message.scene && typeof message.scene === "object"){
+var sceneHasImage = !!(message.scene.img || message.scene.imageBinding || message.scene.boundRevisionId);
+if(sceneHasImage){
+var old = message.scene.imageBinding || {};
+message.scene.imageBinding = {boundRevisionId: String(old.boundRevisionId || message.scene.boundRevisionId || revisionIdOf(message)), status: "invalid", invalidReason: why};
+message.scene.imageStatus = "invalid";
+delete message.scene.img;
+changed = true;
+}
+}
+if(message.cgImg || message.cgBinding || message.cgBoundRevisionId){
+var cg = message.cgBinding || {};
+message.cgBinding = {boundRevisionId: String(cg.boundRevisionId || message.cgBoundRevisionId || revisionIdOf(message)), status: "invalid", invalidReason: why};
+message.cgImgStatus = "invalid";
+delete message.cgImg;
+try{
+  if(message.cgId && typeof localStorage !== "undefined" && localStorage){
+    var metaKey = "nd_cg_art_meta_v1";
+    var parsed = JSON.parse(localStorage.getItem(metaKey) || "{}");
+    if(parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed[message.cgId]){
+      parsed[message.cgId] = Object.assign({}, parsed[message.cgId], {status: "invalid", invalidReason: why});
+      localStorage.setItem(metaKey, JSON.stringify(parsed));
+    }
+  }
+}catch(e){}
+changed = true;
+}
+return changed;
+}
+function reviseMessage(message, reason){
+if(!message || typeof message !== "object") return "";
+invalidateMessageImages(message, reason || "revision-changed");
+var rev = parseInt(message.revision, 10);
+if(!(rev >= 1)) rev = 1;
+message.revision = rev + 1;
+var mid = String(message.mid || message.id || "").trim();
+message.revisionId = mid ? mid + ":r" + message.revision : "";
+return message.revisionId;
+}
+function isBindingCurrent(message, boundRevisionId){
+var want = String(boundRevisionId == null ? "" : boundRevisionId).trim();
+return !!want && want === revisionIdOf(message);
+}
+function framingContext(scene, opts){
+opts = opts || {};
+var appearance = opts.appearance && typeof opts.appearance === "object" ? opts.appearance : {};
+var history = Array.isArray(opts.history) ? opts.history : [];
+var idx = parseInt(opts.historyIndex, 10);
+if(!(idx >= 0)) idx = history.length ? history.length - 1 : -1;
+var nearby = [];
+if(history.length){
+var from = Math.max(0, idx - 2), to = Math.min(history.length, idx + 1);
+for(var i = from; i < to; i++){
+var m = history[i];
+if(!m || i === idx) continue;
+var text = cleanExcerpt(m.content || "");
+nearby.push({role: String(m.role || ""), mid: String(m.mid || m.id || ""), excerpt: text.slice(-120)});
+}
+}
+var refs = Object.keys(appearance).map(function(name){
+var value = appearance[name];
+if(value && typeof value === "object") value = value.text || value.anchor || "";
+return {name: String(name), anchor: String(value || "").slice(0, 220)};
+}).filter(function(x){ return x.name || x.anchor; });
+return {
+excerptTail: cleanExcerpt(opts.excerpt || "").slice(-320),
+nearbyMessages: nearby,
+characterRefs: refs,
+scene: {place: String((scene && scene.place) || ""), present: Array.isArray(scene && scene.present) ? scene.present.slice(0, 8) : []}
+};
+}
+function framingSummary(ctx){
+ctx = ctx || {};
+var out = [];
+var hasNeighbors = Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length;
+var hasRefs = Array.isArray(ctx.characterRefs) && ctx.characterRefs.length;
+/* 单独的 excerpt 已经进入「画面」字段，避免同一段正文重复拼两遍；有近邻/人物参考时才显式列出末尾窗口。 */
+if(ctx.excerptTail && (hasNeighbors || hasRefs)) out.push("正文末尾「" + ctx.excerptTail + "」");
+if(hasNeighbors)
+  out.push("近邻消息" + ctx.nearbyMessages.map(function(x){ return String(x.excerpt || ""); }).filter(Boolean).join("／"));
+if(hasRefs)
+  out.push("人物参考图" + ctx.characterRefs.map(function(x){ return x.name + (x.anchor ? "（" + x.anchor + "）" : ""); }).join("、"));
+return out.join("；").slice(0, 900);
+}
+function bindingFor(message, ctx, kind){
+return {boundRevisionId: revisionIdOf(message), status: "valid", kind: String(kind || "scene"), viewContext: ctx || {}};
+}
+
 /* 从 :::newspaper 状态栏提取场景字段(导入酒馆卡没有 <scene> 协议时兜底):
  * :::newspaper 日期|星期|时间 / 角色 # 标题 # 诗句 # 地点 ✦ 天气 ::: */
 function parseNewspaperScene(content){
@@ -7809,6 +8075,9 @@ return ap ? nm + "（" + String(ap).slice(0, 320) + "）" : nm;
 parts.push("在场：" + pres);
 parts.push("人物设定优先于画面描述：严格保持每个人的性别、年龄、发型发色、纹身位置与图案等标志特征，不得更改或省略");
 }
+var ctx = opts.viewContext || framingContext(scene, opts);
+var summary = framingSummary(ctx);
+if(summary) parts.push("取景参考：" + summary);
 parts.push("细腻叙事插画，电影感构图，柔和光影，画面中不要出现文字");
 return parts.join("。");
 }
@@ -8083,8 +8352,10 @@ var extSig = args.signal || null;
 if(extSig && extSig.aborted) return null;
 var now = Date.now();
 if(now < _autoOpenUntil) return null;
-var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt});
-var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""));
+var prompt = buildPrompt(scene, {appearance: args.appearance, excerpt: args.excerpt,
+  history: args.history, historyIndex: args.historyIndex, viewContext: args.viewContext});
+var pkey = String(prompt || "") + "|" + String(args.seedKey != null ? args.seedKey : (args.seed != null ? args.seed : ""))
+  + "|" + String(args.boundRevisionId || "");
 if(!args.force){
 _pruneRecent(now);
 if(_autoRecent[pkey] && (now - _autoRecent[pkey] < AUTO_DEDUP_TTL_MS)) return _autoCache[pkey] || null;
@@ -8151,7 +8422,8 @@ var now = Date.now();
 if(now < _autoOpenUntil) return null;
 if(now - lastAutoAt < 35000) return null;
 lastAutoAt = now;
-var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt});
+var prompt = buildPrompt(args.scene, {appearance: args.appearance, excerpt: args.excerpt,
+  history: args.history, historyIndex: args.historyIndex, viewContext: args.viewContext});
 var timeoutMs = (args.timeoutMs == null) ? AUTO_TIMEOUT_MS : Math.max(1, parseInt(args.timeoutMs, 10) || 1);
 var ac = (typeof AbortController === "function") ? new AbortController() : null;
 var url = await _withAutoTimeout(
@@ -8167,7 +8439,11 @@ return null;
 }
 
 return {
-buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt, parseNewspaperScene: parseNewspaperScene, hashSeed: hashSeed, channelOf: channelOf,
+buildPrompt: buildPrompt, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt, parseNewspaperScene: parseNewspaperScene,
+revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, reviseMessage: reviseMessage,
+invalidateMessageImages: invalidateMessageImages, isBindingCurrent: isBindingCurrent,
+framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
+hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
 cgAutoOn: cgAutoOn, autoCgImage: autoCgImage,
@@ -12490,8 +12766,10 @@ function cardOrEmpty(runId, name){
 }
 
 function newMsg(role, content){
-  return {mid: nextMsgId(), role: role, content: content, ts: Date.now(),
-          candidates: role === "assistant" ? [content] : undefined, ci: 0};
+  var m = {mid: nextMsgId(), role: role, content: content, ts: Date.now(),
+           candidates: role === "assistant" ? [content] : undefined, ci: 0};
+  try{ if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.ensureRevisionId) RP_SCENEIMG.ensureRevisionId(m); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return m;
 }
 
 /* 报错文案按状态码分工(2026-11-23): 此前所有错误只有一句「检查地址/Key/模型/网络」,
@@ -12520,9 +12798,11 @@ function errNotice(text){
 
 /* P0-1: prompt.js 三池预算用的记忆上下文 (cardId 取不到则 renderBudgeted 内回退 runId_name) */
 /* LeanMem: query 透传当前用户问题, 供 Adaptive Evidence Composition 自适应调三池权重 */
-function memCtxFor(runId, name, card, novel, temporal, query, apex){
+function memCtxFor(runId, name, card, novel, temporal, query, apex, perspective){
+  perspective = perspective || {world: runId, worldId: runId, characterIds: name ? [name] : []};
   return {runId: runId, name: name, cardId: (card && (card.id || card.cardId)) || null,
-    novel: novel || null, temporal: temporal || null, query: query || "", apex: apex || null};
+    novel: novel || null, temporal: temporal || null, query: query || "",
+    perspective: perspective, apex: apex || null};
 }
 /* 变量读写统一走 RP_VARS.scopeFor，并由发送期上下文显式给出 scope，避免异步期间 CHAT 漂移 */
 function varScopeFor(card, runId, name, chatMode, members, travId){
@@ -12889,6 +13169,7 @@ async function send(runId, name, text, opts){
     chapterLocked: (typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) >= 0 : false),
     stage: stageTextFor(runId, name, card, stageAutoCtx(run, opts)),
     extraPrompt: opts.extraPrompt || "", /* 本轮增补指令(掷骰判定等) */
+    plotDecision: opts.plotDecision || null,
     history: mapHistory(h),
     persona: RP_PERSONA.renderText(RP_PERSONA.resolve(runId)),
     personaName: (function(){ try{ var p = RP_PERSONA.resolve(runId); return (p && p.name) || ""; }catch(e){ return ""; } })(),
@@ -13193,18 +13474,23 @@ async function send(runId, name, text, opts){
           }
         }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         var __cgKey = String(runId || "") + "|" + String(name || "");
+        var __cgView = (typeof RP_SCENEIMG.framingContext === "function")
+          ? RP_SCENEIMG.framingContext(cgScene, {appearance: cgApp, excerpt: reply, history: h, historyIndex: h.length - 1}) : null;
+        var __cgBoundRevisionId = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(am) : "";
         var __cgPrev = __cgAbortByChat[__cgKey];
         if(__cgPrev){ try{ __cgPrev.abort(); }catch(e){} }
         var __cgAc = (typeof AbortController === "function") ? new AbortController() : null;
         if(__cgAc) __cgAbortByChat[__cgKey] = __cgAc;
         RP_SCENEIMG.autoCgImage({cfg: cfg, scene: cgScene, appearance: cgApp,
-          excerpt: reply, chatKey: __cgKey,
+          excerpt: reply, history: h, historyIndex: h.length - 1, viewContext: __cgView,
+          boundRevisionId: __cgBoundRevisionId, chatKey: __cgKey,
           signal: __cgAc ? __cgAc.signal : undefined,
           timeoutMs: 45000}).then(function(img){
           if(!img) return;
           try{
             window.dispatchEvent(new CustomEvent("rp-cgimg", {detail: {
-              runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId}}));
+              runId: runId, name: name, mid: am.mid || am.id || "", img: img, cgId: cgId,
+              boundRevisionId: __cgBoundRevisionId, viewContext: __cgView}}));
           }catch(e){ console.warn('[fusheng]', e && e.message || e); }
         }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); })
         .then(function(){ if(__cgAc && __cgAbortByChat[__cgKey] === __cgAc) delete __cgAbortByChat[__cgKey]; });
@@ -13536,7 +13822,8 @@ async function genOneSpeaker(runId, run, members, speaker, text, h, opts, budget
     worldbook: promptWorldbook(run, runId, activeCard, speaker, ((typeof effectiveChapterIdxOf === "function" ? effectiveChapterIdxOf(run, opts) : -1) >= 0 ? effectiveChapterIdxOf(run, opts) : null)), relations: (typeof AGENT_RELATIONS !== "undefined" ? AGENT_RELATIONS.merged(runId, (typeof relationsAt === "function" ? relationsAt(run, (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1)) : run.relations), speaker) : run.relations),
     memory: RP_MEM.renderBudgeted ? "" : RP_MEM.renderPrompt(RP_MEM.get(groupMemRunId, speaker)),
     memTasks: RP_TASKS.renderPrompt(groupMemRunId, speaker, text),
-    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk),
+    memBudgeted: memCtxFor(groupMemRunId, speaker, activeCard, run.novel, temporalSpk, text, apexSpk,
+      {world: runId, worldId: runId, characterIds: [speaker]}),
     arc: arcTextSpk,
     keyEventsStage: (typeof keyEventsStageOf === "function" ? keyEventsStageOf(run, opts) : "early"),
     keyEventsCut: (typeof keyEventsCutOf === "function" ? keyEventsCutOf(run, opts) : 1),
@@ -14225,8 +14512,9 @@ return {send: send, regenerate: regenerate, regenerateTraverse: regenerateTraver
 /* AI 诊断日志（2026-11-26 用户立项：自主诊断飞轮）：
  * 传输层 RP_NET 每次调用（主聊天/导演/世界模拟/摘要等全部 complete/stream）
  * 把「发给 AI 的完整提示词 + 模型思考 + 答复」经 window.__aiLogHook 交到这里
- * 落盘。纯本地 localStorage，环形上限：最多 40 条且总字数不超过约 120 万字，
- * 超限从最旧开始淘汰。思考来源：reasoning_content 字段，或答复里内嵌的
+ * 落盘。纯本地 localStorage，双层环形上限：分环条数（聊天 30 + 蒸馏 15）+
+ * 实际序列化预算（总量 300k 字、单条 120k 字，见 MAX_CHARS/MAX_ENTRY），
+ * 超限从最旧开始淘汰；写失败如实回报而不是静默。思考来源：reasoning_content 字段，或答复里内嵌的
  * <think> 段（落盘时拆出，答复存净文本；App 本身行为不变）。
  * 另带 AI 分析：buildDiagPrompt 把最近 N 条拼成诊断材料，analyze 交给
  * 调用方给的 complete 函数跑一遍，结论存 nd_ailog_analysis_v1（留 5 份）。 */
@@ -14235,7 +14523,13 @@ var RP_AILOG = (function(){
 var KEY = "nd_ailog_v1", AKEY = "nd_ailog_analysis_v1", ASKEY = "nd_ailog_assembly_v1", ONKEY = "nd_ailog_on";
 /* 分环配额（2026-11-27 审计修复）：聊天类与蒸馏类各占各的环——早期共用
  * 一个环时，一轮蒸馏几十次调用会把聊天记录全部冲走，诊断时证据已没。 */
-var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_CHARS = 1200000, MAX_ASSEMBLIES = MAX_CHAT;
+var MAX_CHAT = 30, MAX_DISTILL = 15, MAX_N = MAX_CHAT + MAX_DISTILL, MAX_ASSEMBLIES = MAX_CHAT;
+/* W5 配额硬化（2026-12-20）：旧值 120 万字≈2.4MB UTF-16，逼近 5MB 配额且
+ * 单条无总上限，写失败还静默。改成按**实际序列化长度**核算的两级预算：
+ *   总预算 MAX_CHARS（全部记录 JSON 合计，300k 字≈600KB），
+ *   单条预算 MAX_ENTRY（一条记录 JSON ≤120k 字，超出按字段截断）。
+ * 与下面的分环条数上限（MAX_CHAT/MAX_DISTILL）叠加生效。 */
+var MAX_CHARS = 300000, MAX_ENTRY = 120000, REFUSE_ENTRY = 4000; /* < 此长度还写不进 = 真没空间 */
 /* F-L2（安全审计 P1）：记录 TTL——按落盘时间 at（旧记录无 at 回退 ts）超 7 天即清，
  * 写入时与导出时顺带 prune；条数上限仍由上面的分环配额兜底。 */
 var TTL_MS = 7 * 24 * 3600 * 1000;
@@ -14263,16 +14557,53 @@ function load(){
   try{ var d = JSON.parse(localStorage.getItem(KEY) || "[]"); return Array.isArray(d) ? d : []; }
   catch(e){ return []; }
 }
+/* W5：save 只尝试写一次并如实回报成功与否，不再内部偷偷砍半（淘汰策略
+ * 交给 ingest 显式控制，否则调用方无法知道到底存了什么）。 */
 function save(list){
   try{ localStorage.setItem(KEY, JSON.stringify(list)); return true; }
-  catch(e){
-    /* 存储满：砍掉一半旧记录再试一次，还不行就静默放弃（日志不能拖垮聊天） */
-    try{
-      var half = list.slice(Math.floor(list.length / 2));
-      localStorage.setItem(KEY, JSON.stringify(half));
-      return true;
-    }catch(e2){ return false; }
+  catch(e){ return false; }
+}
+/* 按实际序列化长度核算预算：淘汰最旧几条直到能塞进 MAX_CHARS。
+ * 不用 entryChars 粗估——JSON 包装、字段名、转义都会让真实体积偏大。
+ * 返回 { ok, list, json }。 */
+function fitBudget(list){
+  var json = "";
+  while(true){
+    json = JSON.stringify(list);
+    if(json.length <= MAX_CHARS) break;
+    if(list.length <= 1) break;          /* 只剩一条还超：交给单条截断兜底 */
+    list.shift();
   }
+  return { list: list, json: json, ok: json.length <= MAX_CHARS };
+}
+/* 单条记录瘦身：按「先砍最长的正文段」的顺序截断，直到序列化长度进预算。
+ * 先 messages（提示词，最长且诊断价值可由 reply/thinking 补），再 thinking，
+ * 最后 reply；每段保底 2000 字，避免把证据裁成碎片。 */
+function fitEntry(e){
+  var json;
+  try{ json = JSON.stringify(e); }catch(err){ return { entry: e, ok: false }; }
+  if(json.length <= MAX_ENTRY) return { entry: e, ok: true };
+  var floor = 2000;
+  /* 第一轮：从最长的 messages 段开始砍 */
+  var cuts = [];
+  (e.messages || []).forEach(function(m, i){ cuts.push({ get: function(){ return m.content || ""; }, set: function(v){ m.content = v; } }); });
+  cuts.push({ get: function(){ return e.thinking || ""; }, set: function(v){ e.thinking = v; } });
+  cuts.push({ get: function(){ return e.reply || ""; }, set: function(v){ e.reply = v; } });
+  var guard = 0;
+  while(json.length > MAX_ENTRY && guard++ < 40){
+    /* 找当前最长、且还能砍的那一段 */
+    var pick = null, pickLen = 0;
+    cuts.forEach(function(c){ var n = c.get().length; if(n > floor && n > pickLen){ pick = c; pickLen = n; } });
+    if(!pick) break;
+    /* 超出多少就砍多少，最少砍一半 */
+    var over = json.length - MAX_ENTRY;
+    var target = Math.max(floor, pickLen - Math.max(over, Math.ceil(pickLen / 2)));
+    if(target >= pickLen) target = floor;
+    pick.set(pick.get().slice(0, target));
+    e.truncated = true;
+    try{ json = JSON.stringify(e); }catch(err){ break; }
+  }
+  return { entry: e, json: json, ok: json.length <= MAX_ENTRY };
 }
 function loadAssemblies(){
   try{ var d = JSON.parse(localStorage.getItem(ASKEY) || "[]"); return Array.isArray(d) ? d : []; }
@@ -14309,7 +14640,7 @@ function splitThink(text){
   if(!m) return { thinking: "", reply: s };
   return { thinking: m[1].trim(), reply: s.replace(m[0], "").trim() };
 }
-var seq = 0;
+var seq = 0, lastSaveOk = true;
 /* F-L3（安全审计 P2）: 导入包里的 ts 是外部输入。未来时间戳能让记录/台账
  * 永远排在"最新"（顶掉本机新记录、也让"未诊断提醒"永远算不到），统一钳到 now。 */
 function clampTs(ts, fallback){
@@ -14358,6 +14689,9 @@ function ingest(rec){
       reply: String(split.reply || "").slice(0, 200000)
     };
     if(rec.assemblySnapshot) e.assemblyId = storeAssembly(rec.assemblySnapshot) || e.assemblyId;
+    /* W5：单条先瘦身，避免一条巨型记录顶掉整个环（也保证分环淘汰有东西可淘汰） */
+    var fit = fitEntry(e);
+    e = fit.entry;
     var list = pruneTTL(load());
     list.push(e);
     /* 先按类淘汰各自超额的（最旧优先），再按总字数淘汰最旧 */
@@ -14371,13 +14705,28 @@ function ingest(rec){
     };
     evictClass("c", MAX_CHAT);
     evictClass("d", MAX_DISTILL);
-    var total = 0;
-    list.forEach(function(x){ total += entryChars(x); });
-    while(list.length > 1 && total > MAX_CHARS){
-      total -= entryChars(list[0]);
-      list.shift();
+    /* W5：总量按**实际序列化长度**淘汰最旧，直到进预算或只剩一条 */
+    var fitted = fitBudget(list);
+    list = fitted.list;
+    /* 写盘 → 失败则逐个淘汰旧记录重试；单条也重试几次以吸收瞬时失败，
+     * 仍失败返回 false 而不是静默。最多只会处理本次环里的记录数。 */
+    var ok = save(list), retries = 0;
+    while(!ok && retries++ < 6){
+      if(list.length > 1) list.shift();
+      ok = save(list);
     }
-    save(list);
+    while(!ok && list.length > 1){
+      list.shift();
+      ok = save(list);
+    }
+    if(!ok){
+      /* 只剩一条还写不进：短到没参考价值就干脆不落盘，回报失败 */
+      var lastLen = (function(){ try{ return JSON.stringify(list).length; }catch(err){ return 0; } })();
+      if(ok === false && lastLen && lastLen < REFUSE_ENTRY){ try{ localStorage.removeItem(KEY); }catch(err){ } }
+      lastSaveOk = false;
+      return false;
+    }
+    lastSaveOk = true;
     var alive = {};
     list.forEach(function(x){ if(x && x.assemblyId) alive[x.assemblyId] = true; });
     saveAssemblies(loadAssemblies().filter(function(x){ return x && alive[x.id]; }));
@@ -14390,7 +14739,7 @@ function summaries(){
     (e.messages || []).forEach(function(m){ pc += String(m.content || "").length; });
     return { id: e.id, ts: e.ts, ms: e.ms, model: e.model, stream: e.stream, tag: e.tag,
       finish: e.finish || "", bv: e.bv || "", assemblyId: e.assemblyId || "",
-      error: e.error, promptChars: pc, replyChars: (e.reply || "").length,
+      error: e.error, reply: e.reply || "", promptChars: pc, replyChars: (e.reply || "").length,
       thinkChars: (e.thinking || "").length, msgs: (e.messages || []).length };
   });
 }
@@ -14409,11 +14758,15 @@ function clear(){
   catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 function stats(){
-  var list = load(), total = 0, cn = 0, dn = 0;
-  list.forEach(function(x){ total += entryChars(x); if(x.tag === "distill") dn++; else cn++; });
-  return { n: list.length, chars: total, chatN: cn, distillN: dn,
+  var list = load(), cn = 0, dn = 0, real = 0;
+  list.forEach(function(x){ if(x.tag === "distill") dn++; else cn++; });
+  /* W5：chars 报**真实序列化长度**（与 MAX_CHARS 同一口径），不再用字段粗估，
+   * 否则 UI 显示的"共 N 字"和实际占盘能差 20% 以上。 */
+  try{ real = JSON.stringify(list).length; }catch(e){ real = 0; }
+  return { n: list.length, chars: real, chatN: cn, distillN: dn,
     maxN: MAX_N, maxChat: MAX_CHAT, maxDistill: MAX_DISTILL,
-    maxChars: MAX_CHARS, enabled: enabled(), bv: BV };
+    maxChars: MAX_CHARS, maxEntry: MAX_ENTRY, lastSaveOk: lastSaveOk,
+    enabled: enabled(), bv: BV };
 }
 /* F-L2：脱敏导出——去掉对话正文类字段（messages[].content/thinking/reply/error），
  * 只留结构元数据与字数，供分享排查而不外泄聊天原文。 */
@@ -14818,7 +15171,14 @@ function directiveBlock(){
   return "【近期纠偏（来自诊断复查，务必避免重犯）】\n" + ds.map(function(d){ return "- " + d; }).join("\n");
 }
 
-try{ window.__aiLogHook = function(rec){ ingest(rec); }; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{
+  window.__aiLogHook = function(rec){
+    var ok = ingest(rec);
+    window.__aiLogHook.__lastOk = ok;
+    return ok;
+  };
+  window.__aiLogHook.__lastOk = true;
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: get,
   clear: clear, stats: stats, exportObj: exportObj, analyze: analyze,
@@ -14831,7 +15191,7 @@ return { enabled: enabled, setEnabled: setEnabled, summaries: summaries, get: ge
   importObj: importObj, diagHint: diagHint, getAssembly: getAssembly,
   directives: directives, directiveBlock: directiveBlock,
   injectEnabled: injectEnabled, setInjectEnabled: setInjectEnabled,
-  MAX_N: MAX_N, MAX_CHARS: MAX_CHARS };
+  MAX_N: MAX_N, MAX_CHARS: MAX_CHARS, MAX_ENTRY: MAX_ENTRY };
 })();
 
 ;
@@ -20472,7 +20832,7 @@ var F={};
 /* 504 */ F.dict=function(lang){ var D={zh:{soul:"灵魂包",memory:"记忆",chat:"聊天",send:"发送",cancel:"取消",confirm:"确认",save:"保存",delete:"删除",edit:"编辑",close:"关闭"},en:{soul:"Soul Pack",memory:"Memory",chat:"Chat",send:"Send",cancel:"Cancel",confirm:"Confirm",save:"Save",delete:"Delete",edit:"Edit",close:"Close"}}; return D[lang]||D.zh; };
 /* 505 */ F.langs=function(){ return ["zh","en"]; };
 /* 506 */ F.rtl=function(){ return false; };
-/* 507 */ F.fontScale=function(){ try{ var v=localStorage.getItem("nd_font_scale"); if(v==null){ var old=localStorage.getItem("nd_fontscale"); if(old!=null&&old!==""){ try{localStorage.setItem("nd_font_scale",old);}catch(e){ console.warn('[fusheng]', e && e.message || e); } v=old; } } var n=parseFloat(v||"1"); return isNaN(n)?1:n; }catch(e){return 1;} }; /* 字号归一(2026-12-03): 与设置页共用全局键 nd_font_scale; 存量 nd_fontscale 仅在全局键无值时首次读取迁入, 旧键留作 reset5 清理项 */
+/* 507 */ F.fontScale=function(){ try{ var v=localStorage.getItem("nd_font_scale"); if(v==null){ var old=localStorage.getItem("nd_fontscale"); if(old!=null&&old!==""&&!isNaN(parseFloat(old))){ try{localStorage.setItem("nd_font_scale",old); localStorage.removeItem("nd_fontscale");}catch(e){ console.warn('[fusheng]', e && e.message || e); } v=old; } } var n=parseFloat(v||"1"); return isNaN(n)?1:n; }catch(e){return 1;} }; /* 字号归一(W4 2026-12-20): 唯一事实源 nd_font_scale; 存量旧键 nd_fontscale 仅在全局键无值时首次迁入并即删(脏值不迁), 见 app_prefs.getFontScale 与 index.html 首屏同口径兜底 */
 /* 508 */ F.setFontScale=function(n){ try{localStorage.setItem("nd_font_scale",String(n));}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 /* 509 */ F.highContrast=function(){ try{return localStorage.getItem("nd_hc")==="1";}catch(e){return false;} };
 /* 510 */ F.setHighContrast=function(on){ try{localStorage.setItem("nd_hc",on?"1":"0");}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
@@ -20515,7 +20875,7 @@ var F={};
 /* 547 */ F.pinyin=function(s){ return s; };
 /* 548 */ F.zh2tw=function(s){ return s; };
 /* 549 */ F.tw2zh=function(s){ return s; };
-/* 550 */ F.reset5=function(){ try{["nd_lang","nd_fontscale","nd_hc","nd_rm","nd_kbnav","nd_cb","nd_dys","nd_lh","nd_ls","nd_voicerate"].forEach(function(k){localStorage.removeItem(k);});}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
+/* 550 */ F.reset5=function(){ try{["nd_lang","nd_font_scale","nd_fontscale","nd_hc","nd_rm","nd_kbnav","nd_cb","nd_dys","nd_lh","nd_ls","nd_voicerate"].forEach(function(k){localStorage.removeItem(k);});}catch(e){ console.warn('[fusheng]', e && e.message || e); } };
 return F;
 })();
 if(typeof window!=="undefined") window.RP_SOUL_P=RP_SOUL_P;
@@ -21809,6 +22169,10 @@ var KNOWN_FIELDS = {
   chat: 1, example_dialogue: 1
 };
 var PNG_SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+/* sapiH: 内嵌卡文本体积上限。cardimport.fromFile 的 MAX_CHARA 原先只在旧解析分支生效，
+ * 走本模块时 PNG 只受 20MB 文件上限约束，一个 19MB PNG 可塞 18MB chara 文本进 JSON.parse
+ * 把主线程卡死。闸门放在本层，两条路径共用同一个上限。 */
+var MAX_CARD_TEXT = 2 * 1024 * 1024;
 
 function makeReport(){
   return {
@@ -22222,6 +22586,11 @@ function parseJsonText(text, container){
   var t = String(text == null ? "" : text).trim().replace(/^\uFEFF/, "");
   var report = makeReport();
   if(!t) return rejectResult(report, "input", container || "json", "空输入", "empty_input");
+  if(t.length > MAX_CARD_TEXT){
+    return rejectResult(report, "input", container || "json",
+      "卡内嵌数据过大（超过 " + (MAX_CARD_TEXT / 1024 / 1024) + "MB，可能是伪装成角色卡的整本小说/图包）",
+      "card_text_too_large");
+  }
   var o;
   try { o = JSON.parse(t); }
   catch(e){
@@ -22418,6 +22787,7 @@ function reportText(result){
 
 return {
   VERSION: 1,
+  MAX_CARD_TEXT: MAX_CARD_TEXT,
   parseCardInput: parseCardInput,
   normalizeCardInput: normalizeCardInput,
   detectFormat: detectFormat,
@@ -22568,6 +22938,22 @@ var WB_KNOWN_EXT = {
   match_whole_words: 1, matchWholeWords: 1, case_sensitive: 1,
   exclude_recursion: 1, prevent_recursion: 1
 };
+/* ST(SillyTavern) 世界书条目的标准扩展键全集。这些键在运行时由 RP_LOREBOOK.importST
+ * 原样透传(mergedExt), 不是“未知项”, 不该逐条逐键记 manual —— 迟归人实测 31 键 x 44 条
+ * 会往 contentReport 里塞 836 条噪音, 占卡体 48%。此处只登记“已透传”这一事实,
+ * 真正未知的扩展键仍逐键进 manual 报告(见 convertWorldbook 的未知键汇总)。 */
+var ST_STD_EXT = {
+  position: 1, exclude_recursion: 1, display_index: 1, probability: 1,
+  useProbability: 1, depth: 1, selectiveLogic: 1, group: 1, group_override: 1,
+  group_weight: 1, prevent_recursion: 1, delay_until_recursion: 1, scan_depth: 1,
+  match_whole_words: 1, use_group_scoring: 1, case_sensitive: 1, automation_id: 1,
+  role: 1, vectorized: 1, outlet_name: 1, sticky: 1, cooldown: 1, delay: 1,
+  match_persona_description: 1, match_character_description: 1,
+  match_character_personality: 1, match_character_depth_prompt: 1,
+  match_scenario: 1, match_creator_notes: 1, triggers: 1, ignore_budget: 1,
+  use_regex: 1, match_whole_words_case_sensitive: 1
+};
+function isStdExt(k){ return !!ST_STD_EXT[k]; }
 function wbEntries(input){
   var raw = input;
   if(isPlainObject(input)){
@@ -22599,6 +22985,11 @@ function convertWorldbook(input, prefix){
   var container = Array.isArray(raw) ? "array" : "object";
   var keys = Array.isArray(raw) ? raw.map(function(_, i){ return i; }) : ownKeys(raw);
   var pending = [];
+  /* 未知扩展键按“键”汇总, 不按“条目”重复登记: 同一张卡 44 条条目共用同一批未知键时,
+   * 逐条记录会产出 44 倍噪音(迟归人实测 836 条), 让报告不可读也白白撑大卡片体积。
+   * 每条目仍保留自己的 item.unknown 指纹, 需要定位时可按路径下钻。 */
+  var unknownExtSeen = {};
+  var stdExtSeen = {};
   for(var i = 0; i < keys.length; i++){
     var key = keys[i];
     var entry = raw[key];
@@ -22653,14 +23044,27 @@ function convertWorldbook(input, prefix){
         "未知世界书字段：仅保留摘要指纹，不执行", "unknown_worldbook_field", undefined,
         {value: describeValue(entry[ek[j]])});
     }
-    /* 未知扩展键同样逐项追踪。 */
+    /* 扩展键区分“已透传的标准键”与“真正未知键”: 标准键只登记一次(excluded),
+     * 未知键按首个出现的条目路径登记一次。 */
     if(ext){
       var xk = ownKeys(ext);
       for(var x = 0; x < xk.length; x++){
-        if(WB_KNOWN_EXT[xk[x]]) continue;
-        addEntry(report, "manual", path + ".extensions." + xk[x], "card",
+        var xkey = xk[x];
+        if(WB_KNOWN_EXT[xkey]) continue;
+        if(isStdExt(xkey)){
+          if(!stdExtSeen[xkey]){
+            stdExtSeen[xkey] = 1;
+            addEntry(report, "converted", path + ".extensions." + xkey, "card",
+              "ST 标准扩展：运行时原样透传", "st_ext_passthrough", undefined,
+              {category: "extensions", field: xkey});
+          }
+          continue;
+        }
+        if(unknownExtSeen[xkey]) continue;
+        unknownExtSeen[xkey] = 1;
+        addEntry(report, "manual", path + ".extensions." + xkey, "card",
           "未知世界书扩展：仅保留摘要指纹，不执行", "unknown_worldbook_extension", undefined,
-          {value: describeValue(ext[xk[x]])});
+          {value: describeValue(ext[xkey])});
       }
     }
     addEntry(report, "converted", path, "card",
@@ -24041,8 +24445,20 @@ function normalizeTavern(d){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    var before = typeof copy.content === "string" ? copy.content : "";
     if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
     if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    /* sapiH: 剥离模板后变成空正文的条目会被 RP_LOREBOOK.importST 静默丢弃
+     * （它 `if(!content) return;`）。以前真实卡（迟归人 第 13 条多阶段控制器）
+     * 44 条进、43 条入库，报告里只有“移除模板标记（32 处）”，没有任何“条目未入库”的记录。
+     * 这里先把“将因剥离而丢失”的事实记进报告，让用户能定位。 */
+    if(before.trim() && !String(copy.content || "").trim()){
+      _ccReport(conversionReport.discarded, {
+        source: "character_book.entries[" + i + "].content",
+        reason: "模板/EJS 剥离后条目正文为空，该世界书条目不入库（原卡依赖酒馆模板运行语义）",
+        detail: String(copy.name || copy.comment || "条目 " + i).slice(0, 60)
+      });
+    }
     return copy;
   });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/
@@ -24270,18 +24686,17 @@ async function fromFile(file){
       + "），请确认导入的是角色卡而不是整本小说/图包");
   }
   var buf = await file.arrayBuffer();
-  var jsonText;
-  if(isPng){
-    jsonText = extractChara(buf);
-  } else {
-    jsonText = new TextDecoder().decode(new Uint8Array(buf));
-  }
-  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
-    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
-  }
-  /* sapiD: 真实导入路径优先走 RP_CARDFORMAT，保留版本/字段冲突/资源诊断随卡入库。 */
-  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
-    var parsed = RP_CARDFORMAT.parseCardInput(isPng ? new Uint8Array(buf) : jsonText);
+  var hasFormat = typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT &&
+    typeof RP_CARDFORMAT.parseCardInput === "function";
+  /* sapiH: PNG 只解一次。有 RP_CARDFORMAT 时整包直接交给它做 chunk 解析；
+   * 旧实现先 extractChara 解出 JSON 文本、再让 cardformat 重扫一遍 PNG chunk，
+   * 2MB 卡实测白烧约 590ms 主线程（两次 base64 + 两次 JSON.parse ~490KB）。
+   * 解出的 jsonText 只在旧兼底路径用，因此按需解，不预先算。 */
+  if(hasFormat){
+    var bytes = new Uint8Array(buf);
+    /* 内嵌体积闸由 RP_CARDFORMAT.MAX_CARD_TEXT 统一把关（PNG/JSON 共用），
+     * 这里不再预解一遍 PNG 拿长度，否则又回到“解两次”的老路。 */
+    var parsed = RP_CARDFORMAT.parseCardInput(bytes);
     if(!parsed || !parsed.ok || !parsed.data){
       var rej = parsed && parsed.report && parsed.report.entries && parsed.report.entries[0];
       throw new Error("角色卡解析失败" + (rej && rej.reason ? "：" + rej.reason : ""));
@@ -24289,6 +24704,10 @@ async function fromFile(file){
     var cardData = parsed.data;
     try{ cardData.__cardformatReport = parsed.report; }catch(_e){}
     return normalizeTavern(cardData);
+  }
+  var jsonText = isPng ? extractChara(buf) : new TextDecoder().decode(new Uint8Array(buf));
+  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
+    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
   }
   return normalizeTavern(parseCardJson(jsonText));
 }
@@ -24504,6 +24923,29 @@ function _summaryText(report){
     " · 待人工 " + (c.manual || 0);
 }
 
+/* 输入路径同时存在点号和数组下标两种方言。统一生成两种写法，避免报告
+ * 能看到条目却按另一种路径查不到。 */
+function pathVariants(path){
+  var q = _str(path).trim();
+  if(!q) return [];
+  var dot = q.replace(/\[\s*([^\]]+)\s*\]/g, ".$1").replace(/^\./, "");
+  var bracket = dot.replace(/\.([0-9]+)(?=\.|$)/g, "[$1]");
+  var out = [];
+  [q, dot, bracket].forEach(function(v){ if(v && out.indexOf(v) < 0) out.push(v); });
+  return out;
+}
+function _buildPathIndex(report){
+  var idx = {};
+  for(var i = 0; i < report.entries.length; i++){
+    var e = report.entries[i];
+    pathVariants(e.path).forEach(function(p){
+      if(!_has(idx, p)) idx[p] = [];
+      idx[p].push(e);
+    });
+  }
+  return idx;
+}
+
 function fromFormatReport(r){
   var out = _makeReport();
   if(!r || !Array.isArray(r.entries)) return _finalize(out);
@@ -24585,9 +25027,15 @@ function buildCardReport(card, opts){
   if(input) reports.push(fromFormatReport(input));
   var conv = card.conversionReport || null;
   if(conv) reports.push(fromConversionReport(conv));
+  /* cardconvert 的内容报告也是统一 v2 entries 形状，必须并入总报告；否则
+   * 世界书未知扩展等 manual 项只显示在内容报告里，UI 的统一报告会静默漏报。 */
+  var content = card.contentReport || null;
+  if(content && Array.isArray(content.entries)) reports.push(fromFormatReport(content));
   if(!reports.length && card.unifiedReport) reports.push(fromFormatReport(card.unifiedReport));
   if(!reports.length && Array.isArray(card.entries)) return fromFormatReport(card);
-  return _combine(reports);
+  var merged = _combine(reports);
+  merged.pathIndex = _buildPathIndex(merged);
+  return merged;
 }
 
 function summarize(input){
@@ -24612,25 +25060,23 @@ function summarize(input){
 
 function findByPath(input, path){
   var rep = normalizeReport(input);
-  var q = _str(path);
+  var variants = pathVariants(path);
   var exact = [], prefix = [];
   for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(e.path === q) exact.push(e);
-    else if(q && e.path.indexOf(q + ".") === 0) prefix.push(e);
+    var e = rep.entries[i], ep = pathVariants(e.path);
+    var isExact = ep.some(function(p){ return variants.indexOf(p) >= 0; });
+    if(isExact){ exact.push(e); continue; }
+    var isPrefix = ep.some(function(p){
+      return variants.some(function(q){ return q && p.indexOf(q + ".") === 0; });
+    });
+    if(isPrefix) prefix.push(e);
   }
   return exact.length ? exact : prefix;
 }
 
 function getPathIndex(input){
   var rep = normalizeReport(input);
-  var idx = {};
-  for(var i = 0; i < rep.entries.length; i++){
-    var e = rep.entries[i];
-    if(!_has(idx, e.path)) idx[e.path] = [];
-    idx[e.path].push(e);
-  }
-  return idx;
+  return _buildPathIndex(rep);
 }
 
 function _mdCell(v){
@@ -24700,6 +25146,7 @@ return {
   fromConversionReport: fromConversionReport,
   buildCardReport: buildCardReport,
   summarize: summarize,
+  pathVariants: pathVariants,
   findByPath: findByPath,
   getPathIndex: getPathIndex,
   exportReport: exportReport,
@@ -25993,6 +26440,568 @@ if(typeof globalThis !== "undefined") globalThis.RP_CARDREPORT = RP_CARDREPORT;
     mapCardVars: function(card){ return mapCardVars(card); }
   };
 });
+
+;
+
+/* STARTUP: rp/importflow.js */
+/* RP_IMPORTFLOW — 单G：酒馆卡导入全链路集成。
+ * 把 A–F 串成一条可验收的流水线：
+ *   规范化(RP_CARDFORMAT) → 内容转换(RP_CARDCONVERT) → 清洗(normalizeTavern 安全清洗)
+ *   → 统一报告(RP_CARDREPORT) → 脚本授权(RP_SCRIPTAPI) → vars/replay(RP_VARSADAPTER)
+ * 本层只做编排与接线，不改各层语义；任一层缺失都降级为空结果并在报告里留痕，不抛错。
+ * 命名空间: RP_IMPORTFLOW。 */
+const RP_IMPORTFLOW = (function(){
+"use strict";
+
+var VERSION = 1;
+var STAGES = ["normalize", "convert", "sanitize", "report", "authorize", "vars"];
+/* 宿主是否具备可用的脚本隔离栈：Node 测试宿主有 require("vm")；Android WebView 没有，
+ * 此时 RP_SCRIPTAPI.run 会 fail-closed 返回 ISOLATION_UNAVAILABLE，本层如实透传，
+ * 不降级为裸 eval。 */
+var HAS_VM = false;
+try{ if(typeof require === "function"){ require("vm"); HAS_VM = true; } }catch(e){ HAS_VM = false; }
+
+function root(){ return typeof globalThis !== "undefined" ? globalThis : this; }
+function pick(ns){
+  try{ var r = root(); return r && r[ns] ? r[ns] : null; }catch(e){ return null; }
+}
+function isObj(v){ return !!v && typeof v === "object" && !Array.isArray(v); }
+function str(v){ return v == null ? "" : String(v); }
+function clone(v){
+  if(v === undefined) return undefined;
+  try{ return JSON.parse(JSON.stringify(v)); }catch(e){ return v; }
+}
+function emptyReport(){
+  return {version: 2, status: "converted", summary: "", total: 0, entries: [],
+    counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}};
+}
+
+/* ---- 报告缺口：把本层自己的接线事实写进统一报告 ---- */
+function _addEntry(report, status, path, source, reason, rule){
+  if(!report || !Array.isArray(report.entries)) return;
+  var e = { status: status, path: path, source: source, reason: reason };
+  if(rule) e.rule = rule;
+  report.entries.push(e);
+}
+function _refinalize(report){
+  var CR = pick("RP_CARDREPORT");
+  if(CR && typeof CR.fromFormatReport === "function") return CR.fromFormatReport(report);
+  var counts = {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0};
+  (report.entries || []).forEach(function(e){ if(counts[e.status] != null) counts[e.status]++; });
+  report.counts = counts;
+  report.total = report.entries.length;
+  report.status = "converted";
+  ["rejected", "manual", "degraded", "stripped", "converted"].forEach(function(s){
+    if(!counts[s] || report.status !== "converted") return;
+    report.status = s;
+  });
+  return report;
+}
+
+/* ================= 1 规范化（sapiA） ================= */
+function normalize(input, opts){
+  opts = opts || {};
+  var CF = pick("RP_CARDFORMAT");
+  if(CF && typeof CF.parseCardInput === "function"){
+    var r = CF.parseCardInput(input, opts);
+    if(r && typeof r === "object"){
+      var rep = clone(r.report || emptyReport());
+      /* 干净的卡在输入层没有任何可报告项（v2 且字段齐备）。导入链路本身
+       * 仍要留下“已按某格式解析”这一事实，否则 UI 上导入报告是一片空白。 */
+      if(r.ok === true && (!Array.isArray(rep.entries) || !rep.entries.length)){
+        _addEntry(rep, "converted", "input", "inputflow",
+          "输入已识别为 " + str(r.format || "unknown") + "（" + str((r.version || {}).detected || "unknown") + "）",
+          "format_detected");
+      }
+      return { ok: r.ok === true, format: str(r.format || "unknown"), version: clone(r.version || {}),
+        data: r.data || null, report: rep };
+    }
+  }
+  /* 没有输入层时退到 cardimport 自己的最小解析（旧测试只加载 cardimport 的情形）。 */
+  var CI = pick("RP_CARDIMPORT");
+  if(CI && typeof CI.parseCardInput === "function"){
+    var rr = CI.parseCardInput(input, opts);
+    if(rr && typeof rr === "object" && rr.data){
+      return { ok: true, format: "fallback", version: { detected: str(rr.format || "fallback") },
+        data: rr.data, report: clone(rr.report || emptyReport()), degraded: true };
+    }
+  }
+  return { ok: false, format: "unknown", version: { detected: "unknown" }, data: null,
+    report: {version: 2, status: "rejected", summary: "输入无法识别", total: 1,
+      entries: [{status: "rejected", path: "input", source: "inputflow", reason: "输入无法识别为角色卡（缺少 RP_CARDFORMAT）", rule: "no_parser"}],
+      counts: {converted: 0, degraded: 0, stripped: 0, rejected: 1, manual: 0}} };
+}
+
+/* ================= 2 内容转换（sapiB） ================= */
+function convertContent(input){
+  var CC = pick("RP_CARDCONVERT");
+  var empty = {worldbook: [], promptSlots: [], openings: [], macros: [], quickReplies: [],
+    report: {version: 1, status: "converted",
+      counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0}, entries: []}};
+  if(!CC || typeof CC.convert !== "function") return empty;
+  try{
+    var r = CC.convert(input);
+    return r && typeof r === "object" ? r : empty;
+  }catch(e){
+    empty.report = {version: 1, status: "degraded",
+      counts: {converted: 0, degraded: 1, stripped: 0, rejected: 0, manual: 0},
+      entries: [{status: "degraded", path: "convert", source: "content", reason: "内容转换失败：" + str(e && e.message).slice(0, 160)}]};
+    return empty;
+  }
+}
+
+/* ================= 3 清洗 + 字段映射（sapiC，落在 cardimport 内） ================= */
+function sanitize(norm){
+  var CI = pick("RP_CARDIMPORT");
+  if(!CI || typeof CI.normalizeTavern !== "function"){
+    return { ok: false, card: null, reason: "缺少 RP_CARDIMPORT.normalizeTavern" };
+  }
+  var data = norm && norm.data ? clone(norm.data) : null;
+  if(!isObj(data)) return { ok: false, card: null, reason: "规范化后没有卡片数据" };
+  try{ data.__cardformatReport = clone(norm.report); }catch(e){}
+  try{
+    var card = CI.normalizeTavern(data);
+    return { ok: !!card, card: card || null, reason: card ? "" : "normalizeTavern 未产出卡片" };
+  }catch(e){
+    return { ok: false, card: null, reason: "清洗/字段映射失败：" + str(e && e.message).slice(0, 160) };
+  }
+}
+
+/* ================= 4 统一报告（sapiD） ================= */
+function buildReport(card, inputReport, contentReport, pluginEntries){
+  var CR = pick("RP_CARDREPORT");
+  function adapt(rep){
+    if(!rep) return [];
+    if(CR && typeof CR.fromFormatReport === "function" && Array.isArray(rep.entries)) return CR.fromFormatReport(clone(rep)).entries || [];
+    if(CR && typeof CR.fromConversionReport === "function" && (rep.converted || rep.discarded)) return CR.fromConversionReport(clone(rep)).entries || [];
+    return [];
+  }
+  var entries = [];
+  entries = entries.concat(adapt(inputReport));
+  if(card && isObj(card) && card.conversionReport) entries = entries.concat(adapt(card.conversionReport));
+  if(contentReport && (contentReport.report || contentReport)) entries = entries.concat(adapt(contentReport.report || contentReport));
+  if(Array.isArray(pluginEntries)) entries = entries.concat(pluginEntries);
+  return _refinalize({ version: 2, status: "converted", summary: "", total: 0, entries: entries,
+    counts: {converted: 0, degraded: 0, stripped: 0, rejected: 0, manual: 0} });
+}
+
+/* ================= 5 脚本授权（sapiE） ================= */
+/* 能力白名单：只认运行时声明过的六项，其余一律丢。 */
+var CAPS = ["card.read", "vars.read", "vars.write", "message.compose", "ui.toast", "replay.mark"];
+/* 只碰自有变量的插件（能力集合非空且全在 vars.*）：这类插件在已绑定卡作用域的
+ * 会话里不需要额外授权，写入仍由适配层边界/枚举/路径白名单把关。 */
+function implicitVarsOnly(p){
+  var caps = (p && p.capabilities) || [];
+  if(!caps.length) return false;
+  return caps.every(function(c){ return c === "vars.read" || c === "vars.write"; });
+}
+function collectPlugins(card, rawData){
+  var out = { manifests: [], rejected: [] };
+  /* fromFile 已经把原始输入收进 card.raw；真实 WebView 导入会走 fromCard，
+   * 因而这里必须同时消费整卡输入和归一化卡的 raw.extensions。 */
+  var raw = rawData || (card && isObj(card.raw) ? card.raw : null);
+  var ext = raw && isObj(raw.extensions) ? raw.extensions : null;
+  var list = ext && Array.isArray(ext.fusheng_plugins) ? ext.fusheng_plugins : null;
+  if(!list && card && isObj(card.plugins) && Array.isArray(card.plugins.list)) list = card.plugins.list;
+  var SA = pick("RP_SCRIPTAPI");
+  (list || []).forEach(function(item, i){
+    if(!isObj(item)){ out.rejected.push({ index: i, reason: "plugin 条目不是对象" }); return; }
+    var m = item.manifest;
+    var vr = SA && typeof SA.validateManifest === "function" ? SA.validateManifest(m) : { ok: false, errors: ["no RP_SCRIPTAPI"] };
+    if(!vr || !vr.ok){
+      out.rejected.push({ index: i, id: m && m.id, errors: (vr && vr.errors) || [], reason: "manifest 非法：" + str(((vr && vr.errors) || []).join(",")) });
+      return;
+    }
+    out.manifests.push({
+      index: i, id: vr.manifest.id, name: vr.manifest.name, version: vr.manifest.version,
+      capabilities: (vr.manifest.capabilities || []).filter(function(c){ return CAPS.indexOf(c) >= 0; }),
+      /* scriptapi 校验未知字段时只重建运行时 manifest；变量路径白名单是编排层
+       * 的资源约束，单独保留并由 varsadapter/scriptapi 再次规范化。 */
+      allowedVarPaths: m && Array.isArray(m.allowedVarPaths) ? m.allowedVarPaths.map(String).slice(0, 200) : null,
+      manifest: vr.manifest,
+      entry: typeof item.entry === "string" && item.entry.trim() ? item.entry : "",
+      source: typeof item.source === "string" && item.source.trim() ? item.source : "",
+    });
+  });
+  return out;
+}
+
+function pluginReportEntries(plugins){
+  var out = [];
+  (plugins && plugins.manifests || []).forEach(function(p){
+    out.push({status: "manual", path: "extensions.fusheng_plugins[" + p.index + "].manifest", source: "plugin",
+      reason: "受控脚本已登记，按能力白名单授权，默认拒绝：" + p.capabilities.join(","), rule: "plugin_registered"});
+  });
+  (plugins && plugins.rejected || []).forEach(function(r){
+    out.push({status: "stripped", path: "extensions.fusheng_plugins[" + r.index + "]", source: "plugin",
+      reason: r.reason, rule: "plugin_rejected"});
+  });
+  return out;
+}
+
+function varPathsOf(manifest){
+  /* 卡的变量白名单来自 manifest 里声明的 allowedVarPaths；未声明则只放行变量根。 */
+  var m = manifest && manifest.manifest ? manifest.manifest : manifest;
+  var paths = manifest && Array.isArray(manifest.allowedVarPaths) ? manifest.allowedVarPaths
+    : (m && Array.isArray(m.allowedVarPaths) ? m.allowedVarPaths : null);
+  return paths ? paths.map(String) : null;
+}
+
+function createScriptSession(flow, opts){
+  opts = opts || {};
+  var runId = str(opts.runId || (flow && flow.runId) || "imported");
+  var card = flow && flow.card ? flow.card : {};
+  var cardName = str(card.name || "");
+  var grants = isObj(opts.grants) ? opts.grants
+    : (flow && isObj(flow.grants) ? flow.grants : {});
+  var progOf = opts.authorize;              /* 可选：宿主 UI 按次审批 */
+  var runtimes = {};
+
+  function runtimeFor(pluginId){
+    if(runtimes[pluginId]) return runtimes[pluginId];
+    var p = null;
+    (flow && flow.script && flow.script.manifests || []).forEach(function(x){ if(x.id === pluginId) p = x; });
+    if(!p) return null;
+    var VA = pick("RP_VARSADAPTER");
+    var adapter = null;
+    if(VA && typeof VA.createAdapter === "function" && pick("RP_VARS")){
+      try{
+        adapter = VA.createAdapter({
+          runId: runId, cardName: cardName,
+          schema: (flow.vars && flow.vars.schema) || {},
+          initial: (flow.vars && flow.vars.initial) || {},
+          allowedPaths: varPathsOf(p),
+        });
+      }catch(e){ adapter = null; }
+    }
+    var SA = pick("RP_SCRIPTAPI");
+    if(!SA || typeof SA.createRuntime !== "function") return null;
+    var effGrants = Array.isArray(grants[pluginId]) ? grants[pluginId].slice() : [];
+    /* 变量专用插件（只声明 vars.read/vars.write）在会话已绑定卡作用域时不再额外
+     * 要授权：写入仍受适配层的路径白名单/边界/枚举约束，越界照旧 OUT_OF_BOUNDS。
+     * 其余任何能力一律默认拒绝 —— 这里不放宽卡读取、消息、toast、replay。 */
+    if(adapter && implicitVarsOnly(p)){
+      (p.capabilities || []).forEach(function(c){
+        if((c === "vars.read" || c === "vars.write") && effGrants.indexOf(c) < 0) effGrants.push(c);
+      });
+    }
+    try{
+      var rt = SA.createRuntime({
+        manifest: p.manifest,
+        grants: effGrants,
+        authorize: typeof progOf === "function" ? function(cap){ return !!progOf(pluginId, cap); } : undefined,
+        cardId: str(card.id || ""), cardName: cardName, runId: runId,
+        card: card,
+        varsAdapter: adapter || undefined,
+        allowedVarPaths: varPathsOf(p) || undefined,
+        onToast: function(){ if(typeof session.onToast === "function") session.onToast.apply(null, arguments); },
+        onCompose: function(){ if(typeof session.onCompose === "function") session.onCompose.apply(null, arguments); },
+      });
+      runtimes[pluginId] = rt;
+      return rt;
+    }catch(e){ return null; }
+  }
+
+  var session = {
+    runId: runId,
+    cardName: cardName,
+    granted: clone(grants),
+    plugin: function(id){ var p = null; (flow && flow.script && flow.script.manifests || []).forEach(function(x){ if(x.id === id) p = x; }); return p; },
+    capabilitiesOf: function(id){ var p = session.plugin(id); return p ? p.capabilities.slice() : []; },
+    isGranted: function(id, cap){
+      return session.capabilitiesOf(id).indexOf(cap) >= 0 && (grants[id] || []).indexOf(cap) >= 0;
+    },
+    grant: function(id, caps){
+      if(!Array.isArray(caps)) return;
+      var p = session.plugin(id);
+      if(!p) return;
+      grants[id] = caps.filter(function(c){ return p.capabilities.indexOf(c) >= 0; });
+      delete runtimes[id];
+    },
+    revoke: function(id){ delete grants[id]; delete runtimes[id]; },
+    runtime: runtimeFor,
+  };
+  return session;
+}
+
+function runScript(flow, pluginId, opts){
+  opts = opts || {};
+  var session = opts.session || createScriptSession(flow, opts);
+  var p = session.plugin ? session.plugin(pluginId) : null;
+  if(!p) return { ok: false, error: { code: "PLUGIN_NOT_FOUND", message: "插件未在卡内登记：" + pluginId } };
+  var rt = session.runtime(pluginId);
+  if(!rt) return { ok: false, error: { code: "MANIFEST_INVALID", message: "运行时创建失败：" + pluginId } };
+  var source = typeof opts.source === "string" ? opts.source : p.entry;
+  if(!source || !source.trim()){
+    return { ok: false, error: { code: "BAD_SCRIPT", message: "插件没有入口脚本" } };
+  }
+  return rt.run(source);
+}
+
+/* ================= 6 vars/replay（sapiF） ================= */
+function mapVars(card){
+  var VA = pick("RP_VARSADAPTER");
+  var out = { initial: {}, schema: {}, updateRules: [], report: null, ok: true };
+  var vs = card && card.tavernStructure && card.tavernStructure.varSchema;
+  if(isObj(vs)) out.schema = clone(vs);
+  if(!VA) return out;
+  if(typeof VA.mapCardVars === "function"){
+    try{
+      var mapped = VA.mapCardVars(card);
+      if(mapped && typeof mapped === "object"){
+        if(isObj(mapped.vars)) out.initial = clone(mapped.vars);
+        if(isObj(mapped.schema) && (Object.keys(mapped.schema.bounds || {}).length || Object.keys(mapped.schema.enums || {}).length)){
+          out.schema = clone(mapped.schema);
+        }
+        if(Array.isArray(mapped.updateRules)) out.updateRules = clone(mapped.updateRules);
+        out.report = clone(mapped.report || null);
+        out.ok = mapped.ok !== false;
+      }
+    }catch(e){ out.ok = false; out.reason = str(e && e.message).slice(0, 160); }
+  }
+  return out;
+}
+
+function varsAdapterOf(flow, runId){
+  var VA = pick("RP_VARSADAPTER");
+  if(!VA || typeof VA.createAdapter !== "function") return null;
+  var card = flow && flow.card ? flow.card : {};
+  try{
+    return VA.createAdapter({
+      runId: str(runId || "imported"),
+      cardName: str(card.name || ""),
+      schema: (flow && flow.vars && flow.vars.schema) || {},
+      initial: (flow && flow.vars && flow.vars.initial) || {},
+    });
+  }catch(e){ return null; }
+}
+
+function replayVars(flow, messages, opts){
+  opts = opts || {};
+  var adapter = opts.adapter || varsAdapterOf(flow, opts.runId);
+  if(!adapter) return { ok: false, vars: {}, events: [], errors: [{ code: "NO_VARSADAPTER" }], rejected: 0 };
+  var r = adapter.replay(messages, {
+    initial: (flow && flow.vars && flow.vars.initial) || {},
+    persist: opts.persist === true,
+  });
+  return r || { ok: false, vars: {}, events: [], errors: [{ code: "REPLAY_FAILED" }], rejected: 0 };
+}
+
+/* ================= 端到端编排 ================= */
+function stageMark(flow, stage, status, detail){
+  if(!flow || !Array.isArray(flow.stages)) return;
+  if(flow.stages.indexOf(stage) < 0) flow.stages.push(stage);
+  flow.stageState[stage] = { status: status, detail: detail || "" };
+}
+
+function importCard(input, opts){
+  opts = opts || {};
+  var runId = str(opts.runId || "imported");
+  var flow = { version: VERSION, runId: runId, stages: [], stageState: {}, ok: false,
+    input: null, converted: null, card: null, report: emptyReport(),
+    script: { manifests: [], rejected: [] }, vars: { initial: {}, schema: {}, updateRules: [] },
+    asOf: Date.now() };
+
+  var norm = normalize(input, opts);
+  flow.input = norm;
+  stageMark(flow, "normalize", norm.ok ? "ok" : "rejected", norm.format);
+  if(!norm.ok || !norm.data){
+    flow.ok = false;
+    flow.error = { code: "NORMALIZE_FAILED", message: "输入无法规范化" };
+    flow.report = buildReport(null, norm.report, null, []);
+    flow.report = _refinalize(flow.report);
+    flow.stages = ["normalize"];
+    return flow;
+  }
+
+  var conv = convertContent(norm.data);
+  flow.converted = conv;
+  stageMark(flow, "convert", (conv.report && conv.report.status === "converted") ? "ok" : str(conv.report && conv.report.status), "");
+
+  var san = sanitize(norm);
+  stageMark(flow, "sanitize", san.ok ? "ok" : "failed", san.reason);
+  if(!san.ok){
+    flow.ok = false;
+    flow.error = { code: "SANITIZE_FAILED", message: san.reason };
+    flow.report = _refinalize(buildReport(null, norm.report, conv.report, []));
+    flow.stages = ["normalize", "convert", "sanitize"];
+    return flow;
+  }
+  flow.card = san.card;
+
+  /* 报告要先于授权/变量落定：插件清单与变量映射是报告的输入，但"登记"这一步
+   * 的事实只进 stageState，不进 stages 顺序（测试钉的是 normalize→convert→
+   * sanitize→report→authorize→vars）。 */
+  var plugins = collectPlugins(san.card, norm.data);
+  flow.script = plugins;
+  var vars = mapVars(san.card);
+  flow.vars = vars;
+
+  var pluginEntries = pluginReportEntries(plugins);
+  flow.report = buildReport(san.card, norm.report, conv.report, pluginEntries);
+  stageMark(flow, "report", str(flow.report.status), flow.report.entries.length + " 项");
+
+  stageMark(flow, "authorize", plugins.rejected.length ? "degraded" : "ok",
+    plugins.manifests.length + " 登记 / " + plugins.rejected.length + " 拒绝");
+
+  /* 初值播种：脚本首写之前卡作用域就该能读回 InitVar 的值。 */
+  var seeded = seedVars(flow);
+  stageMark(flow, "vars", vars.ok ? (seeded.ok ? "ok" : "degraded") : "degraded", seeded.reason || "");
+
+  flow.ok = true;
+  return flow;
+}
+
+function seedVars(flow){
+  var VA = pick("RP_VARSADAPTER");
+  if(!VA || typeof VA.createAdapter !== "function") return { ok: false, reason: "缺少 RP_VARSADAPTER" };
+  var card = flow && flow.card ? flow.card : {};
+  try{
+    VA.createAdapter({
+      runId: str(flow && flow.runId || "imported"),
+      cardName: str(card.name || ""),
+      schema: (flow.vars && flow.vars.schema) || {},
+      initial: (flow.vars && flow.vars.initial) || {},
+    });
+    return { ok: true, reason: "" };
+  }catch(e){
+    return { ok: false, reason: "初值播种失败：" + str(e && e.message).slice(0, 160) };
+  }
+}
+
+function importAndStore(input, opts){
+  opts = opts || {};
+  var flow = importCard(input, opts);
+  if(!flow.ok || !flow.card) return flow;
+  storeCard(flow);
+  return flow;
+}
+
+/* 已由 RP_CARDIMPORT.fromFile 解析好的卡：补齐授权/报告/vars 并入库。
+ * WebView 从文件导入走这条（避免重复解 PNG），Node 侧的整输入导入走 importAndStore。 */
+function fromCard(card, opts){
+  opts = opts || {};
+  var runId = str(opts.runId || "imported");
+  var flow = { version: VERSION, runId: runId, stages: [], stageState: {}, ok: false,
+    input: null, converted: null, card: card || null, report: emptyReport(),
+    script: { manifests: [], rejected: [] }, vars: { initial: {}, schema: {}, updateRules: [] },
+    grants: clone(opts.grants || (card.importFlow && card.importFlow.grants) || {}),
+    asOf: Date.now() };
+  if(!card || !isObj(card)){
+    flow.error = { code: "CARD_MISSING", message: "没有已解析的卡片" };
+    flow.report = _refinalize({ version: 2, status: "rejected", summary: "", total: 1,
+      entries: [{ status: "rejected", path: "card", source: "importflow", reason: "没有已解析的卡片", rule: "card_missing" }],
+      counts: { converted: 0, degraded: 0, stripped: 0, rejected: 1, manual: 0 } });
+    stageMark(flow, "normalize", "rejected", "no card");
+    return flow;
+  }
+  stageMark(flow, "normalize", "ok", str(card.cardSpec || "cardimport"));
+  stageMark(flow, "convert", card.contentReport ? str(card.contentReport.status) : "ok", "");
+  stageMark(flow, "sanitize", "ok", "");
+  var plugins = collectPlugins(card, null);
+  flow.script = plugins;
+  flow.vars = mapVars(card);
+  flow.report = buildReport(card, card.inputReport, card.contentReport, pluginReportEntries(plugins));
+  stageMark(flow, "report", str(flow.report.status), flow.report.entries.length + " 项");
+  stageMark(flow, "authorize", plugins.rejected.length ? "degraded" : "ok",
+    plugins.manifests.length + " 登记 / " + plugins.rejected.length + " 拒绝");
+  var seeded = seedVars(flow);
+  stageMark(flow, "vars", flow.vars.ok ? (seeded.ok ? "ok" : "degraded") : "degraded", seeded.reason || "");
+  flow.ok = true;
+  return flow;
+}
+
+function storeCard(flow){
+  var CI = pick("RP_CARDIMPORT");
+  if(!CI || typeof CI.add !== "function") return flow;
+  try{
+    var card = flow.card;
+    /* 报告快照随卡入库：内容是 JSON 可序列化的纯数据，UI 直接消费。 */
+    card.importFlow = snapshotOf(flow);
+    CI.add(card);
+    flow.stored = true;
+  }catch(e){
+    flow.stored = false;
+    flow.storeError = str(e && e.message).slice(0, 160);
+  }
+  return flow;
+}
+
+/* 入库快照：卡片会被 JSON 序列化存起来，所以只留下 UI 用得上的纯数据。 */
+function snapshotOf(flow){
+  return clone({
+    version: VERSION,
+    runId: flow.runId,
+    status: (flow.report && flow.report.status) || "converted",
+    stages: flow.stages || [],
+    stageState: flow.stageState || {},
+    report: flow.report || emptyReport(),
+    script: { manifests: (flow.script && flow.script.manifests) || [],
+      rejected: (flow.script && flow.script.rejected) || [] },
+    grants: clone((flow && flow.grants) || {}),
+    vars: { initial: (flow.vars && flow.vars.initial) || {},
+      schema: (flow.vars && flow.vars.schema) || {},
+      updateRules: (flow.vars && flow.vars.updateRules) || [] },
+    at: Date.now(),
+  });
+}
+
+function importAndStoreFromCard(card, opts){
+  var flow = fromCard(card, opts);
+  if(flow.ok) storeCard(flow);
+  return flow;
+}
+
+function reportText(flow, format){
+  var CR = pick("RP_CARDREPORT");
+  var rep = flow && flow.report ? flow.report : emptyReport();
+  if(CR && typeof CR.exportReport === "function") return CR.exportReport(rep, { format: format || "json" });
+  if(str(format).toLowerCase() === "json") return JSON.stringify(rep, null, 2);
+  var lines = ["转换报告 v2", "状态：" + rep.status];
+  (rep.entries || []).forEach(function(e){ lines.push("- [" + e.status + "] " + e.path + "：" + e.reason); });
+  return lines.join("\n");
+}
+
+/* 给 UI 用的单行摘要（不渲染 HTML，转义交给调用方）。 */
+function stageSummary(flow){
+  var rep = (flow && flow.report) || emptyReport();
+  var c = rep.counts || {};
+  var st = flow && flow.stageState ? flow.stageState : {};
+  return {
+    status: rep.status,
+    stages: (flow && flow.stages || []).map(function(s){ return { name: s, status: (st[s] && st[s].status) || "" }; }),
+    counts: c,
+    text: "导入链路 · 状态 " + rep.status + " · 已转 " + (c.converted || 0) +
+      " · 降级 " + (c.degraded || 0) + " · 剥离 " + (c.stripped || 0) +
+      " · 待人工 " + (c.manual || 0) + " · 拒绝 " + (c.rejected || 0),
+  };
+}
+
+return {
+  VERSION: VERSION,
+  STAGES: STAGES.slice(),
+  CAPABILITIES: CAPS.slice(),
+  HAS_VM: HAS_VM,
+  normalize: normalize,
+  convertContent: convertContent,
+  sanitize: sanitize,
+  buildReport: buildReport,
+  collectPlugins: collectPlugins,
+  pluginReportEntries: pluginReportEntries,
+  createScriptSession: createScriptSession,
+  runScript: runScript,
+  mapVars: mapVars,
+  varsAdapterOf: varsAdapterOf,
+  replayVars: replayVars,
+  importCard: importCard,
+  importAndStore: importAndStore,
+  fromCard: fromCard,
+  importAndStoreFromCard: importAndStoreFromCard,
+  reportText: reportText,
+  stageSummary: stageSummary,
+};
+})();
+if(typeof globalThis !== "undefined") globalThis.RP_IMPORTFLOW = RP_IMPORTFLOW;
 
 ;
 
@@ -32286,6 +33295,99 @@ if(!beat &&!delayed &&!ban.length &&!npc.length) return null;
 return {pacing: pacing, beat: beat, delayed: delayed, ban: ban, npc: npc};
 }
 
+/* ---------- 剧情节点判幕 ----------
+ * 每个前台节点都单独请求导演裁定。裁定只能引用本轮玩家输入或扮演回复中的
+ * 原文；调用方还会再次校验引文，任何模型臆造的证据都按未达成处理。 */
+function judgeTranscript(history){
+var rows = Array.isArray(history) ? history : [], userAt = -1, i, m, text;
+/* 只取本轮：历史末尾可能还有旧回复、卡片或系统记录，不能混入证据。 */
+for(i = rows.length - 1; i >= 0; i--){
+if(rows[i] && rows[i].role === "user" && String(rows[i].content || "").trim()){
+userAt = i;
+break;
+}
+}
+var entries = [];
+if(userAt >= 0){
+text = String(rows[userAt].content || "").trim();
+if(text) entries.push({role:"user", text:text});
+for(i = userAt + 1; i < rows.length; i++){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim())
+   entries.push({role:"assistant", text:String(m.content).trim()});
+}
+}else{
+/* 没有玩家输入时保留最后一条扮演回复，仍然按失败关闭。 */
+for(i = rows.length - 1; i >= 0; i--){
+ m = rows[i];
+ if(m && m.role === "assistant" && String(m.content || "").trim()){
+   entries.push({role:"assistant", text:String(m.content).trim()});
+   break;
+ }
+}
+}
+var user = [], assistant = [];
+entries.forEach(function(e){ (e.role === "user" ? user : assistant).push(e.text); });
+return {user:user.join("\n"), assistant:assistant.join("\n"),
+ text:entries.map(function(e){ return e.text; }).join("\n"), entries:entries};
+}
+function judgePrompt(node, transcript){
+var conds = (node && node.conditions || []).map(function(c){
+return String(c && c.description != null ? c.description : c || "").trim();
+}).filter(Boolean).slice(0, 6);
+return "你是剧情节点判幕导演，只判断当前节点是否已经达成，不写正文。\n" +
+"当前节点：" + String(node && node.title || "") + "\n" +
+"节点意图：" + String(node && node.intent || "").slice(0, 240) + "\n" +
+(conds.length ? "节点条件：" + conds.join("；") + "\n" : "") +
+"本轮玩家输入：\n" + (transcript.user || "（无）") + "\n" +
+"本轮扮演回复：\n" + (transcript.assistant || "（无）") + "\n" +
+"判定规则：只有本轮文本明确完成当前节点时 achieved 才能为 true；不能凭标题关键词、旧对话或推测放行。" +
+"evidence 必须逐字摘录本轮文本中的一段，不能改写；未达成时 evidence 为空字符串。\n" +
+"只输出 JSON：{\"achieved\":true或false,\"evidence\":\"本轮原文引文\",\"reason\":\"简短理由\"}";
+}
+function parseJudgeOutput(text, transcript){
+if(!text) return null;
+var m = String(text).match(/\{[\s\S]*\}/);
+if(!m) return null;
+var o;
+try{ o = JSON.parse(m[0]); }catch(e){ return null; }
+if(typeof o.achieved !== "boolean") return null;
+var rawEvidence = String(o.evidence == null ? "" : o.evidence).trim();
+var evidence = rawEvidence.slice(0, 240);
+var reason = String(o.reason == null ? "" : o.reason).trim().slice(0, 200);
+var entries = transcript && Array.isArray(transcript.entries) ? transcript.entries : [];
+var source = "none";
+if(evidence){
+  var hit = null;
+  entries.some(function(e){
+    if(e && e.text.indexOf(rawEvidence) >= 0){ hit = e; return true; }
+    return false;
+  });
+  if(!hit)
+    return {achieved:false, evidence:evidence, reason:"evidence_guard", guard:true};
+  source = hit.role === "user" ? "player" : "assistant";
+}
+if(o.achieved && !evidence)
+return {achieved:false, evidence:"", reason:"evidence_guard", guard:true};
+return {achieved:o.achieved, evidence:evidence, reason:reason || (o.achieved ? "achieved" : "not_achieved"), source:source};
+}
+async function judgeNode(node, history, opts){
+opts = opts || {};
+var transcript = judgeTranscript(history);
+var cfg = opts.cfg || {};
+if(!cfg.base || !cfg.key)
+return {ok:false, achieved:false, evidence:"", reason:"director_unavailable", error:true};
+try{
+var raw = await callLLM(cfg, [{role:"system", content:judgePrompt(node, transcript)}]);
+var d = parseJudgeOutput(raw, transcript);
+if(!d) return {ok:false, achieved:false, evidence:"", reason:"director_invalid", error:true};
+return {ok:!!d.achieved, achieved:!!d.achieved, evidence:d.evidence, reason:d.reason,
+source:d.source || "none", guard:!!d.guard};
+}catch(e){
+return {ok:false, achieved:false, evidence:"", reason:"director_error", error:true};
+}
+}
+
 /* ---------- 延迟事件卡（Pathweaver Surprise Me 思路） ---------- */
 function scheduleDelayed(st, dl){
 if(!dl ||!dl.beat) return;
@@ -32453,6 +33555,9 @@ var d = await runDirector(chatId, st, o, forceStale);
 if(d){
 if(d.delayed) scheduleDelayed(st, d.delayed);
 if(d.npc && d.npc.length) st.lastNpc = d.npc;
+/* 停滞强制调用必须把导演的 beat 变成当轮事件，推动正文离开日常循环；
+ * 普通定时调用仍只给幕后 brief，避免每次导演检查都强行改写场景。 */
+if(forceStale && d.beat) out.push(renderEventBlock([d.beat]));
 if(d.beat || (d.ban && d.ban.length)) out.push(renderBrief(d));
 st.lastBeat = d.beat || st.lastBeat;
 st.lastPacing = d.pacing;
@@ -32488,6 +33593,7 @@ keyOf: keyOf, get: get, save: save, ensure: ensure, reset: reset,
 getNpc: getNpc,
 enabled: enabled, gcfg: gcfg, directorModel: directorModel,
 sovereignOk: sovereignOk, parseOutput: parseOutput,
+judgeTranscript: judgeTranscript, judgePrompt: judgePrompt, parseJudgeOutput: parseJudgeOutput, judgeNode: judgeNode,
 scheduleDelayed: scheduleDelayed, fireDue: fireDue,
 buildPrompt: buildPrompt, recentText: recentText, simLine: simLine, castRosterText: castRosterText,
 renderBrief: renderBrief, renderEventBlock: renderEventBlock,
@@ -32798,9 +33904,97 @@ function canAdvance(state, nodeId, text, opts){
   }
   return r;
 }
-/* 只有玩家主动选择或文本实际命中节点，才给关系账本发推进奖励。 */
+/* ---------- 导演判幕推进 ----------
+ * 前台节点的生产路径只认 RP_DIRECTOR 的结构化裁定，不再用标题/条件关键词
+ * 猜测完成。同步 canAdvance 保留给旧诊断调用方；发送链路必须 await 本函数。 */
+function _judgmentRecord(state, nodeId, result, verdict){
+  if(!state) return;
+  var list = state.nodeJudgments || (state.nodeJudgments = []);
+  var rec = {
+    nodeId: nodeId,
+    achieved: !!(result && result.ok),
+    status: result && result.ok ? "allowed" : "blocked",
+    reason: result && result.reason || "",
+    evidence: result && result.evidence && result.evidence.quote || "",
+    source: result && result.evidence && result.evidence.source || "director",
+    error: !!(verdict && verdict.error),
+    detail: verdict && verdict.reason || "",
+    at: Date.now()
+  };
+  list.push(rec);
+  if(list.length > 40) list.splice(0, list.length - 40);
+  state.lastNodeJudgment = rec;
+  save(state);
+}
+function _noteAdvance(state, nodeId, result){
+  var R = _rules();
+  if(!R) return;
+  try{
+    var outcome = result && result.ok ? "hit" : "blocked";
+    R.note("plotrun.advance", outcome, { runId: state && state.runId, stageId: state && state.stageId,
+      nodeId: nodeId, reason: result && result.reason, evidence: result && result.evidence && result.evidence.quote || "" });
+    if(typeof R.emit === "function") R.emit("plot_advance_attempt", {
+      runId: state && state.runId, stageId: state && state.stageId, nodeId: nodeId, result: result
+    }, (state && state.id) || (state && state.runId) || "plotrun");
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+async function judgeAdvance(state, nodeId, history, opts){
+  opts = opts || {};
+  var ruleId = "plotrun.advance";
+  if(!state || !nodeId)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node"});
+  var node = nodeById(state.runId, nodeId);
+  if(!node)
+    return _res(ruleId, false, {reason:"no-node", status:"blocked", retry:"current_node",
+      evidence:{nodeId:nodeId, runId:state.runId, nodeFound:false}});
+  var base = {nodeId:node.id, title:node.title || "", stageId:node.stageId || state.stageId || "",
+    execution:node.execution || ""};
+  if(state.currentNodeId !== nodeId)
+    return _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed"})});
+  if(node.execution !== "foreground"){
+    var bg = _res(ruleId, true, {reason:"background", status:"allowed", evidence:base});
+    _judgmentRecord(state, nodeId, bg, null); _noteAdvance(state, nodeId, bg); return bg;
+  }
+  /* 选项点击也必须经过导演：选项文字只是本轮证据，不能单独触发推进。 */
+  var beforeId = state.id, beforeNode = state.currentNodeId;
+  var verdict;
+  if(typeof RP_DIRECTOR === "undefined" || !RP_DIRECTOR || typeof RP_DIRECTOR.judgeNode !== "function")
+    verdict = {ok:false, reason:"director_unavailable", evidence:"", error:true};
+  else verdict = await RP_DIRECTOR.judgeNode(node, history, {cfg:opts.cfg || {}, chatId:opts.chatId || state.runId});
+  var persisted = beforeId ? load(beforeId) : null;
+  if(state.currentNodeId !== beforeNode || (persisted && persisted.currentNodeId !== beforeNode)){
+    var stale = _res(ruleId, false, {reason:"stale", status:"blocked", retry:"current_node",
+      evidence:Object.assign({}, base, {guard:"state_changed_after_judge"})});
+    _judgmentRecord(state, nodeId, stale, verdict); _noteAdvance(state, nodeId, stale); return stale;
+  }
+  var quote = verdict && String(verdict.evidence || "").trim();
+  var reason = "director";
+  var ok = !!(verdict && verdict.ok && quote);
+  if(verdict && verdict.guard) { ok = false; reason = "evidence_guard"; }
+  else if(verdict && verdict.error) { ok = false; reason = verdict.reason || "director_error"; }
+  var result = _res(ruleId, ok, {
+    reason: reason,
+    status: ok ? "allowed" : "blocked",
+    missing: ok ? [] : ["导演裁定当前节点已达成，并提供本轮原文引文"],
+    retry: ok ? "" : "continue_scene",
+    evidence:Object.assign({}, base, {source:verdict && verdict.source || "none", quote:quote,
+      achieved:!!(verdict && verdict.achieved), guard:!!(verdict && verdict.guard)})
+  });
+  if(!ok){
+    if(!state.waitRounds) state.waitRounds = {};
+    state.waitRounds[nodeId] = ((state.waitRounds[nodeId] || 0) + 1);
+  }else if(state.waitRounds) delete state.waitRounds[nodeId];
+  _judgmentRecord(state, nodeId, result, verdict);
+  _noteAdvance(state, nodeId, result);
+  return result;
+}
+/* 只有玩家主动选择、玩家原文被导演引用，才给关系账本发推进奖励。 */
 function hasPlayerChoice(result){
-  return !!result && (result.reason === "option" || result.reason === "match");
+  return !!result && (result.reason === "option" || result.reason === "match" ||
+    (result.reason !== "director_error" && result.reason !== "director_invalid" &&
+      result.reason !== "evidence_guard" && result.reason === "director" &&
+      result.evidence && result.evidence.source === "player"));
 }
 function completeNode(state, nodeId, choice){
   if(!state || !nodeId) return state;
@@ -33026,7 +34220,8 @@ function settlementFor(state){
   }
   return { runId: state.runId, stageId: state.stageId,
     stageTitle: stage ? (stage.title || "") : "", stageNo: idx + 1, totalStages: stages.length,
-    done: doneIds.length, total: nodes.length, keyEvents: keyEvents, choices: choices, next: next };
+    done: doneIds.length, total: nodes.length, goal: stage ? (stage.goal || "") : "",
+    goalReached: true, keyEvents: keyEvents, choices: choices, next: next };
 }
 function transitionFor(runId, stageId){
   var stages = stagesOf(runId), idx = -1;
@@ -33136,7 +34331,7 @@ var api = {
   start:start, load:load, save:save, reset:reset,
   directorMode:directorMode, setDirectorMode:setDirectorMode,
   nextNode:nextNode, completeNode:completeNode, revertLast:revertLast, progress:progress, isFinished:isFinished,
-  canAdvance:canAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
+  canAdvance:canAdvance, judgeAdvance:judgeAdvance, hasPlayerChoice:hasPlayerChoice, explainAdvance:explainAdvance, nodeMatch:nodeMatch, ADVANCE_MAX_WAIT:ADVANCE_MAX_WAIT,
   currentNode:currentNode, stageOf:stageOf,
   directorBlock:directorBlock, choicesFor:choicesFor, bansFor:bansFor,
   decisionNode:decisionNode,

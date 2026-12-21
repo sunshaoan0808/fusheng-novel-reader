@@ -638,6 +638,16 @@ const m2 = h2[idx];
 if(!m2){ ov.remove(); return; }
 if(!m2.scene) m2.scene = scene;
 m2.scene.img = stored;
+try{
+  if(typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.bindingFor){
+    const rid = RP_SCENEIMG.revisionIdOf ? RP_SCENEIMG.revisionIdOf(m2) : String(m2.revisionId || "");
+    const view = RP_SCENEIMG.framingContext
+      ? RP_SCENEIMG.framingContext(m2.scene, {excerpt: m2.content || "", history: h2, historyIndex: idx, appearance: appearance}) : {};
+    m2.scene.imageBinding = RP_SCENEIMG.bindingFor(m2, view, "scene");
+    m2.scene.boundRevisionId = rid;
+    m2.scene.imageStatus = "valid";
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 window.capChatImgs(h2);
 saveHist(k, h2);
@@ -696,9 +706,14 @@ const promptScene = Object.assign({}, card, {present: names.length ? names : (ca
 const seedKey = (runId || "") + "|" + names.slice().sort().join("|");
 const cfg = (typeof getCfg === "function") ? getCfg() : {};
 const rpCfg = (typeof getRpCfg === "function") ? getRpCfg() : null;
+const viewContext = (typeof RP_SCENEIMG.framingContext === "function")
+  ? RP_SCENEIMG.framingContext(promptScene, {appearance: appearance, excerpt: (msg && msg.content) || "",
+      history: getHistSafe(k), historyIndex: (getHistSafe(k) || []).findIndex(x => x === msg)}) : null;
+const boundRevisionId = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(msg) : "";
 const url = await RP_SCENEIMG.autoSceneImage({
 cfg: cfg, rpCfg: rpCfg, scene: promptScene, appearance: appearance,
-excerpt: (msg && msg.content) || "",
+excerpt: (msg && msg.content) || "", history: getHistSafe(k), viewContext: viewContext,
+boundRevisionId: boundRevisionId,
 seedKey: seedKey, chatKey: k,
 signal: ac ? ac.signal : undefined,
 timeoutMs: (opts.timeoutMs != null) ? opts.timeoutMs : undefined,
@@ -717,8 +732,13 @@ const h2 = getHistSafe(k);
 let target = null;
 if(mid) target = h2.find(x => x && __sceneAutoMidOf(x) === mid);
 if(target && stored && typeof stored === "string" && /^(data:image\/|https:\/\/)/i.test(stored)){
+const currentRevision = (typeof RP_SCENEIMG.revisionIdOf === "function") ? RP_SCENEIMG.revisionIdOf(target) : "";
+if(boundRevisionId && currentRevision && boundRevisionId !== currentRevision) return;
 if(!target.scene || typeof target.scene !== "object") target.scene = card;
 target.scene.img = stored;
+if(typeof RP_SCENEIMG.bindingFor === "function") target.scene.imageBinding = RP_SCENEIMG.bindingFor(target, viewContext, "scene");
+target.scene.boundRevisionId = boundRevisionId || currentRevision;
+target.scene.imageStatus = "valid";
 try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 try{ if(typeof window.capChatImgs === "function") window.capChatImgs(h2); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 saveHist(k, h2);

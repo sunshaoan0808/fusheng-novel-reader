@@ -414,6 +414,9 @@ body{
    直接触发 re-hide 闪烁）。只在过渡 350ms 内加这个类，平时不影响
    图片加载等场景的锚定 */
 #chatlog.noanchor{overflow-anchor:none;}
+/* 锚点恢复期间让所有消息先完成真实布局，避免 content-visibility 的估算高度
+   在释放锚点后才收敛，把用户正在看的消息推离原视口。 */
+#chatlog.anchor-layout .msg{content-visibility:visible;}
 .msg{max-width:100%; scroll-margin-bottom:24px;
   /* 长聊天瘦身（2026-12-16 实测：200 条历史渲染 80 条=2584 节点，进聊天首帧 663ms 手机档）：
      屏外消息跳过布局/绘制；只锁块高估算不锁宽，气泡 shrink-to-fit 不受影响 */
@@ -2467,6 +2470,7 @@ body.chatmode.immersive #asst_fab{ bottom:calc(16px + env(safe-area-inset-bottom
   background:var(--card);box-shadow:var(--shadow-s);}
 .stageend-head{color:var(--gold);font-size:calc(14px * var(--fs));font-weight:600;display:flex;align-items:center;gap:6px;}
 .stageend-meta{color:var(--ink-faint);font-size:calc(12px * var(--fs));margin-top:3px;}
+.stageend-goal{color:var(--ink);font-size:calc(12px * var(--fs));line-height:1.55;margin-top:7px;padding:6px 8px;border-left:2px solid var(--gold-soft);background:var(--card2);}
 .stageend-sec{color:var(--ink-dim);font-size:calc(12px * var(--fs));font-weight:600;margin-top:10px;letter-spacing:.12em;}
 .stageend-list{margin:5px 0 0;padding-left:18px;color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.65;}
 .stageend-choice{color:var(--ink);font-size:calc(13px * var(--fs));line-height:1.6;margin-top:4px;}

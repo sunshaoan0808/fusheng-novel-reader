@@ -1561,9 +1561,104 @@ function importedListHTML(){
   <span class="meta"> ${esc(c.novel)}</span><span style="flex:1"></span>
   <button class="btn ghost sm" onclick="event.stopPropagation();chatWith('imported','${jq(c.name)}')">聊天</button>
   ${lastTrav ? `<button class="btn ghost sm" onclick="event.stopPropagation();travResume('${jq(lastTrav.id)}')">继续穿越</button>` : ""}
+  <button class="btn ghost sm" onclick="event.stopPropagation();importFlowPanel('${jq(c.id)}')">导入流水线</button>
   <button class="btn ghost sm" onclick="event.stopPropagation();editCard('imported','${jq(c.id)}')">编辑</button>
-  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>${importedCardReportHTML(c)}</div>`; }).join("");
+  <button class="btn ghost sm" onclick="event.stopPropagation();travDelImport('${jq(c.id)}')">删除</button></div>${importFlowSummaryHTML(c)}${importedCardReportHTML(c)}</div>`; }).join("");
 }
+/* 导入卡列表的单行摘要：链路状态 + 已登记脚本数 + 变量条数，未跑过链路的老卡返回空。 */
+function importFlowSummaryHTML(card){
+  const f = card && card.importFlow;
+  if(!f || !f.report) return "";
+  const c = f.report.counts || {};
+  const stages = Array.isArray(f.stages) ? f.stages.length : 0;
+  const plugins = (f.script && Array.isArray(f.script.manifests)) ? f.script.manifests.length : 0;
+  const vars = countVars(f.vars && f.vars.initial);
+  const text = `导入流水线 · ${stages} 段 · 状态 ${f.report.status} · 已转换 ${c.converted || 0} · 剥离 ${c.stripped || 0}` +
+    (plugins ? ` · 脚本 ${plugins}` : "") + (vars ? ` · 变量 ${vars}` : "");
+  return `<div class="meta" style="margin-top:4px">${esc(text)}</div>`;
+}
+function countVars(obj){
+  if(!obj || typeof obj !== "object") return 0;
+  let n = 0;
+  Object.keys(obj).forEach(k=>{
+    const v = obj[k];
+    n += (v && typeof v === "object" && !Array.isArray(v)) ? countVars(v) : 1;
+  });
+  return n;
+}
+/* 导入流水线面板：报告全文 + 脚本授权（只渲染能力白名单，不执行自由 JS）+ 变量初值。
+ * 授权只影响本次面板里的运行时，卡片本身不含可执行脚本入口。 */
+/* 能力中文名。键就是白名单本身（RP_IMPORTFLOW.CAPABILITIES），渲染时只认这六项。 */
+const IMPORTFLOW_CAP_LABEL = {
+  "card.read": "读卡", "vars.read": "读变量", "vars.write": "写变量",
+  "message.compose": "起草消息", "ui.toast": "提示", "replay.mark": "重放标记",
+};
+window.importFlowPanel = (cardId)=>{
+  const card = RP_CARDIMPORT.findById(cardId);
+  if(!card){ rpToast("卡片不存在"); return; }
+  const f = card.importFlow || null;
+  const caps = (typeof RP_IMPORTFLOW !== "undefined" && RP_IMPORTFLOW.CAPABILITIES) || [];
+  __backAction = ()=>showTraverse();
+  document.body.classList.remove("chatmode","immersive");
+  titleEl.textContent = "导入流水线"; subEl.textContent = card.name;
+  if(!f || !f.report){
+    view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
+    <div class="card"><div class="kv">没有流水线记录</div>
+    <div class="hint">这张卡是旧版导入的，还没有统一报告与授权信息。重新导入一次即可生成。</div></div>
+    <div style="height:40px"></div>`;
+    window.scrollTo(0,0); return;
+  }
+  const st = f.stageState || {};
+  const stageRows = (f.stages || []).map(s=>{
+    const d = st[s] || {};
+    return `<div class="row"><div class="name">${esc(s)}</div><span style="flex:1"></span>`+
+      `<span class="badge">${esc(d.status || "")}</span></div>`;
+  }).join("");
+  const manifests = (f.script && f.script.manifests) || [];
+  const rejected = (f.script && f.script.rejected) || [];
+  const pluginRows = manifests.length ? manifests.map(p=>{
+    const g = (p.capabilities || []).map(cap=>{
+      if(typeof IMPORTFLOW_CAP_LABEL !== "undefined" && !IMPORTFLOW_CAP_LABEL[cap]) return "";
+      const on = (f.grants && f.grants[p.id] && f.grants[p.id].indexOf(cap) >= 0);
+      const label = (IMPORTFLOW_CAP_LABEL[cap] || cap);
+      return `<button class="btn ghost sm" data-plugin="${esc(p.id)}" data-cap="${esc(cap)}" onclick="importFlowGrant('${jq(cardId)}','${jq(p.id)}','${jq(cap)}',this)">${on ? "✓ " : ""}${esc(label)}</button>`;
+    }).join(" ");
+    return `<div style="margin-bottom:8px"><div class="name">${esc(p.name || p.id)} <span class="meta">${esc(p.id)} · v${esc(p.version || "")}</span></div>`+
+      `<div class="hint">声明能力（默认全部拒绝，点一下授权；只列白名单，不执行自由 JS）</div><div class="btnrow">${g}</div></div>`;
+  }).join("") : `<div class="meta">这张卡没有受控脚本</div>`;
+  const rejectedRows = rejected.length ? `<div class="hint" style="color:var(--gold)">拒绝的脚本清单：`+
+    rejected.map(r=>esc(String(r.reason || ""))).join("；") + `</div>` : "";
+  let reportText = "";
+  try{ reportText = RP_IMPORTFLOW.reportText({ report: f.report }, "text"); }catch(e){ console.warn("[fusheng]", e && e.message || e); }
+  const varsText = (()=>{ try{ return JSON.stringify(f.vars && f.vars.initial || {}, null, 2); }catch(e){ return "{}"; } })();
+  view.innerHTML = `<button class="back" onclick="showTraverse()">${icon("back")} 返回</button>
+  <div class="card"><div class="kv">流水线阶段</div>${stageRows}</div>
+  <div class="card"><div class="kv">脚本授权</div>${pluginRows}${rejectedRows}</div>
+  <div class="card"><div class="kv">转换报告</div><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(reportText)}</pre>
+  <div class="btnrow"><button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cardId)}','json')">复制 JSON</button>`+
+  `<button class="btn ghost sm" onclick="event.stopPropagation();cardReportCopy('${jq(cardId)}','markdown')">复制 Markdown</button></div></div>
+  <div class="card"><div class="kv">变量初值</div><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(varsText)}</pre>`+
+  `<div class="hint">变量边界与枚举来自卡的 tavern_helper 声明；脚本写入越界会被适配层拒绝。</div></div>
+  <div style="height:40px"></div>`;
+  window.__importFlowGrants = window.__importFlowGrants || {};
+  window.__importFlowGrants[cardId] = Object.assign({}, (f.grants || {}));
+  window.scrollTo(0,0);
+};
+/* 单能力授权切换：只接受面板里渲染过的能力名（白名单再校验一次）。 */
+window.importFlowGrant = (cardId, pluginId, cap, el)=>{
+  const allowed = (typeof RP_IMPORTFLOW !== "undefined" && RP_IMPORTFLOW.CAPABILITIES) || [];
+  if(allowed.indexOf(cap) < 0) return;
+  const card = RP_CARDIMPORT.findById(cardId); if(!card) return;
+  const store = window.__importFlowGrants = window.__importFlowGrants || {};
+  const grants = store[cardId] = store[cardId] || {};
+  const caps = grants[pluginId] = (grants[pluginId] || []).slice();
+  const i = caps.indexOf(cap);
+  if(i >= 0) caps.splice(i, 1); else caps.push(cap);
+  if(card.importFlow) card.importFlow.grants = JSON.parse(JSON.stringify(grants));
+  RP_CARDIMPORT.update(card);
+  if(el){ el.textContent = (i >= 0 ? "" : "✓ ") + (IMPORTFLOW_CAP_LABEL[cap] || cap); }
+  rpToast(i >= 0 ? `已收回 ${IMPORTFLOW_CAP_LABEL[cap] || cap}` : `已授权 ${IMPORTFLOW_CAP_LABEL[cap] || cap}`);
+};
 function travRecentHTML(t){
   /* who / badge 统一由 RP_TRAVERSE.playerNameOf / modeLabel 派生（2026-12-15 模式统一） */
   const who = RP_TRAVERSE.playerNameOf(t);
@@ -1894,8 +1989,15 @@ window.travImportFile = async (inp)=>{
   const file = inp.files && inp.files[0]; if(!file) return;
   try{
     const card = await RP_CARDIMPORT.fromFile(file);
-    if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}`, "导入"))) return;
-    RP_CARDIMPORT.add(card);
+    /* 导入全链路（sapiG）：规范化/内容转换/清洗都已在 fromFile 内完成，这里接
+     * 报告 → 脚本授权 → vars 播种，并把链路快照随卡入库，供列表与详情页消费。 */
+    const hasFlow = (typeof RP_IMPORTFLOW !== "undefined") && RP_IMPORTFLOW && typeof RP_IMPORTFLOW.fromCard === "function";
+    const flow = hasFlow ? RP_IMPORTFLOW.fromCard(card, { runId: "imported" }) : null;
+    const sum = hasFlow ? RP_IMPORTFLOW.stageSummary(flow) : null;
+    const extra = sum ? `<br><span class="meta">${esc(sum.text)}</span>` : "";
+    if(!(await uiConfirm("导入角色卡", `导入角色卡「${esc(card.name)}」？<br>${esc((card.scenario||card.fields.core_identity||"").slice(0,80))}${extra}`, "导入"))) return;
+    if(hasFlow && flow && flow.ok) RP_IMPORTFLOW.importAndStoreFromCard(card, { runId: "imported" });
+    else RP_CARDIMPORT.add(card);
     achvUnlock("card_1");
     /* 功能一: AI 补完缺失层。关键层缺 2 个以上才提示, 用户确认才调模型 */
     const miss = (typeof RP_CARDIMPORT.missingGapfillKeys === "function")

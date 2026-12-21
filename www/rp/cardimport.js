@@ -905,8 +905,20 @@ function normalizeTavern(d){
     if(!e || typeof e !== "object") return e;
     var copy = {};
     Object.keys(e).forEach(function(k){ copy[k] = e[k]; });
+    var before = typeof copy.content === "string" ? copy.content : "";
     if(typeof copy.content === "string") copy.content = stripCardTemplate(copy.content, "character_book.entries[" + i + "].content", conversionReport);
     if(typeof copy.name === "string") copy.name = stripCardTemplate(copy.name, "character_book.entries[" + i + "].name", conversionReport);
+    /* sapiH: 剥离模板后变成空正文的条目会被 RP_LOREBOOK.importST 静默丢弃
+     * （它 `if(!content) return;`）。以前真实卡（迟归人 第 13 条多阶段控制器）
+     * 44 条进、43 条入库，报告里只有“移除模板标记（32 处）”，没有任何“条目未入库”的记录。
+     * 这里先把“将因剥离而丢失”的事实记进报告，让用户能定位。 */
+    if(before.trim() && !String(copy.content || "").trim()){
+      _ccReport(conversionReport.discarded, {
+        source: "character_book.entries[" + i + "].content",
+        reason: "模板/EJS 剥离后条目正文为空，该世界书条目不入库（原卡依赖酒馆模板运行语义）",
+        detail: String(copy.name || copy.comment || "条目 " + i).slice(0, 60)
+      });
+    }
     return copy;
   });
   /* P0 卡兼容: 卡片世界书走 RP_LOREBOOK.importST, secondary_keys/selectiveLogic/
@@ -1134,18 +1146,17 @@ async function fromFile(file){
       + "），请确认导入的是角色卡而不是整本小说/图包");
   }
   var buf = await file.arrayBuffer();
-  var jsonText;
-  if(isPng){
-    jsonText = extractChara(buf);
-  } else {
-    jsonText = new TextDecoder().decode(new Uint8Array(buf));
-  }
-  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
-    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
-  }
-  /* sapiD: 真实导入路径优先走 RP_CARDFORMAT，保留版本/字段冲突/资源诊断随卡入库。 */
-  if(typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT && typeof RP_CARDFORMAT.parseCardInput === "function"){
-    var parsed = RP_CARDFORMAT.parseCardInput(isPng ? new Uint8Array(buf) : jsonText);
+  var hasFormat = typeof RP_CARDFORMAT !== "undefined" && RP_CARDFORMAT &&
+    typeof RP_CARDFORMAT.parseCardInput === "function";
+  /* sapiH: PNG 只解一次。有 RP_CARDFORMAT 时整包直接交给它做 chunk 解析；
+   * 旧实现先 extractChara 解出 JSON 文本、再让 cardformat 重扫一遍 PNG chunk，
+   * 2MB 卡实测白烧约 590ms 主线程（两次 base64 + 两次 JSON.parse ~490KB）。
+   * 解出的 jsonText 只在旧兼底路径用，因此按需解，不预先算。 */
+  if(hasFormat){
+    var bytes = new Uint8Array(buf);
+    /* 内嵌体积闸由 RP_CARDFORMAT.MAX_CARD_TEXT 统一把关（PNG/JSON 共用），
+     * 这里不再预解一遍 PNG 拿长度，否则又回到“解两次”的老路。 */
+    var parsed = RP_CARDFORMAT.parseCardInput(bytes);
     if(!parsed || !parsed.ok || !parsed.data){
       var rej = parsed && parsed.report && parsed.report.entries && parsed.report.entries[0];
       throw new Error("角色卡解析失败" + (rej && rej.reason ? "：" + rej.reason : ""));
@@ -1153,6 +1164,10 @@ async function fromFile(file){
     var cardData = parsed.data;
     try{ cardData.__cardformatReport = parsed.report; }catch(_e){}
     return normalizeTavern(cardData);
+  }
+  var jsonText = isPng ? extractChara(buf) : new TextDecoder().decode(new Uint8Array(buf));
+  if(typeof jsonText === "string" && jsonText.length > MAX_CHARA){
+    throw new Error("卡内嵌数据过大（chara 文本超过 2MB，可能是伪装成角色卡的整本小说/图包）");
   }
   return normalizeTavern(parseCardJson(jsonText));
 }

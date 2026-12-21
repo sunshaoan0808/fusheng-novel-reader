@@ -35,8 +35,13 @@
 <script>
 try{ RP_THEME.init(); }catch(e){}
 /* P0-28：字号倍率在样式解析前就得落到根元素上（app.js 里的 applyFontScale 兜底重放）。
-   只缩文字不缩布局盒子，详见 style.css 的 --fs */
-try{ var _fsv = parseFloat(localStorage.getItem("nd_font_scale"));
+   只缩文字不缩布局盒子，详见 style.css 的 --fs。
+   W4 字号键归一：事实源 nd_font_scale；存量旧键 nd_fontscale 仅在新键无值时兜底迁入并即删，
+   否则存量用户首帧会闪回默认档。口径与 soul_p.fontScale / app_prefs.getFontScale 一致。 */
+try{ var _fsr = localStorage.getItem("nd_font_scale");
+      if(_fsr==null){ try{ var _fso = localStorage.getItem("nd_fontscale");
+        if(_fso!=null && _fso!=="" && !isNaN(parseFloat(_fso))){ _fsr=_fso; localStorage.setItem("nd_font_scale",_fso); localStorage.removeItem("nd_fontscale"); } }catch(e2){} }
+      var _fsv = parseFloat(_fsr);
       document.documentElement.style.setProperty("--fs", String([0.9,1,1.15,1.3].indexOf(_fsv)>=0?_fsv:1) /* 档位与 app_prefs FONT_SCALES 同步（2026-12-04 补小档） */); }catch(e){}
 </script>
 <!-- Appearance runs before blocking CSS; data prerequisites follow the real navigation DOM. -->
@@ -166,6 +171,7 @@ try{ document.getElementById("tbasst").innerHTML = icon("asst-logo",34); documen
 <script src="rp/cardreport.js"></script>
 <script src="rp/scriptapi.js"></script>
 <script src="rp/varsadapter.js"></script>
+<script src="rp/importflow.js"></script>
 <script src="rp/traverse.js"></script>
 <script src="rp/achieve.js"></script>
 <script src="rp/pinlock.js"></script>

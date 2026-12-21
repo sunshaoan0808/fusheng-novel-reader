@@ -294,9 +294,20 @@ return `
    且 position:fixed / env() 各引擎行为不一致。改为只缩 font-size：
    所有字号写成 calc(Npx * var(--fs))，布局盒子（padding/高度/宽度）不动。*/
 const FONT_SCALES = [0.9, 1, 1.15, 1.3];
+/* W4 字号键归一：唯一事实源 nd_font_scale；存量旧键 nd_fontscale 仅在全局键无值时兜底
+   （迁移写回新键并即删旧键，脏值不迁）。与 soul_p.fontScale / index.html 首屏同口径。 */
 function getFontScale(){
-  let v = 1;
-  try{ v = parseFloat(localStorage.getItem("nd_font_scale")); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let raw = null;
+  try{ raw = localStorage.getItem("nd_font_scale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(raw == null){
+    let old = null;
+    try{ old = localStorage.getItem("nd_fontscale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    if(old != null && old !== "" && !isNaN(parseFloat(old))){
+      raw = old;
+      try{ localStorage.setItem("nd_font_scale", old); localStorage.removeItem("nd_fontscale"); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    }
+  }
+  const v = parseFloat(raw);
   return FONT_SCALES.indexOf(v) >= 0 ? v : 1;   /* 只认设置页给的档位，脏值回落 1 */
 }
 function applyFontScale(){ try{ document.documentElement.style.setProperty("--fs", String(getFontScale())); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
@@ -603,12 +614,30 @@ const key = `nd_chat_${d.runId}_${d.name||""}`;
 const h = getHistSafe(key);
 const m = h.find(x=>x && String(x.mid||x.id||"") === String(d.mid||""));
 if(!m) return;
+const currentRevision = (typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.revisionIdOf)
+  ? RP_SCENEIMG.revisionIdOf(m) : String(m.revisionId || "");
+if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
 const put = (stored)=>{
+if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
 m.cgImg = stored; if(d.cgId) m.cgId = d.cgId;
+m.cgBinding = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
+  kind: "cg", viewContext: d.viewContext || {}};
+m.cgImgStatus = "valid";
 try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
+/* 另存绑定元数据，图鉴可以解释图片来自哪条回复/取景窗口。 */
+try{
+  const metaKey = "nd_cg_art_meta_v1";
+  const rawMeta = localStorage.getItem(metaKey);
+  const meta = (rawMeta && JSON.parse(rawMeta)) || {};
+  meta[d.cgId] = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
+    viewContext: d.viewContext || {}};
+  const metaKeys = Object.keys(meta);
+  while(metaKeys.length > 30) delete meta[metaKeys.shift()];
+  localStorage.setItem(metaKey, JSON.stringify(meta));
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
  * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。
  * 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值抛错或被 JSON.stringify 丢弃。 */
@@ -872,6 +901,91 @@ if(stl.card){ body = stl.rest; if(!sceneCard) sceneCard = stl.card; }
 }
 return {body: body, cardHTML: cardHTML, oocTag: oocTag, sceneCard: sceneCard};
 }
+/* 聊天历史锚点：整段重建或图片/字体改变高度时，保持当前可见消息在原视口位置。 */
+let __chatAnchorCtl = null, __chatAnchorGen = 0, __chatAnchorTimer = 0;
+function __chatAnchorRead(log){
+  if(!log || typeof log.querySelectorAll !== "function" || typeof log.getBoundingClientRect !== "function") return null;
+  try{
+    const lr = log.getBoundingClientRect();
+    const viewMid = (lr.top + lr.bottom) / 2;
+    const nodes = log.querySelectorAll("[data-mid]");
+    let first = null, best = null, bestDist = Infinity;
+    for(let i=0;i<nodes.length;i++){
+      const el = nodes[i], mid = el.getAttribute ? el.getAttribute("data-mid") : "";
+      if(!mid || typeof el.getBoundingClientRect !== "function") continue;
+      const r = el.getBoundingClientRect();
+      if(!first) first = {mid:mid, offset:r.top - lr.top};
+      const visibleTop = Math.max(r.top, lr.top), visibleBottom = Math.min(r.bottom, lr.bottom);
+      if(visibleBottom <= visibleTop + 1) continue;
+      const dist = Math.abs((r.top + r.bottom) / 2 - viewMid);
+      if(dist < bestDist){
+        bestDist = dist;
+        best = {mid:mid, offset:r.top - lr.top};
+      }
+    }
+    return best || first;
+  }catch(e){ return null; }
+}
+function __chatAnchorRestore(log, anchor){
+  if(!log || !anchor || typeof log.querySelectorAll !== "function" || typeof log.getBoundingClientRect !== "function") return false;
+  try{
+    const nodes = log.querySelectorAll("[data-mid]");
+    let target = null;
+    for(let i=0;i<nodes.length;i++){
+      const mid = nodes[i].getAttribute ? nodes[i].getAttribute("data-mid") : "";
+      if(mid === anchor.mid){ target = nodes[i]; break; }
+    }
+    if(!target || typeof target.getBoundingClientRect !== "function") return false;
+    const lr = log.getBoundingClientRect(), tr = target.getBoundingClientRect();
+    const wanted = log.scrollTop + (tr.top - lr.top - anchor.offset);
+    const max = Math.max(0, (log.scrollHeight || 0) - (log.clientHeight || 0));
+    const next = Math.max(0, Math.min(max, wanted));
+    if(Math.abs(next - log.scrollTop) > 0.5){
+      try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      log.scrollTop = next;
+    }
+    return true;
+  }catch(e){ return false; }
+}
+function __chatAnchorStop(){
+  __chatAnchorGen++;
+  if(__chatAnchorTimer){ clearTimeout(__chatAnchorTimer); __chatAnchorTimer = 0; }
+  if(!__chatAnchorCtl) return;
+  try{ __chatAnchorCtl.log.removeEventListener("scroll", __chatAnchorCtl.onScroll); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{ if(__chatAnchorCtl.ro) __chatAnchorCtl.ro.disconnect(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  __chatAnchorCtl = null;
+}
+function __chatAnchorStart(log, anchor){
+  __chatAnchorStop();
+  if(!log || !anchor) return;
+  const state = {anchor:anchor, top:log.scrollTop, locked:true};
+  const onScroll = ()=>{
+    if(state.locked) return;
+    if(Math.abs(log.scrollTop - state.top) > 1){
+      state.top = log.scrollTop;
+      state.anchor = __chatAnchorRead(log) || state.anchor;
+    }
+  };
+  const observe = ()=>{
+    if(!state.ro || typeof log.querySelectorAll !== "function") return;
+    try{
+      state.ro.observe(log);
+      log.querySelectorAll("[data-mid], [data-mid] img").forEach(el=>state.ro.observe(el));
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(()=>{
+    /* ResizeObserver 回调里的 scrollTop 变化来自布局/图片高度变化，不是用户换页；
+     * 先用同一消息锚点恢复，不能把浏览器自动锚定误记成新的用户位置。 */
+    __chatAnchorRestore(log, state.anchor);
+    state.top = log.scrollTop;
+  }) : null;
+  state.ro = ro;
+  state.generation = __chatAnchorGen;
+  state.log = log; state.onScroll = onScroll; state.observe = observe;
+  log.addEventListener("scroll", onScroll, {passive:true});
+  observe();
+  __chatAnchorCtl = state;
+}
 function renderChat(forceBottom, opts){
 opts = opts || {};
 const _noAnimRender = !!opts.noAnim || !opts.realtime;
@@ -898,6 +1012,9 @@ const __batchGen = ++__chatBatchGen;
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
 const stick = !!forceBottom || chatNearBottom();
+const __anchorBefore = stick ? null : __chatAnchorRead(log);
+const __topBefore = log.scrollTop;
+__chatAnchorStop();
 renderChatSearch();
 if(SEARCH.active && SEARCH.q.trim()){ // 新消息进来时重算命中
 searchHits();
@@ -1077,9 +1194,14 @@ const isHit = !!__hitSet && __hitSet.has(idx);
 const isCur = isHit && SEARCH.hits[SEARCH.cur]===idx;
 const oocTag = _st.oocTag;
 const sceneCard = _st.sceneCard;
-const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx}) : "";
-/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后 */
-const cgSafe = (m.role==="assistant" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
+/* 兼容旧渲染契约：sceneCardHTML(sceneCard, {idx: idx}) */
+const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx, message: m, history: h}) : "";
+/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后。
+ * 修订失效或绑定到旧回复版本的图不再沿用。 */
+const cgBindingCurrent = !m.cgBinding || m.cgBinding.status !== "valid" || !m.cgBinding.boundRevisionId
+  || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf
+  || String(m.cgBinding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(m));
+const cgSafe = (m.role==="assistant" && cgBindingCurrent && m.cgImgStatus !== "invalid" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;
@@ -1113,9 +1235,24 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 6;
 /* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
  * 异步回填也不会滚动到命中位置。 */
-const __firstFrom = (SEARCH.active && SEARCH.q.trim()) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
+const __firstFrom = (SEARCH.active && SEARCH.q.trim()) || __anchorBefore ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
+if(__anchorBefore && log.classList && log.classList.add) log.classList.add("noanchor", "anchor-layout");
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
+if(!stick){
+  /* 用户正在看历史时，优先按消息 mid 恢复；旧 DOM 没有 data-mid 时保留数值位置作为兜底。
+   * 同帧禁用浏览器自身 overflow-anchor，避免 innerHTML 替换后的自动修正覆盖恢复值。 */
+  const __anchorCls = log.classList;
+  if(__anchorCls && __anchorCls.add) __anchorCls.add("noanchor");
+  if(!__chatAnchorRestore(log, __anchorBefore) && Number.isFinite(__topBefore)) log.scrollTop = __topBefore;
+  const __anchorRelease = ()=>{
+    try{ __chatAnchorRestore(log, __anchorBefore); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    __chatAnchorStart(log, __anchorBefore || __chatAnchorRead(log));
+    if(__anchorCls && __anchorCls.remove) __anchorCls.remove("noanchor", "anchor-layout");
+    if(__chatAnchorCtl) { __chatAnchorCtl.top = log.scrollTop; __chatAnchorCtl.locked = false; __chatAnchorCtl.observe(); }
+  };
+  __chatAnchorTimer = setTimeout(()=>{ __chatAnchorTimer = 0; __anchorRelease(); }, 50);
+}
 if(__firstFrom > 0){
   const __logRef = log;
   let __lastHistoryMove = Date.now(), __historyTimer = 0;
@@ -1150,6 +1287,7 @@ if(__firstFrom > 0){
     let prevH = 0, prevTop = 0, prevClient = 0, near = false;
     try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
+    try{ if(typeof __chatAnchorCtl !== "undefined" && __chatAnchorCtl && __chatAnchorCtl.log === l) __chatAnchorCtl.observe(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();

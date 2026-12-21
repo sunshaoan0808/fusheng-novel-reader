@@ -21,8 +21,14 @@ function galleryData(){
     const a = JSON.parse(raw || "{}");
     if(a && typeof a === "object" && !Array.isArray(a)) art = a;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  let artMeta = {};
+  try{
+    const rawMeta = localStorage.getItem("nd_cg_art_meta_v1");
+    const parsedMeta = JSON.parse(rawMeta || "{}");
+    if(parsedMeta && typeof parsedMeta === "object" && !Array.isArray(parsedMeta)) artMeta = parsedMeta;
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const cgs = unlocked.map(id => ({ id: String(id), title: String(id),
-    img: (typeof art[id] === "string") ? art[id] : "" }));
+    img: (typeof art[id] === "string") ? art[id] : "", meta: artMeta[String(id)] || null }));
   let diary = [];
   try{ const es = JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries;
     if(Array.isArray(es)) diary = es; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -42,8 +48,13 @@ function showGallery(){
   const zoomCg = d.cgs.filter(c => c.id === zoomId)[0];
   let html = `<button class="back" onclick="showSettings()">${icon("back")} 返回设置</button>`;
   if(zoomCg && zoomCg.img){
+    const vc = zoomCg.meta && zoomCg.meta.viewContext;
+    const invalid = zoomCg.meta && zoomCg.meta.status === "invalid";
+    const source = invalid ? `配图已失效：回复已修订${zoomCg.meta.invalidReason ? "（" + esc(zoomCg.meta.invalidReason) + "）" : ""}`
+      : (vc && vc.excerptTail ? `取景：${esc(vc.excerptTail)}` : (zoomCg.meta && zoomCg.meta.boundRevisionId ? `绑定回复：${esc(zoomCg.meta.boundRevisionId)}` : "取景来源未记录"));
     html += `<div class="card"><div class="name" style="font-size:calc(15px * var(--fs))">${esc(zoomCg.title)}</div>`
       + `<img src="${esc(zoomCg.img)}" style="width:100%;border-radius:10px;margin-top:8px" alt="">`
+      + `<div class="meta" style="margin-top:6px">${source}</div>`
       + `<div class="btnrow" style="margin-top:8px"><button class="btn ghost" onclick="galleryZoom('')">收起</button></div></div>`;
   }
   html += `<h2 class="sec">${icon("image", 14)} CG 图鉴（${d.cgs.length}）</h2>`;

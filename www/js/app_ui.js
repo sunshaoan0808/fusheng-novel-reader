@@ -368,12 +368,19 @@ function sceneCardHTML(card, opts) {
   if (card.diary)
     h += `<div class="sct-diary"><span class="sct-dk">大事记</span>${esc(card.diary)}</div>`;
   /* 场景配图（2026-11-24）：有图贴图、无图给配图入口（idx 由 renderChat 传入） */
-  const safeImg = (typeof card.img === "string" && /^(data:image\/|https:\/\/)/i.test(card.img)) ? card.img : "";
+  const msg = opts && opts.message;
+  const binding = card.imageBinding || null;
+  const bindingCurrent = !binding || binding.status !== "valid" || !binding.boundRevisionId
+    || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf || !msg
+    || String(binding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(msg));
+  const safeImg = (bindingCurrent && card.imageStatus !== "invalid" && typeof card.img === "string" && /^(data:image\/|https:\/\/)/i.test(card.img)) ? card.img : "";
   /* 场景自动配图（2026-12-15）：生成中显示占位；标记 __autoPending 是内存态非枚举属性，
    * 落盘 JSON 不携带，刷新后不会卡在占位。 */
   const autoPending = !safeImg && !!card.__autoPending;
   if (safeImg)
     h += `<div class="polaroid sm${isFreshImg(safeImg) ? " developing" : ""}"><img class="sct-img" src="${escH(safeImg)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"></div>`;
+  else if (card.imageStatus === "invalid")
+    h += `<div class="sct-img-invalid" role="status">配图已失效 · 回复已修订</div>`;
   else if (autoPending)
     h += `<div class="polaroid sm sct-pending" role="status" aria-live="polite"><span class="sct-pending-t">场景配图中…</span></div>`;
   if (opts && opts.idx != null && typeof sceneImgForm === "function" && !autoPending)
