@@ -156,12 +156,12 @@ function runScenario(ctx, card, run, preset, director, history, maxContext) {
   const denominator = finalMessageTokens;
   const profileText = finalMessages.map(message => message.content).join("\n");
   const fields = card.fields || {};
-  const profileSignals = ["core_identity", "appearance_feature", "speech_style", "life_timeline", "ooc_redline"].map(field => ({
-    field,
-    sample: String(fields[field] || "").slice(0, 32),
-    present: !!fields[field] && profileText.indexOf(String(fields[field]).slice(0, 24)) >= 0,
-  }));
-  const profileKinds = new Set(["identity", "core", "arc", "stage", "speech", "examples", "appearance", "background", "relations"]);
+  const profileSignals = ["core_identity", "appearance_feature", "speech_style", "life_timeline", "ooc_redline"].map(field => {
+    const rendered = ctx.__RP_PROMPT.renderFields(card, [field], "early", 10);
+    const sample = rendered.slice(0, 32);
+    return { field, sample, present: !!rendered && profileText.indexOf(rendered.slice(0, 24)) >= 0 };
+  });
+  const profileKinds = new Set(["identity", "core", "arc", "stage", "speech", "timeline", "examples", "appearance", "background", "relations"]);
   const ignoredDistillKinds = (built.stats.stDropped || []).filter(name => profileKinds.has(name));
 
   return {

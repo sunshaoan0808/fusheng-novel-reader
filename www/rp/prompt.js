@@ -58,7 +58,8 @@ var LAYERS = {
   appearance: ["appearance_feature","height","build","visual_identity","physical_marks",
     "voice_dressing","signature_items","habit_action","carry_style",
     "others_impression","reputation","action_pattern","action_style"],
-  background: ["background","life_timeline","social_soil","socio_economics","key_bonds",
+  timeline: ["life_timeline"],
+  background: ["background","social_soil","socio_economics","key_bonds",
     "faction_position","world_belong","stance_stability","stress_response","fear_triggers","taboo_topics"],
 };
 
@@ -87,6 +88,18 @@ function val(f){
   return parts.join("\n").trim();
 }
 
+/* 存量导出卡没有统一的 _distill/runId：导出时 fields/sections 已经是蒸馏
+ * 产物的稳定形状。预算策略必须按数据形状识别，不能逼用户重蒸馏或依赖
+ * 运行 ID；同时要求多个蒸馏字段，避免把只有一个 core_identity 的普通导入卡误判。 */
+function isDistillCard(card){
+  var f = card && card.fields;
+  if(!f || typeof f !== "object" || Array.isArray(f)) return false;
+  var keys = ["core_identity", "core_traits", "speech_style", "life_timeline",
+    "description_count", "dialogue_count", "chunk_count"];
+  var hits = keys.filter(function(k){ return f[k] != null && val(f[k]) !== ""; }).length;
+  return hits >= 4 && !!(card.sections && typeof card.sections === "object");
+}
+
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
 var lastPlotDecision = null; /* 判幕：最近一次剧情节点完成判定，供装配透视只读展示 */
 var assemblySeq = 0;
@@ -106,7 +119,8 @@ var SEG_SOURCE = {
   ooc: "card.oocCorrections→ooc", sysprompt: "card.systemPrompt→sysprompt", tags: "card.tags→tags",
   flair: "card.flair→flair", narrator: "prompt.js→NARRATOR_INSTR", core: "card.fields→core",
   memory: "memory→memory", arc: "ctx.arc→arc", stage: "ctx.stage→stage",
-  speech: "card.fields→speech", appearance: "card.fields→appearance", examples: "card.examples→examples",
+  speech: "card.fields→speech", timeline: "card.fields→life_timeline",
+  appearance: "card.fields→appearance", examples: "card.examples→examples",
   background: "card.fields→background", relations: "ctx.relations→relations", lore: "lorebook→lore",
   charDesc: "card.fields→charDesc", charPers: "card.fields→charPers", scenario: "card.fields→scenario"
 };
@@ -225,10 +239,16 @@ function gateByCitations(text, cut){
 function chunkNumOf(x){ var m = String(x == null ? "" : x).match(/ch(\d+)/); return m ? parseInt(m[1], 10) : 0; }
 function lifeTimelineAt(text, stage, cut, card){
   var s = String(text == null ? "" : text);
+  /* 兼容存量卡里被导出成 Python list repr 的单个字符串项：拆成事件后再按章门过滤，
+   * 否则一个 ch109 会连带吞掉同项里的早年经历。仅识别完整的引号分隔列表外形。 */
+  if(/^\s*[·-]?\s*\[\s*['"]/.test(s) && /['"]\s*\]\s*$/.test(s)){
+    s = s.replace(/^\s*[·-]?\s*\[\s*['"]/, "").replace(/['"]\s*\]\s*$/, "")
+      .split(/['"]\s*,\s*['"]/).join("；");
+  }
+  s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
   /* 2026-12-16 未锁章/无阶段=全书综合, 原样返回 */
   if(cut == null && !stage) return s;
   if(stage === "late" && cut == null) return s;
-  s = s.replace(/【[^】]*含终局剧透[^】]*】/g, "").trim();
   var lim = (typeof cut === "number") ? cut
     : (stage === "early" ? null : (stage === "mid" ? null : null));
   var segs = s.replace(/([；;。])/g, "$1\n").split("\n");
@@ -663,16 +683,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 20, speech: 30, timeline: 32, appearance: 45, flair: 35, examples: 40, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, memory: 15, speech: 20, timeline: 22, appearance: 25, flair: 35, relations: 30, lore: 40},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, speech: 10, timeline: 21, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, memory: 25, appearance: 36, background: 40, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
+    order: {identity: 5, scene: 5.5, persona: 6, sysprompt: 7, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, timeline: 16, flair: 35, arc: 18, stage: 19, memory: 20, examples: 30, relations: 40, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -681,7 +701,7 @@ var PRESETS = {
 var BUDGET_POLICY = {
   /* ST 预设静态条目只表达文风与格式，冲突时让出主体空间。 */
   presetStyleRatio: 0.25,
-  /* 蒸馏包的核心身份/性格/语言信息在冲突时优先保留。 */
+  /* 蒸馏包身份、性格、说话方式、生平和关系信息在冲突时优先保留。 */
   distillCoreRatio: 0.5,
   distillCoreMin: 768,
 };
@@ -968,7 +988,8 @@ function buildMessages(card, ctx, budget){
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
   add("speech", "【说话方式】\n" + renderFields(card, LAYERS.speech, __keStage, __keCut));
-  /* P1-a: 外在独立分段。原与出身经历混在【背景】里, 预算一紧整段丢;
+  add("timeline", "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut));
+  /* P1-a: 外在独立分段.原与出身经历混在【背景】里, 预算一紧整段丢;
    * 外貌是角色扮演的第一辨识信息, 单独成段 + 独立优先级。 */
   add("appearance", "【外貌与举止】\n" + renderFields(card, LAYERS.appearance, __keStage, __keCut));
   add("examples", buildExamples(card, name, 600, __keCut) + lorePlacedText(loreRes, "examples"));
@@ -1073,7 +1094,7 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
-    var __distillCard = !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
+    var __distillCard = isDistillCard(card) || !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
@@ -1092,6 +1113,7 @@ function buildMessages(card, ctx, budget){
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
         "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
+        renderFields(card, LAYERS.timeline, __keStage, __keCut) ? "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut) : "",
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         ctx.emotionText || "", ctx.epistemicText || "",
@@ -1253,7 +1275,7 @@ function buildMessages(card, ctx, budget){
       var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
-      var coreKinds = {identity: true, core: true, speech: true};
+      var coreKinds = {identity: true, core: true, speech: true, timeline: true, relations: true};
       var orderedPerm = perm.slice().sort(function(a, b){
         if(!__distillCard) return a.pri - b.pri;
         var ac = coreKinds[a.kind] ? 0 : 1, bc = coreKinds[b.kind] ? 0 : 1;
@@ -1265,14 +1287,23 @@ function buildMessages(card, ctx, budget){
         : 0;
       for(var pi = 0; pi < orderedPerm.length; pi++){
         var pseg = orderedPerm[pi];
+        var isCoreSeg = __distillCard && !!coreKinds[pseg.kind];
         var ptxt = pseg.text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
         var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
-        if(__distillCard && coreKinds[pseg.kind]) bodyAvail = Math.min(bodyAvail, coreLeft);
+        if(isCoreSeg){
+          /* 核心人设可用大头；限制长字段占比，给说话方式、生平和关系留出额度。 */
+          var coreShare = pseg.kind === "identity" ? 0.12
+            : (pseg.kind === "core" ? 0.55 : (pseg.kind === "speech" ? 0.2
+              : (pseg.kind === "timeline" ? 0.45 : 0.15)));
+          var coreCap = Math.ceil(coreLeft * coreShare);
+          if(pseg.kind === "timeline") coreCap = Math.max(120, coreCap);
+          bodyAvail = Math.min(bodyAvail, coreCap);
+        }
         var clipped = clipTokens(ptxt, bodyAvail);
         var pt = estTokens(clipped);
         if(clipped && keptCost + pt + hardCost <= appAvail){
           kept.push(clipped); keptCost += pt;
-          if(__distillCard && coreKinds[pseg.kind]) coreLeft -= pt;
+          if(isCoreSeg) coreLeft -= pt;
         }else stDropped.push(pseg.kind);
       }
       Object.keys(parts).forEach(function(pk){

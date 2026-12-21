@@ -21,10 +21,10 @@ function entry(name, content){
 function preset(entries){
   return {id: "budget2", name: "预算冲突预设", prompts: entries};
 }
-function build(ctx, card, p, maxContext = 4096){
-  ctx.__card = card; ctx.__preset = p; ctx.__maxContext = maxContext;
+function build(ctx, card, p, maxContext = 4096, runId = "distill_pkg1"){
+  ctx.__card = card; ctx.__preset = p; ctx.__maxContext = maxContext; ctx.__runId = runId;
   return vm.runInContext(`RP_PROMPT.buildMessages(__card, {
-    runId: "distill_pkg1", novel: "测试书", personaName: "玩家",
+    runId: __runId, novel: "测试书", personaName: "玩家",
     history: [], worldbook: [], relations: []
   }, {maxContext: __maxContext, response: 512, priming: 200, stPreset: __preset})`, ctx);
 }
@@ -50,6 +50,7 @@ const PRESET = preset([
   marker("角色", "charDescription"),
   marker("历史", "chatHistory")
 ]);
+const REAL_PRESET = JSON.parse(fs.readFileSync("tests/fixtures/mom-2.4.json", "utf8"));
 
 let pass = 0, fail = 0;
 function t(name, fn){
@@ -96,6 +97,28 @@ t("预算充足时预设也不能越过文风份额", () => {
   const styleTokens = segmentTokens(b, "stPreset");
   assert(styleTokens <= Math.floor(b.lastAssembly.budget.stAvail * policy.presetStyleRatio) + 2,
     `预算充足时文风条目超额: ${styleTokens}/${b.lastAssembly.budget.stAvail}`);
+});
+
+t("存量内置蒸馏卡无标记时按真实字段形状识别并保住核心", () => {
+  const ctx = mkCtx();
+  const card = JSON.parse(fs.readFileSync("www/data/rp_cards_honglou_full.json", "utf8"))
+    .find(item => item.name === "林黛玉");
+  assert(card && !card._distill, "夹具应为无 _distill 的内置卡");
+  const b = build(ctx, card, PRESET, 4096, "honglou_full");
+  const text = allText(b);
+  assert(text.includes("巡盐御史林如海与贾敏之独女"), "真实蒸馏身份没有进入 prompt");
+  assert(text.includes("说话方式") || b.lastAssembly.segments.some(s => s.kind === "speech" && s.included),
+    "真实蒸馏卡核心说话段被预设挤掉");
+});
+
+t("life_timeline 正文在四档真实预设 prompt 中可见", () => {
+  const card = JSON.parse(fs.readFileSync("www/data/rp_cards_honglou_full.json", "utf8"))
+    .find(item => item.name === "林黛玉");
+  for(const maxContext of [32768, 8192, 4096, 2048]){
+    const ctx = mkCtx();
+    const b = build(ctx, card, REAL_PRESET, maxContext, "honglou_full");
+    assert(allText(b).includes("五岁丧母"), `${maxContext} 档 life_timeline 正文未进入最终 prompt`);
+  }
 });
 
 console.log(`budget2: ${pass} pass, ${fail} fail`);

@@ -1,7 +1,7 @@
 {
   "schema": "budget1.prompt-audit.v1",
   "baseline": "8042c398189dd19e968a7e3160e880fb5b887f78",
-  "generatedAt": "2026-12-20T15:57:04.890Z",
+  "generatedAt": "2026-12-21T08:07:41.140Z",
   "method": {
     "entry": "RP_PROMPT.buildMessages",
     "code": [
@@ -33,9 +33,9 @@
       "maxContext": 32768,
       "available": 32056,
       "assembly": {
-        "coreMessageTokens": 30614,
-        "finalMessageTokens": 31531,
-        "sysTokens": 15989,
+        "coreMessageTokens": 22835,
+        "finalMessageTokens": 23752,
+        "sysTokens": 8210,
         "historyTokens": 13468,
         "historyKept": 32,
         "historyDropped": 0,
@@ -44,16 +44,16 @@
       },
       "sources": {
         "distillProfile": {
-          "tokens": 3287,
-          "share": 10.42
+          "tokens": 3292,
+          "share": 13.86
         },
         "preset": {
-          "tokens": 12088,
-          "share": 38.34
+          "tokens": 4304,
+          "share": 18.12
         },
         "worldbook": {
           "tokens": 878,
-          "share": 2.78,
+          "share": 3.7,
           "hits": [
             "通灵宝玉与命根子约束",
             "通灵宝玉与主人性命相连"
@@ -61,50 +61,50 @@
         },
         "history": {
           "tokens": 13468,
-          "share": 42.71
+          "share": 56.7
         },
         "director": {
           "tokens": 917,
-          "share": 2.91
+          "share": 3.86
         },
         "other": {
           "tokens": 893,
-          "share": 2.83
+          "share": 3.76
         }
       },
       "profileSignals": [
         {
           "field": "core_identity",
-          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
           "present": true
         },
         {
           "field": "appearance_feature",
-          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
           "present": true
         },
         {
           "field": "speech_style",
-          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
           "present": true
         },
         {
           "field": "life_timeline",
-          "sample": "[object Object]",
-          "present": false
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
         },
         {
           "field": "ooc_redline",
-          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
           "present": true
         }
       ],
       "profileClipped": false,
       "capturedParts": {
         "profile": {
-          "charDescTokens": 2287,
+          "charDescTokens": 2349,
           "charPersTokens": 354,
-          "scenarioTokens": 646
+          "scenarioTokens": 589
         },
         "worldbook": {
           "loreBeforeTokens": 878,
@@ -123,7 +123,7 @@
         {
           "kind": "charDesc",
           "sourcePath": "card.fields→charDesc",
-          "tokens": 2287,
+          "tokens": 2349,
           "included": true,
           "reason": null,
           "clipped": false
@@ -139,7 +139,7 @@
         {
           "kind": "scenario",
           "sourcePath": "card.fields→scenario",
-          "tokens": 646,
+          "tokens": 589,
           "included": true,
           "reason": null,
           "clipped": false
@@ -315,146 +315,10 @@
         {
           "kind": "stPreset",
           "sourcePath": "stPreset#4120c70d-1c90-40de-9cf3-86377e47f977",
-          "tokens": 411,
+          "tokens": 176,
           "included": true,
           "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#84be6ffa-90f5-4bfe-8d16-7e78f73df78b",
-          "tokens": 832,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#d3b678d7-5e6d-4b26-abfa-af87a267939b",
-          "tokens": 914,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#da9011c1-39c6-42d9-ba58-8fc21f416e75",
-          "tokens": 367,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#333ef229-77e9-4637-9ec8-7b9f11cfc4d3",
-          "tokens": 310,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#c6b2c086-1492-4058-9996-f234204e7067",
-          "tokens": 8,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#cf18628c-8d16-4ade-998a-af3b17406d29",
-          "tokens": 75,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#de48f5fa-774e-4c99-99ee-1653133fdf44",
-          "tokens": 8,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#bf3472ab-8b29-4b7f-baf8-f1b22a7017a0",
-          "tokens": 218,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#8a0935fa-f7a0-49f3-a48c-3a33acacf324",
-          "tokens": 168,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#c4680d4c-10e7-4132-b8da-34afaddf8eeb",
-          "tokens": 366,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#50835838-8658-4afe-99c9-a94d206d9867",
-          "tokens": 299,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#e33f3d8a-1ef8-4274-86bc-1713647ea57d",
-          "tokens": 121,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#ec90ecc9-b346-4a8a-ade3-7a9f614c14e7",
-          "tokens": 1370,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
-          "tokens": 26,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#enhanceDefinitions",
-          "tokens": 747,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
-          "tokens": 52,
-          "included": true,
-          "reason": null,
-          "clipped": false
+          "clipped": true
         },
         {
           "kind": "history",
@@ -722,191 +586,87 @@
         }
       ],
       "ignoredDistillKinds": [],
-      "finalMessageCount": 64
+      "finalMessageCount": 52
     },
     {
       "maxContext": 8192,
       "available": 7480,
       "assembly": {
-        "coreMessageTokens": 7434,
-        "finalMessageTokens": 8351,
-        "sysTokens": 6516,
-        "historyTokens": 0,
-        "historyKept": 0,
-        "historyDropped": 32,
-        "droppedSegments": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
-          "stage",
-          "speech",
-          "examples",
-          "appearance",
-          "background",
-          "relations",
-          "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长"
-        ],
-        "stDropped": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
-          "stage",
-          "speech",
-          "examples",
-          "appearance",
-          "background",
-          "relations",
-          "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长"
-        ]
+        "coreMessageTokens": 6635,
+        "finalMessageTokens": 7552,
+        "sysTokens": 4911,
+        "historyTokens": 843,
+        "historyKept": 2,
+        "historyDropped": 30,
+        "droppedSegments": [],
+        "stDropped": []
       },
       "sources": {
         "distillProfile": {
-          "tokens": 0,
-          "share": 0
+          "tokens": 3292,
+          "share": 43.59
         },
         "preset": {
-          "tokens": 6516,
-          "share": 78.03
+          "tokens": 574,
+          "share": 7.6
         },
         "worldbook": {
-          "tokens": 0,
-          "share": 0,
+          "tokens": 878,
+          "share": 11.63,
           "hits": [
             "通灵宝玉与命根子约束",
             "通灵宝玉与主人性命相连"
           ]
         },
         "history": {
-          "tokens": 0,
-          "share": 0
+          "tokens": 843,
+          "share": 11.16
         },
         "director": {
           "tokens": 917,
-          "share": 10.98
+          "share": 12.14
         },
         "other": {
-          "tokens": 918,
-          "share": 10.99
+          "tokens": 1048,
+          "share": 13.88
         }
       },
       "profileSignals": [
         {
           "field": "core_identity",
-          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
-          "present": false
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
         },
         {
           "field": "appearance_feature",
-          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
-          "present": false
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
         },
         {
           "field": "speech_style",
-          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
-          "present": false
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
         },
         {
           "field": "life_timeline",
-          "sample": "[object Object]",
-          "present": false
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
         },
         {
           "field": "ooc_redline",
-          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
-          "present": false
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
+          "present": true
         }
       ],
       "profileClipped": false,
       "capturedParts": {
         "profile": {
-          "charDescTokens": 0,
-          "charPersTokens": 0,
-          "scenarioTokens": 0
+          "charDescTokens": 2349,
+          "charPersTokens": 354,
+          "scenarioTokens": 589
         },
         "worldbook": {
-          "loreBeforeTokens": 0,
+          "loreBeforeTokens": 878,
           "loreAfterTokens": 0
         }
       },
@@ -920,201 +680,65 @@
           "clipped": false
         },
         {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
-          "tokens": 80,
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 2349,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "charPers",
+          "sourcePath": "card.fields→charPers",
+          "tokens": 354,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "scenario",
+          "sourcePath": "card.fields→scenario",
+          "tokens": 589,
+          "included": true,
+          "reason": null,
+          "clipped": false
+        },
+        {
+          "kind": "loreBefore",
+          "sourcePath": "stPreset→loreBefore",
+          "tokens": 878,
           "included": true,
           "reason": null,
           "clipped": false
         },
         {
           "kind": "stPreset",
-          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
-          "tokens": 519,
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 1060,
           "included": true,
           "reason": null,
           "clipped": false
         },
         {
           "kind": "stPreset",
-          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
-          "tokens": 56,
+          "sourcePath": "stPreset#main",
+          "tokens": 580,
+          "included": true,
+          "reason": null,
+          "clipped": true
+        },
+        {
+          "kind": "history",
+          "sourcePath": "history#30",
+          "tokens": 438,
           "included": true,
           "reason": null,
           "clipped": false
         },
         {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
-          "tokens": 173,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#jailbreak",
-          "tokens": 219,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#8756c954-7218-4a0e-a742-01639f213830",
-          "tokens": 124,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#4120c70d-1c90-40de-9cf3-86377e47f977",
-          "tokens": 411,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#84be6ffa-90f5-4bfe-8d16-7e78f73df78b",
-          "tokens": 832,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#d3b678d7-5e6d-4b26-abfa-af87a267939b",
-          "tokens": 914,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#da9011c1-39c6-42d9-ba58-8fc21f416e75",
-          "tokens": 367,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#333ef229-77e9-4637-9ec8-7b9f11cfc4d3",
-          "tokens": 310,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#c6b2c086-1492-4058-9996-f234204e7067",
-          "tokens": 8,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#cf18628c-8d16-4ade-998a-af3b17406d29",
-          "tokens": 75,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#de48f5fa-774e-4c99-99ee-1653133fdf44",
-          "tokens": 8,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#bf3472ab-8b29-4b7f-baf8-f1b22a7017a0",
-          "tokens": 218,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#8a0935fa-f7a0-49f3-a48c-3a33acacf324",
-          "tokens": 168,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#c4680d4c-10e7-4132-b8da-34afaddf8eeb",
-          "tokens": 366,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#50835838-8658-4afe-99c9-a94d206d9867",
-          "tokens": 299,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#e33f3d8a-1ef8-4274-86bc-1713647ea57d",
-          "tokens": 121,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#ec90ecc9-b346-4a8a-ade3-7a9f614c14e7",
-          "tokens": 1370,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
-          "tokens": 26,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#enhanceDefinitions",
-          "tokens": 747,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
-          "tokens": 52,
+          "kind": "history",
+          "sourcePath": "history#31",
+          "tokens": 405,
           "included": true,
           "reason": null,
           "clipped": false
@@ -1128,294 +752,36 @@
           "clipped": false
         }
       ],
-      "ignoredDistillKinds": [
-        "identity",
-        "core",
-        "arc",
-        "stage",
-        "speech",
-        "examples",
-        "appearance",
-        "background",
-        "relations"
-      ],
-      "finalMessageCount": 20
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 11
     },
     {
       "maxContext": 4096,
       "available": 3384,
       "assembly": {
-        "coreMessageTokens": 2844,
-        "finalMessageTokens": 3761,
-        "sysTokens": 1926,
+        "coreMessageTokens": 2858,
+        "finalMessageTokens": 3775,
+        "sysTokens": 1975,
         "historyTokens": 0,
         "historyKept": 0,
         "historyDropped": 32,
         "droppedSegments": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
-          "stage",
-          "speech",
-          "examples",
-          "appearance",
-          "background",
-          "relations",
           "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长",
-          "✉正文要求-短",
-          "♮结尾自定义",
-          "✎ 完全扩写",
-          "✎ 转述抢话",
-          "✎ 不许抢话",
-          "✿ 外貌描写",
-          "❀ 服饰描写",
-          "✉ 对话增加",
-          "♫ 心理活动(有颜色)",
-          "♫ 心理活动(无颜色)",
-          "♫ 双语检测",
-          "✈ 防止转折",
-          "☑需求缝合处1",
-          "☑需求缝合处2",
-          "└ 基础需求分区 ┘",
-          "┌功能格式分区┐",
-          "├小说标题新版┤",
-          "├小说标题旧版┤",
-          "├顶部缝合位置┤",
-          "├顶部状态提醒┤",
-          "├嘬嘬随机音乐┤",
-          "├小说正文段评┤",
-          "├日程安排表格┤",
-          "├可选平行事件┤",
-          "├摘要逻辑细节┤",
-          "├角色关系表格┤",
-          "├剧情行动选项┤",
-          "├底部状态提醒┤",
-          "├小夜单人状态┤",
-          "├底部缝合处一┤",
-          "├底部缝合处二┤",
-          "├小回剧场提醒┤",
-          "└功能格式分区┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┏ 基调可选  ┓",
-          " 零龄主序·正剧",
-          "潮汐锁定·热恋",
-          "泡泡宇宙·同人",
-          "洛希极限·拉扯",
-          "宇宙拿铁·日常",
-          "热寂之时·残酷",
-          "┗  基调可选  ┛",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 文风选择 ┐",
-          "文风-女频爽文-3000tokens",
-          "文风-余温二改@无尽夏",
-          "文风-恋爱喜剧@电波系",
-          "文风-少年心绪@kiki",
-          "文风-古风通用",
-          "文风-诗童话",
-          "文风-轻小说",
-          "文风-简媜",
-          "文风-金庸",
-          "文风-自由",
-          "☑自缝文风1",
-          "☑自缝文风2",
-          "☑自缝文风3",
-          "☑自缝文风4",
-          "└ 勿关头尾 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☂抗重复优化",
-          "基础需求一键开关",
-          "优化分区一键开关",
-          "蛾摩拉说额外开关",
-          "功能分区一键开关",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌额外可选思考┐",
-          "← 字数CoT",
-          "→ 主线CoT",
-          "→ 线上CoT",
-          "→ 场景CoT",
-          "┌三选一思维链┐",
-          "→ 自由思维链",
-          "→ 同人思维链",
-          "→ 固定思维链"
+          "App 分段按优先级裁剪"
         ],
         "stDropped": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
-          "stage",
-          "speech",
-          "examples",
-          "appearance",
-          "background",
-          "relations",
           "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长",
-          "✉正文要求-短",
-          "♮结尾自定义",
-          "✎ 完全扩写",
-          "✎ 转述抢话",
-          "✎ 不许抢话",
-          "✿ 外貌描写",
-          "❀ 服饰描写",
-          "✉ 对话增加",
-          "♫ 心理活动(有颜色)",
-          "♫ 心理活动(无颜色)",
-          "♫ 双语检测",
-          "✈ 防止转折",
-          "☑需求缝合处1",
-          "☑需求缝合处2",
-          "└ 基础需求分区 ┘",
-          "┌功能格式分区┐",
-          "├小说标题新版┤",
-          "├小说标题旧版┤",
-          "├顶部缝合位置┤",
-          "├顶部状态提醒┤",
-          "├嘬嘬随机音乐┤",
-          "├小说正文段评┤",
-          "├日程安排表格┤",
-          "├可选平行事件┤",
-          "├摘要逻辑细节┤",
-          "├角色关系表格┤",
-          "├剧情行动选项┤",
-          "├底部状态提醒┤",
-          "├小夜单人状态┤",
-          "├底部缝合处一┤",
-          "├底部缝合处二┤",
-          "├小回剧场提醒┤",
-          "└功能格式分区┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┏ 基调可选  ┓",
-          " 零龄主序·正剧",
-          "潮汐锁定·热恋",
-          "泡泡宇宙·同人",
-          "洛希极限·拉扯",
-          "宇宙拿铁·日常",
-          "热寂之时·残酷",
-          "┗  基调可选  ┛",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 文风选择 ┐",
-          "文风-女频爽文-3000tokens",
-          "文风-余温二改@无尽夏",
-          "文风-恋爱喜剧@电波系",
-          "文风-少年心绪@kiki",
-          "文风-古风通用",
-          "文风-诗童话",
-          "文风-轻小说",
-          "文风-简媜",
-          "文风-金庸",
-          "文风-自由",
-          "☑自缝文风1",
-          "☑自缝文风2",
-          "☑自缝文风3",
-          "☑自缝文风4",
-          "└ 勿关头尾 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☂抗重复优化",
-          "基础需求一键开关",
-          "优化分区一键开关",
-          "蛾摩拉说额外开关",
-          "功能分区一键开关",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌额外可选思考┐",
-          "← 字数CoT",
-          "→ 主线CoT",
-          "→ 线上CoT",
-          "→ 场景CoT",
-          "┌三选一思维链┐",
-          "→ 自由思维链",
-          "→ 同人思维链",
-          "→ 固定思维链"
+          "App 分段按优先级裁剪"
         ]
       },
       "sources": {
         "distillProfile": {
-          "tokens": 0,
-          "share": 0
+          "tokens": 1958,
+          "share": 51.87
         },
         "preset": {
-          "tokens": 1926,
-          "share": 51.21
+          "tokens": 17,
+          "share": 0.45
         },
         "worldbook": {
           "tokens": 0,
@@ -1433,44 +799,44 @@
         },
         "director": {
           "tokens": 917,
-          "share": 24.38
+          "share": 24.29
         },
         "other": {
-          "tokens": 918,
-          "share": 24.41
+          "tokens": 883,
+          "share": 23.39
         }
       },
       "profileSignals": [
         {
           "field": "core_identity",
-          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
-          "present": false
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
         },
         {
           "field": "appearance_feature",
-          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
-          "present": false
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "present": true
         },
         {
           "field": "speech_style",
-          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
-          "present": false
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "present": true
         },
         {
           "field": "life_timeline",
-          "sample": "[object Object]",
-          "present": false
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
         },
         {
           "field": "ooc_redline",
-          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
           "present": false
         }
       ],
-      "profileClipped": false,
+      "profileClipped": true,
       "capturedParts": {
         "profile": {
-          "charDescTokens": 0,
+          "charDescTokens": 1958,
           "charPersTokens": 0,
           "scenarioTokens": 0
         },
@@ -1489,84 +855,20 @@
           "clipped": false
         },
         {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
-          "tokens": 80,
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 1958,
           "included": true,
           "reason": null,
-          "clipped": false
+          "clipped": true
         },
         {
           "kind": "stPreset",
-          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
-          "tokens": 519,
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 617,
           "included": true,
           "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
-          "tokens": 56,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
-          "tokens": 173,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#jailbreak",
-          "tokens": 219,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#bd78ba49-ccee-4791-be0b-6866e060665f",
-          "tokens": 26,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#enhanceDefinitions",
-          "tokens": 747,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#fea85f65-0896-4d27-abfa-ec00364b2e35",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#70215bcc-872b-46b4-8fe8-653a20bd05d8",
-          "tokens": 52,
-          "included": true,
-          "reason": null,
-          "clipped": false
+          "clipped": true
         },
         {
           "kind": "post",
@@ -1577,312 +879,46 @@
           "clipped": false
         }
       ],
-      "ignoredDistillKinds": [
-        "identity",
-        "core",
-        "arc",
-        "stage",
-        "speech",
-        "examples",
-        "appearance",
-        "background",
-        "relations"
-      ],
-      "finalMessageCount": 10
+      "ignoredDistillKinds": [],
+      "finalMessageCount": 4
     },
     {
       "maxContext": 2048,
       "available": 1336,
       "assembly": {
-        "coreMessageTokens": 2012,
-        "finalMessageTokens": 2929,
-        "sysTokens": 1094,
+        "coreMessageTokens": 1221,
+        "finalMessageTokens": 2138,
+        "sysTokens": 338,
         "historyTokens": 0,
         "historyKept": 0,
         "historyDropped": 32,
         "droppedSegments": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
+          "relations",
           "stage",
-          "speech",
           "examples",
           "appearance",
           "background",
-          "relations",
           "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长",
-          "✉正文要求-短",
-          "♮结尾自定义",
-          "✎ 完全扩写",
-          "✎ 转述抢话",
-          "✎ 不许抢话",
-          "✿ 外貌描写",
-          "❀ 服饰描写",
-          "✉ 对话增加",
-          "♫ 心理活动(有颜色)",
-          "♫ 心理活动(无颜色)",
-          "♫ 双语检测",
-          "✈ 防止转折",
-          "☑需求缝合处1",
-          "☑需求缝合处2",
-          "└ 基础需求分区 ┘",
-          "┌功能格式分区┐",
-          "├小说标题新版┤",
-          "├小说标题旧版┤",
-          "├顶部缝合位置┤",
-          "├顶部状态提醒┤",
-          "├嘬嘬随机音乐┤",
-          "├小说正文段评┤",
-          "├日程安排表格┤",
-          "├可选平行事件┤",
-          "├摘要逻辑细节┤",
-          "├角色关系表格┤",
-          "├剧情行动选项┤",
-          "├底部状态提醒┤",
-          "├小夜单人状态┤",
-          "├底部缝合处一┤",
-          "├底部缝合处二┤",
-          "├小回剧场提醒┤",
-          "└功能格式分区┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┏ 基调可选  ┓",
-          " 零龄主序·正剧",
-          "潮汐锁定·热恋",
-          "泡泡宇宙·同人",
-          "洛希极限·拉扯",
-          "宇宙拿铁·日常",
-          "热寂之时·残酷",
-          "┗  基调可选  ┛",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 文风选择 ┐",
-          "文风-女频爽文-3000tokens",
-          "文风-余温二改@无尽夏",
-          "文风-恋爱喜剧@电波系",
-          "文风-少年心绪@kiki",
-          "文风-古风通用",
-          "文风-诗童话",
-          "文风-轻小说",
-          "文风-简媜",
-          "文风-金庸",
-          "文风-自由",
-          "☑自缝文风1",
-          "☑自缝文风2",
-          "☑自缝文风3",
-          "☑自缝文风4",
-          "└ 勿关头尾 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☂抗重复优化",
-          "基础需求一键开关",
-          "优化分区一键开关",
-          "蛾摩拉说额外开关",
-          "功能分区一键开关",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌额外可选思考┐",
-          "← 字数CoT",
-          "→ 主线CoT",
-          "→ 线上CoT",
-          "→ 场景CoT",
-          "┌三选一思维链┐",
-          "→ 自由思维链",
-          "→ 同人思维链",
-          "→ 固定思维链",
-          "┌二选一小CoT┐",
-          "← 常规CoT",
-          "← 防抢CoT",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "底部破限1",
-          "底部破限2",
-          "底部破限3",
-          "非预填充底部",
-          "← 防截CoT"
+          "App 分段按优先级裁剪"
         ],
         "stDropped": [
-          "identity",
-          "persona",
-          "core",
-          "arc",
+          "relations",
           "stage",
-          "speech",
           "examples",
           "appearance",
           "background",
-          "relations",
           "lore",
-          "App 分段按优先级裁剪",
-          "⑅♡⑅使用须知⑅♡⑅",
-          "set-不要关",
-          "身份定义",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☹不要丑陋配角",
-          "☆强调用户输入",
-          "☫长篇剧情规范",
-          "☫禁止过度描写",
-          "☫完美恋人基调",
-          "☫延长涩涩时间",
-          "☫不要关闭这里",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 优化分区 ┐",
-          "❥感情深优化",
-          "♧抗刻板优化",
-          "♮抗全知优化",
-          "✣抗人机优化",
-          "♤同人卡优化",
-          "♢仿网文优化",
-          "♨NSFW优化1",
-          "♨NSFW优化2",
-          "☑自缝优化1",
-          "☑自缝优化2",
-          "☑自缝优化3",
-          "☑自缝优化4",
-          "☑自缝优化5",
-          "☑自缝优化6",
-          "└ 优化分区 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 基础需求分区 ┐",
-          "果实漂浮人称",
-          "char第一人称",
-          "user第一人称",
-          "user第二人称",
-          "旁观第三人称",
-          "✉正文要求-长",
-          "✉正文要求-短",
-          "♮结尾自定义",
-          "✎ 完全扩写",
-          "✎ 转述抢话",
-          "✎ 不许抢话",
-          "✿ 外貌描写",
-          "❀ 服饰描写",
-          "✉ 对话增加",
-          "♫ 心理活动(有颜色)",
-          "♫ 心理活动(无颜色)",
-          "♫ 双语检测",
-          "✈ 防止转折",
-          "☑需求缝合处1",
-          "☑需求缝合处2",
-          "└ 基础需求分区 ┘",
-          "┌功能格式分区┐",
-          "├小说标题新版┤",
-          "├小说标题旧版┤",
-          "├顶部缝合位置┤",
-          "├顶部状态提醒┤",
-          "├嘬嘬随机音乐┤",
-          "├小说正文段评┤",
-          "├日程安排表格┤",
-          "├可选平行事件┤",
-          "├摘要逻辑细节┤",
-          "├角色关系表格┤",
-          "├剧情行动选项┤",
-          "├底部状态提醒┤",
-          "├小夜单人状态┤",
-          "├底部缝合处一┤",
-          "├底部缝合处二┤",
-          "├小回剧场提醒┤",
-          "└功能格式分区┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┏ 基调可选  ┓",
-          " 零龄主序·正剧",
-          "潮汐锁定·热恋",
-          "泡泡宇宙·同人",
-          "洛希极限·拉扯",
-          "宇宙拿铁·日常",
-          "热寂之时·残酷",
-          "┗  基调可选  ┛",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌ 文风选择 ┐",
-          "文风-女频爽文-3000tokens",
-          "文风-余温二改@无尽夏",
-          "文风-恋爱喜剧@电波系",
-          "文风-少年心绪@kiki",
-          "文风-古风通用",
-          "文风-诗童话",
-          "文风-轻小说",
-          "文风-简媜",
-          "文风-金庸",
-          "文风-自由",
-          "☑自缝文风1",
-          "☑自缝文风2",
-          "☑自缝文风3",
-          "☑自缝文风4",
-          "└ 勿关头尾 ┘",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "☂抗重复优化",
-          "基础需求一键开关",
-          "优化分区一键开关",
-          "蛾摩拉说额外开关",
-          "功能分区一键开关",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "┌额外可选思考┐",
-          "← 字数CoT",
-          "→ 主线CoT",
-          "→ 线上CoT",
-          "→ 场景CoT",
-          "┌三选一思维链┐",
-          "→ 自由思维链",
-          "→ 同人思维链",
-          "→ 固定思维链",
-          "┌二选一小CoT┐",
-          "← 常规CoT",
-          "← 防抢CoT",
-          "———·★₊˚☾.˖ ♥︎ ·˖✶————",
-          "底部破限1",
-          "底部破限2",
-          "底部破限3",
-          "非预填充底部",
-          "← 防截CoT"
+          "App 分段按优先级裁剪"
         ]
       },
       "sources": {
         "distillProfile": {
-          "tokens": 0,
-          "share": 0
+          "tokens": 324,
+          "share": 15.15
         },
         "preset": {
-          "tokens": 1094,
-          "share": 37.35
+          "tokens": 14,
+          "share": 0.65
         },
         "worldbook": {
           "tokens": 0,
@@ -1897,44 +933,44 @@
         },
         "director": {
           "tokens": 917,
-          "share": 31.31
+          "share": 42.89
         },
         "other": {
-          "tokens": 918,
-          "share": 31.34
+          "tokens": 883,
+          "share": 41.3
         }
       },
       "profileSignals": [
         {
           "field": "core_identity",
-          "sample": "巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝下的闺秀。",
-          "present": false
+          "sample": "- 身份：巡盐御史林如海与贾敏之独女，母亡父逝后寄居外祖母贾母膝",
+          "present": true
         },
         {
           "field": "appearance_feature",
-          "sample": "病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
+          "sample": "- 外貌：病体恹恹、眉尖若蹙；脸上常带病色，身形纤弱",
           "present": false
         },
         {
           "field": "speech_style",
-          "sample": "惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
+          "sample": "- 说话风格：惊极反作镇定、以短句截住话头；心事深藏时语声更轻",
           "present": false
         },
         {
           "field": "life_timeline",
-          "sample": "[object Object]",
-          "present": false
+          "sample": "- 生平：· 以下为完整生平，含结局走向。· ['五岁丧母，随父",
+          "present": true
         },
         {
           "field": "ooc_redline",
-          "sample": "不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；不许忽而强健无视",
+          "sample": "- 绝不做的事：不许背叛宝玉真情另就金玉；不许自荐终身自毁失洁；",
           "present": false
         }
       ],
-      "profileClipped": false,
+      "profileClipped": true,
       "capturedParts": {
         "profile": {
-          "charDescTokens": 0,
+          "charDescTokens": 324,
           "charPersTokens": 0,
           "scenarioTokens": 0
         },
@@ -1953,52 +989,20 @@
           "clipped": false
         },
         {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#38e4e8ab-15b9-454f-8602-3162d32f9fbc",
-          "tokens": 80,
+          "kind": "charDesc",
+          "sourcePath": "card.fields→charDesc",
+          "tokens": 324,
           "included": true,
           "reason": null,
-          "clipped": false
+          "clipped": true
         },
         {
           "kind": "stPreset",
-          "sourcePath": "stPreset#1c01188e-7fc0-4b73-a405-6e0066d81ad9",
-          "tokens": 519,
+          "sourcePath": "stPreset#c27b8b4f-e5f2-4f9e-a438-612e9be1413a",
+          "tokens": 104,
           "included": true,
           "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#3c0fc6ee-269b-471a-8995-15ae04da4ecc",
-          "tokens": 56,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#9d998092-6190-4b34-bb82-28dbf47754d2",
-          "tokens": 173,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#509205c2-b5af-48b6-bc50-666caa83f3f8",
-          "tokens": 86,
-          "included": true,
-          "reason": null,
-          "clipped": false
-        },
-        {
-          "kind": "stPreset",
-          "sourcePath": "stPreset#jailbreak",
-          "tokens": 219,
-          "included": true,
-          "reason": null,
-          "clipped": false
+          "clipped": true
         },
         {
           "kind": "post",
@@ -2010,17 +1014,13 @@
         }
       ],
       "ignoredDistillKinds": [
-        "identity",
-        "core",
-        "arc",
+        "relations",
         "stage",
-        "speech",
         "examples",
         "appearance",
-        "background",
-        "relations"
+        "background"
       ],
-      "finalMessageCount": 7
+      "finalMessageCount": 4
     }
   ]
 }
