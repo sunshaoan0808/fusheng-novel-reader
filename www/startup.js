@@ -2919,7 +2919,8 @@ var LAYERS = {
   appearance: ["appearance_feature","height","build","visual_identity","physical_marks",
     "voice_dressing","signature_items","habit_action","carry_style",
     "others_impression","reputation","action_pattern","action_style"],
-  background: ["background","life_timeline","social_soil","socio_economics","key_bonds",
+  timeline: ["life_timeline"],
+  background: ["background","social_soil","socio_economics","key_bonds",
     "faction_position","world_belong","stance_stability","stress_response","fear_triggers","taboo_topics"],
 };
 
@@ -2949,6 +2950,15 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var assemblySeq = 0;
+/* 存量导出卡没有统一的 _distill/runId；按蒸馏字段形状识别，避免预算压力吞掉角色核心。 */
+function isDistillCard(card){
+  var f = card && card.fields;
+  if(!f || typeof f !== "object" || Array.isArray(f)) return false;
+  var keys = ["core_identity", "core_traits", "speech_style", "life_timeline", "description_count", "dialogue_count", "chunk_count"];
+  var hits = keys.filter(function(k){ return f[k] != null && val(f[k]) !== ""; }).length;
+  return hits >= 4 && !!(card.sections && typeof card.sections === "object");
+}
 /* 段来源路径映射（经典/ST 通用） */
 var SEG_SOURCE = {
   identity: "prompt.js→identity", scene: "ctx.sceneText→scene", persona: "ctx.persona→persona",
@@ -3429,7 +3439,9 @@ function buildLore(worldbook, textOrMessages, budgetTokens, msgCount){
     var res = RP_LOREBOOK.build(worldbook, textOrMessages, budgetTokens, msgCount, estTokens, __loreRec ? { recursive: __loreRec } : null);
     return {text: res.text, placed: res.placed,
       hits: res.hits.map(function(h){ return h.title; }), hitDetails: res.hits,
-      diagnostics: res.diagnostics || []};
+      diagnostics: res.diagnostics || [],
+      used: res.used != null ? res.used : 0,
+      budget: res.budget != null ? res.budget : Math.max(0, budgetTokens || 0)};
   }
   var rt = Array.isArray(textOrMessages)
     ? textOrMessages.slice(-4).map(function(m){ return m.content; }).join("\n")
@@ -3519,16 +3531,16 @@ var LENGTH_FLOOR_INSTR = "【篇幅】每轮回复要有段落体量，叙事与
 /* P1-1 预设: 分段顺序/开关/预算比例可配置 (Risu 式预设, 不做 ST 拖拽) */
 var PRESETS = {
   classic: {name: "经典序", desc: "完整人设，适合长上下文", lengthFloor: true,
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, appearance: 45, flair: 35, examples: 40, bgm_auto: 41, background: 50, relations: 60, lore: 70},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, speech: 30, timeline: 32, appearance: 45, flair: 35, examples: 40, bgm_auto: 41, background: 50, relations: 60, lore: 70},
     loreRatio: 0.2},
   lite: {name: "精简序", desc: "去背景/示例，省 token，适合小上下文",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, appearance: 25, flair: 35, relations: 30, lore: 40, bgm_auto: 41},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, core: 10, arc: 15, stage: 16, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 15, speech: 20, timeline: 22, appearance: 25, flair: 35, relations: 30, lore: 40, bgm_auto: 41},
     loreRatio: 0.12},
   immers: {name: "沉浸序", desc: "说话方式优先，代入感最强",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, bgm_auto: 41, relations: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, speech: 10, timeline: 21, flair: 35, examples: 15, core: 20, arc: 22, stage: 23, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 25, appearance: 36, background: 40, bgm_auto: 41, relations: 50, lore: 60},
     loreRatio: 0.15},
   narr: {name: "叙事者", desc: "双线叙事+角色主动推进剧情，适合跑剧情",
-    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, bgm_auto: 41, appearance: 45, background: 50, lore: 60},
+    order: {quick: 3.0, selfcheck: 3.2, rules_before: 3.5, calendar: 4.5, identity: 5, scene: 5.5, outline: 5.8, persona: 6, sysprompt: 7, rules_prompt: 7.5, ooc: 9, tags: 8, narrator: 8, core: 10, speech: 15, timeline: 16, flair: 35, arc: 18, stage: 19, lines: 18.5, event_track: 18.6, darklines: 18.8, ledger: 19, memory: 20, examples: 30, relations: 40, bgm_auto: 41, appearance: 45, background: 50, lore: 60},
     loreRatio: 0.15},
 };
 
@@ -4568,6 +4580,7 @@ function buildMessages(card, ctx, budget){
   add("memory", [memoryBlock, ctx.emotionText || "", ctx.epistemicText || ""].filter(Boolean).join("\n\n"));
   /* P0-3: 人物弧光段 (当前 timeline_stage, 无弧光卡为空) */
   add("arc", ctx.arc ? "【人物弧光】\n" + ctx.arc : "");
+  add("timeline", "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut));
   /* 角色变化三期: 阶段段(自带【人生阶段】头), 选段时才有; fields 已由
    * chat.js 用 RP_STAGE.resolveCard 按阶段解析, 这里只补轴位置与知识边界 */
   add("stage", ctx.stage || "");
@@ -4681,6 +4694,7 @@ function buildMessages(card, ctx, budget){
      * 产出节点，也不合成新的空 marker。功能段（身份/核心/叙事者/末尾铁律）
      * 不在 BP_DISABLEABLE 名单，不受影响。 */
     var __bpOff = function(k){ return __bp && __bp[k] === false; };
+    var __distillCard = isDistillCard(card) || !!(card && card._distill) || String(ctx.runId || "").indexOf("distill_") === 0;
     var __appearText = __bpOff("appearance") ? "" : renderFields(card, LAYERS.appearance, __keStage, __keCut);
     var __speechText = __bpOff("speech") ? "" : renderFields(card, LAYERS.speech, __keStage, __keCut);
     var __examplesText = __bpOff("examples") ? ""
@@ -4708,6 +4722,7 @@ function buildMessages(card, ctx, budget){
        * 不折的话 ST 模式下外在字段会被静默丢弃。放在核心人设之后、记忆之前。 */
       charDesc: ["你是" + name + "，《" + (ctx.novel || "") + "》中的人物。",
         "【核心人设】\n" + renderFields(card, LAYERS.identity.concat(LAYERS.core), __keStage, __keCut) + lorePlacedText(loreRes, "core"),
+        renderFields(card, LAYERS.timeline, __keStage, __keCut) ? "【生平】\n" + renderFields(card, LAYERS.timeline, __keStage, __keCut) : "",
         __appearText ? "【外貌与举止】\n" + __appearText : "",
         (!__bpOff("memory") && memSeg) ? "【长期记忆】\n" + memSeg + "\n" + MEM_CONSTRAINT : "",
         ctx.emotionText || "", ctx.epistemicText || "",
@@ -4738,7 +4753,10 @@ function buildMessages(card, ctx, budget){
       charName: name, userName: ctx.personaName
     };
     /* 预设自身超预算: 从前向后丢非 marker 的 system 条目(保结尾 jailbreak/prefill) */
-    var pList = stP.prompts.slice();
+    var pList = stP.prompts.map(function(pe){
+      if(!pe || typeof pe !== "object") return pe;
+      var pc = {}; Object.keys(pe).forEach(function(k){ pc[k] = pe[k]; }); return pc;
+    });
     /* 名称标签自动启停：带标签条件的提示词条目仅 activeTags 命中时启用，
      * 不命中时跳过；无标签条目保持原 enabled 行为。 */
     try{
@@ -4994,6 +5012,7 @@ function buildMessages(card, ctx, budget){
       + (preset.lengthFloor ? LENGTH_FLOOR_INSTR : "") + (ctx.concise ? CONCISE_INSTR : "");
     var stReserve = estTokens(stPost) + 32;
     var stAvail = Math.max(0, avail - stReserve);
+    capPresetStyle(pList, Math.floor(stAvail * BUDGET_POLICY.presetStyleRatio));
     var fullCost = RP_PRESET.sysTokens({prompts: pList}, parts);
     if(fullCost > stAvail){
       var fixedParts = Object.assign({}, parts);
@@ -5008,13 +5027,33 @@ function buildMessages(card, ctx, budget){
       var hardText = hardBlocks.join("\n\n"), hardCost = estTokens(hardText);
       var appAvail = Math.max(0, stAvail - fixedCost - Math.min(512, Math.floor(stAvail * 0.2)));
       var kept = [], keptCost = 0;
-      for(var pi = 0; pi < perm.length; pi++){
-        var ptxt = perm[pi].text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
+      var coreKinds = {identity: true, core: true, speech: true, timeline: true, relations: true};
+      var orderedPerm = perm.slice().sort(function(a, b){
+        if(!__distillCard) return a.pri - b.pri;
+        var ac = coreKinds[a.kind] ? 0 : 1, bc = coreKinds[b.kind] ? 0 : 1;
+        return ac - bc || a.pri - b.pri;
+      });
+      var coreLeft = __distillCard
+        ? Math.min(Math.max(0, appAvail - hardCost),
+          Math.max(BUDGET_POLICY.distillCoreMin, Math.floor(stAvail * BUDGET_POLICY.distillCoreRatio)))
+        : 0;
+      for(var pi = 0; pi < orderedPerm.length; pi++){
+        var pseg = orderedPerm[pi];
+        var isCoreSeg = __distillCard && !!coreKinds[pseg.kind];
+        var ptxt = pseg.text.replace(MEM_CONSTRAINT, "").replace(REL_CONSTRAINT, "");
         var bodyAvail = Math.max(0, appAvail - hardCost - keptCost);
+        if(isCoreSeg){
+          var coreShare = pseg.kind === "identity" ? 0.12
+            : (pseg.kind === "core" ? 0.55 : (pseg.kind === "speech" ? 0.2
+              : (pseg.kind === "timeline" ? 0.45 : 0.15)));
+          var coreCap = Math.ceil(coreLeft * coreShare);
+          if(pseg.kind === "timeline") coreCap = Math.max(120, coreCap);
+          bodyAvail = Math.min(bodyAvail, coreCap);
+        }
         var clipped = clipTokens(ptxt, bodyAvail);
         var pt = estTokens(clipped);
-        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; }
-        else stDropped.push(perm[pi].kind);
+        if(clipped && keptCost + pt + hardCost <= appAvail){ kept.push(clipped); keptCost += pt; if(isCoreSeg) coreLeft -= pt; }
+        else stDropped.push(pseg.kind);
       }
       Object.keys(parts).forEach(function(pk){
         if(typeof parts[pk] === "string" && pk !== "charName" && pk !== "userName") parts[pk] = "";
@@ -5289,11 +5328,12 @@ function buildMessages(card, ctx, budget){
   for(var mti = 0; mti < messages.length; mti++)
     __msgTokens += estTokens(messages[mti] && messages[mti].content);
   lastAssembly = {
+    id: "A" + Date.now().toString(36) + (assemblySeq++).toString(36),
     version: 1,
     preset: preset.name,
     stPreset: stName,
     budget: {maxCtx: maxCtx, response: reserve, priming: priming, avail: avail,
-      sysTokens: used, histTokens: hUsed, histAvail: left},
+      stAvail: stP ? stAvail : null, sysTokens: used, histTokens: hUsed, histAvail: left},
     segments: segments,
     historyKeep: hKeep,
     historyDrop: hDrop,
@@ -5328,6 +5368,7 @@ var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
+  BUDGET_POLICY: BUDGET_POLICY,
   blueprint: blueprint, setBlueprintSeg: setBlueprintSeg, blueprintHist: blueprintHist,
   restoreBlueprint: restoreBlueprint, bpDiff: bpDiff, blueprintKinds: BP_DISABLEABLE,
   _rulesScopeFor: _rulesScopeFor, _rulesCharacterKey: _rulesCharacterKey,
@@ -10102,6 +10143,10 @@ if(typeof RP_IMGLOOK !== "undefined"){
 var exLook = (typeof RP_IMGLOOK.promptConstraint==="function") ? RP_IMGLOOK.promptConstraint(names, opts.appearance||{}, sceneText, opts.exclusions||{}) : "";
 if(exLook) parts.push(exLook);
 }
+if(opts.viewContext){
+var viewText = framingSummary(opts.viewContext);
+if(viewText) parts.push("取景参考：" + viewText);
+}
 if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
 var exDesign = RP_IMAGEPACK.promptFor(names);
 if(exDesign) parts.push(exDesign);
@@ -10597,12 +10642,52 @@ message.cgImgStatus = "invalid"; delete message.cgImg; changed = true;
 }
 return changed;
 }
+function isBindingCurrent(message, boundRevisionId){
+var want = String(boundRevisionId == null ? "" : boundRevisionId).trim();
+return !!want && want === revisionIdOf(message);
+}
 function framingContext(scene, opts){
-opts = opts || {}; var s = scene || {};
-return {place:String(s.place || ""), period:String(s.period || ""), weather:String(s.weatherName || s.weather || ""), present:Array.isArray(s.present) ? s.present.slice(0,12) : [], excerpt:cleanExcerpt(opts.excerpt || "", 160)};
+opts = opts || {};
+var s = scene || {};
+var appearance = opts.appearance && typeof opts.appearance === "object" ? opts.appearance : {};
+var history = Array.isArray(opts.history) ? opts.history : [];
+var idx = parseInt(opts.historyIndex, 10);
+if(!(idx >= 0)) idx = history.length ? history.length - 1 : -1;
+var nearby = [];
+if(history.length){
+var from = Math.max(0, idx - 2), to = Math.min(history.length, idx + 1);
+for(var i = from; i < to; i++){
+var m = history[i];
+if(!m || i === idx) continue;
+var text = cleanExcerpt(m.content || "");
+nearby.push({role: String(m.role || ""), mid: String(m.mid || m.id || ""), excerpt: text.slice(-120)});
+}
+}
+var refs = Object.keys(appearance).map(function(name){
+var value = appearance[name];
+if(value && typeof value === "object") value = value.text || value.anchor || "";
+return {name: String(name), anchor: String(value || "").slice(0, 220)};
+}).filter(function(x){ return x.name || x.anchor; });
+var excerpt = cleanExcerpt(opts.excerpt || "", 320);
+return {
+place: String(s.place || ""), period: String(s.period || ""),
+weather: String(s.weatherName || s.weather || ""),
+present: Array.isArray(s.present) ? s.present.slice(0, 12) : [],
+excerpt: excerpt, excerptTail: excerpt.slice(-320), nearbyMessages: nearby,
+characterRefs: refs,
+scene: {place: String(s.place || ""), present: Array.isArray(s.present) ? s.present.slice(0, 8) : []}
+};
 }
 function framingSummary(ctx){
-if(!ctx) return ""; return [ctx.place, ctx.period, ctx.weather, Array.isArray(ctx.present) ? ctx.present.join("、") : ""].filter(Boolean).join(" · ");
+ctx = ctx || {};
+var out = [];
+var hasNeighbors = Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length;
+var hasRefs = Array.isArray(ctx.characterRefs) && ctx.characterRefs.length;
+if(ctx.excerptTail && (hasNeighbors || hasRefs)) out.push("正文末尾「" + ctx.excerptTail + "」");
+if(hasNeighbors) out.push("近邻消息" + ctx.nearbyMessages.map(function(x){ return String(x.excerpt || ""); }).filter(Boolean).join("／"));
+if(hasRefs) out.push("人物参考图" + ctx.characterRefs.map(function(x){ return x.name + (x.anchor ? "（" + x.anchor + "）" : ""); }).join("、"));
+if(!out.length) out.push([ctx.place, ctx.period, ctx.weather, Array.isArray(ctx.present) ? ctx.present.join("、") : ""].filter(Boolean).join(" · "));
+return out.join("；").slice(0, 900);
 }
 function bindingFor(message, ctx, kind){
 return {boundRevisionId: revisionIdOf(message), status:"valid", kind:String(kind || "scene"), viewContext:ctx || {}};
@@ -10610,14 +10695,15 @@ return {boundRevisionId: revisionIdOf(message), status:"valid", kind:String(kind
 function reviseMessage(message, content){
 if(!message || typeof message !== "object") return message;
 message.revision = (parseInt(message.revision, 10) || 1) + 1;
-message.content = String(content == null ? "" : content); invalidateMessageImages(message, "message-revised"); ensureRevisionId(message); return message;
+message.content = String(content == null ? "" : content); invalidateMessageImages(message, "message-revised");
+delete message.revisionId; ensureRevisionId(message); return message;
 }
 
 return {
 buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, styleList: styleList, selectedStyle: selectedStyle, saveSelectedStyle: saveSelectedStyle, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, invalidateMessageImages: invalidateMessageImages, reviseMessage: reviseMessage,
-framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
+isBindingCurrent: isBindingCurrent, framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
 hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,

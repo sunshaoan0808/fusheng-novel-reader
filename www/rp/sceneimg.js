@@ -595,6 +595,10 @@ if(typeof RP_IMGLOOK !== "undefined"){
 var exLook = (typeof RP_IMGLOOK.promptConstraint==="function") ? RP_IMGLOOK.promptConstraint(names, opts.appearance||{}, sceneText, opts.exclusions||{}) : "";
 if(exLook) parts.push(exLook);
 }
+if(opts.viewContext){
+var viewText = framingSummary(opts.viewContext);
+if(viewText) parts.push("取景参考：" + viewText);
+}
 if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.promptFor === "function"){
 var exDesign = RP_IMAGEPACK.promptFor(names);
 if(exDesign) parts.push(exDesign);
@@ -1090,12 +1094,52 @@ message.cgImgStatus = "invalid"; delete message.cgImg; changed = true;
 }
 return changed;
 }
+function isBindingCurrent(message, boundRevisionId){
+var want = String(boundRevisionId == null ? "" : boundRevisionId).trim();
+return !!want && want === revisionIdOf(message);
+}
 function framingContext(scene, opts){
-opts = opts || {}; var s = scene || {};
-return {place:String(s.place || ""), period:String(s.period || ""), weather:String(s.weatherName || s.weather || ""), present:Array.isArray(s.present) ? s.present.slice(0,12) : [], excerpt:cleanExcerpt(opts.excerpt || "", 160)};
+opts = opts || {};
+var s = scene || {};
+var appearance = opts.appearance && typeof opts.appearance === "object" ? opts.appearance : {};
+var history = Array.isArray(opts.history) ? opts.history : [];
+var idx = parseInt(opts.historyIndex, 10);
+if(!(idx >= 0)) idx = history.length ? history.length - 1 : -1;
+var nearby = [];
+if(history.length){
+var from = Math.max(0, idx - 2), to = Math.min(history.length, idx + 1);
+for(var i = from; i < to; i++){
+var m = history[i];
+if(!m || i === idx) continue;
+var text = cleanExcerpt(m.content || "");
+nearby.push({role: String(m.role || ""), mid: String(m.mid || m.id || ""), excerpt: text.slice(-120)});
+}
+}
+var refs = Object.keys(appearance).map(function(name){
+var value = appearance[name];
+if(value && typeof value === "object") value = value.text || value.anchor || "";
+return {name: String(name), anchor: String(value || "").slice(0, 220)};
+}).filter(function(x){ return x.name || x.anchor; });
+var excerpt = cleanExcerpt(opts.excerpt || "", 320);
+return {
+place: String(s.place || ""), period: String(s.period || ""),
+weather: String(s.weatherName || s.weather || ""),
+present: Array.isArray(s.present) ? s.present.slice(0, 12) : [],
+excerpt: excerpt, excerptTail: excerpt.slice(-320), nearbyMessages: nearby,
+characterRefs: refs,
+scene: {place: String(s.place || ""), present: Array.isArray(s.present) ? s.present.slice(0, 8) : []}
+};
 }
 function framingSummary(ctx){
-if(!ctx) return ""; return [ctx.place, ctx.period, ctx.weather, Array.isArray(ctx.present) ? ctx.present.join("、") : ""].filter(Boolean).join(" · ");
+ctx = ctx || {};
+var out = [];
+var hasNeighbors = Array.isArray(ctx.nearbyMessages) && ctx.nearbyMessages.length;
+var hasRefs = Array.isArray(ctx.characterRefs) && ctx.characterRefs.length;
+if(ctx.excerptTail && (hasNeighbors || hasRefs)) out.push("正文末尾「" + ctx.excerptTail + "」");
+if(hasNeighbors) out.push("近邻消息" + ctx.nearbyMessages.map(function(x){ return String(x.excerpt || ""); }).filter(Boolean).join("／"));
+if(hasRefs) out.push("人物参考图" + ctx.characterRefs.map(function(x){ return x.name + (x.anchor ? "（" + x.anchor + "）" : ""); }).join("、"));
+if(!out.length) out.push([ctx.place, ctx.period, ctx.weather, Array.isArray(ctx.present) ? ctx.present.join("、") : ""].filter(Boolean).join(" · "));
+return out.join("；").slice(0, 900);
 }
 function bindingFor(message, ctx, kind){
 return {boundRevisionId: revisionIdOf(message), status:"valid", kind:String(kind || "scene"), viewContext:ctx || {}};
@@ -1103,14 +1147,15 @@ return {boundRevisionId: revisionIdOf(message), status:"valid", kind:String(kind
 function reviseMessage(message, content){
 if(!message || typeof message !== "object") return message;
 message.revision = (parseInt(message.revision, 10) || 1) + 1;
-message.content = String(content == null ? "" : content); invalidateMessageImages(message, "message-revised"); ensureRevisionId(message); return message;
+message.content = String(content == null ? "" : content); invalidateMessageImages(message, "message-revised");
+delete message.revisionId; ensureRevisionId(message); return message;
 }
 
 return {
 buildPrompt: buildPrompt, portraitPromptFor: portraitPromptFor, styleFor: styleFor, styleList: styleList, selectedStyle: selectedStyle, saveSelectedStyle: saveSelectedStyle, ageCueFor: ageCueFor, characterAnchor: characterAnchor, cleanExcerpt: cleanExcerpt,
 parseNewspaperScene: parseNewspaperScene, parseSceneFields: parseSceneFields,
 revisionIdOf: revisionIdOf, ensureRevisionId: ensureRevisionId, invalidateMessageImages: invalidateMessageImages, reviseMessage: reviseMessage,
-framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
+isBindingCurrent: isBindingCurrent, framingContext: framingContext, framingSummary: framingSummary, bindingFor: bindingFor,
 hashSeed: hashSeed, channelOf: channelOf,
 pollinationsUrl: pollinationsUrl, generate: generate, probeImage: _probeImage,
 translatePrompt: translatePrompt,
