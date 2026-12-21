@@ -102,5 +102,42 @@ t("旧卡 conversionReport 适配为空 converted 报告", legacy.version === 2 
 t("UI 使用统一报告与导出", /RP_CARDREPORT/.test(APP) && /buildCardReport/.test(APP) &&
   /exportReport/.test(APP) && /cardReportCopy/.test(APP) && /path/.test(APP));
 
+/* sapirecheck: 同类诊断聚合去重、路径归一与 manual 保留 */
+const aggCard = {
+  conversionReport: {
+    version: 1,
+    converted: [
+      { source: "regex_scripts[0]", target: "regexScripts", reason: "清洗为原生正则脚本" },
+      { source: "regex_scripts[1]", target: "regexScripts", reason: "清洗为原生正则脚本" }
+    ],
+    discarded: [], warnings: [], templateStrips: [], missing: []
+  },
+  contentReport: {
+    version: 1, status: "manual",
+    entries: [
+      { status: "converted", path: "character_book.entries.0", source: "card", reason: "世界书条目已映射", rule: "worldbook_entry_mapped" },
+      { status: "converted", path: "character_book.entries.1", source: "card", reason: "世界书条目已映射", rule: "worldbook_entry_mapped" },
+      { status: "converted", path: "character_book.entries.2", source: "card", reason: "世界书条目已映射", rule: "worldbook_entry_mapped" },
+      { status: "manual", path: "character_book.entries.0.content[0]", source: "card", reason: "未知宏：保留字面文本，不执行（共 2 处）", rule: "unknown_macro", raw: "{{char 1}}", count: 2 },
+      { status: "manual", path: "character_book.entries.2.content[0]", source: "card", reason: "未知宏：保留字面文本，不执行", rule: "unknown_macro", raw: "{{char 1}}" },
+      { status: "manual", path: "character_book.entries.1.content[0]", source: "card", reason: "未知宏：保留字面文本，不执行", rule: "unknown_macro", raw: "{{other}}" }
+    ],
+    counts: { converted: 3, degraded: 0, stripped: 0, rejected: 0, manual: 3 }
+  }
+};
+const aggRep = CR.buildCardReport(aggCard);
+const aggWb = aggRep.entries.find(e => e.rule === "worldbook_entry_mapped");
+const aggChar1 = aggRep.entries.find(e => e.rule === "unknown_macro" && e.raw === "{{char 1}}");
+const aggOther = aggRep.entries.find(e => e.rule === "unknown_macro" && e.raw === "{{other}}");
+t("同类世界书映射合并计数并保留原路径", !!aggWb && aggWb.path === "character_book.entries[*]" &&
+  aggWb.count === 3 && Array.isArray(aggWb.paths) && aggWb.paths.length === 3);
+t("同类未知宏按 raw 分别聚合且不丢 manual", !!aggChar1 && aggChar1.status === "manual" && aggChar1.count === 3 &&
+  aggChar1.paths.length === 2 && !!aggOther && aggOther.status === "manual" && aggOther.path === "character_book.entries.1.content[0]");
+t("聚合条目仍可按原始下标路径反查", CR.findByPath(aggRep, "character_book.entries[2]").some(e => e.rule === "worldbook_entry_mapped") &&
+  CR.findByPath(aggRep, "character_book.entries[2].content").some(e => e.raw === "{{char 1}}") &&
+  CR.findByPath(aggRep, "regex_scripts.1").some(e => e.path === "regex_scripts[*]"));
+t("文本与JSON导出保留 raw/count/paths", /\{\{char 1\}\}/.test(CR.exportReport(aggRep, { format: "text" })) &&
+  JSON.parse(CR.exportReport(aggRep, { format: "json" })).entries.some(e => e.raw === "{{char 1}}" && e.count === 3 && e.paths.length === 2));
+
 console.log(`cardreport: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

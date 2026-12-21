@@ -210,6 +210,33 @@ t("报告路径对应真实输入位置", paths.every(p => p.indexOf("data.") ==
 t("QuickReply 来源指向真实容器", conv1.quickReplies[0].sourcePath === "data.extensions.quick_replies[0]" &&
   conv1.quickReplies.every(q => q.sourcePath.indexOf("data.extensions.") === 0));
 
+/* sapirecheck: 重复噪音聚合（ST标准扩展汇总、未知键/字段跨条目计数、同字段重复宏计数） */
+const noisyCard = C.convert({
+  data: {
+    name: "噪音卡",
+    first_mes: "{{user}} {{user}} {{user}} {{bad_x}} {{bad_x}}",
+    character_book: {
+      entries: [
+        { name: "e0", content: "正文0", exotic_flag: 1, extensions: { sticky: 1, cooldown: 2, custom_k: "a" } },
+        { name: "e1", content: "正文1", exotic_flag: 2, extensions: { sticky: 3, cooldown: 4, custom_k: "b" } },
+        { name: "e2", content: "正文2", exotic_flag: 3, extensions: { sticky: 5, cooldown: 6, custom_k: "c" } }
+      ]
+    }
+  }
+});
+const stPass = noisyCard.report.entries.filter(e => e.rule === "st_ext_passthrough");
+const unkExt = noisyCard.report.entries.filter(e => e.rule === "unknown_worldbook_extension");
+const unkFld = noisyCard.report.entries.filter(e => e.rule === "unknown_worldbook_field");
+const noisyMacUser = noisyCard.report.entries.filter(e => e.rule === "macro_mapped" && e.raw === "{{user}}");
+const noisyMacBad = noisyCard.report.entries.filter(e => e.rule === "unknown_macro" && e.raw === "{{bad_x}}");
+t("ST标准扩展多键多条目汇总为单条", stPass.length === 1 && stPass[0].count === 6 &&
+  Array.isArray(stPass[0].fields) && stPass[0].fields.length === 2);
+t("未知世界书扩展与字段按名聚合带计数", unkExt.length === 1 && unkExt[0].status === "manual" && unkExt[0].count === 3 &&
+  unkFld.length === 1 && unkFld[0].status === "manual" && unkFld[0].count === 3);
+t("同字段重复宏聚合计数且不丢 macros 明细", noisyMacUser.length === 1 && noisyMacUser[0].count === 3 &&
+  noisyMacBad.length === 1 && noisyMacBad[0].status === "manual" && noisyMacBad[0].count === 2 &&
+  noisyCard.macros.length === 5);
+
 console.log(`cardconvert golden: ${pass} pass, ${fail} fail`);
 
 
