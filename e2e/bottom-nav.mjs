@@ -98,10 +98,11 @@ async function tapNav(page, nav) {
   const r = await page.locator(`#mainnav button[data-nav="${nav}"]`).boundingBox();
   await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
 }
-/* 真实触摸点按页内元素（先滚入视口，模拟用户看到再点） */
+/* 真实触摸点按页内元素（居中滚入可视区，避开固定底栏 #mainnav 遮挡） */
 async function tapText(page, sel, text) {
   const loc = page.locator(sel).filter({ hasText: text }).first();
-  await loc.scrollIntoViewIfNeeded();
+  await loc.waitFor({ state: "visible" });
+  await loc.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
   const box = await loc.boundingBox();
   if (!box) throw new Error(`找不到可点元素: ${sel} ${text}`);
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);

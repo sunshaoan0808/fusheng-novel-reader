@@ -89,7 +89,18 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var lastPlotDecision = null; /* 判幕：最近一次剧情节点完成判定，供装配透视只读展示 */
 var assemblySeq = 0;
+function clonePlotDecision(decision){
+  if(!decision || typeof decision !== "object") return null;
+  try{ return JSON.parse(JSON.stringify(decision)); }
+  catch(e){ return {ok: !!decision.ok, reason: String(decision.reason || "")}; }
+}
+function setPlotDecision(decision){
+  lastPlotDecision = clonePlotDecision(decision);
+  return clonePlotDecision(lastPlotDecision);
+}
+function getPlotDecision(){ return clonePlotDecision(lastPlotDecision); }
 /* 存量导出卡没有统一的 _distill/runId；按蒸馏字段形状识别，避免预算压力吞掉角色核心。 */
 function isDistillCard(card){
   var f = card && card.fields;
@@ -1291,18 +1302,40 @@ function buildSeparateInjection(items){
 /* 主入口: 返回 {messages, stats, preview} */
 /* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
 function memoryRowsFor(memRes, ctx, estFn){
+  var memText = memRes ? String(memRes.text || "") : "";
+  if(memRes && Array.isArray(memRes.memoryRows)){
+    if(memRes.memoryRows.length || !memText){
+      return memRes.memoryRows.map(function(r, ix){
+        if(!r || typeof r !== "object" || r.sourcePath) return r;
+        var c = {};
+        Object.keys(r).forEach(function(k){ c[k] = r[k]; });
+        c.sourcePath = "memory#" + (r.pool || "row") + ":" + (r.id != null ? r.id : ix);
+        return c;
+      });
+    }
+    /* renderBudgeted 仅注入铁律/本聊摘要/心境/时序/apex 等非条目池时 memoryRows 为空，
+     * 按最终正文拆行补齐来源路径，避免诊断面板误报「本轮未注入记忆」。 */
+    var rawParts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
+    if(!rawParts.length) rawParts = [memText];
+    return rawParts.map(function(line, ix){
+      return {id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
+        text: line, tokens: estFn(line), selected: true, reason: "selected"};
+    });
+  }
   var rows = [];
   var mb = ctx && ctx.memBudgeted;
-  var memText = memRes ? String(memRes.text || "") : "";
   function probeSel(txt, isDel, isPend){
     var probe = String(txt || "").slice(0, 8);
     return !isDel && !isPend && !!probe && memText.indexOf(probe) >= 0;
   }
   if(mb && typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function"){
     var st = RP_MEM.get(mb.runId, mb.name) || {};
+    var useLean = !!(typeof RP_MEM.leanmemOn === "function" && RP_MEM.leanmemOn());
+    var hasEvent3 = useLean && Array.isArray(st.event3) && st.event3.length > 0;
     var short = Array.isArray(st.short) ? st.short : [];
     short.forEach(function(m, ix){
       m = m || {};
+      if(hasEvent3 && !m.pin) return; /* LeanMem 下未置顶 short 已迁移至 event3，不再重复产出 */
       var line = "- " + (m.time ? m.time + " " : "") + (m.fact || "");
       var tok = estFn(line);
       var isDel = !!(m.deleted || m.void || m.status === "deleted");
@@ -1322,6 +1355,8 @@ function memoryRowsFor(memRes, ctx, estFn){
       if(!Array.isArray(arr)) return;
       arr.forEach(function(e, i){
         if(!e) return;
+        if(kind === "profile3" && e.fromPin) return;
+        if(kind === "record3" && e.legacy) return;
         var core = kind === "event3"
           ? (String(e.topic || "") + (e.state ? "——" + e.state : ""))
           : (kind === "record3" ? String(e.gist || "") : String(e.text || ""));
@@ -1337,17 +1372,20 @@ function memoryRowsFor(memRes, ctx, estFn){
           reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
       });
     }
-    addLean(st.profile3, "important", "profile3");
-    addLean(st.event3, "recent", "event3");
-    addLean(st.record3, "similar", "record3");
-  } else if(memRes && memText){
+    if(useLean){
+      addLean(st.profile3, "important", "profile3");
+      addLean(st.event3, "recent", "event3");
+      addLean(st.record3, "similar", "record3");
+    }
+  }
+  if(!rows.length && memRes && memText){
     var parts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
     if(!parts.length) parts = [memText];
     parts.forEach(function(line, ix){
       rows.push({id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
         text: line, tokens: estFn(line), selected: true, reason: "selected"});
     });
-  } else if(ctx && ctx.memory){
+  } else if(!rows.length && ctx && ctx.memory){
     var t = String(ctx.memory);
     rows.push({id: "memory", pool: "legacy", sourcePath: "ctx.memory", text: t,
       tokens: estFn(t), selected: true, reason: "selected"});
@@ -1359,6 +1397,7 @@ function memoryRowsFor(memRes, ctx, estFn){
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  if(Object.prototype.hasOwnProperty.call(ctx, "plotDecision")) setPlotDecision(ctx.plotDecision);
   /* 作品标题中的标签只参与自动启停，不拼进 prompt 内容（使用 clean title）。 */
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.cleanName === "function"){
@@ -2478,6 +2517,7 @@ function buildMessages(card, ctx, budget){
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
@@ -2490,7 +2530,7 @@ function buildMessages(card, ctx, budget){
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
-            stPreset: stName, stDropped: stDropped},
+            plotDecision: getPlotDecision(), stPreset: stName, stDropped: stDropped},
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
@@ -2505,6 +2545,7 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  setPlotDecision: setPlotDecision, getPlotDecision: getPlotDecision,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   BUDGET_POLICY: BUDGET_POLICY,
@@ -2534,3 +2575,4 @@ try{
 }catch(e){ __api.lastAssembly = lastAssembly; }
 return __api;
 })();
+try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }

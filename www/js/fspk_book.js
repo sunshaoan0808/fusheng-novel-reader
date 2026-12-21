@@ -390,8 +390,16 @@ async function importParsed(result, meta){
     return r;
   }
   r.activated = true;
-  try{ if(typeof bookRefreshShelf === "function") bookRefreshShelf(); }
-  catch(e){ if(typeof showRuns === "function") showRuns(); }
+  if(typeof NAV !== "undefined" && NAV === "fspkpreview"){
+    try{
+      if(typeof worldHomeTab === "function") worldHomeTab("shelf");
+      else if(typeof setNav === "function") setNav("product");
+      else if(typeof showRuns === "function") showRuns();
+    }catch(e){ if(typeof showRuns === "function") showRuns(); }
+  } else {
+    try{ if(typeof bookRefreshShelf === "function") bookRefreshShelf(); }
+    catch(e){ if(typeof showRuns === "function") showRuns(); }
+  }
   var v = r.action === "update" ? "已更新" : (r.action === "copy" ? "已另存副本" : "已导入");
   notify(v + "《" + ((r.record && (r.record.title || r.record.novel)) || "") + "》" + (r.action === "update" ? "（存档与聊天已保留，旧存档可能和新剧情对不上）" : ""));
   return r;

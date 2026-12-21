@@ -507,6 +507,13 @@ function resumeDistill(pkgId){
   }
   S.selected = dict(null);
   (sess.chars || []).forEach(function(n){ S.selected[n] = true; });
+  /* 续蒸跳过发现向导，S.discovered 为空时按包角色/会话名单补齐，
+   * 避免 onStartDistill 内的 pyramidQuota(S.discovered, ...) 把所有角色判空。 */
+  var _pkgByName = dict(null);
+  ((S.pkg && S.pkg.characters) || []).forEach(function(c){ if(c && c.name) _pkgByName[c.name] = c; });
+  S.discovered = (sess.chars || []).map(function(n){
+    return _pkgByName[n] || {name: n, aliases: [], importance: 5};
+  });
   /* 续蒸沿用上一轮的档位（会话里有就还原），免得粗蒸的人续蒸时被默默改成精蒸 */
   S.charModes = dict(sess.charModes);
   S.plan = null;
@@ -1870,8 +1877,17 @@ async function runDiscover(){
 }
 
 async function onStartDistill(){
-  /* 再算一次硬配额，防止旧的落盘计划或绕过计划页的入口带入超额角色。 */
-  var quota = pyramidQuota(S.discovered, S.selected, S.charModes);
+  /* 再算一次硬配额，防止旧的落盘计划或绕过计划页的入口带入超额角色。
+   * 续蒸等跳过发现向导的入口若 S.discovered 为空，按计划/包角色/已选名单补候选池再算配额。 */
+  var pool = (S.discovered && S.discovered.length) ? S.discovered : (function(){
+    var byName = dict(null);
+    ((S.pkg && S.pkg.characters) || []).forEach(function(c){ if(c && c.name) byName[c.name] = c; });
+    var names = (S.plan && Array.isArray(S.plan.chars) && S.plan.chars.length)
+      ? S.plan.chars.map(function(c){ return c && c.name; }).filter(Boolean)
+      : Object.keys(S.selected || {}).filter(function(k){ return S.selected[k]; });
+    return names.map(function(n){ return byName[n] || {name: n, aliases: [], importance: 5}; });
+  })();
+  var quota = pyramidQuota(pool, S.selected, S.charModes);
   var allowed = dict(null);
   quota.run.forEach(function(n){ allowed[n] = true; });
   var planned = S.plan ? S.plan.chars.map(function(c){ return c.name; }) : quota.run.slice();

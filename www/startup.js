@@ -2950,7 +2950,18 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var lastPlotDecision = null; /* 判幕：最近一次剧情节点完成判定，供装配透视只读展示 */
 var assemblySeq = 0;
+function clonePlotDecision(decision){
+  if(!decision || typeof decision !== "object") return null;
+  try{ return JSON.parse(JSON.stringify(decision)); }
+  catch(e){ return {ok: !!decision.ok, reason: String(decision.reason || "")}; }
+}
+function setPlotDecision(decision){
+  lastPlotDecision = clonePlotDecision(decision);
+  return clonePlotDecision(lastPlotDecision);
+}
+function getPlotDecision(){ return clonePlotDecision(lastPlotDecision); }
 /* 存量导出卡没有统一的 _distill/runId；按蒸馏字段形状识别，避免预算压力吞掉角色核心。 */
 function isDistillCard(card){
   var f = card && card.fields;
@@ -4152,18 +4163,40 @@ function buildSeparateInjection(items){
 /* 主入口: 返回 {messages, stats, preview} */
 /* A1 记忆诊断行: 逐条给 入选/淘汰原因 + token。只读消费 RP_MEM 状态，不改记忆模块。 */
 function memoryRowsFor(memRes, ctx, estFn){
+  var memText = memRes ? String(memRes.text || "") : "";
+  if(memRes && Array.isArray(memRes.memoryRows)){
+    if(memRes.memoryRows.length || !memText){
+      return memRes.memoryRows.map(function(r, ix){
+        if(!r || typeof r !== "object" || r.sourcePath) return r;
+        var c = {};
+        Object.keys(r).forEach(function(k){ c[k] = r[k]; });
+        c.sourcePath = "memory#" + (r.pool || "row") + ":" + (r.id != null ? r.id : ix);
+        return c;
+      });
+    }
+    /* renderBudgeted 仅注入铁律/本聊摘要/心境/时序/apex 等非条目池时 memoryRows 为空，
+     * 按最终正文拆行补齐来源路径，避免诊断面板误报「本轮未注入记忆」。 */
+    var rawParts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
+    if(!rawParts.length) rawParts = [memText];
+    return rawParts.map(function(line, ix){
+      return {id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
+        text: line, tokens: estFn(line), selected: true, reason: "selected"};
+    });
+  }
   var rows = [];
   var mb = ctx && ctx.memBudgeted;
-  var memText = memRes ? String(memRes.text || "") : "";
   function probeSel(txt, isDel, isPend){
     var probe = String(txt || "").slice(0, 8);
     return !isDel && !isPend && !!probe && memText.indexOf(probe) >= 0;
   }
   if(mb && typeof RP_MEM !== "undefined" && RP_MEM && typeof RP_MEM.get === "function"){
     var st = RP_MEM.get(mb.runId, mb.name) || {};
+    var useLean = !!(typeof RP_MEM.leanmemOn === "function" && RP_MEM.leanmemOn());
+    var hasEvent3 = useLean && Array.isArray(st.event3) && st.event3.length > 0;
     var short = Array.isArray(st.short) ? st.short : [];
     short.forEach(function(m, ix){
       m = m || {};
+      if(hasEvent3 && !m.pin) return; /* LeanMem 下未置顶 short 已迁移至 event3，不再重复产出 */
       var line = "- " + (m.time ? m.time + " " : "") + (m.fact || "");
       var tok = estFn(line);
       var isDel = !!(m.deleted || m.void || m.status === "deleted");
@@ -4183,6 +4216,8 @@ function memoryRowsFor(memRes, ctx, estFn){
       if(!Array.isArray(arr)) return;
       arr.forEach(function(e, i){
         if(!e) return;
+        if(kind === "profile3" && e.fromPin) return;
+        if(kind === "record3" && e.legacy) return;
         var core = kind === "event3"
           ? (String(e.topic || "") + (e.state ? "——" + e.state : ""))
           : (kind === "record3" ? String(e.gist || "") : String(e.text || ""));
@@ -4198,17 +4233,20 @@ function memoryRowsFor(memRes, ctx, estFn){
           reason: isDel ? "deleted" : (isPend ? "pending" : (sel ? "selected" : "budget-exceeded"))});
       });
     }
-    addLean(st.profile3, "important", "profile3");
-    addLean(st.event3, "recent", "event3");
-    addLean(st.record3, "similar", "record3");
-  } else if(memRes && memText){
+    if(useLean){
+      addLean(st.profile3, "important", "profile3");
+      addLean(st.event3, "recent", "event3");
+      addLean(st.record3, "similar", "record3");
+    }
+  }
+  if(!rows.length && memRes && memText){
     var parts = memText.split("\n").filter(function(x){ return /^-\s/.test(x); });
     if(!parts.length) parts = [memText];
     parts.forEach(function(line, ix){
       rows.push({id: "mem" + ix, pool: "memory", sourcePath: "memory#row" + ix,
         text: line, tokens: estFn(line), selected: true, reason: "selected"});
     });
-  } else if(ctx && ctx.memory){
+  } else if(!rows.length && ctx && ctx.memory){
     var t = String(ctx.memory);
     rows.push({id: "memory", pool: "legacy", sourcePath: "ctx.memory", text: t,
       tokens: estFn(t), selected: true, reason: "selected"});
@@ -4220,6 +4258,7 @@ function memoryRowsFor(memRes, ctx, estFn){
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  if(Object.prototype.hasOwnProperty.call(ctx, "plotDecision")) setPlotDecision(ctx.plotDecision);
   /* 作品标题中的标签只参与自动启停，不拼进 prompt 内容（使用 clean title）。 */
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.cleanName === "function"){
@@ -5339,6 +5378,7 @@ function buildMessages(card, ctx, budget){
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
@@ -5351,7 +5391,7 @@ function buildMessages(card, ctx, budget){
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
-            stPreset: stName, stDropped: stDropped},
+            plotDecision: getPlotDecision(), stPreset: stName, stDropped: stDropped},
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
@@ -5366,6 +5406,7 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  setPlotDecision: setPlotDecision, getPlotDecision: getPlotDecision,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   BUDGET_POLICY: BUDGET_POLICY,
@@ -5395,6 +5436,7 @@ try{
 }catch(e){ __api.lastAssembly = lastAssembly; }
 return __api;
 })();
+try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 ;
 
@@ -16269,9 +16311,11 @@ async function regenerate(runId, name, opts){
   /* 写作自检 separate：regenerate 同样在主请求前独立调用并注入结论；失败不阻断。 */
   var __scSelfcheckTextRe = "";
   try{
-    var __scSepResRe = await selfcheckSeparatePrepare(card, h.slice(0, upto), lastUserText,
-      {cfg: cfg, signal: opts.signal}, runId, name);
-    if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
+    if(typeof selfcheckSeparatePrepare === "function"){
+      var __scSepResRe = await selfcheckSeparatePrepare(card, h.slice(0, upto), lastUserText,
+        {cfg: cfg, signal: opts.signal}, runId, name);
+      if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 背景音乐自适应选曲提示（regenerate 与 send 同口径，关/锁时为空串）。 */
   var __bgmAutoTextRe = "";
@@ -16331,7 +16375,10 @@ async function regenerate(runId, name, opts){
   var reply = await RP_NET.stream(cfg, b.messages,
     {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
-  __throwIfAborted(opts.signal);
+  if(opts.signal && opts.signal.aborted){
+    if(typeof __throwIfAborted === "function") __throwIfAborted(opts.signal);
+    var _ae1 = new Error("已取消"); _ae1.name = "AbortError"; throw _ae1;
+  }
   /* PPA 二遍对齐: regenerate 同样走对齐 (无导演轮, 只看关键词/档位) */
   var ppaReR = null;
   try{
@@ -16346,7 +16393,10 @@ async function regenerate(runId, name, opts){
       if(ppaReR) reply = ppaReR.text;
     }
   }catch(e){ ppaReR = null; }
-  __throwIfAborted(opts.signal);
+  if(opts.signal && opts.signal.aborted){
+    if(typeof __throwIfAborted === "function") __throwIfAborted(opts.signal);
+    var _ae2 = new Error("已取消"); _ae2.name = "AbortError"; throw _ae2;
+  }
   if(ppaReR){ try{ RP_PPA.recordAlign(wsIdRe, h.length, ppaReR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* RP_PCOMMENTS 段评：开启时解析/剥离隐藏块；关闭零变化，坏块不阻断。 */
   var __pcRes = null;
@@ -34162,7 +34212,10 @@ var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
 var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
+/* 767523b 把 life_timeline 从 background 拆进 LAYERS.timeline；魂穿全量注入同步拼回，
+ * 仍沿用 cutoff 阶段门防止未来章剧透。 */
+var tl = P.LAYERS.timeline ? P.renderFields(card, P.LAYERS.timeline, "", cutoff) : "";
+var bgf = [tl, P.renderFields(card, P.LAYERS.background, "", cutoff)].filter(Boolean).join("\n");
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
@@ -40826,7 +40879,7 @@ function load(id){
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
    * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
   if(!st.currentNodeId){
-    if(_autoAdvanceState(st)){ try{ save(st); }catch(e){} }
+    if(!_hasStageGoalGate(st) && _autoAdvanceState(st)){ try{ save(st); }catch(e){} }
     else { var n0 = nextNode(st); if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} } }
   }
   return st;
@@ -40993,6 +41046,11 @@ function _nextGlobalNode(state){
   }
   state.stageId = orig;
   return null;
+}
+function _hasStageGoalGate(state){
+  if(!state) return false;
+  var s = stageById(state.runId, state.stageId);
+  return !!(s && String(s.goal || "").trim());
 }
 function _autoAdvanceState(state){
   var g = _nextGlobalNode(state);
@@ -41248,8 +41306,9 @@ function completeNode(state, nodeId, choice){
   var nxt = nextNode(state);
   var stageDone = !nxt;
   if(!nxt){
-    /* 本幕走完：不结算，自动续到下一幕的下一个节点（幕只做章节标签） */
-    if(!_autoAdvanceState(state)) state.currentNodeId = null;
+    /* 有显式幕目标的幕在完成本幕后停留结算待用户确认转场；
+     * 无幕目标的连续章节自动续到下一幕的下一个节点（幕只做章节标签） */
+    if(_hasStageGoalGate(state) || !_autoAdvanceState(state)) state.currentNodeId = null;
   } else {
     state.currentNodeId = nxt.id;
   }
@@ -41303,7 +41362,9 @@ function progress(state){
   return { done:done, total:total, pct: total ? Math.min(100, Math.round(done / total * 100)) : 0 };
 }
 function isFinished(state){
-  return !!state && !_nextGlobalNode(state);
+  if(!state) return false;
+  if(_hasStageGoalGate(state)) return !nextNode(state);
+  return !_nextGlobalNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */
@@ -41540,7 +41601,7 @@ function bookEnding(runId){
   var all = allStates(), best = null;
   for(var j = 0; j < all.length; j++){
     var sc = all[j];
-    if(sc && sc.runId === runId && isFinished(sc)){
+    if(sc && sc.runId === runId && !_nextGlobalNode(sc)){
       if(!best || (sc.updatedAt || 0) > (best.updatedAt || 0)) best = sc;
     }
   }

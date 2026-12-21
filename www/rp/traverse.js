@@ -3811,7 +3811,10 @@ var ap = P.renderFields(card, P.LAYERS.appearance, "", cutoff);
 if(ap) segs.push({text: sub("【外貌与举止】\n" + ap), pri: 7.5});
 var ex = sealCitationText(P.buildExamples(card, cn, 600), cutoff);
 if(ex) segs.push({text: sub(ex), pri: 65});
-var bgf = P.renderFields(card, P.LAYERS.background, "", cutoff);
+/* 767523b 把 life_timeline 从 background 拆进 LAYERS.timeline；魂穿全量注入同步拼回，
+ * 仍沿用 cutoff 阶段门防止未来章剧透。 */
+var tl = P.LAYERS.timeline ? P.renderFields(card, P.LAYERS.timeline, "", cutoff) : "";
+var bgf = [tl, P.renderFields(card, P.LAYERS.background, "", cutoff)].filter(Boolean).join("\n");
 if(bgf) segs.push({text: sub("【人物背景】\n" + bgf), pri: 66});
 return segs;
 }
