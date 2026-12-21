@@ -2900,7 +2900,9 @@ async function sendTraverse(travId, text, opts){
   try{
     memPrompt = RP_MEM.renderBudgeted
       ? RP_MEM.renderBudgeted("trav", travId, budget.memBudget || 1000,
-          {cardId: null, query: text}).text
+          {cardId: null, query: text,
+           perspective: {world: trav.worldId || travId, worldId: trav.worldId || travId,
+             characterIds: [trav.charName || trav.identityId || "旅人"]}}).text
       : RP_MEM.renderPrompt(RP_MEM.get("trav", travId));
   }catch(e){
     console.warn('[fusheng]', e && e.message || e);
