@@ -2950,7 +2950,18 @@ function val(f){
 }
 
 var lastAssembly = null; /* A1: 最近一次 buildMessages 的结构化装配快照 */
+var lastPlotDecision = null; /* 判幕：最近一次剧情节点完成判定，供装配透视只读展示 */
 var assemblySeq = 0;
+function clonePlotDecision(decision){
+  if(!decision || typeof decision !== "object") return null;
+  try{ return JSON.parse(JSON.stringify(decision)); }
+  catch(e){ return {ok: !!decision.ok, reason: String(decision.reason || "")}; }
+}
+function setPlotDecision(decision){
+  lastPlotDecision = clonePlotDecision(decision);
+  return clonePlotDecision(lastPlotDecision);
+}
+function getPlotDecision(){ return clonePlotDecision(lastPlotDecision); }
 /* 存量导出卡没有统一的 _distill/runId；按蒸馏字段形状识别，避免预算压力吞掉角色核心。 */
 function isDistillCard(card){
   var f = card && card.fields;
@@ -4220,6 +4231,7 @@ function memoryRowsFor(memRes, ctx, estFn){
 function buildMessages(card, ctx, budget){
   ctx = ctx || {};
   budget = budget || {};
+  if(Object.prototype.hasOwnProperty.call(ctx, "plotDecision")) setPlotDecision(ctx.plotDecision);
   /* 作品标题中的标签只参与自动启停，不拼进 prompt 内容（使用 clean title）。 */
   try{
     if(typeof RP_TAGS !== "undefined" && RP_TAGS && typeof RP_TAGS.cleanName === "function"){
@@ -5339,6 +5351,7 @@ function buildMessages(card, ctx, budget){
     historyDrop: hDrop,
     worldbookDiagnostics: loreDiagnostics,
     memoryRows: memRows,
+    plotDecision: getPlotDecision(),
     droppedSegs: dropped.slice(),
     totals: {sysTokens: used, histTokens: hUsed, messagesTokens: __msgTokens,
       messageCount: messages.length},
@@ -5351,7 +5364,7 @@ function buildMessages(card, ctx, budget){
             segTokens: segTokens, memPools: memRes ? memRes.pools : null,
             memHits: memRes ? memRes.hits : null, /* S-4 召回指示器: 本次注入的记忆段标签 */
             loreHits: loreHitTitles, loreHitDetails: loreHitDetails, preset: preset.name, concise: !!ctx.concise,
-            stPreset: stName, stDropped: stDropped},
+            plotDecision: getPlotDecision(), stPreset: stName, stDropped: stDropped},
     preview: (stP ? (sysText + _pvTail) : (sysText + "\n\n" + post)) +
       (__rulesChatAppended ? "\n\n" + __rulesChatText : "") +
       (__pcommentsAppended ? "\n\n" + __pcommentsText : "") +
@@ -5366,6 +5379,7 @@ function buildMessages(card, ctx, budget){
 
 var __api = {
   buildMessages: buildMessages, postInstructions: postInstructions, PRESETS: PRESETS, gateByCitations: gateByCitations,
+  setPlotDecision: setPlotDecision, getPlotDecision: getPlotDecision,
   estTokens: estTokens, clipTokens: clipTokens, renderFields: renderFields, LAYERS: LAYERS, matchLore: matchLore,
   buildLore: buildLore, loreForKnower: loreForKnower, LABELS: LABELS, buildExamples: buildExamples,
   BUDGET_POLICY: BUDGET_POLICY,
@@ -5395,6 +5409,7 @@ try{
 }catch(e){ __api.lastAssembly = lastAssembly; }
 return __api;
 })();
+try{ if(typeof window !== "undefined") window.RP_PROMPT = RP_PROMPT; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 
 ;
 
@@ -40826,7 +40841,7 @@ function load(id){
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
    * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
   if(!st.currentNodeId){
-    if(_autoAdvanceState(st)){ try{ save(st); }catch(e){} }
+    if(!_hasStageGoalGate(st) && _autoAdvanceState(st)){ try{ save(st); }catch(e){} }
     else { var n0 = nextNode(st); if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} } }
   }
   return st;
@@ -40993,6 +41008,11 @@ function _nextGlobalNode(state){
   }
   state.stageId = orig;
   return null;
+}
+function _hasStageGoalGate(state){
+  if(!state) return false;
+  var s = stageById(state.runId, state.stageId);
+  return !!(s && String(s.goal || "").trim());
 }
 function _autoAdvanceState(state){
   var g = _nextGlobalNode(state);
@@ -41248,8 +41268,9 @@ function completeNode(state, nodeId, choice){
   var nxt = nextNode(state);
   var stageDone = !nxt;
   if(!nxt){
-    /* 本幕走完：不结算，自动续到下一幕的下一个节点（幕只做章节标签） */
-    if(!_autoAdvanceState(state)) state.currentNodeId = null;
+    /* 有显式幕目标的幕在完成本幕后停留结算待用户确认转场；
+     * 无幕目标的连续章节自动续到下一幕的下一个节点（幕只做章节标签） */
+    if(_hasStageGoalGate(state) || !_autoAdvanceState(state)) state.currentNodeId = null;
   } else {
     state.currentNodeId = nxt.id;
   }
@@ -41303,7 +41324,9 @@ function progress(state){
   return { done:done, total:total, pct: total ? Math.min(100, Math.round(done / total * 100)) : 0 };
 }
 function isFinished(state){
-  return !!state && !_nextGlobalNode(state);
+  if(!state) return false;
+  if(_hasStageGoalGate(state)) return !nextNode(state);
+  return !_nextGlobalNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */
@@ -41540,7 +41563,7 @@ function bookEnding(runId){
   var all = allStates(), best = null;
   for(var j = 0; j < all.length; j++){
     var sc = all[j];
-    if(sc && sc.runId === runId && isFinished(sc)){
+    if(sc && sc.runId === runId && !_nextGlobalNode(sc)){
       if(!best || (sc.updatedAt || 0) > (best.updatedAt || 0)) best = sc;
     }
   }

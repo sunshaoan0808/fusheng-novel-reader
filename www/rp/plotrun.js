@@ -149,7 +149,7 @@ function load(id){
   /* 旧版单节点/旧 nodeId 的存档升级迁移：currentNodeId 空但新幕还有未完成节点时
    * 重新挂到 nextNode，避免一进幕就被判“已走完”直接跳下一幕。 */
   if(!st.currentNodeId){
-    if(_autoAdvanceState(st)){ try{ save(st); }catch(e){} }
+    if(!_hasStageGoalGate(st) && _autoAdvanceState(st)){ try{ save(st); }catch(e){} }
     else { var n0 = nextNode(st); if(n0){ st.currentNodeId = n0.id; try{ save(st); }catch(e){} } }
   }
   return st;
@@ -316,6 +316,11 @@ function _nextGlobalNode(state){
   }
   state.stageId = orig;
   return null;
+}
+function _hasStageGoalGate(state){
+  if(!state) return false;
+  var s = stageById(state.runId, state.stageId);
+  return !!(s && String(s.goal || "").trim());
 }
 function _autoAdvanceState(state){
   var g = _nextGlobalNode(state);
@@ -571,8 +576,9 @@ function completeNode(state, nodeId, choice){
   var nxt = nextNode(state);
   var stageDone = !nxt;
   if(!nxt){
-    /* 本幕走完：不结算，自动续到下一幕的下一个节点（幕只做章节标签） */
-    if(!_autoAdvanceState(state)) state.currentNodeId = null;
+    /* 有显式幕目标的幕在完成本幕后停留结算待用户确认转场；
+     * 无幕目标的连续章节自动续到下一幕的下一个节点（幕只做章节标签） */
+    if(_hasStageGoalGate(state) || !_autoAdvanceState(state)) state.currentNodeId = null;
   } else {
     state.currentNodeId = nxt.id;
   }
@@ -626,7 +632,9 @@ function progress(state){
   return { done:done, total:total, pct: total ? Math.min(100, Math.round(done / total * 100)) : 0 };
 }
 function isFinished(state){
-  return !!state && !_nextGlobalNode(state);
+  if(!state) return false;
+  if(_hasStageGoalGate(state)) return !nextNode(state);
+  return !_nextGlobalNode(state);
 }
 
 /* ---------- 导演 prompt 素材 ---------- */
@@ -863,7 +871,7 @@ function bookEnding(runId){
   var all = allStates(), best = null;
   for(var j = 0; j < all.length; j++){
     var sc = all[j];
-    if(sc && sc.runId === runId && isFinished(sc)){
+    if(sc && sc.runId === runId && !_nextGlobalNode(sc)){
       if(!best || (sc.updatedAt || 0) > (best.updatedAt || 0)) best = sc;
     }
   }
