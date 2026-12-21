@@ -145,8 +145,14 @@ function applyCitation(dst, src, evidence, audit){
     if(result.sourceId != null) dst.quoteSourceId = result.sourceId;
     audit.verified++;
   }else{
-    delete dst.quote;
-    dst.quoteStatus = result.status === "unverifiable" ? "unverifiable" : "rejected";
+    if(result.status === "unverifiable"){
+      /* 无证据时保留原始引文，但明确标为未核验；有证据的伪造引文仍会被丢弃。 */
+      dst.quote = typeof src.quote === "object" ? JSON.parse(JSON.stringify(src.quote)) : String(src.quote);
+      dst.quoteStatus = "unverifiable";
+    }else{
+      delete dst.quote;
+      dst.quoteStatus = "rejected";
+    }
     dst.quoteReason = result.reason;
     audit[result.status === "unverifiable" ? "unverifiable" : "rejected"]++;
   }
