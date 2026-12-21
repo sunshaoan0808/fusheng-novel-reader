@@ -1446,7 +1446,7 @@ await boot();
 /* 后台把大文件复制到 IndexedDB（复制模式：localStorage 副本保留，同步读取不受影响；失败自动回退 localStorage） */
 /* 字体空闲预解码：启动 1.5s 后把全部字体组先 load 一遍，第一次进聊天也不必等进场门 */
 try{ setTimeout(()=>{ try{ if(typeof warmFontsBoot === "function") warmFontsBoot(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }, 1500); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-try{ if(typeof RP_STORE!=="undefined"){ RP_STORE.warmCache().catch(()=>{}); RP_STORE.migrate().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_STORE!=="undefined"){ window.__rpWarmCachePromise=Promise.resolve(RP_STORE.warmCache()).catch(()=>null); RP_STORE.migrate().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 存储配额：向系统申请持久化存储，避免大文件被自动清理；超大文件走原生文件层（2GB，App 私有目录） */
 try{ if(typeof navigator!=="undefined" && navigator.storage && typeof navigator.storage.persist==="function"){ navigator.storage.persist().catch(()=>{}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* Tier3-24: 冷启动也算一次"回到前台"，检查是否需要角色召回本地通知 */
@@ -2587,12 +2587,10 @@ async function showTraverseChat(cfg){
   mountChatModelEntry();
   attachHeadHide(); renderChat(true); renderWsBar(); paintChatBg(); /* 先定栏位显隐再渲染，免进场滚动被钳走（同单聊） */
   const k = chatHistKey();
-  /* P0-2/P1-4: 读失败≠空历史；await 开场白生成后必须再确认（用户可能已发消息） */
-  let __th0 = null;
-  try{ __th0 = getHist(k); }catch(e){
-    const _tlog = document.getElementById("chatlog");
-    if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。请稍后重进，历史数据仍在。</div></div></div>`;
-    return;
+  /* P0-2/P1-4: 读失败≠空历史；先等冷启动预热，超时后才显示错误并早退。 */
+  const __thRead = await readChatHistWithWarmup(k), __th0 = __thRead.ok ? __thRead.history : null;
+  if(!__thRead.ok){ const _tlog = document.getElementById("chatlog");
+    if(_tlog) _tlog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">${chatHistReadErrorText(__thRead.error)}</div></div></div>`; return;
   }
   if(!__th0.length){
     /* 等待占位（aibox P1）: 开场白生成慢时不再面对空白聊天——临时气泡, 不入历史, renderChat 时自然清掉 */

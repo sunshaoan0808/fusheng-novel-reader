@@ -2,6 +2,47 @@
  * v41 从 app.js 原样迁出（原 app.js 第 1903–2095 行，代码未改动）。经典脚本：顶层 function 仍是全局，
  * 顶层 const/let 进共享的全局词法作用域（其它脚本可按裸名访问，但不挂 window）。
  * 加载顺序见 index.html：js/app_*.js 按编号紧挨在 app.js 之前，顺序即原 app.js 内的先后。 */
+/* 历史读取守卫：冷启动时先等 warmCache 把 IDB/文件层镜像补进来，再决定是否报错。
+ * 只对 HIST_NOT_WARMED 重试；解析损坏、配额和其它存储错误不重试，也不允许调用方继续写空历史。 */
+function chatHistErrorKind(e){
+  const msg = String(e && e.message || e || "");
+  if(msg === "HIST_NOT_WARMED") return "warmup";
+  if(msg === "HIST_PARSE_FAIL" || (typeof SyntaxError !== "undefined" && e instanceof SyntaxError)) return "parse";
+  if((typeof isQuotaErr === "function" && isQuotaErr(e)) || /quota|存储空间不足/i.test(msg)) return "quota";
+  return "unknown";
+}
+function chatHistReadErrorText(e){
+  const kind = chatHistErrorKind(e);
+  const detail = kind === "parse" ? "历史数据格式损坏，JSON 解析失败"
+    : kind === "quota" ? "存储空间不足"
+    : kind === "warmup" ? "存储预热超时"
+    : "存储读取异常";
+  return `⚠️ 聊天记录读取失败（${detail}），未做任何写入。历史数据仍在。`;
+}
+async function readChatHistWithWarmup(k, opts){
+  opts = opts || {};
+  const maxWait = Number.isFinite(opts.maxWait) ? Math.max(0, opts.maxWait) : 2500;
+  const interval = Number.isFinite(opts.interval) ? Math.max(10, opts.interval) : 80;
+  const deadline = Date.now() + maxWait;
+  let lastErr = null;
+  while(true){
+    try{ return {ok:true, history:getHist(k)}; }
+    catch(e){
+      lastErr = e;
+      if(chatHistErrorKind(e) !== "warmup") return {ok:false, kind:chatHistErrorKind(e), error:e};
+    }
+    const remain = deadline - Date.now();
+    if(remain <= 0) return {ok:false, kind:"warmup", error:lastErr};
+    try{
+      const root = (typeof window !== "undefined") ? window : globalThis;
+      if(!root.__rpWarmCachePromise && typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.warmCache === "function"){
+        root.__rpWarmCachePromise = Promise.resolve(RP_STORE.warmCache()).catch(()=>null);
+      }
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    await new Promise(resolve=>setTimeout(resolve, Math.min(interval, remain)));
+  }
+}
+
 /* ================= 群聊 ================= */
 async function showGroupChat(cfg){
 /* 2026-12-13 底栏串页修复：await 期间导航变了就放弃本次渲染（同 showChat）。 */
@@ -141,11 +182,12 @@ try{
   var _v = document.getElementById("view");
   if(_v) _v.classList.toggle("soulwarm", !!_soulOn);
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-/* P0-2/P0-3: 读失败≠空历史，失败时直接返回，绝不写打招呼语覆盖。 */
-let __gh0 = null;
-try{ __gh0 = getHist(k); }catch(e){
+/* P0-2/P0-3: 读失败≠空历史；先等冷启动预热，超时后才显示错误并早退。 */
+const __ghRead = await readChatHistWithWarmup(k);
+const __gh0 = __ghRead.ok ? __ghRead.history : null;
+if(!__ghRead.ok){
 const _glog = document.getElementById("chatlog");
-if(_glog) _glog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">⚠️ 聊天记录读取失败（存储异常），未做任何写入。请稍后重进，历史数据仍在。</div></div></div>`;
+if(_glog) _glog.innerHTML = `<div class="msg"><div class="msgcol"><div class="bubble">${chatHistReadErrorText(__ghRead.error)}</div></div></div>`;
 return;
 }
 if(!__gh0.length && !CHAT.hostEnabled){
