@@ -619,11 +619,19 @@ const currentRevision = (typeof RP_SCENEIMG !== "undefined" && RP_SCENEIMG.revis
 if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
 const put = (stored)=>{
 if(d.boundRevisionId && currentRevision && String(d.boundRevisionId) !== currentRevision) return;
-m.cgImg = stored; if(d.cgId) m.cgId = d.cgId;
+let storedRef = stored;
+try{
+if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.store === "function")
+storedRef = RP_IMGSTORE.store(stored, {kind: "image", name: d.cgId ? ("cg-" + String(d.cgId)) : "cg"});
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+m.cgImg = storedRef; if(d.cgId) m.cgId = d.cgId;
 m.cgBinding = {boundRevisionId: String(d.boundRevisionId || currentRevision || ""), status: "valid",
   kind: "cg", viewContext: d.viewContext || {}};
 m.cgImgStatus = "valid";
-try{ if(typeof markFreshImg === "function") markFreshImg(stored); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof RP_IMAGEPACK !== "undefined" && RP_IMAGEPACK && typeof RP_IMAGEPACK.issue === "function"){
+  m.imgPackId = RP_IMAGEPACK.issue({ kind:"cg", ref:storedRef, cgId:d.cgId || "", runId:d.runId || "", name:d.name || "" });
+} }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+try{ if(typeof markFreshImg === "function"){ markFreshImg(stored); markFreshImg(storedRef); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(typeof window.capChatImgs === "function") window.capChatImgs(h);
 saveHist(key, h);
 if(d.cgId){
@@ -639,36 +647,27 @@ try{
   localStorage.setItem(metaKey, JSON.stringify(meta));
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 图鉴留底走 RP_STORE（大键落 IDB/文件层，避免多聊图片副本挤爆 LS 配额）；
- * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。
- * 坏 JSON / 非对象存量（null/数组/标量）一律回落空表，否则赋值抛错或被 JSON.stringify 丢弃。 */
+ * 无 RP_STORE 的纯单测/降级环境才回落 localStorage。 */
 const __CG_ART_KEY = "nd_cg_art_v1";
 const __mergeCgArt = (raw) => {
   let map = {};
-  try{
-    const parsed = JSON.parse(raw || "{}");
-    if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed;
-  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  map[d.cgId] = stored;
-  const keys = Object.keys(map);
-  while(keys.length > 30){ delete map[keys.shift()]; }
+  try{ const parsed = JSON.parse(raw || "{}"); if(parsed && typeof parsed === "object" && !Array.isArray(parsed)) map = parsed; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  map[d.cgId] = storedRef;
+  const keys = Object.keys(map); while(keys.length > 30) delete map[keys.shift()];
   return JSON.stringify(map);
 };
 try{
   if(typeof RP_STORE !== "undefined" && RP_STORE && typeof RP_STORE.getItemAsync === "function" && typeof RP_STORE.setItemAsync === "function"){
     const prevChain = window.__cgArtWriteChain || Promise.resolve();
-    window.__cgArtWriteChain = prevChain.catch(()=>{}).then(function(){
-      return RP_STORE.getItemAsync(__CG_ART_KEY).then(function(raw){
-        const next = __mergeCgArt(raw);
-        return RP_STORE.setItemAsync(__CG_ART_KEY, next).then(function(){ try{ window.__galleryArtRaw = next; }catch(e){} });
-      });
-    }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
+    window.__cgArtWriteChain = prevChain.catch(()=>{}).then(function(){ return RP_STORE.getItemAsync(__CG_ART_KEY).then(function(raw){
+      const next = __mergeCgArt(raw); return RP_STORE.setItemAsync(__CG_ART_KEY, next).then(function(){ try{ window.__galleryArtRaw = next; }catch(e){} });
+    }); }).catch(function(e){ console.warn('[fusheng]', e && e.message || e); });
   } else {
-    let raw = null;
-    try{ raw = localStorage.getItem(__CG_ART_KEY); }catch(e){}
-    const next = __mergeCgArt(raw);
-    localStorage.setItem(__CG_ART_KEY, next);
+    let raw = null; try{ raw = localStorage.getItem(__CG_ART_KEY); }catch(e){}
+    const next = __mergeCgArt(raw); localStorage.setItem(__CG_ART_KEY, next);
     try{ window.__galleryArtRaw = next; }catch(e){}
   }
+
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 if(key === chatHistKey()){ __chatRenderSig = null; renderChat(); }
@@ -792,6 +791,7 @@ for(let j=0;j<c.length;j++){ const ch = c.charCodeAt(j); h1 = ((h1 * 33) ^ ch) >
 parts.push(m.mid||m.id||i, c.length, h1.toString(36) + "." + h2.toString(36), m.rating||0,
 (m.memHits?m.memHits.length:0), (m.loreHits?m.loreHits.length:0),
 (m.candidates?m.candidates.length:0), m.ci||0, m.mtype||"", m.speaker||"",
+(m.pcomments && m.pcomments.items ? m.pcomments.items.length : 0),
 m.ghost?1:0, m.proactive?1:0, m.foldOpen?1:0, m.cgImg ? String(m.cgImg).length : 0);
 }
 return parts.join("|");
@@ -986,6 +986,32 @@ function __chatAnchorStart(log, anchor){
   observe();
   __chatAnchorCtl = state;
 }
+/* RP_PCOMMENTS 段评 marker 挂载：只处理带 m.pcomments 的消息；没有评论数据或
+ * 模块/配置关闭时不会调用 decorate，DOM 零变化。marker 全部由 RP_PCOMMENTS_UI
+ * 用 createElement/textContent 插入，不经过 innerHTML。 */
+function renderPcommentsDecorations(){
+try{
+  if(typeof RP_PCOMMENTS_UI === "undefined" || !RP_PCOMMENTS_UI || typeof RP_PCOMMENTS_UI.decorate !== "function") return;
+  if(typeof document === "undefined" || !document) return;
+  const log = document.getElementById("chatlog");
+  if(!log) return;
+  let h = null;
+  try{ if(typeof getHistSafe === "function" && typeof chatHistKey === "function") h = getHistSafe(chatHistKey()); }catch(e){ h = null; }
+  if(!h || !h.length) return;
+  let els = [];
+  try{ els = log.querySelectorAll("[data-pc-idx]"); }catch(e){ els = []; }
+  for(let i = 0; i < els.length; i++){
+    const el = els[i];
+    if(!el) continue;
+    let idx = -1;
+    try{ idx = parseInt(el.getAttribute("data-pc-idx"), 10); }catch(e){ idx = -1; }
+    if(!(idx >= 0) || !h[idx]) continue;
+    const m = h[idx];
+    if(!m.pcomments || !Array.isArray(m.pcomments.items) || !m.pcomments.items.length) continue;
+    RP_PCOMMENTS_UI.decorate(el, m);
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
 function renderChat(forceBottom, opts){
 opts = opts || {};
 const _noAnimRender = !!opts.noAnim || !opts.realtime;
@@ -995,12 +1021,20 @@ const _k = chatHistKey();
 const _chatWasOpen = !!__twSeenChats[_k + "|touched"];
 __twSeenChats[_k + "|touched"] = 1;
 const h = getHistSafe(_k);
+/* 记录重建前的滚动位置：非贴底场景（后台补选项/用户上滑读历史）重建 DOM 后必须还原，
+ * 否则 innerHTML 清空会把 scrollTop 归零，从此 chatNearBottom() 永远为 false → 每条都“回顶”。 */
+let __prevScrollTop = 0, __prevScrollH = 0;
+try{ __prevScrollTop = log.scrollTop; __prevScrollH = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const log = $("#chatlog");
 if(!log) return;
 const _sig = chatRenderSig(_k, h);
 /* 切角色/重进聊天会重建 #chatlog（DOM 为空但签名仍是旧的），此时必须强制重绘 */
 const _domFresh = !log.firstChild;
-if(_sig === __chatRenderSig && !(_domFresh && h.length)){
+/* P1-r：新进聊天/重建日志时恢复完整输入栏与进场宽限，避免 CG 图迟到/自动吸底把底栏藏成细条 */
+if(_domFresh && typeof window.__chatEnterResetBars === "function"){
+  try{ window.__chatEnterResetBars(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+}
+if(_sig === __chatRenderSig && !(_domFresh && h.length) && !opts.force){
   /* 数据未变：跳过整页重建（重复调用收敛为一次），仅按需保持滚动位置 */
   if(forceBottom){ try{ markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } try{ log.scrollTop = log.scrollHeight; }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   return;
@@ -1011,7 +1045,8 @@ const __batchGen = ++__chatBatchGen;
 /* 用户上滑看历史时不强制回底(防抖动); 发出新消息等场景由调用方传 true。
  * 进聊天首屏（刚重建空 #chatlog）由入口显式传 true，免掉 chatNearBottom 读
  * scrollHeight 触发同步布局（手机档 x6 实测 ~64ms）。 */
-const stick = !!forceBottom || chatNearBottom();
+const __forceWin = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
+const stick = !!forceBottom || __forceWin || chatNearBottom();
 const __anchorBefore = stick ? null : __chatAnchorRead(log);
 const __topBefore = log.scrollTop;
 __chatAnchorStop();
@@ -1164,9 +1199,19 @@ extra = `<div class="msgtools">` + rateBtns + memBtn
 }
 const _st = stripAssistantBody(m, idx, idx===lastAI);
 let body = _st.body;
+/* 酒馆卡消息里的 {{user}}/{{char}} 在显示层也替换：显示当前旅人身份/人设名，不再把字面宏留给用户 */
+try{ if(typeof applyDisplayMacros === "function") body = applyDisplayMacros(body); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 let __vbBlocks = [];
 try{ const __vb = varBlockPrepare(body, m.role); body = __vb.text; __vbBlocks = __vb.blocks || []; }
 catch(e){ console.warn('[fusheng]', e && e.message || e); }
+/* 对话分区（RP_ZONES）：助手消息里的 [推演]/[思考] 从正文剥离为折叠块。 */
+let __zonesHTML = "";
+try{
+  if(m.role==="assistant" && typeof RP_ZONES!=="undefined" && RP_ZONES && typeof RP_ZONES.applyDisplay==="function"){
+    const __z = RP_ZONES.applyDisplay(body);
+    if(__z && __z.zones && __z.zones.length){ body = __z.text; __zonesHTML = __z.html || ""; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* 2026-12-16 ST 正则兼容(显示路径): 预设 markdownOnly 脚本 + 当前聊天绑定角色卡的局部正则;
  * 命中块以 @@STREGn@@ 占位, md 后回填 HTML。切卡/离开聊天由 RP_CARD_REGEX 实时解析, 不缓存。 */
 let __stDisp = null;
@@ -1183,11 +1228,21 @@ try{
       if(__cardScripts && __cardScripts.length) __stScripts = __stScripts.concat(__cardScripts);
     }
     __stScripts = __stScripts.filter(r => r && !r.disabled);
-    if(__stScripts.length)
+    /* 星标: 即使没有预设/角色卡正则也要走 applyDisplay —— 它负责剥掉
+       <content>/<摘要>/<小剧> 这类包裹标签、残留 HTML 标签和状态栏兜底；
+       以前只在 __stScripts.length 时调用，无脚本的新导入卡会把 <content> 裸奔。 */
+    if(typeof RP_ST_REGEX.applyDisplay === "function")
       __stDisp = RP_ST_REGEX.applyDisplay(body, m.role, __stScripts, {depth: h.length - 1 - idx});
   }
 }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-const __stText = __stDisp ? __stDisp.text : body;
+let __stText = __stDisp ? __stDisp.text : body;
+let __tavernSkinBlocks = [];
+try{
+  if(typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
+    const __ts = RP_TAVERN_SKIN.prepare(__stText, (typeof displayMacroNames==="function") ? displayMacroNames() : null);
+    if(__ts && __ts.blocks && __ts.blocks.length){ __stText = __ts.text; __tavernSkinBlocks = __ts.blocks; }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 const __stBlocks = __stDisp ? __stDisp.blocks : null;
 const cardHTML = _st.cardHTML;
 const isHit = !!__hitSet && __hitSet.has(idx);
@@ -1196,23 +1251,38 @@ const oocTag = _st.oocTag;
 const sceneCard = _st.sceneCard;
 /* 兼容旧渲染契约：sceneCardHTML(sceneCard, {idx: idx}) */
 const sceneHTML = (sceneCard && typeof sceneCardHTML === "function") ? sceneCardHTML(sceneCard, {idx: idx, message: m, history: h}) : "";
-/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后。
- * 修订失效或绑定到旧回复版本的图不再沿用。 */
+/* CG 定格图（2026-11-24）：自动落图挂在消息上（m.cgImg），贴在场景卡之后。 */
 const cgBindingCurrent = !m.cgBinding || m.cgBinding.status !== "valid" || !m.cgBinding.boundRevisionId
   || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf
   || String(m.cgBinding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(m));
-const cgSafe = (m.role==="assistant" && cgBindingCurrent && m.cgImgStatus !== "invalid" && typeof m.cgImg === "string" && /^(data:image\/|https:\/\/)/i.test(m.cgImg)) ? m.cgImg : "";
+const cgRaw = (m.role==="assistant" && typeof m.cgImg === "string") ? m.cgImg : "";
+let cgResolved = cgRaw;
+try{ if(cgRaw && typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") cgResolved = RP_IMGSTORE.resolve(cgRaw); }catch(e){ cgResolved = cgRaw; }
+const cgSafe = (m.role==="assistant" && cgBindingCurrent && m.cgImgStatus !== "invalid" && cgResolved && /^(data:image\/|https:\/\/)/i.test(cgResolved)) ? cgResolved : "";
 const cgHTML = cgSafe ? `<div class="cgtpl polaroid${(typeof isFreshImg === "function" && isFreshImg(cgSafe)) ? " developing" : ""}"><img class="sct-img" src="${escH(cgSafe)}" alt="" onclick="event.stopPropagation();viewImgFull(this.src)"><div class="cgt-k">定格${m.cgId ? " · " + esc(m.cgId) : ""}</div></div>` : "";
 /* v42: AI 消息按旁白/对白分排（见 js/app_ui.js chatSegHTML） */
 const segOn = chatSegEligible({role: m.role, content: body}) && !(__stBlocks && __stBlocks.length) && !__vbBlocks.length;
 const _mdh0 = hlRestore(md(hlSearchRaw(__stText)));
-const _mdh = ((__stBlocks && __stBlocks.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocks[+n] || "") : _mdh0)
-  .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "");
+/* 酒馆卡 ST 正则替换块也可能塞入整段 HTML（状态栏/选项/主页）；注入前同样降级为折叠预览。 */
+let __stBlocksSafe = __stBlocks;
+try{
+  if(__stBlocks && __stBlocks.length && typeof RP_TAVERN_SKIN !== "undefined" && RP_TAVERN_SKIN && typeof RP_TAVERN_SKIN.prepare === "function"){
+    __stBlocksSafe = __stBlocks.map(function(b){
+      const __r = RP_TAVERN_SKIN.prepare(String(b == null ? "" : b), (typeof displayMacroNames==="function") ? displayMacroNames() : null);
+      if(__r && __r.blocks && __r.blocks.length){ for(let __i=0;__i<__r.blocks.length;__i++) __tavernSkinBlocks.push(__r.blocks[__i]); return __r.text; }
+      return b;
+    });
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const _mdh = ((__stBlocksSafe && __stBlocksSafe.length) ? _mdh0.replace(/@@STREG(\d+)@@/g, (_, n)=>__stBlocksSafe[+n] || "") : _mdh0)
+  .replace(/@@RP_VB(\d+)@@/g, (_, n)=>__vbBlocks[+n] || "")
+  .replace(/@@TAVERNSKIN(\d+)@@/g, (_, n)=>__tavernSkinBlocks[+n] || "");
 /* v6：带同修摘要的主动消息在正文末尾挂可点入口（闪卡 / 续课）；字段只由 heartbeat 写入。 */
 const studyEntryHTML = (typeof studyMsgEntryHTML === "function") ? studyMsgEntryHTML(m.studyEntry) : "";
-const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + cardHTML + studyEntryHTML;
+const rendered = (oocTag ? `<div class="ooc-tag">${esc(oocTag.tag)}</div>` : "") + (segOn ? chatSegHTML(_mdh) : _mdh) + __zonesHTML + cardHTML + studyEntryHTML;
 /* M4: 长文本折叠（Talkie FoldTextView，阈值 600 字） */
-const needFold = _st.body.length > 600;
+/* 长文本折叠 + 多轮折叠：历史轮次的助手消息（>280 字或带选项卡）默认收起，最新一轮仍按 600 字阈值展开。 */
+const needFold = _st.body.length > 600 || (m.role === "assistant" && idx !== lastAI && (_st.body.length > 280 || !!_st.cardHTML));
 const foldOpen = needFold && (m.foldOpen === true || (window.__searchUnfold && window.__searchUnfold.has(String(m.mid || m.id || idx))));
 const bubbleInner = needFold
 ? `<div class="foldbody">${rendered}</div><button class="foldtoggle" onclick="event.stopPropagation();foldToggle(this,${jq(idx)})">${foldOpen ? "收起" : "展开全文"}</button>`
@@ -1222,7 +1292,7 @@ const conflictBadge = (m._conflicts && m._conflicts.length && !m._conflictResolv
 ? RP_SOUL_CFG.conflictBadgeHTML(m._conflicts, idx) : "";
 /* Tier1 接线结算条：好感变化 / CG / 判定等结构化结果挂在气泡下方 */
 const wireHTML = (m.role==="assistant" && m.wire && typeof RP_WIRING!=="undefined" && RP_WIRING.wireHTML) ? RP_WIRING.wireHTML(m.wire) : "";
-return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
+return __sep + `<div class="msg${__msgCls} ${m.role==="user"?"me":""}${mtype==="narr"?" narr":""}${mtype==="npc"?" npc":""}${isCur?" curhit":""}" id="smsg-${idx}" data-mid="${esc(m.mid||m.id||"")}" data-pc-idx="${jq(idx)}" onclick="toggleTools(event,${jq(idx)})" oncontextmenu="event.preventDefault();msgMenu(${jq(idx)});return false;" ontouchstart="msgPressStart(event,${jq(idx)})" ontouchend="msgPressEnd()" ontouchmove="msgPressEnd()">`
 + `<div class="msgcol">${showWho?whoHTML:""}<div class="bubble${segOn?" segd":""}${needFold?(" foldable"+(foldOpen?"":" collapsed")):""}">${bubbleInner}${conflictBadge}</div>${sceneHTML}${cgHTML}${wireHTML}${extra}</div>`
 + `</div>`;
 };
@@ -1235,13 +1305,11 @@ const __buildRange = (from, to)=>{ let out = ""; for(let i=from;i<to;i++) out +=
 const __INITIAL_MSGS = 12, __BATCH_MSGS = 30;
 /* 搜索定位时一次渲染全部：否则命中的早期消息不在首屏 12 条内, scrollToHit 找不到节点,
  * 异步回填也不会滚动到命中位置。 */
-const __firstFrom = (SEARCH.active && SEARCH.q.trim()) || __anchorBefore ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
+const __firstFrom = (opts.all || (SEARCH.active && SEARCH.q.trim()) || __anchorBefore) ? 0 : Math.max(0, h.length - __INITIAL_MSGS);
 if(__anchorBefore && log.classList && log.classList.add) log.classList.add("noanchor", "anchor-layout");
 log.innerHTML = __arcBtn + __buildRange(__firstFrom, h.length)
 || `<div class="empty"><span class="empty-seal" aria-hidden="true">浮生</span>还没有对话，打个招呼吧<br><span style="font-size:calc(12px * var(--fs))">试试：你是谁？</span></div>`;
 if(!stick){
-  /* 用户正在看历史时，优先按消息 mid 恢复；旧 DOM 没有 data-mid 时保留数值位置作为兜底。
-   * 同帧禁用浏览器自身 overflow-anchor，避免 innerHTML 替换后的自动修正覆盖恢复值。 */
   const __anchorCls = log.classList;
   if(__anchorCls && __anchorCls.add) __anchorCls.add("noanchor");
   if(!__chatAnchorRestore(log, __anchorBefore) && Number.isFinite(__topBefore)) log.scrollTop = __topBefore;
@@ -1253,6 +1321,16 @@ if(!stick){
   };
   __chatAnchorTimer = setTimeout(()=>{ __chatAnchorTimer = 0; __anchorRelease(); }, 50);
 }
+/* 剧本包预生成开场白旁边给“换一个开场白”按钮；只有还没发过用户消息时才显示。 */
+try{
+  if(typeof CHAT !== "undefined" && CHAT.mode === "traverse" && !h.some(m => m.role === "user")){
+    var __oi = -1; for(var __k = 0; __k < h.length; __k++){ if(h[__k] && h[__k].role === "assistant"){ __oi = __k; break; } }
+    if(__oi >= 0 && __oi <= 1){
+      var __om = document.getElementById("smsg-" + __oi), __ob = __om && __om.querySelector(".bubble");
+      if(__ob && !__om.querySelector("#travRegenBtn")) __ob.insertAdjacentHTML("afterend", '<div style="margin-top:8px"><button id="travRegenBtn" class="btn" style="font-size:12px;padding:5px 12px" onclick="regenTravOpening()">换一个开场白</button></div>');
+    }
+  }
+}catch(e){ console.warn('[fusheng]', e && e.message || e); }
 if(__firstFrom > 0){
   const __logRef = log;
   let __lastHistoryMove = Date.now(), __historyTimer = 0;
@@ -1288,10 +1366,12 @@ if(__firstFrom > 0){
     try{ prevH = l.scrollHeight; prevTop = l.scrollTop; prevClient = l.clientHeight; near = (prevH - prevTop - prevClient) < 160; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{ l.insertAdjacentHTML("afterbegin", html); }catch(e){ l.innerHTML = html + l.innerHTML; }
     try{ if(typeof __chatAnchorCtl !== "undefined" && __chatAnchorCtl && __chatAnchorCtl.log === l) __chatAnchorCtl.observe(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    try{ renderPcommentsDecorations(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     try{
       const delta = l.scrollHeight - prevH;
       markProgScroll();
-      if(near) l.scrollTop = l.scrollHeight;
+      const forceBottom = (typeof window !== "undefined" && window.__forceBottomUntil && Date.now() < window.__forceBottomUntil);
+      if(near || forceBottom) l.scrollTop = l.scrollHeight;
       else if(delta > 0) l.scrollTop = prevTop + delta;
     }catch(e){ console.warn('[fusheng]', e && e.message || e); }
     if(from > 0) __queueBatch(()=>__fillOlder(from));
@@ -1324,6 +1404,9 @@ renderWsBar();
 renderSimBar();
 try{ refreshSceneBanner(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 animateWireNum(log);
+/* 段评 marker：仅当消息带 m.pcomments 且配置开启时，由 RP_PCOMMENTS_UI.decorate 在
+ * 气泡内按原文锚点插入小标记；关闭/无数据时 decorate 不遍历、DOM 零变化。 */
+try{ renderPcommentsDecorations(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 /* P2 打字机：只对"本会话内新到达的最新一条 AI 消息"做逐字动画；
  * 打开已有聊天时现存消息一律先登记为已见、直接全文呈现（修冷启动重播狂闪） */
 try{
@@ -1632,3 +1715,99 @@ function settingsInitData(){
     if(cl && typeof RP_STORE!=="undefined" && RP_STORE.copiedCount){ cl.children[1].textContent = RP_STORE.copiedCount() + " 个大文件"; }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
+
+
+/* 显示层 ST 宏替换：优先当前穿越旅人身份名，其次单聊 persona，最后「你」。 */
+function displayMacroNames(){
+  let userName = "你", charName = "";
+  try{
+    if(typeof CHAT !== "undefined" && CHAT){
+      charName = CHAT.name || "";
+      if(CHAT.mode === "traverse" && CHAT.travId && typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE && typeof RP_TRAVERSE.get === "function"){
+        const t = RP_TRAVERSE.get(CHAT.travId);
+        if(t){
+          const n = (typeof RP_TRAVERSE.playerNameOf === "function") ? RP_TRAVERSE.playerNameOf(t) : "";
+          if(n && n !== "我" && n !== "旅人") userName = n;
+          if(!charName) charName = t.charName || "";
+        }
+      }
+      if(userName === "你" && typeof RP_PERSONA !== "undefined" && RP_PERSONA && typeof RP_PERSONA.resolve === "function"){
+        const p = RP_PERSONA.resolve(CHAT.runId);
+        if(p && p.name) userName = p.name;
+      }
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return { userName: userName, charName: charName };
+}
+function applyDisplayMacros(text){
+  if(typeof text !== "string" || (!text.includes("{{") && !text.includes("}}"))) return text;
+  const n = displayMacroNames();
+  try{
+    if(typeof RP_PROMPT !== "undefined" && RP_PROMPT && typeof RP_PROMPT.subMacros === "function")
+      return RP_PROMPT.subMacros(text, n.charName, n.userName);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return text.replace(/\{\{\s*user\s*\}\}/gi, n.userName).replace(/\{\{\s*char\s*\}\}/gi, n.charName || "角色");
+}
+window.applyDisplayMacros = applyDisplayMacros;
+
+
+/* 剧本包开场白：流式显示 + 换一个（regen 强制重走 AI 生成器，轻量预设/放宽判定） */
+window.__openLive = "";
+window.travOpeningCall = async function(c, m, t, onToken){
+  window.__openLive = "";
+  var paint = function(){
+    try{
+      var w = document.getElementById("travOpenWait");
+      if(!w) return;
+      var b = w.querySelector(".bubble");
+      if(!b) return;
+      var s = (typeof RP_TRAVERSE !== "undefined" && RP_TRAVERSE.stripSceneMeta) ? RP_TRAVERSE.stripSceneMeta(window.__openLive) : window.__openLive;
+      s = String(s || "").trim();
+      b.textContent = s ? s.slice(-600) : "正在生成开场…";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof RP_NET !== "undefined" && typeof RP_NET.stream === "function"){
+      return await RP_NET.stream(c, m, {temperature:t}, function(tok){
+        window.__openLive += tok; paint(); if(typeof onToken === "function") onToken(tok);
+      });
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return await RP_NET.complete(c, m, t);
+};
+window.regenTravOpening = async function(){
+  if(typeof STREAMING !== "undefined" && STREAMING) return;
+  if(window.__regenOpeningBusy) return;
+  window.__regenOpeningBusy = true;
+  if(typeof CHAT === "undefined" || !CHAT || CHAT.mode !== "traverse") return;
+  var trav = RP_TRAVERSE.get(CHAT.travId); if(!trav) return;
+  var k = chatHistKey(); var h;
+  try{ h = getHistSafe(k); }catch(e){ return; }
+  if(h.some(function(m){ return m.role === "user"; })){ try{ rpToast("已经有对话了，不能换开场白"); }catch(e){} return; }
+  var cfg = getCfg(); if(!cfg || !cfg.key){ try{ rpToast("先设置模型 Key"); }catch(e){} return; }
+  var logEl = document.getElementById("chatlog");
+  if(logEl && !document.getElementById("travOpenWait")){
+    logEl.insertAdjacentHTML("beforeend", '<div class="msg" id="travOpenWait"><div class="msgcol"><div class="bubble dim">正在换开场白…</div></div></div>');
+    try{ logEl.scrollTop = logEl.scrollHeight; }catch(e){}
+  }
+  try{
+    var opening = await RP_TRAVERSE.genOpening(trav, cfg, window.travOpeningCall, {
+      regen: true, throwOnError: true,
+      budget: {maxContext:getRpCfg().maxContext, response:getRpCfg().respTokens,
+        preset:getRpCfg().preset, stPreset:resolveStPreset()}
+    });
+    var parsed = RP_TRAVERSE.parseWsBlock(opening);
+    if(parsed.patch) RP_TRAVERSE.saveState(trav.id, RP_TRAVERSE.mergeState(RP_TRAVERSE.getState(trav.id), parsed.patch));
+    var h2; try{ h2 = getHistSafe(k); }catch(e){ return; }
+    if(h2.some(function(m){ return m.role === "user"; })) return;
+    var div = (typeof plotlineDivMsg === "function") ? plotlineDivMsg(trav) : null;
+    var msg = {mid:(typeof nextMsgId === "function" ? nextMsgId() : "m" + Date.now().toString(36)),
+      role:"assistant", content: parsed.clean || opening, ts: Date.now()};
+    saveHist(k, div ? [div, msg] : [msg]);
+    var w = document.getElementById("travOpenWait"); if(w) w.remove();
+    renderChat(true); renderWsBar();
+  }catch(e){
+    var w2 = document.getElementById("travOpenWait"); if(w2) w2.remove();
+    try{ rpToast("换开场白失败：" + (e.message || e)); }catch(e2){}
+  }finally{ window.__regenOpeningBusy = false; }
+};

@@ -397,6 +397,47 @@ function showHome(){
   render();
 }
 
+/* 书架已保存原文：按书名匹配（忽略 .txt 后缀与首尾空白），续蒸直接从书架取原文。 */
+function sameBookName(a, b){
+  var x = String(a == null ? "" : a).replace(/\.txt$/i, "").trim();
+  var y = String(b == null ? "" : b).replace(/\.txt$/i, "").trim();
+  return !!x && x === y;
+}
+function findShelfEntry(title){
+  try{
+    if(typeof RP_ORIG === "undefined" || !RP_ORIG || typeof RP_ORIG.registry !== "function") return null;
+    var list = RP_ORIG.registry() || [];
+    for(var i = 0; i < list.length; i++){
+      if(sameBookName(list[i] && list[i].title, title)) return list[i];
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return null;
+}
+function shelfHasBook(title){ return !!findShelfEntry(title); }
+async function loadShelfText(title){
+  var e = findShelfEntry(title);
+  if(!e || typeof RP_ORIG === "undefined" || typeof RP_ORIG.ensure !== "function") return null;
+  var data = await RP_ORIG.ensure(e.id);
+  if(!data || !Array.isArray(data.chapters) || !data.chapters.length) return null;
+  var text = data.chapters.map(function(c){ return (c.t || "") + "\n" + (c.x || ""); }).join("\n\n");
+  return { title: data.title || e.title || title, text: text };
+}
+async function resumeFromShelf(pkgId){
+  var sess = readSession(pkgId);
+  if(!sess) return;
+  if(RUNS[sess.pkgId]){ openProgress(sess.pkgId); return; }
+  rpToast("正在从书架读取原文…");
+  var book = null;
+  try{ book = await loadShelfText(sess.fileName); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!book || !book.text){
+    rpToast("书架上没有《" + sess.fileName + "》的原文；请先在书架上传这本书");
+    return;
+  }
+  S.text = book.text; S.fileName = sess.fileName;
+  S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
+  resumeDistill(pkgId);
+}
+
 function resumeBannerHtml(){
   var all = readSessions();
   var out = "";
@@ -409,7 +450,8 @@ function resumeBannerHtml(){
     var total = (sess.chars || []).length;
     var doneN = (sess.done || []).length;
     var retryMode = !!sess.completedWithFailures;
-    var canNow = !!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length);
+    var canNow = !!(S.text && sameBookName(S.fileName, sess.fileName) && S.chunks && S.chunks.length);
+    var fromShelf = !canNow && shelfHasBook(sess.fileName);
     out += `<div class="card" style="border-color:var(--gold)">` +
       `<div style="font-size:calc(14px * var(--fs));font-weight:600;margin-bottom:6px">` +
       (retryMode ? `⏳ 上次蒸馏已完成，但有 ${sess.retryFailed || 0} 个块抽取失败：《${esc(sess.fileName)}》`
@@ -419,7 +461,9 @@ function resumeBannerHtml(){
                  : `已完成 ${doneN}/${total} 个角色，角色卡已逐个保存进剧本包；其余进度（断点）也保留着，不会白跑。`) + `</div>` +
       (canNow
         ? `<button class="btn primary" data-dact="resumeDistill" data-did="${esc(pkgId)}">${retryMode ? "↻ 只重试失败块" : "继续蒸馏 →"}</button>`
-        : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">重新上传同一个文件（${esc(sess.fileName)}.txt）后，这里会出现「${retryMode ? "只重试失败块" : "继续蒸馏"}」按钮。</div>`) +
+        : (fromShelf
+          ? `<button class="btn primary" data-dact="resumeFromShelf" data-did="${esc(pkgId)}">${retryMode ? "↻ 从书架只重试失败块" : "从书架继续 →"}</button>`
+          : `<div style="font-size:calc(12px * var(--fs));color:var(--ink-faint)">书架上没有《${esc(sess.fileName)}》的原文；${retryMode ? "重新上传同名文件后只重试失败块" : "请先在书架上传这本书，之后可直接从书架继续"}。</div>`)) +
       `</div>`;
   });
   return out;
@@ -444,11 +488,15 @@ function resumeDistill(pkgId){
       charModes: oldModes, done: [], ts: Date.now(), completedWithFailures: true};
     writeSessionFor(sess);
   }
-  if(RUNS[pkgId]){ openProgress(pkgId); return; }
-  if(!(S.text && S.fileName === sess.fileName && S.chunks && S.chunks.length)){
-    writePendingRetry(pkgId, sess.fileName);
-    rpToast("请先重新上传《" + sess.fileName + ".txt》：上传后会自动只重试失败块，不用重新发现角色");
-    S.step = 0; render();
+  if(RUNS[pkgId] || RUNS[sess.pkgId]){ openProgress(sess.pkgId || pkgId); return; }
+  if(!(S.text && sameBookName(S.fileName, sess.fileName) && S.chunks && S.chunks.length)){
+    if(sess.completedWithFailures){
+      writePendingRetry(pkgId, sess.fileName);
+      rpToast("请先重新上传《" + sess.fileName + "》的原文文件：上传后会自动只重试失败块，不用重新发现角色");
+      S.step = 0; render();
+    } else {
+      rpToast("请先从书架打开《" + sess.fileName + "》的原文再继续蒸馏");
+    }
     return;
   }
   var pkg = sess.pkgId ? DISTILL_PACKAGE.getPackage(sess.pkgId) : null;
@@ -464,6 +512,11 @@ function resumeDistill(pkgId){
   S.plan = null;
   S.depth = sess.depth || "full";
   onStartDistill();
+}
+
+/* 内置剧本包 seed 由 rp/distill_builtin.js 提供（与穿越页共用，避免两份实现）。 */
+function seedBuiltinPackages(){
+  try{ if(window.RP_DISTILL_BUILTIN && window.RP_DISTILL_BUILTIN.seed) window.RP_DISTILL_BUILTIN.seed(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 
 function show(){
@@ -483,6 +536,17 @@ function show(){
       S.text = pu.text; S.fileName = pu.title;
       S.chunks = DISTILL_CHUNK.chunkNovel(S.text);
       S.discovered = []; S.selected = dict(null); S.charModes = dict(null); S.pkg = null;
+      var __autoId = null;
+      if(pu.autoResume){
+        try{
+          var __allS = readSessions();
+          Object.keys(__allS).forEach(function(pid){
+            var __ss = __allS[pid];
+            if(!__ss || RUNS[pid]) return;
+            if(sameBookName(__ss.fileName, pu.title) && ckptExists(__ss.ckptKey)) __autoId = pid;
+          });
+        }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      }
       var fi = document.getElementById("d_fileinfo");
       if(fi) fi.textContent = pu.title + ".txt · " + S.text.length + " 字 · " + S.chunks.length + " 块（来自书架）";
       var nx = document.getElementById("d_next0"); if(nx) nx.disabled = false;
@@ -490,6 +554,7 @@ function show(){
       var dzm = document.getElementById("d_dzmain"); if(dzm) dzm.textContent = pu.title;
       var dzs = document.getElementById("d_dzsub"); if(dzs) dzs.textContent = "来自书架 · 点这里换一个文件";
       if(typeof paintResumeBanner === "function") paintResumeBanner();
+      if(__autoId){ resumeDistill(__autoId); return; }
       if(maybeRestorePrep()) render();
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
@@ -662,7 +727,8 @@ function render(){
       banner = DISTILL_BACKUP.renderBanner();
     }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-  var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner;
+  var html = `<h2 class="sec">手机蒸馏</h2>` + stepDots() + banner
+    + `<input type="file" id="d_import_pkg_home" accept=".json" style="display:none">`;
   if(S.restoredPrep && (S.step === 2 || S.step === 3)){
     html += `<div class="card" style="border-color:var(--gold);margin-bottom:8px"><div style="font-size:calc(13px * var(--fs))">↩️ 已恢复上次未完成的准备：《${esc(S.fileName)}》的发现结果、勾选和计划都在，不用重新发现。</div></div>`;
     S.restoredPrep = false;   /* 只提示一次 */
@@ -701,6 +767,9 @@ function renderUpload(){
   return `<div id="d_resume_slot">${resumeBannerHtml()}${redoBannerHtml()}</div><div class="card">
     <div style="font-size:calc(13px * var(--fs));color:var(--ink-dim);margin-bottom:12px">
       上传小说，自动发现角色，蒸馏成剧本包。生成走你在设置里配的模型接口。
+    </div>
+    <div class="btnrow" style="margin-bottom:10px">
+      <button class="btn" data-dact="pickImport">📥 导入剧本包 JSON</button>
     </div>
     <div class="field">
       <label>小说文件 (.txt)</label>
@@ -1549,6 +1618,7 @@ function pkgListHtml(pkgs, withDate){
         `<button class="btn" data-dact="pkgDelAll" style="color:var(--danger)">删除全部</button>` +
         `<button class="btn primary" data-dact="pkgSelMode">完成</button>`
       : `<button class="btn" data-dact="backToUpload">＋ 蒸馏新书</button>` +
+        `<button class="btn" data-dact="pickImport">📥 导入</button>` +
         `<button class="btn" data-dact="pkgSelMode">管理</button>`) +
     `</div>`;
   var rows = pkgs.map(function(p){
@@ -1619,7 +1689,7 @@ function onPauseClick(e){
   else if(e.target.id === "d_abort") abortDistill();
 }
 function onImportChange(e){
-  if(e.target && e.target.id === "d_import_pkg" && e.target.files && e.target.files[0]){
+  if(e.target && (e.target.id === "d_import_pkg" || e.target.id === "d_import_pkg_home") && e.target.files && e.target.files[0]){
     importPkg(e.target.files[0]);
     e.target.value = "";
     return;
@@ -3882,6 +3952,11 @@ async function onDelegatedClick(e){
   var d = el.dataset || {}, act = d.dact, idx = parseInt(d.didx, 10);
   try{
     switch(act){
+      case "pickImport": {
+        var _imp = document.getElementById("d_import_pkg_home") || document.getElementById("d_import_pkg");
+        if(_imp) _imp.click();
+        break;
+      }
       case "crossBook": await crossBookFlow(d.did, d.dname); break;
       case "crossTarget": await crossBookFlow(d.did, d.dname, d.dtarget); break;
       case "crossStart": crossBookStart(); break;
@@ -3904,6 +3979,7 @@ async function onDelegatedClick(e){
         deletePackagesFlow(DISTILL_PACKAGE.listPackages().map(function(p){ return p.id; }));
         break;
       case "resumeDistill": api.resumeDistill(d.did); break;
+      case "resumeFromShelf": await resumeFromShelf(d.did); break;
       case "openProgress": openProgress(d.did); break;
       case "openRedo": renderRedoPanel(d.did, d.dname); break;
       case "startRedo": startRedo(); break;
@@ -3961,5 +4037,6 @@ if(typeof document !== "undefined" && document && typeof document.addEventListen
   document.addEventListener("change", onImportChange);
 }
 
+try{ seedBuiltinPackages(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 return api;
 })();

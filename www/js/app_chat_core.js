@@ -42,7 +42,7 @@ const getRpCfg = ()=> Object.assign({maxContext:32768, respTokens:2000, summaryM
   worldsim:true, wsPerMsg:3, wsStepMin:30, wsWxAuto:true, wsWxEvery:5, temporal:true, leanmem:true,
   apex:true,
   /* 场景自动配图（2026-12-15）：默认开，每幕（出现场景卡就配）；mode=turns 时每 N 轮配一次 */
-  sceneAuto:true, sceneAutoMode:"scene", sceneAutoEvery:3,
+  sceneAuto:true, sceneAutoMode:"scene", sceneAutoEvery:3, sceneAutoMaxChat:12, sceneAutoDailyMax:30, sceneAutoFailLimit:3,
   memCycle:10, memPoolRatio:"50/30/20",
   memWindowN:60, /* Tier2 #12 新聊天记忆窗口, 默认 60 条 */
   ppaMode:"key", ppaModel:"",
@@ -191,6 +191,15 @@ const getHist = (k)=>{
         : ("m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
       dirty = true;
     }
+  }
+  /* 旧 history 迁移：仅在读取入口把 scene.img/cgImg 的旧 data:image 转 blobstore ref
+   * （只换图字段、不动其它字段；单张失败保留原 data URL）。成功则沿用 dirty 写回；
+   * 不放在备份/同步路径里，避免改写备份快照或打断同步。 */
+  if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.migrateHistory === "function"){
+    try{
+      const __mig = RP_IMGSTORE.migrateHistory(h);
+      if(__mig && __mig.changed) dirty = true;
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   }
   if(dirty) saveHist(k, h);
   return h.slice();
@@ -1002,7 +1011,7 @@ ${avatarHTML(c.runId, c.name, "sm")}
 ${povChipsHTML()}
 <h3>聊天</h3>
 <button class="ditem" onclick="toggleDrawer(false);personaEditor('${jq(CHAT.runId)}','chat')">${icon("masks")} 我的人设（本次覆盖）</button>
-<button class="ditem" onclick="toggleDrawer(false);charDetail('${jq(CHAT.runId)}','${jq(CHAT.name)}')">${icon("user")} 角色详情</button>
+<button class="ditem" onclick="toggleDrawer(false);charDetail('${jq(CHAT.runId)}','${jq(CHAT.name)}')">${icon("user")} 角色详情 · 档案页</button>
 <button class="ditem" onclick="toggleDrawer(false);showATasks()">${icon("chart")} 分析任务</button>
 <button class="ditem" onclick="toggleDrawer(false);plotEditor()">${icon("book-open")} 剧情线</button>
 ${chapterEntryHTML(true)}
@@ -1068,9 +1077,12 @@ try{ if(typeof RP_STATS !== "undefined") RP_STATS.recordSession(CHAT.runId, CHAT
 const _po = window.__pendingOpening; window.__pendingOpening = null;
 const _ops = (typeof cardOpenings === "function") ? cardOpenings(CHAT.runId, CHAT.name) : [];
 if(_po != null && _ops[_po]){
-const _oh=[{mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:_ops[_po].text, ts:Date.now()}];
-try{ if(typeof window.autoSceneImgsAfterSend==="function"){ window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+const _openMsg = {mid:(typeof nextMsgId==="function"?nextMsgId():"m"+Date.now().toString(36)), role:"assistant", content:_ops[_po].text, ts:Date.now()};
+if(_ops[_po].pcomments && Array.isArray(_ops[_po].pcomments.items) && _ops[_po].pcomments.items.length)
+  _openMsg.pcomments = _ops[_po].pcomments;
+const _oh = [_openMsg];
 saveHist(k, _oh); renderChat();
+try{ if(typeof window.autoSceneImgsAfterSend==="function"){ const _oh=getHistSafe(k); window.autoSceneImgsAfterSend(k, _oh, _oh.length-1, {opening:true, force:true}); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }else{
 greetRetry(CHAT.runId, CHAT.name, cfg, run.novel); /* P0: 等待占位 + 失败错误气泡/重试; P1-4 写前再确认在函数内保留 */
 }

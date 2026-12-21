@@ -107,7 +107,7 @@ window.quickCfgSave = async function(){
     if(__qcfgSaving) return false; /* 确认框挂起中的二次点击直接拦下 */
     __qcfgSaving = true;
     var ok = false;
-    try{ ok = await uiConfirm("接口地址不安全", "当前是 http://，API Key 会以明文传输。仍要保存吗？", "仍要保存"); }
+    try{ ok = await uiConfirm("接口地址不安全", "当前是 http://，API Key 会以明文传输；正式包只放行 https 接口，仅可调试包可用 http。仍要保存吗？", "仍要保存"); }
     finally{ __qcfgSaving = false; }
     if(!ok) return false;
   }

@@ -374,9 +374,29 @@ let b = document.getElementById("tobottom");
 if(!b){
 b = document.createElement("button");
 b.id = "tobottom"; b.setAttribute("aria-label","回到底部"); b.textContent = "↓";
-b.onclick = ()=>{ const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); } if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
+b.onclick = ()=>{ try{ if(typeof window.scrollChatToBottom === "function"){ window.scrollChatToBottom({all:true}); return; } }catch(e){} const l = document.getElementById("chatlog"); if(l){ try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){} if(typeof l.scrollTo === "function") l.scrollTo({top:l.scrollHeight, behavior:"auto"}); else l.scrollTop = l.scrollHeight; } };
 wrap.appendChild(b);
 }
+/* 统一回到底部入口：可选先把整段历史一次性渲染完（不再受首屏 12 条/分批 prepend 影响），
+ * 再在后续布局/历史批次的 2.5s 窗口内持续钉底，确保按钮到的是整段对话的真正末尾。 */
+if(typeof window !== "undefined") window.scrollChatToBottom = function(opts){
+  const l = document.getElementById("chatlog"); if(!l) return;
+  window.__forceBottomUntil = Date.now() + 2500;
+  try{ if(typeof streamFollowResume === "function") streamFollowResume(l); markProgScroll(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  try{
+    if(opts && opts.all && typeof renderChat === "function"){
+      renderChat(true, {all:true, force:true, noAnim:true});
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const go = ()=>{
+    const el = document.getElementById("chatlog"); if(!el) return;
+    try{ markProgScroll(); }catch(e){}
+    try{ if(typeof el.scrollTo === "function") el.scrollTo({top:el.scrollHeight, behavior:"auto"}); else el.scrollTop = el.scrollHeight; }catch(e){ try{ el.scrollTop = el.scrollHeight; }catch(e2){} }
+  };
+  go();
+  try{ requestAnimationFrame(go); }catch(e){}
+  setTimeout(go, 60); setTimeout(go, 300); setTimeout(go, 900); setTimeout(go, 1800);
+};
 /* P1-8: 回到底部锚点复用 CSS 高度变量；仅 ResizeObserver 量底栏。 */
 }
 function attachHeadHide(){
@@ -509,8 +529,23 @@ try{
     st.innerHTML = `<span class="immstrip-ph">说点什么…</span><span class="immstrip-go" aria-hidden="true">${icon("send",16)}</span>`;
     st.addEventListener("click", (e)=>{
       e.stopPropagation();
+      /* P1-r：Android 真机点细条弹键盘但输入不进——旧实现只 setTimeout(0) focus，
+       * 键盘 resize 触发的 scroll 又在 activeElement 还是 button 时把栏重新藏掉。 */
+      window.__immRestoringUntil = Date.now() + 1500;
+      try{ markProgScroll(); }catch(_){}
       setBars(true);
-      setTimeout(()=>{ const i = document.getElementById("chat_in"); if(i && !i.disabled) i.focus(); }, 0);
+      const __focusChatIn = ()=>{
+        try{
+          const i = document.getElementById("chat_in");
+          if(i && !i.disabled){
+            i.focus({preventScroll:true});
+            try{ i.click(); }catch(_2){}
+          }
+        }catch(_){}
+      };
+      setTimeout(__focusChatIn, 60);
+      setTimeout(__focusChatIn, 220);
+      setTimeout(()=>{ window.__immRestoringUntil = 0; }, 1600);
     });
     wrap.appendChild(st);
   }
@@ -587,6 +622,31 @@ log.addEventListener("touchstart", (e)=>{
  * 不藏栏。点按不解除（点按有自己的切换语义）；桌面滚动条拖拽无手势信号，
  * 栏保持可见直到用户点按——误藏（没法返回）比晚藏代价大，取舍如此。 */
 let barsArmed = false;
+let __lastUserScrollAt = 0;
+/* P1-s：用户真实滑动/滚轮意图时间戳（document 捕获，日志元素重建后也有效）。
+ * 只有真实手势/滚轮才会进入沉浸；程序化吸底、CG 图迟到落图不触发。 */
+try{
+  document.addEventListener("touchmove", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+  document.addEventListener("wheel", function(e){
+    const l = document.getElementById("chatlog");
+    if(!l || !(e.target === l || (l.contains && l.contains(e.target)))) return;
+    __lastUserScrollAt = Date.now();
+  }, {passive:true, capture:true});
+}catch(e){}
+/* P1-r：新进聊天/刚重建日志时重置进场宽限；旧聊天里滑过留下的 barsArmed=true
+ * 会让新聊天的 CG 图迟到落图/自动吸底滚动误触发隐藏底栏（只剩细条）。 */
+window.__chatEnterResetBars = function(){
+  try{
+    barsArmed = false;
+    __lastUserScrollAt = 0;
+    markProgScroll();
+    setBars(true);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+};
 log.addEventListener("touchmove", (e)=>{
   if(barsArmed || armY == null) return;
   const t = e.touches[0];
@@ -725,7 +785,8 @@ log.addEventListener("scroll", ()=>{
    * 这行缺席（事件被真机节流吞掉）时采样照样兜底，见 ensureBarSampler。 */
   if(st !== lastST) barLastMoveAt = lastScrollEvtAt;
   const progScroll = (Date.now() - __progScrollAt) < 120;
-  if(barsArmed && !progScroll && Math.abs(st - lastST) > 8 && barsVisible){
+  const userScrolling = barsArmed || (__lastUserScrollAt && (Date.now() - __lastUserScrollAt) < 800);
+  if(userScrolling && !progScroll && !(window.__immRestoringUntil && Date.now() < window.__immRestoringUntil) && Math.abs(st - lastST) > 8 && barsVisible){
     /* 输入框聚焦时不藏底栏（键盘弹起时） */
     const ae = document.activeElement;
     const typing = !!ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName || "");

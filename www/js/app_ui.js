@@ -373,7 +373,10 @@ function sceneCardHTML(card, opts) {
   const bindingCurrent = !binding || binding.status !== "valid" || !binding.boundRevisionId
     || typeof RP_SCENEIMG === "undefined" || !RP_SCENEIMG.revisionIdOf || !msg
     || String(binding.boundRevisionId) === String(RP_SCENEIMG.revisionIdOf(msg));
-  const safeImg = (bindingCurrent && card.imageStatus !== "invalid" && typeof card.img === "string" && /^(data:image\/|https:\/\/)/i.test(card.img)) ? card.img : "";
+  const rawImg = (typeof card.img === "string") ? card.img : "";
+  let resolvedImg = rawImg;
+  try{ if(rawImg && typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") resolvedImg = RP_IMGSTORE.resolve(rawImg); }catch(e){ resolvedImg = rawImg; }
+  const safeImg = (bindingCurrent && card.imageStatus !== "invalid" && resolvedImg && /^(data:image\/|https:\/\/)/i.test(resolvedImg)) ? resolvedImg : "";
   /* 场景自动配图（2026-12-15）：生成中显示占位；标记 __autoPending 是内存态非枚举属性，
    * 落盘 JSON 不携带，刷新后不会卡在占位。 */
   const autoPending = !safeImg && !!card.__autoPending;

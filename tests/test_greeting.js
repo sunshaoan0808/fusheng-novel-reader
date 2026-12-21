@@ -103,7 +103,7 @@ const run = (ctx, code) => vm.runInContext(code, ctx);
   t("卡片世界圣经带出 greeting", bibleG === "嗨！我是小红，今天想聊点什么？");
   const trav = run(ctx, "RP_TRAVERSE.newSession({mode:'soul',worldKind:'card',worldId:" + JSON.stringify(cardId) + ",worldName:'测试世界',charName:'小红',anchorTitle:'故事开端',oocRemind:true})");
   const op2 = await vm.runInContext("(async()=>{var tr=RP_TRAVERSE.get('" + trav.id + "');return RP_TRAVERSE.genOpening(tr,{},async()=>'');})()", ctx);
-  t("魂穿离线开场保留角色与玩家主权", op2.includes("你正在扮演小红") && op2.includes("完全由你输入决定"));
+  t("魂穿离线开场不把系统元信息写进正文", !op2.includes("你正在扮演") && !op2.includes("完全由你输入决定") && op2.length > 0);
   t("魂穿开场不复演卡片 greeting", !op2.includes(tavern.first_mes) && !op2.includes("活泼少女"));
   const op3 = await vm.runInContext("(async()=>{var tr=RP_TRAVERSE.get('" + trav.id + "');return RP_TRAVERSE.genOpening(tr,{key:'k'},async()=>{throw new Error('魂穿开场不得调用模型');});})()", ctx);
   t("有 key 魂穿仍确定性开场且不调用模型", op3 === op2);

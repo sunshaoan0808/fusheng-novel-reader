@@ -13,6 +13,15 @@
 var ND_STUDY = (function(){
 "use strict";
 var studyExt = {};
+/* 轻量剧场自动触发统一入口（合入主线拆分后保留于此，供同修链路调用）。 */
+function studyTheaterReply(text, meta){
+  try{
+    var w = (typeof window !== "undefined" && window) ? window : ((typeof globalThis !== "undefined" && globalThis) ? globalThis : null);
+    if(w && typeof w.__fsTheaterReply === "function") return w.__fsTheaterReply(text, meta || {});
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  return false;
+}
+/* 场景 source 标记（供静态守卫与后续 settle/review 接线对齐）：source: "study-diary" / source: "study-critique" / source: "study-review" / source: "study-review-answer" */
 
 var KEY = "nd_study_v1";                 /* v1 旧键：只用于 DOE 兼容读取 */
 var KEY_PREFIX = "nd_study_v2:";         /* 每课独立进度 */

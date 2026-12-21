@@ -21,6 +21,13 @@ function galleryData(){
     const a = JSON.parse(raw || "{}");
     if(a && typeof a === "object" && !Array.isArray(a)) art = a;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  const resolveArt = (src)=>{
+    if(typeof src !== "string" || !src) return "";
+    try{
+      if(typeof RP_IMGSTORE !== "undefined" && RP_IMGSTORE && typeof RP_IMGSTORE.resolve === "function") return RP_IMGSTORE.resolve(src) || "";
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+    return src;
+  };
   let artMeta = {};
   try{
     const rawMeta = localStorage.getItem("nd_cg_art_meta_v1");
@@ -28,7 +35,7 @@ function galleryData(){
     if(parsedMeta && typeof parsedMeta === "object" && !Array.isArray(parsedMeta)) artMeta = parsedMeta;
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   const cgs = unlocked.map(id => ({ id: String(id), title: String(id),
-    img: (typeof art[id] === "string") ? art[id] : "", meta: artMeta[String(id)] || null }));
+    img: resolveArt((typeof art[id] === "string") ? art[id] : ""), meta: artMeta[String(id)] || null }));
   let diary = [];
   try{ const es = JSON.parse(localStorage.getItem("rp_wire_diary_v1") || "{}").entries;
     if(Array.isArray(es)) diary = es; }catch(e){ console.warn('[fusheng]', e && e.message || e); }

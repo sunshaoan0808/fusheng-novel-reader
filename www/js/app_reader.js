@@ -1,10 +1,59 @@
 /* 浮生 · app 分段 23：原著阅读器 + 书架上传（2026-12-03 新增，非迁移）。
  * 书架一期：内置原著（data/original_<runId>.js）与用户上传作品（IndexedDB，
- * 见 rp/original_store.js）统一从这里读；上传可选「只上架阅读」或「蒸馏它」。
+ * 见 rp/original_store.js）统一从这里读；上传即存书架，蒸馏/续跑从书架调用。
  * 阅读进度 nd_read_prog_v1{bookId:{ch,ratio}}、字号 nd_read_fs，都存 localStorage。 */
 let RD = {bookId: null, title: "", data: null, ch: 0, back: null};
 let __rdScrollBound = false;
 let __rdActive = false; /* 阅读器打开中才允许滚动保存进度；退出后其它页面滚动不得覆写 */
+let __rdAutoBgmLastKey = "";
+
+/* 阅读/原著共读自动配乐（仅无曲目时）：清理书名/章名/正文，截取前 800 字，不把全本塞进事件。 */
+function readerAutoBgmText(raw){
+  let s = String(raw == null ? "" : raw);
+  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ");
+  s = s.replace(/<script\b[^>]*>[\s\S]*$/gi, " ");
+  s = s.replace(/<\/(?:script|style)\s*>/gi, " ");
+  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g, " ");
+  s = s.replace(/\s+/g, " ").trim();
+  return s.slice(0, 800);
+}
+function readerAutoBgmFingerprint(s){
+  let h = 5381;
+  for(let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + ":" + s.length;
+}
+function readerAutoBgm(text, chapterKey){
+  try{
+    if(typeof RP_BGM_AUTO === "undefined" || !RP_BGM_AUTO) return false;
+    if(typeof RP_BGM === "undefined" || !RP_BGM) return false;
+    if(!(typeof window !== "undefined" && window && typeof window.dispatchEvent === "function" &&
+         typeof CustomEvent === "function")) return false;
+    let cfg = null;
+    if(typeof RP_BGM_AUTO.loadAutoCfg === "function"){
+      cfg = RP_BGM_AUTO.loadAutoCfg();
+      if(cfg && cfg.enabled === false) return false;
+    }
+    if(typeof RP_BGM.loadState === "function" && typeof RP_BGM.currentTrack === "function"){
+      const cur = RP_BGM.currentTrack(RP_BGM.loadState());
+      if(cur && (cur.id || cur.title)) return false;
+    }
+    if(typeof RP_BGM_AUTO.isLocked === "function" && RP_BGM_AUTO.isLocked("reader_auto")) return false;
+    const clean = readerAutoBgmText(text);
+    if(!clean) return false;
+    const key = String(chapterKey == null ? "" : chapterKey) + "|" + readerAutoBgmFingerprint(clean);
+    if(key === __rdAutoBgmLastKey) return false;
+    window.dispatchEvent(new CustomEvent("fs:bgm-choice", {
+      detail: {scope: "reader_auto", fallback: true, text: clean}
+    }));
+    __rdAutoBgmLastKey = key;
+    return true;
+  }catch(e){
+    try{ console.warn('[fusheng]', e && e.message || e); }catch(_e){}
+    return false;
+  }
+}
+window.readerAutoBgm = readerAutoBgm;
 /* 开卷序号：每次 openReader/rdExit 都递增。迟到的 ensure 回调、排队的落点
  * 定时器发现序号已变即作废，不再往当前视图写东西（同书重开也能踢掉旧请求）。 */
 let __rdOpenSeq = 0;
@@ -232,6 +281,10 @@ function rdRenderChapter(ratio){
   else { __rdLandSeq++; window.scrollTo(0, 0); }
   rdChromeSync();
   rdChromeShow();
+  try{
+    const autoText = (RD.title || "") + "\n" + (ch.t || "") + "\n" + String(ch.x || "").slice(0, 800);
+    readerAutoBgm(autoText, "reader:" + String(RD.bookId || "") + ":" + String(RD.ch));
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 }
 window.rdGo = (i)=>{
   if(!RD.data || i < 0 || i >= RD.data.chapters.length) return;
@@ -307,20 +360,38 @@ window.upShelfFile = (inp)=>{
       const title = file.name.replace(/\.txt$/i, "");
       let n = 0;
       try{ n = RP_ORIG.splitChapters(text).length; }catch(e){ console.warn('[fusheng]', e && e.message || e); }
-      window.__UP_PICK__ = {title: title, text: text};
+      /* 上传即入书架：先落盘保存，不需要再在「只上架/蒸馏」之间做一次性选择；
+       * 后续任何一次蒸馏/续蒸直接回书架调用同一本原文。 */
+      const pick = {title: title, text: text};
+      window.__UP_PICK__ = pick;
+      window.__UP_SAVED__ = null;
       __backAction = ()=>showRuns();
       titleEl.textContent = "上传作品";
       subEl.textContent = title;
       view.innerHTML = `<div class="card">
 <div class="name">${esc(title)}</div>
-<div class="st">${text.length} 字 · 识别到 ${n} 章。这本书怎么处理？</div>
+<div class="st" id="up_save_state">正在保存到书架… ${text.length} 字 · 识别到 ${n} 章</div>
 <div class="btnrow" style="margin-top:12px">
-  <button class="btn" style="flex:1" onclick="upShelfKeep()">只上架阅读</button>
-  <button class="btn" style="flex:1" onclick="upShelfDistill()">蒸馏它</button>
+  <button class="btn" style="flex:1" onclick="upShelfKeep()">回书架阅读</button>
+  <button class="btn" style="flex:1" onclick="upShelfDistill()">去蒸馏 / 续跑</button>
 </div>
-<button class="btn ghost" style="margin-top:10px" onclick="showRuns()">取消</button>
+<button class="btn ghost" style="margin-top:10px" onclick="showRuns()">返回书架</button>
 </div><div style="height:76px"></div>`;
       window.scrollTo(0, 0);
+      window.__UP_SAVE_P__ = RP_ORIG.putUpload(title, text).then(__navGuard((rec)=>{
+        window.__UP_SAVED__ = rec || { ok: true };
+        window.__UP_PICK__ = {title: title, text: text, id: rec && rec.id};
+        const st = document.getElementById("up_save_state");
+        if(st) st.textContent = "已保存到书架：" + text.length + " 字 · 识别到 " + n + " 章；可回书架阅读，也可直接去蒸馏/续跑";
+        return rec;
+      })).catch((e)=>{
+        window.__UP_SAVE_P__ = null;
+        window.__UP_PICK__ = pick;
+        const st = document.getElementById("up_save_state");
+        if(st) st.textContent = "保存到书架失败：" + (e && e.message || e) + "（可返回书架重试）";
+        try{ rpToast("原文保存失败：" + (e && e.message || e)); }catch(_){}
+        return null;
+      });
     }catch(e){
       console.warn('[fusheng]', e && e.message || e);
       rpToast("读取失败：" + (e && e.message || e));
@@ -335,25 +406,40 @@ window.upShelfFile = (inp)=>{
  * 导航作废时回调会被丢弃，锁就永久拆不掉。） */
 window.upShelfKeep = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
+  const done = ()=>{ window.__UP_PICK__ = null; showRuns(); };
+  if(window.__UP_SAVE_P__){
+    window.__UP_SAVE_P__.then(__navGuard(()=>{ if(window.__UP_SAVED__) done(); }))
+      .catch((e)=>{ rpToast("保存失败：" + (e && e.message || e)); });
+    return;
+  }
   window.__UP_PICK__ = null;
   RP_ORIG.putUpload(p.title, p.text).then(__navGuard(()=>{ showRuns(); }))
     .catch((e)=>{ window.__UP_PICK__ = window.__UP_PICK__ || p; rpToast("保存失败：" + (e.message || e)); });
 };
 window.upShelfDistill = ()=>{
   const p = window.__UP_PICK__; if(!p) return;
-  /* 蒸馏向导拿内存文本继续走,但原文落盘失败必须告知:失败了书架将读不到原著 */
-  RP_ORIG.putUpload(p.title, p.text).catch((e)=>rpToast("原文保存失败：" + (e.message || e)));
+  const go = ()=>{
+    window.__UP_PICK__ = null;
+    window.__PENDING_UPLOAD__ = {title: p.title, text: p.text, autoResume: true};
+    setNav("distill");
+  };
+  if(window.__UP_SAVE_P__){
+    /* 等原文真正落进书架后再去蒸馏，确保后续续跑可直接从书架取原文 */
+    window.__UP_SAVE_P__.then(__navGuard(()=>{ if(window.__UP_SAVED__) go(); else { rpToast("原文还未保存到书架，仍转入蒸馏页"); go(); } }))
+      .catch((e)=>{ rpToast("原文保存失败：" + (e && e.message || e)); go(); });
+    return;
+  }
   window.__UP_PICK__ = null;
-  window.__PENDING_UPLOAD__ = {title: p.title, text: p.text};
+  window.__PENDING_UPLOAD__ = {title: p.title, text: p.text, autoResume: true};
   setNav("distill");
 };
 window.upCardDistill = (id)=>{
   RP_ORIG.ensure(id).then(__navGuard((data)=>{
     /* 空/坏 chapters 的书没有原文可蒸:旧代码拿空字符串照样转蒸馏页,白烧一轮；
      * 与阅读入口同一口径,给反馈不转场 */
-    if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ rpToast("这本书没有可读的原文，先重新上传再蒸馏"); return; }
+    if(!data || !Array.isArray(data.chapters) || !data.chapters.length){ rpToast("这本书没有可读的原文，请重新上传一次"); return; }
     const text = data.chapters.map(c=>(c.t || "") + "\n" + (c.x || "")).join("\n\n");
-    window.__PENDING_UPLOAD__ = {title: data.title, text: text};
+    window.__PENDING_UPLOAD__ = {title: data.title, text: text, autoResume: true};
     setNav("distill");
   })).catch((e)=>rpToast("读取失败：" + (e.message || e)));
 };

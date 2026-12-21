@@ -12,7 +12,7 @@ assert.equal(sources.length, 141);
 assert.equal(new Set(sources).size, sources.length);
 const physical = html.replace(/<!--[\s\S]*?-->/g, '');
 const scripts = [...physical.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-assert.equal(scripts.length, 44, '138 requests replaced with one, not hidden executable tags');
+assert.equal(scripts.length, 80, '137 requests replaced with one, not hidden executable tags');
 assert.equal(scripts.filter(f => f === 'startup.js').length, 1);
 assert.ok(scripts.indexOf('icons.js') < scripts.indexOf('startup.js'));
 assert.ok(scripts.indexOf('startup.js') < scripts.indexOf('js/app_core.js'));

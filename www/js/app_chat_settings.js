@@ -66,6 +66,8 @@ const standee = asstStandeeHTML();
       aria-label="清空助手对话">🗑 清空</button>
     <button class="btn ghost" style="padding:4px 10px" onclick="closeAssistant()"
       aria-label="关闭小助手">✕</button></span></div>
+    <div class="asst_tools"><button type="button" class="asst_tool" onclick="closeAssistant();if(typeof openBgmPanel==='function')openBgmPanel()">🎵 背景音乐</button><button type="button" class="asst_tool" onclick="asstOpenPComments()">💬 段评设置</button><button type="button" class="asst_tool" onclick="asstOpenTheater()">🎭 小剧场</button><button type="button" class="asst_tool" id="asst_tool_theaterlight">🎬 轻量剧场</button><button type="button" class="asst_tool" onclick="asstOpenAdult()">🎫 成人票</button></div>
+    <div id="asst_bgm_slot" class="asst_bgm_slot"></div>
     <div class="asst_sessions" id="asst_sessions"></div>
     <div class="asst_ctx" id="asst_ctx" style="display:none"></div>
     <div class="asst_msgs" id="asst_msgs"></div>
@@ -80,6 +82,11 @@ const standee = asstStandeeHTML();
   w.__motionClose = ()=>closeAssistant();
   document.body.appendChild(w); mountModal(w);
   asstImmAttach();
+  try{ if(typeof window.bgmAssistantMount === "function") window.bgmAssistantMount(); }catch(e){}
+  try{
+    var tlb = document.getElementById("asst_tool_theaterlight");
+    if(tlb) tlb.addEventListener("click", function(){ closeAssistant(); if(window.TheaterLightUI) TheaterLightUI.open(); });
+  }catch(e){}
   renderAsstChips();
   try{ if(window.asstLogoBind) asstLogoBind(); if(window.asstLogoState) asstLogoState("idle"); }catch(e){}
   /* 重开面板回放当前会话历史（2026-12-03 修「记录没了」）：有旧对话先回放，空的才打招呼 */
@@ -161,6 +168,112 @@ window.closeAssistant = ()=>{
   var w = document.getElementById("asst_win"); if(w) unmountModal(w);
   var s = document.getElementById("asst_scrim"); if(s) unmountModal(s);
   var f = document.getElementById("asst_fab"); if(f){ f.style.pointerEvents = ""; }
+};
+/* 小助手内直达段评配置：先关助手，再走现有档案页定位（无聊天时退回 imported） */
+window.asstOpenPComments = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "imported";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(typeof window.openPCommentsQuick === "function") window.openPCommentsQuick(rid, nm);
+};
+/* 小助手直达成人票设置：打开当前角色档案页并滚到成人票面板。 */
+window.asstOpenAdult = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(!nm || !rid || rid === "imported"){
+    try{ if(typeof rpToast === "function") rpToast("请先进入一个角色聊天，或到角色档案页设置成人票"); }catch(e){}
+    return;
+  }
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      setTimeout(function(){
+        try{ var el = document.getElementById("adultPanel"); if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){}
+      }, 220);
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
+};
+/* 小助手直达小剧场：当前聊天直接开角色档案页；不在聊天里/群聊时给角色选择器。 */
+window.asstOpenTheater = ()=>{
+  var rid = (typeof CHAT !== "undefined" && CHAT && CHAT.runId) ? CHAT.runId : "";
+  var nm = (typeof CHAT !== "undefined" && CHAT && CHAT.name) ? CHAT.name : "";
+  if(!nm && typeof CHAT !== "undefined" && CHAT && CHAT.mode === "group" && Array.isArray(CHAT.members) && CHAT.members.length) nm = CHAT.members[0];
+  try{ closeAssistant(); }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  if(nm && rid && rid !== "imported"){
+    window.__theaterOpenFor(rid, nm);
+    return;
+  }
+  window.__theaterChooser();
+};
+window.__theaterScroll = ()=>{
+  setTimeout(function(){
+    try{
+      var el = document.getElementById("theaterPanel");
+      if(el && el.scrollIntoView) el.scrollIntoView({behavior:"smooth", block:"start"});
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  }, 180);
+};
+window.__theaterOpenFor = (rid, nm)=>{
+  var go = function(){
+    try{
+      if(typeof openCardArchive === "function") openCardArchive(rid, nm);
+      window.__theaterScroll();
+    }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  };
+  try{
+    if(typeof isRealRun === "function" && isRealRun(rid) && typeof runReady === "function" && !runReady(rid)
+       && typeof RP_LAZY !== "undefined" && RP_LAZY && typeof RP_LAZY.ensureRun === "function"){
+      RP_LAZY.ensureRun(rid).then(go, go);
+      return;
+    }
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+  go();
+};
+window.__theaterChooser = ()=>{
+  try{
+    var old = document.getElementById("theaterPick");
+    if(old && old.parentNode) old.parentNode.removeChild(old);
+    var ov = document.createElement("div"); ov.id = "theaterPick"; ov.className = "pcs-overlay";
+    var scrim = document.createElement("div"); scrim.className = "pcs-scrim";
+    var sheet = document.createElement("div"); sheet.className = "pcs-sheet";
+    sheet.setAttribute("role", "dialog"); sheet.setAttribute("aria-modal", "true"); sheet.setAttribute("aria-label", "选择小剧场角色");
+    var top = document.createElement("div"); top.className = "pcs-top";
+    var tt = document.createElement("strong"); tt.textContent = "🎭 小剧场 · 选择角色";
+    var x = document.createElement("button"); x.type = "button"; x.className = "pcs-x"; x.textContent = "✕"; x.setAttribute("aria-label", "关闭");
+    top.appendChild(tt); top.appendChild(x);
+    var body = document.createElement("div"); body.className = "pcs-body";
+    var close = ()=>{ if(ov.parentNode) ov.parentNode.removeChild(ov); };
+    x.addEventListener("click", close); scrim.addEventListener("click", close);
+    var idx = (window.__DATA__ && Array.isArray(window.__DATA__.index)) ? window.__DATA__.index : [];
+    if(!idx.length){
+      var em = document.createElement("div"); em.className = "hint"; em.textContent = "还没有角色卡，先导入或创建一本书。"; body.appendChild(em);
+    }
+    idx.forEach(function(run){
+      if(!run || !Array.isArray(run.characters) || !run.characters.length) return;
+      var h = document.createElement("h3"); h.className = "bgm-h3"; h.textContent = run.novel || run.run_id || "未命名";
+      body.appendChild(h);
+      var wrap = document.createElement("div"); wrap.className = "btnrow"; wrap.style.flexWrap = "wrap";
+      run.characters.forEach(function(ch){
+        if(!ch) return;
+        var b = document.createElement("button"); b.type = "button"; b.className = "btn ghost sm"; b.textContent = String(ch);
+        b.addEventListener("click", function(){ close(); window.__theaterOpenFor(run.run_id, String(ch)); });
+        wrap.appendChild(b);
+      });
+      body.appendChild(wrap);
+    });
+    sheet.appendChild(top); sheet.appendChild(body); ov.appendChild(scrim); ov.appendChild(sheet);
+    document.body.appendChild(ov);
+  }catch(e){ console.warn('[fusheng]', e && e.message || e); }
 };
 /* Escape 关抽屉：guard 一下 document（部分内嵌环境/测试桩没有 addEventListener） */
 try{
@@ -1100,6 +1213,7 @@ window.showChatSettings = ()=>{
         ${CHAT.mode!=="group" && typeof RP_EPISTEMIC!=="undefined"?`<button class="btn" onclick="RP_EPISTEMIC.show()">认知图</button>`:""}
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="showCardEvo()">卡更新建议</button>
         <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="loreEditor('${jq(CHAT.runId)}','chat')">世界书</button>
+        <button class="btn" style="font-size:calc(12px * var(--fs))" onclick="openBgmPanel()">🎵 背景音乐</button>
       </div>
     </div>
 

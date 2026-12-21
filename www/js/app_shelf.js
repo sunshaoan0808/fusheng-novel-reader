@@ -736,10 +736,24 @@ function loadWorldcard(runId){
      这里发请求必然 404。导演与世界 tab 已经走"无蓝图"分支(rp/director.js worldcardBrief),
      短路掉这一次注定失败的 script 加载; 调用点(聊天预热/世界 tab/魂穿开局)一并覆盖。 */
   if(runId === "imported") return Promise.resolve(null);
+  /* 剧本包不生成 worldcard：走原著线由 RP_PLOTRUN 直接调用 RP_DISTILL_BUILTIN.director()
+     读 plot.sections / characters 原生生成 stages/nodes。这里只保证 distillpkg 组和
+     轻量 run（worldbook / 人物简报）就绪，然后返回 null（无世界卡，不是加载失败）。 */
+  if(String(runId).indexOf("distill_") === 0){
+    var finishDistill = function(){
+      try{ if(typeof RP_DISTILL_BUILTIN !== "undefined"){ RP_DISTILL_BUILTIN.seed(); RP_DISTILL_BUILTIN.ensureBooks(); } }catch(e){ console.warn('[fusheng]', e && e.message || e); }
+      try{ if(typeof _wcFailed !== "undefined") delete _wcFailed[runId]; }catch(e){}
+      return null;
+    };
+    if(typeof RP_DISTILL_BUILTIN === "undefined" && typeof RP_LAZY !== "undefined" && RP_LAZY.ensureGroup && !RP_LAZY.groupReady("distillpkg")){
+      return RP_LAZY.ensureGroup("distillpkg").then(finishDistill).catch(function(){ return null; });
+    }
+    return Promise.resolve(finishDistill());
+  }
   try{ if(typeof RP_SCHEME !== "undefined") RP_SCHEME.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 四期目标线数据预热 */
   try{ if(typeof RP_AUDIT !== "undefined") RP_AUDIT.ensure(runId); }catch(e){ console.warn('[fusheng]', e && e.message || e); } /* 自洽审计数据预热 */
   var gk = "__WORLDCARD_" + runId;
-  if(window[gk]){ _wcCache[runId] = window[gk]; return Promise.resolve(window[gk]); }
+  if(window[gk]){ _wcCache[runId] = window[gk]; try{ if(typeof _wcFailed!=="undefined") delete _wcFailed[runId]; }catch(e){} return Promise.resolve(window[gk]); }
   if(_wcPending[runId]) return _wcPending[runId];
   var res, pr = new Promise(function(r){ res = r; });
   _wcPending[runId] = pr;
@@ -788,3 +802,17 @@ window.travWorldCompleteGen = async (kind, id)=>{
   }catch(e){ rpToast("补完失败："+e.message); }
   finally{ window.__wbGenBusy = false; }
 };
+
+
+/* 导入卡转换报告（原在 app.js，为守 3000 行闸移入分段文件） */
+function importedCardReportHTML(card){
+  const r = card && card.conversionReport;
+  if(!r || typeof RP_CARDIMPORT === "undefined" || typeof RP_CARDIMPORT.conversionReportText !== "function") return "";
+  const converted = Array.isArray(r.converted) ? r.converted.length : 0;
+  const discarded = Array.isArray(r.discarded) ? r.discarded.length : 0;
+  const warnings = Array.isArray(r.warnings) ? r.warnings.length : 0;
+  const stripped = Array.isArray(r.templateStrips) ? r.templateStrips.length : 0;
+  const missing = Array.isArray(r.missing) ? r.missing.filter(x=>!x.resolved).length : 0;
+  const summary = `转换报告 · 已转 ${converted} · 已丢弃 ${discarded} · 警告 ${warnings} · 模板 ${stripped}${missing ? ` · 缺失 ${missing}` : ""}`;
+  return `<details style="margin-top:8px"><summary class="meta">${esc(summary)}</summary><pre class="meta" style="white-space:pre-wrap;margin:8px 0 0">${esc(RP_CARDIMPORT.conversionReportText(card))}</pre></details>`;
+}

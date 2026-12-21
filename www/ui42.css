@@ -592,6 +592,10 @@ body.chatmode .daysep{ margin:3px 8px 0; line-height:1.4; }
  * 这里把它排成单行：chips 横滑 + 场景输入框紧随其后；label 保留在 DOM（读屏仍可读），
  * 视觉上收成 1px 隐藏。功能与文案均未删。 */
 body.chatmode #scenbar.scenbar{
+  position:fixed; left:0; right:0;
+  bottom:calc(var(--chatbar-fixed-h,116px) + env(safe-area-inset-bottom) + 6px);
+  width:100%; max-width:640px; margin:0 auto; z-index:var(--z-nav);
+  border-radius:var(--r-l);
   flex-direction:row;
   flex-wrap:nowrap;
   align-items:center;
@@ -688,7 +692,8 @@ body.chatmode .chatbar .cbsend{ min-height:44px; padding:8px 22px; }
 
 /* Top10 #9: #chatlog 底部羽化防切头头像，横滑条 #simbar 溢出时平滑滚动 */
 body.chatmode #chatlog{
-  padding-bottom:18px;
+  /* 底部固定层 = chatbar(116) + scenbar 单行(48) + 间距(6)；正文滚到底不被两栏压住 */
+  padding-bottom:calc(var(--chatbar-fixed-h,116px) + 60px + env(safe-area-inset-bottom));
   -webkit-mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
           mask-image:linear-gradient(to bottom, #000 0, #000 calc(100% - 14px), transparent 100%);
 }

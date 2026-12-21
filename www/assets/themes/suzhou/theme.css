@@ -4,7 +4,7 @@ html[data-pack="suzhou"]{
 & body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background:repeating-linear-gradient(0deg,#0f172a05 0 1px,transparent 1px 24px),repeating-linear-gradient(90deg,#0f172a05 0 1px,transparent 1px 24px),radial-gradient(560px 340px at 96% -8%,#fff7e894,transparent 70%)}
 #app{background:linear-gradient(180deg,#f7f8fb94 0%,#f7f8fb70 34%,#f6f7fadb 100%),var(--pack-wall) center top/auto 100vh no-repeat,radial-gradient(120% 40% at 50% 0%,var(--glow) 0%,var(--bg) 60%)}
 .chatbg::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:repeating-linear-gradient(0deg,#0f172a06 0 1px,transparent 1px 18px),radial-gradient(130% 90% at 50% 38%,transparent 60%,#0f172a1a 100%)}
-& body.chatmode .chatwrap::after{content:"";position:fixed;inset:0;z-index:var(--z-float);pointer-events:none;background:linear-gradient(218deg,#fff8e842 0%,#fffaf014 20%,transparent 38%),linear-gradient(90deg,#ffffff52,transparent 10px,transparent calc(100% - 10px),#ffffff52)}
+& body.chatmode .chatwrap::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(218deg,#fff8e842 0%,#fffaf014 20%,transparent 38%),linear-gradient(90deg,#ffffff52,transparent 10px,transparent calc(100% - 10px),#ffffff52)}
 #view{padding:18px 18px calc(94px + env(safe-area-inset-bottom))}
 .bookwall{gap:20px;padding:10px 2px}
 .hubgrid{gap:16px}

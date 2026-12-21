@@ -72,7 +72,7 @@ t("MVU 更新规则进入原生 vars", card.vars.updateRules.some(x => /好感�
 t("未知 extension 有原因", report.discarded.some(x => x.source === "extensions.unknown_widget"));
 t("tavern_helper JS 未执行且有报告", report.discarded.some(x => x.source === "extensions.tavern_helper" && /JavaScript/.test(x.reason)));
 t("报告文本可见", /已丢弃：/.test(CI.conversionReportText(card)) && /unknown_widget/.test(CI.conversionReportText(card)));
-t("UI 显示每张卡的转换报告", /function importedCardReportHTML/.test(APP) && /conversionReportText\(card\)/.test(APP));
+t("UI 显示每张卡的转换报告", /function importedCardReportHTML/.test(APP + fs.readFileSync(__dirname + "/../www/js/app_shelf.js", "utf8")) && /conversionReportText\(card\)/.test(APP + fs.readFileSync(__dirname + "/../www/js/app_shelf.js", "utf8")));
 
 t("无 MVU 卡不虚报缺失", CI.normalizeTavern({name: "普通卡"}).conversionReport.missing.length === 0);
 
