@@ -16284,9 +16284,11 @@ async function regenerate(runId, name, opts){
   /* 写作自检 separate：regenerate 同样在主请求前独立调用并注入结论；失败不阻断。 */
   var __scSelfcheckTextRe = "";
   try{
-    var __scSepResRe = await selfcheckSeparatePrepare(card, h.slice(0, upto), lastUserText,
-      {cfg: cfg, signal: opts.signal}, runId, name);
-    if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
+    if(typeof selfcheckSeparatePrepare === "function"){
+      var __scSepResRe = await selfcheckSeparatePrepare(card, h.slice(0, upto), lastUserText,
+        {cfg: cfg, signal: opts.signal}, runId, name);
+      if(__scSepResRe && __scSepResRe.text) __scSelfcheckTextRe = __scSepResRe.text;
+    }
   }catch(e){ console.warn('[fusheng]', e && e.message || e); }
   /* 背景音乐自适应选曲提示（regenerate 与 send 同口径，关/锁时为空串）。 */
   var __bgmAutoTextRe = "";
@@ -16346,7 +16348,10 @@ async function regenerate(runId, name, opts){
   var reply = await RP_NET.stream(cfg, b.messages,
     {temperature: (opts.temperature || 0.9) + 0.15, signal: opts.signal,
      topP: opts.topP, maxTokens: opts.maxTokens, reasoningEffort: opts.reasoningEffort}, opts.onToken);
-  __throwIfAborted(opts.signal);
+  if(opts.signal && opts.signal.aborted){
+    if(typeof __throwIfAborted === "function") __throwIfAborted(opts.signal);
+    var _ae1 = new Error("已取消"); _ae1.name = "AbortError"; throw _ae1;
+  }
   /* PPA 二遍对齐: regenerate 同样走对齐 (无导演轮, 只看关键词/档位) */
   var ppaReR = null;
   try{
@@ -16361,7 +16366,10 @@ async function regenerate(runId, name, opts){
       if(ppaReR) reply = ppaReR.text;
     }
   }catch(e){ ppaReR = null; }
-  __throwIfAborted(opts.signal);
+  if(opts.signal && opts.signal.aborted){
+    if(typeof __throwIfAborted === "function") __throwIfAborted(opts.signal);
+    var _ae2 = new Error("已取消"); _ae2.name = "AbortError"; throw _ae2;
+  }
   if(ppaReR){ try{ RP_PPA.recordAlign(wsIdRe, h.length, ppaReR.changed); }catch(e){ console.warn('[fusheng]', e && e.message || e); } }
   /* RP_PCOMMENTS 段评：开启时解析/剥离隐藏块；关闭零变化，坏块不阻断。 */
   var __pcRes = null;
